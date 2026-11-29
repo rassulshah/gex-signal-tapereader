@@ -24,7 +24,7 @@ static std::vector<stp::Bar> bars(long long upTo) {
     return v; }
 static std::string nm(const std::vector<stp::Lvl>& v) { return stp::names(v); }
 int main() {
-    C(std::string(hl::HL_VERSION) >= "2.55.0" && std::string(hl::HL_VERSION) == std::string(hlset::PLUGIN_VERSION) && std::string(stp::VERSION) >= "1.0.0" && std::string(nowl::VERSION) >= "1.8.0", "versions");
+    C(std::string(hl::HL_VERSION) >= "2.55.0" && std::string(hl::HL_VERSION) == std::string(hlset::PLUGIN_VERSION) && std::string(stp::VERSION) >= "1.0.0" && std::string(nowl::VERSION) == "1.8.0", "versions");
     std::ifstream in("es1126_keys.csv"); std::stringstream ss; ss << in.rdbuf(); std::vector<hsw::Lv> K0;
     C(hsw::parseKeys(ss.str(), 1795729660LL, 3600, K0) && K0.size() >= 15, "real key levels parsed");
     std::vector<stp::Lv> K; for (const hsw::Lv& k : K0) K.push_back(stp::Lv{ k.name, k.px });
@@ -61,14 +61,14 @@ int main() {
     int lines = 0; bool hiLab = false, loLab = false, upA = false; int yRest = -1, yRun = -1;
     for (const stp::Item& it : D.items) {
         if (it.k != 1) continue;
-        if (it.s == "PhrH ONH" || it.s == "LonHI AsiaHI" || it.s == "PDH PFH" || it.s == "PhrL") lines++;
+        if (it.s == "PhrH ONH LonHI" || it.s == "AsiaHI PDH PFH" || it.s == "PhrL") lines++;   // (HodLodStops 1.2.1) 3 names a line
         if (it.s == "Highs") hiLab = it.col == stp::C_RED;
         if (it.s == "Lows") loLab = it.col == stp::C_GREEN;
         if (it.s == "Stops resting") yRest = it.t;
         if (it.s == "Stops run") yRun = it.t;
     }
     for (const stp::Item& it : D.items) if (it.k == 2 && it.col == stp::C_RED) upA = true;   // (1.1.1) the up arrow is drawn (red lines)
-    C(lines == 4 && hiLab && loLab && upA, "2 names a line, red / green labels, drawn arrows");
+    C(lines == 3 && hiLab && loLab && upA, "3 names a line, red / green labels, drawn arrows");
     C(yRest >= 0 && yRun > yRest, "resting on top, run below");
     { int yLine = -1; for (const stp::Item& it : D.items) if (it.k == 2 && it.t < yRun && it.t > yRest + stp::ROW) yLine = it.t; C(yLine > 0 && yLine < yRun, "the divider above 'Stops run'"); }
     stp::Out big = O; for (int i = 0; i < 6; i++) big.runHi.push_back(big.runHi[0]);

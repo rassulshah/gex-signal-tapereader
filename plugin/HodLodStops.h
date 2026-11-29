@@ -12,7 +12,7 @@
 //   window counts only after the window: Asia after 2:00 AM (1.1.0; was 1:00), London after 7:30 AM (or the open if earlier), the pre-open hour and the overnight
 //   from the RTH open. Prior-day and weekly levels count from the session start (5:00 PM).
 //   RESTING = the nearest 2 not run: highs above the last price, lows below it.
-//   Display: "Stops resting" (title, line), "↑" + up to 2 names, "↓" + up to 2 names; a line; "Stops run", "Highs" / "Lows" with 2 names a
+//   Display: "Stops resting" (title, line), "↑" + up to 2 names, "↓" + up to 2 names; a line; "Stops run", "Highs" / "Lows" with 3 names a
 //   line, every run level shown (the section grows UPWARD; its bottom stays on the pane's bottom edge).
 #pragma once
 #include <string>
@@ -23,7 +23,7 @@
 #include <cstdio>
 
 namespace stp {
-static const char* const VERSION = "1.2.0";   // (1.2.0, Rassul 2026-11-26 19:01-19:10 CT + 11-27 08:15-08:16 "go": a Swept chip has a 2nd smaller line "5:45 \xB7 14h 15m" (time run \xB7 how long ago); R1 / R2 / S1 / S2 = stops on the Next line; the section can draw INSIDE the HOD / LOD box ("needs to be a part of the hod box"))
+static const char* const VERSION = "1.2.1";   // (1.2.1, Rassul 2026-11-29 15:14 CT screenshot "make the stops part of the box a little wider beause it is taking up addtional line below making the entire box [wider]", 15:17 "go"): the run lines hold 3 names a line (was 2), so "Highs AsiaHI PDH PFH" / "Lows PhrL LonLO PDL" stay on one line each and the HOD / LOD box keeps its height; the column is as wide as its widest line. was "1.2.0";   // (1.2.0, Rassul 2026-11-26 19:01-19:10 CT + 11-27 08:15-08:16 "go": a Swept chip has a 2nd smaller line "5:45 \xB7 14h 15m" (time run \xB7 how long ago); R1 / R2 / S1 / S2 = stops on the Next line; the section can draw INSIDE the HOD / LOD box ("needs to be a part of the hod box"))
 // was "1.1.1";   // (1.1.1, Rassul 2026-11-26 18:57 CT, ES screenshot two "Stops" chips on PFH / PDH 7256.25: "if multiple levels are the same, show only one badge"; the "Stops resting" arrows printed as "â†‘" on his chart - drawn as lines now, as the Level line)
 static const int ROW = 16, PX = 8, GAP = 6;
 static const unsigned C_BG = 0x000B0F14, C_EDGE = 0x00444444, C_SEPV = 0x002A2F36, C_HEAD = 0x009A9A9A, C_TXT = 0x00E5E7EB,
@@ -86,9 +86,10 @@ inline Out compute(const std::vector<Lv>& keys, const std::vector<Bar>& bars, in
 struct Item { int k = 0; int l = 0, t = 0, r = 0, b = 0; std::string s; unsigned col = 0, fill = 0; bool bold = false; int fs = 10; };   // (1.2.0) fs = font size   // k 0 box, 1 text, 2 line
 struct Draw { bool ok = false; int l = 0, t = 0, r = 0, b = 0; std::vector<Item> items; std::string text, why; };
 
+static const size_t PER_LINE = 3;   // (1.2.1) names a line in "Stops run" (was 2)
 inline std::vector<std::string> pairs(const std::vector<Lvl>& v) {
     std::vector<std::string> out;
-    for (size_t i = 0; i < v.size(); i += 2) out.push_back(v[i].name + (i + 1 < v.size() ? " " + v[i + 1].name : std::string()));
+    for (size_t i = 0; i < v.size(); i += PER_LINE) { std::string s; for (size_t j = i; j < v.size() && j < i + PER_LINE; j++) s += (j > i ? " " : "") + v[j].name; out.push_back(s); }
     return out;
 }
 inline std::string names(const std::vector<Lvl>& v) { std::string s; for (const Lvl& x : v) s += (s.empty() ? "" : " ") + x.name; return s.empty() ? "-" : s; }
