@@ -1,0 +1,238 @@
+/********************************************************************************
+ *  SweepCob.cpp  --  Investor/RT RTX extensions  lsSweepCob "Sweep Cob" (its own pane)  and, with SWC_ZIG (SweepCobZig.cpp),
+ *                    lsSweepCobZig "Sweep Cob ZigZag" (on the price chart)   1.0.0  (2026-11-29)
+ *
+ *  Rassul 2026-11-29 16:08-16:23 CT: "create an indictor, its purpose is to look for a cob especially when levels are swept ... lon lo or S1
+ *    is swept, and an upwave occurs ... a big upwave with a significant distance ratio"; "lets use a distance ratio of 1.8 ... pullbacks ...
+ *    should hold by not going below the origin of the cob and they should be small like .7 or less and that would be lvp"; "just on the
+ *    indicator"; "i also need a corresponding zig zag like i am currently using"; "go".  Mockup: sweep-cob-distance-ratio.html.
+ *
+ *  lsSweepCob     add to its OWN pane of a 3-minute chart. One block per completed ZigZag wave, up from zero (green up-wave, red
+ *                 down-wave), height = the distance ratio; a white line at 1.8x and a grey line at 0.7x; "Cob <level>" over a wave that
+ *                 swept a level and is 1.8x+; "Lvp" over a pullback that holds the Cob's origin at 0.7x or less; "Fail" over a pullback
+ *                 through the origin. FILE lsFlexLevels\SweepCob.status-<MKT>-<spb>.txt (on change, at most every 30 s).
+ *  lsSweepCobZig  add to the PRICE pane. The same ZigZag leg by leg in its colour with the ratio at every pivot (2.4 above an up pivot,
+ *                 -1.3 under a down pivot); the live leg dashed.
+ *  Every rule and the layout: SweepCobLogic.h (tests_sweepcob/t_swc.cpp). Closed bars only decide; nothing decided is changed. No settings,
+ *  no hovers, natively computed from the chart's own bars.
+ ********************************************************************************/
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#if defined(_WIN32)
+#include <windows.h>     // BEFORE irtsdk.h
+#endif
+#include "irtsdk.h"
+#ifdef far
+#undef far
+#endif
+#ifdef near
+#undef near
+#endif
+#include "SweepCobLogic.h"
+#include "HostSlot.h"
+#include "SettingsGuard.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <fstream>
+#include <string>
+#include <vector>
+#if defined(_WIN32)
+#pragma comment(lib, "user32.lib")
+#pragma comment(lib, "kernel32.lib")
+#define SWC_SEP "\\"
+#else
+#define SWC_SEP "/"
+#endif
+
+#ifdef SWC_ZIG
+#define SWC_CLASS SweepCobZig
+#define SWC_NAME "SweepCobZig"
+#else
+#define SWC_CLASS SweepCob
+#define SWC_NAME "SweepCob"
+#endif
+
+struct SWState {
+    std::string mkt, sym; int spb = 0; double tick = 0; long long tickKey = 0; bool keyed = false, known = false;
+    swc::Engine E; std::vector<RTDATE> raw; int off = 0;
+    bool haveForm = false; swc::Bar formBar;
+    std::string lastStatus; long long statusMs = -100000; long long statusFails = 0;
+};
+
+static long long swcMs() {
+#if defined(_WIN32)
+    return (long long)GetTickCount64();
+#else
+    return (long long)(std::clock() * 1000.0 / CLOCKS_PER_SEC);
+#endif
+}
+static short swcC(int v) { return (short)(v < -32000 ? -32000 : v > 32000 ? 32000 : v); }
+static std::string swcFlex() { const char* up = std::getenv("USERPROFILE"); return up && *up ? std::string(up) + SWC_SEP "InvestorRT" SWC_SEP "rtx" SWC_SEP "lsFlexLevels" : std::string(); }
+
+class SWC_CLASS : public cppExtension {
+public:
+    SS_SAFE_DIALOG(SWC_CLASS, SWC_NAME)
+    SWC_CLASS() : cppExtension() {}
+    virtual int parmsLoadBody(void)  { return RTX_OK; }          // no settings
+    virtual int parmsApplyBody(void) { return RTX_OK; }
+    virtual int parmsUpdtBody(unsigned int) { return RTX_OK; }
+    virtual int draw(void);
+    HostSlot<SWState> slot_;
+    void clear() { slot_.release(this); }
+    void pump();
+    bool identify(SWState& S);
+    void feed(SWState& S);
+    void status(SWState& S);
+    long long localSec(RTDATE d);
+};
+
+int cppExtension::init(void) { return RTX_OK; }
+int cppExtension::setup(void) { setParameterVersion(1); return RTX_OK; }
+int cppExtension::done(void) { static_cast<SWC_CLASS*>(this)->clear(); return RTX_OK; }
+int cppExtension::destroy(void) { static_cast<SWC_CLASS*>(this)->clear(); return RTX_OK; }
+int cppExtension::calc(int) { SWC_CLASS* me = static_cast<SWC_CLASS*>(this); try { me->pump(); } catch (...) {} return RTX_OK; }
+
+long long SWC_CLASS::localSec(RTDATE d) {
+    struct tm t; std::memset(&t, 0, sizeof t);
+    if (!getLocaltime(d, &t) || t.tm_mon < 0 || t.tm_mon > 11 || t.tm_mday < 1 || t.tm_mday > 31) return 0;
+    long long y = t.tm_year + 1900; const unsigned m = (unsigned)t.tm_mon + 1, dd = (unsigned)t.tm_mday;
+    y -= m <= 2; const long long era = (y >= 0 ? y : y - 399) / 400; const unsigned yoe = (unsigned)(y - era * 400);
+    const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + dd - 1; const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    const long long days = era * 146097 + (long long)doe - 719468;
+    return days * 86400 + t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec;
+}
+
+bool SWC_CLASS::identify(SWState& S) {
+    char rb[64] = { 0 }; const char* rs = getRootSymbol(rb); std::string mkt = rs ? rs : "";
+    for (char& c : mkt) if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) c = '_';
+    const char* sy = getSymbol(); const std::string sym = sy ? sy : "";
+    int spb = getSecondsPerBar(); if (spb < 0) spb = 0;
+    double tick = (double)getProperty(SYM_TICKINCR);
+    if (!std::isfinite(tick) || !(tick > 0) || tick >= 1000) return false;
+    if (mkt.empty() || spb <= 0) return false;
+    const long long tk = std::llround(tick * 1e9);
+    if (!S.keyed || mkt != S.mkt || sym != S.sym || spb != S.spb || tk != S.tickKey) {
+        S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true;
+        S.known = S.E.setMarket(mkt, tick, spb); S.raw.clear(); S.off = 0; S.haveForm = false; S.lastStatus.clear();
+    }
+    return true;
+}
+
+// closed bars in order, each once; a changed history, or more than MAX_BARS fed, = a replay of the newest KEEP_BARS
+void SWC_CLASS::feed(SWState& S) {
+    const long n = getBarCount(); if (n < 3) return;
+    RTARRAYI times(barDateTime); RTARRAY op(barOpen), hi(barHigh), lo(barLow), cl(barClose); RTARRAYI vo(barVolume);
+    if ((long)times.count < n || (long)op.count < n || (long)hi.count < n || (long)lo.count < n || (long)cl.count < n) return;
+    const bool haveVol = (long)vo.count >= n;
+    const int closed = (int)n - 1;                                       // the forming bar never decides anything
+    const int fed = (int)S.raw.size();
+    bool replay = false;
+    if (fed > 0) { const int lastIdx = S.off + fed - 1;
+        if (lastIdx >= closed || (RTDATE)times[lastIdx] != S.raw.back() || (RTDATE)times[S.off] != S.raw.front()) replay = true; }
+    if (fed >= swc::MAX_BARS) replay = true;
+    if (replay) { S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); }
+    if (S.raw.empty()) S.off = std::max(0, closed - swc::KEEP_BARS);
+    auto bar = [&](int i, swc::Bar& b) {
+        b.t = localSec((RTDATE)times[i]); b.o = op[i]; b.h = hi[i]; b.l = lo[i]; b.c = cl[i]; b.v = haveVol ? (double)vo[i] : 0;
+        if (!std::isfinite(b.h) || !std::isfinite(b.l) || !std::isfinite(b.c) || !std::isfinite(b.o)) { b.h = b.l = b.o = b.c = S.E.B.empty() ? 0 : S.E.B.back().c; }
+        if (b.h < b.l) std::swap(b.h, b.l);
+    };
+    int budget = 20000;                                                  // never more than one replay's worth per pass
+    for (int i = S.off + (int)S.raw.size(); i < closed && budget-- > 0; ++i) { swc::Bar b; bar(i, b); S.E.addBar(b); S.raw.push_back((RTDATE)times[i]); }
+    swc::Bar fb; bar(closed, fb); S.formBar = fb; S.haveForm = true;
+}
+
+// the status file (the pane only): written when its text changed, at most every 30 s; .tmp then rename
+void SWC_CLASS::status(SWState& S) {
+#ifndef SWC_ZIG
+    const long long now = swcMs(); if (now - S.statusMs < 30000 && now >= S.statusMs) return;
+    const std::string flex = swcFlex(); if (flex.empty() || S.mkt.empty()) return;
+    const std::string text = swc::statusText(S.E, S.sym) + "STATUS_WRITE_FAILS," + std::to_string(S.statusFails) + "\n";
+    S.statusMs = now; if (text == S.lastStatus) return;
+    const std::string path = flex + SWC_SEP "SweepCob.status-" + S.E.mkt + "-" + std::to_string(S.spb) + ".txt", tmp = path + ".tmp";
+    bool ok = false; { std::ofstream f(tmp.c_str(), std::ios::binary | std::ios::trunc); if (f) { f << text; f.flush(); ok = f.good(); } }
+#if defined(_WIN32)
+    if (ok && !::MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) { ok = false; std::remove(tmp.c_str()); }
+#else
+    if (ok && std::rename(tmp.c_str(), path.c_str()) != 0) { ok = false; std::remove(tmp.c_str()); }
+#endif
+    if (ok) S.lastStatus = text; else ++S.statusFails;
+#else
+    (void)S;
+#endif
+}
+
+void SWC_CLASS::pump() {
+    SWState* S = slot_.get(this, true); if (!S) return;
+    if (!identify(*S)) return;
+    feed(*S);
+    try { status(*S); } catch (...) { ++S->statusFails; }
+}
+
+int SWC_CLASS::draw(void) {
+    SWState* S = slot_.get(this, false);
+    if (!S || S->E.B.size() < 2) return RTX_OK;   // draw never reads bars
+    try {
+        const long n = getBarCount(); if (n < 2) return RTX_OK;
+        int vs = 0, ve = (int)n - 1; if (getVisibleBars(&vs, &ve) != RTX_OK) { vs = 0; ve = (int)n - 1; }
+        RCT pane; pane.getPaneRect(false);
+        const int off = S->off;
+        swc::View v; v.l = pane.left; v.t = pane.top; v.r = pane.right; v.b = pane.bottom;
+        v.first = vs - off; v.last = ve - off; v.bw = std::max(1, (int)getPixelsPerBar());
+        v.X = [this, off](int j) { PNT p; p.set(j + off, 0.0f, kBarCenter); return (double)p.h; };
+        FONT fb; fb.id = HELVETICA; fb.size = 10; fb.style = BOLD;
+        v.textW = [this, &fb](const std::string& s) { setFont(fb); return (int)getTextWidth(s.c_str(), -1); };
+        v.textH = 14;
+        { PNT p; p.set((int)n - 1, 0.0f, kBarCenter); v.lastX = std::min((int)pane.right, (int)p.h + v.bw / 2 + 1); }   // nothing right of the last bar
+#ifdef SWC_ZIG
+        v.Y = [this](double px) { return (double)getVerticalDrawPosition((float)px); };
+        const std::vector<swc::Prim> P = swc::zigLayout(S->E, v, S->haveForm ? &S->formBar : nullptr);
+#else
+        const std::vector<swc::Prim> P = swc::paneLayout(S->E, v);
+#endif
+        const int L = pane.left, T = pane.top, R = pane.right, Bt = pane.bottom;
+        for (const swc::Prim& p : P) {
+            if (p.k == 0) {
+                const int x0 = std::max(L, std::min(p.x0, p.x1)), x1 = std::min(R, std::max(p.x0, p.x1)), y0 = std::max(T, std::min(p.y0, p.y1)), y1 = std::min(Bt, std::max(p.y0, p.y1));
+                if (x1 < x0 || y1 < y0) continue;
+                setPen((COLOR)p.col, 1, P_SOLID);   // the pen in the fill's colour: no outline
+                RCT r; r.set(swcC(x0), swcC(y0), swcC(x1 + 1), swcC(y1 + 1)); r.draw(0, (COLOR)p.col, (COLOR)p.col, DRAW_OPAQUE, PAT_SOLID);
+            } else if (p.k == 2) {
+#ifdef SWC_ZIG
+                setPen((COLOR)p.col, 2, p.dash ? P_DASH : P_SOLID);
+                PNT a; a.h = swcC(p.x0); a.v = swcC(p.y0); a.setDrawPosition();
+                PNT b; b.h = swcC(p.x1); b.v = swcC(p.y1); b.drawLineTo();
+#else
+                if (p.y0 < T || p.y0 > Bt) continue;
+                setPen((COLOR)p.col, 1, P_SOLID);
+                RCT r; r.set(swcC(std::max(L, p.x0)), swcC(p.y0), swcC(std::min(R, p.x1) + 1), swcC(p.y0 + 1)); r.draw(0, (COLOR)p.col, (COLOR)p.col, DRAW_OPAQUE, PAT_SOLID);
+#endif
+            } else {
+                if (p.y0 < T || p.y1 > Bt || p.x0 < L || p.x1 > R) continue;
+                setFont(fb); setTextColor((COLOR)p.col);
+                RCT r; r.set(swcC(p.x0), swcC(p.y0), swcC(p.x1 + 2), swcC(p.y1)); r.drawText(p.s.c_str(), false, false);
+            }
+        }
+    } catch (...) {}
+    return RTX_OK;
+}
+
+extern "C" cppExtension* CreateExtension(void) {
+    SWC_CLASS* p = new SWC_CLASS();
+    p->setArrayCount(1);
+#ifdef SWC_ZIG
+    p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // on the price chart
+    p->setDescription("LRA Sweep Cob ZigZag v1.0.0 - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
+    p->setVersion("1.0.0");   // = swc::VERSION (gex-build reads this literal)
+#else
+    p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
+    p->setDescription("LRA Sweep Cob v1.0.0 - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
+    p->setVersion("1.0.0");   // = swc::VERSION (gex-build reads this literal)
+#endif
+    return p;
+}

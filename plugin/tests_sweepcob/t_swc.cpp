@@ -1,0 +1,88 @@
+// t_swc.cpp -- SweepCobLogic.h 1.0.0: the ZigZag / ratio against an independent Python walk on 52 real ES sessions (es_bars.txt,
+// py_waves.txt), the Cob / Lvp / Fail rules on built cases, no repaint (a replay stopped at any bar gives the same waves so far),
+// and the layouts (inside the pane, nothing right of the last bar, no text on another text).
+// Build: g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I.. t_swc.cpp -o t_swc && ./t_swc
+#include "../SweepCobLogic.h"
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+static int fails = 0, passes = 0;
+static void C(bool ok, const std::string& what) { if (ok) ++passes; else { ++fails; std::printf("FAIL %s\n", what.c_str()); } }
+static std::vector<swc::Bar> load(const char* p) { std::vector<swc::Bar> v; std::ifstream in(p); swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) v.push_back(b); return v; }
+static bool same(const swc::Wave& a, const swc::Wave& b) { return a.s == b.s && a.e == b.e && a.conf == b.conf && a.dir == b.dir && a.size == b.size && a.dr == b.dr && a.cob == b.cob && a.lvp == b.lvp && a.fail == b.fail && a.pbOf == b.pbOf && a.lv == b.lv; }
+int main() {
+    const std::vector<swc::Bar> B = load("es_bars.txt");
+    C(B.size() > 20000, "real bars loaded");
+    swc::Engine E; C(E.setMarket("ES", 0.25, 180), "ES is a known market");
+    for (const swc::Bar& b : B) E.addBar(b);
+    // ---- 1. the ZigZag and the ratio = the Python walk
+    { std::ifstream in("py_waves.txt"); int s, e, cf, d; double sz, dr; size_t n = 0, diff = 0, k = 0; std::vector<std::vector<double> > py;
+      while (in >> s >> e >> cf >> d >> sz >> dr) py.push_back({ (double)s, (double)e, (double)cf, (double)d, sz, dr });
+      // the two walks may start with a different first leg: line them up on the first common wave end
+      size_t a = 0, b = 0; while (a < 5 && b < 5 && (int)py[a][1] != E.W[b].e) { if ((int)py[a][1] < E.W[b].e) ++a; else ++b; }
+      for (; a + k < py.size() && b + k < E.W.size(); ++k) { const std::vector<double>& p = py[a + k]; const swc::Wave& w = E.W[b + k]; ++n;
+          const bool drOk = k < 60 || std::fabs(p[5] - w.dr) < 0.002;   // the first averages differ until both have 20 waves in common
+          if ((int)p[0] != w.s || (int)p[1] != w.e || (int)p[2] != w.conf || (int)p[3] != w.dir || std::fabs(p[4] - w.size) > 1e-6 || !drOk) { if (++diff < 4) std::printf("  wave %zu py %d %d %d %d %.2f %.3f / c++ %d %d %d %d %.2f %.3f\n", k, (int)p[0], (int)p[1], (int)p[2], (int)p[3], p[4], p[5], w.s, w.e, w.conf, w.dir, w.size, w.dr); } }
+      std::printf("waves compared %zu, different %zu (python %zu, c++ %zu)\n", n, diff, py.size(), E.W.size());
+      C(n > 3000 && diff == 0 && py.size() - a == E.W.size() - b, "ZigZag + ratio = the independent walk on every wave"); }
+    // ---- 2. structure
+    { bool alt = true, ord = true, conf = true; for (size_t k = 1; k < E.W.size(); ++k) { if (E.W[k].dir == E.W[k - 1].dir) alt = false; if (E.W[k].s != E.W[k - 1].e) ord = false; }
+      for (const swc::Wave& w : E.W) if (!(w.s < w.e && w.e < w.conf && w.size > 0)) conf = false;
+      C(alt && ord && conf, "waves alternate, each starts on the previous pivot, confirmed after its pivot"); }
+    // ---- 3. Cob / Lvp / Fail on the real bars: every flag obeys its rule
+    { long cob = 0, lvp = 0, fl = 0, bad = 0, s12 = 0, key = 0;
+      for (size_t k = 0; k < E.W.size(); ++k) { const swc::Wave& w = E.W[k];
+          if (w.cob) { ++cob; if (!(w.dr >= swc::COB_DR - 1e-9) || w.lv.empty()) ++bad; if (w.lv.find("S1") != std::string::npos || w.lv.find("R1") != std::string::npos || w.lv.find("S2") != std::string::npos || w.lv.find("R2") != std::string::npos) ++s12; else ++key; }
+          if (w.lvp) { ++lvp; if (!(w.dr > 0 && w.dr <= swc::LVP_DR + 1e-9) || w.pbOf < 0 || w.fail) ++bad;
+              else { const swc::Wave& c = E.W[(size_t)w.pbOf]; const double px = w.dir < 0 ? E.B[(size_t)w.e].l : E.B[(size_t)w.e].h; if (!c.cob || c.dir == w.dir || (c.dir > 0 ? px < c.origin : px > c.origin) || (int)k <= w.pbOf) ++bad; } }
+          if (w.fail) { ++fl; bool found = false; for (size_t q = k; q-- > 0 && k - q <= 8;) { const swc::Wave& c = E.W[q]; if (c.cob && c.dir != w.dir) { const double px = w.dir < 0 ? E.B[(size_t)w.e].l : E.B[(size_t)w.e].h; if (c.dir > 0 ? px < c.origin : px > c.origin) found = true; } } if (!found) ++bad; }
+          if (!w.cob && !w.lv.empty()) ++bad; }
+      std::printf("real ES: waves %zu, Cobs %ld (3-hour %ld, key level only %ld), Lvp %ld, Fail %ld\n", E.W.size(), cob, s12, key, lvp, fl);
+      C(bad == 0 && cob > 20 && fl > 0 && cob == E.cobs_ && lvp == E.lvps_ && fl == E.fails_, "every Cob / Lvp / Fail obeys its rule; counters agree"); }
+    // ---- 4. no repaint: a replay stopped anywhere = the same waves so far
+    { bool ok = true; for (size_t stop : { (size_t)500, (size_t)3333, (size_t)9000, B.size() - 1 }) { swc::Engine F; F.setMarket("ES", 0.25, 180); for (size_t i = 0; i < stop; ++i) F.addBar(B[i]);
+          if (F.W.size() > E.W.size()) { ok = false; }
+          for (size_t k = 0; ok && k < F.W.size(); ++k) { if (!same(F.W[k], E.W[k])) ok = false; } }
+      C(ok, "no repaint: a wave decided at its confirming bar never changes"); }
+    // ---- 5. a built case: sweep of the 3-hour S1, a 2x up wave, a small pullback that holds (Lvp), then one that breaks (no second mark)
+    { swc::Engine G; G.setMarket("ES", 0.25, 180);
+      std::vector<swc::Wave> W; (void)W;
+      // direct rule check through done(): bars are only needed at the wave's pivots
+      auto bar = [&](double o, double h, double l, double c) { swc::Bar b; b.t = 1795000000 + 180 * (long long)G.B.size(); b.o = o; b.h = h; b.l = l; b.c = c; b.v = 100; G.B.push_back(b); G.hs.push_back(cobs::HSnap()); svl::Cls cl; cl.kind = svl::ON; cl.sess = 1; G.cls.push_back(cl); };
+      for (int i = 0; i < 40; ++i) bar(100, 101, 99, 100);
+      for (int q = 0; q < 6; ++q) { swc::Wave u; u.s = 2 * q; u.e = 2 * q + 1; u.conf = 2 * q + 2; u.dir = q % 2 ? -1 : 1; G.B[(size_t)u.s].l = 99; G.B[(size_t)u.e].h = 101; G.B[(size_t)u.s].h = 101; G.B[(size_t)u.e].l = 99; G.done(u); }
+      for (int q = 0; q < 10; ++q) { swc::Wave u; u.s = 12; u.e = 13; u.conf = 14; u.dir = q % 2 ? -1 : 1; G.done(u); }   // 8 up + 8 down waves of size 2
+      // the Cob: origin 95 (under S1 = 96), pivot 99.5 closing 99.4: size 4.5 = 2.25x
+      G.B[20].l = 95; G.B[20].h = 97; G.B[24].h = 99.5; G.B[24].l = 98; G.B[24].c = 99.4;
+      G.hs[20].dir = -1; G.hs[20].ext = 95; G.hs[20].s1 = 96; G.hs[20].s1ok = true; G.hs[20].s2 = 96; G.hs[20].s2ok = true;
+      swc::Wave c; c.s = 20; c.e = 24; c.conf = 26; c.dir = 1; G.done(c);
+      C(G.W.back().cob && G.W.back().lv == "S1" && std::fabs(G.W.back().dr - 2.25) < 1e-9, "a 2.25x up wave from under S1 that closes back over it = Cob S1");
+      G.B[27].l = 98.4; G.B[27].h = 99; swc::Wave p1; p1.s = 24; p1.e = 27; p1.conf = 29; p1.dir = -1; G.done(p1);   // 1.1 = 0.55x, holds 95
+      C(G.W.back().lvp && G.W.back().pbOf == (int)G.W.size() - 2 && !G.W.back().fail, "a 0.55x pullback that holds the origin = Lvp");
+      G.B[30].h = 100; swc::Wave u2; u2.s = 27; u2.e = 30; u2.conf = 31; u2.dir = 1; G.done(u2);
+      C(!G.W.back().cob && !G.W.back().lvp, "the next up wave: no tag");
+      G.B[33].l = 94.75; G.B[33].h = 96; swc::Wave p2; p2.s = 30; p2.e = 33; p2.conf = 35; p2.dir = -1; G.done(p2);
+      C(G.W.back().fail && !G.W.back().lvp && G.looks.empty(), "a pullback through the origin = Fail, the look ends");
+      // not a Cob: same wave but the pivot bar closes back UNDER the level; or the ratio is 1.7
+      swc::Engine G2 = G; G2.B[24].c = 95.9; G2.looks.clear(); swc::Wave c2 = c; G2.done(c2); C(!G2.W.back().cob, "no close back over the level: not a Cob");
+      swc::Engine G3 = G; G3.hs[20].s1ok = false; G3.hs[20].s2ok = false; swc::Wave c3 = c; G3.done(c3); C(!G3.W.back().cob && G3.W.back().lv.empty(), "no standing level swept: not a Cob");
+      swc::Engine G4 = G; G4.B[24].h = 97.5; G4.B[24].c = 97.4; swc::Wave c4 = c; G4.done(c4); C(!G4.W.back().cob && G4.W.back().dr < 1.8, "a wave under 1.8x: not a Cob even with a sweep"); }
+    // ---- 6. layouts on the real bars: 12 windows
+    { const auto tw = [](const std::string& s) { return (int)s.size() * 7; }; bool ok = true; long texts = 0, fills = 0, lines = 0;
+      for (int win = 0; win < 12; ++win) { swc::View v; v.l = 60; v.t = 400; v.r = 1500; v.b = 550; v.bw = 9; v.last = (int)B.size() - 1 - win * 700; v.first = v.last - 150; v.textW = tw; v.textH = 14;
+          const int f = v.first; v.X = [f](int i) { return 64.0 + (i - f) * 9.0; }; v.lastX = (int)v.X(v.last) + 5;
+          const std::vector<swc::Prim> P = swc::paneLayout(E, v); std::vector<swc::Prim> T;
+          for (const swc::Prim& p : P) { if (p.x0 < v.l || p.x1 > v.lastX || std::min(p.y0, p.y1) < v.t || std::max(p.y0, p.y1) > v.b) ok = false;
+              if (p.k == 0) { ++fills; if (p.y0 > p.y1 || p.x0 > p.x1) ok = false; } else if (p.k == 2) ++lines; else { ++texts; for (const swc::Prim& q : T) if (swc::hits(p, q)) ok = false; T.push_back(p); } }
+          swc::View z = v; z.t = 0; z.b = 380; z.Y = [](double px) { return 380.0 - (px - 6500.0) / 1000.0 * 380.0; };
+          const std::vector<swc::Prim> Z = swc::zigLayout(E, z, nullptr); std::vector<swc::Prim> ZT;
+          for (const swc::Prim& p : Z) if (p.k == 1) { if (p.y0 < z.t || p.y1 > z.b || p.x0 < z.l || p.x1 > z.r) ok = false; for (const swc::Prim& q : ZT) if (swc::hits(p, q)) ok = false; ZT.push_back(p); } }
+      C(ok && texts > 40 && fills > 200 && lines == 24, "pane + ZigZag layouts: inside the pane, left of the last bar, no text on a text"); }
+    { swc::Bar fb = B.back(); fb.h += 500; swc::View z; z.l = 0; z.t = 0; z.r = 2000; z.b = 400; z.first = (int)B.size() - 100; z.last = (int)B.size(); z.textW = [](const std::string& s) { return (int)s.size() * 7; };
+      z.X = [](int i) { return (double)(i % 2000); }; z.Y = [](double) { return 200.0; };
+      const std::vector<swc::Prim> Z = swc::zigLayout(E, z, &fb); bool dash = false; for (const swc::Prim& p : Z) if (p.dash) dash = true; C(dash, "the live leg is drawn dashed"); }
+    C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
+    { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1+2" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0x", "labels"); }
+    std::printf(fails ? "t_swc: %d FAILED (%d passed)\n" : "t_swc: all %d passed\n", fails ? fails : passes, passes);
+    return fails ? 1 : 0;
+}

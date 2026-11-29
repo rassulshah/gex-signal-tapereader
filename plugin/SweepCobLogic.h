@@ -1,0 +1,231 @@
+// SweepCobLogic.h -- lsSweepCob / lsSweepCobZig 1.0.0 (2026-11-29): the "sweep Cob" pane and its ZigZag. SDK-free; every rule and
+// the layout live here (tests_sweepcob/t_swc.cpp).
+//
+// Rassul 2026-11-29 16:08 CT: "create an indictor, its purpose is to look for a cob especially when levels are swept. for example, lets say
+//   lon lo or S1 is swept, and an upwave occurs, when that upwave occurs and is a big upwave with a significant distance ratio, it will
+//   possibly be a cob".  16:14 "lets use a distance ratio of 1.8. also watch the pullbacks after ward, they should hold by not going below
+//   the origin of the cob and they should be small like .7 or less and that would be lvp".  16:18 "1. yes [S1 / S2 / R1 / R2 count]
+//   2. complete  3. either  4. just on the indicator".  16:20 "i also need a corresponding zig zag like i am currently using".  16:23 "go".
+// Reference = his RTL custom indicator Distance_Ratio_updn: ZigZag Oscillator, Use High / Low, Min Price Change 3 Bars;
+//   uppivot ? dist / (average rotation size of the last 20 up legs) : dnpivot ? -dist / (average of the last 20 down legs) : 0.
+//
+// RULES (all decided when the wave is COMPLETE = the ZigZag turned off it on a closed bar; nothing is ever changed afterwards)
+//   ZigZag   High / Low, 3 bars: an up wave turns down on a bar whose LOW is below the lows of the previous 3 bars (a down wave turns up on
+//            a HIGH above the previous 3 highs); a strictly higher high (lower low) moves the wave's extreme.
+//   ratio    the wave's size (origin pivot to its own pivot) / the average size of the previous 20 waves of the same direction (5+ needed).
+//   sweep    bullish: the wave's origin low is below a level and its pivot high above it, and the pivot bar CLOSES above the level
+//            (his rule of 2026-11-15: a wave that does not close back through the swept level is not one). Mirror for a bearish wave.
+//            Levels: the 3-hour S1 / S2 (R1 / R2) standing at the origin bar when the origin is the 3-hour swing's extreme, and - both
+//            pivots in RTH - the session's key levels ONL PDL PFL LonLO PWL AsiaLO PHL (ONH PDH PFH LonHI PWH AsiaHI PHH); exactly the
+//            level sets and tests of lsCobSignal 1.12 (cobs::Htf, klv::compute reused, not re-written).
+//   Cob      a sweep AND ratio >= 1.8.
+//   pullback the next waves the other way after a Cob, the first 3: one that trades through the Cob's origin ends the look ("Fail" on
+//            that wave); one that holds the origin and has a ratio <= 0.7 is an Lvp.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+#include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
+
+namespace swc {
+static const char* const VERSION = "1.0.0";
+static const double COB_DR = 1.8, LVP_DR = 0.7;
+static const int REV_BARS = 3, AVG_N = 20, AVG_MIN = 5, PB_MAX = 3;
+static const int MAX_BARS = 6000, KEEP_BARS = 5000;   // the host feeds at most KEEP_BARS; at MAX_BARS it replays the newest KEEP_BARS
+
+struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0, v = 0; };   // t = bar END, local seconds
+struct Wave {
+    int s = -1, e = -1, conf = -1, dir = 0;   // s = the origin pivot bar, e = its own pivot bar, conf = the bar that confirmed it
+    double size = 0, dr = 0, origin = 0;      // dr 0 = no average yet
+    bool cob = false, lvp = false, fail = false; int pbOf = -1;   // pbOf = the Cob wave this one is a pullback of
+    std::string lv;                            // the swept levels ("S1/LonLO")
+};
+
+struct Engine {
+    std::string mkt; double tick = 0.25; int perSec = 180, openMin = 510, closeMin = 900;
+    std::vector<Bar> B; std::vector<klv::Bar> K; std::vector<svl::Cls> cls; cobs::Htf H; std::vector<cobs::HSnap> hs;
+    std::map<long, std::map<std::string, double> > L;   // a session's key levels, known from its first RTH bar
+    int d = 0, ext = 0, start = 0; std::vector<Wave> W;
+    struct Look { int cob = -1, n = 0; }; std::vector<Look> looks;
+    long long cobs_ = 0, lvps_ = 0, fails_ = 0;
+
+    void reset() { B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); cobs_ = lvps_ = fails_ = 0; }
+    bool setMarket(const std::string& root, double tk, int spb) {
+        reset(); mkt = cobs::mktKey(root); tick = tk > 0 ? tk : 0.25; perSec = spb > 0 ? spb : 180;
+        return svl::rthOf(mkt.c_str(), openMin, closeMin);
+    }
+    double avgPrev(int dir, size_t upto) const {
+        double s = 0; int n = 0;
+        for (size_t k = upto; k-- > 0 && n < AVG_N;) if (W[k].dir == dir) { s += W[k].size; ++n; }
+        return n >= AVG_MIN && s > 0 ? s / n : 0;
+    }
+    std::string sweptBy(const Wave& w) const {
+        const int p0 = w.s, p1 = w.e, j = w.conf; if (p0 < 0 || p1 <= p0 || j >= (int)B.size() || hs.size() != B.size()) return std::string();
+        const int side = w.dir; const double eps = tick * 0.25;
+        const double e0 = side > 0 ? B[(size_t)p0].l : B[(size_t)p0].h, e1 = side > 0 ? B[(size_t)p1].h : B[(size_t)p1].l, c1 = B[(size_t)p1].c;
+        std::string out; auto add = [&](const char* nm) { if (!out.empty()) out += "/"; out += nm; };
+        auto through = [&](double v) { return side > 0 ? (e0 < v && v < e1 && c1 > v) : (e1 < v && v < e0 && c1 < v); };
+        const cobs::HSnap& h = hs[(size_t)p0];
+        if (side > 0) { if (!(h.dir >= 0 || e0 > h.ext + eps)) {      // the origin is the low of the 3-hour down swing
+                if (h.s1ok && through(h.s1)) add("S1");
+                if (h.s2ok && std::fabs(h.s2 - h.s1) > eps && through(h.s2)) add("S2"); } }
+        else { if (!(h.dir <= 0 || e0 < h.ext - eps)) {
+                if (h.r1ok && through(h.r1)) add("R1");
+                if (h.r2ok && std::fabs(h.r2 - h.r1) > eps && through(h.r2)) add("R2"); } }
+        const svl::Cls& c = cls[(size_t)j]; const svl::Cls& c0 = cls[(size_t)p0];
+        if (c.kind == svl::RTH && c0.kind == svl::RTH && c.sess == c0.sess) {
+            const std::map<long, std::map<std::string, double> >::const_iterator it = L.find(c.sess);
+            if (it != L.end()) {
+                static const char* const LO[] = { "ONL", "PDL", "PFL", "LonLO", "PWL", "AsiaLO", "PHL" };
+                static const char* const HI[] = { "ONH", "PDH", "PFH", "LonHI", "PWH", "AsiaHI", "PHH" };
+                for (int q = 0; q < 7; ++q) { const char* nm = side > 0 ? LO[q] : HI[q]; const std::map<std::string, double>::const_iterator v = it->second.find(nm);
+                    if (v != it->second.end() && std::isfinite(v->second) && through(v->second)) add(nm); }
+            }
+        }
+        return out;
+    }
+    void done(Wave w) {   // a wave was confirmed: its ratio, the Cob test, then the open pullback looks
+        w.size = w.dir > 0 ? B[(size_t)w.e].h - B[(size_t)w.s].l : B[(size_t)w.s].h - B[(size_t)w.e].l;
+        w.origin = w.dir > 0 ? B[(size_t)w.s].l : B[(size_t)w.s].h;
+        const double a = avgPrev(w.dir, W.size()); w.dr = a > 0 ? w.size / a : 0;
+        const int me = (int)W.size();
+        for (size_t q = 0; q < looks.size();) {
+            Look& k = looks[q]; const Wave& cw = W[(size_t)k.cob];
+            if (cw.dir == w.dir) { ++q; continue; }
+            const double px = w.dir < 0 ? B[(size_t)w.e].l : B[(size_t)w.e].h;
+            const bool broke = cw.dir > 0 ? px < cw.origin : px > cw.origin;
+            if (broke) { if (!w.fail) { w.fail = true; ++fails_; } looks.erase(looks.begin() + (long)q); continue; }
+            if (w.pbOf < 0) w.pbOf = k.cob;
+            if (!w.lvp && w.dr > 0 && w.dr <= LVP_DR + 1e-9) { w.lvp = true; ++lvps_; }
+            if (++k.n >= PB_MAX) { looks.erase(looks.begin() + (long)q); continue; }
+            ++q;
+        }
+        if (w.dr >= COB_DR - 1e-9) { w.lv = sweptBy(w); if (!w.lv.empty()) { w.cob = true; ++cobs_; Look k; k.cob = me; looks.push_back(k); } }
+        W.push_back(w);
+    }
+    void addBar(const Bar& b) {
+        B.push_back(b); hs.push_back(H.add(cobBar(b), perSec));
+        klv::Bar kb; kb.days = (long)cobs::floorDiv(b.t, 86400); kb.endSec = (int)(b.t - (long long)kb.days * 86400); kb.h = (float)b.h; kb.l = (float)b.l; kb.c = (float)b.c; kb.o = (float)b.o; kb.v = b.v;
+        K.push_back(kb);
+        const svl::Cls c = svl::classify(kb.days, kb.endSec, perSec, openMin, closeMin); cls.push_back(c);
+        if (c.kind == svl::RTH && !L.count(c.sess)) {
+            std::map<std::string, double>& m = L[c.sess];
+            const std::vector<klv::Level> lv = klv::compute(K, perSec, openMin, closeMin, tick);
+            for (const klv::Level& x : lv) m[x.code] = x.price;
+            while (L.size() > 40) L.erase(L.begin());
+        }
+        const int j = (int)B.size() - 1;
+        if (j == 0) return;
+        if (j == 1) { d = B[1].h >= B[0].h ? 1 : -1; ext = 0; start = 0; }
+        if (d > 0) {
+            if (B[(size_t)j].h > B[(size_t)ext].h) ext = j;
+            else if (j >= REV_BARS && j != ext) { double m = B[(size_t)j - 1].l; for (int q = 2; q <= REV_BARS; ++q) m = std::min(m, B[(size_t)(j - q)].l);
+                if (B[(size_t)j].l < m) { Wave w; w.s = start; w.e = ext; w.conf = j; w.dir = 1; if (ext > start) done(w); start = ext; ext = j; d = -1; } }
+        } else {
+            if (B[(size_t)j].l < B[(size_t)ext].l) ext = j;
+            else if (j >= REV_BARS && j != ext) { double m = B[(size_t)j - 1].h; for (int q = 2; q <= REV_BARS; ++q) m = std::max(m, B[(size_t)(j - q)].h);
+                if (B[(size_t)j].h > m) { Wave w; w.s = start; w.e = ext; w.conf = j; w.dir = -1; if (ext > start) done(w); start = ext; ext = j; d = 1; } }
+        }
+    }
+    static cobs::Bar cobBar(const Bar& b) { cobs::Bar x; x.t = b.t; x.o = b.o; x.h = b.h; x.l = b.l; x.c = b.c; x.v = b.v; return x; }
+};
+
+// ---- drawing: SDK-free primitives ------------------------------------------------------------------------------------------------------------
+struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; };   // k 0 fill, 1 text (bold 10), 2 line
+struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW; int textH = 14; int lastX = 100000; };
+static const unsigned C_UP = 0x0022C55E, C_UP_MID = 0x0015803D, C_UP_DIM = 0x0014532D, C_DN = 0x00EF4444, C_DN_MID = 0x00B91C1C, C_DN_DIM = 0x007F1D1D,
+                      C_TXT = 0x00E5E7EB, C_GREY = 0x006B7280, C_HEAD = 0x009A9A9A;
+
+inline std::string ratioText(double dr, bool sign, int dir) { char b[24]; std::snprintf(b, sizeof b, sign ? "%s%.1f" : "%s%.1fx", sign && dir < 0 ? "-" : "", dr); return b; }
+inline std::string cobText(const Wave& w) {   // "Cob LonLO" / "Cob S1+2" (the first level, then how many more)
+    const size_t a = w.lv.find('/'); if (a == std::string::npos) return "Cob " + w.lv;
+    const long more = (long)std::count(w.lv.begin(), w.lv.end(), '/'); return "Cob " + w.lv.substr(0, a) + "+" + std::to_string(more);
+}
+inline bool hits(const Prim& a, const Prim& b) { return a.x0 < b.x1 + 2 && b.x0 < a.x1 + 2 && a.y0 < b.y1 && b.y0 < a.y1; }
+
+// the pane: one block per completed wave (up from zero, the wave's colour), the 1.8 / 0.7 lines, the tags. Nothing right of the last bar.
+inline std::vector<Prim> paneLayout(const Engine& E, const View& v) {
+    std::vector<Prim> P; if (!v.X || !v.textW || v.b - v.t < 40) return P;
+    const int top = v.t + 2 * v.textH + 6, bot = v.b - 1, right = std::min(v.r, v.lastX);
+    double cap = 4.0; for (const Wave& w : E.W) if (w.e >= v.first && w.s <= v.last && w.dr > cap) cap = w.dr;
+    cap = std::min(cap, 8.0);
+    auto yOf = [&](double dr) { return bot - (int)std::lround(std::min(dr, cap) / cap * (double)(bot - top)); };
+    std::vector<Prim> tx;   // texts placed so far (no overlaps: a text that would touch one already placed is not drawn)
+    auto text = [&](int xc, int yTop, const std::string& s, unsigned col, bool centre) {
+        const int w = v.textW(s); Prim p; p.k = 1; p.s = s; p.col = col; p.x0 = centre ? xc - w / 2 : xc; p.x1 = p.x0 + w; p.y0 = yTop; p.y1 = yTop + v.textH;
+        if (p.x0 < v.l + 1) { p.x1 += v.l + 1 - p.x0; p.x0 = v.l + 1; }
+        if (p.x1 > right - 1) { p.x0 -= p.x1 - (right - 1); p.x1 = right - 1; }
+        if (p.x0 < v.l + 1 || p.y0 < v.t || p.y1 > v.b) return false;
+        for (const Prim& q : tx) if (hits(p, q)) return false;
+        tx.push_back(p); return true; };
+    text(v.l + 4, v.t + 1, std::string("Sweep Cob v") + VERSION, C_HEAD, false);
+    struct Blk { const Wave* w; int x0, x1, y; }; std::vector<Blk> blk;
+    for (const Wave& w : E.W) {
+        if (w.e < v.first || w.s + 1 > v.last || !(w.dr > 0)) continue;
+        const int a = std::max(w.s + 1, v.first), b2 = std::min(w.e, v.last); if (b2 < a) continue;
+        int x0 = (int)std::lround(v.X(a)) - v.bw / 2, x1 = (int)std::lround(v.X(b2)) + (v.bw - 1) / 2;
+        x0 = std::max(x0, v.l); x1 = std::min(x1, right - 1); if (x1 < x0) continue;
+        const bool up = w.dir > 0, hot = w.cob || w.lvp, big = w.dr >= COB_DR - 1e-9;
+        Prim p; p.k = 0; p.x0 = x0; p.x1 = x1; p.y0 = yOf(w.dr); p.y1 = bot;
+        p.col = up ? (hot ? C_UP : big ? C_UP_MID : C_UP_DIM) : (hot ? C_DN : big ? C_DN_MID : C_DN_DIM);
+        P.push_back(p); Blk k; k.w = &w; k.x0 = x0; k.x1 = x1; k.y = p.y0; blk.push_back(k);
+    }
+    { Prim a; a.k = 2; a.x0 = v.l; a.x1 = right - 1; a.y0 = a.y1 = yOf(COB_DR); a.col = C_TXT; P.push_back(a);
+      Prim c; c.k = 2; c.x0 = v.l; c.x1 = right - 1; c.y0 = c.y1 = yOf(LVP_DR); c.col = C_GREY; P.push_back(c); }
+    // tags first (Cob, Lvp, Fail), then the ratios of the waves that matter
+    for (const Blk& k : blk) { const Wave& w = *k.w; const int xc = (k.x0 + k.x1) / 2;
+        if (w.cob) text(xc, k.y - 2 * v.textH - 1, cobText(w), w.dir > 0 ? C_UP : C_DN, true);
+        else if (w.lvp) text(xc, k.y - 2 * v.textH - 1, "Lvp", C_TXT, true);
+        else if (w.fail) text(xc, k.y - 2 * v.textH - 1, "Fail", C_GREY, true); }
+    for (const Blk& k : blk) { const Wave& w = *k.w;
+        if (w.cob || w.lvp || w.fail || w.pbOf >= 0 || w.dr >= COB_DR - 1e-9) text((k.x0 + k.x1) / 2, k.y - v.textH - 1, ratioText(w.dr, false, w.dir), C_TXT, true); }
+    P.insert(P.end(), tx.begin(), tx.end());
+    return P;
+}
+
+// the price chart: the ZigZag leg by leg in its colour, the ratio at every pivot (+ above an up pivot, - under a down pivot, as his RTL
+// indicator plots it), the live leg dashed from the last pivot to the newest extreme (it moves until the 3-bar reversal confirms it).
+inline std::vector<Prim> zigLayout(const Engine& E, const View& v, const Bar* form) {
+    std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || E.B.size() < 2) return P;
+    std::vector<Prim> tx;
+    auto px = [&](int i, bool hi) { return hi ? E.B[(size_t)i].h : E.B[(size_t)i].l; };
+    for (const Wave& w : E.W) {
+        if (w.e < v.first - 1 || w.s > v.last + 1) continue;
+        Prim p; p.k = 2; p.col = w.dir > 0 ? C_UP : C_DN;
+        p.x0 = (int)std::lround(v.X(w.s)); p.y0 = (int)std::lround(v.Y(px(w.s, w.dir < 0)));
+        p.x1 = (int)std::lround(v.X(w.e)); p.y1 = (int)std::lround(v.Y(px(w.e, w.dir > 0)));
+        P.push_back(p);
+        if (!(w.dr > 0) || w.e < v.first || w.e > v.last) continue;
+        const std::string s = ratioText(w.dr, true, w.dir); const int tw = v.textW(s);
+        Prim t; t.k = 1; t.s = s; t.col = w.dir > 0 ? C_UP : C_DN; t.x0 = p.x1 - tw / 2; t.x1 = t.x0 + tw;
+        t.y0 = w.dir > 0 ? p.y1 - v.textH - 4 : p.y1 + 4; t.y1 = t.y0 + v.textH;
+        if (t.y0 < v.t || t.y1 > v.b || t.x0 < v.l || t.x1 > v.r) continue;
+        bool clash = false; for (const Prim& q : tx) if (hits(t, q)) { clash = true; break; }
+        if (!clash) tx.push_back(t);
+    }
+    if (E.d != 0 && E.start >= 0 && E.start < (int)E.B.size()) {   // the live leg
+        int e = E.ext; double epx = px(e, E.d > 0); int ei = e;
+        if (form) { if (E.d > 0 ? form->h > epx : form->l < epx) { epx = E.d > 0 ? form->h : form->l; ei = (int)E.B.size(); } }
+        if (ei > E.start && ei >= v.first - 1 && E.start <= v.last + 1) {
+            Prim p; p.k = 2; p.dash = true; p.col = E.d > 0 ? C_UP : C_DN;
+            p.x0 = (int)std::lround(v.X(E.start)); p.y0 = (int)std::lround(v.Y(px(E.start, E.d < 0)));
+            p.x1 = (int)std::lround(v.X(ei)); p.y1 = (int)std::lround(v.Y(epx)); P.push_back(p); }
+    }
+    P.insert(P.end(), tx.begin(), tx.end());
+    return P;
+}
+
+inline std::string statusText(const Engine& E, const std::string& sym) {
+    std::string s = std::string("lsSweepCob ") + VERSION + "\nVERSION," + VERSION + "\nMARKET," + E.mkt + "\nSYMBOL," + sym + "\nSECONDS_PER_BAR," + std::to_string(E.perSec) +
+        "\nRULES,ZigZag High/Low 3 bars; ratio = wave / average of the previous 20 same-direction waves (5+); Cob = a swept level (S1 S2 R1 R2 or a session key level, pivot bar closed back through it) and ratio >= 1.8; Lvp = a pullback (first 3) that holds the Cob origin with ratio <= 0.7; Fail = a pullback through the origin" +
+        "\nBARS," + std::to_string(E.B.size()) + "\nWAVES," + std::to_string(E.W.size()) + "\nCOBS," + std::to_string(E.cobs_) + "\nLVPS," + std::to_string(E.lvps_) + "\nFAILS," + std::to_string(E.fails_) + "\n";
+    int n = 0;
+    for (size_t k = E.W.size(); k-- > 0 && n < 40;) { const Wave& w = E.W[k]; if (!w.cob && !w.lvp && !w.fail) continue; ++n;
+        char b[200]; std::snprintf(b, sizeof b, "%s,%lld,%s,%.2f,%s,%.10g\n", w.cob ? "COB" : w.lvp ? "LVP" : "FAIL", E.B[(size_t)w.e].t, w.dir > 0 ? "UP" : "DN", w.dr, w.lv.empty() ? "-" : w.lv.c_str(), w.origin); s += b; }
+    return s;
+}
+} // namespace swc

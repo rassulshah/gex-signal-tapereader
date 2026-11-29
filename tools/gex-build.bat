@@ -110,6 +110,9 @@ REM (2026-11-17 21:17 CT, Rassul "more human readable and simplified", "lets do 
 call :one ZzoCombo lsZzoCombo ZzoComboView.h ZzoDeltaLogic.h ZzoParams.h SessionVWAPLogic.h OnTouchLogic.h OnTouchParams.h HostSlot.h SettingsGuard.h ZzoCobFinder.h MarketKey.h CobCheck.h CobSignalLogic.h KeyLevelsLogic.h CobImpulseLogic.h WaveRead.h SplitText.h PlainRead.h PerfGuard.h SignalBoard.h BannerBoard.h
 REM (2026-11-12) lsZzoComboMarks 2.7.0 (ZzoComboMarks.cpp = ZzoCombo.cpp + ZC_MARKS): SR / CB badges on the price pane
 call :one ZzoComboMarks lsZzoComboMarks ZzoCombo.cpp ZzoComboView.h ZzoDeltaLogic.h ZzoParams.h SessionVWAPLogic.h OnTouchLogic.h OnTouchParams.h HostSlot.h SettingsGuard.h ZzoCobFinder.h MarketKey.h CobCheck.h CobSignalLogic.h KeyLevelsLogic.h CobImpulseLogic.h PerfGuard.h SignalBoard.h BannerBoard.h
+REM (2026-11-29 16:23 CT, Rassul "create an indictor ... look for a cob especially when levels are swept", "i also need a corresponding zig zag", "go") lsSweepCob 1.0.0 (its own pane) + lsSweepCobZig 1.0.0 (SweepCobZig.cpp = SweepCob.cpp + SWC_ZIG, the price pane): distance ratio per ZigZag wave, Cob = swept level + 1.8x, Lvp = 0.7x pullback that holds
+call :one SweepCob lsSweepCob SweepCobLogic.h CobSignalLogic.h KeyLevelsLogic.h CobImpulseLogic.h ZzoDeltaLogic.h ZzoParams.h SessionVWAPLogic.h OnTouchLogic.h OnTouchParams.h MarketKey.h HostSlot.h SettingsGuard.h
+call :one SweepCobZig lsSweepCobZig SweepCob.cpp SweepCobLogic.h CobSignalLogic.h KeyLevelsLogic.h CobImpulseLogic.h ZzoDeltaLogic.h ZzoParams.h SessionVWAPLogic.h OnTouchLogic.h OnTouchParams.h MarketKey.h HostSlot.h SettingsGuard.h
 REM (2026-11-01 22:24 CT) lsBigPrint 1.0.0 "Big Print": one pane - biggest ask / bid print in N bars, V in N, BGB / BRB; replaces his BV_Since / BRB / BGB panes; no settings
 rem (2026-11-17 21:15 retired, Rassul "aren't you going to remove what i dont use ?" - off his charts) call :one BigPrint lsBigPrint BigPrintLogic.h HostSlot.h SettingsGuard.h
 call :one IRTReader    lsIRTReader    IRTReaderLogic.h DealerLogic.h HostSlot.h SettingsGuard.h SettingsHost.h SettingsSpec.h ArrivalStamp.h PerfGuard.h
@@ -419,7 +422,7 @@ REM ---- :status  one file a human (or Claude, over the bridge) can read at a gl
 > "%STATUS%" echo GEX BUILD STATUS  %DATE% %TIME%
 if defined HOLD ( >> "%STATUS%" echo INSTALL WINDOW: HELD !HOLDWHY! - no plugin installs on weekdays 6:10 AM-3:00 PM CT; new builds install the first time Investor/RT is closed after 3:00 PM ^(weekends any time^) ) else ( >> "%STATUS%" echo INSTALL WINDOW: open !HOLDWHY! - builds install when Investor/RT is closed ^(any day, any time^) )
 if defined SETFAIL ( >> "%STATUS%" echo SETTINGS CONTRACT: FAILED - nothing is built until it passes, see plugin\out\SETTINGS-CONTRACT.txt ) else if exist "%OUT%\settings-contract.ok" ( >> "%STATUS%" echo SETTINGS CONTRACT: passed )
-for %%N in (LimitProfile DeltaProfile DeltaProfileHourly HodLod SessionVWAP WavePOC Breakout Breakout1 CobSignal IRTReader ChartView FirstExtreme BookFlow BookFlowBg DefenseLines Context ZoneDefense ZoneDefenseMarks SR StepTrend RevRead RevReadMarks ZzoCombo ZzoComboMarks VolRead RangeRead HtfSR EventCal SDMO MorrisRSI EffortRewardPane Turn Bo3h) do (
+for %%N in (LimitProfile DeltaProfile DeltaProfileHourly HodLod SessionVWAP WavePOC Breakout Breakout1 CobSignal IRTReader ChartView FirstExtreme BookFlow BookFlowBg DefenseLines Context ZoneDefense ZoneDefenseMarks SR StepTrend RevRead RevReadMarks ZzoCombo ZzoComboMarks VolRead RangeRead HtfSR EventCal SDMO MorrisRSI EffortRewardPane Turn Bo3h SweepCob SweepCobZig) do (
   set B=& set I=& set P=
   if exist "%OUT%\%%N.built" set /p B=<"%OUT%\%%N.built"
   if exist "%OUT%\%%N.installed" set /p I=<"%OUT%\%%N.installed"
