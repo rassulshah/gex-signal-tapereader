@@ -150,6 +150,7 @@ struct Engine {
     int openMin = 510, closeMin = 900, per = 180;
     // (1.3.1) this market's thresholds (setMarket: ZzoParams.h row, else the 1.3.0 numbers)
     double abEffort = AB_EFFORT, abBack = AB_BACK, cmxVol = CMX_VOL, swDelta = SW_DELTA, swVol = SW_VOL, swSize = SW_SIZE;
+    bool segFill = false;  // (Combo 3.3.2, Rassul 2026-11-29 17:48 CT "are you making iszzocombo updated live also ?" - the pane was blank for the first waves of every evening) true = a session part with fewer than MIN_HIST same-way waves of its own takes its normal from the most recent same-way waves of EARLIER parts of the same kind (overnight from earlier overnights, as RTH already does from earlier RTH); false = the 1.3.x rule (lsCobSignal, ZZO Delta / Volume, BookFlow: unchanged); kept by reset()
     int revBars = 1;       // (Combo 2.1.0) ZigZag reversal bars: 1 (beyond the previous bar; Delta / Volume) or COMBO_REV_BARS = 3 (Combo / ZigZag); kept by reset()
     bool showAb = false;   // (Combo) draw Ab on this market (ZzoParams.h; built-in: ES only)
     std::vector<Bar> B; Walk Z; std::vector<Wave> W; long long trimmed = 0; long long noVap = 0;
@@ -236,8 +237,8 @@ struct Engine {
     template <class F> bool baseOf(int dir, long long seg, size_t nW, F f, double& med) const {
         std::vector<long long> v;
         for (size_t k = nW; k-- > 0 && (int)v.size() < HIST;) { const Wave& w = W[k]; if (w.dir == dir && w.seg == seg) v.push_back(f(w)); }
-        if ((int)v.size() < MIN_HIST && kindOf(seg) == svl::RTH)
-            for (size_t k = nW; k-- > 0 && (int)v.size() < HIST;) { const Wave& w = W[k]; if (w.dir == dir && w.seg < seg && kindOf(w.seg) == svl::RTH) v.push_back(f(w)); }
+        if ((int)v.size() < MIN_HIST && (kindOf(seg) == svl::RTH || segFill)) { const int kd = kindOf(seg);
+            for (size_t k = nW; k-- > 0 && (int)v.size() < HIST;) { const Wave& w = W[k]; if (w.dir == dir && w.seg < seg && kindOf(w.seg) == kd) v.push_back(f(w)); } }
         if ((int)v.size() < MIN_HIST) return false;
         return medianOf(v, med) && med > 0;
     }
@@ -343,7 +344,7 @@ struct Engine {
         if (form) {
             std::vector<Bar> b2 = B; Bar f = *form; f.seg = segOf(f.t); b2.push_back(f);
             Walk z = Z; int s = 0, e = 0, d = 0; const int j = (int)b2.size() - 1;
-            Engine tmp; tmp.W = W;
+            Engine tmp; tmp.W = W; tmp.segFill = segFill;   // (3.3.2) the live waves use the same normal rule
             if (step(b2, z, j, s, e, d, revBars)) { Wave w = tmp.make(b2, s, e, d, tmp.W.size(), true); out.push_back(w); tmp.W.push_back(w); }
             const int ls = z.any ? z.start + 1 : 0;
             liveTail(tmp, b2, ls, j, z, out);
