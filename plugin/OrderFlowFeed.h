@@ -153,7 +153,8 @@
 
 namespace off {
 
-static const char* const VERSION = "1.18.0";   // 1.18.0 (2026-11-24, Rassul 20:46-20:54 "make the update for magnitude also so everything is covered"): Rec.bigC / bigOk - the lots from aggressor orders at or over the large threshold in force (in memory only; the record line is unchanged)
+static const char* const VERSION = "1.19.0";   // 1.19.0 (2026-11-28, Rassul 17:59-18:00 CT "lets build it", "go" - the Reversal Read's Hit back half): Rec.hbC / hbOk - lots from aggressor orders at or over the SEHWAT big size (ES 56, NQ 27, CL 50, GC 30, HG 30, NG 50, 6E 123; Engine.hbThr, set from the market by the pane host) per RESTING side hit; in memory only, the record line is unchanged
+// was static const char* const VERSION = "1.18.0";   // 1.18.0 (2026-11-24, Rassul 20:46-20:54 "make the update for magnitude also so everything is covered"): Rec.bigC / bigOk - the lots from aggressor orders at or over the large threshold in force (in memory only; the record line is unchanged)
 // was static const char* const VERSION = "1.17.0";   // 1.17.0 (2026-11-18, Rassul 09:53-10:14 CT "consider the memory leaks because irt has been freezing alot", "start now"): the queued order events are routed in slices (at most FLUSH_MAX events / FLUSH_BUDGET_MS per calc / draw, the rest on the next call, in order; the direct read waits until the queue is empty) - a pane coming back from a hidden layout tab no longer routes up to 400,000 events in one go (a multi-second freeze per pane)   // 1.16.1 (2026-11-07): a feed-open crash guard older than 2 h is stale and cleared (HG blocked 11-05..11-07);   // 1.16.0 (2026-10-28): the node ladder (NodeLadder.h, Engine.ladder);   // 1.15.0 (2026-10-22 evening fix build): pairPx floor = 50% of the pane (pairFloorPx / pairTopRow) - the squashed pair bars;   // 1.14.0 (2026-10-22 evening, Rassul 17:16 CT approved IMPLIED FILLS option B; ImpliedFill.h 1.0.0): a FILL whose raw side is neither bid nor offer (the recorder's "?", the implied / spread-driven fills: CL 10%, NG 5.4%, HG 3.3%, 6E 2.6%, GC 0.7%, ES / NQ 0 of volume) is flagged on the Ev (Ev::implied, set ONCE in evOf for every consumer) and, while LRA-Implied-<MKT>.csv says exclude (or the file is missing), it still takes its lots from the resting order and sets the last trade, but is NOT a hit, an aggressor order, a sweep, a big lot, a pace second, a touch or a refill trigger; Acc / Rec carry fillAll (every filled lot incl. implied) and fillImpl (implied lots) - not in the record line - for the hover row "Implied: NN% of this candle's volume"; Engine.ip = the params, impliedFills / impliedLots counted for the status IMPLIED line;   // 1.13.0 (2026-10-21 20:11-20:23 CT Rassul, attacker letters K / S on lsBidAskStats 1.26.0): each aggressor order keeps its first fill second and its lowest / highest fill price (Aggr t0 / lo / hi); a decided Rec carries the candle's BIGGEST aggressor order and its biggest SWEEP (>= sweepLevels prices, by lots) per side (Rec::big / Rec::sweep: lots, second, prices - not in the record line, the host writes its own K / S / AS lines); Acc keeps the lots hit per second per side (hitSec, the attack pace into / after the extreme); SessionFile reads / keeps more than one extra-line tag (moreTags) up to extraCap lines;   // 1.12.0 (2026-10-21, Top Attacker #2 G / Top Defender #2 W, lsBookFlow 1.19.0): Acc keeps the pulls / adds / moves up to the candle's low / high fill (pullLo / pullHi / addLo / addHi / movLo / movHi: the part after the extreme = total - these); Engine.sink (BookSink) gets every classified near-price add / pull / fill (side, price, second, candle) - lsBookFlow only; an InfoRow cell side 2 = grey;   // 1.11.0 (2026-10-21, Top Defender #3): Engine.trackMoves (off by default; lsBookFlow on) - order MOVES (same-id re-price / unique cancel + re-post) confirmed after 0.5 s rest into Acc.moves (MoveLogic.h);   // 1.10.1: box rows cut (Aggression: Lots, Pace; Book Flow: Net, Pace);   // 1.10.0 (2026-10-16 22:00, Rassul): Book Flow net-bar labels = ratio (yellow) over pace (grey), no lots; Aggression + Book Flow show the left-justified numbers box in their own pane (boxOnly);   // 1.9.0 (2026-10-16 18:04-18:16, Rassul): Aggression + Book Flow draw NO text lines (textOff); ratios against the plain N-bar average (the 30-min slot yardstick is off); spike labels = ratio above the bar, lots + pace inside it, no "p"; Aggression labels only bars of 2.0x or more (onlyHigh), the rest drawn dim;   // 1.8.1: no hovers on the panes (Rassul 18:57);   // 1.8.0 (2026-10-15 audit #1): ratios / spikes against the same 30-min slot (log mean / 2 SD) over this + up to 4 earlier sessions;   // 1.7.0 (2026-10-15): the bar hover - the hovered candle's answer beside it in every pane;   // 1.6.1 (2026-10-15): the pane name + question in front of the read line;   // 1.6.0 (2026-10-14 night): one bar per candle (opt-in drawBars mode);   // 1.5.0 (2026-10-14 night): the READ box -> one zone read line (ZoneRead.h), I -> I?;   // 1.4.0 (2026-10-14 evening): 250 ms order-feed clock + queue, MBO_COVERAGE; 1.3.1 (2026-10-14 CR5300): spike labels never lose rows to another spike (time-order layout, no shrink pass), scroll-stable; 1.3.0 (2026-10-14 CR4800): read box + numbers hover, offsets, white letters, one spike label per candle, rare-L;   // 1.2.1 (2026-10-13 9:30 PM): rebuilt % <= 100% (per-price credit); 1.2.0 (2026-10-13): lots, pace, rebuilt, reset, options line; 1.1.0: stop-run mark slot + extra record lines; 1.0.1: letter I
 typedef long long Tick;
 enum Side { BID = 0, ASK = 1 };                    // BID = resting buy orders, ASK = resting sell orders
@@ -457,6 +458,7 @@ struct Rec {
     // its biggest sweep (one aggressor order at >= sweepLevels prices, the most lots) per RESTING side hit - the attacker letters K / S
     struct Top { long long lots = 0, sec = -1, nPx = 0; Tick lo = 0, hi = 0; };
     Top big[2], sweep[2];
+    long long hbC[2] = {0, 0}; bool hbOk = false;     // (1.19.0) NOT in the record line: lots from aggressor orders >= Engine.hbThr (the SEHWAT big size) per RESTING side hit; hbOk = hbThr was set
     long long bigC[2] = {0, 0}; bool bigOk = false;   // (1.18.0, Rassul 2026-11-24 20:54) NOT in the record line: lots from aggressor orders >= thrAggr (the S20 tier in force) per RESTING side hit; bigOk = thrAggr was known
     long long fillAll = 0, fillImpl = 0;                 // (1.14.0) NOT in the record line: filled lots incl. implied / implied lots (the hover row)
 };
@@ -517,6 +519,7 @@ public:
     long long curKey = 0, lastS = 0;                   // the candle the event belongs to (set by the caller); the newest event second
     nl2::Ladder* ladder = nullptr;                    // (1.16.0) the per-price node ladder (lsBookFlow sets it; null = none) - NodeLadder.h
     BookSink* sink = nullptr; long long evTs = 0;       // (1.12.0) the classified-event watcher (lsBookFlow sets it every pump; null = none); the event second
+    long long hbThr = 0;                               // (1.19.0) the SEHWAT big-order size of this market (hbLotFor; 0 = not counted)
     double adMedian = 0.1;                             // the market's median slowdown (set by the caller; DefenseTurn.h table)
     void touchFill(int s, Tick px, long long size, long long ts, long long restBefore) {
         if ((s != BID && s != ASK) || px <= 0 || size <= 0 || ts <= 0 || ts < lastS) return;
@@ -785,6 +788,7 @@ public:
         r.thrAggr = rareThreshold(aggrDist, aggrBar, P.largeLotAggr, P);
         if (useLP && P.largeLotAggr <= 0) { const llp::Tiers T = lp.tiersFor(chan); if (T.ok) r.thrAggr = std::max(1LL, T.t[0]); }   // a fixed lot size in the params file still wins
         r.thrRest = rareThreshold(restDist, restBar, P.largeLotResting, P); r.bigOk = r.thrAggr > 0;   // (1.18.0)
+        r.hbOk = hbThr > 0;   // (1.19.0)
         for (int s = 0; s < 2; ++s) {
             r.pullN[s] = a.pullN[s]; r.pullC[s] = a.pullC[s]; r.pullMax[s] = a.pullMax[s]; r.pullClose[s] = a.pullClose[s];
             r.addN[s] = a.addN[s]; r.addC[s] = a.addC[s]; r.addMax[s] = a.addMax[s];
@@ -808,6 +812,7 @@ public:
             if (g.size > r.aggrMax[s]) r.aggrMax[s] = g.size;
             r.aggrN[s]++; r.aggrC[s] += g.size;                            // (1.2.0) aggressor orders / their lots on this side
             if (r.thrAggr > 0 && g.size >= r.thrAggr) r.bigC[s] += g.size;   // (1.18.0) the big orders' lots (the buy / sell bars' dark part)
+            if (hbThr > 0 && g.size >= hbThr) r.hbC[s] += g.size;            // (1.19.0) the Hit back lots
             if (lv > bestLv[s] || (lv == bestLv[s] && g.size > bestSz[s])) { bestLv[s] = lv; bestSz[s] = g.size; }
             // (1.13.0) the biggest order (ties: the earlier one) and the biggest sweep by lots (>= sweepLevels prices; ties: the earlier one)
             Rec::Top& b = r.big[s];
@@ -1711,6 +1716,10 @@ inline std::string marketName(std::string r) {
     if (has("EU") || has("6E") || has("E6")) return "EU";
     if (has("ES") || has("EP")) return "ES";
     return fileKey(r.substr(0, 8));
+}
+// (1.19.0) the SEHWAT big-order size (lots) per market: about the top 0.1% of aggressor orders (the 20-day study, 2026-11-28); 0 = unknown market
+inline long long hbLotFor(const std::string& m) {
+    return m == "ES" ? 56 : m == "NQ" ? 27 : m == "CL" ? 50 : m == "GC" ? 30 : m == "HG" ? 30 : m == "NG" ? 50 : (m == "EU" || m == "6E") ? 123 : 0;
 }
 // the params file of a market, re-read only when its stamp changes (checked at most every 5 s)
 // (a same-second, same-size rewrite keeps the stamp: the file is also re-read once a minute; true only when the result changed)
@@ -3143,6 +3152,7 @@ private:
         S.e = Engine(); S.accs.clear(); S.closedAt.clear(); S.ser.bars.clear(); S.barEnds.clear();
         S.formingKey = 0; S.firstBarKey = -1; S.lastClosedKey = 0; S.atr = 0; S.atrCount = -1; S.loaded = false; S.curSession.clear(); S.file = SessionFile();
         S.identity = id; S.symbol = sym; S.spb = spb; S.tick = tick; S.market = marketName(root.empty() ? sym : root);
+        S.e.hbThr = hbLotFor(S.market);                                    // (1.19.0) the Hit back size; Engine() above cleared it
         S.zone = nl::zoneFor(S.market); S.params = ParamCache(); S.opt = OptCache(); S.rw = ResetWatch();
         S.settingsStamp = -2; S.settingsCheckMs = -1; S.hov.hover.set(-1); S.hov.wnds.clear(); S.lastStatusText.clear();
         S.zr = zread::Host(); S.zrCount = -1; S.zrSession = -1;            // (1.5.0)
