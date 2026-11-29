@@ -32,12 +32,16 @@ int main() {
     // ---- 3. Cob / Lvp / Fail on the real bars: every flag obeys its rule
     { long cob = 0, lvp = 0, fl = 0, bad = 0, s12 = 0, key = 0;
       for (size_t k = 0; k < E.W.size(); ++k) { const swc::Wave& w = E.W[k];
-          if (w.cob) { ++cob; if (!(w.dr >= swc::COB_DR - 1e-9) || w.lv.empty()) ++bad; if (w.lv.find("S1") != std::string::npos || w.lv.find("R1") != std::string::npos || w.lv.find("S2") != std::string::npos || w.lv.find("R2") != std::string::npos) ++s12; else ++key; }
+          if (w.cob) { ++cob; if (!(w.dr >= swc::COB_DR - 1e-9) || w.lv.empty()) ++bad;
+              { // (1.0.3) at the extreme AS OF the confirming bar, recomputed from the bars: the session's low (high) bar so far
+                const long ss = E.cls[(size_t)w.conf].sess; int li = -1, hi2 = -1;
+                for (int q = w.conf; q >= 0 && E.cls[(size_t)q].sess == ss && E.cls[(size_t)q].kind != svl::NONE; --q) { if (li < 0 || E.B[(size_t)q].l <= E.B[(size_t)li].l) li = q; if (hi2 < 0 || E.B[(size_t)q].h >= E.B[(size_t)hi2].h) hi2 = q; }
+                if (li < 0 || !(w.dir > 0 ? E.B[(size_t)w.s].l < E.B[(size_t)li].h : E.B[(size_t)w.s].h > E.B[(size_t)hi2].l)) ++bad; } if (w.lv.find("S1") != std::string::npos || w.lv.find("R1") != std::string::npos || w.lv.find("S2") != std::string::npos || w.lv.find("R2") != std::string::npos) ++s12; else ++key; }
           if (w.lvp) { ++lvp; if (!(w.dr > 0 && w.dr <= swc::LVP_DR + 1e-9) || w.pbOf < 0 || w.fail) ++bad;
               else { const swc::Wave& c = E.W[(size_t)w.pbOf]; const double px = w.dir < 0 ? E.B[(size_t)w.e].l : E.B[(size_t)w.e].h; if (!c.cob || c.dir == w.dir || (c.dir > 0 ? px < c.origin : px > c.origin) || (int)k <= w.pbOf) ++bad; } }
           if (w.fail) { ++fl; bool found = false; for (size_t q = k; q-- > 0 && k - q <= 8;) { const swc::Wave& c = E.W[q]; if (c.cob && c.dir != w.dir) { const double px = w.dir < 0 ? E.B[(size_t)w.e].l : E.B[(size_t)w.e].h; if (c.dir > 0 ? px < c.origin : px > c.origin) found = true; } } if (!found) ++bad; }
           if (!w.cob && !w.lv.empty()) ++bad; }
-      std::printf("real ES: waves %zu, Cobs %ld (3-hour %ld, key level only %ld), Lvp %ld, Fail %ld\n", E.W.size(), cob, s12, key, lvp, fl);
+      std::printf("real ES: waves %zu, Cobs %ld (3-hour %ld, key level only %ld), Lvp %ld, Fail %ld, sweeps not at the extreme %lld\n", E.W.size(), cob, s12, key, lvp, fl, E.offExt_);
       C(bad == 0 && cob > 20 && fl > 0 && cob == E.cobs_ && lvp == E.lvps_ && fl == E.fails_, "every Cob / Lvp / Fail obeys its rule; counters agree"); }
     // ---- 4. no repaint: a replay stopped anywhere = the same waves so far
     { bool ok = true; for (size_t stop : { (size_t)500, (size_t)3333, (size_t)9000, B.size() - 1 }) { swc::Engine F; F.setMarket("ES", 0.25, 180); for (size_t i = 0; i < stop; ++i) F.addBar(B[i]);
@@ -49,6 +53,7 @@ int main() {
       std::vector<swc::Wave> W; (void)W;
       // direct rule check through done(): bars are only needed at the wave's pivots
       auto bar = [&](double o, double h, double l, double c) { swc::Bar b; b.t = 1795000000 + 180 * (long long)G.B.size(); b.o = o; b.h = h; b.l = l; b.c = c; b.v = 100; G.B.push_back(b); G.hs.push_back(cobs::HSnap()); svl::Cls cl; cl.kind = svl::ON; cl.sess = 1; G.cls.push_back(cl); };
+      G.X[1].loI = 20; G.X[1].hiI = 5;   // (1.0.3) the session low bar = the Cob's origin bar
       for (int i = 0; i < 40; ++i) bar(100, 101, 99, 100);
       for (int q = 0; q < 6; ++q) { swc::Wave u; u.s = 2 * q; u.e = 2 * q + 1; u.conf = 2 * q + 2; u.dir = q % 2 ? -1 : 1; G.B[(size_t)u.s].l = 99; G.B[(size_t)u.e].h = 101; G.B[(size_t)u.s].h = 101; G.B[(size_t)u.e].l = 99; G.done(u); }
       for (int q = 0; q < 10; ++q) { swc::Wave u; u.s = 12; u.e = 13; u.conf = 14; u.dir = q % 2 ? -1 : 1; G.done(u); }   // 8 up + 8 down waves of size 2
@@ -66,6 +71,10 @@ int main() {
       // not a Cob: same wave but the pivot bar closes back UNDER the level; or the ratio is 1.7
       swc::Engine G2 = G; G2.B[24].c = 95.9; G2.looks.clear(); swc::Wave c2 = c; G2.done(c2); C(!G2.W.back().cob, "no close back over the level: not a Cob");
       swc::Engine G3 = G; G3.hs[20].s1ok = false; G3.hs[20].s2ok = false; swc::Wave c3 = c; G3.done(c3); C(!G3.W.back().cob && G3.W.back().lv.empty(), "no standing level swept: not a Cob");
+      { swc::Engine G5 = G; G5.looks.clear(); G5.B[8].l = 80; G5.B[8].h = 82; G5.X[1].loI = 8; swc::Wave c5 = c; G5.done(c5);   // the session low bar is far below: its high 82 < origin 95
+        C(!G5.W.back().cob && G5.offExt_ == 1, "a swept level + 2.25x away from the session low bar: not a Cob");
+        swc::Engine G6 = G; G6.looks.clear(); G6.B[8].l = 94; G6.B[8].h = 96; G6.X[1].loI = 8; swc::Wave c6 = c; G6.done(c6);                      // origin 95 is under the LOD bar's high 96
+        C(G6.W.back().cob, "origin low under the HIGH of the LOD bar: Cob (the origin need not be the LOD bar itself)"); }
       swc::Engine G4 = G; G4.B[24].h = 97.5; G4.B[24].c = 97.4; swc::Wave c4 = c; G4.done(c4); C(!G4.W.back().cob && G4.W.back().dr < 1.8, "a wave under 1.8x: not a Cob even with a sweep"); }
     // ---- 6. layouts on the real bars: 12 windows
     { const auto tw = [](const std::string& s) { return (int)s.size() * 7; }; bool ok = true; long texts = 0, fills = 0, lines = 0;
