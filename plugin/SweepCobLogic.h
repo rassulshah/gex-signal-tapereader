@@ -34,7 +34,7 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.0.4";   // 1.0.4 (Rassul 17:15 CT "why dont other bars have the ratio ?"): every wave's block carries its ratio (the Cob / Lvp / Fail / 1.8+ ones are placed first; one that would sit on another label is still left out). 1.0.3 (Rassul 16:34 CT "the origin of the cob low, its low should be below the high of the lod bar"): a bullish Cob's origin low must be below the HIGH of the bar that holds the session's low so far (session = from 5:00 PM CT, as of the wave's confirming bar); a bearish Cob's origin high above the LOW of the session-high bar. 1.0.2 (16:32-16:33 CT "why do you have +2 or + 3 or +4 ?", his pick "1"): the tag names the first swept level only ("Cob S1"); the full list stays in the status file. 1.0.1 (Rassul 2026-11-29 16:31 CT "remove x"): the pane's ratios read 2.4, not 2.4x (as on his ZigZag)
+static const char* const VERSION = "1.0.5";   // 1.0.5 (Rassul 17:47 CT screenshot "the sweep cob needs to be updated live"): the wave in progress is drawn too - its block from the last pivot to the newest bar with its ratio so far (it grows with the forming bar; no Cob / Lvp tag until the wave completes), and the ZigZag's dashed live leg carries the same ratio. 1.0.4 (Rassul 17:15 CT "why dont other bars have the ratio ?"): every wave's block carries its ratio (the Cob / Lvp / Fail / 1.8+ ones are placed first; one that would sit on another label is still left out). 1.0.3 (Rassul 16:34 CT "the origin of the cob low, its low should be below the high of the lod bar"): a bullish Cob's origin low must be below the HIGH of the bar that holds the session's low so far (session = from 5:00 PM CT, as of the wave's confirming bar); a bearish Cob's origin high above the LOW of the session-high bar. 1.0.2 (16:32-16:33 CT "why do you have +2 or + 3 or +4 ?", his pick "1"): the tag names the first swept level only ("Cob S1"); the full list stays in the status file. 1.0.1 (Rassul 2026-11-29 16:31 CT "remove x"): the pane's ratios read 2.4, not 2.4x (as on his ZigZag)
 static const double COB_DR = 1.8, LVP_DR = 0.7;
 static const int REV_BARS = 3, AVG_N = 20, AVG_MIN = 5, PB_MAX = 3;
 static const int MAX_BARS = 6000, KEEP_BARS = 5000;   // the host feeds at most KEEP_BARS; at MAX_BARS it replays the newest KEEP_BARS
@@ -149,6 +149,18 @@ struct Engine {
     static cobs::Bar cobBar(const Bar& b) { cobs::Bar x; x.t = b.t; x.o = b.o; x.h = b.h; x.l = b.l; x.c = b.c; x.v = b.v; return x; }
 };
 
+// (1.0.5) the wave in progress: from the last pivot to the extreme so far (the forming bar included); dr = its size so far / the same average
+struct Live { bool ok = false; int s = -1, e = -1, dir = 0; double size = 0, dr = 0, ext = 0; };
+inline Live liveWave(const Engine& E, const Bar* form) {
+    Live L; const int n = (int)E.B.size(); if (E.d == 0 || n < 2 || E.start < 0 || E.start >= n || E.ext < 0 || E.ext >= n) return L;
+    L.dir = E.d; L.s = E.start; L.e = E.ext; L.ext = E.d > 0 ? E.B[(size_t)E.ext].h : E.B[(size_t)E.ext].l;
+    if (form && (E.d > 0 ? form->h > L.ext : form->l < L.ext)) { L.ext = E.d > 0 ? form->h : form->l; L.e = n; }
+    if (L.e <= L.s) return L;
+    L.size = E.d > 0 ? L.ext - E.B[(size_t)L.s].l : E.B[(size_t)L.s].h - L.ext;
+    const double a = E.avgPrev(E.d, E.W.size()); L.dr = a > 0 && L.size > 0 ? L.size / a : 0; L.ok = L.size > 0;
+    return L;
+}
+
 // ---- drawing: SDK-free primitives ------------------------------------------------------------------------------------------------------------
 struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; };   // k 0 fill, 1 text (bold 10), 2 line
 struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW; int textH = 14; int lastX = 100000; };
@@ -160,10 +172,12 @@ inline std::string cobText(const Wave& w) { const size_t a = w.lv.find('/'); ret
 inline bool hits(const Prim& a, const Prim& b) { return a.x0 < b.x1 + 2 && b.x0 < a.x1 + 2 && a.y0 < b.y1 && b.y0 < a.y1; }
 
 // the pane: one block per completed wave (up from zero, the wave's colour), the 1.8 / 0.7 lines, the tags. Nothing right of the last bar.
-inline std::vector<Prim> paneLayout(const Engine& E, const View& v) {
+inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* form = nullptr) {
     std::vector<Prim> P; if (!v.X || !v.textW || v.b - v.t < 40) return P;
     const int top = v.t + 2 * v.textH + 6, bot = v.b - 1, right = std::min(v.r, v.lastX);
+    const Live lw = liveWave(E, form);
     double cap = 4.0; for (const Wave& w : E.W) if (w.e >= v.first && w.s <= v.last && w.dr > cap) cap = w.dr;
+    if (lw.ok && lw.dr > cap) cap = lw.dr;
     cap = std::min(cap, 8.0);
     auto yOf = [&](double dr) { return bot - (int)std::lround(std::min(dr, cap) / cap * (double)(bot - top)); };
     std::vector<Prim> tx;   // texts placed so far (no overlaps: a text that would touch one already placed is not drawn)
@@ -186,6 +200,11 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v) {
         p.col = up ? (hot ? C_UP : big ? C_UP_MID : C_UP_DIM) : (hot ? C_DN : big ? C_DN_MID : C_DN_DIM);
         P.push_back(p); Blk k; k.w = &w; k.x0 = x0; k.x1 = x1; k.y = p.y0; blk.push_back(k);
     }
+    int lvX = -1, lvY = 0;   // (1.0.5) the wave in progress: last pivot + 1 .. the newest bar on the chart
+    if (lw.ok && lw.dr > 0) { const int a0 = std::max(lw.s + 1, v.first), b0 = std::min((int)E.B.size(), v.last);
+        if (b0 >= a0) { int x0 = std::max((int)std::lround(v.X(a0)) - v.bw / 2, v.l), x1 = std::min((int)std::lround(v.X(b0)) + (v.bw - 1) / 2, right - 1);
+            if (x1 >= x0) { Prim p; p.k = 0; p.x0 = x0; p.x1 = x1; p.y0 = yOf(lw.dr); p.y1 = bot; const bool big = lw.dr >= COB_DR - 1e-9;
+                p.col = lw.dir > 0 ? (big ? C_UP_MID : C_UP_DIM) : (big ? C_DN_MID : C_DN_DIM); P.push_back(p); lvX = (x0 + x1) / 2; lvY = p.y0; } } }
     { Prim a; a.k = 2; a.x0 = v.l; a.x1 = right - 1; a.y0 = a.y1 = yOf(COB_DR); a.col = C_TXT; P.push_back(a);
       Prim c; c.k = 2; c.x0 = v.l; c.x1 = right - 1; c.y0 = c.y1 = yOf(LVP_DR); c.col = C_GREY; P.push_back(c); }
     // tags first (Cob, Lvp, Fail), then the ratios of the waves that matter
@@ -196,6 +215,7 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v) {
     for (int pass = 0; pass < 2; ++pass) for (const Blk& k : blk) { const Wave& w = *k.w;   // (1.0.4) every wave; the ones that matter first
         const bool key = w.cob || w.lvp || w.fail || w.pbOf >= 0 || w.dr >= COB_DR - 1e-9;
         if (key == (pass == 0)) text((k.x0 + k.x1) / 2, k.y - v.textH - 1, ratioText(w.dr, false, w.dir), key ? C_TXT : C_HEAD, true); }
+    if (lvX >= 0) text(lvX, lvY - v.textH - 1, ratioText(lw.dr, false, lw.dir), C_TXT, true);
     P.insert(P.end(), tx.begin(), tx.end());
     return P;
 }
@@ -226,7 +246,12 @@ inline std::vector<Prim> zigLayout(const Engine& E, const View& v, const Bar* fo
         if (ei > E.start && ei >= v.first - 1 && E.start <= v.last + 1) {
             Prim p; p.k = 2; p.dash = true; p.col = E.d > 0 ? C_UP : C_DN;
             p.x0 = (int)std::lround(v.X(E.start)); p.y0 = (int)std::lround(v.Y(px(E.start, E.d < 0)));
-            p.x1 = (int)std::lround(v.X(ei)); p.y1 = (int)std::lround(v.Y(epx)); P.push_back(p); }
+            p.x1 = (int)std::lround(v.X(ei)); p.y1 = (int)std::lround(v.Y(epx)); P.push_back(p);
+            const Live lw = liveWave(E, form);   // (1.0.5) the live leg's ratio so far
+            if (lw.ok && lw.dr > 0 && ei >= v.first && ei <= v.last) { const std::string s = ratioText(lw.dr, true, lw.dir); const int tw = v.textW(s);
+                Prim t; t.k = 1; t.s = s; t.col = p.col; t.x0 = p.x1 - tw / 2; t.x1 = t.x0 + tw; t.y0 = E.d > 0 ? p.y1 - v.textH - 4 : p.y1 + 4; t.y1 = t.y0 + v.textH;
+                bool clash = t.y0 < v.t || t.y1 > v.b || t.x0 < v.l || t.x1 > v.r; for (const Prim& q : tx) if (hits(t, q)) clash = true;
+                if (!clash) tx.push_back(t); } }
     }
     P.insert(P.end(), tx.begin(), tx.end());
     return P;

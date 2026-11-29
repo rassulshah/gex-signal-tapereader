@@ -90,6 +90,23 @@ int main() {
     { swc::Bar fb = B.back(); fb.h += 500; swc::View z; z.l = 0; z.t = 0; z.r = 2000; z.b = 400; z.first = (int)B.size() - 100; z.last = (int)B.size(); z.textW = [](const std::string& s) { return (int)s.size() * 7; };
       z.X = [](int i) { return (double)(i % 2000); }; z.Y = [](double) { return 200.0; };
       const std::vector<swc::Prim> Z = swc::zigLayout(E, z, &fb); bool dash = false; for (const swc::Prim& p : Z) if (p.dash) dash = true; C(dash, "the live leg is drawn dashed"); }
+    // ---- 7. (1.0.5) the wave in progress: drawn to the newest bar, grows with the forming bar, never changes a completed wave
+    { swc::Engine F; F.setMarket("ES", 0.25, 180); bool ok = true; long shown = 0, grew = 0;
+      const auto tw = [](const std::string& s) { return (int)s.size() * 7; };
+      for (size_t i = 0; i < 3000; ++i) { F.addBar(B[i]); if (i < 400 || i % 37) continue;
+          const swc::Live a = swc::liveWave(F, nullptr); swc::Bar fb = B[i + 1]; const swc::Live b = swc::liveWave(F, &fb);
+          if (!a.ok) continue;
+          if (a.s != F.start || a.dir != F.d || a.size <= 0 || !(b.size >= a.size)) ok = false;
+          if (b.size > a.size) ++grew;
+          swc::View v; v.l = 60; v.t = 400; v.r = 1500; v.b = 550; v.bw = 9; v.last = (int)i + 1; v.first = v.last - 120; v.textW = tw; v.textH = 14;
+          const int f = v.first; v.X = [f](int k) { return 64.0 + (k - f) * 9.0; }; v.lastX = (int)v.X(v.last) + 5;
+          const std::vector<swc::Prim> P0 = swc::paneLayout(F, v, nullptr), P1 = swc::paneLayout(F, v, &fb);
+          long f0 = 0, f1 = 0, rightmost = 0; for (const swc::Prim& p : P0) if (p.k == 0) ++f0; for (const swc::Prim& p : P1) if (p.k == 0) { ++f1; rightmost = std::max(rightmost, (long)p.x1); if (p.x1 > v.lastX || p.y0 < v.t) ok = false; }
+          if (a.dr > 0) { ++shown; if (f1 < 1 || rightmost < (long)v.X(v.last) - 1) ok = false; }   // the live block reaches the newest bar
+          if (f0 != f1) ok = false; }
+      const size_t nW = F.W.size(); const std::vector<swc::Wave> before = F.W; swc::Bar fb = B[3000]; (void)swc::liveWave(F, &fb);
+      bool same2 = F.W.size() == nW; for (size_t k = 0; same2 && k < nW; ++k) same2 = same(before[k], F.W[k]);
+      C(ok && shown > 40 && grew > 3 && same2, "the wave in progress: drawn to the newest bar, grows with the forming bar, completed waves untouched"); }
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     std::printf(fails ? "t_swc: %d FAILED (%d passed)\n" : "t_swc: all %d passed\n", fails ? fails : passes, passes);
