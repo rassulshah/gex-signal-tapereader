@@ -22,11 +22,11 @@
 #include <vector>
 
 namespace prd {
-static const char* const VERSION = "1.0.12";   // 1.0.12 (22:51 CT): SR mark back to Moderate+ runs (1.0.11's Strong+ removed 9:09); 1.0.11 1.0.11 (22:49 CT "yes go"): SR mark only for Strong+ runs (1.5x+ their typical); the Stop Run line still shows Moderate+; 1.0.10 1.0.10 (22:37 CT): a red bullish-absorption candle is confirmed by a close above its high (not any green candle); 1.0.9 1.0.9 (22:35 CT): A confirmed by its own green close, else the first green candle of the next 2 (no new low first); 1.0.8 1.0.8 (22:30 CT): A = an absorption at the pivot, confirmed by a close beyond the candle in the next 2, one per pivot; 1.0.7 1.0.7 (22:22 CT): SR pivot must end a move (low under the 2 lows before), SR candle closes in its direction; 1.0.6 1.0.6 (22:03 CT): SR only on the first bar since the down / up pivot whose low is below the pivot candle's high (mirror); 1.0.5 1.0.5 (2026-11-27 21:58 CT): each kind of stop run vs its own typical run ("1.1x typical"), Moderate+ only, local 2+ ticks past; Tags (SR / A marks); LocalTable; 1.0.4 1.0.4 (2026-11-27 20:19 CT "call Context: Stop Run instead"): the label is "Stop Run: ", so the text drops the words "stop run"; 1.0.3 1.0.3 (2026-11-27 20:17 CT): context = opposite-side stop runs only (lows for a bullish read, highs for bearish); flip effect = the price move; 1.0.2: 1.0.2 (2026-11-27 20:12 CT): "... below <level> at <time> with N.Nx burst"; 1.0.1 (20:11): the run candle's time added
+static const char* const VERSION = "1.0.13";   // 1.0.13 (2026-11-28, Rassul 19:35-19:54 CT "the stop run should reuqire a key level .. not a menthorq level", "stop run reuqires price levels only", "a boderate should be 1 to 1.5x . .5-1 is light"): a key-level run counts only through a PRICE level (priceName: MenthorQ / options levels and the VWAP bands are not); the words Light 0.5-1x, Moderate 1-1.5x (Strong 1.5 / Big 2.5 / Huge 4 unchanged), runs under 0.5x their typical are not runs; the SR mark needs Moderate+ = 1.0x; 1.0.12 (22:51 CT): SR mark back to Moderate+ runs (1.0.11's Strong+ removed 9:09); 1.0.11 1.0.11 (22:49 CT "yes go"): SR mark only for Strong+ runs (1.5x+ their typical); the Stop Run line still shows Moderate+; 1.0.10 1.0.10 (22:37 CT): a red bullish-absorption candle is confirmed by a close above its high (not any green candle); 1.0.9 1.0.9 (22:35 CT): A confirmed by its own green close, else the first green candle of the next 2 (no new low first); 1.0.8 1.0.8 (22:30 CT): A = an absorption at the pivot, confirmed by a close beyond the candle in the next 2, one per pivot; 1.0.7 1.0.7 (22:22 CT): SR pivot must end a move (low under the 2 lows before), SR candle closes in its direction; 1.0.6 1.0.6 (22:03 CT): SR only on the first bar since the down / up pivot whose low is below the pivot candle's high (mirror); 1.0.5 1.0.5 (2026-11-27 21:58 CT): each kind of stop run vs its own typical run ("1.1x typical"), Moderate+ only, local 2+ ticks past; Tags (SR / A marks); LocalTable; 1.0.4 1.0.4 (2026-11-27 20:19 CT "call Context: Stop Run instead"): the label is "Stop Run: ", so the text drops the words "stop run"; 1.0.3 1.0.3 (2026-11-27 20:17 CT): context = opposite-side stop runs only (lows for a bullish read, highs for bearish); flip effect = the price move; 1.0.2: 1.0.2 (2026-11-27 20:12 CT): "... below <level> at <time> with N.Nx burst"; 1.0.1 (20:11): the run candle's time added
 static const int NORM_N = 14;
 static const double LABEL_X = 1.9;
 static const double KEY_TYP0 = 1.7;
-static const double SR_MIN_REL = 0.75;   // (1.0.12, Rassul 22:51 CT "i don't have the 9:09 signal") back to Moderate+; was 1.5   // (1.0.11) the SR mark needs a Strong+ run (1.5x its typical): 7-market check 11-11..11-27, 1,345 pivots - Strong+ held ~75%, Moderate 64.5%, no run 60%   // the usual key-level stop-run burst when a session has fewer than 5 runs so far
+static const double SR_MIN_REL = 1.0;   // (1.0.13) Moderate+ = 1.0x its typical (Moderate is 1-1.5x now); was 0.75   // (1.0.12, Rassul 22:51 CT "i don't have the 9:09 signal") back to Moderate+; was 1.5   // (1.0.11) the SR mark needs a Strong+ run (1.5x its typical): 7-market check 11-11..11-27, 1,345 pivots - Strong+ held ~75%, Moderate 64.5%, no run 60%   // the usual key-level stop-run burst when a session has fewer than 5 runs so far
 
 struct Cdl {                       // one closed candle as the pane sees it
     bool ok = false; double o = 0, h = 0, l = 0, c = 0; long long buy = 0, sell = 0;
@@ -145,7 +145,27 @@ inline std::string levelName(const std::string& raw) {
     if (n == "PHH") return "PhrH";
     return n;
 }
-inline std::string srWord(double rel) { return rel >= 4 ? "Huge" : rel >= 2.5 ? "Big" : rel >= 1.5 ? "Strong" : rel >= 0.75 ? "Moderate" : "Light"; }
+static const double SR_SHOW_REL = 0.5;   // (1.0.13) a run under 0.5x its typical is not shown as a run
+inline std::string srWord(double rel) { return rel >= 4 ? "Huge" : rel >= 2.5 ? "Big" : rel >= 1.5 ? "Strong" : rel >= 1.0 ? "Moderate" : rel >= SR_SHOW_REL ? "Light" : ""; }
+// (1.0.13) the PRICE level of a run's level name ("CR/CR0/GW0+PDH" -> "PDH"); "" = none: MenthorQ / options levels (CR, PS, HVL, GW, gamma
+// G1.., expected move 1DH / 1DL / EMhi / EMlo, their 0DTE twins) and the VWAP bands are not price levels - a run through only those is not a stop run
+inline bool notPriceToken(const std::string& t) {
+    if (t.empty()) return true;
+    if (t.compare(0, 4, "VWAP") == 0) return true;
+    { bool dig = true; for (char ch : t) if (ch < '0' || ch > '9') dig = false; if (dig) return true; }   // the "1" of "VWAP+1" (a band number, '+' also joins names)
+    static const char* const M[] = { "CR", "CR0", "PS", "PS0", "GW", "GW0", "HVL", "HVL0", "1DH", "1DL", "EMhi", "EMlo", "CW0", "PW0" };
+    for (const char* m : M) if (t == m) return true;
+    if (t.size() >= 2 && t[0] == 'G') { bool dig = true; for (size_t i = 1; i < t.size(); ++i) if (t[i] < '0' || t[i] > '9') dig = false; if (dig) return true; }
+    return false;
+}
+inline std::string priceName(const std::string& raw) {
+    size_t a = 0;
+    while (a <= raw.size()) { size_t b = raw.find_first_of("/+", a); if (b == std::string::npos) b = raw.size();
+        std::string t = raw.substr(a, b - a); while (!t.empty() && t.back() == ' ') t.pop_back(); while (!t.empty() && t.front() == ' ') t.erase(t.begin());
+        if (!notPriceToken(t)) return levelName(t);
+        a = b + 1; }
+    return std::string();
+}
 inline double median(std::vector<double> v) { if (v.empty()) return 0; std::sort(v.begin(), v.end()); const size_t n = v.size(); return n % 2 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]); }
 // a 3-bar swing low / high at p (2 candles each side); confirmed once p + 2 closed
 inline bool swingLow(const std::vector<Cdl>& C, int p) { if (p < 2 || p + 2 >= (int)C.size()) return false; for (int k = p - 2; k <= p + 2; ++k) if (!C[(size_t)k].ok) return false;
@@ -202,22 +222,22 @@ template <class Clock>
 inline Ctx context(const std::vector<Cdl>& C, const std::vector<long long>& keys, int i, const std::vector<KeyRun>& runs, const LocalTable& T, Clock clock, int dir, double tick) {
     Ctx out; if (i < 0 || i >= (int)C.size() || dir == 0 || T.lo.size() != C.size()) return out; const int want = dir > 0 ? -1 : 1;
     // typical key-level run: the real key-level runs (burst 1x+) decided before this candle (5+), else 1.0
-    std::vector<double> kx; for (const KeyRun& r : runs) if (r.end < keys[(size_t)i] && r.x >= 1.0) kx.push_back(r.x);
+    std::vector<double> kx; for (const KeyRun& r : runs) if (r.end < keys[(size_t)i] && r.x >= 1.0 && !priceName(r.lvl).empty()) kx.push_back(r.x);   // (1.0.13) the typical run of PRICE levels
     while (kx.size() < 5) kx.push_back(KEY_TYP0);   // too few runs yet: pad with the usual key-level run (journals 11-20 / 11-27: ES 1.5-1.7, NQ 1.4)
     const double kTyp = median(kx);
     const KeyRun* best = nullptr; int bk = -1;
     for (int k = i; k >= 0 && k >= i - 3; --k) for (const KeyRun& r : runs)
-        if (r.end == keys[(size_t)k] && r.side == want && r.x >= 1.5 && r.x / kTyp >= 0.75 && (!best || r.x > best->x)) { best = &r; bk = k; }
+        if (r.end == keys[(size_t)k] && r.side == want && r.x >= 1.5 && r.x / kTyp >= SR_SHOW_REL && !priceName(r.lvl).empty() && (!best || r.x > best->x)) { best = &r; bk = k; }   // (1.0.13) a price level only; Light+ shown
     if (best) {
         const double rel = best->x / kTyp; const int sd = best->side;
-        out.ok = true; out.side = sd; out.k = bk; out.rel = rel; out.px = best->px; out.vol = best->vol; out.key = true; out.lvl = levelName(best->lvl); out.rec = reclaimed(C, bk, i, sd, best->px);
-        out.text = srWord(rel) + (sd < 0 ? " below " : " above ") + levelName(best->lvl) + " at " + clock(bk) + ", " + fx(rel, 1) + "x typical";
+        out.ok = true; out.side = sd; out.k = bk; out.rel = rel; out.px = best->px; out.vol = best->vol; out.key = true; out.lvl = priceName(best->lvl); out.rec = reclaimed(C, bk, i, sd, best->px);
+        out.text = srWord(rel) + (sd < 0 ? " below " : " above ") + priceName(best->lvl) + " at " + clock(bk) + ", " + fx(rel, 1) + "x typical";
         out.col = out.rec ? (sd < 0 ? 1 : -1) : (sd < 0 ? -1 : 1); return out;
     }
     for (int k = i; k >= 0 && k >= i - 3; --k) {
         const Local& L = want < 0 ? T.lo[(size_t)k] : T.hi[(size_t)k]; if (L.k < 0) continue;
         const double x = want < 0 ? T.xlo[(size_t)k] : T.xhi[(size_t)k]; if (x <= 0) continue;
-        const double typ = T.typ[(size_t)k] > 0 ? T.typ[(size_t)k] : 1.0, rel = x / typ; if (rel < 0.75) continue;
+        const double typ = T.typ[(size_t)k] > 0 ? T.typ[(size_t)k] : 1.0, rel = x / typ; if (rel < SR_SHOW_REL) continue;
         const double past = L.side < 0 ? L.px - C[(size_t)k].l : C[(size_t)k].h - L.px; if (past < 2 * tick - 1e-9) continue;
         out.ok = true; out.side = L.side; out.k = k; out.rel = rel; out.px = L.px; out.key = false; out.lvl = "the " + clock(L.p) + (L.side < 0 ? " low" : " high"); out.rec = reclaimed(C, k, i, L.side, L.px);
         out.text = srWord(rel) + " local" + (L.side < 0 ? " below the " : " above the ") + clock(L.p) + (L.side < 0 ? " low" : " high")
