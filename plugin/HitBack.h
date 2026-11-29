@@ -28,7 +28,7 @@
 #include <vector>
 
 namespace hbk {
-static const char* const VERSION = "1.1.0";
+static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-11-28, Rassul 20:25 CT "The indicator should be self learning and adapting"): Par carries the H ratio and the SR mark's minimum; tune() reads the nightly's LRA-RevReadTune-<MKT>.csv (lra.revread_review) - strict, inside bands around the compiled values, all or nothing
 static const int NORM_N = 14;
 static const double LABEL_X = 1.9;
 static const size_t KEEP = 6000, TRIM_AT = 8000;   // file lines kept / the size that triggers a rewrite
@@ -36,7 +36,7 @@ static const int H_CANDLES = 8, H_EARLY = 3;
 static const double H_RATIO = 2.0, H_FULL = 2.5;   // the rule's ratio; the score drawn at full height
 static const int TOD_SESSIONS = 10, TOD_MIN_N = 9, TOD_DAYS_BACK = 21;
 
-struct Par { long long big = 0, hLots = 0; double tod = 0; bool ok() const { return big > 0 && hLots > 0 && tod > 0; } };
+struct Par { long long big = 0, hLots = 0; double tod = 0; double hRatio = H_RATIO, srMin = 1.0; bool ok() const { return big > 0 && hLots > 0 && tod > 0 && hRatio > 0; } };   // (1.2.0) hRatio = the H rule's ratio, srMin = the SR mark's minimum (x a typical run)
 // per market, from the 333-session study (2026-11-28): big = the big order, hLots = the H size, tod = the label / HL threshold
 inline Par parFor(const std::string& m) {
     Par p;
@@ -108,7 +108,7 @@ struct HBar { bool on = false; int dir = 0; int ext = -1; int age = 0; long long
 struct HPair { HBar lo, hi; };   // lo = since the running LOW (buyers defend, dir +1); hi = since the running HIGH (sellers defend, dir -1)
 inline double hScore(long long def, long long push, const Par& P, double* ratio = nullptr) {
     const double r = (double)def / (double)std::max(1LL, push); if (ratio) *ratio = r;
-    return P.hLots > 0 ? std::min(r / H_RATIO, (double)def / (double)P.hLots) : 0.0;
+    return (P.hLots > 0 && P.hRatio > 0) ? std::min(r / P.hRatio, (double)def / (double)P.hLots) : 0.0;
 }
 // one bar pair per candle; candles outside RTH, without prices, or whose window lacks the lots get no bar. C in time order.
 inline std::vector<HPair> hitBack(const std::vector<Cx>& C, const Par& P) {
@@ -129,7 +129,7 @@ inline std::vector<HPair> hitBack(const std::vector<Cx>& C, const Par& P) {
             for (int q = e + 1; q <= j; ++q) { const Cx& a = C[(size_t)q]; if (!a.ok || !a.ord || a.sess != sess) { all = false; break; } def += w == 0 ? a.v.b : a.v.s; push += w == 0 ? a.v.s : a.v.b; }
             if (!all) continue;
             b.on = true; b.dir = w == 0 ? 1 : -1; b.ext = e; b.age = j - e; b.def = def; b.push = push; b.score = hScore(def, push, P, &b.ratio);
-            b.met = def >= 2 * std::max(1LL, push) && def >= P.hLots;   // = the study: cb >= 2 * max(ck, 1) and cb >= the size
+            b.met = (double)def >= P.hRatio * (double)std::max(1LL, push) && def >= P.hLots;   // = the study: cb >= 2 * max(ck, 1) and cb >= the size
             if (b.met && !marked) { b.mark = true; b.late = b.age > H_EARLY; marked = true; }
         }
     }
@@ -146,5 +146,51 @@ inline double todNormal(const std::map<long long, long long>& Vm, long long k, i
         if (any) ++sess; }
     if (nOut) *nOut = n;
     return n >= TOD_MIN_N && sum > 0 ? sum / n : 0.0;
+}
+
+// ---- the nightly's tuned thresholds (1.2.0) -------------------------------------------------------------------------------------------------
+// lra.revread_review scores the pane's signals at every RTH pivot each night, challenges each threshold on a grid, judges the winner on
+// sessions that did not choose it and writes lsFlexLevels\LRA-RevReadTune-<MKT>.csv:  VERSION,1 / MARKET,<MKT> / SR_MIN,x / H_RATIO,x /
+// H_LOTS,n / TOD_X,x / ASOF,date.  STRICT: VERSION first, MARKET must match, every number a full finite token inside its band around the
+// compiled value (SR_MIN 0.5 - 2.5, H_RATIO 1.5 - 3, H_LOTS 0.5x - 2x, TOD_X 0.8x - 1.3x), all four present - else NOTHING is applied and
+// why says what was wrong. P comes in as parFor(market) and leaves tuned (true) or untouched (false).
+static const double TUNE_SR_LO = 0.5, TUNE_SR_HI = 2.5, TUNE_HR_LO = 1.5, TUNE_HR_HI = 3.0, TUNE_HL_LO = 0.5, TUNE_HL_HI = 2.0, TUNE_TOD_LO = 0.8, TUNE_TOD_HI = 1.3;
+inline bool tuneNum(const std::string& t, double& v) {
+    if (t.empty() || t.size() > 24) return false;
+    for (char c : t) { if (!((c >= '0' && c <= '9') || c == '.')) return false; }
+    char* e = nullptr; v = std::strtod(t.c_str(), &e); return e && *e == 0 && std::isfinite(v);
+}
+inline bool tune(const std::vector<std::string>& L, const std::string& market, Par& P, std::string& why) {
+    const Par D = P; why.clear();
+    if (!D.ok()) { why = "no compiled values for the market"; return false; }
+    if (L.empty()) { why = "no file"; return false; }
+    if (L.size() > 32) { why = "too many lines"; return false; }
+    double sr = -1, hr = -1, hl = -1, td = -1; bool ver = false, mk = false; int n = 0;
+    const std::string want = market == "6E" ? std::string("EU") : market;
+    for (std::string ln : L) {
+        while (!ln.empty() && (ln.back() == '\r' || ln.back() == ' ')) ln.pop_back();
+        if (ln.empty()) continue;
+        if (ln.size() > 64) { why = "line too long"; return false; }
+        const size_t c = ln.find(','); if (c == std::string::npos || ln.find(',', c + 1) != std::string::npos) { why = "bad line"; return false; }
+        const std::string k = ln.substr(0, c), v = ln.substr(c + 1); double x = 0;
+        if (n++ == 0) { if (k != "VERSION" || v != "1") { why = "VERSION,1 must come first"; return false; } ver = true; continue; }
+        if (k == "MARKET") { if (v != want && !(v == "6E" && want == "EU")) { why = "another market's file"; return false; } mk = true; }
+        else if (k == "ASOF") { if (v.size() > 16) { why = "bad ASOF"; return false; } }
+        else if (k == "SR_MIN" || k == "H_RATIO" || k == "H_LOTS" || k == "TOD_X") {
+            if (!tuneNum(v, x)) { why = k + " is not a number"; return false; }
+            double& slot = k == "SR_MIN" ? sr : k == "H_RATIO" ? hr : k == "H_LOTS" ? hl : td;
+            if (slot >= 0) { why = k + " twice"; return false; }
+            slot = x; }
+        else { why = "unknown key " + k.substr(0, 16); return false; }
+    }
+    if (!ver || !mk) { why = "no MARKET line"; return false; }
+    if (sr < 0 || hr < 0 || hl < 0 || td < 0) { why = "a value is missing"; return false; }
+    const double e = 1e-9;
+    if (sr < TUNE_SR_LO - e || sr > TUNE_SR_HI + e) { why = "SR_MIN outside 0.5 - 2.5"; return false; }
+    if (hr < TUNE_HR_LO - e || hr > TUNE_HR_HI + e) { why = "H_RATIO outside 1.5 - 3"; return false; }
+    if (hl < TUNE_HL_LO * (double)D.hLots - 1 || hl > TUNE_HL_HI * (double)D.hLots + 1 || hl < 1) { why = "H_LOTS outside 0.5x - 2x the compiled size"; return false; }
+    if (td < TUNE_TOD_LO * D.tod - 0.006 || td > TUNE_TOD_HI * D.tod + 0.006) { why = "TOD_X outside 0.8x - 1.3x the compiled value"; return false; }
+    P.srMin = sr; P.hRatio = hr; P.hLots = (long long)std::llround(hl); P.tod = td;
+    return true;
 }
 } // namespace hbk

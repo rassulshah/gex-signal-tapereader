@@ -114,7 +114,7 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.49.0"   // (0.49.0, Rassul 2026-11-28 19:12-20:17 CT "whay are you not checking everything", "isn't thee a minimum threshold . 1.2 is not it", "these bars are huge . why didn't you color them", "Go. Finish up the model so I can restart irt and check the hod lod for multiple markets this week"): ONE YARDSTICK PER HALF, the SEHWAT model's own rules (HitBack.h 1.1.0, per market from the 333-session study). TOP: market (delta) and limit (book) bars vs the NORMAL FOR THAT TIME OF DAY (same clock time +-1 candle on the earlier sessions: delta from the candle store, the book from the earlier sessions' order records; label at the market's threshold ES 2.1 NQ 2.1 CL 2.1 GC 2.8 HG 3.5 NG 2.4 6E 2.7; too little history = the 14-candle height, no label); the SR mark no longer needs a label under it. BOTTOM: the HIT BACK = the defender's big orders since the RTH session's running low / high printed vs the pushing side's, 8 candles; height = min(ratio / 2, lots / the market's size), a line at the rule (2x and ES 1,039 NQ 489 CL 135 GC 88 HG 30 NG 100 6E 133 lots), grey under it, green / red with its ratio and one "H" when met (OrderFlowFeed 1.20.0 Rec.hbLo / hbHi; hb-<MKT>-<spb>.txt lines carry the after-low / after-high lots); (0.48.1, Rassul 2026-11-28 19:35-19:54 CT "stop run reuqires price levels only", "a boderate should be 1 to 1.5x . .5-1 is light", "i need it all implemented"): PressRead.h 1.0.13 - a key-level stop run counts only through a PRICE level (MenthorQ / options levels and the VWAP bands are not), the words Light 0.5-1x / Moderate 1-1.5x of the typical run, the SR mark needs Moderate+ (1.0x); (0.48.0, Rassul 2026-11-28 17:56-18:00 CT "since we already have a market and limit comparison do we need a seperate hitback below", "it can be consdiered 1 indicator. ok.. lets build it", "go"): the pane's lower part = HIT BACK (HitBack.h 1.0.0) - per closed candle one bar = big buys - big sells (the SEHWAT big size: ES 56, NQ 27, CL 50, GC 30, HG 30, NG 50, 6E 123 lots; OrderFlowFeed 1.19.0 Rec.hbC) vs the mean |net| of the 14 candles before (floor = the big size), up from zero, green / red, a ratio at 1.9x+; kept per candle in RevRead\\hb-<MKT>-<spb>.txt (back after a restart; live only, IRT has no order history); the pressure bars and the read are unchanged
+#define RVS_VERSION "0.49.1"   // (0.49.1, Rassul 2026-11-28 20:25 CT "The indicator should be self learning and adapting", 20:29 "Go") the pane reads the nightly's tuned thresholds per market - lsFlexLevels\\LRA-RevReadTune-<MKT>.csv from lra.revread_review (SR mark minimum, H ratio and size, the time-of-day label threshold): strict, banded around the compiled values, all or nothing, re-read on change every 30 s; status line TUNE says which values are in force and why. HitBack.h 1.2.0, PressRead.h 1.0.14. (0.49.0, Rassul 2026-11-28 19:12-20:17 CT "whay are you not checking everything", "isn't thee a minimum threshold . 1.2 is not it", "these bars are huge . why didn't you color them", "Go. Finish up the model so I can restart irt and check the hod lod for multiple markets this week"): ONE YARDSTICK PER HALF, the SEHWAT model's own rules (HitBack.h 1.1.0, per market from the 333-session study). TOP: market (delta) and limit (book) bars vs the NORMAL FOR THAT TIME OF DAY (same clock time +-1 candle on the earlier sessions: delta from the candle store, the book from the earlier sessions' order records; label at the market's threshold ES 2.1 NQ 2.1 CL 2.1 GC 2.8 HG 3.5 NG 2.4 6E 2.7; too little history = the 14-candle height, no label); the SR mark no longer needs a label under it. BOTTOM: the HIT BACK = the defender's big orders since the RTH session's running low / high printed vs the pushing side's, 8 candles; height = min(ratio / 2, lots / the market's size), a line at the rule (2x and ES 1,039 NQ 489 CL 135 GC 88 HG 30 NG 100 6E 133 lots), grey under it, green / red with its ratio and one "H" when met (OrderFlowFeed 1.20.0 Rec.hbLo / hbHi; hb-<MKT>-<spb>.txt lines carry the after-low / after-high lots); (0.48.1, Rassul 2026-11-28 19:35-19:54 CT "stop run reuqires price levels only", "a boderate should be 1 to 1.5x . .5-1 is light", "i need it all implemented"): PressRead.h 1.0.13 - a key-level stop run counts only through a PRICE level (MenthorQ / options levels and the VWAP bands are not), the words Light 0.5-1x / Moderate 1-1.5x of the typical run, the SR mark needs Moderate+ (1.0x); (0.48.0, Rassul 2026-11-28 17:56-18:00 CT "since we already have a market and limit comparison do we need a seperate hitback below", "it can be consdiered 1 indicator. ok.. lets build it", "go"): the pane's lower part = HIT BACK (HitBack.h 1.0.0) - per closed candle one bar = big buys - big sells (the SEHWAT big size: ES 56, NQ 27, CL 50, GC 30, HG 30, NG 50, 6E 123 lots; OrderFlowFeed 1.19.0 Rec.hbC) vs the mean |net| of the 14 candles before (floor = the big size), up from zero, green / red, a ratio at 1.9x+; kept per candle in RevRead\\hb-<MKT>-<spb>.txt (back after a restart; live only, IRT has no order history); the pressure bars and the read are unchanged
 // was #define RVS_VERSION "0.47.0"   // (0.47.0, Rassul 2026-11-27 23:11-23:25 CT: the info box = Stops (used up?) / Trapped (fuel) / the winning side (defense) / the losing side - TurnBox.h 1.0.0; the gold rows and the old buy / sell read removed)
 // was #define RVS_VERSION "0.46.5"   // (0.46.5, Rassul 22:51 CT "i don't have the 9:09 signal": SR back to Moderate+ runs - PressRead 1.0.12)
 // was #define RVS_VERSION "0.46.4"   // (0.46.4, Rassul 22:49 CT "yes go": the SR mark needs a Strong+ stop run (1.5x+ its typical) - PressRead 1.0.11)
@@ -165,7 +165,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.49.0");
+    p->setVersion("0.49.1");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
@@ -345,6 +345,7 @@ public:
         std::map<long long, prd::Tags> ptags; size_t ptagRuns = 0;   // (0.46.0) the SR / A marks of candles 3+ back (final), and the run count they saw
         prd::LocalTable ltab; long long ltabKey = 0; int ltabN = -1; size_t ltabJ = 0;   // (0.46.0) the local swing runs, rebuilt when a candle closes or the journal grows
         std::map<long long, long long> todD, todB; std::string todSess; int todFiles = 0; long long todLabels = 0, hMarks = 0, todFails = 0; std::map<long long, int> rthSess;   // (0.49.0) the time-of-day normals: delta / book by candle stamp; the RTH session id of a candle
+        hbk::Par tune; bool tuneOn = false; long long tuneMs = -100000, tuneSig = -2; std::string tuneWhy = "not read yet"; std::string tuneMkt;   // (0.49.1) the thresholds in force: the compiled values, or the nightly's (LRA-RevReadTune-<MKT>.csv)
         hbk::Store hb; bool hbLoaded = false; std::string hbPath; long long hbBad = 0, hbAdded = 0, hbFails = 0, hbDrawn = 0; size_t hbLines = 0;   // (0.48.0) the Hit back lots per candle (file + this run)
         long long drawn = 0; std::string lastRead; std::string pressRead;   // (0.45.0) the top rows' text as last drawn (the status file)
         long long wySig = -1; wyr::Out wy; int wyBars = 0;
@@ -441,6 +442,13 @@ public:
             e.parMs = now; const std::string p = rvh::flexDir() + "\\LRA-RevRead-" + e.mkt + ".csv"; struct stat st; const long long sig = stat(p.c_str(), &st) == 0 ? (long long)st.st_mtime * 1000003LL + (long long)st.st_size : -1;
             if (sig != e.parSig) { e.parSig = sig; rvs::Params P = rvs::forMarket(e.mkt); e.parKeys = 0; std::vector<std::string> L; if (sig >= 0 && rvh::readLines(p, L, 64 * 1024)) e.parKeys = rvs::parseParams(L, e.mkt, P); e.eng->P = P; }
         }
+        if (now - e.tuneMs >= 30000 || now < e.tuneMs || e.tuneMkt != e.mkt) {   // (0.49.1) the nightly's tuned thresholds (lra.revread_review), re-read on change
+            if (e.tuneMkt != e.mkt) { e.tuneMkt = e.mkt; e.tuneSig = -2; }
+            e.tuneMs = now; const std::string p = rvh::flexDir() + "\\LRA-RevReadTune-" + (e.mkt == "6E" ? std::string("EU") : e.mkt) + ".csv"; struct stat st; const long long sig = stat(p.c_str(), &st) == 0 ? (long long)st.st_mtime * 1000003LL + (long long)st.st_size : -1;
+            if (sig != e.tuneSig) { e.tuneSig = sig; hbk::Par P = hbk::parFor(e.mkt); std::string why; std::vector<std::string> L; bool on = false;
+                try { if (sig >= 0 && st.st_size <= 4096 && rvh::readLines(p, L, 4096)) on = hbk::tune(L, e.mkt, P, why); else why = sig < 0 ? "no file" : "file not readable"; } catch (...) { P = hbk::parFor(e.mkt); on = false; why = "read fault"; }
+                e.tune = P; e.tuneOn = on; e.tuneWhy = on ? std::string("nightly file") : why; }
+        }
         e.eng->ctx = c;
     }
     // (0.7.0) once a second: decide the Revs lsBreakout posted, the live read of the newest pullback, and post the reads (fact X)
@@ -535,7 +543,8 @@ public:
           << "\nREV_READ_READ," << e->lastRead << ",draws " << e->drawn
           << "\nPRESS_READ," << prd::VERSION << "," << e->pressRead << ",stop-run lines " << e->sr.jf.rall.size()
           << "\nHIT_BACK," << hbk::VERSION << ",big size " << off::hbLotFor(e->mkt) << ",candles " << e->hb.size() << ",added " << e->hbAdded << ",file lines " << e->hbLines << ",bad lines " << e->hbBad << ",write fails " << e->hbFails << ",bars drawn " << e->hbDrawn << ",H marks " << e->hMarks
-          << "\nTIME_OF_DAY,delta candles " << e->todD.size() << ",book candles " << e->todB.size() << " from " << e->todFiles << " earlier sessions (" << e->todSess << "),labels " << e->todLabels << ",load faults " << e->todFails;
+          << "\nTIME_OF_DAY,delta candles " << e->todD.size() << ",book candles " << e->todB.size() << " from " << e->todFiles << " earlier sessions (" << e->todSess << "),labels " << e->todLabels << ",load faults " << e->todFails
+          << "\nTUNE," << (e->tuneOn ? "nightly file" : "compiled values") << " (" << e->tuneWhy << "),SR_MIN " << e->tune.srMin << ",H_RATIO " << e->tune.hRatio << ",H_LOTS " << e->tune.hLots << ",TOD_X " << e->tune.tod;
     }
     // ---- calc: the candles (bars + VAP are read here only) ----------------------------------------------------------------
     void rvCalc() {
@@ -1049,7 +1058,7 @@ public:
                 e.ptagRuns = runs.size();
                 auto tagOf = [&](int i) -> prd::Tags {   // the SR / A marks of closed candle i; final (cached) once 3+ candles back
                     const long long k = PK[(size_t)i]; const auto it = e.ptags.find(k); if (it != e.ptags.end()) return it->second;
-                    const prd::Tags g = prd::tags(PC, PK, i, runs, e.ltab, clockOf, S.tick); if (i <= lastC - 3) e.ptags[k] = g; return g; };
+                    const prd::Tags g = prd::tags(PC, PK, i, runs, e.ltab, clockOf, S.tick, e.tune.ok() ? e.tune.srMin : prd::SR_MIN_REL); if (i <= lastC - 3) e.ptags[k] = g; return g; };
                 const int rowY0 = (int)pane.top + 2, rowH2 = 15, bTop = rowY0 + 2 * rowH2 + 12 + 12, bAll = (int)pane.bottom - 2;
                 const int hbH = bAll - bTop >= 90 ? (int)((bAll - bTop) * 0.36) : 0;   // (0.48.0) the Hit back part: the lower 36% when the pane is 90+ px under the read rows
                 const int bBot = bAll - (hbH > 0 ? hbH + 6 : 0), bH = bBot - bTop;   // (0.46.0) bTop +24 px: room over the labels for the A / SR marks
@@ -1060,7 +1069,7 @@ public:
                     struct AM { int x, yb, side; }; std::vector<AM> ams;   // (0.46.0) A = an absorption read on the candle, in the absorber's colour
                     // (0.49.0) the bars' yardstick = the normal for that time of day (HitBack.h todNormal); a label only on that yardstick, at the
                     // market's threshold; too little history for a candle = its 14-candle height as before and no label
-                    const hbk::Par todP = hbk::parFor(rvh::marketOf(S.market)); const double todThr = todP.ok() ? todP.tod : prd::LABEL_X; long long nLab = 0;
+                    const hbk::Par todP = e.tune.ok() ? e.tune : hbk::parFor(rvh::marketOf(S.market)); const double todThr = todP.ok() ? todP.tod : prd::LABEL_X; long long nLab = 0;
                     for (int i = std::max(v0, hist0); i <= v1 && i <= lastC; ++i) { prd::BarPair bp = prd::bars(PC, i); const prd::Cdl& pc = PC[(size_t)i]; if (!pc.ok) continue;
                         bool tod[2] = { false, false };
                         {   const long long kk = (long long)times[i];
@@ -1102,7 +1111,7 @@ public:
                     // (0.49.0) the model's H rule (HitBack.h hitBack): from the candle of the RTH session's running low / high, the defender's big orders
                     // since that low / high printed vs the pushing side's, 8 candles; height = min(ratio / 2, lots / the market's size); a thin line at
                     // the rule; grey under it; green (buyers at the low) / red (sellers at the high) with the ratio when met, "H" on the first such candle
-                    const std::string mkH = rvh::marketOf(S.market); const hbk::Par hp = hbk::parFor(mkH); int rthO = 0, rthC = 0; const bool rthOk = hbk::rthFor(mkH, rthO, rthC);
+                    const std::string mkH = rvh::marketOf(S.market); const hbk::Par hp = e.tune.ok() ? e.tune : hbk::parFor(mkH); int rthO = 0, rthC = 0; const bool rthOk = hbk::rthFor(mkH, rthO, rthC);
                     // the candles needed: one whole RTH session before the first visible candle (so the running low / high of every drawn candle is the
                     // session's own, wherever the chart is scrolled) up to the last visible closed candle - bounded work per draw
                     const int hbBack = (rthC - rthO) * 60 / std::max(1, (int)S.spb) + 2, hb0 = std::max(hist0, std::max(v0, hist0) - hbBack), hb1 = std::min(lastC, v1);

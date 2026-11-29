@@ -22,7 +22,7 @@
 #include <vector>
 
 namespace prd {
-static const char* const VERSION = "1.0.13";   // 1.0.13 (2026-11-28, Rassul 19:35-19:54 CT "the stop run should reuqire a key level .. not a menthorq level", "stop run reuqires price levels only", "a boderate should be 1 to 1.5x . .5-1 is light"): a key-level run counts only through a PRICE level (priceName: MenthorQ / options levels and the VWAP bands are not); the words Light 0.5-1x, Moderate 1-1.5x (Strong 1.5 / Big 2.5 / Huge 4 unchanged), runs under 0.5x their typical are not runs; the SR mark needs Moderate+ = 1.0x; 1.0.12 (22:51 CT): SR mark back to Moderate+ runs (1.0.11's Strong+ removed 9:09); 1.0.11 1.0.11 (22:49 CT "yes go"): SR mark only for Strong+ runs (1.5x+ their typical); the Stop Run line still shows Moderate+; 1.0.10 1.0.10 (22:37 CT): a red bullish-absorption candle is confirmed by a close above its high (not any green candle); 1.0.9 1.0.9 (22:35 CT): A confirmed by its own green close, else the first green candle of the next 2 (no new low first); 1.0.8 1.0.8 (22:30 CT): A = an absorption at the pivot, confirmed by a close beyond the candle in the next 2, one per pivot; 1.0.7 1.0.7 (22:22 CT): SR pivot must end a move (low under the 2 lows before), SR candle closes in its direction; 1.0.6 1.0.6 (22:03 CT): SR only on the first bar since the down / up pivot whose low is below the pivot candle's high (mirror); 1.0.5 1.0.5 (2026-11-27 21:58 CT): each kind of stop run vs its own typical run ("1.1x typical"), Moderate+ only, local 2+ ticks past; Tags (SR / A marks); LocalTable; 1.0.4 1.0.4 (2026-11-27 20:19 CT "call Context: Stop Run instead"): the label is "Stop Run: ", so the text drops the words "stop run"; 1.0.3 1.0.3 (2026-11-27 20:17 CT): context = opposite-side stop runs only (lows for a bullish read, highs for bearish); flip effect = the price move; 1.0.2: 1.0.2 (2026-11-27 20:12 CT): "... below <level> at <time> with N.Nx burst"; 1.0.1 (20:11): the run candle's time added
+static const char* const VERSION = "1.0.14";   // 1.0.14 (2026-11-28 20:25 CT): srBasic / srMark / tags take the SR mark's minimum (minRel, default SR_MIN_REL) so the host can pass the nightly's tuned value per chart; 1.0.13 (2026-11-28, Rassul 19:35-19:54 CT "the stop run should reuqire a key level .. not a menthorq level", "stop run reuqires price levels only", "a boderate should be 1 to 1.5x . .5-1 is light"): a key-level run counts only through a PRICE level (priceName: MenthorQ / options levels and the VWAP bands are not); the words Light 0.5-1x, Moderate 1-1.5x (Strong 1.5 / Big 2.5 / Huge 4 unchanged), runs under 0.5x their typical are not runs; the SR mark needs Moderate+ = 1.0x; 1.0.12 (22:51 CT): SR mark back to Moderate+ runs (1.0.11's Strong+ removed 9:09); 1.0.11 1.0.11 (22:49 CT "yes go"): SR mark only for Strong+ runs (1.5x+ their typical); the Stop Run line still shows Moderate+; 1.0.10 1.0.10 (22:37 CT): a red bullish-absorption candle is confirmed by a close above its high (not any green candle); 1.0.9 1.0.9 (22:35 CT): A confirmed by its own green close, else the first green candle of the next 2 (no new low first); 1.0.8 1.0.8 (22:30 CT): A = an absorption at the pivot, confirmed by a close beyond the candle in the next 2, one per pivot; 1.0.7 1.0.7 (22:22 CT): SR pivot must end a move (low under the 2 lows before), SR candle closes in its direction; 1.0.6 1.0.6 (22:03 CT): SR only on the first bar since the down / up pivot whose low is below the pivot candle's high (mirror); 1.0.5 1.0.5 (2026-11-27 21:58 CT): each kind of stop run vs its own typical run ("1.1x typical"), Moderate+ only, local 2+ ticks past; Tags (SR / A marks); LocalTable; 1.0.4 1.0.4 (2026-11-27 20:19 CT "call Context: Stop Run instead"): the label is "Stop Run: ", so the text drops the words "stop run"; 1.0.3 1.0.3 (2026-11-27 20:17 CT): context = opposite-side stop runs only (lows for a bullish read, highs for bearish); flip effect = the price move; 1.0.2: 1.0.2 (2026-11-27 20:12 CT): "... below <level> at <time> with N.Nx burst"; 1.0.1 (20:11): the run candle's time added
 static const int NORM_N = 14;
 static const double LABEL_X = 1.9;
 static const double KEY_TYP0 = 1.7;
@@ -291,11 +291,11 @@ struct Tags { bool srUp = false, srDn = false; int a = 0; };   // a = +1 / -1 an
 // the DOWN PIVOT = the lowest candle from the run candle to i, the candle's low is below that pivot candle's high (still at the turn), and no
 // candle from the pivot to i-1 already qualified (one SR per pivot; a new lower low = a new pivot, a new SR allowed). Decided at i's close.
 template <class Clock>
-inline bool srBasic(const std::vector<Cdl>& C, const std::vector<long long>& keys, int i, const std::vector<KeyRun>& runs, const LocalTable& T, Clock clock, double tick, int dir, int* pivot) {
+inline bool srBasic(const std::vector<Cdl>& C, const std::vector<long long>& keys, int i, const std::vector<KeyRun>& runs, const LocalTable& T, Clock clock, double tick, int dir, int* pivot, double minRel = SR_MIN_REL) {
     if (i < 0 || i >= (int)C.size() || !C[(size_t)i].ok) return false;
     const BarPair bp = bars(C, i);
     const bool lab = (bp.agg >= LABEL_X && bp.aSide == dir) || (bp.pas >= LABEL_X && bp.pSide == dir); if (!lab) return false;
-    const Ctx x = context(C, keys, i, runs, T, clock, dir, tick); if (!x.ok || !x.rec || x.k < 0 || x.rel < SR_MIN_REL) return false;
+    const Ctx x = context(C, keys, i, runs, T, clock, dir, tick); if (!x.ok || !x.rec || x.k < 0 || x.rel < minRel) return false;
     int p = x.k; for (int j = x.k; j <= i; ++j) if (C[(size_t)j].ok && (dir > 0 ? C[(size_t)j].l < C[(size_t)p].l : C[(size_t)j].h > C[(size_t)p].h)) p = j;
     if (pivot) *pivot = p;
     // 1.0.7 (Rassul 22:22 CT "the point of the stop run is to distinguish the reversals ... coming from the pivot"): the pivot must END a move
@@ -306,19 +306,19 @@ inline bool srBasic(const std::vector<Cdl>& C, const std::vector<long long>& key
     return dir > 0 ? C[(size_t)i].l < C[(size_t)p].h : C[(size_t)i].h > C[(size_t)p].l;
 }
 template <class Clock>
-inline bool srMark(const std::vector<Cdl>& C, const std::vector<long long>& keys, int i, const std::vector<KeyRun>& runs, const LocalTable& T, Clock clock, double tick, int dir) {
-    int p = -1; if (!srBasic(C, keys, i, runs, T, clock, tick, dir, &p)) return false;
-    for (int j = std::max(0, p); j < i; ++j) { int pj = -1; if (srBasic(C, keys, j, runs, T, clock, tick, dir, &pj) && pj == p) return false; }
+inline bool srMark(const std::vector<Cdl>& C, const std::vector<long long>& keys, int i, const std::vector<KeyRun>& runs, const LocalTable& T, Clock clock, double tick, int dir, double minRel = SR_MIN_REL) {
+    int p = -1; if (!srBasic(C, keys, i, runs, T, clock, tick, dir, &p, minRel)) return false;
+    for (int j = std::max(0, p); j < i; ++j) { int pj = -1; if (srBasic(C, keys, j, runs, T, clock, tick, dir, &pj, minRel) && pj == p) return false; }
     return true;
 }
 // The marks over a candle's ratios (Rassul 21:39 CT "add an SR on top of the ratio", 21:58 "add an A for absorbtion signals on bars where
 // appropriate"): srUp / srDn as srMark above; a = +1 / -1 when the read is an absorption (bids / icebergs absorbing the sellers = +1, offers
 // absorbing the buyers = -1), 0 none. Closed candles only.
 template <class Clock>
-inline Tags tags(const std::vector<Cdl>& C, const std::vector<long long>& keys, int i, const std::vector<KeyRun>& runs, const LocalTable& T, Clock clock, double tick) {
+inline Tags tags(const std::vector<Cdl>& C, const std::vector<long long>& keys, int i, const std::vector<KeyRun>& runs, const LocalTable& T, Clock clock, double tick, double minRel = SR_MIN_REL) {
     Tags g; const int last = (int)C.size() - 1;   // C holds closed candles only
     g.a = aMark(C, i, 1, last) ? 1 : aMark(C, i, -1, last) ? -1 : 0;
-    g.srUp = srMark(C, keys, i, runs, T, clock, tick, 1); g.srDn = srMark(C, keys, i, runs, T, clock, tick, -1); return g;
+    g.srUp = srMark(C, keys, i, runs, T, clock, tick, 1, minRel); g.srDn = srMark(C, keys, i, runs, T, clock, tick, -1, minRel); return g;
 }
 
 } // namespace prd
