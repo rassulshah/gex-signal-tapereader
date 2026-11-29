@@ -32,7 +32,7 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.0.1";   // 1.0.1 (Rassul 2026-11-29 16:31 CT "remove x"): the pane's ratios read 2.4, not 2.4x (as on his ZigZag)
 static const double COB_DR = 1.8, LVP_DR = 0.7;
 static const int REV_BARS = 3, AVG_N = 20, AVG_MIN = 5, PB_MAX = 3;
 static const int MAX_BARS = 6000, KEEP_BARS = 5000;   // the host feeds at most KEEP_BARS; at MAX_BARS it replays the newest KEEP_BARS
@@ -140,7 +140,7 @@ struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; s
 static const unsigned C_UP = 0x0022C55E, C_UP_MID = 0x0015803D, C_UP_DIM = 0x0014532D, C_DN = 0x00EF4444, C_DN_MID = 0x00B91C1C, C_DN_DIM = 0x007F1D1D,
                       C_TXT = 0x00E5E7EB, C_GREY = 0x006B7280, C_HEAD = 0x009A9A9A;
 
-inline std::string ratioText(double dr, bool sign, int dir) { char b[24]; std::snprintf(b, sizeof b, sign ? "%s%.1f" : "%s%.1fx", sign && dir < 0 ? "-" : "", dr); return b; }
+inline std::string ratioText(double dr, bool sign, int dir) { char b[24]; std::snprintf(b, sizeof b, "%s%.1f", sign && dir < 0 ? "-" : "", dr); return b; }
 inline std::string cobText(const Wave& w) {   // "Cob LonLO" / "Cob S1+2" (the first level, then how many more)
     const size_t a = w.lv.find('/'); if (a == std::string::npos) return "Cob " + w.lv;
     const long more = (long)std::count(w.lv.begin(), w.lv.end(), '/'); return "Cob " + w.lv.substr(0, a) + "+" + std::to_string(more);
