@@ -82,7 +82,7 @@ int main() {
       z.X = [](int i) { return (double)(i % 2000); }; z.Y = [](double) { return 200.0; };
       const std::vector<swc::Prim> Z = swc::zigLayout(E, z, &fb); bool dash = false; for (const swc::Prim& p : Z) if (p.dash) dash = true; C(dash, "the live leg is drawn dashed"); }
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
-    { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1+2" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
+    { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     std::printf(fails ? "t_swc: %d FAILED (%d passed)\n" : "t_swc: all %d passed\n", fails ? fails : passes, passes);
     return fails ? 1 : 0;
 }
