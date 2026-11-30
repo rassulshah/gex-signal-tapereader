@@ -5,7 +5,7 @@
 #include <cstdio>
 static int ok = 0, bad = 0; static void C(bool c, const char* m) { if (c) ++ok; else { ++bad; std::printf("FAIL %s\n", m); } }
 int main() {
-    C(std::string(cobs::VERSION) == "1.12.0", "version 1.12.0");
+    C(std::string(cobs::VERSION).rfind("1.12.", 0) == 0, "version 1.12.x");   // (2026-11-29) 1.12.1 (Asia to 2:00 AM) changed no rule tested here
     std::vector<cobs::Mark> M(3);
     M[0].t = 1000; M[0].zDone = true; M[0].zOk = true;    // ZZO 10+
     M[1].t = 2000; M[1].zDone = true; M[1].zOk = false;   // ZZO under 10 (GC 11-25 8:18 AM)
