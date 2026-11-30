@@ -1,4 +1,4 @@
-// t_wavestory.cpp - WaveStory.h 1.0.0: the Trend, the event line, the Wave Volume lines.  g++ -std=c++17 -fsanitize=address,undefined -Wall -Wextra -Werror -I<plugin> t_wavestory.cpp
+// t_wavestory.cpp - WaveStory.h 1.1.0: the Trend, the event line, the Wave Volume lines.  g++ -std=c++17 -fsanitize=address,undefined -Wall -Wextra -Werror -I<plugin> t_wavestory.cpp
 #include "WaveStory.h"
 #include <cassert>
 #include <cstdio>
@@ -23,7 +23,7 @@ int main() {
       assert(e.kind == 1 && e.side == 1); assert(e.text == "BREAK  demand: up 2.4 through LonHI 84.10."); }
     // the same wave on light volume is only a level line
     { std::vector<PW> v = { p(1, 1.0, 1, 83.5, 83.8, 83.7), p(-1, 0.8, 1, 83.8, 83.6, 83.65), p(1, 2.4, 1.2, 83.6, 84.4, 84.35, true) }; const Ev e = eventOf(v, L, 0.4, 0.01);
-      assert(e.kind == 2 && e.text == "Broke LonHI 84.10: up 2.4."); }
+      assert(e.kind == 2 && e.text == "Broke above LonHI 84.10: up 2.4."); }
     // a sweep: through the level and closed back
     { std::vector<PW> v = { p(1, 1.0, 1, 83.5, 83.9, 83.8), p(-1, 1.2, 1, 83.9, 83.37, 83.45, true) }; const Ev e = eventOf(v, L, 0.4, 0.01);
       assert(e.kind == 2 && e.side == 1 && e.text == "Swept LonLO 83.40 by 3 ticks, closed back above."); }
@@ -31,10 +31,17 @@ int main() {
     { std::vector<PW> v = { p(-1, 1, 1, 84.0, 83.7, 83.75), p(1, 1, 1, 83.7, 83.9, 83.85), p(-1, 2.0, 2.5, 83.9, 83.5, 83.52), p(1, 1.0, 1, 83.5, 83.75, 83.7, true) }; const Ev e = eventOf(v, {}, 0.4, 0.01); assert(e.kind != 1); }
     { std::vector<PW> v = { p(-1, 1, 1, 84.0, 83.7, 83.75), p(1, 1, 1, 83.7, 83.9, 83.85), p(-1, 2.0, 2.5, 83.9, 83.5, 83.52), p(1, 0.4, 1, 83.5, 83.6, 83.58, true) }; const Ev e = eventOf(v, {}, 0.4, 0.01);
       assert(e.kind == 1 && e.side == -1 && e.text == "BREAK  supply: down 2.0, new low 10:30 AM."); }
-    // shortening into a level, and near
-    { std::vector<PW> v = { p(1, 1.7, 1, 83.0, 83.5, 83.4), p(-1, 1, 1, 83.5, 83.3, 83.35), p(1, 1.2, 1, 83.3, 83.8, 83.7), p(-1, 1, 1, 83.8, 83.6, 83.65), p(1, 0.8, 1, 83.6, 83.95, 83.9), p(-1, 0.5, 1, 83.95, 83.85, 83.9), p(1, 0.3, 1, 83.85, 84.0, 83.98, true) };
-      const Ev e = eventOf(v, L, 0.4, 0.01); assert(e.kind == 3 && e.text == "Shortening into LonHI 84.10: up 1.7, 1.2, 0.8."); }
-    { std::vector<PW> v = { p(-1, 1, 1, 83.9, 83.6, 83.65), p(1, 1.0, 1, 83.6, 83.95, 83.9, true) }; const Ev e = eventOf(v, L, 0.4, 0.01); assert(e.kind == 4 && e.text == "Near LonHI 84.10 (15 ticks)."); }
+    // (1.1.0) shortening of the thrust, high to high, with the effort of the last push; merged with a level that is near
+    { std::vector<PW> v = { p(1, 1, 1, 82.5, 83.00, 82.9), p(-1, 1, 1, 83.0, 82.8, 82.85), p(1, 1, 1, 82.8, 83.50, 83.4), p(-1, 1, 1, 83.5, 83.2, 83.25), p(1, 1, 1, 83.2, 83.80, 83.7), p(-1, 1, 1, 83.8, 83.6, 83.65), p(1, 1, 2.1, 83.6, 83.98, 83.9), p(-1, 0.5, 1, 83.98, 83.9, 83.92, true) };
+      const Thrust t = thrustOf(v, 1); assert(t.ok && t.shorter && std::fabs(t.g[0] - 0.5) < 1e-9 && std::fabs(t.g[2] - 0.18) < 1e-9 && t.vx == 2.1);
+      const Ev e = eventOf(v, {}, 0.4, 0.01); assert(e.kind == 3 && e.text == "Shortening: highs +50, +30, +18; push 2.1x - effort, little reward.");
+      const Ev e2 = eventOf(v, L, 0.8, 0.01); assert(e2.kind == 3 && e2.text == "Shortening into LonHI 84.10: highs +50, +30, +18; push 2.1x - effort, little reward."); }
+    { std::vector<PW> v = { p(-1, 1, 1, 84.5, 84.00, 84.1), p(1, 1, 1, 84.0, 84.2, 84.15), p(-1, 1, 1, 84.2, 83.90, 83.95), p(1, 1, 1, 83.9, 84.1, 84.05), p(-1, 1, 1, 84.1, 83.84, 83.9), p(1, 1, 1, 83.84, 84.0, 83.95), p(-1, 1, 0.6, 84.0, 83.82, 83.85, true) };
+      const Ev e = eventOf(v, {}, 0.4, 0.01); assert(e.kind == 3 && e.text == "Shortening: lows -10, -6, -2; push 0.6x - no effort."); }
+    { std::vector<PW> v = { p(1, 1, 1, 82.5, 83.00, 82.9), p(-1, 1, 1, 83.0, 82.8, 82.85), p(1, 1, 1, 82.8, 83.50, 83.4), p(-1, 1, 1, 83.5, 83.2, 83.25), p(1, 1, 1, 83.2, 83.80, 83.7), p(-1, 1, 1, 83.8, 83.6, 83.65), p(1, 1, 1.1, 83.6, 84.30, 84.2, true) };
+      assert(!thrustOf(v, 1).shorter); }   // the last push added more: not shortening
+    { std::vector<PW> v = { p(-1, 1, 1, 83.9, 83.6, 83.65), p(1, 1.0, 1, 83.6, 84.02, 83.98, true) }; const Ev e = eventOf(v, L, 0.4, 0.01); assert(e.kind == 4 && e.text == "Near LonHI 84.10 (8 ticks)."); }
+    { std::vector<PW> v = { p(-1, 1, 1, 83.9, 83.6, 83.65), p(1, 1.0, 1, 83.6, 83.95, 83.9, true) }; assert(eventOf(v, L, 0.4, 0.01).kind == 0); }   // 15 ticks away is not near any more
     { std::vector<PW> v; assert(eventOf(v, L, 0.4, 0.01).kind == 0); std::vector<PW> u = { p(1, 1, 1, 83.6, 83.7, 83.65) }; assert(eventOf(u, L, 0, 0.01).kind == 0); }
     // Wave Volume lines
     assert(waveLine(1, 3.8, 7, false, 50, false, 100, 100) == "Up wave 3.8x, count 7 = 1.0x the down wave.");

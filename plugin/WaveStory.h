@@ -7,8 +7,8 @@
 //   TREND      the last 3 up waves against the last 3 down waves (the wave in progress counts): who is ahead and by how much, and
 //              whether the gap is widening / narrowing / steady against the reading one wave earlier. Inside 1.2x = even.
 //   EVENT      Price Wave only, one line by priority: BREAK (1.8x distance, 1.5x volume for its time of day, took out the previous swing or a key level;
-//              stays until half of it is retraced) > failed break / retest > swept / broke / testing a level > shortening pushes
-//              (merged with a level that is near) > near a level.
+//              stays until half of it is retraced) > failed break / retest > swept / broke / testing a level > shortening of the thrust, high to high, with the
+//              effort of the last push (merged with a level that is near) > near a level.
 //   FLOW       Wave Volume only: the stop bursts the stop-run journal recorded inside the wave (his SR grades), a run at a named level,
 //              a climax. Nothing when the journal does not cover the wave.
 #pragma once
@@ -20,13 +20,16 @@
 
 namespace wvs {
 
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-11-30, Rassul 07:53-07:55 CT "it must measure wave progress made in terms of highs ... took a lot of volume to make ... only marginally higher that a prior new high", "keep the shortening line, the effort guages how much volume was required for it. if it is a lot then there is an effort but little reward", 08:20 "go"): Shortening = each new high (low) adds a fifth less than the one before, high to high, with the volume the last push took; "near" a level = a quarter of a normal wave (was a half); "Broke above / below"
+// was VERSION = "1.0.0";
 static const int TREND_N = 3;
 static const double EVEN_X = 1.2;                 // inside this = even
 static const double BRK_DR = 1.8, BRK_VX = 1.5;   // a break: distance ratio, volume against normal for the time of day (replay of 3 sessions x 7 markets: 2.0 left most regular-hours sessions with no break at all, 1.5 gives 1 - 8 a session)
 static const double BRIGHT_VX = 2.0;              // Wave Volume: a bright block
-static const double ZONE_X = 0.15, NEAR_X = 0.5;  // a level's zone / "near", in normal wave sizes
+static const double ZONE_X = 0.15, NEAR_X = 0.25;  // a level's zone / "near", in normal wave sizes
 static const double LIGHT_PB = 1.0 / 3.0;         // his Lvp line: a pullback with a third of the prior wave's volume
+static const double SHORT_X = 0.8;                // shortening: each new high adds at most this share of what the one before added
+static const double NO_EFFORT_VX = 0.8;           // a push on under this volume (x normal for the time of day) = no effort
 static const double BURST_MIN = 1.0;              // a stop burst worth a word (his SR mark: Moderate and up)
 
 struct W { int dir = 0; double x = 0; };   // a wave's side and its ratio (distance or volume), oldest first, the wave in progress last
@@ -100,11 +103,26 @@ inline bool isBreak(const std::vector<PW>& w, size_t i, const std::vector<Lv>& L
     const LS s = levelOf(a, L, unit); if (s.st == 4) { through = s.lv; return true; }
     return i >= 2 && w[i - 2].dir == a.dir && (a.ext - w[i - 2].ext) * a.dir > 0;   // it took out the previous swing
 }
-inline std::string side3(const std::vector<PW>& w, int dir, bool& shorter) {   // the last three FINISHED waves of a side, oldest first
-    std::vector<double> v; for (size_t k = w.size(); k-- > 0 && v.size() < 3;) if (!w[k].live && w[k].dir == dir && w[k].dr > 0) v.push_back(w[k].dr);
-    shorter = v.size() == 3 && v[0] <= 0.8 * v[1] && v[1] <= 0.8 * v[2];   // each push a fifth shorter than the one before
-    if (v.size() < 3) return std::string();
-    return std::string(dir > 0 ? "up " : "down ") + num1(v[2]) + ", " + num1(v[1]) + ", " + num1(v[0]);
+// (1.1.0) the thrust of a side, high to high (low to low): what each of its last three pushes ADDED beyond the swing extreme before it,
+// oldest first. A wave in progress counts once it is beyond the extreme before it. shorter = every push made a new extreme and each
+// added at most SHORT_X of what the one before added. vx = the volume the last push took (x normal for the time of day; 0 = unknown).
+struct Thrust { bool ok = false, shorter = false; double g[3] = { 0, 0, 0 }; double vx = 0; const PW* last = nullptr; };
+inline Thrust thrustOf(const std::vector<PW>& w, int dir) {
+    Thrust t; std::vector<const PW*> v;
+    for (size_t k = w.size(); k-- > 0 && v.size() < 5;) if (w[k].dir == dir) v.push_back(&w[k]);   // newest first
+    if (v.size() >= 2 && v[0]->live && (v[0]->ext - v[1]->ext) * dir <= 0) v.erase(v.begin());      // not a push yet
+    if (v.size() < 4) return t;
+    t.g[2] = (v[0]->ext - v[1]->ext) * dir; t.g[1] = (v[1]->ext - v[2]->ext) * dir; t.g[0] = (v[2]->ext - v[3]->ext) * dir;
+    t.ok = true; t.vx = v[0]->vx; t.last = v[0];
+    t.shorter = t.g[0] > 0 && t.g[1] > 0 && t.g[2] > 0 && t.g[1] <= SHORT_X * t.g[0] && t.g[2] <= SHORT_X * t.g[1];
+    return t;
+}
+inline std::string thrustText(const Thrust& t, int dir, double tick, const LS& s) {
+    std::string out = s.st >= 1 && s.st <= 2 && s.lv ? "Shortening into " + s.lv->name + " " + px(s.lv->px, tick) + ": " : std::string("Shortening: ");
+    char b[96]; const char sg = dir > 0 ? '+' : '-';
+    std::snprintf(b, sizeof b, "%s %c%ld, %c%ld, %c%ld", dir > 0 ? "highs" : "lows", sg, ticksOf(t.g[0], tick), sg, ticksOf(t.g[1], tick), sg, ticksOf(t.g[2], tick)); out += b;
+    if (t.vx > 0) { out += "; push " + num1(t.vx) + "x"; if (t.vx >= BRK_VX - 1e-9) out += " - effort, little reward"; else if (t.vx < NO_EFFORT_VX) out += " - no effort"; }
+    return out + ".";
 }
 // w: oldest first, the wave in progress last; L: the key levels known now; unit: a normal wave's size in price; tick: the market's tick
 inline Ev eventOf(const std::vector<PW>& w, const std::vector<Lv>& L, double unit, double tick) {
@@ -128,10 +146,10 @@ inline Ev eventOf(const std::vector<PW>& w, const std::vector<Lv>& L, double uni
     const std::string way = a.dir > 0 ? "up " : "down ";
     if (s.st == 3) { e.kind = 2; e.side = -a.dir;
         e.text = "Swept " + s.lv->name + " " + px(s.lv->px, tick) + " by " + std::to_string(ticksOf(s.over, tick)) + " ticks, closed back " + (a.dir > 0 ? "below." : "above."); return e; }
-    if (s.st == 4) { e.kind = 2; e.side = a.dir; e.text = "Broke " + s.lv->name + " " + px(s.lv->px, tick) + ": " + way + num1(a.dr) + "."; return e; }
-    bool sh = false; const std::string three = side3(w, a.dir, sh);
-    if (sh) { e.kind = 3; e.side = -a.dir;
-        e.text = (s.st >= 1 ? "Shortening into " + s.lv->name + " " + px(s.lv->px, tick) + ": " : std::string("Shortening: ")) + three + "."; return e; }
+    if (s.st == 4) { e.kind = 2; e.side = a.dir; e.text = std::string("Broke ") + (a.dir > 0 ? "above " : "below ") + s.lv->name + " " + px(s.lv->px, tick) + ": " + way + num1(a.dr) + "."; return e; }
+    for (int pass = 0; pass < 2; ++pass) {   // the side of the newest wave first, then the side it is pulling back against
+        const int d = pass == 0 ? a.dir : -a.dir; const Thrust t = thrustOf(w, d);
+        if (t.ok && t.shorter) { e.kind = 3; e.side = -d; e.text = thrustText(t, d, tick, t.last ? levelOf(*t.last, L, unit) : LS()); return e; } }
     if (s.st == 2) { e.kind = 2; e.side = 0; e.text = "Testing " + s.lv->name + " " + px(s.lv->px, tick) + "."; return e; }
     if (s.st == 1) { e.kind = 4; e.side = 0; e.text = "Near " + s.lv->name + " " + px(s.lv->px, tick) + " (" + std::to_string(ticksOf(s.over, tick)) + " ticks)."; return e; }
     return e;
