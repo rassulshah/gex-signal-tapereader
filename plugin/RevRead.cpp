@@ -114,7 +114,8 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.57.0"   // (0.57.0, Rassul 2026-11-30 14:11-14:12 CT "why wouldn't the bright green be the hitback market ?", "yes .. lets make it simple like that": SeqMarks 1.3.0 - h = the bright bar at 1.9x, hl = the dark bar at 1.9x, on the defender's side; the line "Hit back: market x (1.9x)   limit x (1.9x)"; the big-order lots stay in the read box)
+#define RVS_VERSION "0.58.0"   // (0.58.0, Rassul 2026-11-30 14:47-16:12 CT "just show a strip below the indicator with values like 1.2", "filtering the display of stops only for the bars that are penetratign a level", "ok lets go with your recommendation": the STOPS strip - one row of values at the bottom of the pane (SeqMarks 1.4.0 stopVal): red = sell stops under a broken low, green = buy stops over a broken high, 1.0+ only, only on candles trading beyond the broken level)
+// was #define RVS_VERSION "0.57.0"   // (0.57.0, Rassul 2026-11-30 14:11-14:12 CT "why wouldn't the bright green be the hitback market ?", "yes .. lets make it simple like that": SeqMarks 1.3.0 - h = the bright bar at 1.9x, hl = the dark bar at 1.9x, on the defender's side; the line "Hit back: market x (1.9x)   limit x (1.9x)"; the big-order lots stay in the read box)
 // was #define RVS_VERSION "0.56.1"   // (0.56.1, Rassul 2026-11-30 13:45 CT "make sure the badges are not on top of the zig zag value": the price-chart tags go around the ZigZag values (lsSweepCobZig: under a pivot low, over a pivot high) - their boxes are taken
 // was #define RVS_VERSION "0.56.0"   // (0.56.0, Rassul 2026-11-30 12:50-12:53 CT "did you see hit back ?", "i need to know the hitback and how strong the hitback is for both stop runs and swing runs, this must clearly be indicated": SeqMarks 1.2.0 - H / h measured on the run itself with its strength ("H 1.4x"), HL / hl with its strength, the local steps from the break candle)
 // was #define RVS_VERSION "0.55.1"   // (0.55.1, Rassul 2026-11-30 12:38 CT "check es and nq and tell me if we had a stop run and reverse.. becasue it is not showing a sr": SeqMarks 1.1.1 - bursts of 10x+ (readings taken with no baseline after a restart) no longer count in the typical key-level run; they had pushed it to ~20x, so no real run of the day could pass (NQ 12:30 above ONH, 2.3x, 59 orders)
@@ -172,7 +173,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.57.0");
+    p->setVersion("0.58.0");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
@@ -1070,7 +1071,7 @@ public:
                 auto tagOf = [&](int i) -> prd::Tags {   // the SR / A marks of closed candle i; final (cached) once 3+ candles back
                     const long long k = PK[(size_t)i]; const auto it = e.ptags.find(k); if (it != e.ptags.end()) return it->second;
                     const prd::Tags g = prd::tags(PC, PK, i, runs, e.ltab, clockOf, S.tick, e.tune.ok() ? e.tune.srMin : prd::SR_MIN_REL); if (i <= lastC - 3) e.ptags[k] = g; return g; };
-                const int rowY0 = (int)pane.top + 2, rowH2 = 15, bTop = rowY0 + 2 * rowH2 + 12 + 12, bAll = (int)pane.bottom - 2;
+                const int rowY0 = (int)pane.top + 2, rowH2 = 15, bTop = rowY0 + 2 * rowH2 + 12 + 12, sqStripH = RV_SEQ_MARKS && (int)pane.bottom - (int)pane.top >= 150 ? 15 : 0, bAll = (int)pane.bottom - 2 - sqStripH;   // (0.58.0) the stops strip: the last 15 px of a pane 150+ px tall
                 const int hbH = bAll - bTop >= 90 ? (int)((bAll - bTop) * 0.36) : 0;   // (0.48.0) the Hit back part: the lower 36% when the pane is 90+ px under the read rows
                 const int bBot = bAll - (hbH > 0 ? hbH + 6 : 0), bH = bBot - bTop;   // (0.46.0) bTop +24 px: room over the labels for the A / SR marks
                 int limTop = (int)pane.right - 6; if (v1 >= (int)count - 1) { PNT q; q.set((int)count - 1, 0.0f, kBarCenter); limTop = std::min(limTop, (int)q.h + (int)bw); }
@@ -1173,7 +1174,7 @@ public:
                             std::vector<std::string> L; if (rvh::readLines(qPath, L, 2 * 1024 * 1024)) { std::string t; for (const std::string& l : L) { t += l; t += '\n'; } e.sq = sqm::load(t, &e.sqBad); } }
                         const double sqMin = e.tune.ok() ? e.tune.srMin : prd::SR_MIN_REL;
                         const hbk::Par sqP = e.tune.ok() ? e.tune : hbk::parFor(mkQ); const double sqThr = prd::LABEL_X;   // (0.56.0) flat 1.9x
-                        struct SeqSrc { std::function<bool(int)> ok; std::function<double(int)> c, l, h; std::function<sqm::Run(int, int)> run; std::function<bool(int, int, int)> fuel; std::function<double(int, int)> burst, hlx, hmx; std::function<bool(int, int, long long&, long long&, long long&, long long&)> lots; std::function<double()> hRatio; std::function<long long()> hLots; } SS;
+                        struct SeqSrc { std::function<bool(int)> ok; std::function<double(int)> c, l, h; std::function<sqm::Run(int, int)> run; std::function<bool(int, int, int)> fuel; std::function<double(int, int)> burst, hlx, hmx; std::function<void(int, int, std::vector<double>&)> levels; std::function<bool(int, int, long long&, long long&, long long&, long long&)> lots; std::function<double()> hRatio; std::function<long long()> hLots; } SS;
                         SS.ok = [&](int k) { return k >= hist0 && k <= lastC && PC[(size_t)k].ok; };
                         SS.c = [&](int k) { return PC[(size_t)k].c; }; SS.l = [&](int k) { return PC[(size_t)k].l; }; SS.h = [&](int k) { return PC[(size_t)k].h; };
                         SS.run = [&](int k, int dir) { return sqm::keyRun(runs, PK[(size_t)k], dir, sqMin); };
@@ -1189,6 +1190,9 @@ public:
                             if (nA > 0) ag = (double)std::llabs(pc.d()) / nA; else { const prd::BarPair bp = prd::bars(PC, k); ag = bp.agg; as = bp.aSide; }
                             return as == dir && (raw || ag >= sqThr - 1e-9) ? ag : 0.0; };
                         SS.hmx = [&](int k, int dir) -> double { return aggOf(k, dir, false); };
+                        // (0.58.0) the key price levels a journal run crossed, by candle (end key) - for the stops strip
+                        std::map<long long, std::vector<std::pair<int, double> > > sqLv; for (const prd::KeyRun& r : runs) if (!prd::priceName(r.lvl).empty()) sqLv[r.end].push_back(std::make_pair(r.side, r.px));
+                        SS.levels = [&](int k, int dir, std::vector<double>& out) { const auto it = sqLv.find(PK[(size_t)k]); if (it == sqLv.end()) return; const int want = dir > 0 ? -1 : 1; for (const auto& z : it->second) if (z.first == want) out.push_back(z.second); };
                         SS.burst = [&](int k, int dir) { return burst(PK[(size_t)k], dir > 0 ? -1 : 1); };   // the stops' side: sellers under a low, buyers over a high
                         // (0.56.0) the big market lots of candle k for the run's own hit back: the live feed's candle, else the hb record
                         SS.lots = [&](int k, int dir, long long& d, long long& p, long long& de, long long& pe) -> bool { if (k < hist0 || k > lastC) return false; const long long tk = (long long)times[k]; hbk::V v; bool got = false;
@@ -1248,6 +1252,16 @@ public:
                                 setTextColor(m.dir > 0 ? rvh::C_GREEN : rvh::C_RED); RCT r; r.set(rvh::coord(l), rvh::coord(top), rvh::coord(l + w2), rvh::coord(top + 12)); r.drawText(t, false, false); ++nq;
                                 SqBox ob; ob.l = l; ob.t = top; ob.r = l + w2; ob.b = top + 12; sqOcc.push_back(ob); yb = top; } }
                         e.sqDrawn = nq; setFont(f10);
+                        if (sqStripH > 0 && !jb.empty()) {   // (0.58.0) the STOPS strip: one value per candle that trades beyond a broken level, the side of that level
+                            const int sy = (int)pane.bottom - 14; off::fillFlat(this, (int)pane.left, sy - 2, std::max((int)pane.left + 1, limTop), sy - 1, rvh::C_BAR_FLAT);
+                            setFont(f10b); const int wl = (int)getTextWidth("Stops", -1); put("Stops", (int)pane.left + 6, sy, rvh::C_WHITE, limTop + 1); setFont(f10);
+                            const std::vector<sqm::Piv> zpv = sqm::pivots(SS, hist0, lastC); int lastR = (int)pane.left + 6 + wl + 6;
+                            for (int i = std::max(v0, first); i <= v1 && i <= lastC; ++i) { if (!SS.ok(i)) continue;
+                                const double a = sqm::stopVal(SS, zpv, i, 1, hist0), b = sqm::stopVal(SS, zpv, i, -1, hist0); if (a <= 0 && b <= 0) continue;
+                                bool sell = a >= b; { const auto im = e.sq.m.find((long long)times[i]); if (im != e.sq.m.end() && !im->second.empty()) { const int d0 = im->second[0].dir; if (d0 > 0 && a > 0) sell = true; else if (d0 < 0 && b > 0) sell = false; } }   /* both sides met: the side of the candle's sequence letters, else the bigger */
+                                char t[16]; std::snprintf(t, sizeof t, "%.1f", std::min(sell ? a : b, 9.9)); const int tw2 = (int)getTextWidth(t, -1);
+                                PNT pt; pt.set(i, 0.0f, kBarCenter); const int l = (int)pt.h - tw2 / 2; if (l <= lastR + 2 || l + tw2 > limTop) continue;
+                                setTextColor(sell ? rvh::C_RED : rvh::C_GREEN); RCT r; r.set(rvh::coord(l), rvh::coord(sy), rvh::coord(l + tw2 + 1), rvh::coord(sy + 12)); r.drawText(t, false, false); lastR = l + tw2; } }
                     } } catch (...) {} }
                 tbBox = tbx::Box();   // (0.47.0) no read candle = no box
                 if (cbBar >= 1 && cbBar <= lastC) {

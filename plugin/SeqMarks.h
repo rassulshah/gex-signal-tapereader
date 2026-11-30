@@ -1,4 +1,10 @@
-// SeqMarks.h 1.3.0 (2026-11-30, Rassul 14:11-14:12 CT "why wouldn't the bright green be the hitback market ?", "yes .. lets make it simple like
+// SeqMarks.h 1.4.0 (2026-11-30, Rassul 14:47-16:12 CT "show ... the bursts that identify stop runs", "just show a strip below the indicator with
+// values like 1.2", "what about filtering the display of stops only for the bars that are penetratign a level to reduce some noise", "ok lets go
+// with your recommendation"): stopVal - the STOPS STRIP's value of a candle. A candle shows the stops' burst of a side (sell stops under a low,
+// buy stops over a high) only while it TRADES BEYOND A BROKEN LEVEL of that side: a key price level a journal run crossed, or an eligible ZigZag
+// pivot first broken, on that candle or up to WINDOW candles before, with no candle having closed back across it in between (the candle that
+// closes back still counts); and only at STRIP_X (1.0) or more. Everything away from a level is blank.
+// 1.3.0 (2026-11-30, Rassul 14:11-14:12 CT "why wouldn't the bright green be the hitback market ?", "yes .. lets make it simple like
 // that"): BOTH hit backs are read straight off the pane's bars -
 //   H / h   the BRIGHT bar (the candle's market delta x the normal for that time of day) on the defender's side at the host's threshold (1.9x)
 //   HL / hl the DARK bar (bids net added - offers net added x normal) on the defender's side at 1.9x
@@ -53,7 +59,8 @@
 #include "PressRead.h"
 
 namespace sqm {
-static const char* const VERSION = "1.3.0";
+static const char* const VERSION = "1.4.0";
+static const double STRIP_X = 1.0;     // (1.4.0) the least burst the stops strip prints
 static const double H_FULL_X = 1.0;    // (1.2.0) the full hit back (HitBack.h rule met on the run)
 static const double H_CAP_X = 9.9;
 static const double TYP_MAX_X = 10.0;   // (1.1.1) a run at or above this is not counted in the typical key-level run
@@ -227,6 +234,35 @@ inline std::vector<Emit> decideAt(const Src& S, int i, int first) {
             for (int j = d + 1; j <= i; ++j) { if (!S.ok(j)) continue; const bool y = dir > 0 ? S.c(j) > L.px : S.c(j) < L.px; now = false; if (y && !in && nR < R_MAX) { ++nR; now = true; } in = y; if (j == i && now) add(i, R); } }
     }
     return out;
+}
+// (1.4.0) the eligible pivots FIRST broken on candle k for direction dir (the local rule's break, no burst / reclaim asked): their prices
+template <class Src>
+inline void localBreaks(const Src& S, const std::vector<Piv>& PV, int k, int dir, std::vector<double>& out) {
+    if (!S.ok(k)) return;
+    const int side = dir > 0 ? -1 : 1;
+    std::vector<const Piv*> P; for (size_t q = PV.size(); q-- > 0 && (int)P.size() < LOCAL_PIVOTS;) if (PV[q].side == side && PV[q].conf < k) P.push_back(&PV[q]);   // newest first
+    for (size_t n = 0; n < P.size(); ++n) { const Piv& p = *P[n]; bool elig = true;
+        for (size_t m = 0; m < n && elig; ++m) elig = dir > 0 ? p.px < P[m]->px : p.px > P[m]->px;
+        if (!elig) continue;
+        auto beyond = [&](int j) { return dir > 0 ? S.l(j) < p.px : S.h(j) > p.px; };
+        bool clean = beyond(k); for (int j = p.bar + 1; j < k && clean; ++j) if (!S.ok(j) || beyond(j)) clean = false;
+        if (clean) out.push_back(p.px); }
+}
+// (1.4.0) the stops strip: the burst of direction dir's stops on candle i when the candle trades beyond a broken level of that side, else 0.
+// PV = pivots(S, first, last) of the whole series (a pivot is used only from its confirming candle on: nothing later is read).
+// Src::levels(k, dir, out) = the key price levels a journal run of that side crossed on candle k.
+template <class Src>
+inline double stopVal(const Src& S, const std::vector<Piv>& PV, int i, int dir, int first) {
+    if (i < first || !S.ok(i)) return 0.0;
+    const double bx = S.burst(i, dir);
+    if (!(bx >= STRIP_X - 1e-9) || bx >= TYP_MAX_X) return 0.0;
+    std::vector<double> L;
+    for (int q = i; q >= first && q >= i - WINDOW; --q) { if (!S.ok(q)) break;
+        L.clear(); S.levels(q, dir, L); localBreaks(S, PV, q, dir, L);
+        for (double px : L) { if (!(dir > 0 ? S.l(i) < px : S.h(i) > px)) continue;
+            bool back = false; for (int j = q; j < i && !back; ++j) if (dir > 0 ? S.c(j) > px : S.c(j) < px) back = true;
+            if (!back) return bx; } }
+    return 0.0;
 }
 // (1.2.0) the run the read's candle i belongs to (for the hit back in the line and the read): the newest key-level run within WINDOW, else the
 // newest decided local run; of the two directions the later one. a = the candle the hit back is measured from; rec = closed back by i.

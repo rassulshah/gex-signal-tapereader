@@ -15,6 +15,7 @@ struct Src { const Sess* s; int cut;
     bool lots(int k, int dir, long long& d, long long& p, long long& de, long long& pe) const {
         if (!s->lot.empty()) { const std::vector<long long>& v = s->lot[(size_t)k]; if (v.size() != 6) return false; if (dir > 0) { d = v[0]; p = v[1]; de = v[2]; pe = v[3]; } else { d = v[1]; p = v[0]; de = v[5]; pe = v[4]; } return true; }
         d = de = (dir > 0 ? s->hbU : s->hbD)[(size_t)k]; p = pe = (dir > 0 ? s->hbD : s->hbU)[(size_t)k]; return true; }
+    void levels(int k, int dir, std::vector<double>& out) const { const int want = dir > 0 ? -1 : 1; for (const prd::KeyRun& q : s->runs) if (q.end == s->key[(size_t)k] && q.end <= s->key[(size_t)cut] && q.side == want && !prd::priceName(q.lvl).empty()) out.push_back(q.px); }
     double hRatio() const { return 2.0; } long long hLots() const { return s->hLots; }
     double burst(int k, int dir) const { return dir > 0 ? s->xD[(size_t)k] : s->xU[(size_t)k]; }
     bool fuel(int k0, int k, int) const { return s->fu[(size_t)k] != 0 && k >= k0; } };
@@ -35,7 +36,11 @@ int main(int argc, char** argv) {
         if (!s.lot.empty()) s.lot.resize(s.key.size());
         for (int i = 0; i < s.n; ++i) { Src S{ &s, i }; const std::string v = estr(sqm::decideAt(S, i, 0)); Src F{ &s, s.n - 1 }; const std::string w = estr(sqm::decideAt(F, i, 0));
             if (v != w) { std::cout << "REPAINT " << s.key[(size_t)i] << "\n"; return 2; }
-            if (!v.empty()) { std::cout << s.key[(size_t)i] << v << "\n"; } }
+            if (!v.empty() && !std::getenv("STRIP")) { std::cout << s.key[(size_t)i] << v << "\n"; } }
+        if (std::getenv("STRIP")) { Src F{ &s, s.n - 1 }; const std::vector<sqm::Piv> PV = sqm::pivots(F, 0, s.n - 1);   // the stops strip + its no-repaint check (the series cut at i gives the same value)
+            for (int i = 0; i < s.n; ++i) { const double a = sqm::stopVal(F, PV, i, 1, 0), b = sqm::stopVal(F, PV, i, -1, 0); Src C{ &s, i }; const std::vector<sqm::Piv> PC = sqm::pivots(C, 0, i);
+                if (a != sqm::stopVal(C, PC, i, 1, 0) || b != sqm::stopVal(C, PC, i, -1, 0)) { std::cout << "REPAINT " << s.key[(size_t)i] << "\n"; return 2; }
+                if (a > 0 || b > 0) std::cout << s.key[(size_t)i] << " " << (a >= b ? "sell " : "buy ") << (a >= b ? a : b) << "\n"; } }
         return 0;
     }
     // 1. the sequence: SR on the run candle, U on the next quiet push, HL + R on the reclaim candle, nothing twice
@@ -96,5 +101,12 @@ int main(int argc, char** argv) {
       { Src S{ &s, 16 }; const sqm::Live lv = sqm::liveRun(S, 16, 0); char b[64]; std::snprintf(b, sizeof b, "%d %d %d %.2f", lv.loc ? 1 : 0, lv.a, lv.rec ? 1 : 0, sqm::hitX(S, lv.a, 16, lv.dir)); eq(b, "1 14 1 0.60", "local liveRun"); }
       s.hbU[16] = 0; s.hmU[15] = 1; s.hlU[16] = 1; o.clear(); for (int i = 0; i < s.n; ++i) { Src S{ &s, i }; for (const sqm::Emit& e : sqm::decideAt(S, i, 0)) { o += std::to_string(e.bar) + sqm::label(e.m) + (e.m.dir > 0 ? "+ " : "- "); } }
       eq(o, "16sr+ 16r+ 15h+ 16hl+ ", "local: h (bright bar) back on its candle, hl (dark bar) on the reclaim candle"); }
+    // 7. (1.4.0) the stops strip: a value only while the candle trades beyond a broken level, on that level's side, 1.0+
+    { Sess s; for (int i = 0; i < 6; ++i) add(s, 1000 + i * 180, 105, 101, 103, 2.0, 2.0);   // bursts away from any level: blank
+      add(s, 2080, 103, 98, 99, 1, 3.0); add(s, 2260, 100, 97.5, 99, 1, 0.4); add(s, 2440, 102, 99, 101.5, 1, 1.3); add(s, 2620, 103, 99.5, 102, 1, 1.4); add(s, 2800, 102, 99, 99.5, 1, 1.5);
+      s.runs.push_back(kr(2080, "PDL", 100.0, -1, 3.0)); s.runs.push_back(kr(2080, "VWAP+1", 104.0, 1, 3.0));
+      std::string o; Src S{ &s, s.n - 1 }; const std::vector<sqm::Piv> PV = sqm::pivots(S, 0, s.n - 1);
+      for (int i = 0; i < s.n; ++i) { char b[32]; std::snprintf(b, sizeof b, "%.1f/%.1f ", sqm::stopVal(S, PV, i, 1, 0), sqm::stopVal(S, PV, i, -1, 0)); o += b; }
+      eq(o, "0.0/0.0 0.0/0.0 0.0/0.0 0.0/0.0 0.0/0.0 0.0/0.0 3.0/0.0 0.0/0.0 1.3/0.0 0.0/0.0 0.0/0.0 ", "strip: the break candle, blank under 1.0, the reclaim candle, nothing after the close back, no VWAP level"); }
     std::cout << (fails ? "FAILED " : "all passed ") << fails << "\n"; return fails ? 1 : 0;
 }
