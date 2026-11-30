@@ -24,7 +24,6 @@
 #define ZZO_COMBO_VIEW_H
 #include "ZzoDeltaLogic.h"
 #include "WaveRead.h"       // (3.1.0) the wave read: verdict, wave, two behaviour lines + the numbers (SDK-free, tests_wave)
-#include "WaveStory.h"      // (3.4.0) the read right of the last candle: this wave, Trend, order flow (SDK-free)
 #include "SplitText.h"      // (3.2.0) the split read: verdict + sentences left, numbers right (SDK-free)
 #include "ZzoCobFinder.h"   // (2.3.0) the CoB finder: Cob / Lvp tags
 
@@ -66,7 +65,7 @@ inline std::vector<std::pair<std::string, std::string>> readRows(const zcf::Read
 
 // (3.0.0) the read of the 3-hour-sweep CoBs, handed in by the host (built from CobCheck.h): tags by (the wave's pivot bar END, the wave's
 // direction) -> the CoB's side; rows = label, value, colour (0 white, 1 up, 2 down)
-struct XRead { std::string flow;   /* (3.4.0) the order-flow line of the newest waves, built by the host from the stop-run journal ("" = none) */ int pick = -1;   /* (3.1.0) the engine bar under the mouse (-1 = none): the wave read is about its wave */ int readX = -1;   /* (3.0.1, Rassul 2026-11-16 10:58 CT "move others reads to the right") the x just right of the last candle when it is on screen, else -1 = the left edge */ bool on = false, any = false; int dir = 0; std::vector<std::pair<std::string, std::string>> rows; std::vector<int> col;
+struct XRead { int pick = -1;   /* (3.1.0) the engine bar under the mouse (-1 = none): the wave read is about its wave */ int readX = -1;   /* (3.0.1, Rassul 2026-11-16 10:58 CT "move others reads to the right") the x just right of the last candle when it is on screen, else -1 = the left edge */ bool on = false, any = false; int dir = 0; std::vector<std::pair<std::string, std::string>> rows; std::vector<int> col;
     std::map<std::pair<long long, int>, int> cob, lvp; };
 inline ComboScene layoutCombo(const Engine& E, const std::vector<Wave>& waves, long long formVol, const View& v, const std::string& head, const zcf::Finder* cf0 = nullptr, const XRead* xr = nullptr) {
     const bool xon = xr && xr->on; const zcf::Finder* cf = xon ? nullptr : cf0;   // (3.0.0) with an XRead nothing of the old finder is drawn
@@ -97,7 +96,6 @@ inline ComboScene layoutCombo(const Engine& E, const std::vector<Wave>& waves, l
     if (cf) for (const Wave& w : waves) { if (w.live || w.e < 0 || (size_t)w.e >= E.B.size()) continue; if (const zcf::Tag* tg = cf->find(E.B[(size_t)w.e].t, w.dir)) if (tg->tSr && (tg->cob || (tg->cob2 && zcf::SHOW_COB2))) srAt[tg->tSr] = tg->cob ? tg->cob : tg->cob2; }
     std::vector<Prim> over;   // (2.0.1) every label and tag, drawn after ALL columns so a neighbouring wave never covers them
     std::vector<std::vector<std::pair<int, int>>> levels;
-    std::vector<Prim> rlab;   // (3.4.0) the ratio labels placed so far: a label that would touch one is not drawn
     for (const Wave& w : waves) {
         if (!w.hasV || w.e < v.first || w.s > v.last) continue;
         const bool up = w.dir > 0; const unsigned long col = w.live ? (up ? upLive : downLive) : (up ? C.up : C.down);
@@ -115,35 +113,27 @@ inline ComboScene layoutCombo(const Engine& E, const std::vector<Wave>& waves, l
                 if (tCb && tb == tCb) ++S.cb;
                 if (srAt.count(tb)) ++S.sr;
             }
-            (void)xc; yPeak = std::min(yPeak, y);
+            Prim p; p.k = Prim::FILL; p.x0 = ci(xc - half); p.x1 = std::max(p.x0, ci(xc + half) - 1); p.y0 = std::min(y, bot - 1); p.y1 = bot - 1; p.col = col;
+            if (p.x1 >= v.l && p.x0 <= v.r) { S.p.push_back(p); ++S.cols;
+                if (w.live) { Prim e = p; e.y1 = e.y0; e.col = white; S.p.push_back(e); } }
+            yPeak = std::min(yPeak, y);
         }
-        const double Vr = w.medV > 0 ? (double)w.vol / w.medV : 0.0;
-        {   // (3.4.0, Rassul 2026-11-30 06:21 CT "draw the wave as a histogram like the sweep cob", 07:15 "the intensity should be reflected in
-            // the color like it is ofr the price waves and everythign should be live changes") ONE flat block per wave, as tall as the wave's
-            // volume so far; bright at wvs::BRIGHT_VX (2.0x) and over, dim under it - the wave in progress by the same rule
-            (void)col; const bool bright = Vr >= wvs::BRIGHT_VX - 1e-9;
-            Prim p; p.k = Prim::FILL; p.x0 = std::max(v.l, ci(v.X(std::max(w.s, v.first)) - half)); p.x1 = std::min(v.r, std::max(p.x0, ci(v.X(std::min(w.e, v.last)) + half) - 1));
-            p.y0 = std::min(yPeak, bot - 1); p.y1 = bot - 1; p.col = up ? (bright ? C.up : 0x14532DUL) : (bright ? C.down : 0x7F1D1DUL);
-            if (p.x1 >= p.x0) { S.p.push_back(p); ++S.cols; }
-        }
+        const double Vr = (double)w.vol / w.medV;
         const double xm = (v.X(std::max(w.s, v.first)) + v.X(std::min(w.e, v.last))) / 2.0;   // its visible centre
-        const bool keyW = Vr >= CNT_MIN_VOL;
-        if (Vr > 0 && w.e >= v.first && w.s <= v.last) {
+        if (Vr >= CNT_MIN_VOL && w.e >= v.first && w.e <= v.last) {
             Prim rp; bool hasRp = false;   // the ratio label's box (the count never sits on it)
-            if (showRatio) {   // (3.4.0, Rassul 07:15 CT "the ratio of the volume wave should be centered like it is for the price waves") every wave's ratio, centred over its block: white on a bright block, grey on a dim one (a dim one only when its block is wide enough)
+            if (showRatio) {   // ratio above the peak, centred on the last column
                 char b[24]; std::snprintf(b, sizeof b, "%.1fx", Vr); const std::string t = b; const int tw = v.textW(t);
-                const double wid = v.X(std::min(w.e, v.last)) - v.X(std::max(w.s, v.first)) + 2.0 * half;
-                if (keyW || tw + 2 <= wid) {
-                    int x0 = ci(xm - tw / 2.0); x0 = std::max(v.l + 1, std::min(x0, v.r - 1 - tw));
-                    Prim p; p.k = Prim::TEXT; p.x0 = x0; p.x1 = x0 + tw; p.y1 = std::max(yPeak - 1, top + TH); p.y0 = p.y1 - TH; p.col = keyW ? white : 0x9CA3AFUL; p.text = t;
-                    bool clash = false; for (const Prim& q : rlab) if (p.x0 <= q.x1 + 2 && q.x0 <= p.x1 + 2 && p.y0 < q.y1 && q.y0 < p.y1) { clash = true; break; }
-                    if (!clash) { over.push_back(p); rlab.push_back(p); ++S.ratios; rp = p; hasRp = true; } }
+                int x0 = ci(v.X(w.e) - tw / 2.0); x0 = std::max(v.l + 1, std::min(x0, v.r - 1 - tw));
+                Prim p; p.k = Prim::TEXT; p.x0 = x0; p.x1 = x0 + tw; p.y1 = std::max(yPeak - 1, top + TH); p.y0 = p.y1 - TH; p.col = up ? C.up : C.down; p.text = t;
+                over.push_back(p); ++S.ratios; rp = p; hasRp = true;
             }
-            if (keyW && w.e <= v.last && showCount && w.cnt > 0) {
+            if (showCount && w.cnt > 0) {
                 // (2.1.1, Rassul 2026-11-03) the count INSIDE the wave: centred on the wave's second-to-last bar, just below that bar's top,
                 // white with a 1 px black outline; a bar too short for the text gets it just above its top (never on the ratio label)
                 const int k = std::max(w.s, w.e - 1);
-                const int yK = yPeak;   // (3.4.0) the block's top
+                double runK = 0; for (int i = w.s; i <= k; ++i) runK += volAt(i) / w.medV;
+                const int yK = Y(runK);
                 const std::string t = countText(w); const int tw = v.textW(t);
                 int x0 = ci(v.X(k) - tw / 2.0); x0 = std::max(v.l + 1, std::min(x0, v.r - 1 - tw));
                 Prim p; p.k = Prim::TEXT; p.x0 = x0; p.x1 = x0 + tw; p.col = white; p.text = t;
@@ -210,21 +200,7 @@ inline ComboScene layoutCombo(const Engine& E, const std::vector<Wave>& waves, l
             if (xr->pick >= 0 && xr->pick >= w.s && xr->pick <= w.e) pickW = (int)k; }
         std::string cobLine; if (xr->any) for (const auto& r : xr->rows) { if (r.second.empty() || r.second == "-") continue; cobLine += (cobLine.empty() ? "" : "  ") + r.second; }
         const wvr::Out o = wvr::toPlain(wvr::read(ws, pickW, cobLine));   // (3.3.0, Rassul 21:15-21:17 CT "more human readable and simplified", "lets do this") three plain lines (+ the Cob line), no numbers
-        if (xr->readX >= 0 && xr->readX < v.r - 60) {   // (3.4.0, Rassul 2026-11-30 06:24 CT "add both reads to the right so they dont interfere with the size of the bars", 07:07 the Wave Volume read, 07:32 "ok build") right of the last candle ONLY: this wave against the one before it, the Trend of the volume waves, the order flow, the Cob line - facts, live (WaveStory.h)
-            const int rx = xr->readX, room = v.r - 4 - rx, rh2 = TH + 2; int yy = v.t + 1;
-            auto put2 = [&](const std::string& lab, const std::string& s0, unsigned long colr) { const std::string s = wvs::fit(s0, room, v.textW); if (s.empty() || yy + TH > v.b) return;
-                Prim q; q.k = Prim::TEXT; q.x0 = rx; q.x1 = rx + v.textW(s); q.y0 = yy; q.y1 = yy + TH; q.col = colr; q.text = s; S.p.push_back(q); S.box.push_back(std::make_pair(lab, s)); yy += rh2; };
-            const Wave* nw = nullptr; const Wave* pw = nullptr;
-            for (size_t k = waves.size(); k-- > 0;) { const Wave& w = waves[k]; if (!w.hasV || !(w.medV > 0)) continue; if (!nw) nw = &w; else if (w.dir != nw->dir) { pw = &w; break; } }
-            if (nw) put2("wave", wvs::waveLine(nw->dir, (double)nw->vol / nw->medV, nw->cnt, nw->cntCap, CNT_CAP, nw->live, (double)nw->vol, pw ? (double)pw->vol : 0.0), white);
-            std::vector<wvs::W> tw2; for (const Wave& w : waves) if (w.hasV && w.vol > 0) { wvs::W x; x.dir = w.dir; x.x = (double)w.vol; tw2.push_back(x); }   // the Trend is on the lots themselves
-            const wvs::Trend tr = wvs::trend(tw2);
-            if (tr.ok) put2("trend", wvs::trendText(tr, 2), tr.side > 0 ? C.up : tr.side < 0 ? C.down : white);
-            if (!xr->flow.empty()) put2("flow", xr->flow, white);
-            if (!cobLine.empty()) put2("cob", "Cob: " + cobLine, white);
-            S.boxRows = (int)S.box.size(); S.boxL = rx; S.boxT = v.t + 1; S.boxR = v.r; S.boxB = yy;
-        }
-        if (false && o.ok) {   // (3.4.0) the 3.2.0 - 3.3.3 read (verdict + sentences + numbers) is not drawn any more   // (3.2.0, Rassul 2026-11-17 08:35-08:44 CT "a split with the left having a verdict and human readable explanation and the right side to have the
+        if (o.ok) {   // (3.2.0, Rassul 2026-11-17 08:35-08:44 CT "a split with the left having a verdict and human readable explanation and the right side to have the
             // data points") LEFT: the verdict line, then plain-English sentences word-wrapped; RIGHT: the numbers (Wave / Pullback / Last 3 / Cob)
             const int rh = TH + 2, y0 = v.t + 1, fit = (H - 2) / rh;
             const unsigned long vc = o.verdict == 1 ? C.up : o.verdict == -1 ? C.down : o.verdict == 2 ? white : C.grey;
