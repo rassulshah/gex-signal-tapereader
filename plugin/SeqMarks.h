@@ -1,4 +1,10 @@
-// SeqMarks.h 1.2.0 (2026-11-30, Rassul 12:50-12:53 CT "did you see hit back ?", "i need to know the hitback and how strong the hitback is for both
+// SeqMarks.h 1.3.0 (2026-11-30, Rassul 14:11-14:12 CT "why wouldn't the bright green be the hitback market ?", "yes .. lets make it simple like
+// that"): BOTH hit backs are read straight off the pane's bars -
+//   H / h   the BRIGHT bar (the candle's market delta x the normal for that time of day) on the defender's side at the host's threshold (1.9x)
+//   HL / hl the DARK bar (bids net added - offers net added x normal) on the defender's side at 1.9x
+// each on the first candle from the run (the break, for a swing) that trades at / beyond the level and meets it; once per run; letters only.
+// The big-order hit back of 1.2.0 (hitX / liveRun) no longer makes a letter: the host shows its lots in the read box.
+// 1.2.0 (2026-11-30, Rassul 12:50-12:53 CT "did you see hit back ?", "i need to know the hitback and how strong the hitback is for both
 // stop runs and swing runs, this must clearly be indicated so we know the level is being bought and reclaimed with strength").
 //   13:04 "no , just show h or hl and the highback should be mentioned in the read and the line"; 13:11 "just use 1.9 is almost double the average".
 //   H / h  is now measured ON THE RUN ITSELF (before: only from the RTH session's running low / high): the defender's big market lots since the
@@ -47,7 +53,7 @@
 #include "PressRead.h"
 
 namespace sqm {
-static const char* const VERSION = "1.2.0";
+static const char* const VERSION = "1.3.0";
 static const double H_FULL_X = 1.0;    // (1.2.0) the full hit back (HitBack.h rule met on the run)
 static const double H_CAP_X = 9.9;
 static const double TYP_MAX_X = 10.0;   // (1.1.1) a run at or above this is not counted in the typical key-level run
@@ -136,6 +142,7 @@ inline std::vector<Mark> marks(const Src& S, int i, int first, std::vector<Emit>
         auto firstIs = [&](int code) -> bool {   // is candle i the FIRST of k..i that qualifies for the step
             for (int j = k; j <= i; ++j) { if (!S.ok(j)) continue; bool y = false;
                 if (code == HL) y = S.hlx(j, dir) > 0 && (dir > 0 ? S.l(j) <= Rn.px : S.h(j) >= Rn.px);
+                else if (code == H) y = S.hmx(j, dir) > 0 && (dir > 0 ? S.l(j) <= Rn.px : S.h(j) >= Rn.px);   // (1.3.0) the bright bar
                 else if (code == F) y = S.fuel(k, j, dir);
                 else if (code == U) { const double bx = j > k && (dir > 0 ? S.l(j) < Rn.px : S.h(j) > Rn.px) ? S.burst(j, dir) : -1.0; y = bx >= 0 && bx < USED_X; }
                 if (y) return j == i; }
@@ -145,8 +152,8 @@ inline std::vector<Mark> marks(const Src& S, int i, int first, std::vector<Emit>
         { int nR = 0; bool in = false, now = false;
           for (int j = k; j <= i; ++j) { if (!S.ok(j)) continue; const bool y = dir > 0 ? S.c(j) > Rn.px : S.c(j) < Rn.px; now = false;
               if (y && !in && nR < R_MAX) { ++nR; now = true; } in = y; if (j == i && now) add(R, dir); } }
-        { const Hit hh = hitOf(S, k, i, dir, Rn.px);
-          if (hh.ok && hh.when == i) { if (hh.bar == i) add(H, dir, hh.v); else if (late) { Emit e; e.bar = hh.bar; e.m.code = H; e.m.dir = dir; e.m.v = hh.v; late->push_back(e); } } }
+        (void)late;
+        if (firstIs(H)) add(H, dir, xv(S.hmx(i, dir)));
         if (firstIs(HL)) add(HL, dir, xv(S.hlx(i, dir)));
         if (firstIs(U)) add(U, dir);
         if (firstIs(F)) add(F, dir);
@@ -208,15 +215,14 @@ inline std::vector<Emit> decideAt(const Src& S, int i, int first) {
         auto firstOf = [&](int code) -> int {   // the first candle of L.brk..i that qualifies for the step (-1 none)   (1.2.0: from the break)
             for (int j = L.brk; j <= i; ++j) { if (!S.ok(j)) continue; bool y = false;
                 if (code == HL) y = S.hlx(j, dir) > 0 && (dir > 0 ? S.l(j) <= L.px : S.h(j) >= L.px);
+                else if (code == H) y = S.hmx(j, dir) > 0 && (dir > 0 ? S.l(j) <= L.px : S.h(j) >= L.px);   // (1.3.0) the bright bar
                 else if (code == F) y = S.fuel(L.at, j, dir);
                 else if (code == U) { const double bx = j > L.brk && (dir > 0 ? S.l(j) < L.px : S.h(j) > L.px) ? S.burst(j, dir) : -1.0; y = bx >= 0 && bx < USED_X; }
                 if (y) return j; }
             return -1; };
-        const Hit hh = hitOf(S, L.brk, i, dir, L.px);
-        if (hh.ok && std::max(hh.when, d) == i) add(hh.bar, H, hh.v);
         if (d == i) { add(L.at, SR); add(i, R);
-            for (int code : { HL, U, F }) { const int j = firstOf(code); if (j >= 0) add(j, code, code == HL ? xv(S.hlx(j, dir)) : 0); } }
-        else { for (int code : { HL, U, F }) if (firstOf(code) == i) add(i, code, code == HL ? xv(S.hlx(i, dir)) : 0);
+            for (int code : { H, HL, U, F }) { const int j = firstOf(code); if (j >= 0) add(j, code, code == HL ? xv(S.hlx(j, dir)) : code == H ? xv(S.hmx(j, dir)) : 0); } }
+        else { for (int code : { H, HL, U, F }) if (firstOf(code) == i) add(i, code, code == HL ? xv(S.hlx(i, dir)) : code == H ? xv(S.hmx(i, dir)) : 0);
             int nR = 1; bool in = true, now = false;   // a second r when the reclaim was lost and made again
             for (int j = d + 1; j <= i; ++j) { if (!S.ok(j)) continue; const bool y = dir > 0 ? S.c(j) > L.px : S.c(j) < L.px; now = false; if (y && !in && nR < R_MAX) { ++nR; now = true; } in = y; if (j == i && now) add(i, R); } }
     }

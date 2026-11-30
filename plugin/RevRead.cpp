@@ -114,7 +114,8 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.56.1"   // (0.56.1, Rassul 2026-11-30 13:45 CT "make sure the badges are not on top of the zig zag value": the price-chart tags go around the ZigZag values (lsSweepCobZig: under a pivot low, over a pivot high) - their boxes are taken
+#define RVS_VERSION "0.57.0"   // (0.57.0, Rassul 2026-11-30 14:11-14:12 CT "why wouldn't the bright green be the hitback market ?", "yes .. lets make it simple like that": SeqMarks 1.3.0 - h = the bright bar at 1.9x, hl = the dark bar at 1.9x, on the defender's side; the line "Hit back: market x (1.9x)   limit x (1.9x)"; the big-order lots stay in the read box)
+// was #define RVS_VERSION "0.56.1"   // (0.56.1, Rassul 2026-11-30 13:45 CT "make sure the badges are not on top of the zig zag value": the price-chart tags go around the ZigZag values (lsSweepCobZig: under a pivot low, over a pivot high) - their boxes are taken
 // was #define RVS_VERSION "0.56.0"   // (0.56.0, Rassul 2026-11-30 12:50-12:53 CT "did you see hit back ?", "i need to know the hitback and how strong the hitback is for both stop runs and swing runs, this must clearly be indicated": SeqMarks 1.2.0 - H / h measured on the run itself with its strength ("H 1.4x"), HL / hl with its strength, the local steps from the break candle)
 // was #define RVS_VERSION "0.55.1"   // (0.55.1, Rassul 2026-11-30 12:38 CT "check es and nq and tell me if we had a stop run and reverse.. becasue it is not showing a sr": SeqMarks 1.1.1 - bursts of 10x+ (readings taken with no baseline after a restart) no longer count in the typical key-level run; they had pushed it to ~20x, so no real run of the day could pass (NQ 12:30 above ONH, 2.3x, 59 orders)
 // was #define RVS_VERSION "0.55.0"   // (0.55.0, Rassul 2026-11-30 11:40-12:00 CT "use a small case sr", "it is conflicting with breakouts", "the nq has the right look", "ok build ... major key levels with capital letters and minor with lower case") the LOCAL stop-run sequence in lower case - sr / u / h / hl / r - SeqMarks.h 1.1.0: an eligible ZigZag pivot swept on a 1.0x+ burst and closed back within 3 candles (a break that keeps going = a breakout, no letter); the sr is decided at the reclaim candle and drawn on its burst candle
@@ -171,7 +172,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.56.1");
+    p->setVersion("0.57.0");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
@@ -1172,7 +1173,7 @@ public:
                             std::vector<std::string> L; if (rvh::readLines(qPath, L, 2 * 1024 * 1024)) { std::string t; for (const std::string& l : L) { t += l; t += '\n'; } e.sq = sqm::load(t, &e.sqBad); } }
                         const double sqMin = e.tune.ok() ? e.tune.srMin : prd::SR_MIN_REL;
                         const hbk::Par sqP = e.tune.ok() ? e.tune : hbk::parFor(mkQ); const double sqThr = prd::LABEL_X;   // (0.56.0) flat 1.9x
-                        struct SeqSrc { std::function<bool(int)> ok; std::function<double(int)> c, l, h; std::function<sqm::Run(int, int)> run; std::function<bool(int, int, int)> fuel; std::function<double(int, int)> burst, hlx; std::function<bool(int, int, long long&, long long&, long long&, long long&)> lots; std::function<double()> hRatio; std::function<long long()> hLots; } SS;
+                        struct SeqSrc { std::function<bool(int)> ok; std::function<double(int)> c, l, h; std::function<sqm::Run(int, int)> run; std::function<bool(int, int, int)> fuel; std::function<double(int, int)> burst, hlx, hmx; std::function<bool(int, int, long long&, long long&, long long&, long long&)> lots; std::function<double()> hRatio; std::function<long long()> hLots; } SS;
                         SS.ok = [&](int k) { return k >= hist0 && k <= lastC && PC[(size_t)k].ok; };
                         SS.c = [&](int k) { return PC[(size_t)k].c; }; SS.l = [&](int k) { return PC[(size_t)k].l; }; SS.h = [&](int k) { return PC[(size_t)k].h; };
                         SS.run = [&](int k, int dir) { return sqm::keyRun(runs, PK[(size_t)k], dir, sqMin); };
@@ -1182,6 +1183,12 @@ public:
                             if (nP > 0) pas = (double)std::llabs(pc.nb - pc.na) / nP; else { const prd::BarPair bp = prd::bars(PC, k); pas = bp.pas; ps = bp.pSide; thr = prd::LABEL_X; }
                             return ps == dir && (raw || pas >= thr - 1e-9) ? pas : 0.0; };   // (0.56.0) the strength; raw = also under the threshold
                         SS.hlx = [&](int k, int dir) -> double { return pasOf(k, dir, false); };
+                        // (0.57.0) the bright bar: the candle's market delta x the normal for that time of day (as drawn), on side dir
+                        auto aggOf = [&](int k, int dir, bool raw) -> double { const prd::Cdl& pc = PC[(size_t)k]; if (!pc.ok) return 0.0; double ag = 0; int as = pc.d() >= 0 ? 1 : -1;
+                            const double nA = hbk::todNormal(e.todD, (long long)times[k], (int)S.spb);
+                            if (nA > 0) ag = (double)std::llabs(pc.d()) / nA; else { const prd::BarPair bp = prd::bars(PC, k); ag = bp.agg; as = bp.aSide; }
+                            return as == dir && (raw || ag >= sqThr - 1e-9) ? ag : 0.0; };
+                        SS.hmx = [&](int k, int dir) -> double { return aggOf(k, dir, false); };
                         SS.burst = [&](int k, int dir) { return burst(PK[(size_t)k], dir > 0 ? -1 : 1); };   // the stops' side: sellers under a low, buyers over a high
                         // (0.56.0) the big market lots of candle k for the run's own hit back: the live feed's candle, else the hb record
                         SS.lots = [&](int k, int dir, long long& d, long long& p, long long& de, long long& pe) -> bool { if (k < hist0 || k > lastC) return false; const long long tk = (long long)times[k]; hbk::V v; bool got = false;
@@ -1221,13 +1228,13 @@ public:
                         // (0.56.0) the hit back of the run the read's candle belongs to: its strength for the line and the read
                         if (cbBar >= first && cbBar <= lastC && SS.ok(cbBar)) { const sqm::Live lv = sqm::liveRun(SS, cbBar, hist0);
                             if (lv.ok) { long long hd = 0, hpu = 0; const double hx = sqm::hitX(SS, lv.a, cbBar, lv.dir, nullptr, &hd, &hpu);
-                                double px = 0; for (int j = lv.a; j <= cbBar; ++j) if (SS.ok(j)) px = std::max(px, pasOf(j, lv.dir, true));
-                                const bool bull = lv.dir > 0; char t[160]; const char* ord = bull ? "Bids" : "Offers";
-                                if (hx >= 0) { std::snprintf(t, sizeof t, "%.1fx (1.0x)   %s: %.1fx (%.1fx)", std::min(hx, 9.9), ord, std::min(px, 99.0), sqThr); sqHit.line = t;
-                                    if (hd <= 0) std::snprintf(t, sizeof t, "none - no big %s orders since the %s; %s %.1fx (%.1fx)", bull ? "buy" : "sell", bull ? "low" : "high", bull ? "bids" : "offers", std::min(px, 99.0), sqThr);
-                                    else std::snprintf(t, sizeof t, "%.1fx (1.0x) - %lld lots %s since the %s, %lld %s; %s %.1fx (%.1fx)", std::min(hx, 9.9), hd, bull ? "bought" : "sold", bull ? "low" : "high", hpu, bull ? "sold" : "bought", bull ? "bids" : "offers", std::min(px, 99.0), sqThr);
-                                    sqHit.read = t; sqHit.col = hx >= sqm::H_FULL_X - 1e-9 || px >= sqThr - 1e-9 ? lv.dir : 0; }
-                                else { std::snprintf(t, sizeof t, "not known   %s: %.1fx (%.1fx)", ord, std::min(px, 99.0), sqThr); sqHit.line = t; std::snprintf(t, sizeof t, "big orders not recorded for this run; %s %.1fx (%.1fx)", bull ? "bids" : "offers", std::min(px, 99.0), sqThr); sqHit.read = t; sqHit.col = px >= sqThr - 1e-9 ? lv.dir : 0; }
+                                double px = 0, mx = 0; for (int j = lv.a; j <= cbBar; ++j) if (SS.ok(j)) { px = std::max(px, pasOf(j, lv.dir, true)); mx = std::max(mx, aggOf(j, lv.dir, true)); }
+                                const bool bull = lv.dir > 0; char t[200];
+                                std::snprintf(t, sizeof t, "market %.1fx (%.1fx)   limit %.1fx (%.1fx)", std::min(mx, 99.0), sqThr, std::min(px, 99.0), sqThr); sqHit.line = t;
+                                if (hx < 0) std::snprintf(t, sizeof t, "market %.1fx (%.1fx), limit %.1fx (%.1fx)", std::min(mx, 99.0), sqThr, std::min(px, 99.0), sqThr);
+                                else if (hd <= 0) std::snprintf(t, sizeof t, "market %.1fx (%.1fx), limit %.1fx (%.1fx); no big %s orders since the %s", std::min(mx, 99.0), sqThr, std::min(px, 99.0), sqThr, bull ? "buy" : "sell", bull ? "low" : "high");
+                                else std::snprintf(t, sizeof t, "market %.1fx (%.1fx), limit %.1fx (%.1fx); big orders since the %s: %lld lots %s, %lld %s", std::min(mx, 99.0), sqThr, std::min(px, 99.0), sqThr, bull ? "low" : "high", hd, bull ? "bought" : "sold", hpu, bull ? "sold" : "bought");
+                                sqHit.read = t; sqHit.col = mx >= sqThr - 1e-9 || px >= sqThr - 1e-9 ? lv.dir : 0;
                                 sqHit.ok = true; sqHit.dir = lv.dir; sqHit.rec = lv.rec; sqHit.loc = lv.loc; } }
                         // the letters, from the record only
                         setFont(f10b); long long nq = 0; const int yMin = rowY0 + 2 * rowH2;
