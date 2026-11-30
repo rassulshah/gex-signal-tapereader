@@ -216,10 +216,12 @@ inline ComboScene layoutCombo(const Engine& E, const std::vector<Wave>& waves, l
             if (fit >= 1 && cl.leftW > 0) {
                 boxed = true;
                 auto put = [&](const std::string& t, int x, int y, unsigned long col) { if (t.empty()) return 0; Prim q; q.k = Prim::TEXT; q.x0 = x; q.x1 = x + v.textW(t); q.y0 = y; q.y1 = y + TH; q.col = col; q.text = t; S.p.push_back(q); return v.textW(t); };
-                { const int wa = put(o.head, x0, y0, vc); if (!o.why.empty()) put(o.why, x0 + wa + 6, y0, white); }
-                S.box.push_back(std::make_pair(std::string("line 1"), o.head + (o.why.empty() ? std::string() : " " + o.why)));
+                // (3.3.3, Rassul 2026-11-30 06:05 CT "can you remove the read on the left for now") READ_LEFT false: the verdict + sentences are not drawn; the layout and the numbers stay
+                const bool READ_LEFT = false;
+                if (READ_LEFT) { const int wa = put(o.head, x0, y0, vc); if (!o.why.empty()) put(o.why, x0 + wa + 6, y0, white); }
+                if (READ_LEFT) S.box.push_back(std::make_pair(std::string("line 1"), o.head + (o.why.empty() ? std::string() : " " + o.why)));
                 const std::vector<std::string> EX = spt::wrap(o.ex, cl.leftW, fit - 1, [&](const std::string& q) { return v.textW(q); });
-                for (size_t i = 0; i < EX.size(); ++i) { put(EX[i], x0, y0 + (int)(i + 1) * rh, white); S.box.push_back(std::make_pair(std::string("line ") + std::to_string(i + 2), EX[i])); }
+                for (size_t i = 0; i < EX.size(); ++i) { if (!READ_LEFT) break; put(EX[i], x0, y0 + (int)(i + 1) * rh, white); S.box.push_back(std::make_pair(std::string("line ") + std::to_string(i + 2), EX[i])); }
                 const int nl = 1 + (int)EX.size();
                 if (cl.dataOn) {
                     const int xb = x0 + cl.leftW + spt::GAP, ca = xb + wk + 12, cbx = ca + wa2 + 14, cc = cbx + wb2 + 14;
