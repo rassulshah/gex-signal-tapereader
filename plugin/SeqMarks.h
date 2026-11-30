@@ -34,7 +34,8 @@
 #include "PressRead.h"
 
 namespace sqm {
-static const char* const VERSION = "1.1.0";
+static const char* const VERSION = "1.1.1";
+static const double TYP_MAX_X = 10.0;   // (1.1.1) a run at or above this is not counted in the typical key-level run
 static const double LOCAL_X = 1.0;      // (1.1.0) a local run needs this burst (x normal) on a candle of the sweep
 static const int LOCAL_RECLAIM = 3, ZZ_BARS = 3, LOCAL_PIVOTS = 3;
 static const int WINDOW = 8;            // candles after the run in which its steps can print (HitBack.h H_CANDLES)
@@ -58,7 +59,9 @@ struct Run { bool ok = false; double px = 0, rel = 0, x = 0; long long vol = 0; 
 // decided before the candle (the median of the price-level runs with burst 1x+, padded to 5 with KEY_TYP0) - PressRead.h context's own numbers.
 inline Run keyRun(const std::vector<prd::KeyRun>& runs, long long key, int dir, double minRel) {
     Run out; if (dir == 0 || key <= 0) return out; const int want = dir > 0 ? -1 : 1;
-    std::vector<double> kx; for (const prd::KeyRun& r : runs) if (r.end < key && r.x >= 1.0 && !prd::priceName(r.lvl).empty()) kx.push_back(r.x);
+    // (1.1.1) runs above TYP_MAX_X are left out of the typical run: a burst of 10x+ is a reading taken with no baseline (the candles right after a
+    // restart, 2026-11-30 9:15: 15x - 48x) - with them in, the typical run was ~20x and every real run of the day failed the test (NQ 12:30 ONH, 2.3x)
+    std::vector<double> kx; for (const prd::KeyRun& r : runs) if (r.end < key && r.x >= 1.0 && r.x < TYP_MAX_X && !prd::priceName(r.lvl).empty()) kx.push_back(r.x);
     while (kx.size() < 5) kx.push_back(prd::KEY_TYP0);
     const double kTyp = prd::median(kx); if (!(kTyp > 0)) return out;
     const prd::KeyRun* best = nullptr;
