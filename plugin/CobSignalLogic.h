@@ -51,7 +51,8 @@
 
 namespace cobs {
 
-static const char* const VERSION = "1.13.0";   // (1.13.0) (Rassul 2026-11-30 09:46-09:57 CT "we have to redefine an lvp", "volume ... less than .382", "distance <1", "we have to start with a retracemetn of at least .38 .. because it isnt a pullback without a retracement") Lvp = a pullback wave with volume under 0.382 of the Cob wave, distance ratio under 1 (its size / the mean of the 20 same-way waves before, 5+ needed) and a retracement of the Cob wave of 0.382 - 0.618 at its end (631 study Cobs: 64% worked with it vs 46% without, both halves; past 0.618 31%); was volume <= 1/3 only
+static const char* const VERSION = "1.14.0";   // (1.14.0, Rassul 2026-11-30 10:03-10:08 CT "identify the Mub or Mdb ... the markup bar or the markdown bar. it is the trigger and it occurs after the lvp. it is a bar that fits the condition of the blue dot", "it should have the Mdb badge. its strenthline can indicate the br max value and the ratio", "build") after a drawn Lvp, the FIRST candle that fits the thrust dot in the CoB's direction (its colour, Thrust and PIC 1.20+, still at the Lvp pivot) = Mub (bull CoB, green, under the candle) / Mdb (bear CoB, red, over it), strength line "R<BRMax> <thrust>x"; cancelled when price trades through the CoB wave's origin first; decided at the candle's close, never repainted
+// was static const char* const VERSION = "1.13.0";   // (1.13.0) (Rassul 2026-11-30 09:46-09:57 CT "we have to redefine an lvp", "volume ... less than .382", "distance <1", "we have to start with a retracemetn of at least .38 .. because it isnt a pullback without a retracement") Lvp = a pullback wave with volume under 0.382 of the Cob wave, distance ratio under 1 (its size / the mean of the 20 same-way waves before, 5+ needed) and a retracement of the Cob wave of 0.382 - 0.618 at its end (631 study Cobs: 64% worked with it vs 46% without, both halves; past 0.618 31%); was volume <= 1/3 only
 // was static const char* const VERSION = "1.12.1";   // (1.12.1, Rassul 2026-11-26 17:21 CT "yes" to Asia 6:00 PM - 2:00 AM CT) AsiaHI / AsiaLO (KeyLevelsLogic) from the Asia session to 2:00 AM (was 1:00 AM)
 // was static const char* const VERSION = "1.12.0";   // (1.12.0, Rassul 2026-11-25 15:43-15:44 CT "get rid of tracking that type of cob", "cob must have at least 10" (GC 11-25 8:18 AM CoB, ZZO 0, was logged)) a CoB under ZZO 10 is no longer TRACKED: its COB / ZZO / LVP / REV lines are never written to the record (a CoB is written once its ZZO count reaches 10; one still counting waits); the status counts and LAST lines list tracked CoBs only
 // was static const char* const VERSION = "1.11.1";   // (1.11.1, Rassul 2026-11-22 19:41 CT "the R1 R2 and S1 and S2 levels should be colored. R should be red and S should be green", 20:22 "A" on now-line-mockup.html picture 2: the 3-hour R1 / R2 lines and names red, S1 / S2 green - was one orange)   // was "1.11.0"   // (1.11.0, the Cob tag and Cob Rev strength line from 10 up (Rassul 2026-11-19 18:19 CT "switch to 10": the strength line shows from 10 up, was 20))   // was "1.10.0"   // (1.10.0, Rassul 2026-11-19 15:56-16:58 CT, price-pane-cleanup-mockup.html, "1. ok 2. ok 3. ok"): Cob, Lvp and Rev drawn as BADGES (green / red fill, black text) at the same places; the Cob badge carries its ZZO count and, from 20 up, the Cob candle's strength (his BVMax / BRMax, V / R); the Rev badge its strength; only the 38.2% entry line is drawn (Stop / BE / 1.272 / 1.618 / 2.0 gone - "only keep the 38.2"); a Rev label is posted to SignalBoard K with flag 7 so lsRevReadMarks does not draw a 2nd Rev on that candle. The Cob Rev rule is unchanged (the 16:21 test: current rule 89% reached the Cob high / +0.03R on 103 Revs vs the PB Rev candle rule 87% / +0.00R)
@@ -125,6 +126,7 @@ static const long long LVP_FRAC_N = 382, LVP_FRAC_D = 1000, LVP_RET_MAX_N = 618;
 static const int LVP_DR_N = 20, LVP_DR_NEED = 5;   // (1.13.0) distance ratio under 1: the wave / the mean of the 20 same-way waves before (5+)
 static const long long LVP_DIV = 3;                    // pullback volume <= CoB wave volume / 3
 struct LvpMark {
+    long long cobHi = 0, cobLo = 0;   // (1.14.0) the CoB wave's range (ticks) - the Mub / Mdb watch
     long long t = 0;        // the pullback wave's pivot bar END (local secs) = the bar the label sits on
     int idx = -1, s = -1;   // pivot bar index / first bar of the pullback wave
     int side = 0;           // the CoB's side: -1 bear (red LVP above) / +1 bull (green LVP below)
@@ -186,7 +188,7 @@ struct Lvp {
                 bool dup = false; for (const LvpMark& m : marks) dup = dup || m.idx == w.e;
                 if (!dup) {
                     LvpMark m; m.t = Z[(size_t)w.e].t; m.idx = w.e; m.s = w.s; m.side = x.side; m.cobT = x.cobT; m.waveT0 = Z[(size_t)w.s].t; m.decT = Z[(size_t)j].t;
-                    m.vol = w.vol; m.cobVol = x.vol; m.nth = x.n; m.show = x.show; marks.push_back(m); ++x.lvp; made = true;
+                    m.vol = w.vol; m.cobVol = x.vol; m.cobHi = x.hi; m.cobLo = x.lo; m.nth = x.n; m.show = x.show; marks.push_back(m); ++x.lvp; made = true;
                 }
             }
             if (x.n >= LVP_MAX_PB) { x.state = 2; x.why = "3 pullbacks seen"; }
@@ -194,6 +196,19 @@ struct Lvp {
         return made;
     }
 };
+// ---- (1.14.0) Mub / Mdb: the markup / markdown bar after an Lvp (rules in the VERSION line)
+static const double MDB_X = 1.2; static const int MDB_N = 14;
+struct MdbMark { long long t = 0; int idx = -1, side = 0; long long cobT = 0, lvpT = 0; double th = 0, pic = 0; bool show = true; };
+struct MdbWatch { long long cobT = 0, lvpT = 0, hi = 0, lo = 0; int lvpIdx = -1, side = 0, next = 0; bool show = true; };
+// Thrust (range / the mean true range of the 14 candles before) and PIC (|close change| / their mean |close change|) - ThrustDot.h thPic
+inline bool mdbThPic(const std::vector<Bar>& B, int k, double& th, double& pic) {
+    if (k < MDB_N + 1 || k >= (int)B.size()) return false;
+    double tr = 0, dc = 0;
+    for (int j = k - 1; j >= k - MDB_N; --j) { const double pc = B[(size_t)j - 1].c; tr += std::max(B[(size_t)j].h - B[(size_t)j].l, std::max(std::fabs(B[(size_t)j].h - pc), std::fabs(B[(size_t)j].l - pc))); dc += std::fabs(B[(size_t)j].c - pc); }
+    tr /= MDB_N; dc /= MDB_N; if (!(tr > 0) || !(dc > 0)) return false;
+    th = (B[(size_t)k].h - B[(size_t)k].l) / tr; pic = std::fabs(B[(size_t)k].c - B[(size_t)k - 1].c) / dc;
+    return std::isfinite(th) && std::isfinite(pic);
+}
 inline std::string lvpLine(const LvpMark& m) {
     char b[300];
     std::snprintf(b, sizeof b, "LVP,%lld,%s,%lld,%lld,%lld,%lld,%lld,%.1f,%d,%s", m.t, m.side > 0 ? "BULL" : "BEAR", m.cobT, m.waveT0, m.decT, m.vol, m.cobVol,
@@ -256,6 +271,22 @@ struct Engine {
     std::vector<long> doneOrder;                    // completed sessions in order (for the ADR)
     std::vector<Mark> marks; std::vector<std::string> out;   // decisions + record lines not yet written
     long long trimmed = 0; std::string lastWhy;
+    std::vector<MdbMark> mdbs; std::vector<MdbWatch> mdbW;   // (1.14.0) the Mub / Mdb marks and the Lvps still waiting for theirs
+    void mdbStep(size_t nl) {   // nl = lvp.marks.size() before this bar: new Lvps start a watch; then every watch reads the candles it has not seen
+        const int j = (int)B.size() - 1; if (j < 0) return;
+        for (size_t q = nl; q < lvp.marks.size(); ++q) { const LvpMark& m = lvp.marks[q]; MdbWatch w; w.cobT = m.cobT; w.lvpT = m.t; w.lvpIdx = m.idx; w.side = m.side; w.hi = m.cobHi; w.lo = m.cobLo; w.show = m.show; w.next = m.idx + 1; mdbW.push_back(w); }
+        for (size_t a = 0; a < mdbW.size();) { MdbWatch& w = mdbW[a]; bool drop = w.lvpIdx < 0 || w.lvpIdx >= (int)B.size() || w.side == 0;
+            for (int k = std::max(w.next, 1); k <= j && !drop; ++k) {
+                if (k >= (int)lvp.Z.size()) break;
+                if (w.side > 0 ? lvp.Z[(size_t)k].l < w.lo : lvp.Z[(size_t)k].h > w.hi) { drop = true; break; }   // through the CoB wave's origin first
+                const Bar& c = B[(size_t)k]; const Bar& p = B[(size_t)w.lvpIdx]; double th = 0, pic = 0;
+                const bool col = w.side > 0 ? c.c > c.o : c.c < c.o, turn = w.side > 0 ? c.l < p.h : c.h > p.l;
+                if (col && turn && mdbThPic(B, k, th, pic) && th >= MDB_X && pic >= MDB_X) {
+                    MdbMark m; m.t = c.t; m.idx = k; m.side = w.side; m.cobT = w.cobT; m.lvpT = w.lvpT; m.th = th; m.pic = pic; m.show = w.show; mdbs.push_back(m); drop = true; } }
+            w.next = j + 1;
+            if (drop) mdbW.erase(mdbW.begin() + (long)a); else ++a; }
+        if (mdbW.size() > 64) mdbW.erase(mdbW.begin(), mdbW.begin() + (long)(mdbW.size() - 64));
+    }
     Lvp lvp; std::vector<std::string> lvpOut;        // (1.3.0) LVP decisions + record lines not yet written
     std::vector<RevTrack> revTr; std::vector<RevMark> revs;   // (1.8.0) the CoB pullback Rev
     bool keySweep = true;   // (1.9.0) the named key levels count as well as the 3-hour ones; false = 3-hour only (the 1.7.0 - 1.8.x rule, tests)
@@ -312,7 +343,7 @@ struct Engine {
         if (j >= 2 && !wave3) check(j, 1), check(j, -1);   // (1.6.0) the 1-bar pause CoB only with wave3 off
         // (1.3.0) LVP: the CoBs decided on this bar start a look; then this bar on the 3-bar ZigZag (it may confirm a pullback wave)
         for (size_t q = nm; q < marks.size(); ++q) { const Mark& m = marks[q]; lvp.cob(m.t, m.idx, m.legEnd, m.side, m.show); }
-        { const size_t nl = lvp.marks.size(); lvp.bar(b); for (size_t q = nl; q < lvp.marks.size(); ++q) lvpOut.push_back(lvpLine(lvp.marks[q])); }
+        { const size_t nl = lvp.marks.size(); lvp.bar(b); for (size_t q = nl; q < lvp.marks.size(); ++q) lvpOut.push_back(lvpLine(lvp.marks[q])); mdbStep(nl); }
         zzoBar(b);                                     // (1.4.0) the ZZO Combo engine with this bar, then the pending CoBs' wave counts
         if (wave3) {                                   // (1.6.0) a 3-bar wave completed on this bar: is it a CoB?
             const size_t nm3 = marks.size();
@@ -652,6 +683,20 @@ inline std::vector<Prim> layout(const Engine& E, const View& v)
         Prim p; p.x0 = (int)std::lround(x - w / 2.0); p.x1 = p.x0 + w; p.y0 = y; p.y1 = y + h; p.col = below ? C_BULL : C_BEAR; p.text = s; p.badge = true;
         P.push_back(p); used.push_back(std::make_pair((int)x, y));
     }
+    // (1.14.0) Mub (green, under the candle) / Mdb (red, over it) + the strength line "R<BRMax> <thrust>x"; only after a drawn CoB, clear of the other labels
+    for (const MdbMark& m : E.mdbs) {
+        if (!m.show || m.idx < v.first || m.idx > v.last || m.idx >= (int)E.B.size()) continue;
+        { bool cobDrawn = false; for (const Mark& c : E.marks) if (c.t == m.cobT && c.show && c.zOk) { cobDrawn = true; break; } if (!cobDrawn) continue; }
+        const Bar& b = E.B[(size_t)m.idx]; const int nr = stN(E.B, m.idx, false); char rb[40];
+        if (nr >= 2) std::snprintf(rb, sizeof rb, "R%s %.1fx", nr >= 99 ? "99+" : std::to_string(nr).c_str(), std::min(99.9, m.th)); else std::snprintf(rb, sizeof rb, "%.1fx", std::min(99.9, m.th));
+        const std::string s = m.side > 0 ? "Mub" : "Mdb", s2 = rb; const int w = std::max(v.textW ? v.textW(s) : 24, (int)s2.size() * 6) + 6, h = BADGE_H1 + BADGE_H2;
+        const double x = v.X(m.idx); const bool below = m.side > 0;
+        int y = below ? (int)std::lround(v.Y(b.l)) + COB_OFF : (int)std::lround(v.Y(b.h)) - COB_OFF - h;
+        for (int k = 0; k < 3; ++k) { bool clash = false; for (auto& u : used) if (std::abs(u.first - (int)x) < w && std::abs(u.second - y) < h) clash = true; if (!clash) break; y += below ? 16 : -16; }
+        if (y < v.t || y + h > v.b) continue;
+        Prim p; p.x0 = (int)std::lround(x - w / 2.0); p.x1 = p.x0 + w; p.y0 = y; p.y1 = y + h; p.col = below ? C_BULL : C_BEAR; p.text = s; p.text2 = s2; p.badge = true;
+        P.push_back(p); used.push_back(std::make_pair((int)x, y));
+    }
     // (1.8.0) the CoB pullback Rev: green "Rev" on top of the bar for a bull CoB, red under it for a bear CoB (as the PB Rev), never on another label
     std::vector<long long> revAt;                    // (1.8.1) one "Rev" per bar and side (two CoBs can give a Rev on the same bar)
     for (const RevMark& m : E.revs) {
@@ -819,6 +864,8 @@ inline std::string statusText(const Engine& E, const std::string& sym, int spb, 
     o += "LVP_RULES,3-bar High/Low ZigZag (zzd COMBO_REV_BARS " + std::to_string(LVP_REV_BARS) + "); CoB wave = the wave its way holding the CoB leg's extreme; first " +
          std::to_string(LVP_MAX_PB) + " pullback waves inside the CoB wave's range; LVP = pullback volume <= CoB wave volume / " + std::to_string(LVP_DIV) + "; decided when the pullback wave is confirmed\n";
     o += "LVPS," + std::to_string(E.lvp.marks.size()) + "\n";
+    o += "MDBS," + std::to_string(E.mdbs.size()) + ",watching " + std::to_string(E.mdbW.size()) + "\n";
+    { const size_t nm2 = E.mdbs.size(); for (size_t k = nm2 > 6 ? nm2 - 6 : 0; k < nm2; ++k) { const MdbMark& m = E.mdbs[k]; char z[160]; std::snprintf(z, sizeof z, "LASTMDB,%lld,%s,cob %lld,lvp %lld,thrust %.2f,pic %.2f\n", m.t, m.side > 0 ? "MUB" : "MDB", m.cobT, m.lvpT, m.th, m.pic); o += z; } }
     const size_t nl = E.lvp.marks.size();
     for (size_t k = nl > 8 ? nl - 8 : 0; k < nl; ++k) o += "LAST" + lvpLine(E.lvp.marks[k]) + "\n";
     o += fibStatus(E);   // (1.5.0)
