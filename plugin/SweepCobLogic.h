@@ -32,10 +32,13 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "WaveStory.h"        // (1.2.0) the read right of the last candle: Trend + one event line (break / level / shortening)
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.1.1";   // 1.1.1 (2026-11-29, Rassul 20:29 CT on the 6E 8:03 PM low "what about moderate local at 7:51" / "i'll go with your recomendation"): scan only - every wave also says whether its origin swept a LOCAL swing (an earlier same-side ZigZag pivot, unbroken, at most 30 bars before the origin, the pivot bar closed back through it) so the nightly can score Cobs from local sweeps before any is drawn; nothing changes on the chart   // 1.1.0 (2026-11-29, Rassul 18:48-18:50 CT "do you review the stop run and other indicator every night for refinement" / "i'll go with your recommendation"): the two thresholds are engine values (cobDr, lvpDr; his 1.8 / 0.7 are the defaults) so the nightly lra.sweepcob_score can deploy a per-market value that its judge passed (LRA-SweepCobTune-<MKT>.csv, tune() below: strict, inside fixed bands, all or nothing); scan = true (the nightly's scanner only) also records every wave's swept levels and its at-extreme flag; no rule change   // 1.0.5 (Rassul 17:47 CT screenshot "the sweep cob needs to be updated live"): the wave in progress is drawn too - its block from the last pivot to the newest bar with its ratio so far (it grows with the forming bar; no Cob / Lvp tag until the wave completes), and the ZigZag's dashed live leg carries the same ratio. 1.0.4 (Rassul 17:15 CT "why dont other bars have the ratio ?"): every wave's block carries its ratio (the Cob / Lvp / Fail / 1.8+ ones are placed first; one that would sit on another label is still left out). 1.0.3 (Rassul 16:34 CT "the origin of the cob low, its low should be below the high of the lod bar"): a bullish Cob's origin low must be below the HIGH of the bar that holds the session's low so far (session = from 5:00 PM CT, as of the wave's confirming bar); a bearish Cob's origin high above the LOW of the session-high bar. 1.0.2 (16:32-16:33 CT "why do you have +2 or + 3 or +4 ?", his pick "1"): the tag names the first swept level only ("Cob S1"); the full list stays in the status file. 1.0.1 (Rassul 2026-11-29 16:31 CT "remove x"): the pane's ratios read 2.4, not 2.4x (as on his ZigZag)
+static const char* const VERSION = "1.2.1";   // 1.2.1 (2026-11-30, Rassul 08:20 CT "go"): WaveStory.h 1.1.0 - the Shortening line measures progress high to high (low to low) and carries the effort of the last push; "near" tighter; "Broke above / below"
+// was VERSION = "1.2.0";   // 1.2.0 (2026-11-30, Rassul 06:24-07:32 CT "add both reads to the right", "a Trend line which measures supply and demand waves", "a break line", "key price levels as context", "i will call these two indicators price wave and wave volume", "ok build"): the pane is titled Price Wave; right of the last candle a Trend line and one event line (WaveStory.h 1.0.0) - facts only, live. No change to the waves, the Cob or the Lvp.
+// was VERSION = "1.1.1";   // 1.1.1 (2026-11-29, Rassul 20:29 CT on the 6E 8:03 PM low "what about moderate local at 7:51" / "i'll go with your recomendation"): scan only - every wave also says whether its origin swept a LOCAL swing (an earlier same-side ZigZag pivot, unbroken, at most 30 bars before the origin, the pivot bar closed back through it) so the nightly can score Cobs from local sweeps before any is drawn; nothing changes on the chart   // 1.1.0 (2026-11-29, Rassul 18:48-18:50 CT "do you review the stop run and other indicator every night for refinement" / "i'll go with your recommendation"): the two thresholds are engine values (cobDr, lvpDr; his 1.8 / 0.7 are the defaults) so the nightly lra.sweepcob_score can deploy a per-market value that its judge passed (LRA-SweepCobTune-<MKT>.csv, tune() below: strict, inside fixed bands, all or nothing); scan = true (the nightly's scanner only) also records every wave's swept levels and its at-extreme flag; no rule change   // 1.0.5 (Rassul 17:47 CT screenshot "the sweep cob needs to be updated live"): the wave in progress is drawn too - its block from the last pivot to the newest bar with its ratio so far (it grows with the forming bar; no Cob / Lvp tag until the wave completes), and the ZigZag's dashed live leg carries the same ratio. 1.0.4 (Rassul 17:15 CT "why dont other bars have the ratio ?"): every wave's block carries its ratio (the Cob / Lvp / Fail / 1.8+ ones are placed first; one that would sit on another label is still left out). 1.0.3 (Rassul 16:34 CT "the origin of the cob low, its low should be below the high of the lod bar"): a bullish Cob's origin low must be below the HIGH of the bar that holds the session's low so far (session = from 5:00 PM CT, as of the wave's confirming bar); a bearish Cob's origin high above the LOW of the session-high bar. 1.0.2 (16:32-16:33 CT "why do you have +2 or + 3 or +4 ?", his pick "1"): the tag names the first swept level only ("Cob S1"); the full list stays in the status file. 1.0.1 (Rassul 2026-11-29 16:31 CT "remove x"): the pane's ratios read 2.4, not 2.4x (as on his ZigZag)
 static const double COB_DR = 1.8, LVP_DR = 0.7;   // his numbers = the defaults
 static const double COB_DR_MIN = 1.5, COB_DR_MAX = 2.5, LVP_DR_MIN = 0.5, LVP_DR_MAX = 0.9;   // (1.1.0) the bands a tuned value must be inside
 static const int REV_BARS = 3, AVG_N = 20, AVG_MIN = 5, PB_MAX = 3;
@@ -187,7 +190,64 @@ inline std::string ratioText(double dr, bool sign, int dir) { char b[24]; std::s
 inline std::string cobText(const Wave& w) { const size_t a = w.lv.find('/'); return "Cob " + (a == std::string::npos ? w.lv : w.lv.substr(0, a)); }   // "Cob S1": the first swept level (3-hour before key levels)
 inline bool hits(const Prim& a, const Prim& b) { return a.x0 < b.x1 + 2 && b.x0 < a.x1 + 2 && a.y0 < b.y1 && b.y0 < a.y1; }
 
-// the pane: one block per completed wave (up from zero, the wave's colour), the 1.8 / 0.7 lines, the tags. Nothing right of the last bar.
+// (1.2.0) a wave's volume against NORMAL FOR ITS TIME OF DAY: the sum of its bars' volume / the sum of each bar's normal, where a bar's
+// normal is the median volume of the bars in the same half hour on the sessions before (bars older than one session). It does not jump at
+// the open or fade overnight, as a ratio against the waves just before would (replay 2026-11-30: that gave 20x+ at every open). It is
+// only the size test of a BREAK - it is not printed, the Wave Volume pane shows the volume.
+struct VolNorm { double m[48]; bool ok[48]; };
+inline VolNorm volNorm(const Engine& E) {
+    VolNorm N; for (int k = 0; k < 48; ++k) { N.m[k] = 0; N.ok[k] = false; }
+    const int n = (int)E.B.size(), lim = n - 460; if (lim < 960) return N;
+    std::vector<double> by[48];
+    for (int i = 0; i < lim; ++i) { const long long t = E.B[(size_t)i].t - 1; const int k = (int)((((t % 86400) + 86400) % 86400) / 1800); if (E.B[(size_t)i].v > 0) by[k].push_back(E.B[(size_t)i].v); }
+    for (int k = 0; k < 48; ++k) if (by[k].size() >= 5) { std::sort(by[k].begin(), by[k].end()); N.m[k] = by[k][by[k].size() / 2]; N.ok[k] = N.m[k] > 0; }
+    return N;
+}
+inline double waveRel(const Engine& E, const VolNorm& N, int s, int e, const Bar* form) {
+    double t = 0, nm = 0; const int n = (int)E.B.size();
+    for (int i = std::max(0, s + 1); i <= e; ++i) { const Bar* b = i < n ? &E.B[(size_t)i] : form; if (!b) continue;
+        const long long tt = b->t - 1; const int k = (int)((((tt % 86400) + 86400) % 86400) / 1800); if (!N.ok[k]) continue; t += b->v; nm += N.m[k]; }
+    return nm > 0 ? t / nm : 0.0;
+}
+struct Story { std::vector<wvs::PW> w; std::vector<wvs::Lv> lv; double unit = 0; wvs::Trend tr; wvs::Ev ev; };
+// the last waves with their distance and volume ratios, the wave in progress last, the key levels known now (regular hours), the read
+inline Story story(const Engine& E, const Bar* form) {
+    Story S; const int n = (int)E.B.size(); if (n < 2) return S;
+    const size_t nW = E.W.size(), from = nW > 40 ? nW - 40 : 0;
+    (void)from; const VolNorm N = volNorm(E);
+    const double lastC = form ? form->c : E.B.back().c;
+    const size_t a0 = nW > 12 ? nW - 12 : 0;
+    for (size_t k = a0; k < nW; ++k) { const Wave& w = E.W[k]; if (w.e < 0 || w.e >= n || w.s < 0) continue;
+        wvs::PW q; q.dir = w.dir; q.dr = w.dr; q.vx = waveRel(E, N, w.s, w.e, nullptr); q.origin = w.origin; q.ext = w.dir > 0 ? E.B[(size_t)w.e].h : E.B[(size_t)w.e].l;
+        q.close = w.conf >= 0 && w.conf < n ? E.B[(size_t)w.conf].c : lastC; q.t = E.B[(size_t)w.e].t; S.w.push_back(q); }
+    const Live lw = liveWave(E, form);
+    if (lw.ok && lw.dr > 0) { wvs::PW q; q.dir = lw.dir; q.dr = lw.dr; q.vx = waveRel(E, N, lw.s, std::min(lw.e, n), form); q.origin = lw.dir > 0 ? E.B[(size_t)lw.s].l : E.B[(size_t)lw.s].h; q.ext = lw.ext;
+        q.close = lastC; q.live = true; q.t = lw.e < n ? E.B[(size_t)lw.e].t : (form ? form->t : E.B.back().t); S.w.push_back(q); }
+    else if (!S.w.empty()) S.w.back().close = lastC;   // no wave in progress: the newest close judges the last one
+    if (S.w.empty()) return S;
+    S.unit = E.avgPrev(S.w.back().dir, nW);
+    if (!E.cls.empty() && E.cls.back().kind == svl::RTH) { const std::map<long, std::map<std::string, double> >::const_iterator it = E.L.find(E.cls.back().sess);
+        if (it != E.L.end()) for (const std::pair<const std::string, double>& x : it->second) if (std::isfinite(x.second) && x.second > 0) { wvs::Lv l; l.name = x.first; l.px = x.second; S.lv.push_back(l); } }
+    std::vector<wvs::W> tw; for (const wvs::PW& q : S.w) { wvs::W x; x.dir = q.dir; x.x = E.tick > 0 ? std::fabs(q.ext - q.origin) / E.tick : 0.0; tw.push_back(x); }   // the Trend is on the distance itself, in ticks
+    S.tr = wvs::trend(tw); S.ev = wvs::eventOf(S.w, S.lv, S.unit, E.tick);
+    return S;
+}
+// the read, right of the last candle only (never over the blocks): the event line on top (a BREAK on a bar of its colour), the Trend line under it
+inline void readLayout(const Engine& E, const View& v, const Bar* form, std::vector<Prim>& P) {
+    const int x0 = v.lastX + 10, room = v.r - 4 - x0; if (v.lastX >= v.r || room < 60) return;
+    const Story S = story(E, form); int y = v.t + 1; const int rh = v.textH + 1;
+    auto put = [&](const std::string& s0, unsigned col, bool bar, unsigned barCol) { const std::string s = wvs::fit(s0, room - (bar ? 6 : 0), v.textW); if (s.empty() || y + v.textH > v.b) return;
+        const int w = v.textW(s);
+        if (bar) { Prim f; f.k = 0; f.x0 = x0 - 3; f.x1 = x0 + w + 3; f.y0 = y; f.y1 = y + v.textH; f.col = barCol; P.push_back(f); }
+        Prim p; p.k = 1; p.s = s; p.col = col; p.x0 = x0; p.x1 = x0 + w; p.y0 = y; p.y1 = y + v.textH; P.push_back(p); y += rh; };
+    // (Rassul 07:37 CT "the break line should be on top , below that there should be trend line") row 1 = the event (a BREAK on its bar), row 2 = the Trend; the rows are fixed so the Trend never jumps
+    if (S.ev.kind == 1) put(S.ev.text, 0x00FFFFFF, true, S.ev.side > 0 ? C_UP_MID : C_DN_MID);
+    else if (S.ev.kind > 0) put(S.ev.text, C_TXT, false, 0);
+    y = v.t + 1 + rh;
+    if (S.tr.ok) put(wvs::trendText(S.tr, 1), S.tr.side > 0 ? C_UP : S.tr.side < 0 ? C_DN : C_TXT, false, 0);
+}
+
+// the pane: one block per completed wave (up from zero, the wave's colour), the 1.8 / 0.7 lines, the tags. Nothing but the read right of the last bar.
 inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* form = nullptr) {
     std::vector<Prim> P; if (!v.X || !v.textW || v.b - v.t < 40) return P;
     const int top = v.t + 2 * v.textH + 6, bot = v.b - 1, right = std::min(v.r, v.lastX);
@@ -204,7 +264,7 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* f
         if (p.x0 < v.l + 1 || p.y0 < v.t || p.y1 > v.b) return false;
         for (const Prim& q : tx) if (hits(p, q)) return false;
         tx.push_back(p); return true; };
-    text(v.l + 4, v.t + 1, std::string("Sweep Cob v") + VERSION, C_HEAD, false);
+    text(v.l + 4, v.t + 1, std::string("Price Wave v") + VERSION, C_HEAD, false);
     struct Blk { const Wave* w; int x0, x1, y; }; std::vector<Blk> blk;
     for (const Wave& w : E.W) {
         if (w.e < v.first || w.s + 1 > v.last || !(w.dr > 0)) continue;
@@ -233,6 +293,7 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* f
         if (key == (pass == 0)) text((k.x0 + k.x1) / 2, k.y - v.textH - 1, ratioText(w.dr, false, w.dir), key ? C_TXT : C_HEAD, true); }
     if (lvX >= 0) text(lvX, lvY - v.textH - 1, ratioText(lw.dr, false, lw.dir), C_TXT, true);
     P.insert(P.end(), tx.begin(), tx.end());
+    readLayout(E, v, form, P);
     return P;
 }
 
