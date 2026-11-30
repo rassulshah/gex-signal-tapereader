@@ -1,4 +1,16 @@
-// SeqMarks.h 1.1.0 (2026-11-30, Rassul 11:40-12:00 CT "this is the type of sweep that i am looking to see if there was a local stop run and the
+// SeqMarks.h 1.2.0 (2026-11-30, Rassul 12:50-12:53 CT "did you see hit back ?", "i need to know the hitback and how strong the hitback is for both
+// stop runs and swing runs, this must clearly be indicated so we know the level is being bought and reclaimed with strength").
+//   13:04 "no , just show h or hl and the highback should be mentioned in the read and the line"; 13:11 "just use 1.9 is almost double the average".
+//   H / h  is now measured ON THE RUN ITSELF (before: only from the RTH session's running low / high): the defender's big market lots since the
+//       run's extreme (the lowest low from the stops' candle on; highs mirrored) against the pushing side's, on HitBack.h's yardstick -
+//       strength = min(ratio / H ratio, lots / H size), 1.0x = the study's full hit back. The LETTER prints once per run, with no number, on
+//       the first candle where the strength reaches 1.0x. A weaker hit back has no letter: the host writes the strength of the read candle's
+//       run in the line and the read (liveRun + hitX), "Hit back: 0.5x (1.0x)".
+//   HL / hl: the host's threshold is a flat 1.9x on every market.
+//   The local steps (h / hl / u / f) are looked for from the BREAK candle (before: from the sr candle, which hid every step that came before
+//       the biggest burst - ES 2026-11-30 12:39: 370 lots bought at the low, the sr on the 12:42 reclaim candle).
+//   A candle holding SR + R + H draws all three (the run, the reclaim and the hit back on ONE candle); every other candle keeps 2.
+// 1.1.0 (2026-11-30, Rassul 11:40-12:00 CT "this is the type of sweep that i am looking to see if there was a local stop run and the
 // process", "a moderate or higher burst stop run near a local pivot ... within 3 prior pivots", "use a small case sr", "it is conflicting with
 // breakouts", "the nq has the right look. notice how it doesn't breakthrough and followthrough", "ok build ... small letter for the process as
 // well ... major key levels with capital letters and minor with lower case"): the LOCAL sequence in lower case - sr / f / u / h / hl / r.
@@ -26,6 +38,7 @@
 #pragma once
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -34,7 +47,9 @@
 #include "PressRead.h"
 
 namespace sqm {
-static const char* const VERSION = "1.1.1";
+static const char* const VERSION = "1.2.0";
+static const double H_FULL_X = 1.0;    // (1.2.0) the full hit back (HitBack.h rule met on the run)
+static const double H_CAP_X = 9.9;
 static const double TYP_MAX_X = 10.0;   // (1.1.1) a run at or above this is not counted in the typical key-level run
 static const double LOCAL_X = 1.0;      // (1.1.0) a local run needs this burst (x normal) on a candle of the sweep
 static const int LOCAL_RECLAIM = 3, ZZ_BARS = 3, LOCAL_PIVOTS = 3;
@@ -53,6 +68,9 @@ inline int codeOf(const std::string& s, bool* loc = nullptr) { for (int c = 0; c
 struct Mark { int code = 0; int dir = 0; long long v = 0; bool loc = false; };   // loc = the LOCAL sequence (lower case)   // v: SR = the level (ticks), F = the losing side's lots; 0 = none
 inline bool operator==(const Mark& a, const Mark& b) { return a.code == b.code && a.dir == b.dir && a.loc == b.loc; }
 struct Run { bool ok = false; double px = 0, rel = 0, x = 0; long long vol = 0; std::string lvl; };
+struct Emit { int bar = -1; Mark m; };   // a letter for candle `bar` (<= the candle being decided: a local sr is drawn back on its burst candle)
+inline long long xv(double x) { return std::max(1LL, (long long)std::llround(std::min(x, H_CAP_X) * 100.0)); }   // a strength as Mark.v (x100)
+inline std::string label(const Mark& m) { return name(m.code, m.loc); }   // letters only (Rassul 13:04 "just show h or hl"); the strength stays in the record (v)
 
 // the key PRICE-level run ON the candle with time key `key` for sequence direction dir (+1 = sell stops under a low): the strongest journal run
 // ending on that candle, burst RUN_BURST+ (lsSR), a price level (not a MenthorQ / VWAP-band name), at least minRel x the typical key-level run
@@ -79,10 +97,37 @@ inline bool bigFuel(long long lots, double pxLots, double norm, double close, in
 // Src: ok(k) candle known; c(k) / l(k) / h(k) close / low / high; run(k, dir) the key-level run on candle k; hl(k, dir) the defender's book
 // pressure met on k; burst(k, dir) the stops' side burst on k (x normal, < 0 = unknown); hb(k, dir) the H mark on k; fuel(k0, k, dir) big fuel
 // of the run of candle k0 as of candle k.
+// (1.2.0) hlx(k, dir) = the defender's book pressure on k when it meets the label threshold (x normal), else 0; lots(k, dir, d, p, de, pe) =
+// the big market lots of candle k: d / p the defender's / the pushing side's on the whole candle, de / pe after the candle's own low (dir +1) or
+// high (dir -1) - false = not known; hRatio() / hLots() = HitBack.h's rule for the market.
+// the hit back of a run whose stops fired on candle a, as of candle j (< 0 = not known); *ext = the candle of the run's extreme
 template <class Src>
-inline std::vector<Mark> marks(const Src& S, int i, int first) {
+inline double hitX(const Src& S, int a, int j, int dir, int* ext = nullptr, long long* defOut = nullptr, long long* pushOut = nullptr) {
+    if (j < a || !S.ok(a)) return -1.0;
+    int e = a;
+    for (int q = a + 1; q <= j; ++q) { if (!S.ok(q)) return -1.0; if (dir > 0 ? S.l(q) < S.l(e) : S.h(q) > S.h(e)) e = q; }
+    long long d = 0, p = 0, de = 0, pe = 0; if (!S.lots(e, dir, d, p, de, pe)) return -1.0;
+    long long def = de, push = pe;
+    for (int q = e + 1; q <= j; ++q) { if (!S.lots(q, dir, d, p, de, pe)) return -1.0; def += d; push += p; }
+    const double hr = S.hRatio(); const long long hl = S.hLots(); if (!(hr > 0) || hl <= 0) return -1.0;
+    if (ext) *ext = e;
+    if (defOut) *defOut = def;
+    if (pushOut) *pushOut = push;
+    return std::min((double)def / (double)std::max(1LL, push) / hr, (double)def / (double)hl);
+}
+// the ONE H of a run (stops on candle a, level px) as known at candle i: when = the candle whose close decides it, bar = the candle it is drawn on
+struct Hit { bool ok = false; int bar = -1, when = -1; long long v = 0; };
+template <class Src>
+inline Hit hitOf(const Src& S, int a, int i, int dir, double px) {
+    Hit out; int full = -1; (void)px;
+    for (int j = a; j <= i && full < 0; ++j) { if (!S.ok(j)) continue; if (hitX(S, a, j, dir) >= H_FULL_X - 1e-9) full = j; }
+    if (full >= 0) { out.ok = true; out.bar = full; out.when = full; out.v = xv(hitX(S, a, full, dir)); }
+    return out;
+}
+template <class Src>
+inline std::vector<Mark> marks(const Src& S, int i, int first, std::vector<Emit>* late = nullptr) {
     std::vector<Mark> out; if (i < first || !S.ok(i)) return out;
-    auto add = [&](int code, int dir) { Mark m; m.code = code; m.dir = dir; out.push_back(m); };
+    auto add = [&](int code, int dir, long long v = 0) { Mark m; m.code = code; m.dir = dir; m.v = v; out.push_back(m); };
     for (int dir = 1; dir >= -1; dir -= 2) {
         int k = -1; Run Rn;
         for (int q = i; q >= first && q >= i - WINDOW; --q) { if (!S.ok(q)) continue; const Run r = S.run(q, dir); if (r.ok) { k = q; Rn = r; break; } }
@@ -90,8 +135,7 @@ inline std::vector<Mark> marks(const Src& S, int i, int first) {
         if (k == i) add(SR, dir);
         auto firstIs = [&](int code) -> bool {   // is candle i the FIRST of k..i that qualifies for the step
             for (int j = k; j <= i; ++j) { if (!S.ok(j)) continue; bool y = false;
-                if (code == HL) y = S.hl(j, dir) && (dir > 0 ? S.l(j) <= Rn.px : S.h(j) >= Rn.px);
-                else if (code == H) y = S.hb(j, dir);
+                if (code == HL) y = S.hlx(j, dir) > 0 && (dir > 0 ? S.l(j) <= Rn.px : S.h(j) >= Rn.px);
                 else if (code == F) y = S.fuel(k, j, dir);
                 else if (code == U) { const double bx = j > k && (dir > 0 ? S.l(j) < Rn.px : S.h(j) > Rn.px) ? S.burst(j, dir) : -1.0; y = bx >= 0 && bx < USED_X; }
                 if (y) return j == i; }
@@ -101,8 +145,9 @@ inline std::vector<Mark> marks(const Src& S, int i, int first) {
         { int nR = 0; bool in = false, now = false;
           for (int j = k; j <= i; ++j) { if (!S.ok(j)) continue; const bool y = dir > 0 ? S.c(j) > Rn.px : S.c(j) < Rn.px; now = false;
               if (y && !in && nR < R_MAX) { ++nR; now = true; } in = y; if (j == i && now) add(R, dir); } }
-        if (firstIs(H)) add(H, dir);
-        if (firstIs(HL)) add(HL, dir);
+        { const Hit hh = hitOf(S, k, i, dir, Rn.px);
+          if (hh.ok && hh.when == i) { if (hh.bar == i) add(H, dir, hh.v); else if (late) { Emit e; e.bar = hh.bar; e.m.code = H; e.m.dir = dir; e.m.v = hh.v; late->push_back(e); } } }
+        if (firstIs(HL)) add(HL, dir, xv(S.hlx(i, dir)));
         if (firstIs(U)) add(U, dir);
         if (firstIs(F)) add(F, dir);
     }
@@ -146,13 +191,12 @@ inline LRun localDecided(const Src& S, const std::vector<Piv>& PV, int d, int di
     }
     return out;
 }
-struct Emit { int bar = -1; Mark m; };   // a letter for candle `bar` (<= the candle being decided: a local sr is drawn back on its burst candle)
 // Everything decided at candle i: the key-level letters of candle i (marks) and the local letters - the sr (on its burst candle) with its r on
 // the reclaim candle i and any f / u / h / hl of the candles in between, then the later steps of a live local run on their own candles.
 template <class Src>
 inline std::vector<Emit> decideAt(const Src& S, int i, int first) {
     std::vector<Emit> out; if (i < first || !S.ok(i)) return out;
-    for (const Mark& m : marks(S, i, first)) { Emit e; e.bar = i; e.m = m; out.push_back(e); }
+    { std::vector<Emit> lt; for (const Mark& m : marks(S, i, first, &lt)) { Emit e; e.bar = i; e.m = m; out.push_back(e); } out.insert(out.end(), lt.begin(), lt.end()); }
     const std::vector<Piv> PV = pivots(S, first, i);
     for (int dir = 1; dir >= -1; dir -= 2) {
         bool keyLive = false; for (int q = i; q >= first && q >= i - WINDOW && !keyLive; --q) if (S.ok(q) && S.run(q, dir).ok) keyLive = true;
@@ -160,27 +204,44 @@ inline std::vector<Emit> decideAt(const Src& S, int i, int first) {
         int d = -1; LRun L;
         for (int q = i; q >= first && q >= i - WINDOW; --q) { if (!S.ok(q)) continue; const LRun r = localDecided(S, PV, q, dir, first); if (r.ok) { d = q; L = r; break; } }
         if (d < 0 || i - L.at > WINDOW) continue;
-        auto add = [&](int bar, int code) { Emit e; e.bar = bar; e.m.code = code; e.m.dir = dir; e.m.loc = true; out.push_back(e); };
-        auto firstOf = [&](int code) -> int {   // the first candle of L.at..i that qualifies for the step (-1 none)
-            for (int j = L.at; j <= i; ++j) { if (!S.ok(j)) continue; bool y = false;
-                if (code == HL) y = S.hl(j, dir) && (dir > 0 ? S.l(j) <= L.px : S.h(j) >= L.px);
-                else if (code == H) y = S.hb(j, dir);
+        auto add = [&](int bar, int code, long long v = 0) { Emit e; e.bar = bar; e.m.code = code; e.m.dir = dir; e.m.loc = true; e.m.v = v; out.push_back(e); };
+        auto firstOf = [&](int code) -> int {   // the first candle of L.brk..i that qualifies for the step (-1 none)   (1.2.0: from the break)
+            for (int j = L.brk; j <= i; ++j) { if (!S.ok(j)) continue; bool y = false;
+                if (code == HL) y = S.hlx(j, dir) > 0 && (dir > 0 ? S.l(j) <= L.px : S.h(j) >= L.px);
                 else if (code == F) y = S.fuel(L.at, j, dir);
-                else if (code == U) { const double bx = j > L.at && (dir > 0 ? S.l(j) < L.px : S.h(j) > L.px) ? S.burst(j, dir) : -1.0; y = bx >= 0 && bx < USED_X; }
+                else if (code == U) { const double bx = j > L.brk && (dir > 0 ? S.l(j) < L.px : S.h(j) > L.px) ? S.burst(j, dir) : -1.0; y = bx >= 0 && bx < USED_X; }
                 if (y) return j; }
             return -1; };
+        const Hit hh = hitOf(S, L.brk, i, dir, L.px);
+        if (hh.ok && std::max(hh.when, d) == i) add(hh.bar, H, hh.v);
         if (d == i) { add(L.at, SR); add(i, R);
-            for (int code : { H, HL, U, F }) { const int j = firstOf(code); if (j >= 0) add(j, code); } }
-        else { for (int code : { H, HL, U, F }) if (firstOf(code) == i) add(i, code);
+            for (int code : { HL, U, F }) { const int j = firstOf(code); if (j >= 0) add(j, code, code == HL ? xv(S.hlx(j, dir)) : 0); } }
+        else { for (int code : { HL, U, F }) if (firstOf(code) == i) add(i, code, code == HL ? xv(S.hlx(i, dir)) : 0);
             int nR = 1; bool in = true, now = false;   // a second r when the reclaim was lost and made again
             for (int j = d + 1; j <= i; ++j) { if (!S.ok(j)) continue; const bool y = dir > 0 ? S.c(j) > L.px : S.c(j) < L.px; now = false; if (y && !in && nR < R_MAX) { ++nR; now = true; } in = y; if (j == i && now) add(i, R); } }
     }
     return out;
 }
+// (1.2.0) the run the read's candle i belongs to (for the hit back in the line and the read): the newest key-level run within WINDOW, else the
+// newest decided local run; of the two directions the later one. a = the candle the hit back is measured from; rec = closed back by i.
+struct Live { bool ok = false, loc = false, rec = false; int dir = 0, a = -1; double px = 0; };
+template <class Src>
+inline Live liveRun(const Src& S, int i, int first) {
+    Live best; if (i < first || !S.ok(i)) return best;
+    const std::vector<Piv> PV = pivots(S, first, i);
+    for (int dir = 1; dir >= -1; dir -= 2) { Live v;
+        for (int q = i; q >= first && q >= i - WINDOW; --q) { if (!S.ok(q)) continue; const Run r = S.run(q, dir); if (r.ok) { v.ok = true; v.a = q; v.px = r.px; break; } }
+        if (!v.ok) for (int q = i; q >= first && q >= i - WINDOW; --q) { if (!S.ok(q)) continue; const LRun r = localDecided(S, PV, q, dir, first); if (r.ok) { if (i - r.at <= WINDOW) { v.ok = true; v.loc = true; v.a = r.brk; v.px = r.px; } break; } }
+        if (!v.ok) continue;
+        v.dir = dir; for (int j = v.a; j <= i && !v.rec; ++j) if (S.ok(j) && (dir > 0 ? S.c(j) > v.px : S.c(j) < v.px)) v.rec = true;
+        if (!best.ok || v.a > best.a) best = v; }
+    return best;
+}
 // the letters DRAWN on a candle: the first PER_CANDLE by priority (the record keeps all)
 inline std::vector<Mark> drawn(std::vector<Mark> v) {
     std::stable_sort(v.begin(), v.end(), [](const Mark& a, const Mark& b) { return a.loc != b.loc ? !a.loc : a.code < b.code; });   // (1.1.0) key-level letters first
-    if ((int)v.size() > PER_CANDLE) v.resize((size_t)PER_CANDLE);
+    int n = PER_CANDLE; if (v.size() >= 3 && v[0].code == SR && v[1].code == R && v[2].code == H && v[0].loc == v[1].loc && v[1].loc == v[2].loc) n = 3;   // (1.2.0) the run, its reclaim and its hit back on one candle
+    if ((int)v.size() > n) v.resize((size_t)n);
     return v;
 }
 

@@ -4,13 +4,17 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
-struct Sess { std::vector<long long> key; std::vector<double> c, l, h, xU, xD; std::vector<int> hlU, hlD, hbU, hbD, fu; std::vector<prd::KeyRun> runs; int n = 0; double minRel = 1.0; };
+struct Sess { std::vector<long long> key; std::vector<double> c, l, h, xU, xD; std::vector<int> hlU, hlD, hbU, hbD, fu; std::vector<prd::KeyRun> runs; int n = 0; double minRel = 1.0; long long hLots = 1000; std::vector<std::vector<long long> > lot; };
 struct Src { const Sess* s; int cut;
     bool ok(int k) const { return k >= 0 && k < s->n && k <= cut; }
     double c(int k) const { return s->c[(size_t)k]; } double l(int k) const { return s->l[(size_t)k]; } double h(int k) const { return s->h[(size_t)k]; }
     sqm::Run run(int k, int dir) const { std::vector<prd::KeyRun> r; for (const prd::KeyRun& q : s->runs) if (q.end <= s->key[(size_t)cut]) r.push_back(q); return sqm::keyRun(r, s->key[(size_t)k], dir, s->minRel); }
-    bool hl(int k, int dir) const { return (dir > 0 ? s->hlU : s->hlD)[(size_t)k] != 0; }
-    bool hb(int k, int dir) const { return (dir > 0 ? s->hbU : s->hbD)[(size_t)k] != 0; }
+    double hlx(int k, int dir) const { return (dir > 0 ? s->hlU : s->hlD)[(size_t)k] != 0 ? 2.5 : 0.0; }
+    // (1.2.0) hbU / hbD = the defender's big lots on the candle; with lot rows (the replay) the six recorded numbers
+    bool lots(int k, int dir, long long& d, long long& p, long long& de, long long& pe) const {
+        if (!s->lot.empty()) { const std::vector<long long>& v = s->lot[(size_t)k]; if (v.size() != 6) return false; if (dir > 0) { d = v[0]; p = v[1]; de = v[2]; pe = v[3]; } else { d = v[1]; p = v[0]; de = v[5]; pe = v[4]; } return true; }
+        d = de = (dir > 0 ? s->hbU : s->hbD)[(size_t)k]; p = pe = (dir > 0 ? s->hbD : s->hbU)[(size_t)k]; return true; }
+    double hRatio() const { return 2.0; } long long hLots() const { return s->hLots; }
     double burst(int k, int dir) const { return dir > 0 ? s->xD[(size_t)k] : s->xU[(size_t)k]; }
     bool fuel(int k0, int k, int) const { return s->fu[(size_t)k] != 0 && k >= k0; } };
 static void add(Sess& s, long long key, double h, double l, double c, double xU = 1, double xD = 1) { s.key.push_back(key); s.h.push_back(h); s.l.push_back(l); s.c.push_back(c); s.xU.push_back(xU); s.xD.push_back(xD); s.hlU.push_back(0); s.hlD.push_back(0); s.hbU.push_back(0); s.hbD.push_back(0); s.fu.push_back(0); s.n++; }
@@ -23,8 +27,11 @@ int main(int argc, char** argv) {
         Sess s; std::ifstream f(argv[1]); std::string ln;
         while (std::getline(f, ln)) { std::istringstream is(ln); char t; is >> t;
             if (t == 'C') { long long k; double h, l, c, xu, xd; int a, b; is >> k >> h >> l >> c >> xu >> xd >> a >> b; add(s, k, h, l, c, xu, xd); s.hlU.back() = a; s.hlD.back() = b; }
+            else if (t == 'L') { long long k; std::vector<long long> v(6); is >> k >> v[0] >> v[1] >> v[2] >> v[3] >> v[4] >> v[5]; if (s.lot.size() < s.key.size()) s.lot.resize(s.key.size()); for (int q = 0; q < s.n; ++q) if (s.key[(size_t)q] == k) s.lot[(size_t)q] = v; }
+            else if (t == 'P') { is >> s.hLots; }
             else if (t == 'R') { long long e; int sd; double x, px; std::string lv; is >> e >> sd >> x >> px >> lv; s.runs.push_back(kr(e, lv.c_str(), px, sd, x)); } }
-        auto estr = [&](const std::vector<sqm::Emit>& E) { std::string o; for (const sqm::Emit& e : E) { o += " " + std::to_string(s.key[(size_t)e.bar]) + ":" + sqm::name(e.m.code, e.m.loc) + (e.m.dir > 0 ? "+" : "-"); } return o; };
+        auto estr = [&](const std::vector<sqm::Emit>& E) { std::string o; for (const sqm::Emit& e : E) { o += " " + std::to_string(s.key[(size_t)e.bar]) + ":" + sqm::label(e.m) + (e.m.dir > 0 ? "+" : "-"); } return o; };
+        if (!s.lot.empty()) s.lot.resize(s.key.size());
         for (int i = 0; i < s.n; ++i) { Src S{ &s, i }; const std::string v = estr(sqm::decideAt(S, i, 0)); Src F{ &s, s.n - 1 }; const std::string w = estr(sqm::decideAt(F, i, 0));
             if (v != w) { std::cout << "REPAINT " << s.key[(size_t)i] << "\n"; return 2; }
             if (!v.empty()) { std::cout << s.key[(size_t)i] << v << "\n"; } }
@@ -33,7 +40,7 @@ int main(int argc, char** argv) {
     // 1. the sequence: SR on the run candle, U on the next quiet push, HL + R on the reclaim candle, nothing twice
     { Sess s; for (int i = 0; i < 6; ++i) add(s, 1000 + i * 180, 105, 101, 103);
       add(s, 2080, 103, 98, 99, 1, 3.0); add(s, 2260, 100, 97.5, 99, 1, 0.4); add(s, 2440, 102, 99, 101.5); add(s, 2620, 103, 101, 102); add(s, 2800, 102, 99, 99.5); add(s, 2980, 102, 99, 101);  add(s, 3160, 102, 99, 99.0); add(s, 3340, 102, 99, 101);
-      s.runs.push_back(kr(2080, "PDL", 100.0, -1, 3.0)); s.hlU[8] = 1; s.hlU[9] = 1; s.fu[8] = 1; s.fu[9] = 1; s.hbU[9] = 1;
+      s.runs.push_back(kr(2080, "PDL", 100.0, -1, 3.0)); s.hlU[8] = 1; s.hlU[9] = 1; s.fu[8] = 1; s.fu[9] = 1; s.hbU[9] = 1500;
       const char* want[] = { "", "", "", "", "", "", "SR+", "U+", "R+ HL+ F+", "H+", "", "R+", "", "" };
       for (int i = 0; i < s.n; ++i) { Src S{ &s, i }; eq(str(sqm::marks(S, i, 0)), want[i], "sequence"); }
       Src S{ &s, 8 }; eq(str(sqm::drawn(sqm::marks(S, 8, 0))), "R+ HL+", "two drawn by priority"); }
@@ -65,5 +72,26 @@ int main(int argc, char** argv) {
       eq(all(mk(1.2, 102.5, 102, 101, 100.5)), "", "breakout: no close back in 3 candles");
       eq(all(mk(0.8, 102.5, 104, 104, 104)), "", "quiet sweep");
       eq(all(mk(1.2, 103.5, 104, 104, 104)), "14sr+ 14r+ ", "swept and closed back on the same candle"); }
+    // 6. (1.2.0) the hit back on the run itself, with its strength
+    { Sess s; for (int i = 0; i < 6; ++i) add(s, 1000 + i * 180, 105, 101, 103);
+      add(s, 2080, 103, 98, 99, 1, 3.0); add(s, 2260, 100, 97.5, 99, 1, 0.9); add(s, 2440, 102, 99, 101.5); add(s, 2620, 103, 101, 102);
+      s.runs.push_back(kr(2080, "PDL", 100.0, -1, 3.0)); s.hbU[7] = 400; s.hbD[7] = 100; s.hbU[8] = 100;
+      auto all = [](const Sess& q) { std::string o; for (int i = 0; i < q.n; ++i) { Src S{ &q, i }; for (const sqm::Emit& e : sqm::decideAt(S, i, 0)) { o += std::to_string(e.bar) + sqm::label(e.m) + (e.m.dir > 0 ? "+ " : "- "); } } return o; };
+      eq(all(s), "6SR+ 8R+ ", "a 0.5x hit back: no letter");   // 500 lots vs 100, size 1000 = 0.5
+      { Src S{ &s, 8 }; const sqm::Live lv = sqm::liveRun(S, 8, 0); long long d = 0, p = 0; const double x = sqm::hitX(S, lv.a, 8, lv.dir, nullptr, &d, &p); char b[64]; std::snprintf(b, sizeof b, "%d %d %d %.2f %lld %lld", lv.ok ? 1 : 0, lv.a, lv.rec ? 1 : 0, x, d, p); eq(b, "1 6 1 0.50 500 100", "liveRun + strength for the line / read"); }
+      s.hbU[7] = 100; s.hbU[8] = 50; eq(all(s), "6SR+ 8R+ ", "under 0.2x: no H");
+      s.hbU[9] = 2000; eq(all(s), "6SR+ 8R+ 9H+ ", "full later: H on that candle");   // 2150 lots vs 100
+      s.hbU[7] = 3000; s.hbD[7] = 0; eq(all(s), "6SR+ 7H+ 8R+ ", "full before the reclaim: H on its own candle");
+      std::vector<sqm::Mark> v(3); v[0].code = sqm::SR; v[1].code = sqm::R; v[2].code = sqm::H; v.push_back(v[2]); v[3].code = sqm::HL; eq(std::to_string(sqm::drawn(v).size()), "3", "SR + R + H on one candle draw all three");
+      v.erase(v.begin()); eq(std::to_string(sqm::drawn(v).size()), "2", "otherwise two"); }
+    { Sess s; const double H[] = { 110, 111, 112, 113, 112, 108, 105, 107, 109, 111, 113, 114, 113, 110 }, L[] = { 108, 109, 110, 111, 107, 104, 103, 104, 106, 108, 110, 111, 108, 105 };
+      for (int i = 0; i < 14; ++i) add(s, 1000 + i * 180, H[i], L[i], (H[i] + L[i]) / 2, 0.5, 0.5);
+      add(s, 1000 + 14 * 180, 106, 102, 102.5, 1, 1.2); add(s, 1000 + 15 * 180, 104, 101, 102, 0.5, 0.9); add(s, 1000 + 16 * 180, 105, 100.5, 104, 0.5, 2.0); add(s, 1000 + 17 * 180, 106, 103.5, 105, 0.5, 0.9);
+      s.hbU[16] = 600; s.hbU[14] = 900;   // the low is on candle 16 (the reclaim candle, also the biggest burst): its 600 lots count, candle 14's do not
+      std::string o; for (int i = 0; i < s.n; ++i) { Src S{ &s, i }; for (const sqm::Emit& e : sqm::decideAt(S, i, 0)) { o += std::to_string(e.bar) + sqm::label(e.m) + (e.m.dir > 0 ? "+ " : "- "); } }
+      eq(o, "16sr+ 16r+ ", "local: a 0.6x hit back has no letter");
+      { Src S{ &s, 16 }; const sqm::Live lv = sqm::liveRun(S, 16, 0); char b[64]; std::snprintf(b, sizeof b, "%d %d %d %.2f", lv.loc ? 1 : 0, lv.a, lv.rec ? 1 : 0, sqm::hitX(S, lv.a, 16, lv.dir)); eq(b, "1 14 1 0.60", "local liveRun"); }
+      s.hbU[16] = 0; s.hbU[15] = 1200; s.l[15] = 100.0; o.clear(); for (int i = 0; i < s.n; ++i) { Src S{ &s, i }; for (const sqm::Emit& e : sqm::decideAt(S, i, 0)) { o += std::to_string(e.bar) + sqm::label(e.m) + (e.m.dir > 0 ? "+ " : "- "); } }
+      eq(o, "15h+ 16sr+ 16r+ ", "local: a full h goes back on its own candle, before the sr candle"); }
     std::cout << (fails ? "FAILED " : "all passed ") << fails << "\n"; return fails ? 1 : 0;
 }
