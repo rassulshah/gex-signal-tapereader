@@ -1,0 +1,4 @@
+# plugins gex-build.bat skips (one name per line). Written by lra.unused_audit; delete a line to build that plugin again.
+# 2026-11-29 19:37 CT, Rassul removed BookFlow from his charts ("i dont use it"; the Reversal Read replaces it)
+BookFlow
+BookFlowBg
