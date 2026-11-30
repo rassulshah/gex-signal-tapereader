@@ -1,3 +1,7 @@
+// SeqMarks.h 1.5.0 (2026-11-30, Rassul 17:02-17:03 CT "why is there an R (reclaim) when the candle is red ?", "a reclaim must also consider
+// color"): a RECLAIM is a candle that closes back across the level AND has the defender's colour - green (close above its open) after sell
+// stops under a low, red after buy stops over a high. R, r and the close back that confirms a local sr all use it (recl). A red candle that
+// dips a tick under the level and closes above it (ES 2026-11-30 7:30) is no reclaim; the next candle of the right colour closing across is.
 // (1.4.3 also, Rassul 16:48 CT "there should be a clear step by step sequence of the stop run then the U otherwise it makes not sense , the u
 // says the stop run is used up", "shouldnt they be part of the same downwave ?") U - the letter and the strip's - is a NEW PUSH of the same
 // wave: the candle trades beyond every candle since the stops fired (a new low under a low, a new high over a high) on a burst under USED_X.
@@ -68,9 +72,10 @@
 #include "PressRead.h"
 
 namespace sqm {
-static const char* const VERSION = "1.4.3";
+static const char* const VERSION = "1.5.0";
 static const int FRESH_N = 5, FRESH_RANGE_N = 14; static const double FRESH_X = 1.0;   // (1.4.3) see fresh()
 static const double STRIP_X = 1.0;     // (1.4.0) the least burst the stops strip prints
+static const int STRIP_WIN_LOCAL = 3;  // (1.5.0, Rassul 17:04 CT "for swring runs , 5 bar limit is a bit much .. limit it to 3") a swing pivot: 3 candles after the break
 static const int STRIP_WIN = 5;        // (1.4.1, Rassul 2026-11-30 16:38-16:39 CT "isnt 8 candles a lot ?", "lets cap it to 5 candles") the strip follows a broken level for 5 candles after the break (the letters keep WINDOW)
 static const double H_FULL_X = 1.0;    // (1.2.0) the full hit back (HitBack.h rule met on the run)
 static const double H_CAP_X = 9.9;
@@ -112,6 +117,9 @@ inline Run keyRun(const std::vector<prd::KeyRun>& runs, long long key, int dir, 
     out.ok = true; out.px = best->px; out.x = best->x; out.rel = best->x / kTyp; out.vol = best->vol; out.lvl = prd::priceName(best->lvl); return out;
 }
 
+// (1.5.0) the reclaim candle: closes back across px in the defender's colour (Src::o = the open)
+template <class Src>
+inline bool recl(const Src& S, int j, int dir, double px) { return dir > 0 ? (S.c(j) > px && S.c(j) > S.o(j)) : (S.c(j) < px && S.c(j) < S.o(j)); }
 // (1.4.3) does candle j extend the move past every candle a .. j - 1 (the same wave pushing on)?
 template <class Src>
 inline bool newExt(const Src& S, int a, int j, int dir) { for (int q = a; q < j; ++q) if (S.ok(q) && !(dir > 0 ? S.l(j) < S.l(q) : S.h(j) > S.h(q))) return false; return j > a; }
@@ -179,9 +187,10 @@ inline std::vector<Mark> marks(const Src& S, int i, int first, std::vector<Emit>
             return false; };
         // R: every close back across the level counts while the run is live - the first, and ONE more when that reclaim was lost (a later candle
         // closed beyond the level again) and price closes back across a second time (R_MAX per run)
-        { int nR = 0; bool in = false, now = false;
+        { int nR = 0; bool had = false, now = false;   // (1.5.0) had = this stay back across the level already has its R
           for (int j = k; j <= i; ++j) { if (!S.ok(j)) continue; const bool y = dir > 0 ? S.c(j) > Rn.px : S.c(j) < Rn.px; now = false;
-              if (y && !in && nR < R_MAX) { ++nR; now = true; } in = y; if (j == i && now) add(R, dir); } }
+              if (!y) had = false; else if (!had && nR < R_MAX && recl(S, j, dir, Rn.px)) { ++nR; had = true; now = true; }
+              if (j == i && now) add(R, dir); } }
         (void)late;
         if (firstIs(H)) add(H, dir, xv(S.hmx(i, dir)));
         if (firstIs(HL)) add(HL, dir, xv(S.hlx(i, dir)));
@@ -217,7 +226,7 @@ inline LRun localDecided(const Src& S, const std::vector<Piv>& PV, int d, int di
         for (size_t n = 0; n < P.size(); ++n) { const Piv& p = *P[n]; bool elig = true;
             for (size_t m = 0; m < n && elig; ++m) elig = dir > 0 ? p.px < P[m]->px : p.px > P[m]->px;
             if (!elig) continue;
-            auto beyond = [&](int j) { return dir > 0 ? S.l(j) < p.px : S.h(j) > p.px; }; auto back = [&](int j) { return dir > 0 ? S.c(j) > p.px : S.c(j) < p.px; };
+            auto beyond = [&](int j) { return dir > 0 ? S.l(j) < p.px : S.h(j) > p.px; }; auto back = [&](int j) { return recl(S, j, dir, p.px); };   // (1.5.0) in the defender's colour
             bool clean = beyond(k); for (int j = p.bar + 1; j < k && clean; ++j) if (!S.ok(j) || beyond(j)) clean = false;
             if (!clean) continue;
             bool firstBack = back(d); for (int j = k; j < d && firstBack; ++j) if (!S.ok(j) || back(j)) firstBack = false;
@@ -253,8 +262,10 @@ inline std::vector<Emit> decideAt(const Src& S, int i, int first) {
         if (d == i) { add(L.at, SR); add(i, R);
             for (int code : { H, HL, U, F }) { const int j = firstOf(code); if (j >= 0) add(j, code, code == HL ? xv(S.hlx(j, dir)) : code == H ? xv(S.hmx(j, dir)) : 0); } }
         else { for (int code : { H, HL, U, F }) if (firstOf(code) == i) add(i, code, code == HL ? xv(S.hlx(i, dir)) : code == H ? xv(S.hmx(i, dir)) : 0);
-            int nR = 1; bool in = true, now = false;   // a second r when the reclaim was lost and made again
-            for (int j = d + 1; j <= i; ++j) { if (!S.ok(j)) continue; const bool y = dir > 0 ? S.c(j) > L.px : S.c(j) < L.px; now = false; if (y && !in && nR < R_MAX) { ++nR; now = true; } in = y; if (j == i && now) add(i, R); } }
+            int nR = 1; bool had = true, now = false;   // a second r when the reclaim was lost and made again
+            for (int j = d + 1; j <= i; ++j) { if (!S.ok(j)) continue; const bool y = dir > 0 ? S.c(j) > L.px : S.c(j) < L.px; now = false;
+                if (!y) had = false; else if (!had && nR < R_MAX && recl(S, j, dir, L.px)) { ++nR; had = true; now = true; }
+                if (j == i && now) add(i, R); } }
     }
     return out;
 }
@@ -282,7 +293,7 @@ inline double stopVal(const Src& S, const std::vector<Piv>& PV, int i, int dir, 
     if (!(bx >= STRIP_X - 1e-9)) return 0.0;
     std::vector<double> L;
     for (int q = i; q >= first && q >= i - STRIP_WIN; --q) { if (!S.ok(q)) break;
-        L.clear(); S.levels(q, dir, L); localBreaks(S, PV, q, dir, L);
+        L.clear(); S.levels(q, dir, L); if (i - q <= STRIP_WIN_LOCAL) localBreaks(S, PV, q, dir, L);
         for (double px : L) if (dir > 0 ? S.l(i) < px : S.h(i) > px) return bx; }   // (1.4.2) a close back no longer ends it: a level lost again trades through the same stops (ES 2026-11-30 7:30 reclaimed, 7:36 lost)
     return 0.0;
 }
@@ -296,7 +307,7 @@ inline bool stopUsed(const Src& S, const std::vector<Piv>& PV, int i, int dir, i
     if (!(bx >= 0 && bx < USED_X) || S.runx(i, dir) >= STRIP_X - 1e-9) return false;
     std::vector<double> L;
     for (int q = i - 1; q >= first && q >= i - STRIP_WIN; --q) { if (!S.ok(q)) break;
-        L.clear(); S.levels(q, dir, L); localBreaks(S, PV, q, dir, L);
+        L.clear(); S.levels(q, dir, L); if (i - q <= STRIP_WIN_LOCAL) localBreaks(S, PV, q, dir, L);
         for (double px : L) { if (!(dir > 0 ? S.l(i) < px : S.h(i) > px)) continue;
             int f = -1;   // the newest candle of this break on which the stops fired
             for (int j = i - 1; j >= q && f < 0; --j) { const double x = S.burst(j, dir); if (((x >= STRIP_X - 1e-9 && x < TYP_MAX_X) || S.runx(j, dir) >= STRIP_X - 1e-9) && (dir > 0 ? S.l(j) < px : S.h(j) > px)) f = j; }
@@ -317,7 +328,7 @@ inline Live liveRun(const Src& S, int i, int first) {
         for (int q = i; q >= first && q >= i - WINDOW; --q) { if (!S.ok(q)) continue; const Run r = S.run(q, dir); if (r.ok) { v.ok = true; v.a = q; v.px = r.px; break; } }
         if (!v.ok) for (int q = i; q >= first && q >= i - WINDOW; --q) { if (!S.ok(q)) continue; const LRun r = localDecided(S, PV, q, dir, first); if (r.ok) { if (i - r.at <= WINDOW) { v.ok = true; v.loc = true; v.a = r.brk; v.px = r.px; } break; } }
         if (!v.ok) continue;
-        v.dir = dir; for (int j = v.a; j <= i && !v.rec; ++j) if (S.ok(j) && (dir > 0 ? S.c(j) > v.px : S.c(j) < v.px)) v.rec = true;
+        v.dir = dir; for (int j = v.a; j <= i && !v.rec; ++j) if (S.ok(j) && recl(S, j, dir, v.px)) v.rec = true;
         if (!best.ok || v.a > best.a) best = v; }
     return best;
 }

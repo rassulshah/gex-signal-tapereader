@@ -4,10 +4,10 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
-struct Sess { std::vector<long long> key; std::vector<double> c, l, h, xU, xD; std::vector<int> hlU, hlD, hbU, hbD, fu, hmU, hmD; std::vector<prd::KeyRun> runs; int n = 0; double minRel = 1.0; long long hLots = 1000; std::vector<std::vector<long long> > lot; };
+struct Sess { std::vector<long long> key; std::vector<double> c, l, h, xU, xD, o; std::vector<int> hlU, hlD, hbU, hbD, fu, hmU, hmD; std::vector<prd::KeyRun> runs; int n = 0; double minRel = 1.0; long long hLots = 1000; std::vector<std::vector<long long> > lot; };
 struct Src { const Sess* s; int cut;
     bool ok(int k) const { return k >= 0 && k < s->n && k <= cut; }
-    double c(int k) const { return s->c[(size_t)k]; } double l(int k) const { return s->l[(size_t)k]; } double h(int k) const { return s->h[(size_t)k]; }
+    double c(int k) const { return s->c[(size_t)k]; } double o(int k) const { return !s->o.empty() ? s->o[(size_t)k] : k > 0 ? s->c[(size_t)k - 1] : s->c[(size_t)k]; }   /* (1.5.0) without opens (the synthetic tests): the open = the candle before's close */ double l(int k) const { return s->l[(size_t)k]; } double h(int k) const { return s->h[(size_t)k]; }
     sqm::Run run(int k, int dir) const { std::vector<prd::KeyRun> r; for (const prd::KeyRun& q : s->runs) if (q.end <= s->key[(size_t)cut]) r.push_back(q); const std::function<bool(double)> fr = [&](double px) { return sqm::fresh(*this, k, dir, px, 0); }; return sqm::keyRun(r, s->key[(size_t)k], dir, s->minRel, &fr); }
     double hlx(int k, int dir) const { return (dir > 0 ? s->hlU : s->hlD)[(size_t)k] != 0 ? 2.5 : 0.0; }
     double hmx(int k, int dir) const { return (dir > 0 ? s->hmU : s->hmD)[(size_t)k] != 0 ? 2.2 : 0.0; }   // (1.3.0) the bright bar met
@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
     if (argc > 1) {   // replay: lines "C key h l c xU xD hlU hlD" / "R end side x px lvl"
         Sess s; std::ifstream f(argv[1]); std::string ln;
         while (std::getline(f, ln)) { std::istringstream is(ln); char t; is >> t;
-            if (t == 'C') { long long k; double h, l, c, xu, xd; int a, b, mu = 0, md = 0; is >> k >> h >> l >> c >> xu >> xd >> a >> b; is >> mu >> md; add(s, k, h, l, c, xu, xd); s.hlU.back() = a; s.hlD.back() = b; s.hmU.back() = mu; s.hmD.back() = md; }
+            if (t == 'C') { long long k; double h, l, c, xu, xd; int a, b, mu = 0, md = 0; is >> k >> h >> l >> c >> xu >> xd >> a >> b; is >> mu >> md; add(s, k, h, l, c, xu, xd); { double op = 0; is >> op; if (op > 0) s.o.push_back(op); }   /* (1.5.0) an 11th field = the open */ s.hlU.back() = a; s.hlD.back() = b; s.hmU.back() = mu; s.hmD.back() = md; }
             else if (t == 'L') { long long k; std::vector<long long> v(6); is >> k >> v[0] >> v[1] >> v[2] >> v[3] >> v[4] >> v[5]; if (s.lot.size() < s.key.size()) s.lot.resize(s.key.size()); for (int q = 0; q < s.n; ++q) if (s.key[(size_t)q] == k) s.lot[(size_t)q] = v; }
             else if (t == 'P') { is >> s.hLots; }
             else if (t == 'R') { long long e; int sd; double x, px; std::string lv; is >> e >> sd >> x >> px >> lv; s.runs.push_back(kr(e, lv.c_str(), px, sd, x)); } }
@@ -55,12 +55,12 @@ int main(int argc, char** argv) {
       Src S{ &s, 8 }; eq(str(sqm::drawn(sqm::marks(S, 8, 0))), "R+ H+", "two drawn by priority"); }
     // 2. SR and R on one candle; the mirror above a high; a MenthorQ-only / VWAP level is not a run; a weak run is not a run
     { Sess s; for (int i = 0; i < 6; ++i) add(s, 1000 + i * 180, 105, 101, 103); add(s, 2080, 103, 99, 101, 1, 3);
-      s.runs.push_back(kr(2080, "CR/GW0+LL", 100.0, -1, 2.5)); Src S{ &s, 6 }; eq(str(sqm::marks(S, 6, 0)), "SR+ R+", "same candle"); eq(sqm::keyRun(s.runs, 2080, 1, 1.0).lvl, "LonLO", "price name"); }
+      s.runs.push_back(kr(2080, "CR/GW0+LL", 100.0, -1, 2.5)); Src S{ &s, 6 }; eq(str(sqm::marks(S, 6, 0)), "SR+", "a RED candle that closes back above the level is no reclaim (1.5.0)"); eq(sqm::keyRun(s.runs, 2080, 1, 1.0).lvl, "LonLO", "price name"); }
     { Sess s; for (int i = 0; i < 6; ++i) add(s, 1000 + i * 180, 105, 101, 103); add(s, 2080, 111, 104, 110.5, 3, 1); add(s, 2260, 112, 108, 109);
       s.runs.push_back(kr(2080, "ONH", 110.0, 1, 2.0)); Src A{ &s, 6 }; eq(str(sqm::marks(A, 6, 0)), "SR-", "mirror SR"); Src B{ &s, 7 }; eq(str(sqm::marks(B, 7, 0)), "R-", "mirror R"); }
     { Sess s; for (int i = 0; i < 7; ++i) add(s, 1000 + i * 180, 105, 99, 101);
       s.runs.push_back(kr(2080, "CR/GW0", 100.0, -1, 4.0)); s.runs.push_back(kr(2080, "VWAP+1", 100.0, -1, 4.0)); s.runs.push_back(kr(2080, "PDL", 100.0, -1, 1.4)); s.runs.push_back(kr(2080, "PFL", 100.0, -1, 1.6));
-      Src S{ &s, 6 }; eq(str(sqm::marks(S, 6, 0)), "", "no price level / weak (1.6 < 1.7 typical)"); s.minRel = 0.9; eq(str(sqm::marks(S, 6, 0)), "SR+ R+", "tuned minimum"); }
+      Src S{ &s, 6 }; eq(str(sqm::marks(S, 6, 0)), "", "no price level / weak (1.6 < 1.7 typical)"); s.minRel = 0.9; eq(str(sqm::marks(S, 6, 0)), "SR+", "tuned minimum"); }
     // 3. the window: a step WINDOW + 1 candles after the run does not print
     { Sess s; for (int i = 0; i < 6; ++i) add(s, 1000 + i * 180, 105, 101, 103); add(s, 2080, 103, 98, 99, 1, 3);
       for (int i = 0; i < 9; ++i) { add(s, 2260 + i * 180, 99.5, 98.5, 99); }
@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
       eq(all(mk(1.2, 102.5, 104, 104, 104)), "14sr+ 15r+ ", "local sweep, reclaimed on the next candle");
       eq(all(mk(1.2, 102.5, 102, 101, 100.5)), "", "breakout: no close back in 3 candles");
       eq(all(mk(0.8, 102.5, 104, 104, 104)), "", "quiet sweep");
-      eq(all(mk(1.2, 103.5, 104, 104, 104)), "14sr+ 14r+ ", "swept and closed back on the same candle"); }
+      eq(all(mk(1.2, 103.5, 104, 104, 104)), "14sr+ 15r+ ", "closed back above on a red candle: the reclaim is the next green one (1.5.0)"); }
     // 6. (1.2.0) the hit back on the run itself, with its strength
     { Sess s; for (int i = 0; i < 6; ++i) add(s, 1000 + i * 180, 105, 101, 103);
       add(s, 2080, 103, 98, 99, 1, 3.0); add(s, 2260, 100, 97.5, 99, 1, 0.9); add(s, 2440, 102, 99, 101.5); add(s, 2620, 103, 101, 102);
