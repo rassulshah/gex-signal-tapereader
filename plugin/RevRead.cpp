@@ -114,7 +114,8 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.59.0"   // (0.59.0, Rassul 2026-11-30 17:03 CT "a reclaim must also consider color": SeqMarks 1.5.0 - R / r and the close back that confirms an sr need the candle colour of the defender)
+#define RVS_VERSION "0.59.1"   // (0.59.1, Rassul 2026-11-30 17:17 CT "why does 1:33 have 1.1 when it doesnt run an upwave high level ?": SeqMarks 1.5.1 - a key level counts only when untouched in the 10 candles before the push)
+// was #define RVS_VERSION "0.59.0"   // (0.59.0, Rassul 2026-11-30 17:03 CT "a reclaim must also consider color": SeqMarks 1.5.0 - R / r and the close back that confirms an sr need the candle colour of the defender)
 // was #define RVS_VERSION "0.58.3"   // (0.58.3, Rassul 2026-11-30 16:46 CT "fix": SeqMarks 1.4.3 - a key level price just fell / rose through from far beyond is not a run (no SR / U / strip value on it))
 // was #define RVS_VERSION "0.58.2"   // (0.58.2, Rassul 2026-11-30 16:42 CT "so then put a a U in the strip": SeqMarks 1.4.2 - the strip prints U where the stops of a broken level are used up)
 // was #define RVS_VERSION "0.58.1"   // (0.58.1, Rassul 2026-11-30 16:39 CT "lets cap it to 5 candles": SeqMarks 1.4.1 - the stops strip follows a broken level for 5 candles)
@@ -177,7 +178,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.59.0");
+    p->setVersion("0.59.1");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }

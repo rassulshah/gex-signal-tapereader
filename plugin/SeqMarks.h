@@ -72,8 +72,8 @@
 #include "PressRead.h"
 
 namespace sqm {
-static const char* const VERSION = "1.5.0";
-static const int FRESH_N = 5, FRESH_RANGE_N = 14; static const double FRESH_X = 1.0;   // (1.4.3) see fresh()
+static const char* const VERSION = "1.5.1";
+static const int FRESH_N = 10, FRESH_PUSH = 3, FRESH_RANGE_N = 14; static const double FRESH_X = 1.0;   // (1.4.3 / 1.5.1) see fresh()
 static const double STRIP_X = 1.0;     // (1.4.0) the least burst the stops strip prints
 static const int STRIP_WIN_LOCAL = 3;  // (1.5.0, Rassul 17:04 CT "for swring runs , 5 bar limit is a bit much .. limit it to 3") a swing pivot: 3 candles after the break
 static const int STRIP_WIN = 5;        // (1.4.1, Rassul 2026-11-30 16:38-16:39 CT "isnt 8 candles a lot ?", "lets cap it to 5 candles") the strip follows a broken level for 5 candles after the break (the letters keep WINDOW)
@@ -129,7 +129,12 @@ inline bool fresh(const Src& S, int k, int dir, double px, int first) {
     double sum = 0; int n = 0; for (int j = k - 1; j >= first && j >= k - FRESH_RANGE_N; --j) if (S.ok(j)) { sum += S.h(j) - S.l(j); ++n; }
     if (n < 3 || !(sum > 0)) return true;
     const double tol = FRESH_X * sum / n;
-    for (int j = k - 1; j >= first && j >= k - FRESH_N; --j) if (S.ok(j) && (dir > 0 ? px - S.l(j) : S.h(j) - px) > tol) return false;
+    // (1.5.1, Rassul 2026-11-30 17:17 CT "why does 1:33 have 1.1 when it doesnt run an upwave high level ?" - ES crossed the hour high 7362.00
+    // again 5 candles after trading 4 points above it) the level must be UNTOUCHED: the last FRESH_PUSH (3) candles are the push itself and
+    // may poke up to tol beyond it; in the FRESH_N (10) candles before those, no candle traded beyond it at all
+    for (int j = k - 1; j >= first && j >= k - FRESH_PUSH - FRESH_N; --j) { if (!S.ok(j)) continue;
+        const double ex = dir > 0 ? px - S.l(j) : S.h(j) - px;
+        if (ex > (j >= k - FRESH_PUSH ? tol : 1e-9)) return false; }
     return true;
 }
 inline bool bigFuel(long long lots, double pxLots, double norm, double close, int dir) {   // lots = the losing side's lots beyond the level; pxLots = sum lots x price

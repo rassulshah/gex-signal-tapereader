@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
       s.runs.push_back(kr(2080, "CR/GW0+LL", 100.0, -1, 2.5)); Src S{ &s, 6 }; eq(str(sqm::marks(S, 6, 0)), "SR+", "a RED candle that closes back above the level is no reclaim (1.5.0)"); eq(sqm::keyRun(s.runs, 2080, 1, 1.0).lvl, "LonLO", "price name"); }
     { Sess s; for (int i = 0; i < 6; ++i) add(s, 1000 + i * 180, 105, 101, 103); add(s, 2080, 111, 104, 110.5, 3, 1); add(s, 2260, 112, 108, 109);
       s.runs.push_back(kr(2080, "ONH", 110.0, 1, 2.0)); Src A{ &s, 6 }; eq(str(sqm::marks(A, 6, 0)), "SR-", "mirror SR"); Src B{ &s, 7 }; eq(str(sqm::marks(B, 7, 0)), "R-", "mirror R"); }
-    { Sess s; for (int i = 0; i < 7; ++i) add(s, 1000 + i * 180, 105, 99, 101);
+    { Sess s; for (int i = 0; i < 6; ++i) add(s, 1000 + i * 180, 105, 101, 103); add(s, 2080, 105, 99, 101);
       s.runs.push_back(kr(2080, "CR/GW0", 100.0, -1, 4.0)); s.runs.push_back(kr(2080, "VWAP+1", 100.0, -1, 4.0)); s.runs.push_back(kr(2080, "PDL", 100.0, -1, 1.4)); s.runs.push_back(kr(2080, "PFL", 100.0, -1, 1.6));
       Src S{ &s, 6 }; eq(str(sqm::marks(S, 6, 0)), "", "no price level / weak (1.6 < 1.7 typical)"); s.minRel = 0.9; eq(str(sqm::marks(S, 6, 0)), "SR+", "tuned minimum"); }
     // 3. the window: a step WINDOW + 1 candles after the run does not print
@@ -122,5 +122,8 @@ int main(int argc, char** argv) {
       Src S{ &s, s.n - 1 }; const std::vector<sqm::Piv> PV = sqm::pivots(S, 0, s.n - 1); char b[48]; std::snprintf(b, sizeof b, "%.1f %.1f %.1f", sqm::stopVal(S, PV, 8, 1, 0), sqm::stopVal(S, PV, 8, -1, 0), sqm::stopVal(S, PV, 9, -1, 0)); eq(b, "4.0 0.0 0.0", "strip: the run's own burst under the Open; no buy-stop value on the level it fell through"); }
     { Sess s; for (int i = 0; i < 8; ++i) add(s, 1000 + i * 180, 108, 104, 106); add(s, 2440, 112, 106, 109); add(s, 2620, 110.5, 107, 108); add(s, 2800, 115, 108, 114, 3, 1);
       s.runs.push_back(kr(2800, "AsiaHI", 110.0, 1, 4.0)); Src S{ &s, 10 }; eq(str(sqm::marks(S, 10, 0)), "SR-", "second push: poked 2 points over the level 2 candles earlier, still a run"); }
+    // 9. (1.5.1) a level price traded 2 points above 6 candles ago, came back under and crosses again: not untouched, not a run
+    { Sess s; for (int i = 0; i < 8; ++i) add(s, 1000 + i * 180, 108, 104, 106); add(s, 2440, 112, 106, 111); for (int i = 0; i < 5; ++i) add(s, 2620 + i * 180, 109.5, 106, 108); add(s, 3520, 115, 108, 114, 3, 1);
+      s.runs.push_back(kr(3520, "HrHI", 110.0, 1, 4.0)); Src S{ &s, 14 }; eq(str(sqm::marks(S, 14, 0)), "", "re-crossed level: no run"); const std::vector<sqm::Piv> PV = sqm::pivots(S, 0, 14); char b[16]; std::snprintf(b, sizeof b, "%.1f", sqm::stopVal(S, PV, 14, -1, 0)); eq(b, "0.0", "re-crossed level: no strip value"); }
     std::cout << (fails ? "FAILED " : "all passed ") << fails << "\n"; return fails ? 1 : 0;
 }
