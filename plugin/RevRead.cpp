@@ -115,7 +115,8 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.51.0"   // (0.51.0, Rassul 2026-11-29 21:54 CT "2. ok", "3. i already have a stop run line , it can just be modified to include additional detail like the stops used up"): SeqStrip 1.2.0 - the Stop Run line carries what followed the run ("> stops used up 8:06 PM > bids built 8:09 PM > reclaimed 8:12 PM", as much as fits) and stays for the run's 8 candles; the record keeps the fuel lots (F) and the level (SR); the info box (Stops / Trapped / ...) stays for the same 8 candles - it vanished 3 candles after the run (Rassul 21:56 CT "i also see that the read box is missing")
+#define RVS_VERSION "0.52.0"   // (0.52.0, Rassul 2026-11-29 22:02-22:07 CT "did you find a local stop run ?", "what about here ? i see the volume is big too", "go"): PressRead 1.0.15 - a swing low / high nicked by a tick stays live for 3 candles, so the run that follows is found (CL 8:39 PM); the stop-run journals of the 3 sessions before are read too, so stop runs show on earlier sessions when the chart is scrolled back (CL Friday 12:54 PM had no bursts to read - only the current session's journal was loaded)
+// was #define RVS_VERSION "0.51.0"   // (0.51.0, Rassul 2026-11-29 21:54 CT "2. ok", "3. i already have a stop run line , it can just be modified to include additional detail like the stops used up"): SeqStrip 1.2.0 - the Stop Run line carries what followed the run ("> stops used up 8:06 PM > bids built 8:09 PM > reclaimed 8:12 PM", as much as fits) and stays for the run's 8 candles; the record keeps the fuel lots (F) and the level (SR); the info box (Stops / Trapped / ...) stays for the same 8 candles - it vanished 3 candles after the run (Rassul 21:56 CT "i also see that the read box is missing")
 // was #define RVS_VERSION "0.50.3"   // (0.50.3, Rassul 2026-11-29 21:47 CT "is there a signal for stops being used up ?", 21:48 "go"): SeqStrip 1.1.0 - U on the strip (the first push beyond the level after the run on a burst under 0.75x); TurnBox: a 1x+ burst that makes no new low / high reads "absorbed", not "still firing")
 // was #define RVS_VERSION "0.50.2"   // (0.50.2, Rassul 2026-11-29 21:44 CT "1.9 is large isnt it": the strip's HL on a candle WITHOUT a time-of-day normal is judged on the 14-candle yardstick at its own label rule, 1.9x (prd::LABEL_X) - the market's time-of-day cut-off (6E 2.74x) belongs to the time-of-day yardstick only)
 // was #define RVS_VERSION "0.50.1"   // (0.50.1, Rassul 2026-11-29 21:06 CT "can you just make the font smaller": the sequence strip's letters are 8 pt bold, its rows 10 px - the strip is 22 px, was 28)
@@ -172,7 +173,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.51.0");
+    p->setVersion("0.52.0");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
@@ -354,6 +355,7 @@ public:
         prd::LocalTable ltab; long long ltabKey = 0; int ltabN = -1; size_t ltabJ = 0;   // (0.46.0) the local swing runs, rebuilt when a candle closes or the journal grows
         std::map<long long, long long> todD, todB; std::string todSess; int todFiles = 0; long long todLabels = 0, hMarks = 0, todFails = 0; std::map<long long, int> rthSess;   // (0.49.0) the time-of-day normals: delta / book by candle stamp; the RTH session id of a candle
         hbk::Par tune; bool tuneOn = false; long long tuneMs = -100000, tuneSig = -2; std::string tuneWhy = "not read yet"; std::string tuneMkt;   // (0.49.1) the thresholds in force: the compiled values, or the nightly's (LRA-RevReadTune-<MKT>.csv)
+        std::vector<srb::JFile> pastJ; std::string pastFor;   // (0.52.0) the stop-run journals of the 3 sessions before this one (read once per session)
         seq::Store sq; bool sqLoaded = false; std::string sqPath; long long sqBad = 0, sqDrawn = 0, sqFails = 0, sqDecided = 0; std::map<long long, int> hMarkAt;   // (0.50.0) the sequence strip's record + the H marks by candle
         hbk::Store hb; bool hbLoaded = false; std::string hbPath; long long hbBad = 0, hbAdded = 0, hbFails = 0, hbDrawn = 0; size_t hbLines = 0;   // (0.48.0) the Hit back lots per candle (file + this run)
         long long drawn = 0; std::string lastRead; std::string pressRead;   // (0.45.0) the top rows' text as last drawn (the status file)
@@ -1057,13 +1059,27 @@ public:
                     if (ri != S.ser.bars.end() && ri->second.ok) { const off::Rec& r = ri->second.r; c.book = true; c.nb = r.addC[off::BID] - r.pullC[off::BID]; c.na = r.addC[off::ASK] - r.pullC[off::ASK];
                         c.iceB = r.iceTraded[off::BID]; c.iceA = r.iceTraded[off::ASK]; } }
                 auto clockOf = [&](int k) { struct tm t; std::memset(&t, 0, sizeof t); return k >= 0 && k < (int)count && getLocaltime((RTDATE)times[k], &t) ? off::clock12(t.tm_hour, t.tm_min) : std::string(); };
+                // (0.52.0) the journals of the sessions before: the candles of an earlier session have their bursts and runs too
+                if (e.pastFor != e.sr.session) { e.pastFor = e.sr.session; e.pastJ.clear(); int y4 = 0, mo2 = 0, dd2 = 0;
+                    try { const size_t at = e.sr.path.rfind(e.sr.session);
+                        if (!e.sr.session.empty() && at != std::string::npos && std::sscanf(e.sr.session.c_str(), "%d-%d-%d", &y4, &mo2, &dd2) == 3)
+                            for (int back = 1; back <= 7 && e.pastJ.size() < 3; ++back) { struct tm t; std::memset(&t, 0, sizeof t); t.tm_year = y4 - 1900; t.tm_mon = mo2 - 1; t.tm_mday = dd2 - back; t.tm_hour = 12; t.tm_isdst = -1;
+                                if (std::mktime(&t) == (time_t)-1) continue;
+                                char nm[32]; std::snprintf(nm, sizeof nm, "%04d-%02d-%02d", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+                                srb::JFile pj; pj.path = e.sr.path; pj.path.replace(at, e.sr.session.size(), nm);
+                                if (pj.poll() && !pj.J.bars.empty()) e.pastJ.push_back(pj); }
+                    } catch (...) { e.pastJ.clear(); } }
                 std::vector<prd::KeyRun> runs; runs.reserve(e.sr.jf.rall.size());
+                for (const srb::JFile& pj : e.pastJ) for (const srb::RAll& a : pj.rall) { prd::KeyRun r; r.end = a.end; r.lvl = a.lvl; r.px = (double)a.px * S.tick; r.side = a.side; r.x = a.x; r.vol = a.vol; r.ovol = a.ovol; r.reach = (double)a.reach * S.tick; runs.push_back(r); }
                 for (const srb::RAll& a : e.sr.jf.rall) { prd::KeyRun r; r.end = a.end; r.lvl = a.lvl; r.px = (double)a.px * S.tick; r.side = a.side; r.x = a.x; r.vol = a.vol; r.ovol = a.ovol; r.reach = (double)a.reach * S.tick; runs.push_back(r); }
                 const std::map<long long, sr::JBar>& jb = e.sr.jf.J.bars;
-                auto burst = [&](long long end, int side) -> double { const auto it = jb.find(end); return it == jb.end() ? -1.0 : side < 0 ? it->second.xD : it->second.xU; };
+                auto burst = [&](long long end, int side) -> double { const auto it = jb.find(end); if (it != jb.end()) return side < 0 ? it->second.xD : it->second.xU;
+                    for (const srb::JFile& pj : e.pastJ) { const auto i2 = pj.J.bars.find(end); if (i2 != pj.J.bars.end()) return side < 0 ? i2->second.xD : i2->second.xU; }
+                    return -1.0; };
+                const size_t jbN = jb.size() + e.pastJ.size() * 1000003u;   // the local table is rebuilt when either changes
                 // (0.46.0) the local swing-run table: rebuilt only when a candle closes, the window moves or the journal gets new candle lines
                 { const long long lk = lastC >= 0 && lastC < (int)PK.size() ? PK[(size_t)lastC] : 0;
-                  if (lk != e.ltabKey || hist0 != e.ltabN || jb.size() != e.ltabJ || e.ltab.lo.size() != PC.size()) { e.ltab = prd::localTable(PC, PK, burst); e.ltabKey = lk; e.ltabN = hist0; e.ltabJ = jb.size(); } }
+                  if (lk != e.ltabKey || hist0 != e.ltabN || jbN != e.ltabJ || e.ltab.lo.size() != PC.size()) { e.ltab = prd::localTable(PC, PK, burst); e.ltabKey = lk; e.ltabN = hist0; e.ltabJ = jbN; } }
                 if (runs.size() < e.ptagRuns || e.ptags.size() > 6000) e.ptags.clear();   // a new session's journal (or too many): start over
                 e.ptagRuns = runs.size();
                 auto tagOf = [&](int i) -> prd::Tags {   // the SR / A marks of closed candle i; final (cached) once 3+ candles back
