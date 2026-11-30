@@ -20,7 +20,14 @@ int main() {
         for (size_t k = 0; eq && k < S.W.size(); ++k) { if (!same(S.W[k], D.W[k])) eq = false; const swc::Wave& w = S.W[k]; if (w.cob && (w.sw != w.lv || !w.ext)) flags = false; if (!w.sw.empty()) ++sw;
             if (!w.sw.empty() && w.ext && w.dr >= 1.8 - 1e-9) { ++cand; if (!w.cob) flags = false; } }
         C(eq, "scan = true: every wave identical"); C(flags && cand == 81, "the flags rebuild the Cob set: swept + at the extreme + 1.8 = the 81 Cobs"); C(sw > 81, "sweeps under 1.8 are recorded for the grid");
-        for (size_t k = 0; k < D.W.size(); ++k) if (!D.W[k].sw.empty() || D.W[k].ext) { C(false, "the chart engine (scan off) leaves the flags empty"); break; }
+        for (size_t k = 0; k < D.W.size(); ++k) if (!D.W[k].sw.empty() || D.W[k].ext || D.W[k].sl) { C(false, "the chart engine (scan off) leaves the flags empty"); break; }
+        // (1.1.1) the local-sweep flag: the origin is beyond an earlier same-side pivot at most 30 bars back and the pivot bar closed back through it
+        long nl = 0, badl = 0;
+        for (size_t k = 0; k < S.W.size(); ++k) { const swc::Wave& w = S.W[k]; if (!w.sl) continue; ++nl; bool ok = false;
+            for (size_t q = k; q-- > 0;) { const swc::Wave& p = S.W[q]; if (p.dir != w.dir) continue; if (w.s - p.s > swc::LOCAL_BARS) break;
+                if (w.dir > 0 ? (w.origin < p.origin && S.B[(size_t)w.e].c > p.origin) : (w.origin > p.origin && S.B[(size_t)w.e].c < p.origin)) { ok = true; break; } }
+            if (!ok) ++badl; }
+        C(nl > 500 && badl == 0, "every local-sweep flag has its swept pivot within 30 bars and the close back through it");
     }
     {   // a tuned value: 2.2 keeps only the Cobs of 2.2+, and every one of them was a Cob at 1.8
         swc::Engine H; H.cobDr = 2.2; H.setMarket("ES", 0.25, 180); C(H.cobDr == 2.2, "a tuned value survives setMarket / reset"); for (const swc::Bar& b : B) H.addBar(b);

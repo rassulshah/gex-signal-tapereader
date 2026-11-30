@@ -35,10 +35,11 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-11-29, Rassul 18:48-18:50 CT "do you review the stop run and other indicator every night for refinement" / "i'll go with your recommendation"): the two thresholds are engine values (cobDr, lvpDr; his 1.8 / 0.7 are the defaults) so the nightly lra.sweepcob_score can deploy a per-market value that its judge passed (LRA-SweepCobTune-<MKT>.csv, tune() below: strict, inside fixed bands, all or nothing); scan = true (the nightly's scanner only) also records every wave's swept levels and its at-extreme flag; no rule change   // 1.0.5 (Rassul 17:47 CT screenshot "the sweep cob needs to be updated live"): the wave in progress is drawn too - its block from the last pivot to the newest bar with its ratio so far (it grows with the forming bar; no Cob / Lvp tag until the wave completes), and the ZigZag's dashed live leg carries the same ratio. 1.0.4 (Rassul 17:15 CT "why dont other bars have the ratio ?"): every wave's block carries its ratio (the Cob / Lvp / Fail / 1.8+ ones are placed first; one that would sit on another label is still left out). 1.0.3 (Rassul 16:34 CT "the origin of the cob low, its low should be below the high of the lod bar"): a bullish Cob's origin low must be below the HIGH of the bar that holds the session's low so far (session = from 5:00 PM CT, as of the wave's confirming bar); a bearish Cob's origin high above the LOW of the session-high bar. 1.0.2 (16:32-16:33 CT "why do you have +2 or + 3 or +4 ?", his pick "1"): the tag names the first swept level only ("Cob S1"); the full list stays in the status file. 1.0.1 (Rassul 2026-11-29 16:31 CT "remove x"): the pane's ratios read 2.4, not 2.4x (as on his ZigZag)
+static const char* const VERSION = "1.1.1";   // 1.1.1 (2026-11-29, Rassul 20:29 CT on the 6E 8:03 PM low "what about moderate local at 7:51" / "i'll go with your recomendation"): scan only - every wave also says whether its origin swept a LOCAL swing (an earlier same-side ZigZag pivot, unbroken, at most 30 bars before the origin, the pivot bar closed back through it) so the nightly can score Cobs from local sweeps before any is drawn; nothing changes on the chart   // 1.1.0 (2026-11-29, Rassul 18:48-18:50 CT "do you review the stop run and other indicator every night for refinement" / "i'll go with your recommendation"): the two thresholds are engine values (cobDr, lvpDr; his 1.8 / 0.7 are the defaults) so the nightly lra.sweepcob_score can deploy a per-market value that its judge passed (LRA-SweepCobTune-<MKT>.csv, tune() below: strict, inside fixed bands, all or nothing); scan = true (the nightly's scanner only) also records every wave's swept levels and its at-extreme flag; no rule change   // 1.0.5 (Rassul 17:47 CT screenshot "the sweep cob needs to be updated live"): the wave in progress is drawn too - its block from the last pivot to the newest bar with its ratio so far (it grows with the forming bar; no Cob / Lvp tag until the wave completes), and the ZigZag's dashed live leg carries the same ratio. 1.0.4 (Rassul 17:15 CT "why dont other bars have the ratio ?"): every wave's block carries its ratio (the Cob / Lvp / Fail / 1.8+ ones are placed first; one that would sit on another label is still left out). 1.0.3 (Rassul 16:34 CT "the origin of the cob low, its low should be below the high of the lod bar"): a bullish Cob's origin low must be below the HIGH of the bar that holds the session's low so far (session = from 5:00 PM CT, as of the wave's confirming bar); a bearish Cob's origin high above the LOW of the session-high bar. 1.0.2 (16:32-16:33 CT "why do you have +2 or + 3 or +4 ?", his pick "1"): the tag names the first swept level only ("Cob S1"); the full list stays in the status file. 1.0.1 (Rassul 2026-11-29 16:31 CT "remove x"): the pane's ratios read 2.4, not 2.4x (as on his ZigZag)
 static const double COB_DR = 1.8, LVP_DR = 0.7;   // his numbers = the defaults
 static const double COB_DR_MIN = 1.5, COB_DR_MAX = 2.5, LVP_DR_MIN = 0.5, LVP_DR_MAX = 0.9;   // (1.1.0) the bands a tuned value must be inside
 static const int REV_BARS = 3, AVG_N = 20, AVG_MIN = 5, PB_MAX = 3;
+static const int LOCAL_BARS = 30;   // (1.1.1) a local swing at most this many bars before the origin (= PressRead.h localRun)
 static const int MAX_BARS = 6000, KEEP_BARS = 5000;   // the host feeds at most KEEP_BARS; at MAX_BARS it replays the newest KEEP_BARS
 
 struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0, v = 0; };   // t = bar END, local seconds
@@ -47,6 +48,7 @@ struct Wave {
     double size = 0, dr = 0, origin = 0;      // dr 0 = no average yet
     bool cob = false, lvp = false, fail = false; int pbOf = -1;   // pbOf = the Cob wave this one is a pullback of
     std::string lv;                            // the swept levels ("S1/LonLO")
+    bool sl = false;                           // (1.1.1, scan only) the origin swept a local swing and the pivot bar closed back through it
     std::string sw; bool ext = false;          // (1.1.0, scan only) every wave: the levels it swept and whether its origin is at the session extreme
 };
 
@@ -102,6 +104,15 @@ struct Engine {
         if (w.dir > 0) return it->second.loI >= 0 && B[(size_t)w.s].l < B[(size_t)it->second.loI].h;
         return it->second.hiI >= 0 && B[(size_t)w.s].h > B[(size_t)it->second.hiI].l;
     }
+    bool localSweep(const Wave& w) const {   // (1.1.1) the nearest earlier same-side pivot still unbroken when this origin printed
+        bool have = false; double later = 0; const double eps = tick * 0.5;
+        for (size_t k = W.size(); k-- > 0;) { const Wave& q = W[k]; if (q.dir != w.dir) continue;
+            if (w.s - q.s > LOCAL_BARS) break;
+            const bool unbroken = !have || (w.dir > 0 ? q.origin < later - eps : q.origin > later + eps);
+            if (unbroken && (w.dir > 0 ? w.origin < q.origin - eps && B[(size_t)w.e].c > q.origin : w.origin > q.origin + eps && B[(size_t)w.e].c < q.origin)) return true;
+            later = have ? (w.dir > 0 ? std::min(later, q.origin) : std::max(later, q.origin)) : q.origin; have = true; }
+        return false;
+    }
     void done(Wave w) {   // a wave was confirmed: its ratio, the Cob test, then the open pullback looks
         w.size = w.dir > 0 ? B[(size_t)w.e].h - B[(size_t)w.s].l : B[(size_t)w.s].h - B[(size_t)w.e].l;
         w.origin = w.dir > 0 ? B[(size_t)w.s].l : B[(size_t)w.s].h;
@@ -118,7 +129,7 @@ struct Engine {
             if (++k.n >= PB_MAX) { looks.erase(looks.begin() + (long)q); continue; }
             ++q;
         }
-        if (scan) { w.sw = sweptBy(w); w.ext = atExtreme(w); }
+        if (scan) { w.sw = sweptBy(w); w.ext = atExtreme(w); w.sl = localSweep(w); }
         if (w.dr >= cobDr - 1e-9) { const std::string lv = sweptBy(w);
             if (!lv.empty()) { if (atExtreme(w)) { w.lv = lv; w.cob = true; ++cobs_; Look k; k.cob = me; looks.push_back(k); } else ++offExt_; } }
         W.push_back(w);
