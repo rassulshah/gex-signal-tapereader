@@ -114,7 +114,8 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.56.0"   // (0.56.0, Rassul 2026-11-30 12:50-12:53 CT "did you see hit back ?", "i need to know the hitback and how strong the hitback is for both stop runs and swing runs, this must clearly be indicated": SeqMarks 1.2.0 - H / h measured on the run itself with its strength ("H 1.4x"), HL / hl with its strength, the local steps from the break candle)
+#define RVS_VERSION "0.56.1"   // (0.56.1, Rassul 2026-11-30 13:45 CT "make sure the badges are not on top of the zig zag value": the price-chart tags go around the ZigZag values (lsSweepCobZig: under a pivot low, over a pivot high) - their boxes are taken
+// was #define RVS_VERSION "0.56.0"   // (0.56.0, Rassul 2026-11-30 12:50-12:53 CT "did you see hit back ?", "i need to know the hitback and how strong the hitback is for both stop runs and swing runs, this must clearly be indicated": SeqMarks 1.2.0 - H / h measured on the run itself with its strength ("H 1.4x"), HL / hl with its strength, the local steps from the break candle)
 // was #define RVS_VERSION "0.55.1"   // (0.55.1, Rassul 2026-11-30 12:38 CT "check es and nq and tell me if we had a stop run and reverse.. becasue it is not showing a sr": SeqMarks 1.1.1 - bursts of 10x+ (readings taken with no baseline after a restart) no longer count in the typical key-level run; they had pushed it to ~20x, so no real run of the day could pass (NQ 12:30 above ONH, 2.3x, 59 orders)
 // was #define RVS_VERSION "0.55.0"   // (0.55.0, Rassul 2026-11-30 11:40-12:00 CT "use a small case sr", "it is conflicting with breakouts", "the nq has the right look", "ok build ... major key levels with capital letters and minor with lower case") the LOCAL stop-run sequence in lower case - sr / u / h / hl / r - SeqMarks.h 1.1.0: an eligible ZigZag pivot swept on a 1.0x+ burst and closed back within 3 candles (a break that keeps going = a breakout, no letter); the sr is decided at the reclaim candle and drawn on its burst candle
 // was #define RVS_VERSION "0.54.0"   // (0.54.0, Rassul 2026-11-30 09:28-09:31 CT "i like to see the entire process like the SR the HL and when there are no more stops", "also F for fuel", "lets include H and R for reclaims", SR "On the stops candle", "go and make sure you design it right"; StopRun-Sequence-Mockup.html) the stop-run SEQUENCE on the bars - SeqMarks.h 1.0.0: SR on the candle where the stops fired through a key PRICE level, then F / U / H / HL / R on the candles where each happened, at most 2 letters per candle, recorded in RevRead\\sqm-<MKT>-<spb>.txt and drawn from the record (no repaint); the old SR on the reversal candle is not drawn; no local-swing letters
@@ -170,7 +171,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.56.0");
+    p->setVersion("0.56.1");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
@@ -1667,6 +1668,26 @@ public:
                 std::vector<wyi::Want> W2; std::vector<const wyi::M*> WM2; std::vector<std::string> a1, a2, a3;
                 for (size_t k = 0; k < W.size(); ++k) { if (WM[k]->code == 'R' && cobRev.count(W[k].candle)) continue; W2.push_back(W[k]); WM2.push_back(WM[k]); a1.push_back(l1[k]); a2.push_back(l2[k]); a3.push_back(l3[k]); }
                 W.swap(W2); WM.swap(WM2); l1.swap(a1); l2.swap(a2); l3.swap(a3); }
+            try {   // (0.56.1) the ZigZag values of lsSweepCobZig stand right under a pivot low / over a pivot high (4 px off, one text line): taken, so
+                    // no tag is drawn on top of them. The same 3-bar High / Low ZigZag (a leg turns when a candle takes out the 3 before it), from 300
+                    // candles before the view; the live leg's extreme too (it carries the live value).
+                const int z0 = std::max(0, v0 - 300), zN = (int)count - 1 - z0;   // closed candles z0 .. count - 2 = 0 .. zN - 1; zN = the forming one
+                if (zN > 8) {
+                    std::vector<double> zh((size_t)zN + 1), zl((size_t)zN + 1); for (int j = 0; j <= zN; ++j) { zh[(size_t)j] = (double)hi[z0 + j]; zl[(size_t)j] = (double)lo[z0 + j]; }
+                    auto zok = [&](int j) { return j >= 0 && j <= zN && std::isfinite(zh[(size_t)j]) && std::isfinite(zl[(size_t)j]); };
+                    auto zbox = [&](int j, bool high) { const int bar = z0 + j; if (bar < v0 || bar > v1 || !zok(j)) return; PNT p; p.set(bar, 0.0f, kBarCenter);
+                        const int y = (int)getVerticalDrawPosition((float)(high ? zh[(size_t)j] : zl[(size_t)j])); wyi::Box b; b.l = (int)p.h - 18; b.r = (int)p.h + 18;
+                        if (high) { b.b = y - 2; b.t = y - 20; } else { b.t = y + 2; b.b = y + 20; } b.ok = true; taken.push_back(b); };
+                    int d = 0, ext = 0; bool fin = true; for (int j = 0; j <= zN && fin; ++j) fin = zok(j);
+                    if (fin) {   // lsSweepCobZig's own steps (SweepCobLogic.h Engine::add, REV_BARS 3) on the closed candles
+                        for (int j = 1; j < zN; ++j) {
+                            if (j == 1) { d = zh[1] >= zh[0] ? 1 : -1; ext = 0; }
+                            if (d > 0) { if (zh[(size_t)j] > zh[(size_t)ext]) ext = j;
+                                else if (j >= 3 && j != ext) { const double m = std::min(zl[(size_t)j - 1], std::min(zl[(size_t)j - 2], zl[(size_t)j - 3])); if (zl[(size_t)j] < m) { zbox(ext, true); ext = j; d = -1; } } }
+                            else { if (zl[(size_t)j] < zl[(size_t)ext]) ext = j;
+                                else if (j >= 3 && j != ext) { const double m = std::max(zh[(size_t)j - 1], std::max(zh[(size_t)j - 2], zh[(size_t)j - 3])); if (zh[(size_t)j] > m) { zbox(ext, false); ext = j; d = 1; } } } }
+                        if (d != 0) { int e2 = ext; if (d > 0 ? zh[(size_t)zN] > zh[(size_t)e2] : zl[(size_t)zN] < zl[(size_t)e2]) e2 = zN;   // the live leg's extreme (the forming candle too)
+                            zbox(e2, d > 0); } } } } catch (...) {}
             const std::vector<wyi::Box> P = wyi::layout(C, W, (int)pane.top, (int)pane.bottom, xLast, taken);
             double rmTick_ = (double)getProperty(SYM_TICKINCR); if (!std::isfinite(rmTick_) || rmTick_ <= 0 || rmTick_ >= 1000) rmTick_ = 0;   // the only tick source
             for (size_t k = 0; k < W.size(); ++k) { const wyi::Box& g = P[k]; if (!g.ok) continue; const wyi::M& m = *WM[k];
