@@ -51,7 +51,7 @@
 #include <chrono>
 #include <climits>
 
-#define SR_VERSION "1.1.3"
+#define SR_VERSION "1.2.0"
 static const bool SR_DRAW_GRADE = false;   // (1.1.3, Rassul 2026-11-13 10:30 "remove the 3/4, it is too noisy") the grade text is not drawn; the grade is still decided, recorded and scored nightly   // = sr::VERSION = the one setVersion literal
 
 namespace srh {
@@ -400,6 +400,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI);                                    // its own pane, draws itself; no hovers
     p->setExtendedFlags(CALL_CONTINUOUSLY);                              // the order feed keeps coming while no trade prints
     p->setDescription("LRA SR - stop runs (market-by-order feed). Per candle: the strongest one-second burst of small market orders, buyers up (green) and sellers down (red), as a ratio of the local normal; faded below 2.0x, bright with its ratio at 2.0x on a 5-bar high / low. GOLD with its ratio = a stop run through a key / MenthorQ level. 3/4 = the strength grade of a run through a level once a candle closes back over it (big buyers, big bids filled, 1 ATR deep, a candle of selling beyond the level). Arrow = the candle that closes back across that level (red down = short after a high, green up = long after a low). Gray diamond = the side that ran the stops was pulling its own orders on that candle.");
-    p->setVersion("1.1.3");
+    p->setVersion("1.2.0");
     return p;
 }

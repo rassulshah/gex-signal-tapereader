@@ -43,7 +43,7 @@
 #include <unordered_map>
 #include <vector>
 namespace sr {
-static const char* const VERSION = "1.1.3";   // 1.1.3 (2026-11-13): host only - the grade text ("3/4?") is not drawn (no rule change)   // 1.1.2 (2026-11-12): host only - no grey lines across the pane (no rule change); 1.1.1 (2026-11-12, independent review): a pending run keeps its own copy of the level; the fill window is a deque; no gold without a normal; capped order maps; a drawn grade never changes
+static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-11-29, Rassul 18:00 CT on the GC 5:24 PM run through PFH "so fix it you are suppose to have a line about stoprun also in the indicator.. fix it all"): a crossing OUTSIDE regular hours is decided and journalled like any other (it was only tracked, never decided, so an overnight run left no R line); overnight visits are counted on their own (visitsOn) and the level states are re-read at the RTH open from the last overnight price, so regular-hours runs are decided exactly as in 1.1.3; the "too early in RTH" rule applies to RTH runs only   // 1.1.3 (2026-11-13): host only - the grade text ("3/4?") is not drawn (no rule change)   // 1.1.2 (2026-11-12): host only - no grey lines across the pane (no rule change); 1.1.1 (2026-11-12, independent review): a pending run keeps its own copy of the level; the fill window is a deque; no gold without a normal; capped order maps; a drawn grade never changes
 struct Params {
     double burstX = 2.0, sideX = 2.0, concShare = 0.5, penAtr = 1.6, zoneAtr = 0.25, atrTicks = 0;   // atrTicks 0 = the mean range of the session's closed RTH candles so far
     double bigA = 0, bigP = 0, gShare = 0.03, gDeep = 1.0, gHeavy = 1.0;   // (1.1.0) the grade; bigA / bigP 0 = that sign is off
@@ -64,7 +64,7 @@ public:
         std::vector<LS> old; old.swap(lv_);
         for (size_t i = 0; i < L.size(); ++i) { LS s; s.L = L[i]; lv_.push_back(s); }
         merge();
-        for (size_t i = 0; i < lv_.size(); ++i) for (size_t k = 0; k < old.size(); ++k) if (old[k].L.name == lv_[i].L.name && old[k].L.px == lv_[i].L.px) { lv_[i].st = old[k].st; lv_[i].visits = old[k].visits; if (lv_[i].L.side == 0) lv_[i].L.side = old[k].L.side; break; }
+        for (size_t i = 0; i < lv_.size(); ++i) for (size_t k = 0; k < old.size(); ++k) if (old[k].L.name == lv_[i].L.name && old[k].L.px == lv_[i].L.px) { lv_[i].st = old[k].st; lv_[i].visits = old[k].visits; lv_[i].visitsOn = old[k].visitsOn; if (lv_[i].L.side == 0) lv_[i].L.side = old[k].L.side; break; }
     }
     size_t levelCount() const { return lv_.size(); }
     void setNextId(int n) { if (n > nextId_) nextId_ = n; }
@@ -108,14 +108,14 @@ public:
     long long zone() const { const long long z = (long long)std::llround(P.zoneAtr * atr()); return z < P.zoneMin ? P.zoneMin : z; }
 private:
     struct F { long long t, px, sz; int ag; unsigned long long id; };
-    struct LS { Level L; int st = -1; int visits = 0; };            // st -1 unknown, 0 inside, 1 outside (beyond)
+    struct LS { Level L; int st = -1; int visits = 0; int visitsOn = 0; };   // (1.2.0) visitsOn = visits outside regular hours            // st -1 unknown, 0 inside, 1 outside (beyond)
     struct Pend { long long t0; size_t lv; int visit; long long barEnd; int exc; std::string name; long long px; int side; };   // (1.1.1) its own copy of the level: setLevels may rebuild lv_ while it waits
     struct Exc { int key = 0, id = 0, side = 0, bars = 0; std::string lvl; long long px = 0, barEnd = 0, sell = 0, buy = 0, reach = 0; double atr0 = 0, mv0 = 0;
                  std::unordered_map<unsigned long long, long long> pas, agg; };      // one run through a level, until a candle closes back
     std::vector<Exc> exc_; int excKey_ = 1; double watr_ = 0; int nTr_ = 0; long long prevC_ = 0; std::vector<long long> cvol_;
     std::vector<LS> lv_; std::deque<F> win_; std::vector<Pend> pend_;
     std::unordered_map<unsigned long long, long long> ord_[2]; long long vol_[2] = { 0, 0 }; long long sec_ = -1, now_ = 0, last_ = 0; bool haveLast_ = false;
-    int secN_[2] = { 0, 0 }; double sumRng_ = 0; int nRth_ = 0; long long rthHi_ = 0, rthLo_ = 0; bool haveRth_ = false; int nextId_ = 1;
+    int secN_[2] = { 0, 0 }; double sumRng_ = 0; int nRth_ = 0; long long rthHi_ = 0, rthLo_ = 0; bool haveRth_ = false; int nextId_ = 1; bool lastRth_ = true, haveOnPx_ = false; long long onPx_ = 0;
     std::vector<int> pmax_[2];                                        // per closed candle: strongest second (all seconds), for the normal
     void merge() {                                                    // levels within 2 ticks on the same side = one (names joined)
         std::sort(lv_.begin(), lv_.end(), [](const LS& a, const LS& b) { return a.L.side != b.L.side ? a.L.side < b.L.side : a.L.px < b.L.px; });
@@ -163,14 +163,17 @@ private:
         }
     }
     void cross(long long tMs, long long px) {
-        const long long sec = tMs / 1000; if (!inRth(sec)) { for (size_t i = 0; i < lv_.size(); ++i) if (lv_[i].L.side != 0) lv_[i].st = (px - lv_[i].L.px) * lv_[i].L.side >= 1 ? 1 : 0; return; }
+        const long long sec = tMs / 1000; const bool rth = inRth(sec);
+        if (rth && !lastRth_ && haveOnPx_) for (size_t i = 0; i < lv_.size(); ++i) if (lv_[i].L.side != 0) lv_[i].st = (onPx_ - lv_[i].L.px) * lv_[i].L.side >= 1 ? 1 : 0;   // (1.2.0) RTH starts from the last overnight price, as in 1.1.3
+        lastRth_ = rth; if (!rth) { onPx_ = px; haveOnPx_ = true; }
         const long long z = zone();
         for (size_t i = 0; i < lv_.size(); ++i) { LS& s = lv_[i]; if (sec < s.L.fromSec) continue; if (s.L.side == 0) { if (s.L.px == px) continue; s.L.side = s.L.px > px ? 1 : -1; s.st = 0; continue; } const long long rel = (px - s.L.px) * s.L.side;
             if (s.st < 0) { s.st = rel >= 1 ? 1 : 0; continue; }
             if (s.st == 1) { if (rel <= -z) s.st = 0; continue; }
-            if (rel >= 1 && s.visits < P.maxVisits) { s.st = 1; ++s.visits;
+            int& vis = rth ? s.visits : s.visitsOn;   // (1.2.0) overnight visits do not use up the regular-hours visits
+            if (rel >= 1 && vis < P.maxVisits) { s.st = 1; ++vis;
                 Exc e; e.key = excKey_++; e.side = s.L.side; e.px = s.L.px; e.lvl = s.L.name; e.barEnd = bars.back().end; e.atr0 = atr14(); e.mv0 = medVol(); exc_.push_back(e);
-                pend_.push_back(Pend{ tMs, i, s.visits, bars.back().end, e.key, s.L.name, s.L.px, s.L.side }); }
+                pend_.push_back(Pend{ tMs, i, vis, bars.back().end, e.key, s.L.name, s.L.px, s.L.side }); }
         }
     }
     void decide(const Pend& p) {
@@ -211,7 +214,7 @@ private:
         else if (!r.newExt && haveRth_) r.newExt = sd > 0 ? r.ext >= rthHi_ : r.ext <= rthLo_;
         const double a = atr(); r.penAtr = a > 0 ? (double)((r.ext - r.px) * sd) / a : 0; const int back = (int)((b.end - r.barEnd) / spb);
         int why = 0;
-        if (rthOpenSec > 0 && ((((r.barEnd - spb) % 86400) + 86400) % 86400) < rthOpenSec + (long long)P.skipOpenBars * spb) why = 4;   // too early in RTH
+        if (rthOpenSec > 0 && inRth(r.barEnd - spb) && ((((r.barEnd - spb) % 86400) + 86400) % 86400) < rthOpenSec + (long long)P.skipOpenBars * spb) why = 4;   // too early in RTH
         else if (a > 0 && r.penAtr > P.penAtr) why = 1;                                   // too deep
         else if ((b.c - r.px) * sd <= 0) { if (!r.newExt) why = 3; else { r.state = 1; r.revBarEnd = b.end; r.backBars = back; const int own = sd > 0 ? 0 : 1; r.pull = b.can[own] > b.add[own];
             char z[200]; std::snprintf(z, sizeof z, "V|%d|%lld|%s|%lld|%d|%d|%.2f|%d|%lld|%lld", r.id, b.end, r.lvl.c_str(), r.px, r.side, r.backBars, r.penAtr, (int)r.pull, r.ext, b.c); journal.push_back(z); return; } }
