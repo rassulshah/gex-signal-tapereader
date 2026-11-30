@@ -264,6 +264,8 @@ exit /b 0
 REM ---- :one <Name> <lsName> <header...> ---------------------------------------
 :one
 set NAME=%~1
+rem (2026-11-29, Rassul 19:14 CT "for the nightly process to get rid of stuff we dont use") a name listed in tools\gex-retired.txt (written by lra.unused_audit; delete its line to bring it back) is not built
+if exist "%REPO%\tools\gex-retired.txt" ( findstr /x /i /c:"%~1" "%REPO%\tools\gex-retired.txt" >nul 2>&1 && goto :eof )
 set DLL=%~2.dll
 set SRCHASH=
 call :hashof "%PLUG%\%NAME%.cpp"
@@ -423,11 +425,12 @@ REM ---- :status  one file a human (or Claude, over the bridge) can read at a gl
 if defined HOLD ( >> "%STATUS%" echo INSTALL WINDOW: HELD !HOLDWHY! - no plugin installs on weekdays 6:10 AM-3:00 PM CT; new builds install the first time Investor/RT is closed after 3:00 PM ^(weekends any time^) ) else ( >> "%STATUS%" echo INSTALL WINDOW: open !HOLDWHY! - builds install when Investor/RT is closed ^(any day, any time^) )
 if defined SETFAIL ( >> "%STATUS%" echo SETTINGS CONTRACT: FAILED - nothing is built until it passes, see plugin\out\SETTINGS-CONTRACT.txt ) else if exist "%OUT%\settings-contract.ok" ( >> "%STATUS%" echo SETTINGS CONTRACT: passed )
 for %%N in (LimitProfile DeltaProfile HodLod SessionVWAP WavePOC Breakout Breakout1 CobSignal IRTReader ChartView FirstExtreme BookFlow BookFlowBg Context SR StepTrend RevRead RevReadMarks ZzoCombo ZzoComboMarks VolRead RangeRead HtfSR EventCal MorrisRSI EffortRewardPane Turn Bo3h SweepCob SweepCobZig) do (
-  set B=& set I=& set P=
+  set B=& set I=& set P=& set RT=
+  if exist "%REPO%\tools\gex-retired.txt" ( findstr /x /i /c:"%%N" "%REPO%\tools\gex-retired.txt" >nul 2>&1 && set RT=1 )
   if exist "%OUT%\%%N.built" set /p B=<"%OUT%\%%N.built"
   if exist "%OUT%\%%N.installed" set /p I=<"%OUT%\%%N.installed"
   if exist "%OUT%\%%N.pending" set "P=- PENDING, installs when Investor/RT is closed"
   if exist "%OUT%\%%N.held" if defined HOLD set "P=- HELD until 3:00 PM CT (trading hours), do not restart Investor/RT for it"
-  if "!B!"=="" ( >> "%STATUS%" echo %%N: not built yet ) else if "!B!"=="!I!" ( >> "%STATUS%" echo %%N: installed ) else ( >> "%STATUS%" echo %%N: built, not installed !P! )
+  if defined RT ( >> "%STATUS%" echo %%N: retired - on no chart, see tools\gex-retired.txt ) else if "!B!"=="" ( >> "%STATUS%" echo %%N: not built yet ) else if "!B!"=="!I!" ( >> "%STATUS%" echo %%N: installed ) else ( >> "%STATUS%" echo %%N: built, not installed !P! )
 )
 goto :eof

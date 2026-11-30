@@ -1,5 +1,6 @@
 // SweepCobZig.cpp  --  lsSweepCobZig 1.1.0 (2026-11-29, Rassul 16:20 CT "i also need a corresponding zig zag like i am currently using"): the Sweep Cob ZigZag on the
 // PRICE pane - legs in the wave's colour, the distance ratio at every pivot. = SweepCob.cpp + SWC_ZIG.
 // gex-build reads the version from this line:  p->setVersion("1.1.0")
+// (2026-11-29 19:28 CT) reads the nightly's LRA-SweepCobTune-<MKT>.csv like the pane (SweepCob.cpp tuneRead)
 #define SWC_ZIG 1
 #include "SweepCob.cpp"
