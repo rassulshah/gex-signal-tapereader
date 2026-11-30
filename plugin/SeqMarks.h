@@ -2,7 +2,7 @@
 // values like 1.2", "what about filtering the display of stops only for the bars that are penetratign a level to reduce some noise", "ok lets go
 // with your recommendation"): stopVal - the STOPS STRIP's value of a candle. A candle shows the stops' burst of a side (sell stops under a low,
 // buy stops over a high) only while it TRADES BEYOND A BROKEN LEVEL of that side: a key price level a journal run crossed, or an eligible ZigZag
-// pivot first broken, on that candle or up to WINDOW candles before, with no candle having closed back across it in between (the candle that
+// pivot first broken, on that candle or up to STRIP_WIN (5) candles before, with no candle having closed back across it in between (the candle that
 // closes back still counts); and only at STRIP_X (1.0) or more. Everything away from a level is blank.
 // 1.3.0 (2026-11-30, Rassul 14:11-14:12 CT "why wouldn't the bright green be the hitback market ?", "yes .. lets make it simple like
 // that"): BOTH hit backs are read straight off the pane's bars -
@@ -59,8 +59,9 @@
 #include "PressRead.h"
 
 namespace sqm {
-static const char* const VERSION = "1.4.0";
+static const char* const VERSION = "1.4.1";
 static const double STRIP_X = 1.0;     // (1.4.0) the least burst the stops strip prints
+static const int STRIP_WIN = 5;        // (1.4.1, Rassul 2026-11-30 16:38-16:39 CT "isnt 8 candles a lot ?", "lets cap it to 5 candles") the strip follows a broken level for 5 candles after the break (the letters keep WINDOW)
 static const double H_FULL_X = 1.0;    // (1.2.0) the full hit back (HitBack.h rule met on the run)
 static const double H_CAP_X = 9.9;
 static const double TYP_MAX_X = 10.0;   // (1.1.1) a run at or above this is not counted in the typical key-level run
@@ -257,7 +258,7 @@ inline double stopVal(const Src& S, const std::vector<Piv>& PV, int i, int dir, 
     const double bx = S.burst(i, dir);
     if (!(bx >= STRIP_X - 1e-9) || bx >= TYP_MAX_X) return 0.0;
     std::vector<double> L;
-    for (int q = i; q >= first && q >= i - WINDOW; --q) { if (!S.ok(q)) break;
+    for (int q = i; q >= first && q >= i - STRIP_WIN; --q) { if (!S.ok(q)) break;
         L.clear(); S.levels(q, dir, L); localBreaks(S, PV, q, dir, L);
         for (double px : L) { if (!(dir > 0 ? S.l(i) < px : S.h(i) > px)) continue;
             bool back = false; for (int j = q; j < i && !back; ++j) if (dir > 0 ? S.c(j) > px : S.c(j) < px) back = true;
