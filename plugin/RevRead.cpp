@@ -85,6 +85,7 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -114,13 +115,15 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.49.2"   // (0.49.2, Rassul 2026-11-29 18:00 CT "so fix it you are suppose to have a line about stoprun also in the indicator.. fix it all") SRLogic 1.2.0: stop runs outside regular hours are decided and journalled, so the Stop Run line and the SR mark have them overnight; no change in this file   // (0.49.1, Rassul 2026-11-28 20:25 CT "The indicator should be self learning and adapting", 20:29 "Go") the pane reads the nightly's tuned thresholds per market - lsFlexLevels\\LRA-RevReadTune-<MKT>.csv from lra.revread_review (SR mark minimum, H ratio and size, the time-of-day label threshold): strict, banded around the compiled values, all or nothing, re-read on change every 30 s; status line TUNE says which values are in force and why. HitBack.h 1.2.0, PressRead.h 1.0.14. (0.49.0, Rassul 2026-11-28 19:12-20:17 CT "whay are you not checking everything", "isn't thee a minimum threshold . 1.2 is not it", "these bars are huge . why didn't you color them", "Go. Finish up the model so I can restart irt and check the hod lod for multiple markets this week"): ONE YARDSTICK PER HALF, the SEHWAT model's own rules (HitBack.h 1.1.0, per market from the 333-session study). TOP: market (delta) and limit (book) bars vs the NORMAL FOR THAT TIME OF DAY (same clock time +-1 candle on the earlier sessions: delta from the candle store, the book from the earlier sessions' order records; label at the market's threshold ES 2.1 NQ 2.1 CL 2.1 GC 2.8 HG 3.5 NG 2.4 6E 2.7; too little history = the 14-candle height, no label); the SR mark no longer needs a label under it. BOTTOM: the HIT BACK = the defender's big orders since the RTH session's running low / high printed vs the pushing side's, 8 candles; height = min(ratio / 2, lots / the market's size), a line at the rule (2x and ES 1,039 NQ 489 CL 135 GC 88 HG 30 NG 100 6E 133 lots), grey under it, green / red with its ratio and one "H" when met (OrderFlowFeed 1.20.0 Rec.hbLo / hbHi; hb-<MKT>-<spb>.txt lines carry the after-low / after-high lots); (0.48.1, Rassul 2026-11-28 19:35-19:54 CT "stop run reuqires price levels only", "a boderate should be 1 to 1.5x . .5-1 is light", "i need it all implemented"): PressRead.h 1.0.13 - a key-level stop run counts only through a PRICE level (MenthorQ / options levels and the VWAP bands are not), the words Light 0.5-1x / Moderate 1-1.5x of the typical run, the SR mark needs Moderate+ (1.0x); (0.48.0, Rassul 2026-11-28 17:56-18:00 CT "since we already have a market and limit comparison do we need a seperate hitback below", "it can be consdiered 1 indicator. ok.. lets build it", "go"): the pane's lower part = HIT BACK (HitBack.h 1.0.0) - per closed candle one bar = big buys - big sells (the SEHWAT big size: ES 56, NQ 27, CL 50, GC 30, HG 30, NG 50, 6E 123 lots; OrderFlowFeed 1.19.0 Rec.hbC) vs the mean |net| of the 14 candles before (floor = the big size), up from zero, green / red, a ratio at 1.9x+; kept per candle in RevRead\\hb-<MKT>-<spb>.txt (back after a restart; live only, IRT has no order history); the pressure bars and the read are unchanged
+#define RVS_VERSION "0.50.0"   // (0.50.0, Rassul 2026-11-29 20:39 CT "you are not marking the indicator with the labels for stop run and other indications", 20:51 "just on the signal strip in the indicator pane", 20:55 "ok.. build") the SEQUENCE strip (SeqStrip.h 1.0.0): two short rows at the top of the pane with SR (gold) / I reclaim / H / HL / F / E on the candle where each step happened, decided at the close and recorded in RevRead\\seq-<MKT>-<spb>.txt (no repaint); the SR that stood over a ratio label moved to the strip; the H mark is found whether or not the Hit back half is drawn
+// was #define RVS_VERSION "0.49.2"   // (0.49.2, Rassul 2026-11-29 18:00 CT "so fix it you are suppose to have a line about stoprun also in the indicator.. fix it all") SRLogic 1.2.0: stop runs outside regular hours are decided and journalled, so the Stop Run line and the SR mark have them overnight; no change in this file   // (0.49.1, Rassul 2026-11-28 20:25 CT "The indicator should be self learning and adapting", 20:29 "Go") the pane reads the nightly's tuned thresholds per market - lsFlexLevels\\LRA-RevReadTune-<MKT>.csv from lra.revread_review (SR mark minimum, H ratio and size, the time-of-day label threshold): strict, banded around the compiled values, all or nothing, re-read on change every 30 s; status line TUNE says which values are in force and why. HitBack.h 1.2.0, PressRead.h 1.0.14. (0.49.0, Rassul 2026-11-28 19:12-20:17 CT "whay are you not checking everything", "isn't thee a minimum threshold . 1.2 is not it", "these bars are huge . why didn't you color them", "Go. Finish up the model so I can restart irt and check the hod lod for multiple markets this week"): ONE YARDSTICK PER HALF, the SEHWAT model's own rules (HitBack.h 1.1.0, per market from the 333-session study). TOP: market (delta) and limit (book) bars vs the NORMAL FOR THAT TIME OF DAY (same clock time +-1 candle on the earlier sessions: delta from the candle store, the book from the earlier sessions' order records; label at the market's threshold ES 2.1 NQ 2.1 CL 2.1 GC 2.8 HG 3.5 NG 2.4 6E 2.7; too little history = the 14-candle height, no label); the SR mark no longer needs a label under it. BOTTOM: the HIT BACK = the defender's big orders since the RTH session's running low / high printed vs the pushing side's, 8 candles; height = min(ratio / 2, lots / the market's size), a line at the rule (2x and ES 1,039 NQ 489 CL 135 GC 88 HG 30 NG 100 6E 133 lots), grey under it, green / red with its ratio and one "H" when met (OrderFlowFeed 1.20.0 Rec.hbLo / hbHi; hb-<MKT>-<spb>.txt lines carry the after-low / after-high lots); (0.48.1, Rassul 2026-11-28 19:35-19:54 CT "stop run reuqires price levels only", "a boderate should be 1 to 1.5x . .5-1 is light", "i need it all implemented"): PressRead.h 1.0.13 - a key-level stop run counts only through a PRICE level (MenthorQ / options levels and the VWAP bands are not), the words Light 0.5-1x / Moderate 1-1.5x of the typical run, the SR mark needs Moderate+ (1.0x); (0.48.0, Rassul 2026-11-28 17:56-18:00 CT "since we already have a market and limit comparison do we need a seperate hitback below", "it can be consdiered 1 indicator. ok.. lets build it", "go"): the pane's lower part = HIT BACK (HitBack.h 1.0.0) - per closed candle one bar = big buys - big sells (the SEHWAT big size: ES 56, NQ 27, CL 50, GC 30, HG 30, NG 50, 6E 123 lots; OrderFlowFeed 1.19.0 Rec.hbC) vs the mean |net| of the 14 candles before (floor = the big size), up from zero, green / red, a ratio at 1.9x+; kept per candle in RevRead\\hb-<MKT>-<spb>.txt (back after a restart; live only, IRT has no order history); the pressure bars and the read are unchanged
 // was #define RVS_VERSION "0.47.0"   // (0.47.0, Rassul 2026-11-27 23:11-23:25 CT: the info box = Stops (used up?) / Trapped (fuel) / the winning side (defense) / the losing side - TurnBox.h 1.0.0; the gold rows and the old buy / sell read removed)
 // was #define RVS_VERSION "0.46.5"   // (0.46.5, Rassul 22:51 CT "i don't have the 9:09 signal": SR back to Moderate+ runs - PressRead 1.0.12)
 // was #define RVS_VERSION "0.46.4"   // (0.46.4, Rassul 22:49 CT "yes go": the SR mark needs a Strong+ stop run (1.5x+ its typical) - PressRead 1.0.11)
 // was #define RVS_VERSION "0.46.3"   // (0.46.3, Rassul 22:22 CT: SR only on a reversal candle off a pivot that ended a move - PressRead 1.0.7)
 // was #define RVS_VERSION "0.46.2"   // (0.46.2, Rassul 22:19 CT "didn't you find a stop run between 10 and 10:30?": when two ratio labels touch, the one carrying SR stays)
 // was #define RVS_VERSION "0.46.1"   // (0.46.1, Rassul 2026-11-27 22:18 CT "get rid of the A, its making things messy": A not drawn (still computed); 12 px kept over the labels for SR)
+static const bool RV_SEQ_STRIP = true;    // (0.50.0) the sequence strip at the top of the pane (SeqStrip.h)
 static const bool RV_DRAW_A = false;
 static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's four lines (the gold rows and the old buy / sell read are not drawn)   // (0.46.1) the A (absorption) marks over the bars - off (Rassul 22:18 CT)
 // was #define RVS_VERSION "0.46.0"   // (0.46.0, Rassul 2026-11-27 21:39-22:03 CT: SR only on the first bar since the pivot whose low is below the pivot candle high (PressRead 1.0.6); "add an SR on top of the ratio" (a reclaimed stop run of lows over green ratios / highs over red), "add an A for absorbtion signals on bars", stop runs measured vs their own kind ("1.1x typical", Moderate+, local 2+ ticks) - PressRead 1.0.5)
@@ -165,7 +168,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.49.2");
+    p->setVersion("0.50.0");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
@@ -306,6 +309,7 @@ struct PocStore {
 #include "SRBack.h"            // (0.8.0) lsSR in the background: same rules, same journal, nothing drawn
 #include "TurnBox.h"           // (0.47.0) the info box: Stops / Trapped / winning side / losing side (SDK-free, tests_box)
 #include "PressRead.h"         // (0.45.0) the pressure bars + the cause => effect read + the stop-run context
+#include "SeqStrip.h"          // (0.50.0) the sequence strip: SR / I / H / HL / F / E, its layout and record (SDK-free, tests_seq)
 #include "HitBack.h"           // (0.48.0) the Hit back half: net big orders vs normal (SDK-free, tests_hitback)
 namespace rvs {
 struct PaneLogic {   // the MboPane contract (the base's own bars / records are not drawn by this pane)
@@ -346,6 +350,7 @@ public:
         prd::LocalTable ltab; long long ltabKey = 0; int ltabN = -1; size_t ltabJ = 0;   // (0.46.0) the local swing runs, rebuilt when a candle closes or the journal grows
         std::map<long long, long long> todD, todB; std::string todSess; int todFiles = 0; long long todLabels = 0, hMarks = 0, todFails = 0; std::map<long long, int> rthSess;   // (0.49.0) the time-of-day normals: delta / book by candle stamp; the RTH session id of a candle
         hbk::Par tune; bool tuneOn = false; long long tuneMs = -100000, tuneSig = -2; std::string tuneWhy = "not read yet"; std::string tuneMkt;   // (0.49.1) the thresholds in force: the compiled values, or the nightly's (LRA-RevReadTune-<MKT>.csv)
+        seq::Store sq; bool sqLoaded = false; std::string sqPath; long long sqBad = 0, sqDrawn = 0, sqFails = 0, sqDecided = 0; std::map<long long, int> hMarkAt;   // (0.50.0) the sequence strip's record + the H marks by candle
         hbk::Store hb; bool hbLoaded = false; std::string hbPath; long long hbBad = 0, hbAdded = 0, hbFails = 0, hbDrawn = 0; size_t hbLines = 0;   // (0.48.0) the Hit back lots per candle (file + this run)
         long long drawn = 0; std::string lastRead; std::string pressRead;   // (0.45.0) the top rows' text as last drawn (the status file)
         long long wySig = -1; wyr::Out wy; int wyBars = 0;
@@ -542,6 +547,7 @@ public:
           << ",pullback " << (e->pvDir > 0 ? "long" : e->pvDir < 0 ? "short" : "none") << ",pivot candle " << e->pvTp << ",trend " << e->trendNow << ",Rev facts " << e->revF.size() << ",live " << (e->haveLive ? e->live.n : -1)
           << "\nREV_READ_READ," << e->lastRead << ",draws " << e->drawn
           << "\nPRESS_READ," << prd::VERSION << "," << e->pressRead << ",stop-run lines " << e->sr.jf.rall.size()
+          << "\nSEQ_STRIP," << seq::VERSION << ",candles with letters " << e->sq.m.size() << ",decided up to " << e->sq.water << ",decided this run " << e->sqDecided << ",letters drawn " << e->sqDrawn << ",bad lines " << e->sqBad << ",write fails " << e->sqFails
           << "\nHIT_BACK," << hbk::VERSION << ",big size " << off::hbLotFor(e->mkt) << ",candles " << e->hb.size() << ",added " << e->hbAdded << ",file lines " << e->hbLines << ",bad lines " << e->hbBad << ",write fails " << e->hbFails << ",bars drawn " << e->hbDrawn << ",H marks " << e->hMarks
           << "\nTIME_OF_DAY,delta candles " << e->todD.size() << ",book candles " << e->todB.size() << " from " << e->todFiles << " earlier sessions (" << e->todSess << "),labels " << e->todLabels << ",load faults " << e->todFails
           << "\nTUNE," << (e->tuneOn ? "nightly file" : "compiled values") << " (" << e->tuneWhy << "),SR_MIN " << e->tune.srMin << ",H_RATIO " << e->tune.hRatio << ",H_LOTS " << e->tune.hLots << ",TOD_X " << e->tune.tod;
@@ -1059,7 +1065,8 @@ public:
                 auto tagOf = [&](int i) -> prd::Tags {   // the SR / A marks of closed candle i; final (cached) once 3+ candles back
                     const long long k = PK[(size_t)i]; const auto it = e.ptags.find(k); if (it != e.ptags.end()) return it->second;
                     const prd::Tags g = prd::tags(PC, PK, i, runs, e.ltab, clockOf, S.tick, e.tune.ok() ? e.tune.srMin : prd::SR_MIN_REL); if (i <= lastC - 3) e.ptags[k] = g; return g; };
-                const int rowY0 = (int)pane.top + 2, rowH2 = 15, bTop = rowY0 + 2 * rowH2 + 12 + 12, bAll = (int)pane.bottom - 2;
+                const int sqRow = 13, sqTop = (int)pane.top + 1, sqH = RV_SEQ_STRIP ? 2 * sqRow + 2 : 0;   // (0.50.0) the sequence strip: two rows of 10 pt
+                const int rowY0 = (int)pane.top + 2 + sqH, rowH2 = 15, bTop = rowY0 + 2 * rowH2 + 12 + (RV_SEQ_STRIP ? 0 : 12), bAll = (int)pane.bottom - 2;
                 const int hbH = bAll - bTop >= 90 ? (int)((bAll - bTop) * 0.36) : 0;   // (0.48.0) the Hit back part: the lower 36% when the pane is 90+ px under the read rows
                 const int bBot = bAll - (hbH > 0 ? hbH + 6 : 0), bH = bBot - bTop;   // (0.46.0) bTop +24 px: room over the labels for the A / SR marks
                 int limTop = (int)pane.right - 6; if (v1 >= (int)count - 1) { PNT q; q.set((int)count - 1, 0.0f, kBarCenter); limTop = std::min(limTop, (int)q.h + (int)bw); }
@@ -1083,10 +1090,10 @@ public:
                         for (int k = 0; k < 2; ++k) { const double rx = k == 0 ? bp.agg : bp.pas; if (!tod[k] || rx < todThr) continue; ++nLab;
                             char t[16]; std::snprintf(t, sizeof t, "%.1fx", std::min(99.9, rx)); const int tw2 = (int)getTextWidth(t, -1);
                             const int cx = k == 0 ? x - wb / 2 : x + 1 + wb / 2, top = std::max(bTop - 13, bBot - (k == 0 ? hA : hP) - 13);
-                            PL L; L.l = cx - tw2 / 2; L.r = L.l + tw2 + 1; L.t = top; L.x = rx; L.side = k == 0 ? bp.aSide : bp.pSide; L.sr = L.side >= 0 ? tg.srUp : tg.srDn; if (L.sr) srLab = true;
+                            PL L; L.l = cx - tw2 / 2; L.r = L.l + tw2 + 1; L.t = top; L.x = rx; L.side = k == 0 ? bp.aSide : bp.pSide; L.sr = !RV_SEQ_STRIP && (L.side >= 0 ? tg.srUp : tg.srDn); if (L.sr) srLab = true;
                             if (!labs.empty()) { PL& q = labs.back(); if (L.l < q.r + 2 && L.t < q.t + 12 && q.t < L.t + 12) { if ((L.sr && !q.sr) || (L.sr == q.sr && L.x > q.x)) q = L; continue; } }   // (0.46.2) a label with SR wins a collision
                             labs.push_back(L); }
-                        if ((tg.srUp || tg.srDn) && !srLab) {   // (0.49.0) the SR mark stands on its own when no ratio label carries it (x < 0 = no number)
+                        if (!RV_SEQ_STRIP && (tg.srUp || tg.srDn) && !srLab) {   // (0.49.0) the SR mark stands on its own when no ratio label carries it (x < 0 = no number)
                             const int w2 = (int)getTextWidth("SR", -1); PL L; L.l = x - w2 / 2; L.r = L.l + w2 + 1; L.t = std::max(bTop - 13, bBot - std::max(hA, hP) - 1); L.x = -1.0; L.side = tg.srUp ? 1 : -1; L.sr = true;
                             if (!labs.empty()) { PL& q = labs.back(); if (L.l < q.r + 2 && L.t < q.t + 12 && q.t < L.t + 12) { if (!q.sr) q = L; continue; } }
                             labs.push_back(L); }
@@ -1105,9 +1112,9 @@ public:
                 }
                 // (0.48.0) HIT BACK: one bar per closed candle = big buys - big sells (Rec.hbC live, else RevRead\hb-<MKT>-<spb>.txt) vs the mean |net| of
                 // the 14 counted candles before (floor = the big size); up from zero, green = big buyers bigger, red = big sellers; a ratio at 1.9x+.
-                if (hbH > 0) {
-                    const int hTop = bBot + 6, hBot = bAll, hH = hBot - hTop - 13;   // 13 px over the tallest bar for its label
-                    off::fillFlat(this, (int)pane.left, bBot + 2, std::max((int)pane.left + 1, limTop), bBot + 3, rvh::C_BAR_FLAT);   // a thin divider between the two parts
+                {   const bool hbDraw = hbH > 0;   // (0.50.0) the H rule runs either way (the sequence strip shows its mark); the half itself only with room
+                    const int hTop = bBot + 6, hBot = bAll, hH = hbDraw ? hBot - hTop - 13 : 0;   // 13 px over the tallest bar for its label
+                    if (hbDraw) off::fillFlat(this, (int)pane.left, bBot + 2, std::max((int)pane.left + 1, limTop), bBot + 3, rvh::C_BAR_FLAT);   // a thin divider between the two parts
                     // (0.49.0) the model's H rule (HitBack.h hitBack): from the candle of the RTH session's running low / high, the defender's big orders
                     // since that low / high printed vs the pushing side's, 8 candles; height = min(ratio / 2, lots / the market's size); a thin line at
                     // the rule; grey under it; green (buyers at the low) / red (sellers at the high) with the ratio when met, "H" on the first such candle
@@ -1115,7 +1122,7 @@ public:
                     // the candles needed: one whole RTH session before the first visible candle (so the running low / high of every drawn candle is the
                     // session's own, wherever the chart is scrolled) up to the last visible closed candle - bounded work per draw
                     const int hbBack = (rthC - rthO) * 60 / std::max(1, (int)S.spb) + 2, hb0 = std::max(hist0, std::max(v0, hist0) - hbBack), hb1 = std::min(lastC, v1);
-                    if (hH > 8 && hp.ok() && rthOk && hb1 >= hb0) {
+                    if (hp.ok() && rthOk && hb1 >= hb0) { const bool hbShow = hbDraw && hH > 8;
                         std::vector<hbk::Cx> HC((size_t)(hb1 + 1 - hb0));
                         if (e.rthSess.size() > 12000) e.rthSess.clear();
                         for (int i = hb0; i <= hb1; ++i) { hbk::Cx& c = HC[(size_t)(i - hb0)]; const rvs::Poc* p = pocAt(i); if (!p || p->hi <= 0 || p->lo <= 0) continue;
@@ -1131,11 +1138,14 @@ public:
                             else { const auto hi2 = e.hb.find(k); if (hi2 != e.hb.end()) { c.v = hi2->second; c.ord = true; } } }
                         const std::vector<hbk::HPair> HB = hbk::hitBack(HC, hp);
                         const int wh = std::max(1, (int)std::lround(bw * 0.36)), yRule = hBot - std::max(1, (int)std::lround((double)hH / hbk::H_FULL)); int lastR = INT_MIN; long long nDrawn = 0, nMark = 0;
-                        off::fillFlat(this, (int)pane.left, yRule, std::max((int)pane.left + 1, limTop), yRule + 1, rvh::C_BAR_FLAT);   // the rule: a bar that reaches it is a hit back
+                        if (hbShow) off::fillFlat(this, (int)pane.left, yRule, std::max((int)pane.left + 1, limTop), yRule + 1, rvh::C_BAR_FLAT);   // the rule: a bar that reaches it is a hit back
                         FONT f10h = f10; f10h.style = BOLD;
                         for (int i = std::max(v0, hb0); i <= hb1; ++i) { const hbk::HPair& q = HB[(size_t)(i - hb0)]; if (!q.lo.on && !q.hi.on) continue;
                             PNT pt; pt.set(i, 0.0f, kBarCenter); const int x = (int)pt.h; const bool both = q.lo.on && q.hi.on;
-                            for (int w2 = 0; w2 < 2; ++w2) { const hbk::HBar& b = w2 == 0 ? q.lo : q.hi; if (!b.on || (b.def <= 0 && b.push <= 0)) continue; ++nDrawn;
+                            for (int w2 = 0; w2 < 2; ++w2) { const hbk::HBar& b = w2 == 0 ? q.lo : q.hi; if (!b.on || (b.def <= 0 && b.push <= 0)) continue;
+                                if (b.met && b.mark) { if (e.hMarkAt.size() > 4000) e.hMarkAt.clear(); e.hMarkAt[(long long)times[i]] = w2 == 0 ? 1 : -1; }
+                                if (!hbShow) continue;
+                                ++nDrawn;
                                 const int h = std::min(hH, std::max(1, (int)std::lround(std::min(b.score, hbk::H_FULL) / hbk::H_FULL * hH)));
                                 const COLOR c = b.met ? (w2 == 0 ? rvh::C_GREEN : rvh::C_RED) : rvh::C_BAR_FLAT;
                                 const int x0 = both ? (w2 == 0 ? x - wh : x + 1) : x - wh, x1 = both ? (w2 == 0 ? x : x + 1 + wh) : x + wh;
@@ -1147,6 +1157,57 @@ public:
                         e.hbDrawn = nDrawn; e.hMarks = nMark;
                     }
                 }
+                // (0.50.0) THE SEQUENCE STRIP (SeqStrip.h): every closed candle is decided once (a candle whose journal line has not arrived waits one
+                // candle), recorded in RevRead\seq-<MKT>-<spb>.txt and drawn from the record - two rows over the read lines, a dark gray band
+                if (RV_SEQ_STRIP) { try {
+                    const std::string flexQ = rvh::flexDir(), mkQ = rvh::marketOf(S.market);
+                    if (!flexQ.empty() && !mkQ.empty() && S.spb > 0 && lastC >= 0) {
+                        const std::string qPath = rvh::recDir(flexQ) + "\\seq-" + mkQ + "-" + std::to_string((long long)S.spb) + ".txt";
+                        if (!e.sqLoaded || qPath != e.sqPath) { e.sq = seq::Store(); e.sqPath = qPath; e.sqLoaded = true; e.sqBad = 0;
+                            std::vector<std::string> L; if (rvh::readLines(qPath, L, 2 * 1024 * 1024)) { std::string t; for (const std::string& l : L) { t += l; t += '\n'; } e.sq = seq::load(t, &e.sqBad); } }
+                        const double sqMin = e.tune.ok() ? e.tune.srMin : prd::SR_MIN_REL;
+                        const hbk::Par sqP = e.tune.ok() ? e.tune : hbk::parFor(mkQ); const double sqThr = sqP.ok() ? sqP.tod : prd::LABEL_X;
+                        struct SeqSrc { std::function<bool(int)> ok; std::function<double(int)> c, l, h; std::function<seq::Run(int, int)> run; std::function<bool(int, int)> hl, hb, e; std::function<bool(int, int, int)> fuel; } SS;
+                        SS.ok = [&](int k) { return k >= hist0 && k <= lastC && PC[(size_t)k].ok; };
+                        SS.c = [&](int k) { return PC[(size_t)k].c; }; SS.l = [&](int k) { return PC[(size_t)k].l; }; SS.h = [&](int k) { return PC[(size_t)k].h; };
+                        SS.run = [&](int k, int dir) { seq::Run r; const prd::Ctx x = prd::context(PC, PK, k, runs, e.ltab, clockOf, dir, S.tick); if (x.ok && x.k == k && x.rel >= sqMin - 1e-9) { r.ok = true; r.px = x.px; } return r; };
+                        SS.hl = [&](int k, int dir) { const prd::Cdl& pc = PC[(size_t)k]; if (!pc.book) return false; double pas = 0; int ps = pc.nb - pc.na >= 0 ? 1 : -1;
+                            const double nP = hbk::todNormal(e.todB, (long long)times[k], (int)S.spb);
+                            if (nP > 0) pas = (double)std::llabs(pc.nb - pc.na) / nP; else { const prd::BarPair bp = prd::bars(PC, k); pas = bp.pas; ps = bp.pSide; }
+                            return ps == dir && pas >= sqThr - 1e-9; };
+                        SS.hb = [&](int k, int dir) { const auto it = e.hMarkAt.find((long long)times[k]); return it != e.hMarkAt.end() && it->second == dir; };
+                        SS.e = [&](int k, int dir) { const auto it = e.wy.marks.find((long long)times[k]); if (it == e.wy.marks.end()) return false; for (const wyr::Mark& m : it->second) if (m.k == 'E' && m.dir == dir) return true; return false; };
+                        SS.fuel = [&](int k0, int k, int dir) { const seq::Run r = SS.run(k0, dir); if (!r.ok) return false; const int sd = dir > 0 ? -1 : 1; const long long lvT = (long long)std::llround(r.px / S.tick);
+                            long long tl = 0; double tpx = 0;
+                            for (int j = k0; j <= k; ++j) { const auto it = e.vrows.find((long long)times[j]); if (it == e.vrows.end()) continue;
+                                for (const rvs::VRow& v : it->second) { if (sd < 0 ? v.tick >= lvT : v.tick <= lvT) continue; const long long side = sd < 0 ? (v.vol - v.dlt) / 2 : (v.vol + v.dlt) / 2; if (side <= 0) continue; tl += side; tpx += (double)side * (double)v.tick * S.tick; } }
+                            double sN = 0; int nN = 0; for (int j = k0 - 1; j >= hist0 && j >= k0 - 40 && nN < prd::NORM_N; --j) if (PC[(size_t)j].ok) { sN += (double)(dir > 0 ? PC[(size_t)j].sell : PC[(size_t)j].buy); ++nN; }
+                            return nN >= 5 && seq::bigFuel(tl, tpx, sN / nN, PC[(size_t)k].c, dir); };
+                        bool chg = false; const int first = hist0 + 45;
+                        if (!jb.empty() && lastC >= first && (long long)times[lastC] > e.sq.water) {
+                            int from = lastC; while (from - 1 >= first && (long long)times[from - 1] > e.sq.water) --from;
+                            for (int i = from; i <= lastC; ++i) { const long long k = (long long)times[i]; if (k <= e.sq.water) continue;
+                                if (i == lastC && jb.find(PK[(size_t)i]) == jb.end()) break;   // its journal line is not in yet: decided with the next candle
+                                if (seq::decide(e.sq, k, seq::marks(SS, i, hist0))) { chg = true; ++e.sqDecided; } } }
+                        if (chg) { const std::string tmp = qPath + ".tmp"; bool ok = false; { std::ofstream f(tmp.c_str(), std::ios::binary | std::ios::trunc); if (f) { f << seq::dump(e.sq); f.flush(); ok = f.good(); } }
+#if defined(_WIN32)
+                            if (ok && !::MoveFileExA(tmp.c_str(), qPath.c_str(), MOVEFILE_REPLACE_EXISTING)) { std::remove(tmp.c_str()); ok = false; }
+#else
+                            if (ok && std::rename(tmp.c_str(), qPath.c_str()) != 0) { std::remove(tmp.c_str()); ok = false; }
+#endif
+                            if (!ok) ++e.sqFails; }
+                        // the band (from the pane's left edge to the last candle) and the letters, from the record only
+                        off::fillFlat(this, (int)pane.left, sqTop, std::max((int)pane.left + 1, limTop), sqTop + sqH - 1, rvh::C_STRIP);
+                        setFont(f10b); std::vector<seq::Item> items;
+                        for (int i = std::max(v0, hist0); i <= v1 && i <= lastC; ++i) { const auto it = e.sq.m.find((long long)times[i]); if (it == e.sq.m.end()) continue;
+                            PNT pt; pt.set(i, 0.0f, kBarCenter);
+                            for (const seq::Mark& m : it->second) { seq::Item q; q.key = it->first; q.x = (int)pt.h; q.w = (int)getTextWidth(seq::name(m.code), -1) + 1; q.m = m; items.push_back(q); } }
+                        long long nq = 0;
+                        for (const seq::Placed& q : seq::layout(items)) { const char* t = seq::name(q.m.code); const int w2 = (int)getTextWidth(t, -1) + 1, yq = sqTop + 1 + q.row * sqRow;
+                            if (q.l < (int)pane.left + 1 || q.l + w2 > limTop) continue;
+                            setTextColor(q.m.code == seq::SR ? rvh::C_LEVEL : q.m.dir > 0 ? rvh::C_GREEN : rvh::C_RED); RCT r; r.set(rvh::coord(q.l), rvh::coord(yq), rvh::coord(q.l + w2), rvh::coord(yq + 12)); r.drawText(t, false, false); ++nq; }
+                        e.sqDrawn = nq; setFont(f10);
+                    } } catch (...) {} }
                 tbBox = tbx::Box();   // (0.47.0) no read candle = no box
                 if (cbBar >= 1 && cbBar <= lastC) {
                     const prd::Metrics pm = prd::metrics(PC, cbBar); const prd::Read pr = prd::read(pm); prRows.clear();   // (0.47.0) the gold rows are gone (Rassul 23:25 "dont need them")
