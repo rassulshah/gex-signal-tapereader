@@ -40,7 +40,9 @@ int main(int argc, char** argv) {
         if (std::getenv("STRIP")) { Src F{ &s, s.n - 1 }; const std::vector<sqm::Piv> PV = sqm::pivots(F, 0, s.n - 1);   // the stops strip + its no-repaint check (the series cut at i gives the same value)
             for (int i = 0; i < s.n; ++i) { const double a = sqm::stopVal(F, PV, i, 1, 0), b = sqm::stopVal(F, PV, i, -1, 0); Src C{ &s, i }; const std::vector<sqm::Piv> PC = sqm::pivots(C, 0, i);
                 if (a != sqm::stopVal(C, PC, i, 1, 0) || b != sqm::stopVal(C, PC, i, -1, 0)) { std::cout << "REPAINT " << s.key[(size_t)i] << "\n"; return 2; }
-                if (a > 0 || b > 0) std::cout << s.key[(size_t)i] << " " << (a >= b ? "sell " : "buy ") << (a >= b ? a : b) << "\n"; } }
+                const bool ua = sqm::stopUsedFirst(F, PV, i, 1, 0), ub = sqm::stopUsedFirst(F, PV, i, -1, 0); if (ua != sqm::stopUsedFirst(C, PC, i, 1, 0) || ub != sqm::stopUsedFirst(C, PC, i, -1, 0)) { std::cout << "REPAINT U " << s.key[(size_t)i] << "\n"; return 2; }
+                if (a > 0 || b > 0) std::cout << s.key[(size_t)i] << " " << (a >= b ? "sell " : "buy ") << (a >= b ? a : b) << "\n";
+                else if (ua || ub) std::cout << s.key[(size_t)i] << " " << (ua ? "sell " : "buy ") << "U\n"; } }
         return 0;
     }
     // 1. the sequence: SR on the run candle, U on the next quiet push, HL + R on the reclaim candle, nothing twice
@@ -107,6 +109,7 @@ int main(int argc, char** argv) {
       s.runs.push_back(kr(2080, "PDL", 100.0, -1, 3.0)); s.runs.push_back(kr(2080, "VWAP+1", 104.0, 1, 3.0));
       std::string o; Src S{ &s, s.n - 1 }; const std::vector<sqm::Piv> PV = sqm::pivots(S, 0, s.n - 1);
       for (int i = 0; i < s.n; ++i) { char b[32]; std::snprintf(b, sizeof b, "%.1f/%.1f ", sqm::stopVal(S, PV, i, 1, 0), sqm::stopVal(S, PV, i, -1, 0)); o += b; }
-      eq(o, "0.0/0.0 0.0/0.0 0.0/0.0 0.0/0.0 0.0/0.0 0.0/0.0 3.0/0.0 0.0/0.0 1.3/0.0 0.0/0.0 0.0/0.0 ", "strip: the break candle, blank under 1.0, the reclaim candle, nothing after the close back, no VWAP level"); }
+      eq(o, "0.0/0.0 0.0/0.0 0.0/0.0 0.0/0.0 0.0/0.0 0.0/0.0 3.0/0.0 0.0/0.0 1.3/0.0 1.4/0.0 1.5/0.0 ", "strip: the break candle, blank under 1.0, then every candle under the level inside 5 candles, no VWAP level");
+      std::string u; for (int i = 0; i < s.n; ++i) u += sqm::stopUsed(S, PV, i, 1, 0) || sqm::stopUsed(S, PV, i, -1, 0) ? "U" : "."; eq(u, ".......U...", "strip U: under the level after the stops fired, on a burst under 0.75"); }
     std::cout << (fails ? "FAILED " : "all passed ") << fails << "\n"; return fails ? 1 : 0;
 }

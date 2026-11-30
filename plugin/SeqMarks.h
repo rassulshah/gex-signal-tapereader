@@ -2,8 +2,7 @@
 // values like 1.2", "what about filtering the display of stops only for the bars that are penetratign a level to reduce some noise", "ok lets go
 // with your recommendation"): stopVal - the STOPS STRIP's value of a candle. A candle shows the stops' burst of a side (sell stops under a low,
 // buy stops over a high) only while it TRADES BEYOND A BROKEN LEVEL of that side: a key price level a journal run crossed, or an eligible ZigZag
-// pivot first broken, on that candle or up to STRIP_WIN (5) candles before, with no candle having closed back across it in between (the candle that
-// closes back still counts); and only at STRIP_X (1.0) or more. Everything away from a level is blank.
+// pivot first broken, on that candle or up to STRIP_WIN (5) candles before; and only at STRIP_X (1.0) or more. Everything away from a level is blank.
 // 1.3.0 (2026-11-30, Rassul 14:11-14:12 CT "why wouldn't the bright green be the hitback market ?", "yes .. lets make it simple like
 // that"): BOTH hit backs are read straight off the pane's bars -
 //   H / h   the BRIGHT bar (the candle's market delta x the normal for that time of day) on the defender's side at the host's threshold (1.9x)
@@ -59,7 +58,7 @@
 #include "PressRead.h"
 
 namespace sqm {
-static const char* const VERSION = "1.4.1";
+static const char* const VERSION = "1.4.2";
 static const double STRIP_X = 1.0;     // (1.4.0) the least burst the stops strip prints
 static const int STRIP_WIN = 5;        // (1.4.1, Rassul 2026-11-30 16:38-16:39 CT "isnt 8 candles a lot ?", "lets cap it to 5 candles") the strip follows a broken level for 5 candles after the break (the letters keep WINDOW)
 static const double H_FULL_X = 1.0;    // (1.2.0) the full hit back (HitBack.h rule met on the run)
@@ -260,11 +259,29 @@ inline double stopVal(const Src& S, const std::vector<Piv>& PV, int i, int dir, 
     std::vector<double> L;
     for (int q = i; q >= first && q >= i - STRIP_WIN; --q) { if (!S.ok(q)) break;
         L.clear(); S.levels(q, dir, L); localBreaks(S, PV, q, dir, L);
-        for (double px : L) { if (!(dir > 0 ? S.l(i) < px : S.h(i) > px)) continue;
-            bool back = false; for (int j = q; j < i && !back; ++j) if (dir > 0 ? S.c(j) > px : S.c(j) < px) back = true;
-            if (!back) return bx; } }
+        for (double px : L) if (dir > 0 ? S.l(i) < px : S.h(i) > px) return bx; }   // (1.4.2) a close back no longer ends it: a level lost again trades through the same stops (ES 2026-11-30 7:30 reclaimed, 7:36 lost)
     return 0.0;
 }
+// (1.4.2, Rassul 2026-11-30 16:41-16:42 CT "used up will be identified with a blank ... so then put a a U in the strip right ?") the strip's U:
+// candle i still trades beyond a level broken up to STRIP_WIN candles BEFORE it, the stops of that side FIRED on
+// an earlier candle of the break (a strip value, STRIP_X+) and candle i's own burst is under USED_X (0.75, the U letter's rule).
+template <class Src>
+inline bool stopUsed(const Src& S, const std::vector<Piv>& PV, int i, int dir, int first) {
+    if (i < first || !S.ok(i)) return false;
+    const double bx = S.burst(i, dir);
+    if (!(bx >= 0 && bx < USED_X)) return false;
+    std::vector<double> L;
+    for (int q = i - 1; q >= first && q >= i - STRIP_WIN; --q) { if (!S.ok(q)) break;
+        L.clear(); S.levels(q, dir, L); localBreaks(S, PV, q, dir, L);
+        for (double px : L) { if (!(dir > 0 ? S.l(i) < px : S.h(i) > px)) continue;
+            bool fired = false;
+            for (int j = q; j < i && !fired; ++j) { const double x = S.burst(j, dir); if (x >= STRIP_X - 1e-9 && x < TYP_MAX_X && (dir > 0 ? S.l(j) < px : S.h(j) > px)) fired = true; }
+            if (fired) return true; } }
+    return false;
+}
+// the U the strip PRINTS: the first candle of a used-up stretch only (a U on every quiet candle beyond the level is noise)
+template <class Src>
+inline bool stopUsedFirst(const Src& S, const std::vector<Piv>& PV, int i, int dir, int first) { return stopUsed(S, PV, i, dir, first) && !stopUsed(S, PV, i - 1, dir, first); }
 // (1.2.0) the run the read's candle i belongs to (for the hit back in the line and the read): the newest key-level run within WINDOW, else the
 // newest decided local run; of the two directions the later one. a = the candle the hit back is measured from; rec = closed back by i.
 struct Live { bool ok = false, loc = false, rec = false; int dir = 0, a = -1; double px = 0; };
