@@ -63,5 +63,16 @@ int main() {
       const seq::Store G = seq::load("SEQ|1\r\nW|50\r\n10|SR|1\r\n10|SR|1\n11|ZZ|1\n12|I|2\nx|I|1\n13|I\ngarbage\nW|abc\n14|E|-1\n", &bad);
       CHECK(bad == 6 && G.water == 50 && G.m.size() == 2 && G.m.at(10).size() == 1 && G.m.at(14)[0].code == seq::E && G.m.at(14)[0].dir == -1);
       CHECK(seq::load("nope\n10|SR|1\n", &bad).m.empty() && bad == 1); CHECK(seq::load("", &bad).m.empty() && bad == 0); }
+    // 1.2.0: a mark's value in the record (old 3-field lines still load); the Stop Run line's detail
+    { seq::Store R; std::vector<seq::Mark> v = seq::marks(S, 4, 0); for (seq::Mark& m : v) if (m.code == seq::F) m.v = 412; seq::decide(R, 300, v);
+      const std::string t2 = seq::dump(R); CHECK(t2 == "SEQ|1\nW|300\n300|HL|1\n300|F|1|412\n");
+      long long bad = -1; const seq::Store B = seq::load(t2 + "301|SR|-1|21827\n302|F|1|x\n303|F|1|-5\n304|I|1|\n", &bad);
+      CHECK(bad == 3 && B.m.at(300)[1].v == 412 && B.m.at(300)[0].v == 0 && B.m.at(301)[0].v == 21827 && B.m.count(302) == 0); }
+    { auto st = [](int code, int dir, const char* at) { seq::Step q; q.code = code; q.dir = dir; q.at = at; return q; };
+      const std::vector<seq::Step> v = { st(seq::SR, 1, "8:03 PM"), st(seq::U, 1, "8:06 PM"), st(seq::E, -1, "8:06 PM"), st(seq::HL, 1, "8:09 PM"), st(seq::F, 1, "8:09 PM"), st(seq::I, 1, "8:12 PM") };
+      const std::vector<std::string> d = seq::detail(v, 1);
+      CHECK(d.size() == 4 && d[0] == "stops used up 8:06 PM" && d[1] == "bids built 8:09 PM" && d[2] == "big fuel 8:09 PM" && d[3] == "reclaimed 8:12 PM");
+      CHECK(seq::detail(v, -1).size() == 1 && seq::detail(v, -1)[0] == "exhaustion 8:06 PM");
+      CHECK(seq::detail({ st(seq::HL, -1, "9:00 AM"), st(seq::H, -1, "9:03 AM") }, -1)[0] == "offers built 9:00 AM"); }
     std::printf("%s: %d checks, %d failed\n", fails ? "FAILED" : "ok", checks, fails); return fails ? 1 : 0;
 }

@@ -1,4 +1,7 @@
-// SeqStrip.h 1.1.0 (2026-11-29, Rassul 21:47 CT "is there a signal for stops being used up ?", 21:48 "go"): U = the stops are USED UP - the first candle after the run
+// SeqStrip.h 1.2.0 (2026-11-29, Rassul 21:54 CT "2. ok" - save the fuel lots; "3. i already have a stop run line, it can just be modified to include additional
+// detail like the stops used up"): a mark carries a value (v: F = the trapped lots, SR = the level in ticks; "key|code|dir|v" in the record, old
+// lines without it still load); detail() = what followed a run, in order, for the Stop Run line.
+// 1.1.0 (2026-11-29, Rassul 21:47 CT "is there a signal for stops being used up ?", 21:48 "go"): U = the stops are USED UP - the first candle after the run
 // that pushes beyond the level again on a burst under 0.75x normal (TurnBox.h's "used up").
 // 1.0.0 (2026-11-29, Rassul 20:39 CT "you are not marking the indicator with the labels for stop run and other indications", 20:51 "i dont
 // want it on the candles.. just on the signal strip in the indicator pane", 20:55 "ok.. build") - the Reversal Read's SEQUENCE strip, SDK-free.
@@ -23,7 +26,7 @@
 #include <vector>
 
 namespace seq {
-static const char* const VERSION = "1.1.0";
+static const char* const VERSION = "1.2.0";
 static const int WINDOW = 8;            // candles after the run in which its I / H / HL / F can print (HitBack.h H_CANDLES)
 static const double FUEL_X = 1.5;       // Big fuel (TurnBox.h fuelWord)
 static const double USED_X = 0.75;      // a push on a burst under this = the stops are used up (TurnBox.h)
@@ -33,7 +36,7 @@ enum Code { SR = 0, I = 1, H = 2, HL = 3, U = 4, F = 5, E = 6, NCODE = 7 };   //
 inline const char* name(int c) { static const char* const n[NCODE] = { "SR", "I", "H", "HL", "U", "F", "E" }; return c >= 0 && c < NCODE ? n[c] : ""; }
 inline int codeOf(const std::string& s) { for (int c = 0; c < NCODE; ++c) if (s == name(c)) return c; return -1; }
 
-struct Mark { int code = 0; int dir = 0; };
+struct Mark { int code = 0; int dir = 0; long long v = 0; };   // v: F = the losing side's lots beyond the level, SR = the level (ticks); 0 = none
 inline bool operator==(const Mark& a, const Mark& b) { return a.code == b.code && a.dir == b.dir; }
 struct Run { bool ok = false; double px = 0; };   // a stop run ON the candle (its level / swing price)
 
@@ -97,15 +100,17 @@ inline Store load(const std::string& text, long long* bad = nullptr) {
         const size_t a = ln.find('|'); if (a == std::string::npos) { ++nb; continue; }
         const std::string f0 = ln.substr(0, a), rest = ln.substr(a + 1); long long k = 0;
         if (f0 == "W") { if (num(rest, k) && k > S.water) S.water = k; else if (!num(rest, k)) ++nb; continue; }
-        const size_t b = rest.find('|'); long long d = 0; const int code = b == std::string::npos ? -1 : codeOf(rest.substr(0, b));
-        if (!num(f0, k) || k <= 0 || code < 0 || !num(rest.substr(b + 1), d) || (d != 1 && d != -1)) { ++nb; continue; }
-        Mark m; m.code = code; m.dir = (int)d; std::vector<Mark>& v = S.m[k]; if (std::find(v.begin(), v.end(), m) == v.end()) v.push_back(m); }
+        const size_t b = rest.find('|'); long long d = 0, val = 0; const int code = b == std::string::npos ? -1 : codeOf(rest.substr(0, b));
+        std::string ds = b == std::string::npos ? std::string() : rest.substr(b + 1), vs; const size_t c2 = ds.find('|');
+        if (c2 != std::string::npos) { vs = ds.substr(c2 + 1); ds = ds.substr(0, c2); }
+        if (!num(f0, k) || k <= 0 || code < 0 || !num(ds, d) || (d != 1 && d != -1) || (c2 != std::string::npos && (!num(vs, val) || val < 0))) { ++nb; continue; }
+        Mark m; m.code = code; m.dir = (int)d; m.v = val; std::vector<Mark>& v = S.m[k]; if (std::find(v.begin(), v.end(), m) == v.end()) v.push_back(m); }
     if (bad) *bad = nb;
     return S;
 }
 inline std::string dump(const Store& S) {
     std::string o = "SEQ|1\nW|" + std::to_string(S.water) + "\n";
-    for (const auto& kv : S.m) for (const Mark& m : kv.second) o += std::to_string(kv.first) + "|" + name(m.code) + "|" + std::to_string(m.dir) + "\n";
+    for (const auto& kv : S.m) for (const Mark& m : kv.second) o += std::to_string(kv.first) + "|" + name(m.code) + "|" + std::to_string(m.dir) + (m.v > 0 ? "|" + std::to_string(m.v) : std::string()) + "\n";
     return o;
 }
 inline void trim(Store& S) {
@@ -118,5 +123,19 @@ inline bool decide(Store& S, long long key, const std::vector<Mark>& v) {
     S.water = key;
     if (!v.empty()) { S.m[key] = v; trim(S); }
     return true;
+}
+
+// ---- the Stop Run line's detail: what followed the run (its direction only), in the order it happened ----
+struct Step { int code = 0; int dir = 0; std::string at; };   // at = the candle's clock ("8:06 PM")
+inline std::vector<std::string> detail(const std::vector<Step>& st, int dir) {
+    std::vector<std::string> out;
+    for (const Step& s : st) { if (s.dir != dir) continue;
+        if (s.code == U) out.push_back("stops used up " + s.at);
+        else if (s.code == HL) out.push_back(std::string(dir > 0 ? "bids" : "offers") + " built " + s.at);
+        else if (s.code == H) out.push_back("hit back " + s.at);
+        else if (s.code == F) out.push_back("big fuel " + s.at);
+        else if (s.code == E) out.push_back("exhaustion " + s.at);
+        else if (s.code == I) out.push_back("reclaimed " + s.at); }
+    return out;
 }
 }  // namespace seq
