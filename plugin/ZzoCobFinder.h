@@ -84,15 +84,31 @@
 #include <vector>
 
 namespace zcf {
-static const char* const COMBO_VERSION = "3.3.3";   // (3.3.3, Rassul 2026-11-30 06:05 CT "can you remove the read on the left for now") the left verdict + sentences are off (ZzoComboView.h READ_LEFT)
+static const char* const COMBO_VERSION = "3.3.4";   // (3.3.4) (Rassul 2026-11-30 09:46-09:57 CT "we have to redefine an lvp", "volume ... less than .382", "distance <1", "we have to start with a retracemetn of at least .38 .. because it isnt a pullback without a retracement") Lvp = a pullback wave with volume under 0.382 of the Cob wave, distance ratio under 1 (its size / the mean of the 20 same-way waves before, 5+ needed) and a retracement of the Cob wave of 0.382 - 0.618 at its end (631 study Cobs: 64% worked with it vs 46% without, both halves; past 0.618 31%); was volume <= 1/3 only
+// was COMBO_VERSION = "3.3.3";   // (3.3.3, Rassul 2026-11-30 06:05 CT "can you remove the read on the left for now") the left verdict + sentences are off (ZzoComboView.h READ_LEFT)
 // was COMBO_VERSION = "3.3.2";   // (3.3.2, Rassul 2026-11-29 17:48 CT) the wave ramps draw from the first wave of the evening: a session part with under 3 same-way waves takes its normal from earlier parts of the same kind (zzd::Engine::segFill, this pane only)
 // was COMBO_VERSION = "3.3.1";   // (3.3.1, 2026-11-26 17:21 CT) Asia 6:00 PM - 2:00 AM CT (was 1:00 AM)
 // was COMBO_VERSION = "3.3.0";   // (3.3.0, 2026-11-17 21:17 CT) the wave read = 3 plain lines + the Cob line (WaveRead.h 1.2.0 toPlain), no numbers   // was "3.2.2"   // (3.2.2, his 11:18 CT GC screenshot: the verdict wraps so the numbers keep their room)   // was "3.2.1";   // (3.2.1, 2026-11-17 09:32 CT screenshot: the numbers always show - the Cob row is cut to the room left; the mouse right of the last candle = the last finished wave; the sentences behind the verdict first)   // was "3.2.0";   // (3.2.0, 2026-11-17 Rassul 08:35-08:44 CT: the wave read split - verdict + plain-English sentences left, the numbers right)   // was "3.1.0";   // (3.1.0, 2026-11-17 Rassul 06:07-07:02 CT: the wave read - verdict / wave / two behaviour lines + the numbers, for the wave under the mouse; no box, no version text)   // was "3.0.3";   // (3.0.3, 2026-11-16: lsCobSignal 1.9.0 - CoBs from a key-level OR a 3-hour sweep; CobCheck prices a named level) was "3.0.2";   // (3.0.2, 2026-11-16: the pane's wave columns = the lots since the pivot, not a ratio) was "3.0.1";   // (3.0.1, 2026-11-16: the read box right of the last candle) was "3.0.0";   // (3.0.0, 2026-11-15: the pane draws the 3-hour-sweep CoBs of lsCobSignal with the checklist - CobCheck.h; this finder still runs for the nightly record, nothing of it is drawn)   // was "2.9.5";   // (2.9.5, Rassul 2026-11-13 14:40-14:42 CT "change the definition of the cob bar, it is basically a big bar that is the biggest in x many green or red bars where x is at least 40 bars", "it is the first green bar in a bullish cob wave and vice versa") the Cob bar = the wave's FIRST bar of its colour, the biggest (range) or heaviest (volume) of the 40+ same-colour bars before it; badge "CB40" / "CB99";   // was "2.9.4":   // (2.9.4) the pane draws Cob and Lvp tags only (Cmx / AR / ST / Ab logged, not drawn); (2.9.3) Cob2 is no longer shown (tag, its Lvp, read box, SR / CB badges) - recorded only; (2.9.2) price pane: a bearish Cob's SR badge over its candle; (2.9.1) five warnings: Room merged into Deep (gave back > 0.40), 1st = first 30 minutes or first hour with the hourly not turned; (2.9.0) + the box row "Warn (n)": the warnings a Cob carries; (2.8.2) review fixes: view cache, whole sessions only in the range history; (2.8.1) the box shows Q as a percentage ("67% / 0.6"); (2.8.0) + the day range used: box row "Q / Rng", Hold adjusted by it; (2.7.3) a Cob bar must be the biggest / heaviest of 35+ up bars; (2.7.2) CB / SR on the price pane only; (2.7.1) price-pane SR under the bar; (2.7.0) + CB35 / CB99, the SR badge; (2.6.0) + the Cob bar label CB; (2.5.1) Q without size / length, box row "Q 4/6"; (2.5.0) + the quality score Q; (2.4.0) + Cob2, the hourly turn, the read box   // lsZzoCombo (the setVersion literal in ZzoCombo.cpp)
-static const char* const VERSION = "1.7.2";         // the finder rule (1.7.2: the Cob bar is the wave's first bar of its colour and beats 40+ same-colour bars (was: one of the first two, 35+); 1.7.1: five warnings, re-checked; 1.7.0: + the warnings of a Cob (Tag::warn), on the record line; 1.6.0: + day range used, Hold by range, the stop-run level's price on the record line; 1.5.1: CB needs rank 35+; 1.5.0: + CB rank, SR bar; 1.4.0: + CB, the Cob bar; 1.3.1: Q without size / length; 1.3.0: + Q; 1.2.0: + Cob2, Hr; 1.1.0: + the prior full session's POC / VAH / VAL)
+static const char* const VERSION = "1.8.0";   // (1.8.0) the Lvp rule: lvpOk   // was "1.7.2";         // the finder rule (1.7.2: the Cob bar is the wave's first bar of its colour and beats 40+ same-colour bars (was: one of the first two, 35+); 1.7.1: five warnings, re-checked; 1.7.0: + the warnings of a Cob (Tag::warn), on the record line; 1.6.0: + day range used, Hold by range, the stop-run level's price on the record line; 1.5.1: CB needs rank 35+; 1.5.0: + CB rank, SR bar; 1.4.0: + CB, the Cob bar; 1.3.1: Q without size / length; 1.3.0: + Q; 1.2.0: + Cob2, Hr; 1.1.0: + the prior full session's POC / VAH / VAL)
 static const int MIN_CNT = 10;                       // ZZO count ("zzo 10+", as his CoB filter today)
 static const int WATCH_CNT = 5;                      // logged only (challenger)
 static const double MAX_RETR = 0.46;                 // (1.2.0) no longer a Cob requirement: beyond it a Cob is "deep" (its own Hold rate); still the Cob2 limit
 static const int HOLD_DEEP[2][3] = { { 31, 46, 25 }, { 49, 70, 29 } };   // a Cob that had retraced > 0.46 at the completing bar [Q 0-2, 3-6][Lvp pending, yes, none]
+static const long long LVP_FRAC_N = 382, LVP_FRAC_D = 1000, LVP_RET_MAX_N = 618;   // (1.8.0) volume under 0.382 of the Cob wave; retracement 0.382 - 0.618
+static const double LVP_DR_BELOW = 1.0; static const int LVP_DR_N = 20, LVP_DR_NEED = 5;   // (1.8.0) distance ratio under 1
+// (1.8.0) cobDir = the Cob's direction, top / origin = its wave (ticks), cobVol its volume; ext / vol / dr = the pullback wave's end, volume, distance ratio (< 0 unknown)
+inline bool lvpOk(int cobDir, long long top, long long origin, long long cobVol, long long ext, long long vol, double dr) {
+    const long long rng = (long long)cobDir * (top - origin), back = (long long)cobDir * (top - ext);
+    if (rng <= 0 || cobVol <= 0 || vol <= 0) return false;
+    if (!(vol * LVP_FRAC_D < cobVol * LVP_FRAC_N)) return false;
+    if (!(dr > 0 && dr < LVP_DR_BELOW)) return false;
+    return back * LVP_FRAC_D >= rng * LVP_FRAC_N && back * LVP_FRAC_D <= rng * LVP_RET_MAX_N;
+}
+template <class WV> inline double lvpDr(const WV& W) {   // the newest wave's distance ratio; -1 = too few earlier waves
+    if (W.empty()) return -1; const size_t nW = W.size(); double sum = 0; int n = 0;
+    for (size_t q = nW - 1; q-- > 0 && n < LVP_DR_N;) if (W[q].dir == W[nW - 1].dir && W[q].size > 0) { sum += (double)W[q].size; ++n; }
+    return n >= LVP_DR_NEED && sum > 0 ? (double)W[nW - 1].size / (sum / n) : -1.0;
+}
 static const int LVP_WAVES = 3;                      // pullback waves that can carry the Lvp
 static const double COB2_DIST = 5.0;                 // Cob2: bar ranges from the RTH extreme to the completing close
 static const int COB2_MIN_OPEN = 60;                 // Cob2: minutes after the RTH open
@@ -361,7 +377,7 @@ struct Finder {
             else if (d == -A.dir) {
                 ++A.n;
                 if ((long long)A.dir * (w.ext - A.origin) < 0) { drop = true; closeAct(A, 2); }  // below the Cob's origin
-                else if (w.vol * 3 <= A.vol) {
+                else if (lvpOk(A.dir, A.top, A.origin, A.vol, w.ext, w.vol, lvpDr(W))) {
                     Tag& t = tags[key(tWave, d)]; t.lvp = A.dir; t.tWave = tWave; t.tCf = cf.t; t.tCob = A.key / 2; if (!t.dir) t.dir = d;
                     out.push_back("L|" + std::string(VERSION) + "|" + std::to_string(tWave) + "|" + std::to_string(cf.t) + "|" + (A.dir > 0 ? "UP" : "DN") + "|" + std::to_string(A.key / 2));
                     drop = true; closeAct(A, 1);
