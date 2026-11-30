@@ -15,8 +15,8 @@ struct Src { const Sess* s; int cut;
     bool lots(int k, int dir, long long& d, long long& p, long long& de, long long& pe) const {
         if (!s->lot.empty()) { const std::vector<long long>& v = s->lot[(size_t)k]; if (v.size() != 6) return false; if (dir > 0) { d = v[0]; p = v[1]; de = v[2]; pe = v[3]; } else { d = v[1]; p = v[0]; de = v[5]; pe = v[4]; } return true; }
         d = de = (dir > 0 ? s->hbU : s->hbD)[(size_t)k]; p = pe = (dir > 0 ? s->hbD : s->hbU)[(size_t)k]; return true; }
-    void levels(int k, int dir, std::vector<double>& out) const { const int want = dir > 0 ? -1 : 1; for (const prd::KeyRun& q : s->runs) if (q.end == s->key[(size_t)k] && q.end <= s->key[(size_t)cut] && q.side == want && !prd::priceName(q.lvl).empty() && sqm::fresh(*this, k, dir, q.px, 0)) out.push_back(q.px); }
-    double runx(int k, int dir) const { const int want = dir > 0 ? -1 : 1; double m = 0; for (const prd::KeyRun& q : s->runs) if (q.end == s->key[(size_t)k] && q.end <= s->key[(size_t)cut] && q.side == want && q.x > m && !prd::priceName(q.lvl).empty() && sqm::fresh(*this, k, dir, q.px, 0)) m = q.x; return m; }
+    void levels(int k, int dir, std::vector<double>& out) const { const int want = dir > 0 ? -1 : 1; for (const prd::KeyRun& q : s->runs) if (q.end == s->key[(size_t)k] && q.end <= s->key[(size_t)cut] && q.side == want && !sqm::sideName(q.lvl, q.side).empty() && sqm::fresh(*this, k, dir, q.px, 0)) out.push_back(q.px); }
+    double runx(int k, int dir) const { const int want = dir > 0 ? -1 : 1; double m = 0; for (const prd::KeyRun& q : s->runs) if (q.end == s->key[(size_t)k] && q.end <= s->key[(size_t)cut] && q.side == want && q.x > m && !sqm::sideName(q.lvl, q.side).empty() && sqm::fresh(*this, k, dir, q.px, 0)) m = q.x; return m; }
     double hRatio() const { return 2.0; } long long hLots() const { return s->hLots; }
     double burst(int k, int dir) const { return dir > 0 ? s->xD[(size_t)k] : s->xU[(size_t)k]; }
     bool fuel(int k0, int k, int) const { return s->fu[(size_t)k] != 0 && k >= k0; } };
@@ -77,10 +77,10 @@ int main(int argc, char** argv) {
           for (int i = 0; i < 14; ++i) add(s, 1000 + i * 180, H[i], L[i], (H[i] + L[i]) / 2, 0.5, 0.5);   // up, a pivot low 103 at candle 6 (confirmed at 9), up again, turning down
           add(s, 1000 + 14 * 180, 106, 102, c3, 1, b2); add(s, 1000 + 15 * 180, 104, 101, c4, 0.5, 0.9); add(s, 1000 + 16 * 180, 105, 100.5, c5, 0.5, 0.9); add(s, 1000 + 17 * 180, 106, 100, c6, 0.5, 0.9); return s; };
       auto all = [](const Sess& s) { std::string o; for (int i = 0; i < s.n; ++i) { Src S{ &s, i }; for (const sqm::Emit& e : sqm::decideAt(S, i, 0)) { o += std::to_string(e.bar) + sqm::name(e.m.code, e.m.loc) + (e.m.dir > 0 ? "+ " : "- "); } } return o; };
-      eq(all(mk(1.2, 102.5, 104, 104, 104)), "14sr+ 15r+ ", "local sweep, reclaimed on the next candle");
-      eq(all(mk(1.2, 102.5, 102, 101, 100.5)), "", "breakout: no close back in 3 candles");
-      eq(all(mk(0.8, 102.5, 104, 104, 104)), "", "quiet sweep");
-      eq(all(mk(1.2, 103.5, 104, 104, 104)), "14sr+ 15r+ ", "closed back above on a red candle: the reclaim is the next green one (1.5.0)"); }
+      eq(all(mk(1.2, 102.5, 104, 104, 104)), "11sr- 12r- 14sr+ 15r+ ", "local sweep, reclaimed on the next candle (and the high swept at 11, red close back at 12)");
+      eq(all(mk(1.2, 102.5, 102, 101, 100.5)), "11sr- 12r- ", "breakout under the low: no close back in 3 candles, no sr+");
+      eq(all(mk(0.8, 102.5, 104, 104, 104)), "11sr- 12r- 14sr+ 15r+ ", "quiet sweep: sr by structure, the burst is only its strength (1.6.0)");
+      eq(all(mk(1.2, 103.5, 104, 104, 104)), "11sr- 12r- 14sr+ 15r+ ", "closed back above on a red candle: the reclaim is the next green one (1.5.0)"); }
     // 6. (1.2.0) the hit back on the run itself, with its strength
     { Sess s; for (int i = 0; i < 6; ++i) add(s, 1000 + i * 180, 105, 101, 103);
       add(s, 2080, 103, 98, 99, 1, 3.0); add(s, 2260, 100, 97.5, 99, 1, 0.9); add(s, 2440, 102, 99, 101.5); add(s, 2620, 103, 101, 102);
@@ -100,10 +100,10 @@ int main(int argc, char** argv) {
       add(s, 1000 + 14 * 180, 106, 102, 102.5, 1, 1.2); add(s, 1000 + 15 * 180, 104, 101, 102, 0.5, 0.9); add(s, 1000 + 16 * 180, 105, 100.5, 104, 0.5, 2.0); add(s, 1000 + 17 * 180, 106, 103.5, 105, 0.5, 0.9);
       s.hbU[16] = 600; s.hbU[14] = 900;   // the low is on candle 16 (the reclaim candle, also the biggest burst): its 600 lots count, candle 14's do not
       std::string o; for (int i = 0; i < s.n; ++i) { Src S{ &s, i }; for (const sqm::Emit& e : sqm::decideAt(S, i, 0)) { o += std::to_string(e.bar) + sqm::label(e.m) + (e.m.dir > 0 ? "+ " : "- "); } }
-      eq(o, "16sr+ 16r+ ", "local: a 0.6x hit back has no letter");
+      eq(o, "11sr- 12r- 14sr+ 16r+ ", "local: a 0.6x hit back has no letter; sr on the BREAK candle (1.6.0)");
       { Src S{ &s, 16 }; const sqm::Live lv = sqm::liveRun(S, 16, 0); char b[64]; std::snprintf(b, sizeof b, "%d %d %d %.2f", lv.loc ? 1 : 0, lv.a, lv.rec ? 1 : 0, sqm::hitX(S, lv.a, 16, lv.dir)); eq(b, "1 14 1 0.60", "local liveRun"); }
       s.hbU[16] = 0; s.hmU[15] = 1; s.hlU[16] = 1; o.clear(); for (int i = 0; i < s.n; ++i) { Src S{ &s, i }; for (const sqm::Emit& e : sqm::decideAt(S, i, 0)) { o += std::to_string(e.bar) + sqm::label(e.m) + (e.m.dir > 0 ? "+ " : "- "); } }
-      eq(o, "16sr+ 16r+ 15h+ 16hl+ ", "local: h (bright bar) back on its candle, hl (dark bar) on the reclaim candle"); }
+      eq(o, "11sr- 12r- 14sr+ 16r+ 15h+ 16hl+ ", "local: h (bright bar) back on its candle, hl (dark bar) on the reclaim candle"); }
     // 7. (1.4.0) the stops strip: a value only while the candle trades beyond a broken level, on that level's side, 1.0+
     { Sess s; for (int i = 0; i < 6; ++i) add(s, 1000 + i * 180, 105, 101, 103, 2.0, 2.0);   // bursts away from any level: blank
       add(s, 2080, 103, 98, 99, 1, 3.0); add(s, 2260, 100, 97.5, 99, 1, 0.4); add(s, 2440, 102, 99, 101.5, 1, 1.3); add(s, 2620, 103, 99.5, 102, 1, 1.4); add(s, 2800, 102, 99, 99.5, 1, 1.5);
@@ -116,14 +116,19 @@ int main(int argc, char** argv) {
     { Sess s; for (int i = 0; i < 8; ++i) add(s, 1000 + i * 180, 130, 126, 128);                     // 4-point candles far above both levels
       add(s, 2440, 128, 98, 100, 3, 3);                                                              // the flush: down through 101 and 100.5, back to 100
       add(s, 2620, 104, 99, 103, 3, 0.5);                                                            // back up through 101
-      s.runs.push_back(kr(2440, "PHH", 101.0, 1, 4.0)); s.runs.push_back(kr(2440, "Open", 100.5, -1, 4.0)); s.runs.push_back(kr(2620, "PHH", 101.0, 1, 4.0));
+      s.runs.push_back(kr(2440, "PHH", 101.0, 1, 4.0)); s.runs.push_back(kr(2440, "HrLO", 100.5, -1, 4.0)); s.runs.push_back(kr(2620, "PHH", 101.0, 1, 4.0));
       std::string o; for (int i = 0; i < s.n; ++i) { Src S{ &s, i }; for (const sqm::Emit& e : sqm::decideAt(S, i, 0)) { o += std::to_string(e.bar) + sqm::label(e.m) + (e.m.dir > 0 ? "+ " : "- "); } }
-      eq(o, "8SR+ 9R+ ", "flush: sell stops under the Open are a run; the high it fell through is not, on the way down or back up");
-      Src S{ &s, s.n - 1 }; const std::vector<sqm::Piv> PV = sqm::pivots(S, 0, s.n - 1); char b[48]; std::snprintf(b, sizeof b, "%.1f %.1f %.1f", sqm::stopVal(S, PV, 8, 1, 0), sqm::stopVal(S, PV, 8, -1, 0), sqm::stopVal(S, PV, 9, -1, 0)); eq(b, "4.0 0.0 0.0", "strip: the run's own burst under the Open; no buy-stop value on the level it fell through"); }
+      eq(o, "8SR+ 9R+ ", "flush: sell stops under the hour low are a run; the high it fell through is not, on the way down or back up");
+      Src S{ &s, s.n - 1 }; const std::vector<sqm::Piv> PV = sqm::pivots(S, 0, s.n - 1); char b[48]; std::snprintf(b, sizeof b, "%.1f %.1f %.1f", sqm::stopVal(S, PV, 8, 1, 0), sqm::stopVal(S, PV, 8, -1, 0), sqm::stopVal(S, PV, 9, -1, 0)); eq(b, "4.0 0.0 0.0", "strip: the run's own burst under the hour low; no buy-stop value on the level it fell through"); }
     { Sess s; for (int i = 0; i < 8; ++i) add(s, 1000 + i * 180, 108, 104, 106); add(s, 2440, 112, 106, 109); add(s, 2620, 110.5, 107, 108); add(s, 2800, 115, 108, 114, 3, 1);
       s.runs.push_back(kr(2800, "AsiaHI", 110.0, 1, 4.0)); Src S{ &s, 10 }; eq(str(sqm::marks(S, 10, 0)), "SR-", "second push: poked 2 points over the level 2 candles earlier, still a run"); }
     // 9. (1.5.1) a level price traded 2 points above 6 candles ago, came back under and crosses again: not untouched, not a run
     { Sess s; for (int i = 0; i < 8; ++i) add(s, 1000 + i * 180, 108, 104, 106); add(s, 2440, 112, 106, 111); for (int i = 0; i < 5; ++i) add(s, 2620 + i * 180, 109.5, 106, 108); add(s, 3520, 115, 108, 114, 3, 1);
       s.runs.push_back(kr(3520, "HrHI", 110.0, 1, 4.0)); Src S{ &s, 14 }; eq(str(sqm::marks(S, 14, 0)), "", "re-crossed level: no run"); const std::vector<sqm::Piv> PV = sqm::pivots(S, 0, 14); char b[16]; std::snprintf(b, sizeof b, "%.1f", sqm::stopVal(S, PV, 14, -1, 0)); eq(b, "0.0", "re-crossed level: no strip value"); }
+    // 10. (1.6.0) sides: sell stops only under a low, buy stops only over a high
+    { eq(sqm::sideName("VAH/AsiaLO", -1), "AsiaLO", "the low of a joined name"); eq(sqm::sideName("VAH/AsiaLO", 1), "VAH", "the high of a joined name"); eq(sqm::sideName("ONH/LonHI+ONH/LH/HrHI", -1), "", "no low in the name");
+      eq(sqm::sideName("Open", -1) + sqm::sideName("Open", 1) + sqm::sideName("CR/GW0+VWAP-1", -1), "", "the Open and options / VWAP names are no stop level"); eq(sqm::sideName("LL/HrLO+LonLO+PHL", -1), "LonLO", "LL = LonLO"); eq(sqm::sideName("PHH", 1) + sqm::sideName("AL", -1) + sqm::sideName("PDL", 1), "PhrHAL", "short names");
+      Sess s; for (int i = 0; i < 6; ++i) add(s, 1000 + i * 180, 105, 101, 103); add(s, 2080, 103, 98, 99, 1, 3.0); s.runs.push_back(kr(2080, "PDH", 100.0, -1, 3.0));
+      Src S{ &s, 6 }; eq(str(sqm::marks(S, 6, 0)), "", "sell stops under a HIGH: no run"); const std::vector<sqm::Piv> PV = sqm::pivots(S, 0, 6); char b[16]; std::snprintf(b, sizeof b, "%.1f", sqm::stopVal(S, PV, 6, 1, 0)); eq(b, "0.0", "and no strip value"); }
     std::cout << (fails ? "FAILED " : "all passed ") << fails << "\n"; return fails ? 1 : 0;
 }

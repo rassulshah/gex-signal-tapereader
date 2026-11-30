@@ -1,3 +1,10 @@
+// SeqMarks.h 1.6.0 (2026-11-30, Rassul 17:27 CT on the drawn model "its right .. build"):
+//   sr  a local run is now decided by STRUCTURE: the first break of an eligible ZigZag pivot and a candle of the defender's colour closing back
+//       across it within LOCAL_RECLAIM (3) candles. The stops' burst is no longer asked: it is the run's strength, shown in the strip (a sweep
+//       without stops is an sr over a blank strip). The sr is drawn on the BREAK candle.
+//   sides: sell stops are read only under a LOW, buy stops only over a HIGH (sideName): a key-level run counts for the letters and the strip
+//       only when its level name holds a level of that kind (PDL, ONL, LonLO, AsiaLO, PhrL, HrLO, VAL ... / PDH, ONH, LonHI, AsiaHI, PhrH, HrHI,
+//       VAH ...). The Open and other names that are neither a high nor a low are no stop level.
 // SeqMarks.h 1.5.0 (2026-11-30, Rassul 17:02-17:03 CT "why is there an R (reclaim) when the candle is red ?", "a reclaim must also consider
 // color"): a RECLAIM is a candle that closes back across the level AND has the defender's colour - green (close above its open) after sell
 // stops under a low, red after buy stops over a high. R, r and the close back that confirms a local sr all use it (recl). A red candle that
@@ -72,7 +79,7 @@
 #include "PressRead.h"
 
 namespace sqm {
-static const char* const VERSION = "1.5.1";
+static const char* const VERSION = "1.6.0";
 static const int FRESH_N = 10, FRESH_PUSH = 3, FRESH_RANGE_N = 14; static const double FRESH_X = 1.0;   // (1.4.3 / 1.5.1) see fresh()
 static const double STRIP_X = 1.0;     // (1.4.0) the least burst the stops strip prints
 static const int STRIP_WIN_LOCAL = 3;  // (1.5.0, Rassul 17:04 CT "for swring runs , 5 bar limit is a bit much .. limit it to 3") a swing pivot: 3 candles after the break
@@ -101,6 +108,25 @@ struct Emit { int bar = -1; Mark m; };   // a letter for candle `bar` (<= the ca
 inline long long xv(double x) { return std::max(1LL, (long long)std::llround(std::min(x, H_CAP_X) * 100.0)); }   // a strength as Mark.v (x100)
 inline std::string label(const Mark& m) { return name(m.code, m.loc); }   // letters only (Rassul 13:04 "just show h or hl"); the strength stays in the record (v)
 
+// (1.6.0) the level of a run's name that fits its side (side -1 = sell stops: a LOW; +1 = buy stops: a HIGH), "" = none
+inline int levelKind(const std::string& t) {   // -1 a low, +1 a high, 0 neither
+    auto ends = [&](const char* e) { const size_t n = std::char_traits<char>::length(e); return t.size() >= n && t.compare(t.size() - n, n, e) == 0; };
+    if (t == "LL" || t == "PHL" || t == "AL") return -1;
+    if (t == "LH" || t == "PHH" || t == "AH") return 1;
+    if (ends("LO") || ends("Lo") || ends("Low")) return -1;
+    if (ends("HI") || ends("Hi") || ends("High")) return 1;
+    if (t.size() >= 3 && t.back() == 'L') return -1;
+    if (t.size() >= 3 && t.back() == 'H') return 1;
+    return 0;
+}
+inline std::string sideName(const std::string& raw, int side) {
+    size_t a = 0;
+    while (a <= raw.size()) { size_t b = raw.find_first_of("/+", a); if (b == std::string::npos) b = raw.size();
+        std::string t = raw.substr(a, b - a); while (!t.empty() && t.back() == ' ') t.pop_back(); while (!t.empty() && t.front() == ' ') t.erase(t.begin());
+        if (!prd::notPriceToken(t) && levelKind(t) == side) return prd::levelName(t);
+        a = b + 1; }
+    return std::string();
+}
 // the key PRICE-level run ON the candle with time key `key` for sequence direction dir (+1 = sell stops under a low): the strongest journal run
 // ending on that candle, burst RUN_BURST+ (lsSR), a price level (not a MenthorQ / VWAP-band name), at least minRel x the typical key-level run
 // decided before the candle (the median of the price-level runs with burst 1x+, padded to 5 with KEY_TYP0) - PressRead.h context's own numbers.
@@ -112,9 +138,9 @@ inline Run keyRun(const std::vector<prd::KeyRun>& runs, long long key, int dir, 
     while (kx.size() < 5) kx.push_back(prd::KEY_TYP0);
     const double kTyp = prd::median(kx); if (!(kTyp > 0)) return out;
     const prd::KeyRun* best = nullptr;
-    for (const prd::KeyRun& r : runs) if (r.end == key && r.side == want && r.x >= RUN_BURST && !prd::priceName(r.lvl).empty() && (!best || r.x > best->x) && (!flt || (*flt)(r.px))) best = &r;
+    for (const prd::KeyRun& r : runs) if (r.end == key && r.side == want && r.x >= RUN_BURST && !sideName(r.lvl, want).empty() && (!best || r.x > best->x) && (!flt || (*flt)(r.px))) best = &r;
     if (!best || best->x / kTyp < minRel - 1e-9) return out;
-    out.ok = true; out.px = best->px; out.x = best->x; out.rel = best->x / kTyp; out.vol = best->vol; out.lvl = prd::priceName(best->lvl); return out;
+    out.ok = true; out.px = best->px; out.x = best->x; out.rel = best->x / kTyp; out.vol = best->vol; out.lvl = sideName(best->lvl, want); return out;
 }
 
 // (1.5.0) the reclaim candle: closes back across px in the defender's colour (Src::o = the open)
@@ -237,8 +263,8 @@ inline LRun localDecided(const Src& S, const std::vector<Piv>& PV, int d, int di
             bool firstBack = back(d); for (int j = k; j < d && firstBack; ++j) if (!S.ok(j) || back(j)) firstBack = false;
             if (!firstBack) continue;
             int bj = -1; double bx = 0; for (int j = std::max(k - 1, p.bar + 1); j <= d; ++j) { if (!S.ok(j)) continue; const double x = S.burst(j, dir); if (x >= LOCAL_X - 1e-9 && x > bx) { bx = x; bj = j; } }
-            if (bj < 0) continue;
-            out.ok = true; out.brk = k; out.at = std::max(bj, k); out.px = p.px; out.x = bx; return out; }
+            (void)bj;   // (1.6.0) the burst is the run's strength (x, 0 = none), no longer a condition; the sr sits on the break candle
+            out.ok = true; out.brk = k; out.at = k; out.px = p.px; out.x = bx; return out; }
     }
     return out;
 }
