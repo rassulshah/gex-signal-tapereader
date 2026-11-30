@@ -78,14 +78,23 @@ inline Box box(const std::vector<prd::Cdl>& C, const std::vector<long long>& key
     b.head = clock(i) + (cx.rec ? (bull ? " - Bullish turn" : " - Bearish turn") : (bull ? " - Stop run below " : " - Stop run above ") + cx.lvl);
     const std::string stopW = bull ? "sell stops" : "buy stops", loser = bull ? "sellers" : "buyers", Loser = bull ? "Sellers" : "Buyers", Winner = bull ? "Buyers" : "Sellers";
     // ---- Stops: used up? ----
-    {   std::vector<int> push; double maxX = 0; int strong = -1;
-        for (int j = cx.k + 1; j < i; ++j) { if (!C[(size_t)j].ok) continue; if (sd < 0 ? C[(size_t)j].l < cx.px : C[(size_t)j].h > cx.px) { push.push_back(j);
-            const double x = burst(keys[(size_t)j], sd); if (x > maxX) maxX = x; if (x >= 1.0 && strong < 0) strong = j; } }
+    {   std::vector<int> push; double maxX = 0; int strong = -1, absb = -1;
+        // (2026-11-29, Rassul 21:47 CT) a 1x+ burst that makes NO new low / high was absorbed, not more stops firing (6E 11-29 8:09 PM: a 1.7x
+        // sell burst, the low held) - "still firing" needs the push to trade beyond the extreme so far
+        double ext = cx.k >= 0 && cx.k < (int)C.size() && C[(size_t)cx.k].ok ? (sd < 0 ? C[(size_t)cx.k].l : C[(size_t)cx.k].h) : cx.px;
+        for (int j = cx.k + 1; j < i; ++j) { if (!C[(size_t)j].ok) continue;
+            const bool newExt = sd < 0 ? C[(size_t)j].l < ext - tick * 0.5 : C[(size_t)j].h > ext + tick * 0.5;
+            if (sd < 0 ? C[(size_t)j].l < cx.px : C[(size_t)j].h > cx.px) { push.push_back(j);
+                const double x = burst(keys[(size_t)j], sd);
+                if (x >= 1.0 && !newExt) { if (absb < 0) absb = j; }
+                else { if (x > maxX) maxX = x; if (x >= 1.0 && strong < 0) strong = j; } }
+            ext = sd < 0 ? std::min(ext, C[(size_t)j].l) : std::max(ext, C[(size_t)j].h); }
         std::string fired = (cx.key && cx.vol > 0 ? about(cx.vol) + " lots of " + stopW : stopW) + " fired at " + clock(cx.k);
         Line L; L.lab = "Stops";
         if (push.empty()) { L.text = fired + "; no push beyond it since"; L.col = 0; }
         else { std::string pp; for (size_t q = 0; q < push.size() && q < 3; ++q) pp += (q ? (q + 1 == push.size() || q == 2 ? " and " : ", ") : "") + clock(push[q]);
             if (strong >= 0) { L.text = "still firing - the " + clock(strong) + " push " + (bull ? "lower" : "higher") + " fired more " + stopW; L.col = -1; }
+            else if (absb >= 0) { L.text = "absorbed - " + fired + "; the " + clock(absb) + " burst made no new " + (bull ? "low" : "high"); L.col = 1; }
             else if (maxX >= 0.75) { L.text = "mostly used up - " + fired + "; the " + pp + " push" + (push.size() > 1 ? "es" : "") + " found a few more"; L.col = 1; }
             else { L.text = "used up - " + fired + "; the " + pp + " push" + (push.size() > 1 ? "es " : " ") + (bull ? "lower" : "higher") + " found almost none"; L.col = 1; } }
         b.lines.push_back(L); }

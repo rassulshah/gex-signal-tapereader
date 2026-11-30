@@ -6,7 +6,8 @@ static int fails = 0, checks = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++fails; std::printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
 struct Fake {
     std::vector<double> C, L, H; std::map<int, double> runUp, runDn;   // runUp[k] = a run of SELL stops (bullish) on k at that level
-    std::map<int, int> HLm, HBm, Em; std::function<bool(int, int, int)> fu = [](int, int, int) { return false; };
+    std::map<int, int> HLm, HBm, Em; std::map<int, double> BX;
+    double burst(int k, int) const { const auto it = BX.find(k); return it == BX.end() ? -1.0 : it->second; } std::function<bool(int, int, int)> fu = [](int, int, int) { return false; };
     bool ok(int k) const { return k >= 0 && k < (int)C.size() && C[(size_t)k] > 0; }
     double c(int k) const { return C[(size_t)k]; } double l(int k) const { return L[(size_t)k]; } double h(int k) const { return H[(size_t)k]; }
     seq::Run run(int k, int dir) const { seq::Run r; const auto& m = dir > 0 ? runUp : runDn; const auto it = m.find(k); if (it != m.end()) { r.ok = true; r.px = it->second; } return r; }
@@ -19,10 +20,10 @@ static std::string str(const std::vector<seq::Mark>& v) { std::string s; for (co
 int main() {
     // 6E 11-29, candles ending 7:57 PM .. 8:18 PM (ticks): the 3HrL / 7:51 PM low = 21827
     Fake S; S.C = { 21831, 21828, 21825, 21822, 21826, 21828, 21830, 21835 }; S.L = { 21828, 21827, 21822, 21821, 21821, 21825, 21826, 21829 }; S.H = { 21832, 21833, 21829, 21828, 21829, 21829, 21830, 21835 };
-    S.runUp[2] = 21827; S.HLm[4] = 1; S.HLm[7] = 1; S.fu = [](int k0, int k, int dir) { return k0 == 2 && dir > 0 && k >= 4; };
+    S.runUp[2] = 21827; S.BX[2] = 1.67; S.BX[3] = 0.67; S.BX[4] = 1.67; S.BX[5] = 0.2; S.HLm[4] = 1; S.HLm[7] = 1; S.fu = [](int k0, int k, int dir) { return k0 == 2 && dir > 0 && k >= 4; };
     CHECK(str(seq::marks(S, 1, 0)).empty());
     CHECK(str(seq::marks(S, 2, 0)) == "SR+ ");            // 8:03 PM: the run
-    CHECK(str(seq::marks(S, 3, 0)).empty());              // 8:06 PM
+    CHECK(str(seq::marks(S, 3, 0)) == "U+ ");             // 8:06 PM: one more tick down on a 0.7x burst = the stops are used up
     CHECK(str(seq::marks(S, 4, 0)) == "HL+ F+ ");         // 8:09 PM: bids built at the level + big fuel
     CHECK(str(seq::marks(S, 5, 0)) == "I+ ");             // 8:12 PM: the first close back over 21827
     CHECK(str(seq::marks(S, 6, 0)).empty());              // each step once per run
@@ -38,6 +39,10 @@ int main() {
     // the window: nothing belongs to a run more than WINDOW candles back; a newer run takes over
     { Fake T; T.C.assign(14, 100); T.L.assign(14, 99); T.H.assign(14, 101); T.runUp[1] = 105; T.C[10] = 106; T.H[10] = 107; CHECK(str(seq::marks(T, 10, 0)).empty());
       T.C[5] = 106; CHECK(str(seq::marks(T, 5, 0)) == "I+ "); T.runUp[4] = 110; CHECK(str(seq::marks(T, 5, 0)).empty()); }
+    // U: never on the run candle, never without a push beyond the level, never on an unknown or a 0.75x+ burst, once per run
+    { Fake T; T.C = { 100, 100, 97.5, 97.8, 97.8, 97.8 }; T.L = { 99, 99, 97, 98.5, 97.5, 97 }; T.H = { 101, 101, 100, 100, 100, 100 }; T.runUp[2] = 98; T.BX[2] = 0.1; T.BX[3] = 0.1; T.BX[4] = 0.75;
+      CHECK(str(seq::marks(T, 2, 0)) == "SR+ "); CHECK(str(seq::marks(T, 3, 0)).empty()); CHECK(str(seq::marks(T, 4, 0)).empty()); CHECK(str(seq::marks(T, 5, 0)).empty());
+      T.BX[5] = 0.5; CHECK(str(seq::marks(T, 5, 0)) == "U+ "); T.BX[4] = 0.3; CHECK(str(seq::marks(T, 4, 0)) == "U+ " && str(seq::marks(T, 5, 0)).empty()); }
     // unknown candles and the first index
     { Fake T = S; CHECK(seq::marks(T, 2, 3).empty()); T.C[2] = 0; CHECK(seq::marks(T, 2, 0).empty()); }
     // fuel
@@ -53,7 +58,7 @@ int main() {
       std::vector<seq::Item> w3 = { it(1, 100, 18, seq::SR), it(1, 100, 4, seq::I), it(1, 100, 8, seq::F) }; CHECK(seq::layout(w3).size() == 2); }
     // the record: round trip, watermark, strict parsing, decided once
     { seq::Store R; CHECK(seq::decide(R, 100, seq::marks(S, 2, 0))); CHECK(seq::decide(R, 200, {})); CHECK(!seq::decide(R, 150, seq::marks(S, 4, 0))); CHECK(seq::decide(R, 300, seq::marks(S, 4, 0)));
-      const std::string t = seq::dump(R); CHECK(t == "SEQ|1\nW|300\n100|SR|1\n300|HL|1\n300|F|1\n");
+      const std::string t = seq::dump(R); CHECK(t == "SEQ|1\nW|300\n100|SR|1\n300|HL|1\n300|F|1\n"); CHECK(seq::codeOf("U") == seq::U && seq::load("SEQ|1\n5|U|-1\n").m.at(5)[0].code == seq::U);
       long long bad = -1; const seq::Store B = seq::load(t, &bad); CHECK(bad == 0 && B.water == 300 && B.m.size() == 2 && B.m.at(300).size() == 2 && seq::dump(B) == t);
       const seq::Store G = seq::load("SEQ|1\r\nW|50\r\n10|SR|1\r\n10|SR|1\n11|ZZ|1\n12|I|2\nx|I|1\n13|I\ngarbage\nW|abc\n14|E|-1\n", &bad);
       CHECK(bad == 6 && G.water == 50 && G.m.size() == 2 && G.m.at(10).size() == 1 && G.m.at(14)[0].code == seq::E && G.m.at(14)[0].dir == -1);

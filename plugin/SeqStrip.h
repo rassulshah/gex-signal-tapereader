@@ -1,4 +1,6 @@
-// SeqStrip.h 1.0.0 (2026-11-29, Rassul 20:39 CT "you are not marking the indicator with the labels for stop run and other indications", 20:51 "i dont
+// SeqStrip.h 1.1.0 (2026-11-29, Rassul 21:47 CT "is there a signal for stops being used up ?", 21:48 "go"): U = the stops are USED UP - the first candle after the run
+// that pushes beyond the level again on a burst under 0.75x normal (TurnBox.h's "used up").
+// 1.0.0 (2026-11-29, Rassul 20:39 CT "you are not marking the indicator with the labels for stop run and other indications", 20:51 "i dont
 // want it on the candles.. just on the signal strip in the indicator pane", 20:55 "ok.. build") - the Reversal Read's SEQUENCE strip, SDK-free.
 // One letter per step of the turn he trades, on the candle where the step happened:
 //   SR  a stop run of the stops beyond a key level or a local swing (PressRead.h context, Moderate+), on the run's candle        (gold)
@@ -6,6 +8,7 @@
 //   H   the defender's big market orders hit back (HitBack.h mark)
 //   HL  hit back LIMIT: the defender's resting orders built (book pressure at the label threshold or more) on a candle trading at / beyond the level
 //   F   big fuel: the losing side's lots traded beyond the level are 1.5x normal or more and under water (TurnBox.h's Trapped line, Big / Huge)
+//   U   stops used up: after the run, the first push beyond the level whose burst of small orders is under 0.75x normal
 //   E   exhaustion (the existing Reversal Read letter)
 // dir +1 = bullish (a run of SELL stops under a low and what the buyers did after), -1 = the mirror. Every step belongs to the newest run of
 // its direction within WINDOW candles and prints ONCE per run (the first candle that qualifies). marks(i) depends only on candles <= i, so a
@@ -20,13 +23,14 @@
 #include <vector>
 
 namespace seq {
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";
 static const int WINDOW = 8;            // candles after the run in which its I / H / HL / F can print (HitBack.h H_CANDLES)
 static const double FUEL_X = 1.5;       // Big fuel (TurnBox.h fuelWord)
+static const double USED_X = 0.75;      // a push on a burst under this = the stops are used up (TurnBox.h)
 static const int PER_CANDLE = 2;        // letters drawn per candle at most (all are recorded)
 static const size_t KEEP = 4000, TRIM_AT = 5000;
-enum Code { SR = 0, I = 1, H = 2, HL = 3, F = 4, E = 5, NCODE = 6 };   // in order of priority
-inline const char* name(int c) { static const char* const n[NCODE] = { "SR", "I", "H", "HL", "F", "E" }; return c >= 0 && c < NCODE ? n[c] : ""; }
+enum Code { SR = 0, I = 1, H = 2, HL = 3, U = 4, F = 5, E = 6, NCODE = 7 };   // in order of priority
+inline const char* name(int c) { static const char* const n[NCODE] = { "SR", "I", "H", "HL", "U", "F", "E" }; return c >= 0 && c < NCODE ? n[c] : ""; }
 inline int codeOf(const std::string& s) { for (int c = 0; c < NCODE; ++c) if (s == name(c)) return c; return -1; }
 
 struct Mark { int code = 0; int dir = 0; };
@@ -40,7 +44,7 @@ inline bool bigFuel(long long lots, double pxLots, double norm, double close, in
 }
 
 // Src: ok(k) candle known; c(k) / l(k) / h(k) its close / low / high; run(k, dir) the stop run on candle k against dir's losers; hl(k, dir) the
-// defender's book pressure met on k; hb(k, dir) the H mark on k; fuel(k0, k, dir) big fuel of the run of candle k0 as of candle k; e(k, dir) an E on k
+// defender's book pressure met on k; burst(k, dir) the stops' side burst of small orders on k (x normal, < 0 = unknown); hb(k, dir) the H mark on k; fuel(k0, k, dir) big fuel of the run of candle k0 as of candle k; e(k, dir) an E on k
 template <class Src>
 inline std::vector<Mark> marks(const Src& S, int i, int first) {
     std::vector<Mark> out; if (i < first || !S.ok(i)) return out;
@@ -57,11 +61,13 @@ inline std::vector<Mark> marks(const Src& S, int i, int first) {
                 else if (code == HL) y = S.hl(j, dir) && (dir > 0 ? S.l(j) <= R.px : S.h(j) >= R.px);
                 else if (code == H) y = S.hb(j, dir);
                 else if (code == F) y = S.fuel(k, j, dir);
+                else if (code == U) { const double bx = j > k && (dir > 0 ? S.l(j) < R.px : S.h(j) > R.px) ? S.burst(j, dir) : -1.0; y = bx >= 0 && bx < USED_X; }
                 if (y) return j == i; }
             return false; };
         if (firstIs(k, I)) add(I, dir);
         if (firstIs(k, H)) add(H, dir);
         if (firstIs(k, HL)) add(HL, dir);
+        if (firstIs(k, U)) add(U, dir);
         if (firstIs(k, F)) add(F, dir);
     }
     std::stable_sort(out.begin(), out.end(), [](const Mark& a, const Mark& b) { return a.code < b.code; });
