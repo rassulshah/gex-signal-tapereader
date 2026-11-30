@@ -182,7 +182,7 @@ struct Lvp {
                 const long long rng = x.hi - x.lo, back = x.side > 0 ? x.hi - w.lo : w.hi - x.lo; double sum = 0; int nn = 0;
                 for (int q = k - 1; q >= 0 && nn < LVP_DR_N; --q) { const LvpWave& p = waves[(size_t)q]; if (p.dir == w.dir && p.hi > p.lo) { sum += (double)(p.hi - p.lo); ++nn; } }
                 const double dr = nn >= LVP_DR_NEED && sum > 0 ? (double)(w.hi - w.lo) / (sum / nn) : -1.0;
-                lvpYes = rng > 0 && x.vol > 0 && w.vol > 0 && w.vol * LVP_FRAC_D < x.vol * LVP_FRAC_N && dr > 0 && dr < 1.0 && (w.hi - w.lo) * LVP_FRAC_D < rng * LVP_FRAC_N /* (10:01 CT "lets do that also": the wave's own distance under 0.382 of the CoB wave) */ && back * LVP_FRAC_D >= rng * LVP_FRAC_N && back * LVP_FRAC_D <= rng * LVP_RET_MAX_N;
+                lvpYes = rng > 0 && x.vol > 0 && w.vol > 0 && w.vol * LVP_FRAC_D < x.vol * LVP_FRAC_N && dr > 0 && dr < 1.0 && (w.hi - w.lo) * LVP_FRAC_D < rng * LVP_FRAC_N /* (10:01 CT "lets do that also": the wave's own distance under 0.382 of the CoB wave) */ && back * LVP_FRAC_D >= rng * LVP_FRAC_N;   // (Rassul 11:28 CT "allow for deeper pullbacks !": no 0.618 cap)
             }
             if (lvpYes) {
                 bool dup = false; for (const LvpMark& m : marks) dup = dup || m.idx == w.e;

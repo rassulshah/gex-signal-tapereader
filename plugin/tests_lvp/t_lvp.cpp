@@ -6,7 +6,7 @@ int main(){ int f=0; auto ck=[&](bool got,bool want,const char*w){ if(got!=want)
  ck(zcf::lvpOk(1,200,100,1000,170,300,0.8,30),false,"only 0.30 back");
  ck(zcf::lvpOk(1,200,100,1000,162,300,0.8,30),false,"0.38 back is under 0.382");
  ck(zcf::lvpOk(1,200,100,1000,161,300,0.8,30),true,"0.39 back");
- ck(zcf::lvpOk(1,200,100,1000,138,300,0.8,30),false,"0.62 back is over 0.618");
+ ck(zcf::lvpOk(1,200,100,1000,138,300,0.8,30),true,"0.62 back: deeper pullbacks allowed"); ck(zcf::lvpOk(1,200,100,1000,105,300,0.8,30),true,"0.95 back");
  ck(zcf::lvpOk(1,200,100,1000,139,300,0.8,30),true,"0.61 back");
  ck(zcf::lvpOk(1,200,100,1000,155,382,0.8,30),false,"vol exactly 0.382");
  ck(zcf::lvpOk(1,200,100,1000,155,300,1.0,30),false,"dr 1.0");
