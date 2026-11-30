@@ -62,6 +62,7 @@ struct SWState {
     swc::Engine E; std::vector<RTDATE> raw; int off = 0;
     bool haveForm = false; swc::Bar formBar;
     std::string lastStatus; long long statusMs = -100000; long long statusFails = 0;
+    long long tuneMs = -100000; std::string tuneWhy = "not read yet"; bool tuneOn = false;   // (1.1.0) the nightly's tuned thresholds in force
 };
 
 static long long swcMs() {
@@ -87,6 +88,7 @@ public:
     void pump();
     bool identify(SWState& S);
     void feed(SWState& S);
+    void tuneRead(SWState& S);
     void status(SWState& S);
     long long localSec(RTDATE d);
 };
@@ -123,6 +125,24 @@ bool SWC_CLASS::identify(SWState& S) {
     return true;
 }
 
+// (1.1.0) the nightly's tuned thresholds (lra.sweepcob_score -> lsFlexLevels\LRA-SweepCobTune-<MKT>.csv), looked at every 30 s; bounded
+// read (4 KiB / 16 lines); a missing / garbled / other-market file = his defaults 1.8 / 0.7. A changed value replays the bars once.
+void SWC_CLASS::tuneRead(SWState& S) {
+    const long long now = swcMs(); if (now - S.tuneMs < 30000 && now >= S.tuneMs) return; S.tuneMs = now;
+    double cob = swc::COB_DR, lvp = swc::LVP_DR; std::string why = "no file"; bool on = false;
+    const std::string flex = swcFlex();
+    if (!flex.empty() && !S.E.mkt.empty()) {
+        std::ifstream f((flex + SWC_SEP "LRA-SweepCobTune-" + S.E.mkt + ".csv").c_str(), std::ios::binary);
+        if (f) { std::vector<std::string> L; std::string ln; size_t bytes = 0; bool big = false;
+            while (std::getline(f, ln)) { bytes += ln.size() + 1; if (bytes > 4096 || L.size() >= 16) { big = true; break; } L.push_back(ln); }
+            double c = 0, l = 0;
+            if (big) why = "file too big"; else if (swc::tune(L, S.E.mkt, c, l, why)) { cob = c; lvp = l; on = true; } }
+    }
+    S.tuneWhy = why; S.tuneOn = on;
+    if (std::fabs(cob - S.E.cobDr) > 1e-9 || std::fabs(lvp - S.E.lvpDr) > 1e-9) {
+        S.E.cobDr = cob; S.E.lvpDr = lvp; S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); S.off = 0; S.lastStatus.clear(); }
+}
+
 // closed bars in order, each once; a changed history, or more than MAX_BARS fed, = a replay of the newest KEEP_BARS
 void SWC_CLASS::feed(SWState& S) {
     const long n = getBarCount(); if (n < 3) return;
@@ -152,7 +172,7 @@ void SWC_CLASS::status(SWState& S) {
 #ifndef SWC_ZIG
     const long long now = swcMs(); if (now - S.statusMs < 30000 && now >= S.statusMs) return;
     const std::string flex = swcFlex(); if (flex.empty() || S.mkt.empty()) return;
-    const std::string text = swc::statusText(S.E, S.sym) + "STATUS_WRITE_FAILS," + std::to_string(S.statusFails) + "\n";
+    const std::string text = swc::statusText(S.E, S.sym) + "TUNE," + (S.tuneOn ? "nightly file" : "defaults (" + S.tuneWhy + ")") + "\nSTATUS_WRITE_FAILS," + std::to_string(S.statusFails) + "\n";
     S.statusMs = now; if (text == S.lastStatus) return;
     const std::string path = flex + SWC_SEP "SweepCob.status-" + S.E.mkt + "-" + std::to_string(S.spb) + ".txt", tmp = path + ".tmp";
     bool ok = false; { std::ofstream f(tmp.c_str(), std::ios::binary | std::ios::trunc); if (f) { f << text; f.flush(); ok = f.good(); } }
@@ -170,6 +190,7 @@ void SWC_CLASS::status(SWState& S) {
 void SWC_CLASS::pump() {
     SWState* S = slot_.get(this, true); if (!S) return;
     if (!identify(*S)) return;
+    try { tuneRead(*S); } catch (...) { }
     feed(*S);
     try { status(*S); } catch (...) { ++S->statusFails; }
 }
@@ -227,12 +248,12 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // on the price chart
-    p->setDescription("LRA Sweep Cob ZigZag v1.0.5 - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.0.5");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob ZigZag v1.1.0 - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
+    p->setVersion("1.1.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
-    p->setDescription("LRA Sweep Cob v1.0.5 - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.0.5");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob v1.1.0 - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
+    p->setVersion("1.1.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

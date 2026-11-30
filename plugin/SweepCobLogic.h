@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <map>
 #include <string>
@@ -34,8 +35,9 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.0.5";   // 1.0.5 (Rassul 17:47 CT screenshot "the sweep cob needs to be updated live"): the wave in progress is drawn too - its block from the last pivot to the newest bar with its ratio so far (it grows with the forming bar; no Cob / Lvp tag until the wave completes), and the ZigZag's dashed live leg carries the same ratio. 1.0.4 (Rassul 17:15 CT "why dont other bars have the ratio ?"): every wave's block carries its ratio (the Cob / Lvp / Fail / 1.8+ ones are placed first; one that would sit on another label is still left out). 1.0.3 (Rassul 16:34 CT "the origin of the cob low, its low should be below the high of the lod bar"): a bullish Cob's origin low must be below the HIGH of the bar that holds the session's low so far (session = from 5:00 PM CT, as of the wave's confirming bar); a bearish Cob's origin high above the LOW of the session-high bar. 1.0.2 (16:32-16:33 CT "why do you have +2 or + 3 or +4 ?", his pick "1"): the tag names the first swept level only ("Cob S1"); the full list stays in the status file. 1.0.1 (Rassul 2026-11-29 16:31 CT "remove x"): the pane's ratios read 2.4, not 2.4x (as on his ZigZag)
-static const double COB_DR = 1.8, LVP_DR = 0.7;
+static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-11-29, Rassul 18:48-18:50 CT "do you review the stop run and other indicator every night for refinement" / "i'll go with your recommendation"): the two thresholds are engine values (cobDr, lvpDr; his 1.8 / 0.7 are the defaults) so the nightly lra.sweepcob_score can deploy a per-market value that its judge passed (LRA-SweepCobTune-<MKT>.csv, tune() below: strict, inside fixed bands, all or nothing); scan = true (the nightly's scanner only) also records every wave's swept levels and its at-extreme flag; no rule change   // 1.0.5 (Rassul 17:47 CT screenshot "the sweep cob needs to be updated live"): the wave in progress is drawn too - its block from the last pivot to the newest bar with its ratio so far (it grows with the forming bar; no Cob / Lvp tag until the wave completes), and the ZigZag's dashed live leg carries the same ratio. 1.0.4 (Rassul 17:15 CT "why dont other bars have the ratio ?"): every wave's block carries its ratio (the Cob / Lvp / Fail / 1.8+ ones are placed first; one that would sit on another label is still left out). 1.0.3 (Rassul 16:34 CT "the origin of the cob low, its low should be below the high of the lod bar"): a bullish Cob's origin low must be below the HIGH of the bar that holds the session's low so far (session = from 5:00 PM CT, as of the wave's confirming bar); a bearish Cob's origin high above the LOW of the session-high bar. 1.0.2 (16:32-16:33 CT "why do you have +2 or + 3 or +4 ?", his pick "1"): the tag names the first swept level only ("Cob S1"); the full list stays in the status file. 1.0.1 (Rassul 2026-11-29 16:31 CT "remove x"): the pane's ratios read 2.4, not 2.4x (as on his ZigZag)
+static const double COB_DR = 1.8, LVP_DR = 0.7;   // his numbers = the defaults
+static const double COB_DR_MIN = 1.5, COB_DR_MAX = 2.5, LVP_DR_MIN = 0.5, LVP_DR_MAX = 0.9;   // (1.1.0) the bands a tuned value must be inside
 static const int REV_BARS = 3, AVG_N = 20, AVG_MIN = 5, PB_MAX = 3;
 static const int MAX_BARS = 6000, KEEP_BARS = 5000;   // the host feeds at most KEEP_BARS; at MAX_BARS it replays the newest KEEP_BARS
 
@@ -45,6 +47,7 @@ struct Wave {
     double size = 0, dr = 0, origin = 0;      // dr 0 = no average yet
     bool cob = false, lvp = false, fail = false; int pbOf = -1;   // pbOf = the Cob wave this one is a pullback of
     std::string lv;                            // the swept levels ("S1/LonLO")
+    std::string sw; bool ext = false;          // (1.1.0, scan only) every wave: the levels it swept and whether its origin is at the session extreme
 };
 
 struct Engine {
@@ -52,6 +55,7 @@ struct Engine {
     std::vector<Bar> B; std::vector<klv::Bar> K; std::vector<svl::Cls> cls; cobs::Htf H; std::vector<cobs::HSnap> hs;
     std::map<long, std::map<std::string, double> > L;   // a session's key levels, known from its first RTH bar
     int d = 0, ext = 0, start = 0; std::vector<Wave> W;
+    double cobDr = COB_DR, lvpDr = LVP_DR; bool scan = false;   // (1.1.0) kept across reset(): the host / the scanner set them
     struct Look { int cob = -1, n = 0; }; std::vector<Look> looks;
     struct Ext { int hiI = -1, loI = -1; }; std::map<long, Ext> X;   // (1.0.3) a session's high bar / low bar so far (the first bar at that price)
     long long offExt_ = 0;   // sweeps of 1.8x+ that were not at the session extreme (not a Cob)
@@ -110,11 +114,12 @@ struct Engine {
             const bool broke = cw.dir > 0 ? px < cw.origin : px > cw.origin;
             if (broke) { if (!w.fail) { w.fail = true; ++fails_; } looks.erase(looks.begin() + (long)q); continue; }
             if (w.pbOf < 0) w.pbOf = k.cob;
-            if (!w.lvp && w.dr > 0 && w.dr <= LVP_DR + 1e-9) { w.lvp = true; ++lvps_; }
+            if (!w.lvp && w.dr > 0 && w.dr <= lvpDr + 1e-9) { w.lvp = true; ++lvps_; }
             if (++k.n >= PB_MAX) { looks.erase(looks.begin() + (long)q); continue; }
             ++q;
         }
-        if (w.dr >= COB_DR - 1e-9) { const std::string lv = sweptBy(w);
+        if (scan) { w.sw = sweptBy(w); w.ext = atExtreme(w); }
+        if (w.dr >= cobDr - 1e-9) { const std::string lv = sweptBy(w);
             if (!lv.empty()) { if (atExtreme(w)) { w.lv = lv; w.cob = true; ++cobs_; Look k; k.cob = me; looks.push_back(k); } else ++offExt_; } }
         W.push_back(w);
     }
@@ -195,7 +200,7 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* f
         const int a = std::max(w.s + 1, v.first), b2 = std::min(w.e, v.last); if (b2 < a) continue;
         int x0 = (int)std::lround(v.X(a)) - v.bw / 2, x1 = (int)std::lround(v.X(b2)) + (v.bw - 1) / 2;
         x0 = std::max(x0, v.l); x1 = std::min(x1, right - 1); if (x1 < x0) continue;
-        const bool up = w.dir > 0, hot = w.cob || w.lvp, big = w.dr >= COB_DR - 1e-9;
+        const bool up = w.dir > 0, hot = w.cob || w.lvp, big = w.dr >= E.cobDr - 1e-9;
         Prim p; p.k = 0; p.x0 = x0; p.x1 = x1; p.y0 = yOf(w.dr); p.y1 = bot;
         p.col = up ? (hot ? C_UP : big ? C_UP_MID : C_UP_DIM) : (hot ? C_DN : big ? C_DN_MID : C_DN_DIM);
         P.push_back(p); Blk k; k.w = &w; k.x0 = x0; k.x1 = x1; k.y = p.y0; blk.push_back(k);
@@ -203,17 +208,17 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* f
     int lvX = -1, lvY = 0;   // (1.0.5) the wave in progress: last pivot + 1 .. the newest bar on the chart
     if (lw.ok && lw.dr > 0) { const int a0 = std::max(lw.s + 1, v.first), b0 = std::min((int)E.B.size(), v.last);
         if (b0 >= a0) { int x0 = std::max((int)std::lround(v.X(a0)) - v.bw / 2, v.l), x1 = std::min((int)std::lround(v.X(b0)) + (v.bw - 1) / 2, right - 1);
-            if (x1 >= x0) { Prim p; p.k = 0; p.x0 = x0; p.x1 = x1; p.y0 = yOf(lw.dr); p.y1 = bot; const bool big = lw.dr >= COB_DR - 1e-9;
+            if (x1 >= x0) { Prim p; p.k = 0; p.x0 = x0; p.x1 = x1; p.y0 = yOf(lw.dr); p.y1 = bot; const bool big = lw.dr >= E.cobDr - 1e-9;
                 p.col = lw.dir > 0 ? (big ? C_UP_MID : C_UP_DIM) : (big ? C_DN_MID : C_DN_DIM); P.push_back(p); lvX = (x0 + x1) / 2; lvY = p.y0; } } }
-    { Prim a; a.k = 2; a.x0 = v.l; a.x1 = right - 1; a.y0 = a.y1 = yOf(COB_DR); a.col = C_TXT; P.push_back(a);
-      Prim c; c.k = 2; c.x0 = v.l; c.x1 = right - 1; c.y0 = c.y1 = yOf(LVP_DR); c.col = C_GREY; P.push_back(c); }
+    { Prim a; a.k = 2; a.x0 = v.l; a.x1 = right - 1; a.y0 = a.y1 = yOf(E.cobDr); a.col = C_TXT; P.push_back(a);
+      Prim c; c.k = 2; c.x0 = v.l; c.x1 = right - 1; c.y0 = c.y1 = yOf(E.lvpDr); c.col = C_GREY; P.push_back(c); }
     // tags first (Cob, Lvp, Fail), then the ratios of the waves that matter
     for (const Blk& k : blk) { const Wave& w = *k.w; const int xc = (k.x0 + k.x1) / 2;
         if (w.cob) text(xc, k.y - 2 * v.textH - 1, cobText(w), w.dir > 0 ? C_UP : C_DN, true);
         else if (w.lvp) text(xc, k.y - 2 * v.textH - 1, "Lvp", C_TXT, true);
         else if (w.fail) text(xc, k.y - 2 * v.textH - 1, "Fail", C_GREY, true); }
     for (int pass = 0; pass < 2; ++pass) for (const Blk& k : blk) { const Wave& w = *k.w;   // (1.0.4) every wave; the ones that matter first
-        const bool key = w.cob || w.lvp || w.fail || w.pbOf >= 0 || w.dr >= COB_DR - 1e-9;
+        const bool key = w.cob || w.lvp || w.fail || w.pbOf >= 0 || w.dr >= E.cobDr - 1e-9;
         if (key == (pass == 0)) text((k.x0 + k.x1) / 2, k.y - v.textH - 1, ratioText(w.dr, false, w.dir), key ? C_TXT : C_HEAD, true); }
     if (lvX >= 0) text(lvX, lvY - v.textH - 1, ratioText(lw.dr, false, lw.dir), C_TXT, true);
     P.insert(P.end(), tx.begin(), tx.end());
@@ -257,10 +262,33 @@ inline std::vector<Prim> zigLayout(const Engine& E, const View& v, const Bar* fo
     return P;
 }
 
+// (1.1.0) the nightly's tuned thresholds, LRA-SweepCobTune-<MKT>.csv:  VERSION,1 / MARKET,<MKT> / COB_DR,<x> / LVP_DR,<x> / ASOF,<date>
+// Strict: VERSION first, MARKET must match, both numbers full-token, finite and inside their bands - anything else = false and the
+// defaults stay (why says which line). All or nothing.
+inline bool tuneNum(const std::string& t, double lo, double hi, double& out) {
+    if (t.empty() || t.size() > 12) return false;
+    char* end = nullptr; const double v = std::strtod(t.c_str(), &end);
+    if (!end || *end != 0 || !std::isfinite(v) || v < lo - 1e-9 || v > hi + 1e-9) return false;
+    out = v; return true;
+}
+inline bool tune(const std::vector<std::string>& L, const std::string& market, double& cob, double& lvp, std::string& why) {
+    double c = 0, l = 0; bool hc = false, hl = false, hm = false; size_t n = 0;
+    for (std::string ln : L) { while (!ln.empty() && (ln.back() == '\r' || ln.back() == ' ')) ln.pop_back(); if (ln.empty() || ln[0] == '#') continue;
+        const size_t k = ln.find(','); if (k == std::string::npos) { why = "bad line"; return false; } const std::string a = ln.substr(0, k), b = ln.substr(k + 1);
+        if (n++ == 0) { if (a != "VERSION" || b != "1") { why = "VERSION,1 must be first"; return false; } continue; }
+        if (a == "MARKET") { if (b != market) { why = "another market"; return false; } hm = true; }
+        else if (a == "COB_DR") { if (hc || !tuneNum(b, COB_DR_MIN, COB_DR_MAX, c)) { why = "COB_DR outside 1.5 - 2.5"; return false; } hc = true; }
+        else if (a == "LVP_DR") { if (hl || !tuneNum(b, LVP_DR_MIN, LVP_DR_MAX, l)) { why = "LVP_DR outside 0.5 - 0.9"; return false; } hl = true; }
+        else if (a == "ASOF") { if (b.size() > 40) { why = "bad ASOF"; return false; } }
+        else { why = "unknown line " + a.substr(0, 20); return false; } }
+    if (!hm || !hc || !hl) { why = "MARKET, COB_DR and LVP_DR are all needed"; return false; }
+    cob = c; lvp = l; why = "nightly file"; return true;
+}
+
 inline std::string statusText(const Engine& E, const std::string& sym) {
     std::string s = std::string("lsSweepCob ") + VERSION + "\nVERSION," + VERSION + "\nMARKET," + E.mkt + "\nSYMBOL," + sym + "\nSECONDS_PER_BAR," + std::to_string(E.perSec) +
         "\nRULES,ZigZag High/Low 3 bars; ratio = wave / average of the previous 20 same-direction waves (5+); Cob = a swept level (S1 S2 R1 R2 or a session key level, pivot bar closed back through it), ratio >= 1.8 and the origin at the session extreme (its low under the high of the LOD bar; mirror); Lvp = a pullback (first 3) that holds the Cob origin with ratio <= 0.7; Fail = a pullback through the origin" +
-        "\nBARS," + std::to_string(E.B.size()) + "\nWAVES," + std::to_string(E.W.size()) + "\nCOBS," + std::to_string(E.cobs_) + "\nLVPS," + std::to_string(E.lvps_) + "\nFAILS," + std::to_string(E.fails_) + "\nSWEEPS_NOT_AT_EXTREME," + std::to_string(E.offExt_) + "\n";
+        "\nCOB_DR," + ratioText(E.cobDr, false, 1) + "\nLVP_DR," + ratioText(E.lvpDr, false, 1) + "\nBARS," + std::to_string(E.B.size()) + "\nWAVES," + std::to_string(E.W.size()) + "\nCOBS," + std::to_string(E.cobs_) + "\nLVPS," + std::to_string(E.lvps_) + "\nFAILS," + std::to_string(E.fails_) + "\nSWEEPS_NOT_AT_EXTREME," + std::to_string(E.offExt_) + "\n";
     int n = 0;
     for (size_t k = E.W.size(); k-- > 0 && n < 40;) { const Wave& w = E.W[k]; if (!w.cob && !w.lvp && !w.fail) continue; ++n;
         char b[200]; std::snprintf(b, sizeof b, "%s,%lld,%s,%.2f,%s,%.10g\n", w.cob ? "COB" : w.lvp ? "LVP" : "FAIL", E.B[(size_t)w.e].t, w.dir > 0 ? "UP" : "DN", w.dr, w.lv.empty() ? "-" : w.lv.c_str(), w.origin); s += b; }
