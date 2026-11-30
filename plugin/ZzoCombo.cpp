@@ -109,6 +109,7 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -150,6 +151,9 @@ struct ZState {
     zzd::Engine E; std::vector<RTDATE> raw; int off = 0;
     bool vapFault = false;
     bool haveForm = false; zzd::Bar formBar;
+    // (3.4.0) the stop-run journal of this market's session (lsFlexLevels\SR\<MKT>-<spb>-<session>.csv, written by the Reversal Read's
+    // SR_BACKGROUND writer while Investor/RT runs): candle END -> its biggest stop burst up / down (x normal), candle END -> a run at a level
+    std::string sjPath; long long sjMs = -1; std::map<long long, std::pair<double, double> > sjB; std::map<long long, std::pair<std::string, int> > sjR;
     int hov = -1, hovX = -1; pc::Tracker cur;   // (3.2.1) hovX = the mouse x in the pane
       // (3.1.0) the chart bar under the mouse (-1 = not in this pane): the wave read is about its wave
     std::vector<zzd::Wave> vWaves; long long vSig[12] = { 0 }; bool vOk = false;   // (2.8.2) the waves to draw, rebuilt only when a bar or the forming bar changed
@@ -245,6 +249,60 @@ int ZzoCombo::barDelta(ZState& S, int chartBar, long long& d, long long hT, long
             if (xl && (pt == lT || pt == lT + 1)) *xl += vv; }
     }
     return any ? 1 : 0;
+}
+
+// ---- (3.4.0) the order-flow line of the Wave Volume read ---------------------------------------------------------------------------
+static void zdCivil(long long z, int& y, int& m, int& d) {   // days since 1970-01-01 -> the date
+    z += 719468; const long long era = (z >= 0 ? z : z - 146096) / 146097; const unsigned doe = (unsigned)(z - era * 146097);
+    const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365; y = (int)yoe + (int)(era * 400);
+    const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100); const unsigned mp = (5 * doy + 2) / 153;
+    d = (int)(doy - (153 * mp + 2) / 5 + 1); m = (int)(mp < 10 ? mp + 3 : mp - 9); if (m <= 2) ++y;
+}
+static std::string zdSession(long long t) {   // a bar END in local seconds -> its session's date (5:00 PM -> 5:00 PM, named by the day it ends; a weekend -> Monday)
+    long long d = zzd::floorDiv(t - 1 + 7 * 3600, 86400); const int wd = (int)(((d % 7) + 11) % 7);   // 0 = Sunday
+    if (wd == 6) d += 2; else if (wd == 0) d += 1;
+    int y = 0, m = 0, dd = 0; zdCivil(d, y, m, dd); char b[32]; std::snprintf(b, sizeof b, "%04d-%02d-%02d", y, m, dd); return b;
+}
+static void zdFlowLoad(ZState& S, long long now) {   // at most every 10 s; a file that cannot be read leaves the last good copy
+    if (S.E.B.empty() || (S.sjMs >= 0 && now - S.sjMs < 10000)) return;
+    S.sjMs = now; const std::string dir = zdFlex(); if (dir.empty()) return;
+    const std::string path = dir + ZD_SEP "SR" ZD_SEP + cobs::mktKey(S.mkt) + "-" + std::to_string(S.spb) + "-" + zdSession(S.E.B.back().t) + ".csv";
+    if (path != S.sjPath) { S.sjPath = path; S.sjB.clear(); S.sjR.clear(); }
+    std::ifstream f(path.c_str()); if (!f) return;
+    std::map<long long, std::pair<double, double> > B; std::map<long long, std::pair<std::string, int> > R; std::string l; int nl = 0; long long prevEnd = 0; int warm = 20;   // the first 20 candles after a start / a gap: the journal's norms are still thin, their bursts are not counted
+    while (std::getline(f, l) && ++nl < 20000) {
+        if (l.size() < 4 || l.size() > 400 || l[1] != '|') continue;
+        std::vector<std::string> p; size_t a = 0;
+        for (;;) { const size_t b = l.find('|', a); p.push_back(l.substr(a, b == std::string::npos ? std::string::npos : b - a)); if (b == std::string::npos) break; a = b + 1; }
+        if (l[0] == 'B' && p.size() >= 10) {   // B|end|o|h|l|c|nU|nD|xU|xD|...: a burst of under 8 orders is not counted (thin norms right after a start)
+            const long long e = std::atoll(p[1].c_str()); const int nu = std::atoi(p[6].c_str()), nd = std::atoi(p[7].c_str()); double xu = std::atof(p[8].c_str()), xd = std::atof(p[9].c_str());
+            if (!(xu >= 0) || xu > 1000 || nu < 8) xu = 0;
+            if (!(xd >= 0) || xd > 1000 || nd < 8) xd = 0;
+            if (e > 0) { if (prevEnd > 0 && e - prevEnd > (long long)S.spb) warm = 20;
+                if (warm > 0) { --warm; xu = xd = 0; }
+                prevEnd = e; B[e] = std::make_pair(xu, xd); } }
+        else if (l[0] == 'R' && p.size() >= 7) {   // R|id|ms|bar end|level|ticks|dir|...
+            const long long e = std::atoll(p[3].c_str()); const int d = std::atoi(p[6].c_str());
+            if (e > 0 && !p[4].empty() && p[4].size() < 16 && (d == 1 || d == -1)) R[e] = std::make_pair(p[4], d); }
+    }
+    S.sjB.swap(B); S.sjR.swap(R);
+}
+static std::string zdFlow(const ZState& S, const std::vector<zzd::Wave>& waves) {   // the wave in progress first, else the last finished one
+    if (S.sjB.empty()) return std::string();
+    int seen = 0;
+    for (size_t k = waves.size(); k-- > 0 && seen < 2;) {
+        const zzd::Wave& w = waves[k]; if (!w.hasV) continue;
+        ++seen; double mx = 0; int n = 0, have = 0, tot = 0; std::string run;
+        for (int i = std::max(0, w.s); i <= w.e && i < (int)S.E.B.size(); ++i) {
+            ++tot; const long long t = S.E.B[(size_t)i].t;
+            const std::map<long long, std::pair<double, double> >::const_iterator b = S.sjB.find(t);
+            if (b != S.sjB.end()) { ++have; const double x = w.dir > 0 ? b->second.first : b->second.second; if (x > mx) mx = x; if (x >= wvs::BURST_MIN) ++n; }
+            const std::map<long long, std::pair<std::string, int> >::const_iterator r = S.sjR.find(t);
+            if (r != S.sjR.end() && r->second.second == w.dir) run = r->second.first; }
+        const std::string t = wvs::flowLine(w.dir, w.live, mx, n, run, w.cmx, tot > 0 && 2 * have >= tot);
+        if (!t.empty()) return t;
+    }
+    return std::string();
 }
 
 long long ZzoCombo::localSec(RTDATE d) {
@@ -500,11 +558,12 @@ int ZzoCombo::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
           if (!S->vOk || std::memcmp(sig, S->vSig, sizeof sig) != 0) { S->vWaves = S->E.view(S->haveForm ? &S->formBar : nullptr); std::memcpy(S->vSig, sig, sizeof sig); S->vOk = true; } }
         const std::vector<zzd::Wave>& waves = S->vWaves;
         const bool noFoot = !S->E.B.empty() && S->E.noVap >= (long long)S->E.B.size();   // no footprint on this chart: volume still works, Ab cannot
-        const std::string head = std::string("Cob Reader ") + zcf::COMBO_VERSION + (noFoot ? "  no footprint - Ab off" : "");
+        const std::string head = std::string("Wave Volume v") + zcf::COMBO_VERSION + (noFoot ? "  no footprint - Ab off" : "");   // (3.4.0, Rassul 2026-11-30 07:03 CT "i will call these two indicators price wave and wave volume")
         S->cur.pane.l = pane.left; S->cur.pane.t = pane.top; S->cur.pane.r = pane.right; S->cur.pane.b = pane.bottom;   // (3.1.0) for mouseLeft
         S->xr.pick = S->hov >= 0 ? S->hov - S->off : -1;   // (3.1.0) the bar under the mouse as an engine index
         S->xr.readX = ve >= (int)n - 1 ? (int)v.X((int)n - 1 - off) + (int)v.bw / 2 + 18 : -1;   // (3.0.1) the read box sits right of the last candle
         if (S->hov == (int)n - 1 && S->xr.readX >= 0 && S->hovX > S->xr.readX - 16) S->xr.pick = -1;   // (3.2.1) the mouse right of the last candle = the last finished wave
+        zdFlowLoad(*S, zdMs()); S->xr.flow = zdFlow(*S, waves);   // (3.4.0) the order-flow line (stop bursts / a run / a climax inside the newest waves)
         S->last = zzd::layoutCombo(S->E, waves, S->haveForm ? S->formBar.vol : 0, v, head, &S->F, &S->xr);
         const int L = pane.left, T = pane.top, R = pane.right, Bt = pane.bottom;
         for (const zzd::Prim& p : S->last.p) {
@@ -531,6 +590,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | VAP_REQUIRED | TRACK_MOUSE);   // its own pane, draws itself; (3.1.0) the mouse picks the wave the read is about
 #endif
     p->setDescription("LRA Cob Reader v3.1.0 (was ZZO Combo; 3.1.0 = the wave read: verdict, wave, two behaviour lines and the numbers, for the wave under the mouse; 3.0.3 = the CoBs of lsCobSignal 1.9.0: a key level or a 3-hour level swept; 3.0.2 = the wave columns show the wave's volume itself, as IRT's ZZO; 3.0.1 = the read box sits right of the last candle; 3.0.0 = the 3-hour-sweep CoBs of lsCobSignal with the checklist) - 3-bar High/Low ZigZag waves: volume ramp vs the last 5 same-way waves, 2.0x+ ratio and count; Cob = the CoB Signal's 3-hour-sweep CoB (a count 10+ wave whose origin swept a standing 3-hour S1 / S2 / R1 / R2 and came back through it), Lvp = its low-volume pullback; read box: Cob, Lvl, Check (3row, SMA, S1 / R1), Lvp, Warn (counter wave 0.8x+), Win. No settings.");
-    p->setVersion("3.3.3");   // = zcf::COMBO_VERSION (gex-build reads this literal)
+    p->setVersion("3.4.0");   // = zcf::COMBO_VERSION (gex-build reads this literal)
     return p;
 }
