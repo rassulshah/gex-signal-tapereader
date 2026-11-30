@@ -8,14 +8,15 @@ struct Sess { std::vector<long long> key; std::vector<double> c, l, h, xU, xD; s
 struct Src { const Sess* s; int cut;
     bool ok(int k) const { return k >= 0 && k < s->n && k <= cut; }
     double c(int k) const { return s->c[(size_t)k]; } double l(int k) const { return s->l[(size_t)k]; } double h(int k) const { return s->h[(size_t)k]; }
-    sqm::Run run(int k, int dir) const { std::vector<prd::KeyRun> r; for (const prd::KeyRun& q : s->runs) if (q.end <= s->key[(size_t)cut]) r.push_back(q); return sqm::keyRun(r, s->key[(size_t)k], dir, s->minRel); }
+    sqm::Run run(int k, int dir) const { std::vector<prd::KeyRun> r; for (const prd::KeyRun& q : s->runs) if (q.end <= s->key[(size_t)cut]) r.push_back(q); const std::function<bool(double)> fr = [&](double px) { return sqm::fresh(*this, k, dir, px, 0); }; return sqm::keyRun(r, s->key[(size_t)k], dir, s->minRel, &fr); }
     double hlx(int k, int dir) const { return (dir > 0 ? s->hlU : s->hlD)[(size_t)k] != 0 ? 2.5 : 0.0; }
     double hmx(int k, int dir) const { return (dir > 0 ? s->hmU : s->hmD)[(size_t)k] != 0 ? 2.2 : 0.0; }   // (1.3.0) the bright bar met
     // (1.2.0) hbU / hbD = the defender's big lots on the candle; with lot rows (the replay) the six recorded numbers
     bool lots(int k, int dir, long long& d, long long& p, long long& de, long long& pe) const {
         if (!s->lot.empty()) { const std::vector<long long>& v = s->lot[(size_t)k]; if (v.size() != 6) return false; if (dir > 0) { d = v[0]; p = v[1]; de = v[2]; pe = v[3]; } else { d = v[1]; p = v[0]; de = v[5]; pe = v[4]; } return true; }
         d = de = (dir > 0 ? s->hbU : s->hbD)[(size_t)k]; p = pe = (dir > 0 ? s->hbD : s->hbU)[(size_t)k]; return true; }
-    void levels(int k, int dir, std::vector<double>& out) const { const int want = dir > 0 ? -1 : 1; for (const prd::KeyRun& q : s->runs) if (q.end == s->key[(size_t)k] && q.end <= s->key[(size_t)cut] && q.side == want && !prd::priceName(q.lvl).empty()) out.push_back(q.px); }
+    void levels(int k, int dir, std::vector<double>& out) const { const int want = dir > 0 ? -1 : 1; for (const prd::KeyRun& q : s->runs) if (q.end == s->key[(size_t)k] && q.end <= s->key[(size_t)cut] && q.side == want && !prd::priceName(q.lvl).empty() && sqm::fresh(*this, k, dir, q.px, 0)) out.push_back(q.px); }
+    double runx(int k, int dir) const { const int want = dir > 0 ? -1 : 1; double m = 0; for (const prd::KeyRun& q : s->runs) if (q.end == s->key[(size_t)k] && q.end <= s->key[(size_t)cut] && q.side == want && q.x > m && !prd::priceName(q.lvl).empty() && sqm::fresh(*this, k, dir, q.px, 0)) m = q.x; return m; }
     double hRatio() const { return 2.0; } long long hLots() const { return s->hLots; }
     double burst(int k, int dir) const { return dir > 0 ? s->xD[(size_t)k] : s->xU[(size_t)k]; }
     bool fuel(int k0, int k, int) const { return s->fu[(size_t)k] != 0 && k >= k0; } };
@@ -111,5 +112,15 @@ int main(int argc, char** argv) {
       for (int i = 0; i < s.n; ++i) { char b[32]; std::snprintf(b, sizeof b, "%.1f/%.1f ", sqm::stopVal(S, PV, i, 1, 0), sqm::stopVal(S, PV, i, -1, 0)); o += b; }
       eq(o, "0.0/0.0 0.0/0.0 0.0/0.0 0.0/0.0 0.0/0.0 0.0/0.0 3.0/0.0 0.0/0.0 1.3/0.0 1.4/0.0 1.5/0.0 ", "strip: the break candle, blank under 1.0, then every candle under the level inside 5 candles, no VWAP level");
       std::string u; for (int i = 0; i < s.n; ++i) u += sqm::stopUsed(S, PV, i, 1, 0) || sqm::stopUsed(S, PV, i, -1, 0) ? "U" : "."; eq(u, ".......U...", "strip U: under the level after the stops fired, on a burst under 0.75"); }
+    // 8. (1.4.3) a level price falls through from far beyond is not a run; a second push just past a level poked 2 candles earlier is
+    { Sess s; for (int i = 0; i < 8; ++i) add(s, 1000 + i * 180, 130, 126, 128);                     // 4-point candles far above both levels
+      add(s, 2440, 128, 98, 100, 3, 3);                                                              // the flush: down through 101 and 100.5, back to 100
+      add(s, 2620, 104, 99, 103, 3, 0.5);                                                            // back up through 101
+      s.runs.push_back(kr(2440, "PHH", 101.0, 1, 4.0)); s.runs.push_back(kr(2440, "Open", 100.5, -1, 4.0)); s.runs.push_back(kr(2620, "PHH", 101.0, 1, 4.0));
+      std::string o; for (int i = 0; i < s.n; ++i) { Src S{ &s, i }; for (const sqm::Emit& e : sqm::decideAt(S, i, 0)) { o += std::to_string(e.bar) + sqm::label(e.m) + (e.m.dir > 0 ? "+ " : "- "); } }
+      eq(o, "8SR+ 9R+ ", "flush: sell stops under the Open are a run; the high it fell through is not, on the way down or back up");
+      Src S{ &s, s.n - 1 }; const std::vector<sqm::Piv> PV = sqm::pivots(S, 0, s.n - 1); char b[48]; std::snprintf(b, sizeof b, "%.1f %.1f %.1f", sqm::stopVal(S, PV, 8, 1, 0), sqm::stopVal(S, PV, 8, -1, 0), sqm::stopVal(S, PV, 9, -1, 0)); eq(b, "4.0 0.0 0.0", "strip: the run's own burst under the Open; no buy-stop value on the level it fell through"); }
+    { Sess s; for (int i = 0; i < 8; ++i) add(s, 1000 + i * 180, 108, 104, 106); add(s, 2440, 112, 106, 109); add(s, 2620, 110.5, 107, 108); add(s, 2800, 115, 108, 114, 3, 1);
+      s.runs.push_back(kr(2800, "AsiaHI", 110.0, 1, 4.0)); Src S{ &s, 10 }; eq(str(sqm::marks(S, 10, 0)), "SR-", "second push: poked 2 points over the level 2 candles earlier, still a run"); }
     std::cout << (fails ? "FAILED " : "all passed ") << fails << "\n"; return fails ? 1 : 0;
 }

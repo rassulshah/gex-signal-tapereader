@@ -1,3 +1,12 @@
+// (1.4.3 also, Rassul 16:48 CT "there should be a clear step by step sequence of the stop run then the U otherwise it makes not sense , the u
+// says the stop run is used up", "shouldnt they be part of the same downwave ?") U - the letter and the strip's - is a NEW PUSH of the same
+// wave: the candle trades beyond every candle since the stops fired (a new low under a low, a new high over a high) on a burst under USED_X.
+// A quiet candle after the turn, or one that does not extend the move, is no U.
+// SeqMarks.h 1.4.3 (2026-11-30, Rassul 16:44-16:46 CT "i see a red U and a green U , which one is valid here ?", "fix"): fresh() - a key level
+// counts as RUN only when price had not just been well beyond it: in the FRESH_N (5) candles before, no candle traded more than FRESH_X (1.0)
+// x the average candle range (the 14 before) past the level on the stops' side. ES 2026-11-30 3:00 PM: the close flush fell 30 points through
+// the prior hour high and crossed it again on the way back - "buy stops over PhrH", a red SR / U on a level that was never a high being tested.
+// A second push a few ticks past a level that was poked 2 candles earlier (ES 2:51 PM over the Asia high) stays a run.
 // SeqMarks.h 1.4.0 (2026-11-30, Rassul 14:47-16:12 CT "show ... the bursts that identify stop runs", "just show a strip below the indicator with
 // values like 1.2", "what about filtering the display of stops only for the bars that are penetratign a level to reduce some noise", "ok lets go
 // with your recommendation"): stopVal - the STOPS STRIP's value of a candle. A candle shows the stops' burst of a side (sell stops under a low,
@@ -52,13 +61,15 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
 #include "PressRead.h"
 
 namespace sqm {
-static const char* const VERSION = "1.4.2";
+static const char* const VERSION = "1.4.3";
+static const int FRESH_N = 5, FRESH_RANGE_N = 14; static const double FRESH_X = 1.0;   // (1.4.3) see fresh()
 static const double STRIP_X = 1.0;     // (1.4.0) the least burst the stops strip prints
 static const int STRIP_WIN = 5;        // (1.4.1, Rassul 2026-11-30 16:38-16:39 CT "isnt 8 candles a lot ?", "lets cap it to 5 candles") the strip follows a broken level for 5 candles after the break (the letters keep WINDOW)
 static const double H_FULL_X = 1.0;    // (1.2.0) the full hit back (HitBack.h rule met on the run)
@@ -88,7 +99,7 @@ inline std::string label(const Mark& m) { return name(m.code, m.loc); }   // let
 // the key PRICE-level run ON the candle with time key `key` for sequence direction dir (+1 = sell stops under a low): the strongest journal run
 // ending on that candle, burst RUN_BURST+ (lsSR), a price level (not a MenthorQ / VWAP-band name), at least minRel x the typical key-level run
 // decided before the candle (the median of the price-level runs with burst 1x+, padded to 5 with KEY_TYP0) - PressRead.h context's own numbers.
-inline Run keyRun(const std::vector<prd::KeyRun>& runs, long long key, int dir, double minRel) {
+inline Run keyRun(const std::vector<prd::KeyRun>& runs, long long key, int dir, double minRel, const std::function<bool(double)>* flt = nullptr) {   // (1.4.3) flt(px) false = that level is not a run on this candle
     Run out; if (dir == 0 || key <= 0) return out; const int want = dir > 0 ? -1 : 1;
     // (1.1.1) runs above TYP_MAX_X are left out of the typical run: a burst of 10x+ is a reading taken with no baseline (the candles right after a
     // restart, 2026-11-30 9:15: 15x - 48x) - with them in, the typical run was ~20x and every real run of the day failed the test (NQ 12:30 ONH, 2.3x)
@@ -96,11 +107,23 @@ inline Run keyRun(const std::vector<prd::KeyRun>& runs, long long key, int dir, 
     while (kx.size() < 5) kx.push_back(prd::KEY_TYP0);
     const double kTyp = prd::median(kx); if (!(kTyp > 0)) return out;
     const prd::KeyRun* best = nullptr;
-    for (const prd::KeyRun& r : runs) if (r.end == key && r.side == want && r.x >= RUN_BURST && !prd::priceName(r.lvl).empty() && (!best || r.x > best->x)) best = &r;
+    for (const prd::KeyRun& r : runs) if (r.end == key && r.side == want && r.x >= RUN_BURST && !prd::priceName(r.lvl).empty() && (!best || r.x > best->x) && (!flt || (*flt)(r.px))) best = &r;
     if (!best || best->x / kTyp < minRel - 1e-9) return out;
     out.ok = true; out.px = best->px; out.x = best->x; out.rel = best->x / kTyp; out.vol = best->vol; out.lvl = prd::priceName(best->lvl); return out;
 }
 
+// (1.4.3) does candle j extend the move past every candle a .. j - 1 (the same wave pushing on)?
+template <class Src>
+inline bool newExt(const Src& S, int a, int j, int dir) { for (int q = a; q < j; ++q) if (S.ok(q) && !(dir > 0 ? S.l(j) < S.l(q) : S.h(j) > S.h(q))) return false; return j > a; }
+// (1.4.3) is the level at px a level price is REACHING on candle k (not one it just fell / rose through from far beyond)?
+template <class Src>
+inline bool fresh(const Src& S, int k, int dir, double px, int first) {
+    double sum = 0; int n = 0; for (int j = k - 1; j >= first && j >= k - FRESH_RANGE_N; --j) if (S.ok(j)) { sum += S.h(j) - S.l(j); ++n; }
+    if (n < 3 || !(sum > 0)) return true;
+    const double tol = FRESH_X * sum / n;
+    for (int j = k - 1; j >= first && j >= k - FRESH_N; --j) if (S.ok(j) && (dir > 0 ? px - S.l(j) : S.h(j) - px) > tol) return false;
+    return true;
+}
 inline bool bigFuel(long long lots, double pxLots, double norm, double close, int dir) {   // lots = the losing side's lots beyond the level; pxLots = sum lots x price
     if (lots <= 0 || !(norm > 0)) return false;
     const double avg = pxLots / (double)lots, under = dir > 0 ? close - avg : avg - close;
@@ -151,7 +174,7 @@ inline std::vector<Mark> marks(const Src& S, int i, int first, std::vector<Emit>
                 if (code == HL) y = S.hlx(j, dir) > 0 && (dir > 0 ? S.l(j) <= Rn.px : S.h(j) >= Rn.px);
                 else if (code == H) y = S.hmx(j, dir) > 0 && (dir > 0 ? S.l(j) <= Rn.px : S.h(j) >= Rn.px);   // (1.3.0) the bright bar
                 else if (code == F) y = S.fuel(k, j, dir);
-                else if (code == U) { const double bx = j > k && (dir > 0 ? S.l(j) < Rn.px : S.h(j) > Rn.px) ? S.burst(j, dir) : -1.0; y = bx >= 0 && bx < USED_X; }
+                else if (code == U) { const double bx = j > k && (dir > 0 ? S.l(j) < Rn.px : S.h(j) > Rn.px) && newExt(S, k, j, dir) ? S.burst(j, dir) : -1.0; y = bx >= 0 && bx < USED_X; }
                 if (y) return j == i; }
             return false; };
         // R: every close back across the level counts while the run is live - the first, and ONE more when that reclaim was lost (a later candle
@@ -224,7 +247,7 @@ inline std::vector<Emit> decideAt(const Src& S, int i, int first) {
                 if (code == HL) y = S.hlx(j, dir) > 0 && (dir > 0 ? S.l(j) <= L.px : S.h(j) >= L.px);
                 else if (code == H) y = S.hmx(j, dir) > 0 && (dir > 0 ? S.l(j) <= L.px : S.h(j) >= L.px);   // (1.3.0) the bright bar
                 else if (code == F) y = S.fuel(L.at, j, dir);
-                else if (code == U) { const double bx = j > L.brk && (dir > 0 ? S.l(j) < L.px : S.h(j) > L.px) ? S.burst(j, dir) : -1.0; y = bx >= 0 && bx < USED_X; }
+                else if (code == U) { const double bx = j > L.brk && (dir > 0 ? S.l(j) < L.px : S.h(j) > L.px) && newExt(S, L.brk, j, dir) ? S.burst(j, dir) : -1.0; y = bx >= 0 && bx < USED_X; }
                 if (y) return j; }
             return -1; };
         if (d == i) { add(L.at, SR); add(i, R);
@@ -250,12 +273,13 @@ inline void localBreaks(const Src& S, const std::vector<Piv>& PV, int k, int dir
 }
 // (1.4.0) the stops strip: the burst of direction dir's stops on candle i when the candle trades beyond a broken level of that side, else 0.
 // PV = pivots(S, first, last) of the whole series (a pivot is used only from its confirming candle on: nothing later is read).
-// Src::levels(k, dir, out) = the key price levels a journal run of that side crossed on candle k.
+// Src::levels(k, dir, out) = the key price levels a journal run of that side crossed on candle k; Src::runx(k, dir) = the biggest burst of those runs (0 none).
 template <class Src>
 inline double stopVal(const Src& S, const std::vector<Piv>& PV, int i, int dir, int first) {
     if (i < first || !S.ok(i)) return 0.0;
-    const double bx = S.burst(i, dir);
-    if (!(bx >= STRIP_X - 1e-9) || bx >= TYP_MAX_X) return 0.0;
+    double bx = S.burst(i, dir); if (!(bx >= 0) || bx >= TYP_MAX_X) bx = 0;
+    { const double rx = S.runx(i, dir); if (rx > bx) bx = rx; }   // (1.4.3) a key-level run on the candle: its own burst (what the SR letter is judged on), so the strip and the letter agree
+    if (!(bx >= STRIP_X - 1e-9)) return 0.0;
     std::vector<double> L;
     for (int q = i; q >= first && q >= i - STRIP_WIN; --q) { if (!S.ok(q)) break;
         L.clear(); S.levels(q, dir, L); localBreaks(S, PV, q, dir, L);
@@ -269,14 +293,14 @@ template <class Src>
 inline bool stopUsed(const Src& S, const std::vector<Piv>& PV, int i, int dir, int first) {
     if (i < first || !S.ok(i)) return false;
     const double bx = S.burst(i, dir);
-    if (!(bx >= 0 && bx < USED_X)) return false;
+    if (!(bx >= 0 && bx < USED_X) || S.runx(i, dir) >= STRIP_X - 1e-9) return false;
     std::vector<double> L;
     for (int q = i - 1; q >= first && q >= i - STRIP_WIN; --q) { if (!S.ok(q)) break;
         L.clear(); S.levels(q, dir, L); localBreaks(S, PV, q, dir, L);
         for (double px : L) { if (!(dir > 0 ? S.l(i) < px : S.h(i) > px)) continue;
-            bool fired = false;
-            for (int j = q; j < i && !fired; ++j) { const double x = S.burst(j, dir); if (x >= STRIP_X - 1e-9 && x < TYP_MAX_X && (dir > 0 ? S.l(j) < px : S.h(j) > px)) fired = true; }
-            if (fired) return true; } }
+            int f = -1;   // the newest candle of this break on which the stops fired
+            for (int j = i - 1; j >= q && f < 0; --j) { const double x = S.burst(j, dir); if (((x >= STRIP_X - 1e-9 && x < TYP_MAX_X) || S.runx(j, dir) >= STRIP_X - 1e-9) && (dir > 0 ? S.l(j) < px : S.h(j) > px)) f = j; }
+            if (f >= 0 && newExt(S, f, i, dir)) return true; } }
     return false;
 }
 // the U the strip PRINTS: the first candle of a used-up stretch only (a U on every quiet candle beyond the level is noise)
