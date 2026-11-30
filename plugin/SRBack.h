@@ -24,7 +24,7 @@
 #include <sys/stat.h>
 
 namespace srb {
-static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-11-27): JFile keeps every R line (rall) for lsRevRead's stop-run context
+static const char* const VERSION = "1.1.1";   // 1.1.1 (2026-11-30): after a restart the engine's normal is seeded from this session's journal (sr::Engine::seedNorm, SRLogic 1.2.1)   // was "1.1.0";   // 1.1.0 (2026-11-27): JFile keeps every R line (rall) for lsRevRead's stop-run context
 static const long long IDLE_MS = 5000;
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
 inline void makeDir(const std::string& p) {
@@ -146,6 +146,10 @@ struct Back {
         path = journalPath(flex, mkt, spb, sess);
         writer = claim(path, this, lock);
         jf = JFile(); jf.path = path; jf.poll();
+        {   // (1.1.1) the last candles of this session's journal seed the normal (oldest first); none in a new session
+            std::vector<int> u, d; long long lastEnd = 0; int n = 0;
+            for (std::map<long long, sr::JBar>::const_reverse_iterator it = jf.J.bars.rbegin(); it != jf.J.bars.rend() && n < eng->P.normBars; ++it, ++n) { if (n == 0) lastEnd = it->first; u.insert(u.begin(), it->second.nU); d.insert(d.begin(), it->second.nD); }
+            if (lastEnd > 0) eng->seedNorm(u, d, lastEnd); }
         eng->setNextId(jf.J.maxId + 1000);
         if (!writer || path.empty()) return;
         long long mt = 0, sz = 0;

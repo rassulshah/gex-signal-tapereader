@@ -1,0 +1,136 @@
+// SeqMarks.h 1.0.0 (2026-11-30, Rassul 09:28-09:31 CT "i like to see the entire process like the SR the HL and when there are no more stops",
+// "also F for fuel", "lets include H and R for reclaims", SR placement: "On the stops candle", 09:31 "go and make sure you design it right").
+// The stop-run SEQUENCE on the Reversal Read's bars, SDK-free. One letter per step, on the candle where the step happened:
+//   SR  the stops beyond a KEY PRICE level fired on this candle (lsSR's run through the level, Moderate+ against the typical key-level run)
+//   F   big fuel: the losing side's lots traded beyond the level are 1.5x normal or more and under water
+//   U   stops used up: after the run, the first push beyond the level whose burst of small orders is under 0.75x normal
+//   H   the defender's big MARKET orders hit back (HitBack.h mark)
+//   HL  hit back LIMIT: the defender's resting orders built (book pressure at the label threshold or more) on a candle trading at / beyond the level
+//   R   reclaim: a candle that CLOSES back across the level that was run (the first, and one more if that reclaim was lost and made again)
+// dir +1 = the bullish sequence (SELL stops under a low, then what the buyers did), -1 = the mirror. Local swing runs get NO letter (Rassul
+// 2026-11-30 00:23 CT "you gave me lsr basically at every swing break"); the nightly keeps scoring them from the journal.
+// Every step belongs to the newest run of its direction within WINDOW candles and prints ONCE per run, on the first candle that qualifies;
+// nothing prints for a run once it is reclaimed and WINDOW candles have passed. marks(i) reads candles <= i only: a candle's letters are decided
+// at its close, recorded by the host (Store) and redrawn from the record - no repaint. At most PER_CANDLE letters are DRAWN per candle (all are
+// recorded), by priority SR > R > H > HL > U > F.
+#pragma once
+#include <algorithm>
+#include <climits>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <string>
+#include <vector>
+#include "PressRead.h"
+
+namespace sqm {
+static const char* const VERSION = "1.0.0";
+static const int WINDOW = 8;            // candles after the run in which its steps can print (HitBack.h H_CANDLES)
+static const double FUEL_X = 1.5;       // Big fuel (TurnBox.h fuelWord)
+static const double USED_X = 0.75;      // a push on a burst under this = the stops are used up (TurnBox.h)
+static const double RUN_BURST = 1.5;    // lsSR's burst test (PressRead.h context)
+static const int PER_CANDLE = 2;
+static const int R_MAX = 2;             // reclaims shown per run: the first close back across the level, and one more after that reclaim was lost
+static const size_t KEEP = 4000, TRIM_AT = 5000;
+enum Code { SR = 0, R = 1, H = 2, HL = 3, U = 4, F = 5, NCODE = 6 };   // in order of priority
+inline const char* name(int c) { static const char* const n[NCODE] = { "SR", "R", "H", "HL", "U", "F" }; return c >= 0 && c < NCODE ? n[c] : ""; }
+inline int codeOf(const std::string& s) { for (int c = 0; c < NCODE; ++c) if (s == name(c)) return c; return -1; }
+
+struct Mark { int code = 0; int dir = 0; long long v = 0; };   // v: SR = the level (ticks), F = the losing side's lots; 0 = none
+inline bool operator==(const Mark& a, const Mark& b) { return a.code == b.code && a.dir == b.dir; }
+struct Run { bool ok = false; double px = 0, rel = 0, x = 0; long long vol = 0; std::string lvl; };
+
+// the key PRICE-level run ON the candle with time key `key` for sequence direction dir (+1 = sell stops under a low): the strongest journal run
+// ending on that candle, burst RUN_BURST+ (lsSR), a price level (not a MenthorQ / VWAP-band name), at least minRel x the typical key-level run
+// decided before the candle (the median of the price-level runs with burst 1x+, padded to 5 with KEY_TYP0) - PressRead.h context's own numbers.
+inline Run keyRun(const std::vector<prd::KeyRun>& runs, long long key, int dir, double minRel) {
+    Run out; if (dir == 0 || key <= 0) return out; const int want = dir > 0 ? -1 : 1;
+    std::vector<double> kx; for (const prd::KeyRun& r : runs) if (r.end < key && r.x >= 1.0 && !prd::priceName(r.lvl).empty()) kx.push_back(r.x);
+    while (kx.size() < 5) kx.push_back(prd::KEY_TYP0);
+    const double kTyp = prd::median(kx); if (!(kTyp > 0)) return out;
+    const prd::KeyRun* best = nullptr;
+    for (const prd::KeyRun& r : runs) if (r.end == key && r.side == want && r.x >= RUN_BURST && !prd::priceName(r.lvl).empty() && (!best || r.x > best->x)) best = &r;
+    if (!best || best->x / kTyp < minRel - 1e-9) return out;
+    out.ok = true; out.px = best->px; out.x = best->x; out.rel = best->x / kTyp; out.vol = best->vol; out.lvl = prd::priceName(best->lvl); return out;
+}
+
+inline bool bigFuel(long long lots, double pxLots, double norm, double close, int dir) {   // lots = the losing side's lots beyond the level; pxLots = sum lots x price
+    if (lots <= 0 || !(norm > 0)) return false;
+    const double avg = pxLots / (double)lots, under = dir > 0 ? close - avg : avg - close;
+    return under > 0 && (double)lots / norm >= FUEL_X;
+}
+
+// Src: ok(k) candle known; c(k) / l(k) / h(k) close / low / high; run(k, dir) the key-level run on candle k; hl(k, dir) the defender's book
+// pressure met on k; burst(k, dir) the stops' side burst on k (x normal, < 0 = unknown); hb(k, dir) the H mark on k; fuel(k0, k, dir) big fuel
+// of the run of candle k0 as of candle k.
+template <class Src>
+inline std::vector<Mark> marks(const Src& S, int i, int first) {
+    std::vector<Mark> out; if (i < first || !S.ok(i)) return out;
+    auto add = [&](int code, int dir) { Mark m; m.code = code; m.dir = dir; out.push_back(m); };
+    for (int dir = 1; dir >= -1; dir -= 2) {
+        int k = -1; Run Rn;
+        for (int q = i; q >= first && q >= i - WINDOW; --q) { if (!S.ok(q)) continue; const Run r = S.run(q, dir); if (r.ok) { k = q; Rn = r; break; } }
+        if (k < 0) continue;
+        if (k == i) add(SR, dir);
+        auto firstIs = [&](int code) -> bool {   // is candle i the FIRST of k..i that qualifies for the step
+            for (int j = k; j <= i; ++j) { if (!S.ok(j)) continue; bool y = false;
+                if (code == HL) y = S.hl(j, dir) && (dir > 0 ? S.l(j) <= Rn.px : S.h(j) >= Rn.px);
+                else if (code == H) y = S.hb(j, dir);
+                else if (code == F) y = S.fuel(k, j, dir);
+                else if (code == U) { const double bx = j > k && (dir > 0 ? S.l(j) < Rn.px : S.h(j) > Rn.px) ? S.burst(j, dir) : -1.0; y = bx >= 0 && bx < USED_X; }
+                if (y) return j == i; }
+            return false; };
+        // R: every close back across the level counts while the run is live - the first, and ONE more when that reclaim was lost (a later candle
+        // closed beyond the level again) and price closes back across a second time (R_MAX per run)
+        { int nR = 0; bool in = false, now = false;
+          for (int j = k; j <= i; ++j) { if (!S.ok(j)) continue; const bool y = dir > 0 ? S.c(j) > Rn.px : S.c(j) < Rn.px; now = false;
+              if (y && !in && nR < R_MAX) { ++nR; now = true; } in = y; if (j == i && now) add(R, dir); } }
+        if (firstIs(H)) add(H, dir);
+        if (firstIs(HL)) add(HL, dir);
+        if (firstIs(U)) add(U, dir);
+        if (firstIs(F)) add(F, dir);
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Mark& a, const Mark& b) { return a.code < b.code; });
+    return out;
+}
+// the letters DRAWN on a candle: the first PER_CANDLE by priority (the record keeps all)
+inline std::vector<Mark> drawn(std::vector<Mark> v) {
+    std::stable_sort(v.begin(), v.end(), [](const Mark& a, const Mark& b) { return a.code < b.code; });
+    if ((int)v.size() > PER_CANDLE) v.resize((size_t)PER_CANDLE);
+    return v;
+}
+
+// ---- the record: RevRead\sqm-<MKT>-<spb>.txt   "SQM|1" / "W|<key>" (every candle up to it is decided) / "<key>|<code>|<dir>[|<v>]" ----
+struct Store { std::map<long long, std::vector<Mark> > m; long long water = 0; };
+inline bool num(const std::string& t, long long& v) { if (t.empty() || t.size() > 18) return false; char* e = nullptr; const long long x = std::strtoll(t.c_str(), &e, 10); if (!e || *e) return false; v = x; return true; }
+inline Store load(const std::string& text, long long* bad = nullptr) {
+    Store S; long long nb = 0; size_t p = 0; bool head = false;
+    while (p < text.size()) { size_t q = text.find('\n', p); if (q == std::string::npos) q = text.size(); std::string ln = text.substr(p, q - p); p = q + 1;
+        if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+        if (ln.empty()) continue;
+        if (!head) { if (ln != "SQM|1") { if (bad) *bad = 1; return Store(); } head = true; continue; }
+        const size_t a = ln.find('|'); if (a == std::string::npos) { ++nb; continue; }
+        const std::string f0 = ln.substr(0, a), rest = ln.substr(a + 1); long long k = 0;
+        if (f0 == "W") { if (num(rest, k)) { if (k > S.water) S.water = k; } else ++nb; continue; }
+        const size_t b = rest.find('|'); long long d = 0, val = 0; const int code = b == std::string::npos ? -1 : codeOf(rest.substr(0, b));
+        std::string ds = b == std::string::npos ? std::string() : rest.substr(b + 1), vs; const size_t c2 = ds.find('|');
+        if (c2 != std::string::npos) { vs = ds.substr(c2 + 1); ds = ds.substr(0, c2); }
+        if (!num(f0, k) || k <= 0 || code < 0 || !num(ds, d) || (d != 1 && d != -1) || (c2 != std::string::npos && (!num(vs, val) || val < 0))) { ++nb; continue; }
+        Mark m; m.code = code; m.dir = (int)d; m.v = val; std::vector<Mark>& v = S.m[k]; if (std::find(v.begin(), v.end(), m) == v.end()) v.push_back(m); }
+    if (bad) *bad = nb;
+    return S;
+}
+inline std::string dump(const Store& S) {
+    std::string o = "SQM|1\nW|" + std::to_string(S.water) + "\n";
+    for (const auto& kv : S.m) for (const Mark& m : kv.second) o += std::to_string(kv.first) + "|" + name(m.code) + "|" + std::to_string(m.dir) + (m.v > 0 ? "|" + std::to_string(m.v) : std::string()) + "\n";
+    return o;
+}
+inline void trim(Store& S) { if (S.m.size() <= TRIM_AT) return; while (S.m.size() > KEEP) S.m.erase(S.m.begin()); }
+// decide candle `key` (newer than the watermark only): its marks join the record; -> true when the record changed
+inline bool decide(Store& S, long long key, const std::vector<Mark>& v) {
+    if (key <= S.water) return false;
+    S.water = key;
+    if (!v.empty()) { S.m[key] = v; trim(S); }
+    return true;
+}
+}  // namespace sqm

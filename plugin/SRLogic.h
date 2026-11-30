@@ -43,7 +43,7 @@
 #include <unordered_map>
 #include <vector>
 namespace sr {
-static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-11-29, Rassul 18:00 CT on the GC 5:24 PM run through PFH "so fix it you are suppose to have a line about stoprun also in the indicator.. fix it all"): a crossing OUTSIDE regular hours is decided and journalled like any other (it was only tracked, never decided, so an overnight run left no R line); overnight visits are counted on their own (visitsOn) and the level states are re-read at the RTH open from the last overnight price, so regular-hours runs are decided exactly as in 1.1.3; the "too early in RTH" rule applies to RTH runs only   // 1.1.3 (2026-11-13): host only - the grade text ("3/4?") is not drawn (no rule change)   // 1.1.2 (2026-11-12): host only - no grey lines across the pane (no rule change); 1.1.1 (2026-11-12, independent review): a pending run keeps its own copy of the level; the fill window is a deque; no gold without a normal; capped order maps; a drawn grade never changes
+static const char* const VERSION = "1.2.1";   // 1.2.1 (2026-11-30, Rassul 09:28 CT - the 9:15 ES run after a restart printed 25x - 38x and the runs after it read too small): the normal survives a restart - seedNorm() hands the engine the strongest-second counts of the last candles of this session's journal; they fill the normal's window until the engine has closed normBars candles of its own (only when the journal's last candle is at most 4 hours before the first candle after the restart). No seed = exactly as before.   // was "1.2.0";   // 1.2.0 (2026-11-29, Rassul 18:00 CT on the GC 5:24 PM run through PFH "so fix it you are suppose to have a line about stoprun also in the indicator.. fix it all"): a crossing OUTSIDE regular hours is decided and journalled like any other (it was only tracked, never decided, so an overnight run left no R line); overnight visits are counted on their own (visitsOn) and the level states are re-read at the RTH open from the last overnight price, so regular-hours runs are decided exactly as in 1.1.3; the "too early in RTH" rule applies to RTH runs only   // 1.1.3 (2026-11-13): host only - the grade text ("3/4?") is not drawn (no rule change)   // 1.1.2 (2026-11-12): host only - no grey lines across the pane (no rule change); 1.1.1 (2026-11-12, independent review): a pending run keeps its own copy of the level; the fill window is a deque; no gold without a normal; capped order maps; a drawn grade never changes
 struct Params {
     double burstX = 2.0, sideX = 2.0, concShare = 0.5, penAtr = 1.6, zoneAtr = 0.25, atrTicks = 0;   // atrTicks 0 = the mean range of the session's closed RTH candles so far
     double bigA = 0, bigP = 0, gShare = 0.03, gDeep = 1.0, gHeavy = 1.0;   // (1.1.0) the grade; bigA / bigP 0 = that sign is off
@@ -59,6 +59,7 @@ public:
     Params P; int spb = 180; long long rthOpenSec = 0, rthCloseSec = 0;   // seconds of the (CT-as-epoch) day; set by the host per session
     std::vector<std::string> journal;                                     // append-only decision lines
     std::vector<Bar> bars; std::vector<Run> runs;
+    void seedNorm(const std::vector<int>& u, const std::vector<int>& d, long long lastEnd) { seed_[0] = u; seed_[1] = d; seedEnd_ = lastEnd; }   // (1.2.1) oldest first; lastEnd = the journal's newest candle
     // levels may be re-sent (the dealer file updates intraday): a level that did not change keeps its state and visit count
     void setLevels(const std::vector<Level>& L) {
         std::vector<LS> old; old.swap(lv_);
@@ -137,13 +138,22 @@ private:
         }
         ord_[0].clear(); ord_[1].clear(); vol_[0] = vol_[1] = 0; sec_ = sec;
     }
+    // (1.2.1) the values the normal is taken from: the prior normBars closed candles (> 0 only); after a restart the slots the engine has not
+    // closed yet are filled from the journal's last candles (seedNorm), newest first
+    std::vector<int> seed_[2]; long long seedEnd_ = 0;
+    bool seedOk() const { return seedEnd_ > 0 && !bars.empty() && bars[0].end > seedEnd_ && bars[0].end - seedEnd_ <= 4 * 3600; }
+    void normVals(int s, size_t nClosed, std::vector<int>& v) const {
+        int slots = 0;
+        for (size_t i = nClosed; i-- > 0 && slots < P.normBars;) { ++slots; if (pmax_[s][i] > 0) v.push_back(pmax_[s][i]); }
+        if (slots < P.normBars && seedOk()) for (size_t q = seed_[s].size(); q-- > 0 && slots < P.normBars;) { ++slots; if (seed_[s][q] > 0) v.push_back(seed_[s][q]); }
+    }
     double normOf(int s, size_t nClosed) const {                      // median of the prior normBars closed candles' strongest second (> 0 only)
-        std::vector<int> v; for (size_t i = nClosed; i-- > 0 && (int)(nClosed - i) <= P.normBars;) if (pmax_[s][i] > 0) v.push_back(pmax_[s][i]);
+        std::vector<int> v; normVals(s, nClosed, v);
         if (v.empty()) return 1.0;
         std::sort(v.begin(), v.end()); const size_t n = v.size(); const double m = n % 2 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]); return m < 1.0 ? 1.0 : m;
     }
     // (1.1.1) a normal exists: 3+ of the prior candles had small orders on that side (after a restart the first candles have none: no gold)
-    bool normKnown(int s, size_t nClosed) const { int n = 0; for (size_t i = nClosed; i-- > 0 && (int)(nClosed - i) <= P.normBars;) if (pmax_[s][i] > 0) ++n; return n >= 3; }
+    bool normKnown(int s, size_t nClosed) const { std::vector<int> v; normVals(s, nClosed, v); return v.size() >= 3; }
     void closeBars(long long nowSec) {
         while (closed_ < bars.size() && bars[closed_].end <= nowSec) {
             if (closed_ + 1 == bars.size()) closeSecond(bars[closed_].end);            // the last second of the candle
@@ -224,7 +234,7 @@ private:
     }
 };
 // ---- the journal as the pane reads it (append-only; a restart reloads it: nothing repaints) -------------------------------------
-struct JBar { double xU = 0, xD = 0; bool hiN = false, loN = false; };
+struct JBar { double xU = 0, xD = 0; bool hiN = false, loN = false; int nU = 0, nD = 0; };   // (1.2.1) nU / nD = the candle's strongest-second counts (the restart seed)
 struct JRun { int id = 0, side = 0; double x = 0; long long barEnd = 0; std::string lvl; };
 struct JRev { int side = 0; bool pull = false; long long barEnd = 0; };
 struct JGrade { int id = 0, side = 0, score = 0; long long barEnd = 0, backEnd = 0; };   // (1.1.0) barEnd = the run candle
@@ -237,7 +247,7 @@ struct Journal {
     void add(const std::string& l) {
         if (l.empty() || l[0] == 'H') return;
         const std::vector<std::string> c = split(l); ++lines;
-        if (c[0] == "B" && c.size() >= 12) { JBar b; b.xU = std::atof(c[8].c_str()); b.xD = std::atof(c[9].c_str()); b.hiN = c[10] == "1"; b.loN = c[11] == "1"; bars[std::atoll(c[1].c_str())] = b; }
+        if (c[0] == "B" && c.size() >= 12) { JBar b; b.nU = std::atoi(c[6].c_str()); b.nD = std::atoi(c[7].c_str()); b.xU = std::atof(c[8].c_str()); b.xD = std::atof(c[9].c_str()); b.hiN = c[10] == "1"; b.loN = c[11] == "1"; bars[std::atoll(c[1].c_str())] = b; }
         else if (c[0] == "R" && c.size() >= 15) { maxId = std::max(maxId, std::atoi(c[1].c_str())); if (c[14] != "1") return; JRun r; r.id = std::atoi(c[1].c_str()); r.barEnd = std::atoll(c[3].c_str()); r.lvl = c[4]; r.side = std::atoi(c[6].c_str()); r.x = std::atof(c[8].c_str());
             byId[r.id] = r; std::map<long long, JRun>::iterator it = gold.find(r.barEnd); if (it == gold.end() || r.x > it->second.x) gold[r.barEnd] = r; }
         else if (c[0] == "V" && c.size() >= 9) { JRev v; v.barEnd = std::atoll(c[2].c_str()); v.side = std::atoi(c[5].c_str()); v.pull = c[8] == "1"; rev[v.barEnd] = v; }
