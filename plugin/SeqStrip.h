@@ -1,4 +1,6 @@
-// SeqStrip.h 1.2.0 (2026-11-29, Rassul 21:54 CT "2. ok" - save the fuel lots; "3. i already have a stop run line, it can just be modified to include additional
+// SeqStrip.h 1.3.0 (2026-11-29, Rassul 22:12 CT "you really need to distinguish local vs keylevel"): two letters - SR = a stop run through a KEY level,
+// LSR = a stop run through a LOCAL swing low / high; recorded, drawn and scored apart (a record written before 1.3.0 has SR for both).
+// 1.2.0 (2026-11-29, Rassul 21:54 CT "2. ok" - save the fuel lots; "3. i already have a stop run line, it can just be modified to include additional
 // detail like the stops used up"): a mark carries a value (v: F = the trapped lots, SR = the level in ticks; "key|code|dir|v" in the record, old
 // lines without it still load); detail() = what followed a run, in order, for the Stop Run line.
 // 1.1.0 (2026-11-29, Rassul 21:47 CT "is there a signal for stops being used up ?", 21:48 "go"): U = the stops are USED UP - the first candle after the run
@@ -6,7 +8,8 @@
 // 1.0.0 (2026-11-29, Rassul 20:39 CT "you are not marking the indicator with the labels for stop run and other indications", 20:51 "i dont
 // want it on the candles.. just on the signal strip in the indicator pane", 20:55 "ok.. build") - the Reversal Read's SEQUENCE strip, SDK-free.
 // One letter per step of the turn he trades, on the candle where the step happened:
-//   SR  a stop run of the stops beyond a key level or a local swing (PressRead.h context, Moderate+), on the run's candle        (gold)
+//   SR  a stop run of the stops beyond a KEY level (PressRead.h context, Moderate+), on the run's candle                           (gold)
+//   LSR the same through a LOCAL swing low / high                                                                                (gold)
 //   I   the reclaim: the first candle that CLOSES back across the level that was run
 //   H   the defender's big market orders hit back (HitBack.h mark)
 //   HL  hit back LIMIT: the defender's resting orders built (book pressure at the label threshold or more) on a candle trading at / beyond the level
@@ -26,19 +29,19 @@
 #include <vector>
 
 namespace seq {
-static const char* const VERSION = "1.2.0";
+static const char* const VERSION = "1.3.0";
 static const int WINDOW = 8;            // candles after the run in which its I / H / HL / F can print (HitBack.h H_CANDLES)
 static const double FUEL_X = 1.5;       // Big fuel (TurnBox.h fuelWord)
 static const double USED_X = 0.75;      // a push on a burst under this = the stops are used up (TurnBox.h)
 static const int PER_CANDLE = 2;        // letters drawn per candle at most (all are recorded)
 static const size_t KEEP = 4000, TRIM_AT = 5000;
-enum Code { SR = 0, I = 1, H = 2, HL = 3, U = 4, F = 5, E = 6, NCODE = 7 };   // in order of priority
-inline const char* name(int c) { static const char* const n[NCODE] = { "SR", "I", "H", "HL", "U", "F", "E" }; return c >= 0 && c < NCODE ? n[c] : ""; }
+enum Code { SR = 0, LSR = 1, I = 2, H = 3, HL = 4, U = 5, F = 6, E = 7, NCODE = 8 };   // in order of priority
+inline const char* name(int c) { static const char* const n[NCODE] = { "SR", "LSR", "I", "H", "HL", "U", "F", "E" }; return c >= 0 && c < NCODE ? n[c] : ""; }
 inline int codeOf(const std::string& s) { for (int c = 0; c < NCODE; ++c) if (s == name(c)) return c; return -1; }
 
 struct Mark { int code = 0; int dir = 0; long long v = 0; };   // v: F = the losing side's lots beyond the level, SR = the level (ticks); 0 = none
 inline bool operator==(const Mark& a, const Mark& b) { return a.code == b.code && a.dir == b.dir; }
-struct Run { bool ok = false; double px = 0; };   // a stop run ON the candle (its level / swing price)
+struct Run { bool ok = false; double px = 0; bool key = true; };   // a stop run ON the candle (its level / swing price)
 
 inline bool bigFuel(long long lots, double pxLots, double norm, double close, int dir) {   // lots = the losing side's lots beyond the level; pxLots = sum lots x price
     if (lots <= 0 || !(norm > 0)) return false;
@@ -57,7 +60,7 @@ inline std::vector<Mark> marks(const Src& S, int i, int first) {
         int k = -1; Run R;
         for (int q = i; q >= first && q >= i - WINDOW; --q) { if (!S.ok(q)) continue; const Run r = S.run(q, dir); if (r.ok) { k = q; R = r; break; } }
         if (k < 0) continue;
-        if (k == i) add(SR, dir);
+        if (k == i) add(R.key ? SR : LSR, dir);
         auto firstIs = [&](int from, int code) -> bool {   // is candle i the FIRST of from..i that qualifies for the step
             for (int j = from; j <= i; ++j) { if (!S.ok(j)) continue; bool y = false;
                 if (code == I) y = dir > 0 ? S.c(j) > R.px : S.c(j) < R.px;

@@ -5,12 +5,12 @@
 static int fails = 0, checks = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++fails; std::printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
 struct Fake {
-    std::vector<double> C, L, H; std::map<int, double> runUp, runDn;   // runUp[k] = a run of SELL stops (bullish) on k at that level
+    std::vector<double> C, L, H; std::map<int, double> runUp, runDn; bool keyRun = true;   // runUp[k] = a run of SELL stops (bullish) on k at that level
     std::map<int, int> HLm, HBm, Em; std::map<int, double> BX;
     double burst(int k, int) const { const auto it = BX.find(k); return it == BX.end() ? -1.0 : it->second; } std::function<bool(int, int, int)> fu = [](int, int, int) { return false; };
     bool ok(int k) const { return k >= 0 && k < (int)C.size() && C[(size_t)k] > 0; }
     double c(int k) const { return C[(size_t)k]; } double l(int k) const { return L[(size_t)k]; } double h(int k) const { return H[(size_t)k]; }
-    seq::Run run(int k, int dir) const { seq::Run r; const auto& m = dir > 0 ? runUp : runDn; const auto it = m.find(k); if (it != m.end()) { r.ok = true; r.px = it->second; } return r; }
+    seq::Run run(int k, int dir) const { seq::Run r; const auto& m = dir > 0 ? runUp : runDn; const auto it = m.find(k); if (it != m.end()) { r.ok = true; r.px = it->second; r.key = keyRun; } return r; }
     bool hl(int k, int dir) const { const auto it = HLm.find(k); return it != HLm.end() && it->second == dir; }
     bool hb(int k, int dir) const { const auto it = HBm.find(k); return it != HBm.end() && it->second == dir; }
     bool fuel(int k0, int k, int dir) const { return fu(k0, k, dir); }
@@ -63,6 +63,9 @@ int main() {
       const seq::Store G = seq::load("SEQ|1\r\nW|50\r\n10|SR|1\r\n10|SR|1\n11|ZZ|1\n12|I|2\nx|I|1\n13|I\ngarbage\nW|abc\n14|E|-1\n", &bad);
       CHECK(bad == 6 && G.water == 50 && G.m.size() == 2 && G.m.at(10).size() == 1 && G.m.at(14)[0].code == seq::E && G.m.at(14)[0].dir == -1);
       CHECK(seq::load("nope\n10|SR|1\n", &bad).m.empty() && bad == 1); CHECK(seq::load("", &bad).m.empty() && bad == 0); }
+    // 1.3.0: a local run is LSR, a key-level run SR; the steps after it are the same; both names load
+    { Fake T = S; T.keyRun = false; CHECK(str(seq::marks(T, 2, 0)) == "LSR+ "); CHECK(str(seq::marks(T, 3, 0)) == "U+ "); CHECK(str(seq::marks(T, 5, 0)) == "I+ ");
+      CHECK(seq::codeOf("LSR") == seq::LSR && seq::codeOf("SR") == seq::SR && seq::load("SEQ|1\n7|LSR|1|8330\n").m.at(7)[0].code == seq::LSR); }
     // 1.2.0: a mark's value in the record (old 3-field lines still load); the Stop Run line's detail
     { seq::Store R; std::vector<seq::Mark> v = seq::marks(S, 4, 0); for (seq::Mark& m : v) if (m.code == seq::F) m.v = 412; seq::decide(R, 300, v);
       const std::string t2 = seq::dump(R); CHECK(t2 == "SEQ|1\nW|300\n300|HL|1\n300|F|1|412\n");
