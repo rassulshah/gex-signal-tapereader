@@ -688,8 +688,8 @@ inline std::vector<Prim> layout(const Engine& E, const View& v)
         if (!m.show || m.idx < v.first || m.idx > v.last || m.idx >= (int)E.B.size()) continue;
         { bool cobDrawn = false; for (const Mark& c : E.marks) if (c.t == m.cobT && c.show && c.zOk) { cobDrawn = true; break; } if (!cobDrawn) continue; }
         const Bar& b = E.B[(size_t)m.idx]; const int nr = stN(E.B, m.idx, false); char rb[40];
-        if (nr >= 2) std::snprintf(rb, sizeof rb, "R%s %.1fx", nr >= 99 ? "99+" : std::to_string(nr).c_str(), std::min(99.9, m.th)); else std::snprintf(rb, sizeof rb, "%.1fx", std::min(99.9, m.th));
-        const std::string s = m.side > 0 ? "Mub" : "Mdb", s2 = rb; const int w = std::max(v.textW ? v.textW(s) : 24, (int)s2.size() * 6) + 6, h = BADGE_H1 + BADGE_H2;
+        (void)nr; std::snprintf(rb, sizeof rb, "%.1fx", std::min(99.9, m.th));   // (Rassul 12:01 CT "its too big of a tag, just use M and just one strenth line factor like the size of the thrust")
+        const std::string s = "M", s2 = rb; const int w = std::max(v.textW ? v.textW(s) : 24, (int)s2.size() * 6) + 6, h = BADGE_H1 + BADGE_H2;
         const double x = v.X(m.idx); const bool below = m.side > 0;
         int y = below ? (int)std::lround(v.Y(b.l)) + COB_OFF : (int)std::lround(v.Y(b.h)) - COB_OFF - h;
         for (int k = 0; k < 3; ++k) { bool clash = false; for (auto& u : used) if (std::abs(u.first - (int)x) < w && std::abs(u.second - y) < h) clash = true; if (!clash) break; y += below ? 16 : -16; }

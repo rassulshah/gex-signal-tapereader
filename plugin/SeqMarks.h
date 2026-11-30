@@ -1,4 +1,14 @@
-// SeqMarks.h 1.0.0 (2026-11-30, Rassul 09:28-09:31 CT "i like to see the entire process like the SR the HL and when there are no more stops",
+// SeqMarks.h 1.1.0 (2026-11-30, Rassul 11:40-12:00 CT "this is the type of sweep that i am looking to see if there was a local stop run and the
+// process", "a moderate or higher burst stop run near a local pivot ... within 3 prior pivots", "use a small case sr", "it is conflicting with
+// breakouts", "the nq has the right look. notice how it doesn't breakthrough and followthrough", "ok build ... small letter for the process as
+// well ... major key levels with capital letters and minor with lower case"): the LOCAL sequence in lower case - sr / f / u / h / hl / r.
+//   sr  price trades through an ELIGIBLE ZigZag pivot (the last pivot low; the one 2 back when it is lower than the last; the one 3 back when it
+//       is lower than both - highs mirrored; 3-bar High / Low ZigZag: the leg turns when a candle takes out the 3 candles before it), the pivot
+//       was not broken before, the stops' burst is LOCAL_X (1.0x normal) or more on a candle of the sweep (the candle before the break .. the
+//       reclaim), and a candle CLOSES BACK across the pivot within LOCAL_RECLAIM (3) candles of the break - no follow-through. A break that keeps
+//       going is a breakout: no letter. The sr is DECIDED at the reclaim candle's close and drawn on the candle of the burst (never before the
+//       break); the reclaim candle gets r; f / u / h / hl as for a key level. No local letters while a key-level run of that direction is live.
+// 1.0.0 (2026-11-30, Rassul 09:28-09:31 CT "i like to see the entire process like the SR the HL and when there are no more stops",
 // "also F for fuel", "lets include H and R for reclaims", SR placement: "On the stops candle", 09:31 "go and make sure you design it right").
 // The stop-run SEQUENCE on the Reversal Read's bars, SDK-free. One letter per step, on the candle where the step happened:
 //   SR  the stops beyond a KEY PRICE level fired on this candle (lsSR's run through the level, Moderate+ against the typical key-level run)
@@ -24,7 +34,9 @@
 #include "PressRead.h"
 
 namespace sqm {
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";
+static const double LOCAL_X = 1.0;      // (1.1.0) a local run needs this burst (x normal) on a candle of the sweep
+static const int LOCAL_RECLAIM = 3, ZZ_BARS = 3, LOCAL_PIVOTS = 3;
 static const int WINDOW = 8;            // candles after the run in which its steps can print (HitBack.h H_CANDLES)
 static const double FUEL_X = 1.5;       // Big fuel (TurnBox.h fuelWord)
 static const double USED_X = 0.75;      // a push on a burst under this = the stops are used up (TurnBox.h)
@@ -33,11 +45,12 @@ static const int PER_CANDLE = 2;
 static const int R_MAX = 2;             // reclaims shown per run: the first close back across the level, and one more after that reclaim was lost
 static const size_t KEEP = 4000, TRIM_AT = 5000;
 enum Code { SR = 0, R = 1, H = 2, HL = 3, U = 4, F = 5, NCODE = 6 };   // in order of priority
-inline const char* name(int c) { static const char* const n[NCODE] = { "SR", "R", "H", "HL", "U", "F" }; return c >= 0 && c < NCODE ? n[c] : ""; }
-inline int codeOf(const std::string& s) { for (int c = 0; c < NCODE; ++c) if (s == name(c)) return c; return -1; }
+inline const char* name(int c, bool loc = false) { static const char* const n[NCODE] = { "SR", "R", "H", "HL", "U", "F" }; static const char* const m[NCODE] = { "sr", "r", "h", "hl", "u", "f" };
+    return c >= 0 && c < NCODE ? (loc ? m[c] : n[c]) : ""; }
+inline int codeOf(const std::string& s, bool* loc = nullptr) { for (int c = 0; c < NCODE; ++c) { if (s == name(c)) { if (loc) *loc = false; return c; } if (s == name(c, true)) { if (loc) *loc = true; return c; } } return -1; }
 
-struct Mark { int code = 0; int dir = 0; long long v = 0; };   // v: SR = the level (ticks), F = the losing side's lots; 0 = none
-inline bool operator==(const Mark& a, const Mark& b) { return a.code == b.code && a.dir == b.dir; }
+struct Mark { int code = 0; int dir = 0; long long v = 0; bool loc = false; };   // loc = the LOCAL sequence (lower case)   // v: SR = the level (ticks), F = the losing side's lots; 0 = none
+inline bool operator==(const Mark& a, const Mark& b) { return a.code == b.code && a.dir == b.dir && a.loc == b.loc; }
 struct Run { bool ok = false; double px = 0, rel = 0, x = 0; long long vol = 0; std::string lvl; };
 
 // the key PRICE-level run ON the candle with time key `key` for sequence direction dir (+1 = sell stops under a low): the strongest journal run
@@ -93,9 +106,77 @@ inline std::vector<Mark> marks(const Src& S, int i, int first) {
     std::stable_sort(out.begin(), out.end(), [](const Mark& a, const Mark& b) { return a.code < b.code; });
     return out;
 }
+// ---- (1.1.0) the LOCAL sequence -------------------------------------------------------------------------------------------------------------
+struct Piv { int bar = -1, side = 0, conf = -1; double px = 0; };   // side -1 = a pivot low, +1 = a pivot high; conf = the candle that confirmed it
+template <class Src>
+inline std::vector<Piv> pivots(const Src& S, int first, int last) {
+    std::vector<Piv> out; int d = 0, ext = -1;
+    for (int i = first + ZZ_BARS; i <= last; ++i) {
+        bool whole = S.ok(i); for (int j = i - ZZ_BARS; j < i && whole; ++j) whole = S.ok(j);
+        if (!whole) { d = 0; ext = -1; continue; }
+        bool up = true, dn = true; for (int j = i - ZZ_BARS; j < i; ++j) { if (!(S.h(i) > S.h(j))) up = false; if (!(S.l(i) < S.l(j))) dn = false; }
+        if (d == 0 || ext < 0) { d = up ? 1 : dn ? -1 : 0; ext = i; continue; }
+        if (d > 0) { if (S.h(i) >= S.h(ext)) ext = i; if (dn && !up) { Piv p; p.bar = ext; p.side = 1; p.px = S.h(ext); p.conf = i; out.push_back(p); d = -1; ext = i; } }
+        else { if (S.l(i) <= S.l(ext)) ext = i; if (up && !dn) { Piv p; p.bar = ext; p.side = -1; p.px = S.l(ext); p.conf = i; out.push_back(p); d = 1; ext = i; } }
+    }
+    return out;
+}
+struct LRun { bool ok = false; int at = -1, brk = -1; double px = 0, x = 0; };   // at = the candle that carries sr; brk = the first break
+// the local run DECIDED on candle d (d = its reclaim candle) for sequence direction dir (+1 = sell stops under a pivot low); candles <= d only
+template <class Src>
+inline LRun localDecided(const Src& S, const std::vector<Piv>& PV, int d, int dir, int first) {
+    LRun out; if (!S.ok(d)) return out; const int side = dir > 0 ? -1 : 1;
+    for (int k = d; k >= first && k >= d - LOCAL_RECLAIM; --k) {
+        if (!S.ok(k)) break;
+        std::vector<const Piv*> P; for (size_t q = PV.size(); q-- > 0 && (int)P.size() < LOCAL_PIVOTS;) if (PV[q].side == side && PV[q].conf < k) P.push_back(&PV[q]);   // newest first
+        for (size_t n = 0; n < P.size(); ++n) { const Piv& p = *P[n]; bool elig = true;
+            for (size_t m = 0; m < n && elig; ++m) elig = dir > 0 ? p.px < P[m]->px : p.px > P[m]->px;
+            if (!elig) continue;
+            auto beyond = [&](int j) { return dir > 0 ? S.l(j) < p.px : S.h(j) > p.px; }; auto back = [&](int j) { return dir > 0 ? S.c(j) > p.px : S.c(j) < p.px; };
+            bool clean = beyond(k); for (int j = p.bar + 1; j < k && clean; ++j) if (!S.ok(j) || beyond(j)) clean = false;
+            if (!clean) continue;
+            bool firstBack = back(d); for (int j = k; j < d && firstBack; ++j) if (!S.ok(j) || back(j)) firstBack = false;
+            if (!firstBack) continue;
+            int bj = -1; double bx = 0; for (int j = std::max(k - 1, p.bar + 1); j <= d; ++j) { if (!S.ok(j)) continue; const double x = S.burst(j, dir); if (x >= LOCAL_X - 1e-9 && x > bx) { bx = x; bj = j; } }
+            if (bj < 0) continue;
+            out.ok = true; out.brk = k; out.at = std::max(bj, k); out.px = p.px; out.x = bx; return out; }
+    }
+    return out;
+}
+struct Emit { int bar = -1; Mark m; };   // a letter for candle `bar` (<= the candle being decided: a local sr is drawn back on its burst candle)
+// Everything decided at candle i: the key-level letters of candle i (marks) and the local letters - the sr (on its burst candle) with its r on
+// the reclaim candle i and any f / u / h / hl of the candles in between, then the later steps of a live local run on their own candles.
+template <class Src>
+inline std::vector<Emit> decideAt(const Src& S, int i, int first) {
+    std::vector<Emit> out; if (i < first || !S.ok(i)) return out;
+    for (const Mark& m : marks(S, i, first)) { Emit e; e.bar = i; e.m = m; out.push_back(e); }
+    const std::vector<Piv> PV = pivots(S, first, i);
+    for (int dir = 1; dir >= -1; dir -= 2) {
+        bool keyLive = false; for (int q = i; q >= first && q >= i - WINDOW && !keyLive; --q) if (S.ok(q) && S.run(q, dir).ok) keyLive = true;
+        if (keyLive) continue;
+        int d = -1; LRun L;
+        for (int q = i; q >= first && q >= i - WINDOW; --q) { if (!S.ok(q)) continue; const LRun r = localDecided(S, PV, q, dir, first); if (r.ok) { d = q; L = r; break; } }
+        if (d < 0 || i - L.at > WINDOW) continue;
+        auto add = [&](int bar, int code) { Emit e; e.bar = bar; e.m.code = code; e.m.dir = dir; e.m.loc = true; out.push_back(e); };
+        auto firstOf = [&](int code) -> int {   // the first candle of L.at..i that qualifies for the step (-1 none)
+            for (int j = L.at; j <= i; ++j) { if (!S.ok(j)) continue; bool y = false;
+                if (code == HL) y = S.hl(j, dir) && (dir > 0 ? S.l(j) <= L.px : S.h(j) >= L.px);
+                else if (code == H) y = S.hb(j, dir);
+                else if (code == F) y = S.fuel(L.at, j, dir);
+                else if (code == U) { const double bx = j > L.at && (dir > 0 ? S.l(j) < L.px : S.h(j) > L.px) ? S.burst(j, dir) : -1.0; y = bx >= 0 && bx < USED_X; }
+                if (y) return j; }
+            return -1; };
+        if (d == i) { add(L.at, SR); add(i, R);
+            for (int code : { H, HL, U, F }) { const int j = firstOf(code); if (j >= 0) add(j, code); } }
+        else { for (int code : { H, HL, U, F }) if (firstOf(code) == i) add(i, code);
+            int nR = 1; bool in = true, now = false;   // a second r when the reclaim was lost and made again
+            for (int j = d + 1; j <= i; ++j) { if (!S.ok(j)) continue; const bool y = dir > 0 ? S.c(j) > L.px : S.c(j) < L.px; now = false; if (y && !in && nR < R_MAX) { ++nR; now = true; } in = y; if (j == i && now) add(i, R); } }
+    }
+    return out;
+}
 // the letters DRAWN on a candle: the first PER_CANDLE by priority (the record keeps all)
 inline std::vector<Mark> drawn(std::vector<Mark> v) {
-    std::stable_sort(v.begin(), v.end(), [](const Mark& a, const Mark& b) { return a.code < b.code; });
+    std::stable_sort(v.begin(), v.end(), [](const Mark& a, const Mark& b) { return a.loc != b.loc ? !a.loc : a.code < b.code; });   // (1.1.0) key-level letters first
     if ((int)v.size() > PER_CANDLE) v.resize((size_t)PER_CANDLE);
     return v;
 }
@@ -112,17 +193,17 @@ inline Store load(const std::string& text, long long* bad = nullptr) {
         const size_t a = ln.find('|'); if (a == std::string::npos) { ++nb; continue; }
         const std::string f0 = ln.substr(0, a), rest = ln.substr(a + 1); long long k = 0;
         if (f0 == "W") { if (num(rest, k)) { if (k > S.water) S.water = k; } else ++nb; continue; }
-        const size_t b = rest.find('|'); long long d = 0, val = 0; const int code = b == std::string::npos ? -1 : codeOf(rest.substr(0, b));
+        const size_t b = rest.find('|'); long long d = 0, val = 0; bool lc = false; const int code = b == std::string::npos ? -1 : codeOf(rest.substr(0, b), &lc);
         std::string ds = b == std::string::npos ? std::string() : rest.substr(b + 1), vs; const size_t c2 = ds.find('|');
         if (c2 != std::string::npos) { vs = ds.substr(c2 + 1); ds = ds.substr(0, c2); }
         if (!num(f0, k) || k <= 0 || code < 0 || !num(ds, d) || (d != 1 && d != -1) || (c2 != std::string::npos && (!num(vs, val) || val < 0))) { ++nb; continue; }
-        Mark m; m.code = code; m.dir = (int)d; m.v = val; std::vector<Mark>& v = S.m[k]; if (std::find(v.begin(), v.end(), m) == v.end()) v.push_back(m); }
+        Mark m; m.code = code; m.dir = (int)d; m.v = val; m.loc = lc; std::vector<Mark>& v = S.m[k]; if (std::find(v.begin(), v.end(), m) == v.end()) v.push_back(m); }
     if (bad) *bad = nb;
     return S;
 }
 inline std::string dump(const Store& S) {
     std::string o = "SQM|1\nW|" + std::to_string(S.water) + "\n";
-    for (const auto& kv : S.m) for (const Mark& m : kv.second) o += std::to_string(kv.first) + "|" + name(m.code) + "|" + std::to_string(m.dir) + (m.v > 0 ? "|" + std::to_string(m.v) : std::string()) + "\n";
+    for (const auto& kv : S.m) for (const Mark& m : kv.second) o += std::to_string(kv.first) + "|" + name(m.code, m.loc) + "|" + std::to_string(m.dir) + (m.v > 0 ? "|" + std::to_string(m.v) : std::string()) + "\n";
     return o;
 }
 inline void trim(Store& S) { if (S.m.size() <= TRIM_AT) return; while (S.m.size() > KEEP) S.m.erase(S.m.begin()); }
@@ -130,7 +211,14 @@ inline void trim(Store& S) { if (S.m.size() <= TRIM_AT) return; while (S.m.size(
 inline bool decide(Store& S, long long key, const std::vector<Mark>& v) {
     if (key <= S.water) return false;
     S.water = key;
-    if (!v.empty()) { S.m[key] = v; trim(S); }
+    if (!v.empty()) { std::vector<Mark>& t = S.m[key]; for (const Mark& m : v) if (std::find(t.begin(), t.end(), m) == t.end()) t.push_back(m); trim(S); }
     return true;
+}
+// (1.1.0) a letter decided now for an EARLIER candle (a local sr on its burst candle): added once, never removed; -> true when it was new
+inline bool addLate(Store& S, long long key, const Mark& m) {
+    if (key <= 0) return false;
+    std::vector<Mark>& t = S.m[key];
+    if (std::find(t.begin(), t.end(), m) != t.end()) return false;
+    t.push_back(m); return true;
 }
 }  // namespace sqm

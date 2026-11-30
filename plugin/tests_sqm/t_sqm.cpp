@@ -24,9 +24,10 @@ int main(int argc, char** argv) {
         while (std::getline(f, ln)) { std::istringstream is(ln); char t; is >> t;
             if (t == 'C') { long long k; double h, l, c, xu, xd; int a, b; is >> k >> h >> l >> c >> xu >> xd >> a >> b; add(s, k, h, l, c, xu, xd); s.hlU.back() = a; s.hlD.back() = b; }
             else if (t == 'R') { long long e; int sd; double x, px; std::string lv; is >> e >> sd >> x >> px >> lv; s.runs.push_back(kr(e, lv.c_str(), px, sd, x)); } }
-        for (int i = 0; i < s.n; ++i) { Src S{ &s, i }; const std::vector<sqm::Mark> v = sqm::marks(S, i, 0); Src F{ &s, s.n - 1 }; const std::vector<sqm::Mark> w = sqm::marks(F, i, 0);
-            if (str(v) != str(w)) { std::cout << "REPAINT " << s.key[(size_t)i] << "\n"; return 2; }
-            if (!v.empty()) { std::cout << s.key[(size_t)i] << " " << str(v) << "\n"; } }
+        auto estr = [&](const std::vector<sqm::Emit>& E) { std::string o; for (const sqm::Emit& e : E) { o += " " + std::to_string(s.key[(size_t)e.bar]) + ":" + sqm::name(e.m.code, e.m.loc) + (e.m.dir > 0 ? "+" : "-"); } return o; };
+        for (int i = 0; i < s.n; ++i) { Src S{ &s, i }; const std::string v = estr(sqm::decideAt(S, i, 0)); Src F{ &s, s.n - 1 }; const std::string w = estr(sqm::decideAt(F, i, 0));
+            if (v != w) { std::cout << "REPAINT " << s.key[(size_t)i] << "\n"; return 2; }
+            if (!v.empty()) { std::cout << s.key[(size_t)i] << v << "\n"; } }
         return 0;
     }
     // 1. the sequence: SR on the run candle, U on the next quiet push, HL + R on the reclaim candle, nothing twice
@@ -54,5 +55,15 @@ int main(int argc, char** argv) {
       eq(sqm::decide(S, 500, v) ? "y" : "n", "y", "decide"); eq(sqm::decide(S, 500, std::vector<sqm::Mark>()) ? "y" : "n", "n", "decide once"); eq(sqm::decide(S, 680, std::vector<sqm::Mark>()) ? "y" : "n", "y", "empty candle moves the watermark");
       const std::string d = sqm::dump(S); eq(d, "SQM|1\nW|680\n500|SR|1|29337\n500|R|1\n", "dump"); long long bad = 0; const sqm::Store L = sqm::load(d + "junk\n9|ZZ|1\n700|U|2\n", &bad);
       eq(sqm::dump(L), d, "round trip"); eq(std::to_string(bad), "3", "bad lines"); long long b2 = 0; const sqm::Store Fo = sqm::load("SEQ|1\n500|SR|1\n", &b2); eq(std::to_string(Fo.m.size()) + std::to_string(b2), "01", "foreign file refused"); }
+    // 5. (1.1.0) the local sequence: a pivot low swept on a 1.2x burst and closed back = sr on the burst candle + r on the reclaim candle, in
+    //    lower case; the same sweep that keeps going (no close back in 3 candles) = a breakout, nothing; a quiet sweep = nothing
+    { auto mk = [](double b2, double c3, double c4, double c5, double c6) { Sess s; const double H[] = { 110, 111, 112, 113, 112, 108, 105, 107, 109, 111, 113, 114, 113, 110 }, L[] = { 108, 109, 110, 111, 107, 104, 103, 104, 106, 108, 110, 111, 108, 105 };
+          for (int i = 0; i < 14; ++i) add(s, 1000 + i * 180, H[i], L[i], (H[i] + L[i]) / 2, 0.5, 0.5);   // up, a pivot low 103 at candle 6 (confirmed at 9), up again, turning down
+          add(s, 1000 + 14 * 180, 106, 102, c3, 1, b2); add(s, 1000 + 15 * 180, 104, 101, c4, 0.5, 0.9); add(s, 1000 + 16 * 180, 105, 100.5, c5, 0.5, 0.9); add(s, 1000 + 17 * 180, 106, 100, c6, 0.5, 0.9); return s; };
+      auto all = [](const Sess& s) { std::string o; for (int i = 0; i < s.n; ++i) { Src S{ &s, i }; for (const sqm::Emit& e : sqm::decideAt(S, i, 0)) { o += std::to_string(e.bar) + sqm::name(e.m.code, e.m.loc) + (e.m.dir > 0 ? "+ " : "- "); } } return o; };
+      eq(all(mk(1.2, 102.5, 104, 104, 104)), "14sr+ 15r+ ", "local sweep, reclaimed on the next candle");
+      eq(all(mk(1.2, 102.5, 102, 101, 100.5)), "", "breakout: no close back in 3 candles");
+      eq(all(mk(0.8, 102.5, 104, 104, 104)), "", "quiet sweep");
+      eq(all(mk(1.2, 103.5, 104, 104, 104)), "14sr+ 14r+ ", "swept and closed back on the same candle"); }
     std::cout << (fails ? "FAILED " : "all passed ") << fails << "\n"; return fails ? 1 : 0;
 }
