@@ -1,3 +1,5 @@
+// SeqMarks.h 1.6.1 (2026-11-30, Rassul 17:38 CT "i want to make sure you also have F for fuel"): Src::fuel takes the level (k0, k, dir, px), so the
+// local f is measured against the swing that was broken, from the break candle (before: the host knew only key-level runs - no f was ever drawn).
 // SeqMarks.h 1.6.0 (2026-11-30, Rassul 17:27 CT on the drawn model "its right .. build"):
 //   sr  a local run is now decided by STRUCTURE: the first break of an eligible ZigZag pivot and a candle of the defender's colour closing back
 //       across it within LOCAL_RECLAIM (3) candles. The stops' burst is no longer asked: it is the run's strength, shown in the strip (a sweep
@@ -79,7 +81,7 @@
 #include "PressRead.h"
 
 namespace sqm {
-static const char* const VERSION = "1.6.0";
+static const char* const VERSION = "1.6.1";
 static const int FRESH_N = 10, FRESH_PUSH = 3, FRESH_RANGE_N = 14; static const double FRESH_X = 1.0;   // (1.4.3 / 1.5.1) see fresh()
 static const double STRIP_X = 1.0;     // (1.4.0) the least burst the stops strip prints
 static const int STRIP_WIN_LOCAL = 3;  // (1.5.0, Rassul 17:04 CT "for swring runs , 5 bar limit is a bit much .. limit it to 3") a swing pivot: 3 candles after the break
@@ -212,7 +214,7 @@ inline std::vector<Mark> marks(const Src& S, int i, int first, std::vector<Emit>
             for (int j = k; j <= i; ++j) { if (!S.ok(j)) continue; bool y = false;
                 if (code == HL) y = S.hlx(j, dir) > 0 && (dir > 0 ? S.l(j) <= Rn.px : S.h(j) >= Rn.px);
                 else if (code == H) y = S.hmx(j, dir) > 0 && (dir > 0 ? S.l(j) <= Rn.px : S.h(j) >= Rn.px);   // (1.3.0) the bright bar
-                else if (code == F) y = S.fuel(k, j, dir);
+                else if (code == F) y = S.fuel(k, j, dir, Rn.px);
                 else if (code == U) { const double bx = j > k && (dir > 0 ? S.l(j) < Rn.px : S.h(j) > Rn.px) && newExt(S, k, j, dir) ? S.burst(j, dir) : -1.0; y = bx >= 0 && bx < USED_X; }
                 if (y) return j == i; }
             return false; };
@@ -286,7 +288,7 @@ inline std::vector<Emit> decideAt(const Src& S, int i, int first) {
             for (int j = L.brk; j <= i; ++j) { if (!S.ok(j)) continue; bool y = false;
                 if (code == HL) y = S.hlx(j, dir) > 0 && (dir > 0 ? S.l(j) <= L.px : S.h(j) >= L.px);
                 else if (code == H) y = S.hmx(j, dir) > 0 && (dir > 0 ? S.l(j) <= L.px : S.h(j) >= L.px);   // (1.3.0) the bright bar
-                else if (code == F) y = S.fuel(L.at, j, dir);
+                else if (code == F) y = S.fuel(L.brk, j, dir, L.px);
                 else if (code == U) { const double bx = j > L.brk && (dir > 0 ? S.l(j) < L.px : S.h(j) > L.px) && newExt(S, L.brk, j, dir) ? S.burst(j, dir) : -1.0; y = bx >= 0 && bx < USED_X; }
                 if (y) return j; }
             return -1; };

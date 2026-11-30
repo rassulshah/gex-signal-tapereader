@@ -19,7 +19,7 @@ struct Src { const Sess* s; int cut;
     double runx(int k, int dir) const { const int want = dir > 0 ? -1 : 1; double m = 0; for (const prd::KeyRun& q : s->runs) if (q.end == s->key[(size_t)k] && q.end <= s->key[(size_t)cut] && q.side == want && q.x > m && !sqm::sideName(q.lvl, q.side).empty() && sqm::fresh(*this, k, dir, q.px, 0)) m = q.x; return m; }
     double hRatio() const { return 2.0; } long long hLots() const { return s->hLots; }
     double burst(int k, int dir) const { return dir > 0 ? s->xD[(size_t)k] : s->xU[(size_t)k]; }
-    bool fuel(int k0, int k, int) const { return s->fu[(size_t)k] != 0 && k >= k0; } };
+    bool fuel(int k0, int k, int, double) const { return s->fu[(size_t)k] != 0 && k >= k0; } };
 static void add(Sess& s, long long key, double h, double l, double c, double xU = 1, double xD = 1) { s.key.push_back(key); s.h.push_back(h); s.l.push_back(l); s.c.push_back(c); s.xU.push_back(xU); s.xD.push_back(xD); s.hlU.push_back(0); s.hlD.push_back(0); s.hbU.push_back(0); s.hbD.push_back(0); s.hmU.push_back(0); s.hmD.push_back(0); s.fu.push_back(0); s.n++; }
 static std::string str(const std::vector<sqm::Mark>& v) { std::string o; for (const sqm::Mark& m : v) { if (!o.empty()) o += " "; o += sqm::name(m.code); o += m.dir > 0 ? "+" : "-"; } return o; }
 static int fails = 0;
@@ -130,5 +130,11 @@ int main(int argc, char** argv) {
       eq(sqm::sideName("Open", -1) + sqm::sideName("Open", 1) + sqm::sideName("CR/GW0+VWAP-1", -1), "", "the Open and options / VWAP names are no stop level"); eq(sqm::sideName("LL/HrLO+LonLO+PHL", -1), "LonLO", "LL = LonLO"); eq(sqm::sideName("PHH", 1) + sqm::sideName("AL", -1) + sqm::sideName("PDL", 1), "PhrHAL", "short names");
       Sess s; for (int i = 0; i < 6; ++i) add(s, 1000 + i * 180, 105, 101, 103); add(s, 2080, 103, 98, 99, 1, 3.0); s.runs.push_back(kr(2080, "PDH", 100.0, -1, 3.0));
       Src S{ &s, 6 }; eq(str(sqm::marks(S, 6, 0)), "", "sell stops under a HIGH: no run"); const std::vector<sqm::Piv> PV = sqm::pivots(S, 0, 6); char b[16]; std::snprintf(b, sizeof b, "%.1f", sqm::stopVal(S, PV, 6, 1, 0)); eq(b, "0.0", "and no strip value"); }
+    // 11. (1.6.1) the local f: big fuel beyond the broken swing, on its own candle
+    { Sess s; const double H[] = { 110, 111, 112, 113, 112, 108, 105, 107, 109, 111, 113, 114, 113, 110 }, L[] = { 108, 109, 110, 111, 107, 104, 103, 104, 106, 108, 110, 111, 108, 105 };
+      for (int i = 0; i < 14; ++i) add(s, 1000 + i * 180, H[i], L[i], (H[i] + L[i]) / 2, 0.5, 0.5);
+      add(s, 1000 + 14 * 180, 106, 102, 102.5, 1, 1.2); add(s, 1000 + 15 * 180, 104, 101, 102, 0.5, 0.9); add(s, 1000 + 16 * 180, 105, 100.5, 104, 0.5, 2.0); add(s, 1000 + 17 * 180, 106, 103.5, 105, 0.5, 0.9);
+      s.fu[15] = 1; s.fu[16] = 1; std::string o; for (int i = 0; i < s.n; ++i) { Src S{ &s, i }; for (const sqm::Emit& e : sqm::decideAt(S, i, 0)) { o += std::to_string(e.bar) + sqm::label(e.m) + (e.m.dir > 0 ? "+ " : "- "); } }
+      eq(o, "11sr- 12r- 15f- 14sr+ 16r+ 15f+ ", "local f on the first candle with big fuel, once per run (the test flag has no side: both live runs get it)"); }
     std::cout << (fails ? "FAILED " : "all passed ") << fails << "\n"; return fails ? 1 : 0;
 }

@@ -114,7 +114,7 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.60.0"   // (0.60.0, Rassul 2026-11-30 17:27 CT "its right .. build": SeqMarks 1.6.0 - a local sr by structure (first break of an eligible pivot + a coloured close back within 3), drawn on the break candle; sell stops only under lows, buy stops only over highs) (0.59.1, 17:17 CT "why does 1:33 have 1.1 when it doesnt run an upwave high level ?": SeqMarks 1.5.1 - a key level counts only when untouched in the 10 candles before the push)
+#define RVS_VERSION "0.60.1"   // (0.60.1, 17:38 CT "also have F for fuel": the local f - fuel against the broken swing) (0.60.0, Rassul 2026-11-30 17:27 CT "its right .. build": SeqMarks 1.6.0 - a local sr by structure (first break of an eligible pivot + a coloured close back within 3), drawn on the break candle; sell stops only under lows, buy stops only over highs) (0.59.1, 17:17 CT "why does 1:33 have 1.1 when it doesnt run an upwave high level ?": SeqMarks 1.5.1 - a key level counts only when untouched in the 10 candles before the push)
 // was #define RVS_VERSION "0.59.0"   // (0.59.0, Rassul 2026-11-30 17:03 CT "a reclaim must also consider color": SeqMarks 1.5.0 - R / r and the close back that confirms an sr need the candle colour of the defender)
 // was #define RVS_VERSION "0.58.3"   // (0.58.3, Rassul 2026-11-30 16:46 CT "fix": SeqMarks 1.4.3 - a key level price just fell / rose through from far beyond is not a run (no SR / U / strip value on it))
 // was #define RVS_VERSION "0.58.2"   // (0.58.2, Rassul 2026-11-30 16:42 CT "so then put a a U in the strip": SeqMarks 1.4.2 - the strip prints U where the stops of a broken level are used up)
@@ -178,7 +178,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.60.0");
+    p->setVersion("0.60.1");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
@@ -1179,7 +1179,7 @@ public:
                             std::vector<std::string> L; if (rvh::readLines(qPath, L, 2 * 1024 * 1024)) { std::string t; for (const std::string& l : L) { t += l; t += '\n'; } e.sq = sqm::load(t, &e.sqBad); } }
                         const double sqMin = e.tune.ok() ? e.tune.srMin : prd::SR_MIN_REL;
                         const hbk::Par sqP = e.tune.ok() ? e.tune : hbk::parFor(mkQ); const double sqThr = prd::LABEL_X;   // (0.56.0) flat 1.9x
-                        struct SeqSrc { std::function<bool(int)> ok; std::function<double(int)> c, l, h, o; std::function<sqm::Run(int, int)> run; std::function<bool(int, int, int)> fuel; std::function<double(int, int)> burst, hlx, hmx, runx; std::function<void(int, int, std::vector<double>&)> levels; std::function<bool(int, int, long long&, long long&, long long&, long long&)> lots; std::function<double()> hRatio; std::function<long long()> hLots; } SS;
+                        struct SeqSrc { std::function<bool(int)> ok; std::function<double(int)> c, l, h, o; std::function<sqm::Run(int, int)> run; std::function<bool(int, int, int, double)> fuel; std::function<double(int, int)> burst, hlx, hmx, runx; std::function<void(int, int, std::vector<double>&)> levels; std::function<bool(int, int, long long&, long long&, long long&, long long&)> lots; std::function<double()> hRatio; std::function<long long()> hLots; } SS;
                         SS.ok = [&](int k) { return k >= hist0 && k <= lastC && PC[(size_t)k].ok; };
                         SS.c = [&](int k) { return PC[(size_t)k].c; }; SS.o = [&](int k) { return PC[(size_t)k].o; }; SS.l = [&](int k) { return PC[(size_t)k].l; }; SS.h = [&](int k) { return PC[(size_t)k].h; };
                         SS.run = [&](int k, int dir) { const std::function<bool(double)> fr = [&](double px) { return sqm::fresh(SS, k, dir, px, hist0); }; return sqm::keyRun(runs, PK[(size_t)k], dir, sqMin, &fr); };   // (0.58.3) fresh levels only
@@ -1211,7 +1211,7 @@ public:
                             return true; };
                         SS.hRatio = [&]() { return sqP.ok() ? sqP.hRatio : 0.0; }; SS.hLots = [&]() { return sqP.ok() ? sqP.hLots : 0LL; };
                         long long sqFuel[2] = { 0, 0 };   // the lots of the last big-fuel verdict, by direction (0 = bullish)
-                        SS.fuel = [&](int k0, int k, int dir) { const sqm::Run r = SS.run(k0, dir); if (!r.ok) return false; const int sd = dir > 0 ? -1 : 1; const long long lvT = (long long)std::llround(r.px / S.tick);
+                        SS.fuel = [&](int k0, int k, int dir, double lpx) { const int sd = dir > 0 ? -1 : 1; const long long lvT = (long long)std::llround(lpx / S.tick);   // (0.60.1) the level is passed in: key-level and local runs alike
                             long long tl = 0; double tpx = 0;
                             for (int j = k0; j <= k; ++j) { const auto it = e.vrows.find((long long)times[j]); if (it == e.vrows.end()) continue;
                                 for (const rvs::VRow& v : it->second) { if (sd < 0 ? v.tick >= lvT : v.tick <= lvT) continue; const long long side = sd < 0 ? (v.vol - v.dlt) / 2 : (v.vol + v.dlt) / 2; if (side <= 0) continue; tl += side; tpx += (double)side * (double)v.tick * S.tick; } }
