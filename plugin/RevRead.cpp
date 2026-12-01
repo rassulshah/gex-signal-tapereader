@@ -114,7 +114,7 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.60.1"   // (0.60.1, 17:38 CT "also have F for fuel": the local f - fuel against the broken swing) (0.60.0, Rassul 2026-11-30 17:27 CT "its right .. build": SeqMarks 1.6.0 - a local sr by structure (first break of an eligible pivot + a coloured close back within 3), drawn on the break candle; sell stops only under lows, buy stops only over highs) (0.59.1, 17:17 CT "why does 1:33 have 1.1 when it doesnt run an upwave high level ?": SeqMarks 1.5.1 - a key level counts only when untouched in the 10 candles before the push)
+#define RVS_VERSION "0.60.2"   // (0.60.2, 20:18 CT: the Hit back line shows the read candle's own bright / dark bar; the read box keeps the run's strongest) (0.60.1, 17:38 CT "also have F for fuel": the local f - fuel against the broken swing) (0.60.0, Rassul 2026-11-30 17:27 CT "its right .. build": SeqMarks 1.6.0 - a local sr by structure (first break of an eligible pivot + a coloured close back within 3), drawn on the break candle; sell stops only under lows, buy stops only over highs) (0.59.1, 17:17 CT "why does 1:33 have 1.1 when it doesnt run an upwave high level ?": SeqMarks 1.5.1 - a key level counts only when untouched in the 10 candles before the push)
 // was #define RVS_VERSION "0.59.0"   // (0.59.0, Rassul 2026-11-30 17:03 CT "a reclaim must also consider color": SeqMarks 1.5.0 - R / r and the close back that confirms an sr need the candle colour of the defender)
 // was #define RVS_VERSION "0.58.3"   // (0.58.3, Rassul 2026-11-30 16:46 CT "fix": SeqMarks 1.4.3 - a key level price just fell / rose through from far beyond is not a run (no SR / U / strip value on it))
 // was #define RVS_VERSION "0.58.2"   // (0.58.2, Rassul 2026-11-30 16:42 CT "so then put a a U in the strip": SeqMarks 1.4.2 - the strip prints U where the stops of a broken level are used up)
@@ -178,7 +178,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.60.1");
+    p->setVersion("0.60.2");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
@@ -1080,7 +1080,7 @@ public:
                 const int hbH = bAll - bTop >= 90 ? (int)((bAll - bTop) * 0.36) : 0;   // (0.48.0) the Hit back part: the lower 36% when the pane is 90+ px under the read rows
                 const int bBot = bAll - (hbH > 0 ? hbH + 6 : 0), bH = bBot - bTop;   // (0.46.0) bTop +24 px: room over the labels for the A / SR marks
                 int limTop = (int)pane.right - 6; if (v1 >= (int)count - 1) { PNT q; q.set((int)count - 1, 0.0f, kBarCenter); limTop = std::min(limTop, (int)q.h + (int)bw); }
-                struct SqHit { bool ok = false; int dir = 0, col = 0; bool rec = false, loc = false; std::string line, read; } sqHit;   // (0.56.0) the hit back of the read candle's run, for the line and the read
+                struct SqHit { bool ok = false; int dir = 0, col = 0, lcol = 0; bool rec = false, loc = false; std::string line, read; } sqHit;   // (0.56.0) the hit back of the read candle's run, for the line and the read
                 std::map<int, int> sqY; struct SqBox { int l, t, r, b; }; std::vector<SqBox> sqOcc;   // (0.54.0) per candle: the y the letters stand on; the ratio labels drawn (letters keep clear)
                 if (bH > 8) {
                     const int wb = std::max(1, (int)std::lround(bw * 0.36)); const double RMAX = 4.5;
@@ -1240,11 +1240,12 @@ public:
                             if (lv.ok) { long long hd = 0, hpu = 0; const double hx = sqm::hitX(SS, lv.a, cbBar, lv.dir, nullptr, &hd, &hpu);
                                 double px = 0, mx = 0; for (int j = lv.a; j <= cbBar; ++j) if (SS.ok(j)) { px = std::max(px, pasOf(j, lv.dir, true)); mx = std::max(mx, aggOf(j, lv.dir, true)); }
                                 const bool bull = lv.dir > 0; char t[200];
-                                std::snprintf(t, sizeof t, "market %.1fx (%.1fx)   limit %.1fx (%.1fx)", std::min(mx, 99.0), sqThr, std::min(px, 99.0), sqThr); sqHit.line = t;
+                                const double mxB = aggOf(cbBar, lv.dir, true), pxB = pasOf(cbBar, lv.dir, true);   // (0.60.2, Rassul 2026-11-30 20:18 CT "the hitback line doesnt change when i hover over different bars") the LINE = the read candle's own bars; the read box keeps the run's strongest
+                                std::snprintf(t, sizeof t, "market %.1fx (%.1fx)   limit %.1fx (%.1fx)", std::min(mxB, 99.0), sqThr, std::min(pxB, 99.0), sqThr); sqHit.line = t; const int lineCol = mxB >= sqThr - 1e-9 || pxB >= sqThr - 1e-9 ? lv.dir : 0;
                                 if (hx < 0) std::snprintf(t, sizeof t, "market %.1fx (%.1fx), limit %.1fx (%.1fx)", std::min(mx, 99.0), sqThr, std::min(px, 99.0), sqThr);
                                 else if (hd <= 0) std::snprintf(t, sizeof t, "market %.1fx (%.1fx), limit %.1fx (%.1fx); no big %s orders since the %s", std::min(mx, 99.0), sqThr, std::min(px, 99.0), sqThr, bull ? "buy" : "sell", bull ? "low" : "high");
                                 else std::snprintf(t, sizeof t, "market %.1fx (%.1fx), limit %.1fx (%.1fx); big orders since the %s: %lld lots %s, %lld %s", std::min(mx, 99.0), sqThr, std::min(px, 99.0), sqThr, bull ? "low" : "high", hd, bull ? "bought" : "sold", hpu, bull ? "sold" : "bought");
-                                sqHit.read = t; sqHit.col = mx >= sqThr - 1e-9 || px >= sqThr - 1e-9 ? lv.dir : 0;
+                                sqHit.read = t; sqHit.col = mx >= sqThr - 1e-9 || px >= sqThr - 1e-9 ? lv.dir : 0; sqHit.lcol = lineCol;
                                 sqHit.ok = true; sqHit.dir = lv.dir; sqHit.rec = lv.rec; sqHit.loc = lv.loc; } }
                         // the letters, from the record only
                         setFont(f10b); long long nq = 0; const int yMin = rowY0 + 2 * rowH2;
@@ -1292,7 +1293,7 @@ public:
                     if (sqHit.ok) {   // (0.56.0) on the Stop Run row, after its text: "Hit back: 0.5x (1.0x)   Bids: 1.6x (1.9x)" in the defender's colour when met
                         int x0 = (int)pane.left + 6; if (cx.ok) { setFont(f10b); const int w1 = (int)getTextWidth("Stop Run: ", -1); setFont(f10); x0 += w1 + (int)getTextWidth(cx.text.c_str(), -1) + 18; }
                         setFont(f10b); const int wl = (int)getTextWidth("Hit back: ", -1); setFont(f10); const int wt = (int)getTextWidth(sqHit.line.c_str(), -1);
-                        if (x0 + wl + wt <= limTop) { setFont(f10b); put("Hit back: ", x0, yy, rvh::C_WHITE, limTop + 1); setFont(f10); put(sqHit.line, x0 + wl, yy, colOf(sqHit.col), limTop + 1); } }
+                        if (x0 + wl + wt <= limTop) { setFont(f10b); put("Hit back: ", x0, yy, rvh::C_WHITE, limTop + 1); setFont(f10); put(sqHit.line, x0 + wl, yy, colOf(sqHit.lcol), limTop + 1); } }
                     e.pressRead = "Cause: " + pr.cause + " => Effect: " + pr.effect + (cx.ok ? " | Stop Run: " + cx.text : std::string()) + (sqHit.ok ? " | Hit back: " + sqHit.line : std::string());
                     // (0.47.0) the info box of the read's candle (TurnBox.h): the big-lot size in force = the newest record's S20 aggressor tier
                     try {
