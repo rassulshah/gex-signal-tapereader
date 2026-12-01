@@ -16,7 +16,7 @@ static bool has(const std::string& s, const std::string& x) { return s.find(x) !
 static int M(const std::string& s, bool b) { return (int)s.size() * 6 + (b ? (int)s.size() : 0); }
 int main() {
     C(std::string(hl::HL_VERSION) >= "2.54.0" && std::string(hl::HL_VERSION) == std::string(hlset::PLUGIN_VERSION), "versions 2.54.0 or later, matching");
-    C(std::string(hsw::VERSION) >= "1.4.0" && std::string(l5::VERSION) >= "1.0.0", "sweeps 1.4.0, last5 1.0.0");
+    C(std::string(hsw::VERSION) >= "1.4.0" && std::string(l5::VERSION) >= "1.1.0", "sweeps 1.4.0, last5 1.1.0");
     // the real nightly file (hodlod_levels 1.15.0, ES built 2026-11-26)
     std::ifstream in("es_sweeps_1126.csv"); std::stringstream ss; ss << in.rdbuf(); const std::string txt = ss.str();
     const hsw::File F = hsw::parse(txt, "ES");
@@ -50,23 +50,30 @@ int main() {
     C(P.l == -1, "flush left: the left border just off the pane edge (no black space)");
     C(std::abs((P.t - 70) - (470 - P.b)) <= 1, "centred vertically in the band");
     C(P.b - P.t == l5::height(5), "height");
-    int tags = 0, days = 0, dates = 0; bool inBox = true;
-    for (const l5::Item& it : P.items) { if (it.k == 1 && it.s == "1st") tags++; if (it.k == 1 && (it.s == "Wed" || it.s == "Tue" || it.s == "Mon" || it.s == "Fri" || it.s == "Thu")) days++;
-        if (it.k == 1 && it.s.size() == 5 && it.s[2] == '/') dates++;
+    // (HodLodLast5 1.1.0, Rassul 2026-12-01 08:21-08:24 CT, Swept-Box-Columns.html) one row per day: Day | LOD | HOD; the 1st extreme's time boxed in amber
+    int boxes = 0, days = 0, amber = 0; bool inBox = true;
+    for (const l5::Item& it : P.items) { if (it.k == 0 && it.col == l5::C_TAG) boxes++; if (it.k == 1 && (it.s.rfind("Wed ", 0) == 0 || it.s.rfind("Tue ", 0) == 0 || it.s.rfind("Mon ", 0) == 0 || it.s.rfind("Fri ", 0) == 0 || it.s.rfind("Thu ", 0) == 0)) days++;
+        if (it.k == 1 && it.col == l5::C_AMBER) amber++;
         if (it.k != 0 && (it.l < P.l || it.r > P.r || it.t < P.t || it.b > P.b)) inBox = false; }
-    C(tags == 5 && days == 5 && dates == 5, "a 1st tag, a day and a date per day");
+    C(boxes == 5 && amber == 5 && days == 5, "a boxed amber 1st time and a 'Wed 25' label per day");
     C(inBox, "everything inside the panel");
-    // the day above the date: the "Wed" row is above the "11/25" row
-    int yW = -1, yD = -1; for (const l5::Item& it : P.items) { if (it.k == 1 && it.s == "Wed") yW = it.t; if (it.k == 1 && it.s == "11/25") yD = it.t; }
-    C(yW >= 0 && yD == yW + l5::ROW, "day on the HOD row, date under it");
-    // text never overlaps on a row
+    int yW = -1, yL = -1, yH = -1, xL = -1, xH = -1, yLodT = -1, yHodT = -1; for (const l5::Item& it : P.items) { if (it.k == 1 && it.s == "Wed 25") yW = it.t; if (it.k == 1 && it.s == "LOD") { yL = it.t; xL = it.l; } if (it.k == 1 && it.s == "HOD") { yH = it.t; xH = it.l; }
+        if (it.k == 1 && it.s == "8:48") { yLodT = it.t; } if (it.k == 1 && it.s == "2:57") { yHodT = it.t; } }
+    (void)yLodT; (void)yHodT; bool lodOn = false, hodOn = false; for (const l5::Item& it : P.items) if (it.k == 1 && it.t == yW) { if (it.s == "8:48") lodOn = true; if (it.s == "2:57") hodOn = true; }
+    C(yW >= 0 && lodOn && hodOn, "11/25: LOD and HOD on the day's one row");
+    C(yL >= 0 && yL == yH && xL < xH, "LOD and HOD headers on one row, LOD first");
+    int wLodHdr = 0, l2 = -1, r2 = -1; for (const l5::Item& it : P.items) if (it.k == 1 && it.s == "LOD") { wLodHdr = it.r - it.l; l2 = it.l; r2 = it.r; }
+    C(wLodHdr > M("LOD", true), "the LOD header spans its column (the host centres it)");
+    bool timeIn = false; for (const l5::Item& it : P.items) if (it.k == 1 && it.s == "8:48" && it.l >= l2 && it.r <= r2) timeIn = true;
+    C(timeIn, "the LOD time sits in the LOD column");
+    C(P.b - P.t < 2 * 10 * l5::ROW / 2 + 60, "about half the old height (5 rows + headers)");
     bool ov = false; for (size_t a = 0; a < P.items.size(); a++) for (size_t b = a + 1; b < P.items.size(); b++) { const l5::Item& x = P.items[a]; const l5::Item& y = P.items[b];
-        if (x.k == 1 && y.k == 1 && x.t == y.t && x.s != "1st" && y.s != "1st" && x.l < y.r && y.l < x.r) ov = true; }
+        if (x.k == 1 && y.k == 1 && x.t == y.t && x.l < y.r && y.l < x.r) ov = true; }
     C(!ov, "no overlapping text");
-    C(has(P.text, "Wed 11/25 HOD 2:57 AsiaHI PS0 LOD 8:48 CWL PS [1st]") && has(P.text, "Thu 11/19 HOD 8:36 PhrH AsiaHI [1st]"), "status text");
+    C(has(P.text, "Wed 25 LOD 8:48 CWL PS [1st] HOD 2:57 AsiaHI PS0") && has(P.text, "Thu 19 LOD") && has(P.text, "HOD 8:36 PhrH AsiaHI [1st]"), "status text");
     // short band: the oldest days drop; none fit = not drawn
     const l5::Draw S3 = l5::layout(F.l5, M, 0, 100, 100 + l5::height(3) + 5, 800);
-    C(S3.ok && S3.shown == 3 && has(S3.text, "Wed 11/25") && !has(S3.text, "Thu 11/19"), "short band: the newest 3 days");
+    C(S3.ok && S3.shown == 3 && has(S3.text, "Wed 25") && !has(S3.text, "Thu 19"), "short band: the newest 3 days");
     C(!l5::layout(F.l5, M, 0, 100, 140, 800).ok, "no room: not drawn");
     C(!l5::layout(F.l5, M, 0, 70, 470, 120).ok, "too narrow: not drawn");
     C(!l5::layout(std::vector<l5::Day>(), M, 0, 70, 470, 800).ok, "no rows: not drawn");

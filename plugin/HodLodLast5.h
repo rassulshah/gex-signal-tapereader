@@ -1,3 +1,4 @@
+// HodLodLast5.h 1.1.0 (2026-12-01): LOD and HOD in columns, one row per day (see VERSION).
 // HodLodLast5.h 1.0.0 (2026-11-26 15:16 CT, Rassul "build") - the SDK-free LAST 5 DAYS panel of lsHodLod 2.54.0 (Linux-tested).
 // Requests (CT, 2026-11-26): 14:59 "a side panel that shows the last 5 days and the hod and lod levels that were swept"; 15:01 "it should be
 // vertical and left justified, no black space between the left side and it"; 15:02 "if there are multiple levels that were swept, show at most
@@ -14,10 +15,11 @@
 #include <algorithm>
 
 namespace l5 {
-static const char* const VERSION = "1.0.1";   // (1.0.1) the calendar height read from "PLACE,top left" or "PLACE,top centre"
-static const int MAX_DAYS = 5, MAX_NAMES = 2, ROW = 17, PX = 5, GAP = 6, SEP = 8;   // SEP = the space above and below a day separator
+static const char* const VERSION = "1.1.0";   // (1.1.0, Rassul 2026-12-01 08:21-08:24 CT "i want another format where i can see the lod in a column and hod in a column", "make it less wide", "ceenter lod and hod on its column", "build"; Swept-Box-Columns.html): one row per day - Day | LOD | HOD, the 1st extreme's time boxed in amber
+// was "1.0.1";   // (1.0.1) the calendar height read from "PLACE,top left" or "PLACE,top centre"
+static const int MAX_DAYS = 5, MAX_NAMES = 2, ROW = 17, PX = 5, GAP = 6, SEP = 8, SEP2 = 2, BOXPAD = 3;   // SEP2 = the space around a day line (1.1.0)   // SEP = the space above and below a day separator
 static const unsigned C_BG = 0x000B0F14, C_EDGE = 0x00444444, C_SEPV = 0x002A2F36, C_HEAD = 0x009A9A9A, C_TXT = 0x00E5E7EB,
-                      C_RED = 0x00EF4444, C_GREEN = 0x0022C55E, C_AMBER = 0x00F59E0B, C_TAG = 0x006B5212;
+                      C_RED = 0x00EF4444, C_GREEN = 0x0022C55E, C_AMBER = 0x00F59E0B, C_TAG = 0x006B5212, C_ROWSEP = 0x001E2228;
 
 struct Day { std::string date, first, hodLv, lodLv; int hodT = -1, lodT = -1; };
 
@@ -82,11 +84,13 @@ inline int calHeight(const std::string& status) {
 struct Item { int k = 0; int l = 0, t = 0, r = 0, b = 0; std::string s; unsigned col = 0, fill = 0; bool bold = false; bool right = false; };   // k 0 box, 1 text, 2 line
 struct Draw { bool ok = false; int l = 0, t = 0, r = 0, b = 0, shown = 0; std::vector<Item> items; std::string text, why; };
 
-inline int height(int n) { return n <= 0 ? 0 : 3 + ROW + 3 + n * 2 * ROW + (n - 1) * (2 * SEP + 1) + 3; }
+// (1.1.0) one row per day: Day | LOD (time, levels) | HOD (time, levels); the 1st extreme's time in amber in a box
+inline int height(int n) { return n <= 0 ? 0 : 3 + ROW + ROW + 3 + n * ROW + (n - 1) * (2 * SEP2 + 1) + 3; }
 
 // M(text, bold) = pixel width at the panel font. left = the pane's left edge (docked flush: the panel's left border sits just off it);
 // [top, bottom] = the free band (under the Event Calendar, over the Level line / HOD-LOD box); right = the last bar. Centred vertically
 // in the band; the oldest days drop when the band is too short.
+inline std::string dayLabel(const std::string& date) { return isDate(date) ? dow(date) + " " + std::to_string(std::atoi(date.substr(8, 2).c_str())) : ""; }   // "Mon 30"
 inline Draw layout(const std::vector<Day>& days, const std::function<int(const std::string&, bool)>& M, int left, int top, int bottom, int right) {
     Draw D;
     if (days.empty()) { D.why = "no L5 rows (nightly 1.15.0 not run yet)"; return D; }
@@ -94,46 +98,45 @@ inline Draw layout(const std::vector<Day>& days, const std::function<int(const s
     while (n > 0 && height(n) > bottom - top) n--;
     if (n <= 0) { D.why = "no room (" + std::to_string(bottom - top) + " px tall)"; return D; }
     const std::string title = "Last 5 days swept";
-    int wDay = 0, wSide = (std::max)(M("HOD", true), M("LOD", true)), wT = 0, wLv = 0; const int wTag = M("1st", false) + 6, tagGap = 4;
+    int wDay = M("Day", false), wT = 0, wLv[2] = { 0, 0 };   // [0] = LOD, [1] = HOD
     for (int i = 0; i < n; i++) {
         const Day& d = days[(size_t)i];
-        wDay = (std::max)(wDay, (std::max)(M(dow(d.date), false), M(md(d.date), false)));
+        wDay = (std::max)(wDay, M(dayLabel(d.date), false));
         wT = (std::max)(wT, (std::max)(M(clk(d.hodT), false), M(clk(d.lodT), false)));
-        for (int k = 0; k < 2; k++) {
-            const std::string& lv = k == 0 ? d.hodLv : d.lodLv; const bool f1 = (k == 0) == (d.first == "HOD");
-            wLv = (std::max)(wLv, M(lv.empty() ? "-" : lv, false) + (f1 ? tagGap + wTag : 0));
-        }
+        wLv[0] = (std::max)(wLv[0], M(d.lodLv.empty() ? "-" : d.lodLv, false)); wLv[1] = (std::max)(wLv[1], M(d.hodLv.empty() ? "-" : d.hodLv, false));
     }
-    const int W = (std::max)(PX + wDay + GAP + wSide + GAP + wT + GAP + wLv + PX, PX + M(title, false) + PX);
+    const int wTB = wT + 2 * BOXPAD;   // the time cell (room for the 1st box)
+    int wCol[2]; for (int k = 0; k < 2; k++) wCol[k] = (std::max)(wTB + GAP + wLv[k], M(k ? "HOD" : "LOD", true));
+    const int W = (std::max)(PX + wDay + GAP + wCol[0] + 2 * GAP + wCol[1] + PX, PX + M(title, false) + PX);
     if (left + W > right) { D.why = "no room (" + std::to_string(W) + " px wide)"; return D; }
     const int H = height(n);
     D.l = left - 1; D.r = left + W; D.t = top + (bottom - top - H) / 2; D.b = D.t + H; D.shown = n;
     D.items.push_back(Item{ 0, D.l, D.t, D.r, D.b, "", C_EDGE, C_BG, false, false });
     int y = D.t + 3;
     D.items.push_back(Item{ 1, left + PX, y, left + PX + M(title, false), y + ROW, title, C_HEAD, 0, false, false });   // text boxes = their measured width (the host centres text in its box)
+    y += ROW;
+    const int xCol[2] = { left + PX + wDay + GAP, left + PX + wDay + GAP + wCol[0] + 2 * GAP };
+    D.items.push_back(Item{ 1, left + PX, y, left + PX + M("Day", false), y + ROW, "Day", C_HEAD, 0, false, false });
+    for (int k = 0; k < 2; k++) D.items.push_back(Item{ 1, xCol[k], y, xCol[k] + wCol[k], y + ROW, k ? "HOD" : "LOD", k ? C_RED : C_GREEN, 0, true, false });   // centred on its column
     y += ROW + 1; D.items.push_back(Item{ 2, left + PX, y, D.r - PX, y, "", C_SEPV, 0, false, false }); y += 2;
-    const int xS = left + PX + wDay + GAP, xT = xS + wSide + GAP, xL = xT + wT + GAP;
     D.text = title;
     for (int i = 0; i < n; i++) {
         const Day& d = days[(size_t)i];
-        if (i > 0) { y += SEP; D.items.push_back(Item{ 2, left + PX, y, D.r - PX, y, "", C_SEPV, 0, false, false }); y += 1 + SEP; }
-        D.text += " ; " + dow(d.date) + " " + md(d.date);
+        if (i > 0) { y += SEP2; D.items.push_back(Item{ 2, left + PX, y, D.r - PX, y, "", C_ROWSEP, 0, false, false }); y += 1 + SEP2; }
+        const std::string dl = dayLabel(d.date);
+        D.items.push_back(Item{ 1, left + PX, y, left + PX + M(dl, false), y + ROW, dl, C_HEAD, 0, false, false });
+        D.text += " ; " + dl;
         for (int k = 0; k < 2; k++) {
-            const bool hi = k == 0; const std::string& lv = hi ? d.hodLv : d.lodLv; const int t = hi ? d.hodT : d.lodT;
+            const bool hi = k == 1; const std::string& lv = hi ? d.hodLv : d.lodLv; const int t = hi ? d.hodT : d.lodT;
             const bool f1 = hi == (d.first == "HOD");
-            { const std::string dl = hi ? dow(d.date) : md(d.date); D.items.push_back(Item{ 1, left + PX, y, left + PX + M(dl, false), y + ROW, dl, C_HEAD, 0, false, false }); }
-            D.items.push_back(Item{ 1, xS, y, xS + M(hi ? "HOD" : "LOD", true), y + ROW, hi ? "HOD" : "LOD", hi ? C_RED : C_GREEN, 0, true, false });
-            { const int wt = M(clk(t), false); D.items.push_back(Item{ 1, xT + wT - wt, y, xT + wT, y + ROW, clk(t), C_HEAD, 0, false, true }); }   // right-aligned
-            const std::string s = lv.empty() ? "-" : lv; const int ws = M(s, false);
-            D.items.push_back(Item{ 1, xL, y, xL + ws, y + ROW, s, lv.empty() ? C_HEAD : C_TXT, 0, false, false });
-            if (f1) {
-                const int tl = xL + ws + tagGap;
-                D.items.push_back(Item{ 0, tl, y + 2, tl + wTag, y + ROW - 2, "", C_TAG, C_BG, false, false });
-                D.items.push_back(Item{ 1, tl, y, tl + wTag, y + ROW, "1st", C_AMBER, 0, false, false });
-            }
+            const int xt = xCol[k], wt = M(clk(t), false);
+            if (f1) D.items.push_back(Item{ 0, xt, y + 1, xt + wTB, y + ROW - 1, "", C_TAG, C_BG, false, false });   // the 1st extreme: its time boxed
+            D.items.push_back(Item{ 1, xt + wTB - BOXPAD - wt, y, xt + wTB - BOXPAD, y + ROW, clk(t), f1 ? C_AMBER : C_HEAD, 0, false, true });   // right-aligned
+            const std::string s = lv.empty() ? "-" : lv; const int ws = M(s, false), xl = xt + wTB + GAP;
+            D.items.push_back(Item{ 1, xl, y, xl + ws, y + ROW, s, lv.empty() ? C_HEAD : C_TXT, 0, false, false });
             D.text += std::string(hi ? " HOD " : " LOD ") + clk(t) + " " + s + (f1 ? " [1st]" : "");
-            y += ROW;
         }
+        y += ROW;
     }
     D.ok = true; return D;
 }
