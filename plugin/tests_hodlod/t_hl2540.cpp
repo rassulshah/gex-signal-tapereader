@@ -33,7 +33,7 @@ int main() {
     const hsw::File B = hsw::parse(bad, "ES");
     C(B.ok && B.l5.size() == 1 && B.l5[0].date == "2026-11-23", "8 bad L5 rows skipped, the good one kept");
     std::string many = "VERSION,1\nMARKET,ES\nROW,HI,PHH,45,52,120\n"; for (int i = 1; i <= 9; i++) many += "L5,2026-11-0" + std::to_string(i) + ",HOD,500,-,600,-\n";
-    C(hsw::parse(many, "ES").l5.size() == 5, "at most 5 days kept");
+    C(hsw::parse(many, "ES").l5.size() == 7, "(HodLodLast5 1.3.0) at most 7 days kept");
     C(hsw::parse("VERSION,1\nMARKET,ES\nROW,HI,PHH,45,52,120\n", "ES").l5.empty(), "an older file: no days");
     // day / date / time
     C(l5::dow("2026-11-25") == "Wed" && l5::dow("2026-11-19") == "Thu" && l5::dow("2026-11-23") == "Mon" && l5::dow("2024-02-29") == "Thu" && l5::dow("2027-01-01") == "Fri", "day of the week");
@@ -48,7 +48,7 @@ int main() {
     const l5::Draw P = l5::layout(F.l5, M, 0, 70, 470, 800);
     C(P.ok && P.shown == 5, "drawn, 5 days");
     C(P.l == -1, "flush left: the left border just off the pane edge (no black space)");
-    C(std::abs((P.t - 70) - (470 - P.b)) <= 1, "centred vertically in the band");
+    C(std::abs((P.t - 70) - (470 - P.b)) <= 1, "5 days: centred vertically in the band");
     C(P.b - P.t == l5::height(5), "height");
     // (HodLodLast5 1.1.0, Rassul 2026-12-01 08:21-08:24 CT, Swept-Box-Columns.html) one row per day: Day | LOD | HOD; the 1st extreme's time boxed in amber
     int boxes = 0, days = 0, amber = 0; bool inBox = true;

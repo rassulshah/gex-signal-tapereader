@@ -11,7 +11,7 @@ static void C(bool c, const std::string& m) { if (c) ++ok; else { ++f; std::prin
 static bool has(const std::string& s, const std::string& x) { return s.find(x) != std::string::npos; }
 static int M(const std::string& s, bool b) { return (int)s.size() * 6 + (b ? (int)s.size() : 0); }
 int main() {
-    C(std::string(hl::HL_VERSION) == "2.59.0" && std::string(hlset::PLUGIN_VERSION) == "2.59.0" && std::string(hsw::VERSION) >= "1.5.0", "versions");
+    C(std::string(hl::HL_VERSION) >= "2.59.0" && std::string(hl::HL_VERSION) == std::string(hlset::PLUGIN_VERSION) && std::string(hsw::VERSION) >= "1.5.0", "versions");
     const std::string txt = "VERSION,1\nMARKET,ES\nROW,HI,PHH,41,47,116\nROW,LO,PHL,36,49,135\nGAPAVG,246,348\n";
     const hsw::File F = hsw::parse(txt, "ES");
     C(F.ok && F.gapAvg == 246 && F.gapN == 348, "GAPAVG read");
@@ -25,6 +25,14 @@ int main() {
     C(yAvg >= 0 && yAvg == yLab && xAvg > xLab + wLab, "on the extreme-in-by line, right of its label");
     v.secondFinal = true; C(has(hsb::layout(v, M, 600, 900, 0, 1400).text, "2nd \xB7 21m ;"), "no 'so far' after the close");
     v.gapAvg = -1; v.side = 0; const hsb::Draw E = hsb::layout(v, M, 600, 900, 0, 1400); C(E.ok && !has(E.text, "Avg Time Gap") && has(E.text, "2nd ; Exp"), "no row / no 1st yet: nothing added");
+    // (HodLodLast5 1.3.0, 09:26 "lets make it last 7 and slightly move the box higher so it doesnt take up any more space below")
+    { std::vector<l5::Day> d7(7); for (int i = 0; i < 7; i++) { d7[(size_t)i].date = "2026-11-2" + std::to_string(i); d7[(size_t)i].first = "LOD"; d7[(size_t)i].lodT = 540; d7[(size_t)i].hodT = 800; d7[(size_t)i].lodLv = "ONL"; }
+      const std::vector<l5::Day> d5(d7.begin(), d7.begin() + 5);
+      const l5::Draw P5 = l5::layout(d5, M, 0, 70, 470, 900), P7 = l5::layout(d7, M, 0, 70, 470, 900);
+      C(P5.ok && P7.ok && P7.shown == 7, "7 days drawn");
+      C(P7.b == P5.b && P7.t < P5.t, "same bottom as the 5-day panel, grows up");
+      C(l5::favorite(d7, 7, 0) == "ONL 7 of 7", "favorite of 7");
+      const l5::Draw Pt = l5::layout(d7, M, 0, 70, 70 + l5::height(7) + 4, 900); C(Pt.ok && Pt.t >= 70 && Pt.b <= 70 + l5::height(7) + 4, "a tight band: stays inside it"); }
     std::printf("t_hl2590: %d pass, %d fail\n", ok, f);
     return f ? 1 : 0;
 }

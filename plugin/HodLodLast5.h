@@ -15,10 +15,11 @@
 #include <algorithm>
 
 namespace l5 {
-static const char* const VERSION = "1.2.0";   // (1.2.0, Rassul 2026-12-01 08:27-08:28 CT "remove last 5 days swept with favorite and add the most frequent level swept for lod and hod", "bui"): no title; a Favorite row under the headers = the level swept most often in each column over the days shown ("PhrL 3 of 5", a tie "PhrH / ONH 2 of 5")
+static const char* const VERSION = "1.3.0";   // (1.3.0, Rassul 2026-12-01 09:26 CT "lets make it last 7 and slightly move the box higher so it doesnt take up any more space below"): up to 7 days; the panel keeps the bottom edge the 5-day panel had and grows UP (never lower)
+// was "1.2.0";   // (1.2.0, Rassul 2026-12-01 08:27-08:28 CT "remove last 5 days swept with favorite and add the most frequent level swept for lod and hod", "bui"): no title; a Favorite row under the headers = the level swept most often in each column over the days shown ("PhrL 3 of 5", a tie "PhrH / ONH 2 of 5")
 // was "1.1.0";   // (1.1.0, Rassul 2026-12-01 08:21-08:24 CT "i want another format where i can see the lod in a column and hod in a column", "make it less wide", "ceenter lod and hod on its column", "build"; Swept-Box-Columns.html): one row per day - Day | LOD | HOD, the 1st extreme's time boxed in amber
 // was "1.0.1";   // (1.0.1) the calendar height read from "PLACE,top left" or "PLACE,top centre"
-static const int MAX_DAYS = 5, MAX_NAMES = 2, ROW = 17, PX = 5, GAP = 6, SEP = 8, SEP2 = 2, BOXPAD = 3;   // SEP2 = the space around a day line (1.1.0)   // SEP = the space above and below a day separator
+static const int MAX_DAYS = 7, BASE_DAYS = 5, MAX_NAMES = 2, ROW = 17, PX = 5, GAP = 6, SEP = 8, SEP2 = 2, BOXPAD = 3;   // SEP2 = the space around a day line (1.1.0)   // SEP = the space above and below a day separator
 static const unsigned C_BG = 0x000B0F14, C_EDGE = 0x00444444, C_SEPV = 0x002A2F36, C_HEAD = 0x009A9A9A, C_TXT = 0x00E5E7EB,
                       C_RED = 0x00EF4444, C_GREEN = 0x0022C55E, C_AMBER = 0x00F59E0B, C_TAG = 0x006B5212, C_ROWSEP = 0x001E2228;
 
@@ -122,7 +123,9 @@ inline Draw layout(const std::vector<Day>& days, const std::function<int(const s
     const int W = PX + wDay + GAP + wCol[0] + 2 * GAP + wCol[1] + PX;
     if (left + W > right) { D.why = "no room (" + std::to_string(W) + " px wide)"; return D; }
     const int H = height(n);
-    D.l = left - 1; D.r = left + W; D.t = top + (bottom - top - H) / 2; D.b = D.t + H; D.shown = n;
+    // (1.3.0) the bottom stays where a 5-day panel centred in the band ends; more days grow the panel upward (down only when the top would leave the band)
+    const int hb = height((std::min)(n, BASE_DAYS)); int bAnchor = top + (bottom - top - hb) / 2 + hb; if (bAnchor > bottom) bAnchor = bottom;
+    D.l = left - 1; D.r = left + W; D.b = bAnchor; D.t = D.b - H; if (D.t < top) { D.t = top; D.b = top + H; } D.shown = n;
     D.items.push_back(Item{ 0, D.l, D.t, D.r, D.b, "", C_EDGE, C_BG, false, false });
     int y = D.t + 3;
     const int xCol[2] = { left + PX + wDay + GAP, left + PX + wDay + GAP + wCol[0] + 2 * GAP };
