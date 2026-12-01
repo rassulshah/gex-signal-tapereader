@@ -66,6 +66,7 @@
 #include "HostSlot.h"
 #ifdef RVS_MARKS
 #include "WyMarks.h"           // (0.18.0) the I on the candle (SDK-free, tests_wymarks)
+#include "SeqAe.h"             // (0.62.0) the sequence record's A / E on the price candle (SDK-free, tests_seqae)
 #include "SettingsSpec.h"
 #include "SettingsHost.h"
 #include "RevReadSettings.h"
@@ -114,7 +115,8 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.61.0"   // (0.61.0, Rassul 2026-12-01 07:28-08:04 CT "you need a burst", "only show the stop value if the bar is crossing the level", "no red close below the level", "put a where thiere is absorbtion", "mark with an E", "okay build": SeqMarks 1.7.0 - a local sweep needs no red close beyond the swing before the reclaim; sr only when the stops fired on a crossing candle; A / E on the reclaim candle; the strip shows a swing's stops on crossing candles only) (0.60.3: the Stops strip shows on panes 60 px tall or more, was 150) (0.60.2, 20:18 CT: the Hit back line shows the read candle's own bright / dark bar; the read box keeps the run's strongest) (0.60.1, 17:38 CT "also have F for fuel": the local f - fuel against the broken swing) (0.60.0, Rassul 2026-11-30 17:27 CT "its right .. build": SeqMarks 1.6.0 - a local sr by structure (first break of an eligible pivot + a coloured close back within 3), drawn on the break candle; sell stops only under lows, buy stops only over highs) (0.59.1, 17:17 CT "why does 1:33 have 1.1 when it doesnt run an upwave high level ?": SeqMarks 1.5.1 - a key level counts only when untouched in the 10 candles before the push)
+#define RVS_VERSION "0.62.0"   // (0.62.0, Rassul 2026-12-01 10:53 CT "i want the signal like E or A also on top of the green reclaim candle", 11:29 "go", mockup reclaim-marks.html: lsRevReadMarks draws the sequence A / E on the price chart - over the green reclaim candle of a bullish sweep, under the red one of a bearish sweep, a plain bold letter placed first by its candle; read from RevRead\sqm-<MKT>-<spb>.txt (SeqAe.h 1.0.0); the pane keeps its letters)
+// was #define RVS_VERSION "0.61.0"   // (0.61.0, Rassul 2026-12-01 07:28-08:04 CT "you need a burst", "only show the stop value if the bar is crossing the level", "no red close below the level", "put a where thiere is absorbtion", "mark with an E", "okay build": SeqMarks 1.7.0 - a local sweep needs no red close beyond the swing before the reclaim; sr only when the stops fired on a crossing candle; A / E on the reclaim candle; the strip shows a swing's stops on crossing candles only) (0.60.3: the Stops strip shows on panes 60 px tall or more, was 150) (0.60.2, 20:18 CT: the Hit back line shows the read candle's own bright / dark bar; the read box keeps the run's strongest) (0.60.1, 17:38 CT "also have F for fuel": the local f - fuel against the broken swing) (0.60.0, Rassul 2026-11-30 17:27 CT "its right .. build": SeqMarks 1.6.0 - a local sr by structure (first break of an eligible pivot + a coloured close back within 3), drawn on the break candle; sell stops only under lows, buy stops only over highs) (0.59.1, 17:17 CT "why does 1:33 have 1.1 when it doesnt run an upwave high level ?": SeqMarks 1.5.1 - a key level counts only when untouched in the 10 candles before the push)
 // was #define RVS_VERSION "0.59.0"   // (0.59.0, Rassul 2026-11-30 17:03 CT "a reclaim must also consider color": SeqMarks 1.5.0 - R / r and the close back that confirms an sr need the candle colour of the defender)
 // was #define RVS_VERSION "0.58.3"   // (0.58.3, Rassul 2026-11-30 16:46 CT "fix": SeqMarks 1.4.3 - a key level price just fell / rose through from far beyond is not a run (no SR / U / strip value on it))
 // was #define RVS_VERSION "0.58.2"   // (0.58.2, Rassul 2026-11-30 16:42 CT "so then put a a U in the strip": SeqMarks 1.4.2 - the strip prints U where the stops of a broken level are used up)
@@ -178,7 +180,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.61.0");
+    p->setVersion("0.62.0");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
@@ -1604,7 +1606,8 @@ inline long long rmSteadyMs() { return (long long)std::chrono::duration_cast<std
 struct RmState { std::map<long long, std::vector<wyi::M> > iMarks; std::string wySig;   // (0.19.0) every candle mark (I / Bk / Sw / Cx with its level)
     long long wyCk = -100000; int wyRead = -1; long long iDrawn = 0;
     std::string liveSig; long long liveT = 0; wyi::M liveM;
-    std::string tabSig; std::map<long long, wyi::TurnAbs> tabs; };   // (0.27.0) lsTurn's P / Ex? per Abs candle (RevRead\\turnabs-<MKT>-<spb>.txt)   // (0.25.0) the live Cx? (RevRead\\wylive-<MKT>-<spb>.txt): its candle stamp and mark   // the I letters (candle stamp -> +1 / -1) from RevRead\\wy-<MKT>-<secs>.txt, looked at every 3 s, re-read only when its size / time changed
+    std::string tabSig; std::map<long long, wyi::TurnAbs> tabs;
+    std::string aeSig; std::map<long long, sqa::AE> ae; std::map<long long, wyi::M> aeM; };   // (0.62.0) the sequence A / E per candle stamp (+ its mark for the layout)   // (0.27.0) lsTurn's P / Ex? per Abs candle (RevRead\\turnabs-<MKT>-<spb>.txt)   // (0.25.0) the live Cx? (RevRead\\wylive-<MKT>-<spb>.txt): its candle stamp and mark   // the I letters (candle stamp -> +1 / -1) from RevRead\\wy-<MKT>-<secs>.txt, looked at every 3 s, re-read only when its size / time changed
 class RevReadMarks : public cppExtension {
 public:
     HostSlot<RmState> slot_;
@@ -1616,6 +1619,7 @@ public:
         const std::string flex = rvh::flexDir(); if (flex.empty() || mk.empty() || spb <= 0) return;
         try { pumpLive(s, flex, mk, spb); } catch (...) { s.liveT = 0; }   // (0.25.0)
         try { pumpTurnAbs(s, flex, mk, spb); } catch (...) { s.tabs.clear(); s.tabSig.clear(); }   // (0.27.0)
+        try { pumpAe(s, flex, mk, spb); } catch (...) { s.ae.clear(); s.aeM.clear(); s.aeSig.clear(); }   // (0.62.0)
         const std::string path = rvh::recDir(flex) + "\\wy-" + mk + "-" + std::to_string((long long)spb) + ".txt";
         struct stat st; if (stat(path.c_str(), &st) != 0) { if (!s.wySig.empty()) { s.wySig.clear(); s.iMarks.clear(); } s.wyRead = -1; return; }
         const std::string sig = path + ":" + std::to_string((long long)st.st_size) + ":" + std::to_string((long long)st.st_mtime); if (sig == s.wySig) return;
@@ -1635,6 +1639,19 @@ public:
         std::map<long long, wyi::TurnAbs> m; if (!wyi::parseTurnAbs(txt, mk, m)) return;
         s.tabs.swap(m); s.tabSig = sig;
     }
+    // (0.62.0) the A / E of the pane's stop-run sequence record (decided once on the reclaim candle, never repainted); a missing file = none,
+    // a torn / foreign one keeps the last good set
+    void pumpAe(RmState& s, const std::string& flex, const std::string& mk, long spb) {
+        const std::string path = rvh::recDir(flex) + "\\sqm-" + mk + "-" + std::to_string((long long)spb) + ".txt";
+        struct stat st; if (stat(path.c_str(), &st) != 0) { s.aeSig.clear(); s.ae.clear(); s.aeM.clear(); return; }
+        if ((size_t)st.st_size > sqa::MAX_BYTES) return;
+        const std::string sig = path + ":" + std::to_string((long long)st.st_size) + ":" + std::to_string((long long)st.st_mtime); if (sig == s.aeSig) return;
+        std::ifstream f(path.c_str(), std::ios::binary); if (!f) return;
+        const std::string txt((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        std::map<long long, sqa::AE> m; if (!sqa::parse(txt, m)) return;
+        std::map<long long, wyi::M> mm; for (const auto& kv : m) { wyi::M x; x.code = 'a'; x.dir = kv.second.dir; mm[kv.first] = x; }   // 'a': by the candle (over green, under red), plain letter
+        s.ae.swap(m); s.aeM.swap(mm); s.aeSig = sig;
+    }
     // (0.25.0) the live Cx? the pane wrote for this market and candle size: one "stamp|Cx?|dir" line or none (a missing / foreign file = none)
     void pumpLive(RmState& s, const std::string& flex, const std::string& mk, long spb) {
         const std::string path = rvh::recDir(flex) + "\\wylive-" + mk + "-" + std::to_string((long long)spb) + ".txt";
@@ -1649,7 +1666,7 @@ public:
         LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         RmState* sp = slot_.get(this, false); if (!sp) return RTX_OK; RmState& s = *sp;
         try {
-            if (s.iMarks.empty() && s.liveT <= 0) return RTX_OK;
+            if (s.iMarks.empty() && s.liveT <= 0 && s.ae.empty()) return RTX_OK;
             const long count = getBarCount(); if (count < 2) return RTX_OK;
             RTARRAYI times(barDateTime); if (times.count < count) return RTX_OK;
             int v0 = 0, v1 = 0; if (getVisibleBars(&v0, &v1) != RTX_OK) return RTX_OK; v0 = std::max(0, v0); v1 = std::min((int)count - 1, v1);
@@ -1668,6 +1685,9 @@ public:
                 const double o = (double)op[i], h = (double)hi[i], l = (double)lo[i], c = (double)cl[i]; if (!std::isfinite(o) || !std::isfinite(h) || !std::isfinite(l) || !std::isfinite(c)) continue;
                 PNT p; p.set(i, 0.0f, kBarCenter); wyi::Candle cd; cd.x = (int)p.h; cd.yHigh = (int)getVerticalDrawPosition((float)h); cd.yLow = (int)getVerticalDrawPosition((float)l); cd.halfW = std::max(1, dx * 32 / 100); cd.green = c >= o;
                 C.push_back(cd); barOf.push_back(i);
+                { const auto ia = s.ae.find((long long)times[i]); const auto im = s.aeM.find((long long)times[i]);   // (0.62.0) the A / E first: nearest its candle
+                  if (ia != s.ae.end() && im != s.aeM.end() && i < (int)count - 1) { setFont(f1); const char t[2] = { ia->second.code, 0 }; wyi::Want wt; wt.candle = (int)C.size() - 1; wt.side = 0; wt.w = (int)getTextWidth(t, -1) + 2 * wyi::PAD_X; wt.h = wyi::LINE1_H;
+                      W.push_back(wt); WM.push_back(&im->second); l1.push_back(t); l2.push_back(std::string()); l3.push_back(std::string()); } }
                 const auto it = s.iMarks.find((long long)times[i]);
                 if (s.liveT > 0 && (long long)times[i] == s.liveT) {   // (0.25.0) the live Cx?: a badge like the Cx, "Cx?", no level / strength; not where a Cx already is
                     bool hasCx = false; if (it != s.iMarks.end()) for (const wyi::M& m : it->second) if (m.code == 'C') hasCx = true;
@@ -1728,7 +1748,7 @@ public:
             double rmTick_ = (double)getProperty(SYM_TICKINCR); if (!std::isfinite(rmTick_) || rmTick_ <= 0 || rmTick_ >= 1000) rmTick_ = 0;   // the only tick source
             for (size_t k = 0; k < W.size(); ++k) { const wyi::Box& g = P[k]; if (!g.ok) continue; const wyi::M& m = *WM[k];
                 const COLOR col = m.dir > 0 ? rvh::C_GREEN : rvh::C_RED;
-                const bool plain = wyi::plainOf(m);   // (0.20.0) FT = a plain coloured letter; every other mark a badge (black text)
+                const bool plain = wyi::plainOf(m) || m.code == 'a';   // (0.62.0) the sequence A / E: a plain coloured letter, as in the pane   // (0.20.0) FT = a plain coloured letter; every other mark a badge (black text)
                 if (!plain) { RCT r; r.set(rvh::coord(g.l), rvh::coord(g.t), rvh::coord(g.r), rvh::coord(g.b)); r.draw(0, col, col, DRAW_OPAQUE, PAT_SOLID); }
                 setTextColor(plain ? col : rvh::C_TAG_TEXT); setFont(f1); RCT t1; t1.set(rvh::coord(g.l), rvh::coord(g.t), rvh::coord(g.r), rvh::coord(g.t + wyi::LINE1_H)); t1.drawText(l1[k].c_str(), true, false);
                 int yNext = g.t + wyi::LINE1_H - 1;
