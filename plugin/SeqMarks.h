@@ -1,3 +1,20 @@
+// SeqMarks.h 1.7.0 (2026-12-01, Rassul 07:28-08:04 CT "sr is a local stop run (sweep run) , but you need a burst , you need evidence of stops
+// beting taken out", "for a local stop run , you only show the stop value if the bar is crossing the level", "no red close below the level's low and
+// no green close above the levels high", "put a where thiere is absorbtion", "mark with an E", "okay build", 08:04 "Everything as agreed"):
+//   SWEEP   a local sweep is the first break of an eligible ZigZag pivot, closed back across by a candle of the defender's colour within
+//           LOCAL_RECLAIM (3) candles, and NO candle of the attacker's colour closes beyond the level before that reclaim (a red close under a
+//           swept low / a green close over a swept high = a breakdown / breakout, nothing is drawn).
+//   sr      only when the stops FIRED: a burst of LOCAL_X (1.0x normal) or more on a candle that CROSSES the swing level (trades on both sides
+//           of it), between the break and the reclaim; drawn on that candle. A sweep without that burst draws no sr / r / h / hl / u / f.
+//   A       absorption, on the reclaim candle: the push through the swing (the leg from the last opposite pivot to the reclaim) had A_DELTA
+//           (2.0x) or more the attacker's net delta AND A_VOL (1.4x) or more the volume of the leg that made the swing - the side that ran
+//           the swing traded hard into orders that held (54 sessions: ES 56%, NQ 58% turned, both halves; all sweeps ~50%).
+//   E       exhaustion, on the reclaim candle: the push had 0 .. E_DELTA (0.5x) the attacker's net delta AND under E_VOL (0.5x) the volume of
+//           the swing leg, OR the extreme was thin (volume within 1 tick of the sweep's extreme under THIN_X (0.5x) the extreme candle's
+//           average volume per price). NOTE the 54-session test: the faded push turned 38% ES / 44% NQ (under the ~50% base) - drawn as
+//           agreed, re-judged every night by lra.seq_learn.
+//   strip   a local swing shows its stops' value only on a candle that crosses the swing level (key levels unchanged: 5 candles).
+//   A / E are drawn before the other letters of their candle.
 // SeqMarks.h 1.6.1 (2026-11-30, Rassul 17:38 CT "i want to make sure you also have F for fuel"): Src::fuel takes the level (k0, k, dir, px), so the
 // local f is measured against the swing that was broken, from the break candle (before: the host knew only key-level runs - no f was ever drawn).
 // SeqMarks.h 1.6.0 (2026-11-30, Rassul 17:27 CT on the drawn model "its right .. build"):
@@ -81,7 +98,7 @@
 #include "PressRead.h"
 
 namespace sqm {
-static const char* const VERSION = "1.6.1";
+static const char* const VERSION = "1.7.0";
 static const int FRESH_N = 10, FRESH_PUSH = 3, FRESH_RANGE_N = 14; static const double FRESH_X = 1.0;   // (1.4.3 / 1.5.1) see fresh()
 static const double STRIP_X = 1.0;     // (1.4.0) the least burst the stops strip prints
 static const int STRIP_WIN_LOCAL = 3;  // (1.5.0, Rassul 17:04 CT "for swring runs , 5 bar limit is a bit much .. limit it to 3") a swing pivot: 3 candles after the break
@@ -91,6 +108,7 @@ static const double H_CAP_X = 9.9;
 static const double TYP_MAX_X = 10.0;   // (1.1.1) a run at or above this is not counted in the typical key-level run
 static const double LOCAL_X = 1.0;      // (1.1.0) a local run needs this burst (x normal) on a candle of the sweep
 static const int LOCAL_RECLAIM = 3, ZZ_BARS = 3, LOCAL_PIVOTS = 3;
+static const double A_DELTA = 2.0, A_VOL = 1.4, E_DELTA = 0.5, E_VOL = 0.5, THIN_X = 0.5;   // (1.7.0) A / E (lra.seq_learn re-judges them nightly)
 static const int WINDOW = 8;            // candles after the run in which its steps can print (HitBack.h H_CANDLES)
 static const double FUEL_X = 1.5;       // Big fuel (TurnBox.h fuelWord)
 static const double USED_X = 0.75;      // a push on a burst under this = the stops are used up (TurnBox.h)
@@ -98,8 +116,8 @@ static const double RUN_BURST = 1.5;    // lsSR's burst test (PressRead.h contex
 static const int PER_CANDLE = 2;
 static const int R_MAX = 2;             // reclaims shown per run: the first close back across the level, and one more after that reclaim was lost
 static const size_t KEEP = 4000, TRIM_AT = 5000;
-enum Code { SR = 0, R = 1, H = 2, HL = 3, U = 4, F = 5, NCODE = 6 };   // in order of priority
-inline const char* name(int c, bool loc = false) { static const char* const n[NCODE] = { "SR", "R", "H", "HL", "U", "F" }; static const char* const m[NCODE] = { "sr", "r", "h", "hl", "u", "f" };
+enum Code { SR = 0, R = 1, H = 2, HL = 3, U = 4, F = 5, A = 6, E = 7, NCODE = 8 };   // in order of priority
+inline const char* name(int c, bool loc = false) { static const char* const n[NCODE] = { "SR", "R", "H", "HL", "U", "F", "A", "E" }; static const char* const m[NCODE] = { "sr", "r", "h", "hl", "u", "f", "A", "E" };   /* (1.7.0) A / E in capitals, as asked */
     return c >= 0 && c < NCODE ? (loc ? m[c] : n[c]) : ""; }
 inline int codeOf(const std::string& s, bool* loc = nullptr) { for (int c = 0; c < NCODE; ++c) { if (s == name(c)) { if (loc) *loc = false; return c; } if (s == name(c, true)) { if (loc) *loc = true; return c; } } return -1; }
 
@@ -248,7 +266,27 @@ inline std::vector<Piv> pivots(const Src& S, int first, int last) {
     }
     return out;
 }
-struct LRun { bool ok = false; int at = -1, brk = -1; double px = 0, x = 0; };   // at = the candle that carries sr; brk = the first break
+struct LRun { bool ok = false, sr = false; int at = -1, brk = -1, ae = -1; double px = 0, x = 0; };   // (1.7.0) sr = the stops fired on a crossing candle; ae = A / E / -1   // at = the candle that carries sr; brk = the first break
+// (1.7.0) the net delta of the attacker (sellers under a low: sell - buy) and the volume over candles a..b
+template <class Src>
+inline void legSum(const Src& S, int a, int b, int dir, double& pd, double& v) { pd = 0; v = 0; for (int j = std::max(a, 0); j <= b; ++j) { if (!S.ok(j)) continue; const double bu = (double)S.buy(j), se = (double)S.sell(j); pd += dir > 0 ? se - bu : bu - se; v += bu + se; } }
+// (1.7.0) A / E of the sweep of pivot p broken at k, reclaimed at d: the swing leg = the candles after the opposite pivot before p up to p; the push =
+// the candles after the last opposite pivot before the break up to the reclaim
+template <class Src>
+inline int aeOf(const Src& S, const std::vector<Piv>& PV, const Piv& p, int k, int d, int dir) {
+    const int opp = -p.side; int a1 = -1, a2 = p.bar;
+    for (const Piv& q : PV) { if (q.side != opp) continue; if (q.bar < p.bar) a1 = q.bar; else if (q.bar < k && q.conf <= d) a2 = q.bar; }
+    if (a1 < 0) return -1;
+    double pd1, v1, pd2, v2; legSum(S, a1 + 1, p.bar, dir, pd1, v1); legSum(S, a2 + 1, d, dir, pd2, v2);
+    if (pd1 > 0 && v1 > 0) {
+        if (pd2 >= A_DELTA * pd1 - 1e-9 && v2 >= A_VOL * v1 - 1e-9) return A;
+        if (pd2 >= 0 && pd2 <= E_DELTA * pd1 + 1e-9 && v2 < E_VOL * v1) return E; }
+    // thin extreme: the sweep's extreme candle traded little at its extreme
+    int xj = -1; for (int j = k; j <= d; ++j) if (S.ok(j) && (xj < 0 || (dir > 0 ? S.l(j) < S.l(xj) : S.h(j) > S.h(xj)))) xj = j;
+    if (xj >= 0) { const double ext = dir > 0 ? S.l(xj) : S.h(xj), per = S.vper(xj); const double near = S.vnear(xj, ext, 1);
+        if (per > 0 && near >= 0 && near / 3.0 < THIN_X * per) return E; }
+    return -1;
+}
 // the local run DECIDED on candle d (d = its reclaim candle) for sequence direction dir (+1 = sell stops under a pivot low); candles <= d only
 template <class Src>
 inline LRun localDecided(const Src& S, const std::vector<Piv>& PV, int d, int dir, int first) {
@@ -264,9 +302,11 @@ inline LRun localDecided(const Src& S, const std::vector<Piv>& PV, int d, int di
             if (!clean) continue;
             bool firstBack = back(d); for (int j = k; j < d && firstBack; ++j) if (!S.ok(j) || back(j)) firstBack = false;
             if (!firstBack) continue;
-            int bj = -1; double bx = 0; for (int j = std::max(k - 1, p.bar + 1); j <= d; ++j) { if (!S.ok(j)) continue; const double x = S.burst(j, dir); if (x >= LOCAL_X - 1e-9 && x > bx) { bx = x; bj = j; } }
-            (void)bj;   // (1.6.0) the burst is the run's strength (x, 0 = none), no longer a condition; the sr sits on the break candle
-            out.ok = true; out.brk = k; out.at = k; out.px = p.px; out.x = bx; return out; }
+            bool attacked = false; for (int j = k; j < d && !attacked; ++j) attacked = dir > 0 ? (S.c(j) < p.px && S.c(j) < S.o(j)) : (S.c(j) > p.px && S.c(j) > S.o(j));
+            if (attacked) continue;   // (1.7.0) a red close under the swept low (green over a high) = a breakdown, not a sweep
+            int bj = -1; double bx = 0; for (int j = k; j <= d; ++j) { if (!S.ok(j)) continue; const bool cross = dir > 0 ? (S.h(j) >= p.px && S.l(j) < p.px) : (S.l(j) <= p.px && S.h(j) > p.px);
+                const double x = cross ? S.burst(j, dir) : 0.0; if (x >= LOCAL_X - 1e-9 && x > bx) { bx = x; bj = j; } }
+            out.ok = true; out.brk = k; out.sr = bj >= 0; out.at = bj >= 0 ? bj : k; out.px = p.px; out.x = bx; out.ae = aeOf(S, PV, p, k, d, dir); return out; }
     }
     return out;
 }
@@ -292,6 +332,8 @@ inline std::vector<Emit> decideAt(const Src& S, int i, int first) {
                 else if (code == U) { const double bx = j > L.brk && (dir > 0 ? S.l(j) < L.px : S.h(j) > L.px) && newExt(S, L.brk, j, dir) ? S.burst(j, dir) : -1.0; y = bx >= 0 && bx < USED_X; }
                 if (y) return j; }
             return -1; };
+        if (d == i && L.ae >= 0) add(i, L.ae);   // (1.7.0) A / E on the reclaim candle
+        if (!L.sr) continue;   // (1.7.0) no stops fired on a crossing candle: no stop-run letters
         if (d == i) { add(L.at, SR); add(i, R);
             for (int code : { H, HL, U, F }) { const int j = firstOf(code); if (j >= 0) add(j, code, code == HL ? xv(S.hlx(j, dir)) : code == H ? xv(S.hmx(j, dir)) : 0); } }
         else { for (int code : { H, HL, U, F }) if (firstOf(code) == i) add(i, code, code == HL ? xv(S.hlx(i, dir)) : code == H ? xv(S.hmx(i, dir)) : 0);
@@ -326,8 +368,10 @@ inline double stopVal(const Src& S, const std::vector<Piv>& PV, int i, int dir, 
     if (!(bx >= STRIP_X - 1e-9)) return 0.0;
     std::vector<double> L;
     for (int q = i; q >= first && q >= i - STRIP_WIN; --q) { if (!S.ok(q)) break;
-        L.clear(); S.levels(q, dir, L); if (i - q <= STRIP_WIN_LOCAL) localBreaks(S, PV, q, dir, L);
-        for (double px : L) if (dir > 0 ? S.l(i) < px : S.h(i) > px) return bx; }   // (1.4.2) a close back no longer ends it: a level lost again trades through the same stops (ES 2026-11-30 7:30 reclaimed, 7:36 lost)
+        L.clear(); S.levels(q, dir, L);
+        for (double px : L) if (dir > 0 ? S.l(i) < px : S.h(i) > px) return bx;
+        if (i - q <= STRIP_WIN_LOCAL) { L.clear(); localBreaks(S, PV, q, dir, L);   // (1.7.0) a swing: only the candle that CROSSES it
+            for (double px : L) if (dir > 0 ? (S.h(i) >= px && S.l(i) < px) : (S.l(i) <= px && S.h(i) > px)) return bx; } }   // (1.4.2) a close back no longer ends it: a level lost again trades through the same stops (ES 2026-11-30 7:30 reclaimed, 7:36 lost)
     return 0.0;
 }
 // (1.4.2, Rassul 2026-11-30 16:41-16:42 CT "used up will be identified with a blank ... so then put a a U in the strip right ?") the strip's U:
@@ -367,7 +411,8 @@ inline Live liveRun(const Src& S, int i, int first) {
 }
 // the letters DRAWN on a candle: the first PER_CANDLE by priority (the record keeps all)
 inline std::vector<Mark> drawn(std::vector<Mark> v) {
-    std::stable_sort(v.begin(), v.end(), [](const Mark& a, const Mark& b) { return a.loc != b.loc ? !a.loc : a.code < b.code; });   // (1.1.0) key-level letters first
+    std::stable_sort(v.begin(), v.end(), [](const Mark& a, const Mark& b) { const bool ea = a.code == A || a.code == E, eb = b.code == A || b.code == E; if (ea != eb) return ea;   // (1.7.0) A / E first
+        return a.loc != b.loc ? !a.loc : a.code < b.code; });   // (1.1.0) key-level letters first
     int n = PER_CANDLE; if (v.size() >= 3 && v[0].code == SR && v[1].code == R && v[2].code == H && v[0].loc == v[1].loc && v[1].loc == v[2].loc) n = 3;   // (1.2.0) the run, its reclaim and its hit back on one candle
     if ((int)v.size() > n) v.resize((size_t)n);
     return v;
