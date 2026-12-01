@@ -57,7 +57,8 @@
 namespace hl {
 
 static const bool HL_SHOW_GEX_LADDER = false;   // (2.15.3, Rassul 2026-11-02 10:25 CT "get rid of the above line") the Gex S/R strip (G4 G1 G2 | price | PS0 G3 G6) above the box
-static const char* const HL_VERSION = "2.58.1";   // (2.58.1, Rassul 2026-12-01 08:27 CT) the Last 5 panel: no title, a Favorite row (HodLodLast5 1.2.0)
+static const char* const HL_VERSION = "2.59.0";   // (2.59.0, Rassul 2026-12-01 09:16-09:19 CT "add the avg where the extreme in by % days line, but in the center", "the 2nd should indicate the current day tiem from 1 extreme to the next", "like this : Avg Time Gap: 4h 6m", "build"; HodLod-Gap-Mockup.html) the box: "2nd \xB7 21m so far" = today's time from the 1st extreme to the 2nd; "Avg Time Gap: 4h 6m" (the nightly's GAPAVG) centred on the extreme-in-by line
+// was static const char* const HL_VERSION = "2.58.1";   // (2.58.1, Rassul 2026-12-01 08:27 CT) the Last 5 panel: no title, a Favorite row (HodLodLast5 1.2.0)
 // was static const char* const HL_VERSION = "2.58.0";   // (2.58.0, Rassul 2026-12-01 08:21-08:24 CT, Swept-Box-Columns.html, "build") the Last 5 days panel: Day | LOD | HOD columns (HodLodLast5 1.1.0)
 // was static const char* const HL_VERSION = "2.57.3";   // (2.57.3, Rassul 2026-11-29 15:14-15:17 CT "make the stops part of the box a little wider ... go") Stops run: 3 names a line (HodLodStops 1.2.1) - the Stops column is wider and the box one row shorter
 // was static const char* const HL_VERSION = "2.57.2";   // (2.57.2, 11-27 08:40 CT) the calendar moved to the top centre: its height still read (HodLodLast5 1.0.1)
@@ -797,7 +798,7 @@ struct View {
     std::vector<MkSeg> mkts;   // (2.29.0) the market strength line on top of the box (MktMove.h); empty = no line
     std::vector<Seg> htf;   // (2.17.0) the HTF trend / RS line under the header ("60m" label grey, values coloured); empty = no line   // (2.14.3) hdrLeft = "RTH 83% done", "Bar 2:13 left" right after the market
     int tmCum[4] = { -1, -1, -1, -1 }; bool tmOk = false; bool tmQ = false; int tmOpenMin = -1;
-    int tm2Cum[6] = { -1, -1, -1, -1, -1, -1 }; bool tm2Ok = false; int tm2Open = -1;   int secK = 0, secMin[8] = { 0 }, secPct[8] = { 0 }, secLast = -1, secOpen = -1; bool secOk = false;   std::vector<SwCell> sxHi, sxLo;   // (2.51.0) the HOD / LOD swept lines   // (2.50.0) the 2nd-extreme row (SEC2)   // (2.49.0) the 2-hour table (TIME2) + the open its numbers count from   // (2.15.4) the market's RTH open (CT minutes) for the clock-time heads
+    int tm2Cum[6] = { -1, -1, -1, -1, -1, -1 }; bool tm2Ok = false; int tm2Open = -1;   int secK = 0, secMin[8] = { 0 }, secPct[8] = { 0 }, secLast = -1, secOpen = -1; bool secOk = false; int gapAvg = -1;   /* (2.59.0) GAPAVG minutes, -1 = none */   std::vector<SwCell> sxHi, sxLo;   // (2.51.0) the HOD / LOD swept lines   // (2.50.0) the 2nd-extreme row (SEC2)   // (2.49.0) the 2-hour table (TIME2) + the open its numbers count from   // (2.15.4) the market's RTH open (CT minutes) for the clock-time heads
     double adrTrim = NAN; long long onHi = 0, onLo = 0; bool onOk = false;
     std::string market, session;           // session = YYYY-MM-DD of the RTH shown
     int side = 0;                          // 0 not clear, 1 LOD first, 2 HOD first
@@ -3235,7 +3236,9 @@ inline Draw layout(const hl::View& v, const std::function<int(const std::string&
     // 9:00 61% format ... to make the box shorter") on the SAME columns as the HOD / LOD swept table under it; swept columns PRE-HR, ON, PD, PF
     // then DPoc, VA (16:13 "move DPoc and VA after all the price based levels")
     const std::string lab0b = "extreme in by \xB7 % of days", la1 = "1st", la2 = "2nd";
-    const std::string h2 = "2nd", h2g = (std::isfinite(v.gapMed) && v.gapMed > 0) ? " \xB7 " + gapText(v.gapMed) : std::string();
+    // (2.59.0, Rassul 09:16 "the 2nd should indicate the current day tiem from 1 extreme to the next") today's HOD <-> LOD time, "so far" until the close
+    const std::string h2 = "2nd", h2g = (v.side != 0 && v.hodMod >= 0 && v.lodMod >= 0) ? " \xB7 " + gapText(std::abs(v.hodMod - v.lodMod)) + (v.secondFinal ? "" : " so far") : std::string();
+    const std::string avgT = v.gapAvg >= 0 ? "Avg Time Gap: " + std::to_string(v.gapAvg / 60) + "h " + std::to_string(v.gapAvg % 60) + "m" : std::string();   // (2.59.0) "Avg Time Gap: 4h 6m"
     const int c0 = (std::max)(M("Exp", true), M("Act", true));
     const int c1 = (std::max)((std::max)((std::max)(w(e1), w(a1)), (std::max)(w(e2), w(a2))), (std::max)(M("1st", false), M(h2, false) + (h2g.empty() ? 0 : M(h2g, false))));
     const int leftW = c0 + PADC + c1;
@@ -3265,7 +3268,7 @@ inline Draw layout(const hl::View& v, const std::function<int(const std::string&
     for (int k = 0; k < 2; k++) for (const hl::SwCell& c : *swV[k]) { const size_t q = (size_t)(std::find(swCols.begin(), swCols.end(), swHead(c.name)) - swCols.begin());
         cw[q] = (std::max)(cw[q], M(swPct(c), true) + M(swRnd(c), false)); }
     int cols = 0; for (int q = 0; q < NCOL; q++) cols += cw[(size_t)q] + (q ? SWG : 0);
-    const int rightW = (std::max)(rl + cols, M(lab0b, false));
+    const int rightW = (std::max)(rl + cols, M(lab0b, false) + (avgT.empty() ? 0 : 16 + M(avgT, true)));
     const int RULE = 5;
     const int Hl = 6 * ROW + RULE, Hr = 3 * ROW + (nSw ? RULE + (nSw + 1) * ROW : 0);
     const int W = PX + leftW + PADC + 1 + GAP + rightW + PX + (extraW > 0 ? extraW : 0), H = (std::max)(4 + (std::max)(Hl, Hr), minH);
@@ -3292,6 +3295,7 @@ inline Draw layout(const hl::View& v, const std::function<int(const std::string&
     auto colX = [&](int q) { int x = xr + rl; for (int z = 0; z < q; z++) x += cw[(size_t)z] + SWG; return x; };
     {   // RIGHT: extreme in by (1st / 2nd rows of "9:00 61%" cells), then the swept table on the same columns
         text(xr, y0, lab0b, C_HEAD, false);
+        if (!avgT.empty()) { int xa = xr + (rightW - M(avgT, true)) / 2; const int xmin = xr + M(lab0b, false) + 16; if (xa < xmin) xa = xmin; text(xa, y0, avgT, C_TXT, true); }   // (2.59.0) centred on the line
         for (int r = 0; r < 2; r++) {
             const std::vector<std::string>& T = r == 0 ? t1 : t2; const std::vector<std::string>& P = r == 0 ? p1 : p2; if (T.empty()) continue;
             const int y = y0 + (r + 1) * ROW; text(xr, y, r == 0 ? la1 : la2, C_TXT, true);
@@ -3312,7 +3316,7 @@ inline Draw layout(const hl::View& v, const std::function<int(const std::string&
                 ++row; }
         }
     }
-    D.text = "2nd" + h2g + " ; Exp " + plainRuns(e1) + " | " + plainRuns(e2) + " ; Act " + plainRuns(a1) + " | " + plainRuns(a2) + " ; 1st";
+    D.text = (avgT.empty() ? std::string() : avgT + " ; ") + "2nd" + h2g + " ; Exp " + plainRuns(e1) + " | " + plainRuns(e2) + " ; Act " + plainRuns(a1) + " | " + plainRuns(a2) + " ; 1st";
     for (size_t q = 0; q < t1.size(); q++) D.text += " " + t1[q] + "=" + p1[q];
     D.text += " ; 2nd"; for (size_t q = 0; q < t2.size(); q++) D.text += " " + t2[q] + "=" + p2[q];
     for (int k = 0; k < 2; k++) { if (swV[k]->empty()) continue; D.text += k == 0 ? " ; HOD swept" : " ; LOD swept";

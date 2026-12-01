@@ -20,7 +20,8 @@
 #include <vector>
 
 namespace hsw {
-static const char* const VERSION = "1.4.0";   // (1.4.0, 2026-11-26 15:16 CT "build") + L5 rows read: the last 5 days panel (HodLodLast5.h)
+static const char* const VERSION = "1.5.0";   // (1.5.0, 2026-12-01 09:19 CT "build") + the GAPAVG row: the average HOD <-> LOD minutes (lra.hodlod_levels 1.19.0)
+// was static const char* const VERSION = "1.4.0";   // (1.4.0, 2026-11-26 15:16 CT "build") + L5 rows read: the last 5 days panel (HodLodLast5.h)
 // was static const char* const VERSION = "1.3.0";   // (1.3.0, 2026-11-26 13:43-13:46 CT) + LIFT rows read (the random rate of each sweep cell) and the ROW order kept, for the HOD / LOD swept lines
 // was static const char* const VERSION = "1.2.0";   // (1.2.0, 2026-11-26 13:27 CT "go") + SEC2: the 2nd extreme by the open + 3.5 h hourly (last step 30 min before the close) + last 30
 // was static const char* const VERSION = "1.1.0";   // (1.1.0, 2026-11-26) + TIME2: the 1st extreme cumulative to 2 hours + after, with its open
@@ -28,6 +29,7 @@ static const size_t MAX_BYTES = 8192;
 static const int MIN_N = 20;
 struct Cell { int pct = -1, swept = 0, n = 0, rnd = -1; };   // (1.3.0) rnd = random levels at the same distance, % (LIFT row; -1 = none)
 struct File { std::vector<l5::Day> l5;   // (1.4.0) newest first, <= l5::MAX_DAYS
+    int gapAvg = -1, gapN = 0;   // (1.5.0) GAPAVG,<average minutes>,<n>
     bool ok = false; std::string why; std::map<std::string, Cell> hi, lo; int tm[4] = { -1, -1, -1, -1 }; int tmN = 0; int tm2[6] = { -1, -1, -1, -1, -1, -1 }; int tm2Open = -1, tm2N = 0; std::vector<std::string> hiOrd, loOrd; int secOpen = -1, secK = 0, secN = 0, secMin[8] = { 0 }, secPct[8] = { 0 }, secLast = -1;   // (1.2.0) SEC2   // (1.1.0) TIME2: by +15 / 30 / 60 / 90 / 120 min (cumulative), after 2 h; the open they count from
              double onCut[2] = { NAN, NAN }; int dayTrend[3] = { -1, -1, -1 }, dayChop[3] = { -1, -1, -1 }, dayN[3] = { 0, 0, 0 }, projX100[3] = { -1, -1, -1 }; };   // (2.14.0) ONCUT / DAY / PROJ rows   // tm = % of days the 1st extreme formed 0-15 / 15-30 / 30-60 / 60+ min after the open
 struct Lv { std::string name; double px = 0; };   // one name of a LRA-KeyLevels row (merged rows are split by the caller)
@@ -57,6 +59,11 @@ inline File parse(const std::string& text, const std::string& mkt)
         if (f.size() >= 7 && f[0] == "LIFT" && (f[1] == "HI" || f[1] == "LO")) {   // (1.3.0) LIFT,<HI|LO>,<key>,<lift>,<random %>,<q>,<ok>
             char* e = nullptr; const long r = std::strtol(f[4].c_str(), &e, 10);
             if (e && !*e && !f[4].empty() && r >= 0 && r <= 100) { auto& M = f[1] == "HI" ? F.hi : F.lo; M[f[2]].rnd = (int)r; }
+            continue;
+        }
+        if (f.size() >= 3 && f[0] == "GAPAVG") {   // (1.5.0) GAPAVG,<average minutes>,<n>
+            char* e = nullptr; const long a = std::strtol(f[1].c_str(), &e, 10); const bool g1 = e && !*e && a >= 0 && a <= 1440; const long n = std::strtol(f[2].c_str(), &e, 10);
+            if (g1 && e && !*e && n > 0) { F.gapAvg = (int)a; F.gapN = (int)n; }
             continue;
         }
         if (f.size() >= 7 && f[0] == "SEC2") {   // (1.2.0) SEC2,<open>,<k>,<min 1>,<% 1>,...,<min k>,<% k>,<last 30 %>,<n>
