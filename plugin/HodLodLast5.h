@@ -15,7 +15,8 @@
 #include <algorithm>
 
 namespace l5 {
-static const char* const VERSION = "1.1.0";   // (1.1.0, Rassul 2026-12-01 08:21-08:24 CT "i want another format where i can see the lod in a column and hod in a column", "make it less wide", "ceenter lod and hod on its column", "build"; Swept-Box-Columns.html): one row per day - Day | LOD | HOD, the 1st extreme's time boxed in amber
+static const char* const VERSION = "1.2.0";   // (1.2.0, Rassul 2026-12-01 08:27-08:28 CT "remove last 5 days swept with favorite and add the most frequent level swept for lod and hod", "bui"): no title; a Favorite row under the headers = the level swept most often in each column over the days shown ("PhrL 3 of 5", a tie "PhrH / ONH 2 of 5")
+// was "1.1.0";   // (1.1.0, Rassul 2026-12-01 08:21-08:24 CT "i want another format where i can see the lod in a column and hod in a column", "make it less wide", "ceenter lod and hod on its column", "build"; Swept-Box-Columns.html): one row per day - Day | LOD | HOD, the 1st extreme's time boxed in amber
 // was "1.0.1";   // (1.0.1) the calendar height read from "PLACE,top left" or "PLACE,top centre"
 static const int MAX_DAYS = 5, MAX_NAMES = 2, ROW = 17, PX = 5, GAP = 6, SEP = 8, SEP2 = 2, BOXPAD = 3;   // SEP2 = the space around a day line (1.1.0)   // SEP = the space above and below a day separator
 static const unsigned C_BG = 0x000B0F14, C_EDGE = 0x00444444, C_SEPV = 0x002A2F36, C_HEAD = 0x009A9A9A, C_TXT = 0x00E5E7EB,
@@ -91,14 +92,24 @@ inline int height(int n) { return n <= 0 ? 0 : 3 + ROW + ROW + 3 + n * ROW + (n 
 // [top, bottom] = the free band (under the Event Calendar, over the Level line / HOD-LOD box); right = the last bar. Centred vertically
 // in the band; the oldest days drop when the band is too short.
 inline std::string dayLabel(const std::string& date) { return isDate(date) ? dow(date) + " " + std::to_string(std::atoi(date.substr(8, 2).c_str())) : ""; }   // "Mon 30"
+// (1.2.0) the level swept most often by the LOD (k 0) / HOD (k 1) over days[0..n): "PhrL 3 of 5", ties joined "PhrH / ONH 2 of 5", "-" none
+inline std::string favorite(const std::vector<Day>& days, int n, int k) {
+    std::vector<std::pair<std::string, int> > c;
+    for (int i = 0; i < n && i < (int)days.size(); i++) { const std::string& lv = k ? days[(size_t)i].hodLv : days[(size_t)i].lodLv; size_t p = 0;
+        while (p < lv.size()) { size_t q = lv.find(' ', p); if (q == std::string::npos) q = lv.size(); const std::string nm = lv.substr(p, q - p); p = q + 1; if (nm.empty()) continue;
+            bool f = false; for (auto& e : c) if (e.first == nm) { e.second++; f = true; } if (!f) c.push_back(std::make_pair(nm, 1)); } }
+    int best = 0; for (const auto& e : c) best = (std::max)(best, e.second);
+    if (best <= 0) return "-";
+    std::string o; int nb = 0; for (const auto& e : c) if (e.second == best && nb < 2) { if (nb) o += " / "; o += e.first; nb++; }   // first seen = the newest day first
+    return o + " " + std::to_string(best) + " of " + std::to_string(n);
+}
 inline Draw layout(const std::vector<Day>& days, const std::function<int(const std::string&, bool)>& M, int left, int top, int bottom, int right) {
     Draw D;
     if (days.empty()) { D.why = "no L5 rows (nightly 1.15.0 not run yet)"; return D; }
     int n = (std::min)((int)days.size(), MAX_DAYS);
     while (n > 0 && height(n) > bottom - top) n--;
     if (n <= 0) { D.why = "no room (" + std::to_string(bottom - top) + " px tall)"; return D; }
-    const std::string title = "Last 5 days swept";
-    int wDay = M("Day", false), wT = 0, wLv[2] = { 0, 0 };   // [0] = LOD, [1] = HOD
+    int wDay = (std::max)(M("Day", false), M("Favorite", false)), wT = 0, wLv[2] = { 0, 0 };   // [0] = LOD, [1] = HOD
     for (int i = 0; i < n; i++) {
         const Day& d = days[(size_t)i];
         wDay = (std::max)(wDay, M(dayLabel(d.date), false));
@@ -106,20 +117,22 @@ inline Draw layout(const std::vector<Day>& days, const std::function<int(const s
         wLv[0] = (std::max)(wLv[0], M(d.lodLv.empty() ? "-" : d.lodLv, false)); wLv[1] = (std::max)(wLv[1], M(d.hodLv.empty() ? "-" : d.hodLv, false));
     }
     const int wTB = wT + 2 * BOXPAD;   // the time cell (room for the 1st box)
-    int wCol[2]; for (int k = 0; k < 2; k++) wCol[k] = (std::max)(wTB + GAP + wLv[k], M(k ? "HOD" : "LOD", true));
-    const int W = (std::max)(PX + wDay + GAP + wCol[0] + 2 * GAP + wCol[1] + PX, PX + M(title, false) + PX);
+    const std::string fav[2] = { favorite(days, n, 0), favorite(days, n, 1) };
+    int wCol[2]; for (int k = 0; k < 2; k++) wCol[k] = (std::max)((std::max)(wTB + GAP + wLv[k], M(k ? "HOD" : "LOD", true)), M(fav[k], false));
+    const int W = PX + wDay + GAP + wCol[0] + 2 * GAP + wCol[1] + PX;
     if (left + W > right) { D.why = "no room (" + std::to_string(W) + " px wide)"; return D; }
     const int H = height(n);
     D.l = left - 1; D.r = left + W; D.t = top + (bottom - top - H) / 2; D.b = D.t + H; D.shown = n;
     D.items.push_back(Item{ 0, D.l, D.t, D.r, D.b, "", C_EDGE, C_BG, false, false });
     int y = D.t + 3;
-    D.items.push_back(Item{ 1, left + PX, y, left + PX + M(title, false), y + ROW, title, C_HEAD, 0, false, false });   // text boxes = their measured width (the host centres text in its box)
-    y += ROW;
     const int xCol[2] = { left + PX + wDay + GAP, left + PX + wDay + GAP + wCol[0] + 2 * GAP };
-    D.items.push_back(Item{ 1, left + PX, y, left + PX + M("Day", false), y + ROW, "Day", C_HEAD, 0, false, false });
+    D.items.push_back(Item{ 1, left + PX, y, left + PX + M("Day", false), y + ROW, "Day", C_HEAD, 0, false, false });   // text boxes = their measured width (the host centres text in its box)
     for (int k = 0; k < 2; k++) D.items.push_back(Item{ 1, xCol[k], y, xCol[k] + wCol[k], y + ROW, k ? "HOD" : "LOD", k ? C_RED : C_GREEN, 0, true, false });   // centred on its column
+    y += ROW;
+    D.items.push_back(Item{ 1, left + PX, y, left + PX + M("Favorite", false), y + ROW, "Favorite", C_HEAD, 0, false, false });
+    for (int k = 0; k < 2; k++) D.items.push_back(Item{ 1, xCol[k], y, xCol[k] + wCol[k], y + ROW, fav[k], fav[k] == "-" ? C_HEAD : C_TXT, 0, false, false });   // centred on its column
     y += ROW + 1; D.items.push_back(Item{ 2, left + PX, y, D.r - PX, y, "", C_SEPV, 0, false, false }); y += 2;
-    D.text = title;
+    D.text = "Favorite LOD " + fav[0] + " HOD " + fav[1];
     for (int i = 0; i < n; i++) {
         const Day& d = days[(size_t)i];
         if (i > 0) { y += SEP2; D.items.push_back(Item{ 2, left + PX, y, D.r - PX, y, "", C_ROWSEP, 0, false, false }); y += 1 + SEP2; }

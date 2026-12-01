@@ -16,7 +16,7 @@ static bool has(const std::string& s, const std::string& x) { return s.find(x) !
 static int M(const std::string& s, bool b) { return (int)s.size() * 6 + (b ? (int)s.size() : 0); }
 int main() {
     C(std::string(hl::HL_VERSION) >= "2.54.0" && std::string(hl::HL_VERSION) == std::string(hlset::PLUGIN_VERSION), "versions 2.54.0 or later, matching");
-    C(std::string(hsw::VERSION) >= "1.4.0" && std::string(l5::VERSION) >= "1.1.0", "sweeps 1.4.0, last5 1.1.0");
+    C(std::string(hsw::VERSION) >= "1.4.0" && std::string(l5::VERSION) >= "1.2.0", "sweeps 1.4.0, last5 1.2.0");
     // the real nightly file (hodlod_levels 1.15.0, ES built 2026-11-26)
     std::ifstream in("es_sweeps_1126.csv"); std::stringstream ss; ss << in.rdbuf(); const std::string txt = ss.str();
     const hsw::File F = hsw::parse(txt, "ES");
@@ -70,7 +70,13 @@ int main() {
     bool ov = false; for (size_t a = 0; a < P.items.size(); a++) for (size_t b = a + 1; b < P.items.size(); b++) { const l5::Item& x = P.items[a]; const l5::Item& y = P.items[b];
         if (x.k == 1 && y.k == 1 && x.t == y.t && x.l < y.r && y.l < x.r) ov = true; }
     C(!ov, "no overlapping text");
-    C(has(P.text, "Wed 25 LOD 8:48 CWL PS [1st] HOD 2:57 AsiaHI PS0") && has(P.text, "Thu 19 LOD") && has(P.text, "HOD 8:36 PhrH AsiaHI [1st]"), "status text");
+    C(l5::favorite(F.l5, 5, 1) == "AsiaHI 3 of 5", "(1.2.0) HOD favorite over 5 days (11/25, 11/20, 11/19)");
+    { std::vector<l5::Day> v(3); v[0].lodLv = "PhrL LonLO"; v[1].lodLv = "ONL"; v[2].lodLv = "PhrL PDL"; v[0].hodLv = "ONH"; v[1].hodLv = "PhrH"; C(l5::favorite(v, 3, 0) == "PhrL 2 of 3", "favorite: most often");
+      C(l5::favorite(v, 3, 1) == "ONH / PhrH 1 of 3", "favorite: a tie shows both, newest first"); std::vector<l5::Day> e(2); C(l5::favorite(e, 2, 0) == "-", "favorite: none swept"); }
+    bool favRow = false; for (const l5::Item& it : P.items) if (it.k == 1 && it.s == "Favorite") favRow = true;
+    bool noTitle = true; for (const l5::Item& it : P.items) if (it.k == 1 && it.s == "Last 5 days swept") noTitle = false;
+    C(favRow && noTitle, "(1.2.0) a Favorite row, no title");
+    C(has(P.text, "Favorite LOD ") && has(P.text, "Wed 25 LOD 8:48 CWL PS [1st] HOD 2:57 AsiaHI PS0") && has(P.text, "Thu 19 LOD") && has(P.text, "HOD 8:36 PhrH AsiaHI [1st]"), "status text");
     // short band: the oldest days drop; none fit = not drawn
     const l5::Draw S3 = l5::layout(F.l5, M, 0, 100, 100 + l5::height(3) + 5, 800);
     C(S3.ok && S3.shown == 3 && has(S3.text, "Wed 25") && !has(S3.text, "Thu 19"), "short band: the newest 3 days");
