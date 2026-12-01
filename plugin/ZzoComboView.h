@@ -216,10 +216,10 @@ inline ComboScene layoutCombo(const Engine& E, const std::vector<Wave>& waves, l
                 Prim q; q.k = Prim::TEXT; q.x0 = rx; q.x1 = rx + v.textW(s); q.y0 = yy; q.y1 = yy + TH; q.col = colr; q.text = s; S.p.push_back(q); S.box.push_back(std::make_pair(lab, s)); yy += rh2; };
             const Wave* nw = nullptr; const Wave* pw = nullptr;
             for (size_t k = waves.size(); k-- > 0;) { const Wave& w = waves[k]; if (!w.hasV || !(w.medV > 0)) continue; if (!nw) nw = &w; else if (w.dir != nw->dir) { pw = &w; break; } }
-            if (nw) put2("wave", wvs::waveLine(nw->dir, (double)nw->vol / nw->medV, nw->cnt, nw->cntCap, CNT_CAP, nw->live, (double)nw->vol, pw ? (double)pw->vol : 0.0), white);
             std::vector<wvs::W> tw2; for (const Wave& w : waves) if (w.hasV && w.vol > 0) { wvs::W x; x.dir = w.dir; x.x = (double)w.vol; tw2.push_back(x); }   // the Trend is on the lots themselves
             const wvs::Trend tr = wvs::trend(tw2);
-            if (tr.ok) put2("trend", wvs::trendText(tr, 2), tr.side > 0 ? C.up : tr.side < 0 ? C.down : white);
+            if (tr.ok) put2("trend", wvs::trendText(tr, 2), tr.side > 0 ? C.up : tr.side < 0 ? C.down : white);   // (3.4.2, Rassul 2026-11-30 20:01 CT "put trend as the first line") the Trend first, then this wave
+            if (nw) put2("wave", wvs::waveLine(nw->dir, (double)nw->vol / nw->medV, nw->cnt, nw->cntCap, CNT_CAP, nw->live, (double)nw->vol, pw ? (double)pw->vol : 0.0), white);
             if (!xr->flow.empty()) put2("flow", xr->flow, white);
             if (!cobLine.empty()) put2("cob", "Cob: " + cobLine, white);
             S.boxRows = (int)S.box.size(); S.boxL = rx; S.boxT = v.t + 1; S.boxR = v.r; S.boxB = yy;
