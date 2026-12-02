@@ -36,7 +36,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.14.0";   // 1.14.0 (2026-12-02, Rassul 14:08 CT "update to 4 pullbacks instead of 3"): Pb / Lvp from the first 4 pullbacks after a Rly / Cob (PB_MAX 4)
+static const char* const VERSION = "1.15.0";   // 1.15.0 (2026-12-02, Rassul 14:15 CT): host only - lsSweepCobZig shares its Rly / Cob list (LRA_RLC_) so lsRangeRead draws the thrust dot only after a same-side Rly / Cob
+// was VERSION = "1.14.0";   // 1.14.0 (2026-12-02, Rassul 14:08 CT "update to 4 pullbacks instead of 3"): Pb / Lvp from the first 4 pullbacks after a Rly / Cob (PB_MAX 4)
 // was VERSION = "1.13.0";   // 1.13.0 (2026-12-02, Rassul 13:45-14:03 CT "the rev should fit the conditions of the blue bar", "here should be a rev"): the Rev badge - the first blue-dot candle after a Pb / Lvp (markRev); the Reversal Read's and Cob signal's Rev badges come off the chart
 // was VERSION = "1.12.0";   // 1.12.0 (2026-12-02, Rassul 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp", "go"): host only - lsSweepCobZig shares its Pb / Lvp pivots (LRA_PBL_) for lsCobSignal's Rev; no rule changed here
 // was VERSION = "1.11.0";   // 1.11.0 (2026-12-02, Rassul 12:47-12:48 CT "so this is all becasue the outliers were dropped", "then maybe we should keep the outliers", "currently the distance ratio keeps them"): the 20-wave average keeps every wave again (DROP_OUT false) - dropping >2.5x the median threw out the morning's real RTH waves

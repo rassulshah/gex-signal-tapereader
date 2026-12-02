@@ -25,6 +25,7 @@
 #include "BsRead.h"            // (1.15.0) lsRevRead's buy / sell verdicts file (parseBsv)
 #include "PaneCursor.h"          // (1.2.0) is the mouse inside THIS pane right now (IRT sends no event when it leaves)
 #include "MarketKey.h"
+#include "BannerBoard.h"        // (1.21.0) bb::bbGet: the Price Wave's Rly / Cob list (LRA_RLC_, from lsSweepCobZig)
 #include "HostSlot.h"
 #ifndef LSPERF_PLUGIN   // (2026-11-18 memory hunt) the IRT performance guard: time and memory of every calc / draw (Perf\perf- / permem-<plugin>)
 #if defined(VR_RANGE)
@@ -59,7 +60,8 @@
 #define VR_MODE vrr::VOL
 #endif
 
-static const char* VR_VERSION = "1.20.0";   // (1.20.0) the inside-the-candle rows also read lsRevRead's copy of the order record (BookFlow no longer needed on the chart)   // was "1.19.0";   // (1.19.0) the cyan thrust dot in the Range bar (VolRangeLogic 1.19.0)   // was "1.18.1";   // (1.18.1) the read / box always on the right (VolRangeLogic 1.18.1)   // was "1.18.0";   // (1.18.0) Thrust / PIC and VolTH / Change on top of the numbers (14 candles), BRG / BRR -> the candle's own colour row (VolRangeLogic 1.18.0)   // was "1.17.0";   // (1.17.0) the BI marked on both panes, VOB / VOT and AR not (VolRangeLogic 1.17.0)   // was "1.16.0";   // (1.16.0) Sw shown as VOB / VOT (VolRangeLogic 1.16.0)   // was "1.15.0";   // (1.15.0) the Volume read concludes - the overall call, effort vs result, large orders (VolRangeLogic 1.15.0)   // was "1.14.0";   // (1.14.0) the volume-model question column in the Volume read   // was "1.13.0";   // (1.13.0) the Big Lot tier on the Volume read's biggest orders   // was "1.12.0";   // (1.12.0) the Volume read: how much / orders / icebergs, no verdict (VolRangeLogic 1.12.0)   // was "1.11.0";   // (1.11.0, Rassul 2026-11-23 09:34 CT "go" on the AR bar) the Range pane shows the price chart's AR (VolRangeLogic 1.11.0)   // was "1.10.0";   // (1.10.0, Rassul 2026-11-23 07:32 CT "go with badge for both", 07:33 "why is cx on the range ?") the Volume pane's Cx = the price chart's Cx (the marks file); no Cx in the Range pane (VolRangeLogic 1.10.0)   // was "1.9.0";   // (1.9.0, Rassul 18:35 CT) the coloured numbers column back next to the read (VolRangeLogic 1.9.0)   // was "1.8.0";   // (1.8.0) Bk / Sw read from the price chart's marks (lsRevRead wy file); Bk / Sw count from 10   // was "1.7.0"   // (1.7.0) Bk / Sw on the price chart's rules (VolRangeLogic 1.7.0)   // (1.1.0) the Range pane highlights BO (>= 1.2x ATR), PB Rev and CoB Rev bars   // = vrr::VERSION = the setVersion literal
+static const char* VR_VERSION = "1.21.0";   // (1.21.0, Rassul 2026-12-02 14:15 CT) the thrust dot only after a same-side Rly / Cob (lsSweepCobZig's list), bearish red (VolRangeLogic 1.20.0)
+// was static const char* VR_VERSION = "1.20.0";   // (1.20.0) the inside-the-candle rows also read lsRevRead's copy of the order record (BookFlow no longer needed on the chart)   // was "1.19.0";   // (1.19.0) the cyan thrust dot in the Range bar (VolRangeLogic 1.19.0)   // was "1.18.1";   // (1.18.1) the read / box always on the right (VolRangeLogic 1.18.1)   // was "1.18.0";   // (1.18.0) Thrust / PIC and VolTH / Change on top of the numbers (14 candles), BRG / BRR -> the candle's own colour row (VolRangeLogic 1.18.0)   // was "1.17.0";   // (1.17.0) the BI marked on both panes, VOB / VOT and AR not (VolRangeLogic 1.17.0)   // was "1.16.0";   // (1.16.0) Sw shown as VOB / VOT (VolRangeLogic 1.16.0)   // was "1.15.0";   // (1.15.0) the Volume read concludes - the overall call, effort vs result, large orders (VolRangeLogic 1.15.0)   // was "1.14.0";   // (1.14.0) the volume-model question column in the Volume read   // was "1.13.0";   // (1.13.0) the Big Lot tier on the Volume read's biggest orders   // was "1.12.0";   // (1.12.0) the Volume read: how much / orders / icebergs, no verdict (VolRangeLogic 1.12.0)   // was "1.11.0";   // (1.11.0, Rassul 2026-11-23 09:34 CT "go" on the AR bar) the Range pane shows the price chart's AR (VolRangeLogic 1.11.0)   // was "1.10.0";   // (1.10.0, Rassul 2026-11-23 07:32 CT "go with badge for both", 07:33 "why is cx on the range ?") the Volume pane's Cx = the price chart's Cx (the marks file); no Cx in the Range pane (VolRangeLogic 1.10.0)   // was "1.9.0";   // (1.9.0, Rassul 18:35 CT) the coloured numbers column back next to the read (VolRangeLogic 1.9.0)   // was "1.8.0";   // (1.8.0) Bk / Sw read from the price chart's marks (lsRevRead wy file); Bk / Sw count from 10   // was "1.7.0"   // (1.7.0) Bk / Sw on the price chart's rules (VolRangeLogic 1.7.0)   // (1.1.0) the Range pane highlights BO (>= 1.2x ATR), PB Rev and CoB Rev bars   // = vrr::VERSION = the setVersion literal
 static const int VR_MAX_BARS = 40000;
 
 static long long vrMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -325,6 +327,18 @@ int VolRead::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         v.readX = (int)v.X((ve >= (int)n - 1 ? (int)n - 1 : std::max(0, ve)) - off) + v.bw / 2 + 18;   // (1.3.1) the read box right of the last candle; (1.18.1, 11:49 CT "the box should always be on the right") scrolled back: right of the last VISIBLE candle
         int pick = S->hov >= 0 ? S->hov - S->off : -1;                     // the bar under the mouse as an engine index (the forming bar = the bar count)
         if (S->hov == (int)n - 1 && v.readX >= 0 && S->hovX > v.readX - 16) pick = -1;   // (1.5.1, Rassul 2026-11-17 09:32 CT screenshot) the mouse in the empty space right of the last candle = the last CLOSED candle, not the one just starting
+        {   // (1.21.0, Rassul 2026-12-02 14:15 CT "update so the blue dot only shows after bullish rallies or cob's and vice versa ... make it a red dot")
+            v.rlcGate = true;   // no Price Wave on this chart = no dots
+            const char* sy = getSymbol(); const char* chl = getChartLabel(); std::string val;
+            const long long ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            if (sy && chl && bb::bbGet(bb::key("LRA_RLC_", sy, getSecondsPerBar(), chl), val) && val.size() < 16000) {
+                const size_t bar = val.find('|'); long long st = -1;
+                if (bar != std::string::npos && bb::num(val.substr(0, bar), st) && ms >= st && ms - st <= bb::FRESH_MS) {
+                    size_t a = bar + 1;
+                    while (a < val.size()) { size_t e = val.find(';', a); if (e == std::string::npos) e = val.size();
+                        const std::vector<std::string> f = bb::split(val.substr(a, e - a), ',', 3); long long t = 0, d = 0, br = 0;
+                        if (f.size() == 3 && bb::num(f[0], t) && bb::num(f[1], d) && bb::num(f[2], br) && (d == 1 || d == -1)) v.rlc.push_back(std::array<long long, 3>{ { t, d, br } });
+                        a = e + 1; } } } }
         const std::vector<vrr::Prim> P = vrr::layout(S->E, v, S->haveForm ? &S->form : nullptr, pick);
         S->drawn = (int)P.size();
         const int L = pane.left, T = pane.top, R = pane.right, Bt = pane.bottom;
@@ -355,6 +369,6 @@ extern "C" cppExtension* CreateExtension(void) {
 #else
     p->setDescription("LRA Volume Read v1.4.0 - (1.4.0: the read right of the last candle - verdict, candle, two behaviour lines and the numbers, for the candle under the mouse; it looks inside the candle through the Book Flow record) its own pane: each bar's volume in grey; a marked bar is green (bullish) or red (bearish) with one short code: CB = the Cob bar near the origin, SR = the stop-run bar into the Cob origin, Bk / Sw = the break / sweep candles the price chart marks, Ct = a counter bar bigger than every bar since the Cob origin, Cx = climactic volume, exactly on the candles the price chart marks Cx; no code: the biggest in 50 or more bars. BVMax over every closed bar that is the biggest in 20 or more bars, and a read box that follows the mouse. Decided at the close of each bar, never repainted. No settings.");
 #endif
-    p->setVersion("1.20.0");   // = VR_VERSION (gex-build reads this literal)
+    p->setVersion("1.21.0");   // = VR_VERSION (gex-build reads this literal)
     return p;
 }

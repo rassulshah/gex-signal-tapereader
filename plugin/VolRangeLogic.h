@@ -20,13 +20,15 @@
 #include <map>
 #include <string>
 #include <vector>
+#include <array>
 #include "VRRead.h"           // (1.4.0) the pane reads: verdict / candle / two behaviours + the numbers (SDK-free, tests_volrange/t_vrread)
 #include "SplitText.h"        // (1.5.0) the split read: verdict + plain-English sentences left, numbers right (SDK-free)
 #include "HtfSr.h"          // (1.3.0) the 3-hour R1 / R2 / S1 / S2 walk (SDK-free; = lsLimitProfile / lsCobSignal)
 
 namespace vrr {
 
-static const char* const VERSION = "1.19.0";   // (1.19.0, Rassul 2026-11-27 12:38-12:44 CT) the cyan thrust dot (the price chart's "TD" lines) in the middle of its Range bar
+static const char* const VERSION = "1.20.0";   // (1.20.0, Rassul 2026-12-02 14:15 CT) the thrust dot only after a same-side Price Wave Rly / Cob that still holds; bearish = red (dotAfterRly)
+// was VERSION = "1.19.0";   // (1.19.0, Rassul 2026-11-27 12:38-12:44 CT) the cyan thrust dot (the price chart's "TD" lines) in the middle of its Range bar
 // was static const char* const VERSION = "1.18.1";   // (1.18.1, Rassul 2026-11-27 11:49 CT "the box should always be on the right") scrolled back: the read sits right of the last VISIBLE candle (host); no room there: the small box at the pane's right edge (was the left edge)
 // was static const char* const VERSION = "1.18.0";   // (1.18.0, Rassul 2026-11-27 11:03-11:11 CT, Thrust-mockup.html, "build") + Thrust / PIC on the Range read, VolTH / Change on the Volume read (14 candles), gold, above BRMax / BVMax
 // was static const char* const VERSION = "1.17.0";   // (1.17.0, Rassul 2026-11-27 09:50-10:00 CT "consolidate AR and Vob (t) into a new BI (Break In) signal") the price chart's BI ("t|BI|dir|lv|px|st") is marked "BI" on BOTH panes (in the AR's place, first after CB); the file's Sw (VOB / VOT) and AR lines are no longer marked
@@ -337,9 +339,20 @@ struct Engine {
 };
 
 // ---- the drawing (SDK-free)
-struct View { int readX = -1;   /* (1.3.1) the x just right of the last candle when it is on screen: the read box goes there; -1 = the left edge */ int l = 0, t = 0, r = 800, b = 100, first = 0, last = 0, bw = 6, textH = 11; std::function<double(int)> X; std::function<int(const std::string&)> textW; };
+struct View { int readX = -1;   /* (1.3.1) the x just right of the last candle when it is on screen: the read box goes there; -1 = the left edge */ int l = 0, t = 0, r = 800, b = 100, first = 0, last = 0, bw = 6, textH = 11; std::function<double(int)> X; std::function<int(const std::string&)> textW;
+    // (1.20.0, Rassul 2026-12-02 14:15 CT "update so the blue dot only shows after bullish rallies or cob's and vice versa for bearish cobs and bearish
+    // rallies and make it a red dot", "go") the Price Wave's Rly / Cob list from lsSweepCobZig (pivot time, side, the time a close went through its
+    // origin - 0 = still valid; chart time); rlcGate on = a dot shows only while the latest Rly / Cob before it is its side and still valid
+    bool rlcGate = false; std::vector<std::array<long long, 3> > rlc; };
 struct Prim { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string text; bool fill = false, bold = false, oval = false; };   // (1.19.0) oval = a filled dot in [x0, x1] x [y0, y1] (fill is set too)
-static const unsigned C_GREY = 0x006B6B6B, C_TD = 0x0022D3EE;   // (1.19.0) C_TD = the thrust dot's cyan
+static const unsigned C_GREY = 0x006B6B6B, C_TD = 0x0022D3EE;
+static const unsigned C_TD_DN = 0x00EF4444;   // (1.20.0) the bearish thrust dot: red
+// (1.20.0) a dot at chart time t on side d shows while the latest Rly / Cob pivot at or before t is side d and no close has gone through its origin yet
+inline bool dotAfterRly(long long t, int d, const std::vector<std::array<long long, 3> >& rlc) {
+    const std::array<long long, 3>* last = nullptr;
+    for (const std::array<long long, 3>& r : rlc) if (r[0] <= t && (!last || r[0] >= (*last)[0])) last = &r;
+    return last && (*last)[1] == d && ((*last)[2] == 0 || t < (*last)[2]);
+}   // (1.19.0) C_TD = the thrust dot's cyan
 static const unsigned C_UP = 0x0022C55E, C_DN = 0x00EF4444, C_TXT = 0x00FFFFFF, C_BOXBG = 0x000D0D0D, C_BOXLN = 0x00888888;   // 0x00RRGGBB
 static const int BOX_W = 92, BOX_PAD = 3;
 static const unsigned C_LABEL = 0x0094A3B8, C_GOLD = 0x00F0C040;   // (1.9.0) the numbers column: grey labels, a Max of 10+ in gold
@@ -392,8 +405,9 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         unsigned col = g ? C_UP : C_DN;
         Mk mk; if (E.hlOn) { if (i < n) mk = E.markOf(i); col = mk.code ? (g ? C_UP : C_DN) : C_GREY; }   // (1.3.0) grey unless a marked bar; (1.3.3) a marked bar takes its CANDLE's colour (green up, red down), not the mark's direction
         Prim f; f.fill = true; f.x0 = x0; f.x1 = x1; f.y0 = y; f.y1 = v.b; f.col = col; P.push_back(f);
-        if (E.mode == RANGE && i < n && E.tdAt(i)) { const int rr = std::max(2, std::min(4, hw + 1)), xm = (int)std::lround(x), ym = (y + v.b) / 2;   // (1.19.0, Rassul 12:39 CT "put the cyan dot in the range bar") the thrust dot in the middle of the bar
-            Prim d; d.fill = true; d.oval = true; d.x0 = xm - rr; d.x1 = xm + rr; d.y0 = ym - rr; d.y1 = ym + rr; d.col = C_TD; P.push_back(d); }
+        if (E.mode == RANGE && i < n && E.tdAt(i) && (!v.rlcGate || dotAfterRly(E.T[(size_t)i], E.tdAt(i), v.rlc))) { const int rr = std::max(2, std::min(4, hw + 1)), xm = (int)std::lround(x), ym = (y + v.b) / 2;
+            if (E.tdAt(i) < 0) { Prim w; w.fill = true; w.oval = true; w.x0 = xm - rr - 1; w.x1 = xm + rr + 1; w.y0 = ym - rr - 1; w.y1 = ym + rr + 1; w.col = 0x00FFFFFF; P.push_back(w); }   // (1.20.0) a white ring: the red dot reads on a red bar   // (1.19.0, Rassul 12:39 CT "put the cyan dot in the range bar") the thrust dot in the middle of the bar
+            Prim d; d.fill = true; d.oval = true; d.x0 = xm - rr; d.x1 = xm + rr; d.y0 = ym - rr; d.y1 = ym + rr; d.col = E.tdAt(i) > 0 ? C_TD : C_TD_DN; P.push_back(d); }   // (1.20.0) bearish = red
         int yTop = y - 1;                                                                // texts stack upward from the bar's top
         auto put = [&](const std::string& s, unsigned c, bool bold) {
             const int w = v.textW ? v.textW(s) : (int)s.size() * 6;
