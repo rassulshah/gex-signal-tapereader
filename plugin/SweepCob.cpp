@@ -33,6 +33,8 @@
 #endif
 #include "SweepCobLogic.h"
 #include "SignalBoard.h"    // (1.5.0) sb::readAll L / Z / K (keep clear), sb::publish S (our labels as drawn)
+#include "BannerBoard.h"    // (1.9.0) bb::bbSet / bbGet: the Cob box lines (LRA_CBX_<MKT>) and the calendar's rectangle (LRA_ECR_)
+#include "CobBoxLogic.h"    // (1.9.0) the Cob box: every market's session relative strength + today's Cobs (tests_sweepcob/t_cbx.cpp)
 #include "HostSlot.h"
 #include "SettingsGuard.h"
 #include <algorithm>
@@ -70,6 +72,7 @@ struct SWState {
     std::string lastStatus; long long statusMs = -100000; long long statusFails = 0;
     long long tuneMs = -100000; std::string tuneWhy = "not read yet"; bool tuneOn = false;   // (1.1.0) the nightly's tuned thresholds in force
     std::set<long long> recHave; bool recLoaded = false; size_t recW = 0; std::string recPath;   // (1.6.0) the Cob record (keys = t)
+    long long cbxMs = -100000;   // (1.9.0) the last publish of this market's Cob box line
     swc::Engine V; bool vOk = false; long long vMs = -100000; size_t vN = 0; double vH = 0, vL = 0, vC = 0;   // (1.3.0) the live view (swc::liveView), rebuilt in calc when the bars / the forming bar changed, at most every 250 ms
 };
 
@@ -100,6 +103,8 @@ public:
     void status(SWState& S);
     void record(SWState& S);
     void live(SWState& S);
+    void cobBoxPublish(SWState& S);
+    void cobBoxDraw(SWState& S, const RCT& pane, int lastX);
     long long localSec(RTDATE d);
 };
 
@@ -232,12 +237,71 @@ void SWC_CLASS::live(SWState& S) {
     if (S.vOk && S.vN == S.E.B.size() && now - S.vMs < 250 && now >= S.vMs) return;   // the same bars: at most 4 times a second
     S.V = swc::liveView(S.E, &f); S.vOk = true; S.vMs = now; S.vN = S.E.B.size(); S.vH = f.h; S.vL = f.l; S.vC = f.c;
 }
+
+// (1.9.0, Rassul 2026-12-02 11:57-12:20 CT, the Cob box) this market's line for the box on every chart: its session's up / down waves
+// (ticks) and its Cobs (the live view), shared through the IRT process (no files), at most once a second; the ZigZag of a 3-minute
+// chart only (one producer per market)
+static long long cbxSteadyMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+void SWC_CLASS::cobBoxPublish(SWState& S) {
+#ifdef SWC_ZIG
+    if (S.spb != 180 || S.E.mkt.empty() || !S.haveForm) return;
+    const long long ms = cbxSteadyMs(); if (ms - S.cbxMs < 1000 && ms >= S.cbxMs) return; S.cbxMs = ms;
+    const swc::Engine& D = S.vOk ? S.V : S.E;
+    std::vector<cbx::WaveIn> W; W.reserve(D.W.size());
+    for (const swc::Wave& w : D.W) { if (w.s < 0 || w.e < 0 || w.s >= (int)D.B.size() || w.e >= (int)D.B.size()) continue;
+        cbx::WaveIn x; x.tStart = D.B[(size_t)w.s].t; x.tPivot = D.B[(size_t)w.e].t; x.dir = w.dir; x.size = w.size; x.cob = w.cob; x.lv = w.lv; W.push_back(x); }
+    const cbx::Line L = cbx::lineOf(S.E.mkt, S.formBar.t, S.tick, W);
+    bb::bbSet(std::string("LRA_CBX_") + S.E.mkt, cbx::encode(ms, L));
+#else
+    (void)S;
+#endif
+}
+// the box: top left of the price pane, right after the Event Calendar (its rectangle from the board) or at the pane's left edge; never
+// right of the last bar; chips wrap onto more lines
+void SWC_CLASS::cobBoxDraw(SWState& S, const RCT& pane, int lastX) {
+#ifdef SWC_ZIG
+    const long long ms = cbxSteadyMs();
+    std::time_t tt = std::time(nullptr); struct tm lt; std::memset(&lt, 0, sizeof lt);
+#if defined(_WIN32)
+    if (localtime_s(&lt, &tt) != 0) return;
+#else
+    if (!localtime_r(&tt, &lt)) return;
+#endif
+    long long y = lt.tm_year + 1900; const unsigned mo = (unsigned)lt.tm_mon + 1, dd = (unsigned)lt.tm_mday;
+    y -= mo <= 2; const long long era = (y >= 0 ? y : y - 399) / 400; const unsigned yoe = (unsigned)(y - era * 400);
+    const unsigned doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + dd - 1; const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    const long long clock = (era * 146097 + (long long)doe - 719468) * 86400 + lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec;   // the PC's clock (Central), local seconds
+    std::vector<cbx::Line> lines;
+    for (const char* m : cbx::ORDER) { std::string v; cbx::Line L; if (bb::bbGet(std::string("LRA_CBX_") + m, v) && cbx::decode(m, v, ms, L)) lines.push_back(L); }
+    const std::vector<cbx::RsChip> rs = cbx::rsLine(lines, clock);
+    const std::vector<cbx::CobChip> cobs = cbx::cobLine(lines, clock);
+    int x0 = pane.left; const int y0 = pane.top;
+    { const char* sy = getSymbol(); const char* cl = getChartLabel(); std::string v; bb::Rect r;
+      if (sy && cl && bb::bbGet(bb::key("LRA_ECR_", sy, getSecondsPerBar(), cl), v) && bb::decBanner(v, ms, r) && r.l >= pane.left - 2 && r.r > r.l && r.r < lastX - 120 && r.t <= pane.top + 4) x0 = r.r; }
+    const int maxW = lastX - x0 - 2; if (maxW < 120) return;
+    FONT fb; fb.id = HELVETICA; fb.size = 9; fb.style = BOLD; FONT fn = fb; fn.style = PLAIN;
+    const cbx::Layout Lo = cbx::layout(rs, cobs, x0, y0, maxW, 14, [this, &fb, &fn](const std::string& s, bool b) { setFont(b ? fb : fn); return (int)getTextWidth(s.c_str(), -1) + 1; });
+    if (Lo.w <= 0 || y0 + Lo.h > pane.bottom) return;
+    for (const cbx::Item& i : Lo.items) {
+        if (i.k == 3) { setPen((COLOR)i.col, 1, P_SOLID); RCT r; r.set(swcC(i.x0), swcC(i.y0), swcC(i.x1), swcC(i.y1)); r.draw(1, (COLOR)i.col, (COLOR)cbx::C_BG, DRAW_OPAQUE, PAT_SOLID); }
+        else if (i.k == 0) { setPen((COLOR)i.col, 1, P_SOLID); RCT r; r.set(swcC(i.x0), swcC(i.y0), swcC(i.x1), swcC(i.y1)); r.draw(0, (COLOR)i.col, (COLOR)i.col, DRAW_OPAQUE, PAT_SOLID); }
+        else if (i.k == 4) {   // a small solid triangle, row by row (the chart font has no arrows)
+            const int h = std::max(3, i.y1 - i.y0), w = std::max(3, i.x1 - i.x0), cx = (i.x0 + i.x1) / 2;
+            for (int k = 0; k < h; ++k) { const int half = (int)((double)(i.dir > 0 ? k : h - 1 - k) * w / (2.0 * h)); RCT r; r.set(swcC(cx - half), swcC(i.y0 + k), swcC(cx + half + 1), swcC(i.y0 + k + 1)); r.draw(0, (COLOR)i.col, (COLOR)i.col, DRAW_OPAQUE, PAT_SOLID); } }
+        else { setFont(i.k == 1 ? fb : fn); setTextColor((COLOR)i.col); RCT r; r.set(swcC(i.x0), swcC(i.y0), swcC(i.x1 + 2), swcC(i.y1)); r.drawText(i.s.c_str(), false, false); }
+    }
+    (void)S;
+#else
+    (void)S; (void)pane; (void)lastX;
+#endif
+}
 void SWC_CLASS::pump() {
     SWState* S = slot_.get(this, true); if (!S) return;
     if (!identify(*S)) return;
     try { tuneRead(*S); } catch (...) { }
     feed(*S);
     try { live(*S); } catch (...) { S->vOk = false; }
+    try { cobBoxPublish(*S); } catch (...) {}
     try { status(*S); } catch (...) { ++S->statusFails; }
     try { record(*S); } catch (...) { ++S->statusFails; }
 }
@@ -303,6 +367,9 @@ int SWC_CLASS::draw(void) {
                 RCT r; r.set(swcC(p.x0), swcC(p.y0), swcC(p.x1 + 2), swcC(p.y1)); r.drawText(p.s.c_str(), false, false);
             }
         }
+#ifdef SWC_ZIG
+        try { cobBoxDraw(*S, pane, v.lastX); } catch (...) {}   // (1.9.0) the Cob box, drawn last (on top)
+#endif
     } catch (...) {}
     return RTX_OK;
 }
@@ -312,12 +379,12 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // on the price chart
-    p->setDescription("LRA Sweep Cob ZigZag v1.8.0 - live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.8.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob ZigZag v1.9.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
+    p->setVersion("1.9.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
-    p->setDescription("LRA Sweep Cob v1.8.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.8.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob v1.9.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
+    p->setVersion("1.9.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

@@ -1,0 +1,189 @@
+// CobBoxLogic.h 1.0.0 (2026-12-02) - the Cob box on the price chart: every market's session relative strength (line 1) and today's Cobs
+// in every market (line 2, more lines when needed). SDK-free, no files (the markets share their line through the IRT process
+// environment block, as BannerBoard.h / SignalBoard.h do). Tests: tests_sweepcob/t_cbx.cpp.
+// Rassul 2026-12-02 11:57-12:20 CT: "create a cob box , which identifies the cobs today on the 2nd line and the session relative strength
+// on the first line", "the cob line should show all cobs today for all markets . the session relative strenght line is alos for all markts",
+// "on the strength line show the strongest markets with more intensity in green or red depending on how bullish or bearish they are",
+// "the cob line automaticlaally uses an additional line if it needs additional space because of more cobs. the cob should show the latest
+// cobs to the left ... past cobs that came earlier can be less intense", "all cobs in the current session and only cobs in the last 2
+// hours before the current session", "after 2 hours in the current session, prior session cobs will not be shown", "the relative
+// strength line should show the intensity of the bullish markets as well" (every lean shaded, a slight one faintest), "sort the stronges
+// to the left and the weakes to the right" (strongest = most bullish ... weakest = most bearish), "ok.. build".
+//   SESSION   each market's own: RTH = its open to 5 PM CT, overnight = 5 PM to its open (CT, the bars' clock).
+//   RS        the market's up waves against its down waves that started in the current session (ticks, the live view): ratio = the
+//             bigger / the smaller, side = the bigger. Shade: under 1.2x faintest (two decimals), 1.2-1.5x dark, 1.5-2x medium, 2x+ bright;
+//             exactly even = no fill. Sorted most bullish (left) -> most bearish (right); a market with no line / an old session = "–" last;
+//             a line whose bars stopped more than STALE_S ago = "*".
+//   COBS      every Cob (the Price Wave Cob, live view) whose pivot is in the current session, plus the Cobs in the 2 hours before it -
+//             those only during the first 2 hours of the session. Newest on the left; the newest time brightest, then medium, then dark;
+//             prior-session ones darkest. Chip: "GC <down arrow>ONH 9:30 AM" (the arrow drawn as a small triangle - the chart font has none). Wraps onto more lines inside the box's width.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace cbx {
+
+static const char* const VERSION = "1.0.0";
+static const long long PRIOR_S = 2 * 3600;      // the Cobs in the 2 hours before the session ...
+static const long long PRIOR_SHOW_S = 2 * 3600; // ... shown for the first 2 hours of it
+static const long long STALE_S = 15 * 60;       // a market whose newest bar is this much older than the clock = "*"
+static const long long FRESH_MS = 6LL * 3600 * 1000;   // a line not refreshed for 6 h is dropped (its chart closed long ago)
+static const int MAX_COBS = 24;                  // per market line, newest kept
+static const char* const ORDER[7] = { "ES", "NQ", "CL", "GC", "HG", "NG", "EU" };
+
+// colours (0x00RRGGBB as the other headers)
+static const unsigned UP3[3] = { 0x0014532D, 0x0015803D, 0x0022C55E }, DN3[3] = { 0x007F1D1D, 0x00B91C1C, 0x00EF4444 };
+static const unsigned UP_FAINT = 0x000C2A17, DN_FAINT = 0x002E1010;
+static const unsigned C_BG = 0x00111111, C_EDGE = 0x00555555, C_DIM = 0x006B7280, C_TXT = 0x00E5E7EB, C_TXT2 = 0x00D1D5DB, C_BLACK = 0x00000000, C_WHITE = 0x00FFFFFF;
+
+// each market's RTH open (minutes after midnight CT); the session switches at 5 PM CT
+inline int openMin(const std::string& m) {
+    if (m == "ES" || m == "NQ") return 8 * 60 + 30;
+    if (m == "CL" || m == "NG") return 8 * 60;
+    if (m == "GC" || m == "EU" || m == "6E") return 7 * 60 + 20;
+    if (m == "HG") return 7 * 60 + 10;
+    return 8 * 60 + 30;
+}
+inline std::string label(const std::string& m) { return m == "EU" ? "6E" : m; }
+inline long long floorDay(long long t) { long long d = t / 86400; if (t < 0 && t % 86400) --d; return d; }
+// the start (local seconds) of the session that holds t
+inline long long sessionStart(const std::string& m, long long t) {
+    const long long d = floorDay(t); const int mod = (int)((t - d * 86400) / 60); const int op = openMin(m);
+    if (mod >= 17 * 60) return d * 86400 + 17 * 3600;            // overnight, started today 5 PM
+    if (mod >= op) return d * 86400 + (long long)op * 60;         // RTH (to 5 PM)
+    return (d - 1) * 86400 + 17 * 3600;                           // overnight, started yesterday 5 PM
+}
+inline bool isRth(const std::string& m, long long t) { const long long s = sessionStart(m, t); return ((s % 86400) + 86400) % 86400 != 17 * 3600; }
+
+struct Cob { int dir = 0; std::string lv; long long t = 0; };      // t = the pivot bar's END, local seconds
+struct Line { std::string mkt; long long now = 0, sess = 0; double up = 0, dn = 0; std::vector<Cob> cobs; long long ms = -1; };
+
+// the producer: one market's line from its waves (already the live view). wave = origin bar time, pivot bar time, dir, size (price), cob, level
+struct WaveIn { long long tStart = 0, tPivot = 0; int dir = 0; double size = 0; bool cob = false; std::string lv; };
+inline Line lineOf(const std::string& mkt, long long now, double tick, const std::vector<WaveIn>& W) {
+    Line L; L.mkt = mkt; L.now = now; L.sess = sessionStart(mkt, now);
+    const long long from = L.sess - PRIOR_S;
+    for (const WaveIn& w : W) {
+        if (w.tStart > L.sess && tick > 0 && std::isfinite(w.size) && w.size > 0) (w.dir > 0 ? L.up : L.dn) += w.size / tick;
+        if (w.cob && w.tPivot > from && w.tPivot <= now) { Cob c; c.dir = w.dir; c.lv = w.lv.substr(0, w.lv.find('/')); c.t = w.tPivot; L.cobs.push_back(c); }
+    }
+    if ((int)L.cobs.size() > MAX_COBS) L.cobs.erase(L.cobs.begin(), L.cobs.end() - MAX_COBS);
+    return L;
+}
+
+// the environment value: "<ms>|<now>|<sess>|<up>|<dn>|<dir>,<t>,<lv>;..."
+inline std::string clean(const std::string& s) { std::string o; for (char c : s) { if (o.size() >= 12) break; if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) o += c; } return o; }
+inline std::string encode(long long ms, const Line& L) {
+    char b[160]; std::snprintf(b, sizeof b, "%lld|%lld|%lld|%.1f|%.1f|", ms, L.now, L.sess, L.up, L.dn);
+    std::string o = b;
+    for (const Cob& c : L.cobs) { char x[64]; std::snprintf(x, sizeof x, "%d,%lld,", c.dir > 0 ? 1 : -1, c.t); o += x; o += clean(c.lv); o += ';'; }
+    return o;
+}
+inline bool toLL(const std::string& s, long long& v) { if (s.empty() || s.size() > 20) return false; char* e = nullptr; v = std::strtoll(s.c_str(), &e, 10); return e && *e == 0; }
+inline bool toD(const std::string& s, double& v) { if (s.empty() || s.size() > 24) return false; char* e = nullptr; v = std::strtod(s.c_str(), &e); return e && *e == 0 && std::isfinite(v) && v >= 0 && v < 1e9; }
+inline std::vector<std::string> split(const std::string& s, char d) { std::vector<std::string> f; size_t a = 0; for (;;) { const size_t c = s.find(d, a); if (c == std::string::npos) { f.push_back(s.substr(a)); break; } f.push_back(s.substr(a, c - a)); a = c + 1; } return f; }
+inline bool decode(const std::string& mkt, const std::string& v, long long nowMs, Line& L) {
+    if (v.size() > 4000) return false;
+    const std::vector<std::string> f = split(v, '|'); if (f.size() != 6) return false;
+    L = Line(); L.mkt = mkt;
+    if (!toLL(f[0], L.ms) || !toLL(f[1], L.now) || !toLL(f[2], L.sess) || !toD(f[3], L.up) || !toD(f[4], L.dn)) return false;
+    if (nowMs >= L.ms && nowMs - L.ms > FRESH_MS) return false;
+    if (!f[5].empty()) for (const std::string& c : split(f[5], ';')) { if (c.empty()) continue; const std::vector<std::string> g = split(c, ',');
+        long long d = 0, t = 0; if (g.size() != 3 || !toLL(g[0], d) || !toLL(g[1], t) || (d != 1 && d != -1)) return false;
+        Cob x; x.dir = (int)d; x.t = t; x.lv = g[2]; L.cobs.push_back(x); if ((int)L.cobs.size() > MAX_COBS) return false; }
+    return true;
+}
+
+// ---- what the box shows --------------------------------------------------------------------------------------------------------
+struct RsChip { std::string pre, post; int dir = 0; unsigned bg = 0, fg = 0; bool fill = false; double score = 0; bool none = false; std::string text() const { return pre + (dir > 0 ? " ^" : dir < 0 ? " v" : " ") + post; } };
+struct CobChip { std::string pre, post; int dir = 0; unsigned bg = 0, fg = 0; long long t = 0; std::string text() const { return pre + (dir > 0 ? " ^" : " v") + post; } };   // text() = the tests' view; the box draws the arrow
+inline std::string clock12(long long t) {
+    const long long d = floorDay(t); const int mn = (int)((t - d * 86400) / 60); int h = mn / 60; const int m = mn % 60; const bool pm = h >= 12; h %= 12; if (h == 0) h = 12;
+    char b[24]; std::snprintf(b, sizeof b, "%d:%02d %s", h, m, pm ? "PM" : "AM"); return b;
+}
+// a market's line as seen at `clock` (local seconds, the PC): "–" when missing or from another session, "*" when its bars stopped
+inline RsChip rsChip(const std::string& mkt, const Line* L, long long clock) {
+    RsChip c; const std::string m = label(mkt);
+    if (!L || L->sess != sessionStart(mkt, clock) || !(L->up + L->dn > 0)) { c.pre = m; c.post = "-"; c.fg = C_DIM; c.none = true; c.score = -1e9; return c; }
+    const bool old = clock - L->now > STALE_S;
+    if (!(L->up > 0) || !(L->dn > 0)) {   // one side only so far
+        const int s = L->up > 0 ? 1 : -1; c.score = s * 9.0; c.fill = true; c.bg = s > 0 ? UP3[2] : DN3[2]; c.fg = C_BLACK;
+        c.pre = m; c.dir = s; c.post = std::string("all") + (old ? "*" : ""); return c; }
+    const double Lg = std::log(L->up / L->dn), r = std::exp(std::fabs(Lg)); c.score = Lg; char b[24];
+    if (r < 1.005) { c.pre = m; c.post = std::string("1.0x") + (old ? "*" : ""); c.fg = C_TXT; return c; }
+    const bool up = Lg > 0;
+    if (r < 1.2) { std::snprintf(b, sizeof b, "%.2fx", r); c.fill = true; c.bg = up ? UP_FAINT : DN_FAINT; c.fg = C_TXT2; }
+    else { std::snprintf(b, sizeof b, "%.1fx", r); const int lvl = r < 1.5 ? 0 : r < 2.0 ? 1 : 2; c.fill = true; c.bg = up ? UP3[lvl] : DN3[lvl]; c.fg = lvl == 2 ? C_BLACK : C_WHITE; }
+    c.pre = m; c.dir = up ? 1 : -1; c.post = std::string(b) + (old ? "*" : ""); return c;
+}
+inline std::vector<RsChip> rsLine(const std::vector<Line>& lines, long long clock) {
+    std::vector<RsChip> o;
+    for (const char* m : ORDER) { const Line* f = nullptr; for (const Line& L : lines) if (L.mkt == m) f = &L; o.push_back(rsChip(m, f, clock)); }
+    std::stable_sort(o.begin(), o.end(), [](const RsChip& a, const RsChip& b) { return a.score > b.score; });
+    return o;
+}
+inline std::vector<CobChip> cobLine(const std::vector<Line>& lines, long long clock) {
+    struct X { std::string mkt; Cob c; bool prior; };
+    std::vector<X> xs;
+    for (const Line& L : lines) {
+        const long long s = sessionStart(L.mkt, clock);
+        if (L.sess != s && L.sess != sessionStart(L.mkt, s - 1)) continue;   // a line from an older session than the last one
+        for (const Cob& c : L.cobs) {
+            if (c.t > clock + 300) continue;
+            const bool cur = c.t > s, prior = !cur && c.t > s - PRIOR_S && clock < s + PRIOR_SHOW_S;   // bar END times: a bar ending at the open belongs before it
+            if (cur || prior) xs.push_back(X{ L.mkt, c, prior });
+        }
+    }
+    std::stable_sort(xs.begin(), xs.end(), [](const X& a, const X& b) { if (a.c.t != b.c.t) return a.c.t > b.c.t; for (const char* m : ORDER) { if (a.mkt == m) return b.mkt != m; if (b.mkt == m) return false; } return false; });
+    std::vector<CobChip> o; int rank = 0; long long prevT = -1;
+    for (const X& x : xs) {
+        if (prevT >= 0 && x.c.t != prevT && !x.prior) { ++rank; }
+        prevT = x.c.t;
+        const int lvl = x.prior ? 0 : std::max(0, 2 - rank);
+        CobChip c; c.t = x.c.t; c.bg = x.c.dir > 0 ? UP3[lvl] : DN3[lvl]; c.fg = lvl == 2 ? C_BLACK : C_WHITE;
+        c.pre = label(x.mkt); c.dir = x.c.dir > 0 ? 1 : -1; c.post = (x.c.lv.empty() ? std::string() : x.c.lv + " ") + clock12(x.c.t);
+        o.push_back(c);
+    }
+    return o;
+}
+
+// ---- layout: a box at (x0, y0), at most maxW wide; chips wrap onto more lines --------------------------------------------------
+struct Item { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; int dir = 0; };   // k 0 fill, 1 text (bold), 2 text (plain), 3 frame, 4 arrow (dir 1 up / -1 down, in the box)
+struct Layout { int w = 0, h = 0; std::vector<Item> items; };
+inline Layout layout(const std::vector<RsChip>& rs, const std::vector<CobChip>& cobs, int x0, int y0, int maxW, int lineH,
+                     const std::function<int(const std::string&, bool)>& textW) {
+    Layout Lo; if (maxW < 80 || lineH < 8) return Lo;
+    const int pad = 5, gap = 4, cpad = 4;
+    std::vector<Item> it;
+    const int hdrW = std::max(textW("RS", false), textW("Cob", false)) + 6;
+    int x = x0 + pad + hdrW, y = y0 + 2, right = x;
+    it.push_back(Item{ 2, x0 + pad, y, x0 + pad + hdrW, y + lineH, C_DIM, "RS", 0 });
+    auto chip = [&](const std::string& pre, int dir, const std::string& post, bool fill, unsigned bg, unsigned fg) {
+        const int aw = dir ? std::max(6, lineH / 2) : 0, sp = textW(" ", true);
+        const int wPre = textW(pre, true), wPost = textW(post, true);
+        const int w = wPre + sp + aw + (dir ? 1 : 0) + wPost + 2 * cpad;
+        if (x + w > x0 + maxW - pad && x > x0 + pad + hdrW) { x = x0 + pad + hdrW; y += lineH + 2; }
+        if (fill) it.push_back(Item{ 0, x, y, x + w, y + lineH, bg, "", 0 });
+        int cx = x + cpad;
+        it.push_back(Item{ 1, cx, y, cx + wPre, y + lineH, fg, pre, 0 }); cx += wPre + sp;
+        if (dir) { it.push_back(Item{ 4, cx, y + 2, cx + aw, y + lineH - 2, fg, "", dir }); cx += aw + 1; }
+        it.push_back(Item{ 1, cx, y, cx + wPost, y + lineH, fg, post, 0 });
+        x += w + gap; right = std::max(right, x);
+    };
+    for (const RsChip& c : rs) chip(c.pre, c.dir, c.post, c.fill, c.bg, c.fg);
+    y += lineH + 2; x = x0 + pad + hdrW;
+    it.push_back(Item{ 2, x0 + pad, y, x0 + pad + hdrW, y + lineH, C_DIM, "Cob", 0 });
+    if (cobs.empty()) { it.push_back(Item{ 2, x, y, x + textW("none", false), y + lineH, C_DIM, "none", 0 }); right = std::max(right, x + textW("none", false) + gap); }
+    for (const CobChip& c : cobs) chip(c.pre, c.dir, c.post, true, c.bg, c.fg);
+    Lo.w = std::min(maxW, right - x0 - gap + pad); Lo.h = y + lineH + 3 - y0;
+    Lo.items.push_back(Item{ 3, x0, y0, x0 + Lo.w, y0 + Lo.h, C_EDGE, "", 0 });
+    for (const Item& i : it) Lo.items.push_back(i);
+    return Lo;
+}
+
+} // namespace cbx

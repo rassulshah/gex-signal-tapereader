@@ -1,0 +1,83 @@
+// build: g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I.. t_cbx.cpp -o t_cbx && ./t_cbx [bars-dir]   (from plugin\tests_sweepcob)
+// CobBoxLogic.h 1.0.0 (2026-12-02): sessions, the 2-hour prior-session rule, the RS line (shade, sort, -, *), the Cob line (newest first,
+// fading), the shared value round trip, the layout (wraps, stays inside its width); with a bars dir: the real GC / HG / ES / 6E lines of 2026-12-02.
+#include "../SweepCobLogic.h"
+#include "../CobBoxLogic.h"
+#include <cstdio>
+#include <fstream>
+#include <string>
+static int passes = 0, fails = 0;
+#define C(x, m) do { if (x) ++passes; else { ++fails; std::printf("FAIL %s (line %d)\n", m, __LINE__); } } while (0)
+static long long T(int d, int h, int m) { return (20789LL + d) * 86400 + h * 3600 + m * 60; }   // d 0 = 2026-12-02 (day 20789)
+int main(int argc, char** argv) {
+    std::printf("[1] sessions\n");
+    C(cbx::sessionStart("ES", T(0, 12, 0)) == T(0, 8, 30), "ES noon -> RTH from 8:30");
+    C(cbx::sessionStart("ES", T(0, 7, 0)) == T(-1, 17, 0), "ES 7:00 -> overnight from yesterday 5 PM");
+    C(cbx::sessionStart("ES", T(0, 18, 0)) == T(0, 17, 0), "ES 6 PM -> overnight from 5 PM");
+    C(cbx::sessionStart("GC", T(0, 7, 25)) == T(0, 7, 20), "GC 7:25 -> RTH from 7:20");
+    C(cbx::sessionStart("HG", T(0, 7, 9)) == T(-1, 17, 0), "HG 7:09 -> still overnight");
+    C(cbx::isRth("ES", T(0, 15, 30)) && !cbx::isRth("ES", T(0, 17, 1)), "RTH runs to 5 PM");
+    std::printf("[2] the producer\n");
+    std::vector<cbx::WaveIn> W;
+    W.push_back({ T(0, 7, 0), T(0, 7, 45), -1, 5.0, true, "ONH/PDH" });     // overnight Cob 45 min before the open
+    W.push_back({ T(0, 6, 0), T(0, 6, 10), 1, 4.0, true, "S1" });           // 2 h 20 min before: never
+    W.push_back({ T(0, 8, 33), T(0, 9, 0), 1, 10.0, false, "" });
+    W.push_back({ T(0, 8, 0), T(0, 8, 30), 1, 50.0, false, "" });   // starts before the open: not this session's
+    W.push_back({ T(0, 9, 0), T(0, 9, 30), -1, 4.0, true, "PDH/PFH" });
+    W.push_back({ T(0, 9, 30), T(0, 9, 45), 1, 2.0, false, "" });
+    cbx::Line L = cbx::lineOf("ES", T(0, 9, 50), 0.25, W);
+    C(L.sess == T(0, 8, 30), "the line's session"); C(std::fabs(L.up - 48) < 1e-9 && std::fabs(L.dn - 16) < 1e-9, "RS ticks from the session's waves only (12 / 0.25 up, 4 / 0.25 down)");
+    C(L.cobs.size() == 2 && L.cobs[0].lv == "ONH" && L.cobs[1].lv == "PDH", "Cobs: the 7:45 (inside 2 h before) and 9:30; the first level only; the 6:10 dropped");
+    std::printf("[3] the Cob line - the 2-hour rule, newest first, fading\n");
+    { std::vector<cbx::Line> Ls{ L }; auto c = cbx::cobLine(Ls, T(0, 9, 50));
+      C(c.size() == 2 && c[0].post == "PDH 9:30 AM" && c[1].post == "ONH 7:45 AM", "at 9:50 both, newest left");
+      C(c[0].bg == cbx::DN3[2] && c[1].bg == cbx::DN3[0], "newest brightest, the prior-session one darkest");
+      c = cbx::cobLine(Ls, T(0, 10, 31)); C(c.size() == 1 && c[0].post == "PDH 9:30 AM", "after 2 h into the session the prior-session Cob is gone");
+      c = cbx::cobLine(Ls, T(0, 10, 29)); C(c.size() == 2, "still there at 10:29"); }
+    { cbx::Line a; a.mkt = "GC"; a.sess = T(0, 7, 20); a.now = T(0, 11, 48); a.up = 661; a.dn = 934; a.cobs = { { -1, "R2", T(0, 8, 33) }, { -1, "ONH", T(0, 9, 30) } };
+      cbx::Line b; b.mkt = "HG"; b.sess = T(0, 7, 10); b.now = a.now; b.up = 264; b.dn = 335; b.cobs = { { -1, "R1", T(0, 1, 12) }, { -1, "ONH", T(0, 8, 27) }, { -1, "ONH", T(0, 9, 30) } };
+      cbx::Line e; e.mkt = "EU"; e.sess = T(0, 7, 20); e.now = T(0, 9, 33); e.up = 104; e.dn = 88; e.cobs = { { 1, "ONL", T(0, 8, 30) } };
+      std::vector<cbx::Line> Ls{ a, b, e }; auto c = cbx::cobLine(Ls, T(0, 11, 48));
+      C(c.size() == 5, "11:48: HG 1:12 AM is not shown (not in the 2 h before HG's session, and past 2 h in)");
+      C(c[0].pre == "GC" && c[1].pre == "HG" && c[2].pre == "GC" && c[3].pre == "6E" && c[4].pre == "HG", "order: 9:30 GC, 9:30 HG, 8:33 GC, 8:30 6E, 8:27 HG");
+      C(c[0].bg == cbx::DN3[2] && c[1].bg == cbx::DN3[2] && c[2].bg == cbx::DN3[1] && c[3].bg == cbx::UP3[0] && c[4].bg == cbx::DN3[0], "same time same shade, then fading; 6E green");
+      std::printf("[4] the RS line\n");
+      auto r = cbx::rsLine(Ls, T(0, 11, 48));
+      C(r.size() == 7 && r[0].pre == "6E" && r[1].pre == "HG" && r[2].pre == "GC", "most bullish left (6E), most bearish right of those with data (GC)");
+      C(r[0].post == "1.18x*" && r[0].bg == cbx::UP_FAINT && r[0].dir == 1, "6E: a slight lean, faintest green, two decimals, * (bars stopped 9:33)");
+      C(r[1].post == "1.3x" && r[1].bg == cbx::DN3[0] && r[2].post == "1.4x" && r[2].bg == cbx::DN3[0], "HG 1.3x / GC 1.4x dark red");
+      C(r[3].none && r[6].none && r[3].post == "-", "markets with no line: - last");
+      cbx::Line z; z.mkt = "NG"; z.sess = T(0, 8, 0); z.now = T(0, 11, 48); z.up = 300; z.dn = 100; std::vector<cbx::Line> Z{ z };
+      auto rz = cbx::rsLine(Z, T(0, 11, 48)); C(rz[0].pre == "NG" && rz[0].post == "3.0x" && rz[0].bg == cbx::UP3[2] && rz[0].fg == cbx::C_BLACK, "3.0x bright green, black text");
+      z.sess = T(-1, 8, 0); Z[0] = z; rz = cbx::rsLine(Z, T(0, 11, 48)); C(rz.back().none || rz[0].none, "yesterday's line = -");
+      std::printf("[5] the shared value\n");
+      cbx::Line back; C(cbx::decode("HG", cbx::encode(5000, b), 6000, back) && back.cobs.size() == 3 && back.cobs[2].lv == "ONH" && back.sess == b.sess && std::fabs(back.up - 264) < 0.1, "round trip");
+      C(!cbx::decode("HG", "garbage", 6000, back) && !cbx::decode("HG", "1|2|3|4|5|1,2;", 6000, back) && !cbx::decode("HG", cbx::encode(0, b), cbx::FRESH_MS + 10, back), "garbled / short / old values refused");
+      std::printf("[6] the layout\n");
+      auto tw = [](const std::string& s, bool) { return (int)s.size() * 7; };
+      cbx::Layout Lo = cbx::layout(r, c, 100, 10, 2000, 15, tw);
+      int lines = 0; { std::vector<int> ys; for (auto& i : Lo.items) if (i.k == 0 || i.k == 1) if (std::find(ys.begin(), ys.end(), i.y0) == ys.end()) ys.push_back(i.y0); lines = (int)ys.size(); }
+      C(lines == 2, "wide: RS on one line, the Cobs on one line");
+      cbx::Layout Ln = cbx::layout(r, c, 100, 10, 420, 15, tw);
+      int ln2 = 0, maxR = 0; { std::vector<int> ys; for (auto& i : Ln.items) { if (i.k == 3) continue; maxR = std::max(maxR, i.x1); if ((i.k == 0 || i.k == 1) && std::find(ys.begin(), ys.end(), i.y0) == ys.end()) ys.push_back(i.y0); } ln2 = (int)ys.size(); }
+      C(ln2 >= 3, "narrow: the chips wrap onto more lines"); C(maxR <= 100 + 420 && Ln.w <= 420, "nothing past the box's width");
+      int arrows = 0; for (auto& i : Lo.items) if (i.k == 4) ++arrows; C(arrows == 3 + 5, "an arrow on every RS chip with a side (6E, HG, GC) and on every Cob");
+    }
+    if (argc > 1) {   // [7] the real bars of 2026-12-02 (mock/<MKT>x.txt: t o h l c v, bar END local seconds)
+        std::printf("[7] real bars 2026-12-02 11:48 AM\n");
+        auto run = [&](const char* m, double tick) {
+            std::ifstream in((std::string(argv[1]) + "/" + m + "x.txt").c_str()); std::vector<swc::Bar> B; swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) B.push_back(b);
+            while (!B.empty() && B.back().t > T(0, 11, 48)) B.pop_back();
+            swc::Engine E; E.setMarket(m, tick, 180); for (size_t i = 0; i + 1 < B.size(); ++i) E.addBar(B[i]); swc::Bar f = B.back(); swc::Engine V = swc::liveView(E, &f);
+            std::vector<cbx::WaveIn> Wi; for (const swc::Wave& w : V.W) { if (w.s < 0 || w.e < 0) continue; Wi.push_back({ V.B[(size_t)w.s].t, V.B[(size_t)w.e].t, w.dir, w.size, w.cob, w.lv }); }
+            return cbx::lineOf(m, B.back().t, tick, Wi); };
+        std::vector<cbx::Line> Ls{ run("GC", 0.1), run("HG", 0.0005), run("ES", 0.25), run("EU", 0.00005) };
+        auto c = cbx::cobLine(Ls, T(0, 11, 48)); std::string all; for (auto& x : c) all += x.text() + " | ";
+        std::printf("  %s\n", all.c_str());
+        C(c.size() == 6, "6 Cobs today (ES 9:30, GC 9:30, HG 9:30, GC 8:33, 6E 8:30, HG 8:27)");
+        auto r = cbx::rsLine(Ls, T(0, 11, 48)); std::string rs; for (auto& x : r) rs += x.text() + " | "; std::printf("  %s\n", rs.c_str());
+        C(r[r.size() - 4].pre == "GC", "GC the most bearish of the four");
+    }
+    std::printf("%d passed, %d failed\n", passes, fails);
+    return fails ? 1 : 0;
+}

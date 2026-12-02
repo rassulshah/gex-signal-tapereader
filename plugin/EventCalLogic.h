@@ -20,7 +20,8 @@
 #include <vector>
 
 namespace ecal {
-static const char* const VERSION = "1.2.0";   // (1.2.0, Rassul 2026-11-27 08:40 CT "move the calendar to the top center") centred over the candles (the pane's left edge to the last bar), on the pane's top edge
+static const char* const VERSION = "1.3.0";   // (1.3.0, Rassul 2026-12-02 11:57 CT "move the calenar to the upper left without any black space to its left") the top-left corner again (EventCal.cpp)
+// was VERSION = "1.2.0";   // (1.2.0, Rassul 2026-11-27 08:40 CT "move the calendar to the top center") centred over the candles (the pane's left edge to the last bar), on the pane's top edge
 // was "1.1.0";
 static const int MAX_ROWS = 3;          // his limited space
 static const int SESSION_START = 17 * 60;   // (18:39 "i only want todays events") today = the trading session, 5:00 PM CT to 5:00 PM CT
