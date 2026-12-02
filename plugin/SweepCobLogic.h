@@ -36,7 +36,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.2.1";   // 1.2.1 (2026-11-30, Rassul 08:20 CT "go"): WaveStory.h 1.1.0 - the Shortening line measures progress high to high (low to low) and carries the effort of the last push; "near" tighter; "Broke above / below"
+static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-02, Rassul 05:22-05:29 CT "price wave needs to be mor dynamic like wave volume and repaint as necessary like wave volume. same goes for the zigzag", "show the signals live and repaint them as needed"): liveView() - the forming bar is walked as if closed and the live tail is split at its extreme (as Wave Volume / ZzoDeltaLogic LIVE_SPLIT does): the wave to the extreme is judged as if complete (ratio, Cob, Lvp, Fail) and the bars after it are shown at once as the provisional opposite wave with its own ratio and Lvp / Cob test. Everything provisional is drawn (ZigZag legs dashed) and repaints; the decided waves, the status file and the nightly records are unchanged
+// was VERSION = "1.2.1";   // 1.2.1 (2026-11-30, Rassul 08:20 CT "go"): WaveStory.h 1.1.0 - the Shortening line measures progress high to high (low to low) and carries the effort of the last push; "near" tighter; "Broke above / below"
 // was VERSION = "1.2.0";   // 1.2.0 (2026-11-30, Rassul 06:24-07:32 CT "add both reads to the right", "a Trend line which measures supply and demand waves", "a break line", "key price levels as context", "i will call these two indicators price wave and wave volume", "ok build"): the pane is titled Price Wave; right of the last candle a Trend line and one event line (WaveStory.h 1.0.0) - facts only, live. No change to the waves, the Cob or the Lvp.
 // was VERSION = "1.1.1";   // 1.1.1 (2026-11-29, Rassul 20:29 CT on the 6E 8:03 PM low "what about moderate local at 7:51" / "i'll go with your recomendation"): scan only - every wave also says whether its origin swept a LOCAL swing (an earlier same-side ZigZag pivot, unbroken, at most 30 bars before the origin, the pivot bar closed back through it) so the nightly can score Cobs from local sweeps before any is drawn; nothing changes on the chart   // 1.1.0 (2026-11-29, Rassul 18:48-18:50 CT "do you review the stop run and other indicator every night for refinement" / "i'll go with your recommendation"): the two thresholds are engine values (cobDr, lvpDr; his 1.8 / 0.7 are the defaults) so the nightly lra.sweepcob_score can deploy a per-market value that its judge passed (LRA-SweepCobTune-<MKT>.csv, tune() below: strict, inside fixed bands, all or nothing); scan = true (the nightly's scanner only) also records every wave's swept levels and its at-extreme flag; no rule change   // 1.0.5 (Rassul 17:47 CT screenshot "the sweep cob needs to be updated live"): the wave in progress is drawn too - its block from the last pivot to the newest bar with its ratio so far (it grows with the forming bar; no Cob / Lvp tag until the wave completes), and the ZigZag's dashed live leg carries the same ratio. 1.0.4 (Rassul 17:15 CT "why dont other bars have the ratio ?"): every wave's block carries its ratio (the Cob / Lvp / Fail / 1.8+ ones are placed first; one that would sit on another label is still left out). 1.0.3 (Rassul 16:34 CT "the origin of the cob low, its low should be below the high of the lod bar"): a bullish Cob's origin low must be below the HIGH of the bar that holds the session's low so far (session = from 5:00 PM CT, as of the wave's confirming bar); a bearish Cob's origin high above the LOW of the session-high bar. 1.0.2 (16:32-16:33 CT "why do you have +2 or + 3 or +4 ?", his pick "1"): the tag names the first swept level only ("Cob S1"); the full list stays in the status file. 1.0.1 (Rassul 2026-11-29 16:31 CT "remove x"): the pane's ratios read 2.4, not 2.4x (as on his ZigZag)
 static const double COB_DR = 1.8, LVP_DR = 0.7;   // his numbers = the defaults
@@ -50,6 +51,7 @@ struct Wave {
     int s = -1, e = -1, conf = -1, dir = 0;   // s = the origin pivot bar, e = its own pivot bar, conf = the bar that confirmed it
     double size = 0, dr = 0, origin = 0;      // dr 0 = no average yet
     bool cob = false, lvp = false, fail = false; int pbOf = -1;   // pbOf = the Cob wave this one is a pullback of
+    bool live = false;                         // (1.3.0) provisional: only in a liveView() copy, repaints
     std::string lv;                            // the swept levels ("S1/LonLO")
     bool sl = false;                           // (1.1.1, scan only) the origin swept a local swing and the pivot bar closed back through it
     std::string sw; bool ext = false;          // (1.1.0, scan only) every wave: the levels it swept and whether its origin is at the session extreme
@@ -180,6 +182,26 @@ inline Live liveWave(const Engine& E, const Bar* form) {
     return L;
 }
 
+// (1.3.0) the LIVE view the pane and the ZigZag draw: a copy of the engine with the forming bar walked as if closed, then the live tail
+// split at its extreme - the wave to the extreme judged as if complete, the bars after it as the provisional opposite wave (its extreme
+// = the most extreme bar since). Every wave the copy adds is live (repaints on the next tick); E itself (decided, recorded) is untouched.
+inline Engine liveView(const Engine& E, const Bar* form) {
+    Engine T = E; const size_t nW = E.W.size();
+    if (form) T.addBar(*form);
+    const int n = (int)T.B.size();
+    if (T.d != 0 && T.start >= 0 && T.ext > T.start && T.ext < n) {
+        const int d = T.d, s = T.start, x = T.ext;
+        Wave a; a.s = s; a.e = x; a.conf = n - 1; a.dir = d; T.done(a);
+        if (x < n - 1) { int e2 = x + 1;
+            for (int i = x + 2; i < n; ++i) if (d > 0 ? T.B[(size_t)i].l < T.B[(size_t)e2].l : T.B[(size_t)i].h > T.B[(size_t)e2].h) e2 = i;
+            const double sz = d > 0 ? T.B[(size_t)x].h - T.B[(size_t)e2].l : T.B[(size_t)e2].h - T.B[(size_t)x].l;
+            if (sz > 0) { Wave b; b.s = x; b.e = e2; b.conf = n - 1; b.dir = -d; T.done(b); } }
+    }
+    for (size_t k = nW; k < T.W.size(); ++k) T.W[k].live = true;
+    T.d = 0;   // every wave is in W now: no separate live leg / block
+    return T;
+}
+
 // ---- drawing: SDK-free primitives ------------------------------------------------------------------------------------------------------------
 struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; };   // k 0 fill, 1 text (bold 10), 2 line
 struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW; int textH = 14; int lastX = 100000; };
@@ -248,11 +270,12 @@ inline void readLayout(const Engine& E, const View& v, const Bar* form, std::vec
 }
 
 // the pane: one block per completed wave (up from zero, the wave's colour), the 1.8 / 0.7 lines, the tags. Nothing but the read right of the last bar.
-inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* form = nullptr) {
+inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* form = nullptr, const Engine* view = nullptr) {
     std::vector<Prim> P; if (!v.X || !v.textW || v.b - v.t < 40) return P;
+    Engine own; if (!view) { own = liveView(E, form); view = &own; } const Engine& D = *view;   // (1.3.0) the live view: provisional waves included
     const int top = v.t + 2 * v.textH + 6, bot = v.b - 1, right = std::min(v.r, v.lastX);
-    const Live lw = liveWave(E, form);
-    double cap = 4.0; for (const Wave& w : E.W) if (w.e >= v.first && w.s <= v.last && w.dr > cap) cap = w.dr;
+    const Live lw = liveWave(D, nullptr);   // (1.3.0) D has no separate live wave (d = 0): every wave is a block
+    double cap = 4.0; for (const Wave& w : D.W) if (w.e >= v.first && w.s <= v.last && w.dr > cap) cap = w.dr;
     if (lw.ok && lw.dr > cap) cap = lw.dr;
     cap = std::min(cap, 8.0);
     auto yOf = [&](double dr) { return bot - (int)std::lround(std::min(dr, cap) / cap * (double)(bot - top)); };
@@ -266,9 +289,10 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* f
         tx.push_back(p); return true; };
     text(v.l + 4, v.t + 1, std::string("Price Wave v") + VERSION, C_HEAD, false);
     struct Blk { const Wave* w; int x0, x1, y; }; std::vector<Blk> blk;
-    for (const Wave& w : E.W) {
+    for (const Wave& w : D.W) {
         if (w.e < v.first || w.s + 1 > v.last || !(w.dr > 0)) continue;
-        const int a = std::max(w.s + 1, v.first), b2 = std::min(w.e, v.last); if (b2 < a) continue;
+        const bool tail = w.live && &w == &D.W.back();   // (1.3.0) the newest live wave runs to the newest bar, as Wave Volume's does
+        const int a = std::max(w.s + 1, v.first), b2 = std::min(tail ? (int)D.B.size() - 1 : w.e, v.last); if (b2 < a) continue;
         int x0 = (int)std::lround(v.X(a)) - v.bw / 2, x1 = (int)std::lround(v.X(b2)) + (v.bw - 1) / 2;
         x0 = std::max(x0, v.l); x1 = std::min(x1, right - 1); if (x1 < x0) continue;
         const bool up = w.dir > 0, hot = w.cob || w.lvp, big = w.dr >= E.cobDr - 1e-9;
@@ -277,7 +301,7 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* f
         P.push_back(p); Blk k; k.w = &w; k.x0 = x0; k.x1 = x1; k.y = p.y0; blk.push_back(k);
     }
     int lvX = -1, lvY = 0;   // (1.0.5) the wave in progress: last pivot + 1 .. the newest bar on the chart
-    if (lw.ok && lw.dr > 0) { const int a0 = std::max(lw.s + 1, v.first), b0 = std::min((int)E.B.size(), v.last);
+    if (lw.ok && lw.dr > 0) { const int a0 = std::max(lw.s + 1, v.first), b0 = std::min((int)D.B.size(), v.last);
         if (b0 >= a0) { int x0 = std::max((int)std::lround(v.X(a0)) - v.bw / 2, v.l), x1 = std::min((int)std::lround(v.X(b0)) + (v.bw - 1) / 2, right - 1);
             if (x1 >= x0) { Prim p; p.k = 0; p.x0 = x0; p.x1 = x1; p.y0 = yOf(lw.dr); p.y1 = bot; const bool big = lw.dr >= E.cobDr - 1e-9;
                 p.col = lw.dir > 0 ? (big ? C_UP_MID : C_UP_DIM) : (big ? C_DN_MID : C_DN_DIM); P.push_back(p); lvX = (x0 + x1) / 2; lvY = p.y0; } } }
@@ -299,13 +323,14 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* f
 
 // the price chart: the ZigZag leg by leg in its colour, the ratio at every pivot (+ above an up pivot, - under a down pivot, as his RTL
 // indicator plots it), the live leg dashed from the last pivot to the newest extreme (it moves until the 3-bar reversal confirms it).
-inline std::vector<Prim> zigLayout(const Engine& E, const View& v, const Bar* form) {
-    std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || E.B.size() < 2) return P;
+inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* form, const Engine* view = nullptr) {
+    std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || E0.B.size() < 2) return P;
+    Engine own; if (!view) { own = liveView(E0, form); view = &own; } const Engine& E = *view;   // (1.3.0) the live view: a provisional leg is dashed and repaints
     std::vector<Prim> tx;
     auto px = [&](int i, bool hi) { return hi ? E.B[(size_t)i].h : E.B[(size_t)i].l; };
     for (const Wave& w : E.W) {
         if (w.e < v.first - 1 || w.s > v.last + 1) continue;
-        Prim p; p.k = 2; p.col = w.dir > 0 ? C_UP : C_DN;
+        Prim p; p.k = 2; p.col = w.dir > 0 ? C_UP : C_DN; p.dash = w.live;
         p.x0 = (int)std::lround(v.X(w.s)); p.y0 = (int)std::lround(v.Y(px(w.s, w.dir < 0)));
         p.x1 = (int)std::lround(v.X(w.e)); p.y1 = (int)std::lround(v.Y(px(w.e, w.dir > 0)));
         P.push_back(p);

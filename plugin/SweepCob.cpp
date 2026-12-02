@@ -15,6 +15,8 @@
  *                 -1.3 under a down pivot); the live leg dashed.
  *  Every rule and the layout: SweepCobLogic.h (tests_sweepcob/t_swc.cpp). Closed bars only decide; nothing decided is changed. No settings,
  *  no hovers, natively computed from the chart's own bars.
+ *  1.3.0 (2026-12-02, Rassul 05:22-05:26 CT): the pane and the ZigZag draw the LIVE view (swc::liveView): the forming bar walked, the live tail
+ *  split at its extreme; provisional waves, legs (dashed), ratios, Cob / Lvp / Fail repaint. The status file stays on the decided waves.
  ********************************************************************************/
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -63,6 +65,7 @@ struct SWState {
     bool haveForm = false; swc::Bar formBar;
     std::string lastStatus; long long statusMs = -100000; long long statusFails = 0;
     long long tuneMs = -100000; std::string tuneWhy = "not read yet"; bool tuneOn = false;   // (1.1.0) the nightly's tuned thresholds in force
+    swc::Engine V; bool vOk = false; long long vMs = -100000; size_t vN = 0; double vH = 0, vL = 0, vC = 0;   // (1.3.0) the live view (swc::liveView), rebuilt in calc when the bars / the forming bar changed, at most every 250 ms
 };
 
 static long long swcMs() {
@@ -90,6 +93,7 @@ public:
     void feed(SWState& S);
     void tuneRead(SWState& S);
     void status(SWState& S);
+    void live(SWState& S);
     long long localSec(RTDATE d);
 };
 
@@ -120,7 +124,7 @@ bool SWC_CLASS::identify(SWState& S) {
     const long long tk = std::llround(tick * 1e9);
     if (!S.keyed || mkt != S.mkt || sym != S.sym || spb != S.spb || tk != S.tickKey) {
         S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true;
-        S.known = S.E.setMarket(mkt, tick, spb); S.raw.clear(); S.off = 0; S.haveForm = false; S.lastStatus.clear();
+        S.known = S.E.setMarket(mkt, tick, spb); S.raw.clear(); S.off = 0; S.haveForm = false; S.lastStatus.clear(); S.vOk = false;
     }
     return true;
 }
@@ -187,11 +191,22 @@ void SWC_CLASS::status(SWState& S) {
 #endif
 }
 
+// (1.3.0, Rassul 2026-12-02 05:22-05:26 CT "repaint as necessary like wave volume", "show the signals live and repaint them as needed") the
+// live view drawn by the pane and the ZigZag: a copy of the engine with the forming bar walked and the live tail split at its extreme
+void SWC_CLASS::live(SWState& S) {
+    if (!S.haveForm || S.E.B.size() < 2) { S.vOk = false; return; }
+    const long long now = swcMs(); const swc::Bar& f = S.formBar;
+    const bool same = S.vOk && S.vN == S.E.B.size() && S.vH == f.h && S.vL == f.l && S.vC == f.c;
+    if (same) return;
+    if (S.vOk && S.vN == S.E.B.size() && now - S.vMs < 250 && now >= S.vMs) return;   // the same bars: at most 4 times a second
+    S.V = swc::liveView(S.E, &f); S.vOk = true; S.vMs = now; S.vN = S.E.B.size(); S.vH = f.h; S.vL = f.l; S.vC = f.c;
+}
 void SWC_CLASS::pump() {
     SWState* S = slot_.get(this, true); if (!S) return;
     if (!identify(*S)) return;
     try { tuneRead(*S); } catch (...) { }
     feed(*S);
+    try { live(*S); } catch (...) { S->vOk = false; }
     try { status(*S); } catch (...) { ++S->statusFails; }
 }
 
@@ -212,9 +227,9 @@ int SWC_CLASS::draw(void) {
         { PNT p; p.set((int)n - 1, 0.0f, kBarCenter); v.lastX = std::min((int)pane.right, (int)p.h + v.bw / 2 + 1); }   // nothing right of the last bar
 #ifdef SWC_ZIG
         v.Y = [this](double px) { return (double)getVerticalDrawPosition((float)px); };
-        const std::vector<swc::Prim> P = swc::zigLayout(S->E, v, S->haveForm ? &S->formBar : nullptr);
+        const std::vector<swc::Prim> P = swc::zigLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr);
 #else
-        const std::vector<swc::Prim> P = swc::paneLayout(S->E, v, S->haveForm ? &S->formBar : nullptr);
+        const std::vector<swc::Prim> P = swc::paneLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr);
 #endif
         const int L = pane.left, T = pane.top, R = pane.right, Bt = pane.bottom;
         for (const swc::Prim& p : P) {
@@ -248,12 +263,12 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // on the price chart
-    p->setDescription("LRA Sweep Cob ZigZag v1.1.1 - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.2.1");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob ZigZag v1.3.0 - live (repaints) - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
+    p->setVersion("1.3.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
-    p->setDescription("LRA Sweep Cob v1.1.1 - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.2.1");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob v1.3.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
+    p->setVersion("1.3.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

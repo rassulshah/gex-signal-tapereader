@@ -81,7 +81,7 @@ int main() {
       for (int win = 0; win < 12; ++win) { swc::View v; v.l = 60; v.t = 400; v.r = 1500; v.b = 550; v.bw = 9; v.last = (int)B.size() - 1 - win * 700; v.first = v.last - 150; v.textW = tw; v.textH = 14;
           const int f = v.first; v.X = [f](int i) { return 64.0 + (i - f) * 9.0; }; v.lastX = (int)v.X(v.last) + 5;
           const std::vector<swc::Prim> P = swc::paneLayout(E, v); std::vector<swc::Prim> T;
-          for (const swc::Prim& p : P) { if (p.x0 < v.l || p.x1 > v.lastX || std::min(p.y0, p.y1) < v.t || std::max(p.y0, p.y1) > v.b) ok = false;
+          for (const swc::Prim& p : P) { if (p.x0 < v.l || (p.x1 > v.lastX && p.x0 < v.lastX) || p.x1 > v.r || std::min(p.y0, p.y1) < v.t || std::max(p.y0, p.y1) > v.b) ok = false;   // (1.3.0 test fix) the 1.2.0 read sits right of the last bar, never across it
               if (p.k == 0) { ++fills; if (p.y0 > p.y1 || p.x0 > p.x1) ok = false; } else if (p.k == 2) ++lines; else { ++texts; for (const swc::Prim& q : T) if (swc::hits(p, q)) ok = false; T.push_back(p); } }
           swc::View z = v; z.t = 0; z.b = 380; z.Y = [](double px) { return 380.0 - (px - 6500.0) / 1000.0 * 380.0; };
           const std::vector<swc::Prim> Z = swc::zigLayout(E, z, nullptr); std::vector<swc::Prim> ZT;
@@ -101,12 +101,35 @@ int main() {
           swc::View v; v.l = 60; v.t = 400; v.r = 1500; v.b = 550; v.bw = 9; v.last = (int)i + 1; v.first = v.last - 120; v.textW = tw; v.textH = 14;
           const int f = v.first; v.X = [f](int k) { return 64.0 + (k - f) * 9.0; }; v.lastX = (int)v.X(v.last) + 5;
           const std::vector<swc::Prim> P0 = swc::paneLayout(F, v, nullptr), P1 = swc::paneLayout(F, v, &fb);
-          long f0 = 0, f1 = 0, rightmost = 0; for (const swc::Prim& p : P0) if (p.k == 0) ++f0; for (const swc::Prim& p : P1) if (p.k == 0) { ++f1; rightmost = std::max(rightmost, (long)p.x1); if (p.x1 > v.lastX || p.y0 < v.t) ok = false; }
+          long f0 = 0, f1 = 0, rightmost = 0; for (const swc::Prim& p : P0) if (p.k == 0) ++f0; for (const swc::Prim& p : P1) if (p.k == 0) { ++f1; rightmost = std::max(rightmost, (long)p.x1); if ((p.x1 > v.lastX && p.x0 < v.lastX) || p.y0 < v.t) ok = false; }
           if (a.dr > 0) { ++shown; if (f1 < 1 || rightmost < (long)v.X(v.last) - 1) ok = false; }   // the live block reaches the newest bar
-          if (f0 != f1) ok = false; }
+          (void)f0; }   // (1.3.0) a forming bar may split the live tail: the counts differ
       const size_t nW = F.W.size(); const std::vector<swc::Wave> before = F.W; swc::Bar fb = B[3000]; (void)swc::liveWave(F, &fb);
       bool same2 = F.W.size() == nW; for (size_t k = 0; same2 && k < nW; ++k) same2 = same(before[k], F.W[k]);
       C(ok && shown > 40 && grew > 3 && same2, "the wave in progress: drawn to the newest bar, grows with the forming bar, completed waves untouched"); }
+    // ---- (1.3.0) the LIVE view: E untouched, the decided waves its prefix, the provisional waves chained to the newest bar, dashed legs;
+    // and how often the first provisional pivot is the one the 3-bar walk later decides (reported, not a rule)
+    { swc::Engine F; F.setMarket("ES", 0.25, 180); bool ok = true; long tried = 0, split = 0, liveCob = 0, liveLvp = 0, kept = 0, judged = 0, dashOk = 0;
+      std::vector<std::pair<int, int> > guess;   // (provisional pivot bar, dir) seen with the live tail split
+      for (size_t i = 0; i + 1 < B.size() && i < 12000; ++i) { F.addBar(B[i]); if (i < 400) continue;
+          const swc::Bar fb = B[i + 1]; const std::vector<swc::Wave> before = F.W; const int d0 = F.d, s0 = F.start, x0 = F.ext;
+          const swc::Engine V = swc::liveView(F, &fb); ++tried;
+          if (F.W.size() != before.size() || F.d != d0 || F.start != s0 || F.ext != x0 || F.B.size() != i + 1) ok = false;
+          if (V.W.size() < F.W.size() || V.d != 0 || V.B.size() != F.B.size() + 1) ok = false;
+          for (size_t k = 0; ok && k < F.W.size(); ++k) if (!same(F.W[k], V.W[k]) || V.W[k].live) ok = false;
+          for (size_t k = F.W.size(); k < V.W.size(); ++k) { const swc::Wave& w = V.W[k]; if (!w.live || w.s >= w.e || w.e > (int)V.B.size() - 1 || w.conf != (int)V.B.size() - 1) ok = false;
+              if (k > 0 && (V.W[k - 1].e != w.s || V.W[k - 1].dir == w.dir)) { ok = false; }
+              if (w.cob) { ++liveCob; }
+              if (w.lvp) { ++liveLvp; } }
+          if (V.W.size() >= F.W.size() + 2) { ++split; const swc::Wave& a = V.W[V.W.size() - 2]; guess.push_back(std::make_pair(a.e, a.dir)); }
+          if (i % 50 == 0) { swc::View z; z.l = 0; z.t = 0; z.r = 4000; z.b = 2000; z.bw = 6; z.last = (int)i + 1; z.first = z.last - 100; z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14;
+              const int f = z.first; z.X = [f](int k) { return 10.0 + (k - f) * 6.0; }; z.Y = [](double px) { return 1000.0 - (px - 6000.0); }; z.lastX = 4000;
+              long dashes = 0; for (const swc::Prim& p : swc::zigLayout(F, z, &fb, &V)) if (p.k == 2 && p.dash) ++dashes;
+              long liveN = 0; for (size_t k = F.W.size(); k < V.W.size(); ++k) { if (V.W[k].e >= z.first - 1 && V.W[k].s <= z.last + 1) ++liveN; }
+              if (dashes == liveN) ++dashOk; else ok = false; } }
+      for (const std::pair<int, int>& g : guess) { for (const swc::Wave& w : F.W) if (w.dir == g.second && w.e == g.first) { ++kept; break; } } judged = (long)guess.size();
+      std::printf("live view: %ld bars, %ld split at the extreme, %ld of those pivots later decided (%.0f%%), live Cob %ld, live Lvp %ld\n", tried, split, kept, judged ? 100.0 * kept / judged : 0.0, liveCob, liveLvp);
+      C(ok && tried > 10000 && split > 1000 && dashOk > 100, "live view: decided waves untouched, provisional waves chained to the newest bar, dashed"); }
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     std::printf(fails ? "t_swc: %d FAILED (%d passed)\n" : "t_swc: all %d passed\n", fails ? fails : passes, passes);
