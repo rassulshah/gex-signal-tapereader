@@ -161,7 +161,7 @@ inline ComboScene layoutCombo(const Engine& E, const std::vector<Wave>& waves, l
                 } else ++S.countsDropped;
             }
         }
-        if (w.live) continue;   // tags only once the wave is complete
+        if (w.live && !xon) continue;   // (3.5.0) with the live CoB read (xon) a live wave carries its live Cob / Lvp tag too; else tags only once the wave is complete
         std::vector<std::pair<std::string, unsigned long>> tags;
         // (2.9.4, Rassul 2026-11-12 20:37 "the cob reader has AB and other signals, it should only have cobs and lvp") Cmx / AR / ST / Ab
         // are still decided and written to the status file, but no longer drawn: the pane's tags are Cob and Lvp only.

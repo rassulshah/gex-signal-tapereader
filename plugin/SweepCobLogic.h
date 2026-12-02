@@ -36,7 +36,7 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-02, Rassul 05:22-05:29 CT "price wave needs to be mor dynamic like wave volume and repaint as necessary like wave volume. same goes for the zigzag", "show the signals live and repaint them as needed"): liveView() - the forming bar is walked as if closed and the live tail is split at its extreme (as Wave Volume / ZzoDeltaLogic LIVE_SPLIT does): the wave to the extreme is judged as if complete (ratio, Cob, Lvp, Fail) and the bars after it are shown at once as the provisional opposite wave with its own ratio and Lvp / Cob test. Everything provisional is drawn (ZigZag legs dashed) and repaints; the decided waves, the status file and the nightly records are unchanged
+static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-02, Rassul 05:22-05:29 CT "price wave needs to be mor dynamic like wave volume and repaint as necessary like wave volume. same goes for the zigzag", "show the signals live and repaint them as needed"): liveView() - the forming bar is walked as if closed and the live tail is split at its extreme (as Wave Volume / ZzoDeltaLogic LIVE_SPLIT does): the wave to the extreme is judged as if complete (ratio, Cob, Lvp, Fail) and the bars after it are shown at once as the provisional opposite wave with its own ratio and Lvp / Cob test. Everything provisional is drawn (ZigZag legs dashed) and repaints; the decided waves, the status file and the nightly records are unchanged. The ZigZag carries an "Lvp" badge (05:40 CT "i also want a badge for lvp") - a box in the Cob's colour beyond the pullback pivot's ratio
 // was VERSION = "1.2.1";   // 1.2.1 (2026-11-30, Rassul 08:20 CT "go"): WaveStory.h 1.1.0 - the Shortening line measures progress high to high (low to low) and carries the effort of the last push; "near" tighter; "Broke above / below"
 // was VERSION = "1.2.0";   // 1.2.0 (2026-11-30, Rassul 06:24-07:32 CT "add both reads to the right", "a Trend line which measures supply and demand waves", "a break line", "key price levels as context", "i will call these two indicators price wave and wave volume", "ok build"): the pane is titled Price Wave; right of the last candle a Trend line and one event line (WaveStory.h 1.0.0) - facts only, live. No change to the waves, the Cob or the Lvp.
 // was VERSION = "1.1.1";   // 1.1.1 (2026-11-29, Rassul 20:29 CT on the 6E 8:03 PM low "what about moderate local at 7:51" / "i'll go with your recomendation"): scan only - every wave also says whether its origin swept a LOCAL swing (an earlier same-side ZigZag pivot, unbroken, at most 30 bars before the origin, the pivot bar closed back through it) so the nightly can score Cobs from local sweeps before any is drawn; nothing changes on the chart   // 1.1.0 (2026-11-29, Rassul 18:48-18:50 CT "do you review the stop run and other indicator every night for refinement" / "i'll go with your recommendation"): the two thresholds are engine values (cobDr, lvpDr; his 1.8 / 0.7 are the defaults) so the nightly lra.sweepcob_score can deploy a per-market value that its judge passed (LRA-SweepCobTune-<MKT>.csv, tune() below: strict, inside fixed bands, all or nothing); scan = true (the nightly's scanner only) also records every wave's swept levels and its at-extreme flag; no rule change   // 1.0.5 (Rassul 17:47 CT screenshot "the sweep cob needs to be updated live"): the wave in progress is drawn too - its block from the last pivot to the newest bar with its ratio so far (it grows with the forming bar; no Cob / Lvp tag until the wave completes), and the ZigZag's dashed live leg carries the same ratio. 1.0.4 (Rassul 17:15 CT "why dont other bars have the ratio ?"): every wave's block carries its ratio (the Cob / Lvp / Fail / 1.8+ ones are placed first; one that would sit on another label is still left out). 1.0.3 (Rassul 16:34 CT "the origin of the cob low, its low should be below the high of the lod bar"): a bullish Cob's origin low must be below the HIGH of the bar that holds the session's low so far (session = from 5:00 PM CT, as of the wave's confirming bar); a bearish Cob's origin high above the LOW of the session-high bar. 1.0.2 (16:32-16:33 CT "why do you have +2 or + 3 or +4 ?", his pick "1"): the tag names the first swept level only ("Cob S1"); the full list stays in the status file. 1.0.1 (Rassul 2026-11-29 16:31 CT "remove x"): the pane's ratios read 2.4, not 2.4x (as on his ZigZag)
@@ -326,7 +326,7 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* f
 inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* form, const Engine* view = nullptr) {
     std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || E0.B.size() < 2) return P;
     Engine own; if (!view) { own = liveView(E0, form); view = &own; } const Engine& E = *view;   // (1.3.0) the live view: a provisional leg is dashed and repaints
-    std::vector<Prim> tx;
+    std::vector<Prim> tx, badges;   // (1.3.0) badges = the Lvp boxes (fills), drawn under their text
     auto px = [&](int i, bool hi) { return hi ? E.B[(size_t)i].h : E.B[(size_t)i].l; };
     for (const Wave& w : E.W) {
         if (w.e < v.first - 1 || w.s > v.last + 1) continue;
@@ -341,6 +341,13 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         if (t.y0 < v.t || t.y1 > v.b || t.x0 < v.l || t.x1 > v.r) continue;
         bool clash = false; for (const Prim& q : tx) if (hits(t, q)) { clash = true; break; }
         if (!clash) tx.push_back(t);
+        if (w.lvp) {   // (1.3.0, Rassul 2026-12-02 05:40 CT "i also want a badge for lvp .. show mockup") a solid box "Lvp" in the Cob's colour
+            // beyond the pullback's ratio: over its pivot high (a bearish Cob's up pullback, red), under its pivot low (a bullish Cob's, green); live, repaints
+            const std::string b = "Lvp"; const int bw2 = v.textW(b) + 6; Prim f; f.k = 0; f.col = w.dir > 0 ? C_DN : C_UP;
+            f.x0 = p.x1 - bw2 / 2; f.x1 = f.x0 + bw2; f.y0 = w.dir > 0 ? t.y0 - v.textH - 3 : t.y1 + 3; f.y1 = f.y0 + v.textH;
+            Prim g; g.k = 1; g.s = b; g.col = 0x00FFFFFF; g.x0 = f.x0 + 3; g.x1 = f.x1 - 3; g.y0 = f.y0; g.y1 = f.y1;
+            bool cl2 = f.y0 < v.t || f.y1 > v.b || f.x0 < v.l || f.x1 > v.r; for (const Prim& q : tx) if (hits(f, q)) cl2 = true;
+            if (!cl2) { badges.push_back(f); tx.push_back(g); } }
     }
     if (E.d != 0 && E.start >= 0 && E.start < (int)E.B.size()) {   // the live leg
         int e = E.ext; double epx = px(e, E.d > 0); int ei = e;
@@ -355,6 +362,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                 bool clash = t.y0 < v.t || t.y1 > v.b || t.x0 < v.l || t.x1 > v.r; for (const Prim& q : tx) if (hits(t, q)) clash = true;
                 if (!clash) tx.push_back(t); } }
     }
+    P.insert(P.end(), badges.begin(), badges.end());
     P.insert(P.end(), tx.begin(), tx.end());
     return P;
 }

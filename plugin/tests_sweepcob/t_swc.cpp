@@ -130,6 +130,18 @@ int main() {
       for (const std::pair<int, int>& g : guess) { for (const swc::Wave& w : F.W) if (w.dir == g.second && w.e == g.first) { ++kept; break; } } judged = (long)guess.size();
       std::printf("live view: %ld bars, %ld split at the extreme, %ld of those pivots later decided (%.0f%%), live Cob %ld, live Lvp %ld\n", tried, split, kept, judged ? 100.0 * kept / judged : 0.0, liveCob, liveLvp);
       C(ok && tried > 10000 && split > 1000 && dashOk > 100, "live view: decided waves untouched, provisional waves chained to the newest bar, dashed"); }
+    { // (1.3.0) the Lvp badge: one box in the Cob's colour per visible Lvp pivot (unless it would sit on a label), its text inside it
+      long lv = 0, box = 0; bool ok = true;
+      for (int win = 0; win < 40; ++win) { swc::View z; z.l = 0; z.t = 0; z.r = 3000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1 - win * 300; z.first = z.last - 300;
+          z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; const int f = z.first; z.X = [f](int k) { return 10.0 + (k - f) * 9.0; };
+          double lo = 1e18, hi = -1e18; for (int k = z.first; k <= z.last; ++k) { lo = std::min(lo, B[(size_t)k].l); hi = std::max(hi, B[(size_t)k].h); }
+          z.Y = [lo, hi](double px) { return 100.0 + (hi - px) / (hi - lo + 1e-9) * 2800.0; }; z.lastX = 3000;
+          for (const swc::Wave& w : E.W) if (w.lvp && w.e >= z.first && w.e <= z.last) ++lv;
+          const std::vector<swc::Prim> Z = swc::zigLayout(E, z, nullptr, &E);
+          for (size_t q = 0; q < Z.size(); ++q) if (Z[q].k == 0) { ++box; if (Z[q].col != swc::C_UP && Z[q].col != swc::C_DN) ok = false;
+              bool txt = false; for (const swc::Prim& t : Z) if (t.k == 1 && t.s == "Lvp" && t.x0 >= Z[q].x0 && t.x1 <= Z[q].x1 && t.y0 == Z[q].y0) txt = true; if (!txt) ok = false; } }
+      std::printf("Lvp badges: %ld Lvps in view, %ld boxes\n", lv, box);
+      C(ok && box > 0 && box <= lv && box * 10 >= lv * 8, "Lvp badge: a box in the Cob's colour with its text, on (nearly) every Lvp"); }
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     std::printf(fails ? "t_swc: %d FAILED (%d passed)\n" : "t_swc: all %d passed\n", fails ? fails : passes, passes);

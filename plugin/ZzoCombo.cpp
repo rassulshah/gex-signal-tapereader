@@ -1,6 +1,10 @@
 /********************************************************************************
  *  ZzoCombo.cpp  --  Investor/RT RTX extension  lsZzoCombo  "Cob Reader" (was "ZZO Combo")  3.0.0  (2026-11-15)
  *
+ *  3.5.0 (Rassul 2026-12-02 05:22-05:26 CT "price wave needs to be mor dynamic like wave volume and repaint as necessary", "show the signals live
+ *  and repaint them as needed"): the Cob / Lvp tags and the read are LIVE - from a copy of lsCobSignal's engine with the forming bar walked as
+ *  if closed (LIVE_COB); they show as soon as the forming bar completes the wave and repaint; tags are drawn on the live waves too. The status
+ *  file and the records stay on closed bars.
  *  3.0.0 (Rassul 2026-11-15 17:26-17:28 "did you update the zzo wave to the new cob finder and did you add the checklist", "go .. and make sure
  *  you build the new cob finder indicator"; 20:55 "just build them"): the pane's Cob / Lvp tags and its read box are the 3-HOUR-SWEEP CoBs -
  *  lsCobSignal's own engine (CobSignalLogic.h) on the chart's bars, so the pane tags exactly the Cobs and Lvps the price chart shows - with
@@ -146,6 +150,7 @@ static bool zdPublish(const std::string& path, const std::string& text) {
 #endif
 }
 
+static const bool LIVE_COB = true;   // (3.5.0) false = the 3.4.x rule (tags on closed bars only)
 struct ZState {
     std::string mkt, sym; int spb = 0; double tick = 0; long long tickKey = 0; bool keyed = false;
     zzd::Engine E; std::vector<RTDATE> raw; int off = 0;
@@ -164,6 +169,7 @@ struct ZState {
     // (3.0.0) lsCobSignal's engine on the chart's own bars (fed as lsCobSignal feeds it: its own start, its own history) + the checklist
     cobs::Engine C; std::vector<RTDATE> craw; int coff = 0; bool cOk = false;
     std::vector<cck::Item> items; size_t itemsAt = (size_t)-1; zzd::XRead xr; std::string ckStatus;
+    cobs::Engine CL; long long cLiveMs = -1; size_t cLiveN = (size_t)-1; double cLiveH = 0, cLiveL = 0, cLiveC = 0;   // (3.5.0) the live copy (forming bar walked) the pane tags from
     long long statusCk = -1;                                     // (3.0.0, review) when the status text was last built
     long long mkMs = -1; std::string mkSig, mkPath;              // (3.0.0, review) the overlay: when the pane's status was last looked at / its stamp / its path
 };
@@ -334,7 +340,7 @@ bool ZzoCombo::identify(ZState& S) {
 #else
         S.C.reset(); S.cOk = spb > 0 && S.C.setMarket(mkt, tick, spb); S.craw.clear();
 #endif
-        S.coff = 0; S.items.clear(); S.itemsAt = (size_t)-1; S.xr = zzd::XRead(); S.ckStatus.clear();   // (3.0.0)
+        S.coff = 0; S.items.clear(); S.itemsAt = (size_t)-1; S.xr = zzd::XRead(); S.ckStatus.clear(); S.cLiveN = (size_t)-1; S.CL.reset();   // (3.0.0); (3.5.0) the live copy
         const std::string d = zdFlex(); const std::string key = mkt + "-" + std::to_string(spb);
         S.statusPath = d.empty() ? std::string() : d + ZD_SEP ZD_NAME ".status-" + key + ".txt";
 #ifdef ZC_MARKS
@@ -419,13 +425,27 @@ void ZzoCombo::feedCob(ZState& S) {
         S.C.addBar(b); S.craw.push_back((RTDATE)times[i]); S.C.out.clear(); S.C.lvpOut.clear();
         if (S.C.trimmed > 0) { S.craw.clear(); S.coff = std::max(0, closed - (cobs::MAX_BARS - 1000)); S.C.trimmed = 0; S.C.reset(); S.C.setMarket(S.mkt, S.tick, S.spb); S.itemsAt = (size_t)-1; break; }
     }
-    if (S.itemsAt == S.C.B.size()) return;                               // nothing new: the read stands
-    S.itemsAt = S.C.B.size(); S.items = cck::scan(S.C);
+    const bool fresh = S.itemsAt != S.C.B.size();
+    if (fresh) { S.itemsAt = S.C.B.size(); S.items = cck::scan(S.C); S.ckStatus = cck::statusText(S.C, S.items); }   // the decided CoBs: status file / record
+    // (3.5.0, Rassul 2026-12-02 05:22-05:26 CT "repaint as necessary", "show the signals live and repaint them as needed") the pane's Cob / Lvp
+    // tags and its read come from a COPY of the engine with the forming bar walked as if closed: a CoB / Lvp shows as soon as the forming
+    // bar completes its wave and goes again if the bar takes it back. S.C (decided) and the status file are untouched. Rebuilt when the
+    // bars or the forming bar changed, at most once a second.
+    cobs::Bar fb; fb.t = localSec((RTDATE)times[closed]); fb.o = op[closed]; fb.h = hi[closed]; fb.l = lo[closed]; fb.c = cl[closed]; fb.v = haveVol ? (double)vo[closed] : 0;
+    const bool fOk = std::isfinite(fb.h) && std::isfinite(fb.l) && std::isfinite(fb.c) && std::isfinite(fb.o) && fb.t > 0 && (S.C.B.empty() || fb.t > S.C.B.back().t);
+    if (fb.h < fb.l) std::swap(fb.h, fb.l);
+    const long long now = zdMs();
+    if (!fresh && S.cLiveN == S.C.B.size() && (!fOk || (fb.h == S.cLiveH && fb.l == S.cLiveL && fb.c == S.cLiveC))) return;   // nothing new: the read stands
+    if (!fresh && S.cLiveN == S.C.B.size() && now - S.cLiveMs < 1000 && now >= S.cLiveMs) return;
+    S.cLiveMs = now; S.cLiveN = S.C.B.size(); S.cLiveH = fb.h; S.cLiveL = fb.l; S.cLiveC = fb.c;
+    const cobs::Engine* RE = &S.C; std::vector<cck::Item> live = S.items;
+    if (fOk && LIVE_COB) { S.CL = S.C; S.CL.addBar(fb); S.CL.out.clear(); S.CL.lvpOut.clear();
+        if (S.CL.trimmed == 0) { live = cck::scan(S.CL); RE = &S.CL; } }
     zzd::XRead x; x.on = true;
-    for (const cck::Item& it : S.items) { x.cob[std::make_pair(it.tEnd, it.side)] = it.side; for (long long t : it.lvpT) x.lvp[std::make_pair(t, -it.side)] = it.side; }
-    const cck::Read R = cck::read(S.C, S.items); x.any = R.any; x.dir = R.dir;
+    for (const cck::Item& it : live) { x.cob[std::make_pair(it.tEnd, it.side)] = it.side; for (long long t : it.lvpT) x.lvp[std::make_pair(t, -it.side)] = it.side; }
+    const cck::Read R = cck::read(*RE, live); x.any = R.any; x.dir = R.dir;
     for (const cck::Row& r : R.rows) { x.rows.push_back(std::make_pair(r.k, r.v)); x.col.push_back(r.col); }
-    S.xr = std::move(x); S.ckStatus = cck::statusText(S.C, S.items);
+    S.xr = std::move(x);
 }
 
 // (2.3.0) the finder's new decisions -> lsFlexLevels\ZzoCombo\cob-<MKT>-<spb>.csv, each once (key = kind | wave time | direction); a line
@@ -590,6 +610,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | VAP_REQUIRED | TRACK_MOUSE);   // its own pane, draws itself; (3.1.0) the mouse picks the wave the read is about
 #endif
     p->setDescription("LRA Cob Reader v3.1.0 (was ZZO Combo; 3.1.0 = the wave read: verdict, wave, two behaviour lines and the numbers, for the wave under the mouse; 3.0.3 = the CoBs of lsCobSignal 1.9.0: a key level or a 3-hour level swept; 3.0.2 = the wave columns show the wave's volume itself, as IRT's ZZO; 3.0.1 = the read box sits right of the last candle; 3.0.0 = the 3-hour-sweep CoBs of lsCobSignal with the checklist) - 3-bar High/Low ZigZag waves: volume ramp vs the last 5 same-way waves, 2.0x+ ratio and count; Cob = the CoB Signal's 3-hour-sweep CoB (a count 10+ wave whose origin swept a standing 3-hour S1 / S2 / R1 / R2 and came back through it), Lvp = its low-volume pullback; read box: Cob, Lvl, Check (3row, SMA, S1 / R1), Lvp, Warn (counter wave 0.8x+), Win. No settings.");
-    p->setVersion("3.4.4");   // = zcf::COMBO_VERSION (gex-build reads this literal)
+    p->setVersion("3.5.0");   // = zcf::COMBO_VERSION (gex-build reads this literal)
     return p;
 }
