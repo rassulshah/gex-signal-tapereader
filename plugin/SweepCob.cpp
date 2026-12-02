@@ -254,6 +254,7 @@ int SWC_CLASS::draw(void) {
         v.first = vs - off; v.last = ve - off; v.bw = std::max(1, (int)getPixelsPerBar());
         v.X = [this, off](int j) { PNT p; p.set(j + off, 0.0f, kBarCenter); return (double)p.h; };
         FONT fb; fb.id = HELVETICA; fb.size = 10; fb.style = BOLD;
+        FONT fp = fb; fp.style = PLAIN;
         v.textW = [this, &fb](const std::string& s) { setFont(fb); return (int)getTextWidth(s.c_str(), -1); };
         v.textH = 14;
         { PNT p; p.set((int)n - 1, 0.0f, kBarCenter); v.lastX = std::min((int)pane.right, (int)p.h + v.bw / 2 + 1); }   // nothing right of the last bar
@@ -298,7 +299,7 @@ int SWC_CLASS::draw(void) {
 #endif
             } else {
                 if (p.y0 < T || p.y1 > Bt || p.x0 < L || p.x1 > R) continue;
-                setFont(fb); setTextColor((COLOR)p.col);
+                setFont(p.plain ? fp : fb); setTextColor((COLOR)p.col);   // (1.8.0) the B / F in the regular font
                 RCT r; r.set(swcC(p.x0), swcC(p.y0), swcC(p.x1 + 2), swcC(p.y1)); r.drawText(p.s.c_str(), false, false);
             }
         }
@@ -311,12 +312,12 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // on the price chart
-    p->setDescription("LRA Sweep Cob ZigZag v1.7.0 - live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.7.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob ZigZag v1.8.0 - live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
+    p->setVersion("1.8.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
-    p->setDescription("LRA Sweep Cob v1.7.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.7.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob v1.8.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
+    p->setVersion("1.8.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

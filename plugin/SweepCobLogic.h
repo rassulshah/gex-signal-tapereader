@@ -36,7 +36,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-02, Rassul 08:18-08:34 CT "build"): the Rly test line (thin blue, the pivot the Rly broke, to its first test / the next Rly / the Rly origin breaking; a dot at a test), the white B in the breakout candle (closes through that level, range > the candle before), both sides; Pb after a Cob too, the Lvp shown instead when a pullback is both
+static const char* const VERSION = "1.8.0";   // 1.8.0 (2026-12-02, Rassul 09:33 CT "make the B on the break candles unbold add a F for the followthough candle": B plain, + F; 09:27-09:30 CT "use 20 instead like the price wave and remove outliers (typically caused by open and close times)", "build"): the wave ratio = size / the mean of the last 20 same-way waves without outliers (above 2.5x / below 0.2x their median) - the same rule as Wave Volume (ZzoDeltaLogic)
+// was VERSION = "1.7.0";   // 1.7.0 (2026-12-02, Rassul 08:18-08:34 CT "build"): the Rly test line (thin blue, the pivot the Rly broke, to its first test / the next Rly / the Rly origin breaking; a dot at a test), the white B in the breakout candle (closes through that level, range > the candle before), both sides; Pb after a Cob too, the Lvp shown instead when a pullback is both
 // was VERSION = "1.6.0";   // 1.6.0 (2026-12-02, Rassul 08:08 CT "update the cob badge so its consistent with the Cob that i display on the Price Wave ... go"): the ZigZag draws the Price Wave Cob as a badge ("Cob S1", the Cob's colour, nearest the ratio); lsCobSignal no longer draws its Cob / Lvp labels
 // was VERSION = "1.5.0";   // 1.5.0 (2026-12-02, Rassul 07:43-07:54 CT): Pb (markPb: one of the first 3 pullbacks after a Rly, ratio <= 0.7, retraces >= 0.38 from the Rly's extreme, size and volume < 0.68 of the Rly) as a badge; Rly as a blue badge; every ZigZag label / badge stacked from the candle out and kept clear of the other indicators' labels (View::keep); "build"
 // was VERSION = "1.4.0";   // 1.4.0 (2026-12-02, Rassul 07:33 CT "create a Rly signal based on HHRly signal", 07:36 "the htf is the 60 min and its direction"): the blue Rly on the ZigZag - rlyOf() / hourDir(), live, repaints; mirror for a down 60-min direction
@@ -47,6 +48,7 @@ static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-02, Rassul 08:18
 static const double COB_DR = 1.8, LVP_DR = 0.7;   // his numbers = the defaults
 static const double COB_DR_MIN = 1.5, COB_DR_MAX = 2.5, LVP_DR_MIN = 0.5, LVP_DR_MAX = 0.9;   // (1.1.0) the bands a tuned value must be inside
 static const int REV_BARS = 3, AVG_N = 20, AVG_MIN = 5, PB_MAX = 3;
+static const double OUT_HI = 2.5, OUT_LO = 0.2;   // (1.8.0) outliers out of the 20-wave average (the same rule as Wave Volume)
 static const int LOCAL_BARS = 30;   // (1.1.1) a local swing at most this many bars before the origin (= PressRead.h localRun)
 static const int MAX_BARS = 6000, KEEP_BARS = 5000;   // the host feeds at most KEEP_BARS; at MAX_BARS it replays the newest KEEP_BARS
 
@@ -79,10 +81,14 @@ struct Engine {
         reset(); mkt = cobs::mktKey(root); tick = tk > 0 ? tk : 0.25; perSec = spb > 0 ? spb : 180;
         return svl::rthOf(mkt.c_str(), openMin, closeMin);
     }
-    double avgPrev(int dir, size_t upto) const {
-        double s = 0; int n = 0;
-        for (size_t k = upto; k-- > 0 && n < AVG_N;) if (W[k].dir == dir) { s += W[k].size; ++n; }
-        return n >= AVG_MIN && s > 0 ? s / n : 0;
+    double avgPrev(int dir, size_t upto) const {   // (1.8.0, Rassul 2026-12-02 09:27 CT "remove outliers (typically caused by open and close times)") the
+        // mean of the last AVG_N same-way waves without those above OUT_HI x / below OUT_LO x their median (all of them if fewer than AVG_MIN stay)
+        std::vector<double> v; for (size_t k = upto; k-- > 0 && (int)v.size() < AVG_N;) if (W[k].dir == dir) v.push_back(W[k].size);
+        if ((int)v.size() < AVG_MIN) return 0;
+        std::vector<double> o = v; std::sort(o.begin(), o.end()); const double md = o.size() % 2 ? o[o.size() / 2] : 0.5 * (o[o.size() / 2 - 1] + o[o.size() / 2]);
+        double s = 0; int n = 0; for (double x : v) if (x <= OUT_HI * md && x >= OUT_LO * md) { s += x; ++n; }
+        if (n < AVG_MIN) { s = 0; n = 0; for (double x : v) { s += x; ++n; } }
+        return n > 0 && s > 0 ? s / n : 0;
     }
     std::string sweptBy(const Wave& w) const {
         const int p0 = w.s, p1 = w.e, j = w.conf; if (p0 < 0 || p1 <= p0 || j >= (int)B.size() || hs.size() != B.size()) return std::string();
@@ -273,7 +279,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
 }
 
 // ---- drawing: SDK-free primitives ------------------------------------------------------------------------------------------------------------
-struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; int bar = -1; bool thin = false; };   // (1.7.0) thin = a 1 px line (the Rly test lines)   // (1.5.0) bar = the pivot bar a ZigZag label / badge belongs to (published so other marks keep clear), -1 = none   // k 0 fill, 1 text (bold 10), 2 line
+struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; int bar = -1; bool thin = false; bool plain = false; };   // (1.8.0) plain = drawn in the regular (not bold) font   // (1.7.0) thin = a 1 px line (the Rly test lines)   // (1.5.0) bar = the pivot bar a ZigZag label / badge belongs to (published so other marks keep clear), -1 = none   // k 0 fill, 1 text (bold 10), 2 line
 struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW; int textH = 14; int lastX = 100000;
     std::vector<Prim> keep; };   // (1.5.0) pixel boxes other indicators already drew (SignalBoard L / Z / K): our labels and badges go past them
 static const unsigned C_RLY = 0x003B82F6;   // (1.4.0) the Rly blue (as his HHRly mark)
@@ -455,10 +461,17 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                     d.x0 = xc - 3; d.x1 = xc + 3; d.y0 = ln.y0 - 3; d.y1 = ln.y0 + 3; P.push_back(d); } }
             for (int i = std::max(r.s + 1, 1); i <= r.e && i < n; ++i) { const Bar& b = E.B[(size_t)i]; const Bar& pb = E.B[(size_t)i - 1];
                 if ((up ? b.c > lvl : b.c < lvl) && b.h - b.l > pb.h - pb.l) {
-                    if (i >= v.first && i <= v.last) { Prim t; t.k = 1; t.s = "B"; t.col = 0x00FFFFFF; const int tw = v.textW(t.s), xc = (int)std::lround(v.X(i));
-                        const int ym = (int)std::lround(v.Y((b.o + b.c) / 2)); t.x0 = xc - tw / 2; t.x1 = t.x0 + tw; t.y0 = ym - v.textH / 2; t.y1 = t.y0 + v.textH;
+                    auto letter = [&](int at, const char* c) { if (at < v.first || at > v.last) return; const Bar& cb = E.B[(size_t)at];
+                        Prim t; t.k = 1; t.s = c; t.col = 0x00FFFFFF; t.plain = true;   // (1.8.0, 09:33 CT "make the B on the break candles unbold") plain white
+                        const int tw = v.textW(t.s), xc = (int)std::lround(v.X(at)), ym = (int)std::lround(v.Y((cb.o + cb.c) / 2));
+                        t.x0 = xc - tw / 2; t.x1 = t.x0 + tw; t.y0 = ym - v.textH / 2; t.y1 = t.y0 + v.textH;
                         bool hit = t.y0 < v.t || t.y1 > v.b; for (const Prim& q : tx) if (hits(t, q)) hit = true; for (const Prim& q : badges) if (hits(t, q)) hit = true;
-                        if (!hit) bLetters.push_back(t); }   // never on a label or badge
+                        if (!hit) bLetters.push_back(t); };   // never on a label or badge
+                    letter(i, "B");
+                    // (1.8.0, 09:33 CT "add a F for the followthough candle") F = the first of the next 3 candles in the Rly's colour with a higher high
+                    // and a higher close than the B candle (bear: lower low and lower close) - the BO indicator's follow-through rule
+                    for (int j = i + 1; j < n && j <= i + 3; ++j) { const Bar& f = E.B[(size_t)j];
+                        if (up ? (f.c > f.o && f.h > b.h && f.c > b.c) : (f.c < f.o && f.l < b.l && f.c < b.c)) { letter(j, "F"); break; } }
                     break; } } }
     }
     if (E.d != 0 && E.start >= 0 && E.start < (int)E.B.size()) {   // the live leg

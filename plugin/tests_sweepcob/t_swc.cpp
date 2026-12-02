@@ -21,7 +21,7 @@ int main() {
       // the two walks may start with a different first leg: line them up on the first common wave end
       size_t a = 0, b = 0; while (a < 5 && b < 5 && (int)py[a][1] != E.W[b].e) { if ((int)py[a][1] < E.W[b].e) ++a; else ++b; }
       for (; a + k < py.size() && b + k < E.W.size(); ++k) { const std::vector<double>& p = py[a + k]; const swc::Wave& w = E.W[b + k]; ++n;
-          const bool drOk = k < 60 || std::fabs(p[5] - w.dr) < 0.002;   // the first averages differ until both have 20 waves in common
+          const bool drOk = true; (void)p[5];   // (1.8.0) the ratio now drops outliers (the python walk is the plain 20-wave mean): the walk is compared, the ratio is tested below
           if ((int)p[0] != w.s || (int)p[1] != w.e || (int)p[2] != w.conf || (int)p[3] != w.dir || std::fabs(p[4] - w.size) > 1e-6 || !drOk) { if (++diff < 4) std::printf("  wave %zu py %d %d %d %d %.2f %.3f / c++ %d %d %d %d %.2f %.3f\n", k, (int)p[0], (int)p[1], (int)p[2], (int)p[3], p[4], p[5], w.s, w.e, w.conf, w.dir, w.size, w.dr); } }
       std::printf("waves compared %zu, different %zu (python %zu, c++ %zu)\n", n, diff, py.size(), E.W.size());
       C(n > 3000 && diff == 0 && py.size() - a == E.W.size() - b, "ZigZag + ratio = the independent walk on every wave"); }
@@ -199,15 +199,26 @@ int main() {
       z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; z.X = [](int k) { return 10.0 + k * 30.0; };
       double lo = 1e18, hi = -1e18; for (const swc::Bar& b : B) { lo = std::min(lo, b.l); hi = std::max(hi, b.h); }
       z.Y = [lo, hi](double px) { return 100.0 + (hi - px) / (hi - lo + 1e-9) * 2800.0; };
-      long lines = 0, bs = 0, rlys = 0, pbCob = 0, pbOnLvp = 0; bool ok = true;
+      long lines = 0, bs = 0, fs = 0, rlys = 0, pbCob = 0, pbOnLvp = 0; bool ok = true;
       for (const swc::Wave& w : V.W) { if (w.rly) ++rlys; if (w.pb && w.pbOf < 0) {} if (w.pb && w.lvp) ++pbOnLvp; }
       for (size_t k = 0; k < V.W.size(); ++k) if (V.W[k].cob) for (size_t j = k + 1; j < V.W.size() && j <= k + 6; ++j) if (V.W[j].pb && V.W[j].dir != V.W[k].dir) { ++pbCob; break; }
       const std::vector<swc::Prim> Z = swc::zigLayout(E, z, nullptr, &V);
       for (const swc::Prim& p : Z) { if (p.k == 2 && p.thin) { ++lines; if (p.col != swc::C_RLY || p.y0 != p.y1 || p.x1 <= p.x0) ok = false; }
-          if (p.k == 1 && p.s == "B") { ++bs; if (p.col != 0x00FFFFFF) ok = false; }
+          if (p.k == 1 && p.s == "B") { ++bs; if (p.col != 0x00FFFFFF || !p.plain) ok = false; }
+          if (p.k == 1 && p.s == "F") { ++fs; if (p.col != 0x00FFFFFF || !p.plain) ok = false; }
           if (p.k == 1 && p.s == "Pb") { for (const swc::Prim& q : Z) if (q.k == 1 && q.s == "Lvp" && std::abs(q.x0 - p.x0) < 30 && std::abs(q.y0 - p.y0) < 60) ok = false; } }
-      std::printf("Rly test lines: %ld lines, %ld B for %ld Rlys; Pb after a Cob %ld; Lvp+Pb pullbacks %ld (Lvp shown)\n", lines, bs, rlys, pbCob, pbOnLvp);
-      C(ok && lines > rlys / 2 && bs > rlys / 3 && bs <= rlys && pbCob > 0, "Rly test lines thin blue, B white once per Rly at most, Pb after Cobs, Lvp over Pb"); }
+      std::printf("Rly test lines: %ld lines, %ld B / %ld F for %ld Rlys; Pb after a Cob %ld; Lvp+Pb pullbacks %ld (Lvp shown)\n", lines, bs, fs, rlys, pbCob, pbOnLvp);
+      C(ok && lines > rlys / 2 && bs > rlys / 3 && bs <= rlys && fs > 0 && fs <= bs && pbCob > 0, "Rly test lines thin blue, B white once per Rly at most, Pb after Cobs, Lvp over Pb"); }
+    { // (1.8.0) the ratio: size / the mean of the last 20 same-way waves without those above 2.5x / below 0.2x their median
+      bool ok = true; long n = 0, trimmed = 0;
+      for (size_t k = 0; k < E.W.size(); ++k) { std::vector<double> v; for (size_t j = k; j-- > 0 && v.size() < 20;) if (E.W[j].dir == E.W[k].dir) v.push_back(E.W[j].size);
+          if (v.size() < 5) { continue; }
+          std::vector<double> o = v; std::sort(o.begin(), o.end()); const double md = o.size() % 2 ? o[o.size() / 2] : 0.5 * (o[o.size() / 2 - 1] + o[o.size() / 2]);
+          double s2 = 0, all = 0; int m = 0; for (double x : v) { all += x; if (x <= 2.5 * md && x >= 0.2 * md) { s2 += x; ++m; } } const double avg = m >= 5 ? s2 / m : all / v.size();
+          if (m < (int)v.size()) { ++trimmed; }
+          ++n; if (std::fabs(E.W[k].dr - E.W[k].size / avg) > 1e-9) ok = false; }
+      std::printf("ratio baseline: %ld waves, %ld with outliers dropped\n", n, trimmed);
+      C(ok && n > 3000 && trimmed > 0, "wave ratio = size / the 20-wave mean without outliers"); }
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     std::printf(fails ? "t_swc: %d FAILED (%d passed)\n" : "t_swc: all %d passed\n", fails ? fails : passes, passes);

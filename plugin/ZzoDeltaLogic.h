@@ -97,6 +97,8 @@ static const int CNT_CAP = 50;          // (Combo) count cap ("cap it at 50")
 static const double AB_HEAVY = 0.04;    // (Combo) Ab drawn only with >= 4% of the pivot bar's volume in its extreme 2 ticks
 static const double CNT_MIN_VOL = 2.0;  // (Combo) volume ratio, count and ratio label only on waves of 2.0x+ ("only on volume that is at least 2x")   // lsZzoVolume
 static const int HIST = 5, MIN_HIST = 3, MAX_BARS = 6000, TRIM = 1000;
+static const int BASE20_N = 20, BASE20_MIN = 5;   // (2026-12-02 09:27-09:30 CT, Rassul "use 20 instead like the price wave and remove outliers (typically caused by open and close times)", "build") Engine::base20 (lsZzoCombo's pane): the last 20 same-way waves, any session, outliers out, mean; lsCobSignal's locked ZZO count keeps the 5-wave same-session median
+static const double OUT_HI = 2.5, OUT_LO = 0.2;   // (2026-12-02) outliers dropped from the baseline: above 2.5x or below 0.2x the median of the window
 static const double AB_EFFORT = 1.9, AB_BACK = 0.75;   // (1.1.0) Ab? rule thresholds
 static const double CMX_VOL = 2.5, COB_VOL = 1.5, ST_VOL = 0.7, ST_BACK = 0.75;
 static const double SW_DELTA = 1.9, SW_VOL = 1.5, SW_SIZE = 1.5, SW_WEAK_VOL = 1.0;   // (1.3.0) CoB-after-sweep thresholds
@@ -119,6 +121,17 @@ struct Wave { int s = 0, e = 0, dir = 0; long long dlt = 0, seg = 0; bool hasR =
               int cnt = 0; bool cntCap = false; double xsh = -1; };   // (Combo 2.1.0) count = prior same-colour waves in a row with a smaller volume ratio (0 = the one before is >=; cntCap = >= CNT_CAP); xsh -1 = no footprint   // (1.3.0) size normal; sw = levels this wave swept; swLv = the sweep it answers; cobTag 1 CoB, 2 weak   // (1.1.0) cob = the AR tag; st = secondary test   // (1.2.0) wave volume / its normal, Cmx / CoB tags   // (1.1.0) pivot price / pivot-to-pivot size (ticks); ab 0 none, 1 rule A, 2 rule B
 struct Walk { int dirn = 0, ext = 0, start = 0; bool any = false; };   // any = a wave completed already
 
+// (2026-12-02) the baseline: the MEAN of the window after dropping outliers (above OUT_HI x / below OUT_LO x its median - the open / close
+// bursts and dead drifts); all of it when fewer than MIN_HIST stay
+inline bool trimmedMean(const std::vector<long long>& v, double& m) {
+    if (v.empty()) { return false; }
+    std::vector<long long> s = v; std::sort(s.begin(), s.end());
+    const double md = s.size() % 2 ? (double)s[s.size() / 2] : 0.5 * ((double)s[s.size() / 2 - 1] + (double)s[s.size() / 2]);
+    double sum = 0; int n = 0; for (long long x : v) if ((double)x <= OUT_HI * md && (double)x >= OUT_LO * md) { sum += (double)x; ++n; }
+    if (n < BASE20_MIN) { sum = 0; n = 0; for (long long x : v) { sum += (double)x; ++n; } }
+    m = n > 0 ? sum / n : 0;
+    return n > 0;
+}
 inline bool medianOf(std::vector<long long> v, double& m) {
     if (v.empty()) return false;
     std::sort(v.begin(), v.end()); const size_t n = v.size();
@@ -150,6 +163,7 @@ struct Engine {
     int openMin = 510, closeMin = 900, per = 180;
     // (1.3.1) this market's thresholds (setMarket: ZzoParams.h row, else the 1.3.0 numbers)
     double abEffort = AB_EFFORT, abBack = AB_BACK, cmxVol = CMX_VOL, swDelta = SW_DELTA, swVol = SW_VOL, swSize = SW_SIZE;
+    bool base20 = false;   // (2026-12-02) true = the 20-wave, any-session, outlier-trimmed mean baseline (lsZzoCombo's pane); false = the 5-wave same-session median (lsCobSignal's locked ZZO count, the research model)
     bool segFill = false;  // (Combo 3.3.2, Rassul 2026-11-29 17:48 CT "are you making iszzocombo updated live also ?" - the pane was blank for the first waves of every evening) true = a session part with fewer than MIN_HIST same-way waves of its own takes its normal from the most recent same-way waves of EARLIER parts of the same kind (overnight from earlier overnights, as RTH already does from earlier RTH); false = the 1.3.x rule (lsCobSignal, ZZO Delta / Volume, BookFlow: unchanged); kept by reset()
     int revBars = 1;       // (Combo 2.1.0) ZigZag reversal bars: 1 (beyond the previous bar; Delta / Volume) or COMBO_REV_BARS = 3 (Combo / ZigZag); kept by reset()
     bool showAb = false;   // (Combo) draw Ab on this market (ZzoParams.h; built-in: ES only)
@@ -236,6 +250,11 @@ struct Engine {
     // with fewer than MIN_HIST of its own fills in from the most recent same-way waves of earlier RTH segments
     template <class F> bool baseOf(int dir, long long seg, size_t nW, F f, double& med) const {
         std::vector<long long> v;
+        if (base20) {   // (2026-12-02, Rassul 09:27 CT "use 20 instead like the price wave and remove outliers") the last 20 waves of this direction,
+                        // any session (as Price Wave), outliers out (trimmedMean)
+            for (size_t k = nW; k-- > 0 && (int)v.size() < BASE20_N;) { const Wave& w = W[k]; if (w.dir == dir) v.push_back(f(w)); }
+            if ((int)v.size() < BASE20_MIN) return false;
+            return trimmedMean(v, med) && med > 0; }
         for (size_t k = nW; k-- > 0 && (int)v.size() < HIST;) { const Wave& w = W[k]; if (w.dir == dir && w.seg == seg) v.push_back(f(w)); }
         if ((int)v.size() < MIN_HIST && (kindOf(seg) == svl::RTH || segFill)) { const int kd = kindOf(seg);
             for (size_t k = nW; k-- > 0 && (int)v.size() < HIST;) { const Wave& w = W[k]; if (w.dir == dir && w.seg < seg && kindOf(w.seg) == kd) v.push_back(f(w)); } }
@@ -344,7 +363,7 @@ struct Engine {
         if (form) {
             std::vector<Bar> b2 = B; Bar f = *form; f.seg = segOf(f.t); b2.push_back(f);
             Walk z = Z; int s = 0, e = 0, d = 0; const int j = (int)b2.size() - 1;
-            Engine tmp; tmp.W = W; tmp.segFill = segFill;   // (3.3.2) the live waves use the same normal rule
+            Engine tmp; tmp.W = W; tmp.segFill = segFill; tmp.base20 = base20;   // (3.3.2) the live waves use the same normal rule
             if (step(b2, z, j, s, e, d, revBars)) { Wave w = tmp.make(b2, s, e, d, tmp.W.size(), true); out.push_back(w); tmp.W.push_back(w); }
             const int ls = z.any ? z.start + 1 : 0;
             liveTail(tmp, b2, ls, j, z, out);
