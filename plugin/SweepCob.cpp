@@ -38,6 +38,7 @@
 #include <algorithm>
 #include <chrono>
 #include <map>
+#include <set>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -68,6 +69,7 @@ struct SWState {
     bool haveForm = false; swc::Bar formBar;
     std::string lastStatus; long long statusMs = -100000; long long statusFails = 0;
     long long tuneMs = -100000; std::string tuneWhy = "not read yet"; bool tuneOn = false;   // (1.1.0) the nightly's tuned thresholds in force
+    std::set<long long> recHave; bool recLoaded = false; size_t recW = 0; std::string recPath;   // (1.6.0) the Cob record (keys = t)
     swc::Engine V; bool vOk = false; long long vMs = -100000; size_t vN = 0; double vH = 0, vL = 0, vC = 0;   // (1.3.0) the live view (swc::liveView), rebuilt in calc when the bars / the forming bar changed, at most every 250 ms
 };
 
@@ -96,6 +98,7 @@ public:
     void feed(SWState& S);
     void tuneRead(SWState& S);
     void status(SWState& S);
+    void record(SWState& S);
     void live(SWState& S);
     long long localSec(RTDATE d);
 };
@@ -127,7 +130,7 @@ bool SWC_CLASS::identify(SWState& S) {
     const long long tk = std::llround(tick * 1e9);
     if (!S.keyed || mkt != S.mkt || sym != S.sym || spb != S.spb || tk != S.tickKey) {
         S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true;
-        S.known = S.E.setMarket(mkt, tick, spb); S.raw.clear(); S.off = 0; S.haveForm = false; S.lastStatus.clear(); S.vOk = false;
+        S.known = S.E.setMarket(mkt, tick, spb); S.raw.clear(); S.off = 0; S.haveForm = false; S.lastStatus.clear(); S.vOk = false; S.recW = 0; S.recLoaded = false;
     }
     return true;
 }
@@ -194,6 +197,31 @@ void SWC_CLASS::status(SWState& S) {
 #endif
 }
 
+// (1.6.0) the Price Wave Cob record for the MQ Reader (swc::recLines): appended once per decided Cob, never rewritten; pane build only
+void SWC_CLASS::record(SWState& S) {
+#ifndef SWC_ZIG
+    if (S.E.W.size() == S.recW && S.recLoaded) return;
+    const std::string flex = swcFlex(); if (flex.empty() || S.mkt.empty() || S.spb <= 0) return;
+    const std::string dir = flex + SWC_SEP "SweepCob", path = dir + SWC_SEP + S.E.mkt + "-" + std::to_string(S.spb) + ".csv";
+    if (!S.recLoaded || path != S.recPath) { S.recHave.clear(); S.recPath = path;
+#if defined(_WIN32)
+        ::CreateDirectoryA(dir.c_str(), nullptr);
+#endif
+        std::ifstream f(path.c_str(), std::ios::binary); std::string l; int n = 0;
+        while (f && std::getline(f, l) && n < 200000) { ++n; if (l.rfind("COB,", 0) == 0) S.recHave.insert(std::strtoll(l.c_str() + 4, nullptr, 10)); }
+        S.recLoaded = true; }
+    std::string add; std::vector<long long> keys;
+    for (size_t k = S.recW < S.E.W.size() ? S.recW : 0; k < S.E.W.size(); ++k) { const swc::Wave& w = S.E.W[k]; if (!w.cob) continue;
+        const std::string t = swc::recLines(S.E, w); if (t.empty()) continue; const long long key = S.E.B[(size_t)w.conf].t;
+        if (S.recHave.count(key)) { continue; }
+        add += t; keys.push_back(key); }
+    if (!add.empty()) { std::ofstream f(path.c_str(), std::ios::binary | std::ios::app); if (f) { f << add; f.flush(); if (f.good()) S.recHave.insert(keys.begin(), keys.end()); else { ++S.statusFails; return; } } else { ++S.statusFails; return; } }
+    S.recW = S.E.W.size();
+#else
+    (void)S;
+#endif
+}
+
 // (1.3.0, Rassul 2026-12-02 05:22-05:26 CT "repaint as necessary like wave volume", "show the signals live and repaint them as needed") the
 // live view drawn by the pane and the ZigZag: a copy of the engine with the forming bar walked and the live tail split at its extreme
 void SWC_CLASS::live(SWState& S) {
@@ -211,6 +239,7 @@ void SWC_CLASS::pump() {
     feed(*S);
     try { live(*S); } catch (...) { S->vOk = false; }
     try { status(*S); } catch (...) { ++S->statusFails; }
+    try { record(*S); } catch (...) { ++S->statusFails; }
 }
 
 int SWC_CLASS::draw(void) {

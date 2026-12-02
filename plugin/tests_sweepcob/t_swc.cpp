@@ -186,6 +186,13 @@ int main() {
           if (f.col != swc::C_UP && f.col != swc::C_DN) ok = false; }
       std::printf("Cob badges: %ld Cobs, %ld drawn\n", cobs, boxes);
       C(ok && boxes > 0 && boxes * 10 >= cobs * 7, "Cob badge: the Price Wave Cob as a box in its colour on (nearly) every Cob"); }
+    { // (1.6.0) the Reader record: one COB + one ZZO line per Cob, in lsCobSignal's 13-field layout, t = the confirming bar
+      long n = 0; bool ok = true;
+      for (const swc::Wave& w : E.W) { if (!w.cob) continue; const std::string r = swc::recLines(E, w); ++n;
+          const size_t nl = r.find('\n'); const std::string a = r.substr(0, nl); int commas = 0; for (char ch : a) if (ch == ',') ++commas;
+          if (a.rfind("COB,", 0) != 0 || commas != 12 || a.find(",SHOW") == std::string::npos || r.find("\nZZO,") == std::string::npos) ok = false;
+          if (std::strtoll(a.c_str() + 4, nullptr, 10) != E.B[(size_t)w.conf].t) ok = false; }
+      C(ok && n > 0, "Reader record: COB / ZZO lines in lsCobSignal's layout for every Cob"); }
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     std::printf(fails ? "t_swc: %d FAILED (%d passed)\n" : "t_swc: all %d passed\n", fails ? fails : passes, passes);

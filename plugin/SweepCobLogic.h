@@ -447,6 +447,18 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
     return P;
 }
 
+// (1.6.0, Rassul 2026-12-02 08:08 CT "also want this to be consistent with the cob in the mq reader") the record the Reader reads instead of
+// lsCobSignal's: lsFlexLevels\SweepCob\<MKT>-<spb>.csv, one COB line per DECIDED Price Wave Cob in lsCobSignal's own layout (so the Reader's
+// parser is unchanged) - COB,t,BULL|BEAR,label,levels,dratio,ext,adr,leg start,leg end,R,V,SHOW - plus a ZZO line marking it OK.
+// t = the bar that confirmed the Cob's pivot (known then, never earlier); ext = the origin's swept extreme; adr / R / V not used (0).
+inline std::string recLines(const Engine& E, const Wave& w) {
+    if (!w.cob || w.conf < 0 || w.conf >= (int)E.B.size() || w.s < 0 || w.e < 0) return std::string();
+    const long long t = E.B[(size_t)w.conf].t; const char* side = w.dir > 0 ? "BULL" : "BEAR"; char b[400];
+    std::snprintf(b, sizeof b, "COB,%lld,%s,%s,%s,%.2f,%.10g,0,%lld,%lld,0,0,SHOW\nZZO,%lld,%s,0,OK,%lld\n", t, side, cobText(w).c_str(), w.lv.c_str(), w.dr, w.origin,
+                  E.B[(size_t)w.s].t, E.B[(size_t)w.e].t, t, side, t);
+    return b;
+}
+
 // (1.1.0) the nightly's tuned thresholds, LRA-SweepCobTune-<MKT>.csv:  VERSION,1 / MARKET,<MKT> / COB_DR,<x> / LVP_DR,<x> / ASOF,<date>
 // Strict: VERSION first, MARKET must match, both numbers full-token, finite and inside their bands - anything else = false and the
 // defaults stay (why says which line). All or nothing.
