@@ -46,7 +46,9 @@
 
 namespace nowl {
 
-static const char* const VERSION = "1.9.0";   // (1.9.0 = lsHodLod 2.57.0, Rassul 2026-11-26 19:09 CT "if pdl has stops show it like PDL stops but put stops dimmer smaller", 11-27 08:16 "go") a chip can carry a small dim tag after its name (Seg.tag, drawn at 8 pt)
+static const char* const VERSION = "1.9.1";   // (1.9.1 = lsHodLod 2.59.2, Rassul 2026-12-02 "The break to remove is the badge that is displayed in the price chart") no BREAK badge (NL_BREAK false); VOB / VOT, TESTING, WATCH, Next and Last Bk unchanged
+static const bool NL_BREAK = false;
+// was VERSION = "1.9.0";   // (1.9.0 = lsHodLod 2.57.0, Rassul 2026-11-26 19:09 CT "if pdl has stops show it like PDL stops but put stops dimmer smaller", 11-27 08:16 "go") a chip can carry a small dim tag after its name (Seg.tag, drawn at 8 pt)
 // was "1.8.0";   // (1.8.0 = lsHodLod 2.55.0, Rassul 16:08 CT) the gold "VOB(T) WATCH" word reads "Next"; the host centres the line on the HOD / LOD box
 // was "1.7.0";   // (1.7.0 = lsHodLod 2.47.0, Rassul 2026-11-26 02:30-02:32 CT "make the level line look better . make it look nice", "add it ... i'll go with your recommendation", mockup Level-Line-mockup.html option A) LEVEL CHIPS: the label "VOB(T) WATCH" in gold text (no block), each watched level its own chip - a low below price green (a VOB can form there), a high above red (a VOT) - "Bk / VOB(T)" dropped; the state words (TESTING / VOB / VOT / BREAK / WATCH BkTst Rev) stay filled badges with the level in a chip after them; NEXT / LAST BK as grey labels, the arrow green / red, the level white. Same rules and content
 // was "1.6.1";   // (1.6.1 = lsHodLod 2.46.1, Rassul 2026-11-25 16:46-17:00 CT "high volume rejection from an attempted break of a level", both sides (LevelMarks 1.25.0)) VOB(T) WATCH names the nearest untouched major levels above and below again, any kind (1.5.1's highs-above / lows-below filter is off: NL_SIDE_FILTER); TESTING reads "Bk / VOB(T)"
@@ -389,7 +391,7 @@ inline std::vector<Seg> segments(const Out& o, const Liq& lq = Liq()) {
         add(lvs.size() > 1 ? lvN + (r.bid ? " bids" : " offers") : std::string(r.bid ? "Bids" : "Offers"), 0, "", C_GREY, false, 4, 3); add(w, 0, "", c, true, 4, 3); };
     const Next dn = o.dn, up = o.up;
     const bool testing = o.tst.ok && o.tst.state == 2;
-    if (!testing && (o.bs.state == 1 || o.bs.state == 2)) {   // 0. BREAK / SWEEP of the closed candle (1.2.0: from its mark), red / green by side; then the next level that way only
+    if (!testing && ((o.bs.state == 1 && NL_BREAK) || o.bs.state == 2)) {   // (1.9.1) BREAK off: the line falls through to the Next levels   // 0. BREAK / SWEEP of the closed candle (1.2.0: from its mark), red / green by side; then the next level that way only
         badge(std::string(o.bs.state == 1 ? "BREAK" : o.bs.dir > 0 ? "VOB" : "VOT"),   /* (1.7.0) the word, then the level in a chip; (1.6.0) was "SWEEP: " */ 0, "", o.bs.dir < 0 ? C_RED : C_GREEN, 1);
         chip(o.bs.dir, o.bs.name, o.bs.dir < 0 ? 1 : -1, 1); named.push_back(o.bs.name); phrase({ o.bs.name });
         const Next& nx = o.bs.dir < 0 ? dn : up;
