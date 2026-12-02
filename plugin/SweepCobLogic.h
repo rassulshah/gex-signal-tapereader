@@ -36,7 +36,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.15.0";   // 1.15.0 (2026-12-02, Rassul 14:15 CT): host only - lsSweepCobZig shares its Rly / Cob list (LRA_RLC_) so lsRangeRead draws the thrust dot only after a same-side Rly / Cob
+static const char* const VERSION = "1.16.0";   // 1.16.0 (2026-12-02, Rassul 14:25 CT "so maybe it should only use distance"): the Pb on distance only (PB_VOL false) - ratio, size vs the Rly / Cob, retracement, first 4 pullbacks
+// was VERSION = "1.15.0";   // 1.15.0 (2026-12-02, Rassul 14:15 CT): host only - lsSweepCobZig shares its Rly / Cob list (LRA_RLC_) so lsRangeRead draws the thrust dot only after a same-side Rly / Cob
 // was VERSION = "1.14.0";   // 1.14.0 (2026-12-02, Rassul 14:08 CT "update to 4 pullbacks instead of 3"): Pb / Lvp from the first 4 pullbacks after a Rly / Cob (PB_MAX 4)
 // was VERSION = "1.13.0";   // 1.13.0 (2026-12-02, Rassul 13:45-14:03 CT "the rev should fit the conditions of the blue bar", "here should be a rev"): the Rev badge - the first blue-dot candle after a Pb / Lvp (markRev); the Reversal Read's and Cob signal's Rev badges come off the chart
 // was VERSION = "1.12.0";   // 1.12.0 (2026-12-02, Rassul 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp", "go"): host only - lsSweepCobZig shares its Pb / Lvp pivots (LRA_PBL_) for lsCobSignal's Rev; no rule changed here
@@ -260,7 +261,8 @@ inline std::string ratioText(double dr, bool sign, int dir) { char b[24]; std::s
 // equal to .6 and the distance and volume must be less than .68 of the Rly") one of the first PB_MAX (3) pullback waves after a Rly (as the
 // Lvp after a Cob; the look ends when a pullback trades past the Rly's origin) whose ratio <= PBR_DR (0.7, was 0.6) AND whose size AND volume are
 // both < PBR_X (0.68) of the Rly's AND whose extreme retraces at least PBR_RET (0.38) of the Rly, measured from the Rly's extreme (07:48 CT: the 5:03 PM 0.6 bounce on GC Dec 1). Volume of a wave = the bars after its start pivot through its end pivot.
-static const double PBR_DR = 0.7, PBR_X = 0.70, PBR_RET = 0.38;   // (08:15 CT "ok. use 70": size and volume < 0.70 of the Rly, was 0.68)   // (07:47 CT "update to .7 as the trhreshold instead of .6 and require at least a .38 retracement")
+static const double PBR_DR = 0.7, PBR_X = 0.70, PBR_RET = 0.38;
+static const bool PB_VOL = false;   // (1.16.0, Rassul 2026-12-02 14:25 CT "so maybe it should only use distance right ? this would cover the case of effort") a Pb is judged on distance only - its volume against the Rly / Cob is not a condition (true brings the 0.70 volume test back)   // (08:15 CT "ok. use 70": size and volume < 0.70 of the Rly, was 0.68)   // (07:47 CT "update to .7 as the trhreshold instead of .6 and require at least a .38 retracement")
 inline double waveVol(const Engine& E, const Wave& w) { double v = 0; for (int i = w.s + 1; i <= w.e && i < (int)E.B.size(); ++i) v += E.B[(size_t)i].v; return v; }
 inline void markPb(Engine& T) {
     for (size_t k = 0; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;   // (1.7.0, 08:30 CT "apply pb for cob also but show lvp first") a Cob's pullbacks too
@@ -272,7 +274,7 @@ inline void markPb(Engine& T) {
             const double px = p.dir < 0 ? T.B[(size_t)p.e].l : T.B[(size_t)p.e].h;
             if (r.dir > 0 ? px < r.origin : px > r.origin) break;
             if (p.dr > 0 && std::atof(ratioText(p.dr, false, 1).c_str()) <= PBR_DR + 1e-9 &&   // the ratio as the ZigZag prints it (-0.6 counts)
-                p.size < PBR_X * r.size && ret(p) >= PBR_RET - 1e-9 && (rv <= 0 || waveVol(T, p) < PBR_X * rv)) p.pb = true; } }
+                p.size < PBR_X * r.size && ret(p) >= PBR_RET - 1e-9 && (!PB_VOL || rv <= 0 || waveVol(T, p) < PBR_X * rv)) p.pb = true; } }   // (1.16.0) distance only
 }
 
 // (1.13.0, Rassul 2026-12-02 13:45-14:03 CT "the rev should fit the conditions of the blue bar", "here should be a rev") THE REV: after a Pb or

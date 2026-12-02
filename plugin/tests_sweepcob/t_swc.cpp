@@ -164,7 +164,7 @@ int main() {
               int n = 0; for (size_t q = j + 1; q <= k; ++q) if (V.W[q].dir != r.dir) ++n; if (n > swc::PB_MAX) break;   // (1.14.0) the first PB_MAX (4)
               const double rx = r.dir > 0 ? V.B[(size_t)r.e].h : V.B[(size_t)r.e].l, px2 = p.dir < 0 ? V.B[(size_t)p.e].l : V.B[(size_t)p.e].h;
               const double ret = (r.dir > 0 ? rx - px2 : px2 - rx) / r.size;
-              if (ret >= 0.38 - 1e-9 && p.size < 0.70 * r.size && swc::waveVol(V, p) < 0.70 * swc::waveVol(V, r) && std::atof(swc::ratioText(p.dr, false, 1).c_str()) <= 0.7 + 1e-9) found = true; }
+              if (ret >= 0.38 - 1e-9 && p.size < 0.70 * r.size && (!swc::PB_VOL || swc::waveVol(V, p) < 0.70 * swc::waveVol(V, r)) && std::atof(swc::ratioText(p.dr, false, 1).c_str()) <= 0.7 + 1e-9) found = true; }
           if (!found) ok = false; }
       swc::View z; z.l = 0; z.t = 0; z.r = 30000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1; z.first = z.last - 400;
       z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; const int f = z.first; z.X = [f](int k) { return 10.0 + (k - f) * 9.0; };
