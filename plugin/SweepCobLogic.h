@@ -36,7 +36,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.9.0";   // 1.9.0 (2026-12-02, Rassul 11:57-12:20 CT, "ok.. build"): the Cob box on the price chart (CobBoxLogic.h, drawn by lsSweepCobZig); no wave rule changed
+static const char* const VERSION = "1.10.0";   // 1.10.0 (2026-12-02, Rassul 12:27-12:39 CT "why isn't this a cob", "ok do it"): a wave that starts in RTH is at the extreme when its origin is at the RTH low / high (was the whole 5 PM session, so the overnight low blocked RTH Cobs)
+// was VERSION = "1.9.0";   // 1.9.0 (2026-12-02, Rassul 11:57-12:20 CT, "ok.. build"): the Cob box on the price chart (CobBoxLogic.h, drawn by lsSweepCobZig); no wave rule changed
 // was VERSION = "1.8.0";   // 1.8.0 (2026-12-02, Rassul 09:33 CT "make the B on the break candles unbold add a F for the followthough candle": B plain, + F; 09:27-09:30 CT "use 20 instead like the price wave and remove outliers (typically caused by open and close times)", "build"): the wave ratio = size / the mean of the last 20 same-way waves without outliers (above 2.5x / below 0.2x their median) - the same rule as Wave Volume (ZzoDeltaLogic)
 // was VERSION = "1.7.0";   // 1.7.0 (2026-12-02, Rassul 08:18-08:34 CT "build"): the Rly test line (thin blue, the pivot the Rly broke, to its first test / the next Rly / the Rly origin breaking; a dot at a test), the white B in the breakout candle (closes through that level, range > the candle before), both sides; Pb after a Cob too, the Lvp shown instead when a pullback is both
 // was VERSION = "1.6.0";   // 1.6.0 (2026-12-02, Rassul 08:08 CT "update the cob badge so its consistent with the Cob that i display on the Price Wave ... go"): the ZigZag draws the Price Wave Cob as a badge ("Cob S1", the Cob's colour, nearest the ratio); lsCobSignal no longer draws its Cob / Lvp labels
@@ -74,10 +75,11 @@ struct Engine {
     double cobDr = COB_DR, lvpDr = LVP_DR; bool scan = false;   // (1.1.0) kept across reset(): the host / the scanner set them
     struct Look { int cob = -1, n = 0; }; std::vector<Look> looks;
     struct Ext { int hiI = -1, loI = -1; }; std::map<long, Ext> X;   // (1.0.3) a session's high bar / low bar so far (the first bar at that price)
+    std::map<long, Ext> XR;   // (1.10.0) the same, RTH bars only: a wave starting in RTH is judged against the RTH high / low
     long long offExt_ = 0;   // sweeps of 1.8x+ that were not at the session extreme (not a Cob)
     long long cobs_ = 0, lvps_ = 0, fails_ = 0;
 
-    void reset() { B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = 0; }
+    void reset() { B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = 0; }
     bool setMarket(const std::string& root, double tk, int spb) {
         reset(); mkt = cobs::mktKey(root); tick = tk > 0 ? tk : 0.25; perSec = spb > 0 ? spb : 180;
         return svl::rthOf(mkt.c_str(), openMin, closeMin);
@@ -118,7 +120,11 @@ struct Engine {
     }
     bool atExtreme(const Wave& w) const {   // (1.0.3) the origin is at the session's low (high) bar: its low under that bar's high
         if (w.conf < 0 || w.conf >= (int)cls.size() || cls[(size_t)w.conf].kind == svl::NONE) return false;
-        const std::map<long, Ext>::const_iterator it = X.find(cls[(size_t)w.conf].sess); if (it == X.end()) return false;
+        // (1.10.0, Rassul 2026-12-02 12:27-12:39 CT "why isn't this a cob", "the cob was during the rth session right ?", "ok do it") an origin in
+        // RTH is at the extreme when it is at the RTH low (high) - his "from at / near the RTH low or high"; overnight keeps the whole session's
+        const bool rth = w.s >= 0 && w.s < (int)cls.size() && cls[(size_t)w.s].kind == svl::RTH && cls[(size_t)w.s].sess == cls[(size_t)w.conf].sess;
+        const std::map<long, Ext>& XX = rth ? XR : X;
+        const std::map<long, Ext>::const_iterator it = XX.find(cls[(size_t)w.conf].sess); if (it == XX.end()) return false;
         if (w.dir > 0) return it->second.loI >= 0 && B[(size_t)w.s].l < B[(size_t)it->second.loI].h;
         return it->second.hiI >= 0 && B[(size_t)w.s].h > B[(size_t)it->second.hiI].l;
     }
@@ -167,7 +173,11 @@ struct Engine {
         if (c.kind != svl::NONE) { Ext& x = X[c.sess];
             if (x.hiI < 0 || b.h > B[(size_t)x.hiI].h) x.hiI = j;
             if (x.loI < 0 || b.l < B[(size_t)x.loI].l) x.loI = j;
-            while (X.size() > 40) X.erase(X.begin()); }
+            while (X.size() > 40) X.erase(X.begin());
+            if (c.kind == svl::RTH) { Ext& r = XR[c.sess];
+                if (r.hiI < 0 || b.h > B[(size_t)r.hiI].h) r.hiI = j;
+                if (r.loI < 0 || b.l < B[(size_t)r.loI].l) r.loI = j;
+                while (XR.size() > 40) XR.erase(XR.begin()); } }
         if (j == 0) return;
         if (j == 1) { d = B[1].h >= B[0].h ? 1 : -1; ext = 0; start = 0; }
         if (d > 0) {

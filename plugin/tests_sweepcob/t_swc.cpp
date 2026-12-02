@@ -35,7 +35,8 @@ int main() {
           if (w.cob) { ++cob; if (!(w.dr >= swc::COB_DR - 1e-9) || w.lv.empty()) ++bad;
               { // (1.0.3) at the extreme AS OF the confirming bar, recomputed from the bars: the session's low (high) bar so far
                 const long ss = E.cls[(size_t)w.conf].sess; int li = -1, hi2 = -1;
-                for (int q = w.conf; q >= 0 && E.cls[(size_t)q].sess == ss && E.cls[(size_t)q].kind != svl::NONE; --q) { if (li < 0 || E.B[(size_t)q].l <= E.B[(size_t)li].l) li = q; if (hi2 < 0 || E.B[(size_t)q].h >= E.B[(size_t)hi2].h) hi2 = q; }
+                const bool rthO = E.cls[(size_t)w.s].kind == svl::RTH && E.cls[(size_t)w.s].sess == ss;   // (1.10.0) an RTH origin: the RTH bars only
+                for (int q = w.conf; q >= 0 && E.cls[(size_t)q].sess == ss && E.cls[(size_t)q].kind != svl::NONE; --q) { if (rthO && E.cls[(size_t)q].kind != svl::RTH) continue; if (li < 0 || E.B[(size_t)q].l <= E.B[(size_t)li].l) li = q; if (hi2 < 0 || E.B[(size_t)q].h >= E.B[(size_t)hi2].h) hi2 = q; }
                 if (li < 0 || !(w.dir > 0 ? E.B[(size_t)w.s].l < E.B[(size_t)li].h : E.B[(size_t)w.s].h > E.B[(size_t)hi2].l)) ++bad; } if (w.lv.find("S1") != std::string::npos || w.lv.find("R1") != std::string::npos || w.lv.find("S2") != std::string::npos || w.lv.find("R2") != std::string::npos) ++s12; else ++key; }
           if (w.lvp) { ++lvp; if (!(w.dr > 0 && w.dr <= swc::LVP_DR + 1e-9) || w.pbOf < 0 || w.fail) ++bad;
               else { const swc::Wave& c = E.W[(size_t)w.pbOf]; const double px = w.dir < 0 ? E.B[(size_t)w.e].l : E.B[(size_t)w.e].h; if (!c.cob || c.dir == w.dir || (c.dir > 0 ? px < c.origin : px > c.origin) || (int)k <= w.pbOf) ++bad; } }
