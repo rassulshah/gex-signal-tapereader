@@ -44,11 +44,11 @@ int main(int argc, char** argv) {
       std::printf("[4] the RS line\n");
       auto r = cbx::rsLine(Ls, T(0, 11, 48));
       C(r.size() == 7 && r[0].pre == "6E" && r[1].pre == "HG" && r[2].pre == "GC", "most bullish left (6E), most bearish right of those with data (GC)");
-      C(r[0].post == "1.18x*" && r[0].bg == cbx::UP_FAINT && r[0].dir == 1, "6E: a slight lean, faintest green, two decimals, * (bars stopped 9:33)");
-      C(r[1].post == "1.3x" && r[1].bg == cbx::DN3[0] && r[2].post == "1.4x" && r[2].bg == cbx::DN3[0], "HG 1.3x / GC 1.4x dark red");
+      C(r[0].post == "1.18x*" && r[0].bg == cbx::RS_UP[0] && r[0].dir == 1, "6E: a slight lean, faintest green, two decimals, * (bars stopped 9:33)");
+      C(r[1].post == "1.3x" && r[1].bg == cbx::RS_DN[1] && r[2].post == "1.4x" && r[2].bg == cbx::RS_DN[1], "HG 1.3x / GC 1.4x dark red");
       C(r[3].none && r[6].none && r[3].post == "-", "markets with no line: - last");
       cbx::Line z; z.mkt = "NG"; z.sess = T(0, 8, 0); z.now = T(0, 11, 48); z.up = 300; z.dn = 100; std::vector<cbx::Line> Z{ z };
-      auto rz = cbx::rsLine(Z, T(0, 11, 48)); C(rz[0].pre == "NG" && rz[0].post == "3.0x" && rz[0].bg == cbx::UP3[2] && rz[0].fg == cbx::C_BLACK, "3.0x bright green, black text");
+      auto rz = cbx::rsLine(Z, T(0, 11, 48)); C(rz[0].pre == "NG" && rz[0].post == "3.0x" && rz[0].bg == cbx::RS_UP[3] && rz[0].fg == cbx::C_BLACK, "3.0x bright green, black text");
       z.sess = T(-1, 8, 0); Z[0] = z; rz = cbx::rsLine(Z, T(0, 11, 48)); C(rz.back().none || rz[0].none, "yesterday's line = -");
       std::printf("[5] the shared value\n");
       cbx::Line back; C(cbx::decode("HG", cbx::encode(5000, b), 6000, back) && back.cobs.size() == 3 && back.cobs[2].lv == "ONH" && back.sess == b.sess && std::fabs(back.up - 264) < 0.1, "round trip");

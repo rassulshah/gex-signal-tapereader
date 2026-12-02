@@ -161,7 +161,7 @@ int main() {
       const swc::Engine V = swc::liveView(E, nullptr); long pbs = 0; bool ok = true;
       for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& p = V.W[k]; if (!p.pb) continue; ++pbs; bool found = false;
           for (size_t j = k; j-- > 0 && !found;) { const swc::Wave& r = V.W[j]; if ((!r.rly && !r.cob) || r.dir == p.dir) continue;
-              int n = 0; for (size_t q = j + 1; q <= k; ++q) if (V.W[q].dir != r.dir) ++n; if (n > 3) break;
+              int n = 0; for (size_t q = j + 1; q <= k; ++q) if (V.W[q].dir != r.dir) ++n; if (n > swc::PB_MAX) break;   // (1.14.0) the first PB_MAX (4)
               const double rx = r.dir > 0 ? V.B[(size_t)r.e].h : V.B[(size_t)r.e].l, px2 = p.dir < 0 ? V.B[(size_t)p.e].l : V.B[(size_t)p.e].h;
               const double ret = (r.dir > 0 ? rx - px2 : px2 - rx) / r.size;
               if (ret >= 0.38 - 1e-9 && p.size < 0.70 * r.size && swc::waveVol(V, p) < 0.70 * swc::waveVol(V, r) && std::atof(swc::ratioText(p.dr, false, 1).c_str()) <= 0.7 + 1e-9) found = true; }

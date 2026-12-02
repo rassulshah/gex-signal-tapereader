@@ -28,7 +28,7 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-02 14:09 CT): the RS shades readable, 4 steps (RS_UP / RS_DN)
 static const long long PRIOR_S = 2 * 3600;      // the Cobs in the 2 hours before the session ...
 static const long long PRIOR_SHOW_S = 2 * 3600; // ... shown for the first 2 hours of it
 static const long long STALE_S = 15 * 60;       // a market whose newest bar is this much older than the clock = "*"
@@ -38,7 +38,10 @@ static const char* const ORDER[7] = { "ES", "NQ", "CL", "GC", "HG", "NG", "EU" }
 
 // colours (0x00RRGGBB as the other headers)
 static const unsigned UP3[3] = { 0x0014532D, 0x0015803D, 0x0022C55E }, DN3[3] = { 0x007F1D1D, 0x00B91C1C, 0x00EF4444 };
-static const unsigned UP_FAINT = 0x000C2A17, DN_FAINT = 0x002E1010;
+static const unsigned UP_FAINT = 0x000C2A17, DN_FAINT = 0x002E1010;   // (was the RS faint shade, too dark to read - 1.1.0)
+// (1.1.0, Rassul 2026-12-02 14:09 CT "the RS line isnt colored by intensity of green and red , it should be") the RS shades, 4 steps that read on the
+// black chart: under 1.2x, 1.2-1.5x, 1.5-2x, 2x+
+static const unsigned RS_UP[4] = { 0x00166534, 0x0015803D, 0x0016A34A, 0x0022C55E }, RS_DN[4] = { 0x00991B1B, 0x00B91C1C, 0x00DC2626, 0x00EF4444 };
 static const unsigned C_BG = 0x00111111, C_EDGE = 0x00555555, C_DIM = 0x006B7280, C_TXT = 0x00E5E7EB, C_TXT2 = 0x00D1D5DB, C_BLACK = 0x00000000, C_WHITE = 0x00FFFFFF;
 
 // each market's RTH open (minutes after midnight CT); the session switches at 5 PM CT
@@ -112,13 +115,13 @@ inline RsChip rsChip(const std::string& mkt, const Line* L, long long clock) {
     if (!L || L->sess != sessionStart(mkt, clock) || !(L->up + L->dn > 0)) { c.pre = m; c.post = "-"; c.fg = C_DIM; c.none = true; c.score = -1e9; return c; }
     const bool old = clock - L->now > STALE_S;
     if (!(L->up > 0) || !(L->dn > 0)) {   // one side only so far
-        const int s = L->up > 0 ? 1 : -1; c.score = s * 9.0; c.fill = true; c.bg = s > 0 ? UP3[2] : DN3[2]; c.fg = C_BLACK;
+        const int s = L->up > 0 ? 1 : -1; c.score = s * 9.0; c.fill = true; c.bg = s > 0 ? RS_UP[3] : RS_DN[3]; c.fg = C_BLACK;
         c.pre = m; c.dir = s; c.post = std::string("all") + (old ? "*" : ""); return c; }
     const double Lg = std::log(L->up / L->dn), r = std::exp(std::fabs(Lg)); c.score = Lg; char b[24];
     if (r < 1.005) { c.pre = m; c.post = std::string("1.0x") + (old ? "*" : ""); c.fg = C_TXT; return c; }
     const bool up = Lg > 0;
-    if (r < 1.2) { std::snprintf(b, sizeof b, "%.2fx", r); c.fill = true; c.bg = up ? UP_FAINT : DN_FAINT; c.fg = C_TXT2; }
-    else { std::snprintf(b, sizeof b, "%.1fx", r); const int lvl = r < 1.5 ? 0 : r < 2.0 ? 1 : 2; c.fill = true; c.bg = up ? UP3[lvl] : DN3[lvl]; c.fg = lvl == 2 ? C_BLACK : C_WHITE; }
+    if (r < 1.2) { std::snprintf(b, sizeof b, "%.2fx", r); c.fill = true; c.bg = up ? RS_UP[0] : RS_DN[0]; c.fg = C_WHITE; }
+    else { std::snprintf(b, sizeof b, "%.1fx", r); const int lvl = r < 1.5 ? 1 : r < 2.0 ? 2 : 3; c.fill = true; c.bg = up ? RS_UP[lvl] : RS_DN[lvl]; c.fg = lvl == 3 ? C_BLACK : C_WHITE; }
     c.pre = m; c.dir = up ? 1 : -1; c.post = std::string(b) + (old ? "*" : ""); return c;
 }
 inline std::vector<RsChip> rsLine(const std::vector<Line>& lines, long long clock) {
