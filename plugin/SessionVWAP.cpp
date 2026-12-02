@@ -116,8 +116,9 @@ inline bool clipLeft(int& x1, int& y1, int& x2, int& y2, int keepX)
 #include <new>
 #include <atomic>
 
+static const bool SV_BAND15 = true; static const float SV_BAND15_X = 1.5f;   // (1.11.0) the 1.5 SD bands
 static const bool SV_SHOW_BADGES = false;   // (1.4.1) Rassul 18:07: VWAP odds off the chart for now
-static const char* SV_VERSION = "1.10.0";       // (1.10.0, 2026-11-16 Rassul 10:00 CT "only have the vwap (magenta) and no options") only the session VWAP, magenta; no settings window (NO_UI)   // was "1.9.0";        // (1.9.0, 2026-11-10 Rassul 09:10 CT) session VWAP (magenta) + +-1 / +-2 SD bands (dark grey) by default; overnight / prior RTH / pivot VWAP never drawn
+static const char* SV_VERSION = "1.11.0";       // (1.11.0, 2026-12-01 Rassul 19:53 CT "add a 1.5 deviation upper and lower band to the session vwap indicator", 19:55 "there should be 1 above and one below vwap", 19:56 "make them gray"; mockup vwap-15sd.html v2) + ONE band above and ONE below the session VWAP at 1.5 SD (the same SD as the 1 / 2 SD arrays), dark grey 1 px, RTH and overnight with their VWAP line; the 1 / 2 SD bands stay undrawn   // was "1.10.0";       // (1.10.0, 2026-11-16 Rassul 10:00 CT "only have the vwap (magenta) and no options") only the session VWAP, magenta; no settings window (NO_UI)   // was "1.9.0";        // (1.9.0, 2026-11-10 Rassul 09:10 CT) session VWAP (magenta) + +-1 / +-2 SD bands (dark grey) by default; overnight / prior RTH / pivot VWAP never drawn
 // was "1.8.7";        // (1.8.7, 2026-10-29 Rassul approved 10:23 CT) the pivot VWAP anchors = IRT's ZigZag rule (PivotVwapLogic 1.1.0 = lsWavePOC's: a strict new extreme moves the pivot, a bar beyond the previous 3 bars' opposite extreme reverses); no settings change   // was 1.8.6: (1.8.6, 2026-10-29) pivot VWAP on by default, yellow, no bands (parameter version 12)
 // was 1.8.5:        // (1.8.5, 2026-10-28) every line / band / label stops at the Key Levels column's right edge (lsDealerProfile, pane LEFT edge; ColumnBoard cb::leftKeep, as BigBidAsk / DeltaProfile / LiquidityProfile / HodLod); the HOD/LOD table keep-out (1.6.3) unchanged; no settings change
 // was 1.8.4:        // (1.8.4, 2026-10-28 16:26 CT Rassul "the chart is extremely messy" + remove the Pivot VWAP line) defaults: NO line drawn (pivot VWAP off too); parameter version 11 resets every older saved set (incl. 1.8.3 version 10) to them once; the window shows all unticked; he can tick any line back
@@ -741,6 +742,25 @@ void SessionVWAP::drawLines(long n, const svs::Style& st, int per, int openMin, 
             seg(p0, p1);                                                  // (1.8.5) right of the Key Levels column; (1.6.3) cut at the HOD/LOD table
         }
     }
+    // (1.11.0, Rassul 2026-12-01 19:53-19:56 CT) the 1.5 SD bands: VWAP +- 1.5 x (the +1 SD line - VWAP), from the same arrays, with each
+    // VWAP line that is drawn (RTH: fOut1 / fOut2, overnight: fOut6 / fOut7); dark grey (svs::D_P1), 1 px
+    if (SV_BAND15) {
+        setPen((COLOR)svs::D_P1, 1, P_SOLID);
+        const int pairs[2][3] = { { 0, 1, 0 }, { 5, 6, 5 } };            // vwap array, +1 SD array, the pen index that says whether that VWAP is drawn
+        for (const auto& pr : pairs) {
+            if (!svs::penFor(st, pr[2]).show) continue;
+            RTARRAY& vw = *O[pr[0]]; RTARRAY& p1 = *O[pr[1]];
+            for (int side = -1; side <= 1; side += 2)
+                for (int i = a + 1; i <= b; i++) {
+                    const float w0 = vw[i - 1], w1 = vw[i], s0 = p1[i - 1], s1 = p1[i];
+                    if (!(w0 > 0) || !(w1 > 0) || !(s0 > 0) || !(s1 > 0) || !std::isfinite(w0) || !std::isfinite(w1) || !std::isfinite(s0) || !std::isfinite(s1)) continue;
+                    const float y0 = w0 + (float)side * SV_BAND15_X * (s0 - w0), y1 = w1 + (float)side * SV_BAND15_X * (s1 - w1);
+                    if (!(y0 > 0) || !(y1 > 0)) continue;
+                    PNT q0; q0.set(i - 1, y0, kBarCenter); PNT q1; q1.set(i, y1, kBarCenter);
+                    seg(q0, q1);
+                }
+        }
+    }
     // (1.8.0) THE 3-BAR PIVOT VWAP, RTH only, natively from the chart's bars: each RTH session that reaches the visible bars is computed
     // from its own first RTH bar (PivotVwapLogic.h); a segment joins two bars of the same session ((1.8.3) across anchor changes too); green / red by
     // that bar's close vs the line. (1.8.1) Its own box, colours and width: independent of the VWAP line (Rassul 22:44 "your settings
@@ -1032,7 +1052,7 @@ extern "C" cppExtension *CreateExtension(void)
     SessionVWAP *p = new SessionVWAP();
     p->setArrayCount(11);
     p->setFlags(POST_DRAWING | OVERLAY | INSTRUMENT_SCALE | NO_UI);   // (1.10.0) no options
-    p->setDescription("LRA Session VWAP v1.10.0: the session VWAP as one magenta line (RTH in the day session, the overnight VWAP overnight). No settings.");
-    p->setVersion("1.10.0");   // = SV_VERSION (gex-build reads this literal; test_sessionvwap_settings checks they match)
+    p->setDescription("LRA Session VWAP v1.11.0: the session VWAP as one magenta line (RTH in the day session, the overnight VWAP overnight) with one dark grey band above and one below at 1.5 standard deviations. No settings.");
+    p->setVersion("1.11.0");   // = SV_VERSION (gex-build reads this literal; test_sessionvwap_settings checks they match)
     return p;
 }
