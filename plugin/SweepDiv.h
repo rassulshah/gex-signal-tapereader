@@ -40,7 +40,8 @@
 #include "SessionVWAPLogic.h"   // (1.2.0) the session VWAP, the same arithmetic as lsSessionVWAP
 
 namespace swd {
-static const char* const VERSION = "1.2.0";   // (1.2.0, Rassul 2026-12-01 21:18 CT "the green divergence will only show if the high of the sweep is above session vwap and vice versa") VWAP filter: a bullish sweep candle's HIGH above the session VWAP (a bearish one's LOW below it), the same session VWAP as lsSessionVWAP (SessionVWAPLogic.h: RTH in the day session, the overnight VWAP overnight, frozen RTH after the close)
+static const char* const VERSION = "1.3.0";   // (1.3.0, Rassul 2026-12-01 21:35 CT "lets also require the reclaim to be above the vwap for exhaustion (green bullish) and vice versa") the reclaim candle must also CLOSE above the session VWAP (bullish) / below it (bearish); a close back across the swing on the wrong side of the VWAP is no reclaim - the window keeps looking
+// was VERSION "1.2.0";   // (1.2.0, Rassul 2026-12-01 21:18 CT "the green divergence will only show if the high of the sweep is above session vwap and vice versa") VWAP filter: a bullish sweep candle's HIGH above the session VWAP (a bearish one's LOW below it), the same session VWAP as lsSessionVWAP (SessionVWAPLogic.h: RTH in the day session, the overnight VWAP overnight, frozen RTH after the close)
 // was VERSION "1.1.0";   // (1.1.0, Rassul 2026-12-01 20:05 CT "im not using the trend right now .. it should show the diversion once the close reclaims the level, which the green bar did") no trend filter (USE_TREND false); a red close under the swing before the reclaim no longer cancels it - the reclaim (a green close back above within 3) decides
 static const unsigned C_BLUE = 0x003D8BFF, C_GREEN = 0x0026C35A, C_RED = 0x00E04848;   // IRT COLOR = 0x00RRGGBB
 enum Kind { MFI = 0, MOM = 1 };
@@ -143,7 +144,8 @@ inline Result run(const std::vector<Bar>& B, int kind, int per = 0, int openMin 
                 for (int j = i; j < n && j <= i + RECLAIM; ++j) {
                     if (!holds(j)) break;                                     // (1.1.0) an attacker close beyond no longer ends it
                     const bool back = dir > 0 ? (B[j].c > px && B[j].c > B[j].o) : (B[j].c < px && B[j].c < B[j].o);
-                    if (back) { rec = j; break; }
+                    const bool vwOk = !USE_VWAP || (VW[j] > 0 && (dir > 0 ? B[j].c > VW[j] : B[j].c < VW[j]));   // (1.3.0) the reclaim closes on the right side of the session VWAP
+                    if (back && vwOk) { rec = j; break; }
                     if (j == n - 1 && j < i + RECLAIM) open = true;           // the window is still open on the last closed candle
                 }
                 if (rec >= 0) { Div d; d.tRef = B[iRef].t; d.tRec = B[rec].t; d.dir = dir; R.decided.push_back(d); break; }
