@@ -64,7 +64,7 @@ int main() {
       swc::Wave c; c.s = 20; c.e = 24; c.conf = 26; c.dir = 1; G.done(c);
       C(G.W.back().cob && G.W.back().lv == "S1" && std::fabs(G.W.back().dr - 2.25) < 1e-9, "a 2.25x up wave from under S1 that closes back over it = Cob S1");
       G.B[27].l = 98.4; G.B[27].h = 99; swc::Wave p1; p1.s = 24; p1.e = 27; p1.conf = 29; p1.dir = -1; G.done(p1);   // 1.1 = 0.55x, holds 95
-      C(G.W.back().lvp && G.W.back().pbOf == (int)G.W.size() - 2 && !G.W.back().fail, "a 0.55x pullback that holds the origin = Lvp");
+      C(!G.W.back().lvp && G.W.back().pbOf == (int)G.W.size() - 2 && !G.W.back().fail, "(1.18.0) a 0.55x pullback that holds the origin: no Lvp any more (Pb only)");
       G.B[30].h = 100; swc::Wave u2; u2.s = 27; u2.e = 30; u2.conf = 31; u2.dir = 1; G.done(u2);
       C(!G.W.back().cob && !G.W.back().lvp, "the next up wave: no tag");
       G.B[33].l = 94.75; G.B[33].h = 96; swc::Wave p2; p2.s = 30; p2.e = 33; p2.conf = 35; p2.dir = -1; G.done(p2);
@@ -142,7 +142,7 @@ int main() {
           for (size_t q = 0; q < Z.size(); ++q) if (Z[q].k == 0) { bool isL = false; for (const swc::Prim& t : Z) if (t.k == 1 && t.s == "Lvp" && t.x0 >= Z[q].x0 && t.x1 <= Z[q].x1 && t.y0 == Z[q].y0) isL = true; if (!isL) continue; ++box;   // (1.6.0) Lvp boxes only (Cob boxes too now) if (Z[q].col != swc::C_UP && Z[q].col != swc::C_DN) ok = false;
               bool txt = false; for (const swc::Prim& t : Z) if (t.k == 1 && t.s == "Lvp" && t.x0 >= Z[q].x0 && t.x1 <= Z[q].x1 && t.y0 == Z[q].y0) txt = true; if (!txt) ok = false; } }
       std::printf("Lvp badges: %ld Lvps in view, %ld boxes\n", lv, box);
-      C(ok && box > 0 && box <= lv && box * 10 >= lv * 8, "Lvp badge: a box in the Cob's colour with its text, on (nearly) every Lvp"); }
+      C(ok && box == 0 && lv == 0, "(1.18.0) no Lvp badge drawn"); }
     { // (1.4.0) Rly: every marked wave meets all 5 rules, both sides appear, and the blue text is drawn
       const swc::Engine V = swc::liveView(E, nullptr); const std::vector<int> hd = swc::hourDir(V); long up = 0, dn = 0; bool ok = true;
       for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& w = V.W[k]; if (!w.rly) continue; (w.dir > 0 ? up : dn)++;

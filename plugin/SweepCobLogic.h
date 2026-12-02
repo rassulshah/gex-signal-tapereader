@@ -36,7 +36,9 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.17.0";   // 1.17.0 (2026-12-02, Rassul 14:32 CT): a Pb needs the printed ratio 0.6 or less (PBR_DR, was 0.7)
+static const char* const VERSION = "1.18.0";   // 1.18.0 (2026-12-02, Rassul 14:36-14:40 CT "im thinking of only have pb", "go"): no Lvp - LVP_ON false; a Cob's pullbacks are judged by the Pb rule like a Rly's (printed ratio 0.6 or less, origin held, first 4, size under 0.70, retrace 0.38+); the pane's grey line now at the Pb ratio 0.6
+static const bool LVP_ON = false;
+// was VERSION = "1.17.0";   // 1.17.0 (2026-12-02, Rassul 14:32 CT): a Pb needs the printed ratio 0.6 or less (PBR_DR, was 0.7)
 // was VERSION = "1.16.0";   // 1.16.0 (2026-12-02, Rassul 14:25 CT "so maybe it should only use distance"): the Pb on distance only (PB_VOL false) - ratio, size vs the Rly / Cob, retracement, first 4 pullbacks
 // was VERSION = "1.15.0";   // 1.15.0 (2026-12-02, Rassul 14:15 CT): host only - lsSweepCobZig shares its Rly / Cob list (LRA_RLC_) so lsRangeRead draws the thrust dot only after a same-side Rly / Cob
 // was VERSION = "1.14.0";   // 1.14.0 (2026-12-02, Rassul 14:08 CT "update to 4 pullbacks instead of 3"): Pb / Lvp from the first 4 pullbacks after a Rly / Cob (PB_MAX 4)
@@ -158,7 +160,7 @@ struct Engine {
             const bool broke = cw.dir > 0 ? px < cw.origin : px > cw.origin;
             if (broke) { if (!w.fail) { w.fail = true; ++fails_; } looks.erase(looks.begin() + (long)q); continue; }
             if (w.pbOf < 0) w.pbOf = k.cob;
-            if (!w.lvp && w.dr > 0 && w.dr <= lvpDr + 1e-9) { w.lvp = true; ++lvps_; }
+            if (LVP_ON && !w.lvp && w.dr > 0 && w.dr <= lvpDr + 1e-9) { w.lvp = true; ++lvps_; }
             if (++k.n >= PB_MAX) { looks.erase(looks.begin() + (long)q); continue; }
             ++q;
         }
@@ -429,7 +431,7 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* f
             if (x1 >= x0) { Prim p; p.k = 0; p.x0 = x0; p.x1 = x1; p.y0 = yOf(lw.dr); p.y1 = bot; const bool big = lw.dr >= E.cobDr - 1e-9;
                 p.col = lw.dir > 0 ? (big ? C_UP_MID : C_UP_DIM) : (big ? C_DN_MID : C_DN_DIM); P.push_back(p); lvX = (x0 + x1) / 2; lvY = p.y0; } } }
     { Prim a; a.k = 2; a.x0 = v.l; a.x1 = right - 1; a.y0 = a.y1 = yOf(E.cobDr); a.col = C_TXT; P.push_back(a);
-      Prim c; c.k = 2; c.x0 = v.l; c.x1 = right - 1; c.y0 = c.y1 = yOf(E.lvpDr); c.col = C_GREY; P.push_back(c); }
+      Prim c; c.k = 2; c.x0 = v.l; c.x1 = right - 1; c.y0 = c.y1 = yOf(LVP_ON ? E.lvpDr : PBR_DR); c.col = C_GREY; P.push_back(c); }
     // tags first (Cob, Lvp, Fail), then the ratios of the waves that matter
     for (const Blk& k : blk) { const Wave& w = *k.w; const int xc = (k.x0 + k.x1) / 2;
         if (w.cob) text(xc, k.y - 2 * v.textH - 1, cobText(w), w.dir > 0 ? C_UP : C_DN, true);

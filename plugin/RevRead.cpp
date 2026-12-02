@@ -115,13 +115,15 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.66.0"   // (0.66.0, Rassul 2026-12-02 13:45-14:03 CT "here should be a rev"): lsRevReadMarks draws no Rev badge (RM_REV) - the Rev is lsSweepCobZig's now (after a Pb / Lvp, a blue-dot candle); still decided and written
+#define RVS_VERSION "0.67.0"   // (0.67.0, Rassul 2026-12-02 14:37-14:40 CT "didn't i ask you to get rid of the BK", "go"): lsRevReadMarks draws no Bk badge (RM_BK) - still decided and written
+// was #define RVS_VERSION "0.66.0"   // (0.66.0, Rassul 2026-12-02 13:45-14:03 CT "here should be a rev"): lsRevReadMarks draws no Rev badge (RM_REV) - the Rev is lsSweepCobZig's now (after a Pb / Lvp, a blue-dot candle); still decided and written
 // was #define RVS_VERSION "0.65.3"   // (0.65.3, Rassul 2026-12-02 08:08 CT "also get rid of the BI badge"): lsRevReadMarks draws no BI (still decided and written)
 // was #define RVS_VERSION "0.65.2"   // (0.65.2, Rassul 2026-12-02 07:53 CT "coordinate all the badges so they dont conflict"): lsRevReadMarks also keeps its tags clear of lsSweepCobZig's labels and Lvp / Pb / Rly badges as drawn (SignalBoard 'S'), and draws no Tst, FT or I badge (07:58-08:00 CT "remove the Tst badge so it doesn't conflict with the pb", "remove the FT also", "remove I also"); all still decided and written; only the first Bk of each ZigZag wave is drawn (08:00 CT "keep only one BK per wave")
 // was #define RVS_VERSION "0.65.1"   // (0.65.1, Rassul 2026-12-02 05:49 CT "it can be 2. or 3."): ThrustDot 1.1.0 - the cyan thrust dot needs Thrust >= 1.20 OR PIC >= 1.20 (was both)
 // was #define RVS_VERSION "0.65.0"   // (0.65.0, Rassul 2026-12-02 05:22-05:29 CT "show the signals live and repaint them as needed"): the sequence letters (A / E, sr / r / u ...) of the FORMING candle are drawn live in the Signals strip (judged as if it closed now; repaints; never recorded) and its A / E go to RevRead\\sqmlive-<MKT>-<spb>.txt for lsRevReadMarks
 // was #define RVS_VERSION "0.64.0"   // (0.64.0, Rassul 2026-12-01 21:35-21:37 CT "require the reclaim to be above the vwap for exhaustion (green bullish) and vice versa", "yes, for the E exhaution"): SeqMarks 1.8.0 - the E only when its reclaim candle closes above the session VWAP (bullish) / below it (bearish); the session VWAP = lsSessionVWAP's (SessionVWAPLogic.h)
 static const bool SQ_LIVE = true;
+static const bool RM_BK = false;    // (0.67.0) no Bk badge on the candles (14:40 CT "go")
 static const bool RM_REV = false;   // (0.66.0) no Rev badge (14:03 CT): the Price Wave Rev (lsSweepCobZig) is the one Rev on the chart
 static const bool RM_FT = false;    // (0.65.2) nor the FT (07:59 CT "remove the FT also"); both still decided and written
 static const bool RM_I = false;     // (0.65.2) nor the I (08:00 CT "remove I also")
@@ -194,7 +196,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.66.0");
+    p->setVersion("0.67.0");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
@@ -1763,7 +1765,7 @@ public:
                         W.push_back(wt); WM.push_back(&s.liveM); l1.push_back("Cx?"); l2.push_back(std::string()); l3.push_back(std::string()); } }
                 if (it == s.iMarks.end()) continue;
                 for (const wyi::M& m : it->second) {
-                    if (m.code == 'S' || m.code == 'A' || m.code == 'D' || (m.code == 'T' && !RM_TST) || (m.code == 'R' && !RM_REV) || (m.code == 'F' && !RM_FT) || (m.code == 'I' && !RM_I) || (m.code == 'N' && !RM_BI)) continue;   /* (0.65.2, Rassul 2026-12-02 07:58 CT "to make things easier remove the Tst badge so it doesn't conflict with the pb") the Tst is still decided and written, not drawn */   /* (0.44.0) D = the thrust dot, drawn below as a dot */   // (0.43.0, Rassul 2026-11-27 09:50 CT "consolidate AR and Vob (t) into a new BI") VOB / VOT and AR are still written (the nightly scores them) but no longer drawn - the BI replaces them
+                    if (m.code == 'S' || m.code == 'A' || m.code == 'D' || (m.code == 'T' && !RM_TST) || (m.code == 'B' && !RM_BK) || (m.code == 'R' && !RM_REV) || (m.code == 'F' && !RM_FT) || (m.code == 'I' && !RM_I) || (m.code == 'N' && !RM_BI)) continue;   /* (0.65.2, Rassul 2026-12-02 07:58 CT "to make things easier remove the Tst badge so it doesn't conflict with the pb") the Tst is still decided and written, not drawn */   /* (0.44.0) D = the thrust dot, drawn below as a dot */   // (0.43.0, Rassul 2026-11-27 09:50 CT "consolidate AR and Vob (t) into a new BI") VOB / VOT and AR are still written (the nightly scores them) but no longer drawn - the BI replaces them
                     const wyi::TurnAbs* tz = nullptr; if (m.code == 'Q') { const auto tq = s.tabs.find((long long)times[i]); if (tq != s.tabs.end() && tq->second.dir == m.dir) tz = &tq->second; }   // (0.27.0)
                     const std::string a1 = m.code == 'Q' ? wyi::absLine1(tz) : m.code == 'S' ? std::string(m.dir > 0 ? "VOB" : "VOT") /* (0.36.0) was "Sw" */ : std::string(wyi::textOf(m.code)), a2 = m.lv, a3 = m.code == 'C' ? std::string() : m.code == 'Q' ? wyi::absLine3(tz) : m.st;   /* (0.27.0) Abs: "Abs" / "Abs/Ex?", position, P */ setFont(f1); int w = (int)getTextWidth(a1.c_str(), -1); if (!a2.empty()) { setFont(f2); w = std::max(w, (int)getTextWidth(a2.c_str(), -1)); }
                     if (!a3.empty()) { setFont(f2); w = std::max(w, (int)getTextWidth(a3.c_str(), -1)); }   // (0.19.2) the strength: a 3rd line, same font as the level

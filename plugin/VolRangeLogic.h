@@ -27,7 +27,9 @@
 
 namespace vrr {
 
-static const char* const VERSION = "1.20.0";   // (1.20.0, Rassul 2026-12-02 14:15 CT) the thrust dot only after a same-side Price Wave Rly / Cob that still holds; bearish = red (dotAfterRly)
+static const char* const VERSION = "1.21.0";   // (1.21.0, Rassul 2026-12-02 14:37-14:40 CT "get rid of the BK", "go"): a Bk bar is drawn as a plain bar - no Bk letter, no colour, no 10+ number (SHOW_BK); still decided and counted
+static const bool SHOW_BK = false;
+// was static const char* const VERSION = "1.20.0";   // (1.20.0, Rassul 2026-12-02 14:15 CT) the thrust dot only after a same-side Price Wave Rly / Cob that still holds; bearish = red (dotAfterRly)
 // was VERSION = "1.19.0";   // (1.19.0, Rassul 2026-11-27 12:38-12:44 CT) the cyan thrust dot (the price chart's "TD" lines) in the middle of its Range bar
 // was static const char* const VERSION = "1.18.1";   // (1.18.1, Rassul 2026-11-27 11:49 CT "the box should always be on the right") scrolled back: the read sits right of the last VISIBLE candle (host); no room there: the small box at the pane's right edge (was the left edge)
 // was static const char* const VERSION = "1.18.0";   // (1.18.0, Rassul 2026-11-27 11:03-11:11 CT, Thrust-mockup.html, "build") + Thrust / PIC on the Range read, VolTH / Change on the Volume read (14 candles), gold, above BRMax / BVMax
@@ -403,7 +405,7 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         const bool g = i < n ? E.G[(size_t)i] != 0 : (form->c >= form->o);
         const int y = v.b - std::max(1, (int)std::lround(val / mx * (v.b - top)));
         unsigned col = g ? C_UP : C_DN;
-        Mk mk; if (E.hlOn) { if (i < n) mk = E.markOf(i); col = mk.code ? (g ? C_UP : C_DN) : C_GREY; }   // (1.3.0) grey unless a marked bar; (1.3.3) a marked bar takes its CANDLE's colour (green up, red down), not the mark's direction
+        Mk mk; if (E.hlOn) { if (i < n) mk = E.markOf(i); if (!SHOW_BK && mk.code == MK_BK) mk = Mk(); col = mk.code ? (g ? C_UP : C_DN) : C_GREY; }   // (1.3.0) grey unless a marked bar; (1.3.3) a marked bar takes its CANDLE's colour (green up, red down), not the mark's direction
         Prim f; f.fill = true; f.x0 = x0; f.x1 = x1; f.y0 = y; f.y1 = v.b; f.col = col; P.push_back(f);
         if (E.mode == RANGE && i < n && E.tdAt(i) && (!v.rlcGate || dotAfterRly(E.T[(size_t)i], E.tdAt(i), v.rlc))) { const int rr = std::max(2, std::min(4, hw + 1)), xm = (int)std::lround(x), ym = (y + v.b) / 2;
             if (E.tdAt(i) < 0) { Prim w; w.fill = true; w.oval = true; w.x0 = xm - rr - 1; w.x1 = xm + rr + 1; w.y0 = ym - rr - 1; w.y1 = ym + rr + 1; w.col = 0x00FFFFFF; P.push_back(w); }   // (1.20.0) a white ring: the red dot reads on a red bar   // (1.19.0, Rassul 12:39 CT "put the cyan dot in the range bar") the thrust dot in the middle of the bar
