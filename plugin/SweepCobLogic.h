@@ -36,7 +36,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-02, Rassul 05:22-05:29 CT "price wave needs to be mor dynamic like wave volume and repaint as necessary like wave volume. same goes for the zigzag", "show the signals live and repaint them as needed"): liveView() - the forming bar is walked as if closed and the live tail is split at its extreme (as Wave Volume / ZzoDeltaLogic LIVE_SPLIT does): the wave to the extreme is judged as if complete (ratio, Cob, Lvp, Fail) and the bars after it are shown at once as the provisional opposite wave with its own ratio and Lvp / Cob test. Everything provisional is drawn (ZigZag legs dashed) and repaints; the decided waves, the status file and the nightly records are unchanged. The ZigZag carries an "Lvp" badge (05:40 CT "i also want a badge for lvp") - a box in the Cob's colour beyond the pullback pivot's ratio
+static const char* const VERSION = "1.4.0";   // 1.4.0 (2026-12-02, Rassul 07:33 CT "create a Rly signal based on HHRly signal", 07:36 "the htf is the 60 min and its direction"): the blue Rly on the ZigZag - rlyOf() / hourDir(), live, repaints; mirror for a down 60-min direction
+// was VERSION = "1.3.0";   // 1.3.0 (2026-12-02, Rassul 05:22-05:29 CT "price wave needs to be mor dynamic like wave volume and repaint as necessary like wave volume. same goes for the zigzag", "show the signals live and repaint them as needed"): liveView() - the forming bar is walked as if closed and the live tail is split at its extreme (as Wave Volume / ZzoDeltaLogic LIVE_SPLIT does): the wave to the extreme is judged as if complete (ratio, Cob, Lvp, Fail) and the bars after it are shown at once as the provisional opposite wave with its own ratio and Lvp / Cob test. Everything provisional is drawn (ZigZag legs dashed) and repaints; the decided waves, the status file and the nightly records are unchanged. The ZigZag carries an "Lvp" badge (05:40 CT "i also want a badge for lvp") - a box in the Cob's colour beyond the pullback pivot's ratio
 // was VERSION = "1.2.1";   // 1.2.1 (2026-11-30, Rassul 08:20 CT "go"): WaveStory.h 1.1.0 - the Shortening line measures progress high to high (low to low) and carries the effort of the last push; "near" tighter; "Broke above / below"
 // was VERSION = "1.2.0";   // 1.2.0 (2026-11-30, Rassul 06:24-07:32 CT "add both reads to the right", "a Trend line which measures supply and demand waves", "a break line", "key price levels as context", "i will call these two indicators price wave and wave volume", "ok build"): the pane is titled Price Wave; right of the last candle a Trend line and one event line (WaveStory.h 1.0.0) - facts only, live. No change to the waves, the Cob or the Lvp.
 // was VERSION = "1.1.1";   // 1.1.1 (2026-11-29, Rassul 20:29 CT on the 6E 8:03 PM low "what about moderate local at 7:51" / "i'll go with your recomendation"): scan only - every wave also says whether its origin swept a LOCAL swing (an earlier same-side ZigZag pivot, unbroken, at most 30 bars before the origin, the pivot bar closed back through it) so the nightly can score Cobs from local sweeps before any is drawn; nothing changes on the chart   // 1.1.0 (2026-11-29, Rassul 18:48-18:50 CT "do you review the stop run and other indicator every night for refinement" / "i'll go with your recommendation"): the two thresholds are engine values (cobDr, lvpDr; his 1.8 / 0.7 are the defaults) so the nightly lra.sweepcob_score can deploy a per-market value that its judge passed (LRA-SweepCobTune-<MKT>.csv, tune() below: strict, inside fixed bands, all or nothing); scan = true (the nightly's scanner only) also records every wave's swept levels and its at-extreme flag; no rule change   // 1.0.5 (Rassul 17:47 CT screenshot "the sweep cob needs to be updated live"): the wave in progress is drawn too - its block from the last pivot to the newest bar with its ratio so far (it grows with the forming bar; no Cob / Lvp tag until the wave completes), and the ZigZag's dashed live leg carries the same ratio. 1.0.4 (Rassul 17:15 CT "why dont other bars have the ratio ?"): every wave's block carries its ratio (the Cob / Lvp / Fail / 1.8+ ones are placed first; one that would sit on another label is still left out). 1.0.3 (Rassul 16:34 CT "the origin of the cob low, its low should be below the high of the lod bar"): a bullish Cob's origin low must be below the HIGH of the bar that holds the session's low so far (session = from 5:00 PM CT, as of the wave's confirming bar); a bearish Cob's origin high above the LOW of the session-high bar. 1.0.2 (16:32-16:33 CT "why do you have +2 or + 3 or +4 ?", his pick "1"): the tag names the first swept level only ("Cob S1"); the full list stays in the status file. 1.0.1 (Rassul 2026-11-29 16:31 CT "remove x"): the pane's ratios read 2.4, not 2.4x (as on his ZigZag)
@@ -52,6 +53,7 @@ struct Wave {
     double size = 0, dr = 0, origin = 0;      // dr 0 = no average yet
     bool cob = false, lvp = false, fail = false; int pbOf = -1;   // pbOf = the Cob wave this one is a pullback of
     bool live = false;                         // (1.3.0) provisional: only in a liveView() copy, repaints
+    bool rly = false;                          // (1.4.0) Rly: a clean higher high (lower low) rally wave with the 60-min direction - see rlyOf()
     std::string lv;                            // the swept levels ("S1/LonLO")
     bool sl = false;                           // (1.1.1, scan only) the origin swept a local swing and the pivot bar closed back through it
     std::string sw; bool ext = false;          // (1.1.0, scan only) every wave: the levels it swept and whether its origin is at the session extreme
@@ -182,6 +184,48 @@ inline Live liveWave(const Engine& E, const Bar* form) {
     return L;
 }
 
+// (1.4.0, Rassul 2026-12-02 07:33 CT "create a Rly signal based on HHRly signal", 07:35 "go show mockup") his RTL HHRly made native,
+// on the same 3-bar ZigZag. A finished UP wave w (pivot high at w.e, confirmed at w.conf) is a Rly when ALL of:
+//   1. the 60-minute direction is up at the confirming bar (hourDir, = his CI_HTFRotation = 1)
+//   2. the pivot bar's LOW is above the previous up-pivot bar's HIGH (a clean higher high)
+//   3. the pivot high is the highest high of the 20 bars ending at the confirming bar (MAX(HI,20))
+//   4. the wave (pivot high - the down-pivot low it started from) >= RLY_TR_X (3) x the 10-bar average true range at the confirming bar
+//   5. the wave > the average of the previous 20 waves of both sides (his ZZO distance / avgdistance > 1)
+// Mirror for a DOWN wave (60-min direction down, pivot HIGH below the previous down-pivot LOW, lowest low of 20, same size tests).
+static const bool RLY_ON = true;   // false = no Rly marks
+static const double RLY_TR_X = 3.0; static const int RLY_TR_N = 10, RLY_HI_N = 20, RLY_AVG_N = 20;
+// (1.4.0, Rassul 07:36 CT "the htf is the 60 min and its direction") the 60-minute direction per bar: 60-min bars built from the chart's bars
+// (hour buckets by bar START), walked with the same swing rule as cobs::Htf (an up swing turns down on a 60-min LOW below the previous
+// 60-min bar's low, and back up on a HIGH above its high), the forming 60-min bar included - as his CI_HTFRotation's mixed-periodicity read
+inline std::vector<int> hourDir(const Engine& E) {
+    std::vector<int> out(E.B.size(), 0); std::vector<cobs::HBar> H; int d = 0, ext = 0; std::vector<std::pair<int, int> > piv;
+    const int per = E.perSec > 0 ? E.perSec : 180;
+    for (size_t i = 0; i < E.B.size(); ++i) { const Bar& b = E.B[i]; const long long k = cobs::floorDiv(b.t - per, 3600);
+        if (H.empty() || k != H.back().k) { if (!H.empty()) cobs::Htf::step(H, (int)H.size() - 1, d, ext, piv);
+            cobs::HBar n; n.k = k; n.h = b.h; n.l = b.l; n.c = b.c; H.push_back(n); }
+        else { cobs::HBar& n = H.back(); n.h = std::max(n.h, b.h); n.l = std::min(n.l, b.l); n.c = b.c; }
+        int d2 = d, e2 = ext; std::vector<std::pair<int, int> > x; cobs::Htf::step(H, (int)H.size() - 1, d2, e2, x); out[i] = d2; }
+    return out;
+}
+inline bool rlyOf(const Engine& E, size_t k, const std::vector<int>& hd) {
+    if (k < 2 || k >= E.W.size()) { return false; }
+    const Wave& w = E.W[k]; const Wave& q = E.W[k - 2];
+    const int n = (int)E.B.size(), c = w.conf; if (q.dir != w.dir || c < RLY_HI_N || c >= n || w.e < 1 || q.e < 0) return false;
+    const Bar& P = E.B[(size_t)w.e]; const Bar& Q = E.B[(size_t)q.e];
+    if (c >= (int)hd.size() || hd[(size_t)c] != w.dir) return false;                                           // 1 (the 60-min direction)
+    if (w.dir > 0 ? !(P.l > Q.h) : !(P.h < Q.l)) return false;                                                    // 2
+    for (int i = c - RLY_HI_N + 1; i <= c; ++i) if (w.dir > 0 ? E.B[(size_t)i].h > P.h : E.B[(size_t)i].l < P.l) return false;   // 3
+    double tr = 0; for (int i = c - RLY_TR_N + 1; i <= c; ++i) { const Bar& b = E.B[(size_t)i]; const double pc = E.B[(size_t)i - 1].c;
+        tr += std::max(b.h, pc) - std::min(b.l, pc); } tr /= RLY_TR_N;
+    const double size = w.dir > 0 ? P.h - E.B[(size_t)w.s].l : E.B[(size_t)w.s].h - P.l;
+    if (!(tr > 0) || size < RLY_TR_X * tr) return false;                                                          // 4
+    // 5 (07:37 CT "something is not right": his HHRly marked the 0.9 / 0.7 / 0.7 waves on GC) his ZZO distance / avgdistance = the wave
+    //   over the average of the previous RLY_AVG_N waves of BOTH sides (not the same-side ratio the ZigZag prints)
+    double sum = 0; int m = 0; for (size_t j = k; j-- > 0 && m < RLY_AVG_N;) { const Wave& u = E.W[j];
+        const double z = u.dir > 0 ? E.B[(size_t)u.e].h - E.B[(size_t)u.s].l : E.B[(size_t)u.s].h - E.B[(size_t)u.e].l; if (z > 0) { sum += z; ++m; } }
+    return m >= 5 && size > sum / m;
+}
+
 // (1.3.0) the LIVE view the pane and the ZigZag draw: a copy of the engine with the forming bar walked as if closed, then the live tail
 // split at its extreme - the wave to the extreme judged as if complete, the bars after it as the provisional opposite wave (its extreme
 // = the most extreme bar since). Every wave the copy adds is live (repaints on the next tick); E itself (decided, recorded) is untouched.
@@ -198,6 +242,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
             if (sz > 0) { Wave b; b.s = x; b.e = e2; b.conf = n - 1; b.dir = -d; T.done(b); } }
     }
     for (size_t k = nW; k < T.W.size(); ++k) T.W[k].live = true;
+    if (RLY_ON) { const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd); }   // (1.4.0) the Rly mark (live waves too: repaints)
     T.d = 0;   // every wave is in W now: no separate live leg / block
     return T;
 }
@@ -205,6 +250,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
 // ---- drawing: SDK-free primitives ------------------------------------------------------------------------------------------------------------
 struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; };   // k 0 fill, 1 text (bold 10), 2 line
 struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW; int textH = 14; int lastX = 100000; };
+static const unsigned C_RLY = 0x003B82F6;   // (1.4.0) the Rly blue (as his HHRly mark)
 static const unsigned C_UP = 0x0022C55E, C_UP_MID = 0x0015803D, C_UP_DIM = 0x0014532D, C_DN = 0x00EF4444, C_DN_MID = 0x00B91C1C, C_DN_DIM = 0x007F1D1D,
                       C_TXT = 0x00E5E7EB, C_GREY = 0x006B7280, C_HEAD = 0x009A9A9A;
 
@@ -348,6 +394,12 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             Prim g; g.k = 1; g.s = b; g.col = 0x00FFFFFF; g.x0 = f.x0 + 3; g.x1 = f.x1 - 3; g.y0 = f.y0; g.y1 = f.y1;
             bool cl2 = f.y0 < v.t || f.y1 > v.b || f.x0 < v.l || f.x1 > v.r; for (const Prim& q : tx) if (hits(f, q)) cl2 = true;
             if (!cl2) { badges.push_back(f); tx.push_back(g); } }
+        if (w.rly) {   // (1.4.0, Rassul 07:33-07:37 CT) the blue "Rly" (his HHRly made native) one row beyond the ratio, beyond an Lvp badge if both
+            Prim r; r.k = 1; r.s = "Rly"; r.col = C_RLY; const int rw = v.textW(r.s); r.x0 = p.x1 - rw / 2; r.x1 = r.x0 + rw;
+            const int step = v.textH + 1 + (w.lvp ? v.textH + 3 : 0);
+            r.y0 = w.dir > 0 ? t.y0 - step : t.y1 + 1 + (w.lvp ? v.textH + 3 : 0); r.y1 = r.y0 + v.textH;
+            bool cl3 = r.y0 < v.t || r.y1 > v.b || r.x0 < v.l || r.x1 > v.r; for (const Prim& q : tx) if (hits(r, q)) cl3 = true;
+            if (!cl3) tx.push_back(r); }
     }
     if (E.d != 0 && E.start >= 0 && E.start < (int)E.B.size()) {   // the live leg
         int e = E.ext; double epx = px(e, E.d > 0); int ei = e;

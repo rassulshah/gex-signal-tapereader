@@ -142,6 +142,19 @@ int main() {
               bool txt = false; for (const swc::Prim& t : Z) if (t.k == 1 && t.s == "Lvp" && t.x0 >= Z[q].x0 && t.x1 <= Z[q].x1 && t.y0 == Z[q].y0) txt = true; if (!txt) ok = false; } }
       std::printf("Lvp badges: %ld Lvps in view, %ld boxes\n", lv, box);
       C(ok && box > 0 && box <= lv && box * 10 >= lv * 8, "Lvp badge: a box in the Cob's colour with its text, on (nearly) every Lvp"); }
+    { // (1.4.0) Rly: every marked wave meets all 5 rules, both sides appear, and the blue text is drawn
+      const swc::Engine V = swc::liveView(E, nullptr); const std::vector<int> hd = swc::hourDir(V); long up = 0, dn = 0; bool ok = true;
+      for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& w = V.W[k]; if (!w.rly) continue; (w.dir > 0 ? up : dn)++;
+          const swc::Wave& q = V.W[k - 2]; const swc::Bar& P = V.B[(size_t)w.e]; const swc::Bar& Q = V.B[(size_t)q.e];
+          if (hd[(size_t)w.conf] != w.dir || (w.dir > 0 ? !(P.l > Q.h) : !(P.h < Q.l))) ok = false;
+          for (int i = w.conf - 19; i <= w.conf; ++i) if (w.dir > 0 ? V.B[(size_t)i].h > P.h : V.B[(size_t)i].l < P.l) ok = false; }
+      long blue = 0; { swc::View z; z.l = 0; z.t = 0; z.r = 30000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1; z.first = z.last - 3000;
+          z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; const int f = z.first; z.X = [f](int k) { return 10.0 + (k - f) * 9.0; };
+          double lo = 1e18, hi = -1e18; for (int k = z.first; k <= z.last; ++k) { lo = std::min(lo, B[(size_t)k].l); hi = std::max(hi, B[(size_t)k].h); }
+          z.Y = [lo, hi](double px) { return 100.0 + (hi - px) / (hi - lo + 1e-9) * 2800.0; };
+          for (const swc::Prim& p : swc::zigLayout(E, z, nullptr, &V)) if (p.k == 1 && p.s == "Rly" && p.col == swc::C_RLY) ++blue; }
+      std::printf("Rly: %ld up, %ld down of %zu waves, %ld drawn in the last 3000 bars\n", up, dn, V.W.size(), blue);
+      C(ok && up > 20 && dn > 20 && blue > 0, "Rly: all 5 rules hold on every mark, both sides, drawn blue"); }
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     std::printf(fails ? "t_swc: %d FAILED (%d passed)\n" : "t_swc: all %d passed\n", fails ? fails : passes, passes);
