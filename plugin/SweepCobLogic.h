@@ -36,7 +36,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.10.0";   // 1.10.0 (2026-12-02, Rassul 12:27-12:39 CT "why isn't this a cob", "ok do it"): a wave that starts in RTH is at the extreme when its origin is at the RTH low / high (was the whole 5 PM session, so the overnight low blocked RTH Cobs)
+static const char* const VERSION = "1.11.0";   // 1.11.0 (2026-12-02, Rassul 12:47-12:48 CT "so this is all becasue the outliers were dropped", "then maybe we should keep the outliers", "currently the distance ratio keeps them"): the 20-wave average keeps every wave again (DROP_OUT false) - dropping >2.5x the median threw out the morning's real RTH waves
+// was VERSION = "1.10.0";   // 1.10.0 (2026-12-02, Rassul 12:27-12:39 CT "why isn't this a cob", "ok do it"): a wave that starts in RTH is at the extreme when its origin is at the RTH low / high (was the whole 5 PM session, so the overnight low blocked RTH Cobs)
 // was VERSION = "1.9.0";   // 1.9.0 (2026-12-02, Rassul 11:57-12:20 CT, "ok.. build"): the Cob box on the price chart (CobBoxLogic.h, drawn by lsSweepCobZig); no wave rule changed
 // was VERSION = "1.8.0";   // 1.8.0 (2026-12-02, Rassul 09:33 CT "make the B on the break candles unbold add a F for the followthough candle": B plain, + F; 09:27-09:30 CT "use 20 instead like the price wave and remove outliers (typically caused by open and close times)", "build"): the wave ratio = size / the mean of the last 20 same-way waves without outliers (above 2.5x / below 0.2x their median) - the same rule as Wave Volume (ZzoDeltaLogic)
 // was VERSION = "1.7.0";   // 1.7.0 (2026-12-02, Rassul 08:18-08:34 CT "build"): the Rly test line (thin blue, the pivot the Rly broke, to its first test / the next Rly / the Rly origin breaking; a dot at a test), the white B in the breakout candle (closes through that level, range > the candle before), both sides; Pb after a Cob too, the Lvp shown instead when a pullback is both
@@ -51,6 +52,7 @@ static const double COB_DR = 1.8, LVP_DR = 0.7;   // his numbers = the defaults
 static const double COB_DR_MIN = 1.5, COB_DR_MAX = 2.5, LVP_DR_MIN = 0.5, LVP_DR_MAX = 0.9;   // (1.1.0) the bands a tuned value must be inside
 static const int REV_BARS = 3, AVG_N = 20, AVG_MIN = 5, PB_MAX = 3;
 static const double OUT_HI = 2.5, OUT_LO = 0.2;   // (1.8.0) outliers out of the 20-wave average (the same rule as Wave Volume)
+static const bool DROP_OUT = false;   // (1.11.0, Rassul 2026-12-02 12:48 CT "then maybe we should keep the outliers", "currently the distance ratio keeps them") the plain mean of the 20 waves again, as his Distance_Ratio
 static const int LOCAL_BARS = 30;   // (1.1.1) a local swing at most this many bars before the origin (= PressRead.h localRun)
 static const int MAX_BARS = 6000, KEEP_BARS = 5000;   // the host feeds at most KEEP_BARS; at MAX_BARS it replays the newest KEEP_BARS
 
@@ -89,7 +91,7 @@ struct Engine {
         std::vector<double> v; for (size_t k = upto; k-- > 0 && (int)v.size() < AVG_N;) if (W[k].dir == dir) v.push_back(W[k].size);
         if ((int)v.size() < AVG_MIN) return 0;
         std::vector<double> o = v; std::sort(o.begin(), o.end()); const double md = o.size() % 2 ? o[o.size() / 2] : 0.5 * (o[o.size() / 2 - 1] + o[o.size() / 2]);
-        double s = 0; int n = 0; for (double x : v) if (x <= OUT_HI * md && x >= OUT_LO * md) { s += x; ++n; }
+        double s = 0; int n = 0; for (double x : v) if (!DROP_OUT || (x <= OUT_HI * md && x >= OUT_LO * md)) { s += x; ++n; }
         if (n < AVG_MIN) { s = 0; n = 0; for (double x : v) { s += x; ++n; } }
         return n > 0 && s > 0 ? s / n : 0;
     }

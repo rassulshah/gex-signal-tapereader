@@ -215,11 +215,11 @@ int main() {
       for (size_t k = 0; k < E.W.size(); ++k) { std::vector<double> v; for (size_t j = k; j-- > 0 && v.size() < 20;) if (E.W[j].dir == E.W[k].dir) v.push_back(E.W[j].size);
           if (v.size() < 5) { continue; }
           std::vector<double> o = v; std::sort(o.begin(), o.end()); const double md = o.size() % 2 ? o[o.size() / 2] : 0.5 * (o[o.size() / 2 - 1] + o[o.size() / 2]);
-          double s2 = 0, all = 0; int m = 0; for (double x : v) { all += x; if (x <= 2.5 * md && x >= 0.2 * md) { s2 += x; ++m; } } const double avg = m >= 5 ? s2 / m : all / v.size();
+          double s2 = 0, all = 0; int m = 0; for (double x : v) { all += x; if (x <= 2.5 * md && x >= 0.2 * md) { s2 += x; ++m; } } const double avg = swc::DROP_OUT ? (m >= 5 ? s2 / m : all / v.size()) : all / v.size();   // (1.11.0) every wave kept
           if (m < (int)v.size()) { ++trimmed; }
           ++n; if (std::fabs(E.W[k].dr - E.W[k].size / avg) > 1e-9) ok = false; }
       std::printf("ratio baseline: %ld waves, %ld with outliers dropped\n", n, trimmed);
-      C(ok && n > 3000 && trimmed > 0, "wave ratio = size / the 20-wave mean without outliers"); }
+      C(ok && n > 3000, "wave ratio = size / the 20-wave mean (1.11.0: every wave kept)"); }
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     std::printf(fails ? "t_swc: %d FAILED (%d passed)\n" : "t_swc: all %d passed\n", fails ? fails : passes, passes);

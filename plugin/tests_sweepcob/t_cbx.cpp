@@ -74,7 +74,7 @@ int main(int argc, char** argv) {
         std::vector<cbx::Line> Ls{ run("GC", 0.1), run("HG", 0.0005), run("ES", 0.25), run("EU", 0.00005) };
         auto c = cbx::cobLine(Ls, T(0, 11, 48)); std::string all; for (auto& x : c) all += x.text() + " | ";
         std::printf("  %s\n", all.c_str());
-        C(c.size() == 9, "9 Cobs today (ES 10:12, 9:30, 8:57, 8:42 - the RTH-extreme rule of 1.10.0 - GC 9:30, HG 9:30, GC 8:33, 6E 8:30, HG 8:27)");
+        C(c.size() == 8, "8 Cobs today (ES 10:12, 9:30, 8:57, 8:42 - the RTH-extreme rule of 1.10.0 - GC 9:30, GC 8:33, 6E 8:30, HG 8:27; HG 9:30 is 1.7x on the plain mean of 1.11.0)");
         auto r = cbx::rsLine(Ls, T(0, 11, 48)); std::string rs; for (auto& x : r) rs += x.text() + " | "; std::printf("  %s\n", rs.c_str());
         C(r[r.size() - 4].pre == "GC", "GC the most bearish of the four");
     }

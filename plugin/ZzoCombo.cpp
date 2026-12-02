@@ -151,7 +151,7 @@ static bool zdPublish(const std::string& path, const std::string& text) {
 }
 
 static const bool LIVE_COB = true;   // (3.5.0) false = the 3.4.x rule (tags on closed bars only)
-static const bool ZC_BASE20 = true;   // (3.6.0) the pane's ratios: the last 20 same-way waves, any session, outliers out (as Price Wave)
+static const bool ZC_BASE20 = true;   // (3.6.0) the pane's ratios: the last 20 same-way waves, any session, every wave kept (3.7.0, as Price Wave)
 struct ZState {
     std::string mkt, sym; int spb = 0; double tick = 0; long long tickKey = 0; bool keyed = false;
     zzd::Engine E; std::vector<RTDATE> raw; int off = 0;
@@ -611,6 +611,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | VAP_REQUIRED | TRACK_MOUSE);   // its own pane, draws itself; (3.1.0) the mouse picks the wave the read is about
 #endif
     p->setDescription("LRA Cob Reader v3.1.0 (was ZZO Combo; 3.1.0 = the wave read: verdict, wave, two behaviour lines and the numbers, for the wave under the mouse; 3.0.3 = the CoBs of lsCobSignal 1.9.0: a key level or a 3-hour level swept; 3.0.2 = the wave columns show the wave's volume itself, as IRT's ZZO; 3.0.1 = the read box sits right of the last candle; 3.0.0 = the 3-hour-sweep CoBs of lsCobSignal with the checklist) - 3-bar High/Low ZigZag waves: volume ramp vs the last 5 same-way waves, 2.0x+ ratio and count; Cob = the CoB Signal's 3-hour-sweep CoB (a count 10+ wave whose origin swept a standing 3-hour S1 / S2 / R1 / R2 and came back through it), Lvp = its low-volume pullback; read box: Cob, Lvl, Check (3row, SMA, S1 / R1), Lvp, Warn (counter wave 0.8x+), Win. No settings.");
-    p->setVersion("3.6.0");   // = zcf::COMBO_VERSION (gex-build reads this literal)
+    p->setVersion("3.7.0");   // = zcf::COMBO_VERSION (gex-build reads this literal)
     return p;
 }

@@ -99,6 +99,7 @@ static const double CNT_MIN_VOL = 2.0;  // (Combo) volume ratio, count and ratio
 static const int HIST = 5, MIN_HIST = 3, MAX_BARS = 6000, TRIM = 1000;
 static const int BASE20_N = 20, BASE20_MIN = 5;   // (2026-12-02 09:27-09:30 CT, Rassul "use 20 instead like the price wave and remove outliers (typically caused by open and close times)", "build") Engine::base20 (lsZzoCombo's pane): the last 20 same-way waves, any session, outliers out, mean; lsCobSignal's locked ZZO count keeps the 5-wave same-session median
 static const double OUT_HI = 2.5, OUT_LO = 0.2;   // (2026-12-02) outliers dropped from the baseline: above 2.5x or below 0.2x the median of the window
+static const bool DROP_OUT = false;   // (2026-12-02 12:48 CT, Rassul "then maybe we should keep the outliers", "currently the distance ratio keeps them") the plain mean of the 20 waves (lsZzoCombo 3.7.0)
 static const double AB_EFFORT = 1.9, AB_BACK = 0.75;   // (1.1.0) Ab? rule thresholds
 static const double CMX_VOL = 2.5, COB_VOL = 1.5, ST_VOL = 0.7, ST_BACK = 0.75;
 static const double SW_DELTA = 1.9, SW_VOL = 1.5, SW_SIZE = 1.5, SW_WEAK_VOL = 1.0;   // (1.3.0) CoB-after-sweep thresholds
@@ -127,7 +128,7 @@ inline bool trimmedMean(const std::vector<long long>& v, double& m) {
     if (v.empty()) { return false; }
     std::vector<long long> s = v; std::sort(s.begin(), s.end());
     const double md = s.size() % 2 ? (double)s[s.size() / 2] : 0.5 * ((double)s[s.size() / 2 - 1] + (double)s[s.size() / 2]);
-    double sum = 0; int n = 0; for (long long x : v) if ((double)x <= OUT_HI * md && (double)x >= OUT_LO * md) { sum += (double)x; ++n; }
+    double sum = 0; int n = 0; for (long long x : v) if (!DROP_OUT || ((double)x <= OUT_HI * md && (double)x >= OUT_LO * md)) { sum += (double)x; ++n; }
     if (n < BASE20_MIN) { sum = 0; n = 0; for (long long x : v) { sum += (double)x; ++n; } }
     m = n > 0 ? sum / n : 0;
     return n > 0;
