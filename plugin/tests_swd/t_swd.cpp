@@ -29,7 +29,7 @@ int main(int argc,char**argv){
   // edge cases: too few bars, NaN-free, empty
   std::vector<Bar> E; assert(run(E,0).decided.empty()); std::vector<Bar> F(50); for(int i=0;i<50;++i){F[i].t=i+1;F[i].o=F[i].h=F[i].l=F[i].c=100;F[i].v=0;} assert(run(F,0).decided.empty()&&run(F,1).decided.empty());
   // expected (the mockups): ES then NQ
-  const std::string want="F08:18>08:42G;F08:33>08:48R;F10:24>10:42G;F12:27>12:42G;M08:18>08:42G;M08:33>08:48R;M10:24>10:42G;M12:24>12:42G;M14:57>15:00G;"
-                         "F08:21>08:33G;F10:27>10:42G;F12:27>12:42G;M08:18>08:33G;M10:24>10:42G;M12:06>12:42G;";
+  const std::string want="F08:18>08:42G;F08:33>08:48R;F10:24>10:42G;F12:27>12:42G;F11:51>13:09R;F13:57>14:27R;M08:18>08:42G;M08:33>08:48R;M09:39>10:03R;M10:24>10:42G;M12:24>12:42G;M12:54>13:09R;M13:51>14:27R;M14:57>15:00G;"   // (1.1.0: no trend filter)
+                         "F08:21>08:33G;F10:27>10:42G;F12:27>12:42G;F12:39>12:48R;F13:09>13:24R;F13:57>14:27R;F14:39>14:51R;M08:18>08:33G;M08:57>10:03R;M10:24>10:42G;M09:57>10:54R;M10:54>11:54R;M12:06>12:42G;M11:51>13:09R;M13:03>13:24R;M13:54>14:27R;M14:45>14:51R;";
   if(argc==3){ if(got!=want){ printf("GOT  %s\nWANT %s\n",got.c_str(),want.c_str()); return 1; } }
   puts("t_swd: all checks passed"); }

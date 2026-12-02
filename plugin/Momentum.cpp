@@ -1,10 +1,10 @@
 /********************************************************************************
- *  Momentum.cpp  --  Investor/RT RTX extension  lsMOM  "Momentum"  1.0.0  (2026-12-01)
+ *  Momentum.cpp  --  Investor/RT RTX extension  lsMOM  "Momentum"  1.1.0  (2026-12-01; 1.1.0 20:05 CT: no trend filter, the reclaim decides even after a red close below)
  *
  *  Rassul 2026-12-01 19:01 CT "also do the same with a momentum indicator with these settings"; 18:23-18:45 CT the sweep-divergence rules (mfi-mockup.html v9, mom-mockup.html v1); 19:18 CT "build both".
  *  Momentum interval 5 on the close (close - the close 5 candles back), no smoothing, his IRT settings; axis = the visible range. Gap = 10% of the mean |MOM| of the 20 candles before the sweep (no pinned rule).
  *  The line is blue; it turns green from the oscillator's lowest point since a swing low to the close of the reclaim candle when a swing low
- *  is taken out with the oscillator holding above that low (red for a swing high), with the 50 / 100 SMA trend; the rules are SweepDiv.h,
+ *  is taken out with the oscillator holding above that low (red for a swing high), no trend filter (1.1.0); the rules are SweepDiv.h,
  *  the host SweepDivHost.h. Its own pane, no reference lines, no text, no settings. Decisions recorded in lsFlexLevels\MOM\dv-<MKT>-<spb>.txt.
  ********************************************************************************/
 #ifndef NOMINMAX
@@ -23,10 +23,10 @@
 #define SWD_KIND swd::MOM
 #define SWD_NAME "MOM"
 #define SWD_CLASS LsMOM
-#define SWD_VERSION "1.0.0"
-#define SWD_TITLE "LRA MOM v1.0.0 - Momentum 5 on the close, no smoothing, blue; green from the Momentum low since a swing low to the reclaim close when a swept swing low (3-bar ZigZag, up to 3 back) is reclaimed by a green close within 3 candles with Momentum holding above that low by 10% of its normal size and the 50 SMA over the 100 SMA; red the mirror. No settings."
+#define SWD_VERSION "1.1.0"
+#define SWD_TITLE "LRA MOM v1.1.0 - Momentum 5 on the close, no smoothing, blue; green from the Momentum low since a swing low to the reclaim close when a swept swing low (3-bar ZigZag, up to 3 back) is reclaimed by a green close within 3 candles with Momentum holding above that low by 10% of its normal size; red the mirror. No settings."
 static void swdStamp(cppExtension* p);
 #include "SweepDivHost.h"
 static void swdStamp(cppExtension* p) {   // gex-build reads the version from the next line
-    p->setVersion("1.0.0");
+    p->setVersion("1.1.0");
 }

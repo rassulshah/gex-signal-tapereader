@@ -20,8 +20,10 @@
 //   ref + GAP or more (MFI GAP 5 points; MOM GAP = 10% of the mean |MOM| of the 20 candles before). MFI: a ref of 5 or less is "pinned"
 //   (the next reading cannot go below it) - no divergence (95+ for highs).
 //   It holds while every candle from the sweep on stays ref + GAP or more, up to the RECLAIM: a candle of the defender's colour (green)
-//   closing back above the swing within 3 candles of the sweep (the sweep candle included); a red close under the swing first = no sweep.
-//   TREND (18:44): bullish only when the 50 SMA of the closes before the sweep is above the 100 SMA; bearish only when below.
+//   closing back above the swing within 3 candles of the sweep (the sweep candle included); (1.1.0, 20:05 CT) a red close under the swing
+//   before it no longer cancels it.
+//   TREND (18:44): bullish only when the 50 SMA of the closes before the sweep is above the 100 SMA; bearish only when below - OFF since
+//   1.1.0 (USE_TREND false, Rassul 20:05 CT "im not using the trend right now").
 //   A candle that takes out several swings: the first of them that gives a divergence + reclaim (newest first).
 // THE LINE: blue; the stretch from the ref candle to the reclaim candle green (bullish) / red (bearish); where two stretches overlap the
 //   later decision wins. A sweep still waiting for its reclaim colours LIVE from the ref candle to the last candle; decided at the reclaim
@@ -37,12 +39,13 @@
 #include <vector>
 
 namespace swd {
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";   // (1.1.0, Rassul 2026-12-01 20:05 CT "im not using the trend right now .. it should show the diversion once the close reclaims the level, which the green bar did") no trend filter (USE_TREND false); a red close under the swing before the reclaim no longer cancels it - the reclaim (a green close back above within 3) decides
 static const unsigned C_BLUE = 0x003D8BFF, C_GREEN = 0x0026C35A, C_RED = 0x00E04848;   // IRT COLOR = 0x00RRGGBB
 enum Kind { MFI = 0, MOM = 1 };
 static const int MFI_N = 5, MFI_SM = 2, MOM_N = 5, ZZ = 3, SWINGS = 3, RECLAIM = 3, SMA_F = 50, SMA_S = 100, GAP_N = 20;
 static const double MFI_GAP = 5.0, MFI_PIN_LO = 5.0, MFI_PIN_HI = 95.0, MOM_GAP_X = 0.10;
 static const int MAX_BARS = 3000;
+static const bool USE_TREND = false;   // (1.1.0) the 50 / 100 SMA filter, off for now (Rassul 20:05 CT)
 
 struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0, v = 0; };
 struct Piv { int bar = 0, side = 0, conf = 0; double px = 0; };          // side -1 = low, +1 = high; conf = the candle that confirmed it
@@ -103,7 +106,7 @@ inline Result run(const std::vector<Bar>& B, int kind) {
             const int dir = -side;                                        // a swing low taken out -> bullish
             if (i < SMA_S) continue;
             const bool up = (cs[i] - cs[i - SMA_F]) / SMA_F > (cs[i] - cs[i - SMA_S]) / SMA_S;
-            const bool withTrend = dir > 0 ? up : !up;
+            const bool withTrend = !USE_TREND || (dir > 0 ? up : !up);
             for (size_t q = 0; q < P.size(); ++q) {
                 const Piv& p = *P[q]; const double px = p.px; bool elig = true;
                 for (size_t z = 0; z < q && elig; ++z) elig = side < 0 ? px < P[z]->px : px > P[z]->px;
@@ -122,18 +125,21 @@ inline Result run(const std::vector<Bar>& B, int kind) {
                 auto holds = [&](int j) { return fin(I[j]) && (dir > 0 ? I[j] >= ref + gap - 1e-12 : I[j] <= ref - gap + 1e-12); };
                 int rec = -1; bool open = false;
                 for (int j = i; j < n && j <= i + RECLAIM; ++j) {
-                    const bool attacker = dir > 0 ? (B[j].c < px && B[j].c < B[j].o) : (B[j].c > px && B[j].c > B[j].o);
-                    if (attacker || !holds(j)) break;
+                    if (!holds(j)) break;                                     // (1.1.0) an attacker close beyond no longer ends it
                     const bool back = dir > 0 ? (B[j].c > px && B[j].c > B[j].o) : (B[j].c < px && B[j].c < B[j].o);
                     if (back) { rec = j; break; }
                     if (j == n - 1 && j < i + RECLAIM) open = true;           // the window is still open on the last closed candle
                 }
                 if (rec >= 0) { Div d; d.tRef = B[iRef].t; d.tRec = B[rec].t; d.dir = dir; R.decided.push_back(d); break; }
-                if (open && (!R.live.ok || iRef > R.live.iRef)) { R.live.ok = true; R.live.iRef = iRef; R.live.dir = dir; }
+                if (open) { if (!R.live.ok || iRef > R.live.iRef) { R.live.ok = true; R.live.iRef = iRef; R.live.dir = dir; } break; }   // (1.1.0) still waiting: the older swings wait too (same answer on every later candle - no repaint)
             }
         }
     }
-    std::sort(R.decided.begin(), R.decided.end(), [](const Div& a, const Div& b) { return a.tRec != b.tRec ? a.tRec < b.tRec : a.dir < b.dir; });
+    // (1.1.0) two sweeps reclaimed on the same candle in the same direction = ONE stretch, from the earliest ref (deterministic: the record
+    // key is tRec + dir, so the same answer on every later candle)
+    std::sort(R.decided.begin(), R.decided.end(), [](const Div& a, const Div& b) { return a.tRec != b.tRec ? a.tRec < b.tRec : a.dir != b.dir ? a.dir < b.dir : a.tRef < b.tRef; });
+    std::vector<Div> u; for (const Div& d : R.decided) if (u.empty() || u.back().tRec != d.tRec || u.back().dir != d.dir) u.push_back(d);
+    R.decided.swap(u);
     return R;
 }
 
