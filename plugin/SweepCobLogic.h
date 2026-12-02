@@ -36,7 +36,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.12.0";   // 1.12.0 (2026-12-02, Rassul 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp", "go"): host only - lsSweepCobZig shares its Pb / Lvp pivots (LRA_PBL_) for lsCobSignal's Rev; no rule changed here
+static const char* const VERSION = "1.13.0";   // 1.13.0 (2026-12-02, Rassul 13:45-14:03 CT "the rev should fit the conditions of the blue bar", "here should be a rev"): the Rev badge - the first blue-dot candle after a Pb / Lvp (markRev); the Reversal Read's and Cob signal's Rev badges come off the chart
+// was VERSION = "1.12.0";   // 1.12.0 (2026-12-02, Rassul 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp", "go"): host only - lsSweepCobZig shares its Pb / Lvp pivots (LRA_PBL_) for lsCobSignal's Rev; no rule changed here
 // was VERSION = "1.11.0";   // 1.11.0 (2026-12-02, Rassul 12:47-12:48 CT "so this is all becasue the outliers were dropped", "then maybe we should keep the outliers", "currently the distance ratio keeps them"): the 20-wave average keeps every wave again (DROP_OUT false) - dropping >2.5x the median threw out the morning's real RTH waves
 // was VERSION = "1.10.0";   // 1.10.0 (2026-12-02, Rassul 12:27-12:39 CT "why isn't this a cob", "ok do it"): a wave that starts in RTH is at the extreme when its origin is at the RTH low / high (was the whole 5 PM session, so the overnight low blocked RTH Cobs)
 // was VERSION = "1.9.0";   // 1.9.0 (2026-12-02, Rassul 11:57-12:20 CT, "ok.. build"): the Cob box on the price chart (CobBoxLogic.h, drawn by lsSweepCobZig); no wave rule changed
@@ -65,6 +66,7 @@ struct Wave {
     bool live = false;                         // (1.3.0) provisional: only in a liveView() copy, repaints
     bool pb = false;                           // (1.5.0) Pb: a small, light pullback of a Rly - see pbOfRly()
     bool rly = false;                          // (1.4.0) Rly: a clean higher high (lower low) rally wave with the 60-min direction - see rlyOf()
+    int rev = -1;                              // (1.13.0) the Rev candle after this Pb / Lvp pullback (bar index), -1 = none - see markRev()
     std::string lv;                            // the swept levels ("S1/LonLO")
     bool sl = false;                           // (1.1.1, scan only) the origin swept a local swing and the pivot bar closed back through it
     std::string sw; bool ext = false;          // (1.1.0, scan only) every wave: the levels it swept and whether its origin is at the session extreme
@@ -271,6 +273,31 @@ inline void markPb(Engine& T) {
                 p.size < PBR_X * r.size && ret(p) >= PBR_RET - 1e-9 && (rv <= 0 || waveVol(T, p) < PBR_X * rv)) p.pb = true; } }
 }
 
+// (1.13.0, Rassul 2026-12-02 13:45-14:03 CT "the rev should fit the conditions of the blue bar", "here should be a rev") THE REV: after a Pb or
+// an Lvp pullback, the first candle from its pivot candle on (the pivot candle itself counts, REV_LOOK candles at most) that is a blue-dot candle
+// turning back the Rly / Cob way. Bullish (after a down pullback; bearish = mirror): GREEN, closes above the prior candle's HIGH, its LOW below the
+// HIGH of the pullback's pivot candle, and Thrust >= 1.2 or PIC >= 1.2 (ThrustDot.h: range / the average true range of the 14 candles before,
+// |close - prior close| / the average |close change| of those 14). None once a candle trades beyond the pivot (the pullback went on). Live: repaints
+// with the Pb / Lvp.
+static const int REV_LOOK = 12, REV_N = 14; static const double REV_X = 1.2;
+inline bool revCandle(const Engine& T, int k, int pv, int d) {
+    if (k < REV_N + 1 || k >= (int)T.B.size() || pv < 0) return false;
+    const Bar& b = T.B[(size_t)k]; const Bar& q = T.B[(size_t)k - 1];
+    if (!(d > 0 ? (b.c > b.o && b.c > q.h && b.l < T.B[(size_t)pv].h) : (b.c < b.o && b.c < q.l && b.h > T.B[(size_t)pv].l))) return false;
+    double tr = 0, dc = 0;
+    for (int j = k - REV_N; j < k; ++j) { const double pc = T.B[(size_t)j - 1].c;
+        tr += std::max(T.B[(size_t)j].h - T.B[(size_t)j].l, std::max(std::fabs(T.B[(size_t)j].h - pc), std::fabs(T.B[(size_t)j].l - pc))); dc += std::fabs(T.B[(size_t)j].c - pc); }
+    tr /= REV_N; dc /= REV_N; if (!(tr > 0) || !(dc > 0)) return false;
+    return (b.h - b.l) / tr >= REV_X - 1e-9 || std::fabs(b.c - q.c) / dc >= REV_X - 1e-9;
+}
+inline void markRev(Engine& T) {
+    const int n = (int)T.B.size();
+    for (Wave& p : T.W) { p.rev = -1; if (!(p.pb || p.lvp) || p.e < 0 || p.e >= n) continue; const int d = -p.dir, pv = p.e;
+        for (int k = pv; k < n && k <= pv + REV_LOOK; ++k) {
+            if (k > pv && (d > 0 ? T.B[(size_t)k].l < T.B[(size_t)pv].l : T.B[(size_t)k].h > T.B[(size_t)pv].h)) break;
+            if (revCandle(T, k, pv, d)) { p.rev = k; break; } } }
+}
+
 // (1.3.0) the LIVE view the pane and the ZigZag draw: a copy of the engine with the forming bar walked as if closed, then the live tail
 // split at its extreme - the wave to the extreme judged as if complete, the bars after it as the provisional opposite wave (its extreme
 // = the most extreme bar since). Every wave the copy adds is live (repaints on the next tick); E itself (decided, recorded) is untouched.
@@ -287,7 +314,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
             if (sz > 0) { Wave b; b.s = x; b.e = e2; b.conf = n - 1; b.dir = -d; T.done(b); } }
     }
     for (size_t k = nW; k < T.W.size(); ++k) T.W[k].live = true;
-    if (RLY_ON) { const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd); markPb(T); }   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
+    if (RLY_ON) { const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd); markPb(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
     T.d = 0;   // every wave is in W now: no separate live leg / block
     return T;
 }
@@ -451,6 +478,20 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             Prim g; g.k = 1; g.s = b2; g.col = 0x00FFFFFF; g.x0 = f.x0 + 3; g.x1 = f.x1 - 3; g.y0 = f.y0; g.y1 = f.y1;
             badges.push_back(f); tx.push_back(g); }
     }
+    // (1.13.0) the Rev badge on its candle: green over a bullish Rev candle, red under a bearish one, past what is already placed
+    for (const Wave& w : E.W) { if (w.rev < v.first || w.rev > v.last || w.rev >= (int)E.B.size()) continue;
+        const int d = -w.dir; const Bar& b = E.B[(size_t)w.rev]; const std::string s2 = "Rev"; const int bw2 = v.textW(s2) + 6;
+        Prim f; f.k = 0; f.col = d > 0 ? C_UP : C_DN; const int xc = (int)std::lround(v.X(w.rev)); f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = w.rev;
+        int edge = d > 0 ? (int)std::lround(v.Y(b.h)) - 3 : (int)std::lround(v.Y(b.l)) + 3; bool ok = false;
+        for (int k = 0; k < 8 && !ok; ++k) { f.y0 = d > 0 ? edge - v.textH : edge; f.y1 = f.y0 + v.textH;
+            bool hit = f.y0 < v.t || f.y1 > v.b || f.x0 < v.l || f.x1 > v.r;
+            if (!hit) for (const Prim& q : tx) if (hits(f, q)) { hit = true; break; }
+            if (!hit) for (const Prim& q : badges) if (hits(f, q)) { hit = true; break; }
+            if (!hit) for (const Prim& q : v.keep) if (hits(f, q)) { hit = true; break; }
+            if (!hit) ok = true; else edge = d > 0 ? f.y0 - 2 : f.y1 + 2; }
+        if (!ok) continue;
+        Prim g; g.k = 1; g.s = s2; g.col = 0x00FFFFFF; g.x0 = f.x0 + 3; g.x1 = f.x1 - 3; g.y0 = f.y0; g.y1 = f.y1; g.bar = w.rev;
+        badges.push_back(f); tx.push_back(g); }
     // (1.7.0, Rassul 2026-12-02 08:18-08:34 CT "I want to draw a test line, which is at the prior high . it is drawn as long as the Rly is valid
     // upto the point it is tested until the next Rly or a counter raly", "identify local breakouts after the rly by putting a B in the candle
     // that is the breakout candle , which is a candle that is breaking out and its range is increasing over the prior bar", "use a white B",

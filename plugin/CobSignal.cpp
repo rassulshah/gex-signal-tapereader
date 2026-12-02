@@ -56,7 +56,9 @@ static const bool CS_COB_LABELS = false;   // (1.15.0) false: no Cob / Lvp candl
 #define CS_SEP "/"
 #endif
 
-static const char* CS_VERSION = "1.17.0";   // (1.17.0, Rassul 2026-12-02 13:45-13:46 CT "the rev should fit the conditions of the blue bar", "build") the Rev candle is a blue-dot candle (CobSignalLogic 1.16.0)
+static const bool CS_REV_DRAW = false;   // (1.18.0)
+static const char* CS_VERSION = "1.18.0";   // (1.18.0, Rassul 2026-12-02 13:45-14:03 CT "here should be a rev") the Rev badge is not drawn here any more (CS_REV_DRAW) - lsSweepCobZig draws the Rev after a Pb / Lvp
+// was static const char* CS_VERSION = "1.17.0";   // (1.17.0, Rassul 2026-12-02 13:45-13:46 CT "the rev should fit the conditions of the blue bar", "build") the Rev candle is a blue-dot candle (CobSignalLogic 1.16.0)
 // was static const char* CS_VERSION = "1.16.0";   // (1.16.0, Rassul 2026-12-02 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp", "go") a Rev is drawn only when its pullback holds a Price Wave Pb / Lvp (CobSignalLogic 1.15.0)
 // was static const char* CS_VERSION = "1.15.0";   // (1.15.0, Rassul 2026-12-02 08:08 CT) host only: no Cob / Lvp candle labels (CS_COB_LABELS) - lsSweepCobZig draws the Price Wave Cob; engine = CobSignalLogic 1.14.0
 // was static const char* CS_VERSION = "1.14.0";   // (1.14.0, Rassul 2026-11-30 10:03-10:08 CT "build") Mub / Mdb after the Lvp (CobSignalLogic 1.14.0)
@@ -297,6 +299,7 @@ int CobSignal::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             // (1.15.0, Rassul 2026-12-02 08:08 CT "update the cob badge so its consistent with the Cob that i display on the Price Wave ... go") the
             // Cob and Lvp candle labels come from lsSweepCobZig now (the Price Wave Cob); this indicator still decides and records its own
             if (!CS_COB_LABELS && (size_t)(&p - &P[0]) >= labFrom && p.badge && (p.text.rfind("Cob", 0) == 0 || p.text == "Lvp")) continue;
+            if (!CS_REV_DRAW && p.flag == 7) continue;   // (1.18.0, Rassul 2026-12-02 14:03 CT) no Rev badge: the Price Wave Rev (lsSweepCobZig) is the one Rev on the chart; still decided and recorded
             if (p.badge) {   // (1.10.0) a badge: the side's colour, black text (as the Reversal Read tags), the 2nd line small
                 RCT bx; bx.set(csC(p.x0), csC(p.y0), csC(p.x1), csC(p.y1)); bx.draw(0, (COLOR)p.col, (COLOR)p.col, DRAW_OPAQUE, PAT_SOLID);
                 setTextColor((COLOR)0x000000); setFont(fb); RCT t1; t1.set(csC(p.x0), csC(p.y0), csC(p.x1), csC(p.y0 + cobs::BADGE_H1)); t1.drawText(p.text.c_str(), true, false);
@@ -323,6 +326,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA CoB Signal v1.10.0 - the CoB = a COMPLETED 3-bar High/Low ZigZag wave whose origin swept a named key level (in RTH) or a 3-hour support or resistance (spring / upthrust): the origin is the low of the 3-hour down swing below S1 or S2 (bear: the high above R1 or R2), the level still standing (no 3-hour close beyond it), and the wave closes back through it. 3-hour bars from 5:00 PM CT, 1-bar ZigZag; R1 / S1 = the last pivot high / low, R2 / S2 = the higher / lower of the last two; the four lines are drawn. From the 5:00 PM session start to 11:00 AM CT, >= 1.9x the last 20 waves, >= 3 bars, room 0.1 ADR, ZZO Combo count >= 10. Cob, Cob+R, Cob+V; Fib lines (stop 0, entry 38.2%, BE, 1.272 / 1.618 / 2.0); Lvp = low-volume pullback after a drawn CoB. Rev = the CoB pullback Rev: the first bar that closes above the prior bar's high (below its low for a bear CoB) while the pullback has carried 0.5x of the CoB wave's volume or less; up to 3 Revs on 3 separate pullbacks, until a bar closes through the CoB origin. Decided at the bar close, never repainted.");
-    p->setVersion("1.17.0");   // = CS_VERSION (gex-build reads this literal)
+    p->setVersion("1.18.0");   // = CS_VERSION (gex-build reads this literal)
     return p;
 }
