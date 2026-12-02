@@ -1,0 +1,32 @@
+/********************************************************************************
+ *  MoneyFlow.cpp  --  Investor/RT RTX extension  lsMFI  "Money Flow Index"  1.0.0  (2026-12-01)
+ *
+ *  Rassul 2026-12-01 18:23 CT "create an mfi indicator (money flow index) like the one in irt with the attached pic settings"; 18:23-18:45 CT the sweep-divergence rules (mfi-mockup.html v9); 19:18 CT "build both".
+ *  Money Flow Index 5 (typical price x volume), simple smoothing 2, his IRT settings; axis 0 - 100. MFI swing readings of 5 or less (95 or more for highs) are pinned: no divergence. Gap 5 points.
+ *  The line is blue; it turns green from the oscillator's lowest point since a swing low to the close of the reclaim candle when a swing low
+ *  is taken out with the oscillator holding above that low (red for a swing high), with the 50 / 100 SMA trend; the rules are SweepDiv.h,
+ *  the host SweepDivHost.h. Its own pane, no reference lines, no text, no settings. Decisions recorded in lsFlexLevels\MFI\dv-<MKT>-<spb>.txt.
+ ********************************************************************************/
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#if defined(_WIN32)
+#include <windows.h>     // BEFORE irtsdk.h
+#endif
+#include "irtsdk.h"
+#ifdef far
+#undef far
+#endif
+#ifdef near
+#undef near
+#endif
+#define SWD_KIND swd::MFI
+#define SWD_NAME "MFI"
+#define SWD_CLASS LsMFI
+#define SWD_VERSION "1.0.0"
+#define SWD_TITLE "LRA MFI v1.0.0 - Money Flow Index 5, simple smoothing 2, blue; green from the MFI low since a swing low to the reclaim close when a swept swing low (3-bar ZigZag, up to 3 back) is reclaimed by a green close within 3 candles with MFI holding 5+ above that low and the 50 SMA over the 100 SMA; red the mirror. No settings."
+static void swdStamp(cppExtension* p);
+#include "SweepDivHost.h"
+static void swdStamp(cppExtension* p) {   // gex-build reads the version from the next line
+    p->setVersion("1.0.0");
+}

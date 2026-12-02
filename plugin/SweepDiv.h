@@ -1,0 +1,197 @@
+// SweepDiv.h 1.0.0 (2026-12-01) - SDK-free engine of lsMFI and lsMOM: an oscillator (Money Flow Index or Momentum) whose line turns green /
+// red on a sweep that the oscillator diverges from.
+// Rassul 2026-12-01 18:23 CT "create an mfi indicator (money flow index) like the one in irt with the attached pic settings. when the market
+// sweeps but the indicator diverges bullish , make it green and red when its vice versa"; 18:34 "it cannot go higher for high to high comparison
+// and vice versa"; 18:36 "just make the indicator green from the first pivot to the second"; 18:38 "color as long as the divergence exists until
+// the close of the reclaim"; 18:39 / 18:45 "get rid of the grey lines"; 18:41 "indicator didnt go beyond the lowest point since the pivot level
+// was made so it is a diversion"; 18:42 "the color starts from the lowest point"; 18:44 "we will add a trend filter . for the current time , use
+// the color of the latest diverstion"; 19:01 "also do the same with a momentum indicator with these settings"; 19:18 "build both".
+// Mockups mfi-mockup.html v9 / mom-mockup.html v1.
+//
+// THE OSCILLATORS (his IRT settings)
+//   MFI  Money Flow Index 5 (typical price (H+L+C)/3 x volume, up / down vs the candle before), simple smoothing 2. Axis 0 - 100.
+//   MOM  Momentum 5 on the close: close - the close 5 candles back, no smoothing. Axis = the visible range.
+// THE SWEEP (as his Sw rule)
+//   swings = the 3-bar High / Low ZigZag (a leg turns when a candle takes out the 3 before it); a candle takes out a swing low = its low
+//   under it (high over a swing high). The last 3 swings of that side are looked at (an older one only if beyond every newer one), each
+//   only on its FIRST break.
+// THE DIVERGENCE (bullish; bearish = mirror)
+//   ref = the oscillator's LOWEST value from the candle before the swing up to the candle before the sweep. The sweep candle's value must be
+//   ref + GAP or more (MFI GAP 5 points; MOM GAP = 10% of the mean |MOM| of the 20 candles before). MFI: a ref of 5 or less is "pinned"
+//   (the next reading cannot go below it) - no divergence (95+ for highs).
+//   It holds while every candle from the sweep on stays ref + GAP or more, up to the RECLAIM: a candle of the defender's colour (green)
+//   closing back above the swing within 3 candles of the sweep (the sweep candle included); a red close under the swing first = no sweep.
+//   TREND (18:44): bullish only when the 50 SMA of the closes before the sweep is above the 100 SMA; bearish only when below.
+//   A candle that takes out several swings: the first of them that gives a divergence + reclaim (newest first).
+// THE LINE: blue; the stretch from the ref candle to the reclaim candle green (bullish) / red (bearish); where two stretches overlap the
+//   later decision wins. A sweep still waiting for its reclaim colours LIVE from the ref candle to the last candle; decided at the reclaim
+//   candle's close (recorded, never changed); dropped (back to blue) when it fails. No reference lines, no text on the chart, no settings.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace swd {
+static const char* const VERSION = "1.0.0";
+static const unsigned C_BLUE = 0x003D8BFF, C_GREEN = 0x0026C35A, C_RED = 0x00E04848;   // IRT COLOR = 0x00RRGGBB
+enum Kind { MFI = 0, MOM = 1 };
+static const int MFI_N = 5, MFI_SM = 2, MOM_N = 5, ZZ = 3, SWINGS = 3, RECLAIM = 3, SMA_F = 50, SMA_S = 100, GAP_N = 20;
+static const double MFI_GAP = 5.0, MFI_PIN_LO = 5.0, MFI_PIN_HI = 95.0, MOM_GAP_X = 0.10;
+static const int MAX_BARS = 3000;
+
+struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0, v = 0; };
+struct Piv { int bar = 0, side = 0, conf = 0; double px = 0; };          // side -1 = low, +1 = high; conf = the candle that confirmed it
+struct Div { long long tRef = 0, tRec = 0; int dir = 0; };              // decided: green (+1) / red (-1) from tRef's candle to tRec's
+struct Live { bool ok = false; int iRef = -1, dir = 0; };               // a sweep waiting for its reclaim
+
+inline bool fin(double x) { return std::isfinite(x); }
+
+// the oscillator over B (NaN where not defined yet)
+inline std::vector<double> osc(const std::vector<Bar>& B, int kind) {
+    const size_t n = B.size(); std::vector<double> out(n, NAN);
+    if (kind == MOM) { for (size_t i = MOM_N; i < n; ++i) out[i] = B[i].c - B[i - MOM_N].c; return out; }
+    std::vector<double> raw(n, NAN);
+    for (size_t i = MFI_N; i < n; ++i) {
+        double pos = 0, neg = 0;
+        for (size_t j = i - MFI_N + 1; j <= i; ++j) {
+            const double tp = (B[j].h + B[j].l + B[j].c) / 3.0, tp0 = (B[j - 1].h + B[j - 1].l + B[j - 1].c) / 3.0, f = tp * std::max(0.0, B[j].v);
+            if (tp > tp0) pos += f; else if (tp < tp0) neg += f;
+        }
+        raw[i] = neg <= 0 ? 100.0 : 100.0 - 100.0 / (1.0 + pos / neg);   // no down flow = 100 (as IRT)
+    }
+    for (size_t i = 0; i < n; ++i) { if (i + 1 < (size_t)MFI_SM) continue; double s = 0; bool ok = true; for (size_t j = i + 1 - MFI_SM; j <= i; ++j) { if (!fin(raw[j])) { ok = false; break; } s += raw[j]; } if (ok) out[i] = s / MFI_SM; }
+    return out;
+}
+
+// the 3-bar High / Low ZigZag pivots, each with the candle that confirmed it
+inline std::vector<Piv> pivots(const std::vector<Bar>& B) {
+    std::vector<Piv> P; const int n = (int)B.size(); if (n < 2) return P;
+    int d = B[1].h >= B[0].h ? 1 : -1, ext = 0;
+    for (int j = 1; j < n; ++j) {
+        if (d > 0) {
+            if (B[j].h > B[ext].h) ext = j;
+            else if (j >= ZZ && j != ext) { double m = B[j - 1].l; for (int q = 2; q <= ZZ; ++q) m = std::min(m, B[j - q].l);
+                if (B[j].l < m) { Piv p; p.bar = ext; p.side = 1; p.conf = j; p.px = B[ext].h; P.push_back(p); ext = j; d = -1; } }
+        } else {
+            if (B[j].l < B[ext].l) ext = j;
+            else if (j >= ZZ && j != ext) { double m = B[j - 1].h; for (int q = 2; q <= ZZ; ++q) m = std::max(m, B[j - q].h);
+                if (B[j].h > m) { Piv p; p.bar = ext; p.side = -1; p.conf = j; p.px = B[ext].l; P.push_back(p); ext = j; d = 1; } }
+        }
+    }
+    return P;
+}
+
+struct Result { std::vector<Div> decided; Live live; };
+
+// every sweep of the closed candles B (the last one included); candles after a sweep are read only up to its reclaim
+inline Result run(const std::vector<Bar>& B, int kind) {
+    Result R; const int n = (int)B.size(); if (n < SMA_S + 2) return R;
+    const std::vector<double> I = osc(B, kind); const std::vector<Piv> PV = pivots(B);
+    std::vector<double> cs(n + 1, 0.0); for (int i = 0; i < n; ++i) cs[i + 1] = cs[i] + B[i].c;
+    for (int side = -1; side <= 1; side += 2) {
+        std::vector<Piv> piv; for (const Piv& p : PV) if (p.side == side) piv.push_back(p);
+        size_t pc = 0; std::vector<Piv> known;                            // swings confirmed before candle i
+        for (int i = 1; i < n; ++i) {
+            while (pc < piv.size() && piv[pc].conf < i) known.push_back(piv[pc++]);
+            if (known.empty()) continue;
+            std::vector<const Piv*> P; for (size_t q = known.size(); q-- > 0 && (int)P.size() < SWINGS;) P.push_back(&known[q]);
+            const int dir = -side;                                        // a swing low taken out -> bullish
+            if (i < SMA_S) continue;
+            const bool up = (cs[i] - cs[i - SMA_F]) / SMA_F > (cs[i] - cs[i - SMA_S]) / SMA_S;
+            const bool withTrend = dir > 0 ? up : !up;
+            for (size_t q = 0; q < P.size(); ++q) {
+                const Piv& p = *P[q]; const double px = p.px; bool elig = true;
+                for (size_t z = 0; z < q && elig; ++z) elig = side < 0 ? px < P[z]->px : px > P[z]->px;
+                if (!elig) continue;
+                auto beyond = [&](int j) { return side < 0 ? B[j].l < px : B[j].h > px; };
+                if (!beyond(i)) continue;
+                bool firstBreak = true; for (int j = p.bar + 1; j < i && firstBreak; ++j) if (beyond(j)) firstBreak = false;
+                if (!firstBreak) continue;
+                if (!withTrend || !fin(I[i])) continue;
+                double ref = NAN; int iRef = -1;
+                for (int j = std::max(0, p.bar - 1); j < i; ++j) if (fin(I[j]) && (!fin(ref) || (dir > 0 ? I[j] < ref : I[j] > ref))) { ref = I[j]; iRef = j; }
+                if (iRef < 0) continue;
+                double gap = MFI_GAP;
+                if (kind == MFI) { if (dir > 0 ? ref <= MFI_PIN_LO : ref >= MFI_PIN_HI) continue; }
+                else { double s = 0; int c = 0; for (int j = std::max(0, i - GAP_N); j < i; ++j) if (fin(I[j])) { s += std::fabs(I[j]); ++c; } gap = c ? MOM_GAP_X * s / c : 0.0; }
+                auto holds = [&](int j) { return fin(I[j]) && (dir > 0 ? I[j] >= ref + gap - 1e-12 : I[j] <= ref - gap + 1e-12); };
+                int rec = -1; bool open = false;
+                for (int j = i; j < n && j <= i + RECLAIM; ++j) {
+                    const bool attacker = dir > 0 ? (B[j].c < px && B[j].c < B[j].o) : (B[j].c > px && B[j].c > B[j].o);
+                    if (attacker || !holds(j)) break;
+                    const bool back = dir > 0 ? (B[j].c > px && B[j].c > B[j].o) : (B[j].c < px && B[j].c < B[j].o);
+                    if (back) { rec = j; break; }
+                    if (j == n - 1 && j < i + RECLAIM) open = true;           // the window is still open on the last closed candle
+                }
+                if (rec >= 0) { Div d; d.tRef = B[iRef].t; d.tRec = B[rec].t; d.dir = dir; R.decided.push_back(d); break; }
+                if (open && (!R.live.ok || iRef > R.live.iRef)) { R.live.ok = true; R.live.iRef = iRef; R.live.dir = dir; }
+            }
+        }
+    }
+    std::sort(R.decided.begin(), R.decided.end(), [](const Div& a, const Div& b) { return a.tRec != b.tRec ? a.tRec < b.tRec : a.dir < b.dir; });
+    return R;
+}
+
+// the colour of every candle 0..n-1 (0 = blue): decided stretches in decision order (later wins), then the live one
+inline std::vector<int> colours(const std::vector<Bar>& B, const std::map<long long, Div>& rec, const Live& live) {
+    const int n = (int)B.size(); std::vector<int> col(n, 0);
+    std::map<long long, int> at; for (int i = 0; i < n; ++i) at[B[i].t] = i;
+    std::vector<Div> D; for (const auto& kv : rec) D.push_back(kv.second);
+    std::sort(D.begin(), D.end(), [](const Div& a, const Div& b) { return a.tRec < b.tRec; });
+    for (const Div& d : D) { auto a = at.find(d.tRef), b = at.find(d.tRec); if (a == at.end() || b == at.end()) continue; for (int i = a->second; i <= b->second; ++i) col[i] = d.dir; }
+    if (live.ok && live.iRef >= 0 && live.iRef < n) for (int i = live.iRef; i < n; ++i) col[i] = live.dir;
+    return col;
+}
+
+// ---- the record: lsFlexLevels\<Name>\dv-<MKT>-<spb>.txt   "SWD|1|<MKT>|<spb>" then "<tRef>|<tRec>|<dir>" ----
+inline std::string dvText(const std::string& mkt, int spb, const std::map<long long, Div>& D) {
+    std::string s = "SWD|1|" + mkt + "|" + std::to_string(spb) + "\n";
+    for (const auto& kv : D) s += std::to_string(kv.second.tRef) + "|" + std::to_string(kv.second.tRec) + "|" + std::to_string(kv.second.dir) + "\n";
+    return s;
+}
+inline bool num(const std::string& t, long long& v) { if (t.empty() || t.size() > 18) return false; char* e = nullptr; const long long x = std::strtoll(t.c_str(), &e, 10); if (!e || *e) return false; v = x; return true; }
+inline int dvParse(const std::string& txt, const std::string& mkt, int spb, std::map<long long, Div>& out) {
+    size_t a = 0; bool head = false; int n = 0;
+    while (a < txt.size()) {
+        size_t e = txt.find('\n', a); if (e == std::string::npos) e = txt.size();
+        std::string l = txt.substr(a, e - a); a = e + 1; if (!l.empty() && l.back() == '\r') l.pop_back(); if (l.empty()) continue;
+        if (!head) { if (l != "SWD|1|" + mkt + "|" + std::to_string(spb)) return -1; head = true; continue; }
+        const size_t p1 = l.find('|'), p2 = p1 == std::string::npos ? p1 : l.find('|', p1 + 1); if (p2 == std::string::npos) continue;
+        long long t1 = 0, t2 = 0, d = 0; if (!num(l.substr(0, p1), t1) || !num(l.substr(p1 + 1, p2 - p1 - 1), t2) || !num(l.substr(p2 + 1), d) || t1 <= 0 || t2 < t1 || (d != 1 && d != -1)) continue;
+        Div x; x.tRef = t1; x.tRec = t2; x.dir = (int)d; out[t2 * 2 + (d > 0 ? 1 : 0)] = x; ++n;
+    }
+    return head ? n : -1;
+}
+inline long long dvKey(const Div& d) { return d.tRec * 2 + (d.dir > 0 ? 1 : 0); }
+
+// ---- layout: the line in the pane, one segment per candle pair, in that candle's colour ----
+struct Seg { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = C_BLUE; int width = 1; };
+struct View { int l = 0, t = 0, r = 0, b = 0, first = 0, last = -1; std::function<double(int)> X; };
+inline std::vector<Seg> layout(const std::vector<double>& I, const std::vector<int>& col, int kind, const View& v) {
+    std::vector<Seg> S; const int n = (int)I.size(); if (v.r - v.l < 10 || v.b - v.t < 10 || n < 2) return S;
+    const int a = std::max(1, v.first), b = std::min(n - 1, v.last); if (b < a) return S;
+    double lo = 0, hi = 100;
+    if (kind == MOM) { bool any = false; for (int i = a - 1; i <= b; ++i) if (fin(I[i])) { if (!any) { lo = hi = I[i]; any = true; } lo = std::min(lo, I[i]); hi = std::max(hi, I[i]); }
+        if (!any) { return S; }
+        if (hi - lo < 1e-12) { hi += 1; lo -= 1; }
+        const double pad = (hi - lo) * 0.06; hi += pad; lo -= pad; }
+    auto Y = [&](double x) { return v.t + (int)std::lround((hi - x) / (hi - lo) * (double)(v.b - v.t)); };
+    for (int i = a; i <= b; ++i) {
+        if (!fin(I[i]) || !fin(I[i - 1])) continue;
+        Seg s; s.x0 = (int)std::lround(v.X(i - 1)); s.x1 = (int)std::lround(v.X(i)); s.y0 = Y(I[i - 1]); s.y1 = Y(I[i]);
+        const int c = i < (int)col.size() ? col[i] : 0; s.col = c > 0 ? C_GREEN : c < 0 ? C_RED : C_BLUE; s.width = c ? 2 : 1; S.push_back(s);
+    }
+    return S;
+}
+
+inline std::string statusText(const std::string& name, const std::string& mkt, const std::string& sym, int spb, int bars, size_t recorded, const Live& live, int segs) {
+    char b[400]; std::snprintf(b, sizeof b, "VERSION,%s\nENGINE,SweepDiv %s\nMARKET,%s\nSYMBOL,%s\nSPB,%d\nBARS,%d\nRECORDED,%zu\nLIVE,%d\nSEGMENTS,%d\nRULES,swing taken out (3-bar ZigZag, 3 back) + oscillator beyond its extreme since the swing by the gap, held to a defender-colour reclaim within 3, with the 50 / 100 SMA trend\n",
+        name.c_str(), VERSION, mkt.c_str(), sym.c_str(), spb, bars, recorded, live.ok ? live.dir : 0, segs);
+    return b;
+}
+}  // namespace swd

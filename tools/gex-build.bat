@@ -213,6 +213,9 @@ REM (2026-11-18) lsSDMO 0.1.0 (Rassul 11:20 CT "create an indicator called sdmom
 rem (2026-11-29 19:06 retired, Rassul on the unused-indicator list "i dont need them": not on a chart for a week or more, nothing reads its files) call :one SDMO lsSDMO SdmoLogic.h MarketKey.h HostSlot.h SettingsGuard.h SettingsHost.h SettingsSpec.h PerfGuard.h
 REM (2026-11-19) lsMorrisRSI 0.1.0 (Rassul 11:55 CT "make a morris modified rsi based on 20 bars ... blue but below 30 make it green and above 70 make it red and if there are diversions also", 12:07 "go"): Morris RSI 20 smoothed 3 + divergences, own pane
 call :one MorrisRSI lsMorrisRSI MorrisRsiLogic.h MarketKey.h HostSlot.h SettingsGuard.h SettingsHost.h SettingsSpec.h PerfGuard.h
+REM (2026-12-01 19:18 CT Rassul "build both") lsMFI 1.0.0 (Money Flow Index 5 / 2) and lsMOM 1.0.0 (Momentum 5), each its own pane, coloured green / red on with-trend sweep divergences held to the reclaim - SweepDiv.h + SweepDivHost.h
+call :one MoneyFlow lsMFI SweepDiv.h SweepDivHost.h MarketKey.h HostSlot.h SettingsGuard.h SettingsHost.h SettingsSpec.h PerfGuard.h
+call :one Momentum lsMOM SweepDiv.h SweepDivHost.h MarketKey.h HostSlot.h SettingsGuard.h SettingsHost.h SettingsSpec.h PerfGuard.h
 REM (2026-11-21) lsEffortRewardPane 0.2.0 (Rassul "build it. make sure you do an independed code review and no memory leasks etc... then build"): Effort Reward v0.2 pane - green up / red down per-level effort at the top / bottom 25%% of each candle + the sweep read strip (strict absorption lots, NO / LIGHT / MODERATE / HEAVY, hidden lots, turn pill); params lsFlexLevels\LRA-EffortReward-MKT.csv (nightly lra.effort_reward)
 call :one EffortRewardPane lsEffortRewardPane ErPaneLogic.h MarketKey.h HostSlot.h PerfGuard.h
 REM (2026-11-22) lsTurn 1.0.0 (Rassul "Let's rename the indicator to Turn since it describes the process of a turn", "build"): Turn v1.0 pane - Stop Run / Effort / Exhaustion / Answer at a swept key level and the read strip (STAND ASIDE / WAIT / BEST ODDS ? / UNCLEAR); an upgrade of lsEffortRewardPane (left as it is); params lsFlexLevels\LRA-TurnPane-MKT.csv (nightly lra.turn_pane)
@@ -425,7 +428,7 @@ REM ---- :status  one file a human (or Claude, over the bridge) can read at a gl
 > "%STATUS%" echo GEX BUILD STATUS  %DATE% %TIME%
 if defined HOLD ( >> "%STATUS%" echo INSTALL WINDOW: HELD !HOLDWHY! - no plugin installs on weekdays 6:10 AM-3:00 PM CT; new builds install the first time Investor/RT is closed after 3:00 PM ^(weekends any time^) ) else ( >> "%STATUS%" echo INSTALL WINDOW: open !HOLDWHY! - builds install when Investor/RT is closed ^(any day, any time^) )
 if defined SETFAIL ( >> "%STATUS%" echo SETTINGS CONTRACT: FAILED - nothing is built until it passes, see plugin\out\SETTINGS-CONTRACT.txt ) else if exist "%OUT%\settings-contract.ok" ( >> "%STATUS%" echo SETTINGS CONTRACT: passed )
-for %%N in (LimitProfile DeltaProfile HodLod SessionVWAP WavePOC Breakout Breakout1 CobSignal IRTReader ChartView FirstExtreme BookFlow BookFlowBg Context SR StepTrend RevRead RevReadMarks ZzoCombo ZzoComboMarks VolRead RangeRead HtfSR EventCal MorrisRSI EffortRewardPane Turn Bo3h SweepCob SweepCobZig) do (
+for %%N in (LimitProfile DeltaProfile HodLod SessionVWAP WavePOC Breakout Breakout1 CobSignal IRTReader ChartView FirstExtreme BookFlow BookFlowBg Context SR StepTrend RevRead RevReadMarks ZzoCombo ZzoComboMarks VolRead RangeRead HtfSR EventCal MorrisRSI EffortRewardPane Turn Bo3h SweepCob SweepCobZig MoneyFlow Momentum) do (
   set B=& set I=& set P=& set RT=
   if exist "%REPO%\tools\gex-retired.txt" ( findstr /x /i /c:"%%N" "%REPO%\tools\gex-retired.txt" >nul 2>&1 && set RT=1 )
   if exist "%OUT%\%%N.built" set /p B=<"%OUT%\%%N.built"
