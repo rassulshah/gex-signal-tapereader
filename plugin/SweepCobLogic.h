@@ -36,7 +36,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.18.0";   // 1.18.0 (2026-12-02, Rassul 14:36-14:40 CT "im thinking of only have pb", "go"): no Lvp - LVP_ON false; a Cob's pullbacks are judged by the Pb rule like a Rly's (printed ratio 0.6 or less, origin held, first 4, size under 0.70, retrace 0.38+); the pane's grey line now at the Pb ratio 0.6
+static const char* const VERSION = "1.19.0";   // 1.19.0 (2026-12-02, Rassul 14:42-14:46 CT "it should be on the earlier Break", "it should be a bar that is breaking a pivot , its low should be at or below the pivot and its high should be above it and its range should be increasing , being bigger han the prior bar"): the white B = the first candle of the Rly wave whose low is at or below the pivot and high above it (bear: high at or above, low below) with a range bigger than the candle before - no close through needed
+// was VERSION = "1.18.0";   // 1.18.0 (2026-12-02, Rassul 14:36-14:40 CT "im thinking of only have pb", "go"): no Lvp - LVP_ON false; a Cob's pullbacks are judged by the Pb rule like a Rly's (printed ratio 0.6 or less, origin held, first 4, size under 0.70, retrace 0.38+); the pane's grey line now at the Pb ratio 0.6
 static const bool LVP_ON = false;
 // was VERSION = "1.17.0";   // 1.17.0 (2026-12-02, Rassul 14:32 CT): a Pb needs the printed ratio 0.6 or less (PBR_DR, was 0.7)
 // was VERSION = "1.16.0";   // 1.16.0 (2026-12-02, Rassul 14:25 CT "so maybe it should only use distance"): the Pb on distance only (PB_VOL false) - ratio, size vs the Rly / Cob, retracement, first 4 pullbacks
@@ -522,7 +523,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                 if (tested && end >= v.first && end <= v.last) { Prim d; d.k = 0; d.col = C_RLY; const int xc = (int)std::lround(v.X(end));
                     d.x0 = xc - 3; d.x1 = xc + 3; d.y0 = ln.y0 - 3; d.y1 = ln.y0 + 3; P.push_back(d); } }
             for (int i = std::max(r.s + 1, 1); i <= r.e && i < n; ++i) { const Bar& b = E.B[(size_t)i]; const Bar& pb = E.B[(size_t)i - 1];
-                if ((up ? b.c > lvl : b.c < lvl) && b.h - b.l > pb.h - pb.l) {
+                if ((up ? (b.l <= lvl && b.h > lvl) : (b.h >= lvl && b.l < lvl)) && b.h - b.l > pb.h - pb.l) {   // (1.19.0) the candle that breaks the pivot (was: the first close through it)
                     auto letter = [&](int at, const char* c) { if (at < v.first || at > v.last) return; const Bar& cb = E.B[(size_t)at];
                         Prim t; t.k = 1; t.s = c; t.col = 0x00FFFFFF; t.plain = true;   // (1.8.0, 09:33 CT "make the B on the break candles unbold") plain white
                         const int tw = v.textW(t.s), xc = (int)std::lround(v.X(at)), ym = (int)std::lround(v.Y((cb.o + cb.c) / 2));
