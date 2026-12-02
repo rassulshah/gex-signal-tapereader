@@ -28,7 +28,8 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-02 14:09 CT): the RS shades readable, 4 steps (RS_UP / RS_DN)
+static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-02 16:26-16:28 CT "it did not color correctly, it needed to stick out more", mockup rs-line.html, "go"): RS shade by RANK per side (the strongest bull brightest green, the weakest bear brightest red, fading toward the middle), under 1.05x always the faintest, a white outline on each side's leader
+// was static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-02 14:09 CT): the RS shades readable, 4 steps (RS_UP / RS_DN)
 static const long long PRIOR_S = 2 * 3600;      // the Cobs in the 2 hours before the session ...
 static const long long PRIOR_SHOW_S = 2 * 3600; // ... shown for the first 2 hours of it
 static const long long STALE_S = 15 * 60;       // a market whose newest bar is this much older than the clock = "*"
@@ -41,6 +42,7 @@ static const unsigned UP3[3] = { 0x0014532D, 0x0015803D, 0x0022C55E }, DN3[3] = 
 static const unsigned UP_FAINT = 0x000C2A17, DN_FAINT = 0x002E1010;   // (was the RS faint shade, too dark to read - 1.1.0)
 // (1.1.0, Rassul 2026-12-02 14:09 CT "the RS line isnt colored by intensity of green and red , it should be") the RS shades, 4 steps that read on the
 // black chart: under 1.2x, 1.2-1.5x, 1.5-2x, 2x+
+static const double RS_FLAT = 1.05;   // (1.2.0) under this a lean is drawn faintest
 static const unsigned RS_UP[4] = { 0x00166534, 0x0015803D, 0x0016A34A, 0x0022C55E }, RS_DN[4] = { 0x00991B1B, 0x00B91C1C, 0x00DC2626, 0x00EF4444 };
 static const unsigned C_BG = 0x00111111, C_EDGE = 0x00555555, C_DIM = 0x006B7280, C_TXT = 0x00E5E7EB, C_TXT2 = 0x00D1D5DB, C_BLACK = 0x00000000, C_WHITE = 0x00FFFFFF;
 
@@ -103,7 +105,7 @@ inline bool decode(const std::string& mkt, const std::string& v, long long nowMs
 }
 
 // ---- what the box shows --------------------------------------------------------------------------------------------------------
-struct RsChip { std::string pre, post; int dir = 0; unsigned bg = 0, fg = 0; bool fill = false; double score = 0; bool none = false; std::string text() const { return pre + (dir > 0 ? " ^" : dir < 0 ? " v" : " ") + post; } };
+struct RsChip { std::string pre, post; int dir = 0; unsigned bg = 0, fg = 0; bool fill = false; double score = 0; bool none = false; double r = 0; bool top = false; std::string text() const { return pre + (dir > 0 ? " ^" : dir < 0 ? " v" : " ") + post; } };
 struct CobChip { std::string pre, post; int dir = 0; unsigned bg = 0, fg = 0; long long t = 0; std::string text() const { return pre + (dir > 0 ? " ^" : " v") + post; } };   // text() = the tests' view; the box draws the arrow
 inline std::string clock12(long long t) {
     const long long d = floorDay(t); const int mn = (int)((t - d * 86400) / 60); int h = mn / 60; const int m = mn % 60; const bool pm = h >= 12; h %= 12; if (h == 0) h = 12;
@@ -116,8 +118,8 @@ inline RsChip rsChip(const std::string& mkt, const Line* L, long long clock) {
     const bool old = clock - L->now > STALE_S;
     if (!(L->up > 0) || !(L->dn > 0)) {   // one side only so far
         const int s = L->up > 0 ? 1 : -1; c.score = s * 9.0; c.fill = true; c.bg = s > 0 ? RS_UP[3] : RS_DN[3]; c.fg = C_BLACK;
-        c.pre = m; c.dir = s; c.post = std::string("all") + (old ? "*" : ""); return c; }
-    const double Lg = std::log(L->up / L->dn), r = std::exp(std::fabs(Lg)); c.score = Lg; char b[24];
+        c.r = 9; c.pre = m; c.dir = s; c.post = std::string("all") + (old ? "*" : ""); return c; }
+    const double Lg = std::log(L->up / L->dn), r = std::exp(std::fabs(Lg)); c.score = Lg; c.r = r; char b[24];
     if (r < 1.005) { c.pre = m; c.post = std::string("1.0x") + (old ? "*" : ""); c.fg = C_TXT; return c; }
     const bool up = Lg > 0;
     if (r < 1.2) { std::snprintf(b, sizeof b, "%.2fx", r); c.fill = true; c.bg = up ? RS_UP[0] : RS_DN[0]; c.fg = C_WHITE; }
@@ -128,6 +130,12 @@ inline std::vector<RsChip> rsLine(const std::vector<Line>& lines, long long cloc
     std::vector<RsChip> o;
     for (const char* m : ORDER) { const Line* f = nullptr; for (const Line& L : lines) if (L.mkt == m) f = &L; o.push_back(rsChip(m, f, clock)); }
     std::stable_sort(o.begin(), o.end(), [](const RsChip& a, const RsChip& b) { return a.score > b.score; });
+    // (1.2.0) the shade by rank: bulls from the left (strongest first), bears from the right (weakest first); 4 steps, the leader brightest
+    // and outlined; a lean under RS_FLAT stays in the faintest shade whatever its rank
+    int nb = 0; for (size_t i = 0; i < o.size(); ++i) { RsChip& c = o[i]; if (!c.fill || c.dir <= 0) continue;
+        int lvl = std::max(0, 3 - nb); if (c.r < RS_FLAT) lvl = 0; c.bg = RS_UP[lvl]; c.fg = lvl >= 2 ? C_BLACK : C_WHITE; c.top = nb == 0; ++nb; }
+    int nd = 0; for (size_t i = o.size(); i-- > 0;) { RsChip& c = o[i]; if (!c.fill || c.dir >= 0) continue;
+        int lvl = std::max(0, 3 - nd); if (c.r < RS_FLAT) lvl = 0; c.bg = RS_DN[lvl]; c.fg = lvl >= 2 ? C_BLACK : C_WHITE; c.top = nd == 0; ++nd; }
     return o;
 }
 inline std::vector<CobChip> cobLine(const std::vector<Line>& lines, long long clock) {
@@ -166,23 +174,26 @@ inline Layout layout(const std::vector<RsChip>& rs, const std::vector<CobChip>& 
     const int hdrW = std::max(textW("RS", false), textW("Cob", false)) + 6;
     int x = x0 + pad + hdrW, y = y0 + 2, right = x;
     it.push_back(Item{ 2, x0 + pad, y, x0 + pad + hdrW, y + lineH, C_DIM, "RS", 0 });
-    auto chip = [&](const std::string& pre, int dir, const std::string& post, bool fill, unsigned bg, unsigned fg) {
+    auto chip = [&](const std::string& pre, int dir, const std::string& post, bool fill, unsigned bg, unsigned fg, bool top) {
         const int aw = dir ? std::max(6, lineH / 2) : 0, sp = textW(" ", true);
         const int wPre = textW(pre, true), wPost = textW(post, true);
         const int w = wPre + sp + aw + (dir ? 1 : 0) + wPost + 2 * cpad;
         if (x + w > x0 + maxW - pad && x > x0 + pad + hdrW) { x = x0 + pad + hdrW; y += lineH + 2; }
         if (fill) it.push_back(Item{ 0, x, y, x + w, y + lineH, bg, "", 0 });
+        if (top) {   // (1.2.0) the white outline, 2 px, drawn as four fills (no host change)
+            it.push_back(Item{ 0, x, y, x + w, y + 1, C_WHITE, "", 0 }); it.push_back(Item{ 0, x, y + lineH - 1, x + w, y + lineH, C_WHITE, "", 0 });
+            it.push_back(Item{ 0, x, y, x + 1, y + lineH, C_WHITE, "", 0 }); it.push_back(Item{ 0, x + w - 1, y, x + w, y + lineH, C_WHITE, "", 0 }); }   // the host fills x0..x1+1 / y0..y1+1: each edge 2 px
         int cx = x + cpad;
         it.push_back(Item{ 1, cx, y, cx + wPre, y + lineH, fg, pre, 0 }); cx += wPre + sp;
         if (dir) { it.push_back(Item{ 4, cx, y + 2, cx + aw, y + lineH - 2, fg, "", dir }); cx += aw + 1; }
         it.push_back(Item{ 1, cx, y, cx + wPost, y + lineH, fg, post, 0 });
         x += w + gap; right = std::max(right, x);
     };
-    for (const RsChip& c : rs) chip(c.pre, c.dir, c.post, c.fill, c.bg, c.fg);
+    for (const RsChip& c : rs) chip(c.pre, c.dir, c.post, c.fill, c.bg, c.fg, c.top);
     y += lineH + 2; x = x0 + pad + hdrW;
     it.push_back(Item{ 2, x0 + pad, y, x0 + pad + hdrW, y + lineH, C_DIM, "Cob", 0 });
     if (cobs.empty()) { it.push_back(Item{ 2, x, y, x + textW("none", false), y + lineH, C_DIM, "none", 0 }); right = std::max(right, x + textW("none", false) + gap); }
-    for (const CobChip& c : cobs) chip(c.pre, c.dir, c.post, true, c.bg, c.fg);
+    for (const CobChip& c : cobs) chip(c.pre, c.dir, c.post, true, c.bg, c.fg, false);
     Lo.w = std::min(maxW, right - x0 - gap + pad); Lo.h = y + lineH + 3 - y0;
     Lo.items.push_back(Item{ 3, x0, y0, x0 + Lo.w, y0 + Lo.h, C_EDGE, "", 0 });
     for (const Item& i : it) Lo.items.push_back(i);

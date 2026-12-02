@@ -44,8 +44,9 @@ int main(int argc, char** argv) {
       std::printf("[4] the RS line\n");
       auto r = cbx::rsLine(Ls, T(0, 11, 48));
       C(r.size() == 7 && r[0].pre == "6E" && r[1].pre == "HG" && r[2].pre == "GC", "most bullish left (6E), most bearish right of those with data (GC)");
-      C(r[0].post == "1.18x*" && r[0].bg == cbx::RS_UP[0] && r[0].dir == 1, "6E: a slight lean, faintest green, two decimals, * (bars stopped 9:33)");
-      C(r[1].post == "1.3x" && r[1].bg == cbx::RS_DN[1] && r[2].post == "1.4x" && r[2].bg == cbx::RS_DN[1], "HG 1.3x / GC 1.4x dark red");
+      C(r[0].post == "1.18x*" && r[0].bg == cbx::RS_UP[3] && r[0].fg == cbx::C_BLACK && r[0].top && r[0].dir == 1, "(1.2.0) 6E: the only bull = the leader: brightest green, black text, outlined; two decimals, * (bars stopped 9:33)");
+      C(r[1].post == "1.3x" && r[1].bg == cbx::RS_DN[2] && !r[1].top && r[2].post == "1.4x" && r[2].bg == cbx::RS_DN[3] && r[2].top, "(1.2.0) by rank from the right: GC 1.4x (weakest) brightest red + outline, HG 1.3x one step darker");
+      { cbx::Line f1 = a; f1.up = 102; f1.dn = 100; std::vector<cbx::Line> F{ f1 }; auto rf = cbx::rsLine(F, T(0, 11, 48)); C(rf[0].bg == cbx::RS_UP[0] && rf[0].fg == cbx::C_WHITE, "(1.2.0) a lean under 1.05x stays faintest even as the leader"); }
       C(r[3].none && r[6].none && r[3].post == "-", "markets with no line: - last");
       cbx::Line z; z.mkt = "NG"; z.sess = T(0, 8, 0); z.now = T(0, 11, 48); z.up = 300; z.dn = 100; std::vector<cbx::Line> Z{ z };
       auto rz = cbx::rsLine(Z, T(0, 11, 48)); C(rz[0].pre == "NG" && rz[0].post == "3.0x" && rz[0].bg == cbx::RS_UP[3] && rz[0].fg == cbx::C_BLACK, "3.0x bright green, black text");
@@ -56,10 +57,10 @@ int main(int argc, char** argv) {
       std::printf("[6] the layout\n");
       auto tw = [](const std::string& s, bool) { return (int)s.size() * 7; };
       cbx::Layout Lo = cbx::layout(r, c, 100, 10, 2000, 15, tw);
-      int lines = 0; { std::vector<int> ys; for (auto& i : Lo.items) if (i.k == 0 || i.k == 1) if (std::find(ys.begin(), ys.end(), i.y0) == ys.end()) ys.push_back(i.y0); lines = (int)ys.size(); }
+      int lines = 0; { std::vector<int> ys; for (auto& i : Lo.items) if ((i.k == 0 && i.y1 - i.y0 > 1 && i.x1 - i.x0 > 1) || i.k == 1) if (std::find(ys.begin(), ys.end(), i.y0) == ys.end()) ys.push_back(i.y0); lines = (int)ys.size(); }
       C(lines == 2, "wide: RS on one line, the Cobs on one line");
       cbx::Layout Ln = cbx::layout(r, c, 100, 10, 420, 15, tw);
-      int ln2 = 0, maxR = 0; { std::vector<int> ys; for (auto& i : Ln.items) { if (i.k == 3) continue; maxR = std::max(maxR, i.x1); if ((i.k == 0 || i.k == 1) && std::find(ys.begin(), ys.end(), i.y0) == ys.end()) ys.push_back(i.y0); } ln2 = (int)ys.size(); }
+      int ln2 = 0, maxR = 0; { std::vector<int> ys; for (auto& i : Ln.items) { if (i.k == 3) continue; maxR = std::max(maxR, i.x1); if (((i.k == 0 && i.y1 - i.y0 > 1 && i.x1 - i.x0 > 1) || i.k == 1) && std::find(ys.begin(), ys.end(), i.y0) == ys.end()) ys.push_back(i.y0); } ln2 = (int)ys.size(); }
       C(ln2 >= 3, "narrow: the chips wrap onto more lines"); C(maxR <= 100 + 420 && Ln.w <= 420, "nothing past the box's width");
       int arrows = 0; for (auto& i : Lo.items) if (i.k == 4) ++arrows; C(arrows == 3 + 5, "an arrow on every RS chip with a side (6E, HG, GC) and on every Cob");
     }
