@@ -341,6 +341,12 @@ int SWC_CLASS::draw(void) {
                 if (sb::tagEv(cb.t, (int)std::lround(v.Y(cb.h)), (int)std::lround(v.Y(cb.l)), p.x0, p.y0, p.x1, p.y1, e)) board.push_back(e); }
             std::stable_sort(board.begin(), board.end(), [](const sb::Ev& a, const sb::Ev& b) { return a.bar < b.bar; });   // the board keeps the newest
             sb::publish('S', bsym, getSecondsPerBar(), bchart, bms, board); } catch (...) {}
+        // (1.12.0, Rassul 2026-12-02 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp") our Pb / Lvp pivots for lsCobSignal's Rev:
+        // "<ms>|<pivot bar END>,<side>;..." (the live view, newest 80), every draw
+        try { std::string pv = std::to_string(bms) + "|"; int cnt = 0;
+            for (size_t k = D.W.size(); k-- > 0 && cnt < 80;) { const swc::Wave& w = D.W[k]; if (!(w.pb || w.lvp) || w.e < 0 || w.e >= (int)D.B.size()) continue;
+                pv += std::to_string(D.B[(size_t)w.e].t) + (w.dir > 0 ? ",1;" : ",-1;"); ++cnt; }
+            bb::bbSet(bb::key("LRA_PBL_", bsym, getSecondsPerBar(), bchart), pv); } catch (...) {}
 #else
         const std::vector<swc::Prim> P = swc::paneLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr);
 #endif
@@ -379,12 +385,12 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // on the price chart
-    p->setDescription("LRA Sweep Cob ZigZag v1.11.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.11.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob ZigZag v1.12.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
+    p->setVersion("1.12.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
-    p->setDescription("LRA Sweep Cob v1.11.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.11.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob v1.12.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
+    p->setVersion("1.12.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

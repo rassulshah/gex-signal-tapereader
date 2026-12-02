@@ -30,6 +30,7 @@
 #include "CobSignalLogic.h"
 #include "AccumLogic.h"            // (1.8.3) lsRevRead's accumulation / distribution zones: the boxes on the price chart
 #include "HostSlot.h"
+#include "BannerBoard.h"           // (1.16.0) bb::bbGet: the Price Wave's Pb / Lvp pivots (LRA_PBL_, from lsSweepCobZig)
 #include "SignalBoard.h"           // (1.9.2) sb::publish('K', ...) - the candle labels as drawn (lsRevReadMarks keeps clear of them)
 static const bool CS_COB_LABELS = false;   // (1.15.0) false: no Cob / Lvp candle labels (lsSweepCobZig draws the Price Wave Cob / Lvp); Rev, the Fib and 3-hour lines unchanged
 #ifndef LSPERF_PLUGIN   // (2026-11-18 memory hunt) the IRT performance guard: time and memory of every calc / draw (Perf\perf- / permem-<plugin>)
@@ -55,7 +56,8 @@ static const bool CS_COB_LABELS = false;   // (1.15.0) false: no Cob / Lvp candl
 #define CS_SEP "/"
 #endif
 
-static const char* CS_VERSION = "1.15.0";   // (1.15.0, Rassul 2026-12-02 08:08 CT) host only: no Cob / Lvp candle labels (CS_COB_LABELS) - lsSweepCobZig draws the Price Wave Cob; engine = CobSignalLogic 1.14.0
+static const char* CS_VERSION = "1.16.0";   // (1.16.0, Rassul 2026-12-02 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp", "go") a Rev is drawn only when its pullback holds a Price Wave Pb / Lvp (CobSignalLogic 1.15.0)
+// was static const char* CS_VERSION = "1.15.0";   // (1.15.0, Rassul 2026-12-02 08:08 CT) host only: no Cob / Lvp candle labels (CS_COB_LABELS) - lsSweepCobZig draws the Price Wave Cob; engine = CobSignalLogic 1.14.0
 // was static const char* CS_VERSION = "1.14.0";   // (1.14.0, Rassul 2026-11-30 10:03-10:08 CT "build") Mub / Mdb after the Lvp (CobSignalLogic 1.14.0)
 // was static const char* CS_VERSION = "1.13.0";   // (1.13.0, Rassul 2026-11-30 09:46-09:57 CT) the Lvp rule: volume under 0.382, distance ratio under 1, retracement 0.382 - 0.618 (CobSignalLogic 1.13.0)
 // was static const char* CS_VERSION = "1.12.1";   // (1.12.1, 2026-11-26 17:21 CT) Asia 6:00 PM - 2:00 AM CT (CobSignalLogic 1.12.1)
@@ -262,6 +264,19 @@ int CobSignal::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                 if (b.yAbs > y0 && b.yAbs < y1) { setPen((COLOR)b.col, 2, P_SOLID); ln(x0, b.yAbs, x1, b.yAbs); }
                 ++S->acDrawn; }
         }
+        {   // (1.16.0, Rassul 2026-12-02 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp") the Price Wave's Pb / Lvp pivots on this
+            // chart: "<ms>|<t>,<side>;..." (lsSweepCobZig, fresh 60 s). A Rev is drawn only when its pullback holds one; no Price Wave = no Rev.
+            v.pbGate = true;
+            const char* sy = getSymbol(); const char* chl = getChartLabel(); std::string val;
+            const long long ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            if (sy && chl && bb::bbGet(bb::key("LRA_PBL_", sy, getSecondsPerBar(), chl), val) && val.size() < 8000) {
+                const size_t bar = val.find('|'); long long st = -1;
+                if (bar != std::string::npos && bb::num(val.substr(0, bar), st) && ms >= st && ms - st <= bb::FRESH_MS) {
+                    size_t a = bar + 1;
+                    while (a < val.size()) { size_t e = val.find(';', a); if (e == std::string::npos) e = val.size();
+                        const std::string it = val.substr(a, e - a); const size_t c2 = it.find(','); long long t = 0, d = 0;
+                        if (c2 != std::string::npos && bb::num(it.substr(0, c2), t) && bb::num(it.substr(c2 + 1), d) && (d == 1 || d == -1)) v.pbl.push_back(std::make_pair(t, (int)d));
+                        a = e + 1; } } } }
         std::vector<cobs::Prim> P = cobs::htfLayout(S->E, v);           // (1.7.0) the 3-hour R1 / R2 / S1 / S2 lines first
         { const std::vector<cobs::Prim> Q = cobs::fibLayout(S->E, v); P.insert(P.end(), Q.begin(), Q.end()); }   // (1.5.0) the Fib lines (under the labels)
         const size_t labFrom = P.size();                                  // (1.9.2) the candle labels (Cob..., Lvp, Rev) start here
@@ -307,6 +322,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA CoB Signal v1.10.0 - the CoB = a COMPLETED 3-bar High/Low ZigZag wave whose origin swept a named key level (in RTH) or a 3-hour support or resistance (spring / upthrust): the origin is the low of the 3-hour down swing below S1 or S2 (bear: the high above R1 or R2), the level still standing (no 3-hour close beyond it), and the wave closes back through it. 3-hour bars from 5:00 PM CT, 1-bar ZigZag; R1 / S1 = the last pivot high / low, R2 / S2 = the higher / lower of the last two; the four lines are drawn. From the 5:00 PM session start to 11:00 AM CT, >= 1.9x the last 20 waves, >= 3 bars, room 0.1 ADR, ZZO Combo count >= 10. Cob, Cob+R, Cob+V; Fib lines (stop 0, entry 38.2%, BE, 1.272 / 1.618 / 2.0); Lvp = low-volume pullback after a drawn CoB. Rev = the CoB pullback Rev: the first bar that closes above the prior bar's high (below its low for a bear CoB) while the pullback has carried 0.5x of the CoB wave's volume or less; up to 3 Revs on 3 separate pullbacks, until a bar closes through the CoB origin. Decided at the bar close, never repainted.");
-    p->setVersion("1.15.0");   // = CS_VERSION (gex-build reads this literal)
+    p->setVersion("1.16.0");   // = CS_VERSION (gex-build reads this literal)
     return p;
 }

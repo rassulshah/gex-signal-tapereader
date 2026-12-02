@@ -51,7 +51,8 @@
 
 namespace cobs {
 
-static const char* const VERSION = "1.14.0";   // (1.14.0, Rassul 2026-11-30 10:03-10:08 CT "identify the Mub or Mdb ... the markup bar or the markdown bar. it is the trigger and it occurs after the lvp. it is a bar that fits the condition of the blue dot", "it should have the Mdb badge. its strenthline can indicate the br max value and the ratio", "build") after a drawn Lvp, the FIRST candle that fits the thrust dot in the CoB's direction (its colour, Thrust and PIC 1.20+, still at the Lvp pivot) = Mub (bull CoB, green, under the candle) / Mdb (bear CoB, red, over it), strength line "R<BRMax> <thrust>x"; cancelled when price trades through the CoB wave's origin first; decided at the candle's close, never repainted
+static const char* const VERSION = "1.15.0";   // (1.15.0, Rassul 2026-12-02 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp", "go") a Rev is drawn only when its pullback holds a Price Wave Pb / Lvp (View::pbGate); the Rev rule and its record are unchanged
+// was VERSION = "1.14.0";   // (1.14.0, Rassul 2026-11-30 10:03-10:08 CT "identify the Mub or Mdb ... the markup bar or the markdown bar. it is the trigger and it occurs after the lvp. it is a bar that fits the condition of the blue dot", "it should have the Mdb badge. its strenthline can indicate the br max value and the ratio", "build") after a drawn Lvp, the FIRST candle that fits the thrust dot in the CoB's direction (its colour, Thrust and PIC 1.20+, still at the Lvp pivot) = Mub (bull CoB, green, under the candle) / Mdb (bear CoB, red, over it), strength line "R<BRMax> <thrust>x"; cancelled when price trades through the CoB wave's origin first; decided at the candle's close, never repainted
 // was static const char* const VERSION = "1.13.0";   // (1.13.0) (Rassul 2026-11-30 09:46-09:57 CT "we have to redefine an lvp", "volume ... less than .382", "distance <1", "we have to start with a retracemetn of at least .38 .. because it isnt a pullback without a retracement") Lvp = a pullback wave with volume under 0.382 of the Cob wave, distance ratio under 1 (its size / the mean of the 20 same-way waves before, 5+ needed) and a retracement of the Cob wave of 0.382 - 0.618 at its end (631 study Cobs: 64% worked with it vs 46% without, both halves; past 0.618 31%); was volume <= 1/3 only
 // was static const char* const VERSION = "1.12.1";   // (1.12.1, Rassul 2026-11-26 17:21 CT "yes" to Asia 6:00 PM - 2:00 AM CT) AsiaHI / AsiaLO (KeyLevelsLogic) from the Asia session to 2:00 AM (was 1:00 AM)
 // was static const char* const VERSION = "1.12.0";   // (1.12.0, Rassul 2026-11-25 15:43-15:44 CT "get rid of tracking that type of cob", "cob must have at least 10" (GC 11-25 8:18 AM CoB, ZZO 0, was logged)) a CoB under ZZO 10 is no longer TRACKED: its COB / ZZO / LVP / REV lines are never written to the record (a CoB is written once its ZZO count reaches 10; one still counting waits); the status counts and LAST lines list tracked CoBs only
@@ -614,7 +615,17 @@ inline void gate(const std::vector<std::string>& in, const std::vector<Mark>& ma
 }
 
 // ---- the drawing (SDK-free): the label under a bull CoB bar's low / over a bear's high, bull green / bear red, never over another label
-struct View { int l = 0, t = 0, r = 800, b = 600, first = 0, last = 0; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW; };
+struct View { int l = 0, t = 0, r = 800, b = 600, first = 0, last = 0; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW;
+    // (1.15.0, Rassul 2026-12-02 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp", "go") the Price Wave's Pb / Lvp pivots (bar END
+    // time, the pullback wave's side) from lsSweepCobZig; pbGate on = a Rev is drawn only when its pullback holds one of them
+    bool pbGate = false; std::vector<std::pair<long long, int> > pbl; };
+// a Rev's pullback runs from the bar after the CoB's running extreme (topIdx) to the Rev bar: a Pb / Lvp pivot of the opposite side inside it
+inline bool revHasPb(const std::vector<Bar>& B, const RevMark& m, const std::vector<std::pair<long long, int> >& pbl) {
+    if (m.topIdx < 0 || m.idx < 0 || m.idx >= (int)B.size() || m.topIdx >= (int)B.size()) return false;
+    const long long t0 = B[(size_t)m.topIdx].t, t1 = B[(size_t)m.idx].t;
+    for (const std::pair<long long, int>& p : pbl) if (p.second == -m.side && p.first > t0 && p.first <= t1) return true;
+    return false;
+}
 struct Prim { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string text; bool line = false; bool tiny = false; bool badge = false; std::string text2; int flag = 0; };   // (1.10.0) badge = a filled tag (black text), text2 = its 2nd line (small), flag 7 = a Rev (SignalBoard K)   // (1.5.0) line = a horizontal line x0..x1 at y0; tiny = the Fib labels' smaller font
 static const unsigned C_BULL = 0x0022C55E, C_BEAR = 0x00EF4444;   // 0x00RRGGBB
 static const int GAP = 18;
@@ -701,6 +712,7 @@ inline std::vector<Prim> layout(const Engine& E, const View& v)
     std::vector<long long> revAt;                    // (1.8.1) one "Rev" per bar and side (two CoBs can give a Rev on the same bar)
     for (const RevMark& m : E.revs) {
         if (m.idx < v.first || m.idx > v.last || m.idx >= (int)E.B.size()) continue;
+        if (v.pbGate && !revHasPb(E.B, m, v.pbl)) continue;   // (1.15.0) no Pb / Lvp in its pullback: not drawn (still decided and recorded)
         { const long long key = (long long)m.idx * 2 + (m.side > 0 ? 1 : 0); bool dup = false; for (long long q : revAt) if (q == key) { dup = true; break; } if (dup) continue; revAt.push_back(key); }
         const Bar& b = E.B[(size_t)m.idx]; const std::string s = "Rev", s2 = strengthOf(E.B, m.idx); const int w = std::max(v.textW ? v.textW(s) : 21, (int)s2.size() * 6) + 6, h = BADGE_H1 + (s2.empty() ? 0 : BADGE_H2); const double x = v.X(m.idx); const bool above = m.side > 0;   // (1.10.0) a badge + its strength
         int y = above ? (int)std::lround(v.Y(b.h)) - COB_OFF - h : (int)std::lround(v.Y(b.l)) + COB_OFF;
