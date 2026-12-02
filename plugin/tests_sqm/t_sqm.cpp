@@ -4,7 +4,7 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
-struct Sess { std::vector<long long> key; std::vector<double> c, l, h, xU, xD, o; std::vector<int> hlU, hlD, hbU, hbD, fu, hmU, hmD; std::vector<long long> bu, se; std::vector<double> vp, vn; std::vector<prd::KeyRun> runs; int n = 0; double minRel = 1.0; long long hLots = 1000; std::vector<std::vector<long long> > lot; };
+struct Sess { std::vector<long long> key; std::vector<double> c, l, h, xU, xD, o; std::vector<int> hlU, hlD, hbU, hbD, fu, hmU, hmD; std::vector<long long> bu, se; std::vector<double> vp, vn, vw; std::vector<prd::KeyRun> runs; int n = 0; double minRel = 1.0; long long hLots = 1000; std::vector<std::vector<long long> > lot; };
 struct Src { const Sess* s; int cut;
     bool ok(int k) const { return k >= 0 && k < s->n && k <= cut; }
     double c(int k) const { return s->c[(size_t)k]; } double o(int k) const { return !s->o.empty() ? s->o[(size_t)k] : k > 0 ? s->c[(size_t)k - 1] : s->c[(size_t)k]; }   /* (1.5.0) without opens (the synthetic tests): the open = the candle before's close */ double l(int k) const { return s->l[(size_t)k]; } double h(int k) const { return s->h[(size_t)k]; }
@@ -21,7 +21,7 @@ struct Src { const Sess* s; int cut;
     double burst(int k, int dir) const { return dir > 0 ? s->xD[(size_t)k] : s->xU[(size_t)k]; }
     bool fuel(int k0, int k, int, double) const { return s->fu[(size_t)k] != 0 && k >= k0; }
     long long buy(int k) const { return s->bu[(size_t)k]; } long long sell(int k) const { return s->se[(size_t)k]; }   // (1.7.0)
-    double vper(int k) const { return s->vp[(size_t)k]; } double vnear(int k, double, int) const { return s->vn[(size_t)k]; } };
+    double vper(int k) const { return s->vp[(size_t)k]; } double vnear(int k, double, int) const { return s->vn[(size_t)k]; } double vwap(int k) const { return s->vw.empty() ? 0.0 : s->vw[(size_t)k]; } };   // (1.8.0) vw empty = unknown
 static void add(Sess& s, long long key, double h, double l, double c, double xU = 1, double xD = 1) { s.bu.push_back(0); s.se.push_back(0); s.vp.push_back(0); s.vn.push_back(0); s.key.push_back(key); s.h.push_back(h); s.l.push_back(l); s.c.push_back(c); s.xU.push_back(xU); s.xD.push_back(xD); s.hlU.push_back(0); s.hlD.push_back(0); s.hbU.push_back(0); s.hbD.push_back(0); s.hmU.push_back(0); s.hmD.push_back(0); s.fu.push_back(0); s.n++; }
 static std::string str(const std::vector<sqm::Mark>& v) { std::string o; for (const sqm::Mark& m : v) { if (!o.empty()) o += " "; o += sqm::name(m.code); o += m.dir > 0 ? "+" : "-"; } return o; }
 static int fails = 0;
@@ -155,6 +155,10 @@ int main(int argc, char** argv) {
       { Sess q = mk(400, 100, 0, 0); Src S{ &q, 15 }; std::vector<sqm::Mark> v; for (const sqm::Emit& e : sqm::decideAt(S, 15, 0)) if (e.bar == 15) v.push_back(e.m); eq(str(sqm::drawn(v)), "A+ R+", "A drawn first"); }
       { Sess q = mk(200, 100, 0, 0); q.xD[14] = 1.3; q.xD[15] = 2.0; add(q, 1000 + 16 * 180, 102.8, 101.5, 102.7, 0.5, 2.5);   // 16: under the level, not crossing it
         Src S{ &q, q.n - 1 }; const std::vector<sqm::Piv> PV = sqm::pivots(S, 0, q.n - 1); char b[48]; std::snprintf(b, sizeof b, "%.1f %.1f %.1f", sqm::stopVal(S, PV, 14, 1, 0), sqm::stopVal(S, PV, 15, 1, 0), sqm::stopVal(S, PV, 16, 1, 0));
-        eq(b, "1.3 2.0 0.0", "strip: crossing candles only for a swing (16 trades under it without crossing)"); } }
+        eq(b, "1.3 2.0 0.0", "strip: crossing candles only for a swing (16 trades under it without crossing)"); }
+      // 13. (1.8.0) the E needs its reclaim candle (15, close 104) to close above the session VWAP; unknown VWAP keeps it; the A is untouched
+      { Sess q = mk(80, 60, 0, 0); q.vw.assign((size_t)q.n, 0.0); q.vw[15] = 105.0; eq(all(q), "14sr+ 15r+ ", "E dropped: the reclaim closed 104 under the VWAP 105"); }
+      { Sess q = mk(80, 60, 0, 0); q.vw.assign((size_t)q.n, 0.0); q.vw[15] = 103.0; eq(all(q), "15E+ 14sr+ 15r+ ", "E kept: the reclaim closed 104 over the VWAP 103"); }
+      { Sess q = mk(400, 100, 0, 0); q.vw.assign((size_t)q.n, 0.0); q.vw[15] = 105.0; eq(all(q), "15A+ 14sr+ 15r+ ", "the A keeps no VWAP rule"); } }
     std::cout << (fails ? "FAILED " : "all passed ") << fails << "\n"; return fails ? 1 : 0;
 }

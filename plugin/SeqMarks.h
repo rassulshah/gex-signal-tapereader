@@ -98,7 +98,7 @@
 #include "PressRead.h"
 
 namespace sqm {
-static const char* const VERSION = "1.7.0";
+static const char* const VERSION = "1.8.0";   // (1.8.0, Rassul 2026-12-01 21:35-21:37 CT "lets also require the reclaim to be above the vwap for exhaustion (green bullish) and vice versa", "yes, for the E exhaution") the E needs its reclaim candle to CLOSE above the session VWAP (bullish) / below it (bearish); Src::vwap(k) <= 0 = unknown (the E is kept)
 static const int FRESH_N = 10, FRESH_PUSH = 3, FRESH_RANGE_N = 14; static const double FRESH_X = 1.0;   // (1.4.3 / 1.5.1) see fresh()
 static const double STRIP_X = 1.0;     // (1.4.0) the least burst the stops strip prints
 static const int STRIP_WIN_LOCAL = 3;  // (1.5.0, Rassul 17:04 CT "for swring runs , 5 bar limit is a bit much .. limit it to 3") a swing pivot: 3 candles after the break
@@ -287,6 +287,9 @@ inline int aeOf(const Src& S, const std::vector<Piv>& PV, const Piv& p, int k, i
         if (per > 0 && near >= 0 && near / 3.0 < THIN_X * per) return E; }
     return -1;
 }
+// (1.8.0) does candle j close on the side of the session VWAP that dir needs (above for bullish)? an unknown VWAP (<= 0) passes
+template <class Src>
+inline bool vwapSide(const Src& S, int j, int dir) { const double v = S.vwap(j); return !(v > 0) || (dir > 0 ? S.c(j) > v : S.c(j) < v); }
 // the local run DECIDED on candle d (d = its reclaim candle) for sequence direction dir (+1 = sell stops under a pivot low); candles <= d only
 template <class Src>
 inline LRun localDecided(const Src& S, const std::vector<Piv>& PV, int d, int dir, int first) {
@@ -332,7 +335,7 @@ inline std::vector<Emit> decideAt(const Src& S, int i, int first) {
                 else if (code == U) { const double bx = j > L.brk && (dir > 0 ? S.l(j) < L.px : S.h(j) > L.px) && newExt(S, L.brk, j, dir) ? S.burst(j, dir) : -1.0; y = bx >= 0 && bx < USED_X; }
                 if (y) return j; }
             return -1; };
-        if (d == i && L.ae >= 0) add(i, L.ae);   // (1.7.0) A / E on the reclaim candle
+        if (d == i && L.ae >= 0 && (L.ae != E || vwapSide(S, i, dir))) add(i, L.ae);   // (1.7.0) A / E on the reclaim candle; (1.8.0) the E only with the reclaim closed on the right side of the session VWAP
         if (!L.sr) continue;   // (1.7.0) no stops fired on a crossing candle: no stop-run letters
         if (d == i) { add(L.at, SR); add(i, R);
             for (int code : { H, HL, U, F }) { const int j = firstOf(code); if (j >= 0) add(j, code, code == HL ? xv(S.hlx(j, dir)) : code == H ? xv(S.hmx(j, dir)) : 0); } }
