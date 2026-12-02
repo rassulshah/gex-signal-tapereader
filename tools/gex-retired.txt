@@ -2,3 +2,5 @@
 # 2026-11-29 19:37 CT, Rassul removed BookFlow from his charts ("i dont use it"; the Reversal Read replaces it)
 BookFlow
 BookFlowBg
+# 2026-12-02 retired by lra.unused_audit: on no chart for 7+ days, read by nothing
+MorrisRSI
