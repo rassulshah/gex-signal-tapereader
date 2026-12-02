@@ -113,6 +113,7 @@ bool SWD_CLASS::feed(SWDState& S) {
     S.off = std::max(0, closed - swd::MAX_BARS); S.B.clear(); S.B.reserve((size_t)(closed - S.off));
     for (int i = S.off; i < closed; ++i) {
         swd::Bar b; b.t = (long long)times[i]; b.o = op[i]; b.h = hi[i]; b.l = lo[i]; b.c = cl[i]; b.v = (long)vol.count >= n ? (double)vol[i] : 0.0;
+        { struct tm t; std::memset(&t, 0, sizeof t); if (getLocaltime((RTDATE)times[i], &t)) { b.days = svl::daysFromCivil(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday); b.endSec = t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec; } }   // (1.2.0) for the session VWAP
         if (!swd::fin(b.o) || !swd::fin(b.h) || !swd::fin(b.l) || !swd::fin(b.c) || b.h < b.l) continue;
         if (!swd::fin(b.v) || b.v < 0) b.v = 0;
         S.B.push_back(b);
@@ -133,7 +134,8 @@ void SWD_CLASS::pump() {
     SWDState* S = slot_.get(this, true); if (!S) return;
     if (!identify(*S)) return;
     if (feed(*S)) {
-        S->R = swd::run(S->B, SWD_KIND); ++S->runs;
+        { int om = -1, cm = -1; const std::string mk = mkey::norm(S->mkt); if (!svl::rthOf(mk.c_str(), om, cm)) { om = -1; cm = -1; }
+          S->R = swd::run(S->B, SWD_KIND, S->spb, om, cm); } ++S->runs;   // (1.2.0) + the session VWAP filter
         bool changed = false;
         for (const swd::Div& d : S->R.decided) { const long long k = swd::dvKey(d); if (!S->rec.count(k)) { S->rec[k] = d; changed = true; } }
         while (S->rec.size() > 4000) { S->rec.erase(S->rec.begin()); changed = true; }

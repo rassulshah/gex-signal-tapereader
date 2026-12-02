@@ -37,17 +37,20 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "SessionVWAPLogic.h"   // (1.2.0) the session VWAP, the same arithmetic as lsSessionVWAP
 
 namespace swd {
-static const char* const VERSION = "1.1.0";   // (1.1.0, Rassul 2026-12-01 20:05 CT "im not using the trend right now .. it should show the diversion once the close reclaims the level, which the green bar did") no trend filter (USE_TREND false); a red close under the swing before the reclaim no longer cancels it - the reclaim (a green close back above within 3) decides
+static const char* const VERSION = "1.2.0";   // (1.2.0, Rassul 2026-12-01 21:18 CT "the green divergence will only show if the high of the sweep is above session vwap and vice versa") VWAP filter: a bullish sweep candle's HIGH above the session VWAP (a bearish one's LOW below it), the same session VWAP as lsSessionVWAP (SessionVWAPLogic.h: RTH in the day session, the overnight VWAP overnight, frozen RTH after the close)
+// was VERSION "1.1.0";   // (1.1.0, Rassul 2026-12-01 20:05 CT "im not using the trend right now .. it should show the diversion once the close reclaims the level, which the green bar did") no trend filter (USE_TREND false); a red close under the swing before the reclaim no longer cancels it - the reclaim (a green close back above within 3) decides
 static const unsigned C_BLUE = 0x003D8BFF, C_GREEN = 0x0026C35A, C_RED = 0x00E04848;   // IRT COLOR = 0x00RRGGBB
 enum Kind { MFI = 0, MOM = 1 };
 static const int MFI_N = 5, MFI_SM = 2, MOM_N = 5, ZZ = 3, SWINGS = 3, RECLAIM = 3, SMA_F = 50, SMA_S = 100, GAP_N = 20;
 static const double MFI_GAP = 5.0, MFI_PIN_LO = 5.0, MFI_PIN_HI = 95.0, MOM_GAP_X = 0.10;
 static const int MAX_BARS = 3000;
-static const bool USE_TREND = false;   // (1.1.0) the 50 / 100 SMA filter, off for now (Rassul 20:05 CT)
+static const bool USE_TREND = false;
+static const bool USE_VWAP = true;    // (1.2.0) the session VWAP filter (Rassul 21:18 CT)   // (1.1.0) the 50 / 100 SMA filter, off for now (Rassul 20:05 CT)
 
-struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0, v = 0; };
+struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0, v = 0; long days = 0; int endSec = -1; };   // (1.2.0) days / endSec = the bar END in Central (civil day, second of day) for the session VWAP; endSec < 0 = unknown
 struct Piv { int bar = 0, side = 0, conf = 0; double px = 0; };          // side -1 = low, +1 = high; conf = the candle that confirmed it
 struct Div { long long tRef = 0, tRec = 0; int dir = 0; };              // decided: green (+1) / red (-1) from tRef's candle to tRec's
 struct Live { bool ok = false; int iRef = -1, dir = 0; };               // a sweep waiting for its reclaim
@@ -91,9 +94,21 @@ inline std::vector<Piv> pivots(const std::vector<Bar>& B) {
 
 struct Result { std::vector<Div> decided; Live live; };
 
+// (1.2.0) the session VWAP of every candle (0 = none): lsSessionVWAP's arithmetic - RTH VWAP in the day session (frozen after the close),
+// the overnight VWAP overnight. openMin < 0 or unknown bar times = all 0 (the filter then lets nothing through)
+inline std::vector<double> sessionVwap(const std::vector<Bar>& B, int per, int openMin, int closeMin) {
+    const size_t n = B.size(); std::vector<double> V(n, 0.0); if (openMin < 0 || per <= 0) return V;
+    std::vector<svl::Bar> S(n); for (size_t i = 0; i < n; ++i) { if (B[i].endSec < 0) return V; S[i].days = B[i].days; S[i].endSec = B[i].endSec; S[i].h = (float)B[i].h; S[i].l = (float)B[i].l; S[i].c = (float)B[i].c; S[i].v = B[i].v; }
+    std::vector<float> out; svl::run(S, per, openMin, closeMin, out);
+    for (size_t i = 0; i < n; ++i) { const svl::Cls c = svl::classify(S[i].days, S[i].endSec, per, openMin, closeMin);
+        const float v = c.kind == svl::ON ? out[i * 11 + 5] : (c.kind == svl::RTH || c.kind == svl::POST) ? out[i * 11] : 0.0f; V[i] = v > 0 ? (double)v : 0.0; }
+    return V;
+}
+
 // every sweep of the closed candles B (the last one included); candles after a sweep are read only up to its reclaim
-inline Result run(const std::vector<Bar>& B, int kind) {
+inline Result run(const std::vector<Bar>& B, int kind, int per = 0, int openMin = -1, int closeMin = -1) {
     Result R; const int n = (int)B.size(); if (n < SMA_S + 2) return R;
+    const std::vector<double> VW = USE_VWAP ? sessionVwap(B, per, openMin, closeMin) : std::vector<double>();
     const std::vector<double> I = osc(B, kind); const std::vector<Piv> PV = pivots(B);
     std::vector<double> cs(n + 1, 0.0); for (int i = 0; i < n; ++i) cs[i + 1] = cs[i] + B[i].c;
     for (int side = -1; side <= 1; side += 2) {
@@ -116,6 +131,7 @@ inline Result run(const std::vector<Bar>& B, int kind) {
                 bool firstBreak = true; for (int j = p.bar + 1; j < i && firstBreak; ++j) if (beyond(j)) firstBreak = false;
                 if (!firstBreak) continue;
                 if (!withTrend || !fin(I[i])) continue;
+                if (USE_VWAP && !(VW[i] > 0 && (dir > 0 ? B[i].h > VW[i] : B[i].l < VW[i]))) continue;   // (1.2.0) the sweep candle reaches across the session VWAP
                 double ref = NAN; int iRef = -1;
                 for (int j = std::max(0, p.bar - 1); j < i; ++j) if (fin(I[j]) && (!fin(ref) || (dir > 0 ? I[j] < ref : I[j] > ref))) { ref = I[j]; iRef = j; }
                 if (iRef < 0) continue;
