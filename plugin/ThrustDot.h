@@ -1,4 +1,4 @@
-// ThrustDot.h 1.0.0 (2026-11-27) -- the cyan THRUST DOT, SDK-free (tests_levelmarks/t_td100). Rassul 2026-11-27 12:38-12:44 CT: "i want to add a blue
+// ThrustDot.h 1.1.0 (2026-12-02, Rassul 05:49 CT on the rules "it can be 2. or 3."): Thrust >= 1.20 OR PIC >= 1.20 (was both). 1.0.0 (2026-11-27) -- the cyan THRUST DOT, SDK-free (tests_levelmarks/t_td100). Rassul 2026-11-27 12:38-12:44 CT: "i want to add a blue
 // cyan dot on a green candle that has its low below the high of the down pivot and vice versa, that has its thrust and pic greater than or equal to 1.2";
 // 12:39 "put the cyan dot in the range bar and in the candle in the middle"; 12:44 "1. yes 2. every 3. all 4. no repaint" (the pivot candle itself counts,
 // every candle that passes, overnight and RTH, never repaints). Mockup Dot-mockup.html.
@@ -14,7 +14,7 @@
 #include <vector>
 
 namespace tdot {
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";
 static const int N = 14; static const double MIN_X = 1.2;
 struct Chart { std::vector<long long> T; std::vector<double> O, H, L, C; };   // the chart's closed candles (T ascending, the stamps of B)
 // Thrust and PIC of chart candle k over the 14 usable candles before it (an empty candle - all zero - is skipped); false = not enough candles
@@ -40,7 +40,7 @@ inline std::map<long long, int> dots(const std::vector<wyr::Bar>& B, const Chart
         if (decided) decided->push_back(b.t);
         const bool g = b.c > b.o, r = b.c < b.o; if (!g && !r) continue;
         const auto kt = std::lower_bound(X.T.begin(), X.T.end(), b.t); if (kt == X.T.end() || *kt != b.t) continue;
-        double th = 0, pc = 0; if (!thPic(X, (int)(kt - X.T.begin()), th, pc) || th < MIN_X || pc < MIN_X) continue;
+        double th = 0, pc = 0; if (!thPic(X, (int)(kt - X.T.begin()), th, pc) || (th < MIN_X && pc < MIN_X)) continue;   // (1.1.0) Thrust OR PIC
         const std::vector<wyr::Bar> pre(B.begin(), B.begin() + i + 1); const std::vector<wyr::Leg> LG = wyr::legs(pre);
         const int a = LG[(size_t)i].a, d = LG[(size_t)i].dir; if (a < 0 || a > i) continue;
         bool ok = false;

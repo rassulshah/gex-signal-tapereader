@@ -115,7 +115,8 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.65.0"   // (0.65.0, Rassul 2026-12-02 05:22-05:29 CT "show the signals live and repaint them as needed"): the sequence letters (A / E, sr / r / u ...) of the FORMING candle are drawn live in the Signals strip (judged as if it closed now; repaints; never recorded) and its A / E go to RevRead\\sqmlive-<MKT>-<spb>.txt for lsRevReadMarks
+#define RVS_VERSION "0.65.1"   // (0.65.1, Rassul 2026-12-02 05:49 CT "it can be 2. or 3."): ThrustDot 1.1.0 - the cyan thrust dot needs Thrust >= 1.20 OR PIC >= 1.20 (was both)
+// was #define RVS_VERSION "0.65.0"   // (0.65.0, Rassul 2026-12-02 05:22-05:29 CT "show the signals live and repaint them as needed"): the sequence letters (A / E, sr / r / u ...) of the FORMING candle are drawn live in the Signals strip (judged as if it closed now; repaints; never recorded) and its A / E go to RevRead\\sqmlive-<MKT>-<spb>.txt for lsRevReadMarks
 // was #define RVS_VERSION "0.64.0"   // (0.64.0, Rassul 2026-12-01 21:35-21:37 CT "require the reclaim to be above the vwap for exhaustion (green bullish) and vice versa", "yes, for the E exhaution"): SeqMarks 1.8.0 - the E only when its reclaim candle closes above the session VWAP (bullish) / below it (bearish); the session VWAP = lsSessionVWAP's (SessionVWAPLogic.h)
 static const bool SQ_LIVE = true;   // (0.65.0) false = the 0.64.0 rule: letters on closed candles only
 // was #define RVS_VERSION "0.63.0"   // (0.63.0, Rassul 2026-12-01 18:46-18:48 CT "instead of having a stops strips below the bars , use it to for the signals", "you can have other signals as well like h sr etc. so all the signals will be there", mockup signals-strip.html): the strip under the bars is the SIGNALS strip - every sequence letter (sr / r / h / hl / u / f / A / E, key and local) sits there in its candle's column, up to 2 rows (the first by priority on top), green / red; the Stops values are gone and nothing is written over the bars
@@ -184,7 +185,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.65.0");
+    p->setVersion("0.65.1");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }

@@ -17,8 +17,8 @@ int main() {
     bool d906 = false, d1118 = false; for (const auto& kv : D) { if (W[at(kv.first)] == "09:06" && kv.second == 1) d906 = true; if (W[at(kv.first)] == "11:18" && kv.second == 1) d1118 = true; }
     chk(d906, "9:09 AM (store 09:06) green, Thrust 1.34 / PIC 2.62, low under the 9:06 pivot candle's high: bullish dot");
     chk(d1118, "11:21 AM (store 11:18) green, Thrust 1.58 / PIC 2.01: bullish dot");
-    bool colour = true, strong = true; for (const auto& kv : D) { const size_t i = at(kv.first); if (kv.second > 0 ? !(B[i].c > B[i].o) : !(B[i].c < B[i].o)) colour = false; double th, pc; if (!tdot::thPic(X, (int)i, th, pc) || th < 1.2 || pc < 1.2) strong = false; }
-    chk(colour, "every dot has its own colour (green bullish, red bearish)"); chk(strong, "every dot: Thrust >= 1.20 and PIC >= 1.20");
+    bool colour = true, strong = true; for (const auto& kv : D) { const size_t i = at(kv.first); if (kv.second > 0 ? !(B[i].c > B[i].o) : !(B[i].c < B[i].o)) colour = false; double th, pc; if (!tdot::thPic(X, (int)i, th, pc) || (th < 1.2 && pc < 1.2)) strong = false; }
+    chk(colour, "every dot has its own colour (green bullish, red bearish)"); chk(strong, "every dot: Thrust >= 1.20 or PIC >= 1.20 (1.1.0)");
     // no repaint: the dots of every prefix are exactly the full run's dots up to that candle
     bool same = true; for (size_t n = 30; n <= B.size(); n += 13) { const std::vector<wyr::Bar> b2(B.begin(), B.begin() + n); const auto D2 = tdot::dots(b2, X);
         for (const auto& kv : D) if (kv.first <= b2.back().t && (!D2.count(kv.first) || D2.at(kv.first) != kv.second)) same = false;
