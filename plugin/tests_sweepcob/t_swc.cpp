@@ -159,7 +159,7 @@ int main() {
       // size and volume < 0.68; a badge per Pb; and a box another indicator drew (View::keep) pushes our label out instead of covering it
       const swc::Engine V = swc::liveView(E, nullptr); long pbs = 0; bool ok = true;
       for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& p = V.W[k]; if (!p.pb) continue; ++pbs; bool found = false;
-          for (size_t j = k; j-- > 0 && !found;) { const swc::Wave& r = V.W[j]; if (!r.rly || r.dir == p.dir) continue;
+          for (size_t j = k; j-- > 0 && !found;) { const swc::Wave& r = V.W[j]; if ((!r.rly && !r.cob) || r.dir == p.dir) continue;
               int n = 0; for (size_t q = j + 1; q <= k; ++q) if (V.W[q].dir != r.dir) ++n; if (n > 3) break;
               const double rx = r.dir > 0 ? V.B[(size_t)r.e].h : V.B[(size_t)r.e].l, px2 = p.dir < 0 ? V.B[(size_t)p.e].l : V.B[(size_t)p.e].h;
               const double ret = (r.dir > 0 ? rx - px2 : px2 - rx) / r.size;
@@ -172,7 +172,7 @@ int main() {
       const std::vector<swc::Prim> Z0 = swc::zigLayout(E, z, nullptr, &V); long boxes = 0; for (const swc::Prim& p : Z0) if (p.k == 0) ++boxes;
       // take every first ratio label's box as another indicator's label: each must move off it
       swc::View z2 = z; for (const swc::Prim& p : Z0) if (p.k == 1 && p.bar >= 0) z2.keep.push_back(p);
-      bool clear = true; for (const swc::Prim& p : swc::zigLayout(E, z2, nullptr, &V)) if (p.k != 2) for (const swc::Prim& q : z2.keep) if (swc::hits(p, q)) clear = false;
+      bool clear = true; for (const swc::Prim& p : swc::zigLayout(E, z2, nullptr, &V)) if (p.k != 2 && (p.bar >= 0 || (p.k == 1 && p.s != "B"))) for (const swc::Prim& q : z2.keep) if (swc::hits(p, q)) clear = false;   // (1.7.0) the B (inside its candle) and the test dots are not labels
       std::printf("Pb: %ld marks; last 400 bars: %zu prims, %ld badges, all clear of other labels: %s\n", pbs, Z0.size(), boxes, clear ? "yes" : "NO");
       C(ok && pbs > 10 && clear, "Pb rules hold on every mark; labels and badges keep clear of the other indicators' labels"); }
     { // (1.6.0) the Cob badge: every Price Wave Cob in view gets one box with "Cob <level>", in the Cob's colour, nearest the ratio
@@ -193,6 +193,21 @@ int main() {
           if (a.rfind("COB,", 0) != 0 || commas != 12 || a.find(",SHOW") == std::string::npos || r.find("\nZZO,") == std::string::npos) ok = false;
           if (std::strtoll(a.c_str() + 4, nullptr, 10) != E.B[(size_t)w.conf].t) ok = false; }
       C(ok && n > 0, "Reader record: COB / ZZO lines in lsCobSignal's layout for every Cob"); }
+    { // (1.7.0) Rly test lines (thin, blue, horizontal, from the broken pivot rightwards) and the B (white, inside a candle of a Rly wave whose
+      // close is through the level and whose range beats the candle before); Pb after a Cob too, never a Pb badge on an Lvp
+      const swc::Engine V = swc::liveView(E, nullptr); swc::View z; z.l = 0; z.t = 0; z.r = 4000000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1; z.first = 0;
+      z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; z.X = [](int k) { return 10.0 + k * 30.0; };
+      double lo = 1e18, hi = -1e18; for (const swc::Bar& b : B) { lo = std::min(lo, b.l); hi = std::max(hi, b.h); }
+      z.Y = [lo, hi](double px) { return 100.0 + (hi - px) / (hi - lo + 1e-9) * 2800.0; };
+      long lines = 0, bs = 0, rlys = 0, pbCob = 0, pbOnLvp = 0; bool ok = true;
+      for (const swc::Wave& w : V.W) { if (w.rly) ++rlys; if (w.pb && w.pbOf < 0) {} if (w.pb && w.lvp) ++pbOnLvp; }
+      for (size_t k = 0; k < V.W.size(); ++k) if (V.W[k].cob) for (size_t j = k + 1; j < V.W.size() && j <= k + 6; ++j) if (V.W[j].pb && V.W[j].dir != V.W[k].dir) { ++pbCob; break; }
+      const std::vector<swc::Prim> Z = swc::zigLayout(E, z, nullptr, &V);
+      for (const swc::Prim& p : Z) { if (p.k == 2 && p.thin) { ++lines; if (p.col != swc::C_RLY || p.y0 != p.y1 || p.x1 <= p.x0) ok = false; }
+          if (p.k == 1 && p.s == "B") { ++bs; if (p.col != 0x00FFFFFF) ok = false; }
+          if (p.k == 1 && p.s == "Pb") { for (const swc::Prim& q : Z) if (q.k == 1 && q.s == "Lvp" && std::abs(q.x0 - p.x0) < 30 && std::abs(q.y0 - p.y0) < 60) ok = false; } }
+      std::printf("Rly test lines: %ld lines, %ld B for %ld Rlys; Pb after a Cob %ld; Lvp+Pb pullbacks %ld (Lvp shown)\n", lines, bs, rlys, pbCob, pbOnLvp);
+      C(ok && lines > rlys / 2 && bs > rlys / 3 && bs <= rlys && pbCob > 0, "Rly test lines thin blue, B white once per Rly at most, Pb after Cobs, Lvp over Pb"); }
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     std::printf(fails ? "t_swc: %d FAILED (%d passed)\n" : "t_swc: all %d passed\n", fails ? fails : passes, passes);

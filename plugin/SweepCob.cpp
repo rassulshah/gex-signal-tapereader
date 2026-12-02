@@ -288,7 +288,7 @@ int SWC_CLASS::draw(void) {
                 RCT r; r.set(swcC(x0), swcC(y0), swcC(x1 + 1), swcC(y1 + 1)); r.draw(0, (COLOR)p.col, (COLOR)p.col, DRAW_OPAQUE, PAT_SOLID);
             } else if (p.k == 2) {
 #ifdef SWC_ZIG
-                setPen((COLOR)p.col, 2, p.dash ? P_DASH : P_SOLID);
+                setPen((COLOR)p.col, p.thin ? 1 : 2, p.dash ? P_DASH : P_SOLID);   // (1.7.0) the Rly test lines are 1 px
                 PNT a; a.h = swcC(p.x0); a.v = swcC(p.y0); a.setDrawPosition();
                 PNT b; b.h = swcC(p.x1); b.v = swcC(p.y1); b.drawLineTo();
 #else
@@ -311,12 +311,12 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // on the price chart
-    p->setDescription("LRA Sweep Cob ZigZag v1.6.0 - live (repaints), Cob / Lvp / Pb / Rly badges - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.6.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob ZigZag v1.7.0 - live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
+    p->setVersion("1.7.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
-    p->setDescription("LRA Sweep Cob v1.6.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.6.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob v1.7.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
+    p->setVersion("1.7.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
