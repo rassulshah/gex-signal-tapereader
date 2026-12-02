@@ -51,7 +51,8 @@
 
 namespace cobs {
 
-static const char* const VERSION = "1.15.0";   // (1.15.0, Rassul 2026-12-02 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp", "go") a Rev is drawn only when its pullback holds a Price Wave Pb / Lvp (View::pbGate); the Rev rule and its record are unchanged
+static const char* const VERSION = "1.16.0";   // (1.16.0, Rassul 2026-12-02 13:45-13:46 CT "the rev should fit the conditions of the blue bar", "build") the Rev candle must also be a blue-dot candle: Thrust or PIC >= 1.2 and its low below the high of the pullback's pivot candle (revBlue)
+// was VERSION = "1.15.0";   // (1.15.0, Rassul 2026-12-02 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp", "go") a Rev is drawn only when its pullback holds a Price Wave Pb / Lvp (View::pbGate); the Rev rule and its record are unchanged
 // was VERSION = "1.14.0";   // (1.14.0, Rassul 2026-11-30 10:03-10:08 CT "identify the Mub or Mdb ... the markup bar or the markdown bar. it is the trigger and it occurs after the lvp. it is a bar that fits the condition of the blue dot", "it should have the Mdb badge. its strenthline can indicate the br max value and the ratio", "build") after a drawn Lvp, the FIRST candle that fits the thrust dot in the CoB's direction (its colour, Thrust and PIC 1.20+, still at the Lvp pivot) = Mub (bull CoB, green, under the candle) / Mdb (bear CoB, red, over it), strength line "R<BRMax> <thrust>x"; cancelled when price trades through the CoB wave's origin first; decided at the candle's close, never repainted
 // was static const char* const VERSION = "1.13.0";   // (1.13.0) (Rassul 2026-11-30 09:46-09:57 CT "we have to redefine an lvp", "volume ... less than .382", "distance <1", "we have to start with a retracemetn of at least .38 .. because it isnt a pullback without a retracement") Lvp = a pullback wave with volume under 0.382 of the Cob wave, distance ratio under 1 (its size / the mean of the 20 same-way waves before, 5+ needed) and a retracement of the Cob wave of 0.382 - 0.618 at its end (631 study Cobs: 64% worked with it vs 46% without, both halves; past 0.618 31%); was volume <= 1/3 only
 // was static const char* const VERSION = "1.12.1";   // (1.12.1, Rassul 2026-11-26 17:21 CT "yes" to Asia 6:00 PM - 2:00 AM CT) AsiaHI / AsiaLO (KeyLevelsLogic) from the Asia session to 2:00 AM (was 1:00 AM)
@@ -99,8 +100,28 @@ struct Leg { int s = -1, e = -1, dir = 0; double size = 0; };
 static const double REV_VOL_X = 0.5;
 static const int REV_MAX = 3;
 static const int REV_LOOK = 400;        // bars after the wave's end pivot
+// (1.16.0, Rassul 2026-12-02 13:45-13:46 CT "the rev should fit the conditions of the blue bar", "build") the Rev candle is a blue-dot candle
+// (ThrustDot.h 1.1.0): Thrust = range / the average true range of the 14 candles before, PIC = |close - prior close| / the average |close
+// change| of those 14; either >= 1.2. Plus the dot's "back into the pivot" test: its low below the high of the pullback's pivot candle
+// (bear: its high above that candle's low). Kept from 1.8.0: the candle's colour, the close beyond the prior candle, the pullback volume.
+static const int REV_TP_N = 14; static const double REV_TP_X = 1.2;
+inline bool revThPic(const std::vector<Bar>& B, int k, double& th, double& pic) {
+    if (k < REV_TP_N + 1 || k >= (int)B.size()) return false;
+    double tr = 0, dc = 0;
+    for (int j = k - REV_TP_N; j < k; ++j) { const double pc = B[(size_t)j - 1].c;
+        tr += std::max(B[(size_t)j].h - B[(size_t)j].l, std::max(std::fabs(B[(size_t)j].h - pc), std::fabs(B[(size_t)j].l - pc))); dc += std::fabs(B[(size_t)j].c - pc); }
+    tr /= REV_TP_N; dc /= REV_TP_N; if (!(tr > 0) || !(dc > 0)) return false;
+    th = (B[(size_t)k].h - B[(size_t)k].l) / tr; pic = std::fabs(B[(size_t)k].c - B[(size_t)k - 1].c) / dc;
+    return std::isfinite(th) && std::isfinite(pic);
+}
+inline bool revBlue(const std::vector<Bar>& B, int k, int pivot, int d) {
+    if (pivot < 0 || pivot >= (int)B.size() || k < 1 || k >= (int)B.size()) return false;
+    if (!(d > 0 ? B[(size_t)k].l < B[(size_t)pivot].h : B[(size_t)k].h > B[(size_t)pivot].l)) return false;
+    double th = 0, pic = 0; if (!revThPic(B, k, th, pic)) return false;
+    return th >= REV_TP_X - 1e-9 || pic >= REV_TP_X - 1e-9;
+}
 struct RevMark { long long t = 0, cobT = 0; int idx = -1, side = 0, nth = 0, topIdx = -1; double ratio = 0, depth = 0; };
-struct RevTrack { long long cobT = 0; int cobIdx = -1, p0 = -1, p1 = -1, side = 0, q = -1, topIdx = -1, n = 0; double ext = 0, top = 0, waveVol = 0, pbVol = 0, pe = 0; bool done = false, armed = true; };
+struct RevTrack { long long cobT = 0; int cobIdx = -1, p0 = -1, p1 = -1, side = 0, q = -1, topIdx = -1, n = 0; double ext = 0, top = 0, waveVol = 0, pbVol = 0, pe = 0; bool done = false, armed = true; int peIdx = -1; };   // (1.16.0) peIdx = the pullback's pivot candle
 static const int ZZO_COB_MIN = 10;      // (1.4.0) the CoB wave's ZZO Combo count (Rassul: "at least a 10")
 static const int ZZO_COB_LOOK = 60;     // (1.4.0) bars a CoB waits for its wave to reach the count (then: not drawn)
 
@@ -372,7 +393,7 @@ struct Engine {
             if (m.revOn || !m.show || !m.zOk || m.legStart < 0 || m.legEnd <= m.legStart || m.legEnd >= (int)B.size()) continue;
             m.revOn = true;
             RevTrack x; x.cobT = m.t; x.cobIdx = m.idx; x.p0 = m.legStart; x.p1 = m.legEnd; x.side = m.side; x.q = m.legEnd + 1; x.topIdx = m.legEnd; x.ext = m.ext;
-            x.top = m.side > 0 ? B[(size_t)m.legEnd].h : B[(size_t)m.legEnd].l; x.pe = x.top;
+            x.top = m.side > 0 ? B[(size_t)m.legEnd].h : B[(size_t)m.legEnd].l; x.pe = x.top; x.peIdx = m.legEnd;
             for (int i = m.legStart + 1; i <= m.legEnd; ++i) x.waveVol += std::isfinite(B[(size_t)i].v) && B[(size_t)i].v > 0 ? B[(size_t)i].v : 0;
             if (!(x.waveVol > 0) || !((x.top - x.ext) * x.side > 0)) x.done = true;
             revTr.push_back(x);
@@ -382,9 +403,9 @@ struct Engine {
                 const Bar& b = B[(size_t)x.q]; const Bar& p = B[(size_t)x.q - 1]; const int d = x.side;
                 if (x.q - x.p1 > REV_LOOK) { x.done = true; break; }
                 if (d > 0 ? b.c < x.ext : b.c > x.ext) { x.done = true; break; }                                       // a close through the CoB origin: the CoB is no longer valid
-                if (d > 0 ? b.h > x.top : b.l < x.top) { x.top = d > 0 ? b.h : b.l; x.topIdx = x.q; x.pe = x.top; x.pbVol = 0; x.armed = true; continue; }   // a new extreme: that pullback is over, the next one starts here
-                x.pe = d > 0 ? std::min(x.pe, b.l) : std::max(x.pe, b.h);
-                if (x.armed && x.q >= x.cobIdx && (d > 0 ? (b.c > p.h && b.c > b.o) : (b.c < p.l && b.c < b.o))) {   // the first bar closing beyond the prior bar decides this pullback
+                if (d > 0 ? b.h > x.top : b.l < x.top) { x.top = d > 0 ? b.h : b.l; x.topIdx = x.q; x.pe = x.top; x.peIdx = x.q; x.pbVol = 0; x.armed = true; continue; }   // a new extreme: that pullback is over, the next one starts here
+                if (d > 0 ? b.l < x.pe : b.h > x.pe) { x.peIdx = x.q; } x.pe = d > 0 ? std::min(x.pe, b.l) : std::max(x.pe, b.h);
+                if (x.armed && x.q >= x.cobIdx && (d > 0 ? (b.c > p.h && b.c > b.o) : (b.c < p.l && b.c < b.o)) && revBlue(B, x.q, x.peIdx, d)) {   // the first bar closing beyond the prior bar that is a blue-dot candle (1.16.0) decides this pullback
                     x.armed = false;
                     const double ratio = x.pbVol / x.waveVol;
                     if (ratio <= REV_VOL_X) { RevMark r; r.t = b.t; r.cobT = x.cobT; r.idx = x.q; r.side = d; r.nth = ++x.n; r.topIdx = x.topIdx; r.ratio = ratio; r.depth = std::fabs(x.top - x.pe) / std::fabs(x.top - x.ext); revs.push_back(r);
@@ -882,7 +903,7 @@ inline std::string statusText(const Engine& E, const std::string& sym, int spb, 
     for (size_t k = nl > 8 ? nl - 8 : 0; k < nl; ++k) o += "LAST" + lvpLine(E.lvp.marks[k]) + "\n";
     o += fibStatus(E);   // (1.5.0)
     o += htfStatus(E);   // (1.7.0)
-    o += "REV_RULES,1.8.0 CoB pullback Rev: after a drawn CoB, pullback inside the CoB range (no close through the origin, no new extreme); the first bar closing beyond the prior bar (and its own open) is a Rev when the pullback volume before it <= " + std::string("0.5") + "x the CoB wave volume; a new extreme starts the next pullback; up to 3 Revs per CoB, until a close through the origin\nREVS," + std::to_string(E.revs.size()) + "\n";   // (1.8.0)
+    o += "REV_RULES,1.16.0 the Rev candle is a blue-dot candle (Thrust or PIC >= 1.2, low back below the pullback pivot candle's high), its pullback holds a Price Wave Pb / Lvp to be drawn; 1.8.0 CoB pullback Rev: after a drawn CoB, pullback inside the CoB range (no close through the origin, no new extreme); the first bar closing beyond the prior bar (and its own open) is a Rev when the pullback volume before it <= " + std::string("0.5") + "x the CoB wave volume; a new extreme starts the next pullback; up to 3 Revs per CoB, until a close through the origin\nREVS," + std::to_string(E.revs.size()) + "\n";   // (1.8.0)
     const size_t nt = E.lvp.tr.size();
     for (size_t k = nt > 4 ? nt - 4 : 0; k < nt; ++k) { const LvpTrack& x = E.lvp.tr[k]; o += "LVPLOOK," + std::to_string(x.cobT) + "," + (x.side > 0 ? "BULL" : "BEAR") + "," + std::to_string(x.vol) + "," + std::to_string(x.n) + "," + std::to_string(x.lvp) + "," + x.why + "\n"; }
     return o;
