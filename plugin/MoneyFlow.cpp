@@ -1,5 +1,5 @@
 /********************************************************************************
- *  MoneyFlow.cpp  --  Investor/RT RTX extension  lsMFI  "Money Flow Index"  1.3.0  (2026-12-01; 1.3.0 21:35 CT: the reclaim candle also closes above the session VWAP (green) / below it (red); 1.2.0 21:18 CT: green only when the sweep candle's high is above the session VWAP, red only when its low is below; 1.1.0 20:05 CT: no trend filter, the reclaim decides even after a red close below)
+ *  MoneyFlow.cpp  --  Investor/RT RTX extension  lsMFI  "Money Flow Index"  1.4.0  (2026-12-01; 1.4.0 21:41 CT: the only VWAP rule = the reclaim closes above (green) / below (red) the session VWAP; 1.3.0 21:35 CT: the reclaim candle also closes above the session VWAP (green) / below it (red); 1.2.0 21:18 CT: green only when the sweep candle's high is above the session VWAP, red only when its low is below; 1.1.0 20:05 CT: no trend filter, the reclaim decides even after a red close below)
  *
  *  Rassul 2026-12-01 18:23 CT "create an mfi indicator (money flow index) like the one in irt with the attached pic settings"; 18:23-18:45 CT the sweep-divergence rules (mfi-mockup.html v9); 19:18 CT "build both".
  *  Money Flow Index 5 (typical price x volume), simple smoothing 2, his IRT settings; axis 0 - 100. MFI swing readings of 5 or less (95 or more for highs) are pinned: no divergence. Gap 5 points.
@@ -23,10 +23,10 @@
 #define SWD_KIND swd::MFI
 #define SWD_NAME "MFI"
 #define SWD_CLASS LsMFI
-#define SWD_VERSION "1.3.0"
-#define SWD_TITLE "LRA MFI v1.3.0 - Money Flow Index 5, simple smoothing 2, blue; green from the MFI low since a swing low to the reclaim close when a swept swing low (3-bar ZigZag, up to 3 back) is reclaimed by a green close within 3 candles with MFI holding 5+ above that low, the sweep candle's high above the session VWAP and the reclaim closing above it; red the mirror. No settings."
+#define SWD_VERSION "1.4.0"
+#define SWD_TITLE "LRA MFI v1.4.0 - Money Flow Index 5, simple smoothing 2, blue; green from the MFI low since a swing low to the reclaim close when a swept swing low (3-bar ZigZag, up to 3 back) is reclaimed by a green close within 3 candles with MFI holding 5+ above that low, the reclaim closing above the session VWAP; red the mirror (closing below it). No settings."
 static void swdStamp(cppExtension* p);
 #include "SweepDivHost.h"
 static void swdStamp(cppExtension* p) {   // gex-build reads the version from the next line
-    p->setVersion("1.3.0");
+    p->setVersion("1.4.0");
 }

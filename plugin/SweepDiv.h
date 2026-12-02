@@ -40,7 +40,8 @@
 #include "SessionVWAPLogic.h"   // (1.2.0) the session VWAP, the same arithmetic as lsSessionVWAP
 
 namespace swd {
-static const char* const VERSION = "1.3.0";   // (1.3.0, Rassul 2026-12-01 21:35 CT "lets also require the reclaim to be above the vwap for exhaustion (green bullish) and vice versa") the reclaim candle must also CLOSE above the session VWAP (bullish) / below it (bearish); a close back across the swing on the wrong side of the VWAP is no reclaim - the window keeps looking
+static const char* const VERSION = "1.4.0";   // (1.4.0, Rassul 2026-12-01 21:40-21:41 CT "its just that the green will only occur if the close is above the vwap and vice versa", "a") the ONLY VWAP rule: the reclaim candle closes above the session VWAP (green) / below it (red); the sweep candle no longer has to reach across the VWAP (1.2.0 rule off)
+// was VERSION "1.3.0";   // (1.3.0, Rassul 2026-12-01 21:35 CT "lets also require the reclaim to be above the vwap for exhaustion (green bullish) and vice versa") the reclaim candle must also CLOSE above the session VWAP (bullish) / below it (bearish); a close back across the swing on the wrong side of the VWAP is no reclaim - the window keeps looking
 // was VERSION "1.2.0";   // (1.2.0, Rassul 2026-12-01 21:18 CT "the green divergence will only show if the high of the sweep is above session vwap and vice versa") VWAP filter: a bullish sweep candle's HIGH above the session VWAP (a bearish one's LOW below it), the same session VWAP as lsSessionVWAP (SessionVWAPLogic.h: RTH in the day session, the overnight VWAP overnight, frozen RTH after the close)
 // was VERSION "1.1.0";   // (1.1.0, Rassul 2026-12-01 20:05 CT "im not using the trend right now .. it should show the diversion once the close reclaims the level, which the green bar did") no trend filter (USE_TREND false); a red close under the swing before the reclaim no longer cancels it - the reclaim (a green close back above within 3) decides
 static const unsigned C_BLUE = 0x003D8BFF, C_GREEN = 0x0026C35A, C_RED = 0x00E04848;   // IRT COLOR = 0x00RRGGBB
@@ -49,7 +50,8 @@ static const int MFI_N = 5, MFI_SM = 2, MOM_N = 5, ZZ = 3, SWINGS = 3, RECLAIM =
 static const double MFI_GAP = 5.0, MFI_PIN_LO = 5.0, MFI_PIN_HI = 95.0, MOM_GAP_X = 0.10;
 static const int MAX_BARS = 3000;
 static const bool USE_TREND = false;
-static const bool USE_VWAP = true;    // (1.2.0) the session VWAP filter (Rassul 21:18 CT)   // (1.1.0) the 50 / 100 SMA filter, off for now (Rassul 20:05 CT)
+static const bool USE_VWAP = true;    // (1.3.0) the reclaim closes on the right side of the session VWAP
+static const bool USE_VWAP_SWEEP = false;   // (1.4.0) the 1.2.0 sweep-candle rule (high above / low below the VWAP), off (Rassul 21:40 CT)   // (1.1.0) the 50 / 100 SMA filter, off for now (Rassul 20:05 CT)
 
 struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0, v = 0; long days = 0; int endSec = -1; };   // (1.2.0) days / endSec = the bar END in Central (civil day, second of day) for the session VWAP; endSec < 0 = unknown
 struct Piv { int bar = 0, side = 0, conf = 0; double px = 0; };          // side -1 = low, +1 = high; conf = the candle that confirmed it
@@ -132,7 +134,7 @@ inline Result run(const std::vector<Bar>& B, int kind, int per = 0, int openMin 
                 bool firstBreak = true; for (int j = p.bar + 1; j < i && firstBreak; ++j) if (beyond(j)) firstBreak = false;
                 if (!firstBreak) continue;
                 if (!withTrend || !fin(I[i])) continue;
-                if (USE_VWAP && !(VW[i] > 0 && (dir > 0 ? B[i].h > VW[i] : B[i].l < VW[i]))) continue;   // (1.2.0) the sweep candle reaches across the session VWAP
+                if (USE_VWAP_SWEEP && !(VW[i] > 0 && (dir > 0 ? B[i].h > VW[i] : B[i].l < VW[i]))) continue;   // (1.2.0) the sweep candle reaches across the session VWAP
                 double ref = NAN; int iRef = -1;
                 for (int j = std::max(0, p.bar - 1); j < i; ++j) if (fin(I[j]) && (!fin(ref) || (dir > 0 ? I[j] < ref : I[j] > ref))) { ref = I[j]; iRef = j; }
                 if (iRef < 0) continue;
