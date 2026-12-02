@@ -36,7 +36,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-02, Rassul 07:43-07:54 CT): Pb (markPb: one of the first 3 pullbacks after a Rly, ratio <= 0.7, retraces >= 0.38 from the Rly's extreme, size and volume < 0.68 of the Rly) as a badge; Rly as a blue badge; every ZigZag label / badge stacked from the candle out and kept clear of the other indicators' labels (View::keep); "build"
+static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-02, Rassul 08:08 CT "update the cob badge so its consistent with the Cob that i display on the Price Wave ... go"): the ZigZag draws the Price Wave Cob as a badge ("Cob S1", the Cob's colour, nearest the ratio); lsCobSignal no longer draws its Cob / Lvp labels
+// was VERSION = "1.5.0";   // 1.5.0 (2026-12-02, Rassul 07:43-07:54 CT): Pb (markPb: one of the first 3 pullbacks after a Rly, ratio <= 0.7, retraces >= 0.38 from the Rly's extreme, size and volume < 0.68 of the Rly) as a badge; Rly as a blue badge; every ZigZag label / badge stacked from the candle out and kept clear of the other indicators' labels (View::keep); "build"
 // was VERSION = "1.4.0";   // 1.4.0 (2026-12-02, Rassul 07:33 CT "create a Rly signal based on HHRly signal", 07:36 "the htf is the 60 min and its direction"): the blue Rly on the ZigZag - rlyOf() / hourDir(), live, repaints; mirror for a down 60-min direction
 // was VERSION = "1.3.0";   // 1.3.0 (2026-12-02, Rassul 05:22-05:29 CT "price wave needs to be mor dynamic like wave volume and repaint as necessary like wave volume. same goes for the zigzag", "show the signals live and repaint them as needed"): liveView() - the forming bar is walked as if closed and the live tail is split at its extreme (as Wave Volume / ZzoDeltaLogic LIVE_SPLIT does): the wave to the extreme is judged as if complete (ratio, Cob, Lvp, Fail) and the bars after it are shown at once as the provisional opposite wave with its own ratio and Lvp / Cob test. Everything provisional is drawn (ZigZag legs dashed) and repaints; the decided waves, the status file and the nightly records are unchanged. The ZigZag carries an "Lvp" badge (05:40 CT "i also want a badge for lvp") - a box in the Cob's colour beyond the pullback pivot's ratio
 // was VERSION = "1.2.1";   // 1.2.1 (2026-11-30, Rassul 08:20 CT "go"): WaveStory.h 1.1.0 - the Shortening line measures progress high to high (low to low) and carries the effort of the last push; "near" tighter; "Broke above / below"
@@ -233,7 +234,7 @@ inline std::string ratioText(double dr, bool sign, int dir) { char b[24]; std::s
 // equal to .6 and the distance and volume must be less than .68 of the Rly") one of the first PB_MAX (3) pullback waves after a Rly (as the
 // Lvp after a Cob; the look ends when a pullback trades past the Rly's origin) whose ratio <= PBR_DR (0.7, was 0.6) AND whose size AND volume are
 // both < PBR_X (0.68) of the Rly's AND whose extreme retraces at least PBR_RET (0.38) of the Rly, measured from the Rly's extreme (07:48 CT: the 5:03 PM 0.6 bounce on GC Dec 1). Volume of a wave = the bars after its start pivot through its end pivot.
-static const double PBR_DR = 0.7, PBR_X = 0.68, PBR_RET = 0.38;   // (07:47 CT "update to .7 as the trhreshold instead of .6 and require at least a .38 retracement")
+static const double PBR_DR = 0.7, PBR_X = 0.70, PBR_RET = 0.38;   // (08:15 CT "ok. use 70": size and volume < 0.70 of the Rly, was 0.68)   // (07:47 CT "update to .7 as the trhreshold instead of .6 and require at least a .38 retracement")
 inline double waveVol(const Engine& E, const Wave& w) { double v = 0; for (int i = w.s + 1; i <= w.e && i < (int)E.B.size(); ++i) v += E.B[(size_t)i].v; return v; }
 inline void markPb(Engine& T) {
     for (size_t k = 0; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly) continue;
@@ -417,11 +418,12 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         const std::string s = ratioText(w.dr, true, w.dir); const int tw = v.textW(s);
         Prim t; t.k = 1; t.s = s; t.col = w.dir > 0 ? C_UP : C_DN; t.x0 = p.x1 - tw / 2; t.x1 = t.x0 + tw; t.bar = w.e;
         if (place(t, 0)) tx.push_back(t);
-        struct Bd { const char* s; unsigned col; }; std::vector<Bd> bs;
+        struct Bd { std::string s; unsigned col; }; std::vector<Bd> bs;
+        if (w.cob) bs.push_back(Bd{ cobText(w), w.dir > 0 ? C_UP : C_DN });   // (1.6.0, Rassul 08:08 CT "update the cob badge so its consistent with the Cob that i display on the Price Wave") the Price Wave Cob, nearest the ratio
         if (w.lvp) bs.push_back(Bd{ "Lvp", w.dir > 0 ? C_DN : C_UP });   // (1.3.0) the Cob's colour
         if (w.pb) bs.push_back(Bd{ "Pb", w.dir > 0 ? C_DN : C_UP });     // (1.5.0) the Rly's colour (this pullback runs against it)
         if (w.rly) bs.push_back(Bd{ "Rly", C_RLY });                     // (1.5.0) a badge, as the others
-        for (const Bd& d : bs) { const std::string b2 = d.s; const int bw2 = v.textW(b2) + 6;
+        for (const Bd& d : bs) { const std::string& b2 = d.s; const int bw2 = v.textW(b2) + 6;
             Prim f; f.k = 0; f.col = d.col; f.x0 = p.x1 - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = w.e;
             if (!place(f, 3)) continue;
             Prim g; g.k = 1; g.s = b2; g.col = 0x00FFFFFF; g.x0 = f.x0 + 3; g.x1 = f.x1 - 3; g.y0 = f.y0; g.y1 = f.y1;

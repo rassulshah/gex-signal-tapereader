@@ -31,6 +31,7 @@
 #include "AccumLogic.h"            // (1.8.3) lsRevRead's accumulation / distribution zones: the boxes on the price chart
 #include "HostSlot.h"
 #include "SignalBoard.h"           // (1.9.2) sb::publish('K', ...) - the candle labels as drawn (lsRevReadMarks keeps clear of them)
+static const bool CS_COB_LABELS = false;   // (1.15.0) false: no Cob / Lvp candle labels (lsSweepCobZig draws the Price Wave Cob / Lvp); Rev, the Fib and 3-hour lines unchanged
 #ifndef LSPERF_PLUGIN   // (2026-11-18 memory hunt) the IRT performance guard: time and memory of every calc / draw (Perf\perf- / permem-<plugin>)
   #define LSPERF_PLUGIN "CobSignal"
 #endif
@@ -54,7 +55,8 @@
 #define CS_SEP "/"
 #endif
 
-static const char* CS_VERSION = "1.14.0";   // (1.14.0, Rassul 2026-11-30 10:03-10:08 CT "build") Mub / Mdb after the Lvp (CobSignalLogic 1.14.0)
+static const char* CS_VERSION = "1.15.0";   // (1.15.0, Rassul 2026-12-02 08:08 CT) host only: no Cob / Lvp candle labels (CS_COB_LABELS) - lsSweepCobZig draws the Price Wave Cob; engine = CobSignalLogic 1.14.0
+// was static const char* CS_VERSION = "1.14.0";   // (1.14.0, Rassul 2026-11-30 10:03-10:08 CT "build") Mub / Mdb after the Lvp (CobSignalLogic 1.14.0)
 // was static const char* CS_VERSION = "1.13.0";   // (1.13.0, Rassul 2026-11-30 09:46-09:57 CT) the Lvp rule: volume under 0.382, distance ratio under 1, retracement 0.382 - 0.618 (CobSignalLogic 1.13.0)
 // was static const char* CS_VERSION = "1.12.1";   // (1.12.1, 2026-11-26 17:21 CT) Asia 6:00 PM - 2:00 AM CT (CobSignalLogic 1.12.1)
 // was static const char* CS_VERSION = "1.12.0";   // (1.12.0, Rassul 2026-11-25 15:43-15:44 CT "get rid of tracking that type of cob", "cob must have at least 10" (GC 11-25 8:18 AM CoB, ZZO 0, was logged)) CoBs under ZZO 10 are not tracked (CobSignalLogic 1.12.0 gate)
@@ -276,6 +278,9 @@ int CobSignal::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                 continue;
             }
             if (p.y0 < pane.top || p.y1 > pane.bottom || p.x0 < pane.left || p.x1 > pane.right) continue;
+            // (1.15.0, Rassul 2026-12-02 08:08 CT "update the cob badge so its consistent with the Cob that i display on the Price Wave ... go") the
+            // Cob and Lvp candle labels come from lsSweepCobZig now (the Price Wave Cob); this indicator still decides and records its own
+            if (!CS_COB_LABELS && (size_t)(&p - &P[0]) >= labFrom && p.badge && (p.text.rfind("Cob", 0) == 0 || p.text == "Lvp")) continue;
             if (p.badge) {   // (1.10.0) a badge: the side's colour, black text (as the Reversal Read tags), the 2nd line small
                 RCT bx; bx.set(csC(p.x0), csC(p.y0), csC(p.x1), csC(p.y1)); bx.draw(0, (COLOR)p.col, (COLOR)p.col, DRAW_OPAQUE, PAT_SOLID);
                 setTextColor((COLOR)0x000000); setFont(fb); RCT t1; t1.set(csC(p.x0), csC(p.y0), csC(p.x1), csC(p.y0 + cobs::BADGE_H1)); t1.drawText(p.text.c_str(), true, false);
@@ -302,6 +307,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA CoB Signal v1.10.0 - the CoB = a COMPLETED 3-bar High/Low ZigZag wave whose origin swept a named key level (in RTH) or a 3-hour support or resistance (spring / upthrust): the origin is the low of the 3-hour down swing below S1 or S2 (bear: the high above R1 or R2), the level still standing (no 3-hour close beyond it), and the wave closes back through it. 3-hour bars from 5:00 PM CT, 1-bar ZigZag; R1 / S1 = the last pivot high / low, R2 / S2 = the higher / lower of the last two; the four lines are drawn. From the 5:00 PM session start to 11:00 AM CT, >= 1.9x the last 20 waves, >= 3 bars, room 0.1 ADR, ZZO Combo count >= 10. Cob, Cob+R, Cob+V; Fib lines (stop 0, entry 38.2%, BE, 1.272 / 1.618 / 2.0); Lvp = low-volume pullback after a drawn CoB. Rev = the CoB pullback Rev: the first bar that closes above the prior bar's high (below its low for a bear CoB) while the pullback has carried 0.5x of the CoB wave's volume or less; up to 3 Revs on 3 separate pullbacks, until a bar closes through the CoB origin. Decided at the bar close, never repainted.");
-    p->setVersion("1.14.0");   // = CS_VERSION (gex-build reads this literal)
+    p->setVersion("1.15.0");   // = CS_VERSION (gex-build reads this literal)
     return p;
 }

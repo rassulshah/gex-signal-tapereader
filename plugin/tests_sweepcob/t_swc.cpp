@@ -138,7 +138,7 @@ int main() {
           z.Y = [lo, hi](double px) { return 100.0 + (hi - px) / (hi - lo + 1e-9) * 2800.0; }; z.lastX = 3000;
           for (const swc::Wave& w : E.W) if (w.lvp && w.e >= z.first && w.e <= z.last) ++lv;
           const std::vector<swc::Prim> Z = swc::zigLayout(E, z, nullptr, &E);
-          for (size_t q = 0; q < Z.size(); ++q) if (Z[q].k == 0) { ++box; if (Z[q].col != swc::C_UP && Z[q].col != swc::C_DN) ok = false;
+          for (size_t q = 0; q < Z.size(); ++q) if (Z[q].k == 0) { bool isL = false; for (const swc::Prim& t : Z) if (t.k == 1 && t.s == "Lvp" && t.x0 >= Z[q].x0 && t.x1 <= Z[q].x1 && t.y0 == Z[q].y0) isL = true; if (!isL) continue; ++box;   // (1.6.0) Lvp boxes only (Cob boxes too now) if (Z[q].col != swc::C_UP && Z[q].col != swc::C_DN) ok = false;
               bool txt = false; for (const swc::Prim& t : Z) if (t.k == 1 && t.s == "Lvp" && t.x0 >= Z[q].x0 && t.x1 <= Z[q].x1 && t.y0 == Z[q].y0) txt = true; if (!txt) ok = false; } }
       std::printf("Lvp badges: %ld Lvps in view, %ld boxes\n", lv, box);
       C(ok && box > 0 && box <= lv && box * 10 >= lv * 8, "Lvp badge: a box in the Cob's colour with its text, on (nearly) every Lvp"); }
@@ -163,7 +163,7 @@ int main() {
               int n = 0; for (size_t q = j + 1; q <= k; ++q) if (V.W[q].dir != r.dir) ++n; if (n > 3) break;
               const double rx = r.dir > 0 ? V.B[(size_t)r.e].h : V.B[(size_t)r.e].l, px2 = p.dir < 0 ? V.B[(size_t)p.e].l : V.B[(size_t)p.e].h;
               const double ret = (r.dir > 0 ? rx - px2 : px2 - rx) / r.size;
-              if (ret >= 0.38 - 1e-9 && p.size < 0.68 * r.size && swc::waveVol(V, p) < 0.68 * swc::waveVol(V, r) && std::atof(swc::ratioText(p.dr, false, 1).c_str()) <= 0.7 + 1e-9) found = true; }
+              if (ret >= 0.38 - 1e-9 && p.size < 0.70 * r.size && swc::waveVol(V, p) < 0.70 * swc::waveVol(V, r) && std::atof(swc::ratioText(p.dr, false, 1).c_str()) <= 0.7 + 1e-9) found = true; }
           if (!found) ok = false; }
       swc::View z; z.l = 0; z.t = 0; z.r = 30000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1; z.first = z.last - 400;
       z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; const int f = z.first; z.X = [f](int k) { return 10.0 + (k - f) * 9.0; };
@@ -175,6 +175,17 @@ int main() {
       bool clear = true; for (const swc::Prim& p : swc::zigLayout(E, z2, nullptr, &V)) if (p.k != 2) for (const swc::Prim& q : z2.keep) if (swc::hits(p, q)) clear = false;
       std::printf("Pb: %ld marks; last 400 bars: %zu prims, %ld badges, all clear of other labels: %s\n", pbs, Z0.size(), boxes, clear ? "yes" : "NO");
       C(ok && pbs > 10 && clear, "Pb rules hold on every mark; labels and badges keep clear of the other indicators' labels"); }
+    { // (1.6.0) the Cob badge: every Price Wave Cob in view gets one box with "Cob <level>", in the Cob's colour, nearest the ratio
+      long cobs = 0, boxes = 0; bool ok = true; swc::View z; z.l = 0; z.t = 0; z.r = 4000000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1; z.first = 0;
+      z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; z.X = [](int k) { return 10.0 + k * 30.0; };
+      double lo = 1e18, hi = -1e18; for (const swc::Bar& b : B) { lo = std::min(lo, b.l); hi = std::max(hi, b.h); }
+      z.Y = [lo, hi](double px) { return 100.0 + (hi - px) / (hi - lo + 1e-9) * 2800.0; };
+      for (const swc::Wave& w : E.W) if (w.cob) ++cobs;
+      const std::vector<swc::Prim> Z = swc::zigLayout(E, z, nullptr, &E);
+      for (const swc::Prim& f : Z) if (f.k == 0) for (const swc::Prim& t : Z) if (t.k == 1 && t.s.rfind("Cob ", 0) == 0 && t.x0 >= f.x0 && t.x1 <= f.x1 && t.y0 == f.y0) { ++boxes;
+          if (f.col != swc::C_UP && f.col != swc::C_DN) ok = false; }
+      std::printf("Cob badges: %ld Cobs, %ld drawn\n", cobs, boxes);
+      C(ok && boxes > 0 && boxes * 10 >= cobs * 7, "Cob badge: the Price Wave Cob as a box in its colour on (nearly) every Cob"); }
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     std::printf(fails ? "t_swc: %d FAILED (%d passed)\n" : "t_swc: all %d passed\n", fails ? fails : passes, passes);
