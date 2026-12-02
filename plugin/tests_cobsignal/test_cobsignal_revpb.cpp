@@ -23,5 +23,14 @@ int main() {
     C(revs() == 1, "gate off (no Price Wave info asked for): drawn as before");
     v.pbGate = true; C(revs() == 0, "gate on, no Pb / Lvp: not drawn");
     v.pbl.push_back(std::make_pair(B[9].t, -1)); C(revs() == 1, "gate on, a Pb in the pullback: drawn");
+    // (1.16.0) the Rev candle = a blue-dot candle
+    { std::vector<cobs::Bar> R(30); for (int i = 0; i < 30; ++i) { R[(size_t)i].t = i; R[(size_t)i].o = 100; R[(size_t)i].c = i % 2 ? 101.0 : 100.0; R[(size_t)i].h = 101; R[(size_t)i].l = 99.5; }
+      double th = 0, pic = 0; C(cobs::revThPic(R, 20, th, pic) && std::fabs(th - 1.0) < 1e-9, "a candle like the 14 before: Thrust 1.0");
+      C(!cobs::revBlue(R, 20, 19, 1), "an ordinary candle is not a Rev candle");
+      R[20].h = 102.5; R[20].l = 99.0; R[20].c = 102.2; C(cobs::revBlue(R, 20, 19, 1), "range 3.5 vs 1.5 (Thrust 2.3), low under the pivot candle's high: Rev candle");
+      C(cobs::revBlue(R, 20, 19, -1), "bear mirror: its high above the pivot candle's low");
+      R[20].l = 101.5; C(!cobs::revBlue(R, 20, 19, 1), "low not back under the pivot candle's high: no");
+      R[20].l = 100.0; R[20].h = 101.2; R[20].c = 101.1; C(cobs::revThPic(R, 20, th, pic) && th < 1.2 && pic < 1.2, "small range, small close change");
+      C(!cobs::revBlue(R, 20, 19, 1), "a small green candle closing above the prior high is no longer a Rev candle"); }
     std::printf("test_cobsignal_revpb: %s\n", fails ? "FAILED" : "all passed"); return fails ? 1 : 0;
 }
