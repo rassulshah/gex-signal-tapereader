@@ -48,12 +48,17 @@ static bool swdRead(const std::string& path, std::string& out) {   // bounded re
 }
 static short swdC(int v) { return (short)(v < -32000 ? -32000 : v > 32000 ? 32000 : v); }
 
+static const bool SWD_LIVE = true;   // (1.5.0) false = the 1.4.0 rule: decided on closed candles only (the waiting sweep still coloured)
 struct SWDState {
     std::string mkt, sym; int spb = 0; bool keyed = false;
     std::vector<swd::Bar> B; int off = 0;                   // the closed candles fed (chart index = off + i)
     long long lastT = 0; int lastN = 0;                     // the newest closed candle seen (recompute only when it changes)
     swd::Result R; std::map<long long, swd::Div> rec;       // the engine's last run; the record (file + new decisions)
     std::string dvPath, statusPath, statusBody; long long statusCk = -1; int segs = 0, runs = 0;
+    // (1.5.0, Rassul 2026-12-02 05:26 CT "show the signals live and repaint them as needed") the run with the FORMING candle as if closed: its
+    // decisions (a reclaim on the forming candle) and its waiting sweep colour the line live; never recorded. Rebuilt when the forming candle
+    // changed, at most twice a second.
+    swd::Result RL; std::map<long long, swd::Div> liveRec; bool liveOk = false; long long liveMs = -100000; swd::Bar liveBar; int liveN = -1;
 };
 
 class SWD_CLASS : public cppExtension {
@@ -70,6 +75,7 @@ public:
     void pump();
     bool identify(SWDState& S);
     bool feed(SWDState& S);
+    void liveRun(SWDState& S);
     void status(SWDState& S, long long now);
 };
 
@@ -102,6 +108,25 @@ bool SWD_CLASS::identify(SWDState& S) {
 }
 
 // the closed candles (newest MAX_BARS); true when a new closed candle arrived (or the history changed)
+// (1.5.0) the forming candle walked as if closed (the record is untouched)
+void SWD_CLASS::liveRun(SWDState& S) {
+    if (!SWD_LIVE) { S.liveOk = false; return; }
+    const long n = getBarCount(); if (n < 2 || S.B.empty()) { S.liveOk = false; return; }
+    RTARRAYI times(barDateTime), vol(barVolume); RTARRAY op(barOpen), hi(barHigh), lo(barLow), cl(barClose); const int f = (int)n - 1;
+    if ((long)times.count < n || (long)op.count < n || (long)hi.count < n || (long)lo.count < n || (long)cl.count < n) { S.liveOk = false; return; }
+    swd::Bar b; b.t = (long long)times[f]; b.o = op[f]; b.h = hi[f]; b.l = lo[f]; b.c = cl[f]; b.v = (long)vol.count >= n ? (double)vol[f] : 0.0;
+    { struct tm t; std::memset(&t, 0, sizeof t); if (getLocaltime((RTDATE)times[f], &t)) { b.days = svl::daysFromCivil(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday); b.endSec = t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec; } }
+    if (!swd::fin(b.o) || !swd::fin(b.h) || !swd::fin(b.l) || !swd::fin(b.c) || b.h < b.l || b.t <= S.B.back().t) { S.liveOk = false; return; }
+    if (!swd::fin(b.v) || b.v < 0) b.v = 0;
+    const bool same = S.liveN == (int)S.B.size() && b.t == S.liveBar.t && b.h == S.liveBar.h && b.l == S.liveBar.l && b.c == S.liveBar.c && b.o == S.liveBar.o && b.v == S.liveBar.v;
+    if (same) return;
+    const long long now = swdMs(); if (S.liveN == (int)S.B.size() && now - S.liveMs < 500 && now >= S.liveMs) return;
+    std::vector<swd::Bar> B = S.B; B.push_back(b);
+    int om = -1, cm = -1; const std::string mk = mkey::norm(S.mkt); if (!svl::rthOf(mk.c_str(), om, cm)) { om = -1; cm = -1; }
+    S.RL = swd::run(B, SWD_KIND, S.spb, om, cm); S.liveRec.clear();
+    for (const swd::Div& d : S.RL.decided) { const long long k = swd::dvKey(d); if (!S.rec.count(k)) S.liveRec[k] = d; }
+    S.liveOk = true; S.liveMs = now; S.liveBar = b; S.liveN = (int)S.B.size();
+}
 bool SWD_CLASS::feed(SWDState& S) {
     const long n = getBarCount(); if (n < 2) return false;
     RTARRAYI times(barDateTime), vol(barVolume); RTARRAY op(barOpen), hi(barHigh), lo(barLow), cl(barClose);
@@ -140,7 +165,9 @@ void SWD_CLASS::pump() {
         for (const swd::Div& d : S->R.decided) { const long long k = swd::dvKey(d); if (!S->rec.count(k)) { S->rec[k] = d; changed = true; } }
         while (S->rec.size() > 4000) { S->rec.erase(S->rec.begin()); changed = true; }
         if (changed && !S->dvPath.empty()) swdPublish(S->dvPath, swd::dvText(mkey::norm(S->mkt), S->spb, S->rec));
+        S->liveN = -1;   // (1.5.0) a new closed candle: the live run again
     }
+    try { liveRun(*S); } catch (...) { S->liveOk = false; }
     status(*S, swdMs());
 }
 
@@ -158,7 +185,8 @@ int SWD_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
               swd::Bar b; b.t = (long long)times[f]; b.o = op[f]; b.h = hi[f]; b.l = lo[f]; b.c = cl[f]; b.v = (long)vol.count >= n ? (double)vol[f] : 0.0;
               if (swd::fin(b.o) && swd::fin(b.h) && swd::fin(b.l) && swd::fin(b.c) && b.h >= b.l && (B.empty() || b.t > B.back().t)) { if (!swd::fin(b.v) || b.v < 0) b.v = 0; B.push_back(b); } } }
         const std::vector<double> I = swd::osc(B, SWD_KIND);
-        const std::vector<int> col = swd::colours(B, S->rec, S->R.live);
+        std::map<long long, swd::Div> recAll = S->rec; if (S->liveOk) recAll.insert(S->liveRec.begin(), S->liveRec.end());   // (1.5.0) + the forming candle's decisions
+        const std::vector<int> col = swd::colours(B, recAll, S->liveOk ? S->RL.live : S->R.live);
         // chart index of B[i]: the fed candles map 1:1 from off unless a candle was skipped - look them up by time
         std::vector<int> idx(B.size(), -1); { RTARRAYI times(barDateTime); if ((long)times.count >= n) { int j = S->off; for (size_t i = 0; i < B.size(); ++i) { while (j < (int)n && (long long)times[j] < B[i].t) ++j; if (j < (int)n && (long long)times[j] == B[i].t) idx[i] = j; } } }
         int first = (int)B.size(), last = -1; for (size_t i = 0; i < B.size(); ++i) if (idx[i] >= vs && idx[i] <= ve) { first = std::min(first, (int)i); last = std::max(last, (int)i); }
