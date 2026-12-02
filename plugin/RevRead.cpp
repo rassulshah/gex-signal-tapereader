@@ -115,10 +115,15 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.65.1"   // (0.65.1, Rassul 2026-12-02 05:49 CT "it can be 2. or 3."): ThrustDot 1.1.0 - the cyan thrust dot needs Thrust >= 1.20 OR PIC >= 1.20 (was both)
+#define RVS_VERSION "0.65.2"   // (0.65.2, Rassul 2026-12-02 07:53 CT "coordinate all the badges so they dont conflict"): lsRevReadMarks also keeps its tags clear of lsSweepCobZig's labels and Lvp / Pb / Rly badges as drawn (SignalBoard 'S'), and draws no Tst, FT or I badge (07:58-08:00 CT "remove the Tst badge so it doesn't conflict with the pb", "remove the FT also", "remove I also"); all still decided and written; only the first Bk of each ZigZag wave is drawn (08:00 CT "keep only one BK per wave")
+// was #define RVS_VERSION "0.65.1"   // (0.65.1, Rassul 2026-12-02 05:49 CT "it can be 2. or 3."): ThrustDot 1.1.0 - the cyan thrust dot needs Thrust >= 1.20 OR PIC >= 1.20 (was both)
 // was #define RVS_VERSION "0.65.0"   // (0.65.0, Rassul 2026-12-02 05:22-05:29 CT "show the signals live and repaint them as needed"): the sequence letters (A / E, sr / r / u ...) of the FORMING candle are drawn live in the Signals strip (judged as if it closed now; repaints; never recorded) and its A / E go to RevRead\\sqmlive-<MKT>-<spb>.txt for lsRevReadMarks
 // was #define RVS_VERSION "0.64.0"   // (0.64.0, Rassul 2026-12-01 21:35-21:37 CT "require the reclaim to be above the vwap for exhaustion (green bullish) and vice versa", "yes, for the E exhaution"): SeqMarks 1.8.0 - the E only when its reclaim candle closes above the session VWAP (bullish) / below it (bearish); the session VWAP = lsSessionVWAP's (SessionVWAPLogic.h)
-static const bool SQ_LIVE = true;   // (0.65.0) false = the 0.64.0 rule: letters on closed candles only
+static const bool SQ_LIVE = true;
+static const bool RM_FT = false;    // (0.65.2) nor the FT (07:59 CT "remove the FT also"); both still decided and written
+static const bool RM_I = false;     // (0.65.2) nor the I (08:00 CT "remove I also")
+static const bool RM_ONE_BK = true;  // (0.65.2) one Bk per ZigZag wave and side (08:00 CT "keep only one BK per wave")
+static const bool RM_TST = false;   // (0.65.2) lsRevReadMarks draws no Tst badge (07:58 CT); true brings it back   // (0.65.0) false = the 0.64.0 rule: letters on closed candles only
 // was #define RVS_VERSION "0.63.0"   // (0.63.0, Rassul 2026-12-01 18:46-18:48 CT "instead of having a stops strips below the bars , use it to for the signals", "you can have other signals as well like h sr etc. so all the signals will be there", mockup signals-strip.html): the strip under the bars is the SIGNALS strip - every sequence letter (sr / r / h / hl / u / f / A / E, key and local) sits there in its candle's column, up to 2 rows (the first by priority on top), green / red; the Stops values are gone and nothing is written over the bars
 // was #define RVS_VERSION "0.62.0"   // (0.62.0, Rassul 2026-12-01 10:53 CT "i want the signal like E or A also on top of the green reclaim candle", 11:29 "go", mockup reclaim-marks.html: lsRevReadMarks draws the sequence A / E on the price chart - over the green reclaim candle of a bullish sweep, under the red one of a bearish sweep, a plain bold letter placed first by its candle; read from RevRead\sqm-<MKT>-<spb>.txt (SeqAe.h 1.0.0); the pane keeps its letters)
 // was #define RVS_VERSION "0.61.0"   // (0.61.0, Rassul 2026-12-01 07:28-08:04 CT "you need a burst", "only show the stop value if the bar is crossing the level", "no red close below the level", "put a where thiere is absorbtion", "mark with an E", "okay build": SeqMarks 1.7.0 - a local sweep needs no red close beyond the swing before the reclaim; sr only when the stops fired on a crossing candle; A / E on the reclaim candle; the strip shows a swing's stops on crossing candles only) (0.60.3: the Stops strip shows on panes 60 px tall or more, was 150) (0.60.2, 20:18 CT: the Hit back line shows the read candle's own bright / dark bar; the read box keeps the run's strongest) (0.60.1, 17:38 CT "also have F for fuel": the local f - fuel against the broken swing) (0.60.0, Rassul 2026-11-30 17:27 CT "its right .. build": SeqMarks 1.6.0 - a local sr by structure (first break of an eligible pivot + a coloured close back within 3), drawn on the break candle; sell stops only under lows, buy stops only over highs) (0.59.1, 17:17 CT "why does 1:33 have 1.1 when it doesnt run an upwave high level ?": SeqMarks 1.5.1 - a key level counts only when untouched in the 10 candles before the push)
@@ -185,7 +190,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.65.1");
+    p->setVersion("0.65.2");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
@@ -1754,7 +1759,7 @@ public:
                         W.push_back(wt); WM.push_back(&s.liveM); l1.push_back("Cx?"); l2.push_back(std::string()); l3.push_back(std::string()); } }
                 if (it == s.iMarks.end()) continue;
                 for (const wyi::M& m : it->second) {
-                    if (m.code == 'S' || m.code == 'A' || m.code == 'D') continue;   /* (0.44.0) D = the thrust dot, drawn below as a dot */   // (0.43.0, Rassul 2026-11-27 09:50 CT "consolidate AR and Vob (t) into a new BI") VOB / VOT and AR are still written (the nightly scores them) but no longer drawn - the BI replaces them
+                    if (m.code == 'S' || m.code == 'A' || m.code == 'D' || (m.code == 'T' && !RM_TST) || (m.code == 'F' && !RM_FT) || (m.code == 'I' && !RM_I)) continue;   /* (0.65.2, Rassul 2026-12-02 07:58 CT "to make things easier remove the Tst badge so it doesn't conflict with the pb") the Tst is still decided and written, not drawn */   /* (0.44.0) D = the thrust dot, drawn below as a dot */   // (0.43.0, Rassul 2026-11-27 09:50 CT "consolidate AR and Vob (t) into a new BI") VOB / VOT and AR are still written (the nightly scores them) but no longer drawn - the BI replaces them
                     const wyi::TurnAbs* tz = nullptr; if (m.code == 'Q') { const auto tq = s.tabs.find((long long)times[i]); if (tq != s.tabs.end() && tq->second.dir == m.dir) tz = &tq->second; }   // (0.27.0)
                     const std::string a1 = m.code == 'Q' ? wyi::absLine1(tz) : m.code == 'S' ? std::string(m.dir > 0 ? "VOB" : "VOT") /* (0.36.0) was "Sw" */ : std::string(wyi::textOf(m.code)), a2 = m.lv, a3 = m.code == 'C' ? std::string() : m.code == 'Q' ? wyi::absLine3(tz) : m.st;   /* (0.27.0) Abs: "Abs" / "Abs/Ex?", position, P */ setFont(f1); int w = (int)getTextWidth(a1.c_str(), -1); if (!a2.empty()) { setFont(f2); w = std::max(w, (int)getTextWidth(a2.c_str(), -1)); }
                     if (!a3.empty()) { setFont(f2); w = std::max(w, (int)getTextWidth(a3.c_str(), -1)); }   // (0.19.2) the strength: a 3rd line, same font as the level
@@ -1772,7 +1777,7 @@ public:
             std::vector<wyi::Box> taken; std::set<int> cobRev;
             try { const char* sy = getSymbol(); const char* chl = getChartLabel(); std::vector<sb::Ev> ev;
                 // (0.19.1, Rassul 11:13 CT "ok": lsZzoComboMarks 'Z' (SR / CB35 / CB99) and lsCobSignal 'K' (Cob..., Lvp, Rev) publish their labels as drawn too)
-                for (const char kind : { 'L', 'Z', 'K' }) { ev.clear();
+                for (const char kind : { 'L', 'Z', 'K', 'S' }) { ev.clear();   // (0.65.2) + 'S' lsSweepCobZig's ratios / Lvp / Pb / Rly badges as drawn
                 if (sb::readAll(kind, sy ? sy : "", getSecondsPerBar(), chl ? chl : "", rmSteadyMs(), ev) && !ev.empty()) {
                     std::map<long long, size_t> at; for (size_t q = 0; q < barOf.size(); ++q) { struct tm m; std::memset(&m, 0, sizeof m); if (!getLocaltime((RTDATE)times[barOf[q]], &m)) continue;
                         at[wyi::civilDays(m.tm_year + 1900, (unsigned)(m.tm_mon + 1), (unsigned)m.tm_mday) * 86400LL + m.tm_hour * 3600 + m.tm_min * 60 + m.tm_sec] = q; }
@@ -1783,6 +1788,7 @@ public:
                 std::vector<wyi::Want> W2; std::vector<const wyi::M*> WM2; std::vector<std::string> a1, a2, a3;
                 for (size_t k = 0; k < W.size(); ++k) { if (WM[k]->code == 'R' && cobRev.count(W[k].candle)) continue; W2.push_back(W[k]); WM2.push_back(WM[k]); a1.push_back(l1[k]); a2.push_back(l2[k]); a3.push_back(l3[k]); }
                 W.swap(W2); WM.swap(WM2); l1.swap(a1); l2.swap(a2); l3.swap(a3); }
+            std::vector<int> zturn;   // (0.65.2) the ZigZag pivot bars (chart index), for one Bk per wave
             try {   // (0.56.1) the ZigZag values of lsSweepCobZig stand right under a pivot low / over a pivot high (4 px off, one text line): taken, so
                     // no tag is drawn on top of them. The same 3-bar High / Low ZigZag (a leg turns when a candle takes out the 3 before it), from 300
                     // candles before the view; the live leg's extreme too (it carries the live value).
@@ -1798,11 +1804,18 @@ public:
                         for (int j = 1; j < zN; ++j) {
                             if (j == 1) { d = zh[1] >= zh[0] ? 1 : -1; ext = 0; }
                             if (d > 0) { if (zh[(size_t)j] > zh[(size_t)ext]) ext = j;
-                                else if (j >= 3 && j != ext) { const double m = std::min(zl[(size_t)j - 1], std::min(zl[(size_t)j - 2], zl[(size_t)j - 3])); if (zl[(size_t)j] < m) { zbox(ext, true); ext = j; d = -1; } } }
+                                else if (j >= 3 && j != ext) { const double m = std::min(zl[(size_t)j - 1], std::min(zl[(size_t)j - 2], zl[(size_t)j - 3])); if (zl[(size_t)j] < m) { zbox(ext, true); zturn.push_back(z0 + ext); ext = j; d = -1; } } }
                             else { if (zl[(size_t)j] < zl[(size_t)ext]) ext = j;
-                                else if (j >= 3 && j != ext) { const double m = std::max(zh[(size_t)j - 1], std::max(zh[(size_t)j - 2], zh[(size_t)j - 3])); if (zh[(size_t)j] > m) { zbox(ext, false); ext = j; d = 1; } } } }
+                                else if (j >= 3 && j != ext) { const double m = std::max(zh[(size_t)j - 1], std::max(zh[(size_t)j - 2], zh[(size_t)j - 3])); if (zh[(size_t)j] > m) { zbox(ext, false); zturn.push_back(z0 + ext); ext = j; d = 1; } } } }
                         if (d != 0) { int e2 = ext; if (d > 0 ? zh[(size_t)zN] > zh[(size_t)e2] : zl[(size_t)zN] < zl[(size_t)e2]) e2 = zN;   // the live leg's extreme (the forming candle too)
                             zbox(e2, d > 0); } } } } catch (...) {}
+            if (RM_ONE_BK && !zturn.empty()) {   // (0.65.2, Rassul 2026-12-02 08:00 CT "keep only one BK per wave") the first Bk of each ZigZag wave and side is drawn
+                std::set<std::pair<long, int> > seen; std::vector<wyi::Want> W2; std::vector<const wyi::M*> WM2; std::vector<std::string> a1, a2, a3;
+                for (size_t k = 0; k < W.size(); ++k) { if (WM[k]->code == 'B') { const int bar = barOf[(size_t)W[k].candle];
+                        const long wave = (long)(std::lower_bound(zturn.begin(), zturn.end(), bar) - zturn.begin());   // pivots before it = its wave
+                        if (!seen.insert(std::make_pair(wave, WM[k]->dir)).second) continue; }
+                    W2.push_back(W[k]); WM2.push_back(WM[k]); a1.push_back(l1[k]); a2.push_back(l2[k]); a3.push_back(l3[k]); }
+                W.swap(W2); WM.swap(WM2); l1.swap(a1); l2.swap(a2); l3.swap(a3); }
             const std::vector<wyi::Box> P = wyi::layout(C, W, (int)pane.top, (int)pane.bottom, xLast, taken);
             double rmTick_ = (double)getProperty(SYM_TICKINCR); if (!std::isfinite(rmTick_) || rmTick_ <= 0 || rmTick_ >= 1000) rmTick_ = 0;   // the only tick source
             for (size_t k = 0; k < W.size(); ++k) { const wyi::Box& g = P[k]; if (!g.ok) continue; const wyi::M& m = *WM[k];

@@ -32,9 +32,12 @@
 #undef near
 #endif
 #include "SweepCobLogic.h"
+#include "SignalBoard.h"    // (1.5.0) sb::readAll L / Z / K (keep clear), sb::publish S (our labels as drawn)
 #include "HostSlot.h"
 #include "SettingsGuard.h"
 #include <algorithm>
+#include <chrono>
+#include <map>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -227,7 +230,23 @@ int SWC_CLASS::draw(void) {
         { PNT p; p.set((int)n - 1, 0.0f, kBarCenter); v.lastX = std::min((int)pane.right, (int)p.h + v.bw / 2 + 1); }   // nothing right of the last bar
 #ifdef SWC_ZIG
         v.Y = [this](double px) { return (double)getVerticalDrawPosition((float)px); };
+        // (1.5.0, Rassul 07:53 CT "coordinate all the badges so they dont conflict") the labels lsBreakout (L), lsZzoComboMarks (Z) and lsCobSignal
+        // (K) drew are taken: our ratios and badges stack past them. Ours go on the board as 'S' (lsRevReadMarks keeps clear of all four).
+        const swc::Engine& D = S->vOk ? S->V : S->E;
+        const char* sy0 = getSymbol(); const char* chl0 = getChartLabel(); const std::string bsym = sy0 ? sy0 : "", bchart = chl0 ? chl0 : "";
+        const long long bms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        try { std::map<long long, int> at; for (int j = std::max(0, v.first - 2); j <= v.last + 1 && j < (int)D.B.size(); ++j) at[D.B[(size_t)j].t] = j;
+            std::vector<sb::Ev> ev;
+            for (const char kind : { 'L', 'Z', 'K' }) { ev.clear(); if (!sb::readAll(kind, bsym, getSecondsPerBar(), bchart, bms, ev)) continue;
+                for (const sb::Ev& x : ev) { const auto it = at.find(x.bar); if (it == at.end() || !(x.val > 0) || x.val > 400) continue; const int j = it->second;
+                    int l = 0, t = 0, r = 0, b = 0; sb::tagBox(x, (int)std::lround(v.X(j)), (int)std::lround(v.Y(D.B[(size_t)j].h)), (int)std::lround(v.Y(D.B[(size_t)j].l)), l, t, r, b);
+                    swc::Prim k; k.k = 0; k.x0 = l; k.y0 = t; k.x1 = r; k.y1 = b; v.keep.push_back(k); } } } catch (...) { v.keep.clear(); }
         const std::vector<swc::Prim> P = swc::zigLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr);
+        try { std::vector<sb::Ev> board;
+            for (const swc::Prim& p : P) { if ((p.k != 0 && p.k != 1) || p.bar < 0 || p.bar >= (int)D.B.size()) continue; const swc::Bar& cb = D.B[(size_t)p.bar]; sb::Ev e;
+                if (sb::tagEv(cb.t, (int)std::lround(v.Y(cb.h)), (int)std::lround(v.Y(cb.l)), p.x0, p.y0, p.x1, p.y1, e)) board.push_back(e); }
+            std::stable_sort(board.begin(), board.end(), [](const sb::Ev& a, const sb::Ev& b) { return a.bar < b.bar; });   // the board keeps the newest
+            sb::publish('S', bsym, getSecondsPerBar(), bchart, bms, board); } catch (...) {}
 #else
         const std::vector<swc::Prim> P = swc::paneLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr);
 #endif
@@ -263,12 +282,12 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // on the price chart
-    p->setDescription("LRA Sweep Cob ZigZag v1.4.0 - live (repaints), blue Rly - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.4.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob ZigZag v1.5.0 - live (repaints), Rly / Pb / Lvp badges - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
+    p->setVersion("1.5.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
-    p->setDescription("LRA Sweep Cob v1.4.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.4.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob v1.5.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
+    p->setVersion("1.5.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

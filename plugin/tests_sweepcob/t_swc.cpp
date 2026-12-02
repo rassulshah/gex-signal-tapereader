@@ -152,9 +152,29 @@ int main() {
           z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; const int f = z.first; z.X = [f](int k) { return 10.0 + (k - f) * 9.0; };
           double lo = 1e18, hi = -1e18; for (int k = z.first; k <= z.last; ++k) { lo = std::min(lo, B[(size_t)k].l); hi = std::max(hi, B[(size_t)k].h); }
           z.Y = [lo, hi](double px) { return 100.0 + (hi - px) / (hi - lo + 1e-9) * 2800.0; };
-          for (const swc::Prim& p : swc::zigLayout(E, z, nullptr, &V)) if (p.k == 1 && p.s == "Rly" && p.col == swc::C_RLY) ++blue; }
+          for (const swc::Prim& p : swc::zigLayout(E, z, nullptr, &V)) if (p.k == 0 && p.col == swc::C_RLY) ++blue; }
       std::printf("Rly: %ld up, %ld down of %zu waves, %ld drawn in the last 3000 bars\n", up, dn, V.W.size(), blue);
-      C(ok && up > 20 && dn > 20 && blue > 0, "Rly: all 5 rules hold on every mark, both sides, drawn blue"); }
+      C(ok && up > 20 && dn > 20 && blue > 0, "Rly: all 5 rules hold on every mark, both sides, drawn as blue badges"); }
+    { // (1.5.0) Pb: every Pb is one of the first 3 pullbacks after a Rly, ratio <= 0.7 printed, >= 0.38 retracement from the Rly's extreme,
+      // size and volume < 0.68; a badge per Pb; and a box another indicator drew (View::keep) pushes our label out instead of covering it
+      const swc::Engine V = swc::liveView(E, nullptr); long pbs = 0; bool ok = true;
+      for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& p = V.W[k]; if (!p.pb) continue; ++pbs; bool found = false;
+          for (size_t j = k; j-- > 0 && !found;) { const swc::Wave& r = V.W[j]; if (!r.rly || r.dir == p.dir) continue;
+              int n = 0; for (size_t q = j + 1; q <= k; ++q) if (V.W[q].dir != r.dir) ++n; if (n > 3) break;
+              const double rx = r.dir > 0 ? V.B[(size_t)r.e].h : V.B[(size_t)r.e].l, px2 = p.dir < 0 ? V.B[(size_t)p.e].l : V.B[(size_t)p.e].h;
+              const double ret = (r.dir > 0 ? rx - px2 : px2 - rx) / r.size;
+              if (ret >= 0.38 - 1e-9 && p.size < 0.68 * r.size && swc::waveVol(V, p) < 0.68 * swc::waveVol(V, r) && std::atof(swc::ratioText(p.dr, false, 1).c_str()) <= 0.7 + 1e-9) found = true; }
+          if (!found) ok = false; }
+      swc::View z; z.l = 0; z.t = 0; z.r = 30000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1; z.first = z.last - 400;
+      z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; const int f = z.first; z.X = [f](int k) { return 10.0 + (k - f) * 9.0; };
+      double lo = 1e18, hi = -1e18; for (int k = z.first; k <= z.last; ++k) { lo = std::min(lo, B[(size_t)k].l); hi = std::max(hi, B[(size_t)k].h); }
+      z.Y = [lo, hi](double px) { return 100.0 + (hi - px) / (hi - lo + 1e-9) * 2800.0; };
+      const std::vector<swc::Prim> Z0 = swc::zigLayout(E, z, nullptr, &V); long boxes = 0; for (const swc::Prim& p : Z0) if (p.k == 0) ++boxes;
+      // take every first ratio label's box as another indicator's label: each must move off it
+      swc::View z2 = z; for (const swc::Prim& p : Z0) if (p.k == 1 && p.bar >= 0) z2.keep.push_back(p);
+      bool clear = true; for (const swc::Prim& p : swc::zigLayout(E, z2, nullptr, &V)) if (p.k != 2) for (const swc::Prim& q : z2.keep) if (swc::hits(p, q)) clear = false;
+      std::printf("Pb: %ld marks; last 400 bars: %zu prims, %ld badges, all clear of other labels: %s\n", pbs, Z0.size(), boxes, clear ? "yes" : "NO");
+      C(ok && pbs > 10 && clear, "Pb rules hold on every mark; labels and badges keep clear of the other indicators' labels"); }
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     std::printf(fails ? "t_swc: %d FAILED (%d passed)\n" : "t_swc: all %d passed\n", fails ? fails : passes, passes);

@@ -1,6 +1,8 @@
 #ifndef LS_SIGNALBOARD_H
 #define LS_SIGNALBOARD_H
-// SignalBoard.h 1.6.0 (1.6.0, 2026-11-19 Rassul 10:51 CT "remember placement of other signals like cmx so you have to coordinate everything",
+// SignalBoard.h 1.7.0 (1.7.0, 2026-12-02 Rassul 07:53 CT "coordinate all the badges so they dont conflict"): kind 'S' = lsSweepCobZig's ZigZag ratios
+// and its Lvp / Pb / Rly badges AS DRAWN (same form as 'L' / 'Z' / 'K'); lsSweepCobZig keeps clear of L / Z / K and lsRevReadMarks of all four.
+// was SignalBoard.h 1.6.0 (1.6.0, 2026-11-19 Rassul 10:51 CT "remember placement of other signals like cmx so you have to coordinate everything",
 // 11:13 CT "ok"): kinds 'Z' = lsZzoComboMarks badges (SR / CB35 / CB99) and 'K' = lsCobSignal candle labels (Cob..., Lvp, Rev) AS DRAWN, the
 // same form as 'L': bar, side +1 above / -1 below the candle, val = pixels from the candle's extreme to the label's OUTER edge, px = the
 // label's width in pixels (0 = unknown). lsRevReadMarks keeps its tags off all three. tagEv / tagBox = the SDK-free conversion both ways.
@@ -42,7 +44,7 @@ namespace sb {
 static const char* const VERSION = "1.6.0";
 static const long long FRESH_MS = 60000; static const size_t CAP = 40;
 struct Ev { long long bar = 0; double px = 0; int side = 0; double val = 0; int flag = 0; };
-inline const char* prefix(char k) { return k == 'A' ? "LRA_SGA_" : k == 'B' ? "LRA_SGB_" : k == 'O' ? "LRA_SGO_" : k == 'L' ? "LRA_SGL_" : k == 'Z' ? "LRA_SGZ_" : k == 'K' ? "LRA_SGK_" : "LRA_SGF_"; }   // (1.6.0) + Z / K
+inline const char* prefix(char k) { return k == 'A' ? "LRA_SGA_" : k == 'B' ? "LRA_SGB_" : k == 'O' ? "LRA_SGO_" : k == 'L' ? "LRA_SGL_" : k == 'Z' ? "LRA_SGZ_" : k == 'K' ? "LRA_SGK_" : k == 'S' ? "LRA_SGS_" : "LRA_SGF_"; }   // (1.7.0) + S   // (1.6.0) + Z / K
 // (1.6.0) a label drawn at pixel box (x0, y0)-(x1, y1) by candle bar (Central wall seconds) whose high / low sit at pixel yHigh / yLow ->
 // the board event (side, val = extreme to outer edge, px = width). false = a degenerate box.
 inline bool tagEv(long long bar, int yHigh, int yLow, int x0, int y0, int x1, int y1, Ev& e) {
