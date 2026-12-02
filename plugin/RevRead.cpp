@@ -115,7 +115,9 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.64.0"   // (0.64.0, Rassul 2026-12-01 21:35-21:37 CT "require the reclaim to be above the vwap for exhaustion (green bullish) and vice versa", "yes, for the E exhaution"): SeqMarks 1.8.0 - the E only when its reclaim candle closes above the session VWAP (bullish) / below it (bearish); the session VWAP = lsSessionVWAP's (SessionVWAPLogic.h)
+#define RVS_VERSION "0.65.0"   // (0.65.0, Rassul 2026-12-02 05:22-05:29 CT "show the signals live and repaint them as needed"): the sequence letters (A / E, sr / r / u ...) of the FORMING candle are drawn live in the Signals strip (judged as if it closed now; repaints; never recorded) and its A / E go to RevRead\\sqmlive-<MKT>-<spb>.txt for lsRevReadMarks
+// was #define RVS_VERSION "0.64.0"   // (0.64.0, Rassul 2026-12-01 21:35-21:37 CT "require the reclaim to be above the vwap for exhaustion (green bullish) and vice versa", "yes, for the E exhaution"): SeqMarks 1.8.0 - the E only when its reclaim candle closes above the session VWAP (bullish) / below it (bearish); the session VWAP = lsSessionVWAP's (SessionVWAPLogic.h)
+static const bool SQ_LIVE = true;   // (0.65.0) false = the 0.64.0 rule: letters on closed candles only
 // was #define RVS_VERSION "0.63.0"   // (0.63.0, Rassul 2026-12-01 18:46-18:48 CT "instead of having a stops strips below the bars , use it to for the signals", "you can have other signals as well like h sr etc. so all the signals will be there", mockup signals-strip.html): the strip under the bars is the SIGNALS strip - every sequence letter (sr / r / h / hl / u / f / A / E, key and local) sits there in its candle's column, up to 2 rows (the first by priority on top), green / red; the Stops values are gone and nothing is written over the bars
 // was #define RVS_VERSION "0.62.0"   // (0.62.0, Rassul 2026-12-01 10:53 CT "i want the signal like E or A also on top of the green reclaim candle", 11:29 "go", mockup reclaim-marks.html: lsRevReadMarks draws the sequence A / E on the price chart - over the green reclaim candle of a bullish sweep, under the red one of a bearish sweep, a plain bold letter placed first by its candle; read from RevRead\sqm-<MKT>-<spb>.txt (SeqAe.h 1.0.0); the pane keeps its letters)
 // was #define RVS_VERSION "0.61.0"   // (0.61.0, Rassul 2026-12-01 07:28-08:04 CT "you need a burst", "only show the stop value if the bar is crossing the level", "no red close below the level", "put a where thiere is absorbtion", "mark with an E", "okay build": SeqMarks 1.7.0 - a local sweep needs no red close beyond the swing before the reclaim; sr only when the stops fired on a crossing candle; A / E on the reclaim candle; the strip shows a swing's stops on crossing candles only) (0.60.3: the Stops strip shows on panes 60 px tall or more, was 150) (0.60.2, 20:18 CT: the Hit back line shows the read candle's own bright / dark bar; the read box keeps the run's strongest) (0.60.1, 17:38 CT "also have F for fuel": the local f - fuel against the broken swing) (0.60.0, Rassul 2026-11-30 17:27 CT "its right .. build": SeqMarks 1.6.0 - a local sr by structure (first break of an eligible pivot + a coloured close back within 3), drawn on the break candle; sell stops only under lows, buy stops only over highs) (0.59.1, 17:17 CT "why does 1:33 have 1.1 when it doesnt run an upwave high level ?": SeqMarks 1.5.1 - a key level counts only when untouched in the 10 candles before the push)
@@ -182,7 +184,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.64.0");
+    p->setVersion("0.65.0");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
@@ -365,7 +367,7 @@ public:
         std::map<long long, prd::Tags> ptags; size_t ptagRuns = 0;   // (0.46.0) the SR / A marks of candles 3+ back (final), and the run count they saw
         prd::LocalTable ltab; long long ltabKey = 0; int ltabN = -1; size_t ltabJ = 0;   // (0.46.0) the local swing runs, rebuilt when a candle closes or the journal grows
         std::map<long long, long long> todD, todB; std::string todSess; int todFiles = 0; long long todLabels = 0, hMarks = 0, todFails = 0; std::map<long long, int> rthSess;   // (0.49.0) the time-of-day normals: delta / book by candle stamp; the RTH session id of a candle
-        sqm::Store sq; bool sqLoaded = false; std::string sqPath; long long sqBad = 0, sqDrawn = 0, sqHidden = 0, sqFails = 0, sqDecided = 0; std::map<long long, int> hMarkAt;   // (0.54.0) the sequence letters' record + the H marks by candle
+        sqm::Store sq; bool sqLoaded = false; std::string sqPath, sqLiveTxt;   /* (0.65.0) the live A / E file as last written */ long long sqBad = 0, sqDrawn = 0, sqHidden = 0, sqFails = 0, sqDecided = 0; std::map<long long, int> hMarkAt;   // (0.54.0) the sequence letters' record + the H marks by candle
         hbk::Par tune; bool tuneOn = false; long long tuneMs = -100000, tuneSig = -2; std::string tuneWhy = "not read yet"; std::string tuneMkt;   // (0.49.1) the thresholds in force: the compiled values, or the nightly's (LRA-RevReadTune-<MKT>.csv)
         hbk::Store hb; bool hbLoaded = false; std::string hbPath; long long hbBad = 0, hbAdded = 0, hbFails = 0, hbDrawn = 0; size_t hbLines = 0;   // (0.48.0) the Hit back lots per candle (file + this run)
         long long drawn = 0; std::string lastRead; std::string pressRead;   // (0.45.0) the top rows' text as last drawn (the status file)
@@ -1256,6 +1258,46 @@ public:
                             if (ok && std::rename(tmp.c_str(), qPath.c_str()) != 0) { std::remove(tmp.c_str()); ok = false; }
 #endif
                             if (!ok) ++e.sqFails; }
+                        // (0.65.0, Rassul 2026-12-02 05:22-05:29 CT "show the signals live and repaint them as needed") the FORMING candle is judged
+                        // as if it closed now (its o / h / l / c from the chart, buy / sell from its volume at price; no stops burst, key-level run,
+                        // book or hit back yet): its letters (and a letter it decides back on an earlier candle - an sr on its burst candle) are drawn
+                        // live in the strip and written to RevRead\sqmlive-<MKT>-<spb>.txt for the price chart's A / E. Never recorded: the next
+                        // pass judges the candle again (repaints); when it closes the normal decision above takes over.
+                        std::map<int, std::vector<sqm::Mark> > sqLive; const int F = lastC + 1;
+                        if (SQ_LIVE && F == (int)count - 1 && v1 >= lastC && lastC >= hist0 + 15) {
+                            RTARRAY fo(barOpen), fh(barHigh), fl(barLow), fc(barClose); RTARRAYP fvap(barVolumeProfile); std::vector<rvs::VRow> frows; double fpv = 0;
+                            prd::Cdl fd; long long fB = 0, fS = 0;
+                            if (fo.count > F && fh.count > F && fl.count > F && fc.count > F && std::isfinite(fh[F]) && std::isfinite(fl[F]) && std::isfinite(fc[F]) && fh[F] >= fl[F] && fh[F] > 0) {
+                                fd.ok = true; fd.o = std::isfinite(fo[F]) && fo[F] > 0 ? fo[F] : fc[F]; fd.h = fh[F]; fd.l = fl[F]; fd.c = fc[F];
+                                if (rvh::vapRows(fvap, F, S.tick, frows, fpv) > 0) for (const rvs::VRow& r : frows) { fB += (r.vol + r.dlt) / 2; fS += (r.vol - r.dlt) / 2; }
+                                fd.buy = fB; fd.sell = fS; }
+                            if (fd.ok) { SeqSrc SL = SS;
+                                SL.ok = [&](int k) { return k == F ? true : SS.ok(k); };
+                                SL.c = [&](int k) { return k == F ? fd.c : SS.c(k); }; SL.o = [&](int k) { return k == F ? fd.o : SS.o(k); };
+                                SL.l = [&](int k) { return k == F ? fd.l : SS.l(k); }; SL.h = [&](int k) { return k == F ? fd.h : SS.h(k); };
+                                SL.buy = [&](int k) -> long long { return k == F ? fB : SS.buy(k); }; SL.sell = [&](int k) -> long long { return k == F ? fS : SS.sell(k); };
+                                SL.run = [&](int k, int dir) { return k == F ? sqm::Run() : SS.run(k, dir); };
+                                SL.burst = [&](int k, int dir) { return k == F ? -1.0 : SS.burst(k, dir); };
+                                SL.hlx = [&](int k, int dir) { return k == F ? 0.0 : SS.hlx(k, dir); }; SL.hmx = [&](int k, int dir) { return k == F ? 0.0 : SS.hmx(k, dir); };
+                                SL.runx = [&](int k, int dir) { return k == F ? 0.0 : SS.runx(k, dir); };
+                                SL.levels = [&](int k, int dir, std::vector<double>& out) { if (k != F) SS.levels(k, dir, out); };
+                                SL.lots = [&](int k, int dir, long long& d, long long& p2, long long& de, long long& pe) { return k == F ? false : SS.lots(k, dir, d, p2, de, pe); };
+                                SL.fuel = [&](int k0, int k, int dir, double lpx) { return k == F ? false : SS.fuel(k0, k, dir, lpx); };
+                                SL.vper = [&](int k) { return k == F ? 0.0 : SS.vper(k); }; SL.vnear = [&](int k, double px, int w) { return k == F ? -1.0 : SS.vnear(k, px, w); };
+                                SL.vwap = [&](int k) { return SS.vwap(k == F ? lastC : k); };   // the forming candle against the last known session VWAP
+                                for (const sqm::Emit& q : sqm::decideAt(SL, F, hist0)) { if (q.bar < hist0 || q.bar > F) continue;
+                                    if (q.bar < F) { const auto it = e.sq.m.find((long long)times[q.bar]); bool had = false; if (it != e.sq.m.end()) for (const sqm::Mark& m : it->second) if (m == q.m) had = true; if (had) continue; }
+                                    sqLive[q.bar].push_back(q.m); } } }
+                        {   // the live A / E for the price chart (lsRevReadMarks): written only when it changed
+                            std::string lt = "SQM|1\n"; for (const auto& kv : sqLive) for (const sqm::Mark& m : kv.second) if (m.code == sqm::A || m.code == sqm::E) lt += std::to_string((long long)times[kv.first]) + "|" + sqm::label(m) + "|" + std::to_string(m.dir) + "\n";
+                            if (lt != e.sqLiveTxt) { const std::string lp = rvh::recDir(flexQ) + "\\sqmlive-" + mkQ + "-" + std::to_string((long long)S.spb) + ".txt", tmp = lp + ".tmp"; bool ok = false;
+                                { std::ofstream f(tmp.c_str(), std::ios::binary | std::ios::trunc); if (f) { f << lt; f.flush(); ok = f.good(); } }
+#if defined(_WIN32)
+                                if (ok && !::MoveFileExA(tmp.c_str(), lp.c_str(), MOVEFILE_REPLACE_EXISTING)) { std::remove(tmp.c_str()); ok = false; }
+#else
+                                if (ok && std::rename(tmp.c_str(), lp.c_str()) != 0) { std::remove(tmp.c_str()); ok = false; }
+#endif
+                                if (ok) e.sqLiveTxt = lt; else ++e.sqFails; } }
                         // (0.56.0) the hit back of the run the read's candle belongs to: its strength for the line and the read
                         if (cbBar >= first && cbBar <= lastC && SS.ok(cbBar)) { const sqm::Live lv = sqm::liveRun(SS, cbBar, hist0);
                             if (lv.ok) { long long hd = 0, hpu = 0; const double hx = sqm::hitX(SS, lv.a, cbBar, lv.dir, nullptr, &hd, &hpu);
@@ -1276,8 +1318,10 @@ public:
                             const int sy0 = (int)pane.bottom - sqStripH + 2; off::fillFlat(this, (int)pane.left, sy0 - 3, std::max((int)pane.left + 1, limTop), sy0 - 2, rvh::C_BAR_FLAT);
                             setFont(f10b); const int wl = (int)getTextWidth("Signals", -1); put("Signals", (int)pane.left + 6, sy0, rvh::C_WHITE, limTop + 1);
                             int lastR[2] = { (int)pane.left + 6 + wl + 6, (int)pane.left + 6 + wl + 6 };
-                            for (int i = std::max(v0, hist0); i <= v1 && i <= lastC; ++i) { const auto it = e.sq.m.find((long long)times[i]); if (it == e.sq.m.end()) continue;
-                                const std::vector<sqm::Mark> dv = sqm::drawn(it->second); if (dv.empty()) continue;
+                            for (int i = std::max(v0, hist0); i <= v1 && i <= lastC + 1; ++i) { const auto it = e.sq.m.find((long long)times[i]); const auto il = sqLive.find(i);   // (0.65.0) + the live letters
+                                if (it == e.sq.m.end() && il == sqLive.end()) continue;
+                                std::vector<sqm::Mark> all; if (it != e.sq.m.end()) all = it->second; if (il != sqLive.end()) all.insert(all.end(), il->second.begin(), il->second.end());
+                                const std::vector<sqm::Mark> dv = sqm::drawn(all); if (dv.empty()) continue;
                                 PNT pt; pt.set(i, 0.0f, kBarCenter); const int x = (int)pt.h;
                                 for (int row = 0; row < 2 && row < (int)dv.size(); ++row) {
                                     std::string tl = sqm::label(dv[(size_t)row]); int dir = dv[(size_t)row].dir;
@@ -1616,7 +1660,7 @@ struct RmState { std::map<long long, std::vector<wyi::M> > iMarks; std::string w
     long long wyCk = -100000; int wyRead = -1; long long iDrawn = 0;
     std::string liveSig; long long liveT = 0; wyi::M liveM;
     std::string tabSig; std::map<long long, wyi::TurnAbs> tabs;
-    std::string aeSig; std::map<long long, sqa::AE> ae; std::map<long long, wyi::M> aeM; };   // (0.62.0) the sequence A / E per candle stamp (+ its mark for the layout)   // (0.27.0) lsTurn's P / Ex? per Abs candle (RevRead\\turnabs-<MKT>-<spb>.txt)   // (0.25.0) the live Cx? (RevRead\\wylive-<MKT>-<spb>.txt): its candle stamp and mark   // the I letters (candle stamp -> +1 / -1) from RevRead\\wy-<MKT>-<secs>.txt, looked at every 3 s, re-read only when its size / time changed
+    std::string aeSig; std::map<long long, sqa::AE> ae; std::map<long long, wyi::M> aeM; std::set<long long> aeLive; };   /* (0.65.0) aeLive = the stamps whose A / E is live (may be the forming candle) */   // (0.62.0) the sequence A / E per candle stamp (+ its mark for the layout)   // (0.27.0) lsTurn's P / Ex? per Abs candle (RevRead\\turnabs-<MKT>-<spb>.txt)   // (0.25.0) the live Cx? (RevRead\\wylive-<MKT>-<spb>.txt): its candle stamp and mark   // the I letters (candle stamp -> +1 / -1) from RevRead\\wy-<MKT>-<secs>.txt, looked at every 3 s, re-read only when its size / time changed
 class RevReadMarks : public cppExtension {
 public:
     HostSlot<RmState> slot_;
@@ -1652,12 +1696,17 @@ public:
     // a torn / foreign one keeps the last good set
     void pumpAe(RmState& s, const std::string& flex, const std::string& mk, long spb) {
         const std::string path = rvh::recDir(flex) + "\\sqm-" + mk + "-" + std::to_string((long long)spb) + ".txt";
-        struct stat st; if (stat(path.c_str(), &st) != 0) { s.aeSig.clear(); s.ae.clear(); s.aeM.clear(); return; }
+        struct stat st; if (stat(path.c_str(), &st) != 0) { s.aeSig.clear(); s.ae.clear(); s.aeM.clear(); s.aeLive.clear(); return; }
         if ((size_t)st.st_size > sqa::MAX_BYTES) return;
-        const std::string sig = path + ":" + std::to_string((long long)st.st_size) + ":" + std::to_string((long long)st.st_mtime); if (sig == s.aeSig) return;
+        // (0.65.0) + the live A / E of the forming candle (RevRead\sqmlive-<MKT>-<spb>.txt, rewritten by the pane as it changes): drawn where the record has none
+        const std::string lpath = rvh::recDir(flex) + "\\sqmlive-" + mk + "-" + std::to_string((long long)spb) + ".txt"; struct stat lst; const bool hasL = stat(lpath.c_str(), &lst) == 0 && (size_t)lst.st_size <= 65536;
+        const std::string sig = path + ":" + std::to_string((long long)st.st_size) + ":" + std::to_string((long long)st.st_mtime) + (hasL ? ":" + std::to_string((long long)lst.st_size) + ":" + std::to_string((long long)lst.st_mtime) : std::string()); if (sig == s.aeSig) return;
         std::ifstream f(path.c_str(), std::ios::binary); if (!f) return;
         const std::string txt((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
         std::map<long long, sqa::AE> m; if (!sqa::parse(txt, m)) return;
+        s.aeLive.clear();
+        if (hasL) { std::ifstream lf(lpath.c_str(), std::ios::binary); if (lf) { const std::string lt((std::istreambuf_iterator<char>(lf)), std::istreambuf_iterator<char>()); std::map<long long, sqa::AE> ml;
+            if (sqa::parse(lt, ml)) for (const auto& kv : ml) if (!m.count(kv.first)) { m[kv.first] = kv.second; s.aeLive.insert(kv.first); } } }
         std::map<long long, wyi::M> mm; for (const auto& kv : m) { wyi::M x; x.code = 'a'; x.dir = kv.second.dir; mm[kv.first] = x; }   // 'a': by the candle (over green, under red), plain letter
         s.ae.swap(m); s.aeM.swap(mm); s.aeSig = sig;
     }
@@ -1695,7 +1744,7 @@ public:
                 PNT p; p.set(i, 0.0f, kBarCenter); wyi::Candle cd; cd.x = (int)p.h; cd.yHigh = (int)getVerticalDrawPosition((float)h); cd.yLow = (int)getVerticalDrawPosition((float)l); cd.halfW = std::max(1, dx * 32 / 100); cd.green = c >= o;
                 C.push_back(cd); barOf.push_back(i);
                 { const auto ia = s.ae.find((long long)times[i]); const auto im = s.aeM.find((long long)times[i]);   // (0.62.0) the A / E first: nearest its candle
-                  if (ia != s.ae.end() && im != s.aeM.end() && i < (int)count - 1) { setFont(f1); const char t[2] = { ia->second.code, 0 }; wyi::Want wt; wt.candle = (int)C.size() - 1; wt.side = 0; wt.w = (int)getTextWidth(t, -1) + 2 * wyi::PAD_X; wt.h = wyi::LINE1_H;
+                  if (ia != s.ae.end() && im != s.aeM.end() && (i < (int)count - 1 || s.aeLive.count((long long)times[i]))) { setFont(f1); const char t[2] = { ia->second.code, 0 }; wyi::Want wt; wt.candle = (int)C.size() - 1; wt.side = 0; wt.w = (int)getTextWidth(t, -1) + 2 * wyi::PAD_X; wt.h = wyi::LINE1_H;
                       W.push_back(wt); WM.push_back(&im->second); l1.push_back(t); l2.push_back(std::string()); l3.push_back(std::string()); } }
                 const auto it = s.iMarks.find((long long)times[i]);
                 if (s.liveT > 0 && (long long)times[i] == s.liveT) {   // (0.25.0) the live Cx?: a badge like the Cx, "Cx?", no level / strength; not where a Cx already is
