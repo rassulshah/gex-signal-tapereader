@@ -4,7 +4,7 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
-struct Sess { std::vector<long long> key; std::vector<double> c, l, h, xU, xD, o; std::vector<int> hlU, hlD, hbU, hbD, fu, hmU, hmD; std::vector<long long> bu, se; std::vector<double> vp, vn, vw; std::vector<prd::KeyRun> runs; int n = 0; double minRel = 1.0; long long hLots = 1000; std::vector<std::vector<long long> > lot; };
+struct Sess { std::vector<long long> key; std::vector<double> c, l, h, xU, xD, o; std::vector<int> hlU, hlD, hbU, hbD, fu, hmU, hmD; std::vector<long long> bu, se; std::vector<double> vp, vn, vw, bkU, bkD; std::vector<prd::KeyRun> runs; int n = 0; double minRel = 1.0; long long hLots = 1000; std::vector<std::vector<long long> > lot; };
 struct Src { const Sess* s; int cut;
     bool ok(int k) const { return k >= 0 && k < s->n && k <= cut; }
     double c(int k) const { return s->c[(size_t)k]; } double o(int k) const { return !s->o.empty() ? s->o[(size_t)k] : k > 0 ? s->c[(size_t)k - 1] : s->c[(size_t)k]; }   /* (1.5.0) without opens (the synthetic tests): the open = the candle before's close */ double l(int k) const { return s->l[(size_t)k]; } double h(int k) const { return s->h[(size_t)k]; }
@@ -17,6 +17,7 @@ struct Src { const Sess* s; int cut;
         d = de = (dir > 0 ? s->hbU : s->hbD)[(size_t)k]; p = pe = (dir > 0 ? s->hbD : s->hbU)[(size_t)k]; return true; }
     void levels(int k, int dir, std::vector<double>& out) const { const int want = dir > 0 ? -1 : 1; for (const prd::KeyRun& q : s->runs) if (q.end == s->key[(size_t)k] && q.end <= s->key[(size_t)cut] && q.side == want && !sqm::sideName(q.lvl, q.side).empty() && sqm::fresh(*this, k, dir, q.px, 0)) out.push_back(q.px); }
     double runx(int k, int dir) const { const int want = dir > 0 ? -1 : 1; double m = 0; for (const prd::KeyRun& q : s->runs) if (q.end == s->key[(size_t)k] && q.end <= s->key[(size_t)cut] && q.side == want && q.x > m && !sqm::sideName(q.lvl, q.side).empty() && sqm::fresh(*this, k, dir, q.px, 0)) m = q.x; return m; }
+    double bookx(int k, int dir) const { const std::vector<double>& v = dir > 0 ? s->bkU : s->bkD; return (size_t)k < v.size() ? v[(size_t)k] : 0.0; }   // (1.9.0)
     double hRatio() const { return 2.0; } long long hLots() const { return s->hLots; }
     double burst(int k, int dir) const { return dir > 0 ? s->xD[(size_t)k] : s->xU[(size_t)k]; }
     bool fuel(int k0, int k, int, double) const { return s->fu[(size_t)k] != 0 && k >= k0; }
@@ -28,6 +29,7 @@ static int fails = 0;
 static void eq(const std::string& a, const std::string& b, const char* what) { if (a != b) { ++fails; std::cout << "FAIL " << what << ": got [" << a << "] want [" << b << "]\n"; } }
 static prd::KeyRun kr(long long end, const char* lvl, double px, int side, double x) { prd::KeyRun r; r.end = end; r.lvl = lvl; r.px = px; r.side = side; r.x = x; r.vol = 100; return r; }
 int main(int argc, char** argv) {
+    sqm::focus() = false;   // (1.9.0) the legacy rules below; the focus tests switch it on
     if (argc > 1) {   // replay: lines "C key h l c xU xD hlU hlD" / "R end side x px lvl"
         Sess s; std::ifstream f(argv[1]); std::string ln;
         while (std::getline(f, ln)) { std::istringstream is(ln); char t; is >> t;
@@ -160,5 +162,26 @@ int main(int argc, char** argv) {
       { Sess q = mk(80, 60, 0, 0); q.vw.assign((size_t)q.n, 0.0); q.vw[15] = 105.0; eq(all(q), "14sr+ 15r+ ", "E dropped: the reclaim closed 104 under the VWAP 105"); }
       { Sess q = mk(80, 60, 0, 0); q.vw.assign((size_t)q.n, 0.0); q.vw[15] = 103.0; eq(all(q), "15E+ 14sr+ 15r+ ", "E kept: the reclaim closed 104 over the VWAP 103"); }
       { Sess q = mk(400, 100, 0, 0); q.vw.assign((size_t)q.n, 0.0); q.vw[15] = 105.0; eq(all(q), "15A+ 14sr+ 15r+ ", "the A keeps no VWAP rule"); } }
+    // 20. (1.9.0) FOCUS mode: key levels only, A on the run candle, HL from the defender's book (run candle + 2), no H, no local letters
+    sqm::focus() = true;
+    { auto mk = [](double runSell, double runClose, double bk1, int hm) { Sess s; for (int i = 0; i < 22; ++i) { add(s, 1000 + i * 180, 105, 101, 103); s.se.back() = 100; s.bu.back() = 100; }
+          add(s, 1000 + 22 * 180, 103, 98, runClose, 1, 3); s.se.back() = (long long)runSell; s.bu.back() = 100;
+          add(s, 1000 + 23 * 180, 104, 100.5, 103.5); add(s, 1000 + 24 * 180, 105, 103, 104.5); add(s, 1000 + 25 * 180, 105, 103, 104);
+          s.bkU.assign((size_t)s.n, 0.0); s.bkU[23] = bk1; s.hmU[23] = hm; s.runs.push_back(kr(1000 + 22 * 180, "PDL", 100.0, -1, 3.0)); return s; };
+      auto seq = [](const Sess& s) { std::string o; for (int i = 22; i < s.n; ++i) { Src S{ &s, i }; for (const sqm::Emit& e : sqm::decideAt(S, i, 0)) o += std::to_string(e.bar) + ":" + sqm::label(e.m) + (e.m.dir > 0 ? "+ " : "- "); } return o; };
+      { const Sess s = mk(300, 101, 2.5, 1); eq(seq(s), "22:SR+ 22:A+ 23:R+ 23:HL+ ", "SR + A on the run candle (3x sellers, closed back above), HL + R next candle, no H"); }
+      { const Sess s = mk(300, 99.5, 0, 0); eq(seq(s), "22:SR+ 23:R+ ", "closed beyond the level: no A; no book: no HL"); }
+      { const Sess s = mk(150, 101, 1.5, 0); eq(seq(s), "22:SR+ 23:R+ ", "1.5x sellers / 1.5x book: no A, no HL"); }
+      { Sess s = mk(150, 101, 0, 0); s.bkU[24] = 3.0; eq(seq(s), "22:SR+ 23:R+ 24:HL+ ", "HL on the run candle + 2 still counts"); }
+      { Sess s = mk(150, 101, 0, 0); s.bkU[25] = 3.0; eq(seq(s), "22:SR+ 23:R+ ", "HL on the run candle + 3: too late"); }
+      // drawn(): no local / H / E, SR > A > HL > R > U > F, at most 3
+      { std::vector<sqm::Mark> v; for (int c : { sqm::F, sqm::R, sqm::H, sqm::HL, sqm::A, sqm::SR }) { sqm::Mark m; m.code = c; m.dir = 1; v.push_back(m); } sqm::Mark lo; lo.code = sqm::SR; lo.loc = true; v.push_back(lo);
+        eq(str(sqm::drawn(v)), "SR+ A+ HL+", "drawn order / cap"); }
+      // runState(): bright with A / HL on the SR candle .. +2, grey without, -1 with no SR
+      { std::map<int, std::vector<sqm::Mark> > M; auto mm = [](int c, int d) { sqm::Mark m; m.code = c; m.dir = d; return m; };
+        M[10] = { mm(sqm::SR, 1) }; M[11] = { mm(sqm::R, 1) }; M[12] = { mm(sqm::HL, 1) }; M[20] = { mm(sqm::SR, -1) }; M[21] = { mm(sqm::R, -1) }; M[24] = { mm(sqm::HL, -1) };
+        auto get = [&](int q) -> const std::vector<sqm::Mark>* { const auto it = M.find(q); return it == M.end() ? nullptr : &it->second; };
+        eq(std::to_string(sqm::runState(get, 11, 1, 0)) + std::to_string(sqm::runState(get, 21, -1, 0)) + std::to_string(sqm::runState(get, 5, 1, 0)), "10-1", "runState bright / grey (HL at +4 too late) / none"); }
+    }
     std::cout << (fails ? "FAILED " : "all passed ") << fails << "\n"; return fails ? 1 : 0;
 }

@@ -98,7 +98,8 @@
 #include "PressRead.h"
 
 namespace sqm {
-static const char* const VERSION = "1.8.0";   // (1.8.0, Rassul 2026-12-01 21:35-21:37 CT "lets also require the reclaim to be above the vwap for exhaustion (green bullish) and vice versa", "yes, for the E exhaution") the E needs its reclaim candle to CLOSE above the session VWAP (bullish) / below it (bearish); Src::vwap(k) <= 0 = unknown (the E is kept)
+static const char* const VERSION = "1.9.0";   // (1.9.0, Rassul 2026-12-03 14:39-14:54 CT "i want to keep it more focused on the major stop runs", "how can we keep it focused to see stopruns that are being accumulated", "what about HL ?", "and U", "you can keep F", "ok.. build"; study claude.ai/artifact/TsQ2sjgtxz4epcpyB7gQPm: 1,353 first runs through PDH/PDL PFH/PFL ONH/ONL LonHI/LonLO, 7 markets, 58 sessions - stops fired then nothing 19% turned, A 43%, HL 55%, A + HL 81%, U 14% vs 50%, H 34% vs 28%) FOCUS mode (focus() = true): KEY levels only (no local sr / r / u / f / h / hl, no local A / E); A = the run candle's attackers A_X (2.0x) the 20 candles before AND it closed back inside the level; HL = the defender's resting orders net added (Src::bookx: book net / the mean |book net| of the 20 candles before) HL_X (1.9x)+ on the run candle or the HL_N (2) after; no H letter; U stays (drawn as a warning by the host); runState() = a run is bright once it has A or HL, grey before / without
+// was VERSION = "1.8.0";   // (1.8.0, Rassul 2026-12-01 21:35-21:37 CT "lets also require the reclaim to be above the vwap for exhaustion (green bullish) and vice versa", "yes, for the E exhaution") the E needs its reclaim candle to CLOSE above the session VWAP (bullish) / below it (bearish); Src::vwap(k) <= 0 = unknown (the E is kept)
 static const int FRESH_N = 10, FRESH_PUSH = 3, FRESH_RANGE_N = 14; static const double FRESH_X = 1.0;   // (1.4.3 / 1.5.1) see fresh()
 static const double STRIP_X = 1.0;     // (1.4.0) the least burst the stops strip prints
 static const int STRIP_WIN_LOCAL = 3;  // (1.5.0, Rassul 17:04 CT "for swring runs , 5 bar limit is a bit much .. limit it to 3") a swing pivot: 3 candles after the break
@@ -116,6 +117,9 @@ static const double RUN_BURST = 1.5;    // lsSR's burst test (PressRead.h contex
 static const int PER_CANDLE = 2;
 static const int R_MAX = 2;             // reclaims shown per run: the first close back across the level, and one more after that reclaim was lost
 static const size_t KEEP = 4000, TRIM_AT = 5000;
+// (1.9.0) FOCUS mode (see VERSION): on by default; the legacy tests switch it off
+inline bool& focus() { static bool f = true; return f; }
+static const double A_X = 2.0, HL_X = 1.9; static const int HL_N = 2, NORM_N = 20, NORM_MIN = 5;
 enum Code { SR = 0, R = 1, H = 2, HL = 3, U = 4, F = 5, A = 6, E = 7, NCODE = 8 };   // in order of priority
 inline const char* name(int c, bool loc = false) { static const char* const n[NCODE] = { "SR", "R", "H", "HL", "U", "F", "A", "E" }; static const char* const m[NCODE] = { "sr", "r", "h", "hl", "u", "f", "A", "E" };   /* (1.7.0) A / E in capitals, as asked */
     return c >= 0 && c < NCODE ? (loc ? m[c] : n[c]) : ""; }
@@ -219,6 +223,14 @@ inline Hit hitOf(const Src& S, int a, int i, int dir, double px) {
     if (full >= 0) { out.ok = true; out.bar = full; out.when = full; out.v = xv(hitX(S, a, full, dir)); }
     return out;
 }
+// (1.9.0) the attackers' volume of candle k (sellers for dir +1 = sell stops under a low) x the mean of the NORM_N candles before; -1 = unknown
+template <class Src>
+inline double attX(const Src& S, int k, int dir, int first) {
+    auto att = [&](int j) { return (double)(dir > 0 ? S.sell(j) : S.buy(j)); };
+    double s = 0; int n = 0; for (int j = k - 1; j >= first && n < NORM_N; --j) if (S.ok(j)) { s += att(j); ++n; }
+    if (n < NORM_MIN || !(s > 0)) return -1.0;
+    return att(k) / (s / n);
+}
 template <class Src>
 inline std::vector<Mark> marks(const Src& S, int i, int first, std::vector<Emit>* late = nullptr) {
     std::vector<Mark> out; if (i < first || !S.ok(i)) return out;
@@ -243,8 +255,13 @@ inline std::vector<Mark> marks(const Src& S, int i, int first, std::vector<Emit>
               if (!y) had = false; else if (!had && nR < R_MAX && recl(S, j, dir, Rn.px)) { ++nR; had = true; now = true; }
               if (j == i && now) add(R, dir); } }
         (void)late;
+        if (focus()) {   // (1.9.0) A on the run candle; HL = the first of the run candle .. HL_N after with the defender's book HL_X+; no H
+            if (k == i) { const double ax = attX(S, k, dir, first); const bool back = dir > 0 ? S.c(k) > Rn.px : S.c(k) < Rn.px; if (ax >= A_X - 1e-9 && back) add(A, dir, xv(ax)); }
+            if (i - k <= HL_N) { int f = -1; for (int j = k; j <= i && f < 0; ++j) if (S.ok(j) && S.bookx(j, dir) >= HL_X - 1e-9) f = j; if (f == i) add(HL, dir, xv(S.bookx(i, dir))); }
+        } else {
         if (firstIs(H)) add(H, dir, xv(S.hmx(i, dir)));
         if (firstIs(HL)) add(HL, dir, xv(S.hlx(i, dir)));
+        }
         if (firstIs(U)) add(U, dir);
         if (firstIs(F)) add(F, dir);
     }
@@ -319,6 +336,7 @@ template <class Src>
 inline std::vector<Emit> decideAt(const Src& S, int i, int first) {
     std::vector<Emit> out; if (i < first || !S.ok(i)) return out;
     { std::vector<Emit> lt; for (const Mark& m : marks(S, i, first, &lt)) { Emit e; e.bar = i; e.m = m; out.push_back(e); } out.insert(out.end(), lt.begin(), lt.end()); }
+    if (focus()) return out;   // (1.9.0) key levels only
     const std::vector<Piv> PV = pivots(S, first, i);
     for (int dir = 1; dir >= -1; dir -= 2) {
         bool keyLive = false; for (int q = i; q >= first && q >= i - WINDOW && !keyLive; --q) if (S.ok(q) && S.run(q, dir).ok) keyLive = true;
@@ -414,6 +432,12 @@ inline Live liveRun(const Src& S, int i, int first) {
 }
 // the letters DRAWN on a candle: the first PER_CANDLE by priority (the record keeps all)
 inline std::vector<Mark> drawn(std::vector<Mark> v) {
+    if (focus()) {   // (1.9.0) key-level letters only, no H / E; up to 3: SR > A > HL > R > U > F
+        std::vector<Mark> w; for (const Mark& m : v) if (!m.loc && m.code != H && m.code != E) w.push_back(m);
+        auto rk = [](int c) { return c == SR ? 0 : c == A ? 1 : c == HL ? 2 : c == R ? 3 : c == U ? 4 : 5; };
+        std::stable_sort(w.begin(), w.end(), [&](const Mark& a, const Mark& b) { return rk(a.code) < rk(b.code); });
+        if (w.size() > 3) w.resize(3);
+        return w; }
     std::stable_sort(v.begin(), v.end(), [](const Mark& a, const Mark& b) { const bool ea = a.code == A || a.code == E, eb = b.code == A || b.code == E; if (ea != eb) return ea;   // (1.7.0) A / E first
         return a.loc != b.loc ? !a.loc : a.code < b.code; });   // (1.1.0) key-level letters first
     int n = PER_CANDLE; if (v.size() >= 3 && v[0].code == SR && v[1].code == R && v[2].code == H && v[0].loc == v[1].loc && v[1].loc == v[2].loc) n = 3;   // (1.2.0) the run, its reclaim and its hit back on one candle
@@ -421,6 +445,17 @@ inline std::vector<Mark> drawn(std::vector<Mark> v) {
     return v;
 }
 
+// (1.9.0) the run a candle's letter of direction dir belongs to, from the record: get(q) = the letters of candle q (nullptr = none).
+// 1 = bright (an A or HL of dir on the run's SR candle .. HL_N after), 0 = grey, -1 = no key-level SR of dir within WINDOW candles before i
+template <class G>
+inline int runState(const G& get, int i, int dir, int lo) {
+    for (int q = i; q >= lo && q >= i - WINDOW; --q) { const std::vector<Mark>* v = get(q); if (!v) continue; bool sr = false;
+        for (const Mark& m : *v) if (m.code == SR && !m.loc && m.dir == dir) sr = true;
+        if (!sr) continue;
+        for (int j = q; j <= q + HL_N; ++j) { const std::vector<Mark>* w = get(j); if (!w) continue; for (const Mark& m : *w) if (!m.loc && m.dir == dir && (m.code == A || m.code == HL)) return 1; }
+        return 0; }
+    return -1;
+}
 // ---- the record: RevRead\sqm-<MKT>-<spb>.txt   "SQM|1" / "W|<key>" (every candle up to it is decided) / "<key>|<code>|<dir>[|<v>]" ----
 struct Store { std::map<long long, std::vector<Mark> > m; long long water = 0; };
 inline bool num(const std::string& t, long long& v) { if (t.empty() || t.size() > 18) return false; char* e = nullptr; const long long x = std::strtoll(t.c_str(), &e, 10); if (!e || *e) return false; v = x; return true; }

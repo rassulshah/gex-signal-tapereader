@@ -115,7 +115,8 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.68.0"   // (0.68.0, Rassul 2026-12-02 23:21 CT "get rid of the Abs badge"): lsRevReadMarks draws no Abs badge (RM_ABS) - still decided and written
+#define RVS_VERSION "0.69.0"   // (0.69.0, Rassul 2026-12-03 14:39-14:54 CT "keep it more focused on the major stop runs", "stopruns that are being accumulated", "you can keep F", "ok.. build"; study claude.ai/artifact/TsQ2sjgtxz4epcpyB7gQPm) SeqMarks 1.9.0 FOCUS: the Signals strip shows key-level runs only - SR / F on the run candle, A (attackers 2x+, closed back inside), HL (defender book net 1.9x+ vs the 20 candles before, run candle + 2), R, U drawn gold as a warning; no H and no local letters; a run is grey until it has A or HL
+// was #define RVS_VERSION "0.68.0"   // (0.68.0, Rassul 2026-12-02 23:21 CT "get rid of the Abs badge"): lsRevReadMarks draws no Abs badge (RM_ABS) - still decided and written
 // was #define RVS_VERSION "0.67.0"   // (0.67.0, Rassul 2026-12-02 14:37-14:40 CT "didn't i ask you to get rid of the BK", "go"): lsRevReadMarks draws no Bk badge (RM_BK) - still decided and written
 // was #define RVS_VERSION "0.66.0"   // (0.66.0, Rassul 2026-12-02 13:45-14:03 CT "here should be a rev"): lsRevReadMarks draws no Rev badge (RM_REV) - the Rev is lsSweepCobZig's now (after a Pb / Lvp, a blue-dot candle); still decided and written
 // was #define RVS_VERSION "0.65.3"   // (0.65.3, Rassul 2026-12-02 08:08 CT "also get rid of the BI badge"): lsRevReadMarks draws no BI (still decided and written)
@@ -1200,7 +1201,7 @@ public:
                             std::vector<std::string> L; if (rvh::readLines(qPath, L, 2 * 1024 * 1024)) { std::string t; for (const std::string& l : L) { t += l; t += '\n'; } e.sq = sqm::load(t, &e.sqBad); } }
                         const double sqMin = e.tune.ok() ? e.tune.srMin : prd::SR_MIN_REL;
                         const hbk::Par sqP = e.tune.ok() ? e.tune : hbk::parFor(mkQ); const double sqThr = prd::LABEL_X;   // (0.56.0) flat 1.9x
-                        struct SeqSrc { std::function<bool(int)> ok; std::function<double(int)> c, l, h, o; std::function<sqm::Run(int, int)> run; std::function<bool(int, int, int, double)> fuel; std::function<double(int, int)> burst, hlx, hmx, runx; std::function<void(int, int, std::vector<double>&)> levels; std::function<bool(int, int, long long&, long long&, long long&, long long&)> lots; std::function<double()> hRatio; std::function<long long()> hLots; std::function<long long(int)> buy, sell; std::function<double(int)> vper; std::function<double(int, double, int)> vnear; std::function<double(int)> vwap; } SS;
+                        struct SeqSrc { std::function<bool(int)> ok; std::function<double(int)> c, l, h, o; std::function<sqm::Run(int, int)> run; std::function<bool(int, int, int, double)> fuel; std::function<double(int, int)> burst, hlx, hmx, runx, bookx; std::function<void(int, int, std::vector<double>&)> levels; std::function<bool(int, int, long long&, long long&, long long&, long long&)> lots; std::function<double()> hRatio; std::function<long long()> hLots; std::function<long long(int)> buy, sell; std::function<double(int)> vper; std::function<double(int, double, int)> vnear; std::function<double(int)> vwap; } SS;
                         SS.ok = [&](int k) { return k >= hist0 && k <= lastC && PC[(size_t)k].ok; };
                         SS.c = [&](int k) { return PC[(size_t)k].c; }; SS.o = [&](int k) { return PC[(size_t)k].o; }; SS.l = [&](int k) { return PC[(size_t)k].l; }; SS.h = [&](int k) { return PC[(size_t)k].h; };
                         SS.run = [&](int k, int dir) { const std::function<bool(double)> fr = [&](double px) { return sqm::fresh(SS, k, dir, px, hist0); }; return sqm::keyRun(runs, PK[(size_t)k], dir, sqMin, &fr); };   // (0.58.3) fresh levels only
@@ -1216,6 +1217,12 @@ public:
                             if (nA > 0) ag = (double)std::llabs(pc.d()) / nA; else { const prd::BarPair bp = prd::bars(PC, k); ag = bp.agg; as = bp.aSide; }
                             return as == dir && (raw || ag >= sqThr - 1e-9) ? ag : 0.0; };
                         SS.hmx = [&](int k, int dir) -> double { return aggOf(k, dir, false); };
+                        // (0.69.0) SeqMarks 1.9.0 HL: the defender's resting orders net added on candle k (bids for dir +1) x the mean |net| of the 20 candles
+                        // before with book data (5+); 0 = no book / no normal
+                        SS.bookx = [&](int k, int dir) -> double { if (k < 0 || k >= (int)PC.size() || !PC[(size_t)k].book) return 0.0; double s = 0; int n = 0;
+                            for (int j = k - 1; j >= 0 && j >= k - 60 && n < sqm::NORM_N; --j) if (PC[(size_t)j].book) { s += (double)std::llabs(PC[(size_t)j].nb - PC[(size_t)j].na); ++n; }
+                            if (n < sqm::NORM_MIN || !(s > 0)) return 0.0;
+                            return (double)dir * (double)(PC[(size_t)k].nb - PC[(size_t)k].na) / (s / n); };
                         // (0.58.0) the key price levels a journal run crossed, by candle (end key) - for the stops strip
                         struct SqLvE { int side; double px, x; }; std::map<long long, std::vector<SqLvE> > sqLv; for (const prd::KeyRun& r : runs) if (!sqm::sideName(r.lvl, r.side).empty()) { SqLvE z; z.side = r.side; z.px = r.px; z.x = r.x; sqLv[r.end].push_back(z); }
                         SS.levels = [&](int k, int dir, std::vector<double>& out) { const auto it = sqLv.find(PK[(size_t)k]); if (it == sqLv.end()) return; const int want = dir > 0 ? -1 : 1; for (const auto& z : it->second) if (z.side == want && sqm::fresh(SS, k, dir, z.px, hist0)) out.push_back(z.px); };
@@ -1292,7 +1299,7 @@ public:
                                 SL.buy = [&](int k) -> long long { return k == F ? fB : SS.buy(k); }; SL.sell = [&](int k) -> long long { return k == F ? fS : SS.sell(k); };
                                 SL.run = [&](int k, int dir) { return k == F ? sqm::Run() : SS.run(k, dir); };
                                 SL.burst = [&](int k, int dir) { return k == F ? -1.0 : SS.burst(k, dir); };
-                                SL.hlx = [&](int k, int dir) { return k == F ? 0.0 : SS.hlx(k, dir); }; SL.hmx = [&](int k, int dir) { return k == F ? 0.0 : SS.hmx(k, dir); };
+                                SL.hlx = [&](int k, int dir) { return k == F ? 0.0 : SS.hlx(k, dir); }; SL.bookx = [&](int k, int dir) { return k == F ? 0.0 : SS.bookx(k, dir); }; SL.hmx = [&](int k, int dir) { return k == F ? 0.0 : SS.hmx(k, dir); };
                                 SL.runx = [&](int k, int dir) { return k == F ? 0.0 : SS.runx(k, dir); };
                                 SL.levels = [&](int k, int dir, std::vector<double>& out) { if (k != F) SS.levels(k, dir, out); };
                                 SL.lots = [&](int k, int dir, long long& d, long long& p2, long long& de, long long& pe) { return k == F ? false : SS.lots(k, dir, d, p2, de, pe); };
@@ -1332,6 +1339,7 @@ public:
                             const int sy0 = (int)pane.bottom - sqStripH + 2; off::fillFlat(this, (int)pane.left, sy0 - 3, std::max((int)pane.left + 1, limTop), sy0 - 2, rvh::C_BAR_FLAT);
                             setFont(f10b); const int wl = (int)getTextWidth("Signals", -1); put("Signals", (int)pane.left + 6, sy0, rvh::C_WHITE, limTop + 1);
                             int lastR[2] = { (int)pane.left + 6 + wl + 6, (int)pane.left + 6 + wl + 6 };
+                            auto sqGet = [&](int q) -> const std::vector<sqm::Mark>* { if (q < 0 || q >= (int)count) return nullptr; const auto it = e.sq.m.find((long long)times[q]); return it == e.sq.m.end() ? nullptr : &it->second; };   // (0.69.0) runState
                             for (int i = std::max(v0, hist0); i <= v1 && i <= lastC + 1; ++i) { const auto it = e.sq.m.find((long long)times[i]); const auto il = sqLive.find(i);   // (0.65.0) + the live letters
                                 if (it == e.sq.m.end() && il == sqLive.end()) continue;
                                 std::vector<sqm::Mark> all; if (it != e.sq.m.end()) all = it->second; if (il != sqLive.end()) all.insert(all.end(), il->second.begin(), il->second.end());
@@ -1342,7 +1350,9 @@ public:
                                     if (row == 1) for (size_t q = 2; q < dv.size(); ++q) tl += " " + sqm::label(dv[q]);
                                     const int w2 = (int)getTextWidth(tl.c_str(), -1) + 1, l = x - w2 / 2;
                                     if (l <= lastR[row] + 1 || l + w2 > limTop) { ++nHid; continue; }
-                                    setTextColor(dir > 0 ? rvh::C_GREEN : rvh::C_RED); RCT r; r.set(rvh::coord(l), rvh::coord(sy0 + row * 13), rvh::coord(l + w2), rvh::coord(sy0 + row * 13 + 12)); r.drawText(tl.c_str(), false, false);
+                                    { COLOR col = dir > 0 ? rvh::C_GREEN : rvh::C_RED;   // (0.69.0) U = a warning (gold); a run with no A / HL yet = grey
+                                      if (sqm::focus()) { if (dv[(size_t)row].code == sqm::U) col = rvh::C_LEVEL; else if (sqm::runState(sqGet, i, dir, hist0) == 0) col = rvh::C_DIM; }
+                                      setTextColor(col); } RCT r; r.set(rvh::coord(l), rvh::coord(sy0 + row * 13), rvh::coord(l + w2), rvh::coord(sy0 + row * 13 + 12)); r.drawText(tl.c_str(), false, false);
                                     lastR[row] = l + w2; ++nq; } }
                             setFont(f10); }
                         e.sqDrawn = nq; e.sqHidden = nHid;
