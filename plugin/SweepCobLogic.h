@@ -37,7 +37,7 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.26.0";   // 1.26.0 (2026-12-02 23:53 CT, Rassul "this breakout doesnt break a pivot 1 2 or three so it shouldnt be a breakout. the one before it is the breakout"): B badges / broken pivots only for pivots 1-3 back (PIV_BACK, was 12 waves back); 23:56 CT "I think cap it at 1 bo": one B per Rly (B_MAX); 23:58 CT "this blue line makes no sense": the test line starts at the candle that broke the pivot (was at the pivot)
+static const char* const VERSION = "1.26.0";   // 1.26.0 (2026-12-02 23:53 CT, Rassul "this breakout doesnt break a pivot 1 2 or three so it shouldnt be a breakout. the one before it is the breakout"): B badges / broken pivots only for pivots 1-3 back (PIV_BACK, was 12 waves back); 23:56 CT "I think cap it at 1 bo": one B per Rly (B_MAX); 23:58 CT "this blue line makes no sense": the test line starts at the candle that broke the pivot (was at the pivot); 00:01 CT "2 R badges make no sense": one R per candle, a Pb's R search ends at the next Pb / Lvp pivot
 // was VERSION = "1.25.0";   // 1.25.0 (2026-12-02 23:33 CT, Rassul "build", lsLimitProfile 2.77.0): host only - LRA_PBA_ gets the pullback's extreme and whether it is confirmed (the Limit Profile reads its EXIT once then)
 // was VERSION = "1.24.0";   // 1.24.0 (2026-12-02 23:28 CT, Rassul "another rule once you see a Rly that is bullish, dont look for bearish pb and rev, instead look for bullish pb and rev, and vice versa"): a Rly ends the Pb look of an earlier opposite Rly / Cob (markPb), and a Rev is not marked once an opposite Rly started after its pullback pivot (markRev)
 // was VERSION = "1.23.0";   // 1.23.0 (2026-12-02 23:19-23:20 CT, Rassul "remove the space on the left of the badges of B, Pb and Rev badges", "same with Rly and any other badge"): every badge text (Cob / Lvp / Pb / Rly / Rev / B + thrust) is centred in its box (drawn centred over the whole box, not left-aligned from +3 px) and the box is BADGE_PAD (4 px) wider than its text, was 6; 23:21 CT "make the strength line for the B badge smaller font than the B": the B badge's Thrust line in a smaller font (8 pt); 23:22 CT "for the Cob badge, put the level below the cob": "Cob" with its level on a small 2nd line (was "Cob S1" on one line); 23:23 CT "shorten the Rev to just R": the Rev badge reads R
@@ -339,11 +339,13 @@ inline bool revCandle(const Engine& T, int k, int pv, int d) {
 inline bool oppRlyBy(const Engine& T, int d, int pv, int k) { for (const Wave& w : T.W) if (w.rly && w.dir == -d && w.s >= pv && w.s < k) return true; return false; }
 inline void markRev(Engine& T) {
     const int n = (int)T.B.size();
-    for (Wave& p : T.W) { p.rev = -1; if (!(p.pb || p.lvp) || p.e < 0 || p.e >= n) continue; const int d = -p.dir, pv = p.e;
-        for (int k = pv; k < n && k <= pv + REV_LOOK; ++k) {
+    std::set<int> usedR;   // (1.26.0, Rassul 00:01 CT "2 R badges make no sense") one R per candle, and a Pb's R search ends at the next Pb / Lvp pivot (that one owns the R)
+    for (size_t wi = 0; wi < T.W.size(); ++wi) { Wave& p = T.W[wi]; p.rev = -1; if (!(p.pb || p.lvp) || p.e < 0 || p.e >= n) continue; const int d = -p.dir, pv = p.e;
+        int nextPv = n; for (size_t wj = wi + 1; wj < T.W.size(); ++wj) { const Wave& q = T.W[wj]; if ((q.pb || q.lvp) && q.dir == p.dir && q.e > pv) { nextPv = q.e; break; } }
+        for (int k = pv; k < n && k <= pv + REV_LOOK && k < nextPv; ++k) {
             if (k > pv && (d > 0 ? T.B[(size_t)k].l < T.B[(size_t)pv].l : T.B[(size_t)k].h > T.B[(size_t)pv].h)) break;
             if (oppRlyBy(T, d, pv, k)) break;   // (1.24.0) an opposite Rly started by this candle: no Rev against it
-            if (revCandle(T, k, pv, d)) { p.rev = k; break; } } }
+            if (revCandle(T, k, pv, d)) { if (usedR.insert(k).second) p.rev = k; break; } } }
 }
 
 // (1.3.0) the LIVE view the pane and the ZigZag draw: a copy of the engine with the forming bar walked as if closed, then the live tail
