@@ -174,6 +174,7 @@ int main(int argc, char** argv) {
       { const Sess s = mk(150, 101, 1.5, 0); eq(seq(s), "22:SR+ 23:R+ ", "1.5x sellers / 1.5x book: no A, no HL"); }
       { Sess s = mk(150, 101, 0, 0); s.bkU[24] = 3.0; eq(seq(s), "22:SR+ 23:R+ 24:HL+ ", "HL on the run candle + 2 still counts"); }
       { Sess s = mk(150, 101, 0, 0); s.bkU[25] = 3.0; eq(seq(s), "22:SR+ 23:R+ ", "HL on the run candle + 3: too late"); }
+      { Sess s = mk(300, 101, 2.5, 1); s.runs[0].lvl = "VAL"; eq(seq(s), "", "(1.9.1) a run under VAL (volume level) is no major stop run"); s.runs[0].lvl = "LL+VWAP-1"; eq(seq(s), "22:SR+ 22:A+ 23:R+ 23:HL+ ", "(1.9.1) LonLO counts"); }
       // drawn(): no local / H / E, SR > A > HL > R > U > F, at most 3
       { std::vector<sqm::Mark> v; for (int c : { sqm::F, sqm::R, sqm::H, sqm::HL, sqm::A, sqm::SR }) { sqm::Mark m; m.code = c; m.dir = 1; v.push_back(m); } sqm::Mark lo; lo.code = sqm::SR; lo.loc = true; v.push_back(lo);
         eq(str(sqm::drawn(v)), "SR+ A+ HL+", "drawn order / cap"); }

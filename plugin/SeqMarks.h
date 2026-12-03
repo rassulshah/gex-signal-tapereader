@@ -98,7 +98,8 @@
 #include "PressRead.h"
 
 namespace sqm {
-static const char* const VERSION = "1.9.0";   // (1.9.0, Rassul 2026-12-03 14:39-14:54 CT "i want to keep it more focused on the major stop runs", "how can we keep it focused to see stopruns that are being accumulated", "what about HL ?", "and U", "you can keep F", "ok.. build"; study claude.ai/artifact/TsQ2sjgtxz4epcpyB7gQPm: 1,353 first runs through PDH/PDL PFH/PFL ONH/ONL LonHI/LonLO, 7 markets, 58 sessions - stops fired then nothing 19% turned, A 43%, HL 55%, A + HL 81%, U 14% vs 50%, H 34% vs 28%) FOCUS mode (focus() = true): KEY levels only (no local sr / r / u / f / h / hl, no local A / E); A = the run candle's attackers A_X (2.0x) the 20 candles before AND it closed back inside the level; HL = the defender's resting orders net added (Src::bookx: book net / the mean |book net| of the 20 candles before) HL_X (1.9x)+ on the run candle or the HL_N (2) after; no H letter; U stays (drawn as a warning by the host); runState() = a run is bright once it has A or HL, grey before / without
+static const char* const VERSION = "1.9.1";   // (1.9.1, Rassul 2026-12-03 15:00 CT "is this a local stop run, did you take it out ?") FOCUS: SR only through a MAJOR stop level (majorLevel(): ON / London / Asia / prior day / prior full session / week / prior hour); VAL / VAH / DPoc / Open runs no longer print
+// was VERSION = "1.9.0";   // (1.9.0, Rassul 2026-12-03 14:39-14:54 CT "i want to keep it more focused on the major stop runs", "how can we keep it focused to see stopruns that are being accumulated", "what about HL ?", "and U", "you can keep F", "ok.. build"; study claude.ai/artifact/TsQ2sjgtxz4epcpyB7gQPm: 1,353 first runs through PDH/PDL PFH/PFL ONH/ONL LonHI/LonLO, 7 markets, 58 sessions - stops fired then nothing 19% turned, A 43%, HL 55%, A + HL 81%, U 14% vs 50%, H 34% vs 28%) FOCUS mode (focus() = true): KEY levels only (no local sr / r / u / f / h / hl, no local A / E); A = the run candle's attackers A_X (2.0x) the 20 candles before AND it closed back inside the level; HL = the defender's resting orders net added (Src::bookx: book net / the mean |book net| of the 20 candles before) HL_X (1.9x)+ on the run candle or the HL_N (2) after; no H letter; U stays (drawn as a warning by the host); runState() = a run is bright once it has A or HL, grey before / without
 // was VERSION = "1.8.0";   // (1.8.0, Rassul 2026-12-01 21:35-21:37 CT "lets also require the reclaim to be above the vwap for exhaustion (green bullish) and vice versa", "yes, for the E exhaution") the E needs its reclaim candle to CLOSE above the session VWAP (bullish) / below it (bearish); Src::vwap(k) <= 0 = unknown (the E is kept)
 static const int FRESH_N = 10, FRESH_PUSH = 3, FRESH_RANGE_N = 14; static const double FRESH_X = 1.0;   // (1.4.3 / 1.5.1) see fresh()
 static const double STRIP_X = 1.0;     // (1.4.0) the least burst the stops strip prints
@@ -143,11 +144,18 @@ inline int levelKind(const std::string& t) {   // -1 a low, +1 a high, 0 neither
     if (t.size() >= 3 && t.back() == 'H') return 1;
     return 0;
 }
+// (1.9.1, Rassul 2026-12-03 15:00 CT on the 2:51 PM run under VAL "is this a local stop run, did you take it out ?") FOCUS: only the MAJOR
+// stop levels - overnight, London, Asia, prior day, prior full session, prior / current week, prior hour; volume levels (VAL / VAH / DPoc /
+// Open), hourly swings and options levels are not stop levels
+inline bool majorLevel(const std::string& n) {
+    static const char* const M[] = { "ONH", "ONL", "LonHI", "LonLO", "AsiaHI", "AsiaLO", "AH", "AL", "PDH", "PDL", "PFH", "PFL", "PWH", "PWL", "CWH", "CWL", "PhrH", "PhrL" };
+    for (const char* m : M) if (n == m) return true;
+    return false; }
 inline std::string sideName(const std::string& raw, int side) {
     size_t a = 0;
     while (a <= raw.size()) { size_t b = raw.find_first_of("/+", a); if (b == std::string::npos) b = raw.size();
         std::string t = raw.substr(a, b - a); while (!t.empty() && t.back() == ' ') t.pop_back(); while (!t.empty() && t.front() == ' ') t.erase(t.begin());
-        if (!prd::notPriceToken(t) && levelKind(t) == side) return prd::levelName(t);
+        if (!prd::notPriceToken(t) && levelKind(t) == side && (!focus() || majorLevel(prd::levelName(t)))) return prd::levelName(t);
         a = b + 1; }
     return std::string();
 }
