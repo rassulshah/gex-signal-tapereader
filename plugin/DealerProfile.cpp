@@ -156,7 +156,8 @@ static const char* const DP_TAG = "LP";   // (2.62.0) the Limit Profile's own he
 static const char* const DP_TAG = "DP";
 #endif
 static bool& dpOwnFeed() { static bool on = true; return on; }   // (2.63.0) the own order feed (tests of older scenes switch it off)
-static const bool DP_LIQ_ON_LINES = true;   // (2.60.0) a level line is bright over the candles where a node carried its badge (no number)
+static const bool DP_LIQ_ON_LINES = true;
+static const bool DP_LIQ_LINES_DRAWN = false;   // (2.80.1, Rassul 2026-12-03 15:10 CT on the blue level stretches "remove them") the bright bid / offer stretches are no longer DRAWN; still tracked and recorded (liqlines csv, LevelLiq)   // (2.60.0) a level line is bright over the candles where a node carried its badge (no number)
 static const bool DP_NODE_STYLE = true;   // (2.59.0) the native top book drawn as nodes facing price (labels inside, rank outside)
 static int& dpGHoldSec() { static int s = 60; return s; }   // (2.59.0) the nodes change once per this many seconds (tests: 0 = every draw)
 static const bool DP_LIQ_RANK_FRONT = true;   // (2.52.0, Rassul 2026-11-03 "the rank in front of the liquidity", mockup rank_front.png) Liquidity column: [rank] | R S notP F + bar | lots score pct% - the rank box at the row's FRONT (left), one aligned column
@@ -171,7 +172,8 @@ static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.80.0";   // (2.80.0, Rassul 2026-12-03 11:06-11:50 CT "lets use abs gex", "you dont need to use decimals", "lets make showing the profile not the default so the default will be like the lm badge with a ratio", "one in each zone", "go"; mockup claude.ai/artifact/8ztLbPr8G7eENxspWg9Kch v17) GexColLogic 1.1.0: the GEX column uses MenthorQ's ABSOLUTE GEX (NODEX, lra.index_book abs_gex) for the sizes and the GE / GT picks, the net sign for the colour; by default only the badges ("GE2 3.1x" / "62M") in a 58 px column; PROFILE,1 in lsFlexLevels\LRA-GexCol.csv turns the bar profile back on (120 px)
+static const char* DP_VERSION = "2.80.1";   // (2.80.1, Rassul 2026-12-03 15:10 CT "what are these lines in blue" / "remove them") the blue / orange liquidity stretches on the level lines are not drawn (DP_LIQ_LINES_DRAWN); still recorded
+// was static const char* DP_VERSION = "2.80.0";   // (2.80.0, Rassul 2026-12-03 11:06-11:50 CT "lets use abs gex", "you dont need to use decimals", "lets make showing the profile not the default so the default will be like the lm badge with a ratio", "one in each zone", "go"; mockup claude.ai/artifact/8ztLbPr8G7eENxspWg9Kch v17) GexColLogic 1.1.0: the GEX column uses MenthorQ's ABSOLUTE GEX (NODEX, lra.index_book abs_gex) for the sizes and the GE / GT picks, the net sign for the colour; by default only the badges ("GE2 3.1x" / "62M") in a 58 px column; PROFILE,1 in lsFlexLevels\LRA-GexCol.csv turns the bar profile back on (120 px)
 // was static const char* DP_VERSION = "2.79.0";   // (2.79.0, Rassul 2026-12-03 09:14-09:40 CT "similar to the liq column lets add another column that shows the abs gex", "2 gex levels for entries and 2 for exits with same rules like liq", "call it GE1 and GE2 and GT1 and GT2", "lets just stick with net gex for now", mockup claude.ai/artifact/8ztLbPr8G7eENxspWg9Kch, "ok. build") the GEX column right of the Liq strip (GexColLogic.h 1.0.0): one bar per MenthorQ strike, |net GEX| length, red < 0 / green > 0, the amount in black inside the bar, GE1 / GE2 / GT1 / GT2 badges with the ratio in bold italic left of the bar; a bold white border when a GEX mark and a Liq mark share the price
 // was static const char* DP_VERSION = "2.78.0";   // (2.78.0, Rassul 2026-12-03 08:40-08:44 CT "for exit you can use 2 levels ... call it E1 and E2", "lets update to 200", "just build") LiqZoneLogic V14d: EXIT = E1 / E2, the two biggest prices beyond the Rly extreme up to the 200% extension ("?" until tested)
 // was static const char* DP_VERSION = "2.77.1";   // (2.77.1, Rassul 2026-12-03 08:37 CT "keep it until the next rally or as long as the current rly is still in play .. so call it Lm1 and Lm2") LiqZoneLogic V14c: the entry spots are Lm1 / Lm2 and stay after the pullback ends, until the next Rly or a close back beyond the origin
@@ -2604,7 +2606,7 @@ void DealerProfile::flushLines(const Settings& S)
                             int ka = -1, kb = -1; if (!dpaudit::stretchRange(segV0, segV1, endOf, sg.t0, t1, spbS, ka, kb)) continue;
                             PNT pa; pa.set(ka, (float)R.px); PNT pb; pb.set(kb, (float)R.px); const int xa = pa.h, xb = pb.h, hw = segHw;
                             const int la = std::max(a, xa - hw), lb = std::min(b, xb + hw); if (lb - la < 2) continue;
-                        line((short)la, (short)g.y, (short)lb, (short)g.y, sg.bid ? C_LQ_BID : C_LQ_ASK, 2); ++cs.gSegDrawn; if (endS > 0) ++cs.llEndsDrawn; }
+                        if (DP_LIQ_LINES_DRAWN) { line((short)la, (short)g.y, (short)lb, (short)g.y, sg.bid ? C_LQ_BID : C_LQ_ASK, 2); ++cs.gSegDrawn; if (endS > 0) ++cs.llEndsDrawn; } }
                         // (2.68.0) the drawn letters at their contact candle (decided at its close, redrawn from the record): green on a bid line,
                         // red on an offer line (the defender's colour - his rule green bullish / red bearish), dark letter, no border, no number
                         int lastMarkX = -10000;
@@ -3304,6 +3306,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.80.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.80.1");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }
