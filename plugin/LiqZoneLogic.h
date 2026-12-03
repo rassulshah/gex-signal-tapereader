@@ -58,6 +58,8 @@ namespace lqz {
 // ONE PRICE each, no bands. ENT rule 4 = S1 the biggest price 38.2-61.8% back, S2 the biggest price 61.8% back .. 15% past the origin (10 days,
 // 960 Rlys: S1 34% turned vs 21% chance, 4x+ 78%); read once when the pullback starts and again once per closed 3-min candle (never per tick).
 // EXIT rule 4 = the nearest price of EXIT_X (2.0) x the median price or more, beyond the pullback's extreme (up to the Rly extreme + 1.5 Rly sizes),
+// V14d (2026-12-03 08:44 CT): EXIT rule 6 = E1 / E2, the two biggest prices (2.0x+ the median) beyond the Rly extreme up to the 200% extension, read once at the
+// confirmed pullback, E1 = the nearer; each goes on a 3-min close beyond it. Rules 4 / 5 stay for the nightly to compare.
 // V14c (2026-12-03 08:37 CT): the spots are named Lm1 / Lm2 and stay after the pullback ends - until the next Rly (or the same Rly's new extreme) or a 3-min close back beyond the origin.
 // V14b: a spot shows only at 2.0x+ and is frozen once shown (read again per closed candle only while none shows).
 // read ONCE when the pullback is confirmed (lsSweepCobZig 1.25.0 LRA_PBA_ fields 7-8) and frozen (26% turned vs 8% chance; GC 37/9, NG 35/12,
@@ -100,7 +102,8 @@ inline Params forMarket(const std::string& m) {
     Params p = forMarketV13(m);
     // V14: one price each for every market (the band rules above stay for the nightly to compare / switch back through ENT_RULE / EXIT_RULE)
     p.entRule = 4; p.entTest = !(m == "CL" || m == "GC" || m == "HG" || m == "NG");   // S1 beat chance in CL GC HG NG; ES / 6E / NQ not yet ("?")
-    p.exitRule = (m == "EU" || m == "6E") ? 5 : 4; p.exitTest = (m == "ES" || m == "NQ"); p.maxEnt = 2;
+    p.exitRule = 6; p.exitTest = true; p.maxEnt = 2;   // V14d (Rassul 2026-12-03 08:40-08:44 CT "for exit you can use 2 levels, the most amount of liquidity above the rally ... call it E1 and E2", "lets update to 200", "just build"): E1 / E2 = the two biggest prices beyond the Rly extreme up to the 200% extension, every market, "?" until tested
+    // was p.exitRule = (m == "EU" || m == "6E") ? 5 : 4; p.exitTest = (m == "ES" || m == "NQ"); p.maxEnt = 2;
     return p;
 }
 // "key,value" lines (# comments); unknown keys ignored, out-of-range values refused (the default stays). Returns how many values were taken.
@@ -118,7 +121,7 @@ inline int parseParams(const std::string& text, Params& p) {
         else if (k == "REACH_ATR" && x >= 2 && x <= 20) { p.reachAtr = x; ++n; }
         else if (k == "ICE_MIN" && x >= 0 && x <= 100000) { p.iceMinLots = (long long)x; ++n; }
         else if (k == "ENT_RULE" && x >= 0 && x <= 4 && x == std::floor(x)) { p.entRule = (int)x; ++n; }   // V12: the nightly can switch a market's rule (V14: + 4 one price)
-        else if (k == "EXIT_RULE" && x >= 0 && x <= 5 && x == std::floor(x)) { p.exitRule = (int)x; ++n; }   // V14: + 4 nearest price, 5 retest of the extreme
+        else if (k == "EXIT_RULE" && x >= 0 && x <= 6 && x == std::floor(x)) { p.exitRule = (int)x; ++n; }   // V14: + 4 nearest price, 5 retest of the extreme
         else if (k == "EXIT_X" && x >= 1.3 && x <= 6) { p.exitX = x; ++n; }
         else if (k == "SPOT_MIN_X" && x >= 0 && x <= 6) { p.spotMinX = x; ++n; }
         else if (k == "ENT_CONFIRM" && x >= 0 && x <= 4 && x == std::floor(x)) { p.entConfirm = (int)x; ++n; }
@@ -145,6 +148,7 @@ struct Zone {
     bool solid() const { return held || ice || confirmed; }
     std::string line1() const { char b[32];
         if (retest) std::snprintf(b, sizeof b, "EXIT%s", test ? "?" : "");
+        else if (kind == EXIT && slot >= 1 && lo == hi) std::snprintf(b, sizeof b, "E%d %.1fx%s", slot, ratio, test ? "?" : "");   // V14d: E1 / E2
         else if (kind == ENT && slot >= 1 && lo == hi) std::snprintf(b, sizeof b, "Lm%d %.1fx%s", slot, ratio, test ? "?" : "");   // V14: one price = a spot (V14c: named Lm1 / Lm2, Rassul 08:37 CT "so call it Lm1 and Lm2")
         else std::snprintf(b, sizeof b, "%s %.1fx%s", kind == EXIT ? "EXIT" : "ENT", ratio, test ? "?" : "");
         return b; }
@@ -311,13 +315,24 @@ private:
             if (!exitZ.empty() && ctx.dir != 0 && exitZ[0].dir != ctx.dir) dropAll(exitZ, now);
             if (ctx.dir != 0 && ctx.pconf && ctx.pext > 0 && span > 0 && ctx.id != exCtx && !ctx.news) { exCtx = ctx.id;
                 const int s = ctx.dir > 0 ? 1 : 0; Zone z; bool ok = false;
-                if (P.exitRule == 5) { z.lo = z.hi = ctx.ext; z.retest = true; ok = (ctx.ext - ctx.pext) * ctx.dir > 0; }
+                std::vector<Zone> two;   // V14d rule 6: E1 / E2
+                if (P.exitRule == 6) { const long long far = ctx.org + ctx.dir * 2 * span, lo = ctx.dir > 0 ? ctx.ext + 1 : far, hi = ctx.dir > 0 ? far : ctx.ext - 1;
+                    std::vector<Node> v = nodes(now, B, s, std::min(lo, hi), std::max(lo, hi));
+                    if (v.size() >= 5) { const double med = medianOf(v);
+                        std::stable_sort(v.begin(), v.end(), [](const Node& a, const Node& b) { return a.lots > b.lots; });
+                        for (size_t q = 0; q < v.size() && two.size() < 2; ++q) { const Node& n = v[q]; if (med <= 0 || (double)n.lots < P.spotMinX * med - 1e-9) break;
+                            Zone e; e.lo = e.hi = n.px; e.ratio = (double)n.lots / med; e.lots = n.lots; e.ageMs = (long long)(n.ageSum / (double)n.lots); two.push_back(e); }
+                        std::stable_sort(two.begin(), two.end(), [&](const Zone& a, const Zone& b) { return (a.lo - ctx.ext) * ctx.dir < (b.lo - ctx.ext) * ctx.dir; });   // E1 = the nearer
+                        for (size_t q = 0; q < two.size(); ++q) two[q].slot = (int)q + 1; }
+                    ok = !two.empty(); }
+                else if (P.exitRule == 5) { z.lo = z.hi = ctx.ext; z.retest = true; ok = (ctx.ext - ctx.pext) * ctx.dir > 0; }
                 else { const long long far = ctx.ext + ctx.dir * (span + span / 2), lo = ctx.dir > 0 ? ctx.pext + 1 : far, hi = ctx.dir > 0 ? far : ctx.pext - 1;
                     const std::vector<Node> v = nodes(now, B, s, std::min(lo, hi), std::max(lo, hi));
                     if (v.size() >= 5) { const double med = medianOf(v); const Node* best = nullptr;
                         for (const Node& n : v) if (med > 0 && (double)n.lots >= P.exitX * med - 1e-9 && (!best || (n.px - ctx.pext) * ctx.dir < (best->px - ctx.pext) * ctx.dir)) best = &n;
                         if (best) { z.lo = z.hi = best->px; z.ratio = (double)best->lots / med; z.lots = best->lots; z.ageMs = (long long)(best->ageSum / (double)best->lots); ok = true; } } }
-                if (ok) { dropAll(exitZ, now); z.kind = EXIT; z.side = s; z.dir = ctx.dir; z.fail = ctx.org; z.test = P.exitTest; z.firstMs = now; exitZ.push_back(z); ev.push_back(Event{ now, 'A', z }); } } }
+                if (two.empty() && ok) two.push_back(z);
+                if (ok) { dropAll(exitZ, now); for (Zone e : two) { e.kind = EXIT; e.side = s; e.dir = ctx.dir; e.fail = ctx.org; e.test = P.exitTest; e.firstMs = now; exitZ.push_back(e); ev.push_back(Event{ now, 'A', e }); } } } }
         // ENT S1 / S2: while the pullback runs; read when it starts and once per closed 3-min candle after
         if (P.entRule == 4) {
             if (!(ctx.dir != 0 && span > 0) || ctx.news || (P.entCutoffMin > 0 && ctx.ctMin >= P.entCutoffMin)) { if (!ent.empty()) dropAll(ent, now); return; }

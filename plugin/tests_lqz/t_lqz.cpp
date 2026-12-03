@@ -158,10 +158,11 @@ int main() {
     {   // V14 (1.4.0): ONE PRICE each - EXIT read once at the confirmed pullback, S1 / S2 per closed candle, the book walked only then
         const long long M = 60000; Fills F2; auto fa2 = [&](int s, long long px) { return F2.fillAt(s, px); }; auto ca2 = [&](int s, long long px) { return F2.cxlAt(s, px); };
         auto bk = [&](long long now, long long ageMs) { lqz::Book B; B.bid = 960; B.ask = 961; B.atr = 10; B.last = 960;
-            for (long long px = 961; px <= 1150; ++px) B.orders.push_back({ 1, px, px == 975 ? 25 : px == 990 ? 60 : 10, now - ageMs, 0 });
+            for (long long px = 961; px <= 1150; ++px) B.orders.push_back({ 1, px, px == 975 ? 25 : px == 990 ? 60 : px == 1020 ? 50 : px == 1080 ? 80 : 10, now - ageMs, 0 });
             for (long long px = 840; px <= 960; ++px) B.orders.push_back({ 0, px, px == 950 ? 40 : px == 910 ? 70 : 10, now - ageMs, 0 });
             return B; };
-        lqz::Engine E; E.setParams(lqz::forMarket("GC")); lqz::Ctx c; c.dir = 1; c.org = 900; c.ext = 1000; c.id = 7; c.active = true; c.pext = 960; c.pconf = false; E.setContext(c);
+        auto g4 = [](const char* m) { lqz::Params p = lqz::forMarket(m); p.exitRule = 4; p.exitTest = std::string(m) == "ES"; return p; };
+        lqz::Engine E; E.setParams(g4("GC")); lqz::Ctx c; c.dir = 1; c.org = 900; c.ext = 1000; c.id = 7; c.active = true; c.pext = 960; c.pconf = false; E.setContext(c);
         long long t = 30 * M; C(E.needsBook(), "V14: the pullback starts - the spots need the book");
         E.step(t, bk(t, 10 * M), fa2, ca2); auto z = E.shown(); long long s0 = E.scans;
         int ns = 0; for (auto& q : z) if (q.kind == lqz::ENT) { ++ns; if (q.slot == 1) C(q.lo == 950 && q.hi == 950 && q.line1() == "Lm1 4.0x" && q.line2() == "10m", "V14: S1 = the biggest price 38-62% back, one price, S1 4.0x / 10m");
@@ -171,7 +172,7 @@ int main() {
         E.step(t + 6000, bk(t + 6000, 10 * M), fa2, ca2); C(E.scans == s0, "V14: no walk of the book again on the same candle");
         E.onBarClose(t + 9000, 965); C(!E.needsBook(), "V14b: spots shown = frozen, no read on the next candle");
         E.step(t + 12000, bk(t + 12000, 10 * M), fa2, ca2); C(E.scans == s0, "V14b: no walk of the book while the spots are frozen");
-        {   lqz::Engine K; K.setParams(lqz::forMarket("GC")); lqz::Ctx k = c; k.id = 9; K.setContext(k); lqz::Book W = bk(t, 10 * M); for (auto& o : W.orders) if (o.side == 0) o.sz = 10;
+        {   lqz::Engine K; K.setParams(g4("GC")); lqz::Ctx k = c; k.id = 9; K.setContext(k); lqz::Book W = bk(t, 10 * M); for (auto& o : W.orders) if (o.side == 0) o.sz = 10;
             K.step(t, W, fa2, ca2); C(K.shown().empty(), "V14b: no price 2x+ = no spot drawn"); K.onBarClose(t + 1000, 965); C(K.needsBook(), "V14b: none shown yet - read again on the next candle");
             K.step(t + 6000, bk(t + 6000, 10 * M), fa2, ca2); C(K.shown().size() == 2, "V14b: the spots appear when the orders do"); }
         c.pconf = true; E.setContext(c); C(E.needsBook(), "V14: the pullback confirmed - the EXIT read is due");
@@ -185,16 +186,22 @@ int main() {
         E.onBarClose(t + 40000, 976); z = E.shown(); C(z.size() == 2 && z[0].kind == lqz::ENT, "V14: a 3-min close above the EXIT: the EXIT is gone (reached), Lm1 / Lm2 stay");
         E.onBarClose(t + 50000, 899); C(E.shown().empty(), "V14c: a close back below the Rly's origin: Lm1 / Lm2 gone");
         // a close back below the origin ends it; an opposite Rly ends it
-        lqz::Engine F; F.setParams(lqz::forMarket("GC")); lqz::Ctx c2 = c; c2.pconf = true; c2.active = false; F.setContext(c2); F.step(t, bk(t, 10 * M), fa2, ca2);
+        lqz::Engine F; F.setParams(g4("GC")); lqz::Ctx c2 = c; c2.pconf = true; c2.active = false; F.setContext(c2); F.step(t, bk(t, 10 * M), fa2, ca2);
         C(F.shown().size() == 1, "V14: EXIT read on a confirmed pullback"); F.onBarClose(t + 1000, 899); C(F.shown().empty(), "V14: a close below the Rly's origin: the EXIT is gone");
-        lqz::Engine G; G.setParams(lqz::forMarket("GC")); G.setContext(c2); G.step(t, bk(t, 10 * M), fa2, ca2); lqz::Ctx c3 = c2; c3.dir = -1; c3.id = 8; c3.pconf = false; G.setContext(c3);
+        lqz::Engine G; G.setParams(g4("GC")); G.setContext(c2); G.step(t, bk(t, 10 * M), fa2, ca2); lqz::Ctx c3 = c2; c3.dir = -1; c3.id = 8; c3.pconf = false; G.setContext(c3);
         G.step(t + 6000, bk(t + 6000, 10 * M), fa2, ca2); C(G.shown().empty(), "V14: an opposite Rly: the EXIT is gone");
         // orders resting under 3 min do not count; too thin a book = no EXIT
-        lqz::Engine H; H.setParams(lqz::forMarket("GC")); H.setContext(c2); H.step(t, bk(t, 2 * M), fa2, ca2); C(H.shown().empty() && !H.needsBook(), "V14: orders 2 min old: no EXIT, and no second try");
+        lqz::Engine H; H.setParams(g4("GC")); H.setContext(c2); H.step(t, bk(t, 2 * M), fa2, ca2); C(H.shown().empty() && !H.needsBook(), "V14: orders 2 min old: no EXIT, and no second try");
         // ES = "?", 6E = the retest of the extreme
-        lqz::Engine I; I.setParams(lqz::forMarket("ES")); I.setContext(c2); I.step(t, bk(t, 10 * M), fa2, ca2); C(I.shown().size() == 1 && I.shown()[0].line1() == "EXIT 2.5x?", "V14: ES EXIT shows ?");
-        lqz::Engine J; J.setParams(lqz::forMarket("6E")); J.setContext(c2); J.step(t, bk(t, 10 * M), fa2, ca2);
+        lqz::Engine I; I.setParams(g4("ES")); I.setContext(c2); I.step(t, bk(t, 10 * M), fa2, ca2); C(I.shown().size() == 1 && I.shown()[0].line1() == "EXIT 2.5x?", "V14: ES EXIT shows ?");
+        lqz::Engine J; { lqz::Params pj = lqz::forMarket("6E"); pj.exitRule = 5; pj.exitTest = false; J.setParams(pj); } J.setContext(c2); J.step(t, bk(t, 10 * M), fa2, ca2);
         C(J.shown().size() == 1 && J.shown()[0].lo == 1000 && J.shown()[0].line1() == "EXIT" && J.shown()[0].line2() == "retest", "V14: 6E EXIT = the retest of the Rly extreme");
+        {   // V14d rule 6 (the default now): E1 / E2 = the two biggest prices beyond the Rly extreme up to 200%, E1 the nearer, "?"
+            lqz::Engine R6; R6.setParams(lqz::forMarket("GC")); R6.setContext(c2); R6.step(t, bk(t, 10 * M), fa2, ca2); auto zz = R6.shown(); std::vector<lqz::Zone> ex6;
+            for (auto& q : zz) if (q.kind == lqz::EXIT) ex6.push_back(q);
+            C(ex6.size() == 2 && ex6[0].lo == 1020 && ex6[0].line1() == "E1 5.0x?" && ex6[1].lo == 1080 && ex6[1].line1() == "E2 8.0x?", "V14d: E1 1020 5.0x? / E2 1080 8.0x? (the 1150 offers are past 200%)");
+            R6.onBarClose(t + 1000, 1021); int ne6 = 0; for (auto& q : R6.shown()) if (q.kind == lqz::EXIT) ++ne6; C(ne6 == 1, "V14d: a close above E1: E1 gone, E2 stays");
+            R6.onBarClose(t + 2000, 899); C(R6.shown().empty(), "V14d: a close below the origin: all gone"); }
         // the nightly can switch back to the bands
         lqz::Params pp = lqz::forMarket("GC"); C(lqz::parseParams("EXIT_RULE,1\nENT_RULE,1\nEXIT_X,3\n", pp) == 3 && pp.exitRule == 1 && pp.entRule == 1 && pp.exitX == 3.0, "V14: params EXIT_RULE / ENT_RULE / EXIT_X");
     }
