@@ -122,6 +122,7 @@ static void* dpCursorWindow() { return NULL; }
 #include "BoxDock.h"            // (2.31.0) the HOD/LOD table rectangle (badges keep clear of it)
 #include "LimitFeed.h"          // (2.63.0) the own order feed + TopBook engine
 #include "BannerBoard.h"        // (2.73.0) bb::bbGet: lsSweepCobZig's latest Rly / Cob pullback (LRA_PBA_) for the ENT zones
+#include "GexColLogic.h"         // (2.79.0) the GEX column: net GEX per strike + GE1 / GE2 / GT1 / GT2 (SDK-free, tested: tests_lqz/t_gxc.cpp)
 #include "LiqZoneLogic.h"       // (2.73.0) the ENT / EXIT liquidity zones (SDK-free, tested: tests_lqz/t_lqz.cpp)
 #include "NewsWindow.h"         // (2.75.0) the release window for the ENT / EXIT zones (shared, SDK-free)
 #include "LevelLiq.h"           // (2.68.0) what the liquidity on a level line did (BUILDING / LEAVING / X / H / P), SDK-free, tested
@@ -161,13 +162,15 @@ static int& dpGHoldSec() { static int s = 60; return s; }   // (2.59.0) the node
 static const bool DP_LIQ_RANK_FRONT = true;   // (2.52.0, Rassul 2026-11-03 "the rank in front of the liquidity", mockup rank_front.png) Liquidity column: [rank] | R S notP F + bar | lots score pct% - the rank box at the row's FRONT (left), one aligned column
 static const bool DP_LIQ_RANK_RIGHT = !DP_LIQ_RANK_FRONT;   // was true (2.42.0, Rassul 10:36 CT "the rank of the liquidity should also be after the level label") Liquidity column: bar | lots pct% names | [rank]
 static const bool DP_KEYS_RIGHT = true;    // (2.40.0, Rassul "move the levels to the right side before the liquidity profile")
+static const bool GEX_ON = true; static const int GEX_W = 120;   // (2.79.0) the GEX column right of the Liq strip and its width, px
 static const bool LQZ_ON = true; static const int LQZ_W = 58;   // (2.73.0) the Liq strip (ENT / EXIT zones) and its width, px, left of the Key Levels column
 static const bool DP_LIQ_COL = false;      // (2.71.0) the Liquidity column on the right: hidden (Rassul 2026-11-25)
 static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-02 10:27-10:30 CT "the liquidity column is taking up too much space, reduce it by 25% ... make them the same size") 200 + 230 -> 170 + 170 = 340   // was 200, 230:   // (2.40.0) right mode: Key Levels 200 px + Liquidity 230 px (bars + "465  52%  VAH") = one published Levels width of 430 (<= 460)
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.78.0";   // (2.78.0, Rassul 2026-12-03 08:40-08:44 CT "for exit you can use 2 levels ... call it E1 and E2", "lets update to 200", "just build") LiqZoneLogic V14d: EXIT = E1 / E2, the two biggest prices beyond the Rly extreme up to the 200% extension ("?" until tested)
+static const char* DP_VERSION = "2.79.0";   // (2.79.0, Rassul 2026-12-03 09:14-09:40 CT "similar to the liq column lets add another column that shows the abs gex", "2 gex levels for entries and 2 for exits with same rules like liq", "call it GE1 and GE2 and GT1 and GT2", "lets just stick with net gex for now", mockup claude.ai/artifact/8ztLbPr8G7eENxspWg9Kch, "ok. build") the GEX column right of the Liq strip (GexColLogic.h 1.0.0): one bar per MenthorQ strike, |net GEX| length, red < 0 / green > 0, the amount in black inside the bar, GE1 / GE2 / GT1 / GT2 badges with the ratio in bold italic left of the bar; a bold white border when a GEX mark and a Liq mark share the price
+// was static const char* DP_VERSION = "2.78.0";   // (2.78.0, Rassul 2026-12-03 08:40-08:44 CT "for exit you can use 2 levels ... call it E1 and E2", "lets update to 200", "just build") LiqZoneLogic V14d: EXIT = E1 / E2, the two biggest prices beyond the Rly extreme up to the 200% extension ("?" until tested)
 // was static const char* DP_VERSION = "2.77.1";   // (2.77.1, Rassul 2026-12-03 08:37 CT "keep it until the next rally or as long as the current rly is still in play .. so call it Lm1 and Lm2") LiqZoneLogic V14c: the entry spots are Lm1 / Lm2 and stay after the pullback ends, until the next Rly or a close back beyond the origin
 // was static const char* DP_VERSION = "2.77.0";   // (2.77.0, Rassul 2026-12-02 23:33 CT "build" on claude.ai/artifact/Df85Jd7SiYaWnZ2EXS9eDj; "i dont want bands"; "i dont want too much computation power used for the profile"; 23:35 "do you remember the compact approach") LiqZoneLogic 1.4.0: ONE PRICE each, the same compact 2-line badge in the Liq strip - S1 (biggest price 38-62% back) / S2 (62% back to the origin), EXIT = the nearest 2x price read once when the pullback is confirmed (6E: the retest of the Rly extreme); the order book is copied only when a read is due (pullback start / confirm / a closed candle), not every 5 s
 // was static const char* DP_VERSION = "2.76.0";   // (2.76.0, Rassul 2026-12-02 21:21 CT "i think this is good .. build .. you can further test and refine as part of the nightly process"; Mon / Tue check claude.ai/artifact/AfPrf6Z5qKzi7tvNaYG1H4) LiqZoneLogic 1.3.0: EXIT = the NEAREST band >= 1.3x (6E old orders; GC / NG nearest 2x), the biggest band recorded as a shadow S line for the nightly; record + pick
@@ -396,7 +399,7 @@ public:
         std::string weeklyText;   // (2.39.0) the weekly POC marker drawn last (tests)
         int lqBarW = 0, lqLotW = 0, lqTagLane = 0;   // (2.39.0) the liquidity column's bar room / amount reserve / tag lane this draw (status, tests)
         struct King { double px = 0; long long lots = 0; bool bid = false; double x = 0; long long since = 0; }; std::vector<King> kings; int kingsOn = 0, kingsEdge = 0;   // (2.38.0)
-        bool gNative = false; int gShown = 0, gSingle = 0, gS20 = 0, gReal = 0; long long gBook = 0; std::vector<sb::Fact> gHold; long long gHoldSlot = -1; int gHeld = 0, gNodes = 0, gBadges = 0, gLevelRows = 0, gDarkInk = 0; char kingMark = 0; int kingRanksDropped = 0, kingMarkDrawn = 0, kingLines = 0, kingFails = 0;   /* (2.67.0) the one king: its mark now, ranked rows not shown, marks drawn, record lines / failed appends */   /* (2.65.0) level liquidity rows, lot texts in dark ink */ std::shared_ptr<lpf::Feed> lf; std::string lfText = "off"; long long lfEvents = 0; bool lfUsed = false;   /* (2.63.0) the own order feed (one per chart, alive for the chart's life) */ struct GSeg { long long key = 0, t0 = 0, t1 = 0; bool bid = true; std::string name; double px = 0; long long lots = 0, logged = 0; int pct = 0; long long node = 0; bool conf = false; };   /* (2.68.0) node = the node's price (ticks) when the stretch started; conf = the row also names a MenthorQ level */ llq::Tracker ll; std::string llSess; long long llEvalMs = -2, llLastBar = 0, llPubS = 0; std::string llPubBody; int llRecLines = 0, llRecFails = 0, llPubWrites = 0, llPubFails = 0, llMarksDrawn = 0, llEndsDrawn = 0;   /* (2.68.0) LevelLiq.h */ lqz::Engine lqz; std::string lqzId; long long lqzLastBar = 0, lqzParamMs = -100000, lqzCtxMs = -1; double lqzTick = 0; int lqzRec = 0, lqzRecFails = 0, lqzDrawn = 0, lqzParams = 0; std::string lqzCtxText = "none";   /* (2.73.0) LiqZoneLogic.h */ int gSegLines = 0, gSegFails = 0;   /* (2.61.0) name / px / most lots / pct + the last recorded t1 */ std::vector<GSeg> gSegs; int gSegDrawn = 0;   /* (2.60.0) bright stretches of a level line: level tick key, CT seconds */ std::map<long long, std::pair<long long, long long> > gSince;   /* (2.59.0) the held minute, node counts, first / last seen per node */   // (2.54.0) the native top book (kind G from lsBookFlow)
+        bool gNative = false; int gShown = 0, gSingle = 0, gS20 = 0, gReal = 0; long long gBook = 0; std::vector<sb::Fact> gHold; long long gHoldSlot = -1; int gHeld = 0, gNodes = 0, gBadges = 0, gLevelRows = 0, gDarkInk = 0; char kingMark = 0; int kingRanksDropped = 0, kingMarkDrawn = 0, kingLines = 0, kingFails = 0;   /* (2.67.0) the one king: its mark now, ranked rows not shown, marks drawn, record lines / failed appends */   /* (2.65.0) level liquidity rows, lot texts in dark ink */ std::shared_ptr<lpf::Feed> lf; std::string lfText = "off"; long long lfEvents = 0; bool lfUsed = false;   /* (2.63.0) the own order feed (one per chart, alive for the chart's life) */ struct GSeg { long long key = 0, t0 = 0, t1 = 0; bool bid = true; std::string name; double px = 0; long long lots = 0, logged = 0; int pct = 0; long long node = 0; bool conf = false; };   /* (2.68.0) node = the node's price (ticks) when the stretch started; conf = the row also names a MenthorQ level */ llq::Tracker ll; std::string llSess; long long llEvalMs = -2, llLastBar = 0, llPubS = 0; std::string llPubBody; int llRecLines = 0, llRecFails = 0, llPubWrites = 0, llPubFails = 0, llMarksDrawn = 0, llEndsDrawn = 0;   /* (2.68.0) LevelLiq.h */ lqz::Engine lqz; gxc::Engine gx; long long gxStamp = -2; int gxDrawn = 0; /* (2.79.0) the GEX column */ std::string lqzId; long long lqzLastBar = 0, lqzParamMs = -100000, lqzCtxMs = -1; double lqzTick = 0; int lqzRec = 0, lqzRecFails = 0, lqzDrawn = 0, lqzParams = 0; std::string lqzCtxText = "none";   /* (2.73.0) LiqZoneLogic.h */ int gSegLines = 0, gSegFails = 0;   /* (2.61.0) name / px / most lots / pct + the last recorded t1 */ std::vector<GSeg> gSegs; int gSegDrawn = 0;   /* (2.60.0) bright stretches of a level line: level tick key, CT seconds */ std::map<long long, std::pair<long long, long long> > gSince;   /* (2.59.0) the held minute, node counts, first / last seen per node */   // (2.54.0) the native top book (kind G from lsBookFlow)
         bool lpProto = false, kOn = true, rkHide = false, kingMatched = false; long long lpTracked = 0; int lpCover = -1, lpKings = 0;   // (2.52.2) lsLiquidityProfile 0.73 king / warm-up (B codes 3 / 9)
         double rankReachPx = 0; lrk::History rankHist; int histWrites = 0, histFails = 0, histLines = 0; std::string histMkt;   // (2.37.0) 0.25 ATR rank reach + the rank-change history file
         COLOR keysBg = 0;   // (2.36.1) the Key Levels column ground colour drawn (= getBackgroundColor)
@@ -2037,8 +2040,9 @@ void DealerProfile::flushLines(const Settings& S)
     // (2.40.0, Rassul 2026-11-01 "move the levels to the right side before the liquidity profile") the published Levels width holds BOTH: the Key
     // Levels column [colAll.l, colAll.l + kWr] then the Liquidity column [.., colAll.r]; a squeezed chart shrinks both in proportion
     const int lqzW = (LQZ_ON && DP_KEYS_RIGHT && !DP_LIQ_COL && colAll.w() >= LQZ_W + 120) ? LQZ_W : 0;   // (2.73.0) the Liq strip at the left of the published width
-    const int kWr = DP_KEYS_RIGHT ? (DP_LIQ_COL ? std::max(60, (int)((long long)colAll.w() * DP_KEYS_RW / (DP_KEYS_RW + DP_LQ_RW))) : colAll.w() - lqzW) : 0;   // (2.71.0) no Liquidity column: the Key Levels column is the whole published width
-    bp::Box col = colAll; if (DP_KEYS_RIGHT) col.l = colAll.l + lqzW + kWr;
+    const int gexW = (GEX_ON && lqzW > 0 && colAll.w() >= LQZ_W + GEX_W + 120) ? GEX_W : 0;   // (2.79.0) the GEX column right of the Liq strip
+    const int kWr = DP_KEYS_RIGHT ? (DP_LIQ_COL ? std::max(60, (int)((long long)colAll.w() * DP_KEYS_RW / (DP_KEYS_RW + DP_LQ_RW))) : colAll.w() - lqzW - gexW) : 0;   // (2.79.0) - the GEX column   // (2.71.0) no Liquidity column: the Key Levels column is the whole published width
+    bp::Box col = colAll; if (DP_KEYS_RIGHT) col.l = colAll.l + lqzW + gexW + kWr;
     RCT pane; pane.getPaneRect(false);
     const long nb = getBarCount();
     const int kf = S.badgeFont, sf = std::max(8, kf - 1);
@@ -2053,7 +2057,7 @@ void DealerProfile::flushLines(const Settings& S)
     // LEFT edge: [kL, kR], the HOD/LOD table (lsHodLod 2.10.0) docked at its top - the column is as wide as the table when the table is wider
     bdk::Box hb; long long hms = -1; bool hbOn = false;
     if (bdk::peekHodLod(cs.sym, cs.spb, cs.chart, hb, hms) && bdk::valid(hb)) { const long long nm = dpNowMs(); hbOn = nm >= hms && nm - hms <= 10000; }
-    const int kL = DP_KEYS_RIGHT ? colAll.l + lqzW : (int)pane.left + 1;   // (2.73.0) + the Liq strip   // (2.40.0) right of the price area, left of the Liquidity column
+    const int kL = DP_KEYS_RIGHT ? colAll.l + lqzW + gexW : (int)pane.left + 1;   // (2.73.0) + the Liq strip   // (2.40.0) right of the price area, left of the Liquidity column
     // (2.34.0, Rassul 12:50 CT "the hod lod should be on the right of the level column not in it ... on the bottom left next to the levels column")
     // the table docks RIGHT of the column at the bottom (lsHodLod 2.11.0 / ColumnBoard 1.9.1): the column keeps its own width and full height
     int kW = DP_KEYS_W;
@@ -2081,7 +2085,7 @@ void DealerProfile::flushLines(const Settings& S)
         if (DP_KEYS_RIGHT) line((short)kL, (short)pane.top, (short)kL, (short)pane.bottom, 0x00334155, 1);   // (2.40.0) its left edge faces the price area   // (2.34.0) full height (the table is right of it)
     }
     if (lqzW > 0) {   // (2.73.0) THE LIQ STRIP [colAll.l, kL): the chart ground, then each ENT / EXIT zone as a box at its prices, 2 lines inside
-        const COLOR gbg = getBackgroundColor(); box((short)colAll.l, (short)pane.top, (short)kL, (short)pane.bottom, gbg);
+        const COLOR gbg = getBackgroundColor(); const int lqR = colAll.l + lqzW; box((short)colAll.l, (short)pane.top, (short)lqR, (short)pane.bottom, gbg);
         line((short)colAll.l, (short)pane.top, (short)colAll.l, (short)pane.bottom, 0x00334155, 1);
         cs.lqzDrawn = 0; const double tk = cs.lqzTick; const int zf = std::max(10, sf), zh = dcol::textPx(zf) + 1;
         if (tk > 0 && nb > 0) {
@@ -2097,12 +2101,39 @@ void DealerProfile::flushLines(const Settings& S)
                 const bool bidSide = z.side == 0, solid = z.solid();   // (2.75.0) + confirmed by the market's read   // bids green (buyers), offers red (sellers); proven = solid
                 const COLOR fill = bidSide ? (solid ? (COLOR)0x0022C55E : (COLOR)0x0014532D) : (solid ? (COLOR)0x00EF4444 : (COLOR)0x007F1D1D);
                 const COLOR ink = solid ? (COLOR)0x00000000 : (COLOR)0x00F8FAFC, edge = bidSide ? (COLOR)0x0022C55E : (COLOR)0x00EF4444;
-                const int x0 = colAll.l + 3, x1 = kL - 3;
+                const int x0 = colAll.l + 3, x1 = lqR - 3;
                 if (!muteDraw) { RCT r; r.set((short)x0, (short)y0, (short)x1, (short)y1); r.draw(1, edge, fill, DRAW_OPAQUE, PAT_SOLID); }
                 const std::string l1 = z.line1(), l2 = z.line2(); const int cx = (x0 + x1) / 2, ym = (y0 + y1) / 2;
                 textLJ((short)(cx - textW(l1.c_str(), zf, true) / 2), (short)(ym - zh / 2), l1.c_str(), ink, zf, true);
                 textLJ((short)(cx - textW(l2.c_str(), zf, false) / 2), (short)(ym + zh / 2), l2.c_str(), ink, zf, false);
                 ++cs.lqzDrawn; } } }
+    if (gexW > 0) {   // (2.79.0) THE GEX COLUMN [colAll.l + lqzW, kL): one bar per MenthorQ strike (net GEX), length = |GEX|, red < 0 / green > 0, the
+        // amount in black inside the bar (beside it when the bar is too short), GE1 / GE2 / GT1 / GT2 badges at the left with the ratio (bold italic) left of the bar
+        const int gl = colAll.l + lqzW, gr = kL; const COLOR gbg2 = getBackgroundColor(); box((short)gl, (short)pane.top, (short)gr, (short)pane.bottom, gbg2);
+        line((short)gl, (short)pane.top, (short)gl, (short)pane.bottom, 0x00334155, 1);
+        cs.gxDrawn = 0; const int zf = std::max(10, sf), rf = zf + 2, th = dcol::textPx(zf);
+        if (nb > 0) {
+            const std::vector<gxc::Strike>& SK = cs.gx.strikes(); double mx = 0; std::vector<std::pair<int, const gxc::Strike*> > vis;
+            for (const gxc::Strike& k : SK) { PNT a; a.set((int)nb - 1, (float)k.px); const int y = (int)a.v; if (y < (int)pane.top + 2 || y > (int)pane.bottom - 2 || k.gex == 0) continue; vis.push_back(std::make_pair(y, &k)); mx = std::max(mx, std::fabs(k.gex)); }
+            int gap = 1000; for (size_t q = 1; q < vis.size(); ++q) gap = std::min(gap, std::abs(vis[q].first - vis[q - 1].first));
+            const int bh = std::max(4, std::min(th + 4, (int)(gap * 0.7))); const int bx1 = gr - 4, badgeW = 30, bxMax = bx1 - (gl + 4 + badgeW + 4);
+            const double tolPx = (SK.size() >= 2 ? std::fabs(SK[1].px - SK[0].px) * 0.25 : 0.01);
+            for (const auto& vy : vis) { const gxc::Strike& k = *vy.second; const int y = vy.first;
+                const int w = std::max(2, (int)((double)bxMax * std::fabs(k.gex) / std::max(1.0, mx) + 0.5)); const int bx0 = bx1 - w;
+                const COLOR fill = k.gex < 0 ? (COLOR)0x00EF4444 : (COLOR)0x0022C55E;
+                if (!muteDraw) { RCT r; r.set((short)bx0, (short)(y - bh / 2), (short)bx1, (short)(y + bh / 2)); r.draw(1, fill, fill, DRAW_OPAQUE, PAT_SOLID); }
+                const std::string amt = gxc::amountText(k.gex); const int aw = textW(amt.c_str(), zf, true); const bool fit = w >= aw + 6 && bh >= th;
+                if (fit) textC((short)((bx0 + bx1) / 2), (short)y, amt.c_str(), (COLOR)0x00000000, zf, true); else textRJ((short)(bx0 - 3), (short)y, amt.c_str(), (COLOR)0x00CBD5E1, zf, false);
+                const gxc::Mark* m = cs.gx.markAt(k.px, tolPx);
+                if (m) { const std::string lab = m->label(), rt = m->ratioText();
+                    const int rw = textW(rt.c_str(), rf, true); const int rx = std::max(fit ? bx0 - 4 : bx0 - 6 - aw, gl + 4 + badgeW + 4 + rw);   // never over the badge
+                    if (!muteDraw) { FONT f; f.id = HELVETICA; f.size = (short)rf; f.style = BOLD_ITALIC; setFont(f); setTextColor((COLOR)0x00F8FAFC);
+                        const short yy = (short)(y - (short)(rf * 0.45f + 0.5f)); RCT rc; rc.set((short)(rx - 400), (short)(yy - rf), (short)rx, (short)(yy + rf)); rc.drawText(rt.c_str(), false, true); }
+                    const int lh = th + 4; RCT b; b.set((short)(gl + 4), (short)(y - lh / 2), (short)(gl + 4 + badgeW), (short)(y + lh / 2));
+                    const bool both = [&]() { for (const lqz::Zone& z : cs.lqz.shown()) if (std::fabs((double)z.lo * cs.lqzTick - k.px) <= tolPx * 2) return true; return false; }();
+                    if (!muteDraw) b.draw(both ? 2 : 1, both ? (COLOR)0x00F8FAFC : fill, fill, DRAW_OPAQUE, PAT_SOLID);
+                    textC((short)(gl + 4 + badgeW / 2), (short)y, lab.c_str(), (COLOR)0x00FFFFFF, zf, true); }
+                ++cs.gxDrawn; } } }
     if (xR - xL < 120) { cs.badgesDropped = (int)pend.size(); pend.clear(); return; }
     if (!DP_LIQ_COL) {   // (2.71.0) the title + version at the top of the Key Levels column (the Liquidity column is hidden)
         const std::string ht = std::string(DP_TAG) + " v" + DP_VERSION; textLJ((short)(kL + 4), (short)(pane.top + 4 + bh / 2), ht.c_str(), C_HEAD, sf, true);
@@ -2955,7 +2986,7 @@ void DealerProfile::liqZoneStep(ColsState& cs, lpf::Feed& F, const std::string& 
     if (!(tick > 0) || mkt.empty() || nb < 2) return;
     cs.lqzTick = tick;
     const std::string id = mkt + "|" + cs.sym + "|" + std::to_string(cs.spb) + "|" + cs.chart;
-    if (cs.lqzId != id) { cs.lqz.reset(); cs.lqz.setParams(lqz::forMarket(mkt)); cs.lqzId = id; cs.lqzLastBar = 0; cs.lqzParamMs = -100000; }
+    if (cs.lqzId != id) { cs.gx = gxc::Engine(); cs.gxStamp = -2; cs.lqz.reset(); cs.lqz.setParams(lqz::forMarket(mkt)); cs.lqzId = id; cs.lqzLastBar = 0; cs.lqzParamMs = -100000; }
     if (nowF - cs.lqzParamMs >= 60000 || nowF < cs.lqzParamMs) {   // the nightly's per-market values, once a minute (bounded read; garbled = defaults)
         cs.lqzParamMs = nowF; lqz::Params p = lqz::forMarket(mkt);
         std::ifstream in((dpFlexDir() + "LRA-LiqZone-" + mkt + ".csv").c_str(), std::ios::binary);
@@ -2977,10 +3008,17 @@ void DealerProfile::liqZoneStep(ColsState& cs, lpf::Feed& F, const std::string& 
                         cs.lqzCtxText = std::string(d > 0 ? "Rly/Cob up " : "Rly/Cob down ") + f[1] + " -> " + f[2] + (c.active ? " pullback" : ""); } } } }
         if (dpFinite(cs.vwapPx) && cs.vwapPx > 0) c.vwap = (long long)std::llround(cs.vwapPx / tick);   // (2.74.0) ENT slot 3 = the session VWAP the Limit Profile already draws
         {   const long long cts = ctNowSec(); if (cts > 0) { c.ctMin = (int)(((cts % 86400) + 86400) % 86400 / 60); c.news = nw::atCtSec(mkt, cts).news; } }   // (2.75.0) the clock for the 10:45 cutoff + the release window
-        cs.lqz.setContext(c); }
+        cs.lqz.setContext(c);
+        {   // (2.79.0) the GEX column: the strikes when the dealer file changed (k + the contract offset), the same Rly context in points
+            if (cs.gxStamp != loadedStamp) { cs.gxStamp = loadedStamp; std::vector<gxc::Strike> S;
+                for (const dl::Node& n : D.nodes) if (n.hasUsd && dpFinite(n.usd) && dpFinite(n.k)) { gxc::Strike x; x.px = (double)n.k + (double)off; x.gex = (double)n.usd; S.push_back(x); }
+                cs.gx.setStrikes(S); }
+            gxc::Ctx g; g.dir = c.dir; g.org = (double)c.org * tick; g.ext = (double)c.ext * tick; g.pext = (double)c.pext * tick; g.pconf = c.pconf; g.active = c.active; g.id = c.id;
+            cs.gx.setContext(g); } }
     {   RTARRAY bc(barClose); RTARRAYI bt(barDateTime); const long n = std::min<long>(nb, std::min<long>((long)bt.count, (long)bc.count)); const int k = (int)n - 2;
         if (k >= 0) { const long long t = (long long)bt[k]; const double c = (double)bc[k];
-            if (t > cs.lqzLastBar && dpFinite(c) && c > 0) { cs.lqzLastBar = t; cs.lqz.onBarClose(nowF, (long long)std::llround(c / tick)); } } }
+            if (t > cs.lqzLastBar && dpFinite(c) && c > 0) { cs.lqzLastBar = t; cs.lqz.onBarClose(nowF, (long long)std::llround(c / tick)); cs.gx.onBarClose(c); } } }
+    if (cs.gx.due()) cs.gx.update();   // (2.79.0) a GE / GT read only when one is due (pullback start / confirm / a closed candle until found)
     if (!cs.lqz.due(nowF)) return;
     const tbk::Engine& E = F.tb; lqz::Book B; B.bid = E.inside(0); B.ask = E.inside(1); B.atr = E.atr(); B.last = E.last();
     if (cs.lqz.needsBook()) {   // (2.77.0) the book is copied only when a one-price read is due (pullback start / confirm / a closed 3-min candle)
@@ -3127,7 +3165,7 @@ short DealerProfile::rightEdge(const RCT& pane)
 // detail that used to sit in the wide label (price, odds "33%  /  50%", liquidity, STALE / age) is in the badge's hover.
 // (2.14.0) the Levels column is at least 124 px so "LonHI+ 7755.75 476" fits (the setting can make it wider, never narrower than that)
 // (2.40.0) DP_LINES: + the Key Levels column (it sits inside the published Levels width, left of the Liquidity column)
-static int lvlW(const Settings& c) { if (DP_LINES) return std::min(cb::range(cb::LEVELS).hi, (DP_KEYS_RIGHT ? (DP_LIQ_COL ? DP_KEYS_RW + DP_LQ_RW : DP_KEYS_RW + (LQZ_ON ? LQZ_W : 0)) : DP_LQ_W)); if (DP_LVC) return std::min(cb::range(cb::LEVELS).hi, DP_LVC_W); return std::min(cb::range(cb::LEVELS).hi, std::max(c.levelsW, 150) + (c.levelPct ? DP_PCT_W : 0)); }   // (2.19.0) + the % block   // (2.14.1) 150: an NQ 5-digit price + the HL block
+static int lvlW(const Settings& c) { if (DP_LINES) return std::min(cb::range(cb::LEVELS).hi, (DP_KEYS_RIGHT ? (DP_LIQ_COL ? DP_KEYS_RW + DP_LQ_RW : DP_KEYS_RW + (LQZ_ON ? LQZ_W + (GEX_ON ? GEX_W : 0) : 0)) : DP_LQ_W)); if (DP_LVC) return std::min(cb::range(cb::LEVELS).hi, DP_LVC_W); return std::min(cb::range(cb::LEVELS).hi, std::max(c.levelsW, 150) + (c.levelPct ? DP_PCT_W : 0)); }   // (2.19.0) + the % block   // (2.14.1) 150: an NQ 5-digit price + the HL block
 void DealerProfile::flushLabels(const Settings& S)
 {
     flushLines(S);   // (2.29.0) the level lines + the Key Levels / Liquidity columns; (2.40.0 cleanup) the pre-2.29 badge / column paths were removed
@@ -3243,6 +3281,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.78.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.79.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }
