@@ -123,6 +123,7 @@ static void* dpCursorWindow() { return NULL; }
 #include "LimitFeed.h"          // (2.63.0) the own order feed + TopBook engine
 #include "BannerBoard.h"        // (2.73.0) bb::bbGet: lsSweepCobZig's latest Rly / Cob pullback (LRA_PBA_) for the ENT zones
 #include "LiqZoneLogic.h"       // (2.73.0) the ENT / EXIT liquidity zones (SDK-free, tested: tests_lqz/t_lqz.cpp)
+#include "NewsWindow.h"         // (2.75.0) the release window for the ENT / EXIT zones (shared, SDK-free)
 #include "LevelLiq.h"           // (2.68.0) what the liquidity on a level line did (BUILDING / LEAVING / X / H / P), SDK-free, tested
 #include "EntryBadge.h"         // (2.56.0) the ENT / EXIT / 1/2 liquidity tags on the Key Levels / Liquidity rows (lsBreakout fact kind E)
 #include "LevelsColumn.h"       // (2.28.0) the combined LEVELS + LIQUIDITY column (rows, order, liquidity, rank; SDK-free, tested)
@@ -166,7 +167,8 @@ static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.74.0";   // (2.74.0, Rassul 2026-12-02 18:13-18:36 CT "look for at least 2 entry spots ... and one more that could potentially be around vwap", "ok build") LiqZoneLogic 1.1.0: ENT in 3 slots (38-62% / 62% to the origin, broken pivots first / VWAP), best zone each, no slot drawn; record carries the slot
+static const char* DP_VERSION = "2.75.0";   // (2.75.0, Rassul 2026-12-02 20:57 CT "ok.. build . review and refine in the process. see if the time the liquididty is there makes it a ggod level for entry and/or exit also"; 20-day review claude.ai/artifact/5SEveCd7XHTHo4A6FmdKz1, mockup claude.ai/artifact/RymonSxGEWLfmHZPdFc4uB) LiqZoneLogic 1.2.0: per-market zones - ENT = the biggest band of FRESH orders (3-60 min) once the pullback reached the market's depth (ES 62%, GC / HG / NG 38%, CL any), none in a release window (NewsWindow.h) or after 10:45 (GC / 6E), solid when the market's read confirms (CL fills, ES ran out + close, HG stacking, GC close, NG iceberg), "?" until proven; EXIT = biggest band (ES / HG / CL?), biggest OLD band (6E?), 2x (GC / NG); record + confirmed / test / rule
+// was static const char* DP_VERSION = "2.74.0";   // (2.74.0, Rassul 2026-12-02 18:13-18:36 CT "look for at least 2 entry spots ... and one more that could potentially be around vwap", "ok build") LiqZoneLogic 1.1.0: ENT in 3 slots (38-62% / 62% to the origin, broken pivots first / VWAP), best zone each, no slot drawn; record carries the slot
 // was static const char* DP_VERSION = "2.73.0";   // (2.73.0, Rassul 2026-12-02 15:25-15:45 CT "i want to identify possible liquidity levels to exit", "the other thing is for entries especially after a rally", "add the time of how long the order was there", "make it more compact", "build"; mockup claude.ai/artifact/QGSGyGdSJUEat8kwTwpUQR) the Liq strip left of the Key Levels column: at most 2 EXIT zones on the side price is heading and 2 ENT zones in the Rly / Cob pullback area (LiqZoneLogic.h), 2 lines each (EXIT 2.4x / 5h, held 5h; ENT 3.7x / ice 2m), recorded for the nightly (DealerProfile\\<MKT>-<spb>-liqzone-<session>.csv)
 // was static const char* DP_VERSION = "2.72.0";   // (2.72.0, Rassul 2026-11-27 10:41 CT "also draw the line for asia high and low") AsiaHI / AsiaLO are full key levels again: their line across the chart (2 px key line) and an unfaded badge; Open / DPoc / VAH / VAL stay faint (no line)
 // was static const char* DP_VERSION = "2.71.1";   // (2.71.1, Rassul 2026-11-26 17:19-17:21 CT "yes": AsiaHI / AsiaLO from the Asia session 6:00 PM - 2:00 AM CT, KeyLevelsLogic asiaWindow; was 1:00 AM)
@@ -2088,7 +2090,7 @@ void DealerProfile::flushLines(const Settings& S)
                 bool clash = false; for (const auto& u : used) { if (y0 < u.second && u.first < y1) clash = true; }
                 if (clash) continue;
                 used.push_back(std::make_pair(y0, y1));
-                const bool bidSide = z.side == 0, solid = z.held || z.ice;   // bids green (buyers), offers red (sellers); proven = solid
+                const bool bidSide = z.side == 0, solid = z.solid();   // (2.75.0) + confirmed by the market's read   // bids green (buyers), offers red (sellers); proven = solid
                 const COLOR fill = bidSide ? (solid ? (COLOR)0x0022C55E : (COLOR)0x0014532D) : (solid ? (COLOR)0x00EF4444 : (COLOR)0x007F1D1D);
                 const COLOR ink = solid ? (COLOR)0x00000000 : (COLOR)0x00F8FAFC, edge = bidSide ? (COLOR)0x0022C55E : (COLOR)0x00EF4444;
                 const int x0 = colAll.l + 3, x1 = kL - 3;
@@ -2968,6 +2970,7 @@ void DealerProfile::liqZoneStep(ColsState& cs, lpf::Feed& F, const std::string& 
                             for (const std::string& x : bo) { char* e3 = nullptr; const double v = std::strtod(x.c_str(), &e3); if (e3 && e3 != x.c_str() && *e3 == 0 && dpFinite(v) && v > 0) c.bo.push_back((long long)std::llround(v / tick)); } }
                         cs.lqzCtxText = std::string(d > 0 ? "Rly/Cob up " : "Rly/Cob down ") + f[1] + " -> " + f[2] + (c.active ? " pullback" : ""); } } } }
         if (dpFinite(cs.vwapPx) && cs.vwapPx > 0) c.vwap = (long long)std::llround(cs.vwapPx / tick);   // (2.74.0) ENT slot 3 = the session VWAP the Limit Profile already draws
+        {   const long long cts = ctNowSec(); if (cts > 0) { c.ctMin = (int)(((cts % 86400) + 86400) % 86400 / 60); c.news = nw::atCtSec(mkt, cts).news; } }   // (2.75.0) the clock for the 10:45 cutoff + the release window
         cs.lqz.setContext(c); }
     {   RTARRAY bc(barClose); RTARRAYI bt(barDateTime); const long n = std::min<long>(nb, std::min<long>((long)bt.count, (long)bc.count)); const int k = (int)n - 2;
         if (k >= 0) { const long long t = (long long)bt[k]; const double c = (double)bc[k];
@@ -2984,8 +2987,8 @@ void DealerProfile::liqZoneStep(ColsState& cs, lpf::Feed& F, const std::string& 
 #ifdef _WIN32
     CreateDirectoryA((dpFlexDir() + "DealerProfile").c_str(), NULL);
 #endif
-    std::string o; if (fresh) o = std::string("# lsLimitProfile ") + DP_VERSION + " LiqZone " + lqz::VERSION + ": Z|ct_s|what A appear H held I ice X gone|EXIT/ENT|side 1 bid -1 offer|lo|hi|ratio|age_s|held|ice|absorb_s|lots|ctx_dir|ctx_org|ctx_ext\n";
-    for (const lqz::Event& e : ev) o += lqz::recLine(ctS, e, cs.lqz.context(), tick, nullptr) + "\n";
+    std::string o; if (fresh) o = std::string("# lsLimitProfile ") + DP_VERSION + " LiqZone " + lqz::VERSION + ": Z|ct_s|what A appear H held I ice C confirmed X gone|EXIT/ENT|side 1 bid -1 offer|lo|hi|ratio|age_s|held|ice|absorb_s|lots|ctx_dir|ctx_org|ctx_ext|slot|confirmed|test|rule\n";
+    for (const lqz::Event& e : ev) o += lqz::recLine(ctS, e, cs.lqz.context(), tick, nullptr, e.z.kind == lqz::ENT ? cs.lqz.P.entRule : cs.lqz.P.exitRule) + "\n";   // (2.75.0) + confirmed|test|rule
     std::ofstream f(path.c_str(), std::ios::binary | std::ios::app); if (f) { f.write(o.data(), (std::streamsize)o.size()); f.flush(); }
     if (f) cs.lqzRec += (int)ev.size(); else ++cs.lqzRecFails;
 }
@@ -3233,6 +3236,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.74.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.75.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }

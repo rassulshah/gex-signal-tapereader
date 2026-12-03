@@ -65,5 +65,69 @@ int main() {
         C(!v3, "VWAP outside the pullback: no slot 3"); }
     {   lqz::Params p; std::string f = "# x\nBAND,10\nRATIO,2.5\nMIN_AGE_S,60\nICE,4\nJUNK,3\n"; const int n = lqz::parseParams(f, p);
         C(n == 3 && p.band == 10 && p.ratioX == 2.5 && p.minAgeMs == 180000 && p.iceX == 4, "params file: values taken, 60 s rest refused (3-min floor)"); }
+    {   // ===== V12 (1.2.0): per-market rules. Bullish Rly 900 -> 1100 (band 8); bids below price
+        const long long MIN = 60000;
+        auto bk = [&](long long now, long long bid, std::vector<std::pair<long long,long long>> big, long long ageMs, long long oldBig) {
+            lqz::Book B; B.bid = bid; B.ask = bid + 1; B.atr = 12; B.last = bid;
+            for (long long b = 100; b < bid / 8; ++b) { long long lots = 20; for (auto& p : big) if (p.first == b) lots = p.second;
+                B.orders.push_back({ 0, b * 8 + 2, lots, now - ageMs, 0 }); }
+            if (oldBig > 0) B.orders.push_back({ 0, 120 * 8 + 3, oldBig, now - 120 * MIN, 0 });   // a big OLD bid order (2 h) in band 120
+            for (long long b = bid / 8 + 2; b < bid / 8 + 12; ++b) B.orders.push_back({ 1, b * 8 + 2, 20, now - ageMs, 0 });
+            return B; };
+        Fills G; auto ga = [&](int sd, long long px) { return G.fillAt(sd, px); }; auto gc = [&](int sd, long long px) { return G.cxlAt(sd, px); };
+        lqz::Ctx c; c.dir = 1; c.org = 900; c.ext = 1100; c.id = 21; c.active = true; c.ctMin = 600;
+        auto entOf = [](const lqz::Engine& E) { const lqz::Zone* r = nullptr; static std::vector<lqz::Zone> keep; keep = E.shown(); for (auto& z : keep) if (z.kind == lqz::ENT) r = &z; return r; };
+        // ES: price 1040 = 30% back (under 62%): no ENT yet even with a 3x band at 1000
+        lqz::Engine E; E.setParams(lqz::forMarket("ES")); E.setContext(c); long long t = 50 * MIN;
+        E.step(t, bk(t, 1040, { { 125, 60 } }, 20 * MIN, 0), ga, gc); C(!entOf(E), "ES: ENT waits for the 62% depth");
+        // price 970 = 65% back: the biggest FRESH band (band 117 = 936..943, 70 lots, 20 min) is the zone; the 2-hour order in band 120 does not count
+        t += 6000; E.step(t, bk(t, 970, { { 117, 70 } }, 20 * MIN, 300), ga, gc); const lqz::Zone* z = entOf(E);
+        C(z && z->lo == 936 && z->ratio > 3.0 && !z->solid(), "ES: the biggest fresh band is the ENT zone, old orders ignored, faded");
+        C(z && z->line1() == "ENT 3.5x?" && z->line2() == "20m", "label ENT 3.5x? / 20m (size ENT not proven yet)");
+        // price trades into it (bid 940), little traded there, then a 3-min close back above it: confirmed (sellers ran out)
+        t += 6000; E.step(t, bk(t, 940, { { 117, 70 } }, 20 * MIN, 300), ga, gc); E.onBarClose(t + 1000, 950); z = entOf(E);
+        C(z && z->confirmed && z->solid(), "ES: thin prints + a close back above = solid");
+        // the same but heavy selling into it (fills > half its lots): not confirmed
+        lqz::Engine E2; E2.setParams(lqz::forMarket("ES")); E2.setContext(c); Fills H; auto ha = [&](int sd, long long px) { return H.fillAt(sd, px); }; auto hc = [&](int sd, long long px) { return H.cxlAt(sd, px); };
+        long long u = 50 * MIN; E2.step(u, bk(u, 970, { { 117, 70 } }, 20 * MIN, 0), ha, hc); u += 6000; E2.step(u, bk(u, 940, { { 117, 70 } }, 20 * MIN, 0), ha, hc);
+        H.f[{ 0, 938 }] = 60; u += 6000; E2.step(u, bk(u, 940, { { 117, 70 } }, 20 * MIN, 0), ha, hc); E2.onBarClose(u + 1000, 950); z = entOf(E2);
+        C(z && !z->confirmed, "ES: heavy selling into it = not confirmed");
+        // CL: any depth; confirmed when the defenders get filled (real trading)
+        lqz::Engine E3; E3.setParams(lqz::forMarket("CL")); E3.setContext(c); Fills K; auto ka = [&](int sd, long long px) { return K.fillAt(sd, px); }; auto kc = [&](int sd, long long px) { return K.cxlAt(sd, px); };
+        long long v = 50 * MIN; E3.step(v, bk(v, 1060, { { 128, 60 } }, 20 * MIN, 0), ka, kc); z = entOf(E3); C(z && z->lo == 1024, "CL: ENT at 20% depth (any depth)");
+        v += 6000; E3.step(v, bk(v, 1030, { { 128, 60 } }, 20 * MIN, 0), ka, kc); K.f[{ 0, 1026 }] = 40; v += 6000; E3.step(v, bk(v, 1030, { { 128, 60 } }, 20 * MIN, 0), ka, kc); z = entOf(E3);
+        C(z && z->confirmed, "CL: defenders filled = solid");
+        // HG: confirmed when fresh orders stack there (lots under 3 min >= the zone's lots)
+        lqz::Engine E4; E4.setParams(lqz::forMarket("HG")); E4.setContext(c); long long w = 50 * MIN;
+        E4.step(w, bk(w, 990, { { 120, 60 } }, 20 * MIN, 0), ga, gc); z = entOf(E4); C(z && z->lo == 960 && !z->confirmed, "HG: ENT faded first");
+        w += 6000; { lqz::Book B = bk(w, 962, { { 120, 60 } }, 20 * MIN, 0); B.orders.push_back({ 0, 960, 70, w - 30000, 0 }); E4.step(w, B, ga, gc); } z = entOf(E4);
+        C(z && z->confirmed, "HG: fresh stacking = solid");
+        // a release window: no new zone
+        lqz::Engine E5; E5.setParams(lqz::forMarket("ES")); lqz::Ctx cn = c; cn.news = true; E5.setContext(cn); long long x = 50 * MIN;
+        E5.step(x, bk(x, 970, { { 117, 70 } }, 20 * MIN, 0), ga, gc); C(!entOf(E5), "release window: no new ENT");
+        // GC after 10:45: no new ENT; before: yes
+        lqz::Engine E6; E6.setParams(lqz::forMarket("GC")); lqz::Ctx cg = c; cg.ctMin = 650; E6.setContext(cg); E6.step(x, bk(x, 1000, { { 118, 70 } }, 20 * MIN, 0), ga, gc); C(!entOf(E6), "GC after 10:45: no ENT");
+        lqz::Engine E7; E7.setParams(lqz::forMarket("GC")); lqz::Ctx cg2 = c; cg2.ctMin = 600; cg2.id = 22; E7.setContext(cg2); E7.step(x, bk(x, 1000, { { 118, 70 } }, 20 * MIN, 0), ga, gc); C(entOf(E7) != nullptr, "GC before 10:45: ENT");
+        // 6E: no ENT; EXIT = the biggest band of OLD orders above price, with "?"
+        lqz::Engine E8; E8.setParams(lqz::forMarket("EU")); lqz::Ctx ce = c; ce.active = false; E8.setContext(ce);
+        { lqz::Book B; B.bid = 1000; B.ask = 1001; B.atr = 12; B.last = 1000;
+          for (long long b = 126; b < 140; ++b) B.orders.push_back({ 1, b * 8 + 3, b == 131 ? 200 : 40, x - 20 * MIN, 0 });   // biggest band, but young
+          for (long long b = 126; b < 140; ++b) B.orders.push_back({ 1, b * 8 + 4, b == 129 ? 90 : 10, x - 90 * MIN, 0 });  // biggest OLD band = 129
+          E8.step(x, B, ga, gc); }
+        const std::vector<lqz::Zone> sh = E8.shown(); C(sh.size() == 1 && sh[0].kind == lqz::EXIT && sh[0].lo == 129 * 8 && sh[0].line1().back() == '?', "6E: EXIT = biggest old band, shown with ?");
+        lqz::Engine E9; E9.setParams(lqz::forMarket("EU")); E9.setContext(c); E9.step(x, bk(x, 970, { { 117, 200 } }, 20 * MIN, 0), ga, gc); C(!entOf(E9), "6E: no ENT size boxes");
+        // NG: a big band alone is no ENT; an iceberg is
+        lqz::Engine E10; E10.setParams(lqz::forMarket("NG")); E10.setContext(c); Fills N; auto na = [&](int sd, long long px) { return N.fillAt(sd, px); }; auto nc = [&](int sd, long long px) { return N.cxlAt(sd, px); };
+        long long y = 50 * MIN; E10.step(y, bk(y, 1000, { { 118, 200 } }, 20 * MIN, 0), na, nc); C(!entOf(E10), "NG: size alone = no ENT");
+        N.f[{ 0, 962 }] = 100; y += 6000; E10.step(y, bk(y, 1000, { { 120, 20 } }, 20 * MIN, 0), na, nc); z = entOf(E10); C(z && z->ice && z->solid(), "NG: iceberg = ENT ice, solid");
+        // GC (12-01 refine): an iceberg in the pullback beats the size band and shows solid without "?"
+        lqz::Engine E11; E11.setParams(lqz::forMarket("GC")); lqz::Ctx cg3 = c; cg3.id = 23; E11.setContext(cg3); Fills Q; auto qa = [&](int sd, long long px) { return Q.fillAt(sd, px); }; auto qc = [&](int sd, long long px) { return Q.cxlAt(sd, px); };
+        long long q = 50 * MIN; E11.step(q, bk(q, 1000, { { 118, 70 } }, 20 * MIN, 0), qa, qc); Q.f[{ 0, 970 }] = 150; q += 6000; E11.step(q, bk(q, 1000, { { 118, 70 } }, 20 * MIN, 0), qa, qc); z = entOf(E11);
+        C(z && z->ice && z->solid() && z->line1().back() != '?' && z->lo == 970, "GC: iceberg ENT beats the size band, solid, no ?");
+        // params + record
+        lqz::Params p; const int n = lqz::parseParams("ENT_RULE,1\nEXIT_RULE,2\nENT_DEPTH,0.5\nENT_CUTOFF_MIN,700\nENT_RULE,7\nFRESH_MAX_S,10\n", p);
+        C(n == 4 && p.entRule == 1 && p.exitRule == 2 && p.entDepth == 0.5 && p.entCutoffMin == 700 && p.freshMaxMs == 3600000, "V12 params taken, bad ones refused");
+        lqz::Event e{ 1, 'C', *entOf(E3) }; const std::string rl = lqz::recLine(100, e, c, 0.01, nullptr, 1); int bars = 0; for (char ch : rl) if (ch == '|') ++bars;
+        C(bars == 19 && rl.substr(rl.size() - 6) == "|1|1|1", "record line carries confirmed / test / rule"); }
     std::printf("t_lqz: %d passed, %d failed\n", passes, fails); return fails ? 1 : 0;
 }

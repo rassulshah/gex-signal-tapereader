@@ -1,6 +1,6 @@
 #ifndef LS_LIQZONE_LOGIC_H
 #define LS_LIQZONE_LOGIC_H
-// LiqZoneLogic.h 1.0.0 (2026-12-02, lsLimitProfile 2.73.0) -- the ENT / EXIT liquidity zones of the Limit Profile.
+// LiqZoneLogic.h 1.2.0 (2026-12-02 night, lsLimitProfile 2.75.0) -- see V12 below; 1.0.0 (2026-12-02, lsLimitProfile 2.73.0) -- the ENT / EXIT liquidity zones of the Limit Profile.
 // Rassul 2026-12-02 15:25-15:45 CT: "i want to identify possible liquidity levels to exit ... not something that is too noisy and be able to
 // detect actual real levels without it being too processor intensive"; "also use at least 3 min because i use a 3 min chart"; "the other thing is
 // for entries especially after a rally ... a pullback area and if there is any significant liquidity / limit orders, i should know .. you may also
@@ -31,8 +31,23 @@
 #include <map>
 #include <string>
 #include <vector>
+// V12 (1.2.0, Rassul 2026-12-02 20:57 CT "ok.. build . review and refine in the process. see if the time the liquidity is there makes it a good
+// level for entry and/or exit also"; 20-day review of 233 turns from the CME order files, claude.ai/artifact/5SEveCd7XHTHo4A6FmdKz1, mockup
+// claude.ai/artifact/RymonSxGEWLfmHZPdFc4uB): "2x the bands behind" sat at the turn no more often than chance in CL / GC / 6E / NG, so per market:
+//   ENT   entRule 1 = the BIGGEST band of FRESH orders (rested 3 min .. P.freshMaxMs = 60 min) between the depth line and the origin; old orders
+//         (60 min+) are not where pullbacks turned (4-15% at the turn vs 15-60% a few bands further). entRule 2 = no size box, iceberg only (NG);
+//         3 = none (6E). Shown only once the pullback reached P.entDepth (ES 0.618, GC / HG / NG 0.382, CL any); never new ones inside a release
+//         window (ctx.news, NewsWindow.h) or after P.entCutoffMin (GC / 6E 10:45). Goes SOLID when the market's read at the turn confirms it:
+//         entConfirm 1 CL = defending orders filled there (real trading), 2 ES = sellers / buyers ran out (little traded there, then a 3-min close
+//         back on the right side), 3 NG = iceberg, 4 HG = fresh orders stacking there (>= the zone's lots), 0 = a 3-min close back on the right side.
+//   EXIT  exitRule 1 = the biggest band in reach (ES, HG, CL "?"), 2 = the biggest band of OLD orders (60 min+; 6E "?"), 0 = the 2x rule (GC, NG).
+// One ENT and one EXIT zone (rules 1 / 2). Label: line 1 "ENT 1.8x" = its lots vs the median band in reach; line 2 = rested time.
+// Replayed on the 20 days (refine step): the biggest fresh band sat at the turn CL 12 / 28, HG 9 / 15, GC 6 / 20 (GC 10 broken), ES 2 / 4 - the box
+// marks where the liquidity is, the market's read decides it; so every size ENT shows "?" until the nightly proves it (ENT_TEST,0); NG's iceberg
+// ENT (11 / 15) shows without "?".
 namespace lqz {
-static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-02 18:13-18:36 CT "look for at least 2 entry spots, 1 that is at least 38% retracement and another one all the way down to around the origin, both may be around the breakout(s), and one more that could potentially be around vwap"; "the pullbacks have a tendency to retrace 38% or more and test at least a breakout bar, if not go even deeper"; "ok build"): ENT searched in 3 slots - 1 = 38.2-61.8% back, 2 = 61.8% back to the origin (bands at a broken pivot first), 3 = VWAP +-0.25 ATR when it lies inside the pullback; the best zone per slot (at most 3); nothing drawn for a slot without liquidity
+static const char* const VERSION = "1.2.0";   // V12 above
+// was VERSION = "1.1.0";   // 1.1.0 (2026-12-02 18:13-18:36 CT "look for at least 2 entry spots, 1 that is at least 38% retracement and another one all the way down to around the origin, both may be around the breakout(s), and one more that could potentially be around vwap"; "the pullbacks have a tendency to retrace 38% or more and test at least a breakout bar, if not go even deeper"; "ok build"): ENT searched in 3 slots - 1 = 38.2-61.8% back, 2 = 61.8% back to the origin (bands at a broken pivot first), 3 = VWAP +-0.25 ATR when it lies inside the pullback; the best zone per slot (at most 3); nothing drawn for a slot without liquidity
 // was VERSION = "1.0.0";
 
 struct Params {
@@ -40,6 +55,8 @@ struct Params {
     int band = 8; double ratioX = 2.0; long long minAgeMs = 180000; double iceX = 3.0; double reachAtr = 6.0; long long removeMs = 30000;
     int behind = 8; int maxExit = 2, maxEnt = 3; double areaLo = 0.382, areaHi = 0.618; int insideSkip = 2; int quoteMoves = 2; int approach = 3;
     long long stepMs = 5000; long long iceMinLots = 0;   // 0 = none beyond the ratio
+    int entRule = 0, exitRule = 0, entConfirm = 0; double entDepth = 0.382; long long freshMaxMs = 3600000, oldMinMs = 3600000; int entCutoffMin = 0;
+    bool exitTest = false, entTest = false, iceOn = true;   // V12: per market (forMarket); Test = shown with "?" (not proven yet)
 };
 // per-market defaults (ticks): one band = about 2 points ES, 5 NQ, 0.08 CL, 1.0 GC, 0.004 HG, 0.008 NG, 0.0004 6E. The nightly (lra.liq_learn)
 // may replace them through lsFlexLevels\LRA-LiqZone-<MKT>.csv (parseParams); the 3-min rest floor is never lowered.
@@ -47,6 +64,15 @@ inline Params forMarket(const std::string& m) {
     Params p;
     if (m == "ES") p.band = 8; else if (m == "NQ") p.band = 20; else if (m == "CL") p.band = 8; else if (m == "GC") p.band = 10;
     else if (m == "HG") p.band = 8; else if (m == "NG") p.band = 8; else if (m == "EU" || m == "6E") p.band = 8;
+    // V12 (20 days, 11-05 .. 12-01): ES worked 7 / 7 at 62%+, ran-out sellers 8 / 14 vs heavy 0 / 4; CL shallow ok, fills 8 / 14 vs thin 0 / 8;
+    // GC before 10:45 14 / 26 vs 0 / 2; HG stacking 6 / 10 vs 3 / 12; NG iceberg 11 / 15 vs 4 / 10; 6E: size never marked the turn
+    if (m == "ES") { p.entRule = 1; p.entDepth = 0.618; p.entConfirm = 2; p.entTest = true; p.exitRule = 1; p.iceOn = false; p.maxExit = 1; }
+    else if (m == "CL") { p.entRule = 1; p.entDepth = 0.0; p.entConfirm = 1; p.entTest = true; p.exitRule = 1; p.exitTest = true; p.iceOn = false; p.maxExit = 1; }
+    else if (m == "GC") { p.entRule = 1; p.entDepth = 0.382; p.entConfirm = 0; p.entTest = true; p.entCutoffMin = 645; p.exitRule = 0; p.iceOn = true; }
+    else if (m == "HG") { p.entRule = 1; p.entDepth = 0.382; p.entConfirm = 4; p.entTest = true; p.exitRule = 1; p.iceOn = true; p.maxExit = 1; }
+    else if (m == "NG") { p.entRule = 2; p.entDepth = 0.382; p.entConfirm = 3; p.exitRule = 0; p.ratioX = 2.0; }
+    else if (m == "EU" || m == "6E") { p.entRule = 3; p.entCutoffMin = 645; p.exitRule = 2; p.exitTest = true; p.iceOn = false; p.maxExit = 1; }
+    else if (m == "NQ") { p.entRule = 1; p.entDepth = 0.382; p.entConfirm = 2; p.entTest = true; p.exitRule = 1; p.exitTest = true; p.iceOn = false; p.maxExit = 1; }
     return p;
 }
 // "key,value" lines (# comments); unknown keys ignored, out-of-range values refused (the default stays). Returns how many values were taken.
@@ -62,22 +88,33 @@ inline int parseParams(const std::string& text, Params& p) {
         else if (k == "MIN_AGE_S" && x >= 180 && x <= 3600) { p.minAgeMs = (long long)(x * 1000); ++n; }   // never under 3 min (his 3-min chart)
         else if (k == "ICE" && x >= 1.5 && x <= 10) { p.iceX = x; ++n; }
         else if (k == "REACH_ATR" && x >= 2 && x <= 20) { p.reachAtr = x; ++n; }
-        else if (k == "ICE_MIN" && x >= 0 && x <= 100000) { p.iceMinLots = (long long)x; ++n; } }
+        else if (k == "ICE_MIN" && x >= 0 && x <= 100000) { p.iceMinLots = (long long)x; ++n; }
+        else if (k == "ENT_RULE" && (x == 0 || x == 1 || x == 2 || x == 3)) { p.entRule = (int)x; ++n; }   // V12: the nightly can switch a market's rule
+        else if (k == "EXIT_RULE" && (x == 0 || x == 1 || x == 2 || x == 3)) { p.exitRule = (int)x; ++n; }
+        else if (k == "ENT_CONFIRM" && x >= 0 && x <= 4 && x == std::floor(x)) { p.entConfirm = (int)x; ++n; }
+        else if (k == "ENT_DEPTH" && x >= 0 && x <= 0.9) { p.entDepth = x; ++n; }
+        else if (k == "FRESH_MAX_S" && x >= 600 && x <= 14400) { p.freshMaxMs = (long long)(x * 1000); ++n; }
+        else if (k == "OLD_MIN_S" && x >= 600 && x <= 28800) { p.oldMinMs = (long long)(x * 1000); ++n; }
+        else if (k == "ENT_CUTOFF_MIN" && x >= 0 && x <= 960 && x == std::floor(x)) { p.entCutoffMin = (int)x; ++n; }
+        else if (k == "EXIT_TEST" && (x == 0 || x == 1)) { p.exitTest = x == 1; ++n; }
+        else if (k == "ENT_TEST" && (x == 0 || x == 1)) { p.entTest = x == 1; ++n; } }
     return n;
 }
 
-struct Ctx { int dir = 0; long long org = 0, ext = 0; long long id = 0; bool active = false; std::vector<long long> bo; long long vwap = 0; };   // (1.1.0) bo = the pivots the Rly / Cob broke, vwap = the session VWAP (ticks, 0 = none)   // the latest Rly / Cob (ticks); active = its pullback runs
+struct Ctx { int dir = 0; long long org = 0, ext = 0; long long id = 0; bool active = false; std::vector<long long> bo; long long vwap = 0; int ctMin = -1; bool news = false; };   // V12: ctMin = minute of the day (CT), news = inside a release window   // (1.1.0) bo = the pivots the Rly / Cob broke, vwap = the session VWAP (ticks, 0 = none)   // the latest Rly / Cob (ticks); active = its pullback runs
 struct Ord { int side; long long px, sz, tRest; int recentMoves; };
 struct Book { long long bid = 0, ask = 0; double atr = 0; long long last = 0; std::vector<Ord> orders; };   // inside bid / offer (ticks), ATR (ticks)
 enum Kind { EXIT = 1, ENT = 2 };
 struct Zone {
     int kind = 0, side = 0, slot = 0; long long lo = 0, hi = 0; double ratio = 0; long long ageMs = 0; bool held = false, ice = false; long long absorbMs = 0;
     long long firstMs = 0, weakSince = -1, lots = 0, lotsTouch = -1, fillTouch = 0, cxlNear = 0; bool touched = false;
-    std::string line1() const { char b[32]; std::snprintf(b, sizeof b, "%s %.1fx", kind == EXIT ? "EXIT" : "ENT", ratio); return b; }
+    bool confirmed = false, test = false, thin = true; long long fill0 = -1;   // V12: confirmed = the market's read at the turn (solid); test = "?" (not proven)
+    bool solid() const { return held || ice || confirmed; }
+    std::string line1() const { char b[32]; std::snprintf(b, sizeof b, "%s %.1fx%s", kind == EXIT ? "EXIT" : "ENT", ratio, test ? "?" : ""); return b; }
     std::string line2() const { const long long ms = ice ? absorbMs : ageMs; std::string t = timeText(ms); return ice ? "ice " + t : held ? "held " + t : t; }
     static std::string timeText(long long ms) { const long long m = std::max(0LL, ms / 60000); char b[32]; if (m < 60) std::snprintf(b, sizeof b, "%lldm", m); else std::snprintf(b, sizeof b, "%lldh", m / 60); return b; }
 };
-struct Event { long long tMs; char what; Zone z; };   // A appear, H held, I ice, X gone (for the record / the nightly)
+struct Event { long long tMs; char what; Zone z; };   // A appear, H held, I ice, C confirmed (V12), X gone (for the record / the nightly)
 
 class Engine {
 public:
@@ -92,6 +129,9 @@ public:
     void onBarClose(long long tMs, long long c) {
         auto beyond = [&](const Zone& z) { return z.kind == EXIT ? (z.side == 1 ? c > z.hi : c < z.lo) : (z.side == 0 ? c < z.lo : c > z.hi); };
         for (std::vector<Zone>* V : { &exitZ, &ent }) for (size_t i = 0; i < V->size();) { if (beyond((*V)[i])) { ev.push_back(Event{ tMs, 'X', (*V)[i] }); V->erase(V->begin() + (long)i); } else ++i; }
+        // V12: ENT confirmed by a 3-min close back on the right side after price traded into it (rule 0), and for ES (rule 2) only when little traded there
+        for (Zone& z : ent) if (!z.confirmed && z.touched && (P.entConfirm == 0 || (P.entConfirm == 2 && z.thin))) {
+            const bool right = z.side == 0 ? c > z.hi : c < z.lo; if (right) { z.confirmed = true; ev.push_back(Event{ tMs, 'C', z }); } }
         lastClose = c;
     }
     // fillAt(side, px) / cxlAt(side, px): TopBook's cumulative filled / cancelled lots at a price
@@ -109,10 +149,26 @@ public:
             const long long ins = o.side == 0 ? B.bid : B.ask, d = o.side == 0 ? ins - o.px : o.px - ins;
             if (d < 0 || d > aggReach) continue;
             Agg& g = A[o.side][bandOf(o.px)]; g.all += o.sz;
-            if (d < P.insideSkip || o.recentMoves >= P.quoteMoves || now - o.tRest < P.minAgeMs) continue;
-            g.real += o.sz; g.ageSum += (double)o.sz * (double)(now - o.tRest); }
+            if (d < P.insideSkip || o.recentMoves >= P.quoteMoves) continue;
+            const long long age = now - o.tRest;
+            if (age < P.minAgeMs) { g.newl += o.sz; continue; }   // V12: fresh orders still under 3 min (the HG stacking read)
+            g.real += o.sz; g.ageSum += (double)o.sz * (double)age;
+            if (age <= P.freshMaxMs) { g.fresh += o.sz; g.freshAge += (double)o.sz * (double)age; }   // V12: entries = fresh orders
+            if (age >= P.oldMinMs) { g.old += o.sz; g.oldAge += (double)o.sz * (double)age; } }    // V12: exits (6E) = old orders
         // ---- EXIT: the side price is heading
-        if (ctx.dir != 0) {
+        if (ctx.dir != 0 && (P.exitRule == 1 || P.exitRule == 2)) {   // V12: the biggest (old) band in reach, one zone
+            const int s = ctx.dir > 0 ? 1 : 0; std::vector<Zone> cand; std::vector<long long> all; const Agg* best = nullptr; long long bestB = 0, bestL = 0;
+            for (const auto& kv : A[s]) { const long long b = kv.first; const Agg& g = kv.second; const long long L = P.exitRule == 2 ? g.old : g.real; if (L <= 0) continue;
+                const long long lo = b * P.band, hi = lo + P.band - 1, ins = s == 1 ? B.ask : B.bid, d = s == 1 ? lo - ins : ins - hi;
+                if (d > reach || (s == 1 ? hi < ins + P.insideSkip : lo > ins - P.insideSkip)) continue;
+                all.push_back(L); if (L > bestL) { bestL = L; bestB = b; best = &g; } }
+            if (best && all.size() >= 3) { std::sort(all.begin(), all.end()); const double med = all.size() % 2 ? (double)all[all.size() / 2] : 0.5 * (double)(all[all.size() / 2 - 1] + all[all.size() / 2]);
+                const double r = med > 0 ? (double)bestL / med : 0;
+                if (r >= 1.3) { Zone z; z.kind = EXIT; z.side = s; z.lo = bestB * P.band; z.hi = z.lo + P.band - 1; z.ratio = r; z.lots = bestL; z.test = P.exitTest;
+                    z.ageMs = P.exitRule == 2 ? (long long)(best->oldAge / (double)bestL) : (long long)(best->ageSum / (double)best->real); cand.push_back(z); } }
+            if (!ctx.news) merge(exitZ, cand, A[s], now, B, fillAt, cxlAt, 1);
+        } else if (ctx.dir != 0 && P.exitRule == 3) { for (const Zone& z : exitZ) ev.push_back(Event{ now, 'X', z }); exitZ.clear();
+        } else if (ctx.dir != 0) {
             const int s = ctx.dir > 0 ? 1 : 0; std::vector<Zone> cand;
             for (const auto& kv : A[s]) { const long long b = kv.first; const Agg& g = kv.second; if (g.real <= 0) continue;
                 const long long lo = b * P.band, hi = lo + P.band - 1, ins = s == 1 ? B.ask : B.bid, d = s == 1 ? lo - ins : ins - hi;
@@ -121,11 +177,13 @@ public:
                 Zone z; z.kind = EXIT; z.side = s; z.lo = lo; z.hi = hi; z.ratio = r; z.lots = g.real; z.ageMs = (long long)(g.ageSum / (double)g.real); cand.push_back(z); }
             std::stable_sort(cand.begin(), cand.end(), [](const Zone& a, const Zone& b) { return a.ratio > b.ratio; });
             if ((int)cand.size() > P.maxExit) cand.resize((size_t)P.maxExit);
-            merge(exitZ, cand, A[s], now, B, fillAt, cxlAt, P.maxExit);
+            for (Zone& z : cand) z.test = P.exitTest;
+            if (!ctx.news) merge(exitZ, cand, A[s], now, B, fillAt, cxlAt, P.maxExit);
         } else { for (const Zone& z : exitZ) ev.push_back(Event{ now, 'X', z }); exitZ.clear(); }
         // ---- ENT (1.1.0): three slots on the Rly / Cob's side - 1 = 38.2-61.8% back, 2 = 61.8% back to the origin (bands at a broken pivot
         // first: pullbacks tend to test a breakout bar), 3 = VWAP +- P.vwapAtr x ATR when VWAP lies inside the pullback; the best zone per slot
-        if (ctx.active && ctx.dir != 0 && ctx.ext != ctx.org) {
+        if (ctx.active && ctx.dir != 0 && ctx.ext != ctx.org && P.entRule != 0) { entV12(now, B, A, atr, fillAt, cxlAt);
+        } else if (ctx.active && ctx.dir != 0 && ctx.ext != ctx.org) {
             const int s = ctx.dir > 0 ? 0 : 1; const double span = (double)(ctx.ext - ctx.org);
             auto at = [&](double f) { return (long long)std::llround((double)ctx.ext - f * span); };
             struct Slot { int id; long long lo, hi; };
@@ -160,7 +218,7 @@ public:
                     return a.ratio > b.ratio; });
                 for (const Zone& z : sc) { bool dup = false; for (const Zone& q : cand) if (q.lo == z.lo) dup = true; if (!dup) { cand.push_back(z); break; } } }
             if ((int)cand.size() > P.maxEnt) cand.resize((size_t)P.maxEnt);
-            merge(ent, cand, A[s], now, B, fillAt, cxlAt, P.maxEnt);
+            if (!ctx.news) merge(ent, cand, A[s], now, B, fillAt, cxlAt, P.maxEnt);
         } else if (!ent.empty()) { for (const Zone& z : ent) ev.push_back(Event{ now, 'X', z }); ent.clear(); }
     }
     bool due(long long now) const { return lastStep < 0 || now - lastStep >= P.stepMs || now < lastStep; }
@@ -170,10 +228,45 @@ public:
     long long steps = 0;
     const Ctx& context() const { return ctx; }
 private:
-    struct Agg { long long real = 0, all = 0; double ageSum = 0; };
+    struct Agg { long long real = 0, all = 0, fresh = 0, old = 0, newl = 0; double ageSum = 0, freshAge = 0, oldAge = 0; };
     struct IceT { bool init = false; long long fill0 = 0, maxShown = 0, firstFillMs = -1, lastSold = 0, seen = -1; };
     Ctx ctx; std::vector<Zone> exitZ, ent; std::map<long long, IceT> iceTrack; std::vector<Event> ev; long long lastStep = -1, lastClose = 0;
     long long bandOf(long long px) const { return px >= 0 ? px / P.band : -((-px + P.band - 1) / P.band); }
+    // V12 ENT: shown once the pullback reached P.entDepth; rule 1 = the biggest band of fresh orders between the depth line and the origin (one zone),
+    // rule 2 = iceberg only (sold >= P.iceX x the most shown while holding), rule 3 = none. No new ones in a release window or after the cutoff.
+    template <class FillFn, class CxlFn> void entV12(long long now, const Book& B, std::map<long long, Agg>* A, double atr, FillFn fillAt, CxlFn cxlAt) {
+        (void)atr; const int s = ctx.dir > 0 ? 0 : 1; const double span = (double)(ctx.ext - ctx.org);
+        if (P.entRule == 3) { for (const Zone& z : ent) ev.push_back(Event{ now, 'X', z }); ent.clear(); return; }
+        const long long ins = s == 0 ? B.bid : B.ask; const double retr = (double)(ctx.ext - ins) / span;   // 0 at the extreme, 1 at the origin
+        const bool gateOk = retr >= P.entDepth - 1e-9 && !ctx.news && !(P.entCutoffMin > 0 && ctx.ctMin >= P.entCutoffMin);
+        const double f0 = P.entDepth > 0 ? P.entDepth : 0.15;
+        const long long aPx = (long long)std::llround((double)ctx.ext - f0 * span), lo = std::min(aPx, ctx.org) - P.band, hi = std::max(aPx, ctx.org) + P.band;
+        std::vector<Zone> cand;
+        if (gateOk) {
+            std::vector<long long> all; long long bestB = 0, bestL = 0; const Agg* best = nullptr; std::vector<Zone> iceC;
+            for (long long b = bandOf(lo); b <= bandOf(hi); ++b) { auto it = A[s].find(b); const Agg g = it == A[s].end() ? Agg() : it->second;
+                const long long blo = b * P.band, bhi = blo + P.band - 1;
+                if (P.entRule == 2 || P.iceOn) {   // iceberg (NG only; GC / HG too since 12-01: their best shorts were icebergs, 2 / 3 each over 20 days)
+                    IceT& t = iceTrack[b]; long long fills = 0; for (long long px = blo; px <= bhi; ++px) fills += fillAt(s, px);
+                    if (t.seen != steps) { t.seen = steps; if (!t.init) { t.init = true; t.fill0 = fills; } t.maxShown = std::max(t.maxShown, g.all);
+                        const long long sold0 = fills - t.fill0; if (sold0 > t.lastSold && t.firstFillMs < 0) t.firstFillMs = now; t.lastSold = sold0; }
+                    const long long sold = fills - t.fill0; const bool holding = lastClose == 0 || (s == 0 ? lastClose >= blo : lastClose <= bhi);
+                    if (holding && t.maxShown > 0 && sold >= (long long)std::ceil(P.iceX * (double)t.maxShown) && sold >= P.iceMinLots) {
+                        Zone z; z.kind = ENT; z.side = s; z.lo = blo; z.hi = bhi; z.ice = true; z.ratio = (double)sold / (double)t.maxShown; z.absorbMs = t.firstFillMs >= 0 ? now - t.firstFillMs : 0; z.lots = sold; z.test = P.entTest;
+                        z.slot = slotOf(blo, bhi, span); z.test = P.entRule == 2 ? P.entTest : false; iceC.push_back(z); }
+                    if (P.entRule == 2) continue; }
+                if (g.fresh <= 0) continue;
+                all.push_back(g.fresh); if (g.fresh > bestL) { bestL = g.fresh; bestB = b; best = &it->second; } }
+            if (P.entRule == 1 && best && all.size() >= 3) { std::sort(all.begin(), all.end());
+                const double med = all.size() % 2 ? (double)all[all.size() / 2] : 0.5 * (double)(all[all.size() / 2 - 1] + all[all.size() / 2]); const double r = med > 0 ? (double)bestL / med : 0;
+                if (r >= 1.3) { Zone z; z.kind = ENT; z.side = s; z.lo = bestB * P.band; z.hi = z.lo + P.band - 1; z.ratio = r; z.lots = bestL; z.ageMs = (long long)(best->freshAge / (double)bestL);
+                    z.test = P.entTest; z.slot = slotOf(z.lo, z.hi, span); cand.push_back(z); } }
+            if (!iceC.empty()) { std::stable_sort(iceC.begin(), iceC.end(), [](const Zone& a, const Zone& b) { return a.ratio > b.ratio; }); cand.assign(1, iceC[0]); }   // an iceberg beats size
+            if (!cand.empty() && cand[0].ice) for (size_t i = 0; i < ent.size();) { if (!ent[i].ice) { ev.push_back(Event{ now, 'X', ent[i] }); ent.erase(ent.begin() + (long)i); } else ++i; }   // an iceberg replaces a size box at once
+            merge(ent, cand, A[s], now, B, fillAt, cxlAt, 1);
+        } else if (!ent.empty()) { std::vector<Zone> none; merge(ent, none, A[s], now, B, fillAt, cxlAt, 1); }   // shown ones age out as before
+    }
+    int slotOf(long long lo, long long hi, double span) const { const double m = 0.5 * (double)(lo + hi), r = ((double)ctx.ext - m) / span; return r >= 0.618 ? 2 : r >= 0.382 ? 1 : 0; }
     // the band's real lots against the median of the P.behind bands behind it (dir +1 = higher prices behind an offer band, -1 = lower)
     double ratioBehind(const std::map<long long, Agg>& M, long long b, int dir) const {
         auto it = M.find(b); if (it == M.end() || it->second.real <= 0) return 0;
@@ -185,7 +278,7 @@ private:
         return med > 0 ? (double)it->second.real / med : 0; }
     // keep shown zones steady: a zone already shown stays (updated) while it still qualifies; one that stops qualifying waits P.removeMs;
     // pulled (half its lots cancelled while price was within P.approach ticks) waits the same; new zones fill free slots
-    template <class FillFn, class CxlFn> void merge(std::vector<Zone>& cur, const std::vector<Zone>& cand, const std::map<long long, Agg>&, long long now, const Book& B, FillFn fillAt, CxlFn cxlAt, int maxN) {
+    template <class FillFn, class CxlFn> void merge(std::vector<Zone>& cur, const std::vector<Zone>& cand, const std::map<long long, Agg>& M, long long now, const Book& B, FillFn fillAt, CxlFn cxlAt, int maxN) {
         std::vector<Zone> out;
         for (Zone z : cur) {
             const Zone* c = nullptr; for (const Zone& q : cand) if (q.lo == z.lo && q.side == z.side) c = &q;
@@ -193,9 +286,15 @@ private:
             long long fl = 0, cx = 0; for (long long px = z.lo; px <= z.hi; ++px) { fl += fillAt(z.side, px); cx += cxlAt(z.side, px); }
             if (!z.touched && d <= 0) { z.touched = true; z.lotsTouch = z.lots; z.fillTouch = fl; }
             if (z.kind == EXIT && z.touched && !z.held && z.lotsTouch > 0 && fl - z.fillTouch >= z.lotsTouch) { z.held = true; ev.push_back(Event{ now, 'H', z }); }
+            if (z.kind == ENT && z.touched && !z.confirmed && !z.ice) {   // V12: the market's read at the turn
+                const long long traded = fl - z.fillTouch, half = std::max<long long>(1, z.lotsTouch / 2);
+                if (P.entConfirm == 1 && traded >= half) { z.confirmed = true; ev.push_back(Event{ now, 'C', z }); }   // CL: real trading, the defenders got filled
+                if (P.entConfirm == 2 && traded > half) z.thin = false;                                                // ES: heavy selling there = no
+                if (P.entConfirm == 4) { long long nw = 0; for (long long b = bandOf(z.lo) - 1; b <= bandOf(z.lo) + 1; ++b) { auto j = M.find(b); if (j != M.end()) nw += j->second.newl; }
+                    if (nw >= std::max<long long>(1, z.lots)) { z.confirmed = true; ev.push_back(Event{ now, 'C', z }); } } }   // HG: fresh orders stacking
             bool pulled = false; if (d <= P.approach && d > 0) { if (z.cxlNear == 0) z.cxlNear = cx; else if (z.lots > 0 && cx - z.cxlNear >= z.lots / 2) pulled = true; } else z.cxlNear = 0;
-            if (c && !pulled) { const bool wasIce = z.ice; z.ratio = c->ratio; z.lots = c->lots; z.ageMs = c->ageMs; z.ice = c->ice; z.absorbMs = c->absorbMs; z.slot = c->slot; z.weakSince = -1; if (z.ice && !wasIce) ev.push_back(Event{ now, 'I', z }); out.push_back(z); continue; }
-            if (z.ice && !pulled) { out.push_back(z); continue; }   // an ice zone stays until a close below / the pullback ends
+            if (c && !pulled) { const bool wasIce = z.ice; z.ratio = c->ratio; z.lots = c->lots; z.ageMs = c->ageMs; z.ice = c->ice || z.ice; z.absorbMs = c->absorbMs; z.slot = c->slot; z.test = c->test; z.weakSince = -1; if (z.ice && !wasIce) ev.push_back(Event{ now, 'I', z }); out.push_back(z); continue; }
+            if ((z.ice || z.confirmed) && !pulled) { out.push_back(z); continue; }   // an ice / confirmed zone stays until a close beyond it / the pullback ends
             if (z.weakSince < 0) z.weakSince = now;
             if (now - z.weakSince < P.removeMs) { out.push_back(z); continue; }
             ev.push_back(Event{ now, 'X', z }); }
@@ -206,10 +305,11 @@ private:
     }
 };
 // the record line for the nightly: Z|ct_s|what|kind|side|lo|hi|ratio|age_s|held|ice|absorb_s|lots|ctx_dir|ctx_org|ctx_ext|slot (1.1.0: 0 EXIT, 1-3 ENT)
-inline std::string recLine(long long ctS, const Event& e, const Ctx& c, double tick, int (*dec)(double)) {
+// V12: + |confirmed|test|rule (ENT: the market's entRule; EXIT: its exitRule)
+inline std::string recLine(long long ctS, const Event& e, const Ctx& c, double tick, int (*dec)(double), int rule = -1) {
     (void)dec; char b[300];
-    std::snprintf(b, sizeof b, "Z|%lld|%c|%s|%d|%.8g|%.8g|%.2f|%lld|%d|%d|%lld|%lld|%d|%.8g|%.8g|%d", ctS, e.what, e.z.kind == EXIT ? "EXIT" : "ENT", e.z.side == 0 ? 1 : -1,
-                  (double)e.z.lo * tick, (double)(e.z.hi + 1) * tick, e.z.ratio, e.z.ageMs / 1000, e.z.held ? 1 : 0, e.z.ice ? 1 : 0, e.z.absorbMs / 1000, e.z.lots, c.dir, (double)c.org * tick, (double)c.ext * tick, e.z.slot);
+    std::snprintf(b, sizeof b, "Z|%lld|%c|%s|%d|%.8g|%.8g|%.2f|%lld|%d|%d|%lld|%lld|%d|%.8g|%.8g|%d|%d|%d|%d", ctS, e.what, e.z.kind == EXIT ? "EXIT" : "ENT", e.z.side == 0 ? 1 : -1,
+                  (double)e.z.lo * tick, (double)(e.z.hi + 1) * tick, e.z.ratio, e.z.ageMs / 1000, e.z.held ? 1 : 0, e.z.ice ? 1 : 0, e.z.absorbMs / 1000, e.z.lots, c.dir, (double)c.org * tick, (double)c.ext * tick, e.z.slot, e.z.confirmed ? 1 : 0, e.z.test ? 1 : 0, rule);
     return b;
 }
 } // namespace lqz
