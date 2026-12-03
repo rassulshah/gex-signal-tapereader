@@ -167,7 +167,8 @@ static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.76.0";   // (2.76.0, Rassul 2026-12-02 21:21 CT "i think this is good .. build .. you can further test and refine as part of the nightly process"; Mon / Tue check claude.ai/artifact/AfPrf6Z5qKzi7tvNaYG1H4) LiqZoneLogic 1.3.0: EXIT = the NEAREST band >= 1.3x (6E old orders; GC / NG nearest 2x), the biggest band recorded as a shadow S line for the nightly; record + pick
+static const char* DP_VERSION = "2.77.0";   // (2.77.0, Rassul 2026-12-02 23:33 CT "build" on claude.ai/artifact/Df85Jd7SiYaWnZ2EXS9eDj; "i dont want bands"; "i dont want too much computation power used for the profile"; 23:35 "do you remember the compact approach") LiqZoneLogic 1.4.0: ONE PRICE each, the same compact 2-line badge in the Liq strip - S1 (biggest price 38-62% back) / S2 (62% back to the origin), EXIT = the nearest 2x price read once when the pullback is confirmed (6E: the retest of the Rly extreme); the order book is copied only when a read is due (pullback start / confirm / a closed candle), not every 5 s
+// was static const char* DP_VERSION = "2.76.0";   // (2.76.0, Rassul 2026-12-02 21:21 CT "i think this is good .. build .. you can further test and refine as part of the nightly process"; Mon / Tue check claude.ai/artifact/AfPrf6Z5qKzi7tvNaYG1H4) LiqZoneLogic 1.3.0: EXIT = the NEAREST band >= 1.3x (6E old orders; GC / NG nearest 2x), the biggest band recorded as a shadow S line for the nightly; record + pick
 // was static const char* DP_VERSION = "2.75.0";   // (2.75.0, Rassul 2026-12-02 20:57 CT "ok.. build . review and refine in the process. see if the time the liquididty is there makes it a ggod level for entry and/or exit also"; 20-day review claude.ai/artifact/5SEveCd7XHTHo4A6FmdKz1, mockup claude.ai/artifact/RymonSxGEWLfmHZPdFc4uB) LiqZoneLogic 1.2.0: per-market zones - ENT = the biggest band of FRESH orders (3-60 min) once the pullback reached the market's depth (ES 62%, GC / HG / NG 38%, CL any), none in a release window (NewsWindow.h) or after 10:45 (GC / 6E), solid when the market's read confirms (CL fills, ES ran out + close, HG stacking, GC close, NG iceberg), "?" until proven; EXIT = biggest band (ES / HG / CL?), biggest OLD band (6E?), 2x (GC / NG); record + confirmed / test / rule
 // was static const char* DP_VERSION = "2.74.0";   // (2.74.0, Rassul 2026-12-02 18:13-18:36 CT "look for at least 2 entry spots ... and one more that could potentially be around vwap", "ok build") LiqZoneLogic 1.1.0: ENT in 3 slots (38-62% / 62% to the origin, broken pivots first / VWAP), best zone each, no slot drawn; record carries the slot
 // was static const char* DP_VERSION = "2.73.0";   // (2.73.0, Rassul 2026-12-02 15:25-15:45 CT "i want to identify possible liquidity levels to exit", "the other thing is for entries especially after a rally", "add the time of how long the order was there", "make it more compact", "build"; mockup claude.ai/artifact/QGSGyGdSJUEat8kwTwpUQR) the Liq strip left of the Key Levels column: at most 2 EXIT zones on the side price is heading and 2 ENT zones in the Rly / Cob pullback area (LiqZoneLogic.h), 2 lines each (EXIT 2.4x / 5h, held 5h; ENT 3.7x / ice 2m), recorded for the nightly (DealerProfile\\<MKT>-<spb>-liqzone-<session>.csv)
@@ -2962,12 +2963,14 @@ void DealerProfile::liqZoneStep(ColsState& cs, lpf::Feed& F, const std::string& 
         if (!cs.sym.empty() && bb::bbGet(bb::key("LRA_PBA_", cs.sym, cs.spb, cs.chart), val) && val.size() < 400) {
             const size_t bar = val.find('|'); long long st = -1;
             if (bar != std::string::npos && bb::num(val.substr(0, bar), st) && nowF >= st && nowF - st <= bb::FRESH_MS) {
-                const std::vector<std::string> f = bb::split(val.substr(bar + 1), ',', 6); long long d = 0, tt = 0, a = 0;
-                if ((f.size() == 5 || f.size() == 6) && bb::num(f[0], d) && (d == 1 || d == -1) && bb::num(f[3], tt) && bb::num(f[4], a)) {
+                const std::vector<std::string> f = bb::split(val.substr(bar + 1), ',', 8); long long d = 0, tt = 0, a = 0;   // (2.77.0) 8 fields: + pullback extreme, confirmed
+                if ((f.size() == 5 || f.size() == 6 || f.size() == 8) && bb::num(f[0], d) && (d == 1 || d == -1) && bb::num(f[3], tt) && bb::num(f[4], a)) {
                     char* e1 = nullptr; char* e2 = nullptr; const double org = std::strtod(f[1].c_str(), &e1), ext = std::strtod(f[2].c_str(), &e2);
                     if (e1 && *e1 == 0 && e2 && *e2 == 0 && dpFinite(org) && dpFinite(ext) && org > 0 && ext > 0) {
                         c.dir = (int)d; c.org = (long long)std::llround(org / tick); c.ext = (long long)std::llround(ext / tick); c.id = tt; c.active = a == 1; cs.lqzCtxMs = nowF;
-                        if (f.size() == 6) { const std::vector<std::string> bo = bb::split(f[5], ';', 3);   // (2.74.0) the broken pivots (ENT slot 2)
+                        if (f.size() == 8) { char* e4 = nullptr; const double pe = std::strtod(f[6].c_str(), &e4); long long pc = 0;   // (2.77.0) the pullback's extreme + confirmed (lsSweepCobZig 1.25.0)
+                            if (e4 && e4 != f[6].c_str() && *e4 == 0 && dpFinite(pe) && pe > 0 && bb::num(f[7], pc)) { c.pext = (long long)std::llround(pe / tick); c.pconf = pc == 1; } }
+                        if (f.size() >= 6) { const std::vector<std::string> bo = bb::split(f[5], ';', 3);   // (2.74.0) the broken pivots (ENT slot 2)
                             for (const std::string& x : bo) { char* e3 = nullptr; const double v = std::strtod(x.c_str(), &e3); if (e3 && e3 != x.c_str() && *e3 == 0 && dpFinite(v) && v > 0) c.bo.push_back((long long)std::llround(v / tick)); } }
                         cs.lqzCtxText = std::string(d > 0 ? "Rly/Cob up " : "Rly/Cob down ") + f[1] + " -> " + f[2] + (c.active ? " pullback" : ""); } } } }
         if (dpFinite(cs.vwapPx) && cs.vwapPx > 0) c.vwap = (long long)std::llround(cs.vwapPx / tick);   // (2.74.0) ENT slot 3 = the session VWAP the Limit Profile already draws
@@ -2978,8 +2981,9 @@ void DealerProfile::liqZoneStep(ColsState& cs, lpf::Feed& F, const std::string& 
             if (t > cs.lqzLastBar && dpFinite(c) && c > 0) { cs.lqzLastBar = t; cs.lqz.onBarClose(nowF, (long long)std::llround(c / tick)); } } }
     if (!cs.lqz.due(nowF)) return;
     const tbk::Engine& E = F.tb; lqz::Book B; B.bid = E.inside(0); B.ask = E.inside(1); B.atr = E.atr(); B.last = E.last();
-    B.orders.reserve(E.orders());
-    E.eachOrder(nowF, [&B](const tbk::Engine::OrdView& o) { B.orders.push_back(lqz::Ord{ o.side, o.px, o.sz, o.tRest, o.recentMoves }); });
+    if (cs.lqz.needsBook()) {   // (2.77.0) the book is copied only when a one-price read is due (pullback start / confirm / a closed 3-min candle)
+        B.orders.reserve(E.orders());
+        E.eachOrder(nowF, [&B](const tbk::Engine::OrdView& o) { B.orders.push_back(lqz::Ord{ o.side, o.px, o.sz, o.tRest, o.recentMoves }); }); }
     cs.lqz.step(nowF, B, [&E](int sd, long long px) { return E.fillAt(sd, px); }, [&E](int sd, long long px) { return E.cxlAt(sd, px); });
     const std::vector<lqz::Event> ev = cs.lqz.takeEvents(); if (ev.empty()) return;
     const long long ctS = ctNowSec(); if (ctS <= 0) return;
@@ -3237,6 +3241,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.76.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.77.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }

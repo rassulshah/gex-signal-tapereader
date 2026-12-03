@@ -365,6 +365,10 @@ int SWC_CLASS::draw(void) {
                 char t[160]; std::snprintf(t, sizeof t, "%d,%.10g,%.10g,%lld,%d,", w.dir > 0 ? 1 : -1, w.origin, ext, (long long)S->raw[(size_t)w.e], act ? 1 : 0); pa += t;
                 const std::vector<double> bo = swc::brokenPivots(D, k, 3);   // (1.22.0) the 6th field: the broken pivots "a;b;c" (ENT slot 2)
                 for (size_t q = 0; q < bo.size(); ++q) { char u[40]; std::snprintf(u, sizeof u, "%s%.10g", q ? ";" : "", bo[q]); pa += u; }
+                {   // (1.25.0, lsLimitProfile 2.77.0 the EXIT read) fields 7-8: the pullback's extreme and 1 once it is confirmed (the next wave has started)
+                    double pe = 0; int pc = 0;
+                    if (k + 1 < D.W.size()) { const swc::Wave& p = D.W[k + 1]; if (p.dir == -w.dir && p.e >= 0 && p.e < (int)D.B.size()) { pe = p.dir < 0 ? D.B[(size_t)p.e].l : D.B[(size_t)p.e].h; pc = k + 2 < D.W.size() ? 1 : 0; } }
+                    char u[64]; std::snprintf(u, sizeof u, ",%.10g,%d", pe, pc); pa += u; }
                 break; }
             bb::bbSet(bb::key("LRA_PBA_", bsym, getSecondsPerBar(), bchart), pa); } catch (...) {}
 #else
@@ -406,12 +410,12 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // on the price chart
-    p->setDescription("LRA Sweep Cob ZigZag v1.24.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.24.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob ZigZag v1.25.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
+    p->setVersion("1.25.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
-    p->setDescription("LRA Sweep Cob v1.24.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.24.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob v1.25.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
+    p->setVersion("1.25.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
