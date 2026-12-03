@@ -37,7 +37,7 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.26.0";   // 1.26.0 (2026-12-02 23:53 CT, Rassul "this breakout doesnt break a pivot 1 2 or three so it shouldnt be a breakout. the one before it is the breakout"): B badges / broken pivots only for pivots 1-3 back (PIV_BACK, was 12 waves back); 23:56 CT "I think cap it at 1 bo": one B per Rly (B_MAX)
+static const char* const VERSION = "1.26.0";   // 1.26.0 (2026-12-02 23:53 CT, Rassul "this breakout doesnt break a pivot 1 2 or three so it shouldnt be a breakout. the one before it is the breakout"): B badges / broken pivots only for pivots 1-3 back (PIV_BACK, was 12 waves back); 23:56 CT "I think cap it at 1 bo": one B per Rly (B_MAX); 23:58 CT "this blue line makes no sense": the test line starts at the candle that broke the pivot (was at the pivot)
 // was VERSION = "1.25.0";   // 1.25.0 (2026-12-02 23:33 CT, Rassul "build", lsLimitProfile 2.77.0): host only - LRA_PBA_ gets the pullback's extreme and whether it is confirmed (the Limit Profile reads its EXIT once then)
 // was VERSION = "1.24.0";   // 1.24.0 (2026-12-02 23:28 CT, Rassul "another rule once you see a Rly that is bullish, dont look for bearish pb and rev, instead look for bullish pb and rev, and vice versa"): a Rly ends the Pb look of an earlier opposite Rly / Cob (markPb), and a Rev is not marked once an opposite Rly started after its pullback pivot (markRev)
 // was VERSION = "1.23.0";   // 1.23.0 (2026-12-02 23:19-23:20 CT, Rassul "remove the space on the left of the badges of B, Pb and Rev badges", "same with Rly and any other badge"): every badge text (Cob / Lvp / Pb / Rly / Rev / B + thrust) is centred in its box (drawn centred over the whole box, not left-aligned from +3 px) and the box is BADGE_PAD (4 px) wider than its text, was 6; 23:21 CT "make the strength line for the B badge smaller font than the B": the B badge's Thrust line in a smaller font (8 pt); 23:22 CT "for the Cob badge, put the level below the cob": "Cob" with its level on a small 2nd line (was "Cob S1" on one line); 23:23 CT "shorten the Rev to just R": the Rev badge reads R
@@ -560,8 +560,10 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                 const Bar& b = E.B[(size_t)i];
                 if (up ? b.l < org : b.h > org) { end = i; break; }
                 if (up ? b.l <= lvl : b.h >= lvl) { end = i; tested = true; break; } }
-            if (end >= v.first && q.e <= v.last) {
-                Prim ln; ln.k = 2; ln.thin = true; ln.col = C_RLY; ln.x0 = (int)std::lround(v.X(std::max(q.e, v.first - 1))); ln.x1 = (int)std::lround(v.X(std::min(end, v.last + 1)));
+            int bk = -1; for (int i = std::max(r.s + 1, 0); i <= r.e && i < n; ++i) if (up ? E.B[(size_t)i].h > lvl : E.B[(size_t)i].l < lvl) { bk = i; break; }   // (1.26.0) the candle that broke the pivot
+            if (bk < 0) bk = q.e;
+            if (end >= v.first && bk <= v.last) {   // (1.26.0, Rassul 23:58 CT "this blue line makes no sense") the line starts at the break candle, not at the old pivot (it ran through the candles in between)
+                Prim ln; ln.k = 2; ln.thin = true; ln.col = C_RLY; ln.x0 = (int)std::lround(v.X(std::max(bk, v.first - 1))); ln.x1 = (int)std::lround(v.X(std::min(end, v.last + 1)));
                 ln.y0 = ln.y1 = (int)std::lround(v.Y(lvl)); if (ln.y0 >= v.t && ln.y0 <= v.b && ln.x1 > ln.x0) P.push_back(ln);
                 if (tested && end >= v.first && end <= v.last) { Prim d; d.k = 0; d.col = C_RLY; const int xc = (int)std::lround(v.X(end));
                     d.x0 = xc - 3; d.x1 = xc + 3; d.y0 = ln.y0 - 3; d.y1 = ln.y0 + 3; P.push_back(d); } }
