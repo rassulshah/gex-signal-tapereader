@@ -166,7 +166,8 @@ static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.73.0";   // (2.73.0, Rassul 2026-12-02 15:25-15:45 CT "i want to identify possible liquidity levels to exit", "the other thing is for entries especially after a rally", "add the time of how long the order was there", "make it more compact", "build"; mockup claude.ai/artifact/QGSGyGdSJUEat8kwTwpUQR) the Liq strip left of the Key Levels column: at most 2 EXIT zones on the side price is heading and 2 ENT zones in the Rly / Cob pullback area (LiqZoneLogic.h), 2 lines each (EXIT 2.4x / 5h, held 5h; ENT 3.7x / ice 2m), recorded for the nightly (DealerProfile\\<MKT>-<spb>-liqzone-<session>.csv)
+static const char* DP_VERSION = "2.74.0";   // (2.74.0, Rassul 2026-12-02 18:13-18:36 CT "look for at least 2 entry spots ... and one more that could potentially be around vwap", "ok build") LiqZoneLogic 1.1.0: ENT in 3 slots (38-62% / 62% to the origin, broken pivots first / VWAP), best zone each, no slot drawn; record carries the slot
+// was static const char* DP_VERSION = "2.73.0";   // (2.73.0, Rassul 2026-12-02 15:25-15:45 CT "i want to identify possible liquidity levels to exit", "the other thing is for entries especially after a rally", "add the time of how long the order was there", "make it more compact", "build"; mockup claude.ai/artifact/QGSGyGdSJUEat8kwTwpUQR) the Liq strip left of the Key Levels column: at most 2 EXIT zones on the side price is heading and 2 ENT zones in the Rly / Cob pullback area (LiqZoneLogic.h), 2 lines each (EXIT 2.4x / 5h, held 5h; ENT 3.7x / ice 2m), recorded for the nightly (DealerProfile\\<MKT>-<spb>-liqzone-<session>.csv)
 // was static const char* DP_VERSION = "2.72.0";   // (2.72.0, Rassul 2026-11-27 10:41 CT "also draw the line for asia high and low") AsiaHI / AsiaLO are full key levels again: their line across the chart (2 px key line) and an unfaded badge; Open / DPoc / VAH / VAL stay faint (no line)
 // was static const char* DP_VERSION = "2.71.1";   // (2.71.1, Rassul 2026-11-26 17:19-17:21 CT "yes": AsiaHI / AsiaLO from the Asia session 6:00 PM - 2:00 AM CT, KeyLevelsLogic asiaWindow; was 1:00 AM)
 // was static const char* DP_VERSION = "2.71.0";   // (2.71.0, Rassul 2026-11-25 "hide the limit side on the right and keep the levels on the left displayed", 2026-11-26 01:42 CT "did you implement ... hiding the right side of the liquidity profile"): DP_LIQ_COL = false - the LIQUIDITY column (the king / liquidity rows, its header) is not drawn and the published Levels width is the Key Levels column alone (170 px); the header "LP v2.71.0" moves to the top of the Key Levels column; the book is still read, the king still decided and its facts / records / files still written (only the drawing is muted, MuteGuard), the level lines and their liquidity marks on the price chart unchanged
@@ -2084,7 +2085,8 @@ void DealerProfile::flushLines(const Settings& S)
                 int y0 = std::min((int)a.v, (int)b.v), y1 = std::max((int)a.v, (int)b.v); const int need = 2 * zh + 2;
                 if (y1 - y0 < need) { const int m = (y0 + y1) / 2; y0 = m - need / 2; y1 = y0 + need; }
                 if (y0 < (int)pane.top || y1 > (int)pane.bottom) continue;
-                bool clash = false; for (const auto& u : used) if (y0 < u.second && u.first < y1) clash = true; if (clash) continue;
+                bool clash = false; for (const auto& u : used) { if (y0 < u.second && u.first < y1) clash = true; }
+                if (clash) continue;
                 used.push_back(std::make_pair(y0, y1));
                 const bool bidSide = z.side == 0, solid = z.held || z.ice;   // bids green (buyers), offers red (sellers); proven = solid
                 const COLOR fill = bidSide ? (solid ? (COLOR)0x0022C55E : (COLOR)0x0014532D) : (solid ? (COLOR)0x00EF4444 : (COLOR)0x007F1D1D);
@@ -2957,12 +2959,15 @@ void DealerProfile::liqZoneStep(ColsState& cs, lpf::Feed& F, const std::string& 
         if (!cs.sym.empty() && bb::bbGet(bb::key("LRA_PBA_", cs.sym, cs.spb, cs.chart), val) && val.size() < 400) {
             const size_t bar = val.find('|'); long long st = -1;
             if (bar != std::string::npos && bb::num(val.substr(0, bar), st) && nowF >= st && nowF - st <= bb::FRESH_MS) {
-                const std::vector<std::string> f = bb::split(val.substr(bar + 1), ',', 5); long long d = 0, tt = 0, a = 0;
-                if (f.size() == 5 && bb::num(f[0], d) && (d == 1 || d == -1) && bb::num(f[3], tt) && bb::num(f[4], a)) {
+                const std::vector<std::string> f = bb::split(val.substr(bar + 1), ',', 6); long long d = 0, tt = 0, a = 0;
+                if ((f.size() == 5 || f.size() == 6) && bb::num(f[0], d) && (d == 1 || d == -1) && bb::num(f[3], tt) && bb::num(f[4], a)) {
                     char* e1 = nullptr; char* e2 = nullptr; const double org = std::strtod(f[1].c_str(), &e1), ext = std::strtod(f[2].c_str(), &e2);
                     if (e1 && *e1 == 0 && e2 && *e2 == 0 && dpFinite(org) && dpFinite(ext) && org > 0 && ext > 0) {
                         c.dir = (int)d; c.org = (long long)std::llround(org / tick); c.ext = (long long)std::llround(ext / tick); c.id = tt; c.active = a == 1; cs.lqzCtxMs = nowF;
+                        if (f.size() == 6) { const std::vector<std::string> bo = bb::split(f[5], ';', 3);   // (2.74.0) the broken pivots (ENT slot 2)
+                            for (const std::string& x : bo) { char* e3 = nullptr; const double v = std::strtod(x.c_str(), &e3); if (e3 && e3 != x.c_str() && *e3 == 0 && dpFinite(v) && v > 0) c.bo.push_back((long long)std::llround(v / tick)); } }
                         cs.lqzCtxText = std::string(d > 0 ? "Rly/Cob up " : "Rly/Cob down ") + f[1] + " -> " + f[2] + (c.active ? " pullback" : ""); } } } }
+        if (dpFinite(cs.vwapPx) && cs.vwapPx > 0) c.vwap = (long long)std::llround(cs.vwapPx / tick);   // (2.74.0) ENT slot 3 = the session VWAP the Limit Profile already draws
         cs.lqz.setContext(c); }
     {   RTARRAY bc(barClose); RTARRAYI bt(barDateTime); const long n = std::min<long>(nb, std::min<long>((long)bt.count, (long)bc.count)); const int k = (int)n - 2;
         if (k >= 0) { const long long t = (long long)bt[k]; const double c = (double)bc[k];
@@ -3228,6 +3233,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.73.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.74.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }

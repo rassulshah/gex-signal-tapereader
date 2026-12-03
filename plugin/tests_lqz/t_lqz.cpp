@@ -44,6 +44,25 @@ int main() {
         C(iz && iz->line2().substr(0, 4) == "ice ", "ice line 2 = ice + absorbing time");
         E.onBarClose(t + 9000, 1020); bool still = false; for (auto& z : E.shown()) if (z.kind == lqz::ENT) still = true; C(!still, "a 3-min close below the ENT zone: gone");
         lqz::Ctx c2 = c; c2.active = false; E.setContext(c2); for (auto& z : E.shown()) if (z.kind == lqz::ENT) still = true; C(!still, "pullback over: no ENT"); }
+    {   // (1.1.0) three slots: Rly 900 -> 1100 (bull); slot 1 = 976.4..1023.6 (38-62% back), slot 2 = 900..976.4, slot 3 = VWAP 940 +- 3
+        lqz::Engine E; lqz::Ctx c; c.dir = 1; c.org = 900; c.ext = 1100; c.id = 9; c.active = true; c.bo = { 955 }; c.vwap = 940; E.setContext(c);
+        auto bk = [&](long long now) { lqz::Book B; B.bid = 1070; B.ask = 1071; B.atr = 12; B.last = 1070;
+            for (long long b = 100; b < 134; ++b) { long long lots = 40;
+                if (b == 126) lots = 100;            // slot 1: 2.5x (band 126 = 1008..1015)
+                if (b == 114) lots = 90;             // slot 2: 2.25x, NOT at the breakout (912..919)
+                if (b == 119) lots = 85;             // slot 2: 2.1x, at the breakout 955 (band 119 = 952..959)
+                if (b == 117) lots = 110;            // slot 3: 2.75x (band 117 = 936..943, VWAP 940)
+                B.orders.push_back({ 0, b * 8 + 2, lots, now - 10 * MIN, 0 }); }
+            for (long long b = 135; b < 150; ++b) B.orders.push_back({ 1, b * 8 + 2, 40, now - 10 * MIN, 0 });
+            return B; };
+        Fills G; auto ga = [&](int sd, long long px) { return G.fillAt(sd, px); }; auto gc = [&](int sd, long long px) { return G.cxlAt(sd, px); };
+        long long t = 30 * MIN; E.step(t, bk(t), ga, gc); std::map<int, long long> bySlot; int n = 0;
+        for (auto& z : E.shown()) if (z.kind == lqz::ENT) { bySlot[z.slot] = z.lo; ++n; }
+        C(n == 3 && bySlot[1] == 1008 && bySlot[3] == 936, "three slots, one zone each: 38-62% (2.5x) and VWAP (2.75x)");
+        C(bySlot[2] == 952, "slot 2: the band at the broken pivot (2.1x) is picked before a bigger one away from it (2.25x)");
+        lqz::Ctx c2 = c; c2.vwap = 1200; c2.id = 10; E.setContext(c2); E.step(t + 6000, bk(t + 6000), ga, gc); bool v3 = false;
+        for (auto& z : E.shown()) { if (z.kind == lqz::ENT && z.slot == 3) v3 = true; }
+        C(!v3, "VWAP outside the pullback: no slot 3"); }
     {   lqz::Params p; std::string f = "# x\nBAND,10\nRATIO,2.5\nMIN_AGE_S,60\nICE,4\nJUNK,3\n"; const int n = lqz::parseParams(f, p);
         C(n == 3 && p.band == 10 && p.ratioX == 2.5 && p.minAgeMs == 180000 && p.iceX == 4, "params file: values taken, 60 s rest refused (3-min floor)"); }
     std::printf("t_lqz: %d passed, %d failed\n", passes, fails); return fails ? 1 : 0;

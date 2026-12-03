@@ -355,13 +355,16 @@ int SWC_CLASS::draw(void) {
                 rv += std::to_string((long long)S->raw[(size_t)w.e]) + (w.dir > 0 ? ",1," : ",-1,") + std::to_string(br) + ";"; ++cnt; }
             bb::bbSet(bb::key("LRA_RLC_", bsym, getSecondsPerBar(), bchart), rv); } catch (...) {}
         // (1.21.0, lsLimitProfile 2.73.0 the ENT zones) the latest Rly / Cob and whether its pullback runs: "<ms>|<side>,<origin>,<extreme>,<extreme
-        // chart time>,<active>" (prices; active = no candle since has traded beyond the extreme nor closed beyond the origin)
+        // chart time>,<active>,<broken pivots a;b;c>" (prices; active = no candle since has traded beyond the extreme nor closed beyond the origin)
         try { std::string pa = std::to_string(bms) + "|"; const int nr = (int)S->raw.size();
             for (size_t k = D.W.size(); k-- > 0;) { const swc::Wave& w = D.W[k]; if (!(w.rly || w.cob) || w.e < 0 || w.e >= nr || w.e >= (int)D.B.size()) continue;
                 const double ext = w.dir > 0 ? D.B[(size_t)w.e].h : D.B[(size_t)w.e].l; bool act = w.e + 1 < (int)D.B.size();
                 for (size_t q = (size_t)w.e + 1; q < D.B.size() && act; ++q) { const swc::Bar& b = D.B[q];
                     if (w.dir > 0 ? (b.h > ext || b.c < w.origin) : (b.l < ext || b.c > w.origin)) act = false; }
-                char t[160]; std::snprintf(t, sizeof t, "%d,%.10g,%.10g,%lld,%d", w.dir > 0 ? 1 : -1, w.origin, ext, (long long)S->raw[(size_t)w.e], act ? 1 : 0); pa += t; break; }
+                char t[160]; std::snprintf(t, sizeof t, "%d,%.10g,%.10g,%lld,%d,", w.dir > 0 ? 1 : -1, w.origin, ext, (long long)S->raw[(size_t)w.e], act ? 1 : 0); pa += t;
+                const std::vector<double> bo = swc::brokenPivots(D, k, 3);   // (1.22.0) the 6th field: the broken pivots "a;b;c" (ENT slot 2)
+                for (size_t q = 0; q < bo.size(); ++q) { char u[40]; std::snprintf(u, sizeof u, "%s%.10g", q ? ";" : "", bo[q]); pa += u; }
+                break; }
             bb::bbSet(bb::key("LRA_PBA_", bsym, getSecondsPerBar(), bchart), pa); } catch (...) {}
 #else
         const std::vector<swc::Prim> P = swc::paneLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr);
@@ -401,12 +404,12 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // on the price chart
-    p->setDescription("LRA Sweep Cob ZigZag v1.21.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.21.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob ZigZag v1.22.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
+    p->setVersion("1.22.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
-    p->setDescription("LRA Sweep Cob v1.21.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.21.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob v1.22.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
+    p->setVersion("1.22.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.21.0";   // 1.21.0 (2026-12-02 16:40 CT): host only - lsSweepCobZig shares the latest Rly / Cob pullback (LRA_PBA_: side, origin, extreme, active) for the Limit Profile ENT zones
+static const char* const VERSION = "1.22.0";   // 1.22.0 (2026-12-02 18:36 CT "ok build", the 3 ENT slots): brokenPivots() - lsSweepCobZig adds the pivots the latest Rly / Cob broke to LRA_PBA_
+// was VERSION = "1.21.0";   // 1.21.0 (2026-12-02 16:40 CT): host only - lsSweepCobZig shares the latest Rly / Cob pullback (LRA_PBA_: side, origin, extreme, active) for the Limit Profile ENT zones
 // was VERSION = "1.20.0";   // 1.20.0 (2026-12-02, Rassul 15:40-15:45 CT, mockup local-break-badges.html, "build"): up to 3 breaks per Rly (one per pivot it broke, each beyond the one before), each a "B" badge in the Rly colour with the break candle's Thrust on line 2 (was one white B); F after the first break
 // was VERSION = "1.19.0";   // 1.19.0 (2026-12-02, Rassul 14:42-14:46 CT "it should be on the earlier Break", "it should be a bar that is breaking a pivot , its low should be at or below the pivot and its high should be above it and its range should be increasing , being bigger han the prior bar"): the white B = the first candle of the Rly wave whose low is at or below the pivot and high above it (bear: high at or above, low below) with a range bigger than the candle before - no close through needed
 // was VERSION = "1.18.0";   // 1.18.0 (2026-12-02, Rassul 14:36-14:40 CT "im thinking of only have pb", "go"): no Lvp - LVP_ON false; a Cob's pullbacks are judged by the Pb rule like a Rly's (printed ratio 0.6 or less, origin held, first 4, size under 0.70, retrace 0.38+); the pane's grey line now at the Pb ratio 0.6
@@ -291,6 +292,22 @@ inline void markPb(Engine& T) {
 // |close - prior close| / the average |close change| of those 14). None once a candle trades beyond the pivot (the pullback went on). Live: repaints
 // with the Pb / Lvp.
 static const int REV_LOOK = 12, REV_N = 14; static const double REV_X = 1.2;
+// (1.22.0) the pivots a Rly / Cob wave broke (same rule as its B badges): earlier same-side pivots still standing past its origin, each beyond
+// the one before it, nearest first, at most n, short of the wave's extreme - shared with the Limit Profile's ENT slot 2 (LRA_PBA_)
+inline std::vector<double> brokenPivots(const Engine& E, size_t k, size_t nMax = 3) {
+    std::vector<double> lv;
+    if (k >= E.W.size()) return lv;
+    const Wave& r = E.W[k]; const int n = (int)E.B.size();
+    if (r.e < 0 || r.e >= n || r.dir == 0) return lv;
+    const bool up = r.dir > 0;
+    const double ext = up ? E.B[(size_t)r.e].h : E.B[(size_t)r.e].l; double run = up ? -1e300 : 1e300;
+    for (long q = (long)k - 2, cnt = 0; q >= 0 && cnt < 12 && lv.size() < nMax; q -= 2, ++cnt) { const Wave& p = E.W[(size_t)q];
+        if (p.e < 0 || p.e >= n || p.dir != r.dir) continue;
+        const double L2 = up ? E.B[(size_t)p.e].h : E.B[(size_t)p.e].l;
+        if (up ? L2 >= ext : L2 <= ext) break;
+        if (up ? (L2 > run && L2 > r.origin) : (L2 < run && L2 < r.origin)) { lv.push_back(L2); run = L2; } }
+    return lv;
+}
 inline double thrustOf(const Engine& T, int k) {   // (1.20.0) Thrust = the candle's range / the average true range of the REV_N candles before (0 = not enough candles)
     if (k < REV_N + 1 || k >= (int)T.B.size()) return 0;
     double tr = 0;
