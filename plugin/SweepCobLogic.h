@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.25.0";   // 1.25.0 (2026-12-02 23:33 CT, Rassul "build", lsLimitProfile 2.77.0): host only - LRA_PBA_ gets the pullback's extreme and whether it is confirmed (the Limit Profile reads its EXIT once then)
+static const char* const VERSION = "1.26.0";   // 1.26.0 (2026-12-02 23:53 CT, Rassul "this breakout doesnt break a pivot 1 2 or three so it shouldnt be a breakout. the one before it is the breakout"): B badges / broken pivots only for pivots 1-3 back (PIV_BACK, was 12 waves back)
+// was VERSION = "1.25.0";   // 1.25.0 (2026-12-02 23:33 CT, Rassul "build", lsLimitProfile 2.77.0): host only - LRA_PBA_ gets the pullback's extreme and whether it is confirmed (the Limit Profile reads its EXIT once then)
 // was VERSION = "1.24.0";   // 1.24.0 (2026-12-02 23:28 CT, Rassul "another rule once you see a Rly that is bullish, dont look for bearish pb and rev, instead look for bullish pb and rev, and vice versa"): a Rly ends the Pb look of an earlier opposite Rly / Cob (markPb), and a Rev is not marked once an opposite Rly started after its pullback pivot (markRev)
 // was VERSION = "1.23.0";   // 1.23.0 (2026-12-02 23:19-23:20 CT, Rassul "remove the space on the left of the badges of B, Pb and Rev badges", "same with Rly and any other badge"): every badge text (Cob / Lvp / Pb / Rly / Rev / B + thrust) is centred in its box (drawn centred over the whole box, not left-aligned from +3 px) and the box is BADGE_PAD (4 px) wider than its text, was 6; 23:21 CT "make the strength line for the B badge smaller font than the B": the B badge's Thrust line in a smaller font (8 pt); 23:22 CT "for the Cob badge, put the level below the cob": "Cob" with its level on a small 2nd line (was "Cob S1" on one line); 23:23 CT "shorten the Rev to just R": the Rev badge reads R
 static const int BADGE_PAD = 4;   // (1.23.0) px of box around a badge's text (2 each side)
@@ -300,6 +301,9 @@ inline void markPb(Engine& T) {
 static const int REV_LOOK = 12, REV_N = 14; static const double REV_X = 1.2;
 // (1.22.0) the pivots a Rly / Cob wave broke (same rule as its B badges): earlier same-side pivots still standing past its origin, each beyond
 // the one before it, nearest first, at most n, short of the wave's extreme - shared with the Limit Profile's ENT slot 2 (LRA_PBA_)
+// (1.26.0, Rassul 2026-12-02 23:53 CT "this breakout doesnt break a pivot 1 2 or three so it shouldnt be a breakout. the one before it is the breakout")
+// a B / broken pivot counts only for the last PIV_BACK (3) same-side pivots before the Rly - was 12
+static const int PIV_BACK = 3;
 inline std::vector<double> brokenPivots(const Engine& E, size_t k, size_t nMax = 3) {
     std::vector<double> lv;
     if (k >= E.W.size()) return lv;
@@ -307,7 +311,7 @@ inline std::vector<double> brokenPivots(const Engine& E, size_t k, size_t nMax =
     if (r.e < 0 || r.e >= n || r.dir == 0) return lv;
     const bool up = r.dir > 0;
     const double ext = up ? E.B[(size_t)r.e].h : E.B[(size_t)r.e].l; double run = up ? -1e300 : 1e300;
-    for (long q = (long)k - 2, cnt = 0; q >= 0 && cnt < 12 && lv.size() < nMax; q -= 2, ++cnt) { const Wave& p = E.W[(size_t)q];
+    for (long q = (long)k - 2, cnt = 0; q >= 0 && cnt < PIV_BACK && lv.size() < nMax; q -= 2, ++cnt) { const Wave& p = E.W[(size_t)q];
         if (p.e < 0 || p.e >= n || p.dir != r.dir) continue;
         const double L2 = up ? E.B[(size_t)p.e].h : E.B[(size_t)p.e].l;
         if (up ? L2 >= ext : L2 <= ext) break;
@@ -568,7 +572,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             // line 2; one badge per candle; a thin blue line from that pivot to its break candle (the first pivot keeps its test line above).
             // F (unchanged) = the follow-through candle after the FIRST break.
             {   std::vector<std::pair<double, int> > lv; const double ext = up ? E.B[(size_t)r.e].h : E.B[(size_t)r.e].l; double run = up ? -1e300 : 1e300;
-                for (long qq = (long)rl[a] - 2, cnt = 0; qq >= 0 && cnt < 12 && lv.size() < 3; qq -= 2, ++cnt) { const Wave& p = E.W[(size_t)qq];
+                for (long qq = (long)rl[a] - 2, cnt = 0; qq >= 0 && cnt < PIV_BACK && lv.size() < 3; qq -= 2, ++cnt) { const Wave& p = E.W[(size_t)qq];   // (1.26.0) only pivots 1, 2, 3 back
                     if (p.e < 0 || p.e >= n || p.dir != r.dir) continue;
                     const double L2 = up ? E.B[(size_t)p.e].h : E.B[(size_t)p.e].l;
                     if (up ? L2 >= ext : L2 <= ext) break;
