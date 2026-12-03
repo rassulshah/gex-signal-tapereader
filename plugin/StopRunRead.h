@@ -1,4 +1,8 @@
-// StopRunRead.h 1.0.0 - SDK-free: the Reversal Read's STOP RUN pane (lsRevRead 0.70.0).
+// StopRunRead.h 1.1.0 - SDK-free: the Reversal Read's STOP RUN pane (lsRevRead 0.71.0).
+// (1.1.0, Rassul 2026-12-03 17:14 CT "did you add it to the improvement process to improve stop runs, hitback etc. identification detection",
+// "go") SELF-IMPROVING: the hit back's line HB_X and window HB_N and the Odds row come per market from the nightly lra.stop_run_tune
+// (lsFlexLevels\LRA-StopRun-<MKT>.csv: VERSION,1 / MARKET / HB_X / HB_N / KEY_ACC(_N) / KEY_NONE(_N) / LOC_ACC(_N) / LOC_NONE(_N) / ASOF),
+// strict: all keys, in band (HB_X 1.3 - 3.0, HB_N 2 - 5, odds 0 - 100 or -1), else the compiled values (Par()); "?" on odds under 20 runs.
 // Rassul 2026-12-03 15:58-16:12 CT: "redoing the indicator so it shows the value of the stoprun as a spike and then maybe the hitback",
 // "even local stop runs like at these levels would be meaningfull", "it would only show against a level", "you have all of these additional
 // bars that have nothing to do with the stoprun", "update the read on top as well as in the infobox to focus on this", "the stop read is not
@@ -14,12 +18,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <string>
 #include <vector>
 
 namespace srr {
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";
 static const double HB_X = 1.9;   // the hit back threshold (his flat 1.9x)
 static const int HB_N = 3, NORM_N = 20, NORM_MIN = 5;
 static const int MANY_ICE = 10;   // icebergs on the defender's side over the run candle + 2 = "many"
@@ -31,6 +36,45 @@ struct Cdl { bool ok = false; double o = 0, h = 0, l = 0, c = 0; long long buy =
 struct Run { int k = -1, dir = 0; bool loc = false; double px = 0; std::string lvl; double spike = -1; };
 struct Hit { int j = -1; double mx = 0, bx = 0; bool limit = false; double bestM = 0, bestB = 0; };
 struct Row { std::string lab, text; int col = 0; bool bold = false; };   // col +1 green, -1 red, 0 grey
+// (1.1.0) the values in force: the compiled ones, or the nightly's per market
+struct Par { double hbX = HB_X; int hbN = HB_N; int odds[4] = { -1, -1, -1, -1 }, n[4] = { 0, 0, 0, 0 }; bool tuned = false; };   // odds: 0 KEY_ACC 1 KEY_NONE 2 LOC_ACC 3 LOC_NONE (% turned)
+inline bool parNum(const std::string& t, double& v) { if (t.empty() || t.size() > 12) return false; for (char c : t) if (!((c >= '0' && c <= '9') || c == '.' || c == '-')) return false;
+    char* e = nullptr; v = std::strtod(t.c_str(), &e); return e && *e == 0 && std::isfinite(v); }
+inline bool parse(const std::vector<std::string>& L, const std::string& market, Par& P, std::string& why) {
+    Par Q; why.clear(); const std::string want = market == "6E" ? std::string("EU") : market;
+    if (L.empty()) { why = "no file"; return false; }
+    if (L.size() > 32) { why = "too many lines"; return false; }
+    static const char* const OK[] = { "KEY_ACC", "KEY_NONE", "LOC_ACC", "LOC_NONE" };
+    int n = 0, got = 0; bool mk = false; double hx = -1, hn = -1;
+    for (std::string ln : L) {
+        while (!ln.empty() && (ln.back() == '\r' || ln.back() == ' ')) ln.pop_back();
+        if (ln.empty()) continue;
+        if (ln.size() > 64) { why = "line too long"; return false; }
+        const size_t c = ln.find(','); if (c == std::string::npos || ln.find(',', c + 1) != std::string::npos) { why = "bad line"; return false; }
+        const std::string k = ln.substr(0, c), v = ln.substr(c + 1); double x = 0;
+        if (n++ == 0) { if (k != "VERSION" || v != "1") { why = "VERSION,1 must come first"; return false; } continue; }
+        if (k == "MARKET") { if (v != want && !(v == "6E" && want == "EU")) { why = "another market's file"; return false; } mk = true; continue; }
+        if (k == "ASOF") { if (v.size() > 16) { why = "bad ASOF"; return false; } continue; }
+        if (!parNum(v, x)) { why = k.substr(0, 16) + " is not a number"; return false; }
+        if (k == "HB_X") { if (hx >= 0) { why = "HB_X twice"; return false; } hx = x; continue; }
+        if (k == "HB_N") { if (hn >= 0) { why = "HB_N twice"; return false; } hn = x; continue; }
+        bool hit = false;
+        for (int i = 0; i < 4; ++i) {
+            if (k == OK[i]) { if (!(x == -1 || (x >= 0 && x <= 100)) || x != std::floor(x)) { why = k + " outside 0 - 100"; return false; } Q.odds[i] = (int)x; got |= 1 << i; hit = true; }
+            else if (k == std::string(OK[i]) + "_N") { if (x < 0 || x > 1e7 || x != std::floor(x)) { why = k + " not a count"; return false; } Q.n[i] = (int)x; got |= 1 << (4 + i); hit = true; } }
+        if (!hit) { why = "unknown key " + k.substr(0, 16); return false; }
+    }
+    if (!mk) { why = "no MARKET line"; return false; }
+    if (hx < 0 || hn < 0 || got != 0xFF) { why = "a value is missing"; return false; }
+    if (hx < 1.3 - 1e-9 || hx > 3.0 + 1e-9) { why = "HB_X outside 1.3 - 3.0"; return false; }
+    if (hn < 2 || hn > 5 || hn != std::floor(hn)) { why = "HB_N outside 2 - 5"; return false; }
+    Q.hbX = hx; Q.hbN = (int)hn; Q.tuned = true; P = Q; return true; }
+// "48% turned (12% without A / hit back)" (the run's group: key / local; accumulated or not first); "?" when either side has under 20 runs; "" = no numbers
+inline std::string oddsText(const Par& P, bool loc, bool acc) {
+    const int a = loc ? 2 : 0, b = a + 1; if (P.odds[a] < 0 || P.odds[b] < 0) return std::string();
+    const bool few = P.n[a] < 20 || P.n[b] < 20;
+    return acc ? std::to_string(P.odds[a]) + "% turned (" + std::to_string(P.odds[b]) + "% without A / hit back)" + (few ? " ?" : "")
+               : std::to_string(P.odds[b]) + "% turned (" + std::to_string(P.odds[a]) + "% with A / hit back)" + (few ? " ?" : ""); }
 struct Read { bool ok = false; std::string lab[3], line[3]; int col[3] = { 0, 0, 0 }; std::string head; int hc = 0; std::vector<Row> rows; std::string verdict; };
 
 inline std::string word(double x) { return x >= 4 ? "Huge" : x >= 2.5 ? "Big" : x >= 1.5 ? "Strong" : x >= 1.0 ? "Moderate" : "Light"; }
@@ -53,20 +97,20 @@ inline double bookX(const std::vector<Cdl>& C, int j, int dir) {
     if (n < NORM_MIN || !(s > 0)) return -1.0;
     return (double)dir * (double)(C[(size_t)j].nb - C[(size_t)j].na) / (s / n); }
 // the hit back of a run on candle k, known up to candle last: the first of k+1 .. k+HB_N with market or book HB_X+
-inline Hit hitOf(const std::vector<Cdl>& C, int k, int dir, int last) {
-    Hit h; for (int j = k + 1; j <= k + HB_N && j <= last && j < (int)C.size(); ++j) { const double m = defX(C, j, dir), b = bookX(C, j, dir);
+inline Hit hitOf(const std::vector<Cdl>& C, int k, int dir, int last, const Par& P = Par()) {
+    Hit h; for (int j = k + 1; j <= k + P.hbN && j <= last && j < (int)C.size(); ++j) { const double m = defX(C, j, dir), b = bookX(C, j, dir);
         h.bestM = std::max(h.bestM, m); h.bestB = std::max(h.bestB, b);
-        if (h.j < 0 && std::max(m, b) >= HB_X - 1e-9) { h.j = j; h.mx = m; h.bx = b; h.limit = b > m; } }
+        if (h.j < 0 && std::max(m, b) >= P.hbX - 1e-9) { h.j = j; h.mx = m; h.bx = b; h.limit = b > m; } }
     return h; }
 
 // the read of run R; recl = the candle of its reclaim (-1 none yet); last = the last closed candle; clock(k) = "2:51 PM"; tick > 0
-inline Read read(const std::vector<Cdl>& C, const Run& R, int recl, int last, double tick, const std::function<std::string(int)>& clock, bool hasA) {
+inline Read read(const std::vector<Cdl>& C, const Run& R, int recl, int last, double tick, const std::function<std::string(int)>& clock, bool hasA, const Par& P = Par()) {
     Read o; if (R.k < 0 || R.k >= (int)C.size() || !C[(size_t)R.k].ok || !(tick > 0) || R.dir == 0) return o;
     const bool bull = R.dir > 0; const int att = bull ? 0 : 1, def = bull ? 1 : 0;   // sellers hit bids (0) under a low; the defenders (buyers) hit asks (1)
     const std::string lvl = R.lvl.empty() ? (bull ? "swing low" : "swing high") : R.lvl; char pxb[32]; std::snprintf(pxb, sizeof pxb, "%.2f", R.px);
     const int sc = bull ? -1 : 1;   // the stops' colour: sellers red, buyers green
     // 1. STOP RUN: lots the stops traded, the biggest sweep, how deep the run went (the run candle .. the reclaim / 3 candles)
-    const Cdl& K = C[(size_t)R.k]; const int end = std::min(last, recl >= 0 ? recl : R.k + HB_N);
+    const Cdl& K = C[(size_t)R.k]; const int end = std::min(last, recl >= 0 ? recl : R.k + P.hbN);
     double ext = bull ? K.l : K.h; for (int j = R.k; j <= end && j < (int)C.size(); ++j) if (C[(size_t)j].ok) ext = bull ? std::min(ext, C[(size_t)j].l) : std::max(ext, C[(size_t)j].h);
     const long long depth = R.px > 0 ? (long long)std::llround(std::fabs(R.px - ext) / tick) : 0;
     const double sp = R.spike;     { std::string t = (sp >= 0 ? word(sp) + " stop run " + x1(sp) + ": " : std::string()) + (bull ? "sell stops under " : "buy stops over ") + lvl + (R.px > 0 ? std::string(" ") + pxb : std::string());
@@ -88,11 +132,11 @@ inline Read read(const std::vector<Cdl>& C, const Run& R, int recl, int last, do
           if (t.empty()) t = std::string("nothing held the ") + (bull ? "low" : "high"); }
       o.lab[1] = "Absorbed"; o.line[1] = t; o.col[1] = col; }
     // 3. HIT BACK
-    const Hit H = hitOf(C, R.k, R.dir, last);
+    const Hit H = hitOf(C, R.k, R.dir, last, P); const std::string line = " (" + x1(P.hbX) + ")";
     { std::string t; int col = 0;
       if (H.j >= 0) { const double hx = std::max(H.mx, H.bx); t = word(hx) + " hit back " + clock(H.j) + ": " + (bull ? "buyers " : "sellers ") + x1(H.mx) + (H.bx >= 0 ? std::string(", ") + (bull ? "bids " : "offers ") + x1(H.bx) : std::string()); col = R.dir; }
-      else if (last - R.k >= HB_N) t = std::string("none - ") + (bull ? "buyers " : "sellers ") + x1(H.bestM) + ", " + (bull ? "bids " : "offers ") + x1(H.bestB) + " (1.9x)";
-      else t = std::string("not yet - ") + (bull ? "buyers " : "sellers ") + x1(H.bestM) + ", " + (bull ? "bids " : "offers ") + x1(H.bestB) + " (1.9x)";
+      else if (last - R.k >= P.hbN) t = std::string("none - ") + (bull ? "buyers " : "sellers ") + x1(H.bestM) + ", " + (bull ? "bids " : "offers ") + x1(H.bestB) + line;
+      else t = std::string("not yet - ") + (bull ? "buyers " : "sellers ") + x1(H.bestM) + ", " + (bull ? "bids " : "offers ") + x1(H.bestB) + line;
       if (recl >= 0) t += ", reclaimed " + clock(recl); else t += ", not reclaimed";
       o.lab[2] = "Hit back"; o.line[2] = t; o.col[2] = col; }
     // the info box
@@ -105,10 +149,11 @@ inline Read read(const std::vector<Cdl>& C, const Run& R, int recl, int last, do
     row("Depth", std::to_string(depth) + " ticks", sc);
     if (rec) row("Icebergs", ice > 0 ? std::string(ice >= MANY_ICE ? "Many (" : "") + std::to_string(ice) + (ice >= MANY_ICE ? ")" : "") + (iT > 0 && iS > 0 ? ", " + grp(iT) + " vs " + grp(iS) + " shown" : std::string()) : "none", ice > 0 ? R.dir : 0);
     if (rec) row(bull ? "Big buyer" : "Big seller", bigD > 0 ? grp(bigD) + " lots" + (thr > 0 && bigD >= thr ? " (big)" : "") : "none", thr > 0 && bigD >= thr ? R.dir : 0);
-    row("Hit back", H.j >= 0 ? word(std::max(H.mx, H.bx)) + " " + x1(H.mx) + " (1.9x) market" : x1(H.bestM) + " (1.9x) market", H.j >= 0 && !H.limit ? R.dir : 0);
-    row("Limit", (H.j >= 0 ? x1(H.bx) : x1(H.bestB)) + " (1.9x) " + (bull ? "bids" : "offers"), H.j >= 0 && H.limit ? R.dir : 0);
+    row("Hit back", H.j >= 0 ? word(std::max(H.mx, H.bx)) + " " + x1(H.mx) + line + " market" : x1(H.bestM) + line + " market", H.j >= 0 && !H.limit ? R.dir : 0);
+    row("Limit", (H.j >= 0 ? x1(H.bx) : x1(H.bestB)) + line + " " + (bull ? "bids" : "offers"), H.j >= 0 && H.limit ? R.dir : 0);
     row("Reclaim", recl >= 0 ? clock(recl) + ", " + std::to_string(recl - R.k) + (recl - R.k == 1 ? " candle" : " candles") : "not yet", recl >= 0 ? R.dir : 0);
-    row("Odds", std::string(acc ? "A / HL runs 55% vs 19%" : "no A / HL: 19% turned") + (R.loc ? " ?" : ""), 0);
+    { const std::string ot = oddsText(P, R.loc, acc);   // (1.1.0) the nightly's per-market odds; the study's numbers until it has written them
+      row("Odds", !ot.empty() ? ot : std::string(acc ? "55% turned (19% without A / hit back)" : "19% turned (55% with A / hit back)") + (R.loc ? " ?" : ""), 0); }
     o.verdict = acc ? (bull ? "Accumulated - bullish" : "Distributed - bearish") : "Not accumulated yet";
     row("Read", o.verdict, acc ? R.dir : 0, true);
     o.ok = true; return o;
