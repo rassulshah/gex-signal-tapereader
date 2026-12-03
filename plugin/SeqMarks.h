@@ -98,7 +98,8 @@
 #include "PressRead.h"
 
 namespace sqm {
-static const char* const VERSION = "1.9.1";   // (1.9.1, Rassul 2026-12-03 15:00 CT "is this a local stop run, did you take it out ?") FOCUS: SR only through a MAJOR stop level (majorLevel(): ON / London / Asia / prior day / prior full session / week / prior hour); VAL / VAH / DPoc / Open runs no longer print
+static const char* const VERSION = "1.10.0";   // (1.10.0, Rassul 2026-12-03 15:59 CT "even local stop runs like at these levels would be meaningfull", 16:11 "build" with the stop-run pane) FOCUS keeps the LOCAL swing runs again (sr / r / hl / u / f, lower case; no h, no local A / E); a local hl = the book HL of the key runs (run candle + 2); Emit.px = the run's level
+// was VERSION = "1.9.1";   // (1.9.1, Rassul 2026-12-03 15:00 CT "is this a local stop run, did you take it out ?") FOCUS: SR only through a MAJOR stop level (majorLevel(): ON / London / Asia / prior day / prior full session / week / prior hour); VAL / VAH / DPoc / Open runs no longer print
 // was VERSION = "1.9.0";   // (1.9.0, Rassul 2026-12-03 14:39-14:54 CT "i want to keep it more focused on the major stop runs", "how can we keep it focused to see stopruns that are being accumulated", "what about HL ?", "and U", "you can keep F", "ok.. build"; study claude.ai/artifact/TsQ2sjgtxz4epcpyB7gQPm: 1,353 first runs through PDH/PDL PFH/PFL ONH/ONL LonHI/LonLO, 7 markets, 58 sessions - stops fired then nothing 19% turned, A 43%, HL 55%, A + HL 81%, U 14% vs 50%, H 34% vs 28%) FOCUS mode (focus() = true): KEY levels only (no local sr / r / u / f / h / hl, no local A / E); A = the run candle's attackers A_X (2.0x) the 20 candles before AND it closed back inside the level; HL = the defender's resting orders net added (Src::bookx: book net / the mean |book net| of the 20 candles before) HL_X (1.9x)+ on the run candle or the HL_N (2) after; no H letter; U stays (drawn as a warning by the host); runState() = a run is bright once it has A or HL, grey before / without
 // was VERSION = "1.8.0";   // (1.8.0, Rassul 2026-12-01 21:35-21:37 CT "lets also require the reclaim to be above the vwap for exhaustion (green bullish) and vice versa", "yes, for the E exhaution") the E needs its reclaim candle to CLOSE above the session VWAP (bullish) / below it (bearish); Src::vwap(k) <= 0 = unknown (the E is kept)
 static const int FRESH_N = 10, FRESH_PUSH = 3, FRESH_RANGE_N = 14; static const double FRESH_X = 1.0;   // (1.4.3 / 1.5.1) see fresh()
@@ -129,7 +130,7 @@ inline int codeOf(const std::string& s, bool* loc = nullptr) { for (int c = 0; c
 struct Mark { int code = 0; int dir = 0; long long v = 0; bool loc = false; };   // loc = the LOCAL sequence (lower case)   // v: SR = the level (ticks), F = the losing side's lots; 0 = none
 inline bool operator==(const Mark& a, const Mark& b) { return a.code == b.code && a.dir == b.dir && a.loc == b.loc; }
 struct Run { bool ok = false; double px = 0, rel = 0, x = 0; long long vol = 0; std::string lvl; };
-struct Emit { int bar = -1; Mark m; };   // a letter for candle `bar` (<= the candle being decided: a local sr is drawn back on its burst candle)
+struct Emit { int bar = -1; Mark m; double px = 0; };   // (1.10.0) px = the level of an SR / sr (the host records it as v)   // a letter for candle `bar` (<= the candle being decided: a local sr is drawn back on its burst candle)
 inline long long xv(double x) { return std::max(1LL, (long long)std::llround(std::min(x, H_CAP_X) * 100.0)); }   // a strength as Mark.v (x100)
 inline std::string label(const Mark& m) { return name(m.code, m.loc); }   // letters only (Rassul 13:04 "just show h or hl"); the strength stays in the record (v)
 
@@ -344,7 +345,6 @@ template <class Src>
 inline std::vector<Emit> decideAt(const Src& S, int i, int first) {
     std::vector<Emit> out; if (i < first || !S.ok(i)) return out;
     { std::vector<Emit> lt; for (const Mark& m : marks(S, i, first, &lt)) { Emit e; e.bar = i; e.m = m; out.push_back(e); } out.insert(out.end(), lt.begin(), lt.end()); }
-    if (focus()) return out;   // (1.9.0) key levels only
     const std::vector<Piv> PV = pivots(S, first, i);
     for (int dir = 1; dir >= -1; dir -= 2) {
         bool keyLive = false; for (int q = i; q >= first && q >= i - WINDOW && !keyLive; --q) if (S.ok(q) && S.run(q, dir).ok) keyLive = true;
@@ -355,15 +355,15 @@ inline std::vector<Emit> decideAt(const Src& S, int i, int first) {
         auto add = [&](int bar, int code, long long v = 0) { Emit e; e.bar = bar; e.m.code = code; e.m.dir = dir; e.m.loc = true; e.m.v = v; out.push_back(e); };
         auto firstOf = [&](int code) -> int {   // the first candle of L.brk..i that qualifies for the step (-1 none)   (1.2.0: from the break)
             for (int j = L.brk; j <= i; ++j) { if (!S.ok(j)) continue; bool y = false;
-                if (code == HL) y = S.hlx(j, dir) > 0 && (dir > 0 ? S.l(j) <= L.px : S.h(j) >= L.px);
-                else if (code == H) y = S.hmx(j, dir) > 0 && (dir > 0 ? S.l(j) <= L.px : S.h(j) >= L.px);   // (1.3.0) the bright bar
+                if (code == HL) y = focus() ? (j - L.at <= HL_N && j >= L.at && S.bookx(j, dir) >= HL_X - 1e-9) : S.hlx(j, dir) > 0 && (dir > 0 ? S.l(j) <= L.px : S.h(j) >= L.px);   // (1.10.0) focus: the book HL of the key runs
+                else if (code == H) y = !focus() && S.hmx(j, dir) > 0 && (dir > 0 ? S.l(j) <= L.px : S.h(j) >= L.px);   // (1.3.0) the bright bar; (1.10.0) no h in focus
                 else if (code == F) y = S.fuel(L.brk, j, dir, L.px);
                 else if (code == U) { const double bx = j > L.brk && (dir > 0 ? S.l(j) < L.px : S.h(j) > L.px) && newExt(S, L.brk, j, dir) ? S.burst(j, dir) : -1.0; y = bx >= 0 && bx < USED_X; }
                 if (y) return j; }
             return -1; };
-        if (d == i && L.ae >= 0 && (L.ae != E || vwapSide(S, i, dir))) add(i, L.ae);   // (1.7.0) A / E on the reclaim candle; (1.8.0) the E only with the reclaim closed on the right side of the session VWAP
+        if (!focus() && d == i && L.ae >= 0 && (L.ae != E || vwapSide(S, i, dir))) add(i, L.ae);   // (1.10.0) no local A / E in focus   // (1.7.0) A / E on the reclaim candle; (1.8.0) the E only with the reclaim closed on the right side of the session VWAP
         if (!L.sr) continue;   // (1.7.0) no stops fired on a crossing candle: no stop-run letters
-        if (d == i) { add(L.at, SR); add(i, R);
+        if (d == i) { add(L.at, SR); out.back().px = L.px; add(i, R);
             for (int code : { H, HL, U, F }) { const int j = firstOf(code); if (j >= 0) add(j, code, code == HL ? xv(S.hlx(j, dir)) : code == H ? xv(S.hmx(j, dir)) : 0); } }
         else { for (int code : { H, HL, U, F }) if (firstOf(code) == i) add(i, code, code == HL ? xv(S.hlx(i, dir)) : code == H ? xv(S.hmx(i, dir)) : 0);
             int nR = 1; bool had = true, now = false;   // a second r when the reclaim was lost and made again
@@ -441,9 +441,9 @@ inline Live liveRun(const Src& S, int i, int first) {
 // the letters DRAWN on a candle: the first PER_CANDLE by priority (the record keeps all)
 inline std::vector<Mark> drawn(std::vector<Mark> v) {
     if (focus()) {   // (1.9.0) key-level letters only, no H / E; up to 3: SR > A > HL > R > U > F
-        std::vector<Mark> w; for (const Mark& m : v) if (!m.loc && m.code != H && m.code != E) w.push_back(m);
+        std::vector<Mark> w; for (const Mark& m : v) if (m.code != H && m.code != E && !(m.loc && m.code == A)) w.push_back(m);   // (1.10.0) local letters back (lower case)
         auto rk = [](int c) { return c == SR ? 0 : c == A ? 1 : c == HL ? 2 : c == R ? 3 : c == U ? 4 : 5; };
-        std::stable_sort(w.begin(), w.end(), [&](const Mark& a, const Mark& b) { return rk(a.code) < rk(b.code); });
+        std::stable_sort(w.begin(), w.end(), [&](const Mark& a, const Mark& b) { return a.loc != b.loc ? !a.loc : rk(a.code) < rk(b.code); });   // key letters first
         if (w.size() > 3) w.resize(3);
         return w; }
     std::stable_sort(v.begin(), v.end(), [](const Mark& a, const Mark& b) { const bool ea = a.code == A || a.code == E, eb = b.code == A || b.code == E; if (ea != eb) return ea;   // (1.7.0) A / E first
@@ -458,9 +458,9 @@ inline std::vector<Mark> drawn(std::vector<Mark> v) {
 template <class G>
 inline int runState(const G& get, int i, int dir, int lo) {
     for (int q = i; q >= lo && q >= i - WINDOW; --q) { const std::vector<Mark>* v = get(q); if (!v) continue; bool sr = false;
-        for (const Mark& m : *v) if (m.code == SR && !m.loc && m.dir == dir) sr = true;
+        for (const Mark& m : *v) if (m.code == SR && m.dir == dir) sr = true;
         if (!sr) continue;
-        for (int j = q; j <= q + HL_N; ++j) { const std::vector<Mark>* w = get(j); if (!w) continue; for (const Mark& m : *w) if (!m.loc && m.dir == dir && (m.code == A || m.code == HL)) return 1; }
+        for (int j = q; j <= q + HL_N; ++j) { const std::vector<Mark>* w = get(j); if (!w) continue; for (const Mark& m : *w) if (m.dir == dir && (m.code == A || m.code == HL)) return 1; }
         return 0; }
     return -1;
 }
