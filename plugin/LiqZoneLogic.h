@@ -1,6 +1,6 @@
 #ifndef LS_LIQZONE_LOGIC_H
 #define LS_LIQZONE_LOGIC_H
-// LiqZoneLogic.h 1.2.0 (2026-12-02 night, lsLimitProfile 2.75.0) -- see V12 below; 1.0.0 (2026-12-02, lsLimitProfile 2.73.0) -- the ENT / EXIT liquidity zones of the Limit Profile.
+// LiqZoneLogic.h 1.3.0 (2026-12-02 21:21 CT, lsLimitProfile 2.76.0) -- see V13 below; 1.2.0 (2026-12-02 night, lsLimitProfile 2.75.0) -- see V12 below; 1.0.0 (2026-12-02, lsLimitProfile 2.73.0) -- the ENT / EXIT liquidity zones of the Limit Profile.
 // Rassul 2026-12-02 15:25-15:45 CT: "i want to identify possible liquidity levels to exit ... not something that is too noisy and be able to
 // detect actual real levels without it being too processor intensive"; "also use at least 3 min because i use a 3 min chart"; "the other thing is
 // for entries especially after a rally ... a pullback area and if there is any significant liquidity / limit orders, i should know .. you may also
@@ -45,8 +45,15 @@
 // Replayed on the 20 days (refine step): the biggest fresh band sat at the turn CL 12 / 28, HG 9 / 15, GC 6 / 20 (GC 10 broken), ES 2 / 4 - the box
 // marks where the liquidity is, the market's read decides it; so every size ENT shows "?" until the nightly proves it (ENT_TEST,0); NG's iceberg
 // ENT (11 / 15) shows without "?".
+// V13 (1.3.0, Rassul 2026-12-02 21:21 CT "i think this is good .. build .. you can further test and refine as part of the nightly process"; Mon 11-30 /
+// Tue 12-01 check claude.ai/artifact/AfPrf6Z5qKzi7tvNaYG1H4): the biggest band in reach sat at the real wave end 7 / 41 times, past it 19 / 41 (price
+// stopped short) and before it 8 / 41. So the EXIT is now the NEAREST qualifying band from price (P.exitPick 1): rules 1 / 2 = the first band
+// >= 1.3x the median band in reach (6E: old orders), rule 0 = the first band >= P.ratioX (GC / NG 2x) - one zone. The old pick (the biggest) is
+// kept as a SHADOW: record event 'S' (never drawn) each time it changes - always the pick NOT drawn, so the nightly (liq_zones 1.3.0) can keep
+// scoring nearest vs biggest on both halves of the days and writes EXIT_PICK,0 (or back to 1) when one proves better.
 namespace lqz {
-static const char* const VERSION = "1.2.0";   // V12 above
+static const char* const VERSION = "1.3.0";   // V13 above
+// was VERSION = "1.2.0";   // V12 above
 // was VERSION = "1.1.0";   // 1.1.0 (2026-12-02 18:13-18:36 CT "look for at least 2 entry spots, 1 that is at least 38% retracement and another one all the way down to around the origin, both may be around the breakout(s), and one more that could potentially be around vwap"; "the pullbacks have a tendency to retrace 38% or more and test at least a breakout bar, if not go even deeper"; "ok build"): ENT searched in 3 slots - 1 = 38.2-61.8% back, 2 = 61.8% back to the origin (bands at a broken pivot first), 3 = VWAP +-0.25 ATR when it lies inside the pullback; the best zone per slot (at most 3); nothing drawn for a slot without liquidity
 // was VERSION = "1.0.0";
 
@@ -57,6 +64,7 @@ struct Params {
     long long stepMs = 5000; long long iceMinLots = 0;   // 0 = none beyond the ratio
     int entRule = 0, exitRule = 0, entConfirm = 0; double entDepth = 0.382; long long freshMaxMs = 3600000, oldMinMs = 3600000; int entCutoffMin = 0;
     bool exitTest = false, entTest = false, iceOn = true;   // V12: per market (forMarket); Test = shown with "?" (not proven yet)
+    int exitPick = 1;   // V13: 1 = the nearest qualifying EXIT band, 0 = the biggest (the nightly may switch it: EXIT_PICK)
 };
 // per-market defaults (ticks): one band = about 2 points ES, 5 NQ, 0.08 CL, 1.0 GC, 0.004 HG, 0.008 NG, 0.0004 6E. The nightly (lra.liq_learn)
 // may replace them through lsFlexLevels\LRA-LiqZone-<MKT>.csv (parseParams); the 3-min rest floor is never lowered.
@@ -97,7 +105,8 @@ inline int parseParams(const std::string& text, Params& p) {
         else if (k == "OLD_MIN_S" && x >= 600 && x <= 28800) { p.oldMinMs = (long long)(x * 1000); ++n; }
         else if (k == "ENT_CUTOFF_MIN" && x >= 0 && x <= 960 && x == std::floor(x)) { p.entCutoffMin = (int)x; ++n; }
         else if (k == "EXIT_TEST" && (x == 0 || x == 1)) { p.exitTest = x == 1; ++n; }
-        else if (k == "ENT_TEST" && (x == 0 || x == 1)) { p.entTest = x == 1; ++n; } }
+        else if (k == "ENT_TEST" && (x == 0 || x == 1)) { p.entTest = x == 1; ++n; }
+        else if (k == "EXIT_PICK" && (x == 0 || x == 1)) { p.exitPick = (int)x; ++n; } }
     return n;
 }
 
@@ -114,7 +123,7 @@ struct Zone {
     std::string line2() const { const long long ms = ice ? absorbMs : ageMs; std::string t = timeText(ms); return ice ? "ice " + t : held ? "held " + t : t; }
     static std::string timeText(long long ms) { const long long m = std::max(0LL, ms / 60000); char b[32]; if (m < 60) std::snprintf(b, sizeof b, "%lldm", m); else std::snprintf(b, sizeof b, "%lldh", m / 60); return b; }
 };
-struct Event { long long tMs; char what; Zone z; };   // A appear, H held, I ice, C confirmed (V12), X gone (for the record / the nightly)
+struct Event { long long tMs; char what; Zone z; };   // A appear, H held, I ice, C confirmed (V12), X gone, S shadow EXIT = the biggest band, not drawn (V13) (for the record / the nightly)
 
 class Engine {
 public:
@@ -157,15 +166,20 @@ public:
             if (age >= P.oldMinMs) { g.old += o.sz; g.oldAge += (double)o.sz * (double)age; } }    // V12: exits (6E) = old orders
         // ---- EXIT: the side price is heading
         if (ctx.dir != 0 && (P.exitRule == 1 || P.exitRule == 2)) {   // V12: the biggest (old) band in reach, one zone
-            const int s = ctx.dir > 0 ? 1 : 0; std::vector<Zone> cand; std::vector<long long> all; const Agg* best = nullptr; long long bestB = 0, bestL = 0;
+            const int s = ctx.dir > 0 ? 1 : 0; std::vector<Zone> cand; std::vector<long long> all; struct Bd { long long b, L, d; const Agg* g; }; std::vector<Bd> in;
             for (const auto& kv : A[s]) { const long long b = kv.first; const Agg& g = kv.second; const long long L = P.exitRule == 2 ? g.old : g.real; if (L <= 0) continue;
                 const long long lo = b * P.band, hi = lo + P.band - 1, ins = s == 1 ? B.ask : B.bid, d = s == 1 ? lo - ins : ins - hi;
                 if (d > reach || (s == 1 ? hi < ins + P.insideSkip : lo > ins - P.insideSkip)) continue;
-                all.push_back(L); if (L > bestL) { bestL = L; bestB = b; best = &g; } }
-            if (best && all.size() >= 3) { std::sort(all.begin(), all.end()); const double med = all.size() % 2 ? (double)all[all.size() / 2] : 0.5 * (double)(all[all.size() / 2 - 1] + all[all.size() / 2]);
-                const double r = med > 0 ? (double)bestL / med : 0;
-                if (r >= 1.3) { Zone z; z.kind = EXIT; z.side = s; z.lo = bestB * P.band; z.hi = z.lo + P.band - 1; z.ratio = r; z.lots = bestL; z.test = P.exitTest;
-                    z.ageMs = P.exitRule == 2 ? (long long)(best->oldAge / (double)bestL) : (long long)(best->ageSum / (double)best->real); cand.push_back(z); } }
+                all.push_back(L); in.push_back(Bd{ b, L, d, &g }); }
+            if (all.size() >= 3) { std::sort(all.begin(), all.end()); const double med = all.size() % 2 ? (double)all[all.size() / 2] : 0.5 * (double)(all[all.size() / 2 - 1] + all[all.size() / 2]);
+                auto mkZ = [&](const Bd& x) { Zone z; z.kind = EXIT; z.side = s; z.lo = x.b * P.band; z.hi = z.lo + P.band - 1; z.ratio = med > 0 ? (double)x.L / med : 0; z.lots = x.L; z.test = P.exitTest;
+                    z.ageMs = P.exitRule == 2 ? (long long)(x.g->oldAge / (double)x.L) : (long long)(x.g->ageSum / (double)x.g->real); return z; };
+                const Bd* big = nullptr; const Bd* nearest = nullptr;   // V13: the biggest band (shadow) and the nearest band >= 1.3x (drawn)
+                for (const Bd& x : in) { if (!big || x.L > big->L) big = &x; if (med > 0 && (double)x.L / med >= 1.3 && (!nearest || x.d < nearest->d)) nearest = &x; }
+                const Bd* pick = P.exitPick == 1 ? nearest : (big && med > 0 && (double)big->L / med >= 1.3 ? big : nullptr);
+                if (pick) cand.push_back(mkZ(*pick));
+                const Bd* other = P.exitPick == 1 ? (big && med > 0 && (double)big->L / med >= 1.3 ? big : nullptr) : nearest;   // the pick NOT drawn = the shadow
+                if (other && !ctx.news) shadow(now, mkZ(*other)); }
             if (!ctx.news) merge(exitZ, cand, A[s], now, B, fillAt, cxlAt, 1);
         } else if (ctx.dir != 0 && P.exitRule == 3) { for (const Zone& z : exitZ) ev.push_back(Event{ now, 'X', z }); exitZ.clear();
         } else if (ctx.dir != 0) {
@@ -176,9 +190,14 @@ public:
                 const double r = ratioBehind(A[s], b, s == 1 ? +1 : -1); if (r < P.ratioX) continue;
                 Zone z; z.kind = EXIT; z.side = s; z.lo = lo; z.hi = hi; z.ratio = r; z.lots = g.real; z.ageMs = (long long)(g.ageSum / (double)g.real); cand.push_back(z); }
             std::stable_sort(cand.begin(), cand.end(), [](const Zone& a, const Zone& b) { return a.ratio > b.ratio; });
-            if ((int)cand.size() > P.maxExit) cand.resize((size_t)P.maxExit);
+            int keep = P.maxExit;
+            { const long long ins = s == 1 ? B.ask : B.bid; Zone strongest; const bool any = !cand.empty(); if (any) strongest = cand[0];
+              std::vector<Zone> byNear = cand; std::stable_sort(byNear.begin(), byNear.end(), [&](const Zone& a, const Zone& b) { return (s == 1 ? a.lo - ins : ins - a.hi) < (s == 1 ? b.lo - ins : ins - b.hi); });
+              if (P.exitPick == 1) { cand = byNear; keep = 1; if (any && !ctx.news) shadow(now, strongest); }   // V13: the nearest 2x band, one zone; the strongest = shadow
+              else if (any && !ctx.news) shadow(now, byNear[0]); }                                                // EXIT_PICK,0: the strongest drawn, the nearest = shadow
+            if ((int)cand.size() > keep) cand.resize((size_t)keep);
             for (Zone& z : cand) z.test = P.exitTest;
-            if (!ctx.news) merge(exitZ, cand, A[s], now, B, fillAt, cxlAt, P.maxExit);
+            if (!ctx.news) merge(exitZ, cand, A[s], now, B, fillAt, cxlAt, keep);
         } else { for (const Zone& z : exitZ) ev.push_back(Event{ now, 'X', z }); exitZ.clear(); }
         // ---- ENT (1.1.0): three slots on the Rly / Cob's side - 1 = 38.2-61.8% back, 2 = 61.8% back to the origin (bands at a broken pivot
         // first: pullbacks tend to test a breakout bar), 3 = VWAP +- P.vwapAtr x ATR when VWAP lies inside the pullback; the best zone per slot
@@ -224,13 +243,15 @@ public:
     bool due(long long now) const { return lastStep < 0 || now - lastStep >= P.stepMs || now < lastStep; }
     std::vector<Zone> shown() const { std::vector<Zone> v = exitZ; v.insert(v.end(), ent.begin(), ent.end()); return v; }
     std::vector<Event> takeEvents() { std::vector<Event> v; v.swap(ev); return v; }
-    void reset() { exitZ.clear(); ent.clear(); iceTrack.clear(); ev.clear(); lastStep = -1; lastClose = 0; ctx = Ctx(); }
+    void reset() { exitZ.clear(); ent.clear(); iceTrack.clear(); ev.clear(); lastStep = -1; lastClose = 0; ctx = Ctx(); shadowLo = -1; shadowSide = -1; }
     long long steps = 0;
     const Ctx& context() const { return ctx; }
 private:
     struct Agg { long long real = 0, all = 0, fresh = 0, old = 0, newl = 0; double ageSum = 0, freshAge = 0, oldAge = 0; };
     struct IceT { bool init = false; long long fill0 = 0, maxShown = 0, firstFillMs = -1, lastSold = 0, seen = -1; };
     Ctx ctx; std::vector<Zone> exitZ, ent; std::map<long long, IceT> iceTrack; std::vector<Event> ev; long long lastStep = -1, lastClose = 0;
+    long long shadowLo = -1; int shadowSide = -1; long long shadowCtx = -1;   // V13: the last shadow recorded (one 'S' line per new biggest band)
+    void shadow(long long now, const Zone& z) { if (z.lo == shadowLo && z.side == shadowSide && ctx.id == shadowCtx) return; shadowLo = z.lo; shadowSide = z.side; shadowCtx = ctx.id; Zone q = z; q.firstMs = now; ev.push_back(Event{ now, 'S', q }); }
     long long bandOf(long long px) const { return px >= 0 ? px / P.band : -((-px + P.band - 1) / P.band); }
     // V12 ENT: shown once the pullback reached P.entDepth; rule 1 = the biggest band of fresh orders between the depth line and the origin (one zone),
     // rule 2 = iceberg only (sold >= P.iceX x the most shown while holding), rule 3 = none. No new ones in a release window or after the cutoff.
@@ -306,10 +327,11 @@ private:
 };
 // the record line for the nightly: Z|ct_s|what|kind|side|lo|hi|ratio|age_s|held|ice|absorb_s|lots|ctx_dir|ctx_org|ctx_ext|slot (1.1.0: 0 EXIT, 1-3 ENT)
 // V12: + |confirmed|test|rule (ENT: the market's entRule; EXIT: its exitRule)
-inline std::string recLine(long long ctS, const Event& e, const Ctx& c, double tick, int (*dec)(double), int rule = -1) {
-    (void)dec; char b[300];
-    std::snprintf(b, sizeof b, "Z|%lld|%c|%s|%d|%.8g|%.8g|%.2f|%lld|%d|%d|%lld|%lld|%d|%.8g|%.8g|%d|%d|%d|%d", ctS, e.what, e.z.kind == EXIT ? "EXIT" : "ENT", e.z.side == 0 ? 1 : -1,
-                  (double)e.z.lo * tick, (double)(e.z.hi + 1) * tick, e.z.ratio, e.z.ageMs / 1000, e.z.held ? 1 : 0, e.z.ice ? 1 : 0, e.z.absorbMs / 1000, e.z.lots, c.dir, (double)c.org * tick, (double)c.ext * tick, e.z.slot, e.z.confirmed ? 1 : 0, e.z.test ? 1 : 0, rule);
+// V13: + |pick (EXIT: 1 nearest, 0 biggest; ENT: -1)
+inline std::string recLine(long long ctS, const Event& e, const Ctx& c, double tick, int (*dec)(double), int rule = -1, int pick = -1) {
+    (void)dec; char b[320];
+    std::snprintf(b, sizeof b, "Z|%lld|%c|%s|%d|%.8g|%.8g|%.2f|%lld|%d|%d|%lld|%lld|%d|%.8g|%.8g|%d|%d|%d|%d|%d", ctS, e.what, e.z.kind == EXIT ? "EXIT" : "ENT", e.z.side == 0 ? 1 : -1,
+                  (double)e.z.lo * tick, (double)(e.z.hi + 1) * tick, e.z.ratio, e.z.ageMs / 1000, e.z.held ? 1 : 0, e.z.ice ? 1 : 0, e.z.absorbMs / 1000, e.z.lots, c.dir, (double)c.org * tick, (double)c.ext * tick, e.z.slot, e.z.confirmed ? 1 : 0, e.z.test ? 1 : 0, rule, pick);
     return b;
 }
 } // namespace lqz

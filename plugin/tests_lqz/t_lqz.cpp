@@ -24,7 +24,8 @@ int main() {
         // it stops qualifying: stays 30 s, then gone
         E.step(t + 5000, mk(t + 5000, 50, 10 * MIN), fa, ca); C(E.shown().size() == 1, "weak for 5 s: still shown (30 s grace)");
         E.step(t + 40000, mk(t + 40000, 50, 10 * MIN), fa, ca); C(E.shown().empty(), "weak for 35 s: gone");
-        auto ev = E.takeEvents(); C(ev.size() == 2 && ev[0].what == 'A' && ev[1].what == 'X', "events: appear then gone");
+        auto ev0 = E.takeEvents(); std::vector<lqz::Event> ev; for (auto& e : ev0) if (e.what != 'S') ev.push_back(e);   // V13: shadow lines aside
+        C(ev.size() == 2 && ev[0].what == 'A' && ev[1].what == 'X', "events: appear then gone");
         // a 3-min close beyond it removes it at once
         lqz::Engine E5; E5.setContext(c); E5.step(t, mk(t, 160, 10 * MIN), fa, ca); E5.onBarClose(t + 1000, 1033); C(E5.shown().empty(), "a close above an EXIT offer zone: gone at once");
         // no context: no zones
@@ -128,6 +129,31 @@ int main() {
         lqz::Params p; const int n = lqz::parseParams("ENT_RULE,1\nEXIT_RULE,2\nENT_DEPTH,0.5\nENT_CUTOFF_MIN,700\nENT_RULE,7\nFRESH_MAX_S,10\n", p);
         C(n == 4 && p.entRule == 1 && p.exitRule == 2 && p.entDepth == 0.5 && p.entCutoffMin == 700 && p.freshMaxMs == 3600000, "V12 params taken, bad ones refused");
         lqz::Event e{ 1, 'C', *entOf(E3) }; const std::string rl = lqz::recLine(100, e, c, 0.01, nullptr, 1); int bars = 0; for (char ch : rl) if (ch == '|') ++bars;
-        C(bars == 19 && rl.substr(rl.size() - 6) == "|1|1|1", "record line carries confirmed / test / rule"); }
+        C(bars == 20 && rl.substr(rl.size() - 9) == "|1|1|1|-1", "record line carries confirmed / test / rule / pick"); }
+    {   // ===== V13 (1.3.0): EXIT = the NEAREST qualifying band; the biggest is recorded as a shadow 'S' (never drawn)
+        const long long MIN = 60000; Fills G; auto ga = [&](int sd, long long px) { return G.fillAt(sd, px); }; auto gc = [&](int sd, long long px) { return G.cxlAt(sd, px); };
+        auto bk = [&](long long now) { lqz::Book B; B.bid = 1000; B.ask = 1001; B.atr = 12; B.last = 1000;
+            for (long long b = 126; b < 142; ++b) B.orders.push_back({ 1, b * 8 + 3, b == 128 ? 45 : b == 134 ? 120 : 20, now - 20 * MIN, 0 });
+            for (long long b = 110; b < 124; ++b) B.orders.push_back({ 0, b * 8 + 3, 20, now - 20 * MIN, 0 });
+            return B; };
+        lqz::Ctx c; c.dir = 1; c.org = 900; c.ext = 1000; c.id = 31; c.active = false; c.ctMin = 600;
+        auto exits = [](const lqz::Engine& E) { std::vector<lqz::Zone> v; for (auto& z : E.shown()) if (z.kind == lqz::EXIT) v.push_back(z); return v; };
+        lqz::Engine E; E.setParams(lqz::forMarket("ES")); E.setContext(c); long long t = 50 * MIN; E.step(t, bk(t), ga, gc);
+        std::vector<lqz::Zone> x = exits(E); C(x.size() == 1 && x[0].lo == 128 * 8 && x[0].ratio > 2.0, "ES: EXIT = the nearest band >= 1.3x (45 lots), not the biggest further out");
+        std::vector<lqz::Event> ev = E.takeEvents(); int sh = 0; long long shLo = 0; for (auto& e : ev) if (e.what == 'S') { ++sh; shLo = e.z.lo; }
+        C(sh == 1 && shLo == 134 * 8, "the biggest band (120 lots) is recorded once as the shadow S");
+        t += 6000; E.step(t, bk(t), ga, gc); ev = E.takeEvents(); sh = 0; for (auto& e : ev) if (e.what == 'S') ++sh;
+        C(sh == 0, "same biggest band next step: no new shadow line");
+        lqz::Params p = lqz::forMarket("ES"); C(lqz::parseParams("EXIT_PICK,0\nEXIT_PICK,5\n", p) == 1 && p.exitPick == 0, "EXIT_PICK,0 taken, 5 refused");
+        lqz::Engine E2; E2.setParams(p); E2.setContext(c); E2.step(t, bk(t), ga, gc); x = exits(E2); C(x.size() == 1 && x[0].lo == 134 * 8, "EXIT_PICK,0: back to the biggest band");
+        ev = E2.takeEvents(); sh = 0; shLo = 0; for (auto& e : ev) if (e.what == 'S') { ++sh; shLo = e.z.lo; } C(sh == 1 && shLo == 128 * 8, "EXIT_PICK,0: the nearest band becomes the shadow");
+        lqz::Engine E3; E3.setParams(lqz::forMarket("NG")); E3.setContext(c); E3.step(t, bk(t), ga, gc); x = exits(E3);
+        C(x.size() == 1 && x[0].lo == 128 * 8, "NG (2x rule): the nearest 2x band, one zone");
+        ev = E3.takeEvents(); sh = 0; shLo = 0; for (auto& e : ev) if (e.what == 'S') { ++sh; shLo = e.z.lo; } C(sh == 1 && shLo == 134 * 8, "NG: the strongest 2x band is the shadow");
+        lqz::Ctx cn = c; cn.news = true; cn.id = 32; lqz::Engine E4; E4.setParams(lqz::forMarket("ES")); E4.setContext(cn); E4.step(t, bk(t), ga, gc); ev = E4.takeEvents(); sh = 0;
+        for (auto& e : ev) { if (e.what == 'S') ++sh; }
+        C(sh == 0 && exits(E4).empty(), "release window: no EXIT, no shadow");
+        lqz::Event se{ 1, 'S', x[0] }; const std::string rl = lqz::recLine(100, se, c, 0.25, nullptr, 0, 1);
+        C(rl.substr(0, 6) == "Z|100|" && rl[6] == 'S' && rl.substr(rl.size() - 4) == "|0|1", "shadow record line: what S, rule, pick"); }
     std::printf("t_lqz: %d passed, %d failed\n", passes, fails); return fails ? 1 : 0;
 }
