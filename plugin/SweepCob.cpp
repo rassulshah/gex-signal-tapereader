@@ -319,6 +319,7 @@ int SWC_CLASS::draw(void) {
         v.X = [this, off](int j) { PNT p; p.set(j + off, 0.0f, kBarCenter); return (double)p.h; };
         FONT fb; fb.id = HELVETICA; fb.size = 10; fb.style = BOLD;
         FONT fp = fb; fp.style = PLAIN;
+        FONT fsm = fb; fsm.size = 8; fsm.style = PLAIN;   // (1.23.0) the small 2nd line of a badge (B thrust, Cob level), smaller than the badge name
         v.textW = [this, &fb](const std::string& s) { setFont(fb); return (int)getTextWidth(s.c_str(), -1); };
         v.textH = 14;
         { PNT p; p.set((int)n - 1, 0.0f, kBarCenter); v.lastX = std::min((int)pane.right, (int)p.h + v.bw / 2 + 1); }   // nothing right of the last bar
@@ -388,7 +389,8 @@ int SWC_CLASS::draw(void) {
 #endif
             } else {
                 if (p.y0 < T || p.y1 > Bt || p.x0 < L || p.x1 > R) continue;
-                setFont(p.plain ? fp : fb); setTextColor((COLOR)p.col);   // (1.8.0) the B / F in the regular font
+                setFont(p.small ? fsm : p.plain ? fp : fb); setTextColor((COLOR)p.col);   // (1.8.0) the B / F in the regular font; (1.23.0) a badge's 2nd line (B thrust, Cob level) smaller
+                if (p.ctr) { RCT r; r.set(swcC(p.x0), swcC(p.y0), swcC(p.x1 + 1), swcC(p.y1)); r.drawText(p.s.c_str(), true, false); continue; }   // (1.23.0) a badge text: centred in its box, no left gap
                 RCT r; r.set(swcC(p.x0), swcC(p.y0), swcC(p.x1 + 2), swcC(p.y1)); r.drawText(p.s.c_str(), false, false);
             }
         }
@@ -404,12 +406,12 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // on the price chart
-    p->setDescription("LRA Sweep Cob ZigZag v1.22.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.22.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob ZigZag v1.23.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
+    p->setVersion("1.23.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
-    p->setDescription("LRA Sweep Cob v1.22.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.22.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Sweep Cob v1.23.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
+    p->setVersion("1.23.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

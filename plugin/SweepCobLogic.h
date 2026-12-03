@@ -37,7 +37,10 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.22.0";   // 1.22.0 (2026-12-02 18:36 CT "ok build", the 3 ENT slots): brokenPivots() - lsSweepCobZig adds the pivots the latest Rly / Cob broke to LRA_PBA_
+static const char* const VERSION = "1.23.0";   // 1.23.0 (2026-12-02 23:19-23:20 CT, Rassul "remove the space on the left of the badges of B, Pb and Rev badges", "same with Rly and any other badge"): every badge text (Cob / Lvp / Pb / Rly / Rev / B + thrust) is centred in its box (drawn centred over the whole box, not left-aligned from +3 px) and the box is BADGE_PAD (4 px) wider than its text, was 6; 23:21 CT "make the strength line for the B badge smaller font than the B": the B badge's Thrust line in a smaller font (8 pt); 23:22 CT "for the Cob badge, put the level below the cob": "Cob" with its level on a small 2nd line (was "Cob S1" on one line); 23:23 CT "shorten the Rev to just R": the Rev badge reads R
+static const int BADGE_PAD = 4;   // (1.23.0) px of box around a badge's text (2 each side)
+static const int ROW2_CUT = 3;     // (1.23.0) the small 2nd line of a badge is this many px lower than a full row
+// was VERSION = "1.22.0";   // 1.22.0 (2026-12-02 18:36 CT "ok build", the 3 ENT slots): brokenPivots() - lsSweepCobZig adds the pivots the latest Rly / Cob broke to LRA_PBA_
 // was VERSION = "1.21.0";   // 1.21.0 (2026-12-02 16:40 CT): host only - lsSweepCobZig shares the latest Rly / Cob pullback (LRA_PBA_: side, origin, extreme, active) for the Limit Profile ENT zones
 // was VERSION = "1.20.0";   // 1.20.0 (2026-12-02, Rassul 15:40-15:45 CT, mockup local-break-badges.html, "build"): up to 3 breaks per Rly (one per pivot it broke, each beyond the one before), each a "B" badge in the Rly colour with the break candle's Thrust on line 2 (was one white B); F after the first break
 // was VERSION = "1.19.0";   // 1.19.0 (2026-12-02, Rassul 14:42-14:46 CT "it should be on the earlier Break", "it should be a bar that is breaking a pivot , its low should be at or below the pivot and its high should be above it and its range should be increasing , being bigger han the prior bar"): the white B = the first candle of the Rly wave whose low is at or below the pivot and high above it (bear: high at or above, low below) with a range bigger than the candle before - no close through needed
@@ -354,7 +357,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
 }
 
 // ---- drawing: SDK-free primitives ------------------------------------------------------------------------------------------------------------
-struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; int bar = -1; bool thin = false; bool plain = false; };   // (1.8.0) plain = drawn in the regular (not bold) font   // (1.7.0) thin = a 1 px line (the Rly test lines)   // (1.5.0) bar = the pivot bar a ZigZag label / badge belongs to (published so other marks keep clear), -1 = none   // k 0 fill, 1 text (bold 10), 2 line
+struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; int bar = -1; bool thin = false; bool plain = false; bool ctr = false; bool small = false; };   // (1.23.0) small = the 2nd line of a badge (B thrust, Cob level), a smaller font than the badge name   // (1.23.0) ctr = a badge text, centred in its box (x0..x1 = the box)   // (1.8.0) plain = drawn in the regular (not bold) font   // (1.7.0) thin = a 1 px line (the Rly test lines)   // (1.5.0) bar = the pivot bar a ZigZag label / badge belongs to (published so other marks keep clear), -1 = none   // k 0 fill, 1 text (bold 10), 2 line
 struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW; int textH = 14; int lastX = 100000;
     std::vector<Prim> keep; };   // (1.5.0) pixel boxes other indicators already drew (SignalBoard L / Z / K): our labels and badges go past them
 static const unsigned C_RLY = 0x003B82F6;   // (1.4.0) the Rly blue (as his HHRly mark)
@@ -496,25 +499,28 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             for (const Prim& q : v.keep) { if (hits(f, q)) return true; }
             return false; };
         const int up = w.dir > 0 ? 1 : 0; int edge = up ? p.y1 - 4 : p.y1 + 4;   // the outer edge so far
-        auto place = [&](Prim& f, int gap) { for (int k = 0; k < 6; ++k) { f.y0 = up ? edge - gap - v.textH : edge + gap; f.y1 = f.y0 + v.textH;
+        auto place = [&](Prim& f, int gap, int hh = 0) { if (hh <= 0) hh = v.textH; for (int k = 0; k < 6; ++k) { f.y0 = up ? edge - gap - hh : edge + gap; f.y1 = f.y0 + hh;
                 if (!taken(f)) { edge = up ? f.y0 : f.y1; return true; } edge = up ? f.y0 : f.y1; gap = 2; } return false; };
         const std::string s = ratioText(w.dr, true, w.dir); const int tw = v.textW(s);
         Prim t; t.k = 1; t.s = s; t.col = w.dir > 0 ? C_UP : C_DN; t.x0 = p.x1 - tw / 2; t.x1 = t.x0 + tw; t.bar = w.e;
         if (place(t, 0)) tx.push_back(t);
-        struct Bd { std::string s; unsigned col; }; std::vector<Bd> bs;
-        if (w.cob) bs.push_back(Bd{ cobText(w), w.dir > 0 ? C_UP : C_DN });   // (1.6.0, Rassul 08:08 CT "update the cob badge so its consistent with the Cob that i display on the Price Wave") the Price Wave Cob, nearest the ratio
-        if (w.lvp) bs.push_back(Bd{ "Lvp", w.dir > 0 ? C_DN : C_UP });   // (1.3.0) the Cob's colour
-        if (w.pb && !w.lvp) bs.push_back(Bd{ "Pb", w.dir > 0 ? C_DN : C_UP });   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
-        if (w.rly) bs.push_back(Bd{ "Rly", C_RLY });                     // (1.5.0) a badge, as the others
-        for (const Bd& d : bs) { const std::string& b2 = d.s; const int bw2 = v.textW(b2) + 6;
+        struct Bd { std::string s; unsigned col; std::string l2; }; std::vector<Bd> bs;
+        if (w.cob) { const size_t a = w.lv.find('/'); bs.push_back(Bd{ "Cob", w.dir > 0 ? C_UP : C_DN, a == std::string::npos ? w.lv : w.lv.substr(0, a) }); }   // (1.23.0, Rassul 23:22 CT "for the Cob badge, put the level below the cob") "Cob" with its level on a small 2nd line   // (1.6.0, Rassul 08:08 CT "update the cob badge so its consistent with the Cob that i display on the Price Wave") the Price Wave Cob, nearest the ratio
+        if (w.lvp) bs.push_back(Bd{ "Lvp", w.dir > 0 ? C_DN : C_UP, "" });   // (1.3.0) the Cob's colour
+        if (w.pb && !w.lvp) bs.push_back(Bd{ "Pb", w.dir > 0 ? C_DN : C_UP, "" });   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
+        if (w.rly) bs.push_back(Bd{ "Rly", C_RLY, "" });                     // (1.5.0) a badge, as the others
+        for (const Bd& d : bs) { const std::string& b2 = d.s; const int bw2 = std::max(v.textW(b2), d.l2.empty() ? 0 : v.textW(d.l2)) + BADGE_PAD;
+            const int hh = d.l2.empty() ? v.textH : 2 * v.textH - ROW2_CUT;
             Prim f; f.k = 0; f.col = d.col; f.x0 = p.x1 - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = w.e;
-            if (!place(f, 3)) continue;
-            Prim g; g.k = 1; g.s = b2; g.col = 0x00FFFFFF; g.x0 = f.x0 + 3; g.x1 = f.x1 - 3; g.y0 = f.y0; g.y1 = f.y1;
-            badges.push_back(f); tx.push_back(g); }
+            if (!place(f, 3, hh)) continue;
+            Prim g; g.k = 1; g.s = b2; g.col = 0x00FFFFFF; g.x0 = f.x0; g.x1 = f.x1; g.y0 = f.y0; g.y1 = f.y0 + v.textH; g.ctr = true;
+            badges.push_back(f); tx.push_back(g);
+            if (!d.l2.empty()) { Prim g2 = g; g2.s = d.l2; g2.small = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; tx.push_back(g2); } }
     }
     // (1.13.0) the Rev badge on its candle: green over a bullish Rev candle, red under a bearish one, past what is already placed
     for (const Wave& w : E.W) { if (w.rev < v.first || w.rev > v.last || w.rev >= (int)E.B.size()) continue;
-        const int d = -w.dir; const Bar& b = E.B[(size_t)w.rev]; const std::string s2 = "Rev"; const int bw2 = v.textW(s2) + 6;
+        const int d = -w.dir; const Bar& b = E.B[(size_t)w.rev]; const std::string s2 = "R";   // (1.23.0, Rassul 23:23 CT "shorten the Rev to just R") was "Rev"
+        const int bw2 = v.textW(s2) + BADGE_PAD;
         Prim f; f.k = 0; f.col = d > 0 ? C_UP : C_DN; const int xc = (int)std::lround(v.X(w.rev)); f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = w.rev;
         int edge = d > 0 ? (int)std::lround(v.Y(b.h)) - 3 : (int)std::lround(v.Y(b.l)) + 3; bool ok = false;
         for (int k = 0; k < 8 && !ok; ++k) { f.y0 = d > 0 ? edge - v.textH : edge; f.y1 = f.y0 + v.textH;
@@ -524,7 +530,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             if (!hit) for (const Prim& q : v.keep) if (hits(f, q)) { hit = true; break; }
             if (!hit) ok = true; else edge = d > 0 ? f.y0 - 2 : f.y1 + 2; }
         if (!ok) continue;
-        Prim g; g.k = 1; g.s = s2; g.col = 0x00FFFFFF; g.x0 = f.x0 + 3; g.x1 = f.x1 - 3; g.y0 = f.y0; g.y1 = f.y1; g.bar = w.rev;
+        Prim g; g.k = 1; g.s = s2; g.col = 0x00FFFFFF; g.x0 = f.x0; g.x1 = f.x1; g.y0 = f.y0; g.y1 = f.y1; g.bar = w.rev; g.ctr = true;
         badges.push_back(f); tx.push_back(g); }
     // (1.7.0, Rassul 2026-12-02 08:18-08:34 CT "I want to draw a test line, which is at the prior high . it is drawn as long as the Rly is valid
     // upto the point it is tested until the next Rly or a counter raly", "identify local breakouts after the rly by putting a B in the candle
@@ -571,10 +577,10 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                         if (used.insert(i).second && i >= v.first && i <= v.last) {
                             const double th = thrustOf(E, i); char tb[16]; std::snprintf(tb, sizeof tb, "%.1f", th > 0 ? th : 0.0);
                             const std::string l2 = th > 0 ? std::string(tb) : std::string("-");
-                            const int bw2 = std::max(v.textW("B"), v.textW(l2)) + 6, xc = (int)std::lround(v.X(i));
+                            const int bw2 = std::max(v.textW("B"), v.textW(l2)) + BADGE_PAD, xc = (int)std::lround(v.X(i));
                             Prim f; f.k = 0; f.col = up ? C_UP : C_DN; f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = i;
                             int edge = up ? (int)std::lround(v.Y(b.h)) - 3 : (int)std::lround(v.Y(b.l)) + 3; bool ok = false;
-                            for (int tries = 0; tries < 8 && !ok; ++tries) { f.y0 = up ? edge - 2 * v.textH : edge; f.y1 = f.y0 + 2 * v.textH;
+                            for (int tries = 0; tries < 8 && !ok; ++tries) { f.y0 = up ? edge - (2 * v.textH - ROW2_CUT) : edge; f.y1 = f.y0 + 2 * v.textH - ROW2_CUT;
                                 bool hit = f.y0 < v.t || f.y1 > v.b || f.x0 < v.l || f.x1 > v.r;
                                 if (!hit) for (const Prim& q : tx) if (hits(f, q)) { hit = true; break; }
                                 if (!hit) for (const Prim& q : badges) if (hits(f, q)) { hit = true; break; }
@@ -582,8 +588,8 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                                 if (!hit) for (const Prim& q : v.keep) if (hits(f, q)) { hit = true; break; }
                                 if (!hit) ok = true; else edge = up ? f.y0 - 2 : f.y1 + 2; }
                             if (ok) { bBoxes.push_back(f);
-                                Prim g1; g1.k = 1; g1.s = "B"; g1.col = 0x00000000; g1.x0 = xc - v.textW("B") / 2; g1.x1 = f.x1 - 1; g1.y0 = f.y0; g1.y1 = f.y0 + v.textH; g1.bar = i; bLetters.push_back(g1);
-                                Prim g2; g2.k = 1; g2.s = l2; g2.col = 0x00000000; g2.plain = true; g2.x0 = xc - v.textW(l2) / 2; g2.x1 = f.x1 - 1; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; g2.bar = i; bLetters.push_back(g2); } }
+                                Prim g1; g1.k = 1; g1.s = "B"; g1.col = 0x00000000; g1.x0 = f.x0; g1.x1 = f.x1; g1.ctr = true; g1.y0 = f.y0; g1.y1 = f.y0 + v.textH; g1.bar = i; bLetters.push_back(g1);
+                                Prim g2; g2.k = 1; g2.s = l2; g2.col = 0x00000000; g2.plain = true; g2.small = true; g2.x0 = f.x0; g2.x1 = f.x1; g2.ctr = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; g2.bar = i; bLetters.push_back(g2); } }
                         if (first) { first = false;   // (1.8.0) F = the first of the next 3 candles in the Rly's colour with a higher high and close than the break candle (bear: lower)
                             for (int j = i + 1; j < n && j <= i + 3; ++j) { const Bar& fb = E.B[(size_t)j];
                                 if (up ? (fb.c > fb.o && fb.h > b.h && fb.c > b.c) : (fb.c < fb.o && fb.l < b.l && fb.c < b.c)) {
