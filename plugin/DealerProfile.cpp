@@ -162,14 +162,17 @@ static int& dpGHoldSec() { static int s = 60; return s; }   // (2.59.0) the node
 static const bool DP_LIQ_RANK_FRONT = true;   // (2.52.0, Rassul 2026-11-03 "the rank in front of the liquidity", mockup rank_front.png) Liquidity column: [rank] | R S notP F + bar | lots score pct% - the rank box at the row's FRONT (left), one aligned column
 static const bool DP_LIQ_RANK_RIGHT = !DP_LIQ_RANK_FRONT;   // was true (2.42.0, Rassul 10:36 CT "the rank of the liquidity should also be after the level label") Liquidity column: bar | lots pct% names | [rank]
 static const bool DP_KEYS_RIGHT = true;    // (2.40.0, Rassul "move the levels to the right side before the liquidity profile")
-static const bool GEX_ON = true; static const int GEX_W = 120;   // (2.79.0) the GEX column right of the Liq strip and its width, px
+static const bool GEX_ON = true; static const int GEX_W = 120;   // (2.79.0) the GEX column right of the Liq strip and its width, px (with the profile)
+static bool g_gexProfile = false; static long long g_gexProfMs = -100000;   // (2.80.0) the bar profile is OFF by default (Rassul 11:23 CT "lets make showing the profile not the default so the default will be like the lm badge with a ratio"); on = PROFILE,1 in lsFlexLevels\LRA-GexCol.csv
+static int gexColW() { return g_gexProfile ? GEX_W : 58; }
 static const bool LQZ_ON = true; static const int LQZ_W = 58;   // (2.73.0) the Liq strip (ENT / EXIT zones) and its width, px, left of the Key Levels column
 static const bool DP_LIQ_COL = false;      // (2.71.0) the Liquidity column on the right: hidden (Rassul 2026-11-25)
 static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-02 10:27-10:30 CT "the liquidity column is taking up too much space, reduce it by 25% ... make them the same size") 200 + 230 -> 170 + 170 = 340   // was 200, 230:   // (2.40.0) right mode: Key Levels 200 px + Liquidity 230 px (bars + "465  52%  VAH") = one published Levels width of 430 (<= 460)
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.79.0";   // (2.79.0, Rassul 2026-12-03 09:14-09:40 CT "similar to the liq column lets add another column that shows the abs gex", "2 gex levels for entries and 2 for exits with same rules like liq", "call it GE1 and GE2 and GT1 and GT2", "lets just stick with net gex for now", mockup claude.ai/artifact/8ztLbPr8G7eENxspWg9Kch, "ok. build") the GEX column right of the Liq strip (GexColLogic.h 1.0.0): one bar per MenthorQ strike, |net GEX| length, red < 0 / green > 0, the amount in black inside the bar, GE1 / GE2 / GT1 / GT2 badges with the ratio in bold italic left of the bar; a bold white border when a GEX mark and a Liq mark share the price
+static const char* DP_VERSION = "2.80.0";   // (2.80.0, Rassul 2026-12-03 11:06-11:50 CT "lets use abs gex", "you dont need to use decimals", "lets make showing the profile not the default so the default will be like the lm badge with a ratio", "one in each zone", "go"; mockup claude.ai/artifact/8ztLbPr8G7eENxspWg9Kch v17) GexColLogic 1.1.0: the GEX column uses MenthorQ's ABSOLUTE GEX (NODEX, lra.index_book abs_gex) for the sizes and the GE / GT picks, the net sign for the colour; by default only the badges ("GE2 3.1x" / "62M") in a 58 px column; PROFILE,1 in lsFlexLevels\LRA-GexCol.csv turns the bar profile back on (120 px)
+// was static const char* DP_VERSION = "2.79.0";   // (2.79.0, Rassul 2026-12-03 09:14-09:40 CT "similar to the liq column lets add another column that shows the abs gex", "2 gex levels for entries and 2 for exits with same rules like liq", "call it GE1 and GE2 and GT1 and GT2", "lets just stick with net gex for now", mockup claude.ai/artifact/8ztLbPr8G7eENxspWg9Kch, "ok. build") the GEX column right of the Liq strip (GexColLogic.h 1.0.0): one bar per MenthorQ strike, |net GEX| length, red < 0 / green > 0, the amount in black inside the bar, GE1 / GE2 / GT1 / GT2 badges with the ratio in bold italic left of the bar; a bold white border when a GEX mark and a Liq mark share the price
 // was static const char* DP_VERSION = "2.78.0";   // (2.78.0, Rassul 2026-12-03 08:40-08:44 CT "for exit you can use 2 levels ... call it E1 and E2", "lets update to 200", "just build") LiqZoneLogic V14d: EXIT = E1 / E2, the two biggest prices beyond the Rly extreme up to the 200% extension ("?" until tested)
 // was static const char* DP_VERSION = "2.77.1";   // (2.77.1, Rassul 2026-12-03 08:37 CT "keep it until the next rally or as long as the current rly is still in play .. so call it Lm1 and Lm2") LiqZoneLogic V14c: the entry spots are Lm1 / Lm2 and stay after the pullback ends, until the next Rly or a close back beyond the origin
 // was static const char* DP_VERSION = "2.77.0";   // (2.77.0, Rassul 2026-12-02 23:33 CT "build" on claude.ai/artifact/Df85Jd7SiYaWnZ2EXS9eDj; "i dont want bands"; "i dont want too much computation power used for the profile"; 23:35 "do you remember the compact approach") LiqZoneLogic 1.4.0: ONE PRICE each, the same compact 2-line badge in the Liq strip - S1 (biggest price 38-62% back) / S2 (62% back to the origin), EXIT = the nearest 2x price read once when the pullback is confirmed (6E: the retest of the Rly extreme); the order book is copied only when a read is due (pullback start / confirm / a closed candle), not every 5 s
@@ -2040,7 +2043,7 @@ void DealerProfile::flushLines(const Settings& S)
     // (2.40.0, Rassul 2026-11-01 "move the levels to the right side before the liquidity profile") the published Levels width holds BOTH: the Key
     // Levels column [colAll.l, colAll.l + kWr] then the Liquidity column [.., colAll.r]; a squeezed chart shrinks both in proportion
     const int lqzW = (LQZ_ON && DP_KEYS_RIGHT && !DP_LIQ_COL && colAll.w() >= LQZ_W + 120) ? LQZ_W : 0;   // (2.73.0) the Liq strip at the left of the published width
-    const int gexW = (GEX_ON && lqzW > 0 && colAll.w() >= LQZ_W + GEX_W + 120) ? GEX_W : 0;   // (2.79.0) the GEX column right of the Liq strip
+    const int gexW = (GEX_ON && lqzW > 0 && colAll.w() >= LQZ_W + gexColW() + 120) ? gexColW() : 0;   // (2.79.0) the GEX column right of the Liq strip
     const int kWr = DP_KEYS_RIGHT ? (DP_LIQ_COL ? std::max(60, (int)((long long)colAll.w() * DP_KEYS_RW / (DP_KEYS_RW + DP_LQ_RW))) : colAll.w() - lqzW - gexW) : 0;   // (2.79.0) - the GEX column   // (2.71.0) no Liquidity column: the Key Levels column is the whole published width
     bp::Box col = colAll; if (DP_KEYS_RIGHT) col.l = colAll.l + lqzW + gexW + kWr;
     RCT pane; pane.getPaneRect(false);
@@ -2112,17 +2115,31 @@ void DealerProfile::flushLines(const Settings& S)
         const int gl = colAll.l + lqzW, gr = kL; const COLOR gbg2 = getBackgroundColor(); box((short)gl, (short)pane.top, (short)gr, (short)pane.bottom, gbg2);
         line((short)gl, (short)pane.top, (short)gl, (short)pane.bottom, 0x00334155, 1);
         cs.gxDrawn = 0; const int zf = std::max(10, sf), rf = zf + 2, th = dcol::textPx(zf);
-        if (nb > 0) {
+        if (nb > 0 && !g_gexProfile) {   // (2.80.0) the default: only GE1 / GE2 / GT1 / GT2, like the Liq strip's Lm badges - "GE2 3.1x" / "62M", net sign = colour
+            std::vector<std::pair<int, int> > used;
+            for (const gxc::Mark& m : cs.gx.marks()) { PNT a; a.set((int)nb - 1, (float)m.px); const int y = (int)a.v, need = 2 * (th + 1) + 2;
+                int y0 = y - need / 2, y1 = y0 + need; if (y0 < (int)pane.top || y1 > (int)pane.bottom) continue;
+                bool clash = false; for (const auto& u : used) if (y0 < u.second && u.first < y1) clash = true;
+                if (clash) continue;
+                used.push_back(std::make_pair(y0, y1));
+                const COLOR fill = m.gex < 0 ? (COLOR)0x00EF4444 : (COLOR)0x0022C55E; const int x0 = gl + 3, x1 = gr - 3;
+                const bool both = [&]() { const double tol = cs.lqzTick > 0 ? cs.lqzTick * 2 : 0.01; for (const lqz::Zone& z : cs.lqz.shown()) if (std::fabs((double)z.lo * cs.lqzTick - m.px) <= tol) return true; return false; }();
+                if (!muteDraw) { RCT r; r.set((short)x0, (short)y0, (short)x1, (short)y1); r.draw(both ? 2 : 1, both ? (COLOR)0x00F8FAFC : fill, fill, DRAW_OPAQUE, PAT_SOLID); }
+                const std::string l1 = m.label() + " " + m.ratioText(), l2 = gxc::amountText(m.size); const int cx = (x0 + x1) / 2, ym = (y0 + y1) / 2, zh = th + 1;
+                textLJ((short)(cx - textW(l1.c_str(), zf, true) / 2), (short)(ym - zh / 2), l1.c_str(), (COLOR)0x00000000, zf, true);
+                textLJ((short)(cx - textW(l2.c_str(), zf, false) / 2), (short)(ym + zh / 2), l2.c_str(), (COLOR)0x00000000, zf, false);
+                ++cs.gxDrawn; } }
+        if (nb > 0 && g_gexProfile) {   // (2.79.0) the profile (on with PROFILE,1)
             const std::vector<gxc::Strike>& SK = cs.gx.strikes(); double mx = 0; std::vector<std::pair<int, const gxc::Strike*> > vis;
-            for (const gxc::Strike& k : SK) { PNT a; a.set((int)nb - 1, (float)k.px); const int y = (int)a.v; if (y < (int)pane.top + 2 || y > (int)pane.bottom - 2 || k.gex == 0) continue; vis.push_back(std::make_pair(y, &k)); mx = std::max(mx, std::fabs(k.gex)); }
+            for (const gxc::Strike& k : SK) { PNT a; a.set((int)nb - 1, (float)k.px); const int y = (int)a.v; if (y < (int)pane.top + 2 || y > (int)pane.bottom - 2 || k.size() <= 0) continue; vis.push_back(std::make_pair(y, &k)); mx = std::max(mx, k.size()); }
             int gap = 1000; for (size_t q = 1; q < vis.size(); ++q) gap = std::min(gap, std::abs(vis[q].first - vis[q - 1].first));
             const int bh = std::max(4, std::min(th + 4, (int)(gap * 0.7))); const int bx1 = gr - 4, badgeW = 30, bxMax = bx1 - (gl + 4 + badgeW + 4);
             const double tolPx = (SK.size() >= 2 ? std::fabs(SK[1].px - SK[0].px) * 0.25 : 0.01);
             for (const auto& vy : vis) { const gxc::Strike& k = *vy.second; const int y = vy.first;
-                const int w = std::max(2, (int)((double)bxMax * std::fabs(k.gex) / std::max(1.0, mx) + 0.5)); const int bx0 = bx1 - w;
+                const int w = std::max(2, (int)((double)bxMax * k.size() / std::max(1.0, mx) + 0.5)); const int bx0 = bx1 - w;
                 const COLOR fill = k.gex < 0 ? (COLOR)0x00EF4444 : (COLOR)0x0022C55E;
                 if (!muteDraw) { RCT r; r.set((short)bx0, (short)(y - bh / 2), (short)bx1, (short)(y + bh / 2)); r.draw(1, fill, fill, DRAW_OPAQUE, PAT_SOLID); }
-                const std::string amt = gxc::amountText(k.gex); const int aw = textW(amt.c_str(), zf, true); const bool fit = w >= aw + 6 && bh >= th;
+                const std::string amt = gxc::amountText(k.size()); const int aw = textW(amt.c_str(), zf, true); const bool fit = w >= aw + 6 && bh >= th;
                 if (fit) textC((short)((bx0 + bx1) / 2), (short)y, amt.c_str(), (COLOR)0x00000000, zf, true); else textRJ((short)(bx0 - 3), (short)y, amt.c_str(), (COLOR)0x00CBD5E1, zf, false);
                 const gxc::Mark* m = cs.gx.markAt(k.px, tolPx);
                 if (m) { const std::string lab = m->label(), rt = m->ratioText();
@@ -3011,10 +3028,16 @@ void DealerProfile::liqZoneStep(ColsState& cs, lpf::Feed& F, const std::string& 
         cs.lqz.setContext(c);
         {   // (2.79.0) the GEX column: the strikes when the dealer file changed (k + the contract offset), the same Rly context in points
             if (cs.gxStamp != loadedStamp) { cs.gxStamp = loadedStamp; std::vector<gxc::Strike> S;
-                for (const dl::Node& n : D.nodes) if (n.hasUsd && dpFinite(n.usd) && dpFinite(n.k)) { gxc::Strike x; x.px = (double)n.k + (double)off; x.gex = (double)n.usd; S.push_back(x); }
+                for (const dl::Node& n : D.nodes) if (n.hasUsd && dpFinite(n.usd) && dpFinite(n.k)) { gxc::Strike x; x.px = (double)n.k + (double)off; x.gex = (double)n.usd;
+                    for (const dpaudit::NodeX& q : nx) if (std::fabs((double)q.k - (double)n.k) < 1e-6 && dpFinite(q.absG) && q.absG > 0) { x.abs = q.absG; break; }   // (2.80.0) MenthorQ's absolute GEX (NODEX)
+                    S.push_back(x); }
                 cs.gx.setStrikes(S); }
             gxc::Ctx g; g.dir = c.dir; g.org = (double)c.org * tick; g.ext = (double)c.ext * tick; g.pext = (double)c.pext * tick; g.pconf = c.pconf; g.active = c.active; g.id = c.id;
-            cs.gx.setContext(g); } }
+            cs.gx.setContext(g);
+            if (nowF - g_gexProfMs >= 60000 || nowF < g_gexProfMs) { g_gexProfMs = nowF; bool on = false;   // (2.80.0) the profile switch, once a minute
+                std::ifstream in((dpFlexDir() + "LRA-GexCol.csv").c_str(), std::ios::binary); std::string ln;
+                while (in && std::getline(in, ln)) { if (!ln.empty() && ln.back() == '\r') ln.pop_back(); if (ln == "PROFILE,1") on = true; }
+                g_gexProfile = on; } } }
     {   RTARRAY bc(barClose); RTARRAYI bt(barDateTime); const long n = std::min<long>(nb, std::min<long>((long)bt.count, (long)bc.count)); const int k = (int)n - 2;
         if (k >= 0) { const long long t = (long long)bt[k]; const double c = (double)bc[k];
             if (t > cs.lqzLastBar && dpFinite(c) && c > 0) { cs.lqzLastBar = t; cs.lqz.onBarClose(nowF, (long long)std::llround(c / tick)); cs.gx.onBarClose(c); } } }
@@ -3165,7 +3188,7 @@ short DealerProfile::rightEdge(const RCT& pane)
 // detail that used to sit in the wide label (price, odds "33%  /  50%", liquidity, STALE / age) is in the badge's hover.
 // (2.14.0) the Levels column is at least 124 px so "LonHI+ 7755.75 476" fits (the setting can make it wider, never narrower than that)
 // (2.40.0) DP_LINES: + the Key Levels column (it sits inside the published Levels width, left of the Liquidity column)
-static int lvlW(const Settings& c) { if (DP_LINES) return std::min(cb::range(cb::LEVELS).hi, (DP_KEYS_RIGHT ? (DP_LIQ_COL ? DP_KEYS_RW + DP_LQ_RW : DP_KEYS_RW + (LQZ_ON ? LQZ_W + (GEX_ON ? GEX_W : 0) : 0)) : DP_LQ_W)); if (DP_LVC) return std::min(cb::range(cb::LEVELS).hi, DP_LVC_W); return std::min(cb::range(cb::LEVELS).hi, std::max(c.levelsW, 150) + (c.levelPct ? DP_PCT_W : 0)); }   // (2.19.0) + the % block   // (2.14.1) 150: an NQ 5-digit price + the HL block
+static int lvlW(const Settings& c) { if (DP_LINES) return std::min(cb::range(cb::LEVELS).hi, (DP_KEYS_RIGHT ? (DP_LIQ_COL ? DP_KEYS_RW + DP_LQ_RW : DP_KEYS_RW + (LQZ_ON ? LQZ_W + (GEX_ON ? gexColW() : 0) : 0)) : DP_LQ_W)); if (DP_LVC) return std::min(cb::range(cb::LEVELS).hi, DP_LVC_W); return std::min(cb::range(cb::LEVELS).hi, std::max(c.levelsW, 150) + (c.levelPct ? DP_PCT_W : 0)); }   // (2.19.0) + the % block   // (2.14.1) 150: an NQ 5-digit price + the HL block
 void DealerProfile::flushLabels(const Settings& S)
 {
     flushLines(S);   // (2.29.0) the level lines + the Key Levels / Liquidity columns; (2.40.0 cleanup) the pre-2.29 badge / column paths were removed
@@ -3281,6 +3304,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.79.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.80.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }

@@ -14,11 +14,18 @@ int main() {
     c.active = false; c.pconf = true; E.setContext(c); C(E.due(), "pullback confirmed: GT read due"); E.update(); m = E.marks();
     C(m.size() == 4 && m[2].label() == "GT1" && m[2].px == 7380 && m[3].label() == "GT2" && m[3].px == 7390, "GT1 7380 / GT2 7390");
     std::printf("GT1 %.1fx GT2 %.1fx\n", m[2].ratio, m[3].ratio);
-    C(m[0].ratioText() == "2.8x" && gxc::amountText(m[0].gex) == "9.1M", "texts 2.8x / 9.1M");
+    C(m[0].ratioText() == "2.8x" && gxc::amountText(m[0].gex) == "9M", "net-only file (abs unknown): texts 2.8x / 9M");
     C(!E.due(), "GT read once"); E.onBarClose(7381); m = E.marks(); C(m.size() == 3 && m[2].label() == "GT2", "close above GT1: GT1 gone");
     E.onBarClose(7335); m = E.marks(); C(m.size() == 0, "close below the origin: all gone");
     gxc::Engine F; F.setStrikes(S); F.setContext(c); F.update(); c.id = 2; c.dir = -1; c.pconf = false; F.setContext(c); C(F.marks().empty(), "opposite Rly drops all");
     gxc::Engine G; std::vector<gxc::Strike> flat; for (int k = 0; k < 40; ++k) flat.push_back({ 7300.0 + 5 * k, 1e6 }); G.setStrikes(flat); gxc::Ctx d = gxc::Ctx(); d.dir = 1; d.org = 7335.75; d.ext = 7367.75; d.active = true; d.id = 3; G.setContext(d); G.update();
     C(G.marks().empty() && !G.due(), "flat GEX: nothing 2x, no second read on the same candle"); G.onBarClose(7360); C(G.due(), "none shown: read again next candle");
+    {   // 1.1.0 ABSOLUTE GEX (MenthorQ SPX abs_gex mapped to ES, 2026-12-03 10:52 CT; mockup v17): GE2 7335 3.1x, GT1 7385 2.3x - the +0.4M net 7385 is a 63M wall
+        std::vector<gxc::Strike> A = { { 7290, -1072836, 14795625 }, { 7295, -1951700, 7998640 }, { 7300, -7537672, 17125450 }, { 7305, -2452344, 9237884 }, { 7310, -75760255, 157370369 }, { 7315, -2756723, 8974236 }, { 7320, -2565354, 15352771 }, { 7325, -2836386, 8380265 }, { 7330, -4035003, 44526258 }, { 7335, -20384968, 61511159 }, { 7340, -3096959, 19355580 }, { 7345, -1033879, 17227859 }, { 7350, -6350357, 23670930 }, { 7355, -1755528, 19712213 }, { 7360, -43271946, 160276900 }, { 7365, -1416148, 17194643 }, { 7370, -2847434, 28099255 }, { 7375, -1362683, 15810243 }, { 7380, -7406402, 26359280 }, { 7385, 385846, 62814017 }, { 7390, -15460783, 36403664 }, { 7395, -593679, 16418360 }, { 7400, 1542088, 26115588 }, { 7405, -4681640, 24033549 }, { 7410, -18695768, 359222051 }, { 7415, -4088995, 50472881 }, { 7420, 11671941, 54316876 }, { 7425, -2329517, 39588903 }, { 7430, 1814344, 47717216 }, { 7435, 14138742, 86106791 }, { 7440, 11332328, 43953814 }, { 7445, 1561109, 24805602 }, { 7450, 8552684, 32585271 }, { 7455, 7655169, 20436966 }, { 7460, 14525973, 157230428 }, { 7465, 8132618, 16488655 }, { 7470, 14883649, 30974648 }, { 7475, 8150560, 17757272 }, { 7480, 5837288, 16499701 } };
+        gxc::Engine H; H.setStrikes(A); gxc::Ctx h; h.dir = 1; h.org = 7335.75; h.ext = 7367.75; h.pext = 7355; h.active = true; h.pconf = true; h.id = 9; H.setContext(h); H.update();
+        auto mm = H.marks(); for (auto& q : mm) std::printf("abs %s %.0f %.1fx %s net %.0f\n", q.label().c_str(), q.px, q.ratio, gxc::amountText(q.size).c_str(), q.gex);
+        C(mm.size() == 2 && mm[0].label() == "GE2" && mm[0].px == 7335 && mm[0].ratioText() == "3.1x" && mm[1].label() == "GT1" && mm[1].px == 7385 && mm[1].ratioText() == "2.3x" && mm[1].gex > 0,
+          "abs GEX: GE2 7335 3.1x, GT1 7385 2.3x (net +), no GE1 / GT2");
+        C(gxc::amountText(mm[0].size) == "62M", "whole-number amount 62M"); }
     std::printf("t_gxc: %d passed, %d failed\n", passes, fails); return fails ? 1 : 0;
 }

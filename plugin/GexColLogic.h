@@ -20,19 +20,20 @@
 #include <algorithm>
 
 namespace gxc {
-static const char* const VERSION = "1.0.0";
-struct Strike { double px = 0, gex = 0; };
+static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-03 11:06-11:50 CT, Rassul "lets use abs gex", "you dont need to use decimals", "lets make showing the profile not the default so the default will be like the lm badge with a ratio", "go"): sizes and the GE / GT picks use MenthorQ's ABSOLUTE GEX per strike (Strike.abs, NODEX rows; |net| when absent), the net sign still gives the colour; amounts as whole numbers ("62M")
+struct Strike { double px = 0, gex = 0, abs = 0;   // gex = net GEX (the colour), abs = absolute GEX (the size); abs 0 = unknown -> |net|
+    double size() const { return abs > 0 ? abs : std::fabs(gex); } };
 struct Ctx { int dir = 0; double org = 0, ext = 0, pext = 0; bool pconf = false, active = false; long long id = 0; };
 enum Kind { GE = 0, GT = 1 };
-struct Mark { int kind = GE, slot = 1; double px = 0, gex = 0, ratio = 0; int dir = 0; double fail = 0;
+struct Mark { int kind = GE, slot = 1; double px = 0, gex = 0, size = 0, ratio = 0; int dir = 0; double fail = 0;
     std::string label() const { char b[8]; std::snprintf(b, sizeof b, "%s%d", kind == GE ? "GE" : "GT", slot); return b; }
     std::string ratioText() const { char b[16]; std::snprintf(b, sizeof b, "%.1fx", ratio); return b; } };
 
 inline double medianAbs(const std::vector<Strike>& v) {
-    std::vector<double> a; for (const Strike& s : v) a.push_back(std::fabs(s.gex)); if (a.empty()) return 0; std::sort(a.begin(), a.end());
+    std::vector<double> a; for (const Strike& s : v) a.push_back(s.size()); if (a.empty()) return 0; std::sort(a.begin(), a.end());
     return a.size() % 2 ? a[a.size() / 2] : 0.5 * (a[a.size() / 2 - 1] + a[a.size() / 2]); }
 inline std::string amountText(double g) { char b[16]; const double a = std::fabs(g);
-    if (a >= 1e9) std::snprintf(b, sizeof b, "%.1fB", a / 1e9); else if (a >= 1e6) std::snprintf(b, sizeof b, "%.1fM", a / 1e6);
+    if (a >= 1e9) std::snprintf(b, sizeof b, "%.1fB", a / 1e9); else if (a >= 1e6) std::snprintf(b, sizeof b, "%.0fM", a / 1e6);
     else if (a >= 1e3) std::snprintf(b, sizeof b, "%.0fK", a / 1e3); else std::snprintf(b, sizeof b, "%.0f", a);
     return b; }
 
@@ -62,7 +63,7 @@ private:
     std::vector<Strike> S; Ctx ctx; std::vector<Mark> ge, gt; bool geFound = false; long long geBar = -1, bars = 0, gtId = -1;
     bool geDue() const { return ctx.active && ctx.dir != 0 && !geFound && geBar != bars; }
     bool gtDue() const { return ctx.dir != 0 && ctx.pconf && ctx.id != gtId; }
-    std::vector<Strike> within(double lo, double hi) const { std::vector<Strike> v; for (const Strike& s : S) if (s.px >= lo - 1e-9 && s.px <= hi + 1e-9 && s.gex != 0) v.push_back(s); return v; }
+    std::vector<Strike> within(double lo, double hi) const { std::vector<Strike> v; for (const Strike& s : S) if (s.px >= lo - 1e-9 && s.px <= hi + 1e-9 && s.size() > 0) v.push_back(s); return v; }
     void readGE(double span) { ++reads; ge.clear();
         auto at = [&](double f) { return ctx.ext - ctx.dir * f * span; };
         const double a = at(0.382), b = at(0.618), c = at(1.15);
@@ -72,17 +73,17 @@ private:
         for (int slot = 1; slot <= 2; ++slot) { const Strike* best = nullptr;
             for (const Strike& s : all) { const double r = (ctx.ext - s.px) * ctx.dir / span;
                 const bool in = slot == 1 ? (r >= 0.382 - 1e-9 && r <= 0.618 + 1e-9) : (r > 0.618 + 1e-9 && r <= 1.15 + 1e-9);
-                if (in && (!best || std::fabs(s.gex) > std::fabs(best->gex))) best = &s; }
+                if (in && (!best || s.size() > best->size())) best = &s; }
             (void)b;
-            if (best && std::fabs(best->gex) >= minX * med - 1e-9) { Mark m; m.kind = GE; m.slot = slot; m.px = best->px; m.gex = best->gex; m.ratio = std::fabs(best->gex) / med; m.dir = ctx.dir; m.fail = ctx.org; ge.push_back(m); } } }
+            if (best && best->size() >= minX * med - 1e-9) { Mark m; m.kind = GE; m.slot = slot; m.px = best->px; m.gex = best->gex; m.size = best->size(); m.ratio = best->size() / med; m.dir = ctx.dir; m.fail = ctx.org; ge.push_back(m); } } }
     void readGT(double span) { ++reads; gt.clear();
         const double far = ctx.org + ctx.dir * 2.0 * span;
         std::vector<Strike> v; for (const Strike& s : within(std::min(ctx.ext, far), std::max(ctx.ext, far))) if ((s.px - ctx.ext) * ctx.dir > 1e-9) v.push_back(s);
         if ((int)v.size() < minStrikes) return;
         const double med = medianAbs(v); if (med <= 0) return;
-        std::stable_sort(v.begin(), v.end(), [](const Strike& a, const Strike& b) { return std::fabs(a.gex) > std::fabs(b.gex); });
-        for (size_t q = 0; q < v.size() && gt.size() < 2; ++q) { if (std::fabs(v[q].gex) < minX * med - 1e-9) break;
-            Mark m; m.kind = GT; m.px = v[q].px; m.gex = v[q].gex; m.ratio = std::fabs(v[q].gex) / med; m.dir = ctx.dir; m.fail = ctx.org; gt.push_back(m); }
+        std::stable_sort(v.begin(), v.end(), [](const Strike& a, const Strike& b) { return a.size() > b.size(); });
+        for (size_t q = 0; q < v.size() && gt.size() < 2; ++q) { if (v[q].size() < minX * med - 1e-9) break;
+            Mark m; m.kind = GT; m.px = v[q].px; m.gex = v[q].gex; m.size = v[q].size(); m.ratio = v[q].size() / med; m.dir = ctx.dir; m.fail = ctx.org; gt.push_back(m); }
         std::stable_sort(gt.begin(), gt.end(), [&](const Mark& a, const Mark& b) { return (a.px - ctx.ext) * ctx.dir < (b.px - ctx.ext) * ctx.dir; });
         for (size_t q = 0; q < gt.size(); ++q) gt[q].slot = (int)q + 1; }
 };
