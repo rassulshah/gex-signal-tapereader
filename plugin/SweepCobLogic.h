@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.23.0";   // 1.23.0 (2026-12-02 23:19-23:20 CT, Rassul "remove the space on the left of the badges of B, Pb and Rev badges", "same with Rly and any other badge"): every badge text (Cob / Lvp / Pb / Rly / Rev / B + thrust) is centred in its box (drawn centred over the whole box, not left-aligned from +3 px) and the box is BADGE_PAD (4 px) wider than its text, was 6; 23:21 CT "make the strength line for the B badge smaller font than the B": the B badge's Thrust line in a smaller font (8 pt); 23:22 CT "for the Cob badge, put the level below the cob": "Cob" with its level on a small 2nd line (was "Cob S1" on one line); 23:23 CT "shorten the Rev to just R": the Rev badge reads R
+static const char* const VERSION = "1.24.0";   // 1.24.0 (2026-12-02 23:28 CT, Rassul "another rule once you see a Rly that is bullish, dont look for bearish pb and rev, instead look for bullish pb and rev, and vice versa"): a Rly ends the Pb look of an earlier opposite Rly / Cob (markPb), and a Rev is not marked once an opposite Rly started after its pullback pivot (markRev)
+// was VERSION = "1.23.0";   // 1.23.0 (2026-12-02 23:19-23:20 CT, Rassul "remove the space on the left of the badges of B, Pb and Rev badges", "same with Rly and any other badge"): every badge text (Cob / Lvp / Pb / Rly / Rev / B + thrust) is centred in its box (drawn centred over the whole box, not left-aligned from +3 px) and the box is BADGE_PAD (4 px) wider than its text, was 6; 23:21 CT "make the strength line for the B badge smaller font than the B": the B badge's Thrust line in a smaller font (8 pt); 23:22 CT "for the Cob badge, put the level below the cob": "Cob" with its level on a small 2nd line (was "Cob S1" on one line); 23:23 CT "shorten the Rev to just R": the Rev badge reads R
 static const int BADGE_PAD = 4;   // (1.23.0) px of box around a badge's text (2 each side)
 static const int ROW2_CUT = 3;     // (1.23.0) the small 2nd line of a badge is this many px lower than a full row
 // was VERSION = "1.22.0";   // 1.22.0 (2026-12-02 18:36 CT "ok build", the 3 ENT slots): brokenPivots() - lsSweepCobZig adds the pivots the latest Rly / Cob broke to LRA_PBA_
@@ -281,7 +282,8 @@ inline void markPb(Engine& T) {
         // the retracement of the Rly: from the Rly's extreme to the pullback's extreme (a Fibonacci retracement), not the pullback's own leg
         const double rx = r.dir > 0 ? T.B[(size_t)r.e].h : T.B[(size_t)r.e].l;
         auto ret = [&](const Wave& p) { const double px2 = p.dir < 0 ? T.B[(size_t)p.e].l : T.B[(size_t)p.e].h; return r.size > 0 ? (r.dir > 0 ? rx - px2 : px2 - rx) / r.size : 0.0; };
-        for (size_t j = k + 1; j < T.W.size() && n < PB_MAX; ++j) { Wave& p = T.W[j]; if (p.dir == r.dir) continue; ++n;
+        for (size_t j = k + 1; j < T.W.size() && n < PB_MAX; ++j) { Wave& p = T.W[j]; if (T.W[j].rly && T.W[j].dir != r.dir) break;   // (1.24.0, Rassul 23:28 CT "once you see a Rly that is bullish, dont look for bearish pb and rev ... and vice versa") an opposite Rly ends this one's Pb look
+            if (p.dir == r.dir) continue; ++n;
             const double px = p.dir < 0 ? T.B[(size_t)p.e].l : T.B[(size_t)p.e].h;
             if (r.dir > 0 ? px < r.origin : px > r.origin) break;
             if (p.dr > 0 && std::atof(ratioText(p.dr, false, 1).c_str()) <= PBR_DR + 1e-9 &&   // the ratio as the ZigZag prints it (-0.6 counts)
@@ -327,11 +329,14 @@ inline bool revCandle(const Engine& T, int k, int pv, int d) {
     tr /= REV_N; dc /= REV_N; if (!(tr > 0) || !(dc > 0)) return false;
     return (b.h - b.l) / tr >= REV_X - 1e-9 || std::fabs(b.c - q.c) / dc >= REV_X - 1e-9;
 }
+// (1.24.0) true when a Rly wave of direction -d started after the pullback's pivot pv and by candle k (it runs against a Rev of direction d)
+inline bool oppRlyBy(const Engine& T, int d, int pv, int k) { for (const Wave& w : T.W) if (w.rly && w.dir == -d && w.s >= pv && w.s < k) return true; return false; }
 inline void markRev(Engine& T) {
     const int n = (int)T.B.size();
     for (Wave& p : T.W) { p.rev = -1; if (!(p.pb || p.lvp) || p.e < 0 || p.e >= n) continue; const int d = -p.dir, pv = p.e;
         for (int k = pv; k < n && k <= pv + REV_LOOK; ++k) {
             if (k > pv && (d > 0 ? T.B[(size_t)k].l < T.B[(size_t)pv].l : T.B[(size_t)k].h > T.B[(size_t)pv].h)) break;
+            if (oppRlyBy(T, d, pv, k)) break;   // (1.24.0) an opposite Rly started by this candle: no Rev against it
             if (revCandle(T, k, pv, d)) { p.rev = k; break; } } }
 }
 
@@ -357,7 +362,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
 }
 
 // ---- drawing: SDK-free primitives ------------------------------------------------------------------------------------------------------------
-struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; int bar = -1; bool thin = false; bool plain = false; bool ctr = false; bool small = false; };   // (1.23.0) small = the 2nd line of a badge (B thrust, Cob level), a smaller font than the badge name   // (1.23.0) ctr = a badge text, centred in its box (x0..x1 = the box)   // (1.8.0) plain = drawn in the regular (not bold) font   // (1.7.0) thin = a 1 px line (the Rly test lines)   // (1.5.0) bar = the pivot bar a ZigZag label / badge belongs to (published so other marks keep clear), -1 = none   // k 0 fill, 1 text (bold 10), 2 line
+struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; int bar = -1; bool thin = false; bool plain = false; bool ctr = false; bool sub2 = false; };   // (1.23.0) small = the 2nd line of a badge (B thrust, Cob level), a smaller font than the badge name   // (1.23.0) ctr = a badge text, centred in its box (x0..x1 = the box)   // (1.8.0) plain = drawn in the regular (not bold) font   // (1.7.0) thin = a 1 px line (the Rly test lines)   // (1.5.0) bar = the pivot bar a ZigZag label / badge belongs to (published so other marks keep clear), -1 = none   // k 0 fill, 1 text (bold 10), 2 line
 struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW; int textH = 14; int lastX = 100000;
     std::vector<Prim> keep; };   // (1.5.0) pixel boxes other indicators already drew (SignalBoard L / Z / K): our labels and badges go past them
 static const unsigned C_RLY = 0x003B82F6;   // (1.4.0) the Rly blue (as his HHRly mark)
@@ -515,7 +520,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             if (!place(f, 3, hh)) continue;
             Prim g; g.k = 1; g.s = b2; g.col = 0x00FFFFFF; g.x0 = f.x0; g.x1 = f.x1; g.y0 = f.y0; g.y1 = f.y0 + v.textH; g.ctr = true;
             badges.push_back(f); tx.push_back(g);
-            if (!d.l2.empty()) { Prim g2 = g; g2.s = d.l2; g2.small = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; tx.push_back(g2); } }
+            if (!d.l2.empty()) { Prim g2 = g; g2.s = d.l2; g2.sub2 = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; tx.push_back(g2); } }
     }
     // (1.13.0) the Rev badge on its candle: green over a bullish Rev candle, red under a bearish one, past what is already placed
     for (const Wave& w : E.W) { if (w.rev < v.first || w.rev > v.last || w.rev >= (int)E.B.size()) continue;
@@ -589,7 +594,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                                 if (!hit) ok = true; else edge = up ? f.y0 - 2 : f.y1 + 2; }
                             if (ok) { bBoxes.push_back(f);
                                 Prim g1; g1.k = 1; g1.s = "B"; g1.col = 0x00000000; g1.x0 = f.x0; g1.x1 = f.x1; g1.ctr = true; g1.y0 = f.y0; g1.y1 = f.y0 + v.textH; g1.bar = i; bLetters.push_back(g1);
-                                Prim g2; g2.k = 1; g2.s = l2; g2.col = 0x00000000; g2.plain = true; g2.small = true; g2.x0 = f.x0; g2.x1 = f.x1; g2.ctr = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; g2.bar = i; bLetters.push_back(g2); } }
+                                Prim g2; g2.k = 1; g2.s = l2; g2.col = 0x00000000; g2.plain = true; g2.sub2 = true; g2.x0 = f.x0; g2.x1 = f.x1; g2.ctr = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; g2.bar = i; bLetters.push_back(g2); } }
                         if (first) { first = false;   // (1.8.0) F = the first of the next 3 candles in the Rly's colour with a higher high and close than the break candle (bear: lower)
                             for (int j = i + 1; j < n && j <= i + 3; ++j) { const Bar& fb = E.B[(size_t)j];
                                 if (up ? (fb.c > fb.o && fb.h > b.h && fb.c > b.c) : (fb.c < fb.o && fb.l < b.l && fb.c < b.c)) {
