@@ -164,8 +164,8 @@ int main() {
         lqz::Engine E; E.setParams(lqz::forMarket("GC")); lqz::Ctx c; c.dir = 1; c.org = 900; c.ext = 1000; c.id = 7; c.active = true; c.pext = 960; c.pconf = false; E.setContext(c);
         long long t = 30 * M; C(E.needsBook(), "V14: the pullback starts - the spots need the book");
         E.step(t, bk(t, 10 * M), fa2, ca2); auto z = E.shown(); long long s0 = E.scans;
-        int ns = 0; for (auto& q : z) if (q.kind == lqz::ENT) { ++ns; if (q.slot == 1) C(q.lo == 950 && q.hi == 950 && q.line1() == "S1 4.0x" && q.line2() == "10m", "V14: S1 = the biggest price 38-62% back, one price, S1 4.0x / 10m");
-            if (q.slot == 2) C(q.lo == 910 && q.line1() == "S2 7.0x", "V14: S2 = the biggest price 62% back to the origin"); }
+        int ns = 0; for (auto& q : z) if (q.kind == lqz::ENT) { ++ns; if (q.slot == 1) C(q.lo == 950 && q.hi == 950 && q.line1() == "Lm1 4.0x" && q.line2() == "10m", "V14: S1 = the biggest price 38-62% back, one price, S1 4.0x / 10m");
+            if (q.slot == 2) C(q.lo == 910 && q.line1() == "Lm2 7.0x", "V14: S2 = the biggest price 62% back to the origin"); }
         C(ns == 2, "V14: two spots"); C(z.size() == 2, "V14: no EXIT before the pullback is confirmed");
         C(!E.needsBook(), "V14: same candle, nothing to read - the book is not copied");
         E.step(t + 6000, bk(t + 6000, 10 * M), fa2, ca2); C(E.scans == s0, "V14: no walk of the book again on the same candle");
@@ -181,8 +181,9 @@ int main() {
         lqz::Book B2 = bk(t + 24000, 10 * M); for (auto& o : B2.orders) if (o.px == 975) o.sz = 10;
         E.step(t + 24000, B2, fa2, ca2); z = E.shown(); ex = nullptr; for (auto& q : z) if (q.kind == lqz::EXIT) ex = &q; C(ex && ex->lo == 975, "V14: the EXIT is frozen once read");
         c.active = false; E.setContext(c); E.step(t + 30000, bk(t + 30000, 10 * M), fa2, ca2); z = E.shown(); ex = nullptr; int ne = 0;
-        for (auto& q : z) { if (q.kind == lqz::EXIT) ex = &q; else ++ne; } C(ex && ne == 0, "V14: price past the extreme: spots gone, the EXIT stays");
-        E.onBarClose(t + 40000, 976); C(E.shown().empty(), "V14: a 3-min close above the EXIT: gone (reached)");
+        for (auto& q : z) { if (q.kind == lqz::EXIT) ex = &q; else ++ne; } C(ex && ne == 2, "V14c: the pullback ended: Lm1 / Lm2 stay with the EXIT");
+        E.onBarClose(t + 40000, 976); z = E.shown(); C(z.size() == 2 && z[0].kind == lqz::ENT, "V14: a 3-min close above the EXIT: the EXIT is gone (reached), Lm1 / Lm2 stay");
+        E.onBarClose(t + 50000, 899); C(E.shown().empty(), "V14c: a close back below the Rly's origin: Lm1 / Lm2 gone");
         // a close back below the origin ends it; an opposite Rly ends it
         lqz::Engine F; F.setParams(lqz::forMarket("GC")); lqz::Ctx c2 = c; c2.pconf = true; c2.active = false; F.setContext(c2); F.step(t, bk(t, 10 * M), fa2, ca2);
         C(F.shown().size() == 1, "V14: EXIT read on a confirmed pullback"); F.onBarClose(t + 1000, 899); C(F.shown().empty(), "V14: a close below the Rly's origin: the EXIT is gone");

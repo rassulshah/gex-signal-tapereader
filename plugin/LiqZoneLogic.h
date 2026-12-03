@@ -58,6 +58,7 @@ namespace lqz {
 // ONE PRICE each, no bands. ENT rule 4 = S1 the biggest price 38.2-61.8% back, S2 the biggest price 61.8% back .. 15% past the origin (10 days,
 // 960 Rlys: S1 34% turned vs 21% chance, 4x+ 78%); read once when the pullback starts and again once per closed 3-min candle (never per tick).
 // EXIT rule 4 = the nearest price of EXIT_X (2.0) x the median price or more, beyond the pullback's extreme (up to the Rly extreme + 1.5 Rly sizes),
+// V14c (2026-12-03 08:37 CT): the spots are named Lm1 / Lm2 and stay after the pullback ends - until the next Rly (or the same Rly's new extreme) or a 3-min close back beyond the origin.
 // V14b: a spot shows only at 2.0x+ and is frozen once shown (read again per closed candle only while none shows).
 // read ONCE when the pullback is confirmed (lsSweepCobZig 1.25.0 LRA_PBA_ fields 7-8) and frozen (26% turned vs 8% chance; GC 37/9, NG 35/12,
 // CL 26/8, HG 26/8, ES 10/7 = "?"); EXIT rule 5 = the retest of the Rly's extreme (6E: 27% vs 17%). An EXIT goes on a 3-min close beyond it, a
@@ -144,7 +145,7 @@ struct Zone {
     bool solid() const { return held || ice || confirmed; }
     std::string line1() const { char b[32];
         if (retest) std::snprintf(b, sizeof b, "EXIT%s", test ? "?" : "");
-        else if (kind == ENT && slot >= 1 && lo == hi) std::snprintf(b, sizeof b, "S%d %.1fx%s", slot, ratio, test ? "?" : "");   // V14: one price = a spot
+        else if (kind == ENT && slot >= 1 && lo == hi) std::snprintf(b, sizeof b, "Lm%d %.1fx%s", slot, ratio, test ? "?" : "");   // V14: one price = a spot (V14c: named Lm1 / Lm2, Rassul 08:37 CT "so call it Lm1 and Lm2")
         else std::snprintf(b, sizeof b, "%s %.1fx%s", kind == EXIT ? "EXIT" : "ENT", ratio, test ? "?" : "");
         return b; }
     std::string line2() const { if (retest) return "retest"; const long long ms = ice ? absorbMs : ageMs; std::string t = timeText(ms); return ice ? "ice " + t : held ? "held " + t : t; }
@@ -158,13 +159,13 @@ public:
     void setParams(const Params& p) { P = p; if (P.minAgeMs < 180000) P.minAgeMs = 180000; if (P.band < 1) P.band = 1; }
     void setContext(const Ctx& c) {
         if (c.id != ctx.id || c.dir != ctx.dir) { ent.clear(); iceTrack.clear(); }
-        if (!c.active) ent.clear();
+        if (!c.active && P.entRule != 4) ent.clear();   // V14c: Lm1 / Lm2 stay after the pullback ends (until the next Rly or a close back beyond the origin)
         ctx = c;
     }
     // a 3-min candle closed (ticks): EXIT zones beyond which it closed and ENT zones below which it closed are gone
     void onBarClose(long long tMs, long long c) {
         auto beyond = [&](const Zone& z) { return z.kind == EXIT ? (z.side == 1 ? c > z.hi : c < z.lo) : (z.side == 0 ? c < z.lo : c > z.hi); };
-        auto failed = [&](const Zone& z) { return z.kind == EXIT && z.fail > 0 && (z.dir > 0 ? c < z.fail : c > z.fail); };   // V14: back beyond the Rly's origin
+        auto failed = [&](const Zone& z) { return z.fail > 0 && (z.dir > 0 ? c < z.fail : c > z.fail); };   // V14: back beyond the Rly's origin
         for (std::vector<Zone>* V : { &exitZ, &ent }) for (size_t i = 0; i < V->size();) { if (beyond((*V)[i]) || failed((*V)[i])) { ev.push_back(Event{ tMs, 'X', (*V)[i] }); V->erase(V->begin() + (long)i); } else ++i; }
         // V12: ENT confirmed by a 3-min close back on the right side after price traded into it (rule 0), and for ES (rule 2) only when little traded there
         for (Zone& z : ent) if (!z.confirmed && z.touched && (P.entConfirm == 0 || (P.entConfirm == 2 && z.thin))) {
@@ -319,7 +320,8 @@ private:
                 if (ok) { dropAll(exitZ, now); z.kind = EXIT; z.side = s; z.dir = ctx.dir; z.fail = ctx.org; z.test = P.exitTest; z.firstMs = now; exitZ.push_back(z); ev.push_back(Event{ now, 'A', z }); } } }
         // ENT S1 / S2: while the pullback runs; read when it starts and once per closed 3-min candle after
         if (P.entRule == 4) {
-            if (!(ctx.active && ctx.dir != 0 && span > 0) || ctx.news || (P.entCutoffMin > 0 && ctx.ctMin >= P.entCutoffMin)) { if (!ent.empty()) dropAll(ent, now); return; }
+            if (!(ctx.dir != 0 && span > 0) || ctx.news || (P.entCutoffMin > 0 && ctx.ctMin >= P.entCutoffMin)) { if (!ent.empty()) dropAll(ent, now); return; }
+            if (!ctx.active) return;   // V14c (Rassul 08:37 CT "keep it until the next rally or as long as the current rly is still in play"): the pullback ended - Lm1 / Lm2 stay, no new read
             if (ctx.id == entCtx && (barN == entBar || entFound)) return;   // V14b: frozen once a spot is shown (no updates during the pullback)
             if (ctx.id != entCtx) entFound = false;
             entCtx = ctx.id; entBar = barN;
@@ -333,7 +335,7 @@ private:
                     for (const Node& n : v) { const double r = (double)(ctx.ext - n.px) * ctx.dir / sp;
                         if (slot == 1 ? (r >= 0.382 - 1e-9 && r <= 0.618 + 1e-9) : (r > 0.618 + 1e-9 && r <= 1.15 + 1e-9)) if (!best || n.lots > best->lots) best = &n; }
                     if (best && med > 0 && (double)best->lots >= P.spotMinX * med - 1e-9) { Zone z; z.kind = ENT; z.side = s; z.slot = slot; z.lo = z.hi = best->px; z.ratio = (double)best->lots / med;
-                        z.lots = best->lots; z.ageMs = (long long)(best->ageSum / (double)best->lots); z.test = P.entTest; z.dir = ctx.dir; cand.push_back(z); } } }
+                        z.lots = best->lots; z.ageMs = (long long)(best->ageSum / (double)best->lots); z.test = P.entTest; z.dir = ctx.dir; z.fail = ctx.org; cand.push_back(z); } } }
             std::vector<Zone> out;   // keep a spot that did not move (no new 'A' line); record the changes
             for (const Zone& z : ent) { bool keep = false; for (const Zone& q : cand) if (q.slot == z.slot && q.lo == z.lo) keep = true; if (!keep) ev.push_back(Event{ now, 'X', z }); }
             for (Zone q : cand) { bool had = false; for (const Zone& z : ent) if (q.slot == z.slot && q.lo == z.lo) { had = true; q.firstMs = z.firstMs; }
