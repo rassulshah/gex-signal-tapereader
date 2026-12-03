@@ -58,6 +58,7 @@ namespace lqz {
 // ONE PRICE each, no bands. ENT rule 4 = S1 the biggest price 38.2-61.8% back, S2 the biggest price 61.8% back .. 15% past the origin (10 days,
 // 960 Rlys: S1 34% turned vs 21% chance, 4x+ 78%); read once when the pullback starts and again once per closed 3-min candle (never per tick).
 // EXIT rule 4 = the nearest price of EXIT_X (2.0) x the median price or more, beyond the pullback's extreme (up to the Rly extreme + 1.5 Rly sizes),
+// V14b: a spot shows only at 2.0x+ and is frozen once shown (read again per closed candle only while none shows).
 // read ONCE when the pullback is confirmed (lsSweepCobZig 1.25.0 LRA_PBA_ fields 7-8) and frozen (26% turned vs 8% chance; GC 37/9, NG 35/12,
 // CL 26/8, HG 26/8, ES 10/7 = "?"); EXIT rule 5 = the retest of the Rly's extreme (6E: 27% vs 17%). An EXIT goes on a 3-min close beyond it, a
 // close back beyond the origin, an opposite Rly, or the next confirmed pullback's EXIT.
@@ -74,7 +75,7 @@ struct Params {
     long long stepMs = 5000; long long iceMinLots = 0;   // 0 = none beyond the ratio
     int entRule = 0, exitRule = 0, entConfirm = 0; double entDepth = 0.382; long long freshMaxMs = 3600000, oldMinMs = 3600000; int entCutoffMin = 0;
     bool exitTest = false, entTest = false, iceOn = true;   // V12: per market (forMarket); Test = shown with "?" (not proven yet)
-    double exitX = 2.0, spotMinX = 1.0;   // V14: EXIT rule 4 = the nearest price >= exitX x the median; ENT rule 4 spots shown at >= spotMinX x the median
+    double exitX = 2.0, spotMinX = 2.0;   // V14b (23:42 CT "i dont want too much noise and constant updates"): a spot shows only at 2.0x+ (was 1.0)   // V14: EXIT rule 4 = the nearest price >= exitX x the median; ENT rule 4 spots shown at >= spotMinX x the median
     int exitPick = 1;   // V13: 1 = the nearest qualifying EXIT band, 0 = the biggest (the nightly may switch it: EXIT_PICK)
 };
 // per-market defaults (ticks): one band = about 2 points ES, 5 NQ, 0.08 CL, 1.0 GC, 0.004 HG, 0.008 NG, 0.0004 6E. The nightly (lra.liq_learn)
@@ -275,12 +276,12 @@ public:
         if (!(P.exitRule >= 4 && P.entRule == 4)) return true;   // a band rule walks the book every step
         const long long span = std::llabs(ctx.ext - ctx.org);
         const bool ex = ctx.dir != 0 && ctx.pconf && ctx.pext > 0 && span > 0 && ctx.id != exCtx && !ctx.news;
-        const bool en = ctx.active && ctx.dir != 0 && span > 0 && !ctx.news && !(P.entCutoffMin > 0 && ctx.ctMin >= P.entCutoffMin) && !(ctx.id == entCtx && barN == entBar);
+        const bool en = ctx.active && ctx.dir != 0 && span > 0 && !ctx.news && !(P.entCutoffMin > 0 && ctx.ctMin >= P.entCutoffMin) && !(ctx.id == entCtx && (barN == entBar || entFound));
         return ex || en; }
     bool due(long long now) const { return lastStep < 0 || now - lastStep >= P.stepMs || now < lastStep; }
     std::vector<Zone> shown() const { std::vector<Zone> v = exitZ; v.insert(v.end(), ent.begin(), ent.end()); return v; }
     std::vector<Event> takeEvents() { std::vector<Event> v; v.swap(ev); return v; }
-    void reset() { exitZ.clear(); ent.clear(); iceTrack.clear(); ev.clear(); lastStep = -1; lastClose = 0; ctx = Ctx(); shadowLo = -1; shadowSide = -1; exCtx = -1; entCtx = -1; entBar = -1; scans = 0; }
+    void reset() { exitZ.clear(); ent.clear(); iceTrack.clear(); ev.clear(); lastStep = -1; lastClose = 0; ctx = Ctx(); shadowLo = -1; shadowSide = -1; exCtx = -1; entCtx = -1; entBar = -1; scans = 0; entFound = false; }
     long long scans = 0;   // V14: how many times the book was walked for a one-price read (once per pullback start / confirm / closed candle)
     long long steps = 0;
     const Ctx& context() const { return ctx; }
@@ -290,7 +291,7 @@ private:
     Ctx ctx; std::vector<Zone> exitZ, ent; std::map<long long, IceT> iceTrack; std::vector<Event> ev; long long lastStep = -1, lastClose = 0;
     long long shadowLo = -1; int shadowSide = -1; long long shadowCtx = -1;   // V13: the last shadow recorded (one 'S' line per new biggest band)
     void shadow(long long now, const Zone& z) { if (z.lo == shadowLo && z.side == shadowSide && ctx.id == shadowCtx) return; shadowLo = z.lo; shadowSide = z.side; shadowCtx = ctx.id; Zone q = z; q.firstMs = now; ev.push_back(Event{ now, 'S', q }); }
-    long long exCtx = -1, entCtx = -1, entBar = -1, barN = 0;   // V14: the Rly whose EXIT / spots were read, the closed-candle count at the last spot read
+    long long exCtx = -1, entCtx = -1, entBar = -1, barN = 0; bool entFound = false;   // V14: the Rly whose EXIT / spots were read, the closed-candle count at the last spot read
     // V14 ONE PRICE: the resting lots per price on one side between lo and hi (orders resting P.minAgeMs+, not being moved), lots-weighted age
     struct Node { long long px, lots; double ageSum; };
     std::vector<Node> nodes(long long now, const Book& B, int s, long long lo, long long hi) { ++scans;
@@ -319,7 +320,8 @@ private:
         // ENT S1 / S2: while the pullback runs; read when it starts and once per closed 3-min candle after
         if (P.entRule == 4) {
             if (!(ctx.active && ctx.dir != 0 && span > 0) || ctx.news || (P.entCutoffMin > 0 && ctx.ctMin >= P.entCutoffMin)) { if (!ent.empty()) dropAll(ent, now); return; }
-            if (ctx.id == entCtx && barN == entBar) return;
+            if (ctx.id == entCtx && (barN == entBar || entFound)) return;   // V14b: frozen once a spot is shown (no updates during the pullback)
+            if (ctx.id != entCtx) entFound = false;
             entCtx = ctx.id; entBar = barN;
             const int s = ctx.dir > 0 ? 0 : 1; const double sp = (double)span;
             auto at = [&](double f) { return ctx.ext - ctx.dir * (long long)std::llround(f * sp); };
@@ -336,7 +338,7 @@ private:
             for (const Zone& z : ent) { bool keep = false; for (const Zone& q : cand) if (q.slot == z.slot && q.lo == z.lo) keep = true; if (!keep) ev.push_back(Event{ now, 'X', z }); }
             for (Zone q : cand) { bool had = false; for (const Zone& z : ent) if (q.slot == z.slot && q.lo == z.lo) { had = true; q.firstMs = z.firstMs; }
                 if (!had) { q.firstMs = now; ev.push_back(Event{ now, 'A', q }); } out.push_back(q); }
-            ent.swap(out); }
+            ent.swap(out); if (!cand.empty()) entFound = true; }
     }
     long long bandOf(long long px) const { return px >= 0 ? px / P.band : -((-px + P.band - 1) / P.band); }
     // V12 ENT: shown once the pullback reached P.entDepth; rule 1 = the biggest band of fresh orders between the depth line and the origin (one zone),
