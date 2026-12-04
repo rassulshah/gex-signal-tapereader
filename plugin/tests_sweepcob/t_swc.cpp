@@ -173,7 +173,7 @@ int main() {
       const std::vector<swc::Prim> Z0 = swc::zigLayout(E, z, nullptr, &V); long boxes = 0; for (const swc::Prim& p : Z0) if (p.k == 0) ++boxes;
       // take every first ratio label's box as another indicator's label: each must move off it
       swc::View z2 = z; for (const swc::Prim& p : Z0) if (p.k == 1 && p.bar >= 0) z2.keep.push_back(p);
-      bool clear = true; for (const swc::Prim& p : swc::zigLayout(E, z2, nullptr, &V)) if (p.k != 2 && (p.bar >= 0 || (p.k == 1 && p.s != "B"))) for (const swc::Prim& q : z2.keep) if (swc::hits(p, q)) clear = false;   // (1.7.0) the B (inside its candle) and the test dots are not labels
+      bool clear = true; for (const swc::Prim& p : swc::zigLayout(E, z2, nullptr, &V)) if (p.k != 2 && (p.bar >= 0 || (p.k == 1 && p.s != "B" && p.s != "F"))) for (const swc::Prim& q : z2.keep) if (swc::hits(p, q)) clear = false;   // (1.33.0) the F too: drawn inside its candle like the old white B, it cannot move (the break candle moved next to it); (1.7.0) the B (inside its candle) and the test dots are not labels
       std::printf("Pb: %ld marks; last 400 bars: %zu prims, %ld badges, all clear of other labels: %s\n", pbs, Z0.size(), boxes, clear ? "yes" : "NO");
       C(ok && pbs > 10 && clear, "Pb rules hold on every mark; labels and badges keep clear of the other indicators' labels"); }
     { // (1.6.0) the Cob badge: every Price Wave Cob in view gets one box with "Cob <level>", in the Cob's colour, nearest the ratio

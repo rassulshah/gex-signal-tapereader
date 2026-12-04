@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.32.0";   // 1.32.0 (2026-12-04 09:33 CT, Rassul "I want the cob line moved to bottom center with the latest to the left. I want the RS line made a little taller so it can take up two lines", "build"): the Cob box (CobBoxLogic 1.3.0) - no engine change
+static const char* const VERSION = "1.33.0";   // 1.33.0 (2026-12-04 10:06 CT, Rassul "the identification of the break bar here is incorrect. the break bar should be increasing in range over the prior bar and breaking the pivot which is what the second bar does"): the break candle CLOSES through the pivot with a bigger range than the candle before (isBreakBar) - the B badges, the break line's start and the Tst rules all use it
+// was static const char* const VERSION = "1.32.0";   // 1.32.0 (2026-12-04 09:33 CT, Rassul "I want the cob line moved to bottom center with the latest to the left. I want the RS line made a little taller so it can take up two lines", "build"): the Cob box (CobBoxLogic 1.3.0) - no engine change
 // was static const char* const VERSION = "1.31.0";   // 1.31.0 (2026-12-04 07:43 CT, Rassul "i also want the dot in the candle in the middle"): the R candle also gets the thrust dot in the middle of the candle (cyan bullish / red with a white ring bearish, as in the Range pane) - Prim k = 5
 // was static const char* const VERSION = "1.30.0";   // 1.30.0 (2026-12-04 07:39 CT, Rassul "price cannot close passed the break bar"): a Tst needs every candle of the pullback to CLOSE inside the break candle (bullish: no close under its low; bearish: no close over its high) - a wick past it is fine; a close past it ends the look (was: the pivot within the break candle + 0.20 ATR)
 // was static const char* const VERSION = "1.29.0";   // 1.29.0 (2026-12-04 07:24-07:25 CT, Rassul "go to all"): a Tst pivot may go up to 0.20 ATR past the break candle (was: not past it); the host shares the Rev candles (LRA_REV_) so lsRangeRead puts the thrust dot on every R
@@ -300,6 +301,13 @@ inline void markPb(Engine& T) {
                 p.size < PBR_X * r.size && ret(p) >= PBR_RET - 1e-9 && (!PB_VOL || rv <= 0 || waveVol(T, p) < PBR_X * rv)) p.pb = true; } }   // (1.16.0) distance only
 }
 
+// (1.33.0) a break candle for level L: closes through L (bull: above), was not already through it (its low or the candle before's close at or
+// beyond L), and its range is bigger than the candle before's
+inline bool isBreakBar(const Engine& T, int i, double L, bool up) {
+    if (i < 1 || i >= (int)T.B.size()) return false;
+    const Bar& b = T.B[(size_t)i]; const Bar& pb = T.B[(size_t)i - 1];
+    const bool closes = up ? b.c > L : b.c < L, from = up ? std::min(b.l, pb.c) <= L : std::max(b.h, pb.c) >= L;
+    return closes && from && b.h - b.l > pb.h - pb.l; }
 // (1.27.0) the break of a Rly / Cob wave k: the level of the same-side pivot before it (W[k - 2]) and the first candle of the wave that traded
 // through it (-1 = it broke nothing) - the same level the break line (RLY_TEST) is drawn at
 inline int breakOf(const Engine& T, size_t k, double& lvl) {
@@ -307,8 +315,13 @@ inline int breakOf(const Engine& T, size_t k, double& lvl) {
     const Wave& r = T.W[k]; const Wave& q = T.W[k - 2];
     if (q.dir != r.dir || q.e < 0 || q.e >= n || r.s < 0 || r.e < 0 || r.e >= n) return -1;
     const bool up = r.dir > 0; lvl = up ? T.B[(size_t)q.e].h : T.B[(size_t)q.e].l;
-    for (int i = std::max(r.s + 1, 0); i <= r.e && i < n; ++i) if (up ? T.B[(size_t)i].h > lvl : T.B[(size_t)i].l < lvl) return i;
-    return -1;
+    // (1.33.0, Rassul 2026-12-04 10:06 CT "the break bar should be increasing in range over the prior bar and breaking the pivot") the break
+    // candle = the first candle of the wave that CLOSES through the pivot with a bigger range than the candle before (isBreakBar); a wave with
+    // none: the first close through it; none closed through: the first candle that traded through it (the line still has a start)
+    int closeAt = -1, tradeAt = -1;
+    for (int i = std::max(r.s + 1, 1); i <= r.e && i < n; ++i) { if (isBreakBar(T, i, lvl, up)) return i;
+        const Bar& b = T.B[(size_t)i]; if (closeAt < 0 && (up ? b.c > lvl : b.c < lvl)) closeAt = i; if (tradeAt < 0 && (up ? b.h > lvl : b.l < lvl)) tradeAt = i; }
+    return closeAt >= 0 ? closeAt : tradeAt;
 }
 // (1.27.0, Rassul 2026-12-03 18:03 CT "implement Tst . when there is no pb and the distance ratio is less than 1.5 and pivot tags the break line
 // but doesnt go above the break bar", 18:05 "yes there should be a Rev", "yes for cob waves as well") THE TST: after a Rly / Cob wave that broke a
@@ -616,7 +629,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                 const Bar& b = E.B[(size_t)i];
                 if (up ? b.l < org : b.h > org) { end = i; break; }
                 if (up ? b.l <= lvl : b.h >= lvl) { end = i; tested = true; break; } }
-            int bk = -1; for (int i = std::max(r.s + 1, 0); i <= r.e && i < n; ++i) if (up ? E.B[(size_t)i].h > lvl : E.B[(size_t)i].l < lvl) { bk = i; break; }   // (1.26.0) the candle that broke the pivot
+            double lvB = 0; int bk = breakOf(E, rl[a], lvB);   // (1.33.0) the break candle (isBreakBar) - the same one the Tst rules use (was: the first candle that traded through)
             if (bk < 0) bk = q.e;
             if (end >= v.first && bk <= v.last) {   // (1.26.0, Rassul 23:58 CT "this blue line makes no sense") the line starts at the break candle, not at the old pivot (it ran through the candles in between)
                 Prim ln; ln.k = 2; ln.thin = true; ln.col = C_RLY; ln.x0 = (int)std::lround(v.X(std::max(bk, v.first - 1))); ln.x1 = (int)std::lround(v.X(std::min(end, v.last + 1)));
@@ -639,7 +652,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                 std::set<int> used; bool first = true;
                 for (size_t m = 0; m < lv.size(); ++m) { const double L2 = lv[m].first;
                     for (int i = std::max(r.s + 1, 1); i <= r.e && i < n; ++i) { const Bar& b = E.B[(size_t)i]; const Bar& pb = E.B[(size_t)i - 1];
-                        if (!((up ? (b.l <= L2 && b.h > L2) : (b.h >= L2 && b.l < L2)) && b.h - b.l > pb.h - pb.l)) continue;
+                        (void)pb; if (!isBreakBar(E, i, L2, up)) continue;   // (1.33.0) closes through the pivot with a bigger range (was: traded through it)
                         if (m > 0 && lv[m].second <= v.last && i >= v.first) {   // the extra pivots' lines (the first one's is drawn above)
                             Prim ln; ln.k = 2; ln.thin = true; ln.col = C_RLY; ln.x0 = (int)std::lround(v.X(std::max(lv[m].second, v.first - 1))); ln.x1 = (int)std::lround(v.X(std::min(i, v.last + 1)));
                             ln.y0 = ln.y1 = (int)std::lround(v.Y(L2)); if (ln.y0 >= v.t && ln.y0 <= v.b && ln.x1 > ln.x0) P.push_back(ln); }
