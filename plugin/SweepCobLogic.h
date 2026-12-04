@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.33.0";   // 1.33.0 (2026-12-04 10:06 CT, Rassul "the identification of the break bar here is incorrect. the break bar should be increasing in range over the prior bar and breaking the pivot which is what the second bar does"): 10:44 "it doesnt need to close through the pivot", mockup break-bar.html B, 10:47 "it should be the highest bar in the rally upto that point": the break candle (isBreakBar) straddles the pivot, out-ranges the candle before and is the rally's highest so far; the ONE B goes to the highest broken swing high (pivots 1-3 back) that has one (breakPick); the break line and the Tst rules use the same pivot / candle
+static const char* const VERSION = "1.34.0";   // 1.34.0 (2026-12-04 10:59-11:41 CT, Rassul "the 1.2 threshold just like the blue dot", "the bullish break needs to be a green bar and vice versa", "the blue dot only occurs after a pullback wave and that pullback wave needs to have a pb or tst or below the breakout bar high", mockup rev-dots.html v3, "1-3"): the R candle = the blue-dot rule only (no close past the prior candle), a bkt pullback (markBkt) sets up an R like a Pb / Tst, the break candle green (bull) / red (bear)
+// was static const char* const VERSION = "1.33.0";   // 1.33.0 (2026-12-04 10:06 CT, Rassul "the identification of the break bar here is incorrect. the break bar should be increasing in range over the prior bar and breaking the pivot which is what the second bar does"): 10:44 "it doesnt need to close through the pivot", mockup break-bar.html B, 10:47 "it should be the highest bar in the rally upto that point": the break candle (isBreakBar) straddles the pivot, out-ranges the candle before and is the rally's highest so far; the ONE B goes to the highest broken swing high (pivots 1-3 back) that has one (breakPick); the break line and the Tst rules use the same pivot / candle
 // was static const char* const VERSION = "1.32.0";   // 1.32.0 (2026-12-04 09:33 CT, Rassul "I want the cob line moved to bottom center with the latest to the left. I want the RS line made a little taller so it can take up two lines", "build"): the Cob box (CobBoxLogic 1.3.0) - no engine change
 // was static const char* const VERSION = "1.31.0";   // 1.31.0 (2026-12-04 07:43 CT, Rassul "i also want the dot in the candle in the middle"): the R candle also gets the thrust dot in the middle of the candle (cyan bullish / red with a white ring bearish, as in the Range pane) - Prim k = 5
 // was static const char* const VERSION = "1.30.0";   // 1.30.0 (2026-12-04 07:39 CT, Rassul "price cannot close passed the break bar"): a Tst needs every candle of the pullback to CLOSE inside the break candle (bullish: no close under its low; bearish: no close over its high) - a wick past it is fine; a close past it ends the look (was: the pivot within the break candle + 0.20 ATR)
@@ -89,6 +90,7 @@ struct Wave {
     bool cob = false, lvp = false, fail = false; int pbOf = -1;   // pbOf = the Cob wave this one is a pullback of
     bool live = false;                         // (1.3.0) provisional: only in a liveView() copy, repaints
     bool pb = false;                           // (1.5.0) Pb: a small, light pullback of a Rly - see pbOfRly()
+    bool bkt = false;   // (1.34.0) a pullback wave whose pivot trades back below the breakout candle's high (bear: above its low) - sets up an R like a Pb / Tst
     bool rly = false;                          // (1.4.0) Rly: a clean higher high (lower low) rally wave with the 60-min direction - see rlyOf()
     bool tst = false;                          // (1.27.0) Tst: a pullback that tested the Rly / Cob wave's break line - see markTst()
     int rev = -1;                              // (1.13.0) the Rev candle after this Pb / Lvp pullback (bar index), -1 = none - see markRev()
@@ -310,6 +312,7 @@ static const int PIV_BACK = 3;   // (1.26.0) a B / broken pivot counts only for 
 inline bool isBreakBar(const Engine& T, int i, double L, bool up, int from) {
     if (i < 1 || i >= (int)T.B.size()) return false;
     const Bar& b = T.B[(size_t)i]; const Bar& pb = T.B[(size_t)i - 1];
+    if (up ? !(b.c > b.o) : !(b.c < b.o)) return false;   // (1.34.0, Rassul 11:08 CT "the bullish break needs to be a green bar and vice versa")
     if (!(up ? (b.l <= L && b.h > L) : (b.h >= L && b.l < L)) || !(b.h - b.l > pb.h - pb.l)) return false;
     for (int j = std::max(from, 0); j < i; ++j) if (up ? T.B[(size_t)j].h >= b.h : T.B[(size_t)j].l <= b.l) return false;
     return true; }
@@ -409,7 +412,7 @@ inline double thrustOf(const Engine& T, int k) {   // (1.20.0) Thrust = the cand
 inline bool revCandle(const Engine& T, int k, int pv, int d) {
     if (k < REV_N + 1 || k >= (int)T.B.size() || pv < 0) return false;
     const Bar& b = T.B[(size_t)k]; const Bar& q = T.B[(size_t)k - 1];
-    if (!(d > 0 ? (b.c > b.o && b.c > q.h && b.l < T.B[(size_t)pv].h) : (b.c < b.o && b.c < q.l && b.h > T.B[(size_t)pv].l))) return false;
+    (void)q; if (!(d > 0 ? (b.c > b.o && b.l < T.B[(size_t)pv].h) : (b.c < b.o && b.h > T.B[(size_t)pv].l))) return false;   // (1.34.0, Rassul 2026-12-04 10:59-11:03 CT "the 1.2 threshold just like the blue dot") the blue-dot rule only (was: also a close beyond the prior candle's high / low)
     double tr = 0, dc = 0;
     for (int j = k - REV_N; j < k; ++j) { const double pc = T.B[(size_t)j - 1].c;
         tr += std::max(T.B[(size_t)j].h - T.B[(size_t)j].l, std::max(std::fabs(T.B[(size_t)j].h - pc), std::fabs(T.B[(size_t)j].l - pc))); dc += std::fabs(T.B[(size_t)j].c - pc); }
@@ -418,11 +421,28 @@ inline bool revCandle(const Engine& T, int k, int pv, int d) {
 }
 // (1.24.0) true when a Rly wave of direction -d started after the pullback's pivot pv and by candle k (it runs against a Rev of direction d)
 inline bool oppRlyBy(const Engine& T, int d, int pv, int k) { for (const Wave& w : T.W) if (w.rly && w.dir == -d && w.s >= pv && w.s < k) return true; return false; }
+// (1.34.0, Rassul 2026-12-04 10:59-11:24 CT "draw a dot on any bar that meets the threshold that also occurs after a pullback goes below the breakout high",
+// "the blue dot only occurs after a pullback wave and that pullback wave needs to have a pb or tst or below the breakout bar high") THE BREAKOUT-CANDLE TEST:
+// after a Rly / Cob with a break candle (breakPick), one of its first PB_MAX pullback waves whose pivot trades back to / below the break candle's high
+// (bear: to / above its low) is a bkt pullback - its R (markRev) is searched like a Pb / Tst's. The look ends at an opposite Rly or a pullback past the
+// Rly's origin.
+inline void markBkt(Engine& T) {
+    const int n = (int)T.B.size(); for (Wave& w : T.W) w.bkt = false;
+    for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;
+        const BreakPick bp = breakPick(T, k); if (bp.bar < 0) continue; const bool up = r.dir > 0;
+        const double bh = up ? T.B[(size_t)bp.bar].h : T.B[(size_t)bp.bar].l; int cnt = 0;
+        for (size_t j = k + 1; j < T.W.size() && cnt < PB_MAX; ++j) { Wave& p = T.W[j]; if ((p.rly || p.cob) && p.dir != r.dir) break;
+            if (p.dir == r.dir) continue;
+            ++cnt; if (p.e < 0 || p.e >= n) break;
+            const Bar& pv = T.B[(size_t)p.e];
+            if (up ? pv.l < r.origin : pv.h > r.origin) break;
+            if (up ? pv.l <= bh : pv.h >= bh) p.bkt = true; } }
+}
 inline void markRev(Engine& T) {
     const int n = (int)T.B.size();
     std::set<int> usedR;   // (1.26.0, Rassul 00:01 CT "2 R badges make no sense") one R per candle, and a Pb's R search ends at the next Pb / Lvp pivot (that one owns the R)
-    for (size_t wi = 0; wi < T.W.size(); ++wi) { Wave& p = T.W[wi]; p.rev = -1; if (!(p.pb || p.lvp || p.tst) || p.e < 0 || p.e >= n) continue; const int d = -p.dir, pv = p.e;   // (1.27.0) + after a Tst
-        int nextPv = n; for (size_t wj = wi + 1; wj < T.W.size(); ++wj) { const Wave& q = T.W[wj]; if ((q.pb || q.lvp || q.tst) && q.dir == p.dir && q.e > pv) { nextPv = q.e; break; } }
+    for (size_t wi = 0; wi < T.W.size(); ++wi) { Wave& p = T.W[wi]; p.rev = -1; if (!(p.pb || p.lvp || p.tst || p.bkt) || p.e < 0 || p.e >= n) continue; const int d = -p.dir, pv = p.e;   // (1.34.0) + a breakout-candle test   // (1.27.0) + after a Tst
+        int nextPv = n; for (size_t wj = wi + 1; wj < T.W.size(); ++wj) { const Wave& q = T.W[wj]; if ((q.pb || q.lvp || q.tst || q.bkt) && q.dir == p.dir && q.e > pv) { nextPv = q.e; break; } }
         for (int k = pv; k < n && k <= pv + REV_LOOK && k < nextPv; ++k) {
             if (k > pv && (d > 0 ? T.B[(size_t)k].l < T.B[(size_t)pv].l : T.B[(size_t)k].h > T.B[(size_t)pv].h)) break;
             if (oppRlyBy(T, d, pv, k)) break;   // (1.24.0) an opposite Rly started by this candle: no Rev against it
@@ -445,7 +465,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
             if (sz > 0) { Wave b; b.s = x; b.e = e2; b.conf = n - 1; b.dir = -d; T.done(b); } }
     }
     for (size_t k = nW; k < T.W.size(); ++k) T.W[k].live = true;
-    if (RLY_ON) { const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd); markPb(T); markTst(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
+    if (RLY_ON) { const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd); markPb(T); markTst(T); markBkt(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
     T.d = 0;   // every wave is in W now: no separate live leg / block
     return T;
 }

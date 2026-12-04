@@ -13,7 +13,9 @@ int main(int argc, char** argv) {
         T.B[19].o = 99.2; T.B[19].c = 101.5; T.B[19].h = 101.8; T.B[19].l = 99.0;              // green, closes above 18's high (101), low under it, range 2.8
         swc::Wave p; p.s = 10; p.e = 18; p.dir = -1; p.pb = true; T.W.push_back(p);
         swc::markRev(T); C(T.W[0].rev == 19, "the blue-dot candle after the Pb is the Rev");
-        T.B[19].c = 100.8; T.B[19].h = 101.0; swc::markRev(T); C(T.W[0].rev != 19, "a candle that does not close above the prior high is not");
+        T.B[19].c = 100.8; T.B[19].h = 101.0; swc::markRev(T); C(T.W[0].rev == 19, "(1.34.0 \"the 1.2 threshold just like the blue dot\") a green blue-dot candle that does not close above the prior high IS the Rev now");
+        T.B[19].c = 99.1; T.B[19].o = 99.3; swc::markRev(T); C(T.W[0].rev != 19, "(1.34.0) a red candle is not (bullish Rev)");
+        T.B[19].o = 99.2; T.B[19].c = 101.5; T.B[19].h = 101.8; T.W[0].pb = false; T.W[0].bkt = true; swc::markRev(T); C(T.W[0].rev == 19, "(1.34.0) a bkt pullback (back below the breakout candle's high) sets up a Rev too"); T.W[0].bkt = false; T.W[0].pb = true;
         T.B[18].c = 100.9; T.B[19].c = 101.2; T.B[19].h = 101.3; T.B[19].l = 100.6; T.B[19].o = 100.7; swc::markRev(T); C(T.W[0].rev != 19, "a small candle (Thrust < 1.2, PIC < 1.2) is not");
         T.W[0].pb = false; swc::markRev(T); C(T.W[0].rev == -1, "no Pb / Lvp: no Rev");
     }
