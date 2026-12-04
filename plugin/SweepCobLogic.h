@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.34.0";   // 1.34.0 (2026-12-04 10:59-11:41 CT, Rassul "the 1.2 threshold just like the blue dot", "the bullish break needs to be a green bar and vice versa", "the blue dot only occurs after a pullback wave and that pullback wave needs to have a pb or tst or below the breakout bar high", mockup rev-dots.html v3, "1-3"): the R candle = the blue-dot rule only (no close past the prior candle), a bkt pullback (markBkt) sets up an R like a Pb / Tst, the break candle green (bull) / red (bear)
+static const char* const VERSION = "1.35.0";   // 1.35.0 (2026-12-04 11:57-11:58 CT, Rassul "when looking for a tst the wave cannot be bigger or have more volume than the rly, same with the pb etc.", "in terms of distance it cannot be bigger than 70 percent"): a Tst / bkt pullback under 0.70 of the Rly's distance with less volume (smallPull); a newer same-side Rly / Cob owns the pullbacks after it
+// was static const char* const VERSION = "1.34.0";   // 1.34.0 (2026-12-04 10:59-11:41 CT, Rassul "the 1.2 threshold just like the blue dot", "the bullish break needs to be a green bar and vice versa", "the blue dot only occurs after a pullback wave and that pullback wave needs to have a pb or tst or below the breakout bar high", mockup rev-dots.html v3, "1-3"): the R candle = the blue-dot rule only (no close past the prior candle), a bkt pullback (markBkt) sets up an R like a Pb / Tst, the break candle green (bull) / red (bear)
 // was static const char* const VERSION = "1.33.0";   // 1.33.0 (2026-12-04 10:06 CT, Rassul "the identification of the break bar here is incorrect. the break bar should be increasing in range over the prior bar and breaking the pivot which is what the second bar does"): 10:44 "it doesnt need to close through the pivot", mockup break-bar.html B, 10:47 "it should be the highest bar in the rally upto that point": the break candle (isBreakBar) straddles the pivot, out-ranges the candle before and is the rally's highest so far; the ONE B goes to the highest broken swing high (pivots 1-3 back) that has one (breakPick); the break line and the Tst rules use the same pivot / candle
 // was static const char* const VERSION = "1.32.0";   // 1.32.0 (2026-12-04 09:33 CT, Rassul "I want the cob line moved to bottom center with the latest to the left. I want the RS line made a little taller so it can take up two lines", "build"): the Cob box (CobBoxLogic 1.3.0) - no engine change
 // was static const char* const VERSION = "1.31.0";   // 1.31.0 (2026-12-04 07:43 CT, Rassul "i also want the dot in the candle in the middle"): the R candle also gets the thrust dot in the middle of the candle (cyan bullish / red with a white ring bearish, as in the Range pane) - Prim k = 5
@@ -358,6 +359,12 @@ static const double TST_DR = 1.5, TST_ATR = 0.20; static const int TST_MAX = 3; 
 inline double atrAt(const Engine& T, int i) { const int n = (int)T.B.size(); if (i < 15 || i > n) return 0; double s = 0;
     for (int j = i - 14; j < i; ++j) { const Bar& b = T.B[(size_t)j]; const double pc = T.B[(size_t)j - 1].c; s += std::max(b.h - b.l, std::max(std::fabs(b.h - pc), std::fabs(b.l - pc))); }
     return s / 14.0; }
+// (1.35.0, Rassul 2026-12-04 11:57-11:58 CT "when looking for a tst the wave cannot be bigger or have more volume than the rly, same with the pb etc.",
+// "in terms of distance it cannot be bigger than 70 percent") a Tst / bkt pullback: under PB_SZ_X (0.70) of the Rly's distance and less volume than the Rly
+// (a Pb already has both under 0.70)
+static const double PB_SZ_X = 0.70;
+inline bool smallPull(const Engine& T, const Wave& p, const Wave& r) { const double rv = waveVol(T, r);
+    return p.size < PB_SZ_X * r.size && (rv <= 0 || waveVol(T, p) < rv); }
 inline void markTst(Engine& T) {
     const int n = (int)T.B.size();
     for (Wave& w : T.W) w.tst = false;
@@ -365,7 +372,7 @@ inline void markTst(Engine& T) {
         double lvl = 0; const int bk = breakOf(T, k, lvl); if (bk < 0) continue;
         const bool up = r.dir > 0; int cnt = 0, nTst = 0;
         for (size_t j = k + 1; j < T.W.size() && cnt < PB_MAX && nTst < TST_MAX; ++j) { Wave& p = T.W[j]; if (p.rly && p.dir != r.dir) break;
-            if (p.dir == r.dir) continue;
+            if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }   // (1.35.0) a newer same-side Rly / Cob owns the pullbacks after it
             ++cnt; if (p.e < 0 || p.e >= n) break;
             const Bar& pv = T.B[(size_t)p.e];
             if (up ? pv.l < r.origin : pv.h > r.origin) break;
@@ -374,7 +381,7 @@ inline void markTst(Engine& T) {
             bool closedPast = false;   // (1.30.0) "price cannot close passed the break bar": any close of the pullback beyond the break candle
             for (int c = std::max(p.s, 0); c <= p.e && c < n; ++c) if (up ? T.B[(size_t)c].c < T.B[(size_t)bk].l : T.B[(size_t)c].c > T.B[(size_t)bk].h) { closedPast = true; break; }
             if (closedPast) break;   // the break failed: no Tst here or later
-            if (!p.pb && !p.lvp && p.dr > 0 && std::atof(ratioText(p.dr, false, 1).c_str()) < TST_DR - 1e-9) { p.tst = true; ++nTst; } } }   // (1.28.0) up to 3 per break (was: the look ended at the first tag)
+            if (!p.pb && !p.lvp && p.dr > 0 && std::atof(ratioText(p.dr, false, 1).c_str()) < TST_DR - 1e-9 && smallPull(T, p, r)) { p.tst = true; ++nTst; } } }   // (1.35.0) + under 70% of the Rly, less volume   // (1.28.0) up to 3 per break (was: the look ended at the first tag)
 }
 
 // (1.13.0, Rassul 2026-12-02 13:45-14:03 CT "the rev should fit the conditions of the blue bar", "here should be a rev") THE REV: after a Pb or
@@ -432,11 +439,11 @@ inline void markBkt(Engine& T) {
         const BreakPick bp = breakPick(T, k); if (bp.bar < 0) continue; const bool up = r.dir > 0;
         const double bh = up ? T.B[(size_t)bp.bar].h : T.B[(size_t)bp.bar].l; int cnt = 0;
         for (size_t j = k + 1; j < T.W.size() && cnt < PB_MAX; ++j) { Wave& p = T.W[j]; if ((p.rly || p.cob) && p.dir != r.dir) break;
-            if (p.dir == r.dir) continue;
+            if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }   // (1.35.0) a newer same-side Rly / Cob owns the pullbacks after it
             ++cnt; if (p.e < 0 || p.e >= n) break;
             const Bar& pv = T.B[(size_t)p.e];
             if (up ? pv.l < r.origin : pv.h > r.origin) break;
-            if (up ? pv.l <= bh : pv.h >= bh) p.bkt = true; } }
+            if ((up ? pv.l <= bh : pv.h >= bh) && smallPull(T, p, r)) p.bkt = true; } }   // (1.35.0) + under 70% of the Rly, less volume
 }
 inline void markRev(Engine& T) {
     const int n = (int)T.B.size();
