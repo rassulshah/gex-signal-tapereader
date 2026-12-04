@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.37.0";   // 1.37.0 (2026-12-04 15:11 CT, Rassul "lets change the rule to close above the high instead of low above the high"): Rly rule 2 = the pivot candle closes beyond the previous same-side pivot candle's extreme
+static const char* const VERSION = "1.38.0";   // 1.38.0 (2026-12-04 16:30-16:55 CT, Rassul "bring back wave poc for the rallies and cobs ... the poc at or below the 38% retracement", "profiling the latest rly or cob", "go"): the Wave POC on the latest Rly / Cob (wavePocPick / wavePocLayout), volume at price from IRT
+// was static const char* const VERSION = "1.37.0";   // 1.37.0 (2026-12-04 15:11 CT, Rassul "lets change the rule to close above the high instead of low above the high"): Rly rule 2 = the pivot candle closes beyond the previous same-side pivot candle's extreme
 // was static const char* const VERSION = "1.36.0";   // 1.36.0 (2026-12-04 12:04 CT): the Rly / Cob waves shared with lsMFI (LRA_RLW_) for its wave dots - no engine change
 // was static const char* const VERSION = "1.35.0";   // 1.35.0 (2026-12-04 11:57-11:58 CT, Rassul "when looking for a tst the wave cannot be bigger or have more volume than the rly, same with the pb etc.", "in terms of distance it cannot be bigger than 70 percent"): a Tst / bkt pullback under 0.70 of the Rly's distance with less volume (smallPull); a newer same-side Rly / Cob owns the pullbacks after it
 // was static const char* const VERSION = "1.34.0";   // 1.34.0 (2026-12-04 10:59-11:41 CT, Rassul "the 1.2 threshold just like the blue dot", "the bullish break needs to be a green bar and vice versa", "the blue dot only occurs after a pullback wave and that pullback wave needs to have a pb or tst or below the breakout bar high", mockup rev-dots.html v3, "1-3"): the R candle = the blue-dot rule only (no close past the prior candle), a bkt pullback (markBkt) sets up an R like a Pb / Tst, the break candle green (bull) / red (bear)
@@ -788,4 +789,64 @@ inline std::string statusText(const Engine& E, const std::string& sym) {
         char b[200]; std::snprintf(b, sizeof b, "%s,%lld,%s,%.2f,%s,%.10g\n", w.cob ? "COB" : w.lvp ? "LVP" : "FAIL", E.B[(size_t)w.e].t, w.dir > 0 ? "UP" : "DN", w.dr, w.lv.empty() ? "-" : w.lv.c_str(), w.origin); s += b; }
     return s;
 }
+// ---- (1.38.0) THE WAVE POC (Rassul 2026-12-04 16:30 CT "bring back wave poc for the rallies and cobs and use volume profile and then identify the poc at or below
+// the 38% retracement", 16:32 "it should be profiling the latest rly or cob", "add a zig zag so i can see it clearly"): the volume profile of the LATEST completed
+// Rly or Cob wave on a spine at its start candle; P = the biggest volume row at or below the 38.2% retracement (bearish: at or above), its line to the right
+// until a candle closes through it; a newer Rly / Cob replaces it. The host fills rows from IRT's volume at price (calc only); the layout is drawn from this.
+static const double WP_RET = 0.382; static const int WP_MIN_W = 40, WP_MAX_W = 90, WP_ROW_PX = 3;
+struct WavePoc { bool ok = false; long long ts = 0, te = 0; int s = -1, e = -1, dir = 0, endBar = -1; double org = 0, ext = 0, r38 = 0, pocPx = 0, pocVol = 0, maxVol = 0;
+                 std::vector<std::pair<double, double> > rows; std::string why = "no Rly / Cob yet"; };
+inline int latestRlyCob(const Engine& D)
+{
+    for (int k = (int)D.W.size() - 1; k >= 0; --k) { const Wave& w = D.W[(size_t)k];
+        if (!w.live && (w.rly || w.cob) && w.s >= 0 && w.e > w.s && w.e < (int)D.B.size()) return k; }
+    return -1;
+}
+// rows (price, volume) of the wave's candles -> the POC at or beyond the 38.2% retracement; false = no row in that zone
+inline bool wavePocPick(WavePoc& P, double tick)
+{
+    P.ok = false; P.pocVol = P.maxVol = 0; if (P.rows.empty() || !(tick > 0) || P.dir == 0) { P.why = "no volume at price"; return false; }
+    P.r38 = P.ext - WP_RET * (P.ext - P.org); const double eps = tick * 0.5;
+    for (const auto& r : P.rows) { P.maxVol = std::max(P.maxVol, r.second);
+        const bool in = P.dir > 0 ? (r.first <= P.r38 + eps && r.first >= P.org - eps) : (r.first >= P.r38 - eps && r.first <= P.org + eps);
+        if (in && r.second > P.pocVol) { P.pocVol = r.second; P.pocPx = r.first; } }
+    P.ok = P.pocVol > 0 && P.maxVol > 0; P.why = P.ok ? "ok" : "no volume beyond the 38.2% retracement"; return P.ok;
+}
+// the first candle after the wave that closes through the POC (bull: below it), -1 = none yet
+inline int wavePocEnd(const Engine& D, const WavePoc& P)
+{
+    if (!P.ok) return -1;
+    for (size_t j = (size_t)P.e + 1; j < D.B.size(); ++j) { const Bar& b = D.B[j]; if (P.dir > 0 ? b.c < P.pocPx : b.c > P.pocPx) return (int)j; }
+    return -1;
+}
+inline std::string wpPrice(double px, double tick)
+{
+    int dec = 0; double t = tick; while (dec < 6 && std::fabs(t - std::round(t)) > 1e-7) { t *= 10; ++dec; }
+    char b[32]; std::snprintf(b, sizeof b, "%.*f", dec, px); return b;
+}
+inline std::string wpVol(double v) { char b[24]; if (v >= 1000) std::snprintf(b, sizeof b, "%.1fk", v / 1000.0); else std::snprintf(b, sizeof b, "%.0f", v); return b; }
+inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double tick)
+{
+    std::vector<Prim> out; if (!P.ok || !v.X || !v.Y || !(tick > 0) || P.s < v.first - 400) return out;
+    const double sx = v.X(P.s) - v.bw * 0.45, ex = v.X(P.e);
+    const int pw = std::max(WP_MIN_W, std::min(WP_MAX_W, (int)((ex - sx) * 0.6)));
+    const double rowPx = std::fabs(v.Y(P.org) - v.Y(P.org + tick)); const int step = std::max(1, (int)std::ceil(WP_ROW_PX / std::max(0.01, rowPx)));   // rows at least 3 px apart
+    Prim sp; sp.k = 2; sp.x0 = sp.x1 = (int)std::lround(sx); sp.y0 = (int)std::lround(v.Y(P.ext)); sp.y1 = (int)std::lround(v.Y(P.org)); sp.col = P.dir > 0 ? C_UP : C_DN; out.push_back(sp);
+    // grey 1 px rows (bucketed so candles show between them)
+    std::map<long long, double> bk; for (const auto& r : P.rows) { const long long t = (long long)std::llround(r.first / tick); bk[(t >= 0 ? t / step : -((-t + step - 1) / step))] += r.second; }
+    double bmx = 0; for (const auto& q : bk) bmx = std::max(bmx, q.second);
+    for (const auto& q : bk) { if (!(bmx > 0)) break; const double px = ((double)q.first * step + (step - 1) / 2.0) * tick; const int y = (int)std::lround(v.Y(px));
+        Prim r; r.k = 2; r.thin = true; r.x0 = (int)std::lround(sx) + 1; r.x1 = r.x0 + std::max(1, (int)std::lround(pw * q.second / bmx)); r.y0 = r.y1 = y; r.col = 0x004B5563; out.push_back(r); }
+    // the 38.2% tick
+    { Prim d; d.k = 2; d.thin = true; d.dash = true; d.x0 = (int)std::lround(sx) - 6; d.x1 = (int)std::lround(sx) + pw; d.y0 = d.y1 = (int)std::lround(v.Y(P.r38)); d.col = C_GREY; out.push_back(d); }
+    // P: a 3 px cyan row, its line to the right (to the candle that closed through it, else the last bar), the price and lots at its right end
+    const unsigned CY = 0x0022D3EE; const int yp = (int)std::lround(v.Y(P.pocPx)); const int x0 = (int)std::lround(sx) + 1;
+    { Prim r; r.k = 0; r.x0 = x0; r.x1 = x0 + std::max(3, (int)std::lround(pw * P.pocVol / P.maxVol)); r.y0 = yp - 1; r.y1 = yp + 1; r.col = CY; out.push_back(r); }
+    const int xe = P.endBar >= 0 ? (int)std::lround(v.X(P.endBar)) : v.lastX;
+    if (xe > x0) { Prim l; l.k = 2; l.x0 = x0; l.x1 = xe; l.y0 = l.y1 = yp; l.col = CY; out.push_back(l); }
+    { const std::string s = "P " + wpPrice(P.pocPx, tick) + " \xB7 " + wpVol(P.pocVol); const int w = v.textW ? v.textW(s) : (int)s.size() * 7;
+      Prim t; t.k = 1; t.plain = true; t.s = s; t.x1 = std::max(xe, x0 + w + 2); t.x0 = t.x1 - w - 2; t.y1 = yp - 2; t.y0 = t.y1 - v.textH; t.col = CY; out.push_back(t); }
+    return out;
+}
 } // namespace swc
+

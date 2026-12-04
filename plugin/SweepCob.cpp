@@ -75,6 +75,7 @@ struct SWState {
     std::set<long long> recHave; bool recLoaded = false; size_t recW = 0; std::string recPath;   // (1.6.0) the Cob record (keys = t)
     long long cbxMs = -100000;   // (1.9.0) the last publish of this market's Cob box line
     cb::Peers peers;   // (1.36.0) the other plugins' right-side columns on this chart
+    swc::WavePoc wp; size_t wpBars = 0;   // (1.38.0) the Wave POC of the latest Rly / Cob (rebuilt in calc when that wave changes, retried each new bar while its volume at price is missing)
     std::string cbbKey, cbbVal; long long cbbMs = -100000;   // (1.32.0) the bottom Cob box's rectangle on the banner board (LRA_CBB_), re-set on change or every 20 s
     swc::Engine V; bool vOk = false; long long vMs = -100000; size_t vN = 0; double vH = 0, vL = 0, vC = 0;   // (1.3.0) the live view (swc::liveView), rebuilt in calc when the bars / the forming bar changed, at most every 250 ms
 };
@@ -107,6 +108,7 @@ public:
     void record(SWState& S);
     void live(SWState& S);
     void cobBoxPublish(SWState& S);
+    void wavePoc(SWState& S);
     void cobBoxDraw(SWState& S, const RCT& pane, int lastX);
     long long localSec(RTDATE d);
 };
@@ -244,6 +246,58 @@ void SWC_CLASS::live(SWState& S) {
 // (1.9.0, Rassul 2026-12-02 11:57-12:20 CT, the Cob box) this market's line for the box on every chart: its session's up / down waves
 // (ticks) and its Cobs (the live view), shared through the IRT process (no files), at most once a second; the ZigZag of a 3-minute
 // chart only (one producer per market)
+#ifdef SWC_ZIG
+// (1.38.0) IRT's volume at price, read behind an exception guard (no C++ object with a destructor in these frames - MSVC C2712)
+static int swcVapStats(cppExtension::RTARRAYP* vap, int bar, cppExtension::BARSTATISTICS* st)
+{
+#if defined(_MSC_VER) || (defined(__clang__) && defined(_WIN32))
+    __try {
+#endif
+        if (!vap || !st || bar < 0) return -2;
+        std::memset(st, 0, sizeof(*st));
+        if (vap->getBarStatistics(bar, *st) != RTX_OK) return -2;
+        return st->prices < 0 ? -2 : st->prices;
+#if defined(_MSC_VER) || (defined(__clang__) && defined(_WIN32))
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+#endif
+}
+static int swcVapRows(cppExtension::RTARRAYP* vap, int bar, cppExtension::VOLPROFILE* rows, int count)
+{
+#if defined(_MSC_VER) || (defined(__clang__) && defined(_WIN32))
+    __try {
+#endif
+        if (!vap || count < 0 || (count > 0 && !rows)) return -2;
+        for (int i = 0; i < count; ++i) { std::memset(&rows[i], 0, sizeof(rows[i])); if (vap->getVolumeProfile(bar, i, rows[i]) != RTX_OK) return -2; }
+        return count;
+#if defined(_MSC_VER) || (defined(__clang__) && defined(_WIN32))
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+#endif
+}
+#endif
+// (1.38.0) the Wave POC of the latest Rly / Cob: its candles' volume at price summed per tick, the POC at or beyond the 38.2% (swc::wavePocPick); rebuilt only
+// when that wave changes, retried on each new bar while a candle's volume at price is missing; its end (a close through it) followed each new bar
+void SWC_CLASS::wavePoc(SWState& S) {
+#ifdef SWC_ZIG
+    const swc::Engine& D = S.vOk ? S.V : S.E; const int k = swc::latestRlyCob(D);
+    if (k < 0 || !(S.tick > 0)) { S.wp = swc::WavePoc(); return; }
+    const swc::Wave& w = D.W[(size_t)k]; const long long ts = D.B[(size_t)w.s].t, te = D.B[(size_t)w.e].t;
+    if (S.wp.ts == ts && S.wp.te == te && (S.wp.ok || S.wpBars == D.B.size())) { if (S.wp.ok && S.wpBars != D.B.size()) { S.wp.endBar = swc::wavePocEnd(D, S.wp); S.wpBars = D.B.size(); } return; }
+    swc::WavePoc P; P.ts = ts; P.te = te; P.s = w.s; P.e = w.e; P.dir = w.dir; P.org = w.dir > 0 ? D.B[(size_t)w.s].l : D.B[(size_t)w.s].h; P.ext = w.dir > 0 ? D.B[(size_t)w.e].h : D.B[(size_t)w.e].l;
+    S.wpBars = D.B.size();
+    if (w.e - w.s > 400) { P.why = "wave too long"; S.wp = P; return; }
+    RTARRAYP vap(barVolumeProfile); std::map<long long, double> acc; std::vector<cppExtension::VOLPROFILE> rows;
+    for (int j = w.s; j <= w.e; ++j) {
+        cppExtension::BARSTATISTICS st; const int n = swcVapStats(&vap, j + S.off, &st);
+        if (n <= 0 || n > 4000) { P.why = "volume at price not loaded yet"; S.wp = P; return; }
+        rows.resize((size_t)n); if (swcVapRows(&vap, j + S.off, &rows[0], n) != n) { P.why = "volume at price not loaded yet"; S.wp = P; return; }
+        for (int i = 0; i < n; ++i) { const double px = (double)rows[(size_t)i].price, v = (double)rows[(size_t)i].totalVolume;
+            if (std::isfinite(px) && px > 0 && std::isfinite(v) && v > 0) acc[(long long)std::llround(px / S.tick)] += v; } }
+    P.rows.reserve(acc.size()); for (const auto& q : acc) P.rows.push_back(std::make_pair((double)q.first * S.tick, q.second));
+    swc::wavePocPick(P, S.tick); P.endBar = swc::wavePocEnd(D, P); S.wp = P;
+#else
+    (void)S;
+#endif
+}
 static long long cbxSteadyMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 void SWC_CLASS::cobBoxPublish(SWState& S) {
 #ifdef SWC_ZIG
@@ -335,6 +389,7 @@ void SWC_CLASS::pump() {
     feed(*S);
     try { live(*S); } catch (...) { S->vOk = false; }
     try { cobBoxPublish(*S); } catch (...) {}
+    try { wavePoc(*S); } catch (...) { S->wp = swc::WavePoc(); S->wp.why = "fault"; }
     try { status(*S); } catch (...) { ++S->statusFails; }
     try { record(*S); } catch (...) { ++S->statusFails; }
 }
@@ -369,7 +424,8 @@ int SWC_CLASS::draw(void) {
                 for (const sb::Ev& x : ev) { const auto it = at.find(x.bar); if (it == at.end() || !(x.val > 0) || x.val > 400) continue; const int j = it->second;
                     int l = 0, t = 0, r = 0, b = 0; sb::tagBox(x, (int)std::lround(v.X(j)), (int)std::lround(v.Y(D.B[(size_t)j].h)), (int)std::lround(v.Y(D.B[(size_t)j].l)), l, t, r, b);
                     swc::Prim k; k.k = 0; k.x0 = l; k.y0 = t; k.x1 = r; k.y1 = b; v.keep.push_back(k); } } } catch (...) { v.keep.clear(); }
-        const std::vector<swc::Prim> P = swc::zigLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr);
+        std::vector<swc::Prim> P = swc::wavePocLayout(S->wp, v, S->tick);   // (1.38.0) the Wave POC first: under the ZigZag and badges
+        { const std::vector<swc::Prim> Z = swc::zigLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr); P.insert(P.end(), Z.begin(), Z.end()); }
         try { std::vector<sb::Ev> board;
             for (const swc::Prim& p : P) { if ((p.k != 0 && p.k != 1) || p.bar < 0 || p.bar >= (int)D.B.size()) continue; const swc::Bar& cb = D.B[(size_t)p.bar]; sb::Ev e;
                 if (sb::tagEv(cb.t, (int)std::lround(v.Y(cb.h)), (int)std::lround(v.Y(cb.l)), p.x0, p.y0, p.x1, p.y1, e)) board.push_back(e); }
@@ -457,13 +513,13 @@ extern "C" cppExtension* CreateExtension(void) {
     SWC_CLASS* p = new SWC_CLASS();
     p->setArrayCount(1);
 #ifdef SWC_ZIG
-    p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // on the price chart
+    p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.37.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.38.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.37.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.38.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
