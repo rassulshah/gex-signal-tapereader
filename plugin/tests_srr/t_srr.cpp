@@ -14,7 +14,7 @@ int main() {
     const srr::Hit H = srr::hitOf(C, 25, 1, 28); eq(std::to_string(H.j), "27", "hit back on the first candle with 1.9x+ (3.2x market, 2.7x bids)");
     const srr::Read r = srr::read(C, R, 26, 28, 0.25, [](int k) { return std::to_string(k); }, false);
     eq(r.line[0], "Big stop run 2.6x: sell stops under swing low 104.00, 300 lots sold, biggest sweep 40, 4 ticks deep", "line 1");
-    eq(r.line[1], "Many bid icebergs (12), the biggest took 90 lots showing 30 - Big (3.0x); Big buyer 60 lots", "line 2");
+    eq(r.line[1], "Big: many bid icebergs (12), biggest took 90 showing 30 (3.0x); big buyer 60 lots", "line 2 opens with the size word");
     eq(r.line[2], "Big hit back 27: buyers 3.2x, bids 2.7x, reclaimed 26", "line 3");
     eq(r.verdict, "Accumulated - bullish", "verdict"); eq(r.rows.back().text, "Accumulated - bullish", "box read");
     // no hit back yet, no data on the run candle

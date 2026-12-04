@@ -24,7 +24,8 @@
 #include <vector>
 
 namespace srr {
-static const char* const VERSION = "1.1.1";   // (1.1.1, Rassul 2026-12-03 19:14 CT "show less information in the info box for the stop runs": no Depth / Reclaim / Odds rows - the depth stays in the Stop run line, the reclaim time in the Hit back line)
+static const char* const VERSION = "1.1.2";   // (1.1.2, Rassul 2026-12-03 19:15 CT "absorbed should start with the Strong or something that describes magnitude") the Absorbed line opens with its size word
+// was "1.1.1";   // (1.1.1, Rassul 2026-12-03 19:14 CT "show less information in the info box for the stop runs": no Depth / Reclaim / Odds rows - the depth stays in the Stop run line, the reclaim time in the Hit back line)
 static const double HB_X = 1.9;   // the hit back threshold (his flat 1.9x)
 static const int HB_N = 3, NORM_N = 20, NORM_MIN = 5;
 static const int MANY_ICE = 10;   // icebergs on the defender's side over the run candle + 2 = "many"
@@ -124,12 +125,16 @@ inline Read read(const std::vector<Cdl>& C, const Run& R, int recl, int last, do
     { std::string t; int col = 0;
       if (!rec) t = "no order data";
       else { const char* who = bull ? "bid" : "offer";
-          if (ice > 0) { const double ix = iS > 0 ? (double)iT / (double)iS : 0; t = std::string(ice >= MANY_ICE ? "Many " : "") + who + " icebergs (" + std::to_string(ice) + ")";
-              if (iT > 0 && iS > 0) t += ", the biggest took " + grp(iT) + " lots showing " + grp(iS) + (ix >= 2.5 ? " - Big" : ix >= 1.5 ? " - Strong" : "") + " (" + x1(ix) + ")";
+          // (1.1.2, Rassul 2026-12-03 19:15 CT "absorbed should start with the Strong or something that describes magnitude") the line opens with
+          // its size word: the larger of the biggest iceberg's traded / shown and the biggest defender order / the big-order size, Light .. Huge
+          const double ix = iS > 0 ? (double)iT / (double)iS : 0, bx = thr > 0 ? (double)bigD / (double)thr : 0, mx = std::max(ix, bx);
+          if (ice > 0) { t = std::string(ice >= MANY_ICE ? "many " : "") + who + " icebergs (" + std::to_string(ice) + ")";
+              if (iT > 0 && iS > 0) t += ", biggest took " + grp(iT) + " showing " + grp(iS) + " (" + x1(ix) + ")";
               col = R.dir; }
-          if (bigD > 0) { const bool big = thr > 0 && bigD >= thr; t += std::string(t.empty() ? "" : "; ") + (big ? (bull ? "Big buyer " : "Big seller ") : (bull ? "biggest buy " : "biggest sell ")) + grp(bigD) + " lots";
+          if (bigD > 0) { const bool big = thr > 0 && bigD >= thr; t += std::string(t.empty() ? "" : "; ") + (big ? (bull ? "big buyer " : "big seller ") : (bull ? "biggest buy " : "biggest sell ")) + grp(bigD) + " lots";
               if (big) col = R.dir; }
-          if (t.empty()) t = std::string("nothing held the ") + (bull ? "low" : "high"); }
+          if (t.empty()) t = std::string("Light: nothing held the ") + (bull ? "low" : "high");
+          else t = word(mx) + ": " + t; }
       o.lab[1] = "Absorbed"; o.line[1] = t; o.col[1] = col; }
     // 3. HIT BACK
     const Hit H = hitOf(C, R.k, R.dir, last, P); const std::string line = " (" + x1(P.hbX) + ")";
