@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.30.0";   // 1.30.0 (2026-12-04 07:39 CT, Rassul "price cannot close passed the break bar"): a Tst needs every candle of the pullback to CLOSE inside the break candle (bullish: no close under its low; bearish: no close over its high) - a wick past it is fine; a close past it ends the look (was: the pivot within the break candle + 0.20 ATR)
+static const char* const VERSION = "1.31.0";   // 1.31.0 (2026-12-04 07:43 CT, Rassul "i also want the dot in the candle in the middle"): the R candle also gets the thrust dot in the middle of the candle (cyan bullish / red with a white ring bearish, as in the Range pane) - Prim k = 5
+// was static const char* const VERSION = "1.30.0";   // 1.30.0 (2026-12-04 07:39 CT, Rassul "price cannot close passed the break bar"): a Tst needs every candle of the pullback to CLOSE inside the break candle (bullish: no close under its low; bearish: no close over its high) - a wick past it is fine; a close past it ends the look (was: the pivot within the break candle + 0.20 ATR)
 // was static const char* const VERSION = "1.29.0";   // 1.29.0 (2026-12-04 07:24-07:25 CT, Rassul "go to all"): a Tst pivot may go up to 0.20 ATR past the break candle (was: not past it); the host shares the Rev candles (LRA_REV_) so lsRangeRead puts the thrust dot on every R
 // was static const char* const VERSION = "1.28.0";   // 1.28.0 (2026-12-04 07:20 CT, Rassul "you can have upto 3 tst", "if the pivot is within .20 atr give it the tst"): up to 3 Tsts per break (each pullback that tags the line, among the first PB_MAX), and a pivot within 0.20 ATR(14) of the break line counts as a tag
 // was VERSION = "1.27.0";   // 1.27.0 (2026-12-03 18:03-18:05 CT, Rassul "implement Tst . when there is no pb and the distance ratio is less than 1.5 and pivot tags the break line but doesnt go above the break bar", "yes there should be a Rev", "yes for cob waves as well"): TST - the first pullback pivot after a Rly / Cob whose printed ratio is under TST_DR (1.5), that is not a Pb / Lvp, that tags the wave's break line (the pivot it broke) without trading past the break candle; a "Tst" badge (Pb style); a Rev is looked for after it as after a Pb; Cob waves get the B badge and the break line too (was Rly only)
@@ -576,8 +577,13 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             if (!d.l2.empty()) { Prim g2 = g; g2.s = d.l2; g2.sub2 = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; tx.push_back(g2); } }
     }
     // (1.13.0) the Rev badge on its candle: green over a bullish Rev candle, red under a bearish one, past what is already placed
+    std::vector<Prim> dots;   // (1.31.0) the thrust dot in the middle of each R candle, drawn last (over the candle)
     for (const Wave& w : E.W) { if (w.rev < v.first || w.rev > v.last || w.rev >= (int)E.B.size()) continue;
-        const int d = -w.dir; const Bar& b = E.B[(size_t)w.rev]; const std::string s2 = "R";   // (1.23.0, Rassul 23:23 CT "shorten the Rev to just R") was "Rev"
+        const int d = -w.dir; const Bar& b = E.B[(size_t)w.rev]; const std::string s2 = "R";
+        {   const int xm = (int)std::lround(v.X(w.rev)), ym = (int)std::lround(v.Y((b.h + b.l) / 2.0)), rr = std::max(2, std::min(4, v.bw / 2));
+            if (ym - rr >= v.t && ym + rr <= v.b && xm - rr >= v.l && xm + rr <= v.r) {
+                if (d < 0) { Prim o; o.k = 5; o.col = 0x00FFFFFF; o.x0 = xm - rr - 1; o.x1 = xm + rr + 1; o.y0 = ym - rr - 1; o.y1 = ym + rr + 1; o.bar = w.rev; dots.push_back(o); }   // a white ring: the red dot reads on a red candle
+                Prim o; o.k = 5; o.col = d > 0 ? 0x0022D3EE : C_DN; o.x0 = xm - rr; o.x1 = xm + rr; o.y0 = ym - rr; o.y1 = ym + rr; o.bar = w.rev; dots.push_back(o); } }   // (1.23.0, Rassul 23:23 CT "shorten the Rev to just R") was "Rev"
         const int bw2 = v.textW(s2) + BADGE_PAD;
         Prim f; f.k = 0; f.col = d > 0 ? C_UP : C_DN; const int xc = (int)std::lround(v.X(w.rev)); f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = w.rev;
         int edge = d > 0 ? (int)std::lround(v.Y(b.h)) - 3 : (int)std::lround(v.Y(b.l)) + 3; bool ok = false;
@@ -678,6 +684,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
     P.insert(P.end(), tx.begin(), tx.end());
     P.insert(P.end(), bBoxes.begin(), bBoxes.end());   // (1.20.0) the B badge boxes, under their text
     P.insert(P.end(), bLetters.begin(), bLetters.end());
+    P.insert(P.end(), dots.begin(), dots.end());   // (1.31.0)
     return P;
 }
 

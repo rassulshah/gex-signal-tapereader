@@ -26,7 +26,8 @@ int main() {
     // no look-ahead into the drawing: a layout never throws and draws one Tst badge
     { const swc::Engine T = run(B, B.size()); swc::View v; v.l = 0; v.r = 2000; v.t = 0; v.b = 800; v.first = (int)B.size() - 104; v.last = (int)B.size() - 1; v.bw = 7;
       v.X = [&](int i) { return 10.0 + (i - v.first) * 18.0; }; v.Y = [](double p) { return 40 + (87.6 - p) * 500; }; v.textW = [](const std::string& s) { return (int)s.size() * 7 + 2; }; v.textH = 13;
-      int n = 0; for (const swc::Prim& p : swc::zigLayout(T, v, nullptr)) if (p.k == 1 && p.s == "Tst") ++n; ok(n == 1, "one Tst badge drawn"); }
+      int n = 0, nR = 0, nDot = 0; for (const swc::Prim& p : swc::zigLayout(T, v, nullptr)) { if (p.k == 1 && p.s == "Tst") ++n; if (p.k == 1 && p.s == "R") ++nR; if (p.k == 5 && p.col != 0x00FFFFFF) ++nDot; }
+      ok(n == 1, "one Tst badge drawn"); ok(nR >= 1 && nDot >= nR, "(1.31.0) every R candle has its dot in the middle"); }
     // (1.28.0, Rassul 2026-12-04 07:20 CT "if the pivot is within .20 atr give it the tst") ES Dec 3: the -1.3 pullback after the 3.2 Rly stopped at 7397.00,
     // 0.25 above the 7396.75 break line (ATR 10.1 -> 0.20 ATR = 2.0): a Tst now
     { std::vector<swc::Bar> E = load("es_1203_bars.txt"); ok(E.size() > 300, "ES fixture loaded");
