@@ -153,7 +153,8 @@
 
 namespace off {
 
-static const char* const VERSION = "1.20.0";   // 1.20.0 (2026-11-28, Rassul 19:29-20:17 CT "isn't thee a minimum threshold", "Go. Finish up the model so I can restart irt" - the Reversal Read's Hit back = the model's H rule): Rec.hbLo / hbHi - the big-order lots (>= Engine.hbThr) of orders that started at or after the second the candle's LOW / HIGH printed (memory only, as hbC; the pane keeps them in its own file); 1.19.0 (2026-11-28, Rassul 17:59-18:00 CT "lets build it", "go" - the Reversal Read's Hit back half): Rec.hbC / hbOk - lots from aggressor orders at or over the SEHWAT big size (ES 56, NQ 27, CL 50, GC 30, HG 30, NG 50, 6E 123; Engine.hbThr, set from the market by the pane host) per RESTING side hit; in memory only, the record line is unchanged
+static const char* const VERSION = "1.21.0";   // 1.21.0 (Rassul 2026-12-03 18:11 CT "go for all" on the independent review): the chart's pane state is created only from calc (pump from draw reads it, never creates: a state made in draw was not kept by IRT, so each draw built a new one with a new order-feed subscription and timer - Reversal Read reached 1.6 GB); Conn::drain reads the feed through safeNext (an access violation in IRT's getNext no longer unwinds into IRT); status STATE_NEW = states created by this DLL
+// was static const char* const VERSION = "1.20.0";   // 1.20.0 (2026-11-28, Rassul 19:29-20:17 CT "isn't thee a minimum threshold", "Go. Finish up the model so I can restart irt" - the Reversal Read's Hit back = the model's H rule): Rec.hbLo / hbHi - the big-order lots (>= Engine.hbThr) of orders that started at or after the second the candle's LOW / HIGH printed (memory only, as hbC; the pane keeps them in its own file); 1.19.0 (2026-11-28, Rassul 17:59-18:00 CT "lets build it", "go" - the Reversal Read's Hit back half): Rec.hbC / hbOk - lots from aggressor orders at or over the SEHWAT big size (ES 56, NQ 27, CL 50, GC 30, HG 30, NG 50, 6E 123; Engine.hbThr, set from the market by the pane host) per RESTING side hit; in memory only, the record line is unchanged
 // was static const char* const VERSION = "1.18.0";   // 1.18.0 (2026-11-24, Rassul 20:46-20:54 "make the update for magnitude also so everything is covered"): Rec.bigC / bigOk - the lots from aggressor orders at or over the large threshold in force (in memory only; the record line is unchanged)
 // was static const char* const VERSION = "1.17.0";   // 1.17.0 (2026-11-18, Rassul 09:53-10:14 CT "consider the memory leaks because irt has been freezing alot", "start now"): the queued order events are routed in slices (at most FLUSH_MAX events / FLUSH_BUDGET_MS per calc / draw, the rest on the next call, in order; the direct read waits until the queue is empty) - a pane coming back from a hidden layout tab no longer routes up to 400,000 events in one go (a multi-second freeze per pane)   // 1.16.1 (2026-11-07): a feed-open crash guard older than 2 h is stale and cleared (HG blocked 11-05..11-07);   // 1.16.0 (2026-10-28): the node ladder (NodeLadder.h, Engine.ladder);   // 1.15.0 (2026-10-22 evening fix build): pairPx floor = 50% of the pane (pairFloorPx / pairTopRow) - the squashed pair bars;   // 1.14.0 (2026-10-22 evening, Rassul 17:16 CT approved IMPLIED FILLS option B; ImpliedFill.h 1.0.0): a FILL whose raw side is neither bid nor offer (the recorder's "?", the implied / spread-driven fills: CL 10%, NG 5.4%, HG 3.3%, 6E 2.6%, GC 0.7%, ES / NQ 0 of volume) is flagged on the Ev (Ev::implied, set ONCE in evOf for every consumer) and, while LRA-Implied-<MKT>.csv says exclude (or the file is missing), it still takes its lots from the resting order and sets the last trade, but is NOT a hit, an aggressor order, a sweep, a big lot, a pace second, a touch or a refill trigger; Acc / Rec carry fillAll (every filled lot incl. implied) and fillImpl (implied lots) - not in the record line - for the hover row "Implied: NN% of this candle's volume"; Engine.ip = the params, impliedFills / impliedLots counted for the status IMPLIED line;   // 1.13.0 (2026-10-21 20:11-20:23 CT Rassul, attacker letters K / S on lsBidAskStats 1.26.0): each aggressor order keeps its first fill second and its lowest / highest fill price (Aggr t0 / lo / hi); a decided Rec carries the candle's BIGGEST aggressor order and its biggest SWEEP (>= sweepLevels prices, by lots) per side (Rec::big / Rec::sweep: lots, second, prices - not in the record line, the host writes its own K / S / AS lines); Acc keeps the lots hit per second per side (hitSec, the attack pace into / after the extreme); SessionFile reads / keeps more than one extra-line tag (moreTags) up to extraCap lines;   // 1.12.0 (2026-10-21, Top Attacker #2 G / Top Defender #2 W, lsBookFlow 1.19.0): Acc keeps the pulls / adds / moves up to the candle's low / high fill (pullLo / pullHi / addLo / addHi / movLo / movHi: the part after the extreme = total - these); Engine.sink (BookSink) gets every classified near-price add / pull / fill (side, price, second, candle) - lsBookFlow only; an InfoRow cell side 2 = grey;   // 1.11.0 (2026-10-21, Top Defender #3): Engine.trackMoves (off by default; lsBookFlow on) - order MOVES (same-id re-price / unique cancel + re-post) confirmed after 0.5 s rest into Acc.moves (MoveLogic.h);   // 1.10.1: box rows cut (Aggression: Lots, Pace; Book Flow: Net, Pace);   // 1.10.0 (2026-10-16 22:00, Rassul): Book Flow net-bar labels = ratio (yellow) over pace (grey), no lots; Aggression + Book Flow show the left-justified numbers box in their own pane (boxOnly);   // 1.9.0 (2026-10-16 18:04-18:16, Rassul): Aggression + Book Flow draw NO text lines (textOff); ratios against the plain N-bar average (the 30-min slot yardstick is off); spike labels = ratio above the bar, lots + pace inside it, no "p"; Aggression labels only bars of 2.0x or more (onlyHigh), the rest drawn dim;   // 1.8.1: no hovers on the panes (Rassul 18:57);   // 1.8.0 (2026-10-15 audit #1): ratios / spikes against the same 30-min slot (log mean / 2 SD) over this + up to 4 earlier sessions;   // 1.7.0 (2026-10-15): the bar hover - the hovered candle's answer beside it in every pane;   // 1.6.1 (2026-10-15): the pane name + question in front of the read line;   // 1.6.0 (2026-10-14 night): one bar per candle (opt-in drawBars mode);   // 1.5.0 (2026-10-14 night): the READ box -> one zone read line (ZoneRead.h), I -> I?;   // 1.4.0 (2026-10-14 evening): 250 ms order-feed clock + queue, MBO_COVERAGE; 1.3.1 (2026-10-14 CR5300): spike labels never lose rows to another spike (time-order layout, no shrink pass), scroll-stable; 1.3.0 (2026-10-14 CR4800): read box + numbers hover, offsets, white letters, one spike label per candle, rare-L;   // 1.2.1 (2026-10-13 9:30 PM): rebuilt % <= 100% (per-price credit); 1.2.0 (2026-10-13): lots, pace, rebuilt, reset, options line; 1.1.0: stop-run mark slot + extra record lines; 1.0.1: letter I
 typedef long long Tick;
@@ -2040,7 +2041,7 @@ struct Conn {
             const int r = safeNext(dbo);
             if (r < 0) { timerFaults++; faults++; timerOff = true; break; }
             if (r == 0) break;
-            ++n; took(dbo->dbo);
+            ++n;   // (1.21.0) took() (the recorder / the plugin's raw hook, which may call into the chart) runs when the event is flushed in chart context, not here
             if (queued() < QUEUE_MAX) { QEv e; e.o = dbo->dbo; e.ms = now; q.push_back(e); } else qDropped++;
         }
         if (queued() > qPeak) qPeak = queued();
@@ -2055,7 +2056,7 @@ struct Conn {
         const size_t n0 = qHead;
         const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
         while (qHead < q.size()) {
-            route(q[qHead].o, q[qHead].ms); ++qHead;
+            took(q[qHead].o); route(q[qHead].o, q[qHead].ms); ++qHead;   // (1.21.0) the raw hook here, in chart context
             if (budgetMs >= 0) {
                 if (qHead - n0 >= FLUSH_MAX) break;
                 if (((qHead - n0) & 511) == 0 && std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count() >= budgetMs) break;
@@ -2119,7 +2120,7 @@ struct Conn {
             for (;;) {
                 if (n >= SLICE_MAX) { cap = true; break; }
                 if ((n & 511) == 511 && clock() - t0 > SLICE_BUDGET_MS) { cap = true; break; }
-                if (dbo->getNext() != RTX_OK) break;
+                { const int r = safeNext(dbo); if (r < 0) { faults++; dead = true; break; } if (r == 0) break; }   // (1.21.0) guarded
                 ++n; took(dbo->dbo); sink(dbo->dbo);                        // (1.4.0) took(): recorder + coverage, once per event
             }
             flag = (dbo->*robbed(DboFlag())) ? 1 : 0;                      // after the reads: getNext may have just subscribed
@@ -3084,7 +3085,7 @@ public:
         }
     }
     void pump(bool fromDraw = false) {
-        S_* P = slot_.get(this, true);
+        S_* P = slot_.get(this, !fromDraw);   // (1.21.0) created only from calc: draw never creates (IRT does not keep what draw sets)
         if (!P || P->busy) return;
         S_& S = *P; S.busy = true;
         struct Unbusy { S_* s; ~Unbusy() { s->busy = false; } } unbusy = { P };
@@ -3105,14 +3106,14 @@ public:
                 std::string st;
                 {   RTARRAYI vt(barDateTime), vv(barVolume);                    // (1.17.0) the watchdog: is the chart trading?
                     if (vt.count >= count && vv.count >= count) S.feed.watch(now, (long long)vt[(int)count - 1] * 1000003LL + (long long)vv[(int)count - 1]); }
-                S.feed.open(S.symbol, dir().empty() ? std::string() : dir() + "\\_opening-" + stem(S) + ".txt", now, st);
-                if (!st.empty()) S.state = st;
+                if (!fromDraw) S.feed.open(S.symbol, dir().empty() ? std::string() : dir() + "\\_opening-" + stem(S) + ".txt", now, st);
+                if (!st.empty()) S.state = st;   // (open: idempotent; from draw only on a state calc already made)
                 const double tick = S.tick;
                 if (!S.feed.raw) { S_* ps = &S; S.feed.raw = [this, ps](const DEPTH_ORDER& o) { onRaw(*ps, o); }; }   // (1.4.0) once per event read
                 S.feed.flushQueue([&](const DEPTH_ORDER& o, long long ms) { route(S, evOf(o, tick, ms)); }, FLUSH_BUDGET_MS);   // (1.4.0) the clock's reads first; (1.17.0) in slices
                 if (S.feed.queued() == 0) S.feed.drain(now, steadyMs, [&](const DEPTH_ORDER& o) { route(S, evOf(o, tick, now)); });   // (1.17.0) a backlog left: read more next call (order kept)
                 if (S.feed.lastEventMs >= 0 && S.firstBarKey < 0) S.firstBarKey = S.formingKey;
-                startTimer(S);
+                if (!fromDraw) startTimer(S);   // (1.21.0) the clock is started from calc only
                 if (S.feed.timerOff) stopTimer(S);
                 coverage(S, count, now);
                 decide(S, now);
@@ -3388,7 +3389,7 @@ private:
           << "\nFEED_CLOCK," << (S.timerOn ? "on" : f.timerOff ? "off (a clock read faulted - calc / draw only)" : S.timerTried ? "refused by IRT (calc / draw only)" : "not started")
           << "," << TIMER_MS << " ms,ticks " << f.timerTicks << ",events clock " << f.timerEvents << " / chart " << f.pumpEvents << ",queue_peak " << f.qPeak
           << ",queue_dropped " << f.qDropped << ",clock_faults " << f.timerFaults
-          << "\nMBO_COVERAGE," << coverageText(S)
+          << "\nMBO_COVERAGE," << coverageText(S) << "\nSTATE_NEW," << hostSlotMade()
           << "\nSETTINGS," << paneSettingsLine(S.set) << "\nSPIKE_IN_FORCE,avg " << tenthsText(S.ser.spike.avgT) << ",jump " << tenthsText(S.ser.spike.jumpT) << ",lookback " << S.ser.spike.lookback
           << "\nPARAMS_SOURCE," << S.params.load.source << "\nPARAMS," << paramsText(S.params.load.p);
         for (size_t i = 0; i < S.params.load.notes.size() && i < 20; ++i) o << "\nPARAMS_NOTE," << S.params.load.notes[i];

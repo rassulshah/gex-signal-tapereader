@@ -145,7 +145,8 @@
 #endif
 
 static const bool WP_LIQ = false;   // (1.16.1) the liquidity nodes (WavePOCLiq.h) are removed: the MBO feed is never opened, nothing sampled
-static const char* WP_VERSION = "1.17.0";   // (1.17.0, Rassul 2026-11-19 16:06 CT "i'll go with your recommendation", price-pane cleanup "ok"): the breakout waves that get a profile are the Bk waves of lsRevRead (the Bk candles of RevRead\wy-<MKT>-<secs>.txt, its direction, decided at its close) instead of lsBreakout's BO / BD; Rly waves no longer get one (the Rly is gone from the chart); CoB waves as before; the logic is unchanged (WavePOCLogic VERSION follows to 1.17.0)
+static const char* WP_VERSION = "1.17.1";   // (1.17.1, 2026-12-03, Rassul 18:11 CT "go for all") the order feed is read behind an access-violation guard
+// was "1.17.0";   // (1.17.0, Rassul 2026-11-19 16:06 CT "i'll go with your recommendation", price-pane cleanup "ok"): the breakout waves that get a profile are the Bk waves of lsRevRead (the Bk candles of RevRead\wy-<MKT>-<secs>.txt, its direction, decided at its close) instead of lsBreakout's BO / BD; Rly waves no longer get one (the Rly is gone from the chart); CoB waves as before; the logic is unchanged (WavePOCLogic VERSION follows to 1.17.0)
 // was "1.16.1";   // (1.16.1, Rassul 2026-11-17 20:30 CT "remove the liquidity nodes") no order-by-order feed, no liquidity nodes   // was "1.16.0";   // (1.16.0) the spike rule for H   // was "1.15.2"   // (1.15.2) lighter profile rows   // was "1.15.1"   // (1.15.1) CoB legs: the CoB mark after the end pivot is found   // was "1.15.0"   // (1.15.0, Rassul 2026-11-16 21:32 CT) spine + volume profile + POC + 2 HVNs back   // was "1.14.0";   // (1.14.0, Rassul 2026-11-11 19:09 CT) no spine; POC / HVN dashes on their candles; lots at the end of the POC dash
 // was "1.13.0";   // (1.13.0) POC + 1 HVN (break level = the pivot the BO broke), no PB profile
 // was "1.12.0";   // (1.12.0, 2026-11-10) the wave POC row only (no HVN / grey rows)
@@ -445,6 +446,14 @@ void WavePOC::openFeed(WState& S) {
     if (!guard.empty()) std::remove(guard.c_str());
 }
 // every order event into the book (<= 5,000 events / ~8 ms per call, the rest next call), then one sample a second into the forming bar
+// (1.17.1) one getNext() behind a structured-exception guard (no C++ object with a destructor in this frame)
+static int wpSafeNext(cppExtension::DEPTH_BY_ORDER* d) {
+#if defined(_MSC_VER)
+    __try { return d->getNext() == RTX_OK ? 1 : 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+#else
+    try { return d->getNext() == RTX_OK ? 1 : 0; } catch (...) { return -1; }
+#endif
+}
 void WavePOC::drainBook(WState& S, long long now) {
     openFeed(S);
     if (S.dbo && !S.dboDead) {
@@ -453,7 +462,7 @@ void WavePOC::drainBook(WState& S, long long now) {
             while (true) {
                 if (n >= 5000) { cap = true; break; }
                 if ((n & 511) == 511 && wpMs() - t0 > 8) { cap = true; break; }
-                if (S.dbo->getNext() != RTX_OK) break;
+                { const int r = wpSafeNext(S.dbo); if (r < 0) { S.dboDead = true; break; } if (r == 0) break; }   // (1.17.1, 2026-12-03) guarded: an access violation in IRT's getNext no longer unwinds into IRT
                 ++n; ++S.dboEvents;
                 const DEPTH_ORDER& o = S.dbo->dbo;
                 wpl::Ev e; e.action = o.action <= 3 ? (int)o.action : 99; e.side = o.buySell == 1 ? 1 : o.buySell == 0 ? 0 : -1;
@@ -759,6 +768,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);
     p->setDescription("LRA Wave POC v1.10.4 - (1.10.1) lots labelled on the wave POC and pullback POC rows. (1.10.0) after a BO / Rly wave, the PULLBACK profile once it has retraced 38.2% (POC white, 2 HVNs orange, ends at a Rev / a new BO or Rly / a trade beyond the extreme / 16:00; dimmed on a close beyond the origin). each CoB, Rly or BO / BD wave's VOLUME profile (lsCobSignal / lsBreakout rules, computed natively; the live wave once its BO / CoB fired) right of a green / red spine at its start: the POC in cyan with a P (and its line to the right) wherever it is, and up to 2 HVNs in the wave colour with an H = the 2 biggest nodes in their own distributions at or below the break level (an up wave: the high of its BO candle - lsBreakout's rule - or, with no BO, of the bar that broke the prior pivot high; down waves mirror it) - pullback entries. No settings.");
-    p->setVersion("1.17.0");   // = WP_VERSION (gex-build reads this literal)
+    p->setVersion("1.17.1");   // = WP_VERSION (gex-build reads this literal)
     return p;
 }

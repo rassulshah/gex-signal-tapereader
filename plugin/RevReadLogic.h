@@ -640,7 +640,7 @@ struct Six {
                 else if (o.side == ASK && o.px >= s.ref[1] - 2 && o.px <= s.ref[1] + 8) { s.tot[1] += o.sz; trk[kv.first] = Trk{ 1, o.sz, candle }; } } }
         snaps[candle] = s;
         while (snaps.size() > 40) snaps.erase(snaps.begin());
-        while (cn.size() > 40) cn.erase(cn.begin());
+        while (cn.size() > 24) cn.erase(cn.begin());   // (2026-12-03, the independent review) 24 candles (the reads look 10-12 back); was 40 (with 200,000 fills a candle: up to 256 MB a chart)
         while (tot.size() > 200) tot.erase(tot.begin());
     }
     // one order event BEFORE the engine applies it; sec = whole seconds; side = the feed's code (-1 = unknown / implied); px in ticks
@@ -657,7 +657,7 @@ struct Six {
         if (t != trk.end()) { const long long d = std::min(sz, t->second.rem); snaps[t->second.candle].filled[t->second.which] += d; t->second.rem -= d; }
         const int a = side == BID ? BUY : side == ASK ? SELL : -1; if (a < 0 || sz <= 0) return;
         ++fills; Cn& k = cn[c]; if (!k.any) { k.any = true; k.hi = k.lo = px; } else { k.hi = std::max(k.hi, px); k.lo = std::min(k.lo, px); } k.close = px; (a == BUY ? k.buy : k.sell) += sz;
-        if (!k.fl.empty() && k.fl.back().sec == sec && k.fl.back().px == px && k.fl.back().side == a) { k.fl.back().lots += sz; ++k.fl.back().n; } else if (k.fl.size() < 200000) k.fl.push_back(Fl{ sec, px, sz, a, 1 });
+        if (!k.fl.empty() && k.fl.back().sec == sec && k.fl.back().px == px && k.fl.back().side == a) { k.fl.back().lots += sz; ++k.fl.back().n; } else if (k.fl.size() < 20000) k.fl.push_back(Fl{ sec, px, sz, a, 1 });   // (2026-12-03) cap 20,000 merged fills a candle (was 200,000)
         if (aggr != 0 && !aggs.empty() && aggs.back().id == aggr && aggs.back().side == a) { aggs.back().lots += sz; aggs.back().px = px; }
         else { Agg g; g.id = aggr; g.side = a; g.lots = sz; g.t0 = sec; g.px = px; aggs.push_back(g); while (aggs.size() > 60000) aggs.pop_front(); }
     }

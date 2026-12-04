@@ -22,7 +22,8 @@
 #include <vector>
 #include <sys/stat.h>
 namespace lpf {
-static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-11-20, lsLimitProfile 2.67.0, Rassul 05:05 CT "no, just 1 king.. we can have the mark as well"): ONE KING (KingMark.h) - only the biggest real level of either side is posted (code 1, state = its mark 'L' / 'P' while it lasts, else 0); ranks 2-6 are no longer posted; the level rows are de-duplicated against the king only; the king's ends go to kingEv for the nightly record
+static const char* const VERSION = "1.2.1";   // 1.2.1 (2026-12-03, Rassul 18:11 CT "go for all" on the independent review): the feed is read through safeNext - an access violation inside IRT's getNext() (all 15 crashes of Dec 3 were at one address in IRT's order-feed code) no longer unwinds into IRT; the feed is marked dead and not re-entered
+// was "1.2.0";   // 1.2.0 (2026-11-20, lsLimitProfile 2.67.0, Rassul 05:05 CT "no, just 1 king.. we can have the mark as well"): ONE KING (KingMark.h) - only the biggest real level of either side is posted (code 1, state = its mark 'L' / 'P' while it lasts, else 0); ranks 2-6 are no longer posted; the level rows are de-duplicated against the king only; the king's ends go to kingEv for the nightly record
 // was "1.1.1";   // 1.1.1: each level's side (TopBook 1.2.1) and name; rowNames = the level name of each level liquidity row
 // was "1.1.0";   // 1.1.0 (2026-11-11): + the level liquidity rows (TopBook 1.2.0 levelLiq) as facts code 7, state = the level's index + 1
 // was "1.0.0";
@@ -34,6 +35,15 @@ inline long long nowMs() { return clockFn()(); }
 template <class Tag, typename Tag::type M> struct Rob { friend typename Tag::type robbed(Tag) { return M; } };
 struct DboFlag { typedef RTBOOL cppExtension::DEPTH_BY_ORDER::*type; friend type robbed(DboFlag); };
 template struct Rob<DboFlag, &cppExtension::DEPTH_BY_ORDER::bDboSubscribed>;
+// (1.2.1) one getNext() behind a structured-exception guard: 1 = an event, 0 = none queued, -1 = the native call faulted. No C++ object with a
+// destructor lives in this frame (MSVC C2712).
+inline int safeNext(cppExtension::DEPTH_BY_ORDER* d) {
+#if defined(_MSC_VER)
+    __try { return d->getNext() == RTX_OK ? 1 : 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+#else
+    try { return d->getNext() == RTX_OK ? 1 : 0; } catch (...) { return -1; }
+#endif
+}
 inline long long mtimeOf(const std::string& p) { struct stat s; return stat(p.c_str(), &s) == 0 ? (long long)s.st_mtime : -1; }
 struct Feed {
     cppExtension::DEPTH_BY_ORDER* dbo = nullptr; int attempt = 0, flag = -1; bool blocked = false, dead = false;
@@ -82,7 +92,7 @@ struct Feed {
             for (;;) {
                 if (n >= SLICE_MAX) { cap = true; break; }
                 if ((n & 511) == 511 && nowMs() - t0 > SLICE_MS) { cap = true; break; }
-                if (dbo->getNext() != RTX_OK) break;
+                { const int r = safeNext(dbo); if (r < 0) { ++faults; dead = true; break; } if (r == 0) break; }   // (1.2.1) guarded
                 ++n; const DEPTH_ORDER& o = dbo->dbo;
                 const int act = o.action <= 3 ? (int)o.action : 99, side = o.buySell == 1 ? 0 : (o.buySell == 0 ? 1 : -1);
                 if (act == 99 || (act != tbk::FILL && side < 0)) continue;

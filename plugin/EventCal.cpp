@@ -103,7 +103,7 @@ int cppExtension::init(void) { return RTX_OK; }
 int cppExtension::setup(void) { setParameterVersion(1); return RTX_OK; }
 int cppExtension::done(void) { static_cast<EventCal*>(this)->clear(); return RTX_OK; }
 int cppExtension::destroy(void) { static_cast<EventCal*>(this)->clear(); return RTX_OK; }
-int cppExtension::calc(int) { LSPERF_SCOPE(LSPERF_PLUGIN, "calc"); return RTX_OK; }   // nothing per bar: the box depends only on the clock and the calendar file
+int cppExtension::calc(int) { LSPERF_SCOPE(LSPERF_PLUGIN, "calc"); try { EventCal* e = static_cast<EventCal*>(this); e->slot_.get(e, true); } catch (...) {} return RTX_OK; }   // (1.3.1, Rassul 2026-12-03 18:11 CT "go for all" on the independent review) the chart state is made here: IRT does not keep what draw() sets, so a state made in draw was rebuilt (and the calendar file re-read) on every draw and never freed - 0.22 GB a session
 
 bool EventCal::identify(ECState& S) {
     char rb[64] = { 0 }; const char* rs = getRootSymbol(rb); std::string root = rs ? rs : "";
@@ -146,7 +146,7 @@ void EventCal::status(ECState& S, long long ms, const std::string& body) {
 static short ecC(int v) { return (short)(v < -32000 ? -32000 : v > 32000 ? 32000 : v); }
 
 int EventCal::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
-    ECState* S = slot_.get(this, true);
+    ECState* S = slot_.get(this, false);   // (1.3.1) read only: calc creates it
     if (!S) return RTX_OK;
     try {
         if (!identify(*S)) return RTX_OK;
@@ -191,7 +191,7 @@ int EventCal::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             } else placeWhy = "pane too small";
         }
         if (placeWhy == "nothing to show" || placeWhy == "pane too small") { try { bb::bbSet(bb::key("LRA_ECR_", S->sym, getSecondsPerBar(), S->chart), std::string()); } catch (...) {} }
-        status(*S, ms, ecal::statusText(S->mkt, srcWhy, R, placeWhy, C, X, S->sym));
+        status(*S, ms, ecal::statusText(S->mkt, srcWhy, R, placeWhy, C, X, S->sym) + "STATE_NEW," + std::to_string(hostSlotMade()) + "\n");
     } catch (...) {}
     return RTX_OK;
 }
@@ -201,6 +201,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | INSTRUMENT_SCALE | NO_UI);       // on the price pane, on the instrument's scale; no hovers, no settings
     p->setDescription("LRA Event Calendar v1.3.0 - at the top left of the price pane: the contract to trade and its roll day (red when the chart is on the old month), today's option expiry (0DTE, amber in the last hour), then today's medium / high impact scheduled events of this chart's market (the 5 PM - 5 PM CT session, at most 3) (FOMC, CPI, NFP, GDP + PCE, retail sales, EIA crude for CL, EIA gas for NG, ECB for 6E, China PMI for HG, jobless claims, PPI, ISM, API ...), under a thin rule. High impact bold; amber within the hour; red for 30 min after the release, then removed. The nightly keeps the list and drops event types that do not move the market. No settings.");
-    p->setVersion("1.3.0");   // = ecal::VERSION (gex-build reads this literal)
+    p->setVersion("1.3.1");   // = ecal::VERSION (gex-build reads this literal)
     return p;
 }
