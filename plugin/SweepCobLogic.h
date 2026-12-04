@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.26.0";   // 1.26.0 (2026-12-02 23:53 CT, Rassul "this breakout doesnt break a pivot 1 2 or three so it shouldnt be a breakout. the one before it is the breakout"): B badges / broken pivots only for pivots 1-3 back (PIV_BACK, was 12 waves back); 23:56 CT "I think cap it at 1 bo": one B per Rly (B_MAX); 23:58 CT "this blue line makes no sense": the test line starts at the candle that broke the pivot (was at the pivot); 00:01 CT "2 R badges make no sense": one R per candle, a Pb's R search ends at the next Pb / Lvp pivot
+static const char* const VERSION = "1.27.0";   // 1.27.0 (2026-12-03 18:03-18:05 CT, Rassul "implement Tst . when there is no pb and the distance ratio is less than 1.5 and pivot tags the break line but doesnt go above the break bar", "yes there should be a Rev", "yes for cob waves as well"): TST - the first pullback pivot after a Rly / Cob whose printed ratio is under TST_DR (1.5), that is not a Pb / Lvp, that tags the wave's break line (the pivot it broke) without trading past the break candle; a "Tst" badge (Pb style); a Rev is looked for after it as after a Pb; Cob waves get the B badge and the break line too (was Rly only)
+// was VERSION = "1.26.0";   // 1.26.0 (2026-12-02 23:53 CT, Rassul "this breakout doesnt break a pivot 1 2 or three so it shouldnt be a breakout. the one before it is the breakout"): B badges / broken pivots only for pivots 1-3 back (PIV_BACK, was 12 waves back); 23:56 CT "I think cap it at 1 bo": one B per Rly (B_MAX); 23:58 CT "this blue line makes no sense": the test line starts at the candle that broke the pivot (was at the pivot); 00:01 CT "2 R badges make no sense": one R per candle, a Pb's R search ends at the next Pb / Lvp pivot
 // was VERSION = "1.25.0";   // 1.25.0 (2026-12-02 23:33 CT, Rassul "build", lsLimitProfile 2.77.0): host only - LRA_PBA_ gets the pullback's extreme and whether it is confirmed (the Limit Profile reads its EXIT once then)
 // was VERSION = "1.24.0";   // 1.24.0 (2026-12-02 23:28 CT, Rassul "another rule once you see a Rly that is bullish, dont look for bearish pb and rev, instead look for bullish pb and rev, and vice versa"): a Rly ends the Pb look of an earlier opposite Rly / Cob (markPb), and a Rev is not marked once an opposite Rly started after its pullback pivot (markRev)
 // was VERSION = "1.23.0";   // 1.23.0 (2026-12-02 23:19-23:20 CT, Rassul "remove the space on the left of the badges of B, Pb and Rev badges", "same with Rly and any other badge"): every badge text (Cob / Lvp / Pb / Rly / Rev / B + thrust) is centred in its box (drawn centred over the whole box, not left-aligned from +3 px) and the box is BADGE_PAD (4 px) wider than its text, was 6; 23:21 CT "make the strength line for the B badge smaller font than the B": the B badge's Thrust line in a smaller font (8 pt); 23:22 CT "for the Cob badge, put the level below the cob": "Cob" with its level on a small 2nd line (was "Cob S1" on one line); 23:23 CT "shorten the Rev to just R": the Rev badge reads R
@@ -83,6 +84,7 @@ struct Wave {
     bool live = false;                         // (1.3.0) provisional: only in a liveView() copy, repaints
     bool pb = false;                           // (1.5.0) Pb: a small, light pullback of a Rly - see pbOfRly()
     bool rly = false;                          // (1.4.0) Rly: a clean higher high (lower low) rally wave with the 60-min direction - see rlyOf()
+    bool tst = false;                          // (1.27.0) Tst: a pullback that tested the Rly / Cob wave's break line - see markTst()
     int rev = -1;                              // (1.13.0) the Rev candle after this Pb / Lvp pullback (bar index), -1 = none - see markRev()
     std::string lv;                            // the swept levels ("S1/LonLO")
     bool sl = false;                           // (1.1.1, scan only) the origin swept a local swing and the pivot bar closed back through it
@@ -292,6 +294,39 @@ inline void markPb(Engine& T) {
                 p.size < PBR_X * r.size && ret(p) >= PBR_RET - 1e-9 && (!PB_VOL || rv <= 0 || waveVol(T, p) < PBR_X * rv)) p.pb = true; } }   // (1.16.0) distance only
 }
 
+// (1.27.0) the break of a Rly / Cob wave k: the level of the same-side pivot before it (W[k - 2]) and the first candle of the wave that traded
+// through it (-1 = it broke nothing) - the same level the break line (RLY_TEST) is drawn at
+inline int breakOf(const Engine& T, size_t k, double& lvl) {
+    const int n = (int)T.B.size(); lvl = 0; if (k < 2 || k >= T.W.size()) return -1;
+    const Wave& r = T.W[k]; const Wave& q = T.W[k - 2];
+    if (q.dir != r.dir || q.e < 0 || q.e >= n || r.s < 0 || r.e < 0 || r.e >= n) return -1;
+    const bool up = r.dir > 0; lvl = up ? T.B[(size_t)q.e].h : T.B[(size_t)q.e].l;
+    for (int i = std::max(r.s + 1, 0); i <= r.e && i < n; ++i) if (up ? T.B[(size_t)i].h > lvl : T.B[(size_t)i].l < lvl) return i;
+    return -1;
+}
+// (1.27.0, Rassul 2026-12-03 18:03 CT "implement Tst . when there is no pb and the distance ratio is less than 1.5 and pivot tags the break line
+// but doesnt go above the break bar", 18:05 "yes there should be a Rev", "yes for cob waves as well") THE TST: after a Rly / Cob wave that broke a
+// pivot, the first of its first PB_MAX pullbacks whose pivot TAGS the break line (bullish: its low at or below the line; bearish: its high at or
+// above) - when that pivot is not a Pb / Lvp, its printed ratio is under TST_DR and it does not trade past the break candle (bullish: its low not
+// below the break candle's low; bearish: its high not above the break candle's high), it is a Tst. One per break; the look ends at the first
+// tag (a later touch is not the test), at an opposite Rly, or when a pullback trades past the wave's origin.
+static const double TST_DR = 1.5;
+inline void markTst(Engine& T) {
+    const int n = (int)T.B.size();
+    for (Wave& w : T.W) w.tst = false;
+    for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;
+        double lvl = 0; const int bk = breakOf(T, k, lvl); if (bk < 0) continue;
+        const bool up = r.dir > 0; int cnt = 0;
+        for (size_t j = k + 1; j < T.W.size() && cnt < PB_MAX; ++j) { Wave& p = T.W[j]; if (p.rly && p.dir != r.dir) break;
+            if (p.dir == r.dir) continue; ++cnt; if (p.e < 0 || p.e >= n) break;
+            const Bar& pv = T.B[(size_t)p.e];
+            if (up ? pv.l < r.origin : pv.h > r.origin) break;
+            if (!(up ? pv.l <= lvl : pv.h >= lvl)) continue;   // has not come back to the line yet
+            if (!p.pb && !p.lvp && p.dr > 0 && std::atof(ratioText(p.dr, false, 1).c_str()) < TST_DR - 1e-9 &&
+                (up ? pv.l >= T.B[(size_t)bk].l : pv.h <= T.B[(size_t)bk].h)) p.tst = true;
+            break; } }
+}
+
 // (1.13.0, Rassul 2026-12-02 13:45-14:03 CT "the rev should fit the conditions of the blue bar", "here should be a rev") THE REV: after a Pb or
 // an Lvp pullback, the first candle from its pivot candle on (the pivot candle itself counts, REV_LOOK candles at most) that is a blue-dot candle
 // turning back the Rly / Cob way. Bullish (after a down pullback; bearish = mirror): GREEN, closes above the prior candle's HIGH, its LOW below the
@@ -340,8 +375,8 @@ inline bool oppRlyBy(const Engine& T, int d, int pv, int k) { for (const Wave& w
 inline void markRev(Engine& T) {
     const int n = (int)T.B.size();
     std::set<int> usedR;   // (1.26.0, Rassul 00:01 CT "2 R badges make no sense") one R per candle, and a Pb's R search ends at the next Pb / Lvp pivot (that one owns the R)
-    for (size_t wi = 0; wi < T.W.size(); ++wi) { Wave& p = T.W[wi]; p.rev = -1; if (!(p.pb || p.lvp) || p.e < 0 || p.e >= n) continue; const int d = -p.dir, pv = p.e;
-        int nextPv = n; for (size_t wj = wi + 1; wj < T.W.size(); ++wj) { const Wave& q = T.W[wj]; if ((q.pb || q.lvp) && q.dir == p.dir && q.e > pv) { nextPv = q.e; break; } }
+    for (size_t wi = 0; wi < T.W.size(); ++wi) { Wave& p = T.W[wi]; p.rev = -1; if (!(p.pb || p.lvp || p.tst) || p.e < 0 || p.e >= n) continue; const int d = -p.dir, pv = p.e;   // (1.27.0) + after a Tst
+        int nextPv = n; for (size_t wj = wi + 1; wj < T.W.size(); ++wj) { const Wave& q = T.W[wj]; if ((q.pb || q.lvp || q.tst) && q.dir == p.dir && q.e > pv) { nextPv = q.e; break; } }
         for (int k = pv; k < n && k <= pv + REV_LOOK && k < nextPv; ++k) {
             if (k > pv && (d > 0 ? T.B[(size_t)k].l < T.B[(size_t)pv].l : T.B[(size_t)k].h > T.B[(size_t)pv].h)) break;
             if (oppRlyBy(T, d, pv, k)) break;   // (1.24.0) an opposite Rly started by this candle: no Rev against it
@@ -364,7 +399,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
             if (sz > 0) { Wave b; b.s = x; b.e = e2; b.conf = n - 1; b.dir = -d; T.done(b); } }
     }
     for (size_t k = nW; k < T.W.size(); ++k) T.W[k].live = true;
-    if (RLY_ON) { const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd); markPb(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
+    if (RLY_ON) { const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd); markPb(T); markTst(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
     T.d = 0;   // every wave is in W now: no separate live leg / block
     return T;
 }
@@ -520,7 +555,8 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         struct Bd { std::string s; unsigned col; std::string l2; }; std::vector<Bd> bs;
         if (w.cob) { const size_t a = w.lv.find('/'); bs.push_back(Bd{ "Cob", w.dir > 0 ? C_UP : C_DN, a == std::string::npos ? w.lv : w.lv.substr(0, a) }); }   // (1.23.0, Rassul 23:22 CT "for the Cob badge, put the level below the cob") "Cob" with its level on a small 2nd line   // (1.6.0, Rassul 08:08 CT "update the cob badge so its consistent with the Cob that i display on the Price Wave") the Price Wave Cob, nearest the ratio
         if (w.lvp) bs.push_back(Bd{ "Lvp", w.dir > 0 ? C_DN : C_UP, "" });   // (1.3.0) the Cob's colour
-        if (w.pb && !w.lvp) bs.push_back(Bd{ "Pb", w.dir > 0 ? C_DN : C_UP, "" });   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
+        if (w.pb && !w.lvp) bs.push_back(Bd{ "Pb", w.dir > 0 ? C_DN : C_UP, "" });
+        if (w.tst) bs.push_back(Bd{ "Tst", w.dir > 0 ? C_DN : C_UP, "" });   // (1.27.0) the test of the break line, the Pb's colour   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
         if (w.rly) bs.push_back(Bd{ "Rly", C_RLY, "" });                     // (1.5.0) a badge, as the others
         for (const Bd& d : bs) { const std::string& b2 = d.s; const int bw2 = std::max(v.textW(b2), d.l2.empty() ? 0 : v.textW(d.l2)) + BADGE_PAD;
             const int hh = d.l2.empty() ? v.textH : 2 * v.textH - ROW2_CUT;
@@ -553,7 +589,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
     // through the Rly's origin, else the newest candle; and a white "B" inside the first candle of the Rly's wave that CLOSES through that
     // level with a bigger range than the candle before it. Live (from the live view), repaints with the Rly.
     if (RLY_TEST) {
-        const int n = (int)E.B.size(); std::vector<size_t> rl; for (size_t k = 2; k < E.W.size(); ++k) if (E.W[k].rly) rl.push_back(k);
+        const int n = (int)E.B.size(); std::vector<size_t> rl; for (size_t k = 2; k < E.W.size(); ++k) if (E.W[k].rly || E.W[k].cob) rl.push_back(k);   // (1.27.0) Cob waves too
         for (size_t a = 0; a < rl.size(); ++a) { const Wave& r = E.W[rl[a]]; const Wave& q = E.W[rl[a] - 2]; const bool up = r.dir > 0;
             if (q.e < 0 || q.e >= n || r.s < 0 || r.e >= n) continue;
             const double lvl = up ? E.B[(size_t)q.e].h : E.B[(size_t)q.e].l, org = r.origin;
