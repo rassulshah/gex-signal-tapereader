@@ -5,7 +5,7 @@
 
 namespace hlset {
 
-static const char* const PLUGIN_VERSION = "2.59.2";   // (2.59.2) no settings change; was "2.59.1";   // (2.59.1) no settings change; was "2.59.0";   // (2.59.0) no settings change; was "2.58.1";   // (2.58.1) no settings change; was "2.58.0";   // (2.58.0) no settings change; was "2.57.3";   // (2.57.3) no settings change; was "2.57.2"   // (2.57.2) no settings change; was "2.57.1"   // (2.57.1) no settings change; was "2.57.0"   // (2.57.0) no settings change; was "2.56.1"   // (2.56.1) no settings change; was "2.56.0"   // (2.56.0) no settings change; was "2.55.0"   // (2.55.0) no settings change; was "2.54.1"   // (2.54.1) no settings change; was "2.54.0"   // (2.54.0) no settings change; was "2.53.0"   // (2.53.0) no settings change; was "2.52.0"   // (2.52.0) no settings change; was "2.51.0"   // (2.51.0) no settings change; was "2.50.0"   // (2.50.0) no settings change; was "2.49.0"   // (2.49.0) no settings change; was "2.48.1"   // (2.48.1) no settings change; was "2.48.0"   // (2.48.0) no settings change; was "2.47.0"   // (2.47.0) no settings change; was "2.46.1"   // (2.46.1) no settings change
+static const char* const PLUGIN_VERSION = "2.60.0";   // (2.60.0) + Show HOD / LOD box, Show last 7 (both off), parameter version 9; was "2.59.2";   // (2.59.2) no settings change; was "2.59.1";   // (2.59.1) no settings change; was "2.59.0";   // (2.59.0) no settings change; was "2.58.1";   // (2.58.1) no settings change; was "2.58.0";   // (2.58.0) no settings change; was "2.57.3";   // (2.57.3) no settings change; was "2.57.2"   // (2.57.2) no settings change; was "2.57.1"   // (2.57.1) no settings change; was "2.57.0"   // (2.57.0) no settings change; was "2.56.1"   // (2.56.1) no settings change; was "2.56.0"   // (2.56.0) no settings change; was "2.55.0"   // (2.55.0) no settings change; was "2.54.1"   // (2.54.1) no settings change; was "2.54.0"   // (2.54.0) no settings change; was "2.53.0"   // (2.53.0) no settings change; was "2.52.0"   // (2.52.0) no settings change; was "2.51.0"   // (2.51.0) no settings change; was "2.50.0"   // (2.50.0) no settings change; was "2.49.0"   // (2.49.0) no settings change; was "2.48.1"   // (2.48.1) no settings change; was "2.48.0"   // (2.48.0) no settings change; was "2.47.0"   // (2.47.0) no settings change; was "2.46.1"   // (2.46.1) no settings change
 // was PLUGIN_VERSION = "2.46.0";   // (2.46.0) no settings change
 // was PLUGIN_VERSION = "2.45.1";   // (2.45.1) no settings change
 // was PLUGIN_VERSION = "2.45.0";   // (2.45.0) no settings change (Sweep Watch, NowLevels 1.5.0)
@@ -22,7 +22,7 @@ static const char* const PLUGIN_VERSION = "2.59.2";   // (2.59.2) no settings ch
 //   2.11.0: (2.11.0) no settings change (docks bottom-left, right of the Key Levels column; no S / R squares; smaller spot)
 // was 2.9.3
 static const char* const POS_CHOICES = "Top left;Top centre;Top right;Middle left;Middle centre;Middle right;Bottom left;Bottom centre;Bottom right";
-enum K { K_POSITION, K_SHOW_TABLE, K_TABLE_BG, K_SHOW_PROJ, K_PROJ_UP, K_PROJ_DN, K_SHOW_MARK, K_MARK_LOD, K_MARK_HOD, K_SHOW_PRE, K_PRE_MIN, K_N };
+enum K { K_POSITION, K_SHOW_TABLE, K_TABLE_BG, K_SHOW_PROJ, K_PROJ_UP, K_PROJ_DN, K_SHOW_MARK, K_MARK_LOD, K_MARK_HOD, K_SHOW_PRE, K_PRE_MIN, K_SHOW_BOX, K_SHOW_LAST7, K_N };
 
 inline const ss::Spec& spec() {
     static const ss::Row R[K_N] = {
@@ -37,8 +37,10 @@ inline const ss::Spec& spec() {
         ss::same(ss::in(ss::colorRow("mark_hod", "HOD call", 0x00EF4444), "show_mark")),
         ss::masterOf(ss::boolRow("show_pre", "Show pre-open line", true)),                      // (2.6.0) the PRE-OPEN BOOK row
         ss::same(ss::in(ss::intRow("pre_min", "Pre-open minutes", 15, 5, 60, 50), "show_pre")),   // (2.6.0) N: the minutes before the open measured
+        ss::boolRow("show_box", "Show HOD / LOD box", false),     // (2.60.0, Rassul 2026-12-04 "options for hod lod box and the last 7, both which are unselected by defaults")
+        ss::boolRow("show_last7", "Show last 7", false),          // (2.60.0) the Level line, the Stops / Swept chips stay either way
     };
-    static const ss::Spec S = { "HodLod", PLUGIN_VERSION, 8, R, K_N, 0 };   // 8 (2.6.0): + Show pre-open line / Pre-open minutes; 7 (2.4.4): Offset X / Y removed (the 9-spot Position only); his saved offsets were 0
+    static const ss::Spec S = { "HodLod", PLUGIN_VERSION, 9, R, K_N, 0 };   // 9 (2.60.0): + Show HOD / LOD box / Show last 7 (default off);   // 8 (2.6.0): + Show pre-open line / Pre-open minutes; 7 (2.4.4): Offset X / Y removed (the 9-spot Position only); his saved offsets were 0
     return S;
 }
 

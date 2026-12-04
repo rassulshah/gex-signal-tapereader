@@ -508,7 +508,7 @@ public:
     ss::Store& storeFor(const std::string& mkt);
     // (2.0.6) the per-market settings: "pos,dx,dy,table,proj,mark,tableBg,projUp,projDn,markLod,markHod" (colours 0..0xFFFFFF, -1 =
     // default); a 2.0.5 file ("7") = that position with everything else default
-    struct Place { int pos = hl::POS_DEFAULT; hl::Opts o; long long col[5] = { -1, -1, -1, -1, -1 }; std::string why; long long sig = -3; bool preShow = true; int preMin = 15; };   // (2.6.0) + the pre-open line
+    struct Place { int pos = hl::POS_DEFAULT; hl::Opts o; long long col[5] = { -1, -1, -1, -1, -1 }; std::string why; long long sig = -3; bool preShow = true; int preMin = 15; bool showBox = false, showLast7 = false; };   // (2.6.0) + the pre-open line
     Place readPlace(const std::string& mkt);
     static Place toPlace(const ss::Values& V);
     hl::Opts opts(const Place& P);
@@ -1588,6 +1588,7 @@ HodLod::Place HodLod::toPlace(const ss::Values& V)
     const int ck[5] = { K_TABLE_BG, K_PROJ_UP, K_PROJ_DN, K_MARK_LOD, K_MARK_HOD };
     for (int k = 0; k < 5; ++k) P.col[k] = (long long)V.c(ck[k]);
     P.preShow = V.b(K_SHOW_PRE); P.preMin = V.i(K_PRE_MIN); if (P.preMin < 5 || P.preMin > 60) P.preMin = 15;   // (2.6.0)
+    P.showBox = V.b(K_SHOW_BOX); P.showLast7 = V.b(K_SHOW_LAST7);   // (2.60.0) both off by default (a file without the keys = off)
     P.why = V.why; return P;
 }
 static long long hlNowMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -2436,7 +2437,8 @@ int HodLod::draw(void)
         const stp::Draw SD0 = stp::layout(SO, meas, 0, 100000, 0, 0, 1000000, true);   // dry run: the column's width and height
         const int stW = SD0.ok ? SD0.r - (SD0.l + stp::PX) : 0, stH = SD0.ok ? SD0.b - SD0.t + 2 : 0, extraW = SD0.ok ? stW + 2 : 0;
         hsb::Draw HB; S->hbWhy = "not drawn (no room)";
-        if (r - (int)pb.l >= 40) {
+        if (!PL.showBox) S->hbWhy = "off (Show HOD / LOD box unchecked)";   // (2.60.0) the Level line then sits on the pane's bottom edge
+        else if (r - (int)pb.l >= 40) {
             HB = hsb::layout(S->view, meas, (int)pb.l, (int)pane.bottom, (int)pb.l, r, extraW, stH);   // docked bottom-left (2.54.1)
             if (!HB.ok && extraW > 0) { HB = hsb::layout(S->view, meas, (int)pb.l, (int)pane.bottom, (int)pb.l, r); S->stWhy = "not drawn: no room for the column"; }
         }
@@ -2460,7 +2462,7 @@ int HodLod::draw(void)
                     S->stWhy = "drawn in the box " + std::to_string(SD.l) + "," + std::to_string(SD.t) + "," + std::to_string(SD.r) + "," + std::to_string(SD.b) + " : " + SD.text;
                 } else S->stWhy = "not drawn: " + SD.why;
             } else if (!SD0.ok) S->stWhy = "not drawn: " + SD0.why;
-        } else { if (!HB.why.empty()) S->hbWhy = "not drawn: " + HB.why; HB.ok = false; S->stWhy = "not drawn: no HOD / LOD box"; }
+        } else { if (!HB.why.empty()) S->hbWhy = "not drawn: " + HB.why; HB.ok = false; S->stWhy = PL.showBox ? "not drawn: no HOD / LOD box" : "off (Show HOD / LOD box unchecked; the chips stay)"; }
         S->hbBoxOk = HB.ok; S->hbBoxT = HB.t; S->hbBox = hl::Box{ HB.l, HB.t, HB.r, HB.b };
         const int anchorB = HB.ok ? HB.t : (int)pane.bottom;   // the Level line's bottom edge ON the box's top edge (no gap); no box = the pane's bottom
         const int cx = cxC;
@@ -2535,8 +2537,9 @@ int HodLod::draw(void)
         const int bot5 = S->nlDrawn ? S->nlBox.t : (S->hbBoxOk ? S->hbBoxT : (int)pane.bottom);
         auto meas5 = [&](const std::string& s2, bool bold) { return textW(s2, 10, bold); };
         S->l5Ok = false;
-        const l5::Draw P = l5::layout(S->sw.ok ? S->sw.l5 : std::vector<l5::Day>(), meas5, (int)pane.left, top5, bot5 - 2, r5);
-        if (P.ok) {
+        const l5::Draw P = PL.showLast7 ? l5::layout(S->sw.ok ? S->sw.l5 : std::vector<l5::Day>(), meas5, (int)pane.left, top5, bot5 - 2, r5) : l5::Draw();   // (2.60.0) Show last 7 (off by default)
+        if (!PL.showLast7) S->l5Why = "off (Show last 7 unchecked)";
+        else if (P.ok) {
             for (const l5::Item& it : P.items) {
                 if (it.k == 0) { RCT rc; rc.set((short)it.l, (short)it.t, (short)it.r, (short)it.b); rc.draw(1, (COLOR)it.col, (COLOR)it.fill, DRAW_OPAQUE, PAT_SOLID); }
                 else if (it.k == 1) textIn(it.l, it.r, (it.t + it.b) / 2, it.s, (COLOR)it.col, 10, it.bold);
@@ -2749,6 +2752,6 @@ extern "C" cppExtension *CreateExtension(void)
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | INSTRUMENT_SCALE | ((HL_HOVERS || HL_PRE_HOVER) ? TRACK_MOUSE : 0));   // (2.6.0) TRACK_MOUSE for the Pre row's hover only   // (2.4.6) no TRACK_MOUSE while the hovers are off   // (2.1.0) TRACK_MOUSE: the GEX row's hover
     p->setDescription("LRA HOD / LOD: one compact table - Regime, the RTH hours and the options expiry; Expected (1st / 2nd time and their odds) and Actual (the extreme with its IN odds), a thin grey separator between the 1st and 2nd columns; the version small at the right of the top line (2.12.0: no Q-Scores, no 1ST / 2ND row, no Est row, no expiry footer). GEX: the strikes where a reaction can occur (top 3 abs GEX within 1 expected move or growing, from LRA-GexNodes-<MKT>.csv) - mouse over the row for the detail. A projection line from the 1st extreme to the target with its label on the arrowhead. The 1st Extreme model runs in the background (its call box on the candle). Use Settings > Position to place it. Reg / trend top right; Gex S/R = the 3 biggest abs-GEX strikes from the RTH open up to 1.38x the 1D Max (red) and down to 1.38x the 1D Min (green). 2.4.0: Reg = price vs the MenthorQ HVL the Dealer Profile draws; stale data reads STALE (Reg / Q / Gex row), never as live. 2.6.0: the Pre row - the pre-open MBO book (bids vs offers near price in the last N minutes before the open, the share that stayed, the opening imbalance) and an untested lean for the day's first extreme, shown from 30 min before the open to 60 min after; mouse over it for the detail.");
-    p->setVersion("2.59.2");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
+    p->setVersion("2.60.0");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
     return p;
 }

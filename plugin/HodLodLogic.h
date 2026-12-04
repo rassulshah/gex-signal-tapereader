@@ -57,7 +57,8 @@
 namespace hl {
 
 static const bool HL_SHOW_GEX_LADDER = false;   // (2.15.3, Rassul 2026-11-02 10:25 CT "get rid of the above line") the Gex S/R strip (G4 G1 G2 | price | PS0 G3 G6) above the box
-static const char* const HL_VERSION = "2.59.2";   // (2.59.2, Rassul 2026-12-02 "The break to remove is the badge that is displayed in the price chart") no BREAK badge on the Now line (NowLevels 1.9.1)
+static const char* const HL_VERSION = "2.60.0";   // (2.60.0, Rassul 2026-12-04 "update the indicator to have options for hod lod box and the last 7, both which are unselected by defaults ... then i will be able to see the levels line and the levels that have stops or are swept") two settings, both off
+// was static const char* const HL_VERSION = "2.59.2";   // (2.59.2, Rassul 2026-12-02 "The break to remove is the badge that is displayed in the price chart") no BREAK badge on the Now line (NowLevels 1.9.1)
 // was static const char* const HL_VERSION = "2.59.1";   // (2.59.1, Rassul 2026-12-01 09:26 CT "lets make it last 7 and slightly move the box higher", "build the hold lod box") the swept panel: the last 7 days, growing up from the 5-day panel's bottom (HodLodLast5 1.3.0)
 // was static const char* const HL_VERSION = "2.59.0";   // (2.59.0, Rassul 2026-12-01 09:16-09:19 CT "add the avg where the extreme in by % days line, but in the center", "the 2nd should indicate the current day tiem from 1 extreme to the next", "like this : Avg Time Gap: 4h 6m", "build"; HodLod-Gap-Mockup.html) the box: "2nd \xB7 21m so far" = today's time from the 1st extreme to the 2nd; "Avg Time Gap: 4h 6m" (the nightly's GAPAVG) centred on the extreme-in-by line
 // was static const char* const HL_VERSION = "2.58.1";   // (2.58.1, Rassul 2026-12-01 08:27 CT) the Last 5 panel: no title, a Favorite row (HodLodLast5 1.2.0)
