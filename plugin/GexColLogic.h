@@ -21,7 +21,8 @@
 #include <utility>
 
 namespace gxc {
-static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-04 09:55-10:00 CT, Rassul "i am profiling it looking for the biggest volume node from the start of the down rally to the 38 percent retracement", "you should only look at the rly bars upto 38 percent and that remains fixed once the rly is identified", "you find the biggest vol, liq level and gamma node after the rly is identified", "go"): the Vol entry from the Rly's own candles (rlyProfile / originBar), exits read at identification too (own exit node set), priceText from the tick in whole units (no 82.29999)
+static const char* const VERSION = "1.3.1";   // 1.3.1 (2026-12-04 12:17 CT, GC empty after a restart): reads while the Rly is in play, not only while its pullback runs
+// was VERSION = "1.3.0";   // 1.3.0 (2026-12-04 09:55-10:00 CT, Rassul "i am profiling it looking for the biggest volume node from the start of the down rally to the 38 percent retracement", "you should only look at the rly bars upto 38 percent and that remains fixed once the rly is identified", "you find the biggest vol, liq level and gamma node after the rly is identified", "go"): the Vol entry from the Rly's own candles (rlyProfile / originBar), exits read at identification too (own exit node set), priceText from the tick in whole units (no 82.29999)
 // was VERSION = "1.2.0";   // 1.2.0 (2026-12-04 06:41-07:00 CT, Rassul "the 1 biggest liquidity level at or below 38% to 0%, i want the same for the gamma", "the badge should just have the price on one line and the ratio on the next line", "same with the exits", "lets use 2 biggest in case i want to use 2 targets to scale out", "no [minimum] since they are the biggest nodes anyway, and this will ensure you display them everytime there is a rally"): ONE entry (the biggest node 38.2% .. 100% back), 2 exits, no minimum; the same engine serves the Vol column (setFallback: the prior session when the current one has too few nodes in a range)
 // was VERSION = "1.1.0";   // 1.1.0 (2026-12-03 11:06-11:50 CT, Rassul "lets use abs gex", "you dont need to use decimals", "lets make showing the profile not the default so the default will be like the lm badge with a ratio", "go"): sizes and the GE / GT picks use MenthorQ's ABSOLUTE GEX per strike (Strike.abs, NODEX rows; |net| when absent), the net sign still gives the colour; amounts as whole numbers ("62M")
 struct Strike { double px = 0, gex = 0, abs = 0;   // gex = net GEX (the colour), abs = absolute GEX (the size); abs 0 = unknown -> |net|
@@ -92,8 +93,8 @@ public:
     long long reads = 0;
 private:
     std::vector<Strike> S, F, XS, XF; bool hasX = false; Ctx ctx; std::vector<Mark> ge, gt; bool geFound = false; long long geBar = -1, bars = 0, gtId = -1;
-    bool geDue() const { return ctx.active && ctx.dir != 0 && !geFound && geBar != bars; }
-    bool gtDue() const { return ctx.dir != 0 && (ctx.active || ctx.pconf) && ctx.id != gtId; }   // 1.3.0: read when the Rly is identified (was: when its pullback was confirmed)
+    bool geDue() const { return ctx.dir != 0 && !geFound && geBar != bars; }   // 1.3.1 (12:17 CT GC): while the Rly is in play, not only while its pullback runs (a restart after the pullback read nothing; Vol retries each candle until its volume at price is there)
+    bool gtDue() const { return ctx.dir != 0 && ctx.id != gtId; }   // 1.3.1: read once per Rly in play (a restart included)   // 1.3.0: read when the Rly is identified (was: when its pullback was confirmed)
     static std::vector<Strike> pick(const std::vector<Strike>& X, double lo, double hi) { std::vector<Strike> v; for (const Strike& s : X) if (s.px >= lo - 1e-9 && s.px <= hi + 1e-9 && s.size() > 0) v.push_back(s); return v; }
     static std::vector<Strike> within2(const std::vector<Strike>& A, const std::vector<Strike>& B, double lo, double hi, int fbMin) { std::vector<Strike> v = pick(A, lo, hi); if ((int)v.size() < fbMin && !B.empty()) { std::vector<Strike> w = pick(B, lo, hi); if (w.size() > v.size()) v.swap(w); } return v; }
     std::vector<Strike> within(double lo, double hi) const { return within2(S, F, lo, hi, fbMin); }

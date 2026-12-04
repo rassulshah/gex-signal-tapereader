@@ -65,7 +65,8 @@ namespace lqz {
 // read ONCE when the pullback is confirmed (lsSweepCobZig 1.25.0 LRA_PBA_ fields 7-8) and frozen (26% turned vs 8% chance; GC 37/9, NG 35/12,
 // CL 26/8, HG 26/8, ES 10/7 = "?"); EXIT rule 5 = the retest of the Rly's extreme (6E: 27% vs 17%). An EXIT goes on a 3-min close beyond it, a
 // close back beyond the origin, an opposite Rly, or the next confirmed pullback's EXIT.
-static const char* const VERSION = "1.5.0";   // V15 (Rassul 2026-12-04 06:41-07:00 CT): ONE entry spot = the biggest resting level from the 38.2% retracement to the Rly origin; EXIT E1 / E2 kept (2 biggest, Rly extreme .. 200%); no minimum on either (was 5 nodes, 2.0x); the badge is price over ratio (lsLimitProfile 2.81.0 draws it)
+static const char* const VERSION = "1.5.1";   // V15b (2026-12-04 12:17 CT, Rassul "you are supposed to have values for vol, liq and gamma! you have nothing for gold"): a Rly still in play but first seen after its pullback ended (IRT restarted) gets its one read
+// was static const char* const VERSION = "1.5.0";   // V15 (Rassul 2026-12-04 06:41-07:00 CT): ONE entry spot = the biggest resting level from the 38.2% retracement to the Rly origin; EXIT E1 / E2 kept (2 biggest, Rly extreme .. 200%); no minimum on either (was 5 nodes, 2.0x); the badge is price over ratio (lsLimitProfile 2.81.0 draws it)
 // was VERSION = "1.4.0";   // V14 above
 // was VERSION = "1.3.0";   // V13 above
 // was VERSION = "1.2.0";   // V12 above
@@ -282,7 +283,7 @@ public:
         if (!(P.exitRule >= 4 && P.entRule == 4)) return true;   // a band rule walks the book every step
         const long long span = std::llabs(ctx.ext - ctx.org);
         const bool ex = ctx.dir != 0 && ctx.pconf && ctx.pext > 0 && span > 0 && ctx.id != exCtx && !ctx.news;
-        const bool en = ctx.active && ctx.dir != 0 && span > 0 && !ctx.news && !(P.entCutoffMin > 0 && ctx.ctMin >= P.entCutoffMin) && !(ctx.id == entCtx && (barN == entBar || entFound));
+        const bool en = (ctx.active || ctx.id != entCtx) /* V15b: a Rly first seen after its pullback ended gets its one read */ && ctx.dir != 0 && span > 0 && !ctx.news && !(P.entCutoffMin > 0 && ctx.ctMin >= P.entCutoffMin) && !(ctx.id == entCtx && (barN == entBar || entFound));
         return ex || en; }
     bool due(long long now) const { return lastStep < 0 || now - lastStep >= P.stepMs || now < lastStep; }
     std::vector<Zone> shown() const { std::vector<Zone> v = exitZ; v.insert(v.end(), ent.begin(), ent.end()); return v; }
@@ -337,7 +338,7 @@ private:
         // ENT S1 / S2: while the pullback runs; read when it starts and once per closed 3-min candle after
         if (P.entRule == 4) {
             if (!(ctx.dir != 0 && span > 0) || ctx.news || (P.entCutoffMin > 0 && ctx.ctMin >= P.entCutoffMin)) { if (!ent.empty()) dropAll(ent, now); return; }
-            if (!ctx.active) return;   // V14c (Rassul 08:37 CT "keep it until the next rally or as long as the current rly is still in play"): the pullback ended - Lm1 / Lm2 stay, no new read
+            if (!ctx.active && ctx.id == entCtx) return;   // V15b (2026-12-04 12:17 CT, GC after a restart: nothing shown) a Rly seen for the FIRST time after its pullback ended (a restart) is read once; V14c (Rassul 08:37 CT "keep it until the next rally or as long as the current rly is still in play"): the pullback ended - Lm1 / Lm2 stay, no new read
             if (ctx.id == entCtx && (barN == entBar || entFound)) return;   // V14b: frozen once a spot is shown (no updates during the pullback)
             if (ctx.id != entCtx) entFound = false;
             entCtx = ctx.id; entBar = barN;

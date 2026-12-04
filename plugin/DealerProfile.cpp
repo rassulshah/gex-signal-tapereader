@@ -174,7 +174,8 @@ static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.82.0";   // (2.82.0, Rassul 2026-12-04 09:55-10:00 CT "go"): the Vol entry = the biggest node of a 1-tick profile of the Rly's own candles, 38.2% .. the start, read when the Rly is identified and fixed; the exits (Vol and Gamma) read at identification too; badge prices at the tick's decimals (82.30, not 82.29999)
+static const char* DP_VERSION = "2.83.0";   // (2.83.0, 2026-12-04 12:17 CT, Rassul "you are supposed to have values for vol, liq and gamma! you have nothing for gold"): VAP_REQUIRED (the chart had no volume at price once lsDeltaProfile was removed - vap read 0 missing 3277), reads while the Rly is in play (GexColLogic 1.3.1, LiqZoneLogic 1.5.1)
+// was DP_VERSION = "2.82.0";   // (2.82.0, Rassul 2026-12-04 09:55-10:00 CT "go"): the Vol entry = the biggest node of a 1-tick profile of the Rly's own candles, 38.2% .. the start, read when the Rly is identified and fixed; the exits (Vol and Gamma) read at identification too; badge prices at the tick's decimals (82.30, not 82.29999)
 // was DP_VERSION = "2.81.0";   // (2.81.0, Rassul 2026-12-04 06:41-07:00 CT "the 1 biggest liquidity level at or below 38% to 0%, i want the same for the gamma", "the badge should just have the price on one line and the ratio on the next line, same with gamma", "same with the exits", "i want to add 1 more column for vol, which finds the highest vol node. same rules as liquidity", "make the vol badge cyan", "show vol, then liq, then gamma", "lets use 2 biggest", "it should use current session and upto 1 day if needed", "no [minimum]", "double check the design to make sure there are no memory leaks ... then build") ONE entry per column (38.2% .. 100% back), 2 exits, no minimum, price / ratio badges, the new Vol column (cyan, left of Liq), draw / mouse / dialog never create the per-chart state (only calc does)
 // was static const char* DP_VERSION = "2.80.2";   // (2.80.2, Rassul 2026-12-03 18:11 CT "go for all" on the independent review) LimitFeed 1.2.1: the order feed is read behind an access-violation guard (Dec 3 crashes were inside IRT's order-feed code)
 // was "2.80.1";   // (2.80.1, Rassul 2026-12-03 15:10 CT "what are these lines in blue" / "remove them") the blue / orange liquidity stretches on the level lines are not drawn (DP_LIQ_LINES_DRAWN); still recorded
@@ -3387,12 +3388,12 @@ extern "C" cppExtension *CreateExtension(void)
 {
     DealerProfile *p = new DealerProfile();
     p->setArrayCount(1);
-    p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | ((DP_HOVERS || DP_PCT_HOVERS) ? TRACK_MOUSE : 0));   // (2.17.3) no TRACK_MOUSE while the hovers are off   // (2.9.0) hovers: mouse events even when not selected
+    p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | ((DP_HOVERS || DP_PCT_HOVERS) ? TRACK_MOUSE : 0));   // (2.17.3) no TRACK_MOUSE while the hovers are off   // (2.9.0) hovers: mouse events even when not selected
 #ifdef DP_LIMIT_NAME   // (2026-11-05 12:06 CT Rassul "lets rename the dealer profile to limit profile") built as lsLimitProfile by LimitProfile.cpp
     p->setDescription("LRA Limit Profile: the resting limit orders (liquidity) and the key / volume / gamma levels at each price.");
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.82.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.83.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }
