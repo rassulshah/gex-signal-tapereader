@@ -1,4 +1,4 @@
-// CobBoxLogic.h 1.0.0 (2026-12-02) - the Cob box on the price chart: every market's session relative strength (line 1) and today's Cobs
+// CobBoxLogic.h 1.3.0 (2026-12-04: RS box at the top, Cob box at the bottom centre; 1.0.0 2026-12-02) - the Cob box on the price chart: every market's session relative strength (line 1) and today's Cobs
 // in every market (line 2, more lines when needed). SDK-free, no files (the markets share their line through the IRT process
 // environment block, as BannerBoard.h / SignalBoard.h do). Tests: tests_sweepcob/t_cbx.cpp.
 // Rassul 2026-12-02 11:57-12:20 CT: "create a cob box , which identifies the cobs today on the 2nd line and the session relative strength
@@ -28,7 +28,8 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-02 16:26-16:28 CT "it did not color correctly, it needed to stick out more", mockup rs-line.html, "go"): RS shade by RANK per side (the strongest bull brightest green, the weakest bear brightest red, fading toward the middle), under 1.05x always the faintest, a white outline on each side's leader
+static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-04 09:33 CT): the Cob line its own box at the bottom centre (newest left), the RS chips two rows tall (rsLayout / cobLayout)
+// was static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-02 16:26-16:28 CT "it did not color correctly, it needed to stick out more", mockup rs-line.html, "go"): RS shade by RANK per side (the strongest bull brightest green, the weakest bear brightest red, fading toward the middle), under 1.05x always the faintest, a white outline on each side's leader
 // was static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-02 14:09 CT): the RS shades readable, 4 steps (RS_UP / RS_DN)
 static const long long PRIOR_S = 2 * 3600;      // the Cobs in the 2 hours before the session ...
 static const long long PRIOR_SHOW_S = 2 * 3600; // ... shown for the first 2 hours of it
@@ -163,40 +164,67 @@ inline std::vector<CobChip> cobLine(const std::vector<Line>& lines, long long cl
     return o;
 }
 
-// ---- layout: a box at (x0, y0), at most maxW wide; chips wrap onto more lines --------------------------------------------------
+// ---- layout -------------------------------------------------------------------------------------------------------------------
+// (1.3.0, Rassul 2026-12-04 09:30-09:33 CT "I want the cob line moved to bottom center with the latest to the left. I want the RS line made a
+// little taller so it can take up two lines", mockup cob-move.html, "build") TWO boxes: the RS box at the top (each chip two text rows tall:
+// the market on row 1, the arrow + ratio on row 2) and the Cob box at the bottom centre (one row, newest left, wraps upwards when needed).
 struct Item { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; int dir = 0; };   // k 0 fill, 1 text (bold), 2 text (plain), 3 frame, 4 arrow (dir 1 up / -1 down, in the box)
-struct Layout { int w = 0, h = 0; std::vector<Item> items; };
-inline Layout layout(const std::vector<RsChip>& rs, const std::vector<CobChip>& cobs, int x0, int y0, int maxW, int lineH,
-                     const std::function<int(const std::string&, bool)>& textW) {
-    Layout Lo; if (maxW < 80 || lineH < 8) return Lo;
-    const int pad = 5, gap = 4, cpad = 4;
-    std::vector<Item> it;
-    const int hdrW = std::max(textW("RS", false), textW("Cob", false)) + 6;
-    int x = x0 + pad + hdrW, y = y0 + 2, right = x;
-    it.push_back(Item{ 2, x0 + pad, y, x0 + pad + hdrW, y + lineH, C_DIM, "RS", 0 });
-    auto chip = [&](const std::string& pre, int dir, const std::string& post, bool fill, unsigned bg, unsigned fg, bool top) {
-        const int aw = dir ? std::max(6, lineH / 2) : 0, sp = textW(" ", true);
-        const int wPre = textW(pre, true), wPost = textW(post, true);
-        const int w = wPre + sp + aw + (dir ? 1 : 0) + wPost + 2 * cpad;
-        if (x + w > x0 + maxW - pad && x > x0 + pad + hdrW) { x = x0 + pad + hdrW; y += lineH + 2; }
-        if (fill) it.push_back(Item{ 0, x, y, x + w, y + lineH, bg, "", 0 });
-        if (top) {   // (1.2.0) the white outline, 2 px, drawn as four fills (no host change)
-            it.push_back(Item{ 0, x, y, x + w, y + 1, C_WHITE, "", 0 }); it.push_back(Item{ 0, x, y + lineH - 1, x + w, y + lineH, C_WHITE, "", 0 });
-            it.push_back(Item{ 0, x, y, x + 1, y + lineH, C_WHITE, "", 0 }); it.push_back(Item{ 0, x + w - 1, y, x + w, y + lineH, C_WHITE, "", 0 }); }   // the host fills x0..x1+1 / y0..y1+1: each edge 2 px
-        int cx = x + cpad;
-        it.push_back(Item{ 1, cx, y, cx + wPre, y + lineH, fg, pre, 0 }); cx += wPre + sp;
-        if (dir) { it.push_back(Item{ 4, cx, y + 2, cx + aw, y + lineH - 2, fg, "", dir }); cx += aw + 1; }
-        it.push_back(Item{ 1, cx, y, cx + wPost, y + lineH, fg, post, 0 });
-        x += w + gap; right = std::max(right, x);
-    };
-    for (const RsChip& c : rs) chip(c.pre, c.dir, c.post, c.fill, c.bg, c.fg, c.top);
-    y += lineH + 2; x = x0 + pad + hdrW;
-    it.push_back(Item{ 2, x0 + pad, y, x0 + pad + hdrW, y + lineH, C_DIM, "Cob", 0 });
-    if (cobs.empty()) { it.push_back(Item{ 2, x, y, x + textW("none", false), y + lineH, C_DIM, "none", 0 }); right = std::max(right, x + textW("none", false) + gap); }
-    for (const CobChip& c : cobs) chip(c.pre, c.dir, c.post, true, c.bg, c.fg, false);
-    Lo.w = std::min(maxW, right - x0 - gap + pad); Lo.h = y + lineH + 3 - y0;
-    Lo.items.push_back(Item{ 3, x0, y0, x0 + Lo.w, y0 + Lo.h, C_EDGE, "", 0 });
-    for (const Item& i : it) Lo.items.push_back(i);
+struct Layout { int l = 0, t = 0, w = 0, h = 0; std::vector<Item> items; };   // (1.3.0) l / t = the box's top-left (the frame)
+typedef std::function<int(const std::string&, bool)> TextW;
+static const int PAD = 5, GAP = 4, CPAD = 5;
+
+// the white 2 px outline of the leader chip (four fills; the host fills x0..x1+1 / y0..y1+1)
+inline void outline(std::vector<Item>& it, int x, int y, int w, int h) {
+    it.push_back(Item{ 0, x, y, x + w, y + 1, C_WHITE, "", 0 }); it.push_back(Item{ 0, x, y + h - 1, x + w, y + h, C_WHITE, "", 0 });
+    it.push_back(Item{ 0, x, y, x + 1, y + h, C_WHITE, "", 0 }); it.push_back(Item{ 0, x + w - 1, y, x + w, y + h, C_WHITE, "", 0 });
+}
+// the RS box at (x0, y0), at most maxW wide: header "RS", then the chips, each 2 * lineH tall (wraps onto another chip row when narrow)
+inline Layout rsLayout(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW) {
+    Layout Lo; if (rs.empty() || maxW < 80 || lineH < 8) return Lo;
+    const int chipH = 2 * lineH, hdrW = textW("RS", false) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
+    std::vector<Item> it; it.reserve(rs.size() * 8 + 2);
+    int x = xs, y = y0 + 2, right = x;
+    it.push_back(Item{ 2, x0 + PAD, y + lineH / 2, x0 + PAD + hdrW, y + lineH / 2 + lineH, C_DIM, "RS", 0 });
+    for (const RsChip& c : rs) {
+        const int wPre = textW(c.pre, true), wPost = textW(c.post, true), w2 = (c.dir ? aw + 2 : 0) + wPost;
+        const int w = std::max(wPre, w2) + 2 * CPAD;
+        if (x + w > x0 + maxW - PAD && x > xs) { x = xs; y += chipH + 2; }
+        if (c.fill) it.push_back(Item{ 0, x, y, x + w, y + chipH, c.bg, "", 0 });
+        if (c.top) outline(it, x, y, w, chipH);
+        const int px = x + (w - wPre) / 2; it.push_back(Item{ 1, px, y, px + wPre, y + lineH, c.fg, c.pre, 0 });
+        int cx = x + (w - w2) / 2;
+        if (c.dir) { it.push_back(Item{ 4, cx, y + lineH + 2, cx + aw, y + chipH - 3, c.fg, "", c.dir }); cx += aw + 2; }
+        it.push_back(Item{ 1, cx, y + lineH - 1, cx + wPost, y + chipH - 1, c.fg, c.post, 0 });
+        x += w + GAP; right = std::max(right, x);
+    }
+    Lo.l = x0; Lo.t = y0; Lo.w = std::min(maxW, right - x0 - GAP + PAD); Lo.h = y + chipH + 3 - y0;
+    Lo.items.reserve(it.size() + 1); Lo.items.push_back(Item{ 3, x0, y0, x0 + Lo.w, y0 + Lo.h, C_EDGE, "", 0 });
+    Lo.items.insert(Lo.items.end(), it.begin(), it.end());
+    return Lo;
+}
+// the Cob box: centred on cx, its bottom edge ON `bottom`, inside [minX, maxX]; header "Cob", the chips newest-first left to right,
+// wrapping onto more rows (the box grows upwards). No Cobs = no box (w 0).
+inline Layout cobLayout(const std::vector<CobChip>& cobs, int cx, int bottom, int minX, int maxX, int lineH, const TextW& textW) {
+    Layout Lo; const int maxW = maxX - minX; if (cobs.empty() || maxW < 80 || lineH < 8) return Lo;
+    const int hdrW = textW("Cob", false) + 6, xs = PAD + hdrW, aw = std::max(6, lineH / 2), sp = textW(" ", true);
+    std::vector<Item> it; it.reserve(cobs.size() * 4 + 1);
+    int x = xs, y = 2, right = x;   // laid out at (0, 0), moved into place at the end
+    it.push_back(Item{ 2, PAD, y, PAD + hdrW, y + lineH, C_DIM, "Cob", 0 });
+    for (const CobChip& c : cobs) {
+        const int wPre = textW(c.pre, true), wPost = textW(c.post, true), w = wPre + sp + aw + 1 + wPost + 2 * CPAD;
+        if (x + w > maxW - PAD && x > xs) { x = xs; y += lineH + 2; }
+        it.push_back(Item{ 0, x, y, x + w, y + lineH, c.bg, "", 0 });
+        int tx = x + CPAD;
+        it.push_back(Item{ 1, tx, y, tx + wPre, y + lineH, c.fg, c.pre, 0 }); tx += wPre + sp;
+        it.push_back(Item{ 4, tx, y + 2, tx + aw, y + lineH - 2, c.fg, "", c.dir }); tx += aw + 1;
+        it.push_back(Item{ 1, tx, y, tx + wPost, y + lineH, c.fg, c.post, 0 });
+        x += w + GAP; right = std::max(right, x);
+    }
+    const int w = std::min(maxW, right - GAP + PAD), h = y + lineH + 3;
+    const int l = std::max(minX, std::min(maxX - w, cx - w / 2)), t = bottom - h;
+    Lo.l = l; Lo.t = t; Lo.w = w; Lo.h = h;
+    Lo.items.reserve(it.size() + 1); Lo.items.push_back(Item{ 3, l, t, l + w, t + h, C_EDGE, "", 0 });
+    for (Item i : it) { i.x0 += l; i.x1 += l; i.y0 += t; i.y1 += t; Lo.items.push_back(i); }
     return Lo;
 }
 

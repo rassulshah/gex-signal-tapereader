@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.31.0";   // 1.31.0 (2026-12-04 07:43 CT, Rassul "i also want the dot in the candle in the middle"): the R candle also gets the thrust dot in the middle of the candle (cyan bullish / red with a white ring bearish, as in the Range pane) - Prim k = 5
+static const char* const VERSION = "1.32.0";   // 1.32.0 (2026-12-04 09:33 CT, Rassul "I want the cob line moved to bottom center with the latest to the left. I want the RS line made a little taller so it can take up two lines", "build"): the Cob box (CobBoxLogic 1.3.0) - no engine change
+// was static const char* const VERSION = "1.31.0";   // 1.31.0 (2026-12-04 07:43 CT, Rassul "i also want the dot in the candle in the middle"): the R candle also gets the thrust dot in the middle of the candle (cyan bullish / red with a white ring bearish, as in the Range pane) - Prim k = 5
 // was static const char* const VERSION = "1.30.0";   // 1.30.0 (2026-12-04 07:39 CT, Rassul "price cannot close passed the break bar"): a Tst needs every candle of the pullback to CLOSE inside the break candle (bullish: no close under its low; bearish: no close over its high) - a wick past it is fine; a close past it ends the look (was: the pivot within the break candle + 0.20 ATR)
 // was static const char* const VERSION = "1.29.0";   // 1.29.0 (2026-12-04 07:24-07:25 CT, Rassul "go to all"): a Tst pivot may go up to 0.20 ATR past the break candle (was: not past it); the host shares the Rev candles (LRA_REV_) so lsRangeRead puts the thrust dot on every R
 // was static const char* const VERSION = "1.28.0";   // 1.28.0 (2026-12-04 07:20 CT, Rassul "you can have upto 3 tst", "if the pivot is within .20 atr give it the tst"): up to 3 Tsts per break (each pullback that tags the line, among the first PB_MAX), and a pivot within 0.20 ATR(14) of the break line counts as a tag
@@ -291,7 +292,8 @@ inline void markPb(Engine& T) {
         const double rx = r.dir > 0 ? T.B[(size_t)r.e].h : T.B[(size_t)r.e].l;
         auto ret = [&](const Wave& p) { const double px2 = p.dir < 0 ? T.B[(size_t)p.e].l : T.B[(size_t)p.e].h; return r.size > 0 ? (r.dir > 0 ? rx - px2 : px2 - rx) / r.size : 0.0; };
         for (size_t j = k + 1; j < T.W.size() && n < PB_MAX; ++j) { Wave& p = T.W[j]; if (T.W[j].rly && T.W[j].dir != r.dir) break;   // (1.24.0, Rassul 23:28 CT "once you see a Rly that is bullish, dont look for bearish pb and rev ... and vice versa") an opposite Rly ends this one's Pb look
-            if (p.dir == r.dir) continue; ++n;
+            if (p.dir == r.dir) continue;
+            ++n;
             const double px = p.dir < 0 ? T.B[(size_t)p.e].l : T.B[(size_t)p.e].h;
             if (r.dir > 0 ? px < r.origin : px > r.origin) break;
             if (p.dr > 0 && std::atof(ratioText(p.dr, false, 1).c_str()) <= PBR_DR + 1e-9 &&   // the ratio as the ZigZag prints it (-0.6 counts)
@@ -326,7 +328,8 @@ inline void markTst(Engine& T) {
         double lvl = 0; const int bk = breakOf(T, k, lvl); if (bk < 0) continue;
         const bool up = r.dir > 0; int cnt = 0, nTst = 0;
         for (size_t j = k + 1; j < T.W.size() && cnt < PB_MAX && nTst < TST_MAX; ++j) { Wave& p = T.W[j]; if (p.rly && p.dir != r.dir) break;
-            if (p.dir == r.dir) continue; ++cnt; if (p.e < 0 || p.e >= n) break;
+            if (p.dir == r.dir) continue;
+            ++cnt; if (p.e < 0 || p.e >= n) break;
             const Bar& pv = T.B[(size_t)p.e];
             if (up ? pv.l < r.origin : pv.h > r.origin) break;
             const double tol = TST_ATR * atrAt(T, p.e);   // (1.28.0) within 0.20 ATR of the line = a tag

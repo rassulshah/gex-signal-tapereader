@@ -1,5 +1,5 @@
 // build: g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I.. t_cbx.cpp -o t_cbx && ./t_cbx [bars-dir]   (from plugin\tests_sweepcob)
-// CobBoxLogic.h 1.0.0 (2026-12-02): sessions, the 2-hour prior-session rule, the RS line (shade, sort, -, *), the Cob line (newest first,
+// CobBoxLogic.h 1.3.0 (2026-12-04: rsLayout / cobLayout; 1.0.0 2026-12-02): sessions, the 2-hour prior-session rule, the RS line (shade, sort, -, *), the Cob line (newest first,
 // fading), the shared value round trip, the layout (wraps, stays inside its width); with a bars dir: the real GC / HG / ES / 6E lines of 2026-12-02.
 #include "../SweepCobLogic.h"
 #include "../CobBoxLogic.h"
@@ -56,13 +56,26 @@ int main(int argc, char** argv) {
       C(!cbx::decode("HG", "garbage", 6000, back) && !cbx::decode("HG", "1|2|3|4|5|1,2;", 6000, back) && !cbx::decode("HG", cbx::encode(0, b), cbx::FRESH_MS + 10, back), "garbled / short / old values refused");
       std::printf("[6] the layout\n");
       auto tw = [](const std::string& s, bool) { return (int)s.size() * 7; };
-      cbx::Layout Lo = cbx::layout(r, c, 100, 10, 2000, 15, tw);
-      int lines = 0; { std::vector<int> ys; for (auto& i : Lo.items) if ((i.k == 0 && i.y1 - i.y0 > 1 && i.x1 - i.x0 > 1) || i.k == 1) if (std::find(ys.begin(), ys.end(), i.y0) == ys.end()) ys.push_back(i.y0); lines = (int)ys.size(); }
-      C(lines == 2, "wide: RS on one line, the Cobs on one line");
-      cbx::Layout Ln = cbx::layout(r, c, 100, 10, 420, 15, tw);
-      int ln2 = 0, maxR = 0; { std::vector<int> ys; for (auto& i : Ln.items) { if (i.k == 3) continue; maxR = std::max(maxR, i.x1); if (((i.k == 0 && i.y1 - i.y0 > 1 && i.x1 - i.x0 > 1) || i.k == 1) && std::find(ys.begin(), ys.end(), i.y0) == ys.end()) ys.push_back(i.y0); } ln2 = (int)ys.size(); }
-      C(ln2 >= 3, "narrow: the chips wrap onto more lines"); C(maxR <= 100 + 420 && Ln.w <= 420, "nothing past the box's width");
-      int arrows = 0; for (auto& i : Lo.items) if (i.k == 4) ++arrows; C(arrows == 3 + 5, "an arrow on every RS chip with a side (6E, HG, GC) and on every Cob");
+      auto rowsOf = [](const cbx::Layout& L, int k) { std::vector<int> ys; for (auto& i : L.items) if (i.k == k && std::find(ys.begin(), ys.end(), i.y0) == ys.end()) ys.push_back(i.y0); return (int)ys.size(); };
+      auto inside = [](const cbx::Layout& L) { for (auto& i : L.items) if (i.x0 < L.l || i.x1 > L.l + L.w + 2 || i.y0 < L.t || i.y1 > L.t + L.h) return false; return true; };
+      // (1.3.0) the RS box: chips two rows tall, market on row 1, ratio on row 2
+      cbx::Layout R1 = cbx::rsLayout(r, 100, 10, 2000, 15, tw);
+      int chipFills = 0, tall = 0; for (auto& i : R1.items) if (i.k == 0 && i.x1 - i.x0 > 2 && i.y1 - i.y0 > 2) { ++chipFills; if (i.y1 - i.y0 == 30) ++tall; }
+      C(R1.w > 0 && R1.l == 100 && R1.t == 10 && R1.h == 2 + 30 + 3 && chipFills == tall && tall >= 3, "RS: one row of chips, each 2 x 15 px tall");
+      { int pre = -1, post = -1; for (auto& i : R1.items) { if (i.k == 1 && i.s == r[0].pre) pre = i.y0; if (i.k == 1 && i.s == r[0].post) post = i.y0; } C(pre >= 0 && post > pre + 10, "RS: the market on the top row, the ratio under it"); }
+      cbx::Layout R2 = cbx::rsLayout(r, 100, 10, 200, 15, tw); C(R2.h > R1.h && R2.w <= 200 && inside(R2), "RS narrow: wraps onto a 2nd chip row, inside its width");
+      C(inside(R1), "RS: everything inside the frame");
+      C(cbx::rsLayout(std::vector<cbx::RsChip>(), 100, 10, 2000, 15, tw).w == 0 && cbx::rsLayout(r, 0, 0, 60, 15, tw).w == 0, "RS: nothing / no room = no box");
+      // (1.3.0) the Cob box: bottom centre, newest left, wraps upwards
+      cbx::Layout Lo = cbx::cobLayout(c, 600, 900, 0, 1200, 15, tw);
+      C(Lo.w > 0 && Lo.t + Lo.h == 900 && std::abs((Lo.l + Lo.l + Lo.w) / 2 - 600) <= 1 && rowsOf(Lo, 1) == 1 && inside(Lo), "Cob: one row, centred on 600, its bottom on 900");
+      { int x0 = 1 << 30, xL = -1; for (auto& i : Lo.items) if (i.k == 1 && i.s == c[0].post) x0 = i.x0; for (auto& i : Lo.items) if (i.k == 1 && i.s == c.back().post) xL = i.x0; C(x0 < xL, "Cob: the newest on the left"); }
+      cbx::Layout Ln = cbx::cobLayout(c, 600, 900, 400, 820, 15, tw);
+      C(rowsOf(Ln, 1) >= 2 && Ln.h > Lo.h && Ln.t + Ln.h == 900 && Ln.l >= 400 && Ln.l + Ln.w <= 820 && inside(Ln), "Cob narrow: wraps upwards, bottom kept, inside [400, 820]");
+      cbx::Layout Le = cbx::cobLayout(c, 5, 900, 0, 1200, 15, tw); C(Le.l == 0, "Cob: clamped at the left edge");
+      cbx::Layout Rr = cbx::cobLayout(c, 1195, 900, 0, 1200, 15, tw); C(Rr.l + Rr.w <= 1200, "Cob: clamped at the right edge");
+      C(cbx::cobLayout(std::vector<cbx::CobChip>(), 600, 900, 0, 1200, 15, tw).w == 0, "Cob: no Cobs = no box");
+      int arrows = 0; for (auto& i : R1.items) if (i.k == 4) ++arrows; for (auto& i : Lo.items) if (i.k == 4) ++arrows; C(arrows == 3 + 5, "an arrow on every RS chip with a side (6E, HG, GC) and on every Cob");
     }
     if (argc > 1) {   // [7] the real bars of 2026-12-02 (mock/<MKT>x.txt: t o h l c v, bar END local seconds)
         std::printf("[7] real bars 2026-12-02 11:48 AM\n");

@@ -15,7 +15,7 @@ static bool has(const std::string& s, const std::string& x) { return s.find(x) !
 int main() {
     using namespace hlset;
     const ss::Spec& S = spec();
-    C(std::string(hl::HL_VERSION) == "2.60.0" && std::string(PLUGIN_VERSION) == hl::HL_VERSION && S.paramVersion == 9, "versions 2.60.0, parameter version 9");
+    C(std::string(hl::HL_VERSION) >= "2.60.0" && std::string(PLUGIN_VERSION) == hl::HL_VERSION && S.paramVersion == 9, "versions 2.60.0, parameter version 9");
     C(ss::find(S, "show_box") == K_SHOW_BOX && ss::find(S, "show_last7") == K_SHOW_LAST7, "the two rows at their keys");
     for (int m = 0; m < ss::M_N; ++m) { const ss::Values D = ss::defaults(S, m); C(!D.b(K_SHOW_BOX) && !D.b(K_SHOW_LAST7), std::string("defaults off ") + ss::MARKETS[m]); }
     {   // his saved ES file from 2.59.x (no new keys): both off, the old values kept
@@ -25,12 +25,13 @@ int main() {
         ss::Values G; C(ss::parse(S, ss::M_ES, old + "show_box=7\nshow_last7=x\n", G) && !G.b(K_SHOW_BOX) && !G.b(K_SHOW_LAST7), "garbage = the default (off)");
     }
     const std::string src = rd("../HodLod.cpp");
-    C(has(src, "p->setVersion(\"2.60.0\")"), "setVersion literal");
+    C(has(src, std::string("p->setVersion(\"") + hl::HL_VERSION + "\")"), "setVersion literal");
     C(has(src, "P.showBox = V.b(K_SHOW_BOX); P.showLast7 = V.b(K_SHOW_LAST7);"), "read every draw from the chart's settings");
     C(has(src, "if (!PL.showBox) S->hbWhy = \"off") && has(src, "const l5::Draw P = PL.showLast7 ? l5::layout("), "box and last 7 gated");
     // the Level line and the chips are not gated: they only use stOut (computed before the box) and the box rectangle when it exists
     const size_t a = src.find("const stp::Out SO = stp::compute("), b = src.find("if (!PL.showBox) S->hbWhy");
     C(a != std::string::npos && b != std::string::npos && a < b, "Stops computed before the box gate (the chips / Now line tags stay)");
-    C(has(src, "const int anchorB = HB.ok ? HB.t : (int)pane.bottom;"), "no box = the Level line on the pane's bottom edge");
+    C(has(src, "const int anchorB = HB.ok ? HB.t : botY;") && has(src, "int botY = (int)pane.bottom;"), "no box = the Level line on the pane's bottom edge (2.61.0: or on the Cob box)");
+    C(has(src, "bb::key(\"LRA_CBB_\"") && has(src, "botY = rc.t - 1;") && has(src, "HB = hsb::layout(S->view, meas, (int)pb.l, botY,"), "(2.61.0) the Cob box lifts the box and the Level line");
     std::printf("%d passed, %d failed\n", ok, f); return f ? 1 : 0;
 }

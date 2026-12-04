@@ -428,6 +428,7 @@ struct HLState {
     long long rdStamp = -2; time_t rdChecked = 0; hrd::File rdf; std::string rdWhy; hrd::Out rdOut;   // (2.19.0) LRA-RangeDay-<MKT>.csv
     int calH = -1; long long calStamp = -2; std::string calWhy = "not read";   // (2.54.0) lsEventCal's box height (its status file), for the last 5 days panel
     std::string l5Why = "not drawn"; bool l5Ok = false; hl::Box l5Box = { 0, 0, 0, 0 }; bool hbBoxOk = false; int hbBoxT = 0;
+    bool cbbOk = false; hl::Box cbbBox = { 0, 0, 0, 0 }; std::string cbbWhy = "not read yet";   // (2.61.0) lsSweepCobZig's bottom Cob box (LRA_CBB_): the bottom stack sits on top of it
     std::string stWhy = "not drawn"; bool stOk = false; hl::Box stBox = { 0, 0, 0, 0 }; stp::Out stOut; long long stNowT = 0; hl::Box hbBox = { 0, 0, 0, 0 }; std::string chWhy = "not drawn";   // (2.56.0) + the stop levels for the chips / Next tags   // (2.55.0) the Stops resting / Stops run section   // (2.54.0) the HOD / LOD box drawn this pass + its top
     long long swStamp = -2, swKeyStamp = -2; time_t swChecked = 0; hsw::File sw; std::vector<hsw::Lv> swKeys; std::string swWhy, swKeyWhy;
     bool inQ = false, lastQOk = false, lastQHoverOk = false; hl::Box lastQBox = { 0, 0, 0, 0 }, lastQHover = { 0, 0, 0, 0 }; int qCurX = -100000, qCurY = -100000; long long qHovers = 0;
@@ -2434,13 +2435,22 @@ int HodLod::draw(void)
         std::vector<stp::Bar> SB; for (const nowl::Bar& b : S->nlBars) SB.push_back(stp::Bar{ b.t, b.h, b.l, b.c });
         const stp::Out SO = stp::compute(K, SB, S->mi >= 0 ? hl::MKTS[S->mi].open : 510, S->tick, SB.empty() ? NAN : SB.back().c);
         S->stOut = SO; S->stNowT = SB.empty() ? 0 : SB.back().t;
+        // (2.61.0, Rassul 2026-12-04 09:30 "I want the cob line moved to bottom center") lsSweepCobZig 1.32.0 draws the Cob box at the bottom
+        // centre and puts its rectangle on the banner board: the HOD / LOD box and the Level line sit on top of it, the Level line centred on it
+        int botY = (int)pane.bottom; S->cbbOk = false;
+        {   const char* csy = getSymbol(); const char* ccl = getChartLabel(); std::string cv; bb::Rect rc;
+            const long long cms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            if (!csy || !ccl || !bb::bbGet(bb::key("LRA_CBB_", csy, getSecondsPerBar(), ccl), cv) || cv.empty()) S->cbbWhy = "none (no Cob box on this chart)";
+            else if (!bb::decBanner(cv, cms, rc)) S->cbbWhy = "stale / garbled entry";
+            else if (rc.b < (int)pane.bottom - 6 || rc.t <= (int)pane.top + 60) S->cbbWhy = "not at the pane's bottom";
+            else { S->cbbOk = true; S->cbbBox = hl::Box{ rc.l, rc.t, rc.r, rc.b }; botY = rc.t - 1; S->cbbWhy = "above it at " + std::to_string(botY); } }
         const stp::Draw SD0 = stp::layout(SO, meas, 0, 100000, 0, 0, 1000000, true);   // dry run: the column's width and height
         const int stW = SD0.ok ? SD0.r - (SD0.l + stp::PX) : 0, stH = SD0.ok ? SD0.b - SD0.t + 2 : 0, extraW = SD0.ok ? stW + 2 : 0;
         hsb::Draw HB; S->hbWhy = "not drawn (no room)";
         if (!PL.showBox) S->hbWhy = "off (Show HOD / LOD box unchecked)";   // (2.60.0) the Level line then sits on the pane's bottom edge
         else if (r - (int)pb.l >= 40) {
-            HB = hsb::layout(S->view, meas, (int)pb.l, (int)pane.bottom, (int)pb.l, r, extraW, stH);   // docked bottom-left (2.54.1)
-            if (!HB.ok && extraW > 0) { HB = hsb::layout(S->view, meas, (int)pb.l, (int)pane.bottom, (int)pb.l, r); S->stWhy = "not drawn: no room for the column"; }
+            HB = hsb::layout(S->view, meas, (int)pb.l, botY, (int)pb.l, r, extraW, stH);   // docked bottom-left (2.54.1)
+            if (!HB.ok && extraW > 0) { HB = hsb::layout(S->view, meas, (int)pb.l, botY, (int)pb.l, r); S->stWhy = "not drawn: no room for the column"; }
         }
         const bool withStops = HB.ok && extraW > 0 && HB.r - HB.l > extraW;
         if (HB.ok && HB.t > (int)pane.top + 24) {
@@ -2464,7 +2474,7 @@ int HodLod::draw(void)
             } else if (!SD0.ok) S->stWhy = "not drawn: " + SD0.why;
         } else { if (!HB.why.empty()) S->hbWhy = "not drawn: " + HB.why; HB.ok = false; S->stWhy = PL.showBox ? "not drawn: no HOD / LOD box" : "off (Show HOD / LOD box unchecked; the chips stay)"; }
         S->hbBoxOk = HB.ok; S->hbBoxT = HB.t; S->hbBox = hl::Box{ HB.l, HB.t, HB.r, HB.b };
-        const int anchorB = HB.ok ? HB.t : (int)pane.bottom;   // the Level line's bottom edge ON the box's top edge (no gap); no box = the pane's bottom
+        const int anchorB = HB.ok ? HB.t : botY;   // (2.61.0) on the Cob box when there is one   // the Level line's bottom edge ON the box's top edge (no gap); no box = the pane's bottom
         const int cx = cxC;
         const hl::Seg pill = hl::gammaPill(S->view); std::string ex; unsigned exC = hl::C_SLATE;
         for (size_t q = 0; q < S->view.sessSegs.size(); q++) if (S->view.sessSegs[q].s.compare(0, 6, "Expiry") == 0) { ex = hl::hlShortExpiry(S->view.sessSegs[q].s); exC = S->view.sessSegs[q].col == hl::C_AMBER ? hl::C_AMBER : hl::C_SLATE; }
@@ -2495,7 +2505,7 @@ int HodLod::draw(void)
             const int st = stp::status(S->stOut, g.s2); if (st < 0) continue;
             nlSegs2.back().tag = st ? "swept" : "stops"; nlSegs2.back().tagCol = stp::C_SWEPT2;   // (2.57.0, 19:09 "show it like PDL stops but put stops dimmer smaller") inside the chip, 8 pt, dim
         }
-        nowl::Draw D; if (!nlSegs2.empty() && r - l >= 40) D = nowl::layout(nlSegs2, meas, HB.ok ? (HB.l + HB.r) / 2 : cx, nowB, l, r, 10);   // (2.55.0, Rassul 16:08 "update Vob Watch to Next and center it") centred on the box   // (2.50.0) the Level line flush left ON the box (its left edge = the box's)
+        nowl::Draw D; if (!nlSegs2.empty() && r - l >= 40) D = nowl::layout(nlSegs2, meas, HB.ok ? (HB.l + HB.r) / 2 : (S->cbbOk ? (S->cbbBox.l + S->cbbBox.r) / 2 : cx), nowB, l, r, 10);   // (2.55.0, Rassul 16:08 "update Vob Watch to Next and center it") centred on the box   // (2.50.0) the Level line flush left ON the box (its left edge = the box's)
         const int yB = nowB, yT = D.ok ? D.t : yB - 18;
         const int gLeft = (G.pill || G.exp) ? (std::min)(G.l, G.pill ? G.pillL : G.expL) : G.l;   // (2.39.1) the pill / 0DTE at the far left
         if (gmDrawn && !(yT > (int)pane.top + 24) && !stripOk) { stripBox = hl::Box{ gLeft, G.t, G.r, G.b }; stripOk = true; }
@@ -2534,7 +2544,7 @@ int HodLod::draw(void)
         // Calendar (its status file) and the Level line / HOD-LOD box; the nightly's L5 rows (each day's HOD / LOD, time, <= 2 levels swept)
         int r5 = priceEdge(); if (r5 <= 0 || r5 > pb.r) r5 = pb.r;
         const int top5 = (int)pane.top + (std::max)(24, S->calH > 0 ? S->calH : 0);
-        const int bot5 = S->nlDrawn ? S->nlBox.t : (S->hbBoxOk ? S->hbBoxT : (int)pane.bottom);
+        const int bot5 = S->nlDrawn ? S->nlBox.t : (S->hbBoxOk ? S->hbBoxT : (S->cbbOk ? S->cbbBox.t : (int)pane.bottom));
         auto meas5 = [&](const std::string& s2, bool bold) { return textW(s2, 10, bold); };
         S->l5Ok = false;
         const l5::Draw P = PL.showLast7 ? l5::layout(S->sw.ok ? S->sw.l5 : std::vector<l5::Day>(), meas5, (int)pane.left, top5, bot5 - 2, r5) : l5::Draw();   // (2.60.0) Show last 7 (off by default)
@@ -2556,6 +2566,7 @@ int HodLod::draw(void)
         if (S->stOk) av.push_back(stp::Box{ S->stBox.l, S->stBox.t, S->stBox.r, S->stBox.b });
         if (S->nlDrawn) av.push_back(stp::Box{ S->nlBox.l, S->nlBox.t, S->nlBox.r, S->nlBox.b });
         if (S->l5Ok) av.push_back(stp::Box{ S->l5Box.l, S->l5Box.t, S->l5Box.r, S->l5Box.b });
+        if (S->cbbOk) av.push_back(stp::Box{ S->cbbBox.l, S->cbbBox.t, S->cbbBox.r, S->cbbBox.b });   // (2.61.0) the Cob box
         auto measC = [&](const std::string& s2, bool bold) { return textW(s2, 10, bold); };
         auto yP = [&](double px) { return (int)getVerticalDrawPosition((float)px); };
         std::string ct;
@@ -2567,6 +2578,7 @@ int HodLod::draw(void)
         S->chWhy = !S->stOut.ok ? "not drawn: " + S->stWhy : CH.empty() ? std::string("none on screen") : std::to_string((int)std::count_if(CH.begin(), CH.end(), [](const stp::Item& q) { return q.k == 0; })) + " chips : " + ct;
     }
     S->placeLine += "CHIPS," + std::string(stp::VERSION) + "," + S->chWhy + "\n";
+    S->placeLine += "COB_BOX," + S->cbbWhy + "\n";   // (2.61.0)
     S->placeLine += "STOPS," + std::string(stp::VERSION) + "," + S->stWhy + "\n";
     S->placeLine += "LAST5," + std::string(l5::VERSION) + "," + S->calWhy + "," + S->l5Why + "\n";
     S->placeLine += "HODLOD_BOX,2.57.3," + S->hbWhy + "\n";
@@ -2752,6 +2764,6 @@ extern "C" cppExtension *CreateExtension(void)
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | INSTRUMENT_SCALE | ((HL_HOVERS || HL_PRE_HOVER) ? TRACK_MOUSE : 0));   // (2.6.0) TRACK_MOUSE for the Pre row's hover only   // (2.4.6) no TRACK_MOUSE while the hovers are off   // (2.1.0) TRACK_MOUSE: the GEX row's hover
     p->setDescription("LRA HOD / LOD: one compact table - Regime, the RTH hours and the options expiry; Expected (1st / 2nd time and their odds) and Actual (the extreme with its IN odds), a thin grey separator between the 1st and 2nd columns; the version small at the right of the top line (2.12.0: no Q-Scores, no 1ST / 2ND row, no Est row, no expiry footer). GEX: the strikes where a reaction can occur (top 3 abs GEX within 1 expected move or growing, from LRA-GexNodes-<MKT>.csv) - mouse over the row for the detail. A projection line from the 1st extreme to the target with its label on the arrowhead. The 1st Extreme model runs in the background (its call box on the candle). Use Settings > Position to place it. Reg / trend top right; Gex S/R = the 3 biggest abs-GEX strikes from the RTH open up to 1.38x the 1D Max (red) and down to 1.38x the 1D Min (green). 2.4.0: Reg = price vs the MenthorQ HVL the Dealer Profile draws; stale data reads STALE (Reg / Q / Gex row), never as live. 2.6.0: the Pre row - the pre-open MBO book (bids vs offers near price in the last N minutes before the open, the share that stayed, the opening imbalance) and an untested lean for the day's first extreme, shown from 30 min before the open to 60 min after; mouse over it for the detail.");
-    p->setVersion("2.60.0");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
+    p->setVersion("2.61.0");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
     return p;
 }
