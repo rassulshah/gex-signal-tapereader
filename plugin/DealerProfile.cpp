@@ -174,7 +174,8 @@ static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.81.0";   // (2.81.0, Rassul 2026-12-04 06:41-07:00 CT "the 1 biggest liquidity level at or below 38% to 0%, i want the same for the gamma", "the badge should just have the price on one line and the ratio on the next line, same with gamma", "same with the exits", "i want to add 1 more column for vol, which finds the highest vol node. same rules as liquidity", "make the vol badge cyan", "show vol, then liq, then gamma", "lets use 2 biggest", "it should use current session and upto 1 day if needed", "no [minimum]", "double check the design to make sure there are no memory leaks ... then build") ONE entry per column (38.2% .. 100% back), 2 exits, no minimum, price / ratio badges, the new Vol column (cyan, left of Liq), draw / mouse / dialog never create the per-chart state (only calc does)
+static const char* DP_VERSION = "2.82.0";   // (2.82.0, Rassul 2026-12-04 09:55-10:00 CT "go"): the Vol entry = the biggest node of a 1-tick profile of the Rly's own candles, 38.2% .. the start, read when the Rly is identified and fixed; the exits (Vol and Gamma) read at identification too; badge prices at the tick's decimals (82.30, not 82.29999)
+// was DP_VERSION = "2.81.0";   // (2.81.0, Rassul 2026-12-04 06:41-07:00 CT "the 1 biggest liquidity level at or below 38% to 0%, i want the same for the gamma", "the badge should just have the price on one line and the ratio on the next line, same with gamma", "same with the exits", "i want to add 1 more column for vol, which finds the highest vol node. same rules as liquidity", "make the vol badge cyan", "show vol, then liq, then gamma", "lets use 2 biggest", "it should use current session and upto 1 day if needed", "no [minimum]", "double check the design to make sure there are no memory leaks ... then build") ONE entry per column (38.2% .. 100% back), 2 exits, no minimum, price / ratio badges, the new Vol column (cyan, left of Liq), draw / mouse / dialog never create the per-chart state (only calc does)
 // was static const char* DP_VERSION = "2.80.2";   // (2.80.2, Rassul 2026-12-03 18:11 CT "go for all" on the independent review) LimitFeed 1.2.1: the order feed is read behind an access-violation guard (Dec 3 crashes were inside IRT's order-feed code)
 // was "2.80.1";   // (2.80.1, Rassul 2026-12-03 15:10 CT "what are these lines in blue" / "remove them") the blue / orange liquidity stretches on the level lines are not drawn (DP_LIQ_LINES_DRAWN); still recorded
 // was static const char* DP_VERSION = "2.80.0";   // (2.80.0, Rassul 2026-12-03 11:06-11:50 CT "lets use abs gex", "you dont need to use decimals", "lets make showing the profile not the default so the default will be like the lm badge with a ratio", "one in each zone", "go"; mockup claude.ai/artifact/8ztLbPr8G7eENxspWg9Kch v17) GexColLogic 1.1.0: the GEX column uses MenthorQ's ABSOLUTE GEX (NODEX, lra.index_book abs_gex) for the sizes and the GE / GT picks, the net sign for the colour; by default only the badges ("GE2 3.1x" / "62M") in a 58 px column; PROFILE,1 in lsFlexLevels\LRA-GexCol.csv turns the bar profile back on (120 px)
@@ -408,7 +409,7 @@ public:
         std::string weeklyText;   // (2.39.0) the weekly POC marker drawn last (tests)
         int lqBarW = 0, lqLotW = 0, lqTagLane = 0;   // (2.39.0) the liquidity column's bar room / amount reserve / tag lane this draw (status, tests)
         struct King { double px = 0; long long lots = 0; bool bid = false; double x = 0; long long since = 0; }; std::vector<King> kings; int kingsOn = 0, kingsEdge = 0;   // (2.38.0)
-        bool gNative = false; int gShown = 0, gSingle = 0, gS20 = 0, gReal = 0; long long gBook = 0; std::vector<sb::Fact> gHold; long long gHoldSlot = -1; int gHeld = 0, gNodes = 0, gBadges = 0, gLevelRows = 0, gDarkInk = 0; char kingMark = 0; int kingRanksDropped = 0, kingMarkDrawn = 0, kingLines = 0, kingFails = 0;   /* (2.67.0) the one king: its mark now, ranked rows not shown, marks drawn, record lines / failed appends */   /* (2.65.0) level liquidity rows, lot texts in dark ink */ std::shared_ptr<lpf::Feed> lf; std::string lfText = "off"; long long lfEvents = 0; bool lfUsed = false;   /* (2.63.0) the own order feed (one per chart, alive for the chart's life) */ struct GSeg { long long key = 0, t0 = 0, t1 = 0; bool bid = true; std::string name; double px = 0; long long lots = 0, logged = 0; int pct = 0; long long node = 0; bool conf = false; };   /* (2.68.0) node = the node's price (ticks) when the stretch started; conf = the row also names a MenthorQ level */ llq::Tracker ll; std::string llSess; long long llEvalMs = -2, llLastBar = 0, llPubS = 0; std::string llPubBody; int llRecLines = 0, llRecFails = 0, llPubWrites = 0, llPubFails = 0, llMarksDrawn = 0, llEndsDrawn = 0;   /* (2.68.0) LevelLiq.h */ lqz::Engine lqz; gxc::Engine gx; long long gxStamp = -2; int gxDrawn = 0; /* (2.79.0) the GEX column */ gxc::Engine vx; int vxDrawn = 0, vxReads = 0, vxNodes = 0, vxNodesAll = 0; /* (2.81.0) the Vol column: the same engine over the volume at price (this session; + the prior one when a range is thin) */ std::string lqzId; long long lqzLastBar = 0, lqzParamMs = -100000, lqzCtxMs = -1; double lqzTick = 0; int lqzRec = 0, lqzRecFails = 0, lqzDrawn = 0, lqzParams = 0; std::string lqzCtxText = "none";   /* (2.73.0) LiqZoneLogic.h */ int gSegLines = 0, gSegFails = 0;   /* (2.61.0) name / px / most lots / pct + the last recorded t1 */ std::vector<GSeg> gSegs; int gSegDrawn = 0;   /* (2.60.0) bright stretches of a level line: level tick key, CT seconds */ std::map<long long, std::pair<long long, long long> > gSince;   /* (2.59.0) the held minute, node counts, first / last seen per node */   // (2.54.0) the native top book (kind G from lsBookFlow)
+        bool gNative = false; int gShown = 0, gSingle = 0, gS20 = 0, gReal = 0; long long gBook = 0; std::vector<sb::Fact> gHold; long long gHoldSlot = -1; int gHeld = 0, gNodes = 0, gBadges = 0, gLevelRows = 0, gDarkInk = 0; char kingMark = 0; int kingRanksDropped = 0, kingMarkDrawn = 0, kingLines = 0, kingFails = 0;   /* (2.67.0) the one king: its mark now, ranked rows not shown, marks drawn, record lines / failed appends */   /* (2.65.0) level liquidity rows, lot texts in dark ink */ std::shared_ptr<lpf::Feed> lf; std::string lfText = "off"; long long lfEvents = 0; bool lfUsed = false;   /* (2.63.0) the own order feed (one per chart, alive for the chart's life) */ struct GSeg { long long key = 0, t0 = 0, t1 = 0; bool bid = true; std::string name; double px = 0; long long lots = 0, logged = 0; int pct = 0; long long node = 0; bool conf = false; };   /* (2.68.0) node = the node's price (ticks) when the stretch started; conf = the row also names a MenthorQ level */ llq::Tracker ll; std::string llSess; long long llEvalMs = -2, llLastBar = 0, llPubS = 0; std::string llPubBody; int llRecLines = 0, llRecFails = 0, llPubWrites = 0, llPubFails = 0, llMarksDrawn = 0, llEndsDrawn = 0;   /* (2.68.0) LevelLiq.h */ lqz::Engine lqz; gxc::Engine gx; long long gxStamp = -2; int gxDrawn = 0; /* (2.79.0) the GEX column */ gxc::Engine vx; int vxDrawn = 0, vxReads = 0, vxNodes = 0, vxNodesAll = 0; std::string vxWhy = "no read yet"; /* (2.82.0) the last Vol read, for the status file */ /* (2.81.0) the Vol column: the same engine over the volume at price (this session; + the prior one when a range is thin) */ std::string lqzId; long long lqzLastBar = 0, lqzParamMs = -100000, lqzCtxMs = -1; double lqzTick = 0; int lqzRec = 0, lqzRecFails = 0, lqzDrawn = 0, lqzParams = 0; std::string lqzCtxText = "none";   /* (2.73.0) LiqZoneLogic.h */ int gSegLines = 0, gSegFails = 0;   /* (2.61.0) name / px / most lots / pct + the last recorded t1 */ std::vector<GSeg> gSegs; int gSegDrawn = 0;   /* (2.60.0) bright stretches of a level line: level tick key, CT seconds */ std::map<long long, std::pair<long long, long long> > gSince;   /* (2.59.0) the held minute, node counts, first / last seen per node */   // (2.54.0) the native top book (kind G from lsBookFlow)
         bool lpProto = false, kOn = true, rkHide = false, kingMatched = false; long long lpTracked = 0; int lpCover = -1, lpKings = 0;   // (2.52.2) lsLiquidityProfile 0.73 king / warm-up (B codes 3 / 9)
         double rankReachPx = 0; lrk::History rankHist; int histWrites = 0, histFails = 0, histLines = 0; std::string histMkt;   // (2.37.0) 0.25 ATR rank reach + the rank-change history file
         COLOR keysBg = 0;   // (2.36.1) the Key Levels column ground colour drawn (= getBackgroundColor)
@@ -476,7 +477,8 @@ public:
     void ttUpdate(const std::vector<std::pair<double, int> >& shown, double tick);   // (2.32.0) latch / update the touch tags from SignalBoard S
     void levelLiqStep(ColsState& cs, const std::string& mkt, double tick, long long nowS, long nb, double a1);
     void liqZoneStep(ColsState& cs, lpf::Feed& F, const std::string& mkt, double tick, long long nowF, long nb);
-    void volNodes(const std::string& m, double tick, std::vector<gxc::Strike>& sess, std::vector<gxc::Strike>& withPrior);   // (2.81.0) the Vol column's nodes   // (2.73.0) the ENT / EXIT zones, every 5 s   // (2.68.0) LevelLiq.h once a second
+    void volNodes(const std::string& m, double tick, std::vector<gxc::Strike>& sess, std::vector<gxc::Strike>& withPrior);
+    std::vector<gxc::Strike> volRly(const std::string& m, double tick, const gxc::Ctx& g, std::string& why);   // (2.82.0) the Vol entry: a 1-tick profile of the Rly's own candles   // (2.81.0) the Vol column's nodes   // (2.73.0) the ENT / EXIT zones, every 5 s   // (2.68.0) LevelLiq.h once a second
     long long ctNowSec();                                                             // (2.32.0) Central wall-clock seconds now (fr::ctAbs)         // (2.29.0) level lines + centred badges + the liquidity column        // (2.28.0) the combined Levels + Liquidity column
     void loadLmt();                              // (2.28.0) lsFlexLevels\LRA-LmtLevels-<MKT>-<spb>.txt (lsLiquidityProfile 0.60.0)
     double atr14();                              // (2.28.0) the chart's 14-candle ATR (the row merge tolerance)
@@ -1082,6 +1084,7 @@ void DealerProfile::writeStatus(const char* what)
       << "LIQLEVELS," << dpLiqPath(mkt) << ",rows " << cs.liqRows << ",writes " << cs.liqWrites << "," << cs.liqWhy << ",LP median bid " << cs.lpMedB << " / offer " << cs.lpMedA << "\n"
       << "WEEKLY_POC," << (offWk.have ? "off screen " + std::string(offWk.dist >= 0 ? "above" : "below") + " (column edge marker)" : std::string("on screen or none (badge)")) << " (2.39.0; the Wave POC badge of 2.38.0 removed)\n"
       << "LIQ_LAYOUT,bar room " << cs.lqBarW << " px,amount reserve " << cs.lqLotW << " px,tag lane " << cs.lqTagLane << " px (2.39.0: only while a tag is shown)\n"
+      << "VOL_COLUMN,GexColLogic " << gxc::VERSION << ",reads " << cs.vxReads << ",Rly rows " << cs.vxNodes << ",session rows " << cs.vxNodesAll << ",drawn " << cs.vxDrawn << "," << cs.vxWhy << "\n"   // (2.82.0)
       << "KING_NODES,from lsLiquidityProfile B code 3: " << cs.kings.size() << ",rows on screen " << cs.kingsOn << ",edge markers " << cs.kingsEdge
       << ",(2.52.2) K = " << (!cs.lpProto ? std::string("rank 1 (no lsLiquidityProfile 0.73 state)") : cs.rkHide ? std::string("none (warming)") : !cs.kOn ? std::string("none (no LP king)") : std::string("the LP king ") + (cs.kings.empty() ? std::string("?") : dpaudit::priceText(mkt, cs.kings.back().px) + " " + std::to_string(cs.kings.back().lots) + " lots" + (cs.kingMatched ? " (its node)" : " (added)")))
       << ",LP kings posted " << cs.lpKings << "\n"
@@ -3048,6 +3051,33 @@ void DealerProfile::volNodes(const std::string& m, double tick, std::vector<gxc:
     for (const auto& kv : cur) { gxc::Strike x; x.px = (double)kv.first * tick; x.gex = 1; x.abs = kv.second; sess.push_back(x); }
     for (const auto& kv : all) { gxc::Strike x; x.px = (double)kv.first * tick; x.gex = 1; x.abs = kv.second; withPrior.push_back(x); }
 }
+// (2.82.0, Rassul 2026-12-04 09:55-10:00 CT "profiling it looking for the biggest volume node from the start of the down rally to the 38 percent
+// retracement", "you should only look at the rly bars upto 38 percent and that remains fixed once the rly is identified") the Rly's own candles:
+// the extreme candle = the context id (its chart time), the start candle = gxc::originBar; their volume at price (the VAP cache, else read once
+// here), 1 tick per row. Called only when the Vol entry read is due (once per Rly, again next candle only if the rows were not there yet).
+std::vector<gxc::Strike> DealerProfile::volRly(const std::string& m, double tick, const gxc::Ctx& g, std::string& why)
+{
+    std::vector<gxc::Strike> none; if (!(tick > 0) || g.dir == 0 || g.id <= 0) { why = "no Rly"; return none; }
+    RTARRAY bh(barHigh), bl(barLow); RTARRAYI bt(barDateTime); const int n = std::min<int>((int)bt.count, std::min<int>((int)bh.count, (int)bl.count));
+    int iExt = -1; for (int i = n - 1; i >= 0 && n - 1 - i <= 400; --i) if ((long long)bt[i] == g.id) { iExt = i; break; }
+    if (iExt < 0) { why = "extreme candle not on the chart"; return none; }
+    const int lo = std::max(0, iExt - 300); std::vector<double> H, L; H.reserve((size_t)(iExt - lo + 1)); L.reserve((size_t)(iExt - lo + 1));
+    for (int i = lo; i <= iExt; ++i) { H.push_back((double)bh[i]); L.push_back((double)bl[i]); }
+    const int o = gxc::originBar(H, L, iExt - lo, g.dir, g.org, tick); if (o < 0) { why = "start candle not found"; return none; }
+    const int iOrg = lo + o;
+    std::map<std::string, KLC>::iterator kc = klc.find(m); const VapCache* vc = (kc != klc.end() && kc->second.vap) ? kc->second.vap.get() : nullptr;
+    RTARRAYP vapArr(barVolumeProfile); std::vector<std::vector<std::pair<double, double> > > rows; rows.reserve((size_t)(iExt - iOrg + 1));
+    int missing = 0;
+    for (int i = iOrg; i <= iExt; ++i) {
+        std::vector<klv::Vap> r; bool ok = false;
+        if (vc) { auto f = vc->bars.find((long long)bt[i]); if (f != vc->bars.end()) { r = f->second; ok = true; } }
+        if (!ok) ok = dpReadVap(&vapArr, i, r);
+        if (!ok || r.empty()) { ++missing; continue; }
+        std::vector<std::pair<double, double> > b; b.reserve(r.size()); for (const klv::Vap& x : r) b.push_back(std::make_pair(x.price, x.vol)); rows.push_back(std::move(b)); }
+    if (missing > 0) { why = std::to_string(missing) + " of " + std::to_string(iExt - iOrg + 1) + " Rly candles have no volume at price yet"; return none; }   // all candles or none: a partial profile would pick the wrong node
+    std::vector<gxc::Strike> v = gxc::rlyProfile(rows, tick);
+    why = "Rly candles " + std::to_string(iExt - iOrg + 1) + ", rows " + std::to_string(v.size()); return v;
+}
 void DealerProfile::liqZoneStep(ColsState& cs, lpf::Feed& F, const std::string& mkt, double tick, long long nowF, long nb)
 {
     if (!(tick > 0) || mkt.empty() || nb < 2) return;
@@ -3092,10 +3122,15 @@ void DealerProfile::liqZoneStep(ColsState& cs, lpf::Feed& F, const std::string& 
         if (k >= 0) { const long long t = (long long)bt[k]; const double c = (double)bc[k];
             if (t > cs.lqzLastBar && dpFinite(c) && c > 0) { cs.lqzLastBar = t; cs.lqz.onBarClose(nowF, (long long)std::llround(c / tick)); cs.gx.onBarClose(c); cs.vx.onBarClose(c); } } }
     if (cs.gx.due()) cs.gx.update();   // (2.79.0) a GE / GT read only when one is due (pullback start / confirm / a closed candle until found)
-    if (VOL_ON && cs.vx.due()) {   // (2.81.0) the Vol column: the nodes are built only when a read is due (never per draw), from the closed bars' volume at price
-        std::vector<gxc::Strike> S, A; volNodes(mkt, tick, S, A); cs.vx.setStrikes(S); cs.vx.setFallback(A); cs.vx.update();
-        cs.vxReads++; cs.vxNodes = (int)S.size(); cs.vxNodesAll = (int)A.size();
-        cs.vx.setStrikes(std::vector<gxc::Strike>()); cs.vx.setFallback(std::vector<gxc::Strike>()); }   // the marks are frozen in the engine; the node lists are not kept (no per-draw copy)
+    if (VOL_ON && cs.vx.due()) {   // (2.81.0) the Vol column: the nodes are built only when a read is due (never per draw)
+        // (2.82.0) the entry from the Rly's own candles only (no fallback); the exits from this session's volume at price (+ the prior session when thin)
+        std::string why; const std::vector<gxc::Strike> R = volRly(mkt, tick, cs.vx.context(), why);
+        std::vector<gxc::Strike> S, A; volNodes(mkt, tick, S, A);
+        cs.vx.setStrikes(R); cs.vx.setFallback(std::vector<gxc::Strike>()); cs.vx.setExitStrikes(S, A); cs.vx.update();
+        cs.vxReads++; cs.vxNodes = (int)R.size(); cs.vxNodesAll = (int)S.size();
+        { std::string mk; for (const gxc::Mark& q : cs.vx.marks()) mk += std::string(mk.empty() ? "" : " ") + (q.kind == gxc::GE ? "E " : "T ") + gxc::priceText(q.px, tick) + " " + q.ratioText();
+          cs.vxWhy = why + ",marks " + (mk.empty() ? std::string("none") : mk); }
+        cs.vx.clearNodes(); }   // the marks are frozen in the engine; the node lists are not kept (no per-draw copy)
     if (!cs.lqz.due(nowF)) return;
     const tbk::Engine& E = F.tb; lqz::Book B; B.bid = E.inside(0); B.ask = E.inside(1); B.atr = E.atr(); B.last = E.last();
     if (cs.lqz.needsBook()) {   // (2.77.0) the book is copied only when a one-price read is due (pullback start / confirm / a closed 3-min candle)
@@ -3358,6 +3393,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.81.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.82.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }

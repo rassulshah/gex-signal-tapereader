@@ -9,10 +9,10 @@ int main() {
     gxc::Ctx c; c.dir = 1; c.org = 7335.75; c.ext = 7367.75; c.pext = 7355; c.active = true; c.id = 1; E.setContext(c);
     // 1.2.0 (Rassul 2026-12-04): ONE entry = the biggest |GEX| strike 38.2% .. 100% back (7335.75 .. 7355.5): 7350, 9.1M vs median 3.06M = 3.0x
     C(E.due(), "pullback runs: GE read due"); E.update(); auto m = E.marks();
-    C(m.size() == 1 && m[0].label() == "GE1" && m[0].px == 7350 && m[0].ratioText() == "3.0x", "one GE: 7350 3.0x");
+    C(m.size() == 3 && m[0].label() == "GE1" && m[0].px == 7350 && m[0].ratioText() == "3.0x", "one GE: 7350 3.0x (1.3.0: the GTs read at identification too)");
     C(gxc::priceText(m[0].px, 0.25) == "7350.00" && gxc::priceText(7350, 5) == "7350" && gxc::priceText(1.0825, 0.00005) == "1.08250", "price text by tick");
     C(!E.due(), "GE frozen once shown"); long long r0 = E.reads; E.onBarClose(7358); C(!E.due() && E.reads == r0, "no read on the next candle");
-    c.active = false; c.pconf = true; E.setContext(c); C(E.due(), "pullback confirmed: GT read due"); E.update(); m = E.marks();
+    c.active = false; c.pconf = true; E.setContext(c); C(!E.due(), "1.3.0: pullback confirmed - nothing new to read (exits fixed at identification)"); E.update(); m = E.marks();
     C(m.size() == 3 && m[1].label() == "GT1" && m[1].px == 7380 && m[2].label() == "GT2" && m[2].px == 7390, "GT1 7380 / GT2 7390 (2 exits kept)");
     C(!E.due(), "GT read once"); E.onBarClose(7381); m = E.marks(); C(m.size() == 2 && m[1].label() == "GT2", "close above GT1: GT1 gone");
     E.onBarClose(7335); m = E.marks(); C(m.size() == 0, "close below the origin: all gone");
@@ -36,5 +36,30 @@ int main() {
         auto mm = H.marks(); for (auto& q : mm) std::printf("abs %s %.0f %.1fx %s net %.0f\n", q.label().c_str(), q.px, q.ratio, gxc::amountText(q.size).c_str(), q.gex);
         C(mm.size() == 3 && mm[0].kind == gxc::GE && mm[1].label() == "GT1" && mm[1].px == 7385 && mm[1].gex > 0, "abs GEX: 1 GE + GT1 7385 (net +) + GT2");
         C(gxc::amountText(62.4e6) == "62M", "whole-number amount 62M"); }
+    {   // 1.3.0 (Rassul 2026-12-04 09:55-10:00 CT) the Vol entry from the Rly's own candles; tick decimals; exits from their own set
+        C(gxc::priceText(82.29999, (double)0.01f) == "82.30" && gxc::priceText(82.5, (double)0.01f) == "82.50" && gxc::tickDecimals((double)0.01f) == 2
+          && gxc::tickDecimals(0.25) == 2 && gxc::tickDecimals(0.00005) == 5 && gxc::tickDecimals(5) == 0 && gxc::priceText(7350.25, 0.25) == "7350.25", "tick decimals from a float tick: 82.30, not 82.29999");
+        // CL 2026-12-04 down Rly (his drawn profile): start 82.57, low 81.65; the candles' rows (float prices as IRT gives them)
+        const std::vector<double> H = { 82.40f, 82.57f, 82.50f, 82.31f, 82.24f, 82.05f, 81.90f }, L = { 82.30f, 82.38f, 82.20f, 82.15f, 81.98f, 81.80f, 81.65f };
+        C(gxc::originBar(H, L, 6, -1, 82.57, (double)0.01f) == 1, "start candle = the one whose high is the origin 82.57");
+        C(gxc::originBar(H, L, 6, -1, 83.00, (double)0.01f) == -1 && gxc::originBar(H, L, 9, -1, 82.57, 0.01) == -1 && gxc::originBar(H, L, 6, 1, 81.65, 0.01) == 6, "not found / bad index / up Rly (low = origin)");
+        std::vector<std::vector<std::pair<double, double> > > rows = {
+            { { 82.57f, 40 }, { 82.50f, 120 }, { 82.45f, 150 }, { 82.40f, 90 } },
+            { { 82.30f, 210 }, { 82.25f, 300 }, { 82.22f, 380 }, { 82.21999f, 140 }, { 82.20f, 260 } },   // 82.21999 = the same row as 82.22
+            { { 82.22f, 200 }, { 82.15f, 310 }, { 82.10f, 280 } },
+            { { 82.05f, 330 }, { 82.00f, 500 }, { 81.95f, 260 } },   // 82.00 sits ON the 38.2% line (82.00) - inside, but smaller than 82.22's 720
+            { { 81.90f, 900 }, { 81.80f, 600 }, { 81.65f, 300 } } };   // the biggest overall is 81.90 - past the 38.2% line: not an entry
+        const std::vector<gxc::Strike> R = gxc::rlyProfile(rows, (double)0.01f);
+        double at22 = 0; for (const gxc::Strike& x : R) if (std::fabs(x.px - 82.22) < 0.005) at22 = x.abs;
+        C(at22 == 720 && R.size() == 16, "1-tick rows, 82.21999 merged into 82.22 (720)");
+        gxc::Engine V; V.setStrikes(R); V.setExitStrikes({ { 81.40, 1, 5000 }, { 81.20, 1, 9000 }, { 82.40, 1, 99999 } }, {});
+        gxc::Ctx d; d.dir = -1; d.org = 82.57; d.ext = 81.65; d.active = true; d.id = 77; V.setContext(d); C(V.due(), "Rly identified: read due"); V.update();
+        auto mm = V.marks();
+        C(mm.size() == 3 && mm[0].kind == gxc::GE && gxc::priceText(mm[0].px, 0.01) == "82.22", "Vol entry = 82.22 (his yellow line), not 81.90 past the 38.2% line");
+        C(gxc::priceText(mm[1].px, 0.01) == "81.40" && gxc::priceText(mm[2].px, 0.01) == "81.20", "exits from their own set, beyond the low (82.40 on the wrong side ignored)");
+        V.setStrikes({ { 82.50, 1, 1e9 } }); V.onBarClose(81.80); V.update(); C(gxc::priceText(V.marks()[0].px, 0.01) == "82.22" && !V.due(), "fixed: later candles never move it");
+        gxc::Engine W; W.setExitStrikes({ { 81.40, 1, 5000 } }, {}); W.setContext(d); C(W.due(), "no rows yet: due"); W.update(); C(W.due() == false && W.marks().size() == 1 && W.marks()[0].kind == gxc::GT, "no Rly rows yet: the exit shows, the entry tried once this candle"); W.onBarClose(81.9); C(W.due(), "tried again next candle");
+        W.clearNodes(); C(W.strikes().empty(), "node lists released");
+    }
     std::printf("t_gxc: %d passed, %d failed\n", passes, fails); return fails ? 1 : 0;
 }
