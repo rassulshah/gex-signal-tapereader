@@ -25,6 +25,10 @@
 //   TREND (18:44): bullish only when the 50 SMA of the closes before the sweep is above the 100 SMA; bearish only when below - OFF since
 //   1.1.0 (USE_TREND false, Rassul 20:05 CT "im not using the trend right now").
 //   A candle that takes out several swings: the first of them that gives a divergence + reclaim (newest first).
+// (1.5.0) THE CONTEXT (Rassul 2026-12-03 19:31-19:37 CT) - replaces the VWAP rules of 1.2.0-1.4.0: GREEN only when both pivot candles (the
+//   swept swing low's and the new low's) close ABOVE the session VWAP, or the market is pulling back after a bullish Price Wave Rly (until an
+//   opposite Rly or a trade under that Rly's origin); RED = mirror (both closes below the VWAP, or the pullback of a bearish Rly). No gap: the
+//   oscillator only has to be beyond its ref (a higher low / lower high).
 // THE LINE: blue; the stretch from the ref candle to the reclaim candle green (bullish) / red (bearish); where two stretches overlap the
 //   later decision wins. A sweep still waiting for its reclaim colours LIVE from the ref candle to the last candle; decided at the reclaim
 //   candle's close (recorded, never changed); dropped (back to blue) when it fails. No reference lines, no text on the chart, no settings.
@@ -38,19 +42,22 @@
 #include <string>
 #include <vector>
 #include "SessionVWAPLogic.h"   // (1.2.0) the session VWAP, the same arithmetic as lsSessionVWAP
+#include "SweepCobLogic.h"      // (1.5.0) the Price Wave Rly (swc::rlyOf) for the pullback context
 
 namespace swd {
-static const char* const VERSION = "1.4.0";   // (1.4.0, Rassul 2026-12-01 21:40-21:41 CT "its just that the green will only occur if the close is above the vwap and vice versa", "a") the ONLY VWAP rule: the reclaim candle closes above the session VWAP (green) / below it (red); the sweep candle no longer has to reach across the VWAP (1.2.0 rule off)
+static const char* const VERSION = "1.5.0";   // (1.5.0, Rassul 2026-12-03 19:31-19:37 CT "the exception is when both closes for both pivots are above the vwap", "if there is a bear rally and the market is pulling back look for red divergence , same if both pivot closes are below vwap and vice versa", "this should be green because mfi didnt make a lower low and both pivot closes are above vwap", "ok build") THE CONTEXT RULE replaces the reclaim-VWAP rule: green when BOTH pivot candles (the swept swing and the new low) close above the session VWAP OR the market is pulling back after a bullish Price Wave Rly; red = mirror. No gap: any higher MFI low (lower high) counts; the record file is SWD|2 (decisions under the old rules are dropped)
+// was VERSION = "1.4.0";   // (1.4.0, Rassul 2026-12-01 21:40-21:41 CT "its just that the green will only occur if the close is above the vwap and vice versa", "a") the ONLY VWAP rule: the reclaim candle closes above the session VWAP (green) / below it (red); the sweep candle no longer has to reach across the VWAP (1.2.0 rule off)
 // was VERSION "1.3.0";   // (1.3.0, Rassul 2026-12-01 21:35 CT "lets also require the reclaim to be above the vwap for exhaustion (green bullish) and vice versa") the reclaim candle must also CLOSE above the session VWAP (bullish) / below it (bearish); a close back across the swing on the wrong side of the VWAP is no reclaim - the window keeps looking
 // was VERSION "1.2.0";   // (1.2.0, Rassul 2026-12-01 21:18 CT "the green divergence will only show if the high of the sweep is above session vwap and vice versa") VWAP filter: a bullish sweep candle's HIGH above the session VWAP (a bearish one's LOW below it), the same session VWAP as lsSessionVWAP (SessionVWAPLogic.h: RTH in the day session, the overnight VWAP overnight, frozen RTH after the close)
 // was VERSION "1.1.0";   // (1.1.0, Rassul 2026-12-01 20:05 CT "im not using the trend right now .. it should show the diversion once the close reclaims the level, which the green bar did") no trend filter (USE_TREND false); a red close under the swing before the reclaim no longer cancels it - the reclaim (a green close back above within 3) decides
 static const unsigned C_BLUE = 0x003D8BFF, C_GREEN = 0x0026C35A, C_RED = 0x00E04848;   // IRT COLOR = 0x00RRGGBB
 enum Kind { MFI = 0, MOM = 1 };
 static const int MFI_N = 5, MFI_SM = 2, MOM_N = 5, ZZ = 3, SWINGS = 3, RECLAIM = 3, SMA_F = 50, SMA_S = 100, GAP_N = 20;
-static const double MFI_GAP = 5.0, MFI_PIN_LO = 5.0, MFI_PIN_HI = 95.0, MOM_GAP_X = 0.10;
+static const double MFI_GAP = 0.0, MFI_PIN_LO = 5.0, MFI_PIN_HI = 95.0, MOM_GAP_X = 0.0;   // (1.5.0) no gap ("didnt make a lower low"): strictly beyond the ref (was 5 points / 10% of mean |MOM|)
 static const int MAX_BARS = 3000;
 static const bool USE_TREND = false;
-static const bool USE_VWAP = true;    // (1.3.0) the reclaim closes on the right side of the session VWAP
+static const bool USE_VWAP = true;    // (1.5.0) the session VWAP is needed for the pivot-close rule
+static const bool USE_RECLAIM_VWAP = false;   // (1.5.0) the 1.3.0 / 1.4.0 rule (the reclaim candle closes on the right side of the VWAP) - off, replaced by the context rule
 static const bool USE_VWAP_SWEEP = false;   // (1.4.0) the 1.2.0 sweep-candle rule (high above / low below the VWAP), off (Rassul 21:40 CT)   // (1.1.0) the 50 / 100 SMA filter, off for now (Rassul 20:05 CT)
 
 struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0, v = 0; long days = 0; int endSec = -1; };   // (1.2.0) days / endSec = the bar END in Central (civil day, second of day) for the session VWAP; endSec < 0 = unknown
@@ -108,11 +115,32 @@ inline std::vector<double> sessionVwap(const std::vector<Bar>& B, int per, int o
     return V;
 }
 
+// (1.5.0) THE RLY CONTEXT per candle: +1 = the market is pulling back after a bullish Price Wave Rly (the same waves / rlyOf as lsSweepCobZig,
+// confirmed waves only - known on that candle, never later), -1 = after a bearish Rly, 0 = none. It starts on the candle that confirmed the
+// Rly (the pullback's first) and ends at an opposite Rly or when a candle trades past the Rly's origin (bullish: under its origin low).
+inline std::vector<int> rlyContext(const std::vector<Bar>& B, int per, const std::string& mkt) {
+    const int n = (int)B.size(); std::vector<int> out(n, 0); if (n < 3) return out;
+    swc::Engine E; E.setMarket(mkt, 0.25, per > 0 ? per : 180);   // the tick only matters for level sweeps, not for the Rly
+    for (const Bar& b : B) { swc::Bar x; x.t = b.t; x.o = b.o; x.h = b.h; x.l = b.l; x.c = b.c; x.v = b.v; E.addBar(x); }
+    const std::vector<int> hd = swc::hourDir(E);
+    struct R { int conf, dir; double org; }; std::vector<R> rl;
+    for (size_t k = 0; k < E.W.size(); ++k) { const swc::Wave& w = E.W[k]; if (w.conf < 0 || w.conf >= n || w.s < 0 || w.s >= n) continue;
+        if (swc::rlyOf(E, k, hd)) { R r; r.conf = w.conf; r.dir = w.dir; r.org = w.dir > 0 ? B[(size_t)w.s].l : B[(size_t)w.s].h; rl.push_back(r); } }
+    std::stable_sort(rl.begin(), rl.end(), [](const R& a, const R& b) { return a.conf < b.conf; });
+    size_t q = 0; int dir = 0; double org = 0;
+    for (int i = 0; i < n; ++i) {
+        while (q < rl.size() && rl[q].conf <= i) { dir = rl[q].dir; org = rl[q].org; ++q; }   // the newest Rly wins (an opposite one ends the old)
+        if (dir > 0 && B[(size_t)i].l < org) dir = 0; else if (dir < 0 && B[(size_t)i].h > org) dir = 0;
+        out[(size_t)i] = dir; }
+    return out;
+}
+
 // every sweep of the closed candles B (the last one included); candles after a sweep are read only up to its reclaim
-inline Result run(const std::vector<Bar>& B, int kind, int per = 0, int openMin = -1, int closeMin = -1) {
+inline Result run(const std::vector<Bar>& B, int kind, int per = 0, int openMin = -1, int closeMin = -1, const std::string& mkt = std::string()) {
     Result R; const int n = (int)B.size(); if (n < SMA_S + 2) return R;
     const std::vector<double> VW = USE_VWAP ? sessionVwap(B, per, openMin, closeMin) : std::vector<double>();
     const std::vector<double> I = osc(B, kind); const std::vector<Piv> PV = pivots(B);
+    const std::vector<int> RC = rlyContext(B, per, mkt);   // (1.5.0)
     std::vector<double> cs(n + 1, 0.0); for (int i = 0; i < n; ++i) cs[i + 1] = cs[i] + B[i].c;
     for (int side = -1; side <= 1; side += 2) {
         std::vector<Piv> piv; for (const Piv& p : PV) if (p.side == side) piv.push_back(p);
@@ -141,14 +169,22 @@ inline Result run(const std::vector<Bar>& B, int kind, int per = 0, int openMin 
                 double gap = MFI_GAP;
                 if (kind == MFI) { if (dir > 0 ? ref <= MFI_PIN_LO : ref >= MFI_PIN_HI) continue; }
                 else { double s = 0; int c = 0; for (int j = std::max(0, i - GAP_N); j < i; ++j) if (fin(I[j])) { s += std::fabs(I[j]); ++c; } gap = c ? MOM_GAP_X * s / c : 0.0; }
-                auto holds = [&](int j) { return fin(I[j]) && (dir > 0 ? I[j] >= ref + gap - 1e-12 : I[j] <= ref - gap + 1e-12); };
+                auto holds = [&](int j) { return fin(I[j]) && (gap > 0 ? (dir > 0 ? I[j] >= ref + gap - 1e-12 : I[j] <= ref - gap + 1e-12) : (dir > 0 ? I[j] > ref + 1e-9 : I[j] < ref - 1e-9)); };   // (1.5.0) gap 0 = strictly higher (lower)
+                // (1.5.0) THE CONTEXT (decided at candle j, from candles up to j only): both pivot candles - the swept swing's and the new
+                // extreme's (the lowest low / highest high from the sweep to j) - close on the colour's side of the session VWAP, or the market
+                // is pulling back after a same-way Rly (the context on the sweep candle or on j)
+                auto ctxOk = [&](int j) {
+                    if (RC[(size_t)i] == dir || RC[(size_t)j] == dir) return true;
+                    int x = i; for (int z = i + 1; z <= j; ++z) if (dir > 0 ? B[z].l < B[x].l : B[z].h > B[x].h) x = z;
+                    auto side = [&](int z) { return VW.size() == B.size() && VW[z] > 0 && (dir > 0 ? B[z].c > VW[z] : B[z].c < VW[z]); };
+                    return side(p.bar) && side(x); };
                 int rec = -1; bool open = false;
                 for (int j = i; j < n && j <= i + RECLAIM; ++j) {
                     if (!holds(j)) break;                                     // (1.1.0) an attacker close beyond no longer ends it
                     const bool back = dir > 0 ? (B[j].c > px && B[j].c > B[j].o) : (B[j].c < px && B[j].c < B[j].o);
-                    const bool vwOk = !USE_VWAP || (VW[j] > 0 && (dir > 0 ? B[j].c > VW[j] : B[j].c < VW[j]));   // (1.3.0) the reclaim closes on the right side of the session VWAP
-                    if (back && vwOk) { rec = j; break; }
-                    if (j == n - 1 && j < i + RECLAIM) open = true;           // the window is still open on the last closed candle
+                    const bool vwOk = !USE_RECLAIM_VWAP || (VW[j] > 0 && (dir > 0 ? B[j].c > VW[j] : B[j].c < VW[j]));   // (1.3.0, off since 1.5.0) the reclaim closes on the right side of the session VWAP
+                    if (back && vwOk && ctxOk(j)) { rec = j; break; }
+                    if (j == n - 1 && j < i + RECLAIM && ctxOk(j)) open = true;   // the window is still open on the last closed candle (1.5.0: and the context holds now)
                 }
                 if (rec >= 0) { Div d; d.tRef = B[iRef].t; d.tRec = B[rec].t; d.dir = dir; R.decided.push_back(d); break; }
                 if (open) { if (!R.live.ok || iRef > R.live.iRef) { R.live.ok = true; R.live.iRef = iRef; R.live.dir = dir; } break; }   // (1.1.0) still waiting: the older swings wait too (same answer on every later candle - no repaint)
@@ -176,7 +212,7 @@ inline std::vector<int> colours(const std::vector<Bar>& B, const std::map<long l
 
 // ---- the record: lsFlexLevels\<Name>\dv-<MKT>-<spb>.txt   "SWD|1|<MKT>|<spb>" then "<tRef>|<tRec>|<dir>" ----
 inline std::string dvText(const std::string& mkt, int spb, const std::map<long long, Div>& D) {
-    std::string s = "SWD|1|" + mkt + "|" + std::to_string(spb) + "\n";
+    std::string s = "SWD|2|" + mkt + "|" + std::to_string(spb) + "\n";
     for (const auto& kv : D) s += std::to_string(kv.second.tRef) + "|" + std::to_string(kv.second.tRec) + "|" + std::to_string(kv.second.dir) + "\n";
     return s;
 }
@@ -186,7 +222,7 @@ inline int dvParse(const std::string& txt, const std::string& mkt, int spb, std:
     while (a < txt.size()) {
         size_t e = txt.find('\n', a); if (e == std::string::npos) e = txt.size();
         std::string l = txt.substr(a, e - a); a = e + 1; if (!l.empty() && l.back() == '\r') l.pop_back(); if (l.empty()) continue;
-        if (!head) { if (l != "SWD|1|" + mkt + "|" + std::to_string(spb)) return -1; head = true; continue; }
+        if (!head) { if (l != "SWD|2|" + mkt + "|" + std::to_string(spb)) return -1; head = true; continue; }
         const size_t p1 = l.find('|'), p2 = p1 == std::string::npos ? p1 : l.find('|', p1 + 1); if (p2 == std::string::npos) continue;
         long long t1 = 0, t2 = 0, d = 0; if (!num(l.substr(0, p1), t1) || !num(l.substr(p1 + 1, p2 - p1 - 1), t2) || !num(l.substr(p2 + 1), d) || t1 <= 0 || t2 < t1 || (d != 1 && d != -1)) continue;
         Div x; x.tRef = t1; x.tRec = t2; x.dir = (int)d; out[t2 * 2 + (d > 0 ? 1 : 0)] = x; ++n;

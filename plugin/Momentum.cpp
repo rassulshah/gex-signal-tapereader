@@ -23,10 +23,10 @@
 #define SWD_KIND swd::MOM
 #define SWD_NAME "MOM"
 #define SWD_CLASS LsMOM
-#define SWD_VERSION "1.5.0"
+#define SWD_VERSION "1.6.0"   // (1.6.0, Rassul 2026-12-03 19:37 CT "ok build") SweepDiv 1.5.0: the context rule (both pivot closes vs the session VWAP, or the pullback after a Price Wave Rly), no gap
 #define SWD_TITLE "LRA MOM v1.5.0 - live, repaints - Momentum 5 on the close, no smoothing, blue; green from the Momentum low since a swing low to the reclaim close when a swept swing low (3-bar ZigZag, up to 3 back) is reclaimed by a green close within 3 candles with Momentum holding above that low by 10% of its normal size, the reclaim closing above the session VWAP; red the mirror (closing below it). No settings."
 static void swdStamp(cppExtension* p);
 #include "SweepDivHost.h"
 static void swdStamp(cppExtension* p) {   // gex-build reads the version from the next line
-    p->setVersion("1.5.0");
+    p->setVersion("1.6.0");
 }

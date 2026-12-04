@@ -123,7 +123,7 @@ void SWD_CLASS::liveRun(SWDState& S) {
     const long long now = swdMs(); if (S.liveN == (int)S.B.size() && now - S.liveMs < 500 && now >= S.liveMs) return;
     std::vector<swd::Bar> B = S.B; B.push_back(b);
     int om = -1, cm = -1; const std::string mk = mkey::norm(S.mkt); if (!svl::rthOf(mk.c_str(), om, cm)) { om = -1; cm = -1; }
-    S.RL = swd::run(B, SWD_KIND, S.spb, om, cm); S.liveRec.clear();
+    S.RL = swd::run(B, SWD_KIND, S.spb, om, cm, S.mkt);   // (1.6.0) + the market for the Price Wave Rly context S.liveRec.clear();
     for (const swd::Div& d : S.RL.decided) { const long long k = swd::dvKey(d); if (!S.rec.count(k)) S.liveRec[k] = d; }
     S.liveOk = true; S.liveMs = now; S.liveBar = b; S.liveN = (int)S.B.size();
 }
@@ -160,7 +160,7 @@ void SWD_CLASS::pump() {
     if (!identify(*S)) return;
     if (feed(*S)) {
         { int om = -1, cm = -1; const std::string mk = mkey::norm(S->mkt); if (!svl::rthOf(mk.c_str(), om, cm)) { om = -1; cm = -1; }
-          S->R = swd::run(S->B, SWD_KIND, S->spb, om, cm); } ++S->runs;   // (1.2.0) + the session VWAP filter
+          S->R = swd::run(S->B, SWD_KIND, S->spb, om, cm, S->mkt); } ++S->runs;   // (1.2.0) + the session VWAP filter
         bool changed = false;
         for (const swd::Div& d : S->R.decided) { const long long k = swd::dvKey(d); if (!S->rec.count(k)) { S->rec[k] = d; changed = true; } }
         while (S->rec.size() > 4000) { S->rec.erase(S->rec.begin()); changed = true; }
