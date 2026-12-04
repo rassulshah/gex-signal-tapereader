@@ -115,7 +115,8 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.72.3"   // (0.72.3, Rassul 2026-12-03 19:18 CT "remove the line": the gray hit-back rule line is no longer drawn in the stop run pane)
+#define RVS_VERSION "0.72.4"   // (0.72.4, Rassul 2026-12-04 07:16 CT "do it"): ThrustDot 1.2.0 - the candle right after the leg's extreme gets the thrust dot too (the ZigZag confirms the pivot candles later)
+// was #define RVS_VERSION "0.72.3"   // (0.72.3, Rassul 2026-12-03 19:18 CT "remove the line": the gray hit-back rule line is no longer drawn in the stop run pane)
 // was #define RVS_VERSION "0.72.2"   // (0.72.2, Rassul 2026-12-03 19:15 CT) StopRunRead 1.1.2: the Absorbed line opens with its size word (Light .. Huge); the Hit back text on that line is cut to the room left instead of not drawn
 // was #define RVS_VERSION "0.72.1"   // (0.72.1, Rassul 2026-12-03 19:14 CT "show less information in the info box for the stop runs") StopRunRead 1.1.1: the box has no Depth / Reclaim / Odds rows
 // was #define RVS_VERSION "0.72.0"   // (0.72.0, Rassul 2026-12-03 18:11 CT "go for all" on the independent review) OrderFlowFeed 1.21.0: the pane state is made from calc only (a state made in draw was rebuilt every draw - with a new order-feed subscription and timer - after calc stopped at 10:32 on Dec 3: 1.6 GB); the feed read behind an access-violation guard; the stop-run / Rev raw hook runs in chart context (not on the 250 ms clock, where IRT may deliver another chart's context); the Rev order record keeps 24 candles and 20,000 merged fills a candle (was 40 / 200,000); status STATE_NEW
@@ -207,7 +208,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.72.3");
+    p->setVersion("0.72.4");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }

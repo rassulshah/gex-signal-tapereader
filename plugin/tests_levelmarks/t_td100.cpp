@@ -29,5 +29,18 @@ int main() {
     for (long long t : dec) { done[t] = D3.count(t) ? D3.at(t) : 0; }
     const auto D4 = tdot::dots(B, X, &done); chk(D4 == D, "the decided-candle cache gives the same dots");
     { double th, pc; chk(!tdot::thPic(X, 5, th, pc), "fewer than 14 candles before: no dot"); }
+    {   // 1.2.0 (Rassul 2026-12-04 07:16 CT "do it"): ES 12-04 - the candle right after the leg's extreme counts while the ZigZag has not turned yet
+        std::ifstream g("es1204.csv"); std::vector<wyr::Bar> B2; std::vector<std::string> W2; tdot::Chart X2;
+        while (std::getline(g, ln)) { std::stringstream ss(ln); std::string c[6]; for (int k = 0; k < 6; ++k) std::getline(ss, c[k], ',');
+            wyr::Bar b; b.t = toT(c[0]) + 180; b.o = std::llround(std::stod(c[1]) * 4); b.h = std::llround(std::stod(c[2]) * 4); b.l = std::llround(std::stod(c[3]) * 4); b.c = std::llround(std::stod(c[4]) * 4);
+            B2.push_back(b); W2.push_back(c[0].substr(11, 5)); X2.T.push_back(b.t); X2.O.push_back(std::stod(c[1])); X2.H.push_back(std::stod(c[2])); X2.L.push_back(std::stod(c[3])); X2.C.push_back(std::stod(c[4])); }
+        const auto E = tdot::dots(B2, X2); bool bull = false, bear = false;
+        for (const auto& kv : E) { size_t i = 0; while (i < B2.size() && B2[i].t != kv.first) ++i; if (i < W2.size() && W2[i] == "05:30" && kv.second == 1) bull = true; if (i < W2.size() && W2[i] == "01:36" && kv.second == -1) bear = true; }
+        chk(bull, "ES 12-04 5:33 AM Rev bar (green, Thrust 1.36 / PIC 1.93, right after the 5:30 low, low under its high): bullish dot");
+        chk(bear, "ES 12-04 1:39 AM (red, PIC 1.88, right after the 1:36 high, high over its low): bearish dot");
+        bool same = true; for (size_t n = 30; n <= B2.size(); n += 7) { const std::vector<wyr::Bar> b3(B2.begin(), B2.begin() + n); const auto D2 = tdot::dots(b3, X2);
+            for (const auto& kv : E) if (kv.first <= b3.back().t && (!D2.count(kv.first) || D2.at(kv.first) != kv.second)) same = false;
+            for (const auto& kv : D2) if (!E.count(kv.first)) same = false; }
+        chk(same, "ES 12-04: no repaint with the 1.2.0 rule"); }
     std::printf("%s (%d pass, %d failed)\n", fails ? "FAILED" : "ALL PASS", passes, fails); return fails ? 1 : 0;
 }

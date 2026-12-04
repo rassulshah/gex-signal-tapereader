@@ -14,7 +14,8 @@
 #include <vector>
 
 namespace tdot {
-static const char* const VERSION = "1.1.0";
+static const char* const VERSION = "1.2.0";   // (1.2.0, Rassul 2026-12-04 07:16 CT "do it") + while the leg is still against it, the candle RIGHT AFTER the leg's extreme candle counts too when its low is under that candle's high (bearish: high over its low) - the ZigZag confirms the pivot only candles later, so a Rev bar off the low got no dot (ES 12-04 5:33 AM, 1:39 AM)
+// was VERSION = "1.1.0";
 static const int N = 14; static const double MIN_X = 1.2;
 struct Chart { std::vector<long long> T; std::vector<double> O, H, L, C; };   // the chart's closed candles (T ascending, the stamps of B)
 // Thrust and PIC of chart candle k over the 14 usable candles before it (an empty candle - all zero - is skipped); false = not enough candles
@@ -45,9 +46,11 @@ inline std::map<long long, int> dots(const std::vector<wyr::Bar>& B, const Chart
         const int a = LG[(size_t)i].a, d = LG[(size_t)i].dir; if (a < 0 || a > i) continue;
         bool ok = false;
         if (g) { if (d == 1) ok = b.l < B[(size_t)a].h;                                                    // the up-leg from the pivot low a
-                 else if (d == -1) { ok = true; for (int j = a; j < i; ++j) if (B[(size_t)j].l < b.l) { ok = false; break; } } }   // still the down-leg: the pivot candle itself (its lowest low)
+                 else if (d == -1) { int m = a; for (int j = a; j < i; ++j) if (B[(size_t)j].l < B[(size_t)m].l) m = j;
+                     ok = B[(size_t)m].l >= b.l || (m == i - 1 && b.l < B[(size_t)m].h); } }   // still the down-leg: the pivot candle itself (its lowest low), or (1.2.0) the candle right after it, its low under that candle's high
         else    { if (d == -1) ok = b.h > B[(size_t)a].l;
-                 else if (d == 1) { ok = true; for (int j = a; j < i; ++j) if (B[(size_t)j].h > b.h) { ok = false; break; } } }
+                 else if (d == 1) { int m = a; for (int j = a; j < i; ++j) if (B[(size_t)j].h > B[(size_t)m].h) m = j;
+                     ok = B[(size_t)m].h <= b.h || (m == i - 1 && b.h > B[(size_t)m].l); } }   // (1.2.0) mirror
         if (ok) out[b.t] = g ? 1 : -1;
     }
     return out;
