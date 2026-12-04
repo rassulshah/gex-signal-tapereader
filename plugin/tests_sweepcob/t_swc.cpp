@@ -147,7 +147,7 @@ int main() {
       const swc::Engine V = swc::liveView(E, nullptr); const std::vector<int> hd = swc::hourDir(V); long up = 0, dn = 0; bool ok = true;
       for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& w = V.W[k]; if (!w.rly) continue; (w.dir > 0 ? up : dn)++;
           const swc::Wave& q = V.W[k - 2]; const swc::Bar& P = V.B[(size_t)w.e]; const swc::Bar& Q = V.B[(size_t)q.e];
-          if (hd[(size_t)w.conf] != w.dir || (w.dir > 0 ? !(P.l > Q.h) : !(P.h < Q.l))) ok = false;
+          if (hd[(size_t)w.conf] != w.dir || (w.dir > 0 ? !(P.c > Q.h) : !(P.c < Q.l))   /* 1.37.0 close beyond */) ok = false;
           for (int i = w.conf - 19; i <= w.conf; ++i) if (w.dir > 0 ? V.B[(size_t)i].h > P.h : V.B[(size_t)i].l < P.l) ok = false; }
       long blue = 0; { swc::View z; z.l = 0; z.t = 0; z.r = 30000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1; z.first = z.last - 3000;
           z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; const int f = z.first; z.X = [f](int k) { return 10.0 + (k - f) * 9.0; };

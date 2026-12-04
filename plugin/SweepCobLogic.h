@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.36.0";   // 1.36.0 (2026-12-04 12:04 CT): the Rly / Cob waves shared with lsMFI (LRA_RLW_) for its wave dots - no engine change
+static const char* const VERSION = "1.37.0";   // 1.37.0 (2026-12-04 15:11 CT, Rassul "lets change the rule to close above the high instead of low above the high"): Rly rule 2 = the pivot candle closes beyond the previous same-side pivot candle's extreme
+// was static const char* const VERSION = "1.36.0";   // 1.36.0 (2026-12-04 12:04 CT): the Rly / Cob waves shared with lsMFI (LRA_RLW_) for its wave dots - no engine change
 // was static const char* const VERSION = "1.35.0";   // 1.35.0 (2026-12-04 11:57-11:58 CT, Rassul "when looking for a tst the wave cannot be bigger or have more volume than the rly, same with the pb etc.", "in terms of distance it cannot be bigger than 70 percent"): a Tst / bkt pullback under 0.70 of the Rly's distance with less volume (smallPull); a newer same-side Rly / Cob owns the pullbacks after it
 // was static const char* const VERSION = "1.34.0";   // 1.34.0 (2026-12-04 10:59-11:41 CT, Rassul "the 1.2 threshold just like the blue dot", "the bullish break needs to be a green bar and vice versa", "the blue dot only occurs after a pullback wave and that pullback wave needs to have a pb or tst or below the breakout bar high", mockup rev-dots.html v3, "1-3"): the R candle = the blue-dot rule only (no close past the prior candle), a bkt pullback (markBkt) sets up an R like a Pb / Tst, the break candle green (bull) / red (bear)
 // was static const char* const VERSION = "1.33.0";   // 1.33.0 (2026-12-04 10:06 CT, Rassul "the identification of the break bar here is incorrect. the break bar should be increasing in range over the prior bar and breaking the pivot which is what the second bar does"): 10:44 "it doesnt need to close through the pivot", mockup break-bar.html B, 10:47 "it should be the highest bar in the rally upto that point": the break candle (isBreakBar) straddles the pivot, out-ranges the candle before and is the rally's highest so far; the ONE B goes to the highest broken swing high (pivots 1-3 back) that has one (breakPick); the break line and the Tst rules use the same pivot / candle
@@ -242,11 +243,11 @@ inline Live liveWave(const Engine& E, const Bar* form) {
 // (1.4.0, Rassul 2026-12-02 07:33 CT "create a Rly signal based on HHRly signal", 07:35 "go show mockup") his RTL HHRly made native,
 // on the same 3-bar ZigZag. A finished UP wave w (pivot high at w.e, confirmed at w.conf) is a Rly when ALL of:
 //   1. the 60-minute direction is up at the confirming bar (hourDir, = his CI_HTFRotation = 1)
-//   2. the pivot bar's LOW is above the previous up-pivot bar's HIGH (a clean higher high)
+//   2. the pivot bar CLOSES above the previous up-pivot bar's HIGH (1.37.0; was its LOW above that high)
 //   3. the pivot high is the highest high of the 20 bars ending at the confirming bar (MAX(HI,20))
 //   4. the wave (pivot high - the down-pivot low it started from) >= RLY_TR_X (3) x the 10-bar average true range at the confirming bar
 //   5. the wave > the average of the previous 20 waves of both sides (his ZZO distance / avgdistance > 1)
-// Mirror for a DOWN wave (60-min direction down, pivot HIGH below the previous down-pivot LOW, lowest low of 20, same size tests).
+// Mirror for a DOWN wave (60-min direction down, pivot candle CLOSES below the previous down-pivot LOW, lowest low of 20, same size tests).
 static const bool RLY_ON = true;   // false = no Rly marks
 static const bool RLY_TEST = true;   // (1.7.0) the Rly test lines and the B breakout candle
 static const double RLY_TR_X = 3.0; static const int RLY_TR_N = 10, RLY_HI_N = 20, RLY_AVG_N = 20;
@@ -269,7 +270,7 @@ inline bool rlyOf(const Engine& E, size_t k, const std::vector<int>& hd) {
     const int n = (int)E.B.size(), c = w.conf; if (q.dir != w.dir || c < RLY_HI_N || c >= n || w.e < 1 || q.e < 0) return false;
     const Bar& P = E.B[(size_t)w.e]; const Bar& Q = E.B[(size_t)q.e];
     if (c >= (int)hd.size() || hd[(size_t)c] != w.dir) return false;                                           // 1 (the 60-min direction)
-    if (w.dir > 0 ? !(P.l > Q.h) : !(P.h < Q.l)) return false;                                                    // 2
+    if (w.dir > 0 ? !(P.c > Q.h) : !(P.c < Q.l)) return false;   // 2 (1.37.0, Rassul 15:11 CT "change the rule to close above the high instead of low above the high"; was P.l > Q.h / P.h < Q.l)
     for (int i = c - RLY_HI_N + 1; i <= c; ++i) if (w.dir > 0 ? E.B[(size_t)i].h > P.h : E.B[(size_t)i].l < P.l) return false;   // 3
     double tr = 0; for (int i = c - RLY_TR_N + 1; i <= c; ++i) { const Bar& b = E.B[(size_t)i]; const double pc = E.B[(size_t)i - 1].c;
         tr += std::max(b.h, pc) - std::min(b.l, pc); } tr /= RLY_TR_N;
