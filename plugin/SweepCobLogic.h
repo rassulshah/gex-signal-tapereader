@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.27.0";   // 1.27.0 (2026-12-03 18:03-18:05 CT, Rassul "implement Tst . when there is no pb and the distance ratio is less than 1.5 and pivot tags the break line but doesnt go above the break bar", "yes there should be a Rev", "yes for cob waves as well"): TST - the first pullback pivot after a Rly / Cob whose printed ratio is under TST_DR (1.5), that is not a Pb / Lvp, that tags the wave's break line (the pivot it broke) without trading past the break candle; a "Tst" badge (Pb style); a Rev is looked for after it as after a Pb; Cob waves get the B badge and the break line too (was Rly only)
+static const char* const VERSION = "1.28.0";   // 1.28.0 (2026-12-04 07:20 CT, Rassul "you can have upto 3 tst", "if the pivot is within .20 atr give it the tst"): up to 3 Tsts per break (each pullback that tags the line, among the first PB_MAX), and a pivot within 0.20 ATR(14) of the break line counts as a tag
+// was VERSION = "1.27.0";   // 1.27.0 (2026-12-03 18:03-18:05 CT, Rassul "implement Tst . when there is no pb and the distance ratio is less than 1.5 and pivot tags the break line but doesnt go above the break bar", "yes there should be a Rev", "yes for cob waves as well"): TST - the first pullback pivot after a Rly / Cob whose printed ratio is under TST_DR (1.5), that is not a Pb / Lvp, that tags the wave's break line (the pivot it broke) without trading past the break candle; a "Tst" badge (Pb style); a Rev is looked for after it as after a Pb; Cob waves get the B badge and the break line too (was Rly only)
 // was VERSION = "1.26.0";   // 1.26.0 (2026-12-02 23:53 CT, Rassul "this breakout doesnt break a pivot 1 2 or three so it shouldnt be a breakout. the one before it is the breakout"): B badges / broken pivots only for pivots 1-3 back (PIV_BACK, was 12 waves back); 23:56 CT "I think cap it at 1 bo": one B per Rly (B_MAX); 23:58 CT "this blue line makes no sense": the test line starts at the candle that broke the pivot (was at the pivot); 00:01 CT "2 R badges make no sense": one R per candle, a Pb's R search ends at the next Pb / Lvp pivot
 // was VERSION = "1.25.0";   // 1.25.0 (2026-12-02 23:33 CT, Rassul "build", lsLimitProfile 2.77.0): host only - LRA_PBA_ gets the pullback's extreme and whether it is confirmed (the Limit Profile reads its EXIT once then)
 // was VERSION = "1.24.0";   // 1.24.0 (2026-12-02 23:28 CT, Rassul "another rule once you see a Rly that is bullish, dont look for bearish pb and rev, instead look for bullish pb and rev, and vice versa"): a Rly ends the Pb look of an earlier opposite Rly / Cob (markPb), and a Rev is not marked once an opposite Rly started after its pullback pivot (markRev)
@@ -310,21 +311,25 @@ inline int breakOf(const Engine& T, size_t k, double& lvl) {
 // above) - when that pivot is not a Pb / Lvp, its printed ratio is under TST_DR and it does not trade past the break candle (bullish: its low not
 // below the break candle's low; bearish: its high not above the break candle's high), it is a Tst. One per break; the look ends at the first
 // tag (a later touch is not the test), at an opposite Rly, or when a pullback trades past the wave's origin.
-static const double TST_DR = 1.5;
+static const double TST_DR = 1.5, TST_ATR = 0.20; static const int TST_MAX = 3;   // (1.28.0) a pivot within 0.20 ATR(14) of the line tags it; up to 3 Tsts per break
+// (1.28.0) ATR(14) at candle i: the average true range of the 14 candles before it (0 = not enough candles)
+inline double atrAt(const Engine& T, int i) { const int n = (int)T.B.size(); if (i < 15 || i > n) return 0; double s = 0;
+    for (int j = i - 14; j < i; ++j) { const Bar& b = T.B[(size_t)j]; const double pc = T.B[(size_t)j - 1].c; s += std::max(b.h - b.l, std::max(std::fabs(b.h - pc), std::fabs(b.l - pc))); }
+    return s / 14.0; }
 inline void markTst(Engine& T) {
     const int n = (int)T.B.size();
     for (Wave& w : T.W) w.tst = false;
     for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;
         double lvl = 0; const int bk = breakOf(T, k, lvl); if (bk < 0) continue;
-        const bool up = r.dir > 0; int cnt = 0;
-        for (size_t j = k + 1; j < T.W.size() && cnt < PB_MAX; ++j) { Wave& p = T.W[j]; if (p.rly && p.dir != r.dir) break;
+        const bool up = r.dir > 0; int cnt = 0, nTst = 0;
+        for (size_t j = k + 1; j < T.W.size() && cnt < PB_MAX && nTst < TST_MAX; ++j) { Wave& p = T.W[j]; if (p.rly && p.dir != r.dir) break;
             if (p.dir == r.dir) continue; ++cnt; if (p.e < 0 || p.e >= n) break;
             const Bar& pv = T.B[(size_t)p.e];
             if (up ? pv.l < r.origin : pv.h > r.origin) break;
-            if (!(up ? pv.l <= lvl : pv.h >= lvl)) continue;   // has not come back to the line yet
+            const double tol = TST_ATR * atrAt(T, p.e);   // (1.28.0) within 0.20 ATR of the line = a tag
+            if (!(up ? pv.l <= lvl + tol : pv.h >= lvl - tol)) continue;   // has not come back to the line yet
             if (!p.pb && !p.lvp && p.dr > 0 && std::atof(ratioText(p.dr, false, 1).c_str()) < TST_DR - 1e-9 &&
-                (up ? pv.l >= T.B[(size_t)bk].l : pv.h <= T.B[(size_t)bk].h)) p.tst = true;
-            break; } }
+                (up ? pv.l >= T.B[(size_t)bk].l : pv.h <= T.B[(size_t)bk].h)) { p.tst = true; ++nTst; } } }   // (1.28.0) up to 3 per break (was: the look ended at the first tag)
 }
 
 // (1.13.0, Rassul 2026-12-02 13:45-14:03 CT "the rev should fit the conditions of the blue bar", "here should be a rev") THE REV: after a Pb or
