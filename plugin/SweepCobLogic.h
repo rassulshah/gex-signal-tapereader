@@ -325,13 +325,12 @@ inline std::vector<std::pair<double, int> > brokenLevels(const Engine& T, size_t
         if (up ? L2 >= ext : L2 <= ext) break;
         if (up ? (L2 > run && L2 > org) : (L2 < run && L2 < org)) { lv.push_back(std::make_pair(L2, p.e)); run = L2; } }
     return lv; }
-// THE BREAK of wave k: the highest swing high it broke (bear: the lowest low) that has a break candle (isBreakBar), tried from the highest
-// down; bar -1 = none
+// THE BREAK of wave k: the nearest broken swing high (bear: low) that has a break candle (isBreakBar), then the next one up; bar -1 = none
 struct BreakPick { int bar = -1; double lvl = 0; int piv = -1; };
 inline BreakPick breakPick(const Engine& T, size_t k) {
     BreakPick o; const int n = (int)T.B.size(); if (k >= T.W.size()) return o; const Wave& r = T.W[k]; if (r.s < 0 || r.e < 0 || r.e >= n) return o;
     const std::vector<std::pair<double, int> > lv = brokenLevels(T, k);
-    for (size_t m = lv.size(); m-- > 0;) for (int i = std::max(r.s + 1, 1); i <= r.e && i < n; ++i)
+    for (size_t m = 0; m < lv.size(); ++m) for (int i = std::max(r.s + 1, 1); i <= r.e && i < n; ++i)   // nearest pivot first (11:03 6E: its B + Tst stay); a pivot with no break candle passes to the next one up (GC: 3753.0 -> 3760.0)
         if (isBreakBar(T, i, lv[m].first, r.dir > 0, r.s)) { o.bar = i; o.lvl = lv[m].first; o.piv = lv[m].second; return o; }
     return o; }
 // (1.27.0) the break of a Rly / Cob wave k - the level of the break line and its break candle (-1 = it broke nothing). (1.33.0) breakPick; a
