@@ -37,7 +37,7 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.33.0";   // 1.33.0 (2026-12-04 10:06 CT, Rassul "the identification of the break bar here is incorrect. the break bar should be increasing in range over the prior bar and breaking the pivot which is what the second bar does"): the break candle CLOSES through the pivot with a bigger range than the candle before (isBreakBar) - the B badges, the break line's start and the Tst rules all use it
+static const char* const VERSION = "1.33.0";   // 1.33.0 (2026-12-04 10:06 CT, Rassul "the identification of the break bar here is incorrect. the break bar should be increasing in range over the prior bar and breaking the pivot which is what the second bar does"): 10:44 "it doesnt need to close through the pivot", mockup break-bar.html B, 10:47 "it should be the highest bar in the rally upto that point": the break candle (isBreakBar) straddles the pivot, out-ranges the candle before and is the rally's highest so far; the ONE B goes to the highest broken swing high (pivots 1-3 back) that has one (breakPick); the break line and the Tst rules use the same pivot / candle
 // was static const char* const VERSION = "1.32.0";   // 1.32.0 (2026-12-04 09:33 CT, Rassul "I want the cob line moved to bottom center with the latest to the left. I want the RS line made a little taller so it can take up two lines", "build"): the Cob box (CobBoxLogic 1.3.0) - no engine change
 // was static const char* const VERSION = "1.31.0";   // 1.31.0 (2026-12-04 07:43 CT, Rassul "i also want the dot in the candle in the middle"): the R candle also gets the thrust dot in the middle of the candle (cyan bullish / red with a white ring bearish, as in the Range pane) - Prim k = 5
 // was static const char* const VERSION = "1.30.0";   // 1.30.0 (2026-12-04 07:39 CT, Rassul "price cannot close passed the break bar"): a Tst needs every candle of the pullback to CLOSE inside the break candle (bullish: no close under its low; bearish: no close over its high) - a wick past it is fine; a close past it ends the look (was: the pivot within the break candle + 0.20 ATR)
@@ -301,27 +301,49 @@ inline void markPb(Engine& T) {
                 p.size < PBR_X * r.size && ret(p) >= PBR_RET - 1e-9 && (!PB_VOL || rv <= 0 || waveVol(T, p) < PBR_X * rv)) p.pb = true; } }   // (1.16.0) distance only
 }
 
-// (1.33.0) a break candle for level L: closes through L (bull: above), was not already through it (its low or the candle before's close at or
-// beyond L), and its range is bigger than the candle before's
-inline bool isBreakBar(const Engine& T, int i, double L, bool up) {
+static const int PIV_BACK = 3;   // (1.26.0) a B / broken pivot counts only for the last PIV_BACK (3) same-side pivots before the Rly (moved up in 1.33.0)
+// (1.33.0, Rassul 2026-12-04 10:06-10:47 CT "the break bar should be increasing in range over the prior bar and breaking the pivot", "it doesnt
+// need to close through the pivot, its low is below the pivot and its high is above the pivot and its range is higher than the bar before it",
+// mockup break-bar.html B "the highest swing high the Rly broke", "lets add one more rule, it should be the highest bar in the rally upto that
+// point") a break candle for level L: its low at / below L and its high above it (bear: high at / above, low below), a bigger range than the
+// candle before, and the highest high of the rally so far (bear: the lowest low) - from the rally's start candle `from` to the candle before it
+inline bool isBreakBar(const Engine& T, int i, double L, bool up, int from) {
     if (i < 1 || i >= (int)T.B.size()) return false;
     const Bar& b = T.B[(size_t)i]; const Bar& pb = T.B[(size_t)i - 1];
-    const bool closes = up ? b.c > L : b.c < L, from = up ? std::min(b.l, pb.c) <= L : std::max(b.h, pb.c) >= L;
-    return closes && from && b.h - b.l > pb.h - pb.l; }
-// (1.27.0) the break of a Rly / Cob wave k: the level of the same-side pivot before it (W[k - 2]) and the first candle of the wave that traded
-// through it (-1 = it broke nothing) - the same level the break line (RLY_TEST) is drawn at
+    if (!(up ? (b.l <= L && b.h > L) : (b.h >= L && b.l < L)) || !(b.h - b.l > pb.h - pb.l)) return false;
+    for (int j = std::max(from, 0); j < i; ++j) if (up ? T.B[(size_t)j].h >= b.h : T.B[(size_t)j].l <= b.l) return false;
+    return true; }
+// the pivots a Rly / Cob wave k can break: the same-side pivots 1, 2, 3 back (PIV_BACK) still standing past its origin, each beyond the one
+// before (higher highs / lower lows), short of the wave's extreme; nearest first
+inline std::vector<std::pair<double, int> > brokenLevels(const Engine& T, size_t k) {
+    std::vector<std::pair<double, int> > lv; const int n = (int)T.B.size(); if (k >= T.W.size()) return lv;
+    const Wave& r = T.W[k]; if (r.e < 0 || r.e >= n) return lv; const bool up = r.dir > 0;
+    const double ext = up ? T.B[(size_t)r.e].h : T.B[(size_t)r.e].l, org = r.origin; double run = up ? -1e300 : 1e300;
+    for (long qq = (long)k - 2, cnt = 0; qq >= 0 && cnt < PIV_BACK; qq -= 2, ++cnt) { const Wave& p = T.W[(size_t)qq];
+        if (p.e < 0 || p.e >= n || p.dir != r.dir) continue;
+        const double L2 = up ? T.B[(size_t)p.e].h : T.B[(size_t)p.e].l;
+        if (up ? L2 >= ext : L2 <= ext) break;
+        if (up ? (L2 > run && L2 > org) : (L2 < run && L2 < org)) { lv.push_back(std::make_pair(L2, p.e)); run = L2; } }
+    return lv; }
+// THE BREAK of wave k: the highest swing high it broke (bear: the lowest low) that has a break candle (isBreakBar), tried from the highest
+// down; bar -1 = none
+struct BreakPick { int bar = -1; double lvl = 0; int piv = -1; };
+inline BreakPick breakPick(const Engine& T, size_t k) {
+    BreakPick o; const int n = (int)T.B.size(); if (k >= T.W.size()) return o; const Wave& r = T.W[k]; if (r.s < 0 || r.e < 0 || r.e >= n) return o;
+    const std::vector<std::pair<double, int> > lv = brokenLevels(T, k);
+    for (size_t m = lv.size(); m-- > 0;) for (int i = std::max(r.s + 1, 1); i <= r.e && i < n; ++i)
+        if (isBreakBar(T, i, lv[m].first, r.dir > 0, r.s)) { o.bar = i; o.lvl = lv[m].first; o.piv = lv[m].second; return o; }
+    return o; }
+// (1.27.0) the break of a Rly / Cob wave k - the level of the break line and its break candle (-1 = it broke nothing). (1.33.0) breakPick; a
+// wave with no break candle keeps the 1.27.0 line (the pivot 2 waves back, from the first candle that traded through it) so its Tst can still run
 inline int breakOf(const Engine& T, size_t k, double& lvl) {
     const int n = (int)T.B.size(); lvl = 0; if (k < 2 || k >= T.W.size()) return -1;
+    const BreakPick bp = breakPick(T, k); if (bp.bar >= 0) { lvl = bp.lvl; return bp.bar; }
     const Wave& r = T.W[k]; const Wave& q = T.W[k - 2];
     if (q.dir != r.dir || q.e < 0 || q.e >= n || r.s < 0 || r.e < 0 || r.e >= n) return -1;
     const bool up = r.dir > 0; lvl = up ? T.B[(size_t)q.e].h : T.B[(size_t)q.e].l;
-    // (1.33.0, Rassul 2026-12-04 10:06 CT "the break bar should be increasing in range over the prior bar and breaking the pivot") the break
-    // candle = the first candle of the wave that CLOSES through the pivot with a bigger range than the candle before (isBreakBar); a wave with
-    // none: the first close through it; none closed through: the first candle that traded through it (the line still has a start)
-    int closeAt = -1, tradeAt = -1;
-    for (int i = std::max(r.s + 1, 1); i <= r.e && i < n; ++i) { if (isBreakBar(T, i, lvl, up)) return i;
-        const Bar& b = T.B[(size_t)i]; if (closeAt < 0 && (up ? b.c > lvl : b.c < lvl)) closeAt = i; if (tradeAt < 0 && (up ? b.h > lvl : b.l < lvl)) tradeAt = i; }
-    return closeAt >= 0 ? closeAt : tradeAt;
+    for (int i = std::max(r.s + 1, 0); i <= r.e && i < n; ++i) if (up ? T.B[(size_t)i].h > lvl : T.B[(size_t)i].l < lvl) return i;
+    return -1;
 }
 // (1.27.0, Rassul 2026-12-03 18:03 CT "implement Tst . when there is no pb and the distance ratio is less than 1.5 and pivot tags the break line
 // but doesnt go above the break bar", 18:05 "yes there should be a Rev", "yes for cob waves as well") THE TST: after a Rly / Cob wave that broke a
@@ -364,7 +386,6 @@ static const int REV_LOOK = 12, REV_N = 14; static const double REV_X = 1.2;
 // the one before it, nearest first, at most n, short of the wave's extreme - shared with the Limit Profile's ENT slot 2 (LRA_PBA_)
 // (1.26.0, Rassul 2026-12-02 23:53 CT "this breakout doesnt break a pivot 1 2 or three so it shouldnt be a breakout. the one before it is the breakout")
 // a B / broken pivot counts only for the last PIV_BACK (3) same-side pivots before the Rly - was 12
-static const int PIV_BACK = 3;
 static const int B_MAX = 1;   // (1.26.0, Rassul 23:56 CT "I think cap it at 1 bo") one B badge per Rly (was up to 3)
 inline std::vector<double> brokenPivots(const Engine& E, size_t k, size_t nMax = 3) {
     std::vector<double> lv;
@@ -623,14 +644,14 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         const int n = (int)E.B.size(); std::vector<size_t> rl; for (size_t k = 2; k < E.W.size(); ++k) if (E.W[k].rly || E.W[k].cob) rl.push_back(k);   // (1.27.0) Cob waves too
         for (size_t a = 0; a < rl.size(); ++a) { const Wave& r = E.W[rl[a]]; const Wave& q = E.W[rl[a] - 2]; const bool up = r.dir > 0;
             if (q.e < 0 || q.e >= n || r.s < 0 || r.e >= n) continue;
-            const double lvl = up ? E.B[(size_t)q.e].h : E.B[(size_t)q.e].l, org = r.origin;
+            double lvl = 0; int bk = breakOf(E, rl[a], lvl);   // (1.33.0) the break line = the highest broken pivot with a break candle (breakPick), else the 1.27.0 line
+            if (bk < 0) { lvl = up ? E.B[(size_t)q.e].h : E.B[(size_t)q.e].l; bk = q.e; }
+            const double org = r.origin;
             const int stop = a + 1 < rl.size() ? E.W[rl[a + 1]].e : n - 1; int end = n - 1; bool tested = false;
             for (int i = r.e + 1; i < n; ++i) { if (i > stop) { end = stop; break; }
                 const Bar& b = E.B[(size_t)i];
                 if (up ? b.l < org : b.h > org) { end = i; break; }
                 if (up ? b.l <= lvl : b.h >= lvl) { end = i; tested = true; break; } }
-            double lvB = 0; int bk = breakOf(E, rl[a], lvB);   // (1.33.0) the break candle (isBreakBar) - the same one the Tst rules use (was: the first candle that traded through)
-            if (bk < 0) bk = q.e;
             if (end >= v.first && bk <= v.last) {   // (1.26.0, Rassul 23:58 CT "this blue line makes no sense") the line starts at the break candle, not at the old pivot (it ran through the candles in between)
                 Prim ln; ln.k = 2; ln.thin = true; ln.col = C_RLY; ln.x0 = (int)std::lround(v.X(std::max(bk, v.first - 1))); ln.x1 = (int)std::lround(v.X(std::min(end, v.last + 1)));
                 ln.y0 = ln.y1 = (int)std::lround(v.Y(lvl)); if (ln.y0 >= v.t && ln.y0 <= v.b && ln.x1 > ln.x0) P.push_back(ln);
@@ -643,19 +664,10 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             // (bear: high at or above, low below) with a range bigger than the candle before = a "B" badge (Rly colour) with the candle's Thrust on
             // line 2; one badge per candle; a thin blue line from that pivot to its break candle (the first pivot keeps its test line above).
             // F (unchanged) = the follow-through candle after the FIRST break.
-            {   std::vector<std::pair<double, int> > lv; const double ext = up ? E.B[(size_t)r.e].h : E.B[(size_t)r.e].l; double run = up ? -1e300 : 1e300;
-                for (long qq = (long)rl[a] - 2, cnt = 0; qq >= 0 && cnt < PIV_BACK && lv.size() < (size_t)B_MAX; qq -= 2, ++cnt) { const Wave& p = E.W[(size_t)qq];   // (1.26.0) only pivots 1, 2, 3 back
-                    if (p.e < 0 || p.e >= n || p.dir != r.dir) continue;
-                    const double L2 = up ? E.B[(size_t)p.e].h : E.B[(size_t)p.e].l;
-                    if (up ? L2 >= ext : L2 <= ext) break;
-                    if (up ? (L2 > run && L2 > org) : (L2 < run && L2 < org)) { lv.push_back(std::make_pair(L2, p.e)); run = L2; } }
-                std::set<int> used; bool first = true;
-                for (size_t m = 0; m < lv.size(); ++m) { const double L2 = lv[m].first;
-                    for (int i = std::max(r.s + 1, 1); i <= r.e && i < n; ++i) { const Bar& b = E.B[(size_t)i]; const Bar& pb = E.B[(size_t)i - 1];
-                        (void)pb; if (!isBreakBar(E, i, L2, up)) continue;   // (1.33.0) closes through the pivot with a bigger range (was: traded through it)
-                        if (m > 0 && lv[m].second <= v.last && i >= v.first) {   // the extra pivots' lines (the first one's is drawn above)
-                            Prim ln; ln.k = 2; ln.thin = true; ln.col = C_RLY; ln.x0 = (int)std::lround(v.X(std::max(lv[m].second, v.first - 1))); ln.x1 = (int)std::lround(v.X(std::min(i, v.last + 1)));
-                            ln.y0 = ln.y1 = (int)std::lround(v.Y(L2)); if (ln.y0 >= v.t && ln.y0 <= v.b && ln.x1 > ln.x0) P.push_back(ln); }
+            // (1.33.0) ONE B (B_MAX 1): the break candle of breakPick - the highest broken swing high with a candle that straddles it, out-ranges
+            // the candle before and is the rally's highest so far (bear: mirror); none = no B
+            {   const BreakPick bpk = breakPick(E, rl[a]); std::set<int> used; bool first = true;
+                for (int i = bpk.bar; i >= 0; i = -1) { const Bar& b = E.B[(size_t)i];
                         if (used.insert(i).second && i >= v.first && i <= v.last) {
                             const double th = thrustOf(E, i); char tb[16]; std::snprintf(tb, sizeof tb, "%.1f", th > 0 ? th : 0.0);
                             const std::string l2 = th > 0 ? std::string(tb) : std::string("-");
@@ -681,7 +693,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                                         bool hit = t.y0 < v.t || t.y1 > v.b; for (const Prim& q : tx) if (hits(t, q)) hit = true; for (const Prim& q : badges) if (hits(t, q)) hit = true; for (const Prim& q : bBoxes) if (hits(t, q)) hit = true;
                                         if (!hit) bLetters.push_back(t); }
                                     break; } } }
-                        break; } } } }
+                        break; } } }
     }
     if (E.d != 0 && E.start >= 0 && E.start < (int)E.B.size()) {   // the live leg
         int e = E.ext; double epx = px(e, E.d > 0); int ei = e;
