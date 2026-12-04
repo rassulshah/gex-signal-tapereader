@@ -27,7 +27,8 @@
 
 namespace vrr {
 
-static const char* const VERSION = "1.21.0";   // (1.21.0, Rassul 2026-12-02 14:37-14:40 CT "get rid of the BK", "go"): a Bk bar is drawn as a plain bar - no Bk letter, no colour, no 10+ number (SHOW_BK); still decided and counted
+static const char* const VERSION = "1.22.0";   // (1.22.0, Rassul 2026-12-04 07:24-07:25 CT "you should also be looking for the dots right after a wave is a pb or a tst", "go to all"): the Range dot is shown ONLY on the Price Wave Rev candles (lsSweepCobZig LRA_REV_: the first thrust candle after a Pb / Tst), in its side's colour - "the dot should only be displayed after a tst or a pb" (07:26)
+// was static const char* const VERSION = "1.21.0";   // (1.21.0, Rassul 2026-12-02 14:37-14:40 CT "get rid of the BK", "go"): a Bk bar is drawn as a plain bar - no Bk letter, no colour, no 10+ number (SHOW_BK); still decided and counted
 static const bool SHOW_BK = false;
 // was static const char* const VERSION = "1.20.0";   // (1.20.0, Rassul 2026-12-02 14:15 CT) the thrust dot only after a same-side Price Wave Rly / Cob that still holds; bearish = red (dotAfterRly)
 // was VERSION = "1.19.0";   // (1.19.0, Rassul 2026-11-27 12:38-12:44 CT) the cyan thrust dot (the price chart's "TD" lines) in the middle of its Range bar
@@ -345,10 +346,13 @@ struct View { int readX = -1;   /* (1.3.1) the x just right of the last candle w
     // (1.20.0, Rassul 2026-12-02 14:15 CT "update so the blue dot only shows after bullish rallies or cob's and vice versa for bearish cobs and bearish
     // rallies and make it a red dot", "go") the Price Wave's Rly / Cob list from lsSweepCobZig (pivot time, side, the time a close went through its
     // origin - 0 = still valid; chart time); rlcGate on = a dot shows only while the latest Rly / Cob before it is its side and still valid
-    bool rlcGate = false; std::vector<std::array<long long, 3> > rlc; };
+    bool rlcGate = false; std::vector<std::array<long long, 3> > rlc;
+    std::map<long long, int> rev;   // (1.22.0) the Price Wave Rev candles: chart time -> side (+1 bullish, -1 bearish)
+};
 struct Prim { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string text; bool fill = false, bold = false, oval = false; };   // (1.19.0) oval = a filled dot in [x0, x1] x [y0, y1] (fill is set too)
 static const unsigned C_GREY = 0x006B6B6B, C_TD = 0x0022D3EE;
-static const unsigned C_TD_DN = 0x00EF4444;   // (1.20.0) the bearish thrust dot: red
+static const unsigned C_TD_DN = 0x00EF4444;
+static const bool DOT_ONLY_REV = true;   // (1.22.0, Rassul 2026-12-04 07:26 CT "the dot should only be displayed after a tst or a pb") the dot = the Price Wave Rev candle (the first dot candle after a Pb / Tst), never a free-standing thrust dot   // (1.20.0) the bearish thrust dot: red
 // (1.20.0) a dot at chart time t on side d shows while the latest Rly / Cob pivot at or before t is side d and no close has gone through its origin yet
 inline bool dotAfterRly(long long t, int d, const std::vector<std::array<long long, 3> >& rlc) {
     const std::array<long long, 3>* last = nullptr;
@@ -407,9 +411,12 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         unsigned col = g ? C_UP : C_DN;
         Mk mk; if (E.hlOn) { if (i < n) mk = E.markOf(i); if (!SHOW_BK && mk.code == MK_BK) mk = Mk(); col = mk.code ? (g ? C_UP : C_DN) : C_GREY; }   // (1.3.0) grey unless a marked bar; (1.3.3) a marked bar takes its CANDLE's colour (green up, red down), not the mark's direction
         Prim f; f.fill = true; f.x0 = x0; f.x1 = x1; f.y0 = y; f.y1 = v.b; f.col = col; P.push_back(f);
-        if (E.mode == RANGE && i < n && E.tdAt(i) && (!v.rlcGate || dotAfterRly(E.T[(size_t)i], E.tdAt(i), v.rlc))) { const int rr = std::max(2, std::min(4, hw + 1)), xm = (int)std::lround(x), ym = (y + v.b) / 2;
-            if (E.tdAt(i) < 0) { Prim w; w.fill = true; w.oval = true; w.x0 = xm - rr - 1; w.x1 = xm + rr + 1; w.y0 = ym - rr - 1; w.y1 = ym + rr + 1; w.col = 0x00FFFFFF; P.push_back(w); }   // (1.20.0) a white ring: the red dot reads on a red bar   // (1.19.0, Rassul 12:39 CT "put the cyan dot in the range bar") the thrust dot in the middle of the bar
-            Prim d; d.fill = true; d.oval = true; d.x0 = xm - rr; d.x1 = xm + rr; d.y0 = ym - rr; d.y1 = ym + rr; d.col = E.tdAt(i) > 0 ? C_TD : C_TD_DN; P.push_back(d); }   // (1.20.0) bearish = red
+        int dotD = 0;   // (1.22.0) the thrust dot (gated by the Rly / Cob) or a Price Wave Rev candle
+        if (E.mode == RANGE && i < n && DOT_ONLY_REV) { const auto rv = v.rev.find(E.T[(size_t)i]); if (rv != v.rev.end()) dotD = rv->second; }   // (1.22.0, Rassul 07:26 CT "the dot should only be displayed after a tst or a pb"): the Price Wave Rev candle only
+        else if (E.mode == RANGE && i < n) { const int td = E.tdAt(i); if (td && (!v.rlcGate || dotAfterRly(E.T[(size_t)i], td, v.rlc))) dotD = td; }
+        if (dotD) { const int rr = std::max(2, std::min(4, hw + 1)), xm = (int)std::lround(x), ym = (y + v.b) / 2;
+            if (dotD < 0) { Prim w; w.fill = true; w.oval = true; w.x0 = xm - rr - 1; w.x1 = xm + rr + 1; w.y0 = ym - rr - 1; w.y1 = ym + rr + 1; w.col = 0x00FFFFFF; P.push_back(w); }   // (1.20.0) a white ring: the red dot reads on a red bar   // (1.19.0, Rassul 12:39 CT "put the cyan dot in the range bar") the thrust dot in the middle of the bar
+            Prim d; d.fill = true; d.oval = true; d.x0 = xm - rr; d.x1 = xm + rr; d.y0 = ym - rr; d.y1 = ym + rr; d.col = dotD > 0 ? C_TD : C_TD_DN; P.push_back(d); }   // (1.20.0) bearish = red
         int yTop = y - 1;                                                                // texts stack upward from the bar's top
         auto put = [&](const std::string& s, unsigned c, bool bold) {
             const int w = v.textW ? v.textW(s) : (int)s.size() * 6;

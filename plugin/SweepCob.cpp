@@ -355,6 +355,12 @@ int SWC_CLASS::draw(void) {
                 long long br = 0; for (int q = w.e + 1; q < nr && q < (int)D.B.size(); ++q) if (w.dir > 0 ? D.B[(size_t)q].c < w.origin : D.B[(size_t)q].c > w.origin) { br = (long long)S->raw[(size_t)q]; break; }
                 rv += std::to_string((long long)S->raw[(size_t)w.e]) + (w.dir > 0 ? ",1," : ",-1,") + std::to_string(br) + ";"; ++cnt; }
             bb::bbSet(bb::key("LRA_RLC_", bsym, getSecondsPerBar(), bchart), rv); } catch (...) {}
+        // (1.29.0, Rassul 2026-12-04 07:24 CT "you should also be looking for the dots right after a wave is a pb or a tst") our Rev candles for
+        // lsRangeRead's thrust dot: "<ms>|<chart time of the R candle>,<side>;..." (the live view, newest 60)
+        try { std::string rr = std::to_string(bms) + "|"; int cnt = 0; const int nr = (int)S->raw.size();
+            for (size_t k = D.W.size(); k-- > 0 && cnt < 60;) { const swc::Wave& w = D.W[k]; if (w.rev < 0 || w.rev >= nr) continue;
+                rr += std::to_string((long long)S->raw[(size_t)w.rev]) + (w.dir > 0 ? ",-1;" : ",1;"); ++cnt; }
+            bb::bbSet(bb::key("LRA_REV_", bsym, getSecondsPerBar(), bchart), rr); } catch (...) {}
         // (1.21.0, lsLimitProfile 2.73.0 the ENT zones) the latest Rly / Cob and whether its pullback runs: "<ms>|<side>,<origin>,<extreme>,<extreme
         // chart time>,<active>,<broken pivots a;b;c>" (prices; active = no candle since has traded beyond the extreme nor closed beyond the origin)
         try { std::string pa = std::to_string(bms) + "|"; const int nr = (int)S->raw.size();
@@ -411,11 +417,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // on the price chart
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.28.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.29.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.28.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.29.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

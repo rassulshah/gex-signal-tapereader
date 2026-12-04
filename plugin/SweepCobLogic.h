@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.28.0";   // 1.28.0 (2026-12-04 07:20 CT, Rassul "you can have upto 3 tst", "if the pivot is within .20 atr give it the tst"): up to 3 Tsts per break (each pullback that tags the line, among the first PB_MAX), and a pivot within 0.20 ATR(14) of the break line counts as a tag
+static const char* const VERSION = "1.29.0";   // 1.29.0 (2026-12-04 07:24-07:25 CT, Rassul "go to all"): a Tst pivot may go up to 0.20 ATR past the break candle (was: not past it); the host shares the Rev candles (LRA_REV_) so lsRangeRead puts the thrust dot on every R
+// was static const char* const VERSION = "1.28.0";   // 1.28.0 (2026-12-04 07:20 CT, Rassul "you can have upto 3 tst", "if the pivot is within .20 atr give it the tst"): up to 3 Tsts per break (each pullback that tags the line, among the first PB_MAX), and a pivot within 0.20 ATR(14) of the break line counts as a tag
 // was VERSION = "1.27.0";   // 1.27.0 (2026-12-03 18:03-18:05 CT, Rassul "implement Tst . when there is no pb and the distance ratio is less than 1.5 and pivot tags the break line but doesnt go above the break bar", "yes there should be a Rev", "yes for cob waves as well"): TST - the first pullback pivot after a Rly / Cob whose printed ratio is under TST_DR (1.5), that is not a Pb / Lvp, that tags the wave's break line (the pivot it broke) without trading past the break candle; a "Tst" badge (Pb style); a Rev is looked for after it as after a Pb; Cob waves get the B badge and the break line too (was Rly only)
 // was VERSION = "1.26.0";   // 1.26.0 (2026-12-02 23:53 CT, Rassul "this breakout doesnt break a pivot 1 2 or three so it shouldnt be a breakout. the one before it is the breakout"): B badges / broken pivots only for pivots 1-3 back (PIV_BACK, was 12 waves back); 23:56 CT "I think cap it at 1 bo": one B per Rly (B_MAX); 23:58 CT "this blue line makes no sense": the test line starts at the candle that broke the pivot (was at the pivot); 00:01 CT "2 R badges make no sense": one R per candle, a Pb's R search ends at the next Pb / Lvp pivot
 // was VERSION = "1.25.0";   // 1.25.0 (2026-12-02 23:33 CT, Rassul "build", lsLimitProfile 2.77.0): host only - LRA_PBA_ gets the pullback's extreme and whether it is confirmed (the Limit Profile reads its EXIT once then)
@@ -329,7 +330,7 @@ inline void markTst(Engine& T) {
             const double tol = TST_ATR * atrAt(T, p.e);   // (1.28.0) within 0.20 ATR of the line = a tag
             if (!(up ? pv.l <= lvl + tol : pv.h >= lvl - tol)) continue;   // has not come back to the line yet
             if (!p.pb && !p.lvp && p.dr > 0 && std::atof(ratioText(p.dr, false, 1).c_str()) < TST_DR - 1e-9 &&
-                (up ? pv.l >= T.B[(size_t)bk].l : pv.h <= T.B[(size_t)bk].h)) { p.tst = true; ++nTst; } } }   // (1.28.0) up to 3 per break (was: the look ended at the first tag)
+                (up ? pv.l >= T.B[(size_t)bk].l - tol : pv.h <= T.B[(size_t)bk].h + tol)) { p.tst = true; ++nTst; } } }   // (1.29.0) up to 0.20 ATR past the break candle   // (1.28.0) up to 3 per break (was: the look ended at the first tag)
 }
 
 // (1.13.0, Rassul 2026-12-02 13:45-14:03 CT "the rev should fit the conditions of the blue bar", "here should be a rev") THE REV: after a Pb or
