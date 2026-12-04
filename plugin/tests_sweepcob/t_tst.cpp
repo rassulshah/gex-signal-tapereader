@@ -15,8 +15,11 @@ int main() {
       if (w) { ok(w->tst, "Tst on the 0.9 pullback that tagged the 87.09 break line"); ok(!w->pb, "not a Pb"); ok(w->rev > w->e, "a Rev after the Tst"); }
       int nT = 0; for (const swc::Wave& x : T.W) if (x.tst && x.pb) ++nT; ok(nT == 0, "a Pb is never also a Tst"); }
     // the pivot trades above the break candle's high -> no Tst
-    { std::vector<swc::Bar> C = B; for (swc::Bar& b : C) if (b.t == tTst) b.h = 87.30;
-      const swc::Engine T = run(C, C.size()); const swc::Wave* w = waveEndingAt(T, tTst); ok(!w || !w->tst, "no Tst above the break candle's high"); }
+    // (1.30.0, Rassul 2026-12-04 07:39 CT "price cannot close passed the break bar") a close above the break candle's high -> no Tst; a wick is fine
+    { std::vector<swc::Bar> C = B; for (swc::Bar& b : C) if (b.t == tTst) { b.h = 87.18; b.c = 87.17; }
+      const swc::Engine T = run(C, C.size()); const swc::Wave* w = waveEndingAt(T, tTst); ok(!w || !w->tst, "no Tst when the pullback closes above the break candle's high"); }
+    { std::vector<swc::Bar> C = B; for (swc::Bar& b : C) if (b.t == tTst) b.h = 87.17;
+      const swc::Engine T = run(C, C.size()); const swc::Wave* w = waveEndingAt(T, tTst); ok(w && w->tst, "a wick above the break candle's high (close inside) is still a Tst"); }
     // the pullback never reaches the line -> no Tst
     { std::vector<swc::Bar> C = B; for (swc::Bar& b : C) if (b.t == tTst) { b.h = 87.05; b.c = std::min(b.c, 87.04); b.o = std::min(b.o, 87.05); }
       const swc::Engine T = run(C, C.size()); const swc::Wave* w = waveEndingAt(T, tTst); ok(!w || !w->tst, "no Tst short of the line"); }
