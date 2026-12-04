@@ -30,12 +30,11 @@ int main() {
       srr::Par P2 = P; P2.hbX = 3.5; eq(std::to_string(srr::hitOf(C, 25, 1, 28, P2).j), "-1", "no hit back over a 3.5x line");
       srr::Par P3 = P; P3.hbN = 2; P3.hbX = 1.9; { std::vector<srr::Cdl> D = C; D[27].buy = 100; D[27].nb = 0; eq(std::to_string(srr::hitOf(D, 25, 1, 28, P3).j), "-1", "window of 2 ends at 27"); }
       const srr::Read q = srr::read(C, R, 26, 28, 0.25, [](int k) { return std::to_string(k); }, false, P);
-      std::string odds; for (const srr::Row& w : q.rows) if (w.lab == "Odds") odds = w.text;
-      eq(odds, "43% turned (24% without A / hit back)", "local odds from the file");
+      std::string labs; for (const srr::Row& w : q.rows) labs += w.lab + "|";
+      eq(labs, "Stops|Lots|Icebergs|Big buyer|Hit back|Limit|Read|", "(1.1.1) the box rows: no Depth / Reclaim / Odds");
+      eq(srr::oddsText(P, true, true), "43% turned (24% without A / hit back)", "local odds from the file");
       eq(q.line[2], "Big hit back 27: buyers 3.2x, bids 2.7x, reclaimed 26", "line 3 under the file");
-      srr::Run K = R; K.loc = false; const srr::Read k2 = srr::read(C, K, 26, 28, 0.25, [](int k) { return std::to_string(k); }, false, P);
-      for (const srr::Row& w : k2.rows) { if (w.lab == "Odds") odds = w.text; }
-      eq(odds, "48% turned (12% without A / hit back)", "key odds from the file");
+      eq(srr::oddsText(P, false, true), "48% turned (12% without A / hit back)", "key odds from the file");
       srr::Par F = P; F.n[1] = 10; eq(srr::oddsText(F, false, false), "12% turned (48% with A / hit back) ?", "few runs = ?");
       // refused: every one keeps the compiled values
       auto bad = [&](std::vector<std::string> M, const char* w) { srr::Par Q; Q.hbX = 9; std::string y; const bool ok = srr::parse(M, "ES", Q, y); eq(ok ? "accepted" : (Q.hbX == 9 ? "refused" : "changed"), "refused", w); };

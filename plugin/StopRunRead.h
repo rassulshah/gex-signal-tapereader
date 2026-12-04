@@ -24,7 +24,7 @@
 #include <vector>
 
 namespace srr {
-static const char* const VERSION = "1.1.0";
+static const char* const VERSION = "1.1.1";   // (1.1.1, Rassul 2026-12-03 19:14 CT "show less information in the info box for the stop runs": no Depth / Reclaim / Odds rows - the depth stays in the Stop run line, the reclaim time in the Hit back line)
 static const double HB_X = 1.9;   // the hit back threshold (his flat 1.9x)
 static const int HB_N = 3, NORM_N = 20, NORM_MIN = 5;
 static const int MANY_ICE = 10;   // icebergs on the defender's side over the run candle + 2 = "many"
@@ -146,14 +146,10 @@ inline Read read(const std::vector<Cdl>& C, const Run& R, int recl, int last, do
     auto row = [&](const std::string& l, const std::string& t, int c, bool b = false) { Row r; r.lab = l; r.text = t; r.col = c; r.bold = b; o.rows.push_back(r); };
     row("Stops", sp >= 0 ? word(sp) + " stop run " + x1(sp) : "n/a", sc);
     if (K.rec) row("Lots", grp(K.aggrC[att]) + (K.sweepSize[att] > 0 ? ", sweep " + grp(K.sweepSize[att]) : std::string()), sc);
-    row("Depth", std::to_string(depth) + " ticks", sc);
     if (rec) row("Icebergs", ice > 0 ? std::string(ice >= MANY_ICE ? "Many (" : "") + std::to_string(ice) + (ice >= MANY_ICE ? ")" : "") + (iT > 0 && iS > 0 ? ", " + grp(iT) + " vs " + grp(iS) + " shown" : std::string()) : "none", ice > 0 ? R.dir : 0);
     if (rec) row(bull ? "Big buyer" : "Big seller", bigD > 0 ? grp(bigD) + " lots" + (thr > 0 && bigD >= thr ? " (big)" : "") : "none", thr > 0 && bigD >= thr ? R.dir : 0);
     row("Hit back", H.j >= 0 ? word(std::max(H.mx, H.bx)) + " " + x1(H.mx) + line + " market" : x1(H.bestM) + line + " market", H.j >= 0 && !H.limit ? R.dir : 0);
     row("Limit", (H.j >= 0 ? x1(H.bx) : x1(H.bestB)) + line + " " + (bull ? "bids" : "offers"), H.j >= 0 && H.limit ? R.dir : 0);
-    row("Reclaim", recl >= 0 ? clock(recl) + ", " + std::to_string(recl - R.k) + (recl - R.k == 1 ? " candle" : " candles") : "not yet", recl >= 0 ? R.dir : 0);
-    { const std::string ot = oddsText(P, R.loc, acc);   // (1.1.0) the nightly's per-market odds; the study's numbers until it has written them
-      row("Odds", !ot.empty() ? ot : std::string(acc ? "55% turned (19% without A / hit back)" : "19% turned (55% with A / hit back)") + (R.loc ? " ?" : ""), 0); }
     o.verdict = acc ? (bull ? "Accumulated - bullish" : "Distributed - bearish") : "Not accumulated yet";
     row("Read", o.verdict, acc ? R.dir : 0, true);
     o.ok = true; return o;
