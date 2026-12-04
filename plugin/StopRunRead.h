@@ -24,7 +24,7 @@
 #include <vector>
 
 namespace srr {
-static const char* const VERSION = "1.1.2";   // (1.1.2, Rassul 2026-12-03 19:15 CT "absorbed should start with the Strong or something that describes magnitude") the Absorbed line opens with its size word
+static const char* const VERSION = "1.1.3";   // (1.1.2, Rassul 2026-12-03 19:15 CT "absorbed should start with the Strong or something that describes magnitude") the Absorbed line opens with its size word
 // was "1.1.1";   // (1.1.1, Rassul 2026-12-03 19:14 CT "show less information in the info box for the stop runs": no Depth / Reclaim / Odds rows - the depth stays in the Stop run line, the reclaim time in the Hit back line)
 static const double HB_X = 1.9;   // the hit back threshold (his flat 1.9x)
 static const int HB_N = 3, NORM_N = 20, NORM_MIN = 5;
@@ -114,7 +114,9 @@ inline Read read(const std::vector<Cdl>& C, const Run& R, int recl, int last, do
     const Cdl& K = C[(size_t)R.k]; const int end = std::min(last, recl >= 0 ? recl : R.k + P.hbN);
     double ext = bull ? K.l : K.h; for (int j = R.k; j <= end && j < (int)C.size(); ++j) if (C[(size_t)j].ok) ext = bull ? std::min(ext, C[(size_t)j].l) : std::max(ext, C[(size_t)j].h);
     const long long depth = R.px > 0 ? (long long)std::llround(std::fabs(R.px - ext) / tick) : 0;
-    const double sp = R.spike;     { std::string t = (sp >= 0 ? word(sp) + " stop run " + x1(sp) + ": " : std::string()) + (bull ? "sell stops under " : "buy stops over ") + lvl + (R.px > 0 ? std::string(" ") + pxb : std::string());
+    // (1.1.3, Rassul 2026-12-04 09:14 CT "in the stop run line put the level name first like PhrL Moderate stop run ..") the level opens the line
+    const std::string lead = R.lvl.empty() ? (bull ? "Swing low" : "Swing high") : R.lvl;
+    const double sp = R.spike;     { std::string t = lead + " " + (sp >= 0 ? word(sp) + " stop run " + x1(sp) + ": " : std::string("stop run: ")) + (bull ? "sell stops under" : "buy stops over") + (R.px > 0 ? std::string(" ") + pxb : std::string());
       if (K.rec) { t += ", " + grp(K.aggrC[att]) + (bull ? " lots sold" : " lots bought"); if (K.sweepSize[att] > 0) t += ", biggest sweep " + grp(K.sweepSize[att]); }
       t += ", " + std::to_string(depth) + " ticks deep"; o.lab[0] = "Stop run"; o.line[0] = t; o.col[0] = sc; }
     // 2. ABSORBED: the defender's resting side over the run candle + 2 - icebergs (count, the biggest traded vs shown), the biggest defender order

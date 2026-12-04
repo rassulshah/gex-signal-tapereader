@@ -115,7 +115,8 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.72.4"   // (0.72.4, Rassul 2026-12-04 07:16 CT "do it"): ThrustDot 1.2.0 - the candle right after the leg's extreme gets the thrust dot too (the ZigZag confirms the pivot candles later)
+#define RVS_VERSION "0.73.0"   // (0.73.0, Rassul 2026-12-04 09:14 CT "make the signals section with a gray background. in the stop run line put the level name first like PhrL Moderate stop run"): the Signals strip on a gray band; StopRunRead 1.1.3 (the level first)
+// was #define RVS_VERSION "0.72.4"   // (0.72.4, Rassul 2026-12-04 07:16 CT "do it"): ThrustDot 1.2.0 - the candle right after the leg's extreme gets the thrust dot too (the ZigZag confirms the pivot candles later)
 // was #define RVS_VERSION "0.72.3"   // (0.72.3, Rassul 2026-12-03 19:18 CT "remove the line": the gray hit-back rule line is no longer drawn in the stop run pane)
 // was #define RVS_VERSION "0.72.2"   // (0.72.2, Rassul 2026-12-03 19:15 CT) StopRunRead 1.1.2: the Absorbed line opens with its size word (Light .. Huge); the Hit back text on that line is cut to the room left instead of not drawn
 // was #define RVS_VERSION "0.72.1"   // (0.72.1, Rassul 2026-12-03 19:14 CT "show less information in the info box for the stop runs") StopRunRead 1.1.1: the box has no Depth / Reclaim / Odds rows
@@ -208,7 +209,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.72.4");
+    p->setVersion("0.73.0");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
@@ -1379,6 +1380,7 @@ public:
                         long long nq = 0, nHid = 0;
                         if (sqStripH > 0) {
                             const int sy0 = (int)pane.bottom - sqStripH + 2; off::fillFlat(this, (int)pane.left, sy0 - 3, std::max((int)pane.left + 1, limTop), sy0 - 2, rvh::C_BAR_FLAT);
+                            off::fillFlat(this, (int)pane.left, sy0 - 2, std::max((int)pane.left + 1, limTop), (int)pane.bottom, (COLOR)0x00374151);   // (0.73.0) the Signals strip's gray band
                             setFont(f10b); const int wl = (int)getTextWidth("Signals", -1); put("Signals", (int)pane.left + 6, sy0, rvh::C_WHITE, limTop + 1);
                             int lastR[2] = { (int)pane.left + 6 + wl + 6, (int)pane.left + 6 + wl + 6 };
                             auto sqGet = [&](int q) -> const std::vector<sqm::Mark>* { if (q < 0 || q >= (int)count) return nullptr; const auto it = e.sq.m.find((long long)times[q]); return it == e.sq.m.end() ? nullptr : &it->second; };   // (0.69.0) runState
