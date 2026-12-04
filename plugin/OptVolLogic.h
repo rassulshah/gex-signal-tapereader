@@ -1,0 +1,127 @@
+// OptVolLogic.h 1.0.0 (2026-12-04) - the Limit Profile's two OPTIONS VOLUME columns (Limit Profile 2.84.0)
+// Rassul 2026-12-04 14:01-14:25 CT: "show the change ... since the rally high ... to see which new level is building up",
+// "can you show the profile and change profile for volume", "put the amount in the bars", "justify right",
+// "we might as well just show volume", "i also think we can remove the gex column", "lets go with 90px. build"
+// (mockup claude.ai/artifact/GZ9GMjnREj7u7Fn5gCeyRc).
+//   TODAY  options traded today per strike (calls + puts, MenthorQ) = the newest OVH row
+//   ADDED  contracts traded since the Rly high = the newest row minus the row at / before the Rly's extreme candle
+//   ratio  each value / the median of the strikes with volume; the biggest of each column is outlined; the biggest ADDED
+//          strike carries "?" until the nightly scoring proves it (ovol_score)
+// File rows (LRA-Dealer-<MKT>.csv, dealer_irt.py file 2.5):
+//   OVK|<strike>,<strike>,...                    OVH|<CT sec-of-day>|<yyyy-mm-dd>|<vol>,<vol>,...   (oldest first)
+// SDK-free; tests_lqz/t_ovl.cpp.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+namespace ovl {
+
+static const char* const VERSION = "1.0.0";
+static const size_t MAX_K = 200, MAX_ROWS = 400;
+
+inline long long daysFromCivil(int y, int m, int d)   // days since 1970-01-01 (Howard Hinnant's algorithm)
+{
+    y -= m <= 2 ? 1 : 0;
+    const long long era = (y >= 0 ? y : y - 399) / 400;
+    const unsigned yoe = (unsigned)(y - era * 400);
+    const unsigned doy = (unsigned)((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1);
+    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + (long long)doe - 719468;
+}
+inline long long ctKey(int y, int mo, int d, long long sod) { return daysFromCivil(y, mo, d) * 86400LL + sod; }
+
+struct Hist {
+    std::vector<double> k;                 // strikes (MenthorQ's, before the contract offset)
+    std::vector<long long> t;              // CT time key of each row (ctKey)
+    std::vector<std::vector<double> > v;   // cumulative volume per strike, one row per grid
+    bool ok() const { return !k.empty() && !v.empty(); }
+    void clear() { k.clear(); t.clear(); v.clear(); }
+};
+
+inline bool splitNums(const std::string& s, std::vector<double>& out, size_t cap)
+{
+    out.clear(); size_t i = 0;
+    while (i <= s.size()) {
+        const size_t j = std::min(s.find(',', i), s.size());
+        const std::string tok = s.substr(i, j - i); if (tok.empty()) return false;
+        char* e = nullptr; const double x = std::strtod(tok.c_str(), &e);
+        if (!e || *e != 0 || !std::isfinite(x)) return false;
+        out.push_back(x); if (out.size() > cap) return false;
+        i = j + 1; if (j == s.size()) break;
+    }
+    return !out.empty();
+}
+
+// one file line into H; returns false for a malformed OVK / OVH row (the caller drops the volume columns), true otherwise
+inline bool parseLine(Hist& H, const std::string& ln)
+{
+    if (ln.compare(0, 4, "OVK|") == 0) { std::vector<double> k; if (!splitNums(ln.substr(4), k, MAX_K)) return false;
+        for (size_t i = 1; i < k.size(); ++i) if (!(k[i] > k[i - 1])) return false;
+        H.k.swap(k); H.t.clear(); H.v.clear(); return true; }
+    if (ln.compare(0, 4, "OVH|") != 0) return true;
+    const size_t a = ln.find('|', 4); if (a == std::string::npos) return false;
+    const size_t b = ln.find('|', a + 1); if (b == std::string::npos) return false;
+    const std::string sodS = ln.substr(4, a - 4), dateS = ln.substr(a + 1, b - a - 1);
+    char* e = nullptr; const long long sod = std::strtoll(sodS.c_str(), &e, 10);
+    if (!e || *e != 0 || a == 4 || sod < 0 || sod >= 86400) return false;
+    int y = 0, mo = 0, d = 0; if (std::sscanf(dateS.c_str(), "%d-%d-%d", &y, &mo, &d) != 3 || y < 2000 || mo < 1 || mo > 12 || d < 1 || d > 31) return false;
+    std::vector<double> v; if (!splitNums(ln.substr(b + 1), v, MAX_K)) return false;
+    if (H.k.empty() || v.size() != H.k.size()) return false;
+    for (double x : v) if (x < 0) return false;
+    const long long key = ctKey(y, mo, d, sod); if (!H.t.empty() && key <= H.t.back()) return false;
+    if (H.v.size() >= MAX_ROWS) { H.v.erase(H.v.begin()); H.t.erase(H.t.begin()); }
+    H.t.push_back(key); H.v.push_back(std::move(v)); return true;
+}
+
+struct Bar { double px = 0, val = 0, ratio = 0; bool top = false; };
+struct Col { std::vector<Bar> bars; bool ok = false; std::string why; };
+
+inline double medianPos(std::vector<double> x)
+{
+    x.erase(std::remove_if(x.begin(), x.end(), [](double q) { return !(q > 0); }), x.end());
+    if (x.empty()) return 0;
+    std::sort(x.begin(), x.end()); const size_t n = x.size();
+    return n % 2 ? x[n / 2] : 0.5 * (x[n / 2 - 1] + x[n / 2]);
+}
+inline Col make(const std::vector<double>& k, const std::vector<double>& val, double off)
+{
+    Col c; c.ok = true; const double med = medianPos(val); size_t top = val.size(); double best = 0;
+    for (size_t i = 0; i < val.size(); ++i) { Bar b; b.px = k[i] + off; b.val = val[i]; b.ratio = med > 0 ? val[i] / med : 0; c.bars.push_back(b);
+        if (val[i] > best) { best = val[i]; top = i; } }
+    if (top < c.bars.size()) c.bars[top].top = true;
+    return c;
+}
+// the TODAY column: the newest row
+inline Col today(const Hist& H, double off)
+{
+    if (!H.ok()) { Col c; c.why = "no options volume in the dealer file"; return c; }
+    return make(H.k, H.v.back(), off);
+}
+// the ADDED column: newest minus the last row at / before tExt (the Rly's extreme candle, CT key); no row that old = not shown
+inline Col added(const Hist& H, long long tExt, double off)
+{
+    Col c; if (!H.ok()) { c.why = "no options volume in the dealer file"; return c; }
+    if (tExt <= 0) { c.why = "no Rly"; return c; }
+    int r = -1; for (int i = (int)H.t.size() - 1; i >= 0; --i) if (H.t[(size_t)i] <= tExt) { r = i; break; }
+    if (r < 0) { c.why = "the Rly high is older than the volume history"; return c; }
+    const std::vector<double>& a = H.v[(size_t)r]; const std::vector<double>& z = H.v.back(); std::vector<double> d(z.size(), 0.0);
+    for (size_t i = 0; i < z.size(); ++i) d[i] = std::max(0.0, z[i] - a[i]);   // a reset (new session) never shows a negative bar
+    c = make(H.k, d, off); bool any = false; for (double x : d) if (x > 0) any = true;
+    if (!any) { for (Bar& b : c.bars) b.top = false; c.why = "no grid since the Rly high yet"; }
+    return c;
+}
+
+inline std::string amountText(double v)   // "17.8k" from 10,000 up, "4,486" below
+{
+    char b[32]; const long long n = (long long)std::llround(v);
+    if (n >= 10000) { std::snprintf(b, sizeof b, "%.1fk", (double)n / 1000.0); return b; }
+    if (n >= 1000) { std::snprintf(b, sizeof b, "%lld,%03lld", n / 1000, n % 1000); return b; }
+    std::snprintf(b, sizeof b, "%lld", n < 0 ? 0 : n); return b;
+}
+inline std::string ratioText(double r, bool q) { char b[24]; std::snprintf(b, sizeof b, "%.1fx%s", r, q ? "?" : ""); return b; }
+
+}  // namespace ovl
