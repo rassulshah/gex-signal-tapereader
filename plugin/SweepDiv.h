@@ -45,7 +45,8 @@
 #include "SweepCobLogic.h"      // (1.5.0) the Price Wave Rly (swc::rlyOf) for the pullback context
 
 namespace swd {
-static const char* const VERSION = "1.5.0";   // (1.5.0, Rassul 2026-12-03 19:31-19:37 CT "the exception is when both closes for both pivots are above the vwap", "if there is a bear rally and the market is pulling back look for red divergence , same if both pivot closes are below vwap and vice versa", "this should be green because mfi didnt make a lower low and both pivot closes are above vwap", "ok build") THE CONTEXT RULE replaces the reclaim-VWAP rule: green when BOTH pivot candles (the swept swing and the new low) close above the session VWAP OR the market is pulling back after a bullish Price Wave Rly; red = mirror. No gap: any higher MFI low (lower high) counts; the record file is SWD|2 (decisions under the old rules are dropped)
+static const char* const VERSION = "1.6.0";   // (1.6.0, Rassul 2026-12-04 12:01-12:04 CT) wave dots: the MFI extreme against each Price Wave Rly / Cob wave (waveDots)
+// was VERSION = "1.5.0";   // (1.5.0, Rassul 2026-12-03 19:31-19:37 CT "the exception is when both closes for both pivots are above the vwap", "if there is a bear rally and the market is pulling back look for red divergence , same if both pivot closes are below vwap and vice versa", "this should be green because mfi didnt make a lower low and both pivot closes are above vwap", "ok build") THE CONTEXT RULE replaces the reclaim-VWAP rule: green when BOTH pivot candles (the swept swing and the new low) close above the session VWAP OR the market is pulling back after a bullish Price Wave Rly; red = mirror. No gap: any higher MFI low (lower high) counts; the record file is SWD|2 (decisions under the old rules are dropped)
 // was VERSION = "1.4.0";   // (1.4.0, Rassul 2026-12-01 21:40-21:41 CT "its just that the green will only occur if the close is above the vwap and vice versa", "a") the ONLY VWAP rule: the reclaim candle closes above the session VWAP (green) / below it (red); the sweep candle no longer has to reach across the VWAP (1.2.0 rule off)
 // was VERSION "1.3.0";   // (1.3.0, Rassul 2026-12-01 21:35 CT "lets also require the reclaim to be above the vwap for exhaustion (green bullish) and vice versa") the reclaim candle must also CLOSE above the session VWAP (bullish) / below it (bearish); a close back across the swing on the wrong side of the VWAP is no reclaim - the window keeps looking
 // was VERSION "1.2.0";   // (1.2.0, Rassul 2026-12-01 21:18 CT "the green divergence will only show if the high of the sweep is above session vwap and vice versa") VWAP filter: a bullish sweep candle's HIGH above the session VWAP (a bearish one's LOW below it), the same session VWAP as lsSessionVWAP (SessionVWAPLogic.h: RTH in the day session, the overnight VWAP overnight, frozen RTH after the close)
@@ -230,6 +231,33 @@ inline int dvParse(const std::string& txt, const std::string& mkt, int spb, std:
     return head ? n : -1;
 }
 inline long long dvKey(const Div& d) { return d.tRec * 2 + (d.dir > 0 ? 1 : 0); }
+
+// ---- (1.6.0, Rassul 2026-12-04 12:01-12:04 CT "place a dot on the highest point of the mfi in the rly or cob wave", "for bearish, find the highest,
+// for bullsh, the lowest") WAVE DOTS: per Price Wave Rly / Cob wave (lsSweepCobZig's live view, shared as LRA_RLW_ "<ms>|<start t>,<extreme t>,<side>;..."),
+// the candle from the wave's start to its extreme where the oscillator is highest (a bearish wave) / lowest (a bullish wave). Repaints with the wave.
+struct WDot { int i = -1; int dir = 0; };
+static const long long RLW_FRESH_MS = 60000;
+// the shared text -> waves (start t, extreme t, side); false = missing / stale / garbled
+struct RlWave { long long ts = 0, te = 0; int dir = 0; };
+inline bool parseRlw(const std::string& s, long long nowMs, std::vector<RlWave>& out) {
+    out.clear(); if (s.empty() || s.size() > 8192) return false; const size_t bar = s.find('|'); if (bar == std::string::npos) return false;
+    long long ms = 0; if (!num(s.substr(0, bar), ms) || ms < 0 || (nowMs >= 0 && (nowMs < ms || nowMs - ms > RLW_FRESH_MS))) return false;
+    size_t p = bar + 1;
+    while (p < s.size()) { size_t e = s.find(';', p); if (e == std::string::npos) e = s.size();
+        const std::string it = s.substr(p, e - p); p = e + 1; if (it.empty()) continue;
+        const size_t c1 = it.find(','), c2 = c1 == std::string::npos ? c1 : it.find(',', c1 + 1); if (c2 == std::string::npos) return false;
+        RlWave w; long long d = 0; if (!num(it.substr(0, c1), w.ts) || !num(it.substr(c1 + 1, c2 - c1 - 1), w.te) || !num(it.substr(c2 + 1), d) || (d != 1 && d != -1) || w.te < w.ts) return false;
+        w.dir = (int)d; out.push_back(w); if (out.size() > 60) return false; }
+    return true;
+}
+inline std::vector<WDot> waveDots(const std::vector<Bar>& B, const std::vector<double>& I, const std::vector<RlWave>& W) {
+    std::vector<WDot> out; const int n = (int)B.size(); if (n < 2 || (int)I.size() != n) return out;
+    auto at = [&](long long t) { int lo = 0, hi = n - 1; while (lo < hi) { const int m = (lo + hi) / 2; if (B[(size_t)m].t < t) lo = m + 1; else hi = m; } return B[(size_t)lo].t == t ? lo : -1; };
+    for (const RlWave& w : W) { const int a = at(w.ts), b = at(w.te); if (a < 0 || b < a) continue;
+        int best = -1; for (int i = a; i <= b; ++i) { if (!fin(I[(size_t)i])) continue; if (best < 0 || (w.dir < 0 ? I[(size_t)i] > I[(size_t)best] : I[(size_t)i] < I[(size_t)best])) best = i; }
+        if (best >= 0) { WDot d; d.i = best; d.dir = w.dir; out.push_back(d); } }
+    return out;
+}
 
 // ---- layout: the line in the pane, one segment per candle pair, in that candle's colour ----
 struct Seg { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = C_BLUE; int width = 1; };

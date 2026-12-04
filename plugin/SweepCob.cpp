@@ -33,6 +33,7 @@
 #endif
 #include "SweepCobLogic.h"
 #include "SignalBoard.h"    // (1.5.0) sb::readAll L / Z / K (keep clear), sb::publish S (our labels as drawn)
+#include "ColumnBoard.h"    // (1.36.0) cb::Peers / layout: the price area's right edge (the Cob / RS boxes stay left of the Limit Profile columns)
 #include "BannerBoard.h"    // (1.9.0) bb::bbSet / bbGet: the Cob box lines (LRA_CBX_<MKT>) and the calendar's rectangle (LRA_ECR_)
 #include "CobBoxLogic.h"    // (1.9.0) the Cob box: every market's session relative strength + today's Cobs (tests_sweepcob/t_cbx.cpp)
 #include "HostSlot.h"
@@ -73,6 +74,7 @@ struct SWState {
     long long tuneMs = -100000; std::string tuneWhy = "not read yet"; bool tuneOn = false;   // (1.1.0) the nightly's tuned thresholds in force
     std::set<long long> recHave; bool recLoaded = false; size_t recW = 0; std::string recPath;   // (1.6.0) the Cob record (keys = t)
     long long cbxMs = -100000;   // (1.9.0) the last publish of this market's Cob box line
+    cb::Peers peers;   // (1.36.0) the other plugins' right-side columns on this chart
     std::string cbbKey, cbbVal; long long cbbMs = -100000;   // (1.32.0) the bottom Cob box's rectangle on the banner board (LRA_CBB_), re-set on change or every 20 s
     swc::Engine V; bool vOk = false; long long vMs = -100000; size_t vN = 0; double vH = 0, vL = 0, vC = 0;   // (1.3.0) the live view (swc::liveView), rebuilt in calc when the bars / the forming bar changed, at most every 250 ms
 };
@@ -277,6 +279,16 @@ void SWC_CLASS::cobBoxDraw(SWState& S, const RCT& pane, int lastX) {
     const std::vector<cbx::RsChip> rs = cbx::rsLine(lines, clock);
     const std::vector<cbx::CobChip> cobs = cbx::cobLine(lines, clock);
     const char* sy = getSymbol(); const char* cl = getChartLabel();
+    {   // (1.36.0, Rassul 2026-12-04 12:07 CT "the cob should go to the next line, it should not go beyond the price pane", "it should not go beyond the price
+        // line into the vol area") the right edge = the last bar or the price area's right edge (left of the Limit Profile's columns), whichever is nearer -
+        // a chart scrolled back puts the last bar off screen
+        RCT scale; scale.getScaleRect(); int axisR = pane.right; if (scale.left > pane.left && scale.left < pane.right && scale.right >= scale.left) axisR = scale.left - 2;
+        S.peers.step(sy ? sy : "", getSecondsPerBar(), cl ? cl : "", ms, 0u);
+        cb::In in; in.paneL = pane.left; in.paneT = pane.top; in.paneB = pane.bottom; in.axisR = axisR;
+        in.levels = S.peers.on[cb::LEVELS]; in.levelsW = S.peers.w[cb::LEVELS]; in.delta = S.peers.on[cb::DELTA]; in.deltaW = S.peers.w[cb::DELTA];
+        in.dealer = S.peers.on[cb::DEALER]; in.dealerW = S.peers.w[cb::DEALER]; in.big = S.peers.on[cb::BIG]; in.bigW = S.peers.w[cb::BIG];
+        const cb::Layout Lc = cb::layout(in); const int pr = (Lc.ok && Lc.margin > 0) ? Lc.priceRight : axisR;
+        if (pr > pane.left + 120) lastX = std::min(lastX, pr); }
     FONT fb; fb.id = HELVETICA; fb.size = 10; fb.style = BOLD; FONT fn = fb; fn.style = PLAIN;   // (1.32.0) 10 pt (was 9)
     const cbx::TextW tw = [this, &fb, &fn](const std::string& s, bool b) { setFont(b ? fb : fn); return (int)getTextWidth(s.c_str(), -1) + 1; };
     const int lineH = 15;
@@ -376,6 +388,12 @@ int SWC_CLASS::draw(void) {
                 long long br = 0; for (int q = w.e + 1; q < nr && q < (int)D.B.size(); ++q) if (w.dir > 0 ? D.B[(size_t)q].c < w.origin : D.B[(size_t)q].c > w.origin) { br = (long long)S->raw[(size_t)q]; break; }
                 rv += std::to_string((long long)S->raw[(size_t)w.e]) + (w.dir > 0 ? ",1," : ",-1,") + std::to_string(br) + ";"; ++cnt; }
             bb::bbSet(bb::key("LRA_RLC_", bsym, getSecondsPerBar(), bchart), rv); } catch (...) {}
+        // (1.36.0, Rassul 2026-12-04 12:01-12:04 CT "place a dot on the highest point of the mfi in the rly or cob wave", "for bearish find the highest,
+        // for bullish the lowest") our Rly / Cob waves for lsMFI: "<ms>|<start chart time>,<extreme chart time>,<side>;..." (the live view, newest 60)
+        try { std::string wv = std::to_string(bms) + "|"; int cnt = 0; const int nr = (int)S->raw.size();
+            for (size_t k = D.W.size(); k-- > 0 && cnt < 60;) { const swc::Wave& w = D.W[k]; if (!(w.rly || w.cob) || w.s < 0 || w.e < 0 || w.s >= nr || w.e >= nr) continue;
+                wv += std::to_string((long long)S->raw[(size_t)w.s]) + "," + std::to_string((long long)S->raw[(size_t)w.e]) + (w.dir > 0 ? ",1;" : ",-1;"); ++cnt; }
+            bb::bbSet(bb::key("LRA_RLW_", bsym, getSecondsPerBar(), bchart), wv); } catch (...) {}
         // (1.29.0, Rassul 2026-12-04 07:24 CT "you should also be looking for the dots right after a wave is a pb or a tst") our Rev candles for
         // lsRangeRead's thrust dot: "<ms>|<chart time of the R candle>,<side>;..." (the live view, newest 60)
         try { std::string rr = std::to_string(bms) + "|"; int cnt = 0; const int nr = (int)S->raw.size();
@@ -441,11 +459,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // on the price chart
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.35.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.36.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.35.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.36.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

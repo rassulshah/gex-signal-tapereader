@@ -23,10 +23,11 @@
 #define SWD_KIND swd::MFI
 #define SWD_NAME "MFI"
 #define SWD_CLASS LsMFI
-#define SWD_VERSION "1.6.0"   // (1.6.0, Rassul 2026-12-03 19:37 CT "ok build") SweepDiv 1.5.0: the context rule (both pivot closes vs the session VWAP, or the pullback after a Price Wave Rly), no gap
+#define SWD_VERSION "1.7.0"   // (1.7.0, Rassul 2026-12-04 12:01-12:04 CT "place a dot on the highest point of the mfi in the rly or cob wave", "for bearish, find the highest, for bullsh, the lowest", "go") SweepDiv 1.6.0 wave dots from lsSweepCobZig's waves (LRA_RLW_)
+// was SWD_VERSION "1.6.0"   // (1.6.0, Rassul 2026-12-03 19:37 CT "ok build") SweepDiv 1.5.0: the context rule (both pivot closes vs the session VWAP, or the pullback after a Price Wave Rly), no gap
 #define SWD_TITLE "LRA MFI v1.5.0 - live, repaints - Money Flow Index 5, simple smoothing 2, blue; green from the MFI low since a swing low to the reclaim close when a swept swing low (3-bar ZigZag, up to 3 back) is reclaimed by a green close within 3 candles with MFI holding 5+ above that low, the reclaim closing above the session VWAP; red the mirror (closing below it). No settings."
 static void swdStamp(cppExtension* p);
 #include "SweepDivHost.h"
 static void swdStamp(cppExtension* p) {   // gex-build reads the version from the next line
-    p->setVersion("1.6.0");
+    p->setVersion("1.7.0");
 }

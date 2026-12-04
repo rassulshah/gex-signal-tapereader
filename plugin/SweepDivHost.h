@@ -5,6 +5,7 @@
 // closed candles, recorded in lsFlexLevels\<NAME>\dv-<MKT>-<spb>.txt and redrawn from the record (never repainted); the forming candle's
 // value is drawn live. No settings (NO_UI), no hovers, no text on the chart.
 #include "SweepDiv.h"
+#include "BannerBoard.h"   // (1.7.0 MFI) bb::bbGet - lsSweepCobZig's Rly / Cob waves (LRA_RLW_)
 #include "MarketKey.h"
 #include "HostSlot.h"
 #ifndef LSPERF_PLUGIN
@@ -59,6 +60,7 @@ struct SWDState {
     // decisions (a reclaim on the forming candle) and its waiting sweep colour the line live; never recorded. Rebuilt when the forming candle
     // changed, at most twice a second.
     swd::Result RL; std::map<long long, swd::Div> liveRec; bool liveOk = false; long long liveMs = -100000; swd::Bar liveBar; int liveN = -1;
+    std::string rlwText; std::vector<swd::RlWave> rlw; bool rlwOk = false; long long rlwMs = -1; int dots = 0;   // (1.7.0 MFI) the shared Rly / Cob waves (parsed only when the text changed) and the dots drawn
 };
 
 class SWD_CLASS : public cppExtension {
@@ -201,6 +203,20 @@ int SWD_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             setPen((COLOR)s.col, (short)s.width, P_SOLID);
             PNT q0; q0.set(0, 0.0f); q0.h = swdC(x0); q0.v = swdC(y0); q0.setDrawPosition();
             PNT q1; q1.set(0, 0.0f); q1.h = swdC(x1); q1.v = swdC(y1); q1.drawLineTo();
+        }
+        if (SWD_KIND == swd::MFI) {   // (1.7.0, Rassul 2026-12-04 12:01-12:04 CT) a dot on the MFI extreme against each Price Wave Rly / Cob wave: bearish = the highest, bullish = the lowest
+            S->dots = 0; std::string txt; const char* sy = getSymbol(); const char* cl = getChartLabel();
+            if (sy && cl && bb::bbGet(bb::key("LRA_RLW_", sy, getSecondsPerBar(), cl), txt)) {
+                if (txt != S->rlwText) { S->rlwText = txt; std::vector<swd::RlWave> w; S->rlwOk = swd::parseRlw(txt, -1, w); S->rlw.swap(w);   // parsed only when the text changed
+                    long long ms = -1; const size_t b0 = txt.find('|'); if (!S->rlwOk || b0 == std::string::npos || !swd::num(txt.substr(0, b0), ms)) { ms = -1; S->rlw.clear(); } S->rlwMs = ms; }
+                const long long now = swdMs(); if (S->rlwMs < 0 || now < S->rlwMs || now - S->rlwMs > swd::RLW_FRESH_MS) S->rlw.clear();   // the Price Wave left the chart: no dots
+            } else { S->rlwText.clear(); S->rlw.clear(); S->rlwMs = -1; }
+            if (!S->rlw.empty()) {
+                const std::vector<swd::WDot> D = swd::waveDots(B, I, S->rlw);
+                for (const swd::WDot& d : D) { if (d.i < first || d.i > last) continue;
+                    const int x = (int)std::lround(v.X(d.i)), y = v.t + (int)std::lround((100.0 - I[(size_t)d.i]) / 100.0 * (double)(v.b - v.t)); if (x < L || x > R || y < T || y > Bt) continue;
+                    const COLOR c = (COLOR)(d.dir > 0 ? swd::C_GREEN : swd::C_RED);
+                    setPen(c, 1, P_SOLID); CBRUSH bb2(c, PAT_SOLID); bb2.set(); RCT o; o.set(swdC(x - 4), swdC(y - 4), swdC(x + 5), swdC(y + 5)); o.drawOval(DRAW_OPAQUE); ++S->dots; } }
         }
     } catch (...) {}
     return RTX_OK;
