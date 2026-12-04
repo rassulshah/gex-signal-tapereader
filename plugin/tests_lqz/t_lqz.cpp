@@ -165,16 +165,15 @@ int main() {
         lqz::Engine E; E.setParams(g4("GC")); lqz::Ctx c; c.dir = 1; c.org = 900; c.ext = 1000; c.id = 7; c.active = true; c.pext = 960; c.pconf = false; E.setContext(c);
         long long t = 30 * M; C(E.needsBook(), "V14: the pullback starts - the spots need the book");
         E.step(t, bk(t, 10 * M), fa2, ca2); auto z = E.shown(); long long s0 = E.scans;
-        int ns = 0; for (auto& q : z) if (q.kind == lqz::ENT) { ++ns; if (q.slot == 1) C(q.lo == 950 && q.hi == 950 && q.line1() == "Lm1 4.0x" && q.line2() == "10m", "V14: S1 = the biggest price 38-62% back, one price, S1 4.0x / 10m");
-            if (q.slot == 2) C(q.lo == 910 && q.line1() == "Lm2 7.0x", "V14: S2 = the biggest price 62% back to the origin"); }
-        C(ns == 2, "V14: two spots"); C(z.size() == 2, "V14: no EXIT before the pullback is confirmed");
+        int ns = 0; for (auto& q : z) if (q.kind == lqz::ENT) { ++ns; C(q.slot == 1 && q.lo == 910 && q.hi == 910 && q.ratio > 6.99 && q.ratio < 7.01 && q.line2() == "10m", "V15: ONE spot = the biggest price 38.2% back to the origin (910, 7.0x; the 950 4.0x is smaller)"); }
+        C(ns == 1, "V15: one spot"); C(z.size() == 1, "V14: no EXIT before the pullback is confirmed");
         C(!E.needsBook(), "V14: same candle, nothing to read - the book is not copied");
         E.step(t + 6000, bk(t + 6000, 10 * M), fa2, ca2); C(E.scans == s0, "V14: no walk of the book again on the same candle");
         E.onBarClose(t + 9000, 965); C(!E.needsBook(), "V14b: spots shown = frozen, no read on the next candle");
         E.step(t + 12000, bk(t + 12000, 10 * M), fa2, ca2); C(E.scans == s0, "V14b: no walk of the book while the spots are frozen");
         {   lqz::Engine K; K.setParams(g4("GC")); lqz::Ctx k = c; k.id = 9; K.setContext(k); lqz::Book W = bk(t, 10 * M); for (auto& o : W.orders) if (o.side == 0) o.sz = 10;
-            K.step(t, W, fa2, ca2); C(K.shown().empty(), "V14b: no price 2x+ = no spot drawn"); K.onBarClose(t + 1000, 965); C(K.needsBook(), "V14b: none shown yet - read again on the next candle");
-            K.step(t + 6000, bk(t + 6000, 10 * M), fa2, ca2); C(K.shown().size() == 2, "V14b: the spots appear when the orders do"); }
+            K.step(t, W, fa2, ca2); C(K.shown().size() == 1 && K.shown()[0].ratio > 0.99 && K.shown()[0].ratio < 1.01, "V15: no minimum - a flat book still shows its biggest level (1.0x)");
+            K.onBarClose(t + 1000, 965); C(!K.needsBook(), "V15: shown = frozen, no read on the next candle"); }
         c.pconf = true; E.setContext(c); C(E.needsBook(), "V14: the pullback confirmed - the EXIT read is due");
         E.step(t + 18000, bk(t + 18000, 10 * M), fa2, ca2); z = E.shown(); const lqz::Zone* ex = nullptr; for (auto& q : z) if (q.kind == lqz::EXIT) ex = &q;
         C(ex && ex->lo == 975 && ex->hi == 975 && ex->side == 1 && ex->line1() == "EXIT 2.5x" && ex->line2() == "10m", "V14: EXIT = the NEAREST 2x price above the pullback low (975 2.5x, not the bigger 990)");
@@ -182,8 +181,8 @@ int main() {
         lqz::Book B2 = bk(t + 24000, 10 * M); for (auto& o : B2.orders) if (o.px == 975) o.sz = 10;
         E.step(t + 24000, B2, fa2, ca2); z = E.shown(); ex = nullptr; for (auto& q : z) if (q.kind == lqz::EXIT) ex = &q; C(ex && ex->lo == 975, "V14: the EXIT is frozen once read");
         c.active = false; E.setContext(c); E.step(t + 30000, bk(t + 30000, 10 * M), fa2, ca2); z = E.shown(); ex = nullptr; int ne = 0;
-        for (auto& q : z) { if (q.kind == lqz::EXIT) ex = &q; else ++ne; } C(ex && ne == 2, "V14c: the pullback ended: Lm1 / Lm2 stay with the EXIT");
-        E.onBarClose(t + 40000, 976); z = E.shown(); C(z.size() == 2 && z[0].kind == lqz::ENT, "V14: a 3-min close above the EXIT: the EXIT is gone (reached), Lm1 / Lm2 stay");
+        for (auto& q : z) { if (q.kind == lqz::EXIT) ex = &q; else ++ne; } C(ex && ne == 1, "V14c: the pullback ended: the spot stays with the EXIT");
+        E.onBarClose(t + 40000, 976); z = E.shown(); C(z.size() == 1 && z[0].kind == lqz::ENT, "V14: a 3-min close above the EXIT: the EXIT is gone (reached), the spot stays");
         E.onBarClose(t + 50000, 899); C(E.shown().empty(), "V14c: a close back below the Rly's origin: Lm1 / Lm2 gone");
         // a close back below the origin ends it; an opposite Rly ends it
         lqz::Engine F; F.setParams(g4("GC")); lqz::Ctx c2 = c; c2.pconf = true; c2.active = false; F.setContext(c2); F.step(t, bk(t, 10 * M), fa2, ca2);

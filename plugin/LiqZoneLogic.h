@@ -65,7 +65,8 @@ namespace lqz {
 // read ONCE when the pullback is confirmed (lsSweepCobZig 1.25.0 LRA_PBA_ fields 7-8) and frozen (26% turned vs 8% chance; GC 37/9, NG 35/12,
 // CL 26/8, HG 26/8, ES 10/7 = "?"); EXIT rule 5 = the retest of the Rly's extreme (6E: 27% vs 17%). An EXIT goes on a 3-min close beyond it, a
 // close back beyond the origin, an opposite Rly, or the next confirmed pullback's EXIT.
-static const char* const VERSION = "1.4.0";   // V14 above
+static const char* const VERSION = "1.5.0";   // V15 (Rassul 2026-12-04 06:41-07:00 CT): ONE entry spot = the biggest resting level from the 38.2% retracement to the Rly origin; EXIT E1 / E2 kept (2 biggest, Rly extreme .. 200%); no minimum on either (was 5 nodes, 2.0x); the badge is price over ratio (lsLimitProfile 2.81.0 draws it)
+// was VERSION = "1.4.0";   // V14 above
 // was VERSION = "1.3.0";   // V13 above
 // was VERSION = "1.2.0";   // V12 above
 // was VERSION = "1.1.0";   // 1.1.0 (2026-12-02 18:13-18:36 CT "look for at least 2 entry spots, 1 that is at least 38% retracement and another one all the way down to around the origin, both may be around the breakout(s), and one more that could potentially be around vwap"; "the pullbacks have a tendency to retrace 38% or more and test at least a breakout bar, if not go even deeper"; "ok build"): ENT searched in 3 slots - 1 = 38.2-61.8% back, 2 = 61.8% back to the origin (bands at a broken pivot first), 3 = VWAP +-0.25 ATR when it lies inside the pullback; the best zone per slot (at most 3); nothing drawn for a slot without liquidity
@@ -318,9 +319,9 @@ private:
                 std::vector<Zone> two;   // V14d rule 6: E1 / E2
                 if (P.exitRule == 6) { const long long far = ctx.org + ctx.dir * 2 * span, lo = ctx.dir > 0 ? ctx.ext + 1 : far, hi = ctx.dir > 0 ? far : ctx.ext - 1;
                     std::vector<Node> v = nodes(now, B, s, std::min(lo, hi), std::max(lo, hi));
-                    if (v.size() >= 5) { const double med = medianOf(v);
+                    if (!v.empty()) { const double med = medianOf(v);   // V15 (Rassul 2026-12-04 06:59 CT "no [minimum] since they are the biggest nodes anyway"): no minimum (was 5 nodes, spotMinX)
                         std::stable_sort(v.begin(), v.end(), [](const Node& a, const Node& b) { return a.lots > b.lots; });
-                        for (size_t q = 0; q < v.size() && two.size() < 2; ++q) { const Node& n = v[q]; if (med <= 0 || (double)n.lots < P.spotMinX * med - 1e-9) break;
+                        for (size_t q = 0; q < v.size() && two.size() < 2; ++q) { const Node& n = v[q]; if (med <= 0) break;
                             Zone e; e.lo = e.hi = n.px; e.ratio = (double)n.lots / med; e.lots = n.lots; e.ageMs = (long long)(n.ageSum / (double)n.lots); two.push_back(e); }
                         std::stable_sort(two.begin(), two.end(), [&](const Zone& a, const Zone& b) { return (a.lo - ctx.ext) * ctx.dir < (b.lo - ctx.ext) * ctx.dir; });   // E1 = the nearer
                         for (size_t q = 0; q < two.size(); ++q) two[q].slot = (int)q + 1; }
@@ -342,14 +343,14 @@ private:
             entCtx = ctx.id; entBar = barN;
             const int s = ctx.dir > 0 ? 0 : 1; const double sp = (double)span;
             auto at = [&](double f) { return ctx.ext - ctx.dir * (long long)std::llround(f * sp); };
-            const long long a1 = at(0.382), b2 = at(1.15);
+            const long long a1 = at(0.382), b2 = at(1.0);   // V15 (Rassul 2026-12-04 06:41-06:51 CT "the 1 biggest liquidity level at or below 38% to 0%", "between a 38 to 100% retracement"): ONE spot, 38.2% .. the origin (was Lm1 38.2-61.8% + Lm2 61.8-115%)
             const std::vector<Node> v = nodes(now, B, s, std::min(a1, b2), std::max(a1, b2));
             std::vector<Zone> cand;
-            if (v.size() >= 5) { const double med = medianOf(v);
-                for (int slot = 1; slot <= 2; ++slot) { const Node* best = nullptr;
+            if (!v.empty()) { const double med = medianOf(v);   // V15: no minimum (was 5 nodes and spotMinX x the median)
+                for (int slot = 1; slot <= 1; ++slot) { const Node* best = nullptr;
                     for (const Node& n : v) { const double r = (double)(ctx.ext - n.px) * ctx.dir / sp;
-                        if (slot == 1 ? (r >= 0.382 - 1e-9 && r <= 0.618 + 1e-9) : (r > 0.618 + 1e-9 && r <= 1.15 + 1e-9)) if (!best || n.lots > best->lots) best = &n; }
-                    if (best && med > 0 && (double)best->lots >= P.spotMinX * med - 1e-9) { Zone z; z.kind = ENT; z.side = s; z.slot = slot; z.lo = z.hi = best->px; z.ratio = (double)best->lots / med;
+                        if (r >= 0.382 - 1e-9 && r <= 1.0 + 1e-9) if (!best || n.lots > best->lots) best = &n; }
+                    if (best && med > 0) { Zone z; z.kind = ENT; z.side = s; z.slot = slot; z.lo = z.hi = best->px; z.ratio = (double)best->lots / med;
                         z.lots = best->lots; z.ageMs = (long long)(best->ageSum / (double)best->lots); z.test = P.entTest; z.dir = ctx.dir; z.fail = ctx.org; cand.push_back(z); } } }
             std::vector<Zone> out;   // keep a spot that did not move (no new 'A' line); record the changes
             for (const Zone& z : ent) { bool keep = false; for (const Zone& q : cand) if (q.slot == z.slot && q.lo == z.lo) keep = true; if (!keep) ev.push_back(Event{ now, 'X', z }); }

@@ -20,7 +20,8 @@
 #include <algorithm>
 
 namespace gxc {
-static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-03 11:06-11:50 CT, Rassul "lets use abs gex", "you dont need to use decimals", "lets make showing the profile not the default so the default will be like the lm badge with a ratio", "go"): sizes and the GE / GT picks use MenthorQ's ABSOLUTE GEX per strike (Strike.abs, NODEX rows; |net| when absent), the net sign still gives the colour; amounts as whole numbers ("62M")
+static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-04 06:41-07:00 CT, Rassul "the 1 biggest liquidity level at or below 38% to 0%, i want the same for the gamma", "the badge should just have the price on one line and the ratio on the next line", "same with the exits", "lets use 2 biggest in case i want to use 2 targets to scale out", "no [minimum] since they are the biggest nodes anyway, and this will ensure you display them everytime there is a rally"): ONE entry (the biggest node 38.2% .. 100% back), 2 exits, no minimum; the same engine serves the Vol column (setFallback: the prior session when the current one has too few nodes in a range)
+// was VERSION = "1.1.0";   // 1.1.0 (2026-12-03 11:06-11:50 CT, Rassul "lets use abs gex", "you dont need to use decimals", "lets make showing the profile not the default so the default will be like the lm badge with a ratio", "go"): sizes and the GE / GT picks use MenthorQ's ABSOLUTE GEX per strike (Strike.abs, NODEX rows; |net| when absent), the net sign still gives the colour; amounts as whole numbers ("62M")
 struct Strike { double px = 0, gex = 0, abs = 0;   // gex = net GEX (the colour), abs = absolute GEX (the size); abs 0 = unknown -> |net|
     double size() const { return abs > 0 ? abs : std::fabs(gex); } };
 struct Ctx { int dir = 0; double org = 0, ext = 0, pext = 0; bool pconf = false, active = false; long long id = 0; };
@@ -32,6 +33,9 @@ struct Mark { int kind = GE, slot = 1; double px = 0, gex = 0, size = 0, ratio =
 inline double medianAbs(const std::vector<Strike>& v) {
     std::vector<double> a; for (const Strike& s : v) a.push_back(s.size()); if (a.empty()) return 0; std::sort(a.begin(), a.end());
     return a.size() % 2 ? a[a.size() / 2] : 0.5 * (a[a.size() / 2 - 1] + a[a.size() / 2]); }
+inline std::string priceText(double px, double tick) {   // 1.2.0: the badge's line 1 (as many decimals as the tick needs)
+    int d = 0; if (tick > 0) { double t = tick; while (d < 6 && std::fabs(t - std::round(t)) > 1e-9) { t *= 10; ++d; } }
+    char b[32]; std::snprintf(b, sizeof b, "%.*f", d, px); return b; }
 inline std::string amountText(double g) { char b[16]; const double a = std::fabs(g);
     if (a >= 1e9) std::snprintf(b, sizeof b, "%.1fB", a / 1e9); else if (a >= 1e6) std::snprintf(b, sizeof b, "%.0fM", a / 1e6);
     else if (a >= 1e3) std::snprintf(b, sizeof b, "%.0fK", a / 1e3); else std::snprintf(b, sizeof b, "%.0f", a);
@@ -39,8 +43,10 @@ inline std::string amountText(double g) { char b[16]; const double a = std::fabs
 
 class Engine {
 public:
-    double minX = 2.0; int minStrikes = 3;
+    double minX = 0.0; int minStrikes = 1;   // 1.2.0: no minimum (was 2.0x / 3 strikes) - the biggest nodes always show on a Rly
+    int fbMin = 3;                            // 1.2.0: fewer nodes than this in a range -> read the fallback set (Vol: this session + the prior one)
     void setStrikes(const std::vector<Strike>& s) { S = s; std::sort(S.begin(), S.end(), [](const Strike& a, const Strike& b) { return a.px < b.px; }); }
+    void setFallback(const std::vector<Strike>& s) { F = s; std::sort(F.begin(), F.end(), [](const Strike& a, const Strike& b) { return a.px < b.px; }); }
     const std::vector<Strike>& strikes() const { return S; }
     // the Rly context (same as the Liq strip's, prices in points); a new id or direction drops the old marks
     void setContext(const Ctx& c) {
@@ -60,22 +66,21 @@ public:
     const Mark* markAt(double px, double tol) const { for (const Mark& m : ge) if (std::fabs(m.px - px) <= tol) return &m; for (const Mark& m : gt) if (std::fabs(m.px - px) <= tol) return &m; return nullptr; }
     long long reads = 0;
 private:
-    std::vector<Strike> S; Ctx ctx; std::vector<Mark> ge, gt; bool geFound = false; long long geBar = -1, bars = 0, gtId = -1;
+    std::vector<Strike> S, F; Ctx ctx; std::vector<Mark> ge, gt; bool geFound = false; long long geBar = -1, bars = 0, gtId = -1;
     bool geDue() const { return ctx.active && ctx.dir != 0 && !geFound && geBar != bars; }
     bool gtDue() const { return ctx.dir != 0 && ctx.pconf && ctx.id != gtId; }
-    std::vector<Strike> within(double lo, double hi) const { std::vector<Strike> v; for (const Strike& s : S) if (s.px >= lo - 1e-9 && s.px <= hi + 1e-9 && s.size() > 0) v.push_back(s); return v; }
+    static std::vector<Strike> pick(const std::vector<Strike>& X, double lo, double hi) { std::vector<Strike> v; for (const Strike& s : X) if (s.px >= lo - 1e-9 && s.px <= hi + 1e-9 && s.size() > 0) v.push_back(s); return v; }
+    std::vector<Strike> within(double lo, double hi) const { std::vector<Strike> v = pick(S, lo, hi); if ((int)v.size() < fbMin && !F.empty()) { std::vector<Strike> w = pick(F, lo, hi); if (w.size() > v.size()) v.swap(w); } return v; }
+    // 1.2.0: ONE entry = the biggest node from the 38.2% retracement to the Rly's origin (100%), ratio vs the median node there
     void readGE(double span) { ++reads; ge.clear();
         auto at = [&](double f) { return ctx.ext - ctx.dir * f * span; };
-        const double a = at(0.382), b = at(0.618), c = at(1.15);
+        const double a = at(0.382), c = at(1.0);
         const std::vector<Strike> all = within(std::min(a, c), std::max(a, c));
         if ((int)all.size() < minStrikes) return;
         const double med = medianAbs(all); if (med <= 0) return;
-        for (int slot = 1; slot <= 2; ++slot) { const Strike* best = nullptr;
-            for (const Strike& s : all) { const double r = (ctx.ext - s.px) * ctx.dir / span;
-                const bool in = slot == 1 ? (r >= 0.382 - 1e-9 && r <= 0.618 + 1e-9) : (r > 0.618 + 1e-9 && r <= 1.15 + 1e-9);
-                if (in && (!best || s.size() > best->size())) best = &s; }
-            (void)b;
-            if (best && best->size() >= minX * med - 1e-9) { Mark m; m.kind = GE; m.slot = slot; m.px = best->px; m.gex = best->gex; m.size = best->size(); m.ratio = best->size() / med; m.dir = ctx.dir; m.fail = ctx.org; ge.push_back(m); } } }
+        const Strike* best = nullptr;
+        for (const Strike& s : all) if (!best || s.size() > best->size()) best = &s;
+        if (best && best->size() >= minX * med - 1e-9) { Mark m; m.kind = GE; m.slot = 1; m.px = best->px; m.gex = best->gex; m.size = best->size(); m.ratio = best->size() / med; m.dir = ctx.dir; m.fail = ctx.org; ge.push_back(m); } }
     void readGT(double span) { ++reads; gt.clear();
         const double far = ctx.org + ctx.dir * 2.0 * span;
         std::vector<Strike> v; for (const Strike& s : within(std::min(ctx.ext, far), std::max(ctx.ext, far))) if ((s.px - ctx.ext) * ctx.dir > 1e-9) v.push_back(s);
