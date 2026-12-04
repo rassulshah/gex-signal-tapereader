@@ -61,5 +61,10 @@ int main() {
         gxc::Engine W; W.setExitStrikes({ { 81.40, 1, 5000 } }, {}); W.setContext(d); C(W.due(), "no rows yet: due"); W.update(); C(W.due() == false && W.marks().size() == 1 && W.marks()[0].kind == gxc::GT, "no Rly rows yet: the exit shows, the entry tried once this candle"); W.onBarClose(81.9); C(W.due(), "tried again next candle");
         W.clearNodes(); C(W.strikes().empty(), "node lists released");
     }
+    {   // 1.3.1 (2026-12-04 12:17 CT GC): IRT restarted after the pullback ended - the Rly still in play is read once
+        gxc::Engine R; R.setStrikes(S); gxc::Ctx r; r.dir = 1; r.org = 7335.75; r.ext = 7367.75; r.pext = 7355; r.active = false; r.pconf = true; r.id = 11; R.setContext(r);
+        C(R.due(), "restart after the pullback: read due"); R.update(); auto rm = R.marks(); C(rm.size() == 3 && rm[0].px == 7350, "restart: GE + 2 GT shown"); C(!R.due(), "restart: read once");
+        gxc::Engine Z; gxc::Ctx z; Z.setContext(z); C(!Z.due(), "no Rly: nothing due");
+    }
     std::printf("t_gxc: %d passed, %d failed\n", passes, fails); return fails ? 1 : 0;
 }
