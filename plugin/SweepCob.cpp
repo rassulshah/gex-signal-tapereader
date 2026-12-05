@@ -144,6 +144,7 @@ bool SWC_CLASS::identify(SWState& S) {
     if (!S.keyed || mkt != S.mkt || sym != S.sym || spb != S.spb || tk != S.tickKey) {
         S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true;
         S.known = S.E.setMarket(mkt, tick, spb); S.raw.clear(); S.off = 0; S.haveForm = false; S.lastStatus.clear(); S.vOk = false; S.recW = 0; S.recLoaded = false;
+        S.fp.clear(); S.ofAt.clear(); S.ofN = 0; S.ofMs = -100000; S.book = pof::Book(); S.bookSize = -1; S.bookMs = -100000;   // (1.48.0 review) another market / bar size: no letters carried over (bar times overlap)
     }
     return true;
 }
@@ -486,9 +487,22 @@ int SWC_CLASS::draw(void) {
         // (1.12.0, Rassul 2026-12-02 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp") our Pb / Lvp pivots for lsCobSignal's Rev:
         // "<ms>|<pivot bar END>,<side>;..." (the live view, newest 80), every draw
         try { std::string pv = std::to_string(bms) + "|"; int cnt = 0;
-            for (size_t k = D.W.size(); k-- > 0 && cnt < 80;) { const swc::Wave& w = D.W[k]; if (!(w.pb || w.lvp || w.tst) || w.e < 0 || w.e >= (int)D.B.size()) continue;   // (1.27.0) + Tst pivots
+            for (size_t k = D.W.size(); k-- > 0 && cnt < 80;) { const swc::Wave& w = D.W[k]; if (!(w.pb || w.lvp || w.tst || w.bkt || w.toi) || w.e < 0 || w.e >= (int)D.B.size()) continue;   // (1.27.0) + Tst pivots   // (1.48.0, Rassul 11:25 CT "make sure the blue dot is applicable for all types of pullbacks") + Tbo / Toi
                 pv += std::to_string(D.B[(size_t)w.e].t) + (w.dir > 0 ? ",1;" : ",-1;"); ++cnt; }
             bb::bbSet(bb::key("LRA_PBL_", bsym, getSecondsPerBar(), bchart), pv); } catch (...) {}
+        // (1.48.0, Rassul 2026-12-05 11:02 CT "update the read info box of the stop run indicator to describe the tags on the pullbacks with their
+        // detail") the newest 4 badges with order-flow letters for lsRevRead: "<ms>|<type>:<pivot chart time>:<turn side>:<bar before letters>:<turn / origin letters>;..."
+        // (letters without commas; a Rly / Cob has its origin letters in the last field, S first)
+        try { std::string pf = std::to_string(bms) + "|"; int cnt = 0; const int nr = (int)S->raw.size();
+            for (size_t k = D.W.size(); k-- > 0 && cnt < 4;) { const swc::Wave& w = D.W[k]; if (w.e < 0 || w.e >= nr) continue;
+                const char* ty = w.pb ? "Pb" : w.tst ? "Tst" : w.bkt ? "Tbo" : w.toi ? "Toi" : w.cob ? "Cob" : w.rly ? "Rly" : nullptr; if (!ty) continue;
+                const bool pull = w.pb || w.tst || w.bkt || w.toi; std::string a, b;
+                if (pull) { const std::string ln = swc::pullOf(D, v, k); const size_t dot = ln.find('\xB7'); if (dot != std::string::npos) { a = ln.substr(0, dot); b = ln.substr(dot + 1); } }
+                else b = swc::originOf(D, v, k);
+                auto nc = [](std::string t) { t.erase(std::remove(t.begin(), t.end(), ','), t.end()); return t; };
+                const int side = pull ? -w.dir : w.dir;
+                pf += std::string(ty) + ":" + std::to_string((long long)S->raw[(size_t)(pull ? w.e : w.s)]) + ":" + (side > 0 ? "1" : "-1") + ":" + nc(a) + ":" + nc(b) + ";"; ++cnt; }
+            bb::bbSet(bb::key("LRA_POF_", bsym, getSecondsPerBar(), bchart), pf); } catch (...) {}
         // (1.15.0, Rassul 2026-12-02 14:15 CT "the blue dot only shows after bullish rallies or cob's and vice versa") our Rly / Cob list for lsRangeRead's
         // thrust dot: "<ms>|<pivot chart time>,<side>,<chart time of the first close through its origin, 0 = none>;..." (the live view, newest 60)
         try { std::string rv = std::to_string(bms) + "|"; int cnt = 0; const int nr = (int)S->raw.size();

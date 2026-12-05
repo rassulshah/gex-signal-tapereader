@@ -115,7 +115,8 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.73.0"   // (0.73.0, Rassul 2026-12-04 09:14 CT "make the signals section with a gray background. in the stop run line put the level name first like PhrL Moderate stop run"): the Signals strip on a gray band; StopRunRead 1.1.3 (the level first)
+#define RVS_VERSION "0.74.0"   // (0.74.0, Rassul 2026-12-05 11:02 CT "update the read info box of the stop run indicator to describe the tags on the pullbacks with their detail", "ok.. to all including prior"): the info box adds the newest Price Wave pullback badge (Pb / Tst / Tbo / Toi) and Rly / Cob with their order-flow letters in words (banner LRA_POF_ from lsSweepCobZig 1.48.0, PofWords.h); the top-left note ("no order feed" / "waiting for orders") goes under the Stop run rows (it was drawn over them)
+// was "0.73.0"   // (0.73.0, Rassul 2026-12-04 09:14 CT "make the signals section with a gray background. in the stop run line put the level name first like PhrL Moderate stop run"): the Signals strip on a gray band; StopRunRead 1.1.3 (the level first)
 // was #define RVS_VERSION "0.72.4"   // (0.72.4, Rassul 2026-12-04 07:16 CT "do it"): ThrustDot 1.2.0 - the candle right after the leg's extreme gets the thrust dot too (the ZigZag confirms the pivot candles later)
 // was #define RVS_VERSION "0.72.3"   // (0.72.3, Rassul 2026-12-03 19:18 CT "remove the line": the gray hit-back rule line is no longer drawn in the stop run pane)
 // was #define RVS_VERSION "0.72.2"   // (0.72.2, Rassul 2026-12-03 19:15 CT) StopRunRead 1.1.2: the Absorbed line opens with its size word (Light .. Huge); the Hit back text on that line is cut to the room left instead of not drawn
@@ -209,7 +210,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.73.0");
+    p->setVersion("0.74.0");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
@@ -354,6 +355,8 @@ struct PocStore {
 #include "SessionVWAPLogic.h"   // (0.64.0) the session VWAP for the E rule (SeqMarks 1.8.0)
 #include "SeqMarks.h"
 #include "StopRunRead.h"     // (0.70.0) the stop-run pane: spike / hit back / read (SDK-free, tests_srr)          // (0.54.0) the stop-run sequence letters on the bars (SDK-free, tests_sqm)
+#include "PofWords.h"           // (0.74.0) Price Wave badge letters in words (SDK-free, tests_revread/t_pfw)
+#include "BannerBoard.h"        // (0.74.0) bb::bbGet: LRA_POF_
 #include "HitBack.h"           // (0.48.0) the Hit back half: net big orders vs normal (SDK-free, tests_hitback)
 namespace rvs {
 struct PaneLogic {   // the MboPane contract (the base's own bars / records are not drawn by this pane)
@@ -397,7 +400,7 @@ public:
         srr::Par srp; long long srpMs = -100000, srpSig = -2; std::string srpWhy = "not read yet", srpMkt;   // (0.71.0) the stop-run pane's values in force (LRA-StopRun-<MKT>.csv)
         hbk::Par tune; bool tuneOn = false; long long tuneMs = -100000, tuneSig = -2; std::string tuneWhy = "not read yet"; std::string tuneMkt;   // (0.49.1) the thresholds in force: the compiled values, or the nightly's (LRA-RevReadTune-<MKT>.csv)
         hbk::Store hb; bool hbLoaded = false; std::string hbPath; long long hbBad = 0, hbAdded = 0, hbFails = 0, hbDrawn = 0; size_t hbLines = 0;   // (0.48.0) the Hit back lots per candle (file + this run)
-        long long drawn = 0, spikes = 0; std::string lastRead; std::string pressRead;   // (0.45.0) the top rows' text as last drawn (the status file)
+        long long drawn = 0, spikes = 0; std::string lastRead; std::string pressRead; int rowsEnd = 0;   // (0.74.0) rowsEnd = the y under the Stop run rows drawn this pass (0 = none)   // (0.45.0) the top rows' text as last drawn (the status file)
         long long wySig = -1; wyr::Out wy; int wyBars = 0;
         std::map<long long, std::pair<int, int> > bsv; bool bsvDirty = false; long long bsvMs = -1; std::string bsvKey;   // (0.31.0) the buy / sell verdict + trapped side of each closed candle, for the Volume read's overall call (RevRead\\bsv-<MKT>-<spb>.txt)
         wyr::Out wyMore; std::map<long long, std::vector<wyr::SMk> > wyBC;   // (0.21.0) T / P / X of the session (WyRead 1.8.0 more(); drawn per showMore) and the B / C strip letters (the Bk / Cx candle marks)
@@ -1425,7 +1428,7 @@ public:
                             if (h3.size() < rd.line[2].size()) h3 += "...";
                             put(h3, x2 + w3, yy, colOf(rd.col[2]), limTop + 1); pr2 += " | " + l3 + rd.line[2]; yy += rowH2; break; }
                         yy += rowH2; }
-                    e.pressRead = pr2;
+                    e.pressRead = pr2; e.rowsEnd = yy;   // (0.74.0)
                     if (rd.ok) { tbBox.ok = true; tbBox.dir = rd.hc; tbBox.head = rd.head; tbBox.lines.clear();
                         for (const srr::Row& r : rd.rows) { tbx::Line L; L.lab = r.lab; L.text = r.text; L.col = r.col; tbBox.lines.push_back(L); } }
                 }
@@ -1551,8 +1554,9 @@ public:
         // block is not drawn on its own any more; it was taking the room and the table was dropped.
         const bool splitOn = flowOk && v1 >= (int)count - 1; std::string storySent;
         auto noNum = [](const std::string& t) { const size_t d = t.find(". "); return d != std::string::npos && d <= 3 ? t.substr(d + 2) : t; };
-        if (!e.note.empty()) { setFont(fp); put(e.note, x, y, rvh::C_GRAY, lim); read = e.note; }
-        else if (!e.eng) { const std::string fs = S.feed.stateText(off::steadyMs()); const std::string t = fs != "ready" && !fs.empty() ? "no order feed - " + fs : "waiting for orders"; setFont(fp); put(t, x, y, rvh::C_GRAY, lim); read = t; }
+        const int yN = std::max(y, e.rowsEnd); e.rowsEnd = 0;   // (0.74.0) under the Stop run rows, never on them
+        if (!e.note.empty()) { setFont(fp); put(e.note, x, yN, rvh::C_GRAY, lim); read = e.note; }
+        else if (!e.eng) { const std::string fs = S.feed.stateText(off::steadyMs()); const std::string t = fs != "ready" && !fs.empty() ? "no order feed - " + fs : "waiting for orders"; setFont(fp); put(t, x, yN, rvh::C_GRAY, lim); read = t; }
         else {
             // (0.6.0) the read: numbered behaviour steps for the candle under the mouse (default: the newest story), in the empty space right of
             // the last candle; when the candles fill the pane, one line next to the title
@@ -1660,6 +1664,13 @@ public:
                 setFont(fb); }
             if (RV_TURN_BOX) {   // (0.47.0, Rassul 23:11-23:25 CT) the info box: Stops / Trapped / the winning side / the losing side, nothing else
                 FONT f10 = fp; f10.size = 10; f10.style = PLAIN; FONT f10b = f10; f10b.style = BOLD; FONT f11b = f10b; f11b.size = 11;
+                try {   // (0.74.0) Price Wave's newest pullback badge and Rly / Cob, their order-flow letters in words
+                    const char* psy = getSymbol(); const char* pcl = getChartLabel(); std::string pv; std::vector<pfw::Item> PI;
+                    if (psy && pcl && bb::bbGet(bb::key("LRA_POF_", psy, getSecondsPerBar(), pcl), pv) && pfw::parse(pv, (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), PI) && !PI.empty()) {
+                        const std::vector<pfw::Line> PL = pfw::lines(PI, [this](long long t) { struct tm tt; std::memset(&tt, 0, sizeof tt); return getLocaltime((RTDATE)t, &tt) ? off::clock12(tt.tm_hour, tt.tm_min) : std::string(); });
+                        if (!PL.empty() && !tbBox.ok) { tbBox.ok = true; tbBox.dir = PL[0].col; tbBox.head = "Price Wave badges"; }
+                        for (const pfw::Line& l : PL) { tbx::Line L; L.lab = l.lab; L.text = l.text; L.col = l.col; tbBox.lines.push_back(L); } }
+                } catch (...) {}
                 if (tbBox.ok) {
                     setFont(f11b); put(tbBox.head, xT, y0, RV_SPIKE ? (tbBox.dir > 0 ? rvh::C_GREEN : tbBox.dir < 0 ? rvh::C_RED : rvh::C_GRAY) : rvh::C_WHITE, lim + 1); y0 += rowH + 2;
                     for (const tbx::Line& ln : tbBox.lines) {
