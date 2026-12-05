@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.41.0";   // 1.41.0 (2026-12-05 05:47 CT, Rassul "lets change it back to having the low of the bar above the high instead of just the close"): Rly rule 2 back to the 1.4.0 rule - the pivot candle's LOW is above the previous up-pivot candle's HIGH (mirror: its HIGH below the previous down-pivot LOW); 1.37.0's close rule removed
+static const char* const VERSION = "1.42.0";   // 1.42.0 (2026-12-05 06:13 CT, Rassul "i want to add another rule where more than 33% of the wave is above the prior wave high, so a wave like this would not qualify", NQ 12-05 ~2:10 AM Rly): Rly rule 6 - more than RLY_PAST_X (0.33) of the wave lies beyond the previous same-side pivot (bullish: pivot high - previous up-pivot high > 0.33 x the wave; bearish mirror)
+// was static const char* const VERSION = "1.41.0";   // 1.41.0 (2026-12-05 05:47 CT, Rassul "lets change it back to having the low of the bar above the high instead of just the close"): Rly rule 2 back to the 1.4.0 rule - the pivot candle's LOW is above the previous up-pivot candle's HIGH (mirror: its HIGH below the previous down-pivot LOW); 1.37.0's close rule removed
 // was static const char* const VERSION = "1.40.0";   // 1.40.0 (2026-12-04 23:09 CT, Rassul "i like this better. from now on draw the profile from 0 to 50%, this will help get a better pullback level", mockup new-p.html): the Wave POC profile is drawn from the origin to the 50% retracement only and P = its biggest row (was: P at / beyond the 38.2%, the whole wave drawn); the 50% tick replaces the 38.2%
 // was static const char* const VERSION = "1.39.0";   // 1.39.0 (2026-12-04 19:19 CT, Rassul "once price touches the poc level +.2 atr you can stop extending it as well as if there is another rly or cob or after 1 hr", 21:02 "build all"): the P line ends at the first candle that touches P +- 0.2 ATR(13) (Wilder), closes through it, or 1 hour after the wave's end; LRA_WPC_ shares P with the Limit Profile (its buy zone)
 // was static const char* const VERSION = "1.38.0";   // 1.38.0 (2026-12-04 16:30-16:55 CT, Rassul "bring back wave poc for the rallies and cobs ... the poc at or below the 38% retracement", "profiling the latest rly or cob", "go"): the Wave POC on the latest Rly / Cob (wavePocPick / wavePocLayout), volume at price from IRT
@@ -251,9 +252,11 @@ inline Live liveWave(const Engine& E, const Bar* form) {
 //   3. the pivot high is the highest high of the 20 bars ending at the confirming bar (MAX(HI,20))
 //   4. the wave (pivot high - the down-pivot low it started from) >= RLY_TR_X (3) x the 10-bar average true range at the confirming bar
 //   5. the wave > the average of the previous 20 waves of both sides (his ZZO distance / avgdistance > 1)
+//   6. more than RLY_PAST_X (0.33) of the wave is above the previous up-pivot HIGH: (pivot high - that high) > 0.33 x the wave (1.42.0)
 // Mirror for a DOWN wave (60-min direction down, pivot candle's HIGH below the previous down-pivot LOW, lowest low of 20, same size tests).
 static const bool RLY_ON = true;   // false = no Rly marks
 static const bool RLY_TEST = true;   // (1.7.0) the Rly test lines and the B breakout candle
+static const double RLY_PAST_X = 0.33;   // (1.42.0) rule 6
 static const double RLY_TR_X = 3.0; static const int RLY_TR_N = 10, RLY_HI_N = 20, RLY_AVG_N = 20;
 // (1.4.0, Rassul 07:36 CT "the htf is the 60 min and its direction") the 60-minute direction per bar: 60-min bars built from the chart's bars
 // (hour buckets by bar START), walked with the same swing rule as cobs::Htf (an up swing turns down on a 60-min LOW below the previous
@@ -280,6 +283,7 @@ inline bool rlyOf(const Engine& E, size_t k, const std::vector<int>& hd) {
         tr += std::max(b.h, pc) - std::min(b.l, pc); } tr /= RLY_TR_N;
     const double size = w.dir > 0 ? P.h - E.B[(size_t)w.s].l : E.B[(size_t)w.s].h - P.l;
     if (!(tr > 0) || size < RLY_TR_X * tr) return false;                                                          // 4
+    if (!((w.dir > 0 ? P.h - Q.h : Q.l - P.l) > RLY_PAST_X * size)) return false;                                // 6 (1.42.0) > 33% of the wave beyond the prior wave's high / low
     // 5 (07:37 CT "something is not right": his HHRly marked the 0.9 / 0.7 / 0.7 waves on GC) his ZZO distance / avgdistance = the wave
     //   over the average of the previous RLY_AVG_N waves of BOTH sides (not the same-side ratio the ZigZag prints)
     double sum = 0; int m = 0; for (size_t j = k; j-- > 0 && m < RLY_AVG_N;) { const Wave& u = E.W[j];

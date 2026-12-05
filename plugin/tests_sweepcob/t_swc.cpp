@@ -148,6 +148,7 @@ int main() {
       for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& w = V.W[k]; if (!w.rly) continue; (w.dir > 0 ? up : dn)++;
           const swc::Wave& q = V.W[k - 2]; const swc::Bar& P = V.B[(size_t)w.e]; const swc::Bar& Q = V.B[(size_t)q.e];
           if (hd[(size_t)w.conf] != w.dir || (w.dir > 0 ? !(P.l > Q.h) : !(P.h < Q.l))   /* 1.41.0 low above the high */) ok = false;
+          { const double sz = w.dir > 0 ? P.h - V.B[(size_t)w.s].l : V.B[(size_t)w.s].h - P.l; if (!((w.dir > 0 ? P.h - Q.h : Q.l - P.l) > 0.33 * sz)) ok = false; }   // 1.42.0 rule 6
           for (int i = w.conf - 19; i <= w.conf; ++i) if (w.dir > 0 ? V.B[(size_t)i].h > P.h : V.B[(size_t)i].l < P.l) ok = false; }
       long blue = 0; { swc::View z; z.l = 0; z.t = 0; z.r = 30000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1; z.first = z.last - 3000;
           z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; const int f = z.first; z.X = [f](int k) { return 10.0 + (k - f) * 9.0; };
@@ -155,7 +156,7 @@ int main() {
           z.Y = [lo, hi](double px) { return 100.0 + (hi - px) / (hi - lo + 1e-9) * 2800.0; };
           for (const swc::Prim& p : swc::zigLayout(E, z, nullptr, &V)) if (p.k == 0 && p.col == swc::C_RLY) ++blue; }
       std::printf("Rly: %ld up, %ld down of %zu waves, %ld drawn in the last 3000 bars\n", up, dn, V.W.size(), blue);
-      C(ok && up > 20 && dn > 20 && blue > 0, "Rly: all 5 rules hold on every mark, both sides, drawn as blue badges"); }
+      C(ok && up > 20 && dn > 20 && blue > 0, "Rly: all 6 rules hold on every mark, both sides, drawn as blue badges"); }
     { // (1.5.0) Pb: every Pb is one of the first 3 pullbacks after a Rly, ratio <= 0.7 printed, >= 0.38 retracement from the Rly's extreme,
       // size and volume < 0.68; a badge per Pb; and a box another indicator drew (View::keep) pushes our label out instead of covering it
       const swc::Engine V = swc::liveView(E, nullptr); long pbs = 0; bool ok = true;
