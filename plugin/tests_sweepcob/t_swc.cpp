@@ -34,11 +34,9 @@ int main() {
     { long cob = 0, lvp = 0, fl = 0, bad = 0, s12 = 0, key = 0;
       for (size_t k = 0; k < E.W.size(); ++k) { const swc::Wave& w = E.W[k];
           if (w.cob) { ++cob; if (!(w.dr >= swc::COB_DR - 1e-9) || w.lv.empty()) ++bad;
-              { // (1.0.3) at the extreme AS OF the confirming bar, recomputed from the bars: the session's low (high) bar so far
-                const long ss = E.cls[(size_t)w.conf].sess; int li = -1, hi2 = -1;
-                const bool rthO = E.cls[(size_t)w.s].kind == svl::RTH && E.cls[(size_t)w.s].sess == ss;   // (1.10.0) an RTH origin: the RTH bars only
-                for (int q = w.conf; q >= 0 && E.cls[(size_t)q].sess == ss && E.cls[(size_t)q].kind != svl::NONE; --q) { if (rthO && E.cls[(size_t)q].kind != svl::RTH) continue; if (li < 0 || E.B[(size_t)q].l <= E.B[(size_t)li].l) li = q; if (hi2 < 0 || E.B[(size_t)q].h >= E.B[(size_t)hi2].h) hi2 = q; }
-                if (li < 0 || !(w.dir > 0 ? E.B[(size_t)w.s].l < E.B[(size_t)li].h : E.B[(size_t)w.s].h > E.B[(size_t)hi2].l)) ++bad; } if (w.lv.find("S1") != std::string::npos || w.lv.find("R1") != std::string::npos || w.lv.find("S2") != std::string::npos || w.lv.find("R2") != std::string::npos) ++s12; else ++key; }
+              { // (1.45.0) the origin vs the bar with the lowest low (highest high) of the 50 bars up to the origin
+                int k5 = w.s; for (int q = std::max(0, w.s - 49); q <= w.s; ++q) { if (w.dir > 0 ? E.B[(size_t)q].l < E.B[(size_t)k5].l : E.B[(size_t)q].h > E.B[(size_t)k5].h) k5 = q; }
+                if (!(w.dir > 0 ? E.B[(size_t)w.s].l < E.B[(size_t)k5].h : E.B[(size_t)w.s].h > E.B[(size_t)k5].l)) ++bad; } if (w.lv.find("S1") != std::string::npos || w.lv.find("R1") != std::string::npos || w.lv.find("S2") != std::string::npos || w.lv.find("R2") != std::string::npos) ++s12; else ++key; }
           if (w.lvp) { ++lvp; if (!(w.dr > 0 && w.dr <= swc::LVP_DR + 1e-9) || w.pbOf < 0 || w.fail) ++bad;
               else { const swc::Wave& c = E.W[(size_t)w.pbOf]; const double px = w.dir < 0 ? E.B[(size_t)w.e].l : E.B[(size_t)w.e].h; if (!c.cob || c.dir == w.dir || (c.dir > 0 ? px < c.origin : px > c.origin) || (int)k <= w.pbOf) ++bad; } }
           if (w.fail) { ++fl; bool found = false; for (size_t q = k; q-- > 0 && k - q <= 8;) { const swc::Wave& c = E.W[q]; if (c.cob && c.dir != w.dir) { const double px = w.dir < 0 ? E.B[(size_t)w.e].l : E.B[(size_t)w.e].h; if (c.dir > 0 ? px < c.origin : px > c.origin) found = true; } } if (!found) ++bad; }
