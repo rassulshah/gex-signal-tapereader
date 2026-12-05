@@ -322,7 +322,7 @@ void SWC_CLASS::orderFlow(SWState& S) {
     const swc::Engine& D = S.vOk ? S.V : S.E; const int n = (int)D.B.size(); if (n < 3 || !(S.tick > 0)) return;
     std::set<int> need;
     for (size_t k = 0; k < D.W.size(); ++k) { const swc::Wave& w = D.W[k]; if (w.e < n - 1500) continue;
-        if (w.pb || w.tst || w.bkt) { need.insert(w.e - 1); need.insert(w.e); }
+        if (w.pb || w.tst || w.bkt || w.toi) { need.insert(w.e - 1); need.insert(w.e); }
         if (w.rly || w.cob) { need.insert(w.s - 1); need.insert(w.s); need.insert(w.s + 1); } }
     RTARRAYP vap(barVolumeProfile); std::vector<cppExtension::VOLPROFILE> rows;
     auto fpOf = [&](int j, pof::FpBar& out) -> bool {
@@ -569,11 +569,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.47.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.48.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.47.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.48.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.47.0";   // 1.47.0 (2026-12-05 10:11-11:09 CT, Rassul "for each type of pullback, add a second line that describes the order flow that helped create the turn", "use 1 letter for each", "for stop run use S", "use a comma between different order flow events like I,D", the Cob "add that on the second line ... what led to the cob like a stop run", "the final badge would be rly, having a second line", "ok.. to all"): order-flow letters (PullOfLogic.h) on a 2nd line of the Pb / Tst / Tbo (bar before \xB7 turn bar), Rly and Cob (the bar before .. the bar after the origin, S first; the Cob keeps its level first) badges, black text under a faint line
+static const char* const VERSION = "1.48.0";   // 1.48.0 (2026-12-05 11:15-11:20 CT, Rassul "cob will also have a second definition of a Tst also that tests the origin of the cob, which is either the pivot bar or the first bar after the pivot", "lets call this type Toi, test of the origin", "implement this for Rly also ... it would probably be a deep test, and it would support all the other rules like 38% or more", his ES examples "these pullbacks are very deep so how to ensure they get caught"): Toi = one of the first 4 pullbacks of a Rly / Cob that is not a Pb / Tst / Tbo, trades to / through the HIGH of the origin bar or the bar after it (bear: the low), no candle CLOSES beyond the origin, retraces 38%+, volume up to the Rly's (TOI_VOL_X 1.0); the 0.70 distance and the 0.6 ratio do not apply (an origin test retraces ~90-100%)
+// was static const char* const VERSION = "1.47.0";   // 1.47.0 (2026-12-05 10:11-11:09 CT, Rassul "for each type of pullback, add a second line that describes the order flow that helped create the turn", "use 1 letter for each", "for stop run use S", "use a comma between different order flow events like I,D", the Cob "add that on the second line ... what led to the cob like a stop run", "the final badge would be rly, having a second line", "ok.. to all"): order-flow letters (PullOfLogic.h) on a 2nd line of the Pb / Tst / Tbo (bar before \xB7 turn bar), Rly and Cob (the bar before .. the bar after the origin, S first; the Cob keeps its level first) badges, black text under a faint line
 // was static const char* const VERSION = "1.46.0";   // 1.46.0 (2026-12-05 10:42 CT, Rassul "the cob needs to be at least 3 bars and the low of the pivot high bar or the bar before that or the bar after that must have its low above the high of the pivot low bar, this is the no overlap requirement"): a Cob wave needs 3+ bars (origin to pivot, both counted) and NO OVERLAP - bullish: the low of the pivot-high bar, the bar before it or the bar after it is above the high of the origin (pivot-low) bar; bearish: a high below the origin bar's low
 // was static const char* const VERSION = "1.45.0";   // 1.45.0 (2026-12-05 10:24-10:27 CT, Rassul "the low of the cob origins low bar should be below the high of the 50 bar low bar", "yes lets implement that"): the Cob origin test uses the bar with the LOWEST LOW OF THE LAST 50 BARS (up to the origin) instead of the session / RTH low bar - bullish: origin low < that bar's high; bearish: origin high > the low of the 50-bar-high bar
 // was static const char* const VERSION = "1.44.0";   // 1.44.0 (2026-12-05 06:39-06:47 CT, Rassul "implement the Stp badge which is at the opposite side of the Rly, it will have a 2nd row that indicates the price level of the stop. make sure it doesn't overlap other badges, make it yellow badge", "make it more compact", "build", mockup stp-badge.html B): a compact yellow "Stp" badge at the origin of the LATEST Rly / Cob of each side, row 2 = the stop 1 tick past the origin (bull: under the origin low; bear: above the origin high), kept clear of every other badge / label
@@ -96,7 +97,8 @@ static const double OUT_HI = 2.5, OUT_LO = 0.2;   // (1.8.0) outliers out of the
 static const bool DROP_OUT = false;   // (1.11.0, Rassul 2026-12-02 12:48 CT "then maybe we should keep the outliers", "currently the distance ratio keeps them") the plain mean of the 20 waves again, as his Distance_Ratio
 static const int LOCAL_BARS = 30;   // (1.1.1) a local swing at most this many bars before the origin (= PressRead.h localRun)
 static const int COB_LOOK = 50;
-static const int COB_BARS = 3;   // (1.46.0) a Cob wave's minimum bars, origin and pivot both counted   // (1.45.0) the Cob origin's 50-bar low / high
+static const int COB_BARS = 3;
+static const double TOI_VOL_X = 1.0;   // (1.48.0) a Toi's volume up to 1.0x the Rly / Cob's   // (1.46.0) a Cob wave's minimum bars, origin and pivot both counted   // (1.45.0) the Cob origin's 50-bar low / high
 static const int MAX_BARS = 6000, KEEP_BARS = 5000;   // the host feeds at most KEEP_BARS; at MAX_BARS it replays the newest KEEP_BARS
 
 struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0, v = 0; };   // t = bar END, local seconds
@@ -106,6 +108,7 @@ struct Wave {
     bool cob = false, lvp = false, fail = false; int pbOf = -1;   // pbOf = the Cob wave this one is a pullback of
     bool live = false;                         // (1.3.0) provisional: only in a liveView() copy, repaints
     bool pb = false;                           // (1.5.0) Pb: a small, light pullback of a Rly - see pbOfRly()
+    bool toi = false;   // (1.48.0) Toi: a deep pullback that tests the Rly / Cob origin bar (or the bar after it)
     bool bkt = false;   // (1.34.0) a pullback wave whose pivot trades back below the breakout candle's high (bear: above its low) - sets up an R like a Pb / Tst
     bool rly = false;                          // (1.4.0) Rly: a clean higher high (lower low) rally wave with the 60-min direction - see rlyOf()
     bool tst = false;                          // (1.27.0) Tst: a pullback that tested the Rly / Cob wave's break line - see markTst()
@@ -473,11 +476,30 @@ inline void markBkt(Engine& T) {
             if (up ? pv.l < r.origin : pv.h > r.origin) break;
             if ((up ? pv.l <= bh : pv.h >= bh) && pullOk(T, p, r)) p.bkt = true; } }   // (1.43.0) + retrace 0.38   // (1.35.0) + under 70% of the Rly, less volume
 }
+// (1.48.0) Toi: see VERSION. The look ends at an opposite Rly / Cob, a newer same-side Rly / Cob, or a candle closing beyond the origin.
+inline void markToi(Engine& T) {
+    const int n = (int)T.B.size(); for (Wave& w : T.W) w.toi = false;
+    for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;
+        const int o = r.s; if (o < 0 || o + 1 >= n || r.e < 0) continue; const bool up = r.dir > 0;
+        const double zone = up ? std::max(T.B[(size_t)o].h, T.B[(size_t)o + 1].h) : std::min(T.B[(size_t)o].l, T.B[(size_t)o + 1].l);
+        const double org = up ? T.B[(size_t)o].l : T.B[(size_t)o].h; const double rv = waveVol(T, r); int cnt = 0;
+        for (size_t j = k + 1; j < T.W.size() && cnt < PB_MAX; ++j) { Wave& p = T.W[j]; if ((p.rly || p.cob) && p.dir != r.dir) break;
+            if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }
+            ++cnt; if (p.e < 0 || p.e >= n) break;
+            bool closed = false; for (int q = r.e; q <= p.e && q < n; ++q) if (up ? T.B[(size_t)q].c < org : T.B[(size_t)q].c > org) closed = true;
+            if (closed) break;
+            const Bar& pv = T.B[(size_t)p.e];
+            if (p.pb || p.tst || p.bkt) continue;
+            if (!(up ? pv.l <= zone : pv.h >= zone)) continue;
+            if (pullRet(T, p, r) < PBR_RET - 1e-9) continue;
+            if (rv > 0 && waveVol(T, p) > TOI_VOL_X * rv + 1e-9) continue;
+            p.toi = true; } }
+}
 inline void markRev(Engine& T) {
     const int n = (int)T.B.size();
     std::set<int> usedR;   // (1.26.0, Rassul 00:01 CT "2 R badges make no sense") one R per candle, and a Pb's R search ends at the next Pb / Lvp pivot (that one owns the R)
-    for (size_t wi = 0; wi < T.W.size(); ++wi) { Wave& p = T.W[wi]; p.rev = -1; if (!(p.pb || p.lvp || p.tst || p.bkt) || p.e < 0 || p.e >= n) continue; const int d = -p.dir, pv = p.e;   // (1.34.0) + a breakout-candle test   // (1.27.0) + after a Tst
-        int nextPv = n; for (size_t wj = wi + 1; wj < T.W.size(); ++wj) { const Wave& q = T.W[wj]; if ((q.pb || q.lvp || q.tst || q.bkt) && q.dir == p.dir && q.e > pv) { nextPv = q.e; break; } }
+    for (size_t wi = 0; wi < T.W.size(); ++wi) { Wave& p = T.W[wi]; p.rev = -1; if (!(p.pb || p.lvp || p.tst || p.bkt || p.toi) || p.e < 0 || p.e >= n) continue; const int d = -p.dir, pv = p.e;   // (1.34.0) + a breakout-candle test   // (1.27.0) + after a Tst
+        int nextPv = n; for (size_t wj = wi + 1; wj < T.W.size(); ++wj) { const Wave& q = T.W[wj]; if ((q.pb || q.lvp || q.tst || q.bkt || q.toi) && q.dir == p.dir && q.e > pv) { nextPv = q.e; break; } }
         for (int k = pv; k < n && k <= pv + REV_LOOK && k < nextPv; ++k) {
             if (k > pv && (d > 0 ? T.B[(size_t)k].l < T.B[(size_t)pv].l : T.B[(size_t)k].h > T.B[(size_t)pv].h)) break;
             if (oppRlyBy(T, d, pv, k)) break;   // (1.24.0) an opposite Rly started by this candle: no Rev against it
@@ -500,7 +522,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
             if (sz > 0) { Wave b; b.s = x; b.e = e2; b.conf = n - 1; b.dir = -d; T.done(b); } }
     }
     for (size_t k = nW; k < T.W.size(); ++k) T.W[k].live = true;
-    if (RLY_ON) { const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd); markPb(T); markTst(T); markBkt(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
+    if (RLY_ON) { const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd); markPb(T); markTst(T); markBkt(T); markToi(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
     T.d = 0;   // every wave is in W now: no separate live leg / block
     return T;
 }
@@ -694,10 +716,11 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             if (!of2.empty()) lv2 += (lv2.empty() ? "" : " ") + of2;
             bs.push_back(Bd{ "Cob", w.dir > 0 ? C_UP : C_DN, lv2, true }); }   // (1.23.0, Rassul 23:22 CT "for the Cob badge, put the level below the cob") "Cob" with its level on a small 2nd line   // (1.6.0, Rassul 08:08 CT "update the cob badge so its consistent with the Cob that i display on the Price Wave") the Price Wave Cob, nearest the ratio
         if (w.lvp) bs.push_back(Bd{ "Lvp", w.dir > 0 ? C_DN : C_UP, "" });   // (1.3.0) the Cob's colour
-        const std::string pof2 = (w.pb || w.tst || w.bkt) ? pullOf(E, v, kw) : std::string();   // (1.47.0)
+        const std::string pof2 = (w.pb || w.tst || w.bkt || w.toi) ? pullOf(E, v, kw) : std::string();   // (1.47.0)
         if (w.pb && !w.lvp) bs.push_back(Bd{ "Pb", w.dir > 0 ? C_DN : C_UP, pof2, true });
         if (w.tst) bs.push_back(Bd{ "Tst", w.dir > 0 ? C_DN : C_UP, pof2, true });
-        if (w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tbo", w.dir > 0 ? C_DN : C_UP, pof2, true });   // (1.43.0) test of the break bar, when no Pb / Tst   // (1.27.0) the test of the break line, the Pb's colour   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
+        if (w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tbo", w.dir > 0 ? C_DN : C_UP, pof2, true });
+        if (w.toi && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Toi", w.dir > 0 ? C_DN : C_UP, pof2, true });   // (1.48.0)   // (1.43.0) test of the break bar, when no Pb / Tst   // (1.27.0) the test of the break line, the Pb's colour   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
         if (w.rly) bs.push_back(Bd{ "Rly", C_RLY, originOf(E, v, kw), true });                     // (1.5.0) a badge, as the others
         for (const Bd& d : bs) { const std::string& b2 = d.s; const int bw2 = std::max(v.textW(b2), d.l2.empty() ? 0 : v.textW(d.l2)) + BADGE_PAD;
             const int hh = d.l2.empty() ? v.textH : 2 * v.textH - ROW2_CUT;

@@ -64,6 +64,24 @@ int main() {
           const std::string want = (w.e % 2 == 0) ? std::string(bull ? "A" : "T") : std::string("K");
           if (turn.find(want) == std::string::npos) ok = false; }
       C(ok && n > 0, "the turn bar's letters go right of the dot"); }
+    // (1.48.0) Toi on real ES: every Toi is a pullback of a Rly / Cob (one of its first 4), not a Pb / Tst / Tbo, reaches the origin bar's
+    // (or the next bar's) high, 38%+, volume up to the Rly's, no close beyond the origin
+    { std::vector<swc::Bar> B; std::ifstream in("es_bars.txt"); swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) B.push_back(b);
+      swc::Engine E; E.setMarket("ES", 0.25, 180); for (const swc::Bar& x : B) E.addBar(x);
+      const swc::Engine V = swc::liveView(E, nullptr); long toi = 0, bad = 0, deep = 0;
+      for (size_t j = 0; j < V.W.size(); ++j) { const swc::Wave& p = V.W[j]; if (!p.toi) continue; ++toi;
+          if (p.pb || p.tst || p.bkt) ++bad;
+          bool found = false;
+          for (size_t k = j; k-- > 0 && j - k <= 9;) { const swc::Wave& r = V.W[k]; if (!(r.rly || r.cob) || r.dir == p.dir) continue;
+              const bool up = r.dir > 0; const int o = r.s; const double zone = up ? std::max(V.B[(size_t)o].h, V.B[(size_t)o + 1].h) : std::min(V.B[(size_t)o].l, V.B[(size_t)o + 1].l);
+              const double org = up ? V.B[(size_t)o].l : V.B[(size_t)o].h; bool closed = false;
+              for (int q = r.e; q <= p.e; ++q) if (up ? V.B[(size_t)q].c < org : V.B[(size_t)q].c > org) closed = true;
+              const double px = up ? V.B[(size_t)p.e].l : V.B[(size_t)p.e].h;
+              if (!closed && (up ? px <= zone : px >= zone) && swc::pullRet(V, p, r) >= 0.38 - 1e-9 && swc::waveVol(V, p) <= swc::waveVol(V, r) + 1e-9) { found = true; if (p.size > 0.7 * r.size) ++deep; }
+              break; }
+          if (!found) ++bad; }
+      std::printf("real ES: Toi %ld (deeper than 0.70 of the wave %ld), rule breaks %ld\n", toi, deep, bad);
+      C(toi > 5 && bad == 0 && deep > 0, "(1.48.0) Toi obeys its rules, deep pullbacks included"); }
     std::printf("t_pof: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }
