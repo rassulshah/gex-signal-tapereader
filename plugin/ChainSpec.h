@@ -24,14 +24,14 @@
 #include <map>
 #include <set>
 namespace chain {
-static const char* const VERSION = "1.5.0";   // (1.5.0, 2026-11-09) + kind E (lsBreakout 1.14.0, layer 20: its drawn decided Pb / Pboc / Pdoc) read for DISPLAY by lsDealerProfile.Badges (layer 25: the ENT / EXIT tags, EntryBadge.h) with G and D   // was "1.4.0":   // (1.4.0, 2026-10-28) + kind S (the touch tags: lsLiquidityProfile 0.66.0 decides STAYS+ / STAYS / GONE / GONE+ and HELD / BROKE from the MBO feed, layer 10), read by lsDealerProfile 2.32.0 for DISPLAY (the tag in the Liquidity column, HELD on the chart); the votes ride on the S facts (val) - no combiner / Tape Reader reads them yet (that edge is added when one does)   // (1.3.0, 2026-10-28) + kind H (the hourly flow at each tiered A + the current flow) from lsDeltaProfile.READ, read by the Banner (display); the nightly joins the T-line flow to the scored combiner reads (not a live combiner input yet)   // (1.2.0) + lsLiquidityProfile.Banner (layer 25, display: R / Y / T)
+static const char* const VERSION = "1.6.0";   // (1.6.0, 2026-12-05 nightly test test_real_chainspec_if_present) lsRevRead (layer 30, kind X) is a node; the retired lsLiquidityProfile.Ex X producer / edge are gone   // was "1.5.0";   // (1.5.0, 2026-11-09) + kind E (lsBreakout 1.14.0, layer 20: its drawn decided Pb / Pboc / Pdoc) read for DISPLAY by lsDealerProfile.Badges (layer 25: the ENT / EXIT tags, EntryBadge.h) with G and D   // was "1.4.0":   // (1.4.0, 2026-10-28) + kind S (the touch tags: lsLiquidityProfile 0.66.0 decides STAYS+ / STAYS / GONE / GONE+ and HELD / BROKE from the MBO feed, layer 10), read by lsDealerProfile 2.32.0 for DISPLAY (the tag in the Liquidity column, HELD on the chart); the votes ride on the S facts (val) - no combiner / Tape Reader reads them yet (that edge is added when one does)   // (1.3.0, 2026-10-28) + kind H (the hourly flow at each tiered A + the current flow) from lsDeltaProfile.READ, read by the Banner (display); the nightly joins the T-line flow to the scored combiner reads (not a live combiner input yet)   // (1.2.0) + lsLiquidityProfile.Banner (layer 25, display: R / Y / T)
 enum Use { DECIDE = 0, DISPLAY = 1 };
 struct Node { std::string name; int layer; };
 struct Edge { std::string from, to; char kind; Use use; };   // 'from' produces kind, 'to' reads it
 struct Producer { char kind; std::string owner; int layer; const char* what; };
 inline std::vector<Node> nodes() {
     return { {"IRT", 0}, {"lsLiquidityProfile", 10}, {"lsDeltaProfile", 10}, {"lsBookFlow", 10}, {"lsTrappedTraders", 10}, {"lsDealerProfile", 15},
-             {"lsDeltaProfile.READ", 20}, {"lsLiquidityProfile.Ex", 20}, {"lsBigBidAsk", 20}, {"lsBreakout", 20}, {"lsDealerProfile.Badges", 25}, {"lsBookFlow.AtNode", 25}, {"lsLiquidityProfile.Banner", 25}, {"lsDeltaProfile.Combiner", 30} };
+             {"lsDeltaProfile.READ", 20}, {"lsLiquidityProfile.Ex", 20}, {"lsBigBidAsk", 20}, {"lsBreakout", 20}, {"lsDealerProfile.Badges", 25}, {"lsBookFlow.AtNode", 25}, {"lsLiquidityProfile.Banner", 25}, {"lsRevRead", 30}, {"lsDeltaProfile.Combiner", 30} };
 }
 inline std::vector<Producer> producers() {
     return { {'B', "lsLiquidityProfile", 10, "resting liquidity within reach: the depth book's lots per price + the big-order lines (0.62.1)"},
@@ -49,7 +49,7 @@ inline std::vector<Producer> producers() {
              {'Q', "lsDealerProfile", 15, "liquidity top 10 with rank (owns the rank)"},
              {'R', "lsDeltaProfile.READ", 20, "READ codes (A)"},
              {'H', "lsDeltaProfile.READ", 20, "the hourly flow: 4 closed hours vs the last hour at each tiered A (F?) + the current flow (DLT 2.30.0)"},
-             {'X', "lsLiquidityProfile.Ex", 20, "Ex / Ex? at key levels"},
+             // (1.6.0, 2026-12-05) the retired lsLiquidityProfile.Ex no longer produces kind X - lsRevRead owns it (lsBreakout reads it for its six-check marks, display)
              {'L', "lsBigBidAsk", 20, "BO / BD letters (SignalBoard 1.3.0 kind L)"},
              {'E', "lsBreakout", 20, "the drawn decided pullback labels Pb / Pboc / Pdoc: decision bar, side, PB POC, stop, wave target (EntryFacts.h 1.0.0)"},
              {'W', "lsBreakout", 20, "(2026-11-13) the Rev candles as drawn (lo = the Rev candle's raw stamp, hi = the pivot candle's, side) + the newest pullback without a Rev (state 0)"},
@@ -69,7 +69,7 @@ inline std::vector<Edge> edges() {
              {"lsBookFlow", "lsDeltaProfile.READ", 'D', DECIDE},              // READ: defending at the node (logged - no tested value yet)
              {"lsTrappedTraders", "lsDeltaProfile.READ", 'T', DECIDE},        // READ: trapped lots at the node (logged - no tested value yet)
              {"lsDeltaProfile", "lsDeltaProfile.READ", 'N', DECIDE},          // READ reads the layer-1 nodes
-             {"lsLiquidityProfile.Ex", "lsDeltaProfile.READ", 'X', DECIDE},   // Ex shown in the READ column (same layer, decided only)
+             // (1.6.0, 2026-12-05) edge lsLiquidityProfile.Ex -> lsDeltaProfile.READ kind X removed: Ex is retired and the READ never read it at run time
              {"lsDealerProfile", "lsDeltaProfile.Combiner", 'V', DECIDE},     // key / gamma level at the candle
              {"lsLiquidityProfile", "lsDeltaProfile.Combiner", 'P', DECIDE},  // big fill at the candle
              {"lsDeltaProfile.READ", "lsDeltaProfile.Combiner", 'R', DECIDE}, // A at the candle
