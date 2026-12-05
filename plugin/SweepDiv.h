@@ -45,7 +45,8 @@
 #include "SweepCobLogic.h"      // (1.5.0) the Price Wave Rly (swc::rlyOf) for the pullback context
 
 namespace swd {
-static const char* const VERSION = "1.6.0";   // (1.6.0, Rassul 2026-12-04 12:01-12:04 CT) wave dots: the MFI extreme against each Price Wave Rly / Cob wave (waveDots)
+static const char* const VERSION = "1.7.0";   // (1.7.0, Rassul 2026-12-05 11:30-11:31 CT "when any type of pullback is occurring and there is a momentum divergence color the indicator ... a test of the origin or another type of test where there is a divergence", "go") pullback divergence: per Price Wave pullback (Pb / Tst / Tbo / Toi, LRA_PBW_), the line from the previous same-side pivot to the pullback's pivot turns red (a pullback UP whose high reaches the earlier high while the oscillator peak is lower) / green (mirror), on candles not already coloured
+// was static const char* const VERSION = "1.6.0";   // (1.6.0, Rassul 2026-12-04 12:01-12:04 CT) wave dots: the MFI extreme against each Price Wave Rly / Cob wave (waveDots)
 // was VERSION = "1.5.0";   // (1.5.0, Rassul 2026-12-03 19:31-19:37 CT "the exception is when both closes for both pivots are above the vwap", "if there is a bear rally and the market is pulling back look for red divergence , same if both pivot closes are below vwap and vice versa", "this should be green because mfi didnt make a lower low and both pivot closes are above vwap", "ok build") THE CONTEXT RULE replaces the reclaim-VWAP rule: green when BOTH pivot candles (the swept swing and the new low) close above the session VWAP OR the market is pulling back after a bullish Price Wave Rly; red = mirror. No gap: any higher MFI low (lower high) counts; the record file is SWD|2 (decisions under the old rules are dropped)
 // was VERSION = "1.4.0";   // (1.4.0, Rassul 2026-12-01 21:40-21:41 CT "its just that the green will only occur if the close is above the vwap and vice versa", "a") the ONLY VWAP rule: the reclaim candle closes above the session VWAP (green) / below it (red); the sweep candle no longer has to reach across the VWAP (1.2.0 rule off)
 // was VERSION "1.3.0";   // (1.3.0, Rassul 2026-12-01 21:35 CT "lets also require the reclaim to be above the vwap for exhaustion (green bullish) and vice versa") the reclaim candle must also CLOSE above the session VWAP (bullish) / below it (bearish); a close back across the swing on the wrong side of the VWAP is no reclaim - the window keeps looking
@@ -257,6 +258,43 @@ inline std::vector<WDot> waveDots(const std::vector<Bar>& B, const std::vector<d
         int best = -1; for (int i = a; i <= b; ++i) { if (!fin(I[(size_t)i])) continue; if (best < 0 || (w.dir < 0 ? I[(size_t)i] > I[(size_t)best] : I[(size_t)i] < I[(size_t)best])) best = i; }
         if (best >= 0) { WDot d; d.i = best; d.dir = w.dir; out.push_back(d); } }
     return out;
+}
+
+// ---- (1.7.0) PULLBACK DIVERGENCE: lsSweepCobZig 1.49.0 shares its pullbacks as LRA_PBW_ "<ms>|<previous same-side pivot t>,<pullback pivot t>,<pullback dir>;..."
+// (chart times, newest 60). A pullback UP (dir +1) diverges when its high reaches the earlier high (within PBD_TOL of the drop between them) while the
+// oscillator's peak around its pivot (the candle either side) is LOWER than the peak around the earlier pivot: the candles between them turn red
+// (sellers' side - the Rly down should go on). Mirror green. Candles a sweep divergence already coloured keep their colour.
+static const double PBD_TOL = 0.10;
+struct PbWave { long long tPrev = 0, tPiv = 0; int dir = 0; };
+inline bool parsePbw(const std::string& s, long long nowMs, std::vector<PbWave>& out) {
+    out.clear(); if (s.empty() || s.size() > 8192) return false; const size_t bar = s.find('|'); if (bar == std::string::npos) return false;
+    long long ms = 0; if (!num(s.substr(0, bar), ms) || ms < 0 || (nowMs >= 0 && (nowMs < ms || nowMs - ms > RLW_FRESH_MS))) return false;
+    size_t p = bar + 1;
+    while (p < s.size()) { size_t e = s.find(';', p); if (e == std::string::npos) e = s.size();
+        const std::string it = s.substr(p, e - p); p = e + 1; if (it.empty()) continue;
+        const size_t c1 = it.find(','), c2 = c1 == std::string::npos ? c1 : it.find(',', c1 + 1); if (c2 == std::string::npos) return false;
+        PbWave w; long long d = 0; if (!num(it.substr(0, c1), w.tPrev) || !num(it.substr(c1 + 1, c2 - c1 - 1), w.tPiv) || !num(it.substr(c2 + 1), d) || (d != 1 && d != -1) || w.tPiv <= w.tPrev) return false;
+        w.dir = (int)d; out.push_back(w); if (out.size() > 60) return false; }
+    return true;
+}
+// the stretches [a, b] and their colour (-1 red for a pullback up, +1 green for a pullback down)
+struct PbDiv { int a = -1, b = -1, col = 0; };
+inline std::vector<PbDiv> pullDiv(const std::vector<Bar>& B, const std::vector<double>& I, const std::vector<PbWave>& W) {
+    std::vector<PbDiv> out; const int n = (int)B.size(); if (n < 3 || (int)I.size() != n) return out;
+    auto at = [&](long long t) { int lo = 0, hi = n - 1; while (lo < hi) { const int m = (lo + hi) / 2; if (B[(size_t)m].t < t) lo = m + 1; else hi = m; } return B[(size_t)lo].t == t ? lo : -1; };
+    auto peak = [&](int i, bool hi) { double best = NAN; for (int j = std::max(0, i - 1); j <= std::min(n - 1, i + 1); ++j) { if (!fin(I[(size_t)j])) continue; if (!fin(best) || (hi ? I[(size_t)j] > best : I[(size_t)j] < best)) best = I[(size_t)j]; } return best; };
+    for (const PbWave& w : W) { const int a = at(w.tPrev), b = at(w.tPiv); if (a < 0 || b <= a) continue;
+        const bool up = w.dir > 0;
+        double mid = up ? 1e300 : -1e300; for (int i = a; i <= b; ++i) mid = up ? std::min(mid, B[(size_t)i].l) : std::max(mid, B[(size_t)i].h);
+        const double pa = up ? B[(size_t)a].h : B[(size_t)a].l, pb = up ? B[(size_t)b].h : B[(size_t)b].l, tol = PBD_TOL * std::fabs(pa - mid);
+        if (up ? pb < pa - tol : pb > pa + tol) continue;                           // the pullback did not reach the earlier extreme
+        const double oa = peak(a, up), ob = peak(b, up); if (!fin(oa) || !fin(ob)) continue;
+        if (up ? !(ob < oa) : !(ob > oa)) continue;                                  // no divergence
+        PbDiv d; d.a = a; d.b = b; d.col = up ? -1 : 1; out.push_back(d); }
+    return out;
+}
+inline void applyPullDiv(std::vector<int>& col, const std::vector<PbDiv>& D) {
+    for (const PbDiv& d : D) for (int i = d.a + 1; i <= d.b && i < (int)col.size(); ++i) if (col[(size_t)i] == 0) col[(size_t)i] = d.col;
 }
 
 // ---- layout: the line in the pane, one segment per candle pair, in that candle's colour ----

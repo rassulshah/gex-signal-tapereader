@@ -60,6 +60,7 @@ struct SWDState {
     // decisions (a reclaim on the forming candle) and its waiting sweep colour the line live; never recorded. Rebuilt when the forming candle
     // changed, at most twice a second.
     swd::Result RL; std::map<long long, swd::Div> liveRec; bool liveOk = false; long long liveMs = -100000; swd::Bar liveBar; int liveN = -1;
+    std::string pbwText; std::vector<swd::PbWave> pbw; long long pbwMs = -1; int pbDivs = 0;   // (1.7.0 SweepDiv) Price Wave's pullbacks for the pullback divergence
     std::string rlwText; std::vector<swd::RlWave> rlw; bool rlwOk = false; long long rlwMs = -1; int dots = 0;   // (1.7.0 MFI) the shared Rly / Cob waves (parsed only when the text changed) and the dots drawn
 };
 
@@ -188,7 +189,20 @@ int SWD_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
               if (swd::fin(b.o) && swd::fin(b.h) && swd::fin(b.l) && swd::fin(b.c) && b.h >= b.l && (B.empty() || b.t > B.back().t)) { if (!swd::fin(b.v) || b.v < 0) b.v = 0; B.push_back(b); } } }
         const std::vector<double> I = swd::osc(B, SWD_KIND);
         std::map<long long, swd::Div> recAll = S->rec; if (S->liveOk) recAll.insert(S->liveRec.begin(), S->liveRec.end());   // (1.5.0) + the forming candle's decisions
-        const std::vector<int> col = swd::colours(B, recAll, S->liveOk ? S->RL.live : S->R.live);
+#ifdef SWD_PULL_ONLY
+        std::vector<int> col(B.size(), 0);   // (lsMOM 1.7.0, Rassul 2026-12-05 11:33 CT "update the indicator to only look for pullback type divergences ... i dont need dots or anything else") no sweep divergence colours
+        (void)recAll;
+#else
+        std::vector<int> col = swd::colours(B, recAll, S->liveOk ? S->RL.live : S->R.live);
+#endif
+        {   // (1.7.0 SweepDiv) pullback divergence from lsSweepCobZig's pullbacks (LRA_PBW_), parsed only when the text changes, dropped when stale
+            std::string txt; const char* sy = getSymbol(); const char* cl = getChartLabel();
+            if (sy && cl && bb::bbGet(bb::key("LRA_PBW_", sy, getSecondsPerBar(), cl), txt)) {
+                if (txt != S->pbwText) { S->pbwText = txt; std::vector<swd::PbWave> w; if (!swd::parsePbw(txt, -1, w)) w.clear(); S->pbw.swap(w);
+                    long long ms = -1; const size_t b0 = txt.find('|'); if (b0 == std::string::npos || !swd::num(txt.substr(0, b0), ms)) ms = -1; S->pbwMs = ms; }
+                const long long now = swdMs(); if (S->pbwMs < 0 || now < S->pbwMs || now - S->pbwMs > swd::RLW_FRESH_MS) S->pbw.clear();
+            } else { S->pbwText.clear(); S->pbw.clear(); S->pbwMs = -1; }
+            if (!S->pbw.empty()) { const std::vector<swd::PbDiv> PD = swd::pullDiv(B, I, S->pbw); swd::applyPullDiv(col, PD); S->pbDivs = (int)PD.size(); } else S->pbDivs = 0; }
         // chart index of B[i]: the fed candles map 1:1 from off unless a candle was skipped - look them up by time
         std::vector<int> idx(B.size(), -1); { RTARRAYI times(barDateTime); if ((long)times.count >= n) { int j = S->off; for (size_t i = 0; i < B.size(); ++i) { while (j < (int)n && (long long)times[j] < B[i].t) ++j; if (j < (int)n && (long long)times[j] == B[i].t) idx[i] = j; } } }
         int first = (int)B.size(), last = -1; for (size_t i = 0; i < B.size(); ++i) if (idx[i] >= vs && idx[i] <= ve) { first = std::min(first, (int)i); last = std::max(last, (int)i); }

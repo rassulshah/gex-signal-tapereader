@@ -503,6 +503,13 @@ int SWC_CLASS::draw(void) {
                 const int side = pull ? -w.dir : w.dir;
                 pf += std::string(ty) + ":" + std::to_string((long long)S->raw[(size_t)(pull ? w.e : w.s)]) + ":" + (side > 0 ? "1" : "-1") + ":" + nc(a) + ":" + nc(b) + ";"; ++cnt; }
             bb::bbSet(bb::key("LRA_POF_", bsym, getSecondsPerBar(), bchart), pf); } catch (...) {}
+        // (1.49.0, Rassul 2026-12-05 11:30 CT "when any type of pullback is occurring and there is a momentum divergence color the indicator") our pullbacks
+        // for lsMOM / lsMFI (SweepDiv 1.7.0): "<ms>|<previous same-side pivot chart time>,<pullback pivot chart time>,<pullback dir>;..." (Pb / Tst / Tbo / Toi, newest 60)
+        try { std::string pw = std::to_string(bms) + "|"; int cnt = 0; const int nr = (int)S->raw.size();
+            for (size_t k = D.W.size(); k-- > 0 && cnt < 60;) { const swc::Wave& w = D.W[k]; if (!(w.pb || w.tst || w.bkt || w.toi) || k < 2 || w.e < 0 || w.e >= nr) continue;
+                const swc::Wave& q = D.W[k - 2]; if (q.dir != w.dir || q.e < 0 || q.e >= w.e) continue;
+                pw += std::to_string((long long)S->raw[(size_t)q.e]) + "," + std::to_string((long long)S->raw[(size_t)w.e]) + (w.dir > 0 ? ",1;" : ",-1;"); ++cnt; }
+            bb::bbSet(bb::key("LRA_PBW_", bsym, getSecondsPerBar(), bchart), pw); } catch (...) {}
         // (1.15.0, Rassul 2026-12-02 14:15 CT "the blue dot only shows after bullish rallies or cob's and vice versa") our Rly / Cob list for lsRangeRead's
         // thrust dot: "<ms>|<pivot chart time>,<side>,<chart time of the first close through its origin, 0 = none>;..." (the live view, newest 60)
         try { std::string rv = std::to_string(bms) + "|"; int cnt = 0; const int nr = (int)S->raw.size();
@@ -583,11 +590,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.48.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.49.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.48.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.49.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
