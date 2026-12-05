@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.43.0";   // 1.43.0 (2026-12-05 06:15-06:23 CT, Rassul "another badge for Tbo, which stands for test of the break, so if pb or tst are not there tbo can be there if the pullback wave is below the high of the breakout bar", "all pullback waves need to have a retracement of 38% or more and all have to be less than or equal to .7 distance and have to have less volume", mockup pullback-types.html): ONE pullback rule for Pb / Tst / Tbo (pullOk: retrace >= 0.38 of the Rly, distance <= 0.70 of the Rly, less volume than the Rly); the bkt pullback is drawn as a "Tbo" badge when it is not a Pb / Tst
+static const char* const VERSION = "1.44.0";   // 1.44.0 (2026-12-05 06:39-06:47 CT, Rassul "implement the Stp badge which is at the opposite side of the Rly, it will have a 2nd row that indicates the price level of the stop. make sure it doesn't overlap other badges, make it yellow badge", "make it more compact", "build", mockup stp-badge.html B): a compact yellow "Stp" badge at the origin of the LATEST Rly / Cob of each side, row 2 = the stop 1 tick past the origin (bull: under the origin low; bear: above the origin high), kept clear of every other badge / label
+// was static const char* const VERSION = "1.43.0";   // 1.43.0 (2026-12-05 06:15-06:23 CT, Rassul "another badge for Tbo, which stands for test of the break, so if pb or tst are not there tbo can be there if the pullback wave is below the high of the breakout bar", "all pullback waves need to have a retracement of 38% or more and all have to be less than or equal to .7 distance and have to have less volume", mockup pullback-types.html): ONE pullback rule for Pb / Tst / Tbo (pullOk: retrace >= 0.38 of the Rly, distance <= 0.70 of the Rly, less volume than the Rly); the bkt pullback is drawn as a "Tbo" badge when it is not a Pb / Tst
 // was static const char* const VERSION = "1.42.0";   // 1.42.0 (2026-12-05 06:13 CT, Rassul "i want to add another rule where more than 33% of the wave is above the prior wave high, so a wave like this would not qualify", NQ 12-05 ~2:10 AM Rly): Rly rule 6 - more than RLY_PAST_X (0.33) of the wave lies beyond the previous same-side pivot (bullish: pivot high - previous up-pivot high > 0.33 x the wave; bearish mirror)
 // was static const char* const VERSION = "1.41.0";   // 1.41.0 (2026-12-05 05:47 CT, Rassul "lets change it back to having the low of the bar above the high instead of just the close"): Rly rule 2 back to the 1.4.0 rule - the pivot candle's LOW is above the previous up-pivot candle's HIGH (mirror: its HIGH below the previous down-pivot LOW); 1.37.0's close rule removed
 // was static const char* const VERSION = "1.40.0";   // 1.40.0 (2026-12-04 23:09 CT, Rassul "i like this better. from now on draw the profile from 0 to 50%, this will help get a better pullback level", mockup new-p.html): the Wave POC profile is drawn from the origin to the 50% retracement only and P = its biggest row (was: P at / beyond the 38.2%, the whole wave drawn); the 50% tick replaces the 38.2%
@@ -497,6 +498,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
 struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; int bar = -1; bool thin = false; bool plain = false; bool ctr = false; bool sub2 = false; };   // (1.23.0) small = the 2nd line of a badge (B thrust, Cob level), a smaller font than the badge name   // (1.23.0) ctr = a badge text, centred in its box (x0..x1 = the box)   // (1.8.0) plain = drawn in the regular (not bold) font   // (1.7.0) thin = a 1 px line (the Rly test lines)   // (1.5.0) bar = the pivot bar a ZigZag label / badge belongs to (published so other marks keep clear), -1 = none   // k 0 fill, 1 text (bold 10), 2 line
 struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW; int textH = 14; int lastX = 100000;
     std::vector<Prim> keep; };   // (1.5.0) pixel boxes other indicators already drew (SignalBoard L / Z / K): our labels and badges go past them
+static const unsigned C_STP = 0x00FACC15;   // (1.44.0) the Stp badge yellow
 static const unsigned C_RLY = 0x003B82F6;   // (1.4.0) the Rly blue (as his HHRly mark)
 static const unsigned C_UP = 0x0022C55E, C_UP_MID = 0x0015803D, C_UP_DIM = 0x0014532D, C_DN = 0x00EF4444, C_DN_MID = 0x00B91C1C, C_DN_DIM = 0x007F1D1D,
                       C_TXT = 0x00E5E7EB, C_GREY = 0x006B7280, C_HEAD = 0x009A9A9A;
@@ -751,6 +753,31 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                 bool clash = t.y0 < v.t || t.y1 > v.b || t.x0 < v.l || t.x1 > v.r; for (const Prim& q : tx) if (hits(t, q)) clash = true;
                 if (!clash) tx.push_back(t); } }
     }
+    // (1.44.0) the Stp badge: the latest Rly / Cob of each side, at its origin (the other end of the wave from the Rly badge), "Stp" over the
+    // stop = 1 tick past the origin; compact (two small rows, tight box); pushed away from the origin until clear of every other mark
+    {   std::vector<Prim> stp;
+        auto fmt = [&](double x) { int dec = 0; double t = E.tick; while (dec < 6 && t > 0 && std::fabs(t - std::round(t)) > 1e-7) { t *= 10; ++dec; }
+            char b[32]; std::snprintf(b, sizeof b, "%.*f", dec, x); return std::string(b); };
+        int last[2] = { -1, -1 }; for (size_t k = 0; k < E.W.size(); ++k) { const Wave& w = E.W[k]; if ((w.rly || w.cob) && !w.live && w.s >= 0) last[w.dir > 0 ? 1 : 0] = (int)k; }
+        for (int sd = 0; sd < 2; ++sd) { if (last[sd] < 0) continue; const Wave& w = E.W[(size_t)last[sd]]; const int o = w.s;
+            if (o < v.first || o > v.last || o >= (int)E.B.size() || !(E.tick > 0)) continue;
+            const bool up = w.dir > 0; const Bar& ob = E.B[(size_t)o]; const std::string l2 = fmt(up ? ob.l - E.tick : ob.h + E.tick);
+            const int rowH = v.textH, hh = 2 * v.textH - ROW2_CUT, bw2 = std::max(v.textW("Stp"), v.textW(l2)) + 2, xc = (int)std::lround(v.X(o));
+            Prim f; f.k = 0; f.col = C_STP; f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = o;
+            auto clear = [&](const Prim& q0) { if (q0.y0 < v.t || q0.y1 > v.b || q0.x0 < v.l || q0.x1 > v.r) return false;
+                for (const std::vector<Prim>* L : { &tx, &badges, &bBoxes, &bLetters, &dots, &stp }) for (const Prim& q : *L) if (hits(q0, q)) return false;
+                for (const Prim& q : v.keep) { if (hits(q0, q)) return false; }
+                return true; };
+            bool ok = false;
+            for (int pass = 0; pass < 2 && !ok; ++pass) { const bool below = (pass == 0) == up;   // first on the stop side of the origin, then the other side
+                int y = below ? (int)std::lround(v.Y(ob.l)) + 3 : (int)std::lround(v.Y(ob.h)) - 3 - hh;
+                for (int tries = 0; tries < 40 && !ok; ++tries) { f.y0 = y; f.y1 = y + hh; if (clear(f)) ok = true; else y += below ? 3 : -3; } }
+            if (!ok) continue;
+            stp.push_back(f);
+            Prim g1; g1.k = 1; g1.s = "Stp"; g1.col = 0x00000000; g1.x0 = f.x0; g1.x1 = f.x1; g1.ctr = true; g1.y0 = f.y0; g1.y1 = f.y0 + rowH; g1.bar = o;
+            Prim g2 = g1; g2.s = l2; g2.plain = true; g2.sub2 = true; g2.y0 = f.y0 + rowH; g2.y1 = f.y1;
+            bLetters.push_back(g1); bLetters.push_back(g2); }
+        bBoxes.insert(bBoxes.end(), stp.begin(), stp.end()); }
     P.insert(P.end(), badges.begin(), badges.end());
     P.insert(P.end(), tx.begin(), tx.end());
     P.insert(P.end(), bBoxes.begin(), bBoxes.end());   // (1.20.0) the B badge boxes, under their text

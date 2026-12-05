@@ -4,6 +4,7 @@
 // Build: g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I.. t_swc.cpp -o t_swc && ./t_swc
 #include "../SweepCobLogic.h"
 #include <cstdio>
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 static int fails = 0, passes = 0;
@@ -191,6 +192,22 @@ int main() {
       long tbo = 0, fl = 0; for (const swc::Prim& p : swc::zigLayout(E, z, nullptr, &V)) { if (p.k == 1 && p.s == "Tbo") ++tbo; if (p.k == 1 && p.s == "F") ++fl; }
       std::printf("(1.43.0) Tst %ld, Tbo %ld (drawn %ld), rule breaks %ld, F letters %ld\n", nT, nB, tbo, bad, fl);
       C(bad == 0 && nB > 10 && tbo > 0 && fl == 0, "(1.43.0) one pullback rule on every Pb / Tst / Tbo; Tbo badges drawn; no F"); }
+    { // (1.44.0) Stp: at most one per side, at the origin of the latest Rly / Cob of that side, row 2 = origin -/+ 1 tick, yellow, clear of every other box / text
+      const swc::Engine V = swc::liveView(E, nullptr); int last[2] = { -1, -1 };
+      for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& w = V.W[k]; if ((w.rly || w.cob) && !w.live) last[w.dir > 0 ? 1 : 0] = (int)k; }
+      swc::View z; z.l = 0; z.t = 0; z.r = 30000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1; z.first = z.last - 400;
+      z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; const int f = z.first; z.X = [f](int k) { return 10.0 + (k - f) * 9.0; };
+      double lo = 1e18, hi = -1e18; for (int k = z.first; k <= z.last; ++k) { lo = std::min(lo, B[(size_t)k].l); hi = std::max(hi, B[(size_t)k].h); }
+      z.Y = [lo, hi](double px) { return 100.0 + (hi - px) / (hi - lo + 1e-9) * 2800.0; };
+      const std::vector<swc::Prim> Z = swc::zigLayout(E, z, nullptr, &V); int nS = 0; bool ok = true; std::vector<std::string> prices;
+      for (const swc::Prim& p : Z) if (p.k == 0 && p.col == swc::C_STP) { ++nS;
+          for (const swc::Prim& q : Z) if (&q != &p && q.k != 2 && q.k != 5 && !(q.k == 1 && q.x0 == p.x0 && q.x1 == p.x1 && q.y0 >= p.y0 && q.y1 <= p.y1) && swc::hits(p, q)) ok = false; }
+      for (const swc::Prim& p : Z) if (p.k == 1 && p.plain && p.sub2) for (const swc::Prim& q : Z) if (q.k == 0 && q.col == swc::C_STP && q.x0 == p.x0 && q.y0 < p.y0 && p.y1 <= q.y1) prices.push_back(p.s);
+      bool pxOk = true; for (int sd = 0; sd < 2; ++sd) if (last[sd] >= 0 && V.W[(size_t)last[sd]].s >= z.first) { const swc::Wave& w = V.W[(size_t)last[sd]];
+          char b[32]; std::snprintf(b, sizeof b, "%.2f", w.dir > 0 ? V.B[(size_t)w.s].l - 0.25 : V.B[(size_t)w.s].h + 0.25);
+          if (std::find(prices.begin(), prices.end(), std::string(b)) == prices.end()) pxOk = false; }
+      std::printf("(1.44.0) Stp badges %d, prices %zu, clear %d, prices right %d\n", nS, prices.size(), (int)ok, (int)pxOk);
+      C(nS >= 1 && nS <= 2 && ok && pxOk, "(1.44.0) Stp: latest Rly / Cob of each side only, stop 1 tick past the origin, clear of every other mark"); }
     { // (1.6.0) the Cob badge: every Price Wave Cob in view gets one box with "Cob <level>", in the Cob's colour, nearest the ratio
       long cobs = 0, boxes = 0; bool ok = true; swc::View z; z.l = 0; z.t = 0; z.r = 4000000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1; z.first = 0;
       z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; z.X = [](int k) { return 10.0 + k * 30.0; };
