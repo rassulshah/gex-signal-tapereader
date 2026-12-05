@@ -1,0 +1,65 @@
+// build: g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I.. t_srh.cpp -o t_srh && ./t_srh   (from plugin\tests_sweepcob)
+// StopRunHL.h 1.0.0 (2026-12-05): the stats levels and their side of the open, the push (crossing, extreme, levels taken), the burst x,
+// the depth cap in ADR, back inside, the nightly file (strict), the shared line round trip, the rows and the box layout.
+#include "../StopRunHL.h"
+#include <cstdio>
+static int passes = 0, fails = 0;
+#define C(x, m) do { if (x) ++passes; else { ++fails; std::printf("FAIL %s (line %d)\n", m, __LINE__); } } while (0)
+static const long long D0 = 20790LL * 86400;   // 2026-12-03 00:00 local
+static long long T(int h, int m) { return D0 + h * 3600 + m * 60; }
+int main() {
+    std::printf("[1] levels\n");
+    std::vector<std::pair<std::string, double> > K{ { "ONH", 101.0 }, { "LonHI", 100.5 }, { "PDL", 95.0 }, { "DPoc", 99.0 }, { "PWH", 120.0 }, { "PHL", 98.0 } };
+    std::vector<srh::Lv> L = srh::statLevels(K, 99.5);
+    int hi = 0, lo = 0; for (auto& v : L) { if (v.side < 0) ++hi; else ++lo; }
+    C(hi == 2 && lo == 3, "ONH / LonHI above the open (HOD side); PDL, DPoc, PHL below (LOD side); PWH is not a stats level");
+    bool phl = false; for (auto& v : L) if (v.key == "PHL" && v.name == "PhrL") phl = true; C(phl, "PHL shows as PhrL");
+    std::printf("[2] the push\n");
+    std::vector<srh::Cdl> Cv;   // ES 3-min, END times, from 7:03 to 10:00
+    for (long long t = T(7, 3); t <= T(10, 0); t += 180) { srh::Cdl c; c.t = t; c.o = 99.5; c.h = 99.75; c.l = 99.25; c.c = 99.5; c.buy = 100; c.sell = 100; Cv.push_back(c); }
+    auto at = [&](int h, int m) -> srh::Cdl& { for (auto& c : Cv) if (c.t == T(h, m)) return c; return Cv[0]; };
+    at(9, 3).h = 101.0; at(9, 3).c = 100.6; at(9, 3).buy = 400;            // crosses LonHI (100.5) 2+ ticks, buyers 4x
+    at(9, 6).h = 101.5; at(9, 6).c = 101.2; at(9, 6).buy = 300;             // and ONH (101.0): the push's extreme 101.5
+    at(9, 9).h = 101.2; at(9, 9).c = 100.4; at(9, 12).c = 100.3; at(9, 15).c = 100.2;   // 3 closes back under LonHI
+    double rh = 0, rl = 0;
+    srh::Run r = srh::latest(Cv, L, "ES", 180, 0.25, 1.5, -1, -1, &rh, &rl);
+    C(r.ok && r.dir == -1 && r.name == "ONH" && r.t == T(9, 6), "a HOD-side push, extreme 9:06, its level = ONH (nearest the extreme)");
+    std::printf("  lv %d x %.2f t %lld back %d\n", r.lv, r.x, r.t, (int)r.back);
+    C(r.lv == 2, "it took 2 levels"); C(r.x > 3.9 && r.x < 4.1, "the biggest burst 4.0x (the crossing candle)"); C(r.isExt && rh == 101.5, "the high so far");
+    C(r.back, "closed back under ONH");
+    C(r.hb >= 0 && r.hb < srh::HB_MIN && !r.absorbed, "no hit back (sellers flat after the high), not absorbed (the extreme candle closed above ONH)");
+    { auto C2 = Cv; for (auto& c : C2) if (c.t == T(9, 9) || c.t == T(9, 12)) c.sell = 260;
+      srh::Run h = srh::latest(C2, L, "ES", 180, 0.25, 1.5); C(h.hb > 2.4 && h.hb < 2.7 && srh::word(h.hb) == "Big", "sellers 2.6x after the high = a Big hit back"); }
+    srh::Run r2 = srh::latest(Cv, L, "ES", 180, 0.25, 4.5); C(!r2.ok, "a 4.5x floor hides it");
+    srh::Run r3 = srh::latest(Cv, L, "ES", 180, 0.25, 1.5, 0.05, 4.0); C(!r3.ok, "0.5 / 4.0 = 0.125 ADR deep > the 0.05 cap: hidden");
+    srh::Run r4 = srh::latest(Cv, L, "ES", 180, 0.25, 1.5, 0.30, 4.0); C(r4.ok && r4.adrD > 0.12 && r4.adrD < 0.13, "under a 0.30 cap: shown, 0.125 ADR");
+    std::printf("[3] the nightly file\n");
+    srh::Par P; std::string why;
+    C(srh::parse({ "VERSION,1", "MARKET,ES", "MIN_X,1.25", "MAX_ADR,0.32", "ADR,52.5,2026-12-07", "ASOF,2026-12-05" }, "ES", P, why) && P.tuned && P.minX == 1.25 && P.maxAdr == 0.32 && P.adr == 52.5, "good file");
+    srh::Par Q; C(!srh::parse({ "VERSION,1", "MARKET,NQ", "MIN_X,1.25" }, "ES", Q, why) && !Q.tuned && Q.minX == srh::MIN_X_DEFAULT, "wrong market = compiled");
+    C(!srh::parse({ "VERSION,1", "MARKET,ES", "MIN_X,9" }, "ES", Q, why), "MIN_X out of band refused");
+    C(!srh::parse({ "MARKET,ES", "MIN_X,1.5" }, "ES", Q, why), "no VERSION refused");
+    std::printf("[4] the shared line\n");
+    srh::Line Lb; const std::string e = srh::encode(5000, srh::sessionOf(T(9, 6)), r4);
+    C(srh::decode("ES", e, 6000, Lb) && Lb.dir == -1 && Lb.name == "ONH" && Lb.lv == 2 && Lb.back && Lb.isExt && Lb.t == T(9, 6), "round trip");
+    C(!srh::decode("ES", "1|2|3", 6000, Lb) && !srh::decode("ES", e, srh::FRESH_MS + 6000, Lb), "short / old refused");
+    srh::Line Ln; C(srh::decode("NQ", srh::encode(5000, srh::sessionOf(T(9, 6)), srh::Run()), 6000, Ln) && Ln.dir == 0, "no run yet");
+    std::printf("[5] rows and the box\n");
+    std::vector<srh::Line> lines{ Lb, Ln };
+    auto R = srh::rows(lines, T(9, 30));
+    std::printf("  [%s] [%s] [%s] none %d\n", R[0].l1.c_str(), R[0].l2.c_str(), R[0].l3.c_str(), (int)R[0].none);
+    C(R.size() == 7 && R[0].mkt == "ES" && !R[0].none && R[0].l1 == "ONH 9:06 AM", "ES row: ONH 9:06 AM");
+    C(R[0].l2 == "Big 4.0x - 0.12 ADR deep - 2 lv" || R[0].l2 == "Huge 4.0x - 0.12 ADR deep - 2 lv" || R[0].l2.find("ADR deep - 2 lv") != std::string::npos, "line 2: size, depth, levels");
+    C(R[0].l3 == "No hit back - back inside", "line 3: the hit back (none: the defenders bought 1.0x on the candles after), then back inside");
+    C(R[1].none && R[1].l1 == "no stop run yet" && R[6].mkt == "6E" && R[6].l1 == "-", "NQ no run yet; 6E no line");
+    auto tw = [](const std::string& s, int k) { return (int)s.size() * (k == 5 ? 12 : 7); };
+    srh::Layout Lo = srh::layout(R, 10, 100, 900, 15, tw);
+    bool in = Lo.w > 0; for (auto& i : Lo.items) if (i.x0 < Lo.l || i.x1 > Lo.l + Lo.w || i.y0 < Lo.t || i.y1 > Lo.t + Lo.h) in = false;
+    C(in, "every item inside the box");
+    int big = 0; for (auto& i : Lo.items) if (i.k == 5) ++big; C(big == 7, "the market name alone, big, in each row");
+    C(srh::layout(R, 10, 100, 100, 15, tw).w == 0, "not enough height = no box");
+    C(srh::dateOf(20790) == "2026-12-03" && srh::sessionOf(T(18, 0)) == 20791 && srh::sessionOf(T(9, 0)) == 20790, "dates and sessions (17:00 starts the next)");
+    C(srh::rthOpen(Cv, "ES", 180) == 99.5, "the RTH open = the 8:30 candle's open");
+    std::printf("%d passed, %d failed\n", passes, fails);
+    return fails ? 1 : 0;
+}
