@@ -34,10 +34,12 @@
 #include <string>
 #include <vector>
 #include "WaveStory.h"        // (1.2.0) the read right of the last candle: Trend + one event line (break / level / shortening)
+#include "PullOfLogic.h"       // (1.47.0) the order-flow letters
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.46.0";   // 1.46.0 (2026-12-05 10:42 CT, Rassul "the cob needs to be at least 3 bars and the low of the pivot high bar or the bar before that or the bar after that must have its low above the high of the pivot low bar, this is the no overlap requirement"): a Cob wave needs 3+ bars (origin to pivot, both counted) and NO OVERLAP - bullish: the low of the pivot-high bar, the bar before it or the bar after it is above the high of the origin (pivot-low) bar; bearish: a high below the origin bar's low
+static const char* const VERSION = "1.47.0";   // 1.47.0 (2026-12-05 10:11-11:09 CT, Rassul "for each type of pullback, add a second line that describes the order flow that helped create the turn", "use 1 letter for each", "for stop run use S", "use a comma between different order flow events like I,D", the Cob "add that on the second line ... what led to the cob like a stop run", "the final badge would be rly, having a second line", "ok.. to all"): order-flow letters (PullOfLogic.h) on a 2nd line of the Pb / Tst / Tbo (bar before \xB7 turn bar), Rly and Cob (the bar before .. the bar after the origin, S first; the Cob keeps its level first) badges, black text under a faint line
+// was static const char* const VERSION = "1.46.0";   // 1.46.0 (2026-12-05 10:42 CT, Rassul "the cob needs to be at least 3 bars and the low of the pivot high bar or the bar before that or the bar after that must have its low above the high of the pivot low bar, this is the no overlap requirement"): a Cob wave needs 3+ bars (origin to pivot, both counted) and NO OVERLAP - bullish: the low of the pivot-high bar, the bar before it or the bar after it is above the high of the origin (pivot-low) bar; bearish: a high below the origin bar's low
 // was static const char* const VERSION = "1.45.0";   // 1.45.0 (2026-12-05 10:24-10:27 CT, Rassul "the low of the cob origins low bar should be below the high of the 50 bar low bar", "yes lets implement that"): the Cob origin test uses the bar with the LOWEST LOW OF THE LAST 50 BARS (up to the origin) instead of the session / RTH low bar - bullish: origin low < that bar's high; bearish: origin high > the low of the 50-bar-high bar
 // was static const char* const VERSION = "1.44.0";   // 1.44.0 (2026-12-05 06:39-06:47 CT, Rassul "implement the Stp badge which is at the opposite side of the Rly, it will have a 2nd row that indicates the price level of the stop. make sure it doesn't overlap other badges, make it yellow badge", "make it more compact", "build", mockup stp-badge.html B): a compact yellow "Stp" badge at the origin of the LATEST Rly / Cob of each side, row 2 = the stop 1 tick past the origin (bull: under the origin low; bear: above the origin high), kept clear of every other badge / label
 // was static const char* const VERSION = "1.43.0";   // 1.43.0 (2026-12-05 06:15-06:23 CT, Rassul "another badge for Tbo, which stands for test of the break, so if pb or tst are not there tbo can be there if the pullback wave is below the high of the breakout bar", "all pullback waves need to have a retracement of 38% or more and all have to be less than or equal to .7 distance and have to have less volume", mockup pullback-types.html): ONE pullback rule for Pb / Tst / Tbo (pullOk: retrace >= 0.38 of the Rly, distance <= 0.70 of the Rly, less volume than the Rly); the bkt pullback is drawn as a "Tbo" badge when it is not a Pb / Tst
@@ -506,7 +508,8 @@ inline Engine liveView(const Engine& E, const Bar* form) {
 // ---- drawing: SDK-free primitives ------------------------------------------------------------------------------------------------------------
 struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; int bar = -1; bool thin = false; bool plain = false; bool ctr = false; bool sub2 = false; };   // (1.23.0) small = the 2nd line of a badge (B thrust, Cob level), a smaller font than the badge name   // (1.23.0) ctr = a badge text, centred in its box (x0..x1 = the box)   // (1.8.0) plain = drawn in the regular (not bold) font   // (1.7.0) thin = a 1 px line (the Rly test lines)   // (1.5.0) bar = the pivot bar a ZigZag label / badge belongs to (published so other marks keep clear), -1 = none   // k 0 fill, 1 text (bold 10), 2 line
 struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW; int textH = 14; int lastX = 100000;
-    std::vector<Prim> keep; };   // (1.5.0) pixel boxes other indicators already drew (SignalBoard L / Z / K): our labels and badges go past them
+    std::vector<Prim> keep;
+    std::function<std::string(int, bool)> of; };   // (1.47.0) the host's order-flow letters of a bar for a bullish (true) / bearish turn: footprint A E T D + the nightly's K P I H B   // (1.5.0) pixel boxes other indicators already drew (SignalBoard L / Z / K): our labels and badges go past them
 static const unsigned C_STP = 0x00FACC15;   // (1.44.0) the Stp badge yellow
 static const unsigned C_RLY = 0x003B82F6;   // (1.4.0) the Rly blue (as his HHRly mark)
 static const unsigned C_UP = 0x0022C55E, C_UP_MID = 0x0015803D, C_UP_DIM = 0x0014532D, C_DN = 0x00EF4444, C_DN_MID = 0x00B91C1C, C_DN_DIM = 0x007F1D1D,
@@ -626,6 +629,39 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* f
 
 // the price chart: the ZigZag leg by leg in its colour, the ratio at every pivot (+ above an up pivot, - under a down pivot, as his RTL
 // indicator plots it), the live leg dashed from the last pivot to the newest extreme (it moves until the 3-bar reversal confirms it).
+// (1.47.0) S: a stop run - price traded past the given pivot price and a bar in [c0, c1] closed back through it (bull = a run under a low)
+inline bool stopRunOver(const Engine& E, double piv, int r0, int r1, int c0, int c1, bool bull) {
+    const int n = (int)E.B.size(); bool ran = false, back = false;
+    for (int j = std::max(0, r0); j <= r1 && j < n; ++j) if (bull ? E.B[(size_t)j].l < piv : E.B[(size_t)j].h > piv) ran = true;
+    for (int j = std::max(0, c0); j <= c1 && j < n; ++j) if (bull ? E.B[(size_t)j].c > piv : E.B[(size_t)j].c < piv) back = true;
+    return ran && back;
+}
+// the pivot a turn at wave k's END would run: the end of the earlier wave with the same direction (k - 2)
+inline bool priorSamePivot(const Engine& E, size_t k, double& px) {
+    if (k < 2 || k >= E.W.size()) return false;
+    const Wave& q = E.W[k - 2]; const Wave& w = E.W[k];
+    if (q.dir != w.dir || q.e < 0 || q.e >= (int)E.B.size()) return false;
+    px = q.dir > 0 ? E.B[(size_t)q.e].h : E.B[(size_t)q.e].l;
+    return true;
+}
+// a pullback wave k: "<bar before>\xB7<turn bar>"
+inline std::string pullOf(const Engine& E, const View& v, size_t k) {
+    const Wave& w = E.W[k]; const int e = w.e; if (e < 1 || e >= (int)E.B.size()) return std::string();
+    const bool bull = w.dir < 0;   // a down pullback turns up
+    std::string a = v.of ? v.of(e - 1, bull) : std::string(), b = v.of ? v.of(e, bull) : std::string();
+    double piv = 0;
+    if (priorSamePivot(E, k, piv)) { if (stopRunOver(E, piv, e - 2, e - 1, e - 1, e - 1, bull)) a += 'S'; else if (stopRunOver(E, piv, e - 1, e, e, e, bull)) b += 'S'; }
+    return pof::pullLine(a, b);
+}
+// a Rly / Cob wave k: its origin (the wave before it ended there) - the bar before, the origin bar and the bar after, S first
+inline std::string originOf(const Engine& E, const View& v, size_t k) {
+    const Wave& w = E.W[k]; const int o = w.s; if (o < 1 || o + 1 >= (int)E.B.size()) return std::string();
+    const bool bull = w.dir > 0; std::string all;
+    if (v.of) for (int j = o - 1; j <= o + 1; ++j) all += v.of(j, bull);
+    double piv = 0;
+    if (k >= 1 && priorSamePivot(E, k - 1, piv) && stopRunOver(E, piv, o - 1, o + 1, o, o + 1, bull)) all += 'S';
+    return pof::originLine(all);
+}
 inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* form, const Engine* view = nullptr) {
     std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || E0.B.size() < 2) return P;
     Engine own; if (!view) { own = liveView(E0, form); view = &own; } const Engine& E = *view;   // (1.3.0) the live view: a provisional leg is dashed and repaints
@@ -652,20 +688,25 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         const std::string s = ratioText(w.dr, true, w.dir); const int tw = v.textW(s);
         Prim t; t.k = 1; t.s = s; t.col = w.dir > 0 ? C_UP : C_DN; t.x0 = p.x1 - tw / 2; t.x1 = t.x0 + tw; t.bar = w.e;
         if (place(t, 0)) tx.push_back(t);
-        struct Bd { std::string s; unsigned col; std::string l2; }; std::vector<Bd> bs;
-        if (w.cob) { const size_t a = w.lv.find('/'); bs.push_back(Bd{ "Cob", w.dir > 0 ? C_UP : C_DN, a == std::string::npos ? w.lv : w.lv.substr(0, a) }); }   // (1.23.0, Rassul 23:22 CT "for the Cob badge, put the level below the cob") "Cob" with its level on a small 2nd line   // (1.6.0, Rassul 08:08 CT "update the cob badge so its consistent with the Cob that i display on the Price Wave") the Price Wave Cob, nearest the ratio
+        struct Bd { std::string s; unsigned col; std::string l2; bool ofl = false; }; std::vector<Bd> bs;
+        const size_t kw = (size_t)(&w - &E.W[0]);   // (1.47.0) this wave's index, for its order-flow letters
+        if (w.cob) { const size_t a = w.lv.find('/'); std::string lv2 = a == std::string::npos ? w.lv : w.lv.substr(0, a); const std::string of2 = originOf(E, v, kw);
+            if (!of2.empty()) lv2 += (lv2.empty() ? "" : " ") + of2;
+            bs.push_back(Bd{ "Cob", w.dir > 0 ? C_UP : C_DN, lv2, true }); }   // (1.23.0, Rassul 23:22 CT "for the Cob badge, put the level below the cob") "Cob" with its level on a small 2nd line   // (1.6.0, Rassul 08:08 CT "update the cob badge so its consistent with the Cob that i display on the Price Wave") the Price Wave Cob, nearest the ratio
         if (w.lvp) bs.push_back(Bd{ "Lvp", w.dir > 0 ? C_DN : C_UP, "" });   // (1.3.0) the Cob's colour
-        if (w.pb && !w.lvp) bs.push_back(Bd{ "Pb", w.dir > 0 ? C_DN : C_UP, "" });
-        if (w.tst) bs.push_back(Bd{ "Tst", w.dir > 0 ? C_DN : C_UP, "" });
-        if (w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tbo", w.dir > 0 ? C_DN : C_UP, "" });   // (1.43.0) test of the break bar, when no Pb / Tst   // (1.27.0) the test of the break line, the Pb's colour   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
-        if (w.rly) bs.push_back(Bd{ "Rly", C_RLY, "" });                     // (1.5.0) a badge, as the others
+        const std::string pof2 = (w.pb || w.tst || w.bkt) ? pullOf(E, v, kw) : std::string();   // (1.47.0)
+        if (w.pb && !w.lvp) bs.push_back(Bd{ "Pb", w.dir > 0 ? C_DN : C_UP, pof2, true });
+        if (w.tst) bs.push_back(Bd{ "Tst", w.dir > 0 ? C_DN : C_UP, pof2, true });
+        if (w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tbo", w.dir > 0 ? C_DN : C_UP, pof2, true });   // (1.43.0) test of the break bar, when no Pb / Tst   // (1.27.0) the test of the break line, the Pb's colour   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
+        if (w.rly) bs.push_back(Bd{ "Rly", C_RLY, originOf(E, v, kw), true });                     // (1.5.0) a badge, as the others
         for (const Bd& d : bs) { const std::string& b2 = d.s; const int bw2 = std::max(v.textW(b2), d.l2.empty() ? 0 : v.textW(d.l2)) + BADGE_PAD;
             const int hh = d.l2.empty() ? v.textH : 2 * v.textH - ROW2_CUT;
             Prim f; f.k = 0; f.col = d.col; f.x0 = p.x1 - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = w.e;
             if (!place(f, 3, hh)) continue;
             Prim g; g.k = 1; g.s = b2; g.col = 0x00FFFFFF; g.x0 = f.x0; g.x1 = f.x1; g.y0 = f.y0; g.y1 = f.y0 + v.textH; g.ctr = true;
             badges.push_back(f); tx.push_back(g);
-            if (!d.l2.empty()) { Prim g2 = g; g2.s = d.l2; g2.sub2 = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; tx.push_back(g2); } }
+            if (!d.l2.empty()) { Prim g2 = g; g2.s = d.l2; g2.sub2 = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; if (d.ofl) g2.col = 0x00000000; tx.push_back(g2);   // (1.47.0) black letters
+                if (d.ofl) { Prim ln; ln.k = 2; ln.thin = true; ln.col = 0x00000000; ln.x0 = f.x0 + 2; ln.x1 = f.x1 - 2; ln.y0 = ln.y1 = f.y0 + v.textH - 1; badges.push_back(ln); } } }   // the faint line under the name
     }
     // (1.13.0) the Rev badge on its candle: green over a bullish Rev candle, red under a bearish one, past what is already placed
     std::vector<Prim> dots;   // (1.31.0) the thrust dot in the middle of each R candle, drawn last (over the candle)

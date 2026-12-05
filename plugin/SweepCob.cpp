@@ -77,6 +77,8 @@ struct SWState {
     cb::Peers peers;   // (1.36.0) the other plugins' right-side columns on this chart
     swc::WavePoc wp; size_t wpBars = 0;   // (1.38.0) the Wave POC of the latest Rly / Cob (rebuilt in calc when that wave changes, retried each new bar while its volume at price is missing)
     std::string cbbKey, cbbVal; long long cbbMs = -100000;   // (1.32.0) the bottom Cob box's rectangle on the banner board (LRA_CBB_), re-set on change or every 20 s
+    std::map<long long, pof::FpBar> fp; std::map<long long, std::pair<std::string, std::string> > ofAt; long long ofMs = -100000; size_t ofN = 0;   // (1.47.0) footprint per closed bar (newest 3000) and the letters per bar
+    pof::Book book; long long bookMs = -100000; std::string bookWhy = "not read yet"; long long bookSize = -1;   // (1.47.0) the nightly order-book letters
     swc::Engine V; bool vOk = false; long long vMs = -100000; size_t vN = 0; double vH = 0, vL = 0, vC = 0;   // (1.3.0) the live view (swc::liveView), rebuilt in calc when the bars / the forming bar changed, at most every 250 ms
 };
 
@@ -109,6 +111,7 @@ public:
     void live(SWState& S);
     void cobBoxPublish(SWState& S);
     void wavePoc(SWState& S);
+    void orderFlow(SWState& S);
     void cobBoxDraw(SWState& S, const RCT& pane, int lastX);
     long long localSec(RTDATE d);
 };
@@ -298,6 +301,53 @@ void SWC_CLASS::wavePoc(SWState& S) {
     (void)S;
 #endif
 }
+
+// (1.47.0) the order-flow letters for the Pb / Tst / Tbo / Rly / Cob badges: for every bar a badge reads (the pullback's turn bar and the bar
+// before; the Rly / Cob origin and the bars either side), the footprint letters from IRT's volume at price (closed bars cached by time,
+// the forming bar read fresh) plus the nightly file's order-book letters (lsFlexLevels\SweepCob\LRA-PullOf-<MKT>.csv, looked at every 30 s,
+// at most 1 MiB / 20000 lines; garbled = none, the reason in the status). At most once a second.
+void SWC_CLASS::orderFlow(SWState& S) {
+#ifdef SWC_ZIG
+    const long long now = swcMs(); if (now - S.ofMs < 1000 && now >= S.ofMs && S.ofN == S.E.B.size()) return; S.ofMs = now; S.ofN = S.E.B.size();
+    if (now - S.bookMs >= 30000 || now < S.bookMs) { S.bookMs = now;
+        const std::string flex = swcFlex();
+        if (!flex.empty() && !S.E.mkt.empty()) { const std::string path = flex + SWC_SEP "SweepCob" SWC_SEP "LRA-PullOf-" + S.E.mkt + ".csv";
+            std::ifstream f(path.c_str(), std::ios::binary);
+            if (!f) { S.book = pof::Book(); S.bookWhy = "no file"; S.bookSize = -1; }
+            else { f.seekg(0, std::ios::end); const long long sz = (long long)f.tellg(); f.seekg(0);
+                if (sz != S.bookSize) { std::vector<std::string> L; std::string ln; long long bytes = 0; bool big = sz > (1 << 20);
+                    while (!big && std::getline(f, ln)) { bytes += (long long)ln.size() + 1; if (bytes > (1 << 20) || L.size() >= 20000) { big = true; break; } L.push_back(ln); }
+                    pof::Book b; if (big) { S.book = pof::Book(); S.bookWhy = "file too big"; } else if (pof::parse(L, S.E.mkt, b)) { S.book = b; S.bookWhy = b.why; } else { S.book = pof::Book(); S.bookWhy = b.why; }
+                    S.bookSize = sz; } } } }
+    const swc::Engine& D = S.vOk ? S.V : S.E; const int n = (int)D.B.size(); if (n < 3 || !(S.tick > 0)) return;
+    std::set<int> need;
+    for (size_t k = 0; k < D.W.size(); ++k) { const swc::Wave& w = D.W[k]; if (w.e < n - 1500) continue;
+        if (w.pb || w.tst || w.bkt) { need.insert(w.e - 1); need.insert(w.e); }
+        if (w.rly || w.cob) { need.insert(w.s - 1); need.insert(w.s); need.insert(w.s + 1); } }
+    RTARRAYP vap(barVolumeProfile); std::vector<cppExtension::VOLPROFILE> rows;
+    auto fpOf = [&](int j, pof::FpBar& out) -> bool {
+        if (j < 0 || j >= n) return false;
+        const swc::Bar& b = D.B[(size_t)j]; const bool forming = j >= (int)S.E.B.size();
+        if (!forming) { const auto it = S.fp.find(b.t); if (it != S.fp.end()) { out = it->second; return out.ok; } }
+        cppExtension::BARSTATISTICS st; const int c = swcVapStats(&vap, j + S.off, &st);
+        pof::FpBar x; x.o = b.o; x.h = b.h; x.l = b.l; x.c = b.c;
+        if (c > 0 && c <= 4000) { rows.resize((size_t)c);
+            if (swcVapRows(&vap, j + S.off, &rows[0], c) == c) { x.ok = true;
+                for (int i = 0; i < c; ++i) { const double px = (double)rows[(size_t)i].price; const long long bu = rows[(size_t)i].buyVolume, se = rows[(size_t)i].sellVolume;
+                    if (!std::isfinite(px) || px <= 0 || bu < 0 || se < 0) continue;
+                    pof::Row r; r.px = px; r.buy = bu; r.sell = se; x.rows.push_back(r); x.buy += bu; x.sell += se; } } }
+        if (!forming && x.ok) { S.fp[b.t] = x; while (S.fp.size() > 3000) S.fp.erase(S.fp.begin()); }
+        out = x; return x.ok; };
+    std::map<long long, std::pair<std::string, std::string> > at;
+    for (const int j : need) { if (j < 1 || j >= n) continue; pof::FpBar cur, prev; const bool ok = fpOf(j, cur); const bool okp = fpOf(j - 1, prev);
+        std::string u = ok ? pof::fpLetters(cur, okp ? &prev : nullptr, true, S.tick) : std::string(), d = ok ? pof::fpLetters(cur, okp ? &prev : nullptr, false, S.tick) : std::string();
+        const auto bk = S.book.at.find(D.B[(size_t)j].t); if (bk != S.book.at.end()) { u += bk->second.first; d += bk->second.second; }
+        at[D.B[(size_t)j].t] = std::make_pair(u, d); }
+    S.ofAt.swap(at);
+#else
+    (void)S;
+#endif
+}
 static long long cbxSteadyMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 void SWC_CLASS::cobBoxPublish(SWState& S) {
 #ifdef SWC_ZIG
@@ -390,6 +440,7 @@ void SWC_CLASS::pump() {
     try { live(*S); } catch (...) { S->vOk = false; }
     try { cobBoxPublish(*S); } catch (...) {}
     try { wavePoc(*S); } catch (...) { S->wp = swc::WavePoc(); S->wp.why = "fault"; }
+    try { orderFlow(*S); } catch (...) { S->ofAt.clear(); }
     try { status(*S); } catch (...) { ++S->statusFails; }
     try { record(*S); } catch (...) { ++S->statusFails; }
 }
@@ -425,6 +476,7 @@ int SWC_CLASS::draw(void) {
                     int l = 0, t = 0, r = 0, b = 0; sb::tagBox(x, (int)std::lround(v.X(j)), (int)std::lround(v.Y(D.B[(size_t)j].h)), (int)std::lround(v.Y(D.B[(size_t)j].l)), l, t, r, b);
                     swc::Prim k; k.k = 0; k.x0 = l; k.y0 = t; k.x1 = r; k.y1 = b; v.keep.push_back(k); } } } catch (...) { v.keep.clear(); }
         std::vector<swc::Prim> P = swc::wavePocLayout(S->wp, v, S->tick);   // (1.38.0) the Wave POC first: under the ZigZag and badges
+        v.of = [S, &D](int j, bool bull) { if (j < 0 || j >= (int)D.B.size()) return std::string(); const auto it = S->ofAt.find(D.B[(size_t)j].t); return it == S->ofAt.end() ? std::string() : (bull ? it->second.first : it->second.second); };   // (1.47.0)
         { const std::vector<swc::Prim> Z = swc::zigLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr); P.insert(P.end(), Z.begin(), Z.end()); }
         try { std::vector<sb::Ev> board;
             for (const swc::Prim& p : P) { if ((p.k != 0 && p.k != 1) || p.bar < 0 || p.bar >= (int)D.B.size()) continue; const swc::Bar& cb = D.B[(size_t)p.bar]; sb::Ev e;
@@ -517,11 +569,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.46.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.47.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.46.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.47.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
