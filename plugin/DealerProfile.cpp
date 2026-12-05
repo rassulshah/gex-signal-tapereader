@@ -179,7 +179,8 @@ static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.86.2";   // (2.86.2, 2026-12-04 23:00 CT his screenshot) the stale options headers fit their column ("MQ 6h old")
+static const char* DP_VERSION = "2.87.0";   // (2.87.0, Rassul 2026-12-05 11:04 CT "ok.. to all including prior"): after the close the read boxes stay up (lsSweepCobZig's LRA_PBA_ is kept while no new candle has come since it was written - Price Wave only re-writes it when it redraws) and the options headers read "MQ closed" (grey) when the last grid is the last session's close and MenthorQ is not trading (was red "MQ 6h old")
+// was DP_VERSION = "2.86.2";   // (2.86.2, 2026-12-04 23:00 CT his screenshot) the stale options headers fit their column ("MQ 6h old")
 // was static const char* DP_VERSION = "2.86.1";   // (2.86.1, Rassul 2026-12-04 21:31 CT "get rid of the question mark") no "?" on the Opt since column
 // was static const char* DP_VERSION = "2.86.0";   // (2.86.0, Rassul 2026-12-04 19:58-21:02 CT, mockup cob-steps.html, "build all") the four columns LMT CHANGE (per candle, per row: added - pulled, F = filled) | OPT SINCE | OPT VOL | LIMITS; PS / CR badges (green / red) on the put support / call resistance strikes + their dashed lines (no text); the LIMITS box (verdict, buyers, sellers) and the OPTIONS box (call resistance, put support: calls / puts added since the high, share, pace, Building / Steady / Fading) bottom centre; one record per candle (LimitProfile-PBR-<MKT>.csv)
 // was static const char* DP_VERSION = "2.85.0";   // (2.85.0, Rassul 2026-12-04 15:14-16:55 CT "limit profile ... not cpu and memory intensive", "limit orders added", "color by intensity", "get rid of the vol column", "get rid of liq column", "limt since rly and opt since rly as the first two columns", stale MenthorQ / sign-in, "go"): four 90 px columns Lmt since Rly | Opt since Rly | Limits | Opt Vol (LimitColLogic 1.0.0), intensity colour + text, the Vol and Liq columns and their reads gone, options columns cached, faded 10+ min / hidden 30+ min / "MQ: log in"
@@ -423,6 +424,7 @@ public:
         bool gNative = false; int gShown = 0, gSingle = 0, gS20 = 0, gReal = 0; long long gBook = 0; std::vector<sb::Fact> gHold; long long gHoldSlot = -1; int gHeld = 0, gNodes = 0, gBadges = 0, gLevelRows = 0, gDarkInk = 0; char kingMark = 0; int kingRanksDropped = 0, kingMarkDrawn = 0, kingLines = 0, kingFails = 0;   /* (2.67.0) the one king: its mark now, ranked rows not shown, marks drawn, record lines / failed appends */   /* (2.65.0) level liquidity rows, lot texts in dark ink */ std::shared_ptr<lpf::Feed> lf; std::string lfText = "off"; long long lfEvents = 0; bool lfUsed = false;   /* (2.63.0) the own order feed (one per chart, alive for the chart's life) */ struct GSeg { long long key = 0, t0 = 0, t1 = 0; bool bid = true; std::string name; double px = 0; long long lots = 0, logged = 0; int pct = 0; long long node = 0; bool conf = false; };   /* (2.68.0) node = the node's price (ticks) when the stretch started; conf = the row also names a MenthorQ level */ llq::Tracker ll; std::string llSess; long long llEvalMs = -2, llLastBar = 0, llPubS = 0; std::string llPubBody; int llRecLines = 0, llRecFails = 0, llPubWrites = 0, llPubFails = 0, llMarksDrawn = 0, llEndsDrawn = 0;   /* (2.68.0) LevelLiq.h */ lqz::Engine lqz; gxc::Engine gx; long long gxStamp = -2; int gxDrawn = 0; /* (2.79.0) the GEX column */ gxc::Engine vx; int vxDrawn = 0, vxReads = 0, vxNodes = 0, vxNodesAll = 0; std::string vxWhy = "no read yet"; int ovDrawnT = 0, ovDrawnA = 0, ovRecLines = 0, ovRecFails = 0; long long ovRecId = -1; lmc::Counts lm; long long lmPassUs = 0, lmPassMaxUs = 0, lmPasses = 0; int lmDrawnA = 0, lmDrawnT = 0; long long ovCacheStamp = -9, ovCacheExt = -9; ovl::Col ovT, ovA; /* (2.85.0) the limit counts + the options columns cached per file / Rly */ lmc::Snap chgOpen; lmc::Chg chgLast; std::vector<lmc::Chg> chgHist; long long chgBarT = -1, pbRecT = -1; int chgBars = 0, pbDrawn = 0, pbRec = 0, pbRecFails = 0, psDrawn = 0; std::string pbWhy = "not drawn yet", pbLast; /* (2.86.0) Lmt change snapshots + the read boxes */ std::string ovWhy = "not drawn yet"; /* (2.84.0) the options-volume columns */ /* (2.82.0) the last Vol read, for the status file */ /* (2.81.0) the Vol column: the same engine over the volume at price (this session; + the prior one when a range is thin) */ std::string lqzId; long long lqzLastBar = 0, lqzParamMs = -100000, lqzCtxMs = -1; double lqzTick = 0; int lqzRec = 0, lqzRecFails = 0, lqzDrawn = 0, lqzParams = 0; std::string lqzCtxText = "none";   /* (2.73.0) LiqZoneLogic.h */ int gSegLines = 0, gSegFails = 0;   /* (2.61.0) name / px / most lots / pct + the last recorded t1 */ std::vector<GSeg> gSegs; int gSegDrawn = 0;   /* (2.60.0) bright stretches of a level line: level tick key, CT seconds */ std::map<long long, std::pair<long long, long long> > gSince;   /* (2.59.0) the held minute, node counts, first / last seen per node */   // (2.54.0) the native top book (kind G from lsBookFlow)
         bool lpProto = false, kOn = true, rkHide = false, kingMatched = false; long long lpTracked = 0; int lpCover = -1, lpKings = 0;   // (2.52.2) lsLiquidityProfile 0.73 king / warm-up (B codes 3 / 9)
         double rankReachPx = 0; lrk::History rankHist; int histWrites = 0, histFails = 0, histLines = 0; std::string histMkt;   // (2.37.0) 0.25 ATR rank reach + the rank-change history file
+        long nbSeen = -1; long long nbChgMs = 0;   // (2.87.0) the bar count last seen and when it changed (a banner written since then is still current)
         COLOR keysBg = 0;   // (2.36.1) the Key Levels column ground colour drawn (= getBackgroundColor)
         int xlines = 0, xlinesVwap = 0, xlinesHtf = 0, xlinesRs = 0; std::string htfLine; int htfAdded = 0;   // (2.66.0) the 3-hour S / R: rows without their own dim line, the status line, levels added / joined   // (2.53.0) dim level lines drawn / VWAP rows skipped
         long acN = -1; long long acLastT = -1, acStamp = -2; int acClock = -99999, acIdx = -1; long long acScans = 0; std::string acPath;   // (2.64.0) alignContract: the candle at the dealer file's minute, looked for once per candle / file
@@ -2173,7 +2175,15 @@ void DealerProfile::flushLines(const Settings& S)
             cs.ovCacheStamp = loadedStamp; cs.ovCacheExt = tExt; cs.ovT = ovl::today(ovh, (double)off); cs.ovA = ovl::added(ovh, tExt, (double)off); }
         const ovl::Col& T = cs.ovT; const ovl::Col& A = cs.ovA;
         const long long cts = ctNowSec(); const long long ageS = (ovh.ok() && cts > 0) ? cts - ovh.t.back() : -1;
-        const bool mqOut = mqState == "signed-out", mqStale = ageS > 1800, mqOld = ageS > 600;
+        // (2.87.0) MenthorQ closed: not trading now (weekday outside 08:30-15:15 CT, or the weekend) and the last grid is from 13:00 CT or later of the
+        // last trading day - its age is the close, not a problem (grey "MQ closed", no red)
+        bool mqClosed = false;
+        if (ovh.ok() && cts > 0) { const long long dN = cts / 86400, sN = cts % 86400, dG = ovh.t.back() / 86400, sG = ovh.t.back() % 86400;
+            auto wd = [](long long d) { return (int)(((d % 7) + 11) % 7); };   // 0 = Sunday (day 0 = 1970-01-01, a Thursday)
+            const bool wkNow = wd(dN) >= 1 && wd(dN) <= 5, open = wkNow && sN >= 8 * 3600 + 30 * 60 && sN < 15 * 3600 + 15 * 60;
+            long long last = dN; if (!(wkNow && sN >= 15 * 3600)) { last = dN - 1; while (wd(last) == 0 || wd(last) == 6) --last; }
+            mqClosed = !open && dG == last && sG >= 13 * 3600; }
+        const bool mqOut = mqState == "signed-out", mqStale = ageS > 1800 && !mqClosed, mqOld = ageS > 600 && !mqClosed;
         cs.ovWhy = mqOut ? std::string("MenthorQ signed out") : !T.ok ? T.why : !A.ok ? A.why : A.why.empty() ? std::string("since the Rly high") : A.why;
         if (ageS >= 0) cs.ovWhy += ",grid " + std::to_string(ageS / 60) + " min old";
         // the price scale of the last bar: pixels per tick and the visible ticks
@@ -2238,8 +2248,9 @@ void DealerProfile::flushLines(const Settings& S)
         // headers: the options headers carry the MenthorQ state (red when signed out, the grid's age when old)
         char ag[24] = ""; if (ageS >= 600) { if (ageS >= 3600) std::snprintf(ag, sizeof ag, " %lldh", ageS / 3600); else std::snprintf(ag, sizeof ag, " %lldm", ageS / 60); }   // (2.86.2) hours past 60 min
         const char* since = gw.dir < 0 ? "Opt since Lo" : "Opt since Hi";   // (2.86.2) a stale grid: "MQ 6h old" (the 2.86.1 "MQ stale 362m" ran into the next column's header)
-        const std::string h1 = mqOut ? std::string("MQ: log in") : mqStale ? std::string("MQ") + ag + " old" : std::string(since) + ag;
-        const std::string h3 = mqOut ? std::string("MQ: log in") : mqStale ? std::string("MQ") + ag + " old" : std::string("Opt Vol") + ag;
+        if (mqClosed) ag[0] = 0;   // (2.87.0)
+        const std::string h1 = mqOut ? std::string("MQ: log in") : mqClosed ? std::string("MQ closed") : mqStale ? std::string("MQ") + ag + " old" : std::string(since) + ag;
+        const std::string h3 = mqOut ? std::string("MQ: log in") : mqClosed ? std::string("MQ closed") : mqStale ? std::string("MQ") + ag + " old" : std::string("Opt Vol") + ag;
         const COLOR hc = (mqOut || mqStale) ? (COLOR)0x00EF4444 : C_HEAD;
         textLJ((short)(c0 + 4), (short)(pane.top + 4 + th / 2), cs.chgLast.ok ? "Lmt change" : "Lmt change -", C_HEAD, zf, true);
         textLJ((short)(c1 + 4), (short)(pane.top + 4 + th / 2), h1.c_str(), hc, zf, true);
@@ -3252,6 +3263,7 @@ void DealerProfile::liqZoneStep(ColsState& cs, lpf::Feed& F, const std::string& 
 {
     if (!(tick > 0) || mkt.empty() || nb < 2) return;
     cs.lqzTick = tick;
+    if (nb != cs.nbSeen) { cs.nbSeen = nb; cs.nbChgMs = nowF; }
     const std::string id = mkt + "|" + cs.sym + "|" + std::to_string(cs.spb) + "|" + cs.chart;
     if (cs.lqzId != id) { cs.gx = gxc::Engine(); cs.vx = gxc::Engine(); cs.gxStamp = -2; cs.lqz.reset(); cs.lqz.setParams(lqz::forMarket(mkt)); cs.lqzId = id; cs.lqzLastBar = 0; cs.lqzParamMs = -100000; }
     if (nowF - cs.lqzParamMs >= 60000 || nowF < cs.lqzParamMs) {   // the nightly's per-market values, once a minute (bounded read; garbled = defaults)
@@ -3262,7 +3274,7 @@ void DealerProfile::liqZoneStep(ColsState& cs, lpf::Feed& F, const std::string& 
     {   lqz::Ctx c; std::string val; cs.lqzCtxText = "none";
         if (!cs.sym.empty() && bb::bbGet(bb::key("LRA_PBA_", cs.sym, cs.spb, cs.chart), val) && val.size() < 400) {
             const size_t bar = val.find('|'); long long st = -1;
-            if (bar != std::string::npos && bb::num(val.substr(0, bar), st) && nowF >= st && nowF - st <= bb::FRESH_MS) {
+            if (bar != std::string::npos && bb::num(val.substr(0, bar), st) && nowF >= st && (nowF - st <= bb::FRESH_MS || (st >= cs.nbChgMs - 5000 && nowF - st <= 24LL * 3600 * 1000))) {   // (2.87.0) + no new candle since it was written
                 const std::vector<std::string> f = bb::split(val.substr(bar + 1), ',', 8); long long d = 0, tt = 0, a = 0;   // (2.77.0) 8 fields: + pullback extreme, confirmed
                 if ((f.size() == 5 || f.size() == 6 || f.size() == 8) && bb::num(f[0], d) && (d == 1 || d == -1) && bb::num(f[3], tt) && bb::num(f[4], a)) {
                     char* e1 = nullptr; char* e2 = nullptr; const double org = std::strtod(f[1].c_str(), &e1), ext = std::strtod(f[2].c_str(), &e2);
