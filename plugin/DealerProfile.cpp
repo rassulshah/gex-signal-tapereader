@@ -179,7 +179,8 @@ static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.86.1";   // (2.86.1, Rassul 2026-12-04 21:31 CT "get rid of the question mark") no "?" on the Opt since column
+static const char* DP_VERSION = "2.86.2";   // (2.86.2, 2026-12-04 23:00 CT his screenshot) the stale options headers fit their column ("MQ 6h old")
+// was static const char* DP_VERSION = "2.86.1";   // (2.86.1, Rassul 2026-12-04 21:31 CT "get rid of the question mark") no "?" on the Opt since column
 // was static const char* DP_VERSION = "2.86.0";   // (2.86.0, Rassul 2026-12-04 19:58-21:02 CT, mockup cob-steps.html, "build all") the four columns LMT CHANGE (per candle, per row: added - pulled, F = filled) | OPT SINCE | OPT VOL | LIMITS; PS / CR badges (green / red) on the put support / call resistance strikes + their dashed lines (no text); the LIMITS box (verdict, buyers, sellers) and the OPTIONS box (call resistance, put support: calls / puts added since the high, share, pace, Building / Steady / Fading) bottom centre; one record per candle (LimitProfile-PBR-<MKT>.csv)
 // was static const char* DP_VERSION = "2.85.0";   // (2.85.0, Rassul 2026-12-04 15:14-16:55 CT "limit profile ... not cpu and memory intensive", "limit orders added", "color by intensity", "get rid of the vol column", "get rid of liq column", "limt since rly and opt since rly as the first two columns", stale MenthorQ / sign-in, "go"): four 90 px columns Lmt since Rly | Opt since Rly | Limits | Opt Vol (LimitColLogic 1.0.0), intensity colour + text, the Vol and Liq columns and their reads gone, options columns cached, faded 10+ min / hidden 30+ min / "MQ: log in"
 // was DP_VERSION = "2.84.0";   // (2.84.0, Rassul 2026-12-04 14:01-14:25 CT "can you show the profile and change profile for volume", "i also think we can remove the gex column", "lets go with 90px. build"): the GEX column (GE / GT) gives its place to two options-volume columns, 90 px each - options traded today per strike | added since the Rly high (OptVolLogic 1.0.0, dealer file OVK / OVH rows)
@@ -2235,10 +2236,10 @@ void DealerProfile::flushLines(const Settings& S)
         optCol(T, c2, c3, (COLOR)0x003B82F6, false, cs.ovDrawnT, psPx, crPx);
         limCol(false, c3, c4, cs.lmDrawnT);
         // headers: the options headers carry the MenthorQ state (red when signed out, the grid's age when old)
-        char ag[24] = ""; if (ageS >= 600) std::snprintf(ag, sizeof ag, " %lldm", ageS / 60);
-        const char* since = gw.dir < 0 ? "Opt since Lo" : "Opt since Hi";
-        const std::string h1 = mqOut ? std::string("MQ: log in") : mqStale ? std::string("MQ stale") + ag : std::string(since) + ag;
-        const std::string h3 = mqOut ? std::string("MQ: log in") : mqStale ? std::string("MQ stale") + ag : std::string("Opt Vol") + ag;
+        char ag[24] = ""; if (ageS >= 600) { if (ageS >= 3600) std::snprintf(ag, sizeof ag, " %lldh", ageS / 3600); else std::snprintf(ag, sizeof ag, " %lldm", ageS / 60); }   // (2.86.2) hours past 60 min
+        const char* since = gw.dir < 0 ? "Opt since Lo" : "Opt since Hi";   // (2.86.2) a stale grid: "MQ 6h old" (the 2.86.1 "MQ stale 362m" ran into the next column's header)
+        const std::string h1 = mqOut ? std::string("MQ: log in") : mqStale ? std::string("MQ") + ag + " old" : std::string(since) + ag;
+        const std::string h3 = mqOut ? std::string("MQ: log in") : mqStale ? std::string("MQ") + ag + " old" : std::string("Opt Vol") + ag;
         const COLOR hc = (mqOut || mqStale) ? (COLOR)0x00EF4444 : C_HEAD;
         textLJ((short)(c0 + 4), (short)(pane.top + 4 + th / 2), cs.chgLast.ok ? "Lmt change" : "Lmt change -", C_HEAD, zf, true);
         textLJ((short)(c1 + 4), (short)(pane.top + 4 + th / 2), h1.c_str(), hc, zf, true);
@@ -3596,6 +3597,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.86.1");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.86.2");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }
