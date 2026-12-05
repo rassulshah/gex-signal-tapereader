@@ -14,8 +14,12 @@ int main() {
     const swc::Wave& w = D.W[(size_t)k]; ok(w.rly && D.B[(size_t)w.s].l == 7408.0 && D.B[(size_t)w.e].h == 7437.25, "the latest is the 11:00 -> 11:54 Rly");
     swc::WavePoc P; P.s = w.s; P.e = w.e; P.dir = w.dir; P.org = 7408.0; P.ext = 7437.25;
     { std::ifstream in("es_1202_rly_vap.txt"); double p, v; while (in >> p >> v) P.rows.push_back(std::make_pair(p, v)); }
-    ok(swc::wavePocPick(P, 0.25) && P.pocPx == 7413.5 && P.pocVol == 5105 && std::fabs(P.r38 - 7426.0765) < 1e-3, "P 7413.50 (5.1k) at or below the 38.2%");
-    { swc::WavePoc Q = P; Q.dir = -1; Q.org = 7437.25; Q.ext = 7408.0; ok(swc::wavePocPick(Q, 0.25) && Q.pocPx >= Q.r38, "bearish mirror: at or above the 38.2%"); }
+    ok(swc::wavePocPick(P, 0.25) && P.pocPx == 7413.5 && P.pocVol == 5105 && std::fabs(P.r38 - 7422.625) < 1e-3, "P 7413.50 (5.1k) between the origin and the 50% (1.40.0)");
+    { swc::WavePoc Q = P; Q.dir = -1; Q.org = 7437.25; Q.ext = 7408.0; ok(swc::wavePocPick(Q, 0.25) && Q.pocPx >= Q.r38, "bearish mirror: at or above the 50%"); }
+    {   // (1.40.0) ES Dec 4, the 1:42 -> 2:27 PM Rly down 7322.25 -> 7278.25 (Rithmic recording): P 7317 between the origin and the 50% (the old 38.2% rule gave 7295.50)
+        swc::WavePoc D; D.dir = -1; D.org = 7322.25; D.ext = 7278.25;
+        for (const auto& r : { std::make_pair(7295.5, 2862.0), std::make_pair(7294.5, 3015.0), std::make_pair(7317.0, 2438.0), std::make_pair(7307.0, 1500.0), std::make_pair(7300.0, 2300.0) }) D.rows.push_back(r);
+        ok(swc::wavePocPick(D, 0.25) && D.pocPx == 7317.0 && D.r38 == 7300.25, "Dec 4: P 7317 (the 7294.50 / 7295.50 rows are under the 50%)"); }
     { swc::WavePoc Z = P; Z.rows.clear(); Z.rows.push_back(std::make_pair(7436.0, 100.0)); ok(!swc::wavePocPick(Z, 0.25), "no row in the zone: none"); }
     P.endBar = swc::wavePocEnd(D, P); ok(P.endBar == -1, "not closed through yet (the 12:33 Tst held 7419.25)");
     swc::View v; v.l = 0; v.r = 2000; v.t = 0; v.b = 800; v.first = 0; v.last = (int)D.B.size() - 1; v.bw = 6; v.lastX = 1500;

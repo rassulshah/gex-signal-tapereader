@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.39.0";   // 1.39.0 (2026-12-04 19:19 CT, Rassul "once price touches the poc level +.2 atr you can stop extending it as well as if there is another rly or cob or after 1 hr", 21:02 "build all"): the P line ends at the first candle that touches P +- 0.2 ATR(13) (Wilder), closes through it, or 1 hour after the wave's end; LRA_WPC_ shares P with the Limit Profile (its buy zone)
+static const char* const VERSION = "1.40.0";   // 1.40.0 (2026-12-04 23:09 CT, Rassul "i like this better. from now on draw the profile from 0 to 50%, this will help get a better pullback level", mockup new-p.html): the Wave POC profile is drawn from the origin to the 50% retracement only and P = its biggest row (was: P at / beyond the 38.2%, the whole wave drawn); the 50% tick replaces the 38.2%
+// was static const char* const VERSION = "1.39.0";   // 1.39.0 (2026-12-04 19:19 CT, Rassul "once price touches the poc level +.2 atr you can stop extending it as well as if there is another rly or cob or after 1 hr", 21:02 "build all"): the P line ends at the first candle that touches P +- 0.2 ATR(13) (Wilder), closes through it, or 1 hour after the wave's end; LRA_WPC_ shares P with the Limit Profile (its buy zone)
 // was static const char* const VERSION = "1.38.0";   // 1.38.0 (2026-12-04 16:30-16:55 CT, Rassul "bring back wave poc for the rallies and cobs ... the poc at or below the 38% retracement", "profiling the latest rly or cob", "go"): the Wave POC on the latest Rly / Cob (wavePocPick / wavePocLayout), volume at price from IRT
 // was static const char* const VERSION = "1.37.0";   // 1.37.0 (2026-12-04 15:11 CT, Rassul "lets change the rule to close above the high instead of low above the high"): Rly rule 2 = the pivot candle closes beyond the previous same-side pivot candle's extreme
 // was static const char* const VERSION = "1.36.0";   // 1.36.0 (2026-12-04 12:04 CT): the Rly / Cob waves shared with lsMFI (LRA_RLW_) for its wave dots - no engine change
@@ -794,7 +795,7 @@ inline std::string statusText(const Engine& E, const std::string& sym) {
 // the 38% retracement", 16:32 "it should be profiling the latest rly or cob", "add a zig zag so i can see it clearly"): the volume profile of the LATEST completed
 // Rly or Cob wave on a spine at its start candle; P = the biggest volume row at or below the 38.2% retracement (bearish: at or above), its line to the right
 // until a candle closes through it; a newer Rly / Cob replaces it. The host fills rows from IRT's volume at price (calc only); the layout is drawn from this.
-static const double WP_RET = 0.382; static const int WP_MIN_W = 40, WP_MAX_W = 90, WP_ROW_PX = 3;
+static const double WP_RET = 0.5;   /* (1.40.0) the profile and P: from the origin to the 50% retracement (was 0.382) */ static const int WP_MIN_W = 40, WP_MAX_W = 90, WP_ROW_PX = 3;
 struct WavePoc { bool ok = false; long long ts = 0, te = 0; int s = -1, e = -1, dir = 0, endBar = -1, endWhy = 0;   /* (1.39.0) endWhy 1 touched P +- 0.2 ATR, 2 closed through, 3 one hour */ double org = 0, ext = 0, r38 = 0, pocPx = 0, pocVol = 0, maxVol = 0;
                  std::vector<std::pair<double, double> > rows; std::string why = "no Rly / Cob yet"; };
 inline int latestRlyCob(const Engine& D)
@@ -803,7 +804,7 @@ inline int latestRlyCob(const Engine& D)
         if (!w.live && (w.rly || w.cob) && w.s >= 0 && w.e > w.s && w.e < (int)D.B.size()) return k; }
     return -1;
 }
-// rows (price, volume) of the wave's candles -> the POC at or beyond the 38.2% retracement; false = no row in that zone
+// rows (price, volume) of the wave's candles -> the POC between the origin and the 50% retracement (WP_RET; r38 holds that level); false = no row there
 inline bool wavePocPick(WavePoc& P, double tick)
 {
     P.ok = false; P.pocVol = P.maxVol = 0; if (P.rows.empty() || !(tick > 0) || P.dir == 0) { P.why = "no volume at price"; return false; }
@@ -811,7 +812,7 @@ inline bool wavePocPick(WavePoc& P, double tick)
     for (const auto& r : P.rows) { P.maxVol = std::max(P.maxVol, r.second);
         const bool in = P.dir > 0 ? (r.first <= P.r38 + eps && r.first >= P.org - eps) : (r.first >= P.r38 - eps && r.first <= P.org + eps);
         if (in && r.second > P.pocVol) { P.pocVol = r.second; P.pocPx = r.first; } }
-    P.ok = P.pocVol > 0 && P.maxVol > 0; P.why = P.ok ? "ok" : "no volume beyond the 38.2% retracement"; return P.ok;
+    P.ok = P.pocVol > 0 && P.maxVol > 0; P.why = P.ok ? "ok" : "no volume between the origin and the 50% retracement"; return P.ok;
 }
 // (1.39.0) WP_TOUCH_ATR / WP_ATR_N / WP_MAX_S: the P line ends at the first candle after the wave that touches P +- 0.2 ATR(13) (bull: its low at or under
 // P + 0.2 ATR; the ATR of the candles before it, Wilder), closes through P, or ends 1 hour or more after the wave's end candle; -1 = none yet
@@ -858,10 +859,13 @@ inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double t
     Prim sp; sp.k = 2; sp.x0 = sp.x1 = (int)std::lround(sx); sp.y0 = (int)std::lround(v.Y(P.ext)); sp.y1 = (int)std::lround(v.Y(P.org)); sp.col = P.dir > 0 ? C_UP : C_DN; out.push_back(sp);
     // grey 1 px rows (bucketed so candles show between them)
     std::map<long long, double> bk; for (const auto& r : P.rows) { const long long t = (long long)std::llround(r.first / tick); bk[(t >= 0 ? t / step : -((-t + step - 1) / step))] += r.second; }
-    double bmx = 0; for (const auto& q : bk) bmx = std::max(bmx, q.second);
+    double bmx = 0; for (const auto& q : bk) { const double px = ((double)q.first * step + (step - 1) / 2.0) * tick;   // (1.40.0) scaled to the zone's biggest row
+        if (P.dir > 0 ? (px > P.r38 + tick * 0.5 || px < P.org - tick * 0.5) : (px < P.r38 - tick * 0.5 || px > P.org + tick * 0.5)) continue;
+        bmx = std::max(bmx, q.second); }
     for (const auto& q : bk) { if (!(bmx > 0)) break; const double px = ((double)q.first * step + (step - 1) / 2.0) * tick; const int y = (int)std::lround(v.Y(px));
+        if (P.dir > 0 ? (px > P.r38 + tick * 0.5 || px < P.org - tick * 0.5) : (px < P.r38 - tick * 0.5 || px > P.org + tick * 0.5)) continue;   // (1.40.0) only the origin -> 50% part
         Prim r; r.k = 2; r.thin = true; r.x0 = (int)std::lround(sx) + 1; r.x1 = r.x0 + std::max(1, (int)std::lround(pw * q.second / bmx)); r.y0 = r.y1 = y; r.col = 0x004B5563; out.push_back(r); }
-    // the 38.2% tick
+    // the 50% tick (1.40.0; was the 38.2%)
     { Prim d; d.k = 2; d.thin = true; d.dash = true; d.x0 = (int)std::lround(sx) - 6; d.x1 = (int)std::lround(sx) + pw; d.y0 = d.y1 = (int)std::lround(v.Y(P.r38)); d.col = C_GREY; out.push_back(d); }
     // P: a 3 px cyan row, its line to the right (to the candle that closed through it, else the last bar), the price and lots at its right end
     const unsigned CY = 0x0022D3EE; const int yp = (int)std::lround(v.Y(P.pocPx)); const int x0 = (int)std::lround(sx) + 1;
