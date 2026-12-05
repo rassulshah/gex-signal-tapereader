@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.45.0";   // 1.45.0 (2026-12-05 10:24-10:27 CT, Rassul "the low of the cob origins low bar should be below the high of the 50 bar low bar", "yes lets implement that"): the Cob origin test uses the bar with the LOWEST LOW OF THE LAST 50 BARS (up to the origin) instead of the session / RTH low bar - bullish: origin low < that bar's high; bearish: origin high > the low of the 50-bar-high bar
+static const char* const VERSION = "1.46.0";   // 1.46.0 (2026-12-05 10:42 CT, Rassul "the cob needs to be at least 3 bars and the low of the pivot high bar or the bar before that or the bar after that must have its low above the high of the pivot low bar, this is the no overlap requirement"): a Cob wave needs 3+ bars (origin to pivot, both counted) and NO OVERLAP - bullish: the low of the pivot-high bar, the bar before it or the bar after it is above the high of the origin (pivot-low) bar; bearish: a high below the origin bar's low
+// was static const char* const VERSION = "1.45.0";   // 1.45.0 (2026-12-05 10:24-10:27 CT, Rassul "the low of the cob origins low bar should be below the high of the 50 bar low bar", "yes lets implement that"): the Cob origin test uses the bar with the LOWEST LOW OF THE LAST 50 BARS (up to the origin) instead of the session / RTH low bar - bullish: origin low < that bar's high; bearish: origin high > the low of the 50-bar-high bar
 // was static const char* const VERSION = "1.44.0";   // 1.44.0 (2026-12-05 06:39-06:47 CT, Rassul "implement the Stp badge which is at the opposite side of the Rly, it will have a 2nd row that indicates the price level of the stop. make sure it doesn't overlap other badges, make it yellow badge", "make it more compact", "build", mockup stp-badge.html B): a compact yellow "Stp" badge at the origin of the LATEST Rly / Cob of each side, row 2 = the stop 1 tick past the origin (bull: under the origin low; bear: above the origin high), kept clear of every other badge / label
 // was static const char* const VERSION = "1.43.0";   // 1.43.0 (2026-12-05 06:15-06:23 CT, Rassul "another badge for Tbo, which stands for test of the break, so if pb or tst are not there tbo can be there if the pullback wave is below the high of the breakout bar", "all pullback waves need to have a retracement of 38% or more and all have to be less than or equal to .7 distance and have to have less volume", mockup pullback-types.html): ONE pullback rule for Pb / Tst / Tbo (pullOk: retrace >= 0.38 of the Rly, distance <= 0.70 of the Rly, less volume than the Rly); the bkt pullback is drawn as a "Tbo" badge when it is not a Pb / Tst
 // was static const char* const VERSION = "1.42.0";   // 1.42.0 (2026-12-05 06:13 CT, Rassul "i want to add another rule where more than 33% of the wave is above the prior wave high, so a wave like this would not qualify", NQ 12-05 ~2:10 AM Rly): Rly rule 6 - more than RLY_PAST_X (0.33) of the wave lies beyond the previous same-side pivot (bullish: pivot high - previous up-pivot high > 0.33 x the wave; bearish mirror)
@@ -92,7 +93,8 @@ static const int REV_BARS = 3, AVG_N = 20, AVG_MIN = 5, PB_MAX = 4;   // (1.14.0
 static const double OUT_HI = 2.5, OUT_LO = 0.2;   // (1.8.0) outliers out of the 20-wave average (the same rule as Wave Volume)
 static const bool DROP_OUT = false;   // (1.11.0, Rassul 2026-12-02 12:48 CT "then maybe we should keep the outliers", "currently the distance ratio keeps them") the plain mean of the 20 waves again, as his Distance_Ratio
 static const int LOCAL_BARS = 30;   // (1.1.1) a local swing at most this many bars before the origin (= PressRead.h localRun)
-static const int COB_LOOK = 50;   // (1.45.0) the Cob origin's 50-bar low / high
+static const int COB_LOOK = 50;
+static const int COB_BARS = 3;   // (1.46.0) a Cob wave's minimum bars, origin and pivot both counted   // (1.45.0) the Cob origin's 50-bar low / high
 static const int MAX_BARS = 6000, KEEP_BARS = 5000;   // the host feeds at most KEEP_BARS; at MAX_BARS it replays the newest KEEP_BARS
 
 struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0, v = 0; };   // t = bar END, local seconds
@@ -170,6 +172,13 @@ struct Engine {
         for (int j = a; j <= w.s; ++j) { if (w.dir > 0 ? B[(size_t)j].l < B[(size_t)k].l : B[(size_t)j].h > B[(size_t)k].h) k = j; }
         return w.dir > 0 ? B[(size_t)w.s].l < B[(size_t)k].h : B[(size_t)w.s].h > B[(size_t)k].l;
     }
+    bool cobShape(const Wave& w) const {   // (1.46.0) 3+ bars and no overlap with the origin bar (see VERSION)
+        if (w.s < 0 || w.e < 0 || w.e - w.s + 1 < COB_BARS || w.e >= (int)B.size()) return false;
+        const Bar& o = B[(size_t)w.s];
+        for (int j = w.e - 1; j <= w.e + 1; ++j) { if (j <= w.s || j >= (int)B.size()) continue;
+            if (w.dir > 0 ? B[(size_t)j].l > o.h : B[(size_t)j].h < o.l) return true; }
+        return false;
+    }
     bool localSweep(const Wave& w) const {   // (1.1.1) the nearest earlier same-side pivot still unbroken when this origin printed
         bool have = false; double later = 0; const double eps = tick * 0.5;
         for (size_t k = W.size(); k-- > 0;) { const Wave& q = W[k]; if (q.dir != w.dir) continue;
@@ -196,7 +205,7 @@ struct Engine {
             ++q;
         }
         if (scan) { w.sw = sweptBy(w); w.ext = atExtreme(w); w.sl = localSweep(w); }
-        if (w.dr >= cobDr - 1e-9) { const std::string lv = sweptBy(w);
+        if (w.dr >= cobDr - 1e-9 && cobShape(w)) { const std::string lv = sweptBy(w);
             if (!lv.empty()) { if (atExtreme(w)) { w.lv = lv; w.cob = true; ++cobs_; Look k; k.cob = me; looks.push_back(k); } else ++offExt_; } }
         W.push_back(w);
     }

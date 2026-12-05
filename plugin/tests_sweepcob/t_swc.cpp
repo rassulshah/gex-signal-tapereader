@@ -34,6 +34,9 @@ int main() {
     { long cob = 0, lvp = 0, fl = 0, bad = 0, s12 = 0, key = 0;
       for (size_t k = 0; k < E.W.size(); ++k) { const swc::Wave& w = E.W[k];
           if (w.cob) { ++cob; if (!(w.dr >= swc::COB_DR - 1e-9) || w.lv.empty()) ++bad;
+              { // (1.46.0) 3+ bars and no overlap: a bar among pivot-1 .. pivot+1 clear of the origin bar
+                bool clr = false; for (int q = w.e - 1; q <= w.e + 1; ++q) if (q > w.s && q < (int)E.B.size() && (w.dir > 0 ? E.B[(size_t)q].l > E.B[(size_t)w.s].h : E.B[(size_t)q].h < E.B[(size_t)w.s].l)) clr = true;
+                if (w.e - w.s + 1 < 3 || !clr) ++bad; }
               { // (1.45.0) the origin vs the bar with the lowest low (highest high) of the 50 bars up to the origin
                 int k5 = w.s; for (int q = std::max(0, w.s - 49); q <= w.s; ++q) { if (w.dir > 0 ? E.B[(size_t)q].l < E.B[(size_t)k5].l : E.B[(size_t)q].h > E.B[(size_t)k5].h) k5 = q; }
                 if (!(w.dir > 0 ? E.B[(size_t)w.s].l < E.B[(size_t)k5].h : E.B[(size_t)w.s].h > E.B[(size_t)k5].l)) ++bad; } if (w.lv.find("S1") != std::string::npos || w.lv.find("R1") != std::string::npos || w.lv.find("S2") != std::string::npos || w.lv.find("R2") != std::string::npos) ++s12; else ++key; }
