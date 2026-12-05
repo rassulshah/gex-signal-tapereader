@@ -28,7 +28,8 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-04 09:33 CT): the Cob line its own box at the bottom centre (newest left), the RS chips two rows tall (rsLayout / cobLayout)
+static const char* const VERSION = "1.4.0";   // 1.4.0 (2026-12-05 13:51-14:04 CT Rassul "indicate if the 3hr is rotating up or dn", "put the 3h in its own row above the rs line it will be the HTFR line that indicates the higher time frame rotation", mockup rs-3h-mockup.html v2, "I'll go with your recommendation"): the HTFR line - each market's 3-hour ZigZag rotation (htfDir, the walk of trade_def.htf_levels / the Cob's 3-hour S / R), a green up / red down chip above its RS chip; the line value gains a 7th field (old 6-field values still read)
+// was static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-04 09:33 CT): the Cob line its own box at the bottom centre (newest left), the RS chips two rows tall (rsLayout / cobLayout)
 // was static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-02 16:26-16:28 CT "it did not color correctly, it needed to stick out more", mockup rs-line.html, "go"): RS shade by RANK per side (the strongest bull brightest green, the weakest bear brightest red, fading toward the middle), under 1.05x always the faintest, a white outline on each side's leader
 // was static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-02 14:09 CT): the RS shades readable, 4 steps (RS_UP / RS_DN)
 static const long long PRIOR_S = 2 * 3600;      // the Cobs in the 2 hours before the session ...
@@ -67,7 +68,34 @@ inline long long sessionStart(const std::string& m, long long t) {
 inline bool isRth(const std::string& m, long long t) { const long long s = sessionStart(m, t); return ((s % 86400) + 86400) % 86400 != 17 * 3600; }
 
 struct Cob { int dir = 0; std::string lv; long long t = 0; };      // t = the pivot bar's END, local seconds
-struct Line { std::string mkt; long long now = 0, sess = 0; double up = 0, dn = 0; std::vector<Cob> cobs; long long ms = -1; };
+struct Line { std::string mkt; long long now = 0, sess = 0; double up = 0, dn = 0; std::vector<Cob> cobs; long long ms = -1; int htf = 0; };   // (1.4.0) htf = the 3-hour rotation +1 / -1, 0 = unknown
+
+// (1.4.0) the 3-hour rotation: 3-hour bars from 5 PM CT built from the chart's own bars (the forming one counts), his 1-bar High / Low
+// ZigZag on them (a bar making both a new extreme and a break keeps the extreme) - the same walk as trade_def.htf_levels "dir" and the
+// Cob's 3-hour S1 / S2 / R1 / R2. B = bars with .t (END, local seconds) .h .l; per = seconds per bar. Returns +1 up, -1 down, 0 unknown.
+template <class BarT> inline int htfDir(const std::vector<BarT>& B, long long per) {
+    static const long long HTF = 10800;
+    if (per <= 0 || per >= HTF || HTF % per || B.size() < 2) return 0;
+    struct HB { long long k; double h, l; };
+    std::vector<HB> hb; hb.reserve(B.size() * (size_t)per / (size_t)HTF + 2);
+    int d0 = 0, e0 = 0;
+    auto step = [&hb](int i, int& d, int& e) {
+        if (i < 1) return;
+        if (d == 0) { d = hb[1].h >= hb[0].h ? 1 : -1; e = 0; }
+        const HB& b = hb[(size_t)i]; const HB& p = hb[(size_t)i - 1];
+        if (d > 0) { if (b.h > hb[(size_t)e].h) e = i; else if (b.l < p.l && i != e) { d = -1; e = i; } }
+        else { if (b.l < hb[(size_t)e].l) e = i; else if (b.h > p.h && i != e) { d = 1; e = i; } }
+    };
+    for (const BarT& x : B) {
+        if (!std::isfinite(x.h) || !std::isfinite(x.l) || !(x.h >= x.l)) continue;
+        const long long a = x.t - per - 7200; long long k = a / HTF; if (a < 0 && a % HTF) --k;   // 5 PM CT = 7200 s past a 3-hour boundary
+        if (hb.empty() || k != hb.back().k) { if (!hb.empty()) step((int)hb.size() - 1, d0, e0); hb.push_back(HB{ k, x.h, x.l }); }
+        else { HB& b = hb.back(); b.h = std::max(b.h, x.h); b.l = std::min(b.l, x.l); }
+    }
+    if (hb.size() < 2) return 0;
+    int d = d0, e = e0; step((int)hb.size() - 1, d, e);   // the forming 3-hour bar, as the live chart walks it
+    return d;
+}
 
 // the producer: one market's line from its waves (already the live view). wave = origin bar time, pivot bar time, dir, size (price), cob, level
 struct WaveIn { long long tStart = 0, tPivot = 0; int dir = 0; double size = 0; bool cob = false; std::string lv; };
@@ -88,6 +116,7 @@ inline std::string encode(long long ms, const Line& L) {
     char b[160]; std::snprintf(b, sizeof b, "%lld|%lld|%lld|%.1f|%.1f|", ms, L.now, L.sess, L.up, L.dn);
     std::string o = b;
     for (const Cob& c : L.cobs) { char x[64]; std::snprintf(x, sizeof x, "%d,%lld,", c.dir > 0 ? 1 : -1, c.t); o += x; o += clean(c.lv); o += ';'; }
+    o += L.htf > 0 ? "|1" : L.htf < 0 ? "|-1" : "|0";   // (1.4.0) the 3-hour rotation, a 7th field
     return o;
 }
 inline bool toLL(const std::string& s, long long& v) { if (s.empty() || s.size() > 20) return false; char* e = nullptr; v = std::strtoll(s.c_str(), &e, 10); return e && *e == 0; }
@@ -95,10 +124,11 @@ inline bool toD(const std::string& s, double& v) { if (s.empty() || s.size() > 2
 inline std::vector<std::string> split(const std::string& s, char d) { std::vector<std::string> f; size_t a = 0; for (;;) { const size_t c = s.find(d, a); if (c == std::string::npos) { f.push_back(s.substr(a)); break; } f.push_back(s.substr(a, c - a)); a = c + 1; } return f; }
 inline bool decode(const std::string& mkt, const std::string& v, long long nowMs, Line& L) {
     if (v.size() > 4000) return false;
-    const std::vector<std::string> f = split(v, '|'); if (f.size() != 6) return false;
+    const std::vector<std::string> f = split(v, '|'); if (f.size() != 6 && f.size() != 7) return false;   // (1.4.0) 7 = + the 3-hour rotation
     L = Line(); L.mkt = mkt;
     if (!toLL(f[0], L.ms) || !toLL(f[1], L.now) || !toLL(f[2], L.sess) || !toD(f[3], L.up) || !toD(f[4], L.dn)) return false;
     if (nowMs >= L.ms && nowMs - L.ms > FRESH_MS) return false;
+    if (f.size() == 7) { if (f[6] == "1") L.htf = 1; else if (f[6] == "-1") L.htf = -1; else if (f[6] == "0") L.htf = 0; else return false; }
     if (!f[5].empty()) for (const std::string& c : split(f[5], ';')) { if (c.empty()) continue; const std::vector<std::string> g = split(c, ',');
         long long d = 0, t = 0; if (g.size() != 3 || !toLL(g[0], d) || !toLL(g[1], t) || (d != 1 && d != -1)) return false;
         Cob x; x.dir = (int)d; x.t = t; x.lv = g[2]; L.cobs.push_back(x); if ((int)L.cobs.size() > MAX_COBS) return false; }
@@ -106,7 +136,7 @@ inline bool decode(const std::string& mkt, const std::string& v, long long nowMs
 }
 
 // ---- what the box shows --------------------------------------------------------------------------------------------------------
-struct RsChip { std::string pre, post; int dir = 0; unsigned bg = 0, fg = 0; bool fill = false; double score = 0; bool none = false; double r = 0; bool top = false; std::string text() const { return pre + (dir > 0 ? " ^" : dir < 0 ? " v" : " ") + post; } };
+struct RsChip { std::string pre, post; int dir = 0; unsigned bg = 0, fg = 0; bool fill = false; double score = 0; bool none = false; double r = 0; bool top = false; int htf = 0; std::string text() const { return pre + (dir > 0 ? " ^" : dir < 0 ? " v" : " ") + post; } };
 struct CobChip { std::string pre, post; int dir = 0; unsigned bg = 0, fg = 0; long long t = 0; std::string text() const { return pre + (dir > 0 ? " ^" : " v") + post; } };   // text() = the tests' view; the box draws the arrow
 inline std::string clock12(long long t) {
     const long long d = floorDay(t); const int mn = (int)((t - d * 86400) / 60); int h = mn / 60; const int m = mn % 60; const bool pm = h >= 12; h %= 12; if (h == 0) h = 12;
@@ -115,6 +145,7 @@ inline std::string clock12(long long t) {
 // a market's line as seen at `clock` (local seconds, the PC): "–" when missing or from another session, "*" when its bars stopped
 inline RsChip rsChip(const std::string& mkt, const Line* L, long long clock) {
     RsChip c; const std::string m = label(mkt);
+    if (L) c.htf = L->htf;   // (1.4.0) the 3-hour rotation shows even before the session has waves
     if (!L || L->sess != sessionStart(mkt, clock) || !(L->up + L->dn > 0)) { c.pre = m; c.post = "-"; c.fg = C_DIM; c.none = true; c.score = -1e9; return c; }
     const bool old = clock - L->now > STALE_S;
     if (!(L->up > 0) || !(L->dn > 0)) {   // one side only so far
@@ -181,23 +212,36 @@ inline void outline(std::vector<Item>& it, int x, int y, int w, int h) {
 // the RS box at (x0, y0), at most maxW wide: header "RS", then the chips, each 2 * lineH tall (wraps onto another chip row when narrow)
 inline Layout rsLayout(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW) {
     Layout Lo; if (rs.empty() || maxW < 80 || lineH < 8) return Lo;
-    const int chipH = 2 * lineH, hdrW = textW("RS", false) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
-    std::vector<Item> it; it.reserve(rs.size() * 8 + 2);
+    // (1.4.0) each chip row has the HTFR row (one line: the market + its 3-hour arrow) above it, chip for chip in the same columns
+    const int chipH = 2 * lineH, hH = lineH + 1, hdrW = std::max(textW("HTFR", false), textW("RS", false)) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
+    std::vector<Item> it; it.reserve(rs.size() * 12 + 4);
     int x = xs, y = y0 + 2, right = x;
-    it.push_back(Item{ 2, x0 + PAD, y + lineH / 2, x0 + PAD + hdrW, y + lineH / 2 + lineH, C_DIM, "RS", 0 });
+    auto headers = [&](int yy) {
+        it.push_back(Item{ 2, x0 + PAD, yy, x0 + PAD + hdrW, yy + lineH, C_DIM, "HTFR", 0 });
+        it.push_back(Item{ 2, x0 + PAD, yy + hH + 2 + lineH / 2, x0 + PAD + hdrW, yy + hH + 2 + lineH / 2 + lineH, C_DIM, "RS", 0 }); };
+    headers(y);
     for (const RsChip& c : rs) {
         const int wPre = textW(c.pre, true), wPost = textW(c.post, true), w2 = (c.dir ? aw + 2 : 0) + wPost;
-        const int w = std::max(wPre, w2) + 2 * CPAD;
-        if (x + w > x0 + maxW - PAD && x > xs) { x = xs; y += chipH + 2; }
-        if (c.fill) it.push_back(Item{ 0, x, y, x + w, y + chipH, c.bg, "", 0 });
-        if (c.top) outline(it, x, y, w, chipH);
-        const int px = x + (w - wPre) / 2; it.push_back(Item{ 1, px, y, px + wPre, y + lineH, c.fg, c.pre, 0 });
+        const int wH = wPre + (c.htf ? aw + 3 : textW(" -", true));
+        const int w = std::max(std::max(wPre, w2), wH) + 2 * CPAD;
+        if (x + w > x0 + maxW - PAD && x > xs) { x = xs; y += hH + 2 + chipH + 2; }
+        {   // the HTFR chip: green rotating up, red rotating down, "-" unknown
+            const int hx = x + (w - wH) / 2;
+            if (c.htf) { it.push_back(Item{ 0, x, y, x + w, y + hH, c.htf > 0 ? UP3[1] : DN3[1], "", 0 });
+                it.push_back(Item{ 1, hx, y, hx + wPre, y + lineH, C_WHITE, c.pre, 0 });
+                it.push_back(Item{ 4, hx + wPre + 3, y + 3, hx + wPre + 3 + aw, y + lineH - 3, C_WHITE, "", c.htf }); }
+            else it.push_back(Item{ 1, hx, y, hx + wH, y + lineH, C_DIM, c.pre + " -", 0 });
+        }
+        const int yc = y + hH + 2;   // the RS chip, as before
+        if (c.fill) it.push_back(Item{ 0, x, yc, x + w, yc + chipH, c.bg, "", 0 });
+        if (c.top) outline(it, x, yc, w, chipH);
+        const int px = x + (w - wPre) / 2; it.push_back(Item{ 1, px, yc, px + wPre, yc + lineH, c.fg, c.pre, 0 });
         int cx = x + (w - w2) / 2;
-        if (c.dir) { it.push_back(Item{ 4, cx, y + lineH + 2, cx + aw, y + chipH - 3, c.fg, "", c.dir }); cx += aw + 2; }
-        it.push_back(Item{ 1, cx, y + lineH - 1, cx + wPost, y + chipH - 1, c.fg, c.post, 0 });
+        if (c.dir) { it.push_back(Item{ 4, cx, yc + lineH + 2, cx + aw, yc + chipH - 3, c.fg, "", c.dir }); cx += aw + 2; }
+        it.push_back(Item{ 1, cx, yc + lineH - 1, cx + wPost, yc + chipH - 1, c.fg, c.post, 0 });
         x += w + GAP; right = std::max(right, x);
     }
-    Lo.l = x0; Lo.t = y0; Lo.w = std::min(maxW, right - x0 - GAP + PAD); Lo.h = y + chipH + 3 - y0;
+    Lo.l = x0; Lo.t = y0; Lo.w = std::min(maxW, right - x0 - GAP + PAD); Lo.h = y + hH + 2 + chipH + 3 - y0;
     Lo.items.reserve(it.size() + 1); Lo.items.push_back(Item{ 3, x0, y0, x0 + Lo.w, y0 + Lo.h, C_EDGE, "", 0 });
     Lo.items.insert(Lo.items.end(), it.begin(), it.end());
     return Lo;

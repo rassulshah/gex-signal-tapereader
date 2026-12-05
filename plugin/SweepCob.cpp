@@ -358,7 +358,8 @@ void SWC_CLASS::cobBoxPublish(SWState& S) {
     std::vector<cbx::WaveIn> W; W.reserve(D.W.size());
     for (const swc::Wave& w : D.W) { if (w.s < 0 || w.e < 0 || w.s >= (int)D.B.size() || w.e >= (int)D.B.size()) continue;
         cbx::WaveIn x; x.tStart = D.B[(size_t)w.s].t; x.tPivot = D.B[(size_t)w.e].t; x.dir = w.dir; x.size = w.size; x.cob = w.cob; x.lv = w.lv; W.push_back(x); }
-    const cbx::Line L = cbx::lineOf(S.E.mkt, S.formBar.t, S.tick, W);
+    cbx::Line L = cbx::lineOf(S.E.mkt, S.formBar.t, S.tick, W);
+    L.htf = cbx::htfDir(D.B, (long long)S.spb);   // (1.50.0) the HTFR line: this market's 3-hour rotation
     bb::bbSet(std::string("LRA_CBX_") + S.E.mkt, cbx::encode(ms, L));
 #else
     (void)S;
@@ -590,11 +591,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.49.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.50.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.49.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.50.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
