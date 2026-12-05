@@ -281,7 +281,7 @@ void SWC_CLASS::wavePoc(SWState& S) {
     const swc::Engine& D = S.vOk ? S.V : S.E; const int k = swc::latestRlyCob(D);
     if (k < 0 || !(S.tick > 0)) { S.wp = swc::WavePoc(); return; }
     const swc::Wave& w = D.W[(size_t)k]; const long long ts = D.B[(size_t)w.s].t, te = D.B[(size_t)w.e].t;
-    if (S.wp.ts == ts && S.wp.te == te && (S.wp.ok || S.wpBars == D.B.size())) { if (S.wp.ok && S.wpBars != D.B.size()) { S.wp.endBar = swc::wavePocEnd(D, S.wp); S.wpBars = D.B.size(); } return; }
+    if (S.wp.ts == ts && S.wp.te == te && (S.wp.ok || S.wpBars == D.B.size())) { if (S.wp.ok && S.wpBars != D.B.size()) { S.wp.endBar = swc::wavePocEnd(D, S.wp, &S.wp.endWhy); S.wpBars = D.B.size(); } return; }
     swc::WavePoc P; P.ts = ts; P.te = te; P.s = w.s; P.e = w.e; P.dir = w.dir; P.org = w.dir > 0 ? D.B[(size_t)w.s].l : D.B[(size_t)w.s].h; P.ext = w.dir > 0 ? D.B[(size_t)w.e].h : D.B[(size_t)w.e].l;
     S.wpBars = D.B.size();
     if (w.e - w.s > 400) { P.why = "wave too long"; S.wp = P; return; }
@@ -293,7 +293,7 @@ void SWC_CLASS::wavePoc(SWState& S) {
         for (int i = 0; i < n; ++i) { const double px = (double)rows[(size_t)i].price, v = (double)rows[(size_t)i].totalVolume;
             if (std::isfinite(px) && px > 0 && std::isfinite(v) && v > 0) acc[(long long)std::llround(px / S.tick)] += v; } }
     P.rows.reserve(acc.size()); for (const auto& q : acc) P.rows.push_back(std::make_pair((double)q.first * S.tick, q.second));
-    swc::wavePocPick(P, S.tick); P.endBar = swc::wavePocEnd(D, P); S.wp = P;
+    swc::wavePocPick(P, S.tick); P.endBar = swc::wavePocEnd(D, P, &P.endWhy); S.wp = P;
 #else
     (void)S;
 #endif
@@ -472,6 +472,8 @@ int SWC_CLASS::draw(void) {
                     char u[64]; std::snprintf(u, sizeof u, ",%.10g,%d", pe, pc); pa += u; }
                 break; }
             bb::bbSet(bb::key("LRA_PBA_", bsym, getSecondsPerBar(), bchart), pa); } catch (...) {}
+        try { const std::string wv = swc::wpcText(S->wp);   // (1.39.0) the Wave POC for the Limit Profile's buy zone (empty = none)
+            bb::bbSet(bb::key("LRA_WPC_", bsym, getSecondsPerBar(), bchart), wv.empty() ? std::string() : std::to_string(bms) + "|" + wv); } catch (...) {}
 #else
         const std::vector<swc::Prim> P = swc::paneLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr);
 #endif
@@ -515,11 +517,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.38.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.39.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.38.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.39.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

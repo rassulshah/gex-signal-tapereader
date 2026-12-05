@@ -37,7 +37,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.38.0";   // 1.38.0 (2026-12-04 16:30-16:55 CT, Rassul "bring back wave poc for the rallies and cobs ... the poc at or below the 38% retracement", "profiling the latest rly or cob", "go"): the Wave POC on the latest Rly / Cob (wavePocPick / wavePocLayout), volume at price from IRT
+static const char* const VERSION = "1.39.0";   // 1.39.0 (2026-12-04 19:19 CT, Rassul "once price touches the poc level +.2 atr you can stop extending it as well as if there is another rly or cob or after 1 hr", 21:02 "build all"): the P line ends at the first candle that touches P +- 0.2 ATR(13) (Wilder), closes through it, or 1 hour after the wave's end; LRA_WPC_ shares P with the Limit Profile (its buy zone)
+// was static const char* const VERSION = "1.38.0";   // 1.38.0 (2026-12-04 16:30-16:55 CT, Rassul "bring back wave poc for the rallies and cobs ... the poc at or below the 38% retracement", "profiling the latest rly or cob", "go"): the Wave POC on the latest Rly / Cob (wavePocPick / wavePocLayout), volume at price from IRT
 // was static const char* const VERSION = "1.37.0";   // 1.37.0 (2026-12-04 15:11 CT, Rassul "lets change the rule to close above the high instead of low above the high"): Rly rule 2 = the pivot candle closes beyond the previous same-side pivot candle's extreme
 // was static const char* const VERSION = "1.36.0";   // 1.36.0 (2026-12-04 12:04 CT): the Rly / Cob waves shared with lsMFI (LRA_RLW_) for its wave dots - no engine change
 // was static const char* const VERSION = "1.35.0";   // 1.35.0 (2026-12-04 11:57-11:58 CT, Rassul "when looking for a tst the wave cannot be bigger or have more volume than the rly, same with the pb etc.", "in terms of distance it cannot be bigger than 70 percent"): a Tst / bkt pullback under 0.70 of the Rly's distance with less volume (smallPull); a newer same-side Rly / Cob owns the pullbacks after it
@@ -794,7 +795,7 @@ inline std::string statusText(const Engine& E, const std::string& sym) {
 // Rly or Cob wave on a spine at its start candle; P = the biggest volume row at or below the 38.2% retracement (bearish: at or above), its line to the right
 // until a candle closes through it; a newer Rly / Cob replaces it. The host fills rows from IRT's volume at price (calc only); the layout is drawn from this.
 static const double WP_RET = 0.382; static const int WP_MIN_W = 40, WP_MAX_W = 90, WP_ROW_PX = 3;
-struct WavePoc { bool ok = false; long long ts = 0, te = 0; int s = -1, e = -1, dir = 0, endBar = -1; double org = 0, ext = 0, r38 = 0, pocPx = 0, pocVol = 0, maxVol = 0;
+struct WavePoc { bool ok = false; long long ts = 0, te = 0; int s = -1, e = -1, dir = 0, endBar = -1, endWhy = 0;   /* (1.39.0) endWhy 1 touched P +- 0.2 ATR, 2 closed through, 3 one hour */ double org = 0, ext = 0, r38 = 0, pocPx = 0, pocVol = 0, maxVol = 0;
                  std::vector<std::pair<double, double> > rows; std::string why = "no Rly / Cob yet"; };
 inline int latestRlyCob(const Engine& D)
 {
@@ -812,12 +813,35 @@ inline bool wavePocPick(WavePoc& P, double tick)
         if (in && r.second > P.pocVol) { P.pocVol = r.second; P.pocPx = r.first; } }
     P.ok = P.pocVol > 0 && P.maxVol > 0; P.why = P.ok ? "ok" : "no volume beyond the 38.2% retracement"; return P.ok;
 }
-// the first candle after the wave that closes through the POC (bull: below it), -1 = none yet
-inline int wavePocEnd(const Engine& D, const WavePoc& P)
+// (1.39.0) WP_TOUCH_ATR / WP_ATR_N / WP_MAX_S: the P line ends at the first candle after the wave that touches P +- 0.2 ATR(13) (bull: its low at or under
+// P + 0.2 ATR; the ATR of the candles before it, Wilder), closes through P, or ends 1 hour or more after the wave's end candle; -1 = none yet
+static const double WP_TOUCH_ATR = 0.2; static const int WP_ATR_N = 13; static const long long WP_MAX_S = 3600;
+inline std::vector<double> wilderAtr(const Engine& D, int n)   // a[j] = the ATR(n) through candle j (0 until n candles)
 {
-    if (!P.ok) return -1;
-    for (size_t j = (size_t)P.e + 1; j < D.B.size(); ++j) { const Bar& b = D.B[j]; if (P.dir > 0 ? b.c < P.pocPx : b.c > P.pocPx) return (int)j; }
+    std::vector<double> a(D.B.size(), 0.0); double sum = 0, cur = 0;
+    for (size_t j = 0; j < D.B.size(); ++j) { const Bar& b = D.B[j]; double tr = b.h - b.l;
+        if (j > 0) { const double pc = D.B[j - 1].c; tr = std::max(tr, std::max(std::fabs(b.h - pc), std::fabs(b.l - pc))); }
+        if ((int)j < n) { sum += tr; if ((int)j == n - 1) cur = sum / n; } else cur = (cur * (n - 1) + tr) / n;
+        a[j] = (int)j >= n - 1 ? cur : 0.0; }
+    return a;
+}
+inline int wavePocEnd(const Engine& D, const WavePoc& P, int* why = nullptr)
+{
+    if (why) *why = 0;
+    if (!P.ok || P.e < 0 || P.e >= (int)D.B.size()) return -1;
+    const std::vector<double> atr = wilderAtr(D, WP_ATR_N); const long long t0 = D.B[(size_t)P.e].t;
+    for (size_t j = (size_t)P.e + 1; j < D.B.size(); ++j) { const Bar& b = D.B[j]; const double a = atr[j - 1];
+        if (a > 0 && (P.dir > 0 ? b.l <= P.pocPx + WP_TOUCH_ATR * a : b.h >= P.pocPx - WP_TOUCH_ATR * a)) { if (why) *why = 1; return (int)j; }
+        if (P.dir > 0 ? b.c < P.pocPx : b.c > P.pocPx) { if (why) *why = 2; return (int)j; }
+        if (b.t - t0 >= WP_MAX_S) { if (why) *why = 3; return (int)j; } }
     return -1;
+}
+// (1.39.0) LRA_WPC_ for the Limit Profile: "<dir>,<P>,<38.2%>,<ended 0/1>,<wave start>,<wave end>" (prices; the times = the candles' END, local seconds)
+inline std::string wpcText(const WavePoc& P)
+{
+    if (!P.ok) return std::string();
+    char b[160];
+    std::snprintf(b, sizeof b, "%d,%.10g,%.10g,%d,%lld,%lld", P.dir > 0 ? 1 : -1, P.pocPx, P.r38, P.endBar >= 0 ? 1 : 0, P.ts, P.te); return b;
 }
 inline std::string wpPrice(double px, double tick)
 {

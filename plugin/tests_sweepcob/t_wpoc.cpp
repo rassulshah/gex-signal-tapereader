@@ -22,4 +22,15 @@ int main() {
     v.X = [](int j) { return 10.0 + j * 7.0; }; v.Y = [](double p) { return 400 + (7420 - p) * 10; }; v.textW = [](const std::string& s) { return (int)s.size() * 7; }; v.textH = 13;
     const std::vector<swc::Prim> L = swc::wavePocLayout(P, v, 0.25); int nP = 0, nLine = 0; for (const auto& p : L) { if (p.k == 1 && p.s.find("7413.50") != std::string::npos) ++nP; if (p.k == 2 && p.col == 0x0022D3EE && p.x1 == 1500) ++nLine; }
     ok(nP == 1 && nLine == 1 && L.size() > 10, "layout: spine, rows, the P label and its line to the last bar");
+    {   // (1.39.0) the P line's end: a touch of P +- 0.2 ATR(13), a close through, 1 hour
+        swc::Engine T; for (int j = 0; j < 40; ++j) { swc::Bar b; b.t = 1000 + j * 180; b.o = 100; b.h = 102; b.l = 98; b.c = 100; T.B.push_back(b); }   // ATR = 4
+        swc::WavePoc Q; Q.ok = true; Q.e = 14; Q.dir = 1; Q.pocPx = 90; int why = -1;
+        ok(swc::wavePocEnd(T, Q, &why) == 34 && why == 3, "1 hour after the wave end (bar 34 = 20 bars x 3 min)");
+        T.B[20].l = 90.79; ok(swc::wavePocEnd(T, Q, &why) == 20 && why == 1, "a low within 0.2 ATR (0.8) of P ends it");
+        T.B[20].l = 90.81; ok(swc::wavePocEnd(T, Q, &why) == 34, "0.81 above P is not a touch");
+        T.B[22].l = 89; T.B[22].c = 89.5; ok(swc::wavePocEnd(T, Q, &why) == 22 && why == 1, "a candle through P touches first");
+        swc::WavePoc R = Q; R.dir = -1; R.pocPx = 110; T.B[22].l = 98; T.B[22].c = 100; T.B[25].h = 109.3; ok(swc::wavePocEnd(T, R, &why) == 25 && why == 1, "bearish mirror: a high within 0.2 ATR");
+        const std::vector<double> a = swc::wilderAtr(T, 13); ok(a[11] == 0 && std::fabs(a[12] - 4.0) < 1e-9, "Wilder ATR(13) starts at candle 13");
+        ok(swc::wpcText(swc::WavePoc()).empty(), "no P: nothing shared");
+        swc::WavePoc W = Q; W.r38 = 95; W.ts = 5; W.te = 7; W.endBar = 3; ok(swc::wpcText(W) == "1,90,95,1,5,7", "LRA_WPC_ text"); }
     std::printf("%s %d\n", fails ? "FAILED" : "t_wpoc: all passed", fails); return fails ? 1 : 0; }

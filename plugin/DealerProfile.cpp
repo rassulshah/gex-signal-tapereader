@@ -124,7 +124,8 @@ static void* dpCursorWindow() { return NULL; }
 #include "BannerBoard.h"        // (2.73.0) bb::bbGet: lsSweepCobZig's latest Rly / Cob pullback (LRA_PBA_) for the ENT zones
 #include <climits>               // (2.81.0) LLONG_MIN (volNodes)
 #include "LimitColLogic.h"        /* (2.85.0) the two limit-order columns + the intensity rules (SDK-free, tested: tests_lqz/t_lmc.cpp) */
-#include "OptVolLogic.h"         /* (2.84.0) the two options-volume columns (SDK-free, tested: tests_lqz/t_ovl.cpp) */
+#include "OptVolLogic.h"         /* (2.84.0) the two options-volume columns (SDK-free, tested: tests_lqz/t_ovl.cpp); 2.86.0 OVP puts rows, PS / CR (t_ovp.cpp) */
+#include "PullbackReadLogic.h"   /* (2.86.0) the Limits / Options read boxes (SDK-free, tested: tests_lqz/t_pbr.cpp) */
 #include "GexColLogic.h"         // (2.79.0) the GEX column: net GEX per strike + GE1 / GE2 / GT1 / GT2 (SDK-free, tested: tests_lqz/t_gxc.cpp)
 #include "LiqZoneLogic.h"       // (2.73.0) the ENT / EXIT liquidity zones (SDK-free, tested: tests_lqz/t_lqz.cpp)
 #include "NewsWindow.h"         // (2.75.0) the release window for the ENT / EXIT zones (shared, SDK-free)
@@ -178,7 +179,8 @@ static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.85.0";   // (2.85.0, Rassul 2026-12-04 15:14-16:55 CT "limit profile ... not cpu and memory intensive", "limit orders added", "color by intensity", "get rid of the vol column", "get rid of liq column", "limt since rly and opt since rly as the first two columns", stale MenthorQ / sign-in, "go"): four 90 px columns Lmt since Rly | Opt since Rly | Limits | Opt Vol (LimitColLogic 1.0.0), intensity colour + text, the Vol and Liq columns and their reads gone, options columns cached, faded 10+ min / hidden 30+ min / "MQ: log in"
+static const char* DP_VERSION = "2.86.0";   // (2.86.0, Rassul 2026-12-04 19:58-21:02 CT, mockup cob-steps.html, "build all") the four columns LMT CHANGE (per candle, per row: added - pulled, F = filled) | OPT SINCE | OPT VOL | LIMITS; PS / CR badges (green / red) on the put support / call resistance strikes + their dashed lines (no text); the LIMITS box (verdict, buyers, sellers) and the OPTIONS box (call resistance, put support: calls / puts added since the high, share, pace, Building / Steady / Fading) bottom centre; one record per candle (LimitProfile-PBR-<MKT>.csv)
+// was static const char* DP_VERSION = "2.85.0";   // (2.85.0, Rassul 2026-12-04 15:14-16:55 CT "limit profile ... not cpu and memory intensive", "limit orders added", "color by intensity", "get rid of the vol column", "get rid of liq column", "limt since rly and opt since rly as the first two columns", stale MenthorQ / sign-in, "go"): four 90 px columns Lmt since Rly | Opt since Rly | Limits | Opt Vol (LimitColLogic 1.0.0), intensity colour + text, the Vol and Liq columns and their reads gone, options columns cached, faded 10+ min / hidden 30+ min / "MQ: log in"
 // was DP_VERSION = "2.84.0";   // (2.84.0, Rassul 2026-12-04 14:01-14:25 CT "can you show the profile and change profile for volume", "i also think we can remove the gex column", "lets go with 90px. build"): the GEX column (GE / GT) gives its place to two options-volume columns, 90 px each - options traded today per strike | added since the Rly high (OptVolLogic 1.0.0, dealer file OVK / OVH rows)
 // was DP_VERSION = "2.83.0";   // (2.83.0, 2026-12-04 12:17 CT, Rassul "you are supposed to have values for vol, liq and gamma! you have nothing for gold"): VAP_REQUIRED (the chart had no volume at price once lsDeltaProfile was removed - vap read 0 missing 3277), reads while the Rly is in play (GexColLogic 1.3.1, LiqZoneLogic 1.5.1)
 // was DP_VERSION = "2.82.0";   // (2.82.0, Rassul 2026-12-04 09:55-10:00 CT "go"): the Vol entry = the biggest node of a 1-tick profile of the Rly's own candles, 38.2% .. the start, read when the Rly is identified and fixed; the exits (Vol and Gamma) read at identification too; badge prices at the tick's decimals (82.30, not 82.29999)
@@ -416,7 +418,7 @@ public:
         std::string weeklyText;   // (2.39.0) the weekly POC marker drawn last (tests)
         int lqBarW = 0, lqLotW = 0, lqTagLane = 0;   // (2.39.0) the liquidity column's bar room / amount reserve / tag lane this draw (status, tests)
         struct King { double px = 0; long long lots = 0; bool bid = false; double x = 0; long long since = 0; }; std::vector<King> kings; int kingsOn = 0, kingsEdge = 0;   // (2.38.0)
-        bool gNative = false; int gShown = 0, gSingle = 0, gS20 = 0, gReal = 0; long long gBook = 0; std::vector<sb::Fact> gHold; long long gHoldSlot = -1; int gHeld = 0, gNodes = 0, gBadges = 0, gLevelRows = 0, gDarkInk = 0; char kingMark = 0; int kingRanksDropped = 0, kingMarkDrawn = 0, kingLines = 0, kingFails = 0;   /* (2.67.0) the one king: its mark now, ranked rows not shown, marks drawn, record lines / failed appends */   /* (2.65.0) level liquidity rows, lot texts in dark ink */ std::shared_ptr<lpf::Feed> lf; std::string lfText = "off"; long long lfEvents = 0; bool lfUsed = false;   /* (2.63.0) the own order feed (one per chart, alive for the chart's life) */ struct GSeg { long long key = 0, t0 = 0, t1 = 0; bool bid = true; std::string name; double px = 0; long long lots = 0, logged = 0; int pct = 0; long long node = 0; bool conf = false; };   /* (2.68.0) node = the node's price (ticks) when the stretch started; conf = the row also names a MenthorQ level */ llq::Tracker ll; std::string llSess; long long llEvalMs = -2, llLastBar = 0, llPubS = 0; std::string llPubBody; int llRecLines = 0, llRecFails = 0, llPubWrites = 0, llPubFails = 0, llMarksDrawn = 0, llEndsDrawn = 0;   /* (2.68.0) LevelLiq.h */ lqz::Engine lqz; gxc::Engine gx; long long gxStamp = -2; int gxDrawn = 0; /* (2.79.0) the GEX column */ gxc::Engine vx; int vxDrawn = 0, vxReads = 0, vxNodes = 0, vxNodesAll = 0; std::string vxWhy = "no read yet"; int ovDrawnT = 0, ovDrawnA = 0, ovRecLines = 0, ovRecFails = 0; long long ovRecId = -1; lmc::Counts lm; long long lmPassUs = 0, lmPassMaxUs = 0, lmPasses = 0; int lmDrawnA = 0, lmDrawnT = 0; long long ovCacheStamp = -9, ovCacheExt = -9; ovl::Col ovT, ovA; /* (2.85.0) the limit counts + the options columns cached per file / Rly */ std::string ovWhy = "not drawn yet"; /* (2.84.0) the options-volume columns */ /* (2.82.0) the last Vol read, for the status file */ /* (2.81.0) the Vol column: the same engine over the volume at price (this session; + the prior one when a range is thin) */ std::string lqzId; long long lqzLastBar = 0, lqzParamMs = -100000, lqzCtxMs = -1; double lqzTick = 0; int lqzRec = 0, lqzRecFails = 0, lqzDrawn = 0, lqzParams = 0; std::string lqzCtxText = "none";   /* (2.73.0) LiqZoneLogic.h */ int gSegLines = 0, gSegFails = 0;   /* (2.61.0) name / px / most lots / pct + the last recorded t1 */ std::vector<GSeg> gSegs; int gSegDrawn = 0;   /* (2.60.0) bright stretches of a level line: level tick key, CT seconds */ std::map<long long, std::pair<long long, long long> > gSince;   /* (2.59.0) the held minute, node counts, first / last seen per node */   // (2.54.0) the native top book (kind G from lsBookFlow)
+        bool gNative = false; int gShown = 0, gSingle = 0, gS20 = 0, gReal = 0; long long gBook = 0; std::vector<sb::Fact> gHold; long long gHoldSlot = -1; int gHeld = 0, gNodes = 0, gBadges = 0, gLevelRows = 0, gDarkInk = 0; char kingMark = 0; int kingRanksDropped = 0, kingMarkDrawn = 0, kingLines = 0, kingFails = 0;   /* (2.67.0) the one king: its mark now, ranked rows not shown, marks drawn, record lines / failed appends */   /* (2.65.0) level liquidity rows, lot texts in dark ink */ std::shared_ptr<lpf::Feed> lf; std::string lfText = "off"; long long lfEvents = 0; bool lfUsed = false;   /* (2.63.0) the own order feed (one per chart, alive for the chart's life) */ struct GSeg { long long key = 0, t0 = 0, t1 = 0; bool bid = true; std::string name; double px = 0; long long lots = 0, logged = 0; int pct = 0; long long node = 0; bool conf = false; };   /* (2.68.0) node = the node's price (ticks) when the stretch started; conf = the row also names a MenthorQ level */ llq::Tracker ll; std::string llSess; long long llEvalMs = -2, llLastBar = 0, llPubS = 0; std::string llPubBody; int llRecLines = 0, llRecFails = 0, llPubWrites = 0, llPubFails = 0, llMarksDrawn = 0, llEndsDrawn = 0;   /* (2.68.0) LevelLiq.h */ lqz::Engine lqz; gxc::Engine gx; long long gxStamp = -2; int gxDrawn = 0; /* (2.79.0) the GEX column */ gxc::Engine vx; int vxDrawn = 0, vxReads = 0, vxNodes = 0, vxNodesAll = 0; std::string vxWhy = "no read yet"; int ovDrawnT = 0, ovDrawnA = 0, ovRecLines = 0, ovRecFails = 0; long long ovRecId = -1; lmc::Counts lm; long long lmPassUs = 0, lmPassMaxUs = 0, lmPasses = 0; int lmDrawnA = 0, lmDrawnT = 0; long long ovCacheStamp = -9, ovCacheExt = -9; ovl::Col ovT, ovA; /* (2.85.0) the limit counts + the options columns cached per file / Rly */ lmc::Snap chgOpen; lmc::Chg chgLast; std::vector<lmc::Chg> chgHist; long long chgBarT = -1, pbRecT = -1; int chgBars = 0, pbDrawn = 0, pbRec = 0, pbRecFails = 0, psDrawn = 0; std::string pbWhy = "not drawn yet", pbLast; /* (2.86.0) Lmt change snapshots + the read boxes */ std::string ovWhy = "not drawn yet"; /* (2.84.0) the options-volume columns */ /* (2.82.0) the last Vol read, for the status file */ /* (2.81.0) the Vol column: the same engine over the volume at price (this session; + the prior one when a range is thin) */ std::string lqzId; long long lqzLastBar = 0, lqzParamMs = -100000, lqzCtxMs = -1; double lqzTick = 0; int lqzRec = 0, lqzRecFails = 0, lqzDrawn = 0, lqzParams = 0; std::string lqzCtxText = "none";   /* (2.73.0) LiqZoneLogic.h */ int gSegLines = 0, gSegFails = 0;   /* (2.61.0) name / px / most lots / pct + the last recorded t1 */ std::vector<GSeg> gSegs; int gSegDrawn = 0;   /* (2.60.0) bright stretches of a level line: level tick key, CT seconds */ std::map<long long, std::pair<long long, long long> > gSince;   /* (2.59.0) the held minute, node counts, first / last seen per node */   // (2.54.0) the native top book (kind G from lsBookFlow)
         bool lpProto = false, kOn = true, rkHide = false, kingMatched = false; long long lpTracked = 0; int lpCover = -1, lpKings = 0;   // (2.52.2) lsLiquidityProfile 0.73 king / warm-up (B codes 3 / 9)
         double rankReachPx = 0; lrk::History rankHist; int histWrites = 0, histFails = 0, histLines = 0; std::string histMkt;   // (2.37.0) 0.25 ATR rank reach + the rank-change history file
         COLOR keysBg = 0;   // (2.36.1) the Key Levels column ground colour drawn (= getBackgroundColor)
@@ -1095,6 +1097,7 @@ void DealerProfile::writeStatus(const char* what)
       << "LIQ_LAYOUT,bar room " << cs.lqBarW << " px,amount reserve " << cs.lqLotW << " px,tag lane " << cs.lqTagLane << " px (2.39.0: only while a tag is shown)\n"
       << "VOL_COLUMN,GexColLogic " << gxc::VERSION << ",reads " << cs.vxReads << ",Rly rows " << cs.vxNodes << ",session rows " << cs.vxNodesAll << ",drawn " << cs.vxDrawn << "," << cs.vxWhy << "\n"   // (2.82.0)
       << "OPT_VOL,OptVolLogic " << ovl::VERSION << ",strikes " << ovh.k.size() << ",grids " << ovh.v.size() << ",today bars " << cs.ovDrawnT << ",added bars " << cs.ovDrawnA << ",records " << cs.ovRecLines << " (failed " << cs.ovRecFails << ")," << cs.ovWhy << "\n"   // (2.84.0)
+      << "PULLBACK_READ,PullbackReadLogic " << pbr::VERSION << ",candles measured " << cs.chgBars << ",boxes drawn " << cs.pbDrawn << ",PS / CR tags " << cs.psDrawn << ",records " << cs.pbRec << " (failed " << cs.pbRecFails << ")," << cs.pbWhy << "\n"   // (2.86.0)
       << "LIMITS,LimitColLogic " << lmc::VERSION << ",passes " << cs.lmPasses << ",last pass " << cs.lmPassUs << " us (max " << cs.lmPassMaxUs << " us),orders " << cs.lm.orders << ",counted " << cs.lm.used << ",since Rly " << (cs.lm.addOk ? "yes" : "no (no Rly / book opened after the high)") << ",rows drawn " << cs.lmDrawnA << " / " << cs.lmDrawnT << ",MenthorQ " << mqState << "\n"   // (2.85.0)
       << "KING_NODES,from lsLiquidityProfile B code 3: " << cs.kings.size() << ",rows on screen " << cs.kingsOn << ",edge markers " << cs.kingsEdge
       << ",(2.52.2) K = " << (!cs.lpProto ? std::string("rank 1 (no lsLiquidityProfile 0.73 state)") : cs.rkHide ? std::string("none (warming)") : !cs.kOn ? std::string("none (no LP king)") : std::string("the LP king ") + (cs.kings.empty() ? std::string("?") : dpaudit::priceText(mkt, cs.kings.back().px) + " " + std::to_string(cs.kings.back().lots) + " lots" + (cs.kingMatched ? " (its node)" : " (added)")))
@@ -2178,13 +2181,16 @@ void DealerProfile::flushLines(const Settings& S)
                 if (pxPerTick > 0) { const long long ct0 = (long long)std::llround(cl / tk); visHi = ct0 + (long long)((a.v - (double)pane.top) / pxPerTick) + 1; visLo = ct0 - (long long)(((double)pane.bottom - a.v) / pxPerTick) - 1; } } }
         const int yTop = (int)pane.top + th + 8;
         // one bar: [cl, cr) column, y centre, height h, the amount, the ratio, top / "?", the full colour
-        auto bar = [&](int cl, int cr, int y, int h, double val, double ratio, bool top, bool q, COLOR full, double wFrac, int tierCap) {
+        auto bar = [&](int cl, int cr, int y, int h, double val, double ratio, bool top, bool q, COLOR full, double wFrac, int tierCap, const char* tag = nullptr) {
             const int t = std::min(lmc::tier(ratio), tierCap); const COLOR fill = (COLOR)lmc::blend((unsigned)full, (unsigned)gbo, t), ink = (COLOR)lmc::textColour(t);
             const std::string amt = ovl::amountText(val), rt = ovl::ratioText(ratio, q && top); const int aw = textW(amt.c_str(), zf, true), rw = textW(rt.c_str(), zf, false);
-            const bool txt = h >= th - 2; const int bx1 = cr - 3, room = std::max(4, bx1 - (cl + 3) - (txt ? rw + 4 : 0));
-            int w = (int)((double)room * wFrac + 0.5); if (txt) w = std::max(w, aw + 6); w = std::max(2, std::min(w, room)); const int bx0 = bx1 - w;
+            const bool txt = h >= th - 2; const int bx1 = cr - 3, room = std::max(4, bx1 - (cl + 3) - (txt ? rw + 4 : 0)), tagW = (tag && txt) ? textW(tag, zf, true) + 6 : 0;
+            int w = (int)((double)room * wFrac + 0.5); if (txt) w = std::max(w, aw + 6 + (tagW ? tagW + 3 : 0)); w = std::max(2, std::min(w, room)); const int bx0 = bx1 - w;
             if (!muteDraw) { RCT r; r.set((short)bx0, (short)(y - h / 2), (short)bx1, (short)(y + h / 2)); r.draw(top ? 2 : 1, top ? (COLOR)0x00F8FAFC : fill, fill, DRAW_OPAQUE, PAT_SOLID); }
-            if (txt) { textRJ((short)(bx1 - 3), (short)y, amt.c_str(), ink, zf, true); if (bx0 - 3 - rw >= cl + 2) textRJ((short)(bx0 - 3), (short)y, rt.c_str(), ink, zf, false); } };
+            if (txt) { textRJ((short)(bx1 - 3), (short)y, amt.c_str(), ink, zf, true); if (bx0 - 3 - rw >= cl + 2) textRJ((short)(bx0 - 3), (short)y, rt.c_str(), ink, zf, false); }
+            if (tagW && bx0 + 2 + tagW < bx1 - aw - 4) {   // (2.86.0) the PS (green) / CR (red) badge inside the bar, at its left
+                const COLOR tc = tag[0] == 'P' ? (COLOR)0x0016A34A : (COLOR)0x00DC2626; box((short)(bx0 + 2), (short)(y - h / 2 + 1), (short)(bx0 + 2 + tagW), (short)(y + h / 2 - 1), tc);
+                textC((short)(bx0 + 2 + tagW / 2), (short)y, tag, (COLOR)0x00FFFFFF, zf, true); ++cs.psDrawn; } };
         // the limit columns from the 5-second counts
         auto limCol = [&](bool added, int cl, int cr, int& drawn) {
             if (pxPerTick <= 0 || visHi < visLo) return; const int tpr = lmc::ticksPerRow(pxPerTick, th + 2);
@@ -2193,27 +2199,115 @@ void DealerProfile::flushLines(const Settings& S)
             for (const lmc::Row& x : R) { PNT p; p.set((int)nb - 1, (float)(((double)x.lo + (x.ticks - 1) / 2.0) * tk)); const int y = (int)p.v; if (y < yTop || y > (int)pane.bottom - 2) continue;
                 bar(cl, cr, y, h, (double)x.val, x.ratio, x.top, added, x.side == 0 ? (COLOR)0x0022C55E : (COLOR)0x00EF4444, (double)x.val / (double)mx, 3); ++drawn; } };
         // the options columns from the cached rows
-        auto optCol = [&](const ovl::Col& c, int cl, int cr, COLOR full, bool q, int& drawn) {
+        auto optCol = [&](const ovl::Col& c, int cl, int cr, COLOR full, bool q, int& drawn, double psPx, double crPx) {
             if (!c.ok || nb <= 0 || mqOut || mqStale) return; const int cap = mqOld ? 0 : 3;   // 10+ min old: faint only
             std::vector<std::pair<int, const ovl::Bar*> > vis; double mx = 0;
             for (const ovl::Bar& b : c.bars) { if (!(b.val > 0)) continue; PNT p; p.set((int)nb - 1, (float)b.px); const int y = (int)p.v; if (y < yTop || y > (int)pane.bottom - 2) continue; vis.push_back(std::make_pair(y, &b)); mx = std::max(mx, b.val); }
             if (vis.empty() || !(mx > 0)) return;
             int gap = 1000; for (size_t i = 1; i < vis.size(); ++i) gap = std::min(gap, std::abs(vis[i].first - vis[i - 1].first));
             const int h = std::max(4, std::min(th + 4, (int)(gap * 0.8)));
-            for (const auto& vy : vis) { bar(cl, cr, vy.first, h, vy.second->val, vy.second->ratio, vy.second->top, q, full, vy.second->val / mx, cap); ++drawn; } };
-        limCol(true, c0, c1, cs.lmDrawnA);
-        optCol(A, c1, c2, (COLOR)0x00F59E0B, true, cs.ovDrawnA);
-        limCol(false, c2, c3, cs.lmDrawnT);
-        optCol(T, c3, c4, (COLOR)0x003B82F6, false, cs.ovDrawnT);
+            for (const auto& vy : vis) { const double bp = vy.second->px; const char* tg = (psPx > 0 && std::fabs(bp - psPx) < 1e-6) ? "PS" : (crPx > 0 && std::fabs(bp - crPx) < 1e-6) ? "CR" : nullptr;
+                bar(cl, cr, vy.first, h, vy.second->val, vy.second->ratio, vy.second->top, q, full, vy.second->val / mx, cap, tg); ++drawn; } };
+        // (2.86.0) PS / CR: the biggest ADDED strike inside the Rly / Cob wave at or below price (put support) and above it (call resistance)
+        const gxc::Ctx gw = cs.vx.context(); double lastPx = 0; { RTARRAY bc2(barClose); if (nb > 0 && (long)bc2.count >= nb) lastPx = (double)bc2[nb - 1]; }
+        int psI = -1, crI = -1;
+        if (A.ok && A.why.empty() && gw.dir != 0 && dpFinite(lastPx) && lastPx > 0 && !mqOut && !mqStale) { psI = ovl::pickStrike(A, lastPx, gw.org, gw.ext, true); crI = ovl::pickStrike(A, lastPx, gw.org, gw.ext, false); }
+        const double psPx = psI >= 0 ? A.bars[(size_t)psI].px : 0, crPx = crI >= 0 ? A.bars[(size_t)crI].px : 0;
+        // (2.86.0) LMT CHANGE: the last closed candle, per row the bigger side: green bids / red offers added (+), grey pulled (-), "F72" = lots filled there
+        auto chgCol = [&](int cl, int cr, int& drawn) {
+            if (pxPerTick <= 0 || visHi < visLo || !cs.chgLast.ok) return;
+            const int tpr = lmc::ticksPerRow(pxPerTick, th + 2);
+            const std::vector<lmc::CRow> R = lmc::chgColumn(cs.chgLast, visLo, visHi, tpr); long long mx = 0; std::vector<long long> mags;
+            for (const lmc::CRow& x : R) { mx = std::max(mx, std::llabs(x.net)); if (x.net != 0) mags.push_back(std::llabs(x.net)); } if (mx <= 0) return;
+            const double med = pbr::medianPos(mags); const int h = std::max(3, std::min(th + 4, (int)(tpr * pxPerTick * 0.84)));
+            for (const lmc::CRow& x : R) { if (x.net == 0) continue; PNT pp; pp.set((int)nb - 1, (float)(((double)x.lo + (x.ticks - 1) / 2.0) * tk)); const int y = (int)pp.v; if (y < yTop || y > (int)pane.bottom - 2) continue;
+                const bool add = x.net > 0; const COLOR full = add ? (x.side == 0 ? (COLOR)0x0022C55E : (COLOR)0x00EF4444) : (COLOR)0x006B7280;
+                const int t = add ? lmc::tier(med > 0 ? (double)x.net / med : 0) : 1; const COLOR fill = (COLOR)lmc::blend((unsigned)full, (unsigned)gbo, t), ink = add ? (COLOR)lmc::textColour(t) : (COLOR)0x00E5E7EB;
+                const std::string amt = (add ? "+" : "") + pbr::num(x.net); const int aw = textW(amt.c_str(), zf, true); const bool txt = h >= th - 2;
+                const std::string fl = x.fill > 0 ? "F" + pbr::num(x.fill) : std::string(); const int fw = fl.empty() ? 0 : textW(fl.c_str(), zf, false) + 4;
+                const int bx1 = cr - 3, room = std::max(4, bx1 - (cl + 3) - fw); int w = (int)((double)room * (double)std::llabs(x.net) / (double)mx + 0.5); if (txt) w = std::max(w, aw + 6); w = std::max(2, std::min(w, room)); const int bx0 = bx1 - w;
+                if (!muteDraw) { RCT r; r.set((short)bx0, (short)(y - h / 2), (short)bx1, (short)(y + h / 2)); r.draw(1, fill, fill, DRAW_OPAQUE, PAT_SOLID); }
+                if (txt) { textRJ((short)(bx1 - 3), (short)y, amt.c_str(), ink, zf, true); if (fw && bx0 - fw >= cl + 1) textRJ((short)(bx0 - 3), (short)y, fl.c_str(), C_AMBER, zf, false); }
+                ++drawn; } };
+        chgCol(c0, c1, cs.lmDrawnA);
+        optCol(A, c1, c2, (COLOR)0x00F59E0B, true, cs.ovDrawnA, psPx, crPx);
+        optCol(T, c2, c3, (COLOR)0x003B82F6, false, cs.ovDrawnT, psPx, crPx);
+        limCol(false, c3, c4, cs.lmDrawnT);
         // headers: the options headers carry the MenthorQ state (red when signed out, the grid's age when old)
         char ag[24] = ""; if (ageS >= 600) std::snprintf(ag, sizeof ag, " %lldm", ageS / 60);
-        const std::string h1 = mqOut ? std::string("MQ: log in") : mqStale ? std::string("MQ stale") + ag : std::string("Opt since Rly") + ag;
+        const char* since = gw.dir < 0 ? "Opt since Lo" : "Opt since Hi";
+        const std::string h1 = mqOut ? std::string("MQ: log in") : mqStale ? std::string("MQ stale") + ag : std::string(since) + ag;
         const std::string h3 = mqOut ? std::string("MQ: log in") : mqStale ? std::string("MQ stale") + ag : std::string("Opt Vol") + ag;
         const COLOR hc = (mqOut || mqStale) ? (COLOR)0x00EF4444 : C_HEAD;
-        textLJ((short)(c0 + 4), (short)(pane.top + 4 + th / 2), cs.lm.addOk ? "Lmt since Rly" : "Lmt since Rly -", C_HEAD, zf, true);
+        textLJ((short)(c0 + 4), (short)(pane.top + 4 + th / 2), cs.chgLast.ok ? "Lmt change" : "Lmt change -", C_HEAD, zf, true);
         textLJ((short)(c1 + 4), (short)(pane.top + 4 + th / 2), h1.c_str(), hc, zf, true);
-        textLJ((short)(c2 + 4), (short)(pane.top + 4 + th / 2), "Limits", C_HEAD, zf, true);
-        textLJ((short)(c3 + 4), (short)(pane.top + 4 + th / 2), h3.c_str(), hc, zf, true);
+        textLJ((short)(c2 + 4), (short)(pane.top + 4 + th / 2), h3.c_str(), hc, zf, true);
+        textLJ((short)(c3 + 4), (short)(pane.top + 4 + th / 2), "Limits", C_HEAD, zf, true);
+        // (2.86.0) the PS / CR dashed lines from the Rly / Cob extreme candle to the last candle (no text: the badges and the Options box carry it)
+        long long extIdx = -1; { RTARRAYI bt3(barDateTime); if (gw.id > 0) for (long j = std::min<long>(nb, (long)bt3.count) - 1; j >= 0 && j >= nb - 400; --j) if ((long long)bt3[j] == gw.id) { extIdx = j; break; } }
+        if (extIdx >= 0 && !muteDraw) for (int q = 0; q < 2; ++q) { const double kp = q ? crPx : psPx; if (!(kp > 0)) continue;
+            PNT a; a.set((int)extIdx, (float)kp); PNT b; b.set((int)nb - 1, (float)kp); const int y = (int)a.v; if (y < (int)pane.top + 2 || y > (int)pane.bottom - 2) continue;
+            const int x0 = std::max((int)pane.left, (int)a.h), x1 = std::min((int)qL - 4, (int)b.h + 6); const COLOR lc = q ? (COLOR)0x00EF4444 : (COLOR)0x0022C55E;
+            for (int x = x0; x < x1; x += 12) line((short)x, (short)y, (short)std::min(x + 7, x1), (short)y, lc, 1); }
+        // (2.86.0) THE TWO READ BOXES, bottom centre of the candles, side by side (above the Cob box when it is there)
+        cs.pbWhy = "no Rly / Cob";
+        if (gw.dir != 0 && nb > 2) {
+            const int dot = 0xB7; const std::string D(1, (char)dot);
+            auto ctMinOf = [&](long long dt) { struct tm t; memset(&t, 0, sizeof(t)); getLocaltime((RTDATE)dt, &t); return t.tm_year > 100 ? (int)(t.tm_hour * 60 + t.tm_min - (int)std::lround(cfg.clock)) : -1; };
+            const int readMin = cs.chgLast.ok ? ctMinOf(cs.chgLast.barT) : -1; const std::string when = readMin >= 0 ? " " + D + " " + pbr::clock12(readMin) : std::string();
+            const pbr::PxText PT = [&](long long t) { return gxc::priceText((double)t * tk, tk); };
+            // the zone: the Wave POC P (lsSweepCobZig LRA_WPC_) with the PS strike when within 0.5 ATR
+            double pP = 0; { std::string v; if (!cs.sym.empty() && bb::bbGet(bb::key("LRA_WPC_", cs.sym, cs.spb, cs.chart), v) && v.size() < 200) { const size_t bar0 = v.find('|'); long long st = -1;
+                if (bar0 != std::string::npos && bb::num(v.substr(0, bar0), st)) { const std::vector<std::string> f = bb::split(v.substr(bar0 + 1), ',', 6); long long d = 0;
+                    if (f.size() == 6 && bb::num(f[0], d) && d == gw.dir) { char* e = nullptr; const double x = std::strtod(f[1].c_str(), &e); if (e && *e == 0 && dpFinite(x) && x > 0) pP = x; } } } }
+            const double atrPx = cs.lf ? cs.lf->tb.atr() * tk : 0.0; const pbr::Zone z = pbr::zone(pP, psPx, atrPx);
+            std::string h1b = "Limits"; if (z.ok) h1b += std::string(" ") + D + (gw.dir > 0 ? " buy zone " : " sell zone ") + pbr::zoneText(z, tk, PT) + " " + pbr::zoneState(z, gw.dir, lastPx, tk);
+            pbr::Box L;
+            if (cs.chgLast.ok && pxPerTick > 0) {
+                const int tpr = lmc::ticksPerRow(pxPerTick, th + 2); std::vector<long long> bvB, bvA;
+                for (size_t q = cs.chgHist.size(); q-- > 0 && bvB.size() < (size_t)pbr::BASE_BARS;) { const lmc::Chg& c = cs.chgHist[q]; if (gw.id > 0 && c.barT > gw.id) continue; bvB.push_back(lmc::biggestAdded(c, 0, tpr)); bvA.push_back(lmc::biggestAdded(c, 1, tpr)); }
+                if (bvB.size() < 3) { bvB.clear(); bvA.clear(); for (size_t q = 0; q + 1 < cs.chgHist.size(); ++q) { bvB.push_back(lmc::biggestAdded(cs.chgHist[q], 0, tpr)); bvA.push_back(lmc::biggestAdded(cs.chgHist[q], 1, tpr)); } }
+                L = pbr::limitsBox(cs.chgLast, tpr, tk, pbr::medianPos(bvB), pbr::medianPos(bvA), PT, h1b + when); }
+            else { L.head = h1b; pbr::Line l; l.text = "order-book change after the first full candle"; L.lines.push_back(l); }
+            pbr::Box O; O.head = std::string("Options ") + D + (gw.dir > 0 ? " strikes since the high" : " strikes since the low") + when;
+            {   auto strikeLine = [&](int i, bool puts) { pbr::Line l; l.col = 0; const std::string nm = puts ? "Put support" : "Call resistance";
+                    if (mqOut) { l.text = nm + ": MenthorQ signed out"; return l; } if (mqStale) { l.text = nm + ": MenthorQ grid stale"; return l; }
+                    if (i < 0) { l.text = nm + (A.ok && A.why.empty() ? ": none inside the wave" : ": no grid since the high yet"); return l; }
+                    const ovl::SideRead r = ovl::sideRead(ovh, (size_t)i, tExt, puts); l.text = ovl::sideLine(puts, gxc::priceText(A.bars[(size_t)i].px, tk), r, gw.dir > 0, D.c_str());
+                    if (r.ok && r.split && r.why.empty() && r.word > 0) l.col = puts ? 1 : -1;
+                    return l; };
+                O.lines.push_back(strikeLine(crI, false)); O.lines.push_back(strikeLine(psI, true)); }
+            // layout: room = the candles' area (the pane's left to the Liq strip), each box up to 460 px; bottom on the pane or on top of the Cob box
+            const int L0 = (int)pane.left + 4, R0 = (int)qL - 6, gap = 10, W = std::min(460, (R0 - L0 - gap) / 2), lh = th + 3, pad = 5;
+            if (W >= 200) {
+                const int cx = (L0 + R0) / 2; int bottom = (int)pane.bottom - 4;
+                { std::string v; bb::Rect rc; const long long ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+                  if (!cs.sym.empty() && bb::bbGet(bb::key("LRA_CBB_", cs.sym, cs.spb, cs.chart), v) && bb::decBanner(v, ms, rc) && rc.r > cx - gap / 2 - W && rc.l < cx + gap / 2 + W && rc.t > (int)pane.top + 40) bottom = std::min(bottom, rc.t - 6); }
+                const pbr::TextW tw0 = [&](const std::string& t) { return textW(t.c_str(), zf, false); };
+                const int numW = textW("3 ", zf, true) + 2, txtW = W - 2 * pad - numW;
+                std::vector<std::vector<std::pair<std::string, int> > > wr(2);   // per box: (text, colour) rows, the first row of a line keeps its number
+                std::vector<std::vector<int> > first(2); const pbr::Box* BX[2] = { &L, &O };
+                for (int b = 0; b < 2; ++b) for (size_t i = 0; i < BX[b]->lines.size(); ++i) { const std::vector<std::string> ww = pbr::wrap(BX[b]->lines[i].text, txtW, tw0);
+                    for (size_t k = 0; k < ww.size() && k < 3; ++k) { wr[b].push_back(std::make_pair(ww[k], BX[b]->lines[i].col)); first[b].push_back(k == 0 ? (int)i + 1 : 0); } }
+                const int rows = (int)std::max(wr[0].size(), wr[1].size()), H = pad + lh + rows * lh + pad, top = bottom - H;
+                if (top > (int)pane.top + th + 10) {
+                    for (int b = 0; b < 2; ++b) { const int x0 = b == 0 ? cx - gap / 2 - W : cx + gap / 2, x1 = x0 + W;
+                        if (!muteDraw) { RCT r; r.set((short)x0, (short)top, (short)x1, (short)bottom); r.draw(1, (COLOR)0x00475569, gbo, DRAW_OPAQUE, PAT_SOLID); }
+                        textC((short)((x0 + x1) / 2), (short)(top + pad + lh / 2), BX[b]->head.c_str(), (COLOR)0x00E5E7EB, zf, true);
+                        for (size_t k = 0; k < wr[b].size(); ++k) { const int y = top + pad + lh + (int)k * lh + lh / 2; const int c = wr[b][k].second;
+                            const COLOR col = c > 0 ? (COLOR)0x0022C55E : c < 0 ? (COLOR)0x00EF4444 : (COLOR)0x00CBD5E1;
+                            if (first[b][k]) { const std::string n = std::to_string(first[b][k]); textLJ((short)(x0 + pad), (short)y, n.c_str(), col, zf, true); }
+                            textLJ((short)(x0 + pad + numW), (short)y, wr[b][k].first.c_str(), col, zf, false); } }
+                    ++cs.pbDrawn; cs.pbWhy = "drawn"; }
+                else cs.pbWhy = "no room above the Cob box"; }
+            else cs.pbWhy = "candle area too narrow";
+            // one record per closed candle for the nightly scoring: date-free CT minute, dir, verdict, the two lines' words, PS / CR
+            if (cs.chgLast.ok && cs.chgLast.barT != cs.pbRecT && readMin >= 0) { cs.pbRecT = cs.chgLast.barT;
+                const long long cts = ctNowSec(); std::string rec = (cts > 0 ? lrk::sessionKey(cts) : std::string("-")) + "," + std::to_string(readMin) + "," + std::to_string(gw.dir) + "," + std::to_string(L.lines.empty() ? 0 : L.lines[0].col)
+                    + ",\"" + (L.lines.size() > 1 ? L.lines[1].text : std::string()) + "\",\"" + (L.lines.size() > 2 ? L.lines[2].text : std::string()) + "\"," + gxc::priceText(psPx, tk) + "," + gxc::priceText(crPx, tk)
+                    + ",\"" + (O.lines.size() > 1 ? O.lines[1].text : std::string()) + "\",\"" + (O.lines.empty() ? std::string() : O.lines[0].text) + "\"," + (z.ok ? gxc::priceText(z.lo, tk) + "," + gxc::priceText(z.hi, tk) : std::string("0,0")) + "\n";
+                const std::string mk = chartKey(); std::ofstream o((dpFlexDir() + "LimitProfile-PBR-" + (mk.empty() ? std::string("X") : mk) + ".csv").c_str(), std::ios::app | std::ios::binary);
+                if (o) { o << rec; o.flush(); } if (o) ++cs.pbRec; else ++cs.pbRecFails; } }
     } else if (gexW > 0) {   // (2.79.0) THE GEX COLUMN [colAll.l + lqzW, kL): one bar per MenthorQ strike (net GEX), length = |GEX|, red < 0 / green > 0, the
         // amount in black inside the bar (beside it when the bar is too short), GE1 / GE2 / GT1 / GT2 badges at the left with the ratio (bold italic) left of the bar
         const int gl = qL + lqzW, gr = kL; const COLOR gbg2 = getBackgroundColor(); box((short)gl, (short)pane.top, (short)gr, (short)pane.bottom, gbg2);
@@ -3221,7 +3315,9 @@ void DealerProfile::liqZoneStep(ColsState& cs, lpf::Feed& F, const std::string& 
         cs.vx.clearNodes(); }   // the marks are frozen in the engine; the node lists are not kept (no per-draw copy)
     {   // (2.85.0) THE LIMIT COLUMNS' COUNT: once every 5 s, one pass over the live book (orders resting 30 s+ only), per-tick sums kept, nothing else
         const tbk::Engine& E0 = F.tb;
-        if (cs.lm.lastMs < 0 || nowF - cs.lm.lastMs >= lmc::COUNT_MS || nowF < cs.lm.lastMs) {
+        long long curBarT = -1; { RTARRAYI bt2(barDateTime); if (nb > 0 && (long)bt2.count >= nb) curBarT = (long long)bt2[nb - 1]; }   // (2.86.0) the forming candle
+        const bool newBar = curBarT > 0 && curBarT != cs.chgBarT;
+        if (newBar || cs.lm.lastMs < 0 || nowF - cs.lm.lastMs >= lmc::COUNT_MS || nowF < cs.lm.lastMs) {
             const long long last = E0.last() > 0 ? E0.last() : (E0.inside(0) > 0 ? E0.inside(0) : E0.inside(1));
             const gxc::Ctx g = cs.vx.context(); long long since = 0; bool addOk = false;
             if (g.dir != 0 && g.id > 0) { struct tm t; memset(&t, 0, sizeof(t)); getLocaltime((RTDATE)g.id, &t); const long long cts = ctNowSec();
@@ -3230,7 +3326,12 @@ void DealerProfile::liqZoneStep(ColsState& cs, lpf::Feed& F, const std::string& 
                     addOk = cts >= tx && F.openMs >= 0 && since >= F.openMs + lmc::RESTED_MS; } }   // a book opened after the high cannot tell old orders from new
             if (last > 0) { const auto t0 = std::chrono::steady_clock::now(); lmc::begin(cs.lm, last, nowF, addOk);
                 E0.eachOrder(nowF, [&](const tbk::Engine::OrdView& o) { lmc::add(cs.lm, o.side, o.px, o.sz, o.tRest, nowF, since); });
-                cs.lmPassUs = (long long)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count(); cs.lmPassMaxUs = std::max(cs.lmPassMaxUs, cs.lmPassUs); ++cs.lmPasses; } } }
+                cs.lmPassUs = (long long)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count(); cs.lmPassMaxUs = std::max(cs.lmPassMaxUs, cs.lmPassUs); ++cs.lmPasses;
+                if (newBar) {   // (2.86.0) LMT CHANGE: the book + fills when a candle starts; the closed candle's change = this snapshot minus the one at its start
+                    lmc::Snap now; lmc::snap(now, cs.lm, curBarT, [&E0](int sd, long long px) { return E0.fillAt(sd, px); });
+                    if (cs.chgOpen.ok && cs.chgOpen.barT == cs.chgBarT) { cs.chgLast = lmc::diff(cs.chgOpen, now); cs.chgLast.barT = cs.chgBarT;
+                        if (cs.chgLast.ok) { ++cs.chgBars; cs.chgHist.push_back(cs.chgLast); if (cs.chgHist.size() > 40) cs.chgHist.erase(cs.chgHist.begin()); } }
+                    cs.chgOpen = now; cs.chgBarT = curBarT; } } } }
     if (!LQZ_COL) return;   // (2.85.0) no ENT / EXIT reads without the Liq column
     if (!cs.lqz.due(nowF)) return;
     const tbk::Engine& E = F.tb; lqz::Book B; B.bid = E.inside(0); B.ask = E.inside(1); B.atr = E.atr(); B.last = E.last();
@@ -3494,6 +3595,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.85.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.86.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }
