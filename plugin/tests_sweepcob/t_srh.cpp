@@ -49,8 +49,9 @@ int main() {
     auto R = srh::rows(lines, T(9, 30));
     std::printf("  [%s] [%s] [%s] none %d\n", R[0].l1.c_str(), R[0].l2.c_str(), R[0].l3.c_str(), (int)R[0].none);
     C(R.size() == 7 && R[0].mkt == "ES" && !R[0].none && R[0].l1 == "ONH 9:06 AM", "ES row: ONH 9:06 AM");
-    C(R[0].l2 == "Big 4.0x - 0.12 ADR deep - 2 lv" || R[0].l2 == "Huge 4.0x - 0.12 ADR deep - 2 lv" || R[0].l2.find("ADR deep - 2 lv") != std::string::npos, "line 2: size, depth, levels");
-    C(R[0].l3 == "No hit back - back inside", "line 3: the hit back (none: the defenders bought 1.0x on the candles after), then back inside");
+    C(R[0].l2 == "Huge stop run 4.0x", "(1.0.2) line 2: the stop run's magnitude only");
+    C(R[0].l3 == "No hit back", "(1.0.2) line 3: the hit back's magnitude only (none here: the defenders traded 1.0x after the high)");
+    { srh::Line hbL = Lb; hbL.hb = 2.13; std::vector<srh::Line> H1{ hbL }; auto Rh = srh::rows(H1, T(9, 30)); C(Rh[0].l3 == "Strong hit back 2.1x", "a 2.13x hit back reads Strong hit back 2.1x"); }
     C(R[1].none && R[1].l1 == "no stop run yet" && R[6].mkt == "6E" && R[6].l1 == "-", "NQ no run yet; 6E no line");
     auto tw = [](const std::string& s, int k) { return (int)s.size() * (k == 5 ? 12 : 7); };
     srh::Layout Lo = srh::layout(R, 10, 100, 900, 15, tw);

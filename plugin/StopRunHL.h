@@ -41,7 +41,8 @@
 #include <vector>
 
 namespace srh {
-static const char* const VERSION = "1.0.1";   // 1.0.1 (2026-12-05 16:10 CT Rassul "make sure there is no blackspace on the left of the stop run box"): the rows fill the box edge to edge (1 px inside the frame) and the market name sits on the row's own colour - no dark block, no gap
+static const char* const VERSION = "1.0.2";   // 1.0.2 (2026-12-05 16:12 CT Rassul "i also want it to be simple i dont need the atr or the lv. the second line should simply be the magnitude of the stop run and the third should be the magnitude of the hitback"): line 2 "Big stop run 4.0x", line 3 "Strong hit back 2.1x" / "No hit back"
+// was "1.0.1";   // 1.0.1 (2026-12-05 16:10 CT Rassul "make sure there is no blackspace on the left of the stop run box"): the rows fill the box edge to edge (1 px inside the frame) and the market name sits on the row's own colour - no dark block, no gap
 static const double MIN_X_DEFAULT = 1.5;
 static const double HB_MIN = 1.5;   // a hit back is named from Strong (1.5x) up; normal volume (about 1.0x) is not a hit back
 static const int NORM_N = 20, NORM_MIN = 5, ATR_N = 14, PUSH_CAP = 60;
@@ -251,15 +252,9 @@ inline std::vector<Row> rows(const std::vector<Line>& lines, long long clock) {
         if (f->dir == 0) { r.l1 = "no stop run yet"; out.push_back(r); continue; }
         r.none = false; r.dir = f->dir;
         r.l1 = f->name + " " + clock12(f->t);
-        char b[80];
-        if (f->adrD >= 0) std::snprintf(b, sizeof b, "%s %.1fx - %.2f ADR deep - %d lv", word(f->x).c_str(), std::min(99.9, f->x), f->adrD, f->lv);
-        else std::snprintf(b, sizeof b, "%s %.1fx - %d lv", word(f->x).c_str(), std::min(99.9, f->x), f->lv);
-        r.l2 = b;
-        std::string a;
-        if (f->hb >= HB_MIN) { char h[40]; std::snprintf(h, sizeof h, "%s hit back %.1fx", word(f->hb).c_str(), std::min(99.9, f->hb)); a = h; }
-        else a = f->hb < 0 ? "Hit back: waiting" : "No hit back";
-        a += f->absorbed ? " - Absorbed" : f->back ? " - back inside" : " - holding beyond";
-        r.l3 = a;
+        char b[64]; std::snprintf(b, sizeof b, "%s stop run %.1fx", word(f->x).c_str(), std::min(99.9, f->x)); r.l2 = b;
+        if (f->hb >= HB_MIN) { char h[48]; std::snprintf(h, sizeof h, "%s hit back %.1fx", word(f->hb).c_str(), std::min(99.9, f->hb)); r.l3 = h; }
+        else r.l3 = f->hb < 0 ? "Hit back: waiting" : "No hit back";
         out.push_back(r);
     }
     return out;
