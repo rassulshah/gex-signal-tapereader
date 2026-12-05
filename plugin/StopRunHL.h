@@ -41,7 +41,7 @@
 #include <vector>
 
 namespace srh {
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.0.1";   // 1.0.1 (2026-12-05 16:10 CT Rassul "make sure there is no blackspace on the left of the stop run box"): the rows fill the box edge to edge (1 px inside the frame) and the market name sits on the row's own colour - no dark block, no gap
 static const double MIN_X_DEFAULT = 1.5;
 static const double HB_MIN = 1.5;   // a hit back is named from Strong (1.5x) up; normal volume (about 1.0x) is not a hit back
 static const int NORM_N = 20, NORM_MIN = 5, ATR_N = 14, PUSH_CAP = 60;
@@ -267,10 +267,10 @@ inline std::vector<Row> rows(const std::vector<Line>& lines, long long clock) {
 // the box at (x0, y0): header "STOP RUN", one row per market, rowH tall, the market name alone in the left block
 inline Layout layout(const std::vector<Row>& R, int x0, int y0, int maxH, int lineH, const TextW& tw) {
     Layout Lo; if (R.empty() || lineH < 8) return Lo;
-    const int pad = 4, nameW = std::max(tw("NQ", 5), tw("6E", 5)) + 14, rowH = 3 * lineH + 6, gap = 4;
+    const int pad = 4, ip = 1, nameW = std::max(tw("NQ", 5), tw("6E", 5)) + 14, rowH = 3 * lineH + 6, gap = 4;
     int textW = tw("STOP RUN", 1);
     for (const Row& r : R) { textW = std::max(textW, tw(r.l1, 1) + lineH); textW = std::max(textW, tw(r.l2, 2)); textW = std::max(textW, tw(r.l3, 2)); }
-    const int w = pad + nameW + 6 + textW + 8 + pad;
+    const int w = ip + nameW + 6 + textW + 8 + ip;
     const int h = pad + lineH + 4 + (int)R.size() * (rowH + gap) - gap + pad;
     if (h > maxH) return Lo;
     Lo.l = x0; Lo.t = y0; Lo.w = w; Lo.h = h;
@@ -278,16 +278,15 @@ inline Layout layout(const std::vector<Row>& R, int x0, int y0, int maxH, int li
     Lo.items.push_back(Item{ 1, x0 + (w - tw("STOP RUN", 1)) / 2, y0 + pad, x0 + w, y0 + pad + lineH, C_TXT, "STOP RUN", 0 });
     int y = y0 + pad + lineH + 4;
     for (const Row& r : R) {
-        const unsigned bg = r.none ? C_NONE : r.dir > 0 ? C_UP : C_DN, blk = r.none ? C_BG : r.dir > 0 ? C_UPD : C_DND, fg = r.none ? C_DIM : C_WHITE;
-        Lo.items.push_back(Item{ 0, x0 + pad, y, x0 + w - pad, y + rowH, bg, "", 0 });
-        Lo.items.push_back(Item{ 0, x0 + pad, y, x0 + pad + nameW, y + rowH, blk, "", 0 });
+        const unsigned bg = r.none ? C_NONE : r.dir > 0 ? C_UP : C_DN, fg = r.none ? C_DIM : C_WHITE;
+        Lo.items.push_back(Item{ 0, x0 + ip, y, x0 + w - ip, y + rowH, bg, "", 0 });
         const int nw = tw(r.mkt, 5), lh5 = lineH + 6;
-        Lo.items.push_back(Item{ 5, x0 + pad + (nameW - nw) / 2, y + (rowH - lh5) / 2, x0 + pad + (nameW + nw) / 2, y + (rowH + lh5) / 2, C_WHITE, r.mkt, 0 });
-        int tx = x0 + pad + nameW + 6;
+        Lo.items.push_back(Item{ 5, x0 + ip + (nameW - nw) / 2, y + (rowH - lh5) / 2, x0 + ip + (nameW + nw) / 2, y + (rowH + lh5) / 2, C_WHITE, r.mkt, 0 });
+        int tx = x0 + ip + nameW + 6;
         if (!r.none) { const int aw = std::max(6, lineH / 2 + 1); Lo.items.push_back(Item{ 4, tx, y + 3, tx + aw, y + lineH - 2, fg, "", r.dir > 0 ? 1 : -1 }); tx += aw + 4; }
-        Lo.items.push_back(Item{ 1, tx, y + 1, x0 + w - pad, y + 1 + lineH, fg, r.l1, 0 });
-        if (!r.l2.empty()) Lo.items.push_back(Item{ 2, x0 + pad + nameW + 6, y + 2 + lineH, x0 + w - pad, y + 2 + 2 * lineH, fg, r.l2, 0 });
-        if (!r.l3.empty()) Lo.items.push_back(Item{ 2, x0 + pad + nameW + 6, y + 3 + 2 * lineH, x0 + w - pad, y + 3 + 3 * lineH, fg, r.l3, 0 });
+        Lo.items.push_back(Item{ 1, tx, y + 1, x0 + w - ip, y + 1 + lineH, fg, r.l1, 0 });
+        if (!r.l2.empty()) Lo.items.push_back(Item{ 2, x0 + ip + nameW + 6, y + 2 + lineH, x0 + w - ip, y + 2 + 2 * lineH, fg, r.l2, 0 });
+        if (!r.l3.empty()) Lo.items.push_back(Item{ 2, x0 + ip + nameW + 6, y + 3 + 2 * lineH, x0 + w - ip, y + 3 + 3 * lineH, fg, r.l3, 0 });
         y += rowH + gap;
     }
     return Lo;

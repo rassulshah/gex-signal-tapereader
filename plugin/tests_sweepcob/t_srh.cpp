@@ -58,6 +58,8 @@ int main() {
     C(in, "every item inside the box");
     int big = 0; for (auto& i : Lo.items) if (i.k == 5) ++big; C(big == 7, "the market name alone, big, in each row");
     C(srh::layout(R, 10, 100, 100, 15, tw).w == 0, "not enough height = no box");
+    { bool edge = true; int rowsN = 0; for (auto& i : Lo.items) if (i.k == 0) { ++rowsN; if (i.x0 != Lo.l + 1 || i.x1 != Lo.l + Lo.w - 1) edge = false; }
+      C(edge && rowsN == 7, "(1.0.1) every row fills the box edge to edge - no dark space on the left"); }
     C(srh::dateOf(20790) == "2026-12-03" && srh::sessionOf(T(18, 0)) == 20791 && srh::sessionOf(T(9, 0)) == 20790, "dates and sessions (17:00 starts the next)");
     C(srh::rthOpen(Cv, "ES", 180) == 99.5, "the RTH open = the 8:30 candle's open");
     std::printf("%d passed, %d failed\n", passes, fails);
