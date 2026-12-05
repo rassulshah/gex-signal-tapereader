@@ -165,7 +165,7 @@ int main() {
               int n = 0; for (size_t q = j + 1; q <= k; ++q) if (V.W[q].dir != r.dir) ++n; if (n > swc::PB_MAX) break;   // (1.14.0) the first PB_MAX (4)
               const double rx = r.dir > 0 ? V.B[(size_t)r.e].h : V.B[(size_t)r.e].l, px2 = p.dir < 0 ? V.B[(size_t)p.e].l : V.B[(size_t)p.e].h;
               const double ret = (r.dir > 0 ? rx - px2 : px2 - rx) / r.size;
-              if (ret >= 0.38 - 1e-9 && p.size < 0.70 * r.size && (!swc::PB_VOL || swc::waveVol(V, p) < 0.70 * swc::waveVol(V, r)) && std::atof(swc::ratioText(p.dr, false, 1).c_str()) <= swc::PBR_DR + 1e-9) found = true; }
+              if (ret >= 0.38 - 1e-9 && p.size <= 0.70 * r.size + 1e-9 && swc::waveVol(V, p) < swc::waveVol(V, r) /* 1.43.0 one pullback rule */ && std::atof(swc::ratioText(p.dr, false, 1).c_str()) <= swc::PBR_DR + 1e-9) found = true; }
           if (!found) ok = false; }
       swc::View z; z.l = 0; z.t = 0; z.r = 30000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1; z.first = z.last - 400;
       z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; const int f = z.first; z.X = [f](int k) { return 10.0 + (k - f) * 9.0; };
@@ -177,6 +177,20 @@ int main() {
       bool clear = true; for (const swc::Prim& p : swc::zigLayout(E, z2, nullptr, &V)) if (p.k != 2 && (p.bar >= 0 || (p.k == 1 && p.s != "B" && p.s != "F"))) for (const swc::Prim& q : z2.keep) if (swc::hits(p, q)) clear = false;   // (1.33.0) the F too: drawn inside its candle like the old white B, it cannot move (the break candle moved next to it); (1.7.0) the B (inside its candle) and the test dots are not labels
       std::printf("Pb: %ld marks; last 400 bars: %zu prims, %ld badges, all clear of other labels: %s\n", pbs, Z0.size(), boxes, clear ? "yes" : "NO");
       C(ok && pbs > 10 && clear, "Pb rules hold on every mark; labels and badges keep clear of the other indicators' labels"); }
+    { // (1.43.0) every Pb / Tst / Tbo (bkt) pullback: retrace >= 0.38, distance <= 0.70, less volume than its Rly / Cob; a Tbo badge per bkt that is not a Pb / Tst
+      const swc::Engine V = swc::liveView(E, nullptr); long nT = 0, nB = 0, bad = 0;
+      for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& p = V.W[k]; if (!(p.pb || p.tst || p.bkt)) continue; if (p.tst) ++nT; if (p.bkt && !p.pb && !p.tst) ++nB;
+          bool found = false; for (size_t j = k; j-- > 0 && !found;) { const swc::Wave& r = V.W[j]; if ((!r.rly && !r.cob) || r.dir == p.dir) continue;
+              const double rx = r.dir > 0 ? V.B[(size_t)r.e].h : V.B[(size_t)r.e].l, px2 = p.dir < 0 ? V.B[(size_t)p.e].l : V.B[(size_t)p.e].h;
+              if ((r.dir > 0 ? rx - px2 : px2 - rx) / r.size >= 0.38 - 1e-9 && p.size <= 0.70 * r.size + 1e-9 && swc::waveVol(V, p) < swc::waveVol(V, r)) found = true; }
+          if (!found) ++bad; }
+      swc::View z; z.l = 0; z.t = 0; z.r = 60000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1; z.first = 0;
+      z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; z.X = [](int k) { return 10.0 + k * 1.5; };
+      double lo = 1e18, hi = -1e18; for (const swc::Bar& b : B) { lo = std::min(lo, b.l); hi = std::max(hi, b.h); }
+      z.Y = [lo, hi](double px) { return 100.0 + (hi - px) / (hi - lo + 1e-9) * 2800.0; };
+      long tbo = 0, fl = 0; for (const swc::Prim& p : swc::zigLayout(E, z, nullptr, &V)) { if (p.k == 1 && p.s == "Tbo") ++tbo; if (p.k == 1 && p.s == "F") ++fl; }
+      std::printf("(1.43.0) Tst %ld, Tbo %ld (drawn %ld), rule breaks %ld, F letters %ld\n", nT, nB, tbo, bad, fl);
+      C(bad == 0 && nB > 10 && tbo > 0 && fl == 0, "(1.43.0) one pullback rule on every Pb / Tst / Tbo; Tbo badges drawn; no F"); }
     { // (1.6.0) the Cob badge: every Price Wave Cob in view gets one box with "Cob <level>", in the Cob's colour, nearest the ratio
       long cobs = 0, boxes = 0; bool ok = true; swc::View z; z.l = 0; z.t = 0; z.r = 4000000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1; z.first = 0;
       z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; z.X = [](int k) { return 10.0 + k * 30.0; };
@@ -210,7 +224,7 @@ int main() {
           if (p.k == 1 && p.s == "F") { ++fs; if (p.col != 0x00FFFFFF || !p.plain) ok = false; }
           if (p.k == 1 && p.s == "Pb") { for (const swc::Prim& q : Z) if (q.k == 1 && q.s == "Lvp" && std::abs(q.x0 - p.x0) < 30 && std::abs(q.y0 - p.y0) < 60) ok = false; } }
       std::printf("Rly test lines: %ld lines, %ld B / %ld F for %ld Rlys; Pb after a Cob %ld; Lvp+Pb pullbacks %ld (Lvp shown)\n", lines, bs, fs, rlys, pbCob, pbOnLvp);
-      C(ok && lines > rlys / 2 && bs > rlys / 3 && bs <= 3 * rlys && fs > 0 && fs <= rlys && pbCob > 0, "(1.20.0) Rly test lines thin blue, B badges (box + black text) up to 3 per Rly, F once per Rly at most, Pb after Cobs, Lvp over Pb"); }
+      C(ok && lines > rlys / 2 && bs > rlys / 3 && bs <= 3 * rlys && fs == 0 /* 1.43.0 no F */ && pbCob > 0, "(1.20.0) Rly test lines thin blue, B badges (box + black text) up to 3 per Rly, F once per Rly at most, Pb after Cobs, Lvp over Pb"); }
     { // (1.8.0) the ratio: size / the mean of the last 20 same-way waves without those above 2.5x / below 0.2x their median
       bool ok = true; long n = 0, trimmed = 0;
       for (size_t k = 0; k < E.W.size(); ++k) { std::vector<double> v; for (size_t j = k; j-- > 0 && v.size() < 20;) if (E.W[j].dir == E.W[k].dir) v.push_back(E.W[j].size);
