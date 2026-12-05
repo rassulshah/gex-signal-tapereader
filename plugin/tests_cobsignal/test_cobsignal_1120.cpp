@@ -5,7 +5,8 @@
 #include <cstdio>
 static int ok = 0, bad = 0; static void C(bool c, const char* m) { if (c) ++ok; else { ++bad; std::printf("FAIL %s\n", m); } }
 int main() {
-    C(std::string(cobs::VERSION).rfind("1.12.", 0) == 0, "version 1.12.x");   // (2026-11-29) 1.12.1 (Asia to 2:00 AM) changed no rule tested here
+    { int ma = 0, mi = 0; std::sscanf(cobs::VERSION, "%d.%d", &ma, &mi);       // (2026-12-04 nightly FIX FIRST) 1.12.0 or later: 1.13-1.16 changed the Lvp / Mub / Rev rules, not the ZZO 10+ record gate tested here
+      C(ma > 1 || (ma == 1 && mi >= 12), "version 1.12.0 or later"); }   // (2026-11-29) 1.12.1 (Asia to 2:00 AM) changed no rule tested here
     std::vector<cobs::Mark> M(3);
     M[0].t = 1000; M[0].zDone = true; M[0].zOk = true;    // ZZO 10+
     M[1].t = 2000; M[1].zDone = true; M[1].zOk = false;   // ZZO under 10 (GC 11-25 8:18 AM)
