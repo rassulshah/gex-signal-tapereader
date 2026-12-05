@@ -79,6 +79,7 @@ struct SWState {
     cb::Peers peers;   // (1.36.0) the other plugins' right-side columns on this chart
     swc::WavePoc wp; size_t wpBars = 0;   // (1.38.0) the Wave POC of the latest Rly / Cob (rebuilt in calc when that wave changes, retried each new bar while its volume at price is missing)
     std::map<long long, std::pair<long long, long long> > srhBS;   // (1.52.0) closed bar t -> its buy / sell volume (IRT volume at price), newest 2000
+    srh::Run srhRun;   // (1.53.0) this market's latest Stop Run (the SR badge on the price chart)
     std::vector<std::pair<std::string, double> > srhKeys; long long srhKeyMs = -100000; srh::Par srhPar; long long srhParMs = -100000; std::string srhWhy = "not read yet";
     std::string cbbKey, cbbVal; long long cbbMs = -100000;   // (1.32.0) the bottom Cob box's rectangle on the banner board (LRA_CBB_), re-set on change or every 20 s
     std::map<long long, pof::FpBar> fp; std::map<long long, std::pair<std::string, std::string> > ofAt; long long ofMs = -100000; size_t ofN = 0;   // (1.47.0) footprint per closed bar (newest 3000) and the letters per bar
@@ -410,6 +411,7 @@ void SWC_CLASS::srhPublish(SWState& S, long long ms) {
         const double adr = S.srhPar.adr > 0 && S.srhPar.adrSess == srh::dateOf(sess) ? S.srhPar.adr : -1.0;
         r = srh::latest(C, L, S.E.mkt, S.spb, S.tick, S.srhPar.minX, S.srhPar.maxAdr, adr);
     }
+    S.srhRun = r;
     bb::bbSet(std::string("LRA_SRH_") + S.E.mkt, srh::encode(ms, sess, r));
 #else
     (void)S; (void)ms;
@@ -649,6 +651,23 @@ int SWC_CLASS::draw(void) {
             }
         }
 #ifdef SWC_ZIG
+        // (1.53.0, Rassul 2026-12-05 16:17 CT "this example on the mockup of crude looks very good. build", 16:18 "sometimes the market can have
+        // multiple stopruns, so you just show the latest one") the SR badge on the candle of this market's latest Stop Run (the pane's row):
+        // under the low (stops under a low, green) / over the high (stops over a high, red), clear of the other badges
+        try { const srh::Run& r = S->srhRun;
+            if (r.ok) { const swc::Engine& D2 = S->vOk ? S->V : S->E; int j = -1;
+                for (int q = std::min(v.last + 1, (int)D2.B.size() - 1); q >= std::max(0, v.first - 1); --q) if (D2.B[(size_t)q].t == r.t) { j = q; break; }
+                if (j >= 0) {
+                    setFont(fb); const int tw0 = (int)getTextWidth("SR", -1) + 8, h0 = 16, cx = (int)std::lround(v.X(j));
+                    const bool low = r.dir > 0; int y0 = low ? (int)std::lround(v.Y(D2.B[(size_t)j].l)) + 4 : (int)std::lround(v.Y(D2.B[(size_t)j].h)) - 4 - h0;
+                    auto hits = [&](int a, int b) { for (const swc::Prim& p : P) if ((p.k == 0 || p.k == 1) && p.x1 >= cx - tw0 / 2 && p.x0 <= cx + tw0 / 2 && p.y1 >= a && p.y0 <= b) return true;
+                        for (const swc::Prim& p : v.keep) if (p.x1 >= cx - tw0 / 2 && p.x0 <= cx + tw0 / 2 && p.y1 >= a && p.y0 <= b) return true;
+                        return false; };
+                    for (int k = 0; k < 6 && hits(y0, y0 + h0); ++k) y0 += low ? h0 + 2 : -(h0 + 2);
+                    if (y0 > pane.top && y0 + h0 < pane.bottom && cx - tw0 / 2 > pane.left && cx + tw0 / 2 < v.lastX) {
+                        const COLOR c = (COLOR)(low ? srh::C_UP : srh::C_DN); setPen(c, 1, P_SOLID);
+                        RCT b; b.set(swcC(cx - tw0 / 2), swcC(y0), swcC(cx + tw0 / 2), swcC(y0 + h0)); b.draw(0, c, c, DRAW_OPAQUE, PAT_SOLID);
+                        setTextColor((COLOR)srh::C_WHITE); RCT t; t.set(swcC(cx - tw0 / 2), swcC(y0), swcC(cx + tw0 / 2), swcC(y0 + h0)); t.drawText("SR", true, false); } } } } catch (...) {}
         try { cobBoxDraw(*S, pane, v.lastX); } catch (...) {}   // (1.9.0) the Cob box, drawn last (on top)
 #endif
     } catch (...) {}
@@ -661,11 +680,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.52.3");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.53.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.52.3");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.53.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

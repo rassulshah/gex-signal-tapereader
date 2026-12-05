@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.52.3";   // 1.52.3 (2026-12-05 16:13 CT "dont put too much space to the right", StopRunHL.h 1.0.3): the Stop Run box as wide as its longest line
+static const char* const VERSION = "1.53.0";   // 1.53.0 (2026-12-05 16:17-16:18 CT, Rassul "this example on the mockup of crude looks very good. build", "just show the latest one"): the SR badge on the price chart at the candle of this market's latest Stop Run - under the low (green) / over the high (red), clear of the other badges
+// was static const char* const VERSION = "1.52.3";   // 1.52.3 (2026-12-05 16:13 CT "dont put too much space to the right", StopRunHL.h 1.0.3): the Stop Run box as wide as its longest line
 // was static const char* const VERSION = "1.52.2";   // 1.52.2 (2026-12-05 16:12 CT, Rassul "simple ... the second line should simply be the magnitude of the stop run and the third should be the magnitude of the hitback", StopRunHL.h 1.0.2)
 // was static const char* const VERSION = "1.52.1";   // 1.52.1 (2026-12-05 16:10 CT, Rassul "make sure there is no blackspace on the left of the stop run box", StopRunHL.h 1.0.1): the Stop Run rows fill the box edge to edge, the market name on the row's own colour
 // was static const char* const VERSION = "1.52.0";   // 1.52.0 (2026-12-05 15:52 CT, Rassul "This is good. Build.", mockup stoprun-pane.html v6, StopRunHL.h 1.0.0): the STOP RUN pane down the left side of the price chart - every market's latest stop run through a HOD / LOD stats level that looks like the runs that made the day's high / low (burst and depth per market from the nightly lra.hodlod_sweep), line 3 the hit back with its size and Absorbed; no odds
