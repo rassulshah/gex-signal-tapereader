@@ -190,11 +190,12 @@ int SWD_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         const std::vector<double> I = swd::osc(B, SWD_KIND);
         std::map<long long, swd::Div> recAll = S->rec; if (S->liveOk) recAll.insert(S->liveRec.begin(), S->liveRec.end());   // (1.5.0) + the forming candle's decisions
 #ifdef SWD_PULL_ONLY
-        std::vector<int> col(B.size(), 0);   // (lsMOM 1.7.0, Rassul 2026-12-05 11:33 CT "update the indicator to only look for pullback type divergences ... i dont need dots or anything else") no sweep divergence colours
+        std::vector<int> col(B.size(), 0);   // (lsMFI 1.9.0, Rassul 2026-12-05 11:33-11:40 CT "update the indicator to only look for pullback type divergences ... i dont need dots or anything else", "ive been talking about MFI all this time") no sweep divergence colours
         (void)recAll;
 #else
         std::vector<int> col = swd::colours(B, recAll, S->liveOk ? S->RL.live : S->R.live);
 #endif
+#ifndef SWD_NO_PULL   // (lsMOM 1.8.0) Momentum back to its 1.6.0 sweep colours: no pullback divergence
         {   // (1.7.0 SweepDiv) pullback divergence from lsSweepCobZig's pullbacks (LRA_PBW_), parsed only when the text changes, dropped when stale
             std::string txt; const char* sy = getSymbol(); const char* cl = getChartLabel();
             if (sy && cl && bb::bbGet(bb::key("LRA_PBW_", sy, getSecondsPerBar(), cl), txt)) {
@@ -203,6 +204,7 @@ int SWD_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                 const long long now = swdMs(); if (S->pbwMs < 0 || now < S->pbwMs || now - S->pbwMs > swd::RLW_FRESH_MS) S->pbw.clear();
             } else { S->pbwText.clear(); S->pbw.clear(); S->pbwMs = -1; }
             if (!S->pbw.empty()) { const std::vector<swd::PbDiv> PD = swd::pullDiv(B, I, S->pbw); swd::applyPullDiv(col, PD); S->pbDivs = (int)PD.size(); } else S->pbDivs = 0; }
+#endif
         // chart index of B[i]: the fed candles map 1:1 from off unless a candle was skipped - look them up by time
         std::vector<int> idx(B.size(), -1); { RTARRAYI times(barDateTime); if ((long)times.count >= n) { int j = S->off; for (size_t i = 0; i < B.size(); ++i) { while (j < (int)n && (long long)times[j] < B[i].t) ++j; if (j < (int)n && (long long)times[j] == B[i].t) idx[i] = j; } } }
         int first = (int)B.size(), last = -1; for (size_t i = 0; i < B.size(); ++i) if (idx[i] >= vs && idx[i] <= ve) { first = std::min(first, (int)i); last = std::max(last, (int)i); }
@@ -218,6 +220,7 @@ int SWD_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             PNT q0; q0.set(0, 0.0f); q0.h = swdC(x0); q0.v = swdC(y0); q0.setDrawPosition();
             PNT q1; q1.set(0, 0.0f); q1.h = swdC(x1); q1.v = swdC(y1); q1.drawLineTo();
         }
+#ifndef SWD_PULL_ONLY   // (lsMFI 1.9.0) no dots
         if (SWD_KIND == swd::MFI) {   // (1.7.0, Rassul 2026-12-04 12:01-12:04 CT) a dot on the MFI extreme against each Price Wave Rly / Cob wave: bearish = the highest, bullish = the lowest
             S->dots = 0; std::string txt; const char* sy = getSymbol(); const char* cl = getChartLabel();
             if (sy && cl && bb::bbGet(bb::key("LRA_RLW_", sy, getSecondsPerBar(), cl), txt)) {
@@ -232,6 +235,7 @@ int SWD_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                     const COLOR c = (COLOR)(d.dir > 0 ? swd::C_GREEN : swd::C_RED);
                     setPen(c, 1, P_SOLID); CBRUSH bb2(c, PAT_SOLID); bb2.set(); RCT o; o.set(swdC(x - 4), swdC(y - 4), swdC(x + 5), swdC(y + 5)); o.drawOval(DRAW_OPAQUE); ++S->dots; } }
         }
+#endif
     } catch (...) {}
     return RTX_OK;
 }
