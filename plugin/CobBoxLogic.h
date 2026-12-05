@@ -28,7 +28,8 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.4.0";   // 1.4.0 (2026-12-05 13:51-14:04 CT Rassul "indicate if the 3hr is rotating up or dn", "put the 3h in its own row above the rs line it will be the HTFR line that indicates the higher time frame rotation", mockup rs-3h-mockup.html v2, "I'll go with your recommendation"): the HTFR line - each market's 3-hour ZigZag rotation (htfDir, the walk of trade_def.htf_levels / the Cob's 3-hour S / R), a green up / red down chip above its RS chip; the line value gains a 7th field (old 6-field values still read)
+static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-05 13:58-14:10 CT Rassul "does the session relative strength update for each session like Asia , London etc ? Also I want a rank instead of a ratio so the strongest market has a rank of 1 and it is to the left while the weakest market is to the right with a higher number", mockup rs-3h-mockup.html v3, "Go for all"): the RS restarts at each of 3 sessions - Asia 5 PM, London 2 AM, RTH at the market's open (rsStart) - and its chip shows the rank #1 (strongest, left) .. #n (weakest, right) instead of the ratio; the shade still by strength; the header "RS Asia" / "RS Lon" / "RS RTH" when every market is in the same session
+// was static const char* const VERSION = "1.4.0";   // 1.4.0 (2026-12-05 13:51-14:04 CT Rassul "indicate if the 3hr is rotating up or dn", "put the 3h in its own row above the rs line it will be the HTFR line that indicates the higher time frame rotation", mockup rs-3h-mockup.html v2, "I'll go with your recommendation"): the HTFR line - each market's 3-hour ZigZag rotation (htfDir, the walk of trade_def.htf_levels / the Cob's 3-hour S / R), a green up / red down chip above its RS chip; the line value gains a 7th field (old 6-field values still read)
 // was static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-04 09:33 CT): the Cob line its own box at the bottom centre (newest left), the RS chips two rows tall (rsLayout / cobLayout)
 // was static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-02 16:26-16:28 CT "it did not color correctly, it needed to stick out more", mockup rs-line.html, "go"): RS shade by RANK per side (the strongest bull brightest green, the weakest bear brightest red, fading toward the middle), under 1.05x always the faintest, a white outline on each side's leader
 // was static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-02 14:09 CT): the RS shades readable, 4 steps (RS_UP / RS_DN)
@@ -64,6 +65,24 @@ inline long long sessionStart(const std::string& m, long long t) {
     if (mod >= 17 * 60) return d * 86400 + 17 * 3600;            // overnight, started today 5 PM
     if (mod >= op) return d * 86400 + (long long)op * 60;         // RTH (to 5 PM)
     return (d - 1) * 86400 + 17 * 3600;                           // overnight, started yesterday 5 PM
+}
+// (1.5.0) the RS session that holds t: Asia from 5 PM CT, London from 2 AM CT, RTH from the market's open (the Cob line keeps sessionStart)
+static const int LON_MIN = 2 * 60;
+inline long long rsStart(const std::string& m, long long t) {
+    const long long d = floorDay(t); const int mod = (int)((t - d * 86400) / 60); const int op = openMin(m);
+    if (mod >= 17 * 60) return d * 86400 + 17 * 3600;
+    if (mod >= op) return d * 86400 + (long long)op * 60;
+    if (mod >= LON_MIN) return d * 86400 + (long long)LON_MIN * 60;
+    return (d - 1) * 86400 + 17 * 3600;
+}
+inline const char* rsName(const std::string& m, long long t) {
+    const long long s = rsStart(m, t), k = ((s % 86400) + 86400) % 86400;
+    return k == 17 * 3600 ? "Asia" : k == (long long)LON_MIN * 60 ? "Lon" : "RTH";
+}
+inline std::string rsHeader(long long t) {   // "RS Asia" when every market is in the same session, else "RS"
+    const std::string a = rsName(ORDER[0], t);
+    for (const char* m : ORDER) if (a != rsName(m, t)) return "RS";
+    return "RS " + a;
 }
 inline bool isRth(const std::string& m, long long t) { const long long s = sessionStart(m, t); return ((s % 86400) + 86400) % 86400 != 17 * 3600; }
 
@@ -101,9 +120,9 @@ template <class BarT> inline int htfDir(const std::vector<BarT>& B, long long pe
 struct WaveIn { long long tStart = 0, tPivot = 0; int dir = 0; double size = 0; bool cob = false; std::string lv; };
 inline Line lineOf(const std::string& mkt, long long now, double tick, const std::vector<WaveIn>& W) {
     Line L; L.mkt = mkt; L.now = now; L.sess = sessionStart(mkt, now);
-    const long long from = L.sess - PRIOR_S;
+    const long long from = L.sess - PRIOR_S, rs0 = rsStart(mkt, now);   // (1.5.0) RS from the Asia / London / RTH start
     for (const WaveIn& w : W) {
-        if (w.tStart > L.sess && tick > 0 && std::isfinite(w.size) && w.size > 0) (w.dir > 0 ? L.up : L.dn) += w.size / tick;
+        if (w.tStart > rs0 && tick > 0 && std::isfinite(w.size) && w.size > 0) (w.dir > 0 ? L.up : L.dn) += w.size / tick;
         if (w.cob && w.tPivot > from && w.tPivot <= now) { Cob c; c.dir = w.dir; c.lv = w.lv.substr(0, w.lv.find('/')); c.t = w.tPivot; L.cobs.push_back(c); }
     }
     if ((int)L.cobs.size() > MAX_COBS) L.cobs.erase(L.cobs.begin(), L.cobs.end() - MAX_COBS);
@@ -146,7 +165,7 @@ inline std::string clock12(long long t) {
 inline RsChip rsChip(const std::string& mkt, const Line* L, long long clock) {
     RsChip c; const std::string m = label(mkt);
     if (L) c.htf = L->htf;   // (1.4.0) the 3-hour rotation shows even before the session has waves
-    if (!L || L->sess != sessionStart(mkt, clock) || !(L->up + L->dn > 0)) { c.pre = m; c.post = "-"; c.fg = C_DIM; c.none = true; c.score = -1e9; return c; }
+    if (!L || L->sess != sessionStart(mkt, clock) || rsStart(mkt, L->now) != rsStart(mkt, clock) || !(L->up + L->dn > 0)) { c.pre = m; c.post = "-"; c.fg = C_DIM; c.none = true; c.score = -1e9; return c; }
     const bool old = clock - L->now > STALE_S;
     if (!(L->up > 0) || !(L->dn > 0)) {   // one side only so far
         const int s = L->up > 0 ? 1 : -1; c.score = s * 9.0; c.fill = true; c.bg = s > 0 ? RS_UP[3] : RS_DN[3]; c.fg = C_BLACK;
@@ -168,6 +187,9 @@ inline std::vector<RsChip> rsLine(const std::vector<Line>& lines, long long cloc
         int lvl = std::max(0, 3 - nb); if (c.r < RS_FLAT) lvl = 0; c.bg = RS_UP[lvl]; c.fg = lvl >= 2 ? C_BLACK : C_WHITE; c.top = nb == 0; ++nb; }
     int nd = 0; for (size_t i = o.size(); i-- > 0;) { RsChip& c = o[i]; if (!c.fill || c.dir >= 0) continue;
         int lvl = std::max(0, 3 - nd); if (c.r < RS_FLAT) lvl = 0; c.bg = RS_DN[lvl]; c.fg = lvl >= 2 ? C_BLACK : C_WHITE; c.top = nd == 0; ++nd; }
+    // (1.5.0) the rank instead of the ratio: #1 = the strongest (left) .. #n = the weakest; "*" kept (bars stopped)
+    int rk = 0; for (RsChip& c : o) { if (c.none) continue; const bool st = !c.post.empty() && c.post.back() == '*';
+        c.post = "#" + std::to_string(++rk) + (st ? "*" : ""); }
     return o;
 }
 inline std::vector<CobChip> cobLine(const std::vector<Line>& lines, long long clock) {
@@ -210,15 +232,15 @@ inline void outline(std::vector<Item>& it, int x, int y, int w, int h) {
     it.push_back(Item{ 0, x, y, x + 1, y + h, C_WHITE, "", 0 }); it.push_back(Item{ 0, x + w - 1, y, x + w, y + h, C_WHITE, "", 0 });
 }
 // the RS box at (x0, y0), at most maxW wide: header "RS", then the chips, each 2 * lineH tall (wraps onto another chip row when narrow)
-inline Layout rsLayout(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW) {
+inline Layout rsLayout(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW, const std::string& rsHdr = "RS") {
     Layout Lo; if (rs.empty() || maxW < 80 || lineH < 8) return Lo;
     // (1.4.0) each chip row has the HTFR row (one line: the market + its 3-hour arrow) above it, chip for chip in the same columns
-    const int chipH = 2 * lineH, hH = lineH + 1, hdrW = std::max(textW("HTFR", false), textW("RS", false)) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
+    const int chipH = 2 * lineH, hH = lineH + 1, hdrW = std::max(textW("HTFR", false), textW(rsHdr, false)) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
     std::vector<Item> it; it.reserve(rs.size() * 12 + 4);
     int x = xs, y = y0 + 2, right = x;
     auto headers = [&](int yy) {
         it.push_back(Item{ 2, x0 + PAD, yy, x0 + PAD + hdrW, yy + lineH, C_DIM, "HTFR", 0 });
-        it.push_back(Item{ 2, x0 + PAD, yy + hH + 2 + lineH / 2, x0 + PAD + hdrW, yy + hH + 2 + lineH / 2 + lineH, C_DIM, "RS", 0 }); };
+        it.push_back(Item{ 2, x0 + PAD, yy + hH + 2 + lineH / 2, x0 + PAD + hdrW, yy + hH + 2 + lineH / 2 + lineH, C_DIM, rsHdr, 0 }); };
     headers(y);
     for (const RsChip& c : rs) {
         const int wPre = textW(c.pre, true), wPost = textW(c.post, true), w2 = (c.dir ? aw + 2 : 0) + wPost;

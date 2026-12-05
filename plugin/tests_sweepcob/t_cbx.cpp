@@ -16,6 +16,12 @@ int main(int argc, char** argv) {
     C(cbx::sessionStart("ES", T(0, 18, 0)) == T(0, 17, 0), "ES 6 PM -> overnight from 5 PM");
     C(cbx::sessionStart("GC", T(0, 7, 25)) == T(0, 7, 20), "GC 7:25 -> RTH from 7:20");
     C(cbx::sessionStart("HG", T(0, 7, 9)) == T(-1, 17, 0), "HG 7:09 -> still overnight");
+    // (1.5.0) the RS sessions: Asia 5 PM, London 2 AM, RTH at the open
+    C(cbx::rsStart("ES", T(0, 1, 59)) == T(-1, 17, 0) && std::string(cbx::rsName("ES", T(0, 1, 59))) == "Asia", "1:59 AM = Asia (from 5 PM)");
+    C(cbx::rsStart("ES", T(0, 2, 0)) == T(0, 2, 0) && std::string(cbx::rsName("ES", T(0, 7, 0))) == "Lon", "2:00 AM .. the open = London");
+    C(cbx::rsStart("GC", T(0, 7, 25)) == T(0, 7, 20) && cbx::rsStart("ES", T(0, 7, 25)) == T(0, 2, 0), "7:25: GC in RTH, ES still London");
+    C(cbx::rsStart("ES", T(0, 18, 0)) == T(0, 17, 0), "6 PM = Asia from 5 PM");
+    C(cbx::rsHeader(T(0, 22, 0)) == "RS Asia" && cbx::rsHeader(T(0, 4, 0)) == "RS Lon" && cbx::rsHeader(T(0, 7, 25)) == "RS" && cbx::rsHeader(T(0, 10, 0)) == "RS RTH", "header names the session only when every market shares it");
     C(cbx::isRth("ES", T(0, 15, 30)) && !cbx::isRth("ES", T(0, 17, 1)), "RTH runs to 5 PM");
     std::printf("[2] the producer\n");
     std::vector<cbx::WaveIn> W;
@@ -44,12 +50,14 @@ int main(int argc, char** argv) {
       std::printf("[4] the RS line\n");
       auto r = cbx::rsLine(Ls, T(0, 11, 48));
       C(r.size() == 7 && r[0].pre == "6E" && r[1].pre == "HG" && r[2].pre == "GC", "most bullish left (6E), most bearish right of those with data (GC)");
-      C(r[0].post == "1.18x*" && r[0].bg == cbx::RS_UP[3] && r[0].fg == cbx::C_BLACK && r[0].top && r[0].dir == 1, "(1.2.0) 6E: the only bull = the leader: brightest green, black text, outlined; two decimals, * (bars stopped 9:33)");
-      C(r[1].post == "1.3x" && r[1].bg == cbx::RS_DN[2] && !r[1].top && r[2].post == "1.4x" && r[2].bg == cbx::RS_DN[3] && r[2].top, "(1.2.0) by rank from the right: GC 1.4x (weakest) brightest red + outline, HG 1.3x one step darker");
+      C(r[0].post == "#1*" && r[0].bg == cbx::RS_UP[3] && r[0].fg == cbx::C_BLACK && r[0].top && r[0].dir == 1, "(1.2.0) 6E: the only bull = the leader: brightest green, black text, outlined; two decimals, * (bars stopped 9:33)");
+      C(r[1].post == "#2" && r[1].bg == cbx::RS_DN[2] && !r[1].top && r[2].post == "#3" && r[2].bg == cbx::RS_DN[3] && r[2].top, "(1.2.0) by rank from the right: GC 1.4x (weakest) brightest red + outline, HG 1.3x one step darker");
       { cbx::Line f1 = a; f1.up = 102; f1.dn = 100; std::vector<cbx::Line> F{ f1 }; auto rf = cbx::rsLine(F, T(0, 11, 48)); C(rf[0].bg == cbx::RS_UP[0] && rf[0].fg == cbx::C_WHITE, "(1.2.0) a lean under 1.05x stays faintest even as the leader"); }
-      C(r[3].none && r[6].none && r[3].post == "-", "markets with no line: - last");
+      C(r[3].none && r[6].none && r[3].post == "-", "markets with no line: - last, no rank");
+      { cbx::Line w = a; w.now = T(0, 1, 50); std::vector<cbx::Line> Wl{ w }; auto rw = cbx::rsLine(Wl, T(0, 2, 5)); C(rw[0].none || rw.back().none, "(1.5.0) an Asia line is - once London starts"); }
+      { cbx::Line f2 = a; f2.up = 100; f2.dn = 100; f2.sess = T(0, 8, 0); std::vector<cbx::Line> F{ a, f2 }; F[1].mkt = "CL"; auto rf = cbx::rsLine(F, T(0, 11, 48)); C(rf[0].post == "#1" && rf[0].pre == "CL" && rf[0].dir == 0 && rf[1].post == "#2" && rf[1].pre == "GC", "(1.5.0) an even market is ranked too (CL #1 even, GC #2 bearish)"); }
       cbx::Line z; z.mkt = "NG"; z.sess = T(0, 8, 0); z.now = T(0, 11, 48); z.up = 300; z.dn = 100; std::vector<cbx::Line> Z{ z };
-      auto rz = cbx::rsLine(Z, T(0, 11, 48)); C(rz[0].pre == "NG" && rz[0].post == "3.0x" && rz[0].bg == cbx::RS_UP[3] && rz[0].fg == cbx::C_BLACK, "3.0x bright green, black text");
+      auto rz = cbx::rsLine(Z, T(0, 11, 48)); C(rz[0].pre == "NG" && rz[0].post == "#1" && rz[0].bg == cbx::RS_UP[3] && rz[0].fg == cbx::C_BLACK, "3.0x bright green, black text");
       z.sess = T(-1, 8, 0); Z[0] = z; rz = cbx::rsLine(Z, T(0, 11, 48)); C(rz.back().none || rz[0].none, "yesterday's line = -");
       std::printf("[5] the shared value\n");
       cbx::Line back; C(cbx::decode("HG", cbx::encode(5000, b), 6000, back) && back.cobs.size() == 3 && back.cobs[2].lv == "ONH" && back.sess == b.sess && std::fabs(back.up - 264) < 0.1, "round trip");

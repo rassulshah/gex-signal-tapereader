@@ -412,7 +412,7 @@ void SWC_CLASS::cobBoxDraw(SWState& S, const RCT& pane, int lastX) {
         int x0 = pane.left; const int y0 = pane.top; std::string v; bb::Rect r;
         if (sy && cl && bb::bbGet(bb::key("LRA_ECR_", sy, getSecondsPerBar(), cl), v) && bb::decBanner(v, ms, r) && r.l >= pane.left - 2 && r.r > r.l && r.r < lastX - 120 && r.t <= pane.top + 4) x0 = r.r;
         const int maxW = lastX - x0 - 2;
-        if (maxW >= 120) { const cbx::Layout Lo = cbx::rsLayout(rs, x0, y0, maxW, lineH, tw); if (Lo.w > 0 && y0 + Lo.h <= pane.bottom) paint(Lo); }
+        if (maxW >= 120) { const cbx::Layout Lo = cbx::rsLayout(rs, x0, y0, maxW, lineH, tw, cbx::rsHeader(clock)); if (Lo.w > 0 && y0 + Lo.h <= pane.bottom) paint(Lo); }
     }
     {   // (1.32.0, Rassul 09:30 "I want the cob line moved to bottom center with the latest to the left") the Cob box: bottom centre of the
         // candles (the pane's left edge to the last bar), newest left; its rectangle goes on the banner board (LRA_CBB_) so lsHodLod puts the
@@ -591,11 +591,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.50.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.51.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.50.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.51.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
