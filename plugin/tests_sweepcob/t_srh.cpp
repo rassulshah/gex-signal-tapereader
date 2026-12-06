@@ -53,12 +53,14 @@ int main() {
     C(R[0].l3 == "No hit back", "(1.0.2) line 3: the hit back's magnitude only (none here: the defenders traded 1.0x after the high)");
     { srh::Line hbL = Lb; hbL.hb = 2.13; std::vector<srh::Line> H1{ hbL }; auto Rh = srh::rows(H1, T(9, 30)); C(Rh[0].l3 == "Strong hit back 2.1x", "a 2.13x hit back reads Strong hit back 2.1x"); }
     C(R[1].none && R[1].l1 == "no stop run yet" && R[6].mkt == "6E" && R[6].l1 == "-", "NQ no run yet; 6E no line");
+    { auto Rw = srh::rows(lines, T(9, 30) + 2 * 86400); C(Rw[0].l1 == "ONH 9:06 AM", "(1.0.4) a weekend clock still shows the last session's fresh line"); C(srh::rowsWith(R).size() == 2, "rowsWith keeps ES and NQ"); }
     auto tw = [](const std::string& s, int k) { return (int)s.size() * (k == 5 ? 12 : 7); };
     srh::Layout Lo = srh::layout(R, 10, 100, 900, 15, tw);
     bool in = Lo.w > 0; for (auto& i : Lo.items) if (i.x0 < Lo.l || i.x1 > Lo.l + Lo.w || i.y0 < Lo.t || i.y1 > Lo.t + Lo.h) in = false;
     C(in, "every item inside the box");
     int big = 0; for (auto& i : Lo.items) if (i.k == 5) ++big; C(big == 7, "the market name alone, big, in each row");
     C(srh::layout(R, 10, 100, 100, 15, tw).w == 0, "not enough height = no box");
+    C(srh::layout(R, 10, 100, 380, 15, tw).w > 0, "(1.0.4) 7 compact rows fit 380 px");
     { int far = 0; for (auto& i : Lo.items) if (i.k == 1 || i.k == 2) far = std::max(far, i.x0 + tw(i.s, i.k));
       C(Lo.l + Lo.w - far <= 8, "(1.0.3) no spare room on the right: the longest line ends within 8 px of the edge"); }
     { bool edge = true; int rowsN = 0; for (auto& i : Lo.items) if (i.k == 0) { ++rowsN; if (i.x0 != Lo.l + 1 || i.x1 != Lo.l + Lo.w - 1) edge = false; }

@@ -363,7 +363,7 @@ void SWC_CLASS::cobBoxPublish(SWState& S) {
     const swc::Engine& D = S.vOk ? S.V : S.E;
     std::vector<cbx::WaveIn> W; W.reserve(D.W.size());
     for (const swc::Wave& w : D.W) { if (w.s < 0 || w.e < 0 || w.s >= (int)D.B.size() || w.e >= (int)D.B.size()) continue;
-        cbx::WaveIn x; x.tStart = D.B[(size_t)w.s].t; x.tPivot = D.B[(size_t)w.e].t; x.dir = w.dir; x.size = w.size; x.cob = w.cob; x.lv = w.lv; W.push_back(x); }
+        cbx::WaveIn x; x.tStart = D.B[(size_t)w.s].t; x.tPivot = D.B[(size_t)w.e].t; x.dir = w.dir; x.size = w.size; x.cob = w.cob; x.lv = w.lv; x.rly = w.rly; W.push_back(x); }   // (1.54.0) + the Rly for the Signal row
     cbx::Line L = cbx::lineOf(S.E.mkt, S.formBar.t, S.tick, W);
     L.htf = cbx::htfDir(D.B, (long long)S.spb);   // (1.50.0) the HTFR line: this market's 3-hour rotation
     bb::bbSet(std::string("LRA_CBX_") + S.E.mkt, cbx::encode(ms, L));
@@ -460,10 +460,10 @@ void SWC_CLASS::cobBoxDraw(SWState& S, const RCT& pane, int lastX) {
             else { setFont(i.k == 1 ? fb : fn); setTextColor((COLOR)i.col); RCT r; r.set(swcC(i.x0), swcC(i.y0), swcC(i.x1 + 2), swcC(i.y1)); r.drawText(i.s.c_str(), false, false); }
         }
     };
-    int rsBottom = pane.top;   // (1.52.0) the Stop Run pane goes under the RS box
+    int rsBottom = pane.top, calR = pane.left, calB = pane.top;   // (1.52.0) the Stop Run pane goes under the RS box; (1.54.0) or under the calendar when it fits there
     {   // (1.32.0) the RS box: top, right of the calendar (its rectangle LRA_ECR_), chips two rows tall
         int x0 = pane.left; const int y0 = pane.top; std::string v; bb::Rect r;
-        if (sy && cl && bb::bbGet(bb::key("LRA_ECR_", sy, getSecondsPerBar(), cl), v) && bb::decBanner(v, ms, r) && r.l >= pane.left - 2 && r.r > r.l && r.r < lastX - 120 && r.t <= pane.top + 4) x0 = r.r;
+        if (sy && cl && bb::bbGet(bb::key("LRA_ECR_", sy, getSecondsPerBar(), cl), v) && bb::decBanner(v, ms, r) && r.l >= pane.left - 2 && r.r > r.l && r.r < lastX - 120 && r.t <= pane.top + 4) { x0 = r.r; calR = r.r; calB = std::max((int)pane.top, r.b); }
         const int maxW = lastX - x0 - 2;
         if (maxW >= 120) { const cbx::Layout Lo = cbx::rsLayout(rs, x0, y0, maxW, lineH, tw, cbx::rsHeader(clock)); if (Lo.w > 0 && y0 + Lo.h <= pane.bottom) { paint(Lo); rsBottom = Lo.t + Lo.h; } }
     }
@@ -473,8 +473,15 @@ void SWC_CLASS::cobBoxDraw(SWState& S, const RCT& pane, int lastX) {
         for (const char* m : srh::ORDER) { std::string v; srh::Line L; if (bb::bbGet(std::string("LRA_SRH_") + m, v) && srh::decode(m, v, ms, L)) sl.push_back(L); }
         FONT fg = fb; fg.size = 16;
         const srh::TextW tw2 = [this, &fb, &fn, &fg](const std::string& s, int k) { setFont(k == 5 ? fg : k == 1 ? fb : fn); return (int)getTextWidth(s.c_str(), -1) + 1; };
-        const int y0 = rsBottom + 4;
-        const srh::Layout Lo = srh::layout(srh::rows(sl, clock), pane.left, y0, pane.bottom - y0 - 2, lineH, tw2);
+        // (1.54.0, his chart 16:29 showed no box: 7 rows did not fit under the RS box) under the calendar when the box is no wider than it
+        // (more room), else under the RS box; then only the markets with a line; then a smaller line height
+        const std::vector<srh::Row> all = srh::rows(sl, clock), some = srh::rowsWith(all);
+        srh::Layout Lo;
+        for (int lh : { lineH, lineH - 2 }) { if (Lo.w > 0) break;
+            for (const std::vector<srh::Row>* rr : { &all, &some }) { if (Lo.w > 0 || rr->empty()) break;
+                const srh::Layout probe = srh::layout(*rr, pane.left, pane.top, 100000, lh, tw2);
+                const int yA = (probe.w > 0 && pane.left + probe.w <= calR - 2) ? calB + 4 : rsBottom + 4;
+                for (int y0 : { yA, rsBottom + 4 }) { Lo = srh::layout(*rr, pane.left, y0, pane.bottom - y0 - 2, lh, tw2); if (Lo.w > 0) break; } } }
         if (Lo.w > 0 && pane.left + Lo.w < lastX - 40) {
             for (const srh::Item& i : Lo.items) {
                 if (i.k == 3) { setPen((COLOR)i.col, 1, P_SOLID); RCT r; r.set(swcC(i.x0), swcC(i.y0), swcC(i.x1), swcC(i.y1)); r.draw(1, (COLOR)i.col, (COLOR)srh::C_BG, DRAW_OPAQUE, PAT_SOLID); }
@@ -658,7 +665,9 @@ int SWC_CLASS::draw(void) {
             if (r.ok) { const swc::Engine& D2 = S->vOk ? S->V : S->E; int j = -1;
                 for (int q = std::min(v.last + 1, (int)D2.B.size() - 1); q >= std::max(0, v.first - 1); --q) if (D2.B[(size_t)q].t == r.t) { j = q; break; }
                 if (j >= 0) {
-                    setFont(fb); const int tw0 = (int)getTextWidth("SR", -1) + 8, h0 = 16, cx = (int)std::lround(v.X(j));
+                    // (1.54.0, Rassul 16:36 "add the level on its second line") "SR" over the swept level's name
+                    setFont(fb); int tw0 = (int)getTextWidth("SR", -1) + 8; setFont(fp); tw0 = std::max(tw0, (int)getTextWidth(r.name.c_str(), -1) + 8);
+                    const int h0 = 30, cx = (int)std::lround(v.X(j));
                     const bool low = r.dir > 0; int y0 = low ? (int)std::lround(v.Y(D2.B[(size_t)j].l)) + 4 : (int)std::lround(v.Y(D2.B[(size_t)j].h)) - 4 - h0;
                     auto hits = [&](int a, int b) { for (const swc::Prim& p : P) if ((p.k == 0 || p.k == 1) && p.x1 >= cx - tw0 / 2 && p.x0 <= cx + tw0 / 2 && p.y1 >= a && p.y0 <= b) return true;
                         for (const swc::Prim& p : v.keep) if (p.x1 >= cx - tw0 / 2 && p.x0 <= cx + tw0 / 2 && p.y1 >= a && p.y0 <= b) return true;
@@ -667,7 +676,8 @@ int SWC_CLASS::draw(void) {
                     if (y0 > pane.top && y0 + h0 < pane.bottom && cx - tw0 / 2 > pane.left && cx + tw0 / 2 < v.lastX) {
                         const COLOR c = (COLOR)(low ? srh::C_UP : srh::C_DN); setPen(c, 1, P_SOLID);
                         RCT b; b.set(swcC(cx - tw0 / 2), swcC(y0), swcC(cx + tw0 / 2), swcC(y0 + h0)); b.draw(0, c, c, DRAW_OPAQUE, PAT_SOLID);
-                        setTextColor((COLOR)srh::C_WHITE); RCT t; t.set(swcC(cx - tw0 / 2), swcC(y0), swcC(cx + tw0 / 2), swcC(y0 + h0)); t.drawText("SR", true, false); } } } } catch (...) {}
+                        setTextColor((COLOR)srh::C_WHITE); setFont(fb); RCT t; t.set(swcC(cx - tw0 / 2), swcC(y0), swcC(cx + tw0 / 2), swcC(y0 + 15)); t.drawText("SR", true, false);
+                        setFont(fp); RCT t2; t2.set(swcC(cx - tw0 / 2), swcC(y0 + 14), swcC(cx + tw0 / 2), swcC(y0 + h0)); t2.drawText(r.name.c_str(), true, false); } } } } catch (...) {}
         try { cobBoxDraw(*S, pane, v.lastX); } catch (...) {}   // (1.9.0) the Cob box, drawn last (on top)
 #endif
     } catch (...) {}
@@ -680,11 +690,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.53.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.54.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.53.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.54.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

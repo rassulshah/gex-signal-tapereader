@@ -72,10 +72,27 @@ int main(int argc, char** argv) {
       // (1.3.0) the RS box: chips two rows tall, market on row 1, ratio on row 2
       cbx::Layout R1 = cbx::rsLayout(r, 100, 10, 2000, 15, tw);
       int chipFills = 0, tall = 0; for (auto& i : R1.items) if (i.k == 0 && i.x1 - i.x0 > 2 && i.y1 - i.y0 > 20) { ++chipFills; if (i.y1 - i.y0 == 30) ++tall; }
-      C(R1.w > 0 && R1.l == 100 && R1.t == 10 && R1.h == 2 + 16 + 2 + 30 + 3 && chipFills == tall && tall >= 3, "RS: one row of chips, each 2 x 15 px tall, under the HTFR row");
+      C(R1.w > 0 && R1.l == 100 && R1.t == 10 && R1.h == 2 + 16 + 2 + 30 + 2 + 30 + 3 /* 1.6.0 + the Signal row */ && chipFills == tall && tall >= 3, "RS: one row of chips, each 2 x 15 px tall, under the HTFR row");
       { int pre = -1, post = -1; for (auto& i : R1.items) { if (i.k == 1 && i.s == r[0].pre) pre = i.y0; if (i.k == 1 && i.s == r[0].post) post = i.y0; } C(pre >= 0 && post > pre + 10, "RS: the market on the top row, the ratio under it"); }
       cbx::Layout R2 = cbx::rsLayout(r, 100, 10, 200, 15, tw); C(R2.h > R1.h && R2.w <= 200 && inside(R2), "RS narrow: wraps onto a 2nd chip row, inside its width");
       C(inside(R1), "RS: everything inside the frame");
+      {   // (1.6.0) the Signal row: the latest Cob / Rly per market, encoded, decoded and drawn under the RS chip
+        cbx::Line Ls; Ls.mkt = "NQ"; Ls.now = 1000000; Ls.sess = 990000; Ls.up = 10; Ls.dn = 5; Ls.htf = -1; Ls.sig.k = 'C'; Ls.sig.dir = -1; Ls.sig.t = 999000; Ls.sig.lv = "PWH";
+        cbx::Line Dd; const bool dec = cbx::decode("NQ", cbx::encode(5, Ls), 5, Dd);
+        C(dec && Dd.sig.k == 'C' && Dd.sig.dir == -1 && Dd.sig.t == 999000 && Dd.sig.lv == "PWH" && Dd.htf == -1, "Signal: the latest Cob round-trips through the line value");
+        cbx::Line Lr = Ls; Lr.sig.k = 'R'; Lr.sig.dir = 1; Lr.sig.lv = ""; cbx::Line Dr; C(cbx::decode("NQ", cbx::encode(5, Lr), 5, Dr) && Dr.sig.k == 'R' && Dr.sig.dir == 1, "Signal: a Rly round-trips");
+        cbx::Line Dn; cbx::Line Ln = Ls; Ln.sig = cbx::Sig(); C(cbx::decode("NQ", cbx::encode(5, Ln), 5, Dn) && Dn.sig.k == 0, "Signal: none = '-'");
+        cbx::Line D7; C(cbx::decode("NQ", "5|1000000|990000|10.0|5.0||1", 5, D7) && D7.sig.k == 0, "Signal: an old 7-field value still reads");
+        cbx::Line Dx; C(!cbx::decode("NQ", "5|1000000|990000|10.0|5.0||1|X,1,5,A", 5, Dx), "Signal: a garbled 8th field is refused");
+        std::vector<cbx::WaveIn> W2(3); W2[0].tStart = 1; W2[0].tPivot = 990500; W2[0].dir = 1; W2[0].cob = true; W2[0].lv = "ONL/PDL";
+        W2[1].tStart = 2; W2[1].tPivot = 995000; W2[1].dir = -1; W2[1].rly = true; W2[2].tStart = 3; W2[2].tPivot = 996000; W2[2].dir = 1; W2[2].size = 1;
+        const cbx::Line Lw = cbx::lineOf("NQ", 1000000, 0.25, W2); C(Lw.sig.k == 'R' && Lw.sig.dir == -1 && Lw.sig.t == 995000, "Signal: the LATEST of Cob / Rly wins (a Rly after a Cob)");
+        W2[2].cob = true; W2[2].lv = "S1/ONL"; const cbx::Line Lw2 = cbx::lineOf("NQ", 1000000, 0.25, W2); C(Lw2.sig.k == 'C' && Lw2.sig.lv == "S1", "Signal: a newer Cob replaces it, with its first level");
+        std::vector<cbx::Line> ls{ Ls }; const std::vector<cbx::RsChip> rr = cbx::rsLine(ls, 1000100);
+        const cbx::Layout Rs = cbx::rsLayout(rr, 100, 10, 2000, 15, tw); bool top = false, tm = false, fillRed = false, hdr = false; int ty = -1, by = -1;
+        for (auto& i : Rs.items) { if (i.k == 1 && i.s == "Cob PWH") { top = true; ty = i.y0; } if (i.k == 2 && i.s == cbx::clock12(999000)) { tm = true; by = i.y0; } if (i.k == 0 && i.col == cbx::DN3[1] && i.y1 - i.y0 == 30) fillRed = true; if (i.s == "Signal") hdr = true; }
+        C(top && tm && by > ty + 10 && fillRed && hdr && inside(Rs), "Signal: red chip, 'Cob PWH' over the time, header 'Signal', inside the frame");
+      }
       {   // (1.4.0) the HTFR row: one chip per market above its RS chip, green up / red down / "-" unknown, same columns
           std::vector<cbx::RsChip> h = r; h[0].htf = 1; if (h.size() > 1) h[1].htf = -1; for (size_t k = 2; k < h.size(); ++k) h[k].htf = 0;
           cbx::Layout H = cbx::rsLayout(h, 100, 10, 2000, 15, tw);

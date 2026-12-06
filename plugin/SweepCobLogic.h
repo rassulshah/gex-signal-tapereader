@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.53.0";   // 1.53.0 (2026-12-05 16:17-16:18 CT, Rassul "this example on the mockup of crude looks very good. build", "just show the latest one"): the SR badge on the price chart at the candle of this market's latest Stop Run - under the low (green) / over the high (red), clear of the other badges
+static const char* const VERSION = "1.54.0";   // 1.54.0 (2026-12-05 16:25-16:30 CT) Rassul "both because cob requires 3 in a row": a Cob needs 3+ consecutive candles of its colour after its origin (COB_RUN; real ES test bars 101 -> 73 Cobs); the Rly badge's 2nd line white (16:33); the SR badge carries its level on a 2nd line (16:36); and his 16:29 chart showed no Stop Run box - the box now goes under the calendar when it fits there, rows are compact, a weekend shows the last session (StopRunHL.h 1.0.4)
+// was static const char* const VERSION = "1.53.0";   // 1.53.0 (2026-12-05 16:17-16:18 CT, Rassul "this example on the mockup of crude looks very good. build", "just show the latest one"): the SR badge on the price chart at the candle of this market's latest Stop Run - under the low (green) / over the high (red), clear of the other badges
 // was static const char* const VERSION = "1.52.3";   // 1.52.3 (2026-12-05 16:13 CT "dont put too much space to the right", StopRunHL.h 1.0.3): the Stop Run box as wide as its longest line
 // was static const char* const VERSION = "1.52.2";   // 1.52.2 (2026-12-05 16:12 CT, Rassul "simple ... the second line should simply be the magnitude of the stop run and the third should be the magnitude of the hitback", StopRunHL.h 1.0.2)
 // was static const char* const VERSION = "1.52.1";   // 1.52.1 (2026-12-05 16:10 CT, Rassul "make sure there is no blackspace on the left of the stop run box", StopRunHL.h 1.0.1): the Stop Run rows fill the box edge to edge, the market name on the row's own colour
@@ -106,6 +107,7 @@ static const bool DROP_OUT = false;   // (1.11.0, Rassul 2026-12-02 12:48 CT "th
 static const int LOCAL_BARS = 30;   // (1.1.1) a local swing at most this many bars before the origin (= PressRead.h localRun)
 static const int COB_LOOK = 50;
 static const int COB_BARS = 3;
+static const int COB_RUN = 3;    // (1.54.0, Rassul 2026-12-05 14:54 / 16:25 CT "a bullish cob requires at least 3 green consecutive bars and vice versa", "both because cob requires 3 in a row") the Cob wave holds 3+ consecutive candles of its colour (close > open bull, < open bear) after its origin
 static const double TOI_VOL_X = 1.0;   // (1.48.0) a Toi's volume up to 1.0x the Rly / Cob's   // (1.46.0) a Cob wave's minimum bars, origin and pivot both counted   // (1.45.0) the Cob origin's 50-bar low / high
 static const int MAX_BARS = 6000, KEEP_BARS = 5000;   // the host feeds at most KEEP_BARS; at MAX_BARS it replays the newest KEEP_BARS
 
@@ -187,6 +189,8 @@ struct Engine {
     }
     bool cobShape(const Wave& w) const {   // (1.46.0) 3+ bars and no overlap with the origin bar (see VERSION)
         if (w.s < 0 || w.e < 0 || w.e - w.s + 1 < COB_BARS || w.e >= (int)B.size()) return false;
+        { int run = 0, best = 0; for (int j = w.s + 1; j <= w.e; ++j) { const Bar& x = B[(size_t)j]; run = (w.dir > 0 ? x.c > x.o : x.c < x.o) ? run + 1 : 0; best = std::max(best, run); }
+          if (best < COB_RUN) return false; }   // (1.54.0) 3 in a row of its colour
         const Bar& o = B[(size_t)w.s];
         for (int j = w.e - 1; j <= w.e + 1; ++j) { if (j <= w.s || j >= (int)B.size()) continue;
             if (w.dir > 0 ? B[(size_t)j].l > o.h : B[(size_t)j].h < o.l) return true; }
@@ -736,8 +740,8 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             if (!place(f, 3, hh)) continue;
             Prim g; g.k = 1; g.s = b2; g.col = 0x00FFFFFF; g.x0 = f.x0; g.x1 = f.x1; g.y0 = f.y0; g.y1 = f.y0 + v.textH; g.ctr = true;
             badges.push_back(f); tx.push_back(g);
-            if (!d.l2.empty()) { Prim g2 = g; g2.s = d.l2; g2.sub2 = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; if (d.ofl) g2.col = 0x00000000; tx.push_back(g2);   // (1.47.0) black letters
-                if (d.ofl) { Prim ln; ln.k = 2; ln.thin = true; ln.col = 0x00000000; ln.x0 = f.x0 + 2; ln.x1 = f.x1 - 2; ln.y0 = ln.y1 = f.y0 + v.textH - 1; badges.push_back(ln); } } }   // the faint line under the name
+            if (!d.l2.empty()) { Prim g2 = g; g2.s = d.l2; g2.sub2 = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; if (d.ofl) g2.col = d.col == C_RLY ? 0x00FFFFFF : 0x00000000; tx.push_back(g2);   // (1.47.0) black letters; (1.54.0, Rassul 16:33 "the second line for Rly cant be seen, so make it white") white on the blue Rly
+                if (d.ofl) { Prim ln; ln.k = 2; ln.thin = true; ln.col = d.col == C_RLY ? 0x00FFFFFF : 0x00000000; ln.x0 = f.x0 + 2; ln.x1 = f.x1 - 2; ln.y0 = ln.y1 = f.y0 + v.textH - 1; badges.push_back(ln); } } }   // the faint line under the name
     }
     // (1.13.0) the Rev badge on its candle: green over a bullish Rev candle, red under a bearish one, past what is already placed
     std::vector<Prim> dots;   // (1.31.0) the thrust dot in the middle of each R candle, drawn last (over the candle)

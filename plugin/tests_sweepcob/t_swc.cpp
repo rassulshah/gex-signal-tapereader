@@ -62,6 +62,7 @@ int main() {
       for (int q = 0; q < 10; ++q) { swc::Wave u; u.s = 12; u.e = 13; u.conf = 14; u.dir = q % 2 ? -1 : 1; G.done(u); }   // 8 up + 8 down waves of size 2
       // the Cob: origin 95 (under S1 = 96), pivot 99.5 closing 99.4: size 4.5 = 2.25x
       G.B[20].l = 95; G.B[20].h = 97; G.B[24].h = 99.5; G.B[24].l = 98; G.B[24].c = 99.4;
+      for (int q = 21; q <= 23; ++q) G.B[(size_t)q].c = 100.5;   // (1.54.0) 3 green candles in a row after the origin (o 100)
       G.hs[20].dir = -1; G.hs[20].ext = 95; G.hs[20].s1 = 96; G.hs[20].s1ok = true; G.hs[20].s2 = 96; G.hs[20].s2ok = true;
       swc::Wave c; c.s = 20; c.e = 24; c.conf = 26; c.dir = 1; G.done(c);
       C(G.W.back().cob && G.W.back().lv == "S1" && std::fabs(G.W.back().dr - 2.25) < 1e-9, "a 2.25x up wave from under S1 that closes back over it = Cob S1");
@@ -78,6 +79,7 @@ int main() {
         C(!G5.W.back().cob && G5.offExt_ == 1, "a swept level + 2.25x away from the session low bar: not a Cob");
         swc::Engine G6 = G; G6.looks.clear(); G6.B[8].l = 94; G6.B[8].h = 96; G6.X[1].loI = 8; swc::Wave c6 = c; G6.done(c6);                      // origin 95 is under the LOD bar's high 96
         C(G6.W.back().cob, "origin low under the HIGH of the LOD bar: Cob (the origin need not be the LOD bar itself)"); }
+      { swc::Engine G7 = G; G7.looks.clear(); G7.B[22].c = 99.5; swc::Wave c7 = c; G7.done(c7); C(!G7.W.back().cob, "(1.54.0) only 2 green candles in a row (21, 23 with a red 22 between): not a Cob"); }
       swc::Engine G4 = G; G4.B[24].h = 97.5; G4.B[24].c = 97.4; swc::Wave c4 = c; G4.done(c4); C(!G4.W.back().cob && G4.W.back().dr < 1.8, "a wave under 1.8x: not a Cob even with a sweep"); }
     // ---- 6. layouts on the real bars: 12 windows
     { const auto tw = [](const std::string& s) { return (int)s.size() * 7; }; bool ok = true; long texts = 0, fills = 0, lines = 0;
@@ -237,7 +239,7 @@ int main() {
       for (const swc::Wave& w : V.W) { if (w.rly) ++rlys; if (w.pb && w.pbOf < 0) {} if (w.pb && w.lvp) ++pbOnLvp; }
       for (size_t k = 0; k < V.W.size(); ++k) if (V.W[k].cob) for (size_t j = k + 1; j < V.W.size() && j <= k + 6; ++j) if (V.W[j].pb && V.W[j].dir != V.W[k].dir) { ++pbCob; break; }
       const std::vector<swc::Prim> Z = swc::zigLayout(E, z, nullptr, &V);
-      for (const swc::Prim& p : Z) { if (p.k == 2 && p.thin && p.col != 0x00000000 /* 1.47.0 the badge separator */) { ++lines; if (p.col != swc::C_RLY || p.y0 != p.y1 || p.x1 <= p.x0) ok = false; }
+      for (const swc::Prim& p : Z) { if (p.k == 2 && p.thin && p.col != 0x00000000 && p.col != 0x00FFFFFF /* 1.47.0 the badge separator; 1.54.0 white on the Rly badge */) { ++lines; if (p.col != swc::C_RLY || p.y0 != p.y1 || p.x1 <= p.x0) ok = false; }
           if (p.k == 1 && p.s == "B") { ++bs; if (p.col != 0x00000000 || p.plain) ok = false; bool box = false; for (const swc::Prim& q : Z) if (q.k == 0 && q.bar == p.bar && q.y0 == p.y0 && (q.col == swc::C_UP || q.col == swc::C_DN)) box = true; if (!box) ok = false; }
           if (p.k == 1 && p.s == "F") { ++fs; if (p.col != 0x00FFFFFF || !p.plain) ok = false; }
           if (p.k == 1 && p.s == "Pb") { for (const swc::Prim& q : Z) if (q.k == 1 && q.s == "Lvp" && std::abs(q.x0 - p.x0) < 30 && std::abs(q.y0 - p.y0) < 60) ok = false; } }

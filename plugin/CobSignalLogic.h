@@ -51,7 +51,8 @@
 
 namespace cobs {
 
-static const char* const VERSION = "1.16.0";   // (1.16.0, Rassul 2026-12-02 13:45-13:46 CT "the rev should fit the conditions of the blue bar", "build") the Rev candle must also be a blue-dot candle: Thrust or PIC >= 1.2 and its low below the high of the pullback's pivot candle (revBlue)
+static const char* const VERSION = "1.17.0";   // (1.17.0, Rassul 2026-12-05 "a bullish cob requires at least 3 green consecutive bars and vice versa", "both because cob requires 3 in a row") the CoB wave needs COB_RUN = 3 candles in a row of its colour (runOk)
+// was VERSION = "1.16.0";   // (1.16.0, Rassul 2026-12-02 13:45-13:46 CT "the rev should fit the conditions of the blue bar", "build") the Rev candle must also be a blue-dot candle: Thrust or PIC >= 1.2 and its low below the high of the pullback's pivot candle (revBlue)
 // was VERSION = "1.15.0";   // (1.15.0, Rassul 2026-12-02 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp", "go") a Rev is drawn only when its pullback holds a Price Wave Pb / Lvp (View::pbGate); the Rev rule and its record are unchanged
 // was VERSION = "1.14.0";   // (1.14.0, Rassul 2026-11-30 10:03-10:08 CT "identify the Mub or Mdb ... the markup bar or the markdown bar. it is the trigger and it occurs after the lvp. it is a bar that fits the condition of the blue dot", "it should have the Mdb badge. its strenthline can indicate the br max value and the ratio", "build") after a drawn Lvp, the FIRST candle that fits the thrust dot in the CoB's direction (its colour, Thrust and PIC 1.20+, still at the Lvp pivot) = Mub (bull CoB, green, under the candle) / Mdb (bear CoB, red, over it), strength line "R<BRMax> <thrust>x"; cancelled when price trades through the CoB wave's origin first; decided at the candle's close, never repainted
 // was static const char* const VERSION = "1.13.0";   // (1.13.0) (Rassul 2026-11-30 09:46-09:57 CT "we have to redefine an lvp", "volume ... less than .382", "distance <1", "we have to start with a retracemetn of at least .38 .. because it isnt a pullback without a retracement") Lvp = a pullback wave with volume under 0.382 of the Cob wave, distance ratio under 1 (its size / the mean of the 20 same-way waves before, 5+ needed) and a retracement of the Cob wave of 0.382 - 0.618 at its end (631 study Cobs: 64% worked with it vs 46% without, both halves; past 0.618 31%); was volume <= 1/3 only
@@ -122,6 +123,7 @@ inline bool revBlue(const std::vector<Bar>& B, int k, int pivot, int d) {
 }
 struct RevMark { long long t = 0, cobT = 0; int idx = -1, side = 0, nth = 0, topIdx = -1; double ratio = 0, depth = 0; };
 struct RevTrack { long long cobT = 0; int cobIdx = -1, p0 = -1, p1 = -1, side = 0, q = -1, topIdx = -1, n = 0; double ext = 0, top = 0, waveVol = 0, pbVol = 0, pe = 0; bool done = false, armed = true; int peIdx = -1; };   // (1.16.0) peIdx = the pullback's pivot candle
+static const int COB_RUN = 3;          // (1.17.0, Rassul 2026-12-05 14:54 / 16:25 CT "a bullish cob requires at least 3 green consecutive bars and vice versa", "both because cob requires 3 in a row") 3+ consecutive candles of the CoB's colour after the origin
 static const int ZZO_COB_MIN = 10;      // (1.4.0) the CoB wave's ZZO Combo count (Rassul: "at least a 10")
 static const int ZZO_COB_LOOK = 60;     // (1.4.0) bars a CoB waits for its wave to reach the count (then: not drawn)
 
@@ -431,6 +433,11 @@ struct Engine {
     //   that low is below S1 or S2 (still standing) and the wave's high p1 is back above it. Bear the mirror with R1 / R2.
     //   Origin and confirming bar between the 5:00 PM session start and 11:00 AM CT (1.7.1; was from 7:00 AM), same session; the other rules as 1.6.x (>= 3 bars, >= 1.9x the last 20
     //   waves, room 0.1 ADR, ZZO Combo count >= 10 to be drawn).
+    bool runOk(int p0, int p1, int side) const {   // (1.17.0) COB_RUN+ consecutive candles of the CoB's colour, p0 + 1 .. p1
+        int run = 0, best = 0;
+        for (int q = std::max(0, p0 + 1); q <= p1 && q < (int)B.size(); ++q) { const Bar& x = B[(size_t)q]; run = (side > 0 ? x.c > x.o : x.c < x.o) ? run + 1 : 0; best = std::max(best, run); }
+        return best >= COB_RUN;
+    }
     void checkWaveHtf(size_t k, int j) {
         if (k >= Z3.W.size() || j < 0 || j >= (int)B.size() || hs.size() != B.size()) return;
         const zzd::Wave& w = Z3.W[k]; const int side = w.dir > 0 ? 1 : -1;
@@ -439,6 +446,7 @@ struct Engine {
         auto idxOf = [&](long long t) { int lo = 0, hi = (int)B.size() - 1; while (lo <= hi) { const int md = (lo + hi) / 2; if (B[(size_t)md].t == t) return md; if (B[(size_t)md].t < t) lo = md + 1; else hi = md - 1; } return -1; };
         const int p0 = idxOf(Z3.B[(size_t)(w.s - 1)].t), p1 = idxOf(Z3.B[(size_t)w.e].t);
         if (p0 < 0 || p1 <= p0 || p1 - p0 < 3) return;
+        if (!runOk(p0, p1, side)) return;                                // (1.17.0) 3 in a row of its colour
         const svl::Cls& c = cls[(size_t)j]; const svl::Cls& c0 = cls[(size_t)p0];
         if (c.kind == svl::NONE || c0.kind == svl::NONE || c0.sess != c.sess || !S.count(c.sess)) return;
         const int modJ = (int)((B[(size_t)j].t % 86400 + 86400) % 86400) / 60, mod0 = (int)(((B[(size_t)p0].t - perSec) % 86400 + 86400) % 86400) / 60;
@@ -501,6 +509,7 @@ struct Engine {
         const Sess& s = S[c.sess]; if (!s.lv) return;
         const double adr = s.adr; if (!(adr > 0)) return;
         if (p1 - p0 < 3) return;
+        if (!runOk(p0, p1, w.dir > 0 ? 1 : -1)) return;                 // (1.17.0) 3 in a row of its colour
         auto sizeOf = [&](const zzd::Wave& x) { const int a = x.s - 1; return (double)(x.dir > 0 ? Z3.B[(size_t)x.e].h - Z3.B[(size_t)a].l : Z3.B[(size_t)a].h - Z3.B[(size_t)x.e].l); };   // ticks
         double sum = 0; int n = 0;
         for (size_t q = k; q-- > 0 && n < 20;) { const zzd::Wave& x = Z3.W[q]; if (x.dir == w.dir && x.s >= 1 && x.e > x.s - 1 && x.e < nz) { sum += sizeOf(x); ++n; } }

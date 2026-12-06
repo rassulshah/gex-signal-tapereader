@@ -28,7 +28,8 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-05 13:58-14:10 CT Rassul "does the session relative strength update for each session like Asia , London etc ? Also I want a rank instead of a ratio so the strongest market has a rank of 1 and it is to the left while the weakest market is to the right with a higher number", mockup rs-3h-mockup.html v3, "Go for all"): the RS restarts at each of 3 sessions - Asia 5 PM, London 2 AM, RTH at the market's open (rsStart) - and its chip shows the rank #1 (strongest, left) .. #n (weakest, right) instead of the ratio; the shade still by strength; the header "RS Asia" / "RS Lon" / "RS RTH" when every market is in the same session
+static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-05 21:26-21:30 CT Rassul "lets also add the signal line under the RS RTS line. this line indicates either a cob or a Rly and only the latest one", "only the time is enough", "goback to prior cob", "so this signal can be cob or it can be Rly , it will always be the latest signal only", "build"; mockup stoprun-pane.html v15): the Signal row under the RS row - each market's LATEST Cob or Rly (whichever is newer; a wave that is both = Cob), green up / red down, "Cob PWH" + arrow over the time (a Rly: "Rly" + arrow); the line value gains an 8th field
+// was static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-05 13:58-14:10 CT Rassul "does the session relative strength update for each session like Asia , London etc ? Also I want a rank instead of a ratio so the strongest market has a rank of 1 and it is to the left while the weakest market is to the right with a higher number", mockup rs-3h-mockup.html v3, "Go for all"): the RS restarts at each of 3 sessions - Asia 5 PM, London 2 AM, RTH at the market's open (rsStart) - and its chip shows the rank #1 (strongest, left) .. #n (weakest, right) instead of the ratio; the shade still by strength; the header "RS Asia" / "RS Lon" / "RS RTH" when every market is in the same session
 // was static const char* const VERSION = "1.4.0";   // 1.4.0 (2026-12-05 13:51-14:04 CT Rassul "indicate if the 3hr is rotating up or dn", "put the 3h in its own row above the rs line it will be the HTFR line that indicates the higher time frame rotation", mockup rs-3h-mockup.html v2, "I'll go with your recommendation"): the HTFR line - each market's 3-hour ZigZag rotation (htfDir, the walk of trade_def.htf_levels / the Cob's 3-hour S / R), a green up / red down chip above its RS chip; the line value gains a 7th field (old 6-field values still read)
 // was static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-04 09:33 CT): the Cob line its own box at the bottom centre (newest left), the RS chips two rows tall (rsLayout / cobLayout)
 // was static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-02 16:26-16:28 CT "it did not color correctly, it needed to stick out more", mockup rs-line.html, "go"): RS shade by RANK per side (the strongest bull brightest green, the weakest bear brightest red, fading toward the middle), under 1.05x always the faintest, a white outline on each side's leader
@@ -87,7 +88,8 @@ inline std::string rsHeader(long long t) {   // "RS Asia" when every market is i
 inline bool isRth(const std::string& m, long long t) { const long long s = sessionStart(m, t); return ((s % 86400) + 86400) % 86400 != 17 * 3600; }
 
 struct Cob { int dir = 0; std::string lv; long long t = 0; };      // t = the pivot bar's END, local seconds
-struct Line { std::string mkt; long long now = 0, sess = 0; double up = 0, dn = 0; std::vector<Cob> cobs; long long ms = -1; int htf = 0; };   // (1.4.0) htf = the 3-hour rotation +1 / -1, 0 = unknown
+struct Sig { char k = 0; int dir = 0; long long t = 0; std::string lv; };   // (1.6.0) the latest signal: k 'C' Cob / 'R' Rly / 0 none; t = the pivot bar's END
+struct Line { std::string mkt; long long now = 0, sess = 0; double up = 0, dn = 0; std::vector<Cob> cobs; long long ms = -1; int htf = 0; Sig sig; };   // (1.4.0) htf = the 3-hour rotation +1 / -1, 0 = unknown
 
 // (1.4.0) the 3-hour rotation: 3-hour bars from 5 PM CT built from the chart's own bars (the forming one counts), his 1-bar High / Low
 // ZigZag on them (a bar making both a new extreme and a break keeps the extreme) - the same walk as trade_def.htf_levels "dir" and the
@@ -117,13 +119,15 @@ template <class BarT> inline int htfDir(const std::vector<BarT>& B, long long pe
 }
 
 // the producer: one market's line from its waves (already the live view). wave = origin bar time, pivot bar time, dir, size (price), cob, level
-struct WaveIn { long long tStart = 0, tPivot = 0; int dir = 0; double size = 0; bool cob = false; std::string lv; };
+struct WaveIn { long long tStart = 0, tPivot = 0; int dir = 0; double size = 0; bool cob = false; std::string lv; bool rly = false; };
 inline Line lineOf(const std::string& mkt, long long now, double tick, const std::vector<WaveIn>& W) {
     Line L; L.mkt = mkt; L.now = now; L.sess = sessionStart(mkt, now);
     const long long from = L.sess - PRIOR_S, rs0 = rsStart(mkt, now);   // (1.5.0) RS from the Asia / London / RTH start
     for (const WaveIn& w : W) {
         if (w.tStart > rs0 && tick > 0 && std::isfinite(w.size) && w.size > 0) (w.dir > 0 ? L.up : L.dn) += w.size / tick;
         if (w.cob && w.tPivot > from && w.tPivot <= now) { Cob c; c.dir = w.dir; c.lv = w.lv.substr(0, w.lv.find('/')); c.t = w.tPivot; L.cobs.push_back(c); }
+        if ((w.cob || w.rly) && (w.dir == 1 || w.dir == -1) && w.tPivot <= now && w.tPivot >= L.sig.t) {   // (1.6.0) the latest Cob or Rly
+            L.sig.k = w.cob ? 'C' : 'R'; L.sig.dir = w.dir; L.sig.t = w.tPivot; L.sig.lv = w.cob ? w.lv.substr(0, w.lv.find('/')) : std::string(); }
     }
     if ((int)L.cobs.size() > MAX_COBS) L.cobs.erase(L.cobs.begin(), L.cobs.end() - MAX_COBS);
     return L;
@@ -136,6 +140,8 @@ inline std::string encode(long long ms, const Line& L) {
     std::string o = b;
     for (const Cob& c : L.cobs) { char x[64]; std::snprintf(x, sizeof x, "%d,%lld,", c.dir > 0 ? 1 : -1, c.t); o += x; o += clean(c.lv); o += ';'; }
     o += L.htf > 0 ? "|1" : L.htf < 0 ? "|-1" : "|0";   // (1.4.0) the 3-hour rotation, a 7th field
+    if (L.sig.k == 'C' || L.sig.k == 'R') { char x[64]; std::snprintf(x, sizeof x, "|%c,%d,%lld,", L.sig.k, L.sig.dir > 0 ? 1 : -1, L.sig.t); o += x; o += clean(L.sig.lv); }   // (1.6.0) 8th field
+    else o += "|-";
     return o;
 }
 inline bool toLL(const std::string& s, long long& v) { if (s.empty() || s.size() > 20) return false; char* e = nullptr; v = std::strtoll(s.c_str(), &e, 10); return e && *e == 0; }
@@ -143,11 +149,14 @@ inline bool toD(const std::string& s, double& v) { if (s.empty() || s.size() > 2
 inline std::vector<std::string> split(const std::string& s, char d) { std::vector<std::string> f; size_t a = 0; for (;;) { const size_t c = s.find(d, a); if (c == std::string::npos) { f.push_back(s.substr(a)); break; } f.push_back(s.substr(a, c - a)); a = c + 1; } return f; }
 inline bool decode(const std::string& mkt, const std::string& v, long long nowMs, Line& L) {
     if (v.size() > 4000) return false;
-    const std::vector<std::string> f = split(v, '|'); if (f.size() != 6 && f.size() != 7) return false;   // (1.4.0) 7 = + the 3-hour rotation
+    const std::vector<std::string> f = split(v, '|'); if (f.size() < 6 || f.size() > 8) return false;   // (1.4.0) 7 = + the 3-hour rotation; (1.6.0) 8 = + the latest signal
     L = Line(); L.mkt = mkt;
     if (!toLL(f[0], L.ms) || !toLL(f[1], L.now) || !toLL(f[2], L.sess) || !toD(f[3], L.up) || !toD(f[4], L.dn)) return false;
     if (nowMs >= L.ms && nowMs - L.ms > FRESH_MS) return false;
-    if (f.size() == 7) { if (f[6] == "1") L.htf = 1; else if (f[6] == "-1") L.htf = -1; else if (f[6] == "0") L.htf = 0; else return false; }
+    if (f.size() == 8 && f[7] != "-") { const std::vector<std::string> g = split(f[7], ','); long long d = 0, t = 0;
+        if (g.size() != 4 || (g[0] != "C" && g[0] != "R") || !toLL(g[1], d) || (d != 1 && d != -1) || !toLL(g[2], t) || g[3].size() > 12) return false;
+        L.sig.k = g[0][0]; L.sig.dir = (int)d; L.sig.t = t; L.sig.lv = g[3]; }
+    if (f.size() >= 7) { if (f[6] == "1") L.htf = 1; else if (f[6] == "-1") L.htf = -1; else if (f[6] == "0") L.htf = 0; else return false; }
     if (!f[5].empty()) for (const std::string& c : split(f[5], ';')) { if (c.empty()) continue; const std::vector<std::string> g = split(c, ',');
         long long d = 0, t = 0; if (g.size() != 3 || !toLL(g[0], d) || !toLL(g[1], t) || (d != 1 && d != -1)) return false;
         Cob x; x.dir = (int)d; x.t = t; x.lv = g[2]; L.cobs.push_back(x); if ((int)L.cobs.size() > MAX_COBS) return false; }
@@ -155,7 +164,7 @@ inline bool decode(const std::string& mkt, const std::string& v, long long nowMs
 }
 
 // ---- what the box shows --------------------------------------------------------------------------------------------------------
-struct RsChip { std::string pre, post; int dir = 0; unsigned bg = 0, fg = 0; bool fill = false; double score = 0; bool none = false; double r = 0; bool top = false; int htf = 0; std::string text() const { return pre + (dir > 0 ? " ^" : dir < 0 ? " v" : " ") + post; } };
+struct RsChip { std::string pre, post; int dir = 0; unsigned bg = 0, fg = 0; bool fill = false; double score = 0; bool none = false; double r = 0; bool top = false; int htf = 0; Sig sig; std::string sigTop() const { return sig.k == 'C' ? (sig.lv.empty() ? std::string("Cob") : "Cob " + sig.lv) : sig.k == 'R' ? std::string("Rly") : std::string("-"); } std::string text() const { return pre + (dir > 0 ? " ^" : dir < 0 ? " v" : " ") + post; } };
 struct CobChip { std::string pre, post; int dir = 0; unsigned bg = 0, fg = 0; long long t = 0; std::string text() const { return pre + (dir > 0 ? " ^" : " v") + post; } };   // text() = the tests' view; the box draws the arrow
 inline std::string clock12(long long t) {
     const long long d = floorDay(t); const int mn = (int)((t - d * 86400) / 60); int h = mn / 60; const int m = mn % 60; const bool pm = h >= 12; h %= 12; if (h == 0) h = 12;
@@ -164,6 +173,7 @@ inline std::string clock12(long long t) {
 // a market's line as seen at `clock` (local seconds, the PC): "–" when missing or from another session, "*" when its bars stopped
 inline RsChip rsChip(const std::string& mkt, const Line* L, long long clock) {
     RsChip c; const std::string m = label(mkt);
+    if (L) c.sig = L->sig;   // (1.6.0) the Signal row shows whatever the session
     if (L) c.htf = L->htf;   // (1.4.0) the 3-hour rotation shows even before the session has waves
     if (!L || L->sess != sessionStart(mkt, clock) || rsStart(mkt, L->now) != rsStart(mkt, clock) || !(L->up + L->dn > 0)) { c.pre = m; c.post = "-"; c.fg = C_DIM; c.none = true; c.score = -1e9; return c; }
     const bool old = clock - L->now > STALE_S;
@@ -235,18 +245,22 @@ inline void outline(std::vector<Item>& it, int x, int y, int w, int h) {
 inline Layout rsLayout(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW, const std::string& rsHdr = "RS") {
     Layout Lo; if (rs.empty() || maxW < 80 || lineH < 8) return Lo;
     // (1.4.0) each chip row has the HTFR row (one line: the market + its 3-hour arrow) above it, chip for chip in the same columns
-    const int chipH = 2 * lineH, hH = lineH + 1, hdrW = std::max(textW("HTFR", false), textW(rsHdr, false)) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
+    const int chipH = 2 * lineH, hH = lineH + 1, hdrW = std::max(std::max(textW("HTFR", false), textW(rsHdr, false)), textW("Signal", false)) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
     std::vector<Item> it; it.reserve(rs.size() * 12 + 4);
     int x = xs, y = y0 + 2, right = x;
     auto headers = [&](int yy) {
         it.push_back(Item{ 2, x0 + PAD, yy, x0 + PAD + hdrW, yy + lineH, C_DIM, "HTFR", 0 });
-        it.push_back(Item{ 2, x0 + PAD, yy + hH + 2 + lineH / 2, x0 + PAD + hdrW, yy + hH + 2 + lineH / 2 + lineH, C_DIM, rsHdr, 0 }); };
+        it.push_back(Item{ 2, x0 + PAD, yy + hH + 2 + lineH / 2, x0 + PAD + hdrW, yy + hH + 2 + lineH / 2 + lineH, C_DIM, rsHdr, 0 });
+        it.push_back(Item{ 2, x0 + PAD, yy + hH + 2 + chipH + 2 + lineH / 2, x0 + PAD + hdrW, yy + hH + 2 + chipH + 2 + lineH / 2 + lineH, C_DIM, "Signal", 0 }); };
+    const int rowH = hH + 2 + chipH + 2 + chipH;   // (1.6.0) HTFR + RS + Signal
     headers(y);
     for (const RsChip& c : rs) {
         const int wPre = textW(c.pre, true), wPost = textW(c.post, true), w2 = (c.dir ? aw + 2 : 0) + wPost;
         const int wH = wPre + (c.htf ? aw + 3 : textW(" -", true));
-        const int w = std::max(std::max(wPre, w2), wH) + 2 * CPAD;
-        if (x + w > x0 + maxW - PAD && x > xs) { x = xs; y += hH + 2 + chipH + 2; }
+        const std::string sT = c.sigTop(), sB = c.sig.k ? clock12(c.sig.t) : std::string();
+        const int wS = std::max(textW(sT, true) + (c.sig.k ? aw + 3 : 0), sB.empty() ? 0 : textW(sB, false));
+        const int w = std::max(std::max(std::max(wPre, w2), wH), wS) + 2 * CPAD;
+        if (x + w > x0 + maxW - PAD && x > xs) { x = xs; y += rowH + 2; }
         {   // the HTFR chip: green rotating up, red rotating down, "-" unknown
             const int hx = x + (w - wH) / 2;
             if (c.htf) { it.push_back(Item{ 0, x, y, x + w, y + hH, c.htf > 0 ? UP3[1] : DN3[1], "", 0 });
@@ -261,9 +275,17 @@ inline Layout rsLayout(const std::vector<RsChip>& rs, int x0, int y0, int maxW, 
         int cx = x + (w - w2) / 2;
         if (c.dir) { it.push_back(Item{ 4, cx, yc + lineH + 2, cx + aw, yc + chipH - 3, c.fg, "", c.dir }); cx += aw + 2; }
         it.push_back(Item{ 1, cx, yc + lineH - 1, cx + wPost, yc + chipH - 1, c.fg, c.post, 0 });
+        {   // (1.6.0) the Signal chip: the latest Cob / Rly, green up / red down, "Cob PWH" + arrow over the time; none = "-"
+            const int ys = yc + chipH + 2, wT = textW(sT, true);
+            if (c.sig.k) { it.push_back(Item{ 0, x, ys, x + w, ys + chipH, c.sig.dir > 0 ? UP3[1] : DN3[1], "", 0 });
+                const int tx = x + (w - (wT + aw + 3)) / 2; it.push_back(Item{ 1, tx, ys, tx + wT, ys + lineH, C_WHITE, sT, 0 });
+                it.push_back(Item{ 4, tx + wT + 3, ys + 3, tx + wT + 3 + aw, ys + lineH - 3, C_WHITE, "", c.sig.dir });
+                const int wB = textW(sB, false), bx = x + (w - wB) / 2; it.push_back(Item{ 2, bx, ys + lineH - 1, bx + wB, ys + chipH - 1, C_WHITE, sB, 0 }); }
+            else { const int tx = x + (w - wT) / 2; it.push_back(Item{ 1, tx, ys, tx + wT, ys + lineH, C_DIM, sT, 0 }); }
+        }
         x += w + GAP; right = std::max(right, x);
     }
-    Lo.l = x0; Lo.t = y0; Lo.w = std::min(maxW, right - x0 - GAP + PAD); Lo.h = y + hH + 2 + chipH + 3 - y0;
+    Lo.l = x0; Lo.t = y0; Lo.w = std::min(maxW, right - x0 - GAP + PAD); Lo.h = y + rowH + 3 - y0;
     Lo.items.reserve(it.size() + 1); Lo.items.push_back(Item{ 3, x0, y0, x0 + Lo.w, y0 + Lo.h, C_EDGE, "", 0 });
     Lo.items.insert(Lo.items.end(), it.begin(), it.end());
     return Lo;
