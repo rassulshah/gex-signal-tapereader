@@ -43,7 +43,7 @@ static void session(const std::string& mkt, const std::string& fx, double tick) 
     CHECK(v.size() > 100000 && L.size() >= 8, mkt + " fixture loaded (" + std::to_string(v.size()) + " events, " + std::to_string(L.size()) + " levels)");
     if (v.empty()) return;
     const srp::Mkt& M = srp::forMarket(mkt);
-    auto mkRef = [&]() { std::unique_ptr<sr::Engine> e(new sr::Engine()); e->spb = 180; e->rthOpenSec = M.rthOpen * 60LL; e->rthCloseSec = M.rthClose * 60LL; e->P.recBars = M.recBars; e->P.drawRev = M.drawRev; e->P.burstX = M.burstX; { const srg::Mkt& G = srg::forMarket(mkt); e->P.bigA = G.bigA; e->P.bigP = G.bigP; e->P.gShare = G.share; e->P.gBids = G.bids; e->P.gDeep = G.deep; e->P.gHeavy = G.heavy; e->P.gStrong = G.strong; } e->setLevels(L); e->setNextId(1000); return e; };
+    auto mkRef = [&]() { std::unique_ptr<sr::Engine> e(new sr::Engine()); e->spb = 180; e->rthOpenSec = M.rthOpen * 60LL; e->rthCloseSec = M.rthClose * 60LL; e->P.recBars = M.recBars; e->P.drawRev = M.drawRev; e->P.burstX = M.burstX; { const srp::StopRule& Q = srp::stopRule(mkt); e->P.chainN = Q.n; e->P.chainT = Q.t; e->P.stopThr = Q.thr; } { const srg::Mkt& G = srg::forMarket(mkt); e->P.bigA = G.bigA; e->P.bigP = G.bigP; e->P.gShare = G.share; e->P.gBids = G.bids; e->P.gDeep = G.deep; e->P.gHeavy = G.heavy; e->P.gStrong = G.strong; } e->setLevels(L); e->setNextId(1000); return e; };
     std::unique_ptr<sr::Engine> ref = mkRef();
     for (size_t i = 0; i < v.size(); ++i) { const long long t = (long long)v[i].t * 1000;
         if (v[i].a == 3) ref->onFill(t, v[i].px, v[i].sz, v[i].s == 0 ? -1 : 1, (unsigned long long)(v[i].aggr ? v[i].aggr : v[i].oid), (unsigned long long)(v[i].aggr ? v[i].oid : 0)); else ref->onBook(t, v[i].s, v[i].a == 0, v[i].px, v[i].sz); }
@@ -85,7 +85,7 @@ static void session(const std::string& mkt, const std::string& fx, double tick) 
     CHECK(jf.J.bad == 0 && jf.J.bars.size() > 30, mkt + ": every journal line parses (" + std::to_string(jf.J.bad) + " bad, " + std::to_string(jf.J.bars.size()) + " candles)");
     { int strong = 0, gtxt = 0; for (auto& kv : jf.J.grade) if (kv.second.score >= srg::forMarket(mkt).strong || jf.J.gold.count(kv.second.barEnd)) ++strong;
       h.visFrom = 0; h.visTo = (int)h.bars.size() - 1; h.draws.clear(); p->draw(); for (auto& d : h.draws) if (d.type == "text" && d.text.size() >= 4 && d.text.compare(1, 2, "/4") == 0 && d.text.back() == '?' && d.color == SRPane::C_GOLD) ++gtxt;
-      CHECK(!jf.J.grade.empty() && gtxt >= 1 && gtxt <= strong, mkt + " GRADE DRAW: " + std::to_string(jf.J.grade.size()) + " graded candles, " + std::to_string(strong) + " strong or gold, " + std::to_string(gtxt) + " grade labels drawn in gold with ?"); }
+      CHECK(!jf.J.grade.empty() && (SR_DRAW_GRADE ? (gtxt >= 1 && gtxt <= strong) : gtxt == 0), mkt + " GRADE DRAW: " + std::to_string(jf.J.grade.size()) + " graded candles, " + std::to_string(strong) + " strong or gold, " + std::to_string(gtxt) + " grade labels drawn in gold with ?"); }
     CHECK(!jf.J.gold.empty(), mkt + ": gold stop runs in the journal (" + std::to_string(jf.J.gold.size()) + "), reversal arrows " + std::to_string(jf.J.rev.size()));
     h.visFrom = 0; h.visTo = (int)h.bars.size() - 1; h.draws.clear(); p->draw();
     int goldFill = 0, texts = 0, outside = 0, white = 0;
@@ -93,11 +93,11 @@ static void session(const std::string& mkt, const std::string& fx, double tick) 
     CHECK(goldFill >= 1 && texts >= 2 && outside == 0, mkt + " DRAW: gold bars " + std::to_string(goldFill) + ", ratio labels " + std::to_string(texts) + ", outside the pane " + std::to_string(outside) + ", white outlines " + std::to_string(white));
     { struct Bx { int x0, y0, x1, y1; }; std::vector<Bx> tb; int over = 0; for (auto& d : h.draws) if (d.type == "text") { Bx b{ d.x, d.y, d.x + (int)d.text.size() * 6, d.y + 11 }; for (auto& o : tb) if (b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0) ++over; tb.push_back(b); }
       CHECK(over <= 2, mkt + " DRAW: labels do not sit on each other (" + std::to_string(over) + " overlaps of " + std::to_string(tb.size()) + " labels; only a label with no free row inside the pane may)"); }
-    char title[64] = { 0 }; p->parmsTitle(title, sizeof title); CHECK(std::string(title) == "SR v1.1.2", std::string("title '") + title + "'");
+    char title[64] = { 0 }; p->parmsTitle(title, sizeof title); CHECK(std::string(title) == std::string("SR v") + SR_VERSION, std::string("title '") + title + "'");
     dispose(p);
 }
 int main() {
-    CHECK(std::string(SR_VERSION) == sr::VERSION && std::string(SR_VERSION) == "1.1.2", "versions");
+    CHECK(std::string(SR_VERSION) == sr::VERSION && std::string(SR_VERSION) == "1.3.0", "versions");
     { int c1 = 0, c2 = 0; void* h1 = nullptr; void* h2 = nullptr; const std::string jp = "/tmp/sr_claim_test.csv";
       CHECK(srh::claim(jp, &c1, h1) && srh::claim(jp, &c1, h1) && !srh::claim(jp, &c2, h2), "one writer per journal: a second chart (another owner) is refused, the owner itself is not");
       srh::unclaim(jp, &c2, h2); CHECK(!srh::claim(jp, &c2, h2), "a chart that is not the owner cannot release the claim"); srh::unclaim(jp, &c1, h1); CHECK(srh::claim(jp, &c2, h2), "released by its owner: the next chart writes"); srh::unclaim(jp, &c2, h2); }

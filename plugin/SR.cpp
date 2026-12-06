@@ -51,7 +51,7 @@
 #include <chrono>
 #include <climits>
 
-#define SR_VERSION "1.2.0"
+#define SR_VERSION "1.3.0"   // (1.3.0, 2026-12-06) SRLogic 1.3.0: the stops of every run (S journal lines, the stop chain rule per market from SRParams 1.1.0); nothing new drawn   // was "1.2.0"
 static const bool SR_DRAW_GRADE = false;   // (1.1.3, Rassul 2026-11-13 10:30 "remove the 3/4, it is too noisy") the grade text is not drawn; the grade is still decided, recorded and scored nightly   // = sr::VERSION = the one setVersion literal
 
 namespace srh {
@@ -265,6 +265,7 @@ public:
         e.mkt = mkt; e.spb = (int)S.spb; e.tick = S.tick; e.session = sess; ++e.sessions;
         e.eng.reset(new (std::nothrow) sr::Engine()); if (!e.eng) return;
         const srp::Mkt& M = srp::forMarket(mkt); e.eng->spb = e.spb; e.eng->rthOpenSec = M.rthOpen * 60LL; e.eng->rthCloseSec = M.rthClose * 60LL; e.eng->P.recBars = M.recBars; e.eng->P.drawRev = M.drawRev; e.eng->P.burstX = M.burstX;
+        { const srp::StopRule& Q = srp::stopRule(mkt); e.eng->P.chainN = Q.n; e.eng->P.chainT = Q.t; e.eng->P.stopThr = Q.thr; }   // (1.3.0) the stop chain rule (SRLogic 1.3.0)
         { const srg::Mkt& G = srg::forMarket(mkt); e.eng->P.bigA = G.bigA; e.eng->P.bigP = G.bigP; e.eng->P.gShare = G.share; e.eng->P.gBids = G.bids; e.eng->P.gDeep = G.deep; e.eng->P.gHeavy = G.heavy; e.eng->P.gStrong = G.strong; }   // (1.1.0) the grade
         e.written = 0; e.lvlSig = -1; e.nLevels = 0; e.lastTick = 0;
         const std::string flex = srh::flexDir(); srh::makeDir(flex); srh::makeDir(srh::journalDir(flex));

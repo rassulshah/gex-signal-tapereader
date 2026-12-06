@@ -53,6 +53,37 @@ int main() {
         C(!srh::latest(C5, L, "ES", 180, 0.25, 1.5).ok, "(1.3.0) the 9:06 extreme 101.5 stays under the 8:30 swing high 101.75: no stop run");
         for (auto& c : C5) if (c.t == T(8, 30)) c.h = 101.25;
         C(srh::latest(C5, L, "ES", 180, 0.25, 1.5).ok, "(1.3.0) swing high 101.25 run by 101.5: a stop run"); }
+    {   // (1.4.0) the order feed: a stop run needs stops THROUGH its level on its first visit
+        const long long e906 = T(9, 6);
+        std::vector<srh::Stop> none{ srh::Stop{} }; none[0].end = e906; none[0].side = 1; none[0].px = 101.0; none[0].grade = 0; none[0].visit = 1;
+        srh::Run n0 = srh::latest(Cv, L, "ES", 180, 0.25, 1.5, -1, -1, nullptr, nullptr, &none); C(!n0.ok, "(1.4.0) the feed saw NO stops through ONH: not a stop run");
+        std::vector<srh::Stop> big = none; big[0].grade = 3; big[0].lots = 1200; big[0].thr = 800;
+        srh::Run n1 = srh::latest(Cv, L, "ES", 180, 0.25, 1.5, -1, -1, nullptr, nullptr, &big); C(n1.ok && n1.mbo == 3 && n1.mboX > 1.49 && n1.mboX < 1.51, "(1.4.0) Big stops 1.5x through ONH: a stop run, graded by the feed");
+        srh::Run n1b = srh::latest(Cv, L, "ES", 180, 0.25, 4.5, -1, -1, nullptr, nullptr, &big); C(n1b.ok, "(1.4.0) with the feed the volume-burst floor no longer decides");
+        std::vector<srh::Stop> re = big; re[0].visit = 2;
+        C(srh::latest(Cv, L, "ES", 180, 0.25, 1.5, -1, -1, nullptr, nullptr, &re).ok, "(1.4.0) a 2nd visit with stops (the engine counted only those beyond the earlier reach) is a stop run");
+        std::vector<srh::Stop> far = big; far[0].px = 102.0;
+        C(!srh::latest(Cv, L, "ES", 180, 0.25, 1.5, -1, -1, nullptr, nullptr, &far).ok, "(1.4.0) stops at another price (4 ticks away) do not belong to ONH");
+        std::vector<srh::Stop> wrong = big; wrong[0].side = -1;
+        C(!srh::latest(Cv, L, "ES", 180, 0.25, 1.5, -1, -1, nullptr, nullptr, &wrong).ok, "(1.4.0) sell stops do not make a run over a high");
+        std::vector<srh::Stop> empty;
+        C(srh::latest(Cv, L, "ES", 180, 0.25, 1.5, -1, -1, nullptr, nullptr, &empty).ok, "(1.4.0) no feed = the 1.3.0 rules");
+        const std::string enc = srh::encode(5000, 1, n1); srh::Line Ln; C(srh::decode("ES", enc, 5000, Ln) && Ln.mbo == 3 && Ln.mboX > 1.49, "(1.4.0) the shared line carries the grade");
+        std::vector<srh::Row> R = srh::rows({ Ln }, 0); C(R[0].l3.compare(0, 8, "Big 1.5x") == 0, "(1.4.0) line 3 = Big 1.5x");
+        srh::Line Old; C(srh::decode("ES", "5000|1|-1|ONH|100|4.00|-1.000|2|1|1|0.00|0", 5000, Old) && Old.mbo == -1, "(1.4.0) a 12-field line from 1.3.0 still reads");
+        std::vector<srh::Stop> ps; C(srh::parseStops("S1|2|100,1,101,3,1200,300,2,800,1;50,-1,95.25,0,10,0,0,800,2", ps) && ps.size() == 2 && ps[0].grade == 3 && ps[1].visit == 2 && ps[1].px == 95.25, "(1.4.0) the feed value parses");
+        C(!srh::parseStops("junk", ps) && !srh::parseStops("S1|1|100,7,101,3,1,1,1,1,1", ps), "(1.4.0) a bad feed value is refused");
+    }
+    {   // (1.4.0, 09:44 "the SR Lon lo was already swept on the move lower") a level is run once a session
+        auto C6 = Cv; auto at6 = [&](int h, int m) -> srh::Cdl& { for (auto& c : C6) if (c.t == T(h, m)) return c; return C6[0]; };
+        for (auto& c : C6) if (c.t >= T(9, 30)) { c.o = 100.2; c.h = 100.4; c.l = 100.0; c.c = 100.2; }
+        at6(9, 45).h = 101.3; at6(9, 45).c = 100.4; at6(9, 45).buy = 900;   // pokes ONH again later and closes back
+        srh::Run a6 = srh::latest(C6, L, "ES", 180, 0.25, 1.5);
+        C(a6.ok && a6.t == T(9, 6), "(1.4.0) the 9:45 poke through ONH / LonHI (already run at 9:03-9:06) is a re-test: the run stays the 9:06 one");
+        at6(9, 45).h = 101.75;   // the 9:45 poke now goes 1 tick past the 9:06 reach (101.5): new stops can sit there
+        srh::Run b6 = srh::latest(C6, L, "ES", 180, 0.25, 1.5);
+        C(b6.ok && b6.t == T(9, 45), "(1.4.0) beyond the earlier reach: a stop run again");
+    }
     std::printf("[3] the nightly file\n");
     srh::Par P; std::string why;
     C(srh::parse({ "VERSION,1", "MARKET,ES", "MIN_X,1.25", "MAX_ADR,0.32", "ADR,52.5,2026-12-07", "ASOF,2026-12-05" }, "ES", P, why) && P.tuned && P.minX == 1.25 && P.maxAdr == 0.32 && P.adr == 52.5, "good file");

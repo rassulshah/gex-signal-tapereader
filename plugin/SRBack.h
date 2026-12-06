@@ -12,6 +12,7 @@
 #include "SRGradeParams.h"
 #include "MarketKey.h"
 #include "NearLevels.h"
+#include "BannerBoard.h"   // (1.2.0) LRA_SRS_<MKT>: this market's graded stops for Price Wave's SR box
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -24,7 +25,7 @@
 #include <sys/stat.h>
 
 namespace srb {
-static const char* const VERSION = "1.1.1";   // 1.1.1 (2026-11-30): after a restart the engine's normal is seeded from this session's journal (sr::Engine::seedNorm, SRLogic 1.2.1)   // was "1.1.0";   // 1.1.0 (2026-11-27): JFile keeps every R line (rall) for lsRevRead's stop-run context
+static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-06, Rassul 09:40 "go" on the Stop Run Study): the engine gets the market's stop chain rule (SRParams 1.1.0 stopRule, SRLogic 1.3.0) and the last 12 graded stops of this session (S lines: run candle, side, price, grade, lots, lots through, ticks past, threshold, visit) are published as LRA_SRS_<MKT> for lsSweepCobZig's SR box   // was "1.1.1";   // 1.1.1 (2026-11-30): after a restart the engine's normal is seeded from this session's journal (sr::Engine::seedNorm, SRLogic 1.2.1)   // was "1.1.0";   // 1.1.0 (2026-11-27): JFile keeps every R line (rall) for lsRevRead's stop-run context
 static const long long IDLE_MS = 5000;
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
 inline void makeDir(const std::string& p) {
@@ -112,6 +113,7 @@ struct JFile {                                                    // the journal
 
 struct Back {
     std::unique_ptr<sr::Engine> eng; std::string mkt, session, path, note, lvlNote; int spb = 0; double tick = 0;
+    size_t pubN = (size_t)-1; long long pubMs = 0; std::string pubMkt;   // (1.2.0) the last LRA_SRS_ publish
     size_t written = 0; long long writeFails = 0, events = 0, skipped = 0, sessions = 0, fills = 0, faults = 0;
     long long stamp = -1, localSec = 0, secArr0 = 0; bool haveOff = false;
     JFile jf; nl::Cache lvc; long long lvlSig = -1; size_t nLevels = 0;
@@ -140,6 +142,7 @@ struct Back {
         mkt = m; spb = spbNow; tick = tickNow; session = sess; ++sessions;
         eng.reset(new (std::nothrow) sr::Engine()); if (!eng) return;
         const srp::Mkt& M = srp::forMarket(mkt); eng->spb = spb; eng->rthOpenSec = M.rthOpen * 60LL; eng->rthCloseSec = M.rthClose * 60LL; eng->P.recBars = M.recBars; eng->P.drawRev = M.drawRev; eng->P.burstX = M.burstX;
+        { const srp::StopRule& Q = srp::stopRule(mkt); eng->P.chainN = Q.n; eng->P.chainT = Q.t; eng->P.stopThr = Q.thr; }   // (1.2.0) the stop chain rule
         { const srg::Mkt& G = srg::forMarket(mkt); eng->P.bigA = G.bigA; eng->P.bigP = G.bigP; eng->P.gShare = G.share; eng->P.gBids = G.bids; eng->P.gDeep = G.deep; eng->P.gHeavy = G.heavy; eng->P.gStrong = G.strong; }
         written = 0; lvlSig = -1; nLevels = 0; lastTick = 0;
         const std::string flex = flexDir(); makeDir(flex); makeDir(journalDir(flex));
@@ -197,7 +200,19 @@ struct Back {
     }
     void afterPump() {                                            // a quiet feed: time still passes (candles close, pending runs are decided)
         if (eng && haveOff && writer) { const long long idle = off::steadyMs() - secArr0; if (idle > IDLE_MS + 1000) eng->advance(localSec * 1000 + std::min<long long>(idle - IDLE_MS, 3600000LL)); }
-        flush(); jf.poll();
+        flush(); jf.poll(); publishStops();
+    }
+    // (1.2.0) the session's graded stops for Price Wave: "S1|<n>|e;e;..." e = runEnd,side,price,grade,lots,thru,past,thr,visit (newest 12)
+    void publishStops() {
+        if (mkt.empty() || !(tick > 0)) return;
+        const long long now = off::steadyMs(); const size_t n = jf.J.stops.size();
+        if (n == pubN && pubMkt == mkt && now - pubMs < 20000 && now >= pubMs) return;
+        pubN = n; pubMs = now; pubMkt = mkt;
+        std::string v = "S1|" + std::to_string(n) + "|"; int k = 0;
+        for (std::map<long long, sr::JStop>::const_reverse_iterator it = jf.J.stops.rbegin(); it != jf.J.stops.rend() && k < 12; ++it, ++k) {
+            const sr::JStop& t = it->second; char b[200];
+            std::snprintf(b, sizeof b, "%s%lld,%d,%.10g,%d,%lld,%lld,%lld,%lld,%d", k ? ";" : "", t.barEnd, t.side, (double)t.px * tick, t.grade, t.all, t.thru, t.past, t.thr, t.visit); v += b; }
+        bb::bbSet(std::string("LRA_SRS_") + (mkt == "6E" ? std::string("EU") : mkt), n ? v : std::string());
     }
     void stop() { if (eng && writer) flush(); if (writer) unclaim(path, this, lock); writer = false; }
     std::string status() const {

@@ -42,7 +42,7 @@
 #include <vector>
 
 namespace srh {
-static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-06 08:33 "some of these dont even run highs or lows") the push must also run the last swing low / high (3 candles each side) - matches lra.hodlod_sweep 1.4.0
+static const char* const VERSION = "1.4.0";   // 1.4.0 (2026-12-06, Rassul 09:40 "go" on the Stop Run Study, 09:44 "the SR Lon lo was already swept on the move lower", 09:45 "how can you have stops below a level that is already ran ?"): (a) once price went through a level its stops are filled: a later push through it is a stop run only if it goes BEYOND the farthest earlier reach (else a re-test); (b) when the Reversal Read / lsSR order-feed engine publishes this market's graded stops (LRA_SRS_<MKT>, SRBack 1.2.0), a push is a stop run only if STOPS went through its level (on a re-push: beyond the earlier reach) (Light / Moderate / Big from the market's own stop size) - a push with no stops is not shown; line 3 then reads "Big 1.4x" (stop lots / the market's size) instead of the volume burst. No feed = as 1.3.0.   // was "1.3.0";   // 1.3.0 (2026-12-06 08:33 "some of these dont even run highs or lows") the push must also run the last swing low / high (3 candles each side) - matches lra.hodlod_sweep 1.4.0
 // was VERSION = "1.2.0";   // 1.2.0 (2026-12-06 08:22-08:23 "are you sure you are measuring stop runs correctly ?", "ok fix") a stop run must close back across its level within 3 candles of its extreme; a level that broke (no close back) is gone for the session - matches lra.hodlod_sweep 1.3.0
 // was VERSION = "1.1.1";   // 1.1.1 (2026-12-06 07:42 "swap time and the name of the market") time on line 1 with the level, the market big on line 2
 // was VERSION = "1.1.0";   // 1.1.0 (22:16-22:24 his sketch, tile B, "build") a compact tile per market, header SR
@@ -100,7 +100,27 @@ inline std::vector<Lv> statLevels(const std::vector<std::pair<std::string, doubl
 
 // ---- candles and the run ---------------------------------------------------------------------------------------------------------
 struct Cdl { long long t = 0; double o = 0, h = 0, l = 0, c = 0; long long buy = -1, sell = -1; };   // t = END, local seconds
-struct Run { bool ok = false; int dir = 0; std::string name, key; long long t = 0; double x = -1, atrD = 0, adrD = -1, hb = -1; int lv = 0; bool isExt = false, back = false, absorbed = false; double ext = 0; };
+// (1.4.0) one graded stop of the order feed (SRBack's LRA_SRS_): side +1 = through a HIGH (buy stops), -1 = through a LOW (sell stops)
+struct Stop { long long end = 0; int side = 0, grade = 0, visit = 1; double px = 0; long long lots = 0, thru = 0, past = 0, thr = 0; };
+inline bool parseStops(const std::string& v, std::vector<Stop>& out) {
+    out.clear(); if (v.size() < 5 || v.size() > 4000 || v.compare(0, 3, "S1|") != 0) return false;
+    const size_t b = v.find('|', 3); if (b == std::string::npos) return false;
+    size_t a = b + 1;
+    while (a < v.size() && out.size() < 16) {
+        size_t e = v.find(';', a); if (e == std::string::npos) e = v.size();
+        const std::string one = v.substr(a, e - a); a = e + 1;
+        char* p = nullptr; const char* q = one.c_str(); Stop t; double f[9]; int i = 0;
+        for (; i < 9; ++i) { f[i] = std::strtod(q, &p); if (p == q || !std::isfinite(f[i])) break; q = p; if (*q == ',') ++q; else { ++i; break; } }
+        if (i != 9) continue;
+        t.end = (long long)f[0]; t.side = (int)f[1]; t.px = f[2]; t.grade = (int)f[3]; t.lots = (long long)f[4]; t.thru = (long long)f[5]; t.past = (long long)f[6]; t.thr = (long long)f[7]; t.visit = (int)f[8];
+        if ((t.side != 1 && t.side != -1) || t.grade < 0 || t.grade > 3 || !(t.px > 0) || t.end <= 0) continue;
+        out.push_back(t);
+    }
+    return !out.empty();
+}
+inline const char* gradeWord(int g) { return g >= 3 ? "Big" : g == 2 ? "Moderate" : g == 1 ? "Light" : "No stops"; }
+struct Run { int mbo = -1; double mboX = -1;   // (1.4.0) the order feed's grade of this run (-1 = no feed) and its stop lots / the market's size
+             bool ok = false; int dir = 0; std::string name, key; long long t = 0; double x = -1, atrD = 0, adrD = -1, hb = -1; int lv = 0; bool isExt = false, back = false, absorbed = false; double ext = 0; };
 
 inline double mean(const std::vector<double>& v) { double s = 0; for (double x : v) s += x; return v.empty() ? 0 : s / v.size(); }
 // the attackers on candle j x the mean of the NORM_N candles before (d +1 = a push under a low: sellers; -1 over a high: buyers)
@@ -136,7 +156,7 @@ inline double lastSwing(const std::vector<Cdl>& C, int k, int d) {
     return std::numeric_limits<double>::quiet_NaN();
 }
 inline Run latest(const std::vector<Cdl>& C, const std::vector<Lv>& L, const std::string& m, int spb, double tick, double minX, double maxAdr = -1, double adr = -1,
-                  double* rthHi = nullptr, double* rthLo = nullptr) {
+                  double* rthHi = nullptr, double* rthLo = nullptr, const std::vector<Stop>* feed = nullptr) {
     Run best; if (C.size() < 3 || !(tick > 0) || spb <= 0) return best;
     int o, c; rth(m, o, c);
     std::vector<int> R; for (int k = 0; k < (int)C.size(); ++k) { const int sm = startMin(C[(size_t)k].t, spb); if (sm >= o && sm + spb / 60 <= c) R.push_back(k); }
@@ -149,6 +169,7 @@ inline Run latest(const std::vector<Cdl>& C, const std::vector<Lv>& L, const std
         struct Pu { Run r; double px = 0; int k = 0; };
         std::map<int, Pu> push;    // extreme candle -> push (its level = the one nearest the extreme)
         std::map<int, int> nlv;
+        std::map<std::string, double> used;   // (1.4.0, Rassul 2026-12-06 09:44-09:45 "the SR Lon lo was already swept on the move lower", "how can you have stops below a level that is already ran ?") level -> the farthest price went past it: the stops up to there are filled, so a later push is a stop run only if it goes BEYOND that (else a re-test)
         std::set<std::string> broken;   // (1.2.0) levels that broke earlier this session (no close back within RECLAIM_N candles): no more pushes
         for (int k : R) {
             if (k < 1) continue;
@@ -167,6 +188,12 @@ inline Run latest(const std::vector<Cdl>& C, const std::vector<Lv>& L, const std
                 }
                 int p = k; for (int j = k; j <= end; ++j) if (d < 0 ? C[(size_t)j].h > C[(size_t)p].h : C[(size_t)j].l < C[(size_t)p].l) p = j;
                 const double ext = d < 0 ? C[(size_t)p].h : C[(size_t)p].l;
+                {   // (1.4.0) re-push: only beyond the farthest earlier reach (1+ tick); the reach grows either way
+                    auto ui = used.find(v.name); const bool again = ui != used.end();
+                    const bool beyond = !again || (d < 0 ? ext >= ui->second + tick - 1e-12 : ext <= ui->second - tick + 1e-12);
+                    if (!again) used[v.name] = ext; else if (d < 0 ? ext > ui->second : ext < ui->second) ui->second = ext;
+                    if (!beyond) continue;
+                }
                 {   // (1.2.0) closed back across within RECLAIM_N candles of the extreme? if not (and that is decided), the level broke
                     bool b3 = false; for (int q = p; q <= std::min(last, p + RECLAIM_N); ++q) if (d < 0 ? C[(size_t)q].c < px : C[(size_t)q].c > px) { b3 = true; break; }
                     if (!b3 && p + RECLAIM_N <= last) broken.insert(v.name);
@@ -194,7 +221,16 @@ inline Run latest(const std::vector<Cdl>& C, const std::vector<Lv>& L, const std
             const bool deepOk = !(maxAdr > 0 && adr > 0) || r.adrD <= maxAdr;
             const double sw = lastSwing(C, kv.second.k, d > 0 ? 1 : -1);   // (1.3.0) the stops sit beyond the last swing low / high: the push must run it
             const bool ran = std::isfinite(sw) && (d < 0 ? r.ext >= sw + tick - 1e-12 : r.ext <= sw - tick + 1e-12);
-            if (ran && r.back && r.x >= minX && deepOk && (!best.ok || r.t > best.t)) best = r;   // (1.2.0) a stop run = it closed back across (else a breakdown / breakout)
+            bool stopsOk = true;
+            if (feed && !feed->empty()) {   // (1.4.0) the order feed decides: stops went through THIS level (a re-push: beyond the earlier reach - the engine's floor), around the push
+                const int side = d < 0 ? 1 : -1; int g = 0; double gx = -1; const Pu& u = kv.second;
+                const long long t0 = C[(size_t)u.k].t - 2LL * spb, t1 = r.t + spb;
+                for (const Stop& s : *feed) if (s.side == side && s.end >= t0 && s.end <= t1 && std::fabs(s.px - px) <= 2 * tick + 1e-9 && s.grade >= g) {
+                    g = s.grade; gx = s.thr > 0 ? (double)s.lots / (double)s.thr : -1; }
+                r.mbo = g; r.mboX = gx; stopsOk = g >= 1;
+            }
+            const bool burstOk = (feed && !feed->empty()) ? true : r.x >= minX;   // (1.4.0) with the feed the stops replace the volume burst
+            if (ran && r.back && burstOk && stopsOk && deepOk && (!best.ok || r.t > best.t)) best = r;   // (1.2.0) a stop run = it closed back across (else a breakdown / breakout)
         }
     }
     return best;
@@ -224,24 +260,26 @@ inline bool parse(const std::vector<std::string>& lines, const std::string& mark
 }
 
 // ---- the shared line: "<ms>|<sess>|<dir>|<name>|<t>|<x>|<adrD>|<lv>|<back>|<isExt>|<hb>|<abs>" (dir 0 = no run yet; adrD / hb -1 = unknown)
-struct Line { std::string mkt; long long ms = -1, sess = 0, t = 0; int dir = 0, lv = 0; std::string name; double x = -1, adrD = -1, hb = -1; bool back = false, isExt = false, absorbed = false; };
+struct Line { int mbo = -1; double mboX = -1;   // (1.4.0)
+              std::string mkt; long long ms = -1, sess = 0, t = 0; int dir = 0, lv = 0; std::string name; double x = -1, adrD = -1, hb = -1; bool back = false, isExt = false, absorbed = false; };
 inline std::string clean(const std::string& s) { std::string o; for (char c : s) { if (o.size() >= 12) break; if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '%' || c == '?') o += c; } return o; }
 inline std::string encode(long long ms, long long sess, const Run& r) {
     char b[200];
-    if (!r.ok) { std::snprintf(b, sizeof b, "%lld|%lld|0||0|-1|-1|0|0|0|-1|0", ms, sess); return b; }
-    std::snprintf(b, sizeof b, "%lld|%lld|%d|%s|%lld|%.2f|%.3f|%d|%d|%d|%.2f|%d", ms, sess, r.dir, clean(r.name).c_str(), r.t, r.x, r.adrD, r.lv, r.back ? 1 : 0,
-                  r.isExt ? 1 : 0, r.hb, r.absorbed ? 1 : 0);
+    if (!r.ok) { std::snprintf(b, sizeof b, "%lld|%lld|0||0|-1|-1|0|0|0|-1|0|-1|-1", ms, sess); return b; }
+    std::snprintf(b, sizeof b, "%lld|%lld|%d|%s|%lld|%.2f|%.3f|%d|%d|%d|%.2f|%d|%d|%.2f", ms, sess, r.dir, clean(r.name).c_str(), r.t, r.x, r.adrD, r.lv, r.back ? 1 : 0,
+                  r.isExt ? 1 : 0, r.hb, r.absorbed ? 1 : 0, r.mbo, r.mboX);
     return b;
 }
 inline bool toLL(const std::string& s, long long& v) { if (s.empty() || s.size() > 20) return false; char* e = nullptr; v = std::strtoll(s.c_str(), &e, 10); return e && *e == 0; }
 inline bool decode(const std::string& mkt, const std::string& v, long long nowMs, Line& L) {
     if (v.size() > 300) return false;
-    const std::vector<std::string> f = split(v, '|'); if (f.size() != 12) return false;
+    const std::vector<std::string> f = split(v, '|'); if (f.size() != 12 && f.size() != 14) return false;   // (1.4.0) 14 = with the order feed's grade
     Line N; N.mkt = mkt; long long d = 0, lv = 0, ie = 0, bk = 0, ab = 0;     // built aside: a refused value leaves L as it was
     if (!toLL(f[0], N.ms) || !toLL(f[1], N.sess) || !toLL(f[2], d) || !toLL(f[4], N.t) || !toLL(f[7], lv) || !toLL(f[8], bk) || !toLL(f[9], ie) || !toLL(f[11], ab)) return false;
     if (d < -1 || d > 1 || lv < 0 || lv > 50 || (ie != 0 && ie != 1) || (bk != 0 && bk != 1) || (ab != 0 && ab != 1)) return false;
     if (!num(f[5], N.x) || !num(f[6], N.adrD) || !num(f[10], N.hb)) return false;
     if (nowMs >= N.ms && nowMs - N.ms > FRESH_MS) return false;
+    if (f.size() == 14) { long long g = -1; double gx = -1; if (!toLL(f[12], g) || g < -1 || g > 3 || !num(f[13], gx)) return false; N.mbo = (int)g; N.mboX = gx; }
     N.dir = (int)d; N.lv = (int)lv; N.isExt = ie == 1; N.back = bk == 1; N.absorbed = ab == 1; N.name = f[3];
     L = N; return true;
 }
@@ -283,7 +321,11 @@ inline std::vector<Row> rows(const std::vector<Line>& lines, long long clock) {
         if (f->dir == 0) { r.l1 = "no SR yet"; out.push_back(r); continue; }
         r.none = false; r.dir = f->dir;
         r.l1 = f->name; r.l2 = clock12(f->t);
-        char b[64]; std::snprintf(b, sizeof b, "SR %.1fx \xB7 ", std::min(99.9, f->x)); r.l3 = b;
+        char b[64];
+        if (f->mbo >= 1 && f->mboX >= 0) std::snprintf(b, sizeof b, "%s %.1fx \xB7 ", gradeWord(f->mbo), std::min(99.9, f->mboX));   // (1.4.0) the stops from the order feed
+        else if (f->mbo >= 1) std::snprintf(b, sizeof b, "%s \xB7 ", gradeWord(f->mbo));
+        else std::snprintf(b, sizeof b, "SR %.1fx \xB7 ", std::min(99.9, f->x));
+        r.l3 = b;
         if (f->hb >= HB_MIN) { char h[32]; std::snprintf(h, sizeof h, "HB %.1fx", std::min(99.9, f->hb)); r.l3 += h; }
         else r.l3 += f->hb < 0 ? "HB ?" : "No HB";
         out.push_back(r);

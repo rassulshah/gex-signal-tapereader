@@ -43,11 +43,12 @@
 #include <unordered_map>
 #include <vector>
 namespace sr {
-static const char* const VERSION = "1.2.1";   // 1.2.1 (2026-11-30, Rassul 09:28 CT - the 9:15 ES run after a restart printed 25x - 38x and the runs after it read too small): the normal survives a restart - seedNorm() hands the engine the strongest-second counts of the last candles of this session's journal; they fill the normal's window until the engine has closed normBars candles of its own (only when the journal's last candle is at most 4 hours before the first candle after the restart). No seed = exactly as before.   // was "1.2.0";   // 1.2.0 (2026-11-29, Rassul 18:00 CT on the GC 5:24 PM run through PFH "so fix it you are suppose to have a line about stoprun also in the indicator.. fix it all"): a crossing OUTSIDE regular hours is decided and journalled like any other (it was only tracked, never decided, so an overnight run left no R line); overnight visits are counted on their own (visitsOn) and the level states are re-read at the RTH open from the last overnight price, so regular-hours runs are decided exactly as in 1.1.3; the "too early in RTH" rule applies to RTH runs only   // 1.1.3 (2026-11-13): host only - the grade text ("3/4?") is not drawn (no rule change)   // 1.1.2 (2026-11-12): host only - no grey lines across the pane (no rule change); 1.1.1 (2026-11-12, independent review): a pending run keeps its own copy of the level; the fill window is a deque; no gold without a normal; capped order maps; a drawn grade never changes
+static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-06, Rassul 09:06 CT "you must be able to identify the stops correctly for the levels as well as local stop runs", 09:40 "go" on the Stop Run Study claude.ai/artifact/LXEQSqrXCjS3hv12aeNaBY): the STOPS of every run through a level, from the order feed the way ATAS / Bookmap read triggered stops - a STOP CHAIN = aggressive orders on one side each within chainGapMs (1 ms) of the one before, chainN+ orders that moved price chainT+ ticks (ES / NQ / CL / GC 3 orders / 2 ticks; HG / NG / 6E 1 order / 2 ticks: there stops fire as one sweeping order); a run's stops = the chains of its candle and the next that went THROUGH the level, starting no more than tolAtr (0.5) x ATR(14) past it (stops sit a little past a level); graded vs the market's own size (stopThr = the 90th percentile of its 2-candle stop volume, study Sep 10 - Nov 23): Big >= 1.0x, Moderate >= 0.5x, Light = any, None = no chain through the level (a push with no stops is no stop run). Journal line S|id|run candle|level|px|side|lots|lots through|chains through|ticks past (first stop)|grade|threshold|visit|floor (09:44 "the SR Lon lo was already swept on the move lower": once price went through a level its stops are filled: a later push (visit 2+) counts only the stops BEYOND the farthest point the earlier pushes reached - floor, in ticks past the level; ES Dec 4: 8:30 went 6 ticks through PDL with no stops, 8:48's stops began 6 ticks past PDL). The R / V / G rules are unchanged.   // was "1.2.1";   // 1.2.1 (2026-11-30, Rassul 09:28 CT - the 9:15 ES run after a restart printed 25x - 38x and the runs after it read too small): the normal survives a restart - seedNorm() hands the engine the strongest-second counts of the last candles of this session's journal; they fill the normal's window until the engine has closed normBars candles of its own (only when the journal's last candle is at most 4 hours before the first candle after the restart). No seed = exactly as before.   // was "1.2.0";   // 1.2.0 (2026-11-29, Rassul 18:00 CT on the GC 5:24 PM run through PFH "so fix it you are suppose to have a line about stoprun also in the indicator.. fix it all"): a crossing OUTSIDE regular hours is decided and journalled like any other (it was only tracked, never decided, so an overnight run left no R line); overnight visits are counted on their own (visitsOn) and the level states are re-read at the RTH open from the last overnight price, so regular-hours runs are decided exactly as in 1.1.3; the "too early in RTH" rule applies to RTH runs only   // 1.1.3 (2026-11-13): host only - the grade text ("3/4?") is not drawn (no rule change)   // 1.1.2 (2026-11-12): host only - no grey lines across the pane (no rule change); 1.1.1 (2026-11-12, independent review): a pending run keeps its own copy of the level; the fill window is a deque; no gold without a normal; capped order maps; a drawn grade never changes
 struct Params {
     double burstX = 2.0, sideX = 2.0, concShare = 0.5, penAtr = 1.6, zoneAtr = 0.25, atrTicks = 0;   // atrTicks 0 = the mean range of the session's closed RTH candles so far
     double bigA = 0, bigP = 0, gShare = 0.03, gDeep = 1.0, gHeavy = 1.0;   // (1.1.0) the grade; bigA / bigP 0 = that sign is off
     int gBids = 3, gMaxBars = 40, gStrong = 3;
+    int chainN = 3, chainT = 2, chainGapMs = 1; long long stopThr = 0; double tolAtr = 0.5;   // (1.3.0) the stop chain rule and the market's stop size (0 = no grade size: any chain through = Light)
     int smallMax = 5, concMs = 300, preMs = 200, postMs = 1000, reachTicks = 2, recBars = 6, hiLoBars = 5, normBars = 10, maxVisits = 4, drawRev = 0, zoneMin = 4, skipOpenBars = 3;   // skipOpenBars: runs in the first candles of RTH get no arrow (the study never scored them)
 };
 struct Level { std::string name; long long px = 0; int side = 0; long long fromSec = 0; };   // side +1 = a high (swept upward), -1 = a low
@@ -65,7 +66,7 @@ public:
         std::vector<LS> old; old.swap(lv_);
         for (size_t i = 0; i < L.size(); ++i) { LS s; s.L = L[i]; lv_.push_back(s); }
         merge();
-        for (size_t i = 0; i < lv_.size(); ++i) for (size_t k = 0; k < old.size(); ++k) if (old[k].L.name == lv_[i].L.name && old[k].L.px == lv_[i].L.px) { lv_[i].st = old[k].st; lv_[i].visits = old[k].visits; lv_[i].visitsOn = old[k].visitsOn; if (lv_[i].L.side == 0) lv_[i].L.side = old[k].L.side; break; }
+        for (size_t i = 0; i < lv_.size(); ++i) for (size_t k = 0; k < old.size(); ++k) if (old[k].L.name == lv_[i].L.name && old[k].L.px == lv_[i].L.px) { lv_[i].st = old[k].st; lv_[i].visits = old[k].visits; lv_[i].visitsOn = old[k].visitsOn; lv_[i].deep = old[k].deep; if (lv_[i].L.side == 0) lv_[i].L.side = old[k].L.side; break; }
     }
     size_t levelCount() const { return lv_.size(); }
     void setNextId(int n) { if (n > nextId_) nextId_ = n; }
@@ -76,6 +77,7 @@ public:
     // (1.1.0) rest = the RESTING order that was filled (0 = not known: the big-bids sign cannot count it)
     void onFill(long long tMs, long long px, long long sz, int ag, unsigned long long id, unsigned long long rest = 0) {
         advance(tMs); if (sz <= 0 || ag == 0) return;
+        chainFill(tMs, px, sz, ag, id);   // (1.3.0) the stop chains
         Bar& b = cur(tMs, px); if (px > b.h) b.h = px; if (px < b.l) b.l = px; b.c = px; last_ = px; haveLast_ = true; b.vol += sz;
         const long long sec = tMs / 1000; if (sec != sec_) closeSecond(sec);
         std::unordered_map<unsigned long long, long long>& m = ord_[ag > 0 ? 0 : 1]; m[id] += sz; vol_[ag > 0 ? 0 : 1] += sz;
@@ -91,6 +93,7 @@ public:
     double atr14() const { return nTr_ > 0 ? watr_ : 0; }                                   // Wilder ATR(14) of the closed candles (ticks)
     double medVol() const { const size_t n = cvol_.size(); if (n < 10) return 0; std::vector<long long> v(cvol_.end() - (long)std::min<size_t>(20, n), cvol_.end()); std::sort(v.begin(), v.end()); const size_t k = v.size(); return k % 2 ? (double)v[k / 2] : 0.5 * (double)(v[k / 2 - 1] + v[k / 2]); }
     size_t openGrades() const { return exc_.size(); }
+    size_t openStops() const { return stp_.size(); }   // (1.3.0)
     static const size_t EXC_CAP = 20000;                                                    // (1.1.1) orders remembered per open run and side
     // a resting-order change near price: side 0 bid / 1 ask, add (true) or pull (false), sz lots, px ticks
     void onBook(long long tMs, int side, bool add, long long px, long long sz) {
@@ -102,17 +105,44 @@ public:
     void advance(long long tMs) {
         if (tMs <= now_) return;
         now_ = tMs;
+        if (ch_.on && tMs - ch_.tl > P.chainGapMs) endChain();   // (1.3.0) time passed: the chain is over
         for (size_t i = 0; i < pend_.size();) { if (tMs > pend_[i].t0 + P.postMs) { decide(pend_[i]); pend_.erase(pend_.begin() + i); } else ++i; }
+        for (size_t i = 0; i < stp_.size();) { if (tMs / 1000 >= stp_[i].barEnd + spb) { emitStop(stp_[i]); stp_.erase(stp_.begin() + i); } else ++i; }   // (1.3.0) the run candle and the next are over
         if (!bars.empty() && tMs / 1000 >= bars.back().end) closeBars(tMs / 1000);
     }
     double atr() const { if (P.atrTicks > 0) return P.atrTicks; return nRth_ > 0 ? sumRng_ / nRth_ : 0; }
     long long zone() const { const long long z = (long long)std::llround(P.zoneAtr * atr()); return z < P.zoneMin ? P.zoneMin : z; }
 private:
     struct F { long long t, px, sz; int ag; unsigned long long id; };
-    struct LS { Level L; int st = -1; int visits = 0; int visitsOn = 0; };   // (1.2.0) visitsOn = visits outside regular hours            // st -1 unknown, 0 inside, 1 outside (beyond)
+    struct LS { Level L; int st = -1; int visits = 0; int visitsOn = 0; long long deep = 0; };   // (1.3.0) deep = the farthest price went past the level this session (ticks)   // (1.2.0) visitsOn = visits outside regular hours            // st -1 unknown, 0 inside, 1 outside (beyond)
     struct Pend { long long t0; size_t lv; int visit; long long barEnd; int exc; std::string name; long long px; int side; };   // (1.1.1) its own copy of the level: setLevels may rebuild lv_ while it waits
     struct Exc { int key = 0, id = 0, side = 0, bars = 0; std::string lvl; long long px = 0, barEnd = 0, sell = 0, buy = 0, reach = 0; double atr0 = 0, mv0 = 0;
                  std::unordered_map<unsigned long long, long long> pas, agg; };      // one run through a level, until a candle closes back
+    struct Chain { bool on = false; int side = 0, n = 0; long long t0 = 0, tl = 0, p0 = 0, p1 = 0, lots = 0; unsigned long long lastId = 0; };   // (1.3.0)
+    struct Stp { long long floor = 0;   // (1.3.0) ticks past the level that earlier pushes already reached: only stops beyond it are new
+                 int key = 0, id = 0, side = 0, nThru = 0, visit = 1; std::string lvl; long long px = 0, barEnd = 0, all = 0, thru = 0, past = 0; bool havePast = false; };   // (1.3.0) one run's stops
+    Chain ch_; std::vector<Stp> stp_;
+    void chainFill(long long tMs, long long px, long long sz, int ag, unsigned long long id) {
+        if (ch_.on && (ag != ch_.side || tMs - ch_.tl > P.chainGapMs)) endChain();
+        if (!ch_.on) { ch_ = Chain(); ch_.on = true; ch_.side = ag; ch_.t0 = tMs; ch_.p0 = px; }
+        if (id != ch_.lastId || ch_.n == 0) { ++ch_.n; ch_.lastId = id; }
+        ch_.lots += sz; ch_.p1 = px; ch_.tl = tMs;
+    }
+    void endChain() {
+        const Chain c = ch_; ch_ = Chain();
+        if (!c.on || c.n < P.chainN || std::llabs(c.p1 - c.p0) < P.chainT) return;
+        const double a = atr14(); long long tol = a > 0 ? (long long)std::llround(P.tolAtr * a) : 20; if (tol < 1) tol = 1;
+        for (size_t i = 0; i < stp_.size(); ++i) { Stp& s = stp_[i]; if (c.side != s.side || c.tl / 1000 >= s.barEnd + spb) continue;
+            s.all += c.lots;
+            const long long beyond = (c.p1 - s.px) * s.side, start = (c.p0 - s.px) * s.side;   // ticks past the level: where the chain ended / began
+            // (09:45 "how can you have stops below a level that is already ran ?") a re-push finds only the stops beyond where the earlier push reached
+            if (beyond >= 1 + s.floor && start <= tol + s.floor) { s.thru += c.lots; ++s.nThru; if (!s.havePast || start < s.past) { s.past = start; s.havePast = true; } } }
+    }
+    void emitStop(const Stp& s) {
+        const int g = s.nThru == 0 ? 0 : P.stopThr <= 0 ? 1 : (double)s.all >= (double)P.stopThr ? 3 : (double)s.all >= 0.5 * (double)P.stopThr ? 2 : 1;
+        char z[300]; std::snprintf(z, sizeof z, "S|%d|%lld|%s|%lld|%d|%lld|%lld|%d|%lld|%d|%lld|%d|%lld", s.id, s.barEnd, s.lvl.c_str(), s.px, s.side, s.all, s.thru, s.nThru, s.havePast ? s.past : 0LL, g, P.stopThr, s.visit, s.floor);
+        journal.push_back(z);
+    }
     std::vector<Exc> exc_; int excKey_ = 1; double watr_ = 0; int nTr_ = 0; long long prevC_ = 0; std::vector<long long> cvol_;
     std::vector<LS> lv_; std::deque<F> win_; std::vector<Pend> pend_;
     std::unordered_map<unsigned long long, long long> ord_[2]; long long vol_[2] = { 0, 0 }; long long sec_ = -1, now_ = 0, last_ = 0; bool haveLast_ = false;
@@ -177,12 +207,13 @@ private:
         if (rth && !lastRth_ && haveOnPx_) for (size_t i = 0; i < lv_.size(); ++i) if (lv_[i].L.side != 0) lv_[i].st = (onPx_ - lv_[i].L.px) * lv_[i].L.side >= 1 ? 1 : 0;   // (1.2.0) RTH starts from the last overnight price, as in 1.1.3
         lastRth_ = rth; if (!rth) { onPx_ = px; haveOnPx_ = true; }
         const long long z = zone();
-        for (size_t i = 0; i < lv_.size(); ++i) { LS& s = lv_[i]; if (sec < s.L.fromSec) continue; if (s.L.side == 0) { if (s.L.px == px) continue; s.L.side = s.L.px > px ? 1 : -1; s.st = 0; continue; } const long long rel = (px - s.L.px) * s.L.side;
+        for (size_t i = 0; i < lv_.size(); ++i) { LS& s = lv_[i]; if (sec < s.L.fromSec) continue; if (s.L.side == 0) { if (s.L.px == px) continue; s.L.side = s.L.px > px ? 1 : -1; s.st = 0; continue; } const long long rel = (px - s.L.px) * s.L.side; const long long prevDeep = s.deep; if (s.st >= 0 && rel > s.deep) s.deep = rel;   // (1.3.0)
             if (s.st < 0) { s.st = rel >= 1 ? 1 : 0; continue; }
             if (s.st == 1) { if (rel <= -z) s.st = 0; continue; }
             int& vis = rth ? s.visits : s.visitsOn;   // (1.2.0) overnight visits do not use up the regular-hours visits
             if (rel >= 1 && vis < P.maxVisits) { s.st = 1; ++vis;
                 Exc e; e.key = excKey_++; e.side = s.L.side; e.px = s.L.px; e.lvl = s.L.name; e.barEnd = bars.back().end; e.atr0 = atr14(); e.mv0 = medVol(); exc_.push_back(e);
+                { Stp t; t.floor = prevDeep; t.key = e.key; t.visit = vis + (rth ? s.visitsOn : s.visits); t.side = e.side; t.px = e.px; t.lvl = e.lvl; t.barEnd = e.barEnd; if (stp_.size() < 64) stp_.push_back(t); }   // (1.3.0)
                 pend_.push_back(Pend{ tMs, i, vis, bars.back().end, e.key, s.L.name, s.L.px, s.L.side }); }
         }
     }
@@ -201,6 +232,7 @@ private:
         char z[320]; std::snprintf(z, sizeof z, "R|%d|%lld|%lld|%s|%lld|%d|%d|%.2f|%.2f|%lld|%lld|%lld|%d|%d", r.id, r.tMs, r.barEnd, r.lvl.c_str(), r.px, r.side, r.visit, r.x, r.conc, r.vol, r.ovol, r.reach, r.nSmall, (int)r.gold); journal.push_back(z);
         if (r.gold) runs.push_back(r);
         for (size_t i = 0; i < exc_.size(); ++i) if (exc_[i].key == p.exc) { exc_[i].id = r.id; break; }
+        for (size_t i = 0; i < stp_.size(); ++i) if (stp_[i].key == p.exc) { stp_[i].id = r.id; break; }   // (1.3.0)
     }
     // (1.1.0) the grade of one run, on the first closed candle (from the run's candle on) that closes back at / inside the level
     bool grade(Exc& e, const Bar& b) {
@@ -237,9 +269,11 @@ private:
 struct JBar { double xU = 0, xD = 0; bool hiN = false, loN = false; int nU = 0, nD = 0; };   // (1.2.1) nU / nD = the candle's strongest-second counts (the restart seed)
 struct JRun { int id = 0, side = 0; double x = 0; long long barEnd = 0; std::string lvl; };
 struct JRev { int side = 0; bool pull = false; long long barEnd = 0; };
+struct JStop { int id = 0, side = 0, grade = 0, nThru = 0, visit = 1; long long barEnd = 0, px = 0, all = 0, thru = 0, past = 0, thr = 0; std::string lvl; };   // (1.3.0) one S line
 struct JGrade { int id = 0, side = 0, score = 0; long long barEnd = 0, backEnd = 0; };   // (1.1.0) barEnd = the run candle
 struct Journal {
     std::map<long long, JBar> bars; std::map<long long, JRun> gold; std::map<long long, JRev> rev; std::map<int, JRun> byId; long long lines = 0, bad = 0; int maxId = 0;   // maxId (1.1.1) = the highest run id on ANY R / G line
+    std::map<long long, JStop> stops;   // (1.3.0) key = run candle END * 2 + (a high ? 1 : 0): the strongest S of that candle and side
     std::map<long long, JGrade> grade;   // (1.1.0) key = run candle END * 2 + (a high ? 1 : 0); the grade of that candle and side (closed back only; the first strong one stays)
     static long long gkey(long long barEnd, int side) { return barEnd * 2 + (side > 0 ? 1 : 0); }
     const JGrade* gradeAt(long long barEnd, int side) const { std::map<long long, JGrade>::const_iterator it = grade.find(gkey(barEnd, side)); return it == grade.end() ? nullptr : &it->second; }
@@ -252,6 +286,10 @@ struct Journal {
             byId[r.id] = r; std::map<long long, JRun>::iterator it = gold.find(r.barEnd); if (it == gold.end() || r.x > it->second.x) gold[r.barEnd] = r; }
         else if (c[0] == "V" && c.size() >= 9) { JRev v; v.barEnd = std::atoll(c[2].c_str()); v.side = std::atoi(c[5].c_str()); v.pull = c[8] == "1"; rev[v.barEnd] = v; }
         else if (c[0] == "X") { }
+        else if (c[0] == "S" && c.size() >= 12) { JStop t; t.id = std::atoi(c[1].c_str()); t.barEnd = std::atoll(c[2].c_str()); t.lvl = c[3]; t.px = std::atoll(c[4].c_str()); t.side = std::atoi(c[5].c_str());
+            t.all = std::atoll(c[6].c_str()); t.thru = std::atoll(c[7].c_str()); t.nThru = std::atoi(c[8].c_str()); t.past = std::atoll(c[9].c_str()); t.grade = std::atoi(c[10].c_str()); t.thr = std::atoll(c[11].c_str()); if (c.size() >= 13) t.visit = std::atoi(c[12].c_str());
+            if (t.side == 0 || t.grade < 0 || t.grade > 3) { ++bad; return; } const long long k = gkey(t.barEnd, t.side); std::map<long long, JStop>::iterator it = stops.find(k);
+            if (it == stops.end() || t.grade > it->second.grade || (t.grade == it->second.grade && t.thru > it->second.thru)) { stops[k] = t; } while (stops.size() > 400) stops.erase(stops.begin()); }   // (1.3.0)
         else if (c[0] == "G" && c.size() >= 20) { maxId = std::max(maxId, std::atoi(c[1].c_str())); if (c[19] != "1") return; JGrade g; g.id = std::atoi(c[1].c_str()); g.backEnd = std::atoll(c[2].c_str()); g.barEnd = std::atoll(c[3].c_str()); g.side = std::atoi(c[6].c_str()); g.score = std::atoi(c[7].c_str());
             if (g.side == 0 || g.score < 0 || g.score > 4) { ++bad; return; } const long long k = gkey(g.barEnd, g.side); std::map<long long, JGrade>::iterator it = grade.find(k); if (it == grade.end() || (it->second.score < 3 && g.score > it->second.score)) grade[k] = g; }   // (1.1.1) a strong grade (3+, the drawn one) once given never changes; a weaker one may be replaced by a deeper level's
         else ++bad;

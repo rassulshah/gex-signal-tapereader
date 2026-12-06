@@ -412,7 +412,8 @@ void SWC_CLASS::srhPublish(SWState& S, long long ms) {
     if (open > 0 && !S.srhKeys.empty()) {
         const std::vector<srh::Lv> L = srh::statLevels(S.srhKeys, open);
         const double adr = S.srhPar.adr > 0 && S.srhPar.adrSess == srh::dateOf(sess) ? S.srhPar.adr : -1.0;
-        r = srh::latest(C, L, S.E.mkt, S.spb, S.tick, S.srhPar.minX, S.srhPar.maxAdr, adr);
+        std::vector<srh::Stop> feed; { std::string fv; if (bb::bbGet(std::string("LRA_SRS_") + S.E.mkt, fv)) srh::parseStops(fv, feed); }   // (1.55.0) the order feed's graded stops (Reversal Read / lsSR)
+        r = srh::latest(C, L, S.E.mkt, S.spb, S.tick, S.srhPar.minX, S.srhPar.maxAdr, adr, nullptr, nullptr, &feed);
     }
     S.srhRun = r;
     bb::bbSet(std::string("LRA_SRH_") + S.E.mkt, srh::encode(ms, sess, r));
@@ -707,11 +708,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.54.7");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.55.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.54.7");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.55.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
