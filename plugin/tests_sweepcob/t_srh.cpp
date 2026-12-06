@@ -60,7 +60,7 @@ int main() {
     C(in, "every item inside the box");
     int big = 0; for (auto& i : Lo.items) if (i.k == 5) ++big; C(big == 7, "the market name alone, big, in each row");
     C(srh::layout(R, 10, 100, 100, 15, tw).w == 0, "not enough height = no box");
-    C(srh::layout(R, 10, 100, 380, 15, tw).w > 0, "(1.0.4) 7 compact rows fit 380 px");
+    C(srh::layout(R, 10, 100, 400, 15, tw).w > 0, "(1.0.5) 7 rows fit 400 px");
     { int far = 0; for (auto& i : Lo.items) if (i.k == 1 || i.k == 2) far = std::max(far, i.x0 + tw(i.s, i.k));
       C(Lo.l + Lo.w - far <= 8, "(1.0.3) no spare room on the right: the longest line ends within 8 px of the edge"); }
     { bool edge = true; int rowsN = 0; for (auto& i : Lo.items) if (i.k == 0) { ++rowsN; if (i.x0 != Lo.l + 1 || i.x1 != Lo.l + Lo.w - 1) edge = false; }

@@ -41,7 +41,8 @@
 #include <vector>
 
 namespace srh {
-static const char* const VERSION = "1.0.4";   // 1.0.4 (16:29 his chart: no box) a row = the market's fresh line whatever the clock's session (weekends show the last session); compact rows (3 lines + 3 px, 2 px apart) so 7 markets fit a normal price pane; rowsWith() drops markets with no line when it is short of room
+static const char* const VERSION = "1.0.5";   // 1.0.5 (21:59 his chart: the 3rd line touched the next row) rows 3 px taller
+// was VERSION = "1.0.4";   // 1.0.4 (16:29 his chart: no box) a row = the market's fresh line whatever the clock's session (weekends show the last session); compact rows (3 lines + 3 px, 2 px apart) so 7 markets fit a normal price pane; rowsWith() drops markets with no line when it is short of room
 // was "1.0.3";   // 1.0.3 (16:13 "dont put too much space to the right that is not needed"): the box is as wide as its longest line + 6 px
 // was "1.0.2";   // 1.0.2 (2026-12-05 16:12 CT Rassul "i also want it to be simple i dont need the atr or the lv. the second line should simply be the magnitude of the stop run and the third should be the magnitude of the hitback"): line 2 "Big stop run 4.0x", line 3 "Strong hit back 2.1x" / "No hit back"
 // was "1.0.1";   // 1.0.1 (2026-12-05 16:10 CT Rassul "make sure there is no blackspace on the left of the stop run box"): the rows fill the box edge to edge (1 px inside the frame) and the market name sits on the row's own colour - no dark block, no gap
@@ -264,7 +265,7 @@ inline std::vector<Row> rows(const std::vector<Line>& lines, long long clock) {
 // the box at (x0, y0): header "STOP RUN", one row per market, rowH tall, the market name alone in the left block
 inline Layout layout(const std::vector<Row>& R, int x0, int y0, int maxH, int lineH, const TextW& tw) {
     Layout Lo; if (R.empty() || lineH < 8) return Lo;
-    const int pad = 4, ip = 1, aw = std::max(6, lineH / 2 + 1), nameW = std::max(tw("NQ", 5), tw("6E", 5)) + 10, rowH = 3 * lineH + 3, gap = 2;
+    const int pad = 4, ip = 1, aw = std::max(6, lineH / 2 + 1), nameW = std::max(tw("NQ", 5), tw("6E", 5)) + 10, rowH = 3 * lineH + 6, gap = 2;   // (1.0.5, his chart 21:59: the 3rd line touched the next row) +3 px
     int textW = tw("STOP RUN", 1);
     for (const Row& r : R) { textW = std::max(textW, tw(r.l1, 1) + (r.none ? 0 : aw + 4)); textW = std::max(textW, tw(r.l2, 2)); textW = std::max(textW, tw(r.l3, 2)); }
     const int w = ip + nameW + 4 + textW + 6 + ip;
@@ -282,8 +283,8 @@ inline Layout layout(const std::vector<Row>& R, int x0, int y0, int maxH, int li
         int tx = x0 + ip + nameW + 4;
         if (!r.none) { Lo.items.push_back(Item{ 4, tx, y + 3, tx + aw, y + lineH - 2, fg, "", r.dir > 0 ? 1 : -1 }); tx += aw + 4; }
         Lo.items.push_back(Item{ 1, tx, y + 1, x0 + w - ip, y + 1 + lineH, fg, r.l1, 0 });
-        if (!r.l2.empty()) Lo.items.push_back(Item{ 2, x0 + ip + nameW + 4, y + 1 + lineH, x0 + w - ip, y + 1 + 2 * lineH, fg, r.l2, 0 });
-        if (!r.l3.empty()) Lo.items.push_back(Item{ 2, x0 + ip + nameW + 4, y + 2 + 2 * lineH, x0 + w - ip, y + 2 + 3 * lineH, fg, r.l3, 0 });
+        if (!r.l2.empty()) Lo.items.push_back(Item{ 2, x0 + ip + nameW + 4, y + 2 + lineH, x0 + w - ip, y + 2 + 2 * lineH, fg, r.l2, 0 });
+        if (!r.l3.empty()) Lo.items.push_back(Item{ 2, x0 + ip + nameW + 4, y + 3 + 2 * lineH, x0 + w - ip, y + 3 + 3 * lineH, fg, r.l3, 0 });
         y += rowH + gap;
     }
     return Lo;

@@ -150,7 +150,9 @@ bool SWC_CLASS::identify(SWState& S) {
     if (!S.keyed || mkt != S.mkt || sym != S.sym || spb != S.spb || tk != S.tickKey) {
         S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true;
         S.known = S.E.setMarket(mkt, tick, spb); S.raw.clear(); S.off = 0; S.haveForm = false; S.lastStatus.clear(); S.vOk = false; S.recW = 0; S.recLoaded = false;
-        S.fp.clear(); S.ofAt.clear(); S.ofN = 0; S.ofMs = -100000; S.book = pof::Book(); S.bookSize = -1; S.bookMs = -100000;   // (1.48.0 review) another market / bar size: no letters carried over (bar times overlap)
+        S.fp.clear(); S.ofAt.clear(); S.ofN = 0; S.ofMs = -100000; S.book = pof::Book(); S.bookSize = -1; S.bookMs = -100000;
+        S.srhBS.clear(); S.srhKeys.clear(); S.srhKeyMs = -100000; S.srhPar = srh::Par(); S.srhParMs = -100000; S.srhRun = srh::Run();   // (1.54.1 review) another market / contract / bar size: no candle volumes, levels or stop run carried over (the volume cache is keyed by bar time, which overlaps)
+        // (1.48.0 review) another market / bar size: no letters carried over (bar times overlap)
     }
     return true;
 }
@@ -481,7 +483,7 @@ void SWC_CLASS::cobBoxDraw(SWState& S, const RCT& pane, int lastX) {
             for (const std::vector<srh::Row>* rr : { &all, &some }) { if (Lo.w > 0 || rr->empty()) break;
                 const srh::Layout probe = srh::layout(*rr, pane.left, pane.top, 100000, lh, tw2);
                 const int yA = (probe.w > 0 && pane.left + probe.w <= calR - 2) ? calB + 4 : rsBottom + 4;
-                for (int y0 : { yA, rsBottom + 4 }) { Lo = srh::layout(*rr, pane.left, y0, pane.bottom - y0 - 2, lh, tw2); if (Lo.w > 0) break; } } }
+                for (int y0 : { yA, rsBottom + 4 }) { Lo = srh::layout(*rr, pane.left, y0, pane.bottom - y0 - 2, lh, tw2); if (Lo.w > 0 || y0 == rsBottom + 4) break; } } }   // (1.54.1 review) the same spot is not laid out twice
         if (Lo.w > 0 && pane.left + Lo.w < lastX - 40) {
             for (const srh::Item& i : Lo.items) {
                 if (i.k == 3) { setPen((COLOR)i.col, 1, P_SOLID); RCT r; r.set(swcC(i.x0), swcC(i.y0), swcC(i.x1), swcC(i.y1)); r.draw(1, (COLOR)i.col, (COLOR)srh::C_BG, DRAW_OPAQUE, PAT_SOLID); }
@@ -690,11 +692,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.54.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.54.1");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.54.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.54.1");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
