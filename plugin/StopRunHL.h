@@ -41,7 +41,8 @@
 #include <vector>
 
 namespace srh {
-static const char* const VERSION = "1.1.0";   // 1.1.0 (22:16-22:24 his sketch, tile B, "build") a compact tile per market, header SR
+static const char* const VERSION = "1.1.1";   // 1.1.1 (2026-12-06 07:42 "swap time and the name of the market") time on line 1 with the level, the market big on line 2
+// was VERSION = "1.1.0";   // 1.1.0 (22:16-22:24 his sketch, tile B, "build") a compact tile per market, header SR
 // was VERSION = "1.0.5";   // 1.0.5 (21:59 his chart: the 3rd line touched the next row) rows 3 px taller
 // was VERSION = "1.0.4";   // 1.0.4 (16:29 his chart: no box) a row = the market's fresh line whatever the clock's session (weekends show the last session); compact rows (3 lines + 3 px, 2 px apart) so 7 markets fit a normal price pane; rowsWith() drops markets with no line when it is short of room
 // was "1.0.3";   // 1.0.3 (16:13 "dont put too much space to the right that is not needed"): the box is as wide as its longest line + 6 px
@@ -273,8 +274,8 @@ inline Layout layout(const std::vector<Row>& R, int x0, int y0, int maxH, int li
     int textW = tw("SR", 1);
     for (const Row& r : R) {
         if (r.none) { textW = std::max(textW, tw(r.mkt, 1)); continue; }
-        textW = std::max(textW, tw(r.mkt, 5) + 6 + tw(r.l1, 1) + 3 + aw);
-        textW = std::max(textW, tw(r.l2, 2)); textW = std::max(textW, tw(r.l3, 2)); }
+        textW = std::max(textW, tw(r.l2, 1) + 8 + tw(r.l1, 1) + 4 + aw);   // (1.1.1) line 1: the time left, the level + arrow right
+        textW = std::max(textW, tw(r.mkt, 5)); textW = std::max(textW, tw(r.l3, 2)); }
     const int w = ip + cp + textW + cp + ip;
     int h = pad + lineH + 2; for (const Row& r : R) h += (r.none ? thinH : tileH) + gap; h += pad - gap;
     if (h > maxH) return Lo;
@@ -289,10 +290,12 @@ inline Layout layout(const std::vector<Row>& R, int x0, int y0, int maxH, int li
             Lo.items.push_back(Item{ 1, L, y + 1, L + tw(r.mkt, 1), y + 1 + lineH, C_DIM, r.mkt, 0 });
             y += thinH + gap; continue; }
         Lo.items.push_back(Item{ 0, x0 + ip, y, x0 + w - ip, y + tileH, r.dir > 0 ? C_UP : C_DN, "", 0 });
-        Lo.items.push_back(Item{ 5, L, y, L + tw(r.mkt, 5), y + bigH, C_WHITE, r.mkt, 0 });
-        Lo.items.push_back(Item{ 4, Rr - aw, y + 4, Rr, y + bigH - 5, C_WHITE, "", r.dir > 0 ? 1 : -1 });   // the arrow at the right edge
-        const int lw = tw(r.l1, 1); Lo.items.push_back(Item{ 1, Rr - aw - 3 - lw, y + (bigH - lineH) / 2, Rr - aw - 3, y + (bigH + lineH) / 2, C_WHITE, r.l1, 0 });   // the level, right-justified against it
-        const int w2 = tw(r.l2, 2), c = (x0 + x0 + w) / 2; Lo.items.push_back(Item{ 2, c - w2 / 2, y + bigH, c - w2 / 2 + w2, y + bigH + lineH, C_WHITE, r.l2, 0 });
+        // (1.1.1, Rassul 2026-12-06 07:42 "swap time and the name of the market") line 1: the time left, the level right-justified with the
+        // arrow after it; line 2: the market big, centred
+        Lo.items.push_back(Item{ 1, L, y + 1, L + tw(r.l2, 1), y + 1 + lineH, C_WHITE, r.l2, 0 });
+        Lo.items.push_back(Item{ 4, Rr - aw, y + 4, Rr, y + lineH - 1, C_WHITE, "", r.dir > 0 ? 1 : -1 });   // the arrow at the right edge
+        const int lw = tw(r.l1, 1); Lo.items.push_back(Item{ 1, Rr - aw - 4 - lw, y + 1, Rr - aw - 4, y + 1 + lineH, C_WHITE, r.l1, 0 });   // the level, right-justified against it
+        const int c = (x0 + x0 + w) / 2, wm = tw(r.mkt, 5); Lo.items.push_back(Item{ 5, c - wm / 2, y + lineH, c - wm / 2 + wm, y + lineH + bigH, C_WHITE, r.mkt, 0 });
         const int w3 = tw(r.l3, 2); Lo.items.push_back(Item{ 2, c - w3 / 2, y + bigH + lineH + 1, c - w3 / 2 + w3, y + bigH + 2 * lineH + 1, C_WHITE, r.l3, 0 });
         y += tileH + gap;
     }

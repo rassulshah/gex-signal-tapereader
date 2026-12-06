@@ -67,5 +67,27 @@ int main(){
   const char* M[]={"ES","NQ","CL","GC","HG","NG","EU"};
   for(long long d=D(2026,1,1); d<D(2028,10,1); ++d) for(auto mk:M){ Front F=frontOf(mk,d); if(!F.ok || F.cur.roll>=F.cur.ltd+1 || d>=F.cur.roll){ CHECK(false,"front sweep"); std::printf("%s %s\n",mk,md(d).c_str()); goto done; } }
   done:
+  { // (1.4.0) the Best line
+    const std::string f="VERSION,1\r\nMARKET,ES\r\nWIN,510,600\r\nWIN,870,900\r\nASOF,2026-12-04\r\n";
+    Times T=parseTimes(f,"ES"); CHECK(T.ok && T.win.size()==2 && T.win[0].first==510,"times parse");
+    CHECK(!parseTimes(f,"NQ").ok,"times wrong market refused"); CHECK(!parseTimes("MARKET,ES\nWIN,1,2\n","ES").ok,"times no VERSION refused");
+    CHECK(!parseTimes("VERSION,1\nMARKET,ES\nWIN,600,500\n","ES").ok,"times start>=end refused"); CHECK(!parseTimes("VERSION,1\nMARKET,ES\n","ES").ok,"times no WIN refused");
+    const long long mon=D(2026,12,7)*1440;
+    BestLine B1=bestLine(T,mon+9*60); CHECK(B1.state==BS_IN && B1.count=="now" && B1.text=="8:30-10:00 AM \xB7 2:30-3:00 PM","in the 1st window");
+    BestLine B2=bestLine(T,mon+12*60); CHECK(B2.state==BS_OUT && B2.next==mon+870 && B2.count=="2h 30m","between: the next window");
+    BestLine B3=bestLine(T,mon+15*60+30); CHECK(B3.state==BS_OUT && B3.next==mon+1440+510,"after: tomorrow's 1st");
+    BestLine B4=bestLine(T,D(2026,12,6)*1440+7*60+40); CHECK(B4.state==BS_OUT && B4.next==mon+510,"Sunday: Monday's 1st");
+    BestLine B5=bestLine(T,D(2026,12,5)*1440+9*60); CHECK(B5.state==BS_OUT,"Saturday 9:00 is not inside");
+    CHECK(spanText(690,780)=="11:30 AM-1:00 PM","span across noon");
+    CHECK(bestLine(Times(),mon).state==BS_NONE,"no file = no line");
+    auto tw=[](const std::string& s,bool){return (int)s.size()*6;};
+    Layout Lb=layout({},tw,contractLine("ES","ESZ6",mon+9*60),expiryLine("ES",mon+9*60),B1);
+    bool g=false; for(auto& c:Lb.cells) if(c.text=="Best" && c.col==C_GREEN) g=true;
+    CHECK(Lb.h==2+3*ROW_H+2 && g,"3 top lines, Best green inside a window");
+    Layout Lo=layout({},tw,contractLine("ES","ESZ6",mon+12*60),expiryLine("ES",mon+12*60),B2);
+    bool dim=false; for(auto& c:Lo.cells) if(c.text==B2.text && c.col==C_DIM) dim=true; CHECK(dim,"grey outside");
+    for(auto& cc:Lb.cells) CHECK(cc.x+cc.w<=Lb.w,"Best inside the box");
+    std::string st=statusText("ES","x",{},"top left",ContractLine(),ExpiryLine(),"ESZ6",B1,"ok"); CHECK(st.find("BEST,in,8:30-10:00 AM")!=std::string::npos,"status BEST line");
+  }
   std::printf("%d checks, %d failed\n",n,fails); return fails?1:0;
 }

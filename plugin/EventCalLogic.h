@@ -20,7 +20,8 @@
 #include <vector>
 
 namespace ecal {
-static const char* const VERSION = "1.3.1";   // (1.3.1, 2026-12-03) the chart state is created in calc, never in draw (memory growth fix)
+static const char* const VERSION = "1.4.0";   // (1.4.0, Rassul 2026-12-06 07:39-07:42 CT "indicate the most active times for trading .. I need to know when to trade the market", "make sure it doesn't overlap the SR box", "ok") a 3rd top line "Best": the market's two best windows from lsFlexLevels\LRA-ActiveTimes-<MKT>.csv (the nightly lra.active_times), green while inside one, else grey with the time to the next
+// was static const char* const VERSION = "1.3.1";   // (1.3.1, 2026-12-03) the chart state is created in calc, never in draw (memory growth fix)
 // was static const char* const VERSION = "1.3.0";   // (1.3.0, Rassul 2026-12-02 11:57 CT "move the calenar to the upper left without any black space to its left") the top-left corner again (EventCal.cpp)
 // was VERSION = "1.2.0";   // (1.2.0, Rassul 2026-11-27 08:40 CT "move the calendar to the top center") centred over the candles (the pane's left edge to the last bar), on the pane's top edge
 // was "1.1.0";
@@ -292,7 +293,42 @@ inline ExpiryLine expiryLine(const std::string& mkt, long long now) {
     }
     return L;
 }
+// ---- (1.4.0) the best trading windows ------------------------------------------------------------------------------------------------
+// LRA-ActiveTimes-<MKT>.csv: VERSION,1 / MARKET,<MKT> / WIN,<start minute of day>,<end> (1-4 rows, CT, start < end) / ASOF,<date>
+struct Times { bool ok = false; std::string why = "not read"; std::vector<std::pair<int, int>> win; };
+inline Times parseTimes(const std::string& text, const std::string& mkt) {
+    Times T; std::vector<std::pair<int, int>> w; bool ver = false, mk = false; size_t a = 0; int line = 0;
+    while (a < text.size() && line < 32) {
+        size_t b = text.find('\n', a); const std::string l = trim(text.substr(a, b == std::string::npos ? std::string::npos : b - a));
+        a = b == std::string::npos ? text.size() : b + 1; if (l.empty()) continue; ++line;
+        const std::vector<std::string> r = split(l);
+        if (line == 1) { if (r.size() != 2 || r[0] != "VERSION" || r[1] != "1") { T.why = "VERSION,1 must come first"; return T; } ver = true; continue; }
+        if (r[0] == "MARKET") { if (r.size() != 2 || r[1] != mkt) { T.why = "wrong MARKET"; return T; } mk = true; }
+        else if (r[0] == "WIN") { int s0 = 0, s1 = 0; if (r.size() != 3 || !num(r[1], 0, 1439, s0) || !num(r[2], 1, 1440, s1) || s1 <= s0 || w.size() >= 4) { T.why = "bad WIN row"; return T; } w.push_back(std::make_pair(s0, s1)); }
+    }
+    if (!ver || !mk || w.empty()) { T.why = !mk ? "no MARKET" : "no WIN rows"; return T; }
+    std::sort(w.begin(), w.end()); T.win = w; T.ok = true; T.why = "ok"; return T;
+}
+enum BState { BS_NONE = 0, BS_IN = 1, BS_OUT = 2 };
+struct BestLine { int state = BS_NONE; std::string text, count; long long next = 0; };
+inline std::string spanText(int a, int b) {   // "8:30-10:00 AM", "11:30 AM-1:00 PM"
+    const std::string A = hm12(a), B = hm12(b % 1440); const size_t sa = A.find(' '), sb = B.find(' ');
+    if (sa != std::string::npos && sb != std::string::npos && A.substr(sa) == B.substr(sb)) return A.substr(0, sa) + "-" + B;
+    return A + "-" + B;
+}
+inline BestLine bestLine(const Times& T, long long now) {
+    BestLine L; if (!T.ok || T.win.empty()) return L;
+    for (size_t i = 0; i < T.win.size(); ++i) L.text += (i ? " \xB7 " : "") + spanText(T.win[i].first, T.win[i].second);
+    const long long day = now / 1440; const int mod = (int)(now % 1440);
+    if (isBiz(day)) for (const auto& w : T.win) if (mod >= w.first && mod < w.second) { L.state = BS_IN; L.count = "now"; return L; }
+    for (long long d = day; d <= day + 10; ++d) {
+        if (!isBiz(d)) continue;
+        for (const auto& w : T.win) { const long long t = d * 1440 + w.first; if (t > now) { L.state = BS_OUT; L.next = t; L.count = countText(t, now); return L; } }
+    }
+    return L;
+}
 // ---- layout ---------------------------------------------------------------------------------------------------------------------
+static const unsigned long C_GREEN = 0x0022C55E;   // (1.4.0) inside a best window
 static const unsigned long C_BG = 0x000B0F14, C_EDGE = 0x00444444, C_TEXT = 0x00E8E8E8, C_DIM = 0x009A9A9A, C_AMBER = 0x00FFB020, C_RED = 0x00E5484D, C_RULE = 0x002A2F36;   // 0x00RRGGBB
 static const int PAD = 4, GAP = 8, ROW_H = 13;
 struct Cell { int x = 0, y = 0, w = 0, h = 0; std::string text; unsigned long col = 0; bool bold = false; bool right = false; };
@@ -301,7 +337,7 @@ struct Layout { int w = 0, h = 0; std::vector<Cell> cells; std::vector<Rule> rul
 // textW(text, bold) = pixel width. Cells are relative to the box's top-left corner.
 // (1.1.0) rows: the contract line, the 0DTE line, a thin grey rule, then today's events (one shared 3-column grid)
 inline Layout layout(const std::vector<Row>& R, const std::function<int(const std::string&, bool)>& textW,
-                     const ContractLine& C = ContractLine(), const ExpiryLine& X = ExpiryLine()) {
+                     const ContractLine& C = ContractLine(), const ExpiryLine& X = ExpiryLine(), const BestLine& B = BestLine()) {
     Layout L;
     struct G { std::string a, b, c; unsigned long ca = 0, cb = 0, cc = 0; bool ba = false, bb = false, bc = false; };
     std::vector<G> top;
@@ -318,6 +354,12 @@ inline Layout layout(const std::vector<Row>& R, const std::function<int(const st
         else if (X.state == XS_OUT) { g.ca = g.cb = g.cc = C_RED; }
         else if (X.state == XS_SOON) { g.ca = g.cb = g.cc = C_AMBER; g.bb = g.bc = true; }
         else { g.ca = C_TEXT; g.cb = X.big ? C_TEXT : C_DIM; g.cc = C_DIM; g.bb = X.big; }
+        top.push_back(g);
+    }
+    if (B.state != BS_NONE) {   // (1.4.0) the best windows: green while inside one, else grey with the time to the next
+        G g; g.a = "Best"; g.b = B.text; g.c = B.count; g.ba = true;
+        if (B.state == BS_IN) { g.ca = g.cb = g.cc = C_GREEN; g.bb = g.bc = true; }
+        else { g.ca = C_TEXT; g.cb = g.cc = C_DIM; }
         top.push_back(g);
     }
     if (top.empty() && R.empty()) return L;
@@ -345,13 +387,15 @@ inline Layout layout(const std::vector<Row>& R, const std::function<int(const st
     return L;
 }
 inline std::string statusText(const std::string& mkt, const std::string& srcWhy, const std::vector<Row>& R, const std::string& placeWhy,
-                              const ContractLine& C = ContractLine(), const ExpiryLine& X = ExpiryLine(), const std::string& chartSym = std::string()) {
+                              const ContractLine& C = ContractLine(), const ExpiryLine& X = ExpiryLine(), const std::string& chartSym = std::string(),
+                              const BestLine& B = BestLine(), const std::string& timesWhy = std::string()) {
     std::string s = std::string("lsEventCal ") + VERSION + "\nVERSION," + VERSION + "\nMARKET," + mkt + "\nSOURCE," + srcWhy + "\nPLACE," + placeWhy + "\n";
     static const char* const CS[] = { "none", "ok", "roll soon", "old month", "ahead" };
     static const char* const XS[] = { "none", "later", "last hour", "expired", "next day" };
     s += "CONTRACT," + std::string(CS[C.state]) + ",chart " + (chartSym.empty() ? "-" : chartSym) + "," + C.label + "," + C.text + "," + C.count + "\n";
     // (1.1.0) for the charm research: today's expiry, its kind and the minutes left (negative = expired)
     s += "EXPIRY0DTE," + std::string(XS[X.state]) + "," + (X.state == XS_NONE ? std::string("-") : whenText(X.t)) + "," + kindName(X.kind) + ",minutes left " + std::to_string(X.minsLeft) + "\n";
+    s += "BEST," + std::string(B.state == BS_IN ? "in" : B.state == BS_OUT ? "out" : "none") + "," + (B.text.empty() ? std::string("-") : B.text) + "," + (B.count.empty() ? std::string("-") : B.count) + ",file " + (timesWhy.empty() ? std::string("-") : timesWhy) + "\n";   // (1.4.0)
     for (const Row& r : R) s += "ROW," + r.when + "," + r.name + "," + r.tier + "," + (r.state == ST_OUT ? "out" : r.state == ST_SOON ? "soon" : "later") + "\n";
     if (R.empty()) s += "ROW,none left today\n";
     return s;

@@ -59,6 +59,8 @@ int main() {
     C(in, "every item inside the box");
     int big = 0, dim = 0; for (auto& i : Lo.items) { if (i.k == 5) ++big; if (i.k == 1 && i.col == srh::C_DIM) ++dim; } C(big == 1 && dim == 6, "(1.1.0) the run's market big; the 6 markets without a run = the name only, dimmed");
     { int ax = -1, lx = -1, lr = -1; for (auto& i : Lo.items) { if (i.k == 4) ax = i.x0; if (i.k == 1 && i.s == "ONH") { lx = i.x0; lr = i.x1; } } C(ax > lx && lr <= ax && Lo.l + Lo.w - ax <= 16, "(1.1.0) the arrow at the right edge, the level right-justified against it"); }
+    { int ty = -1, tx = -1, my = -1, ly = -1; for (auto& i : Lo.items) { if (i.k == 1 && i.s == "9:06 AM") { ty = i.y0; tx = i.x0; } if (i.k == 5) my = i.y0; if (i.k == 1 && i.s == "ONH") ly = i.y0; }
+      C(ty >= 0 && ty == ly && my > ty && tx < Lo.l + 8, "(1.1.1) line 1 = the time (left) with the level; the market big under it"); }
     C(srh::layout(R, 10, 100, 100, 15, tw).w == 0, "not enough height = no box");
     C(srh::layout(R, 10, 100, 230, 15, tw).w > 0, "(1.1.0) 1 tile + 6 thin rows fit 230 px");
     { int far = 0; for (auto& i : Lo.items) if (i.k == 1 || i.k == 2) far = std::max(far, i.x0 + tw(i.s, i.k));

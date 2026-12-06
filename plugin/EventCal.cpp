@@ -80,6 +80,7 @@ static bool ecRead(const std::string& path, std::string& out, long long& stamp) 
 struct ECState {
     std::string mkt, sym, chart; int spb = 0;
     ecal::File file; long long fileStamp = -1; long long checkMs = -1; std::string fileWhy = "not read yet";
+    ecal::Times times; long long timesStamp = -1, timesCheckMs = -1;   // (1.4.0) LRA-ActiveTimes-<MKT>.csv
     bdk::TableWatch hl;
     std::string statusPath, statusBody; long long statusMs = -1;
 };
@@ -96,6 +97,7 @@ public:
     void clear() { slot_.release(this); }
     bool identify(ECState& S);
     void loadFile(ECState& S, long long ms);
+    void loadTimes(ECState& S, long long ms);
     void status(ECState& S, long long ms, const std::string& body);
 };
 
@@ -114,6 +116,7 @@ bool EventCal::identify(ECState& S) {
     const std::string mkt = mkey::norm(root);
     if (mkt != S.mkt || spb != S.spb) {
         S.mkt = mkt; S.spb = spb; S.statusBody.clear(); S.statusMs = -1;
+        S.times = ecal::Times(); S.timesStamp = -1; S.timesCheckMs = -1;   // (1.4.0) another market: its own windows
         const std::string d = ecFlex();
         S.statusPath = d.empty() ? std::string() : d + EC_SEP "EventCal.status-" + mkt + "-" + std::to_string(spb) + ".txt";
     }
@@ -136,6 +139,23 @@ void EventCal::loadFile(ECState& S, long long ms) {      // at most every 10 s; 
     S.fileStamp = stamp; S.fileWhy = F.ok ? "ok" : F.why;
 }
 
+// (1.4.0) the market's best trading windows (the nightly lra.active_times): at most every 10 s, re-parsed only when the stamp changes;
+// a garbled file never replaces a good one; no file = no Best line
+void EventCal::loadTimes(ECState& S, long long ms) {
+    if (S.timesCheckMs >= 0 && ms - S.timesCheckMs < 10000) return;
+    S.timesCheckMs = ms;
+    const std::string d = ecFlex(); if (d.empty() || S.mkt.empty()) return;
+    const std::string p = d + EC_SEP "LRA-ActiveTimes-" + S.mkt + ".csv";
+    struct stat a; if (stat(p.c_str(), &a) != 0) { S.times = ecal::Times(); S.times.why = "no file"; S.timesStamp = -1; return; }
+    const long long st = (long long)a.st_mtime * 1000000LL + (long long)a.st_size;
+    if (st == S.timesStamp) return;
+    std::string text; long long stamp = -1;
+    if (!ecRead(p, text, stamp)) return;
+    ecal::Times T = ecal::parseTimes(text, S.mkt);
+    if (T.ok || !S.times.ok) S.times = T; else S.times.why = "kept the last good copy (" + T.why + ")";
+    S.timesStamp = stamp;
+}
+
 void EventCal::status(ECState& S, long long ms, const std::string& body) {
     if (S.statusPath.empty()) return;
     if (body == S.statusBody && S.statusMs >= 0 && ms - S.statusMs < 600000) return;   // unchanged: rewritten every 10 min (the nightly code-health freshness check)
@@ -152,6 +172,7 @@ int EventCal::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         if (!identify(*S)) return RTX_OK;
         const long long ms = ecMs();
         loadFile(*S, ms);
+        loadTimes(*S, ms);
         const std::time_t tt = std::time(nullptr); struct tm lt; std::memset(&lt, 0, sizeof lt);
 #if defined(_WIN32)
         if (localtime_s(&lt, &tt) != 0) return RTX_OK;
@@ -164,10 +185,11 @@ int EventCal::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         const std::vector<ecal::Row> R = ecal::select(src, S->mkt, now);
         const ecal::ContractLine C = ecal::contractLine(S->mkt, S->sym, now);   // (1.1.0) the contract to trade + its roll day
         const ecal::ExpiryLine X = ecal::expiryLine(S->mkt, now);              // (1.1.0) today's option expiry (0DTE)
+        const ecal::BestLine B = ecal::bestLine(S->times, now);                // (1.4.0) the best trading windows
         std::string placeWhy = "nothing to show";
         FONT fb; fb.id = HELVETICA; fb.size = 9; fb.style = BOLD;
         FONT fn; fn.id = HELVETICA; fn.size = 9; fn.style = PLAIN;
-        const ecal::Layout L = ecal::layout(R, [this, &fb, &fn](const std::string& s, bool b) { setFont(b ? fb : fn); return (int)getTextWidth(s.c_str(), -1) + 1; }, C, X);
+        const ecal::Layout L = ecal::layout(R, [this, &fb, &fn](const std::string& s, bool b) { setFont(b ? fb : fn); return (int)getTextWidth(s.c_str(), -1) + 1; }, C, X, B);
         if (L.w > 0) {
             // (1.1.0, Rassul 2026-11-26 08:31 "move the calendar to the left of the price chart ... no black space on top of it and to
             // the left of it") docked in the price pane's top-left corner: no gap on top or on the left
@@ -191,7 +213,7 @@ int EventCal::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             } else placeWhy = "pane too small";
         }
         if (placeWhy == "nothing to show" || placeWhy == "pane too small") { try { bb::bbSet(bb::key("LRA_ECR_", S->sym, getSecondsPerBar(), S->chart), std::string()); } catch (...) {} }
-        status(*S, ms, ecal::statusText(S->mkt, srcWhy, R, placeWhy, C, X, S->sym) + "STATE_NEW," + std::to_string(hostSlotMade()) + "\n");
+        status(*S, ms, ecal::statusText(S->mkt, srcWhy, R, placeWhy, C, X, S->sym, B, S->times.why) + "STATE_NEW," + std::to_string(hostSlotMade()) + "\n");
     } catch (...) {}
     return RTX_OK;
 }
@@ -200,7 +222,7 @@ extern "C" cppExtension* CreateExtension(void) {
     EventCal* p = new EventCal();
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | INSTRUMENT_SCALE | NO_UI);       // on the price pane, on the instrument's scale; no hovers, no settings
-    p->setDescription("LRA Event Calendar v1.3.0 - at the top left of the price pane: the contract to trade and its roll day (red when the chart is on the old month), today's option expiry (0DTE, amber in the last hour), then today's medium / high impact scheduled events of this chart's market (the 5 PM - 5 PM CT session, at most 3) (FOMC, CPI, NFP, GDP + PCE, retail sales, EIA crude for CL, EIA gas for NG, ECB for 6E, China PMI for HG, jobless claims, PPI, ISM, API ...), under a thin rule. High impact bold; amber within the hour; red for 30 min after the release, then removed. The nightly keeps the list and drops event types that do not move the market. No settings.");
-    p->setVersion("1.3.1");   // = ecal::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Event Calendar v1.4.0 - at the top left of the price pane: the contract to trade and its roll day (red when the chart is on the old month), today's option expiry (0DTE, amber in the last hour), the best trading windows (green inside one), then today's medium / high impact scheduled events of this chart's market (the 5 PM - 5 PM CT session, at most 3) (FOMC, CPI, NFP, GDP + PCE, retail sales, EIA crude for CL, EIA gas for NG, ECB for 6E, China PMI for HG, jobless claims, PPI, ISM, API ...), under a thin rule. High impact bold; amber within the hour; red for 30 min after the release, then removed. The nightly keeps the list and drops event types that do not move the market. No settings.");
+    p->setVersion("1.4.0");   // = ecal::VERSION (gex-build reads this literal)
     return p;
 }
