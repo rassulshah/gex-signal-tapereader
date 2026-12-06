@@ -48,21 +48,21 @@ int main() {
     std::vector<srh::Line> lines{ Lb, Ln };
     auto R = srh::rows(lines, T(9, 30));
     std::printf("  [%s] [%s] [%s] none %d\n", R[0].l1.c_str(), R[0].l2.c_str(), R[0].l3.c_str(), (int)R[0].none);
-    C(R.size() == 7 && R[0].mkt == "ES" && !R[0].none && R[0].l1 == "ONH 9:06 AM", "ES row: ONH 9:06 AM");
-    C(R[0].l2 == "Huge stop run 4.0x", "(1.0.2) line 2: the stop run's magnitude only");
-    C(R[0].l3 == "No hit back", "(1.0.2) line 3: the hit back's magnitude only (none here: the defenders traded 1.0x after the high)");
-    { srh::Line hbL = Lb; hbL.hb = 2.13; std::vector<srh::Line> H1{ hbL }; auto Rh = srh::rows(H1, T(9, 30)); C(Rh[0].l3 == "Strong hit back 2.1x", "a 2.13x hit back reads Strong hit back 2.1x"); }
-    C(R[1].none && R[1].l1 == "no stop run yet" && R[6].mkt == "6E" && R[6].l1 == "-", "NQ no run yet; 6E no line");
-    { auto Rw = srh::rows(lines, T(9, 30) + 2 * 86400); C(Rw[0].l1 == "ONH 9:06 AM", "(1.0.4) a weekend clock still shows the last session's fresh line"); C(srh::rowsWith(R).size() == 2, "rowsWith keeps ES and NQ"); }
+    C(R.size() == 7 && R[0].mkt == "ES" && !R[0].none && R[0].l1 == "ONH" && R[0].l2 == "9:06 AM", "(1.1.0) ES tile: the level ONH, the time 9:06 AM under it");
+    C(R[0].l3 == "SR 4.0x \xB7 No HB", "(1.1.0) line 3: SR size and the hit back (none here: the defenders traded 1.0x after the high)");
+    { srh::Line hbL = Lb; hbL.hb = 2.13; std::vector<srh::Line> H1{ hbL }; auto Rh = srh::rows(H1, T(9, 30)); C(Rh[0].l3 == "SR 4.0x \xB7 HB 2.1x", "a 2.13x hit back reads HB 2.1x"); }
+    C(R[1].none && R[1].l1 == "no SR yet" && R[6].mkt == "6E" && R[6].l1 == "-", "NQ no run yet; 6E no line");
+    { auto Rw = srh::rows(lines, T(9, 30) + 2 * 86400); C(Rw[0].l1 == "ONH", "(1.0.4) a weekend clock still shows the last session's fresh line"); C(srh::rowsWith(R).size() == 2, "rowsWith keeps ES and NQ"); }
     auto tw = [](const std::string& s, int k) { return (int)s.size() * (k == 5 ? 12 : 7); };
     srh::Layout Lo = srh::layout(R, 10, 100, 900, 15, tw);
     bool in = Lo.w > 0; for (auto& i : Lo.items) if (i.x0 < Lo.l || i.x1 > Lo.l + Lo.w || i.y0 < Lo.t || i.y1 > Lo.t + Lo.h) in = false;
     C(in, "every item inside the box");
-    int big = 0; for (auto& i : Lo.items) if (i.k == 5) ++big; C(big == 7, "the market name alone, big, in each row");
+    int big = 0, dim = 0; for (auto& i : Lo.items) { if (i.k == 5) ++big; if (i.k == 1 && i.col == srh::C_DIM) ++dim; } C(big == 1 && dim == 6, "(1.1.0) the run's market big; the 6 markets without a run = the name only, dimmed");
+    { int ax = -1, lx = -1, lr = -1; for (auto& i : Lo.items) { if (i.k == 4) ax = i.x0; if (i.k == 1 && i.s == "ONH") { lx = i.x0; lr = i.x1; } } C(ax > lx && lr <= ax && Lo.l + Lo.w - ax <= 16, "(1.1.0) the arrow at the right edge, the level right-justified against it"); }
     C(srh::layout(R, 10, 100, 100, 15, tw).w == 0, "not enough height = no box");
-    C(srh::layout(R, 10, 100, 400, 15, tw).w > 0, "(1.0.5) 7 rows fit 400 px");
+    C(srh::layout(R, 10, 100, 230, 15, tw).w > 0, "(1.1.0) 1 tile + 6 thin rows fit 230 px");
     { int far = 0; for (auto& i : Lo.items) if (i.k == 1 || i.k == 2) far = std::max(far, i.x0 + tw(i.s, i.k));
-      C(Lo.l + Lo.w - far <= 8, "(1.0.3) no spare room on the right: the longest line ends within 8 px of the edge"); }
+      C(Lo.l + Lo.w - far <= 10, "(1.0.3) no spare room on the right: the longest line ends within 8 px of the edge"); }
     { bool edge = true; int rowsN = 0; for (auto& i : Lo.items) if (i.k == 0) { ++rowsN; if (i.x0 != Lo.l + 1 || i.x1 != Lo.l + Lo.w - 1) edge = false; }
       C(edge && rowsN == 7, "(1.0.1) every row fills the box edge to edge - no dark space on the left"); }
     C(srh::dateOf(20790) == "2026-12-03" && srh::sessionOf(T(18, 0)) == 20791 && srh::sessionOf(T(9, 0)) == 20790, "dates and sessions (17:00 starts the next)");

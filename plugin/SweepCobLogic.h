@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.54.3";   // (1.54.3, Rassul 22:12 CL chart) CobBoxLogic 1.6.1: the RS box chips tighten before wrapping onto a 2nd row
+static const char* const VERSION = "1.54.4";   // (1.54.4, Rassul 22:16-22:24 "make this more compact", tile B, "build") StopRunHL 1.1.0: the SR box as compact tiles
+// was VERSION = "1.54.3";   // (1.54.3, Rassul 22:12 CL chart) CobBoxLogic 1.6.1: the RS box chips tighten before wrapping onto a 2nd row
 // was VERSION = "1.54.2";   // (1.54.2, Rassul 22:09 "yes" to keeping lsHodLod's "Swept" chips off the boxes) the RS box and the Stop Run box put their rectangles on the banner board (LRA_RSB_ / LRA_SRB_)
 // was VERSION = "1.54.1";   // (1.54.1, 2026-12-05 21:57 review "check the design ... efficient and no memory leaks") the Stop Run caches (candle buy / sell volume by bar time, levels, tuned line) cleared when the chart changes market / contract / bar size
 // was VERSION = "1.54.0";   // 1.54.0 (2026-12-05 16:25-16:30 CT) Rassul "both because cob requires 3 in a row": a Cob needs 3+ consecutive candles of its colour after its origin (COB_RUN; real ES test bars 101 -> 73 Cobs); the Rly badge's 2nd line white (16:33); the SR badge carries its level on a 2nd line (16:36); and his 16:29 chart showed no Stop Run box - the box now goes under the calendar when it fits there, rows are compact, a weekend shows the last session (StopRunHL.h 1.0.4)
