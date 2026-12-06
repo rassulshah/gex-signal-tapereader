@@ -81,6 +81,7 @@ struct SWState {
     std::map<long long, std::pair<long long, long long> > srhBS;   // (1.52.0) closed bar t -> its buy / sell volume (IRT volume at price), newest 2000
     srh::Run srhRun;   // (1.53.0) this market's latest Stop Run (the SR badge on the price chart)
     std::vector<std::pair<std::string, double> > srhKeys; long long srhKeyMs = -100000; srh::Par srhPar; long long srhParMs = -100000; std::string srhWhy = "not read yet";
+    std::string rsbKey, rsbVal, srbKey, srbVal; long long rsbMs = -100000, srbMs = -100000;   // (1.54.2) the RS box / Stop Run box rectangles on the banner board (LRA_RSB_ / LRA_SRB_) so lsHodLod's Stops / Swept chips keep off them
     std::string cbbKey, cbbVal; long long cbbMs = -100000;   // (1.32.0) the bottom Cob box's rectangle on the banner board (LRA_CBB_), re-set on change or every 20 s
     std::map<long long, pof::FpBar> fp; std::map<long long, std::pair<std::string, std::string> > ofAt; long long ofMs = -100000; size_t ofN = 0;   // (1.47.0) footprint per closed bar (newest 3000) and the letters per bar
     pof::Book book; long long bookMs = -100000; std::string bookWhy = "not read yet"; long long bookSize = -1;   // (1.47.0) the nightly order-book letters
@@ -462,12 +463,24 @@ void SWC_CLASS::cobBoxDraw(SWState& S, const RCT& pane, int lastX) {
             else { setFont(i.k == 1 ? fb : fn); setTextColor((COLOR)i.col); RCT r; r.set(swcC(i.x0), swcC(i.y0), swcC(i.x1 + 2), swcC(i.y1)); r.drawText(i.s.c_str(), false, false); }
         }
     };
+    // (1.54.2, Rassul 21:59 his ES chart: a "Swept" chip of lsHodLod sat on the Signal row) a drawn box's rectangle goes on the banner board,
+    // re-set on change or every 20 s, cleared when not drawn / the chart's symbol or bar size changed
+    auto pubRect = [&](const char* pre, std::string& kS, std::string& vS, long long& mS, bool ok, int l, int t, int r, int b) {
+        if (!sy || !cl) return;
+        const std::string key = bb::key(pre, sy, getSecondsPerBar(), cl);
+        const std::string val = ok ? std::to_string(l) + "|" + std::to_string(t) + "|" + std::to_string(r) + "|" + std::to_string(b) : std::string();
+        if (key != kS && !kS.empty()) bb::bbSet(kS, std::string());
+        if (key != kS || val != vS || (ok && (ms - mS >= 20000 || ms < mS))) { bb::Rect rc; rc.l = l; rc.t = t; rc.r = r; rc.b = b;
+            bb::bbSet(key, ok ? bb::encBanner(ms, rc) : std::string()); kS = key; vS = val; mS = ms; }
+    };
     int rsBottom = pane.top, calR = pane.left, calB = pane.top;   // (1.52.0) the Stop Run pane goes under the RS box; (1.54.0) or under the calendar when it fits there
     {   // (1.32.0) the RS box: top, right of the calendar (its rectangle LRA_ECR_), chips two rows tall
         int x0 = pane.left; const int y0 = pane.top; std::string v; bb::Rect r;
         if (sy && cl && bb::bbGet(bb::key("LRA_ECR_", sy, getSecondsPerBar(), cl), v) && bb::decBanner(v, ms, r) && r.l >= pane.left - 2 && r.r > r.l && r.r < lastX - 120 && r.t <= pane.top + 4) { x0 = r.r; calR = r.r; calB = std::max((int)pane.top, r.b); }
         const int maxW = lastX - x0 - 2;
-        if (maxW >= 120) { const cbx::Layout Lo = cbx::rsLayout(rs, x0, y0, maxW, lineH, tw, cbx::rsHeader(clock)); if (Lo.w > 0 && y0 + Lo.h <= pane.bottom) { paint(Lo); rsBottom = Lo.t + Lo.h; } }
+        if (maxW >= 120) { const cbx::Layout Lo = cbx::rsLayout(rs, x0, y0, maxW, lineH, tw, cbx::rsHeader(clock)); bool rsOk = false; if (Lo.w > 0 && y0 + Lo.h <= pane.bottom) { paint(Lo); rsBottom = Lo.t + Lo.h; rsOk = true; }
+            pubRect("LRA_RSB_", S.rsbKey, S.rsbVal, S.rsbMs, rsOk, Lo.l, Lo.t, Lo.l + Lo.w, Lo.t + Lo.h); }
+        else pubRect("LRA_RSB_", S.rsbKey, S.rsbVal, S.rsbMs, false, 0, 0, 0, 0);
     }
     int srRight = pane.left;
     {   // (1.52.0) the Stop Run pane: down the left side of the price pane, under the RS box, one row per market, the name alone in its block
@@ -494,6 +507,8 @@ void SWC_CLASS::cobBoxDraw(SWState& S, const RCT& pane, int lastX) {
             }
             srRight = Lo.l + Lo.w + 4;
         }
+        const bool srOk = Lo.w > 0 && pane.left + Lo.w < lastX - 40;
+        pubRect("LRA_SRB_", S.srbKey, S.srbVal, S.srbMs, srOk, Lo.l, Lo.t, Lo.l + Lo.w, Lo.t + Lo.h);
     }
     {   // (1.32.0, Rassul 09:30 "I want the cob line moved to bottom center with the latest to the left") the Cob box: bottom centre of the
         // candles (the pane's left edge to the last bar), newest left; its rectangle goes on the banner board (LRA_CBB_) so lsHodLod puts the
@@ -692,11 +707,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.54.1");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.54.2");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.54.1");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.54.2");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
