@@ -41,7 +41,8 @@
 #include <vector>
 
 namespace srh {
-static const char* const VERSION = "1.0.5";   // 1.0.5 (21:59 his chart: the 3rd line touched the next row) rows 3 px taller
+static const char* const VERSION = "1.1.0";   // 1.1.0 (22:16-22:24 his sketch, tile B, "build") a compact tile per market, header SR
+// was VERSION = "1.0.5";   // 1.0.5 (21:59 his chart: the 3rd line touched the next row) rows 3 px taller
 // was VERSION = "1.0.4";   // 1.0.4 (16:29 his chart: no box) a row = the market's fresh line whatever the clock's session (weekends show the last session); compact rows (3 lines + 3 px, 2 px apart) so 7 markets fit a normal price pane; rowsWith() drops markets with no line when it is short of room
 // was "1.0.3";   // 1.0.3 (16:13 "dont put too much space to the right that is not needed"): the box is as wide as its longest line + 6 px
 // was "1.0.2";   // 1.0.2 (2026-12-05 16:12 CT Rassul "i also want it to be simple i dont need the atr or the lv. the second line should simply be the magnitude of the stop run and the third should be the magnitude of the hitback"): line 2 "Big stop run 4.0x", line 3 "Strong hit back 2.1x" / "No hit back"
@@ -244,48 +245,56 @@ inline std::string clock12(long long t) {
     const long long d = floorDay(t); const int mn = (int)((t - d * 86400) / 60); int h = mn / 60; const int m = mn % 60; const bool pm = h >= 12; h %= 12; if (h == 0) h = 12;
     char b[24]; std::snprintf(b, sizeof b, "%d:%02d %s", h, m, pm ? "PM" : "AM"); return b;
 }
-// the rows (markets in ORDER that have a fresh line from today's session; a market with no run yet = a dim row)
-struct Row { std::string mkt, l1, l2, l3; int dir = 0; bool none = true; };
+// (1.1.0, Rassul 2026-12-05 22:16-22:24 CT "make this more compact , put the level below and time below", "call stop run SR", his sketch
+// "ES ONL / 12:09", "i like this" (tile B), "put the arrow to the right and justify pfl with the arrow more to the right", "about 10% narrower",
+// "build") a TILE per market: the market big on the left, the level right-justified with the arrow after it, the time under them, then
+// "SR 1.9x \xB7 No HB"; a market with no run (or no line) = its name only, dimmed, one thin row. Header "SR".
+struct Row { std::string mkt, l1, l2, l3; int dir = 0; bool none = true; };   // l1 = the level, l2 = the time, l3 = "SR 1.9x \xB7 HB 1.6x"
 inline std::vector<Row> rows(const std::vector<Line>& lines, long long clock) {
     std::vector<Row> out; (void)clock;
     for (const char* m : ORDER) {
         const Line* f = nullptr; for (const Line& L : lines) if (L.mkt == m) f = &L;
         Row r; r.mkt = label(m);
         if (!f) { r.l1 = "-"; out.push_back(r); continue; }   // (1.0.4) a fresh line counts whatever the clock's session (the last session on a weekend)
-        if (f->dir == 0) { r.l1 = "no stop run yet"; out.push_back(r); continue; }
+        if (f->dir == 0) { r.l1 = "no SR yet"; out.push_back(r); continue; }
         r.none = false; r.dir = f->dir;
-        r.l1 = f->name + " " + clock12(f->t);
-        char b[64]; std::snprintf(b, sizeof b, "%s stop run %.1fx", word(f->x).c_str(), std::min(99.9, f->x)); r.l2 = b;
-        if (f->hb >= HB_MIN) { char h[48]; std::snprintf(h, sizeof h, "%s hit back %.1fx", word(f->hb).c_str(), std::min(99.9, f->hb)); r.l3 = h; }
-        else r.l3 = f->hb < 0 ? "Hit back: waiting" : "No hit back";
+        r.l1 = f->name; r.l2 = clock12(f->t);
+        char b[64]; std::snprintf(b, sizeof b, "SR %.1fx \xB7 ", std::min(99.9, f->x)); r.l3 = b;
+        if (f->hb >= HB_MIN) { char h[32]; std::snprintf(h, sizeof h, "HB %.1fx", std::min(99.9, f->hb)); r.l3 += h; }
+        else r.l3 += f->hb < 0 ? "HB ?" : "No HB";
         out.push_back(r);
     }
     return out;
 }
-// the box at (x0, y0): header "STOP RUN", one row per market, rowH tall, the market name alone in the left block
+// the box at (x0, y0): header "SR", one tile per market (a run: 3 lines; none: 1 thin line)
 inline Layout layout(const std::vector<Row>& R, int x0, int y0, int maxH, int lineH, const TextW& tw) {
     Layout Lo; if (R.empty() || lineH < 8) return Lo;
-    const int pad = 4, ip = 1, aw = std::max(6, lineH / 2 + 1), nameW = std::max(tw("NQ", 5), tw("6E", 5)) + 10, rowH = 3 * lineH + 6, gap = 2;   // (1.0.5, his chart 21:59: the 3rd line touched the next row) +3 px
-    int textW = tw("STOP RUN", 1);
-    for (const Row& r : R) { textW = std::max(textW, tw(r.l1, 1) + (r.none ? 0 : aw + 4)); textW = std::max(textW, tw(r.l2, 2)); textW = std::max(textW, tw(r.l3, 2)); }
-    const int w = ip + nameW + 4 + textW + 6 + ip;
-    const int h = pad + lineH + 4 + (int)R.size() * (rowH + gap) - gap + pad;
+    const int pad = 3, ip = 1, aw = std::max(6, lineH / 2), bigH = lineH + 5, tileH = bigH + 2 * lineH + 2, thinH = lineH + 3, gap = 2, cp = 4;
+    int textW = tw("SR", 1);
+    for (const Row& r : R) {
+        if (r.none) { textW = std::max(textW, tw(r.mkt, 1)); continue; }
+        textW = std::max(textW, tw(r.mkt, 5) + 6 + tw(r.l1, 1) + 3 + aw);
+        textW = std::max(textW, tw(r.l2, 2)); textW = std::max(textW, tw(r.l3, 2)); }
+    const int w = ip + cp + textW + cp + ip;
+    int h = pad + lineH + 2; for (const Row& r : R) h += (r.none ? thinH : tileH) + gap; h += pad - gap;
     if (h > maxH) return Lo;
     Lo.l = x0; Lo.t = y0; Lo.w = w; Lo.h = h;
     Lo.items.push_back(Item{ 3, x0, y0, x0 + w, y0 + h, C_EDGE, "", 0 });
-    Lo.items.push_back(Item{ 1, x0 + (w - tw("STOP RUN", 1)) / 2, y0 + pad, x0 + w, y0 + pad + lineH, C_TXT, "STOP RUN", 0 });
-    int y = y0 + pad + lineH + 4;
+    Lo.items.push_back(Item{ 1, x0 + (w - tw("SR", 1)) / 2, y0 + pad, x0 + w, y0 + pad + lineH, C_TXT, "SR", 0 });
+    int y = y0 + pad + lineH + 2;
+    const int L = x0 + ip + cp, Rr = x0 + w - ip - cp;
     for (const Row& r : R) {
-        const unsigned bg = r.none ? C_NONE : r.dir > 0 ? C_UP : C_DN, fg = r.none ? C_DIM : C_WHITE;
-        Lo.items.push_back(Item{ 0, x0 + ip, y, x0 + w - ip, y + rowH, bg, "", 0 });
-        const int nw = tw(r.mkt, 5), lh5 = lineH + 6;
-        Lo.items.push_back(Item{ 5, x0 + ip + (nameW - nw) / 2, y + (rowH - lh5) / 2, x0 + ip + (nameW + nw) / 2, y + (rowH + lh5) / 2, C_WHITE, r.mkt, 0 });
-        int tx = x0 + ip + nameW + 4;
-        if (!r.none) { Lo.items.push_back(Item{ 4, tx, y + 3, tx + aw, y + lineH - 2, fg, "", r.dir > 0 ? 1 : -1 }); tx += aw + 4; }
-        Lo.items.push_back(Item{ 1, tx, y + 1, x0 + w - ip, y + 1 + lineH, fg, r.l1, 0 });
-        if (!r.l2.empty()) Lo.items.push_back(Item{ 2, x0 + ip + nameW + 4, y + 2 + lineH, x0 + w - ip, y + 2 + 2 * lineH, fg, r.l2, 0 });
-        if (!r.l3.empty()) Lo.items.push_back(Item{ 2, x0 + ip + nameW + 4, y + 3 + 2 * lineH, x0 + w - ip, y + 3 + 3 * lineH, fg, r.l3, 0 });
-        y += rowH + gap;
+        if (r.none) {
+            Lo.items.push_back(Item{ 0, x0 + ip, y, x0 + w - ip, y + thinH, C_NONE, "", 0 });
+            Lo.items.push_back(Item{ 1, L, y + 1, L + tw(r.mkt, 1), y + 1 + lineH, C_DIM, r.mkt, 0 });
+            y += thinH + gap; continue; }
+        Lo.items.push_back(Item{ 0, x0 + ip, y, x0 + w - ip, y + tileH, r.dir > 0 ? C_UP : C_DN, "", 0 });
+        Lo.items.push_back(Item{ 5, L, y, L + tw(r.mkt, 5), y + bigH, C_WHITE, r.mkt, 0 });
+        Lo.items.push_back(Item{ 4, Rr - aw, y + 4, Rr, y + bigH - 5, C_WHITE, "", r.dir > 0 ? 1 : -1 });   // the arrow at the right edge
+        const int lw = tw(r.l1, 1); Lo.items.push_back(Item{ 1, Rr - aw - 3 - lw, y + (bigH - lineH) / 2, Rr - aw - 3, y + (bigH + lineH) / 2, C_WHITE, r.l1, 0 });   // the level, right-justified against it
+        const int w2 = tw(r.l2, 2), c = (x0 + x0 + w) / 2; Lo.items.push_back(Item{ 2, c - w2 / 2, y + bigH, c - w2 / 2 + w2, y + bigH + lineH, C_WHITE, r.l2, 0 });
+        const int w3 = tw(r.l3, 2); Lo.items.push_back(Item{ 2, c - w3 / 2, y + bigH + lineH + 1, c - w3 / 2 + w3, y + bigH + 2 * lineH + 1, C_WHITE, r.l3, 0 });
+        y += tileH + gap;
     }
     return Lo;
 }
