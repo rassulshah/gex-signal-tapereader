@@ -222,7 +222,7 @@ extern "C" cppExtension* CreateExtension(void) {
     EventCal* p = new EventCal();
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | INSTRUMENT_SCALE | NO_UI);       // on the price pane, on the instrument's scale; no hovers, no settings
-    p->setDescription("LRA Event Calendar v1.4.0 - at the top left of the price pane: the contract to trade and its roll day (red when the chart is on the old month), today's option expiry (0DTE, amber in the last hour), the best trading windows (green inside one), then today's medium / high impact scheduled events of this chart's market (the 5 PM - 5 PM CT session, at most 3) (FOMC, CPI, NFP, GDP + PCE, retail sales, EIA crude for CL, EIA gas for NG, ECB for 6E, China PMI for HG, jobless claims, PPI, ISM, API ...), under a thin rule. High impact bold; amber within the hour; red for 30 min after the release, then removed. The nightly keeps the list and drops event types that do not move the market. No settings.");
-    p->setVersion("1.4.0");   // = ecal::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Event Calendar v1.4.0 - at the top left of the price pane: the contract to trade and its roll day (red when the chart is on the old month), today's option expiry (0DTE, amber in the last hour), the best trading windows (white, bold inside one), then today's medium / high impact scheduled events of this chart's market (the 5 PM - 5 PM CT session, at most 3) (FOMC, CPI, NFP, GDP + PCE, retail sales, EIA crude for CL, EIA gas for NG, ECB for 6E, China PMI for HG, jobless claims, PPI, ISM, API ...), under a thin rule. High impact bold; amber within the hour; red for 30 min after the release, then removed. The nightly keeps the list and drops event types that do not move the market. No settings.");
+    p->setVersion("1.4.1");   // = ecal::VERSION (gex-build reads this literal)
     return p;
 }

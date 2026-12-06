@@ -20,7 +20,8 @@
 #include <vector>
 
 namespace ecal {
-static const char* const VERSION = "1.4.0";   // (1.4.0, Rassul 2026-12-06 07:39-07:42 CT "indicate the most active times for trading .. I need to know when to trade the market", "make sure it doesn't overlap the SR box", "ok") a 3rd top line "Best": the market's two best windows from lsFlexLevels\LRA-ActiveTimes-<MKT>.csv (the nightly lra.active_times), green while inside one, else grey with the time to the next
+static const char* const VERSION = "1.4.1";   // (1.4.1, 2026-12-06 08:05 "use white font") the Best line in white, bold inside a window
+// was static const char* const VERSION = "1.4.0";   // (1.4.0, Rassul 2026-12-06 07:39-07:42 CT "indicate the most active times for trading .. I need to know when to trade the market", "make sure it doesn't overlap the SR box", "ok") a 3rd top line "Best": the market's two best windows from lsFlexLevels\LRA-ActiveTimes-<MKT>.csv (the nightly lra.active_times), green while inside one, else grey with the time to the next
 // was static const char* const VERSION = "1.3.1";   // (1.3.1, 2026-12-03) the chart state is created in calc, never in draw (memory growth fix)
 // was static const char* const VERSION = "1.3.0";   // (1.3.0, Rassul 2026-12-02 11:57 CT "move the calenar to the upper left without any black space to its left") the top-left corner again (EventCal.cpp)
 // was VERSION = "1.2.0";   // (1.2.0, Rassul 2026-11-27 08:40 CT "move the calendar to the top center") centred over the candles (the pane's left edge to the last bar), on the pane's top edge
@@ -358,8 +359,8 @@ inline Layout layout(const std::vector<Row>& R, const std::function<int(const st
     }
     if (B.state != BS_NONE) {   // (1.4.0) the best windows: green while inside one, else grey with the time to the next
         G g; g.a = "Best"; g.b = B.text; g.c = B.count; g.ba = true;
-        if (B.state == BS_IN) { g.ca = g.cb = g.cc = C_GREEN; g.bb = g.bc = true; }
-        else { g.ca = C_TEXT; g.cb = g.cc = C_DIM; }
+        g.ca = g.cb = g.cc = C_TEXT;   // (1.4.1, Rassul 08:04-08:05 "use white font") white; bold while inside a window
+        if (B.state == BS_IN) g.bb = g.bc = true;
         top.push_back(g);
     }
     if (top.empty() && R.empty()) return L;

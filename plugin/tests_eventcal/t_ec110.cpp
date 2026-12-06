@@ -82,10 +82,10 @@ int main(){
     CHECK(bestLine(Times(),mon).state==BS_NONE,"no file = no line");
     auto tw=[](const std::string& s,bool){return (int)s.size()*6;};
     Layout Lb=layout({},tw,contractLine("ES","ESZ6",mon+9*60),expiryLine("ES",mon+9*60),B1);
-    bool g=false; for(auto& c:Lb.cells) if(c.text=="Best" && c.col==C_GREEN) g=true;
-    CHECK(Lb.h==2+3*ROW_H+2 && g,"3 top lines, Best green inside a window");
+    bool g=false; for(auto& c:Lb.cells) if(c.text==B1.text && c.col==C_TEXT && c.bold) g=true;
+    CHECK(Lb.h==2+3*ROW_H+2 && g,"3 top lines, Best white bold inside a window");
     Layout Lo=layout({},tw,contractLine("ES","ESZ6",mon+12*60),expiryLine("ES",mon+12*60),B2);
-    bool dim=false; for(auto& c:Lo.cells) if(c.text==B2.text && c.col==C_DIM) dim=true; CHECK(dim,"grey outside");
+    bool dim=false; for(auto& c:Lo.cells) if(c.text==B2.text && c.col==C_TEXT && !c.bold) dim=true; CHECK(dim,"white plain outside");
     for(auto& cc:Lb.cells) CHECK(cc.x+cc.w<=Lb.w,"Best inside the box");
     std::string st=statusText("ES","x",{},"top left",ContractLine(),ExpiryLine(),"ESZ6",B1,"ok"); CHECK(st.find("BEST,in,8:30-10:00 AM")!=std::string::npos,"status BEST line");
   }
