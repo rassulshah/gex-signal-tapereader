@@ -33,6 +33,20 @@ int main() {
     srh::Run r2 = srh::latest(Cv, L, "ES", 180, 0.25, 4.5); C(!r2.ok, "a 4.5x floor hides it");
     srh::Run r3 = srh::latest(Cv, L, "ES", 180, 0.25, 1.5, 0.05, 4.0); C(!r3.ok, "0.5 / 4.0 = 0.125 ADR deep > the 0.05 cap: hidden");
     srh::Run r4 = srh::latest(Cv, L, "ES", 180, 0.25, 1.5, 0.30, 4.0); C(r4.ok && r4.adrD > 0.12 && r4.adrD < 0.13, "under a 0.30 cap: shown, 0.125 ADR");
+    {   // (1.2.0) a breakout that never closes back = no stop run, and the broken level gives no later push
+        auto C3 = Cv; auto at3 = [&](int h, int m) -> srh::Cdl& { for (auto& c : C3) if (c.t == T(h, m)) return c; return C3[0]; };
+        for (auto& c : C3) if (c.t >= T(9, 9)) { c.o = 101.6; c.h = 101.9; c.l = 101.3; c.c = 101.7; }   // stays above ONH / LonHI after 9:06
+        srh::Run b = srh::latest(C3, L, "ES", 180, 0.25, 1.5); C(!b.ok, "(1.2.0) no close back within 3 candles = a breakout, not a stop run");
+        for (auto& c : C3) if (c.t >= T(9, 30)) { c.o = 100.2; c.h = 100.4; c.l = 100.0; c.c = 100.2; }   // falls back below both
+        at3(9, 45).h = 101.3; at3(9, 45).c = 100.4; at3(9, 45).buy = 500;                                   // then pokes ONH again and closes back
+        srh::Run b2 = srh::latest(C3, L, "ES", 180, 0.25, 1.5); C(!b2.ok, "(1.2.0) ONH / LonHI broke at 9:03-9:06: a later poke through them is not a stop run"); }
+    {   // (1.2.0) a close back on the 3rd candle after the extreme still counts; the 4th does not
+        auto C4 = Cv; for (auto& c : C4) if (c.t >= T(9, 9) && c.t <= T(9, 15)) c.c = 101.2;
+        for (auto& c : C4) if (c.t == T(9, 15)) c.c = 100.4;
+        C(srh::latest(C4, L, "ES", 180, 0.25, 1.5).ok, "(1.2.0) closed back on the 3rd candle after the extreme: a stop run");
+        for (auto& c : C4) if (c.t == T(9, 15)) c.c = 101.2;
+        for (auto& c : C4) if (c.t == T(9, 18)) c.c = 100.4;
+        C(!srh::latest(C4, L, "ES", 180, 0.25, 1.5).ok, "(1.2.0) only on the 4th: a breakout"); }
     std::printf("[3] the nightly file\n");
     srh::Par P; std::string why;
     C(srh::parse({ "VERSION,1", "MARKET,ES", "MIN_X,1.25", "MAX_ADR,0.32", "ADR,52.5,2026-12-07", "ASOF,2026-12-05" }, "ES", P, why) && P.tuned && P.minX == 1.25 && P.maxAdr == 0.32 && P.adr == 52.5, "good file");

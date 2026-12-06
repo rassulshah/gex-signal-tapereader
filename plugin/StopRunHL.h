@@ -41,7 +41,8 @@
 #include <vector>
 
 namespace srh {
-static const char* const VERSION = "1.1.1";   // 1.1.1 (2026-12-06 07:42 "swap time and the name of the market") time on line 1 with the level, the market big on line 2
+static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-06 08:22-08:23 "are you sure you are measuring stop runs correctly ?", "ok fix") a stop run must close back across its level within 3 candles of its extreme; a level that broke (no close back) is gone for the session - matches lra.hodlod_sweep 1.3.0
+// was VERSION = "1.1.1";   // 1.1.1 (2026-12-06 07:42 "swap time and the name of the market") time on line 1 with the level, the market big on line 2
 // was VERSION = "1.1.0";   // 1.1.0 (22:16-22:24 his sketch, tile B, "build") a compact tile per market, header SR
 // was VERSION = "1.0.5";   // 1.0.5 (21:59 his chart: the 3rd line touched the next row) rows 3 px taller
 // was VERSION = "1.0.4";   // 1.0.4 (16:29 his chart: no box) a row = the market's fresh line whatever the clock's session (weekends show the last session); compact rows (3 lines + 3 px, 2 px apart) so 7 markets fit a normal price pane; rowsWith() drops markets with no line when it is short of room
@@ -50,7 +51,7 @@ static const char* const VERSION = "1.1.1";   // 1.1.1 (2026-12-06 07:42 "swap t
 // was "1.0.1";   // 1.0.1 (2026-12-05 16:10 CT Rassul "make sure there is no blackspace on the left of the stop run box"): the rows fill the box edge to edge (1 px inside the frame) and the market name sits on the row's own colour - no dark block, no gap
 static const double MIN_X_DEFAULT = 1.5;
 static const double HB_MIN = 1.5;   // a hit back is named from Strong (1.5x) up; normal volume (about 1.0x) is not a hit back
-static const int NORM_N = 20, NORM_MIN = 5, ATR_N = 14, PUSH_CAP = 60;
+static const int NORM_N = 20, NORM_MIN = 5, ATR_N = 14, PUSH_CAP = 60, RECLAIM_N = 3;   // (1.2.0) RECLAIM_N: candles after the extreme for the close back
 static const long long FRESH_MS = 6LL * 3600 * 1000;
 static const char* const ORDER[7] = { "ES", "NQ", "CL", "GC", "HG", "NG", "EU" };
 static const char* const WORDS[4] = { "Moderate", "Strong", "Big", "Huge" };
@@ -134,10 +135,12 @@ inline Run latest(const std::vector<Cdl>& C, const std::vector<Lv>& L, const std
         struct Pu { Run r; double px = 0; };
         std::map<int, Pu> push;    // extreme candle -> push (its level = the one nearest the extreme)
         std::map<int, int> nlv;
+        std::set<std::string> broken;   // (1.2.0) levels that broke earlier this session (no close back within RECLAIM_N candles): no more pushes
         for (int k : R) {
             if (k < 1) continue;
             for (const Lv& v : L) {
                 if (v.side != d) continue;
+                if (broken.count(v.name)) continue;
                 const double px = v.px;
                 const bool through = d < 0 ? C[(size_t)k].h >= px + 2 * tick - 1e-12 : C[(size_t)k].l <= px - 2 * tick + 1e-12;
                 const bool prev = d < 0 ? C[(size_t)k - 1].h < px + tick * 0.5 : C[(size_t)k - 1].l > px - tick * 0.5;
@@ -150,6 +153,10 @@ inline Run latest(const std::vector<Cdl>& C, const std::vector<Lv>& L, const std
                 }
                 int p = k; for (int j = k; j <= end; ++j) if (d < 0 ? C[(size_t)j].h > C[(size_t)p].h : C[(size_t)j].l < C[(size_t)p].l) p = j;
                 const double ext = d < 0 ? C[(size_t)p].h : C[(size_t)p].l;
+                {   // (1.2.0) closed back across within RECLAIM_N candles of the extreme? if not (and that is decided), the level broke
+                    bool b3 = false; for (int q = p; q <= std::min(last, p + RECLAIM_N); ++q) if (d < 0 ? C[(size_t)q].c < px : C[(size_t)q].c > px) { b3 = true; break; }
+                    if (!b3 && p + RECLAIM_N <= last) broken.insert(v.name);
+                }
                 double mx = -1; for (int j = k; j <= p; ++j) mx = std::max(mx, attX(C, j, d));
                 nlv[p] += 1;
                 auto it = push.find(p);
@@ -167,11 +174,11 @@ inline Run latest(const std::vector<Cdl>& C, const std::vector<Lv>& L, const std
             r.isExt = std::fabs(r.ext - (d < 0 ? hi : lo)) <= tick * 1.01;
             const double px = kv.second.px;
             r.adrD = adr > 0 ? std::fabs(r.ext - px) / adr : -1;
-            for (int j = kv.first; j <= last; ++j) if (d < 0 ? C[(size_t)j].c < px : C[(size_t)j].c > px) { r.back = true; break; }
+            for (int j = kv.first; j <= std::min(last, kv.first + RECLAIM_N); ++j) if (d < 0 ? C[(size_t)j].c < px : C[(size_t)j].c > px) { r.back = true; break; }   // (1.2.0) within RECLAIM_N candles
             for (int j = kv.first + 1; j <= std::min(last, kv.first + 3); ++j) r.hb = std::max(r.hb, defX(C, j, d < 0 ? -1 : 1));
             r.absorbed = attX(C, kv.first, d < 0 ? -1 : 1) >= 2.0 && (d < 0 ? C[(size_t)kv.first].c < px : C[(size_t)kv.first].c > px);
             const bool deepOk = !(maxAdr > 0 && adr > 0) || r.adrD <= maxAdr;
-            if (r.x >= minX && deepOk && (!best.ok || r.t > best.t)) best = r;
+            if (r.back && r.x >= minX && deepOk && (!best.ok || r.t > best.t)) best = r;   // (1.2.0) a stop run = it closed back across (else a breakdown / breakout)
         }
     }
     return best;
