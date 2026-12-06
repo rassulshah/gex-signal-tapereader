@@ -18,6 +18,7 @@ int main() {
     std::vector<srh::Cdl> Cv;   // ES 3-min, END times, from 7:03 to 10:00
     for (long long t = T(7, 3); t <= T(10, 0); t += 180) { srh::Cdl c; c.t = t; c.o = 99.5; c.h = 99.75; c.l = 99.25; c.c = 99.5; c.buy = 100; c.sell = 100; Cv.push_back(c); }
     auto at = [&](int h, int m) -> srh::Cdl& { for (auto& c : Cv) if (c.t == T(h, m)) return c; return Cv[0]; };
+    at(8, 30).h = 100.0;                                                   // (1.3.0) the last swing high before the push (the stops sit above it)
     at(9, 3).h = 101.0; at(9, 3).c = 100.6; at(9, 3).buy = 400;            // crosses LonHI (100.5) 2+ ticks, buyers 4x
     at(9, 6).h = 101.5; at(9, 6).c = 101.2; at(9, 6).buy = 300;             // and ONH (101.0): the push's extreme 101.5
     at(9, 9).h = 101.2; at(9, 9).c = 100.4; at(9, 12).c = 100.3; at(9, 15).c = 100.2;   // 3 closes back under LonHI
@@ -47,6 +48,11 @@ int main() {
         for (auto& c : C4) if (c.t == T(9, 15)) c.c = 101.2;
         for (auto& c : C4) if (c.t == T(9, 18)) c.c = 100.4;
         C(!srh::latest(C4, L, "ES", 180, 0.25, 1.5).ok, "(1.2.0) only on the 4th: a breakout"); }
+    {   // (1.3.0) a push through a level that does not run the last swing high (a lower high) is not a stop run
+        auto C5 = Cv; for (auto& c : C5) { if (c.t == T(8, 30)) c.h = 101.75; }   // the last swing high 101.75 above the 9:06 extreme 101.5   // a swing high at 102 earlier (3 flat candles each side)
+        C(!srh::latest(C5, L, "ES", 180, 0.25, 1.5).ok, "(1.3.0) the 9:06 extreme 101.5 stays under the 8:30 swing high 101.75: no stop run");
+        for (auto& c : C5) if (c.t == T(8, 30)) c.h = 101.25;
+        C(srh::latest(C5, L, "ES", 180, 0.25, 1.5).ok, "(1.3.0) swing high 101.25 run by 101.5: a stop run"); }
     std::printf("[3] the nightly file\n");
     srh::Par P; std::string why;
     C(srh::parse({ "VERSION,1", "MARKET,ES", "MIN_X,1.25", "MAX_ADR,0.32", "ADR,52.5,2026-12-07", "ASOF,2026-12-05" }, "ES", P, why) && P.tuned && P.minX == 1.25 && P.maxAdr == 0.32 && P.adr == 52.5, "good file");

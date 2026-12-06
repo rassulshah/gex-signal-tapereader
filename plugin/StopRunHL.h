@@ -32,6 +32,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -41,7 +42,8 @@
 #include <vector>
 
 namespace srh {
-static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-06 08:22-08:23 "are you sure you are measuring stop runs correctly ?", "ok fix") a stop run must close back across its level within 3 candles of its extreme; a level that broke (no close back) is gone for the session - matches lra.hodlod_sweep 1.3.0
+static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-06 08:33 "some of these dont even run highs or lows") the push must also run the last swing low / high (3 candles each side) - matches lra.hodlod_sweep 1.4.0
+// was VERSION = "1.2.0";   // 1.2.0 (2026-12-06 08:22-08:23 "are you sure you are measuring stop runs correctly ?", "ok fix") a stop run must close back across its level within 3 candles of its extreme; a level that broke (no close back) is gone for the session - matches lra.hodlod_sweep 1.3.0
 // was VERSION = "1.1.1";   // 1.1.1 (2026-12-06 07:42 "swap time and the name of the market") time on line 1 with the level, the market big on line 2
 // was VERSION = "1.1.0";   // 1.1.0 (22:16-22:24 his sketch, tile B, "build") a compact tile per market, header SR
 // was VERSION = "1.0.5";   // 1.0.5 (21:59 his chart: the 3rd line touched the next row) rows 3 px taller
@@ -51,7 +53,7 @@ static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-06 08:22-08:23 "
 // was "1.0.1";   // 1.0.1 (2026-12-05 16:10 CT Rassul "make sure there is no blackspace on the left of the stop run box"): the rows fill the box edge to edge (1 px inside the frame) and the market name sits on the row's own colour - no dark block, no gap
 static const double MIN_X_DEFAULT = 1.5;
 static const double HB_MIN = 1.5;   // a hit back is named from Strong (1.5x) up; normal volume (about 1.0x) is not a hit back
-static const int NORM_N = 20, NORM_MIN = 5, ATR_N = 14, PUSH_CAP = 60, RECLAIM_N = 3;   // (1.2.0) RECLAIM_N: candles after the extreme for the close back
+static const int NORM_N = 20, NORM_MIN = 5, ATR_N = 14, PUSH_CAP = 60, RECLAIM_N = 3, SWING_K = 3;   // (1.2.0) RECLAIM_N: candles after the extreme for the close back
 static const long long FRESH_MS = 6LL * 3600 * 1000;
 static const char* const ORDER[7] = { "ES", "NQ", "CL", "GC", "HG", "NG", "EU" };
 static const char* const WORDS[4] = { "Moderate", "Strong", "Big", "Huge" };
@@ -121,6 +123,18 @@ inline int startMin(long long tEnd, int spb) { const long long s = tEnd - spb; r
 
 // every push of the session's RTH so far (closed candles + the forming one last) -> the latest one with a burst >= minX
 // C: this session's candles from its 17:00 start (the 20 / 14 candles before the RTH open give the norms); tick > 0
+// (1.3.0) the most recent swing low (d > 0) / high (d < 0) confirmed before candle k: SWING_K candles each side, all before k; NaN = none
+inline double lastSwing(const std::vector<Cdl>& C, int k, int d) {
+    for (int j = k - 1 - SWING_K; j >= SWING_K; --j) {
+        bool ok = true;
+        for (int q = j - SWING_K; q <= j + SWING_K && ok; ++q) {   // >= the candles before, strictly beyond the candles after (a flat run is no swing)
+            if (q == j) continue;
+            ok = d > 0 ? (q < j ? C[(size_t)j].l <= C[(size_t)q].l : C[(size_t)j].l < C[(size_t)q].l) : (q < j ? C[(size_t)j].h >= C[(size_t)q].h : C[(size_t)j].h > C[(size_t)q].h);
+        }
+        if (ok) return d > 0 ? C[(size_t)j].l : C[(size_t)j].h;
+    }
+    return std::numeric_limits<double>::quiet_NaN();
+}
 inline Run latest(const std::vector<Cdl>& C, const std::vector<Lv>& L, const std::string& m, int spb, double tick, double minX, double maxAdr = -1, double adr = -1,
                   double* rthHi = nullptr, double* rthLo = nullptr) {
     Run best; if (C.size() < 3 || !(tick > 0) || spb <= 0) return best;
@@ -132,7 +146,7 @@ inline Run latest(const std::vector<Cdl>& C, const std::vector<Lv>& L, const std
     if (rthLo) *rthLo = lo;
     const int last = R.back();
     for (int d : { -1, 1 }) {
-        struct Pu { Run r; double px = 0; };
+        struct Pu { Run r; double px = 0; int k = 0; };
         std::map<int, Pu> push;    // extreme candle -> push (its level = the one nearest the extreme)
         std::map<int, int> nlv;
         std::set<std::string> broken;   // (1.2.0) levels that broke earlier this session (no close back within RECLAIM_N candles): no more pushes
@@ -162,7 +176,7 @@ inline Run latest(const std::vector<Cdl>& C, const std::vector<Lv>& L, const std
                 auto it = push.find(p);
                 const double before = it == push.end() ? -1.0 : it->second.r.x;
                 if (it == push.end() || std::fabs(ext - px) < std::fabs(ext - it->second.px)) {
-                    Pu u; u.px = px; Run& r = u.r; r.ok = true; r.dir = d < 0 ? -1 : 1; r.name = v.name; r.key = v.key; r.t = C[(size_t)p].t; r.ext = ext;
+                    Pu u; u.px = px; u.k = k; Run& r = u.r; r.ok = true; r.dir = d < 0 ? -1 : 1; r.name = v.name; r.key = v.key; r.t = C[(size_t)p].t; r.ext = ext;
                     r.x = std::max(mx, before);
                     push[p] = u;
                 } else it->second.r.x = std::max(before, mx);
@@ -178,7 +192,9 @@ inline Run latest(const std::vector<Cdl>& C, const std::vector<Lv>& L, const std
             for (int j = kv.first + 1; j <= std::min(last, kv.first + 3); ++j) r.hb = std::max(r.hb, defX(C, j, d < 0 ? -1 : 1));
             r.absorbed = attX(C, kv.first, d < 0 ? -1 : 1) >= 2.0 && (d < 0 ? C[(size_t)kv.first].c < px : C[(size_t)kv.first].c > px);
             const bool deepOk = !(maxAdr > 0 && adr > 0) || r.adrD <= maxAdr;
-            if (r.back && r.x >= minX && deepOk && (!best.ok || r.t > best.t)) best = r;   // (1.2.0) a stop run = it closed back across (else a breakdown / breakout)
+            const double sw = lastSwing(C, kv.second.k, d > 0 ? 1 : -1);   // (1.3.0) the stops sit beyond the last swing low / high: the push must run it
+            const bool ran = std::isfinite(sw) && (d < 0 ? r.ext >= sw + tick - 1e-12 : r.ext <= sw - tick + 1e-12);
+            if (ran && r.back && r.x >= minX && deepOk && (!best.ok || r.t > best.t)) best = r;   // (1.2.0) a stop run = it closed back across (else a breakdown / breakout)
         }
     }
     return best;
