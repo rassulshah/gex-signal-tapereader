@@ -28,7 +28,8 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-05 21:26-21:30 CT Rassul "lets also add the signal line under the RS RTS line. this line indicates either a cob or a Rly and only the latest one", "only the time is enough", "goback to prior cob", "so this signal can be cob or it can be Rly , it will always be the latest signal only", "build"; mockup stoprun-pane.html v15): the Signal row under the RS row - each market's LATEST Cob or Rly (whichever is newer; a wave that is both = Cob), green up / red down, "Cob PWH" + arrow over the time (a Rly: "Rly" + arrow); the line value gains an 8th field
+static const char* const VERSION = "1.6.1";   // 1.6.1 (22:12 his CL chart: the 7th chip wrapped, a tall empty box) tighter chips before wrapping
+// was static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-05 21:26-21:30 CT Rassul "lets also add the signal line under the RS RTS line. this line indicates either a cob or a Rly and only the latest one", "only the time is enough", "goback to prior cob", "so this signal can be cob or it can be Rly , it will always be the latest signal only", "build"; mockup stoprun-pane.html v15): the Signal row under the RS row - each market's LATEST Cob or Rly (whichever is newer; a wave that is both = Cob), green up / red down, "Cob PWH" + arrow over the time (a Rly: "Rly" + arrow); the line value gains an 8th field
 // was static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-05 13:58-14:10 CT Rassul "does the session relative strength update for each session like Asia , London etc ? Also I want a rank instead of a ratio so the strongest market has a rank of 1 and it is to the left while the weakest market is to the right with a higher number", mockup rs-3h-mockup.html v3, "Go for all"): the RS restarts at each of 3 sessions - Asia 5 PM, London 2 AM, RTH at the market's open (rsStart) - and its chip shows the rank #1 (strongest, left) .. #n (weakest, right) instead of the ratio; the shade still by strength; the header "RS Asia" / "RS Lon" / "RS RTH" when every market is in the same session
 // was static const char* const VERSION = "1.4.0";   // 1.4.0 (2026-12-05 13:51-14:04 CT Rassul "indicate if the 3hr is rotating up or dn", "put the 3h in its own row above the rs line it will be the HTFR line that indicates the higher time frame rotation", mockup rs-3h-mockup.html v2, "I'll go with your recommendation"): the HTFR line - each market's 3-hour ZigZag rotation (htfDir, the walk of trade_def.htf_levels / the Cob's 3-hour S / R), a green up / red down chip above its RS chip; the line value gains a 7th field (old 6-field values still read)
 // was static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-04 09:33 CT): the Cob line its own box at the bottom centre (newest left), the RS chips two rows tall (rsLayout / cobLayout)
@@ -242,7 +243,7 @@ inline void outline(std::vector<Item>& it, int x, int y, int w, int h) {
     it.push_back(Item{ 0, x, y, x + 1, y + h, C_WHITE, "", 0 }); it.push_back(Item{ 0, x + w - 1, y, x + w, y + h, C_WHITE, "", 0 });
 }
 // the RS box at (x0, y0), at most maxW wide: header "RS", then the chips, each 2 * lineH tall (wraps onto another chip row when narrow)
-inline Layout rsLayout(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW, const std::string& rsHdr = "RS") {
+inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW, const std::string& rsHdr, int CPAD, int GAP) {   // (1.6.1) the chip padding / gap as parameters
     Layout Lo; if (rs.empty() || maxW < 80 || lineH < 8) return Lo;
     // (1.4.0) each chip row has the HTFR row (one line: the market + its 3-hour arrow) above it, chip for chip in the same columns
     const int chipH = 2 * lineH, hH = lineH + 1, hdrW = std::max(std::max(textW("HTFR", false), textW(rsHdr, false)), textW("Signal", false)) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
@@ -289,6 +290,15 @@ inline Layout rsLayout(const std::vector<RsChip>& rs, int x0, int y0, int maxW, 
     Lo.items.reserve(it.size() + 1); Lo.items.push_back(Item{ 3, x0, y0, x0 + Lo.w, y0 + Lo.h, C_EDGE, "", 0 });
     Lo.items.insert(Lo.items.end(), it.begin(), it.end());
     return Lo;
+}
+// (1.6.1, Rassul 22:12 his CL chart: with the Signal row the 7th chip wrapped onto a 2nd row - a tall box, mostly empty) tighter chips
+// (2 px padding, 2 px apart) when the normal ones would wrap; wraps only when even those do not fit
+inline Layout rsLayout(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW, const std::string& rsHdr = "RS") {
+    const Layout A = rsLayoutP(rs, x0, y0, maxW, lineH, textW, rsHdr, CPAD, GAP);
+    const int one = 2 + (lineH + 1) + 2 + 2 * lineH + 2 + 2 * lineH + 3;   // a single chip row's height
+    if (A.w == 0 || A.h <= one) return A;
+    const Layout B = rsLayoutP(rs, x0, y0, maxW, lineH, textW, rsHdr, 2, 2);
+    return B.w > 0 && B.h < A.h ? B : A;
 }
 // the Cob box: centred on cx, its bottom edge ON `bottom`, inside [minX, maxX]; header "Cob", the chips newest-first left to right,
 // wrapping onto more rows (the box grows upwards). No Cobs = no box (w 0).

@@ -76,6 +76,8 @@ int main(int argc, char** argv) {
       { int pre = -1, post = -1; for (auto& i : R1.items) { if (i.k == 1 && i.s == r[0].pre) pre = i.y0; if (i.k == 1 && i.s == r[0].post) post = i.y0; } C(pre >= 0 && post > pre + 10, "RS: the market on the top row, the ratio under it"); }
       cbx::Layout R2 = cbx::rsLayout(r, 100, 10, 200, 15, tw); C(R2.h > R1.h && R2.w <= 200 && inside(R2), "RS narrow: wraps onto a 2nd chip row, inside its width");
       C(inside(R1), "RS: everything inside the frame");
+      {   // (1.6.1) a width where the normal chips wrap but the tight ones fit: one row
+        const int wN = R1.w; cbx::Layout T = cbx::rsLayout(r, 100, 10, wN - 6, 15, tw); C(T.w > 0 && T.h == R1.h && T.w <= wN - 6 && inside(T), "RS: tighter chips instead of a 2nd row when they fit"); }
       {   // (1.6.0) the Signal row: the latest Cob / Rly per market, encoded, decoded and drawn under the RS chip
         cbx::Line Ls; Ls.mkt = "NQ"; Ls.now = 1000000; Ls.sess = 990000; Ls.up = 10; Ls.dn = 5; Ls.htf = -1; Ls.sig.k = 'C'; Ls.sig.dir = -1; Ls.sig.t = 999000; Ls.sig.lv = "PWH";
         cbx::Line Dd; const bool dec = cbx::decode("NQ", cbx::encode(5, Ls), 5, Dd);
