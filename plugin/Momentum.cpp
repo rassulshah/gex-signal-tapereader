@@ -24,7 +24,8 @@
 #define SWD_KIND swd::MOM
 #define SWD_NAME "MOM"
 #define SWD_CLASS LsMOM
-#define SWD_VERSION "1.8.1"   // (1.8.1, review 2026-12-07) the forming-candle marks are cleared each update again (SweepDivHost liveRec)
+#define SWD_VERSION "1.8.2"   // (1.8.2, review 2026-12-07 evening) the live run walks only the last 4 sweep candles (SweepDiv run fromI; same answer, t_live)
+// was SWD_VERSION "1.8.1"   // (1.8.1, review 2026-12-07) the forming-candle marks are cleared each update again (SweepDivHost liveRec)
 // was SWD_VERSION "1.8.0"   // (1.8.0, Rassul 2026-12-05 11:40 CT "ive been talking about MFI all this time") back to the 1.6.0 behaviour: sweep-divergence colours, no pullback divergence
 // was SWD_VERSION "1.7.0"   // (1.7.0, Rassul 2026-12-05 11:30-11:33 CT "only look for pullback type divergences and color the indicator when they occur", "i dont need dots or anything else on the indicator, its purpose will be to identify divergences on different type of pullback tests") SweepDiv 1.7.0: the line is blue, red / green only from the earlier pivot to a Pb / Tst / Tbo / Toi pivot that diverges; the sweep-divergence colours are off
 // was SWD_VERSION "1.6.0"   // (1.6.0, Rassul 2026-12-03 19:37 CT "ok build") SweepDiv 1.5.0: the context rule (both pivot closes vs the session VWAP, or the pullback after a Price Wave Rly), no gap
@@ -32,5 +33,5 @@
 static void swdStamp(cppExtension* p);
 #include "SweepDivHost.h"
 static void swdStamp(cppExtension* p) {   // gex-build reads the version from the next line
-    p->setVersion("1.8.1");
+    p->setVersion("1.8.2");
 }

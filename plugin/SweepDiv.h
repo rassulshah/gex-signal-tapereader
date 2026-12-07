@@ -138,7 +138,10 @@ inline std::vector<int> rlyContext(const std::vector<Bar>& B, int per, const std
 }
 
 // every sweep of the closed candles B (the last one included); candles after a sweep are read only up to its reclaim
-inline Result run(const std::vector<Bar>& B, int kind, int per = 0, int openMin = -1, int closeMin = -1, const std::string& mkt = std::string()) {
+// (review 2026-12-07) fromI: the first sweep candle looked at (default 1 = all). The host's live run (twice a second, forming candle) passes
+// n - 1 - RECLAIM: a decision or a waiting window that involves the last candle can only start that close to the end, so the answer for the
+// last candle is the same as the full walk (t_swd: liveWindow) at a fraction of the cost
+inline Result run(const std::vector<Bar>& B, int kind, int per = 0, int openMin = -1, int closeMin = -1, const std::string& mkt = std::string(), int fromI = 1) {
     Result R; const int n = (int)B.size(); if (n < SMA_S + 2) return R;
     const std::vector<double> VW = USE_VWAP ? sessionVwap(B, per, openMin, closeMin) : std::vector<double>();
     const std::vector<double> I = osc(B, kind); const std::vector<Piv> PV = pivots(B);
@@ -149,6 +152,7 @@ inline Result run(const std::vector<Bar>& B, int kind, int per = 0, int openMin 
         size_t pc = 0; std::vector<Piv> known;                            // swings confirmed before candle i
         for (int i = 1; i < n; ++i) {
             while (pc < piv.size() && piv[pc].conf < i) known.push_back(piv[pc++]);
+            if (i < fromI) continue;
             if (known.empty()) continue;
             std::vector<const Piv*> P; for (size_t q = known.size(); q-- > 0 && (int)P.size() < SWINGS;) P.push_back(&known[q]);
             const int dir = -side;                                        // a swing low taken out -> bullish

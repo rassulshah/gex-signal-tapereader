@@ -126,7 +126,7 @@ void SWD_CLASS::liveRun(SWDState& S) {
     const long long now = swdMs(); if (S.liveN == (int)S.B.size() && now - S.liveMs < 500 && now >= S.liveMs) return;
     std::vector<swd::Bar> B = S.B; B.push_back(b);
     int om = -1, cm = -1; const std::string mk = mkey::norm(S.mkt); if (!svl::rthOf(mk.c_str(), om, cm)) { om = -1; cm = -1; }
-    S.RL = swd::run(B, SWD_KIND, S.spb, om, cm, S.mkt);   // (1.6.0) + the market for the Price Wave Rly context
+    S.RL = swd::run(B, SWD_KIND, S.spb, om, cm, S.mkt, (int)B.size() - 1 - swd::RECLAIM);   // (1.6.0) + the market for the Price Wave Rly context; (review 2026-12-07) only the last RECLAIM + 1 sweep candles
     S.liveRec.clear();   // (MFI 1.9.1 / MOM 1.8.1, review 2026-12-07) restored: the comment above had swallowed it, so a forming-candle mark that
                          // stopped qualifying stayed drawn
     for (const swd::Div& d : S.RL.decided) { const long long k = swd::dvKey(d); if (!S.rec.count(k)) S.liveRec[k] = d; }
