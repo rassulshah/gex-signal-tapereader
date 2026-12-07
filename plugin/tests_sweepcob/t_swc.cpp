@@ -270,6 +270,17 @@ int main() {
       C(ok && n > 3000, "wave ratio = size / the 20-wave mean (1.11.0: every wave kept)"); }
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
+    { // (1.63.0) the badge 2nd line = the retracement; a later test of the same Rly must be deeper (HG 12-07: Toi 5.5540, then a Tbo at 5.5615 = dropped)
+      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.63.0", "(1.63.0) retracement text");
+      swc::Engine T; for (int i = 0; i < 12; ++i) { swc::Bar b; b.h = 10; b.l = 9; T.B.push_back(b); }
+      T.B[4].l = 5.0; T.B[6].l = 6.0; T.B[8].l = 4.0; T.B[10].l = 4.0;   // pullback pivots: 5.0 (first), 6.0 (higher), 4.0 (deeper), 4.0 (equal)
+      swc::Wave r; r.dir = 1; r.rly = true; r.s = 0; r.e = 2; T.W.push_back(r);
+      for (int e : {4, 6, 8, 10}) { swc::Wave d; d.dir = -1; d.e = e; d.s = e - 1; d.tst = e != 4; d.toi = e == 4; d.ret = 0.5; T.W.push_back(d); swc::Wave u; u.dir = 1; u.s = e; u.e = e + 1; T.W.push_back(u); }
+      swc::markDeeper(T);
+      C(T.W[1].toi && !T.W[3].tst && T.W[3].ret < 0 && T.W[5].tst && !T.W[7].tst, "(1.63.0) a later pullback test shows only when deeper than the earlier ones (any type)");
+      swc::Wave r2; r2.dir = 1; r2.rly = true; r2.s = 10; r2.e = 11; T.W.push_back(r2);   // a newer Rly starts its own count
+      for (auto& w : T.W) { if (w.dir < 0) w.tst = true; }
+      swc::markDeeper(T); C(T.W[7].tst == false, "(1.63.0) equal depth is not deeper"); }
     std::printf(fails ? "t_swc: %d FAILED (%d passed)\n" : "t_swc: all %d passed\n", fails ? fails : passes, passes);
     return fails ? 1 : 0;
 }

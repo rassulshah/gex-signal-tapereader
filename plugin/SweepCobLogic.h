@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.62.0";   // 1.62.0 (2026-12-07 08:43 CT, Rassul "also implement 90 min rule on SR box"): StopRunHL 1.6.0 - an SR tile shows the run only for 90 minutes after its candle
+static const char* const VERSION = "1.63.0";   // 1.63.0 (2026-12-07 09:55 CT, Rassul "update the Tst 2nd line to have the amount of retracement instead", "all the pullback types that test"): the Pb / Tst / Tbo / Toi badge 2nd line = the retracement of the Rly / Cob ("55%", retText) instead of the order-flow letters
+// was VERSION = "1.62.0";   // 1.62.0 (2026-12-07 08:43 CT, Rassul "also implement 90 min rule on SR box"): StopRunHL 1.6.0 - an SR tile shows the run only for 90 minutes after its candle
 // was VERSION = "1.61.0";   // 1.61.0 (2026-12-07 08:18 CT, Rassul "latest signal needs to be within 90 minutes , otherwise dont show signal"): CobBoxLogic 1.8.0 - the RS box's Signal row only for a Rly / Cob of the last 90 minutes
 // was VERSION = "1.60.0";   // 1.60.0 (2026-12-07 08:09-08:12 CT, Rassul "its missing the badge , but the indicator is there", "lets add it to price wave"): lsSweepCobZig draws the Stop Spike SR / SRc / c badges itself (SpikeMarks.h, from lsStopSpike's journal) - no lsStopSpikeMarks needed
 // was VERSION = "1.59.0";   // 1.59.0 (2026-12-06 23:10-23:26 CT, Rassul "for toi, do you check to see if the distance and vol is less than the rly", "if the rally has a break then every type of pullback must be at or below the high of the break", his 6E 12-04 case "i think only this pullback wave qualifies if the 4 rules wasnt there", "go"): (1) BREAK RULE - when the Rly / Cob has a break candle (the B, breakPick) every pullback type (Pb / Tst / Tbo / Toi) needs its pivot at or below the break candle's high (bear: at or above its low) - inBreak(); (2) no first-4 limit for Pb / Tst / Tbo / Toi (PULL_MAX) - the look still ends at an opposite Rly / Cob, a newer same-side Rly / Cob, or the origin (Tst keeps up to 3); (3) Toi: its pivot may not trade past the Rly's origin (its distance under the Rly's)
@@ -138,6 +139,7 @@ struct Wave {
     bool bkt = false;   // (1.34.0) a pullback wave whose pivot trades back below the breakout candle's high (bear: above its low) - sets up an R like a Pb / Tst
     bool rly = false;                          // (1.4.0) Rly: a clean higher high (lower low) rally wave with the 60-min direction - see rlyOf()
     bool tst = false;                          // (1.27.0) Tst: a pullback that tested the Rly / Cob wave's break line - see markTst()
+    double ret = -1;                           // (1.63.0) the retracement of the Rly / Cob this pullback was badged for (0.55 = 55%), -1 = none
     int rev = -1;                              // (1.13.0) the Rev candle after this Pb / Lvp pullback (bar index), -1 = none - see markRev()
     std::string lv;                            // the swept levels ("S1/LonLO")
     bool sl = false;                           // (1.1.1, scan only) the origin swept a local swing and the pivot bar closed back through it
@@ -368,7 +370,7 @@ inline void markPb(Engine& T) {
             const double px = p.dir < 0 ? T.B[(size_t)p.e].l : T.B[(size_t)p.e].h;
             if (r.dir > 0 ? px < r.origin : px > r.origin) break;
             if (p.dr > 0 && std::atof(ratioText(p.dr, false, 1).c_str()) <= PBR_DR + 1e-9 &&   // the ratio as the ZigZag prints it (-0.6 counts)
-                pullOk(T, p, r) && inBreak(T, p, r, brk)) p.pb = true; } }   // (1.43.0) the one pullback rule (was: size < 0.70, retrace 0.38, no volume test)   // (1.16.0) distance only
+                pullOk(T, p, r) && inBreak(T, p, r, brk)) { p.pb = true; if (p.ret < 0) p.ret = pullRet(T, p, r); } } }   // (1.43.0) the one pullback rule (was: size < 0.70, retrace 0.38, no volume test)   // (1.16.0) distance only
 }
 
 static const int PIV_BACK = 3;   // (1.26.0) a B / broken pivot counts only for the last PIV_BACK (3) same-side pivots before the Rly (moved up in 1.33.0)
@@ -446,7 +448,7 @@ inline void markTst(Engine& T) {
             bool closedPast = false;   // (1.30.0) "price cannot close passed the break bar": any close of the pullback beyond the break candle
             for (int c = std::max(p.s, 0); c <= p.e && c < n; ++c) if (up ? T.B[(size_t)c].c < T.B[(size_t)bk].l : T.B[(size_t)c].c > T.B[(size_t)bk].h) { closedPast = true; break; }
             if (closedPast) break;   // the break failed: no Tst here or later
-            if (!p.pb && !p.lvp && p.dr > 0 && std::atof(ratioText(p.dr, false, 1).c_str()) < TST_DR - 1e-9 && pullOk(T, p, r) && inBreak(T, p, r, brk)) { p.tst = true; ++nTst; } } }   // (1.35.0) + under 70% of the Rly, less volume   // (1.28.0) up to 3 per break (was: the look ended at the first tag)
+            if (!p.pb && !p.lvp && p.dr > 0 && std::atof(ratioText(p.dr, false, 1).c_str()) < TST_DR - 1e-9 && pullOk(T, p, r) && inBreak(T, p, r, brk)) { p.tst = true; ++nTst; if (p.ret < 0) p.ret = pullRet(T, p, r); } } }   // (1.35.0) + under 70% of the Rly, less volume   // (1.28.0) up to 3 per break (was: the look ended at the first tag)
 }
 
 // (1.13.0, Rassul 2026-12-02 13:45-14:03 CT "the rev should fit the conditions of the blue bar", "here should be a rev") THE REV: after a Pb or
@@ -509,7 +511,7 @@ inline void markBkt(Engine& T) {
             ++cnt; if (p.e < 0 || p.e >= n) break;
             const Bar& pv = T.B[(size_t)p.e];
             if (up ? pv.l < r.origin : pv.h > r.origin) break;
-            if ((up ? pv.l <= bh : pv.h >= bh) && pullOk(T, p, r)) p.bkt = true; } }   // (1.43.0) + retrace 0.38   // (1.35.0) + under 70% of the Rly, less volume
+            if ((up ? pv.l <= bh : pv.h >= bh) && pullOk(T, p, r)) { p.bkt = true; if (p.ret < 0) p.ret = pullRet(T, p, r); } } }   // (1.43.0) + retrace 0.38   // (1.35.0) + under 70% of the Rly, less volume
 }
 // (1.48.0) Toi: see VERSION. The look ends at an opposite Rly / Cob, a newer same-side Rly / Cob, or a candle closing beyond the origin.
 inline void markToi(Engine& T) {
@@ -530,7 +532,20 @@ inline void markToi(Engine& T) {
             if (!inBreak(T, p, r, brkT)) continue;   // (1.59.0) the break rule
             if (pullRet(T, p, r) < PBR_RET - 1e-9) continue;
             if (rv > 0 && waveVol(T, p) > TOI_VOL_X * rv + 1e-9) continue;
-            p.toi = true; } }
+            p.toi = true; if (p.ret < 0) p.ret = pullRet(T, p, r); } }
+}
+// (1.63.0, Rassul 2026-12-07 09:57 CT "if there is a pullback test, the next tst needs to have a deeper retracement", "gold has valid lower 2nd
+// test, but copper is higher so it should not be displayed"): after a Pb / Tst / Tbo / Toi of a Rly / Cob, a later one of the same Rly / Cob shows
+// only when its pivot is beyond the deepest badged pivot so far (bullish: a lower low, bearish: a higher high); otherwise its badge is removed
+inline void markDeeper(Engine& T) {
+    const int n = (int)T.B.size();
+    for (size_t k = 0; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue; const bool up = r.dir > 0; bool have = false; double deep = 0;
+        for (size_t j = k + 1; j < T.W.size(); ++j) { Wave& p = T.W[j]; if ((p.rly || p.cob) && p.dir != r.dir) break;
+            if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }
+            if (!(p.pb || p.tst || p.bkt || p.toi) || p.e < 0 || p.e >= n) continue;
+            const double x = up ? T.B[(size_t)p.e].l : T.B[(size_t)p.e].h;
+            if (have && !(up ? x < deep - 1e-12 : x > deep + 1e-12)) { p.pb = p.tst = p.bkt = p.toi = false; p.ret = -1; continue; }
+            have = true; deep = x; } }
 }
 inline void markRev(Engine& T) {
     const int n = (int)T.B.size();
@@ -559,7 +574,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
             if (sz > 0) { Wave b; b.s = x; b.e = e2; b.conf = n - 1; b.dir = -d; T.done(b); } }
     }
     for (size_t k = nW; k < T.W.size(); ++k) T.W[k].live = true;
-    if (RLY_ON) { const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd); markPb(T); markTst(T); markBkt(T); markToi(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
+    if (RLY_ON) { for (Wave& w0 : T.W) w0.ret = -1; const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd); markPb(T); markTst(T); markBkt(T); markToi(T); markDeeper(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
     T.d = 0;   // every wave is in W now: no separate live leg / block
     return T;
 }
@@ -703,6 +718,8 @@ inline bool priorSamePivot(const Engine& E, size_t k, double& px) {
     px = q.dir > 0 ? E.B[(size_t)q.e].h : E.B[(size_t)q.e].l;
     return true;
 }
+// (1.63.0) a retracement as the badge shows it: 0.552 -> "55%", none -> ""
+inline std::string retText(double r) { if (!(r >= 0) || r > 9.99) return std::string(); char b[16]; std::snprintf(b, sizeof b, "%d%%", (int)std::lround(r * 100.0)); return b; }
 // a pullback wave k: "<bar before>\xB7<turn bar>"
 inline std::string pullOf(const Engine& E, const View& v, size_t k) {
     const Wave& w = E.W[k]; const int e = w.e; if (e < 1 || e >= (int)E.B.size()) return std::string();
@@ -753,7 +770,9 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             if (!of2.empty()) lv2 += (lv2.empty() ? "" : " ") + of2;
             bs.push_back(Bd{ "Cob", w.dir > 0 ? C_UP : C_DN, lv2, true }); }   // (1.23.0, Rassul 23:22 CT "for the Cob badge, put the level below the cob") "Cob" with its level on a small 2nd line   // (1.6.0, Rassul 08:08 CT "update the cob badge so its consistent with the Cob that i display on the Price Wave") the Price Wave Cob, nearest the ratio
         if (w.lvp) bs.push_back(Bd{ "Lvp", w.dir > 0 ? C_DN : C_UP, "" });   // (1.3.0) the Cob's colour
-        const std::string pof2 = (w.pb || w.tst || w.bkt || w.toi) ? pullOf(E, v, kw) : std::string();   // (1.47.0)
+        // (1.63.0, Rassul 2026-12-07 09:55 CT "update the Tst 2nd line to have the amount of retracement instead", "all the pullback types that test")
+        // Pb / Tst / Tbo / Toi: the 2nd line = how much of the Rly / Cob the pullback retraced ("55%"); the order-flow letters stay in the read box
+        const std::string pof2 = (w.pb || w.tst || w.bkt || w.toi) ? retText(w.ret) : std::string();   // was pullOf(E, v, kw) (1.47.0)
         if (w.pb && !w.lvp) bs.push_back(Bd{ "Pb", w.dir > 0 ? C_DN : C_UP, pof2, true });
         if (w.tst) bs.push_back(Bd{ "Tst", w.dir > 0 ? C_DN : C_UP, pof2, true });
         if (w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tbo", w.dir > 0 ? C_DN : C_UP, pof2, true });
