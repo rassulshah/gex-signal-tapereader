@@ -127,7 +127,7 @@ int main() {
           swc::View z = v; z.t = 0; z.b = 380; z.Y = [](double px) { return 380.0 - (px - 6500.0) / 1000.0 * 380.0; };
           const std::vector<swc::Prim> Z = swc::zigLayout(E, z, nullptr); std::vector<swc::Prim> ZT;
           for (const swc::Prim& p : Z) if (p.k == 1) { if (p.y0 < z.t || p.y1 > z.b || p.x0 < z.l || p.x1 > z.r) ok = false; for (const swc::Prim& q : ZT) if (swc::hits(p, q)) ok = false; ZT.push_back(p); } }
-      C(ok && texts > 40 && fills > 200 && lines == 24, "pane + ZigZag layouts: inside the pane, left of the last bar, no text on a text"); }
+      C(ok && texts > 40 && fills > 200 && lines == (swc::PB_ON || swc::LVP_ON ? 24 : 12) /* 1.66.0 no Pb ratio line */, "pane + ZigZag layouts: inside the pane, left of the last bar, no text on a text"); }
     { swc::Bar fb = B.back(); fb.h += 500; swc::View z; z.l = 0; z.t = 0; z.r = 2000; z.b = 400; z.first = (int)B.size() - 100; z.last = (int)B.size(); z.textW = [](const std::string& s) { return (int)s.size() * 7; };
       z.X = [](int i) { return (double)(i % 2000); }; z.Y = [](double) { return 200.0; };
       const std::vector<swc::Prim> Z = swc::zigLayout(E, z, &fb); bool dash = false; for (const swc::Prim& p : Z) if (p.dash) dash = true; C(dash, "the live leg is drawn dashed"); }
@@ -216,7 +216,7 @@ int main() {
       swc::View z2 = z; for (const swc::Prim& p : Z0) if (p.k == 1 && p.bar >= 0) z2.keep.push_back(p);
       bool clear = true; for (const swc::Prim& p : swc::zigLayout(E, z2, nullptr, &V)) if (p.k != 2 && (p.bar >= 0 || (p.k == 1 && p.s != "B" && p.s != "F"))) for (const swc::Prim& q : z2.keep) if (swc::hits(p, q)) clear = false;   // (1.33.0) the F too: drawn inside its candle like the old white B, it cannot move (the break candle moved next to it); (1.7.0) the B (inside its candle) and the test dots are not labels
       std::printf("Pb: %ld marks; last 400 bars: %zu prims, %ld badges, all clear of other labels: %s\n", pbs, Z0.size(), boxes, clear ? "yes" : "NO");
-      C(ok && pbs > 10 && clear, "Pb rules hold on every mark; labels and badges keep clear of the other indicators' labels"); }
+      C(ok && (swc::PB_ON ? pbs > 10 : pbs == 0) /* 1.66.0 no Pb */ && clear, "Pb rules hold on every mark; labels and badges keep clear of the other indicators' labels"); }
     { // (1.59.0) the break rule: every Pb / Tst / Tbo / Toi of a Rly / Cob with a B candle reaches it (bull: pivot low <= the B high; bear mirror),
       // a Toi never trades past its Rly's origin, and some pullbacks past the 4th are marked (no first-4 limit)
       const swc::Engine V = swc::liveView(E, nullptr); long n = 0, bad = 0, late = 0, toiPast = 0;
@@ -302,7 +302,7 @@ int main() {
             const double want = swc::volThOf(V, p.bar);
             if (!box || lines3 != 2 || (want > 0 && std::fabs(vt - std::round(std::min(want, 99.9) * 10) / 10) > 0.051)) ++bad3; }
         C(nb3 > 0 && bad3 == 0, "(1.64.0) B badge: line 3 = VolTH, inside the badge"); }
-      C(ok && lines > rlys / 2 && bs > rlys / 3 && bs <= 3 * rlys && fs == 0 /* 1.43.0 no F */ && pbCob > 0, "(1.20.0) Rly test lines thin blue, B badges (box + black text) up to 3 per Rly, F once per Rly at most, Pb after Cobs, Lvp over Pb"); }
+      C(ok && lines > rlys / 2 && bs > rlys / 3 && bs <= 3 * rlys && fs == 0 /* 1.43.0 no F */ && (swc::PB_ON ? pbCob > 0 : pbCob == 0) /* 1.66.0 no Pb */, "(1.20.0) Rly test lines thin blue, B badges (box + black text) up to 3 per Rly, F once per Rly at most, Pb after Cobs, Lvp over Pb"); }
     { // (1.8.0) the ratio: size / the mean of the last 20 same-way waves without those above 2.5x / below 0.2x their median
       bool ok = true; long n = 0, trimmed = 0;
       for (size_t k = 0; k < E.W.size(); ++k) { std::vector<double> v; for (size_t j = k; j-- > 0 && v.size() < 20;) if (E.W[j].dir == E.W[k].dir) v.push_back(E.W[j].size);
@@ -316,7 +316,7 @@ int main() {
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     { // (1.63.0) the badge 2nd line = the retracement; a later test of the same Rly must be deeper (HG 12-07: Toi 5.5540, then a Tbo at 5.5615 = dropped)
-      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.65.0", "(1.63.0) retracement text");
+      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.66.0", "(1.63.0) retracement text");
       swc::Engine T; for (int i = 0; i < 12; ++i) { swc::Bar b; b.h = 10; b.l = 9; T.B.push_back(b); }
       T.B[4].l = 5.0; T.B[6].l = 6.0; T.B[8].l = 4.0; T.B[10].l = 4.0;   // pullback pivots: 5.0 (first), 6.0 (higher), 4.0 (deeper), 4.0 (equal)
       swc::Wave r; r.dir = 1; r.rly = true; r.s = 0; r.e = 2; T.W.push_back(r);
