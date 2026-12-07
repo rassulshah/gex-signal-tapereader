@@ -2,6 +2,7 @@
 // py_waves.txt), the Cob / Lvp / Fail rules on built cases, no repaint (a replay stopped at any bar gives the same waves so far),
 // and the layouts (inside the pane, nothing right of the last bar, no text on another text).
 // Build: g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I.. t_swc.cpp -o t_swc && ./t_swc
+#include <map>
 #include "../SweepCobLogic.h"
 #include <cstdio>
 #include <algorithm>
@@ -30,6 +31,26 @@ int main() {
     { bool alt = true, ord = true, conf = true; for (size_t k = 1; k < E.W.size(); ++k) { if (E.W[k].dir == E.W[k - 1].dir) alt = false; if (E.W[k].s != E.W[k - 1].e) ord = false; }
       for (const swc::Wave& w : E.W) if (!(w.s < w.e && w.e < w.conf && w.size > 0)) conf = false;
       C(alt && ord && conf, "waves alternate, each starts on the previous pivot, confirmed after its pivot"); }
+    { // (1.64.0) every Cob beats the previous wave of its direction on distance and volume
+      long n = 0, bad = 0; for (size_t k = 0; k < E.W.size(); ++k) { const swc::Wave& w = E.W[k]; if (!w.cob) continue; ++n;
+          for (size_t j = k; j-- > 0;) { const swc::Wave& q = E.W[j]; if (q.dir != w.dir) continue;
+              double vw = 0, vq = 0; for (int i = w.s + 1; i <= w.e; ++i) vw += E.B[(size_t)i].v; for (int i = q.s + 1; i <= q.e; ++i) vq += E.B[(size_t)i].v;
+              if (!(w.size > q.size && vw > vq)) ++bad; break; } }
+      std::printf("(1.64.0) %ld Cobs, %ld not bigger than the prior same-way wave\n", n, bad);
+      C(n > 0 && bad == 0, "(1.64.0) a Cob has more distance AND volume than the previous wave of its direction"); }
+    { // (1.64.0) the Rly badge's 2nd line = the one level the Rly broke (closed beyond), by the SR tile order
+      const swc::Engine V2 = swc::liveView(E, nullptr);   // the Rly marks are made on the view
+      std::map<std::string, long> cnt; long rl = 0, none = 0, badName = 0;
+      for (size_t k = 0; k < V2.W.size(); ++k) { if (!V2.W[k].rly) continue; ++rl; const std::string s2 = swc::rlyBroke(V2, k);
+          if (s2.empty()) ++none; else { ++cnt[s2]; if (swc::brokeRank(s2) >= 99) ++badName; } }
+      { long bad = 0, vws = 0; for (size_t k = 0; k < V2.W.size(); ++k) { const swc::Wave& w = V2.W[k]; if (!w.rly) continue; bool ok2 = false;
+            for (int i = w.s + 1; i <= w.e; ++i) { const double vv = V2.VW[(size_t)i]; if (vv > 0 && (w.dir > 0 ? V2.B[(size_t)i].c > vv : V2.B[(size_t)i].c < vv)) ok2 = true; }
+            if (!ok2) ++bad; }
+        for (size_t i = 0; i < V2.VW.size(); ++i) if (V2.VW[i] > 0) ++vws;
+        C(bad == 0 && vws > (long)V2.B.size() / 2 && V2.VW.size() == V2.B.size(), "(1.64.0) every Rly has a candle closing beyond the Session VWAP (above for a bullish Rly)"); }
+      std::printf("(1.64.0) %ld Rlys: %ld broke no level;", rl, none); for (const auto& kv : cnt) std::printf(" %s %ld", kv.first.c_str(), kv.second); std::printf("\n");
+      C(rl > 100 && none < rl && badName == 0 && cnt.size() >= 4, "(1.64.0) Rly 2nd line = a named level it broke, or nothing");
+      C(swc::brokeRank("ONH") < swc::brokeRank("PhrH") && swc::brokeRank("PhrH") < swc::brokeRank("PDH") && swc::brokeRank("PWL") < swc::brokeRank("VAH") && swc::brokeRank("VAH") < swc::brokeRank("R1"), "(1.64.0) order: ON, Asia / London, prior hour, daily, weekly, volume, 3-hour"); }
     // ---- 3. Cob / Lvp / Fail on the real bars: every flag obeys its rule
     { long cob = 0, lvp = 0, fl = 0, bad = 0, s12 = 0, key = 0;
       for (size_t k = 0; k < E.W.size(); ++k) { const swc::Wave& w = E.W[k];
@@ -271,7 +292,7 @@ int main() {
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     { // (1.63.0) the badge 2nd line = the retracement; a later test of the same Rly must be deeper (HG 12-07: Toi 5.5540, then a Tbo at 5.5615 = dropped)
-      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.63.0", "(1.63.0) retracement text");
+      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.64.0", "(1.63.0) retracement text");
       swc::Engine T; for (int i = 0; i < 12; ++i) { swc::Bar b; b.h = 10; b.l = 9; T.B.push_back(b); }
       T.B[4].l = 5.0; T.B[6].l = 6.0; T.B[8].l = 4.0; T.B[10].l = 4.0;   // pullback pivots: 5.0 (first), 6.0 (higher), 4.0 (deeper), 4.0 (equal)
       swc::Wave r; r.dir = 1; r.rly = true; r.s = 0; r.e = 2; T.W.push_back(r);

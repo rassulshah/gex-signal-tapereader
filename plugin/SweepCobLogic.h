@@ -38,7 +38,9 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.63.0";   // 1.63.0 (2026-12-07 09:55 CT, Rassul "update the Tst 2nd line to have the amount of retracement instead", "all the pullback types that test"): the Pb / Tst / Tbo / Toi badge 2nd line = the retracement of the Rly / Cob ("55%", retText) instead of the order-flow letters
+static const char* const VERSION = "1.64.0";   // 1.64.0 (2026-12-07 10:44 CT, Rassul "the cob always has more distance and volume than the prior wave of the same type"): a Cob must beat the previous wave of its own direction on distance AND volume (beatsPrior)
+// (1.64.0, 10:46 CT "for the second line of the rly ... just show the level the Rly broke through, if any") the Rly badge's 2nd line = rlyBroke
+// was VERSION = "1.63.0";   // 1.63.0 (2026-12-07 09:55 CT, Rassul "update the Tst 2nd line to have the amount of retracement instead", "all the pullback types that test"): the Pb / Tst / Tbo / Toi badge 2nd line = the retracement of the Rly / Cob ("55%", retText) instead of the order-flow letters
 // was VERSION = "1.62.0";   // 1.62.0 (2026-12-07 08:43 CT, Rassul "also implement 90 min rule on SR box"): StopRunHL 1.6.0 - an SR tile shows the run only for 90 minutes after its candle
 // was VERSION = "1.61.0";   // 1.61.0 (2026-12-07 08:18 CT, Rassul "latest signal needs to be within 90 minutes , otherwise dont show signal"): CobBoxLogic 1.8.0 - the RS box's Signal row only for a Rly / Cob of the last 90 minutes
 // was VERSION = "1.60.0";   // 1.60.0 (2026-12-07 08:09-08:12 CT, Rassul "its missing the badge , but the indicator is there", "lets add it to price wave"): lsSweepCobZig draws the Stop Spike SR / SRc / c badges itself (SpikeMarks.h, from lsStopSpike's journal) - no lsStopSpikeMarks needed
@@ -157,8 +159,12 @@ struct Engine {
     std::map<long, Ext> XR;   // (1.10.0) the same, RTH bars only: a wave starting in RTH is judged against the RTH high / low
     long long offExt_ = 0;   // sweeps of 1.8x+ that were not at the session extreme (not a Cob)
     long long cobs_ = 0, lvps_ = 0, fails_ = 0;
+    // (1.64.0, Rassul 2026-12-07 10:51-10:52 CT "a rly high must close above the session vwap and vice versa") the Session VWAP at each bar's
+    // close, as lsSessionVWAP draws it: RTH bars = the RTH VWAP from the open, overnight bars = the O/N VWAP from 17:00, after the close = the
+    // RTH VWAP frozen; typical price (h + l + c) / 3 x volume (svl::Acc). 0 = none yet
+    std::vector<double> VW; svl::Acc accR, accO; long vwSess = -1; double rthLast = 0;
 
-    void reset() { B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = 0; }
+    void reset() { VW.clear(); accR.reset(); accO.reset(); vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = 0; }
     bool setMarket(const std::string& root, double tk, int spb) {
         reset(); mkt = cobs::mktKey(root); tick = tk > 0 ? tk : 0.25; perSec = spb > 0 ? spb : 180;
         return svl::rthOf(mkt.c_str(), openMin, closeMin);
@@ -214,6 +220,15 @@ struct Engine {
             if (w.dir > 0 ? B[(size_t)j].l > o.h : B[(size_t)j].h < o.l) return true; }
         return false;
     }
+    // (1.64.0, Rassul 2026-12-07 10:44 CT "the cob always has more distance and volume than the prior wave of the same type ... in this case
+    // the cob on nq must have more distance and volume but it didn't so it is not a cob"): the Cob wave beats the previous wave of its own
+    // direction on BOTH distance and volume (the candles after the origin up to the pivot, as Wave Volume sums them)
+    double wvol(const Wave& w) const { double v = 0; for (int i = w.s + 1; i <= w.e && i < (int)B.size(); ++i) v += B[(size_t)i].v; return v; }
+    bool beatsPrior(const Wave& w) const {
+        for (size_t k = W.size(); k-- > 0;) { const Wave& q = W[k]; if (q.dir != w.dir) continue;
+            return w.size > q.size + 1e-12 && wvol(w) > wvol(q); }
+        return true;   // no earlier wave of its direction: nothing to beat
+    }
     bool localSweep(const Wave& w) const {   // (1.1.1) the nearest earlier same-side pivot still unbroken when this origin printed
         bool have = false; double later = 0; const double eps = tick * 0.5;
         for (size_t k = W.size(); k-- > 0;) { const Wave& q = W[k]; if (q.dir != w.dir) continue;
@@ -240,7 +255,7 @@ struct Engine {
             ++q;
         }
         if (scan) { w.sw = sweptBy(w); w.ext = atExtreme(w); w.sl = localSweep(w); }
-        if (w.dr >= cobDr - 1e-9 && cobShape(w)) { const std::string lv = sweptBy(w);
+        if (w.dr >= cobDr - 1e-9 && cobShape(w) && beatsPrior(w)) { const std::string lv = sweptBy(w);   // (1.64.0) + beats the prior same-way wave
             if (!lv.empty()) { if (atExtreme(w)) { w.lv = lv; w.cob = true; ++cobs_; Look k; k.cob = me; looks.push_back(k); } else ++offExt_; } }
         W.push_back(w);
     }
@@ -249,6 +264,14 @@ struct Engine {
         klv::Bar kb; kb.days = (long)cobs::floorDiv(b.t, 86400); kb.endSec = (int)(b.t - (long long)kb.days * 86400); kb.h = (float)b.h; kb.l = (float)b.l; kb.c = (float)b.c; kb.o = (float)b.o; kb.v = b.v;
         K.push_back(kb);
         const svl::Cls c = svl::classify(kb.days, kb.endSec, perSec, openMin, closeMin); cls.push_back(c);
+        {   // (1.64.0) the Session VWAP at this bar
+            if (c.kind != svl::NONE && c.sess != vwSess) { vwSess = c.sess; accR.reset(); accO.reset(); rthLast = 0; }
+            const double tp = (b.h + b.l + b.c) / 3.0; double vw = 0;
+            if (c.kind == svl::RTH) { accR.add(tp, b.v); vw = accR.ok() ? accR.vw : 0; rthLast = vw; }
+            else if (c.kind == svl::ON) { accO.add(tp, b.v); vw = accO.ok() ? accO.vw : 0; }
+            else if (c.kind == svl::POST) vw = rthLast;
+            VW.push_back(vw);
+        }
         if (c.kind == svl::RTH && !L.count(c.sess)) {
             std::map<std::string, double>& m = L[c.sess];
             const std::vector<klv::Level> lv = klv::compute(K, perSec, openMin, closeMin, tick);
@@ -317,6 +340,7 @@ inline std::vector<int> hourDir(const Engine& E) {
         int d2 = d, e2 = ext; std::vector<std::pair<int, int> > x; cobs::Htf::step(H, (int)H.size() - 1, d2, e2, x); out[i] = d2; }
     return out;
 }
+inline bool vwapClose(const Engine& T, const Wave& w);   // (1.64.0) defined with rlyBroke
 inline bool rlyOf(const Engine& E, size_t k, const std::vector<int>& hd) {
     if (k < 2 || k >= E.W.size()) { return false; }
     const Wave& w = E.W[k]; const Wave& q = E.W[k - 2];
@@ -574,7 +598,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
             if (sz > 0) { Wave b; b.s = x; b.e = e2; b.conf = n - 1; b.dir = -d; T.done(b); } }
     }
     for (size_t k = nW; k < T.W.size(); ++k) T.W[k].live = true;
-    if (RLY_ON) { for (Wave& w0 : T.W) w0.ret = -1; const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd); markPb(T); markTst(T); markBkt(T); markToi(T); markDeeper(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
+    if (RLY_ON) { for (Wave& w0 : T.W) w0.ret = -1; const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd) && vwapClose(T, T.W[k]); markPb(T); markTst(T); markBkt(T); markToi(T); markDeeper(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
     T.d = 0;   // every wave is in W now: no separate live leg / block
     return T;
 }
@@ -738,6 +762,50 @@ inline std::string originOf(const Engine& E, const View& v, size_t k) {
     if (k >= 1 && priorSamePivot(E, k - 1, piv) && stopRunOver(E, piv, o - 1, o + 1, o, o + 1, bull)) all += 'S';
     return pof::originLine(all);
 }
+// (1.64.0, Rassul 2026-12-07 10:45-10:46 CT "for the second line of the rly ... just show the level the Rly broke through, if any .. so it could
+// be level, vol level, hourly high or low etc"): the ONE level the Rly wave broke - its origin on one side, a candle of the wave (after the origin, up
+// to the pivot) CLOSING beyond it. Every level type is looked at: the key levels, the volume levels (VAH / VAL / DPoc / WPoc / Open), the prior
+// clock hour's high / low at the pivot (PhrH / PhrL, from the bars) and the 3-hour R1 / R2 / S1 / S2; several = the first by the SR tile order
+// (overnight, Asia / London, prior hour, daily, weekly, then volume levels, then 3-hour). "" = it broke no level.
+// (1.64.0) a Rly needs a candle of its wave (after the origin, up to the pivot) closing beyond the Session VWAP: above it for a bullish Rly,
+// below it for a bearish one (a bar with no VWAP yet does not count)
+inline bool vwapClose(const Engine& T, const Wave& w) {
+    const int n = (int)T.B.size(); if ((int)T.VW.size() != n || w.s < 0 || w.e >= n) return false;
+    for (int i = w.s + 1; i <= w.e; ++i) { const double v = T.VW[(size_t)i]; if (!(v > 0)) continue;
+        if (w.dir > 0 ? T.B[(size_t)i].c > v : T.B[(size_t)i].c < v) return true; }
+    return false;
+}
+inline int brokeRank(const std::string& n) {
+    static const char* const ORD[] = { "ONH", "ONL", "AsiaHI", "AsiaLO", "LonHI", "LonLO", "PhrH", "PhrL", "PDH", "PDL", "PFH", "PFL", "PWH", "PWL",
+                                       "CWH", "CWL", "VAH", "VAL", "DPoc", "WPoc", "Open", "R1", "R2", "S1", "S2" };
+    for (int i = 0; i < (int)(sizeof ORD / sizeof ORD[0]); ++i) if (n == ORD[i]) return i;
+    return 99;
+}
+inline std::string rlyBroke(const Engine& E, size_t k) {
+    if (k >= E.W.size()) return std::string();
+    const Wave& w = E.W[k]; const int n = (int)E.B.size(); if (w.s < 0 || w.e <= w.s || w.e >= n) return std::string();
+    const int d = w.dir; const double eps = E.tick * 0.25;
+    const double o = d > 0 ? E.B[(size_t)w.s].l : E.B[(size_t)w.s].h;
+    std::vector<std::pair<std::string, double> > cand;
+    if ((int)E.cls.size() == n) { const std::map<long, std::map<std::string, double> >::const_iterator it = E.L.find(E.cls[(size_t)w.e].sess);
+        if (it != E.L.end()) for (const auto& kv : it->second) { if (kv.first == "PHH" || kv.first == "PHL") continue; cand.push_back(kv); } }
+    {   // the prior clock hour at the pivot (bar END times: the hour [H-1:00, H:00) = bars ending in (H-1:00, H:00])
+        const long long h1 = cobs::floorDiv(E.B[(size_t)w.e].t - 1, 3600) * 3600, h0 = h1 - 3600; double hh = -1e300, ll = 1e300;
+        for (int i = w.e; i >= 0 && E.B[(size_t)i].t > h0; --i) if (E.B[(size_t)i].t <= h1) { hh = std::max(hh, E.B[(size_t)i].h); ll = std::min(ll, E.B[(size_t)i].l); }
+        if (hh > -1e299) { cand.push_back(std::make_pair(std::string("PhrH"), hh)); cand.push_back(std::make_pair(std::string("PhrL"), ll)); } }
+    if ((int)E.hs.size() == n) { const cobs::HSnap& h = E.hs[(size_t)w.s];
+        if (h.r1ok) cand.push_back(std::make_pair(std::string("R1"), h.r1));
+        if (h.r2ok) cand.push_back(std::make_pair(std::string("R2"), h.r2));
+        if (h.s1ok) cand.push_back(std::make_pair(std::string("S1"), h.s1));
+        if (h.s2ok) cand.push_back(std::make_pair(std::string("S2"), h.s2)); }
+    std::string best; int br = 1000;
+    for (const auto& c : cand) { const double v = c.second; if (!std::isfinite(v)) continue;
+        if (!(d > 0 ? o < v - eps : o > v + eps)) continue;   // the origin on the other side
+        bool closed = false; for (int i = w.s + 1; i <= w.e; ++i) if (d > 0 ? E.B[(size_t)i].c > v + eps : E.B[(size_t)i].c < v - eps) { closed = true; break; }
+        if (!closed) continue;
+        const int rk = brokeRank(c.first); if (rk < br) { br = rk; best = c.first; } }
+    return best;
+}
 inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* form, const Engine* view = nullptr) {
     std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || E0.B.size() < 2) return P;
     Engine own; if (!view) { own = liveView(E0, form); view = &own; } const Engine& E = *view;   // (1.3.0) the live view: a provisional leg is dashed and repaints
@@ -777,7 +845,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         if (w.tst) bs.push_back(Bd{ "Tst", w.dir > 0 ? C_DN : C_UP, pof2, true });
         if (w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tbo", w.dir > 0 ? C_DN : C_UP, pof2, true });
         if (w.toi && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Toi", w.dir > 0 ? C_DN : C_UP, pof2, true });   // (1.48.0)   // (1.43.0) test of the break bar, when no Pb / Tst   // (1.27.0) the test of the break line, the Pb's colour   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
-        if (w.rly) bs.push_back(Bd{ "Rly", C_RLY, originOf(E, v, kw), true });                     // (1.5.0) a badge, as the others
+        if (w.rly) bs.push_back(Bd{ "Rly", C_RLY, rlyBroke(E, kw), true });   // (1.64.0) the level it broke (was originOf, the origin's order-flow letters)                     // (1.5.0) a badge, as the others
         for (const Bd& d : bs) { const std::string& b2 = d.s; const int bw2 = std::max(v.textW(b2), d.l2.empty() ? 0 : v.textW(d.l2)) + BADGE_PAD;
             const int hh = d.l2.empty() ? v.textH : 2 * v.textH - ROW2_CUT;
             Prim f; f.k = 0; f.col = d.col; f.x0 = p.x1 - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = w.e;
