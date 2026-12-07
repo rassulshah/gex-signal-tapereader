@@ -103,7 +103,7 @@ int main() {
     C(R[0].l3 == "SR 4.0x \xB7 No HB", "(1.1.0) line 3: SR size and the hit back (none here: the defenders traded 1.0x after the high)");
     { srh::Line hbL = Lb; hbL.hb = 2.13; std::vector<srh::Line> H1{ hbL }; auto Rh = srh::rows(H1, T(9, 30)); C(Rh[0].l3 == "SR 4.0x \xB7 HB 2.1x", "a 2.13x hit back reads HB 2.1x"); }
     C(R[1].none && R[1].l1 == "no SR yet" && R[6].mkt == "6E" && R[6].l1 == "-", "NQ no run yet; 6E no line");
-    { auto Rw = srh::rows(lines, T(9, 30) + 2 * 86400); C(Rw[0].l1 == "ONH", "(1.0.4) a weekend clock still shows the last session's fresh line"); C(srh::rowsWith(R).size() == 2, "rowsWith keeps ES and NQ"); }
+    { auto Rw = srh::rows(lines, T(9, 30) + 2 * 86400); C(Rw[0].l1 == "no SR yet", "(1.6.0, was 1.0.4) two days later the run is over 90 minutes old: no SR"); C(srh::rowsWith(R).size() == 2, "rowsWith keeps ES and NQ"); }
     auto tw = [](const std::string& s, int k) { return (int)s.size() * (k == 5 ? 12 : 7); };
     srh::Layout Lo = srh::layout(R, 10, 100, 900, 15, tw);
     bool in = Lo.w > 0; for (auto& i : Lo.items) if (i.x0 < Lo.l || i.x1 > Lo.l + Lo.w || i.y0 < Lo.t || i.y1 > Lo.t + Lo.h) in = false;
@@ -129,6 +129,11 @@ int main() {
       C(m3 == "SR \xB7 Big 10x+", "ratio capped at 10x+ like the pane's read box");
       srh::Line L3; C(!srh::decode("GC", "5000|20000|1|LonLO|1728032400|2.09|-1.000|1|1|0|-1.00|0|2|2.09|0", 5000, L3) && !srh::decode("GC", "5000|20000|1|LonLO|1728032400|2.09|-1.000|1|1|0|-1.00|0|2|2.09|x", 5000, L3), "src 0 / garbage refused");
       srh::Line L4; C(srh::decode("GC", "5000|20000|1|LonLO|1728032400|2.09|-1.000|1|1|0|-1.00|0|2|2.09", 5000, L4) && L4.src == 0, "a 14-field line is still the old rule (src 0)"); }
+    std::printf("[7] (1.6.0) the 90-minute rule\n");
+    { srh::Line L; C(srh::decode("GC", "5000|20000|1|LonLO|1728032400|2.09|-1.000|1|1|0|-1.00|0|2|2.09|2", 5000, L), "line reads");
+      auto at = [&](long long clk) { for (auto& r : srh::rows({ L }, clk)) if (r.mkt == "GC") return r; return srh::Row(); };
+      C(at(1728032400 + 5400).l3.compare(0, 3, "SRc") == 0 && at(1728032400 + 5400).l1 == "LonLO", "shown up to 90 minutes after the candle");
+      C(at(1728032400 + 5401).l1 == "no SR yet" && at(1728032400 + 5401).l3.empty(), "after 90 minutes: no SR"); }
     std::printf("%d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

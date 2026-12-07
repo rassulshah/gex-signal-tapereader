@@ -42,7 +42,9 @@
 #include <vector>
 
 namespace srh {
-static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-06 evening, Rassul "fix": the SR column should show the Stop Spike stop runs) a 15-field line (src 1 = SR, 2 = SRc) comes from lsStopSpike (LRA_SSP_<MKT>, its CONFIRMED stop runs); line 3 then reads "SRc \xB7 Big 9.6x" (the stop count vs normal). lsSweepCobZig prefers it per market; the older rule (LRA_SRH_) stays only for a market with no Stop Spike pane.
+static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-07 08:43 CT Rassul "also implement 90 min rule on SR box"): a market's stop run shows only for SR_MAX_S (90 min) after its candle; older = "no SR yet"
+static const long long SR_MAX_S = 90 * 60;
+// was VERSION = "1.5.0";   // 1.5.0 (2026-12-06 evening, Rassul "fix": the SR column should show the Stop Spike stop runs) a 15-field line (src 1 = SR, 2 = SRc) comes from lsStopSpike (LRA_SSP_<MKT>, its CONFIRMED stop runs); line 3 then reads "SRc \xB7 Big 9.6x" (the stop count vs normal). lsSweepCobZig prefers it per market; the older rule (LRA_SRH_) stays only for a market with no Stop Spike pane.
 // was VERSION = "1.4.0";   // 1.4.0 (2026-12-06, Rassul 09:40 "go" on the Stop Run Study, 09:44 "the SR Lon lo was already swept on the move lower", 09:45 "how can you have stops below a level that is already ran ?"): (a) once price went through a level its stops are filled: a later push through it is a stop run only if it goes BEYOND the farthest earlier reach (else a re-test); (b) when the Reversal Read / lsSR order-feed engine publishes this market's graded stops (LRA_SRS_<MKT>, SRBack 1.2.0), a push is a stop run only if STOPS went through its level (on a re-push: beyond the earlier reach) (Light / Moderate / Big from the market's own stop size) - a push with no stops is not shown; line 3 then reads "Big 1.4x" (stop lots / the market's size) instead of the volume burst. No feed = as 1.3.0.   // was "1.3.0";   // 1.3.0 (2026-12-06 08:33 "some of these dont even run highs or lows") the push must also run the last swing low / high (3 candles each side) - matches lra.hodlod_sweep 1.4.0
 // was VERSION = "1.2.0";   // 1.2.0 (2026-12-06 08:22-08:23 "are you sure you are measuring stop runs correctly ?", "ok fix") a stop run must close back across its level within 3 candles of its extreme; a level that broke (no close back) is gone for the session - matches lra.hodlod_sweep 1.3.0
 // was VERSION = "1.1.1";   // 1.1.1 (2026-12-06 07:42 "swap time and the name of the market") time on line 1 with the level, the market big on line 2
@@ -316,12 +318,12 @@ inline std::string clock12(long long t) {
 // "SR 1.9x \xB7 No HB"; a market with no run (or no line) = its name only, dimmed, one thin row. Header "SR".
 struct Row { std::string mkt, l1, l2, l3; int dir = 0; bool none = true; };   // l1 = the level, l2 = the time, l3 = "SR 1.9x \xB7 HB 1.6x"
 inline std::vector<Row> rows(const std::vector<Line>& lines, long long clock) {
-    std::vector<Row> out; (void)clock;
+    std::vector<Row> out;
     for (const char* m : ORDER) {
         const Line* f = nullptr; for (const Line& L : lines) if (L.mkt == m) f = &L;
         Row r; r.mkt = label(m);
         if (!f) { r.l1 = "-"; out.push_back(r); continue; }   // (1.0.4) a fresh line counts whatever the clock's session (the last session on a weekend)
-        if (f->dir == 0) { r.l1 = "no SR yet"; out.push_back(r); continue; }
+        if (f->dir == 0 || (clock > 0 && clock - f->t > SR_MAX_S)) { r.l1 = "no SR yet"; out.push_back(r); continue; }   // (1.6.0) older than 90 minutes = none
         r.none = false; r.dir = f->dir;
         r.l1 = f->name; r.l2 = clock12(f->t);
         char b[64];
