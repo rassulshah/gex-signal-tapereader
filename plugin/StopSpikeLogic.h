@@ -37,7 +37,7 @@
 #include <vector>
 
 namespace sspk {
-static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-07 11:49-11:56 CT): RTH runs also through the high / low of the last 1-4 clock hours (1HH .. 4HH / 1HL .. 4HL, crossed after those hours); a run past the session's earlier reach with no level = HOD / LOD (was "<nearest level>-reach", read as if price were at that level)
+static const char* const VERSION = "1.3.1";   // 1.3.1 (2026-12-07 review): the host's board post is throttled again (no logic change). 1.3.0 (2026-12-07 11:49-11:56 CT): RTH runs also through the high / low of the last 1-4 clock hours (1HH .. 4HH / 1HL .. 4HL, crossed after those hours); a run past the session's earlier reach with no level = HOD / LOD (was "<nearest level>-reach", read as if price were at that level)
 static const int HOUR_N = 4;   // (1.3.0) the hour levels: the last 1 .. 4 completed clock hours
 // was VERSION = "1.2.1";   // = STOPSPIKE_VERSION = the setVersion literals of lsStopSpike / lsStopSpikeMarks
 // 1.1.0 (2026-12-06 evening, Rassul "fix": the SR column of lsSweepCobZig should show these stop runs) the pane posts its market's latest

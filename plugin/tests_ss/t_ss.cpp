@@ -115,8 +115,8 @@ static void session(const std::string& mkt, const std::string& fx, double tick) 
         CHECK(dec && k && Lb.src == (k->tb == 0 ? 2 : 1) && Lb.dir == (k->side > 0 ? -1 : 1) && Lb.t == k->srEnd && Lb.mbo >= 1 && std::fabs(Lb.mboX - k->nstR) < 0.01,
               mkt + " BOARD: the SR column reads the latest confirmed stop run (" + bv + ")");
         const std::vector<srh::Row> R = srh::rows({ Lb }, 0); std::string l3; for (const srh::Row& r : R) if (!r.none) l3 = r.l3;
-        CHECK(k && ((k->vol >= 0 && Lb.bv == std::min(99, k->vnb) && l3.rfind(k->vnb >= 99 ? std::string("BVMax 99+") : "BVMax " + std::to_string(k->vnb), 0) == 0
-                     && (Lb.vth < 0 ? l3.find("VolTH") == std::string::npos : l3.find(" \xB7 VolTH ") != std::string::npos))
+        CHECK(k && ((k->vol >= 0 && Lb.bv == std::min(99, k->vnb) && l3.size() >= 6 && l3.find(k->vnb >= 99 ? std::string("BVM 99+") : "BVM " + std::to_string(k->vnb)) != std::string::npos   // (StopRunHL 1.7.1) "Light 0.8x \xB7 BVM 35"
+                     && l3.find("VolTH") == std::string::npos)
                     || (k->vol < 0 && l3.compare(0, 2, "SR") == 0)), mkt + " BOARD: (1.3.0) tile line 3 = the SR candle's BVMax '" + l3 + "'");
         CHECK(k && sspk::boardSession(k->srEnd) == srh::sessionOf(k->srEnd) && sspk::boardSession(k->srEnd - 3600 * 9) == srh::sessionOf(k->srEnd - 3600 * 9) && sspk::boardSession(17 * 3600) == srh::sessionOf(17 * 3600), mkt + " BOARD: the session number = the column's");
         { sspk::Journal none; const std::string nv = sspk::boardLine(5000, k ? k->srEnd : 0, none); srh::Line Ln; CHECK(srh::decode(mkt, nv, 5000, Ln) && Ln.dir == 0 && [&]{ for (const srh::Row& r : srh::rows({ Ln }, 0)) if (r.l1 == "no SR yet") return true; return false; }(), mkt + " BOARD: no confirmed run yet = 'no SR yet'"); }
@@ -157,7 +157,7 @@ static void session(const std::string& mkt, const std::string& fx, double tick) 
     dispose(p);
 }
 int main() {
-    CHECK(std::string(STOPSPIKE_VERSION) == sspk::VERSION && std::string(STOPSPIKE_VERSION) == "1.3.0", "versions");
+    CHECK(std::string(STOPSPIKE_VERSION) == sspk::VERSION && std::string(STOPSPIKE_VERSION) == "1.3.1", "versions");
     {   // (1.2.0) V and the overnight parts: the journal keeps reading 1.1.0 lines, a 1.2.0 line carries the volume + BVMax; BVMax counts
         sspk::Call k; k.side = -1; k.srEnd = 1000; k.confEnd = 1000; k.tb = 0; k.lvl = "AsiaLO"; k.vol = 602; k.vnb = 99;
         const std::string l12 = sspk::callLine(k); std::string l11 = l12.substr(0, l12.rfind('|')); l11 = l11.substr(0, l11.rfind('|'));

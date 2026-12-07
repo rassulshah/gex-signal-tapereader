@@ -24,7 +24,8 @@
 #define SWD_KIND swd::MFI
 #define SWD_NAME "MFI"
 #define SWD_CLASS LsMFI
-#define SWD_VERSION "1.9.0"   // (1.9.0, Rassul 2026-12-05 11:33-11:40 CT "only look for pullback type divergences and color the indicator when they occur", "i dont need dots or anything else on the indicator, its purpose will be to identify divergences on different type of pullback tests", "ive been talking about MFI all this time") the line is blue, red / green only from the earlier pivot to a Pb / Tst / Tbo / Toi pivot that diverges; sweep colours and wave dots off
+#define SWD_VERSION "1.9.1"   // (1.9.1, review 2026-12-07) the forming-candle marks are cleared each update again (SweepDivHost liveRec)
+// was SWD_VERSION "1.9.0"   // (1.9.0, Rassul 2026-12-05 11:33-11:40 CT "only look for pullback type divergences and color the indicator when they occur", "i dont need dots or anything else on the indicator, its purpose will be to identify divergences on different type of pullback tests", "ive been talking about MFI all this time") the line is blue, red / green only from the earlier pivot to a Pb / Tst / Tbo / Toi pivot that diverges; sweep colours and wave dots off
 // was SWD_VERSION "1.8.0"   // (1.8.0, Rassul 2026-12-05 11:30 CT) SweepDiv 1.7.0: the pullback divergence (red / green stretch from the earlier pivot to the pullback pivot)
 // was SWD_VERSION "1.7.0"   // (1.7.0, Rassul 2026-12-04 12:01-12:04 CT "place a dot on the highest point of the mfi in the rly or cob wave", "for bearish, find the highest, for bullsh, the lowest", "go") SweepDiv 1.6.0 wave dots from lsSweepCobZig's waves (LRA_RLW_)
 // was SWD_VERSION "1.6.0"   // (1.6.0, Rassul 2026-12-03 19:37 CT "ok build") SweepDiv 1.5.0: the context rule (both pivot closes vs the session VWAP, or the pullback after a Price Wave Rly), no gap
@@ -32,5 +33,5 @@
 static void swdStamp(cppExtension* p);
 #include "SweepDivHost.h"
 static void swdStamp(cppExtension* p) {   // gex-build reads the version from the next line
-    p->setVersion("1.9.0");
+    p->setVersion("1.9.1");
 }

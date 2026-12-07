@@ -57,7 +57,7 @@
 #include <vector>
 #include <sys/stat.h>
 
-#define STOPSPIKE_VERSION "1.3.0"   // = sspk::VERSION = both setVersion literals
+#define STOPSPIKE_VERSION "1.3.1"   // = sspk::VERSION = both setVersion literals (1.3.1, 2026-12-07 review: the board post throttle restored)
 
 namespace ssh {
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
@@ -338,7 +338,10 @@ public:
         if (last == LLONG_MIN && e.jf.J.calls.empty()) return;   // nothing read yet: this chart does not claim the market
         { BoardOwner& o = owners()[e.mkt]; if (o.who && o.who != &e && now >= o.ms && now - o.ms < 120000) return; if (o.who != &e) { o.who = &e; e.pubMs = LLONG_MIN; } o.ms = now; }
         if (e.jf.J.calls.size() == e.pubCalls && e.pubMs != LLONG_MIN && now >= e.pubMs && now - e.pubMs < 60000) return;
-        e.pubVal = sspk::boardLine(now, last == LLONG_MIN ? 0 : last, e.jf.J, &e.dec.C);   // (1.3.0) + the candles: VolTH e.pubMs = now; e.pubCalls = e.jf.J.calls.size();
+        // (1.3.0) + the candles: VolTH. (1.3.1, review 2026-12-07) the comment had swallowed the two statements after it, so the 60 s
+        // throttle never held: the board line was rebuilt and posted on EVERY calc (HG calc spikes to 3.5 s)
+        e.pubVal = sspk::boardLine(now, last == LLONG_MIN ? 0 : last, e.jf.J, &e.dec.C);
+        e.pubMs = now; e.pubCalls = e.jf.J.calls.size();
         bb::bbSet(std::string("LRA_SSP_") + e.mkt, e.pubVal);
     }
     void ssCalc() { pump(); S_* S = testState(); if (!S) return; Ext* e = ext(*S); bool ch = false; if (e && pollDue(*e) && e->jf.poll()) ch = true; if (e) publish(*e); if (S->hov.left()) ch = true; if (followBoard(*S)) ch = true; if (ch) invalidateChart(false); }
@@ -454,7 +457,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);                     // its own pane, draws itself; the mouse picks the candle the box reads
     p->setExtendedFlags(CALL_CONTINUOUSLY);                              // the order feed keeps coming while no trade prints
     p->setDescription("LRA Stop Spike - confirmed stop runs at key levels (market-by-order feed). One bar under each confirmed stop-run candle: red = buy stops run at a high, green = sell stops run at a low; height = its strongest spike, letters = the data points that spiked (P speed, B burst, S stops, T tiny stops). The box: the read of the stop run under the mouse (or the latest one) - kind, stop count and size vs normal, the four data points - or the four data points of the candle under the mouse. Shown only once confirmed; never repainted. lsStopSpikeMarks puts SR / SRc and c on the price chart.");
-    p->setVersion("1.3.0");
+    p->setVersion("1.3.1");
     return p;
 }
 
@@ -540,7 +543,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Stop Spike marks (price chart) - SR over the high (under the low) of each CONFIRMED stop-run candle lsStopSpike decided from the order feed, SRc when the candle confirmed itself, c on the confirming candle. Red = buy stops run at a high, green = sell stops run at a low. Never repainted.");
-    p->setVersion("1.3.0");
+    p->setVersion("1.3.1");
     return p;
 }
 #endif
