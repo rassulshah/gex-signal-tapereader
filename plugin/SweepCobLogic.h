@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.64.1";   // 1.64.1 (2026-12-07 13:05 CT, Rassul "sometimes the bar at the high doesn't close above the vwap but the bar 1 or 2 to the left or the right does so that qualifies the rly"): a close beyond the Session VWAP in the 2 candles after the Rly pivot also qualifies it; StopRunHL 1.7.1 (SR tile line 3 "Light 0.8x \xB7 BVM 35")
+static const char* const VERSION = "1.65.0";   // 1.65.0 (2026-12-07 13:34-13:53 CT, Rassul "build"; mockup wave-boxes.html): THE WAVE BOXES - the latest Rly / Cob's volume at price in 12 equal boxes over the wave from its origin candle; 1.5x+ the average box filled green / red with "1.7x 562", a 1.9x+ jump from the origin-side box filled cyan with "2.3x 326"; replaces the Wave POC's grey profile rows, spine and 50% tick (P line kept)
+// was VERSION = "1.64.1";   // 1.64.1 (2026-12-07 13:05 CT, Rassul "sometimes the bar at the high doesn't close above the vwap but the bar 1 or 2 to the left or the right does so that qualifies the rly"): a close beyond the Session VWAP in the 2 candles after the Rly pivot also qualifies it; StopRunHL 1.7.1 (SR tile line 3 "Light 0.8x \xB7 BVM 35")
 // was VERSION = "1.64.0";   // 1.64.0 (2026-12-07 10:44 CT, Rassul "the cob always has more distance and volume than the prior wave of the same type"): a Cob must beat the previous wave of its own direction on distance AND volume (beatsPrior)
 // (1.64.0, 11:43 CT "add the vol th also on the third line of the B badge") the B badge: B / Thrust / VolTH (volThOf)
 // (1.64.0, 11:16-11:21 CT "the 2nd and 3rd go below the breakout so they cant be a tbo", "both did not takeout the low of the origin so they are both toi") a Tbo's pivot must stay inside the breakout candle; past it the pullback is judged as a Toi (the origin bar / the bar after it, origin low not taken)
@@ -1104,26 +1105,60 @@ inline std::string wpPrice(double px, double tick)
     char b[32]; std::snprintf(b, sizeof b, "%.*f", dec, px); return b;
 }
 inline std::string wpVol(double v) { char b[24]; if (v >= 1000) std::snprintf(b, sizeof b, "%.1fk", v / 1000.0); else std::snprintf(b, sizeof b, "%.0f", v); return b; }
+// (1.65.0, Rassul 2026-12-07 13:34-13:53 CT "chop up the rly or cob into a number of boxes with a volume print in each box and then identifying the
+// high volume boxes that could serve as support or resistance", "12 is still big but effective", "it should be on the rly", "shift it so it starts from
+// the rly origin", "the threshold for the highlight can be 1.5x and you dont need to show the green dashed lines", "color that box cyan indicating the big
+// jump in volume (1.9x) or more", "build"; mockup wave-boxes.html): THE WAVE BOXES - the Rly / Cob's volume at price (origin -> extreme) in WB_N equal
+// price boxes; a box at WB_TOP x the wave's average box is filled in the wave's colour (green bullish / red bearish) with "1.7x 562"; a box with WB_JUMP x
+// the volume of its neighbour on the origin side (the volume jump a pullback reaches last) is filled cyan with "2.3x 326"; the rest outlined, the volume
+// only. Replaces the grey profile rows, the spine and the 50% tick; P (the Wave POC line) stays.
+static const int WB_N = 12; static const double WB_TOP = 1.5, WB_JUMP = 1.9;
+struct WaveBox { double lo = 0, hi = 0, vol = 0, x = 0, jx = 0; int kind = 0; };   // kind 0 plain, 1 high volume (>= WB_TOP x the average), 2 volume jump (>= WB_JUMP x the origin-side box)
+inline std::vector<WaveBox> waveBoxes(const WavePoc& P, int n = WB_N)
+{
+    std::vector<WaveBox> B; if (P.rows.empty() || P.dir == 0 || n < 2) return B;
+    const double pmin = std::min(P.org, P.ext), pmax = std::max(P.org, P.ext); if (!(pmax > pmin)) return B;
+    const double sz = (pmax - pmin) / n; B.resize((size_t)n);
+    for (int i = 0; i < n; ++i) { B[(size_t)i].lo = pmin + i * sz; B[(size_t)i].hi = i == n - 1 ? pmax : pmin + (i + 1) * sz; }
+    double tot = 0;
+    for (const auto& r : P.rows) { if (!(r.second > 0) || r.first < pmin - sz * 0.5 || r.first > pmax + sz * 0.5) continue;
+        int i = (int)std::floor((r.first - pmin) / sz); i = std::max(0, std::min(n - 1, i)); B[(size_t)i].vol += r.second; tot += r.second; }
+    if (!(tot > 0)) { B.clear(); return B; }
+    const double avg = tot / n;
+    for (int i = 0; i < n; ++i) { WaveBox& b = B[(size_t)i]; b.x = b.vol / avg;
+        const int o = P.dir > 0 ? i - 1 : i + 1;   // the neighbour on the origin side (bullish: below, bearish: above)
+        if (o >= 0 && o < n && B[(size_t)o].vol > 0) b.jx = b.vol / B[(size_t)o].vol;
+        b.kind = b.x >= WB_TOP ? 1 : (b.jx >= WB_JUMP ? 2 : 0); }
+    return B;
+}
+inline std::string wbText(const WaveBox& b)
+{
+    char r[24]; r[0] = 0; if (b.kind == 1) std::snprintf(r, sizeof r, "%.1fx ", std::min(99.9, b.x)); else if (b.kind == 2) std::snprintf(r, sizeof r, "%.1fx ", std::min(99.9, b.jx));
+    return std::string(r) + wpVol(b.vol);
+}
+static const unsigned C_WB_JUMP = 0x000E7490, C_WB_EDGE = 0x004B5563;   // the jump box fill (dark cyan; its outline C_WB_CY) / the plain boxes' outline
+static const unsigned C_WB_CY = 0x0022D3EE;
 inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double tick)
 {
     std::vector<Prim> out; if (!P.ok || !v.X || !v.Y || !(tick > 0) || P.s < v.first - 400) return out;
-    const double sx = v.X(P.s) - v.bw * 0.45, ex = v.X(P.e);
-    const int pw = std::max(WP_MIN_W, std::min(WP_MAX_W, (int)((ex - sx) * 0.6)));
-    const double rowPx = std::fabs(v.Y(P.org) - v.Y(P.org + tick)); const int step = std::max(1, (int)std::ceil(WP_ROW_PX / std::max(0.01, rowPx)));   // rows at least 3 px apart
-    Prim sp; sp.k = 2; sp.x0 = sp.x1 = (int)std::lround(sx); sp.y0 = (int)std::lround(v.Y(P.ext)); sp.y1 = (int)std::lround(v.Y(P.org)); sp.col = P.dir > 0 ? C_UP : C_DN; out.push_back(sp);
-    // grey 1 px rows (bucketed so candles show between them)
-    std::map<long long, double> bk; for (const auto& r : P.rows) { const long long t = (long long)std::llround(r.first / tick); bk[(t >= 0 ? t / step : -((-t + step - 1) / step))] += r.second; }
-    double bmx = 0; for (const auto& q : bk) { const double px = ((double)q.first * step + (step - 1) / 2.0) * tick;   // (1.40.0) scaled to the zone's biggest row
-        if (P.dir > 0 ? (px > P.r38 + tick * 0.5 || px < P.org - tick * 0.5) : (px < P.r38 - tick * 0.5 || px > P.org + tick * 0.5)) continue;
-        bmx = std::max(bmx, q.second); }
-    for (const auto& q : bk) { if (!(bmx > 0)) break; const double px = ((double)q.first * step + (step - 1) / 2.0) * tick; const int y = (int)std::lround(v.Y(px));
-        if (P.dir > 0 ? (px > P.r38 + tick * 0.5 || px < P.org - tick * 0.5) : (px < P.r38 - tick * 0.5 || px > P.org + tick * 0.5)) continue;   // (1.40.0) only the origin -> 50% part
-        Prim r; r.k = 2; r.thin = true; r.x0 = (int)std::lround(sx) + 1; r.x1 = r.x0 + std::max(1, (int)std::lround(pw * q.second / bmx)); r.y0 = r.y1 = y; r.col = 0x004B5563; out.push_back(r); }
-    // the 50% tick (1.40.0; was the 38.2%)
-    { Prim d; d.k = 2; d.thin = true; d.dash = true; d.x0 = (int)std::lround(sx) - 6; d.x1 = (int)std::lround(sx) + pw; d.y0 = d.y1 = (int)std::lround(v.Y(P.r38)); d.col = C_GREY; out.push_back(d); }
-    // P: a 3 px cyan row, its line to the right (to the candle that closed through it, else the last bar), the price and lots at its right end
-    const unsigned CY = 0x0022D3EE; const int yp = (int)std::lround(v.Y(P.pocPx)); const int x0 = (int)std::lround(sx) + 1;
-    { Prim r; r.k = 0; r.x0 = x0; r.x1 = x0 + std::max(3, (int)std::lround(pw * P.pocVol / P.maxVol)); r.y0 = yp - 1; r.y1 = yp + 1; r.col = CY; out.push_back(r); }
+    const int sx = (int)std::lround(v.X(P.s) - v.bw * 0.45);
+    const std::vector<WaveBox> B = waveBoxes(P);
+    int bxR = sx;   // the column's right edge (the P line starts there)
+    if (!B.empty()) {
+        int tw = 0; for (const WaveBox& b : B) tw = std::max(tw, v.textW ? v.textW(wbText(b)) : (int)wbText(b).size() * 7);
+        const int w = std::max(34, tw + 8); bxR = sx + w;
+        const int rowPx = (int)std::lround(std::fabs(v.Y(B[0].lo) - v.Y(B[0].hi))); const bool txt = rowPx >= v.textH - 3;
+        const unsigned up = P.dir > 0 ? C_UP_MID : C_DN_MID, upE = P.dir > 0 ? C_UP : C_DN;
+        for (const WaveBox& b : B) { const int yt = (int)std::lround(v.Y(b.hi)), yb = (int)std::lround(v.Y(b.lo));
+            if (b.kind != 0) { Prim f; f.k = 0; f.x0 = sx; f.x1 = bxR; f.y0 = std::min(yt, yb); f.y1 = std::max(yt, yb); f.col = b.kind == 1 ? up : C_WB_JUMP; out.push_back(f); } }
+        for (const WaveBox& b : B) { const int yt = (int)std::lround(v.Y(b.hi)), yb = (int)std::lround(v.Y(b.lo)); const unsigned ec = b.kind == 1 ? upE : b.kind == 2 ? C_WB_CY : C_WB_EDGE;
+            auto ln = [&](int x0, int y0, int x1, int y1) { Prim l; l.k = 2; l.thin = true; l.x0 = x0; l.y0 = y0; l.x1 = x1; l.y1 = y1; l.col = ec; out.push_back(l); };
+            ln(sx, yt, bxR, yt); ln(sx, yb, bxR, yb); ln(sx, yt, sx, yb); ln(bxR, yt, bxR, yb);
+            if (txt) { Prim t; t.k = 1; t.ctr = true; t.plain = b.kind == 0; t.s = wbText(b); t.x0 = sx; t.x1 = bxR;
+                const int cy = (yt + yb) / 2; t.y0 = cy - v.textH / 2; t.y1 = t.y0 + v.textH; t.col = C_TXT; out.push_back(t); } }
+    }
+    // P: its line to the right from the column (to the candle that ended it, else the last bar), the price and lots at its right end
+    const unsigned CY = 0x0022D3EE; const int yp = (int)std::lround(v.Y(P.pocPx)); const int x0 = bxR + 1;
     const int xe = P.endBar >= 0 ? (int)std::lround(v.X(P.endBar)) : v.lastX;
     if (xe > x0) { Prim l; l.k = 2; l.x0 = x0; l.x1 = xe; l.y0 = l.y1 = yp; l.col = CY; out.push_back(l); }
     { const std::string s = "P " + wpPrice(P.pocPx, tick) + " \xB7 " + wpVol(P.pocVol); const int w = v.textW ? v.textW(s) : (int)s.size() * 7;
