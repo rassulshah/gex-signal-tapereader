@@ -38,6 +38,7 @@
 #include "CobBoxLogic.h"    // (1.9.0) the Cob box: every market's session relative strength + today's Cobs (tests_sweepcob/t_cbx.cpp)
 #include "HodLodSweeps.h"   // (1.52.0) hsw::parseKeys: today's levels from the Limit Profile's LRA-KeyLevels-<MKT>.csv
 static const bool SWC_SR_BADGE = false;   // (1.57.0) the old-rule SR badge on the price candles is not drawn (Rassul 2026-12-06 19:42 CT)
+#include "SpikeMarks.h"      // (1.60.0) spm::Reader / marks: the Stop Spike SR / SRc / c badges from lsStopSpike's journal (tests_sweepcob/t_spm.cpp)
 #include "StopRunHL.h"     // (1.52.0) the Stop Run pane: stop runs like those that made the HOD / LOD at the stats levels (tests_sweepcob/t_srh.cpp)
 #include "HostSlot.h"
 #include "SettingsGuard.h"
@@ -80,6 +81,7 @@ struct SWState {
     cb::Peers peers;   // (1.36.0) the other plugins' right-side columns on this chart
     swc::WavePoc wp; size_t wpBars = 0;   // (1.38.0) the Wave POC of the latest Rly / Cob (rebuilt in calc when that wave changes, retried each new bar while its volume at price is missing)
     std::map<long long, std::pair<long long, long long> > srhBS;   // (1.52.0) closed bar t -> its buy / sell volume (IRT volume at price), newest 2000
+    spm::Reader ssm;   // (1.60.0) the Stop Spike journals of this market / bar size (the SR / SRc / c badges)
     srh::Run srhRun;   // (1.53.0) this market's latest Stop Run (the SR badge on the price chart)
     std::vector<std::pair<std::string, double> > srhKeys; long long srhKeyMs = -100000; srh::Par srhPar; long long srhParMs = -100000; std::string srhWhy = "not read yet";
     std::string rsbKey, rsbVal, srbKey, srbVal; long long rsbMs = -100000, srbMs = -100000;   // (1.54.2) the RS box / Stop Run box rectangles on the banner board (LRA_RSB_ / LRA_SRB_) so lsHodLod's Stops / Swept chips keep off them
@@ -153,7 +155,7 @@ bool SWC_CLASS::identify(SWState& S) {
         S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true;
         S.known = S.E.setMarket(mkt, tick, spb); S.raw.clear(); S.off = 0; S.haveForm = false; S.lastStatus.clear(); S.vOk = false; S.recW = 0; S.recLoaded = false;
         S.fp.clear(); S.ofAt.clear(); S.ofN = 0; S.ofMs = -100000; S.book = pof::Book(); S.bookSize = -1; S.bookMs = -100000;
-        S.srhBS.clear(); S.srhKeys.clear(); S.srhKeyMs = -100000; S.srhPar = srh::Par(); S.srhParMs = -100000; S.srhRun = srh::Run();   // (1.54.1 review) another market / contract / bar size: no candle volumes, levels or stop run carried over (the volume cache is keyed by bar time, which overlaps)
+        S.srhBS.clear(); S.srhKeys.clear(); S.srhKeyMs = -100000; S.srhPar = srh::Par(); S.srhParMs = -100000; S.srhRun = srh::Run(); S.ssm.reset();   // (1.54.1 review) another market / contract / bar size: no candle volumes, levels or stop run carried over (the volume cache is keyed by bar time, which overlaps)
         // (1.48.0 review) another market / bar size: no letters carried over (bar times overlap)
     }
     return true;
@@ -700,6 +702,34 @@ int SWC_CLASS::draw(void) {
                         RCT b; b.set(swcC(cx - tw0 / 2), swcC(y0), swcC(cx + tw0 / 2), swcC(y0 + h0)); b.draw(0, c, c, DRAW_OPAQUE, PAT_SOLID);
                         setTextColor((COLOR)srh::C_WHITE); setFont(fb); RCT t; t.set(swcC(cx - tw0 / 2), swcC(y0), swcC(cx + tw0 / 2), swcC(y0 + 15)); t.drawText("SR", true, false);
                         setFont(fp); RCT t2; t2.set(swcC(cx - tw0 / 2), swcC(y0 + 14), swcC(cx + tw0 / 2), swcC(y0 + h0)); t2.drawText(r.name.c_str(), true, false); } } } } catch (...) {}
+        // (1.60.0, Rassul 2026-12-07 08:09-08:12 CT "its missing the badge , but the indicator is there", "lets add it to price wave") the Stop Spike
+        // badges, drawn here so no overlay is needed: every stop run lsStopSpike CONFIRMED (its journal, the same decision as its pane and the SR
+        // column) - "SR" ("SRc" when the stop-run candle confirmed itself) over the level on line 2, under the low (sell stops, green) / over the
+        // high (buy stops, red), and a small "c" on the confirming candle; clear of the other badges; never repainted (the journal's first decision)
+        try { const swc::Engine& D2 = S->vOk ? S->V : S->E; const int nB = (int)D2.B.size();
+            if (nB > 1 && !S->E.mkt.empty() && S->spb > 0) {
+                S->ssm.refresh(swcFlex(), S->E.mkt, S->spb, D2.B[(size_t)nB - 1].t, cbxSteadyMs());
+                const std::vector<spm::Mark> M = spm::marks(S->ssm.files);
+                const long long tA = D2.B[(size_t)std::max(0, v.first)].t, tB = D2.B[(size_t)std::min(nB - 1, std::max(0, v.last))].t;
+                std::vector<std::pair<std::pair<int, int>, std::pair<int, int> > > drawn;   // the boxes drawn here (x0, y0), (x1, y1)
+                for (size_t q = 0; q < M.size(); ++q) { const spm::Mark& m = M[q]; if (m.t < tA || m.t > tB) continue;
+                    int lo = 0, hi = nB - 1, j = -1; while (lo <= hi) { const int md = (lo + hi) / 2; if (D2.B[(size_t)md].t == m.t) { j = md; break; } if (D2.B[(size_t)md].t < m.t) lo = md + 1; else hi = md - 1; }
+                    if (j < 0) continue;
+                    const bool low = m.side < 0; const std::string top = m.c ? std::string("c") : std::string(m.self ? "SRc" : "SR");
+                    setFont(fb); int tw0 = (int)getTextWidth(top.c_str(), -1) + 8; if (!m.c && !m.lvl.empty()) { setFont(fp); tw0 = std::max(tw0, (int)getTextWidth(m.lvl.c_str(), -1) + 8); }
+                    const int h0 = (m.c || m.lvl.empty()) ? 15 : 30, cx = (int)std::lround(v.X(j));
+                    int y0 = low ? (int)std::lround(v.Y(D2.B[(size_t)j].l)) + 4 : (int)std::lround(v.Y(D2.B[(size_t)j].h)) - 4 - h0;
+                    auto hits = [&](int a, int b) { for (const swc::Prim& p : P) if ((p.k == 0 || p.k == 1) && p.x1 >= cx - tw0 / 2 && p.x0 <= cx + tw0 / 2 && p.y1 >= a && p.y0 <= b) return true;
+                        for (const swc::Prim& p : v.keep) if (p.x1 >= cx - tw0 / 2 && p.x0 <= cx + tw0 / 2 && p.y1 >= a && p.y0 <= b) return true;
+                        for (size_t d = 0; d < drawn.size(); ++d) if (drawn[d].second.first >= cx - tw0 / 2 && drawn[d].first.first <= cx + tw0 / 2 && drawn[d].second.second >= a && drawn[d].first.second <= b) return true;
+                        return false; };
+                    for (int k = 0; k < 6 && hits(y0, y0 + h0); ++k) y0 += low ? h0 + 2 : -(h0 + 2);
+                    if (!(y0 > pane.top && y0 + h0 < pane.bottom && cx - tw0 / 2 > pane.left && cx + tw0 / 2 < v.lastX)) continue;
+                    drawn.push_back(std::make_pair(std::make_pair(cx - tw0 / 2, y0), std::make_pair(cx + tw0 / 2, y0 + h0)));
+                    const COLOR c = (COLOR)(low ? srh::C_UP : srh::C_DN); setPen(c, 1, P_SOLID);
+                    RCT b; b.set(swcC(cx - tw0 / 2), swcC(y0), swcC(cx + tw0 / 2), swcC(y0 + h0)); b.draw(0, c, c, DRAW_OPAQUE, PAT_SOLID);
+                    setTextColor((COLOR)srh::C_WHITE); setFont(fb); RCT t; t.set(swcC(cx - tw0 / 2), swcC(y0), swcC(cx + tw0 / 2), swcC(y0 + 15)); t.drawText(top.c_str(), true, false);
+                    if (h0 > 15) { setFont(fp); RCT t2; t2.set(swcC(cx - tw0 / 2), swcC(y0 + 14), swcC(cx + tw0 / 2), swcC(y0 + h0)); t2.drawText(m.lvl.c_str(), true, false); } } } } catch (...) {}
         try { cobBoxDraw(*S, pane, v.lastX); } catch (...) {}   // (1.9.0) the Cob box, drawn last (on top)
 #endif
     } catch (...) {}
@@ -712,11 +742,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.59.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.60.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.59.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.60.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
