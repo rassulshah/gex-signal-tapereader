@@ -28,7 +28,9 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-06 19:58 CT Rassul "get rid of the first line (rotation)") the HTFR row is not drawn (SHOW_HTFR); the box is one line shorter
+static const char* const VERSION = "1.8.0";   // 1.8.0 (2026-12-07 08:18 CT Rassul "latest signal needs to be within 90 minutes , otherwise dont show signal") the Signal row shows a market's latest Rly / Cob only when its pivot ended within SIG_MAX_S (90 min) of the clock
+static const long long SIG_MAX_S = 90 * 60;
+// was static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-06 19:58 CT Rassul "get rid of the first line (rotation)") the HTFR row is not drawn (SHOW_HTFR); the box is one line shorter
 static const bool SHOW_HTFR = false;
 // was static const char* const VERSION = "1.6.1";   // 1.6.1 (22:12 his CL chart: the 7th chip wrapped, a tall empty box) tighter chips before wrapping
 // was static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-05 21:26-21:30 CT Rassul "lets also add the signal line under the RS RTS line. this line indicates either a cob or a Rly and only the latest one", "only the time is enough", "goback to prior cob", "so this signal can be cob or it can be Rly , it will always be the latest signal only", "build"; mockup stoprun-pane.html v15): the Signal row under the RS row - each market's LATEST Cob or Rly (whichever is newer; a wave that is both = Cob), green up / red down, "Cob PWH" + arrow over the time (a Rly: "Rly" + arrow); the line value gains an 8th field
@@ -176,7 +178,7 @@ inline std::string clock12(long long t) {
 // a market's line as seen at `clock` (local seconds, the PC): "–" when missing or from another session, "*" when its bars stopped
 inline RsChip rsChip(const std::string& mkt, const Line* L, long long clock) {
     RsChip c; const std::string m = label(mkt);
-    if (L) c.sig = L->sig;   // (1.6.0) the Signal row shows whatever the session
+    if (L && L->sig.k && clock - L->sig.t <= SIG_MAX_S) c.sig = L->sig;   // (1.6.0) the Signal row shows whatever the session; (1.8.0) only a signal of the last 90 minutes
     if (L) c.htf = L->htf;   // (1.4.0) the 3-hour rotation shows even before the session has waves
     if (!L || L->sess != sessionStart(mkt, clock) || rsStart(mkt, L->now) != rsStart(mkt, clock) || !(L->up + L->dn > 0)) { c.pre = m; c.post = "-"; c.fg = C_DIM; c.none = true; c.score = -1e9; return c; }
     const bool old = clock - L->now > STALE_S;

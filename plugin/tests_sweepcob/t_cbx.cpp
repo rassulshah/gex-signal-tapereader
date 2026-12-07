@@ -91,6 +91,11 @@ int main(int argc, char** argv) {
         const cbx::Line Lw = cbx::lineOf("NQ", 1000000, 0.25, W2); C(Lw.sig.k == 'R' && Lw.sig.dir == -1 && Lw.sig.t == 995000, "Signal: the LATEST of Cob / Rly wins (a Rly after a Cob)");
         W2[2].cob = true; W2[2].lv = "S1/ONL"; const cbx::Line Lw2 = cbx::lineOf("NQ", 1000000, 0.25, W2); C(Lw2.sig.k == 'C' && Lw2.sig.lv == "S1", "Signal: a newer Cob replaces it, with its first level");
         std::vector<cbx::Line> ls{ Ls }; const std::vector<cbx::RsChip> rr = cbx::rsLine(ls, 1000100);
+        {   // (1.8.0) only a signal of the last 90 minutes: at 90 min it shows, a second later it does not
+            cbx::Line L9 = Ls; L9.now = 999000 + 5401; std::vector<cbx::Line> l9{ L9 };
+            const std::vector<cbx::RsChip> a9 = cbx::rsLine(l9, 999000 + 5400), b9 = cbx::rsLine(l9, 999000 + 5401);
+            bool sa = false, sb = false; for (const cbx::RsChip& c : a9) if (c.pre == "NQ") sa = c.sig.k == 'C'; for (const cbx::RsChip& c : b9) if (c.pre == "NQ") sb = c.sig.k != 0;
+            C(sa && !sb, "(1.8.0) Signal: shown up to 90 minutes after the pivot, not after"); }
         const cbx::Layout Rs = cbx::rsLayout(rr, 100, 10, 2000, 15, tw); bool top = false, tm = false, fillRed = false, hdr = false; int ty = -1, by = -1;
         for (auto& i : Rs.items) { if (i.k == 1 && i.s == "Cob PWH") { top = true; ty = i.y0; } if (i.k == 2 && i.s == cbx::clock12(999000)) { tm = true; by = i.y0; } if (i.k == 0 && i.col == cbx::DN3[1] && i.y1 - i.y0 == 30) fillRed = true; if (i.s == "Signal") hdr = true; }
         C(top && tm && by > ty + 10 && fillRed && hdr && inside(Rs), "Signal: red chip, 'Cob PWH' over the time, header 'Signal', inside the frame");
