@@ -102,7 +102,10 @@ int main(int argc, char** argv) {
         vrr::View v; v.l = 0; v.t = 0; v.r = 900; v.b = 120; v.first = 0; v.last = (int)E.V.size() - 1; v.bw = 10; v.X = [](int j) { return 150.0 + j * 40; };
         const std::vector<vrr::Prim> P = vrr::layout(E, v, nullptr);
         int cb = 0, grey = 0, inside = 1; for (const vrr::Prim& q : P) { if (!q.fill && q.text == "CB" && q.bold && q.col == vrr::C_UP) ++cb; if (q.fill && q.col == vrr::C_GREY) ++grey; if (!q.fill && (q.y0 < v.t || q.y1 > v.b)) inside = 0; }
-        CHECK(cb == 1 && grey >= 5 && inside, "layout: one bold green CB, unmarked bars grey, every text inside the pane");
+        const bool big7 = E.S[7].mx() >= vrr::VOL_HL_MIN;
+        CHECK((cb == 1) == (E.mode != vrr::VOL || big7) && grey >= 5 && inside, "layout: the CB bold green (1.24.0: in the Volume pane only at BVMax 50+), unmarked bars grey, every text inside the pane");
+        { int coloured = 0; for (const vrr::Prim& q : P) if (q.fill && (q.col == vrr::C_UP || q.col == vrr::C_DN)) ++coloured; int big = 0; for (int j = 0; j < (int)E.S.size(); ++j) if (E.S[(size_t)j].mx() >= vrr::VOL_HL_MIN) ++big;
+          CHECK(E.mode != vrr::VOL || coloured <= big + 1, "(1.24.0) Volume pane: no more coloured bars than bars with BVMax 50+ (the forming bar aside)"); }
     }
     if (argc > 1) {   // the ES fixture: bar by bar = one pass; a mark given at a bar's close only ever changes to a later-confirmed P / CB / SR
         std::vector<vrr::Bar> B; { std::ifstream f(argv[1]); std::string l; std::getline(f, l); while (std::getline(f, l)) { vrr::Bar b; if (std::sscanf(l.c_str(), "%lld,%lf,%lf,%lf,%lf,%lf", &b.t, &b.o, &b.h, &b.l, &b.c, &b.v) == 6) B.push_back(b); } }
