@@ -43,11 +43,14 @@ int main() {
       std::map<std::string, long> cnt; long rl = 0, none = 0, badName = 0;
       for (size_t k = 0; k < V2.W.size(); ++k) { if (!V2.W[k].rly) continue; ++rl; const std::string s2 = swc::rlyBroke(V2, k);
           if (s2.empty()) ++none; else { ++cnt[s2]; if (swc::brokeRank(s2) >= 99) ++badName; } }
-      { long bad = 0, vws = 0; for (size_t k = 0; k < V2.W.size(); ++k) { const swc::Wave& w = V2.W[k]; if (!w.rly) continue; bool ok2 = false;
-            for (int i = w.s + 1; i <= w.e; ++i) { const double vv = V2.VW[(size_t)i]; if (vv > 0 && (w.dir > 0 ? V2.B[(size_t)i].c > vv : V2.B[(size_t)i].c < vv)) ok2 = true; }
+      { long bad = 0, vws = 0, after = 0; for (size_t k = 0; k < V2.W.size(); ++k) { const swc::Wave& w = V2.W[k]; if (!w.rly) continue; bool ok2 = false, in = false;
+            for (int i = w.s + 1; i <= w.e; ++i) { const double vv = V2.VW[(size_t)i]; if (vv > 0 && (w.dir > 0 ? V2.B[(size_t)i].c > vv : V2.B[(size_t)i].c < vv)) in = true; }
+            if (!in) ++after;   // (1.64.1) qualified only by a close in the 2 candles after the pivot
+            for (int i = w.s + 1; i <= std::min((int)V2.B.size() - 1, w.e + swc::VWAP_AFTER); ++i) { const double vv = V2.VW[(size_t)i]; if (vv > 0 && (w.dir > 0 ? V2.B[(size_t)i].c > vv : V2.B[(size_t)i].c < vv)) ok2 = true; }
             if (!ok2) ++bad; }
         for (size_t i = 0; i < V2.VW.size(); ++i) if (V2.VW[i] > 0) ++vws;
-        C(bad == 0 && vws > (long)V2.B.size() / 2 && V2.VW.size() == V2.B.size(), "(1.64.0) every Rly has a candle closing beyond the Session VWAP (above for a bullish Rly)"); }
+        C(bad == 0 && vws > (long)V2.B.size() / 2 && V2.VW.size() == V2.B.size(), "(1.64.0) every Rly has a candle closing beyond the Session VWAP (above for a bullish Rly)");
+        std::printf("(1.64.1) %ld Rlys qualified only by a close in the 2 candles after the pivot\n", after); C(swc::VWAP_AFTER == 2, "(1.64.1) 2 candles after the pivot count"); }
       { // (1.64.0) a Tbo's pivot stays inside its breakout candle (ES history), and GC 12-07: the 9:48 / 10:15 pullbacks of the 9:00 Cob are Toi
         long nb = 0, out = 0;
         for (size_t k = 0; k < V2.W.size(); ++k) { const swc::Wave& r = V2.W[k]; if (!(r.rly || r.cob)) continue; const swc::BreakPick bp = swc::breakPick(V2, k); if (bp.bar < 0) continue;
@@ -313,7 +316,7 @@ int main() {
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     { // (1.63.0) the badge 2nd line = the retracement; a later test of the same Rly must be deeper (HG 12-07: Toi 5.5540, then a Tbo at 5.5615 = dropped)
-      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.64.0", "(1.63.0) retracement text");
+      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.64.1", "(1.63.0) retracement text");
       swc::Engine T; for (int i = 0; i < 12; ++i) { swc::Bar b; b.h = 10; b.l = 9; T.B.push_back(b); }
       T.B[4].l = 5.0; T.B[6].l = 6.0; T.B[8].l = 4.0; T.B[10].l = 4.0;   // pullback pivots: 5.0 (first), 6.0 (higher), 4.0 (deeper), 4.0 (equal)
       swc::Wave r; r.dir = 1; r.rly = true; r.s = 0; r.e = 2; T.W.push_back(r);

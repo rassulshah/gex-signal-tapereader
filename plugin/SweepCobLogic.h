@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.64.0";   // 1.64.0 (2026-12-07 10:44 CT, Rassul "the cob always has more distance and volume than the prior wave of the same type"): a Cob must beat the previous wave of its own direction on distance AND volume (beatsPrior)
+static const char* const VERSION = "1.64.1";   // 1.64.1 (2026-12-07 13:05 CT, Rassul "sometimes the bar at the high doesn't close above the vwap but the bar 1 or 2 to the left or the right does so that qualifies the rly"): a close beyond the Session VWAP in the 2 candles after the Rly pivot also qualifies it; StopRunHL 1.7.1 (SR tile line 3 "Light 0.8x \xB7 BVM 35")
+// was VERSION = "1.64.0";   // 1.64.0 (2026-12-07 10:44 CT, Rassul "the cob always has more distance and volume than the prior wave of the same type"): a Cob must beat the previous wave of its own direction on distance AND volume (beatsPrior)
 // (1.64.0, 11:43 CT "add the vol th also on the third line of the B badge") the B badge: B / Thrust / VolTH (volThOf)
 // (1.64.0, 11:16-11:21 CT "the 2nd and 3rd go below the breakout so they cant be a tbo", "both did not takeout the low of the origin so they are both toi") a Tbo's pivot must stay inside the breakout candle; past it the pullback is judged as a Toi (the origin bar / the bar after it, origin low not taken)
 // (1.64.0, 10:46 CT "for the second line of the rly ... just show the level the Rly broke through, if any") the Rly badge's 2nd line = rlyBroke
@@ -779,9 +780,12 @@ inline std::string originOf(const Engine& E, const View& v, size_t k) {
 // (overnight, Asia / London, prior hour, daily, weekly, then volume levels, then 3-hour). "" = it broke no level.
 // (1.64.0) a Rly needs a candle of its wave (after the origin, up to the pivot) closing beyond the Session VWAP: above it for a bullish Rly,
 // below it for a bearish one (a bar with no VWAP yet does not count)
+static const int VWAP_AFTER = 2;   // (1.64.1) candles after the Rly pivot whose close also counts
 inline bool vwapClose(const Engine& T, const Wave& w) {
     const int n = (int)T.B.size(); if ((int)T.VW.size() != n || w.s < 0 || w.e >= n) return false;
-    for (int i = w.s + 1; i <= w.e; ++i) { const double v = T.VW[(size_t)i]; if (!(v > 0)) continue;
+    // (1.64.1, Rassul 13:05 "sometimes the bar at the high doesn't close above the vwap but the bar 1 or 2 to the left or the right does so that
+    // qualifies the rly"): the 2 candles AFTER the pivot count too (the candles before it are already in the wave)
+    for (int i = w.s + 1; i <= std::min(n - 1, w.e + VWAP_AFTER); ++i) { const double v = T.VW[(size_t)i]; if (!(v > 0)) continue;
         if (w.dir > 0 ? T.B[(size_t)i].c > v : T.B[(size_t)i].c < v) return true; }
     return false;
 }
