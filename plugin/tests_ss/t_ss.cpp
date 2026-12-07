@@ -152,7 +152,7 @@ static void session(const std::string& mkt, const std::string& fx, double tick) 
     dispose(p);
 }
 int main() {
-    CHECK(std::string(STOPSPIKE_VERSION) == sspk::VERSION && std::string(STOPSPIKE_VERSION) == "1.2.0", "versions");
+    CHECK(std::string(STOPSPIKE_VERSION) == sspk::VERSION && std::string(STOPSPIKE_VERSION) == "1.2.1", "versions");
     {   // (1.2.0) V and the overnight parts: the journal keeps reading 1.1.0 lines, a 1.2.0 line carries the volume + BVMax; BVMax counts
         sspk::Call k; k.side = -1; k.srEnd = 1000; k.confEnd = 1000; k.tb = 0; k.lvl = "AsiaLO"; k.vol = 602; k.vnb = 99;
         const std::string l12 = sspk::callLine(k); std::string l11 = l12.substr(0, l12.rfind('|')); l11 = l11.substr(0, l11.rfind('|'));
@@ -164,7 +164,7 @@ int main() {
         for (int i = 0; i < 120; ++i) { sspk::Candle c; c.end = 1796601600LL + 180 * (i + 1); c.o = 100; c.c = i == 119 ? 99 : 101; c.h = 102; c.l = 98; c.vol = i == 119 ? 500 : 100 + (i % 7); d.C.push_back(c); }
         CHECK(d.bvmax(119) == 99 && d.bvmax(118) < 99 && d.segOf(1796601600LL + 1 * 3600) == 1 && d.segOf(1796601600LL + 5 * 3600) == 2 && d.segOf(1796601600LL + 10 * 3600) == 3 && d.segOf(1796601600LL + 15 * 3600) == 0 && d.segOf(1796601600LL + 18 * 3600) == 1, "BVMax 99+ / the parts of the session (Asia, London, RTH, after the close)");
         CHECK(sspk::Decider::forming("ONH/LonHI", 2) && !sspk::Decider::forming("AsiaHI", 2) && sspk::Decider::forming("AsiaHI", 1) && !sspk::Decider::forming("PDH/ONH", 1) && !sspk::Decider::forming("ONH", 3), "levels still forming are skipped overnight (ON / London; Asia in Asia), kept in RTH");
-        int n = 0; CHECK(sspk::boardName("ONL/PHL/LonLO", n) == "ONL" && sspk::boardName("PDH-reach / ONH", n) == "PDH", "tile level = the first level only (was ONLPHLLonLO)"); }
+        int n = 0; CHECK(sspk::boardName("ONL/PHL/LonLO", n) == "ONL" && sspk::boardName("PDH-reach / ONH", n) == "ONH" && sspk::boardName("PFL/PDL/PWL / PhrL", n) == "PhrL" && sspk::boardName("S1 / PWH", n) == "PWH" && sspk::boardName("LonHI / R1", n) == "LonHI" && sspk::boardName("R2", n) == "R2", "(1.2.1) tile level = ONE level: ON > Asia / London > prior hour > daily > weekly > the rest"); }
     session("HG", "../tests_sr2/fx/HG_20261007.bin", 0.0005);
     session("GC", "../tests_sr2/fx/GC_20261026.bin", 0.1);
     std::printf("%d passed, %d failed\n", passes, fails); return fails ? 1 : 0;

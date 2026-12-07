@@ -37,7 +37,7 @@
 #include <vector>
 
 namespace sspk {
-static const char* const VERSION = "1.2.0";   // = STOPSPIKE_VERSION = the setVersion literals of lsStopSpike / lsStopSpikeMarks
+static const char* const VERSION = "1.2.1";   // = STOPSPIKE_VERSION = the setVersion literals of lsStopSpike / lsStopSpikeMarks
 // 1.1.0 (2026-12-06 evening, Rassul "fix": the SR column of lsSweepCobZig should show these stop runs) the pane posts its market's latest
 //       CONFIRMED stop run to the shared board (LRA_SSP_<MKT>, boardLine below, the StopRunHL line + a 15th field: 1 = SR, 2 = SRc).
 // 1.2.0 (2026-12-07 08:27-08:28 CT, Rassul on the CL 2:30 AM high "examine if there was a stop run", "i need you to judge this also"): the
@@ -453,10 +453,23 @@ inline double barScore(const Call& k) { double s = 0; for (int q = 0; q < NPANE;
 // name = the first level ("PDL" of "PDL / ONL", "LonLO" of "LonLO-reach"), t = the SR candle (its end), x = mboX = the stop count vs
 // normal, mbo 3 / 2 / 1 = Big / Moderate / Light (magWord), src 2 = SRc (it confirmed itself) else 1. No confirmed run = dir 0 (14 fields).
 inline long long boardSession(long long t) { const long long d = (t >= 0 ? t : t - 86399) / 86400, mod = t - d * 86400; return mod >= 17 * 3600 ? d + 1 : d; }
+// (1.2.1, Rassul 2026-12-07 09:36 "you only need to mention 1 level, starting with the overnight, then session, then phr, then dly, then weekly")
+// the one level a tile names: the first token by rank ON > Asia / London > prior hour > daily (PD / PF) > weekly; anything else (R1, S1 ...) ranks last
+inline int levelRank(const std::string& t) {
+    if (t == "ONH" || t == "ONL") return 0;
+    if (t == "AsiaHI" || t == "AsiaLO" || t == "AHI" || t == "ALO" || t == "LonHI" || t == "LonLO") return 1;
+    if (t == "PhrH" || t == "PhrL" || t == "PHH" || t == "PHL") return 2;
+    if (t == "PDH" || t == "PDL" || t == "PFH" || t == "PFL") return 3;
+    if (t == "PWH" || t == "PWL" || t == "CWH" || t == "CWL") return 4;
+    return 5; }
 inline std::string boardName(const std::string& lvl, int& n) {
     n = lvl.empty() ? 0 : 1; for (size_t i = lvl.find(" / "); i != std::string::npos; i = lvl.find(" / ", i + 3)) ++n;
-    std::string f = lvl.substr(0, lvl.find(" / ")); const size_t r = f.find("-reach"); if (r != std::string::npos && r > 0) f = f.substr(0, r);
-    { const size_t sl = f.find_first_of("/+ "); if (sl != std::string::npos && sl > 0) f = f.substr(0, sl); }   // (1.2.0) "ONL/PHL/LonLO" -> "ONL" (the tile showed ONLPHLLonLO)
+    std::string f, best; int br = 99; size_t a = 0;
+    while (a <= lvl.size()) { size_t b = lvl.find_first_of("/+ ", a); if (b == std::string::npos) b = lvl.size();
+        std::string t = lvl.substr(a, b - a); const size_t rr = t.find("-reach"); if (rr != std::string::npos && rr > 0) t = t.substr(0, rr);
+        if (!t.empty()) { const int k = levelRank(t); if (k < br) { br = k; best = t; } }
+        a = b + 1; }
+    f = best;
     std::string o; for (char c : f) { if (o.size() >= 12) break; if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) o += c; } return o;
 }
 inline const Call* latestConfirmed(const Journal& J) {

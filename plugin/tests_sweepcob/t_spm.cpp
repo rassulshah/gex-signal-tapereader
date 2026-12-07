@@ -31,10 +31,10 @@ int main() {
     C(R.refresh(flex, "GC", 180, at(2026, 12, 7, 8, 9), 1000) && R.files.size() == 1, "reader finds today's journal");
     std::vector<spm::Mark> M = spm::marks(R.files);
     int nSR = 0, nSRc = 0, nC = 0; bool okSR = false, okC = false, okSRc = false;
-    for (const spm::Mark& m : M) { if (m.c) { ++nC; okC = m.t == cf && m.side == -1; } else if (m.self) { ++nSRc; okSRc = m.t == sr2 && m.side == 1 && m.lvl == "PDH"; } else { ++nSR; okSR = m.t == sr && m.side == -1 && m.lvl == "S1"; } }
+    for (const spm::Mark& m : M) { if (m.c) { ++nC; okC = m.t == cf && m.side == -1; } else if (m.self) { ++nSRc; okSRc = m.t == sr2 && m.side == 1 && m.lvl == "ONH"; } else { ++nSR; okSR = m.t == sr && m.side == -1 && m.lvl == "S1"; } }
     C(nSR == 1 && okSR, "SR on the 7:33 candle, sell stops (green, under the low), level S1");
     C(nC == 1 && okC, "c on the 7:36 confirming candle");
-    C(nSRc == 1 && okSRc, "SRc when the stop-run candle confirmed itself, level = the first one (PDH of 'PDH / ONH'), no c");
+    C(nSRc == 1 && okSRc, "SRc when the stop-run candle confirmed itself, one level by rank (ONH of 'PDH / ONH': overnight first), no c");
     C(M.size() == 3, "an X (not confirmed) and a garbage line give no badge");
     C(!R.refresh(flex, "GC", 180, at(2026, 12, 7, 8, 9), 1500), "looked at no more than every 2 s");
     {   std::ofstream o(p.c_str(), std::ios::binary | std::ios::app);
