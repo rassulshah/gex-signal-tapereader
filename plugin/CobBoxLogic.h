@@ -28,7 +28,8 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.8.0";   // 1.8.0 (2026-12-07 08:18 CT Rassul "latest signal needs to be within 90 minutes , otherwise dont show signal") the Signal row shows a market's latest Rly / Cob only when its pivot ended within SIG_MAX_S (90 min) of the clock
+static const char* const VERSION = "1.9.0";   // 1.9.0 (2026-12-07 16:47-16:48 CT Rassul "isnt there a more standard easier way, how do you do it in the mq reader?", "ok.. lets use this approach .. build"): the RS = (price now - the RS session's opening price) / ADR (mean RTH range of the last 20 sessions), ranked #1 strongest up .. last; was the up-waves against the down-waves since the session start
+// was VERSION = "1.8.0";   // 1.8.0 (2026-12-07 08:18 CT Rassul "latest signal needs to be within 90 minutes , otherwise dont show signal") the Signal row shows a market's latest Rly / Cob only when its pivot ended within SIG_MAX_S (90 min) of the clock
 static const long long SIG_MAX_S = 90 * 60;
 // was static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-06 19:58 CT Rassul "get rid of the first line (rotation)") the HTFR row is not drawn (SHOW_HTFR); the box is one line shorter
 static const bool SHOW_HTFR = false;
@@ -94,7 +95,8 @@ inline bool isRth(const std::string& m, long long t) { const long long s = sessi
 
 struct Cob { int dir = 0; std::string lv; long long t = 0; };      // t = the pivot bar's END, local seconds
 struct Sig { char k = 0; int dir = 0; long long t = 0; std::string lv; };   // (1.6.0) the latest signal: k 'C' Cob / 'R' Rly / 0 none; t = the pivot bar's END
-struct Line { std::string mkt; long long now = 0, sess = 0; double up = 0, dn = 0; std::vector<Cob> cobs; long long ms = -1; int htf = 0; Sig sig; };   // (1.4.0) htf = the 3-hour rotation +1 / -1, 0 = unknown
+struct Line { std::string mkt; long long now = 0, sess = 0; double up = 0, dn = 0; double rs = 0; bool hasRs = false;   // (1.9.0) rs = (price - the RS session's open) / ADR
+              std::vector<Cob> cobs; long long ms = -1; int htf = 0; Sig sig; };   // (1.4.0) htf = the 3-hour rotation +1 / -1, 0 = unknown
 
 // (1.4.0) the 3-hour rotation: 3-hour bars from 5 PM CT built from the chart's own bars (the forming one counts), his 1-bar High / Low
 // ZigZag on them (a bar making both a new extreme and a break keeps the extreme) - the same walk as trade_def.htf_levels "dir" and the
@@ -124,6 +126,38 @@ template <class BarT> inline int htfDir(const std::vector<BarT>& B, long long pe
 }
 
 // the producer: one market's line from its waves (already the live view). wave = origin bar time, pivot bar time, dir, size (price), cob, level
+// (1.9.0, Rassul 2026-12-07 16:47-16:48 CT "this seems too complicated. isnt there a more standard easier way, how do you do it in the mq reader?",
+// "ok.. lets use this approach .. build") THE RS = (price now - the opening price of the RS session) / ADR, ranked across the markets (the MQ Reader
+// 2.97 rule). RS session = Asia from 5 PM, London from 2 AM, RTH from the market's open (rsStart); its opening price = the open of the first bar
+// ending after its start. ADR = the mean RTH range (high - low) of the last ADR_N complete RTH sessions (ADR_MIN at least), from the chart's bars.
+static const int ADR_N = 20, ADR_MIN = 5;
+inline int closeMin(const std::string& m) {
+    if (m == "ES" || m == "NQ") return 15 * 60;
+    if (m == "CL" || m == "NG") return 13 * 60 + 30;
+    if (m == "GC" || m == "HG") return 12 * 60 + 30;
+    if (m == "EU" || m == "6E") return 14 * 60;
+    return 15 * 60;
+}
+// T = bar END times (local seconds, ascending), H / L the highs / lows; 0 = not enough sessions
+inline double adrOf(const std::string& m, const std::vector<long long>& T, const std::vector<double>& H, const std::vector<double>& L, long long now) {
+    const int op = openMin(m), cl = closeMin(m); const long long today = floorDay(now); std::vector<double> rng; long long day = -1; double hi = 0, lo = 0; bool have = false;
+    auto flush = [&]() { if (have && day < today && hi > lo) rng.push_back(hi - lo); have = false; };
+    for (size_t i = 0; i < T.size() && i < H.size() && i < L.size(); ++i) { const long long d = floorDay(T[i]); const int mn = (int)((T[i] - d * 86400) / 60);
+        if (mn <= op || mn > cl) continue;   // RTH bars: ending after the open, up to the close
+        if (d != day) { flush(); day = d; hi = H[i]; lo = L[i]; have = true; } else { hi = std::max(hi, H[i]); lo = std::min(lo, L[i]); } }
+    flush();
+    if ((int)rng.size() < ADR_MIN) return 0;
+    double s = 0; int n = 0; for (size_t i = rng.size(); i-- > 0 && n < ADR_N;) { s += rng[i]; ++n; } return s / n;
+}
+// the RS of a market at `now`: (last - the RS session's opening price) / adr; false = no bar of this RS session yet or no ADR
+inline bool rsOf(const std::string& m, const std::vector<long long>& T, const std::vector<double>& O, double last, double adr, long long now, double& rs) {
+    if (!(adr > 0) || !std::isfinite(last)) return false;
+    const long long r0 = rsStart(m, now);
+    const size_t n = std::min(T.size(), O.size()); size_t k = n;   // the first bar ending after r0, found from the end (the session is near the end)
+    while (k > 0 && T[k - 1] > r0) --k;
+    if (k >= n || !(O[k] > 0)) return false;
+    rs = (last - O[k]) / adr; return std::isfinite(rs);
+}
 struct WaveIn { long long tStart = 0, tPivot = 0; int dir = 0; double size = 0; bool cob = false; std::string lv; bool rly = false; };
 inline Line lineOf(const std::string& mkt, long long now, double tick, const std::vector<WaveIn>& W) {
     Line L; L.mkt = mkt; L.now = now; L.sess = sessionStart(mkt, now);
@@ -147,6 +181,7 @@ inline std::string encode(long long ms, const Line& L) {
     o += L.htf > 0 ? "|1" : L.htf < 0 ? "|-1" : "|0";   // (1.4.0) the 3-hour rotation, a 7th field
     if (L.sig.k == 'C' || L.sig.k == 'R') { char x[64]; std::snprintf(x, sizeof x, "|%c,%d,%lld,", L.sig.k, L.sig.dir > 0 ? 1 : -1, L.sig.t); o += x; o += clean(L.sig.lv); }   // (1.6.0) 8th field
     else o += "|-";
+    if (L.hasRs) { char x[40]; std::snprintf(x, sizeof x, "|%.4f", L.rs); o += x; } else o += "|-";   // (1.9.0) 9th field: the RS in ADR
     return o;
 }
 inline bool toLL(const std::string& s, long long& v) { if (s.empty() || s.size() > 20) return false; char* e = nullptr; v = std::strtoll(s.c_str(), &e, 10); return e && *e == 0; }
@@ -154,13 +189,16 @@ inline bool toD(const std::string& s, double& v) { if (s.empty() || s.size() > 2
 inline std::vector<std::string> split(const std::string& s, char d) { std::vector<std::string> f; size_t a = 0; for (;;) { const size_t c = s.find(d, a); if (c == std::string::npos) { f.push_back(s.substr(a)); break; } f.push_back(s.substr(a, c - a)); a = c + 1; } return f; }
 inline bool decode(const std::string& mkt, const std::string& v, long long nowMs, Line& L) {
     if (v.size() > 4000) return false;
-    const std::vector<std::string> f = split(v, '|'); if (f.size() < 6 || f.size() > 8) return false;   // (1.4.0) 7 = + the 3-hour rotation; (1.6.0) 8 = + the latest signal
+    const std::vector<std::string> f = split(v, '|'); if (f.size() < 6 || f.size() > 9) return false;   // (1.9.0) 9 = + the RS in ADR   // (1.4.0) 7 = + the 3-hour rotation; (1.6.0) 8 = + the latest signal
     L = Line(); L.mkt = mkt;
     if (!toLL(f[0], L.ms) || !toLL(f[1], L.now) || !toLL(f[2], L.sess) || !toD(f[3], L.up) || !toD(f[4], L.dn)) return false;
     if (nowMs >= L.ms && nowMs - L.ms > FRESH_MS) return false;
-    if (f.size() == 8 && f[7] != "-") { const std::vector<std::string> g = split(f[7], ','); long long d = 0, t = 0;
+    if (f.size() >= 8 && f[7] != "-") { const std::vector<std::string> g = split(f[7], ','); long long d = 0, t = 0;
         if (g.size() != 4 || (g[0] != "C" && g[0] != "R") || !toLL(g[1], d) || (d != 1 && d != -1) || !toLL(g[2], t) || g[3].size() > 12) return false;
         L.sig.k = g[0][0]; L.sig.dir = (int)d; L.sig.t = t; L.sig.lv = g[3]; }
+    if (f.size() == 9 && f[8] != "-") { if (f[8].empty() || f[8].size() > 24) return false; char* e = nullptr; const double x = std::strtod(f[8].c_str(), &e);
+        if (!e || *e != 0 || !std::isfinite(x) || std::fabs(x) > 1000) return false;
+        L.rs = x; L.hasRs = true; }
     if (f.size() >= 7) { if (f[6] == "1") L.htf = 1; else if (f[6] == "-1") L.htf = -1; else if (f[6] == "0") L.htf = 0; else return false; }
     if (!f[5].empty()) for (const std::string& c : split(f[5], ';')) { if (c.empty()) continue; const std::vector<std::string> g = split(c, ',');
         long long d = 0, t = 0; if (g.size() != 3 || !toLL(g[0], d) || !toLL(g[1], t) || (d != 1 && d != -1)) return false;
@@ -180,8 +218,12 @@ inline RsChip rsChip(const std::string& mkt, const Line* L, long long clock) {
     RsChip c; const std::string m = label(mkt);
     if (L && L->sig.k && clock - L->sig.t <= SIG_MAX_S) c.sig = L->sig;   // (1.6.0) the Signal row shows whatever the session; (1.8.0) only a signal of the last 90 minutes
     if (L) c.htf = L->htf;   // (1.4.0) the 3-hour rotation shows even before the session has waves
-    if (!L || L->sess != sessionStart(mkt, clock) || rsStart(mkt, L->now) != rsStart(mkt, clock) || !(L->up + L->dn > 0)) { c.pre = m; c.post = "-"; c.fg = C_DIM; c.none = true; c.score = -1e9; return c; }
+    if (!L || L->sess != sessionStart(mkt, clock) || rsStart(mkt, L->now) != rsStart(mkt, clock) || (!L->hasRs && !(L->up + L->dn > 0))) { c.pre = m; c.post = "-"; c.fg = C_DIM; c.none = true; c.score = -1e9; return c; }
     const bool old = clock - L->now > STALE_S;
+    if (L->hasRs) {   // (1.9.0) the RS in ADR: the sign = the side, the size = the strength (r = 1 + |rs|, so a move under 0.05 ADR stays faintest)
+        const double v = L->rs; c.pre = m; c.score = v; c.r = 1.0 + std::fabs(v); char b[24]; std::snprintf(b, sizeof b, "%+.2f", v); c.post = std::string(b) + (old ? "*" : "");
+        if (std::fabs(v) < 0.005) { c.fg = C_TXT; return c; }
+        c.dir = v > 0 ? 1 : -1; c.fill = true; c.bg = v > 0 ? RS_UP[0] : RS_DN[0]; c.fg = C_WHITE; return c; }
     if (!(L->up > 0) || !(L->dn > 0)) {   // one side only so far
         const int s = L->up > 0 ? 1 : -1; c.score = s * 9.0; c.fill = true; c.bg = s > 0 ? RS_UP[3] : RS_DN[3]; c.fg = C_BLACK;
         c.r = 9; c.pre = m; c.dir = s; c.post = std::string("all") + (old ? "*" : ""); return c; }

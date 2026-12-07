@@ -77,6 +77,7 @@ struct SWState {
     std::string lastStatus; long long statusMs = -100000; long long statusFails = 0;
     long long tuneMs = -100000; std::string tuneWhy = "not read yet"; bool tuneOn = false;   // (1.1.0) the nightly's tuned thresholds in force
     std::set<long long> recHave; bool recLoaded = false; size_t recW = 0; std::string recPath;   // (1.6.0) the Cob record (keys = t)
+    std::vector<long long> rsT; std::vector<double> rsO; double rsAdr = 0; size_t rsN = (size_t)-1;   // (1.68.0) the RS inputs (bar ends / opens) and the ADR, rebuilt once per new bar
     long long cbxMs = -100000;   // (1.9.0) the last publish of this market's Cob box line
     cb::Peers peers;   // (1.36.0) the other plugins' right-side columns on this chart
     bool vForce = false;   // (1.67.0) a new Wave POC (P) arrived: rebuild the live view on the next pass (pocFill)
@@ -400,6 +401,14 @@ void SWC_CLASS::cobBoxPublish(SWState& S) {
     for (const swc::Wave& w : D.W) { if (w.s < 0 || w.e < 0 || w.s >= (int)D.B.size() || w.e >= (int)D.B.size()) continue;
         cbx::WaveIn x; x.tStart = D.B[(size_t)w.s].t; x.tPivot = D.B[(size_t)w.e].t; x.dir = w.dir; x.size = w.size; x.cob = w.cob; x.lv = w.lv; x.rly = w.rly; W.push_back(x); }   // (1.54.0) + the Rly for the Signal row
     cbx::Line L = cbx::lineOf(S.E.mkt, S.formBar.t, S.tick, W);
+    {   // (1.68.0, CobBoxLogic 1.9.0) the RS = (price - the RS session's opening price) / ADR; the bar arrays and the ADR refreshed once per new bar
+        if (S.rsN != S.E.B.size()) { S.rsT.clear(); S.rsO.clear(); std::vector<double> H, Lo; H.reserve(S.E.B.size()); Lo.reserve(S.E.B.size());
+            for (const swc::Bar& b : S.E.B) { S.rsT.push_back(b.t); S.rsO.push_back(b.o); H.push_back(b.h); Lo.push_back(b.l); }
+            S.rsAdr = cbx::adrOf(S.E.mkt, S.rsT, H, Lo, S.formBar.t); S.rsN = S.E.B.size(); }
+        double rs = 0;
+        if (cbx::rsOf(S.E.mkt, S.rsT, S.rsO, S.formBar.c, S.rsAdr, S.formBar.t, rs)) { L.rs = rs; L.hasRs = true; }
+        else if (S.rsAdr > 0 && S.formBar.t > cbx::rsStart(S.E.mkt, S.formBar.t) && S.formBar.o > 0) { L.rs = (S.formBar.c - S.formBar.o) / S.rsAdr; L.hasRs = std::isfinite(L.rs); }   // the session's first bar is the forming one
+    }
     L.htf = cbx::htfDir(D.B, (long long)S.spb);   // (1.50.0) the HTFR line: this market's 3-hour rotation
     bb::bbSet(std::string("LRA_CBX_") + S.E.mkt, cbx::encode(ms, L));
     try { srhPublish(S, ms); } catch (...) {}   // (1.52.0) the Stop Run pane's row for this market
@@ -772,11 +781,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.67.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.68.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.67.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.68.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

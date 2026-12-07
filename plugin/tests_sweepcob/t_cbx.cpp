@@ -62,8 +62,9 @@ int main(int argc, char** argv) {
       std::printf("[5] the shared value\n");
       cbx::Line back; C(cbx::decode("HG", cbx::encode(5000, b), 6000, back) && back.cobs.size() == 3 && back.cobs[2].lv == "ONH" && back.sess == b.sess && std::fabs(back.up - 264) < 0.1, "round trip");
       { cbx::Line hb = b; hb.htf = -1; cbx::Line bk2; C(cbx::decode("HG", cbx::encode(5000, hb), 6000, bk2) && bk2.htf == -1 && bk2.cobs.size() == 3, "round trip with the 3-hour rotation (7th field)");
-        std::string old6 = cbx::encode(5000, b); old6 = old6.substr(0, old6.rfind('|')); C(cbx::decode("HG", old6, 6000, bk2) && bk2.htf == 0, "an old 6-field value still reads (rotation unknown)");
-        C(!cbx::decode("HG", cbx::encode(5000, b).substr(0, cbx::encode(5000, b).rfind('|')) + "|2", 6000, bk2), "a bad rotation value is refused"); }
+        std::string old6 = cbx::encode(5000, b); { const std::vector<std::string> fs = cbx::split(old6, '|'); old6.clear(); for (int i = 0; i < 6; ++i) old6 += (i ? "|" : "") + fs[(size_t)i]; } C(cbx::decode("HG", old6, 6000, bk2) && bk2.htf == 0, "an old 6-field value still reads (rotation unknown)");
+        { const std::vector<std::string> fs = cbx::split(cbx::encode(5000, b), '|'); std::string v6; for (int i = 0; i < 6; ++i) v6 += (i ? "|" : "") + fs[(size_t)i];   // (1.9.0) the value has 9 fields now: the 7th made bad
+          C(!cbx::decode("HG", v6 + "|2", 6000, bk2), "a bad rotation value is refused"); } }
       C(!cbx::decode("HG", "garbage", 6000, back) && !cbx::decode("HG", "1|2|3|4|5|1,2;", 6000, back) && !cbx::decode("HG", cbx::encode(0, b), cbx::FRESH_MS + 10, back), "garbled / short / old values refused");
       std::printf("[6] the layout\n");
       auto tw = [](const std::string& s, bool) { return (int)s.size() * 7; };
@@ -136,6 +137,27 @@ int main(int argc, char** argv) {
         C(c.size() == 8, "8 Cobs today (ES 10:12, 9:30, 8:57, 8:42 - the RTH-extreme rule of 1.10.0 - GC 9:30, GC 8:33, 6E 8:30, HG 8:27; HG 9:30 is 1.7x on the plain mean of 1.11.0)");
         auto r = cbx::rsLine(Ls, T(0, 11, 48)); std::string rs; for (auto& x : r) rs += x.text() + " | "; std::printf("  %s\n", rs.c_str());
         C(r[r.size() - 4].pre == "GC", "GC the most bearish of the four");
+    }
+    {   // (1.9.0) THE RS = (price - the RS session's opening price) / ADR, ranked
+        // ADR: 6 RTH days of ES (8:30-15:00), ranges 10 .. 60 -> the mean of the last 20 complete = 35; today's bars are not in it
+        std::vector<long long> T; std::vector<double> O, H, L; const long long d0 = 20790LL * 86400;
+        for (int d = 0; d < 7; ++d) for (int i = 1; i <= 130; ++i) { const long long t = d0 + d * 86400 + 8 * 3600 + 30 * 60 + i * 180; if ((t - (d0 + d * 86400)) / 60 > 15 * 60) break;
+            T.push_back(t); O.push_back(7000 + d); H.push_back(7000 + d + (i == 50 ? 10.0 * (d + 1) : 1)); L.push_back(7000 + d - 0.0); }
+        const long long now = d0 + 6 * 86400 + 10 * 3600;   // day 6 at 10:00 (its RTH started 8:30)
+        const double adr = cbx::adrOf("ES", T, H, L, now);
+        C(std::fabs(adr - 35.0) < 1e-9, ("ADR = mean RTH range of the complete days: " + std::to_string(adr)).c_str());
+        std::vector<long long> T2; std::vector<double> O2; for (size_t i = 0; i < T.size(); ++i) if (T[i] <= now) { T2.push_back(T[i]); O2.push_back(O[i]); }
+        double rs = 0; C(cbx::rsOf("ES", T2, O2, 7006 + 7.0, adr, now, rs) && std::fabs(rs - 0.2) < 1e-9, "RS = (7013 - the 8:33 open 7006) / 35 = +0.20 ADR");
+        C(!cbx::rsOf("ES", T2, O2, 7010, 0, now, rs), "no ADR -> no RS");
+        // the wire: 9 fields, the RS read back
+        cbx::Line Ln; Ln.mkt = "ES"; Ln.now = now; Ln.sess = cbx::sessionStart("ES", now); Ln.rs = -0.4321; Ln.hasRs = true;
+        cbx::Line Rd; C(cbx::decode("ES", cbx::encode(1000, Ln), 1000, Rd) && Rd.hasRs && std::fabs(Rd.rs + 0.4321) < 1e-9, "RS survives encode / decode (9th field)");
+        // ranking by the RS: +0.6 ES #1, +0.1 NQ #2, -0.3 GC last; a stale old-style line still reads
+        std::vector<cbx::Line> ls; for (auto mk : { std::make_pair("ES", 0.6), std::make_pair("NQ", 0.1), std::make_pair("GC", -0.3) }) {
+            cbx::Line x; x.mkt = mk.first; x.now = now; x.sess = cbx::sessionStart(mk.first, now); x.rs = mk.second; x.hasRs = true; ls.push_back(x); }
+        const std::vector<cbx::RsChip> r = cbx::rsLine(ls, now);
+        C(r[0].pre == "ES" && r[0].post == "#1" && r[0].dir == 1 && r[1].pre == "NQ" && r[1].post == "#2", "RS ranks: ES #1, NQ #2");
+        int gc = -1; for (size_t i = 0; i < r.size(); ++i) if (r[i].pre == "GC") gc = (int)i; C(gc >= 0 && r[(size_t)gc].post == "#3" && r[(size_t)gc].dir == -1, "GC #3, red");
     }
     std::printf("%d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
