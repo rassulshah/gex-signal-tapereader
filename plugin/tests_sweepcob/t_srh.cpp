@@ -140,11 +140,12 @@ int main() {
         && srh::decode("CL", "5000|20000|1|ONL|1728033120|2.09|-1.000|1|1|0|-1.00|0|2|2.09|1", 5000, c), "3 lines read");
       const auto R = srh::rows({ a, b, c }, 1728033200); std::string o; for (auto& r : R) o += r.mkt + (r.none ? "-" : "+") + " ";
       C(R.size() == 7 && R[0].mkt == "CL" && R[1].mkt == "HG" && R[2].mkt == "GC" && R[3].none && R[3].mkt == "ES" && R[4].mkt == "NQ", ("CL (newest), HG, GC, then ES NQ NG 6E with none: " + o).c_str());
-      C(std::string(srh::VERSION) == "1.7.0", "version"); }
+      C(std::string(srh::VERSION) == "1.7.1", "version"); }
     { srh::Line L; C(srh::decode("GC", "5000|20000|1|1HL|1728032400|2.09|-1.000|1|1|0|-1.00|0|2|2.09|2|99|2.35", 5000, L) && L.bv == 99 && std::fabs(L.vth - 2.35) < 1e-9, "(1.7.0) 17 fields: BVMax + VolTH");
-      std::string l3; for (auto& r : srh::rows({ L }, 0)) if (!r.none) l3 = r.l3; C(l3 == "BVMax 99+ \xB7 VolTH 2.4x" || l3 == "BVMax 99+ \xB7 VolTH 2.3x", ("line 3 = BVMax / VolTH: " + l3).c_str());
+      std::string l3; for (auto& r : srh::rows({ L }, 0)) if (!r.none) l3 = r.l3; C(l3 == "Moderate 2.1x \xB7 BVM 99+", ("(1.7.1) line 3 = magnitude + BVMax: " + l3).c_str());
       srh::Line L2; C(srh::decode("GC", "5000|20000|1|1HL|1728032400|2.09|-1.000|1|1|0|-1.00|0|2|2.09|2|35", 5000, L2), "16 fields: BVMax only");
-      std::string m3; for (auto& r : srh::rows({ L2 }, 0)) if (!r.none) m3 = r.l3; C(m3 == "BVMax 35", "line 3 = BVMax 35");
+      std::string m3; for (auto& r : srh::rows({ L2 }, 0)) if (!r.none) m3 = r.l3; C(m3 == "Moderate 2.1x \xB7 BVM 35", ("line 3 = Moderate 2.1x \xB7 BVM 35: " + m3).c_str());
+      srh::Line L4; C(srh::decode("GC", "5000|20000|1|1HL|1728032400|2.09|-1.000|1|1|0|-1.00|0|-1|-1|2|35", 5000, L4), "no grade"); std::string n3; for (auto& r : srh::rows({ L4 }, 0)) if (!r.none) n3 = r.l3; C(n3 == "BVM 35", ("no grade = BVMax only: " + n3).c_str());
       srh::Line L3; C(!srh::decode("GC", "5000|20000|1|1HL|1728032400|2.09|-1.000|1|1|0|-1.00|0|2|2.09|2|100|1.0", 5000, L3), "BVMax over 99 refused"); }
     std::printf("%d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;

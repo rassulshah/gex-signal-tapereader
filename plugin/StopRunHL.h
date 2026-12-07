@@ -43,7 +43,8 @@
 #include <vector>
 
 namespace srh {
-static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-07 11:46 CT, Rassul "sort by putting the latest stop runs on top"): the tiles with a stop run newest first (by the run candle's time), the markets with none after them in the usual order; (11:58-11:59 "replace the bottom line with the BVMax value", "you can use BVMax and VolTH value on that line instead") a Stop Spike line with a 16th / 17th field (BVMax / VolTH) shows "BVMax 35 \xB7 VolTH 2.3x" as line 3
+static const char* const VERSION = "1.7.1";   // 1.7.1 (2026-12-07 12:28 CT, Rassul "for the SR leave the magnitude and add the BVMax value"): line 3 = "Light 0.8x \xB7 BVM 35" (12:28 "to save space just use BVM")
+// was VERSION = "1.7.0";   // 1.7.0 (2026-12-07 11:46 CT, Rassul "sort by putting the latest stop runs on top"): the tiles with a stop run newest first (by the run candle's time), the markets with none after them in the usual order; (11:58-11:59 "replace the bottom line with the BVMax value", "you can use BVMax and VolTH value on that line instead") a Stop Spike line with a 16th / 17th field (BVMax / VolTH) shows "BVMax 35 \xB7 VolTH 2.3x" as line 3
 // was VERSION = "1.6.0";   // 1.6.0 (2026-12-07 08:43 CT Rassul "also implement 90 min rule on SR box"): a market's stop run shows only for SR_MAX_S (90 min) after its candle; older = "no SR yet"
 static const long long SR_MAX_S = 90 * 60;
 // was VERSION = "1.5.0";   // 1.5.0 (2026-12-06 evening, Rassul "fix": the SR column should show the Stop Spike stop runs) a 15-field line (src 1 = SR, 2 = SRc) comes from lsStopSpike (LRA_SSP_<MKT>, its CONFIRMED stop runs); line 3 then reads "SRc \xB7 Big 9.6x" (the stop count vs normal). lsSweepCobZig prefers it per market; the older rule (LRA_SRH_) stays only for a market with no Stop Spike pane.
@@ -333,8 +334,12 @@ inline std::vector<Row> rows(const std::vector<Line>& lines, long long clock) {
         r.l1 = f->name; r.l2 = clock12(f->t);
         char b[64];
         if (f->src >= 1 && f->bv >= 0) {   // (1.7.0, Rassul 11:58-11:59 "get rid of SR or SRc and add the bvmax value instead", "replace the bottom line with the BVMax value") line 3 = "BVMax 35" / "BVMax 99+"
-            if (f->bv >= 99) std::snprintf(b, sizeof b, "BVMax 99+"); else std::snprintf(b, sizeof b, "BVMax %d", f->bv);
-            if (f->vth >= 0) { char v2[32]; std::snprintf(v2, sizeof v2, " \xB7 VolTH %.1fx", std::min(99.9, f->vth)); std::strcat(b, v2); }   // (11:59 "BVMax and VolTH")
+            // (1.7.1, Rassul 12:28 "for the SR leave the magnitude and add the BVMax value", "to save space just use BVM"): "Light 0.8x \xB7 BVM 35" (no SR / SRc, no VolTH)
+            char mg[32] = "";
+            if (f->mbo >= 1 && f->mboX >= 10) std::snprintf(mg, sizeof mg, "%s 10x+ \xB7 ", gradeWord(f->mbo));
+            else if (f->mbo >= 1 && f->mboX >= 0) std::snprintf(mg, sizeof mg, "%s %.1fx \xB7 ", gradeWord(f->mbo), f->mboX);
+            else if (f->mbo >= 1) std::snprintf(mg, sizeof mg, "%s \xB7 ", gradeWord(f->mbo));
+            if (f->bv >= 99) std::snprintf(b, sizeof b, "%sBVM 99+", mg); else std::snprintf(b, sizeof b, "%sBVM %d", mg, f->bv);
             r.l3 = b; out.push_back(r); continue; }
         if (f->src >= 1) {   // (1.5.0) a Stop Spike stop run: "SRc \xB7 Big 9.6x" (no hit-back read: the pane's own box has the rest)
             if (f->mbo >= 1 && f->mboX >= 10) std::snprintf(b, sizeof b, "%s \xB7 %s 10x+", f->src == 2 ? "SRc" : "SR", gradeWord(f->mbo));   // = the pane's read box (ratios capped at 10x+)
