@@ -27,9 +27,11 @@
 
 namespace vrr {
 
-static const char* const VERSION = "1.22.0";   // (1.22.0, Rassul 2026-12-04 07:24-07:25 CT "you should also be looking for the dots right after a wave is a pb or a tst", "go to all"): the Range dot is shown ONLY on the Price Wave Rev candles (lsSweepCobZig LRA_REV_: the first thrust candle after a Pb / Tst), in its side's colour - "the dot should only be displayed after a tst or a pb" (07:26)
+static const char* const VERSION = "1.23.0";   // (1.23.0, Rassul 2026-12-06 19:35 CT "get rid of the CX badge"): a Cx bar is drawn as a plain bar - no Cx letter, no colour (SHOW_CX); still read from the price chart's marks and counted
+// was static const char* const VERSION = "1.22.0";   // (1.22.0, Rassul 2026-12-04 07:24-07:25 CT "you should also be looking for the dots right after a wave is a pb or a tst", "go to all"): the Range dot is shown ONLY on the Price Wave Rev candles (lsSweepCobZig LRA_REV_: the first thrust candle after a Pb / Tst), in its side's colour - "the dot should only be displayed after a tst or a pb" (07:26)
 // was static const char* const VERSION = "1.21.0";   // (1.21.0, Rassul 2026-12-02 14:37-14:40 CT "get rid of the BK", "go"): a Bk bar is drawn as a plain bar - no Bk letter, no colour, no 10+ number (SHOW_BK); still decided and counted
 static const bool SHOW_BK = false;
+static const bool SHOW_CX = false;   // (1.23.0)
 // was static const char* const VERSION = "1.20.0";   // (1.20.0, Rassul 2026-12-02 14:15 CT) the thrust dot only after a same-side Price Wave Rly / Cob that still holds; bearish = red (dotAfterRly)
 // was VERSION = "1.19.0";   // (1.19.0, Rassul 2026-11-27 12:38-12:44 CT) the cyan thrust dot (the price chart's "TD" lines) in the middle of its Range bar
 // was static const char* const VERSION = "1.18.1";   // (1.18.1, Rassul 2026-11-27 11:49 CT "the box should always be on the right") scrolled back: the read sits right of the last VISIBLE candle (host); no room there: the small box at the pane's right edge (was the left edge)
@@ -409,7 +411,7 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         const bool g = i < n ? E.G[(size_t)i] != 0 : (form->c >= form->o);
         const int y = v.b - std::max(1, (int)std::lround(val / mx * (v.b - top)));
         unsigned col = g ? C_UP : C_DN;
-        Mk mk; if (E.hlOn) { if (i < n) mk = E.markOf(i); if (!SHOW_BK && mk.code == MK_BK) mk = Mk(); col = mk.code ? (g ? C_UP : C_DN) : C_GREY; }   // (1.3.0) grey unless a marked bar; (1.3.3) a marked bar takes its CANDLE's colour (green up, red down), not the mark's direction
+        Mk mk; if (E.hlOn) { if (i < n) mk = E.markOf(i); if (!SHOW_BK && mk.code == MK_BK) mk = Mk(); if (!SHOW_CX && mk.code == MK_P) mk = Mk(); col = mk.code ? (g ? C_UP : C_DN) : C_GREY; }   // (1.3.0) grey unless a marked bar; (1.3.3) a marked bar takes its CANDLE's colour (green up, red down), not the mark's direction
         Prim f; f.fill = true; f.x0 = x0; f.x1 = x1; f.y0 = y; f.y1 = v.b; f.col = col; P.push_back(f);
         int dotD = 0;   // (1.22.0) the thrust dot (gated by the Rly / Cob) or a Price Wave Rev candle
         if (E.mode == RANGE && i < n && DOT_ONLY_REV) { const auto rv = v.rev.find(E.T[(size_t)i]); if (rv != v.rev.end()) dotD = rv->second; }   // (1.22.0, Rassul 07:26 CT "the dot should only be displayed after a tst or a pb"): the Price Wave Rev candle only
