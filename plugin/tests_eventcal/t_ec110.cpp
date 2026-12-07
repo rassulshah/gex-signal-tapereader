@@ -82,12 +82,22 @@ int main(){
     CHECK(bestLine(Times(),mon).state==BS_NONE,"no file = no line");
     auto tw=[](const std::string& s,bool){return (int)s.size()*6;};
     Layout Lb=layout({},tw,contractLine("ES","ESZ6",mon+9*60),expiryLine("ES",mon+9*60),B1);
-    bool g=false; for(auto& c:Lb.cells) if(c.text==B1.text && c.col==C_TEXT && c.bold) g=true;
-    CHECK(Lb.h==2+3*ROW_H+2 && g,"3 top lines, Best white bold inside a window");
+    bool g=false; for(auto& c:Lb.cells) if(c.text=="8:30-10:00 AM" && c.col==C_TEXT && c.bold) g=true;
+    CHECK(Lb.h==2+4*ROW_H+2 && g,"(1.5.0) 4 top lines: contract, 0DTE, Best 1st window, 2nd window below; white bold inside a window");
     Layout Lo=layout({},tw,contractLine("ES","ESZ6",mon+12*60),expiryLine("ES",mon+12*60),B2);
-    bool dim=false; for(auto& c:Lo.cells) if(c.text==B2.text && c.col==C_TEXT && !c.bold) dim=true; CHECK(dim,"white plain outside");
+    bool dim=false; for(auto& c:Lo.cells) if(c.text=="2:30-3:00 PM" && c.col==C_TEXT && !c.bold) dim=true; CHECK(dim,"white plain outside");
     for(auto& cc:Lb.cells) CHECK(cc.x+cc.w<=Lb.w,"Best inside the box");
     std::string st=statusText("ES","x",{},"top left",ContractLine(),ExpiryLine(),"ESZ6",B1,"ok"); CHECK(st.find("BEST,in,8:30-10:00 AM")!=std::string::npos,"status BEST line");
+    // (1.5.0) WATR rows: the share of the daily ATR after each window, amber; a bad WATR row never breaks the file; no WATR = no note
+    const std::string f2="VERSION,1\r\nMARKET,ES\r\nWIN,510,600\r\nWIN,870,900\r\nWATR,510,600,37\r\nWATR,870,900,20\r\nWATR,1,x,5\r\nASOF,2026-12-04\r\n";
+    Times T2=parseTimes(f2,"ES"); CHECK(T2.ok && T2.atr.size()==2 && T2.atr[0]==37 && T2.atr[1]==20,"WATR parsed per window");
+    CHECK(parseTimes(f,"ES").atr==std::vector<int>({-1,-1}),"no WATR = -1");
+    BestLine B6=bestLine(T2,mon+12*60); CHECK(B6.spans.size()==2 && B6.pcts[0]=="37% ATR" && B6.pcts[1]=="20% ATR" && B6.text=="8:30-10:00 AM \xB7 2:30-3:00 PM","spans + pcts");
+    Layout L6=layout({},tw,contractLine("ES","ESZ6",mon+12*60),expiryLine("ES",mon+12*60),B6);
+    int amb=0, ya=-1, yb=-1, yc=-1; for(auto& c:L6.cells){ if(c.col==C_AMBER && (c.text=="37% ATR"||c.text=="20% ATR")) ++amb; if(c.text=="8:30-10:00 AM") ya=c.y; if(c.text=="2:30-3:00 PM") yb=c.y; if(c.text==B6.count) yc=c.y; }
+    CHECK(amb==2 && yb==ya+ROW_H && yc==ya,"(1.5.0) the 2nd window on the row below, each with its amber ATR share; the count on the 1st row");
+    for(auto& cc:L6.cells) CHECK(cc.x+cc.w<=L6.w,"notes inside the box");
+    for(auto& c1:L6.cells) for(auto& c2:L6.cells) if(&c1!=&c2 && c1.y==c2.y && c1.x<c2.x+c2.w && c2.x<c1.x+c1.w) CHECK(false,"no overlapping cells");
   }
   std::printf("%d checks, %d failed\n",n,fails); return fails?1:0;
 }

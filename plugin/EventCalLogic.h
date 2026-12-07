@@ -20,7 +20,8 @@
 #include <vector>
 
 namespace ecal {
-static const char* const VERSION = "1.4.1";   // (1.4.1, 2026-12-06 08:05 "use white font") the Best line in white, bold inside a window
+static const char* const VERSION = "1.5.0";   // (1.5.0, Rassul 2026-12-07 11:07-11:12 CT "for the best times, i also want to see the amount of daily atr they usually consume", "too long if there are two ranges, put the second range below", "build") each window on its own row with the share of the daily ATR it usually covers ("37% ATR", amber) from the nightly's WATR rows
+// was static const char* const VERSION = "1.4.1";   // (1.4.1, 2026-12-06 08:05 "use white font") the Best line in white, bold inside a window
 // was static const char* const VERSION = "1.4.0";   // (1.4.0, Rassul 2026-12-06 07:39-07:42 CT "indicate the most active times for trading .. I need to know when to trade the market", "make sure it doesn't overlap the SR box", "ok") a 3rd top line "Best": the market's two best windows from lsFlexLevels\LRA-ActiveTimes-<MKT>.csv (the nightly lra.active_times), green while inside one, else grey with the time to the next
 // was static const char* const VERSION = "1.3.1";   // (1.3.1, 2026-12-03) the chart state is created in calc, never in draw (memory growth fix)
 // was static const char* const VERSION = "1.3.0";   // (1.3.0, Rassul 2026-12-02 11:57 CT "move the calenar to the upper left without any black space to its left") the top-left corner again (EventCal.cpp)
@@ -296,9 +297,9 @@ inline ExpiryLine expiryLine(const std::string& mkt, long long now) {
 }
 // ---- (1.4.0) the best trading windows ------------------------------------------------------------------------------------------------
 // LRA-ActiveTimes-<MKT>.csv: VERSION,1 / MARKET,<MKT> / WIN,<start minute of day>,<end> (1-4 rows, CT, start < end) / ASOF,<date>
-struct Times { bool ok = false; std::string why = "not read"; std::vector<std::pair<int, int>> win; };
+struct Times { bool ok = false; std::string why = "not read"; std::vector<std::pair<int, int>> win; std::vector<int> atr; };   // (1.5.0) atr[i] = % of the daily ATR, -1 = none
 inline Times parseTimes(const std::string& text, const std::string& mkt) {
-    Times T; std::vector<std::pair<int, int>> w; bool ver = false, mk = false; size_t a = 0; int line = 0;
+    Times T; std::vector<std::pair<int, int>> w; std::vector<std::pair<std::pair<int, int>, int>> wa; bool ver = false, mk = false; size_t a = 0; int line = 0;
     while (a < text.size() && line < 32) {
         size_t b = text.find('\n', a); const std::string l = trim(text.substr(a, b == std::string::npos ? std::string::npos : b - a));
         a = b == std::string::npos ? text.size() : b + 1; if (l.empty()) continue; ++line;
@@ -306,12 +307,16 @@ inline Times parseTimes(const std::string& text, const std::string& mkt) {
         if (line == 1) { if (r.size() != 2 || r[0] != "VERSION" || r[1] != "1") { T.why = "VERSION,1 must come first"; return T; } ver = true; continue; }
         if (r[0] == "MARKET") { if (r.size() != 2 || r[1] != mkt) { T.why = "wrong MARKET"; return T; } mk = true; }
         else if (r[0] == "WIN") { int s0 = 0, s1 = 0; if (r.size() != 3 || !num(r[1], 0, 1439, s0) || !num(r[2], 1, 1440, s1) || s1 <= s0 || w.size() >= 4) { T.why = "bad WIN row"; return T; } w.push_back(std::make_pair(s0, s1)); }
+        else if (r[0] == "WATR") { int s0 = 0, s1 = 0, pc = 0;   // (1.5.0) WATR,<start>,<end>,<% of the daily ATR>; a bad row is skipped, never fatal
+            if (r.size() == 4 && num(r[1], 0, 1439, s0) && num(r[2], 1, 1440, s1) && num(r[3], 0, 999, pc) && wa.size() < 8) wa.push_back(std::make_pair(std::make_pair(s0, s1), pc)); }
     }
     if (!ver || !mk || w.empty()) { T.why = !mk ? "no MARKET" : "no WIN rows"; return T; }
-    std::sort(w.begin(), w.end()); T.win = w; T.ok = true; T.why = "ok"; return T;
+    std::sort(w.begin(), w.end()); T.win = w; T.ok = true; T.why = "ok";
+    T.atr.assign(w.size(), -1); for (size_t i = 0; i < w.size(); ++i) for (const auto& x : wa) if (x.first == w[i]) T.atr[i] = x.second;
+    return T;
 }
 enum BState { BS_NONE = 0, BS_IN = 1, BS_OUT = 2 };
-struct BestLine { int state = BS_NONE; std::string text, count; long long next = 0; };
+struct BestLine { int state = BS_NONE; std::string text, count; long long next = 0; std::vector<std::string> spans, pcts; };   // (1.5.0) one row per window
 inline std::string spanText(int a, int b) {   // "8:30-10:00 AM", "11:30 AM-1:00 PM"
     const std::string A = hm12(a), B = hm12(b % 1440); const size_t sa = A.find(' '), sb = B.find(' ');
     if (sa != std::string::npos && sb != std::string::npos && A.substr(sa) == B.substr(sb)) return A.substr(0, sa) + "-" + B;
@@ -319,7 +324,8 @@ inline std::string spanText(int a, int b) {   // "8:30-10:00 AM", "11:30 AM-1:00
 }
 inline BestLine bestLine(const Times& T, long long now) {
     BestLine L; if (!T.ok || T.win.empty()) return L;
-    for (size_t i = 0; i < T.win.size(); ++i) L.text += (i ? " \xB7 " : "") + spanText(T.win[i].first, T.win[i].second);
+    for (size_t i = 0; i < T.win.size(); ++i) { const std::string sp = spanText(T.win[i].first, T.win[i].second); L.text += (i ? " \xB7 " : "") + sp; L.spans.push_back(sp);
+        L.pcts.push_back(i < T.atr.size() && T.atr[i] >= 0 ? std::to_string(T.atr[i]) + "% ATR" : std::string()); }
     const long long day = now / 1440; const int mod = (int)(now % 1440);
     if (isBiz(day)) for (const auto& w : T.win) if (mod >= w.first && mod < w.second) { L.state = BS_IN; L.count = "now"; return L; }
     for (long long d = day; d <= day + 10; ++d) {
@@ -331,7 +337,7 @@ inline BestLine bestLine(const Times& T, long long now) {
 // ---- layout ---------------------------------------------------------------------------------------------------------------------
 static const unsigned long C_GREEN = 0x0022C55E;   // (1.4.0) inside a best window
 static const unsigned long C_BG = 0x000B0F14, C_EDGE = 0x00444444, C_TEXT = 0x00E8E8E8, C_DIM = 0x009A9A9A, C_AMBER = 0x00FFB020, C_RED = 0x00E5484D, C_RULE = 0x002A2F36;   // 0x00RRGGBB
-static const int PAD = 4, GAP = 8, ROW_H = 13;
+static const int PAD = 4, GAP = 8, ROW_H = 13, NOTE_GAP = 5;
 struct Cell { int x = 0, y = 0, w = 0, h = 0; std::string text; unsigned long col = 0; bool bold = false; bool right = false; };
 struct Rule { int x1 = 0, x2 = 0, y = 0; unsigned long col = C_RULE; };
 struct Layout { int w = 0, h = 0; std::vector<Cell> cells; std::vector<Rule> rules; };
@@ -340,7 +346,7 @@ struct Layout { int w = 0, h = 0; std::vector<Cell> cells; std::vector<Rule> rul
 inline Layout layout(const std::vector<Row>& R, const std::function<int(const std::string&, bool)>& textW,
                      const ContractLine& C = ContractLine(), const ExpiryLine& X = ExpiryLine(), const BestLine& B = BestLine()) {
     Layout L;
-    struct G { std::string a, b, c; unsigned long ca = 0, cb = 0, cc = 0; bool ba = false, bb = false, bc = false; };
+    struct G { std::string a, b, c, d; unsigned long ca = 0, cb = 0, cc = 0; bool ba = false, bb = false, bc = false; };   // (1.5.0) d = an amber note after b
     std::vector<G> top;
     if (C.state != CS_NONE) {
         G g; g.a = C.label; g.b = C.text; g.c = C.count; g.ba = true;
@@ -358,21 +364,29 @@ inline Layout layout(const std::vector<Row>& R, const std::function<int(const st
         top.push_back(g);
     }
     if (B.state != BS_NONE) {   // (1.4.0) the best windows: green while inside one, else grey with the time to the next
-        G g; g.a = "Best"; g.b = B.text; g.c = B.count; g.ba = true;
-        g.ca = g.cb = g.cc = C_TEXT;   // (1.4.1, Rassul 08:04-08:05 "use white font") white; bold while inside a window
-        if (B.state == BS_IN) g.bb = g.bc = true;
-        top.push_back(g);
+        // (1.5.0) one row per window, its share of the daily ATR after it in amber; "Best" and the count on the first row
+        const size_t nr = B.spans.empty() ? 1 : B.spans.size();
+        for (size_t i = 0; i < nr; ++i) {
+            G g; g.a = i ? std::string() : std::string("Best"); g.b = B.spans.empty() ? B.text : B.spans[i]; g.c = i ? std::string() : B.count; g.ba = true;
+            g.d = i < B.pcts.size() ? B.pcts[i] : std::string();
+            g.ca = g.cb = g.cc = C_TEXT;   // (1.4.1, Rassul 08:04-08:05 "use white font") white; bold while inside a window
+            if (B.state == BS_IN) g.bb = g.bc = true;
+            top.push_back(g);
+        }
     }
     if (top.empty() && R.empty()) return L;
     int w0 = 0, w1 = 0, w2 = 0;
-    for (const G& g : top) { w0 = std::max(w0, textW(g.a, g.ba)); w1 = std::max(w1, textW(g.b, g.bb)); w2 = std::max(w2, g.c.empty() ? 0 : textW(g.c, g.bc)); }
+    for (const G& g : top) { w0 = std::max(w0, textW(g.a, g.ba)); w1 = std::max(w1, textW(g.b, g.bb) + (g.d.empty() ? 0 : NOTE_GAP + textW(g.d, g.bb))); w2 = std::max(w2, g.c.empty() ? 0 : textW(g.c, g.bc)); }
     for (const Row& r : R) { const bool b = r.tier == 'H'; w0 = std::max(w0, textW(r.when, b)); w1 = std::max(w1, textW(r.name, b)); w2 = std::max(w2, textW(r.count, b)); }
     const int RULE_H = (!top.empty() && !R.empty()) ? 5 : 0;
     L.w = PAD + w0 + GAP + w1 + (w2 > 0 ? GAP + w2 : 0) + PAD; L.h = PAD / 2 + (int)(top.size() + R.size()) * ROW_H + RULE_H + PAD / 2;
     int y = PAD / 2;
     for (const G& g : top) {
         Cell a; a.x = PAD; a.y = y; a.w = w0; a.h = ROW_H; a.text = g.a; a.col = g.ca; a.bold = g.ba; L.cells.push_back(a);
-        Cell n; n.x = PAD + w0 + GAP; n.y = y; n.w = w1 + (g.c.empty() ? GAP + w2 : 0); n.h = ROW_H; n.text = g.b; n.col = g.cb; n.bold = g.bb; L.cells.push_back(n);
+        Cell n; n.x = PAD + w0 + GAP; n.y = y; n.w = w1 + (g.c.empty() ? GAP + w2 : 0); n.h = ROW_H; n.text = g.b; n.col = g.cb; n.bold = g.bb;
+        if (!g.d.empty()) { const int bw = textW(g.b, g.bb); n.w = bw; L.cells.push_back(n);
+            Cell e; e.x = n.x + bw + NOTE_GAP; e.y = y; e.w = textW(g.d, g.bb); e.h = ROW_H; e.text = g.d; e.col = C_AMBER; e.bold = g.bb; L.cells.push_back(e); }
+        else L.cells.push_back(n);
         if (!g.c.empty()) { Cell k; k.x = PAD + w0 + GAP + w1 + GAP; k.y = y; k.w = w2; k.h = ROW_H; k.text = g.c; k.col = g.cc; k.bold = g.bc; k.right = true; L.cells.push_back(k); }
         y += ROW_H;
     }
