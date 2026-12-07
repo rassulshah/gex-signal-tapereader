@@ -1,4 +1,4 @@
-// t_marks.cpp -- lsStopSpikeMarks 1.0.0 on the mock host: SR / SRc over the right candle (red over a high, green under a low), c on the
+// t_marks.cpp -- lsStopSpikeMarks 1.1.0 on the mock host: SR / SRc over the right candle (red over a high, green under a low), c on the
 // confirming candle, nothing for a failed (X) decision, state created in calc only (draw before calc draws nothing, no leak).
 #include "StopSpikeMarks.cpp"
 #include <cstdio>

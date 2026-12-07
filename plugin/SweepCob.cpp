@@ -486,7 +486,9 @@ void SWC_CLASS::cobBoxDraw(SWState& S, const RCT& pane, int lastX) {
     int srRight = pane.left;
     {   // (1.52.0) the Stop Run pane: down the left side of the price pane, under the RS box, one row per market, the name alone in its block
         std::vector<srh::Line> sl;
-        for (const char* m : srh::ORDER) { std::string v; srh::Line L; if (bb::bbGet(std::string("LRA_SRH_") + m, v) && srh::decode(m, v, ms, L)) sl.push_back(L); }
+        for (const char* m : srh::ORDER) { std::string v; srh::Line L;   // (1.56.0) the Stop Spike pane's confirmed stop runs (LRA_SSP_) first; the older rule only for a market with no Stop Spike pane
+            if (bb::bbGet(std::string("LRA_SSP_") + m, v) && srh::decode(m, v, ms, L)) { sl.push_back(L); continue; }
+            if (bb::bbGet(std::string("LRA_SRH_") + m, v) && srh::decode(m, v, ms, L)) sl.push_back(L); }
         FONT fg = fb; fg.size = 16;
         const srh::TextW tw2 = [this, &fb, &fn, &fg](const std::string& s, int k) { setFont(k == 5 ? fg : k == 1 ? fb : fn); return (int)getTextWidth(s.c_str(), -1) + 1; };
         // (1.54.0, his chart 16:29 showed no box: 7 rows did not fit under the RS box) under the calendar when the box is no wider than it
@@ -708,11 +710,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.55.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.56.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.55.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.56.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

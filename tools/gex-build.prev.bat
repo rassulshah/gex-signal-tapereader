@@ -188,6 +188,11 @@ REM (2026-11-10) lsSR 1.0.0 (Rassul "build it ... call the new indicator SR ... 
 REM   stop runs through key / MenthorQ levels: gold bar + ratio, reversal arrow, pull diamond. SRParams.h is written by hand from the 2026-11-10 study and then
 REM   ONLY by the nightly lra.sr_score (judge passed). No settings (not on the settings layer list).
 call :one SR lsSR SRLogic.h SRParams.h SRGradeParams.h OrderFlowFeed.h MarketKey.h NearLevels.h HostSlot.h PerfGuard.h SettingsGuard.h SettingsSpec.h SettingsHost.h BoxPlace.h HoverBoard.h ImpliedFill.h LargeLotPool.h MoveLogic.h NodeLadder.h OptionsFlow.h ZoneRead.h ZoneRule.h
+REM (2026-12-06 17:48 CT, Rassul "lets build this .. double check for memory leaks and efficiency and proper design and code review once built") lsStopSpike 1.0.0:
+REM   its own pane on the order feed (off::MboPane) - confirmed stop runs at key / 3-hour levels from four data points (speed, burst, stops, tiny stops); one bar
+REM   per confirmed run + the read / info box. lsStopSpikeMarks (StopSpikeMarks.cpp = StopSpike.cpp + SS_MARKS) puts SR / SRc and c on the price chart. No settings.
+call :one StopSpike lsStopSpike StopSpikeLogic.h HtfSr.h OrderFlowFeed.h MarketKey.h NearLevels.h HostSlot.h PerfGuard.h SettingsGuard.h SettingsSpec.h SettingsHost.h BoxPlace.h HoverBoard.h ImpliedFill.h LargeLotPool.h MoveLogic.h NodeLadder.h OptionsFlow.h ZoneRead.h ZoneRule.h
+call :one StopSpikeMarks lsStopSpikeMarks StopSpike.cpp StopSpikeLogic.h HtfSr.h MarketKey.h NearLevels.h HostSlot.h PerfGuard.h SettingsGuard.h SettingsSpec.h SettingsHost.h
 REM (2026-11-11) lsStepTrend 1.0.0 (Rassul 2026-11-10 22:28 CT "a stepwise trend indicator ... hourly breakout", 23:53 "build"): on the price chart, hourly breakouts as
 REM   connected steps over the wave tops (StepTrendLogic.h; per-market rule values StepTrendParams.h, by hand; scored nightly by lra.step_trend_score). No settings.
 call :one StepTrend lsStepTrend StepTrendLogic.h StepTrendParams.h MarketKey.h HostSlot.h SettingsGuard.h SettingsHost.h SettingsSpec.h PerfGuard.h
@@ -432,7 +437,7 @@ REM ---- :status  one file a human (or Claude, over the bridge) can read at a gl
 > "%STATUS%" echo GEX BUILD STATUS  %DATE% %TIME%
 if defined HOLD ( >> "%STATUS%" echo INSTALL WINDOW: HELD !HOLDWHY! - no plugin installs on weekdays 6:10 AM-3:00 PM CT; new builds install the first time Investor/RT is closed after 3:00 PM ^(weekends any time^) ) else ( >> "%STATUS%" echo INSTALL WINDOW: open !HOLDWHY! - builds install when Investor/RT is closed ^(any day, any time^) )
 if defined SETFAIL ( >> "%STATUS%" echo SETTINGS CONTRACT: FAILED - nothing is built until it passes, see plugin\out\SETTINGS-CONTRACT.txt ) else if exist "%OUT%\settings-contract.ok" ( >> "%STATUS%" echo SETTINGS CONTRACT: passed )
-for %%N in (LimitProfile DeltaProfile HodLod SessionVWAP WavePOC Breakout Breakout1 CobSignal IRTReader ChartView FirstExtreme BookFlow BookFlowBg Context SR StepTrend RevRead RevReadMarks ZzoCombo ZzoComboMarks VolRead RangeRead HtfSR EventCal MorrisRSI EffortRewardPane Turn Bo3h SweepCob SweepCobZig MoneyFlow Momentum) do (
+for %%N in (LimitProfile DeltaProfile HodLod SessionVWAP WavePOC Breakout Breakout1 CobSignal IRTReader ChartView FirstExtreme BookFlow BookFlowBg Context SR StepTrend RevRead RevReadMarks ZzoCombo ZzoComboMarks VolRead RangeRead HtfSR EventCal MorrisRSI EffortRewardPane Turn Bo3h SweepCob SweepCobZig MoneyFlow Momentum StopSpike StopSpikeMarks) do (
   set B=& set I=& set P=& set RT=
   if exist "%REPO%\tools\gex-retired.txt" ( findstr /x /i /c:"%%N" "%REPO%\tools\gex-retired.txt" >nul 2>&1 && set RT=1 )
   if exist "%OUT%\%%N.built" set /p B=<"%OUT%\%%N.built"

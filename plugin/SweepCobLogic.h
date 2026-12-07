@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.55.0";   // (1.55.0, Rassul 2026-12-06 09:40 "go" on the Stop Run Study, 09:44 / 09:45 "the SR Lon lo was already swept", "how can you have stops below a level that is already ran ?") StopRunHL 1.4.0: a level is run once a session; with the order feed a stop run needs stops through its level
+static const char* const VERSION = "1.56.0";   // (1.56.0, Rassul 2026-12-06 evening "fix": the SR column shows the Stop Spike stop runs) each market's tile reads lsStopSpike's LRA_SSP_<MKT> first (its confirmed SR / SRc, "SRc \xB7 Big 9.6x"); LRA_SRH_ (StopRunHL) only where no Stop Spike pane publishes. StopRunHL 1.5.0.
+// was VERSION = "1.55.0";   // (1.55.0, Rassul 2026-12-06 09:40 "go" on the Stop Run Study, 09:44 / 09:45 "the SR Lon lo was already swept", "how can you have stops below a level that is already ran ?") StopRunHL 1.4.0: a level is run once a session; with the order feed a stop run needs stops through its level
 // was VERSION = "1.54.7";   // (1.54.7, Rassul 2026-12-06 08:33 "some of these dont even run highs or lows") StopRunHL 1.3.0: a stop run must run the last swing low / high
 // was VERSION = "1.54.6";   // (1.54.6, Rassul 2026-12-06 08:22-08:23 "are you sure you are measuring stop runs correctly ?", "ok fix") StopRunHL 1.2.0: a stop run must close back within 3 candles; broken levels drop out
 // was VERSION = "1.54.5";   // (1.54.5, Rassul 2026-12-06 07:42 "swap time and the name of the market") StopRunHL 1.1.1

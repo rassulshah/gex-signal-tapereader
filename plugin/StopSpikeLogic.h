@@ -36,7 +36,10 @@
 #include <vector>
 
 namespace sspk {
-static const char* const VERSION = "1.0.0";   // = STOPSPIKE_VERSION = the setVersion literals of lsStopSpike / lsStopSpikeMarks
+static const char* const VERSION = "1.1.0";   // = STOPSPIKE_VERSION = the setVersion literals of lsStopSpike / lsStopSpikeMarks
+// 1.1.0 (2026-12-06 evening, Rassul "fix": the SR column of lsSweepCobZig should show these stop runs) the pane posts its market's latest
+//       CONFIRMED stop run to the shared board (LRA_SSP_<MKT>, boardLine below, the StopRunHL line + a 15th field: 1 = SR, 2 = SRc).
+// was VERSION = "1.0.0"
 
 enum { P_SPEED = 0, P_BURST = 1, P_STOPS = 2, P_TINY = 3, NPANE = 4 };
 static const char* const PANE_NAME[NPANE] = { "Speed", "Burst", "Stops", "Tiny" };
@@ -399,5 +402,30 @@ struct Journal {
 };
 // the drawn score of an SR bar (0..50): the strongest pane, biggest in N or 12.5 x its ratio
 inline double barScore(const Call& k) { double s = 0; for (int q = 0; q < NPANE; ++q) if (k.p[q].on) s = std::max(s, std::max((double)std::min(k.p[q].nb, 50), std::min(50.0, 12.5 * (k.p[q].isNew ? 4.0 : k.p[q].r)))); return std::max(10.0, s); }
+// (1.1.0) the market's latest CONFIRMED stop run as the SR column's shared line (StopRunHL 1.5.0 reads it):
+// "ms|sess|dir|name|t|x|adrD|lv|back|isExt|hb|abs|mbo|mboX|src" - dir +1 = sell stops under a low (green), -1 = buy stops over a high;
+// name = the first level ("PDL" of "PDL / ONL", "LonLO" of "LonLO-reach"), t = the SR candle (its end), x = mboX = the stop count vs
+// normal, mbo 3 / 2 / 1 = Big / Moderate / Light (magWord), src 2 = SRc (it confirmed itself) else 1. No confirmed run = dir 0 (14 fields).
+inline long long boardSession(long long t) { const long long d = (t >= 0 ? t : t - 86399) / 86400, mod = t - d * 86400; return mod >= 17 * 3600 ? d + 1 : d; }
+inline std::string boardName(const std::string& lvl, int& n) {
+    n = lvl.empty() ? 0 : 1; for (size_t i = lvl.find(" / "); i != std::string::npos; i = lvl.find(" / ", i + 3)) ++n;
+    std::string f = lvl.substr(0, lvl.find(" / ")); const size_t r = f.find("-reach"); if (r != std::string::npos && r > 0) f = f.substr(0, r);
+    std::string o; for (char c : f) { if (o.size() >= 12) break; if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) o += c; } return o;
+}
+inline const Call* latestConfirmed(const Journal& J) {
+    const Call* b = nullptr;
+    for (std::map<std::pair<int, long long>, Call>::const_iterator it = J.calls.begin(); it != J.calls.end(); ++it) { const Call& k = it->second; if (k.tb < 0) continue;
+        if (!b || k.srEnd > b->srEnd || (k.srEnd == b->srEnd && k.confEnd > b->confEnd)) b = &k; }
+    return b;
+}
+inline std::string boardLine(long long ms, long long lastEnd, const Journal& J) {
+    char b[240]; const Call* k = latestConfirmed(J);
+    if (!k) { std::snprintf(b, sizeof b, "%lld|%lld|0||0|-1|-1|0|0|0|-1|0|-1|-1", ms, boardSession(lastEnd)); return b; }
+    int n = 0; const std::string nm = boardName(k->lvl, n); const double x = std::max(0.0, std::min(999.0, k->nstR));
+    const int g = x >= 4 ? 3 : x >= 2 ? 2 : 1;   // = magWord
+    std::snprintf(b, sizeof b, "%lld|%lld|%d|%s|%lld|%.2f|-1.000|%d|1|0|-1.00|0|%d|%.2f|%d", ms, boardSession(k->srEnd), k->side > 0 ? -1 : 1, nm.c_str(), k->srEnd, x,
+                  std::min(n, 50), g, x, k->tb == 0 ? 2 : 1);
+    return b;
+}
 } // namespace sspk
 #endif

@@ -1,4 +1,4 @@
-// t_ss.cpp -- lsStopSpike 1.0.0 on the mock host, fed REAL order-feed slices (../tests_sr2/fx/: HG 2026-10-07 06:00-11:30 CT, GC 2026-10-26 06:00-10:00 CT,
+// t_ss.cpp -- lsStopSpike 1.1.0 on the mock host, fed REAL order-feed slices (../tests_sr2/fx/: HG 2026-10-07 06:00-11:30 CT, GC 2026-10-26 06:00-10:00 CT,
 // the lsSR fixtures) with the candles built from the same fills.
 //   1 PARITY   the plugin path (DEPTH_ORDER -> onRaw -> evOf -> FlowEngine; chart bars -> Decider -> journal) writes exactly the F lines and
 //              R / X decisions the logic writes on the same events and candles directly
@@ -8,8 +8,10 @@
 //   5 TWO CHARTS one writer per journal; the second chart draws the same marks
 //   6 MARKS    the overlay draws SR / SRc over the right candles and c on the confirming candle
 //   7 VERSIONS
+//   8 BOARD    (1.1.0) the latest confirmed stop run reaches the SR column: LRA_SSP_<MKT> reads back through StopRunHL (the column's own decoder) as SR / SRc
 // Build (tests_ss/): g++ -std=c++17 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Wno-misleading-indentation -DOFF_TEST_CLOCK -DPC_TEST_CURSOR -I.. -I<inc> -I<mock> t_ss.cpp -o t && ./t
 #include "StopSpike.cpp"
+#include "StopRunHL.h"
 #include <set>
 typedef StopSpikePane Ind;
 namespace off { long long off_test_now_ms = 1000000; void* off_test_cursor_wnd = nullptr; }
@@ -106,6 +108,19 @@ static void session(const std::string& mkt, const std::string& fx, double tick) 
       std::set<std::pair<int, long long>> sc; int dupC = 0; for (auto& l : linesOf(after)) if (l[0] == 'R' || l[0] == 'X') { auto f = sspk::split(l); if (!sc.insert(std::make_pair(std::atoi(f[1].c_str()), std::atoll(f[2].c_str()))).second) ++dupC; }
       CHECK(jf.J.bad == 0 && dupF == 0 && dupC == 0, mkt + ": every journal line parses (" + std::to_string(jf.J.bad) + " bad), no candle written twice (" + std::to_string(dupF) + " / " + std::to_string(dupC) + ")"); }
     CHECK(conf >= 1, mkt + ": confirmed stop runs in the journal (" + std::to_string(conf) + " of " + std::to_string(jf.J.calls.size()) + " decisions)");
+    {   // ---- BOARD (1.1.0) ----
+        NOW += 1000; p->calc(0);
+        std::string bv; const bool got = bb::bbGet("LRA_SSP_" + mkt, bv); srh::Line Lb; const bool dec = got && srh::decode(mkt, bv, off::steadyMs(), Lb);
+        const sspk::Call* k = sspk::latestConfirmed(jf.J);
+        CHECK(dec && k && Lb.src == (k->tb == 0 ? 2 : 1) && Lb.dir == (k->side > 0 ? -1 : 1) && Lb.t == k->srEnd && Lb.mbo >= 1 && std::fabs(Lb.mboX - k->nstR) < 0.01,
+              mkt + " BOARD: the SR column reads the latest confirmed stop run (" + bv + ")");
+        const std::vector<srh::Row> R = srh::rows({ Lb }, 0); std::string l3; for (const srh::Row& r : R) if (!r.none) l3 = r.l3;
+        CHECK(l3.compare(0, 2, "SR") == 0 && l3.find("x") != std::string::npos && l3.find("HB") == std::string::npos, mkt + " BOARD: tile line 3 '" + l3 + "'");
+        CHECK(k && sspk::boardSession(k->srEnd) == srh::sessionOf(k->srEnd) && sspk::boardSession(k->srEnd - 3600 * 9) == srh::sessionOf(k->srEnd - 3600 * 9) && sspk::boardSession(17 * 3600) == srh::sessionOf(17 * 3600), mkt + " BOARD: the session number = the column's");
+        { sspk::Journal none; const std::string nv = sspk::boardLine(5000, k ? k->srEnd : 0, none); srh::Line Ln; CHECK(srh::decode(mkt, nv, 5000, Ln) && Ln.dir == 0 && [&]{ for (const srh::Row& r : srh::rows({ Ln }, 0)) if (r.l1 == "no SR yet") return true; return false; }(), mkt + " BOARD: no confirmed run yet = 'no SR yet'"); }
+        { const std::string bad = bv + "|9"; srh::Line Lx; CHECK(!srh::decode(mkt, bad, off::steadyMs(), Lx) && !srh::decode(mkt, bv.substr(0, bv.size() - 1) + "3", off::steadyMs(), Lx), mkt + " BOARD: 16 fields / src 3 refused"); }
+        int n = 0; CHECK(!Lb.name.empty() && Lb.name == sspk::boardName(k ? k->lvl : std::string(), n), mkt + " BOARD: tile level '" + Lb.name + "' from '" + (k ? k->lvl : std::string()) + "'");
+        std::printf("  %s board: %s | %s %s | %s\n", mkt.c_str(), bv.c_str(), Lb.name.c_str(), srh::clock12(Lb.t).c_str(), l3.c_str()); }
     // ---- DRAW ----
     h.visTo = (int)h.bars.size() - 1; h.visFrom = std::max(0, h.visTo - 120); h.draws.clear(); p->draw();
     int visConf = 0; (void)0; for (auto& kv : jf.J.calls) if (kv.second.tb >= 0 && kv.second.srEnd >= (long long)h.bars[h.visFrom].time) ++visConf;
@@ -130,12 +145,14 @@ static void session(const std::string& mkt, const std::string& fx, double tick) 
         int b2 = 0; for (auto& d : h2.draws) if (d.type == "box" && (d.color == ssh::C_RED || d.color == ssh::C_GREEN) && d.b - d.y >= 14) ++b2;
         Ind::S_* S2 = q->testState(); StopSpikePane::Ext* e2 = S2 ? static_cast<StopSpikePane::Ext*>(S2->ext.get()) : nullptr;
         CHECK(b2 == visConf && (!e2 || !e2->writer), mkt + " TWO CHARTS: the second chart draws the same " + std::to_string(b2) + " bars and does not write");
+        { std::string v0, v1; bb::bbGet("LRA_SSP_" + mkt, v0); NOW += 1000; q->calc(0); bb::bbGet("LRA_SSP_" + mkt, v1);
+          CHECK(!v0.empty() && v0 == v1, mkt + " TWO CHARTS: the second chart does not post over the first (one poster per market)"); }
         dispose(q); mock::current = &h; }
     char title[64] = { 0 }; p->parmsTitle(title, sizeof title); CHECK(std::string(title) == std::string("Stop Spike v") + STOPSPIKE_VERSION, std::string("title '") + title + "'");
     dispose(p);
 }
 int main() {
-    CHECK(std::string(STOPSPIKE_VERSION) == sspk::VERSION && std::string(STOPSPIKE_VERSION) == "1.0.0", "versions");
+    CHECK(std::string(STOPSPIKE_VERSION) == sspk::VERSION && std::string(STOPSPIKE_VERSION) == "1.1.0", "versions");
     session("HG", "../tests_sr2/fx/HG_20261007.bin", 0.0005);
     session("GC", "../tests_sr2/fx/GC_20261026.bin", 0.1);
     std::printf("%d passed, %d failed\n", passes, fails); return fails ? 1 : 0;

@@ -191,7 +191,7 @@ call :one SR lsSR SRLogic.h SRParams.h SRGradeParams.h OrderFlowFeed.h MarketKey
 REM (2026-12-06 17:48 CT, Rassul "lets build this .. double check for memory leaks and efficiency and proper design and code review once built") lsStopSpike 1.0.0:
 REM   its own pane on the order feed (off::MboPane) - confirmed stop runs at key / 3-hour levels from four data points (speed, burst, stops, tiny stops); one bar
 REM   per confirmed run + the read / info box. lsStopSpikeMarks (StopSpikeMarks.cpp = StopSpike.cpp + SS_MARKS) puts SR / SRc and c on the price chart. No settings.
-call :one StopSpike lsStopSpike StopSpikeLogic.h HtfSr.h OrderFlowFeed.h MarketKey.h NearLevels.h HostSlot.h PerfGuard.h SettingsGuard.h SettingsSpec.h SettingsHost.h BoxPlace.h HoverBoard.h ImpliedFill.h LargeLotPool.h MoveLogic.h NodeLadder.h OptionsFlow.h ZoneRead.h ZoneRule.h
+call :one StopSpike lsStopSpike StopSpikeLogic.h BannerBoard.h HtfSr.h OrderFlowFeed.h MarketKey.h NearLevels.h HostSlot.h PerfGuard.h SettingsGuard.h SettingsSpec.h SettingsHost.h BoxPlace.h HoverBoard.h ImpliedFill.h LargeLotPool.h MoveLogic.h NodeLadder.h OptionsFlow.h ZoneRead.h ZoneRule.h
 call :one StopSpikeMarks lsStopSpikeMarks StopSpike.cpp StopSpikeLogic.h HtfSr.h MarketKey.h NearLevels.h HostSlot.h PerfGuard.h SettingsGuard.h SettingsSpec.h SettingsHost.h
 REM (2026-11-11) lsStepTrend 1.0.0 (Rassul 2026-11-10 22:28 CT "a stepwise trend indicator ... hourly breakout", 23:53 "build"): on the price chart, hourly breakouts as
 REM   connected steps over the wave tops (StepTrendLogic.h; per-market rule values StepTrendParams.h, by hand; scored nightly by lra.step_trend_score). No settings.

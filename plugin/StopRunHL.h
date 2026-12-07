@@ -42,7 +42,8 @@
 #include <vector>
 
 namespace srh {
-static const char* const VERSION = "1.4.0";   // 1.4.0 (2026-12-06, Rassul 09:40 "go" on the Stop Run Study, 09:44 "the SR Lon lo was already swept on the move lower", 09:45 "how can you have stops below a level that is already ran ?"): (a) once price went through a level its stops are filled: a later push through it is a stop run only if it goes BEYOND the farthest earlier reach (else a re-test); (b) when the Reversal Read / lsSR order-feed engine publishes this market's graded stops (LRA_SRS_<MKT>, SRBack 1.2.0), a push is a stop run only if STOPS went through its level (on a re-push: beyond the earlier reach) (Light / Moderate / Big from the market's own stop size) - a push with no stops is not shown; line 3 then reads "Big 1.4x" (stop lots / the market's size) instead of the volume burst. No feed = as 1.3.0.   // was "1.3.0";   // 1.3.0 (2026-12-06 08:33 "some of these dont even run highs or lows") the push must also run the last swing low / high (3 candles each side) - matches lra.hodlod_sweep 1.4.0
+static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-06 evening, Rassul "fix": the SR column should show the Stop Spike stop runs) a 15-field line (src 1 = SR, 2 = SRc) comes from lsStopSpike (LRA_SSP_<MKT>, its CONFIRMED stop runs); line 3 then reads "SRc \xB7 Big 9.6x" (the stop count vs normal). lsSweepCobZig prefers it per market; the older rule (LRA_SRH_) stays only for a market with no Stop Spike pane.
+// was VERSION = "1.4.0";   // 1.4.0 (2026-12-06, Rassul 09:40 "go" on the Stop Run Study, 09:44 "the SR Lon lo was already swept on the move lower", 09:45 "how can you have stops below a level that is already ran ?"): (a) once price went through a level its stops are filled: a later push through it is a stop run only if it goes BEYOND the farthest earlier reach (else a re-test); (b) when the Reversal Read / lsSR order-feed engine publishes this market's graded stops (LRA_SRS_<MKT>, SRBack 1.2.0), a push is a stop run only if STOPS went through its level (on a re-push: beyond the earlier reach) (Light / Moderate / Big from the market's own stop size) - a push with no stops is not shown; line 3 then reads "Big 1.4x" (stop lots / the market's size) instead of the volume burst. No feed = as 1.3.0.   // was "1.3.0";   // 1.3.0 (2026-12-06 08:33 "some of these dont even run highs or lows") the push must also run the last swing low / high (3 candles each side) - matches lra.hodlod_sweep 1.4.0
 // was VERSION = "1.2.0";   // 1.2.0 (2026-12-06 08:22-08:23 "are you sure you are measuring stop runs correctly ?", "ok fix") a stop run must close back across its level within 3 candles of its extreme; a level that broke (no close back) is gone for the session - matches lra.hodlod_sweep 1.3.0
 // was VERSION = "1.1.1";   // 1.1.1 (2026-12-06 07:42 "swap time and the name of the market") time on line 1 with the level, the market big on line 2
 // was VERSION = "1.1.0";   // 1.1.0 (22:16-22:24 his sketch, tile B, "build") a compact tile per market, header SR
@@ -261,6 +262,7 @@ inline bool parse(const std::vector<std::string>& lines, const std::string& mark
 
 // ---- the shared line: "<ms>|<sess>|<dir>|<name>|<t>|<x>|<adrD>|<lv>|<back>|<isExt>|<hb>|<abs>" (dir 0 = no run yet; adrD / hb -1 = unknown)
 struct Line { int mbo = -1; double mboX = -1;   // (1.4.0)
+              int src = 0;                        // (1.5.0) 0 = this header's rule, 1 = a Stop Spike SR, 2 = SRc (it confirmed itself)
               std::string mkt; long long ms = -1, sess = 0, t = 0; int dir = 0, lv = 0; std::string name; double x = -1, adrD = -1, hb = -1; bool back = false, isExt = false, absorbed = false; };
 inline std::string clean(const std::string& s) { std::string o; for (char c : s) { if (o.size() >= 12) break; if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '%' || c == '?') o += c; } return o; }
 inline std::string encode(long long ms, long long sess, const Run& r) {
@@ -273,13 +275,14 @@ inline std::string encode(long long ms, long long sess, const Run& r) {
 inline bool toLL(const std::string& s, long long& v) { if (s.empty() || s.size() > 20) return false; char* e = nullptr; v = std::strtoll(s.c_str(), &e, 10); return e && *e == 0; }
 inline bool decode(const std::string& mkt, const std::string& v, long long nowMs, Line& L) {
     if (v.size() > 300) return false;
-    const std::vector<std::string> f = split(v, '|'); if (f.size() != 12 && f.size() != 14) return false;   // (1.4.0) 14 = with the order feed's grade
+    const std::vector<std::string> f = split(v, '|'); if (f.size() != 12 && f.size() != 14 && f.size() != 15) return false;   // (1.4.0) 14 = with the order feed's grade; (1.5.0) 15 = + the Stop Spike source
     Line N; N.mkt = mkt; long long d = 0, lv = 0, ie = 0, bk = 0, ab = 0;     // built aside: a refused value leaves L as it was
     if (!toLL(f[0], N.ms) || !toLL(f[1], N.sess) || !toLL(f[2], d) || !toLL(f[4], N.t) || !toLL(f[7], lv) || !toLL(f[8], bk) || !toLL(f[9], ie) || !toLL(f[11], ab)) return false;
     if (d < -1 || d > 1 || lv < 0 || lv > 50 || (ie != 0 && ie != 1) || (bk != 0 && bk != 1) || (ab != 0 && ab != 1)) return false;
     if (!num(f[5], N.x) || !num(f[6], N.adrD) || !num(f[10], N.hb)) return false;
     if (nowMs >= N.ms && nowMs - N.ms > FRESH_MS) return false;
-    if (f.size() == 14) { long long g = -1; double gx = -1; if (!toLL(f[12], g) || g < -1 || g > 3 || !num(f[13], gx)) return false; N.mbo = (int)g; N.mboX = gx; }
+    if (f.size() >= 14) { long long g = -1; double gx = -1; if (!toLL(f[12], g) || g < -1 || g > 3 || !num(f[13], gx)) return false; N.mbo = (int)g; N.mboX = gx; }
+    if (f.size() == 15) { long long sc = 0; if (!toLL(f[14], sc) || sc < 1 || sc > 2) return false; N.src = (int)sc; }
     N.dir = (int)d; N.lv = (int)lv; N.isExt = ie == 1; N.back = bk == 1; N.absorbed = ab == 1; N.name = f[3];
     L = N; return true;
 }
@@ -322,6 +325,11 @@ inline std::vector<Row> rows(const std::vector<Line>& lines, long long clock) {
         r.none = false; r.dir = f->dir;
         r.l1 = f->name; r.l2 = clock12(f->t);
         char b[64];
+        if (f->src >= 1) {   // (1.5.0) a Stop Spike stop run: "SRc \xB7 Big 9.6x" (no hit-back read: the pane's own box has the rest)
+            if (f->mbo >= 1 && f->mboX >= 10) std::snprintf(b, sizeof b, "%s \xB7 %s 10x+", f->src == 2 ? "SRc" : "SR", gradeWord(f->mbo));   // = the pane's read box (ratios capped at 10x+)
+            else if (f->mbo >= 1 && f->mboX >= 0) std::snprintf(b, sizeof b, "%s \xB7 %s %.1fx", f->src == 2 ? "SRc" : "SR", gradeWord(f->mbo), f->mboX);
+            else std::snprintf(b, sizeof b, "%s", f->src == 2 ? "SRc" : "SR");
+            r.l3 = b; out.push_back(r); continue; }
         if (f->mbo >= 1 && f->mboX >= 0) std::snprintf(b, sizeof b, "%s %.1fx \xB7 ", gradeWord(f->mbo), std::min(99.9, f->mboX));   // (1.4.0) the stops from the order feed
         else if (f->mbo >= 1) std::snprintf(b, sizeof b, "%s \xB7 ", gradeWord(f->mbo));
         else std::snprintf(b, sizeof b, "SR %.1fx \xB7 ", std::min(99.9, f->x));

@@ -1,4 +1,4 @@
-// StopSpike.cpp (1.0.0, 2026-12-06) -- lsStopSpike, the "Stop Spike" pane, and (with SS_MARKS, StopSpikeMarks.cpp) lsStopSpikeMarks, its
+// StopSpike.cpp (1.1.0, 2026-12-06; 1.1.0 = the confirmed stop runs go to the SR column of lsSweepCobZig via the board, LRA_SSP_<MKT>) -- lsStopSpike, the "Stop Spike" pane, and (with SS_MARKS, StopSpikeMarks.cpp) lsStopSpikeMarks, its
 // price-chart half. Rassul 2026-12-06 14:55 - 17:48 CT (mockups claude.ai/artifact/KcLLnpK6VwWsK63Gq3R442, VtMCJriBdXkAKeLguqF5mN):
 // "the infobox should consider these 4 data points ... clearly indicate the spike"; "only display the SR badge after confirmation";
 // "in the indicator, dont show it untill confirmation"; "there should only be 1"; "put a c on the conf bar ... SRc"; 17:48 "lets build
@@ -57,7 +57,7 @@
 #include <vector>
 #include <sys/stat.h>
 
-#define STOPSPIKE_VERSION "1.0.0"   // = sspk::VERSION = both setVersion literals
+#define STOPSPIKE_VERSION "1.1.0"   // = sspk::VERSION = both setVersion literals
 
 namespace ssh {
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
@@ -156,6 +156,7 @@ inline bool offsetOf(cppExtension* x, RTDATE stamp, long long& offS) {
 #ifndef SS_MARKS
 #define OFF_SDK 1
 #include "OrderFlowFeed.h"
+#include "BannerBoard.h"   // (1.1.0) bb::bbSet: LRA_SSP_<MKT>, read by lsSweepCobZig's SR column
 namespace sspk {
 struct PaneLogic {   // the MboPane contract (the base's own bars / records are not drawn by this pane)
     static const char* name() { return "StopSpike"; }
@@ -192,9 +193,10 @@ public:
         nl::Cache lvc; unsigned long long lvlSig = 0; size_t nLevels = 0;
         hsr::Walk walk; long long walkEnd = LLONG_MIN; std::map<long long, hsr::Snap> htf;   // the 3-hour S / R at each session candle
         long long fedEnd = LLONG_MIN;                        // the last candle handed to the decider
+        std::string pubVal; long long pubMs = LLONG_MIN; size_t pubCalls = (size_t)-1;   // (1.1.0) the board line last posted
         long feedCount = -1; bool newFlows = false, waiting = false; long long pollMs = LLONG_MIN;   // feedBars runs only on a change; the journal is read at most twice a second
         long long events = 0, fills = 0, skipped = 0, sessions = 0, writeFails = 0, calls = 0, tornFixed = 0, drawn = 0, waits = 0;
-        ~Ext() { if (writer) ssh::unclaim(path, this, lock); }
+        ~Ext() { if (writer) ssh::unclaim(path, this, lock); dropBoard(this); }
     };
     Ext* ext(S_& S) { if (!S.ext) S.ext.reset(new (std::nothrow) Ext()); return static_cast<Ext*>(S.ext.get()); }
     std::string mktOf(S_& S) { return ssh::marketOf(S.market); }
@@ -321,7 +323,24 @@ public:
           << ",candles " << e->dec.C.size() << ",open candles " << e->flow.openCandles() << ",waits " << e->waits << ",write fails " << e->writeFails << ",torn lines fixed " << e->tornFixed << ",draws " << e->drawn;
     }
     static bool pollDue(Ext& e) { const long long now = off::steadyMs(); if (e.jf.mt < 0) { e.pollMs = now; return true; } if (e.pollMs != LLONG_MIN && now - e.pollMs < 500 && now >= e.pollMs) return false; e.pollMs = now; return true; }
-    void ssCalc() { pump(); S_* S = testState(); if (!S) return; Ext* e = ext(*S); bool ch = false; if (e && pollDue(*e) && e->jf.poll()) ch = true; if (S->hov.left()) ch = true; if (followBoard(*S)) ch = true; if (ch) invalidateChart(false); }
+    // (1.1.0) the SR column (lsSweepCobZig) reads this market's latest confirmed stop run from the board: posted when the journal's calls
+    // change, and again every 60 s so the line stays fresh (StopRunHL drops a line older than 6 hours). Every chart of the market posts the same line.
+    // one poster per market: two charts of a market (say 3-min and 5-min, two journals) would otherwise overwrite each other's line every minute;
+    // the first chart posts, another takes over only when the poster is gone (its state deleted) or silent for 2 minutes
+    struct BoardOwner { const void* who = nullptr; long long ms = 0; };
+    static std::map<std::string, BoardOwner>& owners() { static std::map<std::string, BoardOwner> m; return m; }
+    static void dropBoard(const void* who) { for (std::map<std::string, BoardOwner>::iterator it = owners().begin(); it != owners().end(); ++it) if (it->second.who == who) it->second.who = nullptr; }
+    static void publish(Ext& e) {
+        if (e.mkt.empty()) return;
+        const long long now = off::steadyMs();
+        const long long last = !e.dec.C.empty() ? e.dec.C.back().end : !e.jf.J.flows.empty() ? e.jf.J.flows.rbegin()->first : LLONG_MIN;
+        if (last == LLONG_MIN && e.jf.J.calls.empty()) return;   // nothing read yet: this chart does not claim the market
+        { BoardOwner& o = owners()[e.mkt]; if (o.who && o.who != &e && now >= o.ms && now - o.ms < 120000) return; if (o.who != &e) { o.who = &e; e.pubMs = LLONG_MIN; } o.ms = now; }
+        if (e.jf.J.calls.size() == e.pubCalls && e.pubMs != LLONG_MIN && now >= e.pubMs && now - e.pubMs < 60000) return;
+        e.pubVal = sspk::boardLine(now, last == LLONG_MIN ? 0 : last, e.jf.J); e.pubMs = now; e.pubCalls = e.jf.J.calls.size();
+        bb::bbSet(std::string("LRA_SSP_") + e.mkt, e.pubVal);
+    }
+    void ssCalc() { pump(); S_* S = testState(); if (!S) return; Ext* e = ext(*S); bool ch = false; if (e && pollDue(*e) && e->jf.poll()) ch = true; if (e) publish(*e); if (S->hov.left()) ch = true; if (followBoard(*S)) ch = true; if (ch) invalidateChart(false); }
     virtual int scale(int, int, double* dMin, double* dMax) { if (dMin) *dMin = 0; if (dMax) *dMax = 1; return RTX_OK; }
     virtual int draw(void) {
         LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
@@ -432,7 +451,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);                     // its own pane, draws itself; the mouse picks the candle the box reads
     p->setExtendedFlags(CALL_CONTINUOUSLY);                              // the order feed keeps coming while no trade prints
     p->setDescription("LRA Stop Spike - confirmed stop runs at key levels (market-by-order feed). One bar under each confirmed stop-run candle: red = buy stops run at a high, green = sell stops run at a low; height = its strongest spike, letters = the data points that spiked (P speed, B burst, S stops, T tiny stops). The box: the read of the stop run under the mouse (or the latest one) - kind, stop count and size vs normal, the four data points - or the four data points of the candle under the mouse. Shown only once confirmed; never repainted. lsStopSpikeMarks puts SR / SRc and c on the price chart.");
-    p->setVersion("1.0.0");
+    p->setVersion("1.1.0");
     return p;
 }
 
@@ -518,7 +537,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Stop Spike marks (price chart) - SR over the high (under the low) of each CONFIRMED stop-run candle lsStopSpike decided from the order feed, SRc when the candle confirmed itself, c on the confirming candle. Red = buy stops run at a high, green = sell stops run at a low. Never repainted.");
-    p->setVersion("1.0.0");
+    p->setVersion("1.1.0");
     return p;
 }
 #endif

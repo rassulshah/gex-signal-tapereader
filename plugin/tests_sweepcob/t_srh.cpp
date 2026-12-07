@@ -120,6 +120,15 @@ int main() {
       C(edge && rowsN == 7, "(1.0.1) every row fills the box edge to edge - no dark space on the left"); }
     C(srh::dateOf(20790) == "2026-12-03" && srh::sessionOf(T(18, 0)) == 20791 && srh::sessionOf(T(9, 0)) == 20790, "dates and sessions (17:00 starts the next)");
     C(srh::rthOpen(Cv, "ES", 180) == 99.5, "the RTH open = the 8:30 candle's open");
+    std::printf("[6] (1.5.0) the Stop Spike line (15 fields)\n");
+    { srh::Line L; C(srh::decode("GC", "5000|20000|1|LonLO|1728032400|2.09|-1.000|1|1|0|-1.00|0|2|2.09|2", 5000, L) && L.src == 2 && L.dir == 1 && L.mbo == 2 && L.name == "LonLO", "SRc line reads");
+      auto R = srh::rows({ L }, 0); std::string l3; for (auto& r : R) if (!r.none) l3 = r.l3;
+      C(l3 == "SRc \xB7 Moderate 2.1x", "line 3 = SRc \xB7 Moderate 2.1x");
+      srh::Line L2; C(srh::decode("HG", "5000|20000|-1|AsiaHI|1728038520|30|-1.000|3|1|0|-1.00|0|3|30.00|1", 5000, L2), "SR line reads");
+      auto R2 = srh::rows({ L2 }, 0); std::string m3; for (auto& r : R2) if (!r.none) m3 = r.l3;
+      C(m3 == "SR \xB7 Big 10x+", "ratio capped at 10x+ like the pane's read box");
+      srh::Line L3; C(!srh::decode("GC", "5000|20000|1|LonLO|1728032400|2.09|-1.000|1|1|0|-1.00|0|2|2.09|0", 5000, L3) && !srh::decode("GC", "5000|20000|1|LonLO|1728032400|2.09|-1.000|1|1|0|-1.00|0|2|2.09|x", 5000, L3), "src 0 / garbage refused");
+      srh::Line L4; C(srh::decode("GC", "5000|20000|1|LonLO|1728032400|2.09|-1.000|1|1|0|-1.00|0|2|2.09", 5000, L4) && L4.src == 0, "a 14-field line is still the old rule (src 0)"); }
     std::printf("%d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }
