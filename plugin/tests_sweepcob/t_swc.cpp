@@ -48,6 +48,18 @@ int main() {
             if (!ok2) ++bad; }
         for (size_t i = 0; i < V2.VW.size(); ++i) if (V2.VW[i] > 0) ++vws;
         C(bad == 0 && vws > (long)V2.B.size() / 2 && V2.VW.size() == V2.B.size(), "(1.64.0) every Rly has a candle closing beyond the Session VWAP (above for a bullish Rly)"); }
+      { // (1.64.0) a Tbo's pivot stays inside its breakout candle (ES history), and GC 12-07: the 9:48 / 10:15 pullbacks of the 9:00 Cob are Toi
+        long nb = 0, out = 0;
+        for (size_t k = 0; k < V2.W.size(); ++k) { const swc::Wave& r = V2.W[k]; if (!(r.rly || r.cob)) continue; const swc::BreakPick bp = swc::breakPick(V2, k); if (bp.bar < 0) continue;
+            for (size_t j = k + 1; j < V2.W.size(); ++j) { const swc::Wave& q = V2.W[j]; if ((q.rly || q.cob) && q.dir == r.dir) break; if (!q.bkt || q.dir == r.dir) continue;
+                bool own = true; for (size_t m2 = k + 1; m2 < j; ++m2) if ((V2.W[m2].rly || V2.W[m2].cob)) own = false; if (!own) continue;
+                ++nb; const swc::Bar& pv = V2.B[(size_t)q.e]; const swc::Bar& bk = V2.B[(size_t)bp.bar];
+                if (r.dir > 0 ? pv.l < bk.l - 1e-9 : pv.h > bk.h + 1e-9) ++out; } }
+        C(nb > 0 && out == 0, "(1.64.0) every Tbo pivot stays inside the breakout candle");
+        std::vector<swc::Bar> G = load("gc_1207_bars.txt"); swc::Engine EG; EG.setMarket("GC", 0.1, 180); for (const swc::Bar& b : G) EG.addBar(b);
+        const swc::Engine VG = swc::liveView(EG, nullptr); int toi = 0;
+        for (const swc::Wave& w : VG.W) { const long long te = VG.B[(size_t)w.e].t; if ((te == 1796636880LL || te == 1796638500LL) && w.toi && !w.bkt) ++toi; }
+        C(toi == 2, "(1.64.0) GC 12-07 9:48 and 10:15: below the breakout candle, origin low held = Toi (not Tbo)"); }
       std::printf("(1.64.0) %ld Rlys: %ld broke no level;", rl, none); for (const auto& kv : cnt) std::printf(" %s %ld", kv.first.c_str(), kv.second); std::printf("\n");
       C(rl > 100 && none < rl && badName == 0 && cnt.size() >= 4, "(1.64.0) Rly 2nd line = a named level it broke, or nothing");
       C(swc::brokeRank("ONH") < swc::brokeRank("PhrH") && swc::brokeRank("PhrH") < swc::brokeRank("PDH") && swc::brokeRank("PWL") < swc::brokeRank("VAH") && swc::brokeRank("VAH") < swc::brokeRank("R1"), "(1.64.0) order: ON, Asia / London, prior hour, daily, weekly, volume, 3-hour"); }

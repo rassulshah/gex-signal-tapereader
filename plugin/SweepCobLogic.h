@@ -39,6 +39,7 @@
 
 namespace swc {
 static const char* const VERSION = "1.64.0";   // 1.64.0 (2026-12-07 10:44 CT, Rassul "the cob always has more distance and volume than the prior wave of the same type"): a Cob must beat the previous wave of its own direction on distance AND volume (beatsPrior)
+// (1.64.0, 11:16-11:21 CT "the 2nd and 3rd go below the breakout so they cant be a tbo", "both did not takeout the low of the origin so they are both toi") a Tbo's pivot must stay inside the breakout candle; past it the pullback is judged as a Toi (the origin bar / the bar after it, origin low not taken)
 // (1.64.0, 10:46 CT "for the second line of the rly ... just show the level the Rly broke through, if any") the Rly badge's 2nd line = rlyBroke
 // was VERSION = "1.63.0";   // 1.63.0 (2026-12-07 09:55 CT, Rassul "update the Tst 2nd line to have the amount of retracement instead", "all the pullback types that test"): the Pb / Tst / Tbo / Toi badge 2nd line = the retracement of the Rly / Cob ("55%", retText) instead of the order-flow letters
 // was VERSION = "1.62.0";   // 1.62.0 (2026-12-07 08:43 CT, Rassul "also implement 90 min rule on SR box"): StopRunHL 1.6.0 - an SR tile shows the run only for 90 minutes after its candle
@@ -535,7 +536,8 @@ inline void markBkt(Engine& T) {
             ++cnt; if (p.e < 0 || p.e >= n) break;
             const Bar& pv = T.B[(size_t)p.e];
             if (up ? pv.l < r.origin : pv.h > r.origin) break;
-            if ((up ? pv.l <= bh : pv.h >= bh) && pullOk(T, p, r)) { p.bkt = true; if (p.ret < 0) p.ret = pullRet(T, p, r); } } }   // (1.43.0) + retrace 0.38   // (1.35.0) + under 70% of the Rly, less volume
+            const double bl = up ? T.B[(size_t)bp.bar].l : T.B[(size_t)bp.bar].h;   // (1.64.0, Rassul 11:16-11:21 CT "the 2nd and 3rd go below the breakout so they cant be a tbo") the pivot stays inside the breakout candle: at / above its low (bear: at / below its high); deeper = the Toi look
+            if ((up ? pv.l <= bh && pv.l >= bl - 1e-12 : pv.h >= bh && pv.h <= bl + 1e-12) && pullOk(T, p, r)) { p.bkt = true; if (p.ret < 0) p.ret = pullRet(T, p, r); } } }   // (1.43.0) + retrace 0.38   // (1.35.0) + under 70% of the Rly, less volume
 }
 // (1.48.0) Toi: see VERSION. The look ends at an opposite Rly / Cob, a newer same-side Rly / Cob, or a candle closing beyond the origin.
 inline void markToi(Engine& T) {
