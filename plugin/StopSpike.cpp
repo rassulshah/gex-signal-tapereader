@@ -57,7 +57,7 @@
 #include <vector>
 #include <sys/stat.h>
 
-#define STOPSPIKE_VERSION "1.1.0"   // = sspk::VERSION = both setVersion literals
+#define STOPSPIKE_VERSION "1.2.0"   // = sspk::VERSION = both setVersion literals
 
 namespace ssh {
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
@@ -272,8 +272,9 @@ public:
         const long count = getBarCount(); if (count < 2) return;
         if (count == e.feedCount && !e.newFlows && !e.waiting) return;      // nothing new since the last pass
         e.feedCount = count; e.newFlows = false; e.waiting = false;
-        RTARRAYI times(barDateTime); RTARRAY O(barOpen), H(barHigh), L(barLow), C(barClose);
+        RTARRAYI times(barDateTime), VO(barVolume); RTARRAY O(barOpen), H(barHigh), L(barLow), C(barClose);
         if ((long)times.count < count || (long)O.count < count || (long)H.count < count || (long)L.count < count || (long)C.count < count) return;
+        const bool haveVol = (long)VO.count >= count;   // (1.2.0) the candles' volume (V, BVMax)
         // the first closed bar after what the walk and the decider already have (the decider only looks at this session's candles)
         const long long sessStart = e.sid * 86400LL + 17 * 3600LL, lim = std::min(e.walkEnd, std::max(e.fedEnd, sessStart));
         int lo = 0, hi = (int)count - 1; while (lo < hi) { const int m = (lo + hi) / 2; if ((long long)times[m] + e.offS > lim) hi = m; else lo = m + 1; }
@@ -286,7 +287,7 @@ public:
                 if (ssh::sessionId(end - e.spb) == e.sid) e.htf[end] = s;
             }
             if (end <= e.fedEnd || ssh::sessionId(end - e.spb) != e.sid) continue;
-            sspk::Candle c; c.end = end; c.o = std::llround(O[i] / e.tick); c.h = std::llround(H[i] / e.tick); c.l = std::llround(L[i] / e.tick); c.c = std::llround(C[i] / e.tick); c.rth = e.dec.rthOf(end);
+            sspk::Candle c; c.end = end; c.o = std::llround(O[i] / e.tick); c.h = std::llround(H[i] / e.tick); c.l = std::llround(L[i] / e.tick); c.c = std::llround(C[i] / e.tick); c.rth = e.dec.rthOf(end); c.vol = haveVol ? (long long)VO[i] : -1;
             std::map<long long, hsr::Snap>::const_iterator hs = e.htf.find(end);
             if (hs != e.htf.end()) { const double t = e.tick; c.r1 = hs->second.r1 / t; c.r2 = hs->second.r2 / t; c.s1 = hs->second.s1 / t; c.s2 = hs->second.s2 / t; }
             std::map<long long, sspk::Flow>::const_iterator fi = e.flows.find(end), fj = e.jf.J.flows.find(end);
@@ -411,6 +412,8 @@ public:
                 setFont(fl); setTextColor(ssh::C_WHITE); int y = bottom - h + 2;
                 for (int q = 0; q < sspk::NPANE; ++q) { if (!c.p[q].on) continue; if (y + 11 > bottom) break; const char t[2] = { sspk::PANE_LETTER[q], 0 }; const int tw = getTextWidth(t, -1);
                     RCT r; r.set(off::coord(cx - tw / 2), off::coord(y), off::coord(cx - tw / 2 + tw + 1), off::coord(y + 12)); r.drawText(t, false, false); y += 11; }
+                if (c.vnb >= 99 && y + 11 <= bottom) { const int tw = getTextWidth("V", -1);   // (1.2.0) V = the volume is the biggest in 99+
+                    RCT r; r.set(off::coord(cx - tw / 2), off::coord(y), off::coord(cx - tw / 2 + tw + 1), off::coord(y + 12)); r.drawText("V", false, false); }
             }
         }
         // the box right of the last visible candle: the stop run under the mouse (or the latest), else the four data points of that candle
@@ -451,7 +454,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);                     // its own pane, draws itself; the mouse picks the candle the box reads
     p->setExtendedFlags(CALL_CONTINUOUSLY);                              // the order feed keeps coming while no trade prints
     p->setDescription("LRA Stop Spike - confirmed stop runs at key levels (market-by-order feed). One bar under each confirmed stop-run candle: red = buy stops run at a high, green = sell stops run at a low; height = its strongest spike, letters = the data points that spiked (P speed, B burst, S stops, T tiny stops). The box: the read of the stop run under the mouse (or the latest one) - kind, stop count and size vs normal, the four data points - or the four data points of the candle under the mouse. Shown only once confirmed; never repainted. lsStopSpikeMarks puts SR / SRc and c on the price chart.");
-    p->setVersion("1.1.0");
+    p->setVersion("1.2.0");
     return p;
 }
 
@@ -537,7 +540,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Stop Spike marks (price chart) - SR over the high (under the low) of each CONFIRMED stop-run candle lsStopSpike decided from the order feed, SRc when the candle confirmed itself, c on the confirming candle. Red = buy stops run at a high, green = sell stops run at a low. Never repainted.");
-    p->setVersion("1.1.0");
+    p->setVersion("1.2.0");
     return p;
 }
 #endif

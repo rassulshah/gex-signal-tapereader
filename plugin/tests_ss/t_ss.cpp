@@ -62,7 +62,7 @@ static void reference(const std::string& mkt, const std::vector<FR>& v, size_t u
     for (size_t i = 0; i + 1 < h.bars.size(); ++i) { const mock::Bar& b = h.bars[i]; const long long end = (long long)b.time; const double tk = h.tick;
         hsr::Bar hb; hb.t = end; hb.h = b.high; hb.l = b.low; hb.c = b.close; const hsr::Snap s = w.add(hb, 180);
         if (ssh::sessionId(end - 180) != sid) continue;
-        sspk::Candle c; c.end = end; c.o = std::llround(b.open / tk); c.h = std::llround(b.high / tk); c.l = std::llround(b.low / tk); c.c = std::llround(b.close / tk); c.rth = d.rthOf(end); c.r1 = s.r1 / tk; c.r2 = s.r2 / tk; c.s1 = s.s1 / tk; c.s2 = s.s2 / tk;
+        sspk::Candle c; c.end = end; c.o = std::llround(b.open / tk); c.h = std::llround(b.high / tk); c.l = std::llround(b.low / tk); c.c = std::llround(b.close / tk); c.rth = d.rthOf(end); c.vol = (long long)b.volume; c.r1 = s.r1 / tk; c.r2 = s.r2 / tk; c.s1 = s.s1 / tk; c.s2 = s.s2 / tk;
         auto it = fl.find(end); if (it != fl.end()) { c.f = it->second; c.hasFlow = it->second.ok; } else if (fe.covered(end)) c.hasFlow = true; else if (fe.firstMs() < 0 || (end - 180) * 1000 < fe.firstMs()) c.hasFlow = false; else break;
         d.add(c); for (auto& k : d.calls) R.push_back(sspk::callLine(k)); d.calls.clear(); }
 }
@@ -152,7 +152,19 @@ static void session(const std::string& mkt, const std::string& fx, double tick) 
     dispose(p);
 }
 int main() {
-    CHECK(std::string(STOPSPIKE_VERSION) == sspk::VERSION && std::string(STOPSPIKE_VERSION) == "1.1.0", "versions");
+    CHECK(std::string(STOPSPIKE_VERSION) == sspk::VERSION && std::string(STOPSPIKE_VERSION) == "1.2.0", "versions");
+    {   // (1.2.0) V and the overnight parts: the journal keeps reading 1.1.0 lines, a 1.2.0 line carries the volume + BVMax; BVMax counts
+        sspk::Call k; k.side = -1; k.srEnd = 1000; k.confEnd = 1000; k.tb = 0; k.lvl = "AsiaLO"; k.vol = 602; k.vnb = 99;
+        const std::string l12 = sspk::callLine(k); std::string l11 = l12.substr(0, l12.rfind('|')); l11 = l11.substr(0, l11.rfind('|'));
+        sspk::Journal J; J.add(l12); sspk::Journal J1; J1.add(l11);
+        CHECK(J.calls.size() == 1 && J.calls.begin()->second.vnb == 99 && J.calls.begin()->second.vol == 602 && J1.calls.size() == 1 && J1.calls.begin()->second.vnb == 0, "V: a 1.2.0 R line carries vol / BVMax; a 1.1.0 line still reads (BVMax 0)");
+        const std::vector<sspk::Line> rl = sspk::readLines(J.calls.begin()->second); bool vl = false; for (const sspk::Line& L : rl) if (!L.empty() && L[0].t == "Volume: ") vl = true;
+        CHECK(vl && sspk::barScore(J.calls.begin()->second) >= 50, "V: the read box adds 'Volume: Big spike 99+', the pane bar is full height");
+        sspk::Decider d; d.setMarket("CL"); d.spb = 180;
+        for (int i = 0; i < 120; ++i) { sspk::Candle c; c.end = 1796601600LL + 180 * (i + 1); c.o = 100; c.c = i == 119 ? 99 : 101; c.h = 102; c.l = 98; c.vol = i == 119 ? 500 : 100 + (i % 7); d.C.push_back(c); }
+        CHECK(d.bvmax(119) == 99 && d.bvmax(118) < 99 && d.segOf(1796601600LL + 1 * 3600) == 1 && d.segOf(1796601600LL + 5 * 3600) == 2 && d.segOf(1796601600LL + 10 * 3600) == 3 && d.segOf(1796601600LL + 15 * 3600) == 0 && d.segOf(1796601600LL + 18 * 3600) == 1, "BVMax 99+ / the parts of the session (Asia, London, RTH, after the close)");
+        CHECK(sspk::Decider::forming("ONH/LonHI", 2) && !sspk::Decider::forming("AsiaHI", 2) && sspk::Decider::forming("AsiaHI", 1) && !sspk::Decider::forming("PDH/ONH", 1) && !sspk::Decider::forming("ONH", 3), "levels still forming are skipped overnight (ON / London; Asia in Asia), kept in RTH");
+        int n = 0; CHECK(sspk::boardName("ONL/PHL/LonLO", n) == "ONL" && sspk::boardName("PDH-reach / ONH", n) == "PDH", "tile level = the first level only (was ONLPHLLonLO)"); }
     session("HG", "../tests_sr2/fx/HG_20261007.bin", 0.0005);
     session("GC", "../tests_sr2/fx/GC_20261026.bin", 0.1);
     std::printf("%d passed, %d failed\n", passes, fails); return fails ? 1 : 0;
