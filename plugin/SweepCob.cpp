@@ -37,6 +37,7 @@
 #include "BannerBoard.h"    // (1.9.0) bb::bbSet / bbGet: the Cob box lines (LRA_CBX_<MKT>) and the calendar's rectangle (LRA_ECR_)
 #include "CobBoxLogic.h"    // (1.9.0) the Cob box: every market's session relative strength + today's Cobs (tests_sweepcob/t_cbx.cpp)
 #include "HodLodSweeps.h"   // (1.52.0) hsw::parseKeys: today's levels from the Limit Profile's LRA-KeyLevels-<MKT>.csv
+static const bool SWC_SR_BADGE = false;   // (1.57.0) the old-rule SR badge on the price candles is not drawn (Rassul 2026-12-06 19:42 CT)
 #include "StopRunHL.h"     // (1.52.0) the Stop Run pane: stop runs like those that made the HOD / LOD at the stats levels (tests_sweepcob/t_srh.cpp)
 #include "HostSlot.h"
 #include "SettingsGuard.h"
@@ -681,8 +682,9 @@ int SWC_CLASS::draw(void) {
         // (1.53.0, Rassul 2026-12-05 16:17 CT "this example on the mockup of crude looks very good. build", 16:18 "sometimes the market can have
         // multiple stopruns, so you just show the latest one") the SR badge on the candle of this market's latest Stop Run (the pane's row):
         // under the low (stops under a low, green) / over the high (stops over a high, red), clear of the other badges
+        // (1.57.0, Rassul 2026-12-06 19:42 CT "what about the current SR mark on the price chart ?" -> remove it) not drawn: lsStopSpikeMarks draws the SR / SRc / c
         try { const srh::Run& r = S->srhRun;
-            if (r.ok) { const swc::Engine& D2 = S->vOk ? S->V : S->E; int j = -1;
+            if (SWC_SR_BADGE && r.ok) { const swc::Engine& D2 = S->vOk ? S->V : S->E; int j = -1;
                 for (int q = std::min(v.last + 1, (int)D2.B.size() - 1); q >= std::max(0, v.first - 1); --q) if (D2.B[(size_t)q].t == r.t) { j = q; break; }
                 if (j >= 0) {
                     // (1.54.0, Rassul 16:36 "add the level on its second line") "SR" over the swept level's name
@@ -710,11 +712,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.56.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.57.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.56.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.57.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
