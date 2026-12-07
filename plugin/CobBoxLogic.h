@@ -28,7 +28,9 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.6.1";   // 1.6.1 (22:12 his CL chart: the 7th chip wrapped, a tall empty box) tighter chips before wrapping
+static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-06 19:58 CT Rassul "get rid of the first line (rotation)") the HTFR row is not drawn (SHOW_HTFR); the box is one line shorter
+static const bool SHOW_HTFR = false;
+// was static const char* const VERSION = "1.6.1";   // 1.6.1 (22:12 his CL chart: the 7th chip wrapped, a tall empty box) tighter chips before wrapping
 // was static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-05 21:26-21:30 CT Rassul "lets also add the signal line under the RS RTS line. this line indicates either a cob or a Rly and only the latest one", "only the time is enough", "goback to prior cob", "so this signal can be cob or it can be Rly , it will always be the latest signal only", "build"; mockup stoprun-pane.html v15): the Signal row under the RS row - each market's LATEST Cob or Rly (whichever is newer; a wave that is both = Cob), green up / red down, "Cob PWH" + arrow over the time (a Rly: "Rly" + arrow); the line value gains an 8th field
 // was static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-05 13:58-14:10 CT Rassul "does the session relative strength update for each session like Asia , London etc ? Also I want a rank instead of a ratio so the strongest market has a rank of 1 and it is to the left while the weakest market is to the right with a higher number", mockup rs-3h-mockup.html v3, "Go for all"): the RS restarts at each of 3 sessions - Asia 5 PM, London 2 AM, RTH at the market's open (rsStart) - and its chip shows the rank #1 (strongest, left) .. #n (weakest, right) instead of the ratio; the shade still by strength; the header "RS Asia" / "RS Lon" / "RS RTH" when every market is in the same session
 // was static const char* const VERSION = "1.4.0";   // 1.4.0 (2026-12-05 13:51-14:04 CT Rassul "indicate if the 3hr is rotating up or dn", "put the 3h in its own row above the rs line it will be the HTFR line that indicates the higher time frame rotation", mockup rs-3h-mockup.html v2, "I'll go with your recommendation"): the HTFR line - each market's 3-hour ZigZag rotation (htfDir, the walk of trade_def.htf_levels / the Cob's 3-hour S / R), a green up / red down chip above its RS chip; the line value gains a 7th field (old 6-field values still read)
@@ -246,30 +248,30 @@ inline void outline(std::vector<Item>& it, int x, int y, int w, int h) {
 inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW, const std::string& rsHdr, int CPAD, int GAP) {   // (1.6.1) the chip padding / gap as parameters
     Layout Lo; if (rs.empty() || maxW < 80 || lineH < 8) return Lo;
     // (1.4.0) each chip row has the HTFR row (one line: the market + its 3-hour arrow) above it, chip for chip in the same columns
-    const int chipH = 2 * lineH, hH = lineH + 1, hdrW = std::max(std::max(textW("HTFR", false), textW(rsHdr, false)), textW("Signal", false)) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
+    const int chipH = 2 * lineH, hH = SHOW_HTFR ? lineH + 1 : 0, gH = SHOW_HTFR ? 2 : 0, hdrW = std::max(std::max(SHOW_HTFR ? textW("HTFR", false) : 0, textW(rsHdr, false)), textW("Signal", false)) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
     std::vector<Item> it; it.reserve(rs.size() * 12 + 4);
     int x = xs, y = y0 + 2, right = x;
     auto headers = [&](int yy) {
-        it.push_back(Item{ 2, x0 + PAD, yy, x0 + PAD + hdrW, yy + lineH, C_DIM, "HTFR", 0 });
-        it.push_back(Item{ 2, x0 + PAD, yy + hH + 2 + lineH / 2, x0 + PAD + hdrW, yy + hH + 2 + lineH / 2 + lineH, C_DIM, rsHdr, 0 });
-        it.push_back(Item{ 2, x0 + PAD, yy + hH + 2 + chipH + 2 + lineH / 2, x0 + PAD + hdrW, yy + hH + 2 + chipH + 2 + lineH / 2 + lineH, C_DIM, "Signal", 0 }); };
-    const int rowH = hH + 2 + chipH + 2 + chipH;   // (1.6.0) HTFR + RS + Signal
+        if (SHOW_HTFR) it.push_back(Item{ 2, x0 + PAD, yy, x0 + PAD + hdrW, yy + lineH, C_DIM, "HTFR", 0 });
+        it.push_back(Item{ 2, x0 + PAD, yy + hH + gH + lineH / 2, x0 + PAD + hdrW, yy + hH + gH + lineH / 2 + lineH, C_DIM, rsHdr, 0 });
+        it.push_back(Item{ 2, x0 + PAD, yy + hH + gH + chipH + 2 + lineH / 2, x0 + PAD + hdrW, yy + hH + gH + chipH + 2 + lineH / 2 + lineH, C_DIM, "Signal", 0 }); };
+    const int rowH = hH + gH + chipH + 2 + chipH;   // (1.6.0) HTFR + RS + Signal
     headers(y);
     for (const RsChip& c : rs) {
         const int wPre = textW(c.pre, true), wPost = textW(c.post, true), w2 = (c.dir ? aw + 2 : 0) + wPost;
-        const int wH = wPre + (c.htf ? aw + 3 : textW(" -", true));
+        const int wH = SHOW_HTFR ? wPre + (c.htf ? aw + 3 : textW(" -", true)) : 0;
         const std::string sT = c.sigTop(), sB = c.sig.k ? clock12(c.sig.t) : std::string();
         const int wS = std::max(textW(sT, true) + (c.sig.k ? aw + 3 : 0), sB.empty() ? 0 : textW(sB, false));
         const int w = std::max(std::max(std::max(wPre, w2), wH), wS) + 2 * CPAD;
         if (x + w > x0 + maxW - PAD && x > xs) { x = xs; y += rowH + 2; }
-        {   // the HTFR chip: green rotating up, red rotating down, "-" unknown
+        if (SHOW_HTFR) {   // the HTFR chip: green rotating up, red rotating down, "-" unknown
             const int hx = x + (w - wH) / 2;
             if (c.htf) { it.push_back(Item{ 0, x, y, x + w, y + hH, c.htf > 0 ? UP3[1] : DN3[1], "", 0 });
                 it.push_back(Item{ 1, hx, y, hx + wPre, y + lineH, C_WHITE, c.pre, 0 });
                 it.push_back(Item{ 4, hx + wPre + 3, y + 3, hx + wPre + 3 + aw, y + lineH - 3, C_WHITE, "", c.htf }); }
             else it.push_back(Item{ 1, hx, y, hx + wH, y + lineH, C_DIM, c.pre + " -", 0 });
         }
-        const int yc = y + hH + 2;   // the RS chip, as before
+        const int yc = y + hH + gH;   // the RS chip, as before
         if (c.fill) it.push_back(Item{ 0, x, yc, x + w, yc + chipH, c.bg, "", 0 });
         if (c.top) outline(it, x, yc, w, chipH);
         const int px = x + (w - wPre) / 2; it.push_back(Item{ 1, px, yc, px + wPre, yc + lineH, c.fg, c.pre, 0 });
@@ -295,7 +297,7 @@ inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW,
 // (2 px padding, 2 px apart) when the normal ones would wrap; wraps only when even those do not fit
 inline Layout rsLayout(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW, const std::string& rsHdr = "RS") {
     const Layout A = rsLayoutP(rs, x0, y0, maxW, lineH, textW, rsHdr, CPAD, GAP);
-    const int one = 2 + (lineH + 1) + 2 + 2 * lineH + 2 + 2 * lineH + 3;   // a single chip row's height
+    const int one = 2 + (SHOW_HTFR ? (lineH + 1) + 2 : 0) + 2 * lineH + 2 + 2 * lineH + 3;   // a single chip row's height
     if (A.w == 0 || A.h <= one) return A;
     const Layout B = rsLayoutP(rs, x0, y0, maxW, lineH, textW, rsHdr, 2, 2);
     return B.w > 0 && B.h < A.h ? B : A;

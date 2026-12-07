@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.57.0";   // (1.57.0, Rassul 2026-12-06 19:42 CT, "remove it") lsSweepCobZig no longer draws its own SR badge on the price candles (the older StopRunHL rule); the Stop Spike overlay (lsStopSpikeMarks) is the SR mark. The SR column is unchanged.
+static const char* const VERSION = "1.58.0";   // (1.58.0, Rassul 2026-12-06 19:58 CT "get rid of the first line (rotation)") CobBoxLogic 1.7.0: the RS box has no HTFR row
+// was VERSION = "1.57.0";   // (1.57.0, Rassul 2026-12-06 19:42 CT, "remove it") lsSweepCobZig no longer draws its own SR badge on the price candles (the older StopRunHL rule); the Stop Spike overlay (lsStopSpikeMarks) is the SR mark. The SR column is unchanged.
 // was VERSION = "1.56.0";   // (1.56.0, Rassul 2026-12-06 evening "fix": the SR column shows the Stop Spike stop runs) each market's tile reads lsStopSpike's LRA_SSP_<MKT> first (its confirmed SR / SRc, "SRc \xB7 Big 9.6x"); LRA_SRH_ (StopRunHL) only where no Stop Spike pane publishes. StopRunHL 1.5.0.
 // was VERSION = "1.55.0";   // (1.55.0, Rassul 2026-12-06 09:40 "go" on the Stop Run Study, 09:44 / 09:45 "the SR Lon lo was already swept", "how can you have stops below a level that is already ran ?") StopRunHL 1.4.0: a level is run once a session; with the order feed a stop run needs stops through its level
 // was VERSION = "1.54.7";   // (1.54.7, Rassul 2026-12-06 08:33 "some of these dont even run highs or lows") StopRunHL 1.3.0: a stop run must run the last swing low / high
