@@ -1,0 +1,403 @@
+#ifndef LS_STOPSPIKE_LOGIC_H
+#define LS_STOPSPIKE_LOGIC_H
+// StopSpikeLogic.h (1.0.0, 2026-12-06) -- SDK-free rules of lsStopSpike, the "Stop Spike" pane (and lsStopSpikeMarks, its price-chart half).
+// Rassul 2026-12-06 (design talked through 14:55 - 17:45 CT on the mockups claude.ai/artifact/KcLLnpK6VwWsK63Gq3R442 (read box) and
+// claude.ai/artifact/VtMCJriBdXkAKeLguqF5mN (62 key-level highs / lows, 7 markets)); 17:48 "lets build this .. i think we have enough".
+//
+// FOUR DATA POINTS per candle, from the order feed (the attacking side: buyers at a high, sellers at a low)
+//   Speed       the most ticks price covered inside any one second of the candle (both sides)
+//   Burst       the most lots the side traded aggressively inside any one second
+//   Stops       stop sweeps: the side's aggressive orders chained while each comes within gapMs of the one before; a chain that moved
+//               chainT (2)+ ticks is a sweep. Stops = its lots, nst = how many sweeps
+//   Tiny stops  1-2 lot orders inside cascades (5+ same-side orders, each within cascMs (5 ms) of the last, price never stepping back,
+//               1+ tick moved)
+// A data point SPIKES on a candle that made a higher high (lower low) than the candle before, is >= 10% of the largest value of the
+// last 15 candles, and either jumped needX over the candle before (2.0x; Speed 1.33x) or is the biggest in 10+ candles.
+// THE STOP RUN (SR): price takes out a key level (PDH / PFH / ONH / LonHI / AHI / AsiaHI or the 3-hour R1 / R2 - lows mirrored) or,
+// once a level was taken earlier, the session's earlier reach; the extreme is a new RTH high (low) 1+ tick past every earlier price of the
+// session (a price already traded cannot be stop-run again). The SR candle = among the extreme and the 3 candles before it, at / past the
+// level sweep, a new high (low) beyond the last 20 candles, with a spike - the strongest spike wins (biggest in N, big lots = 50), then the
+// level-sweep candle, then Stops + Burst, then the later candle.
+// CONFIRMATION (Rassul 16:49 - 17:05): at a high the SR candle or the next is red or a doji, or the 2nd after it is red (a low: green).
+// Only a CONFIRMED stop run is shown ("you only display the SR badge after confirmation"; "in the indicator, dont show it untill
+// confirmation"): SRc = the SR candle confirmed itself, else SR + a c on the confirming candle. No exclusions (opening / closing runs,
+// small turns are marked when they fit the rules - 17:05 "then mark it").
+// KINDS (top two, in this order): Big Lots (size per stop >= 4x its 20-candle normal), Big Sweep (the largest sweep: 1-3 orders, 4+
+// ticks), Absorbed Burst (Burst spiked, Speed did not), Crowded Tiny Stops, Stop Cascade (Stops spiked), Fast Push (Speed spiked).
+// Everything is decided once on closed candles and journalled (lsFlexLevels\StopSpike\<MKT>-<spb>-<session>.csv): never repainted.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace sspk {
+static const char* const VERSION = "1.0.0";   // = STOPSPIKE_VERSION = the setVersion literals of lsStopSpike / lsStopSpikeMarks
+
+enum { P_SPEED = 0, P_BURST = 1, P_STOPS = 2, P_TINY = 3, NPANE = 4 };
+static const char* const PANE_NAME[NPANE] = { "Speed", "Burst", "Stops", "Tiny" };
+static const char PANE_LETTER[NPANE] = { 'P', 'B', 'S', 'T' };
+enum { K_BIGLOTS = 0, K_BIGSWEEP = 1, K_ABSORBED = 2, K_TINY = 3, K_CASCADE = 4, K_FAST = 5, NKIND = 6 };
+static const char* const KIND_NAME[NKIND] = { "Big Lots", "Big Sweep", "Absorbed Burst", "Crowded Tiny Stops", "Stop Cascade", "Fast Push" };
+
+// per market: the big-lot stop size (lots on one candle), the RTH window (minutes of the CT day) - the study's values
+struct Mkt { const char* name; long long msz; int rthOpen, rthClose; };
+inline const Mkt& market(const std::string& m) {
+    static const Mkt T[] = { { "ES", 800, 510, 900 }, { "NQ", 830, 510, 900 }, { "CL", 190, 480, 810 }, { "GC", 108, 440, 750 },
+                             { "HG", 113, 430, 720 }, { "NG", 290, 480, 810 }, { "EU", 890, 440, 840 }, { "", 0, 510, 900 } };
+    for (int i = 0; i < 7; ++i) if (m == T[i].name) return T[i];
+    return T[7];
+}
+inline long long floorDiv(long long a, long long b) { long long q = a / b; if ((a % b != 0) && ((a < 0) != (b < 0))) --q; return q; }
+
+// ---- the order-feed part ---------------------------------------------------------------------------------------------------------
+struct Flow {                       // index 0 = buyers (aggressive buys), 1 = sellers
+    bool ok = false;                // the feed covered the whole candle
+    long long ps = 0, bu[2] = { 0, 0 }, s[2] = { 0, 0 }, n[2] = { 0, 0 }, ct[2] = { 0, 0 }, gl[2] = { 0, 0 }, gn[2] = { 0, 0 }, gt[2] = { 0, 0 };
+};
+inline long long paneValue(const Flow& f, int k, int sd) { return k == P_SPEED ? f.ps : k == P_BURST ? f.bu[sd] : k == P_STOPS ? f.s[sd] : f.ct[sd]; }
+
+class FlowEngine {
+public:
+    int spb = 180, gapMs = 1, cascMs = 5, cascN = 5, chainT = 2, tinyMax = 2; long long graceMs = 2000;
+    std::vector<std::pair<long long, Flow>> ready;    // completed candles (end, flow), oldest first; the host takes them
+    long long firstMs() const { return first_; }
+    long long nowMs() const { return now_; }
+    size_t openCandles() const { return open_.size(); }
+    // one aggressive fill: tMs = feed time (ms, CT-as-epoch), px in ticks, ag +1 buyer / -1 seller, id = the aggressor order
+    void onFill(long long tMs, long long px, long long sz, int ag, unsigned long long id) {
+        if (sz <= 0 || ag == 0) return;
+        advance(tMs);
+        if (first_ < 0) first_ = tMs;
+        const int s = ag > 0 ? 0 : 1; const long long sec = floorDiv(tMs, 1000);
+        if (sec_ != sec) { closeSec(); sec_ = sec; sHi_ = sLo_ = px; sLots_[0] = sLots_[1] = 0; }
+        if (px > sHi_) sHi_ = px;
+        if (px < sLo_) sLo_ = px;
+        sLots_[s] += sz;
+        if (o_.on && (id != o_.id || s != o_.side)) endOrder();
+        if (!o_.on) { o_ = Ord(); o_.on = true; o_.side = s; o_.id = id; o_.t0 = tMs; o_.p0 = px; }
+        o_.p1 = px; o_.tl = tMs; o_.sz += sz;
+    }
+    // time passes (every fill, and from the host once a second): orders, sweeps and cascades end, seconds close, candles complete
+    void advance(long long tMs) {
+        if (tMs <= now_) return;
+        now_ = tMs;
+        if (o_.on && tMs - o_.tl > gapMs) endOrder();
+        if (g_.on && !o_.on && tMs - g_.tl > gapMs) endGroup();          // an open order still decides whether it joins (endOrder)
+        if (c_.on && !o_.on && tMs - c_.tl > cascMs) endCasc();
+        if (sec_ != LLONG_MIN_ && floorDiv(tMs, 1000) != sec_) { closeSec(); sec_ = LLONG_MIN_; }
+        complete();
+    }
+    // the feed ran over the whole candle that ends at endSec and that candle is past its grace: no flow entry = a quiet candle
+    bool covered(long long endSec) const { return first_ >= 0 && first_ <= (endSec - spb) * 1000 && now_ >= endSec * 1000 + graceMs; }
+private:
+    static const long long LLONG_MIN_ = -9223372036854775807LL - 1;
+    struct Ord { bool on = false; int side = 0; unsigned long long id = 0; long long t0 = 0, tl = 0, p0 = 0, p1 = 0, sz = 0; };
+    struct Grp { bool on = false; int side = 0, n = 0; long long t0 = 0, tl = 0, p0 = 0, p1 = 0, lots = 0; };
+    struct Cas { bool on = false; int side = 0, n = 0, tiny = 0; long long t0 = 0, tl = 0, ext = 0, lo = 0, hi = 0; };
+    Ord o_; Grp g_; Cas c_;
+    std::map<long long, Flow> open_;  // candle end -> what it collected so far
+    long long first_ = -1, now_ = LLONG_MIN_, sec_ = LLONG_MIN_, sHi_ = 0, sLo_ = 0, sLots_[2] = { 0, 0 };
+    long long endOf(long long tMs) const { return (floorDiv(floorDiv(tMs, 1000), spb) + 1) * spb; }
+    Flow& at(long long tMs) { return open_[endOf(tMs)]; }
+    void closeSec() {
+        if (sec_ == LLONG_MIN_) return;
+        Flow& f = at(sec_ * 1000);
+        if (sHi_ - sLo_ > f.ps) f.ps = sHi_ - sLo_;
+        for (int s = 0; s < 2; ++s) if (sLots_[s] > f.bu[s]) f.bu[s] = sLots_[s];
+    }
+    void endOrder() {
+        const Ord o = o_; o_.on = false; if (!o.on) return;
+        // the 1 ms chain (stop sweeps; the largest group of the candle)
+        if (g_.on && (o.side != g_.side || o.t0 - g_.tl > gapMs)) endGroup();
+        if (!g_.on) { g_ = Grp(); g_.on = true; g_.side = o.side; g_.t0 = o.t0; g_.p0 = o.p0; }
+        ++g_.n; g_.lots += o.sz; g_.p1 = o.p1; g_.tl = o.t0;
+        // the 5 ms cascade (tiny stops): same side, each within cascMs, price never stepping back
+        if (c_.on && (o.side != c_.side || o.t0 - c_.tl > cascMs || (o.side == 0 ? o.p0 < c_.ext : o.p0 > c_.ext))) endCasc();
+        if (!c_.on) { c_ = Cas(); c_.on = true; c_.side = o.side; c_.t0 = o.t0; c_.ext = o.p1; c_.lo = std::min(o.p0, o.p1); c_.hi = std::max(o.p0, o.p1); }
+        else c_.ext = o.side == 0 ? std::max(c_.ext, o.p1) : std::min(c_.ext, o.p1);
+        ++c_.n; if (o.sz <= tinyMax) ++c_.tiny;
+        c_.lo = std::min(c_.lo, std::min(o.p0, o.p1)); c_.hi = std::max(c_.hi, std::max(o.p0, o.p1)); c_.tl = o.t0;
+    }
+    void endGroup() {
+        const Grp g = g_; g_.on = false; if (!g.on) return;
+        Flow& f = at(g.t0); const long long tk = g.p1 > g.p0 ? g.p1 - g.p0 : g.p0 - g.p1; const int s = g.side;
+        if (tk >= chainT) { f.s[s] += g.lots; ++f.n[s]; }
+        if (g.lots >= f.gl[s]) { f.gl[s] = g.lots; f.gn[s] = g.n; f.gt[s] = tk; }
+    }
+    void endCasc() {
+        const Cas c = c_; c_.on = false; if (!c.on) return;
+        if (c.n >= cascN && c.hi - c.lo >= 1) at(c.t0).ct[c.side] += c.tiny;
+    }
+    void complete() {
+        while (!open_.empty()) {
+            std::map<long long, Flow>::iterator it = open_.begin(); const long long end = it->first;
+            if (now_ < end * 1000 + graceMs) break;
+            if ((o_.on && o_.t0 < end * 1000) || (g_.on && g_.t0 < end * 1000) || (c_.on && c_.t0 < end * 1000) || (sec_ != LLONG_MIN_ && sec_ < end)) break;
+            Flow f = it->second; f.ok = first_ >= 0 && first_ <= (end - spb) * 1000;
+            ready.push_back(std::make_pair(end, f)); open_.erase(it);
+        }
+    }
+};
+
+// ---- the candles and the decision --------------------------------------------------------------------------------------------------
+struct Candle { long long end = 0, o = 0, h = 0, l = 0, c = 0; bool rth = false, hasFlow = false; Flow f; double r1 = NAN, r2 = NAN, s1 = NAN, s2 = NAN; };
+struct Level { std::string name; long long px = 0; int side = 0; };   // px in ticks; side +1 = a high (PDH ...), -1 = a low
+// the side of a key level from its name ("ONH/AsiaHI" = a high); 0 = not one of the stop-run levels
+inline int levelSide(const std::string& name) {
+    static const char* const HI[] = { "PDH", "PFH", "ONH", "LonHI", "AHI", "AsiaHI" };
+    static const char* const LO[] = { "PDL", "PFL", "ONL", "LonLO", "ALO", "AsiaLO" };
+    size_t a = 0;
+    while (a <= name.size()) {
+        size_t b = name.find_first_of("/+ ", a); if (b == std::string::npos) b = name.size();
+        const std::string t = name.substr(a, b - a);
+        for (int i = 0; i < 6; ++i) { if (t == HI[i]) return 1; if (t == LO[i]) return -1; }
+        a = b + 1;
+    }
+    return 0;
+}
+inline int colourOf(const Candle& c) { const long long b = c.c - c.o, r = c.h - c.l; if (r == 0 || 10 * (b < 0 ? -b : b) <= r) return 0; return b > 0 ? 1 : -1; }   // 0 = doji (body <= 10% of the range)
+
+struct PaneRead { long long v = 0, prev = 0; double r = 0; bool isNew = false, on = false; int nb = 0; bool big = false; };   // big = the word "Big spike"
+inline const char* wordOf(const PaneRead& p) { return !p.on ? "no spike" : p.big ? "Big spike" : "Spike"; }
+
+struct Call {                       // one confirmed stop run (or a failed one: conf < 0)
+    int side = 0;                   // +1 = buy stops at a high, -1 = sell stops at a low
+    long long srEnd = 0, confEnd = 0; int tb = -1; std::string lvl; int strength = 0;
+    PaneRead p[NPANE]; int kind[2] = { -1, -1 }; long long gl = 0, gt = 0; double ab = 0;
+    long long nst = 0; double nstR = 0; long long lots = 0; double szR = -1;   // szR < 0 = no normal to compare with
+};
+
+static const double NEED[NPANE] = { 1.33, 2.0, 2.0, 2.0 };
+
+class Decider {
+public:
+    std::string mkt; int spb = 180; Mkt M = market("");
+    std::vector<Candle> C;                                   // the session's closed candles (17:00 CT on), oldest first
+    std::vector<Level> levels;
+    std::vector<Call> calls;                                 // decided this run (the host journals them, then clears)
+    void setMarket(const std::string& m) { mkt = m; M = market(m); }
+    void markDone(int side, long long srEnd) { done_.insert(std::make_pair(side, srEnd)); }
+    bool isDone(int side, long long srEnd) const { return done_.count(std::make_pair(side, srEnd)) > 0; }
+    bool rthOf(long long endSec) const { const long long st = ((endSec - spb) % 86400 + 86400) % 86400 / 60; return st >= M.rthOpen && st < M.rthClose; }
+    // a closed candle (in order); returns the number of new calls
+    size_t add(const Candle& c) {
+        if (!C.empty() && c.end <= C.back().end) return 0;     // never backwards, never twice
+        C.push_back(c);
+        const size_t before = calls.size();
+        evaluate(+1); evaluate(-1);
+        return calls.size() - before;
+    }
+    // the pane read of candle i for side d (+1 = buyers at a high), from the candles before it (no look-ahead: window up to i)
+    PaneRead pane(size_t i, int d, int k) const {
+        PaneRead p; if (i >= C.size()) return p;
+        const int sd = d > 0 ? 0 : 1; const Candle& c = C[i];
+        p.v = c.hasFlow ? paneValue(c.f, k, sd) : 0;
+        if (i == 0 || !c.hasFlow || !C[i - 1].hasFlow) return p;
+        p.prev = paneValue(C[i - 1].f, k, sd); p.r = (double)p.v / (double)std::max(1LL, p.prev); p.isNew = p.prev == 0 && p.v > 0;
+        for (size_t j = i; j-- > 0;) { if (!C[j].hasFlow || paneValue(C[j].f, k, sd) >= p.v) break; if (++p.nb >= 50) break; }
+        const bool mv = d > 0 ? c.h > C[i - 1].h : c.l < C[i - 1].l;
+        long long mx = 1; for (size_t j = i >= 15 ? i - 15 : 0; j <= i; ++j) if (C[j].hasFlow) mx = std::max(mx, paneValue(C[j].f, k, sd));
+        if (!mv || (double)p.v < 0.1 * (double)mx || p.v <= 0) return p;
+        const bool bigN = p.nb >= 10;
+        p.on = p.r >= NEED[k] || bigN;
+        p.big = p.on && (p.nb >= 50 || p.r >= 4.0);
+        return p;
+    }
+    // the strength of a candle's spikes: biggest in N (10+, cap 50); big stop lots (>= the market size and 2x the candle before) = 50
+    int strength(size_t i, int d) const {
+        int s = 0; const int sd = d > 0 ? 0 : 1;
+        for (int k = 0; k < NPANE; ++k) { const PaneRead p = pane(i, d, k); if (p.on && p.nb >= 10) s = std::max(s, std::min(p.nb, 50)); }
+        if (i > 0 && C[i].hasFlow && C[i - 1].hasFlow && M.msz > 0 && C[i].f.s[sd] >= M.msz && (double)C[i].f.s[sd] >= 2.0 * (double)std::max(1LL, C[i - 1].f.s[sd])) s = 50;
+        return s;
+    }
+    bool anyOn(size_t i, int d) const { for (int k = 0; k < NPANE; ++k) if (pane(i, d, k).on) return true; return false; }
+    // the read of one candle for the info box: which side attacked (the new extreme), its four panes
+    int infoSide(size_t i) const {
+        if (i == 0 || i >= C.size()) return +1;
+        const bool up = C[i].h > C[i - 1].h, dn = C[i].l < C[i - 1].l;
+        if (up && !dn) return +1;
+        if (dn && !up) return -1;
+        return C[i].f.s[1] > C[i].f.s[0] ? -1 : +1;
+    }
+private:
+    std::set<std::pair<int, long long>> done_;
+    long long H(size_t j, int d) const { return d > 0 ? C[j].h : -C[j].l; }   // "further" = higher at a high, lower at a low
+    bool newx(size_t j, int d) const { if (j == 0) return true; long long m = H(j - 1, d); for (size_t q = j >= 20 ? j - 20 : 0; q < j; ++q) m = std::max(m, H(q, d)); return H(j, d) > m; }
+    void evaluate(int d) {
+        const size_t i = C.size() - 1;
+        // the RTH extreme so far (the first candle at it)
+        long long best = 0; bool have = false; size_t e = 0;
+        for (size_t j = 0; j <= i; ++j) if (C[j].rth && (!have || H(j, d) > best)) { best = H(j, d); e = j; have = true; }
+        if (!have || e + 2 < i) return;                       // the confirmation window of an SR at / before e is over
+        for (size_t j = 0; j < e; ++j) if (H(j, d) + 1 > H(e, d)) return;   // 1+ tick past every earlier price of the session
+        const size_t kw = e >= 15 ? e - 15 : 0;
+        // the levels this push took out: key levels of its side + the 3-hour R1 / R2 (S1 / S2) in force over the window
+        struct Cand { std::string name; long long P; };
+        std::vector<Cand> cand;
+        for (size_t q = 0; q < levels.size(); ++q) if (levels[q].side == d) cand.push_back(Cand{ levels[q].name, d > 0 ? levels[q].px : -levels[q].px });
+        for (size_t j = kw; j <= e; ++j) {
+            const double a = d > 0 ? C[j].r1 : C[j].s1, b = d > 0 ? C[j].r2 : C[j].s2; const char* na = d > 0 ? "R1" : "S1"; const char* nb = d > 0 ? "R2" : "S2";
+            for (int z = 0; z < 2; ++z) { const double v = z == 0 ? a : b; if (!(v == v)) continue; const long long P = d > 0 ? (long long)std::llround(v) : -(long long)std::llround(v);
+                bool dup = false; for (size_t u = 0; u < cand.size(); ++u) if (cand[u].P == P && cand[u].name == (z == 0 ? na : nb)) dup = true;
+                if (!dup) cand.push_back(Cand{ z == 0 ? na : nb, P }); }
+        }
+        std::string lvl; long long kc = -1; std::set<size_t> sweep; bool used = false;
+        for (size_t u = 0; u < cand.size(); ++u) {
+            if (H(e, d) < cand[u].P + 1) continue;
+            size_t kf = 0; while (kf <= e && H(kf, d) < cand[u].P + 1) ++kf;
+            if (kf >= kw) { if (!lvl.empty()) lvl += " / "; lvl += cand[u].name; if (kc < 0 || (long long)kf < kc) kc = (long long)kf; sweep.insert(kf); }
+            else used = true;
+        }
+        if (kc < 0) {                                         // no fresh level: past the session's earlier reach after a level was taken
+            if (!used || kw == 0) return;
+            long long reach = H(0, d); for (size_t j = 1; j < kw; ++j) reach = std::max(reach, H(j, d));
+            if (H(e, d) < reach + 1) return;
+            size_t kr = kw; while (kr <= e && H(kr, d) < reach + 1) ++kr;
+            kc = (long long)kr; sweep.insert(kr); lvl = "reach";
+            { long long bd = -1; std::string bn; for (size_t u = 0; u < cand.size(); ++u) { if (H(e, d) < cand[u].P + 1) continue; const long long dd = std::llabs(cand[u].P - reach); if (bd < 0 || dd < bd) { bd = dd; bn = cand[u].name; } } if (!bn.empty()) lvl = bn + "-reach"; }
+        }
+        // the SR candle
+        long long bestKey[4] = { -1, -1, -1, -1 }; long long sr = -1;
+        for (size_t j = e >= 3 ? e - 3 : 0; j <= e; ++j) {
+            if (j < 1 || (long long)j < kc || isDone(d, C[j].end) || !newx(j, d) || !anyOn(j, d)) continue;   // a candle already decided is not picked again
+            const long long key[4] = { strength(j, d), sweep.count(j) ? 1 : 0, (long long)(pane(j, d, P_STOPS).on ? 1 : 0) + (pane(j, d, P_BURST).on ? 1 : 0), (long long)j };
+            if (sr < 0 || std::lexicographical_compare(bestKey, bestKey + 4, key, key + 4)) { for (int z = 0; z < 4; ++z) bestKey[z] = key[z]; sr = (long long)j; }
+        }
+        if (sr < 0) return;
+        const size_t s = (size_t)sr; const int want = d > 0 ? -1 : 1;
+        int tb = -1;
+        if (colourOf(C[s]) == want || colourOf(C[s]) == 0) tb = 0;
+        else if (s + 1 <= i && (colourOf(C[s + 1]) == want || colourOf(C[s + 1]) == 0)) tb = 1;
+        else if (s + 2 <= i && colourOf(C[s + 2]) == want) tb = 2;
+        else if (s + 2 > i) return;                           // still waiting for its candles
+        Call k = read(s, d); k.lvl = lvl; k.tb = tb; k.confEnd = tb >= 0 ? C[s + (size_t)tb].end : 0;
+        markDone(d, C[s].end); calls.push_back(k);
+    }
+public:
+    // every number of the read for SR candle s (side d)
+    Call read(size_t s, int d) const {
+        Call k; k.side = d; k.srEnd = C[s].end; k.strength = strength(s, d); const int sd = d > 0 ? 0 : 1; const Flow& f = C[s].f;
+        for (int q = 0; q < NPANE; ++q) k.p[q] = pane(s, d, q);
+        k.nst = f.n[sd]; k.lots = f.s[sd]; k.gl = f.gl[sd]; k.gt = f.gt[sd];
+        double sumN = 0; int cnt = 0; double sumSz = 0; int cntSz = 0; std::vector<double> lpt;
+        for (size_t j = s >= 20 ? s - 20 : 0; j < s; ++j) { if (!C[j].hasFlow) continue; sumN += (double)C[j].f.n[sd]; ++cnt;
+            if (C[j].f.n[sd] > 0) { sumSz += (double)C[j].f.s[sd] / (double)C[j].f.n[sd]; ++cntSz; }
+            if (C[j].f.ps > 0) lpt.push_back((double)C[j].f.bu[sd] / (double)C[j].f.ps); }
+        k.nstR = (double)k.nst / std::max(1.0, cnt > 0 ? sumN / cnt : 0.0);            // floor: at least 1 stop per candle (17:45)
+        const double sz = k.nst > 0 ? (double)k.lots / (double)k.nst : 0, szA = cntSz > 0 ? sumSz / cntSz : 0;
+        k.szR = szA > 0 && k.nst > 0 ? sz / szA : -1;
+        if (!lpt.empty()) { std::sort(lpt.begin(), lpt.end()); const double med = lpt[lpt.size() / 2]; if (med > 0 && f.ps > 0) k.ab = ((double)f.bu[sd] / (double)f.ps) / med; }
+        bool on[NKIND] = { false, false, false, false, false, false };
+        on[K_BIGLOTS] = k.nst > 0 && (szA > 0 ? sz >= 4.0 * szA : (M.msz > 0 && k.lots >= M.msz));
+        on[K_BIGSWEEP] = k.gl > 0 && f.gn[sd] >= 1 && f.gn[sd] <= 3 && k.gt >= 4;
+        on[K_ABSORBED] = k.p[P_BURST].on && !k.p[P_SPEED].on;
+        on[K_TINY] = k.p[P_TINY].on; on[K_CASCADE] = k.p[P_STOPS].on; on[K_FAST] = k.p[P_SPEED].on;
+        int n = 0; for (int q = 0; q < NKIND && n < 2; ++q) if (on[q]) k.kind[n++] = q;
+        return k;
+    }
+};
+
+// ---- text (the read box, the info box) -------------------------------------------------------------------------------------------
+inline std::string fmtRatio(double r) { char b[24]; if (r >= 10) std::snprintf(b, sizeof b, "10x+"); else std::snprintf(b, sizeof b, "%.1fx", r); return b; }
+inline std::string paneRatio(const PaneRead& p) { if (p.isNew) return "new"; char b[24]; std::snprintf(b, sizeof b, "%.1fx", p.r); return b; }
+inline const char* magWord(double r) { return r >= 4 ? "Big" : r >= 2 ? "Moderate" : "Light"; }
+inline std::string commas(long long v) { char b[32]; std::snprintf(b, sizeof b, "%lld", v < 0 ? -v : v); std::string s = b, o; int c = 0; for (size_t i = s.size(); i-- > 0;) { o.insert(o.begin(), s[i]); if (++c % 3 == 0 && i > 0) o.insert(o.begin(), ','); } return v < 0 ? "-" + o : o; }
+// one line of the read box: text pieces with a style (0 plain, 1 bold, 2 the side colour bold, 3 grey)
+struct Piece { std::string t; int style = 0; };
+typedef std::vector<Piece> Line;
+inline std::string kindsText(const Call& k) {
+    std::string t; for (int i = 0; i < 2; ++i) if (k.kind[i] >= 0) { if (!t.empty()) t += " \xB7 "; t += KIND_NAME[k.kind[i]]; }
+    return t.empty() ? std::string("Stops") : t;
+}
+inline std::string kindDetail(const Call& k) {
+    char b[64]; b[0] = 0;
+    if ((k.kind[0] == K_BIGLOTS || k.kind[0] == K_BIGSWEEP) && k.gt > 0) std::snprintf(b, sizeof b, " \x97 %s lots, %lld ticks", commas(k.gl).c_str(), k.gt);
+    else if (k.kind[0] == K_ABSORBED && k.ab > 0) std::snprintf(b, sizeof b, " \x97 %.1fx the normal lots per tick", k.ab);
+    return b;
+}
+inline std::vector<Line> readLines(const Call& k) {
+    std::vector<Line> L; Line a;
+    a.push_back(Piece{ k.tb == 0 ? "SRc" : "SR", 2 }); a.push_back(Piece{ " \xB7 ", 0 }); a.push_back(Piece{ kindsText(k), 1 }); a.push_back(Piece{ kindDetail(k), 0 });
+    L.push_back(a);
+    { Line b; b.push_back(Piece{ "Stops: ", 0 }); b.push_back(Piece{ magWord(k.nstR), 1 }); b.push_back(Piece{ " " + fmtRatio(k.nstR) + " \xB7 ", 0 }); b.push_back(Piece{ commas(k.nst), 1 }); b.push_back(Piece{ " stops", 0 }); L.push_back(b); }
+    { Line b; b.push_back(Piece{ "Size: ", 0 });
+      if (k.szR >= 0) { b.push_back(Piece{ magWord(k.szR), 1 }); b.push_back(Piece{ " " + fmtRatio(k.szR) + " \xB7 ", 0 }); }
+      char t[32]; std::snprintf(t, sizeof t, "%.0f", k.nst > 0 ? (double)k.lots / (double)k.nst : 0.0);
+      b.push_back(Piece{ t, 1 }); b.push_back(Piece{ " lots each \xB7 " + commas(k.lots) + " total", 0 }); L.push_back(b); }
+    for (int r = 0; r < 2; ++r) { Line b;
+        for (int z = 0; z < 2; ++z) { const int q = r * 2 + z; if (z) b.push_back(Piece{ "    ", 0 });
+            b.push_back(Piece{ std::string(PANE_NAME[q]) + ": ", 0 }); b.push_back(Piece{ wordOf(k.p[q]), k.p[q].on ? 1 : 3 }); b.push_back(Piece{ " " + paneRatio(k.p[q]), 1 }); }
+        L.push_back(b); }
+    return L;
+}
+
+// ---- the journal ---------------------------------------------------------------------------------------------------------------
+inline std::vector<std::string> split(const std::string& s, char c = '|') { std::vector<std::string> v; size_t a = 0; for (;;) { const size_t b = s.find(c, a); v.push_back(s.substr(a, b == std::string::npos ? std::string::npos : b - a)); if (b == std::string::npos) break; a = b + 1; } return v; }
+inline bool num(const std::string& s, long long& v) { if (s.empty() || s.size() > 20) return false; char* e = nullptr; const long long x = std::strtoll(s.c_str(), &e, 10); if (!e || *e) return false; v = x; return true; }
+inline bool dnum(const std::string& s, double& v) { if (s.empty() || s.size() > 24) return false; char* e = nullptr; const double x = std::strtod(s.c_str(), &e); if (!e || *e || !(x == x) || x > 1e15 || x < -1e15) return false; v = x; return true; }
+inline std::string flowLine(long long end, const Flow& f) {
+    char b[400]; std::snprintf(b, sizeof b, "F|%lld|%d|%lld|%lld|%lld|%lld|%lld|%lld|%lld|%lld|%lld|%lld|%lld|%lld|%lld|%lld|%lld", end, f.ok ? 1 : 0, f.ps,
+        f.bu[0], f.s[0], f.n[0], f.ct[0], f.gl[0], f.gn[0], f.gt[0], f.bu[1], f.s[1], f.n[1], f.ct[1], f.gl[1], f.gn[1], f.gt[1]);
+    return b;
+}
+inline std::string callLine(const Call& k) {
+    std::string lv = k.lvl; for (size_t i = 0; i < lv.size(); ++i) if (lv[i] == '|' || lv[i] == '\n' || lv[i] == '\r') lv[i] = ' ';
+    char b[700]; int n = std::snprintf(b, sizeof b, "%c|%d|%lld|%lld|%d|%s|%d|%d|%d|%lld|%lld|%.3f|%lld|%.3f|%lld|%.3f", k.tb >= 0 ? 'R' : 'X', k.side, k.srEnd, k.confEnd, k.tb, lv.c_str(), k.strength,
+        k.kind[0], k.kind[1], k.gl, k.gt, k.ab, k.nst, k.nstR, k.lots, k.szR);
+    for (int q = 0; q < NPANE && n > 0 && n < (int)sizeof b; ++q) n += std::snprintf(b + n, sizeof b - (size_t)n, "|%lld|%lld|%.3f|%d|%d|%d|%d", k.p[q].v, k.p[q].prev, k.p[q].r, k.p[q].isNew ? 1 : 0, k.p[q].on ? 1 : 0, k.p[q].nb, k.p[q].big ? 1 : 0);
+    return b;
+}
+struct Journal {
+    double tick = 0; std::string version; long long lines = 0, bad = 0;
+    std::map<long long, Flow> flows;                 // candle end -> flow
+    std::map<std::pair<int, long long>, Call> calls; // (side, SR candle end) -> call (R = confirmed, X = failed)
+    void add(const std::string& raw) {
+        std::string l = raw; if (!l.empty() && l[l.size() - 1] == '\r') l.erase(l.size() - 1);
+        if (l.empty()) return;
+        ++lines; const std::vector<std::string> f = split(l);
+        if (f[0] == "H" && f.size() >= 3) { double t = 0; if (dnum(f[1], t) && t > 0) tick = t; version = f[2]; return; }
+        if (f[0] == "F" && f.size() == 18) {
+            long long v[17]; for (int i = 0; i < 17; ++i) if (!num(f[(size_t)i + 1], v[i])) { ++bad; return; }
+            Flow x; x.ok = v[1] != 0; x.ps = v[2];
+            for (int s = 0; s < 2; ++s) { const int o = 3 + s * 7; x.bu[s] = v[o]; x.s[s] = v[o + 1]; x.n[s] = v[o + 2]; x.ct[s] = v[o + 3]; x.gl[s] = v[o + 4]; x.gn[s] = v[o + 5]; x.gt[s] = v[o + 6]; }
+            flows[v[0]] = x; return;
+        }
+        if ((f[0] == "R" || f[0] == "X") && f.size() == 16 + 7 * NPANE) {
+            Call k; long long a = 0, b2 = 0, c = 0, t = 0;
+            if (!num(f[1], a) || !num(f[2], b2) || !num(f[3], c) || !num(f[4], t)) { ++bad; return; }
+            k.side = (int)a; k.srEnd = b2; k.confEnd = c; k.tb = (int)t; k.lvl = f[5];
+            long long x = 0; double y = 0;
+            if (num(f[6], x)) k.strength = (int)x;
+            if (num(f[7], x)) k.kind[0] = (int)x;
+            if (num(f[8], x)) k.kind[1] = (int)x;
+            if (num(f[9], x)) k.gl = x;
+            if (num(f[10], x)) k.gt = x;
+            if (dnum(f[11], y)) k.ab = y;
+            if (num(f[12], x)) k.nst = x;
+            if (dnum(f[13], y)) k.nstR = y;
+            if (num(f[14], x)) k.lots = x;
+            if (dnum(f[15], y)) k.szR = y;
+            for (int q = 0; q < NPANE; ++q) { const size_t o = 16 + (size_t)q * 7; PaneRead& p = k.p[q];
+                if (num(f[o], x)) p.v = x;
+                if (num(f[o + 1], x)) p.prev = x;
+                if (dnum(f[o + 2], y)) p.r = y;
+                if (num(f[o + 3], x)) p.isNew = x != 0;
+                if (num(f[o + 4], x)) p.on = x != 0;
+                if (num(f[o + 5], x)) p.nb = (int)x;
+                if (num(f[o + 6], x)) p.big = x != 0; }
+            if ((k.side != 1 && k.side != -1) || k.kind[0] < -1 || k.kind[0] >= NKIND || k.kind[1] < -1 || k.kind[1] >= NKIND || k.tb < -1 || k.tb > 2) { ++bad; return; }
+            if (calls.find(std::make_pair(k.side, k.srEnd)) == calls.end()) calls[std::make_pair(k.side, k.srEnd)] = k;   // the first decision stands
+            return;
+        }
+        ++bad;
+    }
+};
+// the drawn score of an SR bar (0..50): the strongest pane, biggest in N or 12.5 x its ratio
+inline double barScore(const Call& k) { double s = 0; for (int q = 0; q < NPANE; ++q) if (k.p[q].on) s = std::max(s, std::max((double)std::min(k.p[q].nb, 50), std::min(50.0, 12.5 * (k.p[q].isNew ? 4.0 : k.p[q].r)))); return std::max(10.0, s); }
+} // namespace sspk
+#endif
