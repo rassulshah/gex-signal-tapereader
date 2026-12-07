@@ -35,6 +35,7 @@
 #include <limits>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <set>
@@ -42,7 +43,7 @@
 #include <vector>
 
 namespace srh {
-static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-07 11:46 CT, Rassul "sort by putting the latest stop runs on top"): the tiles with a stop run newest first (by the run candle's time), the markets with none after them in the usual order
+static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-07 11:46 CT, Rassul "sort by putting the latest stop runs on top"): the tiles with a stop run newest first (by the run candle's time), the markets with none after them in the usual order; (11:58-11:59 "replace the bottom line with the BVMax value", "you can use BVMax and VolTH value on that line instead") a Stop Spike line with a 16th / 17th field (BVMax / VolTH) shows "BVMax 35 \xB7 VolTH 2.3x" as line 3
 // was VERSION = "1.6.0";   // 1.6.0 (2026-12-07 08:43 CT Rassul "also implement 90 min rule on SR box"): a market's stop run shows only for SR_MAX_S (90 min) after its candle; older = "no SR yet"
 static const long long SR_MAX_S = 90 * 60;
 // was VERSION = "1.5.0";   // 1.5.0 (2026-12-06 evening, Rassul "fix": the SR column should show the Stop Spike stop runs) a 15-field line (src 1 = SR, 2 = SRc) comes from lsStopSpike (LRA_SSP_<MKT>, its CONFIRMED stop runs); line 3 then reads "SRc \xB7 Big 9.6x" (the stop count vs normal). lsSweepCobZig prefers it per market; the older rule (LRA_SRH_) stays only for a market with no Stop Spike pane.
@@ -264,7 +265,8 @@ inline bool parse(const std::vector<std::string>& lines, const std::string& mark
 }
 
 // ---- the shared line: "<ms>|<sess>|<dir>|<name>|<t>|<x>|<adrD>|<lv>|<back>|<isExt>|<hb>|<abs>" (dir 0 = no run yet; adrD / hb -1 = unknown)
-struct Line { int mbo = -1; double mboX = -1;   // (1.4.0)
+struct Line { int bv = -1; double vth = -1;   // (1.7.0) the stop-run candle's BVMax (99 = 99+) and VolTH, -1 = not sent
+    int mbo = -1; double mboX = -1;   // (1.4.0)
               int src = 0;                        // (1.5.0) 0 = this header's rule, 1 = a Stop Spike SR, 2 = SRc (it confirmed itself)
               std::string mkt; long long ms = -1, sess = 0, t = 0; int dir = 0, lv = 0; std::string name; double x = -1, adrD = -1, hb = -1; bool back = false, isExt = false, absorbed = false; };
 inline std::string clean(const std::string& s) { std::string o; for (char c : s) { if (o.size() >= 12) break; if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '%' || c == '?') o += c; } return o; }
@@ -278,14 +280,16 @@ inline std::string encode(long long ms, long long sess, const Run& r) {
 inline bool toLL(const std::string& s, long long& v) { if (s.empty() || s.size() > 20) return false; char* e = nullptr; v = std::strtoll(s.c_str(), &e, 10); return e && *e == 0; }
 inline bool decode(const std::string& mkt, const std::string& v, long long nowMs, Line& L) {
     if (v.size() > 300) return false;
-    const std::vector<std::string> f = split(v, '|'); if (f.size() != 12 && f.size() != 14 && f.size() != 15) return false;   // (1.4.0) 14 = with the order feed's grade; (1.5.0) 15 = + the Stop Spike source
+    const std::vector<std::string> f = split(v, '|'); if (f.size() != 12 && f.size() != 14 && f.size() != 15 && f.size() != 16 && f.size() != 17) return false;   // (1.7.0) 16 = + BVMax, 17 = + VolTH   // (1.4.0) 14 = with the order feed's grade; (1.5.0) 15 = + the Stop Spike source
     Line N; N.mkt = mkt; long long d = 0, lv = 0, ie = 0, bk = 0, ab = 0;     // built aside: a refused value leaves L as it was
     if (!toLL(f[0], N.ms) || !toLL(f[1], N.sess) || !toLL(f[2], d) || !toLL(f[4], N.t) || !toLL(f[7], lv) || !toLL(f[8], bk) || !toLL(f[9], ie) || !toLL(f[11], ab)) return false;
     if (d < -1 || d > 1 || lv < 0 || lv > 50 || (ie != 0 && ie != 1) || (bk != 0 && bk != 1) || (ab != 0 && ab != 1)) return false;
     if (!num(f[5], N.x) || !num(f[6], N.adrD) || !num(f[10], N.hb)) return false;
     if (nowMs >= N.ms && nowMs - N.ms > FRESH_MS) return false;
     if (f.size() >= 14) { long long g = -1; double gx = -1; if (!toLL(f[12], g) || g < -1 || g > 3 || !num(f[13], gx)) return false; N.mbo = (int)g; N.mboX = gx; }
-    if (f.size() == 15) { long long sc = 0; if (!toLL(f[14], sc) || sc < 1 || sc > 2) return false; N.src = (int)sc; }
+    if (f.size() >= 16) { long long bv = 0; if (!toLL(f[15], bv) || bv < -1 || bv > 99) return false; N.bv = (int)bv; }
+    if (f.size() == 17) { double vt = -1; if (!num(f[16], vt) || vt < -1 || vt > 999) return false; N.vth = vt; }
+    if (f.size() >= 15) { long long sc = 0; if (!toLL(f[14], sc) || sc < 1 || sc > 2) return false; N.src = (int)sc; }
     N.dir = (int)d; N.lv = (int)lv; N.isExt = ie == 1; N.back = bk == 1; N.absorbed = ab == 1; N.name = f[3];
     L = N; return true;
 }
@@ -328,6 +332,10 @@ inline std::vector<Row> rows(const std::vector<Line>& lines, long long clock) {
         r.none = false; r.dir = f->dir; r.t = f->t;
         r.l1 = f->name; r.l2 = clock12(f->t);
         char b[64];
+        if (f->src >= 1 && f->bv >= 0) {   // (1.7.0, Rassul 11:58-11:59 "get rid of SR or SRc and add the bvmax value instead", "replace the bottom line with the BVMax value") line 3 = "BVMax 35" / "BVMax 99+"
+            if (f->bv >= 99) std::snprintf(b, sizeof b, "BVMax 99+"); else std::snprintf(b, sizeof b, "BVMax %d", f->bv);
+            if (f->vth >= 0) { char v2[32]; std::snprintf(v2, sizeof v2, " \xB7 VolTH %.1fx", std::min(99.9, f->vth)); std::strcat(b, v2); }   // (11:59 "BVMax and VolTH")
+            r.l3 = b; out.push_back(r); continue; }
         if (f->src >= 1) {   // (1.5.0) a Stop Spike stop run: "SRc \xB7 Big 9.6x" (no hit-back read: the pane's own box has the rest)
             if (f->mbo >= 1 && f->mboX >= 10) std::snprintf(b, sizeof b, "%s \xB7 %s 10x+", f->src == 2 ? "SRc" : "SR", gradeWord(f->mbo));   // = the pane's read box (ratios capped at 10x+)
             else if (f->mbo >= 1 && f->mboX >= 0) std::snprintf(b, sizeof b, "%s \xB7 %s %.1fx", f->src == 2 ? "SRc" : "SR", gradeWord(f->mbo), f->mboX);

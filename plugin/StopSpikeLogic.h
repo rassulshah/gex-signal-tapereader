@@ -37,7 +37,9 @@
 #include <vector>
 
 namespace sspk {
-static const char* const VERSION = "1.2.1";   // = STOPSPIKE_VERSION = the setVersion literals of lsStopSpike / lsStopSpikeMarks
+static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-07 11:49-11:56 CT): RTH runs also through the high / low of the last 1-4 clock hours (1HH .. 4HH / 1HL .. 4HL, crossed after those hours); a run past the session's earlier reach with no level = HOD / LOD (was "<nearest level>-reach", read as if price were at that level)
+static const int HOUR_N = 4;   // (1.3.0) the hour levels: the last 1 .. 4 completed clock hours
+// was VERSION = "1.2.1";   // = STOPSPIKE_VERSION = the setVersion literals of lsStopSpike / lsStopSpikeMarks
 // 1.1.0 (2026-12-06 evening, Rassul "fix": the SR column of lsSweepCobZig should show these stop runs) the pane posts its market's latest
 //       CONFIRMED stop run to the shared board (LRA_SSP_<MKT>, boardLine below, the StopRunHL line + a 15th field: 1 = SR, 2 = SRc).
 // 1.2.0 (2026-12-07 08:27-08:28 CT, Rassul on the CL 2:30 AM high "examine if there was a stop run", "i need you to judge this also"): the
@@ -281,19 +283,34 @@ private:
         const size_t kw = e >= 15 ? e - 15 : 0;
         size_t s0 = 0; if (sg != 3) { s0 = e; while (s0 > 0 && segOf(C[s0 - 1].end) == sg) --s0; }   // (1.2.0) the first candle of this part (Asia / London)
         // the levels this push took out: key levels of its side + the 3-hour R1 / R2 (S1 / S2) in force over the window
-        struct Cand { std::string name; long long P; };
+        struct Cand { std::string name; long long P; size_t from = 0; };   // (1.3.0) from = the first candle whose crossing counts
         std::vector<Cand> cand;
-        for (size_t q = 0; q < levels.size(); ++q) if (levels[q].side == d && !forming(levels[q].name, sg)) cand.push_back(Cand{ levels[q].name, d > 0 ? levels[q].px : -levels[q].px });
+        if (sg == 3) {   // (1.3.0, Rassul 2026-12-07 11:54-11:56 CT "it broke the prior hour low, that counts", "since its a stop run we need to use price
+            // highs and lows, so use prior hour low like 1hl", "there are times you can use 3hl or 4hl etc. as long as its a price based level"): the high / low of
+            // the last N completed clock hours before the extreme's hour (N = 4, 3, 2, 1: 4HH .. 1HH / 4HL .. 1HL; candles ENDING in (H-N:00, H:00]); it counts
+            // when crossed AFTER those hours; the same price for several N = the biggest N only. First in the list = the name shown.
+            const long long h1 = floorDiv(C[e].end - 1, 3600) * 3600; size_t from = e + 1, lb = e;
+            while (lb > 0 && C[lb - 1].end > h1 - 3600LL * HOUR_N) --lb;   // only the candles of the last HOUR_N + 1 hours are looked at
+            for (size_t j = lb; j <= e; ++j) if (C[j].end > h1) { from = j; break; }
+            long long last = 0; bool hasLast = false;
+            for (int nh = HOUR_N; nh >= 1 && from <= e; --nh) {
+                const long long h0 = h1 - 3600LL * nh; long long ex = 0; bool hv = false;
+                for (size_t j = lb; j <= e; ++j) if (C[j].end > h0 && C[j].end <= h1) { if (!hv || H(j, d) > ex) ex = H(j, d); hv = true; }
+                if (!hv || (hasLast && ex == last)) continue;
+                last = ex; hasLast = true; cand.push_back(Cand{ std::to_string(nh) + (d > 0 ? "HH" : "HL"), ex, from });
+            }
+        }
+        for (size_t q = 0; q < levels.size(); ++q) if (levels[q].side == d && !forming(levels[q].name, sg)) cand.push_back(Cand{ levels[q].name, d > 0 ? levels[q].px : -levels[q].px, 0 });
         for (size_t j = kw; j <= e; ++j) {
             const double a = d > 0 ? C[j].r1 : C[j].s1, b = d > 0 ? C[j].r2 : C[j].s2; const char* na = d > 0 ? "R1" : "S1"; const char* nb = d > 0 ? "R2" : "S2";
             for (int z = 0; z < 2; ++z) { const double v = z == 0 ? a : b; if (!(v == v)) continue; const long long P = d > 0 ? (long long)std::llround(v) : -(long long)std::llround(v);
                 bool dup = false; for (size_t u = 0; u < cand.size(); ++u) if (cand[u].P == P && cand[u].name == (z == 0 ? na : nb)) dup = true;
-                if (!dup) cand.push_back(Cand{ z == 0 ? na : nb, P }); }
+                if (!dup) cand.push_back(Cand{ z == 0 ? na : nb, P, 0 }); }
         }
         std::string lvl; long long kc = -1; std::set<size_t> sweep; bool used = false;
         for (size_t u = 0; u < cand.size(); ++u) {
             if (H(e, d) < cand[u].P + 1) continue;
-            size_t kf = sg == 2 && isAsia(cand[u].name) ? s0 : 0; while (kf <= e && H(kf, d) < cand[u].P + 1) ++kf;   // (1.2.0) London: the Asia high / low counts from the London start (made by Asia, not crossed in it)
+            size_t kf = sg == 2 && isAsia(cand[u].name) ? s0 : cand[u].from; while (kf <= e && H(kf, d) < cand[u].P + 1) ++kf;   // (1.3.0) NHH / NHL from the hour after   // (1.2.0) London: the Asia high / low counts from the London start (made by Asia, not crossed in it)
             if (kf >= kw) { if (!lvl.empty()) lvl += " / "; lvl += cand[u].name; if (kc < 0 || (long long)kf < kc) kc = (long long)kf; sweep.insert(kf); }
             else used = true;
         }
@@ -302,8 +319,8 @@ private:
             long long reach = H(0, d); for (size_t j = 1; j < kw; ++j) reach = std::max(reach, H(j, d));
             if (H(e, d) < reach + 1) return;
             size_t kr = kw; while (kr <= e && H(kr, d) < reach + 1) ++kr;
-            kc = (long long)kr; sweep.insert(kr); lvl = "reach";
-            { long long bd = -1; std::string bn; for (size_t u = 0; u < cand.size(); ++u) { if (H(e, d) < cand[u].P + 1) continue; const long long dd = std::llabs(cand[u].P - reach); if (bd < 0 || dd < bd) { bd = dd; bn = cand[u].name; } } if (!bn.empty()) lvl = bn + "-reach"; }
+            kc = (long long)kr; sweep.insert(kr);
+            lvl = d > 0 ? "HOD" : "LOD";   // (1.3.0, Rassul 11:49 "why does it say ONL when onl is far up") a new high / low of the day past the earlier reach (was "<nearest level>-reach")
         }
         // the SR candle
         long long bestKey[4] = { -1, -1, -1, -1 }; long long sr = -1;
@@ -459,6 +476,7 @@ inline int levelRank(const std::string& t) {
     if (t == "ONH" || t == "ONL") return 0;
     if (t == "AsiaHI" || t == "AsiaLO" || t == "AHI" || t == "ALO" || t == "LonHI" || t == "LonLO") return 1;
     if (t == "PhrH" || t == "PhrL" || t == "PHH" || t == "PHL") return 2;
+    if (t.size() == 3 && t[0] >= '1' && t[0] <= '9' && t[1] == 'H' && (t[2] == 'H' || t[2] == 'L')) return 2;   // (1.3.0) 1HH .. 4HL: the prior hours
     if (t == "PDH" || t == "PDL" || t == "PFH" || t == "PFL") return 3;
     if (t == "PWH" || t == "PWL" || t == "CWH" || t == "CWL") return 4;
     return 5; }
@@ -478,13 +496,22 @@ inline const Call* latestConfirmed(const Journal& J) {
         if (!b || k.srEnd > b->srEnd || (k.srEnd == b->srEnd && k.confEnd > b->confEnd)) b = &k; }
     return b;
 }
-inline std::string boardLine(long long ms, long long lastEnd, const Journal& J) {
-    char b[240]; const Call* k = latestConfirmed(J);
+// (1.3.0, Rassul 11:59 CT "you can use BVMax and VolTH value on that line instead") VolTH of the candle ending at end = its volume / the average
+// volume of the 14 candles before it (= lsVolRead's VolTH; candles with no volume skipped); -1 = unknown
+inline double volThAt(const std::vector<Candle>& C, long long end) {
+    for (size_t i = C.size(); i-- > 0;) { if (C[i].end != end) continue; if (C[i].vol < 0) return -1;
+        double s = 0; int n = 0; for (size_t j = i; j-- > 0 && n < 14;) { if (C[j].vol <= 0) continue; s += (double)C[j].vol; ++n; }
+        return n == 14 && s > 0 ? (double)C[i].vol / (s / 14.0) : -1; }
+    return -1;
+}
+inline std::string boardLine(long long ms, long long lastEnd, const Journal& J, const std::vector<Candle>* C = nullptr) {
+    char b[260]; const Call* k = latestConfirmed(J);
     if (!k) { std::snprintf(b, sizeof b, "%lld|%lld|0||0|-1|-1|0|0|0|-1|0|-1|-1", ms, boardSession(lastEnd)); return b; }
     int n = 0; const std::string nm = boardName(k->lvl, n); const double x = std::max(0.0, std::min(999.0, k->nstR));
     const int g = x >= 4 ? 3 : x >= 2 ? 2 : 1;   // = magWord
-    std::snprintf(b, sizeof b, "%lld|%lld|%d|%s|%lld|%.2f|-1.000|%d|1|0|-1.00|0|%d|%.2f|%d", ms, boardSession(k->srEnd), k->side > 0 ? -1 : 1, nm.c_str(), k->srEnd, x,
-                  std::min(n, 50), g, x, k->tb == 0 ? 2 : 1);
+    const double vt = C ? volThAt(*C, k->srEnd) : -1.0;
+    std::snprintf(b, sizeof b, "%lld|%lld|%d|%s|%lld|%.2f|-1.000|%d|1|0|-1.00|0|%d|%.2f|%d|%d|%.2f", ms, boardSession(k->srEnd), k->side > 0 ? -1 : 1, nm.c_str(), k->srEnd, x,
+                  std::min(n, 50), g, x, k->tb == 0 ? 2 : 1, k->vol >= 0 ? std::max(0, std::min(99, k->vnb)) : -1, vt >= 0 ? std::min(vt, 999.0) : -1.0);   // (1.3.0) 16th field = the SR candle's BVMax, 17th = its VolTH (-1 = unknown) for the SR tile
     return b;
 }
 } // namespace sspk

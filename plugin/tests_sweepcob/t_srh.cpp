@@ -3,6 +3,7 @@
 // the depth cap in ADR, back inside, the nightly file (strict), the shared line round trip, the rows and the box layout.
 #include "../StopRunHL.h"
 #include <cstdio>
+#include <cmath>
 static int passes = 0, fails = 0;
 #define C(x, m) do { if (x) ++passes; else { ++fails; std::printf("FAIL %s (line %d)\n", m, __LINE__); } } while (0)
 static const long long D0 = 20790LL * 86400;   // 2026-12-03 00:00 local
@@ -140,6 +141,11 @@ int main() {
       const auto R = srh::rows({ a, b, c }, 1728033200); std::string o; for (auto& r : R) o += r.mkt + (r.none ? "-" : "+") + " ";
       C(R.size() == 7 && R[0].mkt == "CL" && R[1].mkt == "HG" && R[2].mkt == "GC" && R[3].none && R[3].mkt == "ES" && R[4].mkt == "NQ", ("CL (newest), HG, GC, then ES NQ NG 6E with none: " + o).c_str());
       C(std::string(srh::VERSION) == "1.7.0", "version"); }
+    { srh::Line L; C(srh::decode("GC", "5000|20000|1|1HL|1728032400|2.09|-1.000|1|1|0|-1.00|0|2|2.09|2|99|2.35", 5000, L) && L.bv == 99 && std::fabs(L.vth - 2.35) < 1e-9, "(1.7.0) 17 fields: BVMax + VolTH");
+      std::string l3; for (auto& r : srh::rows({ L }, 0)) if (!r.none) l3 = r.l3; C(l3 == "BVMax 99+ \xB7 VolTH 2.4x" || l3 == "BVMax 99+ \xB7 VolTH 2.3x", ("line 3 = BVMax / VolTH: " + l3).c_str());
+      srh::Line L2; C(srh::decode("GC", "5000|20000|1|1HL|1728032400|2.09|-1.000|1|1|0|-1.00|0|2|2.09|2|35", 5000, L2), "16 fields: BVMax only");
+      std::string m3; for (auto& r : srh::rows({ L2 }, 0)) if (!r.none) m3 = r.l3; C(m3 == "BVMax 35", "line 3 = BVMax 35");
+      srh::Line L3; C(!srh::decode("GC", "5000|20000|1|1HL|1728032400|2.09|-1.000|1|1|0|-1.00|0|2|2.09|2|100|1.0", 5000, L3), "BVMax over 99 refused"); }
     std::printf("%d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

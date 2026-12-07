@@ -115,10 +115,15 @@ static void session(const std::string& mkt, const std::string& fx, double tick) 
         CHECK(dec && k && Lb.src == (k->tb == 0 ? 2 : 1) && Lb.dir == (k->side > 0 ? -1 : 1) && Lb.t == k->srEnd && Lb.mbo >= 1 && std::fabs(Lb.mboX - k->nstR) < 0.01,
               mkt + " BOARD: the SR column reads the latest confirmed stop run (" + bv + ")");
         const std::vector<srh::Row> R = srh::rows({ Lb }, 0); std::string l3; for (const srh::Row& r : R) if (!r.none) l3 = r.l3;
-        CHECK(l3.compare(0, 2, "SR") == 0 && l3.find("x") != std::string::npos && l3.find("HB") == std::string::npos, mkt + " BOARD: tile line 3 '" + l3 + "'");
+        CHECK(k && ((k->vol >= 0 && Lb.bv == std::min(99, k->vnb) && l3.rfind(k->vnb >= 99 ? std::string("BVMax 99+") : "BVMax " + std::to_string(k->vnb), 0) == 0
+                     && (Lb.vth < 0 ? l3.find("VolTH") == std::string::npos : l3.find(" \xB7 VolTH ") != std::string::npos))
+                    || (k->vol < 0 && l3.compare(0, 2, "SR") == 0)), mkt + " BOARD: (1.3.0) tile line 3 = the SR candle's BVMax '" + l3 + "'");
         CHECK(k && sspk::boardSession(k->srEnd) == srh::sessionOf(k->srEnd) && sspk::boardSession(k->srEnd - 3600 * 9) == srh::sessionOf(k->srEnd - 3600 * 9) && sspk::boardSession(17 * 3600) == srh::sessionOf(17 * 3600), mkt + " BOARD: the session number = the column's");
         { sspk::Journal none; const std::string nv = sspk::boardLine(5000, k ? k->srEnd : 0, none); srh::Line Ln; CHECK(srh::decode(mkt, nv, 5000, Ln) && Ln.dir == 0 && [&]{ for (const srh::Row& r : srh::rows({ Ln }, 0)) if (r.l1 == "no SR yet") return true; return false; }(), mkt + " BOARD: no confirmed run yet = 'no SR yet'"); }
-        { const std::string bad = bv + "|9"; srh::Line Lx; CHECK(!srh::decode(mkt, bad, off::steadyMs(), Lx) && !srh::decode(mkt, bv.substr(0, bv.size() - 1) + "3", off::steadyMs(), Lx), mkt + " BOARD: 16 fields / src 3 refused"); }
+        { const std::string bad = bv + "|9"; srh::Line Lx; std::vector<std::string> fs; size_t a0 = 0; for (size_t q = bv.find('|'); ; q = bv.find('|', a0)) { fs.push_back(bv.substr(a0, q == std::string::npos ? std::string::npos : q - a0)); if (q == std::string::npos) break; a0 = q + 1; }
+          std::string s3; for (size_t q = 0; q < fs.size(); ++q) s3 += (q ? "|" : "") + (q == 14 ? std::string("3") : fs[q]);
+          std::string b100; for (size_t q = 0; q < fs.size(); ++q) b100 += (q ? "|" : "") + (q == 15 ? std::string("100") : fs[q]);
+          CHECK(fs.size() == 17 && !srh::decode(mkt, bad, off::steadyMs(), Lx) && !srh::decode(mkt, s3, off::steadyMs(), Lx) && !srh::decode(mkt, b100, off::steadyMs(), Lx), mkt + " BOARD: 17 fields; 18 fields / src 3 / BVMax 100 refused"); }
         int n = 0; CHECK(!Lb.name.empty() && Lb.name == sspk::boardName(k ? k->lvl : std::string(), n), mkt + " BOARD: tile level '" + Lb.name + "' from '" + (k ? k->lvl : std::string()) + "'");
         std::printf("  %s board: %s | %s %s | %s\n", mkt.c_str(), bv.c_str(), Lb.name.c_str(), srh::clock12(Lb.t).c_str(), l3.c_str()); }
     // ---- DRAW ----
@@ -152,7 +157,7 @@ static void session(const std::string& mkt, const std::string& fx, double tick) 
     dispose(p);
 }
 int main() {
-    CHECK(std::string(STOPSPIKE_VERSION) == sspk::VERSION && std::string(STOPSPIKE_VERSION) == "1.2.1", "versions");
+    CHECK(std::string(STOPSPIKE_VERSION) == sspk::VERSION && std::string(STOPSPIKE_VERSION) == "1.3.0", "versions");
     {   // (1.2.0) V and the overnight parts: the journal keeps reading 1.1.0 lines, a 1.2.0 line carries the volume + BVMax; BVMax counts
         sspk::Call k; k.side = -1; k.srEnd = 1000; k.confEnd = 1000; k.tb = 0; k.lvl = "AsiaLO"; k.vol = 602; k.vnb = 99;
         const std::string l12 = sspk::callLine(k); std::string l11 = l12.substr(0, l12.rfind('|')); l11 = l11.substr(0, l11.rfind('|'));
@@ -164,6 +169,8 @@ int main() {
         for (int i = 0; i < 120; ++i) { sspk::Candle c; c.end = 1796601600LL + 180 * (i + 1); c.o = 100; c.c = i == 119 ? 99 : 101; c.h = 102; c.l = 98; c.vol = i == 119 ? 500 : 100 + (i % 7); d.C.push_back(c); }
         CHECK(d.bvmax(119) == 99 && d.bvmax(118) < 99 && d.segOf(1796601600LL + 1 * 3600) == 1 && d.segOf(1796601600LL + 5 * 3600) == 2 && d.segOf(1796601600LL + 10 * 3600) == 3 && d.segOf(1796601600LL + 15 * 3600) == 0 && d.segOf(1796601600LL + 18 * 3600) == 1, "BVMax 99+ / the parts of the session (Asia, London, RTH, after the close)");
         CHECK(sspk::Decider::forming("ONH/LonHI", 2) && !sspk::Decider::forming("AsiaHI", 2) && sspk::Decider::forming("AsiaHI", 1) && !sspk::Decider::forming("PDH/ONH", 1) && !sspk::Decider::forming("ONH", 3), "levels still forming are skipped overnight (ON / London; Asia in Asia), kept in RTH");
+        { int n2 = 0; CHECK(sspk::boardName("4HL / 1HL / PDL", n2) == "4HL" && sspk::boardName("PDL / 2HL", n2) == "2HL" && sspk::boardName("LOD", n2) == "LOD" && sspk::boardName("ONL / 3HL", n2) == "ONL"
+            && sspk::levelRank("1HH") == 2 && sspk::levelRank("4HL") == 2 && sspk::levelRank("LOD") == 5, "(1.3.0) the prior-hour levels rank with the prior hour; LOD / HOD named as such"); }
         int n = 0; CHECK(sspk::boardName("ONL/PHL/LonLO", n) == "ONL" && sspk::boardName("PDH-reach / ONH", n) == "ONH" && sspk::boardName("PFL/PDL/PWL / PhrL", n) == "PhrL" && sspk::boardName("S1 / PWH", n) == "PWH" && sspk::boardName("LonHI / R1", n) == "LonHI" && sspk::boardName("R2", n) == "R2", "(1.2.1) tile level = ONE level: ON > Asia / London > prior hour > daily > weekly > the rest"); }
     session("HG", "../tests_sr2/fx/HG_20261007.bin", 0.0005);
     session("GC", "../tests_sr2/fx/GC_20261026.bin", 0.1);
