@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.66.0";   // 1.66.0 (2026-12-07 16:34-16:35 CT, Rassul "get rid of Pb", "the rev should appear after any type of test .. it requires test and then a candle with a blue dot"): PB_ON false - no Pb badge and no Pb ratio line in the pane; the Rev follows a Tst / Tbo / Toi (a Pb no more) and is the first blue-dot candle after the test (16:36 "its just a bluedot candle after a tst"; the Rev rule = ThrustDot.h's blue dot)
+static const char* const VERSION = "1.67.0";   // 1.67.0 (2026-12-07 16:27-16:40 CT, Rassul "go"): THE TPOC - a 50%+ pullback whose pivot is within 0.1 ATR of the Rly / Cob's Wave POC (P), no break-candle rule; order Tst / Tbo / Tpoc / Toi; a Rev follows it like the other tests; the host fills Engine::poc (P per Rly / Cob) from IRT's volume at price
+// was VERSION = "1.66.0";   // 1.66.0 (2026-12-07 16:34-16:35 CT, Rassul "get rid of Pb", "the rev should appear after any type of test .. it requires test and then a candle with a blue dot"): PB_ON false - no Pb badge and no Pb ratio line in the pane; the Rev follows a Tst / Tbo / Toi (a Pb no more) and is the first blue-dot candle after the test (16:36 "its just a bluedot candle after a tst"; the Rev rule = ThrustDot.h's blue dot)
 // was VERSION = "1.65.0";   // 1.65.0 (2026-12-07 13:34-13:53 CT, Rassul "build"; mockup wave-boxes.html): THE WAVE BOXES - the latest Rly / Cob's volume at price in 12 equal boxes over the wave from its origin candle; 1.5x+ the average box filled green / red with "1.7x 562", a 1.9x+ jump from the origin-side box filled cyan with "2.3x 326"; replaces the Wave POC's grey profile rows, spine and 50% tick (P line kept)
 // was VERSION = "1.64.1";   // 1.64.1 (2026-12-07 13:05 CT, Rassul "sometimes the bar at the high doesn't close above the vwap but the bar 1 or 2 to the left or the right does so that qualifies the rly"): a close beyond the Session VWAP in the 2 candles after the Rly pivot also qualifies it; StopRunHL 1.7.1 (SR tile line 3 "Light 0.8x \xB7 BVM 35")
 // was VERSION = "1.64.0";   // 1.64.0 (2026-12-07 10:44 CT, Rassul "the cob always has more distance and volume than the prior wave of the same type"): a Cob must beat the previous wave of its own direction on distance AND volume (beatsPrior)
@@ -142,6 +143,7 @@ struct Wave {
     bool cob = false, lvp = false, fail = false; int pbOf = -1;   // pbOf = the Cob wave this one is a pullback of
     bool live = false;                         // (1.3.0) provisional: only in a liveView() copy, repaints
     bool pb = false;                           // (1.5.0) Pb: a small, light pullback of a Rly - see pbOfRly()
+    bool tpoc = false;  // (1.67.0) Tpoc: a 50%+ pullback that tests the Rly / Cob's Wave POC (P) within TPOC_ATR - see markTpoc()
     bool toi = false;   // (1.48.0) Toi: a deep pullback that tests the Rly / Cob origin bar (or the bar after it)
     bool bkt = false;   // (1.34.0) a pullback wave whose pivot trades back below the breakout candle's high (bear: above its low) - sets up an R like a Pb / Tst
     bool rly = false;                          // (1.4.0) Rly: a clean higher high (lower low) rally wave with the 60-min direction - see rlyOf()
@@ -168,8 +170,9 @@ struct Engine {
     // close, as lsSessionVWAP draws it: RTH bars = the RTH VWAP from the open, overnight bars = the O/N VWAP from 17:00, after the close = the
     // RTH VWAP frozen; typical price (h + l + c) / 3 x volume (svl::Acc). 0 = none yet
     std::vector<double> VW; svl::Acc accR, accO; long vwSess = -1; double rthLast = 0;
+    std::map<long long, double> poc;   // (1.67.0) the Wave POC (P) of each Rly / Cob, by its origin candle's time (the host fills it from IRT's volume at price); 0 = none
 
-    void reset() { VW.clear(); accR.reset(); accO.reset(); vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = 0; }
+    void reset() { VW.clear(); accR.reset(); accO.reset(); vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); poc.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = 0; }
     bool setMarket(const std::string& root, double tk, int spb) {
         reset(); mkt = cobs::mktKey(root); tick = tk > 0 ? tk : 0.25; perSec = spb > 0 ? spb : 180;
         return svl::rthOf(mkt.c_str(), openMin, closeMin);
@@ -553,6 +556,32 @@ inline void markBkt(Engine& T) {
             const double bl = up ? T.B[(size_t)bp.bar].l : T.B[(size_t)bp.bar].h;   // (1.64.0, Rassul 11:16-11:21 CT "the 2nd and 3rd go below the breakout so they cant be a tbo") the pivot stays inside the breakout candle: at / above its low (bear: at / below its high); deeper = the Toi look
             if ((up ? pv.l <= bh && pv.l >= bl - 1e-12 : pv.h >= bh && pv.h <= bl + 1e-12) && pullOk(T, p, r)) { p.bkt = true; if (p.ret < 0) p.ret = pullRet(T, p, r); } } }   // (1.43.0) + retrace 0.38   // (1.35.0) + under 70% of the Rly, less volume
 }
+// (1.67.0, Rassul 2026-12-07 16:27-16:40 CT "another type of pullback called the Tpoc ... price has to test it by an allowance of .1 atr", "the
+// pullback has to be at least 50% and test the poc + .1atr . it does not have to test the break out bar", "go"): THE TPOC - a pullback of a Rly / Cob
+// whose pivot is within TPOC_ATR x ATR(14) of the wave's Wave POC (P, Engine::poc) either side and that retraces at least TPOC_RET of it; under 70%
+// of the Rly's distance with less volume (pullOk), its pivot not past the origin; no break-candle rule. A Tst / Tbo comes first; Toi after it.
+// The look ends at an opposite Rly / Cob, a newer same-side Rly / Cob, or a candle closing beyond the origin (as Toi).
+static const double TPOC_ATR = 0.10, TPOC_RET = 0.50;
+inline void markTpoc(Engine& T) {
+    const int n = (int)T.B.size(); for (Wave& w : T.W) w.tpoc = false;
+    if (T.poc.empty()) return;
+    for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;
+        if (r.s < 0 || r.e < 0 || r.s >= n || r.e >= n) continue;
+        const auto it = T.poc.find(T.B[(size_t)r.s].t); if (it == T.poc.end() || !(it->second > 0)) continue;
+        const double P = it->second; const bool up = r.dir > 0; const double org = up ? T.B[(size_t)r.s].l : T.B[(size_t)r.s].h; int cnt = 0;
+        for (size_t j = k + 1; j < T.W.size() && cnt < PULL_MAX; ++j) { Wave& p = T.W[j]; if ((p.rly || p.cob) && p.dir != r.dir) break;
+            if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }
+            ++cnt; if (p.e < 0 || p.e >= n) break;
+            bool closed = false; for (int q = r.e; q <= p.e && q < n; ++q) if (up ? T.B[(size_t)q].c < org : T.B[(size_t)q].c > org) closed = true;
+            if (closed) break;
+            if (p.pb || p.tst || p.bkt) continue;
+            const Bar& pv = T.B[(size_t)p.e]; const double x = up ? pv.l : pv.h;
+            if (up ? x < org : x > org) continue;   // not past the origin
+            const double tol = TPOC_ATR * atrAt(T, p.e); if (!(tol > 0) || std::fabs(x - P) > tol + 1e-12) continue;
+            const double rt = pullRet(T, p, r); if (rt < TPOC_RET - 1e-9) continue;
+            if (!pullOk(T, p, r)) continue;
+            p.tpoc = true; if (p.ret < 0) p.ret = rt; } }
+}
 // (1.48.0) Toi: see VERSION. The look ends at an opposite Rly / Cob, a newer same-side Rly / Cob, or a candle closing beyond the origin.
 inline void markToi(Engine& T) {
     const int n = (int)T.B.size(); for (Wave& w : T.W) w.toi = false;
@@ -566,7 +595,7 @@ inline void markToi(Engine& T) {
             bool closed = false; for (int q = r.e; q <= p.e && q < n; ++q) if (up ? T.B[(size_t)q].c < org : T.B[(size_t)q].c > org) closed = true;
             if (closed) break;
             const Bar& pv = T.B[(size_t)p.e];
-            if (p.pb || p.tst || p.bkt) continue;
+            if (p.pb || p.tst || p.bkt || p.tpoc) continue;   // (1.67.0) + a Tpoc comes first
             if (!(up ? pv.l <= zone : pv.h >= zone)) continue;
             if (up ? pv.l < org : pv.h > org) continue;   // (1.59.0) its distance under the Rly's: the pivot does not trade past the origin
             if (!inBreak(T, p, r, brkT)) continue;   // (1.59.0) the break rule
@@ -582,16 +611,16 @@ inline void markDeeper(Engine& T) {
     for (size_t k = 0; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue; const bool up = r.dir > 0; bool have = false; double deep = 0;
         for (size_t j = k + 1; j < T.W.size(); ++j) { Wave& p = T.W[j]; if ((p.rly || p.cob) && p.dir != r.dir) break;
             if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }
-            if (!(p.pb || p.tst || p.bkt || p.toi) || p.e < 0 || p.e >= n) continue;
+            if (!(p.pb || p.tst || p.bkt || p.tpoc || p.toi) || p.e < 0 || p.e >= n) continue;
             const double x = up ? T.B[(size_t)p.e].l : T.B[(size_t)p.e].h;
-            if (have && !(up ? x < deep - 1e-12 : x > deep + 1e-12)) { p.pb = p.tst = p.bkt = p.toi = false; p.ret = -1; continue; }
+            if (have && !(up ? x < deep - 1e-12 : x > deep + 1e-12)) { p.pb = p.tst = p.bkt = p.tpoc = p.toi = false; p.ret = -1; continue; }
             have = true; deep = x; } }
 }
 inline void markRev(Engine& T) {
     const int n = (int)T.B.size();
     std::set<int> usedR;   // (1.26.0, Rassul 00:01 CT "2 R badges make no sense") one R per candle, and a Pb's R search ends at the next Pb / Lvp pivot (that one owns the R)
-    for (size_t wi = 0; wi < T.W.size(); ++wi) { Wave& p = T.W[wi]; p.rev = -1; if (!(p.pb || p.lvp || p.tst || p.bkt || p.toi) || p.e < 0 || p.e >= n) continue; const int d = -p.dir, pv = p.e;   // (1.34.0) + a breakout-candle test   // (1.27.0) + after a Tst
-        int nextPv = n; for (size_t wj = wi + 1; wj < T.W.size(); ++wj) { const Wave& q = T.W[wj]; if ((q.pb || q.lvp || q.tst || q.bkt || q.toi) && q.dir == p.dir && q.e > pv) { nextPv = q.e; break; } }
+    for (size_t wi = 0; wi < T.W.size(); ++wi) { Wave& p = T.W[wi]; p.rev = -1; if (!(p.pb || p.lvp || p.tst || p.bkt || p.tpoc || p.toi) || p.e < 0 || p.e >= n) continue; const int d = -p.dir, pv = p.e;   // (1.34.0) + a breakout-candle test   // (1.27.0) + after a Tst
+        int nextPv = n; for (size_t wj = wi + 1; wj < T.W.size(); ++wj) { const Wave& q = T.W[wj]; if ((q.pb || q.lvp || q.tst || q.bkt || q.tpoc || q.toi) && q.dir == p.dir && q.e > pv) { nextPv = q.e; break; } }
         for (int k = pv; k < n && k <= pv + REV_LOOK && k < nextPv; ++k) {
             if (k > pv && (d > 0 ? T.B[(size_t)k].l < T.B[(size_t)pv].l : T.B[(size_t)k].h > T.B[(size_t)pv].h)) break;
             if (oppRlyBy(T, d, pv, k)) break;   // (1.24.0) an opposite Rly started by this candle: no Rev against it
@@ -614,7 +643,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
             if (sz > 0) { Wave b; b.s = x; b.e = e2; b.conf = n - 1; b.dir = -d; T.done(b); } }
     }
     for (size_t k = nW; k < T.W.size(); ++k) T.W[k].live = true;
-    if (RLY_ON) { for (Wave& w0 : T.W) w0.ret = -1; const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd) && vwapClose(T, T.W[k]); markPb(T); markTst(T); markBkt(T); markToi(T); markDeeper(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
+    if (RLY_ON) { for (Wave& w0 : T.W) w0.ret = -1; const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd) && vwapClose(T, T.W[k]); markPb(T); markTst(T); markBkt(T); markTpoc(T); markToi(T); markDeeper(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
     T.d = 0;   // every wave is in W now: no separate live leg / block
     return T;
 }
@@ -859,11 +888,12 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         if (w.lvp) bs.push_back(Bd{ "Lvp", w.dir > 0 ? C_DN : C_UP, "" });   // (1.3.0) the Cob's colour
         // (1.63.0, Rassul 2026-12-07 09:55 CT "update the Tst 2nd line to have the amount of retracement instead", "all the pullback types that test")
         // Pb / Tst / Tbo / Toi: the 2nd line = how much of the Rly / Cob the pullback retraced ("55%"); the order-flow letters stay in the read box
-        const std::string pof2 = (w.pb || w.tst || w.bkt || w.toi) ? retText(w.ret) : std::string();   // was pullOf(E, v, kw) (1.47.0)
+        const std::string pof2 = (w.pb || w.tst || w.bkt || w.tpoc || w.toi) ? retText(w.ret) : std::string();   // was pullOf(E, v, kw) (1.47.0)
         if (w.pb && !w.lvp) bs.push_back(Bd{ "Pb", w.dir > 0 ? C_DN : C_UP, pof2, true });
         if (w.tst) bs.push_back(Bd{ "Tst", w.dir > 0 ? C_DN : C_UP, pof2, true });
         if (w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tbo", w.dir > 0 ? C_DN : C_UP, pof2, true });
-        if (w.toi && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Toi", w.dir > 0 ? C_DN : C_UP, pof2, true });   // (1.48.0)   // (1.43.0) test of the break bar, when no Pb / Tst   // (1.27.0) the test of the break line, the Pb's colour   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
+        if (w.tpoc && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tpoc", w.dir > 0 ? C_DN : C_UP, pof2, true });   // (1.67.0)
+        if (w.toi && !w.tpoc && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Toi", w.dir > 0 ? C_DN : C_UP, pof2, true });   // (1.48.0)   // (1.43.0) test of the break bar, when no Pb / Tst   // (1.27.0) the test of the break line, the Pb's colour   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
         if (w.rly) bs.push_back(Bd{ "Rly", C_RLY, rlyBroke(E, kw), true });   // (1.64.0) the level it broke (was originOf, the origin's order-flow letters)                     // (1.5.0) a badge, as the others
         for (const Bd& d : bs) { const std::string& b2 = d.s; const int bw2 = std::max(v.textW(b2), d.l2.empty() ? 0 : v.textW(d.l2)) + BADGE_PAD;
             const int hh = d.l2.empty() ? v.textH : 2 * v.textH - ROW2_CUT;

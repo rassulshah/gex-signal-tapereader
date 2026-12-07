@@ -5,6 +5,7 @@
 #include <fstream>
 static int pass = 0, fail = 0;
 static void C(bool ok, const char* m) { if (ok) ++pass; else { ++fail; std::printf("FAIL %s\n", m); } }
+static int tpocTests();
 int main() {
     swc::WavePoc P; P.dir = 1; P.org = 3774.4; P.ext = 3793.0; P.s = 10; P.e = 26;
     { std::ifstream in("gc_1207_rly_rows.txt"); double px, v; while (in >> px >> v) P.rows.push_back(std::make_pair(px, v)); }
@@ -38,5 +39,30 @@ int main() {
     int t2 = 0; for (const auto& p : swc::wavePocLayout(P, s2, 0.1)) if (p.k == 1 && p.ctr) ++t2; C(t2 == 0, "boxes too short for text -> boxes only");
     // degenerate inputs
     swc::WavePoc E; C(swc::waveBoxes(E).empty(), "no rows -> no boxes"); swc::WavePoc F = P; F.ext = F.org; C(swc::waveBoxes(F).empty(), "flat wave -> no boxes");
+    tpocTests();
     std::printf("t_wb: %d passed, %d failed\n", pass, fail); return fail ? 1 : 0;
+}
+// ---- (1.67.0) THE TPOC on CL 2026-12-03: the bearish Rly 6:33 -> 7:33 AM (85.82 -> 84.67), P 85.32; the 7:57 AM pullback topped at 85.31
+// (56%, within 0.1 ATR = 0.016 of P) - a Tpoc although it never reached the B candle (85.36); no P = no Tpoc; P 5 cents away = no Tpoc
+static int tpocTests() {
+    int f0 = fail; swc::Engine E; E.setMarket("CL", 0.01, 180); { std::ifstream in("cl_1203_bars.txt"); swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) E.addBar(b); }
+    auto find = [](const swc::Engine& V, int hh, int mm, bool rly) { for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& w = V.W[k]; const int i = rly ? w.s : w.e; if (i < 0) continue;
+        const long long t = V.B[(size_t)i].t; if (t % 86400 == hh * 3600 + mm * 60 && t / 86400 == 20790 && (!rly || w.rly)) return (int)k; } return -1; };
+    swc::Engine V0 = swc::liveView(E, nullptr); const int r0 = find(V0, 6, 33, true), p0 = find(V0, 7, 57, false);
+    C(r0 >= 0 && p0 > r0, "CL 12-03: the 6:33 Rly and the 7:57 pullback found");
+    if (r0 < 0 || p0 < 0) return fail - f0;
+    C(!V0.W[(size_t)p0].tpoc && !V0.W[(size_t)p0].tst && !V0.W[(size_t)p0].bkt && !V0.W[(size_t)p0].toi, "no P: the 7:57 pullback has no badge (as on his chart)");
+    E.poc[V0.B[(size_t)V0.W[(size_t)r0].s].t] = 85.32;
+    const swc::Engine V1 = swc::liveView(E, nullptr); const swc::Wave& p1 = V1.W[(size_t)p0];
+    C(p1.tpoc && std::fabs(p1.ret - 0.5565) < 0.01, ("P 85.32: Tpoc 56% (ret " + std::to_string(p1.ret) + ")").c_str());
+    E.poc[V0.B[(size_t)V0.W[(size_t)r0].s].t] = 85.36;
+    const swc::Engine V2 = swc::liveView(E, nullptr); C(!V2.W[(size_t)p0].tpoc, "P 5 cents away (0.3 ATR): no Tpoc");
+    // the badge is drawn: "Tpoc" over the 7:57 high
+    E.poc[V0.B[(size_t)V0.W[(size_t)r0].s].t] = 85.32; const swc::Engine V3 = swc::liveView(E, nullptr);
+    swc::View z; z.l = 0; z.t = 0; z.r = 30000; z.b = 3000; z.bw = 6; z.last = (int)V3.B.size() - 1; z.first = z.last - 200; z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14;
+    const int f = z.first; z.X = [f](int k) { return 10.0 + (k - f) * 9.0; }; z.Y = [](double px) { return 100.0 + (86.5 - px) * 1500.0; };
+    bool badge = false; for (const swc::Prim& p : swc::zigLayout(E, z, nullptr, &V3)) if (p.k == 1 && p.s == "Tpoc" && std::abs(p.x0 + (p.x1 - p.x0) / 2 - (int)std::lround(z.X(V3.W[(size_t)p0].e))) <= 2) badge = true;   // the badge text sits centred on the pivot candle
+    C(badge, "the Tpoc badge is drawn on the 7:57 pivot");
+    C(V3.W[(size_t)p0].rev >= 0, "a Rev (blue-dot candle) follows the Tpoc");
+    return fail - f0;
 }
