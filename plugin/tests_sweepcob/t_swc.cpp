@@ -166,10 +166,10 @@ int main() {
       const swc::Engine V = swc::liveView(E, nullptr); long pbs = 0; bool ok = true;
       for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& p = V.W[k]; if (!p.pb) continue; ++pbs; bool found = false;
           for (size_t j = k; j-- > 0 && !found;) { const swc::Wave& r = V.W[j]; if ((!r.rly && !r.cob) || r.dir == p.dir) continue;
-              int n = 0; for (size_t q = j + 1; q <= k; ++q) if (V.W[q].dir != r.dir) ++n; if (n > swc::PB_MAX) break;   // (1.14.0) the first PB_MAX (4)
+              int n = 0; for (size_t q = j + 1; q <= k; ++q) if (V.W[q].dir != r.dir) ++n; if (n > swc::PULL_MAX) break;   // (1.59.0) no first-4 limit (was PB_MAX 4)
               const double rx = r.dir > 0 ? V.B[(size_t)r.e].h : V.B[(size_t)r.e].l, px2 = p.dir < 0 ? V.B[(size_t)p.e].l : V.B[(size_t)p.e].h;
               const double ret = (r.dir > 0 ? rx - px2 : px2 - rx) / r.size;
-              if (ret >= 0.38 - 1e-9 && p.size <= 0.70 * r.size + 1e-9 && swc::waveVol(V, p) < swc::waveVol(V, r) /* 1.43.0 one pullback rule */ && std::atof(swc::ratioText(p.dr, false, 1).c_str()) <= swc::PBR_DR + 1e-9) found = true; }
+              if (ret >= 0.38 - 1e-9 && p.size <= 0.70 * r.size + 1e-9 && swc::waveVol(V, p) < swc::waveVol(V, r) /* 1.43.0 one pullback rule */ && std::atof(swc::ratioText(p.dr, false, 1).c_str()) <= swc::PBR_DR + 1e-9 && swc::inBreak(V, p, r, swc::breakBarOf(V, j)) /* 1.59.0 */) found = true; }
           if (!found) ok = false; }
       swc::View z; z.l = 0; z.t = 0; z.r = 30000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1; z.first = z.last - 400;
       z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; const int f = z.first; z.X = [f](int k) { return 10.0 + (k - f) * 9.0; };
@@ -181,6 +181,19 @@ int main() {
       bool clear = true; for (const swc::Prim& p : swc::zigLayout(E, z2, nullptr, &V)) if (p.k != 2 && (p.bar >= 0 || (p.k == 1 && p.s != "B" && p.s != "F"))) for (const swc::Prim& q : z2.keep) if (swc::hits(p, q)) clear = false;   // (1.33.0) the F too: drawn inside its candle like the old white B, it cannot move (the break candle moved next to it); (1.7.0) the B (inside its candle) and the test dots are not labels
       std::printf("Pb: %ld marks; last 400 bars: %zu prims, %ld badges, all clear of other labels: %s\n", pbs, Z0.size(), boxes, clear ? "yes" : "NO");
       C(ok && pbs > 10 && clear, "Pb rules hold on every mark; labels and badges keep clear of the other indicators' labels"); }
+    { // (1.59.0) the break rule: every Pb / Tst / Tbo / Toi of a Rly / Cob with a B candle reaches it (bull: pivot low <= the B high; bear mirror),
+      // a Toi never trades past its Rly's origin, and some pullbacks past the 4th are marked (no first-4 limit)
+      const swc::Engine V = swc::liveView(E, nullptr); long n = 0, bad = 0, late = 0, toiPast = 0;
+      for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& p = V.W[k]; if (!(p.pb || p.tst || p.bkt || p.toi)) continue;
+          for (size_t j = k; j-- > 0;) { const swc::Wave& r = V.W[j]; if (!r.rly && !r.cob) continue; if (r.dir == p.dir) continue;
+              ++n; int cnt = 0; for (size_t q = j + 1; q <= k; ++q) if (V.W[q].dir != r.dir) ++cnt; if (cnt > swc::PB_MAX) ++late;
+              if (!swc::inBreak(V, p, r, swc::breakBarOf(V, j))) {
+                  bool other = false; for (size_t j2 = j + 1; j2 < k; ++j2) if ((V.W[j2].rly || V.W[j2].cob) && V.W[j2].dir == r.dir) other = true;   // owned by a newer Rly: judged there
+                  if (!other) ++bad; }
+              if (p.toi && r.s >= 0 && (r.dir > 0 ? V.B[(size_t)p.e].l < V.B[(size_t)r.s].l : V.B[(size_t)p.e].h > V.B[(size_t)r.s].h)) ++toiPast;
+              break; } }
+      std::printf("break rule: %ld pullbacks, %ld not reaching the B, %ld past the 4th, %ld Toi past the origin\n", n, bad, late, toiPast);
+      C(n > 10 && bad == 0 && toiPast == 0, "(1.59.0) every pullback type reaches its Rly's B candle; no Toi trades past the origin; no first-4 limit"); }
     { // (1.43.0) every Pb / Tst / Tbo (bkt) pullback: retrace >= 0.38, distance <= 0.70, less volume than its Rly / Cob; a Tbo badge per bkt that is not a Pb / Tst
       const swc::Engine V = swc::liveView(E, nullptr); long nT = 0, nB = 0, bad = 0;
       for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& p = V.W[k]; if (!(p.pb || p.tst || p.bkt)) continue; if (p.tst) ++nT; if (p.bkt && !p.pb && !p.tst) ++nB;

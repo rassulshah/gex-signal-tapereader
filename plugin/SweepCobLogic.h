@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.58.0";   // (1.58.0, Rassul 2026-12-06 19:58 CT "get rid of the first line (rotation)") CobBoxLogic 1.7.0: the RS box has no HTFR row
+static const char* const VERSION = "1.59.0";   // 1.59.0 (2026-12-06 23:10-23:26 CT, Rassul "for toi, do you check to see if the distance and vol is less than the rly", "if the rally has a break then every type of pullback must be at or below the high of the break", his 6E 12-04 case "i think only this pullback wave qualifies if the 4 rules wasnt there", "go"): (1) BREAK RULE - when the Rly / Cob has a break candle (the B, breakPick) every pullback type (Pb / Tst / Tbo / Toi) needs its pivot at or below the break candle's high (bear: at or above its low) - inBreak(); (2) no first-4 limit for Pb / Tst / Tbo / Toi (PULL_MAX) - the look still ends at an opposite Rly / Cob, a newer same-side Rly / Cob, or the origin (Tst keeps up to 3); (3) Toi: its pivot may not trade past the Rly's origin (its distance under the Rly's)
+// was VERSION = "1.58.0";   // (1.58.0, Rassul 2026-12-06 19:58 CT "get rid of the first line (rotation)") CobBoxLogic 1.7.0: the RS box has no HTFR row
 // was VERSION = "1.57.0";   // (1.57.0, Rassul 2026-12-06 19:42 CT, "remove it") lsSweepCobZig no longer draws its own SR badge on the price candles (the older StopRunHL rule); the Stop Spike overlay (lsStopSpikeMarks) is the SR mark. The SR column is unchanged.
 // was VERSION = "1.56.0";   // (1.56.0, Rassul 2026-12-06 evening "fix": the SR column shows the Stop Spike stop runs) each market's tile reads lsStopSpike's LRA_SSP_<MKT> first (its confirmed SR / SRc, "SRc \xB7 Big 9.6x"); LRA_SRH_ (StopRunHL) only where no Stop Spike pane publishes. StopRunHL 1.5.0.
 // was VERSION = "1.55.0";   // (1.55.0, Rassul 2026-12-06 09:40 "go" on the Stop Run Study, 09:44 / 09:45 "the SR Lon lo was already swept", "how can you have stops below a level that is already ran ?") StopRunHL 1.4.0: a level is run once a session; with the order feed a stop run needs stops through its level
@@ -112,7 +113,8 @@ static const bool LVP_ON = false;
 // was VERSION = "1.1.1";   // 1.1.1 (2026-11-29, Rassul 20:29 CT on the 6E 8:03 PM low "what about moderate local at 7:51" / "i'll go with your recomendation"): scan only - every wave also says whether its origin swept a LOCAL swing (an earlier same-side ZigZag pivot, unbroken, at most 30 bars before the origin, the pivot bar closed back through it) so the nightly can score Cobs from local sweeps before any is drawn; nothing changes on the chart   // 1.1.0 (2026-11-29, Rassul 18:48-18:50 CT "do you review the stop run and other indicator every night for refinement" / "i'll go with your recommendation"): the two thresholds are engine values (cobDr, lvpDr; his 1.8 / 0.7 are the defaults) so the nightly lra.sweepcob_score can deploy a per-market value that its judge passed (LRA-SweepCobTune-<MKT>.csv, tune() below: strict, inside fixed bands, all or nothing); scan = true (the nightly's scanner only) also records every wave's swept levels and its at-extreme flag; no rule change   // 1.0.5 (Rassul 17:47 CT screenshot "the sweep cob needs to be updated live"): the wave in progress is drawn too - its block from the last pivot to the newest bar with its ratio so far (it grows with the forming bar; no Cob / Lvp tag until the wave completes), and the ZigZag's dashed live leg carries the same ratio. 1.0.4 (Rassul 17:15 CT "why dont other bars have the ratio ?"): every wave's block carries its ratio (the Cob / Lvp / Fail / 1.8+ ones are placed first; one that would sit on another label is still left out). 1.0.3 (Rassul 16:34 CT "the origin of the cob low, its low should be below the high of the lod bar"): a bullish Cob's origin low must be below the HIGH of the bar that holds the session's low so far (session = from 5:00 PM CT, as of the wave's confirming bar); a bearish Cob's origin high above the LOW of the session-high bar. 1.0.2 (16:32-16:33 CT "why do you have +2 or + 3 or +4 ?", his pick "1"): the tag names the first swept level only ("Cob S1"); the full list stays in the status file. 1.0.1 (Rassul 2026-11-29 16:31 CT "remove x"): the pane's ratios read 2.4, not 2.4x (as on his ZigZag)
 static const double COB_DR = 1.8, LVP_DR = 0.7;   // his numbers = the defaults
 static const double COB_DR_MIN = 1.5, COB_DR_MAX = 2.5, LVP_DR_MIN = 0.5, LVP_DR_MAX = 0.9;   // (1.1.0) the bands a tuned value must be inside
-static const int REV_BARS = 3, AVG_N = 20, AVG_MIN = 5, PB_MAX = 4;   // (1.14.0, Rassul 2026-12-02 14:08 CT "update to 4 pullbacks instead of 3") Pb and Lvp: one of the first 4 pullbacks (was 3)
+static const int REV_BARS = 3, AVG_N = 20, AVG_MIN = 5, PB_MAX = 4;
+static const int PULL_MAX = 1000000;   // (1.59.0) Pb / Tst / Tbo / Toi: no first-4 limit (PB_MAX stays for the Cob look and the Lvp)   // (1.14.0, Rassul 2026-12-02 14:08 CT "update to 4 pullbacks instead of 3") Pb and Lvp: one of the first 4 pullbacks (was 3)
 static const double OUT_HI = 2.5, OUT_LO = 0.2;   // (1.8.0) outliers out of the 20-wave average (the same rule as Wave Volume)
 static const bool DROP_OUT = false;   // (1.11.0, Rassul 2026-12-02 12:48 CT "then maybe we should keep the outliers", "currently the distance ratio keeps them") the plain mean of the 20 waves again, as his Distance_Ratio
 static const int LOCAL_BARS = 30;   // (1.1.1) a local swing at most this many bars before the origin (= PressRead.h localRun)
@@ -347,17 +349,23 @@ inline double pullRet(const Engine& T, const Wave& p, const Wave& r) { if (!(r.s
     return (r.dir > 0 ? rx - px : px - rx) / r.size; }
 // (1.43.0, Rassul 06:23 CT) EVERY pullback (Pb, Tst, Tbo): retrace >= 0.38, distance <= 0.70, less volume than the Rly / Cob
 inline bool pullOk(const Engine& T, const Wave& p, const Wave& r) { return pullRet(T, p, r) >= PBR_RET - 1e-9 && smallPull(T, p, r); }
+inline int breakBarOf(const Engine& T, size_t k);   // (1.59.0) the B candle of Rly / Cob k (breakPick), -1 = none - defined after breakPick
+// (1.59.0) the break rule: a pullback of Rly / Cob k reaches its break candle - bullish: the pullback pivot's low at or below the break candle's
+// high (bear: its high at or above the break candle's low); a Rly / Cob with no break candle passes. brk = the break candle (-1 = none)
+inline bool inBreak(const Engine& T, const Wave& p, const Wave& r, int brk) {
+    const int n = (int)T.B.size(); if (brk < 0 || brk >= n) return true; if (p.e < 0 || p.e >= n) return false;
+    return r.dir > 0 ? T.B[(size_t)p.e].l <= T.B[(size_t)brk].h + 1e-12 : T.B[(size_t)p.e].h >= T.B[(size_t)brk].l - 1e-12; }
 inline void markPb(Engine& T) {
     for (size_t k = 0; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;   // (1.7.0, 08:30 CT "apply pb for cob also but show lvp first") a Cob's pullbacks too
-        int n = 0;
+        int n = 0; const int brk = breakBarOf(T, k);   // (1.59.0)
         // the retracement of the Rly: from the Rly's extreme to the pullback's extreme (a Fibonacci retracement), not the pullback's own leg
-        for (size_t j = k + 1; j < T.W.size() && n < PB_MAX; ++j) { Wave& p = T.W[j]; if (T.W[j].rly && T.W[j].dir != r.dir) break;   // (1.24.0, Rassul 23:28 CT "once you see a Rly that is bullish, dont look for bearish pb and rev ... and vice versa") an opposite Rly ends this one's Pb look
+        for (size_t j = k + 1; j < T.W.size() && n < PULL_MAX; ++j) { Wave& p = T.W[j]; if (T.W[j].rly && T.W[j].dir != r.dir) break;   // (1.24.0, Rassul 23:28 CT "once you see a Rly that is bullish, dont look for bearish pb and rev ... and vice versa") an opposite Rly ends this one's Pb look
             if (p.dir == r.dir) continue;
             ++n;
             const double px = p.dir < 0 ? T.B[(size_t)p.e].l : T.B[(size_t)p.e].h;
             if (r.dir > 0 ? px < r.origin : px > r.origin) break;
             if (p.dr > 0 && std::atof(ratioText(p.dr, false, 1).c_str()) <= PBR_DR + 1e-9 &&   // the ratio as the ZigZag prints it (-0.6 counts)
-                pullOk(T, p, r)) p.pb = true; } }   // (1.43.0) the one pullback rule (was: size < 0.70, retrace 0.38, no volume test)   // (1.16.0) distance only
+                pullOk(T, p, r) && inBreak(T, p, r, brk)) p.pb = true; } }   // (1.43.0) the one pullback rule (was: size < 0.70, retrace 0.38, no volume test)   // (1.16.0) distance only
 }
 
 static const int PIV_BACK = 3;   // (1.26.0) a B / broken pivot counts only for the last PIV_BACK (3) same-side pivots before the Rly (moved up in 1.33.0)
@@ -393,6 +401,7 @@ inline BreakPick breakPick(const Engine& T, size_t k) {
     for (size_t m = 0; m < lv.size(); ++m) for (int i = std::max(r.s + 1, 1); i <= r.e && i < n; ++i)   // nearest pivot first (11:03 6E: its B + Tst stay); a pivot with no break candle passes to the next one up (GC: 3753.0 -> 3760.0)
         if (isBreakBar(T, i, lv[m].first, r.dir > 0, r.s)) { o.bar = i; o.lvl = lv[m].first; o.piv = lv[m].second; return o; }
     return o; }
+inline int breakBarOf(const Engine& T, size_t k) { return breakPick(T, k).bar; }
 // (1.27.0) the break of a Rly / Cob wave k - the level of the break line and its break candle (-1 = it broke nothing). (1.33.0) breakPick; a
 // wave with no break candle keeps the 1.27.0 line (the pivot 2 waves back, from the first candle that traded through it) so its Tst can still run
 inline int breakOf(const Engine& T, size_t k, double& lvl) {
@@ -423,8 +432,8 @@ inline void markTst(Engine& T) {
     for (Wave& w : T.W) w.tst = false;
     for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;
         double lvl = 0; const int bk = breakOf(T, k, lvl); if (bk < 0) continue;
-        const bool up = r.dir > 0; int cnt = 0, nTst = 0;
-        for (size_t j = k + 1; j < T.W.size() && cnt < PB_MAX && nTst < TST_MAX; ++j) { Wave& p = T.W[j]; if (p.rly && p.dir != r.dir) break;
+        const bool up = r.dir > 0; int cnt = 0, nTst = 0; const int brk = breakBarOf(T, k);   // (1.59.0)
+        for (size_t j = k + 1; j < T.W.size() && cnt < PULL_MAX && nTst < TST_MAX; ++j) { Wave& p = T.W[j]; if (p.rly && p.dir != r.dir) break;
             if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }   // (1.35.0) a newer same-side Rly / Cob owns the pullbacks after it
             ++cnt; if (p.e < 0 || p.e >= n) break;
             const Bar& pv = T.B[(size_t)p.e];
@@ -434,7 +443,7 @@ inline void markTst(Engine& T) {
             bool closedPast = false;   // (1.30.0) "price cannot close passed the break bar": any close of the pullback beyond the break candle
             for (int c = std::max(p.s, 0); c <= p.e && c < n; ++c) if (up ? T.B[(size_t)c].c < T.B[(size_t)bk].l : T.B[(size_t)c].c > T.B[(size_t)bk].h) { closedPast = true; break; }
             if (closedPast) break;   // the break failed: no Tst here or later
-            if (!p.pb && !p.lvp && p.dr > 0 && std::atof(ratioText(p.dr, false, 1).c_str()) < TST_DR - 1e-9 && pullOk(T, p, r)) { p.tst = true; ++nTst; } } }   // (1.35.0) + under 70% of the Rly, less volume   // (1.28.0) up to 3 per break (was: the look ended at the first tag)
+            if (!p.pb && !p.lvp && p.dr > 0 && std::atof(ratioText(p.dr, false, 1).c_str()) < TST_DR - 1e-9 && pullOk(T, p, r) && inBreak(T, p, r, brk)) { p.tst = true; ++nTst; } } }   // (1.35.0) + under 70% of the Rly, less volume   // (1.28.0) up to 3 per break (was: the look ended at the first tag)
 }
 
 // (1.13.0, Rassul 2026-12-02 13:45-14:03 CT "the rev should fit the conditions of the blue bar", "here should be a rev") THE REV: after a Pb or
@@ -492,7 +501,7 @@ inline void markBkt(Engine& T) {
     for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;
         const BreakPick bp = breakPick(T, k); if (bp.bar < 0) continue; const bool up = r.dir > 0;
         const double bh = up ? T.B[(size_t)bp.bar].h : T.B[(size_t)bp.bar].l; int cnt = 0;
-        for (size_t j = k + 1; j < T.W.size() && cnt < PB_MAX; ++j) { Wave& p = T.W[j]; if ((p.rly || p.cob) && p.dir != r.dir) break;
+        for (size_t j = k + 1; j < T.W.size() && cnt < PULL_MAX; ++j) { Wave& p = T.W[j]; if ((p.rly || p.cob) && p.dir != r.dir) break;
             if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }   // (1.35.0) a newer same-side Rly / Cob owns the pullbacks after it
             ++cnt; if (p.e < 0 || p.e >= n) break;
             const Bar& pv = T.B[(size_t)p.e];
@@ -505,8 +514,8 @@ inline void markToi(Engine& T) {
     for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;
         const int o = r.s; if (o < 0 || o + 1 >= n || r.e < 0) continue; const bool up = r.dir > 0;
         const double zone = up ? std::max(T.B[(size_t)o].h, T.B[(size_t)o + 1].h) : std::min(T.B[(size_t)o].l, T.B[(size_t)o + 1].l);
-        const double org = up ? T.B[(size_t)o].l : T.B[(size_t)o].h; const double rv = waveVol(T, r); int cnt = 0;
-        for (size_t j = k + 1; j < T.W.size() && cnt < PB_MAX; ++j) { Wave& p = T.W[j]; if ((p.rly || p.cob) && p.dir != r.dir) break;
+        const double org = up ? T.B[(size_t)o].l : T.B[(size_t)o].h; const double rv = waveVol(T, r); int cnt = 0; const int brkT = breakBarOf(T, k);
+        for (size_t j = k + 1; j < T.W.size() && cnt < PULL_MAX; ++j) { Wave& p = T.W[j]; if ((p.rly || p.cob) && p.dir != r.dir) break;
             if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }
             ++cnt; if (p.e < 0 || p.e >= n) break;
             bool closed = false; for (int q = r.e; q <= p.e && q < n; ++q) if (up ? T.B[(size_t)q].c < org : T.B[(size_t)q].c > org) closed = true;
@@ -514,6 +523,8 @@ inline void markToi(Engine& T) {
             const Bar& pv = T.B[(size_t)p.e];
             if (p.pb || p.tst || p.bkt) continue;
             if (!(up ? pv.l <= zone : pv.h >= zone)) continue;
+            if (up ? pv.l < org : pv.h > org) continue;   // (1.59.0) its distance under the Rly's: the pivot does not trade past the origin
+            if (!inBreak(T, p, r, brkT)) continue;   // (1.59.0) the break rule
             if (pullRet(T, p, r) < PBR_RET - 1e-9) continue;
             if (rv > 0 && waveVol(T, p) > TOI_VOL_X * rv + 1e-9) continue;
             p.toi = true; } }
