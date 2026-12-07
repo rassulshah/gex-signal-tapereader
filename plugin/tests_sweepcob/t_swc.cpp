@@ -290,6 +290,15 @@ int main() {
           if (p.k == 1 && p.s == "F") { ++fs; if (p.col != 0x00FFFFFF || !p.plain) ok = false; }
           if (p.k == 1 && p.s == "Pb") { for (const swc::Prim& q : Z) if (q.k == 1 && q.s == "Lvp" && std::abs(q.x0 - p.x0) < 30 && std::abs(q.y0 - p.y0) < 60) ok = false; } }
       std::printf("Rly test lines: %ld lines, %ld B / %ld F for %ld Rlys; Pb after a Cob %ld; Lvp+Pb pullbacks %ld (Lvp shown)\n", lines, bs, fs, rlys, pbCob, pbOnLvp);
+      { // (1.64.0) the B badge has 3 lines: B, Thrust, VolTH (= volume / the 14 candles before), all inside its box
+        const std::vector<swc::Prim> Z3 = swc::zigLayout(E, z, nullptr); long nb3 = 0, bad3 = 0;
+        for (const swc::Prim& p : Z3) { if (!(p.k == 1 && p.s == "B")) continue; ++nb3; const swc::Prim* box = nullptr;
+            for (const swc::Prim& q : Z3) if (q.k == 0 && q.bar == p.bar && q.y0 == p.y0 && (q.col == swc::C_UP || q.col == swc::C_DN)) box = &q;
+            int lines3 = 0; double vt = -1;
+            for (const swc::Prim& q : Z3) if (q.k == 1 && q.bar == p.bar && q.sub2 && box && q.y0 >= box->y0 && q.y1 <= box->y1) { ++lines3; if (q.y0 > p.y1) vt = std::atof(q.s.c_str()); }
+            const double want = swc::volThOf(V, p.bar);
+            if (!box || lines3 != 2 || (want > 0 && std::fabs(vt - std::round(std::min(want, 99.9) * 10) / 10) > 0.051)) ++bad3; }
+        C(nb3 > 0 && bad3 == 0, "(1.64.0) B badge: line 3 = VolTH, inside the badge"); }
       C(ok && lines > rlys / 2 && bs > rlys / 3 && bs <= 3 * rlys && fs == 0 /* 1.43.0 no F */ && pbCob > 0, "(1.20.0) Rly test lines thin blue, B badges (box + black text) up to 3 per Rly, F once per Rly at most, Pb after Cobs, Lvp over Pb"); }
     { // (1.8.0) the ratio: size / the mean of the last 20 same-way waves without those above 2.5x / below 0.2x their median
       bool ok = true; long n = 0, trimmed = 0;

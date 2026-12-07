@@ -42,7 +42,8 @@
 #include <vector>
 
 namespace srh {
-static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-07 08:43 CT Rassul "also implement 90 min rule on SR box"): a market's stop run shows only for SR_MAX_S (90 min) after its candle; older = "no SR yet"
+static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-07 11:46 CT, Rassul "sort by putting the latest stop runs on top"): the tiles with a stop run newest first (by the run candle's time), the markets with none after them in the usual order
+// was VERSION = "1.6.0";   // 1.6.0 (2026-12-07 08:43 CT Rassul "also implement 90 min rule on SR box"): a market's stop run shows only for SR_MAX_S (90 min) after its candle; older = "no SR yet"
 static const long long SR_MAX_S = 90 * 60;
 // was VERSION = "1.5.0";   // 1.5.0 (2026-12-06 evening, Rassul "fix": the SR column should show the Stop Spike stop runs) a 15-field line (src 1 = SR, 2 = SRc) comes from lsStopSpike (LRA_SSP_<MKT>, its CONFIRMED stop runs); line 3 then reads "SRc \xB7 Big 9.6x" (the stop count vs normal). lsSweepCobZig prefers it per market; the older rule (LRA_SRH_) stays only for a market with no Stop Spike pane.
 // was VERSION = "1.4.0";   // 1.4.0 (2026-12-06, Rassul 09:40 "go" on the Stop Run Study, 09:44 "the SR Lon lo was already swept on the move lower", 09:45 "how can you have stops below a level that is already ran ?"): (a) once price went through a level its stops are filled: a later push through it is a stop run only if it goes BEYOND the farthest earlier reach (else a re-test); (b) when the Reversal Read / lsSR order-feed engine publishes this market's graded stops (LRA_SRS_<MKT>, SRBack 1.2.0), a push is a stop run only if STOPS went through its level (on a re-push: beyond the earlier reach) (Light / Moderate / Big from the market's own stop size) - a push with no stops is not shown; line 3 then reads "Big 1.4x" (stop lots / the market's size) instead of the volume burst. No feed = as 1.3.0.   // was "1.3.0";   // 1.3.0 (2026-12-06 08:33 "some of these dont even run highs or lows") the push must also run the last swing low / high (3 candles each side) - matches lra.hodlod_sweep 1.4.0
@@ -316,7 +317,7 @@ inline std::string clock12(long long t) {
 // "ES ONL / 12:09", "i like this" (tile B), "put the arrow to the right and justify pfl with the arrow more to the right", "about 10% narrower",
 // "build") a TILE per market: the market big on the left, the level right-justified with the arrow after it, the time under them, then
 // "SR 1.9x \xB7 No HB"; a market with no run (or no line) = its name only, dimmed, one thin row. Header "SR".
-struct Row { std::string mkt, l1, l2, l3; int dir = 0; bool none = true; };   // l1 = the level, l2 = the time, l3 = "SR 1.9x \xB7 HB 1.6x"
+struct Row { std::string mkt, l1, l2, l3; int dir = 0; bool none = true; long long t = 0; };   // (1.7.0) t = the run candle's time (sorting)   // l1 = the level, l2 = the time, l3 = "SR 1.9x \xB7 HB 1.6x"
 inline std::vector<Row> rows(const std::vector<Line>& lines, long long clock) {
     std::vector<Row> out;
     for (const char* m : ORDER) {
@@ -324,7 +325,7 @@ inline std::vector<Row> rows(const std::vector<Line>& lines, long long clock) {
         Row r; r.mkt = label(m);
         if (!f) { r.l1 = "-"; out.push_back(r); continue; }   // (1.0.4) a fresh line counts whatever the clock's session (the last session on a weekend)
         if (f->dir == 0 || (clock > 0 && clock - f->t > SR_MAX_S)) { r.l1 = "no SR yet"; out.push_back(r); continue; }   // (1.6.0) older than 90 minutes = none
-        r.none = false; r.dir = f->dir;
+        r.none = false; r.dir = f->dir; r.t = f->t;
         r.l1 = f->name; r.l2 = clock12(f->t);
         char b[64];
         if (f->src >= 1) {   // (1.5.0) a Stop Spike stop run: "SRc \xB7 Big 9.6x" (no hit-back read: the pane's own box has the rest)
@@ -340,6 +341,8 @@ inline std::vector<Row> rows(const std::vector<Line>& lines, long long clock) {
         else r.l3 += f->hb < 0 ? "HB ?" : "No HB";
         out.push_back(r);
     }
+    // (1.7.0) the newest stop run on top; the markets with none keep the usual order below them
+    std::stable_sort(out.begin(), out.end(), [](const Row& a, const Row& b) { if (a.none != b.none) return !a.none; return !a.none && a.t > b.t; });
     return out;
 }
 // the box at (x0, y0): header "SR", one tile per market (a run: 3 lines; none: 1 thin line)

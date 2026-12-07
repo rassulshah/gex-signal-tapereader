@@ -134,6 +134,12 @@ int main() {
       auto at = [&](long long clk) { for (auto& r : srh::rows({ L }, clk)) if (r.mkt == "GC") return r; return srh::Row(); };
       C(at(1728032400 + 5400).l3.compare(0, 3, "SRc") == 0 && at(1728032400 + 5400).l1 == "LonLO", "shown up to 90 minutes after the candle");
       C(at(1728032400 + 5401).l1 == "no SR yet" && at(1728032400 + 5401).l3.empty(), "after 90 minutes: no SR"); }
+    std::printf("[8] (1.7.0) the newest stop run on top\n");
+    { srh::Line a, b, c; C(srh::decode("GC", "5000|20000|1|S1|1728032400|2.09|-1.000|1|1|0|-1.00|0|2|2.09|1", 5000, a) && srh::decode("HG", "5000|20000|1|ONL|1728032760|2.09|-1.000|1|1|0|-1.00|0|2|2.09|2", 5000, b)
+        && srh::decode("CL", "5000|20000|1|ONL|1728033120|2.09|-1.000|1|1|0|-1.00|0|2|2.09|1", 5000, c), "3 lines read");
+      const auto R = srh::rows({ a, b, c }, 1728033200); std::string o; for (auto& r : R) o += r.mkt + (r.none ? "-" : "+") + " ";
+      C(R.size() == 7 && R[0].mkt == "CL" && R[1].mkt == "HG" && R[2].mkt == "GC" && R[3].none && R[3].mkt == "ES" && R[4].mkt == "NQ", ("CL (newest), HG, GC, then ES NQ NG 6E with none: " + o).c_str());
+      C(std::string(srh::VERSION) == "1.7.0", "version"); }
     std::printf("%d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

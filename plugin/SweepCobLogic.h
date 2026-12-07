@@ -39,6 +39,7 @@
 
 namespace swc {
 static const char* const VERSION = "1.64.0";   // 1.64.0 (2026-12-07 10:44 CT, Rassul "the cob always has more distance and volume than the prior wave of the same type"): a Cob must beat the previous wave of its own direction on distance AND volume (beatsPrior)
+// (1.64.0, 11:43 CT "add the vol th also on the third line of the B badge") the B badge: B / Thrust / VolTH (volThOf)
 // (1.64.0, 11:16-11:21 CT "the 2nd and 3rd go below the breakout so they cant be a tbo", "both did not takeout the low of the origin so they are both toi") a Tbo's pivot must stay inside the breakout candle; past it the pullback is judged as a Toi (the origin bar / the bar after it, origin low not taken)
 // (1.64.0, 10:46 CT "for the second line of the rly ... just show the level the Rly broke through, if any") the Rly badge's 2nd line = rlyBroke
 // was VERSION = "1.63.0";   // 1.63.0 (2026-12-07 09:55 CT, Rassul "update the Tst 2nd line to have the amount of retracement instead", "all the pullback types that test"): the Pb / Tst / Tbo / Toi badge 2nd line = the retracement of the Rly / Cob ("55%", retText) instead of the order-flow letters
@@ -509,6 +510,13 @@ inline double thrustOf(const Engine& T, int k) {   // (1.20.0) Thrust = the cand
     for (int j = k - REV_N; j < k; ++j) { const double pc = T.B[(size_t)j - 1].c; tr += std::max(T.B[(size_t)j].h - T.B[(size_t)j].l, std::max(std::fabs(T.B[(size_t)j].h - pc), std::fabs(T.B[(size_t)j].l - pc))); }
     tr /= REV_N; return tr > 0 ? (T.B[(size_t)k].h - T.B[(size_t)k].l) / tr : 0;
 }
+// (1.64.0, Rassul 2026-12-07 11:43 CT "add the vol th also on the third line of the B badge") VolTH = the candle's volume / the average
+// volume of the 14 candles before it (= lsVolRead's VolTH, VolRangeLogic thStat; dead candles with no volume skipped); 0 = not enough candles
+inline double volThOf(const Engine& T, int k) {
+    if (k < 1 || k >= (int)T.B.size()) return 0;
+    double s = 0; int n = 0; for (int j = k - 1; j >= 0 && n < 14; --j) { if (!(T.B[(size_t)j].v > 0)) continue; s += T.B[(size_t)j].v; ++n; }
+    return n == 14 && s > 0 ? T.B[(size_t)k].v / (s / 14.0) : 0;
+}
 inline bool revCandle(const Engine& T, int k, int pv, int d) {
     if (k < REV_N + 1 || k >= (int)T.B.size() || pv < 0) return false;
     const Bar& b = T.B[(size_t)k]; const Bar& q = T.B[(size_t)k - 1];
@@ -915,10 +923,13 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                         if (used.insert(i).second && i >= v.first && i <= v.last) {
                             const double th = thrustOf(E, i); char tb[16]; std::snprintf(tb, sizeof tb, "%.1f", th > 0 ? th : 0.0);
                             const std::string l2 = th > 0 ? std::string(tb) : std::string("-");
-                            const int bw2 = std::max(v.textW("B"), v.textW(l2)) + BADGE_PAD, xc = (int)std::lround(v.X(i));
+                            const double vt = volThOf(E, i); char vb[16]; std::snprintf(vb, sizeof vb, "%.1f", vt > 0 ? std::min(vt, 99.9) : 0.0);   // (1.64.0) line 3 = VolTH
+                            const std::string l3 = vt > 0 ? std::string(vb) : std::string("-");
+                            const int bw2 = std::max(v.textW("B"), std::max(v.textW(l2), v.textW(l3))) + BADGE_PAD, xc = (int)std::lround(v.X(i));
+                            const int bh3 = 3 * v.textH - 2 * ROW2_CUT;
                             Prim f; f.k = 0; f.col = up ? C_UP : C_DN; f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = i;
                             int edge = up ? (int)std::lround(v.Y(b.h)) - 3 : (int)std::lround(v.Y(b.l)) + 3; bool ok = false;
-                            for (int tries = 0; tries < 8 && !ok; ++tries) { f.y0 = up ? edge - (2 * v.textH - ROW2_CUT) : edge; f.y1 = f.y0 + 2 * v.textH - ROW2_CUT;
+                            for (int tries = 0; tries < 8 && !ok; ++tries) { f.y0 = up ? edge - bh3 : edge; f.y1 = f.y0 + bh3;
                                 bool hit = f.y0 < v.t || f.y1 > v.b || f.x0 < v.l || f.x1 > v.r;
                                 if (!hit) for (const Prim& q : tx) if (hits(f, q)) { hit = true; break; }
                                 if (!hit) for (const Prim& q : badges) if (hits(f, q)) { hit = true; break; }
@@ -927,7 +938,8 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                                 if (!hit) ok = true; else edge = up ? f.y0 - 2 : f.y1 + 2; }
                             if (ok) { bBoxes.push_back(f);
                                 Prim g1; g1.k = 1; g1.s = "B"; g1.col = 0x00000000; g1.x0 = f.x0; g1.x1 = f.x1; g1.ctr = true; g1.y0 = f.y0; g1.y1 = f.y0 + v.textH; g1.bar = i; bLetters.push_back(g1);
-                                Prim g2; g2.k = 1; g2.s = l2; g2.col = 0x00000000; g2.plain = true; g2.sub2 = true; g2.x0 = f.x0; g2.x1 = f.x1; g2.ctr = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; g2.bar = i; bLetters.push_back(g2); } }
+                                Prim g2; g2.k = 1; g2.s = l2; g2.col = 0x00000000; g2.plain = true; g2.sub2 = true; g2.x0 = f.x0; g2.x1 = f.x1; g2.ctr = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y0 + 2 * v.textH - ROW2_CUT; g2.bar = i; bLetters.push_back(g2);
+                                Prim g3 = g2; g3.s = l3; g3.y0 = g2.y1; g3.y1 = f.y1; bLetters.push_back(g3); } }   // (1.64.0) line 3: VolTH
                         if (F_ON && first) { first = false;   // (1.43.0, Rassul 06:24 CT "remove the white F": off)  (1.8.0) F = the first of the next 3 candles in the Rly's colour with a higher high and close than the break candle (bear: lower)
                             for (int j = i + 1; j < n && j <= i + 3; ++j) { const Bar& fb = E.B[(size_t)j];
                                 if (up ? (fb.c > fb.o && fb.h > b.h && fb.c > b.c) : (fb.c < fb.o && fb.l < b.l && fb.c < b.c)) {
