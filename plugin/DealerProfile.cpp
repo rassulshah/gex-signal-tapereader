@@ -171,6 +171,7 @@ static const bool GEX_ON = true; static const int GEX_W = 120;   // (2.79.0) the
 static bool g_gexProfile = false; static long long g_gexProfMs = -100000;   // (2.80.0) the bar profile is OFF by default (Rassul 11:23 CT "lets make showing the profile not the default so the default will be like the lm badge with a ratio"); on = PROFILE,1 in lsFlexLevels\LRA-GexCol.csv
 static const bool OVOL_ON = true; static const int OVOL_COL = 90;   // (2.84.0, Rassul 2026-12-04 14:19-14:25 CT "i also think we can remove the gex column", "lets go with 90px. build") the GEX column's place holds two options-volume columns, 90 px each
 static const bool LQZ_COL = false, VOL_COL = false;   // (2.85.0, Rassul 2026-12-04 16:30 "lets get rid of the vol column", 16:38 "get rid of liq column") the Vol and Liq columns are not drawn and their reads stopped; the book + the Rly context stay for the limit columns
+static const double PS_PAD_ATR = 0.25;   // (2.90.0) PS / CR: strikes up to 0.25 ATR past the Rly / Cob extreme count
 static const bool LMT_COLS = false;   // (2.89.0, Rassul 2026-12-07 15:08 CT "for now , i want to remove the limits column and the lmt change column , keep the options columns for now") the two limit columns hidden (still computed: the PBR records and the Limits read)
 static int gexColW() { return OVOL_ON ? (LMT_COLS ? 4 : 2) * OVOL_COL : (g_gexProfile ? GEX_W : 58); }   // (2.85.0) four 90 px columns: Lmt since Rly | Opt since Rly | Limits | Opt Vol   // was 2 * OVOL_COL   // was { return g_gexProfile ? GEX_W : 58; }
 static const bool LQZ_ON = true; static const int LQZ_W = 58;
@@ -180,7 +181,8 @@ static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.89.0";   // (2.89.0, Rassul 2026-12-07 15:08 CT "for now , i want to remove the limits column and the lmt change column , keep the options columns for now") LMT_COLS false: only Opt since | Opt Vol (180 px)
+static const char* DP_VERSION = "2.90.0";   // (2.90.0, Rassul 2026-12-07 15:50 CT "go for the fixes") PS / CR pick: a strike up to 0.25 ATR past the Rly / Cob extreme counts (CL 82.00 was 2 cents under the Rly low)
+// was DP_VERSION = "2.89.0";   // (2.89.0, Rassul 2026-12-07 15:08 CT "for now , i want to remove the limits column and the lmt change column , keep the options columns for now") LMT_COLS false: only Opt since | Opt Vol (180 px)
 // was DP_VERSION = "2.88.0";   // (2.88.0, Rassul 2026-12-06 19:58 CT "not enough room for these reads .. remove for now"): the Limits / Options read boxes are not drawn (DP_READ_BOXES); their nightly record is still written
 static const bool DP_READ_BOXES = false;
 // was DP_VERSION = "2.87.0";   // (2.87.0, Rassul 2026-12-05 11:04 CT "ok.. to all including prior"): after the close the read boxes stay up (lsSweepCobZig's LRA_PBA_ is kept while no new candle has come since it was written - Price Wave only re-writes it when it redraws) and the options headers read "MQ closed" (grey) when the last grid is the last session's close and MenthorQ is not trading (was red "MQ 6h old")
@@ -2228,7 +2230,11 @@ void DealerProfile::flushLines(const Settings& S)
         // (2.86.0) PS / CR: the biggest ADDED strike inside the Rly / Cob wave at or below price (put support) and above it (call resistance)
         const gxc::Ctx gw = cs.vx.context(); double lastPx = 0; { RTARRAY bc2(barClose); if (nb > 0 && (long)bc2.count >= nb) lastPx = (double)bc2[nb - 1]; }
         int psI = -1, crI = -1;
-        if (A.ok && A.why.empty() && gw.dir != 0 && dpFinite(lastPx) && lastPx > 0 && !mqOut && !mqStale) { psI = ovl::pickStrike(A, lastPx, gw.org, gw.ext, true); crI = ovl::pickStrike(A, lastPx, gw.org, gw.ext, false); }
+        // (2.90.0, Rassul 2026-12-07 15:50 CT "go" - CL 12-07: the 82.00 strike (599 since the low, 6.1x) held three pullbacks but sat 2 cents under
+        // the Rly's low 82.02, outside the wave) a strike up to PS_PAD_ATR x ATR past the Rly / Cob extreme still counts (the pullback study's +-0.25 ATR band)
+        const double pickPad = (cs.lf && tk > 0) ? PS_PAD_ATR * cs.lf->tb.atr() * tk : 0.0;
+        const double extPad = gw.dir > 0 ? gw.ext + pickPad : gw.ext - pickPad;
+        if (A.ok && A.why.empty() && gw.dir != 0 && dpFinite(lastPx) && lastPx > 0 && !mqOut && !mqStale) { psI = ovl::pickStrike(A, lastPx, gw.org, extPad, true); crI = ovl::pickStrike(A, lastPx, gw.org, extPad, false); }
         const double psPx = psI >= 0 ? A.bars[(size_t)psI].px : 0, crPx = crI >= 0 ? A.bars[(size_t)crI].px : 0;
         // (2.86.0) LMT CHANGE: the last closed candle, per row the bigger side: green bids / red offers added (+), grey pulled (-), "F72" = lots filled there
         auto chgCol = [&](int cl, int cr, int& drawn) {
@@ -3615,6 +3621,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.89.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.90.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }
