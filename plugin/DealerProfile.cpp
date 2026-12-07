@@ -179,7 +179,9 @@ static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.87.0";   // (2.87.0, Rassul 2026-12-05 11:04 CT "ok.. to all including prior"): after the close the read boxes stay up (lsSweepCobZig's LRA_PBA_ is kept while no new candle has come since it was written - Price Wave only re-writes it when it redraws) and the options headers read "MQ closed" (grey) when the last grid is the last session's close and MenthorQ is not trading (was red "MQ 6h old")
+static const char* DP_VERSION = "2.88.0";   // (2.88.0, Rassul 2026-12-06 19:58 CT "not enough room for these reads .. remove for now"): the Limits / Options read boxes are not drawn (DP_READ_BOXES); their nightly record is still written
+static const bool DP_READ_BOXES = false;
+// was DP_VERSION = "2.87.0";   // (2.87.0, Rassul 2026-12-05 11:04 CT "ok.. to all including prior"): after the close the read boxes stay up (lsSweepCobZig's LRA_PBA_ is kept while no new candle has come since it was written - Price Wave only re-writes it when it redraws) and the options headers read "MQ closed" (grey) when the last grid is the last session's close and MenthorQ is not trading (was red "MQ 6h old")
 // was DP_VERSION = "2.86.2";   // (2.86.2, 2026-12-04 23:00 CT his screenshot) the stale options headers fit their column ("MQ 6h old")
 // was static const char* DP_VERSION = "2.86.1";   // (2.86.1, Rassul 2026-12-04 21:31 CT "get rid of the question mark") no "?" on the Opt since column
 // was static const char* DP_VERSION = "2.86.0";   // (2.86.0, Rassul 2026-12-04 19:58-21:02 CT, mockup cob-steps.html, "build all") the four columns LMT CHANGE (per candle, per row: added - pulled, F = filled) | OPT SINCE | OPT VOL | LIMITS; PS / CR badges (green / red) on the put support / call resistance strikes + their dashed lines (no text); the LIMITS box (verdict, buyers, sellers) and the OPTIONS box (call resistance, put support: calls / puts added since the high, share, pace, Building / Steady / Fading) bottom centre; one record per candle (LimitProfile-PBR-<MKT>.csv)
@@ -2303,7 +2305,8 @@ void DealerProfile::flushLines(const Settings& S)
                 for (int b = 0; b < 2; ++b) for (size_t i = 0; i < BX[b]->lines.size(); ++i) { const std::vector<std::string> ww = pbr::wrap(BX[b]->lines[i].text, txtW, tw0);
                     for (size_t k = 0; k < ww.size() && k < 3; ++k) { wr[b].push_back(std::make_pair(ww[k], BX[b]->lines[i].col)); first[b].push_back(k == 0 ? (int)i + 1 : 0); } }
                 const int rows = (int)std::max(wr[0].size(), wr[1].size()), H = pad + lh + rows * lh + pad, top = bottom - H;
-                if (top > (int)pane.top + th + 10) {
+                if (!DP_READ_BOXES) cs.pbWhy = "hidden (2.88.0)";
+                else if (top > (int)pane.top + th + 10) {
                     for (int b = 0; b < 2; ++b) { const int x0 = b == 0 ? cx - gap / 2 - W : cx + gap / 2, x1 = x0 + W;
                         if (!muteDraw) { RCT r; r.set((short)x0, (short)top, (short)x1, (short)bottom); r.draw(1, (COLOR)0x00475569, gbo, DRAW_OPAQUE, PAT_SOLID); }
                         textC((short)((x0 + x1) / 2), (short)(top + pad + lh / 2), BX[b]->head.c_str(), (COLOR)0x00E5E7EB, zf, true);
@@ -3609,6 +3612,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.87.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.88.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }
