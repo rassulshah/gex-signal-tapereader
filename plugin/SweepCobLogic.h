@@ -38,7 +38,7 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.66.0";   // 1.66.0 (2026-12-07 16:34-16:35 CT, Rassul "get rid of Pb", "the rev should appear after any type of test .. it requires test and then a candle with a blue dot"): PB_ON false - no Pb badge and no Pb ratio line in the pane; the Rev follows a Tst / Tbo / Toi (a Pb no more) and is just the first blue-dot candle the turn's colour after the test (16:36 "its just a bluedot candle after a tst")
+static const char* const VERSION = "1.66.0";   // 1.66.0 (2026-12-07 16:34-16:35 CT, Rassul "get rid of Pb", "the rev should appear after any type of test .. it requires test and then a candle with a blue dot"): PB_ON false - no Pb badge and no Pb ratio line in the pane; the Rev follows a Tst / Tbo / Toi (a Pb no more) and is the first blue-dot candle after the test (16:36 "its just a bluedot candle after a tst"; the Rev rule = ThrustDot.h's blue dot)
 // was VERSION = "1.65.0";   // 1.65.0 (2026-12-07 13:34-13:53 CT, Rassul "build"; mockup wave-boxes.html): THE WAVE BOXES - the latest Rly / Cob's volume at price in 12 equal boxes over the wave from its origin candle; 1.5x+ the average box filled green / red with "1.7x 562", a 1.9x+ jump from the origin-side box filled cyan with "2.3x 326"; replaces the Wave POC's grey profile rows, spine and 50% tick (P line kept)
 // was VERSION = "1.64.1";   // 1.64.1 (2026-12-07 13:05 CT, Rassul "sometimes the bar at the high doesn't close above the vwap but the bar 1 or 2 to the left or the right does so that qualifies the rly"): a close beyond the Session VWAP in the 2 candles after the Rly pivot also qualifies it; StopRunHL 1.7.1 (SR tile line 3 "Light 0.8x \xB7 BVM 35")
 // was VERSION = "1.64.0";   // 1.64.0 (2026-12-07 10:44 CT, Rassul "the cob always has more distance and volume than the prior wave of the same type"): a Cob must beat the previous wave of its own direction on distance AND volume (beatsPrior)
@@ -526,7 +526,7 @@ inline double volThOf(const Engine& T, int k) {
 inline bool revCandle(const Engine& T, int k, int pv, int d) {
     if (k < REV_N + 1 || k >= (int)T.B.size() || pv < 0) return false;
     const Bar& b = T.B[(size_t)k]; const Bar& q = T.B[(size_t)k - 1];
-    (void)q; if (!(d > 0 ? b.c > b.o : b.c < b.o)) return false;   // (1.66.0, Rassul 16:36 CT "its simpler than this .. its just a bluedot candle after a tst") a candle the turn's colour with the blue dot - no "starts inside the turn" rule (was: its low below the pivot candle's high)   // (1.34.0, Rassul 2026-12-04 10:59-11:03 CT "the 1.2 threshold just like the blue dot") the blue-dot rule only (was: also a close beyond the prior candle's high / low)
+    (void)q; if (!(d > 0 ? (b.c > b.o && b.l < T.B[(size_t)pv].h) : (b.c < b.o && b.h > T.B[(size_t)pv].l))) return false;   // (1.66.0, Rassul 16:36 CT "its just a bluedot candle after a tst") = the blue dot exactly (ThrustDot.h: the turn's colour, its low under the pivot candle's high, Thrust or PIC >= 1.2)   // (1.34.0, Rassul 2026-12-04 10:59-11:03 CT "the 1.2 threshold just like the blue dot") the blue-dot rule only (was: also a close beyond the prior candle's high / low)
     double tr = 0, dc = 0;
     for (int j = k - REV_N; j < k; ++j) { const double pc = T.B[(size_t)j - 1].c;
         tr += std::max(T.B[(size_t)j].h - T.B[(size_t)j].l, std::max(std::fabs(T.B[(size_t)j].h - pc), std::fabs(T.B[(size_t)j].l - pc))); dc += std::fabs(T.B[(size_t)j].c - pc); }
