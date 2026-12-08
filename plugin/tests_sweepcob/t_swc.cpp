@@ -127,7 +127,7 @@ int main() {
           swc::View z = v; z.t = 0; z.b = 380; z.Y = [](double px) { return 380.0 - (px - 6500.0) / 1000.0 * 380.0; };
           const std::vector<swc::Prim> Z = swc::zigLayout(E, z, nullptr); std::vector<swc::Prim> ZT;
           for (const swc::Prim& p : Z) if (p.k == 1) { if (p.y0 < z.t || p.y1 > z.b || p.x0 < z.l || p.x1 > z.r) ok = false; for (const swc::Prim& q : ZT) if (swc::hits(p, q)) ok = false; ZT.push_back(p); } }
-      C(ok && texts > 40 && fills > 200 && lines == (swc::PB_ON || swc::LVP_ON ? 24 : 12) /* 1.66.0 no Pb ratio line */, "pane + ZigZag layouts: inside the pane, left of the last bar, no text on a text"); }
+      C(ok && texts > 40 && fills > 200 && lines == (swc::PB_ON || swc::LVP_ON ? 12 : 0) /* 1.66.0 no Pb ratio line; 1.69.2 no Cob ratio line */, "pane + ZigZag layouts: inside the pane, left of the last bar, no text on a text"); }
     { swc::Bar fb = B.back(); fb.h += 500; swc::View z; z.l = 0; z.t = 0; z.r = 2000; z.b = 400; z.first = (int)B.size() - 100; z.last = (int)B.size(); z.textW = [](const std::string& s) { return (int)s.size() * 7; };
       z.X = [](int i) { return (double)(i % 2000); }; z.Y = [](double) { return 200.0; };
       const std::vector<swc::Prim> Z = swc::zigLayout(E, z, &fb); bool dash = false; for (const swc::Prim& p : Z) if (p.dash) dash = true; C(dash, "the live leg is drawn dashed"); }
@@ -316,7 +316,7 @@ int main() {
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     { // (1.63.0) the badge 2nd line = the retracement; a later test of the same Rly must be deeper (HG 12-07: Toi 5.5540, then a Tbo at 5.5615 = dropped)
-      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.69.1", "(1.63.0) retracement text");
+      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.69.2", "(1.63.0) retracement text");
       swc::Engine T; for (int i = 0; i < 12; ++i) { swc::Bar b; b.h = 10; b.l = 9; T.B.push_back(b); }
       T.B[4].l = 5.0; T.B[6].l = 6.0; T.B[8].l = 4.0; T.B[10].l = 4.0;   // pullback pivots: 5.0 (first), 6.0 (higher), 4.0 (deeper), 4.0 (equal)
       swc::Wave r; r.dir = 1; r.rly = true; r.s = 0; r.e = 2; T.W.push_back(r);

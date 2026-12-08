@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.69.1";   // 1.69.1 (2026-12-07 20:20 CT, Rassul "there is no box profile" on the ES 8:09 PM Rly: its Tst was already printed but the wave was still provisional in the live view until the pullback ended): a Rly / Cob counts as DONE once the next wave has started (waveDone) - its P and Tpoc no longer wait for the closed engine; (20:21 "you should start drawing as soon at the rly starts to qualify") the block profile is drawn from the moment the wave qualifies as a Rly / Cob and grows with it (blockWaves takes the forming wave too)
+static const char* const VERSION = "1.69.2";   // 1.69.2 (2026-12-08 05:14 CT, Rassul "remove that lower line that is just above the bars"): the pane's Cob ratio line (white, at cobDr 1.8x) is no longer drawn
+// was VERSION = "1.69.1";   // 1.69.1 (2026-12-07 20:20 CT, Rassul "there is no box profile" on the ES 8:09 PM Rly: its Tst was already printed but the wave was still provisional in the live view until the pullback ended): a Rly / Cob counts as DONE once the next wave has started (waveDone) - its P and Tpoc no longer wait for the closed engine; (20:21 "you should start drawing as soon at the rly starts to qualify") the block profile is drawn from the moment the wave qualifies as a Rly / Cob and grows with it (blockWaves takes the forming wave too)
 // was VERSION = "1.69.0";   // 1.69.0 (2026-12-07 17:47-17:50 CT, Rassul "the block profile should show for prior cob and rly but it doesnt", "day session has passed but i want to see its profiles of cobs and rly also", "go"; mockup block-profile-all.html): the block profile (wave boxes + P line) on EVERY completed Rly / Cob since the last RTH open (blockWaves), newest WB_MAXW
 // was VERSION = "1.68.0";   // 1.68.0 (2026-12-07 16:48 CT, Rassul "ok.. lets use this approach .. build"): CobBoxLogic 1.9.0 - the RS line = (price - the session open) / ADR, ranked (the MQ Reader rule)
 // was VERSION = "1.67.0";   // 1.67.0 (2026-12-07 16:27-16:40 CT, Rassul "go"): THE TPOC - a 50%+ pullback whose pivot is within 0.1 ATR of the Rly / Cob's Wave POC (P), no break-candle rule; order Tst / Tbo / Tpoc / Toi; a Rev follows it like the other tests; the host fills Engine::poc (P per Rly / Cob) from IRT's volume at price
@@ -757,7 +758,7 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* f
         if (b0 >= a0) { int x0 = std::max((int)std::lround(v.X(a0)) - v.bw / 2, v.l), x1 = std::min((int)std::lround(v.X(b0)) + (v.bw - 1) / 2, right - 1);
             if (x1 >= x0) { Prim p; p.k = 0; p.x0 = x0; p.x1 = x1; p.y0 = yOf(lw.dr); p.y1 = bot; const bool big = lw.dr >= E.cobDr - 1e-9;
                 p.col = lw.dir > 0 ? (big ? C_UP_MID : C_UP_DIM) : (big ? C_DN_MID : C_DN_DIM); P.push_back(p); lvX = (x0 + x1) / 2; lvY = p.y0; } } }
-    { Prim a; a.k = 2; a.x0 = v.l; a.x1 = right - 1; a.y0 = a.y1 = yOf(E.cobDr); a.col = C_TXT; P.push_back(a);
+    {   // (1.69.2, Rassul 2026-12-08 05:14 CT "remove that lower line that is just above the bars") no Cob ratio line any more
       if (LVP_ON || PB_ON) { Prim c; c.k = 2; c.x0 = v.l; c.x1 = right - 1; c.y0 = c.y1 = yOf(LVP_ON ? E.lvpDr : PBR_DR); c.col = C_GREY; P.push_back(c); } }   // (1.66.0) no Pb: no Pb ratio line
     // tags first (Cob, Lvp, Fail), then the ratios of the waves that matter
     for (const Blk& k : blk) { const Wave& w = *k.w; const int xc = (k.x0 + k.x1) / 2;
