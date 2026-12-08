@@ -38,7 +38,7 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.69.6";   // 1.69.6 (2026-12-08 08:27 CT, Rassul "london lo can only be swept later session"): the overnight / London highs and lows count only for a candle after the overnight session (RTH on), the Asia ones only from 2:00 CT (London on). 1.69.5 (2026-12-08 07:58-08:05 CT, Rassul "the levels in the rly should give preference to key levels first ..", "go"): the Rly's 2nd line names a KEY level (ON / Asia / London / prior day / prior full session / weekly) the wave broke OR swept (traded 1+ tick past it) before anything else; then the prior hour, the volume levels and the 3-hour levels, which still need a close through (ES 8:00: "PhrL" -> "LonLO")
+static const char* const VERSION = "1.69.7";   // 1.69.7 (2026-12-08 08:36 CT, Rassul "you should be mentioning key levels in this order overnight, lon, asia, day, week. also Rly should be mentioning lows instead of highs because it is going lower"): a bearish Rly names only a low (ONL / LonLO / AsiaLO / PDL / ... / VAL / S1), a bullish one only a high; key order ON, London, Asia, day, week. 1.69.6 (2026-12-08 08:27 CT, Rassul "london lo can only be swept later session"): the overnight / London highs and lows count only for a candle after the overnight session (RTH on), the Asia ones only from 2:00 CT (London on). 1.69.5 (2026-12-08 07:58-08:05 CT, Rassul "the levels in the rly should give preference to key levels first ..", "go"): the Rly's 2nd line names a KEY level (ON / Asia / London / prior day / prior full session / weekly) the wave broke OR swept (traded 1+ tick past it) before anything else; then the prior hour, the volume levels and the 3-hour levels, which still need a close through (ES 8:00: "PhrL" -> "LonLO")
 // was VERSION = "1.69.4";   // 1.69.4 (2026-12-08 05:27 CT, Rassul "the white line in the price wave also seems like it was supressing the disance bars"): the pane's height is the biggest wave on screen (+10%), no longer at least 4.0x (kept for the removed Cob line), so the bars fill the pane
 // was VERSION = "1.69.3";   // 1.69.3 (2026-12-08 05:16 CT, Rassul "the cob line can be removed becasue we have a sginal line at the top"): the Cob box at the bottom centre of the candles ("Cob GC R1 5:45 PM") is no longer drawn - the Signal row of the RS box shows the Cobs
 // was VERSION = "1.69.2";   // 1.69.2 (2026-12-08 05:14 CT, Rassul "remove that lower line that is just above the bars"): the pane's Cob ratio line (white, at cobDr 1.8x) is no longer drawn
@@ -835,10 +835,21 @@ inline bool vwapClose(const Engine& T, const Wave& w) {
 // (1.69.5) the key levels first (index < KEY_N), then the prior hour, the volume levels, the 3-hour levels
 static const int BROKE_KEY_N = 14;
 inline int brokeRank(const std::string& n) {
-    static const char* const ORD[] = { "ONH", "ONL", "AsiaHI", "AsiaLO", "LonHI", "LonLO", "PDH", "PDL", "PFH", "PFL", "PWH", "PWL",
+    static const char* const ORD[] = { "ONH", "ONL", "LonHI", "LonLO", "AsiaHI", "AsiaLO", "PDH", "PDL", "PFH", "PFL", "PWH", "PWL",
                                        "CWH", "CWL", "PhrH", "PhrL", "VAH", "VAL", "DPoc", "WPoc", "Open", "R1", "R2", "S1", "S2" };
     for (int i = 0; i < (int)(sizeof ORD / sizeof ORD[0]); ++i) if (n == ORD[i]) return i;
     return 99;
+}
+// (1.69.7) +1 = a high (ONH, LonHI, AsiaHI, PDH, PhrH, VAH, R1 ...), -1 = a low, 0 = either (DPoc, WPoc, Open)
+inline int brokeSide(const std::string& n) {
+    if (n == "R1" || n == "R2") return 1;
+    if (n == "S1" || n == "S2") return -1;
+    if (n.size() >= 2 && n.compare(n.size() - 2, 2, "HI") == 0) return 1;
+    if (n.size() >= 2 && n.compare(n.size() - 2, 2, "LO") == 0) return -1;
+    if (n == "DPoc" || n == "WPoc" || n == "Open") return 0;
+    if (!n.empty() && n.back() == 'H') return 1;
+    if (!n.empty() && n.back() == 'L') return -1;
+    return 0;
 }
 inline std::string rlyBroke(const Engine& E, size_t k) {
     if (k >= E.W.size()) return std::string();
@@ -867,6 +878,7 @@ inline std::string rlyBroke(const Engine& E, size_t k) {
             if (q.kind != svl::ON) return true; return asLv && q.startSec >= 2 * 3600 && q.startSec < 17 * 3600; };
         bool closed = false; for (int i = w.s + 1; i <= w.e; ++i) if (barOk(i) && (d > 0 ? E.B[(size_t)i].c > v + eps : E.B[(size_t)i].c < v - eps)) { closed = true; break; }
         const int rk = brokeRank(c.first);
+        if (brokeSide(c.first) == -d) continue;   // (1.69.7) a bearish Rly names a low, a bullish one a high
         if (!closed) {   // (1.69.5) a key level counts when the wave only SWEPT it: a candle of the wave traded 1+ tick past it
             if (rk >= BROKE_KEY_N) continue;
             bool swept = false; for (int i = w.s + 1; i <= w.e; ++i) if (barOk(i) && (d > 0 ? E.B[(size_t)i].h >= v + E.tick - eps : E.B[(size_t)i].l <= v - E.tick + eps)) { swept = true; break; }
