@@ -157,7 +157,7 @@ static void session(const std::string& mkt, const std::string& fx, double tick) 
     dispose(p);
 }
 int main() {
-    CHECK(std::string(STOPSPIKE_VERSION) == sspk::VERSION && std::string(STOPSPIKE_VERSION) == "1.3.3", "versions");
+    CHECK(std::string(STOPSPIKE_VERSION) == sspk::VERSION && std::string(STOPSPIKE_VERSION) == "1.3.4", "versions");
     {   // (1.2.0) V and the overnight parts: the journal keeps reading 1.1.0 lines, a 1.2.0 line carries the volume + BVMax; BVMax counts
         sspk::Call k; k.side = -1; k.srEnd = 1000; k.confEnd = 1000; k.tb = 0; k.lvl = "AsiaLO"; k.vol = 602; k.vnb = 99;
         const std::string l12 = sspk::callLine(k); std::string l11 = l12.substr(0, l12.rfind('|')); l11 = l11.substr(0, l11.rfind('|'));
@@ -172,6 +172,8 @@ int main() {
         { int n2 = 0; CHECK(sspk::boardName("4HL / 1HL / PDL", n2) == "PDL" && sspk::boardName("PDL / 2HL", n2) == "PDL" && sspk::boardName("4HL / 1HL", n2) == "4HL" && sspk::boardName("LOD", n2) == "LOD" && sspk::boardName("ONL / 3HL", n2) == "ONL"
             && sspk::levelRank("1HH") == 5 && sspk::levelRank("4HL") == 5 && sspk::levelRank("LOD") == 6, "(1.3.3) the prior-hour levels rank after the key levels; LOD / HOD named as such"); }
         int n = 0; CHECK(sspk::boardName("ONL/PHL/LonLO", n) == "ONL" && sspk::boardName("PDH-reach / ONH", n) == "ONH" && sspk::boardName("PFL/PDL/PWL / PhrL", n) == "PFL" && sspk::boardName("PDL / AsiaLO / S1", n) == "AsiaLO" && sspk::boardName("AsiaLO / LonLO", n) == "LonLO" && sspk::boardName("PWL / PDL", n) == "PDL" && sspk::boardName("S1 / PWH", n) == "PWH" && sspk::boardName("LonHI / R1", n) == "LonHI" && sspk::boardName("R2", n) == "R2", "(1.3.3) tile level = ONE level: ON > London > Asia > day > week > prior hour > the rest"); }
+    { CHECK(sspk::levelSide("PWH") == 1 && sspk::levelSide("PWL") == -1 && sspk::levelSide("PWL/LonLO") == -1, "(1.3.4) PWH / PWL are stop-run levels");
+      CHECK(!sspk::Decider::forming("PWL/LonLO", 2) && sspk::Decider::forming("LonLO", 2) && !sspk::Decider::forming("PWH", 1), "(1.3.4) the prior week counts overnight (a level with PWL is not forming)"); }
     session("HG", "../tests_sr2/fx/HG_20261007.bin", 0.0005);
     session("GC", "../tests_sr2/fx/GC_20261026.bin", 0.1);
     std::printf("%d passed, %d failed\n", passes, fails); return fails ? 1 : 0;

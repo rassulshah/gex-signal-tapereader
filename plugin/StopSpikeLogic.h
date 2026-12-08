@@ -37,7 +37,8 @@
 #include <vector>
 
 namespace sspk {
-static const char* const VERSION = "1.3.3";   // 1.3.3 (2026-12-08 08:36 CT, Rassul "you should be mentioning key levels in this order overnight, lon, asia, day, week"): the named level ranks ON > London > Asia > day (PD / PF) > week, then the prior hours.
+static const char* const VERSION = "1.3.4";   // 1.3.4 (2026-12-08 10:31 CT, Rassul "update to include weekly price levels also"): the prior week's high / low (PWH / PWL) are stop-run levels too (finished levels: they count in Asia and London as well).
+// was static const char* const VERSION = "1.3.3";   // 1.3.3 (2026-12-08 08:36 CT, Rassul "you should be mentioning key levels in this order overnight, lon, asia, day, week"): the named level ranks ON > London > Asia > day (PD / PF) > week, then the prior hours.
 // was static const char* const VERSION = "1.3.2";   // 1.3.2 (2026-12-08 08:05 CT, Rassul "how is this a stop run of asia low ?", "even the conf c is wrong", "go"): no call unless the decider holds the session whole (from its first candle, no hole over 30 min) - 6E 5:30 / 5:35 / 6:15 were decided on a chart history with 01:00 - 05:05 missing (IRT reopened before the backfill), so AsiaLO (taken 2:10) and PDL (2:50) looked untouched; the host re-feeds once the chart's history fills in.
 // was static const char* const VERSION = "1.3.1";   // 1.3.1 (2026-12-07 review): the host's board post is throttled again (no logic change). 1.3.0 (2026-12-07 11:49-11:56 CT): RTH runs also through the high / low of the last 1-4 clock hours (1HH .. 4HH / 1HL .. 4HL, crossed after those hours); a run past the session's earlier reach with no level = HOD / LOD (was "<nearest level>-reach", read as if price were at that level)
 static const int HOUR_N = 4;   // (1.3.0) the hour levels: the last 1 .. 4 completed clock hours
@@ -166,13 +167,13 @@ struct Candle { long long end = 0, o = 0, h = 0, l = 0, c = 0, vol = -1; bool rt
 struct Level { std::string name; long long px = 0; int side = 0; };   // px in ticks; side +1 = a high (PDH ...), -1 = a low
 // the side of a key level from its name ("ONH/AsiaHI" = a high); 0 = not one of the stop-run levels
 inline int levelSide(const std::string& name) {
-    static const char* const HI[] = { "PDH", "PFH", "ONH", "LonHI", "AHI", "AsiaHI" };
-    static const char* const LO[] = { "PDL", "PFL", "ONL", "LonLO", "ALO", "AsiaLO" };
+    static const char* const HI[] = { "PDH", "PFH", "ONH", "LonHI", "AHI", "AsiaHI", "PWH" };   // (1.3.4) + the prior week
+    static const char* const LO[] = { "PDL", "PFL", "ONL", "LonLO", "ALO", "AsiaLO", "PWL" };
     size_t a = 0;
     while (a <= name.size()) {
         size_t b = name.find_first_of("/+ ", a); if (b == std::string::npos) b = name.size();
         const std::string t = name.substr(a, b - a);
-        for (int i = 0; i < 6; ++i) { if (t == HI[i]) return 1; if (t == LO[i]) return -1; }
+        for (int i = 0; i < 7; ++i) { if (t == HI[i]) return 1; if (t == LO[i]) return -1; }
         a = b + 1;
     }
     return 0;
@@ -225,7 +226,7 @@ public:
         bool stable = false, form = false; size_t a = 0;
         while (a <= name.size()) { size_t b = name.find_first_of("/+ ", a); if (b == std::string::npos) b = name.size(); const std::string t = name.substr(a, b - a);
             const bool on = t == "ONH" || t == "ONL" || t == "LonHI" || t == "LonLO", as = t == "AHI" || t == "ALO" || t == "AsiaHI" || t == "AsiaLO";
-            if (on || (seg == 1 && as)) form = true; else if (as || t == "PDH" || t == "PDL" || t == "PFH" || t == "PFL") stable = true; a = b + 1; }
+            if (on || (seg == 1 && as)) form = true; else if (as || t == "PDH" || t == "PDL" || t == "PFH" || t == "PFL" || t == "PWH" || t == "PWL") stable = true; a = b + 1; }   // (1.3.4) PWH / PWL: the prior week is a finished level
         return form && !stable; }
     // a closed candle (in order); returns the number of new calls
     size_t add(const Candle& c) {
