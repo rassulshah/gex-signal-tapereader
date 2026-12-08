@@ -20,18 +20,19 @@
 
 namespace bpt {
 
-static const char* const VERSION = "1.0.3";   // 1.0.3 (10:52 CT, Rassul on his 3-hour ES chart "it breaks by drawing multiple block profiles instead of the high and low i had it on"): a new drawing on the same two candles REPLACES the old one (addTool); duplicates already saved are merged on load (the latest kept); 1.0.2 (06:36 CT): host accepts IRT's drawn line (type 0); 1.0.1 (06:10 CT review): host only - volume-at-price cache, empty candles, retry throttle, clipping, only LINE events
+static const char* const VERSION = "1.1.0";   // 1.1.0 (11:05 CT, Rassul "do 1-3"): (1) the contract roll - each tool keeps its contract and the closes of its two candles; on another contract it moves by the difference of those candles' closes (rollTo), hidden when the candles are not in the new history; (2) a candle that traded but has no volume at price yet = not loaded (no boxes, a grey "no VAP" tag, retried every 2 s); (3) handles move by IRT's drag event (E_DRAG_DROP: press on a handle, release where it goes) and Shift+click deletes by the click's own candle / price. 1.0.3: 1.0.3 (10:52 CT, Rassul on his 3-hour ES chart "it breaks by drawing multiple block profiles instead of the high and low i had it on"): a new drawing on the same two candles REPLACES the old one (addTool); duplicates already saved are merged on load (the latest kept); 1.0.2 (06:36 CT): host accepts IRT's drawn line (type 0); 1.0.1 (06:10 CT review): host only - volume-at-price cache, empty candles, retry throttle, clipping, only LINE events
 static const int MAX_TOOLS = 20;        // per chart
 static const int HIT_PX = 9;            // a click this close to a handle grabs it
 static const int MID_PX = 9;            // ... to the middle handle (moves both points)
 
-struct Tool { long long t1 = 0, t2 = 0; double p1 = 0, p2 = 0; };
+struct Tool { long long t1 = 0, t2 = 0; double p1 = 0, p2 = 0; double c1 = 0, c2 = 0; std::string sym; };   // (1.1.0) c1 / c2 = the closes of the two candles on contract sym (the roll anchor)
 inline bool sameTool(const Tool& a, const Tool& b) { return a.t1 == b.t1 && a.t2 == b.t2 && a.p1 == b.p1 && a.p2 == b.p2; }
 
 // ---- the file ------------------------------------------------------------------------------------------------------------------
 inline std::string fmt(const std::vector<Tool>& T) {
     std::string s = std::string("BlockProfile ") + VERSION + "\n"; char b[128];
-    for (const Tool& t : T) { std::snprintf(b, sizeof b, "%lld %.10g %lld %.10g\n", t.t1, t.p1, t.t2, t.p2); s += b; }
+    for (const Tool& t : T) { std::snprintf(b, sizeof b, "%lld %.10g %lld %.10g %.10g %.10g ", t.t1, t.p1, t.t2, t.p2, t.c1, t.c2); s += b;
+        std::string sy; for (char ch : t.sym) if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) sy += ch; s += sy.empty() ? "-" : sy; s += "\n"; }   // (1.1.0) + c1 c2 contract
     return s;
 }
 // strict: a bad line is skipped (the rest kept); at most MAX_TOOLS
@@ -47,7 +48,14 @@ inline std::vector<Tool> parse(const std::string& s) {
         t.p1 = std::strtod(p, &q); if (q == p) continue; p = q;
         t.t2 = std::strtoll(p, &q, 10); if (q == p) continue; p = q;
         t.p2 = std::strtod(p, &q); if (q == p) continue; p = q;
-        while (*p == ' ' || *p == '\t') ++p; if (*p) continue;
+        while (*p == ' ' || *p == '\t') ++p;
+        if (*p) {   // (1.1.0) the roll anchor: c1 c2 contract ("-" = none); a 1.0.x line has none
+            t.c1 = std::strtod(p, &q); if (q == p) continue; p = q;
+            t.c2 = std::strtod(p, &q); if (q == p) continue; p = q;
+            while (*p == ' ' || *p == '\t') ++p; std::string sy; while (*p && *p != ' ' && *p != '\t' && sy.size() < 24) sy += *p++;
+            while (*p == ' ' || *p == '\t') ++p; if (*p) continue;
+            if (!std::isfinite(t.c1) || !std::isfinite(t.c2) || t.c1 < 0 || t.c2 < 0) continue;
+            t.sym = sy == "-" ? std::string() : sy; }
         if (t.t1 <= 0 || t.t2 <= 0 || !std::isfinite(t.p1) || !std::isfinite(t.p2) || !(t.p1 > 0) || !(t.p2 > 0)) continue;
         out.push_back(t);
     }
@@ -67,6 +75,16 @@ inline void addTool(std::vector<Tool>& T, const Tool& t, long long tol) {
 }
 // a saved list with repeats: each later one replaces the earlier
 inline std::vector<Tool> dedupe(const std::vector<Tool>& in, long long tol) { std::vector<Tool> o; for (const Tool& t : in) addTool(o, t, tol); return o; }
+
+// (1.1.0) the contract roll: a tool drawn on contract t.sym moves to contract sym by the difference of its two candles' closes there (n1 / n2 =
+// the new contract's closes of the same candles, <= 0 = not in its history). Returns 1 = moved, 0 = nothing to do, -1 = cannot (keep it hidden).
+inline int rollTo(Tool& t, const std::string& sym, double n1, double n2, double tick) {
+    if (sym.empty() || t.sym == sym) return 0;
+    auto snap = [&](double p) { return tick > 0 ? std::round(p / tick) * tick : p; };
+    if (t.sym.empty()) { if (!(n1 > 0) || !(n2 > 0)) return -1; t.sym = sym; t.c1 = n1; t.c2 = n2; return 1; }   // a 1.0.x tool: adopt this contract
+    if (!(t.c1 > 0) || !(t.c2 > 0) || !(n1 > 0) || !(n2 > 0)) return -1;
+    t.p1 = snap(t.p1 + (n1 - t.c1)); t.p2 = snap(t.p2 + (n2 - t.c2)); t.c1 = n1; t.c2 = n2; t.sym = sym; return 1;
+}
 
 // ---- candles by time -----------------------------------------------------------------------------------------------------------
 // the candle ending at t, else the last candle ending before it; -1 = before the history

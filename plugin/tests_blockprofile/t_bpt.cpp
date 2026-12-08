@@ -9,7 +9,7 @@
 static int pass = 0, fail = 0;
 static void C(bool ok, const char* what) { if (ok) ++pass; else { ++fail; std::printf("FAIL %s\n", what); } }
 int main() {
-    C(std::string(bpt::VERSION) == "1.0.3", "version");
+    C(std::string(bpt::VERSION) == "1.1.0", "version");
     // ---- the file
     { std::vector<bpt::Tool> T(2); T[0].t1 = 100; T[0].p1 = 3800.2; T[0].t2 = 200; T[0].p2 = 3812.3; T[1].t1 = 300; T[1].p1 = 1.08655; T[1].t2 = 250; T[1].p2 = 1.0859;
       const std::vector<bpt::Tool> R = bpt::parse(bpt::fmt(T));
@@ -64,5 +64,12 @@ int main() {
       bpt::Tool d = a; d.t1 = 100000; d.t2 = 130000; bpt::addTool(T, d, 10800);
       C(T.size() == 2 && T[0].t1 == 50400 && T[1].t1 == 100000, "(1.0.3) a new drawing on the same two candles replaces the old one");
       std::vector<bpt::Tool> R = { a, b, d, c }; const std::vector<bpt::Tool> D = bpt::dedupe(R, 10800); C(D.size() == 2 && D[1].t1 == 50400, "(1.0.3) saved repeats merged, latest kept"); }
+    { const std::vector<bpt::Tool> L = bpt::parse("BlockProfile 1.0.3\n1796619600 7319.75 1796652000 7207.5\n1796619600 7320 1796652000 7205 7310.5 7212.25 ESZ6\n1 2 3 4 5 6 X Y\n");
+      C(L.size() == 2 && L[0].sym.empty() && L[0].c1 == 0 && L[1].sym == "ESZ6" && L[1].c1 == 7310.5 && L[1].c2 == 7212.25, "(1.1.0) a 1.0.x line and a line with the roll anchor; a bad one skipped");
+      const std::vector<bpt::Tool> R = bpt::parse(bpt::fmt(L)); C(R.size() == 2 && R[0].sym.empty() && R[1].sym == "ESZ6" && R[1].c2 == 7212.25, "(1.1.0) round trip with the anchor");
+      bpt::Tool t = L[1]; C(bpt::rollTo(t, "ESZ6", 1, 1, 0.25) == 0, "(1.1.0) same contract: nothing");
+      C(bpt::rollTo(t, "ESH7", 7365.25, 7266.0, 0.25) == 1 && t.p1 == 7374.75 && t.p2 == 7258.75 && t.sym == "ESH7" && t.c1 == 7365.25, "(1.1.0) roll: each point moves by its candle's close difference");
+      bpt::Tool u2 = L[1]; C(bpt::rollTo(u2, "ESH7", 0, 7266.0, 0.25) == -1 && u2.sym == "ESZ6" && u2.p1 == 7320, "(1.1.0) the candle not in the new history: unchanged (hidden)");
+      bpt::Tool w = L[0]; C(bpt::rollTo(w, "ESZ6", 7310.5, 7212.25, 0.25) == 1 && w.sym == "ESZ6" && w.p1 == 7319.75 && w.c1 == 7310.5, "(1.1.0) a 1.0.x tool adopts the chart's contract, prices unchanged"); }
     std::printf("t_bpt: %d passed, %d failed\n", pass, fail); return fail ? 1 : 0;
 }
