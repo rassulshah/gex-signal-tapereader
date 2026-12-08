@@ -36,6 +36,15 @@ int main() {
     swc::Engine M; M.htfMode = true; M.setMarket("ES", 0.25, 180); chk(!M.htf(), "3-min not htf");
     { swc::Engine N; N.setMarket("ES", 0.25, 10800); chk(!N.htf(), "(1.82.0) the normal Price Wave on a 3-hour chart: not htf (only lsPriceWaveHTF)"); }
     { int wl = 0; for (const auto& p : K) if (p.k == 2 && p.col == 0x00FFFFFF) ++wl; std::printf("white level lines %d\n", wl); chk(wl >= 15, "(1.81.0) a white line per Rly / keyed test (14 Rlys + 8 tests)"); }
+    {   // (1.83.0) the HTF panes
+        swc::View pv; pv.l = 0; pv.t = 0; pv.r = 3000; pv.b = 92; pv.first = 0; pv.last = (int)T.B.size() - 1; pv.bw = 10; pv.lastX = 2600; pv.X = v.X; pv.textW = v.textW;
+        const std::vector<swc::Prim> A = swc::htfPaneLayout(T, pv, 0, "Price Wave HTF"), Bv = swc::htfPaneLayout(T, pv, 1, "Wave Volume HTF");
+        int ba = 0, bb = 0; bool inA = true, inB = true, titleA = false; for (const auto& p : A) { if (p.k == 0) { ++ba; if (p.y0 < pv.t || p.y1 > pv.b) inA = false; } if (p.k == 1 && p.s == "Price Wave HTF" && p.x0 <= 6 && p.y0 <= 2) titleA = true; }
+        for (const auto& p : Bv) if (p.k == 0) { ++bb; if (p.y0 < pv.t || p.y1 > pv.b) inB = false; }
+        std::printf("pane blocks %d / %d\n", ba, bb);
+        chk(ba >= 30 && bb >= 30 && inA && inB, "(1.83.0) a block per wave in both panes, inside the pane");
+        chk(titleA, "(1.83.0) the name at the top left");
+        const std::vector<double> vr = swc::htfVolRatios(T); double mx = 0; for (double x : vr) mx = std::max(mx, x); std::printf("max vol ratio %.2f\n", mx); chk(mx > 1.5 && mx < 10, "volume ratios sane"); }
     chk(std::string(swc::VERSION) >= "1.80.0", "version 1.80.0+");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

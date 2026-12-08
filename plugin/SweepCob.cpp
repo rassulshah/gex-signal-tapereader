@@ -62,7 +62,15 @@ static const bool SWC_SR_BADGE = false;   // (1.57.0) the old-rule SR badge on t
 #define SWC_SEP "/"
 #endif
 
-#if defined(SWC_HTF)
+#if defined(SWC_HTF) && !defined(SWC_ZIG) && defined(SWC_HTF_VOL)
+#define SWC_CLASS WaveVolumeHTF
+#define SWC_NAME "WaveVolumeHTF"
+#define SWC_HTF_ON true
+#elif defined(SWC_HTF) && !defined(SWC_ZIG)
+#define SWC_CLASS PriceWaveHTFPane
+#define SWC_NAME "PriceWaveHTFPane"
+#define SWC_HTF_ON true
+#elif defined(SWC_HTF)
 #define SWC_CLASS PriceWaveHTF
 #define SWC_NAME "PriceWaveHTF"
 #define SWC_HTF_ON true
@@ -218,7 +226,7 @@ void SWC_CLASS::feed(SWState& S) {
 
 // the status file (the pane only): written when its text changed, at most every 30 s; .tmp then rename
 void SWC_CLASS::status(SWState& S) {
-#ifndef SWC_ZIG
+#if !defined(SWC_ZIG) && !defined(SWC_HTF)   // (1.83.0) the HTF panes: no status file (it is the 3-min pane's)
     const long long now = swcMs(); if (now - S.statusMs < 30000 && now >= S.statusMs) return;
     const std::string flex = swcFlex(); if (flex.empty() || S.mkt.empty()) return;
     const std::string text = swc::statusText(S.E, S.sym) + "TUNE," + (S.tuneOn ? "nightly file" : "defaults (" + S.tuneWhy + ")") + "\nSTATUS_WRITE_FAILS," + std::to_string(S.statusFails) + "\n";
@@ -238,7 +246,7 @@ void SWC_CLASS::status(SWState& S) {
 
 // (1.6.0) the Price Wave Cob record for the MQ Reader (swc::recLines): appended once per decided Cob, never rewritten; pane build only
 void SWC_CLASS::record(SWState& S) {
-#ifndef SWC_ZIG
+#if !defined(SWC_ZIG) && !defined(SWC_HTF)   // (1.83.0) the HTF panes: no Cob record
     if (S.E.W.size() == S.recW && S.recLoaded) return;
     const std::string flex = swcFlex(); if (flex.empty() || S.mkt.empty() || S.spb <= 0) return;
     const std::string dir = flex + SWC_SEP "SweepCob", path = dir + SWC_SEP + S.E.mkt + "-" + std::to_string(S.spb) + ".csv";
@@ -748,7 +756,16 @@ int SWC_CLASS::draw(void) {
             bb::bbSet(bb::key("LRA_WPC_", bsym, getSecondsPerBar(), bchart), wv.empty() ? std::string() : std::to_string(bms) + "|" + wv); } catch (...) {}
 #endif
 #else
+#if defined(SWC_HTF)
+        // (1.83.0) the HTF panes: the waves' blocks only, the name at the top left, no read
+#if defined(SWC_HTF_VOL)
+        const std::vector<swc::Prim> P = swc::htfPaneLayout(S->vOk ? S->V : S->E, v, 1, std::string("Wave Volume HTF v") + swc::VERSION);
+#else
+        const std::vector<swc::Prim> P = swc::htfPaneLayout(S->vOk ? S->V : S->E, v, 0, std::string("Price Wave HTF v") + swc::VERSION);
+#endif
+#else
         const std::vector<swc::Prim> P = swc::paneLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr);
+#endif
 #endif
         const int L = pane.left, T = pane.top, R = pane.right, Bt = pane.bottom;
         for (const swc::Prim& p : P) {
@@ -846,15 +863,23 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_HTF)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // (1.82.0) on the 3-hour price chart
     p->setDescription("LRA Price Wave HTF - the 3-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P, key-level lines. Add to the price pane of a 3-hour chart.");
-    p->setVersion("1.82.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.83.0");   // = swc::VERSION (gex-build reads this literal)
+#elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
+    p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
+    p->setDescription("LRA Wave Volume HTF - one block per 3-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 3-hour chart.");
+    p->setVersion("1.83.0");   // = swc::VERSION (gex-build reads this literal)
+#elif defined(SWC_HTF)
+    p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
+    p->setDescription("LRA Price Wave HTF pane - one block per 3-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 3-hour chart.");
+    p->setVersion("1.83.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.82.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.83.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.82.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.83.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

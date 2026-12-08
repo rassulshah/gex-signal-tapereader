@@ -39,7 +39,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.82.0";   // 1.82.0 (Rassul 2026-12-08 14:52-14:56 CT "what we discussed should not be drawing relative strength etc.. maybe you should create a htf separate version", "go"): the 3-hour rules only in lsPriceWaveHTF (Engine::htfMode); its P label without the lots
+static const char* const VERSION = "1.83.0";   // 1.83.0 (Rassul 2026-12-08 15:00-15:03 CT "also create a Price Wave and Wave Volume for the HTF chart", "it will not need a read", "put the name of the indicators to the left top", "no blackspace", "build"): htfPaneLayout - the Price Wave HTF and Wave Volume HTF panes (lsPriceWaveHTFPane / lsWaveVolumeHTF)
+// was static const char* const VERSION = "1.82.0";   // 1.82.0 (Rassul 2026-12-08 14:52-14:56 CT "what we discussed should not be drawing relative strength etc.. maybe you should create a htf separate version", "go"): the 3-hour rules only in lsPriceWaveHTF (Engine::htfMode); its P label without the lots
 // was static const char* const VERSION = "1.81.0";   // 1.81.0 (2026-12-08 14:39 CT, Rassul "draw a small white line indicating the level that the rly or tst swept", "build"): 3-hour - a short white line at the level each Rly broke / each test swept; the right-side labels use LHI / LLO / AHI / ALO
 // was static const char* const VERSION = "1.80.0";   // 1.80.0 (Rassul 2026-12-08 12:14-13:54 CT, the 3-hour Rly mockup v15, "okay build"): THE 3-HOUR RULES on a 3-hour+ chart - Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), pullbacks without the volume rule (Toi 0.25 ATR / 30%, Tpoc 0.2 ATR, Rev low 0.1 ATR), compact block boxes (ratio only), key-level lines (keyLevelLayout)
 // was static const char* const VERSION = "1.76.0";   // 1.76.0 (1.76.0, Rassul 2026-12-08 13:31 CT "indicate the key level that was swept on tests also, on the second line and move the retracement to the third line"): Tst / Tbo / Tpoc / Toi badges - line 2 the key level the pivot swept, line 3 the retracement
@@ -1404,6 +1405,34 @@ inline std::vector<Prim> keyLevelLayout(const Engine& E, const View& v, double t
         if (y != ls[i].first) { Prim c; c.k = 2; c.thin = true; c.x0 = lx - 6; c.x1 = lx; c.y0 = ls[i].first; c.y1 = y; c.col = q.c; out.push_back(c); }
         Prim f; f.k = 0; f.x0 = lx; f.x1 = lx + w; f.y0 = y - h / 2; f.y1 = y + h / 2; f.col = q.c; out.push_back(f);
         Prim t; t.k = 1; t.s = txt; t.col = 0x00000000; t.x0 = lx; t.x1 = lx + w; t.y0 = f.y0; t.y1 = f.y1; t.ctr = true; out.push_back(t); }
+    return out;
+}
+// (1.83.0, Rassul 2026-12-08 15:00-15:03 CT "also create a Price Wave and Wave Volume for the HTF chart", "it will not need a read", "put the name of the indicators to the left top", "no blackspace", "build") THE HTF PANES (mockup v20): one block per ZigZag wave across its candles, filling the
+// pane (no empty space, no read); mode 0 = Price Wave HTF (the wave's distance ratio w.dr), mode 1 = Wave Volume HTF (the wave's volume / the average
+// of the previous 20 same-way waves, 5+); green up / red down, bright at 1.5+; the value above the block; the name at the top left
+inline std::vector<double> htfVolRatios(const Engine& D) {
+    std::vector<double> r(D.W.size(), 0.0);
+    for (size_t k = 0; k < D.W.size(); ++k) { const Wave& w = D.W[k]; if (w.s < 0 || w.e < 0) continue; double sm = 0; int m = 0;
+        for (size_t q = k; q-- > 0 && m < 20;) { const Wave& u = D.W[q]; if (u.dir != w.dir || u.s < 0 || u.e < 0) continue; sm += waveVol(D, u); ++m; }
+        if (m >= 5 && sm > 0) r[k] = waveVol(D, w) / (sm / m); }
+    return r;
+}
+inline std::vector<Prim> htfPaneLayout(const Engine& D, const View& v, int mode, const std::string& title) {
+    std::vector<Prim> out; const int n = (int)D.B.size(); if (!v.X || n < 2) return out;
+    const std::vector<double> vr = mode == 1 ? htfVolRatios(D) : std::vector<double>();
+    auto val = [&](size_t k) { return mode == 1 ? vr[k] : D.W[k].dr; };
+    double mx = 0; for (size_t k = 0; k < D.W.size(); ++k) { const Wave& w = D.W[k]; if (w.s < 0 || w.e < 0 || w.e < v.first || w.s > v.last) continue; const double x = val(k); if (std::isfinite(x)) mx = std::max(mx, x); }
+    mx = std::max(mx, 1.0);
+    const int th = v.textH, base = v.b - 2, hmax = std::max(8, v.b - v.t - th - 6);
+    for (size_t k = 0; k < D.W.size(); ++k) { const Wave& w = D.W[k]; if (w.s < 0 || w.e < 0 || w.e < v.first || w.s > v.last || w.e >= n) continue;
+        const double x = val(k); if (!(x > 0) || !std::isfinite(x)) continue;
+        const int x0 = std::max(v.l, (int)std::lround(v.X(w.s))), x1 = std::min(v.lastX, (int)std::lround(v.X(w.e))); if (x1 <= x0) continue;
+        const int h = std::max(2, (int)std::lround(x / mx * hmax)); const bool big = x >= 1.5 - 1e-9;
+        Prim f; f.k = 0; f.x0 = x0; f.x1 = x1 - 1; f.y0 = base - h; f.y1 = base; f.col = w.dir > 0 ? (big ? C_UP : C_UP_DIM) : (big ? C_DN : C_DN_DIM); f.bar = w.e; out.push_back(f);
+        char b[24]; if (mode == 1) std::snprintf(b, sizeof b, "%.1fx", std::min(99.9, x)); else std::snprintf(b, sizeof b, "%.1f", std::min(99.9, x));
+        const int tw = v.textW ? v.textW(b) : (int)std::strlen(b) * 7; const int cx = (x0 + x1) / 2;
+        if (x1 - x0 >= tw - 6) { Prim t; t.k = 1; t.s = b; t.col = C_TXT; t.plain = !big; t.ctr = true; t.x0 = cx - tw / 2 - 2; t.x1 = cx + tw / 2 + 2; t.y1 = std::max(v.t + th, base - h - 1); t.y0 = t.y1 - th; out.push_back(t); } }
+    { Prim t; t.k = 1; t.s = title; t.col = C_TXT; t.x0 = v.l + 4; t.x1 = v.l + 4 + (v.textW ? v.textW(title) : (int)title.size() * 7) + 4; t.y0 = v.t + 1; t.y1 = v.t + 1 + th; out.push_back(t); }
     return out;
 }
 } // namespace swc
