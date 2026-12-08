@@ -15,7 +15,7 @@ static std::vector<std::string> sp(const std::string& l) { std::vector<std::stri
 static std::string slurp(const char* p) { std::ifstream in(p, std::ios::binary); std::stringstream s; s << in.rdbuf(); return s.str(); }
 static bool has(const std::string& s, const char* w) { return s.find(w) != std::string::npos; }
 int main() {
-    C(std::string(nowl::VERSION) == "1.7.0" && std::string(hl::HL_VERSION) >= std::string("2.47.0") && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "NowLevels 1.7.0, lsHodLod 2.47.0 = the settings version");
+    C(std::string(nowl::VERSION) >= std::string("1.7.0") && std::string(hl::HL_VERSION) >= std::string("2.47.0") && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "NowLevels 1.7.0 or later, lsHodLod 2.47.0+ = the settings version");
     for (const char* n : { "ONH", "ONL", "LHI", "LLO", "LonHI", "AHI", "AsiaLO", "PDH", "PDL", "PFH", "PFL", "PWH", "PWL", "CWH", "CWL", "R1", "R2", "S1", "S2" }) C(nowl::major(n), std::string("major: ") + n);
     for (const char* n : { "PHH", "PHL", "2hH", "3hL", "1hL", "VAH", "VAL", "PhrH", "PhrL", "DPoc", "Open", "" }) C(!nowl::major(n), std::string("not major: ") + n);
     const double tick = 0.1; const long long D = 3878236800LL - nowl::E1904, s0 = D - 7 * 3600 + 180;
@@ -51,10 +51,12 @@ int main() {
       const std::vector<nowl::Key> k = keysAt(n); const std::string st = std::to_string(D + 7 * 3600 + 57 * 60 + nowl::E1904);
       const std::string bk = lineAt(n, "WY|1|GC|180|0.24.0\n" + st + "|Bk|1|ONH|36364|V99+\n", k), swH = lineAt(n, "WY|1|GC|180|0.23.0\n" + st + "|Sw|1|PhrL|36125|V99+\n", k);
       const std::string swM = lineAt(n, "WY|1|GC|180|0.24.0\n" + st + "|Sw|1|ONL|36125|V99+\n", k), bkH = lineAt(n, "WY|1|GC|180|0.24.0\n" + st + "|Bk|1|1hH|36270|V99+\n", k), bk3 = lineAt(n, "WY|1|GC|180|0.24.0\n" + st + "|Bk|1|R1|36364|V99+\n", k);
-      C(has(bk, "[BREAK] {") && has(bk, " ONH}"), "a Bk ONH mark on the closed candle: [BREAK] {ONH} - " + bk);
+      // (2026-12-07 nightly FIX FIRST) NowLevels 1.9.1 / lsHodLod 2.59.2, Rassul 2026-12-02 "The break to remove is the badge that is displayed in the price chart":
+      // no BREAK badge; the line falls through to the Next levels and the Last Bk part names the broken level (was: [BREAK] {ONH} / [BREAK] {R1})
+      C(!nowl::NL_BREAK && !has(bk, "BREAK]") && has(bk, "Next") && has(bk, "LAST BK \xE2\x86\x91 ONH"), "a Bk ONH mark on the closed candle: no BREAK badge (12-02), Next + LAST BK ONH - " + bk);
       C(!has(swH, "SWEEP:") && has(swH, "Next"), "a Sw on PhrL (not major) gives no SWEEP badge - " + swH);
       C(has(swM, "[VOB] {") && has(swM, " ONL}"), "a Sw on a session level: SWEEP - " + swM);
       C(!has(bkH, "BREAK") && !has(bkH, "LAST BK") && !has(bkH, "1hH"), "a Bk on an hour level: no BREAK badge, no Last Bk part - " + bkH);
-      C(has(bk3, "[BREAK] {") && has(bk3, " R1}"), "a Bk on the 3h R1: [BREAK] {R1} - " + bk3); }
+      C(!has(bk3, "BREAK]") && has(bk3, "Next") && has(bk3, "LAST BK \xE2\x86\x91 R1"), "a Bk on the 3h R1: no BREAK badge (12-02), Next + LAST BK R1 - " + bk3); }
     std::printf("t_hl2440 (lsHodLod 2.47.0): %d passed, %d failed\n", ok, f); return f ? 1 : 0;
 }

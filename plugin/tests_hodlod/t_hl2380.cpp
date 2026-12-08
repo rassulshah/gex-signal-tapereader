@@ -36,7 +36,7 @@ int main() {
             { "O", "building", "building", C_RED }, { "O", "leaving", "leaving", C_GREEN }, { "O", "H", "holding", C_RED }, { "O", "P", "pulled", C_GREEN } };
         for (const C& c : cs) { const Liq q = parseLiq(file(std::string("L|ONH|408|") + c.side + "|" + c.st + "|1|" + std::to_string(NOW - 100) + "|0\n"), "ES", 180, NOW);
             const std::vector<Seg> v = segments(o, q); const std::string p = plain(v);
-            const std::string want = std::string("[TESTING: ONH Bk / Sw] \xE2\x94\x82 ") + (c.side[0] == 'B' ? "Bids " : "Offers ") + c.word;
+            const std::string want = std::string("[TESTING] {ONH} \xE2\x94\x82 ") + (c.side[0]   /* (2026-12-07 nightly) NowLevels 1.7.0 chips: "[TESTING] {ONH}" - was "[TESTING: ONH Bk / Sw]" */ == 'B' ? "Bids " : "Offers ") + c.word;
             CHECK(p.rfind(want, 0) == 0 && wordCol(v, c.word) == c.col, std::string(c.side) + " " + c.st + ": " + p); } }
     std::printf("[2] only shown states\n");
     {   const Out o = testingOnh();
@@ -56,7 +56,7 @@ int main() {
         q = parseLiq(file(r, "ES", 180, NOW + 600), "ES", 180, NOW); CHECK(!q.ok, "a stamp 10 min in the future: no phrase"); }
     std::printf("[4] WATCH names the level; merged rows\n");
     {   const Out o = watchCase(); const std::string base = plain(segments(o));
-        CHECK(base.rfind("[WATCH: ALO", 0) == 0, "fixture: WATCH ALO ... : " + base);
+        CHECK(base.rfind("Next {\xE2\x86\x93 ALO}", 0) == 0, "fixture: WATCH ALO ... (NowLevels 1.8.0: the WATCH word reads Next): " + base);
         const std::string p = plain(segments(o, parseLiq(file("L|AsiaLO|398|B|leaving|1|5|0\n"), "ES", 180, NOW)));
         CHECK(p.find("\xE2\x94\x82 ALO bids leaving") != std::string::npos, "WATCH: \"ALO bids leaving\": " + p);
         const std::string p2 = plain(segments(testingOnh(), parseLiq(file("L|PFL\xB7ONH|408|O|P|1|5|0\n"), "ES", 180, NOW)));
@@ -69,7 +69,7 @@ int main() {
         const Draw wide = layout(all, meas, 500, 100, 0, 1000, 10); CHECK(wide.ok && wide.level == 0 && wide.shown == (int)all.size(), "wide: everything");
         int wAll = 0; { Draw d = layout(fit(all, 3), meas, 500, 100, 0, 100000, 10); wAll = d.r - d.l; }
         const Draw mid = layout(all, meas, 500, 100, 0, wAll + 2, 10);
-        bool phrase = false, next = false; for (const Item& it : mid.items) { if (it.s == "holding") phrase = true; if (it.s == "Next") next = true; }
+        bool phrase = false, next = false; for (const Item& it : mid.items) { if (it.s == "holding") phrase = true; if (it.s == "Next" || it.s == "NEXT") next = true; }   /* (2026-12-07) 1.7.0 chips print NEXT */
         CHECK(mid.ok && mid.level == 3 && !phrase && next, "narrower: the phrase drops first, Next stays"); }
     std::printf("[6] two markets\n");
     {   const std::string es = file("L|ONH|408|B|H|1|5|0\n", "ES");
@@ -80,7 +80,7 @@ int main() {
         CHECK(s.find(std::string("p->setVersion(\"") + hl::HL_VERSION + "\")") != std::string::npos /* (2.39.0) version-agnostic: = HL_VERSION */ && s.find(" *  2.38.0 (2026-11-20 06:04 CT") != std::string::npos, "setVersion + header comment 2.38.0");
         CHECK(s.find("\"levelliq-\" + S->mkt + \"-\" + std::to_string(S->per) + \".txt\"") != std::string::npos && s.find("nowl::segments(S->nlOut, lq)") != std::string::npos && s.find("nowE - S->nlLiqChecked >= 3") != std::string::npos, "host reads levelliq-<MKT>-<per>.txt at most every 3 s and passes it to segments");
         CHECK(s.find(",liq \" + S->nlLiqWhy") != std::string::npos, "status names the liq file state");
-        CHECK(std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION && std::string(nowl::VERSION).rfind("1.3.", 0) == 0, "PLUGIN_VERSION = HL_VERSION (2.39.0: version-agnostic), NowLevels 1.3.x (2.39.1: 1.3.1)");
+        CHECK(std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION && std::string(nowl::VERSION) >= std::string("1.3.0"), "PLUGIN_VERSION = HL_VERSION (2.39.0: version-agnostic), NowLevels 1.3.0 or later (2026-12-07: 1.9.1)");
         const std::string g = rd("../HodLodLogic.h"); CHECK(g.find(std::string("static const char* const HL_VERSION = \"") + hl::HL_VERSION + "\"") != std::string::npos && g.find("was HL_VERSION = \"2.38.0\"") != std::string::npos, "HodLodLogic HL_VERSION literal (2.38.0 kept in the history)"); }
     std::printf("t_hl2380 (lsHodLod 2.38.0): %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
