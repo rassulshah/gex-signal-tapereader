@@ -28,6 +28,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <set>
@@ -38,7 +39,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.80.0";   // 1.80.0 (Rassul 2026-12-08 12:14-13:54 CT, the 3-hour Rly mockup v15, "okay build"): THE 3-HOUR RULES on a 3-hour+ chart - Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), pullbacks without the volume rule (Toi 0.25 ATR / 30%, Tpoc 0.2 ATR, Rev low 0.1 ATR), compact block boxes (ratio only), key-level lines (keyLevelLayout)
+static const char* const VERSION = "1.81.0";   // 1.81.0 (2026-12-08 14:39 CT, Rassul "draw a small white line indicating the level that the rly or tst swept", "build"): 3-hour - a short white line at the level each Rly broke / each test swept; the right-side labels use LHI / LLO / AHI / ALO
+// was static const char* const VERSION = "1.80.0";   // 1.80.0 (Rassul 2026-12-08 12:14-13:54 CT, the 3-hour Rly mockup v15, "okay build"): THE 3-HOUR RULES on a 3-hour+ chart - Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), pullbacks without the volume rule (Toi 0.25 ATR / 30%, Tpoc 0.2 ATR, Rev low 0.1 ATR), compact block boxes (ratio only), key-level lines (keyLevelLayout)
 // was static const char* const VERSION = "1.76.0";   // 1.76.0 (1.76.0, Rassul 2026-12-08 13:31 CT "indicate the key level that was swept on tests also, on the second line and move the retracement to the third line"): Tst / Tbo / Tpoc / Toi badges - line 2 the key level the pivot swept, line 3 the retracement
 // was static const char* const VERSION = "1.75.0";   // 1.75.0 (2026-12-08 13:20 CT, Rassul "i cant see the black font, use black for the 1st line and then white for the 2nd lines for all badges"): every badge - line 1 black, line 2 (and 3) white
 // was static const char* const VERSION = "1.74.0";   // 1.74.0 (2026-12-08 13:18 CT, Rassul "do it also"): Tpoc counts within 0.15 ATR short of P (was 0.10)
@@ -1370,6 +1372,19 @@ inline std::vector<Prim> keyLevelLayout(const Engine& E, const View& v, double t
             Prim l; l.k = 2; l.thin = f != 4; l.x0 = std::max(x0, v.l); l.x1 = x1; l.y0 = l.y1 = y; l.col = c; out.push_back(l);
             if (sw >= 0) { Prim t; t.k = 2; t.thin = false; t.x0 = t.x1 = x1; t.y0 = y - 4; t.y1 = y + 4; t.col = c; out.push_back(t); }
             if (cur && sw < 0) { bool m = false; for (Lab& q : lab) if (std::fabs(q.v - x) < tick * 0.5) { q.nm += "/" + nm; m = true; break; } if (!m) lab.push_back(Lab{ nm, x, COL[f] }); } } }
+    // (1.81.0, Rassul 2026-12-08 14:38 CT "draw a small white line indicating the level that the rly or tst swept", 14:39 "build") a short white
+    // line (3 candles) at the key level each Rly broke (its badge's 2nd line, on the first candle of the wave that crossed it) and each test's pivot
+    // swept (on the pivot candle); the level's price from the session of those candles
+    {   auto lvAt = [&](const std::string& nm0, int i0, int i1) { const std::string nm = nm0.substr(0, nm0.find('/')); double r = NAN; if (nm.empty()) return r;
+            for (int i = std::min(i1, n - 1); i >= std::max(i0, 0); --i) { const auto it = E.L.find(E.cls[(size_t)i].sess); if (it == E.L.end()) continue; const auto q = it->second.find(nm); if (q != it->second.end() && std::isfinite(q->second)) return q->second; }
+            return r; };
+        auto tickAt = [&](double lv, int i) { if (!std::isfinite(lv) || i < v.first - 2 || i > v.last + 2) return; const int y = (int)std::lround(v.Y(lv)); if (y < v.t || y > v.b) return;
+            Prim l; l.k = 2; l.thin = false; l.x0 = std::max(v.l, (int)std::lround(v.X(i) - v.bw * 1.6)); l.x1 = std::min(v.lastX, (int)std::lround(v.X(i) + v.bw * 1.6)); l.y0 = l.y1 = y; l.col = 0x00FFFFFF; if (l.x1 > l.x0) out.push_back(l); };
+        for (size_t k = 0; k < E.W.size(); ++k) { const Wave& w = E.W[k]; if (w.s < 0 || w.e < 0 || w.e >= n) continue;
+            if (w.rly && !w.cob) { const std::string nm = rlyBroke(E, k); const double lv = lvAt(nm, w.s, w.e); if (!std::isfinite(lv)) continue;
+                int c = w.e; for (int i = w.s; i <= w.e; ++i) if (E.B[(size_t)i].l <= lv && E.B[(size_t)i].h >= lv) { c = i; break; } tickAt(lv, c); }
+            else if (w.tst || w.bkt || w.tpoc || w.toi) { Wave tw; tw.lv = E.pullSwept(w); tw.dir = -w.dir; if (tw.lv.empty()) continue; const std::string key = cobKey(tw);
+                if (key.empty() || brokeRank(key) >= 14) continue; tickAt(lvAt(key, w.e - 8, w.e), w.e); } } }
     if (lab.empty()) return out;
     const double px = E.B[(size_t)n - 1].c; std::vector<Lab> up, dn;
     for (const Lab& q : lab) (q.v >= px ? up : dn).push_back(q);
@@ -1378,7 +1393,10 @@ inline std::vector<Prim> keyLevelLayout(const Engine& E, const View& v, double t
     std::vector<std::pair<int, Lab> > ls; for (const Lab& q : up) ls.push_back(std::make_pair((int)std::lround(v.Y(q.v)), q)); for (const Lab& q : dn) ls.push_back(std::make_pair((int)std::lround(v.Y(q.v)), q));
     std::sort(ls.begin(), ls.end(), [](const std::pair<int, Lab>& a, const std::pair<int, Lab>& b) { return a.first < b.first; });
     const int h = v.textH + 2; std::vector<int> ly; for (size_t i = 0; i < ls.size(); ++i) { int y = ls[i].first; if (i && y - ly.back() < h + 1) y = ly.back() + h + 1; ly.push_back(y); }
-    for (size_t i = 0; i < ls.size(); ++i) { const Lab& q = ls[i].second; const std::string txt = q.nm + " " + wpPrice(q.v, tick);
+    // (1.81.0, Rassul 2026-12-08 14:40 CT "only on the badges on the side, LonHI to LHI, AsiaHI to AHI, LonLO to LLO, ALO for asia low") short names on the labels only
+    auto shortNm = [](std::string t) { auto sub = [&t](const char* a, const char* b) { size_t p = 0; while ((p = t.find(a, p)) != std::string::npos) { t.replace(p, std::strlen(a), b); p += std::strlen(b); } };
+        sub("LonHI", "LHI"); sub("LonLO", "LLO"); sub("AsiaHI", "AHI"); sub("AsiaLO", "ALO"); return t; };
+    for (size_t i = 0; i < ls.size(); ++i) { const Lab& q = ls[i].second; const std::string txt = shortNm(q.nm) + " " + wpPrice(q.v, tick);
         const int w = (v.textW ? v.textW(txt) : (int)txt.size() * 7) + 8; int lx = v.lastX + 8; if (lx + w > v.r - 2) lx = v.r - 2 - w;
         const int y = ly[i]; if (y - h / 2 < v.t || y + h / 2 > v.b) continue;
         if (y != ls[i].first) { Prim c; c.k = 2; c.thin = true; c.x0 = lx - 6; c.x1 = lx; c.y0 = ls[i].first; c.y1 = y; c.col = q.c; out.push_back(c); }

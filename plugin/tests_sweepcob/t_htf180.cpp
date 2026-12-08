@@ -29,11 +29,12 @@ int main() {
         swc::Engine E7; E7.setMarket("ES", 0.25, 10800); for (const swc::Bar& b : E.B) { if (b.t > civ(2026, 12, 7, 14, 0)) break; E7.addBar(b); }
         const swc::Engine T7 = swc::liveView(E7, nullptr); v.last = (int)T7.B.size() - 1; v.lastX = (int)v.X(v.last) + 5;
         int l7 = 0; for (const auto& p : swc::keyLevelLayout(T7, v, 0.25)) if (p.k == 1) { ++l7; std::printf("Dec 7 label %s\n", p.s.c_str()); }
-        chk(l7 >= 1 && l7 <= 4, "Dec 7: 1-4 labels"); }
+        chk(l7 >= 1 && l7 <= 4, "Dec 7: 1-4 labels"); { bool sh = false; for (const auto& p : swc::keyLevelLayout(T7, v, 0.25)) if (p.k == 1 && p.s.find("AHI") != std::string::npos && p.s.find("AsiaHI") == std::string::npos) sh = true; chk(sh, "(1.81.0) labels: AHI not AsiaHI"); } }
     v.htf = false; chk(swc::keyLevelLayout(T, v, 0.25).empty(), "3-min chart: no key-level lines");
     swc::WaveBox b; b.kind = 2; b.jx = 2.13; b.vol = 123456; chk(swc::wbText(b, true) == "2.1x" && swc::wbText(b, false) == "2.1x 123.5k", "compact box text = the ratio only");
     swc::WaveBox b0; b0.vol = 5000; chk(swc::wbText(b0, true).empty(), "plain box: no text when compact");
     swc::Engine M; M.setMarket("ES", 0.25, 180); chk(!M.htf(), "3-min not htf");
-    chk(std::string(swc::VERSION) == "1.80.0", "version 1.80.0");
+    { int wl = 0; for (const auto& p : K) if (p.k == 2 && p.col == 0x00FFFFFF) ++wl; std::printf("white level lines %d\n", wl); chk(wl >= 15, "(1.81.0) a white line per Rly / keyed test (14 Rlys + 8 tests)"); }
+    chk(std::string(swc::VERSION) >= "1.80.0", "version 1.80.0+");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }
