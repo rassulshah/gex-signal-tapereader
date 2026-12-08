@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.74.0";   // 1.74.0 (2026-12-08 13:18 CT, Rassul "do it also"): Tpoc counts within 0.15 ATR short of P (was 0.10)
+static const char* const VERSION = "1.75.0";   // 1.75.0 (2026-12-08 13:20 CT, Rassul "i cant see the black font, use black for the 1st line and then white for the 2nd lines for all badges"): every badge - line 1 black, line 2 (and 3) white
+// was static const char* const VERSION = "1.74.0";   // 1.74.0 (2026-12-08 13:18 CT, Rassul "do it also"): Tpoc counts within 0.15 ATR short of P (was 0.10)
 // was static const char* const VERSION = "1.73.0";   // 1.73.0 (2026-12-08 13:13 CT, Rassul "but the first one touches and pierces it ?", "fix it"): Tpoc = the pullback reaches P (within 0.1 ATR short, or through it), no close more than 0.1 ATR beyond P, no 70%-distance cap
 // was static const char* const VERSION = "1.72.0";   // 1.72.0 (2026-12-08 13:07 CT, Rassul "if price qualifies for multiple types of tests including tpoc, show tpoc", "go"): Tpoc wins over Tst / Tbo / Toi
 // was static const char* const VERSION = "1.71.0";   // 1.71.0 (2026-12-08 12:45 CT, Rassul "its the first box from the low (origin) going up", "build"): P = the biggest row in the first highlighted box from the origin (or the box after it toward the extreme); old rule when none
@@ -949,10 +950,10 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             const int hh = d.l2.empty() ? v.textH : 2 * v.textH - ROW2_CUT;
             Prim f; f.k = 0; f.col = d.col; f.x0 = p.x1 - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = w.e;
             if (!place(f, 3, hh)) continue;
-            Prim g; g.k = 1; g.s = b2; g.col = 0x00FFFFFF; g.x0 = f.x0; g.x1 = f.x1; g.y0 = f.y0; g.y1 = f.y0 + v.textH; g.ctr = true;
+            Prim g; g.k = 1; g.s = b2; g.col = 0x00000000; g.x0 = f.x0; g.x1 = f.x1; g.y0 = f.y0; g.y1 = f.y0 + v.textH; g.ctr = true;
             badges.push_back(f); tx.push_back(g);
-            if (!d.l2.empty()) { Prim g2 = g; g2.s = d.l2; g2.sub2 = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; if (d.ofl) g2.col = (d.col == C_RLY || d.s == "Cob") ? 0x00FFFFFF : 0x00000000;   /* (1.69.9, Rassul 09:28 "and also make it white color") the Cob's level in white */ tx.push_back(g2);   // (1.47.0) black letters; (1.54.0, Rassul 16:33 "the second line for Rly cant be seen, so make it white") white on the blue Rly
-                if (d.ofl) { Prim ln; ln.k = 2; ln.thin = true; ln.col = d.col == C_RLY ? 0x00FFFFFF : 0x00000000; ln.x0 = f.x0 + 2; ln.x1 = f.x1 - 2; ln.y0 = ln.y1 = f.y0 + v.textH - 1; badges.push_back(ln); } } }   // the faint line under the name
+            if (!d.l2.empty()) { Prim g2 = g; g2.s = d.l2; g2.sub2 = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; g2.col = 0x00FFFFFF;   /* (1.75.0, Rassul 2026-12-08 13:20 CT "i cant see the black font, use black for the 1st line and then white for the 2nd lines for all badges") line 1 black, line 2 white */   /* (1.69.9, Rassul 09:28 "and also make it white color") the Cob's level in white */ tx.push_back(g2);   // (1.47.0) black letters; (1.54.0, Rassul 16:33 "the second line for Rly cant be seen, so make it white") white on the blue Rly
+                if (d.ofl) { Prim ln; ln.k = 2; ln.thin = true; ln.col = 0x00000000; ln.x0 = f.x0 + 2; ln.x1 = f.x1 - 2; ln.y0 = ln.y1 = f.y0 + v.textH - 1; badges.push_back(ln); } } }   // the faint line under the name
     }
     // (1.13.0) the Rev badge on its candle: green over a bullish Rev candle, red under a bearish one, past what is already placed
     std::vector<Prim> dots;   // (1.31.0) the thrust dot in the middle of each R candle, drawn last (over the candle)
@@ -1027,7 +1028,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                                 if (!hit) ok = true; else edge = up ? f.y0 - 2 : f.y1 + 2; }
                             if (ok) { bBoxes.push_back(f);
                                 Prim g1; g1.k = 1; g1.s = "B"; g1.col = 0x00000000; g1.x0 = f.x0; g1.x1 = f.x1; g1.ctr = true; g1.y0 = f.y0; g1.y1 = f.y0 + v.textH; g1.bar = i; bLetters.push_back(g1);
-                                Prim g2; g2.k = 1; g2.s = l2; g2.col = 0x00000000; g2.plain = true; g2.sub2 = true; g2.x0 = f.x0; g2.x1 = f.x1; g2.ctr = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y0 + 2 * v.textH - ROW2_CUT; g2.bar = i; bLetters.push_back(g2);
+                                Prim g2; g2.k = 1; g2.s = l2; g2.col = 0x00FFFFFF; g2.plain = true; g2.sub2 = true; g2.x0 = f.x0; g2.x1 = f.x1; g2.ctr = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y0 + 2 * v.textH - ROW2_CUT; g2.bar = i; bLetters.push_back(g2);
                                 Prim g3 = g2; g3.s = l3; g3.y0 = g2.y1; g3.y1 = f.y1; bLetters.push_back(g3); } }   // (1.64.0) line 3: VolTH
                         if (F_ON && first) { first = false;   // (1.43.0, Rassul 06:24 CT "remove the white F": off)  (1.8.0) F = the first of the next 3 candles in the Rly's colour with a higher high and close than the break candle (bear: lower)
                             for (int j = i + 1; j < n && j <= i + 3; ++j) { const Bar& fb = E.B[(size_t)j];
@@ -1075,7 +1076,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             if (!ok) continue;
             stp.push_back(f);
             Prim g1; g1.k = 1; g1.s = "Stp"; g1.col = 0x00000000; g1.x0 = f.x0; g1.x1 = f.x1; g1.ctr = true; g1.y0 = f.y0; g1.y1 = f.y0 + rowH; g1.bar = o;
-            Prim g2 = g1; g2.s = l2; g2.plain = true; g2.sub2 = true; g2.y0 = f.y0 + rowH; g2.y1 = f.y1;
+            Prim g2 = g1; g2.s = l2; g2.col = 0x00FFFFFF; g2.plain = true; g2.sub2 = true; g2.y0 = f.y0 + rowH; g2.y1 = f.y1;   // (1.75.0) line 2 white
             bLetters.push_back(g1); bLetters.push_back(g2); }
         bBoxes.insert(bBoxes.end(), stp.begin(), stp.end()); }
     P.insert(P.end(), badges.begin(), badges.end());
