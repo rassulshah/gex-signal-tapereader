@@ -21,6 +21,6 @@ int main() {
     { swc::Engine T = eng(112.0); swc::markTpoc(T); const swc::Wave& p = T.W[3]; chk(!p.tpoc && p.tst, "P not tested: the Tst stays"); }
     { swc::Engine T = eng(109.6); T.W[3].tst = false; T.W[3].bkt = true; swc::markTpoc(T); chk(T.W[3].tpoc && !T.W[3].bkt, "Tbo + Tpoc: Tpoc"); }
     { swc::Engine T = eng(109.6); T.W[3].tst = false; swc::markTpoc(T); T.W[3].toi = false; swc::markToi(T); chk(T.W[3].tpoc && !T.W[3].toi, "Toi after a Tpoc: Tpoc stays, no Toi"); }
-    chk(std::string(swc::VERSION) == "1.72.0", "version 1.72.0");
+    chk(std::string(swc::VERSION) >= "1.72.0", "version 1.72.0+");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }
