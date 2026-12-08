@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.75.0";   // 1.75.0 (2026-12-08 13:20 CT, Rassul "i cant see the black font, use black for the 1st line and then white for the 2nd lines for all badges"): every badge - line 1 black, line 2 (and 3) white
+static const char* const VERSION = "1.76.0";   // 1.76.0 (1.76.0, Rassul 2026-12-08 13:31 CT "indicate the key level that was swept on tests also, on the second line and move the retracement to the third line"): Tst / Tbo / Tpoc / Toi badges - line 2 the key level the pivot swept, line 3 the retracement
+// was static const char* const VERSION = "1.75.0";   // 1.75.0 (2026-12-08 13:20 CT, Rassul "i cant see the black font, use black for the 1st line and then white for the 2nd lines for all badges"): every badge - line 1 black, line 2 (and 3) white
 // was static const char* const VERSION = "1.74.0";   // 1.74.0 (2026-12-08 13:18 CT, Rassul "do it also"): Tpoc counts within 0.15 ATR short of P (was 0.10)
 // was static const char* const VERSION = "1.73.0";   // 1.73.0 (2026-12-08 13:13 CT, Rassul "but the first one touches and pierces it ?", "fix it"): Tpoc = the pullback reaches P (within 0.1 ATR short, or through it), no close more than 0.1 ATR beyond P, no 70%-distance cap
 // was static const char* const VERSION = "1.72.0";   // 1.72.0 (2026-12-08 13:07 CT, Rassul "if price qualifies for multiple types of tests including tpoc, show tpoc", "go"): Tpoc wins over Tst / Tbo / Toi
@@ -221,6 +222,24 @@ struct Engine {
                     if (v != it->second.end() && std::isfinite(v->second) && through(v->second)) add(nm); }
             }
         }
+        return out;
+    }
+    // (1.76.0, Rassul 2026-12-08 13:31 CT "indicate the key level that was swept on tests also, on the second line and move the retracement to the third line") the key levels a PULLBACK's pivot swept: its pivot candle traded
+    // beyond the level (a down pullback: under a low level; an up pullback: over a high level) and that candle or the next closed back. RTH, the
+    // session's own key levels; "/"-joined in the sweptBy order, empty = none
+    std::string pullSwept(const Wave& p) const {
+        const int e = p.e, n = (int)B.size(); if (e < 0 || e >= n || cls.size() != B.size()) return std::string();
+        const svl::Cls& c = cls[(size_t)e]; if (c.kind != svl::RTH) return std::string();
+        const std::map<long, std::map<std::string, double> >::const_iterator it = L.find(c.sess); if (it == L.end()) return std::string();
+        const bool low = p.dir < 0; const double eps = tick * 0.25; const Bar& b = B[(size_t)e];
+        const double c2 = e + 1 < n ? B[(size_t)e + 1].c : b.c;
+        static const char* const LO[] = { "ONL", "PDL", "PFL", "LonLO", "PWL", "AsiaLO", "PHL" };
+        static const char* const HI[] = { "ONH", "PDH", "PFH", "LonHI", "PWH", "AsiaHI", "PHH" };
+        std::string out;
+        for (int q = 0; q < 7; ++q) { const char* nm = low ? LO[q] : HI[q]; const std::map<std::string, double>::const_iterator v = it->second.find(nm);
+            if (v == it->second.end() || !std::isfinite(v->second)) continue; const double x = v->second;
+            const bool beyond = low ? b.l < x - eps : b.h > x + eps, back = low ? (b.c > x || c2 > x) : (b.c < x || c2 < x);
+            if (beyond && back) { if (!out.empty()) out += "/"; out += nm; } }
         return out;
     }
     bool atExtreme(const Wave& w) const {   // (1.45.0, Rassul 2026-12-05 10:26 CT "the low of the cob origins low bar should be below the high of the 50 bar low bar")
@@ -932,7 +951,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         const std::string s = ratioText(w.dr, true, w.dir); const int tw = v.textW(s);
         Prim t; t.k = 1; t.s = s; t.col = w.dir > 0 ? C_UP : C_DN; t.x0 = p.x1 - tw / 2; t.x1 = t.x0 + tw; t.bar = w.e;
         if (place(t, 0)) tx.push_back(t);
-        struct Bd { std::string s; unsigned col; std::string l2; bool ofl = false; }; std::vector<Bd> bs;
+        struct Bd { std::string s; unsigned col; std::string l2; bool ofl = false; std::string l3 = std::string(); }; std::vector<Bd> bs;
         const size_t kw = (size_t)(&w - &E.W[0]);   // (1.47.0) this wave's index, for its order-flow letters
         if (w.cob) { const std::string lv2 = cobKey(w);   // (1.69.8, Rassul 09:15 "2nd line of cob should only mention the key level") no order-flow letters (were originOf)
             bs.push_back(Bd{ "Cob", w.dir > 0 ? C_UP : C_DN, lv2, true }); }   // (1.23.0, Rassul 23:22 CT "for the Cob badge, put the level below the cob") "Cob" with its level on a small 2nd line   // (1.6.0, Rassul 08:08 CT "update the cob badge so its consistent with the Cob that i display on the Price Wave") the Price Wave Cob, nearest the ratio
@@ -940,19 +959,25 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         // (1.63.0, Rassul 2026-12-07 09:55 CT "update the Tst 2nd line to have the amount of retracement instead", "all the pullback types that test")
         // Pb / Tst / Tbo / Toi: the 2nd line = how much of the Rly / Cob the pullback retraced ("55%"); the order-flow letters stay in the read box
         const std::string pof2 = (w.pb || w.tst || w.bkt || w.tpoc || w.toi) ? retText(w.ret) : std::string();   // was pullOf(E, v, kw) (1.47.0)
-        if (w.pb && !w.lvp) bs.push_back(Bd{ "Pb", w.dir > 0 ? C_DN : C_UP, pof2, true });
-        if (w.tst) bs.push_back(Bd{ "Tst", w.dir > 0 ? C_DN : C_UP, pof2, true });
-        if (w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tbo", w.dir > 0 ? C_DN : C_UP, pof2, true });
-        if (w.tpoc && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tpoc", w.dir > 0 ? C_DN : C_UP, pof2, true });   // (1.67.0)
-        if (w.toi && !w.tpoc && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Toi", w.dir > 0 ? C_DN : C_UP, pof2, true });   // (1.48.0)   // (1.43.0) test of the break bar, when no Pb / Tst   // (1.27.0) the test of the break line, the Pb's colour   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
+        // (1.76.0, Rassul 2026-12-08 13:31 CT "indicate the key level that was swept on tests also, on the second line and move the retracement to the third line") a test badge: line 2 = the key level its pivot swept (key levels first,
+        // as the Cob), line 3 = the retracement; no level swept = the retracement on line 2 as before
+        std::string pKey; if (w.pb || w.tst || w.bkt || w.tpoc || w.toi) { Wave tw; tw.lv = E.pullSwept(w); tw.dir = -w.dir; if (!tw.lv.empty()) pKey = cobKey(tw); if (!pKey.empty() && brokeRank(pKey) >= 14) pKey.clear(); }   // key levels only (ON, Lon, Asia, day, full session, week)
+        const std::string pl2 = pKey.empty() ? pof2 : pKey, pl3 = pKey.empty() ? std::string() : pof2;
+        if (w.pb && !w.lvp) bs.push_back(Bd{ "Pb", w.dir > 0 ? C_DN : C_UP, pl2, true, pl3 });
+        if (w.tst) bs.push_back(Bd{ "Tst", w.dir > 0 ? C_DN : C_UP, pl2, true, pl3 });
+        if (w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tbo", w.dir > 0 ? C_DN : C_UP, pl2, true, pl3 });
+        if (w.tpoc && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tpoc", w.dir > 0 ? C_DN : C_UP, pl2, true, pl3 });   // (1.67.0)
+        if (w.toi && !w.tpoc && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Toi", w.dir > 0 ? C_DN : C_UP, pl2, true, pl3 });   // (1.48.0)   // (1.43.0) test of the break bar, when no Pb / Tst   // (1.27.0) the test of the break line, the Pb's colour   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
         if (w.rly && !w.cob) bs.push_back(Bd{ "Rly", C_RLY, rlyBroke(E, kw), true });   /* (1.70.0, Rassul 10:32 "if there is a Cob, there is no need to show a Rly since its already a cob") */   // (1.64.0) the level it broke (was originOf, the origin's order-flow letters)                     // (1.5.0) a badge, as the others
-        for (const Bd& d : bs) { const std::string& b2 = d.s; const int bw2 = std::max(v.textW(b2), d.l2.empty() ? 0 : v.textW(d.l2)) + BADGE_PAD;
-            const int hh = d.l2.empty() ? v.textH : 2 * v.textH - ROW2_CUT;
+        for (const Bd& d : bs) { const std::string& b2 = d.s; const int bw2 = std::max(std::max(v.textW(b2), d.l2.empty() ? 0 : v.textW(d.l2)), d.l3.empty() ? 0 : v.textW(d.l3)) + BADGE_PAD;
+            const int hh = d.l2.empty() ? v.textH : !d.l3.empty() ? 3 * v.textH - 2 * ROW2_CUT : 2 * v.textH - ROW2_CUT;   // (1.76.0) + a 3rd line
             Prim f; f.k = 0; f.col = d.col; f.x0 = p.x1 - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = w.e;
             if (!place(f, 3, hh)) continue;
             Prim g; g.k = 1; g.s = b2; g.col = 0x00000000; g.x0 = f.x0; g.x1 = f.x1; g.y0 = f.y0; g.y1 = f.y0 + v.textH; g.ctr = true;
             badges.push_back(f); tx.push_back(g);
-            if (!d.l2.empty()) { Prim g2 = g; g2.s = d.l2; g2.sub2 = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; g2.col = 0x00FFFFFF;   /* (1.75.0, Rassul 2026-12-08 13:20 CT "i cant see the black font, use black for the 1st line and then white for the 2nd lines for all badges") line 1 black, line 2 white */   /* (1.69.9, Rassul 09:28 "and also make it white color") the Cob's level in white */ tx.push_back(g2);   // (1.47.0) black letters; (1.54.0, Rassul 16:33 "the second line for Rly cant be seen, so make it white") white on the blue Rly
+            if (!d.l2.empty()) { Prim g2 = g; g2.s = d.l2; g2.sub2 = true; g2.y0 = f.y0 + v.textH; g2.y1 = d.l3.empty() ? f.y1 : g2.y0 + v.textH - ROW2_CUT; g2.col = 0x00FFFFFF;
+                if (!d.l3.empty()) { Prim g3 = g2; g3.s = d.l3; g3.y0 = g2.y1; g3.y1 = f.y1; tx.push_back(g3); }   // (1.76.0) line 3 white
+                  /* (1.75.0, Rassul 2026-12-08 13:20 CT "i cant see the black font, use black for the 1st line and then white for the 2nd lines for all badges") line 1 black, line 2 white */   /* (1.69.9, Rassul 09:28 "and also make it white color") the Cob's level in white */ tx.push_back(g2);   // (1.47.0) black letters; (1.54.0, Rassul 16:33 "the second line for Rly cant be seen, so make it white") white on the blue Rly
                 if (d.ofl) { Prim ln; ln.k = 2; ln.thin = true; ln.col = 0x00000000; ln.x0 = f.x0 + 2; ln.x1 = f.x1 - 2; ln.y0 = ln.y1 = f.y0 + v.textH - 1; badges.push_back(ln); } } }   // the faint line under the name
     }
     // (1.13.0) the Rev badge on its candle: green over a bullish Rev candle, red under a bearish one, past what is already placed
