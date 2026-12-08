@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.69.0";   // 1.69.0 (2026-12-07 17:47-17:50 CT, Rassul "the block profile should show for prior cob and rly but it doesnt", "day session has passed but i want to see its profiles of cobs and rly also", "go"; mockup block-profile-all.html): the block profile (wave boxes + P line) on EVERY completed Rly / Cob since the last RTH open (blockWaves), newest WB_MAXW
+static const char* const VERSION = "1.69.1";   // 1.69.1 (2026-12-07 20:20 CT, Rassul "there is no box profile" on the ES 8:09 PM Rly: its Tst was already printed but the wave was still provisional in the live view until the pullback ended): a Rly / Cob counts as DONE once the next wave has started (waveDone) - its P and Tpoc no longer wait for the closed engine; (20:21 "you should start drawing as soon at the rly starts to qualify") the block profile is drawn from the moment the wave qualifies as a Rly / Cob and grows with it (blockWaves takes the forming wave too)
+// was VERSION = "1.69.0";   // 1.69.0 (2026-12-07 17:47-17:50 CT, Rassul "the block profile should show for prior cob and rly but it doesnt", "day session has passed but i want to see its profiles of cobs and rly also", "go"; mockup block-profile-all.html): the block profile (wave boxes + P line) on EVERY completed Rly / Cob since the last RTH open (blockWaves), newest WB_MAXW
 // was VERSION = "1.68.0";   // 1.68.0 (2026-12-07 16:48 CT, Rassul "ok.. lets use this approach .. build"): CobBoxLogic 1.9.0 - the RS line = (price - the session open) / ADR, ranked (the MQ Reader rule)
 // was VERSION = "1.67.0";   // 1.67.0 (2026-12-07 16:27-16:40 CT, Rassul "go"): THE TPOC - a 50%+ pullback whose pivot is within 0.1 ATR of the Rly / Cob's Wave POC (P), no break-candle rule; order Tst / Tbo / Tpoc / Toi; a Rev follows it like the other tests; the host fills Engine::poc (P per Rly / Cob) from IRT's volume at price
 // was VERSION = "1.66.0";   // 1.66.0 (2026-12-07 16:34-16:35 CT, Rassul "get rid of Pb", "the rev should appear after any type of test .. it requires test and then a candle with a blue dot"): PB_ON false - no Pb badge and no Pb ratio line in the pane; the Rev follows a Tst / Tbo / Toi (a Pb no more) and is the first blue-dot candle after the test (16:36 "its just a bluedot candle after a tst"; the Rev rule = ThrustDot.h's blue dot)
@@ -1089,10 +1090,13 @@ inline std::string statusText(const Engine& E, const std::string& sym) {
 static const double WP_RET = 0.5;   /* (1.40.0) the profile and P: from the origin to the 50% retracement (was 0.382) */ static const int WP_MIN_W = 40, WP_MAX_W = 90, WP_ROW_PX = 3;
 struct WavePoc { bool ok = false; long long ts = 0, te = 0; int s = -1, e = -1, dir = 0, endBar = -1, endWhy = 0;   /* (1.39.0) endWhy 1 touched P +- 0.2 ATR, 2 closed through, 3 one hour */ double org = 0, ext = 0, r38 = 0, pocPx = 0, pocVol = 0, maxVol = 0;
                  std::vector<std::pair<double, double> > rows; std::string why = "no Rly / Cob yet"; };
+// (1.69.1) a wave is DONE when the closed engine has it, or (live view) when the next wave has already started - its extreme is then a pivot
+// on the chart (the Tst / Tbo / Tpoc of its pullback are judged from it); only the newest, still-forming wave is not done
+inline bool waveDone(const Engine& D, size_t k) { return k < D.W.size() && (!D.W[k].live || k + 1 < D.W.size()); }
 inline int latestRlyCob(const Engine& D)
 {
     for (int k = (int)D.W.size() - 1; k >= 0; --k) { const Wave& w = D.W[(size_t)k];
-        if (!w.live && (w.rly || w.cob) && w.s >= 0 && w.e > w.s && w.e < (int)D.B.size()) return k; }
+        if (waveDone(D, (size_t)k) && (w.rly || w.cob) && w.s >= 0 && w.e > w.s && w.e < (int)D.B.size()) return k; }
     return -1;
 }
 // rows (price, volume) of the wave's candles -> the POC between the origin and the 50% retracement (WP_RET; r38 holds that level); false = no row there
@@ -1177,6 +1181,7 @@ static const unsigned C_WB_CY = 0x0022D3EE;
 // (1.69.0, Rassul 2026-12-07 17:47-17:50 CT "the block profile should show for prior cob and rly", "day session has passed but i want to see its
 // profiles of cobs and rly also") WHICH waves keep a block column: every completed (not live) Rly / Cob whose origin candle is at or after the first
 // candle of the LAST RTH session (today's RTH while it runs; overnight = the day session just finished + tonight's waves), the newest WB_MAXW.
+// (1.69.1) provisional and still-forming Rly / Cob waves included: the column shows as soon as the wave qualifies and is rebuilt as it grows.
 static const int WB_MAXW = 12;
 inline long long blockCutoff(const Engine& D)
 {   // the END time of the candle before the most recent RTH session's first candle; 0 = no RTH candle in the history (then every wave counts)
@@ -1190,7 +1195,7 @@ inline std::vector<int> blockWaves(const Engine& D, int cap = WB_MAXW)
 {   // wave indices, oldest first
     std::vector<int> out; const long long cut = blockCutoff(D);
     for (int k = (int)D.W.size() - 1; k >= 0 && (int)out.size() < cap; --k) { const Wave& w = D.W[(size_t)k];
-        if (w.live || !(w.rly || w.cob) || w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size()) continue;
+        if (!(w.rly || w.cob) || w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size()) continue;   // (1.69.1, Rassul 20:21 "start drawing as soon at the rly starts to qualify") the forming / provisional wave too (was: not live)
         if (D.B[(size_t)w.s].t <= cut) break;
         out.push_back(k); }
     std::reverse(out.begin(), out.end()); return out;

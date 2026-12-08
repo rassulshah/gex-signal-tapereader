@@ -80,6 +80,7 @@ struct SWState {
     std::vector<long long> rsT; std::vector<double> rsO; double rsAdr = 0; size_t rsN = (size_t)-1;   // (1.68.0) the RS inputs (bar ends / opens) and the ADR, rebuilt once per new bar
     long long cbxMs = -100000;   // (1.9.0) the last publish of this market's Cob box line
     cb::Peers peers;   // (1.36.0) the other plugins' right-side columns on this chart
+    std::map<long long, long long> pocTe;   // (1.69.1) the extreme candle each Engine::poc entry was built for (a provisional wave can move)
     bool vForce = false;   // (1.67.0) a new Wave POC (P) arrived: rebuild the live view on the next pass (pocFill)
     std::map<long long, swc::WavePoc> wpAll; size_t wpAllN = (size_t)-1;   // (1.69.0) the block profile of every Rly / Cob since the last RTH open (swc::blockWaves), by origin candle time
     swc::WavePoc wp; size_t wpBars = 0;   // (1.38.0) the Wave POC of the latest Rly / Cob (rebuilt in calc when that wave changes, retried each new bar while its volume at price is missing)
@@ -380,7 +381,8 @@ void SWC_CLASS::wavePocAll(SWState& S) {
     std::map<long long, swc::WavePoc> keep; int made = 0; RTARRAYP vap(barVolumeProfile); std::vector<cppExtension::VOLPROFILE> rows;
     for (const int k : K) { const swc::Wave& w = D.W[(size_t)k]; const long long ts = D.B[(size_t)w.s].t, te = D.B[(size_t)w.e].t;
         const auto it = S.wpAll.find(ts); const bool same = it != S.wpAll.end() && it->second.te == te;
-        if (same && it->second.ok) { swc::WavePoc P = it->second; P.s = w.s; P.e = w.e; if (newBar) P.endBar = swc::wavePocEnd(D, P, &P.endWhy); keep[ts] = P; continue; }
+        const bool forming = (size_t)k + 1 >= D.W.size() || w.live;   // (1.69.1) still growing / provisional: rebuilt on every new candle (its candles' volume grows)
+        if (same && it->second.ok && !(forming && newBar)) { swc::WavePoc P = it->second; P.s = w.s; P.e = w.e; if (newBar) P.endBar = swc::wavePocEnd(D, P, &P.endWhy); keep[ts] = P; continue; }
         if ((same && !newBar) || made >= 4 || w.e - w.s > 400) { if (it != S.wpAll.end()) keep[ts] = it->second; continue; }
         swc::WavePoc P; P.ts = ts; P.te = te; P.s = w.s; P.e = w.e; P.dir = w.dir; P.org = w.dir > 0 ? D.B[(size_t)w.s].l : D.B[(size_t)w.s].h; P.ext = w.dir > 0 ? D.B[(size_t)w.e].h : D.B[(size_t)w.e].l;
         std::map<long long, double> acc; bool ok = true;
@@ -407,9 +409,13 @@ void SWC_CLASS::pocFill(SWState& S) {
     const swc::Engine& V = S.V; const int nE = (int)S.E.B.size(); if (nE < 2) return;
     const long long t0 = S.E.B[(size_t)std::max(0, nE - 600)].t;
     for (auto it = S.E.poc.begin(); it != S.E.poc.end();) { if (it->first < t0) it = S.E.poc.erase(it); else ++it; }   // bounded: only the last 600 bars' waves
+    for (auto it = S.pocTe.begin(); it != S.pocTe.end();) { if (it->first < t0 || !S.E.poc.count(it->first)) it = S.pocTe.erase(it); else ++it; }   // (1.69.1) same bound
     int made = 0; RTARRAYP vap(barVolumeProfile); std::vector<cppExtension::VOLPROFILE> rows;
-    for (size_t k = V.W.size(); k-- > 0 && made < 4;) { const swc::Wave& w = V.W[k]; if (!(w.rly || w.cob) || w.live || w.s < 0 || w.e <= w.s || w.e >= nE) continue;
-        const long long ts = V.B[(size_t)w.s].t; if (ts < t0) break; if (S.E.poc.count(ts)) continue; if (w.e - w.s > 400) { S.E.poc[ts] = 0; continue; }
+    for (size_t k = V.W.size(); k-- > 0 && made < 4;) { const swc::Wave& w = V.W[k]; if (!(w.rly || w.cob) || !swc::waveDone(V, k) || w.s < 0 || w.e <= w.s || w.e >= nE) continue;   // (1.69.1) waveDone: a provisional Rly / Cob gets its P once its pullback has started
+        const long long ts = V.B[(size_t)w.s].t; if (ts < t0) break;
+        { const long long te = V.B[(size_t)w.e].t; const auto pt = S.pocTe.find(ts);   // (1.69.1) a provisional wave whose extreme moved: its P again
+          if (S.E.poc.count(ts) && pt != S.pocTe.end() && pt->second != te) { S.E.poc.erase(ts); S.pocTe.erase(pt); } }
+        if (S.E.poc.count(ts)) continue; if (w.e - w.s > 400) { S.E.poc[ts] = 0; continue; }
         std::map<long long, double> acc; bool ok = true;
         for (int j = w.s; j <= w.e && ok; ++j) { cppExtension::BARSTATISTICS st; const int nr = swcVapStats(&vap, j + S.off, &st);
             if (nr <= 0 || nr > 4000) { ok = false; break; } rows.resize((size_t)nr); if (swcVapRows(&vap, j + S.off, &rows[0], nr) != nr) { ok = false; break; }
@@ -418,7 +424,7 @@ void SWC_CLASS::pocFill(SWState& S) {
         if (!ok) continue;   // volume at price not loaded yet: retried later
         swc::WavePoc P; P.dir = w.dir; P.org = w.dir > 0 ? V.B[(size_t)w.s].l : V.B[(size_t)w.s].h; P.ext = w.dir > 0 ? V.B[(size_t)w.e].h : V.B[(size_t)w.e].l;
         P.rows.reserve(acc.size()); for (const auto& q : acc) P.rows.push_back(std::make_pair((double)q.first * S.tick, q.second));
-        S.E.poc[ts] = swc::wavePocPick(P, S.tick) ? P.pocPx : 0.0; ++made; }
+        S.E.poc[ts] = swc::wavePocPick(P, S.tick) ? P.pocPx : 0.0; S.pocTe[ts] = V.B[(size_t)w.e].t; ++made; }
     if (made > 0) S.vForce = true;   // the next pass rebuilds the live view with the new P (Tpoc); the current view stays drawn meanwhile
 #else
     (void)S;
@@ -817,11 +823,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.69.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.69.1");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.69.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.69.1");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

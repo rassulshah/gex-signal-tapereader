@@ -7,6 +7,7 @@ static int pass = 0, fail = 0;
 static void C(bool ok, const char* m) { if (ok) ++pass; else { ++fail; std::printf("FAIL %s\n", m); } }
 static int tpocTests();
 static int blockTests();
+static int liveTests();
 int main() {
     swc::WavePoc P; P.dir = 1; P.org = 3774.4; P.ext = 3793.0; P.s = 10; P.e = 26;
     { std::ifstream in("gc_1207_rly_rows.txt"); double px, v; while (in >> px >> v) P.rows.push_back(std::make_pair(px, v)); }
@@ -42,6 +43,7 @@ int main() {
     swc::WavePoc E; C(swc::waveBoxes(E).empty(), "no rows -> no boxes"); swc::WavePoc F = P; F.ext = F.org; C(swc::waveBoxes(F).empty(), "flat wave -> no boxes");
     tpocTests();
     blockTests();
+    liveTests();
     std::printf("t_wb: %d passed, %d failed\n", pass, fail); return fail ? 1 : 0;
 }
 // ---- (1.67.0) THE TPOC on CL 2026-12-03: the bearish Rly 6:33 -> 7:33 AM (85.82 -> 84.67), P 85.32; the 7:57 AM pullback topped at 85.31
@@ -99,5 +101,26 @@ static int blockTests() {
       C(swc::blockCutoff(NV2) == day + 86400 + 7 * 3600 + 18 * 60 && !old, "next RTH open: yesterday's waves dropped"); }
     // barAt finds candles by time; layouts of all three draw boxes from each origin
     C(swc::barAt(V, V.B[100].t) == 100 && swc::barAt(V, V.B[100].t + 1) == -1, "barAt by time");
+    return fail - f0;
+}
+
+// ---- (1.69.1, Rassul 2026-12-07 20:20-20:21 CT "there is no box profile", "you should start drawing as soon at the rly starts to qualify") ES
+// 2026-12-07 evening (es_1207_eve_bars.txt, IRT 3-min to 8:18 PM): the Rly 7:36 -> 8:12 PM was still provisional in the live view while its
+// pullback ran (Tst 54% printed) - 1.69.0 drew nothing. Now: a column while it forms (8:12 PM, no pullback yet), it stays once the pullback starts,
+// and it is waveDone (P / Tpoc) as soon as the pullback starts, not when the closed engine confirms it.
+static int liveTests() {
+    int f0 = fail; std::vector<swc::Bar> all; { std::ifstream in("es_1207_eve_bars.txt"); swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) all.push_back(b); }
+    C(all.size() > 250, "ES evening bars loaded");
+    auto view = [&](size_t drop) { swc::Engine E; E.setMarket("ES", 0.25, 180); for (size_t i = 0; i + drop < all.size(); ++i) E.addBar(all[i]); return swc::liveView(E, nullptr); };
+    auto findRly = [](const swc::Engine& V) { for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& w = V.W[k]; if (w.rly && w.dir > 0 && V.B[(size_t)w.s].t % 86400 == 19 * 3600 + 36 * 60) return (int)k; } return -1; };
+    const swc::Engine A = view(0), F = view(2);   // 8:18 PM (pullback under way) and 8:12 PM (the Rly's high candle, nothing after it)
+    const int ka = findRly(A), kf = findRly(F);
+    C(ka >= 0 && A.W[(size_t)ka].live, "8:18 PM: the 7:36 -> 8:12 PM Rly is still provisional in the live view (why 1.69.0 drew nothing)");
+    C(ka >= 0 && swc::waveDone(A, (size_t)ka), "8:18 PM: it is done for P / Tpoc - the pullback wave has started");
+    C(kf >= 0 && !swc::waveDone(F, (size_t)kf), "8:12 PM: still forming, not done");
+    auto has = [](const swc::Engine& V, int k) { for (int x : swc::blockWaves(V)) if (x == k) return true; return false; };
+    C(ka >= 0 && has(A, ka), "8:18 PM: the Rly has a block column");
+    C(kf >= 0 && has(F, kf), "8:12 PM: the forming Rly already has its column (as soon as it qualifies)");
+    C(swc::latestRlyCob(A) == ka, "the latest Rly / Cob (Limit Profile's P) = this Rly at 8:18 PM");
     return fail - f0;
 }
