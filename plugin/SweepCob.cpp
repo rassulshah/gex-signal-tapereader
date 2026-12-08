@@ -793,7 +793,12 @@ int SWC_CLASS::draw(void) {
         try { const swc::Engine& D2 = S->vOk ? S->V : S->E; const int nB = (int)D2.B.size();
             if (nB > 1 && !S->E.mkt.empty() && S->spb > 0) {
                 S->ssm.refresh(swcFlex(), S->E.mkt, S->spb, D2.B[(size_t)nB - 1].t, cbxSteadyMs());
-                const std::vector<spm::Mark> M = spm::marks(S->ssm.files);
+                // (1.70.0, Rassul 10:33 "if we have multiple stop runs in the same wave, just show the latest one")
+                const std::vector<spm::Mark> M = spm::latestPerWave(spm::marks(S->ssm.files), [&](long long t, int side) -> long long {
+                    int lo2 = 0, hi2 = nB - 1, j2 = -1; while (lo2 <= hi2) { const int md = (lo2 + hi2) / 2; if (D2.B[(size_t)md].t == t) { j2 = md; break; } if (D2.B[(size_t)md].t < t) lo2 = md + 1; else hi2 = md - 1; }
+                    if (j2 < 0) return -1;
+                    for (size_t k = D2.W.size(); k-- > 0;) { const swc::Wave& w = D2.W[k]; if (w.e < j2) break; if (w.dir == side && w.s < j2 && j2 <= w.e) return (long long)D2.B[(size_t)w.s].t; }
+                    return -1; });
                 const long long tA = D2.B[(size_t)std::max(0, v.first)].t, tB = D2.B[(size_t)std::min(nB - 1, std::max(0, v.last))].t;
                 std::vector<std::pair<std::pair<int, int>, std::pair<int, int> > > drawn;   // the boxes drawn here (x0, y0), (x1, y1)
                 for (size_t q = 0; q < M.size(); ++q) { const spm::Mark& m = M[q]; if (m.t < tA || m.t > tB) continue;
@@ -826,11 +831,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.69.9");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.70.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.69.9");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.70.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

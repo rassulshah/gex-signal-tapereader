@@ -16,7 +16,7 @@
 #include <sys/stat.h>
 
 namespace spm {
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-08 10:33 CT, Rassul "if we have multiple stop runs in the same wave, just show the latest one"): latestPerWave
 
 // the session date of a local time (seconds): 17:00 starts the next date - "2026-12-07" for 2026-12-06 17:00 .. 2026-12-07 16:59
 inline std::string dateOf(long long local) {
@@ -52,7 +52,7 @@ struct File {
 
 // one badge: t = the candle end (local seconds, = the bar time Price Wave uses); side +1 = buy stops at a high (red, over the high),
 // -1 = sell stops at a low (green, under the low); c = the confirming candle's small "c"
-struct Mark { long long t = 0; int side = 0; bool c = false; bool self = false; std::string lvl; };
+struct Mark { long long t = 0; int side = 0; bool c = false; bool self = false; std::string lvl; long long sr = 0; };   // (1.1.0) sr = the stop run's candle (its c too)
 
 // every confirmed stop run of the journals: SR / SRc (+ level) on its candle, c on the confirming candle (none when it confirmed itself)
 inline std::vector<Mark> marks(const std::vector<File>& fs) {
@@ -60,9 +60,24 @@ inline std::vector<Mark> marks(const std::vector<File>& fs) {
     for (size_t i = 0; i < fs.size(); ++i)
         for (std::map<std::pair<int, long long>, sspk::Call>::const_iterator it = fs[i].J.calls.begin(); it != fs[i].J.calls.end(); ++it) {
             const sspk::Call& k = it->second; if (k.tb < 0 || (k.side != 1 && k.side != -1)) continue;
-            int n = 0; Mark m; m.t = k.srEnd; m.side = k.side; m.self = k.tb == 0; m.lvl = sspk::boardName(k.lvl, n); o.push_back(m);
-            if (k.tb > 0 && k.confEnd > k.srEnd) { Mark c; c.t = k.confEnd; c.side = k.side; c.c = true; o.push_back(c); }
+            int n = 0; Mark m; m.t = k.srEnd; m.side = k.side; m.self = k.tb == 0; m.lvl = sspk::boardName(k.lvl, n); m.sr = k.srEnd; o.push_back(m);
+            if (k.tb > 0 && k.confEnd > k.srEnd) { Mark c; c.t = k.confEnd; c.side = k.side; c.c = true; c.sr = k.srEnd; o.push_back(c); }
         }
+    return o;
+}
+
+// (1.1.0, Rassul 2026-12-08 10:33 "if we have multiple stop runs in the same wave, just show the latest one") waveOf(t, side) = the id of the
+// Price Wave wave holding the stop-run candle (an up wave for buy stops at a high, side +1), -1 = none. Per wave and side only the LATEST stop
+// run stays, with its c; a run in no wave stays.
+template <class F> inline std::vector<Mark> latestPerWave(const std::vector<Mark>& M, F waveOf) {
+    std::map<std::pair<long long, int>, long long> last;   // (wave, side) -> the latest stop run's candle
+    std::map<long long, long long> waveAt;                  // stop run candle -> its wave (-1 none)
+    for (const Mark& m : M) { if (m.c) continue; const long long w = waveOf(m.t, m.side); waveAt[m.t * 4 + (m.side > 0 ? 1 : 0)] = w;
+        if (w < 0) continue; long long& l = last[std::make_pair(w, m.side)]; if (m.sr > l) l = m.sr; }
+    std::vector<Mark> o;
+    for (const Mark& m : M) { const auto it = waveAt.find(m.sr * 4 + (m.side > 0 ? 1 : 0)); const long long w = it == waveAt.end() ? -1 : it->second;
+        if (w >= 0) { const auto l = last.find(std::make_pair(w, m.side)); if (l != last.end() && l->second != m.sr) continue; }
+        o.push_back(m); }
     return o;
 }
 

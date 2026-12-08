@@ -45,6 +45,14 @@ int main() {
         o << "R|-1|" << at(2026, 12, 4, 9, 0) << "|" << at(2026, 12, 4, 9, 0) << "|0|PDL|50|3|4|50|6|2.197|46|4.767|361|1.403|20|5|4.000|0|1|9|1|83|15|5.533|0|1|50|1|361|40|9.025|0|1|50|1|6|0|6.000|1|1|29|1\n"; }
     C(R.refresh(flex, "GC", 180, at(2026, 12, 7, 11, 5), 7000) && R.files.size() == 2 && spm::marks(R.files).size() == 6, "the previous session's journal (Friday) is read too");
     C(R.refresh(flex, "NQ", 180, at(2026, 12, 7, 11, 5), 7100) && R.files.empty() && spm::marks(R.files).empty(), "another market: nothing carried over, no journal = no badge");
+    {   // (1.1.0) only the latest stop run per wave (and its c): two runs in wave 100 (side +1), one in wave 200, one in no wave
+        std::vector<spm::Mark> M; auto sr = [&](long long t, int sd, long long conf) { spm::Mark m; m.t = t; m.side = sd; m.sr = t; m.lvl = "ONH"; M.push_back(m);
+            if (conf > t) { spm::Mark c; c.t = conf; c.side = sd; c.c = true; c.sr = t; M.push_back(c); } };
+        sr(1000, 1, 1360); sr(1540, 1, 1720); sr(3000, -1, 0); sr(9000, 1, 9180);
+        auto wave = [](long long t, int) -> long long { return t < 2000 ? 100 : t < 4000 ? 200 : -1; };
+        const std::vector<spm::Mark> K = spm::latestPerWave(M, wave);
+        bool has1000 = false, has1540 = false, c1360 = false, c1720 = false; for (const auto& m : K) { if (!m.c && m.t == 1000) has1000 = true; if (!m.c && m.t == 1540) has1540 = true; if (m.c && m.t == 1360) c1360 = true; if (m.c && m.t == 1720) c1720 = true; }
+        C(!has1000 && !c1360 && has1540 && c1720 && K.size() == 5, "(1.1.0) two stop runs in one wave: only the latest (and its c); the others stay"); }
     std::system("rm -rf tflex 'tflex\\StopSpike\\GC-180-2026-12-07.csv' 'tflex\\StopSpike\\GC-180-2026-12-04.csv'");
     std::printf("t_spm: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
