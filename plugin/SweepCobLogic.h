@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.70.3";   // 1.70.3 (2026-12-08 11:19 CT, "it has to be greater than 1.75"): cyan = a jump strictly above 1.75x. 1.70.2: the cyan jump box at 1.75x (1.70.1: 1.8x; was 1.9x), Price Wave block profiles and the Block Profile tool. 1.70.0: 1.70.0 (2026-12-08 10:32-10:33 CT, Rassul): no Rly badge on a Cob wave; the price chart's stop-run badges: only the latest per wave (SpikeMarks 1.1.0). 1.69.9: 1.69.9 (2026-12-08 09:28 CT, Rassul "and also make it white color"): the Cob badge's 2nd line (its key level) in white. 1.69.8: 1.69.8 (2026-12-08 09:15 CT, Rassul "2nd line of cob should only mention the key level"): the Cob badge's 2nd line, the pane's "Cob xx" and the RS / Signal chip name ONE level - the swept key level by ON > London > Asia > day > week (on the Cob's side), else the first swept level (S1 / R1 ...); no order-flow letters. 1.69.7 (2026-12-08 08:36 CT, Rassul "you should be mentioning key levels in this order overnight, lon, asia, day, week. also Rly should be mentioning lows instead of highs because it is going lower"): a bearish Rly names only a low (ONL / LonLO / AsiaLO / PDL / ... / VAL / S1), a bullish one only a high; key order ON, London, Asia, day, week. 1.69.6 (2026-12-08 08:27 CT, Rassul "london lo can only be swept later session"): the overnight / London highs and lows count only for a candle after the overnight session (RTH on), the Asia ones only from 2:00 CT (London on). 1.69.5 (2026-12-08 07:58-08:05 CT, Rassul "the levels in the rly should give preference to key levels first ..", "go"): the Rly's 2nd line names a KEY level (ON / Asia / London / prior day / prior full session / weekly) the wave broke OR swept (traded 1+ tick past it) before anything else; then the prior hour, the volume levels and the 3-hour levels, which still need a close through (ES 8:00: "PhrL" -> "LonLO")
+static const char* const VERSION = "1.71.0";   // 1.71.0 (2026-12-08 12:45 CT, Rassul "its the first box from the low (origin) going up", "build"): P = the biggest row in the first highlighted box from the origin (or the box after it toward the extreme); old rule when none
+// was static const char* const VERSION = "1.70.3";   // 1.70.3 (2026-12-08 11:19 CT, "it has to be greater than 1.75"): cyan = a jump strictly above 1.75x. 1.70.2: the cyan jump box at 1.75x (1.70.1: 1.8x; was 1.9x), Price Wave block profiles and the Block Profile tool. 1.70.0: 1.70.0 (2026-12-08 10:32-10:33 CT, Rassul): no Rly badge on a Cob wave; the price chart's stop-run badges: only the latest per wave (SpikeMarks 1.1.0). 1.69.9: 1.69.9 (2026-12-08 09:28 CT, Rassul "and also make it white color"): the Cob badge's 2nd line (its key level) in white. 1.69.8: 1.69.8 (2026-12-08 09:15 CT, Rassul "2nd line of cob should only mention the key level"): the Cob badge's 2nd line, the pane's "Cob xx" and the RS / Signal chip name ONE level - the swept key level by ON > London > Asia > day > week (on the Cob's side), else the first swept level (S1 / R1 ...); no order-flow letters. 1.69.7 (2026-12-08 08:36 CT, Rassul "you should be mentioning key levels in this order overnight, lon, asia, day, week. also Rly should be mentioning lows instead of highs because it is going lower"): a bearish Rly names only a low (ONL / LonLO / AsiaLO / PDL / ... / VAL / S1), a bullish one only a high; key order ON, London, Asia, day, week. 1.69.6 (2026-12-08 08:27 CT, Rassul "london lo can only be swept later session"): the overnight / London highs and lows count only for a candle after the overnight session (RTH on), the Asia ones only from 2:00 CT (London on). 1.69.5 (2026-12-08 07:58-08:05 CT, Rassul "the levels in the rly should give preference to key levels first ..", "go"): the Rly's 2nd line names a KEY level (ON / Asia / London / prior day / prior full session / weekly) the wave broke OR swept (traded 1+ tick past it) before anything else; then the prior hour, the volume levels and the 3-hour levels, which still need a close through (ES 8:00: "PhrL" -> "LonLO")
 // was VERSION = "1.69.4";   // 1.69.4 (2026-12-08 05:27 CT, Rassul "the white line in the price wave also seems like it was supressing the disance bars"): the pane's height is the biggest wave on screen (+10%), no longer at least 4.0x (kept for the removed Cob line), so the bars fill the pane
 // was VERSION = "1.69.3";   // 1.69.3 (2026-12-08 05:16 CT, Rassul "the cob line can be removed becasue we have a sginal line at the top"): the Cob box at the bottom centre of the candles ("Cob GC R1 5:45 PM") is no longer drawn - the Signal row of the RS box shows the Cobs
 // was VERSION = "1.69.2";   // 1.69.2 (2026-12-08 05:14 CT, Rassul "remove that lower line that is just above the bars"): the pane's Cob ratio line (white, at cobDr 1.8x) is no longer drawn
@@ -1129,6 +1130,25 @@ inline std::string statusText(const Engine& E, const std::string& sym) {
 static const double WP_RET = 0.5;   /* (1.40.0) the profile and P: from the origin to the 50% retracement (was 0.382) */ static const int WP_MIN_W = 40, WP_MAX_W = 90, WP_ROW_PX = 3;
 struct WavePoc { bool ok = false; long long ts = 0, te = 0; int s = -1, e = -1, dir = 0, endBar = -1, endWhy = 0;   /* (1.39.0) endWhy 1 touched P +- 0.2 ATR, 2 closed through, 3 one hour */ double org = 0, ext = 0, r38 = 0, pocPx = 0, pocVol = 0, maxVol = 0;
                  std::vector<std::pair<double, double> > rows; std::string why = "no Rly / Cob yet"; };
+static const int WB_N = 12; static const double WB_TOP = 1.5, WB_JUMP = 1.75;   // (1.70.2, Rassul 2026-12-08 11:18 CT "lets go with 1.75"; 11:16 1.8) was 1.9
+struct WaveBox { double lo = 0, hi = 0, vol = 0, x = 0, jx = 0; int kind = 0; };   // kind 0 plain, 1 high volume (>= WB_TOP x the average), 2 volume jump (>= WB_JUMP x the origin-side box)
+inline std::vector<WaveBox> waveBoxes(const WavePoc& P, int n = WB_N)
+{
+    std::vector<WaveBox> B; if (P.rows.empty() || P.dir == 0 || n < 2) return B;
+    const double pmin = std::min(P.org, P.ext), pmax = std::max(P.org, P.ext); if (!(pmax > pmin)) return B;
+    const double sz = (pmax - pmin) / n; B.resize((size_t)n);
+    for (int i = 0; i < n; ++i) { B[(size_t)i].lo = pmin + i * sz; B[(size_t)i].hi = i == n - 1 ? pmax : pmin + (i + 1) * sz; }
+    double tot = 0;
+    for (const auto& r : P.rows) { if (!(r.second > 0) || r.first < pmin - sz * 0.5 || r.first > pmax + sz * 0.5) continue;
+        int i = (int)std::floor((r.first - pmin) / sz); i = std::max(0, std::min(n - 1, i)); B[(size_t)i].vol += r.second; tot += r.second; }
+    if (!(tot > 0)) { B.clear(); return B; }
+    const double avg = tot / n;
+    for (int i = 0; i < n; ++i) { WaveBox& b = B[(size_t)i]; b.x = b.vol / avg;
+        const int o = P.dir > 0 ? i - 1 : i + 1;   // the neighbour on the origin side (bullish: below, bearish: above)
+        if (o >= 0 && o < n && B[(size_t)o].vol > 0) b.jx = b.vol / B[(size_t)o].vol;
+        b.kind = b.x >= WB_TOP ? 1 : (b.jx > WB_JUMP + 1e-9 ? 2 : 0); }   /* (1.70.3, Rassul 11:19 "it has to be greater than 1.75") strictly above */
+    return B;
+}
 // (1.69.1) a wave is DONE when the closed engine has it, or (live view) when the next wave has already started - its extreme is then a pivot
 // on the chart (the Tst / Tbo / Tpoc of its pullback are judged from it); only the newest, still-forming wave is not done
 inline bool waveDone(const Engine& D, size_t k) { return k < D.W.size() && (!D.W[k].live || k + 1 < D.W.size()); }
@@ -1143,7 +1163,19 @@ inline bool wavePocPick(WavePoc& P, double tick)
 {
     P.ok = false; P.pocVol = P.maxVol = 0; if (P.rows.empty() || !(tick > 0) || P.dir == 0) { P.why = "no volume at price"; return false; }
     P.r38 = P.ext - WP_RET * (P.ext - P.org); const double eps = tick * 0.5;
-    for (const auto& r : P.rows) { P.maxVol = std::max(P.maxVol, r.second);
+    for (const auto& r : P.rows) P.maxVol = std::max(P.maxVol, r.second);
+    // (1.71.0, Rassul 2026-12-08 12:39-12:45 CT "try to identify the poc closer to a green or blue box below the 50%", "find the first box and the poc
+    // will be in it or in the box above it", "its the first box from the low (origin) going up", "build"): the first highlighted box (high volume or
+    // cyan jump) from the origin toward the 50% retracement (boxes 1-6 of 12); P = the biggest row in it or in the next box toward the extreme.
+    // No highlighted box in the origin half: the old rule (the biggest row from the origin to the 50%).
+    {   const std::vector<WaveBox> WB = waveBoxes(P); const int n = (int)WB.size(); int fb = -1;
+        if (n == WB_N) for (int st = 0; st < n / 2; ++st) { const int i = P.dir > 0 ? st : n - 1 - st; if (WB[(size_t)i].kind != 0) { fb = i; break; } }
+        if (fb >= 0) { const int nb = P.dir > 0 ? fb + 1 : fb - 1; const double pmin = std::min(P.org, P.ext), sz = (std::max(P.org, P.ext) - pmin) / n;
+            for (const auto& r : P.rows) { if (!(r.second > 0) || r.first < pmin - sz * 0.5 || r.first > pmin + (n + 0.5) * sz) continue;
+                int i = (int)std::floor((r.first - pmin) / sz); i = std::max(0, std::min(n - 1, i));
+                if ((i == fb || i == nb) && r.second > P.pocVol) { P.pocVol = r.second; P.pocPx = r.first; } }
+            if (P.pocVol > 0) { P.ok = P.maxVol > 0; P.why = P.ok ? "ok (box)" : "no volume"; return P.ok; } } }
+    for (const auto& r : P.rows) {
         const bool in = P.dir > 0 ? (r.first <= P.r38 + eps && r.first >= P.org - eps) : (r.first >= P.r38 - eps && r.first <= P.org + eps);
         if (in && r.second > P.pocVol) { P.pocVol = r.second; P.pocPx = r.first; } }
     P.ok = P.pocVol > 0 && P.maxVol > 0; P.why = P.ok ? "ok" : "no volume between the origin and the 50% retracement"; return P.ok;
@@ -1191,25 +1223,7 @@ inline std::string wpVol(double v) { char b[24]; if (v >= 1000) std::snprintf(b,
 // price boxes; a box at WB_TOP x the wave's average box is filled in the wave's colour (green bullish / red bearish) with "1.7x 562"; a box with WB_JUMP x
 // the volume of its neighbour on the origin side (the volume jump a pullback reaches last) is filled cyan with "2.3x 326"; the rest outlined, the volume
 // only. Replaces the grey profile rows, the spine and the 50% tick; P (the Wave POC line) stays.
-static const int WB_N = 12; static const double WB_TOP = 1.5, WB_JUMP = 1.75;   // (1.70.2, Rassul 2026-12-08 11:18 CT "lets go with 1.75"; 11:16 1.8) was 1.9
-struct WaveBox { double lo = 0, hi = 0, vol = 0, x = 0, jx = 0; int kind = 0; };   // kind 0 plain, 1 high volume (>= WB_TOP x the average), 2 volume jump (>= WB_JUMP x the origin-side box)
-inline std::vector<WaveBox> waveBoxes(const WavePoc& P, int n = WB_N)
-{
-    std::vector<WaveBox> B; if (P.rows.empty() || P.dir == 0 || n < 2) return B;
-    const double pmin = std::min(P.org, P.ext), pmax = std::max(P.org, P.ext); if (!(pmax > pmin)) return B;
-    const double sz = (pmax - pmin) / n; B.resize((size_t)n);
-    for (int i = 0; i < n; ++i) { B[(size_t)i].lo = pmin + i * sz; B[(size_t)i].hi = i == n - 1 ? pmax : pmin + (i + 1) * sz; }
-    double tot = 0;
-    for (const auto& r : P.rows) { if (!(r.second > 0) || r.first < pmin - sz * 0.5 || r.first > pmax + sz * 0.5) continue;
-        int i = (int)std::floor((r.first - pmin) / sz); i = std::max(0, std::min(n - 1, i)); B[(size_t)i].vol += r.second; tot += r.second; }
-    if (!(tot > 0)) { B.clear(); return B; }
-    const double avg = tot / n;
-    for (int i = 0; i < n; ++i) { WaveBox& b = B[(size_t)i]; b.x = b.vol / avg;
-        const int o = P.dir > 0 ? i - 1 : i + 1;   // the neighbour on the origin side (bullish: below, bearish: above)
-        if (o >= 0 && o < n && B[(size_t)o].vol > 0) b.jx = b.vol / B[(size_t)o].vol;
-        b.kind = b.x >= WB_TOP ? 1 : (b.jx > WB_JUMP + 1e-9 ? 2 : 0); }   /* (1.70.3, Rassul 11:19 "it has to be greater than 1.75") strictly above */
-    return B;
-}
+// (1.71.0) WB_N / WB_TOP / WB_JUMP / WaveBox / waveBoxes moved above wavePocPick (P is picked from the boxes)
 inline std::string wbText(const WaveBox& b)
 {
     char r[24]; r[0] = 0; if (b.kind == 1) std::snprintf(r, sizeof r, "%.1fx ", std::min(99.9, b.x)); else if (b.kind == 2) std::snprintf(r, sizeof r, "%.1fx ", std::min(99.9, b.jx));
