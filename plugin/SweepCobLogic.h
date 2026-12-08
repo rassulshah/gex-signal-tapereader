@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.69.4";   // 1.69.4 (2026-12-08 05:27 CT, Rassul "the white line in the price wave also seems like it was supressing the disance bars"): the pane's height is the biggest wave on screen (+10%), no longer at least 4.0x (kept for the removed Cob line), so the bars fill the pane
+static const char* const VERSION = "1.69.5";   // 1.69.5 (2026-12-08 07:58-08:05 CT, Rassul "the levels in the rly should give preference to key levels first ..", "go"): the Rly's 2nd line names a KEY level (ON / Asia / London / prior day / prior full session / weekly) the wave broke OR swept (traded 1+ tick past it) before anything else; then the prior hour, the volume levels and the 3-hour levels, which still need a close through (ES 8:00: "PhrL" -> "LonLO")
+// was VERSION = "1.69.4";   // 1.69.4 (2026-12-08 05:27 CT, Rassul "the white line in the price wave also seems like it was supressing the disance bars"): the pane's height is the biggest wave on screen (+10%), no longer at least 4.0x (kept for the removed Cob line), so the bars fill the pane
 // was VERSION = "1.69.3";   // 1.69.3 (2026-12-08 05:16 CT, Rassul "the cob line can be removed becasue we have a sginal line at the top"): the Cob box at the bottom centre of the candles ("Cob GC R1 5:45 PM") is no longer drawn - the Signal row of the RS box shows the Cobs
 // was VERSION = "1.69.2";   // 1.69.2 (2026-12-08 05:14 CT, Rassul "remove that lower line that is just above the bars"): the pane's Cob ratio line (white, at cobDr 1.8x) is no longer drawn
 // was VERSION = "1.69.1";   // 1.69.1 (2026-12-07 20:20 CT, Rassul "there is no box profile" on the ES 8:09 PM Rly: its Tst was already printed but the wave was still provisional in the live view until the pullback ended): a Rly / Cob counts as DONE once the next wave has started (waveDone) - its P and Tpoc no longer wait for the closed engine; (20:21 "you should start drawing as soon at the rly starts to qualify") the block profile is drawn from the moment the wave qualifies as a Rly / Cob and grows with it (blockWaves takes the forming wave too)
@@ -831,9 +832,11 @@ inline bool vwapClose(const Engine& T, const Wave& w) {
         if (w.dir > 0 ? T.B[(size_t)i].c > v : T.B[(size_t)i].c < v) return true; }
     return false;
 }
+// (1.69.5) the key levels first (index < KEY_N), then the prior hour, the volume levels, the 3-hour levels
+static const int BROKE_KEY_N = 14;
 inline int brokeRank(const std::string& n) {
-    static const char* const ORD[] = { "ONH", "ONL", "AsiaHI", "AsiaLO", "LonHI", "LonLO", "PhrH", "PhrL", "PDH", "PDL", "PFH", "PFL", "PWH", "PWL",
-                                       "CWH", "CWL", "VAH", "VAL", "DPoc", "WPoc", "Open", "R1", "R2", "S1", "S2" };
+    static const char* const ORD[] = { "ONH", "ONL", "AsiaHI", "AsiaLO", "LonHI", "LonLO", "PDH", "PDL", "PFH", "PFL", "PWH", "PWL",
+                                       "CWH", "CWL", "PhrH", "PhrL", "VAH", "VAL", "DPoc", "WPoc", "Open", "R1", "R2", "S1", "S2" };
     for (int i = 0; i < (int)(sizeof ORD / sizeof ORD[0]); ++i) if (n == ORD[i]) return i;
     return 99;
 }
@@ -858,8 +861,12 @@ inline std::string rlyBroke(const Engine& E, size_t k) {
     for (const auto& c : cand) { const double v = c.second; if (!std::isfinite(v)) continue;
         if (!(d > 0 ? o < v - eps : o > v + eps)) continue;   // the origin on the other side
         bool closed = false; for (int i = w.s + 1; i <= w.e; ++i) if (d > 0 ? E.B[(size_t)i].c > v + eps : E.B[(size_t)i].c < v - eps) { closed = true; break; }
-        if (!closed) continue;
-        const int rk = brokeRank(c.first); if (rk < br) { br = rk; best = c.first; } }
+        const int rk = brokeRank(c.first);
+        if (!closed) {   // (1.69.5) a key level counts when the wave only SWEPT it: a candle of the wave traded 1+ tick past it
+            if (rk >= BROKE_KEY_N) continue;
+            bool swept = false; for (int i = w.s + 1; i <= w.e; ++i) if (d > 0 ? E.B[(size_t)i].h >= v + E.tick - eps : E.B[(size_t)i].l <= v - E.tick + eps) { swept = true; break; }
+            if (!swept) continue; }
+        if (rk < br) { br = rk; best = c.first; } }
     return best;
 }
 inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* form, const Engine* view = nullptr) {

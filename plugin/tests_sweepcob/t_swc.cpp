@@ -65,7 +65,22 @@ int main() {
         C(toi == 2, "(1.64.0) GC 12-07 9:48 and 10:15: below the breakout candle, origin low held = Toi (not Tbo)"); }
       std::printf("(1.64.0) %ld Rlys: %ld broke no level;", rl, none); for (const auto& kv : cnt) std::printf(" %s %ld", kv.first.c_str(), kv.second); std::printf("\n");
       C(rl > 100 && none < rl && badName == 0 && cnt.size() >= 4, "(1.64.0) Rly 2nd line = a named level it broke, or nothing");
-      C(swc::brokeRank("ONH") < swc::brokeRank("PhrH") && swc::brokeRank("PhrH") < swc::brokeRank("PDH") && swc::brokeRank("PWL") < swc::brokeRank("VAH") && swc::brokeRank("VAH") < swc::brokeRank("R1"), "(1.64.0) order: ON, Asia / London, prior hour, daily, weekly, volume, 3-hour"); }
+      C(swc::brokeRank("ONH") < swc::brokeRank("LonLO") && swc::brokeRank("LonLO") < swc::brokeRank("PDH") && swc::brokeRank("PWL") < swc::brokeRank("PhrH") && swc::brokeRank("PhrL") < swc::brokeRank("VAH") && swc::brokeRank("VAH") < swc::brokeRank("R1")
+        && swc::brokeRank("CWL") < swc::BROKE_KEY_N && swc::brokeRank("PhrH") >= swc::BROKE_KEY_N, "(1.69.5) order: the key levels (ON, Asia, London, daily, full session, weekly), then prior hour, volume, 3-hour");
+      { // (1.69.5) a named level is either closed through, or a KEY level the wave traded 1+ tick past; a key level the wave reached wins over the prior hour
+        long bad = 0, sweptOnly = 0, phrWithKey = 0;
+        for (size_t k = 0; k < V2.W.size(); ++k) { const swc::Wave& w = V2.W[k]; if (!w.rly) continue; const std::string s2 = swc::rlyBroke(V2, k); if (s2.empty()) continue;
+            const auto it = V2.L.find(V2.cls[(size_t)w.e].sess); double lv = 0; bool found = false;
+            if (it != V2.L.end()) { const auto j = it->second.find(s2); if (j != it->second.end()) { lv = j->second; found = true; } }
+            if (!found) continue;   // prior hour / 3-hour: from the bars
+            bool closed = false, past = false; for (int i = w.s + 1; i <= w.e; ++i) { const swc::Bar& q = V2.B[(size_t)i];
+                if (w.dir > 0 ? q.c > lv + V2.tick * 0.25 : q.c < lv - V2.tick * 0.25) closed = true; if (w.dir > 0 ? q.h >= lv + V2.tick * 0.75 : q.l <= lv - V2.tick * 0.75) past = true; }
+            if (!closed) { ++sweptOnly; if (swc::brokeRank(s2) >= swc::BROKE_KEY_N || !past) ++bad; }
+            if (swc::brokeRank(s2) >= swc::BROKE_KEY_N) for (const auto& kv : it->second) { if (swc::brokeRank(kv.first) >= swc::BROKE_KEY_N) continue; const double v = kv.second;
+                const double o = w.dir > 0 ? V2.B[(size_t)w.s].l : V2.B[(size_t)w.s].h; if (!(w.dir > 0 ? o < v : o > v)) continue;
+                for (int i = w.s + 1; i <= w.e; ++i) if (w.dir > 0 ? V2.B[(size_t)i].h >= v + V2.tick * 0.75 : V2.B[(size_t)i].l <= v - V2.tick * 0.75) { ++phrWithKey; break; } } }
+        std::printf("(1.69.5) %ld Rly labels name a key level the wave only swept\n", sweptOnly);
+        C(bad == 0 && phrWithKey == 0 && sweptOnly > 0, "(1.69.5) swept-only names are key levels the wave traded past; no non-key name while a key level was reached"); } }
     // ---- 3. Cob / Lvp / Fail on the real bars: every flag obeys its rule
     { long cob = 0, lvp = 0, fl = 0, bad = 0, s12 = 0, key = 0;
       for (size_t k = 0; k < E.W.size(); ++k) { const swc::Wave& w = E.W[k];
@@ -316,7 +331,7 @@ int main() {
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     { // (1.63.0) the badge 2nd line = the retracement; a later test of the same Rly must be deeper (HG 12-07: Toi 5.5540, then a Tbo at 5.5615 = dropped)
-      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.69.4", "(1.63.0) retracement text");
+      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.69.5", "(1.63.0) retracement text");
       swc::Engine T; for (int i = 0; i < 12; ++i) { swc::Bar b; b.h = 10; b.l = 9; T.B.push_back(b); }
       T.B[4].l = 5.0; T.B[6].l = 6.0; T.B[8].l = 4.0; T.B[10].l = 4.0;   // pullback pivots: 5.0 (first), 6.0 (higher), 4.0 (deeper), 4.0 (equal)
       swc::Wave r; r.dir = 1; r.rly = true; r.s = 0; r.e = 2; T.W.push_back(r);
