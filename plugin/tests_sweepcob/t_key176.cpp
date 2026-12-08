@@ -21,6 +21,6 @@ static int run(const char* mkt, double tick, const char* file) {
 int main() {
     const int a = run("CL", 0.01, "cl_1203_bars.txt"), b = run("6E", 0.00005, "eu_1207_bars.txt");
     chk(a + b > 0, "tests found on the real days");
-    chk(std::string(swc::VERSION) == "1.76.0", "version 1.76.0");
+    chk(std::string(swc::VERSION) >= "1.76.0", "version 1.76.0+");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

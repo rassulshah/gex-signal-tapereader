@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.76.0";   // 1.76.0 (1.76.0, Rassul 2026-12-08 13:31 CT "indicate the key level that was swept on tests also, on the second line and move the retracement to the third line"): Tst / Tbo / Tpoc / Toi badges - line 2 the key level the pivot swept, line 3 the retracement
+static const char* const VERSION = "1.80.0";   // 1.80.0 (Rassul 2026-12-08 12:14-13:54 CT, the 3-hour Rly mockup v15, "okay build"): THE 3-HOUR RULES on a 3-hour+ chart - Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), pullbacks without the volume rule (Toi 0.25 ATR / 30%, Tpoc 0.2 ATR, Rev low 0.1 ATR), compact block boxes (ratio only), key-level lines (keyLevelLayout)
+// was static const char* const VERSION = "1.76.0";   // 1.76.0 (1.76.0, Rassul 2026-12-08 13:31 CT "indicate the key level that was swept on tests also, on the second line and move the retracement to the third line"): Tst / Tbo / Tpoc / Toi badges - line 2 the key level the pivot swept, line 3 the retracement
 // was static const char* const VERSION = "1.75.0";   // 1.75.0 (2026-12-08 13:20 CT, Rassul "i cant see the black font, use black for the 1st line and then white for the 2nd lines for all badges"): every badge - line 1 black, line 2 (and 3) white
 // was static const char* const VERSION = "1.74.0";   // 1.74.0 (2026-12-08 13:18 CT, Rassul "do it also"): Tpoc counts within 0.15 ATR short of P (was 0.10)
 // was static const char* const VERSION = "1.73.0";   // 1.73.0 (2026-12-08 13:13 CT, Rassul "but the first one touches and pierces it ?", "fix it"): Tpoc = the pullback reaches P (within 0.1 ATR short, or through it), no close more than 0.1 ATR beyond P, no 70%-distance cap
@@ -183,9 +184,11 @@ struct Engine {
     // close, as lsSessionVWAP draws it: RTH bars = the RTH VWAP from the open, overnight bars = the O/N VWAP from 17:00, after the close = the
     // RTH VWAP frozen; typical price (h + l + c) / 3 x volume (svl::Acc). 0 = none yet
     std::vector<double> VW; svl::Acc accR, accO; long vwSess = -1; double rthLast = 0;
+    svl::Acc accW; long vwWeek = -1;   // (1.80.0) the WEEKLY VWAP on a 3-hour+ chart (from Sunday 5 PM CT)
+    bool htf() const { return perSec >= 10800; }   // (1.80.0) Rassul 2026-12-08 12:14-13:54 CT, the 3-hour Rly mockup v15, "okay build": the 3-hour+ rules
     std::map<long long, double> poc;   // (1.67.0) the Wave POC (P) of each Rly / Cob, by its origin candle's time (the host fills it from IRT's volume at price); 0 = none
 
-    void reset() { VW.clear(); accR.reset(); accO.reset(); vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); poc.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = 0; }
+    void reset() { VW.clear(); accR.reset(); accO.reset(); accW.reset(); vwWeek = -1; vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); poc.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = 0; }
     bool setMarket(const std::string& root, double tk, int spb) {
         reset(); mkt = cobs::mktKey(root); tick = tk > 0 ? tk : 0.25; perSec = spb > 0 ? spb : 180;
         return svl::rthOf(mkt.c_str(), openMin, closeMin);
@@ -229,7 +232,7 @@ struct Engine {
     // session's own key levels; "/"-joined in the sweptBy order, empty = none
     std::string pullSwept(const Wave& p) const {
         const int e = p.e, n = (int)B.size(); if (e < 0 || e >= n || cls.size() != B.size()) return std::string();
-        const svl::Cls& c = cls[(size_t)e]; if (c.kind != svl::RTH) return std::string();
+        const svl::Cls& c = cls[(size_t)e]; if (c.kind != svl::RTH && !htf()) return std::string();   // (1.80.0) 3-hour: overnight pivots too
         const std::map<long, std::map<std::string, double> >::const_iterator it = L.find(c.sess); if (it == L.end()) return std::string();
         const bool low = p.dir < 0; const double eps = tick * 0.25; const Bar& b = B[(size_t)e];
         const double c2 = e + 1 < n ? B[(size_t)e + 1].c : b.c;
@@ -309,6 +312,9 @@ struct Engine {
             if (c.kind == svl::RTH) { accR.add(tp, b.v); vw = accR.ok() ? accR.vw : 0; rthLast = vw; }
             else if (c.kind == svl::ON) { accO.add(tp, b.v); vw = accO.ok() ? accO.vw : 0; }
             else if (c.kind == svl::POST) vw = rthLast;
+            if (htf() && c.kind != svl::NONE) {   // (1.80.0) 3-hour+: the weekly VWAP (typical price x volume) - the week = the Monday of the session date
+                const long wd = (long)(((c.sess % 7) + 11) % 7), wk = c.sess - (wd + 6) % 7; if (wk != vwWeek) { vwWeek = wk; accW.reset(); }
+                accW.add(tp, b.v); vw = accW.ok() ? accW.vw : 0; }
             VW.push_back(vw);
         }
         if (c.kind == svl::RTH && !L.count(c.sess)) {
@@ -385,6 +391,15 @@ inline bool rlyOf(const Engine& E, size_t k, const std::vector<int>& hd) {
     const Wave& w = E.W[k]; const Wave& q = E.W[k - 2];
     const int n = (int)E.B.size(), c = w.conf; if (q.dir != w.dir || c < RLY_HI_N || c >= n || w.e < 1 || q.e < 0) return false;
     const Bar& P = E.B[(size_t)w.e]; const Bar& Q = E.B[(size_t)q.e];
+    if (E.htf()) {   // (1.80.0, Rassul 12:17-12:20 CT "drop rule 2", "close above prior rly high", "only apply the following rules: close above vwap, prior rly high,
+        // 20 bar high, greater than 2 atr", "use 3 atr") THE 3-HOUR Rly: a candle of the wave closes beyond the previous same-way wave's pivot, the 20-candle
+        // high / low, more than 3x the 10-candle ATR; + the weekly VWAP close (vwapClose, the caller). No direction, pivot or 20-wave-average rule.
+        bool cl = false; for (int i = std::max(w.s + 1, 0); i <= w.e && i < n; ++i) if (w.dir > 0 ? E.B[(size_t)i].c > Q.h : E.B[(size_t)i].c < Q.l) { cl = true; break; }
+        if (!cl) return false;
+        for (int i = c - RLY_HI_N + 1; i <= c; ++i) if (w.dir > 0 ? E.B[(size_t)i].h > P.h : E.B[(size_t)i].l < P.l) return false;
+        double tr = 0; for (int i = c - RLY_TR_N + 1; i <= c; ++i) { const Bar& b = E.B[(size_t)i]; const double pc = E.B[(size_t)i - 1].c; tr += std::max(b.h, pc) - std::min(b.l, pc); } tr /= RLY_TR_N;
+        const double size = w.dir > 0 ? P.h - E.B[(size_t)w.s].l : E.B[(size_t)w.s].h - P.l;
+        return tr > 0 && size > RLY_TR_X * tr; }
     if (c >= (int)hd.size() || hd[(size_t)c] != w.dir) return false;                                           // 1 (the 60-min direction)
     if (w.dir > 0 ? !(P.l > Q.h) : !(P.h < Q.l)) return false;   // 2 (1.41.0, Rassul 2026-12-05 05:47 CT "change it back to having the low of the bar above the high"; 1.37.0 had P.c > Q.h / P.c < Q.l)
     for (int i = c - RLY_HI_N + 1; i <= c; ++i) if (w.dir > 0 ? E.B[(size_t)i].h > P.h : E.B[(size_t)i].l < P.l) return false;   // 3
@@ -410,7 +425,7 @@ static const bool PB_VOL = false;   // (1.16.0, Rassul 2026-12-02 14:25 CT "so m
 inline double waveVol(const Engine& E, const Wave& w) { double v = 0; for (int i = w.s + 1; i <= w.e && i < (int)E.B.size(); ++i) v += E.B[(size_t)i].v; return v; }
 static const double PB_SZ_X = 0.70;
 inline bool smallPull(const Engine& T, const Wave& p, const Wave& r) { const double rv = waveVol(T, r);
-    return p.size <= PB_SZ_X * r.size + 1e-9 && (rv <= 0 || waveVol(T, p) < rv); }   // (1.43.0) distance <= 0.70 (was < 0.70)
+    return p.size <= PB_SZ_X * r.size + 1e-9 && (T.htf() || rv <= 0 || waveVol(T, p) < rv); }   // (1.80.0) 3-hour: no "less volume" rule (the Rly and its pullback trade in different sessions)   // (1.43.0) distance <= 0.70 (was < 0.70)
 // (1.43.0) the retracement of Rly / Cob r by pullback p, from r's extreme to p's extreme, as a share of r
 inline double pullRet(const Engine& T, const Wave& p, const Wave& r) { if (!(r.size > 0) || p.e < 0 || r.e < 0) return 0.0;
     const double rx = r.dir > 0 ? T.B[(size_t)r.e].h : T.B[(size_t)r.e].l, px = p.dir < 0 ? T.B[(size_t)p.e].l : T.B[(size_t)p.e].h;
@@ -560,7 +575,8 @@ inline double volThOf(const Engine& T, int k) {
 inline bool revCandle(const Engine& T, int k, int pv, int d) {
     if (k < REV_N + 1 || k >= (int)T.B.size() || pv < 0) return false;
     const Bar& b = T.B[(size_t)k]; const Bar& q = T.B[(size_t)k - 1];
-    (void)q; if (!(d > 0 ? (b.c > b.o && b.l < T.B[(size_t)pv].h) : (b.c < b.o && b.h > T.B[(size_t)pv].l))) return false;   // (1.66.0, Rassul 16:36 CT "its just a bluedot candle after a tst") = the blue dot exactly (ThrustDot.h: the turn's colour, its low under the pivot candle's high, Thrust or PIC >= 1.2)   // (1.34.0, Rassul 2026-12-04 10:59-11:03 CT "the 1.2 threshold just like the blue dot") the blue-dot rule only (was: also a close beyond the prior candle's high / low)
+    (void)q; { const double ta = T.htf() ? 0.1 * atrAt(T, k) : 0.0;   /* (1.80.0) 3-hour: the low may be up to 0.1 ATR above the pivot candle high */
+      if (!(d > 0 ? (b.c > b.o && b.l < T.B[(size_t)pv].h + ta) : (b.c < b.o && b.h > T.B[(size_t)pv].l - ta))) return false; }   // (1.66.0, Rassul 16:36 CT "its just a bluedot candle after a tst") = the blue dot exactly (ThrustDot.h: the turn's colour, its low under the pivot candle's high, Thrust or PIC >= 1.2)   // (1.34.0, Rassul 2026-12-04 10:59-11:03 CT "the 1.2 threshold just like the blue dot") the blue-dot rule only (was: also a close beyond the prior candle's high / low)
     double tr = 0, dc = 0;
     for (int j = k - REV_N; j < k; ++j) { const double pc = T.B[(size_t)j - 1].c;
         tr += std::max(T.B[(size_t)j].h - T.B[(size_t)j].l, std::max(std::fabs(T.B[(size_t)j].h - pc), std::fabs(T.B[(size_t)j].l - pc))); dc += std::fabs(T.B[(size_t)j].c - pc); }
@@ -610,11 +626,11 @@ inline void markTpoc(Engine& T) {
             if (up ? x < org : x > org) continue;   // not past the origin
             // (1.73.0, Rassul 2026-12-08 13:12-13:13 CT "but the first one touches and pierces it ?", "fix it") a Tpoc = the pullback REACHES P: its pivot within TPOC_ATR short of P or through it (was: the pivot within TPOC_ATR of P
             // either side, so a pullback that pierced P by more was missed), and no candle of the pullback closes more than TPOC_CLOSE_ATR beyond P
-            const double atr0 = atrAt(T, p.e), tol = TPOC_ATR * atr0, tolC = TPOC_CLOSE_ATR * atr0; if (!(tol > 0)) continue;
+            const double atr0 = atrAt(T, p.e), tol = (T.htf() ? 0.20 : TPOC_ATR) * atr0, tolC = TPOC_CLOSE_ATR * atr0; if (!(tol > 0)) continue;
             if (!(up ? x <= P + tol + 1e-12 : x >= P - tol - 1e-12)) continue;   // short of P by more than the allowance
             { bool cp = false; for (int q = std::max(p.s, 0) + 1; q <= p.e && q < n; ++q) if (up ? T.B[(size_t)q].c < P - tolC - 1e-12 : T.B[(size_t)q].c > P + tolC + 1e-12) { cp = true; break; } if (cp) continue; }   // closed through P
             const double rt = pullRet(T, p, r); if (rt < TPOC_RET - 1e-9) continue;
-            { const double rv = waveVol(T, r); if (rv > 0 && waveVol(T, p) >= rv) continue; }   // (1.73.0) less volume than the Rly / Cob; no 70%-distance cap (was pullOk) - P sits in the origin half, so a test of it is often deeper than 70% (ES 3-hour Nov 19 90%, Nov 23 77%)
+            { const double rv = waveVol(T, r); if (!T.htf() && rv > 0 && waveVol(T, p) >= rv) continue; }   // (1.73.0) less volume than the Rly / Cob; no 70%-distance cap (was pullOk) - P sits in the origin half, so a test of it is often deeper than 70% (ES 3-hour Nov 19 90%, Nov 23 77%)
             p.tpoc = true; p.pb = p.tst = p.bkt = p.toi = false; p.ret = rt; } }   // (1.72.0) Tpoc wins: the other test flags cleared
 }
 // (1.48.0) Toi: see VERSION. The look ends at an opposite Rly / Cob, a newer same-side Rly / Cob, or a candle closing beyond the origin.
@@ -631,11 +647,12 @@ inline void markToi(Engine& T) {
             if (closed) break;
             const Bar& pv = T.B[(size_t)p.e];
             if (p.pb || p.tst || p.bkt || p.tpoc) continue;   // (1.67.0) + a Tpoc comes first
-            if (!(up ? pv.l <= zone : pv.h >= zone)) continue;
+            { const double tz = T.htf() ? 0.25 * atrAt(T, p.e) : 0.0;   // (1.80.0) 3-hour: within 0.25 ATR of the origin zone
+              if (!(up ? pv.l <= zone + tz : pv.h >= zone - tz)) continue; }
             if (up ? pv.l < org : pv.h > org) continue;   // (1.59.0) its distance under the Rly's: the pivot does not trade past the origin
             if (!inBreak(T, p, r, brkT)) continue;   // (1.59.0) the break rule
-            if (pullRet(T, p, r) < PBR_RET - 1e-9) continue;
-            if (rv > 0 && waveVol(T, p) > TOI_VOL_X * rv + 1e-9) continue;
+            if (pullRet(T, p, r) < (T.htf() ? 0.30 : PBR_RET) - 1e-9) continue;   // (1.80.0) 3-hour: 30%+
+            if (!T.htf() && rv > 0 && waveVol(T, p) > TOI_VOL_X * rv + 1e-9) continue;   // (1.80.0) 3-hour: no volume rule
             p.toi = true; if (p.ret < 0) p.ret = pullRet(T, p, r); } }
 }
 // (1.63.0, Rassul 2026-12-07 09:57 CT "if there is a pullback test, the next tst needs to have a deeper retracement", "gold has valid lower 2nd
@@ -685,7 +702,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
 
 // ---- drawing: SDK-free primitives ------------------------------------------------------------------------------------------------------------
 struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; int bar = -1; bool thin = false; bool plain = false; bool ctr = false; bool sub2 = false; };   // (1.23.0) small = the 2nd line of a badge (B thrust, Cob level), a smaller font than the badge name   // (1.23.0) ctr = a badge text, centred in its box (x0..x1 = the box)   // (1.8.0) plain = drawn in the regular (not bold) font   // (1.7.0) thin = a 1 px line (the Rly test lines)   // (1.5.0) bar = the pivot bar a ZigZag label / badge belongs to (published so other marks keep clear), -1 = none   // k 0 fill, 1 text (bold 10), 2 line
-struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW; int textH = 14; int lastX = 100000;
+struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW; int textH = 14; int lastX = 100000; bool htf = false;   /* (1.80.0) a 3-hour+ chart: compact block boxes, key-level lines */
     std::vector<Prim> keep;
     std::function<std::string(int, bool)> of; };   // (1.47.0) the host's order-flow letters of a bar for a bullish (true) / bearish turn: footprint A E T D + the nightly's K P I H B   // (1.5.0) pixel boxes other indicators already drew (SignalBoard L / Z / K): our labels and badges go past them
 static const unsigned C_STP = 0x00FACC15;   // (1.44.0) the Stp badge yellow
@@ -1233,7 +1250,7 @@ inline int wavePocEnd(const Engine& D, const WavePoc& P, int* why = nullptr)
     for (size_t j = (size_t)P.e + 1; j < D.B.size(); ++j) { const Bar& b = D.B[j]; const double a = atr[j - 1];
         if (a > 0 && (P.dir > 0 ? b.l <= P.pocPx + WP_TOUCH_ATR * a : b.h >= P.pocPx - WP_TOUCH_ATR * a)) { if (why) *why = 1; return (int)j; }
         if (P.dir > 0 ? b.c < P.pocPx : b.c > P.pocPx) { if (why) *why = 2; return (int)j; }
-        if (b.t - t0 >= WP_MAX_S) { if (why) *why = 3; return (int)j; } }
+        if (!D.htf() && b.t - t0 >= WP_MAX_S) { if (why) *why = 3; return (int)j; } }   // (1.80.0) 3-hour: no 1-hour cap
     return -1;
 }
 // (1.39.0) LRA_WPC_ for the Limit Profile: "<dir>,<P>,<38.2%>,<ended 0/1>,<wave start>,<wave end>" (prices; the times = the candles' END, local seconds)
@@ -1257,8 +1274,9 @@ inline std::string wpVol(double v) { char b[24]; if (v >= 1000) std::snprintf(b,
 // the volume of its neighbour on the origin side (the volume jump a pullback reaches last) is filled cyan with "2.3x 326"; the rest outlined, the volume
 // only. Replaces the grey profile rows, the spine and the 50% tick; P (the Wave POC line) stays.
 // (1.71.0) WB_N / WB_TOP / WB_JUMP / WaveBox / waveBoxes moved above wavePocPick (P is picked from the boxes)
-inline std::string wbText(const WaveBox& b)
+inline std::string wbText(const WaveBox& b, bool compact = false)
 {
+    if (compact) { char c[16]; c[0] = 0; if (b.kind == 1) std::snprintf(c, sizeof c, "%.1fx", std::min(99.9, b.x)); else if (b.kind == 2) std::snprintf(c, sizeof c, "%.1fx", std::min(99.9, b.jx)); return c; }   // (1.80.0, Rassul 13:48 CT "make the box profile for the htf more compact by only showing the ratio")
     char r[24]; r[0] = 0; if (b.kind == 1) std::snprintf(r, sizeof r, "%.1fx ", std::min(99.9, b.x)); else if (b.kind == 2) std::snprintf(r, sizeof r, "%.1fx ", std::min(99.9, b.jx));
     return std::string(r) + wpVol(b.vol);
 }
@@ -1279,7 +1297,7 @@ inline long long blockCutoff(const Engine& D)
 }
 inline std::vector<int> blockWaves(const Engine& D, int cap = WB_MAXW)
 {   // wave indices, oldest first
-    std::vector<int> out; const long long cut = blockCutoff(D);
+    std::vector<int> out; const long long cut = D.htf() ? 0 : blockCutoff(D);   // (1.80.0) 3-hour: the newest 12 Rlys / Cobs, any day
     for (int k = (int)D.W.size() - 1; k >= 0 && (int)out.size() < cap; --k) { const Wave& w = D.W[(size_t)k];
         if (!(w.rly || w.cob) || w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size()) continue;   // (1.69.1, Rassul 20:21 "start drawing as soon at the rly starts to qualify") the forming / provisional wave too (was: not live)
         if (D.B[(size_t)w.s].t <= cut) break;
@@ -1298,8 +1316,8 @@ inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double t
     const std::vector<WaveBox> B = waveBoxes(P);
     int bxR = sx;   // the column's right edge (the P line starts there)
     if (!B.empty()) {
-        int tw = 0; for (const WaveBox& b : B) tw = std::max(tw, v.textW ? v.textW(wbText(b)) : (int)wbText(b).size() * 7);
-        const int w = std::max(34, tw + 8); bxR = sx + w;
+        int tw = 0; for (const WaveBox& b : B) tw = std::max(tw, v.textW ? v.textW(wbText(b, v.htf)) : (int)wbText(b, v.htf).size() * 7);
+        const int w = std::max(v.htf ? 30 : 34, tw + 8); bxR = sx + w;
         const int rowPx = (int)std::lround(std::fabs(v.Y(B[0].lo) - v.Y(B[0].hi))); const bool txt = rowPx >= v.textH - 3;
         const unsigned up = P.dir > 0 ? C_UP_MID : C_DN_MID, upE = P.dir > 0 ? C_UP : C_DN;
         for (const WaveBox& b : B) { const int yt = (int)std::lround(v.Y(b.hi)), yb = (int)std::lround(v.Y(b.lo));
@@ -1307,7 +1325,7 @@ inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double t
         for (const WaveBox& b : B) { const int yt = (int)std::lround(v.Y(b.hi)), yb = (int)std::lround(v.Y(b.lo)); const unsigned ec = b.kind == 1 ? upE : b.kind == 2 ? C_WB_CY : C_WB_EDGE;
             auto ln = [&](int x0, int y0, int x1, int y1) { Prim l; l.k = 2; l.thin = true; l.x0 = x0; l.y0 = y0; l.x1 = x1; l.y1 = y1; l.col = ec; out.push_back(l); };
             ln(sx, yt, bxR, yt); ln(sx, yb, bxR, yb); ln(sx, yt, sx, yb); ln(bxR, yt, bxR, yb);
-            if (txt) { Prim t; t.k = 1; t.ctr = true; t.plain = b.kind == 0; t.s = wbText(b); t.x0 = sx; t.x1 = bxR;
+            if (txt) { Prim t; t.k = 1; t.ctr = true; t.plain = b.kind == 0; t.s = wbText(b, v.htf); t.x0 = sx; t.x1 = bxR;
                 const int cy = (yt + yb) / 2; t.y0 = cy - v.textH / 2; t.y1 = t.y0 + v.textH; t.col = C_TXT; out.push_back(t); } }
     }
     // P: its line to the right from the column (to the candle that ended it, else the last bar), the price and lots at its right end
@@ -1316,6 +1334,56 @@ inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double t
     if (xe > x0) { Prim l; l.k = 2; l.x0 = x0; l.x1 = xe; l.y0 = l.y1 = yp; l.col = CY; out.push_back(l); }
     { const std::string s = "P " + wpPrice(P.pocPx, tick) + " \xB7 " + wpVol(P.pocVol); const int w = v.textW ? v.textW(s) : (int)s.size() * 7;
       Prim t; t.k = 1; t.plain = true; t.s = s; t.x1 = std::max(xe, x0 + w + 2); t.x0 = t.x1 - w - 2; t.y1 = yp - 2; t.y0 = t.y1 - v.textH; t.col = CY; out.push_back(t); }
+    return out;
+}
+// (1.80.0, Rassul 2026-12-08 13:47 CT "i want to see the key levels so i can anticipate the level the rly and the test will sweep", "update mockup",
+// 13:52 "this looks good", 13:54 "okay build") THE KEY-LEVEL LINES on a 3-hour+ chart (v.htf): each session's ON / London / Asia / prior day / prior
+// week highs and lows as a line over that session's candles from when the level is known (prior day / week: the session start; Asia: the first
+// candle starting at or after 2 AM; ON / London: the first candle ending after the 8:30 open) until a candle trades through it (a tick there) or
+// the session ends; past sessions dimmed; the current session's unswept levels labelled right of the last candle - the nearest 2 above and 2 below
+// the last close, levels at the same price on one label ("ONH/LonHI"), labels never overlapping. Colours: ON grey, London purple, Asia amber,
+// prior day orange, prior week blue (2 px).
+inline unsigned klDim(unsigned c) { const unsigned r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255; return ((r * 45 / 100) << 16) | ((g * 45 / 100) << 8) | (b * 45 / 100); }
+inline std::vector<Prim> keyLevelLayout(const Engine& E, const View& v, double tick)
+{
+    std::vector<Prim> out; const int n = (int)E.B.size(); if (!v.htf || n < 2 || !v.X || !v.Y || (int)E.cls.size() != n || !(tick > 0)) return out;
+    static const char* const NM[] = { "ONH", "ONL", "LonHI", "LonLO", "AsiaHI", "AsiaLO", "PDH", "PDL", "PWH", "PWL" };
+    auto fam = [](const std::string& nm) { return nm.compare(0, 2, "ON") == 0 ? 0 : nm.compare(0, 3, "Lon") == 0 ? 1 : nm.compare(0, 4, "Asia") == 0 ? 2 : nm.compare(0, 2, "PD") == 0 ? 3 : 4; };
+    static const unsigned COL[5] = { 0x009CA3AF, 0x00A78BFA, 0x00FBBF24, 0x00F97316, 0x003B82F6 };
+    const long lastS = E.cls[(size_t)n - 1].sess; const long long om = E.openMin >= 0 ? (long long)E.openMin * 60 : 8 * 3600 + 1800;
+    struct Lab { std::string nm; double v; unsigned c; }; std::vector<Lab> lab;
+    for (const auto& kv : E.L) { const long sid = kv.first; int a = -1, z = -1;
+        for (int i = 0; i < n; ++i) if (E.cls[(size_t)i].sess == sid) { if (a < 0) a = i; z = i; }
+        if (a < 0 || z < v.first - 1 || a > v.last + 1) continue;
+        const bool cur = sid == lastS;
+        for (const char* nm0 : NM) { const auto it = kv.second.find(nm0); if (it == kv.second.end() || !std::isfinite(it->second)) continue;
+            const std::string nm = nm0; const double x = it->second; const int f = fam(nm); const bool hi = nm.back() == 'H' || nm.back() == 'I';
+            int s0 = a;
+            if (f == 2) { s0 = -1; for (int i = a; i <= z; ++i) { const long long st = (E.B[(size_t)i].t - E.perSec) % 86400; if (st >= 2 * 3600 && st < 17 * 3600) { s0 = i; break; } } }
+            if (f <= 1) { s0 = -1; for (int i = a; i <= z; ++i) { const long long en = E.B[(size_t)i].t % 86400; if (en > om && en < 17 * 3600) { s0 = i; break; } } }
+            if (s0 < 0) continue;
+            int sw = -1; for (int i = s0; i <= z; ++i) if (hi ? E.B[(size_t)i].h > x + tick * 0.25 : E.B[(size_t)i].l < x - tick * 0.25) { sw = i; break; }
+            const unsigned c = cur ? COL[f] : klDim(COL[f]);
+            const int x0 = (int)std::lround(v.X(s0) - v.bw * 0.5), y = (int)std::lround(v.Y(x));
+            int x1 = sw >= 0 ? (int)std::lround(v.X(sw)) : (cur ? v.lastX : (int)std::lround(v.X(z) + v.bw * 0.5));
+            x1 = std::min(x1, v.lastX); if (x1 <= std::max(x0, v.l) || y < v.t || y > v.b) continue;
+            Prim l; l.k = 2; l.thin = f != 4; l.x0 = std::max(x0, v.l); l.x1 = x1; l.y0 = l.y1 = y; l.col = c; out.push_back(l);
+            if (sw >= 0) { Prim t; t.k = 2; t.thin = false; t.x0 = t.x1 = x1; t.y0 = y - 4; t.y1 = y + 4; t.col = c; out.push_back(t); }
+            if (cur && sw < 0) { bool m = false; for (Lab& q : lab) if (std::fabs(q.v - x) < tick * 0.5) { q.nm += "/" + nm; m = true; break; } if (!m) lab.push_back(Lab{ nm, x, COL[f] }); } } }
+    if (lab.empty()) return out;
+    const double px = E.B[(size_t)n - 1].c; std::vector<Lab> up, dn;
+    for (const Lab& q : lab) (q.v >= px ? up : dn).push_back(q);
+    std::sort(up.begin(), up.end(), [](const Lab& a, const Lab& b) { return a.v < b.v; }); std::sort(dn.begin(), dn.end(), [](const Lab& a, const Lab& b) { return a.v > b.v; });
+    if (up.size() > 2) up.resize(2); if (dn.size() > 2) dn.resize(2);
+    std::vector<std::pair<int, Lab> > ls; for (const Lab& q : up) ls.push_back(std::make_pair((int)std::lround(v.Y(q.v)), q)); for (const Lab& q : dn) ls.push_back(std::make_pair((int)std::lround(v.Y(q.v)), q));
+    std::sort(ls.begin(), ls.end(), [](const std::pair<int, Lab>& a, const std::pair<int, Lab>& b) { return a.first < b.first; });
+    const int h = v.textH + 2; std::vector<int> ly; for (size_t i = 0; i < ls.size(); ++i) { int y = ls[i].first; if (i && y - ly.back() < h + 1) y = ly.back() + h + 1; ly.push_back(y); }
+    for (size_t i = 0; i < ls.size(); ++i) { const Lab& q = ls[i].second; const std::string txt = q.nm + " " + wpPrice(q.v, tick);
+        const int w = (v.textW ? v.textW(txt) : (int)txt.size() * 7) + 8; int lx = v.lastX + 8; if (lx + w > v.r - 2) lx = v.r - 2 - w;
+        const int y = ly[i]; if (y - h / 2 < v.t || y + h / 2 > v.b) continue;
+        if (y != ls[i].first) { Prim c; c.k = 2; c.thin = true; c.x0 = lx - 6; c.x1 = lx; c.y0 = ls[i].first; c.y1 = y; c.col = q.c; out.push_back(c); }
+        Prim f; f.k = 0; f.x0 = lx; f.x1 = lx + w; f.y0 = y - h / 2; f.y1 = y + h / 2; f.col = q.c; out.push_back(f);
+        Prim t; t.k = 1; t.s = txt; t.col = 0x00000000; t.x0 = lx; t.x1 = lx + w; t.y0 = f.y0; t.y1 = f.y1; t.ctr = true; out.push_back(t); }
     return out;
 }
 } // namespace swc

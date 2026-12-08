@@ -647,6 +647,7 @@ int SWC_CLASS::draw(void) {
         FONT fsm = fb; fsm.size = 8; fsm.style = PLAIN;   // (1.23.0) the small 2nd line of a badge (B thrust, Cob level), smaller than the badge name
         v.textW = [this, &fb](const std::string& s) { setFont(fb); return (int)getTextWidth(s.c_str(), -1); };
         v.textH = 14;
+        v.htf = S->E.htf();   // (1.80.0) a 3-hour+ chart: the 3-hour rules, compact block boxes, key-level lines
         { PNT p; p.set((int)n - 1, 0.0f, kBarCenter); v.lastX = std::min((int)pane.right, (int)p.h + v.bw / 2 + 1); }   // nothing right of the last bar
 #ifdef SWC_ZIG
         v.Y = [this](double px) { return (double)getVerticalDrawPosition((float)px); };
@@ -661,8 +662,9 @@ int SWC_CLASS::draw(void) {
                 for (const sb::Ev& x : ev) { const auto it = at.find(x.bar); if (it == at.end() || !(x.val > 0) || x.val > 400) continue; const int j = it->second;
                     int l = 0, t = 0, r = 0, b = 0; sb::tagBox(x, (int)std::lround(v.X(j)), (int)std::lround(v.Y(D.B[(size_t)j].h)), (int)std::lround(v.Y(D.B[(size_t)j].l)), l, t, r, b);
                     swc::Prim k; k.k = 0; k.x0 = l; k.y0 = t; k.x1 = r; k.y1 = b; v.keep.push_back(k); } } } catch (...) { v.keep.clear(); }
-        std::vector<swc::Prim> P;   // (1.38.0) the Wave POC first: under the ZigZag and badges; (1.69.0) every Rly / Cob since the last RTH open, oldest first
-        if (S->wpAll.empty()) P = swc::wavePocLayout(S->wp, v, S->tick);
+        std::vector<swc::Prim> P = swc::keyLevelLayout(D, v, S->tick);   // (1.80.0) the key-level lines first (under everything), 3-hour+ charts only
+        // (1.38.0) the Wave POC next: under the ZigZag and badges; (1.69.0) every Rly / Cob since the last RTH open, oldest first
+        if (S->wpAll.empty()) { const std::vector<swc::Prim> Q = swc::wavePocLayout(S->wp, v, S->tick); P.insert(P.end(), Q.begin(), Q.end()); }
         else for (const auto& q : S->wpAll) { const std::vector<swc::Prim> Q = swc::wavePocLayout(q.second, v, S->tick); P.insert(P.end(), Q.begin(), Q.end()); }
         v.of = [S, &D](int j, bool bull) { if (j < 0 || j >= (int)D.B.size()) return std::string(); const auto it = S->ofAt.find(D.B[(size_t)j].t); return it == S->ofAt.end() ? std::string() : (bull ? it->second.first : it->second.second); };   // (1.47.0)
         { const std::vector<swc::Prim> Z = swc::zigLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr); P.insert(P.end(), Z.begin(), Z.end()); }
@@ -831,11 +833,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.76.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.80.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.76.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.80.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
