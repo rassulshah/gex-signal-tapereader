@@ -55,8 +55,9 @@
 #define BPT_SEP "/"
 #endif
 
-#define BPT_VERSION "1.0.0"   // = bpt::VERSION = the setVersion literal
+#define BPT_VERSION "1.0.1"   // = bpt::VERSION = the setVersion literal (1.0.1, 2026-12-08 06:10 CT review "double check its design, do code review and check for memory leaks, errors")
 #define BPT_NAME "BlockProfile"
+static const size_t VAP_KEEP = 3000;   // candles kept in the volume-at-price cache
 
 static long long bptMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 static short bptC(int v) { return (short)(v < -32000 ? -32000 : v > 32000 ? 32000 : v); }
@@ -103,13 +104,14 @@ static bool bptWrite(const std::string& path, const std::string& text) {   // .t
     return true;
 }
 
-struct BPCache { bpt::Tool t; long n = -1; long long lastT = 0; long long ms = 0; swc::WavePoc P; int i1 = -1, i2 = -1; };
+struct BPCache { bpt::Tool t; long n = -1; long long ms = 0; bool failed = false; swc::WavePoc P; int i1 = -1, i2 = -1; };
 struct BPState {
     bool keyed = false; std::string mkt; int spb = 0; double tick = 0; long long tickKey = 0;
     std::string path; long long stamp = -2; long long stampMs = -100000;
     std::vector<bpt::Tool> tools;
     swc::Engine D; std::vector<long long> T; long n = 0; RTDATE lastRaw = 0; double lastC = 0;   // every candle (closed + forming), END local seconds
     std::vector<BPCache> cache;
+    std::map<long long, std::vector<std::pair<double, double> > > vapAt;   // (1.0.1 review) closed candles' volume at price by END time, read once (a drag re-reads nothing); at most VAP_KEEP
     std::vector<bpt::Hand> hand;                         // from the last draw: the handles on the screen
     bool ymap = false; double y0 = 0, y1 = 0, q0 = 0, q1 = 0;   // two prices and their y (the inverse of getVerticalDrawPosition)
     int first = 0; std::vector<int> xs;                  // the visible candles' x
@@ -139,7 +141,7 @@ public:
     int barAtX(const BPState& S, int x) const;
     double priceAtY(const BPState& S, int y) const;
     void logEvent(BPState& S, const RTX_EVENT* ev, int h, int v, const char* what);
-    void endDrag(BPState& S, bool keep);
+    void endDrag(BPState& S, bool keep, bool redraw = true);
 };
 
 int cppExtension::init(void) { return RTX_OK; }
@@ -172,7 +174,7 @@ bool BlockProfile::identify(BPState& S) {
     if (!S.keyed || mkt != S.mkt || spb != S.spb || tk != S.tickKey) {
         S.mkt = mkt; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true;
         const std::string d = bptDir(); S.path = d.empty() ? std::string() : d + BPT_SEP + mkt + "-" + std::to_string(spb) + ".txt";
-        S.tools.clear(); S.cache.clear(); S.hand.clear(); S.stamp = -2; S.n = 0; S.T.clear(); S.D = swc::Engine(); S.drag = false;
+        S.tools.clear(); S.cache.clear(); S.vapAt.clear(); S.hand.clear(); S.stamp = -2; S.n = 0; S.T.clear(); S.D = swc::Engine(); S.drag = false;
         load(S, true);
     }
     return true;
@@ -199,7 +201,7 @@ void BlockProfile::feed(BPState& S) {
     const RTDATE last = (RTDATE)times[n - 1];
     if (n == S.n && last == S.lastRaw && (double)cl[n - 1] == S.lastC) return;
     const bool full = n != S.n || last != S.lastRaw || S.T.size() != (size_t)n;
-    if (full) { S.T.assign((size_t)n, 0); S.D.B.assign((size_t)n, swc::Bar()); }
+    if (full) { S.T.assign((size_t)n, 0); S.D.B.assign((size_t)n, swc::Bar()); S.cache.clear(); }   // (1.0.1) every profile rebuilt on a new candle / history (the volume cache stays: keyed by time)
     const long from = full ? 0 : n - 1;
     for (long i = from; i < n; ++i) { swc::Bar b; b.t = localSec((RTDATE)times[i]); b.o = op[i]; b.h = hi[i]; b.l = lo[i]; b.c = cl[i]; b.v = haveVol ? (double)vo[i] : 0;
         if (!std::isfinite(b.h) || !std::isfinite(b.l) || !std::isfinite(b.c) || !std::isfinite(b.o)) { b.h = b.l = b.o = b.c = i > 0 ? S.D.B[(size_t)i - 1].c : 0; }
@@ -235,23 +237,32 @@ static int bptVapRows(cppExtension::RTARRAYP* vap, int bar, cppExtension::VOLPRO
 #endif
 }
 
-// each tool's profile: rebuilt when the tool moved, a new candle came, or (a tool that reaches the forming candle) every 2 s
+// each tool's profile: rebuilt when the tool moved or a new candle came; a tool that reaches the forming candle, or whose volume at price was not
+// loaded yet, at most every 2 s. (1.0.1 review) closed candles' volume at price is read once and kept (vapAt), so a drag only adds the arithmetic;
+// a candle with no trades (0 price rows) is an empty candle, not a failure.
 void BlockProfile::profiles(BPState& S) {
     if (S.T.empty()) return;
     S.cache.resize(S.tools.size());
-    RTARRAYP vap(barVolumeProfile); std::vector<cppExtension::VOLPROFILE> rows; const long long now = bptMs();
+    RTARRAYP vap(barVolumeProfile); std::vector<cppExtension::VOLPROFILE> rows; const long long now = bptMs(); const int nB = (int)S.T.size();
     for (size_t k = 0; k < S.tools.size(); ++k) { const bpt::Tool& t = S.tools[k]; BPCache& c = S.cache[k];
         const int i1 = bpt::barAtOrBefore(S.T, t.t1), i2 = bpt::barAtOrBefore(S.T, t.t2);
-        const bool live = std::max(i1, i2) >= (int)S.T.size() - 1;
-        if (bpt::sameTool(c.t, t) && c.n == S.n && (!live || now - c.ms < 2000)) continue;
-        c.t = t; c.n = S.n; c.ms = now; c.i1 = i1; c.i2 = i2; c.P = swc::WavePoc();
+        const bool live = std::max(i1, i2) >= nB - 1;
+        if (bpt::sameTool(c.t, t) && (c.n == S.n || c.failed) && ((!live && !c.failed) || now - c.ms < 2000)) continue;
+        c.t = t; c.n = S.n; c.ms = now; c.i1 = i1; c.i2 = i2; c.failed = false; c.P = swc::WavePoc();
         if (i1 < 0 || i2 < 0 || std::abs(i2 - i1) > 600) { c.P.why = "points outside the history / too far apart"; continue; }
         std::map<long long, double> acc; bool ok = true;
-        for (int j = std::min(i1, i2); j <= std::max(i1, i2) && ok; ++j) { cppExtension::BARSTATISTICS st; const int nr = bptVapStats(&vap, j, &st);
-            if (nr <= 0 || nr > 4000) { ok = false; break; } rows.resize((size_t)nr); if (bptVapRows(&vap, j, &rows[0], nr) != nr) { ok = false; break; }
-            for (int i = 0; i < nr; ++i) { const double px = (double)rows[(size_t)i].price, vv = (double)rows[(size_t)i].totalVolume;
-                if (std::isfinite(px) && px > 0 && std::isfinite(vv) && vv > 0) acc[(long long)std::llround(px / S.tick)] += vv; } }
-        if (!ok) { c.P.why = "volume at price not loaded yet"; c.n = -1; continue; }   // retried on the next pass
+        for (int j = std::min(i1, i2); j <= std::max(i1, i2) && ok; ++j) {
+            const bool closed = j < nB - 1; const long long tj = S.T[(size_t)j];
+            if (closed) { const auto it = S.vapAt.find(tj); if (it != S.vapAt.end()) { for (const auto& r : it->second) acc[(long long)std::llround(r.first / S.tick)] += r.second; continue; } }
+            cppExtension::BARSTATISTICS st; const int nr = bptVapStats(&vap, j, &st);
+            if (nr < 0 || nr > 4000) { ok = false; break; }
+            std::vector<std::pair<double, double> > one;
+            if (nr > 0) { rows.resize((size_t)nr); if (bptVapRows(&vap, j, &rows[0], nr) != nr) { ok = false; break; }
+                for (int i = 0; i < nr; ++i) { const double px = (double)rows[(size_t)i].price, vv = (double)rows[(size_t)i].totalVolume;
+                    if (std::isfinite(px) && px > 0 && std::isfinite(vv) && vv > 0) one.push_back(std::make_pair(px, vv)); } }
+            for (const auto& r : one) acc[(long long)std::llround(r.first / S.tick)] += r.second;
+            if (closed) { if (S.vapAt.size() >= VAP_KEEP) S.vapAt.erase(S.vapAt.begin()); S.vapAt[tj].swap(one); } }
+        if (!ok) { c.P.why = "volume at price not loaded yet"; c.failed = true; continue; }   // retried after 2 s
         std::vector<std::pair<double, double> > R; R.reserve(acc.size()); for (const auto& q : acc) R.push_back(std::make_pair((double)q.first * S.tick, q.second));
         c.P = bpt::build(S.D, t, i1, i2, R, S.tick); }
 }
@@ -282,10 +293,10 @@ void BlockProfile::logEvent(BPState& S, const RTX_EVENT* ev, int h, int v, const
         ev->v.drawtool.where.line.from.iBarNumber, (double)ev->v.drawtool.where.line.from.price, ev->v.drawtool.where.line.to.iBarNumber, (double)ev->v.drawtool.where.line.to.price);
     std::fclose(f);
 }
-void BlockProfile::endDrag(BPState& S, bool keep) {
+void BlockProfile::endDrag(BPState& S, bool keep, bool redraw) {
     if (!S.drag) return; S.drag = false;
     if (!keep && S.dk >= 0 && S.dk < (int)S.tools.size()) S.tools[(size_t)S.dk] = S.dOrig;
-    save(S); invalidateChart(false);
+    save(S); if (redraw) invalidateChart(false);
 }
 
 int BlockProfile::mouse(RTX_EVENT* ev) {
@@ -306,6 +317,7 @@ int BlockProfile::mouse(RTX_EVENT* ev) {
         // 1. a just-drawn line from IRT's drawing tool -> a new tool
         if ((ev->type == E_DRAWING_TOOL || ev->type == E_DRAG_DROP) && !S->drag) {
             logEvent(*S, ev, h, v, "drawtool");
+            if (ev->v.drawtool.type != TOOL_LINE) return RTX_FAIL;   // (1.0.1 review) not our line: IRT keeps it
             const BARPOINT& a = ev->v.drawtool.where.line.from; const BARPOINT& b = ev->v.drawtool.where.line.to;
             const int n = (int)S->T.size();
             if (a.iBarNumber >= 0 && a.iBarNumber < n && b.iBarNumber >= 0 && b.iBarNumber < n && a.iBarNumber != b.iBarNumber &&
@@ -342,7 +354,7 @@ int BlockProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
     BPState* S = slot_.get(this, false);
     if (!S || !S->keyed || S->T.size() < 3) return RTX_OK;   // draw never reads bars
     try {
-        if (S->drag && !bptLeftDown()) endDrag(*S, true);
+        if (S->drag && !bptLeftDown()) endDrag(*S, true, false);   // (1.0.1) no invalidate from inside draw
         const long n = getBarCount(); if (n < 3) return RTX_OK;
         int vs = 0, ve = (int)n - 1; if (getVisibleBars(&vs, &ve) != RTX_OK) { vs = 0; ve = (int)n - 1; }
         RCT pane; pane.getPaneRect(false);
@@ -374,9 +386,11 @@ int BlockProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                         RCT r; r.set(bptC(p.x0), bptC(p.y0), bptC(p.x1 + 1), bptC(p.y1)); r.drawText(p.s.c_str(), p.ctr, false); } } }
             // the tool's line and its three handles (white): point 1, point 2, the middle
             const int ax = (int)std::lround(v.X(i1)), ay = (int)std::lround(v.Y(t.p1)), bx = (int)std::lround(v.X(i2)), by = (int)std::lround(v.Y(t.p2));
+            auto in = [&](int x, int y) { return x >= L && x <= R && y >= T && y <= Bt; };   // (1.0.1 review) never paint over another pane
+            if (!in(ax, ay) && !in(bx, by)) continue;
             setPen((COLOR)0x00E5E7EB, 1, P_DASH); { PNT a; a.h = bptC(ax); a.v = bptC(ay); a.setDrawPosition(); PNT b; b.h = bptC(bx); b.v = bptC(by); b.drawLineTo(); }
             auto box = [&](int x, int y, int r) { setPen((COLOR)0x00000000, 1, P_SOLID); RCT q; q.set(bptC(x - r), bptC(y - r), bptC(x + r + 1), bptC(y + r + 1)); q.draw(0, (COLOR)0x00000000, (COLOR)0x00FFFFFF, DRAW_OPAQUE, PAT_SOLID); };
-            box(ax, ay, 4); box(bx, by, 4); box((ax + bx) / 2, (ay + by) / 2, 3);
+            if (in(ax, ay)) box(ax, ay, 4); if (in(bx, by)) box(bx, by, 4); if (in((ax + bx) / 2, (ay + by) / 2)) box((ax + bx) / 2, (ay + by) / 2, 3);
             bpt::Hand& hd = S->hand[k]; hd.ok = true; hd.a.x = ax; hd.a.y = ay; hd.b.x = bx; hd.b.y = by; hd.m.x = (ax + bx) / 2; hd.m.y = (ay + by) / 2; }
     } catch (...) {}
     return RTX_OK;
@@ -387,6 +401,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE | DRAWING_TOOL);
     p->setDescription("LRA Block Profile - a drawing tool: drag from point 1 to point 2; 12 boxes of the volume traded between the two prices, green / red at 1.5x+ the average box, cyan at a 1.9x+ jump, P with its line. Drag a handle to move a point, Shift+click a handle to delete. Add once to the price pane.");
-    p->setVersion("1.0.0");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
+    p->setVersion("1.0.1");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
     return p;
 }
