@@ -91,6 +91,9 @@ int main() {
             "(1.69.7) a bearish Rly names a low, a bullish one a high");
           C(swc::brokeRank("ONL") < swc::brokeRank("LonLO") && swc::brokeRank("LonLO") < swc::brokeRank("AsiaLO") && swc::brokeRank("AsiaLO") < swc::brokeRank("PDL") && swc::brokeRank("PFL") < swc::brokeRank("PWL"),
             "(1.69.7) key order: overnight, London, Asia, day, week"); }
+        { swc::Wave w; w.dir = -1; w.lv = "R1/ONH/PDH/LonHI/PWH/AsiaHI/PHH"; const std::string a = swc::cobKey(w); w.dir = 1; w.lv = "ONL/LonLO/AsiaLO/PHL"; const std::string b = swc::cobKey(w);
+          w.lv = "S1"; const std::string c = swc::cobKey(w); w.lv = "S1/PDL/LonLO"; const std::string d = swc::cobKey(w);
+          C(a == "ONH" && b == "ONL" && c == "S1" && d == "LonLO" && swc::cobText(w) == "Cob LonLO", "(1.69.8) the Cob names its key level (ON > London > Asia > day > week), else the first level: " + a + " " + b + " " + c + " " + d); }
         std::printf("(1.69.5) %ld Rly labels name a key level the wave only swept\n", sweptOnly);
         C(bad == 0 && phrWithKey == 0 && sweptOnly > 0, "(1.69.5) swept-only names are key levels the wave traded past; no non-key name while a key level was reached"); } }
     // ---- 3. Cob / Lvp / Fail on the real bars: every flag obeys its rule
@@ -341,9 +344,9 @@ int main() {
       std::printf("ratio baseline: %ld waves, %ld with outliers dropped\n", n, trimmed);
       C(ok && n > 3000, "wave ratio = size / the 20-wave mean (1.11.0: every wave kept)"); }
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
-    { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
+    { swc::Wave w; w.dir = 1; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob ONL" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     { // (1.63.0) the badge 2nd line = the retracement; a later test of the same Rly must be deeper (HG 12-07: Toi 5.5540, then a Tbo at 5.5615 = dropped)
-      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.69.7", "(1.63.0) retracement text");
+      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.69.8", "(1.63.0) retracement text");
       swc::Engine T; for (int i = 0; i < 12; ++i) { swc::Bar b; b.h = 10; b.l = 9; T.B.push_back(b); }
       T.B[4].l = 5.0; T.B[6].l = 6.0; T.B[8].l = 4.0; T.B[10].l = 4.0;   // pullback pivots: 5.0 (first), 6.0 (higher), 4.0 (deeper), 4.0 (equal)
       swc::Wave r; r.dir = 1; r.rly = true; r.s = 0; r.e = 2; T.W.push_back(r);

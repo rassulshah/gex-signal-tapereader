@@ -38,7 +38,7 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.69.7";   // 1.69.7 (2026-12-08 08:36 CT, Rassul "you should be mentioning key levels in this order overnight, lon, asia, day, week. also Rly should be mentioning lows instead of highs because it is going lower"): a bearish Rly names only a low (ONL / LonLO / AsiaLO / PDL / ... / VAL / S1), a bullish one only a high; key order ON, London, Asia, day, week. 1.69.6 (2026-12-08 08:27 CT, Rassul "london lo can only be swept later session"): the overnight / London highs and lows count only for a candle after the overnight session (RTH on), the Asia ones only from 2:00 CT (London on). 1.69.5 (2026-12-08 07:58-08:05 CT, Rassul "the levels in the rly should give preference to key levels first ..", "go"): the Rly's 2nd line names a KEY level (ON / Asia / London / prior day / prior full session / weekly) the wave broke OR swept (traded 1+ tick past it) before anything else; then the prior hour, the volume levels and the 3-hour levels, which still need a close through (ES 8:00: "PhrL" -> "LonLO")
+static const char* const VERSION = "1.69.8";   // 1.69.8 (2026-12-08 09:15 CT, Rassul "2nd line of cob should only mention the key level"): the Cob badge's 2nd line, the pane's "Cob xx" and the RS / Signal chip name ONE level - the swept key level by ON > London > Asia > day > week (on the Cob's side), else the first swept level (S1 / R1 ...); no order-flow letters. 1.69.7 (2026-12-08 08:36 CT, Rassul "you should be mentioning key levels in this order overnight, lon, asia, day, week. also Rly should be mentioning lows instead of highs because it is going lower"): a bearish Rly names only a low (ONL / LonLO / AsiaLO / PDL / ... / VAL / S1), a bullish one only a high; key order ON, London, Asia, day, week. 1.69.6 (2026-12-08 08:27 CT, Rassul "london lo can only be swept later session"): the overnight / London highs and lows count only for a candle after the overnight session (RTH on), the Asia ones only from 2:00 CT (London on). 1.69.5 (2026-12-08 07:58-08:05 CT, Rassul "the levels in the rly should give preference to key levels first ..", "go"): the Rly's 2nd line names a KEY level (ON / Asia / London / prior day / prior full session / weekly) the wave broke OR swept (traded 1+ tick past it) before anything else; then the prior hour, the volume levels and the 3-hour levels, which still need a close through (ES 8:00: "PhrL" -> "LonLO")
 // was VERSION = "1.69.4";   // 1.69.4 (2026-12-08 05:27 CT, Rassul "the white line in the price wave also seems like it was supressing the disance bars"): the pane's height is the biggest wave on screen (+10%), no longer at least 4.0x (kept for the removed Cob line), so the bars fill the pane
 // was VERSION = "1.69.3";   // 1.69.3 (2026-12-08 05:16 CT, Rassul "the cob line can be removed becasue we have a sginal line at the top"): the Cob box at the bottom centre of the candles ("Cob GC R1 5:45 PM") is no longer drawn - the Signal row of the RS box shows the Cobs
 // was VERSION = "1.69.2";   // 1.69.2 (2026-12-08 05:14 CT, Rassul "remove that lower line that is just above the bars"): the pane's Cob ratio line (white, at cobDr 1.8x) is no longer drawn
@@ -665,7 +665,18 @@ static const unsigned C_RLY = 0x003B82F6;   // (1.4.0) the Rly blue (as his HHRl
 static const unsigned C_UP = 0x0022C55E, C_UP_MID = 0x0015803D, C_UP_DIM = 0x0014532D, C_DN = 0x00EF4444, C_DN_MID = 0x00B91C1C, C_DN_DIM = 0x007F1D1D,
                       C_TXT = 0x00E5E7EB, C_GREY = 0x006B7280, C_HEAD = 0x009A9A9A;
 
-inline std::string cobText(const Wave& w) { const size_t a = w.lv.find('/'); return "Cob " + (a == std::string::npos ? w.lv : w.lv.substr(0, a)); }   // "Cob S1": the first swept level (3-hour before key levels)
+inline int brokeRank(const std::string& n);   // (1.69.8) defined with rlyBroke
+inline int brokeSide(const std::string& n);
+// (1.69.8) the ONE level a Cob names: its swept KEY level by ON > London > Asia > day > week (a bearish Cob swept a high) ("R1/ONH/PDH/LonHI" -> ONH),
+// else the first swept level (S1 / R1 ...)
+inline std::string cobKey(const Wave& w) {
+    std::string best, first; int br = 1000; size_t a = 0;
+    while (a <= w.lv.size()) { size_t b = w.lv.find('/', a); if (b == std::string::npos) b = w.lv.size(); const std::string t = w.lv.substr(a, b - a); a = b + 1;
+        if (t.empty()) continue; if (first.empty()) first = t;
+        const int rk = brokeRank(t); if (rk < 14 && brokeSide(t) != w.dir && rk < br) { br = rk; best = t; } }
+    return best.empty() ? first : best;
+}
+inline std::string cobText(const Wave& w) { return "Cob " + cobKey(w); }   // (1.69.8) the key level (was the first swept level)   // "Cob S1": the first swept level (3-hour before key levels)
 inline bool hits(const Prim& a, const Prim& b) { return a.x0 < b.x1 + 2 && b.x0 < a.x1 + 2 && a.y0 < b.y1 && b.y0 < a.y1; }
 
 // (1.2.0) a wave's volume against NORMAL FOR ITS TIME OF DAY: the sum of its bars' volume / the sum of each bar's normal, where a bar's
@@ -914,8 +925,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         if (place(t, 0)) tx.push_back(t);
         struct Bd { std::string s; unsigned col; std::string l2; bool ofl = false; }; std::vector<Bd> bs;
         const size_t kw = (size_t)(&w - &E.W[0]);   // (1.47.0) this wave's index, for its order-flow letters
-        if (w.cob) { const size_t a = w.lv.find('/'); std::string lv2 = a == std::string::npos ? w.lv : w.lv.substr(0, a); const std::string of2 = originOf(E, v, kw);
-            if (!of2.empty()) lv2 += (lv2.empty() ? "" : " ") + of2;
+        if (w.cob) { const std::string lv2 = cobKey(w);   // (1.69.8, Rassul 09:15 "2nd line of cob should only mention the key level") no order-flow letters (were originOf)
             bs.push_back(Bd{ "Cob", w.dir > 0 ? C_UP : C_DN, lv2, true }); }   // (1.23.0, Rassul 23:22 CT "for the Cob badge, put the level below the cob") "Cob" with its level on a small 2nd line   // (1.6.0, Rassul 08:08 CT "update the cob badge so its consistent with the Cob that i display on the Price Wave") the Price Wave Cob, nearest the ratio
         if (w.lvp) bs.push_back(Bd{ "Lvp", w.dir > 0 ? C_DN : C_UP, "" });   // (1.3.0) the Cob's colour
         // (1.63.0, Rassul 2026-12-07 09:55 CT "update the Tst 2nd line to have the amount of retracement instead", "all the pullback types that test")
