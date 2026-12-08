@@ -173,7 +173,8 @@ static const bool OVOL_ON = true; static const int OVOL_COL = 90;   // (2.84.0, 
 static const bool LQZ_COL = false, VOL_COL = false;   // (2.85.0, Rassul 2026-12-04 16:30 "lets get rid of the vol column", 16:38 "get rid of liq column") the Vol and Liq columns are not drawn and their reads stopped; the book + the Rly context stay for the limit columns
 static const double PS_PAD_ATR = 0.25;   // (2.90.0) PS / CR: strikes up to 0.25 ATR past the Rly / Cob extreme count
 static const bool LMT_COLS = false;   // (2.89.0, Rassul 2026-12-07 15:08 CT "for now , i want to remove the limits column and the lmt change column , keep the options columns for now") the two limit columns hidden (still computed: the PBR records and the Limits read)
-static int gexColW() { return OVOL_ON ? (LMT_COLS ? 4 : 2) * OVOL_COL : (g_gexProfile ? GEX_W : 58); }   // (2.85.0) four 90 px columns: Lmt since Rly | Opt since Rly | Limits | Opt Vol   // was 2 * OVOL_COL   // was { return g_gexProfile ? GEX_W : 58; }
+static const bool OPT_COLS = false;   // (2.91.0, Rassul 2026-12-08 12:33 CT "remove the options column for now .") the Opt since / Opt Vol columns are not drawn and take no width; their math and the nightly PBR record still run (muted)
+static int gexColW() { if (OVOL_ON && !LMT_COLS && !OPT_COLS) return 0; return OVOL_ON ? (LMT_COLS ? 4 : 2) * OVOL_COL : (g_gexProfile ? GEX_W : 58); }   // (2.85.0) four 90 px columns: Lmt since Rly | Opt since Rly | Limits | Opt Vol   // was 2 * OVOL_COL   // was { return g_gexProfile ? GEX_W : 58; }
 static const bool LQZ_ON = true; static const int LQZ_W = 58;
 static const bool VOL_ON = true; static const int VOL_W = 58;   // (2.81.0) the Vol column (cyan badges) left of the Liq strip and its width, px   // (2.73.0) the Liq strip (ENT / EXIT zones) and its width, px, left of the Key Levels column
 static const bool DP_LIQ_COL = false;      // (2.71.0) the Liquidity column on the right: hidden (Rassul 2026-11-25)
@@ -181,7 +182,8 @@ static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.90.0";   // (2.90.0, Rassul 2026-12-07 15:50 CT "go for the fixes") PS / CR pick: a strike up to 0.25 ATR past the Rly / Cob extreme counts (CL 82.00 was 2 cents under the Rly low)
+static const char* DP_VERSION = "2.91.0";   // (2.91.0, Rassul 2026-12-08 12:33 CT "remove the options column for now .") OPT_COLS false: no options columns (the Limit Profile shows the Key Levels column only)
+// was DP_VERSION = "2.90.0";   // (2.90.0, Rassul 2026-12-07 15:50 CT "go for the fixes") PS / CR pick: a strike up to 0.25 ATR past the Rly / Cob extreme counts (CL 82.00 was 2 cents under the Rly low)
 // was DP_VERSION = "2.89.0";   // (2.89.0, Rassul 2026-12-07 15:08 CT "for now , i want to remove the limits column and the lmt change column , keep the options columns for now") LMT_COLS false: only Opt since | Opt Vol (180 px)
 // was DP_VERSION = "2.88.0";   // (2.88.0, Rassul 2026-12-06 19:58 CT "not enough room for these reads .. remove for now"): the Limits / Options read boxes are not drawn (DP_READ_BOXES); their nightly record is still written
 static const bool DP_READ_BOXES = false;
@@ -2164,7 +2166,7 @@ void DealerProfile::flushLines(const Settings& S)
                 textLJ((short)(cx - textW(l1.c_str(), zf, true) / 2), (short)(ym - zh / 2), l1.c_str(), ink, zf, true);
                 textLJ((short)(cx - textW(l2.c_str(), zf, false) / 2), (short)(ym + zh / 2), l2.c_str(), ink, zf, false);
                 ++cs.lqzDrawn; } } }
-    if (gexW > 0 && OVOL_ON) {   // (2.85.0) THE FOUR PROFILE COLUMNS [qL + lqzW, kL), 90 px each, what is NEW in this pullback first (Rassul 16:46 "limt since rly and opt since rly as
+    if (OVOL_ON && (gexW > 0 || !OPT_COLS)) { MuteGuard mgOpt(muteDraw, muteDraw || !OPT_COLS);   // (2.85.0) THE FOUR PROFILE COLUMNS [qL + lqzW, kL), 90 px each, what is NEW in this pullback first (Rassul 16:46 "limt since rly and opt since rly as
         // the first two columns"): LMT SINCE RLY | OPT SINCE RLY | LIMITS | OPT VOL. Bars face price, the amount right-justified inside, the ratio (x the median row) left of the bar;
         // colour AND text by intensity (under 1.0x / 1.5x / 2.0x / 2.0x+); the biggest row outlined; "?" on the top row of the two "since" columns until proven.
         // Options columns fade when the MenthorQ grid is 10+ min old and hide at 30+ min or when MenthorQ is signed out (header says so).
@@ -3621,6 +3623,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.90.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.91.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }
