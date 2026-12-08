@@ -1,0 +1,105 @@
+// BlockProfileLogic.h 1.0.0 (2026-12-08 05:40-05:46 CT) -- lsBlockProfile, the Block Profile DRAWING TOOL. Everything except the SDK calls.
+// Rassul 05:40 CT "i want to create a box profile tool which allows me to select two points and profile them and also have the poc with the
+// rules now that it follows"; 05:42 "i think the drawing tool is the best idea. i should also be allowed to adjust either point moving it left
+// or right, up or down, modifying it as it want"; 05:46 "build, will i be able to create a button for the drawing tool and then slect the two
+// points ?". Mockup: block-profile-tool.html (GC 2026-12-08, the 4:48 -> 5:15 AM wave).
+//
+// A TOOL = two points (candle END time, price). Point 1 = the start: the column sits on its candle; point 2 = the end. Between the two PRICES:
+// 12 boxes of the volume traded by the candles from point 1's to point 2's (IRT volume at price) - the Price Wave block-profile rules
+// (swc::waveBoxes: green / red at 1.5x+ the average box, cyan at a 1.9x+ jump from the box on the start side), bullish when point 2 is above
+// point 1; P = the biggest row between point 1's price and the 50% retracement (swc::wavePocPick), its line to the right until a later candle
+// touches it +- 0.2 ATR, closes through it, or 1 hour (swc::wavePocEnd). Saved per chart (market + bar size) in
+// lsFlexLevels\BlockProfile\<MKT>-<spb>.txt, one tool per line "t1 p1 t2 p2". Tests: tests_blockprofile/t_bpt.cpp.
+#pragma once
+#include "SweepCobLogic.h"
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+namespace bpt {
+
+static const char* const VERSION = "1.0.0";
+static const int MAX_TOOLS = 20;        // per chart
+static const int HIT_PX = 9;            // a click this close to a handle grabs it
+static const int MID_PX = 9;            // ... to the middle handle (moves both points)
+
+struct Tool { long long t1 = 0, t2 = 0; double p1 = 0, p2 = 0; };
+inline bool sameTool(const Tool& a, const Tool& b) { return a.t1 == b.t1 && a.t2 == b.t2 && a.p1 == b.p1 && a.p2 == b.p2; }
+
+// ---- the file ------------------------------------------------------------------------------------------------------------------
+inline std::string fmt(const std::vector<Tool>& T) {
+    std::string s = std::string("BlockProfile ") + VERSION + "\n"; char b[128];
+    for (const Tool& t : T) { std::snprintf(b, sizeof b, "%lld %.10g %lld %.10g\n", t.t1, t.p1, t.t2, t.p2); s += b; }
+    return s;
+}
+// strict: a bad line is skipped (the rest kept); at most MAX_TOOLS
+inline std::vector<Tool> parse(const std::string& s) {
+    std::vector<Tool> out; size_t i = 0;
+    while (i < s.size() && (int)out.size() < MAX_TOOLS) {
+        size_t e = s.find('\n', i); if (e == std::string::npos) e = s.size();
+        std::string l = s.substr(i, e - i); i = e + 1;
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (l.empty() || l.compare(0, 12, "BlockProfile") == 0) continue;
+        const char* p = l.c_str(); char* q = nullptr; Tool t;
+        t.t1 = std::strtoll(p, &q, 10); if (q == p) continue; p = q;
+        t.p1 = std::strtod(p, &q); if (q == p) continue; p = q;
+        t.t2 = std::strtoll(p, &q, 10); if (q == p) continue; p = q;
+        t.p2 = std::strtod(p, &q); if (q == p) continue; p = q;
+        while (*p == ' ' || *p == '\t') ++p; if (*p) continue;
+        if (t.t1 <= 0 || t.t2 <= 0 || !std::isfinite(t.p1) || !std::isfinite(t.p2) || !(t.p1 > 0) || !(t.p2 > 0)) continue;
+        out.push_back(t);
+    }
+    return out;
+}
+
+// ---- candles by time -----------------------------------------------------------------------------------------------------------
+// the candle ending at t, else the last candle ending before it; -1 = before the history
+inline int barAtOrBefore(const std::vector<long long>& T, long long t) {
+    size_t lo = 0, hi = T.size(); while (lo < hi) { const size_t m = (lo + hi) / 2; if (T[m] <= t) lo = m + 1; else hi = m; }
+    return lo == 0 ? -1 : (int)lo - 1;
+}
+
+// ---- the profile ---------------------------------------------------------------------------------------------------------------
+// D: the candles (closed + forming) as an Engine's B (no waves needed); i1 / i2 = the points' candles in D; rows = (price, volume) of
+// candles min(i1,i2)..max(i1,i2). The column sits on i1; P's end is looked for after max(i1,i2).
+inline swc::WavePoc build(const swc::Engine& D, const Tool& t, int i1, int i2, const std::vector<std::pair<double, double> >& rows, double tick) {
+    swc::WavePoc P; P.why = "no profile";
+    if (i1 < 0 || i2 < 0 || i1 == i2 || !(tick > 0) || std::fabs(t.p2 - t.p1) < tick * 1.5) { P.why = "points too close"; return P; }
+    P.s = i1; P.e = std::max(i1, i2); P.dir = t.p2 >= t.p1 ? 1 : -1; P.org = t.p1; P.ext = t.p2;
+    P.ts = i1 < (int)D.B.size() ? D.B[(size_t)i1].t : 0; P.te = i2 < (int)D.B.size() ? D.B[(size_t)i2].t : 0;
+    P.rows = rows;
+    if (!swc::wavePocPick(P, tick)) return P;
+    P.endBar = swc::wavePocEnd(D, P, &P.endWhy);
+    return P;
+}
+
+// ---- handles and the mouse ----------------------------------------------------------------------------------------------------
+struct Handle { int x = 0, y = 0; };
+struct Hand { Handle a, b, m; bool ok = false; };   // point 1, point 2, the middle (moves both)
+// which handle of which tool a click at (x, y) grabs: k = tool, w = 1 / 2 / 3 (middle); the nearest wins
+struct Grab { int k = -1, w = 0; };
+inline Grab hit(const std::vector<Hand>& H, int x, int y) {
+    Grab g; long long best = 1LL << 40;
+    for (size_t k = 0; k < H.size(); ++k) { if (!H[k].ok) continue;
+        const Handle* hs[3] = { &H[k].a, &H[k].b, &H[k].m }; const int lim[3] = { HIT_PX, HIT_PX, MID_PX };
+        for (int w = 0; w < 3; ++w) { const long long dx = hs[w]->x - x, dy = hs[w]->y - y, d = dx * dx + dy * dy;
+            if (d <= (long long)lim[w] * lim[w] && d < best) { best = d; g.k = (int)k; g.w = w + 1; } } }
+    return g;
+}
+// a drag of handle w from (bar0, px0) to (bar1, px1), bar times by index T; the price snapped to the tick
+inline Tool dragged(const Tool& t, int w, const std::vector<long long>& T, int i1, int i2, int bar0, double px0, int bar1, double px1, double tick) {
+    Tool o = t; if (T.empty()) return o;
+    auto clampI = [&](int i) { return std::max(0, std::min((int)T.size() - 1, i)); };
+    auto snap = [&](double p) { return tick > 0 ? std::round(p / tick) * tick : p; };
+    if (w == 1) { o.t1 = T[(size_t)clampI(bar1)]; o.p1 = snap(px1); }
+    else if (w == 2) { o.t2 = T[(size_t)clampI(bar1)]; o.p2 = snap(px1); }
+    else if (w == 3) { int d = bar1 - bar0; const int lo = std::min(i1, i2), hi = std::max(i1, i2);
+        if (lo + d < 0) d = -lo; if (hi + d > (int)T.size() - 1) d = (int)T.size() - 1 - hi;
+        const double dp = snap(px1 - px0);
+        o.t1 = T[(size_t)clampI(i1 + d)]; o.t2 = T[(size_t)clampI(i2 + d)]; o.p1 = snap(t.p1 + dp); o.p2 = snap(t.p2 + dp); }
+    return o;
+}
+
+}   // namespace bpt
