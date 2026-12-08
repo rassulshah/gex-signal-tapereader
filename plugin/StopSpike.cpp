@@ -57,7 +57,7 @@
 #include <vector>
 #include <sys/stat.h>
 
-#define STOPSPIKE_VERSION "1.3.1"   // = sspk::VERSION = both setVersion literals (1.3.1, 2026-12-07 review: the board post throttle restored)
+#define STOPSPIKE_VERSION "1.3.2"   // (1.3.2, 2026-12-08: no calls on a session history with a hole or a late start; re-feed when the chart history fills in) was 1.3.1 - = sspk::VERSION = both setVersion literals (1.3.1, 2026-12-07 review: the board post throttle restored)
 
 namespace ssh {
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
@@ -193,6 +193,7 @@ public:
         nl::Cache lvc; unsigned long long lvlSig = 0; size_t nLevels = 0;
         hsr::Walk walk; long long walkEnd = LLONG_MIN; std::map<long long, hsr::Snap> htf;   // the 3-hour S / R at each session candle
         long long fedEnd = LLONG_MIN;                        // the last candle handed to the decider
+        long long histResets = 0;                            // (1.3.2) re-feeds after the chart history filled in at the front
         std::string pubVal; long long pubMs = LLONG_MIN; size_t pubCalls = (size_t)-1;   // (1.1.0) the board line last posted
         long feedCount = -1; bool newFlows = false, waiting = false; long long pollMs = LLONG_MIN;   // feedBars runs only on a change; the journal is read at most twice a second
         long long events = 0, fills = 0, skipped = 0, sessions = 0, writeFails = 0, calls = 0, tornFixed = 0, drawn = 0, waits = 0;
@@ -276,7 +277,18 @@ public:
         if ((long)times.count < count || (long)O.count < count || (long)H.count < count || (long)L.count < count || (long)C.count < count) return;
         const bool haveVol = (long)VO.count >= count;   // (1.2.0) the candles' volume (V, BVMax)
         // the first closed bar after what the walk and the decider already have (the decider only looks at this session's candles)
-        const long long sessStart = e.sid * 86400LL + 17 * 3600LL, lim = std::min(e.walkEnd, std::max(e.fedEnd, sessStart));
+        const long long sessStart = e.sid * 86400LL + 17 * 3600LL;
+        // (1.3.2) a chart whose history reaches back before 17:00 must give the decider the session from its first candle; a chart with a
+        // shorter history (its first bar inside the session) keeps the 1.3.1 rule. A hole inside the session always stops the calls.
+        e.dec.sessStart = (long long)times[0] + e.offS <= sessStart ? sessStart : LLONG_MIN;
+        // (1.3.2) the chart's history filled in (a hole after a restart, or more bars at the front): the chart now holds more of this session's
+        // candles up to fedEnd than the decider was given -> start the session over (levels and the journalled calls stay; walk / htf rebuilt)
+        if (!e.dec.C.empty() && !e.dec.covered()) {
+            auto firstAfter = [&](long long t) { int a = 0, b = (int)count; while (a < b) { const int m = (a + b) / 2; if ((long long)times[m] + e.offS > t) b = m; else a = m + 1; } return a; };
+            const int have = firstAfter(e.fedEnd) - firstAfter(sessStart);
+            if (have > (int)e.dec.C.size()) { e.dec.restart(); e.fedEnd = LLONG_MIN; e.walk.reset(); e.walkEnd = LLONG_MIN; e.htf.clear(); ++e.histResets; }
+        }
+        const long long lim = std::min(e.walkEnd, std::max(e.fedEnd, sessStart));
         int lo = 0, hi = (int)count - 1; while (lo < hi) { const int m = (lo + hi) / 2; if ((long long)times[m] + e.offS > lim) hi = m; else lo = m + 1; }
         int i = e.walkEnd == LLONG_MIN ? 0 : lo;
         for (; i <= (int)count - 2; ++i) {
@@ -321,7 +333,7 @@ public:
         o << "\nSTOPSPIKE,version " << STOPSPIKE_VERSION << ",market " << e->mkt << (e->writer ? ",writer" : ",read-only (another chart writes this journal)") << ",session " << e->session
           << ",events " << e->events << ",fills " << e->fills << ",skipped " << e->skipped << ",levels " << e->nLevels << " (" << e->lvlNote << ")" << (e->note.empty() ? std::string() : ",note " + e->note)
           << ",journal " << e->path << ",lines " << e->jf.J.lines << ",bad " << e->jf.J.bad << ",flows " << e->jf.J.flows.size() << ",calls " << e->jf.J.calls.size()
-          << ",candles " << e->dec.C.size() << ",open candles " << e->flow.openCandles() << ",waits " << e->waits << ",write fails " << e->writeFails << ",torn lines fixed " << e->tornFixed << ",draws " << e->drawn;
+          << ",candles " << e->dec.C.size() << ",history " << (e->dec.covered() ? "full session" : "PARTIAL - no calls") << ",partial skips " << e->dec.partialSkips << ",history resets " << e->histResets << ",open candles " << e->flow.openCandles() << ",waits " << e->waits << ",write fails " << e->writeFails << ",torn lines fixed " << e->tornFixed << ",draws " << e->drawn;
     }
     static bool pollDue(Ext& e) { const long long now = off::steadyMs(); if (e.jf.mt < 0) { e.pollMs = now; return true; } if (e.pollMs != LLONG_MIN && now - e.pollMs < 500 && now >= e.pollMs) return false; e.pollMs = now; return true; }
     // (1.1.0) the SR column (lsSweepCobZig) reads this market's latest confirmed stop run from the board: posted when the journal's calls
@@ -457,7 +469,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);                     // its own pane, draws itself; the mouse picks the candle the box reads
     p->setExtendedFlags(CALL_CONTINUOUSLY);                              // the order feed keeps coming while no trade prints
     p->setDescription("LRA Stop Spike - confirmed stop runs at key levels (market-by-order feed). One bar under each confirmed stop-run candle: red = buy stops run at a high, green = sell stops run at a low; height = its strongest spike, letters = the data points that spiked (P speed, B burst, S stops, T tiny stops). The box: the read of the stop run under the mouse (or the latest one) - kind, stop count and size vs normal, the four data points - or the four data points of the candle under the mouse. Shown only once confirmed; never repainted. lsStopSpikeMarks puts SR / SRc and c on the price chart.");
-    p->setVersion("1.3.1");
+    p->setVersion("1.3.2");
     return p;
 }
 
@@ -543,7 +555,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Stop Spike marks (price chart) - SR over the high (under the low) of each CONFIRMED stop-run candle lsStopSpike decided from the order feed, SRc when the candle confirmed itself, c on the confirming candle. Red = buy stops run at a high, green = sell stops run at a low. Never repainted.");
-    p->setVersion("1.3.1");
+    p->setVersion("1.3.2");
     return p;
 }
 #endif

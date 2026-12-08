@@ -37,7 +37,8 @@
 #include <vector>
 
 namespace sspk {
-static const char* const VERSION = "1.3.1";   // 1.3.1 (2026-12-07 review): the host's board post is throttled again (no logic change). 1.3.0 (2026-12-07 11:49-11:56 CT): RTH runs also through the high / low of the last 1-4 clock hours (1HH .. 4HH / 1HL .. 4HL, crossed after those hours); a run past the session's earlier reach with no level = HOD / LOD (was "<nearest level>-reach", read as if price were at that level)
+static const char* const VERSION = "1.3.2";   // 1.3.2 (2026-12-08 08:05 CT, Rassul "how is this a stop run of asia low ?", "even the conf c is wrong", "go"): no call unless the decider holds the session whole (from its first candle, no hole over 30 min) - 6E 5:30 / 5:35 / 6:15 were decided on a chart history with 01:00 - 05:05 missing (IRT reopened before the backfill), so AsiaLO (taken 2:10) and PDL (2:50) looked untouched; the host re-feeds once the chart's history fills in.
+// was static const char* const VERSION = "1.3.1";   // 1.3.1 (2026-12-07 review): the host's board post is throttled again (no logic change). 1.3.0 (2026-12-07 11:49-11:56 CT): RTH runs also through the high / low of the last 1-4 clock hours (1HH .. 4HH / 1HL .. 4HL, crossed after those hours); a run past the session's earlier reach with no level = HOD / LOD (was "<nearest level>-reach", read as if price were at that level)
 static const int HOUR_N = 4;   // (1.3.0) the hour levels: the last 1 .. 4 completed clock hours
 // was VERSION = "1.2.1";   // = STOPSPIKE_VERSION = the setVersion literals of lsStopSpike / lsStopSpikeMarks
 // 1.1.0 (2026-12-06 evening, Rassul "fix": the SR column of lsSweepCobZig should show these stop runs) the pane posts its market's latest
@@ -196,6 +197,14 @@ public:
     std::vector<Candle> C;                                   // the session's closed candles (17:00 CT on), oldest first
     std::vector<Level> levels;
     std::vector<Call> calls;                                 // decided this run (the host journals them, then clears)
+    // (1.3.2) the session's start (17:00 CT, = the first candle's end - spb); LLONG_MIN = unknown (tests). The decider calls nothing while
+    // it does not hold the session whole: its first candle later than sessStart + 2 candles, or a HOLE (two candles more than HOLE_SEC
+    // apart - IRT closed overnight and reopened before the chart's history filled in: 6E 2026-12-08 had 01:00 - 05:05 missing, so AsiaLO
+    // (taken 2:10) and PDL (2:50) looked untouched and 5:30 / 5:35 / 6:15 were called). partialSkips counts the skipped decisions.
+    static const long long HOLE_SEC = 30 * 60;
+    long long sessStart = LLONG_MIN; long long partialSkips = 0; int holes = 0;
+    void restart() { C.clear(); holes = 0; }   // (1.3.2) the host re-feeds the session (levels and the journalled calls stay)
+    bool covered() const { return holes == 0 && (sessStart == LLONG_MIN || (!C.empty() && C[0].end <= sessStart + 2LL * spb)); }
     void setMarket(const std::string& m) { mkt = m; M = market(m); }
     void markDone(int side, long long srEnd) { done_.insert(std::make_pair(side, srEnd)); }
     bool isDone(int side, long long srEnd) const { return done_.count(std::make_pair(side, srEnd)) > 0; }
@@ -220,6 +229,7 @@ public:
     // a closed candle (in order); returns the number of new calls
     size_t add(const Candle& c) {
         if (!C.empty() && c.end <= C.back().end) return 0;     // never backwards, never twice
+        if (!C.empty() && c.end - C.back().end > HOLE_SEC) ++holes;   // (1.3.2) a hole in the history
         C.push_back(c);
         const size_t before = calls.size();
         evaluate(+1); evaluate(-1);
@@ -273,6 +283,7 @@ private:
     long long H(size_t j, int d) const { return d > 0 ? C[j].h : -C[j].l; }   // "further" = higher at a high, lower at a low
     bool newx(size_t j, int d) const { if (j == 0) return true; long long m = H(j - 1, d); for (size_t q = j >= 20 ? j - 20 : 0; q < j; ++q) m = std::max(m, H(q, d)); return H(j, d) > m; }
     void evaluate(int d) {
+        if (!covered()) { ++partialSkips; return; }   // (1.3.2) part of the session is missing: a taken level would look fresh
         const size_t i = C.size() - 1;
         // the extreme so far of this part of the session (the first candle at it): RTH, or (1.2.0) London / Asia
         int sg = segOf(C[i].end); if (sg == 0) sg = 3;   // after the RTH close: the RTH run can still confirm on the candles after (as 1.1.0)
