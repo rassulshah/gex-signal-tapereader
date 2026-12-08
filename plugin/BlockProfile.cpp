@@ -55,7 +55,7 @@
 #define BPT_SEP "/"
 #endif
 
-#define BPT_VERSION "1.0.1"   // = bpt::VERSION = the setVersion literal (1.0.1, 2026-12-08 06:10 CT review "double check its design, do code review and check for memory leaks, errors")
+#define BPT_VERSION "1.0.2"   // (1.0.2, 06:36 CT Rassul "i drew it here but its not being displayed": IRT sends the drawn line as type 0) = bpt::VERSION = the setVersion literal (1.0.1, 2026-12-08 06:10 CT review "double check its design, do code review and check for memory leaks, errors")
 #define BPT_NAME "BlockProfile"
 static const size_t VAP_KEEP = 3000;   // candles kept in the volume-at-price cache
 
@@ -317,7 +317,9 @@ int BlockProfile::mouse(RTX_EVENT* ev) {
         // 1. a just-drawn line from IRT's drawing tool -> a new tool
         if ((ev->type == E_DRAWING_TOOL || ev->type == E_DRAG_DROP) && !S->drag) {
             logEvent(*S, ev, h, v, "drawtool");
-            if (ev->v.drawtool.type != TOOL_LINE) return RTX_FAIL;   // (1.0.1 review) not our line: IRT keeps it
+            // (1.0.2) IRT 06:33 sent his drawn line as E_DRAWING_TOOL with type 0 (not TOOL_LINE) and from / to filled in: an
+            // E_DRAWING_TOOL only comes from our own tool, so any type with two points counts; a drag-drop must still be a line
+            if (ev->type == E_DRAG_DROP && ev->v.drawtool.type != TOOL_LINE) return RTX_FAIL;
             const BARPOINT& a = ev->v.drawtool.where.line.from; const BARPOINT& b = ev->v.drawtool.where.line.to;
             const int n = (int)S->T.size();
             if (a.iBarNumber >= 0 && a.iBarNumber < n && b.iBarNumber >= 0 && b.iBarNumber < n && a.iBarNumber != b.iBarNumber &&
@@ -401,6 +403,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE | DRAWING_TOOL);
     p->setDescription("LRA Block Profile - a drawing tool: drag from point 1 to point 2; 12 boxes of the volume traded between the two prices, green / red at 1.5x+ the average box, cyan at a 1.9x+ jump, P with its line. Drag a handle to move a point, Shift+click a handle to delete. Add once to the price pane.");
-    p->setVersion("1.0.1");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
+    p->setVersion("1.0.2");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
     return p;
 }

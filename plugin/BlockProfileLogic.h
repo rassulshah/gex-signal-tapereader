@@ -20,7 +20,7 @@
 
 namespace bpt {
 
-static const char* const VERSION = "1.0.1";   // 1.0.1 (06:10 CT review): host only - volume-at-price cache, empty candles, retry throttle, clipping, only LINE events
+static const char* const VERSION = "1.0.2";   // 1.0.2 (06:36 CT): host accepts IRT's drawn line (type 0); 1.0.1 (06:10 CT review): host only - volume-at-price cache, empty candles, retry throttle, clipping, only LINE events
 static const int MAX_TOOLS = 20;        // per chart
 static const int HIT_PX = 9;            // a click this close to a handle grabs it
 static const int MID_PX = 9;            // ... to the middle handle (moves both points)
