@@ -9,7 +9,7 @@
 static int pass = 0, fail = 0;
 static void C(bool ok, const char* what) { if (ok) ++pass; else { ++fail; std::printf("FAIL %s\n", what); } }
 int main() {
-    C(std::string(bpt::VERSION) == "1.0.2", "version");
+    C(std::string(bpt::VERSION) == "1.0.3", "version");
     // ---- the file
     { std::vector<bpt::Tool> T(2); T[0].t1 = 100; T[0].p1 = 3800.2; T[0].t2 = 200; T[0].p2 = 3812.3; T[1].t1 = 300; T[1].p1 = 1.08655; T[1].t2 = 250; T[1].p2 = 1.0859;
       const std::vector<bpt::Tool> R = bpt::parse(bpt::fmt(T));
@@ -59,5 +59,10 @@ int main() {
       C(d.t1 == T[(size_t)i1 + 5] && d.t2 == T[(size_t)i2 + 5] && std::fabs(d.p1 - 3801.2) < 1e-9 && std::fabs(d.p2 - 3813.3) < 1e-9, "the middle moves both by 5 candles and +1.0");
       d = bpt::dragged(t, 3, T, i1, i2, i1, 3806.0, i1 + 10000, 3806.0, 0.1);
       C(d.t2 == T.back() && d.t1 == T[(size_t)(i1 + ((int)T.size() - 1 - i2))], "moving both past the last candle stops at it, the width kept"); }
+    { std::vector<bpt::Tool> T; bpt::Tool a; a.t1 = 18000; a.t2 = 50400; a.p1 = 7319.75; a.p2 = 7207.5; bpt::addTool(T, a, 10800);
+      bpt::Tool b = a; b.p1 = 7322.75; b.p2 = 7201.25; bpt::addTool(T, b, 10800); bpt::Tool c = a; c.t1 = 50400; c.t2 = 18000; bpt::addTool(T, c, 10800);
+      bpt::Tool d = a; d.t1 = 100000; d.t2 = 130000; bpt::addTool(T, d, 10800);
+      C(T.size() == 2 && T[0].t1 == 50400 && T[1].t1 == 100000, "(1.0.3) a new drawing on the same two candles replaces the old one");
+      std::vector<bpt::Tool> R = { a, b, d, c }; const std::vector<bpt::Tool> D = bpt::dedupe(R, 10800); C(D.size() == 2 && D[1].t1 == 50400, "(1.0.3) saved repeats merged, latest kept"); }
     std::printf("t_bpt: %d passed, %d failed\n", pass, fail); return fail ? 1 : 0;
 }

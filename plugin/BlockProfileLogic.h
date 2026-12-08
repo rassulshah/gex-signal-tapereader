@@ -20,7 +20,7 @@
 
 namespace bpt {
 
-static const char* const VERSION = "1.0.2";   // 1.0.2 (06:36 CT): host accepts IRT's drawn line (type 0); 1.0.1 (06:10 CT review): host only - volume-at-price cache, empty candles, retry throttle, clipping, only LINE events
+static const char* const VERSION = "1.0.3";   // 1.0.3 (10:52 CT, Rassul on his 3-hour ES chart "it breaks by drawing multiple block profiles instead of the high and low i had it on"): a new drawing on the same two candles REPLACES the old one (addTool); duplicates already saved are merged on load (the latest kept); 1.0.2 (06:36 CT): host accepts IRT's drawn line (type 0); 1.0.1 (06:10 CT review): host only - volume-at-price cache, empty candles, retry throttle, clipping, only LINE events
 static const int MAX_TOOLS = 20;        // per chart
 static const int HIT_PX = 9;            // a click this close to a handle grabs it
 static const int MID_PX = 9;            // ... to the middle handle (moves both points)
@@ -53,6 +53,20 @@ inline std::vector<Tool> parse(const std::string& s) {
     }
     return out;
 }
+
+// (1.0.3) the same tool: both points on the same candles (within tol seconds = one bar), either way round
+inline bool sameSpot(const Tool& a, const Tool& b, long long tol) {
+    auto near = [&](long long x, long long y) { return (x > y ? x - y : y - x) <= tol; };
+    return (near(a.t1, b.t1) && near(a.t2, b.t2)) || (near(a.t1, b.t2) && near(a.t2, b.t1));
+}
+// a new drawing replaces any tool on the same candles; at most MAX_TOOLS (the oldest goes)
+inline void addTool(std::vector<Tool>& T, const Tool& t, long long tol) {
+    for (size_t k = T.size(); k-- > 0;) if (sameSpot(T[k], t, tol)) T.erase(T.begin() + (long)k);
+    while ((int)T.size() >= MAX_TOOLS) T.erase(T.begin());
+    T.push_back(t);
+}
+// a saved list with repeats: each later one replaces the earlier
+inline std::vector<Tool> dedupe(const std::vector<Tool>& in, long long tol) { std::vector<Tool> o; for (const Tool& t : in) addTool(o, t, tol); return o; }
 
 // ---- candles by time -----------------------------------------------------------------------------------------------------------
 // the candle ending at t, else the last candle ending before it; -1 = before the history
