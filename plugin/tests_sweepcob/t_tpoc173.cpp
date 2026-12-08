@@ -21,6 +21,7 @@ int main() {
     { swc::Engine T = eng(110.0, 108.5, 108.9); swc::markTpoc(T); chk(!T.W[3].tpoc && T.W[3].tst, "closed 1.1 under P (more than 0.1 ATR): no Tpoc, the Tst stays"); }
     { swc::Engine T = eng(108.5, 109.0, 109.5); swc::markTpoc(T); chk(!T.W[3].tpoc, "0.5 short of P (more than 0.1 ATR): no Tpoc"); }
     { swc::Engine T = eng(108.9, 109.0, 109.5); swc::markTpoc(T); chk(T.W[3].tpoc, "0.1 short of P (within 0.1 ATR): Tpoc"); }
+    { swc::Engine T = eng(104.0, 103.9, 104.5); T.W[3].tst = false; T.W[3].toi = true; swc::markTpoc(T); chk(T.W[3].tpoc && !T.W[3].toi, "a deep (77%) pullback that tests P: Tpoc (no 70% cap)"); }
     chk(std::string(swc::VERSION) == "1.73.0", "version 1.73.0");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }
