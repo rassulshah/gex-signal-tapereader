@@ -6,6 +6,7 @@
 static int pass = 0, fail = 0;
 static void C(bool ok, const char* m) { if (ok) ++pass; else { ++fail; std::printf("FAIL %s\n", m); } }
 static int tpocTests();
+static int blockTests();
 int main() {
     swc::WavePoc P; P.dir = 1; P.org = 3774.4; P.ext = 3793.0; P.s = 10; P.e = 26;
     { std::ifstream in("gc_1207_rly_rows.txt"); double px, v; while (in >> px >> v) P.rows.push_back(std::make_pair(px, v)); }
@@ -40,6 +41,7 @@ int main() {
     // degenerate inputs
     swc::WavePoc E; C(swc::waveBoxes(E).empty(), "no rows -> no boxes"); swc::WavePoc F = P; F.ext = F.org; C(swc::waveBoxes(F).empty(), "flat wave -> no boxes");
     tpocTests();
+    blockTests();
     std::printf("t_wb: %d passed, %d failed\n", pass, fail); return fail ? 1 : 0;
 }
 // ---- (1.67.0) THE TPOC on CL 2026-12-03: the bearish Rly 6:33 -> 7:33 AM (85.82 -> 84.67), P 85.32; the 7:57 AM pullback topped at 85.31
@@ -64,5 +66,38 @@ static int tpocTests() {
     bool badge = false; for (const swc::Prim& p : swc::zigLayout(E, z, nullptr, &V3)) if (p.k == 1 && p.s == "Tpoc" && std::abs(p.x0 + (p.x1 - p.x0) / 2 - (int)std::lround(z.X(V3.W[(size_t)p0].e))) <= 2) badge = true;   // the badge text sits centred on the pivot candle
     C(badge, "the Tpoc badge is drawn on the 7:57 pivot");
     C(V3.W[(size_t)p0].rev >= 0, "a Rev (blue-dot candle) follows the Tpoc");
+    return fail - f0;
+}
+
+// ---- (1.69.0, Rassul 2026-12-07 17:47-17:50 CT "the block profile should show for prior cob and rly", "day session has passed but i want to see its
+// profiles of cobs and rly also") 6E 2026-12-07 (eu_1207_bars.txt, IRT 3-min, bar END local seconds): at 1:12 PM the day session's three waves -
+// the bearish Rly 8:33 -> 9:09, the Cob 9:09 -> 9:39 (his screenshot) and the Rly 12:15 -> 12:48 - all keep a column, the overnight ones (before
+// the 7:20 AM 6E RTH open) do not; at 1:00 AM the next night the day session's waves are still there; once the next RTH opens they are gone.
+static int blockTests() {
+    int f0 = fail; swc::Engine E; E.setMarket("6E", 0.00005, 180); std::vector<swc::Bar> all;
+    { std::ifstream in("eu_1207_bars.txt"); swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) all.push_back(b); }
+    C(all.size() > 2000, "6E bars loaded");
+    for (const swc::Bar& b : all) E.addBar(b);
+    const swc::Engine V = swc::liveView(E, nullptr);
+    const long long day = 20794LL * 86400;
+    auto hm = [&](long long t) { return (int)((t - day) / 60); };
+    C(swc::blockCutoff(V) == day + 7 * 3600 + 18 * 60, "cutoff = the candle before the first RTH candle (6E RTH opens 7:20 AM)");
+    const std::vector<int> K = swc::blockWaves(V);
+    std::string got; for (int k : K) { const swc::Wave& w = V.W[(size_t)k]; got += std::string(w.rly ? "R" : "C") + std::to_string(hm(V.B[(size_t)w.s].t)) + ">" + std::to_string(hm(V.B[(size_t)w.e].t)) + ";"; }
+    C(got == "R513>549;C549>579;R735>768;", ("day session at 1:12 PM: " + got).c_str());
+    swc::Engine V2 = V; V2.W = swc::Engine().W;   // no wave at all -> nothing
+    C(swc::blockWaves(V2).empty(), "no waves -> no columns");
+    C(swc::blockWaves(V, 2).size() == 2 && V.W[(size_t)swc::blockWaves(V, 2)[0]].cob, "the cap keeps the newest (cap 2: the Cob and the 12:15 Rly)");
+    // the next night: the same history + overnight candles (flat copies of the last close, 17:03 PM -> 1:00 AM) -> the day session's waves stay
+    { swc::Engine N; N.setMarket("6E", 0.00005, 180); for (const swc::Bar& b : all) N.addBar(b); const swc::Bar last = all.back();
+      for (long long t = day + 17 * 3600 + 180; t <= day + 86400 + 3600; t += 180) { swc::Bar b = last; b.t = t; b.o = b.h = b.l = b.c = last.c; b.v = 10; N.addBar(b); }
+      const swc::Engine NV = swc::liveView(N, nullptr); std::string g2; for (int k : swc::blockWaves(NV)) g2 += std::to_string(hm(NV.B[(size_t)NV.W[(size_t)k].s].t)) + ";";
+      C(g2.find("513;") != std::string::npos && g2.find("549;") != std::string::npos, ("overnight 1:00 AM: the day session's waves still shown (" + g2 + ")").c_str());
+      // the next RTH opens (8:33 AM candle): the cutoff moves, yesterday's waves drop
+      for (long long t = day + 86400 + 3600 + 180; t <= day + 86400 + 8 * 3600 + 36 * 60; t += 180) { swc::Bar b = last; b.t = t; b.o = b.h = b.l = b.c = last.c; b.v = 10; N.addBar(b); }
+      const swc::Engine NV2 = swc::liveView(N, nullptr); bool old = false; for (int k : swc::blockWaves(NV2)) if (NV2.B[(size_t)NV2.W[(size_t)k].s].t < day + 86400) old = true;
+      C(swc::blockCutoff(NV2) == day + 86400 + 7 * 3600 + 18 * 60 && !old, "next RTH open: yesterday's waves dropped"); }
+    // barAt finds candles by time; layouts of all three draw boxes from each origin
+    C(swc::barAt(V, V.B[100].t) == 100 && swc::barAt(V, V.B[100].t + 1) == -1, "barAt by time");
     return fail - f0;
 }

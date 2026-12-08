@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.68.0";   // 1.68.0 (2026-12-07 16:48 CT, Rassul "ok.. lets use this approach .. build"): CobBoxLogic 1.9.0 - the RS line = (price - the session open) / ADR, ranked (the MQ Reader rule)
+static const char* const VERSION = "1.69.0";   // 1.69.0 (2026-12-07 17:47-17:50 CT, Rassul "the block profile should show for prior cob and rly but it doesnt", "day session has passed but i want to see its profiles of cobs and rly also", "go"; mockup block-profile-all.html): the block profile (wave boxes + P line) on EVERY completed Rly / Cob since the last RTH open (blockWaves), newest WB_MAXW
+// was VERSION = "1.68.0";   // 1.68.0 (2026-12-07 16:48 CT, Rassul "ok.. lets use this approach .. build"): CobBoxLogic 1.9.0 - the RS line = (price - the session open) / ADR, ranked (the MQ Reader rule)
 // was VERSION = "1.67.0";   // 1.67.0 (2026-12-07 16:27-16:40 CT, Rassul "go"): THE TPOC - a 50%+ pullback whose pivot is within 0.1 ATR of the Rly / Cob's Wave POC (P), no break-candle rule; order Tst / Tbo / Tpoc / Toi; a Rev follows it like the other tests; the host fills Engine::poc (P per Rly / Cob) from IRT's volume at price
 // was VERSION = "1.66.0";   // 1.66.0 (2026-12-07 16:34-16:35 CT, Rassul "get rid of Pb", "the rev should appear after any type of test .. it requires test and then a candle with a blue dot"): PB_ON false - no Pb badge and no Pb ratio line in the pane; the Rev follows a Tst / Tbo / Toi (a Pb no more) and is the first blue-dot candle after the test (16:36 "its just a bluedot candle after a tst"; the Rev rule = ThrustDot.h's blue dot)
 // was VERSION = "1.65.0";   // 1.65.0 (2026-12-07 13:34-13:53 CT, Rassul "build"; mockup wave-boxes.html): THE WAVE BOXES - the latest Rly / Cob's volume at price in 12 equal boxes over the wave from its origin candle; 1.5x+ the average box filled green / red with "1.7x 562", a 1.9x+ jump from the origin-side box filled cyan with "2.3x 326"; replaces the Wave POC's grey profile rows, spine and 50% tick (P line kept)
@@ -1173,6 +1174,32 @@ inline std::string wbText(const WaveBox& b)
 }
 static const unsigned C_WB_JUMP = 0x000E7490, C_WB_EDGE = 0x004B5563;   // the jump box fill (dark cyan; its outline C_WB_CY) / the plain boxes' outline
 static const unsigned C_WB_CY = 0x0022D3EE;
+// (1.69.0, Rassul 2026-12-07 17:47-17:50 CT "the block profile should show for prior cob and rly", "day session has passed but i want to see its
+// profiles of cobs and rly also") WHICH waves keep a block column: every completed (not live) Rly / Cob whose origin candle is at or after the first
+// candle of the LAST RTH session (today's RTH while it runs; overnight = the day session just finished + tonight's waves), the newest WB_MAXW.
+static const int WB_MAXW = 12;
+inline long long blockCutoff(const Engine& D)
+{   // the END time of the candle before the most recent RTH session's first candle; 0 = no RTH candle in the history (then every wave counts)
+    if (D.openMin < 0 || D.B.size() < 2) return 0;
+    const long long om = (long long)D.openMin * 60;
+    for (size_t i = D.B.size(); i-- > 1;) { const long long s1 = D.B[i].t % 86400, s0 = D.B[i - 1].t % 86400; const bool newDay = D.B[i].t / 86400 != D.B[i - 1].t / 86400;
+        if (s1 > om && (s0 <= om || newDay) && s1 <= om + 3600) return D.B[i - 1].t; }
+    return 0;
+}
+inline std::vector<int> blockWaves(const Engine& D, int cap = WB_MAXW)
+{   // wave indices, oldest first
+    std::vector<int> out; const long long cut = blockCutoff(D);
+    for (int k = (int)D.W.size() - 1; k >= 0 && (int)out.size() < cap; --k) { const Wave& w = D.W[(size_t)k];
+        if (w.live || !(w.rly || w.cob) || w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size()) continue;
+        if (D.B[(size_t)w.s].t <= cut) break;
+        out.push_back(k); }
+    std::reverse(out.begin(), out.end()); return out;
+}
+inline int barAt(const Engine& D, long long t)
+{   // the candle ending at t, -1 = not in the history
+    size_t lo = 0, hi = D.B.size(); while (lo < hi) { const size_t m = (lo + hi) / 2; if (D.B[m].t < t) lo = m + 1; else hi = m; }
+    return lo < D.B.size() && D.B[lo].t == t ? (int)lo : -1;
+}
 inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double tick)
 {
     std::vector<Prim> out; if (!P.ok || !v.X || !v.Y || !(tick > 0) || P.s < v.first - 400) return out;
