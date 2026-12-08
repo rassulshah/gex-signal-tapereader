@@ -23,6 +23,6 @@ int main() {
     // a highlighted box only above the 50%: not used
     { std::vector<std::pair<double,double> > G; for (int i = 0; i < 48; ++i) { const double px = 100 + i * 0.25; G.push_back({px, (px >= 109 && px < 110) ? 60.0 : (px == 101.5 ? 12.0 : 10.0)}); }
       swc::WavePoc P = mk(1, G); chk(swc::wavePocPick(P, 0.25) && P.pocPx == 101.5, "a highlighted box above the 50% is ignored"); }
-    chk(std::string(swc::VERSION) == "1.71.0", "version 1.71.0");
+    chk(std::string(swc::VERSION) >= "1.71.0", "version 1.71.0+");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

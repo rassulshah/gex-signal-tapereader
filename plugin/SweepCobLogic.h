@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.71.0";   // 1.71.0 (2026-12-08 12:45 CT, Rassul "its the first box from the low (origin) going up", "build"): P = the biggest row in the first highlighted box from the origin (or the box after it toward the extreme); old rule when none
+static const char* const VERSION = "1.72.0";   // 1.72.0 (2026-12-08 13:07 CT, Rassul "if price qualifies for multiple types of tests including tpoc, show tpoc", "go"): Tpoc wins over Tst / Tbo / Toi
+// was static const char* const VERSION = "1.71.0";   // 1.71.0 (2026-12-08 12:45 CT, Rassul "its the first box from the low (origin) going up", "build"): P = the biggest row in the first highlighted box from the origin (or the box after it toward the extreme); old rule when none
 // was static const char* const VERSION = "1.70.3";   // 1.70.3 (2026-12-08 11:19 CT, "it has to be greater than 1.75"): cyan = a jump strictly above 1.75x. 1.70.2: the cyan jump box at 1.75x (1.70.1: 1.8x; was 1.9x), Price Wave block profiles and the Block Profile tool. 1.70.0: 1.70.0 (2026-12-08 10:32-10:33 CT, Rassul): no Rly badge on a Cob wave; the price chart's stop-run badges: only the latest per wave (SpikeMarks 1.1.0). 1.69.9: 1.69.9 (2026-12-08 09:28 CT, Rassul "and also make it white color"): the Cob badge's 2nd line (its key level) in white. 1.69.8: 1.69.8 (2026-12-08 09:15 CT, Rassul "2nd line of cob should only mention the key level"): the Cob badge's 2nd line, the pane's "Cob xx" and the RS / Signal chip name ONE level - the swept key level by ON > London > Asia > day > week (on the Cob's side), else the first swept level (S1 / R1 ...); no order-flow letters. 1.69.7 (2026-12-08 08:36 CT, Rassul "you should be mentioning key levels in this order overnight, lon, asia, day, week. also Rly should be mentioning lows instead of highs because it is going lower"): a bearish Rly names only a low (ONL / LonLO / AsiaLO / PDL / ... / VAL / S1), a bullish one only a high; key order ON, London, Asia, day, week. 1.69.6 (2026-12-08 08:27 CT, Rassul "london lo can only be swept later session"): the overnight / London highs and lows count only for a candle after the overnight session (RTH on), the Asia ones only from 2:00 CT (London on). 1.69.5 (2026-12-08 07:58-08:05 CT, Rassul "the levels in the rly should give preference to key levels first ..", "go"): the Rly's 2nd line names a KEY level (ON / Asia / London / prior day / prior full session / weekly) the wave broke OR swept (traded 1+ tick past it) before anything else; then the prior hour, the volume levels and the 3-hour levels, which still need a close through (ES 8:00: "PhrL" -> "LonLO")
 // was VERSION = "1.69.4";   // 1.69.4 (2026-12-08 05:27 CT, Rassul "the white line in the price wave also seems like it was supressing the disance bars"): the pane's height is the biggest wave on screen (+10%), no longer at least 4.0x (kept for the removed Cob line), so the bars fill the pane
 // was VERSION = "1.69.3";   // 1.69.3 (2026-12-08 05:16 CT, Rassul "the cob line can be removed becasue we have a sginal line at the top"): the Cob box at the bottom centre of the candles ("Cob GC R1 5:45 PM") is no longer drawn - the Signal row of the RS box shows the Cobs
@@ -582,13 +583,13 @@ inline void markTpoc(Engine& T) {
             ++cnt; if (p.e < 0 || p.e >= n) break;
             bool closed = false; for (int q = r.e; q <= p.e && q < n; ++q) if (up ? T.B[(size_t)q].c < org : T.B[(size_t)q].c > org) closed = true;
             if (closed) break;
-            if (p.pb || p.tst || p.bkt) continue;
+            // (1.72.0, Rassul 2026-12-08 13:06 CT "if price qualifies for multiple types of tests including tpoc, show tpoc, this goes for htf and 3 min", 13:07 "go") a Tpoc is checked even when the pullback is already a Tst / Tbo and wins over them (was: skipped)
             const Bar& pv = T.B[(size_t)p.e]; const double x = up ? pv.l : pv.h;
             if (up ? x < org : x > org) continue;   // not past the origin
             const double tol = TPOC_ATR * atrAt(T, p.e); if (!(tol > 0) || std::fabs(x - P) > tol + 1e-12) continue;
             const double rt = pullRet(T, p, r); if (rt < TPOC_RET - 1e-9) continue;
             if (!pullOk(T, p, r)) continue;
-            p.tpoc = true; if (p.ret < 0) p.ret = rt; } }
+            p.tpoc = true; p.pb = p.tst = p.bkt = p.toi = false; p.ret = rt; } }   // (1.72.0) Tpoc wins: the other test flags cleared
 }
 // (1.48.0) Toi: see VERSION. The look ends at an opposite Rly / Cob, a newer same-side Rly / Cob, or a candle closing beyond the origin.
 inline void markToi(Engine& T) {
