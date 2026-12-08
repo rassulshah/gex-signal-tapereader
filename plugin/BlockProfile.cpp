@@ -55,7 +55,7 @@
 #define BPT_SEP "/"
 #endif
 
-#define BPT_VERSION "1.1.4"   // (1.1.4, 2026-12-08 12:45 CT) P from the first highlighted box from the origin (SweepCobLogic 1.71.0 wavePocPick); (1.0.2, 06:36 CT Rassul "i drew it here but its not being displayed": IRT sends the drawn line as type 0) = bpt::VERSION = the setVersion literal (1.0.1, 2026-12-08 06:10 CT review "double check its design, do code review and check for memory leaks, errors")
+#define BPT_VERSION "1.2.0"   // (1.2.0, 2026-12-08 17:08 CT) an overlapping new drawing replaces the old one (bpt::overlaps); on a 3-hour+ chart the boxes show the ratio only, P the price only, and P's line has no 1-hour cap (swc View.htf / Engine.htfMode); (1.1.4, 2026-12-08 12:45 CT) P from the first highlighted box from the origin (SweepCobLogic 1.71.0 wavePocPick); (1.0.2, 06:36 CT Rassul "i drew it here but its not being displayed": IRT sends the drawn line as type 0) = bpt::VERSION = the setVersion literal (1.0.1, 2026-12-08 06:10 CT review "double check its design, do code review and check for memory leaks, errors")
 #define BPT_NAME "BlockProfile"
 static const size_t VAP_KEEP = 3000;   // candles kept in the volume-at-price cache
 
@@ -180,6 +180,7 @@ bool BlockProfile::identify(BPState& S) {
         S.mkt = mkt; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true;
         const std::string d = bptDir(); S.path = d.empty() ? std::string() : d + BPT_SEP + mkt + "-" + std::to_string(spb) + ".txt";
         S.tools.clear(); S.cache.clear(); S.vapAt.clear(); S.hand.clear(); S.stamp = -2; S.n = 0; S.T.clear(); S.D = swc::Engine(); S.drag = false;
+        S.D.perSec = spb; S.D.htfMode = true;   // (1.2.0) the 3-hour+ rules (Engine::htf = perSec >= 10800): P's line without the 1-hour cap
         load(S, true);
     }
     return true;
@@ -384,6 +385,7 @@ int BlockProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         S->cur.pane.l = pane.left; S->cur.pane.t = pane.top; S->cur.pane.r = pane.right; S->cur.pane.b = pane.bottom;
         swc::View v; v.l = pane.left; v.t = pane.top; v.r = pane.right; v.b = pane.bottom;
         v.first = vs; v.last = ve; v.bw = std::max(1, (int)getPixelsPerBar());
+        v.htf = S->spb >= 10800;   // (1.2.0) Rassul "i only wnat the ratio on htf": compact boxes (ratio only), P price only
         v.X = [](int j) { PNT p; p.set(j, 0.0f, kBarCenter); return (double)p.h; };
         v.Y = [this](double px) { return (double)getVerticalDrawPosition((float)px); };
         FONT fb; fb.id = HELVETICA; fb.size = 10; fb.style = BOLD; FONT fp = fb; fp.style = PLAIN;
@@ -428,6 +430,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE | DRAWING_TOOL);
     p->setDescription("LRA Block Profile - a drawing tool: drag from point 1 to point 2; 12 boxes of the volume traded between the two prices, green / red at 1.5x+ the average box, cyan at a 1.9x+ jump, P with its line. Drag a handle to move a point, Shift+click a handle to delete. Add once to the price pane.");
-    p->setVersion("1.1.4");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
+    p->setVersion("1.2.0");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
     return p;
 }

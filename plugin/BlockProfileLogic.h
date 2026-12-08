@@ -12,6 +12,7 @@
 // lsFlexLevels\BlockProfile\<MKT>-<spb>.txt, one tool per line "t1 p1 t2 p2". Tests: tests_blockprofile/t_bpt.cpp.
 #pragma once
 #include "SweepCobLogic.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -20,7 +21,7 @@
 
 namespace bpt {
 
-static const char* const VERSION = "1.1.4";   // 1.1.4 (12:45 CT): P from the first highlighted box from the origin (swc::wavePocPick 1.71.0).  1.1.3 (11:19 CT): cyan = a jump strictly above 1.75x; 1.1.2: the cyan jump box at 1.75x (SweepCobLogic WB_JUMP). 1.1.0: 1.1.0 (11:05 CT, Rassul "do 1-3"): (1) the contract roll - each tool keeps its contract and the closes of its two candles; on another contract it moves by the difference of those candles' closes (rollTo), hidden when the candles are not in the new history; (2) a candle that traded but has no volume at price yet = not loaded (no boxes, a grey "no VAP" tag, retried every 2 s); (3) handles move by IRT's drag event (E_DRAG_DROP: press on a handle, release where it goes) and Shift+click deletes by the click's own candle / price. 1.0.3: 1.0.3 (10:52 CT, Rassul on his 3-hour ES chart "it breaks by drawing multiple block profiles instead of the high and low i had it on"): a new drawing on the same two candles REPLACES the old one (addTool); duplicates already saved are merged on load (the latest kept); 1.0.2 (06:36 CT): host accepts IRT's drawn line (type 0); 1.0.1 (06:10 CT review): host only - volume-at-price cache, empty candles, retry throttle, clipping, only LINE events
+static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-08 17:08 CT, Rassul "fix the seperate tool because it currently draws mutliple times especially on htf and i only wnat the ratio on htf"): a new drawing REPLACES every tool on the same move (overlaps: 2+ shared candles, or 1 shared candle the same way; a Rly and its pullback sharing only the turn candle both stay); saved overlapping repeats merged on load (the latest kept). 1.1.4 (12:45 CT): P from the first highlighted box from the origin (swc::wavePocPick 1.71.0).  1.1.3 (11:19 CT): cyan = a jump strictly above 1.75x; 1.1.2: the cyan jump box at 1.75x (SweepCobLogic WB_JUMP). 1.1.0: 1.1.0 (11:05 CT, Rassul "do 1-3"): (1) the contract roll - each tool keeps its contract and the closes of its two candles; on another contract it moves by the difference of those candles' closes (rollTo), hidden when the candles are not in the new history; (2) a candle that traded but has no volume at price yet = not loaded (no boxes, a grey "no VAP" tag, retried every 2 s); (3) handles move by IRT's drag event (E_DRAG_DROP: press on a handle, release where it goes) and Shift+click deletes by the click's own candle / price. 1.0.3: 1.0.3 (10:52 CT, Rassul on his 3-hour ES chart "it breaks by drawing multiple block profiles instead of the high and low i had it on"): a new drawing on the same two candles REPLACES the old one (addTool); duplicates already saved are merged on load (the latest kept); 1.0.2 (06:36 CT): host accepts IRT's drawn line (type 0); 1.0.1 (06:10 CT review): host only - volume-at-price cache, empty candles, retry throttle, clipping, only LINE events
 static const int MAX_TOOLS = 20;        // per chart
 static const int HIT_PX = 9;            // a click this close to a handle grabs it
 static const int MID_PX = 9;            // ... to the middle handle (moves both points)
@@ -67,9 +68,17 @@ inline bool sameSpot(const Tool& a, const Tool& b, long long tol) {
     auto near = [&](long long x, long long y) { return (x > y ? x - y : y - x) <= tol; };
     return (near(a.t1, b.t1) && near(a.t2, b.t2)) || (near(a.t1, b.t2) && near(a.t2, b.t1));
 }
-// a new drawing replaces any tool on the same candles; at most MAX_TOOLS (the oldest goes)
+// (1.2.0) two tools on the same move: they share 2+ candles (tol = one bar), or they share one candle and go the same way (his ES 3-hour
+// 7320 -> 7206 drawn twice, one candle apart). A Rly and its pullback share only the turn candle and go opposite ways: both stay.
+inline bool overlaps(const Tool& a, const Tool& b, long long tol) {
+    const long long lo = std::max(std::min(a.t1, a.t2), std::min(b.t1, b.t2)), hi = std::min(std::max(a.t1, a.t2), std::max(b.t1, b.t2));
+    if (hi < lo) return false;
+    if (hi - lo >= (tol > 1 ? tol / 2 : 1)) return true;
+    return (a.p2 >= a.p1) == (b.p2 >= b.p1);
+}
+// a new drawing replaces any tool on the same candles or overlapping it (1.2.0); at most MAX_TOOLS (the oldest goes)
 inline void addTool(std::vector<Tool>& T, const Tool& t, long long tol) {
-    for (size_t k = T.size(); k-- > 0;) if (sameSpot(T[k], t, tol)) T.erase(T.begin() + (long)k);
+    for (size_t k = T.size(); k-- > 0;) if (sameSpot(T[k], t, tol) || overlaps(T[k], t, tol)) T.erase(T.begin() + (long)k);
     while ((int)T.size() >= MAX_TOOLS) T.erase(T.begin());
     T.push_back(t);
 }
