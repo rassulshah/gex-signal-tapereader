@@ -39,7 +39,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.81.0";   // 1.81.0 (2026-12-08 14:39 CT, Rassul "draw a small white line indicating the level that the rly or tst swept", "build"): 3-hour - a short white line at the level each Rly broke / each test swept; the right-side labels use LHI / LLO / AHI / ALO
+static const char* const VERSION = "1.82.0";   // 1.82.0 (Rassul 2026-12-08 14:52-14:56 CT "what we discussed should not be drawing relative strength etc.. maybe you should create a htf separate version", "go"): the 3-hour rules only in lsPriceWaveHTF (Engine::htfMode); its P label without the lots
+// was static const char* const VERSION = "1.81.0";   // 1.81.0 (2026-12-08 14:39 CT, Rassul "draw a small white line indicating the level that the rly or tst swept", "build"): 3-hour - a short white line at the level each Rly broke / each test swept; the right-side labels use LHI / LLO / AHI / ALO
 // was static const char* const VERSION = "1.80.0";   // 1.80.0 (Rassul 2026-12-08 12:14-13:54 CT, the 3-hour Rly mockup v15, "okay build"): THE 3-HOUR RULES on a 3-hour+ chart - Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), pullbacks without the volume rule (Toi 0.25 ATR / 30%, Tpoc 0.2 ATR, Rev low 0.1 ATR), compact block boxes (ratio only), key-level lines (keyLevelLayout)
 // was static const char* const VERSION = "1.76.0";   // 1.76.0 (1.76.0, Rassul 2026-12-08 13:31 CT "indicate the key level that was swept on tests also, on the second line and move the retracement to the third line"): Tst / Tbo / Tpoc / Toi badges - line 2 the key level the pivot swept, line 3 the retracement
 // was static const char* const VERSION = "1.75.0";   // 1.75.0 (2026-12-08 13:20 CT, Rassul "i cant see the black font, use black for the 1st line and then white for the 2nd lines for all badges"): every badge - line 1 black, line 2 (and 3) white
@@ -187,7 +188,8 @@ struct Engine {
     // RTH VWAP frozen; typical price (h + l + c) / 3 x volume (svl::Acc). 0 = none yet
     std::vector<double> VW; svl::Acc accR, accO; long vwSess = -1; double rthLast = 0;
     svl::Acc accW; long vwWeek = -1;   // (1.80.0) the WEEKLY VWAP on a 3-hour+ chart (from Sunday 5 PM CT)
-    bool htf() const { return perSec >= 10800; }   // (1.80.0) Rassul 2026-12-08 12:14-13:54 CT, the 3-hour Rly mockup v15, "okay build": the 3-hour+ rules
+    bool htfMode = false;   // (1.82.0, Rassul 2026-12-08 14:52-14:56 CT "what we discussed should not be drawing relative strength etc.. maybe you should create a htf separate version", "go") set by lsPriceWaveHTF only - the normal Price Wave never switches to the 3-hour rules
+    bool htf() const { return htfMode && perSec >= 10800; }   // (1.80.0) Rassul 2026-12-08 12:14-13:54 CT, the 3-hour Rly mockup v15, "okay build": the 3-hour+ rules
     std::map<long long, double> poc;   // (1.67.0) the Wave POC (P) of each Rly / Cob, by its origin candle's time (the host fills it from IRT's volume at price); 0 = none
 
     void reset() { VW.clear(); accR.reset(); accO.reset(); accW.reset(); vwWeek = -1; vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); poc.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = 0; }
@@ -1334,7 +1336,7 @@ inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double t
     const unsigned CY = 0x0022D3EE; const int yp = (int)std::lround(v.Y(P.pocPx)); const int x0 = bxR + 1;
     const int xe = P.endBar >= 0 ? (int)std::lround(v.X(P.endBar)) : v.lastX;
     if (xe > x0) { Prim l; l.k = 2; l.x0 = x0; l.x1 = xe; l.y0 = l.y1 = yp; l.col = CY; out.push_back(l); }
-    { const std::string s = "P " + wpPrice(P.pocPx, tick) + " \xB7 " + wpVol(P.pocVol); const int w = v.textW ? v.textW(s) : (int)s.size() * 7;
+    { const std::string s = v.htf ? "P " + wpPrice(P.pocPx, tick) : "P " + wpPrice(P.pocPx, tick) + " \xB7 " + wpVol(P.pocVol); const int w = v.textW ? v.textW(s) : (int)s.size() * 7;   // (1.82.0) 3-hour: the price only
       Prim t; t.k = 1; t.plain = true; t.s = s; t.x1 = std::max(xe, x0 + w + 2); t.x0 = t.x1 - w - 2; t.y1 = yp - 2; t.y0 = t.y1 - v.textH; t.col = CY; out.push_back(t); }
     return out;
 }

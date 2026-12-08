@@ -62,12 +62,19 @@ static const bool SWC_SR_BADGE = false;   // (1.57.0) the old-rule SR badge on t
 #define SWC_SEP "/"
 #endif
 
-#ifdef SWC_ZIG
+#if defined(SWC_HTF)
+#define SWC_CLASS PriceWaveHTF
+#define SWC_NAME "PriceWaveHTF"
+#define SWC_HTF_ON true
+#elif defined(SWC_ZIG)
 #define SWC_CLASS SweepCobZig
 #define SWC_NAME "SweepCobZig"
 #else
 #define SWC_CLASS SweepCob
 #define SWC_NAME "SweepCob"
+#endif
+#ifndef SWC_HTF_ON
+#define SWC_HTF_ON false   // (1.82.0) the normal Price Wave: never the 3-hour rules
 #endif
 
 struct SWState {
@@ -159,7 +166,7 @@ bool SWC_CLASS::identify(SWState& S) {
     const long long tk = std::llround(tick * 1e9);
     if (!S.keyed || mkt != S.mkt || sym != S.sym || spb != S.spb || tk != S.tickKey) {
         S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true;
-        S.known = S.E.setMarket(mkt, tick, spb); S.raw.clear(); S.off = 0; S.haveForm = false; S.lastStatus.clear(); S.vOk = false; S.recW = 0; S.recLoaded = false;
+        S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(mkt, tick, spb); S.raw.clear(); S.off = 0; S.haveForm = false; S.lastStatus.clear(); S.vOk = false; S.recW = 0; S.recLoaded = false;
         S.fp.clear(); S.ofAt.clear(); S.ofN = 0; S.ofMs = -100000; S.book = pof::Book(); S.bookSize = -1; S.bookMs = -100000;
         S.srhBS.clear(); S.srhKeys.clear(); S.srhKeyMs = -100000; S.srhPar = srh::Par(); S.srhParMs = -100000; S.srhRun = srh::Run(); S.ssm.reset();   // (1.54.1 review) another market / contract / bar size: no candle volumes, levels or stop run carried over (the volume cache is keyed by bar time, which overlaps)
         // (1.48.0 review) another market / bar size: no letters carried over (bar times overlap)
@@ -182,7 +189,7 @@ void SWC_CLASS::tuneRead(SWState& S) {
     }
     S.tuneWhy = why; S.tuneOn = on;
     if (std::fabs(cob - S.E.cobDr) > 1e-9 || std::fabs(lvp - S.E.lvpDr) > 1e-9) {
-        S.E.cobDr = cob; S.E.lvpDr = lvp; S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); S.off = 0; S.lastStatus.clear(); }
+        S.E.cobDr = cob; S.E.lvpDr = lvp; S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); S.off = 0; S.lastStatus.clear(); }
 }
 
 // closed bars in order, each once; a changed history, or more than MAX_BARS fed, = a replay of the newest KEEP_BARS
@@ -197,7 +204,7 @@ void SWC_CLASS::feed(SWState& S) {
     if (fed > 0) { const int lastIdx = S.off + fed - 1;
         if (lastIdx >= closed || (RTDATE)times[lastIdx] != S.raw.back() || (RTDATE)times[S.off] != S.raw.front()) replay = true; }
     if (fed >= swc::MAX_BARS) replay = true;
-    if (replay) { S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); }
+    if (replay) { S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); }
     if (S.raw.empty()) S.off = std::max(0, closed - swc::KEEP_BARS);
     auto bar = [&](int i, swc::Bar& b) {
         b.t = localSec((RTDATE)times[i]); b.o = op[i]; b.h = hi[i]; b.l = lo[i]; b.c = cl[i]; b.v = haveVol ? (double)vo[i] : 0;
@@ -622,7 +629,9 @@ void SWC_CLASS::pump() {
     try { tuneRead(*S); } catch (...) { }
     feed(*S);
     try { live(*S); } catch (...) { S->vOk = false; }
+#ifndef SWC_HTF
     try { cobBoxPublish(*S); } catch (...) {}
+#endif
     try { wavePoc(*S); } catch (...) { S->wp = swc::WavePoc(); S->wp.why = "fault"; }
     try { wavePocAll(*S); } catch (...) { S->wpAll.clear(); }
     try { pocFill(*S); } catch (...) {}
@@ -668,6 +677,7 @@ int SWC_CLASS::draw(void) {
         else for (const auto& q : S->wpAll) { const std::vector<swc::Prim> Q = swc::wavePocLayout(q.second, v, S->tick); P.insert(P.end(), Q.begin(), Q.end()); }
         v.of = [S, &D](int j, bool bull) { if (j < 0 || j >= (int)D.B.size()) return std::string(); const auto it = S->ofAt.find(D.B[(size_t)j].t); return it == S->ofAt.end() ? std::string() : (bull ? it->second.first : it->second.second); };   // (1.47.0)
         { const std::vector<swc::Prim> Z = swc::zigLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr); P.insert(P.end(), Z.begin(), Z.end()); }
+#ifndef SWC_HTF   // (1.82.0) lsPriceWaveHTF: no label board, no posts to the other indicators
         try { std::vector<sb::Ev> board;
             for (const swc::Prim& p : P) { if ((p.k != 0 && p.k != 1) || p.bar < 0 || p.bar >= (int)D.B.size()) continue; const swc::Bar& cb = D.B[(size_t)p.bar]; sb::Ev e;
                 if (sb::tagEv(cb.t, (int)std::lround(v.Y(cb.h)), (int)std::lround(v.Y(cb.l)), p.x0, p.y0, p.x1, p.y1, e)) board.push_back(e); }
@@ -736,6 +746,7 @@ int SWC_CLASS::draw(void) {
             bb::bbSet(bb::key("LRA_PBA_", bsym, getSecondsPerBar(), bchart), pa); } catch (...) {}
         try { const std::string wv = swc::wpcText(S->wp);   // (1.39.0) the Wave POC for the Limit Profile's buy zone (empty = none)
             bb::bbSet(bb::key("LRA_WPC_", bsym, getSecondsPerBar(), bchart), wv.empty() ? std::string() : std::to_string(bms) + "|" + wv); } catch (...) {}
+#endif
 #else
         const std::vector<swc::Prim> P = swc::paneLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr);
 #endif
@@ -767,6 +778,7 @@ int SWC_CLASS::draw(void) {
             }
         }
 #ifdef SWC_ZIG
+#ifndef SWC_HTF   // (1.82.0) lsPriceWaveHTF: no SR / Stop Spike badges, no RS / Cob box
         // (1.53.0, Rassul 2026-12-05 16:17 CT "this example on the mockup of crude looks very good. build", 16:18 "sometimes the market can have
         // multiple stopruns, so you just show the latest one") the SR badge on the candle of this market's latest Stop Run (the pane's row):
         // under the low (stops under a low, green) / over the high (stops over a high, red), clear of the other badges
@@ -823,6 +835,7 @@ int SWC_CLASS::draw(void) {
                     if (h0 > 15) { setFont(fp); RCT t2; t2.set(swcC(cx - tw0 / 2), swcC(y0 + 14), swcC(cx + tw0 / 2), swcC(y0 + h0)); t2.drawText(m.lvl.c_str(), true, false); } } } } catch (...) {}
         try { cobBoxDraw(*S, pane, v.lastX); } catch (...) {}   // (1.9.0) the Cob box, drawn last (on top)
 #endif
+#endif
     } catch (...) {}
     return RTX_OK;
 }
@@ -830,14 +843,18 @@ int SWC_CLASS::draw(void) {
 extern "C" cppExtension* CreateExtension(void) {
     SWC_CLASS* p = new SWC_CLASS();
     p->setArrayCount(1);
-#ifdef SWC_ZIG
+#if defined(SWC_HTF)
+    p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // (1.82.0) on the 3-hour price chart
+    p->setDescription("LRA Price Wave HTF - the 3-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P, key-level lines. Add to the price pane of a 3-hour chart.");
+    p->setVersion("1.82.0");   // = swc::VERSION (gex-build reads this literal)
+#elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.81.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.82.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.81.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.82.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

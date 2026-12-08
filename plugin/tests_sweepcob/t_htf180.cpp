@@ -6,7 +6,7 @@
 static int np = 0, nf = 0; static void chk(bool c, const char* m) { if (c) ++np; else { ++nf; std::printf("FAIL %s\n", m); } }
 static long long civ(int y,int m,int d,int H,int Mi){ struct tm t={}; t.tm_year=y-1900;t.tm_mon=m-1;t.tm_mday=d;t.tm_hour=H;t.tm_min=Mi; return (long long)timegm(&t); }
 int main() {
-    swc::Engine E; E.setMarket("ES", 0.25, 10800);
+    swc::Engine E; E.htfMode = true; E.setMarket("ES", 0.25, 10800);
     for (const char* fn : { "htf_es3h_a.txt", "htf_es3h_b.txt" }) { std::ifstream in(fn); std::string ln; while (std::getline(in, ln)) { int md, k; double o, h, l, c, v, pv;
         if (std::sscanf(ln.c_str(), "%d|%d|%lf|%lf|%lf|%lf|%lf|%lf", &md, &k, &o, &h, &l, &c, &v, &pv) != 8) continue;
         const long long s0 = civ(2026, md / 100, md % 100, 0, 0) - 7 * 3600; swc::Bar b; b.t = k == 7 ? s0 + 23 * 3600LL : s0 + k * 10800LL + 10800; b.o = o; b.h = h; b.l = l; b.c = c; b.v = v; E.addBar(b); } }
@@ -26,14 +26,15 @@ int main() {
     const std::vector<swc::Prim> K = swc::keyLevelLayout(T, v, 0.25); int lines = 0, labs = 0; std::printf("K %zu L %zu\n", K.size(), T.L.size()); for (const auto& p : K) { if (p.k == 2) ++lines; if (p.k == 1) { ++labs; std::printf("label %s\n", p.s.c_str()); } }
     chk(lines > 20 && labs <= 4, "key-level lines; Dec 8 before its RTH open has no levels yet - no labels");
     {   // the chart up to Dec 7 2 PM (today = Dec 7, its RTH levels known): the unswept levels nearest price labelled
-        swc::Engine E7; E7.setMarket("ES", 0.25, 10800); for (const swc::Bar& b : E.B) { if (b.t > civ(2026, 12, 7, 14, 0)) break; E7.addBar(b); }
+        swc::Engine E7; E7.htfMode = true; E7.setMarket("ES", 0.25, 10800); for (const swc::Bar& b : E.B) { if (b.t > civ(2026, 12, 7, 14, 0)) break; E7.addBar(b); }
         const swc::Engine T7 = swc::liveView(E7, nullptr); v.last = (int)T7.B.size() - 1; v.lastX = (int)v.X(v.last) + 5;
         int l7 = 0; for (const auto& p : swc::keyLevelLayout(T7, v, 0.25)) if (p.k == 1) { ++l7; std::printf("Dec 7 label %s\n", p.s.c_str()); }
         chk(l7 >= 1 && l7 <= 4, "Dec 7: 1-4 labels"); { bool sh = false; for (const auto& p : swc::keyLevelLayout(T7, v, 0.25)) if (p.k == 1 && p.s.find("AHI") != std::string::npos && p.s.find("AsiaHI") == std::string::npos) sh = true; chk(sh, "(1.81.0) labels: AHI not AsiaHI"); } }
     v.htf = false; chk(swc::keyLevelLayout(T, v, 0.25).empty(), "3-min chart: no key-level lines");
     swc::WaveBox b; b.kind = 2; b.jx = 2.13; b.vol = 123456; chk(swc::wbText(b, true) == "2.1x" && swc::wbText(b, false) == "2.1x 123.5k", "compact box text = the ratio only");
     swc::WaveBox b0; b0.vol = 5000; chk(swc::wbText(b0, true).empty(), "plain box: no text when compact");
-    swc::Engine M; M.setMarket("ES", 0.25, 180); chk(!M.htf(), "3-min not htf");
+    swc::Engine M; M.htfMode = true; M.setMarket("ES", 0.25, 180); chk(!M.htf(), "3-min not htf");
+    { swc::Engine N; N.setMarket("ES", 0.25, 10800); chk(!N.htf(), "(1.82.0) the normal Price Wave on a 3-hour chart: not htf (only lsPriceWaveHTF)"); }
     { int wl = 0; for (const auto& p : K) if (p.k == 2 && p.col == 0x00FFFFFF) ++wl; std::printf("white level lines %d\n", wl); chk(wl >= 15, "(1.81.0) a white line per Rly / keyed test (14 Rlys + 8 tests)"); }
     chk(std::string(swc::VERSION) >= "1.80.0", "version 1.80.0+");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
