@@ -9,7 +9,7 @@
 static int pass = 0, fail = 0;
 static void C(bool ok, const char* what) { if (ok) ++pass; else { ++fail; std::printf("FAIL %s\n", what); } }
 int main() {
-    C(std::string(bpt::VERSION) == "1.1.1", "version");
+    C(std::string(bpt::VERSION) == "1.1.2", "version");
     // ---- the file
     { std::vector<bpt::Tool> T(2); T[0].t1 = 100; T[0].p1 = 3800.2; T[0].t2 = 200; T[0].p2 = 3812.3; T[1].t1 = 300; T[1].p1 = 1.08655; T[1].t2 = 250; T[1].p2 = 1.0859;
       const std::vector<bpt::Tool> R = bpt::parse(bpt::fmt(T));

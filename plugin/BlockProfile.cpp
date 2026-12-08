@@ -55,7 +55,7 @@
 #define BPT_SEP "/"
 #endif
 
-#define BPT_VERSION "1.1.1"   // (1.0.2, 06:36 CT Rassul "i drew it here but its not being displayed": IRT sends the drawn line as type 0) = bpt::VERSION = the setVersion literal (1.0.1, 2026-12-08 06:10 CT review "double check its design, do code review and check for memory leaks, errors")
+#define BPT_VERSION "1.1.2"   // (1.0.2, 06:36 CT Rassul "i drew it here but its not being displayed": IRT sends the drawn line as type 0) = bpt::VERSION = the setVersion literal (1.0.1, 2026-12-08 06:10 CT review "double check its design, do code review and check for memory leaks, errors")
 #define BPT_NAME "BlockProfile"
 static const size_t VAP_KEEP = 3000;   // candles kept in the volume-at-price cache
 
@@ -428,6 +428,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE | DRAWING_TOOL);
     p->setDescription("LRA Block Profile - a drawing tool: drag from point 1 to point 2; 12 boxes of the volume traded between the two prices, green / red at 1.5x+ the average box, cyan at a 1.9x+ jump, P with its line. Drag a handle to move a point, Shift+click a handle to delete. Add once to the price pane.");
-    p->setVersion("1.1.1");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
+    p->setVersion("1.1.2");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
     return p;
 }
