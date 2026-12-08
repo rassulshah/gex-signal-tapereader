@@ -316,7 +316,7 @@ int main() {
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     { // (1.63.0) the badge 2nd line = the retracement; a later test of the same Rly must be deeper (HG 12-07: Toi 5.5540, then a Tbo at 5.5615 = dropped)
-      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.69.2", "(1.63.0) retracement text");
+      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.69.3", "(1.63.0) retracement text");
       swc::Engine T; for (int i = 0; i < 12; ++i) { swc::Bar b; b.h = 10; b.l = 9; T.B.push_back(b); }
       T.B[4].l = 5.0; T.B[6].l = 6.0; T.B[8].l = 4.0; T.B[10].l = 4.0;   // pullback pivots: 5.0 (first), 6.0 (higher), 4.0 (deeper), 4.0 (equal)
       swc::Wave r; r.dir = 1; r.rly = true; r.s = 0; r.e = 2; T.W.push_back(r);

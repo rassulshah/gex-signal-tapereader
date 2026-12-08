@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.69.2";   // 1.69.2 (2026-12-08 05:14 CT, Rassul "remove that lower line that is just above the bars"): the pane's Cob ratio line (white, at cobDr 1.8x) is no longer drawn
+static const char* const VERSION = "1.69.3";   // 1.69.3 (2026-12-08 05:16 CT, Rassul "the cob line can be removed becasue we have a sginal line at the top"): the Cob box at the bottom centre of the candles ("Cob GC R1 5:45 PM") is no longer drawn - the Signal row of the RS box shows the Cobs
+// was VERSION = "1.69.2";   // 1.69.2 (2026-12-08 05:14 CT, Rassul "remove that lower line that is just above the bars"): the pane's Cob ratio line (white, at cobDr 1.8x) is no longer drawn
 // was VERSION = "1.69.1";   // 1.69.1 (2026-12-07 20:20 CT, Rassul "there is no box profile" on the ES 8:09 PM Rly: its Tst was already printed but the wave was still provisional in the live view until the pullback ended): a Rly / Cob counts as DONE once the next wave has started (waveDone) - its P and Tpoc no longer wait for the closed engine; (20:21 "you should start drawing as soon at the rly starts to qualify") the block profile is drawn from the moment the wave qualifies as a Rly / Cob and grows with it (blockWaves takes the forming wave too)
 // was VERSION = "1.69.0";   // 1.69.0 (2026-12-07 17:47-17:50 CT, Rassul "the block profile should show for prior cob and rly but it doesnt", "day session has passed but i want to see its profiles of cobs and rly also", "go"; mockup block-profile-all.html): the block profile (wave boxes + P line) on EVERY completed Rly / Cob since the last RTH open (blockWaves), newest WB_MAXW
 // was VERSION = "1.68.0";   // 1.68.0 (2026-12-07 16:48 CT, Rassul "ok.. lets use this approach .. build"): CobBoxLogic 1.9.0 - the RS line = (price - the session open) / ADR, ranked (the MQ Reader rule)

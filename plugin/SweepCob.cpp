@@ -503,6 +503,7 @@ void SWC_CLASS::srhPublish(SWState& S, long long ms) {
 }
 // (1.32.0) two boxes: the RS box top left of the price pane, right after the Event Calendar (its rectangle from the board) or at the
 // pane's left edge; the Cob box at the bottom centre of the candles. Never right of the last bar; chips wrap onto more lines
+static const bool CBX_COB_BOX = false;   // (1.69.3) the bottom Cob box off
 void SWC_CLASS::cobBoxDraw(SWState& S, const RCT& pane, int lastX) {
 #ifdef SWC_ZIG
     const long long ms = cbxSteadyMs();
@@ -597,7 +598,9 @@ void SWC_CLASS::cobBoxDraw(SWState& S, const RCT& pane, int lastX) {
         // candles (the pane's left edge to the last bar), newest left; its rectangle goes on the banner board (LRA_CBB_) so lsHodLod puts the
         // Level line on top of it. No Cobs / no room = no box and the entry cleared.
         const int minX = std::max((int)pane.left, srRight), maxX = lastX - 2;   // (1.52.0) right of the Stop Run pane
-        cbx::Layout Lo; if (maxX - minX >= 120) Lo = cbx::cobLayout(cobs, (minX + maxX) / 2, pane.bottom, minX, maxX, lineH, tw);
+        // (1.69.3, Rassul 2026-12-08 05:16 CT "the cob line can be removed becasue we have a sginal line at the top") not drawn: no layout,
+        // so the banner-board entry below is cleared too
+        cbx::Layout Lo; if (CBX_COB_BOX && maxX - minX >= 120) Lo = cbx::cobLayout(cobs, (minX + maxX) / 2, pane.bottom, minX, maxX, lineH, tw);
         const bool ok = Lo.w > 0 && Lo.t > pane.top + 40;
         if (ok) paint(Lo);
         if (sy && cl) {
@@ -823,11 +826,11 @@ extern "C" cppExtension* CreateExtension(void) {
 #ifdef SWC_ZIG
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.69.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.69.3");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.69.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.69.3");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
