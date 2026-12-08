@@ -37,7 +37,8 @@
 #include <vector>
 
 namespace sspk {
-static const char* const VERSION = "1.3.2";   // 1.3.2 (2026-12-08 08:05 CT, Rassul "how is this a stop run of asia low ?", "even the conf c is wrong", "go"): no call unless the decider holds the session whole (from its first candle, no hole over 30 min) - 6E 5:30 / 5:35 / 6:15 were decided on a chart history with 01:00 - 05:05 missing (IRT reopened before the backfill), so AsiaLO (taken 2:10) and PDL (2:50) looked untouched; the host re-feeds once the chart's history fills in.
+static const char* const VERSION = "1.3.3";   // 1.3.3 (2026-12-08 08:36 CT, Rassul "you should be mentioning key levels in this order overnight, lon, asia, day, week"): the named level ranks ON > London > Asia > day (PD / PF) > week, then the prior hours.
+// was static const char* const VERSION = "1.3.2";   // 1.3.2 (2026-12-08 08:05 CT, Rassul "how is this a stop run of asia low ?", "even the conf c is wrong", "go"): no call unless the decider holds the session whole (from its first candle, no hole over 30 min) - 6E 5:30 / 5:35 / 6:15 were decided on a chart history with 01:00 - 05:05 missing (IRT reopened before the backfill), so AsiaLO (taken 2:10) and PDL (2:50) looked untouched; the host re-feeds once the chart's history fills in.
 // was static const char* const VERSION = "1.3.1";   // 1.3.1 (2026-12-07 review): the host's board post is throttled again (no logic change). 1.3.0 (2026-12-07 11:49-11:56 CT): RTH runs also through the high / low of the last 1-4 clock hours (1HH .. 4HH / 1HL .. 4HL, crossed after those hours); a run past the session's earlier reach with no level = HOD / LOD (was "<nearest level>-reach", read as if price were at that level)
 static const int HOUR_N = 4;   // (1.3.0) the hour levels: the last 1 .. 4 completed clock hours
 // was VERSION = "1.2.1";   // = STOPSPIKE_VERSION = the setVersion literals of lsStopSpike / lsStopSpikeMarks
@@ -483,14 +484,15 @@ inline double barScore(const Call& k) { double s = 0; for (int q = 0; q < NPANE;
 inline long long boardSession(long long t) { const long long d = (t >= 0 ? t : t - 86399) / 86400, mod = t - d * 86400; return mod >= 17 * 3600 ? d + 1 : d; }
 // (1.2.1, Rassul 2026-12-07 09:36 "you only need to mention 1 level, starting with the overnight, then session, then phr, then dly, then weekly")
 // the one level a tile names: the first token by rank ON > Asia / London > prior hour > daily (PD / PF) > weekly; anything else (R1, S1 ...) ranks last
-inline int levelRank(const std::string& t) {
+inline int levelRank(const std::string& t) {   // (1.3.3) ON > London > Asia > day > week > the prior hours > the rest
     if (t == "ONH" || t == "ONL") return 0;
-    if (t == "AsiaHI" || t == "AsiaLO" || t == "AHI" || t == "ALO" || t == "LonHI" || t == "LonLO") return 1;
-    if (t == "PhrH" || t == "PhrL" || t == "PHH" || t == "PHL") return 2;
-    if (t.size() == 3 && t[0] >= '1' && t[0] <= '9' && t[1] == 'H' && (t[2] == 'H' || t[2] == 'L')) return 2;   // (1.3.0) 1HH .. 4HL: the prior hours
+    if (t == "LonHI" || t == "LonLO") return 1;
+    if (t == "AsiaHI" || t == "AsiaLO" || t == "AHI" || t == "ALO") return 2;
     if (t == "PDH" || t == "PDL" || t == "PFH" || t == "PFL") return 3;
     if (t == "PWH" || t == "PWL" || t == "CWH" || t == "CWL") return 4;
-    return 5; }
+    if (t == "PhrH" || t == "PhrL" || t == "PHH" || t == "PHL") return 5;
+    if (t.size() == 3 && t[0] >= '1' && t[0] <= '9' && t[1] == 'H' && (t[2] == 'H' || t[2] == 'L')) return 5;   // (1.3.0) 1HH .. 4HL: the prior hours
+    return 6; }
 inline std::string boardName(const std::string& lvl, int& n) {
     n = lvl.empty() ? 0 : 1; for (size_t i = lvl.find(" / "); i != std::string::npos; i = lvl.find(" / ", i + 3)) ++n;
     std::string f, best; int br = 99; size_t a = 0;
