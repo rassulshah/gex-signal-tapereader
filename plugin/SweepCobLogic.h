@@ -38,7 +38,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.69.3";   // 1.69.3 (2026-12-08 05:16 CT, Rassul "the cob line can be removed becasue we have a sginal line at the top"): the Cob box at the bottom centre of the candles ("Cob GC R1 5:45 PM") is no longer drawn - the Signal row of the RS box shows the Cobs
+static const char* const VERSION = "1.69.4";   // 1.69.4 (2026-12-08 05:27 CT, Rassul "the white line in the price wave also seems like it was supressing the disance bars"): the pane's height is the biggest wave on screen (+10%), no longer at least 4.0x (kept for the removed Cob line), so the bars fill the pane
+// was VERSION = "1.69.3";   // 1.69.3 (2026-12-08 05:16 CT, Rassul "the cob line can be removed becasue we have a sginal line at the top"): the Cob box at the bottom centre of the candles ("Cob GC R1 5:45 PM") is no longer drawn - the Signal row of the RS box shows the Cobs
 // was VERSION = "1.69.2";   // 1.69.2 (2026-12-08 05:14 CT, Rassul "remove that lower line that is just above the bars"): the pane's Cob ratio line (white, at cobDr 1.8x) is no longer drawn
 // was VERSION = "1.69.1";   // 1.69.1 (2026-12-07 20:20 CT, Rassul "there is no box profile" on the ES 8:09 PM Rly: its Tst was already printed but the wave was still provisional in the live view until the pullback ended): a Rly / Cob counts as DONE once the next wave has started (waveDone) - its P and Tpoc no longer wait for the closed engine; (20:21 "you should start drawing as soon at the rly starts to qualify") the block profile is drawn from the moment the wave qualifies as a Rly / Cob and grows with it (blockWaves takes the forming wave too)
 // was VERSION = "1.69.0";   // 1.69.0 (2026-12-07 17:47-17:50 CT, Rassul "the block profile should show for prior cob and rly but it doesnt", "day session has passed but i want to see its profiles of cobs and rly also", "go"; mockup block-profile-all.html): the block profile (wave boxes + P line) on EVERY completed Rly / Cob since the last RTH open (blockWaves), newest WB_MAXW
@@ -729,9 +730,11 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* f
     Engine own; if (!view) { own = liveView(E, form); view = &own; } const Engine& D = *view;   // (1.3.0) the live view: provisional waves included
     const int top = v.t + 2 * v.textH + 6, bot = v.b - 1, right = std::min(v.r, v.lastX);
     const Live lw = liveWave(D, nullptr);   // (1.3.0) D has no separate live wave (d = 0): every wave is a block
-    double cap = 4.0; for (const Wave& w : D.W) if (w.e >= v.first && w.s <= v.last && w.dr > cap) cap = w.dr;
+    // (1.69.4, Rassul 2026-12-08 05:27 CT "it was supressing the disance bars") the top = the biggest wave on screen + 10% (at least 1.0x,
+    // at most 8.0x); it was at least 4.0x so the 1.8x Cob line fitted, which squashed a quiet night's 0.3-1.1x waves into the bottom quarter
+    double cap = 0; for (const Wave& w : D.W) if (w.e >= v.first && w.s <= v.last && w.dr > cap) cap = w.dr;
     if (lw.ok && lw.dr > cap) cap = lw.dr;
-    cap = std::min(cap, 8.0);
+    cap = std::max(1.0, std::min(cap * 1.1, 8.0));
     auto yOf = [&](double dr) { return bot - (int)std::lround(std::min(dr, cap) / cap * (double)(bot - top)); };
     std::vector<Prim> tx;   // texts placed so far (no overlaps: a text that would touch one already placed is not drawn)
     auto text = [&](int xc, int yTop, const std::string& s, unsigned col, bool centre) {
