@@ -78,7 +78,13 @@ int main() {
             if (!closed) { ++sweptOnly; if (swc::brokeRank(s2) >= swc::BROKE_KEY_N || !past) ++bad; }
             if (swc::brokeRank(s2) >= swc::BROKE_KEY_N) for (const auto& kv : it->second) { if (swc::brokeRank(kv.first) >= swc::BROKE_KEY_N) continue; const double v = kv.second;
                 const double o = w.dir > 0 ? V2.B[(size_t)w.s].l : V2.B[(size_t)w.s].h; if (!(w.dir > 0 ? o < v : o > v)) continue;
-                for (int i = w.s + 1; i <= w.e; ++i) if (w.dir > 0 ? V2.B[(size_t)i].h >= v + V2.tick * 0.75 : V2.B[(size_t)i].l <= v - V2.tick * 0.75) { ++phrWithKey; break; } } }
+                const std::string& nm = kv.first; const bool onLv = nm == "ONH" || nm == "ONL" || nm == "LonHI" || nm == "LonLO", asLv = nm == "AsiaHI" || nm == "AsiaLO";
+                for (int i = w.s + 1; i <= w.e; ++i) { const svl::Cls& q = V2.cls[(size_t)i];   // (1.69.6) ON / London only after the overnight, Asia from 2:00
+                    if ((onLv || asLv) && q.kind == svl::ON && !(asLv && q.startSec >= 2 * 3600 && q.startSec < 17 * 3600)) continue;
+                    if (w.dir > 0 ? V2.B[(size_t)i].h >= v + V2.tick * 0.75 : V2.B[(size_t)i].l <= v - V2.tick * 0.75) { ++phrWithKey; break; } } } }
+        { long onLon = 0; for (size_t k = 0; k < V2.W.size(); ++k) { const swc::Wave& w = V2.W[k]; if (!w.rly) continue; const std::string s2 = swc::rlyBroke(V2, k);
+              if (s2 != "LonLO" && s2 != "LonHI" && s2 != "ONH" && s2 != "ONL") continue; bool after = false; for (int i = w.s + 1; i <= w.e; ++i) if (V2.cls[(size_t)i].kind != svl::ON) after = true; if (!after) ++onLon; }
+          C(onLon == 0, "(1.69.6) an ON / London level is named only for a wave with a candle after the overnight session"); }
         std::printf("(1.69.5) %ld Rly labels name a key level the wave only swept\n", sweptOnly);
         C(bad == 0 && phrWithKey == 0 && sweptOnly > 0, "(1.69.5) swept-only names are key levels the wave traded past; no non-key name while a key level was reached"); } }
     // ---- 3. Cob / Lvp / Fail on the real bars: every flag obeys its rule
@@ -331,7 +337,7 @@ int main() {
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob S1" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     { // (1.63.0) the badge 2nd line = the retracement; a later test of the same Rly must be deeper (HG 12-07: Toi 5.5540, then a Tbo at 5.5615 = dropped)
-      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.69.5", "(1.63.0) retracement text");
+      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.69.6", "(1.63.0) retracement text");
       swc::Engine T; for (int i = 0; i < 12; ++i) { swc::Bar b; b.h = 10; b.l = 9; T.B.push_back(b); }
       T.B[4].l = 5.0; T.B[6].l = 6.0; T.B[8].l = 4.0; T.B[10].l = 4.0;   // pullback pivots: 5.0 (first), 6.0 (higher), 4.0 (deeper), 4.0 (equal)
       swc::Wave r; r.dir = 1; r.rly = true; r.s = 0; r.e = 2; T.W.push_back(r);
