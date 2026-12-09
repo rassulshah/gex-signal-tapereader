@@ -63,7 +63,7 @@ static long long opfNowMs() { return (long long)std::chrono::duration_cast<std::
 
 struct OPState {
     std::string mkt, sym, chart, root; long spb = 0;
-    std::string path; long long stamp = -2, checkMs = -100000, statusMs = -100000;
+    std::string path; long long stamp = -2, checkMs = -100000, statusMs = -100000, boardMs = -100000;
     ovl::Hist H; dl::Data D; bool ovBad = false;
     long nbOff = -1; long long stampOff = -3; double off = 0; bool offOk = false;
     opf::Out out; long long outKey = 0; double outPx = 0; int outDir = 0; double outOrg = 0, outExt = 0, outOff = 0;
@@ -140,7 +140,7 @@ void OptionsProfile::contractOffset(OPState& S)
         struct tm t; std::memset(&t, 0, sizeof t); getLocaltime((RTDATE)dt[i], &t);
         const double so = t.tm_hour * 3600.0 + t.tm_min * 60.0 + t.tm_sec;
         const bool sameDay = (S.D.y == 0) || (t.tm_year + 1900 == S.D.y && t.tm_mon + 1 == S.D.mo && t.tm_mday == S.D.d);
-        if (sameDay && so <= S.D.asofSo) { float o = 0; if (dl::offsetFor((float)cl[i], S.D.px, o, 0.0f)) S.off = o; else S.offOk = false; return; }
+        if (sameDay && so <= S.D.asofSo) { float o = 0; if (dl::offsetFor((float)cl[i], S.D.px, o, S.D.em)) S.off = o; /* (review) the file's EM: a gap under 0.25 EM is quote timing noise, never a shift */ else S.offOk = false; return; }
     }
 }
 
@@ -187,7 +187,8 @@ void OptionsProfile::pump()
     S->root = root; S->sym = sy ? sy : ""; S->chart = cl ? cl : "";
     const long long now = opfNowMs();
     // the board: this chart has an Options Profile 2 x COL_W wide (the Limit Profile reserves it and publishes the rectangle back)
-    bb::bbSet(bb::key("LRA_OPW_", S->sym, S->spb, S->chart), std::to_string(now) + "|" + std::to_string(2 * COL_W));
+    if (now - S->boardMs >= 1000 || now < S->boardMs) { S->boardMs = now;   // (review) at most once a second, not on every tick
+        bb::bbSet(bb::key("LRA_OPW_", S->sym, S->spb, S->chart), std::to_string(now) + "|" + std::to_string(2 * COL_W)); }
     loadFile(*S, now); contractOffset(*S); readCtx(*S, now);
     const long n = getBarCount(); double px = 0;
     if (n > 0) { RTARRAY c(barClose); if ((long)c.count >= n) px = (double)c[n - 1]; }
