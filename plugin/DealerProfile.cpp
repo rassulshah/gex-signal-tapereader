@@ -174,7 +174,8 @@ static const bool LQZ_COL = false, VOL_COL = false;   // (2.85.0, Rassul 2026-12
 static const double PS_PAD_ATR = 0.25;   // (2.90.0) PS / CR: strikes up to 0.25 ATR past the Rly / Cob extreme count
 static const bool LMT_COLS = false;   // (2.89.0, Rassul 2026-12-07 15:08 CT "for now , i want to remove the limits column and the lmt change column , keep the options columns for now") the two limit columns hidden (still computed: the PBR records and the Limits read)
 static const bool OPT_COLS = false;   // (2.91.0, Rassul 2026-12-08 12:33 CT "remove the options column for now .") the Opt since / Opt Vol columns are not drawn and take no width; their math and the nightly PBR record still run (muted)
-static int gexColW() { if (OVOL_ON && !LMT_COLS && !OPT_COLS) return 0; return OVOL_ON ? (LMT_COLS ? 4 : 2) * OVOL_COL : (g_gexProfile ? GEX_W : 58); }   // (2.85.0) four 90 px columns: Lmt since Rly | Opt since Rly | Limits | Opt Vol   // was 2 * OVOL_COL   // was { return g_gexProfile ? GEX_W : 58; }
+static int g_optW = 0;   // (2.92.0, Rassul 2026-12-09 12:58 CT "next to the key levels but to their left") this chart's lsOptionsProfile width (LRA_OPW_), set in columns() each draw; 0 = none
+static int gexColW() { if (OVOL_ON && !LMT_COLS && !OPT_COLS) return g_optW; return OVOL_ON ? (LMT_COLS ? 4 : 2) * OVOL_COL : (g_gexProfile ? GEX_W : 58); }   // (2.85.0) four 90 px columns: Lmt since Rly | Opt since Rly | Limits | Opt Vol   // was 2 * OVOL_COL   // was { return g_gexProfile ? GEX_W : 58; }
 static const bool LQZ_ON = true; static const int LQZ_W = 58;
 static const bool VOL_ON = true; static const int VOL_W = 58;   // (2.81.0) the Vol column (cyan badges) left of the Liq strip and its width, px   // (2.73.0) the Liq strip (ENT / EXIT zones) and its width, px, left of the Key Levels column
 static const bool DP_LIQ_COL = false;      // (2.71.0) the Liquidity column on the right: hidden (Rassul 2026-11-25)
@@ -182,7 +183,8 @@ static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.91.0";   // (2.91.0, Rassul 2026-12-08 12:33 CT "remove the options column for now .") OPT_COLS false: no options columns (the Limit Profile shows the Key Levels column only)
+static const char* DP_VERSION = "2.92.0";   // (2.92.0, Rassul 2026-12-09 13:00 CT "ok build") room for the separate Options Profile (lsOptionsProfile 1.0.0) left of the Key Levels column: its width read from LRA_OPW_, the slot published back as LRA_OPR_
+// was DP_VERSION = "2.91.0";   // (2.91.0, Rassul 2026-12-08 12:33 CT "remove the options column for now .") OPT_COLS false: no options columns (the Limit Profile shows the Key Levels column only)
 // was DP_VERSION = "2.90.0";   // (2.90.0, Rassul 2026-12-07 15:50 CT "go for the fixes") PS / CR pick: a strike up to 0.25 ATR past the Rly / Cob extreme counts (CL 82.00 was 2 cents under the Rly low)
 // was DP_VERSION = "2.89.0";   // (2.89.0, Rassul 2026-12-07 15:08 CT "for now , i want to remove the limits column and the lmt change column , keep the options columns for now") LMT_COLS false: only Opt since | Opt Vol (180 px)
 // was DP_VERSION = "2.88.0";   // (2.88.0, Rassul 2026-12-06 19:58 CT "not enough room for these reads .. remove for now"): the Limits / Options read boxes are not drawn (DP_READ_BOXES); their nightly record is still written
@@ -2098,7 +2100,10 @@ void DealerProfile::flushLines(const Settings& S)
     // LEFT edge: [kL, kR], the HOD/LOD table (lsHodLod 2.10.0) docked at its top - the column is as wide as the table when the table is wider
     bdk::Box hb; long long hms = -1; bool hbOn = false;
     if (bdk::peekHodLod(cs.sym, cs.spb, cs.chart, hb, hms) && bdk::valid(hb)) { const long long nm = dpNowMs(); hbOn = nm >= hms && nm - hms <= 10000; }
-    const int kL = DP_KEYS_RIGHT ? colAll.l + volW + lqzW + gexW : (int)pane.left + 1;   // (2.73.0) + the Liq strip   // (2.40.0) right of the price area, left of the Liquidity column
+    const int kL = DP_KEYS_RIGHT ? colAll.l + volW + lqzW + gexW : (int)pane.left + 1;
+    if (!cs.sym.empty()) {   // (2.92.0) the slot for lsOptionsProfile [colAll.l + volW + lqzW, kL) published back (empty = no room this draw)
+        if (g_optW > 0 && gexW > 0 && !OPT_COLS) { bb::Rect r; r.l = colAll.l + volW + lqzW; r.r = kL; r.t = (int)pane.top; r.b = (int)pane.bottom; bb::bbSet(bb::key("LRA_OPR_", cs.sym, cs.spb, cs.chart), bb::encBanner(dpNowMs(), r)); }
+        else bb::bbSet(bb::key("LRA_OPR_", cs.sym, cs.spb, cs.chart), std::string()); }   // (2.73.0) + the Liq strip   // (2.40.0) right of the price area, left of the Liquidity column
     // (2.34.0, Rassul 12:50 CT "the hod lod should be on the right of the level column not in it ... on the bottom left next to the levels column")
     // the table docks RIGHT of the column at the bottom (lsHodLod 2.11.0 / ColumnBoard 1.9.1): the column keeps its own width and full height
     int kW = DP_KEYS_W;
@@ -3525,6 +3530,9 @@ void DealerProfile::columns(const RCT& pane, short axisR, bool hasDealer)
     if (cs.firstMs < 0) cs.firstMs = now;
     const char* sy = getSymbol(); cs.sym = sy ? sy : ""; cs.spb = getSecondsPerBar();
     const char* cl = getChartLabel(); cs.chart = cl ? cl : "";
+    {   g_optW = 0; std::string ov;   // (2.92.0) lsOptionsProfile on this chart: "<ms>|<width>", fresh 10 s
+        if (!cs.sym.empty() && bb::bbGet(bb::key("LRA_OPW_", cs.sym, cs.spb, cs.chart), ov)) { const size_t b = ov.find('|'); long long ms = -1, w = 0;
+            if (b != std::string::npos && bb::num(ov.substr(0, b), ms) && bb::num(ov.substr(b + 1), w) && now >= ms && now - ms <= 10000 && w >= 120 && w <= 320) g_optW = (int)w; } }
     cs.peers.step(cs.sym, cs.spb, cs.chart, now, (1u << cb::DEALER) | (1u << cb::LEVELS));
     cb::In in; in.paneL = pane.left; in.paneT = pane.top; in.paneB = pane.bottom; in.axisR = axisR;
     in.levels = true; in.levelsW = lvlW(cfg);
@@ -3623,6 +3631,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.91.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.92.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }
