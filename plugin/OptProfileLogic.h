@@ -23,7 +23,7 @@
 
 namespace opf {
 
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.0.0";   // (13:15 CT, before the first install) the read = 3 lines: OpRes / OPoc / OpSup
 static const long long WIN_S = 1800;            // the 30m change window
 static const double STRONG = 2.0, GOOD_CALLS = 0.70, R38 = 0.382;
 
@@ -101,26 +101,26 @@ inline std::string cpText(const Row& r) { const double p = putShare(r); if (p < 
 inline std::string levelName(const char* tag, const Row& r, double off, int dec) { std::string s = std::string(tag) + " " + fmtPx(r.px, dec); if (std::fabs(off) > 1e-9) s += " (" + strikeTxt(r.k) + ")"; return s; }
 inline std::string hhmm(long long key) { const long long s = ((key % 86400) + 86400) % 86400; const int h = (int)(s / 3600), m = (int)(s % 3600 / 60); char b[16]; std::snprintf(b, sizeof b, "%d:%02d", (h + 11) % 12 + 1, m); return b; }
 
-// the read: 3 lines, each with a colour (0 white, 1 red, 2 green); dot = the separator ("\xB7" in the plugin)
+// the read (Rassul 2026-12-09 13:15 CT "make OPoc a third new line, remove Options Read text .. 1 for resistance, 1 for poc, 1 for support"):
+// "OpRes 3850 +44 (Holding +7, C95%)" / "OPoc 3825 +19 (Quiet +5, C57%)" / "OpSup 3800 -6 (Building +143, P65%)"
+// colour: 0 white, 1 red (good resistance), 2 green (good support), 3 cyan (OPoc)
 struct Line { std::string text; int col = 0; };
+inline std::string lineFor(const Out& o, int i, const char* tag, double px, double off, int dec)
+{
+    const Row& r = o.rows[(size_t)i]; const double d = r.px - px;
+    std::string s = levelName(tag, r, off, dec) + " " + (d >= 0 ? "+" : "-") + fmtPx(std::fabs(d), dec) + " (" + stateText(stateOf(o, i));
+    if (o.hasAdd) { s += " +" + ovl::intText(r.add); }
+    const std::string cp = cpText(r);
+    if (!cp.empty()) { s += ", " + cp; }
+    return s + ")";
+}
 inline std::vector<Line> read(const Out& o, double px, double off, int dec, const char* dot)
 {
-    std::vector<Line> L; if (!o.ok) { Line a; a.text = "OPTIONS READ - " + o.why; L.push_back(a); return L; }
-    const std::string D = std::string(" ") + dot + " ";
-    Line l1; l1.text = "OPTIONS READ - " + fmtPx(px, dec);
-    const double tot = o.below + o.above;
-    if (o.hasAdd && tot > 0) { const bool dn = o.below >= o.above; char b[48]; std::snprintf(b, sizeof b, "New $ %s %.0f%%", dn ? "down" : "up", 100.0 * (dn ? o.below : o.above) / tot); l1.text += D + b; }
-    if (o.poc >= 0) l1.text += D + "OPoc " + fmtPx(o.rows[(size_t)o.poc].px, dec) + " " + stateText(stateOf(o, o.poc));
-    L.push_back(l1);
-    if (o.up >= 0) { const Row& r = o.rows[(size_t)o.up]; Line l; l.text = levelName("OpRes", r, off, dec) + " +" + fmtPx(r.px - px, dec) + " (" + stateText(stateOf(o, o.up));
-        const std::string cp = cpText(r);
-        if (!cp.empty()) { l.text += ", " + cp; }
-        l.text += ")"; l.col = goodRes(o) ? 1 : 0; L.push_back(l); }
-    if (o.dn >= 0) { const Row& r = o.rows[(size_t)o.dn]; Line l; l.text = levelName("OpSup", r, off, dec) + " -" + fmtPx(px - r.px, dec) + " (" + stateText(stateOf(o, o.dn));
-        if (o.hasAdd) { l.text += " +" + ovl::intText(r.add); }
-        const std::string cp = cpText(r);
-        if (!cp.empty()) { l.text += ", " + cp; }
-        l.text += ")"; l.col = goodSup(o) ? 2 : 0; L.push_back(l); }
+    (void)dot; std::vector<Line> L;
+    if (!o.ok) { Line a; a.text = "Options: " + o.why; L.push_back(a); return L; }
+    if (o.up >= 0) { Line l; l.text = lineFor(o, o.up, "OpRes", px, off, dec); l.col = goodRes(o) ? 1 : 0; L.push_back(l); }
+    {   Line l; l.col = 3; if (o.poc >= 0) l.text = lineFor(o, o.poc, "OPoc", px, off, dec); else { l.text = "OPoc - no Rly / Cob"; l.col = 0; } L.push_back(l); }
+    if (o.dn >= 0) { Line l; l.text = lineFor(o, o.dn, "OpSup", px, off, dec); l.col = goodSup(o) ? 2 : 0; L.push_back(l); }
     return L;
 }
 

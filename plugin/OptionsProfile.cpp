@@ -12,7 +12,7 @@
  *    - three lines that stop at the price pane edge: OpRes (red) / OpSup (green) = the biggest Opt Vol strike above / below price, OPoc (cyan
  *      bar with a white outline) = the Opt Vol retracement POC of lsSweepCobZig's latest Rly / Cob; each with its 30m state
  *      (Building / Holding / Quiet)
- *    - the OPTIONS READ (3 lines) under the column headers; OpRes red when 70%+ calls and not Quiet, OpSup green when Building
+ *    - the read under the column headers, 3 lines: OpRes (red when 70%+ calls and not Quiet) / OPoc (cyan) / OpSup (green when Building)
  *  Data: lsFlexLevels\LRA-Dealer-<MKT>.csv (OVK / OVH / OVP rows, PRICE, SYMBOL), MenthorQ's contract; a chart on another contract (a roll)
  *  is shifted by the measured spread (the chart's close at the file's minute - the file's price). No gamma. No settings. Never touches orders.
  *  Status: lsFlexLevels\OptionsProfile.status-<MKT>-<spb>.txt (every 30 s).
@@ -230,16 +230,16 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         int y = top + th + 8;
         {   const std::vector<opf::Line> RL = opf::read(o, S->outPx, S->off, dec, "\xB7");
             std::vector<std::pair<std::string, unsigned> > lines;
-            for (const opf::Line& l : RL) { const unsigned c = l.col == 1 ? C_RED : l.col == 2 ? C_GREEN : C_HEAD;
+            for (const opf::Line& l : RL) { const unsigned c = l.col == 1 ? C_RED : l.col == 2 ? C_GREEN : l.col == 3 ? C_CYAN : C_HEAD;
                 std::string cur, word; std::string s = l.text + " ";
                 for (char ch : s) { if (ch != ' ') { word += ch; continue; }
                     const std::string t = cur.empty() ? word : cur + " " + word;
-                    if (!cur.empty() && textW(t.c_str(), zf, l.col != 0) > Rt - L - 10) { lines.push_back(std::make_pair(cur, c)); cur = word; } else cur = t;
+                    if (!cur.empty() && textW(t.c_str(), zf, true) > Rt - L - 10) { lines.push_back(std::make_pair(cur, c)); cur = word; } else cur = t;
                     word.clear(); }
                 if (!cur.empty()) lines.push_back(std::make_pair(cur, c)); }
             const int lh = zf + 3, bh = (int)lines.size() * lh + 6;
             box(L + 1, y, Rt - 1, y + bh, C_DARK, C_SEP, 1);
-            for (size_t i = 0; i < lines.size(); ++i) text((short)(L + 5), (short)(y + 3 + lh / 2 + (int)i * lh), lines[i].first.c_str(), lines[i].second, zf, lines[i].second != C_HEAD, 0);
+            for (size_t i = 0; i < lines.size(); ++i) text((short)(L + 5), (short)(y + 3 + lh / 2 + (int)i * lh), lines[i].first.c_str(), lines[i].second, zf, true, 0);
             y += bh + 6; }
         const int yTop = y;
         if (!o.ok) return RTX_OK;
