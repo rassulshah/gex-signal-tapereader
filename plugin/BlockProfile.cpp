@@ -55,7 +55,7 @@
 #define BPT_SEP "/"
 #endif
 
-#define BPT_VERSION "1.2.1"   // (1.2.1, 19:05 CT) 3-hour+: only the latest drawing is kept (bpt::oneOnly); (1.2.0) (1.2.0, 2026-12-08 17:08 CT) an overlapping new drawing replaces the old one (bpt::overlaps); on a 3-hour+ chart the boxes show the ratio only, P the price only, and P's line has no 1-hour cap (swc View.htf / Engine.htfMode); (1.1.4, 2026-12-08 12:45 CT) P from the first highlighted box from the origin (SweepCobLogic 1.71.0 wavePocPick); (1.0.2, 06:36 CT Rassul "i drew it here but its not being displayed": IRT sends the drawn line as type 0) = bpt::VERSION = the setVersion literal (1.0.1, 2026-12-08 06:10 CT review "double check its design, do code review and check for memory leaks, errors")
+#define BPT_VERSION "1.2.2"   // (1.2.2, 19:16 CT Rassul "can you select and modify an endpoint .. im trying to modify but i cant": IRT sends no drag event, so a press on a handle grabs it, it follows the mouse and lands on the release); (1.2.1) (1.2.1, 19:05 CT) 3-hour+: only the latest drawing is kept (bpt::oneOnly); (1.2.0) (1.2.0, 2026-12-08 17:08 CT) an overlapping new drawing replaces the old one (bpt::overlaps); on a 3-hour+ chart the boxes show the ratio only, P the price only, and P's line has no 1-hour cap (swc View.htf / Engine.htfMode); (1.1.4, 2026-12-08 12:45 CT) P from the first highlighted box from the origin (SweepCobLogic 1.71.0 wavePocPick); (1.0.2, 06:36 CT Rassul "i drew it here but its not being displayed": IRT sends the drawn line as type 0) = bpt::VERSION = the setVersion literal (1.0.1, 2026-12-08 06:10 CT review "double check its design, do code review and check for memory leaks, errors")
 #define BPT_NAME "BlockProfile"
 static const size_t VAP_KEEP = 3000;   // candles kept in the volume-at-price cache
 
@@ -363,14 +363,31 @@ int BlockProfile::mouse(RTX_EVENT* ev) {
             if (t.t1 != t.t2 && std::fabs(t.p2 - t.p1) >= S->tick * 2) { S->tools[(size_t)g.k] = t; S->cache.clear(); save(*S); profiles(*S); invalidateChart(false); }
             return RTX_OK;
         }
-        // 3. Shift+click on a handle deletes the tool (the click's own candle and price, not the cursor)
+        // 3. a press on a handle: Shift = delete the tool; else (1.2.2) GRAB it - IRT sends no drag of its own (one E_DRAG_DROP in the whole
+        //    log, 07:45), so the move is ours: the handle follows the mouse (E_MOUSE_MOVE) and lands where the button goes up (E_MOUSE_UP)
         if (ev->type == E_MOUSE_CLICK) {
             const BARPOINT& p = ev->v.drawtool.where.point;
-            if (!(bptShift() || ev->v.drawtool.shift)) return RTX_FAIL;
             int x = 0, y = 0; if (!okPt(p) || !pixOf(*S, p.iBarNumber, p.price, x, y)) return RTX_FAIL;
             const bpt::Grab g = bpt::hit(S->hand, x, y); if (g.k < 0 || g.k >= (int)S->tools.size()) return RTX_FAIL;
-            logEvent(*S, ev, x, y, "delete");
-            S->tools.erase(S->tools.begin() + g.k); S->cache.clear(); save(*S); invalidateChart(false); return RTX_OK;
+            if (bptShift() || ev->v.drawtool.shift) {
+                logEvent(*S, ev, x, y, "delete"); endDrag(*S, false, false);
+                S->tools.erase(S->tools.begin() + g.k); S->cache.clear(); save(*S); invalidateChart(false); return RTX_OK; }
+            logEvent(*S, ev, x, y, "grab");
+            S->drag = true; S->dk = g.k; S->dw = g.w; S->dBar0 = p.iBarNumber; S->dPx0 = p.price; S->dOrig = S->tools[(size_t)g.k];
+            S->dI1 = bpt::barAtOrBefore(S->T, S->dOrig.t1); S->dI2 = bpt::barAtOrBefore(S->T, S->dOrig.t2);
+            return RTX_OK;   // ours: IRT does not pan the chart for it
+        }
+        // 4. (1.2.2) while a handle is held: follow the mouse; let go: the tool lands there (saved, profile rebuilt)
+        if ((ev->type == E_MOUSE_MOVE || ev->type == E_MOUSE_UP) && S->drag) {
+            const long bar = ev->v.mouse.bar; const double px = (double)ev->v.mouse.price;
+            if (S->dk < 0 || S->dk >= (int)S->tools.size()) { S->drag = false; return RTX_FAIL; }
+            if (bar >= 0 && bar < n && std::isfinite(px) && px > 0) {
+                bpt::Tool t = bpt::dragged(S->dOrig, S->dw, S->T, S->dI1, S->dI2, S->dBar0, S->dPx0, (int)bar, px, S->tick); anchor(t);
+                if (t.t1 != t.t2 && std::fabs(t.p2 - t.p1) >= S->tick * 2) S->tools[(size_t)S->dk] = t; }
+            if (ev->type == E_MOUSE_UP) { logEvent(*S, ev, ev->v.mouse.h, ev->v.mouse.v, "drop");
+                if (S->spb >= 10800) { const bpt::Tool keep = S->tools[(size_t)S->dk]; S->tools.assign(1, keep); }   // 3-hour+: the one tool
+                S->cache.clear(); endDrag(*S, true, false); profiles(*S); }
+            invalidateChart(false); return RTX_OK;
         }
     } catch (...) {}
     return RTX_FAIL;
@@ -432,6 +449,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE | DRAWING_TOOL);
     p->setDescription("LRA Block Profile - a drawing tool: drag from point 1 to point 2; 12 boxes of the volume traded between the two prices, green / red at 1.5x+ the average box, cyan at a 1.9x+ jump, P with its line. Drag a handle to move a point, Shift+click a handle to delete. Add once to the price pane.");
-    p->setVersion("1.2.1");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
+    p->setVersion("1.2.2");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
     return p;
 }

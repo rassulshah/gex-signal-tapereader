@@ -7,7 +7,7 @@ static int pass = 0, fail = 0;
 static void C(bool ok, const char* what) { if (ok) ++pass; else { ++fail; std::printf("FAIL %s\n", what); } }
 static bpt::Tool mk(long long a, double pa, long long b, double pb) { bpt::Tool t; t.t1 = a; t.p1 = pa; t.t2 = b; t.p2 = pb; return t; }
 int main() {
-    C(std::string(bpt::VERSION) == "1.2.1", "version");
+    C(std::string(bpt::VERSION) == "1.2.2", "version");
     const long long H = 10800;
     { std::vector<bpt::Tool> T; bpt::addTool(T, mk(10 * H, 7320, 13 * H, 7205), H);
       bpt::addTool(T, mk(10 * H, 7319, 12 * H, 7222), H);              // redrawn over the same wave, one candle shorter
