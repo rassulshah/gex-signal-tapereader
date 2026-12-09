@@ -53,7 +53,7 @@
 #pragma comment(lib, "kernel32.lib")
 #endif
 
-#define OPF_VERSION "1.1.0"   // (1.1.0, 2026-12-09) opR / opS names; the verdict (Building / Holding / Quiet) under the line
+#define OPF_VERSION "1.2.0"   // (1.2.0) the 30m change starts over after an expiry reset ("since 3:00"); (1.1.0)   // (1.1.0, 2026-12-09) opR / opS names; the verdict (Building / Holding / Quiet) under the line
 #define OPF_NAME "OptionsProfile"
 static const int COL_W = 120;            // each column; the Limit Profile reserves 2 x COL_W
 static const unsigned C_RED = 0x00EF4444, C_GREEN = 0x0022C55E, C_CYAN = 0x0022D3EE, C_GREY = 0x00CBD5E1, C_WHITE = 0x00F8FAFC,
@@ -176,7 +176,7 @@ void OptionsProfile::status(OPState& S, long long nowMs)
       << "OFFSET," << S.off << (S.offOk ? "" : " (refused: over 3%)") << "\n"
       << "CTX," << S.ctxText << "\n"
       << "PLACE," << S.place << "\n"
-      << "OUT," << (o.ok ? "ok" : o.why) << ",30m " << (o.hasAdd ? opf::hhmm(o.t0) + "-" + opf::hhmm(o.t1) : std::string("none"))
+      << "OUT," << (o.ok ? "ok" : o.why) << ",30m " << (o.hasAdd ? opf::hhmm(o.t0) + "-" + opf::hhmm(o.t1) : std::string("none")) << (o.reset > 0 ? ",expiry reset " + opf::hhmm(o.reset) : std::string())
       << ",OpRes " << (o.up >= 0 ? o.rows[(size_t)o.up].px : 0) << ",OpSup " << (o.dn >= 0 ? o.rows[(size_t)o.dn].px : 0) << ",OPoc " << (o.poc >= 0 ? o.rows[(size_t)o.poc].px : 0) << "\n"
       << "MQ_AGE_MIN," << S.ageMin << "\n" << "LABELS,merged " << S.labelsMerged << ",moved " << S.labelsMoved << ",amounts cut " << S.amountsCut << "\n"
       << "DRAWN,bars " << S.drawn << ",draws " << S.draws << ",slots made " << hostSlotMade() << "\n";
@@ -247,7 +247,8 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             box(L, top, Rt, bot, bg, bg, 0);
             vline(L, top, bot, C_SEP); vline(mid, top + th + 4, bot, C_SEP);
             text((short)(L + cw / 2), (short)(top + 4 + th / 2), "< Opt Vol", C_HEAD, zf, true, 2);
-            std::string h2 = "30m >"; if (o.ok && o.hasAdd && !stale) h2 = "30m " + opf::hhmm(o.t0) + "-" + opf::hhmm(o.t1) + " >";
+            std::string h2 = "30m >"; if (o.ok && o.hasAdd && !stale) h2 = (o.sinceReset ? "since " + opf::hhmm(o.t0) : "30m " + opf::hhmm(o.t0) + "-" + opf::hhmm(o.t1)) + " >";
+                else if (o.ok && o.reset > 0 && !stale) h2 = "expiry " + opf::hhmm(o.reset) + " >";   // (1.2.0) the reset snapshot: no change yet
             text((short)(mid + cw / 2), (short)(top + 4 + th / 2), h2.c_str(), C_HEAD, zf, true, 2);
             // the read: the freshness dot, then OpRes / OPoc / OpSup (wrapped to the slot's width)
             int y = top + th + 8;
@@ -348,6 +349,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - Opt Vol (today) and 30m change columns from MenthorQ, OpRes / OpSup / OPoc lines and the options read; sits left of the Limit Profile's Key Levels column.");
-    p->setVersion("1.1.0");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("1.2.0");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }

@@ -23,11 +23,13 @@
 
 namespace opf {
 
-static const char* const VERSION = "1.1.0";   // (1.1.0, 2026-12-09 14:43-14:57 CT, Rassul "to save space, make opRes like OR and opsup like OS", "update OR to opR and OS to opS"): opR / opS
+static const char* const VERSION = "1.2.0";   // (1.2.0, 2026-12-09 15:10-15:13 CT, Rassul "why is the 30 min change not being displayed" -> "ok"): an EXPIRY RESET (a snapshot whose total is under 90% of the one before - the 3:00 PM ES 0DTE expiry took 7300 from 12,384 to 8,205) starts the 30m change over: it counts from the reset ("since 3:00"), none on the reset snapshot itself
+// was VERSION = "1.1.0";   // (1.1.0, 2026-12-09 14:43-14:57 CT, Rassul "to save space, make opRes like OR and opsup like OS", "update OR to opR and OS to opS"): opR / opS
 // was VERSION = "1.0.1";   // (1.0.1, 13:50 CT independent review) 30m window <= 45 min, OPoc zone inside the band, the read always 3 lines, whole-point distances, strike names
 // was "1.0.0" (13:15 CT) the read = 3 lines: OpRes / OPoc / OpSup
 static const long long WIN_S = 1800;            // the 30m change window
 static const long long WIN_MAX_S = 2700;        // (review) the row it is compared with must be at most 45 min older, else no 30m change
+static const double RESET_DROP = 0.90;   // (1.2.0) a snapshot under 90% of the one before = an expiry left the book
 static const double STRONG = 2.0, GOOD_CALLS = 0.70, R38 = 0.382;
 
 struct Row { double k = 0, px = 0, tot = 0, puts = -1, add = 0, rTot = 0, rAdd = 0; bool inBand = false; };
@@ -39,6 +41,7 @@ struct Out {
     long long t1 = 0, t0 = 0;                    // the 30m window (CT keys): newest row and the row it is compared with
     double medTot = 0, medAdd = 0, below = 0, above = 0;
     bool hasCtx = false;   // a Rly / Cob was given (the read says why there is no OPoc)
+    long long reset = 0; bool sinceReset = false;   // (1.2.0) the expiry reset inside the window (its row time); the 30m change counts from it
 };
 
 inline double med(std::vector<double> x) { return ovl::medianPos(std::move(x)); }
@@ -61,6 +64,10 @@ inline Out build(const ovl::Hist& H, double off, double px, double em, const Ctx
     const size_t n = H.k.size(), g = H.v.size() - 1;
     int a = -1; const long long want = H.t[g] - WIN_S;
     for (int j = (int)g - 1; j >= 0; --j) if (H.t[(size_t)j] <= want) { a = j; break; }
+    // (1.2.0) an expiry reset after the compared row (same day): count from the reset; on the reset snapshot itself there is no change yet
+    { auto tot = [&](size_t j) { double s = 0; for (double x : H.v[j]) s += x > 0 ? x : 0; return s; };
+      for (size_t j = g; j >= 1 && (a < 0 || (int)j > a); --j) { if (H.t[j] / 86400 != H.t[g] / 86400) break;
+          const double t0 = tot(j - 1); if (t0 > 0 && tot(j) < RESET_DROP * t0) { o.reset = H.t[j]; if (j == g) a = -1; else { a = (int)j; o.sinceReset = true; } break; } } }
     o.t1 = H.t[g]; o.t0 = a >= 0 ? H.t[(size_t)a] : 0; o.hasAdd = a >= 0 && H.t[g] / 86400 == H.t[(size_t)a] / 86400 && H.t[g] - H.t[(size_t)a] <= WIN_MAX_S;
     const bool pOk = H.p.size() == H.v.size() && H.p[g].size() == n;
     std::vector<double> bt, ba;

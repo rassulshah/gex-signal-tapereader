@@ -1,4 +1,4 @@
-// t_opf.cpp - OptProfileLogic.h 1.0.0 tests (real GC dealer file 2026-12-09 + synthetic cases)
+// t_opf.cpp - OptProfileLogic.h 1.2.0 tests (real GC dealer file 2026-12-09 + synthetic cases)
 #include "../OptProfileLogic.h"
 #include <cassert>
 #include <fstream>
@@ -51,5 +51,14 @@ int main() {
     CHECK(opf::pxName(o2.rows[0], 69.25, 2) == "169.25 (100)");
     // 9. (1.0.1) no strike above -> "opR - none within 1 EM", still 3 lines
     opf::Out o9 = opf::build(H, 0, 130, 20, opf::Ctx()); std::vector<opf::Line> R9 = opf::read(o9, 130, 0, 2, "|"); CHECK(R9.size() == 3 && R9[0].text == "opR - none within 1 EM" && R9[1].text == "OPoc - no Rly / Cob");
+    // 10. (1.2.0) expiry reset: the real ES file ends on the 3:00 PM snapshot after the 0DTE expiry -> no change yet, reset 3:00
+    { ovl::Hist E = load("tests_opf/es1209.csv"); CHECK(E.ok()); opf::Out oe = opf::build(E, 0, 7267.25, 94.23, opf::Ctx());
+      CHECK(oe.ok && !oe.hasAdd && oe.reset == E.t.back() && !oe.sinceReset && opf::hhmm(oe.reset) == "3:00"); }
+    // 11. (1.2.0) a snapshot after the reset counts from the reset ("since"), never negative; before the reset nothing changes
+    { ovl::Hist R; ovl::parseLine(R, "OVK|100,105"); ovl::parseLine(R, "OVH|36000|2026-12-09|100,200"); ovl::parseLine(R, "OVH|37200|2026-12-09|140,260");
+      ovl::parseLine(R, "OVH|37800|2026-12-09|50,90"); ovl::parseLine(R, "OVH|38100|2026-12-09|70,95");
+      opf::Out orr = opf::build(R, 0, 102, 10, opf::Ctx()); CHECK(orr.hasAdd && orr.sinceReset && orr.t0 == R.t[2] && orr.rows[0].add == 20 && orr.rows[1].add == 5);
+      ovl::Hist N; ovl::parseLine(N, "OVK|100,105"); ovl::parseLine(N, "OVH|36000|2026-12-09|100,200"); ovl::parseLine(N, "OVH|37800|2026-12-09|95,190");   // a 5% dip is no reset
+      opf::Out on = opf::build(N, 0, 102, 10, opf::Ctx()); CHECK(on.hasAdd && !on.sinceReset && on.reset == 0); }
     std::cout << (fails ? "FAILED " : "ALL PASS ") << fails << "\n"; return fails ? 1 : 0;
 }
