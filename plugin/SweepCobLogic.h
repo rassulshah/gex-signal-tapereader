@@ -39,7 +39,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.83.1";   // 1.83.1 (Rassul 2026-12-08 18:31 CT "update the Toi badges to Tor also for htf"): the Toi badge reads "Tor" on every chart (the record keeps the type name Toi).
+static const char* const VERSION = "1.83.2";   // 1.83.2 (Rassul 2026-12-08 19:05 CT, 3-hour ES screenshot: the block boxes showed no ratio - 12 boxes of a 110-point wave are ~10 px, under the text limit): on a 3-hour+ chart a box shows its ratio from 8 px tall.
+// was VERSION = "1.83.1";   // 1.83.1 (Rassul 2026-12-08 18:31 CT "update the Toi badges to Tor also for htf"): the Toi badge reads "Tor" on every chart (the record keeps the type name Toi).
 // was VERSION = "1.83.0";   // 1.83.0 (Rassul 2026-12-08 15:00-15:03 CT "also create a Price Wave and Wave Volume for the HTF chart", "it will not need a read", "put the name of the indicators to the left top", "no blackspace", "build"): htfPaneLayout - the Price Wave HTF and Wave Volume HTF panes (lsPriceWaveHTFPane / lsWaveVolumeHTF)
 // was static const char* const VERSION = "1.82.0";   // 1.82.0 (Rassul 2026-12-08 14:52-14:56 CT "what we discussed should not be drawing relative strength etc.. maybe you should create a htf separate version", "go"): the 3-hour rules only in lsPriceWaveHTF (Engine::htfMode); its P label without the lots
 // was static const char* const VERSION = "1.81.0";   // 1.81.0 (2026-12-08 14:39 CT, Rassul "draw a small white line indicating the level that the rly or tst swept", "build"): 3-hour - a short white line at the level each Rly broke / each test swept; the right-side labels use LHI / LLO / AHI / ALO
@@ -1324,7 +1325,7 @@ inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double t
     if (!B.empty()) {
         int tw = 0; for (const WaveBox& b : B) tw = std::max(tw, v.textW ? v.textW(wbText(b, v.htf)) : (int)wbText(b, v.htf).size() * 7);
         const int w = std::max(v.htf ? 30 : 34, tw + 8); bxR = sx + w;
-        const int rowPx = (int)std::lround(std::fabs(v.Y(B[0].lo) - v.Y(B[0].hi))); const bool txt = rowPx >= v.textH - 3;
+        const int rowPx = (int)std::lround(std::fabs(v.Y(B[0].lo) - v.Y(B[0].hi))); const bool txt = rowPx >= (v.htf ? 8 : v.textH - 3);   /* (1.83.2) 3-hour: the ratio from 8 px */
         const unsigned up = P.dir > 0 ? C_UP_MID : C_DN_MID, upE = P.dir > 0 ? C_UP : C_DN;
         for (const WaveBox& b : B) { const int yt = (int)std::lround(v.Y(b.hi)), yb = (int)std::lround(v.Y(b.lo));
             if (b.kind != 0) { Prim f; f.k = 0; f.x0 = sx; f.x1 = bxR; f.y0 = std::min(yt, yb); f.y1 = std::max(yt, yb); f.col = b.kind == 1 ? up : C_WB_JUMP; out.push_back(f); } }

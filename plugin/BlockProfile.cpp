@@ -55,7 +55,7 @@
 #define BPT_SEP "/"
 #endif
 
-#define BPT_VERSION "1.2.0"   // (1.2.0, 2026-12-08 17:08 CT) an overlapping new drawing replaces the old one (bpt::overlaps); on a 3-hour+ chart the boxes show the ratio only, P the price only, and P's line has no 1-hour cap (swc View.htf / Engine.htfMode); (1.1.4, 2026-12-08 12:45 CT) P from the first highlighted box from the origin (SweepCobLogic 1.71.0 wavePocPick); (1.0.2, 06:36 CT Rassul "i drew it here but its not being displayed": IRT sends the drawn line as type 0) = bpt::VERSION = the setVersion literal (1.0.1, 2026-12-08 06:10 CT review "double check its design, do code review and check for memory leaks, errors")
+#define BPT_VERSION "1.2.1"   // (1.2.1, 19:05 CT) 3-hour+: only the latest drawing is kept (bpt::oneOnly); (1.2.0) (1.2.0, 2026-12-08 17:08 CT) an overlapping new drawing replaces the old one (bpt::overlaps); on a 3-hour+ chart the boxes show the ratio only, P the price only, and P's line has no 1-hour cap (swc View.htf / Engine.htfMode); (1.1.4, 2026-12-08 12:45 CT) P from the first highlighted box from the origin (SweepCobLogic 1.71.0 wavePocPick); (1.0.2, 06:36 CT Rassul "i drew it here but its not being displayed": IRT sends the drawn line as type 0) = bpt::VERSION = the setVersion literal (1.0.1, 2026-12-08 06:10 CT review "double check its design, do code review and check for memory leaks, errors")
 #define BPT_NAME "BlockProfile"
 static const size_t VAP_KEEP = 3000;   // candles kept in the volume-at-price cache
 
@@ -193,6 +193,7 @@ void BlockProfile::load(BPState& S, bool force) {
     std::string txt; if (st < 0 || !bptRead(S.path, txt)) { if (force) S.tools.clear(); return; }
     const std::vector<bpt::Tool> raw = bpt::parse(txt);
     S.tools = bpt::dedupe(raw, (long long)std::max(60, S.spb)); S.cache.clear();   // (1.0.3) repeats on the same candles merged (the latest kept)
+    if (S.spb >= 10800) bpt::oneOnly(S.tools);   // (1.2.1) 3-hour+: the latest drawing only
     if (S.tools.size() != raw.size()) save(S);
 }
 void BlockProfile::save(BPState& S) {
@@ -345,6 +346,7 @@ int BlockProfile::mouse(RTX_EVENT* ev) {
                 bpt::Tool t; t.t1 = S->T[(size_t)a.iBarNumber]; t.t2 = S->T[(size_t)b.iBarNumber]; t.p1 = snap(a.price); t.p2 = snap(b.price); anchor(t);
                 if (std::fabs(t.p2 - t.p1) >= S->tick * 2) {
                     bpt::addTool(S->tools, t, (long long)std::max(60, S->spb));   // (1.0.3)
+                    if (S->spb >= 10800) bpt::oneOnly(S->tools);   // (1.2.1) 3-hour+: a new drawing replaces the old one
                     S->cache.clear(); save(*S); profiles(*S); invalidateChart(false); }
             }
             return RTX_OK;
@@ -430,6 +432,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE | DRAWING_TOOL);
     p->setDescription("LRA Block Profile - a drawing tool: drag from point 1 to point 2; 12 boxes of the volume traded between the two prices, green / red at 1.5x+ the average box, cyan at a 1.9x+ jump, P with its line. Drag a handle to move a point, Shift+click a handle to delete. Add once to the price pane.");
-    p->setVersion("1.2.0");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
+    p->setVersion("1.2.1");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
     return p;
 }
