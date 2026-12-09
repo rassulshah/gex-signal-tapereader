@@ -35,6 +35,14 @@ int main(int argc, char** argv) {
       for (auto& c : lowSeq({{110,100},{108,101},{112,102}})) d.add(c);
       CHECK(d.pivots.size() == 1 && d.pivots[0].ok == 1 && d.pivots[0].pivEnd == 1000 && d.waitingPivots() == 0, "decider decides the watched pivot");
       d.pivots.clear(); d.restart(); CHECK(d.waitingPivots() == 0, "nothing left"); d.watchPivot(1, 5000); d.restart(); CHECK(d.waitingPivots() == 1, "restart keeps waiting ones"); }
+    // (1.5.0) tuned PIVOT_BARS: the file's value for this market only, 1 .. 6, else -1; the decider uses it
+    CHECK(tunedPivotBars("VERSION|1\nMARKET|ES\nPIVOT_BARS|4\nSTATUS|x\n", "ES") == 4, "tuned 4");
+    CHECK(tunedPivotBars("VERSION|1\r\nMARKET|ES\r\nPIVOT_BARS|4\r\n", "ES") == 4, "CRLF");
+    CHECK(tunedPivotBars("VERSION|1\nMARKET|NQ\nPIVOT_BARS|4\n", "ES") == -1, "other market");
+    CHECK(tunedPivotBars("VERSION|1\nMARKET|ES\nPIVOT_BARS|9\n", "ES") == -1 && tunedPivotBars("MARKET|ES\nPIVOT_BARS|4\n", "ES") == -1 && tunedPivotBars("", "ES") == -1, "garbage refused");
+    { auto C = lowSeq({{110,100},{105,99},{104,98},{103,97},{102,96},{120,110}}); CHECK(pivotOf(C, -1, 1000, pe, 4) == 1, "pb 4 keeps a low 4 candles on");
+      Decider d; d.setMarket("ES"); d.spb = 180; d.overnight = false; d.pivotBars = 4; d.watchPivot(-1, 1000); for (auto& c : C) d.add(c);
+      CHECK(d.pivots.size() == 1 && d.pivots[0].ok == 1, "decider uses its pivotBars"); }
     // real journals
     for (int a = 1; a + 1 < argc; a += 2) {
         std::ifstream jf(argv[a]); Journal J; std::string l; while (std::getline(jf, l)) J.add(l);

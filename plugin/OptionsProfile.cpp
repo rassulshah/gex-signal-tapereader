@@ -331,11 +331,13 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         for (Lab& l : labs) {
             const int lw = std::max(textW(l.text.c_str(), zf + 1, true), l.sub.empty() ? 0 : textW(l.sub.c_str(), zf, false));
             hline(L - 4 - lw, L - 2, l.y, l.col, 2);
-            int ty = l.y - th - 2; if (ty < lastB + 1) { ty = lastB + 1; ++S->labelsMoved; }
+            int ty = l.y - th / 2 - 4; if (ty - th / 2 < lastB + 1) { ty = lastB + 1 + th / 2; ++S->labelsMoved; }
+            // (1.3.0, Rassul 15:33 "the text is overlapping the line": the verdict's middle was 3 px under the line, so the line crossed its
+            // top half) the name's bottom 3+ px above the line, the verdict's top 3+ px under it
             text((short)(L - 4), (short)ty, l.text.c_str(), l.col, zf + 1, true, 1);
-            const int sy = std::max(l.y + 3, ty + th + 1);
+            const int sy = std::max(l.y + th / 2 + 3, ty + th + 1);
             if (!l.sub.empty()) text((short)(L - 4), (short)sy, l.sub.c_str(), l.col, zf, false, 1);
-            lastB = sy + th;
+            lastB = sy + th / 2;
         }
     } catch (...) {}
     return RTX_OK;

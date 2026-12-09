@@ -57,7 +57,7 @@
 #include <vector>
 #include <sys/stat.h>
 
-#define STOPSPIKE_VERSION "1.4.0"   // (1.4.0, 2026-12-09: shown only with a pivot on the stop-run candle or within 3 after it, one per pivot - StopSpikeLogic.h) (1.3.4: + PWH / PWL) (1.3.3: level order ON > London > Asia > day > week > hours) (1.3.2, 2026-12-08: no calls on a session history with a hole or a late start; re-feed when the chart history fills in) was 1.3.1 - = sspk::VERSION = both setVersion literals (1.3.1, 2026-12-07 review: the board post throttle restored)
+#define STOPSPIKE_VERSION "1.5.0"   // (1.5.0, 2026-12-09: PIVOT_BARS per market from LRA-StopSpike-<MKT>.csv, the nightly lra.stopspike_score)   // (1.4.0, 2026-12-09: shown only with a pivot on the stop-run candle or within 3 after it, one per pivot - StopSpikeLogic.h) (1.3.4: + PWH / PWL) (1.3.3: level order ON > London > Asia > day > week > hours) (1.3.2, 2026-12-08: no calls on a session history with a hole or a late start; re-feed when the chart history fills in) was 1.3.1 - = sspk::VERSION = both setVersion literals (1.3.1, 2026-12-07 review: the board post throttle restored)
 
 namespace ssh {
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
@@ -196,6 +196,7 @@ public:
         long long histResets = 0;                            // (1.3.2) re-feeds after the chart history filled in at the front
         std::string pubVal; long long pubMs = LLONG_MIN; size_t pubCalls = (size_t)-1;   // (1.1.0) the board line last posted
         long feedCount = -1; bool newFlows = false, waiting = false; long long pollMs = LLONG_MIN;   // feedBars runs only on a change; the journal is read at most twice a second
+        int pivotBars = 3;   /* (1.5.0) the tuned PIVOT_BARS in force (LRA-StopSpike-<MKT>.csv) */
         long long events = 0, fills = 0, skipped = 0, sessions = 0, writeFails = 0, calls = 0, tornFixed = 0, drawn = 0, waits = 0;
         ~Ext() { if (writer) ssh::unclaim(path, this, lock); dropBoard(this); }
     };
@@ -254,6 +255,10 @@ public:
         e.jf = ssh::JFile(); e.jf.path = e.path; e.jf.poll();
         for (std::map<std::pair<int, long long>, sspk::Call>::const_iterator it = e.jf.J.calls.begin(); it != e.jf.J.calls.end(); ++it) { e.dec.markDone(it->first.first, it->first.second);
             if (it->second.tb >= 0 && !e.jf.J.piv.count(it->first)) e.dec.watchPivot(it->first.first, it->first.second); }   // (1.4.0) journalled before 1.4.0 / its pivot not decided yet
+        {   // (1.5.0) the nightly's tuned PIVOT_BARS for this market (read once per session; a small file, capped)
+            std::ifstream pf((flex + "\\LRA-StopSpike-" + e.mkt + ".csv").c_str(), std::ios::binary); e.pivotBars = sspk::PIVOT_BARS;
+            if (pf.is_open()) { std::string t(4096, '\0'); pf.read(&t[0], (std::streamsize)t.size()); t.resize((size_t)pf.gcount()); const int pb = sspk::tunedPivotBars(t, e.mkt); if (pb > 0) e.pivotBars = pb; }
+            e.dec.pivotBars = e.pivotBars; }
         if (!e.writer || e.path.empty()) return;
         long long mt = 0, sz = 0;
         if (!ssh::stat2(e.path, mt, sz)) { std::ofstream f(e.path.c_str(), std::ios::binary | std::ios::app); char b[64]; std::snprintf(b, sizeof b, "H|%.10g|%s\n", e.tick, STOPSPIKE_VERSION); f << b; return; }
@@ -336,6 +341,7 @@ public:
         o << "\nSTOPSPIKE,version " << STOPSPIKE_VERSION << ",market " << e->mkt << (e->writer ? ",writer" : ",read-only (another chart writes this journal)") << ",session " << e->session
           << ",events " << e->events << ",fills " << e->fills << ",skipped " << e->skipped << ",levels " << e->nLevels << " (" << e->lvlNote << ")" << (e->note.empty() ? std::string() : ",note " + e->note)
           << ",journal " << e->path << ",lines " << e->jf.J.lines << ",bad " << e->jf.J.bad << ",flows " << e->jf.J.flows.size() << ",calls " << e->jf.J.calls.size()
+          << ",pivot bars " << e->pivotBars << ",pivots waiting " << e->dec.waitingPivots()
           << ",candles " << e->dec.C.size() << ",history " << (e->dec.covered() ? "full session" : "PARTIAL - no calls") << ",partial skips " << e->dec.partialSkips << ",history resets " << e->histResets << ",open candles " << e->flow.openCandles() << ",waits " << e->waits << ",write fails " << e->writeFails << ",torn lines fixed " << e->tornFixed << ",draws " << e->drawn;
     }
     static bool pollDue(Ext& e) { const long long now = off::steadyMs(); if (e.jf.mt < 0) { e.pollMs = now; return true; } if (e.pollMs != LLONG_MIN && now - e.pollMs < 500 && now >= e.pollMs) return false; e.pollMs = now; return true; }
@@ -472,7 +478,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);                     // its own pane, draws itself; the mouse picks the candle the box reads
     p->setExtendedFlags(CALL_CONTINUOUSLY);                              // the order feed keeps coming while no trade prints
     p->setDescription("LRA Stop Spike - confirmed stop runs at key levels (market-by-order feed). One bar under each confirmed stop-run candle: red = buy stops run at a high, green = sell stops run at a low; height = its strongest spike, letters = the data points that spiked (P speed, B burst, S stops, T tiny stops). The box: the read of the stop run under the mouse (or the latest one) - kind, stop count and size vs normal, the four data points - or the four data points of the candle under the mouse. Shown only once confirmed; never repainted. lsStopSpikeMarks puts SR / SRc and c on the price chart.");
-    p->setVersion("1.4.0");
+    p->setVersion("1.5.0");
     return p;
 }
 
@@ -558,7 +564,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Stop Spike marks (price chart) - SR over the high (under the low) of each CONFIRMED stop-run candle lsStopSpike decided from the order feed, SRc when the candle confirmed itself, c on the confirming candle. Red = buy stops run at a high, green = sell stops run at a low. Never repainted.");
-    p->setVersion("1.4.0");
+    p->setVersion("1.5.0");
     return p;
 }
 #endif
