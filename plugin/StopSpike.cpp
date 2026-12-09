@@ -57,7 +57,7 @@
 #include <vector>
 #include <sys/stat.h>
 
-#define STOPSPIKE_VERSION "1.3.4"   // (1.3.4: + PWH / PWL) (1.3.3: level order ON > London > Asia > day > week > hours) (1.3.2, 2026-12-08: no calls on a session history with a hole or a late start; re-feed when the chart history fills in) was 1.3.1 - = sspk::VERSION = both setVersion literals (1.3.1, 2026-12-07 review: the board post throttle restored)
+#define STOPSPIKE_VERSION "1.4.0"   // (1.4.0, 2026-12-09: shown only with a pivot on the stop-run candle or within 3 after it, one per pivot - StopSpikeLogic.h) (1.3.4: + PWH / PWL) (1.3.3: level order ON > London > Asia > day > week > hours) (1.3.2, 2026-12-08: no calls on a session history with a hole or a late start; re-feed when the chart history fills in) was 1.3.1 - = sspk::VERSION = both setVersion literals (1.3.1, 2026-12-07 review: the board post throttle restored)
 
 namespace ssh {
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
@@ -252,7 +252,8 @@ public:
         e.path = ssh::journalPath(flex, e.mkt, e.spb, sess);
         e.writer = ssh::claim(e.path, &e, e.lock);
         e.jf = ssh::JFile(); e.jf.path = e.path; e.jf.poll();
-        for (std::map<std::pair<int, long long>, sspk::Call>::const_iterator it = e.jf.J.calls.begin(); it != e.jf.J.calls.end(); ++it) e.dec.markDone(it->first.first, it->first.second);
+        for (std::map<std::pair<int, long long>, sspk::Call>::const_iterator it = e.jf.J.calls.begin(); it != e.jf.J.calls.end(); ++it) { e.dec.markDone(it->first.first, it->first.second);
+            if (it->second.tb >= 0 && !e.jf.J.piv.count(it->first)) e.dec.watchPivot(it->first.first, it->first.second); }   // (1.4.0) journalled before 1.4.0 / its pivot not decided yet
         if (!e.writer || e.path.empty()) return;
         long long mt = 0, sz = 0;
         if (!ssh::stat2(e.path, mt, sz)) { std::ofstream f(e.path.c_str(), std::ios::binary | std::ios::app); char b[64]; std::snprintf(b, sizeof b, "H|%.10g|%s\n", e.tick, STOPSPIKE_VERSION); f << b; return; }
@@ -311,6 +312,8 @@ public:
             e.dec.add(c); e.fedEnd = end;
             for (size_t k = 0; k < e.dec.calls.size(); ++k) { e.out.push_back(sspk::callLine(e.dec.calls[k])); ++e.calls; }
             e.dec.calls.clear();
+            for (size_t k = 0; k < e.dec.pivots.size(); ++k) e.out.push_back(sspk::pivotLine(e.dec.pivots[k]));   // (1.4.0)
+            e.dec.pivots.clear();
         }
         if (e.htf.size() > 2000) e.htf.erase(e.htf.begin(), e.htf.lower_bound(e.fedEnd - 3600));   // only what the decider can still ask for
     }
@@ -349,11 +352,11 @@ public:
         const long long last = !e.dec.C.empty() ? e.dec.C.back().end : !e.jf.J.flows.empty() ? e.jf.J.flows.rbegin()->first : LLONG_MIN;
         if (last == LLONG_MIN && e.jf.J.calls.empty()) return;   // nothing read yet: this chart does not claim the market
         { BoardOwner& o = owners()[e.mkt]; if (o.who && o.who != &e && now >= o.ms && now - o.ms < 120000) return; if (o.who != &e) { o.who = &e; e.pubMs = LLONG_MIN; } o.ms = now; }
-        if (e.jf.J.calls.size() == e.pubCalls && e.pubMs != LLONG_MIN && now >= e.pubMs && now - e.pubMs < 60000) return;
+        if (e.jf.J.calls.size() + 100000 * e.jf.J.piv.size() == e.pubCalls && e.pubMs != LLONG_MIN && now >= e.pubMs && now - e.pubMs < 60000) return;
         // (1.3.0) + the candles: VolTH. (1.3.1, review 2026-12-07) the comment had swallowed the two statements after it, so the 60 s
         // throttle never held: the board line was rebuilt and posted on EVERY calc (HG calc spikes to 3.5 s)
         e.pubVal = sspk::boardLine(now, last == LLONG_MIN ? 0 : last, e.jf.J, &e.dec.C);
-        e.pubMs = now; e.pubCalls = e.jf.J.calls.size();
+        e.pubMs = now; e.pubCalls = e.jf.J.calls.size() + 100000 * e.jf.J.piv.size();   // (1.4.0) + the pivots (a stop run shows when its pivot comes)
         bb::bbSet(std::string("LRA_SSP_") + e.mkt, e.pubVal);
     }
     void ssCalc() { pump(); S_* S = testState(); if (!S) return; Ext* e = ext(*S); bool ch = false; if (e && pollDue(*e) && e->jf.poll()) ch = true; if (e) publish(*e); if (S->hov.left()) ch = true; if (followBoard(*S)) ch = true; if (ch) invalidateChart(false); }
@@ -418,7 +421,7 @@ public:
             const long long k = (long long)times[i] + e.offS;
             for (int sd = 1; sd >= -1; sd -= 2) {
                 std::map<std::pair<int, long long>, sspk::Call>::const_iterator it = J.calls.find(std::make_pair(sd, k));
-                if (it == J.calls.end() || it->second.tb < 0) continue;      // only a CONFIRMED stop run is drawn
+                if (it == J.calls.end() || !sspk::shown(J, it->second)) continue;      // only a CONFIRMED stop run is drawn; (1.4.0) with its pivot, one per pivot
                 const sspk::Call& c = it->second;
                 if (c.confEnd > latestEnd) { latestEnd = c.confEnd; latest = &c; }
                 PNT p; p.set(i, 0.0f, kBarCenter); const int cx = p.h, x0 = cx - w / 2;
@@ -436,7 +439,7 @@ public:
         const int hov = S.hov.hover.bar;
         if (hov >= 0 && hov < count) {
             const long long k = (long long)times[hov] + e.offS; const sspk::Call* c = nullptr;
-            for (int sd = 1; sd >= -1 && !c; sd -= 2) { std::map<std::pair<int, long long>, sspk::Call>::const_iterator it = J.calls.find(std::make_pair(sd, k)); if (it != J.calls.end() && it->second.tb >= 0) c = &it->second; }
+            for (int sd = 1; sd >= -1 && !c; sd -= 2) { std::map<std::pair<int, long long>, sspk::Call>::const_iterator it = J.calls.find(std::make_pair(sd, k)); if (it != J.calls.end() && sspk::shown(J, it->second)) c = &it->second; }
             if (c) { lines = sspk::readLines(*c); side = c->side > 0 ? ssh::C_RED : ssh::C_GREEN; }
             else lines = infoLines(e, hov, times, count);
         } else if (latest) { lines = sspk::readLines(*latest); side = latest->side > 0 ? ssh::C_RED : ssh::C_GREEN; }
@@ -469,7 +472,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);                     // its own pane, draws itself; the mouse picks the candle the box reads
     p->setExtendedFlags(CALL_CONTINUOUSLY);                              // the order feed keeps coming while no trade prints
     p->setDescription("LRA Stop Spike - confirmed stop runs at key levels (market-by-order feed). One bar under each confirmed stop-run candle: red = buy stops run at a high, green = sell stops run at a low; height = its strongest spike, letters = the data points that spiked (P speed, B burst, S stops, T tiny stops). The box: the read of the stop run under the mouse (or the latest one) - kind, stop count and size vs normal, the four data points - or the four data points of the candle under the mouse. Shown only once confirmed; never repainted. lsStopSpikeMarks puts SR / SRc and c on the price chart.");
-    p->setVersion("1.3.4");
+    p->setVersion("1.4.0");
     return p;
 }
 
@@ -535,7 +538,7 @@ int StopSpikeMarks::draw(void) {
         for (size_t fi = 0; fi < s.files.size(); ++fi) {
             const sspk::Journal& J = s.files[fi].J;
             for (std::map<std::pair<int, long long>, sspk::Call>::const_iterator it = J.calls.begin(); it != J.calls.end(); ++it) {
-                const sspk::Call& c = it->second; if (c.tb < 0 || c.srEnd < first || c.srEnd > last + 3600) continue;
+                const sspk::Call& c = it->second; if (!sspk::shown(J, c) || c.srEnd < first || c.srEnd > last + 3600) continue;
                 const bool hi = c.side > 0; const COLOR col = hi ? ssh::C_RED : ssh::C_GREEN;
                 const int b = ssh::barOfLocal(times, (int)count, offS, c.srEnd); if (b < 0) continue;
                 mark(s, c.tb == 0 ? "SRc" : "SR", b, hi ? (double)H[b] : (double)L[b], hi, col);
@@ -555,7 +558,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Stop Spike marks (price chart) - SR over the high (under the low) of each CONFIRMED stop-run candle lsStopSpike decided from the order feed, SRc when the candle confirmed itself, c on the confirming candle. Red = buy stops run at a high, green = sell stops run at a low. Never repainted.");
-    p->setVersion("1.3.4");
+    p->setVersion("1.4.0");
     return p;
 }
 #endif

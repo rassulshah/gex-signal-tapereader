@@ -43,13 +43,13 @@ int main() {
     CHECK(og.rows[(size_t)og.up].k == 3850 && og.rows[(size_t)og.dn].k == 3800 && og.rows[(size_t)og.poc].k == 3825);
     // 6. (1.0.1) the read is always 3 lines, the first OpRes, whole-point distance, the strike name
     std::vector<opf::Line> RL = opf::read(og, 3806.8, 0, 1, "|"); CHECK(RL.size() == 3);
-    CHECK(RL[0].text.compare(0, 15, "OpRes 3850 +43 ") == 0 && RL[1].col == 3 && RL[2].text.compare(0, 15, "OpSup 3800 -7 (") == 0);
+    CHECK(RL[0].text.compare(0, 13, "opR 3850 +43 ") == 0 && RL[1].col == 3 && RL[2].text.compare(0, 13, "opS 3800 -7 (") == 0);
     // 7. (1.0.1) a 3-hour gap is no 30m change
     ovl::Hist H2; ovl::parseLine(H2, "OVK|100,105"); ovl::parseLine(H2, "OVH|30000|2026-12-09|1,2"); ovl::parseLine(H2, "OVH|40800|2026-12-09|5,9");
     CHECK(!opf::build(H2, 0, 102, 10, opf::Ctx()).hasAdd);
     // 8. (1.0.1) offset names: "7369.25 (7300)"
     CHECK(opf::pxName(o2.rows[0], 69.25, 2) == "169.25 (100)");
-    // 9. (1.0.1) no strike above -> "OpRes - none within 1 EM", still 3 lines
-    opf::Out o9 = opf::build(H, 0, 130, 20, opf::Ctx()); std::vector<opf::Line> R9 = opf::read(o9, 130, 0, 2, "|"); CHECK(R9.size() == 3 && R9[0].text == "OpRes - none within 1 EM" && R9[1].text == "OPoc - no Rly / Cob");
+    // 9. (1.0.1) no strike above -> "opR - none within 1 EM", still 3 lines
+    opf::Out o9 = opf::build(H, 0, 130, 20, opf::Ctx()); std::vector<opf::Line> R9 = opf::read(o9, 130, 0, 2, "|"); CHECK(R9.size() == 3 && R9[0].text == "opR - none within 1 EM" && R9[1].text == "OPoc - no Rly / Cob");
     std::cout << (fails ? "FAILED " : "ALL PASS ") << fails << "\n"; return fails ? 1 : 0;
 }

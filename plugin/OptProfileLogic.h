@@ -23,7 +23,8 @@
 
 namespace opf {
 
-static const char* const VERSION = "1.0.1";   // (1.0.1, 13:50 CT independent review) 30m window <= 45 min, OPoc zone inside the band, the read always 3 lines, whole-point distances, strike names
+static const char* const VERSION = "1.1.0";   // (1.1.0, 2026-12-09 14:43-14:57 CT, Rassul "to save space, make opRes like OR and opsup like OS", "update OR to opR and OS to opS"): opR / opS
+// was VERSION = "1.0.1";   // (1.0.1, 13:50 CT independent review) 30m window <= 45 min, OPoc zone inside the band, the read always 3 lines, whole-point distances, strike names
 // was "1.0.0" (13:15 CT) the read = 3 lines: OpRes / OPoc / OpSup
 static const long long WIN_S = 1800;            // the 30m change window
 static const long long WIN_MAX_S = 2700;        // (review) the row it is compared with must be at most 45 min older, else no 30m change
@@ -126,12 +127,12 @@ inline std::vector<Line> read(const Out& o, double px, double off, int dec, cons
 {
     (void)dot; std::vector<Line> L;
     if (!o.ok) { Line a; a.text = "Options: " + o.why; L.push_back(a); return L; }
-    {   Line l; if (o.up >= 0) { l.text = lineFor(o, o.up, "OpRes", px, off, dec); l.col = goodRes(o) ? 1 : 0; } else l.text = "OpRes - none within 1 EM"; L.push_back(l); }
+    {   Line l; if (o.up >= 0) { l.text = lineFor(o, o.up, "opR", px, off, dec); l.col = goodRes(o) ? 1 : 0; } else l.text = "opR - none within 1 EM"; L.push_back(l); }
     {   Line l; l.col = 3;
         if (o.poc >= 0) l.text = lineFor(o, o.poc, "OPoc", px, off, dec);
         else { l.text = o.hasCtx ? "OPoc - no volume in the zone" : "OPoc - no Rly / Cob"; l.col = 0; }
         L.push_back(l); }
-    {   Line l; if (o.dn >= 0) { l.text = lineFor(o, o.dn, "OpSup", px, off, dec); l.col = goodSup(o) ? 2 : 0; } else l.text = "OpSup - none within 1 EM"; L.push_back(l); }
+    {   Line l; if (o.dn >= 0) { l.text = lineFor(o, o.dn, "opS", px, off, dec); l.col = goodSup(o) ? 2 : 0; } else l.text = "opS - none within 1 EM"; L.push_back(l); }
     return L;
 }
 

@@ -37,10 +37,13 @@
 #include <vector>
 
 namespace sspk {
-static const char* const VERSION = "1.3.4";   // 1.3.4 (2026-12-08 10:31 CT, Rassul "update to include weekly price levels also"): the prior week's high / low (PWH / PWL) are stop-run levels too (finished levels: they count in Asia and London as well).
+static const char* const VERSION = "1.4.0";   // 1.4.0 (2026-12-09 14:52-14:56 CT, Rassul "since there is 1 badge there should be 1 inidcation in the pane also to match", "a pivot needs to occur withing 3 bars of the stop run because if it keeps going it could be something else like a breakout", "a high or low needs to be on the stoprun or within 3 bars of it", "build"): a confirmed stop run is SHOWN (pane bar, price-chart SR / SRc / c, Price Wave badge, the SR column) only when the high (low) of its push is on the stop-run candle or within PIVOT_BARS (3) candles after it and turns into a 3-bar High / Low ZigZag pivot; one stop run per pivot (the one nearest it). Detection, the five data points and the R / X lines are unchanged; the outcome is journalled as P lines (ok 0 = it kept going: a possible breakout, for the nightly).
+// was static const char* const VERSION = "1.3.4";   // 1.3.4 (2026-12-08 10:31 CT, Rassul "update to include weekly price levels also"): the prior week's high / low (PWH / PWL) are stop-run levels too (finished levels: they count in Asia and London as well).
 // was static const char* const VERSION = "1.3.3";   // 1.3.3 (2026-12-08 08:36 CT, Rassul "you should be mentioning key levels in this order overnight, lon, asia, day, week"): the named level ranks ON > London > Asia > day (PD / PF) > week, then the prior hours.
 // was static const char* const VERSION = "1.3.2";   // 1.3.2 (2026-12-08 08:05 CT, Rassul "how is this a stop run of asia low ?", "even the conf c is wrong", "go"): no call unless the decider holds the session whole (from its first candle, no hole over 30 min) - 6E 5:30 / 5:35 / 6:15 were decided on a chart history with 01:00 - 05:05 missing (IRT reopened before the backfill), so AsiaLO (taken 2:10) and PDL (2:50) looked untouched; the host re-feeds once the chart's history fills in.
 // was static const char* const VERSION = "1.3.1";   // 1.3.1 (2026-12-07 review): the host's board post is throttled again (no logic change). 1.3.0 (2026-12-07 11:49-11:56 CT): RTH runs also through the high / low of the last 1-4 clock hours (1HH .. 4HH / 1HL .. 4HL, crossed after those hours); a run past the session's earlier reach with no level = HOD / LOD (was "<nearest level>-reach", read as if price were at that level)
+static const int PIVOT_BARS = 3;   // (1.4.0) the turn must be on the stop-run candle or within 3 candles after it
+static const int ZZ_BARS = 3;      // (1.4.0) his 3-bar High / Low ZigZag (zzd::COMBO_REV_BARS): the turn = a candle beyond the other side of the 3 candles before it
 static const int HOUR_N = 4;   // (1.3.0) the hour levels: the last 1 .. 4 completed clock hours
 // was VERSION = "1.2.1";   // = STOPSPIKE_VERSION = the setVersion literals of lsStopSpike / lsStopSpikeMarks
 // 1.1.0 (2026-12-06 evening, Rassul "fix": the SR column of lsSweepCobZig should show these stop runs) the pane posts its market's latest
@@ -193,6 +196,27 @@ struct Call {                       // one confirmed stop run (or a failed one: 
 
 static const double NEED[NPANE] = { 1.33, 2.0, 2.0, 2.0 };
 
+// (1.4.0) the pivot of a stop run (side d, its candle srEnd) over the session's closed candles C (oldest first): the push's high (low) from the
+// stop-run candle on (a strictly higher high / lower low moves it) must stay within PIVOT_BARS candles of it and turn - a later candle whose low is
+// under the lows of the ZZ_BARS candles before it (at a high; at a low: its high over their highs), the 3-bar High / Low ZigZag turn. Returns
+// 1 = it turned (pe = the pivot candle's end), 0 = it kept going (a new high / low more than PIVOT_BARS candles on; pe = that candle's end),
+// -1 = not decided yet (or the candle is not in C). Closed candles only: the answer never changes once decided.
+struct PivotRec { int side = 0; long long srEnd = 0, pivEnd = 0; int ok = -1; };
+inline int pivotOf(const std::vector<Candle>& C, int d, long long srEnd, long long& pe) {
+    size_t a = 0, b = C.size(); while (a < b) { const size_t m = (a + b) / 2; if (C[m].end < srEnd) a = m + 1; else b = m; }
+    if (a >= C.size() || C[a].end != srEnd || (d != 1 && d != -1)) return -1;
+    const size_t s = a; size_t ext = s;
+    auto F = [&](size_t j) { return d > 0 ? C[j].h : -C[j].l; };   // further in the push
+    auto G = [&](size_t j) { return d > 0 ? -C[j].l : C[j].h; };   // further the other way
+    for (size_t j = s + 1; j < C.size(); ++j) {
+        if (F(j) > F(ext)) { ext = j; if (ext > s + (size_t)PIVOT_BARS) { pe = C[ext].end; return 0; } continue; }
+        const size_t j0 = j >= (size_t)ZZ_BARS ? j - (size_t)ZZ_BARS : 0; long long m = G(j0);
+        for (size_t q = j0 + 1; q < j; ++q) m = std::max(m, G(q));
+        if (G(j) > m) { pe = C[ext].end; return 1; }
+    }
+    return -1;
+}
+
 class Decider {
 public:
     std::string mkt; int spb = 180; Mkt M = market("");
@@ -205,7 +229,10 @@ public:
     // (taken 2:10) and PDL (2:50) looked untouched and 5:30 / 5:35 / 6:15 were called). partialSkips counts the skipped decisions.
     static const long long HOLE_SEC = 30 * 60;
     long long sessStart = LLONG_MIN; long long partialSkips = 0; int holes = 0;
-    void restart() { C.clear(); holes = 0; }   // (1.3.2) the host re-feeds the session (levels and the journalled calls stay)
+    void restart() { C.clear(); holes = 0; }   // (1.4.0) the stop runs waiting for their pivot stay
+    std::vector<PivotRec> pivots;                            // (1.4.0) pivots decided this run (the host journals them as P lines, then clears)
+    void watchPivot(int side, long long srEnd) { pend_.insert(std::make_pair(side, srEnd)); }
+    size_t waitingPivots() const { return pend_.size(); }   // (1.3.2) the host re-feeds the session (levels and the journalled calls stay)
     bool covered() const { return holes == 0 && (sessStart == LLONG_MIN || (!C.empty() && C[0].end <= sessStart + 2LL * spb)); }
     void setMarket(const std::string& m) { mkt = m; M = market(m); }
     void markDone(int side, long long srEnd) { done_.insert(std::make_pair(side, srEnd)); }
@@ -235,6 +262,7 @@ public:
         C.push_back(c);
         const size_t before = calls.size();
         evaluate(+1); evaluate(-1);
+        checkPivots();   // (1.4.0)
         return calls.size() - before;
     }
     // the pane read of candle i for side d (+1 = buyers at a high), from the candles before it (no look-ahead: window up to i)
@@ -282,6 +310,15 @@ public:
     }
 private:
     std::set<std::pair<int, long long>> done_;
+    std::set<std::pair<int, long long>> pend_;   // (1.4.0) confirmed stop runs waiting for their pivot
+    void checkPivots() {
+        for (std::set<std::pair<int, long long> >::iterator it = pend_.begin(); it != pend_.end();) {
+            long long pe = 0; const int r = pivotOf(C, it->first, it->second, pe);
+            if (r < 0) { ++it; continue; }
+            PivotRec p; p.side = it->first; p.srEnd = it->second; p.pivEnd = pe; p.ok = r; pivots.push_back(p);
+            it = pend_.erase(it);
+        }
+    }
     long long H(size_t j, int d) const { return d > 0 ? C[j].h : -C[j].l; }   // "further" = higher at a high, lower at a low
     bool newx(size_t j, int d) const { if (j == 0) return true; long long m = H(j - 1, d); for (size_t q = j >= 20 ? j - 20 : 0; q < j; ++q) m = std::max(m, H(q, d)); return H(j, d) > m; }
     void evaluate(int d) {
@@ -353,6 +390,7 @@ private:
         else if (s + 2 > i) return;                           // still waiting for its candles
         Call k = read(s, d); k.lvl = lvl; k.tb = tb; k.confEnd = tb >= 0 ? C[s + (size_t)tb].end : 0;
         markDone(d, C[s].end); calls.push_back(k);
+        if (tb >= 0) pend_.insert(std::make_pair(d, C[s].end));   // (1.4.0) shown only once its pivot comes
     }
 public:
     // every number of the read for SR candle s (side d)
@@ -434,6 +472,9 @@ struct Journal {
     double tick = 0; std::string version; long long lines = 0, bad = 0;
     std::map<long long, Flow> flows;                 // candle end -> flow
     std::map<std::pair<int, long long>, Call> calls; // (side, SR candle end) -> call (R = confirmed, X = failed)
+    std::map<std::pair<int, long long>, PivotRec> piv; // (1.4.0) (side, SR candle end) -> its pivot (P lines; the first decision stands)
+    // (1.4.0) a journal written by 1.4.0+ (its header, or any P line): its stop runs show only with a pivot; an older journal shows them all
+    bool pivotRule() const { if (!piv.empty()) return true; int ma = 0, mi = 0; return std::sscanf(version.c_str(), "%d.%d", &ma, &mi) == 2 && (ma > 1 || (ma == 1 && mi >= 4)); }
     void add(const std::string& raw) {
         std::string l = raw; if (!l.empty() && l[l.size() - 1] == '\r') l.erase(l.size() - 1);
         if (l.empty()) return;
@@ -444,6 +485,13 @@ struct Journal {
             Flow x; x.ok = v[1] != 0; x.ps = v[2];
             for (int s = 0; s < 2; ++s) { const int o = 3 + s * 7; x.bu[s] = v[o]; x.s[s] = v[o + 1]; x.n[s] = v[o + 2]; x.ct[s] = v[o + 3]; x.gl[s] = v[o + 4]; x.gn[s] = v[o + 5]; x.gt[s] = v[o + 6]; }
             flows[v[0]] = x; return;
+        }
+        if (f[0] == "P" && f.size() == 5) {   // (1.4.0) P|side|srEnd|pivotEnd|ok
+            long long a = 0, b2 = 0, c = 0, o = 0;
+            if (!num(f[1], a) || !num(f[2], b2) || !num(f[3], c) || !num(f[4], o) || (a != 1 && a != -1) || (o != 0 && o != 1)) { ++bad; return; }
+            PivotRec p; p.side = (int)a; p.srEnd = b2; p.pivEnd = c; p.ok = (int)o;
+            if (piv.find(std::make_pair(p.side, p.srEnd)) == piv.end()) piv[std::make_pair(p.side, p.srEnd)] = p;
+            return;
         }
         if ((f[0] == "R" || f[0] == "X") && (f.size() == 16 + 7 * NPANE || f.size() == 18 + 7 * NPANE)) {   // (1.2.0) + vol, BVMax
             Call k; long long a = 0, b2 = 0, c = 0, t = 0;
@@ -504,9 +552,22 @@ inline std::string boardName(const std::string& lvl, int& n) {
     f = best;
     std::string o; for (char c : f) { if (o.size() >= 12) break; if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) o += c; } return o;
 }
+inline std::string pivotLine(const PivotRec& p) { char b[96]; std::snprintf(b, sizeof b, "P|%d|%lld|%lld|%d", p.side, p.srEnd, p.pivEnd, p.ok); return b; }
+// (1.4.0) is this stop run drawn (pane bar, SR / SRc / c, Price Wave badge, SR column)? confirmed, and (a 1.4.0+ journal) its high / low turned into a
+// pivot on its candle or within PIVOT_BARS after it, and no later confirmed stop run of the same side is at the same pivot (one per pivot: the nearest)
+inline bool shown(const Journal& J, const Call& k) {
+    if (k.tb < 0) return false;
+    if (!J.pivotRule()) return true;
+    const std::map<std::pair<int, long long>, PivotRec>::const_iterator it = J.piv.find(std::make_pair(k.side, k.srEnd));
+    if (it == J.piv.end() || it->second.ok != 1) return false;
+    for (std::map<std::pair<int, long long>, PivotRec>::const_iterator q = J.piv.begin(); q != J.piv.end(); ++q)
+        if (q->second.ok == 1 && q->first.first == k.side && q->second.pivEnd == it->second.pivEnd && q->first.second > k.srEnd) {
+            const std::map<std::pair<int, long long>, Call>::const_iterator c = J.calls.find(q->first); if (c != J.calls.end() && c->second.tb >= 0) return false; }
+    return true;
+}
 inline const Call* latestConfirmed(const Journal& J) {
     const Call* b = nullptr;
-    for (std::map<std::pair<int, long long>, Call>::const_iterator it = J.calls.begin(); it != J.calls.end(); ++it) { const Call& k = it->second; if (k.tb < 0) continue;
+    for (std::map<std::pair<int, long long>, Call>::const_iterator it = J.calls.begin(); it != J.calls.end(); ++it) { const Call& k = it->second; if (!shown(J, k)) continue;   // (1.4.0) was tb < 0
         if (!b || k.srEnd > b->srEnd || (k.srEnd == b->srEnd && k.confEnd > b->confEnd)) b = &k; }
     return b;
 }

@@ -53,7 +53,7 @@
 #pragma comment(lib, "kernel32.lib")
 #endif
 
-#define OPF_VERSION "1.0.1"
+#define OPF_VERSION "1.1.0"   // (1.1.0, 2026-12-09) opR / opS names; the verdict (Building / Holding / Quiet) under the line
 #define OPF_NAME "OptionsProfile"
 static const int COL_W = 120;            // each column; the Limit Profile reserves 2 x COL_W
 static const unsigned C_RED = 0x00EF4444, C_GREEN = 0x0022C55E, C_CYAN = 0x0022D3EE, C_GREY = 0x00CBD5E1, C_WHITE = 0x00F8FAFC,
@@ -319,23 +319,25 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             }
         }
         // the three lines: from the label's start to the price pane edge; (review) one strike = one merged label, labels never overprint
-        struct Lab { int y = 0; std::string text; unsigned col = 0; };
+        struct Lab { int y = 0; std::string text, sub; unsigned col = 0; };   // (1.1.0) sub = the verdict, under the line
         std::vector<Lab> labs;
         auto add = [&](int i, unsigned col, const char* tag) {
             if (i < 0) return;
             const opf::Row& r = o.rows[(size_t)i]; PNT p; p.set((int)nb - 1, (float)r.px); const int yy = (int)p.v;
             if (yy < top + 2 || yy > bot - 2) return;
             for (Lab& x : labs) if (x.y == yy) { x.text = std::string(tag) + " / " + x.text; ++S->labelsMerged; return; }
-            Lab l; l.y = yy; l.col = col; l.text = opf::levelName(tag, r, S->off, dec) + " \xB7 " + opf::stateText(opf::stateOf(o, i)); labs.push_back(l); };
-        add(o.up, C_RED, "OpRes"); add(o.dn, C_GREEN, "OpSup"); add(o.poc, C_CYAN, "OPoc");
+            Lab l; l.y = yy; l.col = col; l.text = opf::levelName(tag, r, S->off, dec); l.sub = opf::stateText(opf::stateOf(o, i)); labs.push_back(l); };
+        add(o.up, C_RED, "opR"); add(o.dn, C_GREEN, "opS"); add(o.poc, C_CYAN, "OPoc");
         std::sort(labs.begin(), labs.end(), [](const Lab& a, const Lab& b) { return a.y < b.y; });
-        int lastY = -100000;
+        int lastB = -100000;   // (1.1.0) the bottom of the last label block (name over the line, verdict under it)
         for (Lab& l : labs) {
-            const int lw = textW(l.text.c_str(), zf + 1, true);
+            const int lw = std::max(textW(l.text.c_str(), zf + 1, true), l.sub.empty() ? 0 : textW(l.sub.c_str(), zf, false));
             hline(L - 4 - lw, L - 2, l.y, l.col, 2);
-            int ty = l.y - th / 2 - 1; if (ty < lastY + th + 1) { ty = lastY + th + 1; ++S->labelsMoved; }
-            lastY = ty;
+            int ty = l.y - th - 2; if (ty < lastB + 1) { ty = lastB + 1; ++S->labelsMoved; }
             text((short)(L - 4), (short)ty, l.text.c_str(), l.col, zf + 1, true, 1);
+            const int sy = std::max(l.y + 3, ty + th + 1);
+            if (!l.sub.empty()) text((short)(L - 4), (short)sy, l.sub.c_str(), l.col, zf, false, 1);
+            lastB = sy + th;
         }
     } catch (...) {}
     return RTX_OK;
@@ -346,6 +348,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - Opt Vol (today) and 30m change columns from MenthorQ, OpRes / OpSup / OPoc lines and the options read; sits left of the Limit Profile's Key Levels column.");
-    p->setVersion("1.0.1");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("1.1.0");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }

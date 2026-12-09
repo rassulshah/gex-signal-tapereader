@@ -16,7 +16,8 @@
 #include <sys/stat.h>
 
 namespace spm {
-static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-08 10:33 CT, Rassul "if we have multiple stop runs in the same wave, just show the latest one"): latestPerWave
+static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-09, Stop Spike 1.4.0): only the stop runs sspk::shown() keeps - a pivot on the candle or within 3 after it, one per pivot
+// was VERSION = "1.1.0";   // 1.1.0 (2026-12-08 10:33 CT, Rassul "if we have multiple stop runs in the same wave, just show the latest one"): latestPerWave
 
 // the session date of a local time (seconds): 17:00 starts the next date - "2026-12-07" for 2026-12-06 17:00 .. 2026-12-07 16:59
 inline std::string dateOf(long long local) {
@@ -59,7 +60,7 @@ inline std::vector<Mark> marks(const std::vector<File>& fs) {
     std::vector<Mark> o;
     for (size_t i = 0; i < fs.size(); ++i)
         for (std::map<std::pair<int, long long>, sspk::Call>::const_iterator it = fs[i].J.calls.begin(); it != fs[i].J.calls.end(); ++it) {
-            const sspk::Call& k = it->second; if (k.tb < 0 || (k.side != 1 && k.side != -1)) continue;
+            const sspk::Call& k = it->second; if (!sspk::shown(fs[i].J, k) || (k.side != 1 && k.side != -1)) continue;
             int n = 0; Mark m; m.t = k.srEnd; m.side = k.side; m.self = k.tb == 0; m.lvl = sspk::boardName(k.lvl, n); m.sr = k.srEnd; o.push_back(m);
             if (k.tb > 0 && k.confEnd > k.srEnd) { Mark c; c.t = k.confEnd; c.side = k.side; c.c = true; c.sr = k.srEnd; o.push_back(c); }
         }
