@@ -1,5 +1,5 @@
 /********************************************************************************
- *  OptionsProfile.cpp  --  Investor/RT RTX extension  lsOptionsProfile  "Options Profile"  1.0.0  (2026-12-09 13:00 CT)
+ *  OptionsProfile.cpp  --  Investor/RT RTX extension  lsOptionsProfile  "Options Profile"  1.0.1  (2026-12-09 13:50 CT: 1.0.1 = the independent review fixes; 1.0.0 13:00 CT)
  *
  *  Rassul 2026-12-09 11:35 CT "lets make this part of the seperate options profile", 12:29 "lets just build the opt vol and 30m change for now",
  *  12:50 "lets build without gex", 12:58 "next to the key levels but to their left. show mockup first", 13:00 "ok build"
@@ -12,6 +12,7 @@
  *    - three lines that stop at the price pane edge: OpRes (red) / OpSup (green) = the biggest Opt Vol strike above / below price, OPoc (cyan
  *      bar with a white outline) = the Opt Vol retracement POC of lsSweepCobZig's latest Rly / Cob; each with its 30m state
  *      (Building / Holding / Quiet)
+ *    - a dot before the read: MenthorQ data age (green < 10 min, yellow 10-30, red > 30)
  *    - the read under the column headers, 3 lines: OpRes (red when 70%+ calls and not Quiet) / OPoc (cyan) / OpSup (green when Building)
  *  Data: lsFlexLevels\LRA-Dealer-<MKT>.csv (OVK / OVH / OVP rows, PRICE, SYMBOL), MenthorQ's contract; a chart on another contract (a roll)
  *  is shifted by the measured spread (the chart's close at the file's minute - the file's price). No gamma. No settings. Never touches orders.
@@ -52,11 +53,11 @@
 #pragma comment(lib, "kernel32.lib")
 #endif
 
-#define OPF_VERSION "1.0.0"
+#define OPF_VERSION "1.0.1"
 #define OPF_NAME "OptionsProfile"
 static const int COL_W = 120;            // each column; the Limit Profile reserves 2 x COL_W
 static const unsigned C_RED = 0x00EF4444, C_GREEN = 0x0022C55E, C_CYAN = 0x0022D3EE, C_GREY = 0x00CBD5E1, C_WHITE = 0x00F8FAFC,
-                      C_HEAD = 0x00E6E8EC, C_MUT = 0x008A909C, C_SEP = 0x002C313D, C_DARK = 0x000F1115;
+                      C_YELLOW = 0x00F5C542, C_HEAD = 0x00E6E8EC, C_MUT = 0x008A909C, C_SEP = 0x002C313D, C_DARK = 0x000F1115;
 
 static std::string opfFlexDir() { const char* up = getenv("USERPROFILE"); return std::string(up ? up : "C:") + "\\InvestorRT\\rtx\\lsFlexLevels\\"; }
 static long long opfNowMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -69,7 +70,7 @@ struct OPState {
     opf::Out out; long long outKey = 0; double outPx = 0; int outDir = 0; double outOrg = 0, outExt = 0, outOff = 0;
     opf::Ctx ctx; std::string ctxText = "none";
     bool hasRect = false; bb::Rect rect; std::string place = "none";
-    int drawn = 0; long long draws = 0;
+    int drawn = 0; long long draws = 0; long long ageMin = -1; long nbSeen = -1; long long nbChgMs = 0; int labelsMerged = 0, labelsMoved = 0, amountsCut = 0;
 };
 
 class OptionsProfile : public cppExtension {
@@ -115,7 +116,9 @@ void OptionsProfile::loadFile(OPState& S, long long nowMs)
     const long long st = dl::fileStamp(S.path); if (st == S.stamp) return;
     S.stamp = st; S.H.clear(); S.D = dl::Data(); S.ovBad = false;
     std::ifstream f(S.path.c_str(), std::ios::binary); if (!f) return;
-    std::string t(2u << 20, '\0'); f.read(&t[0], (std::streamsize)t.size()); t.resize((size_t)f.gcount());
+    f.seekg(0, std::ios::end); const std::streamoff sz = f.tellg(); f.seekg(0, std::ios::beg);   // (review) the buffer is the file's size, capped at 2 MB
+    if (sz <= 0) return;
+    std::string t((size_t)std::min<std::streamoff>(sz, (std::streamoff)(2u << 20)), '\0'); f.read(&t[0], (std::streamsize)t.size()); t.resize((size_t)f.gcount());
     size_t i = 0;
     while (i < t.size()) {
         size_t j = t.find('\n', i); if (j == std::string::npos) j = t.size();
@@ -147,12 +150,14 @@ void OptionsProfile::contractOffset(OPState& S)
 // lsSweepCobZig's latest Rly / Cob (LRA_PBA_: "<ms>|dir,origin,extreme,time,active[,...]") - the OPoc zone; older than 10 min = none
 void OptionsProfile::readCtx(OPState& S, long long nowMs)
 {
+    // (review) the Limit Profile's rule: fresh (60 s), or no new candle since it was written (lsSweepCobZig rewrites it only when it redraws) and under 24 h
     S.ctx = opf::Ctx(); S.ctxText = "none"; std::string val;
     if (S.sym.empty() || !bb::bbGet(bb::key("LRA_PBA_", S.sym, S.spb, S.chart), val) || val.size() >= 400) return;
     const size_t bar = val.find('|'); long long st = -1;
-    if (bar == std::string::npos || !bb::num(val.substr(0, bar), st) || nowMs < st || nowMs - st > 600000) return;
+    if (bar == std::string::npos || !bb::num(val.substr(0, bar), st) || nowMs < st) return;
+    if (!(nowMs - st <= bb::FRESH_MS || (st >= S.nbChgMs - 5000 && nowMs - st <= 24LL * 3600 * 1000))) return;
     const std::vector<std::string> f = bb::split(val.substr(bar + 1), ',', 8); long long d = 0;
-    if (f.size() < 3 || !bb::num(f[0], d) || (d != 1 && d != -1)) return;
+    if (!(f.size() == 5 || f.size() == 6 || f.size() == 8) || !bb::num(f[0], d) || (d != 1 && d != -1)) return;
     char* e1 = nullptr; char* e2 = nullptr; const double org = std::strtod(f[1].c_str(), &e1), ext = std::strtod(f[2].c_str(), &e2);
     if (!e1 || *e1 || !e2 || *e2 || !std::isfinite(org) || !std::isfinite(ext) || !(org > 0) || !(ext > 0)) return;
     S.ctx.dir = (int)d; S.ctx.org = org; S.ctx.ext = ext; S.ctxText = std::string(d > 0 ? "up " : "down ") + f[1] + " -> " + f[2];
@@ -162,7 +167,8 @@ void OptionsProfile::status(OPState& S, long long nowMs)
 {
     if (nowMs - S.statusMs < 30000 && nowMs >= S.statusMs) return;
     S.statusMs = nowMs;
-    const std::string p = opfFlexDir() + "OptionsProfile.status-" + S.mkt + "-" + std::to_string(S.spb) + ".txt", tmp = p + ".tmp";
+    std::string sy = S.sym; for (char& ch : sy) if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))) ch = '_';
+    const std::string p = opfFlexDir() + "OptionsProfile.status-" + S.mkt + "-" + std::to_string(S.spb) + "-" + sy + ".txt", tmp = p + ".tmp";   // (review) + the symbol: two charts never share it
     std::ofstream f(tmp.c_str(), std::ios::binary | std::ios::trunc); if (!f) return;
     const opf::Out& o = S.out;
     f << "VERSION,lsOptionsProfile " << OPF_VERSION << ",OptProfileLogic " << opf::VERSION << ",OptVolLogic " << ovl::VERSION << "\n"
@@ -172,6 +178,7 @@ void OptionsProfile::status(OPState& S, long long nowMs)
       << "PLACE," << S.place << "\n"
       << "OUT," << (o.ok ? "ok" : o.why) << ",30m " << (o.hasAdd ? opf::hhmm(o.t0) + "-" + opf::hhmm(o.t1) : std::string("none"))
       << ",OpRes " << (o.up >= 0 ? o.rows[(size_t)o.up].px : 0) << ",OpSup " << (o.dn >= 0 ? o.rows[(size_t)o.dn].px : 0) << ",OPoc " << (o.poc >= 0 ? o.rows[(size_t)o.poc].px : 0) << "\n"
+      << "MQ_AGE_MIN," << S.ageMin << "\n" << "LABELS,merged " << S.labelsMerged << ",moved " << S.labelsMoved << ",amounts cut " << S.amountsCut << "\n"
       << "DRAWN,bars " << S.drawn << ",draws " << S.draws << ",slots made " << hostSlotMade() << "\n";
     f.close(); std::remove(p.c_str()); std::rename(tmp.c_str(), p.c_str());
 }
@@ -189,7 +196,18 @@ void OptionsProfile::pump()
     // the board: this chart has an Options Profile 2 x COL_W wide (the Limit Profile reserves it and publishes the rectangle back)
     if (now - S->boardMs >= 1000 || now < S->boardMs) { S->boardMs = now;   // (review) at most once a second, not on every tick
         bb::bbSet(bb::key("LRA_OPW_", S->sym, S->spb, S->chart), std::to_string(now) + "|" + std::to_string(2 * COL_W)); }
+    {   const long nbNow = getBarCount(); if (nbNow != S->nbSeen) { S->nbSeen = nbNow; S->nbChgMs = now; } }
     loadFile(*S, now); contractOffset(*S); readCtx(*S, now);
+    {   long long ageMin = -1;   // the MenthorQ snapshot's age (the PC clock is Central): the dot, the fade at 10 min, hidden at 30 min
+        if (S->H.ok()) { const std::time_t tn = std::time(nullptr); struct tm lt; std::memset(&lt, 0, sizeof lt);
+#if defined(_WIN32)
+            localtime_s(&lt, &tn);
+#else
+            localtime_r(&tn, &lt);
+#endif
+            const long long nk = ovl::ctKey(lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, (long long)lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec);
+            ageMin = nk >= S->H.t.back() ? (nk - S->H.t.back()) / 60 : 0; }
+        S->ageMin = ageMin; }
     const long n = getBarCount(); double px = 0;
     if (n > 0) { RTARRAY c(barClose); if ((long)c.count >= n) px = (double)c[n - 1]; }
     const long long key = S->H.ok() ? S->H.t.back() : 0;
@@ -206,96 +224,119 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
     OPState* S = slot_.get(this, false);
     if (!S || S->mkt.empty()) return RTX_OK;
     try {
-        ++S->draws; S->drawn = 0;
+        ++S->draws; S->drawn = 0; S->labelsMerged = S->labelsMoved = S->amountsCut = 0;
         RCT pane; pane.getPaneRect(false);
         const long nb = getBarCount(); if (nb < 1) return RTX_OK;
         const long long now = opfNowMs();
-        // where: the rectangle the Limit Profile reserved left of its Key Levels column, else the right edge of the price pane
+        // (review) the board from draw() too: a quiet chart (no ticks) keeps its slot
+        if (!S->sym.empty() && (now - S->boardMs >= 1000 || now < S->boardMs)) { S->boardMs = now;
+            bb::bbSet(bb::key("LRA_OPW_", S->sym, S->spb, S->chart), std::to_string(now) + "|" + std::to_string(2 * COL_W)); }
+        // where: the slot the Limit Profile reserved left of its Key Levels column (it clears the entry when it has no room or is removed).
+        // (review) no slot = no columns and no read (never painted over the Limit Profile or the newest candles); the three lines still end at the pane edge
         bb::Rect R; std::string v;
-        S->hasRect = !S->sym.empty() && bb::bbGet(bb::key("LRA_OPR_", S->sym, S->spb, S->chart), v) && bb::decBanner(v, now, R) && R.r - R.l >= 120;
-        int L, Rt;
-        if (S->hasRect) { L = R.l; Rt = R.r; S->place = "Limit Profile slot " + std::to_string(R.l) + "-" + std::to_string(R.r); }
-        else { Rt = (int)pane.right - 2; L = Rt - 2 * COL_W; S->place = "pane edge (no Limit Profile 2.92+ on this chart)"; }
-        const int mid = L + (Rt - L) / 2, cw = (Rt - L) / 2;
+        const bool slot = !S->sym.empty() && bb::bbGet(bb::key("LRA_OPR_", S->sym, S->spb, S->chart), v) && bb::decBanner(v, -1, R) && R.r - R.l >= 120 && R.l > (int)pane.left;
         const int top = (int)pane.top, bot = (int)pane.bottom, zf = 10, th = zf + 4;
-        const unsigned bg = (unsigned)getBackgroundColor();
-        box(L, top, Rt, bot, bg, bg, 0);
-        vline(L, top, bot, C_SEP); vline(mid, top + th + 4, bot, C_SEP);
+        const int L = slot ? R.l : (int)pane.right - 1, Rt = slot ? R.r : (int)pane.right - 1, mid = L + (Rt - L) / 2, cw = (Rt - L) / 2;
+        S->place = slot ? "Limit Profile slot " + std::to_string(R.l) + "-" + std::to_string(R.r) : std::string("no slot (no Limit Profile 2.92+ or no room): lines only");
         const opf::Out& o = S->out;
         const int dec = S->mkt == "GC" ? 1 : S->mkt == "HG" || S->mkt == "NG" ? 3 : S->mkt == "EU" ? 4 : 2;
-        // headers
-        text((short)(L + cw / 2), (short)(top + 4 + th / 2), "< Opt Vol", C_HEAD, zf, true, 2);
-        std::string h2 = "30m >"; if (o.ok && o.hasAdd) h2 = "30m " + opf::hhmm(o.t0) + "-" + opf::hhmm(o.t1) + " >";
-        text((short)(mid + cw / 2), (short)(top + 4 + th / 2), h2.c_str(), C_HEAD, zf, true, 2);
-        // the read: wrapped into the two columns' width, under the headers
-        int y = top + th + 8;
-        {   const std::vector<opf::Line> RL = opf::read(o, S->outPx, S->off, dec, "\xB7");
+        const bool stale = S->ageMin < 0 || S->ageMin >= 30, old = !stale && S->ageMin >= 10;   // (review) 30+ min: hidden; 10-30 min: faint
+        const unsigned bg = (unsigned)getBackgroundColor();
+        int yTop = top;
+        if (slot) {
+            box(L, top, Rt, bot, bg, bg, 0);
+            vline(L, top, bot, C_SEP); vline(mid, top + th + 4, bot, C_SEP);
+            text((short)(L + cw / 2), (short)(top + 4 + th / 2), "< Opt Vol", C_HEAD, zf, true, 2);
+            std::string h2 = "30m >"; if (o.ok && o.hasAdd && !stale) h2 = "30m " + opf::hhmm(o.t0) + "-" + opf::hhmm(o.t1) + " >";
+            text((short)(mid + cw / 2), (short)(top + 4 + th / 2), h2.c_str(), C_HEAD, zf, true, 2);
+            // the read: the freshness dot, then OpRes / OPoc / OpSup (wrapped to the slot's width)
+            int y = top + th + 8;
+            std::vector<opf::Line> RL;
+            if (stale) { opf::Line a; a.text = S->ageMin < 0 ? std::string("MenthorQ: no options data") : "MenthorQ data " + std::to_string(S->ageMin) + " min old"; RL.push_back(a); }
+            else RL = opf::read(o, S->outPx, S->off, dec, "\xB7");
             std::vector<std::pair<std::string, unsigned> > lines;
-            for (const opf::Line& l : RL) { const unsigned c = l.col == 1 ? C_RED : l.col == 2 ? C_GREEN : l.col == 3 ? C_CYAN : C_HEAD;
-                std::string cur, word; std::string s = l.text + " ";
+            for (const opf::Line& l : RL) { const unsigned cc = l.col == 1 ? C_RED : l.col == 2 ? C_GREEN : l.col == 3 ? C_CYAN : C_HEAD;
+                std::string cur, word; const std::string s = l.text + " ";
                 for (char ch : s) { if (ch != ' ') { word += ch; continue; }
                     const std::string t = cur.empty() ? word : cur + " " + word;
-                    if (!cur.empty() && textW(t.c_str(), zf, true) > Rt - L - 10) { lines.push_back(std::make_pair(cur, c)); cur = word; } else cur = t;
+                    if (!cur.empty() && textW(t.c_str(), zf, true) > Rt - L - 10 - (lines.empty() ? 12 : 0)) { lines.push_back(std::make_pair(cur, cc)); cur = word; } else cur = t;
                     word.clear(); }
-                if (!cur.empty()) lines.push_back(std::make_pair(cur, c)); }
+                if (!cur.empty()) lines.push_back(std::make_pair(cur, cc)); }
             const int lh = zf + 3, bh = (int)lines.size() * lh + 6;
             box(L + 1, y, Rt - 1, y + bh, C_DARK, C_SEP, 1);
-            for (size_t i = 0; i < lines.size(); ++i) text((short)(L + 5), (short)(y + 3 + lh / 2 + (int)i * lh), lines[i].first.c_str(), lines[i].second, zf, true, 0);
-            y += bh + 6; }
-        const int yTop = y;
-        if (!o.ok) return RTX_OK;
-        // the visible strikes and the bar height from their spacing
-        std::vector<std::pair<int, int> > vis; double mxT = 0, mxA = 0;
-        for (size_t i = 0; i < o.rows.size(); ++i) { const opf::Row& r = o.rows[i]; if (!r.inBand || !(r.tot > 0 || r.add > 0)) continue;
-            PNT p; p.set((int)nb - 1, (float)r.px); const int yy = (int)p.v; if (yy < yTop || yy > bot - 3) continue;
-            vis.push_back(std::make_pair(yy, (int)i)); mxT = std::max(mxT, r.tot); mxA = std::max(mxA, r.add); }
-        int gap = 1000; for (size_t i = 1; i < vis.size(); ++i) gap = std::min(gap, std::abs(vis[i].first - vis[i - 1].first));
-        const int h = std::max(3, std::min(th + 2, (int)(gap * 0.8)));
-        const bool txt = h >= th - 3;
-        for (const auto& vy : vis) {
-            const opf::Row& r = o.rows[(size_t)vy.second]; const int yy = vy.first, i = vy.second;
-            // Opt Vol, pointing left from the middle
-            if (r.tot > 0 && mxT > 0) {
-                const bool key = i == o.up || i == o.dn, poc = i == o.poc; const int t = key || poc ? 3 : lmc::tier(r.rTot);
-                const unsigned full = i == o.up ? C_RED : i == o.dn ? C_GREEN : poc ? C_CYAN : C_GREY;
-                const unsigned fill = (key || poc) ? full : lmc::blend(full, bg, t);
-                const int room = cw - 34, w = std::max(txt ? 24 : 3, (int)(room * r.tot / mxT + 0.5)), x0 = mid - w;
-                box(x0, yy - h / 2, mid, yy + h / 2, fill, fill, 0);
-                const double pf = opf::putShare(r);
-                if (pf > 0 && !poc) { const int pw = (int)(w * pf + 0.5); box(x0, yy - h / 2, x0 + pw, yy + h / 2, lmc::blend(0x00000000, fill, 1), lmc::blend(0x00000000, fill, 1), 0); }
-                if (key || poc) { box(x0, yy - h / 2, mid, yy + h / 2, fill, C_WHITE, 1); box(x0 + 1, yy - h / 2 + 1, mid - 1, yy + h / 2 - 1, fill, fill, 0); }
-                if (key && pf > 0) { const int pw = (int)((w - 2) * pf + 0.5); box(x0 + 1, yy - h / 2 + 1, x0 + 1 + pw, yy + h / 2 - 1, lmc::blend(0x00000000, fill, 1), lmc::blend(0x00000000, fill, 1), 0); }
-                if (txt) {
+            {   const unsigned dc = S->ageMin >= 0 && S->ageMin < 10 ? C_GREEN : S->ageMin >= 0 && S->ageMin < 30 ? C_YELLOW : C_RED;
+                const int cx0 = L + 10, cy0 = y + 3 + lh / 2;
+                setPen((COLOR)dc, 1, P_SOLID); CBRUSH br((COLOR)dc, PAT_SOLID); br.set();
+                RCT d; d.set((short)(cx0 - 4), (short)(cy0 - 4), (short)(cx0 + 5), (short)(cy0 + 5)); d.drawOval(DRAW_OPAQUE); }
+            for (size_t i = 0; i < lines.size(); ++i) text((short)(L + 5 + (i == 0 ? 12 : 0)), (short)(y + 3 + lh / 2 + (int)i * lh), lines[i].first.c_str(), lines[i].second, zf, true, 0);
+            yTop = y + bh + 6;
+        }
+        if (!o.ok || stale) return RTX_OK;
+        // the columns: the visible strikes and the bar height from their spacing; every text measured so nothing leaves its bar / column
+        if (slot) {
+            std::vector<std::pair<int, int> > vis; double mxT = 0, mxA = 0;
+            for (size_t i = 0; i < o.rows.size(); ++i) { const opf::Row& r = o.rows[i]; if (!r.inBand || !(r.tot > 0 || r.add > 0)) continue;
+                PNT p; p.set((int)nb - 1, (float)r.px); const int yy = (int)p.v; if (yy < yTop || yy > bot - 3) continue;
+                vis.push_back(std::make_pair(yy, (int)i)); mxT = std::max(mxT, r.tot); mxA = std::max(mxA, r.add); }
+            int gap = 1000; for (size_t i = 1; i < vis.size(); ++i) gap = std::min(gap, std::abs(vis[i].first - vis[i - 1].first));
+            const int h = std::max(3, std::min(th + 2, (int)(gap * 0.8)));
+            const bool txt = h >= th - 3; const int cap = old ? 1 : 3;
+            for (const auto& vy : vis) {
+                const opf::Row& r = o.rows[(size_t)vy.second]; const int yy = vy.first, i = vy.second;
+                if (r.tot > 0 && mxT > 0) {   // Opt Vol, pointing left from the middle
+                    const bool key = i == o.up || i == o.dn, poc = i == o.poc && !key; const int t = std::min(cap, key || poc ? 3 : lmc::tier(r.rTot));
+                    const unsigned full = i == o.up ? C_RED : i == o.dn ? C_GREEN : poc ? C_CYAN : C_GREY;
+                    const unsigned fill = ((key || poc) && !old) ? full : lmc::blend(full, bg, t);
                     const std::string a = ovl::amountText(r.tot), q = ovl::ratioText(r.rTot, false);
-                    const unsigned ink = poc ? C_DARK : (key ? C_WHITE : lmc::textColour(t));
-                    text((short)(x0 + 3), (short)yy, a.c_str(), ink, zf, true, 0);
-                    if (pf >= 0 && (pf >= 0.7 || pf <= 0.3) && w > textW(a.c_str(), zf, true) + 16) text((short)(mid - 3), (short)yy, pf >= 0.7 ? "P" : "C", ink, zf - 1 < 10 ? 10 : zf - 1, true, 1);
-                    text((short)(x0 - 3), (short)yy, q.c_str(), lmc::textColour(t), zf, t >= 3, 1);
+                    const int aw = txt ? textW(a.c_str(), zf, true) : 0, qw = txt ? textW(q.c_str(), zf, t >= 3) : 0;
+                    const int room = std::max(4, cw - 6 - (txt ? qw + 4 : 0));
+                    int w = (int)(room * r.tot / mxT + 0.5); const bool amt = txt && aw + 6 <= room; if (amt) w = std::max(w, aw + 6); else if (txt) ++S->amountsCut;
+                    w = std::max(3, std::min(w, room)); const int x0 = mid - w;
+                    if ((key || poc) && !old) box(x0, yy - h / 2, mid, yy + h / 2, fill, C_WHITE, 1); else box(x0, yy - h / 2, mid, yy + h / 2, fill, fill, 0);   // white outline on OpRes / OpSup / OPoc
+                    const double pf = opf::putShare(r);
+                    if (pf > 0 && !poc) { const int pw = (int)((w - ((key && !old) ? 2 : 0)) * pf + 0.5); const unsigned dk = lmc::blend(0x00000000, fill, 1); box(x0 + ((key && !old) ? 1 : 0), yy - h / 2 + 1, x0 + ((key && !old) ? 1 : 0) + pw, yy + h / 2 - 1, dk, dk, 0); }
+                    if (txt) {
+                        const unsigned ink = (poc && !old) ? C_DARK : (key && !old) ? C_WHITE : lmc::textColour(t);
+                        if (amt) text((short)(x0 + 3), (short)yy, a.c_str(), ink, zf, true, 0);
+                        if (pf >= 0 && (pf >= 0.7 || pf <= 0.3) && w >= aw + 20) text((short)(mid - 3), (short)yy, pf >= 0.7 ? "P" : "C", ink, zf, true, 1);
+                        text((short)(x0 - 3), (short)yy, q.c_str(), lmc::textColour(t), zf, t >= 3, 1);
+                    }
+                    ++S->drawn;
                 }
-                ++S->drawn;
-            }
-            // 30m change, green, pointing right
-            if (r.add > 0 && mxA > 0) {
-                const int t = lmc::tier(r.rAdd); const unsigned fill = lmc::blend(C_GREEN, bg, t);
-                const int room = cw - 34, w = std::max(txt ? 24 : 3, (int)(room * r.add / mxA + 0.5));
-                box(mid + 1, yy - h / 2, mid + 1 + w, yy + h / 2, fill, fill, 0);
-                if (txt) {
+                if (r.add > 0 && mxA > 0) {   // 30m change, green, pointing right
+                    const int t = std::min(cap, lmc::tier(r.rAdd)); const unsigned fill = lmc::blend(C_GREEN, bg, t);
                     const std::string a = ovl::amountText(r.add), q = ovl::ratioText(r.rAdd, false);
-                    text((short)(mid + w - 2), (short)yy, a.c_str(), t >= 2 ? C_DARK : lmc::textColour(t), zf, true, 1);
-                    text((short)(mid + w + 4), (short)yy, q.c_str(), lmc::blend(C_GREEN, bg, std::max(1, t)), zf, t >= 3, 0);
+                    const int aw = txt ? textW(a.c_str(), zf, true) : 0, qw = txt ? textW(q.c_str(), zf, t >= 3) : 0;
+                    const int room = std::max(4, cw - 6 - (txt ? qw + 4 : 0));
+                    int w = (int)(room * r.add / mxA + 0.5); const bool amt = txt && aw + 6 <= room; if (amt) w = std::max(w, aw + 6); else if (txt) ++S->amountsCut;
+                    w = std::max(3, std::min(w, room));
+                    box(mid + 1, yy - h / 2, mid + 1 + w, yy + h / 2, fill, fill, 0);
+                    if (txt) {
+                        if (amt) text((short)(mid + w - 2), (short)yy, a.c_str(), t >= 2 ? C_DARK : lmc::textColour(t), zf, true, 1);
+                        text((short)(mid + w + 4), (short)yy, q.c_str(), lmc::blend(C_GREEN, bg, std::max(1, t)), zf, t >= 3, 0);
+                    }
                 }
             }
         }
-        // the three lines: stop at the price pane edge (the columns' left edge), label right-aligned above
-        auto stub = [&](int i, unsigned col, const char* tag) {
-            if (i < 0) { return; }
+        // the three lines: from the label's start to the price pane edge; (review) one strike = one merged label, labels never overprint
+        struct Lab { int y = 0; std::string text; unsigned col = 0; };
+        std::vector<Lab> labs;
+        auto add = [&](int i, unsigned col, const char* tag) {
+            if (i < 0) return;
             const opf::Row& r = o.rows[(size_t)i]; PNT p; p.set((int)nb - 1, (float)r.px); const int yy = (int)p.v;
             if (yy < top + 2 || yy > bot - 2) return;
-            const std::string lab = opf::levelName(tag, r, S->off, dec) + " \xB7 " + opf::stateText(opf::stateOf(o, i));
-            hline(L - 4 - textW(lab.c_str(), zf + 1, true), L - 2, yy, col, 2);   // (Rassul 13:12 "cut the line before the writing") the line only as long as its label
-            text((short)(L - 4), (short)(yy - th / 2 - 1), lab.c_str(), col, zf + 1, true, 1); };
-        stub(o.up, C_RED, "OpRes"); stub(o.dn, C_GREEN, "OpSup");
-        if (o.poc >= 0) { const char* tg = S->ctx.dir > 0 ? "OPoc Rly" : "OPoc Cob"; stub(o.poc, C_CYAN, tg); }
+            for (Lab& x : labs) if (x.y == yy) { x.text = std::string(tag) + " / " + x.text; ++S->labelsMerged; return; }
+            Lab l; l.y = yy; l.col = col; l.text = opf::levelName(tag, r, S->off, dec) + " \xB7 " + opf::stateText(opf::stateOf(o, i)); labs.push_back(l); };
+        add(o.up, C_RED, "OpRes"); add(o.dn, C_GREEN, "OpSup"); add(o.poc, C_CYAN, "OPoc");
+        std::sort(labs.begin(), labs.end(), [](const Lab& a, const Lab& b) { return a.y < b.y; });
+        int lastY = -100000;
+        for (Lab& l : labs) {
+            const int lw = textW(l.text.c_str(), zf + 1, true);
+            hline(L - 4 - lw, L - 2, l.y, l.col, 2);
+            int ty = l.y - th / 2 - 1; if (ty < lastY + th + 1) { ty = lastY + th + 1; ++S->labelsMoved; }
+            lastY = ty;
+            text((short)(L - 4), (short)ty, l.text.c_str(), l.col, zf + 1, true, 1);
+        }
     } catch (...) {}
     return RTX_OK;
 }
@@ -305,6 +346,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - Opt Vol (today) and 30m change columns from MenthorQ, OpRes / OpSup / OPoc lines and the options read; sits left of the Limit Profile's Key Levels column.");
-    p->setVersion("1.0.0");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("1.0.1");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }
