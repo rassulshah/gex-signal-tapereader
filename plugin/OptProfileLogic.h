@@ -23,7 +23,8 @@
 
 namespace opf {
 
-static const char* const VERSION = "1.2.0";   // (1.2.0, 2026-12-09 15:10-15:13 CT, Rassul "why is the 30 min change not being displayed" -> "ok"): an EXPIRY RESET (a snapshot whose total is under 90% of the one before - the 3:00 PM ES 0DTE expiry took 7300 from 12,384 to 8,205) starts the 30m change over: it counts from the reset ("since 3:00"), none on the reset snapshot itself
+static const char* const VERSION = "1.3.0";   // (1.3.0, 2026-12-09 15:31 CT, Rassul "each line needs to be no longer than 1 line so you can abbreviate , for example builiding can be build"): the read lines are compact - "opR 27000 +154 Build +22 C77%" (Build / Hold / Quiet, no brackets, the chart price only)
+// was VERSION = "1.2.0";   // (1.2.0, 2026-12-09 15:10-15:13 CT, Rassul "why is the 30 min change not being displayed" -> "ok"): an EXPIRY RESET (a snapshot whose total is under 90% of the one before - the 3:00 PM ES 0DTE expiry took 7300 from 12,384 to 8,205) starts the 30m change over: it counts from the reset ("since 3:00"), none on the reset snapshot itself
 // was VERSION = "1.1.0";   // (1.1.0, 2026-12-09 14:43-14:57 CT, Rassul "to save space, make opRes like OR and opsup like OS", "update OR to opR and OS to opS"): opR / opS
 // was VERSION = "1.0.1";   // (1.0.1, 13:50 CT independent review) 30m window <= 45 min, OPoc zone inside the band, the read always 3 lines, whole-point distances, strike names
 // was "1.0.0" (13:15 CT) the read = 3 lines: OpRes / OPoc / OpSup
@@ -52,6 +53,7 @@ inline int stateOf(const Out& o, int i)   // 2 Building, 1 Holding, 0 Quiet, -1 
     const double q = o.rows[(size_t)i].add / o.medAdd; return q >= STRONG ? 2 : q >= 1.0 ? 1 : 0;
 }
 inline const char* stateText(int s) { return s == 2 ? "Building" : s == 1 ? "Holding" : s == 0 ? "Quiet" : "-"; }
+inline const char* stateShort(int s) { return s == 2 ? "Build" : s == 1 ? "Hold" : s == 0 ? "Quiet" : "-"; }   // (1.3.0) the read
 inline double putShare(const Row& r) { return (r.puts >= 0 && r.tot > 0) ? std::min(1.0, r.puts / r.tot) : -1; }
 
 // H = the file's volume history, off = the contract offset (chart - MenthorQ), px = the chart's last price, em = the expected move
@@ -122,13 +124,12 @@ inline std::string hhmm(long long key) { const long long s = ((key % 86400) + 86
 struct Line { std::string text; int col = 0; };
 inline std::string lineFor(const Out& o, int i, const char* tag, double px, double off, int dec)
 {
-    const Row& r = o.rows[(size_t)i];
-    std::string s = levelName(tag, r, off, dec) + " " + distText(r.px - px, dec) + " (";
-    std::string in;
-    if (o.hasAdd) { in = std::string(stateText(stateOf(o, i))) + " +" + ovl::intText(r.add); }
+    const Row& r = o.rows[(size_t)i];   // (1.3.0) one compact line: "opR 27000 +154 Build +22 C77%" (on another contract: the chart price only)
+    std::string s = std::string(tag) + " " + (std::fabs(off) < 1e-9 ? strikeTxt(r.k) : fmtPx(r.px, dec)) + " " + distText(r.px - px, dec);
+    if (o.hasAdd) s += std::string(" ") + stateShort(stateOf(o, i)) + " +" + ovl::intText(r.add);
     const std::string cp = cpText(r);
-    if (!cp.empty()) { in += (in.empty() ? "" : ", ") + cp; }
-    return in.empty() ? levelName(tag, r, off, dec) + " " + distText(r.px - px, dec) : s + in + ")";
+    if (!cp.empty()) s += " " + cp;
+    return s;
 }
 inline std::vector<Line> read(const Out& o, double px, double off, int dec, const char* dot)
 {

@@ -53,7 +53,7 @@
 #pragma comment(lib, "kernel32.lib")
 #endif
 
-#define OPF_VERSION "1.2.0"   // (1.2.0) the 30m change starts over after an expiry reset ("since 3:00"); (1.1.0)   // (1.1.0, 2026-12-09) opR / opS names; the verdict (Building / Holding / Quiet) under the line
+#define OPF_VERSION "1.3.0"   // (1.3.0) the read: one line per level, compact, never wrapped; (1.2.0)   // (1.2.0) the 30m change starts over after an expiry reset ("since 3:00"); (1.1.0)   // (1.1.0, 2026-12-09) opR / opS names; the verdict (Building / Holding / Quiet) under the line
 #define OPF_NAME "OptionsProfile"
 static const int COL_W = 120;            // each column; the Limit Profile reserves 2 x COL_W
 static const unsigned C_RED = 0x00EF4444, C_GREEN = 0x0022C55E, C_CYAN = 0x0022D3EE, C_GREY = 0x00CBD5E1, C_WHITE = 0x00F8FAFC,
@@ -70,7 +70,7 @@ struct OPState {
     opf::Out out; long long outKey = 0; double outPx = 0; int outDir = 0; double outOrg = 0, outExt = 0, outOff = 0;
     opf::Ctx ctx; std::string ctxText = "none";
     bool hasRect = false; bb::Rect rect; std::string place = "none";
-    int drawn = 0; long long draws = 0; long long ageMin = -1; long nbSeen = -1; long long nbChgMs = 0; int labelsMerged = 0, labelsMoved = 0, amountsCut = 0;
+    int drawn = 0; long long draws = 0; long long ageMin = -1; long nbSeen = -1; long long nbChgMs = 0; int labelsMerged = 0, labelsMoved = 0, amountsCut = 0; long long readCut = 0;   /* (1.3.0) words cut from a too-wide read line */
 };
 
 class OptionsProfile : public cppExtension {
@@ -178,7 +178,7 @@ void OptionsProfile::status(OPState& S, long long nowMs)
       << "PLACE," << S.place << "\n"
       << "OUT," << (o.ok ? "ok" : o.why) << ",30m " << (o.hasAdd ? opf::hhmm(o.t0) + "-" + opf::hhmm(o.t1) : std::string("none")) << (o.reset > 0 ? ",expiry reset " + opf::hhmm(o.reset) : std::string())
       << ",OpRes " << (o.up >= 0 ? o.rows[(size_t)o.up].px : 0) << ",OpSup " << (o.dn >= 0 ? o.rows[(size_t)o.dn].px : 0) << ",OPoc " << (o.poc >= 0 ? o.rows[(size_t)o.poc].px : 0) << "\n"
-      << "MQ_AGE_MIN," << S.ageMin << "\n" << "LABELS,merged " << S.labelsMerged << ",moved " << S.labelsMoved << ",amounts cut " << S.amountsCut << "\n"
+      << "MQ_AGE_MIN," << S.ageMin << "\n" << "LABELS,merged " << S.labelsMerged << ",moved " << S.labelsMoved << ",amounts cut " << S.amountsCut << ",read words cut " << S.readCut << "\n"
       << "DRAWN,bars " << S.drawn << ",draws " << S.draws << ",slots made " << hostSlotMade() << "\n";
     f.close(); std::remove(p.c_str()); std::rename(tmp.c_str(), p.c_str());
 }
@@ -256,13 +256,10 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             if (stale) { opf::Line a; a.text = S->ageMin < 0 ? std::string("MenthorQ: no options data") : "MenthorQ data " + std::to_string(S->ageMin) + " min old"; RL.push_back(a); }
             else RL = opf::read(o, S->outPx, S->off, dec, "\xB7");
             std::vector<std::pair<std::string, unsigned> > lines;
-            for (const opf::Line& l : RL) { const unsigned cc = l.col == 1 ? C_RED : l.col == 2 ? C_GREEN : l.col == 3 ? C_CYAN : C_HEAD;
-                std::string cur, word; const std::string s = l.text + " ";
-                for (char ch : s) { if (ch != ' ') { word += ch; continue; }
-                    const std::string t = cur.empty() ? word : cur + " " + word;
-                    if (!cur.empty() && textW(t.c_str(), zf, true) > Rt - L - 10 - (lines.empty() ? 12 : 0)) { lines.push_back(std::make_pair(cur, cc)); cur = word; } else cur = t;
-                    word.clear(); }
-                if (!cur.empty()) lines.push_back(std::make_pair(cur, cc)); }
+            for (const opf::Line& l : RL) { const unsigned cc = l.col == 1 ? C_RED : l.col == 2 ? C_GREEN : l.col == 3 ? C_CYAN : C_HEAD;   // (1.3.0) one line each, never wrapped:
+                std::string t = l.text; const int avail = Rt - L - 10 - (lines.empty() ? 12 : 0);           // too wide = the last words go (C / P share first)
+                while (textW(t.c_str(), zf, true) > avail) { const size_t k = t.rfind(' '); if (k == std::string::npos || std::count(t.begin(), t.end(), ' ') < 3) break; t.erase(k); ++S->readCut; }
+                lines.push_back(std::make_pair(t, cc)); }
             const int lh = zf + 3, bh = (int)lines.size() * lh + 6;
             box(L + 1, y, Rt - 1, y + bh, C_DARK, C_SEP, 1);
             {   const unsigned dc = S->ageMin >= 0 && S->ageMin < 10 ? C_GREEN : S->ageMin >= 0 && S->ageMin < 30 ? C_YELLOW : C_RED;
@@ -349,6 +346,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - Opt Vol (today) and 30m change columns from MenthorQ, OpRes / OpSup / OPoc lines and the options read; sits left of the Limit Profile's Key Levels column.");
-    p->setVersion("1.2.0");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("1.3.0");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }

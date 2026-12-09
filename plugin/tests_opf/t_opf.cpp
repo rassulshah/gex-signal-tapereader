@@ -43,7 +43,7 @@ int main() {
     CHECK(og.rows[(size_t)og.up].k == 3850 && og.rows[(size_t)og.dn].k == 3800 && og.rows[(size_t)og.poc].k == 3825);
     // 6. (1.0.1) the read is always 3 lines, the first OpRes, whole-point distance, the strike name
     std::vector<opf::Line> RL = opf::read(og, 3806.8, 0, 1, "|"); CHECK(RL.size() == 3);
-    CHECK(RL[0].text.compare(0, 13, "opR 3850 +43 ") == 0 && RL[1].col == 3 && RL[2].text.compare(0, 13, "opS 3800 -7 (") == 0);
+    CHECK(RL[0].text.compare(0, 13, "opR 3850 +43 ") == 0 && RL[1].col == 3 && RL[2].text.compare(0, 12, "opS 3800 -7 ") == 0);
     // 7. (1.0.1) a 3-hour gap is no 30m change
     ovl::Hist H2; ovl::parseLine(H2, "OVK|100,105"); ovl::parseLine(H2, "OVH|30000|2026-12-09|1,2"); ovl::parseLine(H2, "OVH|40800|2026-12-09|5,9");
     CHECK(!opf::build(H2, 0, 102, 10, opf::Ctx()).hasAdd);
@@ -60,5 +60,9 @@ int main() {
       opf::Out orr = opf::build(R, 0, 102, 10, opf::Ctx()); CHECK(orr.hasAdd && orr.sinceReset && orr.t0 == R.t[2] && orr.rows[0].add == 20 && orr.rows[1].add == 5);
       ovl::Hist N; ovl::parseLine(N, "OVK|100,105"); ovl::parseLine(N, "OVH|36000|2026-12-09|100,200"); ovl::parseLine(N, "OVH|37800|2026-12-09|95,190");   // a 5% dip is no reset
       opf::Out on = opf::build(N, 0, 102, 10, opf::Ctx()); CHECK(on.hasAdd && !on.sinceReset && on.reset == 0); }
+    // 12. (1.3.0) one compact line: "opR 3850 +43 Hold +.. C..%", no brackets / commas; on another contract the chart price only
+    CHECK(RL[0].text.find('(') == std::string::npos && RL[0].text.find(',') == std::string::npos && RL[0].text.size() <= 32);
+    { std::vector<opf::Line> RO = opf::read(o2, 112 + 69.25, 69.25, 2, "|"); CHECK(RO[0].text.compare(0, 11, "opR 184.25 ") == 0); }
+    for (const auto& l : RL) std::cout << l.text << "\n";
     std::cout << (fails ? "FAILED " : "ALL PASS ") << fails << "\n"; return fails ? 1 : 0;
 }
