@@ -55,7 +55,6 @@
 #define OPF_VERSION "1.0.0"
 #define OPF_NAME "OptionsProfile"
 static const int COL_W = 120;            // each column; the Limit Profile reserves 2 x COL_W
-static const int LINE_LEN = 150;         // the OpRes / OpSup / OPoc stubs in the price area
 static const unsigned C_RED = 0x00EF4444, C_GREEN = 0x0022C55E, C_CYAN = 0x0022D3EE, C_GREY = 0x00CBD5E1, C_WHITE = 0x00F8FAFC,
                       C_HEAD = 0x00E6E8EC, C_MUT = 0x008A909C, C_SEP = 0x002C313D, C_DARK = 0x000F1115;
 
@@ -291,8 +290,8 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             if (i < 0) { return; }
             const opf::Row& r = o.rows[(size_t)i]; PNT p; p.set((int)nb - 1, (float)r.px); const int yy = (int)p.v;
             if (yy < top + 2 || yy > bot - 2) return;
-            hline(L - LINE_LEN, L - 2, yy, col, 2);
             const std::string lab = opf::levelName(tag, r, S->off, dec) + " \xB7 " + opf::stateText(opf::stateOf(o, i));
+            hline(L - 4 - textW(lab.c_str(), zf + 1, true), L - 2, yy, col, 2);   // (Rassul 13:12 "cut the line before the writing") the line only as long as its label
             text((short)(L - 4), (short)(yy - th / 2 - 1), lab.c_str(), col, zf + 1, true, 1); };
         stub(o.up, C_RED, "OpRes"); stub(o.dn, C_GREEN, "OpSup");
         if (o.poc >= 0) { const char* tg = S->ctx.dir > 0 ? "OPoc Rly" : "OPoc Cob"; stub(o.poc, C_CYAN, tg); }
