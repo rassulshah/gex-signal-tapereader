@@ -13,8 +13,9 @@ int main(int argc, char** argv) {
     { // low SR on candle 0, turn: candle 1 higher high than ... need high over the 3 before
       auto C = lowSeq({{110,100},{108,101},{112,102}}); CHECK(pivotOf(C, -1, 1000, pe) == 1 && pe == 1000, "turn on the SR candle"); }
     { auto C = lowSeq({{110,100},{108,101}}); CHECK(pivotOf(C, -1, 1000, pe) == -1, "undecided"); }
-    { auto C = lowSeq({{110,100},{105,99},{104,98},{103,97},{102,96},{120,110}}); CHECK(pivotOf(C, -1, 1000, pe) == 0 && pe == 1000 + 4 * 180, "kept going past 3"); }
-    { auto C = lowSeq({{110,100},{105,99},{104,98},{103,97},{104,98},{111,105}}); CHECK(pivotOf(C, -1, 1000, pe) == 1 && pe == 1000 + 3 * 180, "low 3 candles on, then turn"); }
+    { auto C = lowSeq({{110,100},{105,99},{104,98},{103,97},{102,96},{120,110}}); CHECK(pivotOf(C, -1, 1000, pe) == 0 && pe == 1000 + 3 * 180, "kept going past 2 (1.6.2)"); }
+    { auto C = lowSeq({{110,100},{105,99},{104,98},{103,97},{104,98},{111,105}}); CHECK(pivotOf(C, -1, 1000, pe) == 0, "low 3 candles on = kept going (1.6.2)"); CHECK(pivotOf(C, -1, 1000, pe, 3) == 1 && pe == 1000 + 3 * 180, "a 3-candle window still turns"); }
+    { auto C = lowSeq({{110,100},{105,99},{104,98},{105,99},{111,105}}); CHECK(pivotOf(C, -1, 1000, pe) == 1 && pe == 1000 + 2 * 180, "low 2 candles on, then turn (1.6.2)"); }
     { auto C = lowSeq({{100,90},{102,91},{99,88},{120,95}}); CHECK(pivotOf(C, 1, 1000, pe) == 1 && pe == 1000 + 3*0 + 180*1, "high side: high on +1, turn when low under 3 before"); }
     { auto C = lowSeq({{110,100}}); CHECK(pivotOf(C, -1, 999, pe) == -1, "candle not in C"); CHECK(pivotOf(C, 0, 1000, pe) == -1, "bad side"); }
     // journal: P parse, shown, legacy
@@ -35,14 +36,6 @@ int main(int argc, char** argv) {
       for (auto& c : lowSeq({{110,100},{108,101},{112,102}})) d.add(c);
       CHECK(d.pivots.size() == 1 && d.pivots[0].ok == 1 && d.pivots[0].pivEnd == 1000 && d.waitingPivots() == 0, "decider decides the watched pivot");
       d.pivots.clear(); d.restart(); CHECK(d.waitingPivots() == 0, "nothing left"); d.watchPivot(1, 5000); d.restart(); CHECK(d.waitingPivots() == 1, "restart keeps waiting ones"); }
-    // (1.5.0) tuned PIVOT_BARS: the file's value for this market only, 1 .. 6, else -1; the decider uses it
-    CHECK(tunedPivotBars("VERSION|1\nMARKET|ES\nPIVOT_BARS|4\nSTATUS|x\n", "ES") == 4, "tuned 4");
-    CHECK(tunedPivotBars("VERSION|1\r\nMARKET|ES\r\nPIVOT_BARS|4\r\n", "ES") == 4, "CRLF");
-    CHECK(tunedPivotBars("VERSION|1\nMARKET|NQ\nPIVOT_BARS|4\n", "ES") == -1, "other market");
-    CHECK(tunedPivotBars("VERSION|1\nMARKET|ES\nPIVOT_BARS|9\n", "ES") == -1 && tunedPivotBars("MARKET|ES\nPIVOT_BARS|4\n", "ES") == -1 && tunedPivotBars("", "ES") == -1, "garbage refused");
-    { auto C = lowSeq({{110,100},{105,99},{104,98},{103,97},{102,96},{120,110}}); CHECK(pivotOf(C, -1, 1000, pe, 4) == 1, "pb 4 keeps a low 4 candles on");
-      Decider d; d.setMarket("ES"); d.spb = 180; d.overnight = false; d.pivotBars = 4; d.watchPivot(-1, 1000); for (auto& c : C) d.add(c);
-      CHECK(d.pivots.size() == 1 && d.pivots[0].ok == 1, "decider uses its pivotBars"); }
     // real journals
     for (int a = 1; a + 1 < argc; a += 2) {
         std::ifstream jf(argv[a]); Journal J; std::string l; while (std::getline(jf, l)) J.add(l);
