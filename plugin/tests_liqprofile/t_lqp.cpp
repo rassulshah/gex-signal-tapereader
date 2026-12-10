@@ -46,6 +46,12 @@ int main() {
     Tracker Z; Z.big = 10; Z.onEvent(ev(NEW, 1, 100.0, 50, 1, 1000)); Z.onEvent(ev(NEW, 0, 110.0, 50, 2, 1000));
     Z.tradedThrough(100.5, 109.5, 1100); CHECK(Z.live.size() == 2);
     Z.tradedThrough(99.75, 109.5, 1100); CHECK(Z.live.size() == 1 && Z.live.count(2) && Z.through == 1 && Z.segs.size() == 1 && Z.segs[0].t1 == 1100);
+    // (1.3.5) the bid price traded through = taken: 50 lots filled at 100 (recorded, so the day file reloads it)
+    CHECK(Z.fills.size() == 1 && Z.fills[0].lots == 50 && Z.fills[0].px == 100.0 && Z.fills[0].side == 1 && Z.throughLots == 50 && !Z.out.empty() && Z.out.back().rfind("F|1100|1|", 0) == 0);
+    { // a support box judged: touched, then the candle closed through it with the bid taken (traded through) -> B with the lots, not P
+      std::vector<Bar> Bb; Bar x; x.t = 1080; x.h = 102; x.l = 100.6; x.c = 101; Bb.push_back(x);
+      x.t = 1140; x.h = 101; x.l = 99.5; x.c = 99.6; Bb.push_back(x);
+      const Trace tr = judge(Bb, 99.9, 100.5, true, 1000, Z.fills, 1200, 1); CHECK(tr.st == 'B' && tr.filled == 50); }
     Z.dropStale(1000 + MAX_AGE_S + 10); CHECK(Z.live.empty() && Z.stale == 1);
     Z.onEvent(ev(NEW, 1, 90.0, 50, 3, 2000)); Z.endAll(2100); CHECK(Z.live.empty());
     // --- review #10: the cap evicts the oldest only

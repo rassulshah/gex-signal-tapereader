@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.3.4";   // 1.3.4: the host draws the boxes see-through
+static const char* const VERSION = "1.3.5";   // 1.3.5 (10:54 Rassul "why does it say pulled .. didn't it break ? didnt they take the liquidity"): a big order price traded through with no FILL / DEL heard counts as FILLED there (it cannot have rested through the trade); the host's held -> broken re-check counts the lots taken during the break
+// was static const char* const VERSION = "1.3.4";   // 1.3.4: the host draws the boxes see-through
 // was static const char* const VERSION = "1.3.3";   // 1.3.3: a fill on the line between two boxes counts once (half-open boxes, as boxOf)
 // was static const char* const VERSION = "1.3.2";   // 1.3.2: host latch fixes (re-check review)
 // was static const char* const VERSION = "1.3.1";   // 1.3.1: trace label "A 2.6x 410 F"
@@ -83,7 +84,7 @@ public:
     long long big = 10, minRest = MIN_REST_S;
     std::unordered_map<long long, Open> live;
     std::vector<Seg> segs; std::vector<Fill> fills, pulls; std::vector<std::string> out;   // (1.2.0) pulls = big orders cancelled / moved away / cut under big (lots, at the old price; memory only, not in the day file)
-    long long events = 0, bad = 0, opened = 0, dropShort = 0, evicted = 0, stale = 0, through = 0;
+    long long events = 0, bad = 0, opened = 0, dropShort = 0, evicted = 0, stale = 0, through = 0, throughLots = 0;
     bool sorted = true;
     void onEvent(const Ev& e) {
         ++events;
@@ -117,7 +118,9 @@ public:
     // (review #3) a bid price traded below (an offer above) cannot still be resting: the DEL was missed - end it there
     void tradedThrough(double lo, double hi, long long t) {
         for (auto it = live.begin(); it != live.end();) { const Open& o = it->second;
-            if ((o.side == 1 && lo < o.px) || (o.side == 0 && hi > o.px)) { piece(o, t); it = live.erase(it); ++through; } else ++it; }
+            if ((o.side == 1 && lo < o.px) || (o.side == 0 && hi > o.px)) {   // (1.3.5) price traded through it: it was taken (the FILL was not heard)
+                piece(o, t); Fill f; f.t = t; f.side = o.side; f.px = o.px; f.lots = o.size; addFill(f, true); throughLots += o.size;
+                it = live.erase(it); ++through; } else ++it; }
     }
     // (review #3) the feed went silent (reconnect) or an order was not heard of for MAX_AGE_S: end what is open at `t`
     void endAll(long long t) { for (const auto& kv : live) piece(kv.second, t); live.clear(); }
