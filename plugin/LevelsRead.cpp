@@ -59,7 +59,7 @@ static int lvrBoxTicks(const std::string& m) { return m == "NQ" ? 20 : m == "CL"
 
 struct LRState {
     std::string sym, chart, mkt; long spb = 0; double tick = 0;
-    long long calcMs = -100000, statusMs = -100000; long n = 0; RTDATE lastRaw = 0; int pwDir = 0; std::vector<double> closes; std::string symKey; double shi = NAN, slo = NAN, px = NAN;
+    long long calcMs = -100000, statusMs = -100000; long n = 0; RTDATE lastRaw = 0; int pwDir = 0; long long sessKey = -1; long long wrapBuild = -1; int wrapW = -1; std::vector<std::pair<std::string, COLOR> > wrapped; std::vector<double> closes; std::string symKey; double shi = NAN, slo = NAN, px = NAN;
     lvr::In in; lvr::Out out; std::string waveNote = "not read", levelsNote, optsNote, liqNote, lastErr; long long draws = 0, builds = 0; int drawnLines = 0;
 };
 
@@ -102,16 +102,19 @@ void LevelsRead::session(LRState& S) {
     const RTDATE last = (RTDATE)times[n - 1]; S.px = (double)cl[n - 1];
     S.closes.clear(); for (long i = std::max(0L, n - 6); i < n; ++i) { const double c = cl[i]; if (std::isfinite(c)) S.closes.push_back(c); }   // the reaction (last 6 closes)
     if (n == S.n && last == S.lastRaw && std::isfinite(S.shi)) { const double h = hi[n - 1], l = lo[n - 1]; if (std::isfinite(h)) S.shi = std::max(S.shi, h); if (std::isfinite(l)) S.slo = std::min(S.slo, l); return; }
-    S.n = n; S.lastRaw = last;
     auto key = [this](RTDATE d) -> long long { struct tm t; std::memset(&t, 0, sizeof t); if (!getLocaltime(d, &t)) return -1;
         long long y = t.tm_year + 1900; const unsigned m = (unsigned)t.tm_mon + 1, dd = (unsigned)t.tm_mday;   // days from civil (review: no month-end gaps)
         y -= m <= 2; const long long era = (y >= 0 ? y : y - 399) / 400; const unsigned yoe = (unsigned)(y - era * 400);
         const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + dd - 1; const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
         const long long days = era * 146097 + (long long)doe; return t.tm_hour >= 17 ? days + 1 : days; };   // 17:00 starts the next session
     const long long k = key(last); double h = NAN, l = NAN;
+    if (k == S.sessKey && n > S.n && n - S.n <= 50 && std::isfinite(S.shi)) {   // (re-check) the same session: only the new candles
+        for (long i = S.n - 1; i < n; ++i) { const double bh = hi[i], bl = lo[i]; if (std::isfinite(bh)) S.shi = std::max(S.shi, bh); if (std::isfinite(bl)) S.slo = std::min(S.slo, bl); }
+        S.n = n; S.lastRaw = last; return; }
+    S.sessKey = k;
     for (long i = n - 1; i >= 0 && n - i <= 20000; --i) { if (key((RTDATE)times[i]) != k) break;
         const double bh = hi[i], bl = lo[i]; if (std::isfinite(bh)) h = std::isfinite(h) ? std::max(h, bh) : bh; if (std::isfinite(bl)) l = std::isfinite(l) ? std::min(l, bl) : bl; }
-    S.shi = h; S.slo = l;
+    S.shi = h; S.slo = l; S.n = n; S.lastRaw = last;
 }
 
 void LevelsRead::inputs(LRState& S) {
@@ -135,7 +138,7 @@ void LevelsRead::inputs(LRState& S) {
         else { S.pwDir = (int)d; S.waveNote = d > 0 ? "Rly" : "Cob"; } }
     // (1.1.0) the Liquidity Profile's wave (pullback / target boxes): live while Price Wave has it and price has not gone back through its origin
     v.clear(); pfb::Wave w;
-    if (bb::bbGet(bb::key("LRA_PFP_", S.sym, S.spb, S.chart), v) && pfb::decWave(v, -1, w)) S.in.wave = w;
+    if (bb::bbGet(bb::key("LRA_PFP_", S.sym, S.spb, S.chart), v) && pfb::decWave(v, lvrMs(), w)) S.in.wave = w;   // (re-check) fresh only (30 s): a stalled Liquidity Profile never keeps a wave alive
     S.in.waveOn = S.pwDir != 0 && S.in.wave.dir == S.pwDir && std::isfinite(S.px) && (S.pwDir > 0 ? S.px >= S.in.wave.org : S.px <= S.in.wave.org);
     if (S.pwDir != 0 && S.in.wave.dir == 0) S.waveNote += " (no lsLiqProfile 1.2.2+ wave on this chart)";
     else if (S.pwDir != 0 && !S.in.waveOn) S.waveNote += " (failed / not the Liquidity Profile's wave)";
@@ -156,12 +159,16 @@ void LevelsRead::render(LRState& S) {
     const int room = x1 - x0 - 12;
     auto meas = [this](const std::string& t) { return (int)getTextWidth(t.c_str(), -1); };
     // every line wrapped to the box width (review: nothing cut from the end); at most 12 rows in all
+    if (S.wrapBuild != S.builds || S.wrapW != room) {   // (re-check) wrapped once per build / width, not on every draw; the stops line always kept
+        S.wrapBuild = S.builds; S.wrapW = room; S.wrapped.clear();
+        if (!S.out.ok) S.wrapped.push_back(std::make_pair(S.out.why.empty() ? std::string("waiting for the profiles") : S.out.why, (COLOR)0x009CA3AF));
+        else for (size_t i = 0; i < S.out.lines.size(); ++i) { const lvr::Line& L = S.out.lines[i];
+            const COLOR c = L.col == lvr::GREEN ? (COLOR)0x0022C55E : L.col == lvr::RED ? (COLOR)0x00EF4444 : L.col == lvr::GREY ? (COLOR)0x009CA3AF : (COLOR)0x00D4D7DD;
+            const std::vector<std::string> w = lvr::wrap(L.text, room, 3, meas);
+            const size_t left = (i + 1 < S.out.lines.size()) ? 3 : 0;   // room kept for the last (stops) line
+            for (const std::string& r : w) { if (S.wrapped.size() + left < 16 || i + 1 == S.out.lines.size()) S.wrapped.push_back(std::make_pair(r, c)); } } }
     struct Row { std::string t; COLOR c; };
-    std::vector<Row> rows;
-    if (!S.out.ok) rows.push_back({ S.out.why.empty() ? std::string("waiting for the profiles") : S.out.why, (COLOR)0x009CA3AF });
-    else for (const lvr::Line& L : S.out.lines) {
-        const COLOR c = L.col == lvr::GREEN ? (COLOR)0x0022C55E : L.col == lvr::RED ? (COLOR)0x00EF4444 : L.col == lvr::GREY ? (COLOR)0x009CA3AF : (COLOR)0x00D4D7DD;
-        for (const std::string& r : lvr::wrap(L.text, room, 3, meas)) { if (rows.size() < 12) rows.push_back({ r, c }); } }
+    std::vector<Row> rows; for (const auto& p : S.wrapped) rows.push_back({ p.first, p.second });
     const int h = 22 + (int)rows.size() * 14;
     if (T + 4 + h > B) return;
     { RCT g; g.set(lvrC(x0), lvrC(T + 4), lvrC(x1), lvrC(T + 4 + h)); setPen((COLOR)0x002C313D, 1, P_SOLID); g.draw(1, (COLOR)0x002C313D, (COLOR)0x00141821, DRAW_OPAQUE, PAT_SOLID); }

@@ -21,7 +21,7 @@ int main() {
       CHECK(R.lines[0].col == lvr::GREEN && R.lines[0].text == "Price is pulling back toward 3797.6-3801.6: bids 2.2x holding, options 3800 building (P64%) and PDL - strong buy zone?");
       CHECK(R.lines[1].col == lvr::RED && R.lines[1].text == "Then price targets 3846.0-3850.0: offers 2.4x and options 3850 building (C93%) - likely to stall there?");
       CHECK(R.lines[2].col == lvr::RED && R.lines[2].text.find("3824.1 LonHI, offers 1.6x were pulled") != std::string::npos && R.lines[2].text.find("likely to give way") != std::string::npos);
-      CHECK(R.lines[3].text == "Plan: buy 3801.6, stop 3787.2, take profit 3824.1 then 3846.0 (1.6R)?");
+      CHECK(R.lines[3].text == "Plan: buy 3801.6, stop 3787.2, take profit 3846.0 (3.1R)?");   // LonHI is likely to give way: not a take-profit
       CHECK(R.lines[4].col == lvr::WHITE && R.lines[4].text == "Stops sit above 3841.7 PDH (new high) and under 3778.1 LonLO (new low)."); }
     // a weak (1-source) pullback zone: no plan; price inside it: "testing"
     { lvr::In in = gold(); in.op.clear(); in.waveOn = true; in.wave.dir = 1; in.wave.org = 3789.2; in.wave.ext = 3826.0; in.px = 3812.0;
@@ -45,6 +45,17 @@ int main() {
       CHECK(R.lines[1].col == lvr::RED && R.lines[1].text.rfind("If it breaks, price targets 83.34 PFH", 0) == 0);
       CHECK(R.lines[2].col == lvr::GREEN && R.lines[2].text.rfind("If it holds, price likely falls back to 82.42-82.56 PhrL/HVL", 0) == 0 && R.lines[2].text.find("bids 2.4x resting") != std::string::npos);
       CHECK(R.lines.back().text == "Stops sit above 83.11 ONH (new high) and under 82.00 opS (new low)."); }
+    // re-check: a target box price already passed is not a target; flat on bids = support (green)
+    { lvr::In in; in.px = 5060; in.tick = 0.25; in.box = 1.0; in.waveOn = true; in.wave.dir = 1; in.wave.org = 5000; in.wave.ext = 5040;
+      in.wave.pb = { B(5005, 5006, 3.0, true) }; in.wave.tg = { B(5048, 5050, 3.0, true), B(5062, 5064, 1.8, false) };
+      in.op = { O("S", 5005, 2.0, "Build", "P60%") }; in.lv = { L("PDL", 5006) };
+      const lvr::Out R = lvr::build(in); show(R);
+      CHECK(R.lines.size() >= 2 && R.lines[1].text.find("targets 5062.00-5064.00") != std::string::npos);
+      for (const auto& l : R.lines) CHECK(l.text.find("5048") == std::string::npos); }
+    { lvr::In in; in.px = 5000; in.tick = 0.25; in.box = 1.0; in.closes = { 5000, 5000.25, 5000, 4999.75, 5000 };
+      in.lv = { L("PDL", 5000) }; in.lq = { Q('B', 4999.5, 5000.5, 3.0, "", "PDL") };
+      const lvr::Out R = lvr::build(in); show(R);
+      CHECK(R.lines[0].col == lvr::GREEN && R.lines[0].text.find("Price is testing 5000.00 PDL, where bids 3.0x resting - likely to hold?") == 0); }
     // helpers: float ticks, names, wrap, bad input
     CHECK(lvr::decimals((double)0.1f) == 1 && lvr::decimals((double)0.01f) == 2 && lvr::decimals(0.25) == 2 && lvr::decimals((double)0.00005f) == 5 && lvr::decimals((double)0.0005f) == 4);
     CHECK(lvr::tokIs("PFH/PDH/R1", true) && lvr::tokIs("LonLO/S1", false) && !lvr::tokIs("HVL", false) && !lvr::tokIs("DPoc", true) && lvr::tokIs("R2", true) && lvr::tokIs("ALO", false) && !lvr::tokIs("Open", true));

@@ -114,7 +114,8 @@ inline std::vector<Zone> zones(const In& in) {
     for (const pfb::Opt& o : in.op) { if (std::isfinite(o.px) && optCounts(&o)) it.push_back({ o.px, 'O', o.role == "S" ? std::string("options") : o.role, false, o.ratio }); }
     for (const pfb::Liq& q : in.lq) {
         if (!std::isfinite(q.lo) || !std::isfinite(q.hi)) continue;
-        it.push_back({ (q.lo + q.hi) / 2, 'L', q.level.empty() ? std::string(q.side == 'A' ? "offers" : "bids") : first(q.level), q.state == "pulled", q.ratio });
+        const double mid = in.tick > 0 ? std::round((q.lo + q.hi) / 2 / in.tick) * in.tick : (q.lo + q.hi) / 2;   // (re-check) on the tick
+        it.push_back({ mid, 'L', q.level.empty() ? std::string(q.side == 'A' ? "offers" : "bids") : first(q.level), q.state == "pulled", q.ratio });
     }
     std::stable_sort(it.begin(), it.end(), [](const It& a, const It& b) { return a.px < b.px; });
     std::vector<Zone> Z; std::vector<std::vector<It> > M; const double gap = 2 * in.box, cap = 4 * in.box;
@@ -170,8 +171,9 @@ inline Out build(const In& in) {
         }
         // 2 the target liquidity
         const pfb::Box* tg = nullptr;
-        for (const pfb::Box& b : W.tg) { if (b.gold) tg = &b; }
-        if (!tg) for (const pfb::Box& b : W.tg) { if (!tg || b.ratio > tg->ratio) tg = &b; }
+        auto ahead = [&](const pfb::Box& b) { return up ? b.lo > px : b.hi < px; };   // (re-check) only target liquidity still ahead of price
+        for (const pfb::Box& b : W.tg) { if (b.gold && ahead(b)) tg = &b; }
+        if (!tg) for (const pfb::Box& b : W.tg) { if (ahead(b) && (!tg || b.ratio > tg->ratio)) tg = &b; }
         double tNear = NAN;
         if (tg) {
             const At a = at(in, tg->lo, tg->hi, pad, up ? 'A' : 'B');
@@ -194,7 +196,7 @@ inline Out build(const In& in) {
             const std::string what = joinAnd(p);
             t += (t.empty() ? std::string("On the way: ") : std::string("; ")) + rng(z.lo, z.hi) + " " + z.name + (what.empty() ? std::string() : ", " + what)
                  + (weak ? " - likely to give way" : firm ? (up ? " - may slow it" : " - may slow the drop") : "");
-            if (i == 0) t1 = up ? z.lo : z.hi;
+            if (!std::isfinite(t1) && !weak) t1 = up ? z.lo : z.hi;   // (re-check) never take profit at a level that is likely to give way
         }
         if (!t.empty()) { Line L; L.col = tgCol; L.text = t + "."; R.lines.push_back(L); }
         // 4 the plan: only from a good+ pullback zone and a reward of 1R or more
@@ -202,7 +204,7 @@ inline Out build(const In& in) {
             const double stop = up ? W.org - in.box : W.org + in.box; const double T1 = std::isfinite(t1) ? t1 : tNear;
             if (std::isfinite(T1) && (up ? (T1 > entry && entry > stop) : (T1 < entry && entry < stop))) {
                 const double r = std::fabs(T1 - entry) / std::fabs(entry - stop);
-                if (r >= 1.0) {
+                if (r >= 1.0 && r <= 8.0) {   // (re-check) a reward over 8R means the stop or target is not meaningful
                     char rb[24]; std::snprintf(rb, sizeof rb, "%.1fR", r);
                     Line L; L.col = up ? GREEN : RED;
                     L.text = std::string("Plan: ") + (up ? "buy " : "sell ") + fmtP(entry, d) + ", stop " + fmtP(stop, d) + ", take profit " + fmtP(T1, d)
@@ -214,7 +216,7 @@ inline Out build(const In& in) {
     } else {
         // no live Rly / Cob: the nearest meaningful level liquidity in the way price is moving, then what comes next
         R.mode = 2;
-        const std::vector<Zone> Z = zones(in); std::vector<const Zone*> upz, dnz; const Zone* in0 = nullptr;
+        const std::vector<Zone> Z = zones(in); std::vector<const Zone*> upz, dnz; const Zone* in0 = nullptr;   // (sides: zones above price are resistance, below support)
         for (const Zone& z : Z) {
             if (!meaningful(z)) continue;
             if (px >= z.lo - in.box * 0.25 && px <= z.hi + in.box * 0.25) { if (!in0) in0 = &z; continue; }
@@ -229,9 +231,12 @@ inline Out build(const In& in) {
             else if (mv < 0 && !dnz.empty()) { f = dnz[0]; fside = -1; }
             else if (!upz.empty() && (dnz.empty() || upz[0]->lo - px <= px - dnz[0]->hi)) { f = upz[0]; fside = 1; }
             else if (!dnz.empty()) { f = dnz[0]; fside = -1; }
-        } else fside = mv >= 0 ? 1 : -1;
+        } else {   // (re-check) price inside the zone: support if the big orders there are bids (or price came down into it), resistance if offers
+            const At a0 = at(in, f->lo, f->hi, pad, 0);
+            fside = a0.liq ? (a0.liq->side == 'B' ? -1 : 1) : mv > 0 ? 1 : mv < 0 ? -1 : (px >= (f->lo + f->hi) / 2 ? -1 : 1);
+        }
         if (f) {
-            const At a = at(in, f->lo, f->hi, pad, 0);
+            const At a = at(in, f->lo, f->hi, pad, fside > 0 ? 'A' : 'B');   // offers at resistance, bids at support
             const bool weak = a.liq ? a.liq->state == "pulled" : (a.opt && a.opt->state == "Quiet");   // big orders decide first, options when there are none
             const bool firm = a.liq ? a.liq->state != "pulled" : (a.opt && a.opt->state == "Build");
             const std::string what = describe(a);
