@@ -58,7 +58,8 @@
 #define LQP_SEP "/"
 #endif
 
-#define LQP_VERSION "1.3.3"   // (1.3.3, 10:05 Rassul "fix"): the two last review items - a fill on a box line counts once, an older filled strip node keeps its lots
+#define LQP_VERSION "1.3.4"   // (1.3.4, 10:34 Rassul "make the purple boxes more transparent ... so i can see the candles"): translucent fill + thin edge
+// was LQP_VERSION "1.3.3"   // (1.3.3, 10:05 Rassul "fix"): the two last review items - a fill on a box line counts once, an older filled strip node keeps its lots
 // was LQP_VERSION "1.3.2"   // (1.3.2, re-check review): latches cleared on a symbol / roll / bar-size change, kept per 17:00 CT session, every A / H re-checked, a held box later broken with nothing filled = P, target boxes kept only when they held (A / H), newest labels win
 // was LQP_VERSION "1.3.1"   // (1.3.1, 09:55 Rassul "update to A 2.6x 410 F"): the trace label
 // was LQP_VERSION "1.3.0"   // (1.3.0, 2026-12-10 09:2x-09:36 Rassul "there should be some trace that it was there, especially if there was a reversal ... use a letter", "keep it faded , transparent", "not take up space to the right so you can show it going left", "mention how many contracts in the box ... or too its left"): boxes grow LEFT from their candle, labels left; a box price has decided becomes a hollow trace A / H / B / P with the lots filled
@@ -453,6 +454,7 @@ void LiqProfile::profiles(LQState& S, long long now) {
 }
 
 // colours (0x00RRGGBB): the violet faded toward the dark chart ground (IRT has no alpha; drawn behind the candles), gold LPoc, grey line
+static const COLOR C_VIOLET_T = 0x006A55B8, C_VIOLET_EDGE = 0x007A68C8;   // (1.3.4) the see-through fill (IRT's translucent blend) and its edge
 static const COLOR C_VIOLET = 0x00413766, C_GOLD = 0x00FACC15, C_GREYLINE = 0x006B7280, C_TEXT = 0x00E6E8EC, C_TAG = 0x009CA3AF;
 
 // ---- (1.2.0) the LEVEL STRIP ------------------------------------------------------------------------------------------------------------
@@ -658,8 +660,12 @@ void LiqProfile::drawBoxes(LQState& S, size_t k, bool back, std::vector<RCT>& us
         int y0 = std::max(T, std::min(ya, yb)) + 1, y1 = std::min(Bt, std::max(ya, yb)) - 1; if (y1 < y0) y1 = y0;
         const int x1 = xp - BADGE_GAP, x0 = std::max(L, x1 - lqBoxW(t.ratio)); if (x1 <= x0) continue;
         RCT r; r.set(lqC(x0), lqC(y0), lqC(x1), lqC(y1 + 1));
-        if (back) { setPen(C_VIOLET, 1, P_SOLID); r.draw(0, C_VIOLET, C_VIOLET, DRAW_OPAQUE, PAT_SOLID); continue; }
-        if (!S.sawPre) { setPen(C_VIOLET, 1, P_SOLID); r.draw(0, C_VIOLET, C_VIOLET, DRAW_OPAQUE, PAT_SOLID); }   // IRT never pre-draws: boxes here
+        // (1.3.4, 10:34 Rassul "make the purple boxes more transparent especially when they are over candles so i can see the candles"):
+        // IRT draws the candles before this plugin's pre-draw, so an opaque box hid them - the fill is IRT's translucent blend now (the
+        // candles show through) and a thin violet edge keeps the box readable
+        if (back) { setPen(C_VIOLET_T, 1, P_SOLID); r.draw(0, C_VIOLET_T, C_VIOLET_T, DRAW_TRANSLUCENT, PAT_SOLID); continue; }
+        if (!S.sawPre) { setPen(C_VIOLET_T, 1, P_SOLID); r.draw(0, C_VIOLET_T, C_VIOLET_T, DRAW_TRANSLUCENT, PAT_SOLID); }   // no pre-draw: the fill here
+        if (!t.gold) { setPen(C_VIOLET_EDGE, 1, P_SOLID); r.draw(1, C_VIOLET_EDGE, C_VIOLET_EDGE, DRAW_OPAQUE, PAT_HOLLOW); }
         if (t.gold) { setPen(C_GOLD, 2, P_SOLID); r.draw(2, C_GOLD, C_GOLD, DRAW_OPAQUE, PAT_HOLLOW); }
         std::string lab = lqp::ratioText(t.ratio);
         if (t.tgt) { char eb[16]; std::snprintf(eb, sizeof eb, "%.2f", lqp::Targets::extOf(t.i)); lab += std::string(" \xB7 ") + eb;
@@ -730,6 +736,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.3.3");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.3.4");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
     return p;
 }

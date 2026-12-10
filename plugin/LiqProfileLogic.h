@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.3.3";   // 1.3.3: a fill on the line between two boxes counts once (half-open boxes, as boxOf)
+static const char* const VERSION = "1.3.4";   // 1.3.4: the host draws the boxes see-through
+// was static const char* const VERSION = "1.3.3";   // 1.3.3: a fill on the line between two boxes counts once (half-open boxes, as boxOf)
 // was static const char* const VERSION = "1.3.2";   // 1.3.2: host latch fixes (re-check review)
 // was static const char* const VERSION = "1.3.1";   // 1.3.1: trace label "A 2.6x 410 F"
 // was static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-10 09:2x Rassul "when price goes throught liquidity it just disappears , there should be some trace ... use a letter", "keep it faded , transparent", "not take up space to the right ... going left", "mention how many contracts"): judge() - the trace letter A / H / B / P and the lots filled at the touch
