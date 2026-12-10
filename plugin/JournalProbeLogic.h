@@ -13,7 +13,7 @@
 
 namespace jpr {
 
-static const char* const VERSION = "0.1.0";
+static const char* const VERSION = "0.2.0";
 static const size_t MAX_TEXT = 4000;   // a small paragraph is 300-600 characters; anything past this is cut and logged
 
 struct Stats { size_t chars = 0, lines = 1, words = 0, crlf = 0, lf = 0, tabs = 0; };

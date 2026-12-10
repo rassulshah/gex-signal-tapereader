@@ -68,7 +68,7 @@ inline Out build(const ovl::Hist& H, double off, double px, double em, const Ctx
     for (int j = (int)g - 1; j >= 0; --j) if (H.t[(size_t)j] <= want) { a = j; break; }
     // (1.2.0) an expiry reset after the compared row (same day): count from the reset; on the reset snapshot itself there is no change yet
     { auto tot = [&](size_t j) { double s = 0; for (double x : H.v[j]) s += x > 0 ? x : 0; return s; };
-      for (size_t j = g; j >= 1 && (a < 0 || (int)j > a); --j) { if (H.t[j] / 86400 != H.t[g] / 86400) break;
+      for (size_t j = g; j >= 1 && (a < 0 || (int)j > a); --j) { if (H.t[j] / 86400 != H.t[g] / 86400 || H.t[j - 1] / 86400 != H.t[g] / 86400) break;   // (1.4.2) the day's first snapshot is not an expiry reset
           const double t0 = tot(j - 1); if (t0 > 0 && tot(j) < RESET_DROP * t0) { o.reset = H.t[j]; if (j == g) a = -1; else { a = (int)j; o.sinceReset = true; } break; } } }
     o.t1 = H.t[g]; o.t0 = a >= 0 ? H.t[(size_t)a] : 0; o.hasAdd = a >= 0 && H.t[g] / 86400 == H.t[(size_t)a] / 86400 && H.t[g] - H.t[(size_t)a] <= WIN_MAX_S;
     const bool pOk = H.p.size() == H.v.size() && H.p[g].size() == n;

@@ -281,6 +281,7 @@ struct Targets {
     double boxLo(int i) const { const double a = base + dir * i * bs, b = base + dir * (i + 1) * bs; return std::min(a, b); }
     double boxHi(int i) const { const double a = base + dir * i * bs, b = base + dir * (i + 1) * bs; return std::max(a, b); }
     static double extOf(int i) { return 1.0 + (i + 0.5) / BOXES; }
+    int boxOf(double px) const { if (!(bs > 0)) return -1; const double d = (px - base) * dir; if (d < 0) return -1; const int i = (int)std::floor(d / bs + 1e-9); return i < TGT_BOXES ? i : -1; }   // (review 2) the same box rule as the orders, both directions
 };
 inline Targets buildTargets(const Tracker& T, double p1, long long t1, double p2, long long t2, const std::vector<Bar>& B, long long now) {
     Targets P; if (!std::isfinite(p1) || !std::isfinite(p2) || p1 == p2 || t2 <= 0) return P;
@@ -288,8 +289,10 @@ inline Targets buildTargets(const Tracker& T, double p1, long long t1, double p2
     const int side = P.dir > 0 ? 0 : 1;                  // a Rly: the offers above; a Cob: the bids below (side 1 = bids, as build())
     P.w0 = std::max(t1, t2); if (now <= P.w0) return P;
     P.w1 = now;
-    for (const Bar& b : B) { if (b.t <= P.w0) continue; if (b.t > now) break;
-        if ((P.dir > 0 && (b.l < p1 || b.h > p2)) || (P.dir < 0 && (b.h > p1 || b.l < p2))) { P.frozen = true; P.w1 = b.t; break; } }   // (review) the boxes are what was resting when the run past point 2 started (= the nightly score); a trade through the origin ends them too
+    long long prevEnd = P.w0;
+    for (const Bar& b : B) { if (b.t <= P.w0) { prevEnd = std::max(prevEnd, b.t); continue; } if (b.t > now) break;
+        if ((P.dir > 0 && (b.l < p1 || b.h > p2)) || (P.dir < 0 && (b.h > p1 || b.l < p2))) { P.frozen = true; P.w1 = prevEnd; break; }   // (review 2) ends at that candle's START (= the nightly): the orders the run itself lifted do not count
+        prevEnd = b.t; }   // (review) the boxes are what was resting when the run past point 2 started (= the nightly score); a trade through the origin ends them too
     if (P.w1 <= P.w0) return P;
     auto boxT = [&](double px) { const double d = (px - P.base) * P.dir; if (d < 0) return -1; const int i = (int)std::floor(d / P.bs + 1e-9); return i >= TGT_BOXES ? -1 : i; };
     auto add = [&](long long a, long long b, long long since, double px, long long size) {
@@ -301,8 +304,10 @@ inline Targets buildTargets(const Tracker& T, double p1, long long t1, double p2
     for (const Fill& f : T.fills) { if (f.side != side || f.t < P.w0 || f.t > P.w1) continue; const int i = boxT(f.px); if (i >= 0) P.filled[i] += f.lots; }
     double sum = 0; for (int i = 0; i < TGT_BOXES; ++i) sum += P.lotSec[i];
     const double avg = sum / TGT_BOXES; double best = 0;
-    for (int i = 0; i < TGT_BOXES; ++i) { P.ratio[i] = avg > 0 ? std::floor(P.lotSec[i] / avg * 10 + 0.5) / 10 : 0;
-        if (P.ratio[i] >= SHOW_X) { ++P.shown; if (P.ratio[i] > best) { best = P.ratio[i]; P.top = i; } } }
+    for (int i = 0; i < TGT_BOXES; ++i) { const double raw = avg > 0 ? P.lotSec[i] / avg : 0;
+        P.ratio[i] = std::floor(raw * 10 + 0.5) / 10;
+        if (raw >= SHOW_X) { ++P.shown; if (raw > best) { best = raw; P.top = i; } }    // (review) the 1.5x test and the biggest on the unrounded ratio (= the nightly)
+        else P.ratio[i] = std::min(P.ratio[i], SHOW_X - 0.1); }                       // a 1.46x box is not drawn and never reads "1.5x"
     P.ok = true; return P;
 }
 // (1.1.0) the key PRICE levels inside a box (never gamma / MenthorQ levels): the names of a level line that are key levels, e.g. "PFH/PDH/R1" -> "PFH PDH"

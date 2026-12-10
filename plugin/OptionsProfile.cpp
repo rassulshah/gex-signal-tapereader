@@ -53,7 +53,8 @@
 #pragma comment(lib, "kernel32.lib")
 #endif
 
-#define OPF_VERSION "1.4.1"   // (1.4.1, independent review: with no Limit Profile slot the read box is drawn at the pane's top right - the levels never vanish silently; status text fixed) (1.4.0) (1.4.0, 2026-12-09 21:43 CT Rassul "to make the price chart less messy, move the opr opoc and ops etc in the options pane instead", "didn't i tell you to make this part of the option profile ?": no lines / labels on the price chart any more - opR / opS / OPoc are tags inside their Opt Vol bars (mockup v0.5); the read box keeps them) (1.3.0) // (1.3.0) the read: one line per level, compact, never wrapped; (1.2.0)   // (1.2.0) the 30m change starts over after an expiry reset ("since 3:00"); (1.1.0)   // (1.1.0, 2026-12-09) opR / opS names; the verdict (Building / Holding / Quiet) under the line
+#define OPF_VERSION "1.4.2"   // (1.4.2, remaining review items: a strike that is both opR / opS and the OPoc reads "opR/OPoc"; the day's first snapshot is no longer called an expiry reset)
+// was OPF_VERSION "1.4.1"   // (1.4.1, independent review: with no Limit Profile slot the read box is drawn at the pane's top right - the levels never vanish silently; status text fixed) (1.4.0) (1.4.0, 2026-12-09 21:43 CT Rassul "to make the price chart less messy, move the opr opoc and ops etc in the options pane instead", "didn't i tell you to make this part of the option profile ?": no lines / labels on the price chart any more - opR / opS / OPoc are tags inside their Opt Vol bars (mockup v0.5); the read box keeps them) (1.3.0) // (1.3.0) the read: one line per level, compact, never wrapped; (1.2.0)   // (1.2.0) the 30m change starts over after an expiry reset ("since 3:00"); (1.1.0)   // (1.1.0, 2026-12-09) opR / opS names; the verdict (Building / Holding / Quiet) under the line
 #define OPF_NAME "OptionsProfile"
 static const int COL_W = 120;            // each column; the Limit Profile reserves 2 x COL_W
 static const unsigned C_RED = 0x00EF4444, C_GREEN = 0x0022C55E, C_CYAN = 0x0022D3EE, C_GREY = 0x00CBD5E1, C_WHITE = 0x00F8FAFC,
@@ -289,7 +290,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                     const bool key = i == o.up || i == o.dn, poc = i == o.poc && !key; const int t = std::min(cap, key || poc ? 3 : lmc::tier(r.rTot));
                     const unsigned full = i == o.up ? C_RED : i == o.dn ? C_GREEN : poc ? C_CYAN : C_GREY;
                     const unsigned fill = ((key || poc) && !old) ? full : lmc::blend(full, bg, t);
-                    const char* tag = i == o.up ? "opR " : i == o.dn ? "opS " : poc ? "OPoc " : "";   // (1.4.0) the level inside its bar
+                    const char* tag = i == o.up ? (i == o.poc ? "opR/OPoc " : "opR ") : i == o.dn ? (i == o.poc ? "opS/OPoc " : "opS ") : poc ? "OPoc " : "";   // (1.4.2) both roles   // (1.4.0) the level inside its bar
                     std::string a = std::string(tag) + ovl::amountText(r.tot); const std::string q = ovl::ratioText(r.rTot, false);
                     const int qw = txt ? textW(q.c_str(), zf, t >= 3) : 0;
                     const int room = std::max(4, cw - 6 - (txt ? qw + 4 : 0));
@@ -333,6 +334,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - Opt Vol (today) and 30m change columns from MenthorQ, OpRes / OpSup / OPoc lines and the options read; sits left of the Limit Profile's Key Levels column.");
-    p->setVersion("1.4.1");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("1.4.2");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }

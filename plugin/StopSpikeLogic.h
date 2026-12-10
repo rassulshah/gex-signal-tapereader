@@ -37,7 +37,8 @@
 #include <vector>
 
 namespace sspk {
-static const char* const VERSION = "1.6.3";   // 1.6.3 (2026-12-09 22:20 CT, the independent review): (1) a new / changed Price Wave wave rebuilds the absorption baseline from the candles already fed (replay, no A drawn in the past) and a wave whose pullback is over (active 0: price beyond the extreme or a close beyond the origin) is not judged; (2) one stop run per pivot never removes one already drawn: the first to become visible (its confirmation and its pivot decision) stays - P lines carry the decision candle
+static const char* const VERSION = "1.6.4";   // 1.6.4 (2026-12-09 22:55 CT, the remaining low review items): an SR and an A on the same candle share its slot (no overlap), ratio labels never overprint, the A remembers the threshold it fired at, a stop-run candidate whose pivot window has already passed is not picked
+// was static const char* const VERSION = "1.6.3";   // 1.6.3 (2026-12-09 22:20 CT, the independent review): (1) a new / changed Price Wave wave rebuilds the absorption baseline from the candles already fed (replay, no A drawn in the past) and a wave whose pullback is over (active 0: price beyond the extreme or a close beyond the origin) is not judged; (2) one stop run per pivot never removes one already drawn: the first to become visible (its confirmation and its pivot decision) stays - P lines carry the decision candle
 // was static const char* const VERSION = "1.6.2";   // 1.6.2 (2026-12-09 21:46 CT, Rassul "so conf has to be confirmed in how many candles ?" -> "so then the pivot that the stop run should be the same"): the pivot window = the confirmation window - the high / low on the stop-run candle or within 2 candles after it (PIVOT_BARS 3 -> 2), fixed for every market (no longer tuned by the nightly)
 // was static const char* const VERSION = "1.6.1";   // 1.6.1 (2026-12-09 20:40 CT, Rassul "add it to the overnight process for sharpening and refinmeent ... always seeking to recalibrate", "go"): the absorption ratio / zone boxes / held rule per market from lsFlexLevels\LRA-Absorb-<MKT>.csv (the nightly lra.liqabs_score judge; defaults 1.9 / 8 / held)
 // was static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-09 20:06 CT, Rassul "reuse the stop run indicator to include this so now it will detect stopruns and absorbtion", "it should take it form the signal", "only show bars that have an A that meet the treshold and lower the threshold to 1.9", "put the A in the bar and the ratio on top of th ebar", "go"): refill absorption in the Rly / Cob pullback - RefillTracker + AbsDecider + A journal lines; the stop-run detection is unchanged
@@ -380,7 +381,7 @@ private:
         }
         // the SR candle
         long long bestKey[4] = { -1, -1, -1, -1 }; long long sr = -1;
-        for (size_t j = e >= 3 ? e - 3 : 0; j <= e; ++j) {
+        for (size_t j = e >= (size_t)std::min(3, PIVOT_BARS) ? e - (size_t)std::min(3, PIVOT_BARS) : 0; j <= e; ++j) {   // (1.6.4) a candle more than PIVOT_BARS before the extreme can never be shown: not picked
             if (j < 1 || (long long)j < kc || isDone(d, C[j].end) || !newx(j, d) || !(anyOn(j, d) || volOn(j, d))) continue;   // (1.2.0) or V
             if (sg != 3 && !pane(j, d, P_STOPS).on && !volOn(j, d)) continue;   // (1.2.0) overnight: a Stops spike or V
             if (sg != 3 && lastDone(d) >= C[j].end) continue;   // (1.2.0) overnight: never a candle before one already decided   // a candle already decided is not picked again
@@ -546,7 +547,7 @@ private:
     void tick(long long tMs) { if (first_ < 0) first_ = tMs; if (tMs > now_) now_ = tMs; }
     void prune(long long tMs) { for (int s = 0; s < 2; ++s) for (std::map<long long, long long>::iterator it = last_[s].begin(); it != last_[s].end();) { if (tMs - it->second > REFILL_MS) last_[s].erase(it++); else ++it; } }
 };
-struct AbsRec { long long end = 0; int dir = 0; double ratio = 0; long long n = 0; long long org = 0, ext = 0; };
+struct AbsRec { long long end = 0; int dir = 0; double ratio = 0; long long n = 0; long long org = 0, ext = 0; double thr = 0; };   // (1.6.4) thr = the threshold it fired at
 class AbsDecider {
 public:
     long long decided = 0, uncovered = 0;
@@ -569,7 +570,7 @@ public:
             double s = 0; int k = 0; for (size_t i = 0; i < hist_.size(); ++i) if (hist_[i] > 0) { s += (double)hist_[i]; ++k; }
             const double r = k >= ABS_MIN_PRIOR && s > 0 ? (double)n / (s / k) : 0.0;
             if (emit) ++decided;
-            if (emit && n > 0 && r >= prm.ratio && inZone && held) { isA = true; out = AbsRec(); out.end = end; out.dir = w_.dir; out.ratio = r; out.n = n; out.org = w_.org; out.ext = w_.ext; }
+            if (emit && n > 0 && r >= prm.ratio && inZone && held) { isA = true; out = AbsRec(); out.end = end; out.dir = w_.dir; out.ratio = r; out.n = n; out.org = w_.org; out.ext = w_.ext; out.thr = prm.ratio; }
             hist_.push_back(n);
         } else if (emit) ++uncovered;
         if (w_.dir > 0 ? c < w_.org : c > w_.org) dead_ = true;
@@ -579,7 +580,7 @@ public:
 private:
     AbsWave w_; std::vector<long long> hist_; bool dead_ = false; long long last_ = LLONG_MIN;
 };
-inline std::string absLine(const AbsRec& a) { char b[128]; std::snprintf(b, sizeof b, "A|%lld|%d|%.2f|%lld|%lld|%lld", a.end, a.dir, a.ratio, a.n, a.org, a.ext); return b; }
+inline std::string absLine(const AbsRec& a) { char b[160]; std::snprintf(b, sizeof b, "A|%lld|%d|%.2f|%lld|%lld|%lld|%.2f", a.end, a.dir, a.ratio, a.n, a.org, a.ext, a.thr); return b; }   // (1.6.4) + the threshold
 // Price Wave's LRA_PBA_ value ("<ms>|dir,origin,extreme,extremeChartTime,active[,...]") -> the wave in ticks; false = none / malformed
 inline bool parseWave(const std::string& v, double tick, long long offS, long long& stampMs, AbsWave& w) {
     if (!(tick > 0) || v.size() >= 400) return false;
@@ -617,9 +618,10 @@ struct Journal {
             for (int s = 0; s < 2; ++s) { const int o = 3 + s * 7; x.bu[s] = v[o]; x.s[s] = v[o + 1]; x.n[s] = v[o + 2]; x.ct[s] = v[o + 3]; x.gl[s] = v[o + 4]; x.gn[s] = v[o + 5]; x.gt[s] = v[o + 6]; }
             flows[v[0]] = x; return;
         }
-        if (f[0] == "A" && f.size() == 7) {   // (1.6.0) A|end|dir|ratio|refills|origin|extreme (ticks)
+        if (f[0] == "A" && (f.size() == 7 || f.size() == 8)) {   // (1.6.4) 8 = with the threshold   // (1.6.0) A|end|dir|ratio|refills|origin|extreme (ticks)
             AbsRec r; long long d = 0; double x = 0;
             if (!num(f[1], r.end) || !num(f[2], d) || !dnum(f[3], x) || !num(f[4], r.n) || !num(f[5], r.org) || !num(f[6], r.ext) || (d != 1 && d != -1) || !(x > 0) || x > 1e6) { ++bad; return; }
+            if (f.size() == 8) { double t = 0; if (dnum(f[7], t) && t > 0 && t < 100) r.thr = t; }
             r.dir = (int)d; r.ratio = x; if (abs.find(r.end) == abs.end()) abs[r.end] = r; return;
         }
         if (f[0] == "P" && (f.size() == 5 || f.size() == 6)) {   // (1.4.0) P|side|srEnd|pivotEnd|ok (1.6.3: |decidedEnd)

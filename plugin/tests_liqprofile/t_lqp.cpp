@@ -126,18 +126,23 @@ int main() {
       CHECK(T.lotSec[b3] > 0 && T.lotSec[b1] > 0 && T.top == b3 && T.ratio[b3] >= SHOW_X && T.ratio[b1] < T.ratio[b3]);
       double tot = 0; for (int i = 0; i < TGT_BOXES; ++i) tot += T.lotSec[i];
       CHECK(tot == T.lotSec[b3] + T.lotSec[b1]);
-      CHECK(std::fabs(Targets::extOf(0) - 1.0 + 0.0) > 0 && std::fabs(Targets::extOf(TGT_BOXES - 1) - (1.0 + 7.5 / 12)) < 1e-9);
+      CHECK(std::fabs(Targets::extOf(0) - (1.0 + 0.5 / 12)) < 1e-9 && std::fabs(Targets::extOf(TGT_BOXES - 1) - (1.0 + 7.5 / 12)) < 1e-9);
       CHECK(T.boxLo(0) == 112.0 && T.boxHi(0) == 113.0);
+      CHECK(T.boxOf(112.0) == 0 && T.boxOf(113.0) == 1 && T.boxOf(111.9) == -1 && T.boxOf(120.0) == -1);
       // the pullback trades below the origin: frozen at that bar (the target window ends there)
       { std::vector<Bar> R = bars(111, 104); R[7].h = 112.5;          // (review) the run past point 2 starts: the boxes stop there
-        Targets Q = buildTargets(G, 100.0, 900, 112.0, 1000, R, 1900); CHECK(Q.ok && Q.frozen && Q.w1 == R[7].t); }
+        Targets Q = buildTargets(G, 100.0, 900, 112.0, 1000, R, 1900); CHECK(Q.ok && Q.frozen && Q.w1 == R[6].t); }
       std::vector<Bar> B = bars(111, 104); B[5].l = 99.0;
       Targets F = buildTargets(G, 100.0, 900, 112.0, 1000, B, 1900);
-      CHECK(F.ok && F.frozen && F.w1 == B[5].t && F.lotSec[b3] < T.lotSec[b3]);
+      CHECK(F.ok && F.frozen && F.w1 == B[4].t && F.lotSec[b3] < T.lotSec[b3]);
       // a Cob 112 -> 100: big BIDS below 100
       Tracker C; C.big = 10; C.onEvent(ev(NEW, 1, 97.2, 30, 31, 1000)); C.onEvent(ev(NEW, 0, 97.0, 30, 32, 1000));
       Targets D = buildTargets(C, 112.0, 900, 100.0, 1000, bars(108, 101), 1900);
-      CHECK(D.ok && D.dir == -1 && D.top == (int)std::floor((100.0 - 97.2) / D.bs) && D.boxHi(0) == 100.0);
+      CHECK(D.ok && D.dir == -1 && D.top == (int)std::floor((100.0 - 97.2) / D.bs) && D.boxHi(0) == 100.0 && D.boxOf(100.0) == 0 && D.boxOf(99.0) == 1);
+      // (review) a Cob: a trade back above its origin ends the boxes; a bid exactly on a box edge goes in the upper box only
+      { std::vector<Bar> R = bars(108, 101); R[4].h = 112.5; Targets E = buildTargets(C, 112.0, 900, 100.0, 1000, R, 1900); CHECK(E.ok && E.frozen && E.w1 == R[3].t); }
+      { Tracker K; K.big = 10; K.onEvent(ev(NEW, 0, 114.0, 30, 41, 1000)); Targets Q = buildTargets(K, 100.0, 900, 112.0, 1000, bars(111, 104), 1900);
+        CHECK(Q.ok && Q.top == 2 && Q.lotSec[1] == 0); }
       // nothing yet (now at point 2) and bad input
       CHECK(!buildTargets(G, 100.0, 900, 112.0, 1000, bars(111, 104), 1000).ok && !buildTargets(G, 100.0, 900, 100.0, 1000, bars(111, 104), 1900).ok); }
     CHECK(keyNames("PFH/PDH/R1") == "PFH PDH" && keyNames("Call Resistance") == "" && keyNames("ONL") == "ONL" && keyNames("LonLO+ONL") == "LonLO ONL" && keyNames("") == "");

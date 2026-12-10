@@ -436,7 +436,7 @@ void LiqProfile::render(LQState& S, bool back) {
                 if (i == G.top) { setPen(C_GOLD, 2, P_SOLID); RCT r; r.set(lqC(x0), lqC(y0), lqC(x1), lqC(y1 + 1)); r.draw(2, C_GOLD, C_GOLD, DRAW_OPAQUE, PAT_HOLLOW); }
                 const int ym = (y0 + y1) / 2; if (ym - 7 < T || ym + 7 > Bt || y1 - y0 < 12) continue;
                 char eb[16]; std::snprintf(eb, sizeof eb, "%.2f", lqp::Targets::extOf(i)); std::string in = eb, kn;
-                for (const nl::Level& lv : S.lv) if (lv.px >= G.boxLo(i) && lv.px < G.boxHi(i)) { const std::string n2 = lqp::keyNames(lv.name);
+                for (const nl::Level& lv : S.lv) if (G.boxOf(lv.px) == i) { const std::string n2 = lqp::keyNames(lv.name);
                     size_t a = 0; while (a < n2.size()) { size_t e2 = n2.find(' ', a);
                         if (e2 == std::string::npos) e2 = n2.size();
                         const std::string tok = n2.substr(a, e2 - a);
@@ -448,7 +448,7 @@ void LiqProfile::render(LQState& S, bool back) {
                 if (x0 + 6 + tw > R) continue;
                 { RCT tr; tr.set(lqC(x0 + 4), lqC(ym - 7), lqC(x0 + 6 + tw), lqC(ym + 7)); tr.drawText(in.c_str(), false, false); }
                 const int xr = std::max(x1, x0 + 6 + tw) + 4;          // the ratio after the box or after the label, whichever is further right
-                if (xr + 36 <= R) { RCT tr; tr.set(lqC(xr), lqC(ym - 7), lqC(xr + 38), lqC(ym + 7)); tr.drawText(lqp::ratioText(G.ratio[i]).c_str(), false, false); } } }
+                if (xr + 38 <= R) { RCT tr; tr.set(lqC(xr), lqC(ym - 7), lqC(xr + 38), lqC(ym + 7)); tr.drawText(lqp::ratioText(G.ratio[i]).c_str(), false, false); } } }
         // too little order data for this window: a grey tag (the feed exists only while the indicator is on the chart)
         if (P.cover < 0.8) { const std::string tag = S.firstEvent || !S.heart.empty() ? "MBO " + std::to_string((int)std::lround(P.cover * 100)) + "% of pullback" : "no MBO yet";
             const int ty = std::min(ye, yo) - 16; if (ty > T && ty + 14 < Bt && xp + 120 < R) { setFont(fp); setTextColor(C_TAG); RCT r; r.set(lqC(xp + 3), lqC(ty), lqC(xp + 123), lqC(ty + 14)); r.drawText(tag.c_str(), false, false); } }

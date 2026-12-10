@@ -16,7 +16,7 @@
 #include <sys/stat.h>
 
 namespace spm {
-static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-09, Stop Spike 1.4.0): only the stop runs sspk::shown() keeps - a pivot on the candle or within 3 after it, one per pivot
+static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-09, Stop Spike 1.4.0): only the stop runs sspk::shown() keeps - a pivot on the candle or within PIVOT_BARS (2, since 1.6.2) after it, one per pivot
 // was VERSION = "1.1.0";   // 1.1.0 (2026-12-08 10:33 CT, Rassul "if we have multiple stop runs in the same wave, just show the latest one"): latestPerWave
 
 // the session date of a local time (seconds): 17:00 starts the next date - "2026-12-07" for 2026-12-06 17:00 .. 2026-12-07 16:59

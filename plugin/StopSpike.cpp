@@ -57,7 +57,7 @@
 #include <vector>
 #include <sys/stat.h>
 
-#define STOPSPIKE_VERSION "1.6.3"   // (1.6.3: review - a new wave rebuilds the absorption baseline from the candles already fed; one stop run per pivot never removes a drawn one)   // (1.6.2: the pivot within 2 candles = the confirmation window, fixed, not tuned)   // (1.6.1: the absorption setting per market from LRA-Absorb-<MKT>.csv, the nightly lra.liqabs_score)   // (1.6.0, 2026-12-09: refill absorption A in the pullback of Price Wave's latest Rly / Cob - StopSpikeLogic.h AbsDecider; A bars in the pane, A inside, the ratio on top)   // was "1.5.0"   // (1.5.0, 2026-12-09: PIVOT_BARS per market from LRA-StopSpike-<MKT>.csv, the nightly lra.stopspike_score)   // (1.4.0, 2026-12-09: shown only with a pivot on the stop-run candle or within 3 after it, one per pivot - StopSpikeLogic.h) (1.3.4: + PWH / PWL) (1.3.3: level order ON > London > Asia > day > week > hours) (1.3.2, 2026-12-08: no calls on a session history with a hole or a late start; re-feed when the chart history fills in) was 1.3.1 - = sspk::VERSION = both setVersion literals (1.3.1, 2026-12-07 review: the board post throttle restored)
+#define STOPSPIKE_VERSION "1.6.4"   // (1.6.4: SR + A share a candle's slot, no ratio overprint, the A keeps its own threshold)   // (1.6.3: review - a new wave rebuilds the absorption baseline from the candles already fed; one stop run per pivot never removes a drawn one)   // (1.6.2: the pivot within 2 candles = the confirmation window, fixed, not tuned)   // (1.6.1: the absorption setting per market from LRA-Absorb-<MKT>.csv, the nightly lra.liqabs_score)   // (1.6.0, 2026-12-09: refill absorption A in the pullback of Price Wave's latest Rly / Cob - StopSpikeLogic.h AbsDecider; A bars in the pane, A inside, the ratio on top)   // was "1.5.0"   // (1.5.0, 2026-12-09: PIVOT_BARS per market from LRA-StopSpike-<MKT>.csv, the nightly lra.stopspike_score)   // (1.4.0, 2026-12-09: shown only with a pivot on the stop-run candle or within 3 after it, one per pivot - StopSpikeLogic.h) (1.3.4: + PWH / PWL) (1.3.3: level order ON > London > Asia > day > week > hours) (1.3.2, 2026-12-08: no calls on a session history with a hole or a late start; re-feed when the chart history fills in) was 1.3.1 - = sspk::VERSION = both setVersion literals (1.3.1, 2026-12-07 review: the board post throttle restored)
 
 namespace ssh {
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
@@ -445,7 +445,7 @@ public:
         { sspk::Line t; std::snprintf(b, sizeof b, "%s \xB7 Absorption", ssh::clock12(a.end).c_str()); t.push_back(sspk::Piece{ b, 1 });
           t.push_back(sspk::Piece{ a.dir > 0 ? "   buyers" : "   sellers", 2 }); out.push_back(t); }
         { sspk::Line t; t.push_back(sspk::Piece{ "Refills: ", 0 }); std::snprintf(b, sizeof b, "%.1fx", a.ratio); t.push_back(sspk::Piece{ b, 2 });
-          std::snprintf(b, sizeof b, " (%.1fx) \xB7 %s", e.ad.prm.ratio, sspk::commas(a.n).c_str()); t.push_back(sspk::Piece{ b, 0 }); out.push_back(t); }
+          std::snprintf(b, sizeof b, " (%.1fx) \xB7 %s", a.thr > 0 ? a.thr : e.ad.prm.ratio, sspk::commas(a.n).c_str()); t.push_back(sspk::Piece{ b, 0 }); out.push_back(t); }
         { sspk::Line t; std::snprintf(b, sizeof b, "%s %.*f -> %.*f", a.dir > 0 ? "Rly" : "Cob", dec, a.org * e.tick, dec, a.ext * e.tick); t.push_back(sspk::Piece{ b, 3 }); out.push_back(t); }
         return out;
     }
@@ -467,17 +467,18 @@ public:
         FONT fl; fl.id = HELVETICA; fl.size = 10; fl.style = BOLD;
         const sspk::Journal& J = e.jf.J;
         const sspk::Call* latest = nullptr; long long latestEnd = LLONG_MIN;
+        int lastTxtR = INT_MIN;                                     // (1.6.4) the right edge of the last ratio label drawn: labels never overprint
         for (int i = v0; i <= v1; ++i) {
             const long long k = (long long)times[i] + e.offS;
-            bool srHere = false;
+            bool srHere = false; const bool aHere = J.abs.count(k) > 0;   // (1.6.4) an SR and an A on one candle share its slot: SR left half, A right half
             for (int sd = 1; sd >= -1; sd -= 2) {
                 std::map<std::pair<int, long long>, sspk::Call>::const_iterator it = J.calls.find(std::make_pair(sd, k));
                 if (it == J.calls.end() || !sspk::shown(J, it->second)) continue;      // only a CONFIRMED stop run is drawn; (1.4.0) with its pivot, one per pivot
                 const sspk::Call& c = it->second; srHere = true;
                 if (c.confEnd > latestEnd) { latestEnd = c.confEnd; latest = &c; }
-                PNT p; p.set(i, 0.0f, kBarCenter); const int cx = p.h, x0 = cx - w / 2;
+                PNT p; p.set(i, 0.0f, kBarCenter); const int bw = aHere ? std::max(2, w / 2) : w, x0 = p.h - w / 2, cx = x0 + bw / 2;
                 const int h = std::max(14, (int)(ph * sspk::barScore(c) / 50.0)); const COLOR col = sd > 0 ? ssh::C_RED : ssh::C_GREEN;
-                off::fillFlat(this, x0, bottom - h, x0 + w, bottom, col);
+                off::fillFlat(this, x0, bottom - h, x0 + bw, bottom, col);
                 setFont(fl); setTextColor(ssh::C_WHITE); int y = bottom - h + 2;
                 for (int q = 0; q < sspk::NPANE; ++q) { if (!c.p[q].on) continue; if (y + 11 > bottom) break; const char t[2] = { sspk::PANE_LETTER[q], 0 }; const int tw = getTextWidth(t, -1);
                     RCT r; r.set(off::coord(cx - tw / 2), off::coord(y), off::coord(cx - tw / 2 + tw + 1), off::coord(y + 12)); r.drawText(t, false, false); y += 11; }
@@ -488,13 +489,15 @@ public:
             // the A inside it, the ratio on top; next to a stop-run bar when the candle has one
             std::map<long long, sspk::AbsRec>::const_iterator ab = J.abs.find(k);
             if (ab != J.abs.end()) {
-                PNT p; p.set(i, 0.0f, kBarCenter); const int cx = p.h + (srHere ? w : 0), x0 = cx - w / 2;
+                PNT p; p.set(i, 0.0f, kBarCenter); const int bw = srHere ? std::max(2, w / 2) : w, x0 = srHere ? p.h - w / 2 + w - bw : p.h - w / 2, cx = x0 + bw / 2;
                 const int h = std::max(16, std::min(ph - 14, (int)((ph - 14) * std::min(ab->second.ratio, 6.0) / 6.0)));
                 const COLOR col = ab->second.dir > 0 ? ssh::C_GREEN : ssh::C_RED;
-                off::fillFlat(this, x0, bottom - h, x0 + w, bottom, col);
+                off::fillFlat(this, x0, bottom - h, x0 + bw, bottom, col);
                 setFont(fl); setTextColor(ssh::C_WHITE);
                 { const int tw = getTextWidth("A", -1); RCT r; r.set(off::coord(cx - tw / 2), off::coord(bottom - h / 2 - 6), off::coord(cx - tw / 2 + tw + 1), off::coord(bottom - h / 2 + 6)); r.drawText("A", false, false); }
                 { char t[16]; std::snprintf(t, sizeof t, "%.1fx", ab->second.ratio); const int tw = getTextWidth(t, -1); setTextColor(col);
+                  if (cx - tw / 2 <= lastTxtR + 2) continue;
+                  lastTxtR = cx - tw / 2 + tw;
                   RCT r; r.set(off::coord(cx - tw / 2), off::coord(std::max(top - 2, bottom - h - 13)), off::coord(cx - tw / 2 + tw + 1), off::coord(std::max(top + 10, bottom - h - 1))); r.drawText(t, false, false); }
             }
         }
@@ -538,7 +541,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);                     // its own pane, draws itself; the mouse picks the candle the box reads
     p->setExtendedFlags(CALL_CONTINUOUSLY);                              // the order feed keeps coming while no trade prints
     p->setDescription("LRA Stop Spike - confirmed stop runs at key levels (market-by-order feed). One bar under each confirmed stop-run candle: red = buy stops run at a high, green = sell stops run at a low; height = its strongest spike, letters = the data points that spiked (P speed, B burst, S stops, T tiny stops). The box: the read of the stop run under the mouse (or the latest one) - kind, stop count and size vs normal, the four data points - or the four data points of the candle under the mouse. Shown only once confirmed; never repainted. lsStopSpikeMarks puts SR / SRc and c on the price chart.");
-    p->setVersion("1.6.3");
+    p->setVersion("1.6.4");
     return p;
 }
 
@@ -624,7 +627,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Stop Spike marks (price chart) - SR over the high (under the low) of each CONFIRMED stop-run candle lsStopSpike decided from the order feed, SRc when the candle confirmed itself, c on the confirming candle. Red = buy stops run at a high, green = sell stops run at a low. Never repainted.");
-    p->setVersion("1.6.3");
+    p->setVersion("1.6.4");
     return p;
 }
 #endif

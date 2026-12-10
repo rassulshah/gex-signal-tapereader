@@ -53,7 +53,7 @@
 #define JPR_SEP "/"
 #endif
 
-#define JPR_VERSION "0.1.0"
+#define JPR_VERSION "0.2.0"   // 0.2.0 (2026-12-09 review): Save / Cancel close the box on the next draw (not inside their own click), a half-made box is always removed, the box stays inside the pane, Esc closes it, notes are merged with the file on every save / delete (two charts on one market), the candle times refresh when the last candle changes
 #define JPR_NAME "JournalProbe"
 enum { ID_EDIT = 5001, ID_SAVE = 5002, ID_CANCEL = 5003 };
 static const int BOX_W = 360, BOX_H = 96, TXT_W = 300, LINE_H = 15, MAX_LINES = 14;
@@ -100,6 +100,8 @@ struct JPState {
     bool open = false; unsigned long oDt = 0; double oPx = 0; int ctlMade = 0;
     size_t maxLen = 0; int changes = 0, keys = 0, logged = 0;
     std::vector<int> mx, my;               // the squares drawn last time (screen x, y) by note index
+    std::string closePending;              // (0.2.0) a close asked inside a control event, done on the next draw / calc
+    int pl = 0, pr = 0, pt = 0, pb = 0;    // (0.2.0) the pane last drawn (screen), to keep the box inside it
 };
 
 class JournalProbe : public cppExtension {
@@ -118,6 +120,8 @@ public:
     void pump();
     void log(JPState& S, const std::string& line);
     void save(JPState& S);
+    void merge(JPState& S, const jpr::Note* add, const jpr::Note* del);
+    void settle(JPState& S) { if (!S.closePending.empty()) { const std::string w = S.closePending; S.closePending.clear(); closeBox(S, w.c_str()); } }
     void closeBox(JPState& S, const char* why);
     long long localSec(RTDATE d);
     int barOf(const JPState& S, unsigned long dt) const;
@@ -151,6 +155,17 @@ void JournalProbe::save(JPState& S) {
     if (!jprWrite(S.notesPath, all)) log(S, "notes file write FAILED");
 }
 
+// (0.2.0) re-read the file, then add / remove one note, then write: a second chart on the same market keeps its notes
+static bool jprSame(const jpr::Note& a, const jpr::Note& b) { return a.dt == b.dt && a.ct == b.ct && a.text == b.text; }
+void JournalProbe::merge(JPState& S, const jpr::Note* add, const jpr::Note* del) {
+    std::string txt; std::vector<jpr::Note> cur; if (jprRead(S.notesPath, txt)) cur = jpr::parse(txt);
+    for (const jpr::Note& n : S.notes) { bool have = false; for (const jpr::Note& c : cur) if (jprSame(c, n)) { have = true; break; } if (!have && !(del && jprSame(*del, n))) cur.push_back(n); }
+    if (del) cur.erase(std::remove_if(cur.begin(), cur.end(), [&](const jpr::Note& c) { return jprSame(c, *del); }), cur.end());
+    if (add) cur.push_back(*add);
+    if (cur.size() > 500) cur.erase(cur.begin(), cur.begin() + (long)(cur.size() - 500));
+    S.notes = cur; save(S);
+}
+
 void JournalProbe::pump() {
     JPState* S = slot_.get(this, true); if (!S) return;
     char rb[64] = { 0 }; const char* rs = getRootSymbol(rb); std::string mkt = rs ? rs : "";
@@ -169,8 +184,9 @@ void JournalProbe::pump() {
         S->show = S->notes.empty() ? -1 : (int)S->notes.size() - 1;
     }
     const long n = getBarCount(); if (n < 1) return;
-    if ((long)S->T.size() != n) {
-        RTARRAYI times(barDateTime); if ((long)times.count < n) return;
+    settle(*S);
+    RTARRAYI times(barDateTime); if ((long)times.count < n) return;
+    if ((long)S->T.size() != n || S->T.back() != (unsigned long)(RTDATE)times[n - 1] || S->T.front() != (unsigned long)(RTDATE)times[0]) {   // (0.2.0) also when the last / first candle changed
         S->T.assign((size_t)n, 0); for (long i = 0; i < n; ++i) S->T[(size_t)i] = (unsigned long)(RTDATE)times[i];
     }
 }
@@ -181,7 +197,7 @@ int JournalProbe::barOf(const JPState& S, unsigned long dt) const {
 }
 
 void JournalProbe::closeBox(JPState& S, const char* why) {
-    if (!S.open) return;
+    if (!S.open && S.ctlMade == 0) return;   // (0.2.0) a half-made box (edit failed, buttons made) is removed too
     const int a = destroyControl(ID_EDIT), b = destroyControl(ID_SAVE), c = destroyControl(ID_CANCEL);
     char m[160]; std::snprintf(m, sizeof m, "box closed (%s): destroyControl edit %d save %d cancel %d; changes %d, longest %zu, keys seen %d", why, a, b, c, S.changes, S.maxLen, S.keys);
     log(S, m); S.open = false; S.ctlMade = 0;
@@ -198,29 +214,32 @@ int JournalProbe::mouse(RTX_EVENT* ev) {
         for (size_t k = 0; k < S->mx.size() && k < S->notes.size(); ++k) {
             if (S->mx[k] < 0) continue;
             if (std::abs((int)p.h - S->mx[k]) <= 7 && std::abs((int)p.v - S->my[k]) <= 7) {
-                if (shift) { S->notes.erase(S->notes.begin() + (long)k); S->show = -1; save(*S); log(*S, "note deleted"); }
+                if (shift) { const jpr::Note d = S->notes[k]; merge(*S, nullptr, &d); S->show = -1; log(*S, "note deleted"); }
                 else S->show = (S->show == (int)k) ? -1 : (int)k;
                 invalidateChart(false); return RTX_OK;
             }
         }
         if (!ctrl) return RTX_FAIL;                       // IRT keeps every plain click
-        if (S->open) { closeBox(*S, "new Ctrl+click"); }
+        S->closePending.clear(); if (S->open || S->ctlMade) { closeBox(*S, "new Ctrl+click"); }
         if (S->disabled) { log(*S, "Ctrl+click ignored: guard.txt is there (the box crashed IRT once)"); return RTX_OK; }
         if (p.iBarNumber < 0 || !std::isfinite(p.price) || p.price <= 0) { log(*S, "Ctrl+click without a candle / price"); return RTX_FAIL; }
         S->oDt = (unsigned long)p.dt; S->oPx = p.price; S->changes = 0; S->maxLen = 0; S->keys = 0;
         { char m[160]; std::snprintf(m, sizeof m, "Ctrl+click bar %d price %.2f at x %d y %d", p.iBarNumber, (double)p.price, (int)p.h, (int)p.v); log(*S, m); }
         jprMkdir(jprDir());
         if (FILE* g = std::fopen(S->guardPath.c_str(), "wb")) { std::fputs("opening the edit box\n", g); std::fclose(g); }
-        PNT pe; pe.h = (short)(p.h + 14); pe.v = (short)(p.v - 10);
+        int bx = (int)p.h + 14, by = (int)p.v - 10; const int tw = std::max(BOX_W, 72 + 64), th = BOX_H + 6 + 24;   // (0.2.0) kept inside the pane
+        if (S->pr > S->pl) { if (bx + tw > S->pr - 4) bx = (int)p.h - 14 - tw; bx = std::max(bx, S->pl + 4); if (by + th > S->pb - 4) by = S->pb - 4 - th; by = std::max(by, S->pt + 4); }
+        PNT pe; pe.h = (short)bx; pe.v = (short)by;
         const int r1 = createControl(kCtlEdit, "", ID_EDIT, BOX_W, pe, kParmNoLabel, BOX_H);
-        PNT ps; ps.h = (short)(p.h + 14); ps.v = (short)(p.v - 10 + BOX_H + 6);
+        PNT ps; ps.h = (short)bx; ps.v = (short)(by + BOX_H + 6);
         const int r2 = createControl(kCtlButton, "Save", ID_SAVE, 64, ps, kParmNoLabel);
-        PNT pc2; pc2.h = (short)(p.h + 14 + 72); pc2.v = ps.v;
+        PNT pc2; pc2.h = (short)(bx + 72); pc2.v = ps.v;
         const int r3 = createControl(kCtlButton, "Cancel", ID_CANCEL, 64, pc2, kParmNoLabel);
         std::remove(S->guardPath.c_str());
         { char m[200]; std::snprintf(m, sizeof m, "createControl edit %d (type now %d) save %d cancel %d; RTX_OK = %d", r1, (int)getControlType(ID_EDIT), r2, r3, (int)RTX_OK); log(*S, m); }
-        S->open = r1 == RTX_OK; S->ctlMade = 1;
+        S->open = r1 == RTX_OK; S->ctlMade = (r1 == RTX_OK || r2 == RTX_OK || r3 == RTX_OK) ? 1 : 0;
         if (S->open) setControlTextSelection(ID_EDIT, 0, 0);
+        else if (S->ctlMade) closeBox(*S, "edit box not made");   // (0.2.0) never leave buttons behind
         invalidateChart(false);
         return RTX_OK;
     } catch (...) {}
@@ -244,7 +263,7 @@ int JournalProbe::control(RTX_EVENT* ev) {
             return RTX_OK;
         }
         if (id == ID_SAVE || id == ID_CANCEL) {
-            if (!S->open) return RTX_OK;
+            if (!S->open || !S->closePending.empty()) return RTX_OK;   // (0.2.0) a second click before the box closed does nothing
             if (id == ID_SAVE) {
                 static char buf[16384]; buf[0] = 0;
                 const int r = getParameterText(ID_EDIT, buf, sizeof buf); buf[sizeof buf - 1] = 0;
@@ -255,9 +274,9 @@ int JournalProbe::control(RTX_EVENT* ev) {
                 if (t.size() > 80) log(*S, "last 80: " + jpr::escape(t.substr(t.size() - 80)));
                 if (!t.empty()) {
                     jpr::Note n; n.dt = S->oDt; n.price = S->oPx; n.ct = (long long)std::time(nullptr); n.text = t.substr(0, jpr::MAX_TEXT);
-                    S->notes.push_back(n); S->show = (int)S->notes.size() - 1; save(*S); }
+                    merge(*S, &n, nullptr); S->show = (int)S->notes.size() - 1; }
             }
-            closeBox(*S, id == ID_SAVE ? "Save" : "Cancel");
+            S->closePending = id == ID_SAVE ? "Save" : "Cancel";   // (0.2.0) not inside the button's own click: on the next draw
             invalidateChart(false);
             return RTX_OK;
         }
@@ -270,6 +289,7 @@ int JournalProbe::keyboard(RTX_EVENT* ev) {
     JPState* S = slot_.get(this, false); if (!S || !S->keyed) return RTX_FAIL;
     try {
         ++S->keys;
+        if (S->open && ev->v.chr.ch == 27) { S->closePending = "Esc"; invalidateChart(false); }   // (0.2.0) Esc closes the box (the key still goes to IRT)
         if (S->keys <= 40) { char m[120]; std::snprintf(m, sizeof m, "key event type %d ch %d shift %d ctrl %d (box open %d)", ev->type, (int)ev->v.chr.ch, (int)ev->v.chr.shift, (int)ev->v.chr.control, (int)S->open); log(*S, m); }
     } catch (...) {}
     return RTX_FAIL;   // never swallow a key: IRT keeps it
@@ -279,7 +299,8 @@ int JournalProbe::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
     JPState* S = slot_.get(this, false);
     if (!S || !S->keyed) return RTX_OK;
     try {
-        RCT pane; pane.getPaneRect(false);
+        settle(*S);
+        RCT pane; pane.getPaneRect(false); S->pl = pane.left; S->pr = pane.right; S->pt = pane.top; S->pb = pane.bottom;
         S->mx.assign(S->notes.size(), -1); S->my.assign(S->notes.size(), -1);
         for (size_t k = 0; k < S->notes.size(); ++k) {
             const jpr::Note& n = S->notes[k]; const int b = barOf(*S, n.dt); if (b < 0) continue;
@@ -306,6 +327,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | TRACK_MOUSE);
     p->setDescription("LRA Journal Probe (test) - Ctrl+click a candle to type a note in IRT's edit box; Save keeps it on the chart. Logs what IRT supports to lsFlexLevels\\Journal\\probe.txt.");
-    p->setVersion("0.1.0");   // = JPR_VERSION = jpr::VERSION (gex-build reads this literal)
+    p->setVersion("0.2.0");   // = JPR_VERSION = jpr::VERSION (gex-build reads this literal)
     return p;
 }
