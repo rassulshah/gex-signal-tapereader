@@ -37,7 +37,8 @@
 #include <vector>
 
 namespace sspk {
-static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-09 15:28 CT, Rassul "go": the nightly Stop Spike review, lra.stopspike_score): PIVOT_BARS per market from lsFlexLevels\LRA-StopSpike-<MKT>.csv (1 .. 6, else 3) - the value the nightly judge keeps in force
+static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-09 20:06 CT, Rassul "reuse the stop run indicator to include this so now it will detect stopruns and absorbtion", "it should take it form the signal", "only show bars that have an A that meet the treshold and lower the threshold to 1.9", "put the A in the bar and the ratio on top of th ebar", "go"): refill absorption in the Rly / Cob pullback - RefillTracker + AbsDecider + A journal lines; the stop-run detection is unchanged
+// was static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-09 15:28 CT, Rassul "go": the nightly Stop Spike review, lra.stopspike_score): PIVOT_BARS per market from lsFlexLevels\LRA-StopSpike-<MKT>.csv (1 .. 6, else 3) - the value the nightly judge keeps in force
 // was VERSION = "1.4.0";   // 1.4.0 (2026-12-09 14:52-14:56 CT, Rassul "since there is 1 badge there should be 1 inidcation in the pane also to match", "a pivot needs to occur withing 3 bars of the stop run because if it keeps going it could be something else like a breakout", "a high or low needs to be on the stoprun or within 3 bars of it", "build"): a confirmed stop run is SHOWN (pane bar, price-chart SR / SRc / c, Price Wave badge, the SR column) only when the high (low) of its push is on the stop-run candle or within PIVOT_BARS (3) candles after it and turns into a 3-bar High / Low ZigZag pivot; one stop run per pivot (the one nearest it). Detection, the five data points and the R / X lines are unchanged; the outcome is journalled as P lines (ok 0 = it kept going: a possible breakout, for the nightly).
 // was static const char* const VERSION = "1.3.4";   // 1.3.4 (2026-12-08 10:31 CT, Rassul "update to include weekly price levels also"): the prior week's high / low (PWH / PWL) are stop-run levels too (finished levels: they count in Asia and London as well).
 // was static const char* const VERSION = "1.3.3";   // 1.3.3 (2026-12-08 08:36 CT, Rassul "you should be mentioning key levels in this order overnight, lon, asia, day, week"): the named level ranks ON > London > Asia > day (PD / PF) > week, then the prior hours.
@@ -470,10 +471,114 @@ inline std::string callLine(const Call& k) {
     if (n > 0 && n < (int)sizeof b) std::snprintf(b + n, sizeof b - (size_t)n, "|%lld|%d", k.vol, k.vnb);   // (1.2.0) the volume and its BVMax (2 more fields)
     return b;
 }
+
+// ---- (1.6.0) refill absorption in the pullback of Price Wave's latest Rly / Cob ---------------------------------------------------
+// Tested 2026-12-09 on 36 pullbacks (6 markets): the best of 9 versions. A refill = a resting order on the DEFENDING side (bids in a Rly
+// pullback, offers in a Cob pullback) traded, and a new order on the same side at the same price arrived within 1 s (an iceberg / a
+// defender re-posting); counted once per price per second. Zone = the Rly origin up to 8 / 12 of the wave (the 38.2% box). A candle is
+// an A when its zone refills are ABS_RATIO (1.9x) or more of the average of the earlier pullback candles with refills (2+ needed), the
+// candle reached the zone (low at or under the zone top + one box; mirrored for a Cob) and held (closed in its upper half; lower half for a
+// Cob). The pullback ends when a candle closes beyond the origin. Measured: 7 / 22 turns caught, 9 false, 44% right when it fires (chance 30%).
+static const double ABS_RATIO = 1.9;
+static const long long REFILL_MS = 1000;
+static const int ABS_BOXES = 12, ABS_ZONE = 8, ABS_MIN_PRIOR = 2;
+struct AbsWave { int dir = 0; long long org = 0, ext = 0, extEnd = 0; };   // ticks; dir +1 Rly (bids defend) / -1 Cob (offers); extEnd = the extreme candle's end
+inline bool sameWave(const AbsWave& a, const AbsWave& b) { return a.dir == b.dir && a.org == b.org && a.ext == b.ext && a.extEnd == b.extEnd; }
+// the zone in ticks [lo, hi] (the defending side's prices)
+inline void absZone(const AbsWave& w, long long& lo, long long& hi) {
+    const double bw = (double)(w.ext > w.org ? w.ext - w.org : w.org - w.ext) / ABS_BOXES;
+    if (w.dir > 0) { lo = w.org; hi = w.org + (long long)std::floor(ABS_ZONE * bw + 1e-9); }
+    else { hi = w.org; lo = w.org - (long long)std::floor(ABS_ZONE * bw + 1e-9); }
+}
+class RefillTracker {
+public:
+    int spb = 180;
+    long long firstMs() const { return first_; }
+    // the feed ran over the whole candle that ends at endSec
+    bool covers(long long endSec) const { return first_ >= 0 && first_ <= (endSec - spb) * 1000 && now_ >= endSec * 1000; }
+    // a fill on a resting order (side 0 = bid, 1 = offer)
+    void onFill(long long tMs, int side, long long px) { if (side < 0 || side > 1 || px <= 0) return; tick(tMs); last_[side][px] = tMs; if (last_[side].size() > 4096) prune(tMs); }
+    // a new resting order: a refill when the same side traded at the same price within REFILL_MS
+    void onNew(long long tMs, int side, long long px) {
+        if (side < 0 || side > 1 || px <= 0) return;
+        tick(tMs);
+        const std::map<long long, long long>::const_iterator it = last_[side].find(px);
+        if (it == last_[side].end() || tMs < it->second || tMs - it->second > REFILL_MS) return;
+        const long long sec = floorDiv(tMs, 1000);
+        if (sec != sec_) { sec_ = sec; seen_.clear(); }
+        if (!seen_.insert(px * 2 + side).second) return;
+        const long long end = (floorDiv(sec, spb) + 1) * spb;
+        ++cnt_[end].n[side][px];
+        if (cnt_.size() > 400) cnt_.erase(cnt_.begin());
+    }
+    void advance(long long tMs) { tick(tMs); }
+    // the refills of the candle ending at end on one side inside [lo, hi] (ticks)
+    long long count(long long end, int side, long long lo, long long hi) const {
+        const std::map<long long, C>::const_iterator c = cnt_.find(end); if (c == cnt_.end() || side < 0 || side > 1) return 0;
+        long long s = 0; for (std::map<long long, long long>::const_iterator it = c->second.n[side].lower_bound(lo); it != c->second.n[side].end() && it->first <= hi; ++it) s += it->second;
+        return s;
+    }
+    size_t candles() const { return cnt_.size(); }
+private:
+    struct C { std::map<long long, long long> n[2]; };
+    std::map<long long, long long> last_[2]; std::map<long long, C> cnt_; std::set<long long> seen_;
+    long long first_ = -1, now_ = -1, sec_ = -1;
+    void tick(long long tMs) { if (first_ < 0) first_ = tMs; if (tMs > now_) now_ = tMs; }
+    void prune(long long tMs) { for (int s = 0; s < 2; ++s) for (std::map<long long, long long>::iterator it = last_[s].begin(); it != last_[s].end();) { if (tMs - it->second > REFILL_MS) last_[s].erase(it++); else ++it; } }
+};
+struct AbsRec { long long end = 0; int dir = 0; double ratio = 0; long long n = 0; long long org = 0, ext = 0; };
+class AbsDecider {
+public:
+    long long decided = 0, uncovered = 0;
+    const AbsWave& wave() const { return w_; }
+    bool ended() const { return dead_; }
+    // the wave in force (Price Wave's latest Rly / Cob); a different one starts a new pullback history
+    void setWave(const AbsWave& w) { if (sameWave(w, w_)) return; w_ = w; hist_.clear(); dead_ = false; last_ = LLONG_MIN; }
+    // one closed candle (ticks); covered = the order feed ran over all of it; n = its zone refills on the defending side. true = an A.
+    bool add(long long end, long long h, long long l, long long c, bool covered, long long n, AbsRec& out) {
+        if (!w_.dir || dead_ || end <= w_.extEnd || end <= last_) return false;
+        last_ = end;
+        long long lo = 0, hi = 0; absZone(w_, lo, hi);
+        const double bw = (double)(w_.ext > w_.org ? w_.ext - w_.org : w_.org - w_.ext) / ABS_BOXES;
+        const bool inZone = w_.dir > 0 ? (double)l <= (double)hi + bw : (double)h >= (double)lo - bw;
+        const bool held = w_.dir > 0 ? 2 * c >= h + l : 2 * c <= h + l;
+        bool isA = false;
+        if (covered) {
+            double s = 0; int k = 0; for (size_t i = 0; i < hist_.size(); ++i) if (hist_[i] > 0) { s += (double)hist_[i]; ++k; }
+            const double r = k >= ABS_MIN_PRIOR && s > 0 ? (double)n / (s / k) : 0.0;
+            ++decided;
+            if (n > 0 && r >= ABS_RATIO && inZone && held) { isA = true; out = AbsRec(); out.end = end; out.dir = w_.dir; out.ratio = r; out.n = n; out.org = w_.org; out.ext = w_.ext; }
+            hist_.push_back(n);
+        } else ++uncovered;
+        if (w_.dir > 0 ? c < w_.org : c > w_.org) dead_ = true;            // closed beyond the origin: the pullback is over
+        return isA;
+    }
+private:
+    AbsWave w_; std::vector<long long> hist_; bool dead_ = false; long long last_ = LLONG_MIN;
+};
+inline std::string absLine(const AbsRec& a) { char b[128]; std::snprintf(b, sizeof b, "A|%lld|%d|%.2f|%lld|%lld|%lld", a.end, a.dir, a.ratio, a.n, a.org, a.ext); return b; }
+// Price Wave's LRA_PBA_ value ("<ms>|dir,origin,extreme,extremeChartTime,active[,...]") -> the wave in ticks; false = none / malformed
+inline bool parseWave(const std::string& v, double tick, long long offS, long long& stampMs, AbsWave& w) {
+    if (!(tick > 0) || v.size() >= 400) return false;
+    const size_t bar = v.find('|'); if (bar == std::string::npos) return false;
+    const std::string st = v.substr(0, bar); if (st.empty() || st.size() > 19) return false;
+    for (size_t i = 0; i < st.size(); ++i) if (st[i] < '0' || st[i] > '9') return false;
+    stampMs = std::strtoll(st.c_str(), nullptr, 10);
+    std::vector<std::string> f; { size_t a = bar + 1; for (;;) { const size_t c = v.find(',', a); f.push_back(v.substr(a, c == std::string::npos ? std::string::npos : c - a)); if (c == std::string::npos || f.size() >= 8) break; a = c + 1; } }
+    if (f.size() < 5) return false;
+    char* e = nullptr; const long d = std::strtol(f[0].c_str(), &e, 10); if (!e || *e || (d != 1 && d != -1)) return false;
+    e = nullptr; const double org = std::strtod(f[1].c_str(), &e); if (!e || *e || !std::isfinite(org) || !(org > 0)) return false;
+    e = nullptr; const double ext = std::strtod(f[2].c_str(), &e); if (!e || *e || !std::isfinite(ext) || !(ext > 0)) return false;
+    e = nullptr; const long long t = std::strtoll(f[3].c_str(), &e, 10); if (!e || *e || t <= 0) return false;
+    if (d > 0 ? !(ext > org) : !(ext < org)) return false;
+    w = AbsWave(); w.dir = (int)d; w.org = (long long)std::llround(org / tick); w.ext = (long long)std::llround(ext / tick); w.extEnd = t + offS;
+    return w.org > 0 && w.ext > 0 && w.ext != w.org;
+}
 struct Journal {
     double tick = 0; std::string version; long long lines = 0, bad = 0;
     std::map<long long, Flow> flows;                 // candle end -> flow
     std::map<std::pair<int, long long>, Call> calls; // (side, SR candle end) -> call (R = confirmed, X = failed)
+    std::map<long long, AbsRec> abs;                 // (1.6.0) candle end -> its refill absorption A (A lines)
     std::map<std::pair<int, long long>, PivotRec> piv; // (1.4.0) (side, SR candle end) -> its pivot (P lines; the first decision stands)
     // (1.4.0) a journal written by 1.4.0+ (its header, or any P line): its stop runs show only with a pivot; an older journal shows them all
     bool pivotRule() const { if (!piv.empty()) return true; int ma = 0, mi = 0; return std::sscanf(version.c_str(), "%d.%d", &ma, &mi) == 2 && (ma > 1 || (ma == 1 && mi >= 4)); }
@@ -487,6 +592,11 @@ struct Journal {
             Flow x; x.ok = v[1] != 0; x.ps = v[2];
             for (int s = 0; s < 2; ++s) { const int o = 3 + s * 7; x.bu[s] = v[o]; x.s[s] = v[o + 1]; x.n[s] = v[o + 2]; x.ct[s] = v[o + 3]; x.gl[s] = v[o + 4]; x.gn[s] = v[o + 5]; x.gt[s] = v[o + 6]; }
             flows[v[0]] = x; return;
+        }
+        if (f[0] == "A" && f.size() == 7) {   // (1.6.0) A|end|dir|ratio|refills|origin|extreme (ticks)
+            AbsRec r; long long d = 0; double x = 0;
+            if (!num(f[1], r.end) || !num(f[2], d) || !dnum(f[3], x) || !num(f[4], r.n) || !num(f[5], r.org) || !num(f[6], r.ext) || (d != 1 && d != -1) || !(x > 0) || x > 1e6) { ++bad; return; }
+            r.dir = (int)d; r.ratio = x; if (abs.find(r.end) == abs.end()) abs[r.end] = r; return;
         }
         if (f[0] == "P" && f.size() == 5) {   // (1.4.0) P|side|srEnd|pivotEnd|ok
             long long a = 0, b2 = 0, c = 0, o = 0;
