@@ -54,14 +54,15 @@
 #pragma comment(lib, "kernel32.lib")
 #endif
 
-#define OPF_VERSION "1.4.5"   // (1.4.5, 2026-12-10 09:37 Rassul "make options support level lime"): the opS bar lime
+#define OPF_VERSION "1.4.6"   // (1.4.6, 2026-12-10 11:34 Rassul "did you update the options save to be lime"): the opS line of the read lime too (good support)
+// was #define OPF_VERSION "1.4.5"   // (1.4.5, 2026-12-10 09:37 Rassul "make options support level lime"): the opS bar lime
 // was OPF_VERSION "1.4.4"   // (1.4.4, 2026-12-10 08:30 Rassul "combine this also with options vol ... incase there is options volume confluence at the liquidity levels and see if its building"): every heavy Opt Vol strike (1.5x+) with its 30m state and call / put share also shared (LRA_PFO_ role "S")
 // was OPF_VERSION "1.4.3"   // (1.4.3, 2026-12-10 Rassul "the profiles have understanding of each other"): opR / OPoc / opS published for the other profiles (LRA_PFO_, ProfileBoard.h)
 // was OPF_VERSION "1.4.2"   // (1.4.2, remaining review items: a strike that is both opR / opS and the OPoc reads "opR/OPoc"; the day's first snapshot is no longer called an expiry reset)
 // was OPF_VERSION "1.4.1"   // (1.4.1, independent review: with no Limit Profile slot the read box is drawn at the pane's top right - the levels never vanish silently; status text fixed) (1.4.0) (1.4.0, 2026-12-09 21:43 CT Rassul "to make the price chart less messy, move the opr opoc and ops etc in the options pane instead", "didn't i tell you to make this part of the option profile ?": no lines / labels on the price chart any more - opR / opS / OPoc are tags inside their Opt Vol bars (mockup v0.5); the read box keeps them) (1.3.0) // (1.3.0) the read: one line per level, compact, never wrapped; (1.2.0)   // (1.2.0) the 30m change starts over after an expiry reset ("since 3:00"); (1.1.0)   // (1.1.0, 2026-12-09) opR / opS names; the verdict (Building / Holding / Quiet) under the line
 #define OPF_NAME "OptionsProfile"
 static const int COL_W = 120;            // each column; the Limit Profile reserves 2 x COL_W
-static const unsigned C_LIME = 0x00A3E635;   // (1.4.5) the opS bar
+static const unsigned C_LIME = 0x00A3E635;   // (1.4.5) the opS bar; (1.4.6) and its read line
 static const unsigned C_RED = 0x00EF4444, C_GREEN = 0x0022C55E, C_CYAN = 0x0022D3EE, C_GREY = 0x00CBD5E1, C_WHITE = 0x00F8FAFC,
                       C_YELLOW = 0x00F5C542, C_HEAD = 0x00E6E8EC, C_MUT = 0x008A909C, C_SEP = 0x002C313D, C_DARK = 0x000F1115;
 
@@ -278,7 +279,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             if (stale) { opf::Line a; a.text = S->ageMin < 0 ? std::string("MenthorQ: no options data") : "MenthorQ data " + std::to_string(S->ageMin) + " min old"; RL.push_back(a); }
             else RL = opf::read(o, S->outPx, S->off, dec, "\xB7");
             std::vector<std::pair<std::string, unsigned> > lines;
-            for (const opf::Line& l : RL) { const unsigned cc = l.col == 1 ? C_RED : l.col == 2 ? C_GREEN : l.col == 3 ? C_CYAN : C_HEAD;   // (1.3.0) one line each, never wrapped:
+            for (const opf::Line& l : RL) { const unsigned cc = l.col == 1 ? C_RED : l.col == 2 ? C_LIME : l.col == 3 ? C_CYAN : C_HEAD;   // (1.3.0) one line each, never wrapped:
                 std::string t = l.text; const int avail = rR - rL - 10 - (lines.empty() ? 12 : 0);           // too wide = the last words go (C / P share first)
                 while (textW(t.c_str(), zf, true) > avail) { const size_t k = t.rfind(' '); if (k == std::string::npos || std::count(t.begin(), t.end(), ' ') < 3) break; t.erase(k); ++S->readCut; }
                 lines.push_back(std::make_pair(t, cc)); }
@@ -351,6 +352,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - Opt Vol (today) and 30m change columns from MenthorQ, OpRes / OpSup / OPoc lines and the options read; sits left of the Limit Profile's Key Levels column.");
-    p->setVersion("1.4.5");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("1.4.6");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }
