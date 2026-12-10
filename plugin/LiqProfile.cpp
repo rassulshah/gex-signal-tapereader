@@ -1,0 +1,441 @@
+/********************************************************************************
+ *  LiqProfile.cpp  --  Investor/RT RTX extension  lsLiqProfile "Liquidity Profile" (the Rly liquidity profile)  1.0.0  (2026-12-09)
+ *
+ *  Rassul 2026-12-09 (mockup liq-markets.html v10, 18 examples): the big resting orders on the defending side during a Rly / Cob pullback,
+ *    per Block Profile box, as a ratio; only boxes at 1.5x+ from the origin to the 38.2% retracement; the LPoc box outlined gold; a grey line
+ *    under the Rly high (Cob low) candle down to the origin. 18:40 CT "build".
+ *
+ *  ADD it to the PRICE pane of a chart that has lsBlockProfile: it draws one liquidity profile for every Block Profile drawing there (it reads
+ *  lsFlexLevels\BlockProfile\<MKT>-<spb>.txt; point 1 = the origin, point 2 = the Rly high / Cob low). The order data is IRT's live
+ *  order-by-order feed (DEPTH_BY_ORDER): it exists only from the moment this indicator is on the chart, so every big order is also written to
+ *  lsFlexLevels\LiqProfile\<root>-<contract>-<spb>-<yyyymmdd>.csv (the last 2 days, 7 on 3-hour+ charts, are read back after a restart; the
+ *  orders still resting at an unload are saved too). A window with under 80% of its open-market minutes covered by the feed shows a grey
+ *  "MBO nn% of pullback" tag ("no MBO yet" before the first event). Status: lsFlexLevels\LiqProfile.status-<root>-<spb>.txt.
+ *  On a 3-hour+ chart the window starts at the END of point 2's 3-hour candle (the pullback inside that candle is not counted).
+ *  Independent review 2026-12-09 19:10 CT: 14 findings fixed before the first install (see LiqProfileLogic.h).
+ *  No settings (defaults; the nightly may tune BIG_LOTS / MIN_REST_S in lsFlexLevels\LRA-LiqProfile-<MKT>.csv). Never touches orders.
+ ********************************************************************************/
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#if defined(_WIN32)
+#include <windows.h>     // BEFORE irtsdk.h
+#include <direct.h>
+#endif
+#include "irtsdk.h"
+#ifdef far
+#undef far
+#endif
+#ifdef near
+#undef near
+#endif
+#include "LiqProfileLogic.h"
+#include "BlockProfileLogic.h"
+#include "MarketKey.h"
+#include "HostSlot.h"
+#define LSPERF_PLUGIN "LiqProfile"
+#include "PerfGuard.h"
+#include "SettingsGuard.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <fstream>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+#include <sys/stat.h>
+#if defined(_WIN32)
+#define LQP_SEP "\\"
+#else
+#define LQP_SEP "/"
+#endif
+
+#define LQP_VERSION "1.0.0"
+#define LQP_NAME "LiqProfile"
+
+static long long lqMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+static short lqC(int v) { return (short)(v < -32000 ? -32000 : v > 32000 ? 32000 : v); }
+static std::string lqFlex() {
+    const char* up = std::getenv("USERPROFILE"); if (!up || !*up) return std::string();
+    return std::string(up) + LQP_SEP "InvestorRT" LQP_SEP "rtx" LQP_SEP "lsFlexLevels";
+}
+static void lqMkdir(const std::string& d) {
+#if defined(_WIN32)
+    if (!d.empty()) _mkdir(d.c_str());
+#else
+    (void)d;
+#endif
+}
+static long long lqStamp(const std::string& p) { struct stat st; if (p.empty() || stat(p.c_str(), &st) != 0) return -1; return (long long)st.st_mtime * 1000003LL + (long long)st.st_size; }
+static bool lqRead(const std::string& p, std::string& out, size_t cap) {
+    out.clear(); FILE* f = std::fopen(p.c_str(), "rb"); if (!f) return false; char b[8192]; size_t n;
+    while ((n = std::fread(b, 1, sizeof b, f)) > 0) { out.append(b, n); if (out.size() > cap) break; }
+    std::fclose(f); return true;
+}
+static bool lqWrite(const std::string& path, const std::string& text) {   // .tmp -> rename (status file only)
+    const std::string tmp = path + ".tmp"; FILE* f = std::fopen(tmp.c_str(), "wb"); if (!f) return false;
+    const bool w = std::fwrite(text.data(), 1, text.size(), f) == text.size(); const bool fl = std::fflush(f) == 0; std::fclose(f);
+    if (!w || !fl) { std::remove(tmp.c_str()); return false; }
+    std::remove(path.c_str()); if (std::rename(tmp.c_str(), path.c_str()) != 0) { std::remove(tmp.c_str()); return false; } return true;
+}
+// local wall-clock seconds on the same scale as the bars' getLocaltime() seconds (days from 1970 x 86400 + h:m:s of the local time)
+static long long lqDays(long long y, unsigned m, unsigned d) {
+    y -= m <= 2; const long long era = (y >= 0 ? y : y - 399) / 400; const unsigned yoe = (unsigned)(y - era * 400);
+    const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1; const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + (long long)doe - 719468;
+}
+static long long lqFromTm(const struct tm& t) { return lqDays(t.tm_year + 1900, (unsigned)t.tm_mon + 1, (unsigned)t.tm_mday) * 86400 + t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec; }
+static long long lqNowLocal() {
+    const std::time_t now = std::time(nullptr); struct tm t; std::memset(&t, 0, sizeof t);
+#if defined(_WIN32)
+    if (localtime_s(&t, &now) != 0) return 0;
+#else
+    if (!localtime_r(&now, &t)) return 0;
+#endif
+    return lqFromTm(t);
+}
+static std::string lqYmd(long long localSec) {   // yyyymmdd of a local-seconds stamp
+    long long z = localSec / 86400 + 719468; const long long era = (z >= 0 ? z : z - 146096) / 146097; const unsigned doe = (unsigned)(z - era * 146097);
+    const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365; long long y = (long long)yoe + era * 400; const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    const unsigned mp = (5 * doy + 2) / 153; const unsigned d = doy - (153 * mp + 2) / 5 + 1; const unsigned m = mp < 10 ? mp + 3 : mp - 9; y += m <= 2;
+    char b[16]; std::snprintf(b, sizeof b, "%04lld%02u%02u", y, m, d); return b;
+}
+static std::string lqHm(long long localSec) { const long long s = ((localSec % 86400) + 86400) % 86400; const int h = (int)(s / 3600), m = (int)(s / 60 % 60);
+    char b[16]; std::snprintf(b, sizeof b, "%d:%02d", (h + 11) % 12 + 1, m); return b; }
+
+struct LQState {
+    bool keyed = false; std::string root, mkt; int spb = 0; double tick = 0; long long tickKey = 0; std::string sym, symKey;
+    std::string toolPath; long long toolStamp = -2, toolMs = -100000; std::vector<bpt::Tool> tools;
+    std::vector<lqp::Bar> B; std::vector<long long> T; long n = 0; RTDATE lastRaw = 0; double lastC = 0;
+    lqp::Tracker trk; std::set<long long> heart; long long lastHeart = 0;
+    std::string dayDir, dayPath, dayYmd; bool writer = false; std::vector<std::string> buf; long long flushMs = 0; long long writeFails = 0, loadedSegs = 0, loadedBad = 0, reopened = 0;
+    std::string paramWhy = "no params file (defaults)"; long long paramMs = -100000, paramStamp = -2;
+    cppExtension::DEPTH_BY_ORDER* dbo = nullptr; bool dboDead = false, blocked = false; int attempt = 0; long long dboEvents = 0, backlog = 0, lastEventMs = -1, firstEvent = 0, gaps = 0;
+    long long tzOff = 0; bool tzSet = false; long long lastEvT = 0; double lastTsRaw = -1; long long lastTsSec = 0; long long staleMs = 0;
+    std::vector<lqp::Profile> prof; long long profMs = -100000;
+    long long statusMs = -100000, drawPre = 0, drawPost = 0; bool sawPre = false; std::string lastErr;
+    ~LQState() { delete dbo; }
+};
+
+// (review #8) one writer per day file in this IRT: a second chart of the same contract and bar size keeps its own memory but does not append
+static std::map<std::string, const void*>& lqOwners() { static std::map<std::string, const void*> m; return m; }
+
+class LiqProfile : public cppExtension {
+public:
+    SS_SAFE_DIALOG(LiqProfile, LQP_NAME)
+    LiqProfile() : cppExtension() {}
+    virtual int parmsLoadBody(void)  { return RTX_OK; }
+    virtual int parmsApplyBody(void) { return RTX_OK; }
+    virtual int parmsUpdtBody(unsigned int) { return RTX_OK; }
+    virtual int draw(void);
+    HostSlot<LQState> slot_;
+    void clear() { LQState* S = slot_.get(this, false); if (S) { unload(*S); release(*S); } slot_.release(this); }
+    void pump();
+    bool identify(LQState& S);
+    void feedBars(LQState& S);
+    void loadTools(LQState& S);
+    void loadParams(LQState& S);
+    void loadDay(LQState& S, const std::string& path, long long now);
+    void openFeed(LQState& S);
+    void drainFeed(LQState& S);
+    void flush(LQState& S, bool force);
+    void unload(LQState& S);
+    void release(LQState& S) { auto& o = lqOwners(); auto it = o.find(S.dayPath); if (it != o.end() && it->second == (const void*)&S) o.erase(it); S.writer = false; }
+    void profiles(LQState& S, long long now);
+    void status(LQState& S);
+    void render(LQState& S, bool back);
+    long long localSec(RTDATE d);
+    long long chartNow(const LQState& S) const { return lqNowLocal() + S.tzOff; }
+    std::string dayFile(const LQState& S, long long now) const { return S.dayDir.empty() ? std::string() : S.dayDir + LQP_SEP + S.root + "-" + S.symKey + "-" + std::to_string(S.spb) + "-" + lqYmd(now) + ".csv"; }
+};
+
+int cppExtension::init(void) { return RTX_OK; }
+int cppExtension::setup(void) { setParameterVersion(1); return RTX_OK; }
+int cppExtension::done(void) { LiqProfile* me = static_cast<LiqProfile*>(this); try { me->clear(); } catch (...) {} return RTX_OK; }
+int cppExtension::destroy(void) { LiqProfile* me = static_cast<LiqProfile*>(this); try { me->clear(); } catch (...) {} return RTX_OK; }
+int cppExtension::calc(int) { LSPERF_SCOPE(LSPERF_PLUGIN, "calc"); LiqProfile* me = static_cast<LiqProfile*>(this); try { me->pump(); } catch (...) {} return RTX_OK; }
+
+long long LiqProfile::localSec(RTDATE d) {
+    struct tm t; std::memset(&t, 0, sizeof t);
+    if (!getLocaltime(d, &t) || t.tm_mon < 0 || t.tm_mon > 11 || t.tm_mday < 1 || t.tm_mday > 31) return 0;
+    return lqFromTm(t);
+}
+
+// (review #2) at an unload: the time the open orders rested so far is recorded, and the orders themselves, so the next load takes them back
+void LiqProfile::unload(LQState& S) {
+    if (!S.keyed) return;
+    const long long now = chartNow(S);
+    S.trk.closeOpenPieces(now);
+    for (std::string& l : S.trk.out) S.buf.push_back(l);
+    S.trk.out.clear();
+    S.trk.openLines(now, S.buf);
+    flush(S, true);
+}
+
+bool LiqProfile::identify(LQState& S) {
+    char rb[64] = { 0 }; const char* rs = getRootSymbol(rb); std::string root = rs ? rs : "";
+    for (char& c : root) if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) c = '_';
+    int spb = getSecondsPerBar(); if (spb < 0) spb = 0;
+    const double tick = (double)getProperty(SYM_TICKINCR);
+    if (!std::isfinite(tick) || !(tick > 0) || tick >= 1000 || root.empty() || spb <= 0) return false;
+    const long long tk = std::llround(tick * 1e9);
+    const char* sy = getSymbol(); const std::string sym = sy ? sy : "";
+    if (!S.keyed || root != S.root || spb != S.spb || tk != S.tickKey || sym != S.sym) {
+        if (S.keyed) { unload(S); release(S); }
+        const bool feedChange = !S.keyed || sym != S.sym || root != S.root;
+        S.root = root; S.mkt = mkey::norm(root); S.spb = spb; S.tick = tick; S.tickKey = tk; S.sym = sym; S.keyed = true;
+        S.symKey.clear(); for (char c : sym) if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) S.symKey += c;
+        if (S.symKey.empty()) S.symKey = "X";
+        const std::string fx = lqFlex();
+        S.toolPath = fx.empty() ? std::string() : fx + LQP_SEP "BlockProfile" LQP_SEP + root + "-" + std::to_string(spb) + ".txt";
+        S.dayDir = fx.empty() ? std::string() : fx + LQP_SEP "LiqProfile";
+        S.tools.clear(); S.toolStamp = -2; S.toolMs = -100000; S.n = 0; S.B.clear(); S.T.clear(); S.prof.clear(); S.profMs = -100000;
+        if (feedChange) { delete S.dbo; S.dbo = nullptr; S.dboDead = false; S.blocked = false; S.attempt = 0; S.lastEventMs = -1; S.firstEvent = 0; S.tzSet = false; S.tzOff = 0; S.lastEvT = 0; }
+        S.trk = lqp::Tracker(); S.trk.big = lqp::bigLotsFor(S.mkt); S.heart.clear(); S.buf.clear(); S.paramStamp = -2; S.paramMs = -100000;
+        loadParams(S);
+        const long long now = chartNow(S);
+        const int days = spb >= 10800 ? 7 : 2;   // (review #8) a 3-hour+ window spans days
+        for (int d = days - 1; d >= 0; --d) loadDay(S, dayFile(S, now - (long long)d * 86400), now);
+        S.trk.sortSegs();
+        S.dayYmd = lqYmd(now); S.dayPath = dayFile(S, now);
+        auto& o = lqOwners(); if (!S.dayPath.empty() && o.find(S.dayPath) == o.end()) { o[S.dayPath] = (const void*)&S; S.writer = true; } else S.writer = false;
+    }
+    return true;
+}
+
+void LiqProfile::loadParams(LQState& S) {
+    const long long now = lqMs(); if (now - S.paramMs < 60000 && now >= S.paramMs) return; S.paramMs = now;
+    const std::string fx = lqFlex(); if (fx.empty()) return;
+    const std::string p = fx + LQP_SEP "LRA-LiqProfile-" + S.mkt + ".csv"; const long long st = lqStamp(p); if (st == S.paramStamp) return; S.paramStamp = st;
+    std::string txt; if (st < 0 || !lqRead(p, txt, 16 * 1024)) { S.paramWhy = "no params file (defaults)"; return; }
+    long long big = lqp::bigLotsFor(S.mkt), mr = lqp::MIN_REST_S;
+    if (lqp::parseParams(txt, S.mkt, big, mr, S.paramWhy)) { S.trk.big = big; S.trk.minRest = mr; }
+}
+
+void LiqProfile::loadDay(LQState& S, const std::string& p, long long now) {
+    if (p.empty()) return;
+    std::string txt; if (!lqRead(p, txt, 32u * 1024 * 1024)) return;
+    std::map<long long, std::pair<long long, lqp::Open> > opens;   // id -> (saved, order): the last save of each order
+    size_t i = 0; while (i < txt.size()) { size_t e = txt.find('\n', i); if (e == std::string::npos) e = txt.size(); std::string l = txt.substr(i, e - i); i = e + 1;
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (l.empty()) continue;
+        lqp::Seg s; lqp::Fill f; long long h = 0, oid = 0, saved = 0; int k = 0; lqp::Open op;
+        if (!lqp::parseLine(l, s, f, h, k, &oid, &op, &saved)) { ++S.loadedBad; continue; }
+        if (k == 1) { S.trk.addSeg(s, false); ++S.loadedSegs; } else if (k == 2) S.trk.addFill(f, false); else if (k == 3) S.heart.insert(h / 60);
+        else if (k == 4) { auto it = opens.find(oid); if (it == opens.end() || saved >= it->second.first) opens[oid] = std::make_pair(saved, op); } }
+    // orders still resting at the unload, saved <= 30 min ago: tracked again (their time until the unload is already in the pieces; the gap
+    // while unloaded is not counted). Older saves are dropped - the order may be long gone.
+    for (const auto& kv : opens) { if (now - kv.second.first > lqp::REOPEN_S || now < kv.second.first) continue;
+        lqp::Open o = kv.second.second; o.t0 = now; S.trk.reopen(kv.first, o); ++S.reopened; }
+}
+
+void LiqProfile::feedBars(LQState& S) {
+    const long n = getBarCount(); if (n < 3) return;
+    RTARRAYI times(barDateTime); RTARRAY hi(barHigh), lo(barLow), cl(barClose);
+    if ((long)times.count < n || (long)hi.count < n || (long)lo.count < n || (long)cl.count < n) return;
+    const RTDATE last = (RTDATE)times[n - 1];
+    if (n == S.n && last == S.lastRaw && (double)cl[n - 1] == S.lastC) return;
+    const bool full = n != S.n || last != S.lastRaw || S.T.size() != (size_t)n;
+    if (full) { S.T.assign((size_t)n, 0); S.B.assign((size_t)n, lqp::Bar()); }
+    const long from = full ? 0 : n - 1;
+    for (long i = from; i < n; ++i) { lqp::Bar b; b.t = localSec((RTDATE)times[i]); b.h = hi[i]; b.l = lo[i];
+        if (!std::isfinite(b.h) || !std::isfinite(b.l)) { b.h = b.l = i > 0 ? S.B[(size_t)i - 1].l : 0; }
+        if (b.h < b.l) std::swap(b.h, b.l);
+        S.B[(size_t)i] = b; S.T[(size_t)i] = b.t; }
+    S.n = n; S.lastRaw = last; S.lastC = (double)cl[n - 1];
+}
+
+void LiqProfile::loadTools(LQState& S) {
+    const long long now = lqMs(); if (now - S.toolMs < 2000 && now >= S.toolMs) return; S.toolMs = now;
+    const long long st = lqStamp(S.toolPath); if (st == S.toolStamp) return; S.toolStamp = st;
+    std::string txt; if (st < 0 || !lqRead(S.toolPath, txt, 64 * 1024)) { S.tools.clear(); S.profMs = -100000; return; }
+    S.tools = bpt::dedupe(bpt::parse(txt), (long long)std::max(60, S.spb));
+    if (S.spb >= 10800) bpt::oneOnly(S.tools);   // as lsBlockProfile 1.2.1: 3-hour+ charts keep the latest drawing
+    S.profMs = -100000;
+}
+
+// chart context only, behind a crash-guard file; 1st try the chart's symbol, 2nd try NULL (= this chart) - as lsWavePOC
+void LiqProfile::openFeed(LQState& S) {
+    if (S.dbo || S.dboDead || S.blocked || S.attempt >= 2) return;
+    if (S.attempt == 1 && S.lastEventMs >= 0) return;
+    const std::string guard = S.dayDir.empty() ? std::string() : S.dayDir + LQP_SEP "_opening-" + S.root + "-" + S.symKey + "-" + std::to_string(S.spb) + ".txt";
+    if (S.attempt == 0 && !guard.empty() && lqStamp(guard) >= 0) { S.blocked = true; return; }
+    if (!guard.empty()) { lqMkdir(lqFlex()); lqMkdir(S.dayDir); std::ofstream g(guard.c_str(), std::ios::trunc); g << "opening DEPTH_BY_ORDER\n"; }
+    try { S.dbo = new (std::nothrow) DEPTH_BY_ORDER(S.attempt == 0 && !S.sym.empty() ? S.sym.c_str() : NULL); }
+    catch (...) { S.dboDead = true; }
+    ++S.attempt;
+    if (!guard.empty()) std::remove(guard.c_str());
+}
+static int lqSafeNext(cppExtension::DEPTH_BY_ORDER* d) {
+#if defined(_MSC_VER)
+    __try { return d->getNext() == RTX_OK ? 1 : 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+#else
+    try { return d->getNext() == RTX_OK ? 1 : 0; } catch (...) { return -1; }
+#endif
+}
+// every order event into the big-order tracker (<= 5,000 events / ~8 ms per call, the rest next call)
+void LiqProfile::drainFeed(LQState& S) {
+    openFeed(S);
+    if (!S.dbo || S.dboDead) return;
+    const long long t0 = lqMs(); int n = 0; bool cap = false;
+    // (review #3) the feed was silent for 2 min+ while open (a reconnect): what was open is ended where we last heard of it
+    const bool resumed = S.lastEventMs >= 0 && t0 - S.lastEventMs > 120000;
+    long long maxStamp = 0;
+    try {
+        while (true) {
+            if (n >= 5000) { cap = true; break; }
+            if ((n & 511) == 511 && lqMs() - t0 > 8) { cap = true; break; }
+            { const int r = lqSafeNext(S.dbo); if (r < 0) { S.dboDead = true; break; } if (r == 0) break; }
+            if (n == 0 && resumed && S.lastEvT > 0) { S.trk.endAll(S.lastEvT); ++S.gaps; }
+            ++n; ++S.dboEvents;
+            const DEPTH_ORDER& o = S.dbo->dbo;
+            // (review #4 / #5) IRT's stamp on the bars' own clock (converted once per distinct stamp), checked against the chart-time estimate
+            const double tsRaw = (double)o.timestamp; long long ts = 0;
+            if (tsRaw == S.lastTsRaw) ts = S.lastTsSec; else { ts = localSec(o.timestamp); S.lastTsRaw = tsRaw; S.lastTsSec = ts; }
+            if (ts > maxStamp) maxStamp = ts;
+            lqp::Ev e; e.action = o.action <= 3 ? (int)o.action : 99; e.side = o.buySell == 1 ? 1 : o.buySell == 0 ? 0 : -1;
+            const double px = (double)o.price; e.px = (std::isfinite(px) && S.tick > 0) ? (double)std::llround(px / S.tick) * S.tick : px;   // snap to the tick grid (float prices)
+            e.size = (long long)o.size; e.id = (long long)o.orderID;
+            e.t = S.tzSet ? lqp::eventTime(ts, chartNow(S), S.lastEvT) : std::max(S.lastEvT, ts > 0 ? ts : chartNow(S));
+            S.lastEvT = e.t;
+            S.trk.onEvent(e);
+        }
+    } catch (...) { S.dboDead = true; }
+    if (cap) ++S.backlog;
+    // the chart clock vs the PC clock (whole half hours): set from the newest stamps, so an IRT time zone other than Windows' still lines up
+    if (n > 0 && maxStamp > 0) { const long long d = maxStamp - lqNowLocal(); const long long off = (long long)std::llround((double)d / 1800.0) * 1800;
+        if (off >= -14 * 3600 && off <= 14 * 3600) { S.tzOff = off; S.tzSet = true; } }
+    if (n > 0) { S.lastEventMs = t0; if (S.firstEvent == 0) S.firstEvent = S.lastEvT; }
+    const long long now = chartNow(S);
+    // (review #3) the forming candle traded through a tracked order's price: it cannot still be resting there
+    if (!S.B.empty() && S.tick > 0) S.trk.tradedThrough(S.B.back().l + S.tick * 0.5, S.B.back().h - S.tick * 0.5, now);
+    if (t0 - S.staleMs > 60000 || t0 < S.staleMs) { S.staleMs = t0; S.trk.dropStale(now); }
+    // the feed alive this minute (coverage): an event in the last 60 s
+    if (S.lastEventMs >= 0 && t0 - S.lastEventMs < 60000) { const long long m = now / 60; if (m != S.lastHeart) { S.lastHeart = m; S.heart.insert(m); char b[32]; std::snprintf(b, sizeof b, "H|%lld", m * 60); S.buf.push_back(b); } }
+    for (std::string& l : S.trk.out) S.buf.push_back(l);
+    S.trk.out.clear();
+    if (S.heart.size() > 20000) S.heart.erase(S.heart.begin());
+}
+
+void LiqProfile::flush(LQState& S, bool force) {
+    const long long ms = lqMs(); if (!force && ms - S.flushMs < 5000 && ms >= S.flushMs) return; S.flushMs = ms;
+    if (S.buf.empty() || S.dayDir.empty() || !S.writer) { if (!S.writer || S.buf.size() > 200000) S.buf.clear(); return; }
+    const long long now = chartNow(S); const std::string ymd = lqYmd(now);
+    if (ymd != S.dayYmd) { const std::string np = dayFile(S, now); auto& o = lqOwners(); release(S); S.dayYmd = ymd; S.dayPath = np;
+        if (o.find(np) == o.end()) { o[np] = (const void*)&S; S.writer = true; } else { S.buf.clear(); return; } }
+    lqMkdir(lqFlex()); lqMkdir(S.dayDir);
+    FILE* f = std::fopen(S.dayPath.c_str(), "ab"); if (!f) { ++S.writeFails; if (S.buf.size() > 200000) S.buf.clear(); return; }
+    std::string all; for (const std::string& l : S.buf) { all += l; all += "\r\n"; }
+    const bool ok = std::fwrite(all.data(), 1, all.size(), f) == all.size() && std::fflush(f) == 0; std::fclose(f);
+    if (ok) S.buf.clear(); else { ++S.writeFails; if (S.buf.size() > 200000) S.buf.clear(); }
+}
+
+// (review #6) at most once every 2 s, whatever changed; the pieces are sorted so each build skips everything that ended before its window
+void LiqProfile::profiles(LQState& S, long long now) {
+    const long long ms = lqMs(); if (ms - S.profMs < 2000 && ms >= S.profMs) return; S.profMs = ms;
+    S.trk.sortSegs();
+    S.prof.assign(S.tools.size(), lqp::Profile());
+    for (size_t k = 0; k < S.tools.size(); ++k) { const bpt::Tool& t = S.tools[k];
+        if (!t.sym.empty() && !S.sym.empty() && t.sym != S.sym) continue;     // another contract (lsBlockProfile rolls it)
+        S.prof[k] = lqp::build(S.trk, t.p1, t.t1, t.p2, t.t2, S.B, now, S.heart); }
+}
+
+void LiqProfile::status(LQState& S) {
+    const long long ms = lqMs(); if (ms - S.statusMs < 30000 && ms >= S.statusMs) return; S.statusMs = ms;
+    const std::string fx = lqFlex(); if (fx.empty()) return;
+    std::string o = std::string("LiqProfile ") + LQP_VERSION + "\nMARKET," + S.mkt + " (" + S.root + ") " + S.sym + "," + std::to_string(S.spb) + "s\n";
+    o += "MBO," + std::string(S.blocked ? "not opened (crash guard file present: delete LiqProfile\\_opening-*.txt to retry)" : S.dboDead ? "feed fault - reload the indicator"
+         : !S.dbo ? "not opened" : S.lastEventMs < 0 ? "waiting for events" : "live") + ",events " + std::to_string(S.dboEvents) + ",backlog " + std::to_string(S.backlog)
+         + ",silences ended " + std::to_string(S.gaps) + (S.firstEvent ? ",first event " + lqHm(S.firstEvent) : std::string()) + ",chart-PC clock " + std::to_string(S.tzOff / 60) + " min"
+         + ",order ids are IRT's 32-bit ids (a rare collision can end a tracked order early)\n";
+    o += "BIG_ORDERS,>= " + std::to_string(S.trk.big) + " lots counted after " + std::to_string(S.trk.minRest) + " s at a price," + S.paramWhy + ",tracked now " + std::to_string(S.trk.live.size())
+         + ",pieces " + std::to_string(S.trk.segs.size()) + " (loaded " + std::to_string(S.loadedSegs) + ", bad lines " + std::to_string(S.loadedBad) + ", reopened " + std::to_string(S.reopened) + "),fills " + std::to_string(S.trk.fills.size())
+         + ",ended traded-through " + std::to_string(S.trk.through) + ",stale " + std::to_string(S.trk.stale) + ",evicted " + std::to_string(S.trk.evicted)
+         + ",bad events " + std::to_string(S.trk.bad) + ",write fails " + std::to_string(S.writeFails) + "\n";
+    o += "FILE," + S.dayPath + (S.writer ? " (writer)" : " (another chart writes it)") + "\n";
+    o += "TOOLS," + std::to_string(S.tools.size()) + " from " + S.toolPath + "\n";
+    for (size_t k = 0; k < S.prof.size() && k < S.tools.size(); ++k) { const lqp::Profile& P = S.prof[k]; const bpt::Tool& t = S.tools[k];
+        char b[256]; std::snprintf(b, sizeof b, "TOOL %d,%s %.6g -> %.6g,", (int)k + 1, P.dir > 0 ? "Rly" : P.dir < 0 ? "Cob" : "-", t.p1, t.p2); o += b;
+        if (!P.ok) { o += "no profile (other contract / no window yet)\n"; continue; }
+        o += "window " + lqHm(P.w0) + "-" + lqHm(P.w1) + (P.frozen ? " (origin broken)" : "") + ",cover " + std::to_string((int)std::lround(P.cover * 100)) + "%,";
+        o += "boxes>=1.5x " + std::to_string(P.shown) + ",LPoc " + (P.lpoc >= 0 ? std::to_string(P.lpoc) + " " + lqp::ratioText(P.ratio[P.lpoc]) : std::string("none")) + ",ratios";
+        for (int i = 0; i <= lqp::ZONE_TOP; ++i) o += " " + lqp::ratioText(P.ratio[i]);
+        o += ",filled";
+        for (int i = 0; i <= lqp::ZONE_TOP; ++i) o += " " + std::to_string(P.filled[i]);
+        o += "\n"; }
+    o += "DRAW,pre " + std::to_string(S.drawPre) + ",post " + std::to_string(S.drawPost) + (S.lastErr.empty() ? std::string() : ",last error " + S.lastErr) + "\n";
+    lqWrite(fx + LQP_SEP "LiqProfile.status-" + S.root + "-" + std::to_string(S.spb) + ".txt", o);
+}
+
+void LiqProfile::pump() {
+    LQState* S = slot_.get(this, true); if (!S) return;
+    if (!identify(*S)) return;
+    feedBars(*S); loadTools(*S); loadParams(*S);
+    drainFeed(*S);
+    flush(*S, false);
+    profiles(*S, chartNow(*S));
+    status(*S);
+}
+
+// colours (0x00RRGGBB): the violet faded toward the dark chart ground (IRT has no alpha; drawn behind the candles), gold LPoc, grey line
+static const COLOR C_VIOLET = 0x00413766, C_GOLD = 0x00FACC15, C_GREYLINE = 0x006B7280, C_TEXT = 0x00E6E8EC, C_TAG = 0x009CA3AF;
+
+void LiqProfile::render(LQState& S, bool back) {
+    const long n = getBarCount(); if (n < 3 || S.T.size() != (size_t)n) return;
+    RCT pane; pane.getPaneRect(false); const int L = pane.left, T = pane.top, R = pane.right, Bt = pane.bottom;
+    const int W = 110;   // the profile's widest box (px) = 5.0x
+    FONT fb; fb.id = HELVETICA; fb.size = 10; fb.style = BOLD; FONT fp = fb; fp.style = PLAIN;
+    for (size_t k = 0; k < S.prof.size() && k < S.tools.size(); ++k) { const lqp::Profile& P = S.prof[k]; if (!P.ok) continue;
+        const int i2 = bpt::barAtOrBefore(S.T, S.tools[k].t2); if (i2 < 0) continue;
+        PNT pp; pp.set(i2, 0.0f, kBarCenter); const int xp = pp.h; if (xp < L || xp > R) continue;
+        auto Y = [this](double px) { return (int)getVerticalDrawPosition((float)px); };
+        const int ye = Y(P.ext), yo = Y(P.org);
+        if (back) {   // the boxes, behind the candles
+            for (int i = 0; i <= lqp::ZONE_TOP; ++i) { if (P.ratio[i] < lqp::SHOW_X) continue;
+                const int ya = Y(P.boxHi(i)), yb = Y(P.boxLo(i)); int y0 = std::max(T, std::min(ya, yb)) + 1, y1 = std::min(Bt, std::max(ya, yb)) - 1; if (y1 < y0) y1 = y0;
+                const int w = std::max(4, std::min(W, (int)std::lround(P.ratio[i] / 5.0 * W))); const int x0 = xp + 1, x1 = std::min(R, xp + 1 + w); if (x1 <= x0) continue;
+                setPen(C_VIOLET, 1, P_SOLID); RCT r; r.set(lqC(x0), lqC(y0), lqC(x1), lqC(y1 + 1)); r.draw(0, C_VIOLET, C_VIOLET, DRAW_OPAQUE, PAT_SOLID); }
+            continue;
+        }
+        // the grey line under point 2's candle down to the origin, a tick at the origin
+        { const int a = std::max(T, std::min(ye, yo)), b = std::min(Bt, std::max(ye, yo));
+          if (b > a) { setPen(C_GREYLINE, 1, P_SOLID); PNT p1; p1.h = lqC(xp); p1.v = lqC(a); p1.setDrawPosition(); PNT p2; p2.h = lqC(xp); p2.v = lqC(b); p2.drawLineTo();
+            if (yo >= T && yo <= Bt) { PNT q1; q1.h = lqC(std::max(L, xp - 4)); q1.v = lqC(yo); q1.setDrawPosition(); PNT q2; q2.h = lqC(std::min(R, xp + 5)); q2.v = lqC(yo); q2.drawLineTo(); } } }
+        for (int i = 0; i <= lqp::ZONE_TOP; ++i) { if (P.ratio[i] < lqp::SHOW_X) continue;
+            const int ya = Y(P.boxHi(i)), yb = Y(P.boxLo(i)); int y0 = std::max(T, std::min(ya, yb)) + 1, y1 = std::min(Bt, std::max(ya, yb)) - 1; if (y1 < y0) y1 = y0;
+            const int w = std::max(4, std::min(W, (int)std::lround(P.ratio[i] / 5.0 * W))); const int x0 = xp + 1, x1 = std::min(R, xp + 1 + w);
+            if (i == P.lpoc) { setPen(C_GOLD, 2, P_SOLID); RCT r; r.set(lqC(x0), lqC(y0), lqC(x1), lqC(y1 + 1)); r.draw(2, C_GOLD, C_GOLD, DRAW_OPAQUE, PAT_HOLLOW); }
+            if (!S.sawPre) { setPen(C_VIOLET, 1, P_SOLID); RCT r; r.set(lqC(x0 + (i == P.lpoc ? 2 : 0)), lqC(y0 + (i == P.lpoc ? 2 : 0)), lqC(x1 - (i == P.lpoc ? 2 : 0)), lqC(y1 + 1 - (i == P.lpoc ? 2 : 0))); r.draw(0, C_VIOLET, C_VIOLET, DRAW_OPAQUE, PAT_SOLID); }   // IRT never pre-draws: boxes here
+            const int ym = (y0 + y1) / 2; if (ym - 7 < T || ym + 7 > Bt || x1 + 40 > R) continue;
+            setFont(fb); setTextColor(C_TEXT); RCT tr; tr.set(lqC(x1 + 3), lqC(ym - 7), lqC(x1 + 42), lqC(ym + 7)); tr.drawText(lqp::ratioText(P.ratio[i]).c_str(), false, false); }
+        // too little order data for this window: a grey tag (the feed exists only while the indicator is on the chart)
+        if (P.cover < 0.8) { const std::string tag = S.firstEvent || !S.heart.empty() ? "MBO " + std::to_string((int)std::lround(P.cover * 100)) + "% of pullback" : "no MBO yet";
+            const int ty = std::min(ye, yo) - 16; if (ty > T && ty + 14 < Bt && xp + 120 < R) { setFont(fp); setTextColor(C_TAG); RCT r; r.set(lqC(xp + 3), lqC(ty), lqC(xp + 123), lqC(ty + 14)); r.drawText(tag.c_str(), false, false); } }
+    }
+}
+
+int LiqProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
+    LQState* S = slot_.get(this, false);
+    if (!S || !S->keyed) return RTX_OK;   // draw never creates the state or reads the feed
+    try {
+        const bool pre = getReason() == REASON_PREDRAW;
+        if (pre) { ++S->drawPre; S->sawPre = true; render(*S, true); }
+        else { ++S->drawPost; render(*S, false); }
+    } catch (const std::exception& ex) { S->lastErr = std::string("draw: ") + ex.what(); }
+      catch (...) { S->lastErr = "draw: unknown"; }
+    return RTX_OK;
+}
+
+extern "C" cppExtension* CreateExtension(void) {
+    LiqProfile* p = new LiqProfile();
+    p->setArrayCount(1);
+    p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
+    p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
+    p->setVersion("1.0.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    return p;
+}

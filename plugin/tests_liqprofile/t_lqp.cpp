@@ -1,0 +1,118 @@
+// t_lqp.cpp - LiqProfileLogic.h tests (g++ -std=c++17 -fsanitize=address,undefined -Wall -Wextra -Werror -I.. t_lqp.cpp)
+#include "../LiqProfileLogic.h"
+#include <cstdio>
+static int fails = 0, n = 0;
+#define CHECK(c) do { ++n; if (!(c)) { ++fails; std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
+static lqp::Ev ev(int a, int side, double px, long long sz, long long id, long long t) { lqp::Ev e; e.action = a; e.side = side; e.px = px; e.size = sz; e.id = id; e.t = t; return e; }
+static std::vector<lqp::Bar> bars(double h, double l, int k = 40) { std::vector<lqp::Bar> B; for (int i = 0; i < k; ++i) { lqp::Bar x; x.t = 900 + i * 60; x.h = h; x.l = l; B.push_back(x); } return B; }
+static std::set<long long> heartAll() { std::set<long long> h; for (long long m = 0; m <= 5000 / 60; ++m) h.insert(m); return h; }
+int main() {
+    using namespace lqp;
+    CHECK(bigLotsFor("ES") == 25 && bigLotsFor("NQ") == 5 && bigLotsFor("EU") == 20 && bigLotsFor("XX") == 10);
+    // --- basic life: small ignored, short pull not counted, fill keeps the rest clock
+    Tracker T; T.big = 10;
+    T.onEvent(ev(NEW, 1, 100.0, 12, 1, 1000));
+    T.onEvent(ev(NEW, 1, 100.0, 5, 2, 1000));
+    T.onEvent(ev(NEW, 1, 101.0, 15, 3, 1000));
+    T.onEvent(ev(DEL, 1, 101.0, 15, 3, 1010));          // pulled after 10 s: never counted
+    CHECK(T.live.size() == 1 && T.segs.empty() && T.dropShort == 1);
+    T.onEvent(ev(FILL, 0, 100.0, 1, 1, 1100));          // 1 lot filled: piece 1000-1100 x12, 11 left >= big: keeps resting
+    CHECK(T.segs.size() == 1 && T.segs[0].size == 12 && T.segs[0].since == 1000 && T.fills.size() == 1 && T.live.count(1) && T.live[1].size == 11 && T.live[1].since == 1000);
+    T.onEvent(ev(MOD, 1, 100.0, 11, 1, 1100));          // IRT's MOD to the rest after a fill: nothing changes
+    CHECK(T.segs.size() == 1 && T.live[1].t0 == 1100);
+    T.onEvent(ev(FILL, 0, 100.0, 2, 1, 1110));          // 9 left < big: ends
+    CHECK(T.segs.size() == 2 && T.live.empty());
+    // --- review #1: a 100-lot bid hit for 1 lot every 10 s for 615 s keeps counting (was 0 lot-seconds)
+    Tracker H; H.big = 10;
+    H.onEvent(ev(NEW, 1, 200.0, 100, 7, 1000));
+    long long sz = 100; for (long long t = 1010; t <= 1615; t += 10) { H.onEvent(ev(FILL, 0, 200.0, 1, 7, t)); --sz; H.onEvent(ev(MOD, 1, 200.0, sz, 7, t)); }
+    { Profile P = build(H, 199.0, 900, 211.0, 1000, bars(212, 205), 1615, heartAll());
+      double ls = 0; for (int i = 0; i <= ZONE_TOP; ++i) ls += P.lotSec[i];
+      CHECK(P.ok && ls > 38000 && ls < 45000 && P.filled[1] == 61); }   // counted from 1030 (30 s rest): ~ (1615-1030) x ~70 lots
+    // --- iceberg size MODs at the same price keep the clock; a new price restarts it
+    Tracker I; I.big = 10;
+    I.onEvent(ev(NEW, 1, 50.0, 20, 9, 0 + 1000));
+    I.onEvent(ev(MOD, 1, 50.0, 25, 9, 1020));          // size up after 20 s: same price, clock keeps 1000
+    CHECK(I.live[9].since == 1000 && I.segs.empty());  // the first 20 s piece cannot count (under 30 s at the price by 1020)
+    I.onEvent(ev(MOD, 1, 49.0, 25, 9, 1100));          // moved: piece 1020-1100 counted, since restarts at 1100
+    CHECK(I.segs.size() == 1 && I.segs[0].t0 == 1020 && I.segs[0].since == 1000 && I.live[9].since == 1100);
+    I.onEvent(ev(MOD, 1, 49.0, 3, 9, 1200));           // under big: ends
+    CHECK(I.live.empty() && I.segs.size() == 2);
+    // --- unseen order MODded to big is tracked; garbage counted
+    Tracker U; U.big = 10; U.onEvent(ev(MOD, 0, 102.0, 30, 11, 1300)); CHECK(U.live.count(11) && U.live[11].side == 0);
+    U.onEvent(ev(7, 1, 100, 1, 1, 1)); CHECK(U.bad == 1);
+    // --- review #3: traded through / stale / silence
+    Tracker Z; Z.big = 10; Z.onEvent(ev(NEW, 1, 100.0, 50, 1, 1000)); Z.onEvent(ev(NEW, 0, 110.0, 50, 2, 1000));
+    Z.tradedThrough(100.5, 109.5, 1100); CHECK(Z.live.size() == 2);
+    Z.tradedThrough(99.75, 109.5, 1100); CHECK(Z.live.size() == 1 && Z.live.count(2) && Z.through == 1 && Z.segs.size() == 1 && Z.segs[0].t1 == 1100);
+    Z.dropStale(1000 + MAX_AGE_S + 10); CHECK(Z.live.empty() && Z.stale == 1);
+    Z.onEvent(ev(NEW, 1, 90.0, 50, 3, 2000)); Z.endAll(2100); CHECK(Z.live.empty());
+    // --- review #10: the cap evicts the oldest only
+    Tracker C; C.big = 1; for (long long i = 0; i < (long long)LIVE_CAP; ++i) C.onEvent(ev(NEW, 1, 100.0, 5, i, 1000 + i));
+    C.onEvent(ev(NEW, 1, 100.0, 5, 999999, 900000)); CHECK(C.live.size() == LIVE_CAP && !C.live.count(0) && C.live.count(1) && C.evicted == 1);
+    // --- records round-trip (S with since, old 5-field S, F, H, O)
+    Seg s; Fill f; long long h = 0, oid = 0, saved = 0; int k = 0; Open op;
+    CHECK(parseLine(Tracker::segLine(T.segs[0]), s, f, h, k) && k == 1 && s.t0 == 1000 && s.t1 == 1100 && s.since == 1000 && s.px == 100.0 && s.size == 12);
+    CHECK(parseLine("S|1000|1100|1|100|12", s, f, h, k) && k == 1 && s.since == 1000 - MIN_REST_S);
+    CHECK(parseLine("F|1100|1|100|4", s, f, h, k) && k == 2 && f.lots == 4);
+    CHECK(parseLine("H|600", s, f, h, k) && k == 3 && h == 600);
+    CHECK(!parseLine("S|5|4|1|100|3", s, f, h, k) && !parseLine("S|5|9|2|100|3", s, f, h, k) && !parseLine("garbage", s, f, h, k) && !parseLine("S|5|9|1|100|3|", s, f, h, k));
+    // --- review #2: open orders saved at an unload and taken back
+    Tracker R; R.big = 10; R.onEvent(ev(NEW, 1, 100.0, 40, 77, 1000));
+    R.closeOpenPieces(2000); std::vector<std::string> lines; R.openLines(2000, lines);
+    CHECK(R.segs.size() == 1 && R.segs[0].t1 == 2000 && lines.size() == 1);
+    CHECK(parseLine(lines[0], s, f, h, k, &oid, &op, &saved) && k == 4 && oid == 77 && saved == 2000 && op.since == 1000 && op.size == 40 && op.side == 1);
+    Tracker R2; R2.big = 10; op.t0 = 2100; R2.reopen(oid, op); R2.onEvent(ev(DEL, 1, 100.0, 40, 77, 2500));
+    CHECK(R2.segs.size() == 1 && R2.segs[0].t0 == 2100 && R2.segs[0].t1 == 2500 && R2.live.empty());   // its later DEL is seen
+    CHECK(!parseLine("O|1|0|5|5|1|100|3", s, f, h, k, &oid, &op, &saved));
+    // --- profile: Rly 100 -> 112 (bs 1), window from t2 = 1000
+    Tracker P; P.big = 10;
+    auto seg = [&](long long t0, long long t1, int side, double px, long long size) { Seg x; x.t0 = t0; x.t1 = t1; x.since = t0 - 100; x.side = side; x.px = px; x.size = size; P.addSeg(x, false); };
+    seg(900, 2000, 1, 100.5, 20); seg(1000, 1500, 1, 103.2, 10); seg(1000, 2000, 0, 101, 99); seg(1000, 2000, 1, 109.5, 99);
+    Fill fl; fl.t = 1500; fl.side = 1; fl.px = 103.2; fl.lots = 7; P.addFill(fl, false);
+    std::vector<Bar> B = bars(111, 104, 20);
+    P.sortSegs();
+    Profile Rp = build(P, 100, 800, 112, 1000, B, 2000, heartAll());
+    CHECK(Rp.ok && Rp.dir == 1 && Rp.w0 == 1000 && Rp.w1 == 2000 && !Rp.frozen);
+    CHECK(Rp.ratio[0] == 6.4 && Rp.ratio[3] == 1.6 && Rp.ratio[1] == 0 && Rp.lpoc == 0 && Rp.shown == 2 && Rp.filled[3] == 7 && Rp.cover > 0.99);
+    // the rest clock: a piece whose order reached 30 s at its price only at 1500 counts from 1500
+    Tracker Q2; Q2.big = 10; Seg y; y.t0 = 1000; y.t1 = 2000; y.since = 1470; y.side = 1; y.px = 100.5; y.size = 10; Q2.addSeg(y, false);
+    Seg y2; y2.t0 = 1000; y2.t1 = 2000; y2.since = 0; y2.side = 1; y2.px = 103.5; y2.size = 10; Q2.addSeg(y2, false);
+    { Profile Pq = build(Q2, 100, 800, 112, 1000, B, 2000, heartAll()); CHECK(Pq.ok && Pq.lotSec[0] == 5000 && Pq.lotSec[3] == 10000); }
+    // a candle through the origin freezes the window
+    B[10].l = 99.5; { Profile F = build(P, 100, 800, 112, 1000, B, 2000, heartAll()); CHECK(F.frozen && F.w1 == B[10].t); }
+    B[10].l = 104;
+    // review #12: point 2 dragged left of point 1 -> the window starts after both
+    { Profile W = build(P, 100, 1200, 112, 1000, B, 2000, heartAll()); CHECK(W.ok && W.w0 == 1200); }
+    // Cob down 112 -> 100: offers, origin 112
+    Tracker Q; Q.big = 10; { Seg o; o.t0 = 1000; o.t1 = 1600; o.since = 0; o.side = 0; o.px = 111.5; o.size = 10; Q.addSeg(o, false); }
+    { Profile Cb = build(Q, 112, 800, 100, 1000, bars(108, 101), 2000, heartAll()); CHECK(Cb.ok && Cb.dir == -1 && Cb.ratio[0] == 8.0 && Cb.lpoc == 0); }
+    // box 7 / 8 boundary: 100 + 8 x 1 = 108 is box 8 (outside the zone)
+    CHECK(boxOf(107.99, 100, 1, 1) == 7 && boxOf(108.0, 100, 1, 1) == 8 && boxOf(99.9, 100, 1, 1) == -1 && boxOf(112.5, 100, 1, 1) == -1);
+    // no window yet / bad input
+    CHECK(!build(P, 100, 800, 112, 2000, B, 2000, heartAll()).ok && !build(P, 100, 800, 100, 1000, B, 2000, heartAll()).ok);
+    // live (still resting) orders count once they rested 30 s at the price
+    Tracker Lv; Lv.big = 10; Lv.onEvent(ev(NEW, 1, 101.5, 10, 5, 1500));
+    { Profile Lp = build(Lv, 100, 800, 112, 1000, B, 1520, heartAll()); CHECK(Lp.ok && Lp.shown == 0); }
+    { Profile Lp = build(Lv, 100, 800, 112, 1000, B, 1600, heartAll()); CHECK(Lp.ok && Lp.ratio[1] == 8.0 && Lp.lpoc == 1); }
+    // coverage: half the minutes alive -> 0.5; shut minutes are not counted (review #9)
+    { std::set<long long> hh; for (long long m = 1000 / 60; m <= 1500 / 60; ++m) hh.insert(m); Profile Cv = build(P, 100, 800, 112, 1000, B, 2000, hh); CHECK(Cv.cover > 0.4 && Cv.cover < 0.6); }
+    // 2026-12-09 (Wednesday) 16:30 = shut, 15:00 = open; Saturday shut; Sunday 16:59 shut, 17:00 open
+    { const long long day = 20796;   // days from 1970-01-01 to 2026-12-09
+      CHECK(marketShut(day * 1440 + 16 * 60 + 30) && !marketShut(day * 1440 + 15 * 60));
+      CHECK(marketShut((day + 3) * 1440 + 600) && marketShut((day + 4) * 1440 + 16 * 60 + 59) && !marketShut((day + 4) * 1440 + 17 * 60)); }
+    // sorted pieces: a piece added out of order is sorted before the binary search
+    { Tracker So; So.big = 1; Seg a; a.t0 = 100; a.t1 = 5000; a.side = 1; a.px = 100.5; a.size = 5; Seg b2 = a; b2.t1 = 200; b2.t0 = 150; So.addSeg(a, false); So.addSeg(b2, false);
+      CHECK(!So.sorted); So.sortSegs(); CHECK(So.sorted && So.segs[0].t1 == 200); }
+    // event time: IRT's stamp when near the chart estimate, else the estimate; never backwards
+    CHECK(eventTime(1000, 1002, 0) == 1000 && eventTime(500, 1002, 0) == 1002 && eventTime(1000, 1002, 1001) == 1001);
+    // params
+    long long big = 10, mr = 30; std::string why;
+    CHECK(parseParams("VERSION|1\nMARKET|ES\nBIG_LOTS|40\nMIN_REST_S|20\n", "ES", big, mr, why) && big == 40 && mr == 20);
+    big = 10; CHECK(!parseParams("VERSION|1\nMARKET|NQ\nBIG_LOTS|40\n", "ES", big, mr, why) && big == 10);
+    CHECK(!parseParams("MARKET|ES\nBIG_LOTS|40\n", "ES", big, mr, why));
+    big = 10; CHECK(parseParams("VERSION|1\nMARKET|ES\nBIG_LOTS|-3\n", "ES", big, mr, why) && big == 10);
+    CHECK(ratioText(2.66) == "2.7x");
+    std::printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "ALL PASS", n, fails);
+    return fails ? 1 : 0;
+}

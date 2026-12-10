@@ -130,6 +130,8 @@ call :one JournalProbe lsJournalProbe JournalProbeLogic.h HostSlot.h SettingsGua
 REM (2026-12-09 13:00 CT) lsOptionsProfile 1.0.0 (Rassul "lets make this part of the seperate options profile", "ok build"): Opt Vol + 30m change
 REM columns, OpRes / OpSup / OPoc, the options read; sits in the slot lsLimitProfile 2.92.0 reserves left of the Key Levels column
 call :one OptionsProfile lsOptionsProfile OptProfileLogic.h OptVolLogic.h DealerLogic.h BannerBoard.h LimitColLogic.h HostSlot.h PerfGuard.h SettingsGuard.h SettingsHost.h SettingsSpec.h
+REM (2026-12-09 18:40 CT) lsLiqProfile 1.0.0 (Rassul "build" on the Rly liquidity profile mockup liq-markets.html v10): big resting orders per Block Profile box, order-by-order feed
+call :one LiqProfile lsLiqProfile LiqProfileLogic.h BlockProfileLogic.h PaneCursor.h PerfGuard.h SweepCobLogic.h PullOfLogic.h CobSignalLogic.h KeyLevelsLogic.h CobImpulseLogic.h ZzoDeltaLogic.h ZzoParams.h SessionVWAPLogic.h OnTouchLogic.h OnTouchParams.h MarketKey.h HostSlot.h SettingsGuard.h WaveStory.h SignalBoard.h BannerBoard.h CobBoxLogic.h HodLodSweeps.h HodLodLast5.h StopRunHL.h SpikeMarks.h StopSpikeLogic.h
 REM (2026-11-01 22:24 CT) lsBigPrint 1.0.0 "Big Print": one pane - biggest ask / bid print in N bars, V in N, BGB / BRB; replaces his BV_Since / BRB / BGB panes; no settings
 rem (2026-11-17 21:15 retired, Rassul "aren't you going to remove what i dont use ?" - off his charts) call :one BigPrint lsBigPrint BigPrintLogic.h HostSlot.h SettingsGuard.h
 call :one IRTReader    lsIRTReader    IRTReaderLogic.h DealerLogic.h HostSlot.h SettingsGuard.h SettingsHost.h SettingsSpec.h ArrivalStamp.h PerfGuard.h
@@ -450,7 +452,7 @@ REM ---- :status  one file a human (or Claude, over the bridge) can read at a gl
 > "%STATUS%" echo GEX BUILD STATUS  %DATE% %TIME%
 if defined HOLD ( >> "%STATUS%" echo INSTALL WINDOW: HELD !HOLDWHY! - no plugin installs on weekdays 6:10 AM-3:00 PM CT; new builds install the first time Investor/RT is closed after 3:00 PM ^(weekends any time^) ) else ( >> "%STATUS%" echo INSTALL WINDOW: open !HOLDWHY! - builds install when Investor/RT is closed ^(any day, any time^) )
 if defined SETFAIL ( >> "%STATUS%" echo SETTINGS CONTRACT: FAILED - nothing is built until it passes, see plugin\out\SETTINGS-CONTRACT.txt ) else if exist "%OUT%\settings-contract.ok" ( >> "%STATUS%" echo SETTINGS CONTRACT: passed )
-for %%N in (LimitProfile OptionsProfile BlockProfile JournalProbe DeltaProfile HodLod SessionVWAP WavePOC Breakout Breakout1 CobSignal IRTReader ChartView FirstExtreme BookFlow BookFlowBg Context SR StepTrend RevRead RevReadMarks ZzoCombo ZzoComboMarks VolRead RangeRead HtfSR EventCal MorrisRSI EffortRewardPane Turn Bo3h SweepCob SweepCobZig PriceWaveHTF PriceWaveHTFPane WaveVolumeHTF MoneyFlow Momentum StopSpike StopSpikeMarks) do (
+for %%N in (LimitProfile OptionsProfile BlockProfile LiqProfile JournalProbe DeltaProfile HodLod SessionVWAP WavePOC Breakout Breakout1 CobSignal IRTReader ChartView FirstExtreme BookFlow BookFlowBg Context SR StepTrend RevRead RevReadMarks ZzoCombo ZzoComboMarks VolRead RangeRead HtfSR EventCal MorrisRSI EffortRewardPane Turn Bo3h SweepCob SweepCobZig PriceWaveHTF PriceWaveHTFPane WaveVolumeHTF MoneyFlow Momentum StopSpike StopSpikeMarks) do (
   set B=& set I=& set P=& set RT=
   if exist "%REPO%\tools\gex-retired.txt" ( findstr /x /i /c:"%%N" "%REPO%\tools\gex-retired.txt" >nul 2>&1 && set RT=1 )
   if exist "%OUT%\%%N.built" set /p B=<"%OUT%\%%N.built"
