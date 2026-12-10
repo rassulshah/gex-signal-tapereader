@@ -69,6 +69,23 @@ inline bool tokIs(const std::string& name, bool high) {   // any of its merged n
         a = b + 1;
     }
 }
+// (09:22 "when it mentions multiple levels, just mention 1, you know the order right?") his order: overnight, London, Asia, day (prior day, prior
+// full session), week, then prior hour; then the volume / other levels; one name per place
+inline int rank(const std::string& t0) {
+    const std::string t = upper(t0);
+    static const char* const R[] = { "ONH", "ONL", "LONHI", "LONLO", "ASIAHI", "ASIALO", "AHI", "ALO", "LHI", "LLO", "PDH", "PDL", "PFH", "PFL", "PWH", "PWL", "PHRH", "PHRL" };
+    for (int i = 0; i < (int)(sizeof R / sizeof R[0]); ++i) { if (t == R[i]) return i / 2; }
+    if (t == "VAH" || t == "VAL" || t == "DPOC" || t == "WPOC") return 20;
+    return 30;
+}
+inline std::string best(const std::string& merged) {   // "ONL/AsiaLO" -> "ONL"
+    std::string b; int br = 1000; size_t a = 0;
+    for (;;) { const size_t e = merged.find('/', a); const std::string t = merged.substr(a, e == std::string::npos ? std::string::npos : e - a);
+        if (!t.empty() && rank(t) < br) { br = rank(t); b = t; }
+        if (e == std::string::npos) break;
+        a = e + 1; }
+    return b;
+}
 inline std::string joinAnd(const std::vector<std::string>& p0) {
     std::vector<std::string> p; for (const std::string& s : p0) { if (!s.empty()) p.push_back(s); }
     std::string o; for (size_t i = 0; i < p.size(); ++i) o += (i == 0 ? "" : i + 1 == p.size() ? " and " : ", ") + p[i];
@@ -82,8 +99,8 @@ inline At at(const In& in, double lo, double hi, double pad, char wantSide /* 'A
     for (const pfb::Opt& o : in.op) { if (std::isfinite(o.px) && o.px >= lo - pad && o.px <= hi + pad && o.ratio > bestO) { bestO = o.ratio; a.opt = &o; } }
     for (const pfb::Level& l : in.lv) {
         if (!std::isfinite(l.px) || l.px < lo - pad || l.px > hi + pad) continue;
-        const std::string n = first(l.name);
-        if (std::find(a.lvls.begin(), a.lvls.end(), n) == a.lvls.end() && a.lvls.size() < 2) a.lvls.push_back(n);
+        const std::string n = best(l.name);
+        if (a.lvls.empty()) a.lvls.push_back(n); else if (rank(n) < rank(a.lvls[0])) a.lvls[0] = n;   // one level, the best in his order
     }
     for (const pfb::Liq& q : in.lq) {
         if (!std::isfinite(q.lo) || !std::isfinite(q.hi) || q.hi < lo - pad || q.lo > hi + pad || (wantSide && q.side != wantSide)) continue;
@@ -110,12 +127,12 @@ struct Zone { double lo = 0, hi = 0; int score = 0; bool pulled = false, big = f
 inline std::vector<Zone> zones(const In& in) {
     struct It { double px; char src; std::string name; bool pulled; double ratio; };
     std::vector<It> it;
-    for (const pfb::Level& l : in.lv) { if (std::isfinite(l.px) && !l.name.empty()) it.push_back({ l.px, 'K', first(l.name), false, 0.0 }); }
+    for (const pfb::Level& l : in.lv) { if (std::isfinite(l.px) && !l.name.empty()) it.push_back({ l.px, 'K', best(l.name), false, 0.0 }); }
     for (const pfb::Opt& o : in.op) { if (std::isfinite(o.px) && optCounts(&o)) it.push_back({ o.px, 'O', o.role == "S" ? std::string("options") : o.role, false, o.ratio }); }
     for (const pfb::Liq& q : in.lq) {
         if (!std::isfinite(q.lo) || !std::isfinite(q.hi)) continue;
         const double mid = in.tick > 0 ? std::round((q.lo + q.hi) / 2 / in.tick) * in.tick : (q.lo + q.hi) / 2;   // (re-check) on the tick
-        it.push_back({ mid, 'L', q.level.empty() ? std::string(q.side == 'A' ? "offers" : "bids") : first(q.level), q.state == "pulled", q.ratio });
+        it.push_back({ mid, 'L', q.level.empty() ? std::string(q.side == 'A' ? "offers" : "bids") : best(q.level), q.state == "pulled", q.ratio });
     }
     std::stable_sort(it.begin(), it.end(), [](const It& a, const It& b) { return a.px < b.px; });
     std::vector<Zone> Z; std::vector<std::vector<It> > M; const double gap = 2 * in.box, cap = 4 * in.box;
@@ -124,9 +141,9 @@ inline std::vector<Zone> zones(const In& in) {
         else { Zone z; z.lo = z.hi = x.px; Z.push_back(z); M.push_back(std::vector<It>(1, x)); }
     }
     for (size_t i = 0; i < Z.size(); ++i) {
-        bool k = false, o = false, l = false; Zone& z = Z[i];
+        bool k = false, o = false, l = false, zk = false; Zone& z = Z[i];
         for (const It& x : M[i]) {
-            if (x.src == 'K') { k = true; if (z.name.find(x.name) == std::string::npos && std::count(z.name.begin(), z.name.end(), '/') < 1) z.name += (z.name.empty() ? "" : "/") + x.name; }
+            if (x.src == 'K') { k = true; if (z.name.empty() || zk == false || rank(x.name) < rank(z.name)) z.name = x.name; zk = true; }
             else if (x.src == 'O') o = true;
             else if (x.pulled) z.pulled = true;
             else { l = true; if (x.ratio >= 2.0) z.big = true; }
@@ -267,7 +284,7 @@ inline Out build(const In& in) {
             if (x.px > sh && tokIs(x.name, true) && (!h || x.px < h->px)) h = &x;
             if (x.px < sl && tokIs(x.name, false) && (!l || x.px > l->px)) l = &x;
         }
-        std::string hs = h ? fmtP(h->px, d) + " " + first(h->name) : std::string(), ls = l ? fmtP(l->px, d) + " " + first(l->name) : std::string();
+        std::string hs = h ? fmtP(h->px, d) + " " + best(h->name) : std::string(), ls = l ? fmtP(l->px, d) + " " + best(l->name) : std::string();
         if (hs.empty()) for (const pfb::Opt& o : in.op) { if (o.role == "opR" && o.px > sh) hs = fmtP(o.px, d) + " opR"; }
         if (ls.empty()) for (const pfb::Opt& o : in.op) { if (o.role == "opS" && o.px < sl) ls = fmtP(o.px, d) + " opS"; }
         if (!hs.empty() || !ls.empty()) {

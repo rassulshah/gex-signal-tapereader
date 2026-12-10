@@ -58,7 +58,8 @@
 #define LQP_SEP "/"
 #endif
 
-#define LQP_VERSION "1.2.2"   // (1.2.2, 2026-12-10 08:37 Rassul "the read from the perspective of price targetting the liquidity ... using the multiple profiles"): the current wave's pullback and target boxes shared for lsLevelsRead (LRA_PFP_)
+#define LQP_VERSION "1.2.3"   // (1.2.3, 2026-12-10 09:22 Rassul "when it mentions multiple levels, just mention 1, you know the order right?"): a target box names one key level
+// was LQP_VERSION "1.2.2"   // (1.2.2, 2026-12-10 08:37 Rassul "the read from the perspective of price targetting the liquidity ... using the multiple profiles"): the current wave's pullback and target boxes shared for lsLevelsRead (LRA_PFP_)
 // was LQP_VERSION "1.2.1"   // (1.2.1: also the badges / options records read at any age - a chart IRT is not drawing (another tab) posts no fresh copy, and both profiles clear theirs when removed) (1.2.1, 2026-12-10 08:14 Rassul "there is no pullback , target or levels liquidity .. fix it"): the pullback / target boxes also follow Price Wave's latest Rly / Cob (no drawing needed); the strip's nodes brighter and their labels short enough to show
 // was LQP_VERSION "1.2.0"   // (1.2.0, 2026-12-10 Rassul "this really should be called the liquidity profile", "go"): the LEVEL STRIP between the Options Profile and the Key Levels column (LevelLiqLogic.h) - big resting orders at the key levels, their states, connectors, a 2-line read; the three profiles share ProfileBoard.h
 // was LQP_VERSION "1.1.0"   // (1.1.0: the target boxes beyond point 2 out to the 1.68 extension, LiqProfileLogic.h buildTargets)
@@ -619,7 +620,7 @@ void LiqProfile::render(LQState& S, bool back) {
                         const std::string tok = n2.substr(a, e2 - a);
                         if (!tok.empty() && (" " + kn + " ").find(" " + tok + " ") == std::string::npos) kn += (kn.empty() ? "" : " ") + tok;
                         a = e2 + 1; } }
-                if (!kn.empty()) in += " \xB7 " + kn;
+                if (!kn.empty()) in += " \xB7 " + lqp::bestKey(kn);   // (1.2.3) one level: overnight, London, Asia, day, week, prior hour
                 setFont(fb); setTextColor(C_TEXT);
                 int tw = getTextWidth(in.c_str(), -1); if (x0 + 6 + tw > R) { in = eb; tw = getTextWidth(in.c_str(), -1); }   // (review) the label may run past the box; too little room: the extension alone
                 if (x0 + 6 + tw > R) continue;
@@ -649,6 +650,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.2.2");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.2.3");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
     return p;
 }

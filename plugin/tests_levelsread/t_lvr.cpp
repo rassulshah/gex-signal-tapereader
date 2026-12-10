@@ -42,8 +42,8 @@ int main() {
       in.lq = { Q('A', 83.10, 83.15, 2.1, "pulled", "ONH"), Q('B', 82.40, 82.45, 2.4, "", "PhrL") };
       const lvr::Out R = lvr::build(in); show(R);
       CHECK(R.mode == 2 && R.lines[0].col == lvr::RED && R.lines[0].text == "Price is moving up toward 83.11 ONH, where offers 2.1x were pulled - likely to break?");
-      CHECK(R.lines[1].col == lvr::RED && R.lines[1].text.rfind("If it breaks, price targets 83.34 PFH", 0) == 0);
-      CHECK(R.lines[2].col == lvr::GREEN && R.lines[2].text.rfind("If it holds, price likely falls back to 82.42-82.56 PhrL/HVL", 0) == 0 && R.lines[2].text.find("bids 2.4x resting") != std::string::npos);
+      CHECK(R.lines[1].col == lvr::RED && R.lines[1].text.rfind("If it breaks, price targets 83.34 PDH", 0) == 0);
+      CHECK(R.lines[2].col == lvr::GREEN && R.lines[2].text.rfind("If it holds, price likely falls back to 82.42-82.56 PhrL:", 0) == 0 && R.lines[2].text.find("bids 2.4x resting") != std::string::npos);
       CHECK(R.lines.back().text == "Stops sit above 83.11 ONH (new high) and under 82.00 opS (new low)."); }
     // re-check: a target box price already passed is not a target; flat on bids = support (green)
     { lvr::In in; in.px = 5060; in.tick = 0.25; in.box = 1.0; in.waveOn = true; in.wave.dir = 1; in.wave.org = 5000; in.wave.ext = 5040;
@@ -56,6 +56,8 @@ int main() {
       in.lv = { L("PDL", 5000) }; in.lq = { Q('B', 4999.5, 5000.5, 3.0, "", "PDL") };
       const lvr::Out R = lvr::build(in); show(R);
       CHECK(R.lines[0].col == lvr::GREEN && R.lines[0].text.find("Price is testing 5000.00 PDL, where bids 3.0x resting - likely to hold?") == 0); }
+    // one level per place, in his order: overnight, London, Asia, day, week, prior hour, then the rest
+    CHECK(lvr::best("PDL/ONL/AsiaLO") == "ONL" && lvr::best("Open/VAH") == "VAH" && lvr::best("PhrL/PDL") == "PDL" && lvr::best("LonLO/S1") == "LonLO" && lvr::best("AsiaHI/PWH") == "AsiaHI");
     // helpers: float ticks, names, wrap, bad input
     CHECK(lvr::decimals((double)0.1f) == 1 && lvr::decimals((double)0.01f) == 2 && lvr::decimals(0.25) == 2 && lvr::decimals((double)0.00005f) == 5 && lvr::decimals((double)0.0005f) == 4);
     CHECK(lvr::tokIs("PFH/PDH/R1", true) && lvr::tokIs("LonLO/S1", false) && !lvr::tokIs("HVL", false) && !lvr::tokIs("DPoc", true) && lvr::tokIs("R2", true) && lvr::tokIs("ALO", false) && !lvr::tokIs("Open", true));

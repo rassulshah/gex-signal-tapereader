@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.2.2";   // 1.2.2: the host shares the current wave (LRA_PFP_)
+static const char* const VERSION = "1.2.3";   // 1.2.3: one key level per target box (bestKey)
+// was static const char* const VERSION = "1.2.2";   // 1.2.2: the host shares the current wave (LRA_PFP_)
 // was static const char* const VERSION = "1.2.1";   // 1.2.1 (2026-12-10 Rassul "there is no pullback , target or levels liquidity .. fix it"): the host also profiles Price Wave's latest Rly / Cob
 // was static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-10): the Tracker also keeps the recent PULLS of big orders (memory only) for the level strip (LevelLiqLogic.h)
 // was static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-09 22:31-22:37 CT, Rassul "draw the purple boxes above the rly or cob for targetting upto 1.68 extention", "not dashes and extra lines", "keep the extention amount and any key level sweep in the purple node", "build"): TARGET boxes beyond point 2 - the big resting orders on the TARGET side (offers above a Rly high, bids below a Cob low) out to the 1.68 extension, ratio vs the average target box, 1.5x+ shown, the biggest outlined gold, inside: the box's extension (1.21) and any key level in it
@@ -325,6 +326,22 @@ inline std::string keyNames(const std::string& name) {
         for (const char* k : K) if (t == k) { if (out.find(t) == std::string::npos) { if (!out.empty()) out += ' '; out += t; } break; }
         a = b + 1; }
     return out;
+}
+
+// (1.2.3, Rassul 2026-12-10 09:22 "when it mentions multiple levels, just mention 1, you know the order right?" - his 12-08 order "overnight,
+// lon, asia, day, week", key levels before prior-hour ones): the one key level to name out of several
+inline int keyRank(const std::string& t) {
+    static const char* const R[] = { "ONH", "ONL", "LonHI", "LonLO", "AsiaHI", "AsiaLO", "AHI", "ALO", "PDH", "PDL", "PFH", "PFL", "PWH", "PWL", "PhrH", "PhrL" };
+    for (int i = 0; i < (int)(sizeof R / sizeof R[0]); ++i) { if (t == R[i]) return i / 2; }
+    return 99;
+}
+inline std::string bestKey(const std::string& names) {   // names separated by spaces, '/', '+' or ','
+    std::string best; int br = 1000; size_t a = 0;
+    while (a <= names.size()) { size_t b = names.find_first_of("/+ ,", a); if (b == std::string::npos) b = names.size();
+        const std::string t = names.substr(a, b - a); const int r = keyRank(t);
+        if (!t.empty() && r < br) { br = r; best = t; }
+        a = b + 1; }
+    return best;
 }
 
 }  // namespace lqp
