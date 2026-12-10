@@ -121,6 +121,7 @@ static void* dpCursorWindow() { return NULL; }
 #include "LevelFade.h"          // (2.31.1) moving / quoting levels dimmed "~" (never dropped), tracked by level
 #include "BoxDock.h"            // (2.31.0) the HOD/LOD table rectangle (badges keep clear of it)
 #include "LimitFeed.h"          // (2.63.0) the own order feed + TopBook engine
+#include "ProfileBoard.h"       // (2.93.0) the three profiles' shared records (levels / options / liquidity)
 #include "BannerBoard.h"        // (2.73.0) bb::bbGet: lsSweepCobZig's latest Rly / Cob pullback (LRA_PBA_) for the ENT zones
 #include <climits>               // (2.81.0) LLONG_MIN (volNodes)
 #include "LimitColLogic.h"        /* (2.85.0) the two limit-order columns + the intensity rules (SDK-free, tested: tests_lqz/t_lmc.cpp) */
@@ -174,8 +175,9 @@ static const bool LQZ_COL = false, VOL_COL = false;   // (2.85.0, Rassul 2026-12
 static const double PS_PAD_ATR = 0.25;   // (2.90.0) PS / CR: strikes up to 0.25 ATR past the Rly / Cob extreme count
 static const bool LMT_COLS = false;   // (2.89.0, Rassul 2026-12-07 15:08 CT "for now , i want to remove the limits column and the lmt change column , keep the options columns for now") the two limit columns hidden (still computed: the PBR records and the Limits read)
 static const bool OPT_COLS = false;   // (2.91.0, Rassul 2026-12-08 12:33 CT "remove the options column for now .") the Opt since / Opt Vol columns are not drawn and take no width; their math and the nightly PBR record still run (muted)
+static int g_lvW = 0;    // (2.93.0, 2026-12-10 Rassul "lets move it to the center between the keylevels and the options profile") the Liquidity Profile's level strip width (LRA_LVW_), 0 = none
 static int g_optW = 0;   // (2.92.0, Rassul 2026-12-09 12:58 CT "next to the key levels but to their left") this chart's lsOptionsProfile width (LRA_OPW_), set in columns() each draw; 0 = none
-static int gexColW() { if (OVOL_ON && !LMT_COLS && !OPT_COLS) return g_optW; return OVOL_ON ? (LMT_COLS ? 4 : 2) * OVOL_COL : (g_gexProfile ? GEX_W : 58); }   // (2.85.0) four 90 px columns: Lmt since Rly | Opt since Rly | Limits | Opt Vol   // was 2 * OVOL_COL   // was { return g_gexProfile ? GEX_W : 58; }
+static int gexColW() { if (OVOL_ON && !LMT_COLS && !OPT_COLS) return g_optW + g_lvW; return OVOL_ON ? (LMT_COLS ? 4 : 2) * OVOL_COL : (g_gexProfile ? GEX_W : 58); }   // (2.85.0) four 90 px columns: Lmt since Rly | Opt since Rly | Limits | Opt Vol   // was 2 * OVOL_COL   // was { return g_gexProfile ? GEX_W : 58; }
 static const bool LQZ_ON = true; static const int LQZ_W = 58;
 static const bool VOL_ON = true; static const int VOL_W = 58;   // (2.81.0) the Vol column (cyan badges) left of the Liq strip and its width, px   // (2.73.0) the Liq strip (ENT / EXIT zones) and its width, px, left of the Key Levels column
 static const bool DP_LIQ_COL = false;      // (2.71.0) the Liquidity column on the right: hidden (Rassul 2026-11-25)
@@ -183,7 +185,8 @@ static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.92.0";   // (2.92.0, Rassul 2026-12-09 13:00 CT "ok build") room for the separate Options Profile (lsOptionsProfile 1.0.0) left of the Key Levels column: its width read from LRA_OPW_, the slot published back as LRA_OPR_
+static const char* DP_VERSION = "2.93.0";   // (2.93.0, 2026-12-10 Rassul "ok. go") a slot for the Liquidity Profile's level strip (LRA_LVW_ -> LRA_LVR_) between the Options Profile and the Key Levels column; the shown key badges published for the other profiles (LRA_PFL_, ProfileBoard.h)
+// was DP_VERSION "2.92.0";   // (2.92.0, Rassul 2026-12-09 13:00 CT "ok build") room for the separate Options Profile (lsOptionsProfile 1.0.0) left of the Key Levels column: its width read from LRA_OPW_, the slot published back as LRA_OPR_
 // was DP_VERSION = "2.91.0";   // (2.91.0, Rassul 2026-12-08 12:33 CT "remove the options column for now .") OPT_COLS false: no options columns (the Limit Profile shows the Key Levels column only)
 // was DP_VERSION = "2.90.0";   // (2.90.0, Rassul 2026-12-07 15:50 CT "go for the fixes") PS / CR pick: a strike up to 0.25 ATR past the Rly / Cob extreme counts (CL 82.00 was 2 cents under the Rly low)
 // was DP_VERSION = "2.89.0";   // (2.89.0, Rassul 2026-12-07 15:08 CT "for now , i want to remove the limits column and the lmt change column , keep the options columns for now") LMT_COLS false: only Opt since | Opt Vol (180 px)
@@ -431,7 +434,7 @@ public:
         std::string weeklyText;   // (2.39.0) the weekly POC marker drawn last (tests)
         int lqBarW = 0, lqLotW = 0, lqTagLane = 0;   // (2.39.0) the liquidity column's bar room / amount reserve / tag lane this draw (status, tests)
         struct King { double px = 0; long long lots = 0; bool bid = false; double x = 0; long long since = 0; }; std::vector<King> kings; int kingsOn = 0, kingsEdge = 0;   // (2.38.0)
-        bool gNative = false; int gShown = 0, gSingle = 0, gS20 = 0, gReal = 0; long long gBook = 0; std::vector<sb::Fact> gHold; long long gHoldSlot = -1; int gHeld = 0, gNodes = 0, gBadges = 0, gLevelRows = 0, gDarkInk = 0; std::string oprLast; char kingMark = 0; int kingRanksDropped = 0, kingMarkDrawn = 0, kingLines = 0, kingFails = 0;   /* (2.67.0) the one king: its mark now, ranked rows not shown, marks drawn, record lines / failed appends */   /* (2.65.0) level liquidity rows, lot texts in dark ink */ std::shared_ptr<lpf::Feed> lf; std::string lfText = "off"; long long lfEvents = 0; bool lfUsed = false;   /* (2.63.0) the own order feed (one per chart, alive for the chart's life) */ struct GSeg { long long key = 0, t0 = 0, t1 = 0; bool bid = true; std::string name; double px = 0; long long lots = 0, logged = 0; int pct = 0; long long node = 0; bool conf = false; };   /* (2.68.0) node = the node's price (ticks) when the stretch started; conf = the row also names a MenthorQ level */ llq::Tracker ll; std::string llSess; long long llEvalMs = -2, llLastBar = 0, llPubS = 0; std::string llPubBody; int llRecLines = 0, llRecFails = 0, llPubWrites = 0, llPubFails = 0, llMarksDrawn = 0, llEndsDrawn = 0;   /* (2.68.0) LevelLiq.h */ lqz::Engine lqz; gxc::Engine gx; long long gxStamp = -2; int gxDrawn = 0; /* (2.79.0) the GEX column */ gxc::Engine vx; int vxDrawn = 0, vxReads = 0, vxNodes = 0, vxNodesAll = 0; std::string vxWhy = "no read yet"; int ovDrawnT = 0, ovDrawnA = 0, ovRecLines = 0, ovRecFails = 0; long long ovRecId = -1; lmc::Counts lm; long long lmPassUs = 0, lmPassMaxUs = 0, lmPasses = 0; int lmDrawnA = 0, lmDrawnT = 0; long long ovCacheStamp = -9, ovCacheExt = -9; ovl::Col ovT, ovA; /* (2.85.0) the limit counts + the options columns cached per file / Rly */ lmc::Snap chgOpen; lmc::Chg chgLast; std::vector<lmc::Chg> chgHist; long long chgBarT = -1, pbRecT = -1; int chgBars = 0, pbDrawn = 0, pbRec = 0, pbRecFails = 0, psDrawn = 0; std::string pbWhy = "not drawn yet", pbLast; /* (2.86.0) Lmt change snapshots + the read boxes */ std::string ovWhy = "not drawn yet"; /* (2.84.0) the options-volume columns */ /* (2.82.0) the last Vol read, for the status file */ /* (2.81.0) the Vol column: the same engine over the volume at price (this session; + the prior one when a range is thin) */ std::string lqzId; long long lqzLastBar = 0, lqzParamMs = -100000, lqzCtxMs = -1; double lqzTick = 0; int lqzRec = 0, lqzRecFails = 0, lqzDrawn = 0, lqzParams = 0; std::string lqzCtxText = "none";   /* (2.73.0) LiqZoneLogic.h */ int gSegLines = 0, gSegFails = 0;   /* (2.61.0) name / px / most lots / pct + the last recorded t1 */ std::vector<GSeg> gSegs; int gSegDrawn = 0;   /* (2.60.0) bright stretches of a level line: level tick key, CT seconds */ std::map<long long, std::pair<long long, long long> > gSince;   /* (2.59.0) the held minute, node counts, first / last seen per node */   // (2.54.0) the native top book (kind G from lsBookFlow)
+        bool gNative = false; int gShown = 0, gSingle = 0, gS20 = 0, gReal = 0; long long gBook = 0; std::vector<sb::Fact> gHold; long long gHoldSlot = -1; int gHeld = 0, gNodes = 0, gBadges = 0, gLevelRows = 0, gDarkInk = 0; std::string oprLast, lvrLast, pflLast; long long pflMs = -100000; int pflN = 0; char kingMark = 0; int kingRanksDropped = 0, kingMarkDrawn = 0, kingLines = 0, kingFails = 0;   /* (2.67.0) the one king: its mark now, ranked rows not shown, marks drawn, record lines / failed appends */   /* (2.65.0) level liquidity rows, lot texts in dark ink */ std::shared_ptr<lpf::Feed> lf; std::string lfText = "off"; long long lfEvents = 0; bool lfUsed = false;   /* (2.63.0) the own order feed (one per chart, alive for the chart's life) */ struct GSeg { long long key = 0, t0 = 0, t1 = 0; bool bid = true; std::string name; double px = 0; long long lots = 0, logged = 0; int pct = 0; long long node = 0; bool conf = false; };   /* (2.68.0) node = the node's price (ticks) when the stretch started; conf = the row also names a MenthorQ level */ llq::Tracker ll; std::string llSess; long long llEvalMs = -2, llLastBar = 0, llPubS = 0; std::string llPubBody; int llRecLines = 0, llRecFails = 0, llPubWrites = 0, llPubFails = 0, llMarksDrawn = 0, llEndsDrawn = 0;   /* (2.68.0) LevelLiq.h */ lqz::Engine lqz; gxc::Engine gx; long long gxStamp = -2; int gxDrawn = 0; /* (2.79.0) the GEX column */ gxc::Engine vx; int vxDrawn = 0, vxReads = 0, vxNodes = 0, vxNodesAll = 0; std::string vxWhy = "no read yet"; int ovDrawnT = 0, ovDrawnA = 0, ovRecLines = 0, ovRecFails = 0; long long ovRecId = -1; lmc::Counts lm; long long lmPassUs = 0, lmPassMaxUs = 0, lmPasses = 0; int lmDrawnA = 0, lmDrawnT = 0; long long ovCacheStamp = -9, ovCacheExt = -9; ovl::Col ovT, ovA; /* (2.85.0) the limit counts + the options columns cached per file / Rly */ lmc::Snap chgOpen; lmc::Chg chgLast; std::vector<lmc::Chg> chgHist; long long chgBarT = -1, pbRecT = -1; int chgBars = 0, pbDrawn = 0, pbRec = 0, pbRecFails = 0, psDrawn = 0; std::string pbWhy = "not drawn yet", pbLast; /* (2.86.0) Lmt change snapshots + the read boxes */ std::string ovWhy = "not drawn yet"; /* (2.84.0) the options-volume columns */ /* (2.82.0) the last Vol read, for the status file */ /* (2.81.0) the Vol column: the same engine over the volume at price (this session; + the prior one when a range is thin) */ std::string lqzId; long long lqzLastBar = 0, lqzParamMs = -100000, lqzCtxMs = -1; double lqzTick = 0; int lqzRec = 0, lqzRecFails = 0, lqzDrawn = 0, lqzParams = 0; std::string lqzCtxText = "none";   /* (2.73.0) LiqZoneLogic.h */ int gSegLines = 0, gSegFails = 0;   /* (2.61.0) name / px / most lots / pct + the last recorded t1 */ std::vector<GSeg> gSegs; int gSegDrawn = 0;   /* (2.60.0) bright stretches of a level line: level tick key, CT seconds */ std::map<long long, std::pair<long long, long long> > gSince;   /* (2.59.0) the held minute, node counts, first / last seen per node */   // (2.54.0) the native top book (kind G from lsBookFlow)
         bool lpProto = false, kOn = true, rkHide = false, kingMatched = false; long long lpTracked = 0; int lpCover = -1, lpKings = 0;   // (2.52.2) lsLiquidityProfile 0.73 king / warm-up (B codes 3 / 9)
         double rankReachPx = 0; lrk::History rankHist; int histWrites = 0, histFails = 0, histLines = 0; std::string histMkt;   // (2.37.0) 0.25 ATR rank reach + the rank-change history file
         long nbSeen = -1; long long nbChgMs = 0;   // (2.87.0) the bar count last seen and when it changed (a banner written since then is still current)
@@ -2081,6 +2084,7 @@ void DealerProfile::flushLines(const Settings& S)
     // (2.40.0, Rassul 2026-11-01 "move the levels to the right side before the liquidity profile") the published Levels width holds BOTH: the Key
     // Levels column [colAll.l, colAll.l + kWr] then the Liquidity column [.., colAll.r]; a squeezed chart shrinks both in proportion
     const int lqzW = (LQZ_ON && LQZ_COL && DP_KEYS_RIGHT && !DP_LIQ_COL && colAll.w() >= LQZ_W + 120) ? LQZ_W : 0;   // (2.73.0) the Liq strip at the left of the published width
+    if (g_lvW > 0 && !(colAll.w() >= lqzW + gexColW() + 120)) g_lvW = 0;   // (2.93.0 review) too narrow for both: the Options Profile keeps its slot, the level strip waits
     const int gexW = (GEX_ON && DP_KEYS_RIGHT && !DP_LIQ_COL && colAll.w() >= lqzW + gexColW() + 120) ? gexColW() : 0;   // (2.85.0) no longer needs the Liq strip   // was (GEX_ON && lqzW > 0 && colAll.w() >= LQZ_W + gexColW() + 120)   // (2.79.0) the GEX column right of the Liq strip
     const int volW = (VOL_ON && VOL_COL && lqzW > 0 && colAll.w() >= LQZ_W + gexW + VOL_W + 120) ? VOL_W : 0;   // (2.81.0) the Vol column LEFT of the Liq strip ("show vol, then liq, then gamma")
     const int vL = colAll.l, qL = colAll.l + volW;   // (2.81.0) Vol [vL, qL), Liq [qL, qL + lqzW), GEX [qL + lqzW, kL)
@@ -2103,8 +2107,13 @@ void DealerProfile::flushLines(const Settings& S)
     const int kL = DP_KEYS_RIGHT ? colAll.l + volW + lqzW + gexW : (int)pane.left + 1;
     if (!cs.sym.empty()) {   // (2.92.0) the slot for lsOptionsProfile [colAll.l + volW + lqzW, kL) published back (empty = no room this draw)
         std::string v;   /* (review) written only when the slot changes; the stamp is kept from the first write (the reader accepts any age) */
-        if (g_optW > 0 && gexW > 0 && !OPT_COLS) { bb::Rect r; r.l = colAll.l + volW + lqzW; r.r = kL; r.t = (int)pane.top; r.b = (int)pane.bottom; v = bb::encBanner(1, r); }
-        if (v != cs.oprLast) { cs.oprLast = v; bb::bbSet(bb::key("LRA_OPR_", cs.sym, cs.spb, cs.chart), v); } }   // (2.73.0) + the Liq strip   // (2.40.0) right of the price area, left of the Liquidity column
+        std::string vl;   // (2.93.0) the level strip's slot right of it: [options right, kL)
+        const bool slots = gexW > 0 && !OPT_COLS && OVOL_ON && !LMT_COLS, optOn = slots && g_optW > 0 && gexW >= g_optW, lvOn = slots && g_lvW > 0 && gexW >= g_optW + g_lvW;
+        const int optR = colAll.l + volW + lqzW + (optOn ? g_optW : 0);
+        if (optOn) { bb::Rect r; r.l = colAll.l + volW + lqzW; r.r = lvOn ? optR : kL; r.t = (int)pane.top; r.b = (int)pane.bottom; v = bb::encBanner(1, r); }
+        if (lvOn) { bb::Rect r; r.l = optR; r.r = kL; r.t = (int)pane.top; r.b = (int)pane.bottom; vl = bb::encBanner(1, r); }
+        if (v != cs.oprLast) { cs.oprLast = v; bb::bbSet(bb::key("LRA_OPR_", cs.sym, cs.spb, cs.chart), v); }
+        if (vl != cs.lvrLast) { cs.lvrLast = vl; bb::bbSet(bb::key("LRA_LVR_", cs.sym, cs.spb, cs.chart), vl); } }   // (2.73.0) + the Liq strip   // (2.40.0) right of the price area, left of the Liquidity column
     // (2.34.0, Rassul 12:50 CT "the hod lod should be on the right of the level column not in it ... on the bottom left next to the levels column")
     // the table docks RIGHT of the column at the bottom (lsHodLod 2.11.0 / ColumnBoard 1.9.1): the column keeps its own width and full height
     int kW = DP_KEYS_W;
@@ -2799,12 +2808,20 @@ void DealerProfile::flushLines(const Settings& S)
         for (size_t i = 0; i < bgs.size(); ++i) { BG& g = bgs[i]; g.on = kp.st[i] == cb::K_SHOWN && kit[i].shown; g.yb = kit[i].y; g.l = DP_KEYS_RIGHT ? kL + 4 : kR - 3 - g.w;   // (2.40.0) left-justified, facing the price area   // (2.34.0) right-justified
             if (g.on) { placed.push_back(bp::mk(kL + 1, g.yb - bh / 2 - 1, kR - 1, g.yb - bh / 2 + bh + 1)); if (std::abs(g.yb - g.y) > 1) ++cs.keysMoved; } }
     }
+    if (!cs.sym.empty()) {   // (2.93.0) the shown key badges for the other profiles (LRA_PFL_): name, true price, badge row; re-stamped every 2 s, on change at once
+        std::vector<pfb::Level> pl;
+        for (const BG& g : bgs) { if (!g.on || g.r >= rows.size() || rows[g.r].chips.empty() || pl.size() >= pfb::MAX_ITEMS) continue;
+            const lvc::Row& R = rows[g.r]; if (!std::isfinite(R.px)) continue;
+            std::string nm = R.chips.front().text; const size_t sp = nm.find(' '); if (sp != std::string::npos) nm = nm.substr(0, sp);
+            pfb::Level q; q.name = nm; q.px = R.px; q.y = g.yb; pl.push_back(q); }
+        const long long nm2 = dpNowMs(); std::string body; for (const pfb::Level& q : pl) body += q.name + "@" + pfb::num(q.px) + "@" + std::to_string(q.y) + ";";
+        if (body != cs.pflLast || nm2 - cs.pflMs >= 2000 || nm2 < cs.pflMs) { cs.pflLast = body; cs.pflMs = nm2; cs.pflN = (int)pl.size(); bb::bbSet(bb::key("LRA_PFL_", cs.sym, cs.spb, cs.chart), pfb::encLevels(nm2, pl)); } }
     // (2.53.0, Rassul 2026-11-04 "levels across the chart ... dim and thin", Proposal A) every shown level (key, volume, CR0 / PS0; not VWAP)
     // = a 1 px solid line across the price area at its TRUE price, its colour faded to ~30%; it stops at the Key Levels column (the badge tick
     // continues it) and is cut where the HOD/LOD table covers that row. Drawn before the badges.
     cs.gSegDrawn = 0; cs.xlines = 0; cs.xlinesVwap = 0; cs.xlinesHtf = 0; cs.xlinesRs = 0; cs.llMarksDrawn = 0; cs.llEndsDrawn = 0;   // (2.68.0)   // (2.64.0) per draw: a counter that grew on every repaint rewrote the status files on every repaint
     if (DP_XLINES && DP_KEYS_RIGHT) {
-        const int x0 = (int)pane.left + 1, x1 = (g_optW > 0 && gexW > 0 && !OPT_COLS) ? colAll.l + volW + lqzW - 1 : kL - 1; bool segInit = false; int segV0 = 0, segV1 = -1, segHw = 3; std::map<int, long long> segEnd;   // (2.64.0) the visible range, half a candle's width, the end times looked up this draw (was 2.60.0: every visible candle)
+        const int x0 = (int)pane.left + 1, x1 = ((g_optW > 0 || g_lvW > 0) && gexW > 0 && !OPT_COLS) ? colAll.l + volW + lqzW - 1 : kL - 1; bool segInit = false; int segV0 = 0, segV1 = -1, segHw = 3; std::map<int, long long> segEnd;   // (2.64.0) the visible range, half a candle's width, the end times looked up this draw (was 2.60.0: every visible candle)
         for (const BG& g : bgs) {
             if (!g.on || x1 <= x0) continue;
             if (g.faint) { ++cs.xlinesVwap; continue; }   // (2.70.0) a faint level (Asia / Open / DPoc) draws no line
@@ -3534,6 +3551,9 @@ void DealerProfile::columns(const RCT& pane, short axisR, bool hasDealer)
     {   g_optW = 0; std::string ov;   // (2.92.0) lsOptionsProfile on this chart: "<ms>|<width>", fresh 10 s
         if (!cs.sym.empty() && bb::bbGet(bb::key("LRA_OPW_", cs.sym, cs.spb, cs.chart), ov)) { const size_t b = ov.find('|'); long long ms = -1, w = 0;
             if (b != std::string::npos && bb::num(ov.substr(0, b), ms) && bb::num(ov.substr(b + 1), w) && now >= ms && now - ms <= 86400000LL && w >= 120 && w <= 320) g_optW = (int)w; } }   /* (review) any age: lsOptionsProfile clears its entry when removed; a quiet chart never loses the slot */
+    {   g_lvW = 0; std::string lv;   // (2.93.0) the Liquidity Profile's level strip: "<ms>|<width>", re-posted every second, fresh 10 s
+        if (!cs.sym.empty() && bb::bbGet(bb::key("LRA_LVW_", cs.sym, cs.spb, cs.chart), lv)) { const size_t b = lv.find('|'); long long ms = -1, w = 0;
+            if (b != std::string::npos && bb::num(lv.substr(0, b), ms) && bb::num(lv.substr(b + 1), w) && now >= ms && now - ms <= 86400000LL && w >= 60 && w <= 160) g_lvW = (int)w; } }   /* (review) any age, like the Options Profile: lsLiqProfile clears its entry when removed */
     cs.peers.step(cs.sym, cs.spb, cs.chart, now, (1u << cb::DEALER) | (1u << cb::LEVELS));
     cb::In in; in.paneL = pane.left; in.paneT = pane.top; in.paneB = pane.bottom; in.axisR = axisR;
     in.levels = true; in.levelsW = lvlW(cfg);
@@ -3576,7 +3596,9 @@ void DealerProfile::unpublishCols()
     if (!cs.published) return;
     cb::clear(cb::DEALER, cs.sym, cs.spb, cs.chart); cb::clear(cb::LEVELS, cs.sym, cs.spb, cs.chart);
     if (cs.keysPosted) { cb::clearKeys(cs.keysSym, cs.keysSpb, cs.keysChart); cs.keysPosted = false; }   // (2.33.0)
-    if (!cs.oprLast.empty()) { bb::bbSet(bb::key("LRA_OPR_", cs.sym, cs.spb, cs.chart), std::string()); cs.oprLast.clear(); }   /* (2.92.0 review) the Options Profile slot goes with the Limit Profile */
+    if (!cs.oprLast.empty()) { bb::bbSet(bb::key("LRA_OPR_", cs.sym, cs.spb, cs.chart), std::string()); cs.oprLast.clear(); }
+    if (!cs.lvrLast.empty()) { bb::bbSet(bb::key("LRA_LVR_", cs.sym, cs.spb, cs.chart), std::string()); cs.lvrLast.clear(); }   /* (2.93.0) the level strip's slot and the badges go with the Limit Profile */
+    if (cs.pflMs >= 0) { bb::bbSet(bb::key("LRA_PFL_", cs.sym, cs.spb, cs.chart), std::string()); cs.pflLast.clear(); cs.pflMs = -100000; }   /* (2.92.0 review) the Options Profile slot goes with the Limit Profile */
     cs.published = false;
 }
 int DealerProfile::calc(int)  { LSPERF_SCOPE(LSPERF_PLUGIN, "calc"); if (loadHostState(true)) { applyMargin(); saveHostState(); } return RTX_OK; }
@@ -3633,6 +3655,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.92.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.93.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }

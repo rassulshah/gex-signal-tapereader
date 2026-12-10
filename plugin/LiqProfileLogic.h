@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-09 22:31-22:37 CT, Rassul "draw the purple boxes above the rly or cob for targetting upto 1.68 extention", "not dashes and extra lines", "keep the extention amount and any key level sweep in the purple node", "build"): TARGET boxes beyond point 2 - the big resting orders on the TARGET side (offers above a Rly high, bids below a Cob low) out to the 1.68 extension, ratio vs the average target box, 1.5x+ shown, the biggest outlined gold, inside: the box's extension (1.21) and any key level in it
+static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-10): the Tracker also keeps the recent PULLS of big orders (memory only) for the level strip (LevelLiqLogic.h)
+// was static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-09 22:31-22:37 CT, Rassul "draw the purple boxes above the rly or cob for targetting upto 1.68 extention", "not dashes and extra lines", "keep the extention amount and any key level sweep in the purple node", "build"): TARGET boxes beyond point 2 - the big resting orders on the TARGET side (offers above a Rly high, bids below a Cob low) out to the 1.68 extension, ratio vs the average target box, 1.5x+ shown, the biggest outlined gold, inside: the box's extension (1.21) and any key level in it
 // was static const char* const VERSION = "1.0.0";
 enum Act { NEW = 0, MOD = 1, DEL = 2, FILL = 3 };
 static const int BOXES = 12;
@@ -44,6 +45,7 @@ static const long long MIN_REST_S = 30;     // a big order counts once it rested
 static const long long MAX_AGE_S = 8 * 3600;   // (review #3) an order not heard of for 8 h is dropped (a missed DEL)
 static const size_t LIVE_CAP = 20000;       // big orders tracked at once (the oldest evicted past it - review #10)
 static const size_t SEG_CAP = 200000;       // closed big-order pieces kept (about a week of big orders)
+static const size_t PULL_CAP = 20000;      // (1.2.0) recent pulls kept (the level strip looks back 10 min)
 static const long long REOPEN_S = 1800;     // (review #2) open orders saved at an unload are taken back only if saved <= 30 min ago
 
 inline long long bigLotsFor(const std::string& mkt) {
@@ -72,7 +74,7 @@ class Tracker {
 public:
     long long big = 10, minRest = MIN_REST_S;
     std::unordered_map<long long, Open> live;
-    std::vector<Seg> segs; std::vector<Fill> fills; std::vector<std::string> out;
+    std::vector<Seg> segs; std::vector<Fill> fills, pulls; std::vector<std::string> out;   // (1.2.0) pulls = big orders cancelled / moved away / cut under big (lots, at the old price; memory only, not in the day file)
     long long events = 0, bad = 0, opened = 0, dropShort = 0, evicted = 0, stale = 0, through = 0;
     bool sorted = true;
     void onEvent(const Ev& e) {
@@ -88,12 +90,12 @@ public:
             if (it != live.end()) {
                 Open& o = it->second; if (e.px == o.px && e.size == o.size) break;
                 piece(o, e.t);
-                if (e.size < big) { live.erase(it); break; }
-                if (e.px != o.px) o.since = e.t;                 // a new price: the rest clock starts again
+                if (e.size < big) { addPull(e.t, o.side, o.px, o.size); live.erase(it); break; }
+                if (e.px != o.px) { if (!(pullBox > 0) || std::floor(e.px / pullBox + 1e-9) != std::floor(o.px / pullBox + 1e-9)) addPull(e.t, o.side, o.px, o.size); o.since = e.t; }   // (1.2.0 review) a re-price inside its own box is not a pull                 // a new price: the rest clock starts again
                 o.px = e.px; o.size = e.size; o.t0 = e.t;        // same price, new size: the clock keeps running (iceberg / refill)
             } else if (e.size >= big && (e.side == 0 || e.side == 1)) start(e.id, e.side, e.px, e.size, e.t, e.t);
             break;
-        case DEL: if (it != live.end()) { piece(it->second, e.t); live.erase(it); } break;
+        case DEL: if (it != live.end()) { piece(it->second, e.t); addPull(e.t, it->second.side, it->second.px, it->second.size); live.erase(it); } break;
         case FILL:
             if (it != live.end()) {
                 Open& o = it->second; const long long lots = std::min(o.size, e.size);
@@ -127,6 +129,8 @@ public:
         if (!segs.empty() && s.t1 < segs.back().t1) sorted = false;
         segs.push_back(s); if (rec) out.push_back(segLine(s)); }
     void addFill(const Fill& f, bool rec) { if (fills.size() >= SEG_CAP) fills.erase(fills.begin(), fills.begin() + (std::ptrdiff_t)(SEG_CAP / 4)); fills.push_back(f); if (rec) out.push_back(fillLine(f)); }
+    double pullBox = 0;   // (1.2.0 review) the level strip's box size (price); 0 = every re-price counts
+    void addPull(long long t, int side, double px, long long lots) { if (pulls.size() >= PULL_CAP) pulls.erase(pulls.begin(), pulls.begin() + (std::ptrdiff_t)(PULL_CAP / 4)); Fill f; f.t = t; f.side = side; f.px = px; f.lots = lots; pulls.push_back(f); }
     void sortSegs() { if (!sorted) { std::stable_sort(segs.begin(), segs.end(), [](const Seg& a, const Seg& b) { return a.t1 < b.t1; }); sorted = true; } }
     static std::string segLine(const Seg& s) { char b[180]; std::snprintf(b, sizeof b, "S|%lld|%lld|%d|%.10g|%lld|%lld", s.t0, s.t1, s.side, s.px, s.size, s.since); return b; }
     static std::string fillLine(const Fill& f) { char b[128]; std::snprintf(b, sizeof b, "F|%lld|%d|%.10g|%lld", f.t, f.side, f.px, f.lots); return b; }

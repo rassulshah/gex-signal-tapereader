@@ -33,6 +33,8 @@
 #include "BlockProfileLogic.h"
 #include "MarketKey.h"
 #include "NearLevels.h"   // (1.1.0) the key levels named inside a target box
+#include "LevelLiqLogic.h"   // (1.2.0) the level strip (includes ProfileBoard.h)
+#include "BannerBoard.h"     // (1.2.0) the slot from the Limit Profile, the profiles' shared records
 #include "HostSlot.h"
 #define LSPERF_PLUGIN "LiqProfile"
 #include "PerfGuard.h"
@@ -56,7 +58,8 @@
 #define LQP_SEP "/"
 #endif
 
-#define LQP_VERSION "1.1.0"   // (1.1.0: the target boxes beyond point 2 out to the 1.68 extension, LiqProfileLogic.h buildTargets)
+#define LQP_VERSION "1.2.0"   // (1.2.0, 2026-12-10 Rassul "this really should be called the liquidity profile", "go"): the LEVEL STRIP between the Options Profile and the Key Levels column (LevelLiqLogic.h) - big resting orders at the key levels, their states, connectors, a 2-line read; the three profiles share ProfileBoard.h
+// was LQP_VERSION "1.1.0"   // (1.1.0: the target boxes beyond point 2 out to the 1.68 extension, LiqProfileLogic.h buildTargets)
 #define LQP_NAME "LiqProfile"
 
 static long long lqMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -120,6 +123,10 @@ struct LQState {
     long long tzOff = 0; bool tzSet = false; long long lastEvT = 0; double lastTsRaw = -1; long long lastTsSec = 0; long long staleMs = 0;
     std::vector<lqp::Profile> prof; long long profMs = -100000;
     std::vector<lqp::Targets> tgt; nl::Cache lvc; std::vector<nl::Level> lv;   // (1.1.0) the target boxes and the key levels
+    // (1.2.0) the level strip: the chart's label (board keys), its params, session memory, result, the Levels profile's badges, the slot
+    std::string chart; lvq::Params lvP; std::string lvWhy = "no params file (defaults)"; long long lvStamp = -2, lvMs = -100000;
+    lvq::Memory lvM; lvq::Result lvR; std::vector<pfb::Level> lvLevels; std::string lvSrc = "none"; long long boardMs = -100000, pfqMs = -100000;
+    bool slotOk = false; bb::Rect slot; int lvDrawn = 0, lvConn = 0; std::string boardSym; long boardSpb = 0; std::string boardChart; std::vector<pfb::Opt> lvOpts;   // (1.2.0) the Options Profile's opR / OPoc / opS, read for combined reads (status only for now)
     long long statusMs = -100000, drawPre = 0, drawPost = 0; bool sawPre = false; std::string lastErr;
     ~LQState() { delete dbo; }
 };
@@ -136,7 +143,12 @@ public:
     virtual int parmsUpdtBody(unsigned int) { return RTX_OK; }
     virtual int draw(void);
     HostSlot<LQState> slot_;
-    void clear() { LQState* S = slot_.get(this, false); if (S) { unload(*S); release(*S); } slot_.release(this); }
+    void clear() { LQState* S = slot_.get(this, false); if (S) { unload(*S); release(*S); clearBoard(*S); } slot_.release(this); }
+    void clearBoard(LQState& S) { if (S.boardSym.empty()) return; bb::bbSet(bb::key("LRA_LVW_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_PFQ_", S.boardSym, S.boardSpb, S.boardChart), std::string()); S.boardSym.clear(); }
+    void board(LQState& S);
+    void levelStrip(LQState& S, long long now);
+    void loadLvParams(LQState& S);
+    void renderStrip(LQState& S);
     void pump();
     bool identify(LQState& S);
     void feedBars(LQState& S);
@@ -187,6 +199,7 @@ bool LiqProfile::identify(LQState& S) {
     if (!std::isfinite(tick) || !(tick > 0) || tick >= 1000 || root.empty() || spb <= 0) return false;
     const long long tk = std::llround(tick * 1e9);
     const char* sy = getSymbol(); const std::string sym = sy ? sy : "";
+    { const char* cl = getChartLabel(); S.chart = cl ? cl : ""; }   // (1.2.0) the board keys of this chart
     if (!S.keyed || root != S.root || spb != S.spb || tk != S.tickKey || sym != S.sym) {
         if (S.keyed) { unload(S); release(S); }
         const bool feedChange = !S.keyed || sym != S.sym || root != S.root;
@@ -199,6 +212,7 @@ bool LiqProfile::identify(LQState& S) {
         S.tools.clear(); S.toolStamp = -2; S.toolMs = -100000; S.n = 0; S.B.clear(); S.T.clear(); S.prof.clear(); S.profMs = -100000;
         if (feedChange) { delete S.dbo; S.dbo = nullptr; S.dboDead = false; S.blocked = false; S.attempt = 0; S.lastEventMs = -1; S.firstEvent = 0; S.tzSet = false; S.tzOff = 0; S.lastEvT = 0; }
         S.trk = lqp::Tracker(); S.trk.big = lqp::bigLotsFor(S.mkt); S.heart.clear(); S.buf.clear(); S.paramStamp = -2; S.paramMs = -100000;
+        S.lvP = lvq::Params(); S.lvP.boxTicks = lvq::boxTicksFor(S.mkt); S.lvStamp = -2; S.lvMs = -100000; S.lvM = lvq::Memory(); S.lvR = lvq::Result(); S.lvLevels.clear(); S.slotOk = false;   // (1.2.0)
         loadParams(S);
         const long long now = chartNow(S);
         const int days = spb >= 10800 ? 7 : 2;   // (review #8) a 3-hour+ window spans days
@@ -349,6 +363,127 @@ void LiqProfile::profiles(LQState& S, long long now) {
     { const std::string fx = lqFlex(); if (!fx.empty()) S.lv = nl::levels(S.lvc, fx + LQP_SEP, S.mkt, S.sym, ms, (long long)std::time(nullptr)); }   // (1.1.0) cached, re-read at most every 5 s
 }
 
+// colours (0x00RRGGBB): the violet faded toward the dark chart ground (IRT has no alpha; drawn behind the candles), gold LPoc, grey line
+static const COLOR C_VIOLET = 0x00413766, C_GOLD = 0x00FACC15, C_GREYLINE = 0x006B7280, C_TEXT = 0x00E6E8EC, C_TAG = 0x009CA3AF;
+
+// ---- (1.2.0) the LEVEL STRIP ------------------------------------------------------------------------------------------------------------
+static const int LV_W = 92;          // the strip's width asked from the Limit Profile (narrower than Opt Vol / Key Levels; 16 px of it for connectors)
+static const int LV_GAP = 16;        // the connector gap at the strip's right edge
+
+void LiqProfile::loadLvParams(LQState& S) {
+    const long long now = lqMs(); if (now - S.lvMs < 60000 && now >= S.lvMs) return;
+    S.lvMs = now;
+    const std::string fx = lqFlex(); if (fx.empty()) return;
+    const std::string p = fx + LQP_SEP "LRA-LevelLiq-" + S.mkt + ".csv"; const long long st = lqStamp(p); if (st == S.lvStamp) return;
+    S.lvStamp = st;
+    lvq::Params P = lvq::Params(); P.boxTicks = lvq::boxTicksFor(S.mkt);
+    std::string txt; if (st < 0 || !lqRead(p, txt, 16 * 1024)) { S.lvP = P; S.lvWhy = "no params file (defaults)"; return; }
+    if (!lvq::parseParams(txt, S.mkt, P, S.lvWhy)) { P = lvq::Params(); P.boxTicks = lvq::boxTicksFor(S.mkt); S.lvWhy += " - defaults"; }
+    S.lvP = P;
+}
+
+// the strip's width for the Limit Profile (LRA_LVW_ "<ms>|<px>"), once a second, from calc and draw (a quiet chart keeps its slot)
+void LiqProfile::board(LQState& S) {
+    const long long ms = lqMs(); if (ms - S.boardMs < 1000 && ms >= S.boardMs) return;
+    S.boardMs = ms;
+    if (S.sym.empty()) return;
+    if (!S.boardSym.empty() && (S.boardSym != S.sym || S.boardSpb != S.spb || S.boardChart != S.chart)) clearBoard(S);   // the chart changed symbol / bar size
+    S.boardSym = S.sym; S.boardSpb = S.spb; S.boardChart = S.chart;
+    bb::bbSet(bb::key("LRA_LVW_", S.sym, S.spb, S.chart), std::to_string(ms) + "|" + std::to_string(LV_W));
+}
+
+// every 2 s: the key levels (the Levels profile's own badges when it publishes them, else the key-level files), the nodes, the read, and the
+// record for the other profiles (LRA_PFQ_)
+void LiqProfile::levelStrip(LQState& S, long long now) {
+    const long long ms = lqMs(); if (ms - S.pfqMs < 2000 && ms >= S.pfqMs) return;
+    S.pfqMs = ms;
+    std::vector<pfb::Level> L; std::string v;
+    if (!S.sym.empty() && bb::bbGet(bb::key("LRA_PFL_", S.sym, S.spb, S.chart), v) && pfb::decLevels(v, ms, L) && !L.empty()) S.lvSrc = "Levels profile badges";
+    else {
+        L.clear();
+        for (const nl::Level& x : S.lv) { const std::string k = lqp::keyNames(x.name); if (k.empty() || !std::isfinite(x.px)) continue;
+            pfb::Level q; q.name = k.substr(0, k.find(' ')); q.px = x.px; L.push_back(q); }
+        S.lvSrc = L.empty() ? "no key levels" : "key-level files (no Limit Profile badges)";
+    }
+    S.lvLevels = L;
+    { std::string ov; S.lvOpts.clear(); if (!S.sym.empty() && bb::bbGet(bb::key("LRA_PFO_", S.sym, S.spb, S.chart), ov)) { if (!pfb::decOpts(ov, ms, S.lvOpts)) S.lvOpts.clear(); } }
+    if (!(S.lastC > 0) || S.B.empty()) { S.lvR = lvq::Result(); return; }
+    S.trk.sortSegs(); S.trk.pullBox = S.tick * S.lvP.boxTicks;   // (review) a re-price inside its own box is not a pull
+    const long long session = (now + 7 * 3600) / 86400;   // the futures session rolls at 17:00 CT
+    S.lvR = lvq::build(S.trk, S.lvLevels, S.lastC, S.tick, now, session, S.lvP, S.lvM);
+    if (!S.sym.empty()) bb::bbSet(bb::key("LRA_PFQ_", S.sym, S.spb, S.chart), pfb::encLiq(ms, lvq::board(S.lvR)));
+}
+
+static void lqLine(int x0, int y0, int x1, int y1) { cppExtension::PNT a; a.h = lqC(x0); a.v = lqC(y0); a.setDrawPosition(); cppExtension::PNT b; b.h = lqC(x1); b.v = lqC(y1); b.drawLineTo(); }
+
+void LiqProfile::renderStrip(LQState& S) {
+    S.slotOk = false; S.lvDrawn = S.lvConn = 0;
+    if (S.sym.empty()) return;
+    RCT pane; pane.getPaneRect(false); const int T = pane.top, Bt = pane.bottom;
+    std::string v; bb::Rect R;
+    if (!bb::bbGet(bb::key("LRA_LVR_", S.sym, S.spb, S.chart), v) || !bb::decBanner(v, -1, R) || R.r - R.l < 60 || R.l <= (int)pane.left || R.r > (int)pane.right) return;
+    S.slotOk = true; S.slot = R;
+    const COLOR bg = getBackgroundColor();
+    { RCT g; g.set(lqC(R.l), lqC(T), lqC(R.r), lqC(Bt)); setPen(bg, 1, P_SOLID); g.draw(0, bg, bg, DRAW_OPAQUE, PAT_SOLID); }
+    setPen((COLOR)0x00334155, 1, P_SOLID); lqLine(R.l, T, R.l, Bt);
+    FONT fh; fh.id = HELVETICA; fh.size = 9; fh.style = PLAIN; FONT fl = fh; fl.style = BOLD;
+    setFont(fh); setTextColor(C_TAG);
+    { RCT t; t.set(lqC(R.l + 4), lqC(T + 1), lqC(R.r), lqC(T + 13)); t.drawText("Liquidity", false, false); }
+    // the read: 2 lines under the header (the level above price, the level below), a small red / green triangle first
+    const int rTop = T + 14, rBot = rTop + 28;
+    { RCT g; g.set(lqC(R.l + 2), lqC(rTop), lqC(R.r - 2), lqC(rBot)); setPen((COLOR)0x002C313D, 1, P_SOLID); g.draw(1, (COLOR)0x002C313D, (COLOR)0x001D1714, DRAW_OPAQUE, PAT_SOLID); }
+    const bool noMbo = S.blocked || S.dboDead || !S.dbo || S.lastEventMs < 0;   // (review) no order data: never "no liq"
+    if (noMbo) { setFont(fl); setTextColor(C_TAG); RCT t; t.set(lqC(R.l + 6), lqC(rTop + 2), lqC(R.r - 3), lqC(rTop + 14)); t.drawText(S.blocked || S.dboDead ? "no MBO (feed)" : "no MBO yet", false, false); return; }
+    for (int k = 0; k < 2; ++k) {
+        if (!S.lvR.readOk[k]) continue;
+        const int yy = rTop + 2 + k * 13; const bool none = (k == 0 ? S.lvR.vAbove : S.lvR.vBelow) == lvq::V_NONE;
+        const COLOR tri = none ? C_TAG : (k == 0 ? (COLOR)0x00EF4444 : (COLOR)0x0022C55E);
+        setPen(tri, 1, P_SOLID);
+        for (int r = 0; r < 5; ++r) { const int y = k == 0 ? yy + 3 + r : yy + 7 - r; lqLine(R.l + 6 - r, y, R.l + 7 + r, y); }   // up for the level above, down for the one below
+        setFont(fl); setTextColor(none ? C_TAG : C_TEXT);
+        RCT t; t.set(lqC(R.l + 15), lqC(yy), lqC(R.r - 3), lqC(yy + 12)); t.drawText(S.lvR.read[k].c_str(), false, false);
+    }
+    if (!S.lvR.ok || S.lvR.groups.empty()) return;
+    const int NE = R.r - LV_GAP, room = NE - (R.l + 4); if (room < 20) return;
+    double mx = 0; for (const lvq::Group& g : S.lvR.groups) mx = std::max(mx, g.ratio);
+    if (!(mx > 0)) return;
+    auto Y = [this](double px) { return (int)getVerticalDrawPosition((float)px); };
+    std::vector<pfb::Level> rowsNow; { std::string pv; if (bb::bbGet(bb::key("LRA_PFL_", S.sym, S.spb, S.chart), pv) && !pfb::decLevels(pv, lqMs(), rowsNow)) rowsNow.clear(); }   // (review) this draw's badge rows (after a rescale)
+    std::vector<std::pair<int, int> > labels;   // label rows already used (never two labels on top of each other)
+    for (const lvq::Group& g : S.lvR.groups) {
+        int y0 = std::min(Y(g.hi), Y(g.lo)) + 1, y1 = std::max(Y(g.hi), Y(g.lo)) - 1; if (y1 < y0) y1 = y0;
+        if (y1 < rBot + 2 || y0 > Bt - 1) continue;          // above the read box / below the pane: not drawn
+        y0 = std::max(y0, rBot + 2); y1 = std::min(y1, Bt - 1);
+        const int len = std::max(6, (int)std::lround(room * g.ratio / mx)), x0 = NE - len;
+        RCT r; r.set(lqC(x0), lqC(y0), lqC(NE), lqC(y1 + 1));
+        if (g.st == lvq::FILLED) { setPen((COLOR)0x00A78BFA, 1, P_SOLID); r.draw(1, (COLOR)0x00A78BFA, (COLOR)0x00A78BFA, DRAW_OPAQUE, PAT_HOLLOW); }
+        else { const COLOR c = g.st == lvq::PULLED ? (COLOR)0x003A3D44 : C_VIOLET; setPen(c, 1, P_SOLID); r.draw(0, c, c, DRAW_OPAQUE, PAT_SOLID); }
+        if (g.top) { setPen(C_GOLD, 1, P_SOLID); r.draw(1, C_GOLD, C_GOLD, DRAW_OPAQUE, PAT_HOLLOW); }
+        ++S.lvDrawn;
+        // the connector to its level's badge (the Levels profile's row when it published it, else the level's price)
+        if (g.lvl >= 0 && (size_t)g.lvl < S.lvR.levels.size()) {
+            const pfb::Level& lv = S.lvR.levels[(size_t)g.lvl];
+            int ly = Y(lv.px); for (const pfb::Level& q : rowsNow) if (q.name == lv.name && std::fabs(q.px - lv.px) < S.tick * 0.5 && q.y >= 0) { ly = q.y; break; }
+            const int ym = (y0 + y1) / 2;
+            if (ly > T && ly < Bt) {
+                setPen((COLOR)0x00776BA8, 1, P_SOLID); lqLine(NE, ym, NE + 8, ym); lqLine(NE + 8, ym, NE + 8, ly); lqLine(NE + 8, ly, R.r + 3, ly);
+                RCT d; d.set(lqC(R.r + 2), lqC(ly - 1), lqC(R.r + 5), lqC(ly + 2)); d.draw(0, (COLOR)0x00A78BFA, (COLOR)0x00A78BFA, DRAW_OPAQUE, PAT_SOLID); ++S.lvConn;
+            }
+        }
+        // the label: the state first, offers on top of the node, bids below it, right-justified at the node's right edge
+        char rb[16]; std::snprintf(rb, sizeof rb, "%.1fx", g.ratio);
+        const std::string word = lvq::stWord(g.st);
+        const std::string t = (word.empty() ? std::string() : word + " ") + (g.side == 0 ? "offer " : "bid ") + rb;
+        setFont(fl); const int tw = getTextWidth(t.c_str(), -1); if (tw > NE - R.l - 2) continue;
+        const int ty = g.side == 0 ? y0 - 12 : y1 + 1; if (ty < rBot + 1 || ty + 11 > Bt) continue;
+        bool clash = false; for (const auto& u : labels) if (ty < u.second && u.first < ty + 11) clash = true;
+        if (clash) continue;
+        labels.push_back(std::make_pair(ty, ty + 11));
+        setTextColor(g.st == lvq::PULLED ? C_TAG : C_TEXT);
+        RCT tr; tr.set(lqC(NE - tw), lqC(ty), lqC(NE), lqC(ty + 11)); tr.drawText(t.c_str(), false, false);
+    }
+}
+
 void LiqProfile::status(LQState& S) {
     const long long ms = lqMs(); if (ms - S.statusMs < 30000 && ms >= S.statusMs) return; S.statusMs = ms;
     const std::string fx = lqFlex(); if (fx.empty()) return;
@@ -378,6 +513,13 @@ void LiqProfile::status(LQState& S) {
             o += ",filled"; for (int i = 0; i < lqp::TGT_BOXES; ++i) o += " " + std::to_string(G.filled[i]);
             o += "\n"; } }
     o += "LEVELS," + std::to_string(S.lv.size()) + " (" + S.lvc.note + ")\n";
+    { const lvq::Result& L = S.lvR;   // (1.2.0)
+      o += "LEVEL_STRIP," + std::string(S.slotOk ? "slot " + std::to_string(S.slot.l) + "-" + std::to_string(S.slot.r) : std::string("no slot (needs Limit Profile 2.93+ with room left of its Key Levels column)"))
+           + ",levels " + std::to_string(S.lvLevels.size()) + " from " + S.lvSrc + ",box " + std::to_string(S.lvP.boxTicks) + " ticks,show " + lqp::ratioText(S.lvP.showX) + " / at a level " + lqp::ratioText(S.lvP.levelX)
+           + "," + S.lvWhy + ",nodes " + std::to_string(L.nodes.size()) + ",groups " + std::to_string(L.groups.size()) + ",drawn " + std::to_string(S.lvDrawn) + ",connectors " + std::to_string(S.lvConn)
+           + ",filled kept " + std::to_string(S.lvM.filled.size()) + ",broken levels " + std::to_string(S.lvM.broken.size()) + ",pulls tracked " + std::to_string(S.trk.pulls.size()) + "\n";
+      { std::string os; for (const pfb::Opt& q : S.lvOpts) os += (os.empty() ? "" : " ") + q.role + " " + pfb::num(q.px) + " " + lqp::ratioText(q.ratio); o += "PROFILES_SEEN,levels " + std::to_string(S.lvLevels.size()) + " (" + S.lvSrc + "),options " + (os.empty() ? std::string("none (no Options Profile 1.4.3+ on this chart, or its data is stale)") : os) + "\n"; }
+      o += "LEVEL_READ," + (L.readOk[0] ? L.read[0] : std::string("-")) + " | " + (L.readOk[1] ? L.read[1] : std::string("-")) + "\n"; }
     o += "DRAW,pre " + std::to_string(S.drawPre) + ",post " + std::to_string(S.drawPost) + (S.lastErr.empty() ? std::string() : ",last error " + S.lastErr) + "\n";
     lqWrite(fx + LQP_SEP "LiqProfile.status-" + S.root + "-" + std::to_string(S.spb) + ".txt", o);
 }
@@ -389,11 +531,10 @@ void LiqProfile::pump() {
     drainFeed(*S);
     flush(*S, false);
     profiles(*S, chartNow(*S));
+    loadLvParams(*S); levelStrip(*S, chartNow(*S)); board(*S);   // (1.2.0)
     status(*S);
 }
 
-// colours (0x00RRGGBB): the violet faded toward the dark chart ground (IRT has no alpha; drawn behind the candles), gold LPoc, grey line
-static const COLOR C_VIOLET = 0x00413766, C_GOLD = 0x00FACC15, C_GREYLINE = 0x006B7280, C_TEXT = 0x00E6E8EC, C_TAG = 0x009CA3AF;
 
 void LiqProfile::render(LQState& S, bool back) {
     const long n = getBarCount(); if (n < 3 || S.T.size() != (size_t)n) return;
@@ -461,7 +602,7 @@ int LiqProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
     try {
         const bool pre = getReason() == REASON_PREDRAW;
         if (pre) { ++S->drawPre; S->sawPre = true; render(*S, true); }
-        else { ++S->drawPost; render(*S, false); }
+        else { ++S->drawPost; render(*S, false); board(*S); renderStrip(*S); }   // (1.2.0) the level strip last, in its own slot
     } catch (const std::exception& ex) { S->lastErr = std::string("draw: ") + ex.what(); }
       catch (...) { S->lastErr = "draw: unknown"; }
     return RTX_OK;
@@ -472,6 +613,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.1.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.2.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
     return p;
 }
