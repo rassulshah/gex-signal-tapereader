@@ -58,7 +58,8 @@
 #define LQP_SEP "/"
 #endif
 
-#define LQP_VERSION "1.3.1"   // (1.3.1, 09:55 Rassul "update to A 2.6x 410 F"): the trace label
+#define LQP_VERSION "1.3.2"   // (1.3.2, re-check review): latches cleared on a symbol / roll / bar-size change, kept per 17:00 CT session, every A / H re-checked, a held box later broken with nothing filled = P, target boxes kept only when they held (A / H), newest labels win
+// was LQP_VERSION "1.3.1"   // (1.3.1, 09:55 Rassul "update to A 2.6x 410 F"): the trace label
 // was LQP_VERSION "1.3.0"   // (1.3.0, 2026-12-10 09:2x-09:36 Rassul "there should be some trace that it was there, especially if there was a reversal ... use a letter", "keep it faded , transparent", "not take up space to the right so you can show it going left", "mention how many contracts in the box ... or too its left"): boxes grow LEFT from their candle, labels left; a box price has decided becomes a hollow trace A / H / B / P with the lots filled
 // was LQP_VERSION "1.2.3"   // (1.2.3, 2026-12-10 09:22 Rassul "when it mentions multiple levels, just mention 1, you know the order right?"): a target box names one key level
 // was LQP_VERSION "1.2.2"   // (1.2.2, 2026-12-10 08:37 Rassul "the read from the perspective of price targetting the liquidity ... using the multiple profiles"): the current wave's pullback and target boxes shared for lsLevelsRead (LRA_PFP_)
@@ -130,7 +131,7 @@ struct LQState {
     std::vector<lqp::Profile> prof; long long profMs = -100000;
     std::vector<std::vector<lqp::Trace> > pbT, tgT;   // (1.3.0) the trace of each pullback / target box (this pass)
     // (1.3.0 review) a decided box is LATCHED with its ratio at that moment and kept for the session, even when its wave is replaced
-    struct Latch { double lo = 0, hi = 0, ratio = 0; bool sup = false, tgt = false; char st = 0; long long tTouch = 0, tBar = 0, filled = 0, seq = 0; };
+    struct Latch { double lo = 0, hi = 0, ratio = 0; bool sup = false, tgt = false; char st = 0; long long tBar = 0, filled = 0, seq = 0; };
     std::map<std::string, Latch> latch; std::string latchDay; long long latchSeq = 0;
     std::vector<lqp::Targets> tgt; nl::Cache lvc; std::vector<nl::Level> lv;   // (1.1.0) the target boxes and the key levels
     // (1.2.0) the level strip: the chart's label (board keys), its params, session memory, result, the Levels profile's badges, the slot
@@ -163,6 +164,7 @@ public:
     bool identify(LQState& S);
     void feedBars(LQState& S);
     void traces(LQState& S, size_t k, long long now);
+    void recheck(LQState& S, long long now);
     void drawBoxes(LQState& S, size_t k, bool back, std::vector<RCT>& used);
     void drawTraces(LQState& S, std::vector<RCT>& used);
     void loadTools(LQState& S);
@@ -222,6 +224,7 @@ bool LiqProfile::identify(LQState& S) {
         const std::string fx = lqFlex();
         S.toolPath = fx.empty() ? std::string() : fx + LQP_SEP "BlockProfile" LQP_SEP + root + "-" + std::to_string(spb) + ".txt";
         S.dayDir = fx.empty() ? std::string() : fx + LQP_SEP "LiqProfile";
+        S.latch.clear(); S.latchDay.clear(); S.latchSeq = 0;   // (1.3.2) another contract / bar size: its traces go
         S.tools.clear(); S.toolStamp = -2; S.toolMs = -100000; S.n = 0; S.B.clear(); S.T.clear(); S.prof.clear(); S.profMs = -100000;
         if (feedChange) { delete S.dbo; S.dbo = nullptr; S.dboDead = false; S.blocked = false; S.attempt = 0; S.lastEventMs = -1; S.firstEvent = 0; S.tzSet = false; S.tzOff = 0; S.lastEvT = 0; }
         S.trk = lqp::Tracker(); S.trk.big = lqp::bigLotsFor(S.mkt); S.heart.clear(); S.buf.clear(); S.paramStamp = -2; S.paramMs = -100000;
@@ -395,10 +398,16 @@ void LiqProfile::flush(LQState& S, bool force) {
 // (review #6) at most once every 2 s, whatever changed; the pieces are sorted so each build skips everything that ended before its window
 // (1.3.0) the trace of every shown box (1.5x+): support = bids (a Rly's pullback, a Cob's targets)
 static std::string lqLatchKey(const bpt::Tool& t, bool tgt, int i) { char b[160]; std::snprintf(b, sizeof b, "%lld|%.10g|%lld|%.10g|%c%d", t.t1, t.p1, t.t2, t.p2, tgt ? 'T' : 'P', i); return b; }
+// (1.3.2) every latch that held (A / H): a later close through the box = broken (B with lots filled, else P), the outline moves there
+void LiqProfile::recheck(LQState& S, long long now) {
+    for (auto& kv : S.latch) { LQState::Latch& L = kv.second; if (L.st != 'A' && L.st != 'H') continue;
+        auto j = std::upper_bound(S.B.begin(), S.B.end(), L.tBar, [](long long w, const lqp::Bar& b2) { return w < b2.t; });
+        for (; j != S.B.end() && j->t <= now; ++j) if (L.sup ? j->c < L.lo : j->c > L.hi) { L.st = L.filled > 0 ? 'B' : 'P'; L.tBar = j->t; break; } }
+}
 void LiqProfile::traces(LQState& S, size_t k, long long now) {
     const lqp::Profile& P = S.prof[k]; const lqp::Targets& G = S.tgt[k];
     S.pbT[k].assign((size_t)lqp::BOXES, lqp::Trace()); S.tgT[k].assign((size_t)lqp::TGT_BOXES, lqp::Trace());
-    if (S.latchDay != S.dayYmd) { S.latch.clear(); S.latchDay = S.dayYmd; }   // one session
+    { const std::string ses = std::to_string((now + 7 * 3600) / 86400); if (S.latchDay != ses) { S.latch.clear(); S.latchDay = ses; } }   // (1.3.2) one futures session (rolls at 17:00 CT)
     auto one = [&](bool tgt, int i, double lo, double hi, double ratio, bool sup, long long w0) -> lqp::Trace {
         const std::string key = lqLatchKey(S.tools[k], tgt, i);
         auto it = S.latch.find(key);
@@ -406,14 +415,12 @@ void LiqProfile::traces(LQState& S, size_t k, long long now) {
             if (ratio < lqp::SHOW_X) return lqp::Trace();
             const lqp::Trace t = lqp::judge(S.B, lo, hi, sup, w0, S.trk.fills, now);
             if (!t.st) return t;
+            if (tgt && (t.st == 'B' || t.st == 'P')) return t;   // (1.3.2) a target the run went through is not kept (a trend would leave a ladder of grey boxes)
             LQState::Latch L; L.lo = lo; L.hi = hi; L.ratio = ratio; L.sup = sup; L.tgt = tgt; L.st = t.st; L.filled = t.filled; L.seq = ++S.latchSeq;
-            L.tTouch = S.B[(size_t)t.touch].t; L.tBar = S.B[(size_t)t.bar].t;
+            L.tBar = S.B[(size_t)t.bar].t;
             if (S.latch.size() >= 400) { auto old = S.latch.begin(); for (auto j = S.latch.begin(); j != S.latch.end(); ++j) if (j->second.seq < old->second.seq) old = j; S.latch.erase(old); }
             it = S.latch.insert(std::make_pair(key, L)).first; }
         LQState::Latch& L = it->second;
-        if (L.st == 'A' || L.st == 'H') {   // (review #4) a box that held and was later closed through is broken
-            auto j = std::upper_bound(S.B.begin(), S.B.end(), L.tBar, [](long long w, const lqp::Bar& b2) { return w < b2.t; });
-            for (; j != S.B.end() && j->t <= now; ++j) if (L.sup ? j->c < L.lo : j->c > L.hi) { L.st = 'B'; L.tBar = j->t; break; } }
         lqp::Trace t; t.st = L.st; t.filled = L.filled; t.ratio = L.ratio; t.bar = bpt::barAtOrBefore(S.T, L.tBar); return t; };
     if (P.ok) for (int i = 0; i <= lqp::ZONE_TOP; ++i) S.pbT[k][(size_t)i] = one(false, i, P.boxLo(i), P.boxHi(i), P.ratio[i], P.dir > 0, P.w0);
     if (G.ok) for (int i = 0; i < lqp::TGT_BOXES; ++i) S.tgT[k][(size_t)i] = one(true, i, G.boxLo(i), G.boxHi(i), G.ratio[i], G.dir < 0, G.w0);
@@ -422,6 +429,7 @@ void LiqProfile::traces(LQState& S, size_t k, long long now) {
 void LiqProfile::profiles(LQState& S, long long now) {
     const long long ms = lqMs(); if (ms - S.profMs < 2000 && ms >= S.profMs) return; S.profMs = ms;
     S.trk.sortSegs();
+    recheck(S, now);
     { auto byT = [](const lqp::Fill& a, const lqp::Fill& b) { return a.t < b.t; };   // (review #8) judge() needs the fills in time order
       if (!std::is_sorted(S.trk.fills.begin(), S.trk.fills.end(), byT)) std::stable_sort(S.trk.fills.begin(), S.trk.fills.end(), byT); }
     S.prof.assign(S.tools.size(), lqp::Profile()); S.tgt.assign(S.tools.size(), lqp::Targets());
@@ -677,7 +685,9 @@ void LiqProfile::drawBoxes(LQState& S, size_t k, bool back, std::vector<RCT>& us
 void LiqProfile::drawTraces(LQState& S, std::vector<RCT>& used) {
     RCT pane; pane.getPaneRect(false); const int L = pane.left, T = pane.top, R = pane.right, Bt = pane.bottom;
     FONT fb; fb.id = HELVETICA; fb.size = 10; fb.style = BOLD;
-    for (const auto& kv : S.latch) { const LQState::Latch& z = kv.second;
+    std::vector<const LQState::Latch*> zs; zs.reserve(S.latch.size()); for (const auto& kv : S.latch) zs.push_back(&kv.second);
+    std::sort(zs.begin(), zs.end(), [](const LQState::Latch* a, const LQState::Latch* b) { return a->seq > b->seq; });   // (1.3.2) the newest label wins a clash
+    for (const LQState::Latch* zp : zs) { const LQState::Latch& z = *zp;
         const int bi = bpt::barAtOrBefore(S.T, z.tBar); if (bi < 0) continue;
         PNT pp; pp.set(bi, 0.0f, kBarCenter); const int xa = pp.h; if (xa < L || xa - BADGE_GAP > R) continue;
         const int ya = (int)getVerticalDrawPosition((float)z.hi), yb = (int)getVerticalDrawPosition((float)z.lo);
@@ -719,6 +729,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.3.1");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.3.2");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
     return p;
 }
