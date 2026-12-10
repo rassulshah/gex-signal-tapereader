@@ -127,6 +127,8 @@ call :one BlockProfile lsBlockProfile BlockProfileLogic.h PaneCursor.h PerfGuard
 REM (2026-12-09) lsJournalProbe 0.1.0 (Rassul 10:05 CT "create a journal feature, which allows me to journal a trade by adding text to the chart", 10:06 "you need to see if irt will support this and not break. I want to be able to write a small paragraph", 10:09 "go"):
 REM   a TEST plugin: Ctrl+click a candle opens IRT's own edit box (createControl), Save keeps the note on the chart; logs what IRT supports to lsFlexLevels\Journal\probe.txt.
 call :one JournalProbe lsJournalProbe JournalProbeLogic.h HostSlot.h SettingsGuard.h PerfGuard.h
+REM (2026-12-10) lsLevelsRead 1.0.0 (Rassul 08:06 CT "a complete levels read here looking at levels, liquidity and options data ... coordinate the 3 profiles", 08:21 "build it"): add to the Momentum pane
+call :one LevelsRead lsLevelsRead LevelsReadLogic.h ProfileBoard.h BannerBoard.h MarketKey.h HostSlot.h SettingsGuard.h PerfGuard.h
 REM (2026-12-09 13:00 CT) lsOptionsProfile 1.0.0 (Rassul "lets make this part of the seperate options profile", "ok build"): Opt Vol + 30m change
 REM columns, OpRes / OpSup / OPoc, the options read; sits in the slot lsLimitProfile 2.92.0 reserves left of the Key Levels column
 call :one OptionsProfile lsOptionsProfile OptProfileLogic.h ProfileBoard.h OptVolLogic.h DealerLogic.h BannerBoard.h LimitColLogic.h HostSlot.h PerfGuard.h SettingsGuard.h SettingsHost.h SettingsSpec.h
@@ -452,7 +454,7 @@ REM ---- :status  one file a human (or Claude, over the bridge) can read at a gl
 > "%STATUS%" echo GEX BUILD STATUS  %DATE% %TIME%
 if defined HOLD ( >> "%STATUS%" echo INSTALL WINDOW: HELD !HOLDWHY! - no plugin installs on weekdays 6:10 AM-3:00 PM CT; new builds install the first time Investor/RT is closed after 3:00 PM ^(weekends any time^) ) else ( >> "%STATUS%" echo INSTALL WINDOW: open !HOLDWHY! - builds install when Investor/RT is closed ^(any day, any time^) )
 if defined SETFAIL ( >> "%STATUS%" echo SETTINGS CONTRACT: FAILED - nothing is built until it passes, see plugin\out\SETTINGS-CONTRACT.txt ) else if exist "%OUT%\settings-contract.ok" ( >> "%STATUS%" echo SETTINGS CONTRACT: passed )
-for %%N in (LimitProfile OptionsProfile BlockProfile LiqProfile JournalProbe DeltaProfile HodLod SessionVWAP WavePOC Breakout Breakout1 CobSignal IRTReader ChartView FirstExtreme BookFlow BookFlowBg Context SR StepTrend RevRead RevReadMarks ZzoCombo ZzoComboMarks VolRead RangeRead HtfSR EventCal MorrisRSI EffortRewardPane Turn Bo3h SweepCob SweepCobZig PriceWaveHTF PriceWaveHTFPane WaveVolumeHTF MoneyFlow Momentum StopSpike StopSpikeMarks) do (
+for %%N in (LimitProfile OptionsProfile BlockProfile LiqProfile LevelsRead JournalProbe DeltaProfile HodLod SessionVWAP WavePOC Breakout Breakout1 CobSignal IRTReader ChartView FirstExtreme BookFlow BookFlowBg Context SR StepTrend RevRead RevReadMarks ZzoCombo ZzoComboMarks VolRead RangeRead HtfSR EventCal MorrisRSI EffortRewardPane Turn Bo3h SweepCob SweepCobZig PriceWaveHTF PriceWaveHTFPane WaveVolumeHTF MoneyFlow Momentum StopSpike StopSpikeMarks) do (
   set B=& set I=& set P=& set RT=
   if exist "%REPO%\tools\gex-retired.txt" ( findstr /x /i /c:"%%N" "%REPO%\tools\gex-retired.txt" >nul 2>&1 && set RT=1 )
   if exist "%OUT%\%%N.built" set /p B=<"%OUT%\%%N.built"
