@@ -58,7 +58,8 @@
 #define LQP_SEP "/"
 #endif
 
-#define LQP_VERSION "1.2.0"   // (1.2.0, 2026-12-10 Rassul "this really should be called the liquidity profile", "go"): the LEVEL STRIP between the Options Profile and the Key Levels column (LevelLiqLogic.h) - big resting orders at the key levels, their states, connectors, a 2-line read; the three profiles share ProfileBoard.h
+#define LQP_VERSION "1.2.1"   // (1.2.1, 2026-12-10 08:14 Rassul "there is no pullback , target or levels liquidity .. fix it"): the pullback / target boxes also follow Price Wave's latest Rly / Cob (no drawing needed); the strip's nodes brighter and their labels short enough to show
+// was LQP_VERSION "1.2.0"   // (1.2.0, 2026-12-10 Rassul "this really should be called the liquidity profile", "go"): the LEVEL STRIP between the Options Profile and the Key Levels column (LevelLiqLogic.h) - big resting orders at the key levels, their states, connectors, a 2-line read; the three profiles share ProfileBoard.h
 // was LQP_VERSION "1.1.0"   // (1.1.0: the target boxes beyond point 2 out to the 1.68 extension, LiqProfileLogic.h buildTargets)
 #define LQP_NAME "LiqProfile"
 
@@ -115,6 +116,7 @@ static std::string lqHm(long long localSec) { const long long s = ((localSec % 8
 struct LQState {
     bool keyed = false; std::string root, mkt; int spb = 0; double tick = 0; long long tickKey = 0; std::string sym, symKey;
     std::string toolPath; long long toolStamp = -2, toolMs = -100000; std::vector<bpt::Tool> tools;
+    std::vector<bpt::Tool> drawn; int pwIdx = -1; std::string pwNote = "not read yet";   // (1.2.1) his Block Profile drawings + Price Wave's latest Rly / Cob (tools[pwIdx])
     std::vector<lqp::Bar> B; std::vector<long long> T; long n = 0; RTDATE lastRaw = 0; double lastC = 0;
     lqp::Tracker trk; std::set<long long> heart; long long lastHeart = 0;
     std::string dayDir, dayPath, dayYmd; bool writer = false; std::vector<std::string> buf; long long flushMs = 0; long long writeFails = 0, loadedSegs = 0, loadedBad = 0, reopened = 0;
@@ -268,11 +270,37 @@ void LiqProfile::feedBars(LQState& S) {
 
 void LiqProfile::loadTools(LQState& S) {
     const long long now = lqMs(); if (now - S.toolMs < 2000 && now >= S.toolMs) return; S.toolMs = now;
-    const long long st = lqStamp(S.toolPath); if (st == S.toolStamp) return; S.toolStamp = st;
-    std::string txt; if (st < 0 || !lqRead(S.toolPath, txt, 64 * 1024)) { S.tools.clear(); S.profMs = -100000; return; }
-    S.tools = bpt::dedupe(bpt::parse(txt), (long long)std::max(60, S.spb));
-    if (S.spb >= 10800) bpt::oneOnly(S.tools);   // as lsBlockProfile 1.2.1: 3-hour+ charts keep the latest drawing
-    S.profMs = -100000;
+    const long long st = lqStamp(S.toolPath);
+    if (st != S.toolStamp) { S.toolStamp = st; S.drawn.clear(); std::string txt;
+        if (st >= 0 && lqRead(S.toolPath, txt, 64 * 1024)) { S.drawn = bpt::dedupe(bpt::parse(txt), (long long)std::max(60, S.spb));
+            if (S.spb >= 10800) bpt::oneOnly(S.drawn); } }   // as lsBlockProfile 1.2.1: 3-hour+ charts keep the latest drawing
+    // (1.2.1) Price Wave's latest Rly / Cob (LRA_PBA_ "<ms>|<dir>,<origin>,<extreme>,<extreme bar time>,..."): profiled like a drawing, no drawing needed
+    std::vector<bpt::Tool> T = S.drawn; int pw = -1; std::string v;
+    if (S.sym.empty() || !bb::bbGet(bb::key("LRA_PBA_", S.sym, S.spb, S.chart), v) || v.empty()) S.pwNote = "no Price Wave signal on this chart";
+    else {
+        const size_t bar = v.find('|'); std::vector<std::string> f; long long stMs = -1;
+        if (bar != std::string::npos && bar > 0 && bar < 20) { char* e = nullptr; stMs = std::strtoll(v.substr(0, bar).c_str(), &e, 10); if (!e || *e) stMs = -1;
+            size_t a = bar + 1; for (;;) { const size_t c = v.find(',', a); f.push_back(v.substr(a, c == std::string::npos ? std::string::npos : c - a)); if (c == std::string::npos || f.size() >= 5) break; a = c + 1; } }
+        char* e1 = nullptr; char* e2 = nullptr; char* e3 = nullptr; char* e4 = nullptr;
+        const long d = f.size() >= 4 ? std::strtol(f[0].c_str(), &e1, 10) : 0; const double org = f.size() >= 4 ? std::strtod(f[1].c_str(), &e2) : 0;
+        const double ext = f.size() >= 4 ? std::strtod(f[2].c_str(), &e3) : 0; const long long xt = f.size() >= 4 ? std::strtoll(f[3].c_str(), &e4, 10) : 0;
+        if (stMs < 0 || f.size() < 4 || !e1 || *e1 || !e2 || *e2 || !e3 || *e3 || !e4 || *e4 || (d != 1 && d != -1) || !std::isfinite(org) || !std::isfinite(ext) || !(org > 0) || !(ext > 0) || xt <= 0 || (d > 0 ? !(ext > org) : !(ext < org)))
+            S.pwNote = "Price Wave signal unreadable";
+        else if (now < stMs || now - stMs > 600000) S.pwNote = "Price Wave signal older than 10 min";
+        else {
+            const long long te = localSec((RTDATE)xt); long ie = -1;
+            for (long i = (long)S.T.size() - 1; i >= 0 && ie < 0; --i) if (S.T[(size_t)i] == te) ie = i;
+            long io = -1; const double tol = S.tick * 0.5;
+            if (ie >= 0) for (long j = ie; j >= 0 && j >= ie - 400 && io < 0; --j) { const lqp::Bar& b = S.B[(size_t)j]; if (d > 0 ? std::fabs(b.l - org) <= tol : std::fabs(b.h - org) <= tol) io = j; }
+            if (ie < 0 || io < 0 || io >= ie) S.pwNote = "Price Wave wave not found on this chart's bars";
+            else { bpt::Tool t; t.t1 = S.T[(size_t)io]; t.p1 = org; t.t2 = te; t.p2 = ext; t.sym = S.sym;
+                bool dup = false; for (const bpt::Tool& q : S.drawn) if (std::llabs(q.t2 - t.t2) <= S.spb && std::fabs(q.p1 - t.p1) <= S.tick * 2 + 1e-12) dup = true;
+                char nb[120]; std::snprintf(nb, sizeof nb, "%s %.10g -> %.10g%s", d > 0 ? "Rly" : "Cob", org, ext, dup ? " (already drawn)" : ""); S.pwNote = nb;
+                if (!dup) { pw = (int)T.size(); T.push_back(t); } } }
+    }
+    bool same = T.size() == S.tools.size(); for (size_t k = 0; same && k < T.size(); ++k) same = bpt::sameTool(T[k], S.tools[k]);
+    if (!same) { S.tools = T; S.profMs = -100000; }
+    S.pwIdx = pw;
 }
 
 // chart context only, behind a crash-guard file; 1st try the chart's symbol, 2nd try NULL (= this chart) - as lsWavePOC
@@ -457,7 +485,7 @@ void LiqProfile::renderStrip(LQState& S) {
         const int len = std::max(6, (int)std::lround(room * g.ratio / mx)), x0 = NE - len;
         RCT r; r.set(lqC(x0), lqC(y0), lqC(NE), lqC(y1 + 1));
         if (g.st == lvq::FILLED) { setPen((COLOR)0x00A78BFA, 1, P_SOLID); r.draw(1, (COLOR)0x00A78BFA, (COLOR)0x00A78BFA, DRAW_OPAQUE, PAT_HOLLOW); }
-        else { const COLOR c = g.st == lvq::PULLED ? (COLOR)0x003A3D44 : C_VIOLET; setPen(c, 1, P_SOLID); r.draw(0, c, c, DRAW_OPAQUE, PAT_SOLID); }
+        else { const COLOR c = g.st == lvq::PULLED ? (COLOR)0x00555A66 : (COLOR)0x007A68C8; setPen(c, 1, P_SOLID); r.draw(0, c, c, DRAW_OPAQUE, PAT_SOLID); }   // (1.2.1) brighter: the strip has its own ground, nothing behind it
         if (g.top) { setPen(C_GOLD, 1, P_SOLID); r.draw(1, C_GOLD, C_GOLD, DRAW_OPAQUE, PAT_HOLLOW); }
         ++S.lvDrawn;
         // the connector to its level's badge (the Levels profile's row when it published it, else the level's price)
@@ -473,7 +501,7 @@ void LiqProfile::renderStrip(LQState& S) {
         // the label: the state first, offers on top of the node, bids below it, right-justified at the node's right edge
         char rb[16]; std::snprintf(rb, sizeof rb, "%.1fx", g.ratio);
         const std::string word = lvq::stWord(g.st);
-        const std::string t = (word.empty() ? std::string() : word + " ") + (g.side == 0 ? "offer " : "bid ") + rb;
+        const std::string t = (word.empty() ? std::string() : word + " ") + rb;   // (1.2.1) the side shows by the label's place (offers on top, bids below); "pulled offer 2.0x" did not fit the strip
         setFont(fl); const int tw = getTextWidth(t.c_str(), -1); if (tw > NE - R.l - 2) continue;
         const int ty = g.side == 0 ? y0 - 12 : y1 + 1; if (ty < rBot + 1 || ty + 11 > Bt) continue;
         bool clash = false; for (const auto& u : labels) if (ty < u.second && u.first < ty + 11) clash = true;
@@ -497,7 +525,7 @@ void LiqProfile::status(LQState& S) {
          + ",ended traded-through " + std::to_string(S.trk.through) + ",stale " + std::to_string(S.trk.stale) + ",evicted " + std::to_string(S.trk.evicted)
          + ",bad events " + std::to_string(S.trk.bad) + ",write fails " + std::to_string(S.writeFails) + "\n";
     o += "FILE," + S.dayPath + (S.writer ? " (writer)" : " (another chart writes it)") + "\n";
-    o += "TOOLS," + std::to_string(S.tools.size()) + " from " + S.toolPath + "\n";
+    o += "TOOLS," + std::to_string(S.drawn.size()) + " drawn (" + S.toolPath + "),Price Wave: " + S.pwNote + (S.pwIdx >= 0 ? " = TOOL " + std::to_string(S.pwIdx + 1) : std::string()) + "\n";
     for (size_t k = 0; k < S.prof.size() && k < S.tools.size(); ++k) { const lqp::Profile& P = S.prof[k]; const bpt::Tool& t = S.tools[k];
         char b[256]; std::snprintf(b, sizeof b, "TOOL %d,%s %.6g -> %.6g,", (int)k + 1, P.dir > 0 ? "Rly" : P.dir < 0 ? "Cob" : "-", t.p1, t.p2); o += b;
         if (!P.ok) { o += "no profile (other contract / no window yet)\n"; continue; }
@@ -613,6 +641,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.2.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.2.1");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
     return p;
 }

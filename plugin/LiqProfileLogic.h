@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-10): the Tracker also keeps the recent PULLS of big orders (memory only) for the level strip (LevelLiqLogic.h)
+static const char* const VERSION = "1.2.1";   // 1.2.1 (2026-12-10 Rassul "there is no pullback , target or levels liquidity .. fix it"): the host also profiles Price Wave's latest Rly / Cob
+// was static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-10): the Tracker also keeps the recent PULLS of big orders (memory only) for the level strip (LevelLiqLogic.h)
 // was static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-09 22:31-22:37 CT, Rassul "draw the purple boxes above the rly or cob for targetting upto 1.68 extention", "not dashes and extra lines", "keep the extention amount and any key level sweep in the purple node", "build"): TARGET boxes beyond point 2 - the big resting orders on the TARGET side (offers above a Rly high, bids below a Cob low) out to the 1.68 extension, ratio vs the average target box, 1.5x+ shown, the biggest outlined gold, inside: the box's extension (1.21) and any key level in it
 // was static const char* const VERSION = "1.0.0";
 enum Act { NEW = 0, MOD = 1, DEL = 2, FILL = 3 };
