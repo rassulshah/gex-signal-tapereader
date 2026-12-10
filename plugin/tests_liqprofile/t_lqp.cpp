@@ -172,6 +172,11 @@ int main() {
       std::vector<lqp::Fill> Pf = F; Pf[0].t = 1050; t = lqp::judge(B, 100, 101, true, 1000, Pf, 5000); CHECK(t.st == 'H' && t.filled == 0);
       t = lqp::judge(B, 101, 100, true, 1000, F, 5000); CHECK(t.st == 0 && t.touch == -1);   // bad box
       CHECK(lqp::lotsText(340) == "340" && lqp::lotsText(1300) == "1.3k" && lqp::lotsText(12000) == "12k"); }
+    // (1.3.3) a fill on the line between two boxes counts once
+    { std::vector<lqp::Fill> F; lqp::Fill f; f.t = 100; f.side = 1; f.px = 101.0; f.lots = 9; F.push_back(f);
+      CHECK(lqp::fillsIn(F, 1, 100, 101, 0, 200, 1) == 0 && lqp::fillsIn(F, 1, 101, 102, 0, 200, 1) == 9);     // rising wave: [lo, hi)
+      CHECK(lqp::fillsIn(F, 1, 100, 101, 0, 200, -1) == 9 && lqp::fillsIn(F, 1, 101, 102, 0, 200, -1) == 0);    // falling wave: (lo, hi]
+      CHECK(lqp::fillsIn(F, 1, 100, 101, 0, 200) == 9 && lqp::fillsIn(F, 1, 101, 102, 0, 200) == 9); }          // edge 0: both
     std::printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "ALL PASS", n, fails);
     return fails ? 1 : 0;
 }

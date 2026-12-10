@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.3.2";   // 1.3.2: host latch fixes (re-check review)
+static const char* const VERSION = "1.3.3";   // 1.3.3: a fill on the line between two boxes counts once (half-open boxes, as boxOf)
+// was static const char* const VERSION = "1.3.2";   // 1.3.2: host latch fixes (re-check review)
 // was static const char* const VERSION = "1.3.1";   // 1.3.1: trace label "A 2.6x 410 F"
 // was static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-10 09:2x Rassul "when price goes throught liquidity it just disappears , there should be some trace ... use a letter", "keep it faded , transparent", "not take up space to the right ... going left", "mention how many contracts"): judge() - the trace letter A / H / B / P and the lots filled at the touch
 // was static const char* const VERSION = "1.2.3";   // 1.2.3: one key level per target box (bestKey)
@@ -357,14 +358,18 @@ inline std::string bestKey(const std::string& names) {   // names separated by s
 // touch candle's start to the deciding candle's end (or now). Fills are kept in time order (eventTime never goes back).
 static const int TURN_BARS = 3;
 struct Trace { char st = 0; int touch = -1, bar = -1; long long filled = 0; double ratio = 0; };   // ratio = the box's ratio when it was decided (the host latches it)
-inline long long fillsIn(const std::vector<Fill>& F, int side, double lo, double hi, long long a, long long b) {
+// edge (1.3.3): +1 = [lo, hi), -1 = (lo, hi] - the same half-open box as boxOf() for a wave of that direction, so a fill on the line
+// between two boxes counts in one of them only; 0 = both ends
+inline long long fillsIn(const std::vector<Fill>& F, int side, double lo, double hi, long long a, long long b, int edge = 0) {
     long long n = 0; if (b < a) return 0;
     auto it = std::lower_bound(F.begin(), F.end(), a, [](const Fill& f, long long t) { return f.t < t; });
     const double eps = (hi - lo) * 1e-6;
-    for (; it != F.end() && it->t <= b; ++it) if (it->side == side && it->px >= lo - eps && it->px <= hi + eps && it->t > a) n += it->lots;
+    for (; it != F.end() && it->t <= b; ++it) { if (it->side != side || it->t <= a) continue;
+        const bool in = edge > 0 ? (it->px >= lo - eps && it->px < hi - eps) : edge < 0 ? (it->px > lo + eps && it->px <= hi + eps) : (it->px >= lo - eps && it->px <= hi + eps);
+        if (in) n += it->lots; }
     return n;
 }
-inline Trace judge(const std::vector<Bar>& B, double lo, double hi, bool support, long long w0, const std::vector<Fill>& F, long long now) {
+inline Trace judge(const std::vector<Bar>& B, double lo, double hi, bool support, long long w0, const std::vector<Fill>& F, long long now, int edge = 0) {
     Trace R; if (!(hi >= lo) || !std::isfinite(lo) || !std::isfinite(hi)) return R;
     const int side = support ? 1 : 0; const int n = (int)B.size();
     int j = (int)(std::upper_bound(B.begin(), B.end(), w0, [](long long w, const Bar& b) { return w < b.t; }) - B.begin());
@@ -374,10 +379,10 @@ inline Trace judge(const std::vector<Bar>& B, double lo, double hi, bool support
     for (int k = j; k < n; ++k) { const Bar& b = B[(size_t)k]; if (b.t > now) break;
         const bool turned = support ? b.c > hi : b.c < lo, broke = support ? b.c < lo : b.c > hi;
         if (!turned && !broke) continue;
-        R.bar = k; R.filled = fillsIn(F, side, lo, hi, a, b.t);
+        R.bar = k; R.filled = fillsIn(F, side, lo, hi, a, b.t, edge);
         R.st = turned ? (R.filled > 0 && k - j <= TURN_BARS ? 'A' : 'H') : (R.filled > 0 ? 'B' : 'P');
         return R; }
-    R.filled = fillsIn(F, side, lo, hi, a, now); return R;
+    R.filled = fillsIn(F, side, lo, hi, a, now, edge); return R;
 }
 inline std::string lotsText(long long n) { char b[24]; if (n >= 10000) std::snprintf(b, sizeof b, "%.0fk", n / 1000.0); else if (n >= 1000) std::snprintf(b, sizeof b, "%.1fk", n / 1000.0); else std::snprintf(b, sizeof b, "%lld", n); return b; }
 

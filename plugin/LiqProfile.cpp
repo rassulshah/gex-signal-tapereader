@@ -58,7 +58,8 @@
 #define LQP_SEP "/"
 #endif
 
-#define LQP_VERSION "1.3.2"   // (1.3.2, re-check review): latches cleared on a symbol / roll / bar-size change, kept per 17:00 CT session, every A / H re-checked, a held box later broken with nothing filled = P, target boxes kept only when they held (A / H), newest labels win
+#define LQP_VERSION "1.3.3"   // (1.3.3, 10:05 Rassul "fix"): the two last review items - a fill on a box line counts once, an older filled strip node keeps its lots
+// was LQP_VERSION "1.3.2"   // (1.3.2, re-check review): latches cleared on a symbol / roll / bar-size change, kept per 17:00 CT session, every A / H re-checked, a held box later broken with nothing filled = P, target boxes kept only when they held (A / H), newest labels win
 // was LQP_VERSION "1.3.1"   // (1.3.1, 09:55 Rassul "update to A 2.6x 410 F"): the trace label
 // was LQP_VERSION "1.3.0"   // (1.3.0, 2026-12-10 09:2x-09:36 Rassul "there should be some trace that it was there, especially if there was a reversal ... use a letter", "keep it faded , transparent", "not take up space to the right so you can show it going left", "mention how many contracts in the box ... or too its left"): boxes grow LEFT from their candle, labels left; a box price has decided becomes a hollow trace A / H / B / P with the lots filled
 // was LQP_VERSION "1.2.3"   // (1.2.3, 2026-12-10 09:22 Rassul "when it mentions multiple levels, just mention 1, you know the order right?"): a target box names one key level
@@ -408,12 +409,12 @@ void LiqProfile::traces(LQState& S, size_t k, long long now) {
     const lqp::Profile& P = S.prof[k]; const lqp::Targets& G = S.tgt[k];
     S.pbT[k].assign((size_t)lqp::BOXES, lqp::Trace()); S.tgT[k].assign((size_t)lqp::TGT_BOXES, lqp::Trace());
     { const std::string ses = std::to_string((now + 7 * 3600) / 86400); if (S.latchDay != ses) { S.latch.clear(); S.latchDay = ses; } }   // (1.3.2) one futures session (rolls at 17:00 CT)
-    auto one = [&](bool tgt, int i, double lo, double hi, double ratio, bool sup, long long w0) -> lqp::Trace {
+    auto one = [&](bool tgt, int i, double lo, double hi, double ratio, bool sup, long long w0, int dir) -> lqp::Trace {
         const std::string key = lqLatchKey(S.tools[k], tgt, i);
         auto it = S.latch.find(key);
         if (it == S.latch.end()) {
             if (ratio < lqp::SHOW_X) return lqp::Trace();
-            const lqp::Trace t = lqp::judge(S.B, lo, hi, sup, w0, S.trk.fills, now);
+            const lqp::Trace t = lqp::judge(S.B, lo, hi, sup, w0, S.trk.fills, now, dir);
             if (!t.st) return t;
             if (tgt && (t.st == 'B' || t.st == 'P')) return t;   // (1.3.2) a target the run went through is not kept (a trend would leave a ladder of grey boxes)
             LQState::Latch L; L.lo = lo; L.hi = hi; L.ratio = ratio; L.sup = sup; L.tgt = tgt; L.st = t.st; L.filled = t.filled; L.seq = ++S.latchSeq;
@@ -422,8 +423,8 @@ void LiqProfile::traces(LQState& S, size_t k, long long now) {
             it = S.latch.insert(std::make_pair(key, L)).first; }
         LQState::Latch& L = it->second;
         lqp::Trace t; t.st = L.st; t.filled = L.filled; t.ratio = L.ratio; t.bar = bpt::barAtOrBefore(S.T, L.tBar); return t; };
-    if (P.ok) for (int i = 0; i <= lqp::ZONE_TOP; ++i) S.pbT[k][(size_t)i] = one(false, i, P.boxLo(i), P.boxHi(i), P.ratio[i], P.dir > 0, P.w0);
-    if (G.ok) for (int i = 0; i < lqp::TGT_BOXES; ++i) S.tgT[k][(size_t)i] = one(true, i, G.boxLo(i), G.boxHi(i), G.ratio[i], G.dir < 0, G.w0);
+    if (P.ok) for (int i = 0; i <= lqp::ZONE_TOP; ++i) S.pbT[k][(size_t)i] = one(false, i, P.boxLo(i), P.boxHi(i), P.ratio[i], P.dir > 0, P.w0, P.dir);
+    if (G.ok) for (int i = 0; i < lqp::TGT_BOXES; ++i) S.tgT[k][(size_t)i] = one(true, i, G.boxLo(i), G.boxHi(i), G.ratio[i], G.dir < 0, G.w0, G.dir);
 }
 
 void LiqProfile::profiles(LQState& S, long long now) {
@@ -729,6 +730,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.3.2");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.3.3");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
     return p;
 }

@@ -29,7 +29,8 @@
 
 namespace lvq {
 
-static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-10): Group.filled (lots) for the strip label and the Levels Read
+static const char* const VERSION = "1.1.1";   // 1.1.1: a kept (older) filled node keeps its lots
+// was static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-10): Group.filled (lots) for the strip label and the Levels Read
 // was static const char* const VERSION = "1.0.0";
 enum St { RESTING = 0, PULLED = 1, FILLED = 2, REFILLED = 3, NEWN = 4, BROKEN = 5 };
 inline const char* stWord(int s) { static const char* const W[] = { "", "pulled", "filled", "refilled", "new", "broken" }; return (s >= 0 && s <= 5) ? W[s] : ""; }
@@ -66,7 +67,7 @@ inline std::string shortName(const std::string& n) {
 struct Node { int side = 0; long long box = 0; double lo = 0, hi = 0, lotSec = 0, ratio = 0; long long live = 0, pulled = 0, filled = 0, fresh = 0;
               int st = RESTING; int lvl = -1; bool shown = false, kept = false; };
 struct Group { int side = 0, st = RESTING, lvl = -1; double lo = 0, hi = 0, ratio = 0; bool top = false; long long filled = 0; };   // (1.3.0) filled = lots traded against its nodes (last 30 min)
-struct Kept { int side = 0; long long box = 0; double ratio = 0; long long t = 0; int lvl = -1; };
+struct Kept { int side = 0; long long box = 0; double ratio = 0; long long t = 0; int lvl = -1; long long filled = 0; };   // (1.1.1) filled = the most lots seen filled there
 struct Memory {                                   // per chart, for the session: the filled nodes (the retest lines) and the broken levels
     long long session = -1; std::map<std::pair<int, long long>, Kept> filled; std::map<std::string, long long> broken;
     void reset(long long s) { session = s; filled.clear(); broken.clear(); }
@@ -115,15 +116,16 @@ inline Result build(const lqp::Tracker& T, const std::vector<pfb::Level>& levels
         else x.st = RESTING;
         if (x.st == BROKEN && x.lvl >= 0 && x.ratio >= P.levelX) M.broken[levels[(size_t)x.lvl].name] = now; }   // (review) filled and traded through between two builds
     // the session memory: a filled node stays (hollow, its ratio when it was filled) until price trades a box through it
-    for (auto& kv : N) { Node& x = kv.second; if (x.st == FILLED && x.ratio >= (x.lvl >= 0 ? P.levelX : P.showX)) { Kept k; k.side = x.side; k.box = x.box; k.ratio = x.ratio; k.t = now; k.lvl = x.lvl; M.filled[kv.first] = k; } }
+    for (auto& kv : N) { Node& x = kv.second; if (x.st == FILLED && x.ratio >= (x.lvl >= 0 ? P.levelX : P.showX)) { Kept k; k.side = x.side; k.box = x.box; k.ratio = x.ratio; k.t = now; k.lvl = x.lvl;
+        auto o = M.filled.find(kv.first); k.filled = std::max(x.filled, o != M.filled.end() ? o->second.filled : 0LL); M.filled[kv.first] = k; } }
     for (auto it = M.filled.begin(); it != M.filled.end();) { const Kept& k = it->second; const double lo = (double)k.box * bs, hi = lo + bs;
         const bool through = k.side == 0 ? last >= hi + bs : last < lo - bs;
         if (through) { const int li = levelOf(levels, k.side, k.box, bs, P.reach); if (li >= 0) M.broken[levels[(size_t)li].name] = now;
             auto n = N.find(it->first); if (n != N.end()) n->second.st = BROKEN; it = M.filled.erase(it); continue; }
         auto n = N.find(it->first);
-        if (n == N.end()) { if (k.box >= lastBox - P.span && k.box <= lastBox + P.span) { Node x; x.side = k.side; x.box = k.box; x.lo = lo; x.hi = hi; x.ratio = k.ratio; x.st = FILLED; x.kept = true;
+        if (n == N.end()) { if (k.box >= lastBox - P.span && k.box <= lastBox + P.span) { Node x; x.side = k.side; x.box = k.box; x.lo = lo; x.hi = hi; x.ratio = k.ratio; x.filled = k.filled; x.st = FILLED; x.kept = true;
                 x.lvl = levelOf(levels, k.side, k.box, bs, P.reach); N[it->first] = x; } }
-        else if (n->second.st == RESTING || n->second.st == PULLED || n->second.st == FILLED) { n->second.st = FILLED; n->second.ratio = std::max(n->second.ratio, k.ratio); n->second.kept = true; }
+        else if (n->second.st == RESTING || n->second.st == PULLED || n->second.st == FILLED) { n->second.st = FILLED; n->second.ratio = std::max(n->second.ratio, k.ratio); n->second.filled = std::max(n->second.filled, k.filled); n->second.kept = true; }
         ++it; }
     // shown: 2.0x, 1.5x at a level; a broken node never
     for (auto& kv : N) { Node& x = kv.second; x.shown = x.st != BROKEN && x.ratio >= (x.lvl >= 0 ? P.levelX : P.showX); if (x.shown) R.nodes.push_back(x); }
