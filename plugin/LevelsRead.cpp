@@ -44,7 +44,8 @@
 #else
 #define LVR_SEP "/"
 #endif
-#define LVR_VERSION "1.2.0"   // (1.2.0) lots filled + box traces in the read
+#define LVR_VERSION "1.3.0"   // (1.3.0, Rassul 11:08 "i want the read to answer these questions"): target + liquidity, stops (likely / taken - the Stop Spike's LRA_SSP_), options, continue or reverse, plan
+// was LVR_VERSION "1.2.0"   // (1.2.0) lots filled + box traces in the read
 // was LVR_VERSION "1.1.0"   // = lvr::VERSION = the setVersion literal
 
 static long long lvrMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -61,7 +62,7 @@ static int lvrBoxTicks(const std::string& m) { return m == "NQ" ? 20 : m == "CL"
 struct LRState {
     std::string sym, chart, mkt; long spb = 0; double tick = 0;
     long long calcMs = -100000, statusMs = -100000; long n = 0; RTDATE lastRaw = 0; int pwDir = 0; long long sessKey = -1; long long wrapBuild = -1; int wrapW = -1; std::vector<std::pair<std::string, COLOR> > wrapped; std::vector<double> closes; std::string symKey; double shi = NAN, slo = NAN, px = NAN;
-    lvr::In in; lvr::Out out; std::string waveNote = "not read", levelsNote, optsNote, liqNote, lastErr; long long draws = 0, builds = 0; int drawnLines = 0;
+    lvr::In in; lvr::Out out; std::string waveNote = "not read", levelsNote, optsNote, liqNote, stopsNote = "not read", lastErr; long long nowLocal = 0; long long draws = 0, builds = 0; int drawnLines = 0;
 };
 
 class LevelsRead : public cppExtension {
@@ -101,6 +102,11 @@ void LevelsRead::session(LRState& S) {
     RTARRAYI times(barDateTime); RTARRAY hi(barHigh), lo(barLow), cl(barClose);
     if ((long)times.count < n || (long)hi.count < n || (long)lo.count < n || (long)cl.count < n) return;
     const RTDATE last = (RTDATE)times[n - 1]; S.px = (double)cl[n - 1];
+    {   struct tm t; std::memset(&t, 0, sizeof t);   // (1.3.0) the last candle's end on the Stop Spike's clock (local wall time as seconds)
+        if (getLocaltime(last, &t)) { long long y = t.tm_year + 1900; const unsigned m = (unsigned)t.tm_mon + 1, dd = (unsigned)t.tm_mday; y -= m <= 2;
+            const long long era = (y >= 0 ? y : y - 399) / 400; const unsigned yoe = (unsigned)(y - era * 400);
+            const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + dd - 1; const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+            S.nowLocal = (era * 146097 + (long long)doe) * 86400 + t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec; } }
     S.closes.clear(); for (long i = std::max(0L, n - 6); i < n; ++i) { const double c = cl[i]; if (std::isfinite(c)) S.closes.push_back(c); }   // the reaction (last 6 closes)
     if (n == S.n && last == S.lastRaw && std::isfinite(S.shi)) { const double h = hi[n - 1], l = lo[n - 1]; if (std::isfinite(h)) S.shi = std::max(S.shi, h); if (std::isfinite(l)) S.slo = std::min(S.slo, l); return; }
     auto key = [this](RTDATE d) -> long long { struct tm t; std::memset(&t, 0, sizeof t); if (!getLocaltime(d, &t)) return -1;
@@ -143,6 +149,12 @@ void LevelsRead::inputs(LRState& S) {
     S.in.waveOn = S.pwDir != 0 && S.in.wave.dir == S.pwDir && std::isfinite(S.px) && (S.pwDir > 0 ? S.px >= S.in.wave.org : S.px <= S.in.wave.org);
     if (S.pwDir != 0 && S.in.wave.dir == 0) S.waveNote += " (no lsLiqProfile 1.2.2+ wave on this chart)";
     else if (S.pwDir != 0 && !S.in.waveOn) S.waveNote += " (failed / not the Liquidity Profile's wave)";
+    // (1.3.0) the Stop Spike's latest confirmed stop run of this session (LRA_SSP_<MKT>)
+    v.clear();
+    if (!bb::bbGet(std::string("LRA_SSP_") + S.mkt, v) || v.empty()) S.stopsNote = "no Stop Spike on this market";
+    else if (!lvr::decStopRun(v, lvrMs(), S.sessKey, S.in.sr)) S.stopsNote = "no confirmed stop run this session (or the Stop Spike stopped posting)";
+    else S.stopsNote = std::string(S.in.sr.dir > 0 ? "sell stops" : "buy stops") + " at " + S.in.sr.name + ", " + lvr::hhmm(S.in.sr.t) + ", " + lvr::fmtX(S.in.sr.x) + ", mag " + std::to_string(S.in.sr.mag);
+    S.in.now = S.nowLocal; S.in.spb = S.spb;
     S.in.closes = S.closes;
     S.in.px = S.px; S.in.tick = S.tick; S.in.box = S.tick * lvrBoxTicks(S.mkt); S.in.shi = S.shi; S.in.slo = S.slo;
 }
@@ -164,7 +176,7 @@ void LevelsRead::render(LRState& S) {
         S.wrapBuild = S.builds; S.wrapW = room; S.wrapped.clear();
         if (!S.out.ok) S.wrapped.push_back(std::make_pair(S.out.why.empty() ? std::string("waiting for the profiles") : S.out.why, (COLOR)0x009CA3AF));
         else for (size_t i = 0; i < S.out.lines.size(); ++i) { const lvr::Line& L = S.out.lines[i];
-            const COLOR c = L.col == lvr::GREEN ? (COLOR)0x0022C55E : L.col == lvr::RED ? (COLOR)0x00EF4444 : L.col == lvr::GREY ? (COLOR)0x009CA3AF : (COLOR)0x00D4D7DD;
+            const COLOR c = L.col == lvr::GREEN ? (COLOR)0x0022C55E : L.col == lvr::RED ? (COLOR)0x00EF4444 : L.col == lvr::GREY ? (COLOR)0x009CA3AF : L.col == lvr::LIME ? (COLOR)0x00A3E635 : (COLOR)0x00D4D7DD;
             const std::vector<std::string> w = lvr::wrap(L.text, room, 3, meas);
             const size_t left = (i + 1 < S.out.lines.size()) ? 3 : 0;   // room kept for the last (stops) line
             for (const std::string& r : w) { if (S.wrapped.size() + left < 16 || i + 1 == S.out.lines.size()) S.wrapped.push_back(std::make_pair(r, c)); } } }
@@ -186,7 +198,7 @@ void LevelsRead::status(LRState& S) {
     const std::string fx = lvrFlex(); if (fx.empty()) return;
     std::string o = std::string("LevelsRead ") + LVR_VERSION + "\nMARKET," + S.mkt + " " + S.sym + "," + std::to_string(S.spb) + "s,chart " + S.chart + "\n";
     char b[200]; std::snprintf(b, sizeof b, "PRICE,%.10g,session high %.10g,low %.10g,box %.10g\n", S.px, S.shi, S.slo, S.in.box); o += b;
-    o += "INPUTS,levels: " + S.levelsNote + ",options: " + S.optsNote + ",liquidity: " + S.liqNote + ",wave: " + S.waveNote + "\n";
+    o += "INPUTS,levels: " + S.levelsNote + ",options: " + S.optsNote + ",liquidity: " + S.liqNote + ",wave: " + S.waveNote + ",stops: " + S.stopsNote + "\n";
     { const std::vector<lvr::Zone> Z = lvr::zones(S.in); o += "ZONES," + std::to_string(Z.size()) + (S.out.mode == 1 ? ",mode wave" : S.out.mode == 2 ? ",mode levels" : "");
       for (const lvr::Zone& z : Z) { std::snprintf(b, sizeof b, " [%.10g-%.10g %s s%d%s%s]", z.lo, z.hi, z.name.c_str(), z.score, z.pulled ? " pulled" : "", z.big ? " big" : ""); o += b; } o += "\n";
       std::snprintf(b, sizeof b, "WAVE,dir %d,origin %.10g,extreme %.10g,pullback boxes %d,target boxes %d,live %d\n", S.in.wave.dir, S.in.wave.org, S.in.wave.ext, (int)S.in.wave.pb.size(), (int)S.in.wave.tg.size(), S.in.waveOn ? 1 : 0); o += b; }
@@ -217,6 +229,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI);
     p->setDescription("LRA Levels Read - add to the Momentum pane: one read from the Limit Profile's key levels, the Options Profile and the Liquidity Profile - where price heads now and then (Price Wave's Rly / Cob), the strongest resistance and support (sources agreeing), entry / stop / targets and the HOD / LOD liquidity targets. '?' until proven per market.");
-    p->setVersion("1.2.0");   // = LVR_VERSION = lvr::VERSION (gex-build reads this literal)
+    p->setVersion("1.3.0");   // = LVR_VERSION = lvr::VERSION (gex-build reads this literal)
     return p;
 }
