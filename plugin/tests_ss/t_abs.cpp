@@ -44,6 +44,15 @@ int main(int argc, char** argv) {
       CHECK(parseWave("5|1,100,110,9,0,1;2,105,1", 0.25, 60, st, w) && w.extEnd == 69, "8 fields + offset");
       CHECK(!parseWave("5|1,110,100,9,0,", 0.25, 0, st, w), "Rly whose extreme is under its origin");
       CHECK(!parseWave("5|2,100,110,9,0,", 0.25, 0, st, w) && !parseWave("x|1,100,110,9,0,", 0.25, 0, st, w) && !parseWave("5|1,100", 0.25, 0, st, w) && !parseWave("5|1,1e999,110,9,0,", 0.25, 0, st, w), "malformed values"); }
+    // 4b (1.6.1) the nightly's setting
+    { AbsParams p;
+      CHECK(tunedAbs("VERSION|1\nMARKET|ES\nABS_RATIO|2.20\nZONE_BOXES|10\nHELD|0\nSTATUS|promoted\n", "ES", p) && p.ratio > 2.19 && p.ratio < 2.21 && p.zone == 10 && !p.held, "LRA-Absorb read");
+      AbsParams q; CHECK(!tunedAbs("VERSION|1\nMARKET|NQ\nABS_RATIO|2.2\n", "ES", q) && q.ratio > 1.89 && q.ratio < 1.91 && q.zone == 8 && q.held, "wrong market = defaults");
+      AbsParams r; CHECK(tunedAbs("VERSION|1\r\nMARKET|ES\r\nABS_RATIO|9\r\nZONE_BOXES|x\r\n", "ES", r) && r.ratio > 1.89 && r.ratio < 1.91 && r.zone == 8, "out-of-range values ignored");
+      AbsDecider d; d.prm.ratio = 2.0; d.prm.held = false; AbsWave w; w.dir = 1; w.org = 1000; w.ext = 1120; w.extEnd = 180; d.setWave(w); AbsRec x;
+      d.add(360, 1110, 1090, 1100, true, 10, x); d.add(540, 1100, 1080, 1095, true, 10, x);
+      CHECK(!d.add(720, 1095, 1075, 1090, true, 19, x), "1.9x under a tuned 2.0x");
+      CHECK(d.add(900, 1090, 1070, 1072, true, 40, x), "held rule off: a low close still counts"); }
     // 5 today's ES: the Cob down from 7255.50 (12:57 high) to 7185.00 (1:21 PM end), the first test 7237.75 on the candle ending 1:42 PM
     if (argc > 1) {
         RefillTracker t; t.spb = 180; std::map<long long, long long> H, L, C; const double tick = 0.25;

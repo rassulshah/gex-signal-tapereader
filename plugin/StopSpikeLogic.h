@@ -37,7 +37,8 @@
 #include <vector>
 
 namespace sspk {
-static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-09 20:06 CT, Rassul "reuse the stop run indicator to include this so now it will detect stopruns and absorbtion", "it should take it form the signal", "only show bars that have an A that meet the treshold and lower the threshold to 1.9", "put the A in the bar and the ratio on top of th ebar", "go"): refill absorption in the Rly / Cob pullback - RefillTracker + AbsDecider + A journal lines; the stop-run detection is unchanged
+static const char* const VERSION = "1.6.1";   // 1.6.1 (2026-12-09 20:40 CT, Rassul "add it to the overnight process for sharpening and refinmeent ... always seeking to recalibrate", "go"): the absorption ratio / zone boxes / held rule per market from lsFlexLevels\LRA-Absorb-<MKT>.csv (the nightly lra.liqabs_score judge; defaults 1.9 / 8 / held)
+// was static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-09 20:06 CT, Rassul "reuse the stop run indicator to include this so now it will detect stopruns and absorbtion", "it should take it form the signal", "only show bars that have an A that meet the treshold and lower the threshold to 1.9", "put the A in the bar and the ratio on top of th ebar", "go"): refill absorption in the Rly / Cob pullback - RefillTracker + AbsDecider + A journal lines; the stop-run detection is unchanged
 // was static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-09 15:28 CT, Rassul "go": the nightly Stop Spike review, lra.stopspike_score): PIVOT_BARS per market from lsFlexLevels\LRA-StopSpike-<MKT>.csv (1 .. 6, else 3) - the value the nightly judge keeps in force
 // was VERSION = "1.4.0";   // 1.4.0 (2026-12-09 14:52-14:56 CT, Rassul "since there is 1 badge there should be 1 inidcation in the pane also to match", "a pivot needs to occur withing 3 bars of the stop run because if it keeps going it could be something else like a breakout", "a high or low needs to be on the stoprun or within 3 bars of it", "build"): a confirmed stop run is SHOWN (pane bar, price-chart SR / SRc / c, Price Wave badge, the SR column) only when the high (low) of its push is on the stop-run candle or within PIVOT_BARS (3) candles after it and turns into a 3-bar High / Low ZigZag pivot; one stop run per pivot (the one nearest it). Detection, the five data points and the R / X lines are unchanged; the outcome is journalled as P lines (ok 0 = it kept going: a possible breakout, for the nightly).
 // was static const char* const VERSION = "1.3.4";   // 1.3.4 (2026-12-08 10:31 CT, Rassul "update to include weekly price levels also"): the prior week's high / low (PWH / PWL) are stop-run levels too (finished levels: they count in Asia and London as well).
@@ -485,10 +486,27 @@ static const int ABS_BOXES = 12, ABS_ZONE = 8, ABS_MIN_PRIOR = 2;
 struct AbsWave { int dir = 0; long long org = 0, ext = 0, extEnd = 0; };   // ticks; dir +1 Rly (bids defend) / -1 Cob (offers); extEnd = the extreme candle's end
 inline bool sameWave(const AbsWave& a, const AbsWave& b) { return a.dir == b.dir && a.org == b.org && a.ext == b.ext && a.extEnd == b.extEnd; }
 // the zone in ticks [lo, hi] (the defending side's prices)
-inline void absZone(const AbsWave& w, long long& lo, long long& hi) {
+inline void absZone(const AbsWave& w, long long& lo, long long& hi, int zone = ABS_ZONE) {
     const double bw = (double)(w.ext > w.org ? w.ext - w.org : w.org - w.ext) / ABS_BOXES;
-    if (w.dir > 0) { lo = w.org; hi = w.org + (long long)std::floor(ABS_ZONE * bw + 1e-9); }
-    else { hi = w.org; lo = w.org - (long long)std::floor(ABS_ZONE * bw + 1e-9); }
+    if (w.dir > 0) { lo = w.org; hi = w.org + (long long)std::floor(zone * bw + 1e-9); }
+    else { hi = w.org; lo = w.org - (long long)std::floor(zone * bw + 1e-9); }
+}
+// (1.6.1) the nightly's tuned absorption setting for a market (lsFlexLevels\LRA-Absorb-<MKT>.csv: VERSION|1, MARKET, ABS_RATIO 1.0 .. 5.0,
+// ZONE_BOXES 4 .. 12, HELD 0 / 1); false = keep the defaults (a missing / wrong-market / garbled file)
+struct AbsParams { double ratio = ABS_RATIO; int zone = ABS_ZONE; bool held = true; };
+inline bool tunedAbs(const std::string& text, const std::string& m, AbsParams& out) {
+    AbsParams p; bool mk = false, ver = false; size_t a = 0;
+    while (a < text.size()) { size_t b = text.find('\n', a); if (b == std::string::npos) b = text.size();
+        std::string l = text.substr(a, b - a); if (!l.empty() && l[l.size() - 1] == '\r') l.erase(l.size() - 1); a = b + 1;
+        const size_t bar = l.find('|'); if (bar == std::string::npos) continue;
+        const std::string k = l.substr(0, bar), v = l.substr(bar + 1); char* e = nullptr;
+        if (k == "VERSION") ver = v == "1";
+        else if (k == "MARKET") mk = v == m;
+        else if (k == "ABS_RATIO") { const double x = std::strtod(v.c_str(), &e); if (e && e != v.c_str() && !*e && x >= 1.0 && x <= 5.0) p.ratio = x; }
+        else if (k == "ZONE_BOXES") { const long x = std::strtol(v.c_str(), &e, 10); if (e && e != v.c_str() && !*e && x >= 4 && x <= 12) p.zone = (int)x; }
+        else if (k == "HELD") { if (v == "0") p.held = false; else if (v == "1") p.held = true; } }
+    if (!ver || !mk) return false;
+    out = p; return true;
 }
 class RefillTracker {
 public:
@@ -530,6 +548,7 @@ struct AbsRec { long long end = 0; int dir = 0; double ratio = 0; long long n = 
 class AbsDecider {
 public:
     long long decided = 0, uncovered = 0;
+    AbsParams prm;                                                        // (1.6.1) the nightly's setting (defaults 1.9x / 8 boxes / held)
     const AbsWave& wave() const { return w_; }
     bool ended() const { return dead_; }
     // the wave in force (Price Wave's latest Rly / Cob); a different one starts a new pullback history
@@ -538,16 +557,16 @@ public:
     bool add(long long end, long long h, long long l, long long c, bool covered, long long n, AbsRec& out) {
         if (!w_.dir || dead_ || end <= w_.extEnd || end <= last_) return false;
         last_ = end;
-        long long lo = 0, hi = 0; absZone(w_, lo, hi);
+        long long lo = 0, hi = 0; absZone(w_, lo, hi, prm.zone);
         const double bw = (double)(w_.ext > w_.org ? w_.ext - w_.org : w_.org - w_.ext) / ABS_BOXES;
         const bool inZone = w_.dir > 0 ? (double)l <= (double)hi + bw : (double)h >= (double)lo - bw;
-        const bool held = w_.dir > 0 ? 2 * c >= h + l : 2 * c <= h + l;
+        const bool held = !prm.held || (w_.dir > 0 ? 2 * c >= h + l : 2 * c <= h + l);
         bool isA = false;
         if (covered) {
             double s = 0; int k = 0; for (size_t i = 0; i < hist_.size(); ++i) if (hist_[i] > 0) { s += (double)hist_[i]; ++k; }
             const double r = k >= ABS_MIN_PRIOR && s > 0 ? (double)n / (s / k) : 0.0;
             ++decided;
-            if (n > 0 && r >= ABS_RATIO && inZone && held) { isA = true; out = AbsRec(); out.end = end; out.dir = w_.dir; out.ratio = r; out.n = n; out.org = w_.org; out.ext = w_.ext; }
+            if (n > 0 && r >= prm.ratio && inZone && held) { isA = true; out = AbsRec(); out.end = end; out.dir = w_.dir; out.ratio = r; out.n = n; out.org = w_.org; out.ext = w_.ext; }
             hist_.push_back(n);
         } else ++uncovered;
         if (w_.dir > 0 ? c < w_.org : c > w_.org) dead_ = true;            // closed beyond the origin: the pullback is over
