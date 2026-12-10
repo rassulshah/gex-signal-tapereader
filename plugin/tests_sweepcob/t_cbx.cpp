@@ -73,8 +73,9 @@ int main(int argc, char** argv) {
       // (1.3.0) the RS box: chips two rows tall, market on row 1, ratio on row 2
       cbx::Layout R1 = cbx::rsLayout(r, 100, 10, 2000, 15, tw);
       int chipFills = 0, tall = 0; for (auto& i : R1.items) if (i.k == 0 && i.x1 - i.x0 > 2 && i.y1 - i.y0 > 20) { ++chipFills; if (i.y1 - i.y0 == 30) ++tall; }
-      C(R1.w > 0 && R1.l == 100 && R1.t == 10 && R1.h == 2 + 30 + 2 + 30 + 3 /* 1.7.0: no HTFR row */ && chipFills == tall && tall >= 3, "RS: one row of chips, each 2 x 15 px tall (1.7.0: no HTFR row above)");
-      { int pre = -1, post = -1; for (auto& i : R1.items) { if (i.k == 1 && i.s == r[0].pre) pre = i.y0; if (i.k == 1 && i.s == r[0].post) post = i.y0; } C(pre >= 0 && post > pre + 10, "RS: the market on the top row, the ratio under it"); }
+      C(R1.w > 0 && R1.l == 100 && R1.t == 10 && R1.h == 2 + 15 + 2 + 30 + 3 /* 1.10.0: the RS chip one line */, "RS: one row of chips; the RS chip is one 15 px line (1.10.0), the Signal chip two");
+      { int pre = -1, post = -1, xp = -1, xq = -1; for (auto& i : R1.items) { if (i.k == 1 && i.s == r[0].pre) { pre = i.y0; xp = i.x0; } if (i.k == 1 && i.s == r[0].post && post < 0) { post = i.y0; xq = i.x0; } }
+        C(pre >= 0 && post == pre && xq > xp, "RS (1.10.0): the market and its rank on the same line, the rank after it"); }
       cbx::Layout R2 = cbx::rsLayout(r, 100, 10, 200, 15, tw); C(R2.h > R1.h && R2.w <= 200 && inside(R2), "RS narrow: wraps onto a 2nd chip row, inside its width");
       C(inside(R1), "RS: everything inside the frame");
       {   // (1.6.1) a width where the normal chips wrap but the tight ones fit: one row
