@@ -22,7 +22,7 @@ int main() {
     T.onEvent(ev(MOD, 1, 100.0, 11, 1, 1100));          // IRT's MOD to the rest after a fill: nothing changes
     CHECK(T.segs.size() == 1 && T.live[1].t0 == 1100);
     T.onEvent(ev(FILL, 0, 100.0, 2, 1, 1110));          // 9 left < big: no longer counted as resting, (1.4.0) followed for its fills
-    CHECK(T.segs.size() == 2 && T.live.size() == 1 && T.live[1].small);
+    CHECK(T.segs.size() == 2 && T.live.size() == 1 && T.live[1].remnant);
     T.onEvent(ev(FILL, 0, 100.0, 9, 1, 1120));          // (1.4.0, review M1) the remainder's fills count too
     CHECK(T.fills.size() == 3 && T.fills[2].lots == 9 && T.live.empty() && T.segs.size() == 2);
     // --- review #1: a 100-lot bid hit for 1 lot every 10 s for 615 s keeps counting (was 0 lot-seconds)
@@ -40,7 +40,7 @@ int main() {
     I.onEvent(ev(MOD, 1, 49.0, 25, 9, 1100));          // moved: piece 1020-1100 counted, since restarts at 1100
     CHECK(I.segs.size() == 1 && I.segs[0].t0 == 1020 && I.segs[0].since == 1000 && I.live[9].since == 1100);
     I.onEvent(ev(MOD, 1, 49.0, 3, 9, 1200));           // under big: no longer resting, (1.4.0) followed; 22 lots cut = pulled
-    CHECK(I.live.size() == 1 && I.live[9].small && I.segs.size() == 2 && !I.pulls.empty() && I.pulls.back().lots == 22);
+    CHECK(I.live.size() == 1 && I.live[9].remnant && I.segs.size() == 2 && !I.pulls.empty() && I.pulls.back().lots == 22);
     I.onEvent(ev(DEL, 1, 49.0, 3, 9, 1210)); CHECK(I.live.empty() && I.segs.size() == 2);   // a followed remainder's DEL is not a pull
     // --- unseen order MODded to big is tracked; garbage counted
     Tracker U; U.big = 10; U.onEvent(ev(MOD, 0, 102.0, 30, 11, 1300)); CHECK(U.live.count(11) && U.live[11].side == 0);

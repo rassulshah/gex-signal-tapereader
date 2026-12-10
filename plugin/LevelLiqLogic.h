@@ -103,14 +103,14 @@ inline Result build(const lqp::Tracker& T, const std::vector<pfb::Level>& levels
         const long long x0 = std::max(std::max(s.t0, s.since + T.minRest), w0), x1 = std::min(s.t1, now); if (x1 <= x0) continue;
         if (Node* x = nodeAt(s.side, s.px)) x->lotSec += (double)s.size * (double)(x1 - x0); }
     for (auto it = T.fills.rbegin(); it != T.fills.rend() && it->t >= now - P.fillS; ++it) if (it->t <= now) { if (Node* x = nodeAt(it->side, it->px)) { x->filled += it->lots; x->lastFill = std::max(x->lastFill, it->t); } }
-    for (const auto& kv : T.live) { const lqp::Open& o = kv.second; if (!o.conf || o.small) continue; Node* x = nodeAt(o.side, o.px); if (!x) continue;   // (1.2.0 LiqProfile 1.4.0) not reloaded-unheard / followed remainders
+    for (const auto& kv : T.live) { const lqp::Open& o = kv.second; if (!o.conf || o.remnant) continue; Node* x = nodeAt(o.side, o.px); if (!x) continue;   // (1.2.0 LiqProfile 1.4.0) not reloaded-unheard / followed remainders
         const long long x0 = std::max(std::max(o.t0, o.since + T.minRest), w0); if (now > x0) x->lotSec += (double)o.size * (double)(now - x0);
         x->live += o.size; if (o.since >= now - P.newS) x->fresh += o.size;
         x->newest = std::max(x->newest, o.since); if (x->lastFill > 0 && o.since > x->lastFill) x->afterFill += o.size; }
     // (1.2.0, review M8) an order moved out of the box and back is not "pulled"; (1.4.0 review L2) only the lots that came back are netted out
     // (was: every pull before the newest arrival dropped - a 500-lot wall pulled then one new 25-lot order read "not pulled")
     for (auto it = T.pulls.rbegin(); it != T.pulls.rend() && it->t >= now - P.pullS; ++it) if (it->t <= now) { if (Node* x = nodeAt(it->side, it->px)) { x->pulled += it->lots; x->firstPull = x->firstPull ? std::min(x->firstPull, it->t) : it->t; } }
-    for (const auto& kv : T.live) { const lqp::Open& o = kv.second; if (!o.conf || o.small) continue; Node* x = nodeAt(o.side, o.px); if (x && x->firstPull && o.since > x->firstPull) x->reArr += o.size; }
+    for (const auto& kv : T.live) { const lqp::Open& o = kv.second; if (!o.conf || o.remnant) continue; Node* x = nodeAt(o.side, o.px); if (x && x->firstPull && o.since > x->firstPull) x->reArr += o.size; }
     for (auto& kv : N) { Node& x = kv.second; x.pulled = std::max(0LL, x.pulled - x.reArr); }
     // ratios per side: the box / the average box of that side that holds any big orders in the window
     double sum[2] = { 0, 0 }; int cnt[2] = { 0, 0 };

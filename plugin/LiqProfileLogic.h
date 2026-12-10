@@ -84,7 +84,7 @@ struct Seg { long long t0 = 0, t1 = 0, since = 0; int side = 0; double px = 0; l
 struct Fill { long long t = 0; int side = 0; double px = 0; long long lots = 0; double to = NAN; };   // (1.4.0) pulls: `to` = the price it moved to (NAN = cancelled / cut)
 struct Open { int side = 0; double px = 0; long long size = 0; long long since = 0, t0 = 0;   // since = at this price; t0 = this size
               bool conf = true; long long rT = 0;                          // (1.4.0) conf = heard of since a reload (rT = reloaded at)
-              bool small = false;                                          // (1.4.0) it WAS big and is now under big: followed for its fills / pulls only
+              bool remnant = false;                                          // (1.4.0) it WAS big and is now under big: followed for its fills / pulls only
               long long bT = 0; double bLo = 0, bHi = 0;                   // (1.4.0) the traded-through baseline: the candle (end) and its range when first checked
               long long thruT = 0; };                                      // (1.4.0) first seen traded through (ended THRU_GRACE_S later if no FILL / DEL came)
 
@@ -110,33 +110,33 @@ public:
         case NEW:
             if (it != live.end()) {   // (1.4.0) a re-sent NEW of the same order at the same price keeps its rest clock
                 Open& o = it->second;
-                if (o.side == e.side && o.px == e.px && e.size >= big) { if (!o.small) piece(o, e.t); o.size = e.size; o.t0 = e.t; o.small = false; break; }
-                if (!o.small) piece(o, e.t);
+                if (o.side == e.side && o.px == e.px && e.size >= big) { if (!o.remnant) piece(o, e.t); o.size = e.size; o.t0 = e.t; o.remnant = false; break; }
+                if (!o.remnant) piece(o, e.t);
                 live.erase(it); }
             if (e.size >= big && (e.side == 0 || e.side == 1)) start(e.id, e.side, e.px, e.size, e.t, e.t);
             break;
         case MOD:
             if (it != live.end()) {
                 Open& o = it->second; if (e.px == o.px && e.size == o.size) break;
-                if (!o.small) piece(o, e.t);
+                if (!o.remnant) piece(o, e.t);
                 if (e.px != o.px) {   // a new price: the old price's lots are pulled from there (a re-price inside its own box is not a pull - 1.2.0 review)
-                    if (!o.small && e.t - o.since >= minRest && (!(pullBox > 0) || std::floor(e.px / pullBox + 1e-9) != std::floor(o.px / pullBox + 1e-9))) addPull(e.t, o.side, o.px, o.size, e.px);   // (1.4.0 review H1) only an order that rested there
+                    if (!o.remnant && e.t - o.since >= minRest && (!(pullBox > 0) || std::floor(e.px / pullBox + 1e-9) != std::floor(o.px / pullBox + 1e-9))) addPull(e.t, o.side, o.px, o.size, e.px);   // (1.4.0 review H1) only an order that rested there
                     o.since = e.t; o.thruT = 0; o.bT = 0; }
-                else if (e.size < o.size && !o.small && e.t - o.since >= minRest) addPull(e.t, o.side, o.px, o.size - e.size);   // (1.4.0) cut at the same price: the lots taken off
+                else if (e.size < o.size && !o.remnant && e.t - o.since >= minRest) addPull(e.t, o.side, o.px, o.size - e.size);   // (1.4.0) cut at the same price: the lots taken off
                 if (e.size < big) {   // (1.4.0) under big: followed (not counted as resting) until it ends
                     if (e.px != o.px || e.size == 0) { live.erase(it); break; }
-                    o.size = e.size; o.t0 = e.t; o.small = true; break; }
-                o.px = e.px; o.size = e.size; o.t0 = e.t; o.small = false;   // same price, new size: the clock keeps running (iceberg / refill)
+                    o.size = e.size; o.t0 = e.t; o.remnant = true; break; }
+                o.px = e.px; o.size = e.size; o.t0 = e.t; o.remnant = false;   // same price, new size: the clock keeps running (iceberg / refill)
             } else if (e.size >= big && (e.side == 0 || e.side == 1)) start(e.id, e.side, e.px, e.size, e.t, e.t);
             break;
-        case DEL: if (it != live.end()) { if (!it->second.small) { piece(it->second, e.t); if (e.t - it->second.since >= minRest) addPull(e.t, it->second.side, it->second.px, it->second.size); } live.erase(it); } break;
+        case DEL: if (it != live.end()) { if (!it->second.remnant) { piece(it->second, e.t); if (e.t - it->second.since >= minRest) addPull(e.t, it->second.side, it->second.px, it->second.size); } live.erase(it); } break;
         case FILL:
             if (it != live.end()) {
                 Open& o = it->second; const long long lots = std::min(o.size, e.size);
                 if (lots > 0) { Fill f; f.t = e.t; f.side = o.side; f.px = o.px; f.lots = lots; addFill(f, true); }   // (1.4.0) a followed remainder's fills count too
-                if (!o.small) piece(o, e.t);
+                if (!o.remnant) piece(o, e.t);
                 if (o.size - lots <= 0) { live.erase(it); break; }
-                o.size -= lots; o.t0 = e.t; if (o.size < big) o.small = true;   // the rest keeps its rest clock; under big it is followed for its fills
+                o.size -= lots; o.t0 = e.t; if (o.size < big) o.remnant = true;   // the rest keeps its rest clock; under big it is followed for its fills
             }
             break;
         }
@@ -176,32 +176,32 @@ public:
         if (e.action == FILL) { const long long lots = std::min(o.size, e.size);
             if (lots > 0) { Fill f; f.t = e.t; f.side = o.side; f.px = o.px; f.lots = lots; addFill(f, true); ++lateFills; }
             o.size -= lots; if (o.size <= 0) ended.erase(en); return true; }
-        if (e.action == DEL) { if (!o.small && e.t - o.since >= minRest) addPull(e.t, o.side, o.px, o.size); ++lateDels; ended.erase(en); return true; }   // it was pulled, not taken
+        if (e.action == DEL) { if (!o.remnant && e.t - o.since >= minRest) addPull(e.t, o.side, o.px, o.size); ++lateDels; ended.erase(en); return true; }   // it was pulled, not taken
         if (e.action == MOD && e.px != o.px) {   // it moved away (was not traded through): a pull from there; tracked again at its new price
-            if (!o.small && e.t - o.since >= minRest) addPull(e.t, o.side, o.px, o.size, e.px);
+            if (!o.remnant && e.t - o.since >= minRest) addPull(e.t, o.side, o.px, o.size, e.px);
             ended.erase(en); return false; }
         if (e.action == MOD) {                   // still resting at its price after all: tracked again from this event (the gap is not counted)
             Open x = o; ended.erase(en); if (e.size < big || live.size() >= LIVE_CAP) return true;
-            x.size = e.size; x.t0 = e.t; x.thruT = 0; x.bT = 0; x.small = false; x.conf = true; live[e.id] = x; return true; }
+            x.size = e.size; x.t0 = e.t; x.thruT = 0; x.bT = 0; x.remnant = false; x.conf = true; live[e.id] = x; return true; }
         ended.erase(en); return false; }   // NEW (the id re-used) / anything else: the normal path
-    void endAll(long long t) { for (const auto& kv : live) if (!kv.second.small && kv.second.conf) piece(kv.second, t); live.clear(); }
+    void endAll(long long t) { for (const auto& kv : live) if (!kv.second.remnant && kv.second.conf) piece(kv.second, t); live.clear(); }
     // (1.4.0, review M3) the feed went dark (no event for GAP_S on the exchange clock): what rested is ended where we last heard of it and kept
     // UNCONFIRMED - an order the exchange speaks of again goes on from that event; one never heard of in UNCONF_S is dropped (its DEL was lost)
-    void suspendAll(long long t, long long now) { for (auto& kv : live) { Open& o = kv.second; if (!o.small && o.conf) piece(o, t); o.conf = false; o.rT = now; o.t0 = std::max(o.t0, t); } ++suspends; }
+    void suspendAll(long long t, long long now) { for (auto& kv : live) { Open& o = kv.second; if (!o.remnant && o.conf) piece(o, t); o.conf = false; o.rT = now; o.t0 = std::max(o.t0, t); } ++suspends; }
     // (1.4.0) a quiet big order is NOT dropped any more (a bid resting untouched since Asia is real); only a reloaded order never heard of again
     void dropStale(long long now) {
         for (auto it = live.begin(); it != live.end();) { if (!it->second.conf && now - it->second.rT > UNCONF_S) { it = live.erase(it); ++stale; } else ++it; }
     }
     // (review #2) the open orders as records (written at an unload, taken back on the next load)
     void openLines(long long now, std::vector<std::string>& o) const {
-        for (const auto& kv : live) { const Open& x = kv.second; if (x.small || !x.conf) continue; char b[200];   // (review L1) an order never heard of again is not carried to the next load
+        for (const auto& kv : live) { const Open& x = kv.second; if (x.remnant || !x.conf) continue; char b[200];   // (review L1) an order never heard of again is not carried to the next load
             std::snprintf(b, sizeof b, "O|%lld|%lld|%lld|%lld|%d|%.10g|%lld", kv.first, now, x.since, x.t0, x.side, x.px, x.size); o.push_back(b); }
     }
     // the pieces of the open orders up to `now` (an unload): recorded so the time they rested is kept
-    void closeOpenPieces(long long now) { for (auto& kv : live) { if (!kv.second.small && kv.second.conf) piece(kv.second, now); kv.second.t0 = now; } }
+    void closeOpenPieces(long long now) { for (auto& kv : live) { if (!kv.second.remnant && kv.second.conf) piece(kv.second, now); kv.second.t0 = now; } }
     // (1.4.0) an order saved at an unload is taken back UNCONFIRMED: its resting time counts only from the event that confirms it (it may have
     // been cancelled while IRT was closed - its DEL was never heard), it is never counted as filled, and it is dropped if not heard of in 10 min
-    void reopen(long long id, const Open& o, long long now = 0) { if (live.size() >= LIVE_CAP) return; Open x = o; x.conf = false; x.rT = now > 0 ? now : o.t0; x.small = false; live[id] = x; }
+    void reopen(long long id, const Open& o, long long now = 0) { if (live.size() >= LIVE_CAP) return; Open x = o; x.conf = false; x.rT = now > 0 ? now : o.t0; x.remnant = false; live[id] = x; }
     void addSeg(const Seg& s, bool rec) {
         if (segs.size() >= SEG_CAP) segs.erase(segs.begin(), segs.begin() + (std::ptrdiff_t)(SEG_CAP / 4));
         if (!segs.empty() && s.t1 < segs.back().t1) sorted = false;
@@ -221,7 +221,7 @@ private:
         Open o; o.side = side; o.px = px; o.size = size; o.since = since; o.t0 = t0; live[id] = o; ++opened;
     }
     void piece(const Open& o, long long t) {
-        if (!o.conf || o.small) return;                                   // (1.4.0) a reloaded order not heard of again / a followed remainder
+        if (!o.conf || o.remnant) return;                                   // (1.4.0) a reloaded order not heard of again / a followed remainder
         if (t <= o.t0 || t - o.since < minRest) { ++dropShort; return; }   // never reached the rest time at this price by t: nothing counts
         Seg s; s.t0 = o.t0; s.t1 = t; s.since = o.since; s.side = o.side; s.px = o.px; s.size = o.size; addSeg(s, true);
     }
@@ -325,7 +325,7 @@ inline Profile build(const Tracker& T, double p1, long long t1, double p2, long 
         P.lotSec[i] += (double)size * (double)(x1 - x0); };
     auto from = std::lower_bound(T.segs.begin(), T.segs.end(), P.w0, [](const Seg& s, long long w) { return s.t1 < w; });
     for (auto it = from; it != T.segs.end(); ++it) { const Seg& s = *it; if (s.t0 >= P.w1) continue; if (s.side == side) add(s.t0, s.t1, s.since, s.px, s.size); }
-    for (const auto& kv : T.live) { const Open& o = kv.second; if (o.side == side && o.conf && !o.small) add(o.t0, now, o.since, o.px, o.size); }   // (1.4.0) not a reloaded order never heard of, not a followed remainder
+    for (const auto& kv : T.live) { const Open& o = kv.second; if (o.side == side && o.conf && !o.remnant) add(o.t0, now, o.since, o.px, o.size); }   // (1.4.0) not a reloaded order never heard of, not a followed remainder
     for (const Fill& f : T.fills) { if (f.side != side || f.t < P.w0 || f.t > P.w1) continue; const int i = boxOf(f.px, P.org, P.dir, P.bs); if (i >= 0 && i <= ZONE_TOP) P.filled[i] += f.lots; }
     double sum = 0; for (int i = 0; i <= ZONE_TOP; ++i) sum += P.lotSec[i];
     const double avg = sum / (ZONE_TOP + 1);
@@ -395,7 +395,7 @@ inline Targets buildTargets(const Tracker& T, double p1, long long t1, double p2
         const int i = boxT(px); if (i < 0) return; P.lotSec[i] += (double)size * (double)(x1 - x0); };
     auto from = std::lower_bound(T.segs.begin(), T.segs.end(), P.w0, [](const Seg& s, long long w) { return s.t1 < w; });
     for (auto it = from; it != T.segs.end(); ++it) { const Seg& s = *it; if (s.t0 >= P.w1) continue; if (s.side == side) add(s.t0, s.t1, s.since, s.px, s.size); }
-    for (const auto& kv : T.live) { const Open& o = kv.second; if (o.side == side && o.conf && !o.small) add(o.t0, now, o.since, o.px, o.size); }   // (1.4.0) not a reloaded order never heard of, not a followed remainder
+    for (const auto& kv : T.live) { const Open& o = kv.second; if (o.side == side && o.conf && !o.remnant) add(o.t0, now, o.since, o.px, o.size); }   // (1.4.0) not a reloaded order never heard of, not a followed remainder
     for (const Fill& f : T.fills) { if (f.side != side || f.t < P.w0 || f.t > P.w1) continue; const int i = boxT(f.px); if (i >= 0) P.filled[i] += f.lots; }
     double sum = 0; for (int i = 0; i < TGT_BOXES; ++i) sum += P.lotSec[i];
     const double avg = sum / TGT_BOXES; double best = 0;
