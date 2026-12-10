@@ -1,10 +1,11 @@
-// LevelsReadLogic.h - the LEVELS READ (lsLevelsRead): one plan from the three profiles' shared records (ProfileBoard.h)
-// 2026-12-10 08:06 CT Rassul: "instead of having a momentum read, i want a complete levels read here looking at levels, liquidity and options
-// data (when available) to determine liquidity targets, potential support and resistance, entry and target and hod lod liquidity targets ...
-// you must coordinate the 3 profiles together to help determine what price is targeting now and eventually"; 08:21 "build it, then quality check it".
-// SDK-free. Zones = key levels (K), options levels (O) and big resting-order nodes (L) within 2 boxes of each other; strength = how many
-// sources agree (pulled orders do not count and make the zone a "runs?" target). Direction = Price Wave's latest Rly / Cob. Every call
-// keeps its "?" until the nightly scoring proves it per market.
+// LevelsReadLogic.h - the LEVELS READ (lsLevelsRead): price targeting liquidity, from the three profiles' shared records (ProfileBoard.h)
+// 2026-12-10 Rassul 08:06 "a complete levels read ... levels, liquidity and options data ... liquidity targets, support and resistance,
+// entry and target and hod lod liquidity targets ... coordinate the 3 profiles"; 08:29 "if price is in a rally or cob, it should be looking
+// first at pullback liquidity, then target liquidity, then levels liquidity otherwise it should be focused on levels liquidity that is closest
+// to price and meaningful, depending on the reaction to that it should then focus on the next closest liquidity and if price is going near or
+// away from it"; 08:30 "combine this also with options vol ... see if its building"; 08:35 "write it from the perspective of price and if
+// there is no rally or cob, dont mention that, only mention meaningful information"; 08:38 "use standard font, green for liquidity at support
+// and red for liquidity at resistance"; 08:39 "ok build". Mockup levels-read.html v0.4. SDK-free; every call keeps its "?" until proven.
 #pragma once
 #include "ProfileBoard.h"
 #include <algorithm>
@@ -15,125 +16,281 @@
 
 namespace lvr {
 
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";   // 1.1.0: price's point of view, pullback -> target -> levels, options confluence, review fixes
+// was static const char* const VERSION = "1.0.0";
 
 enum Col { WHITE = 0, GREEN = 1, RED = 2, GREY = 3 };
-enum Kind { K_DIR = 0, K_RES, K_SUP, K_ENT, K_HL };
-struct Line { int kind = K_DIR; int col = WHITE; std::string text; };
-
-struct Item { char src = 'K'; std::string name; double px = 0; bool pulled = false; };
-struct Zone { double lo = 0, hi = 0; std::vector<Item> it; int score = 0; bool pulled = false; };
+struct Line { int col = WHITE; std::string text; };
 
 struct In {
     std::vector<pfb::Level> lv; std::vector<pfb::Opt> op; std::vector<pfb::Liq> lq;
-    double px = NAN, tick = 0, box = 0;   // box = the level strip's box (price); zones merge within 2 boxes
-    int dir = 0;                          // +1 Rly, -1 Cob, 0 none
-    double shi = NAN, slo = NAN;          // the session's high / low so far
+    pfb::Wave wave; bool waveOn = false;     // the Liquidity Profile's current wave, and Price Wave says it is live (not failed)
+    double px = NAN, tick = 0, box = 0;      // box = the level strip's box (price)
+    double shi = NAN, slo = NAN;             // the session's high / low so far
+    std::vector<double> closes;              // the last closes, oldest first (the reaction)
 };
-struct Out { bool ok = false; std::vector<Zone> zones; std::vector<Line> lines; std::string why; };
+struct Out { bool ok = false; int mode = 0; std::vector<Line> lines; std::string why; };   // mode 1 = a Rly / Cob, 2 = levels
 
-inline int decimals(double tick) { int d = 0; double t = tick; while (d < 6 && std::fabs(t - std::round(t)) > 1e-9) { t *= 10; ++d; } return d; }
+// ---- helpers ------------------------------------------------------------------------------------------------------------------------
+inline int decimals(double tick) {   // IRT's tick is a float: round it first (0.1f = 0.100000001)
+    if (!(tick > 0)) return 2;
+    double t = std::round(tick * 1e6) / 1e6; int d = 0;
+    while (d < 6 && std::fabs(t - std::round(t)) > 1e-6) { t *= 10; ++d; }
+    return d;
+}
 inline std::string fmtP(double v, int d) { char b[48]; std::snprintf(b, sizeof b, "%.*f", d, v); return b; }
+inline std::string fmtX(double r) { char b[24]; std::snprintf(b, sizeof b, "%.1fx", r); return b; }
 inline std::string first(const std::string& n) { const size_t s = n.find('/'); return s == std::string::npos ? n : n.substr(0, s); }
 inline std::string upper(std::string s) { for (char& c : s) if (c >= 'a' && c <= 'z') c = (char)(c - 32); return s; }
 inline bool endsWith(const std::string& s, const char* e) { const std::string x(e); return s.size() >= x.size() && s.compare(s.size() - x.size(), x.size(), x) == 0; }
-// a key HIGH (stops above it) / a key LOW (stops under it), by any of its merged names ("PFH/PDH/R1")
-inline bool tokIs(const std::string& name, bool high) {
+// a key HIGH (stops above it) / a key LOW (stops under it); HVL, POCs and VWAPs are neither
+inline bool tokHL(const std::string& t0, bool high) {
+    const std::string t = upper(t0);
+    if (t.empty() || t == "HVL" || endsWith(t, "POC") || t.find("VWAP") != std::string::npos) return false;
+    if (high) {
+        if (endsWith(t, "HI") || endsWith(t, "VAH")) return true;
+        if (t.size() == 2 && t[0] == 'R' && t[1] >= '1' && t[1] <= '9') return true;
+        static const char* H[] = { "PDH", "ONH", "PWH", "PFH", "PHRH", "CWH", "PMH", "AHI", "LHI", "IBH", "RTHH", "WH", "MH" };
+        for (const char* h : H) { if (t == h) return true; }
+        return false;
+    }
+    if (endsWith(t, "LO") || endsWith(t, "VAL")) return true;
+    if (t.size() == 2 && t[0] == 'S' && t[1] >= '1' && t[1] <= '9') return true;
+    static const char* L[] = { "PDL", "ONL", "PWL", "PFL", "PHRL", "CWL", "PML", "ALO", "LLO", "IBL", "RTHL", "WL", "ML" };
+    for (const char* l : L) { if (t == l) return true; }
+    return false;
+}
+inline bool tokIs(const std::string& name, bool high) {   // any of its merged names ("PFH/PDH/R1")
     size_t a = 0;
-    for (;;) { const size_t b = name.find('/', a); const std::string t = upper(name.substr(a, b == std::string::npos ? std::string::npos : b - a));
-        if (!endsWith(t, "POC")) {
-            if (high && (endsWith(t, "HI") || endsWith(t, "VAH") || endsWith(t, "R1") || (t.size() >= 2 && t.back() == 'H'))) return true;
-            if (!high && (endsWith(t, "LO") || endsWith(t, "VAL") || endsWith(t, "S1") || (t.size() >= 2 && t.back() == 'L'))) return true; }
+    for (;;) {
+        const size_t b = name.find('/', a);
+        if (tokHL(name.substr(a, b == std::string::npos ? std::string::npos : b - a), high)) return true;
         if (b == std::string::npos) return false;
-        a = b + 1; }
+        a = b + 1;
+    }
+}
+inline std::string joinAnd(const std::vector<std::string>& p0) {
+    std::vector<std::string> p; for (const std::string& s : p0) { if (!s.empty()) p.push_back(s); }
+    std::string o; for (size_t i = 0; i < p.size(); ++i) o += (i == 0 ? "" : i + 1 == p.size() ? " and " : ", ") + p[i];
+    return o;
 }
 
-inline std::vector<Zone> zones(const In& in) {
-    std::vector<Item> it;
-    for (const pfb::Level& l : in.lv) if (std::isfinite(l.px) && !l.name.empty()) { Item x; x.src = 'K'; x.name = l.name; x.px = l.px; it.push_back(x); }
-    for (const pfb::Opt& o : in.op) if (std::isfinite(o.px) && !o.role.empty()) { Item x; x.src = 'O'; x.name = o.role + (o.state.empty() || o.state == "-" ? std::string() : " " + o.state); x.px = o.px; it.push_back(x); }
-    for (const pfb::Liq& q : in.lq) { if (!std::isfinite(q.lo) || !std::isfinite(q.hi)) continue;
-        Item x; x.src = 'L'; x.pulled = q.state == "pulled"; char rb[24]; std::snprintf(rb, sizeof rb, "%.1fx", q.ratio);
-        x.name = std::string(q.side == 'A' ? "offers " : "bids ") + rb + (q.state.empty() ? std::string() : " " + q.state); x.px = (q.lo + q.hi) / 2; it.push_back(x); }
-    std::stable_sort(it.begin(), it.end(), [](const Item& a, const Item& b) { return a.px < b.px; });
-    std::vector<Zone> Z; const double gap = in.box > 0 ? 2 * in.box : 0;
-    for (const Item& x : it) {
-        if (!Z.empty() && x.px - Z.back().hi <= gap + 1e-12) { Z.back().hi = x.px; Z.back().it.push_back(x); }
-        else { Zone z; z.lo = z.hi = x.px; z.it.push_back(x); Z.push_back(z); }
+// ---- what sits at a price range ---------------------------------------------------------------------------------------------------
+struct At { const pfb::Opt* opt = nullptr; std::vector<std::string> lvls; const pfb::Liq* liq = nullptr; };
+inline At at(const In& in, double lo, double hi, double pad, char wantSide /* 'A' offers / 'B' bids / 0 any */) {
+    At a; double bestO = -1, bestL = -1;
+    for (const pfb::Opt& o : in.op) { if (std::isfinite(o.px) && o.px >= lo - pad && o.px <= hi + pad && o.ratio > bestO) { bestO = o.ratio; a.opt = &o; } }
+    for (const pfb::Level& l : in.lv) {
+        if (!std::isfinite(l.px) || l.px < lo - pad || l.px > hi + pad) continue;
+        const std::string n = first(l.name);
+        if (std::find(a.lvls.begin(), a.lvls.end(), n) == a.lvls.end() && a.lvls.size() < 2) a.lvls.push_back(n);
     }
-    for (Zone& z : Z) { bool k = false, o = false, l = false;
-        for (const Item& x : z.it) { if (x.src == 'K') k = true; else if (x.src == 'O') o = true; else if (x.pulled) z.pulled = true; else l = true; }
-        z.score = (k ? 1 : 0) + (o ? 1 : 0) + (l ? 1 : 0); }
+    for (const pfb::Liq& q : in.lq) {
+        if (!std::isfinite(q.lo) || !std::isfinite(q.hi) || q.hi < lo - pad || q.lo > hi + pad || (wantSide && q.side != wantSide)) continue;
+        if (q.ratio > bestL) { bestL = q.ratio; a.liq = &q; }
+    }
+    return a;
+}
+inline bool optCounts(const pfb::Opt* o) { return o && (o->state == "Build" || o->state == "Hold" || o->state == "-" || o->state.empty()); }
+inline std::string optTxt(const pfb::Opt* o, int d) {
+    if (!o) return std::string();
+    std::string ks = fmtP(o->px, d > 2 ? 2 : d);
+    if (ks.find('.') != std::string::npos) { while (ks.back() == '0') ks.pop_back(); if (ks.back() == '.') ks.pop_back(); }
+    const std::string w = o->state == "Build" ? " building" : o->state == "Hold" ? " holding" : o->state == "Quiet" ? " quiet" : "";
+    return "options " + ks + w + (o->cp.empty() ? std::string() : " (" + o->cp + ")");
+}
+inline std::string liqWord(const std::string& st) {
+    return st == "pulled" ? "were pulled" : st == "filled" ? "filled" : st == "refilled" ? "refilling" : st == "new" ? "new" : "resting";
+}
+inline std::string liqTxt(const pfb::Liq* q) { return q ? std::string(q->side == 'A' ? "offers " : "bids ") + fmtX(q->ratio) + " " + liqWord(q->state) : std::string(); }
+inline bool liqCounts(const pfb::Liq* q) { return q && q->state != "pulled"; }
+
+// ---- level zones (key levels + options strikes + level liquidity, within 2 boxes, at most 4 boxes wide) ----------------------------
+struct Zone { double lo = 0, hi = 0; int score = 0; bool pulled = false, big = false; std::string name; };
+inline std::vector<Zone> zones(const In& in) {
+    struct It { double px; char src; std::string name; bool pulled; double ratio; };
+    std::vector<It> it;
+    for (const pfb::Level& l : in.lv) { if (std::isfinite(l.px) && !l.name.empty()) it.push_back({ l.px, 'K', first(l.name), false, 0.0 }); }
+    for (const pfb::Opt& o : in.op) { if (std::isfinite(o.px) && optCounts(&o)) it.push_back({ o.px, 'O', o.role == "S" ? std::string("options") : o.role, false, o.ratio }); }
+    for (const pfb::Liq& q : in.lq) {
+        if (!std::isfinite(q.lo) || !std::isfinite(q.hi)) continue;
+        it.push_back({ (q.lo + q.hi) / 2, 'L', q.level.empty() ? std::string(q.side == 'A' ? "offers" : "bids") : first(q.level), q.state == "pulled", q.ratio });
+    }
+    std::stable_sort(it.begin(), it.end(), [](const It& a, const It& b) { return a.px < b.px; });
+    std::vector<Zone> Z; std::vector<std::vector<It> > M; const double gap = 2 * in.box, cap = 4 * in.box;
+    for (const It& x : it) {
+        if (!Z.empty() && x.px - Z.back().hi <= gap + 1e-12 && x.px - Z.back().lo <= cap + 1e-12) { Z.back().hi = x.px; M.back().push_back(x); }
+        else { Zone z; z.lo = z.hi = x.px; Z.push_back(z); M.push_back(std::vector<It>(1, x)); }
+    }
+    for (size_t i = 0; i < Z.size(); ++i) {
+        bool k = false, o = false, l = false; Zone& z = Z[i];
+        for (const It& x : M[i]) {
+            if (x.src == 'K') { k = true; if (z.name.find(x.name) == std::string::npos && std::count(z.name.begin(), z.name.end(), '/') < 1) z.name += (z.name.empty() ? "" : "/") + x.name; }
+            else if (x.src == 'O') o = true;
+            else if (x.pulled) z.pulled = true;
+            else { l = true; if (x.ratio >= 2.0) z.big = true; }
+        }
+        if (z.name.empty()) z.name = M[i].front().name;
+        z.score = (k ? 1 : 0) + (o ? 1 : 0) + (l ? 1 : 0);
+    }
     return Z;
 }
+inline bool meaningful(const Zone& z) { return z.score >= 2 || z.big || z.pulled; }
 
-
+// ---- the read ----------------------------------------------------------------------------------------------------------------------
 inline Out build(const In& in) {
     Out R;
-    if (!std::isfinite(in.px) || !(in.tick > 0)) { R.why = "no price / tick"; return R; }
-    R.zones = zones(in);
-    if (R.zones.empty()) { R.why = "no levels yet (Limit Profile / key-level files)"; return R; }
-    const int d = decimals(in.tick); const double px = in.px;
-    std::vector<const Zone*> up, dn;
-    for (const Zone& z : R.zones) { if (z.lo > px) up.push_back(&z); else if (z.hi < px) dn.push_back(&z); }
-    std::reverse(dn.begin(), dn.end());   // nearest first
-    auto rng = [&](const Zone& z) { return z.hi - z.lo < in.box * 0.6 ? fmtP(z.lo, d) : fmtP(z.lo, d) + "-" + fmtP(z.hi, d); };
-    auto nm = [&](const Zone& z) { for (const Item& x : z.it) if (x.src == 'K') return first(x.name); return z.it.front().name; };
-    auto at = [&](const Zone& z) { return rng(z) + " " + nm(z); };
-    // in words: key levels by name, "options OPoc building", "big bids 2.4x", "big offers 2.1x pulled"
-    auto human = [](const Item& x) -> std::string {
-        if (x.src == 'K') return first(x.name);
-        if (x.src == 'O') { const size_t sp = x.name.find(' '); std::string r = x.name.substr(0, sp), st = sp == std::string::npos ? std::string() : upper(x.name.substr(sp + 1));
-            const char* w = st == "BUILD" ? " building" : st == "HOLD" ? " holding" : st == "CUT" ? " cut" : st == "ADD" ? " adding" : "";
-            return "options " + r + w; }
-        std::string n = x.name; const size_t sp = n.find(' '); return "big " + n.substr(0, sp) + n.substr(sp); };
-    auto names = [&](const Zone& z) { std::string s; const char order[3] = { 'K', 'O', 'L' };   // key levels first, then options, then orders
-        for (int k = 0; k < 3; ++k) { int c = 0; for (const Item& x : z.it) if (x.src == order[k] && c < (k == 0 ? 2 : 1)) { ++c; s += (s.empty() ? "" : ", ") + human(x); } }
-        return s; };
-    auto why = [&](const Zone& z) -> std::string {
-        if (z.score >= 3) return "strong: 3 agree";
-        if (z.score == 2) return "good: 2 agree";
-        return z.pulled ? "weak: orders pulled" : "weak: 1 source"; };
-    auto best = [](const std::vector<const Zone*>& v) { const Zone* b = nullptr;
-        for (size_t i = 0; i < v.size() && i < 3; ++i) { if (!b || v[i]->score > b->score) b = v[i]; }
-        return b; };
-    const Zone* res = best(up); const Zone* sup = best(dn);
-    // 1 direction: where price heads now, then
-    { Line L; L.kind = K_DIR;
-        if (in.dir != 0) { const std::vector<const Zone*>& t = in.dir > 0 ? up : dn; L.col = in.dir > 0 ? GREEN : RED;
-            L.text = in.dir > 0 ? "Buyers in control (Rly). " : "Sellers in control (Cob). ";
-            if (t.empty()) L.text += "No level ahead";
-            else { L.text += "Next " + at(*t[0]) + (t[0]->pulled ? " - likely breaks?" : " - likely stalls?");
-                if (t.size() > 1) L.text += " Then " + at(*t[1]); } }
-        else { L.col = WHITE; L.text = "No clear direction.";
-            if (!up.empty()) L.text += " Above " + at(*up[0]) + ".";
-            if (!dn.empty()) L.text += " Below " + at(*dn[0]) + "."; }
-        R.lines.push_back(L); }
-    if (res) { Line L; L.kind = K_RES; L.col = RED; L.text = "Ceiling " + rng(*res) + ": " + names(*res) + " (" + why(*res) + ")"; R.lines.push_back(L); }
-    if (sup) { Line L; L.kind = K_SUP; L.col = GREEN; L.text = "Floor " + rng(*sup) + ": " + names(*sup) + " (" + why(*sup) + ")"; R.lines.push_back(L); }
-    // entry / stop / targets: with the wave, from the strongest zone behind price
-    if (in.dir != 0 && res && sup && in.box > 0) {
-        const bool lng = in.dir > 0; const std::vector<const Zone*>& t = lng ? up : dn;
-        const double e = lng ? sup->hi : res->lo, s = lng ? sup->lo - 2 * in.box : res->hi + 2 * in.box;
-        if (!t.empty() && std::fabs(e - s) > 1e-12) {
-            const double t1 = lng ? t[0]->lo : t[0]->hi; const double r = std::fabs(t1 - e) / std::fabs(e - s);
-            Line L; L.kind = K_ENT; L.col = lng ? GREEN : RED; char rb[24]; std::snprintf(rb, sizeof rb, "%.1fR", r);
-            L.text = std::string(lng ? "Plan: buy a pullback to " : "Plan: sell a bounce to ") + fmtP(e, d) + ", stop " + fmtP(s, d) + ", take profit " + fmtP(t1, d);
-            if (t.size() > 1) L.text += " then " + fmtP(lng ? t[1]->lo : t[1]->hi, d);
-            L.text += " (" + std::string(rb) + ")?"; R.lines.push_back(L); } }
-    // HOD / LOD liquidity: the nearest key high above the session high / key low under the session low (where the stops sit); opR / opS if none
-    { const double sh = std::isfinite(in.shi) ? in.shi : px, sl = std::isfinite(in.slo) ? in.slo : px;
+    if (!std::isfinite(in.px) || !(in.tick > 0) || !(in.box > 0)) { R.why = "waiting for price"; return R; }
+    const int d = decimals(in.tick); const double px = in.px, pad = in.box;
+    auto rng = [&](double lo, double hi) { return hi - lo < in.box * 0.6 ? fmtP(lo, d) : fmtP(lo, d) + "-" + fmtP(hi, d); };
+    auto lvlTxt = [](const At& a) { std::string lv; for (const std::string& s : a.lvls) lv += (lv.empty() ? "" : "/") + s; return lv; };
+    auto describe = [&](const At& a) { std::vector<std::string> p; p.push_back(liqTxt(a.liq)); p.push_back(optTxt(a.opt, d)); return joinAnd(p); };   // the levels are in the zone's name
+    const pfb::Wave& W = in.wave;
+    if (in.waveOn && (W.dir == 1 || W.dir == -1) && !W.frozen && std::isfinite(W.org) && std::isfinite(W.ext)) {
+        R.mode = 1; const bool up = W.dir > 0;
+        const int pbCol = up ? GREEN : RED, tgCol = up ? RED : GREEN;   // Rly: the pullback bids are support, the target offers resistance
+        // 1 the pullback liquidity
+        const pfb::Box* pb = nullptr;
+        for (const pfb::Box& b : W.pb) { if (b.gold) pb = &b; }
+        if (!pb) for (const pfb::Box& b : W.pb) { if (!pb || b.ratio > pb->ratio) pb = &b; }
+        int pbN = 0; double entry = NAN;
+        if (pb) {
+            const At a = at(in, pb->lo, pb->hi, pad, up ? 'B' : 'A');
+            std::vector<std::string> p; p.push_back(std::string(up ? "bids " : "offers ") + fmtX(pb->ratio) + (pb->filled > 0 ? " filling" : " holding"));
+            p.push_back(optTxt(a.opt, d)); p.push_back(lvlTxt(a));
+            pbN = 1 + (optCounts(a.opt) ? 1 : 0) + (a.lvls.empty() ? 0 : 1);
+            const std::string str = pbN >= 3 ? "strong" : pbN == 2 ? "good" : "weak";
+            const bool inside = px >= pb->lo && px <= pb->hi, beyond = up ? px < pb->lo : px > pb->hi;
+            Line L; L.col = pbCol;
+            if (inside) L.text = "Price is testing " + rng(pb->lo, pb->hi) + ": " + joinAnd(p) + " - " + str + (up ? " buy zone?" : " sell zone?");
+            else if (beyond) L.text = "Price went through " + rng(pb->lo, pb->hi) + " (" + joinAnd(p) + ") - the pullback is getting deep?";
+            else L.text = std::string("Price is ") + (up ? "pulling back" : "bouncing") + " toward " + rng(pb->lo, pb->hi) + ": " + joinAnd(p) + " - " + str + (up ? " buy zone?" : " sell zone?");
+            R.lines.push_back(L);
+            if (!beyond) entry = up ? pb->hi : pb->lo;
+        }
+        // 2 the target liquidity
+        const pfb::Box* tg = nullptr;
+        for (const pfb::Box& b : W.tg) { if (b.gold) tg = &b; }
+        if (!tg) for (const pfb::Box& b : W.tg) { if (!tg || b.ratio > tg->ratio) tg = &b; }
+        double tNear = NAN;
+        if (tg) {
+            const At a = at(in, tg->lo, tg->hi, pad, up ? 'A' : 'B');
+            std::vector<std::string> p; p.push_back(std::string(up ? "offers " : "bids ") + fmtX(tg->ratio) + (tg->filled > 0 ? " filling" : ""));
+            p.push_back(optTxt(a.opt, d)); p.push_back(lvlTxt(a));
+            Line L; L.col = tgCol; L.text = std::string(pb ? "Then price" : "Price") + " targets " + rng(tg->lo, tg->hi) + ": " + joinAnd(p) + " - likely to stall there?";
+            R.lines.push_back(L); tNear = up ? tg->lo : tg->hi;
+        }
+        // 3 the level liquidity on the way (between price and the target)
+        const double far = std::isfinite(tNear) ? tNear : (up ? 1e300 : -1e300);
+        const std::vector<Zone> Z = zones(in); std::vector<const Zone*> way;
+        for (const Zone& z : Z) { const bool between = up ? (z.lo > px && z.hi < far) : (z.hi < px && z.lo > far); if (between && meaningful(z)) way.push_back(&z); }
+        if (!up) std::reverse(way.begin(), way.end());
+        std::string t; double t1 = NAN;
+        for (size_t i = 0; i < way.size() && i < 2; ++i) {
+            const Zone& z = *way[i]; const At a = at(in, z.lo, z.hi, pad, up ? 'A' : 'B');
+            const bool weak = a.liq ? a.liq->state == "pulled" : (a.opt && a.opt->state == "Quiet");   // big orders decide first, options when there are none
+            const bool firm = a.liq ? a.liq->state != "pulled" : (a.opt && a.opt->state == "Build");
+            std::vector<std::string> p; p.push_back(liqTxt(a.liq)); p.push_back(optTxt(a.opt, d));
+            const std::string what = joinAnd(p);
+            t += (t.empty() ? std::string("On the way: ") : std::string("; ")) + rng(z.lo, z.hi) + " " + z.name + (what.empty() ? std::string() : ", " + what)
+                 + (weak ? " - likely to give way" : firm ? (up ? " - may slow it" : " - may slow the drop") : "");
+            if (i == 0) t1 = up ? z.lo : z.hi;
+        }
+        if (!t.empty()) { Line L; L.col = tgCol; L.text = t + "."; R.lines.push_back(L); }
+        // 4 the plan: only from a good+ pullback zone and a reward of 1R or more
+        if (pb && pbN >= 2 && std::isfinite(entry)) {
+            const double stop = up ? W.org - in.box : W.org + in.box; const double T1 = std::isfinite(t1) ? t1 : tNear;
+            if (std::isfinite(T1) && (up ? (T1 > entry && entry > stop) : (T1 < entry && entry < stop))) {
+                const double r = std::fabs(T1 - entry) / std::fabs(entry - stop);
+                if (r >= 1.0) {
+                    char rb[24]; std::snprintf(rb, sizeof rb, "%.1fR", r);
+                    Line L; L.col = up ? GREEN : RED;
+                    L.text = std::string("Plan: ") + (up ? "buy " : "sell ") + fmtP(entry, d) + ", stop " + fmtP(stop, d) + ", take profit " + fmtP(T1, d)
+                             + (std::isfinite(tNear) && std::fabs(tNear - T1) > in.box ? " then " + fmtP(tNear, d) : std::string()) + " (" + rb + ")?";
+                    R.lines.push_back(L);
+                }
+            }
+        }
+    } else {
+        // no live Rly / Cob: the nearest meaningful level liquidity in the way price is moving, then what comes next
+        R.mode = 2;
+        const std::vector<Zone> Z = zones(in); std::vector<const Zone*> upz, dnz; const Zone* in0 = nullptr;
+        for (const Zone& z : Z) {
+            if (!meaningful(z)) continue;
+            if (px >= z.lo - in.box * 0.25 && px <= z.hi + in.box * 0.25) { if (!in0) in0 = &z; continue; }
+            (z.lo > px ? upz : dnz).push_back(&z);
+        }
+        std::reverse(dnz.begin(), dnz.end());
+        int mv = 0;
+        if (in.closes.size() >= 2) { const double a = in.closes.front(), b = in.closes.back(); if (b - a > in.box * 0.5) mv = 1; else if (a - b > in.box * 0.5) mv = -1; }
+        const Zone* f = in0; int fside = 0;   // +1 the focus is resistance (price under it / moving up into it), -1 support
+        if (!f) {
+            if (mv > 0 && !upz.empty()) { f = upz[0]; fside = 1; }
+            else if (mv < 0 && !dnz.empty()) { f = dnz[0]; fside = -1; }
+            else if (!upz.empty() && (dnz.empty() || upz[0]->lo - px <= px - dnz[0]->hi)) { f = upz[0]; fside = 1; }
+            else if (!dnz.empty()) { f = dnz[0]; fside = -1; }
+        } else fside = mv >= 0 ? 1 : -1;
+        if (f) {
+            const At a = at(in, f->lo, f->hi, pad, 0);
+            const bool weak = a.liq ? a.liq->state == "pulled" : (a.opt && a.opt->state == "Quiet");   // big orders decide first, options when there are none
+            const bool firm = a.liq ? a.liq->state != "pulled" : (a.opt && a.opt->state == "Build");
+            const std::string what = describe(a);
+            const std::string verdict = weak ? "likely to break?" : firm ? (fside > 0 ? "likely to stall there?" : "likely to hold?") : "watch the reaction";
+            const std::string where = rng(f->lo, f->hi) + " " + f->name;
+            Line L; L.col = fside > 0 ? RED : GREEN;
+            L.text = std::string(f == in0 ? "Price is testing " : mv > 0 ? "Price is moving up toward " : mv < 0 ? "Price is moving down toward " : "Price is near ") + where
+                     + (what.empty() ? std::string() : ", where " + what) + " - " + verdict;
+            R.lines.push_back(L);
+            const std::vector<const Zone*>& beyond = fside > 0 ? upz : dnz; const std::vector<const Zone*>& back = fside > 0 ? dnz : upz;
+            const Zone* nb = nullptr;
+            for (const Zone* z : beyond) { if (z != f && (fside > 0 ? z->lo > f->hi : z->hi < f->lo)) { nb = z; break; } }
+            if (!nb) { for (const Zone& z : Z) { if (fside > 0 ? z.lo > f->hi : z.hi < f->lo) { if (!nb || (fside > 0 ? z.lo < nb->lo : z.hi > nb->hi)) nb = &z; } } }   // no meaningful one: the next key level
+            if (nb) { const std::string w = describe(at(in, nb->lo, nb->hi, pad, 0)); Line M; M.col = fside > 0 ? RED : GREEN;
+                M.text = "If it breaks, price targets " + rng(nb->lo, nb->hi) + " " + nb->name + (w.empty() ? std::string() : ": " + w) + "."; R.lines.push_back(M); }
+            const Zone* hb = nullptr;
+            for (const Zone* z : back) { if (z != f) { hb = z; break; } }
+            if (hb) { const std::string w = describe(at(in, hb->lo, hb->hi, pad, 0)); Line M; M.col = fside > 0 ? GREEN : RED;
+                M.text = std::string("If it holds, price likely ") + (fside > 0 ? "falls back to " : "bounces to ") + rng(hb->lo, hb->hi) + " " + hb->name + (w.empty() ? std::string() : ": " + w) + "."; R.lines.push_back(M); }
+        }
+    }
+    // the stops: the nearest key high above the session high / key low under the session low; opR / opS when there is none
+    {
+        const double sh = std::isfinite(in.shi) ? std::max(in.shi, px) : px, sl = std::isfinite(in.slo) ? std::min(in.slo, px) : px;
         const pfb::Level* h = nullptr; const pfb::Level* l = nullptr;
-        for (const pfb::Level& x : in.lv) { if (!std::isfinite(x.px)) continue;
+        for (const pfb::Level& x : in.lv) {
+            if (!std::isfinite(x.px)) continue;
             if (x.px > sh && tokIs(x.name, true) && (!h || x.px < h->px)) h = &x;
-            if (x.px < sl && tokIs(x.name, false) && (!l || x.px > l->px)) l = &x; }
+            if (x.px < sl && tokIs(x.name, false) && (!l || x.px > l->px)) l = &x;
+        }
         std::string hs = h ? fmtP(h->px, d) + " " + first(h->name) : std::string(), ls = l ? fmtP(l->px, d) + " " + first(l->name) : std::string();
-        if (hs.empty()) for (const pfb::Opt& o : in.op) if (o.role == "opR" && o.px > sh) hs = fmtP(o.px, d) + " opR";
-        if (ls.empty()) for (const pfb::Opt& o : in.op) if (o.role == "opS" && o.px < sl) ls = fmtP(o.px, d) + " opS";
-        Line L; L.kind = K_HL; L.col = WHITE;
-        L.text = "Stops to run: " + (hs.empty() ? std::string("none above the high") : "above " + hs + " (new high)") + ", " + (ls.empty() ? std::string("none under the low") : "under " + ls + " (new low)");
-        R.lines.push_back(L); }
+        if (hs.empty()) for (const pfb::Opt& o : in.op) { if (o.role == "opR" && o.px > sh) hs = fmtP(o.px, d) + " opR"; }
+        if (ls.empty()) for (const pfb::Opt& o : in.op) { if (o.role == "opS" && o.px < sl) ls = fmtP(o.px, d) + " opS"; }
+        if (!hs.empty() || !ls.empty()) {
+            Line L; L.col = WHITE;
+            L.text = "Stops sit " + (hs.empty() ? std::string() : "above " + hs + " (new high)") + (!hs.empty() && !ls.empty() ? " and " : "") + (ls.empty() ? std::string() : "under " + ls + " (new low)") + ".";
+            R.lines.push_back(L);
+        }
+    }
+    if (R.lines.empty()) { R.why = "no meaningful liquidity near price yet"; return R; }
     R.ok = true; return R;
+}
+
+// word-wrap a line to a width (measure = the host's text width); at most maxRows rows, the last one cut with ".."
+template <class W> inline std::vector<std::string> wrap(const std::string& s, int width, int maxRows, W measure) {
+    std::vector<std::string> rows; std::string cur; size_t i = 0;
+    while (i < s.size()) {
+        size_t j = s.find(' ', i); if (j == std::string::npos) j = s.size();
+        const std::string word = s.substr(i, j - i); const std::string tryS = cur.empty() ? word : cur + " " + word;
+        if (cur.empty() || measure(tryS) <= width) cur = tryS; else { rows.push_back(cur); cur = word; }
+        i = j + 1;
+    }
+    if (!cur.empty()) rows.push_back(cur);
+    if (maxRows > 0 && (int)rows.size() > maxRows) {
+        rows.resize((size_t)maxRows); std::string& l = rows.back();
+        while (!l.empty() && measure(l + "..") > width) l.pop_back();
+        l += "..";
+    }
+    return rows;
 }
 
 }  // namespace lvr

@@ -3,37 +3,62 @@
 static int n = 0, fails = 0;
 #define CHECK(c) do { ++n; if (!(c)) { ++fails; std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 static pfb::Level L(const char* nm, double p) { pfb::Level x; x.name = nm; x.px = p; return x; }
-static pfb::Opt O(const char* r, double p, const char* st) { pfb::Opt x; x.role = r; x.px = p; x.ratio = 2; x.state = st; return x; }
-static pfb::Liq Q(char s, double lo, double hi, double r, const char* st) { pfb::Liq x; x.side = s; x.lo = lo; x.hi = hi; x.ratio = r; x.state = st; return x; }
-static std::string txt(const lvr::Out& R, int k) { for (const auto& l : R.lines) if (l.kind == k) return l.text; return ""; }
+static pfb::Opt O(const char* r, double p, double ratio, const char* st, const char* cp) { pfb::Opt x; x.role = r; x.px = p; x.ratio = ratio; x.state = st; x.cp = cp; return x; }
+static pfb::Liq Q(char s, double lo, double hi, double r, const char* st, const char* lv = "") { pfb::Liq x; x.side = s; x.lo = lo; x.hi = hi; x.ratio = r; x.state = st; x.level = lv; return x; }
+static pfb::Box B(double lo, double hi, double r, bool gold, long long fl = 0) { pfb::Box b; b.lo = lo; b.hi = hi; b.ratio = r; b.gold = gold; b.filled = fl; return b; }
+static void show(const lvr::Out& R) { for (const auto& l : R.lines) std::printf("  [%d] %s\n", l.col, l.text.c_str()); }
+static lvr::In gold() { lvr::In in; in.px = 3808.8; in.tick = (double)0.1f; in.box = 2.0; in.shi = 3826; in.slo = 3789.2;
+    in.lv = { L("ONH", 3867.1), L("AsiaHI", 3854.8), L("PDH", 3841.7), L("LonHI", 3824.1), L("DPoc", 3805.0), L("PDL/PhrL", 3797.7), L("LonLO/S1", 3778.1), L("HVL", 3760) };
+    in.op = { O("opR", 3850, 4.0, "Build", "C93%"), O("OPoc", 3800, 3.0, "Build", "P64%"), O("S", 3825, 1.6, "Quiet", "C55%") };
+    return in; }
 int main() {
-    // crude 8:14 AM (his screenshot)
-    { lvr::In in; in.px = 82.74; in.tick = 0.01; in.box = 0.05; in.dir = 1; in.shi = 83.02; in.slo = 82.20;
-      in.lv = { L("PFH/PDH/R1", 83.34), L("ONH/PhrH/LonHI", 83.11), L("Open/VAH", 82.56), L("HVL", 82.50), L("PhrL", 82.42), L("AsiaHI", 82.31), L("DPoc", 82.15), L("CWH", 84.86) };
-      in.op = { O("opR", 84, "Hold"), O("OPoc", 82.5, "Build"), O("opS", 82, "Build") };
-      in.lq = { Q('A', 83.10, 83.15, 2.1, "pulled"), Q('B', 82.40, 82.45, 2.4, ""), Q('B', 82.30, 82.35, 2.0, "") };
-      const lvr::Out R = lvr::build(in);
-      for (const auto& l : R.lines) std::printf("  %s\n", l.text.c_str());
-      CHECK(R.ok && txt(R, lvr::K_DIR) == "Buyers in control (Rly). Next 83.11 ONH - likely breaks? Then 83.34 PFH");
-      CHECK(txt(R, lvr::K_SUP) == "Floor 82.31-82.56: AsiaHI, PhrL, options OPoc building, big bids 2.0x (strong: 3 agree)");
-      CHECK(txt(R, lvr::K_ENT) == "Plan: buy a pullback to 82.56, stop 82.21, take profit 83.11 then 83.34 (1.6R)?");
-      CHECK(txt(R, lvr::K_HL) == "Stops to run: above 83.11 ONH (new high), under 82.00 opS (new low)"); }
-    // gold 8:03, Cob
-    { lvr::In in; in.px = 3808.8; in.tick = 0.1; in.box = 2.0; in.dir = -1; in.shi = 3826; in.slo = 3789.2;
-      in.lv = { L("ONH", 3867.1), L("AsiaHI", 3854.8), L("PDH", 3841.7), L("LonHI", 3824.1), L("DPoc", 3805.0), L("PDL/PhrL", 3797.7), L("LonLO/S1", 3778.1), L("VAL", 3768.2) };
-      in.op = { O("opR", 3850, "Build"), O("OPoc", 3800, "Build") };
-      in.lq = { Q('B', 3799, 3801, 2.2, "pulled"), Q('A', 3824, 3826, 2.6, "refilled") };
-      const lvr::Out R = lvr::build(in);
-      for (const auto& l : R.lines) std::printf("  %s\n", l.text.c_str());
-      CHECK(txt(R, lvr::K_DIR) == "Sellers in control (Cob). Next 3805.0 DPoc - likely stalls? Then 3797.7-3800.0 PDL");
-      CHECK(txt(R, lvr::K_ENT) == "Plan: sell a bounce to 3824.1, stop 3829.0, take profit 3805.0 then 3800.0 (3.9R)?");
-      CHECK(txt(R, lvr::K_HL) == "Stops to run: above 3841.7 PDH (new high), under 3778.1 LonLO (new low)"); }
-    // edge: nothing, no wave, NaN
-    { lvr::In in; in.px = 100; in.tick = 0.25; in.box = 1; CHECK(!lvr::build(in).ok);
-      in.lv = { L("PDH", 110), L("PDL", 90) }; const lvr::Out R = lvr::build(in);
-      CHECK(R.ok && txt(R, lvr::K_DIR) == "No clear direction. Above 110.00 PDH. Below 90.00 PDL." && txt(R, lvr::K_ENT).empty());
-      in.px = NAN; CHECK(!lvr::build(in).ok);
-      in.px = 100; in.lv.push_back(L("X", NAN)); in.lq = { Q('A', NAN, 1, 2, "") }; CHECK(lvr::build(in).ok); }
-    CHECK(lvr::tokIs("PFH/PDH/R1", true) && !lvr::tokIs("DPoc", true) && !lvr::tokIs("DPoc", false) && lvr::tokIs("LonLO/S1", false) && lvr::decimals(0.00005) == 5 && lvr::decimals(0.25) == 2);
+    // gold, Rly in its pullback: pullback -> target -> on the way -> plan -> stops (mockup v0.4)
+    { lvr::In in = gold(); in.waveOn = true; in.wave.dir = 1; in.wave.org = 3789.2; in.wave.ext = 3826.0;
+      in.wave.pb = { B(3797.6, 3801.6, 2.2, true), B(3793.0, 3795.0, 1.6, false) }; in.wave.tg = { B(3846.0, 3850.0, 2.4, true) };
+      in.lq = { Q('A', 3824, 3826, 1.6, "pulled", "LonHI") };
+      const lvr::Out R = lvr::build(in); show(R);
+      CHECK(R.ok && R.mode == 1 && R.lines.size() == 5);
+      CHECK(R.lines[0].col == lvr::GREEN && R.lines[0].text == "Price is pulling back toward 3797.6-3801.6: bids 2.2x holding, options 3800 building (P64%) and PDL - strong buy zone?");
+      CHECK(R.lines[1].col == lvr::RED && R.lines[1].text == "Then price targets 3846.0-3850.0: offers 2.4x and options 3850 building (C93%) - likely to stall there?");
+      CHECK(R.lines[2].col == lvr::RED && R.lines[2].text.find("3824.1 LonHI, offers 1.6x were pulled") != std::string::npos && R.lines[2].text.find("likely to give way") != std::string::npos);
+      CHECK(R.lines[3].text == "Plan: buy 3801.6, stop 3787.2, take profit 3824.1 then 3846.0 (1.6R)?");
+      CHECK(R.lines[4].col == lvr::WHITE && R.lines[4].text == "Stops sit above 3841.7 PDH (new high) and under 3778.1 LonLO (new low)."); }
+    // a weak (1-source) pullback zone: no plan; price inside it: "testing"
+    { lvr::In in = gold(); in.op.clear(); in.waveOn = true; in.wave.dir = 1; in.wave.org = 3789.2; in.wave.ext = 3826.0; in.px = 3812.0;
+      in.wave.pb = { B(3811.0, 3813.0, 2.0, true) }; in.wave.tg = { B(3846.0, 3850.0, 2.4, true) };
+      const lvr::Out R = lvr::build(in); show(R);
+      CHECK(R.lines[0].text.rfind("Price is testing 3811.0-3813.0: bids 2.0x holding - weak buy zone?", 0) == 0);
+      bool plan = false; for (const auto& l : R.lines) if (l.text.rfind("Plan", 0) == 0) plan = true; CHECK(!plan); }
+    // the wave failed (Price Wave gone / price through the origin): the levels mode, no Rly words
+    { lvr::In in = gold(); in.waveOn = false; in.wave.dir = 1; in.wave.pb = { B(3797.6, 3801.6, 2.2, true) };
+      in.closes = { 3800, 3802, 3804, 3806, 3808.8 }; in.lq = { Q('A', 3824, 3826, 2.6, "refilled", "LonHI") };
+      const lvr::Out R = lvr::build(in); show(R);
+      CHECK(R.mode == 2 && R.lines[0].col == lvr::RED && R.lines[0].text.rfind("Price is moving up toward 3824.1 LonHI, where offers 2.6x refilling", 0) == 0 && R.lines[0].text.find("likely to stall there?") != std::string::npos);
+      for (const auto& l : R.lines) CHECK(l.text.find("Rly") == std::string::npos && l.text.find("no ") == std::string::npos); }
+    // crude, no wave: moving up into ONH whose offers were pulled; breaks -> PFH; holds -> back to the floor (mockup v0.4)
+    { lvr::In in; in.px = 82.74; in.tick = (double)0.01f; in.box = 0.05; in.shi = 83.02; in.slo = 82.20; in.closes = { 82.55, 82.6, 82.66, 82.7, 82.74 };
+      in.lv = { L("PFH/PDH/R1", 83.34), L("ONH/PhrH/LonHI", 83.11), L("Open/VAH", 82.56), L("HVL", 82.50), L("PhrL", 82.42) };
+      in.op = { O("opR", 84, 3.6, "Hold", "C87%"), O("OPoc", 82.5, 3.0, "Build", "C60%"), O("opS", 82, 4.3, "Build", "P51%") };
+      in.lq = { Q('A', 83.10, 83.15, 2.1, "pulled", "ONH"), Q('B', 82.40, 82.45, 2.4, "", "PhrL") };
+      const lvr::Out R = lvr::build(in); show(R);
+      CHECK(R.mode == 2 && R.lines[0].col == lvr::RED && R.lines[0].text == "Price is moving up toward 83.11 ONH, where offers 2.1x were pulled - likely to break?");
+      CHECK(R.lines[1].col == lvr::RED && R.lines[1].text.rfind("If it breaks, price targets 83.34 PFH", 0) == 0);
+      CHECK(R.lines[2].col == lvr::GREEN && R.lines[2].text.rfind("If it holds, price likely falls back to 82.42-82.56 PhrL/HVL", 0) == 0 && R.lines[2].text.find("bids 2.4x resting") != std::string::npos);
+      CHECK(R.lines.back().text == "Stops sit above 83.11 ONH (new high) and under 82.00 opS (new low)."); }
+    // helpers: float ticks, names, wrap, bad input
+    CHECK(lvr::decimals((double)0.1f) == 1 && lvr::decimals((double)0.01f) == 2 && lvr::decimals(0.25) == 2 && lvr::decimals((double)0.00005f) == 5 && lvr::decimals((double)0.0005f) == 4);
+    CHECK(lvr::tokIs("PFH/PDH/R1", true) && lvr::tokIs("LonLO/S1", false) && !lvr::tokIs("HVL", false) && !lvr::tokIs("DPoc", true) && lvr::tokIs("R2", true) && lvr::tokIs("ALO", false) && !lvr::tokIs("Open", true));
+    { auto m = [](const std::string& s) { return (int)s.size() * 6; };
+      const std::vector<std::string> w = lvr::wrap("one two three four five six seven", 60, 2, m);
+      CHECK(w.size() == 2 && w[0] == "one two" && w[1].size() >= 2 && w[1].substr(w[1].size() - 2) == ".."); }
+    { lvr::In in; in.px = NAN; in.tick = 0.25; in.box = 1; CHECK(!lvr::build(in).ok);
+      in.px = 100; CHECK(!lvr::build(in).ok);
+      in.lv = { L("X", NAN) }; in.lq = { Q('A', NAN, 1, 2, "") }; in.op = { O("S", NAN, 2, "Build", "") }; CHECK(!lvr::build(in).ok);
+      in.waveOn = true; in.wave.dir = 1; in.wave.org = 99; in.wave.ext = 105; CHECK(!lvr::build(in).ok); }
+    // board round trip of the wave and the options' cp field
+    { pfb::Wave w; w.dir = -1; w.org = 10; w.ext = 8; w.cover = 0.5; w.pb = { B(9.0, 9.2, 2.0, true, 5) }; w.tg = { B(7.0, 7.2, 1.7, false) };
+      pfb::Wave b; CHECK(pfb::decWave(pfb::encWave(100, w), 100, b) && b.dir == -1 && b.pb.size() == 1 && b.pb[0].gold && b.pb[0].filled == 5 && b.tg.size() == 1);
+      std::vector<pfb::Opt> v = { O("S", 3800, 2, "Build", "P64%") }; std::vector<pfb::Opt> o; CHECK(pfb::decOpts(pfb::encOpts(1, v), 1, o) && o.size() == 1 && o[0].cp == "P64%");
+      CHECK(pfb::decOpts("1|opR@84@3@Hold", 1, o) && o.size() == 1 && o[0].cp.empty()); }
     std::printf(fails ? "FAILED %d of %d\n" : "ALL PASS: %d checks\n", fails ? fails : n, n); return fails ? 1 : 0;
 }

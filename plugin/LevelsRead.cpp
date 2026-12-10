@@ -1,5 +1,5 @@
 /********************************************************************************
- *  LevelsRead.cpp  --  Investor/RT RTX extension  lsLevelsRead  "Levels Read"  1.0.0
+ *  LevelsRead.cpp  --  Investor/RT RTX extension  lsLevelsRead  "Levels Read"  1.1.0 (1.1.0 08:29-08:39: price's point of view - a live Rly / Cob reads its pullback liquidity, then its target liquidity, then the levels on the way; otherwise the nearest meaningful level liquidity in the way price moves and what comes if it breaks / holds; options volume at every box; standard font, green = liquidity at support, red = at resistance; the independent review's fixes)
  *
  *  2026-12-10 08:06 CT Rassul: "instead of having a momentum read, i want a complete levels read here looking at levels, liquidity and
  *  options data (when available) to determine liquidity targets, potential support and resistance, entry and target and hod lod liquidity
@@ -44,7 +44,7 @@
 #else
 #define LVR_SEP "/"
 #endif
-#define LVR_VERSION "1.0.0"   // = lvr::VERSION = the setVersion literal
+#define LVR_VERSION "1.1.0"   // = lvr::VERSION = the setVersion literal
 
 static long long lvrMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 static short lvrC(int v) { return (short)(v < -32000 ? -32000 : v > 32000 ? 32000 : v); }
@@ -59,7 +59,7 @@ static int lvrBoxTicks(const std::string& m) { return m == "NQ" ? 20 : m == "CL"
 
 struct LRState {
     std::string sym, chart, mkt; long spb = 0; double tick = 0;
-    long long calcMs = -100000, statusMs = -100000; long n = 0; RTDATE lastRaw = 0; double shi = NAN, slo = NAN, px = NAN;
+    long long calcMs = -100000, statusMs = -100000; long n = 0; RTDATE lastRaw = 0; int pwDir = 0; std::vector<double> closes; std::string symKey; double shi = NAN, slo = NAN, px = NAN;
     lvr::In in; lvr::Out out; std::string waveNote = "not read", levelsNote, optsNote, liqNote, lastErr; long long draws = 0, builds = 0; int drawnLines = 0;
 };
 
@@ -100,12 +100,16 @@ void LevelsRead::session(LRState& S) {
     RTARRAYI times(barDateTime); RTARRAY hi(barHigh), lo(barLow), cl(barClose);
     if ((long)times.count < n || (long)hi.count < n || (long)lo.count < n || (long)cl.count < n) return;
     const RTDATE last = (RTDATE)times[n - 1]; S.px = (double)cl[n - 1];
+    S.closes.clear(); for (long i = std::max(0L, n - 6); i < n; ++i) { const double c = cl[i]; if (std::isfinite(c)) S.closes.push_back(c); }   // the reaction (last 6 closes)
     if (n == S.n && last == S.lastRaw && std::isfinite(S.shi)) { const double h = hi[n - 1], l = lo[n - 1]; if (std::isfinite(h)) S.shi = std::max(S.shi, h); if (std::isfinite(l)) S.slo = std::min(S.slo, l); return; }
     S.n = n; S.lastRaw = last;
     auto key = [this](RTDATE d) -> long long { struct tm t; std::memset(&t, 0, sizeof t); if (!getLocaltime(d, &t)) return -1;
-        const long long days = (long long)(t.tm_year + 1900) * 372 + t.tm_mon * 31 + t.tm_mday; return t.tm_hour >= 17 ? days + 1 : days; };   // 17:00 starts the next session
+        long long y = t.tm_year + 1900; const unsigned m = (unsigned)t.tm_mon + 1, dd = (unsigned)t.tm_mday;   // days from civil (review: no month-end gaps)
+        y -= m <= 2; const long long era = (y >= 0 ? y : y - 399) / 400; const unsigned yoe = (unsigned)(y - era * 400);
+        const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + dd - 1; const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        const long long days = era * 146097 + (long long)doe; return t.tm_hour >= 17 ? days + 1 : days; };   // 17:00 starts the next session
     const long long k = key(last); double h = NAN, l = NAN;
-    for (long i = n - 1; i >= 0 && n - i <= 3000; --i) { if (key((RTDATE)times[i]) != k) break;
+    for (long i = n - 1; i >= 0 && n - i <= 20000; --i) { if (key((RTDATE)times[i]) != k) break;
         const double bh = hi[i], bl = lo[i]; if (std::isfinite(bh)) h = std::isfinite(h) ? std::max(h, bh) : bh; if (std::isfinite(bl)) l = std::isfinite(l) ? std::min(l, bl) : bl; }
     S.shi = h; S.slo = l;
 }
@@ -121,14 +125,21 @@ void LevelsRead::inputs(LRState& S) {
     if (bb::bbGet(bb::key("LRA_PFQ_", S.sym, S.spb, S.chart), v) && pfb::decLiq(v, -1, S.in.lq)) S.liqNote = std::to_string(S.in.lq.size()) + " liquidity nodes";
     else { S.in.lq.clear(); S.liqNote = "none - no lsLiqProfile 1.2+ on this chart"; }
     // Price Wave's latest Rly / Cob: "<ms>|<dir>,<origin>,<extreme>,<time>,<active>,..." - older than 10 min = no direction
-    v.clear(); S.in.dir = 0;
+    v.clear(); S.pwDir = 0;
     if (!bb::bbGet(bb::key("LRA_PBA_", S.sym, S.spb, S.chart), v) || v.empty()) S.waveNote = "no Price Wave on this chart";
     else { const size_t b = v.find('|'); long long ms = -1; char* e = nullptr;
         if (b != std::string::npos && b > 0 && b < 20) { ms = std::strtoll(v.substr(0, b).c_str(), &e, 10); if (!e || *e) ms = -1; }
         const long d = ms >= 0 ? std::strtol(v.c_str() + b + 1, &e, 10) : 0; const long long now = lvrMs();
         if (ms < 0 || (d != 1 && d != -1) || !e || *e != ',') S.waveNote = "Price Wave record unreadable";
         else if (now < ms || now - ms > 600000) S.waveNote = "Price Wave record older than 10 min";
-        else { S.in.dir = (int)d; S.waveNote = d > 0 ? "Rly" : "Cob"; } }
+        else { S.pwDir = (int)d; S.waveNote = d > 0 ? "Rly" : "Cob"; } }
+    // (1.1.0) the Liquidity Profile's wave (pullback / target boxes): live while Price Wave has it and price has not gone back through its origin
+    v.clear(); pfb::Wave w;
+    if (bb::bbGet(bb::key("LRA_PFP_", S.sym, S.spb, S.chart), v) && pfb::decWave(v, -1, w)) S.in.wave = w;
+    S.in.waveOn = S.pwDir != 0 && S.in.wave.dir == S.pwDir && std::isfinite(S.px) && (S.pwDir > 0 ? S.px >= S.in.wave.org : S.px <= S.in.wave.org);
+    if (S.pwDir != 0 && S.in.wave.dir == 0) S.waveNote += " (no lsLiqProfile 1.2.2+ wave on this chart)";
+    else if (S.pwDir != 0 && !S.in.waveOn) S.waveNote += " (failed / not the Liquidity Profile's wave)";
+    S.in.closes = S.closes;
     S.in.px = S.px; S.in.tick = S.tick; S.in.box = S.tick * lvrBoxTicks(S.mkt); S.in.shi = S.shi; S.in.slo = S.slo;
 }
 
@@ -140,25 +151,28 @@ void LevelsRead::render(LRState& S) {
     int x0 = std::max((int)pane.left + 4, (int)p.h + 24); const int x1 = Rt - 6;
     if (x1 - x0 < 260) x0 = x1 - 260;
     if (x0 <= (int)pane.left || x1 - x0 < 200) return;
-    FONT fh; fh.id = HELVETICA; fh.size = 10; fh.style = BOLD; FONT fl = fh; fl.style = PLAIN; FONT fb = fh;
-    const int rows = 1 + (S.out.ok ? (int)S.out.lines.size() : 1), h = 6 + rows * 15;
+    FONT fl; fl.id = TAHOMA; fl.size = 10; fl.style = PLAIN;   // (1.1.0, Rassul 08:38 "use standard font", 08:42 "use font that looks like this" - a plain Segoe-like sans: Tahoma, never bold)
+    setFont(fl);
+    const int room = x1 - x0 - 12;
+    auto meas = [this](const std::string& t) { return (int)getTextWidth(t.c_str(), -1); };
+    // every line wrapped to the box width (review: nothing cut from the end); at most 12 rows in all
+    struct Row { std::string t; COLOR c; };
+    std::vector<Row> rows;
+    if (!S.out.ok) rows.push_back({ S.out.why.empty() ? std::string("waiting for the profiles") : S.out.why, (COLOR)0x009CA3AF });
+    else for (const lvr::Line& L : S.out.lines) {
+        const COLOR c = L.col == lvr::GREEN ? (COLOR)0x0022C55E : L.col == lvr::RED ? (COLOR)0x00EF4444 : L.col == lvr::GREY ? (COLOR)0x009CA3AF : (COLOR)0x00D4D7DD;
+        for (const std::string& r : lvr::wrap(L.text, room, 3, meas)) { if (rows.size() < 12) rows.push_back({ r, c }); } }
+    const int h = 22 + (int)rows.size() * 14;
     if (T + 4 + h > B) return;
     { RCT g; g.set(lvrC(x0), lvrC(T + 4), lvrC(x1), lvrC(T + 4 + h)); setPen((COLOR)0x002C313D, 1, P_SOLID); g.draw(1, (COLOR)0x002C313D, (COLOR)0x00141821, DRAW_OPAQUE, PAT_SOLID); }
-    auto put = [&](const std::string& s0, int y, FONT f, COLOR c) {
-        setFont(f); setTextColor(c); std::string s = s0; const int room = x1 - x0 - 12;
-        while (!s.empty() && getTextWidth(s.c_str(), -1) > room) { s.pop_back(); while (!s.empty() && s.back() == ' ') s.pop_back(); if (getTextWidth((s + "..").c_str(), -1) <= room) { s += ".."; break; } }
-        RCT r; r.set(lvrC(x0 + 6), lvrC(y), lvrC(x1 - 4), lvrC(y + 14)); r.drawText(s.c_str(), false, false); };
-    std::string head = std::string("Levels Read v") + LVR_VERSION;
-    put(head, T + 6, fh, (COLOR)0x00E6E8EC);
-    { setFont(fl); const int hw = getTextWidth(head.c_str(), -1) + 12;   // sources present: K levels, O options, L liquidity (grey = missing)
-      const char* tags[3] = { "K", "O", "L" }; const bool have[3] = { !S.in.lv.empty(), !S.in.op.empty(), !S.in.lq.empty() };
-      for (int k = 0; k < 3; ++k) { if (x0 + 6 + hw + k * 14 + 12 > x1) break; setTextColor(have[k] ? (COLOR)0x00A78BFA : (COLOR)0x00555A66);
-          RCT r; r.set(lvrC(x0 + 6 + hw + k * 14), lvrC(T + 6), lvrC(x0 + 18 + hw + k * 14), lvrC(T + 20)); r.drawText(tags[k], false, false); } }
-    if (!S.out.ok) { put(S.out.why.empty() ? std::string("waiting for the profiles") : S.out.why, T + 21, fl, (COLOR)0x009CA3AF); S.drawnLines = 1; return; }
-    int y = T + 21;
-    for (size_t i = 0; i < S.out.lines.size(); ++i) { const lvr::Line& L = S.out.lines[i];
-        const COLOR c = L.col == lvr::GREEN ? (COLOR)0x0022C55E : L.col == lvr::RED ? (COLOR)0x00EF4444 : L.col == lvr::GREY ? (COLOR)0x009CA3AF : (COLOR)0x00E6E8EC;
-        put(L.text, y, i == 0 ? fb : fl, c); y += 15; ++S.drawnLines; }
+    auto put = [&](const std::string& t, int x, int y, COLOR c) { setTextColor(c); RCT r; r.set(lvrC(x), lvrC(y), lvrC(x1 - 4), lvrC(y + 14)); r.drawText(t.c_str(), false, false); };
+    const std::string head = std::string("Levels Read v") + LVR_VERSION;
+    put(head, x0 + 6, T + 6, (COLOR)0x00E6E8EC);
+    { const int hw = meas(head) + 12;   // the sources present: K levels, O options, L liquidity (grey = missing on this chart)
+      const char* tags[3] = { "K", "O", "L" }; const bool have[3] = { !S.in.lv.empty(), !S.in.op.empty(), !S.in.lq.empty() || S.in.wave.dir != 0 };
+      for (int k = 0; k < 3; ++k) { if (x0 + 6 + hw + k * 14 + 12 > x1) break; put(tags[k], x0 + 6 + hw + k * 14, T + 6, have[k] ? (COLOR)0x00A78BFA : (COLOR)0x00555A66); } }
+    int y = T + 22;
+    for (const Row& r : rows) { put(r.t, x0 + 6, y, r.c); y += 14; ++S.drawnLines; }
 }
 
 void LevelsRead::status(LRState& S) {
@@ -167,12 +181,15 @@ void LevelsRead::status(LRState& S) {
     std::string o = std::string("LevelsRead ") + LVR_VERSION + "\nMARKET," + S.mkt + " " + S.sym + "," + std::to_string(S.spb) + "s,chart " + S.chart + "\n";
     char b[200]; std::snprintf(b, sizeof b, "PRICE,%.10g,session high %.10g,low %.10g,box %.10g\n", S.px, S.shi, S.slo, S.in.box); o += b;
     o += "INPUTS,levels: " + S.levelsNote + ",options: " + S.optsNote + ",liquidity: " + S.liqNote + ",wave: " + S.waveNote + "\n";
-    o += "ZONES," + std::to_string(S.out.zones.size()); for (const lvr::Zone& z : S.out.zones) { std::snprintf(b, sizeof b, " [%.10g-%.10g s%d%s]", z.lo, z.hi, z.score, z.pulled ? " pulled" : ""); o += b; } o += "\n";
+    { const std::vector<lvr::Zone> Z = lvr::zones(S.in); o += "ZONES," + std::to_string(Z.size()) + (S.out.mode == 1 ? ",mode wave" : S.out.mode == 2 ? ",mode levels" : "");
+      for (const lvr::Zone& z : Z) { std::snprintf(b, sizeof b, " [%.10g-%.10g %s s%d%s%s]", z.lo, z.hi, z.name.c_str(), z.score, z.pulled ? " pulled" : "", z.big ? " big" : ""); o += b; } o += "\n";
+      std::snprintf(b, sizeof b, "WAVE,dir %d,origin %.10g,extreme %.10g,pullback boxes %d,target boxes %d,live %d\n", S.in.wave.dir, S.in.wave.org, S.in.wave.ext, (int)S.in.wave.pb.size(), (int)S.in.wave.tg.size(), S.in.waveOn ? 1 : 0); o += b; }
     for (const lvr::Line& L : S.out.lines) o += "LINE," + L.text + "\n";
     if (!S.out.ok) o += "NOT_READY," + S.out.why + "\n";
     o += "DRAW,draws " + std::to_string(S.draws) + ",builds " + std::to_string(S.builds) + ",lines drawn " + std::to_string(S.drawnLines) + (S.lastErr.empty() ? std::string() : ",last error " + S.lastErr) + "\n";
     std::string mk = S.mkt; for (char& c : mk) if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) c = '_';
-    lvrWrite(fx + LVR_SEP "LevelsRead.status-" + mk + "-" + std::to_string(S.spb) + ".txt", o);
+    std::string sk; for (char c : S.sym) if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) sk += c;   // (review) the contract in the name
+    lvrWrite(fx + LVR_SEP "LevelsRead.status-" + mk + "-" + (sk.empty() ? std::string("X") : sk) + "-" + std::to_string(S.spb) + ".txt", o);
 }
 
 int LevelsRead::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
@@ -194,6 +211,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI);
     p->setDescription("LRA Levels Read - add to the Momentum pane: one read from the Limit Profile's key levels, the Options Profile and the Liquidity Profile - where price heads now and then (Price Wave's Rly / Cob), the strongest resistance and support (sources agreeing), entry / stop / targets and the HOD / LOD liquidity targets. '?' until proven per market.");
-    p->setVersion("1.0.0");   // = LVR_VERSION = lvr::VERSION (gex-build reads this literal)
+    p->setVersion("1.1.0");   // = LVR_VERSION = lvr::VERSION (gex-build reads this literal)
     return p;
 }

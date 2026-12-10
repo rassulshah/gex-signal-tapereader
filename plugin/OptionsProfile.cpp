@@ -54,7 +54,8 @@
 #pragma comment(lib, "kernel32.lib")
 #endif
 
-#define OPF_VERSION "1.4.3"   // (1.4.3, 2026-12-10 Rassul "the profiles have understanding of each other"): opR / OPoc / opS published for the other profiles (LRA_PFO_, ProfileBoard.h)
+#define OPF_VERSION "1.4.4"   // (1.4.4, 2026-12-10 08:30 Rassul "combine this also with options vol ... incase there is options volume confluence at the liquidity levels and see if its building"): every heavy Opt Vol strike (1.5x+) with its 30m state and call / put share also shared (LRA_PFO_ role "S")
+// was OPF_VERSION "1.4.3"   // (1.4.3, 2026-12-10 Rassul "the profiles have understanding of each other"): opR / OPoc / opS published for the other profiles (LRA_PFO_, ProfileBoard.h)
 // was OPF_VERSION "1.4.2"   // (1.4.2, remaining review items: a strike that is both opR / opS and the OPoc reads "opR/OPoc"; the day's first snapshot is no longer called an expiry reset)
 // was OPF_VERSION "1.4.1"   // (1.4.1, independent review: with no Limit Profile slot the read box is drawn at the pane's top right - the levels never vanish silently; status text fixed) (1.4.0) (1.4.0, 2026-12-09 21:43 CT Rassul "to make the price chart less messy, move the opr opoc and ops etc in the options pane instead", "didn't i tell you to make this part of the option profile ?": no lines / labels on the price chart any more - opR / opS / OPoc are tags inside their Opt Vol bars (mockup v0.5); the read box keeps them) (1.3.0) // (1.3.0) the read: one line per level, compact, never wrapped; (1.2.0)   // (1.2.0) the 30m change starts over after an expiry reset ("since 3:00"); (1.1.0)   // (1.1.0, 2026-12-09) opR / opS names; the verdict (Building / Holding / Quiet) under the line
 #define OPF_NAME "OptionsProfile"
@@ -250,8 +251,11 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             if (o.ok && !stale) { const int ix[3] = { o.up, o.poc, o.dn }; const char* nm[3] = { "opR", "OPoc", "opS" };
                 for (int k = 0; k < 3; ++k) { const int i = ix[k]; if (i < 0 || (size_t)i >= o.rows.size() || !std::isfinite(o.rows[(size_t)i].px)) continue;
                     pfb::Opt q; q.role = nm[k]; q.px = o.rows[(size_t)i].px; q.ratio = std::isfinite(o.rows[(size_t)i].rTot) ? o.rows[(size_t)i].rTot : 0;
-                    q.state = o.hasAdd ? opf::stateShort(opf::stateOf(o, i)) : "-"; po.push_back(q); } }
-            std::string body; for (const pfb::Opt& q : po) body += q.role + "@" + pfb::num(q.px) + "@" + pfb::num(q.ratio) + "@" + q.state + ";";
+                    q.state = o.hasAdd ? opf::stateShort(opf::stateOf(o, i)) : "-"; q.cp = opf::cpText(o.rows[(size_t)i]); po.push_back(q); }
+                for (size_t i = 0; i < o.rows.size() && po.size() < 40; ++i) { const opf::Row& r = o.rows[i];   // (1.4.4) every heavy strike: Opt Vol 1.5x+
+                    if (!std::isfinite(r.px) || !std::isfinite(r.rTot) || r.rTot < 1.5) continue;
+                    pfb::Opt q; q.role = "S"; q.px = r.px; q.ratio = r.rTot; q.state = o.hasAdd ? opf::stateShort(opf::stateOf(o, (int)i)) : "-"; q.cp = opf::cpText(r); po.push_back(q); } }
+            std::string body; for (const pfb::Opt& q : po) body += q.role + "@" + pfb::num(q.px) + "@" + pfb::num(q.ratio) + "@" + q.state + "@" + q.cp + ";";
             if (body != S->pfoLast || now - S->pfoMs >= 2000 || now < S->pfoMs) { S->pfoLast = body; S->pfoMs = now; S->pfoN = (int)po.size(); bb::bbSet(bb::key("LRA_PFO_", S->sym, S->spb, S->chart), pfb::encOpts(now, po)); } }
         const unsigned bg = (unsigned)getBackgroundColor();
         int yTop = top;
@@ -345,6 +349,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - Opt Vol (today) and 30m change columns from MenthorQ, OpRes / OpSup / OPoc lines and the options read; sits left of the Limit Profile's Key Levels column.");
-    p->setVersion("1.4.3");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("1.4.4");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }
