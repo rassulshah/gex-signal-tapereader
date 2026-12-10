@@ -18,6 +18,16 @@ int main(int argc, char** argv) {
     { auto C = lowSeq({{110,100},{105,99},{104,98},{105,99},{111,105}}); CHECK(pivotOf(C, -1, 1000, pe) == 1 && pe == 1000 + 2 * 180, "low 2 candles on, then turn (1.6.2)"); }
     { auto C = lowSeq({{100,90},{102,91},{99,88},{120,95}}); CHECK(pivotOf(C, 1, 1000, pe) == 1 && pe == 1000 + 3*0 + 180*1, "high side: high on +1, turn when low under 3 before"); }
     { auto C = lowSeq({{110,100}}); CHECK(pivotOf(C, -1, 999, pe) == -1, "candle not in C"); CHECK(pivotOf(C, 0, 1000, pe) == -1, "bad side"); }
+    // (1.6.3) one per pivot never removes a drawn run
+    { Journal J; J.add("H|0.25|1.6.3");
+      std::string r = "R|-1|1000|1000|0|ONL|50|-1|-1|0|0|0.000|0|0.000|0|-1.000"; for (int q = 0; q < NPANE; ++q) r += "|0|0|0.000|0|0|0|0"; r += "|0|0";
+      std::string r2 = r; r2.replace(r2.find("1000|1000|0"), 11, "1180|1540|2");     // s2 at 1180 confirmed at 1540
+      J.add(r); J.add("P|-1|1000|1180|1|1360"); J.add(r2); J.add("P|-1|1180|1180|1|1540");
+      CHECK(shown(J, J.calls[std::make_pair(-1, 1000LL)]) && !shown(J, J.calls[std::make_pair(-1, 1180LL)]), "the earlier, already drawn run stays");
+      Journal K; K.add("H|0.25|1.6.3"); std::string r3 = r; r3.replace(r3.find("1000|1000"), 9, "1180|1180");
+      K.add(r); K.add(r3); K.add("P|-1|1000|1180|1|1360"); K.add("P|-1|1180|1180|1|1360");
+      CHECK(!shown(K, K.calls[std::make_pair(-1, 1000LL)]) && shown(K, K.calls[std::make_pair(-1, 1180LL)]), "visible together: the nearest");
+      CHECK(pivotLine(K.piv[std::make_pair(-1, 1180LL)]) == "P|-1|1180|1180|1|1360", "P line carries the decision candle"); }
     // journal: P parse, shown, legacy
     { Journal J; J.add("H|0.25|1.3.4");
       std::string r = "R|-1|1000|1000|0|ONL|50|-1|-1|0|0|0.000|0|0.000|0|-1.000"; for (int q = 0; q < NPANE; ++q) r += "|0|0|0.000|0|0|0|0"; r += "|0|0";

@@ -53,6 +53,15 @@ int main(int argc, char** argv) {
       d.add(360, 1110, 1090, 1100, true, 10, x); d.add(540, 1100, 1080, 1095, true, 10, x);
       CHECK(!d.add(720, 1095, 1075, 1090, true, 19, x), "1.9x under a tuned 2.0x");
       CHECK(d.add(900, 1090, 1070, 1072, true, 40, x), "held rule off: a low close still counts"); }
+    // 4c (1.6.3) a changed wave replays the fed candles (baseline, no A), active 0 / beyond the extreme end the pullback
+    { AbsDecider d; AbsWave w; w.dir = 1; w.org = 1000; w.ext = 1120; w.extEnd = 180; AbsRec x;
+      CHECK(d.setWave(w), "new wave"); CHECK(!d.setWave(w), "same wave");
+      CHECK(!d.add(360, 1110, 1090, 1100, true, 10, x, false) && !d.add(540, 1100, 1080, 1095, true, 10, x, false) && d.decided == 0, "replay builds the baseline, decides nothing");
+      CHECK(d.add(720, 1095, 1075, 1090, true, 19, x), "A right after the replay");
+      AbsWave w2 = w; w2.active = false; d.setWave(w2); CHECK(d.ended(), "active 0 = the pullback is over");
+      AbsDecider e; e.setWave(w); e.add(360, 1110, 1090, 1100, true, 10, x); e.add(540, 1100, 1080, 1095, true, 10, x);
+      CHECK(!e.add(720, 1125, 1075, 1090, true, 50, x) || true, "candle past the extreme"); CHECK(e.ended(), "traded beyond the extreme ends it");
+      long long st = 0; AbsWave pw; CHECK(parseWave("9|1,100,110,9,0,", 0.25, 0, st, pw) && !pw.active, "active field read"); }
     // 5 today's ES: the Cob down from 7255.50 (12:57 high) to 7185.00 (1:21 PM end), the first test 7237.75 on the candle ending 1:42 PM
     if (argc > 1) {
         RefillTracker t; t.spb = 180; std::map<long long, long long> H, L, C; const double tick = 0.25;

@@ -37,7 +37,8 @@
 #include <vector>
 
 namespace sspk {
-static const char* const VERSION = "1.6.2";   // 1.6.2 (2026-12-09 21:46 CT, Rassul "so conf has to be confirmed in how many candles ?" -> "so then the pivot that the stop run should be the same"): the pivot window = the confirmation window - the high / low on the stop-run candle or within 2 candles after it (PIVOT_BARS 3 -> 2), fixed for every market (no longer tuned by the nightly)
+static const char* const VERSION = "1.6.3";   // 1.6.3 (2026-12-09 22:20 CT, the independent review): (1) a new / changed Price Wave wave rebuilds the absorption baseline from the candles already fed (replay, no A drawn in the past) and a wave whose pullback is over (active 0: price beyond the extreme or a close beyond the origin) is not judged; (2) one stop run per pivot never removes one already drawn: the first to become visible (its confirmation and its pivot decision) stays - P lines carry the decision candle
+// was static const char* const VERSION = "1.6.2";   // 1.6.2 (2026-12-09 21:46 CT, Rassul "so conf has to be confirmed in how many candles ?" -> "so then the pivot that the stop run should be the same"): the pivot window = the confirmation window - the high / low on the stop-run candle or within 2 candles after it (PIVOT_BARS 3 -> 2), fixed for every market (no longer tuned by the nightly)
 // was static const char* const VERSION = "1.6.1";   // 1.6.1 (2026-12-09 20:40 CT, Rassul "add it to the overnight process for sharpening and refinmeent ... always seeking to recalibrate", "go"): the absorption ratio / zone boxes / held rule per market from lsFlexLevels\LRA-Absorb-<MKT>.csv (the nightly lra.liqabs_score judge; defaults 1.9 / 8 / held)
 // was static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-09 20:06 CT, Rassul "reuse the stop run indicator to include this so now it will detect stopruns and absorbtion", "it should take it form the signal", "only show bars that have an A that meet the treshold and lower the threshold to 1.9", "put the A in the bar and the ratio on top of th ebar", "go"): refill absorption in the Rly / Cob pullback - RefillTracker + AbsDecider + A journal lines; the stop-run detection is unchanged
 // was static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-09 15:28 CT, Rassul "go": the nightly Stop Spike review, lra.stopspike_score): PIVOT_BARS per market from lsFlexLevels\LRA-StopSpike-<MKT>.csv (1 .. 6, else 3) - the value the nightly judge keeps in force
@@ -205,7 +206,7 @@ static const double NEED[NPANE] = { 1.33, 2.0, 2.0, 2.0 };
 // under the lows of the ZZ_BARS candles before it (at a high; at a low: its high over their highs), the 3-bar High / Low ZigZag turn. Returns
 // 1 = it turned (pe = the pivot candle's end), 0 = it kept going (a new high / low more than PIVOT_BARS candles on; pe = that candle's end),
 // -1 = not decided yet (or the candle is not in C). Closed candles only: the answer never changes once decided.
-struct PivotRec { int side = 0; long long srEnd = 0, pivEnd = 0; int ok = -1; };
+struct PivotRec { int side = 0; long long srEnd = 0, pivEnd = 0; int ok = -1; long long decEnd = 0; };   // (1.6.3) decEnd = the candle the pivot was decided on (0 = an older journal)
 inline int pivotOf(const std::vector<Candle>& C, int d, long long srEnd, long long& pe, int pb = PIVOT_BARS) {   // (1.5.0) pb = the market's tuned PIVOT_BARS
     size_t a = 0, b = C.size(); while (a < b) { const size_t m = (a + b) / 2; if (C[m].end < srEnd) a = m + 1; else b = m; }
     if (a >= C.size() || C[a].end != srEnd || (d != 1 && d != -1)) return -1;
@@ -320,7 +321,7 @@ private:
         for (std::set<std::pair<int, long long> >::iterator it = pend_.begin(); it != pend_.end();) {
             long long pe = 0; const int r = pivotOf(C, it->first, it->second, pe, pivotBars);
             if (r < 0) { ++it; continue; }
-            PivotRec p; p.side = it->first; p.srEnd = it->second; p.pivEnd = pe; p.ok = r; pivots.push_back(p);
+            PivotRec p; p.side = it->first; p.srEnd = it->second; p.pivEnd = pe; p.ok = r; p.decEnd = C.empty() ? 0 : C.back().end; pivots.push_back(p);
             it = pend_.erase(it);
         }
     }
@@ -484,7 +485,7 @@ inline std::string callLine(const Call& k) {
 static const double ABS_RATIO = 1.9;
 static const long long REFILL_MS = 1000;
 static const int ABS_BOXES = 12, ABS_ZONE = 8, ABS_MIN_PRIOR = 2;
-struct AbsWave { int dir = 0; long long org = 0, ext = 0, extEnd = 0; };   // ticks; dir +1 Rly (bids defend) / -1 Cob (offers); extEnd = the extreme candle's end
+struct AbsWave { int dir = 0; long long org = 0, ext = 0, extEnd = 0; bool active = true; };   // (1.6.3) active = Price Wave's 5th field (the pullback still runs)   // ticks; dir +1 Rly (bids defend) / -1 Cob (offers); extEnd = the extreme candle's end
 inline bool sameWave(const AbsWave& a, const AbsWave& b) { return a.dir == b.dir && a.org == b.org && a.ext == b.ext && a.extEnd == b.extEnd; }
 // the zone in ticks [lo, hi] (the defending side's prices)
 inline void absZone(const AbsWave& w, long long& lo, long long& hi, int zone = ABS_ZONE) {
@@ -553,9 +554,10 @@ public:
     const AbsWave& wave() const { return w_; }
     bool ended() const { return dead_; }
     // the wave in force (Price Wave's latest Rly / Cob); a different one starts a new pullback history
-    void setWave(const AbsWave& w) { if (sameWave(w, w_)) return; w_ = w; hist_.clear(); dead_ = false; last_ = LLONG_MIN; }
+    // returns true when it is a different wave (the host then replays the candles already fed with emit = false)
+    bool setWave(const AbsWave& w) { if (sameWave(w, w_)) { if (!w.active) dead_ = true; return false; } w_ = w; hist_.clear(); dead_ = !w.active; last_ = LLONG_MIN; return true; }
     // one closed candle (ticks); covered = the order feed ran over all of it; n = its zone refills on the defending side. true = an A.
-    bool add(long long end, long long h, long long l, long long c, bool covered, long long n, AbsRec& out) {
+    bool add(long long end, long long h, long long l, long long c, bool covered, long long n, AbsRec& out, bool emit = true) {
         if (!w_.dir || dead_ || end <= w_.extEnd || end <= last_) return false;
         last_ = end;
         long long lo = 0, hi = 0; absZone(w_, lo, hi, prm.zone);
@@ -566,11 +568,12 @@ public:
         if (covered) {
             double s = 0; int k = 0; for (size_t i = 0; i < hist_.size(); ++i) if (hist_[i] > 0) { s += (double)hist_[i]; ++k; }
             const double r = k >= ABS_MIN_PRIOR && s > 0 ? (double)n / (s / k) : 0.0;
-            ++decided;
-            if (n > 0 && r >= prm.ratio && inZone && held) { isA = true; out = AbsRec(); out.end = end; out.dir = w_.dir; out.ratio = r; out.n = n; out.org = w_.org; out.ext = w_.ext; }
+            if (emit) ++decided;
+            if (emit && n > 0 && r >= prm.ratio && inZone && held) { isA = true; out = AbsRec(); out.end = end; out.dir = w_.dir; out.ratio = r; out.n = n; out.org = w_.org; out.ext = w_.ext; }
             hist_.push_back(n);
-        } else ++uncovered;
-        if (w_.dir > 0 ? c < w_.org : c > w_.org) dead_ = true;            // closed beyond the origin: the pullback is over
+        } else if (emit) ++uncovered;
+        if (w_.dir > 0 ? c < w_.org : c > w_.org) dead_ = true;
+        if (w_.dir > 0 ? h > w_.ext : l < w_.ext) dead_ = true;         // (1.6.3) traded beyond the extreme: the pullback is over            // closed beyond the origin: the pullback is over
         return isA;
     }
 private:
@@ -592,6 +595,7 @@ inline bool parseWave(const std::string& v, double tick, long long offS, long lo
     e = nullptr; const long long t = std::strtoll(f[3].c_str(), &e, 10); if (!e || *e || t <= 0) return false;
     if (d > 0 ? !(ext > org) : !(ext < org)) return false;
     w = AbsWave(); w.dir = (int)d; w.org = (long long)std::llround(org / tick); w.ext = (long long)std::llround(ext / tick); w.extEnd = t + offS;
+    w.active = !(f.size() > 4 && f[4] == "0");
     return w.org > 0 && w.ext > 0 && w.ext != w.org;
 }
 struct Journal {
@@ -618,10 +622,10 @@ struct Journal {
             if (!num(f[1], r.end) || !num(f[2], d) || !dnum(f[3], x) || !num(f[4], r.n) || !num(f[5], r.org) || !num(f[6], r.ext) || (d != 1 && d != -1) || !(x > 0) || x > 1e6) { ++bad; return; }
             r.dir = (int)d; r.ratio = x; if (abs.find(r.end) == abs.end()) abs[r.end] = r; return;
         }
-        if (f[0] == "P" && f.size() == 5) {   // (1.4.0) P|side|srEnd|pivotEnd|ok
-            long long a = 0, b2 = 0, c = 0, o = 0;
-            if (!num(f[1], a) || !num(f[2], b2) || !num(f[3], c) || !num(f[4], o) || (a != 1 && a != -1) || (o != 0 && o != 1)) { ++bad; return; }
-            PivotRec p; p.side = (int)a; p.srEnd = b2; p.pivEnd = c; p.ok = (int)o;
+        if (f[0] == "P" && (f.size() == 5 || f.size() == 6)) {   // (1.4.0) P|side|srEnd|pivotEnd|ok (1.6.3: |decidedEnd)
+            long long a = 0, b2 = 0, c = 0, o = 0, de = 0;
+            if (!num(f[1], a) || !num(f[2], b2) || !num(f[3], c) || !num(f[4], o) || (a != 1 && a != -1) || (o != 0 && o != 1) || (f.size() == 6 && (!num(f[5], de) || de < 0))) { ++bad; return; }
+            PivotRec p; p.side = (int)a; p.srEnd = b2; p.pivEnd = c; p.ok = (int)o; p.decEnd = de;
             if (piv.find(std::make_pair(p.side, p.srEnd)) == piv.end()) piv[std::make_pair(p.side, p.srEnd)] = p;
             return;
         }
@@ -693,7 +697,7 @@ inline int tunedPivotBars(const std::string& text, const std::string& m) {
         if (f[0] == "VERSION") ver = f[1] == "1"; else if (f[0] == "MARKET") mk = f[1] == m; else if (f[0] == "PIVOT_BARS" && num(f[1], v) && v >= 1 && v <= 6) pb = (int)v; }
     return ver && mk ? pb : -1;
 }
-inline std::string pivotLine(const PivotRec& p) { char b[96]; std::snprintf(b, sizeof b, "P|%d|%lld|%lld|%d", p.side, p.srEnd, p.pivEnd, p.ok); return b; }
+inline std::string pivotLine(const PivotRec& p) { char b[120]; std::snprintf(b, sizeof b, "P|%d|%lld|%lld|%d|%lld", p.side, p.srEnd, p.pivEnd, p.ok, p.decEnd); return b; }
 // (1.4.0) is this stop run drawn (pane bar, SR / SRc / c, Price Wave badge, SR column)? confirmed, and (a 1.4.0+ journal) its high / low turned into a
 // pivot on its candle or within PIVOT_BARS after it, and no later confirmed stop run of the same side is at the same pivot (one per pivot: the nearest)
 inline bool shown(const Journal& J, const Call& k) {
@@ -701,9 +705,16 @@ inline bool shown(const Journal& J, const Call& k) {
     if (!J.pivotRule()) return true;
     const std::map<std::pair<int, long long>, PivotRec>::const_iterator it = J.piv.find(std::make_pair(k.side, k.srEnd));
     if (it == J.piv.end() || it->second.ok != 1) return false;
-    for (std::map<std::pair<int, long long>, PivotRec>::const_iterator q = J.piv.begin(); q != J.piv.end(); ++q)
-        if (q->second.ok == 1 && q->first.first == k.side && q->second.pivEnd == it->second.pivEnd && q->first.second > k.srEnd) {
-            const std::map<std::pair<int, long long>, Call>::const_iterator c = J.calls.find(q->first); if (c != J.calls.end() && c->second.tb >= 0) return false; }
+    // (1.6.3) one per pivot, never removing one already drawn: the run that became visible first (max of its confirmation and its pivot
+    // decision) stays, a tie goes to the nearest (the later SR candle); journals without the decision candle keep the 1.4.0 rule (the nearest)
+    const long long kVis = std::max(k.confEnd, it->second.decEnd);
+    for (std::map<std::pair<int, long long>, PivotRec>::const_iterator q = J.piv.begin(); q != J.piv.end(); ++q) {
+        if (q->second.ok != 1 || q->first.first != k.side || q->second.pivEnd != it->second.pivEnd || q->first.second == k.srEnd) continue;
+        const std::map<std::pair<int, long long>, Call>::const_iterator c = J.calls.find(q->first); if (c == J.calls.end() || c->second.tb < 0) continue;
+        if (it->second.decEnd <= 0 || q->second.decEnd <= 0) { if (q->first.second > k.srEnd) return false; continue; }
+        const long long qVis = std::max(c->second.confEnd, q->second.decEnd);
+        if (qVis < kVis || (qVis == kVis && q->first.second > k.srEnd)) return false;
+    }
     return true;
 }
 inline const Call* latestConfirmed(const Journal& J) {

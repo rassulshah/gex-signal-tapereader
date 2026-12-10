@@ -53,7 +53,7 @@
 #pragma comment(lib, "kernel32.lib")
 #endif
 
-#define OPF_VERSION "1.4.0"   // (1.4.0, 2026-12-09 21:43 CT Rassul "to make the price chart less messy, move the opr opoc and ops etc in the options pane instead", "didn't i tell you to make this part of the option profile ?": no lines / labels on the price chart any more - opR / opS / OPoc are tags inside their Opt Vol bars (mockup v0.5); the read box keeps them) (1.3.0) // (1.3.0) the read: one line per level, compact, never wrapped; (1.2.0)   // (1.2.0) the 30m change starts over after an expiry reset ("since 3:00"); (1.1.0)   // (1.1.0, 2026-12-09) opR / opS names; the verdict (Building / Holding / Quiet) under the line
+#define OPF_VERSION "1.4.1"   // (1.4.1, independent review: with no Limit Profile slot the read box is drawn at the pane's top right - the levels never vanish silently; status text fixed) (1.4.0) (1.4.0, 2026-12-09 21:43 CT Rassul "to make the price chart less messy, move the opr opoc and ops etc in the options pane instead", "didn't i tell you to make this part of the option profile ?": no lines / labels on the price chart any more - opR / opS / OPoc are tags inside their Opt Vol bars (mockup v0.5); the read box keeps them) (1.3.0) // (1.3.0) the read: one line per level, compact, never wrapped; (1.2.0)   // (1.2.0) the 30m change starts over after an expiry reset ("since 3:00"); (1.1.0)   // (1.1.0, 2026-12-09) opR / opS names; the verdict (Building / Holding / Quiet) under the line
 #define OPF_NAME "OptionsProfile"
 static const int COL_W = 120;            // each column; the Limit Profile reserves 2 x COL_W
 static const unsigned C_RED = 0x00EF4444, C_GREEN = 0x0022C55E, C_CYAN = 0x0022D3EE, C_GREY = 0x00CBD5E1, C_WHITE = 0x00F8FAFC,
@@ -237,36 +237,40 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         const bool slot = !S->sym.empty() && bb::bbGet(bb::key("LRA_OPR_", S->sym, S->spb, S->chart), v) && bb::decBanner(v, -1, R) && R.r - R.l >= 120 && R.l > (int)pane.left;
         const int top = (int)pane.top, bot = (int)pane.bottom, zf = 10, th = zf + 4;
         const int L = slot ? R.l : (int)pane.right - 1, Rt = slot ? R.r : (int)pane.right - 1, mid = L + (Rt - L) / 2, cw = (Rt - L) / 2;
-        S->place = slot ? "Limit Profile slot " + std::to_string(R.l) + "-" + std::to_string(R.r) : std::string("no slot (no Limit Profile 2.92+ or no room): lines only");
+        S->place = slot ? "Limit Profile slot " + std::to_string(R.l) + "-" + std::to_string(R.r) : std::string("no slot (no Limit Profile 2.92+ or no room): the read box only, top right");
         const opf::Out& o = S->out;
         const int dec = S->mkt == "GC" ? 1 : S->mkt == "HG" || S->mkt == "NG" ? 3 : S->mkt == "EU" ? 4 : 2;
         const bool stale = S->ageMin < 0 || S->ageMin >= 30, old = !stale && S->ageMin >= 10;   // (review) 30+ min: hidden; 10-30 min: faint
         const unsigned bg = (unsigned)getBackgroundColor();
         int yTop = top;
-        if (slot) {
+        const int rL = slot ? L : std::max((int)pane.left + 2, (int)pane.right - 252), rR = slot ? Rt : (int)pane.right - 6;   // (1.4.1) the read's box
+        if (slot || rR - rL >= 160) {
+          int y = top + 4;
+          if (slot) {
             box(L, top, Rt, bot, bg, bg, 0);
             vline(L, top, bot, C_SEP); vline(mid, top + th + 4, bot, C_SEP);
             text((short)(L + cw / 2), (short)(top + 4 + th / 2), "< Opt Vol", C_HEAD, zf, true, 2);
             std::string h2 = "30m >"; if (o.ok && o.hasAdd && !stale) h2 = (o.sinceReset ? "since " + opf::hhmm(o.t0) : "30m " + opf::hhmm(o.t0) + "-" + opf::hhmm(o.t1)) + " >";
                 else if (o.ok && o.reset > 0 && !stale) h2 = "expiry " + opf::hhmm(o.reset) + " >";   // (1.2.0) the reset snapshot: no change yet
             text((short)(mid + cw / 2), (short)(top + 4 + th / 2), h2.c_str(), C_HEAD, zf, true, 2);
-            // the read: the freshness dot, then OpRes / OPoc / OpSup (wrapped to the slot's width)
-            int y = top + th + 8;
+            y = top + th + 8;
+          }
+            // the read: the freshness dot, then OpRes / OPoc / OpSup (one line each)
             std::vector<opf::Line> RL;
             if (stale) { opf::Line a; a.text = S->ageMin < 0 ? std::string("MenthorQ: no options data") : "MenthorQ data " + std::to_string(S->ageMin) + " min old"; RL.push_back(a); }
             else RL = opf::read(o, S->outPx, S->off, dec, "\xB7");
             std::vector<std::pair<std::string, unsigned> > lines;
             for (const opf::Line& l : RL) { const unsigned cc = l.col == 1 ? C_RED : l.col == 2 ? C_GREEN : l.col == 3 ? C_CYAN : C_HEAD;   // (1.3.0) one line each, never wrapped:
-                std::string t = l.text; const int avail = Rt - L - 10 - (lines.empty() ? 12 : 0);           // too wide = the last words go (C / P share first)
+                std::string t = l.text; const int avail = rR - rL - 10 - (lines.empty() ? 12 : 0);           // too wide = the last words go (C / P share first)
                 while (textW(t.c_str(), zf, true) > avail) { const size_t k = t.rfind(' '); if (k == std::string::npos || std::count(t.begin(), t.end(), ' ') < 3) break; t.erase(k); ++S->readCut; }
                 lines.push_back(std::make_pair(t, cc)); }
             const int lh = zf + 3, bh = (int)lines.size() * lh + 6;
-            box(L + 1, y, Rt - 1, y + bh, C_DARK, C_SEP, 1);
+            box(rL + 1, y, rR - 1, y + bh, C_DARK, C_SEP, 1);
             {   const unsigned dc = S->ageMin >= 0 && S->ageMin < 10 ? C_GREEN : S->ageMin >= 0 && S->ageMin < 30 ? C_YELLOW : C_RED;
-                const int cx0 = L + 10, cy0 = y + 3 + lh / 2;
+                const int cx0 = rL + 10, cy0 = y + 3 + lh / 2;
                 setPen((COLOR)dc, 1, P_SOLID); CBRUSH br((COLOR)dc, PAT_SOLID); br.set();
                 RCT d; d.set((short)(cx0 - 4), (short)(cy0 - 4), (short)(cx0 + 5), (short)(cy0 + 5)); d.drawOval(DRAW_OPAQUE); }
-            for (size_t i = 0; i < lines.size(); ++i) text((short)(L + 5 + (i == 0 ? 12 : 0)), (short)(y + 3 + lh / 2 + (int)i * lh), lines[i].first.c_str(), lines[i].second, zf, true, 0);
+            for (size_t i = 0; i < lines.size(); ++i) text((short)(rL + 5 + (i == 0 ? 12 : 0)), (short)(y + 3 + lh / 2 + (int)i * lh), lines[i].first.c_str(), lines[i].second, zf, true, 0);
             yTop = y + bh + 6;
         }
         if (!o.ok || stale) return RTX_OK;
@@ -286,9 +290,11 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                     const unsigned full = i == o.up ? C_RED : i == o.dn ? C_GREEN : poc ? C_CYAN : C_GREY;
                     const unsigned fill = ((key || poc) && !old) ? full : lmc::blend(full, bg, t);
                     const char* tag = i == o.up ? "opR " : i == o.dn ? "opS " : poc ? "OPoc " : "";   // (1.4.0) the level inside its bar
-                    const std::string a = std::string(tag) + ovl::amountText(r.tot), q = ovl::ratioText(r.rTot, false);
-                    const int aw = txt ? textW(a.c_str(), zf, true) : 0, qw = txt ? textW(q.c_str(), zf, t >= 3) : 0;
+                    std::string a = std::string(tag) + ovl::amountText(r.tot); const std::string q = ovl::ratioText(r.rTot, false);
+                    const int qw = txt ? textW(q.c_str(), zf, t >= 3) : 0;
                     const int room = std::max(4, cw - 6 - (txt ? qw + 4 : 0));
+                    if (txt && *tag && textW(a.c_str(), zf, true) + 6 > room) { a = tag; a.pop_back(); }   // (1.4.1) too narrow for "opS 1,653": the name alone
+                    const int aw = txt ? textW(a.c_str(), zf, true) : 0;
                     int w = (int)(room * r.tot / mxT + 0.5); const bool amt = txt && aw + 6 <= room; if (amt) w = std::max(w, aw + 6); else if (txt) ++S->amountsCut;
                     w = std::max(3, std::min(w, room)); const int x0 = mid - w;
                     if ((key || poc) && !old) box(x0, yy - h / 2, mid, yy + h / 2, fill, C_WHITE, 1); else box(x0, yy - h / 2, mid, yy + h / 2, fill, fill, 0);   // white outline on OpRes / OpSup / OPoc
@@ -327,6 +333,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - Opt Vol (today) and 30m change columns from MenthorQ, OpRes / OpSup / OPoc lines and the options read; sits left of the Limit Profile's Key Levels column.");
-    p->setVersion("1.4.0");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("1.4.1");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }
