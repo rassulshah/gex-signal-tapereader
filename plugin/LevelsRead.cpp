@@ -44,7 +44,8 @@
 #else
 #define LVR_SEP "/"
 #endif
-#define LVR_VERSION "1.3.0"   // (1.3.0, Rassul 11:08 "i want the read to answer these questions"): target + liquidity, stops (likely / taken - the Stop Spike's LRA_SSP_), options, continue or reverse, plan
+#define LVR_VERSION "1.3.1"   // (1.3.1, independent review): stop runs on the Stop Spike's clock (were all refused), records up to 10 min old (a quiet chart is not redrawn), nearest heavy box, options vote at the zone only
+// was #define LVR_VERSION "1.3.0"   // (1.3.0, Rassul 11:08 "i want the read to answer these questions"): target + liquidity, stops (likely / taken - the Stop Spike's LRA_SSP_), options, continue or reverse, plan
 // was LVR_VERSION "1.2.0"   // (1.2.0) lots filled + box traces in the read
 // was LVR_VERSION "1.1.0"   // = lvr::VERSION = the setVersion literal
 
@@ -106,14 +107,14 @@ void LevelsRead::session(LRState& S) {
         if (getLocaltime(last, &t)) { long long y = t.tm_year + 1900; const unsigned m = (unsigned)t.tm_mon + 1, dd = (unsigned)t.tm_mday; y -= m <= 2;
             const long long era = (y >= 0 ? y : y - 399) / 400; const unsigned yoe = (unsigned)(y - era * 400);
             const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + dd - 1; const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-            S.nowLocal = (era * 146097 + (long long)doe) * 86400 + t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec; } }
+            S.nowLocal = (era * 146097 + (long long)doe - 719468) * 86400 + t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec; } }   // (1.3.1) days since 1970 = the Stop Spike's clock
     S.closes.clear(); for (long i = std::max(0L, n - 6); i < n; ++i) { const double c = cl[i]; if (std::isfinite(c)) S.closes.push_back(c); }   // the reaction (last 6 closes)
     if (n == S.n && last == S.lastRaw && std::isfinite(S.shi)) { const double h = hi[n - 1], l = lo[n - 1]; if (std::isfinite(h)) S.shi = std::max(S.shi, h); if (std::isfinite(l)) S.slo = std::min(S.slo, l); return; }
     auto key = [this](RTDATE d) -> long long { struct tm t; std::memset(&t, 0, sizeof t); if (!getLocaltime(d, &t)) return -1;
         long long y = t.tm_year + 1900; const unsigned m = (unsigned)t.tm_mon + 1, dd = (unsigned)t.tm_mday;   // days from civil (review: no month-end gaps)
         y -= m <= 2; const long long era = (y >= 0 ? y : y - 399) / 400; const unsigned yoe = (unsigned)(y - era * 400);
         const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + dd - 1; const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-        const long long days = era * 146097 + (long long)doe; return t.tm_hour >= 17 ? days + 1 : days; };   // 17:00 starts the next session
+        const long long days = era * 146097 + (long long)doe - 719468; return t.tm_hour >= 17 ? days + 1 : days; };   // 17:00 starts the next session; (1.3.1) days since 1970 = the Stop Spike's boardSession
     const long long k = key(last); double h = NAN, l = NAN;
     if (k == S.sessKey && n > S.n && n - S.n <= 50 && std::isfinite(S.shi)) {   // (re-check) the same session: only the new candles
         for (long i = S.n - 1; i < n; ++i) { const double bh = hi[i], bl = lo[i]; if (std::isfinite(bh)) S.shi = std::max(S.shi, bh); if (std::isfinite(bl)) S.slo = std::min(S.slo, bl); }
@@ -124,28 +125,30 @@ void LevelsRead::session(LRState& S) {
     S.shi = h; S.slo = l; S.n = n; S.lastRaw = last;
 }
 
+// (1.3.1, review M13 / O2) a profile record is used while it is at most 10 min old (IRT does not redraw a quiet chart, so its profiles post
+// less often than every 30 s; an older one - a profile removed or stuck - is not used)
 void LevelsRead::inputs(LRState& S) {
-    std::string v; S.in = lvr::In();
-    if (bb::bbGet(bb::key("LRA_PFL_", S.sym, S.spb, S.chart), v) && pfb::decLevels(v, -1, S.in.lv)) S.levelsNote = std::to_string(S.in.lv.size()) + " key levels (Limit Profile)";
+    std::string v; S.in = lvr::In(); const long long nowMs = lvrMs();
+    if (bb::bbGet(bb::key("LRA_PFL_", S.sym, S.spb, S.chart), v) && lvr::fresh(v, nowMs) && pfb::decLevels(v, -1, S.in.lv)) S.levelsNote = std::to_string(S.in.lv.size()) + " key levels (Limit Profile)";
     else { S.in.lv.clear(); S.levelsNote = "none - needs lsLimitProfile 2.93+ on this chart"; }
     v.clear();
-    if (bb::bbGet(bb::key("LRA_PFO_", S.sym, S.spb, S.chart), v) && pfb::decOpts(v, -1, S.in.op)) S.optsNote = S.in.op.empty() ? "none (options data stale)" : std::to_string(S.in.op.size()) + " options levels";
+    if (bb::bbGet(bb::key("LRA_PFO_", S.sym, S.spb, S.chart), v) && lvr::fresh(v, nowMs) && pfb::decOpts(v, -1, S.in.op)) S.optsNote = S.in.op.empty() ? "none (options data stale)" : std::to_string(S.in.op.size()) + " options levels";
     else { S.in.op.clear(); S.optsNote = "none - no lsOptionsProfile 1.4.3+ on this chart"; }
     v.clear();
-    if (bb::bbGet(bb::key("LRA_PFQ_", S.sym, S.spb, S.chart), v) && pfb::decLiq(v, -1, S.in.lq)) S.liqNote = std::to_string(S.in.lq.size()) + " liquidity nodes";
+    if (bb::bbGet(bb::key("LRA_PFQ_", S.sym, S.spb, S.chart), v) && lvr::fresh(v, nowMs) && pfb::decLiq(v, -1, S.in.lq)) S.liqNote = std::to_string(S.in.lq.size()) + " liquidity nodes";
     else { S.in.lq.clear(); S.liqNote = "none - no lsLiqProfile 1.2+ on this chart"; }
     // Price Wave's latest Rly / Cob: "<ms>|<dir>,<origin>,<extreme>,<time>,<active>,..." - older than 10 min = no direction
     v.clear(); S.pwDir = 0;
     if (!bb::bbGet(bb::key("LRA_PBA_", S.sym, S.spb, S.chart), v) || v.empty()) S.waveNote = "no Price Wave on this chart";
     else { const size_t b = v.find('|'); long long ms = -1; char* e = nullptr;
-        if (b != std::string::npos && b > 0 && b < 20) { ms = std::strtoll(v.substr(0, b).c_str(), &e, 10); if (!e || *e) ms = -1; }
+        std::string hd; if (b != std::string::npos && b > 0 && b < 20) { hd = v.substr(0, b); ms = std::strtoll(hd.c_str(), &e, 10); if (!e || *e) ms = -1; }   // (1.3.1) e points into hd, kept alive
         const long d = ms >= 0 ? std::strtol(v.c_str() + b + 1, &e, 10) : 0; const long long now = lvrMs();
         if (ms < 0 || (d != 1 && d != -1) || !e || *e != ',') S.waveNote = "Price Wave record unreadable";
         else if (now < ms || now - ms > 600000) S.waveNote = "Price Wave record older than 10 min";
         else { S.pwDir = (int)d; S.waveNote = d > 0 ? "Rly" : "Cob"; } }
     // (1.1.0) the Liquidity Profile's wave (pullback / target boxes): live while Price Wave has it and price has not gone back through its origin
     v.clear(); pfb::Wave w;
-    if (bb::bbGet(bb::key("LRA_PFP_", S.sym, S.spb, S.chart), v) && pfb::decWave(v, lvrMs(), w)) S.in.wave = w;   // (re-check) fresh only (30 s): a stalled Liquidity Profile never keeps a wave alive
+    if (bb::bbGet(bb::key("LRA_PFP_", S.sym, S.spb, S.chart), v) && lvr::fresh(v, nowMs) && pfb::decWave(v, -1, w)) S.in.wave = w;   // (1.3.1) up to 10 min (Price Wave's limit); a stuck Liquidity Profile still drops out
     S.in.waveOn = S.pwDir != 0 && S.in.wave.dir == S.pwDir && std::isfinite(S.px) && (S.pwDir > 0 ? S.px >= S.in.wave.org : S.px <= S.in.wave.org);
     if (S.pwDir != 0 && S.in.wave.dir == 0) S.waveNote += " (no lsLiqProfile 1.2.2+ wave on this chart)";
     else if (S.pwDir != 0 && !S.in.waveOn) S.waveNote += " (failed / not the Liquidity Profile's wave)";
@@ -229,6 +232,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI);
     p->setDescription("LRA Levels Read - add to the Momentum pane: one read from the Limit Profile's key levels, the Options Profile and the Liquidity Profile - where price heads now and then (Price Wave's Rly / Cob), the strongest resistance and support (sources agreeing), entry / stop / targets and the HOD / LOD liquidity targets. '?' until proven per market.");
-    p->setVersion("1.3.0");   // = LVR_VERSION = lvr::VERSION (gex-build reads this literal)
+    p->setVersion("1.3.1");   // = LVR_VERSION = lvr::VERSION (gex-build reads this literal)
     return p;
 }

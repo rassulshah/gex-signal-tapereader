@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.3.5";   // 1.3.5 (10:54 Rassul "why does it say pulled .. didn't it break ? didnt they take the liquidity"): a big order price traded through with no FILL / DEL heard counts as FILLED there (it cannot have rested through the trade); the host's held -> broken re-check counts the lots taken during the break
+static const char* const VERSION = "1.4.0";   // 1.4.0 (2026-12-10 independent review, Rassul 10:56 "check the indicators to ensure there are no bugs like these ... i need to know when liquidity was taken, when stops were taken"): traded-through only past the order's own baseline (no fake fills from the candle's earlier range), never while the drain is capped, stamped inside its candle; reloaded orders unconfirmed until heard of (never counted filled, dropped after 10 min); an order that was big is followed to its end (all its fills / pulls); no 8-hour drop of quiet orders; a re-sent NEW keeps its rest clock; pullback / target boxes need real size (1 big order x 2 min) to get a ratio
+// was static const char* const VERSION = "1.3.5";   // 1.3.5 (10:54 Rassul "why does it say pulled .. didn't it break ? didnt they take the liquidity"): a big order price traded through with no FILL / DEL heard counts as FILLED there (it cannot have rested through the trade); the host's held -> broken re-check counts the lots taken during the break
 // was static const char* const VERSION = "1.3.4";   // 1.3.4: the host draws the boxes see-through
 // was static const char* const VERSION = "1.3.3";   // 1.3.3: a fill on the line between two boxes counts once (half-open boxes, as boxOf)
 // was static const char* const VERSION = "1.3.2";   // 1.3.2: host latch fixes (re-check review)
@@ -51,7 +52,16 @@ static const int BOXES = 12;
 static const int ZONE_TOP = 7;              // the box holding the 38.2% retracement: floor(0.618 x 12)
 static const double SHOW_X = 1.5;           // boxes drawn at >= 1.5x the zone's average box; the LPoc = the first from the origin
 static const long long MIN_REST_S = 30;     // a big order counts once it rested this long at its price
-static const long long MAX_AGE_S = 8 * 3600;   // (review #3) an order not heard of for 8 h is dropped (a missed DEL)
+static const long long MAX_AGE_S = 8 * 3600;   // (review #3) an order not heard of for 8 h is dropped (a missed DEL) - (1.4.0) only an unconfirmed reloaded one now (UNCONF_S)
+static const long long JUDGE_GRACE_S = 10;    // (1.4.0, review H3) fills stamped up to 10 s after the deciding candle's close belong to it (a traded-through order seen on the next drain)
+static const long long READ_GRACE_S = 5;      // (1.4.0, review H3) a letter is decided only once the feed has been read 5 s past the deciding candle with no backlog
+static const long long MIN_BOX_S = 120;       // (1.4.0, review M10) a box gets a ratio only with 1 big order x 2 min of resting lots (one small order in an empty zone read "8.0x")
+static const long long THRU_GRACE_S = 5;    // (1.4.0) the bars (trades feed) can lead the order feed: a traded-through order waits 5 s for its own FILL / DEL
+static const long long PULL_PRE_S = 120;     // (1.4.0) pulls count from 2 min before the touch candle (pulled as price came)
+static const long long ENDED_S = 120;         // (1.4.0 review M1) a traded-through order's own late events counted for 2 min
+static const size_t ENDED_CAP = 4096;
+static const long long GAP_S = 180;          // (1.4.0) no order event for 3 min on the exchange clock = the feed was dark
+static const long long UNCONF_S = 600;        // (1.4.0) an order reloaded after a restart and not heard of in 10 min is dropped (cancelled while IRT was closed)
 static const size_t LIVE_CAP = 20000;       // big orders tracked at once (the oldest evicted past it - review #10)
 static const size_t SEG_CAP = 200000;       // closed big-order pieces kept (about a week of big orders)
 static const size_t PULL_CAP = 20000;      // (1.2.0) recent pulls kept (the level strip looks back 10 min)
@@ -71,8 +81,12 @@ inline long long bigLotsFor(const std::string& mkt) {
 struct Ev { int action = -1; int side = -1; double px = 0; long long size = 0; long long id = 0; long long t = 0; };   // side 1 bid, 0 offer; t local sec
 // a piece of a big order's life at ONE price and ONE size: t0..t1, the order resting at that price since `since` (counts from since + 30 s)
 struct Seg { long long t0 = 0, t1 = 0, since = 0; int side = 0; double px = 0; long long size = 0; };
-struct Fill { long long t = 0; int side = 0; double px = 0; long long lots = 0; };
-struct Open { int side = 0; double px = 0; long long size = 0; long long since = 0, t0 = 0; };   // since = at this price; t0 = this size
+struct Fill { long long t = 0; int side = 0; double px = 0; long long lots = 0; double to = NAN; };   // (1.4.0) pulls: `to` = the price it moved to (NAN = cancelled / cut)
+struct Open { int side = 0; double px = 0; long long size = 0; long long since = 0, t0 = 0;   // since = at this price; t0 = this size
+              bool conf = true; long long rT = 0;                          // (1.4.0) conf = heard of since a reload (rT = reloaded at)
+              bool small = false;                                          // (1.4.0) it WAS big and is now under big: followed for its fills / pulls only
+              long long bT = 0; double bLo = 0, bHi = 0;                   // (1.4.0) the traded-through baseline: the candle (end) and its range when first checked
+              long long thruT = 0; };                                      // (1.4.0) first seen traded through (ended THRU_GRACE_S later if no FILL / DEL came)
 
 // ---- the big-order tracker ------------------------------------------------------------------------------------------------------------
 // Only orders of >= big lots are kept. A NEW / MOD to >= big opens one; a size change or a FILL closes the current PIECE (the lots x time
@@ -84,67 +98,121 @@ public:
     long long big = 10, minRest = MIN_REST_S;
     std::unordered_map<long long, Open> live;
     std::vector<Seg> segs; std::vector<Fill> fills, pulls; std::vector<std::string> out;   // (1.2.0) pulls = big orders cancelled / moved away / cut under big (lots, at the old price; memory only, not in the day file)
-    long long events = 0, bad = 0, opened = 0, dropShort = 0, evicted = 0, stale = 0, through = 0, throughLots = 0;
+    long long events = 0, bad = 0, opened = 0, dropShort = 0, evicted = 0, stale = 0, through = 0, throughLots = 0, unconfThrough = 0, suspends = 0;
     bool sorted = true;
     void onEvent(const Ev& e) {
         ++events;
         if (e.action < NEW || e.action > FILL || e.size < 0 || e.size > 10000000 || !std::isfinite(e.px) || e.t <= 0) { ++bad; return; }
         auto it = live.find(e.id);
+        if (it == live.end() && !ended.empty()) { auto en = ended.find(e.id); if (en != ended.end() && onEnded(e, en)) return; }   // (1.4.0 review M1) a late FILL / DEL / MOD
+        if (it != live.end() && !it->second.conf) { it->second.conf = true; it->second.t0 = std::max(it->second.t0, e.t); }   // (1.4.0) a reloaded order heard of again
         switch (e.action) {
         case NEW:
-            if (it != live.end()) { piece(it->second, e.t); live.erase(it); }
+            if (it != live.end()) {   // (1.4.0) a re-sent NEW of the same order at the same price keeps its rest clock
+                Open& o = it->second;
+                if (o.side == e.side && o.px == e.px && e.size >= big) { if (!o.small) piece(o, e.t); o.size = e.size; o.t0 = e.t; o.small = false; break; }
+                if (!o.small) piece(o, e.t);
+                live.erase(it); }
             if (e.size >= big && (e.side == 0 || e.side == 1)) start(e.id, e.side, e.px, e.size, e.t, e.t);
             break;
         case MOD:
             if (it != live.end()) {
                 Open& o = it->second; if (e.px == o.px && e.size == o.size) break;
-                piece(o, e.t);
-                if (e.size < big) { addPull(e.t, o.side, o.px, o.size); live.erase(it); break; }
-                if (e.px != o.px) { if (!(pullBox > 0) || std::floor(e.px / pullBox + 1e-9) != std::floor(o.px / pullBox + 1e-9)) addPull(e.t, o.side, o.px, o.size); o.since = e.t; }   // (1.2.0 review) a re-price inside its own box is not a pull                 // a new price: the rest clock starts again
-                o.px = e.px; o.size = e.size; o.t0 = e.t;        // same price, new size: the clock keeps running (iceberg / refill)
+                if (!o.small) piece(o, e.t);
+                if (e.px != o.px) {   // a new price: the old price's lots are pulled from there (a re-price inside its own box is not a pull - 1.2.0 review)
+                    if (!o.small && e.t - o.since >= minRest && (!(pullBox > 0) || std::floor(e.px / pullBox + 1e-9) != std::floor(o.px / pullBox + 1e-9))) addPull(e.t, o.side, o.px, o.size, e.px);   // (1.4.0 review H1) only an order that rested there
+                    o.since = e.t; o.thruT = 0; o.bT = 0; }
+                else if (e.size < o.size && !o.small && e.t - o.since >= minRest) addPull(e.t, o.side, o.px, o.size - e.size);   // (1.4.0) cut at the same price: the lots taken off
+                if (e.size < big) {   // (1.4.0) under big: followed (not counted as resting) until it ends
+                    if (e.px != o.px || e.size == 0) { live.erase(it); break; }
+                    o.size = e.size; o.t0 = e.t; o.small = true; break; }
+                o.px = e.px; o.size = e.size; o.t0 = e.t; o.small = false;   // same price, new size: the clock keeps running (iceberg / refill)
             } else if (e.size >= big && (e.side == 0 || e.side == 1)) start(e.id, e.side, e.px, e.size, e.t, e.t);
             break;
-        case DEL: if (it != live.end()) { piece(it->second, e.t); addPull(e.t, it->second.side, it->second.px, it->second.size); live.erase(it); } break;
+        case DEL: if (it != live.end()) { if (!it->second.small) { piece(it->second, e.t); if (e.t - it->second.since >= minRest) addPull(e.t, it->second.side, it->second.px, it->second.size); } live.erase(it); } break;
         case FILL:
             if (it != live.end()) {
                 Open& o = it->second; const long long lots = std::min(o.size, e.size);
-                if (lots > 0) { Fill f; f.t = e.t; f.side = o.side; f.px = o.px; f.lots = lots; addFill(f, true); }
-                piece(o, e.t);
-                if (o.size - lots >= big) { o.size -= lots; o.t0 = e.t; } else live.erase(it);   // the rest keeps its rest clock
+                if (lots > 0) { Fill f; f.t = e.t; f.side = o.side; f.px = o.px; f.lots = lots; addFill(f, true); }   // (1.4.0) a followed remainder's fills count too
+                if (!o.small) piece(o, e.t);
+                if (o.size - lots <= 0) { live.erase(it); break; }
+                o.size -= lots; o.t0 = e.t; if (o.size < big) o.small = true;   // the rest keeps its rest clock; under big it is followed for its fills
             }
             break;
         }
     }
-    // (review #3) a bid price traded below (an offer above) cannot still be resting: the DEL was missed - end it there
-    void tradedThrough(double lo, double hi, long long t) {
-        for (auto it = live.begin(); it != live.end();) { const Open& o = it->second;
-            if ((o.side == 1 && lo < o.px) || (o.side == 0 && hi > o.px)) {   // (1.3.5) price traded through it: it was taken (the FILL was not heard)
-                piece(o, t); Fill f; f.t = t; f.side = o.side; f.px = o.px; f.lots = o.size; addFill(f, true); throughLots += o.size;
-                it = live.erase(it); ++through; } else ++it; }
+    // (review #3) a bid price traded below (an offer above) cannot still be resting: its DEL / FILL was missed - END it there, booking NOTHING.
+    // (1.4.0, the Dec 8 exchange replay: booking these as fills (1.3.5) invented 2.4x the real fill lots and turned real P's into B's; IRT
+    // delivers 99.5% of the big fills while it is connected, so a missing one is unknown, never "taken".) Only what the candle did after the
+    // order was there counts: an order resting since before the candle started is checked against the whole candle; one placed inside it gets a
+    // baseline (the candle's range when first seen) and counts only a NEW low / high past it. Never while the drain is capped.
+    void tradedThrough(long long barEnd, long long barStart, double lo, double hi, long long t, bool capped = false) {
+        if (capped) return;
+        const long long ft = barEnd > 0 ? std::min(t, barEnd) : t;
+        for (auto it = live.begin(); it != live.end();) { Open& o = it->second;
+            bool thru = (o.side == 1 && lo < o.px) || (o.side == 0 && hi > o.px);
+            if (o.since > barStart) {   // placed / moved inside this candle: only past its baseline (review L3: a partial fill does not reset it)
+                if (o.bT != barEnd) { o.bT = barEnd; o.bLo = lo; o.bHi = hi; thru = false; }
+                else if (thru) thru = o.side == 1 ? lo < o.bLo : hi > o.bHi;
+            }
+            if (!thru && !o.thruT) { ++it; continue; }
+            if (!o.thruT) { o.thruT = ft; ++it; continue; }                // its own FILL / DEL may still be on the way
+            if (t < o.thruT + THRU_GRACE_S) { ++it; continue; }
+            if (!o.conf) ++unconfThrough;
+            piece(o, o.thruT); ++through; throughLots += o.size;   // ended there, NOT counted as filled (a FILL is the only fill)
+            keepEnded(it->first, o);
+            it = live.erase(it); }
     }
     // (review #3) the feed went silent (reconnect) or an order was not heard of for MAX_AGE_S: end what is open at `t`
-    void endAll(long long t) { for (const auto& kv : live) piece(kv.second, t); live.clear(); }
+    // (1.4.0 review M1) an order ended as traded through is remembered ENDED_S: its own FILL / DEL / MOD read late still counts
+    std::map<long long, std::pair<Open, long long> > ended; long long lateFills = 0, lateDels = 0;
+    void keepEnded(long long id, const Open& o) {
+        if (ended.size() >= ENDED_CAP) { for (auto j = ended.begin(); j != ended.end();) { if (o.thruT - j->second.second > ENDED_S) j = ended.erase(j); else ++j; }
+                                         if (ended.size() >= ENDED_CAP) ended.erase(ended.begin()); }
+        ended[id] = std::make_pair(o, o.thruT); }
+    bool onEnded(const Ev& e, std::map<long long, std::pair<Open, long long> >::iterator en) {
+        Open& o = en->second.first; const long long endT = en->second.second;
+        if (e.t - endT > ENDED_S) { ended.erase(en); return false; }
+        if (e.action == FILL) { const long long lots = std::min(o.size, e.size);
+            if (lots > 0) { Fill f; f.t = e.t; f.side = o.side; f.px = o.px; f.lots = lots; addFill(f, true); ++lateFills; }
+            o.size -= lots; if (o.size <= 0) ended.erase(en); return true; }
+        if (e.action == DEL) { if (!o.small && e.t - o.since >= minRest) addPull(e.t, o.side, o.px, o.size); ++lateDels; ended.erase(en); return true; }   // it was pulled, not taken
+        if (e.action == MOD && e.px != o.px) {   // it moved away (was not traded through): a pull from there; tracked again at its new price
+            if (!o.small && e.t - o.since >= minRest) addPull(e.t, o.side, o.px, o.size, e.px);
+            ended.erase(en); return false; }
+        if (e.action == MOD) {                   // still resting at its price after all: tracked again from this event (the gap is not counted)
+            Open x = o; ended.erase(en); if (e.size < big || live.size() >= LIVE_CAP) return true;
+            x.size = e.size; x.t0 = e.t; x.thruT = 0; x.bT = 0; x.small = false; x.conf = true; live[e.id] = x; return true; }
+        ended.erase(en); return false; }   // NEW (the id re-used) / anything else: the normal path
+    void endAll(long long t) { for (const auto& kv : live) if (!kv.second.small && kv.second.conf) piece(kv.second, t); live.clear(); }
+    // (1.4.0, review M3) the feed went dark (no event for GAP_S on the exchange clock): what rested is ended where we last heard of it and kept
+    // UNCONFIRMED - an order the exchange speaks of again goes on from that event; one never heard of in UNCONF_S is dropped (its DEL was lost)
+    void suspendAll(long long t, long long now) { for (auto& kv : live) { Open& o = kv.second; if (!o.small && o.conf) piece(o, t); o.conf = false; o.rT = now; o.t0 = std::max(o.t0, t); } ++suspends; }
+    // (1.4.0) a quiet big order is NOT dropped any more (a bid resting untouched since Asia is real); only a reloaded order never heard of again
     void dropStale(long long now) {
-        for (auto it = live.begin(); it != live.end();) { if (now - it->second.t0 > MAX_AGE_S) { piece(it->second, it->second.t0 + MAX_AGE_S); it = live.erase(it); ++stale; } else ++it; }
+        for (auto it = live.begin(); it != live.end();) { if (!it->second.conf && now - it->second.rT > UNCONF_S) { it = live.erase(it); ++stale; } else ++it; }
     }
     // (review #2) the open orders as records (written at an unload, taken back on the next load)
     void openLines(long long now, std::vector<std::string>& o) const {
-        for (const auto& kv : live) { const Open& x = kv.second; char b[200];
+        for (const auto& kv : live) { const Open& x = kv.second; if (x.small || !x.conf) continue; char b[200];   // (review L1) an order never heard of again is not carried to the next load
             std::snprintf(b, sizeof b, "O|%lld|%lld|%lld|%lld|%d|%.10g|%lld", kv.first, now, x.since, x.t0, x.side, x.px, x.size); o.push_back(b); }
     }
     // the pieces of the open orders up to `now` (an unload): recorded so the time they rested is kept
-    void closeOpenPieces(long long now) { for (auto& kv : live) { piece(kv.second, now); kv.second.t0 = now; } }
-    void reopen(long long id, const Open& o) { if (live.size() < LIVE_CAP) live[id] = o; }
+    void closeOpenPieces(long long now) { for (auto& kv : live) { if (!kv.second.small && kv.second.conf) piece(kv.second, now); kv.second.t0 = now; } }
+    // (1.4.0) an order saved at an unload is taken back UNCONFIRMED: its resting time counts only from the event that confirms it (it may have
+    // been cancelled while IRT was closed - its DEL was never heard), it is never counted as filled, and it is dropped if not heard of in 10 min
+    void reopen(long long id, const Open& o, long long now = 0) { if (live.size() >= LIVE_CAP) return; Open x = o; x.conf = false; x.rT = now > 0 ? now : o.t0; x.small = false; live[id] = x; }
     void addSeg(const Seg& s, bool rec) {
         if (segs.size() >= SEG_CAP) segs.erase(segs.begin(), segs.begin() + (std::ptrdiff_t)(SEG_CAP / 4));
         if (!segs.empty() && s.t1 < segs.back().t1) sorted = false;
         segs.push_back(s); if (rec) out.push_back(segLine(s)); }
     void addFill(const Fill& f, bool rec) { if (fills.size() >= SEG_CAP) fills.erase(fills.begin(), fills.begin() + (std::ptrdiff_t)(SEG_CAP / 4)); fills.push_back(f); if (rec) out.push_back(fillLine(f)); }
     double pullBox = 0;   // (1.2.0 review) the level strip's box size (price); 0 = every re-price counts
-    void addPull(long long t, int side, double px, long long lots) { if (pulls.size() >= PULL_CAP) pulls.erase(pulls.begin(), pulls.begin() + (std::ptrdiff_t)(PULL_CAP / 4)); Fill f; f.t = t; f.side = side; f.px = px; f.lots = lots; pulls.push_back(f); }
+    void addPull(long long t, int side, double px, long long lots, double to = NAN, bool rec = true) { if (pulls.size() >= PULL_CAP) pulls.erase(pulls.begin(), pulls.begin() + (std::ptrdiff_t)(PULL_CAP / 4)); Fill f; f.t = t; f.side = side; f.px = px; f.lots = lots; f.to = to; pulls.push_back(f); if (rec) out.push_back(pullLine(f)); }   // (1.4.0) in the day file too (Q|)
     void sortSegs() { if (!sorted) { std::stable_sort(segs.begin(), segs.end(), [](const Seg& a, const Seg& b) { return a.t1 < b.t1; }); sorted = true; } }
     static std::string segLine(const Seg& s) { char b[180]; std::snprintf(b, sizeof b, "S|%lld|%lld|%d|%.10g|%lld|%lld", s.t0, s.t1, s.side, s.px, s.size, s.since); return b; }
     static std::string fillLine(const Fill& f) { char b[128]; std::snprintf(b, sizeof b, "F|%lld|%d|%.10g|%lld", f.t, f.side, f.px, f.lots); return b; }
+    static std::string pullLine(const Fill& f) { char b[160]; if (std::isfinite(f.to)) std::snprintf(b, sizeof b, "Q|%lld|%d|%.10g|%lld|%.10g", f.t, f.side, f.px, f.lots, f.to); else std::snprintf(b, sizeof b, "Q|%lld|%d|%.10g|%lld|-", f.t, f.side, f.px, f.lots); return b; }
 private:
     void start(long long id, int side, double px, long long size, long long since, long long t0) {
         if (live.size() >= LIVE_CAP) {   // (review #10) evict the oldest, never everything
@@ -153,6 +221,7 @@ private:
         Open o; o.side = side; o.px = px; o.size = size; o.since = since; o.t0 = t0; live[id] = o; ++opened;
     }
     void piece(const Open& o, long long t) {
+        if (!o.conf || o.small) return;                                   // (1.4.0) a reloaded order not heard of again / a followed remainder
         if (t <= o.t0 || t - o.since < minRest) { ++dropShort; return; }   // never reached the rest time at this price by t: nothing counts
         Seg s; s.t0 = o.t0; s.t1 = t; s.since = o.since; s.side = o.side; s.px = o.px; s.size = o.size; addSeg(s, true);
     }
@@ -163,6 +232,7 @@ private:
 // minute (coverage); "O|id|saved|since|t0|side|price|lots" an order still resting when the indicator unloaded. Strict: a bad line is skipped.
 inline bool parseLine(const std::string& l, Seg& s, Fill& f, long long& h, int& kind, long long* oid = nullptr, Open* op = nullptr, long long* saved = nullptr) {
     kind = 0; if (l.size() < 3 || l[1] != '|') return false;
+    if (l[0] == 'V') { kind = 6; return true; }   // (1.4.0) "V|<version>|<t>": the version that wrote the lines after it
     const char* p = l.c_str() + 2; char* q = nullptr;
     auto num = [&](long long& v, bool last) { v = std::strtoll(p, &q, 10); if (q == p || (last ? *q != 0 : *q != '|')) return false; p = q + 1; return true; };
     auto dbl = [&](double& v, bool last) { v = std::strtod(p, &q); if (q == p || (last ? *q != 0 : *q != '|')) return false; p = q + 1; return true; };
@@ -183,6 +253,14 @@ inline bool parseLine(const std::string& l, Seg& s, Fill& f, long long& h, int& 
         kind = 2; return true;
     }
     if (l[0] == 'H') { if (!num(h, true) || h <= 0) return false; kind = 3; return true; }
+    if (l[0] == 'Q') {   // (1.4.0) a big order pulled: "Q|t|side|price|lots|to" (to = the price it moved to, "-" = cancelled / cut)
+        long long side = 0;
+        if (!num(f.t, false) || !num(side, false) || !dbl(f.px, false) || !num(f.lots, false)) return false;
+        if (*p == '-' && p[1] == 0) f.to = NAN; else { const double v = std::strtod(p, &q); if (q == p || *q != 0 || !std::isfinite(v)) return false; f.to = v; }
+        f.side = (int)side;
+        if (f.t <= 0 || (f.side != 0 && f.side != 1) || !std::isfinite(f.px) || !(f.px > 0) || f.lots <= 0) return false;
+        kind = 5; return true;
+    }
     if (l[0] == 'O') {
         long long id = 0, sv = 0, side = 0; Open o;
         if (!num(id, false) || !num(sv, false) || !num(o.since, false) || !num(o.t0, false) || !num(side, false) || !dbl(o.px, false) || !num(o.size, true)) return false;
@@ -247,11 +325,12 @@ inline Profile build(const Tracker& T, double p1, long long t1, double p2, long 
         P.lotSec[i] += (double)size * (double)(x1 - x0); };
     auto from = std::lower_bound(T.segs.begin(), T.segs.end(), P.w0, [](const Seg& s, long long w) { return s.t1 < w; });
     for (auto it = from; it != T.segs.end(); ++it) { const Seg& s = *it; if (s.t0 >= P.w1) continue; if (s.side == side) add(s.t0, s.t1, s.since, s.px, s.size); }
-    for (const auto& kv : T.live) { const Open& o = kv.second; if (o.side == side) add(o.t0, now, o.since, o.px, o.size); }
+    for (const auto& kv : T.live) { const Open& o = kv.second; if (o.side == side && o.conf && !o.small) add(o.t0, now, o.since, o.px, o.size); }   // (1.4.0) not a reloaded order never heard of, not a followed remainder
     for (const Fill& f : T.fills) { if (f.side != side || f.t < P.w0 || f.t > P.w1) continue; const int i = boxOf(f.px, P.org, P.dir, P.bs); if (i >= 0 && i <= ZONE_TOP) P.filled[i] += f.lots; }
     double sum = 0; for (int i = 0; i <= ZONE_TOP; ++i) sum += P.lotSec[i];
     const double avg = sum / (ZONE_TOP + 1);
-    for (int i = 0; i <= ZONE_TOP; ++i) { P.ratio[i] = avg > 0 ? std::floor(P.lotSec[i] / avg * 10 + 0.5) / 10 : 0; if (P.ratio[i] >= SHOW_X) { ++P.shown; if (P.lpoc < 0) P.lpoc = i; } }
+    for (int i = 0; i <= ZONE_TOP; ++i) { P.ratio[i] = avg > 0 && P.lotSec[i] >= (double)T.big * MIN_BOX_S ? std::floor(P.lotSec[i] / avg * 10 + 0.5) / 10 : 0;   // (1.4.0) real size first
+        if (P.ratio[i] >= SHOW_X) { ++P.shown; if (P.lpoc < 0) P.lpoc = i; } }
     long long mins = 0, alive = 0; for (long long m = P.w0 / 60; m <= (P.w1 - 1) / 60; ++m) { if (marketShut(m)) continue; ++mins; if (heart.count(m)) ++alive; }
     P.cover = mins > 0 ? (double)alive / (double)mins : 1;
     P.ok = true; return P;
@@ -277,7 +356,8 @@ inline bool parseParams(const std::string& txt, const std::string& mkt, long lon
 // event time (review #4 / #5): IRT's own stamp (the bars' clock) when it is within 5 s of the estimated chart time, else that estimate;
 // never earlier than the last event (IRT re-sends some resting orders with their old times after a re-subscription - MboRecord 1.2.0)
 inline long long eventTime(long long stamp, long long chartNow, long long last) {
-    long long t = (stamp > 0 && stamp >= chartNow - 5 && stamp <= chartNow + 5) ? stamp : chartNow;
+    // (1.4.0 review M2) a stamp in the past (a hidden chart's queued events) keeps its own time if not before the last one and under 6 h old
+    long long t = (stamp > 0 && stamp <= chartNow + 5 && (stamp >= chartNow - 5 || (stamp >= last && stamp >= chartNow - 6 * 3600))) ? stamp : chartNow;
     return t < last ? last : t;
 }
 
@@ -315,11 +395,11 @@ inline Targets buildTargets(const Tracker& T, double p1, long long t1, double p2
         const int i = boxT(px); if (i < 0) return; P.lotSec[i] += (double)size * (double)(x1 - x0); };
     auto from = std::lower_bound(T.segs.begin(), T.segs.end(), P.w0, [](const Seg& s, long long w) { return s.t1 < w; });
     for (auto it = from; it != T.segs.end(); ++it) { const Seg& s = *it; if (s.t0 >= P.w1) continue; if (s.side == side) add(s.t0, s.t1, s.since, s.px, s.size); }
-    for (const auto& kv : T.live) { const Open& o = kv.second; if (o.side == side) add(o.t0, now, o.since, o.px, o.size); }
+    for (const auto& kv : T.live) { const Open& o = kv.second; if (o.side == side && o.conf && !o.small) add(o.t0, now, o.since, o.px, o.size); }   // (1.4.0) not a reloaded order never heard of, not a followed remainder
     for (const Fill& f : T.fills) { if (f.side != side || f.t < P.w0 || f.t > P.w1) continue; const int i = boxT(f.px); if (i >= 0) P.filled[i] += f.lots; }
     double sum = 0; for (int i = 0; i < TGT_BOXES; ++i) sum += P.lotSec[i];
     const double avg = sum / TGT_BOXES; double best = 0;
-    for (int i = 0; i < TGT_BOXES; ++i) { const double raw = avg > 0 ? P.lotSec[i] / avg : 0;
+    for (int i = 0; i < TGT_BOXES; ++i) { const double raw = avg > 0 && P.lotSec[i] >= (double)T.big * MIN_BOX_S ? P.lotSec[i] / avg : 0;   // (1.4.0) real size first
         P.ratio[i] = std::floor(raw * 10 + 0.5) / 10;
         if (raw >= SHOW_X) { ++P.shown; if (raw > best) { best = raw; P.top = i; } }    // (review) the 1.5x test and the biggest on the unrounded ratio (= the nightly)
         else P.ratio[i] = std::min(P.ratio[i], SHOW_X - 0.1); }                       // a 1.46x box is not drawn and never reads "1.5x"
@@ -361,7 +441,7 @@ inline std::string bestKey(const std::string& names) {   // names separated by s
 // Not decided yet (touched, no close beyond either edge) = st 0 with touch set. Lots = fills on the box's side inside the box from the
 // touch candle's start to the deciding candle's end (or now). Fills are kept in time order (eventTime never goes back).
 static const int TURN_BARS = 3;
-struct Trace { char st = 0; int touch = -1, bar = -1; long long filled = 0; double ratio = 0; };   // ratio = the box's ratio when it was decided (the host latches it)
+struct Trace { char st = 0; int touch = -1, bar = -1; long long filled = 0, pulled = 0; double ratio = 0; long long tBar = 0; };   // (1.4.0) tBar = the deciding candle's end   // ratio = the box's ratio when it was decided (the host latches it)
 // edge (1.3.3): +1 = [lo, hi), -1 = (lo, hi] - the same half-open box as boxOf() for a wave of that direction, so a fill on the line
 // between two boxes counts in one of them only; 0 = both ends
 inline long long fillsIn(const std::vector<Fill>& F, int side, double lo, double hi, long long a, long long b, int edge = 0) {
@@ -373,7 +453,27 @@ inline long long fillsIn(const std::vector<Fill>& F, int side, double lo, double
         if (in) n += it->lots; }
     return n;
 }
-inline Trace judge(const std::vector<Bar>& B, double lo, double hi, bool support, long long w0, const std::vector<Fill>& F, long long now, int edge = 0) {
+// (1.4.0, the exchange replay) lots of `side`'s big orders PULLED from the box between a and b - a move to another price inside the same box
+// is not a pull
+inline long long pullsIn(const std::vector<Fill>& Q, int side, double lo, double hi, long long a, long long b, int edge = 0) {
+    long long n = 0; if (b < a) return 0;
+    const double eps = (hi - lo) * 1e-6;
+    auto in = [&](double px) { return edge > 0 ? (px >= lo - eps && px < hi - eps) : edge < 0 ? (px > lo + eps && px <= hi + eps) : (px >= lo - eps && px <= hi + eps); };
+    auto it = std::lower_bound(Q.begin(), Q.end(), a, [](const Fill& f, long long t) { return f.t < t; });
+    for (; it != Q.end() && it->t <= b; ++it) { if (it->side != side || it->t <= a || !in(it->px)) continue; if (std::isfinite(it->to) && in(it->to)) continue; n += it->lots; }
+    return n;
+}
+// every minute from a to b had the feed alive (`heart` = minutes t / 60 with an event); an empty set = not known (tests): true
+inline bool covered(const std::set<long long>* heart, long long a, long long b) {
+    if (!heart || heart->empty() || b <= a) return true;
+    for (long long m = a / 60; m <= (b - 1) / 60; ++m) if (!marketShut(m) && !heart->count(m)) return false;
+    return true;
+}
+// the letter of a box price reached (support = bids under price): A absorbed (taken >= pulled, price turned back within TURN_BARS candles), H held,
+// B broke and the big orders were TAKEN (filled >= pulled), P broke and they were mostly PULLED; '?' = the feed was dark over the test (no letter
+// is made up). (1.4.0) Lots pulled in the box count against the fills: 212 filled with 890 pulled is "P", not "B" (the Dec 8 replay).
+inline Trace judge(const std::vector<Bar>& B, double lo, double hi, bool support, long long w0, const std::vector<Fill>& F, long long now, int edge = 0,
+                   const std::vector<Fill>* Q = nullptr, const std::set<long long>* heart = nullptr, long long* pulledOut = nullptr) {
     Trace R; if (!(hi >= lo) || !std::isfinite(lo) || !std::isfinite(hi)) return R;
     const int side = support ? 1 : 0; const int n = (int)B.size();
     int j = (int)(std::upper_bound(B.begin(), B.end(), w0, [](long long w, const Bar& b) { return w < b.t; }) - B.begin());
@@ -383,11 +483,77 @@ inline Trace judge(const std::vector<Bar>& B, double lo, double hi, bool support
     for (int k = j; k < n; ++k) { const Bar& b = B[(size_t)k]; if (b.t > now) break;
         const bool turned = support ? b.c > hi : b.c < lo, broke = support ? b.c < lo : b.c > hi;
         if (!turned && !broke) continue;
-        R.bar = k; R.filled = fillsIn(F, side, lo, hi, a, b.t, edge);
-        R.st = turned ? (R.filled > 0 && k - j <= TURN_BARS ? 'A' : 'H') : (R.filled > 0 ? 'B' : 'P');
+        R.bar = k; R.tBar = b.t; R.filled = fillsIn(F, side, lo, hi, a, b.t + JUDGE_GRACE_S, edge);   // + the fills stamped just after its close
+        const long long pulled = Q ? pullsIn(*Q, side, lo, hi, a - PULL_PRE_S, b.t + JUDGE_GRACE_S, edge) : 0;
+        R.pulled = pulled; if (pulledOut) *pulledOut = pulled;
+        if (!covered(heart, a, b.t)) { R.st = '?'; return R; }
+        const bool taken = R.filled > 0 && R.filled >= pulled;
+        R.st = turned ? (taken && k - j <= TURN_BARS ? 'A' : 'H') : (taken ? 'B' : 'P');
         return R; }
     R.filled = fillsIn(F, side, lo, hi, a, now, edge); return R;
 }
 inline std::string lotsText(long long n) { char b[24]; if (n >= 10000) std::snprintf(b, sizeof b, "%.0fk", n / 1000.0); else if (n >= 1000) std::snprintf(b, sizeof b, "%.1fk", n / 1000.0); else std::snprintf(b, sizeof b, "%lld", n); return b; }
+
+// ---- (1.4.0) the decided letters (moved here from the host so they can be tested) ------------------------------------------------------
+// One latch per box of a tool: st 0 = touched while at 1.5x+ but not decided yet (kept, so a box whose ratio sinks while price sits in it is
+// still decided - review M5); A / H / B / P once decided. A letter is decided only when the feed has been read past the deciding candle (+5 s)
+// with no backlog (review H3: unread FILLs gave "P"). A held box is re-checked: a later close through it -> B (lots taken from the touch to that
+// candle, + 10 s) or P; a P is re-checked for fills read late (to one candle after); an H whose turn candle had fills read late -> A.
+struct Latch { double lo = 0, hi = 0, ratio = 0; bool sup = false, tgt = false; char st = 0; long long tBar = 0, filled = 0, pulled = 0, seq = 0, a = 0, tTouch = 0; int edge = 0; };
+static const size_t LATCH_CAP = 400;
+// the inputs of a decision: the bars, the fills and pulls of big orders, the feed-alive minutes, how far the feed has been read and whether the
+// last drain was capped (unread events)
+struct LatchIn { const std::vector<Bar>* B = nullptr; const std::vector<Fill>* F = nullptr; const std::vector<Fill>* Q = nullptr; const std::set<long long>* heart = nullptr;
+                 long long now = 0, readT = 0, spb = 180; bool capped = false; };
+inline Trace latchOne(std::map<std::string, Latch>& M, long long& seq, const std::string& key, bool tgt, double lo, double hi, double ratio, bool sup,
+                      long long w0, int dir, const LatchIn& in) {
+    const std::vector<Bar>& B = *in.B;
+    auto it = M.find(key);
+    auto out = [](const Latch& L) { Trace t; t.st = L.st; t.filled = L.filled; t.pulled = L.pulled; t.ratio = L.ratio; t.tBar = L.tBar; return t; };
+    if (it != M.end() && it->second.st) return out(it->second);
+    const bool pending = it != M.end();
+    if (!pending && ratio < SHOW_X) return Trace();
+    long long pulled = 0;
+    const Trace t = judge(B, lo, hi, sup, w0, *in.F, in.now, dir, in.Q, in.heart, &pulled);
+    if (t.touch < 0) return Trace();
+    auto keep = [&](char st) -> Latch& {
+        if (it == M.end()) {
+            if (M.size() >= LATCH_CAP) { auto old = M.begin(); for (auto j = M.begin(); j != M.end(); ++j) if (j->second.seq < old->second.seq) old = j; M.erase(old); }
+            Latch L; L.lo = lo; L.hi = hi; L.ratio = ratio; L.sup = sup; L.tgt = tgt; L.edge = dir; L.seq = ++seq;
+            L.a = t.touch > 0 ? B[(size_t)t.touch - 1].t : (t.touch == 0 ? B[0].t - 60 : 0); L.tTouch = B[(size_t)t.touch].t;
+            it = M.insert(std::make_pair(key, L)).first; }
+        it->second.st = st; return it->second; };
+    const bool ready = !in.capped && t.st && in.readT >= t.tBar + READ_GRACE_S;
+    if (!ready) { if (!pending) keep(0); return Trace(); }                      // touched: decided later, whatever the ratio is by then
+    if (tgt && (t.st == 'B' || t.st == 'P' || t.st == '?')) { if (pending) M.erase(it); return t; }   // (1.3.2) a target the run went through is not kept
+    Latch& L = keep(t.st); L.filled = t.filled; L.pulled = pulled; L.tBar = t.tBar; L.seq = ++seq;
+    return out(L);
+}
+inline void recheckLatches(std::map<std::string, Latch>& M, const LatchIn& in) {
+    if (in.capped) return;
+    const std::vector<Bar>& B = *in.B; const long long one = in.spb > 0 ? in.spb : 180;
+    for (auto mi = M.begin(); mi != M.end();) { Latch& L = mi->second; const int side = L.sup ? 1 : 0;
+        if (!L.st) {   // (1.4.0) touched but undecided when its wave was replaced: decided here, from its own touch candle
+            long long pulled = 0; const Trace t = judge(B, L.lo, L.hi, L.sup, L.a, *in.F, in.now, L.edge, in.Q, in.heart, &pulled);
+            if (!(t.st && in.readT >= t.tBar + READ_GRACE_S)) { ++mi; continue; }
+            if (L.tgt && (t.st == 'B' || t.st == 'P' || t.st == '?')) { mi = M.erase(mi); continue; }
+            L.st = t.st; L.filled = t.filled; L.pulled = pulled; L.tBar = t.tBar; ++mi; continue; }
+        if (L.st == '?') { ++mi; continue; }
+        ++mi;   // L stays valid (map nodes do not move)
+        auto lots = [&](long long b, long long& f, long long& q) { f = fillsIn(*in.F, side, L.lo, L.hi, L.a, b, L.edge); q = in.Q ? pullsIn(*in.Q, side, L.lo, L.hi, L.a - PULL_PRE_S, b, L.edge) : 0; };
+        if (L.st == 'P') {   // fills read late (to one candle after the break): taken after all?
+            long long f = 0, q = 0; lots(L.tBar + one, f, q); if (f > 0 && f >= q) { L.st = 'B'; L.filled = f; L.pulled = q; } continue; }
+        if (L.st == 'H' && L.tBar - L.tTouch <= (long long)TURN_BARS * one) {   // the turn's own fills read late -> absorbed
+            long long f = 0, q = 0; lots(L.tBar + JUDGE_GRACE_S, f, q); if (f > 0 && f >= q) { L.st = 'A'; L.filled = f; L.pulled = q; } }
+        if (L.st != 'A' && L.st != 'H') continue;
+        auto j = std::upper_bound(B.begin(), B.end(), L.tBar, [](long long w, const Bar& b2) { return w < b2.t; });
+        for (; j != B.end() && j->t <= in.now; ++j) if (L.sup ? j->c < L.lo : j->c > L.hi) {
+            if (in.readT < j->t + READ_GRACE_S) break;                           // its fills may not be read yet: next pass
+            long long f = 0, q = 0; lots(j->t + JUDGE_GRACE_S, f, q);
+            const long long cs = j != B.begin() ? (j - 1)->t : j->t - one;
+            if (!covered(in.heart, cs, j->t)) { L.st = '?'; L.tBar = j->t; break; }   // the feed was dark over the breaking candle: no letter made up
+            L.filled = std::max(L.filled, f); L.pulled = q;
+            L.st = L.filled > 0 && L.filled >= q ? 'B' : 'P'; L.tBar = j->t; break; } }
+}
 
 }  // namespace lqp

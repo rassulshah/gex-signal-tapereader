@@ -30,7 +30,8 @@
 
 namespace po {
 
-static const char* const VERSION = "1.1.0";
+static const char* const VERSION = "1.1.1";   // 1.1.1 (2026-12-10, the exchange replay: on a FILL, IRT's buySell is the AGGRESSOR's side - 100% of 821,726 Dec 8 fills: buySell 1 printed at the ask against a resting offer): the imbalance buy / sell lots were swapped
+// was static const char* const VERSION = "1.1.0";
 enum { NEW = 0, MOD = 1, DEL = 2, FILL = 3 };
 enum { ASK = 0, BID = 1 };
 static const size_t BOOK_CAP = 300000;              // orders tracked at most (the farthest dropped first)
@@ -143,7 +144,7 @@ public:
         const bool inWin = ms >= winStartMs() && ms < openMs();
         if (action == FILL) {
             lastTrade = px;
-            if (ms >= openMs() && ms < imbEndMs() && (side == BID || side == ASK)) fillLots[side == ASK ? 0 : 1] += size;   // offer filled = buy
+            if (ms >= openMs() && ms < imbEndMs() && (side == BID || side == ASK)) fillLots[side == BID ? 0 : 1] += size;   // (1.1.1) the FILL side is the aggressor's: BID = a buyer lifting offers
             auto it = book.find(id);
             if (it != book.end()) it->second.size = std::max(0LL, it->second.size - size);
             return;

@@ -12,7 +12,7 @@ static lvr::In gold() { lvr::In in; in.px = 3808.8; in.tick = (double)0.1f; in.b
     in.op = { O("opR", 3850, 4.0, "Build", "C93%"), O("OPoc", 3800, 3.0, "Build", "P64%"), O("S", 3825, 1.6, "Quiet", "C55%") };
     return in; }
 static int lineOf(const lvr::Out& R, const char* start) { for (size_t i = 0; i < R.lines.size(); ++i) if (R.lines[i].text.rfind(start, 0) == 0) return (int)i; return -1; }
-int main() {
+int main() { setvbuf(stdout, nullptr, _IONBF, 0);
     // (1.3.0) the 5 questions. 1 ES 10:54 (mockup v0.6): a Cob bouncing to its 62% offers at PFL, buy stops above the Cob's start, OPoc above
     lvr::In es; es.tick = 0.25; es.box = 1.0; es.px = 7121.5; es.shi = 7302; es.slo = 7108; es.closes = { 7110, 7111, 7114, 7118, 7120, 7121.5 };
     es.waveOn = true; es.wave.dir = -1; es.wave.org = 7150; es.wave.ext = 7109;
@@ -26,8 +26,8 @@ int main() {
       CHECK(R.lines[0].col == lvr::RED && R.lines[0].text == "Price is targeting the 62% retracement at 7132.92-7136.33 (PFL) with heavy offers (5.3x) resting there.");
       CHECK(R.lines[1].col == lvr::WHITE && R.lines[1].text == "Stops: buy stops likely above 7150.00 (the Cob's start) - not run; sell stops under PFL were taken at 10:36 AM (light, 0.7x).");
       CHECK(R.lines[2].col == lvr::RED && R.lines[2].text == "Options: 7150 OPoc Build (P79%), 2.9x volume above the zone - resistance.");
-      CHECK(R.lines[3].col == lvr::RED && R.lines[3].text == "Likely to reverse down from 7132.92-7136.33? heavy offers, PFL and options resistance.");
-      CHECK(R.lines[4].text == "Plan: sell 7132.92, stop 7151.00, take profit 7105.58 (1.5R)?"); }
+      CHECK(R.lines[3].col == lvr::RED && R.lines[3].text == "Likely to reverse down from 7132.92-7136.33? heavy offers and PFL.");   // (1.3.1) OPoc 7150 is 14 boxes above: not a vote at the zone
+      CHECK(R.lines.size() > 4 && R.lines[4].text == "Plan: sell 7132.92, stop 7151.00, take profit 7109.00 (1.3R)?"); }   // (1.3.1) a pullback entry: the Cob low first
     // 2 the same Cob at 11:33: price back at the low, moving down to the 1.12 extension bids; opS 7100 under them (lime)
     { lvr::In in = es; in.px = 7109.5; in.slo = 7106.25; in.closes = { 7116, 7114, 7112, 7111, 7110.75, 7109.5 };
       in.wave.pb = { B(7143.17, 7146.58, 3.3, true), B(7129.50, 7132.92, 2.7, false) };

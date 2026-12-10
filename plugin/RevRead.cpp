@@ -115,7 +115,8 @@ static const bool RV_DRAW_STRIP = false;  // (0.45.0, Rassul 2026-11-27 15:12 CT
 static const bool TD_ON_CANDLE = false;   // (0.44.2, Rassul 2026-11-27 14:24 CT "add the dots only to the range bar instead of the candle") the thrust dot is drawn only in the Range pane (lsRangeRead); its "TD" lines are still written
 static const bool RV_SHOW_I = true;    // (0.21.2, Rassul 2026-11-20 09:20 CT "im thinking of adding I back since it considers levels it should be ok.. add it", 09:24 "build": the I is shown again - strip and price badge - named key levels only (0.19.4); a candle that is also a Sw shows only the Sw)   // was false   // (0.19.5, Rassul 2026-11-19 15:34 CT "i think we should table away I for now. sweep is enough": the I is not shown - not in the letter strip, not on the candles (the wy file carries no I lines, so lsRevReadMarks and lsSDMO show none); the Sw is the mark. Set true to bring it back
 static const bool RV_SHOW_BOOKFLOW = true;   // (0.11.0) the pane's bars: true = Book Flow (resting orders added - pulled, bids / offers), false = the candle's buy / sell volume (0.6.0 - 0.10.x)
-#define RVS_VERSION "0.76.0"   // (0.76.0, Rassul 2026-12-06 19:35 CT "get rid of the CX badge"): lsRevReadMarks draws no Cx / Cx? badge on the candles (RM_CX); the climax is still decided and written (the BI after a Cx and the nightly use it)
+#define RVS_VERSION "0.76.1"   // (0.76.1) SRBack 1.2.1 (2026-12-10, the exchange replay: on a FILL, IRT's buySell is the AGGRESSOR's side - 100% of 821,726 Dec 8 fills: buySell 1 printed at the ask against a resting offer): the stop-run engine's buyers / sellers were swapped
+// was #define RVS_VERSION "0.76.0"   // (0.76.0, Rassul 2026-12-06 19:35 CT "get rid of the CX badge"): lsRevReadMarks draws no Cx / Cx? badge on the candles (RM_CX); the climax is still decided and written (the BI after a Cx and the nightly use it)
 // was #define RVS_VERSION "0.75.0"   // (0.75.0, Rassul 2026-12-06 09:40 CT "go" on the Stop Run Study, 09:44 / 09:45 "the SR Lon lo was already swept on the move lower", "how can you have stops below a level that is already ran ?"): the background stop-run engine (SRBack 1.2.0, SRLogic 1.3.0) also finds the STOPS of every run from the order feed - chains of aggressive orders 1 ms apart, the market's own rule and size - with the visit (only the first push through a level is a stop run) and publishes them (LRA_SRS_<MKT>) for Price Wave's SR box; nothing new drawn here
 // was #define RVS_VERSION "0.74.0"   // (0.74.0, Rassul 2026-12-05 11:02 CT "update the read info box of the stop run indicator to describe the tags on the pullbacks with their detail", "ok.. to all including prior"): the info box adds the newest Price Wave pullback badge (Pb / Tst / Tbo / Toi) and Rly / Cob with their order-flow letters in words (banner LRA_POF_ from lsSweepCobZig 1.48.0, PofWords.h); the top-left note ("no order feed" / "waiting for orders") goes under the Stop run rows (it was drawn over them)
 // was "0.73.0"   // (0.73.0, Rassul 2026-12-04 09:14 CT "make the signals section with a gray background. in the stop run line put the level name first like PhrL Moderate stop run"): the Signals strip on a gray band; StopRunRead 1.1.3 (the level first)
@@ -213,7 +214,7 @@ static const bool RV_TURN_BOX = true;   // (0.47.0) the info box = TurnBox.h's f
 
 namespace rvh {
 inline void stamp(cppExtension* p) {   // the literal on its own line: gex-build reads the text between the first ( and )
-    p->setVersion("0.76.0");
+    p->setVersion("0.76.1");
 }
 inline short coord(int v) { return (short)(v < SHRT_MIN ? SHRT_MIN : v > SHRT_MAX ? SHRT_MAX : v); }
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
@@ -450,7 +451,7 @@ public:
         e->eng->onEvent(e->stamp * 1000, x.action, x.implied ? -1 : x.side, (long long)x.px, x.size, x.id, x.aggr); ++e->events;
         try { e->big.onEvent(e->stamp, (int)S.spb, x.action, x.implied ? -1 : x.side, (long long)x.px, x.size, x.id, e->bigThr); } catch (...) {}   // (0.47.0)
         if (x.action == off::FILL) e->lastPx = (long long)x.px;
-        if (!x.implied && x.side >= 0 && x.action != off::MOD) e->ac.onBook(e->stamp, x.action == off::NEW ? 0 : x.action == off::DEL ? 1 : 2, x.side == off::BID, (long long)x.px, x.size);   /* (0.9.1) the book cells of the accumulation zones */
+        if (!x.implied && x.side >= 0 && x.action != off::MOD) e->ac.onBook(e->stamp, x.action == off::NEW ? 0 : x.action == off::DEL ? 1 : 2, x.action == off::FILL ? x.side == off::ASK : x.side == off::BID, (long long)x.px, x.size);   /* (0.76.1) a FILL's buySell = the aggressor: the resting order is the other side */   /* (0.9.1) the book cells of the accumulation zones */
     }
     void openSession(S_& S, Ext& e, const std::string& sess, const std::string& mkt) {
         if (e.eng) flush(e);

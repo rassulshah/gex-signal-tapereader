@@ -25,7 +25,8 @@
 #include <sys/stat.h>
 
 namespace srb {
-static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-06, Rassul 09:40 "go" on the Stop Run Study): the engine gets the market's stop chain rule (SRParams 1.1.0 stopRule, SRLogic 1.3.0) and the last 12 graded stops of this session (S lines: run candle, side, price, grade, lots, lots through, ticks past, threshold, visit) are published as LRA_SRS_<MKT> for lsSweepCobZig's SR box   // was "1.1.1";   // 1.1.1 (2026-11-30): after a restart the engine's normal is seeded from this session's journal (sr::Engine::seedNorm, SRLogic 1.2.1)   // was "1.1.0";   // 1.1.0 (2026-11-27): JFile keeps every R line (rall) for lsRevRead's stop-run context
+static const char* const VERSION = "1.2.1";   // 1.2.1 (2026-12-10, the exchange replay: on a FILL, IRT's buySell is the AGGRESSOR's side - 100% of 821,726 Dec 8 fills: buySell 1 printed at the ask against a resting offer): buyers / sellers were swapped
+// was static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-06, Rassul 09:40 "go" on the Stop Run Study): the engine gets the market's stop chain rule (SRParams 1.1.0 stopRule, SRLogic 1.3.0) and the last 12 graded stops of this session (S lines: run candle, side, price, grade, lots, lots through, ticks past, threshold, visit) are published as LRA_SRS_<MKT> for lsSweepCobZig's SR box   // was "1.1.1";   // 1.1.1 (2026-11-30): after a restart the engine's normal is seeded from this session's journal (sr::Engine::seedNorm, SRLogic 1.2.1)   // was "1.1.0";   // 1.1.0 (2026-11-27): JFile keeps every R line (rall) for lsRevRead's stop-run context
 static const long long IDLE_MS = 5000;
 inline std::string flexDir() { const char* u = std::getenv("USERPROFILE"); return u && *u ? std::string(u) + "\\InvestorRT\\rtx\\lsFlexLevels" : std::string(); }
 inline void makeDir(const std::string& p) {
@@ -183,7 +184,7 @@ struct Back {
         if (x.action == off::FILL) { if (x.size <= 0) return;
             if (x.implied || x.side < 0) { eng->onVolume(tMs, x.size); return; }
             ++fills;
-            eng->onFill(tMs, (long long)x.px, x.size, x.side == off::BID ? -1 : 1, (unsigned long long)(x.aggr ? x.aggr : x.id), (unsigned long long)(x.aggr ? x.id : 0)); }
+            eng->onFill(tMs, (long long)x.px, x.size, x.side == off::BID ? 1 : -1, (unsigned long long)(x.aggr ? x.aggr : x.id), (unsigned long long)(x.aggr ? x.id : 0)); }   // (1.2.1) buySell 1 on a FILL = a buyer
         else if (x.action == off::NEW) eng->onBook(tMs, x.side, true, (long long)x.px, x.size);
         else if (x.action == off::DEL) eng->onBook(tMs, x.side, false, (long long)x.px, x.size);
         else eng->advance(tMs);

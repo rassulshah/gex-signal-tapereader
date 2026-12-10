@@ -59,7 +59,8 @@
 #include <algorithm>
 #include <sstream>
 namespace ltc {
-static const char* const VERSION = "1.6.0";   // (1.6.0, 2026-11-03 night, Rassul "fix all" after the Liquidity Profile audit) WARM-UP + DEPTH SEED: warming() for the first 10 min of the order-by-order book after a restart; the displayed (MBP) lots the order book cannot explain (orders placed before the restart) count as real once displayed 10 min+ (seedLots) in the whole-book nodes and the king   // was "1.5.0":   // (1.5.0, Rassul 2026-11-02 13:31 CT "it should not be 1 atr, it should be bar close") HELD = a 3-min bar CLOSES beyond the zone on the defenders' side   // was "1.4.0":   // (1.4.0, 2026-11-02) + THE REAL-LIQUIDITY GRADE R S \xACP F (Grade below)   // was "1.3.0";   // (1.3.0, 2026-11-01) + the whole-book nodes (bookNodes)  // was "1.2.0";   // (1.2.0, 2026-10-29) + the KING nodes above / below (kingStep)
+static const char* const VERSION = "1.6.1";   // 1.6.1 (2026-12-10 review: a FILL's buySell is the AGGRESSOR's side): a FILL on an order not in the book counts on the other side
+// was static const char* const VERSION = "1.6.0";   // (1.6.0, 2026-11-03 night, Rassul "fix all" after the Liquidity Profile audit) WARM-UP + DEPTH SEED: warming() for the first 10 min of the order-by-order book after a restart; the displayed (MBP) lots the order book cannot explain (orders placed before the restart) count as real once displayed 10 min+ (seedLots) in the whole-book nodes and the king   // was "1.5.0":   // (1.5.0, Rassul 2026-11-02 13:31 CT "it should not be 1 atr, it should be bar close") HELD = a 3-min bar CLOSES beyond the zone on the defenders' side   // was "1.4.0":   // (1.4.0, 2026-11-02) + THE REAL-LIQUIDITY GRADE R S \xACP F (Grade below)   // was "1.3.0";   // (1.3.0, 2026-11-01) + the whole-book nodes (bookNodes)  // was "1.2.0";   // (1.2.0, 2026-10-29) + the KING nodes above / below (kingStep)
 enum Side { BID = 0, ASK = 1 };
 enum Act { NEW = 0, MOD = 1, DEL = 2, FILL = 3 };
 enum Tag { T_PENDING = 0, T_STAYS_PLUS = 1, T_STAYS = 2, T_STAYS_WEAK = 3, T_GONE = 4, T_GONE_PLUS = 5, T_MID = 6, T_EARLY = 7 };
@@ -338,7 +339,7 @@ public:
             if (it == ord.end()) return;
             { cohortPull(id, it->second.size, -1, it->second.side); logQuick(it->second.side, it->second.px, it->second.size, it->second.t0, ms); Lev& l = L(it->second.side, it->second.px); l.size -= it->second.size; l.cPull += it->second.size; } ord.erase(it); return;
         case FILL: {
-            const int rs = it != ord.end() ? it->second.side : side;
+            const int rs = it != ord.end() ? it->second.side : side == BID ? ASK : side == ASK ? BID : side;   // (1.6.1) the resting side = the other side of the aggressor
             last = px; if (hi < 0 || px > hi) hi = px; if (lo < 0 || px < lo) lo = px;
             if (!implied) { if (rs == BID) sv += size; else if (rs == ASK) bv += size; }
             for (int sd = 0; sd < 2; ++sd) for (int dj = 0; dj <= (P.zoneGate ? 2 : 0); ++dj) {   // the first trade at a followed level = its touch ((1.1.0) zone: inside +-1 tick)

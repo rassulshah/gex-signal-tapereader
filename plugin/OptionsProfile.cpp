@@ -54,7 +54,8 @@
 #pragma comment(lib, "kernel32.lib")
 #endif
 
-#define OPF_VERSION "1.4.6"   // (1.4.6, 2026-12-10 11:34 Rassul "did you update the options save to be lime"): the opS line of the read lime too (good support)
+#define OPF_VERSION "1.4.7"   // (1.4.7, 2026-12-10 independent review, Rassul "the profiles must be accurate so the read is accurate"): MenthorQ data 10+ min old publishes no Build / Hold state ("-"); a chart on another contract month than the MenthorQ file is always shifted by the measured spread, and with no chart bar at the file's time nothing is drawn (was: drawn unshifted)
+// was #define OPF_VERSION "1.4.6"   // (1.4.6, 2026-12-10 11:34 Rassul "did you update the options save to be lime"): the opS line of the read lime too (good support)
 // was #define OPF_VERSION "1.4.5"   // (1.4.5, 2026-12-10 09:37 Rassul "make options support level lime"): the opS bar lime
 // was OPF_VERSION "1.4.4"   // (1.4.4, 2026-12-10 08:30 Rassul "combine this also with options vol ... incase there is options volume confluence at the liquidity levels and see if its building"): every heavy Opt Vol strike (1.5x+) with its 30m state and call / put share also shared (LRA_PFO_ role "S")
 // was OPF_VERSION "1.4.3"   // (1.4.3, 2026-12-10 Rassul "the profiles have understanding of each other"): opR / OPoc / opS published for the other profiles (LRA_PFO_, ProfileBoard.h)
@@ -73,8 +74,8 @@ struct OPState {
     std::string mkt, sym, chart, root; long spb = 0;
     std::string path; long long stamp = -2, checkMs = -100000, statusMs = -100000, boardMs = -100000;
     ovl::Hist H; dl::Data D; bool ovBad = false;
-    long nbOff = -1; long long stampOff = -3; double off = 0; bool offOk = false;
-    opf::Out out; long long outKey = 0; double outPx = 0; int outDir = 0; double outOrg = 0, outExt = 0, outOff = 0;
+    long nbOff = -1; long long stampOff = -3; double off = 0; bool offOk = false; std::string offWhy;   // (1.4.7) why the offset was refused
+    opf::Out out; long long outKey = 0; double outPx = 0; int outDir = 0; double outOrg = 0, outExt = 0, outOff = 0; bool outOffOk = true;
     opf::Ctx ctx; std::string ctxText = "none";
     bool hasRect = false; bb::Rect rect; std::string place = "none";
     long long pfoMs = -100000; std::string pfoLast; int pfoN = 0;   // (1.4.3) the LRA_PFO_ record
@@ -143,16 +144,26 @@ void OptionsProfile::contractOffset(OPState& S)
 {
     const long n = getBarCount();
     if (n == S.nbOff && S.stamp == S.stampOff) return;
-    S.nbOff = n; S.stampOff = S.stamp; S.off = 0; S.offOk = true;
+    S.nbOff = n; S.stampOff = S.stamp; S.off = 0; S.offOk = true; S.offWhy.clear();
     const char* sy = getSymbol(); const std::string chartSym = sy ? sy : "";
-    if (S.D.chartSym.empty() || dl::sameContract(chartSym, S.D.chartSym) || !S.D.hasPrice || S.D.asofSo < 0 || n < 2) return;
-    RTARRAY cl(barClose); RTARRAYI dt(barDateTime); if ((long)cl.count < n || (long)dt.count < n) return;
-    for (long i = n - 1, lo = std::max(0L, n - 3000); i >= lo; --i) {
-        struct tm t; std::memset(&t, 0, sizeof t); getLocaltime((RTDATE)dt[i], &t);
-        const double so = t.tm_hour * 3600.0 + t.tm_min * 60.0 + t.tm_sec;
-        const bool sameDay = (S.D.y == 0) || (t.tm_year + 1900 == S.D.y && t.tm_mon + 1 == S.D.mo && t.tm_mday == S.D.d);
-        if (sameDay && so <= S.D.asofSo) { float o = 0; if (dl::offsetFor((float)cl[i], S.D.px, o, S.D.em)) S.off = o; /* (review) the file's EM: a gap under 0.25 EM is quote timing noise, never a shift */ else S.offOk = false; return; }
-    }
+    if (S.D.chartSym.empty() || dl::sameContract(chartSym, S.D.chartSym)) return;   // MenthorQ's own contract month: strikes are prices
+    // (1.4.7) another contract month for sure: the measured spread is required - never drawn unshifted (retried on the next pass)
+    auto refuse = [&](const char* why) { S.offOk = false; S.offWhy = why; S.nbOff = -1; };
+    if (!S.D.hasPrice || S.D.asofSo < 0) { refuse("another contract month and no MenthorQ price / time to measure the spread"); return; }
+    if (n < 2) { refuse("chart not loaded yet"); return; }
+    RTARRAY cl(barClose); RTARRAYI dt(barDateTime); if ((long)cl.count < n || (long)dt.count < n) { refuse("chart not loaded yet"); return; }
+    auto dayOf = [&](long i, double& so) -> long long { struct tm t; std::memset(&t, 0, sizeof t); getLocaltime((RTDATE)dt[i], &t);
+        so = t.tm_hour * 3600.0 + t.tm_min * 60.0 + t.tm_sec; return (long long)(t.tm_year + 1900) * 10000 + (t.tm_mon + 1) * 100 + t.tm_mday; };
+    long hit = -1;
+    if (S.D.y > 0) {   // (1.4.7 review) binary search over ALL bars (was: the last 3,000 - too few on 5-15 s charts): the last bar of the file's day at / before its time
+        const long long want = (long long)S.D.y * 10000 + S.D.mo * 100 + S.D.d; long lo = 0, hi = n - 1;
+        while (lo <= hi) { const long mid = lo + (hi - lo) / 2; double so = 0; const long long dy = dayOf(mid, so);
+            if (dy < want || (dy == want && so <= S.D.asofSo)) { if (dy == want) hit = mid; lo = mid + 1; } else hi = mid - 1; }
+    } else {           // no date in the file: the latest bar at / before its time of day
+        for (long i = n - 1, lo = std::max(0L, n - 3000); i >= lo; --i) { double so = 0; dayOf(i, so); if (so <= S.D.asofSo) { hit = i; break; } } }
+    if (hit < 0) { refuse("no chart candle at the MenthorQ file's time"); return; }
+    float o = 0;   // another month: the whole measured spread (no 0.25 EM noise rule), refused over 3%
+    if (dl::offsetFor((float)cl[hit], S.D.px, o)) S.off = o; else refuse("spread over 3%");
 }
 
 // lsSweepCobZig's latest Rly / Cob (LRA_PBA_: "<ms>|dir,origin,extreme,time,active[,...]") - the OPoc zone; older than 10 min = none
@@ -181,7 +192,7 @@ void OptionsProfile::status(OPState& S, long long nowMs)
     const opf::Out& o = S.out;
     f << "VERSION,lsOptionsProfile " << OPF_VERSION << ",OptProfileLogic " << opf::VERSION << ",OptVolLogic " << ovl::VERSION << "\n"
       << "FILE," << S.path << ",strikes " << S.H.k.size() << ",grids " << S.H.v.size() << (S.ovBad ? ",MALFORMED volume rows" : "") << ",symbol " << S.D.chartSym << "\n"
-      << "OFFSET," << S.off << (S.offOk ? "" : " (refused: over 3%)") << "\n"
+      << "OFFSET," << S.off << (S.offOk ? std::string() : " (refused: " + S.offWhy + ")") << "\n"
       << "CTX," << S.ctxText << "\n"
       << "PLACE," << S.place << "\n"
       << "OUT," << (o.ok ? "ok" : o.why) << ",30m " << (o.hasAdd ? opf::hhmm(o.t0) + "-" + opf::hhmm(o.t1) : std::string("none")) << (o.reset > 0 ? ",expiry reset " + opf::hhmm(o.reset) : std::string())
@@ -219,11 +230,11 @@ void OptionsProfile::pump()
     const long n = getBarCount(); double px = 0;
     if (n > 0) { RTARRAY c(barClose); if ((long)c.count >= n) px = (double)c[n - 1]; }
     const long long key = S->H.ok() ? S->H.t.back() : 0;
-    if (key != S->outKey || px != S->outPx || S->ctx.dir != S->outDir || S->ctx.org != S->outOrg || S->ctx.ext != S->outExt || S->off != S->outOff || S->stamp == -1) {
-        S->outKey = key; S->outPx = px; S->outDir = S->ctx.dir; S->outOrg = S->ctx.org; S->outExt = S->ctx.ext; S->outOff = S->off;
+    if (key != S->outKey || px != S->outPx || S->ctx.dir != S->outDir || S->ctx.org != S->outOrg || S->ctx.ext != S->outExt || S->off != S->outOff || S->offOk != S->outOffOk || S->stamp == -1) {
+        S->outKey = key; S->outPx = px; S->outDir = S->ctx.dir; S->outOrg = S->ctx.org; S->outExt = S->ctx.ext; S->outOff = S->off; S->outOffOk = S->offOk;
         S->out = (S->offOk && S->D.hasPrice) ? opf::build(S->H, S->off, px, S->D.em, S->ctx) : opf::Out();
         if (!S->D.hasPrice && S->out.why.empty()) S->out.why = "no dealer file";
-        if (!S->offOk) S->out.why = "contract offset over 3%";
+        if (!S->offOk) S->out.why = "contract offset refused: " + S->offWhy;
     }
     status(*S, now);
 }
@@ -254,10 +265,10 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             if (o.ok && !stale) { const int ix[3] = { o.up, o.poc, o.dn }; const char* nm[3] = { "opR", "OPoc", "opS" };
                 for (int k = 0; k < 3; ++k) { const int i = ix[k]; if (i < 0 || (size_t)i >= o.rows.size() || !std::isfinite(o.rows[(size_t)i].px)) continue;
                     pfb::Opt q; q.role = nm[k]; q.px = o.rows[(size_t)i].px; q.ratio = std::isfinite(o.rows[(size_t)i].rTot) ? o.rows[(size_t)i].rTot : 0;
-                    q.state = o.hasAdd ? opf::stateShort(opf::stateOf(o, i)) : "-"; q.cp = opf::cpText(o.rows[(size_t)i]); po.push_back(q); }
+                    q.state = o.hasAdd && !old ? opf::stateShort(opf::stateOf(o, i)) : "-"; q.cp = opf::cpText(o.rows[(size_t)i]); po.push_back(q); }   // (1.4.7) 10+ min old data: no state
                 for (size_t i = 0; i < o.rows.size() && po.size() < 40; ++i) { const opf::Row& r = o.rows[i];   // (1.4.4) every heavy strike: Opt Vol 1.5x+
                     if (!std::isfinite(r.px) || !std::isfinite(r.rTot) || r.rTot < 1.5) continue;
-                    pfb::Opt q; q.role = "S"; q.px = r.px; q.ratio = r.rTot; q.state = o.hasAdd ? opf::stateShort(opf::stateOf(o, (int)i)) : "-"; q.cp = opf::cpText(r); po.push_back(q); } }
+                    pfb::Opt q; q.role = "S"; q.px = r.px; q.ratio = r.rTot; q.state = o.hasAdd && !old ? opf::stateShort(opf::stateOf(o, (int)i)) : "-"; q.cp = opf::cpText(r); po.push_back(q); } }
             std::string body; for (const pfb::Opt& q : po) body += q.role + "@" + pfb::num(q.px) + "@" + pfb::num(q.ratio) + "@" + q.state + "@" + q.cp + ";";
             if (body != S->pfoLast || now - S->pfoMs >= 2000 || now < S->pfoMs) { S->pfoLast = body; S->pfoMs = now; S->pfoN = (int)po.size(); bb::bbSet(bb::key("LRA_PFO_", S->sym, S->spb, S->chart), pfb::encOpts(now, po)); } }
         const unsigned bg = (unsigned)getBackgroundColor();
@@ -352,6 +363,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - Opt Vol (today) and 30m change columns from MenthorQ, OpRes / OpSup / OPoc lines and the options read; sits left of the Limit Profile's Key Levels column.");
-    p->setVersion("1.4.6");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("1.4.7");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }

@@ -29,7 +29,9 @@
 
 namespace lvq {
 
-static const char* const VERSION = "1.1.1";   // 1.1.1: a kept (older) filled node keeps its lots
+static const char* const VERSION = "1.2.1";   // 1.2.1 (review L2): pulled lots net out only the lots that came back
+// was static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-10 independent review): refilled = orders that arrived after the last fill; a fill beats a pull only with as many lots; a pull before the newest arrival does not count; a reclaimed level is no longer "broken"; reloaded-unheard orders and followed remainders are not resting liquidity
+// was static const char* const VERSION = "1.1.1";   // 1.1.1: a kept (older) filled node keeps its lots
 // was static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-10): Group.filled (lots) for the strip label and the Levels Read
 // was static const char* const VERSION = "1.0.0";
 enum St { RESTING = 0, PULLED = 1, FILLED = 2, REFILLED = 3, NEWN = 4, BROKEN = 5 };
@@ -65,6 +67,7 @@ inline std::string shortName(const std::string& n) {
 }
 
 struct Node { int side = 0; long long box = 0; double lo = 0, hi = 0, lotSec = 0, ratio = 0; long long live = 0, pulled = 0, filled = 0, fresh = 0;
+              long long lastFill = 0, newest = 0, afterFill = 0, firstPull = 0, reArr = 0;   // (1.4.0 review L2) the first pull's time, lots that arrived after it   // (1.2.0) the last fill's time, the newest live order's arrival, lots that arrived after the last fill
               int st = RESTING; int lvl = -1; bool shown = false, kept = false; };
 struct Group { int side = 0, st = RESTING, lvl = -1; double lo = 0, hi = 0, ratio = 0; bool top = false; long long filled = 0; };   // (1.3.0) filled = lots traded against its nodes (last 30 min)
 struct Kept { int side = 0; long long box = 0; double ratio = 0; long long t = 0; int lvl = -1; long long filled = 0; };   // (1.1.1) filled = the most lots seen filled there
@@ -99,19 +102,28 @@ inline Result build(const lqp::Tracker& T, const std::vector<pfb::Level>& levels
     for (auto it = from; it != T.segs.end(); ++it) { const lqp::Seg& s = *it;
         const long long x0 = std::max(std::max(s.t0, s.since + T.minRest), w0), x1 = std::min(s.t1, now); if (x1 <= x0) continue;
         if (Node* x = nodeAt(s.side, s.px)) x->lotSec += (double)s.size * (double)(x1 - x0); }
-    for (const auto& kv : T.live) { const lqp::Open& o = kv.second; Node* x = nodeAt(o.side, o.px); if (!x) continue;
+    for (auto it = T.fills.rbegin(); it != T.fills.rend() && it->t >= now - P.fillS; ++it) if (it->t <= now) { if (Node* x = nodeAt(it->side, it->px)) { x->filled += it->lots; x->lastFill = std::max(x->lastFill, it->t); } }
+    for (const auto& kv : T.live) { const lqp::Open& o = kv.second; if (!o.conf || o.small) continue; Node* x = nodeAt(o.side, o.px); if (!x) continue;   // (1.2.0 LiqProfile 1.4.0) not reloaded-unheard / followed remainders
         const long long x0 = std::max(std::max(o.t0, o.since + T.minRest), w0); if (now > x0) x->lotSec += (double)o.size * (double)(now - x0);
-        x->live += o.size; if (o.since >= now - P.newS) x->fresh += o.size; }
-    for (auto it = T.fills.rbegin(); it != T.fills.rend() && it->t >= now - P.fillS; ++it) if (it->t <= now) { if (Node* x = nodeAt(it->side, it->px)) x->filled += it->lots; }
-    for (auto it = T.pulls.rbegin(); it != T.pulls.rend() && it->t >= now - P.pullS; ++it) if (it->t <= now) { if (Node* x = nodeAt(it->side, it->px)) x->pulled += it->lots; }
+        x->live += o.size; if (o.since >= now - P.newS) x->fresh += o.size;
+        x->newest = std::max(x->newest, o.since); if (x->lastFill > 0 && o.since > x->lastFill) x->afterFill += o.size; }
+    // (1.2.0, review M8) an order moved out of the box and back is not "pulled"; (1.4.0 review L2) only the lots that came back are netted out
+    // (was: every pull before the newest arrival dropped - a 500-lot wall pulled then one new 25-lot order read "not pulled")
+    for (auto it = T.pulls.rbegin(); it != T.pulls.rend() && it->t >= now - P.pullS; ++it) if (it->t <= now) { if (Node* x = nodeAt(it->side, it->px)) { x->pulled += it->lots; x->firstPull = x->firstPull ? std::min(x->firstPull, it->t) : it->t; } }
+    for (const auto& kv : T.live) { const lqp::Open& o = kv.second; if (!o.conf || o.small) continue; Node* x = nodeAt(o.side, o.px); if (x && x->firstPull && o.since > x->firstPull) x->reArr += o.size; }
+    for (auto& kv : N) { Node& x = kv.second; x.pulled = std::max(0LL, x.pulled - x.reArr); }
     // ratios per side: the box / the average box of that side that holds any big orders in the window
     double sum[2] = { 0, 0 }; int cnt[2] = { 0, 0 };
     for (const auto& kv : N) if (kv.second.lotSec > 0) { sum[kv.second.side] += kv.second.lotSec; ++cnt[kv.second.side]; }
     for (auto& kv : N) { Node& x = kv.second; const double avg = cnt[x.side] ? sum[x.side] / cnt[x.side] : 0;
         x.ratio = avg > 0 ? x.lotSec / avg : 0; x.lvl = levelOf(levels, x.side, x.box, bs, P.reach);
         const bool through = x.side == 0 ? last >= x.hi + bs : last < x.lo - bs;   // offers: price a box above them; bids: a box below
-        if (x.filled > 0) x.st = x.live >= T.big ? REFILLED : through ? BROKEN : FILLED;
+        // (1.2.0, review M6 / M7) refilled = big orders that ARRIVED after the last fill (not the ones there all along); a fill wins over a pull
+        // only when as many lots were filled as pulled
+        const long long refill = x.lastFill > 0 ? x.afterFill : 0;
+        if (x.filled > 0 && x.filled >= x.pulled) x.st = refill >= T.big ? REFILLED : through ? BROKEN : FILLED;
         else if (x.pulled > 0 && x.pulled >= x.live) x.st = PULLED;
+        else if (x.filled > 0) x.st = refill >= T.big ? REFILLED : through ? BROKEN : FILLED;
         else if (x.live >= T.big && x.fresh * 10 >= x.live * 8 && x.ratio >= P.showX) x.st = NEWN;
         else x.st = RESTING;
         if (x.st == BROKEN && x.lvl >= 0 && x.ratio >= P.levelX) M.broken[levels[(size_t)x.lvl].name] = now; }   // (review) filled and traded through between two builds
@@ -144,7 +156,10 @@ inline Result build(const lqp::Tracker& T, const std::vector<pfb::Level>& levels
         if (px <= last && (R.lvlBelow < 0 || px > levels[(size_t)R.lvlBelow].px)) R.lvlBelow = (int)i; }
     auto verdict = [&](int li, bool above) -> int {
         if (li < 0) return V_NONE;
-        if (M.broken.count(levels[(size_t)li].name)) return V_BROKEN;
+        if (M.broken.count(levels[(size_t)li].name)) {   // (1.2.0, review L4) reclaimed: new orders (or a refill) at the level again clear "broken"
+            const long long lb0 = (long long)std::floor(levels[(size_t)li].px / bs + 1e-9); bool back = false;
+            for (const Group& g : R.groups) if (g.lvl == li && g.side == (above ? 0 : 1) && (g.st == NEWN || g.st == REFILLED) && (long long)std::floor((g.lo + g.hi) / 2 / bs) >= lb0 - P.reach - 1 && (long long)std::floor((g.lo + g.hi) / 2 / bs) <= lb0 + P.reach + 1) back = true;
+            if (back) M.broken.erase(levels[(size_t)li].name); else return V_BROKEN; }
         const int want = above ? 0 : 1; int best = -1;   // priority: filled > pulled > refilled > resting / new
         static const int PR[] = { 1, 3, 4, 2, 1, 0 };
         const long long lb = (long long)std::floor(levels[(size_t)li].px / bs + 1e-9);   // (review) two levels in one box share its nodes

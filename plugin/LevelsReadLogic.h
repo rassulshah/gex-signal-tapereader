@@ -17,7 +17,8 @@
 
 namespace lvr {
 
-static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-10 11:08 Rassul "i want the read to answer these questions as a starting point. 1) what level is price targeting 2) Is there liquidity there? 3) Are stops there? 4) Is there options support, resistance or activity there? 5) Is price likely to continue or reverse? for example, Price is targeting a 61% retracement with <heavy, light, moderate> pullback liquidity at <price level>"; 11:34 "yes to all"): one line per question + the plan (mockup levels-read v0.6)
+static const char* const VERSION = "1.3.1";   // 1.3.1 (2026-12-10 independent review + Rassul "the profiles must be accurate so the read is accurate"): the stop runs are read on the Stop Spike's clock, a run is fresh for 8 candles (it is posted up to 3 candles after the SR candle), price targets the NEAREST box with 2.0x+ (else the biggest), options vote only within 2 boxes of the zone, level names matched across spellings (AsiaLO = ALO), a pullback entry's first profit is the wave's extreme
+// was static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-10 11:08 Rassul "i want the read to answer these questions as a starting point. 1) what level is price targeting 2) Is there liquidity there? 3) Are stops there? 4) Is there options support, resistance or activity there? 5) Is price likely to continue or reverse? for example, Price is targeting a 61% retracement with <heavy, light, moderate> pullback liquidity at <price level>"; 11:34 "yes to all"): one line per question + the plan (mockup levels-read v0.6)
 // was static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-10 Rassul "mention how many contracts in the box , levels etc."): the lots filled and the trace (absorbed / held / broke / pulled) in the read
 // was static const char* const VERSION = "1.1.0";   // 1.1.0: price's point of view, pullback -> target -> levels, options confluence, review fixes
 // was static const char* const VERSION = "1.0.0";
@@ -25,6 +26,12 @@ static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-10 11:08 Rassul 
 enum Col { WHITE = 0, GREEN = 1, RED = 2, GREY = 3, LIME = 4 };   // (1.3.0) LIME = an options support (as the opS bar)
 struct Line { int col = WHITE; std::string text; };
 
+// (1.3.1, review M13 / O2) a profile record "<ms>|..." is used while at most 10 min old: IRT does not redraw a quiet chart, so its profiles post
+// less often than every 30 s; an older one (a profile removed or stuck) is not used
+inline bool fresh(const std::string& v, long long nowMs, long long maxMs = 600000) {
+    const size_t b = v.find('|'); if (b == std::string::npos || b == 0 || b > 19) return false;
+    const std::string h = v.substr(0, b); char* e = nullptr; const long long ms = std::strtoll(h.c_str(), &e, 10); if (!e || *e) return false;   // (h kept alive: e points into it)
+    return nowMs >= ms && nowMs - ms <= maxMs; }
 // (1.3.0) the Stop Spike's latest confirmed stop run of this session (LRA_SSP_<MKT>, the SR column's line)
 struct StopRun { bool ok = false; int dir = 0; std::string name; long long t = 0; double x = -1; int mag = 0; };   // dir +1 = sell stops under a low were taken, -1 = buy stops over a high; t = the SR candle's end (local s); mag 1 / 2 / 3 = light / moderate / big
 inline bool decStopRun(const std::string& v, long long nowMs, long long session, StopRun& R) {
@@ -108,6 +115,13 @@ inline int rank(const std::string& t0) {
     if (t == "VAH" || t == "VAL" || t == "DPOC" || t == "WPOC") return 20;
     return 30;
 }
+// (1.3.1) one spelling per level for matching (the Stop Spike says AsiaLO / LonHI, the Limit Profile may say ALO / LHI)
+inline std::string canon(const std::string& t0) { const std::string t = upper(t0);
+    return t == "ASIAHI" ? "AHI" : t == "ASIALO" ? "ALO" : t == "LONHI" ? "LHI" : t == "LONLO" ? "LLO" : t; }
+inline bool nameHas(const std::string& merged, const std::string& name) {   // "ONL/AsiaLO" has "ALO"
+    if (name.empty()) return false;
+    const std::string c = canon(name); size_t a = 0;
+    for (;;) { const size_t e = merged.find('/', a); if (canon(merged.substr(a, e == std::string::npos ? std::string::npos : e - a)) == c) return true; if (e == std::string::npos) return false; a = e + 1; } }
 inline std::string best(const std::string& merged) {   // "ONL/AsiaLO" -> "ONL"
     std::string b; int br = 1000; size_t a = 0;
     for (;;) { const size_t e = merged.find('/', a); const std::string t = merged.substr(a, e == std::string::npos ? std::string::npos : e - a);
@@ -230,7 +244,8 @@ inline Out build(const In& in) {
     int mv = 0;   // the reaction: the last closes
     if (in.closes.size() >= 2) { const double a = in.closes.front(), b = in.closes.back(); if (b - a > in.box * 0.5) mv = 1; else if (a - b > in.box * 0.5) mv = -1; }
     // (1.3.0) a stop run the Stop Spike confirmed in the last 5 candles: price is expected to turn - it now targets the other way
-    const bool srFresh = in.sr.ok && in.now > 0 && in.now >= in.sr.t && in.now - in.sr.t <= 5LL * (in.spb > 0 ? in.spb : 180);
+    // (1.3.1) counted from the SR candle + 3: the run is only posted once its pivot is decided (up to 3 candles after)
+    const bool srFresh = in.sr.ok && in.now > 0 && in.now >= in.sr.t && in.now - in.sr.t <= 8LL * (in.spb > 0 ? in.spb : 180);
     if (srFresh) mv = in.sr.dir;
     Tgt T;
     auto fromBox = [&](const pfb::Box& b, bool res, int kind, const std::string& where) {
@@ -247,13 +262,18 @@ inline Out build(const In& in) {
         auto lvlIn = [&](double lo, double hi) { const At a = at(in, lo, hi, pad * 0.5, 0); return a.lvls.empty() ? std::string() : " (" + a.lvls[0] + ")"; };
         // the pullback box price is in / heading to (between price and the origin), else the target box beyond the extreme ahead
         const pfb::Box* pbIn = nullptr; const pfb::Box* pbAhead = nullptr; const pfb::Box* tgAhead = nullptr;
+        // (1.3.1, review M12) price meets the NEAREST box with 2.0x+ first (price hunts the next liquidity); none -> the biggest (gold first)
+        auto pick = [](const pfb::Box*& cur, const pfb::Box& b, double dist, double& curD) {
+            const bool heavy = b.ratio >= 2.0, curHeavy = cur && cur->ratio >= 2.0;
+            if (!cur || (heavy && !curHeavy) || (heavy && curHeavy && dist < curD) || (!heavy && !curHeavy && ((b.gold && !cur->gold) || (b.gold == cur->gold && b.ratio > cur->ratio)))) { cur = &b; curD = dist; } };
+        double dPb = 0, dTg = 0;
         for (const pfb::Box& b : W.pb) { if (boxGone(b)) continue;
             if (px >= b.lo && px <= b.hi) pbIn = &b;
             const bool ahead = up ? b.hi < px : b.lo > px;   // a Rly pulls back DOWN to its bids, a Cob bounces UP to its offers
-            if (ahead && (!pbAhead || (b.gold && !pbAhead->gold) || (b.gold == pbAhead->gold && b.ratio > pbAhead->ratio))) pbAhead = &b; }
+            if (ahead) pick(pbAhead, b, up ? px - b.hi : b.lo - px, dPb); }
         for (const pfb::Box& b : W.tg) { if (boxGone(b)) continue;
             const bool ahead = up ? b.lo > px : b.hi < px;
-            if (ahead && (!tgAhead || (b.gold && !tgAhead->gold) || (b.gold == tgAhead->gold && b.ratio > tgAhead->ratio))) tgAhead = &b; }
+            if (ahead) pick(tgAhead, b, up ? b.lo - px : px - b.hi, dTg); }
         const bool pulling = mv == -W.dir || (mv == 0 && (up ? px < W.ext : px > W.ext) && !tgAhead);   // moving back toward the origin
         auto pbWhere = [&](const pfb::Box& b) { return "the " + retTxt(std::fabs((b.lo + b.hi) / 2 - W.ext) / span) + " retracement at " + rng(b.lo, b.hi) + lvlIn(b.lo, b.hi); };
         auto tgWhere = [&](const pfb::Box& b) { const double e = b.ext > 0 ? b.ext : std::fabs(W.org - (b.lo + b.hi) / 2) / span; return "the " + extTxt(e) + " extension at " + rng(b.lo, b.hi) + lvlIn(b.lo, b.hi); };
@@ -349,12 +369,12 @@ inline Out build(const In& in) {
             if (T.state == "taken") { cont += 1; whyC.push_back(std::string(T.res ? "offers" : "bids") + " being taken"); }
         } else { cont += 1; whyC.push_back("no big orders there"); }
         { const At a = at(in, T.lo, T.hi, pad * 0.5, 0); if (!a.lvls.empty()) { rev += 1; why.push_back(a.lvls[0]); } }
-        if (ot && optCounts(ot) && (T.res ? ot->px >= T.lo - 2 * pad : ot->px <= T.hi + 2 * pad)) { rev += 1; why.push_back(std::string("options ") + (ot->px < px ? "support" : "resistance")); }
+        if (ot && optCounts(ot) && ot->px >= T.lo - 3 * pad && ot->px <= T.hi + 3 * pad) { rev += 1; why.push_back(std::string("options ") + (ot->px < px ? "support" : "resistance")); }   // (1.3.1, M11) at / just past the zone only (3 boxes, as the stops)
         if (ot && ot->state == "Quiet") { cont += 1; whyC.push_back("options quiet"); }
         bool runHere = false;   // the stops AT this target were already run: the run's level (by name) in the zone or just beyond it
         if (in.sr.ok && ((T.res && in.sr.dir < 0) || (!T.res && in.sr.dir > 0)))
             for (const pfb::Level& x : in.lv) { if (!std::isfinite(x.px) || in.sr.name.empty()) continue;
-                bool hit = false; size_t a0 = 0; for (;;) { const size_t e = x.name.find('/', a0); if (x.name.substr(a0, e == std::string::npos ? std::string::npos : e - a0) == in.sr.name) hit = true; if (e == std::string::npos) break; a0 = e + 1; }
+                const bool hit = nameHas(x.name, in.sr.name);   // (1.3.1) AsiaLO = ALO
                 if (hit && (T.res ? x.px >= T.lo - pad && x.px <= T.hi + 3 * pad : x.px <= T.hi + pad && x.px >= T.lo - 3 * pad)) runHere = true; }
         if (runHere) { rev += 1; why.push_back("stops already run"); }
         else if (std::isfinite(likelyPx) && std::fabs(likelyPx - (T.res ? T.hi : T.lo)) <= 3 * pad) { cont += 1; whyC.push_back("stops just beyond"); }
@@ -376,9 +396,9 @@ inline Out build(const In& in) {
         if (wave && T.kind == 1) far = buy ? std::min(far, W.org) : std::max(far, W.org);   // a pullback entry: the wave's start is the line
         const double stop = buy ? far - in.box : far + in.box;
         double tp = NAN;
-        if (wave) { for (const pfb::Box& b : (T.kind == 1 ? W.tg : W.pb)) { if (boxGone(b) || b.ratio < 2.0) continue; const double e = buy ? b.lo : b.hi;
-                        if ((buy ? e > entry : e < entry) && (!std::isfinite(tp) || (buy ? e < tp : e > tp))) tp = e; }
-                    if (!std::isfinite(tp) && T.kind == 1) tp = W.ext; }
+        if (wave && T.kind == 1 && (buy ? W.ext > entry : W.ext < entry)) tp = W.ext;   // (1.3.1) a pullback entry: the wave's extreme first (his PB Rev T1)
+        if (wave && !std::isfinite(tp)) { for (const pfb::Box& b : (T.kind == 1 ? W.tg : W.pb)) { if (boxGone(b) || b.ratio < 2.0) continue; const double e = buy ? b.lo : b.hi;
+                        if ((buy ? e > entry : e < entry) && (!std::isfinite(tp) || (buy ? e < tp : e > tp))) tp = e; } }
         if (!std::isfinite(tp)) { for (const Zone& z : zones(in)) { if (!meaningful(z)) continue; const double e = buy ? z.lo : z.hi;
                                       if ((buy ? e > entry + pad : e < entry - pad) && (!std::isfinite(tp) || (buy ? e < tp : e > tp))) tp = e; } }
         if (std::isfinite(tp) && (buy ? (tp > entry && entry > stop) : (tp < entry && entry < stop))) {

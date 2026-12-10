@@ -121,6 +121,14 @@ int main() {
     { std::vector<pfb::Level> o; CHECK(pfb::decLevels("1000|PDH@7200@55@extra;ONL@7100@-1", 1000, o) && o.size() == 2);   // extra fields accepted
       std::vector<pfb::Level> e; e.push_back(pfb::Level()); e.back().name = "X"; e.back().px = NAN; e.push_back(pfb::Level()); e.back().name = "Y"; e.back().px = 5;
       CHECK(pfb::encLevels(7, e) == "7|Y@5@-1"); }
+    { // (review L2) a 500-lot wall pulled, then one new 25-lot order there: still PULLED (only the re-arrived lots net out)
+      lqp::Tracker T; T.big = 25; T.pullBox = 1.0;
+      T.onEvent(ev(lqp::NEW, 1, 7199.0, 500, 1, 1000)); T.onEvent(ev(lqp::DEL, 1, 7199.0, 500, 1, 1600)); T.onEvent(ev(lqp::NEW, 1, 7199.0, 25, 2, 1650));
+      for (int k = 0; k < 3; ++k) T.onEvent(ev(lqp::NEW, 1, 7195.0 + k, 25, 10 + k, 1000));   // other bid boxes (the strip's average)
+      T.sortSegs(); lvq::Params P; P.boxTicks = 4; lvq::Memory M; std::vector<pfb::Level> L; pfb::Level l; l.name = "ONL"; l.px = 7199.5; L.push_back(l);
+      const lvq::Result R = lvq::build(T, L, 7203.0, 0.25, 1700, 1, P, M);
+      long long pulled = -1; for (const auto& x : R.nodes) if (x.side == 1 && 7199.0 >= x.lo && 7199.0 < x.hi) pulled = x.pulled;
+      CHECK(pulled == 475); }
     std::printf(fails ? "FAILED %d of %d\n" : "ALL PASS: %d checks\n", fails ? fails : n, n);
     return fails ? 1 : 0;
 }

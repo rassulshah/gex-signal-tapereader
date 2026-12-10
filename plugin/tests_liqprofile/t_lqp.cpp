@@ -21,8 +21,10 @@ int main() {
     CHECK(T.segs.size() == 1 && T.segs[0].size == 12 && T.segs[0].since == 1000 && T.fills.size() == 1 && T.live.count(1) && T.live[1].size == 11 && T.live[1].since == 1000);
     T.onEvent(ev(MOD, 1, 100.0, 11, 1, 1100));          // IRT's MOD to the rest after a fill: nothing changes
     CHECK(T.segs.size() == 1 && T.live[1].t0 == 1100);
-    T.onEvent(ev(FILL, 0, 100.0, 2, 1, 1110));          // 9 left < big: ends
-    CHECK(T.segs.size() == 2 && T.live.empty());
+    T.onEvent(ev(FILL, 0, 100.0, 2, 1, 1110));          // 9 left < big: no longer counted as resting, (1.4.0) followed for its fills
+    CHECK(T.segs.size() == 2 && T.live.size() == 1 && T.live[1].small);
+    T.onEvent(ev(FILL, 0, 100.0, 9, 1, 1120));          // (1.4.0, review M1) the remainder's fills count too
+    CHECK(T.fills.size() == 3 && T.fills[2].lots == 9 && T.live.empty() && T.segs.size() == 2);
     // --- review #1: a 100-lot bid hit for 1 lot every 10 s for 615 s keeps counting (was 0 lot-seconds)
     Tracker H; H.big = 10;
     H.onEvent(ev(NEW, 1, 200.0, 100, 7, 1000));
@@ -37,22 +39,38 @@ int main() {
     CHECK(I.live[9].since == 1000 && I.segs.empty());  // the first 20 s piece cannot count (under 30 s at the price by 1020)
     I.onEvent(ev(MOD, 1, 49.0, 25, 9, 1100));          // moved: piece 1020-1100 counted, since restarts at 1100
     CHECK(I.segs.size() == 1 && I.segs[0].t0 == 1020 && I.segs[0].since == 1000 && I.live[9].since == 1100);
-    I.onEvent(ev(MOD, 1, 49.0, 3, 9, 1200));           // under big: ends
-    CHECK(I.live.empty() && I.segs.size() == 2);
+    I.onEvent(ev(MOD, 1, 49.0, 3, 9, 1200));           // under big: no longer resting, (1.4.0) followed; 22 lots cut = pulled
+    CHECK(I.live.size() == 1 && I.live[9].small && I.segs.size() == 2 && !I.pulls.empty() && I.pulls.back().lots == 22);
+    I.onEvent(ev(DEL, 1, 49.0, 3, 9, 1210)); CHECK(I.live.empty() && I.segs.size() == 2);   // a followed remainder's DEL is not a pull
     // --- unseen order MODded to big is tracked; garbage counted
     Tracker U; U.big = 10; U.onEvent(ev(MOD, 0, 102.0, 30, 11, 1300)); CHECK(U.live.count(11) && U.live[11].side == 0);
     U.onEvent(ev(7, 1, 100, 1, 1, 1)); CHECK(U.bad == 1);
     // --- review #3: traded through / stale / silence
     Tracker Z; Z.big = 10; Z.onEvent(ev(NEW, 1, 100.0, 50, 1, 1000)); Z.onEvent(ev(NEW, 0, 110.0, 50, 2, 1000));
-    Z.tradedThrough(100.5, 109.5, 1100); CHECK(Z.live.size() == 2);
-    Z.tradedThrough(99.75, 109.5, 1100); CHECK(Z.live.size() == 1 && Z.live.count(2) && Z.through == 1 && Z.segs.size() == 1 && Z.segs[0].t1 == 1100);
-    // (1.3.5) the bid price traded through = taken: 50 lots filled at 100 (recorded, so the day file reloads it)
-    CHECK(Z.fills.size() == 1 && Z.fills[0].lots == 50 && Z.fills[0].px == 100.0 && Z.fills[0].side == 1 && Z.throughLots == 50 && !Z.out.empty() && Z.out.back().rfind("F|1100|1|", 0) == 0);
-    { // a support box judged: touched, then the candle closed through it with the bid taken (traded through) -> B with the lots, not P
+    Z.tradedThrough(1100, 1000, 100.5, 109.5, 1100); CHECK(Z.live.size() == 2);
+    Z.tradedThrough(1100, 1000, 99.75, 109.5, 1100); CHECK(Z.live.size() == 2 && Z.live[1].thruT == 1100);   // (1.4.0) waits for its own FILL / DEL
+    Z.tradedThrough(1100, 1000, 99.75, 109.5, 1104); CHECK(Z.live.size() == 2);
+    Z.tradedThrough(1100, 1000, 99.75, 109.5, 1105); CHECK(Z.live.size() == 1 && Z.live.count(2) && Z.through == 1 && Z.segs.size() == 1 && Z.segs[0].t1 == 1100);
+    // (1.4.0, the exchange replay) traded through = ENDED, never booked as filled: no fill, no F line
+    CHECK(Z.fills.empty() && Z.throughLots == 50); { bool fl = false; for (const auto& l : Z.out) if (l.rfind("F|", 0) == 0) fl = true; CHECK(!fl); }
+    { // a support box judged: touched, closed through, nothing filled -> P (was B with invented lots in 1.3.5)
       std::vector<Bar> Bb; Bar x; x.t = 1080; x.h = 102; x.l = 100.6; x.c = 101; Bb.push_back(x);
       x.t = 1140; x.h = 101; x.l = 99.5; x.c = 99.6; Bb.push_back(x);
-      const Trace tr = judge(Bb, 99.9, 100.5, true, 1000, Z.fills, 1200, 1); CHECK(tr.st == 'B' && tr.filled == 50); }
-    Z.dropStale(1000 + MAX_AGE_S + 10); CHECK(Z.live.empty() && Z.stale == 1);
+      const Trace tr = judge(Bb, 99.9, 100.5, true, 1000, Z.fills, 1200, 1); CHECK(tr.st == 'P' && tr.filled == 0); }
+    { // its real FILL inside the grace is booked and the order ends there; nothing is ended twice
+      Tracker Y; Y.big = 10; Y.onEvent(ev(NEW, 1, 100.0, 50, 5, 1000));
+      Y.tradedThrough(1100, 1000, 99.75, 120, 1100); Y.onEvent(ev(FILL, 1, 100.0, 50, 5, 1101)); Y.tradedThrough(1100, 1000, 99.75, 120, 1106);
+      CHECK(Y.live.empty() && Y.through == 0 && Y.fills.size() == 1 && Y.fills[0].lots == 50);
+      // capped (events unread): nothing is decided
+      Tracker Y2; Y2.big = 10; Y2.onEvent(ev(NEW, 1, 100.0, 50, 6, 1000)); Y2.tradedThrough(1100, 1000, 99.0, 120, 1100, true); CHECK(Y2.live[6].thruT == 0);
+      // placed INSIDE the candle: only a new low past the candle's range when first seen counts
+      Tracker Y3; Y3.big = 10; Y3.onEvent(ev(NEW, 1, 100.0, 50, 7, 1050));
+      Y3.tradedThrough(1100, 1000, 99.5, 120, 1060); CHECK(Y3.live[7].thruT == 0);
+      Y3.tradedThrough(1100, 1000, 99.5, 120, 1070); CHECK(Y3.live[7].thruT == 0);
+      Y3.tradedThrough(1100, 1000, 99.25, 120, 1080); CHECK(Y3.live[7].thruT == 1080);
+      // a move to a new price clears the mark
+      Y3.onEvent(ev(MOD, 1, 98.0, 50, 7, 1081)); CHECK(Y3.live[7].thruT == 0); }
+    Z.dropStale(1000 + MAX_AGE_S + 10); CHECK(Z.live.size() == 1 && Z.stale == 0);   // (1.4.0) a quiet confirmed order is kept
     Z.onEvent(ev(NEW, 1, 90.0, 50, 3, 2000)); Z.endAll(2100); CHECK(Z.live.empty());
     // --- review #10: the cap evicts the oldest only
     Tracker C; C.big = 1; for (long long i = 0; i < (long long)LIVE_CAP; ++i) C.onEvent(ev(NEW, 1, 100.0, 5, i, 1000 + i));
@@ -69,8 +87,15 @@ int main() {
     R.closeOpenPieces(2000); std::vector<std::string> lines; R.openLines(2000, lines);
     CHECK(R.segs.size() == 1 && R.segs[0].t1 == 2000 && lines.size() == 1);
     CHECK(parseLine(lines[0], s, f, h, k, &oid, &op, &saved) && k == 4 && oid == 77 && saved == 2000 && op.since == 1000 && op.size == 40 && op.side == 1);
-    Tracker R2; R2.big = 10; op.t0 = 2100; R2.reopen(oid, op); R2.onEvent(ev(DEL, 1, 100.0, 40, 77, 2500));
-    CHECK(R2.segs.size() == 1 && R2.segs[0].t0 == 2100 && R2.segs[0].t1 == 2500 && R2.live.empty());   // its later DEL is seen
+    // (1.4.0) taken back UNCONFIRMED: no resting time until the exchange speaks of it; a DEL as its first event is a pull, no piece
+    Tracker R2; R2.big = 10; op.t0 = 2100; R2.reopen(oid, op, 2100); CHECK(!R2.live[oid].conf);
+    R2.onEvent(ev(DEL, 1, 100.0, 40, 77, 2500)); CHECK(R2.segs.empty() && R2.live.empty() && R2.pulls.size() == 1 && R2.pulls[0].lots == 40);
+    Tracker R3; R3.big = 10; R3.reopen(oid, op, 2100); R3.onEvent(ev(MOD, 1, 100.0, 40, 77, 2500)); R3.onEvent(ev(DEL, 1, 100.0, 40, 77, 2600));
+    CHECK(R3.segs.size() == 1 && R3.segs[0].t0 == 2500 && R3.segs[0].t1 == 2600);   // counted from the confirming event
+    Tracker R4; R4.big = 10; R4.reopen(oid, op, 2100); R4.dropStale(2100 + UNCONF_S - 1); CHECK(R4.live.size() == 1); R4.dropStale(2100 + UNCONF_S + 1); CHECK(R4.live.empty() && R4.stale == 1);
+    // (1.4.0, review M3) the feed went dark: what rested is ended at the last event and unconfirmed until heard of again
+    Tracker R5; R5.big = 10; R5.onEvent(ev(NEW, 1, 100.0, 40, 8, 1000)); R5.suspendAll(1500, 3000); CHECK(R5.segs.size() == 1 && R5.segs[0].t1 == 1500 && !R5.live[8].conf);
+    R5.onEvent(ev(MOD, 1, 100.0, 40, 8, 3100)); R5.onEvent(ev(DEL, 1, 100.0, 40, 8, 3200)); CHECK(R5.segs.size() == 2 && R5.segs[1].t0 == 3100);
     CHECK(!parseLine("O|1|0|5|5|1|100|3", s, f, h, k, &oid, &op, &saved));
     // --- profile: Rly 100 -> 112 (bs 1), window from t2 = 1000
     Tracker P; P.big = 10;
@@ -101,7 +126,8 @@ int main() {
     // live (still resting) orders count once they rested 30 s at the price
     Tracker Lv; Lv.big = 10; Lv.onEvent(ev(NEW, 1, 101.5, 10, 5, 1500));
     { Profile Lp = build(Lv, 100, 800, 112, 1000, B, 1520, heartAll()); CHECK(Lp.ok && Lp.shown == 0); }
-    { Profile Lp = build(Lv, 100, 800, 112, 1000, B, 1600, heartAll()); CHECK(Lp.ok && Lp.ratio[1] == 8.0 && Lp.lpoc == 1); }
+    { Profile Lp = build(Lv, 100, 800, 112, 1000, B, 1600, heartAll()); CHECK(Lp.ok && Lp.ratio[1] == 0); }   // (1.4.0, M10) under 1 big order x 2 min: no ratio
+    { Profile Lp = build(Lv, 100, 800, 112, 1000, B, 1700, heartAll()); CHECK(Lp.ok && Lp.ratio[1] == 8.0 && Lp.lpoc == 1); }
     // coverage: half the minutes alive -> 0.5; shut minutes are not counted (review #9)
     { std::set<long long> hh; for (long long m = 1000 / 60; m <= 1500 / 60; ++m) hh.insert(m); Profile Cv = build(P, 100, 800, 112, 1000, B, 2000, hh); CHECK(Cv.cover > 0.4 && Cv.cover < 0.6); }
     // 2026-12-09 (Wednesday) 16:30 = shut, 15:00 = open; Saturday shut; Sunday 16:59 shut, 17:00 open
@@ -112,7 +138,7 @@ int main() {
     { Tracker So; So.big = 1; Seg a; a.t0 = 100; a.t1 = 5000; a.side = 1; a.px = 100.5; a.size = 5; Seg b2 = a; b2.t1 = 200; b2.t0 = 150; So.addSeg(a, false); So.addSeg(b2, false);
       CHECK(!So.sorted); So.sortSegs(); CHECK(So.sorted && So.segs[0].t1 == 200); }
     // event time: IRT's stamp when near the chart estimate, else the estimate; never backwards
-    CHECK(eventTime(1000, 1002, 0) == 1000 && eventTime(500, 1002, 0) == 1002 && eventTime(1000, 1002, 1001) == 1001);
+    CHECK(eventTime(1000, 1002, 0) == 1000 && eventTime(500, 1002, 0) == 500 && eventTime(500, 1002 + 7 * 3600, 0) == 1002 + 7 * 3600 && eventTime(1000, 1002, 1001) == 1001);
     // params
     long long big = 10, mr = 30; std::string why;
     CHECK(parseParams("VERSION|1\nMARKET|ES\nBIG_LOTS|40\nMIN_REST_S|20\n", "ES", big, mr, why) && big == 40 && mr == 20);

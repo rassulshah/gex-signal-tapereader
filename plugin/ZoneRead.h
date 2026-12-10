@@ -54,7 +54,8 @@
 
 namespace zread {
 
-static const char* const VERSION = "1.2.0";   // (1.2.0, 2026-11-18 memory hunt) the band book drops orders no longer in any level band when half full after a level change, and also orders filled to 0 before refusing a new order at the cap - it filled to the cap and then refused new orders
+static const char* const VERSION = "1.2.1";   // 1.2.1 (2026-12-10 review: a FILL's buySell is the AGGRESSOR's side): the lots traded INTO the level are the other side's fills
+// was static const char* const VERSION = "1.2.0";   // (1.2.0, 2026-11-18 memory hunt) the band book drops orders no longer in any level band when half full after a level change, and also orders filled to 0 before refusing a new order at the cap - it filled to the cap and then refused new orders
 typedef long long Tick;
 typedef long long Ms;
 enum Pane { P_BAS = 0, P_STACK = 1, P_PULLSTATS = 2, P_PULLING = 3, P_N = 4 };
@@ -219,7 +220,7 @@ private:
             if (measuring()) {
                 std::unordered_map<long long, long long>::iterator c = cur.cohort.find(id);
                 if (c != cur.cohort.end()) { const long long f = std::min(size, c->second); cur.filled += f; c->second -= f; }
-                if (side == defSide() && inCurBand(px)) cur.aggr += size;          // the attackers' lots traded into the level
+                if ((side == BID || side == ASK) && side != defSide() && inCurBand(px)) cur.aggr += size;   // the attackers' lots traded into the level (1.2.1: side = the aggressor)
             }
             return;
         }
