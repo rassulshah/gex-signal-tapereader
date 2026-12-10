@@ -170,18 +170,13 @@ void LevelsRead::render(LRState& S) {
     struct Row { std::string t; COLOR c; };
     std::vector<Row> rows; for (const auto& p : S.wrapped) rows.push_back({ p.first, p.second });
     // (1.1.0) a short pane: show the rows that fit (the box never runs past the pane, nothing is drawn over the pane below)
-    const int fitRows = std::max(0, (B - T - 4 - 22 - 2) / 14);
+    const int fitRows = std::max(0, (B - T - 4 - 6 - 2) / 14);   // (1.1.0, Rassul 08:55 "get rid of the header") lines only
     if (fitRows < 1) return;
     if ((int)rows.size() > fitRows) rows.resize((size_t)fitRows);
-    const int h = 22 + (int)rows.size() * 14;
+    const int h = 6 + (int)rows.size() * 14;
     { RCT g; g.set(lvrC(x0), lvrC(T + 4), lvrC(x1), lvrC(T + 4 + h)); setPen((COLOR)0x002C313D, 1, P_SOLID); g.draw(1, (COLOR)0x002C313D, (COLOR)0x00141821, DRAW_OPAQUE, PAT_SOLID); }
     auto put = [&](const std::string& t, int x, int y, COLOR c) { setTextColor(c); RCT r; r.set(lvrC(x), lvrC(y), lvrC(x1 - 4), lvrC(y + 14)); r.drawText(t.c_str(), false, false); };
-    const std::string head = std::string("Levels Read v") + LVR_VERSION;
-    put(head, x0 + 6, T + 6, (COLOR)0x00E6E8EC);
-    { const int hw = meas(head) + 12;   // the sources present: K levels, O options, L liquidity (grey = missing on this chart)
-      const char* tags[3] = { "K", "O", "L" }; const bool have[3] = { !S.in.lv.empty(), !S.in.op.empty(), !S.in.lq.empty() || S.in.wave.dir != 0 };
-      for (int k = 0; k < 3; ++k) { if (x0 + 6 + hw + k * 14 + 12 > x1) break; put(tags[k], x0 + 6 + hw + k * 14, T + 6, have[k] ? (COLOR)0x00A78BFA : (COLOR)0x00555A66); } }
-    int y = T + 22;
+    int y = T + 7;
     for (const Row& r : rows) { put(r.t, x0 + 6, y, r.c); y += 14; ++S.drawnLines; }
 }
 
