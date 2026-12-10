@@ -44,7 +44,8 @@
 #else
 #define LVR_SEP "/"
 #endif
-#define LVR_VERSION "1.1.0"   // = lvr::VERSION = the setVersion literal
+#define LVR_VERSION "1.2.0"   // (1.2.0) lots filled + box traces in the read
+// was LVR_VERSION "1.1.0"   // = lvr::VERSION = the setVersion literal
 
 static long long lvrMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 static short lvrC(int v) { return (short)(v < -32000 ? -32000 : v > 32000 ? 32000 : v); }
@@ -216,6 +217,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI);
     p->setDescription("LRA Levels Read - add to the Momentum pane: one read from the Limit Profile's key levels, the Options Profile and the Liquidity Profile - where price heads now and then (Price Wave's Rly / Cob), the strongest resistance and support (sources agreeing), entry / stop / targets and the HOD / LOD liquidity targets. '?' until proven per market.");
-    p->setVersion("1.1.0");   // = LVR_VERSION = lvr::VERSION (gex-build reads this literal)
+    p->setVersion("1.2.0");   // = LVR_VERSION = lvr::VERSION (gex-build reads this literal)
     return p;
 }

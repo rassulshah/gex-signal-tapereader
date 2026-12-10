@@ -73,5 +73,24 @@ int main() {
       pfb::Wave b; CHECK(pfb::decWave(pfb::encWave(100, w), 100, b) && b.dir == -1 && b.pb.size() == 1 && b.pb[0].gold && b.pb[0].filled == 5 && b.tg.size() == 1);
       std::vector<pfb::Opt> v = { O("S", 3800, 2, "Build", "P64%") }; std::vector<pfb::Opt> o; CHECK(pfb::decOpts(pfb::encOpts(1, v), 1, o) && o.size() == 1 && o[0].cp == "P64%");
       CHECK(pfb::decOpts("1|opR@84@3@Hold", 1, o) && o.size() == 1 && o[0].cp.empty()); }
+    // (1.2.0) traces: an absorbed pullback box names its lots; a broken one is skipped for the next; a filled level node shows its lots
+    { lvr::In in = gold(); in.waveOn = true; in.wave.dir = 1; in.wave.org = 3789.2; in.wave.ext = 3826.0;
+      pfb::Box a = B(3797.6, 3801.6, 2.2, true); a.st = 'A'; a.filled = 340;
+      in.wave.pb = { a }; in.wave.tg = { B(3846.0, 3850.0, 2.4, true) };
+      const lvr::Out R = lvr::build(in); show(R);
+      CHECK(R.lines[0].text.find("bids 2.2x absorbed, 340 filled") != std::string::npos); }
+    { lvr::In in = gold(); in.waveOn = true; in.wave.dir = 1; in.wave.org = 3789.2; in.wave.ext = 3826.0;
+      pfb::Box a = B(3797.6, 3801.6, 2.2, true); a.st = 'P'; pfb::Box b = B(3793.0, 3795.0, 1.6, false);
+      in.wave.pb = { a, b }; in.wave.tg = { B(3846.0, 3850.0, 2.4, true) };
+      const lvr::Out R = lvr::build(in); show(R);
+      CHECK(R.lines[0].text.find("3793.0-3795.0: bids 1.6x holding") != std::string::npos); }
+    { pfb::Liq q; q.side = 'B'; q.ratio = 2.1; q.state = "filled"; q.filled = 1300; CHECK(lvr::liqTxt(&q) == "bids 2.1x, 1.3k filled"); q.state = "refilled"; CHECK(lvr::liqTxt(&q) == "bids 2.1x refilling, 1.3k filled"); }
+    { pfb::Box b; b.st = 'B'; b.filled = 12000; CHECK(lvr::boxWord(b, "") == " broke, 12k filled"); }
+    { pfb::Wave w; w.dir = 1; w.org = 1; w.ext = 2; pfb::Box b; b.lo = 1.1; b.hi = 1.2; b.ratio = 2; b.st = 'A'; b.filled = 7; w.pb.push_back(b);
+      pfb::Wave r; CHECK(pfb::decWave(pfb::encWave(5, w), -1, r) && r.pb.size() == 1 && r.pb[0].st == 'A' && r.pb[0].filled == 7);
+      pfb::Box c = b; c.st = 0; w.pb[0] = c; CHECK(pfb::decWave(pfb::encWave(5, w), -1, r) && r.pb[0].st == 0);
+      std::vector<pfb::Liq> v(1); v[0].ratio = 2; v[0].state = "filled"; v[0].filled = 99; std::vector<pfb::Liq> o;
+      CHECK(pfb::decLiq(pfb::encLiq(5, v), -1, o) && o.size() == 1 && o[0].filled == 99);
+      CHECK(pfb::decLiq("5|B@1@2@2@filled@PDL", -1, o) && o.size() == 1 && o[0].filled == 0); }   // an older record without lots
     std::printf(fails ? "FAILED %d of %d\n" : "ALL PASS: %d checks\n", fails ? fails : n, n); return fails ? 1 : 0;
 }

@@ -58,7 +58,8 @@
 #define LQP_SEP "/"
 #endif
 
-#define LQP_VERSION "1.2.3"   // (1.2.3, 2026-12-10 09:22 Rassul "when it mentions multiple levels, just mention 1, you know the order right?"): a target box names one key level
+#define LQP_VERSION "1.3.0"   // (1.3.0, 2026-12-10 09:2x-09:36 Rassul "there should be some trace that it was there, especially if there was a reversal ... use a letter", "keep it faded , transparent", "not take up space to the right so you can show it going left", "mention how many contracts in the box ... or too its left"): boxes grow LEFT from their candle, labels left; a box price has decided becomes a hollow trace A / H / B / P with the lots filled
+// was LQP_VERSION "1.2.3"   // (1.2.3, 2026-12-10 09:22 Rassul "when it mentions multiple levels, just mention 1, you know the order right?"): a target box names one key level
 // was LQP_VERSION "1.2.2"   // (1.2.2, 2026-12-10 08:37 Rassul "the read from the perspective of price targetting the liquidity ... using the multiple profiles"): the current wave's pullback and target boxes shared for lsLevelsRead (LRA_PFP_)
 // was LQP_VERSION "1.2.1"   // (1.2.1: also the badges / options records read at any age - a chart IRT is not drawing (another tab) posts no fresh copy, and both profiles clear theirs when removed) (1.2.1, 2026-12-10 08:14 Rassul "there is no pullback , target or levels liquidity .. fix it"): the pullback / target boxes also follow Price Wave's latest Rly / Cob (no drawing needed); the strip's nodes brighter and their labels short enough to show
 // was LQP_VERSION "1.2.0"   // (1.2.0, 2026-12-10 Rassul "this really should be called the liquidity profile", "go"): the LEVEL STRIP between the Options Profile and the Key Levels column (LevelLiqLogic.h) - big resting orders at the key levels, their states, connectors, a 2-line read; the three profiles share ProfileBoard.h
@@ -126,6 +127,10 @@ struct LQState {
     cppExtension::DEPTH_BY_ORDER* dbo = nullptr; bool dboDead = false, blocked = false; int attempt = 0; long long dboEvents = 0, backlog = 0, lastEventMs = -1, firstEvent = 0, gaps = 0;
     long long tzOff = 0; bool tzSet = false; long long lastEvT = 0; double lastTsRaw = -1; long long lastTsSec = 0; long long staleMs = 0;
     std::vector<lqp::Profile> prof; long long profMs = -100000;
+    std::vector<std::vector<lqp::Trace> > pbT, tgT;   // (1.3.0) the trace of each pullback / target box (this pass)
+    // (1.3.0 review) a decided box is LATCHED with its ratio at that moment and kept for the session, even when its wave is replaced
+    struct Latch { double lo = 0, hi = 0, ratio = 0; bool sup = false, tgt = false; char st = 0; long long tTouch = 0, tBar = 0, filled = 0, seq = 0; };
+    std::map<std::string, Latch> latch; std::string latchDay; long long latchSeq = 0;
     std::vector<lqp::Targets> tgt; nl::Cache lvc; std::vector<nl::Level> lv;   // (1.1.0) the target boxes and the key levels
     // (1.2.0) the level strip: the chart's label (board keys), its params, session memory, result, the Levels profile's badges, the slot
     std::string chart; lvq::Params lvP; std::string lvWhy = "no params file (defaults)"; long long lvStamp = -2, lvMs = -100000;
@@ -156,6 +161,9 @@ public:
     void pump();
     bool identify(LQState& S);
     void feedBars(LQState& S);
+    void traces(LQState& S, size_t k, long long now);
+    void drawBoxes(LQState& S, size_t k, bool back, std::vector<RCT>& used);
+    void drawTraces(LQState& S, std::vector<RCT>& used);
     void loadTools(LQState& S);
     void loadParams(LQState& S);
     void loadDay(LQState& S, const std::string& path, long long now);
@@ -261,10 +269,12 @@ void LiqProfile::feedBars(LQState& S) {
     const RTDATE last = (RTDATE)times[n - 1];
     if (n == S.n && last == S.lastRaw && (double)cl[n - 1] == S.lastC) return;
     const bool full = n != S.n || last != S.lastRaw || S.T.size() != (size_t)n;
-    if (full) { S.T.assign((size_t)n, 0); S.B.assign((size_t)n, lqp::Bar()); }
+    if (full) { S.T.assign((size_t)n, 0); S.B.assign((size_t)n, lqp::Bar()); S.profMs = -100000; }   // (review #9) recompute at once (trace candles)
     const long from = full ? 0 : n - 1;
-    for (long i = from; i < n; ++i) { lqp::Bar b; b.t = localSec((RTDATE)times[i]); b.h = hi[i]; b.l = lo[i];
+    for (long i = from; i < n; ++i) { lqp::Bar b; b.t = localSec((RTDATE)times[i]); b.h = hi[i]; b.l = lo[i]; b.c = cl[i];
         if (!std::isfinite(b.h) || !std::isfinite(b.l)) { b.h = b.l = i > 0 ? S.B[(size_t)i - 1].l : 0; }
+        if (!std::isfinite(b.c)) { b.c = (b.h + b.l) / 2; }
+        b.c = std::min(b.h, std::max(b.l, b.c));
         if (b.h < b.l) std::swap(b.h, b.l);
         S.B[(size_t)i] = b; S.T[(size_t)i] = b.t; }
     S.n = n; S.lastRaw = last; S.lastC = (double)cl[n - 1];
@@ -382,20 +392,52 @@ void LiqProfile::flush(LQState& S, bool force) {
 }
 
 // (review #6) at most once every 2 s, whatever changed; the pieces are sorted so each build skips everything that ended before its window
+// (1.3.0) the trace of every shown box (1.5x+): support = bids (a Rly's pullback, a Cob's targets)
+static std::string lqLatchKey(const bpt::Tool& t, bool tgt, int i) { char b[160]; std::snprintf(b, sizeof b, "%lld|%.10g|%lld|%.10g|%c%d", t.t1, t.p1, t.t2, t.p2, tgt ? 'T' : 'P', i); return b; }
+void LiqProfile::traces(LQState& S, size_t k, long long now) {
+    const lqp::Profile& P = S.prof[k]; const lqp::Targets& G = S.tgt[k];
+    S.pbT[k].assign((size_t)lqp::BOXES, lqp::Trace()); S.tgT[k].assign((size_t)lqp::TGT_BOXES, lqp::Trace());
+    if (S.latchDay != S.dayYmd) { S.latch.clear(); S.latchDay = S.dayYmd; }   // one session
+    auto one = [&](bool tgt, int i, double lo, double hi, double ratio, bool sup, long long w0) -> lqp::Trace {
+        const std::string key = lqLatchKey(S.tools[k], tgt, i);
+        auto it = S.latch.find(key);
+        if (it == S.latch.end()) {
+            if (ratio < lqp::SHOW_X) return lqp::Trace();
+            const lqp::Trace t = lqp::judge(S.B, lo, hi, sup, w0, S.trk.fills, now);
+            if (!t.st) return t;
+            LQState::Latch L; L.lo = lo; L.hi = hi; L.ratio = ratio; L.sup = sup; L.tgt = tgt; L.st = t.st; L.filled = t.filled; L.seq = ++S.latchSeq;
+            L.tTouch = S.B[(size_t)t.touch].t; L.tBar = S.B[(size_t)t.bar].t;
+            if (S.latch.size() >= 400) { auto old = S.latch.begin(); for (auto j = S.latch.begin(); j != S.latch.end(); ++j) if (j->second.seq < old->second.seq) old = j; S.latch.erase(old); }
+            it = S.latch.insert(std::make_pair(key, L)).first; }
+        LQState::Latch& L = it->second;
+        if (L.st == 'A' || L.st == 'H') {   // (review #4) a box that held and was later closed through is broken
+            auto j = std::upper_bound(S.B.begin(), S.B.end(), L.tBar, [](long long w, const lqp::Bar& b2) { return w < b2.t; });
+            for (; j != S.B.end() && j->t <= now; ++j) if (L.sup ? j->c < L.lo : j->c > L.hi) { L.st = 'B'; L.tBar = j->t; break; } }
+        lqp::Trace t; t.st = L.st; t.filled = L.filled; t.ratio = L.ratio; t.bar = bpt::barAtOrBefore(S.T, L.tBar); return t; };
+    if (P.ok) for (int i = 0; i <= lqp::ZONE_TOP; ++i) S.pbT[k][(size_t)i] = one(false, i, P.boxLo(i), P.boxHi(i), P.ratio[i], P.dir > 0, P.w0);
+    if (G.ok) for (int i = 0; i < lqp::TGT_BOXES; ++i) S.tgT[k][(size_t)i] = one(true, i, G.boxLo(i), G.boxHi(i), G.ratio[i], G.dir < 0, G.w0);
+}
+
 void LiqProfile::profiles(LQState& S, long long now) {
     const long long ms = lqMs(); if (ms - S.profMs < 2000 && ms >= S.profMs) return; S.profMs = ms;
     S.trk.sortSegs();
+    { auto byT = [](const lqp::Fill& a, const lqp::Fill& b) { return a.t < b.t; };   // (review #8) judge() needs the fills in time order
+      if (!std::is_sorted(S.trk.fills.begin(), S.trk.fills.end(), byT)) std::stable_sort(S.trk.fills.begin(), S.trk.fills.end(), byT); }
     S.prof.assign(S.tools.size(), lqp::Profile()); S.tgt.assign(S.tools.size(), lqp::Targets());
+    S.pbT.assign(S.tools.size(), std::vector<lqp::Trace>()); S.tgT.assign(S.tools.size(), std::vector<lqp::Trace>());
     for (size_t k = 0; k < S.tools.size(); ++k) { const bpt::Tool& t = S.tools[k];
         if (!t.sym.empty() && !S.sym.empty() && t.sym != S.sym) continue;     // another contract (lsBlockProfile rolls it)
         S.prof[k] = lqp::build(S.trk, t.p1, t.t1, t.p2, t.t2, S.B, now, S.heart);
-        S.tgt[k] = lqp::buildTargets(S.trk, t.p1, t.t1, t.p2, t.t2, S.B, now); }   // (1.1.0)
+        S.tgt[k] = lqp::buildTargets(S.trk, t.p1, t.t1, t.p2, t.t2, S.B, now);   // (1.1.0)
+        traces(S, k, now); }
     // (1.2.2) the current wave for the Levels Read (LRA_PFP_): Price Wave's Rly / Cob, else the latest drawing; boxes at 1.5x+ only
     if (!S.sym.empty()) { pfb::Wave w; const int k = S.pwIdx >= 0 ? S.pwIdx : (int)S.tools.size() - 1;
         if (k >= 0 && (size_t)k < S.prof.size() && S.prof[(size_t)k].ok) { const lqp::Profile& P = S.prof[(size_t)k]; const lqp::Targets& G = S.tgt[(size_t)k];
             w.dir = P.dir; w.org = S.tools[(size_t)k].p1; w.ext = S.tools[(size_t)k].p2; w.frozen = P.frozen; w.cover = P.cover;
-            for (int i = 0; i <= lqp::ZONE_TOP; ++i) if (P.ratio[i] >= lqp::SHOW_X) { pfb::Box b; b.lo = P.boxLo(i); b.hi = P.boxHi(i); b.ratio = P.ratio[i]; b.filled = P.filled[i]; b.gold = i == P.lpoc; w.pb.push_back(b); }
-            if (G.ok) for (int i = 0; i < lqp::TGT_BOXES; ++i) if (G.ratio[i] >= lqp::SHOW_X) { pfb::Box b; b.lo = G.boxLo(i); b.hi = G.boxHi(i); b.ratio = G.ratio[i]; b.filled = G.filled[i]; b.gold = i == G.top; b.ext = lqp::Targets::extOf(i); w.tg.push_back(b); } }
+            for (int i = 0; i <= lqp::ZONE_TOP; ++i) { const lqp::Trace& tr = S.pbT[(size_t)k][(size_t)i]; if (P.ratio[i] < lqp::SHOW_X && !tr.st) continue;
+                pfb::Box b; b.lo = P.boxLo(i); b.hi = P.boxHi(i); b.ratio = P.ratio[i]; b.filled = P.filled[i]; b.gold = i == P.lpoc; if (tr.st) { b.st = tr.st; b.filled = tr.filled; b.ratio = tr.ratio; b.gold = false; } w.pb.push_back(b); }
+            if (G.ok) for (int i = 0; i < lqp::TGT_BOXES; ++i) { const lqp::Trace& tr = S.tgT[(size_t)k][(size_t)i]; if (G.ratio[i] < lqp::SHOW_X && !tr.st) continue;
+                pfb::Box b; b.lo = G.boxLo(i); b.hi = G.boxHi(i); b.ratio = G.ratio[i]; b.filled = G.filled[i]; b.gold = i == G.top; b.ext = lqp::Targets::extOf(i); if (tr.st) { b.st = tr.st; b.filled = tr.filled; b.ratio = tr.ratio; b.gold = false; } w.tg.push_back(b); } }
         bb::bbSet(bb::key("LRA_PFP_", S.sym, S.spb, S.chart), pfb::encWave(ms, w)); }
     { const std::string fx = lqFlex(); if (!fx.empty()) S.lv = nl::levels(S.lvc, fx + LQP_SEP, S.mkt, S.sym, ms, (long long)std::time(nullptr)); }   // (1.1.0) cached, re-read at most every 5 s
 }
@@ -510,7 +552,8 @@ void LiqProfile::renderStrip(LQState& S) {
         // the label: the state first, offers on top of the node, bids below it, right-justified at the node's right edge
         char rb[16]; std::snprintf(rb, sizeof rb, "%.1fx", g.ratio);
         const std::string word = lvq::stWord(g.st);
-        const std::string t = (word.empty() ? std::string() : word + " ") + rb;   // (1.2.1) the side shows by the label's place (offers on top, bids below); "pulled offer 2.0x" did not fit the strip
+        std::string t = (word.empty() ? std::string() : word + " ") + rb;
+        if (g.filled > 0 && (g.st == lvq::FILLED || g.st == lvq::REFILLED)) { const std::string t2 = t + " " + lqp::lotsText(g.filled); setFont(fl); if (getTextWidth(t2.c_str(), -1) <= NE - R.l - 2) t = t2; }   // (1.3.0) the lots filled, when they fit   // (1.2.1) the side shows by the label's place (offers on top, bids below); "pulled offer 2.0x" did not fit the strip
         setFont(fl); const int tw = getTextWidth(t.c_str(), -1); if (tw > NE - R.l - 2) continue;
         const int ty = g.side == 0 ? y0 - 12 : y1 + 1; if (ty < rBot + 1 || ty + 11 > Bt) continue;
         bool clash = false; for (const auto& u : labels) if (ty < u.second && u.first < ty + 11) clash = true;
@@ -573,64 +616,89 @@ void LiqProfile::pump() {
 }
 
 
+// (1.3.0) the boxes grow LEFT from their candle (nothing right of price): a live box from the extreme candle, solid violet behind the
+// candles (gold outline on the LPoc / the biggest target); a box price has decided is a hollow trace from its deciding candle, faded
+// green (A / H at support) or red (A / H at resistance), grey (B / P); the label sits left of the box: "2.1x", "2.4x 1.21 ONL",
+// "A 2.1x 340" (lots filled at the touch)
+static const int BADGE_GAP = 26;   // px between a box and its candle (half a badge plus a margin)
+static const COLOR C_TR_G = 0x0019703F, C_TR_R = 0x008E2B2B, C_TR_X = 0x004B505C, C_TX_G = 0x0022C55E, C_TX_R = 0x00EF4444;
+static const int BOX_W = 110;   // the widest box (px) = 5.0x
+static int lqBoxW(double r) { return std::max(4, std::min(BOX_W, (int)std::lround(r / 5.0 * BOX_W))); }
+static bool lqClash(const std::vector<cppExtension::RCT>& used, const cppExtension::RCT& tr) { for (const cppExtension::RCT& u : used) if (tr.left < u.right && u.left < tr.right && tr.top < u.bottom && u.top < tr.bottom) return true; return false; }
+
+// (1.3.0) LIVE boxes grow LEFT from the extreme candle (nothing right of price), ending BADGE_GAP px left of it (09:40 Rassul "try not to
+// overlay on existing badges, you can use the space to the left"): solid violet behind the candles, gold outline on the LPoc / the biggest
+// target; label left of the box: "2.1x", "2.4x · 1.21 · ONL". A decided box is drawn by drawTraces instead.
+void LiqProfile::drawBoxes(LQState& S, size_t k, bool back, std::vector<RCT>& used) {
+    RCT pane; pane.getPaneRect(false); const int L = pane.left, T = pane.top, R = pane.right, Bt = pane.bottom;
+    const lqp::Profile& P = S.prof[k]; if (!P.ok) return;
+    const int i2 = bpt::barAtOrBefore(S.T, S.tools[k].t2); if (i2 < 0) return;
+    PNT pp; pp.set(i2, 0.0f, kBarCenter); const int xp = pp.h; if (xp < L || xp > R) return;
+    auto Y = [this](double px) { return (int)getVerticalDrawPosition((float)px); };
+    FONT fb; fb.id = HELVETICA; fb.size = 10; fb.style = BOLD; FONT fp = fb; fp.style = PLAIN;
+    struct It { double lo, hi, ratio; bool gold, tgt; int i; };
+    std::vector<It> items;
+    for (int i = 0; i <= lqp::ZONE_TOP; ++i) { const bool dec = k < S.pbT.size() && (size_t)i < S.pbT[k].size() && S.pbT[k][(size_t)i].st;
+        if (P.ratio[i] >= lqp::SHOW_X && !dec) items.push_back(It{P.boxLo(i), P.boxHi(i), P.ratio[i], i == P.lpoc, false, i}); }
+    if (k < S.tgt.size() && S.tgt[k].ok) { const lqp::Targets& G = S.tgt[k];
+        for (int i = 0; i < lqp::TGT_BOXES; ++i) { const bool dec = k < S.tgT.size() && (size_t)i < S.tgT[k].size() && S.tgT[k][(size_t)i].st;
+            if (G.ratio[i] >= lqp::SHOW_X && !dec) items.push_back(It{G.boxLo(i), G.boxHi(i), G.ratio[i], i == G.top, true, i}); } }
+    for (const It& t : items) {
+        const int ya = Y(t.hi), yb = Y(t.lo); if (std::max(ya, yb) < T || std::min(ya, yb) > Bt) continue;   // (review #6) off the pane before clamping
+        int y0 = std::max(T, std::min(ya, yb)) + 1, y1 = std::min(Bt, std::max(ya, yb)) - 1; if (y1 < y0) y1 = y0;
+        const int x1 = xp - BADGE_GAP, x0 = std::max(L, x1 - lqBoxW(t.ratio)); if (x1 <= x0) continue;
+        RCT r; r.set(lqC(x0), lqC(y0), lqC(x1), lqC(y1 + 1));
+        if (back) { setPen(C_VIOLET, 1, P_SOLID); r.draw(0, C_VIOLET, C_VIOLET, DRAW_OPAQUE, PAT_SOLID); continue; }
+        if (!S.sawPre) { setPen(C_VIOLET, 1, P_SOLID); r.draw(0, C_VIOLET, C_VIOLET, DRAW_OPAQUE, PAT_SOLID); }   // IRT never pre-draws: boxes here
+        if (t.gold) { setPen(C_GOLD, 2, P_SOLID); r.draw(2, C_GOLD, C_GOLD, DRAW_OPAQUE, PAT_HOLLOW); }
+        std::string lab = lqp::ratioText(t.ratio);
+        if (t.tgt) { char eb[16]; std::snprintf(eb, sizeof eb, "%.2f", lqp::Targets::extOf(t.i)); lab += std::string(" \xB7 ") + eb;
+            std::string kn; const lqp::Targets& G = S.tgt[k];
+            for (const nl::Level& lv : S.lv) if (G.boxOf(lv.px) == t.i) { const std::string n2 = lqp::keyNames(lv.name); if (!n2.empty()) kn += (kn.empty() ? "" : " ") + n2; }
+            if (!kn.empty()) lab += " \xB7 " + lqp::bestKey(kn); }   // one level: overnight, London, Asia, day, week, prior hour
+        const int ym = (y0 + y1) / 2; if (ym - 7 < T || ym + 7 > Bt) continue;
+        setFont(fb); const int tw = getTextWidth(lab.c_str(), -1); if (x0 - 3 - tw < L) continue;
+        RCT tr; tr.set(lqC(x0 - 3 - tw), lqC(ym - 7), lqC(x0 - 2), lqC(ym + 7)); if (lqClash(used, tr)) continue;
+        used.push_back(tr); setTextColor(C_TEXT); tr.drawText(lab.c_str(), false, false);
+    }
+    if (back) return;
+    // the grey line under point 2's candle down to the origin, a tick at the origin
+    { const int ye = Y(P.ext), yo = Y(P.org); const int a = std::max(T, std::min(ye, yo)), b = std::min(Bt, std::max(ye, yo));
+      if (b > a) { setPen(C_GREYLINE, 1, P_SOLID); PNT p1; p1.h = lqC(xp); p1.v = lqC(a); p1.setDrawPosition(); PNT p2; p2.h = lqC(xp); p2.v = lqC(b); p2.drawLineTo();
+        if (yo >= T && yo <= Bt) { PNT q1; q1.h = lqC(std::max(L, xp - 4)); q1.v = lqC(yo); q1.setDrawPosition(); PNT q2; q2.h = lqC(std::min(R, xp + 5)); q2.v = lqC(yo); q2.drawLineTo(); } }
+      // too little order data for this window: a grey tag, left of the extreme candle
+      if (P.cover < 0.8) { const std::string tag = S.firstEvent || !S.heart.empty() ? "MBO " + std::to_string((int)std::lround(P.cover * 100)) + "% of pullback" : "no MBO yet";
+          const int ty = std::min(ye, yo) - 16; if (ty > T && ty + 14 < Bt && xp - 123 > L) { setFont(fp); setTextColor(C_TAG); RCT r; r.set(lqC(xp - 123), lqC(ty), lqC(xp - 3), lqC(ty + 14)); r.drawText(tag.c_str(), false, false); } } }
+}
+
+// (1.3.0) the TRACES: every box decided this session (latched, even after its wave was replaced), a hollow faded outline growing left from
+// its deciding candle: green (A / H at support) or red (A / H at resistance), grey (B / P); label left: "A 2.1x · 340" (lots filled)
+void LiqProfile::drawTraces(LQState& S, std::vector<RCT>& used) {
+    RCT pane; pane.getPaneRect(false); const int L = pane.left, T = pane.top, R = pane.right, Bt = pane.bottom;
+    FONT fb; fb.id = HELVETICA; fb.size = 10; fb.style = BOLD;
+    for (const auto& kv : S.latch) { const LQState::Latch& z = kv.second;
+        const int bi = bpt::barAtOrBefore(S.T, z.tBar); if (bi < 0) continue;
+        PNT pp; pp.set(bi, 0.0f, kBarCenter); const int xa = pp.h; if (xa < L || xa - BADGE_GAP > R) continue;
+        const int ya = (int)getVerticalDrawPosition((float)z.hi), yb = (int)getVerticalDrawPosition((float)z.lo);
+        if (std::max(ya, yb) < T || std::min(ya, yb) > Bt) continue;
+        int y0 = std::max(T, std::min(ya, yb)) + 1, y1 = std::min(Bt, std::max(ya, yb)) - 1; if (y1 < y0) y1 = y0;
+        const int x1 = std::min(R, xa - BADGE_GAP), x0 = std::max(L, xa - BADGE_GAP - lqBoxW(z.ratio)); if (x1 <= x0) continue;
+        const bool won = z.st == 'A' || z.st == 'H';
+        const COLOR oc = !won ? C_TR_X : z.sup ? C_TR_G : C_TR_R, tc = !won ? C_TAG : z.sup ? C_TX_G : C_TX_R;
+        setPen(oc, 1, P_SOLID); RCT r; r.set(lqC(x0), lqC(y0), lqC(x1), lqC(y1 + 1)); r.draw(1, oc, oc, DRAW_OPAQUE, PAT_HOLLOW);
+        std::string lab = std::string(1, z.st) + " " + lqp::ratioText(z.ratio); if (z.filled > 0) lab += " \xB7 " + lqp::lotsText(z.filled);
+        const int ym = (y0 + y1) / 2; if (ym - 7 < T || ym + 7 > Bt) continue;
+        setFont(fb); const int tw = getTextWidth(lab.c_str(), -1); if (x0 - 3 - tw < L) continue;
+        RCT tr; tr.set(lqC(x0 - 3 - tw), lqC(ym - 7), lqC(x0 - 2), lqC(ym + 7)); if (lqClash(used, tr)) continue;
+        used.push_back(tr); setTextColor(tc); tr.drawText(lab.c_str(), false, false);
+    }
+}
+
 void LiqProfile::render(LQState& S, bool back) {
     const long n = getBarCount(); if (n < 3 || S.T.size() != (size_t)n) return;
-    RCT pane; pane.getPaneRect(false); const int L = pane.left, T = pane.top, R = pane.right, Bt = pane.bottom;
-    const int W = 110;   // the profile's widest box (px) = 5.0x
-    FONT fb; fb.id = HELVETICA; fb.size = 10; fb.style = BOLD; FONT fp = fb; fp.style = PLAIN;
-    for (size_t k = 0; k < S.prof.size() && k < S.tools.size(); ++k) { const lqp::Profile& P = S.prof[k]; if (!P.ok) continue;
-        const int i2 = bpt::barAtOrBefore(S.T, S.tools[k].t2); if (i2 < 0) continue;
-        PNT pp; pp.set(i2, 0.0f, kBarCenter); const int xp = pp.h; if (xp < L || xp > R) continue;
-        auto Y = [this](double px) { return (int)getVerticalDrawPosition((float)px); };
-        const int ye = Y(P.ext), yo = Y(P.org);
-        if (back) {   // the boxes, behind the candles
-            for (int i = 0; i <= lqp::ZONE_TOP; ++i) { if (P.ratio[i] < lqp::SHOW_X) continue;
-                const int ya = Y(P.boxHi(i)), yb = Y(P.boxLo(i)); int y0 = std::max(T, std::min(ya, yb)) + 1, y1 = std::min(Bt, std::max(ya, yb)) - 1; if (y1 < y0) y1 = y0;
-                const int w = std::max(4, std::min(W, (int)std::lround(P.ratio[i] / 5.0 * W))); const int x0 = xp + 1, x1 = std::min(R, xp + 1 + w); if (x1 <= x0) continue;
-                setPen(C_VIOLET, 1, P_SOLID); RCT r; r.set(lqC(x0), lqC(y0), lqC(x1), lqC(y1 + 1)); r.draw(0, C_VIOLET, C_VIOLET, DRAW_OPAQUE, PAT_SOLID); }
-            if (k < S.tgt.size() && S.tgt[k].ok) { const lqp::Targets& G = S.tgt[k];   // (1.1.0) the target boxes
-                for (int i = 0; i < lqp::TGT_BOXES; ++i) { if (G.ratio[i] < lqp::SHOW_X) continue;
-                    const int ya = Y(G.boxHi(i)), yb = Y(G.boxLo(i)); int y0 = std::max(T, std::min(ya, yb)) + 1, y1 = std::min(Bt, std::max(ya, yb)) - 1; if (y1 < y0) continue;
-                    const int w = std::max(4, std::min(W, (int)std::lround(G.ratio[i] / 5.0 * W))); const int x0 = xp + 1, x1 = std::min(R, xp + 1 + w); if (x1 <= x0) continue;
-                    setPen(C_VIOLET, 1, P_SOLID); RCT r; r.set(lqC(x0), lqC(y0), lqC(x1), lqC(y1 + 1)); r.draw(0, C_VIOLET, C_VIOLET, DRAW_OPAQUE, PAT_SOLID); } }
-            continue;
-        }
-        // the grey line under point 2's candle down to the origin, a tick at the origin
-        { const int a = std::max(T, std::min(ye, yo)), b = std::min(Bt, std::max(ye, yo));
-          if (b > a) { setPen(C_GREYLINE, 1, P_SOLID); PNT p1; p1.h = lqC(xp); p1.v = lqC(a); p1.setDrawPosition(); PNT p2; p2.h = lqC(xp); p2.v = lqC(b); p2.drawLineTo();
-            if (yo >= T && yo <= Bt) { PNT q1; q1.h = lqC(std::max(L, xp - 4)); q1.v = lqC(yo); q1.setDrawPosition(); PNT q2; q2.h = lqC(std::min(R, xp + 5)); q2.v = lqC(yo); q2.drawLineTo(); } } }
-        for (int i = 0; i <= lqp::ZONE_TOP; ++i) { if (P.ratio[i] < lqp::SHOW_X) continue;
-            const int ya = Y(P.boxHi(i)), yb = Y(P.boxLo(i)); int y0 = std::max(T, std::min(ya, yb)) + 1, y1 = std::min(Bt, std::max(ya, yb)) - 1; if (y1 < y0) y1 = y0;
-            const int w = std::max(4, std::min(W, (int)std::lround(P.ratio[i] / 5.0 * W))); const int x0 = xp + 1, x1 = std::min(R, xp + 1 + w);
-            if (i == P.lpoc) { setPen(C_GOLD, 2, P_SOLID); RCT r; r.set(lqC(x0), lqC(y0), lqC(x1), lqC(y1 + 1)); r.draw(2, C_GOLD, C_GOLD, DRAW_OPAQUE, PAT_HOLLOW); }
-            if (!S.sawPre) { setPen(C_VIOLET, 1, P_SOLID); RCT r; r.set(lqC(x0 + (i == P.lpoc ? 2 : 0)), lqC(y0 + (i == P.lpoc ? 2 : 0)), lqC(x1 - (i == P.lpoc ? 2 : 0)), lqC(y1 + 1 - (i == P.lpoc ? 2 : 0))); r.draw(0, C_VIOLET, C_VIOLET, DRAW_OPAQUE, PAT_SOLID); }   // IRT never pre-draws: boxes here
-            const int ym = (y0 + y1) / 2; if (ym - 7 < T || ym + 7 > Bt || x1 + 40 > R) continue;
-            setFont(fb); setTextColor(C_TEXT); RCT tr; tr.set(lqC(x1 + 3), lqC(ym - 7), lqC(x1 + 42), lqC(ym + 7)); tr.drawText(lqp::ratioText(P.ratio[i]).c_str(), false, false); }
-        if (k < S.tgt.size() && S.tgt[k].ok) { const lqp::Targets& G = S.tgt[k];   // (1.1.0) the target boxes: gold on the biggest, extension + key levels inside, ratio right
-            for (int i = 0; i < lqp::TGT_BOXES; ++i) { if (G.ratio[i] < lqp::SHOW_X) continue;
-                const int ya = Y(G.boxHi(i)), yb = Y(G.boxLo(i)); int y0 = std::max(T, std::min(ya, yb)) + 1, y1 = std::min(Bt, std::max(ya, yb)) - 1; if (y1 < y0) continue;
-                const int w = std::max(4, std::min(W, (int)std::lround(G.ratio[i] / 5.0 * W))); const int x0 = xp + 1, x1 = std::min(R, xp + 1 + w); if (x1 <= x0) continue;
-                if (!S.sawPre) { setPen(C_VIOLET, 1, P_SOLID); RCT r; r.set(lqC(x0), lqC(y0), lqC(x1), lqC(y1 + 1)); r.draw(0, C_VIOLET, C_VIOLET, DRAW_OPAQUE, PAT_SOLID); }
-                if (i == G.top) { setPen(C_GOLD, 2, P_SOLID); RCT r; r.set(lqC(x0), lqC(y0), lqC(x1), lqC(y1 + 1)); r.draw(2, C_GOLD, C_GOLD, DRAW_OPAQUE, PAT_HOLLOW); }
-                const int ym = (y0 + y1) / 2; if (ym - 7 < T || ym + 7 > Bt || y1 - y0 < 12) continue;
-                char eb[16]; std::snprintf(eb, sizeof eb, "%.2f", lqp::Targets::extOf(i)); std::string in = eb, kn;
-                for (const nl::Level& lv : S.lv) if (G.boxOf(lv.px) == i) { const std::string n2 = lqp::keyNames(lv.name);
-                    size_t a = 0; while (a < n2.size()) { size_t e2 = n2.find(' ', a);
-                        if (e2 == std::string::npos) e2 = n2.size();
-                        const std::string tok = n2.substr(a, e2 - a);
-                        if (!tok.empty() && (" " + kn + " ").find(" " + tok + " ") == std::string::npos) kn += (kn.empty() ? "" : " ") + tok;
-                        a = e2 + 1; } }
-                if (!kn.empty()) in += " \xB7 " + lqp::bestKey(kn);   // (1.2.3) one level: overnight, London, Asia, day, week, prior hour
-                setFont(fb); setTextColor(C_TEXT);
-                int tw = getTextWidth(in.c_str(), -1); if (x0 + 6 + tw > R) { in = eb; tw = getTextWidth(in.c_str(), -1); }   // (review) the label may run past the box; too little room: the extension alone
-                if (x0 + 6 + tw > R) continue;
-                { RCT tr; tr.set(lqC(x0 + 4), lqC(ym - 7), lqC(x0 + 6 + tw), lqC(ym + 7)); tr.drawText(in.c_str(), false, false); }
-                const int xr = std::max(x1, x0 + 6 + tw) + 4;          // the ratio after the box or after the label, whichever is further right
-                if (xr + 38 <= R) { RCT tr; tr.set(lqC(xr), lqC(ym - 7), lqC(xr + 38), lqC(ym + 7)); tr.drawText(lqp::ratioText(G.ratio[i]).c_str(), false, false); } } }
-        // too little order data for this window: a grey tag (the feed exists only while the indicator is on the chart)
-        if (P.cover < 0.8) { const std::string tag = S.firstEvent || !S.heart.empty() ? "MBO " + std::to_string((int)std::lround(P.cover * 100)) + "% of pullback" : "no MBO yet";
-            const int ty = std::min(ye, yo) - 16; if (ty > T && ty + 14 < Bt && xp + 120 < R) { setFont(fp); setTextColor(C_TAG); RCT r; r.set(lqC(xp + 3), lqC(ty), lqC(xp + 123), lqC(ty + 14)); r.drawText(tag.c_str(), false, false); } }
-    }
+    std::vector<RCT> used;   // (review #10) one label list for every drawing
+    for (size_t k = 0; k < S.prof.size() && k < S.tools.size(); ++k) drawBoxes(S, k, back, used);
+    if (!back) drawTraces(S, used);
 }
 
 int LiqProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
@@ -650,6 +718,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.2.3");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.3.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
     return p;
 }

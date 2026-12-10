@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.2.3";   // 1.2.3: one key level per target box (bestKey)
+static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-10 09:2x Rassul "when price goes throught liquidity it just disappears , there should be some trace ... use a letter", "keep it faded , transparent", "not take up space to the right ... going left", "mention how many contracts"): judge() - the trace letter A / H / B / P and the lots filled at the touch
+// was static const char* const VERSION = "1.2.3";   // 1.2.3: one key level per target box (bestKey)
 // was static const char* const VERSION = "1.2.2";   // 1.2.2: the host shares the current wave (LRA_PFP_)
 // was static const char* const VERSION = "1.2.1";   // 1.2.1 (2026-12-10 Rassul "there is no pullback , target or levels liquidity .. fix it"): the host also profiles Price Wave's latest Rly / Cob
 // was static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-10): the Tracker also keeps the recent PULLS of big orders (memory only) for the level strip (LevelLiqLogic.h)
@@ -200,7 +201,7 @@ inline bool marketShut(long long minute) {
 }
 
 // ---- the profile of one drawing ------------------------------------------------------------------------------------------------------
-struct Bar { long long t = 0; double h = 0, l = 0; };   // END local seconds
+struct Bar { long long t = 0; double h = 0, l = 0, c = 0; };   // END local seconds; (1.3.0) c = close
 struct Profile {
     bool ok = false; int dir = 0;                        // +1 Rly (bids), -1 Cob down (offers)
     double org = 0, ext = 0, bs = 0;
@@ -343,5 +344,39 @@ inline std::string bestKey(const std::string& names) {   // names separated by s
         a = b + 1; }
     return best;
 }
+
+// ---- (1.3.0) the TRACE of a box price has reached --------------------------------------------------------------------------------------
+// support = the orders hold price up (bids under price: a Rly's pullback boxes, a Cob's target boxes); else resistance (offers above).
+// From the first candle after w0 that reaches the box (support: low <= box top; resistance: high >= box bottom), the first close:
+//   back away from the box (support: close > top) = TURNED: A (absorbed) when big-order lots traded there and it turned within TURN_BARS
+//   candles of the touch (the touch candle counts as 0), else H (held);
+//   through the box (support: close < bottom) = BROKE: B when lots traded there first, P (pulled) when nothing traded (the orders left).
+// Not decided yet (touched, no close beyond either edge) = st 0 with touch set. Lots = fills on the box's side inside the box from the
+// touch candle's start to the deciding candle's end (or now). Fills are kept in time order (eventTime never goes back).
+static const int TURN_BARS = 3;
+struct Trace { char st = 0; int touch = -1, bar = -1; long long filled = 0; double ratio = 0; };   // ratio = the box's ratio when it was decided (the host latches it)
+inline long long fillsIn(const std::vector<Fill>& F, int side, double lo, double hi, long long a, long long b) {
+    long long n = 0; if (b < a) return 0;
+    auto it = std::lower_bound(F.begin(), F.end(), a, [](const Fill& f, long long t) { return f.t < t; });
+    const double eps = (hi - lo) * 1e-6;
+    for (; it != F.end() && it->t <= b; ++it) if (it->side == side && it->px >= lo - eps && it->px <= hi + eps && it->t > a) n += it->lots;
+    return n;
+}
+inline Trace judge(const std::vector<Bar>& B, double lo, double hi, bool support, long long w0, const std::vector<Fill>& F, long long now) {
+    Trace R; if (!(hi >= lo) || !std::isfinite(lo) || !std::isfinite(hi)) return R;
+    const int side = support ? 1 : 0; const int n = (int)B.size();
+    int j = (int)(std::upper_bound(B.begin(), B.end(), w0, [](long long w, const Bar& b) { return w < b.t; }) - B.begin());
+    for (; j < n; ++j) { if (B[(size_t)j].t > now) return R; if (support ? B[(size_t)j].l <= hi : B[(size_t)j].h >= lo) break; }
+    if (j >= n) return R;
+    R.touch = j; const long long a = j > 0 ? B[(size_t)j - 1].t : B[(size_t)j].t - 60;
+    for (int k = j; k < n; ++k) { const Bar& b = B[(size_t)k]; if (b.t > now) break;
+        const bool turned = support ? b.c > hi : b.c < lo, broke = support ? b.c < lo : b.c > hi;
+        if (!turned && !broke) continue;
+        R.bar = k; R.filled = fillsIn(F, side, lo, hi, a, b.t);
+        R.st = turned ? (R.filled > 0 && k - j <= TURN_BARS ? 'A' : 'H') : (R.filled > 0 ? 'B' : 'P');
+        return R; }
+    R.filled = fillsIn(F, side, lo, hi, a, now); return R;
+}
+inline std::string lotsText(long long n) { char b[24]; if (n >= 10000) std::snprintf(b, sizeof b, "%.0fk", n / 1000.0); else if (n >= 1000) std::snprintf(b, sizeof b, "%.1fk", n / 1000.0); else std::snprintf(b, sizeof b, "%lld", n); return b; }
 
 }  // namespace lqp

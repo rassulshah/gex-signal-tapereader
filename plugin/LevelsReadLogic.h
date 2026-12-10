@@ -16,7 +16,8 @@
 
 namespace lvr {
 
-static const char* const VERSION = "1.1.0";   // 1.1.0: price's point of view, pullback -> target -> levels, options confluence, review fixes
+static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-10 Rassul "mention how many contracts in the box , levels etc."): the lots filled and the trace (absorbed / held / broke / pulled) in the read
+// was static const char* const VERSION = "1.1.0";   // 1.1.0: price's point of view, pullback -> target -> levels, options confluence, review fixes
 // was static const char* const VERSION = "1.0.0";
 
 enum Col { WHITE = 0, GREEN = 1, RED = 2, GREY = 3 };
@@ -40,6 +41,14 @@ inline int decimals(double tick) {   // IRT's tick is a float: round it first (0
 }
 inline std::string fmtP(double v, int d) { char b[48]; std::snprintf(b, sizeof b, "%.*f", d, v); return b; }
 inline std::string fmtX(double r) { char b[24]; std::snprintf(b, sizeof b, "%.1fx", r); return b; }
+inline std::string fmtLots(long long n) { char b[24]; if (n >= 10000) std::snprintf(b, sizeof b, "%.0fk", n / 1000.0); else if (n >= 1000) std::snprintf(b, sizeof b, "%.1fk", n / 1000.0); else std::snprintf(b, sizeof b, "%lld", n); return b; }
+// (1.2.0) a box's state in words: its trace letter (A absorbed / H held / B broke / P pulled), else the lots filled so far
+inline std::string boxWord(const pfb::Box& b, const char* live) {
+    const std::string f = b.filled > 0 ? ", " + fmtLots(b.filled) + " filled" : std::string();
+    switch (b.st) { case 'A': return " absorbed" + f; case 'H': return " held" + f; case 'B': return " broke" + f; case 'P': return " were pulled"; default: break; }
+    return b.filled > 0 ? std::string(" filling") + f : std::string(live);
+}
+inline bool boxGone(const pfb::Box& b) { return b.st == 'B' || b.st == 'P'; }
 inline std::string first(const std::string& n) { const size_t s = n.find('/'); return s == std::string::npos ? n : n.substr(0, s); }
 inline std::string upper(std::string s) { for (char& c : s) if (c >= 'a' && c <= 'z') c = (char)(c - 32); return s; }
 inline bool endsWith(const std::string& s, const char* e) { const std::string x(e); return s.size() >= x.size() && s.compare(s.size() - x.size(), x.size(), x) == 0; }
@@ -119,7 +128,12 @@ inline std::string optTxt(const pfb::Opt* o, int d) {
 inline std::string liqWord(const std::string& st) {
     return st == "pulled" ? "were pulled" : st == "filled" ? "filled" : st == "refilled" ? "refilling" : st == "new" ? "new" : "resting";
 }
-inline std::string liqTxt(const pfb::Liq* q) { return q ? std::string(q->side == 'A' ? "offers " : "bids ") + fmtX(q->ratio) + " " + liqWord(q->state) : std::string(); }
+inline std::string liqTxt(const pfb::Liq* q) {
+    if (!q) return std::string();
+    const std::string h = std::string(q->side == 'A' ? "offers " : "bids ") + fmtX(q->ratio);
+    if (q->filled > 0 && q->state == "filled") return h + ", " + fmtLots(q->filled) + " filled";            // (1.2.0) the lots
+    if (q->filled > 0 && q->state == "refilled") return h + " refilling, " + fmtLots(q->filled) + " filled";
+    return h + " " + liqWord(q->state); }
 inline bool liqCounts(const pfb::Liq* q) { return q && q->state != "pulled"; }
 
 // ---- level zones (key levels + options strikes + level liquidity, within 2 boxes, at most 4 boxes wide) ----------------------------
@@ -169,16 +183,18 @@ inline Out build(const In& in) {
         const int pbCol = up ? GREEN : RED, tgCol = up ? RED : GREEN;   // Rly: the pullback bids are support, the target offers resistance
         // 1 the pullback liquidity
         const pfb::Box* pb = nullptr;
-        for (const pfb::Box& b : W.pb) { if (b.gold) pb = &b; }
+        for (const pfb::Box& b : W.pb) { if (b.gold && !boxGone(b)) pb = &b; }
+        if (!pb) for (const pfb::Box& b : W.pb) { if (!boxGone(b) && (!pb || b.ratio > pb->ratio)) pb = &b; }   // (1.2.0) a broken / pulled box is no longer the pullback's liquidity
         if (!pb) for (const pfb::Box& b : W.pb) { if (!pb || b.ratio > pb->ratio) pb = &b; }
         int pbN = 0; double entry = NAN;
         if (pb) {
             const At a = at(in, pb->lo, pb->hi, pad, up ? 'B' : 'A');
-            std::vector<std::string> p; p.push_back(std::string(up ? "bids " : "offers ") + fmtX(pb->ratio) + (pb->filled > 0 ? " filling" : " holding"));
+            std::vector<std::string> p; p.push_back(std::string(up ? "bids " : "offers ") + fmtX(pb->ratio) + boxWord(*pb, " holding"));
             p.push_back(optTxt(a.opt, d)); p.push_back(lvlTxt(a));
             pbN = 1 + (optCounts(a.opt) ? 1 : 0) + (a.lvls.empty() ? 0 : 1);
             const std::string str = pbN >= 3 ? "strong" : pbN == 2 ? "good" : "weak";
-            const bool inside = px >= pb->lo && px <= pb->hi, beyond = up ? px < pb->lo : px > pb->hi;
+            const bool gone = boxGone(*pb);   // (review #5) a broken / pulled box: only "went through", never an entry
+            const bool inside = !gone && px >= pb->lo && px <= pb->hi, beyond = gone || (up ? px < pb->lo : px > pb->hi);
             Line L; L.col = pbCol;
             if (inside) L.text = "Price is testing " + rng(pb->lo, pb->hi) + ": " + joinAnd(p) + " - " + str + (up ? " buy zone?" : " sell zone?");
             else if (beyond) L.text = "Price went through " + rng(pb->lo, pb->hi) + " (" + joinAnd(p) + ") - the pullback is getting deep?";
@@ -189,12 +205,12 @@ inline Out build(const In& in) {
         // 2 the target liquidity
         const pfb::Box* tg = nullptr;
         auto ahead = [&](const pfb::Box& b) { return up ? b.lo > px : b.hi < px; };   // (re-check) only target liquidity still ahead of price
-        for (const pfb::Box& b : W.tg) { if (b.gold && ahead(b)) tg = &b; }
-        if (!tg) for (const pfb::Box& b : W.tg) { if (ahead(b) && (!tg || b.ratio > tg->ratio)) tg = &b; }
+        for (const pfb::Box& b : W.tg) { if (b.gold && ahead(b) && !boxGone(b)) tg = &b; }
+        if (!tg) for (const pfb::Box& b : W.tg) { if (ahead(b) && !boxGone(b) && (!tg || b.ratio > tg->ratio)) tg = &b; }
         double tNear = NAN;
         if (tg) {
             const At a = at(in, tg->lo, tg->hi, pad, up ? 'A' : 'B');
-            std::vector<std::string> p; p.push_back(std::string(up ? "offers " : "bids ") + fmtX(tg->ratio) + (tg->filled > 0 ? " filling" : ""));
+            std::vector<std::string> p; p.push_back(std::string(up ? "offers " : "bids ") + fmtX(tg->ratio) + boxWord(*tg, ""));
             p.push_back(optTxt(a.opt, d)); p.push_back(lvlTxt(a));
             Line L; L.col = tgCol; L.text = std::string(pb ? "Then price" : "Price") + " targets " + rng(tg->lo, tg->hi) + ": " + joinAnd(p) + " - likely to stall there?";
             R.lines.push_back(L); tNear = up ? tg->lo : tg->hi;

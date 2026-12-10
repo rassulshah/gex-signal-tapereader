@@ -1,6 +1,7 @@
 // t_lqp.cpp - LiqProfileLogic.h tests (g++ -std=c++17 -fsanitize=address,undefined -Wall -Wextra -Werror -I.. t_lqp.cpp)
 #include "../LiqProfileLogic.h"
 #include <cstdio>
+#include <array>
 static int fails = 0, n = 0;
 #define CHECK(c) do { ++n; if (!(c)) { ++fails; std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 static lqp::Ev ev(int a, int side, double px, long long sz, long long id, long long t) { lqp::Ev e; e.action = a; e.side = side; e.px = px; e.size = sz; e.id = id; e.t = t; return e; }
@@ -146,6 +147,31 @@ int main() {
       // nothing yet (now at point 2) and bad input
       CHECK(!buildTargets(G, 100.0, 900, 112.0, 1000, bars(111, 104), 1000).ok && !buildTargets(G, 100.0, 900, 100.0, 1000, bars(111, 104), 1900).ok); }
     CHECK(keyNames("PFH/PDH/R1") == "PFH PDH" && keyNames("Call Resistance") == "" && keyNames("ONL") == "ONL" && keyNames("LonLO+ONL") == "LonLO ONL" && keyNames("") == "");
+    // (1.3.0) judge(): A / H / B / P and the lots at the touch
+    { auto mk = [](std::vector<std::array<double,3> > v) { std::vector<lqp::Bar> B; long long t = 1000; for (auto& x : v) { lqp::Bar b; b.t = t; b.h = x[0]; b.l = x[1]; b.c = x[2]; B.push_back(b); t += 60; } return B; };
+      // support box 100-101 (bids), window from t=1000 (bar 0 ends there)
+      std::vector<lqp::Bar> B = mk({{105,104,104.5},{104,102,102.5},{102,100.5,101.5},{103,101,102.8}});
+      std::vector<lqp::Fill> F; lqp::Fill f; f.t = 1100; f.side = 1; f.px = 100.75; f.lots = 340; F.push_back(f);
+      lqp::Trace t = lqp::judge(B, 100, 101, true, 1000, F, 5000);
+      CHECK(t.st == 'A' && t.touch == 2 && t.bar == 2 && t.filled == 340);          // touched, filled, closed back above in the same candle
+      t = lqp::judge(B, 100, 101, true, 1000, std::vector<lqp::Fill>(), 5000); CHECK(t.st == 'H' && t.filled == 0);
+      std::vector<lqp::Fill> G = F; G[0].side = 0; t = lqp::judge(B, 100, 101, true, 1000, G, 5000); CHECK(t.st == 'H');   // offers' fills do not count
+      std::vector<lqp::Bar> C = mk({{105,104,104.5},{104,100.5,100.8},{101,99,99.2}});
+      t = lqp::judge(C, 100, 101, true, 1000, F, 5000); CHECK(t.st == 'B' && t.bar == 2 && t.filled == 340);
+      t = lqp::judge(C, 100, 101, true, 1000, std::vector<lqp::Fill>(), 5000); CHECK(t.st == 'P');
+      std::vector<lqp::Bar> D = mk({{105,104,104.5},{104,100.5,100.8},{101,100.2,100.6}});
+      t = lqp::judge(D, 100, 101, true, 1000, F, 5000); CHECK(t.st == 0 && t.touch == 1 && t.bar == -1 && t.filled == 340);   // not decided yet
+      t = lqp::judge(D, 100, 101, true, 1000, F, 1050); CHECK(t.st == 0 && t.touch == -1);   // a candle after now is not seen
+      // late turn (more than 3 candles after the touch) with fills = H
+      std::vector<lqp::Bar> E = mk({{105,104,104.5},{104,100.5,100.8},{101,100.2,100.6},{101,100.2,100.6},{101,100.2,100.6},{101,100.2,100.6},{102,100.5,101.5}});
+      t = lqp::judge(E, 100, 101, true, 1000, F, 9000); CHECK(t.st == 'H' && t.filled == 340);
+      // resistance box 110-111 (offers): touched from below, closes back under = A
+      std::vector<lqp::Bar> R = mk({{105,104,104.5},{110.5,105,109}}); std::vector<lqp::Fill> O; lqp::Fill o; o.t = 1050; o.side = 0; o.px = 110.25; o.lots = 50; O.push_back(o);
+      t = lqp::judge(R, 110, 111, false, 1000, O, 5000); CHECK(t.st == 'A' && t.filled == 50);
+      // a fill before the touch candle started does not count
+      std::vector<lqp::Fill> Pf = F; Pf[0].t = 1050; t = lqp::judge(B, 100, 101, true, 1000, Pf, 5000); CHECK(t.st == 'H' && t.filled == 0);
+      t = lqp::judge(B, 101, 100, true, 1000, F, 5000); CHECK(t.st == 0 && t.touch == -1);   // bad box
+      CHECK(lqp::lotsText(340) == "340" && lqp::lotsText(1300) == "1.3k" && lqp::lotsText(12000) == "12k"); }
     std::printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "ALL PASS", n, fails);
     return fails ? 1 : 0;
 }

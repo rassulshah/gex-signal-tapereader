@@ -27,9 +27,9 @@ static const size_t MAX_LEN = 8000;
 struct Level { std::string name; double px = 0; int y = -1; };
 struct Opt { std::string role; double px = 0; double ratio = 0; std::string state; std::string cp; };   // role opR / OPoc / opS, or "S" = a heavy strike; cp "C93%" / "P64%" (1.1.0)
 // (1.1.0) the Liquidity Profile's wave (LRA_PFP_): the pullback boxes (bids for a Rly / offers for a Cob, origin to the 38.2%) and the target boxes (past the extreme, to the 1.68 extension), boxes at 1.5x+ only
-struct Box { double lo = 0, hi = 0, ratio = 0, ext = 0; long long filled = 0; bool gold = false; };
+struct Box { double lo = 0, hi = 0, ratio = 0, ext = 0; long long filled = 0; bool gold = false; char st = 0; };   // (1.2.0) st = the trace letter A / H / B / P once price has been through the box (0 = live)
 struct Wave { int dir = 0; double org = 0, ext = 0, cover = 0; bool frozen = false; std::vector<Box> pb, tg; };
-struct Liq { char side = 'B'; double lo = 0, hi = 0, ratio = 0; std::string state, level; };
+struct Liq { char side = 'B'; double lo = 0, hi = 0, ratio = 0; std::string state, level; long long filled = 0; };   // (1.2.0) filled = lots traded against the node
 
 inline std::string clean(const std::string& s, size_t cap) {
     std::string o; for (char c : s) { if (o.size() >= cap) break; if (c == '|' || c == ';' || c == '@' || c == '\n' || c == '\r') continue; o += c; } return o; }
@@ -81,7 +81,7 @@ inline bool decOpts(const std::string& s, long long nowMs, std::vector<Opt>& out
 inline std::string encLiq(long long ms, const std::vector<Liq>& v) {
     std::string o = std::to_string(ms) + "|"; size_t n = 0;
     for (const Liq& x : v) { if (n >= MAX_ITEMS || !std::isfinite(x.lo) || !std::isfinite(x.hi)) continue; if (n++ > 0) o += ';';
-        o += std::string(1, x.side == 'A' ? 'A' : 'B') + "@" + num(x.lo) + "@" + num(x.hi) + "@" + num(std::isfinite(x.ratio) ? x.ratio : 0) + "@" + clean(x.state, 12) + "@" + clean(x.level, 24); }
+        o += std::string(1, x.side == 'A' ? 'A' : 'B') + "@" + num(x.lo) + "@" + num(x.hi) + "@" + num(std::isfinite(x.ratio) ? x.ratio : 0) + "@" + clean(x.state, 12) + "@" + clean(x.level, 24) + "@" + std::to_string(x.filled < 0 ? 0 : x.filled); }
     return o;
 }
 inline bool decLiq(const std::string& s, long long nowMs, std::vector<Liq>& out) {
@@ -89,7 +89,7 @@ inline bool decLiq(const std::string& s, long long nowMs, std::vector<Liq>& out)
     for (const std::string& it : split(body, ';')) { if (out.size() >= MAX_ITEMS) break;
         const std::vector<std::string> f = split(it, '@'); Liq x;
         if (f.size() < 6 || (f[0] != "A" && f[0] != "B") || !toD(f[1], x.lo) || !toD(f[2], x.hi) || !toD(f[3], x.ratio) || x.hi < x.lo) continue;
-        x.side = f[0][0]; x.state = f[4]; x.level = f[5]; out.push_back(x); }
+        x.side = f[0][0]; x.state = f[4]; x.level = f[5]; long long fl = 0; if (f.size() > 6 && toI(f[6], fl) && fl >= 0) x.filled = fl; out.push_back(x); }
     return true;
 }
 
@@ -99,7 +99,7 @@ inline std::string encWave(long long ms, const Wave& w) {
     o += std::to_string(w.dir) + "@" + num(w.org) + "@" + num(w.ext) + "@" + (w.frozen ? "1" : "0") + "@" + num(w.cover);
     size_t n = 0;
     for (int k = 0; k < 2; ++k) for (const Box& b : k == 0 ? w.pb : w.tg) { if (n++ >= MAX_ITEMS || !std::isfinite(b.lo) || !std::isfinite(b.hi)) continue;
-        o += std::string(";") + (k == 0 ? "P" : "T") + "@" + num(b.lo) + "@" + num(b.hi) + "@" + num(std::isfinite(b.ratio) ? b.ratio : 0) + "@" + std::to_string(b.filled) + "@" + (b.gold ? "1" : "0") + "@" + num(std::isfinite(b.ext) ? b.ext : 0); }
+        o += std::string(";") + (k == 0 ? "P" : "T") + "@" + num(b.lo) + "@" + num(b.hi) + "@" + num(std::isfinite(b.ratio) ? b.ratio : 0) + "@" + std::to_string(b.filled) + "@" + (b.gold ? "1" : "0") + "@" + num(std::isfinite(b.ext) ? b.ext : 0) + "@" + ((b.st == 'A' || b.st == 'H' || b.st == 'B' || b.st == 'P') ? std::string(1, b.st) : std::string("-")); }
     return o;
 }
 inline bool decWave(const std::string& s, long long nowMs, Wave& w) {
@@ -111,7 +111,7 @@ inline bool decWave(const std::string& s, long long nowMs, Wave& w) {
     for (size_t i = 1; i < it.size() && w.pb.size() + w.tg.size() < MAX_ITEMS; ++i) {
         const std::vector<std::string> f = split(it[i], '@'); Box b; long long fl = 0;
         if (f.size() < 7 || (f[0] != "P" && f[0] != "T") || !toD(f[1], b.lo) || !toD(f[2], b.hi) || !toD(f[3], b.ratio) || !toI(f[4], fl) || !toD(f[6], b.ext) || b.hi < b.lo) continue;
-        b.filled = fl; b.gold = f[5] == "1"; (f[0] == "P" ? w.pb : w.tg).push_back(b); }
+        b.filled = fl; b.gold = f[5] == "1"; if (f.size() > 7 && f[7].size() == 1 && std::string("AHBP").find(f[7][0]) != std::string::npos) b.st = f[7][0]; (f[0] == "P" ? w.pb : w.tg).push_back(b); }
     return true;
 }
 

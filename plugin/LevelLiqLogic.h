@@ -29,7 +29,8 @@
 
 namespace lvq {
 
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-10): Group.filled (lots) for the strip label and the Levels Read
+// was static const char* const VERSION = "1.0.0";
 enum St { RESTING = 0, PULLED = 1, FILLED = 2, REFILLED = 3, NEWN = 4, BROKEN = 5 };
 inline const char* stWord(int s) { static const char* const W[] = { "", "pulled", "filled", "refilled", "new", "broken" }; return (s >= 0 && s <= 5) ? W[s] : ""; }
 enum Verdict { V_NONE = 0, V_RUNS, V_ABS, V_DEF, V_STALL, V_HOLD, V_BROKEN };
@@ -64,7 +65,7 @@ inline std::string shortName(const std::string& n) {
 
 struct Node { int side = 0; long long box = 0; double lo = 0, hi = 0, lotSec = 0, ratio = 0; long long live = 0, pulled = 0, filled = 0, fresh = 0;
               int st = RESTING; int lvl = -1; bool shown = false, kept = false; };
-struct Group { int side = 0, st = RESTING, lvl = -1; double lo = 0, hi = 0, ratio = 0; bool top = false; };
+struct Group { int side = 0, st = RESTING, lvl = -1; double lo = 0, hi = 0, ratio = 0; bool top = false; long long filled = 0; };   // (1.3.0) filled = lots traded against its nodes (last 30 min)
 struct Kept { int side = 0; long long box = 0; double ratio = 0; long long t = 0; int lvl = -1; };
 struct Memory {                                   // per chart, for the session: the filled nodes (the retest lines) and the broken levels
     long long session = -1; std::map<std::pair<int, long long>, Kept> filled; std::map<std::string, long long> broken;
@@ -130,8 +131,8 @@ inline Result build(const lqp::Tracker& T, const std::vector<pfb::Level>& levels
     std::sort(R.nodes.begin(), R.nodes.end(), [](const Node& a, const Node& b) { return a.lo > b.lo || (a.lo == b.lo && a.side < b.side); });
     for (const Node& x : R.nodes) {
         if (!R.groups.empty()) { Group& g = R.groups.back();
-            if (g.side == x.side && g.st == x.st && g.lvl == x.lvl && std::fabs(g.lo - x.hi) < bs * 0.01) { g.lo = x.lo; g.ratio = std::max(g.ratio, x.ratio); continue; } }
-        Group g; g.side = x.side; g.st = x.st; g.lvl = x.lvl; g.lo = x.lo; g.hi = x.hi; g.ratio = x.ratio; R.groups.push_back(g); }
+            if (g.side == x.side && g.st == x.st && g.lvl == x.lvl && std::fabs(g.lo - x.hi) < bs * 0.01) { g.lo = x.lo; g.ratio = std::max(g.ratio, x.ratio); g.filled += x.filled; continue; } }
+        Group g; g.side = x.side; g.st = x.st; g.lvl = x.lvl; g.lo = x.lo; g.hi = x.hi; g.ratio = x.ratio; g.filled = x.filled; R.groups.push_back(g); }
     { double best = 0; size_t bi = R.groups.size();
       for (size_t i = 0; i < R.groups.size(); ++i) if (R.groups[i].st != PULLED && R.groups[i].ratio > best) { best = R.groups[i].ratio; bi = i; }
       if (bi < R.groups.size()) R.groups[bi].top = true; }
@@ -160,7 +161,7 @@ inline Result build(const lqp::Tracker& T, const std::vector<pfb::Level>& levels
 // what this profile publishes for the other two (ProfileBoard.h LRA_PFQ_)
 inline std::vector<pfb::Liq> board(const Result& R) {
     std::vector<pfb::Liq> v;
-    for (const Group& g : R.groups) { pfb::Liq q; q.side = g.side == 0 ? 'A' : 'B'; q.lo = g.lo; q.hi = g.hi; q.ratio = g.ratio; q.state = g.st == RESTING ? "rest" : stWord(g.st);
+    for (const Group& g : R.groups) { pfb::Liq q; q.side = g.side == 0 ? 'A' : 'B'; q.lo = g.lo; q.hi = g.hi; q.ratio = g.ratio; q.state = g.st == RESTING ? "rest" : stWord(g.st); q.filled = g.filled;
         q.level = (g.lvl >= 0 && (size_t)g.lvl < R.levels.size()) ? R.levels[(size_t)g.lvl].name : std::string(); v.push_back(q); }
     return v;
 }
