@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-09 22:31-22:37 CT, Rassul "draw the purple boxes above the rly or cob for targetting upto 1.68 extention", "not dashes and extra lines", "keep the extention amount and any key level sweep in the purple node", "build"): TARGET boxes beyond point 2 - the big resting orders on the TARGET side (offers above a Rly high, bids below a Cob low) out to the 1.68 extension, ratio vs the average target box, 1.5x+ shown, the biggest outlined gold, inside: the box's extension (1.21) and any key level in it
+// was static const char* const VERSION = "1.0.0";
 enum Act { NEW = 0, MOD = 1, DEL = 2, FILL = 3 };
 static const int BOXES = 12;
 static const int ZONE_TOP = 7;              // the box holding the 38.2% retracement: floor(0.618 x 12)
@@ -263,6 +264,56 @@ inline bool parseParams(const std::string& txt, const std::string& mkt, long lon
 inline long long eventTime(long long stamp, long long chartNow, long long last) {
     long long t = (stamp > 0 && stamp >= chartNow - 5 && stamp <= chartNow + 5) ? stamp : chartNow;
     return t < last ? last : t;
+}
+
+
+// ---- (1.1.0) the TARGET boxes beyond point 2 ------------------------------------------------------------------------------------------
+// Boxes of the same height (the wave / 12) from point 2 outward: box i spans the extension 1 + i/12 .. 1 + (i+1)/12 of the wave measured
+// from the origin, TGT_BOXES of them (to 1.667, the 1.68 extension). The big orders resting on the TARGET side - offers
+// above a Rly high, bids below a Cob low - from point 2's candle on, lots x seconds per box like the pullback boxes; frozen when a candle
+// trades back through the origin (the wave failed, as the pullback boxes) or trades past the last box (the targets are used up).
+static const int TGT_BOXES = 8;
+struct Targets {
+    bool ok = false; int dir = 0; double base = 0, bs = 0;
+    long long w0 = 0, w1 = 0; bool frozen = false;
+    double lotSec[TGT_BOXES] = {0}; double ratio[TGT_BOXES] = {0}; long long filled[TGT_BOXES] = {0};
+    int top = -1, shown = 0;                              // top = the biggest box at SHOW_X+ (outlined gold)
+    double boxLo(int i) const { const double a = base + dir * i * bs, b = base + dir * (i + 1) * bs; return std::min(a, b); }
+    double boxHi(int i) const { const double a = base + dir * i * bs, b = base + dir * (i + 1) * bs; return std::max(a, b); }
+    static double extOf(int i) { return 1.0 + (i + 0.5) / BOXES; }
+};
+inline Targets buildTargets(const Tracker& T, double p1, long long t1, double p2, long long t2, const std::vector<Bar>& B, long long now) {
+    Targets P; if (!std::isfinite(p1) || !std::isfinite(p2) || p1 == p2 || t2 <= 0) return P;
+    P.dir = p2 > p1 ? 1 : -1; P.base = p2; P.bs = std::fabs(p2 - p1) / BOXES;
+    const int side = P.dir > 0 ? 0 : 1;                  // a Rly: the offers above; a Cob: the bids below (side 1 = bids, as build())
+    P.w0 = std::max(t1, t2); if (now <= P.w0) return P;
+    P.w1 = now;
+    for (const Bar& b : B) { if (b.t <= P.w0) continue; if (b.t > now) break;
+        if ((P.dir > 0 && (b.l < p1 || b.h > p2)) || (P.dir < 0 && (b.h > p1 || b.l < p2))) { P.frozen = true; P.w1 = b.t; break; } }   // (review) the boxes are what was resting when the run past point 2 started (= the nightly score); a trade through the origin ends them too
+    if (P.w1 <= P.w0) return P;
+    auto boxT = [&](double px) { const double d = (px - P.base) * P.dir; if (d < 0) return -1; const int i = (int)std::floor(d / P.bs + 1e-9); return i >= TGT_BOXES ? -1 : i; };
+    auto add = [&](long long a, long long b, long long since, double px, long long size) {
+        const long long x0 = std::max(std::max(a, since + T.minRest), P.w0), x1 = std::min(b, P.w1); if (x1 <= x0) return;
+        const int i = boxT(px); if (i < 0) return; P.lotSec[i] += (double)size * (double)(x1 - x0); };
+    auto from = std::lower_bound(T.segs.begin(), T.segs.end(), P.w0, [](const Seg& s, long long w) { return s.t1 < w; });
+    for (auto it = from; it != T.segs.end(); ++it) { const Seg& s = *it; if (s.t0 >= P.w1) continue; if (s.side == side) add(s.t0, s.t1, s.since, s.px, s.size); }
+    for (const auto& kv : T.live) { const Open& o = kv.second; if (o.side == side) add(o.t0, now, o.since, o.px, o.size); }
+    for (const Fill& f : T.fills) { if (f.side != side || f.t < P.w0 || f.t > P.w1) continue; const int i = boxT(f.px); if (i >= 0) P.filled[i] += f.lots; }
+    double sum = 0; for (int i = 0; i < TGT_BOXES; ++i) sum += P.lotSec[i];
+    const double avg = sum / TGT_BOXES; double best = 0;
+    for (int i = 0; i < TGT_BOXES; ++i) { P.ratio[i] = avg > 0 ? std::floor(P.lotSec[i] / avg * 10 + 0.5) / 10 : 0;
+        if (P.ratio[i] >= SHOW_X) { ++P.shown; if (P.ratio[i] > best) { best = P.ratio[i]; P.top = i; } } }
+    P.ok = true; return P;
+}
+// (1.1.0) the key PRICE levels inside a box (never gamma / MenthorQ levels): the names of a level line that are key levels, e.g. "PFH/PDH/R1" -> "PFH PDH"
+inline std::string keyNames(const std::string& name) {
+    static const char* const K[] = { "PDH", "PDL", "PFH", "PFL", "ONH", "ONL", "LonHI", "LonLO", "AsiaHI", "AsiaLO", "AHI", "ALO", "PWH", "PWL", "PhrH", "PhrL" };
+    std::string out; size_t a = 0;
+    while (a <= name.size()) { size_t b = name.find_first_of("/+ ,", a); if (b == std::string::npos) b = name.size();
+        const std::string t = name.substr(a, b - a);
+        for (const char* k : K) if (t == k) { if (out.find(t) == std::string::npos) { if (!out.empty()) out += ' '; out += t; } break; }
+        a = b + 1; }
+    return out;
 }
 
 }  // namespace lqp

@@ -32,6 +32,7 @@
 #include "LiqProfileLogic.h"
 #include "BlockProfileLogic.h"
 #include "MarketKey.h"
+#include "NearLevels.h"   // (1.1.0) the key levels named inside a target box
 #include "HostSlot.h"
 #define LSPERF_PLUGIN "LiqProfile"
 #include "PerfGuard.h"
@@ -55,7 +56,7 @@
 #define LQP_SEP "/"
 #endif
 
-#define LQP_VERSION "1.0.0"
+#define LQP_VERSION "1.1.0"   // (1.1.0: the target boxes beyond point 2 out to the 1.68 extension, LiqProfileLogic.h buildTargets)
 #define LQP_NAME "LiqProfile"
 
 static long long lqMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -118,6 +119,7 @@ struct LQState {
     cppExtension::DEPTH_BY_ORDER* dbo = nullptr; bool dboDead = false, blocked = false; int attempt = 0; long long dboEvents = 0, backlog = 0, lastEventMs = -1, firstEvent = 0, gaps = 0;
     long long tzOff = 0; bool tzSet = false; long long lastEvT = 0; double lastTsRaw = -1; long long lastTsSec = 0; long long staleMs = 0;
     std::vector<lqp::Profile> prof; long long profMs = -100000;
+    std::vector<lqp::Targets> tgt; nl::Cache lvc; std::vector<nl::Level> lv;   // (1.1.0) the target boxes and the key levels
     long long statusMs = -100000, drawPre = 0, drawPost = 0; bool sawPre = false; std::string lastErr;
     ~LQState() { delete dbo; }
 };
@@ -339,10 +341,12 @@ void LiqProfile::flush(LQState& S, bool force) {
 void LiqProfile::profiles(LQState& S, long long now) {
     const long long ms = lqMs(); if (ms - S.profMs < 2000 && ms >= S.profMs) return; S.profMs = ms;
     S.trk.sortSegs();
-    S.prof.assign(S.tools.size(), lqp::Profile());
+    S.prof.assign(S.tools.size(), lqp::Profile()); S.tgt.assign(S.tools.size(), lqp::Targets());
     for (size_t k = 0; k < S.tools.size(); ++k) { const bpt::Tool& t = S.tools[k];
         if (!t.sym.empty() && !S.sym.empty() && t.sym != S.sym) continue;     // another contract (lsBlockProfile rolls it)
-        S.prof[k] = lqp::build(S.trk, t.p1, t.t1, t.p2, t.t2, S.B, now, S.heart); }
+        S.prof[k] = lqp::build(S.trk, t.p1, t.t1, t.p2, t.t2, S.B, now, S.heart);
+        S.tgt[k] = lqp::buildTargets(S.trk, t.p1, t.t1, t.p2, t.t2, S.B, now); }   // (1.1.0)
+    { const std::string fx = lqFlex(); if (!fx.empty()) S.lv = nl::levels(S.lvc, fx + LQP_SEP, S.mkt, S.sym, ms, (long long)std::time(nullptr)); }   // (1.1.0) cached, re-read at most every 5 s
 }
 
 void LiqProfile::status(LQState& S) {
@@ -367,7 +371,13 @@ void LiqProfile::status(LQState& S) {
         for (int i = 0; i <= lqp::ZONE_TOP; ++i) o += " " + lqp::ratioText(P.ratio[i]);
         o += ",filled";
         for (int i = 0; i <= lqp::ZONE_TOP; ++i) o += " " + std::to_string(P.filled[i]);
-        o += "\n"; }
+        o += "\n";
+        if (k < S.tgt.size() && S.tgt[k].ok) { const lqp::Targets& G = S.tgt[k];   // (1.1.0)
+            o += "TARGETS " + std::to_string((int)k + 1) + ",window " + lqHm(G.w0) + "-" + lqHm(G.w1) + (G.frozen ? " (used up / failed)" : "") + ",boxes>=1.5x " + std::to_string(G.shown) + ",ratios";
+            for (int i = 0; i < lqp::TGT_BOXES; ++i) o += " " + lqp::ratioText(G.ratio[i]);
+            o += ",filled"; for (int i = 0; i < lqp::TGT_BOXES; ++i) o += " " + std::to_string(G.filled[i]);
+            o += "\n"; } }
+    o += "LEVELS," + std::to_string(S.lv.size()) + " (" + S.lvc.note + ")\n";
     o += "DRAW,pre " + std::to_string(S.drawPre) + ",post " + std::to_string(S.drawPost) + (S.lastErr.empty() ? std::string() : ",last error " + S.lastErr) + "\n";
     lqWrite(fx + LQP_SEP "LiqProfile.status-" + S.root + "-" + std::to_string(S.spb) + ".txt", o);
 }
@@ -400,6 +410,11 @@ void LiqProfile::render(LQState& S, bool back) {
                 const int ya = Y(P.boxHi(i)), yb = Y(P.boxLo(i)); int y0 = std::max(T, std::min(ya, yb)) + 1, y1 = std::min(Bt, std::max(ya, yb)) - 1; if (y1 < y0) y1 = y0;
                 const int w = std::max(4, std::min(W, (int)std::lround(P.ratio[i] / 5.0 * W))); const int x0 = xp + 1, x1 = std::min(R, xp + 1 + w); if (x1 <= x0) continue;
                 setPen(C_VIOLET, 1, P_SOLID); RCT r; r.set(lqC(x0), lqC(y0), lqC(x1), lqC(y1 + 1)); r.draw(0, C_VIOLET, C_VIOLET, DRAW_OPAQUE, PAT_SOLID); }
+            if (k < S.tgt.size() && S.tgt[k].ok) { const lqp::Targets& G = S.tgt[k];   // (1.1.0) the target boxes
+                for (int i = 0; i < lqp::TGT_BOXES; ++i) { if (G.ratio[i] < lqp::SHOW_X) continue;
+                    const int ya = Y(G.boxHi(i)), yb = Y(G.boxLo(i)); int y0 = std::max(T, std::min(ya, yb)) + 1, y1 = std::min(Bt, std::max(ya, yb)) - 1; if (y1 < y0) continue;
+                    const int w = std::max(4, std::min(W, (int)std::lround(G.ratio[i] / 5.0 * W))); const int x0 = xp + 1, x1 = std::min(R, xp + 1 + w); if (x1 <= x0) continue;
+                    setPen(C_VIOLET, 1, P_SOLID); RCT r; r.set(lqC(x0), lqC(y0), lqC(x1), lqC(y1 + 1)); r.draw(0, C_VIOLET, C_VIOLET, DRAW_OPAQUE, PAT_SOLID); } }
             continue;
         }
         // the grey line under point 2's candle down to the origin, a tick at the origin
@@ -413,6 +428,27 @@ void LiqProfile::render(LQState& S, bool back) {
             if (!S.sawPre) { setPen(C_VIOLET, 1, P_SOLID); RCT r; r.set(lqC(x0 + (i == P.lpoc ? 2 : 0)), lqC(y0 + (i == P.lpoc ? 2 : 0)), lqC(x1 - (i == P.lpoc ? 2 : 0)), lqC(y1 + 1 - (i == P.lpoc ? 2 : 0))); r.draw(0, C_VIOLET, C_VIOLET, DRAW_OPAQUE, PAT_SOLID); }   // IRT never pre-draws: boxes here
             const int ym = (y0 + y1) / 2; if (ym - 7 < T || ym + 7 > Bt || x1 + 40 > R) continue;
             setFont(fb); setTextColor(C_TEXT); RCT tr; tr.set(lqC(x1 + 3), lqC(ym - 7), lqC(x1 + 42), lqC(ym + 7)); tr.drawText(lqp::ratioText(P.ratio[i]).c_str(), false, false); }
+        if (k < S.tgt.size() && S.tgt[k].ok) { const lqp::Targets& G = S.tgt[k];   // (1.1.0) the target boxes: gold on the biggest, extension + key levels inside, ratio right
+            for (int i = 0; i < lqp::TGT_BOXES; ++i) { if (G.ratio[i] < lqp::SHOW_X) continue;
+                const int ya = Y(G.boxHi(i)), yb = Y(G.boxLo(i)); int y0 = std::max(T, std::min(ya, yb)) + 1, y1 = std::min(Bt, std::max(ya, yb)) - 1; if (y1 < y0) continue;
+                const int w = std::max(4, std::min(W, (int)std::lround(G.ratio[i] / 5.0 * W))); const int x0 = xp + 1, x1 = std::min(R, xp + 1 + w); if (x1 <= x0) continue;
+                if (!S.sawPre) { setPen(C_VIOLET, 1, P_SOLID); RCT r; r.set(lqC(x0), lqC(y0), lqC(x1), lqC(y1 + 1)); r.draw(0, C_VIOLET, C_VIOLET, DRAW_OPAQUE, PAT_SOLID); }
+                if (i == G.top) { setPen(C_GOLD, 2, P_SOLID); RCT r; r.set(lqC(x0), lqC(y0), lqC(x1), lqC(y1 + 1)); r.draw(2, C_GOLD, C_GOLD, DRAW_OPAQUE, PAT_HOLLOW); }
+                const int ym = (y0 + y1) / 2; if (ym - 7 < T || ym + 7 > Bt || y1 - y0 < 12) continue;
+                char eb[16]; std::snprintf(eb, sizeof eb, "%.2f", lqp::Targets::extOf(i)); std::string in = eb, kn;
+                for (const nl::Level& lv : S.lv) if (lv.px >= G.boxLo(i) && lv.px < G.boxHi(i)) { const std::string n2 = lqp::keyNames(lv.name);
+                    size_t a = 0; while (a < n2.size()) { size_t e2 = n2.find(' ', a);
+                        if (e2 == std::string::npos) e2 = n2.size();
+                        const std::string tok = n2.substr(a, e2 - a);
+                        if (!tok.empty() && (" " + kn + " ").find(" " + tok + " ") == std::string::npos) kn += (kn.empty() ? "" : " ") + tok;
+                        a = e2 + 1; } }
+                if (!kn.empty()) in += " \xB7 " + kn;
+                setFont(fb); setTextColor(C_TEXT);
+                int tw = getTextWidth(in.c_str(), -1); if (x0 + 6 + tw > R) { in = eb; tw = getTextWidth(in.c_str(), -1); }   // (review) the label may run past the box; too little room: the extension alone
+                if (x0 + 6 + tw > R) continue;
+                { RCT tr; tr.set(lqC(x0 + 4), lqC(ym - 7), lqC(x0 + 6 + tw), lqC(ym + 7)); tr.drawText(in.c_str(), false, false); }
+                const int xr = std::max(x1, x0 + 6 + tw) + 4;          // the ratio after the box or after the label, whichever is further right
+                if (xr + 36 <= R) { RCT tr; tr.set(lqC(xr), lqC(ym - 7), lqC(xr + 38), lqC(ym + 7)); tr.drawText(lqp::ratioText(G.ratio[i]).c_str(), false, false); } } }
         // too little order data for this window: a grey tag (the feed exists only while the indicator is on the chart)
         if (P.cover < 0.8) { const std::string tag = S.firstEvent || !S.heart.empty() ? "MBO " + std::to_string((int)std::lround(P.cover * 100)) + "% of pullback" : "no MBO yet";
             const int ty = std::min(ye, yo) - 16; if (ty > T && ty + 14 < Bt && xp + 120 < R) { setFont(fp); setTextColor(C_TAG); RCT r; r.set(lqC(xp + 3), lqC(ty), lqC(xp + 123), lqC(ty + 14)); r.drawText(tag.c_str(), false, false); } }
@@ -436,6 +472,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.0.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.1.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
     return p;
 }

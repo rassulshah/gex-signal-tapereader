@@ -113,6 +113,34 @@ int main() {
     CHECK(!parseParams("MARKET|ES\nBIG_LOTS|40\n", "ES", big, mr, why));
     big = 10; CHECK(parseParams("VERSION|1\nMARKET|ES\nBIG_LOTS|-3\n", "ES", big, mr, why) && big == 10);
     CHECK(ratioText(2.66) == "2.7x");
+    // --- (1.1.0) target boxes: a Rly 100 -> 112 (box 1.0): big OFFERS above 112 out to 120 (8 boxes = 1.67 extension)
+    { Tracker G; G.big = 10;
+      G.onEvent(ev(NEW, 0, 115.5, 40, 21, 1000));        // box 3 (115-116), rests the whole window
+      G.onEvent(ev(NEW, 0, 113.2, 10, 22, 1000));        // box 1, rests 300 s
+      G.onEvent(ev(DEL, 0, 113.2, 10, 22, 1300));
+      G.onEvent(ev(NEW, 1, 116.0, 50, 23, 1000));        // a BID above: the wrong side for a Rly target, never counted
+      G.onEvent(ev(NEW, 0, 125.0, 50, 24, 1000));        // beyond 1.67: never counted
+      Targets T = buildTargets(G, 100.0, 900, 112.0, 1000, bars(111, 104), 1900);
+      CHECK(T.ok && T.dir == 1 && T.bs == 1.0 && !T.frozen);
+      const int b3 = (int)std::floor((115.5 - 112.0) / T.bs), b1 = (int)std::floor((113.2 - 112.0) / T.bs);
+      CHECK(T.lotSec[b3] > 0 && T.lotSec[b1] > 0 && T.top == b3 && T.ratio[b3] >= SHOW_X && T.ratio[b1] < T.ratio[b3]);
+      double tot = 0; for (int i = 0; i < TGT_BOXES; ++i) tot += T.lotSec[i];
+      CHECK(tot == T.lotSec[b3] + T.lotSec[b1]);
+      CHECK(std::fabs(Targets::extOf(0) - 1.0 + 0.0) > 0 && std::fabs(Targets::extOf(TGT_BOXES - 1) - (1.0 + 7.5 / 12)) < 1e-9);
+      CHECK(T.boxLo(0) == 112.0 && T.boxHi(0) == 113.0);
+      // the pullback trades below the origin: frozen at that bar (the target window ends there)
+      { std::vector<Bar> R = bars(111, 104); R[7].h = 112.5;          // (review) the run past point 2 starts: the boxes stop there
+        Targets Q = buildTargets(G, 100.0, 900, 112.0, 1000, R, 1900); CHECK(Q.ok && Q.frozen && Q.w1 == R[7].t); }
+      std::vector<Bar> B = bars(111, 104); B[5].l = 99.0;
+      Targets F = buildTargets(G, 100.0, 900, 112.0, 1000, B, 1900);
+      CHECK(F.ok && F.frozen && F.w1 == B[5].t && F.lotSec[b3] < T.lotSec[b3]);
+      // a Cob 112 -> 100: big BIDS below 100
+      Tracker C; C.big = 10; C.onEvent(ev(NEW, 1, 97.2, 30, 31, 1000)); C.onEvent(ev(NEW, 0, 97.0, 30, 32, 1000));
+      Targets D = buildTargets(C, 112.0, 900, 100.0, 1000, bars(108, 101), 1900);
+      CHECK(D.ok && D.dir == -1 && D.top == (int)std::floor((100.0 - 97.2) / D.bs) && D.boxHi(0) == 100.0);
+      // nothing yet (now at point 2) and bad input
+      CHECK(!buildTargets(G, 100.0, 900, 112.0, 1000, bars(111, 104), 1000).ok && !buildTargets(G, 100.0, 900, 100.0, 1000, bars(111, 104), 1900).ok); }
+    CHECK(keyNames("PFH/PDH/R1") == "PFH PDH" && keyNames("Call Resistance") == "" && keyNames("ONL") == "ONL" && keyNames("LonLO+ONL") == "LonLO ONL" && keyNames("") == "");
     std::printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "ALL PASS", n, fails);
     return fails ? 1 : 0;
 }
