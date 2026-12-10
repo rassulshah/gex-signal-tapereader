@@ -58,7 +58,7 @@
 #define LQP_SEP "/"
 #endif
 
-#define LQP_VERSION "1.2.1"   // (1.2.1, 2026-12-10 08:14 Rassul "there is no pullback , target or levels liquidity .. fix it"): the pullback / target boxes also follow Price Wave's latest Rly / Cob (no drawing needed); the strip's nodes brighter and their labels short enough to show
+#define LQP_VERSION "1.2.1"   // (1.2.1: also the badges / options records read at any age - a chart IRT is not drawing (another tab) posts no fresh copy, and both profiles clear theirs when removed) (1.2.1, 2026-12-10 08:14 Rassul "there is no pullback , target or levels liquidity .. fix it"): the pullback / target boxes also follow Price Wave's latest Rly / Cob (no drawing needed); the strip's nodes brighter and their labels short enough to show
 // was LQP_VERSION "1.2.0"   // (1.2.0, 2026-12-10 Rassul "this really should be called the liquidity profile", "go"): the LEVEL STRIP between the Options Profile and the Key Levels column (LevelLiqLogic.h) - big resting orders at the key levels, their states, connectors, a 2-line read; the three profiles share ProfileBoard.h
 // was LQP_VERSION "1.1.0"   // (1.1.0: the target boxes beyond point 2 out to the 1.68 extension, LiqProfileLogic.h buildTargets)
 #define LQP_NAME "LiqProfile"
@@ -426,7 +426,7 @@ void LiqProfile::levelStrip(LQState& S, long long now) {
     const long long ms = lqMs(); if (ms - S.pfqMs < 2000 && ms >= S.pfqMs) return;
     S.pfqMs = ms;
     std::vector<pfb::Level> L; std::string v;
-    if (!S.sym.empty() && bb::bbGet(bb::key("LRA_PFL_", S.sym, S.spb, S.chart), v) && pfb::decLevels(v, ms, L) && !L.empty()) S.lvSrc = "Levels profile badges";
+    if (!S.sym.empty() && bb::bbGet(bb::key("LRA_PFL_", S.sym, S.spb, S.chart), v) && pfb::decLevels(v, -1, L) && !L.empty()) S.lvSrc = "Levels profile badges";
     else {
         L.clear();
         for (const nl::Level& x : S.lv) { const std::string k = lqp::keyNames(x.name); if (k.empty() || !std::isfinite(x.px)) continue;
@@ -434,7 +434,7 @@ void LiqProfile::levelStrip(LQState& S, long long now) {
         S.lvSrc = L.empty() ? "no key levels" : "key-level files (no Limit Profile badges)";
     }
     S.lvLevels = L;
-    { std::string ov; S.lvOpts.clear(); if (!S.sym.empty() && bb::bbGet(bb::key("LRA_PFO_", S.sym, S.spb, S.chart), ov)) { if (!pfb::decOpts(ov, ms, S.lvOpts)) S.lvOpts.clear(); } }
+    { std::string ov; S.lvOpts.clear(); if (!S.sym.empty() && bb::bbGet(bb::key("LRA_PFO_", S.sym, S.spb, S.chart), ov)) { if (!pfb::decOpts(ov, -1, S.lvOpts)) S.lvOpts.clear(); } }
     if (!(S.lastC > 0) || S.B.empty()) { S.lvR = lvq::Result(); return; }
     S.trk.sortSegs(); S.trk.pullBox = S.tick * S.lvP.boxTicks;   // (review) a re-price inside its own box is not a pull
     const long long session = (now + 7 * 3600) / 86400;   // the futures session rolls at 17:00 CT
@@ -476,7 +476,7 @@ void LiqProfile::renderStrip(LQState& S) {
     double mx = 0; for (const lvq::Group& g : S.lvR.groups) mx = std::max(mx, g.ratio);
     if (!(mx > 0)) return;
     auto Y = [this](double px) { return (int)getVerticalDrawPosition((float)px); };
-    std::vector<pfb::Level> rowsNow; { std::string pv; if (bb::bbGet(bb::key("LRA_PFL_", S.sym, S.spb, S.chart), pv) && !pfb::decLevels(pv, lqMs(), rowsNow)) rowsNow.clear(); }   // (review) this draw's badge rows (after a rescale)
+    std::vector<pfb::Level> rowsNow; { std::string pv; if (bb::bbGet(bb::key("LRA_PFL_", S.sym, S.spb, S.chart), pv) && !pfb::decLevels(pv, -1, rowsNow)) rowsNow.clear(); }   // (review) this draw's badge rows (after a rescale)
     std::vector<std::pair<int, int> > labels;   // label rows already used (never two labels on top of each other)
     for (const lvq::Group& g : S.lvR.groups) {
         int y0 = std::min(Y(g.hi), Y(g.lo)) + 1, y1 = std::max(Y(g.hi), Y(g.lo)) - 1; if (y1 < y0) y1 = y0;
