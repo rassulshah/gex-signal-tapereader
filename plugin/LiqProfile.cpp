@@ -58,7 +58,8 @@
 #define LQP_SEP "/"
 #endif
 
-#define LQP_VERSION "1.3.0"   // (1.3.0, 2026-12-10 09:2x-09:36 Rassul "there should be some trace that it was there, especially if there was a reversal ... use a letter", "keep it faded , transparent", "not take up space to the right so you can show it going left", "mention how many contracts in the box ... or too its left"): boxes grow LEFT from their candle, labels left; a box price has decided becomes a hollow trace A / H / B / P with the lots filled
+#define LQP_VERSION "1.3.1"   // (1.3.1, 09:55 Rassul "update to A 2.6x 410 F"): the trace label
+// was LQP_VERSION "1.3.0"   // (1.3.0, 2026-12-10 09:2x-09:36 Rassul "there should be some trace that it was there, especially if there was a reversal ... use a letter", "keep it faded , transparent", "not take up space to the right so you can show it going left", "mention how many contracts in the box ... or too its left"): boxes grow LEFT from their candle, labels left; a box price has decided becomes a hollow trace A / H / B / P with the lots filled
 // was LQP_VERSION "1.2.3"   // (1.2.3, 2026-12-10 09:22 Rassul "when it mentions multiple levels, just mention 1, you know the order right?"): a target box names one key level
 // was LQP_VERSION "1.2.2"   // (1.2.2, 2026-12-10 08:37 Rassul "the read from the perspective of price targetting the liquidity ... using the multiple profiles"): the current wave's pullback and target boxes shared for lsLevelsRead (LRA_PFP_)
 // was LQP_VERSION "1.2.1"   // (1.2.1: also the badges / options records read at any age - a chart IRT is not drawing (another tab) posts no fresh copy, and both profiles clear theirs when removed) (1.2.1, 2026-12-10 08:14 Rassul "there is no pullback , target or levels liquidity .. fix it"): the pullback / target boxes also follow Price Wave's latest Rly / Cob (no drawing needed); the strip's nodes brighter and their labels short enough to show
@@ -686,7 +687,7 @@ void LiqProfile::drawTraces(LQState& S, std::vector<RCT>& used) {
         const bool won = z.st == 'A' || z.st == 'H';
         const COLOR oc = !won ? C_TR_X : z.sup ? C_TR_G : C_TR_R, tc = !won ? C_TAG : z.sup ? C_TX_G : C_TX_R;
         setPen(oc, 1, P_SOLID); RCT r; r.set(lqC(x0), lqC(y0), lqC(x1), lqC(y1 + 1)); r.draw(1, oc, oc, DRAW_OPAQUE, PAT_HOLLOW);
-        std::string lab = std::string(1, z.st) + " " + lqp::ratioText(z.ratio); if (z.filled > 0) lab += " \xB7 " + lqp::lotsText(z.filled);
+        std::string lab = std::string(1, z.st) + " " + lqp::ratioText(z.ratio); if (z.filled > 0) lab += " " + lqp::lotsText(z.filled) + " F";   // (09:55 Rassul "update to A 2.6x 410 F")
         const int ym = (y0 + y1) / 2; if (ym - 7 < T || ym + 7 > Bt) continue;
         setFont(fb); const int tw = getTextWidth(lab.c_str(), -1); if (x0 - 3 - tw < L) continue;
         RCT tr; tr.set(lqC(x0 - 3 - tw), lqC(ym - 7), lqC(x0 - 2), lqC(ym + 7)); if (lqClash(used, tr)) continue;
@@ -718,6 +719,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.3.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.3.1");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
     return p;
 }

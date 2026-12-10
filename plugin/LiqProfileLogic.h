@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-10 09:2x Rassul "when price goes throught liquidity it just disappears , there should be some trace ... use a letter", "keep it faded , transparent", "not take up space to the right ... going left", "mention how many contracts"): judge() - the trace letter A / H / B / P and the lots filled at the touch
+static const char* const VERSION = "1.3.1";   // 1.3.1: trace label "A 2.6x 410 F"
+// was static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-10 09:2x Rassul "when price goes throught liquidity it just disappears , there should be some trace ... use a letter", "keep it faded , transparent", "not take up space to the right ... going left", "mention how many contracts"): judge() - the trace letter A / H / B / P and the lots filled at the touch
 // was static const char* const VERSION = "1.2.3";   // 1.2.3: one key level per target box (bestKey)
 // was static const char* const VERSION = "1.2.2";   // 1.2.2: the host shares the current wave (LRA_PFP_)
 // was static const char* const VERSION = "1.2.1";   // 1.2.1 (2026-12-10 Rassul "there is no pullback , target or levels liquidity .. fix it"): the host also profiles Price Wave's latest Rly / Cob
