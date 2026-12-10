@@ -53,7 +53,7 @@
 #pragma comment(lib, "kernel32.lib")
 #endif
 
-#define OPF_VERSION "1.3.0"   // (1.3.0) the read: one line per level, compact, never wrapped; (1.2.0)   // (1.2.0) the 30m change starts over after an expiry reset ("since 3:00"); (1.1.0)   // (1.1.0, 2026-12-09) opR / opS names; the verdict (Building / Holding / Quiet) under the line
+#define OPF_VERSION "1.4.0"   // (1.4.0, 2026-12-09 21:43 CT Rassul "to make the price chart less messy, move the opr opoc and ops etc in the options pane instead", "didn't i tell you to make this part of the option profile ?": no lines / labels on the price chart any more - opR / opS / OPoc are tags inside their Opt Vol bars (mockup v0.5); the read box keeps them) (1.3.0) // (1.3.0) the read: one line per level, compact, never wrapped; (1.2.0)   // (1.2.0) the 30m change starts over after an expiry reset ("since 3:00"); (1.1.0)   // (1.1.0, 2026-12-09) opR / opS names; the verdict (Building / Holding / Quiet) under the line
 #define OPF_NAME "OptionsProfile"
 static const int COL_W = 120;            // each column; the Limit Profile reserves 2 x COL_W
 static const unsigned C_RED = 0x00EF4444, C_GREEN = 0x0022C55E, C_CYAN = 0x0022D3EE, C_GREY = 0x00CBD5E1, C_WHITE = 0x00F8FAFC,
@@ -285,7 +285,8 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                     const bool key = i == o.up || i == o.dn, poc = i == o.poc && !key; const int t = std::min(cap, key || poc ? 3 : lmc::tier(r.rTot));
                     const unsigned full = i == o.up ? C_RED : i == o.dn ? C_GREEN : poc ? C_CYAN : C_GREY;
                     const unsigned fill = ((key || poc) && !old) ? full : lmc::blend(full, bg, t);
-                    const std::string a = ovl::amountText(r.tot), q = ovl::ratioText(r.rTot, false);
+                    const char* tag = i == o.up ? "opR " : i == o.dn ? "opS " : poc ? "OPoc " : "";   // (1.4.0) the level inside its bar
+                    const std::string a = std::string(tag) + ovl::amountText(r.tot), q = ovl::ratioText(r.rTot, false);
                     const int aw = txt ? textW(a.c_str(), zf, true) : 0, qw = txt ? textW(q.c_str(), zf, t >= 3) : 0;
                     const int room = std::max(4, cw - 6 - (txt ? qw + 4 : 0));
                     int w = (int)(room * r.tot / mxT + 0.5); const bool amt = txt && aw + 6 <= room; if (amt) w = std::max(w, aw + 6); else if (txt) ++S->amountsCut;
@@ -296,7 +297,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                     if (txt) {
                         const unsigned ink = (poc && !old) ? C_DARK : (key && !old) ? C_WHITE : lmc::textColour(t);
                         if (amt) text((short)(x0 + 3), (short)yy, a.c_str(), ink, zf, true, 0);
-                        if (pf >= 0 && (pf >= 0.7 || pf <= 0.3) && w >= aw + 20) text((short)(mid - 3), (short)yy, pf >= 0.7 ? "P" : "C", ink, zf, true, 1);
+                        if (pf >= 0 && (pf >= 0.7 || pf <= 0.3) && w >= aw + 20 && !poc) text((short)(mid - 3), (short)yy, pf >= 0.7 ? "P" : "C", ink, zf, true, 1);
                         text((short)(x0 - 3), (short)yy, q.c_str(), lmc::textColour(t), zf, t >= 3, 1);
                     }
                     ++S->drawn;
@@ -316,29 +317,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                 }
             }
         }
-        // the three lines: from the label's start to the price pane edge; (review) one strike = one merged label, labels never overprint
-        struct Lab { int y = 0; std::string text, sub; unsigned col = 0; };   // (1.1.0) sub = the verdict, under the line
-        std::vector<Lab> labs;
-        auto add = [&](int i, unsigned col, const char* tag) {
-            if (i < 0) return;
-            const opf::Row& r = o.rows[(size_t)i]; PNT p; p.set((int)nb - 1, (float)r.px); const int yy = (int)p.v;
-            if (yy < top + 2 || yy > bot - 2) return;
-            for (Lab& x : labs) if (x.y == yy) { x.text = std::string(tag) + " / " + x.text; ++S->labelsMerged; return; }
-            Lab l; l.y = yy; l.col = col; l.text = opf::levelName(tag, r, S->off, dec); l.sub = opf::stateText(opf::stateOf(o, i)); labs.push_back(l); };
-        add(o.up, C_RED, "opR"); add(o.dn, C_GREEN, "opS"); add(o.poc, C_CYAN, "OPoc");
-        std::sort(labs.begin(), labs.end(), [](const Lab& a, const Lab& b) { return a.y < b.y; });
-        int lastB = -100000;   // (1.1.0) the bottom of the last label block (name over the line, verdict under it)
-        for (Lab& l : labs) {
-            const int lw = std::max(textW(l.text.c_str(), zf + 1, true), l.sub.empty() ? 0 : textW(l.sub.c_str(), zf, false));
-            hline(L - 4 - lw, L - 2, l.y, l.col, 2);
-            int ty = l.y - th / 2 - 4; if (ty - th / 2 < lastB + 1) { ty = lastB + 1 + th / 2; ++S->labelsMoved; }
-            // (1.3.0, Rassul 15:33 "the text is overlapping the line": the verdict's middle was 3 px under the line, so the line crossed its
-            // top half) the name's bottom 3+ px above the line, the verdict's top 3+ px under it
-            text((short)(L - 4), (short)ty, l.text.c_str(), l.col, zf + 1, true, 1);
-            const int sy = std::max(l.y + th / 2 + 3, ty + th + 1);
-            if (!l.sub.empty()) text((short)(L - 4), (short)sy, l.sub.c_str(), l.col, zf, false, 1);
-            lastB = sy + th / 2;
-        }
+        // (1.4.0) no lines or labels on the price chart: opR / opS / OPoc are tags inside their Opt Vol bars (above) and lines of the read box
     } catch (...) {}
     return RTX_OK;
 }
@@ -348,6 +327,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - Opt Vol (today) and 30m change columns from MenthorQ, OpRes / OpSup / OPoc lines and the options read; sits left of the Limit Profile's Key Levels column.");
-    p->setVersion("1.3.0");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("1.4.0");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }
