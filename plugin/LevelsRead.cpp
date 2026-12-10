@@ -169,8 +169,11 @@ void LevelsRead::render(LRState& S) {
             for (const std::string& r : w) { if (S.wrapped.size() + left < 16 || i + 1 == S.out.lines.size()) S.wrapped.push_back(std::make_pair(r, c)); } } }
     struct Row { std::string t; COLOR c; };
     std::vector<Row> rows; for (const auto& p : S.wrapped) rows.push_back({ p.first, p.second });
+    // (1.1.0) a short pane: show the rows that fit (the box never runs past the pane, nothing is drawn over the pane below)
+    const int fitRows = std::max(0, (B - T - 4 - 22 - 2) / 14);
+    if (fitRows < 1) return;
+    if ((int)rows.size() > fitRows) rows.resize((size_t)fitRows);
     const int h = 22 + (int)rows.size() * 14;
-    if (T + 4 + h > B) return;
     { RCT g; g.set(lvrC(x0), lvrC(T + 4), lvrC(x1), lvrC(T + 4 + h)); setPen((COLOR)0x002C313D, 1, P_SOLID); g.draw(1, (COLOR)0x002C313D, (COLOR)0x00141821, DRAW_OPAQUE, PAT_SOLID); }
     auto put = [&](const std::string& t, int x, int y, COLOR c) { setTextColor(c); RCT r; r.set(lvrC(x), lvrC(y), lvrC(x1 - 4), lvrC(y + 14)); r.drawText(t.c_str(), false, false); };
     const std::string head = std::string("Levels Read v") + LVR_VERSION;
