@@ -1,5 +1,5 @@
 // test_bo192_rev.cpp -- lsBreakout 1.9.2 Rev on provisional Pbs (Rassul 14:50 "the rev should fire as soon as the pb is detected and the
-// rev conditions are met"). Short replay (ES week, last 600 bars). [1] provisional Revs appear on provisional Pbs only; [2] when the Pb
+// rev conditions are met"). Short replay (ES week, last 600 bars; ~50-60 s unoptimised - code_tests: timeout 180). [1] provisional Revs appear on provisional Pbs only; [2] when the Pb
 // becomes final its final Rev is the same bar; [3] a provisional Rev goes away with its Pb; [4] final Revs equal the full pass.
 #include "BreakoutLogic.h"
 #include <fstream>
