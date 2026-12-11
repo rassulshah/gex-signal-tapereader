@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.4.0";   // 1.4.0 (2026-12-10 independent review, Rassul 10:56 "check the indicators to ensure there are no bugs like these ... i need to know when liquidity was taken, when stops were taken"): traded-through only past the order's own baseline (no fake fills from the candle's earlier range), never while the drain is capped, stamped inside its candle; reloaded orders unconfirmed until heard of (never counted filled, dropped after 10 min); an order that was big is followed to its end (all its fills / pulls); no 8-hour drop of quiet orders; a re-sent NEW keeps its rest clock; pullback / target boxes need real size (1 big order x 2 min) to get a ratio
+static const char* const VERSION = "1.5.0";   // 1.5.0 (Rassul 2026-12-11 09:11-09:12 CT "the only thing that should have changed is the overnight values for the boxes", "because of the session differences", "fix !"): THE BIG-ORDER SIZE BY SESSION - BIG_LOTS stays the day-session size; the params file may add BIG_LOTS_ASIA (17:00-02:00 CT) and BIG_LOTS_LON (02:00 to the market's day open); each order event is judged with the size of its own session (Tracker::bigAt); the box minimum uses the smallest of the sizes
+// was VERSION = "1.4.0";   // 1.4.0 (2026-12-10 independent review, Rassul 10:56 "check the indicators to ensure there are no bugs like these ... i need to know when liquidity was taken, when stops were taken"): traded-through only past the order's own baseline (no fake fills from the candle's earlier range), never while the drain is capped, stamped inside its candle; reloaded orders unconfirmed until heard of (never counted filled, dropped after 10 min); an order that was big is followed to its end (all its fills / pulls); no 8-hour drop of quiet orders; a re-sent NEW keeps its rest clock; pullback / target boxes need real size (1 big order x 2 min) to get a ratio
 // was static const char* const VERSION = "1.3.5";   // 1.3.5 (10:54 Rassul "why does it say pulled .. didn't it break ? didnt they take the liquidity"): a big order price traded through with no FILL / DEL heard counts as FILLED there (it cannot have rested through the trade); the host's held -> broken re-check counts the lots taken during the break
 // was static const char* const VERSION = "1.3.4";   // 1.3.4: the host draws the boxes see-through
 // was static const char* const VERSION = "1.3.3";   // 1.3.3: a fill on the line between two boxes counts once (half-open boxes, as boxOf)
@@ -93,9 +94,30 @@ struct Open { int side = 0; double px = 0; long long size = 0; long long since =
 // at the old size) and goes on with the new size, keeping `since` (the time at this price); a new price restarts `since`; a DEL, or a size
 // under big, ends it. Pieces that cannot count (the order never reached MIN_REST_S at that price) are not kept. Records for the day file are
 // queued in `out`.
+// (1.5.0) the day session's open (CT minutes) - London runs 02:00 to it, Asia 17:00-02:00 (as session_liq / profiles_calib RTH)
+inline int rthOpenMin(const std::string& m) {
+    if (m == "ES" || m == "NQ") return 510;
+    if (m == "CL" || m == "NG") return 480;
+    if (m == "GC" || m == "HG") return 440;
+    if (m == "EU") return 420;
+    return 510;
+}
 class Tracker {
 public:
     long long big = 10, minRest = MIN_REST_S;
+    long long bigDay = 0, bigAsia = 0, bigLon = 0; int openMin = 510;   // (1.5.0) session sizes; 0 = not set (then `big` alone, as before)
+    bool bySession() const { return bigDay > 0 && (bigAsia > 0 || bigLon > 0); }
+    long long bigAt(long long t) const {   // the size for an event at local time t (CT clock as epoch seconds)
+        if (!bySession()) return big;
+        const long long mn = (((t % 86400) + 86400) % 86400) / 60;
+        if (mn >= 17 * 60 || mn < 2 * 60) return bigAsia > 0 ? bigAsia : bigDay;
+        if (mn < openMin) return bigLon > 0 ? bigLon : bigDay;
+        return bigDay;
+    }
+    long long bigMin() const {   // the smallest size in force (the box minimum)
+        if (!bySession()) return big;
+        long long m = bigDay; if (bigAsia > 0) m = std::min(m, bigAsia); if (bigLon > 0) m = std::min(m, bigLon); return m;
+    }
     std::unordered_map<long long, Open> live;
     std::vector<Seg> segs; std::vector<Fill> fills, pulls; std::vector<std::string> out;   // (1.2.0) pulls = big orders cancelled / moved away / cut under big (lots, at the old price; memory only, not in the day file)
     long long events = 0, bad = 0, opened = 0, dropShort = 0, evicted = 0, stale = 0, through = 0, throughLots = 0, unconfThrough = 0, suspends = 0;
@@ -103,6 +125,7 @@ public:
     void onEvent(const Ev& e) {
         ++events;
         if (e.action < NEW || e.action > FILL || e.size < 0 || e.size > 10000000 || !std::isfinite(e.px) || e.t <= 0) { ++bad; return; }
+        if (bySession()) big = bigAt(e.t);   // (1.5.0) this event's session size
         auto it = live.find(e.id);
         if (it == live.end() && !ended.empty()) { auto en = ended.find(e.id); if (en != ended.end() && onEnded(e, en)) return; }   // (1.4.0 review M1) a late FILL / DEL / MOD
         if (it != live.end() && !it->second.conf) { it->second.conf = true; it->second.t0 = std::max(it->second.t0, e.t); }   // (1.4.0) a reloaded order heard of again
@@ -329,7 +352,7 @@ inline Profile build(const Tracker& T, double p1, long long t1, double p2, long 
     for (const Fill& f : T.fills) { if (f.side != side || f.t < P.w0 || f.t > P.w1) continue; const int i = boxOf(f.px, P.org, P.dir, P.bs); if (i >= 0 && i <= ZONE_TOP) P.filled[i] += f.lots; }
     double sum = 0; for (int i = 0; i <= ZONE_TOP; ++i) sum += P.lotSec[i];
     const double avg = sum / (ZONE_TOP + 1);
-    for (int i = 0; i <= ZONE_TOP; ++i) { P.ratio[i] = avg > 0 && P.lotSec[i] >= (double)T.big * MIN_BOX_S ? std::floor(P.lotSec[i] / avg * 10 + 0.5) / 10 : 0;   // (1.4.0) real size first
+    for (int i = 0; i <= ZONE_TOP; ++i) { P.ratio[i] = avg > 0 && P.lotSec[i] >= (double)T.bigMin() * MIN_BOX_S ? std::floor(P.lotSec[i] / avg * 10 + 0.5) / 10 : 0;   // (1.4.0) real size first
         if (P.ratio[i] >= SHOW_X) { ++P.shown; if (P.lpoc < 0) P.lpoc = i; } }
     long long mins = 0, alive = 0; for (long long m = P.w0 / 60; m <= (P.w1 - 1) / 60; ++m) { if (marketShut(m)) continue; ++mins; if (heart.count(m)) ++alive; }
     P.cover = mins > 0 ? (double)alive / (double)mins : 1;
@@ -338,18 +361,22 @@ inline Profile build(const Tracker& T, double p1, long long t1, double p2, long 
 inline std::string ratioText(double r) { char b[24]; std::snprintf(b, sizeof b, "%.1fx", r); return b; }
 
 // ---- the per-market params file (the nightly's): VERSION|1, MARKET|ES, BIG_LOTS|25, MIN_REST_S|30 ------------------------------------
-inline bool parseParams(const std::string& txt, const std::string& mkt, long long& big, long long& minRest, std::string& why) {
-    bool ver = false, mk = false; long long b = -1, r = -1; size_t i = 0;
+inline bool parseParams(const std::string& txt, const std::string& mkt, long long& big, long long& minRest, std::string& why,
+                        long long* bigAsia = nullptr, long long* bigLon = nullptr) {   // (1.5.0) + BIG_LOTS_ASIA / BIG_LOTS_LON (0 = not in the file)
+    bool ver = false, mk = false; long long b = -1, r = -1, ba = -1, bl = -1; size_t i = 0;
     while (i < txt.size()) { size_t e = txt.find('\n', i); if (e == std::string::npos) e = txt.size(); std::string l = txt.substr(i, e - i); i = e + 1;
         if (!l.empty() && l.back() == '\r') l.pop_back();
         const size_t bar = l.find('|'); if (bar == std::string::npos) continue;
         const std::string k = l.substr(0, bar), v = l.substr(bar + 1); char* q = nullptr; const long long n = std::strtoll(v.c_str(), &q, 10); const bool num = q && q != v.c_str() && !*q;
         if (k == "VERSION") ver = num && n == 1; else if (k == "MARKET") mk = v == mkt;
-        else if (k == "BIG_LOTS" && num && n >= 1 && n <= 5000) b = n; else if (k == "MIN_REST_S" && num && n >= 1 && n <= 3600) r = n; }
+        else if (k == "BIG_LOTS" && num && n >= 1 && n <= 5000) b = n; else if (k == "MIN_REST_S" && num && n >= 1 && n <= 3600) r = n;
+        else if (k == "BIG_LOTS_ASIA" && num && n >= 1 && n <= 5000) ba = n; else if (k == "BIG_LOTS_LON" && num && n >= 1 && n <= 5000) bl = n; }
     if (!ver) { why = "params: no VERSION|1"; return false; }
     if (!mk) { why = "params: wrong MARKET"; return false; }
     if (b > 0) big = b;
     if (r > 0) minRest = r;
+    if (bigAsia) *bigAsia = ba > 0 ? ba : 0;
+    if (bigLon) *bigLon = bl > 0 ? bl : 0;
     why = "params loaded"; return true;
 }
 
@@ -399,7 +426,7 @@ inline Targets buildTargets(const Tracker& T, double p1, long long t1, double p2
     for (const Fill& f : T.fills) { if (f.side != side || f.t < P.w0 || f.t > P.w1) continue; const int i = boxT(f.px); if (i >= 0) P.filled[i] += f.lots; }
     double sum = 0; for (int i = 0; i < TGT_BOXES; ++i) sum += P.lotSec[i];
     const double avg = sum / TGT_BOXES; double best = 0;
-    for (int i = 0; i < TGT_BOXES; ++i) { const double raw = avg > 0 && P.lotSec[i] >= (double)T.big * MIN_BOX_S ? P.lotSec[i] / avg : 0;   // (1.4.0) real size first
+    for (int i = 0; i < TGT_BOXES; ++i) { const double raw = avg > 0 && P.lotSec[i] >= (double)T.bigMin() * MIN_BOX_S ? P.lotSec[i] / avg : 0;   // (1.4.0) real size first
         P.ratio[i] = std::floor(raw * 10 + 0.5) / 10;
         if (raw >= SHOW_X) { ++P.shown; if (raw > best) { best = raw; P.top = i; } }    // (review) the 1.5x test and the biggest on the unrounded ratio (= the nightly)
         else P.ratio[i] = std::min(P.ratio[i], SHOW_X - 0.1); }                       // a 1.46x box is not drawn and never reads "1.5x"

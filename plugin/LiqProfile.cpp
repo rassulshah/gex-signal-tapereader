@@ -59,7 +59,8 @@
 #endif
 
 #define LQP_T135 1796900220LL   // 2026-12-10 10:57 CT (local s): 1.3.5, the only version that booked traded-through orders as fills, was built after this
-#define LQP_VERSION "1.4.0"   // (1.4.0, 11:2x Rassul "check the indicators to ensure there are no bugs like these ? i need to know when liquidity was taken, when stops were taken ... the profiles must be accurate"): checked against the exchange's own order-by-order record (Dec 8 replay) - an order price traded through is ENDED, not booked as filled; B / A only when lots taken >= lots pulled; a letter only after the feed is read past the deciding candle; "?" when the feed was dark; reloaded / resumed orders unconfirmed until heard of; coverage by event minutes
+#define LQP_VERSION "1.5.0"   // (1.5.0, Rassul 2026-12-11 09:11-09:12 CT "the only thing that should have changed is the overnight values for the boxes", "because of the session differences") the big-order size by session: BIG_LOTS_ASIA / BIG_LOTS_LON in the params file
+// was #define LQP_VERSION "1.4.0"   // (1.4.0, 11:2x Rassul "check the indicators to ensure there are no bugs like these ? i need to know when liquidity was taken, when stops were taken ... the profiles must be accurate"): checked against the exchange's own order-by-order record (Dec 8 replay) - an order price traded through is ENDED, not booked as filled; B / A only when lots taken >= lots pulled; a letter only after the feed is read past the deciding candle; "?" when the feed was dark; reloaded / resumed orders unconfirmed until heard of; coverage by event minutes
 // was #define LQP_VERSION "1.3.5"   // (1.3.5, 10:54 Rassul "why does it say pulled .. didn't it break ? didnt they take the liquidity"): held -> broken counts the lots taken in the break; traded-through orders = filled
 // was #define LQP_VERSION "1.3.4"   // (1.3.4, 10:34 Rassul "make the purple boxes more transparent ... so i can see the candles"): translucent fill + thin edge
 // was LQP_VERSION "1.3.3"   // (1.3.3, 10:05 Rassul "fix"): the two last review items - a fill on a box line counts once, an older filled strip node keeps its lots
@@ -232,7 +233,7 @@ bool LiqProfile::identify(LQState& S) {
         S.latch.clear(); S.latchDay.clear(); S.latchSeq = 0;   // (1.3.2) another contract / bar size: its traces go
         S.tools.clear(); S.toolStamp = -2; S.toolMs = -100000; S.n = 0; S.B.clear(); S.T.clear(); S.prof.clear(); S.profMs = -100000;
         if (feedChange) { delete S.dbo; S.dbo = nullptr; S.dboDead = false; S.blocked = false; S.attempt = 0; S.lastEventMs = -1; S.firstEvent = 0; S.tzSet = false; S.tzOff = 0; S.lastEvT = 0; }
-        S.trk = lqp::Tracker(); S.trk.big = lqp::bigLotsFor(S.mkt); S.heart.clear(); S.lastHeart = 0; S.capNow = false; S.buf.clear(); S.paramStamp = -2; S.paramMs = -100000;
+        S.trk = lqp::Tracker(); S.trk.big = lqp::bigLotsFor(S.mkt); S.trk.openMin = lqp::rthOpenMin(S.mkt); S.heart.clear(); S.lastHeart = 0; S.capNow = false; S.buf.clear(); S.paramStamp = -2; S.paramMs = -100000;
         S.lvP = lvq::Params(); S.lvP.boxTicks = lvq::boxTicksFor(S.mkt); S.lvStamp = -2; S.lvMs = -100000; S.lvM = lvq::Memory(); S.lvR = lvq::Result(); S.lvLevels.clear(); S.slotOk = false;   // (1.2.0)
         loadParams(S);
         const long long now = chartNow(S);
@@ -250,8 +251,10 @@ void LiqProfile::loadParams(LQState& S) {
     const std::string fx = lqFlex(); if (fx.empty()) return;
     const std::string p = fx + LQP_SEP "LRA-LiqProfile-" + S.mkt + ".csv"; const long long st = lqStamp(p); if (st == S.paramStamp) return; S.paramStamp = st;
     std::string txt; if (st < 0 || !lqRead(p, txt, 16 * 1024)) { S.paramWhy = "no params file (defaults)"; return; }
-    long long big = lqp::bigLotsFor(S.mkt), mr = lqp::MIN_REST_S;
-    if (lqp::parseParams(txt, S.mkt, big, mr, S.paramWhy)) { S.trk.big = big; S.trk.minRest = mr; }
+    long long big = lqp::bigLotsFor(S.mkt), mr = lqp::MIN_REST_S, ba = 0, bl = 0;
+    if (lqp::parseParams(txt, S.mkt, big, mr, S.paramWhy, &ba, &bl)) {
+        S.trk.big = big; S.trk.minRest = mr; S.trk.openMin = lqp::rthOpenMin(S.mkt);
+        S.trk.bigDay = (ba > 0 || bl > 0) ? big : 0; S.trk.bigAsia = ba; S.trk.bigLon = bl; }   // (1.5.0) the session sizes (none = the day size all day, as before)
 }
 
 void LiqProfile::loadDay(LQState& S, const std::string& p, long long now) {
@@ -587,7 +590,7 @@ void LiqProfile::status(LQState& S) {
          : !S.dbo ? "not opened" : S.lastEventMs < 0 ? "waiting for events" : "live") + ",events " + std::to_string(S.dboEvents) + ",backlog " + std::to_string(S.backlog)
          + ",silences ended " + std::to_string(S.gaps) + (S.firstEvent ? ",first event " + lqHm(S.firstEvent) : std::string()) + ",chart-PC clock " + std::to_string(S.tzOff / 60) + " min"
          + ",order ids are IRT's 32-bit ids (a rare collision can end a tracked order early)\n";
-    o += "BIG_ORDERS,>= " + std::to_string(S.trk.big) + " lots counted after " + std::to_string(S.trk.minRest) + " s at a price," + S.paramWhy + ",tracked now " + std::to_string(S.trk.live.size())
+    o += "BIG_ORDERS,>= " + std::to_string(S.trk.bySession() ? S.trk.bigDay : S.trk.big) + " lots" + (S.trk.bySession() ? " day / " + std::to_string(S.trk.bigAt(17 * 3600)) + " Asia / " + std::to_string(S.trk.bigAt(2 * 3600)) + " London" : std::string()) + " counted after " + std::to_string(S.trk.minRest) + " s at a price," + S.paramWhy + ",tracked now " + std::to_string(S.trk.live.size())
          + ",pieces " + std::to_string(S.trk.segs.size()) + " (loaded " + std::to_string(S.loadedSegs) + ", bad lines " + std::to_string(S.loadedBad) + ", reopened " + std::to_string(S.reopened) + "),fills " + std::to_string(S.trk.fills.size())
          + ",ended traded-through " + std::to_string(S.trk.through) + " (" + std::to_string(S.trk.throughLots) + " lots, not counted filled; unconfirmed " + std::to_string(S.trk.unconfThrough) + ")" + ",feed dark gaps " + std::to_string(S.gaps) + " (suspends " + std::to_string(S.trk.suspends) + ")" + ",late after traded-through: fills " + std::to_string(S.trk.lateFills) + " dels " + std::to_string(S.trk.lateDels) + ",1.3.5 invented fills dropped at load " + std::to_string(S.droppedInvented) + ",pulls " + std::to_string(S.trk.pulls.size()) + ",stale " + std::to_string(S.trk.stale) + ",evicted " + std::to_string(S.trk.evicted)
          + ",bad events " + std::to_string(S.trk.bad) + ",write fails " + std::to_string(S.writeFails) + "\n";
@@ -742,6 +745,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.4.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.5.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
     return p;
 }

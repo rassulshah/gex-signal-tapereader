@@ -142,6 +142,24 @@ int main() {
     // params
     long long big = 10, mr = 30; std::string why;
     CHECK(parseParams("VERSION|1\nMARKET|ES\nBIG_LOTS|40\nMIN_REST_S|20\n", "ES", big, mr, why) && big == 40 && mr == 20);
+    {   // (1.5.0, Rassul 2026-12-11 09:11 CT "the only thing that should have changed is the overnight values for the boxes ... because of the session differences")
+        long long b2 = 25, r2 = 30, ba = -9, bl = -9; std::string w2;
+        CHECK(parseParams("VERSION|1\nMARKET|ES\nBIG_LOTS|25\nMIN_REST_S|30\nBIG_LOTS_ASIA|15\nBIG_LOTS_LON|12\n", "ES", b2, r2, w2, &ba, &bl) && b2 == 25 && ba == 15 && bl == 12);
+        ba = -9; bl = -9; CHECK(parseParams("VERSION|1\nMARKET|ES\nBIG_LOTS|25\n", "ES", b2, r2, w2, &ba, &bl) && ba == 0 && bl == 0);   // none in the file: 0
+        ba = -9; CHECK(parseParams("VERSION|1\nMARKET|ES\nBIG_LOTS_ASIA|0\nBIG_LOTS_LON|x\n", "ES", b2, r2, w2, &ba, &bl) && ba == 0 && bl == 0);   // bad values ignored
+        Tracker S; S.big = 25; S.bigDay = 25; S.bigAsia = 15; S.bigLon = 12; S.openMin = 510;
+        const long long D = 1796000000 - (1796000000 % 86400);   // a midnight on the CT clock
+        CHECK(S.bySession() && S.bigAt(D + 20 * 3600) == 15 && S.bigAt(D + 1 * 3600) == 15 && S.bigAt(D + 3 * 3600) == 12 && S.bigAt(D + 8 * 3600 + 29 * 60) == 12 && S.bigAt(D + 8 * 3600 + 30 * 60) == 25 && S.bigAt(D + 16 * 3600 + 59 * 60) == 25);
+        CHECK(S.bigMin() == 12);
+        S.onEvent(ev(NEW, 1, 100.0, 16, 1, D + 20 * 3600));          // Asia: 16 lots >= 15 counts
+        S.onEvent(ev(NEW, 1, 100.0, 16, 2, D + 10 * 3600));          // day: 16 lots < 25 does not
+        S.onEvent(ev(NEW, 1, 100.0, 13, 3, D + 3 * 3600));           // London: 13 >= 12 counts
+        CHECK(S.live.count(1) && !S.live.count(2) && S.live.count(3) && S.big == 12);
+        S.onEvent(ev(MOD, 1, 100.0, 14, 1, D + 9 * 3600));           // the Asia order changes size in the day session: 14 < 25, followed only (remnant)
+        CHECK(S.live.count(1) && S.live[1].remnant && S.big == 25);
+        Tracker O; O.big = 10; CHECK(!O.bySession() && O.bigAt(D + 20 * 3600) == 10 && O.bigMin() == 10);   // no session sizes: as before
+        CHECK(rthOpenMin("ES") == 510 && rthOpenMin("CL") == 480 && rthOpenMin("GC") == 440 && rthOpenMin("EU") == 420);
+    }
     big = 10; CHECK(!parseParams("VERSION|1\nMARKET|NQ\nBIG_LOTS|40\n", "ES", big, mr, why) && big == 10);
     CHECK(!parseParams("MARKET|ES\nBIG_LOTS|40\n", "ES", big, mr, why));
     big = 10; CHECK(parseParams("VERSION|1\nMARKET|ES\nBIG_LOTS|-3\n", "ES", big, mr, why) && big == 10);
