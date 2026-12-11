@@ -18,7 +18,7 @@ static swc::Engine eng(double P, double lowPx, double lastClose) {
 }
 int main() {
     { swc::Engine T = eng(110.0, 108.5, 110.1); swc::markTpoc(T); chk(T.W[3].tpoc && !T.W[3].tst, "pierced P by 1.5 (0.7 ATR), closed back above: Tpoc"); }
-    { swc::Engine T = eng(110.0, 108.5, 108.9); swc::markTpoc(T); chk(!T.W[3].tpoc && T.W[3].tst, "closed 1.1 under P (more than 0.1 ATR): no Tpoc, the Tst stays"); }
+    { swc::Engine T = eng(110.0, 108.5, 108.9); swc::markTpoc(T); chk(T.W[3].tpoc, "(1.86.0, Rassul 2026-12-10 22:23 CT \"yes build\") closed 1.1 under P but the pivot candle (high 112.5) still touches P: Tpoc (was 1.73.0: no Tpoc, the Tst stays)"); }
     { swc::Engine T = eng(108.5, 109.0, 109.5); swc::markTpoc(T); chk(!T.W[3].tpoc, "0.5 short of P (more than 0.1 ATR): no Tpoc"); }
     { swc::Engine T = eng(108.9, 109.0, 109.5); swc::markTpoc(T); chk(T.W[3].tpoc, "0.1 short of P (within 0.1 ATR): Tpoc"); }
     { swc::Engine T = eng(104.0, 103.9, 104.5); T.W[3].tst = false; T.W[3].toi = true; swc::markTpoc(T); chk(T.W[3].tpoc && !T.W[3].toi, "a deep (77%) pullback that tests P: Tpoc (no 70% cap)"); }

@@ -38,13 +38,13 @@ int main() {
     { swc::Engine T = eng(108.5, pb, g1); run(T);
       chk(!T.W[3].tpoc && T.W[3].rev == -1, "pivot low 109 stops 0.5 short of P 108.5 (over 0.15 ATR): no Tpoc, no R"); }
     { swc::Engine T = eng(110.6, pb, { {109.6, 111.0, 109.2, 110.8} }); run(T);
-      chk(!T.W[3].tpoc && T.W[3].rev == -1, "a pullback candle closed 0.4 under P 110.6 (over 0.10 ATR): no Tpoc, no R"); }
+      chk(T.W[3].tpoc && T.W[3].rev == 43, "(1.86.0) a pullback candle closed 0.4 under P 110.6, but the pivot candle (109-113) still touches P: Tpoc and R"); }
     { swc::Engine T = eng(110.0, pb, g1, 2000); run(T);
       chk(!T.W[3].tpoc && T.W[3].rev == -1, "the pullback has more volume than the Rly: no Tpoc, no R"); }
     { swc::Engine T = eng(113.5, pb, { {109.6, 114.0, 109.2, 113.8} }); run(T);
       chk(T.W[3].rev == -1, "pivot candle wholly under P 113.5 (and closes far under it): no R"); }
     { std::vector<OHLC> g = pb; g[2] = {109.3, 109.6, 109.0, 109.6}; swc::Engine T = eng(109.8, g, { {109.5, 111.0, 109.2, 110.8} }); run(T);
-      chk(T.W[3].tpoc && T.W[3].rev == -1, "a Tpoc whose pivot candle (high 109.6) is wholly under P 109.8: no R (\"the dnpivot high cannot be below the poc\")"); }
+      chk(!T.W[3].tpoc && T.W[3].rev == -1, "(1.86.0) a pivot candle (high 109.6) wholly under P 109.8: no Tpoc, no R (\"the dnpivot high cannot be below the poc\")"); }
     { swc::Engine T = eng(109.0, pb, g1); run(T);
       chk(T.W[3].rev == 43, "pivot low exactly at P (touch): R"); }
     { swc::Engine T = eng(110.0, pb, { {109.6, 110.0, 109.2, 109.9}, {109.9, 110.6, 109.5, 110.4} }); run(T);
@@ -65,7 +65,11 @@ int main() {
     // (review) a non-Tpoc dip after the Tpoc pivot does not end the look (only the next Tpoc pivot does) - the same live or confirmed
     {   swc::Engine T = eng(110.0, pb, { {109.6, 109.9, 109.3, 109.8}, {109.8, 110.0, 109.5, 109.6}, {109.6, 111.0, 109.4, 110.8} });
         T.W[4].e = 43; swc::Wave p2; p2.s = 43; p2.e = 44; p2.dir = -1; p2.size = 0.5; swc::Wave u2; u2.s = 44; u2.e = 45; u2.dir = 1; u2.size = 1.5; T.W.push_back(p2); T.W.push_back(u2);
+        T.B[44].v = 5000;   // the dip has more volume than the Rly: no Tpoc
         run(T); chk(T.W[3].rev == 45 && !T.W[5].tpoc && T.W[5].rev == -1, "a small dip (no Tpoc) before the R candle: the R still lands on the Tpoc's candle 45"); }
+    {   swc::Engine T = eng(110.0, pb, { {109.6, 109.9, 109.3, 109.8}, {109.8, 110.0, 109.5, 109.6}, {109.6, 111.0, 109.55, 110.8} });
+        T.W[4].e = 43; swc::Wave p2; p2.s = 43; p2.e = 44; p2.dir = -1; p2.size = 0.5; swc::Wave u2; u2.s = 44; u2.e = 45; u2.dir = 1; u2.size = 1.5; T.W.push_back(p2); T.W.push_back(u2);
+        run(T); chk(T.W[3].rev == -1 && T.W[5].tpoc && T.W[5].rev == 45, "a dip that is itself a Tpoc owns the R that follows it"); }
     // (review) an opposite Cob that starts after the pivot ends the look (oppRlyBy counts Cobs too)
     {   swc::Engine T = eng(110.0, pb, { {109.6, 109.9, 109.3, 109.8}, {109.8, 110.0, 109.5, 109.6}, {109.6, 111.0, 109.4, 110.8} });
         T.W[4].e = 43; swc::Wave c2; c2.s = 43; c2.e = 44; c2.dir = -1; c2.size = 0.5; c2.cob = true; swc::Wave u2; u2.s = 44; u2.e = 45; u2.dir = 1; u2.size = 1.5; T.W.push_back(c2); T.W.push_back(u2);
@@ -131,7 +135,9 @@ int main() {
             {   swc::Engine E2 = E; E2.B[(size_t)pe].c = 1.0814999; const swc::Engine V2 = swc::liveView(E2, nullptr);   // float noise a hair under 1 tick past P
                 chk((size_t)pl < V2.W.size() && V2.W[(size_t)pl].tpoc, "6E: a close 1 tick past P with float noise (1.0814999) is still within the one-tick allowance"); }
             {   swc::Engine E3 = E; E3.B[(size_t)pe].c = 1.08145; E3.B[(size_t)pe].o = 1.0815; const swc::Engine V3 = swc::liveView(E3, nullptr);
-                chk((size_t)pl < V3.W.size() && !V3.W[(size_t)pl].tpoc, "6E: a close 2 ticks past P: no Tpoc"); }
+                chk((size_t)pl < V3.W.size() && V3.W[(size_t)pl].tpoc, "(1.86.0) 6E: a close 2 ticks past P, the pivot candle (high 1.0816) still over P: Tpoc"); }
+            {   swc::Engine E4 = E; E4.B[(size_t)pe].h = 1.0815; E4.B[(size_t)pe].o = 1.0815; E4.B[(size_t)pe].c = 1.08145; const swc::Engine V4 = swc::liveView(E4, nullptr);
+                chk((size_t)pl < V4.W.size() && !V4.W[(size_t)pl].tpoc, "(1.86.0) 6E: the pivot candle wholly under P (high 1.0815 < 1.08155): no Tpoc"); }
             {   // the bearish mirror (x -> 2.2 - x): a bearish Rly, the 9:03 PM pullback (up) pierces P by 2 ticks and closes 1 tick over it -> Tpoc and the R at 9:06
                 swc::Engine M; M.setMarket("EU", 0.00005, 180);
                 for (const swc::Bar& x : E.B) { swc::Bar y = x; y.o = 2.2 - x.o; y.h = 2.2 - x.l; y.l = 2.2 - x.h; y.c = 2.2 - x.c; M.addBar(y); }
@@ -142,6 +148,19 @@ int main() {
                 chk(rm >= 0 && pm2 > rm && VM.W[(size_t)pm2].tpoc && VM.W[(size_t)pm2].rev >= 0 && tod(VM.B[(size_t)VM.W[(size_t)pm2].rev].t) == 21 * 3600 + 6 * 60, "6E mirrored (bearish): Tpoc with the one-tick floor, R on the red 9:06 PM candle"); }
         }
     }
-    chk(std::string(swc::VERSION) == "1.85.0", "version 1.85.0");
+    // ---- HG Dec 10, 9:39 PM (Rassul 22:20 CT "why didnt you label this a tpoc"): the 8:24 PM bearish Rly (5.4945 -> 5.4530), P 5.4860; the pullback
+    // to 5.4910 (92%) closed 8-10 ticks over P on the way but its pivot candle's low 5.4850 is under P -> Tpoc (was Tor), R = the red 9:42 PM candle
+    {   swc::Engine E; E.setMarket("HG", 0.0005, 180); std::ifstream in("hg_1210_late_bars.txt"); swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) E.addBar(b);
+        auto tod = [](long long t) { return (int)(((t - 6 * 3600) % 86400 + 86400) % 86400); };
+        for (const swc::Wave& w : E.W) if (w.s >= 0 && w.s < (int)E.B.size() && w.dir < 0 && tod(E.B[(size_t)w.s].t) == 20 * 3600 + 24 * 60) E.poc[E.B[(size_t)w.s].t] = 5.4860;
+        const swc::Engine V = swc::liveView(E, nullptr); int rl = -1, pl = -1;
+        for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& w = V.W[k];
+            if (w.rly && w.dir < 0 && tod(V.B[(size_t)w.s].t) == 20 * 3600 + 24 * 60) rl = (int)k; if (w.dir > 0 && tod(V.B[(size_t)w.e].t) == 21 * 3600 + 39 * 60) pl = (int)k; }
+        chk(rl >= 0 && pl > rl, "HG late: the 8:24 PM bearish Rly and the 9:39 PM pullback found");
+        if (rl >= 0 && pl > rl) {
+            chk(V.W[(size_t)pl].tpoc && !V.W[(size_t)pl].toi, "HG 9:39 PM: Tpoc, not Tor (the pivot candle low 5.4850 touches P 5.4860)");
+            chk(V.W[(size_t)pl].rev >= 0 && tod(V.B[(size_t)V.W[(size_t)pl].rev].t) == 21 * 3600 + 42 * 60, "HG 9:39 PM Tpoc: R on the red 9:42 PM candle"); }
+    }
+    chk(std::string(swc::VERSION) == "1.86.0", "version 1.86.0");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }
