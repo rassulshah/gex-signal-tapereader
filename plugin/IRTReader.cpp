@@ -142,7 +142,8 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 
-static const char* IR_VERSION = "0.8.7";   // (0.8.7, 2026-12-10 independent review of 0.8.6) the order-feed open reads the crash guard too and the try count is kept for the whole IRT run - in 0.8.6 a feed open that stopped IRT was written "tries 1" every launch and never blocked; the 12 h reset never happens 8:30 AM - 3:00 PM CT on weekdays; a guard that cannot be removed is traced
+static const char* IR_VERSION = "0.8.8";   // (0.8.8, review round 2) a guard this run could not remove (locked by antivirus / OneDrive) is not read back as a stop for the rest of the run
+// prior: "0.8.7";   // (0.8.7, 2026-12-10 independent review of 0.8.6) the order-feed open reads the crash guard too and the try count is kept for the whole IRT run - in 0.8.6 a feed open that stopped IRT was written "tries 1" every launch and never blocked; the 12 h reset never happens 8:30 AM - 3:00 PM CT on weekdays; a guard that cannot be removed is traced
 // prior: "0.8.6";   // (0.8.6, 2026-12-10) the depth crash guard retries once (a second stop in a row blocks, 12 h resets) - GC / HG / 6E recorded no order book Dec 3-10 behind a guard IRT left when it was closed during the open
 // prior: "0.8.5";   // (0.8.4, 2026-10-24) (2026-10-24 crash fix) IRT fast-fails (0xC0000409 in investorRT.exe) when a MARKET_DEPTH is deleted - adding an indicator to a chart restarts its indicators -> done() -> the next calc deleted the parked book. A MARKET_DEPTH is NEVER deleted any more (a few hundred bytes leaked per symbol / bar-size change).
 // prior: "0.8.3";   // (0.8.2, 2026-10-22 MBO recorder fix P1) dbo_HH rows stamped by ARRIVAL time (ArrivalStamp.h): a row IRT stamps with the resting order's old time gets the latest time already written, so it lands in the right hour file and replays in feed order; status DBO adds restamped / max_back_s; (0.8.1) the book object parked at done() / destroy() - IRT faulted inside its destructor at every quit; (0.8.0) the depth recorder: chart-context open, 250 ms guarded clock, valid books only, hourly dom_HH / dbo_HH, coverage; stuck-bar skip; pass watchdog
@@ -245,6 +246,7 @@ struct DepthState {
     cppExtension::MARKET_DEPTH* md = nullptr; bool mdDead = false, mdBlocked = false;
     cppExtension::DEPTH_BY_ORDER* dbo = nullptr; bool dboDead = false, dboBlocked = false, dboCqg = false, dboLive = false;
     int guardTries = 1;                                   // (0.8.7) the crash-guard try count in force this IRT run (book and feed)
+    bool guardStuck = false;                              // (0.8.7) the guard could not be removed (locked): no more guard steps this run
     bool avail = false; int maxLevels = 0; long long availMs = -1;
     unsigned long long domHash = 0; long long domSec = -1, snaps = 0, bad = 0, domFaults = 0, levelsLast = 0; std::string badWhy, lastSnap;
     bool clockDomOff = false, clockDboOff = false;
@@ -1139,6 +1141,7 @@ void IRTReader::depthOpen(DepthState& D)
     // (0.8.7) one guard step before EACH open (book and order feed): IRT stopped during an earlier open = one more try, a second stop in a
     // row blocks both, a guard 12 h or older starts again (never 8:30 AM - 3:00 PM CT on a weekday); the count lives in D for the run
     auto step = [&](const char* what) -> bool {
+        if (D.guardStuck) return true;                    // our own guard is still there (locked) - not a stop of IRT
         std::string c; bool exists = false;
         { std::ifstream g(guard.c_str()); if (g.good()) { exists = true; std::getline(g, c); } }
         long long age = -1;
@@ -1154,7 +1157,7 @@ void IRTReader::depthOpen(DepthState& D)
         D.guardTries = nt;
         { std::ofstream w(guard.c_str(), std::ios::trunc); w << "opening " << what << " " << D.sym << " | tries " << nt << "\n"; }
         return true; };
-    auto unguard = [&]() { if (std::remove(guard.c_str()) != 0) { std::ifstream g(guard.c_str()); if (g.good()) traceTo(D.mkt, D.mkt + " depth: could not remove " + guard + " (locked?) - the next start will count it as a stop"); } };
+    auto unguard = [&]() { if (std::remove(guard.c_str()) != 0) { std::ifstream g(guard.c_str()); if (g.good()) { D.guardStuck = true; traceTo(D.mkt, D.mkt + " depth: could not remove " + guard + " (locked?) - the next start will count it as a stop"); } } };
     if (!D.md && !D.mdDead && !D.mdBlocked && state().cfg.dom) {
         if (!step("MARKET_DEPTH")) return;
         try { D.md = new (std::nothrow) MARKET_DEPTH(D.sym.c_str()); } catch (...) { D.mdDead = true; }
