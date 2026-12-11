@@ -261,16 +261,30 @@ inline int guardTries(const std::string& content)
 {
     const size_t p = content.find("| tries ");
     if (p == std::string::npos) return 1;
-    const int t = std::atoi(content.c_str() + p + 8);
-    return t < 1 ? 1 : t > 99 ? 99 : t;
+    const long t = std::strtol(content.c_str() + p + 8, nullptr, 10);
+    return t < 1 ? 1 : t > 99 ? 99 : (int)t;
 }
-inline bool guardAllows(const std::string& content, long long ageSec, int& nextTries)
+// (0.8.7, independent review of 0.8.6) the reset to 0 happens only OUTSIDE 8:30 AM - 3:00 PM CT on a weekday (rth = false): a book whose open
+// really stops IRT is never retried in the middle of his trading day (a chart / bar-size change re-runs the open)
+inline bool guardAllows(const std::string& content, long long ageSec, int& nextTries, bool rth = false)
 {
     int t = guardTries(content);
-    if (ageSec < 0 || ageSec >= 12LL * 3600) t = 0;   // unknown or old: a new day
+    if (!rth && (ageSec < 0 || ageSec >= 12LL * 3600)) t = 0;   // unknown or old: a new day
     if (t >= 2) { nextTries = t; return false; }
     nextTries = t + 1; return true;
 }
+// (0.8.7, independent review of 0.8.6: the try count was a local of the book open, so an order-feed (DEPTH_BY_ORDER) open that stopped IRT
+// was written "tries 1" at every launch and never blocked - 0.8.5 blocked it after one stop) ONE guard step for each open, book or feed:
+// exists = the guard file was found; carried = the try count already in force this IRT run (an earlier open of this market read a guard);
+// returns false = blocked; else outTries = the count to write before this open
+inline bool guardStep(bool exists, const std::string& content, long long ageSec, bool rth, int carried, int& outTries)
+{
+    if (!exists) { outTries = carried < 1 ? 1 : carried; return true; }
+    int nt = 1; const bool ok = guardAllows(content, ageSec, nt, rth);
+    outTries = ok ? (nt > carried ? nt : carried) : nt; return ok;
+}
+// (0.8.7) 8:30 AM - 3:00 PM CT, Monday - Friday (the PC clock is Central)
+inline bool rthNow(int wday, int hour, int minute) { const int m = hour * 60 + minute; return wday >= 1 && wday <= 5 && m >= 8 * 60 + 30 && m < 15 * 60; }
 
 // 12-hour Central clock text for the status file ("3:24:05 PM")
 inline std::string clock12(int hh, int mm, int ss)

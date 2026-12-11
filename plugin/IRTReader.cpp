@@ -142,7 +142,8 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 
-static const char* IR_VERSION = "0.8.6";   // (0.8.6, 2026-12-10) the depth crash guard retries once (a second stop in a row blocks, 12 h resets) - GC / HG / 6E recorded no order book Dec 3-10 behind a guard IRT left when it was closed during the open
+static const char* IR_VERSION = "0.8.7";   // (0.8.7, 2026-12-10 independent review of 0.8.6) the order-feed open reads the crash guard too and the try count is kept for the whole IRT run - in 0.8.6 a feed open that stopped IRT was written "tries 1" every launch and never blocked; the 12 h reset never happens 8:30 AM - 3:00 PM CT on weekdays; a guard that cannot be removed is traced
+// prior: "0.8.6";   // (0.8.6, 2026-12-10) the depth crash guard retries once (a second stop in a row blocks, 12 h resets) - GC / HG / 6E recorded no order book Dec 3-10 behind a guard IRT left when it was closed during the open
 // prior: "0.8.5";   // (0.8.4, 2026-10-24) (2026-10-24 crash fix) IRT fast-fails (0xC0000409 in investorRT.exe) when a MARKET_DEPTH is deleted - adding an indicator to a chart restarts its indicators -> done() -> the next calc deleted the parked book. A MARKET_DEPTH is NEVER deleted any more (a few hundred bytes leaked per symbol / bar-size change).
 // prior: "0.8.3";   // (0.8.2, 2026-10-22 MBO recorder fix P1) dbo_HH rows stamped by ARRIVAL time (ArrivalStamp.h): a row IRT stamps with the resting order's old time gets the latest time already written, so it lands in the right hour file and replays in feed order; status DBO adds restamped / max_back_s; (0.8.1) the book object parked at done() / destroy() - IRT faulted inside its destructor at every quit; (0.8.0) the depth recorder: chart-context open, 250 ms guarded clock, valid books only, hourly dom_HH / dbo_HH, coverage; stuck-bar skip; pass watchdog
 //   // (0.7.1 audit) complete VAP bars and cursor advancement are durable-only; fixed-market readers remain footprint-only; MBO is accurately labelled on CQG and bounded per pass.
@@ -243,6 +244,7 @@ struct DepthState {
     std::string mkt, sym, root, id, folder; double tick = 0; int spb = 0;
     cppExtension::MARKET_DEPTH* md = nullptr; bool mdDead = false, mdBlocked = false;
     cppExtension::DEPTH_BY_ORDER* dbo = nullptr; bool dboDead = false, dboBlocked = false, dboCqg = false, dboLive = false;
+    int guardTries = 1;                                   // (0.8.7) the crash-guard try count in force this IRT run (book and feed)
     bool avail = false; int maxLevels = 0; long long availMs = -1;
     unsigned long long domHash = 0; long long domSec = -1, snaps = 0, bad = 0, domFaults = 0, levelsLast = 0; std::string badWhy, lastSnap;
     bool clockDomOff = false, clockDboOff = false;
@@ -1134,29 +1136,37 @@ void IRTReader::depthOpen(DepthState& D)
 {
     if (D.sym.empty()) return;
     const std::string guard = D.folder + "\\_opening-depth-" + D.mkt + ".txt";
-    int tries = 1;
+    // (0.8.7) one guard step before EACH open (book and order feed): IRT stopped during an earlier open = one more try, a second stop in a
+    // row blocks both, a guard 12 h or older starts again (never 8:30 AM - 3:00 PM CT on a weekday); the count lives in D for the run
+    auto step = [&](const char* what) -> bool {
+        std::string c; bool exists = false;
+        { std::ifstream g(guard.c_str()); if (g.good()) { exists = true; std::getline(g, c); } }
+        long long age = -1;
+        if (exists) { struct _stat64 st; if (_stat64(guard.c_str(), &st) == 0) age = (long long)time(nullptr) - (long long)st.st_mtime; }
+        time_t nw = time(nullptr); struct tm lt; memset(&lt, 0, sizeof(lt)); bool rth = false;
+        if (localtime_s(&lt, &nw) == 0) rth = irl::rthNow(lt.tm_wday, lt.tm_hour, lt.tm_min);
+        int nt = 1;
+        if (!irl::guardStep(exists, c, age, rth, D.guardTries, nt)) {
+            D.mdBlocked = D.dboBlocked = true;
+            D.err = std::string("IRT stopped twice in a row while the order book / order feed was being opened - not opened again until a new day (outside 8:30 AM - 3:00 PM); to retry now: close IRT, delete ") + guard + ", reopen IRT";
+            traceTo(D.mkt, D.mkt + " depth: " + D.err); return false; }
+        if (exists) traceTo(D.mkt, D.mkt + " depth: IRT stopped during an earlier open (" + c + ") - trying again (try " + std::to_string(nt) + ")");
+        D.guardTries = nt;
+        { std::ofstream w(guard.c_str(), std::ios::trunc); w << "opening " << what << " " << D.sym << " | tries " << nt << "\n"; }
+        return true; };
+    auto unguard = [&]() { if (std::remove(guard.c_str()) != 0) { std::ifstream g(guard.c_str()); if (g.good()) traceTo(D.mkt, D.mkt + " depth: could not remove " + guard + " (locked?) - the next start will count it as a stop"); } };
     if (!D.md && !D.mdDead && !D.mdBlocked && state().cfg.dom) {
-        std::ifstream g(guard.c_str());
-        if (g.good()) {   // (0.8.6) IRT stopped during an earlier open: one more try, a second stop in a row blocks, 12 h resets
-            std::string c; std::getline(g, c); g.close();
-            struct stat st; long long age = -1;
-            if (stat(guard.c_str(), &st) == 0) age = (long long)time(nullptr) - (long long)st.st_mtime;
-            int nt = 1;
-            if (!irl::guardAllows(c, age, nt)) { D.mdBlocked = D.dboBlocked = true; D.err = "IRT stopped twice in a row while the order book was being opened - it tries again 12 h after the last try, or delete " + guard; traceTo(D.mkt, D.mkt + " depth: " + D.err); return; }
-            tries = nt;
-            traceTo(D.mkt, D.mkt + " depth: IRT stopped during an earlier open (" + c + ") - trying again (try " + std::to_string(tries) + ")");
-        }
-        { std::ofstream w(guard.c_str(), std::ios::trunc); w << "opening MARKET_DEPTH " << D.sym << " | tries " << tries << "\n"; }
+        if (!step("MARKET_DEPTH")) return;
         try { D.md = new (std::nothrow) MARKET_DEPTH(D.sym.c_str()); } catch (...) { D.mdDead = true; }
         if (!D.md) D.mdDead = true;
-        std::remove(guard.c_str());
+        unguard();
     }
     if (!D.dbo && !D.dboDead && !D.dboBlocked && !D.dboSkip && state().cfg.dbo) {
         if (getDataSource() == DS_CQG) { D.dboCqg = true; return; }  // CQG Continuum gives plugins no order-by-order stream
-        { std::ofstream w(guard.c_str(), std::ios::trunc); w << "opening DEPTH_BY_ORDER " << D.sym << " | tries " << tries << "\n"; }
+        if (!step("DEPTH_BY_ORDER")) return;
         try { D.dbo = new (std::nothrow) DEPTH_BY_ORDER(D.sym.c_str()); } catch (...) { D.dboDead = true; }
         if (!D.dbo) D.dboDead = true;
-        std::remove(guard.c_str());
+        unguard();
     }
 }
 
