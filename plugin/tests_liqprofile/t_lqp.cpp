@@ -157,6 +157,13 @@ int main() {
         CHECK(S.live.count(1) && !S.live.count(2) && S.live.count(3) && S.big == 12);
         S.onEvent(ev(MOD, 1, 100.0, 14, 1, D + 9 * 3600));           // the Asia order changes size in the day session: 14 < 25, followed only (remnant)
         CHECK(S.live.count(1) && S.live[1].remnant && S.big == 25);
+        {   // (review) an overnight-size order resting quietly across the open stops counting at the first day-session event, its piece kept
+            Tracker Q; Q.big = 25; Q.bigDay = 25; Q.bigAsia = 15; Q.bigLon = 12; Q.openMin = 510;
+            Q.onEvent(ev(NEW, 1, 100.0, 13, 9, D + 7 * 3600));                       // London 07:00: 13 >= 12 counts
+            Q.onEvent(ev(NEW, 0, 120.0, 30, 10, D + 8 * 3600 + 40 * 60));          // a day event at 08:40: the 13-lot order is cut at 08:40
+            CHECK(Q.live.count(9) && Q.live[9].remnant && Q.segs.size() == 1 && Q.segs[0].t1 == D + 8 * 3600 + 40 * 60 && Q.segs[0].size == 13 && Q.live.count(10) && !Q.live[10].remnant);
+            CHECK(Q.bigMinOver(D + 9 * 3600, D + 10 * 3600) == 25 && Q.bigMinOver(D + 7 * 3600, D + 9 * 3600) == 12 && Q.bigMinOver(D + 1 * 3600, D + 1 * 3600 + 600) == 15 && Q.bigMinOver(D, D + 12 * 3600) == 12);
+        }
         Tracker O; O.big = 10; CHECK(!O.bySession() && O.bigAt(D + 20 * 3600) == 10 && O.bigMin() == 10);   // no session sizes: as before
         CHECK(rthOpenMin("ES") == 510 && rthOpenMin("CL") == 480 && rthOpenMin("GC") == 440 && rthOpenMin("EU") == 420);
     }

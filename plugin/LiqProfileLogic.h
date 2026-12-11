@@ -114,9 +114,14 @@ public:
         if (mn < openMin) return bigLon > 0 ? bigLon : bigDay;
         return bigDay;
     }
-    long long bigMin() const {   // the smallest size in force (the box minimum)
+    long long bigMin() const {   // the smallest size in force
         if (!bySession()) return big;
         long long m = bigDay; if (bigAsia > 0) m = std::min(m, bigAsia); if (bigLon > 0) m = std::min(m, bigLon); return m;
+    }
+    long long bigMinOver(long long a, long long b) const {   // (review) the box minimum for a window a..b: the smallest size of the sessions it spans
+        if (!bySession() || b <= a) return bySession() ? bigAt(a) : big;
+        if (b - a >= 6 * 3600) return bigMin();
+        long long m = std::min(bigAt(a), bigAt(b)); for (long long t = a + 1800; t < b; t += 1800) m = std::min(m, bigAt(t)); return m;
     }
     std::unordered_map<long long, Open> live;
     std::vector<Seg> segs; std::vector<Fill> fills, pulls; std::vector<std::string> out;   // (1.2.0) pulls = big orders cancelled / moved away / cut under big (lots, at the old price; memory only, not in the day file)
@@ -125,7 +130,10 @@ public:
     void onEvent(const Ev& e) {
         ++events;
         if (e.action < NEW || e.action > FILL || e.size < 0 || e.size > 10000000 || !std::isfinite(e.px) || e.t <= 0) { ++bad; return; }
-        if (bySession()) big = bigAt(e.t);   // (1.5.0) this event's session size
+        if (bySession()) {   // (1.5.0) this event's session size; (review) at a session change to a BIGGER size, orders under it stop counting now
+            const long long nb = bigAt(e.t);
+            if (nb > big) for (auto& kv : live) { Open& o = kv.second; if (!o.remnant && o.size < nb) { piece(o, e.t); o.remnant = true; } }
+            big = nb; }
         auto it = live.find(e.id);
         if (it == live.end() && !ended.empty()) { auto en = ended.find(e.id); if (en != ended.end() && onEnded(e, en)) return; }   // (1.4.0 review M1) a late FILL / DEL / MOD
         if (it != live.end() && !it->second.conf) { it->second.conf = true; it->second.t0 = std::max(it->second.t0, e.t); }   // (1.4.0) a reloaded order heard of again
@@ -352,7 +360,7 @@ inline Profile build(const Tracker& T, double p1, long long t1, double p2, long 
     for (const Fill& f : T.fills) { if (f.side != side || f.t < P.w0 || f.t > P.w1) continue; const int i = boxOf(f.px, P.org, P.dir, P.bs); if (i >= 0 && i <= ZONE_TOP) P.filled[i] += f.lots; }
     double sum = 0; for (int i = 0; i <= ZONE_TOP; ++i) sum += P.lotSec[i];
     const double avg = sum / (ZONE_TOP + 1);
-    for (int i = 0; i <= ZONE_TOP; ++i) { P.ratio[i] = avg > 0 && P.lotSec[i] >= (double)T.bigMin() * MIN_BOX_S ? std::floor(P.lotSec[i] / avg * 10 + 0.5) / 10 : 0;   // (1.4.0) real size first
+    for (int i = 0; i <= ZONE_TOP; ++i) { P.ratio[i] = avg > 0 && P.lotSec[i] >= (double)T.bigMinOver(P.w0, P.w1) * MIN_BOX_S ? std::floor(P.lotSec[i] / avg * 10 + 0.5) / 10 : 0;   // (1.4.0) real size first
         if (P.ratio[i] >= SHOW_X) { ++P.shown; if (P.lpoc < 0) P.lpoc = i; } }
     long long mins = 0, alive = 0; for (long long m = P.w0 / 60; m <= (P.w1 - 1) / 60; ++m) { if (marketShut(m)) continue; ++mins; if (heart.count(m)) ++alive; }
     P.cover = mins > 0 ? (double)alive / (double)mins : 1;
@@ -426,7 +434,7 @@ inline Targets buildTargets(const Tracker& T, double p1, long long t1, double p2
     for (const Fill& f : T.fills) { if (f.side != side || f.t < P.w0 || f.t > P.w1) continue; const int i = boxT(f.px); if (i >= 0) P.filled[i] += f.lots; }
     double sum = 0; for (int i = 0; i < TGT_BOXES; ++i) sum += P.lotSec[i];
     const double avg = sum / TGT_BOXES; double best = 0;
-    for (int i = 0; i < TGT_BOXES; ++i) { const double raw = avg > 0 && P.lotSec[i] >= (double)T.bigMin() * MIN_BOX_S ? P.lotSec[i] / avg : 0;   // (1.4.0) real size first
+    for (int i = 0; i < TGT_BOXES; ++i) { const double raw = avg > 0 && P.lotSec[i] >= (double)T.bigMinOver(P.w0, P.w1) * MIN_BOX_S ? P.lotSec[i] / avg : 0;   // (1.4.0) real size first
         P.ratio[i] = std::floor(raw * 10 + 0.5) / 10;
         if (raw >= SHOW_X) { ++P.shown; if (raw > best) { best = raw; P.top = i; } }    // (review) the 1.5x test and the biggest on the unrounded ratio (= the nightly)
         else P.ratio[i] = std::min(P.ratio[i], SHOW_X - 0.1); }                       // a 1.46x box is not drawn and never reads "1.5x"
