@@ -39,7 +39,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.84.1";   // 1.84.1 (Rassul 2026-12-10 19:46 CT, HG 7:06 PM Rly: "my yellow line is correct. it is the price with more volume and fits the rule. it is also closer to the 1st highlighted box"): the Wave POC (P) is still the busiest price in the first highlighted box or the box above it, but ONLY at or below the 50% retracement - 1.71.0 let the box above reach past the 50%, so P went to 5.5085 (43 lots, above the 50% at 5.5063) instead of 5.5050 (33 lots, the busiest that fits); ES Dec 2 keeps 7413.50 (5.1k, in the box above, under the 50%)
+static const char* const VERSION = "1.85.0";   // 1.85.0 (Rassul 2026-12-10 20:2x-20:5x CT, HG 7:06 PM Rly: "we are going to update the reversal to be a green bar that has its low below the high of a down pivot that has its low below the poc your draw and its high abvoe the poc", "the idea is that after a rly or cob , there is a pullback that touches/pierces the poc line and then has a green bar that reverses by having its high above the poc", "and the dnpivot high cannot be below the poc", "build"): and 20:44 "use tpoc rules for the pivot": THE POC REV (markRev) - the R badge is now only this: after a Rly, a pullback that is a TPOC (markTpoc + markDeeper: its pivot reaches P - through it or up to 0.15 ATR short, 0.20 on 3-hour - no close more than 0.10 ATR past P, 50%+ of the Rly, less volume, deeper than an earlier badged test) and whose pivot candle is not wholly past P, then the first GREEN candle from that pivot candle on (the pivot candle itself counts) whose low is under the pivot candle's high and whose high is over P. Cob = mirror (red, its low under P). No thrust / PIC rule (was: a blue-dot candle after a Pb / Lvp / Tst / Tbo / Tpoc / Toi). 20:50-20:51 "remember that tpoc takes precedence over tor", "tpoc takes precedence over all pullbacks / tsts": a Tpoc is checked first and is never hidden by an earlier deeper Pb / Tst / Tbo / Tor (markDeeper); "do not wait for the pivot reversals to be completed because you need to give the trigger right away": the R runs on the live view, so the pullback pivot is the extreme so far (no 3-bar confirmation wait; it repaints if price goes on). 21:06 (6E: "the last one says tst , but it should be tpoc"): the Tpoc allowances (0.15 ATR short of P, a close 0.10 ATR past P) are at least one tick. Assumed (not answered): one R per Tpoc; none after a close past the Rly / Cob origin, once an opposite Rly / Cob or a newer same-side Rly / Cob starts, or once a candle trades past the pivot.
+// was VERSION = "1.84.1";   // 1.84.1 (Rassul 2026-12-10 19:46 CT, HG 7:06 PM Rly: "my yellow line is correct. it is the price with more volume and fits the rule. it is also closer to the 1st highlighted box"): the Wave POC (P) is still the busiest price in the first highlighted box or the box above it, but ONLY at or below the 50% retracement - 1.71.0 let the box above reach past the 50%, so P went to 5.5085 (43 lots, above the 50% at 5.5063) instead of 5.5050 (33 lots, the busiest that fits); ES Dec 2 keeps 7413.50 (5.1k, in the box above, under the 50%)
 // was VERSION = "1.84.0";   // 1.84.0 (2026-12-09 14:56 CT, Rassul "remember to update the indicator the badges and the sr box"): the Stop Spike badges and the SR column follow Stop Spike 1.4.0 (shown only with a pivot on the stop-run candle or within 3 after it, one per pivot; SpikeMarks.h 1.2.0)
 // was VERSION = "1.83.2";   // 1.83.2 (Rassul 2026-12-08 19:05 CT, 3-hour ES screenshot: the block boxes showed no ratio - 12 boxes of a 110-point wave are ~10 px, under the text limit): on a 3-hour+ chart a box shows its ratio from 8 px tall.
 // was VERSION = "1.83.1";   // 1.83.1 (Rassul 2026-12-08 18:31 CT "update the Toi badges to Tor also for htf"): the Toi badge reads "Tor" on every chart (the record keeps the type name Toi).
@@ -171,7 +172,7 @@ struct Wave {
     bool rly = false;                          // (1.4.0) Rly: a clean higher high (lower low) rally wave with the 60-min direction - see rlyOf()
     bool tst = false;                          // (1.27.0) Tst: a pullback that tested the Rly / Cob wave's break line - see markTst()
     double ret = -1;                           // (1.63.0) the retracement of the Rly / Cob this pullback was badged for (0.55 = 55%), -1 = none
-    int rev = -1;                              // (1.13.0) the Rev candle after this Pb / Lvp pullback (bar index), -1 = none - see markRev()
+    int rev = -1;                              // (1.85.0) the R candle after this Tpoc pullback (bar index), -1 = none - see markRev() (was 1.13.0-1.84.1: the blue-dot Rev after a Pb / Lvp / Tst ...)
     std::string lv;                            // the swept levels ("S1/LonLO")
     bool sl = false;                           // (1.1.1, scan only) the origin swept a local swing and the pivot bar closed back through it
     std::string sw; bool ext = false;          // (1.1.0, scan only) every wave: the levels it swept and whether its origin is at the session extreme
@@ -593,7 +594,7 @@ inline bool revCandle(const Engine& T, int k, int pv, int d) {
     return (b.h - b.l) / tr >= REV_X - 1e-9 || std::fabs(b.c - q.c) / dc >= REV_X - 1e-9;
 }
 // (1.24.0) true when a Rly wave of direction -d started after the pullback's pivot pv and by candle k (it runs against a Rev of direction d)
-inline bool oppRlyBy(const Engine& T, int d, int pv, int k) { for (const Wave& w : T.W) if (w.rly && w.dir == -d && w.s >= pv && w.s < k) return true; return false; }
+inline bool oppRlyBy(const Engine& T, int d, int pv, int k) { for (const Wave& w : T.W) if ((w.rly || w.cob) && w.dir == -d && w.s >= pv && w.s < k) return true; return false; }
 // (1.34.0, Rassul 2026-12-04 10:59-11:24 CT "draw a dot on any bar that meets the threshold that also occurs after a pullback goes below the breakout high",
 // "the blue dot only occurs after a pullback wave and that pullback wave needs to have a pb or tst or below the breakout bar high") THE BREAKOUT-CANDLE TEST:
 // after a Rly / Cob with a break candle (breakPick), one of its first PB_MAX pullback waves whose pivot trades back to / below the break candle's high
@@ -635,9 +636,13 @@ inline void markTpoc(Engine& T) {
             if (up ? x < org : x > org) continue;   // not past the origin
             // (1.73.0, Rassul 2026-12-08 13:12-13:13 CT "but the first one touches and pierces it ?", "fix it") a Tpoc = the pullback REACHES P: its pivot within TPOC_ATR short of P or through it (was: the pivot within TPOC_ATR of P
             // either side, so a pullback that pierced P by more was missed), and no candle of the pullback closes more than TPOC_CLOSE_ATR beyond P
-            const double atr0 = atrAt(T, p.e), tol = (T.htf() ? 0.20 : TPOC_ATR) * atr0, tolC = TPOC_CLOSE_ATR * atr0; if (!(tol > 0)) continue;
-            if (!(up ? x <= P + tol + 1e-12 : x >= P - tol - 1e-12)) continue;   // short of P by more than the allowance
-            { bool cp = false; for (int q = std::max(p.s, 0) + 1; q <= p.e && q < n; ++q) if (up ? T.B[(size_t)q].c < P - tolC - 1e-12 : T.B[(size_t)q].c > P + tolC + 1e-12) { cp = true; break; } if (cp) continue; }   // closed through P
+            // (1.85.0, Rassul 2026-12-10 21:06 CT, 6E 9:03 PM pullback: "the last one says tst , but it should be tpoc" - it pierced P 1.08155 by 2 ticks and
+            // closed 1 tick under it, while 0.10 ATR was 0.36 of a tick on the quiet evening 6E) both allowances are at least ONE TICK, and the
+            // comparisons allow a quarter tick for IRT's float prices (was: 0.15 / 0.10 ATR even when under a tick, 1e-12)
+            const double atr0 = atrAt(T, p.e); if (!(atr0 > 0)) continue;
+            const double tk = T.tick > 0 ? T.tick : 0.25, ep = 0.25 * tk, tol = std::max((T.htf() ? 0.20 : TPOC_ATR) * atr0, tk), tolC = std::max(TPOC_CLOSE_ATR * atr0, tk);
+            if (!(up ? x <= P + tol + ep : x >= P - tol - ep)) continue;   // short of P by more than the allowance
+            { bool cp = false; for (int q = std::max(p.s, 0) + 1; q <= p.e && q < n; ++q) if (up ? T.B[(size_t)q].c < P - tolC - ep : T.B[(size_t)q].c > P + tolC + ep) { cp = true; break; } if (cp) continue; }   // closed through P
             const double rt = pullRet(T, p, r); if (rt < TPOC_RET - 1e-9) continue;
             { const double rv = waveVol(T, r); if (!T.htf() && rv > 0 && waveVol(T, p) >= rv) continue; }   // (1.73.0) less volume than the Rly / Cob; no 70%-distance cap (was pullOk) - P sits in the origin half, so a test of it is often deeper than 70% (ES 3-hour Nov 19 90%, Nov 23 77%)
             p.tpoc = true; p.pb = p.tst = p.bkt = p.toi = false; p.ret = rt; } }   // (1.72.0) Tpoc wins: the other test flags cleared
@@ -674,18 +679,40 @@ inline void markDeeper(Engine& T) {
             if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }
             if (!(p.pb || p.tst || p.bkt || p.tpoc || p.toi) || p.e < 0 || p.e >= n) continue;
             const double x = up ? T.B[(size_t)p.e].l : T.B[(size_t)p.e].h;
-            if (have && !(up ? x < deep - 1e-12 : x > deep + 1e-12)) { p.pb = p.tst = p.bkt = p.tpoc = p.toi = false; p.ret = -1; continue; }
+            if (have && !(up ? x < deep - 1e-12 : x > deep + 1e-12)) { if (p.tpoc) continue;   // (1.85.0, Rassul 2026-12-10 20:50-20:51 CT "tpoc takes precedence over all pullbacks / tsts") a Tpoc is never removed by an earlier, deeper test (it leaves 'deepest so far' as it was)
+                p.pb = p.tst = p.bkt = p.tpoc = p.toi = false; p.ret = -1; continue; }
             have = true; deep = x; } }
 }
+// (1.85.0) THE POC REV - see VERSION. Bullish (after a Rly; a Cob = mirror): each pullback (down wave) after the Rly that is a Tpoc (p.tpoc, set by
+// markTpoc / markDeeper, which run before this) and whose pivot candle's high is not under P, then the first candle from that pivot candle on (REV_LOOK candles at most, before
+// the next Tpoc pivot) that is GREEN with low < the pivot candle's high and high > P. The look ends at a close past the Rly's origin, an opposite
+// Rly / Cob, a newer same-side Rly / Cob, a candle past the pivot, or an opposite Rly started after the pivot (oppRlyBy). One R per candle.
+// (was 1.26.0-1.84.1: the first blue-dot candle - revCandle, Thrust / PIC 1.2 - after a Pb / Lvp / Tst / Tbo / Tpoc / Toi pullback)
 inline void markRev(Engine& T) {
-    const int n = (int)T.B.size();
-    std::set<int> usedR;   // (1.26.0, Rassul 00:01 CT "2 R badges make no sense") one R per candle, and a Pb's R search ends at the next Pb / Lvp pivot (that one owns the R)
-    for (size_t wi = 0; wi < T.W.size(); ++wi) { Wave& p = T.W[wi]; p.rev = -1; if (!(p.pb || p.lvp || p.tst || p.bkt || p.tpoc || p.toi) || p.e < 0 || p.e >= n) continue; const int d = -p.dir, pv = p.e;   // (1.34.0) + a breakout-candle test   // (1.27.0) + after a Tst
-        int nextPv = n; for (size_t wj = wi + 1; wj < T.W.size(); ++wj) { const Wave& q = T.W[wj]; if ((q.pb || q.lvp || q.tst || q.bkt || q.tpoc || q.toi) && q.dir == p.dir && q.e > pv) { nextPv = q.e; break; } }
-        for (int k = pv; k < n && k <= pv + REV_LOOK && k < nextPv; ++k) {
-            if (k > pv && (d > 0 ? T.B[(size_t)k].l < T.B[(size_t)pv].l : T.B[(size_t)k].h > T.B[(size_t)pv].h)) break;
-            if (oppRlyBy(T, d, pv, k)) break;   // (1.24.0) an opposite Rly started by this candle: no Rev against it
-            if (revCandle(T, k, pv, d)) { if (usedR.insert(k).second) p.rev = k; break; } } }
+    const int n = (int)T.B.size(); for (Wave& w : T.W) w.rev = -1;
+    if (T.poc.empty()) return;
+    std::set<int> usedR;
+    for (size_t k = 0; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;
+        if (r.s < 0 || r.e < 0 || r.s >= n || r.e >= n) continue;
+        const auto it = T.poc.find(T.B[(size_t)r.s].t); if (it == T.poc.end() || !(it->second > 0) || !std::isfinite(it->second)) continue;
+        const double P = it->second, eps = std::max(0.25 * (T.tick > 0 ? T.tick : 0.25), 1e-9 * std::max(1.0, std::fabs(P))); const bool up = r.dir > 0; const int d = r.dir;   // (1.85.0 review) eps = a quarter tick: IRT bars are float, P is double
+        const double org = up ? T.B[(size_t)r.s].l : T.B[(size_t)r.s].h; int from = r.e;
+        for (size_t j = k + 1; j < T.W.size(); ++j) { Wave& p = T.W[j];
+            if ((p.rly || p.cob) && p.dir != r.dir) break;             // an opposite Rly / Cob
+            if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }   // a newer same-side Rly / Cob owns the pullbacks after it
+            if (p.e < 0 || p.e >= n) break;
+            bool closed = false; for (int q = std::max(from, 0); q <= p.e && q < n; ++q) if (up ? T.B[(size_t)q].c < org : T.B[(size_t)q].c > org) { closed = true; break; }
+            if (closed) break;                                          // a close past the origin: no more R for this Rly / Cob
+            from = p.e;
+            const int pv = p.e; const Bar& pb = T.B[(size_t)pv];
+            if (!p.tpoc) continue;                                      // (Rassul 20:44 "use tpoc rules for the pivot") only a Tpoc pullback
+            if (up ? pb.h < P - eps : pb.l > P + eps) continue;         // (20:3x "the dnpivot high cannot be below the poc") the pivot candle wholly past P
+            int nextPv = n; for (size_t wj = j + 1; wj < T.W.size(); ++wj) if (T.W[wj].dir == p.dir && T.W[wj].tpoc && T.W[wj].e > pv) { nextPv = T.W[wj].e; break; }   // (review) only the next Tpoc pivot (it owns its own R) ends the look - the same live or confirmed
+            for (int q = pv; q < n && q <= pv + REV_LOOK && q < nextPv; ++q) { const Bar& b = T.B[(size_t)q];
+                if (q > pv && (up ? b.l < pb.l : b.h > pb.h)) break;    // traded past the pivot: the pullback went on
+                if (q > pv && (up ? b.c < org : b.c > org)) break;      // closed past the origin
+                if (oppRlyBy(T, d, pv, q)) break;
+                if (up ? (b.c > b.o && b.l < pb.h && b.h > P + eps) : (b.c < b.o && b.h > pb.l && b.l < P - eps)) { if (usedR.insert(q).second) p.rev = q; break; } } } }
 }
 
 // (1.3.0) the LIVE view the pane and the ZigZag draw: a copy of the engine with the forming bar walked as if closed, then the live tail
