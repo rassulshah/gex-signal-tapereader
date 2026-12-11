@@ -16,6 +16,7 @@
 #include <vector>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <cmath>
 #include <ctime>
 #include <limits>
@@ -250,6 +251,26 @@ struct FillCoverage {
     }
     int recentPct() const { long long f = 0, v = 0; for (int i = 0; i < 10 && i < recentN; ++i) { f += recentF[i]; v += recentV[i]; } return pctOf(f, v); }
 };
+
+// (0.8.6, 2026-12-10 Rassul "fix the overnight process so it does its job") THE DEPTH CRASH GUARD. A guard file left by an earlier IRT
+// run means IRT stopped while the book was being opened. Up to 0.8.5 that blocked the recorder for good: GC, HG and 6E recorded no
+// order book from Dec 3 (IRT was closed during the open) to Dec 10, although the same book opened fine in the Liquidity Profile and
+// Stop Spike every day. Now the guard counts its tries ("| tries N"): one more try after a stop; a second stop in a row blocks; a guard
+// 12 h or older (a new day) starts again from 0. A guard with no count (0.8.5 and before) counts as 1 try.
+inline int guardTries(const std::string& content)
+{
+    const size_t p = content.find("| tries ");
+    if (p == std::string::npos) return 1;
+    const int t = std::atoi(content.c_str() + p + 8);
+    return t < 1 ? 1 : t > 99 ? 99 : t;
+}
+inline bool guardAllows(const std::string& content, long long ageSec, int& nextTries)
+{
+    int t = guardTries(content);
+    if (ageSec < 0 || ageSec >= 12LL * 3600) t = 0;   // unknown or old: a new day
+    if (t >= 2) { nextTries = t; return false; }
+    nextTries = t + 1; return true;
+}
 
 // 12-hour Central clock text for the status file ("3:24:05 PM")
 inline std::string clock12(int hh, int mm, int ss)
