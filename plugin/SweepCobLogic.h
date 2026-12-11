@@ -39,7 +39,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.84.0";   // 1.84.0 (2026-12-09 14:56 CT, Rassul "remember to update the indicator the badges and the sr box"): the Stop Spike badges and the SR column follow Stop Spike 1.4.0 (shown only with a pivot on the stop-run candle or within 3 after it, one per pivot; SpikeMarks.h 1.2.0)
+static const char* const VERSION = "1.84.1";   // 1.84.1 (Rassul 2026-12-10 19:46 CT, HG 7:06 PM Rly: "my yellow line is correct. it is the price with more volume and fits the rule. it is also closer to the 1st highlighted box"): the Wave POC (P) is still the busiest price in the first highlighted box or the box above it, but ONLY at or below the 50% retracement - 1.71.0 let the box above reach past the 50%, so P went to 5.5085 (43 lots, above the 50% at 5.5063) instead of 5.5050 (33 lots, the busiest that fits); ES Dec 2 keeps 7413.50 (5.1k, in the box above, under the 50%)
+// was VERSION = "1.84.0";   // 1.84.0 (2026-12-09 14:56 CT, Rassul "remember to update the indicator the badges and the sr box"): the Stop Spike badges and the SR column follow Stop Spike 1.4.0 (shown only with a pivot on the stop-run candle or within 3 after it, one per pivot; SpikeMarks.h 1.2.0)
 // was VERSION = "1.83.2";   // 1.83.2 (Rassul 2026-12-08 19:05 CT, 3-hour ES screenshot: the block boxes showed no ratio - 12 boxes of a 110-point wave are ~10 px, under the text limit): on a 3-hour+ chart a box shows its ratio from 8 px tall.
 // was VERSION = "1.83.1";   // 1.83.1 (Rassul 2026-12-08 18:31 CT "update the Toi badges to Tor also for htf"): the Toi badge reads "Tor" on every chart (the record keeps the type name Toi).
 // was VERSION = "1.83.0";   // 1.83.0 (Rassul 2026-12-08 15:00-15:03 CT "also create a Price Wave and Wave Volume for the HTF chart", "it will not need a read", "put the name of the indicators to the left top", "no blackspace", "build"): htfPaneLayout - the Price Wave HTF and Wave Volume HTF panes (lsPriceWaveHTFPane / lsWaveVolumeHTF)
@@ -1229,9 +1230,11 @@ inline bool wavePocPick(WavePoc& P, double tick)
     {   const std::vector<WaveBox> WB = waveBoxes(P); const int n = (int)WB.size(); int fb = -1;
         if (n == WB_N) for (int st = 0; st < n / 2; ++st) { const int i = P.dir > 0 ? st : n - 1 - st; if (WB[(size_t)i].kind != 0) { fb = i; break; } }
         if (fb >= 0) { const int nb = P.dir > 0 ? fb + 1 : fb - 1; const double pmin = std::min(P.org, P.ext), sz = (std::max(P.org, P.ext) - pmin) / n;
+            // (1.84.1) the busiest price in the first highlighted box or the box above it - never past the 50% retracement
+            auto inHalf = [&](double px) { return P.dir > 0 ? (px <= P.r38 + eps && px >= P.org - eps) : (px >= P.r38 - eps && px <= P.org + eps); };
             for (const auto& r : P.rows) { if (!(r.second > 0) || r.first < pmin - sz * 0.5 || r.first > pmin + (n + 0.5) * sz) continue;
                 int i = (int)std::floor((r.first - pmin) / sz); i = std::max(0, std::min(n - 1, i));
-                if ((i == fb || i == nb) && r.second > P.pocVol) { P.pocVol = r.second; P.pocPx = r.first; } }
+                if ((i == fb || i == nb) && inHalf(r.first) && r.second > P.pocVol) { P.pocVol = r.second; P.pocPx = r.first; } }
             if (P.pocVol > 0) { P.ok = P.maxVol > 0; P.why = P.ok ? "ok (box)" : "no volume"; return P.ok; } } }
     for (const auto& r : P.rows) {
         const bool in = P.dir > 0 ? (r.first <= P.r38 + eps && r.first >= P.org - eps) : (r.first >= P.r38 - eps && r.first <= P.org + eps);

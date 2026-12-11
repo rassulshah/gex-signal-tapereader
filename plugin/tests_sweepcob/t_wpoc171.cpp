@@ -23,6 +23,18 @@ int main() {
     // a highlighted box only above the 50%: not used
     { std::vector<std::pair<double,double> > G; for (int i = 0; i < 48; ++i) { const double px = 100 + i * 0.25; G.push_back({px, (px >= 109 && px < 110) ? 60.0 : (px == 101.5 ? 12.0 : 10.0)}); }
       swc::WavePoc P = mk(1, G); chk(swc::wavePocPick(P, 0.25) && P.pocPx == 101.5, "a highlighted box above the 50% is ignored"); }
-    chk(std::string(swc::VERSION) >= "1.71.0", "version 1.71.0+");
+    // (1.84.1) the box above reaches past the 50%: its rows above the 50% are not used (Rassul 2026-12-10 19:46 CT, the HG 7:06 PM Rly)
+    // HG 5.4865 -> 5.5260 (IRT's box totals 79 96 37 30 35 119 145 501 ...): the cyan box 5.5030-5.5063 holds 5.5050 (33 lots); the box above
+    // holds 5.5085 (43) above the 50% at 5.5063 -> P 5.5050 (his yellow line)
+    { std::vector<std::pair<double,double> > H = { {5.4865,35},{5.4870,9},{5.4885,6},{5.489,29},{5.4895,4},{5.49,27},{5.4905,14},{5.491,20},{5.4915,14},{5.492,10},{5.4925,11},{5.493,22},
+        {5.4935,8},{5.494,3},{5.4945,6},{5.495,10},{5.4955,8},{5.496,10},{5.4965,4},{5.497,6},{5.4975,4},{5.498,8},{5.4985,8},{5.499,4},{5.4995,6},{5.5,10},{5.5005,4},{5.501,4},{5.5015,3},{5.502,4},{5.5025,8},
+        {5.503,9},{5.5035,10},{5.504,17},{5.5045,22},{5.505,33},{5.5055,9},{5.506,19},{5.507,1},{5.5075,6},{5.508,41},{5.5085,43},{5.509,23},{5.5095,25},{5.51,182},{5.513,300},{5.515,277},{5.52,300},{5.525,138} };
+      swc::WavePoc P; P.dir = 1; P.org = 5.4865; P.ext = 5.526; P.rows = H; const auto B = swc::waveBoxes(P);
+      chk(B.size() == 12 && B[5].kind == 2, "HG: box 6 (5.5030-5.5063) is the first highlighted (a cyan jump)");
+      chk(swc::wavePocPick(P, 0.0005) && std::fabs(P.pocPx - 5.505) < 1e-9 && P.pocVol == 33, "HG: P 5.5050 (33), not 5.5085 (43, above the 50%)");
+      std::printf("HG P %.4f vol %.0f\n", P.pocPx, P.pocVol);
+      swc::WavePoc Q = P; for (auto& r : Q.rows) { r.first = 5.526 + 5.4865 - r.first; } Q.dir = -1; Q.org = 5.526; Q.ext = 5.4865;   // the Cob mirror
+      chk(swc::wavePocPick(Q, 0.0005) && std::fabs(Q.pocPx - (5.526 + 5.4865 - 5.505)) < 1e-9, "HG Cob mirror: P at the mirrored 5.5050"); }
+    chk(std::string(swc::VERSION) >= "1.84.1", "version 1.84.1+");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }
