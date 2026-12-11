@@ -3,10 +3,12 @@
 // "the infobox should consider these 4 data points ... clearly indicate the spike"; "only display the SR badge after confirmation";
 // "in the indicator, dont show it untill confirmation"; "there should only be 1"; "put a c on the conf bar ... SRc"; 17:48 "lets build
 // this .. double check for memory leaks and efficiency and proper design and code review once built".
-//   PANE (lsStopSpike, own pane on the order feed, off::MboPane like lsSR): one bar under each CONFIRMED stop-run candle - red at a high
-//   (buy stops run), green at a low - its height = the strongest of the four spikes, the letters of the ones that spiked (P speed, B burst,
-//   S stops, T tiny stops). The box right of the last candle: the read of the stop run under the mouse (or the latest one), or the four
-//   data points of the candle under the mouse.
+//   PANE (lsStopSpike, own pane on the order feed, off::MboPane like lsSR) (1.7.0): every candle's WHY bars on the base line (green =
+//   buyers hit + bids added / offers pulled near price, red = the mirror; solid = market orders, dark = limit orders; the ratio vs the
+//   last 20 candles of the same part of the session from 3.0x - from the pane's own per-candle record, S.ser.bars, this session only);
+//   each CONFIRMED stop run = a dot under its candle (red at a high = buy stops run, green at a low) with 2 lines of letters next to it
+//   (S speed, B burst, T stops, Y tiny stops, V volume 99+ / its type L W A C K F). The box right of the last candle: the read of the
+//   stop run under the mouse (or the latest one), or the why + the four data points of the candle.
 //   PRICE CHART (lsStopSpikeMarks, overlay): SR (or SRc) over the stop-run candle's high (under its low), c on the confirming candle.
 // Rules: StopSpikeLogic.h (the ONE copy; tests_ss/ssrun.cpp runs it against the study's sessions: 60 / 62 of the reviewed calls).
 // Everything drawn comes from the journal lsFlexLevels\StopSpike\<MKT>-<spb>-<session>.csv (append-only, ONE writer per file): a restart
@@ -57,7 +59,8 @@
 #include <vector>
 #include <sys/stat.h>
 
-#define STOPSPIKE_VERSION "1.6.5"   // (1.6.5 (2026-12-10, the exchange replay: on a FILL, IRT's buySell is the AGGRESSOR's side - 100% of 821,726 Dec 8 fills: buySell 1 printed at the ask against a resting offer): buyers / sellers were swapped - a sell-stop run at a low was counted as buying; the refill side too)
+#define STOPSPIKE_VERSION "1.7.0"   // (1.7.0, Rassul 2026-12-11 09:00-09:35 CT "take that away and use something else", "keep the stoprun spike there also", "a stop run strip at the bottom of the pane ... two lines ... letters", "Build"): every candle gets its WHY bar (green = buyers hit + bids added / offers pulled, red = the mirror; solid = market orders, dark = limit orders; the ratio vs the last 20 candles from 3.0x) from the pane's own decided order-feed record (S.ser.bars, reloaded after a restart); each shown stop run = a dot under its candle (09:59 "instead of having those stop run spikes just have a dot") with 2 lines of letters next to it (S B T Y V / L W A C K F); the refill A is gone (no refill tracking, no LRA-Absorb file, no A drawn)
+// was #define STOPSPIKE_VERSION "1.6.5"   // (1.6.5 (2026-12-10, the exchange replay: on a FILL, IRT's buySell is the AGGRESSOR's side - 100% of 821,726 Dec 8 fills: buySell 1 printed at the ask against a resting offer): buyers / sellers were swapped - a sell-stop run at a low was counted as buying; the refill side too)
 // was #define STOPSPIKE_VERSION "1.6.4"   // (1.6.4: SR + A share a candle's slot, no ratio overprint, the A keeps its own threshold)   // (1.6.3: review - a new wave rebuilds the absorption baseline from the candles already fed; one stop run per pivot never removes a drawn one)   // (1.6.2: the pivot within 2 candles = the confirmation window, fixed, not tuned)   // (1.6.1: the absorption setting per market from LRA-Absorb-<MKT>.csv, the nightly lra.liqabs_score)   // (1.6.0, 2026-12-09: refill absorption A in the pullback of Price Wave's latest Rly / Cob - StopSpikeLogic.h AbsDecider; A bars in the pane, A inside, the ratio on top)   // was "1.5.0"   // (1.5.0, 2026-12-09: PIVOT_BARS per market from LRA-StopSpike-<MKT>.csv, the nightly lra.stopspike_score)   // (1.4.0, 2026-12-09: shown only with a pivot on the stop-run candle or within 3 after it, one per pivot - StopSpikeLogic.h) (1.3.4: + PWH / PWL) (1.3.3: level order ON > London > Asia > day > week > hours) (1.3.2, 2026-12-08: no calls on a session history with a hole or a late start; re-feed when the chart history fills in) was 1.3.1 - = sspk::VERSION = both setVersion literals (1.3.1, 2026-12-07 review: the board post throttle restored)
 
 namespace ssh {
@@ -198,7 +201,8 @@ public:
         std::string pubVal; long long pubMs = LLONG_MIN; size_t pubCalls = (size_t)-1;   // (1.1.0) the board line last posted
         long feedCount = -1; bool newFlows = false, waiting = false; long long pollMs = LLONG_MIN;   // feedBars runs only on a change; the journal is read at most twice a second
         int pivotBars = sspk::PIVOT_BARS;   /* (1.5.0) the tuned PIVOT_BARS in force (LRA-StopSpike-<MKT>.csv) */
-        sspk::RefillTracker rf; sspk::AbsDecider ad; std::string waveNote = "none yet"; long long absA = 0, waveReads = 0;   /* (1.6.0) refill absorption */ std::string absNote = "defaults"; long long waveChanges = 0;
+        long long whyBars = 0, whyLabels = 0, whyLive = 0; double whyLast = -1;   /* (1.7.0) the why bars drawn on the last draw (status) */
+        std::map<long long, sspk::WhyX> whyCache; size_t whyN = 0; long long whyF = -1, whyOff = LLONG_MIN, whyK0 = LLONG_MIN, whyK1 = LLONG_MIN; std::string whyMk; sspk::Mkt whyM = sspk::market("");   /* (1.7.0) the ratio per candle, kept until the record set changes */
         long long events = 0, fills = 0, skipped = 0, sessions = 0, writeFails = 0, calls = 0, tornFixed = 0, drawn = 0, waits = 0;
         ~Ext() { if (writer) ssh::unclaim(path, this, lock); dropBoard(this); }
     };
@@ -239,10 +243,6 @@ public:
         if (ms > 999) ms = 999;
         long long tMs = e->localSec * 1000 + ms; if (tMs < e->lastTick) tMs = e->lastTick;   // never backwards
         e->lastTick = tMs; ++e->events;
-        if ((x.side == off::BID || x.side == off::ASK) && x.size > 0 && !x.implied) {   // (1.6.0) refills: a fill on a resting order, then a new order there
-            if (x.action == off::FILL) e->rf.onFill(tMs, x.side == off::BID ? 1 : 0, (long long)x.px);   // (1.6.5) the RESTING side = the other side of the aggressor
-            else if (x.action == off::NEW) e->rf.onNew(tMs, x.side == off::BID ? 0 : 1, (long long)x.px);
-            else e->rf.advance(tMs); }
         if (x.action == off::FILL && x.size > 0 && !x.implied && x.side >= 0) { ++e->fills;
             e->flow.onFill(tMs, (long long)x.px, x.size, x.side == off::BID ? 1 : -1, (unsigned long long)(x.aggr ? x.aggr : x.id)); }   // (1.6.5) buySell 1 on a FILL = a buyer
         else e->flow.advance(tMs);
@@ -253,23 +253,20 @@ public:
         e.writer = false; e.open = true;
         e.mkt = mkt; e.spb = (int)S.spb; e.tick = S.tick; e.session = sess; e.sid = sid; ++e.sessions;
         e.flow = sspk::FlowEngine(); e.flow.spb = e.spb;
-        e.rf = sspk::RefillTracker(); e.rf.spb = e.spb; e.ad = sspk::AbsDecider();   // (1.6.0)
         e.dec = sspk::Decider(); e.dec.setMarket(mkt); e.dec.spb = e.spb;     // the levels come back at once (refreshLevels: lvlSig reset)
+        e.whyCache.clear(); e.whyN = 0; e.whyF = -1; e.whyOff = LLONG_MIN; e.whyK0 = e.whyK1 = LLONG_MIN;   // (review) a new session: no ratio of the old one
         e.flows.clear(); e.htf.clear(); e.walk.reset(); e.walkEnd = LLONG_MIN; e.fedEnd = LLONG_MIN; e.out.clear(); e.written = 0; e.lastTick = 0; e.lvlSig = 0; e.nLevels = 0; e.feedCount = -1;
         const std::string flex = ssh::flexDir(); ssh::makeDir(flex); ssh::makeDir(ssh::journalDir(flex));
         e.path = ssh::journalPath(flex, e.mkt, e.spb, sess);
         e.writer = ssh::claim(e.path, &e, e.lock);
         e.jf = ssh::JFile(); e.jf.path = e.path; e.jf.poll();
+        for (std::map<std::pair<int, long long>, sspk::BvDrop>::const_iterator it = e.jf.J.drops.begin(); it != e.jf.J.drops.end(); ++it) e.dec.markDropped(it->first.first, it->first.second);   // (review) turned away stays turned away
         for (std::map<std::pair<int, long long>, sspk::Call>::const_iterator it = e.jf.J.calls.begin(); it != e.jf.J.calls.end(); ++it) { e.dec.markDone(it->first.first, it->first.second);
             if (it->second.tb >= 0 && !e.jf.J.piv.count(it->first)) e.dec.watchPivot(it->first.first, it->first.second); }   // (1.4.0) journalled before 1.4.0 / its pivot not decided yet
         {   // (1.5.0) the nightly's tuned PIVOT_BARS for this market (read once per session; a small file, capped)
             std::ifstream pf((flex + "\\LRA-StopSpike-" + e.mkt + ".csv").c_str(), std::ios::binary); e.pivotBars = sspk::PIVOT_BARS;
             if (pf.is_open()) { std::string t(4096, '\0'); pf.read(&t[0], (std::streamsize)t.size()); t.resize((size_t)pf.gcount()); (void)sspk::tunedPivotBars(t, e.mkt); }   // (1.6.2) fixed by Rassul: the pivot window = the confirmation window (PIVOT_BARS 2), the file is no longer applied
             e.dec.pivotBars = e.pivotBars; }
-        {   // (1.6.1) the nightly's tuned absorption setting for this market (read once per session)
-            std::ifstream af((flex + "\\LRA-Absorb-" + e.mkt + ".csv").c_str(), std::ios::binary); sspk::AbsParams ap;
-            if (af.is_open()) { std::string t(4096, '\0'); af.read(&t[0], (std::streamsize)t.size()); t.resize((size_t)af.gcount()); if (sspk::tunedAbs(t, e.mkt, ap)) { e.ad.prm = ap; e.absNote = "nightly"; } else e.absNote = "defaults (file not usable)"; }
-            else e.absNote = "defaults"; }
         if (!e.writer || e.path.empty()) return;
         long long mt = 0, sz = 0;
         if (!ssh::stat2(e.path, mt, sz)) { std::ofstream f(e.path.c_str(), std::ios::binary | std::ios::app); char b[64]; std::snprintf(b, sizeof b, "H|%.10g|%s\n", e.tick, STOPSPIKE_VERSION); f << b; return; }
@@ -305,7 +302,6 @@ public:
             const int have = firstAfter(e.fedEnd) - firstAfter(sessStart);
             if (have > (int)e.dec.C.size()) { e.dec.restart(); e.fedEnd = LLONG_MIN; e.walk.reset(); e.walkEnd = LLONG_MIN; e.htf.clear(); ++e.histResets; }
         }
-        readWave(e);   // (1.6.0) Price Wave's latest Rly / Cob for the absorption read
         const long long lim = std::min(e.walkEnd, std::max(e.fedEnd, sessStart));
         int lo = 0, hi = (int)count - 1; while (lo < hi) { const int m = (lo + hi) / 2; if ((long long)times[m] + e.offS > lim) hi = m; else lo = m + 1; }
         int i = e.walkEnd == LLONG_MIN ? 0 : lo;
@@ -318,6 +314,8 @@ public:
             }
             if (end <= e.fedEnd || ssh::sessionId(end - e.spb) != e.sid) continue;
             sspk::Candle c; c.end = end; c.o = std::llround(O[i] / e.tick); c.h = std::llround(H[i] / e.tick); c.l = std::llround(L[i] / e.tick); c.c = std::llround(C[i] / e.tick); c.rth = e.dec.rthOf(end); c.vol = haveVol ? (long long)VO[i] : -1;
+            if (haveVol && c.vol > 0) { int nb = 0, j = i - 1; for (; j >= 0 && nb < 99; --j) { if ((long long)VO[j] >= c.vol) break; ++nb; }   // (1.7.0) BV over the chart's bars (as lsVolRead)
+                c.bv = (j < 0 && nb < sspk::SR_BV_MIN) ? -1 : nb; }   // (review) a zero volume or a count that runs off the chart's first bar = unknown (the rule does not block)
             std::map<long long, hsr::Snap>::const_iterator hs = e.htf.find(end);
             if (hs != e.htf.end()) { const double t = e.tick; c.r1 = hs->second.r1 / t; c.r2 = hs->second.r2 / t; c.s1 = hs->second.s1 / t; c.s2 = hs->second.s2 / t; }
             std::map<long long, sspk::Flow>::const_iterator fi = e.flows.find(end), fj = e.jf.J.flows.find(end);
@@ -327,35 +325,14 @@ public:
             else if (e.flow.firstMs() < 0 || (end - e.spb) * 1000 < e.flow.firstMs()) { c.hasFlow = false; }      // before the feed: no order data for it
             else { ++e.waits; e.waiting = true; break; }                                                          // its order data is still being completed
             e.dec.add(c); e.fedEnd = end;
-            absCandle(e, c);   // (1.6.0)
             for (size_t k = 0; k < e.dec.calls.size(); ++k) { e.out.push_back(sspk::callLine(e.dec.calls[k])); ++e.calls; }
             e.dec.calls.clear();
             for (size_t k = 0; k < e.dec.pivots.size(); ++k) e.out.push_back(sspk::pivotLine(e.dec.pivots[k]));   // (1.4.0)
             e.dec.pivots.clear();
+            for (size_t k = 0; k < e.dec.bvDrops.size(); ++k) e.out.push_back(sspk::dropLine(e.dec.bvDrops[k]));   // (1.7.0) the BV rule's turned-away stop runs
+            e.dec.bvDrops.clear();
         }
         if (e.htf.size() > 2000) e.htf.erase(e.htf.begin(), e.htf.lower_bound(e.fedEnd - 3600));   // only what the decider can still ask for
-    }
-    // (1.6.0) Price Wave's latest Rly / Cob (LRA_PBA_, the signal): the wave whose pullback the absorption read watches; older than 10 min = kept as it was
-    void readWave(Ext& e) {
-        const char* sy = getSymbol(); const char* cl = getChartLabel(); std::string v; ++e.waveReads;
-        if (!sy || !cl || !bb::bbGet(bb::key("LRA_PBA_", sy, getSecondsPerBar(), cl), v) || v.empty()) { e.waveNote = "no Price Wave signal on this chart"; return; }
-        long long st = -1; sspk::AbsWave w;
-        if (!sspk::parseWave(v, e.tick, e.offS, st, w)) { e.waveNote = "Price Wave signal unreadable"; return; }
-        const long long now = off::steadyMs();
-        if (now < st || now - st > 600000) { e.waveNote = "Price Wave signal older than 10 min"; return; }
-        if (e.ad.setWave(w)) {   // (1.6.3) a different wave: rebuild its pullback baseline from the candles already fed (no A drawn in the past)
-            for (size_t i = 0; i < e.dec.C.size(); ++i) if (e.dec.C[i].end > w.extEnd) absCandle(e, e.dec.C[i], false);
-            ++e.waveChanges; }
-        char b[160]; std::snprintf(b, sizeof b, "%s %.10g -> %.10g", w.dir > 0 ? "Rly" : "Cob", w.org * e.tick, w.ext * e.tick); e.waveNote = b;
-    }
-    // (1.6.0) one closed candle of this session through the absorption read; an A is journalled once (the first decision stands)
-    void absCandle(Ext& e, const sspk::Candle& c, bool emit = true) {
-        const sspk::AbsWave& w = e.ad.wave(); if (!w.dir) return;
-        long long lo = 0, hi = 0; sspk::absZone(w, lo, hi, e.ad.prm.zone);
-        const bool cov = e.rf.covers(c.end);
-        const long long n = cov ? e.rf.count(c.end, w.dir > 0 ? 0 : 1, lo, hi) : 0;
-        sspk::AbsRec r;
-        if (e.ad.add(c.end, c.h, c.l, c.c, cov, n, r, emit) && emit && !e.jf.J.abs.count(c.end)) { e.out.push_back(sspk::absLine(r)); ++e.absA; }
     }
     void stopAll() { S_* S = testState(); if (!S) return; Ext* e = ext(*S); if (!e) return; if (e->open && e->writer) { takeReady(*e); flush(*e); } if (e->writer) ssh::unclaim(e->path, e, e->lock); e->writer = false; }
     void flush(Ext& e) {
@@ -367,7 +344,7 @@ public:
     }
     virtual void afterPump(S_& S, long long, bool) {
         Ext* e = ext(S); if (!e) return;
-        if (e->open && e->haveOff) { const long long idle = off::steadyMs() - e->secArr0; if (idle > IDLE_MS + 1000) { e->flow.advance(e->localSec * 1000 + std::min<long long>(idle - IDLE_MS, 3600000LL)); e->rf.advance(e->localSec * 1000 + std::min<long long>(idle - IDLE_MS, 3600000LL)); } }   // a quiet feed: time still passes
+        if (e->open && e->haveOff) { const long long idle = off::steadyMs() - e->secArr0; if (idle > IDLE_MS + 1000) { e->flow.advance(e->localSec * 1000 + std::min<long long>(idle - IDLE_MS, 3600000LL)); } }   // a quiet feed: time still passes
         takeReady(*e); feedBars(*e); flush(*e);
     }
     virtual void afterTimer(S_& S, long long) { Ext* e = ext(S); if (e) flush(*e); }
@@ -375,8 +352,8 @@ public:
         Ext* e = ext(S); if (!e) { o << "\nSTOPSPIKE,unavailable"; return; }
         o << "\nSTOPSPIKE,version " << STOPSPIKE_VERSION << ",market " << e->mkt << (e->writer ? ",writer" : ",read-only (another chart writes this journal)") << ",session " << e->session
           << ",events " << e->events << ",fills " << e->fills << ",skipped " << e->skipped << ",levels " << e->nLevels << " (" << e->lvlNote << ")" << (e->note.empty() ? std::string() : ",note " + e->note)
-          << ",journal " << e->path << ",lines " << e->jf.J.lines << ",bad " << e->jf.J.bad << ",flows " << e->jf.J.flows.size() << ",calls " << e->jf.J.calls.size()
-          << ",absorption " << e->ad.prm.ratio << "x zone " << e->ad.prm.zone << " held " << (e->ad.prm.held ? 1 : 0) << " (" << e->absNote << ")" << ",absorption wave " << e->waveNote << ",wave changes " << e->waveChanges << ",abs candles " << e->ad.decided << ",abs no-feed " << e->ad.uncovered << ",A " << e->absA << ",A journal " << e->jf.J.abs.size() << ",refill candles " << e->rf.candles() << ",pivot bars " << e->pivotBars << ",pivots waiting " << e->dec.waitingPivots()
+          << ",journal " << e->path << ",lines " << e->jf.J.lines << ",bad " << e->jf.J.bad << ",flows " << e->jf.J.flows.size() << ",calls " << e->jf.J.calls.size() << ",BV rule >= " << sspk::SR_BV_MIN << " (turned away " << e->jf.J.drops.size() << ")"
+          << ",why bars " << e->whyBars << " (live " << e->whyLive << ", labels " << e->whyLabels << ", last " << (e->whyLast >= 0 ? sspk::fmtRatio(e->whyLast) : std::string("n/a")) << " vs the last " << sspk::WHY_N << " candles of its part of the session, records " << S.ser.bars.size() << ")" << ",pivot bars " << e->pivotBars << ",pivots waiting " << e->dec.waitingPivots()
           << ",candles " << e->dec.C.size() << ",history " << (e->dec.covered() ? "full session" : "PARTIAL - no calls") << ",partial skips " << e->dec.partialSkips << ",history resets " << e->histResets << ",open candles " << e->flow.openCandles() << ",waits " << e->waits << ",write fails " << e->writeFails << ",torn lines fixed " << e->tornFixed << ",draws " << e->drawn;
     }
     static bool pollDue(Ext& e) { const long long now = off::steadyMs(); if (e.jf.mt < 0) { e.pollMs = now; return true; } if (e.pollMs != LLONG_MIN && now - e.pollMs < 500 && now >= e.pollMs) return false; e.pollMs = now; return true; }
@@ -413,43 +390,60 @@ public:
     }
     static const long long IDLE_MS = 5000;
     // a line of text pieces at (x, y); returns its width
-    int lineW(const sspk::Line& L, FONT fp, FONT fb) { int w = 0; for (size_t i = 0; i < L.size(); ++i) { setFont(L[i].style ? fb : fp); w += getTextWidth(L[i].t.c_str(), -1); } return w; }
+    int lineW(const sspk::Line& L, FONT fp, FONT fb) { int w = 0; for (size_t i = 0; i < L.size(); ++i) { setFont(L[i].style == 1 || L[i].style == 2 || L[i].style == 4 || L[i].style == 5 ? fb : fp); w += getTextWidth(L[i].t.c_str(), -1); } return w; }
     void drawLine(const sspk::Line& L, int x, int y, COLOR side, FONT fp, FONT fb) {
-        for (size_t i = 0; i < L.size(); ++i) { const sspk::Piece& p = L[i]; if (p.t.empty()) continue; setFont(p.style == 1 || p.style == 2 ? fb : fp);
-            const int w = getTextWidth(p.t.c_str(), -1); setTextColor(p.style == 2 ? side : p.style == 3 ? ssh::C_GRAY : ssh::C_WHITE);
+        for (size_t i = 0; i < L.size(); ++i) { const sspk::Piece& p = L[i]; if (p.t.empty()) continue; setFont(p.style == 1 || p.style == 2 || p.style == 4 || p.style == 5 ? fb : fp);
+            const int w = getTextWidth(p.t.c_str(), -1); setTextColor(p.style == 2 ? side : p.style == 3 ? ssh::C_GRAY : p.style == 4 ? ssh::C_GREEN : p.style == 5 ? ssh::C_RED : ssh::C_WHITE);
             RCT r; r.set(off::coord(x), off::coord(y), off::coord(x + w + 1), off::coord(y + 14)); r.drawText(p.t.c_str(), false, false); x += w; }
     }
     // the four data points of chart bar i (the info box): from the journal's flows and the chart's candles
-    std::vector<sspk::Line> infoLines(Ext& e, int i, RTARRAYI& times, long count) {
-        std::vector<sspk::Line> out; RTARRAY O(barOpen), H(barHigh), L(barLow), C(barClose);
-        if (i < 1 || i >= count || (long)H.count < count || !(e.tick > 0)) return out;
-        sspk::Decider d; d.setMarket(e.mkt); d.spb = e.spb;
-        const int a = std::max(0, i - 60);
-        for (int j = a; j <= i; ++j) { sspk::Candle c; c.end = (long long)times[j] + e.offS; c.o = std::llround(O[j] / e.tick); c.h = std::llround(H[j] / e.tick); c.l = std::llround(L[j] / e.tick); c.c = std::llround(C[j] / e.tick);
-            std::map<long long, sspk::Flow>::const_iterator f = e.jf.J.flows.find(c.end); if (f != e.jf.J.flows.end() && f->second.ok) { c.f = f->second; c.hasFlow = true; }
-            d.C.push_back(c); }
-        const size_t k = d.C.size() - 1; const int side = d.infoSide(k);
-        { sspk::Line t; char b[96]; const int dec = e.tick >= 1 ? 0 : (int)std::min(6.0, std::ceil(-std::log10(e.tick) - 1e-9));
-          std::snprintf(b, sizeof b, "%s \xB7 H %.*f L %.*f", ssh::clock12(d.C[k].end).c_str(), dec, (double)H[i], dec, (double)L[i]); t.push_back(sspk::Piece{ b, 1 });
-          t.push_back(sspk::Piece{ side > 0 ? "   buyers" : "   sellers", 3 }); out.push_back(t); }
-        if (!d.C[k].hasFlow) { sspk::Line t; t.push_back(sspk::Piece{ "no order data for this candle", 3 }); out.push_back(t); return out; }
-        for (int q = 0; q < sspk::NPANE; ++q) { const sspk::PaneRead p = d.pane(k, side, q); sspk::Line t;
-            t.push_back(sspk::Piece{ std::string(sspk::PANE_NAME[q]) + ": ", 0 }); t.push_back(sspk::Piece{ sspk::wordOf(p), p.on ? 1 : 3 });
-            t.push_back(sspk::Piece{ " " + sspk::paneRatio(p), 1 }); t.push_back(sspk::Piece{ " \xB7 " + sspk::commas(p.v), 0 });
-            if (p.nb >= 10) { char b[32]; std::snprintf(b, sizeof b, " \xB7 top of %d%s", std::min(p.nb, 50), p.nb >= 50 ? "+" : ""); t.push_back(sspk::Piece{ b, 3 }); }
-            out.push_back(t); }
-        return out;
+    // (1.7.0) the read of chart bar i (its stop run c, or null): from its decided record, else what it collected so far (no ratio yet)
+    std::vector<sspk::Line> readOf(S_& S, Ext& e, int i, RTARRAYI& times, const sspk::Call* c, long long curSid) {   // (review) curSid: only this session's records are read
+        std::vector<sspk::Line> out; RTARRAY O(barOpen), C(barClose);
+        if (i < 0 || (long)O.count <= i || (long)C.count <= i || !(e.tick > 0)) return out;
+        const long long key = (long long)times[i]; sspk::Why w; sspk::WhyX r;
+        const bool cur = ssh::sessionId(key + e.offS - S.spb) == curSid;
+        std::map<long long, off::PaneBar>::const_iterator it = cur ? S.ser.bars.find(key) : S.ser.bars.end();
+        if (!cur) {}   // an earlier session's candle: its record is not loaded (the read says so)
+        else if (it != S.ser.bars.end()) { if (it->second.ok && !it->second.r.partial) { w = whyOfRec(it->second.r); r = whyXOf(e, S, it); } }
+        else { std::map<long long, off::Acc>::const_iterator a = S.accs.find(key); if (a != S.accs.end() && a->second.events > 0 && key != S.firstBarKey) w = whyOfAcc(a->second); }
+        const std::string when = ssh::clock12(key + e.offS);
+        if (!w.ok) { sspk::Line t; t.push_back(sspk::Piece{ when, 1 }); t.push_back(sspk::Piece{ " \xB7 no order data for this candle", 3 }); out.push_back(t);
+            sspk::srLines(out, c, c ? c->p : nullptr); return out; }   // (review) its stop run is still named
+        const long long mv = std::llround((double)C[i] / e.tick) - std::llround((double)O[i] / e.tick);
+        return sspk::whyRead(when, mv, w, r, c ? c->p : nullptr, c);
     }
-    // (1.6.0) the box over an A candle: what absorbed, the refill ratio (threshold), the wave
-    std::vector<sspk::Line> absLines(Ext& e, const sspk::AbsRec& a) {
-        std::vector<sspk::Line> out; const int dec = e.tick >= 1 ? 0 : (int)std::min(6.0, std::ceil(-std::log10(e.tick) - 1e-9)); char b[160];
-        { sspk::Line t; std::snprintf(b, sizeof b, "%s \xB7 Absorption", ssh::clock12(a.end).c_str()); t.push_back(sspk::Piece{ b, 1 });
-          t.push_back(sspk::Piece{ a.dir > 0 ? "   buyers" : "   sellers", 2 }); out.push_back(t); }
-        { sspk::Line t; t.push_back(sspk::Piece{ "Refills: ", 0 }); std::snprintf(b, sizeof b, "%.1fx", a.ratio); t.push_back(sspk::Piece{ b, 2 });
-          std::snprintf(b, sizeof b, " (%.1fx) \xB7 %s", a.thr > 0 ? a.thr : e.ad.prm.ratio, sspk::commas(a.n).c_str()); t.push_back(sspk::Piece{ b, 0 }); out.push_back(t); }
-        { sspk::Line t; std::snprintf(b, sizeof b, "%s %.*f -> %.*f", a.dir > 0 ? "Rly" : "Cob", dec, a.org * e.tick, dec, a.ext * e.tick); t.push_back(sspk::Piece{ b, 3 }); out.push_back(t); }
-        return out;
+    // (1.7.0) the why bar of a decided record (OrderFlowFeed.h Rec: hitC / addC / pullC per RESTING side, near price)
+    static sspk::Why whyOfRec(const off::Rec& r) { return sspk::whyOf(r.hitC[off::BID], r.hitC[off::ASK], r.addC[off::BID], r.pullC[off::BID], r.addC[off::ASK], r.pullC[off::ASK]); }
+    // a candle not decided yet, straight from what it collected (the same numbers its record will hold - Engine::numbers copies them)
+    static sspk::Why whyOfAcc(const off::Acc& a) { return sspk::whyOf(a.hitC[off::BID], a.hitC[off::ASK], a.addC[off::BID], a.pullC[off::BID], a.addC[off::ASK], a.pullC[off::ASK]); }
+    // its ratio: |net| vs the median |net| of the WHY_N decided candles before it IN THE SAME PART of its session (Asia / London / the day
+    // session; partial / empty ones skipped): a restart reloads only this session's record, so an earlier session never counts - the same
+    // ratio before and after a restart, and a day-open candle is not measured against the quiet overnight
+    static sspk::WhyX whyXAt(const S_& S, std::map<long long, off::PaneBar>::const_iterator it, long long offS, int spb, const sspk::Mkt& M) {
+        const long long sid = sspk::whyPart(it->first + offS, spb, M);
+        std::vector<sspk::Why> prev; prev.reserve(sspk::WHY_N);
+        std::map<long long, off::PaneBar>::const_iterator q = it;
+        while (q != S.ser.bars.begin() && (int)prev.size() < sspk::WHY_N) {
+            --q;
+            if (sspk::whyPart(q->first + offS, spb, M) != sid) break;
+            if (!q->second.ok || q->second.r.partial) continue;
+            prev.push_back(whyOfRec(q->second.r));
+        }
+        return sspk::whyRatios(whyOfRec(it->second.r), prev);
     }
+    static double whyRatioAt(const S_& S, std::map<long long, off::PaneBar>::const_iterator it, long long offS, int spb, const sspk::Mkt& M) { return whyXAt(S, it, offS, spb, M).net; }
+    // the ratios kept per candle between draws (a decided candle's ratio never changes); dropped when the record set changes
+    sspk::WhyX whyXOf(Ext& e, const S_& S, std::map<long long, off::PaneBar>::const_iterator it) {
+        const int spb = S.spb > 0 ? S.spb : 180;
+        const long long k0 = S.ser.bars.empty() ? LLONG_MIN : S.ser.bars.begin()->first, k1 = S.ser.bars.empty() ? LLONG_MIN : S.ser.bars.rbegin()->first;   // (review) + the record set's first / last candle
+        if (e.whyMk != S.market) { e.whyMk = S.market; e.whyM = sspk::market(ssh::marketOf(S.market)); e.whyCache.clear(); }   // (review) the market's hours once (not per candle; the decider's may not be set yet after a restart)
+        if (e.whyN != S.ser.bars.size() || e.whyF != S.finalized || e.whyOff != e.offS || e.whyK0 != k0 || e.whyK1 != k1 || e.whyCache.size() > 8000) { e.whyCache.clear(); e.whyN = S.ser.bars.size(); e.whyF = S.finalized; e.whyOff = e.offS; e.whyK0 = k0; e.whyK1 = k1; }
+        std::map<long long, sspk::WhyX>::const_iterator c = e.whyCache.find(it->first); if (c != e.whyCache.end()) return c->second;
+        const sspk::WhyX r = whyXAt(S, it, e.offS, spb, e.whyM); e.whyCache[it->first] = r; return r;
+    }
+    double whyRatioOf(Ext& e, const S_& S, std::map<long long, off::PaneBar>::const_iterator it) { return whyXOf(e, S, it).net; }
+    static const COLOR C_GREEN_DIM = 0x001D6B3E, C_RED_DIM = 0x008A2F2F;   // (1.7.0) the limit-order part of a why bar (the mockup's dark green / red)
     void render(S_& S, Ext& e) {
         const std::string mkt = mktOf(S);
         const long count = getBarCount(); if (count < 2) return;
@@ -464,59 +458,116 @@ public:
         RCT pane; pane.getPaneRect(false);
         int v0 = 0, v1 = 0; if (getVisibleBars(&v0, &v1) != RTX_OK) return; v0 = std::max(0, v0); v1 = std::min((int)count - 1, v1);
         const int top = pane.top + 4, bottom = pane.bottom - 2, ph = bottom - top; if (ph < 12) return;
+        // (1.7.0) the layout: the why bars stand on the base line (the ratio labels above them), the stop-run dots + letters (2 lines) under it
+        const bool strip = ph >= 60; const int base = strip ? bottom - 26 : bottom;
+        const int rr = std::max(2, std::min(4, std::max(1, (int)getPixelsPerBar()) / 2 + 1));   // the dot radius
+        const int labTop = strip ? top : top + 2 * rr + 3, main = base - labTop;   // (review) a short pane: the dots at the top, the bars and labels under them
         const int ppb = std::max(1, (int)getPixelsPerBar()), w = std::max(3, ppb * 7 / 10);
+        const int wb = ppb >= 4 ? w : std::max(1, ppb - 1);          // the why bars never wider than the spacing (zoomed far out)
         FONT fl; fl.id = HELVETICA; fl.size = 10; fl.style = BOLD;
         const sspk::Journal& J = e.jf.J;
         const sspk::Call* latest = nullptr; long long latestEnd = LLONG_MIN;
-        int lastTxtR = INT_MIN;                                     // (1.6.4) the right edge of the last ratio label drawn: labels never overprint
+        // ---- the why bars: the pane's own record of each candle of THIS session (a restart reloads only this session's); a candle not
+        // decided yet (forming, or closed under 5 s ago) live from what it collected so far, no ratio ----
+        const long long curSid = ssh::sessionId((long long)times[(int)count - 1] + e.offS - S.spb);
+        struct VW { int i; sspk::Why w; double r; bool live; };
+        std::vector<VW> vw; vw.reserve((size_t)std::max(0, v1 - v0 + 1)); long long mx = 1;
+        for (int i = v0; i <= v1; ++i) {
+            const long long key = (long long)times[i];
+            if (ssh::sessionId(key + e.offS - S.spb) != curSid) continue;
+            std::map<long long, off::PaneBar>::const_iterator it = S.ser.bars.find(key);
+            VW x; x.i = i; x.r = -1; x.live = false;
+            if (it != S.ser.bars.end()) { if (!it->second.ok || it->second.r.partial) continue; x.w = whyOfRec(it->second.r); x.r = whyRatioOf(e, S, it); }
+            else { std::map<long long, off::Acc>::const_iterator a = S.accs.find(key);
+                if (a == S.accs.end() || a->second.events <= 0 || key == S.firstBarKey) continue;
+                x.w = whyOfAcc(a->second); x.live = true; }
+            mx = std::max(mx, std::max(x.w.green(), x.w.red())); vw.push_back(x);
+        }
+        const double hh = std::max(4, main - 14);                     // room for a ratio label over the tallest bar
+        long long nLab = 0, nLive = 0; double lastR = -1;
+        if (!vw.empty()) off::fillFlat(this, pane.left, base, pane.right, base + 1, ssh::C_BORDER);   // the base line
+        struct Lab { int cx, y; long long net; double r; };
+        std::vector<Lab> labs;
+        for (size_t n = 0; n < vw.size(); ++n) {
+            const VW& x = vw[n]; PNT p; p.set(x.i, 0.0f, kBarCenter); const int x0 = p.h - wb / 2;
+            auto seg = [&](int a, int b, long long v, int& y, COLOR col) { const int h = (int)std::lround(hh * (double)v / (double)mx); if (h <= 0) return; off::fillFlat(this, a, y - h, b, y, col); y -= h; };
+            int yg = base, yr = base; const long long net = x.w.net();
+            if (wb >= 4) { const int bw = (wb - 1) / 2;                  // two bars: green left, red right
+                seg(x0, x0 + bw, x.w.mBuy, yg, ssh::C_GREEN); seg(x0, x0 + bw, x.w.lUp, yg, C_GREEN_DIM);
+                seg(x0 + wb - bw, x0 + wb, x.w.mSell, yr, ssh::C_RED); seg(x0 + wb - bw, x0 + wb, x.w.lDn, yr, C_RED_DIM); }
+            else if (net >= 0) { seg(x0, x0 + wb, x.w.mBuy, yg, ssh::C_GREEN); seg(x0, x0 + wb, x.w.lUp, yg, C_GREEN_DIM); }   // too narrow: the winning side only
+            else { seg(x0, x0 + wb, x.w.mSell, yr, ssh::C_RED); seg(x0, x0 + wb, x.w.lDn, yr, C_RED_DIM); }
+            if (x.live) { ++nLive; continue; }
+            lastR = x.r;
+            if (x.r >= sspk::WHY_SHOW && net != 0) { Lab l; l.cx = p.h; l.y = (net > 0 ? yg : yr) - 13; l.net = net; l.r = x.r; labs.push_back(l); }
+        }
+        {   // the ratio labels after all the bars (no bar paints over a label), inside the pane, never over the label before
+            int lastTxtR = INT_MIN; setFont(fl);
+            for (size_t n = 0; n < labs.size(); ++n) {
+                const std::string t = sspk::fmtRatio(labs[n].r); const int tw = getTextWidth(t.c_str(), -1);
+                int lx = labs[n].cx - tw / 2; lx = std::max(lx, (int)pane.left + 1); if (lx + tw > pane.right - 1) lx = pane.right - 1 - tw;
+                if (lx <= lastTxtR + 2) continue;
+                const int yt = std::max(labTop, labs[n].y); lastTxtR = lx + tw; ++nLab;
+                setTextColor(labs[n].net > 0 ? ssh::C_GREEN : ssh::C_RED);
+                RCT r; r.set(off::coord(lx), off::coord(yt), off::coord(lx + tw + 1), off::coord(yt + 12)); r.drawText(t.c_str(), false, false); }
+        }
+        e.whyBars = (long long)vw.size(); e.whyLabels = nLab; e.whyLive = nLive; e.whyLast = lastR;
+        // ---- each shown stop run: a dot under its candle, its letters to the right (line 1 what spiked, line 2 its type) ----
+        // (review) the dot always on ITS candle; the letters after all the dots, each only up to the next dot (no room = no letters, the dot stays)
+        struct Dot { int x; COLOR col; std::string l1, l2; };
+        std::vector<Dot> dots;
         for (int i = v0; i <= v1; ++i) {
             const long long k = (long long)times[i] + e.offS;
-            bool srHere = false; const bool aHere = J.abs.count(k) > 0;   // (1.6.4) an SR and an A on one candle share its slot: SR left half, A right half
             for (int sd = 1; sd >= -1; sd -= 2) {
                 std::map<std::pair<int, long long>, sspk::Call>::const_iterator it = J.calls.find(std::make_pair(sd, k));
                 if (it == J.calls.end() || !sspk::shown(J, it->second)) continue;      // only a CONFIRMED stop run is drawn; (1.4.0) with its pivot, one per pivot
-                const sspk::Call& c = it->second; srHere = true;
+                const sspk::Call& c = it->second;
                 if (c.confEnd > latestEnd) { latestEnd = c.confEnd; latest = &c; }
-                PNT p; p.set(i, 0.0f, kBarCenter); const int bw = aHere ? std::max(2, w / 2) : w, x0 = p.h - w / 2, cx = x0 + bw / 2;
-                const int h = std::max(14, (int)(ph * sspk::barScore(c) / 50.0)); const COLOR col = sd > 0 ? ssh::C_RED : ssh::C_GREEN;
-                off::fillFlat(this, x0, bottom - h, x0 + bw, bottom, col);
-                setFont(fl); setTextColor(ssh::C_WHITE); int y = bottom - h + 2;
-                for (int q = 0; q < sspk::NPANE; ++q) { if (!c.p[q].on) continue; if (y + 11 > bottom) break; const char t[2] = { sspk::PANE_LETTER[q], 0 }; const int tw = getTextWidth(t, -1);
-                    RCT r; r.set(off::coord(cx - tw / 2), off::coord(y), off::coord(cx - tw / 2 + tw + 1), off::coord(y + 12)); r.drawText(t, false, false); y += 11; }
-                if (c.vnb >= 99 && y + 11 <= bottom) { const int tw = getTextWidth("V", -1);   // (1.2.0) V = the volume is the biggest in 99+
-                    RCT r; r.set(off::coord(cx - tw / 2), off::coord(y), off::coord(cx - tw / 2 + tw + 1), off::coord(y + 12)); r.drawText("V", false, false); }
-            }
-            // (1.6.0) refill absorption: one bar under the A candle (green = buyers absorbing in a Rly pullback, red = sellers in a Cob pullback),
-            // the A inside it, the ratio on top; next to a stop-run bar when the candle has one
-            std::map<long long, sspk::AbsRec>::const_iterator ab = J.abs.find(k);
-            if (ab != J.abs.end()) {
-                PNT p; p.set(i, 0.0f, kBarCenter); const int bw = srHere ? std::max(2, w / 2) : w, x0 = srHere ? p.h - w / 2 + w - bw : p.h - w / 2, cx = x0 + bw / 2;
-                const int h = std::max(16, std::min(ph - 14, (int)((ph - 14) * std::min(ab->second.ratio, 6.0) / 6.0)));
-                const COLOR col = ab->second.dir > 0 ? ssh::C_GREEN : ssh::C_RED;
-                off::fillFlat(this, x0, bottom - h, x0 + bw, bottom, col);
-                setFont(fl); setTextColor(ssh::C_WHITE);
-                { const int tw = getTextWidth("A", -1); RCT r; r.set(off::coord(cx - tw / 2), off::coord(bottom - h / 2 - 6), off::coord(cx - tw / 2 + tw + 1), off::coord(bottom - h / 2 + 6)); r.drawText("A", false, false); }
-                { char t[16]; std::snprintf(t, sizeof t, "%.1fx", ab->second.ratio); const int tw = getTextWidth(t, -1); setTextColor(col);
-                  if (cx - tw / 2 <= lastTxtR + 2) continue;
-                  lastTxtR = cx - tw / 2 + tw;
-                  RCT r; r.set(off::coord(cx - tw / 2), off::coord(std::max(top - 2, bottom - h - 13)), off::coord(cx - tw / 2 + tw + 1), off::coord(std::max(top + 10, bottom - h - 1))); r.drawText(t, false, false); }
+                PNT p; p.set(i, 0.0f, kBarCenter); Dot d; d.x = p.h; d.col = sd > 0 ? ssh::C_RED : ssh::C_GREEN;
+                if (strip) sspk::stripOf(c, d.l1, d.l2);
+                if (!dots.empty() && dots.back().x == d.x) continue;              // both sides on one candle: the first one (a buy-stop run) keeps the slot
+                dots.push_back(d);
             }
         }
-        // the box right of the last visible candle: the stop run under the mouse (or the latest), else the four data points of that candle
+        const int dcy = strip ? base + 7 : top + rr + 1;
+        for (size_t n = 0; n < dots.size(); ++n) { const Dot& d = dots[n];
+            setPen(d.col, 1, P_SOLID); { CBRUSH bb(d.col, PAT_SOLID); bb.set(); RCT o; o.set(off::coord(d.x - rr), off::coord(dcy - rr), off::coord(d.x + rr + 1), off::coord(dcy + rr + 1)); o.drawOval(DRAW_OPAQUE); }
+            { CBRUSH hb(d.col, PAT_HOLLOW); hb.set(); } }                    // (review) the brush back to hollow for whatever draws next
+        if (strip) { setFont(fl); int lastStripR = INT_MIN;
+            for (size_t n = 0; n < dots.size(); ++n) { const Dot& d = dots[n];
+                const int w1 = d.l1.empty() ? 0 : getTextWidth(d.l1.c_str(), -1), w2 = d.l2.empty() ? 0 : getTextWidth(d.l2.c_str(), -1), ww = std::max(w1, w2);
+                const int tx = std::max(d.x + rr + 4, lastStripR + 4), lim = n + 1 < dots.size() ? dots[n + 1].x - rr - 3 : (int)pane.right - 2;
+                if (ww <= 0 || tx + ww > lim) continue;
+                lastStripR = tx + ww; setTextColor(d.col);
+                if (w1 > 0) { RCT r; r.set(off::coord(tx), off::coord(base + 1), off::coord(tx + w1 + 1), off::coord(base + 13)); r.drawText(d.l1.c_str(), false, false); }
+                if (w2 > 0) { RCT r; r.set(off::coord(tx), off::coord(base + 13), off::coord(tx + w2 + 1), off::coord(base + 25)); r.drawText(d.l2.c_str(), false, false); } } }
+        // THE READ (Rassul 10:04 "the price bar is what happened and the indicator explains why and how it happened"): the box right of the
+        // last visible candle reads the candle under the mouse, else the latest shown stop run - what, why, the book, how, the stop run + its pace
         std::vector<sspk::Line> lines; COLOR side = ssh::C_WHITE;
-        const int hov = S.hov.hover.bar;
-        if (hov >= 0 && hov < count) {
-            const long long k = (long long)times[hov] + e.offS; const sspk::Call* c = nullptr;
-            for (int sd = 1; sd >= -1 && !c; sd -= 2) { std::map<std::pair<int, long long>, sspk::Call>::const_iterator it = J.calls.find(std::make_pair(sd, k)); if (it != J.calls.end() && sspk::shown(J, it->second)) c = &it->second; }
-            std::map<long long, sspk::AbsRec>::const_iterator ab = J.abs.find(k);
-            if (c) { lines = sspk::readLines(*c); side = c->side > 0 ? ssh::C_RED : ssh::C_GREEN; }
-            else if (ab != J.abs.end()) { lines = absLines(e, ab->second); side = ab->second.dir > 0 ? ssh::C_GREEN : ssh::C_RED; }   // (1.6.0)
-            else lines = infoLines(e, hov, times, count);
-        } else if (latest) { lines = sspk::readLines(*latest); side = latest->side > 0 ? ssh::C_RED : ssh::C_GREEN; }
+        int rb = S.hov.hover.bar; const sspk::Call* rc = nullptr;
+        if (rb < 0 || rb >= count) { rb = -1; if (latest) { rb = ssh::barOfLocal(times, (int)count, e.offS, latest->srEnd); rc = latest; } }
+        else for (int sd = 1; sd >= -1 && !rc; sd -= 2) { std::map<std::pair<int, long long>, sspk::Call>::const_iterator it = J.calls.find(std::make_pair(sd, (long long)times[rb] + e.offS)); if (it != J.calls.end() && sspk::shown(J, it->second)) rc = &it->second; }
+        if (rb >= 0 && rb < count) lines = readOf(S, e, rb, times, rc, curSid);
+        if (rc) side = rc->side > 0 ? ssh::C_RED : ssh::C_GREEN;
         if (!lines.empty()) {
             FONT fp; fp.id = HELVETICA; fp.size = 10; fp.style = PLAIN; FONT fb = fp; fb.style = BOLD;
+            // (review) the box fits the pane: a line too wide loses its last pieces, too many lines drop Book, then Pace, then How (the header,
+            // Why and the stop-run line stay)
+            const int lh = 14, maxW = std::max(60, (int)(pane.right - pane.left) - 8) - 14, maxN = std::max(1, ((int)(pane.bottom - pane.top) - 8) / lh);
+            for (const char* drop : { "Book: ", "Pace: ", "How: ", "Why: " }) { if ((int)lines.size() <= maxN) break;   // (review) Why goes before the stop-run line
+                for (size_t i = 0; i < lines.size(); ++i) if (!lines[i].empty() && lines[i][0].t == drop) { lines.erase(lines.begin() + (long)i); break; } }
+            if ((int)lines.size() > maxN) { std::vector<sspk::Line> keep; keep.push_back(lines[0]);   // the header, then the stop-run line if there is one
+                for (size_t i = 1; i < lines.size() && keep.size() < (size_t)maxN; ++i) if (!lines[i].empty() && lines[i][0].t.compare(0, 2, "SR") == 0) keep.push_back(lines[i]);
+                for (size_t i = 1; i < lines.size() && keep.size() < (size_t)maxN; ++i) if (lines[i].empty() || lines[i][0].t.compare(0, 2, "SR") != 0) keep.push_back(lines[i]);
+                keep.resize(std::min(keep.size(), (size_t)maxN)); lines.swap(keep); }
+            auto isLabel = [](const std::string& t) { std::string u = t; while (!u.empty() && u.back() == ' ') u.pop_back(); while (!u.empty() && u[0] == ' ') u.erase(0, 1);
+                return u.empty() || u == "\xB7" || u.back() == ':' || u == "\xB7 bids" || u == "\xB7 offers"; };
+            for (size_t i = 0; i < lines.size(); ++i) { bool cut = false;
+                while (lines[i].size() > 1 && lineW(lines[i], fp, fb) > maxW) { lines[i].pop_back(); cut = true; }
+                while (cut && lines[i].size() > 1 && isLabel(lines[i].back().t)) lines[i].pop_back(); }   // (review) no trailing " \xB7 " or a label without its value
+            for (size_t i = lines.size(); i-- > 1;) if (lines[i].size() == 1 && isLabel(lines[i][0].t)) lines.erase(lines.begin() + (long)i);
             int bw = 0; for (size_t i = 0; i < lines.size(); ++i) bw = std::max(bw, lineW(lines[i], fp, fb));
-            const int lh = 14, bh = (int)lines.size() * lh + 8; bw += 14;
+            const int bh = (int)lines.size() * lh + 8; bw += 14;
             PNT pl; pl.set(v1, 0.0f, kBarCenter); int x = pl.h + ppb / 2 + 18;
             if (x + bw > pane.right - 4) x = pane.right - 4 - bw;
             if (x < pane.left + 2) x = pane.left + 2;
@@ -541,8 +592,8 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);                     // its own pane, draws itself; the mouse picks the candle the box reads
     p->setExtendedFlags(CALL_CONTINUOUSLY);                              // the order feed keeps coming while no trade prints
-    p->setDescription("LRA Stop Spike - confirmed stop runs at key levels (market-by-order feed). One bar under each confirmed stop-run candle: red = buy stops run at a high, green = sell stops run at a low; height = its strongest spike, letters = the data points that spiked (P speed, B burst, S stops, T tiny stops). The box: the read of the stop run under the mouse (or the latest one) - kind, stop count and size vs normal, the four data points - or the four data points of the candle under the mouse. Shown only once confirmed; never repainted. lsStopSpikeMarks puts SR / SRc and c on the price chart.");
-    p->setVersion("1.6.5");
+    p->setDescription("LRA Stop Spike - confirmed stop runs at key levels (market-by-order feed). Every candle: its WHY bars - green = buyers hit + bids added / offers pulled near price, red = sellers hit + offers added / bids pulled (solid = market orders, dark = limit orders), the ratio vs the last 20 candles of the same part of the session from 3.0x. Each confirmed stop run: a dot under its candle (red = buy stops run at a high, green = sell stops run at a low) and two lines of letters next to it - what spiked (S speed, B burst, T stops swept, Y tiny stops, V volume 99+) and its type (L big lots, W big sweep, A absorbed burst, C crowded tiny stops, K stop cascade, F fast push). The box: the read of the stop run under the mouse (or the latest one), or the why and the four data points of the candle under the mouse. Shown only once confirmed; never repainted. lsStopSpikeMarks puts SR / SRc and c on the price chart.");
+    p->setVersion("1.7.0");
     return p;
 }
 
@@ -628,7 +679,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Stop Spike marks (price chart) - SR over the high (under the low) of each CONFIRMED stop-run candle lsStopSpike decided from the order feed, SRc when the candle confirmed itself, c on the confirming candle. Red = buy stops run at a high, green = sell stops run at a low. Never repainted.");
-    p->setVersion("1.6.5");
+    p->setVersion("1.7.0");
     return p;
 }
 #endif

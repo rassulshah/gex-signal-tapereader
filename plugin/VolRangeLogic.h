@@ -27,7 +27,8 @@
 
 namespace vrr {
 
-static const char* const VERSION = "1.25.0";   // (1.25.0, Rassul 2026-12-08 CT "dont color the bars in the range indicator.."): every Range pane bar is grey; letters and dots unchanged
+static const char* const VERSION = "1.26.0";   // (1.26.0, Rassul 2026-12-11 10:20 CT "make the reversal read bars same color as the candles" -> "Range Read pane"): every Range pane bar in its candle's colour (green up, red down); letters and dots unchanged
+// was static const char* const VERSION = "1.25.0";   // (1.25.0, Rassul 2026-12-08 CT "dont color the bars in the range indicator.."): every Range pane bar is grey; letters and dots unchanged
 // was static const char* const VERSION = "1.24.0";   // (1.24.0, Rassul 2026-12-07 10:01 CT "i want to only highlight volume bars that have at least a BV max of 50"): in the Volume pane a bar is coloured (and lettered) only when its BVMax is 50+ (VOL_HL_MIN); a marked bar under 50 is grey. The Range pane is unchanged
 // was static const char* const VERSION = "1.23.0";   // (1.23.0, Rassul 2026-12-06 19:35 CT "get rid of the CX badge"): a Cx bar is drawn as a plain bar - no Cx letter, no colour (SHOW_CX); still read from the price chart's marks and counted
 // was static const char* const VERSION = "1.22.0";   // (1.22.0, Rassul 2026-12-04 07:24-07:25 CT "you should also be looking for the dots right after a wave is a pb or a tst", "go to all"): the Range dot is shown ONLY on the Price Wave Rev candles (lsSweepCobZig LRA_REV_: the first thrust candle after a Pb / Tst), in its side's colour - "the dot should only be displayed after a tst or a pb" (07:26)
@@ -415,7 +416,7 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         const int y = v.b - std::max(1, (int)std::lround(val / mx * (v.b - top)));
         unsigned col = g ? C_UP : C_DN;
         Mk mk; if (E.hlOn) { if (i < n) mk = E.markOf(i); if (!SHOW_BK && mk.code == MK_BK) mk = Mk(); if (!SHOW_CX && mk.code == MK_P) mk = Mk(); if (E.mode == VOL && mk.code && !(i < n && E.S[(size_t)i].mx() >= VOL_HL_MIN)) mk = Mk(); col = mk.code ? (g ? C_UP : C_DN) : C_GREY; }   // (1.3.0) grey unless a marked bar; (1.3.3) a marked bar takes its CANDLE's colour (green up, red down), not the mark's direction
-        if (E.mode == RANGE) col = C_GREY;   // (1.25.0) Range pane bars are never coloured
+        if (E.mode == RANGE) col = g ? C_UP : C_DN;   // (1.26.0) every Range pane bar in its candle's colour (1.25.0 had them all grey)
         Prim f; f.fill = true; f.x0 = x0; f.x1 = x1; f.y0 = y; f.y1 = v.b; f.col = col; P.push_back(f);
         int dotD = 0;   // (1.22.0) the thrust dot (gated by the Rly / Cob) or a Price Wave Rev candle
         if (E.mode == RANGE && i < n && DOT_ONLY_REV) { const auto rv = v.rev.find(E.T[(size_t)i]); if (rv != v.rev.end()) dotD = rv->second; }   // (1.22.0, Rassul 07:26 CT "the dot should only be displayed after a tst or a pb"): the Price Wave Rev candle only

@@ -60,7 +60,8 @@
 #define VR_MODE vrr::VOL
 #endif
 
-static const char* VR_VERSION = "1.26.0";   // (1.26.0, Rassul 2026-12-08 CT "dont color the bars in the range indicator..") VolRangeLogic 1.25.0: Range pane bars always grey
+static const char* VR_VERSION = "1.27.0";   // (1.27.0, Rassul 2026-12-11 10:20 CT "make the reversal read bars same color as the candles", "Range Read pane") VolRangeLogic 1.26.0: Range pane bars green / red like their candles
+// was static const char* VR_VERSION = "1.26.0";   // (1.26.0, Rassul 2026-12-08 CT "dont color the bars in the range indicator..") VolRangeLogic 1.25.0: Range pane bars always grey
 // was static const char* VR_VERSION = "1.25.0";   // (1.25.0, Rassul 2026-12-07 10:01 CT "only highlight volume bars that have at least a BV max of 50") VolRangeLogic 1.24.0
 // was static const char* VR_VERSION = "1.24.0";   // (1.24.0, Rassul 2026-12-06 19:35 CT "get rid of the CX badge") VolRangeLogic 1.23.0: no Cx letter / colour in the Volume pane
 // was static const char* VR_VERSION = "1.23.0";   // (1.23.0, Rassul 2026-12-04 07:24-07:25 CT "you should also be looking for the dots right after a wave is a pb or a tst", "go to all") VolRangeLogic 1.22.0: the Range dot only on the Price Wave Rev candles (after a Pb / Tst, LRA_REV_)
@@ -391,6 +392,6 @@ extern "C" cppExtension* CreateExtension(void) {
 #else
     p->setDescription("LRA Volume Read v1.4.0 - (1.4.0: the read right of the last candle - verdict, candle, two behaviour lines and the numbers, for the candle under the mouse; it looks inside the candle through the Book Flow record) its own pane: each bar's volume in grey; a marked bar is green (bullish) or red (bearish) with one short code: CB = the Cob bar near the origin, SR = the stop-run bar into the Cob origin, Bk / Sw = the break / sweep candles the price chart marks, Ct = a counter bar bigger than every bar since the Cob origin, Cx = climactic volume, exactly on the candles the price chart marks Cx; no code: the biggest in 50 or more bars. BVMax over every closed bar that is the biggest in 20 or more bars, and a read box that follows the mouse. Decided at the close of each bar, never repainted. No settings.");
 #endif
-    p->setVersion("1.26.0");   // = VR_VERSION (gex-build reads this literal)
+    p->setVersion("1.27.0");   // = VR_VERSION (gex-build reads this literal)
     return p;
 }

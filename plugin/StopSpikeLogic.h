@@ -37,7 +37,8 @@
 #include <vector>
 
 namespace sspk {
-static const char* const VERSION = "1.6.5";   // 1.6.5 (host only) (2026-12-10, the exchange replay: on a FILL, IRT's buySell is the AGGRESSOR's side - 100% of 821,726 Dec 8 fills: buySell 1 printed at the ask against a resting offer)
+static const char* const VERSION = "1.7.0";   // 1.7.0 + (Rassul 2026-12-11 10:35 CT "update the stop run defintiion so it requires a BV of at least 20", 10:49 "go") a stop run's candle needs BV >= 20 (SR_BV_MIN: its volume bigger than each of the 20 candles before it - the BV of the Volume Read); a candle under it is never called, the run is logged as an L line for the nightly; (Rassul 2026-12-11 09:00-09:35 CT "regarding the A spike that is in the indicator lets take that away and use something else", "what is the better for understanding why the bar is green or red and explains its size also ?", "yes but you need to keep the stoprun spike there also", "you can have a stop run strip at the bottom of the pane indicating why its a stop run , it can take up two lines and have the letters for the indications", "Build"; mockup claude.ai/artifact/S79qNcrU9Ts8i8QM7qRJRm): THE WHY BAR on every candle (whyOf / whyRatio: market orders hit + the limit-order book near price, from the order feed the pane already decides per candle), each shown stop run = a DOT under its candle (Rassul 09:59 "instead of having those stop run spikes just have a dot sot it doesnt take up so much vertical space") with its two lines of letters next to it (stripOf: line 1 what spiked S B T Y V, line 2 the type L W A C K F); the refill A is no longer drawn or decided (its code below stays only for old journals / its tests)
+// was static const char* const VERSION = "1.6.5";   // 1.6.5 (host only) (2026-12-10, the exchange replay: on a FILL, IRT's buySell is the AGGRESSOR's side - 100% of 821,726 Dec 8 fills: buySell 1 printed at the ask against a resting offer)
 // was static const char* const VERSION = "1.6.4";   // 1.6.4 (2026-12-09 22:55 CT, the remaining low review items): an SR and an A on the same candle share its slot (no overlap), ratio labels never overprint, the A remembers the threshold it fired at, a stop-run candidate whose pivot window has already passed is not picked
 // was static const char* const VERSION = "1.6.3";   // 1.6.3 (2026-12-09 22:20 CT, the independent review): (1) a new / changed Price Wave wave rebuilds the absorption baseline from the candles already fed (replay, no A drawn in the past) and a wave whose pullback is over (active 0: price beyond the extreme or a close beyond the origin) is not judged; (2) one stop run per pivot never removes one already drawn: the first to become visible (its confirmation and its pivot decision) stays - P lines carry the decision candle
 // was static const char* const VERSION = "1.6.2";   // 1.6.2 (2026-12-09 21:46 CT, Rassul "so conf has to be confirmed in how many candles ?" -> "so then the pivot that the stop run should be the same"): the pivot window = the confirmation window - the high / low on the stop-run candle or within 2 candles after it (PIVOT_BARS 3 -> 2), fixed for every market (no longer tuned by the nightly)
@@ -68,9 +69,10 @@ static const int HOUR_N = 4;   // (1.3.0) the hour levels: the last 1 .. 4 compl
 
 enum { P_SPEED = 0, P_BURST = 1, P_STOPS = 2, P_TINY = 3, NPANE = 4 };
 static const char* const PANE_NAME[NPANE] = { "Speed", "Burst", "Stops", "Tiny" };
-static const char PANE_LETTER[NPANE] = { 'P', 'B', 'S', 'T' };
+static const char PANE_LETTER[NPANE] = { 'S', 'B', 'T', 'Y' };   // (1.7.0) the strip's line 1: S speed, B burst, T stops swept, Y tiny stops (+ V volume 99+); was P B S T inside the bar
 enum { K_BIGLOTS = 0, K_BIGSWEEP = 1, K_ABSORBED = 2, K_TINY = 3, K_CASCADE = 4, K_FAST = 5, NKIND = 6 };
 static const char* const KIND_NAME[NKIND] = { "Big Lots", "Big Sweep", "Absorbed Burst", "Crowded Tiny Stops", "Stop Cascade", "Fast Push" };
+static const char KIND_LETTER[NKIND] = { 'L', 'W', 'A', 'C', 'K', 'F' };   // (1.7.0) the strip's line 2 (the top two kinds)
 
 // per market: the big-lot stop size (lots on one candle), the RTH window (minutes of the CT day) - the study's values
 struct Mkt { const char* name; long long msz; int rthOpen, rthClose; };
@@ -173,7 +175,13 @@ private:
 };
 
 // ---- the candles and the decision --------------------------------------------------------------------------------------------------
-struct Candle { long long end = 0, o = 0, h = 0, l = 0, c = 0, vol = -1; bool rth = false, hasFlow = false; Flow f; double r1 = NAN, r2 = NAN, s1 = NAN, s2 = NAN; };
+struct Candle { long long end = 0, o = 0, h = 0, l = 0, c = 0, vol = -1; bool rth = false, hasFlow = false; Flow f; double r1 = NAN, r2 = NAN, s1 = NAN, s2 = NAN;
+                int bv = -1; };   // (1.7.0) BV over the chart's bars (the host counts across sessions, as the Volume Read); -1 = count over this session's candles
+// (1.7.0, Rassul 2026-12-11 10:35 CT "update the stop run defintiion so it requires a BV of at least 20") the stop-run candle's BV: its volume is bigger than
+// each of the SR_BV_MIN candles before it (the count stops at the first candle as big or bigger, any colour - the BV of lsVolRead). Measured Dec 7-11
+// (56 shown runs, 5 markets): BV >= 20 kept 23, their turn went 1 ATR 65% / 2 ATR 52% of the time against 48% / 39% for the 33 under it (0.5 ATR: 78% / 79%).
+static const int SR_BV_MIN = 20;
+struct BvDrop { int side = 0; long long srEnd = 0; int bv = 0; std::string lvl; };   // (1.7.0) a stop-run candle the BV rule turned away (an L line)
 struct Level { std::string name; long long px = 0; int side = 0; };   // px in ticks; side +1 = a high (PDH ...), -1 = a low
 // the side of a key level from its name ("ONH/AsiaHI" = a high); 0 = not one of the stop-run levels
 inline int levelSide(const std::string& name) {
@@ -199,6 +207,7 @@ struct Call {                       // one confirmed stop run (or a failed one: 
     PaneRead p[NPANE]; int kind[2] = { -1, -1 }; long long gl = 0, gt = 0; double ab = 0;
     long long nst = 0; double nstR = 0; long long lots = 0; double szR = -1;   // szR < 0 = no normal to compare with
     long long vol = -1; int vnb = 0;   // (1.2.0) the candle's volume and its BVMax (biggest in N, 99 = 99+); -1 = unknown
+    int bv = -1;                       // (1.7.0) its BV (any colour, 99 = 99+); -1 = an older journal
 };
 
 static const double NEED[NPANE] = { 1.33, 2.0, 2.0, 2.0 };
@@ -239,11 +248,21 @@ public:
     void restart() { C.clear(); holes = 0; }   // (1.4.0) the stop runs waiting for their pivot stay
     int pivotBars = PIVOT_BARS;                              // (1.5.0) the market's tuned value (LRA-StopSpike-<MKT>.csv)
     std::vector<PivotRec> pivots;                            // (1.4.0) pivots decided this run (the host journals them as P lines, then clears)
+    std::vector<BvDrop> bvDrops;                             // (1.7.0) stop-run candles turned away by SR_BV_MIN this run (the host journals L lines, then clears)
+    long long bvDropped = 0;                                 // (1.7.0) all of them since the decider started
+    // (1.7.0) the BV of candle i: the host's count over the chart (C[i].bv), else over this session's candles; -1 when the volume is unknown
+    // (the rule cannot be checked then and does not block: IRT always gives the volume, a missing one must not silence every stop run)
+    int bvAt(size_t i) const {
+        if (i >= C.size()) return -1;
+        if (C[i].bv >= 0) return std::min(99, C[i].bv);
+        if (C[i].vol < 0) return -1;
+        int n = 0; for (size_t j = i; j-- > 0;) { if (C[j].vol < 0 || C[j].vol >= C[i].vol || n >= 99) break; ++n; } return n; }
     void watchPivot(int side, long long srEnd) { pend_.insert(std::make_pair(side, srEnd)); }
     size_t waitingPivots() const { return pend_.size(); }   // (1.3.2) the host re-feeds the session (levels and the journalled calls stay)
     bool covered() const { return holes == 0 && (sessStart == LLONG_MIN || (!C.empty() && C[0].end <= sessStart + 2LL * spb)); }
     void setMarket(const std::string& m) { mkt = m; M = market(m); }
     void markDone(int side, long long srEnd) { done_.insert(std::make_pair(side, srEnd)); }
+    void markDropped(int side, long long srEnd) { bvSeen_.insert(std::make_pair(side, srEnd)); }   // (review) the journal's L lines after a restart
     bool isDone(int side, long long srEnd) const { return done_.count(std::make_pair(side, srEnd)) > 0; }
     long long lastDone(int side) const { long long m = LLONG_MIN; for (std::set<std::pair<int, long long> >::const_iterator it = done_.begin(); it != done_.end(); ++it) if (it->first == side) m = std::max(m, it->second); return m; }
     bool rthOf(long long endSec) const { const long long st = ((endSec - spb) % 86400 + 86400) % 86400 / 60; return st >= M.rthOpen && st < M.rthClose; }
@@ -319,6 +338,7 @@ public:
 private:
     std::set<std::pair<int, long long>> done_;
     std::set<std::pair<int, long long>> pend_;   // (1.4.0) confirmed stop runs waiting for their pivot
+    std::set<std::pair<int, long long>> bvSeen_; // (1.7.0) turned-away candles already logged
     void checkPivots() {
         for (std::set<std::pair<int, long long> >::iterator it = pend_.begin(); it != pend_.end();) {
             long long pe = 0; const int r = pivotOf(C, it->first, it->second, pe, pivotBars);
@@ -381,15 +401,24 @@ private:
             lvl = d > 0 ? "HOD" : "LOD";   // (1.3.0, Rassul 11:49 "why does it say ONL when onl is far up") a new high / low of the day past the earlier reach (was "<nearest level>-reach")
         }
         // the SR candle
-        long long bestKey[4] = { -1, -1, -1, -1 }; long long sr = -1;
+        long long bestKey[4] = { -1, -1, -1, -1 }; long long sr = -1; long long lowKey[4] = { -1, -1, -1, -1 }; long long lowBv = -1; bool anyDone = false;
         for (size_t j = e >= (size_t)std::min(3, PIVOT_BARS) ? e - (size_t)std::min(3, PIVOT_BARS) : 0; j <= e; ++j) {   // (1.6.4) a candle more than PIVOT_BARS before the extreme can never be shown: not picked
+            if (isDone(d, C[j].end)) anyDone = true;   // (review) this push was already called: no L line for it
+            if (bvSeen_.count(std::make_pair(d, C[j].end))) continue;   // (review) a candle the BV rule turned away stays turned away (a restart / a new BV never calls it: no repaint)
             if (j < 1 || (long long)j < kc || isDone(d, C[j].end) || !newx(j, d) || !(anyOn(j, d) || volOn(j, d))) continue;   // (1.2.0) or V
             if (sg != 3 && !pane(j, d, P_STOPS).on && !volOn(j, d)) continue;   // (1.2.0) overnight: a Stops spike or V
             if (sg != 3 && lastDone(d) >= C[j].end) continue;   // (1.2.0) overnight: never a candle before one already decided   // a candle already decided is not picked again
             const long long key[4] = { strength(j, d), sweep.count(j) ? 1 : 0, (long long)(pane(j, d, P_STOPS).on ? 1 : 0) + (pane(j, d, P_BURST).on ? 1 : 0), (long long)j };
+            if (bvAt(j) >= 0 && bvAt(j) < SR_BV_MIN) {   // (1.7.0) the BV rule: remembered (the strongest turned-away candle), never called
+                if (lowBv < 0 || std::lexicographical_compare(lowKey, lowKey + 4, key, key + 4)) { for (int z = 0; z < 4; ++z) lowKey[z] = key[z]; lowBv = (long long)j; }
+                continue; }
             if (sr < 0 || std::lexicographical_compare(bestKey, bestKey + 4, key, key + 4)) { for (int z = 0; z < 4; ++z) bestKey[z] = key[z]; sr = (long long)j; }
         }
-        if (sr < 0) return;
+        if (sr < 0) {   // (1.7.0) the window's last candle with only turned-away candidates: logged once (the nightly scores them against the kept ones)
+            if (lowBv >= 0 && e + 2 == i && !anyDone && !bvSeen_.count(std::make_pair(d, C[(size_t)lowBv].end))) {
+                bvSeen_.insert(std::make_pair(d, C[(size_t)lowBv].end)); BvDrop x; x.side = d; x.srEnd = C[(size_t)lowBv].end; x.bv = bvAt((size_t)lowBv); x.lvl = lvl;
+                bvDrops.push_back(x); ++bvDropped; }
+            return; }
         const size_t s = (size_t)sr; const int want = d > 0 ? -1 : 1;
         int tb = -1;
         if (colourOf(C[s]) == want || colourOf(C[s]) == 0) tb = 0;
@@ -405,7 +434,7 @@ public:
     Call read(size_t s, int d) const {
         Call k; k.side = d; k.srEnd = C[s].end; k.strength = strength(s, d); const int sd = d > 0 ? 0 : 1; const Flow& f = C[s].f;
         for (int q = 0; q < NPANE; ++q) k.p[q] = pane(s, d, q);
-        k.nst = f.n[sd]; k.lots = f.s[sd]; k.gl = f.gl[sd]; k.gt = f.gt[sd]; k.vol = C[s].vol; k.vnb = bvmax(s);
+        k.nst = f.n[sd]; k.lots = f.s[sd]; k.gl = f.gl[sd]; k.gt = f.gt[sd]; k.vol = C[s].vol; k.vnb = bvmax(s); k.bv = bvAt(s);
         double sumN = 0; int cnt = 0; double sumSz = 0; int cntSz = 0; std::vector<double> lpt;
         for (size_t j = s >= 20 ? s - 20 : 0; j < s; ++j) { if (!C[j].hasFlow) continue; sumN += (double)C[j].f.n[sd]; ++cnt;
             if (C[j].f.n[sd] > 0) { sumSz += (double)C[j].f.s[sd] / (double)C[j].f.n[sd]; ++cntSz; }
@@ -459,6 +488,83 @@ inline std::vector<Line> readLines(const Call& k) {
     return L;
 }
 
+// ---- (1.7.0) the WHY bar and the stop-run strip ----------------------------------------------------------------------------------
+// WHY = what moved the candle, from the order feed near price (the pane's own per-candle record, OrderFlowFeed.h Rec): the MARKET part =
+// lots buyers hit (resting offers filled) minus lots sellers hit (resting bids filled); the LIMIT part = the book's shift = (bids added -
+// bids pulled) - (offers added - offers pulled). Green bar = the buyers' side (market + limit parts that are positive), red = the sellers'
+// (the negative ones), each split into its market and limit part; the taller bar wins. Research (2026-12-11, Sep 10 - Dec 10 day sessions,
+// 7,000-8,300 candles a market): the combined side matches the candle's colour 92-97% (market orders alone 61-78%).
+// RATIO = |net| / the median |net| of the last WHY_N decided candles before it IN THE SAME PART of the session (whyPart: Asia, London, the
+// day session - a day-open candle is not measured against the overnight; the first WHY_MIN candles of a part have none), median > 0;
+// shown from WHY_SHOW, with its size in words (Big 4x+, Moderate 2x+, Light).
+static const int WHY_N = 20, WHY_MIN = 5; static const double WHY_SHOW = 3.0;
+struct Why {
+    bool ok = false;
+    long long mBuy = 0, mSell = 0, lUp = 0, lDn = 0;   // the market part (buyers / sellers, one is 0), the limit part (book up / down, one is 0)
+    long long bidNet = 0, askNet = 0;                   // the book per side: bids added - pulled, offers added - pulled (+ = stacked, - = pulled)
+    long long green() const { return mBuy + lUp; }
+    long long red() const { return mSell + lDn; }
+    long long net() const { return green() - red(); }
+};
+inline Why whyOf(long long hitBid, long long hitAsk, long long addBid, long long pullBid, long long addAsk, long long pullAsk) {
+    Why w; w.ok = true;
+    const long long dm = hitAsk - hitBid, dl = (addBid - pullBid) - (addAsk - pullAsk);
+    if (dm > 0) w.mBuy = dm; else w.mSell = -dm;
+    if (dl > 0) w.lUp = dl; else w.lDn = -dl;
+    w.bidNet = addBid - pullBid; w.askNet = addAsk - pullAsk;
+    return w;
+}
+// (1.7.0) the part of the session a candle belongs to (its END in local seconds): session number x 4 + 1 Asia (17:00 - 2:00 CT), 2 London
+// (2:00 to the market's day open), 3 the day session, 0 after the day close
+inline long long whyPart(long long endLocal, int spb, const Mkt& M) {
+    const long long t0 = endLocal - spb, st = (t0 % 86400 + 86400) % 86400 / 60, sess = floorDiv(t0 - 17 * 3600, 86400);
+    const int part = st >= M.rthOpen && st < M.rthClose ? 3 : (st >= 17 * 60 || st < 120) ? 1 : st < M.rthOpen ? 2 : 0;
+    return sess * 4 + part;
+}
+// prevAbs = |net| of the earlier candles (any order, the newest WHY_N); -1 = not enough of them or a zero median
+inline double whyRatio(long long net, std::vector<long long> prevAbs) {
+    if ((int)prevAbs.size() < WHY_MIN) return -1;
+    std::sort(prevAbs.begin(), prevAbs.end());
+    const size_t n = prevAbs.size();
+    const double med = n % 2 ? (double)prevAbs[n / 2] : ((double)prevAbs[n / 2 - 1] + (double)prevAbs[n / 2]) / 2.0;
+    if (!(med > 0)) return -1;
+    return (double)(net < 0 ? -net : net) / med;
+}
+// (1.7.0, Rassul 10:15 "i need to see ratios to help normalize and to judge if it is above average") every number of the read as a ratio
+// against the same earlier candles as the push: |value| / the median |value| of the last WHY_N candles of the same part (-1 = n/a)
+struct WhyX { double net = -1, mkt = -1, book = -1, bid = -1, ask = -1; };
+inline WhyX whyRatios(const Why& w, const std::vector<Why>& prev) {   // prev = the earlier candles (newest first or any order)
+    WhyX x; if (!w.ok) return x;
+    std::vector<long long> n, m, k, b, a; n.reserve(prev.size()); m.reserve(prev.size()); k.reserve(prev.size()); b.reserve(prev.size()); a.reserve(prev.size());
+    auto ab = [](long long v) { return v < 0 ? -v : v; };
+    for (const Why& q : prev) { if (!q.ok) continue; n.push_back(ab(q.net())); m.push_back(ab(q.mBuy - q.mSell)); k.push_back(ab(q.lUp - q.lDn)); b.push_back(ab(q.bidNet)); a.push_back(ab(q.askNet)); }
+    x.net = whyRatio(w.net(), n); x.mkt = whyRatio(w.mBuy - w.mSell, m); x.book = whyRatio(w.lUp - w.lDn, k); x.bid = whyRatio(w.bidNet, b); x.ask = whyRatio(w.askNet, a);
+    return x;
+}
+// the box lines of a candle's why bar (style 4 = green bold, 5 = red bold)
+inline std::vector<Line> whyLines(const Why& w, double ratio) {
+    std::vector<Line> L; if (!w.ok) return L;
+    const long long net = w.net();
+    { Line a; a.push_back(Piece{ "Why: ", 0 });
+      if (net == 0) a.push_back(Piece{ "even", 1 });
+      else { a.push_back(Piece{ (ratio >= 0 ? std::string(magWord(ratio)) + (net > 0 ? " buyers " : " sellers ") + fmtRatio(ratio) : std::string(net > 0 ? "Buyers" : "Sellers")), net > 0 ? 4 : 5 });
+             if (ratio >= 0) a.push_back(Piece{ " (" + fmtRatio(WHY_SHOW) + ")", 0 }); }
+      L.push_back(a); }
+    { Line b; b.push_back(Piece{ "Hits: ", 0 });
+      if (w.mBuy > 0) b.push_back(Piece{ "buyers +" + commas(w.mBuy), 4 }); else if (w.mSell > 0) b.push_back(Piece{ "sellers +" + commas(w.mSell), 5 }); else b.push_back(Piece{ "even", 3 });
+      b.push_back(Piece{ " \xB7 Book: ", 0 });
+      if (w.lUp > 0) b.push_back(Piece{ "up +" + commas(w.lUp), 4 }); else if (w.lDn > 0) b.push_back(Piece{ "down +" + commas(w.lDn), 5 }); else b.push_back(Piece{ "even", 3 });
+      L.push_back(b); }
+    return L;
+}
+// the letters next to a shown stop run's dot: line 1 = what spiked (S B T Y, V = volume biggest in 99+), line 2 = its type (the top two kinds)
+inline void stripOf(const Call& k, std::string& l1, std::string& l2) {
+    l1.clear(); l2.clear();
+    for (int q = 0; q < NPANE; ++q) if (k.p[q].on) l1 += PANE_LETTER[q];
+    if (k.vnb >= 99) l1 += 'V';
+    for (int i = 0; i < 2; ++i) if (k.kind[i] >= 0 && k.kind[i] < NKIND) l2 += KIND_LETTER[k.kind[i]];
+}
+
 // ---- the journal ---------------------------------------------------------------------------------------------------------------
 inline std::vector<std::string> split(const std::string& s, char c = '|') { std::vector<std::string> v; size_t a = 0; for (;;) { const size_t b = s.find(c, a); v.push_back(s.substr(a, b == std::string::npos ? std::string::npos : b - a)); if (b == std::string::npos) break; a = b + 1; } return v; }
 inline bool num(const std::string& s, long long& v) { if (s.empty() || s.size() > 20) return false; char* e = nullptr; const long long x = std::strtoll(s.c_str(), &e, 10); if (!e || *e) return false; v = x; return true; }
@@ -473,7 +579,7 @@ inline std::string callLine(const Call& k) {
     char b[700]; int n = std::snprintf(b, sizeof b, "%c|%d|%lld|%lld|%d|%s|%d|%d|%d|%lld|%lld|%.3f|%lld|%.3f|%lld|%.3f", k.tb >= 0 ? 'R' : 'X', k.side, k.srEnd, k.confEnd, k.tb, lv.c_str(), k.strength,
         k.kind[0], k.kind[1], k.gl, k.gt, k.ab, k.nst, k.nstR, k.lots, k.szR);
     for (int q = 0; q < NPANE && n > 0 && n < (int)sizeof b; ++q) n += std::snprintf(b + n, sizeof b - (size_t)n, "|%lld|%lld|%.3f|%d|%d|%d|%d", k.p[q].v, k.p[q].prev, k.p[q].r, k.p[q].isNew ? 1 : 0, k.p[q].on ? 1 : 0, k.p[q].nb, k.p[q].big ? 1 : 0);
-    if (n > 0 && n < (int)sizeof b) std::snprintf(b + n, sizeof b - (size_t)n, "|%lld|%d", k.vol, k.vnb);   // (1.2.0) the volume and its BVMax (2 more fields)
+    if (n > 0 && n < (int)sizeof b) std::snprintf(b + n, sizeof b - (size_t)n, "|%lld|%d|%d", k.vol, k.vnb, k.bv);   // (1.2.0) the volume and its BVMax; (1.7.0) + its BV (3 more fields)
     return b;
 }
 
@@ -606,6 +712,7 @@ struct Journal {
     std::map<std::pair<int, long long>, Call> calls; // (side, SR candle end) -> call (R = confirmed, X = failed)
     std::map<long long, AbsRec> abs;                 // (1.6.0) candle end -> its refill absorption A (A lines)
     std::map<std::pair<int, long long>, PivotRec> piv; // (1.4.0) (side, SR candle end) -> its pivot (P lines; the first decision stands)
+    std::map<std::pair<int, long long>, BvDrop> drops; // (1.7.0) the stop-run candles the BV rule turned away (L lines)
     // (1.4.0) a journal written by 1.4.0+ (its header, or any P line): its stop runs show only with a pivot; an older journal shows them all
     bool pivotRule() const { if (!piv.empty()) return true; int ma = 0, mi = 0; return std::sscanf(version.c_str(), "%d.%d", &ma, &mi) == 2 && (ma > 1 || (ma == 1 && mi >= 4)); }
     void add(const std::string& raw) {
@@ -632,7 +739,12 @@ struct Journal {
             if (piv.find(std::make_pair(p.side, p.srEnd)) == piv.end()) piv[std::make_pair(p.side, p.srEnd)] = p;
             return;
         }
-        if ((f[0] == "R" || f[0] == "X") && (f.size() == 16 + 7 * NPANE || f.size() == 18 + 7 * NPANE)) {   // (1.2.0) + vol, BVMax
+        if (f[0] == "L" && f.size() == 5) {   // (1.7.0) L|side|srEnd|bv|level: a stop-run candle the BV rule turned away
+            BvDrop x; long long a = 0, b2 = 0, v = 0;
+            if (!num(f[1], a) || !num(f[2], b2) || !num(f[3], v) || (a != 1 && a != -1) || v < 0 || v > 99) { ++bad; return; }
+            x.side = (int)a; x.srEnd = b2; x.bv = (int)v; x.lvl = f[4]; if (drops.find(std::make_pair(x.side, x.srEnd)) == drops.end()) drops[std::make_pair(x.side, x.srEnd)] = x; return;
+        }
+        if ((f[0] == "R" || f[0] == "X") && (f.size() == 16 + 7 * NPANE || f.size() == 18 + 7 * NPANE || f.size() == 19 + 7 * NPANE)) {   // (1.2.0) + vol, BVMax; (1.7.0) + BV
             Call k; long long a = 0, b2 = 0, c = 0, t = 0;
             if (!num(f[1], a) || !num(f[2], b2) || !num(f[3], c) || !num(f[4], t)) { ++bad; return; }
             k.side = (int)a; k.srEnd = b2; k.confEnd = c; k.tb = (int)t; k.lvl = f[5];
@@ -655,7 +767,8 @@ struct Journal {
                 if (num(f[o + 4], x)) p.on = x != 0;
                 if (num(f[o + 5], x)) p.nb = (int)x;
                 if (num(f[o + 6], x)) p.big = x != 0; }
-            if (f.size() == 18 + 7 * NPANE) { if (num(f[16 + 7 * NPANE], x)) k.vol = x; if (num(f[17 + 7 * NPANE], x) && x >= 0 && x <= 99) k.vnb = (int)x; }
+            if (f.size() >= 18 + 7 * NPANE) { if (num(f[16 + 7 * NPANE], x)) k.vol = x; if (num(f[17 + 7 * NPANE], x) && x >= 0 && x <= 99) k.vnb = (int)x; }
+            if (f.size() == 19 + 7 * NPANE && num(f[18 + 7 * NPANE], x) && x >= 0 && x <= 99) k.bv = (int)x;
             if ((k.side != 1 && k.side != -1) || k.kind[0] < -1 || k.kind[0] >= NKIND || k.kind[1] < -1 || k.kind[1] >= NKIND || k.tb < -1 || k.tb > 2) { ++bad; return; }
             if (calls.find(std::make_pair(k.side, k.srEnd)) == calls.end()) calls[std::make_pair(k.side, k.srEnd)] = k;   // the first decision stands
             return;
@@ -700,6 +813,8 @@ inline int tunedPivotBars(const std::string& text, const std::string& m) {
         if (f[0] == "VERSION") ver = f[1] == "1"; else if (f[0] == "MARKET") mk = f[1] == m; else if (f[0] == "PIVOT_BARS" && num(f[1], v) && v >= 1 && v <= 6) pb = (int)v; }
     return ver && mk ? pb : -1;
 }
+inline std::string dropLine(const BvDrop& x) { std::string lv = x.lvl; for (size_t i = 0; i < lv.size(); ++i) if (lv[i] == '|' || lv[i] == '\n' || lv[i] == '\r') lv[i] = ' ';
+    char b[300]; std::snprintf(b, sizeof b, "L|%d|%lld|%d|%s", x.side, x.srEnd, std::max(0, std::min(99, x.bv)), lv.c_str()); return b; }   // (1.7.0)
 inline std::string pivotLine(const PivotRec& p) { char b[120]; std::snprintf(b, sizeof b, "P|%d|%lld|%lld|%d|%lld", p.side, p.srEnd, p.pivEnd, p.ok, p.decEnd); return b; }
 // (1.4.0) is this stop run drawn (pane bar, SR / SRc / c, Price Wave badge, SR column)? confirmed, and (a 1.4.0+ journal) its high / low turned into a
 // pivot on its candle or within PIVOT_BARS after it, and no later confirmed stop run of the same side is at the same pivot (one per pivot: the nearest)
@@ -743,6 +858,79 @@ inline std::string boardLine(long long ms, long long lastEnd, const Journal& J, 
     std::snprintf(b, sizeof b, "%lld|%lld|%d|%s|%lld|%.2f|-1.000|%d|1|0|-1.00|0|%d|%.2f|%d|%d|%.2f", ms, boardSession(k->srEnd), k->side > 0 ? -1 : 1, nm.c_str(), k->srEnd, x,
                   std::min(n, 50), g, x, k->tb == 0 ? 2 : 1, k->vol >= 0 ? std::max(0, std::min(99, k->vnb)) : -1, vt >= 0 ? std::min(vt, 999.0) : -1.0);   // (1.3.0) 16th field = the SR candle's BVMax, 17th = its VolTH (-1 = unknown) for the SR tile
     return b;
+}
+
+// ---- (1.7.0) THE READ: why and how the candle happened (Rassul 10:04 "the price bar is what happened and the indicator explains why and
+// how it happened"). The box over a candle: 1 what (time, up / down ticks, the push's size in words + ratio), 2 why (who hit, which way
+// the book moved), 3 the book per side (bids / offers stacked or pulled), 4 how (one sentence: market-led, book-led or absorbed), 5 the stop run
+// when the candle is one, 6 under it its pace (the four data points; the ones that spiked in bold). Style 4 = green, 5 = red, 2 = the box side.
+inline std::string bookPhrase(const Why& w, bool up) {
+    if (up) return std::string(w.askNet < 0 && w.bidNet > 0 ? "bids stacked and offers were pulled" : w.askNet < 0 ? "offers were pulled" : "bids stacked more than offers") + " - the book lifted price";
+    return std::string(w.bidNet < 0 && w.askNet > 0 ? "offers stacked and bids were pulled" : w.bidNet < 0 ? "bids were pulled" : "offers stacked more than bids") + " - the book dropped price";
+}
+// one sentence: which part led (the bigger of the market and the book part), and whether the other part fought it - only when it was at
+// least half as big does it count (absorption: the hits went one way, the book took them and price went the other)
+inline std::string howText(const Why& w, long long moveTicks = 0) {
+    if (!w.ok) return std::string();
+    const long long net = w.net();
+    if (net == 0) return "even - neither side pushed";
+    const bool up = net > 0;
+    const long long dm = w.mBuy - w.mSell, dl = w.lUp - w.lDn, A = dm < 0 ? -dm : dm, K = dl < 0 ? -dl : dl;
+    const bool mk = up ? dm > 0 : dm < 0, bk = up ? dl > 0 : dl < 0;
+    std::string t;
+    if (mk && bk) t = A >= K ? (up ? "buyers lifted the offers, the book followed" : "sellers hit the bids, the book followed")
+                             : bookPhrase(w, up) + (A > 0 ? (up ? ", buyers helped" : ", sellers helped") : "");
+    // (review) the side of the book named from its own numbers: stacking against them = the other side ADDED; else it was their side pulling
+    else if (mk) t = 2 * K >= A ? (up ? (w.askNet > 0 ? "buyers lifted through offers stacking against them" : "buyers lifted the offers while bids pulled under them")
+                                      : (w.bidNet > 0 ? "sellers hit through bids stacking under them" : "sellers hit the bids while offers pulled above them"))
+                                : (up ? "buyers lifted the offers" : "sellers hit the bids");
+    // absorption only when the absorbing side really ADDED (bids up / offers down); a book that moved because the other side pulled is not absorption
+    else if (bk) t = 2 * A >= K ? (up ? (w.bidNet > 0 ? "sellers hit, but bids absorbed them and the book moved up - absorption" : "sellers hit, but offers pulled above and the book moved up")
+                                      : (w.askNet > 0 ? "buyers hit, but offers absorbed them and the book moved down - absorption" : "buyers hit, but bids pulled below and the book moved down"))
+                                : bookPhrase(w, up);
+    if ((moveTicks > 0 && !up) || (moveTicks < 0 && up)) t += " (the candle closed the other way)";
+    return t;
+}
+// a value as its ratio (the raw lots while it has none yet - the first WHY_MIN candles of a part)
+inline std::string asRatio(long long v, double r, bool sign = true) { return r >= 0 ? fmtRatio(r) : (sign && v > 0 ? "+" : "") + commas(v < 0 ? -v : v); }
+inline std::string sideWord(long long v, double r, const char* plus, const char* minus) { if (v == 0) return "even"; return std::string(v > 0 ? plus : minus) + " " + asRatio(v, r, false); }
+inline void srLines(std::vector<Line>& L, const Call* sr, const PaneRead* pr);
+inline std::vector<Line> whyRead(const std::string& when, long long moveTicks, const Why& w, const WhyX& X, const PaneRead* pr, const Call* sr) {
+    const double ratio = X.net;
+    std::vector<Line> L; if (!w.ok) return L;
+    const long long net = w.net(); const int ns = net > 0 ? 4 : net < 0 ? 5 : 1;
+    { Line a; char b[48]; if (moveTicks > 0) std::snprintf(b, sizeof b, " \xB7 up %lld tick%s \xB7 ", moveTicks, moveTicks == 1 ? "" : "s"); else if (moveTicks < 0) std::snprintf(b, sizeof b, " \xB7 down %lld tick%s \xB7 ", -moveTicks, moveTicks == -1 ? "" : "s"); else std::snprintf(b, sizeof b, " \xB7 flat \xB7 ");
+      a.push_back(Piece{ when, 1 }); a.push_back(Piece{ b, 0 });
+      if (net == 0) a.push_back(Piece{ "even", 1 });
+      else if (ratio >= 0 && std::round(ratio * 10.0) < 5.0) a.push_back(Piece{ "Balanced " + fmtRatio(ratio), 1 });   // (review) on the value shown (0.49 -> "0.5x" is not Balanced)   // a push under half the normal: neither side pushed
+      else a.push_back(Piece{ ratio >= 0 ? std::string(magWord(ratio)) + (net > 0 ? " buyers " : " sellers ") + fmtRatio(ratio) : std::string(net > 0 ? "Buyers" : "Sellers"), ns });
+      L.push_back(a); }
+    { Line a; a.push_back(Piece{ "Why: ", 0 });
+      if (w.mBuy > 0) a.push_back(Piece{ "buyers hit " + asRatio(w.mBuy, X.mkt), 4 }); else if (w.mSell > 0) a.push_back(Piece{ "sellers hit " + asRatio(w.mSell, X.mkt), 5 }); else a.push_back(Piece{ "hits even", 3 });
+      a.push_back(Piece{ " \xB7 ", 0 });
+      if (w.lUp > 0) a.push_back(Piece{ "book up " + asRatio(w.lUp, X.book), 4 }); else if (w.lDn > 0) a.push_back(Piece{ "book down " + asRatio(w.lDn, X.book), 5 }); else a.push_back(Piece{ "book even", 3 });
+      L.push_back(a); }
+    { Line a; a.push_back(Piece{ "Book: ", 0 });   // (Rassul 10:12 "put net right after Book before bids")
+      if (w.lUp > 0) a.push_back(Piece{ "net up " + asRatio(w.lUp, X.book), 4 }); else if (w.lDn > 0) a.push_back(Piece{ "net down " + asRatio(w.lDn, X.book), 5 }); else a.push_back(Piece{ "net even", 3 });
+      a.push_back(Piece{ " \xB7 bids ", 0 }); a.push_back(Piece{ sideWord(w.bidNet, X.bid, "stacked", "pulled"), w.bidNet > 0 ? 4 : w.bidNet < 0 ? 5 : 3 });
+      a.push_back(Piece{ " \xB7 offers ", 0 }); a.push_back(Piece{ sideWord(w.askNet, X.ask, "stacked", "pulled"), w.askNet > 0 ? 5 : w.askNet < 0 ? 4 : 3 });
+      L.push_back(a); }
+    { const std::string h = howText(w, moveTicks); if (!h.empty()) { Line a; a.push_back(Piece{ "How: ", 0 }); a.push_back(Piece{ h, 1 }); L.push_back(a); } }
+    srLines(L, sr, pr);
+    return L;
+}
+// (review) the stop run's line and its pace under it - also for a candle with no order record (its read still names the stop run)
+inline void srLines(std::vector<Line>& L, const Call* sr, const PaneRead* pr) {
+    if (sr) { Line a; int n = 0; const std::string lv = boardName(sr->lvl, n);
+      a.push_back(Piece{ std::string(sr->tb == 0 ? "SRc" : "SR") + (sr->side > 0 ? " \xB7 buy stops over " : " \xB7 sell stops under ") + (lv.empty() ? std::string("the extreme") : lv), 2 });
+      a.push_back(Piece{ " \xB7 " + kindsText(*sr), 1 });
+      a.push_back(Piece{ " \xB7 stops " + std::string(magWord(sr->nstR)) + " " + fmtRatio(sr->nstR), 0 });
+      if (sr->bv >= 0) a.push_back(Piece{ " \xB7 BV " + (sr->bv >= 99 ? std::string("99+") : std::to_string(sr->bv)), 0 });   // (1.7.0) the rule it passed
+      L.push_back(a);
+      // (Rassul 10:10 "since pace is for stop runs put it below src") the four data points: on a stop run only, under its line
+      if (pr) { Line c; c.push_back(Piece{ "Pace: ", 0 });
+        for (int q = 0; q < NPANE; ++q) { if (q) c.push_back(Piece{ " \xB7 ", 0 }); c.push_back(Piece{ std::string(PANE_NAME[q]) + " " + paneRatio(pr[q]), pr[q].on ? 1 : 3 }); }
+        L.push_back(c); } }
 }
 } // namespace sspk
 #endif
