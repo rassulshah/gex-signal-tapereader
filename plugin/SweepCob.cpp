@@ -860,7 +860,7 @@ int SWC_CLASS::draw(void) {
 extern "C" cppExtension* CreateExtension(void) {
     SWC_CLASS* p = new SWC_CLASS();
     p->setArrayCount(1);
-#if defined(SWC_HTF)
+#if defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // (1.82.0) on the 3-hour price chart
     p->setDescription("LRA Price Wave HTF - the 3-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P, key-level lines. Add to the price pane of a 3-hour chart.");
     p->setVersion("1.85.0");   // = swc::VERSION (gex-build reads this literal)
