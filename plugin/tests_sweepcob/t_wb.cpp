@@ -67,7 +67,7 @@ static int tpocTests() {
     const int f = z.first; z.X = [f](int k) { return 10.0 + (k - f) * 9.0; }; z.Y = [](double px) { return 100.0 + (86.5 - px) * 1500.0; };
     bool badge = false; for (const swc::Prim& p : swc::zigLayout(E, z, nullptr, &V3)) if (p.k == 1 && p.s == "Tpoc" && std::abs(p.x0 + (p.x1 - p.x0) / 2 - (int)std::lround(z.X(V3.W[(size_t)p0].e))) <= 2) badge = true;   // the badge text sits centred on the pivot candle
     C(badge, "the Tpoc badge is drawn on the 7:57 pivot");
-    C(V3.W[(size_t)p0].rev == V3.W[(size_t)p0].e, "(1.85.0) the POC Rev: the Tpoc pivot candle (red, high 85.31 a cent short of P 85.32 - inside the Tpoc allowance, Rassul 20:44 \"use tpoc rules for the pivot\") is its own R");   // was (1.67.0) "a Rev (blue-dot candle) follows the Tpoc"
+    C(V3.W[(size_t)p0].rev == V3.W[(size_t)p0].e + 3, "(1.87.0) one R rule after every test: the first red candle from the 7:57 Tpoc pivot with its high over the pivot candle's low and Thrust or PIC 1.2x+ is 8:06 AM (Thrust 1.95, PIC 3.27) - the pivot candle itself (0.86 / 0.00) and 8:00 / 8:03 are too small");   // was (1.85.0) the POC Rev on the 7:57 pivot candle (no size rule)   // was (1.67.0) "a Rev (blue-dot candle) follows the Tpoc"
     return fail - f0;
 }
 
