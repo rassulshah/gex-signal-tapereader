@@ -139,7 +139,8 @@ int main() {
       G.B[33].l = 94.75; G.B[33].h = 96; swc::Wave p2; p2.s = 30; p2.e = 33; p2.conf = 35; p2.dir = -1; G.done(p2);
       C(G.W.back().fail && !G.W.back().lvp && G.looks.empty(), "a pullback through the origin = Fail, the look ends");
       // not a Cob: same wave but the pivot bar closes back UNDER the level; or the ratio is 1.7
-      swc::Engine G2 = G; G2.B[24].c = 95.9; G2.looks.clear(); swc::Wave c2 = c; G2.done(c2); C(!G2.W.back().cob, "no close back over the level: not a Cob");
+      swc::Engine G2 = G; G2.B[24].c = 95.9; G2.looks.clear(); swc::Wave c2 = c; G2.done(c2); C(G2.W.back().cob && G2.W.back().lv == "S1", "(1.89.0) the high back over the level, close under it: still a Cob (as lsCobSignal)");
+      { swc::Engine G2b = G; G2b.hs[20].s1 = 100; G2b.hs[20].s2 = 100; G2b.looks.clear(); swc::Wave c2b = c; G2b.done(c2b); C(!G2b.W.back().cob, "(1.89.0) the wave never trades back over the level (high 99.5 < 100): not a Cob"); }
       swc::Engine G3 = G; G3.hs[20].s1ok = false; G3.hs[20].s2ok = false; swc::Wave c3 = c; G3.done(c3); C(!G3.W.back().cob && G3.W.back().lv.empty(), "no standing level swept: not a Cob");
       { swc::Engine G5 = G; G5.looks.clear(); G5.B[8].l = 80; G5.B[8].h = 82; G5.X[1].loI = 8; swc::Wave c5 = c; G5.done(c5);   // the session low bar is far below: its high 82 < origin 95
         C(!G5.W.back().cob && G5.offExt_ == 1, "a swept level + 2.25x away from the session low bar: not a Cob");
