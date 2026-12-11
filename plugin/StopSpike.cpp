@@ -59,7 +59,7 @@
 #include <vector>
 #include <sys/stat.h>
 
-#define STOPSPIKE_VERSION "1.7.0"   // (1.7.0, Rassul 2026-12-11 09:00-09:35 CT "take that away and use something else", "keep the stoprun spike there also", "a stop run strip at the bottom of the pane ... two lines ... letters", "Build"): every candle gets its WHY bar (green = buyers hit + bids added / offers pulled, red = the mirror; solid = market orders, dark = limit orders; the ratio vs the last 20 candles from 3.0x) from the pane's own decided order-feed record (S.ser.bars, reloaded after a restart); each shown stop run = a dot under its candle (09:59 "instead of having those stop run spikes just have a dot") with 2 lines of letters next to it (S B T Y V / L W A C K F); the refill A is gone (no refill tracking, no LRA-Absorb file, no A drawn)
+#define STOPSPIKE_VERSION "1.7.1"   // (1.7.0, Rassul 2026-12-11 09:00-09:35 CT "take that away and use something else", "keep the stoprun spike there also", "a stop run strip at the bottom of the pane ... two lines ... letters", "Build"): every candle gets its WHY bar (green = buyers hit + bids added / offers pulled, red = the mirror; solid = market orders, dark = limit orders; the ratio vs the last 20 candles from 3.0x) from the pane's own decided order-feed record (S.ser.bars, reloaded after a restart); each shown stop run = a dot under its candle (09:59 "instead of having those stop run spikes just have a dot") with 2 lines of letters next to it (S B T Y V / L W A C K F); the refill A is gone (no refill tracking, no LRA-Absorb file, no A drawn)
 // was #define STOPSPIKE_VERSION "1.6.5"   // (1.6.5 (2026-12-10, the exchange replay: on a FILL, IRT's buySell is the AGGRESSOR's side - 100% of 821,726 Dec 8 fills: buySell 1 printed at the ask against a resting offer): buyers / sellers were swapped - a sell-stop run at a low was counted as buying; the refill side too)
 // was #define STOPSPIKE_VERSION "1.6.4"   // (1.6.4: SR + A share a candle's slot, no ratio overprint, the A keeps its own threshold)   // (1.6.3: review - a new wave rebuilds the absorption baseline from the candles already fed; one stop run per pivot never removes a drawn one)   // (1.6.2: the pivot within 2 candles = the confirmation window, fixed, not tuned)   // (1.6.1: the absorption setting per market from LRA-Absorb-<MKT>.csv, the nightly lra.liqabs_score)   // (1.6.0, 2026-12-09: refill absorption A in the pullback of Price Wave's latest Rly / Cob - StopSpikeLogic.h AbsDecider; A bars in the pane, A inside, the ratio on top)   // was "1.5.0"   // (1.5.0, 2026-12-09: PIVOT_BARS per market from LRA-StopSpike-<MKT>.csv, the nightly lra.stopspike_score)   // (1.4.0, 2026-12-09: shown only with a pivot on the stop-run candle or within 3 after it, one per pivot - StopSpikeLogic.h) (1.3.4: + PWH / PWL) (1.3.3: level order ON > London > Asia > day > week > hours) (1.3.2, 2026-12-08: no calls on a session history with a hole or a late start; re-feed when the chart history fills in) was 1.3.1 - = sspk::VERSION = both setVersion literals (1.3.1, 2026-12-07 review: the board post throttle restored)
 
@@ -593,7 +593,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);                     // its own pane, draws itself; the mouse picks the candle the box reads
     p->setExtendedFlags(CALL_CONTINUOUSLY);                              // the order feed keeps coming while no trade prints
     p->setDescription("LRA Stop Spike - confirmed stop runs at key levels (market-by-order feed). Every candle: its WHY bars - green = buyers hit + bids added / offers pulled near price, red = sellers hit + offers added / bids pulled (solid = market orders, dark = limit orders), the ratio vs the last 20 candles of the same part of the session from 3.0x. Each confirmed stop run: a dot under its candle (red = buy stops run at a high, green = sell stops run at a low) and two lines of letters next to it - what spiked (S speed, B burst, T stops swept, Y tiny stops, V volume 99+) and its type (L big lots, W big sweep, A absorbed burst, C crowded tiny stops, K stop cascade, F fast push). The box: the read of the stop run under the mouse (or the latest one), or the why and the four data points of the candle under the mouse. Shown only once confirmed; never repainted. lsStopSpikeMarks puts SR / SRc and c on the price chart.");
-    p->setVersion("1.7.0");
+    p->setVersion("1.7.1");
     return p;
 }
 
@@ -679,7 +679,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Stop Spike marks (price chart) - SR over the high (under the low) of each CONFIRMED stop-run candle lsStopSpike decided from the order feed, SRc when the candle confirmed itself, c on the confirming candle. Red = buy stops run at a high, green = sell stops run at a low. Never repainted.");
-    p->setVersion("1.7.0");
+    p->setVersion("1.7.1");
     return p;
 }
 #endif

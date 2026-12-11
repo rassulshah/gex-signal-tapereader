@@ -8,7 +8,7 @@ static int fails = 0, passes = 0;
 static std::string text(const sspk::Line& L) { std::string t; for (const sspk::Piece& p : L) t += p.t; return t; }
 int main() {
     using namespace sspk;
-    CHECK(std::string(VERSION) == "1.7.0", "version 1.7.0");
+    CHECK(std::string(VERSION) == "1.7.1", "version 1.7.1");
     {   // the market part = buyers hit (resting offers filled) - sellers hit (resting bids filled); the limit part = bids (added - pulled) - offers (added - pulled)
         const Why a = whyOf(/*hitBid*/ 6852, /*hitAsk*/ 7862, /*addBid*/ 65622, /*pullBid*/ 58236, /*addAsk*/ 63152, /*pullAsk*/ 56166);   // ES 9:30 AM Dec 10 (the pane's record)
         CHECK(a.ok && a.mBuy == 1010 && a.mSell == 0 && a.lUp == 400 && a.lDn == 0 && a.green() == 1410 && a.red() == 0 && a.net() == 1410, "ES 9:30: buyers +1,010 hit, book up +400 -> green 1,410");
@@ -101,12 +101,12 @@ int main() {
         const long long base = 20000LL * 86400 + 9 * 3600;
         auto mk = [&](int k, long long o, long long h, long long l, long long c, long long vol, long long stops) {
             Candle x; x.end = base + 180LL * k; x.o = o; x.h = h; x.l = l; x.c = c; x.vol = vol; x.hasFlow = true; x.f.ok = true; x.f.s[0] = stops; x.f.s[1] = 1; x.f.ps = 1; x.f.bu[0] = 1; x.f.ct[0] = 1; return x; };
-        int k = 0; for (; k < 30; ++k) d.add(mk(k, 99, 100, 98, 99, k == 25 ? 1000 : 100, 1));
-        d.add(mk(k++, 100, 103, 99, 102, 500, 10));          // BV 4: turned away
-        const int B = k; d.add(mk(k++, 104, 105, 101, 101, 2000, 30));   // BV 31, red at a high: SRc at once
-        const bool called = d.calls.size() == 1 && d.calls[0].srEnd == base + 180LL * B && d.calls[0].bv == 31; d.calls.clear();
+        int k = 0; for (; k < 70; ++k) d.add(mk(k, 99, 100, 98, 99, k == 65 ? 1000 : 100, 1));
+        d.add(mk(k++, 100, 103, 99, 102, 500, 10));          // BV 4 (under 50): turned away
+        const int B = k; d.add(mk(k++, 104, 105, 101, 101, 2000, 30));   // BV 71, red at a high: SRc at once
+        const bool called = d.calls.size() == 1 && d.calls[0].srEnd == base + 180LL * B && d.calls[0].bv == 71; d.calls.clear();
         d.add(mk(k++, 101, 102, 99, 100, 100, 1)); d.add(mk(k++, 100, 101, 98, 99, 100, 1));
-        CHECK(called && d.calls.empty() && d.bvDrops.empty(), "BV: the push called at BV 31; its BV 4 candle is not logged as turned away");
+        CHECK(called && d.calls.empty() && d.bvDrops.empty(), "BV: the push called at BV 71; its BV 4 candle is not logged as turned away");
         CHECK(d.bvAt(0) == -1 || d.bvAt(0) == 0, "BV: the first candle has nothing before it"); }
     std::printf("%d passed, %d failed\n", passes, fails); return fails ? 1 : 0;
 }

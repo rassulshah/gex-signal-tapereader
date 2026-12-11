@@ -97,17 +97,17 @@ static void session(const std::string& mkt, const std::string& fx, double tick) 
         // (1.7.0) THE BV RULE on the same data: every call's candle had BV >= 20; the first call's candle forced to BV 19 is never called and is
         // logged once as an L line (unless a candle of its window with BV >= 20 takes over); forced to exactly 20 it is called as before
         bool allBv = true; std::string first; for (auto& r : R) { sspk::Journal Jr; Jr.add(r); if (Jr.calls.empty() || Jr.calls.begin()->second.bv < sspk::SR_BV_MIN) allBv = false; if (first.empty()) first = r; }
-        CHECK(!R.empty() && allBv, mkt + " BV: every decided stop-run candle has BV >= 20");
+        CHECK(!R.empty() && allBv, mkt + " BV: every decided stop-run candle has BV >= SR_BV_MIN");
         if (!first.empty()) { sspk::Journal J0; J0.add(first); const sspk::Call k0 = J0.calls.begin()->second;
-            std::map<long long, int> o19{ { k0.srEnd, 19 } }, o20{ { k0.srEnd, 20 } }; std::set<std::string> F2, F3; std::vector<std::string> R19, R20, D19, D20;
+            std::map<long long, int> o19{ { k0.srEnd, sspk::SR_BV_MIN - 1 } }, o20{ { k0.srEnd, sspk::SR_BV_MIN } };   /* just under / exactly at the rule */ std::set<std::string> F2, F3; std::vector<std::string> R19, R20, D19, D20;
             reference(mkt, v, half, h, L, F2, R19, &D19, &o19); reference(mkt, v, half, h, L, F3, R20, &D20, &o20);
             bool gone = true; for (auto& r : R19) { sspk::Journal Jr; Jr.add(r); if (Jr.calls.count(std::make_pair(k0.side, k0.srEnd))) gone = false; }
             bool logged = false; int nL = 0; for (auto& l : D19) { sspk::Journal Jl; Jl.add(l); if (Jl.bad == 0 && Jl.drops.count(std::make_pair(k0.side, k0.srEnd))) { logged = true; ++nL; } }
             bool taken = false; for (auto& r : R19) { sspk::Journal Jr; Jr.add(r); for (auto& kv : Jr.calls) if (kv.second.side == k0.side && std::llabs(kv.second.srEnd - k0.srEnd) <= 3 * 180) taken = true; }
-            CHECK(gone && (logged || taken) && nL <= 1, mkt + " BV: the first stop run's candle at BV 19 is not called (logged " + std::to_string(nL) + ", another candle of its window " + (taken ? "took over" : "none") + ")");
+            CHECK(gone && (logged || taken) && nL <= 1, mkt + " BV: the first stop run's candle just under the rule is not called (logged " + std::to_string(nL) + ", another candle of its window " + (taken ? "took over" : "none") + ")");
             auto noBv = [](std::vector<std::string> X) { for (auto& x : X) x = x.substr(0, x.rfind('|')); return X; };   // the last field is the BV itself
-            CHECK(noBv(R20) == noBv(R), mkt + " BV: at exactly BV 20 the decisions are the same");
-            if (logged) { std::set<std::string> F4; std::vector<std::string> R4, D4; reference(mkt, v, half, h, L, F4, R4, &D4, &o20, &D19);   // the restart: BV now 20, the L line read back
+            CHECK(noBv(R20) == noBv(R), mkt + " BV: exactly at the rule the decisions are the same");
+            if (logged) { std::set<std::string> F4; std::vector<std::string> R4, D4; reference(mkt, v, half, h, L, F4, R4, &D4, &o20, &D19);   // the restart: BV now at the rule, the L line read back
                 bool called = false; for (auto& r : R4) { sspk::Journal Jr; Jr.add(r); if (Jr.calls.count(std::make_pair(k0.side, k0.srEnd))) called = true; }
                 CHECK(!called && D4.empty(), mkt + " BV: (review) a candle turned away stays turned away after a restart (no repaint, no second L line)"); } } }
     h.visFrom = 0; h.visTo = (int)h.bars.size() - 1;
@@ -197,7 +197,7 @@ static void session(const std::string& mkt, const std::string& fx, double tick) 
     dispose(p);
 }
 int main() {
-    CHECK(std::string(STOPSPIKE_VERSION) == sspk::VERSION && std::string(STOPSPIKE_VERSION) == "1.7.0", "versions");
+    CHECK(std::string(STOPSPIKE_VERSION) == sspk::VERSION && std::string(STOPSPIKE_VERSION) == "1.7.1", "versions");
     {   // (1.2.0) V and the overnight parts: the journal keeps reading 1.1.0 lines, a 1.2.0 line carries the volume + BVMax; BVMax counts
         sspk::Call k; k.side = -1; k.srEnd = 1000; k.confEnd = 1000; k.tb = 0; k.lvl = "AsiaLO"; k.vol = 602; k.vnb = 99; k.bv = 37;
         const std::string l17 = sspk::callLine(k); const std::string l12 = l17.substr(0, l17.rfind('|')); std::string l11 = l12.substr(0, l12.rfind('|')); l11 = l11.substr(0, l11.rfind('|'));
