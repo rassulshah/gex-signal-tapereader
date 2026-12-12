@@ -14,7 +14,14 @@
  *  On a 3-hour+ chart the window starts at the END of point 2's 3-hour candle (the pullback inside that candle is not counted).
  *  Independent review 2026-12-09 19:10 CT: 14 findings fixed before the first install (see LiqProfileLogic.h).
  *  No settings (defaults; the nightly may tune BIG_LOTS / MIN_REST_S in lsFlexLevels\LRA-LiqProfile-<MKT>.csv). Never touches orders.
+ *  (1.6.1, 2026-12-11 20:41 CT Rassul "i have removed liq profile and am using liquidity column seperately independently", "go") this file is
+ *  ALSO lsLiquidityColumn (LiquidityColumn.cpp = this file + LQP_COLUMN 1): the same order feed, saved orders, profile, traces and LPoc, drawn
+ *  only as the column in the Limit Profile's slot (no boxes on the candles, no level strip). One writer per day file in the whole IRT (both
+ *  DLLs): a board lock (LRA_LQDW_), refreshed every 5 s; a reader takes over the file when the writer stops.
  ********************************************************************************/
+#ifndef LQP_COLUMN
+#define LQP_COLUMN 0   // 1 = lsLiquidityColumn (LiquidityColumn.cpp)
+#endif
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -34,10 +41,15 @@
 #include "MarketKey.h"
 #include "NearLevels.h"   // (1.1.0) the key levels named inside a target box
 #include "LevelLiqLogic.h"   // (1.2.0) the level strip (includes ProfileBoard.h)
-#include "LiqColumnLogic.h"   // (1.6.0) the record for lsLiquidityColumn (LRA_LCD_)
+#include "LiqColumnLogic.h"   // (1.6.0) the column's boxes / LPoc rules (and the LRA_LCD_ record)
 #include "BannerBoard.h"     // (1.2.0) the slot from the Limit Profile, the profiles' shared records
+#include "ColumnBoard.h"     // (1.6.1) the column's LPoc line stops at the price area's right edge
 #include "HostSlot.h"
+#if LQP_COLUMN
+#define LSPERF_PLUGIN "LiquidityColumn"
+#else
 #define LSPERF_PLUGIN "LiqProfile"
+#endif
 #include "PerfGuard.h"
 #include "SettingsGuard.h"
 #include <algorithm>
@@ -60,7 +72,8 @@
 #endif
 
 #define LQP_T135 1796900220LL   // 2026-12-10 10:57 CT (local s): 1.3.5, the only version that booked traded-through orders as fills, was built after this
-#define LQP_VERSION "1.6.0"   // (1.6.0, Rassul 2026-12-11 19:08 CT "go" on the Liquidity Profile column): the current wave's boxes published for lsLiquidityColumn (LRA_LCD_, LiqColumnLogic.h) - lots x seconds of every zone box, minBox and each box's busiest price at / below the 50%; nothing drawn here changes
+#define LQP_VERSION "1.6.1"   // (1.6.1, 2026-12-11 20:41 CT Rassul "using liquidity column seperately independently", "go"): the engine also builds lsLiquidityColumn (LQP_COLUMN); one writer per day file across both DLLs (board lock LRA_LQDW_)
+// was #define LQP_VERSION "1.6.0"   // (1.6.0, Rassul 2026-12-11 19:08 CT "go" on the Liquidity Profile column): the current wave's boxes published for lsLiquidityColumn (LRA_LCD_, LiqColumnLogic.h) - lots x seconds of every zone box, minBox and each box's busiest price at / below the 50%; nothing drawn here changes
 // was #define LQP_VERSION "1.5.0"   // (1.5.0, Rassul 2026-12-11 09:11-09:12 CT "the only thing that should have changed is the overnight values for the boxes", "because of the session differences") the big-order size by session: BIG_LOTS_ASIA / BIG_LOTS_LON in the params file
 // was #define LQP_VERSION "1.4.0"   // (1.4.0, 11:2x Rassul "check the indicators to ensure there are no bugs like these ? i need to know when liquidity was taken, when stops were taken ... the profiles must be accurate"): checked against the exchange's own order-by-order record (Dec 8 replay) - an order price traded through is ENDED, not booked as filled; B / A only when lots taken >= lots pulled; a letter only after the feed is read past the deciding candle; "?" when the feed was dark; reloaded / resumed orders unconfirmed until heard of; coverage by event minutes
 // was #define LQP_VERSION "1.3.5"   // (1.3.5, 10:54 Rassul "why does it say pulled .. didn't it break ? didnt they take the liquidity"): held -> broken counts the lots taken in the break; traded-through orders = filled
@@ -74,7 +87,15 @@
 // was LQP_VERSION "1.2.1"   // (1.2.1: also the badges / options records read at any age - a chart IRT is not drawing (another tab) posts no fresh copy, and both profiles clear theirs when removed) (1.2.1, 2026-12-10 08:14 Rassul "there is no pullback , target or levels liquidity .. fix it"): the pullback / target boxes also follow Price Wave's latest Rly / Cob (no drawing needed); the strip's nodes brighter and their labels short enough to show
 // was LQP_VERSION "1.2.0"   // (1.2.0, 2026-12-10 Rassul "this really should be called the liquidity profile", "go"): the LEVEL STRIP between the Options Profile and the Key Levels column (LevelLiqLogic.h) - big resting orders at the key levels, their states, connectors, a 2-line read; the three profiles share ProfileBoard.h
 // was LQP_VERSION "1.1.0"   // (1.1.0: the target boxes beyond point 2 out to the 1.68 extension, LiqProfileLogic.h buildTargets)
+static const int LQC_COL_W = 130;   // (1.6.1) the column's width asked from the Limit Profile (it accepts 90..240)
+#ifndef LQC_HOST_VERSION
+#define LQC_HOST_VERSION LQP_VERSION   // lsLiquidityColumn's own version (LiquidityColumn.cpp sets it)
+#endif
+#if LQP_COLUMN
+#define LQP_NAME "LiquidityColumn"
+#else
 #define LQP_NAME "LiqProfile"
+#endif
 
 static long long lqMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 static short lqC(int v) { return (short)(v < -32000 ? -32000 : v > 32000 ? 32000 : v); }
@@ -147,11 +168,32 @@ struct LQState {
     lvq::Memory lvM; lvq::Result lvR; std::vector<pfb::Level> lvLevels; std::string lvSrc = "none"; long long boardMs = -100000, pfqMs = -100000;
     lqc::Col lcd; bool lcdOk = false;   /* (1.6.0) the column record, re-stamped once a second from board() while this plugin draws */ bool slotOk = false; bb::Rect slot; int lvDrawn = 0, lvConn = 0; std::string boardSym; long boardSpb = 0; std::string boardChart; std::vector<pfb::Opt> lvOpts;   // (1.2.0) the Options Profile's opR / OPoc / opS, read for combined reads (status only for now)
     long long statusMs = -100000, drawPre = 0, drawPost = 0; bool sawPre = false; std::string lastErr;
+    // (1.6.1) the column (lsLiquidityColumn): the published wave's boxes / LPoc (also the LRA_LCD_ record), where and what it drew
+    int kPub = -1; bool colOk = false; lqc::Col col; lqc::View view; cb::Peers peers;
+    std::string colPlace = "not drawn yet", lpocWhy = "-"; int colBoxes = 0, colSkipped = 0; bool lpocDrawn = false; long long colWMs = -100000;
     ~LQState() { delete dbo; }
 };
 
-// (review #8) one writer per day file in this IRT: a second chart of the same contract and bar size keeps its own memory but does not append
-static std::map<std::string, const void*>& lqOwners() { static std::map<std::string, const void*> m; return m; }
+// (review #8) one writer per day file in this IRT: a second chart of the same contract and bar size keeps its own memory but does not append.
+// (1.6.1) across DLLs too (lsLiqProfile and lsLiquidityColumn read the same files): a board lock "LRA_LQDW_<hash of the path>" = "<owner>|<ms>",
+// taken when a chart starts on the file (identify) or at the day roll, refreshed at every flush (5 s); older than 20 s = free for a chart that
+// STARTS (its owner stopped); never taken over mid-session (review); the owner = this DLL's name + the chart state's address
+static const long long LQ_LOCK_MS = 20000;
+static std::string lqLockKey(const std::string& path) { unsigned long long h = 1469598103934665603ULL; for (unsigned char c : path) { h ^= c; h *= 1099511628211ULL; }
+    char b[48]; std::snprintf(b, sizeof b, "LRA_LQDW_%016llx", h); return b; }
+static std::string lqOwnerTag(const void* me) { char b[64]; std::snprintf(b, sizeof b, "%s:%p", LQP_NAME, me); return b; }
+static bool lqTakeLock(const std::string& path, const void* me, long long ms) {   // true = this chart writes the file (taken or refreshed)
+    if (path.empty()) return false;
+    const std::string k = lqLockKey(path), tag = lqOwnerTag(me); std::string v;
+    if (bb::bbGet(k, v) && !v.empty()) { const size_t b = v.rfind('|'); long long at = -1;
+        const bool parsed = b != std::string::npos && bb::num(v.substr(b + 1), at);
+        if (parsed && v.substr(0, b) != tag && ms >= at && ms - at <= LQ_LOCK_MS) return false; }   // another chart's fresh lock
+    bb::bbSet(k, tag + "|" + std::to_string(ms)); return true;
+}
+static void lqDropLock(const std::string& path, const void* me) {
+    if (path.empty()) return;
+    const std::string k = lqLockKey(path); std::string v;
+    if (bb::bbGet(k, v) && v.rfind('|') != std::string::npos && v.substr(0, v.rfind('|')) == lqOwnerTag(me)) bb::bbSet(k, std::string()); }
 
 class LiqProfile : public cppExtension {
 public:
@@ -163,7 +205,13 @@ public:
     virtual int draw(void);
     HostSlot<LQState> slot_;
     void clear() { LQState* S = slot_.get(this, false); if (S) { unload(*S); release(*S); clearBoard(*S); } slot_.release(this); }
-    void clearBoard(LQState& S) { if (S.boardSym.empty()) return; bb::bbSet(bb::key("LRA_LVW_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_PFQ_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_PFP_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_LCD_", S.boardSym, S.boardSpb, S.boardChart), std::string()); S.boardSym.clear(); }
+    void clearBoard(LQState& S) { if (S.boardSym.empty()) return;
+#if LQP_COLUMN   // (1.6.1) the column's own entries only (a Liq Profile on the same chart keeps its strip; it re-posts LRA_PFP_ within 2 s)
+        bb::bbSet(bb::key("LRA_LCW_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_PFP_", S.boardSym, S.boardSpb, S.boardChart), std::string());
+#else
+        bb::bbSet(bb::key("LRA_LVW_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_PFQ_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_PFP_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_LCD_", S.boardSym, S.boardSpb, S.boardChart), std::string());
+#endif
+        S.boardSym.clear(); }
     void board(LQState& S);
     void levelStrip(LQState& S, long long now);
     void loadLvParams(LQState& S);
@@ -182,12 +230,28 @@ public:
     void drainFeed(LQState& S);
     void flush(LQState& S, bool force);
     void unload(LQState& S);
-    void release(LQState& S) { auto& o = lqOwners(); auto it = o.find(S.dayPath); if (it != o.end() && it->second == (const void*)&S) o.erase(it); S.writer = false; }
+    void release(LQState& S) { if (S.writer) lqDropLock(S.dayPath, (const void*)&S); S.writer = false; }
     void profiles(LQState& S, long long now);
     void status(LQState& S);
     void render(LQState& S, bool back);
     long long localSec(RTDATE d);
     long long chartNow(const LQState& S) const { return lqNowLocal() + S.tzOff; }
+#if LQP_COLUMN   // (1.6.1) the column (lsLiquidityColumn)
+    void drawColumn(LQState& S);
+    std::string columnStatus(const LQState& S) const;
+    int lcTextW(const std::string& t, int sz, bool bold) { FONT f; f.id = HELVETICA; f.size = (short)sz; f.style = bold ? BOLD : PLAIN; setFont(f); return (int)getTextWidth(t.c_str(), -1); }
+    void lcText(int x, int y, const std::string& t, COLOR col, int sz, bool bold, int align) {   // align 0 left, 1 right, 2 centre; y = the text's middle
+        FONT f; f.id = HELVETICA; f.size = (short)sz; f.style = bold ? BOLD : PLAIN; setFont(f); setTextColor(col);
+        const int yy = y - (int)(sz * 0.45f + 0.5f); RCT rc;
+        if (align == 1) { rc.set(lqC(x - 400), lqC(yy - sz), lqC(x), lqC(yy + sz)); rc.drawText(t.c_str(), false, true); }
+        else if (align == 2) { rc.set(lqC(x - 300), lqC(yy - sz), lqC(x + 300), lqC(yy + sz)); rc.drawText(t.c_str(), true, false); }
+        else { rc.set(lqC(x), lqC(yy - sz), lqC(x + 600), lqC(yy + sz)); rc.drawText(t.c_str(), false, false); } }
+    std::string lcFit(std::string t, int sz, bool bold, int avail) {   // too wide: the last words go, then letters
+        while (!t.empty() && lcTextW(t, sz, bold) > avail) { const size_t k = t.rfind(' '); if (k == std::string::npos || k == 0) t.pop_back(); else t.erase(k); }
+        return t; }
+    void lcBox(int l, int t, int r, int b, COLOR fill) { RCT rc; rc.set(lqC(l), lqC(t), lqC(r), lqC(b)); setPen(fill, 1, P_SOLID); rc.draw(0, fill, fill, DRAW_OPAQUE, PAT_SOLID); }
+    void lcSeg(int x1, int y1, int x2, int y2, COLOR col, int w) { setPen(col, (short)w, P_SOLID); PNT a; a.h = lqC(x1); a.v = lqC(y1); a.setDrawPosition(); PNT b; b.h = lqC(x2); b.v = lqC(y2); b.drawLineTo(); }
+#endif
     std::string dayFile(const LQState& S, long long now) const { return S.dayDir.empty() ? std::string() : S.dayDir + LQP_SEP + S.root + "-" + S.symKey + "-" + std::to_string(S.spb) + "-" + lqYmd(now) + ".csv"; }
 };
 
@@ -233,7 +297,7 @@ bool LiqProfile::identify(LQState& S) {
         S.toolPath = fx.empty() ? std::string() : fx + LQP_SEP "BlockProfile" LQP_SEP + root + "-" + std::to_string(spb) + ".txt";
         S.dayDir = fx.empty() ? std::string() : fx + LQP_SEP "LiqProfile";
         S.latch.clear(); S.latchDay.clear(); S.latchSeq = 0;   // (1.3.2) another contract / bar size: its traces go
-        S.tools.clear(); S.lcdOk = false; S.toolStamp = -2; S.toolMs = -100000; S.n = 0; S.B.clear(); S.T.clear(); S.prof.clear(); S.profMs = -100000;
+        S.tools.clear(); S.lcdOk = false; S.colOk = false; S.kPub = -1; S.toolStamp = -2; S.toolMs = -100000; S.n = 0; S.B.clear(); S.T.clear(); S.prof.clear(); S.profMs = -100000;
         if (feedChange) { delete S.dbo; S.dbo = nullptr; S.dboDead = false; S.blocked = false; S.attempt = 0; S.lastEventMs = -1; S.firstEvent = 0; S.tzSet = false; S.tzOff = 0; S.lastEvT = 0; }
         S.trk = lqp::Tracker(); S.trk.big = lqp::bigLotsFor(S.mkt); S.trk.openMin = lqp::rthOpenMin(S.mkt); S.heart.clear(); S.lastHeart = 0; S.capNow = false; S.buf.clear(); S.paramStamp = -2; S.paramMs = -100000;
         S.lvP = lvq::Params(); S.lvP.boxTicks = lvq::boxTicksFor(S.mkt); S.lvStamp = -2; S.lvMs = -100000; S.lvM = lvq::Memory(); S.lvR = lvq::Result(); S.lvLevels.clear(); S.slotOk = false;   // (1.2.0)
@@ -243,7 +307,7 @@ bool LiqProfile::identify(LQState& S) {
         for (int d = days - 1; d >= 0; --d) loadDay(S, dayFile(S, now - (long long)d * 86400), now);
         S.trk.sortSegs();
         S.dayYmd = lqYmd(now); S.dayPath = dayFile(S, now);
-        auto& o = lqOwners(); if (!S.dayPath.empty() && o.find(S.dayPath) == o.end()) { o[S.dayPath] = (const void*)&S; S.writer = true; } else S.writer = false;
+        S.writer = lqTakeLock(S.dayPath, (const void*)&S, lqMs());
     }
     return true;
 }
@@ -339,8 +403,10 @@ void LiqProfile::loadTools(LQState& S) {
 void LiqProfile::openFeed(LQState& S) {
     if (S.dbo || S.dboDead || S.blocked || S.attempt >= 2) return;
     if (S.attempt == 1 && S.lastEventMs >= 0) return;
-    const std::string guard = S.dayDir.empty() ? std::string() : S.dayDir + LQP_SEP "_opening-" + S.root + "-" + S.symKey + "-" + std::to_string(S.spb) + ".txt";
-    if (S.attempt == 0 && !guard.empty() && lqStamp(guard) >= 0) { S.blocked = true; return; }
+    const std::string guard = S.dayDir.empty() ? std::string() : S.dayDir + LQP_SEP "_opening-" + (LQP_COLUMN ? std::string("col-") : std::string()) + S.root + "-" + S.symKey + "-" + std::to_string(S.spb) + ".txt";   // (1.6.1) one per DLL
+    if (S.attempt == 0 && !guard.empty()) {   // (1.6.1 review) either DLL's guard (lsLiqProfile / lsLiquidityColumn open the same feed)
+        const std::string tail = S.root + "-" + S.symKey + "-" + std::to_string(S.spb) + ".txt";
+        if (lqStamp(S.dayDir + LQP_SEP "_opening-" + tail) >= 0 || lqStamp(S.dayDir + LQP_SEP "_opening-col-" + tail) >= 0) { S.blocked = true; return; } }
     if (!guard.empty()) { lqMkdir(lqFlex()); lqMkdir(S.dayDir); std::ofstream g(guard.c_str(), std::ios::trunc); g << "opening DEPTH_BY_ORDER\n"; }
     try { S.dbo = new (std::nothrow) DEPTH_BY_ORDER(S.attempt == 0 && !S.sym.empty() ? S.sym.c_str() : NULL); }
     catch (...) { S.dboDead = true; }
@@ -403,10 +469,13 @@ void LiqProfile::drainFeed(LQState& S) {
 
 void LiqProfile::flush(LQState& S, bool force) {
     const long long ms = lqMs(); if (!force && ms - S.flushMs < 5000 && ms >= S.flushMs) return; S.flushMs = ms;
-    if (S.buf.empty() || S.dayDir.empty() || !S.writer) { if (!S.writer || S.buf.size() > 200000) S.buf.clear(); return; }
+    if (S.dayDir.empty()) { S.buf.clear(); return; }
     const long long now = chartNow(S); const std::string ymd = lqYmd(now);
-    if (ymd != S.dayYmd) { const std::string np = dayFile(S, now); auto& o = lqOwners(); release(S); S.dayYmd = ymd; S.dayPath = np;
-        if (o.find(np) == o.end()) { o[np] = (const void*)&S; S.writer = true; } else { S.buf.clear(); return; } }
+    if (ymd != S.dayYmd) { release(S); S.dayYmd = ymd; S.dayPath = dayFile(S, now); S.writer = lqTakeLock(S.dayPath, (const void*)&S, ms); }   // the day roll: the first chart to roll writes (as 1.6.0)
+    else if (S.writer) S.writer = lqTakeLock(S.dayPath, (const void*)&S, ms);   // (1.6.1) refreshed; refused only when another chart started while this one was stalled 20 s+ -> it stops writing
+    // (1.6.1 review) a reader NEVER takes over mid-session: the writer's open orders and its last 5 s are not in the reader's file lines, so a
+    // hand-over would write pieces twice (no order id on S| lines) or lose them - as 1.6.0, the second tracker keeps its own memory only
+    if (S.buf.empty() || !S.writer) { if (!S.writer || S.buf.size() > 200000) S.buf.clear(); return; }
     lqMkdir(lqFlex()); lqMkdir(S.dayDir);
     FILE* f = std::fopen(S.dayPath.c_str(), "ab"); if (!f) { ++S.writeFails; if (S.buf.size() > 200000) S.buf.clear(); return; }
     std::string all; if (S.vPath != S.dayPath) all = std::string("V|") + LQP_VERSION + "|" + std::to_string(now) + "\r\n";   // (1.4.0) which version wrote what follows
@@ -446,6 +515,7 @@ void LiqProfile::profiles(LQState& S, long long now) {
     S.prof.assign(S.tools.size(), lqp::Profile()); S.tgt.assign(S.tools.size(), lqp::Targets());
     S.pbT.assign(S.tools.size(), std::vector<lqp::Trace>()); S.tgT.assign(S.tools.size(), std::vector<lqp::Trace>());
     const int kPub = S.pwIdx >= 0 ? S.pwIdx : (int)S.tools.size() - 1;   // (1.6.0) the wave the Levels Read and the column get
+    S.kPub = kPub;
     for (size_t k = 0; k < S.tools.size(); ++k) { const bpt::Tool& t = S.tools[k];
         if (!t.sym.empty() && !S.sym.empty() && t.sym != S.sym) continue;     // another contract (lsBlockProfile rolls it)
         S.prof[k] = lqp::build(S.trk, t.p1, t.t1, t.p2, t.t2, S.B, now, S.heart, (int)k == kPub);
@@ -470,7 +540,11 @@ void LiqProfile::profiles(LQState& S, long long now) {
                 if ((size_t)k < S.pbT.size() && (size_t)i < S.pbT[(size_t)k].size()) { const lqp::Trace& tr = S.pbT[(size_t)k][(size_t)i];   // (1.6.0 review) the decided traces as drawn
                     if (tr.st && lqc::letterOk((int)(unsigned char)tr.st)) { c.st[i] = tr.st; c.tr[i] = std::isfinite(tr.ratio) && tr.ratio > 0 ? tr.ratio : 0; c.fl[i] = std::max(0LL, tr.filled); c.pl[i] = std::max(0LL, tr.pulled); } } }
             if (c.t2 > 0 && c.org != c.ext) { cv = lqc::enc(ms, c); S.lcd = c; } }
-        S.lcdOk = !cv.empty(); bb::bbSet(bb::key("LRA_LCD_", S.sym, S.spb, S.chart), cv); }
+        S.colOk = !cv.empty(); if (S.colOk) { S.col = S.lcd; S.view = lqc::view(S.col); }   // (1.6.1) the column draws exactly this
+#if !LQP_COLUMN
+        S.lcdOk = !cv.empty(); bb::bbSet(bb::key("LRA_LCD_", S.sym, S.spb, S.chart), cv);
+#endif
+    }
     { const std::string fx = lqFlex(); if (!fx.empty()) S.lv = nl::levels(S.lvc, fx + LQP_SEP, S.mkt, S.sym, ms, (long long)std::time(nullptr)); }   // (1.1.0) cached, re-read at most every 5 s
 }
 
@@ -501,8 +575,12 @@ void LiqProfile::board(LQState& S) {
     if (S.sym.empty()) return;
     if (!S.boardSym.empty() && (S.boardSym != S.sym || S.boardSpb != S.spb || S.boardChart != S.chart)) clearBoard(S);   // the chart changed symbol / bar size
     S.boardSym = S.sym; S.boardSpb = S.spb; S.boardChart = S.chart;
+#if LQP_COLUMN
+    bb::bbSet(bb::key("LRA_LCW_", S.sym, S.spb, S.chart), std::to_string(ms) + "|" + std::to_string(LQC_COL_W));   // (1.6.1) the column's slot
+#else
     bb::bbSet(bb::key("LRA_LVW_", S.sym, S.spb, S.chart), std::to_string(ms) + "|" + std::to_string(LV_W));
-    if (S.lcdOk) bb::bbSet(bb::key("LRA_LCD_", S.sym, S.spb, S.chart), lqc::enc(ms, S.lcd));   // (1.6.0) the column record stays fresh while this plugin draws (a quiet chart); a stalled plugin ages out in 30 s
+    if (S.lcdOk) bb::bbSet(bb::key("LRA_LCD_", S.sym, S.spb, S.chart), lqc::enc(ms, S.lcd));
+#endif   // (1.6.0) the column record stays fresh while this plugin draws (a quiet chart); a stalled plugin ages out in 30 s
 }
 
 // every 2 s: the key levels (the Levels profile's own badges when it publishes them, else the key-level files), the nodes, the read, and the
@@ -601,7 +679,7 @@ void LiqProfile::renderStrip(LQState& S) {
 void LiqProfile::status(LQState& S) {
     const long long ms = lqMs(); if (ms - S.statusMs < 30000 && ms >= S.statusMs) return; S.statusMs = ms;
     const std::string fx = lqFlex(); if (fx.empty()) return;
-    std::string o = std::string("LiqProfile ") + LQP_VERSION + "\nMARKET," + S.mkt + " (" + S.root + ") " + S.sym + "," + std::to_string(S.spb) + "s\n";
+    std::string o = std::string(LQP_NAME) + " " + (LQP_COLUMN ? std::string(LQC_HOST_VERSION) + " (engine LiqProfile " + LQP_VERSION + ")" : std::string(LQP_VERSION)) + "\nMARKET," + S.mkt + " (" + S.root + ") " + S.sym + "," + std::to_string(S.spb) + "s\n";
     o += "MBO," + std::string(S.blocked ? "not opened (crash guard file present: delete LiqProfile\\_opening-*.txt to retry)" : S.dboDead ? "feed fault - reload the indicator"
          : !S.dbo ? "not opened" : S.lastEventMs < 0 ? "waiting for events" : "live") + ",events " + std::to_string(S.dboEvents) + ",backlog " + std::to_string(S.backlog)
          + ",silences ended " + std::to_string(S.gaps) + (S.firstEvent ? ",first event " + lqHm(S.firstEvent) : std::string()) + ",chart-PC clock " + std::to_string(S.tzOff / 60) + " min"
@@ -626,6 +704,7 @@ void LiqProfile::status(LQState& S) {
             for (int i = 0; i < lqp::TGT_BOXES; ++i) o += " " + lqp::ratioText(G.ratio[i]);
             o += ",filled"; for (int i = 0; i < lqp::TGT_BOXES; ++i) o += " " + std::to_string(G.filled[i]);
             o += "\n"; } }
+#if !LQP_COLUMN
     o += "LEVELS," + std::to_string(S.lv.size()) + " (" + S.lvc.note + ")\n";
     { const lvq::Result& L = S.lvR;   // (1.2.0)
       o += "LEVEL_STRIP," + std::string(S.slotOk ? "slot " + std::to_string(S.slot.l) + "-" + std::to_string(S.slot.r) : std::string("no slot (needs Limit Profile 2.93+ with room left of its Key Levels column)"))
@@ -634,20 +713,27 @@ void LiqProfile::status(LQState& S) {
            + ",filled kept " + std::to_string(S.lvM.filled.size()) + ",broken levels " + std::to_string(S.lvM.broken.size()) + ",pulls tracked " + std::to_string(S.trk.pulls.size()) + "\n";
       { std::string os; for (const pfb::Opt& q : S.lvOpts) os += (os.empty() ? "" : " ") + q.role + " " + pfb::num(q.px) + " " + lqp::ratioText(q.ratio); o += "PROFILES_SEEN,levels " + std::to_string(S.lvLevels.size()) + " (" + S.lvSrc + "),options " + (os.empty() ? std::string("none (no Options Profile 1.4.3+ on this chart, or its data is stale)") : os) + "\n"; }
       o += "LEVEL_READ," + (L.readOk[0] ? L.read[0] : std::string("-")) + " | " + (L.readOk[1] ? L.read[1] : std::string("-")) + "\n"; }
+#endif
     o += "DRAW,pre " + std::to_string(S.drawPre) + ",post " + std::to_string(S.drawPost) + (S.lastErr.empty() ? std::string() : ",last error " + S.lastErr) + "\n";
-    lqWrite(fx + LQP_SEP "LiqProfile.status-" + S.root + "-" + std::to_string(S.spb) + ".txt", o);
+#if LQP_COLUMN
+    o += columnStatus(S);
+#endif
+    lqWrite(fx + LQP_SEP LQP_NAME ".status-" + S.root + "-" + (LQP_COLUMN ? S.symKey + "-" : std::string()) + std::to_string(S.spb) + ".txt", o);   // (1.6.1) the column's names its contract
 }
 
 void LiqProfile::pump() {
     LQState* S = slot_.get(this, true); if (!S) return;
     if (!identify(*S)) {   // (1.6.0 review) no usable symbol / tick: the column record must not be kept fresh by board() from draw
         if (S->lcdOk) { S->lcdOk = false; if (!S->boardSym.empty()) bb::bbSet(bb::key("LRA_LCD_", S->boardSym, S->boardSpb, S->boardChart), std::string()); }
-        return; }
+        S->colOk = false; return; }
     feedBars(*S); loadTools(*S); loadParams(*S);
     drainFeed(*S);
     flush(*S, false);
     profiles(*S, chartNow(*S));
-    loadLvParams(*S); levelStrip(*S, chartNow(*S)); board(*S);   // (1.2.0)
+#if !LQP_COLUMN
+    loadLvParams(*S); levelStrip(*S, chartNow(*S));   // (1.2.0)
+#endif
+    board(*S);
     status(*S);
 }
 
@@ -746,13 +832,114 @@ void LiqProfile::render(LQState& S, bool back) {
     if (!back) drawTraces(S, used);
 }
 
+#if LQP_COLUMN
+// ---- (1.6.1) THE COLUMN (lsLiquidityColumn): in the slot the Limit Profile reserves LEFT of the Options Profile (LRA_LCW_ -> LRA_LCR_) ----------
+//   "< Liquidity" / "Up 8:15 PM" / "LPoc 5.5725"; the zone's boxes at 1.5x+ pointing left toward price (a decided box = its trace: outline green /
+//   red when it held, grey when it broke, "A 2.6x" and the lots inside); a grey line at the right edge from the origin to the extreme; the LPoc
+//   as a violet line from the extreme candle to the price area's right edge; "MBO nn% of pullback" in its own bottom row. No slot = nothing.
+static const COLOR LC_VIOLET = 0x006A55B8, LC_VIOLET_DIM = 0x00403560, LC_LPOC = 0x00A78BFA, LC_RATIO = 0x00C4B5FD, LC_HEAD = 0x00E6E8EC,
+                   LC_MUT = 0x008A909C, LC_SEP = 0x002C313D, LC_LINE = 0x004B5563;
+void LiqProfile::drawColumn(LQState& S) {
+    S.colBoxes = 0; S.colSkipped = 0; S.lpocDrawn = false; S.lpocWhy = "-";
+    RCT pane; pane.getPaneRect(false);
+    const int top = (int)pane.top, bot = (int)pane.bottom;
+    bb::Rect R; std::string v;
+    const bool slot = !S.sym.empty() && bb::bbGet(bb::key("LRA_LCR_", S.sym, S.spb, S.chart), v) && bb::decBanner(v, -1, R) && R.r - R.l >= 90 && R.l > (int)pane.left && R.r <= (int)pane.right + 1;
+    if (!slot) { S.colPlace = "no slot (no Limit Profile 2.94.0+ or no room): nothing drawn"; return; }
+    S.colPlace = "Limit Profile slot " + std::to_string(R.l) + "-" + std::to_string(R.r);
+    const int L = R.l, Rt = R.r, W = Rt - L, zf = 10, th = zf + 4;
+    const COLOR bg = getBackgroundColor();
+    lcBox(L, top, Rt, bot, bg);
+    lcSeg(L, top, L, bot, LC_SEP, 1);
+    lcText(L + W / 2, top + 4 + th / 2, "< Liquidity", LC_HEAD, zf, true, 2);
+    const int y2 = top + 4 + th + th / 2, y3 = y2 + th, yTop = top + 3 * th + 8;
+    if (!S.colOk) {   // why there is nothing yet
+        const std::string why = S.tools.empty() ? std::string("no Rly / Cob") : S.blocked ? std::string("MBO not opened") : S.dboDead ? std::string("MBO feed fault")
+                              : (S.lastEventMs < 0 && S.trk.segs.empty()) ? std::string("no order data yet") : std::string("pullback not started");
+        lcText(L + W / 2, y2, lcFit(why, zf, false, W - 6), LC_MUT, zf, false, 2); return; }
+    const lqc::Col& c = S.col; const lqc::View& w = S.view; const int dec = lqc::decimalsOf(S.tick);
+    lcText(L + W / 2, y2, lcFit(std::string(c.dir > 0 ? "Up " : "Down ") + lqc::hm12(c.t2) + (c.frozen ? " broken" : ""), zf, false, W - 6), LC_MUT, zf, false, 2);
+    if (std::isfinite(w.lpoc)) lcText(L + W / 2, y3, lcFit("LPoc " + lqc::priceText(w.lpoc, dec), zf, true, W - 6), LC_LPOC, zf, true, 2);
+    const bool lowCover = c.cover < 0.8;
+    const int yBot = lowCover ? bot - th - 4 : bot;   // the cover line has its own row: no bar under it
+    if (lowCover) { char cb2[48]; std::snprintf(cb2, sizeof cb2, "MBO %d%% of pullback", (int)std::lround(c.cover * 100));
+        lcText(L + W / 2, bot - 2 - th / 2, lcFit(cb2, zf, false, W - 6), LC_MUT, zf, false, 2); }
+    auto Y = [this](double px) { return (int)getVerticalDrawPosition((float)px); };
+    {   const int ya = Y(c.ext), yb = Y(c.org); const int a = std::max(yTop, std::min(ya, yb)), b = std::min(yBot, std::max(ya, yb));
+        if (b > a) lcSeg(Rt - 3, a, Rt - 3, b, LC_LINE, 1); }
+    struct Used { int l, t, r, b; };
+    std::vector<Used> used; used.reserve(lqc::ZONE * 2 + 2);
+    auto clash = [&used](const Used& u) { for (const Used& q : used) if (u.l < q.r && q.l < u.r && u.t < q.b && q.t < u.b) return true; return false; };
+    const int xR = Rt - 6, room = std::max(0, W - 52);
+    const COLOR fill = c.frozen ? LC_VIOLET_DIM : LC_VIOLET;
+    for (int i = 0; i < lqc::ZONE; ++i) {
+        if (!w.shown[i]) continue;
+        const int ya = Y(lqc::boxHi(c, i)), yb = Y(lqc::boxLo(c, i));
+        if (std::max(ya, yb) < yTop || std::min(ya, yb) > yBot) continue;
+        int t0 = std::max(yTop, std::min(ya, yb)) + 1, t1 = std::min(yBot, std::max(ya, yb)) - 1; if (t1 < t0) t1 = t0;
+        const int len = lqc::barLen(w.disp[i], w.maxRatio, room); if (len < 1) continue;
+        const int x0 = xR - len, ym = (t0 + t1) / 2;
+        const char st = c.st[i];
+        COLOR ink = c.frozen ? LC_MUT : LC_RATIO;
+        std::string lab = lqp::ratioText(w.disp[i]);
+        if (st) {   // the trace, as drawTraces: the outline, the letter + frozen ratio left of it, the lots inside it when they fit
+            const bool won = st == 'A' || st == 'H', sup = c.dir > 0;
+            const COLOR oc = !won ? C_TR_X : sup ? C_TR_G : C_TR_R; ink = !won ? C_TAG : sup ? C_TX_G : C_TX_R;
+            RCT r; r.set(lqC(x0), lqC(t0), lqC(xR), lqC(t1 + 1)); setPen(oc, 1, P_SOLID); r.draw(1, oc, oc, DRAW_OPAQUE, PAT_HOLLOW);
+            lab = std::string(1, st) + " " + lab;
+            std::string lots;
+            if (st == '?') lots = "no MBO";
+            else if (st == 'P') { if (c.pl[i] > 0) lots = lqp::lotsText(c.pl[i]) + " pulled"; else if (c.fl[i] > 0) lots = lqp::lotsText(c.fl[i]) + " F"; }
+            else if (c.fl[i] > 0) lots = lqp::lotsText(c.fl[i]) + " F";
+            if (!lots.empty()) { if (t1 + 1 - t0 >= 12 && lcTextW(lots, zf, false) + 6 <= xR - x0) lcText(xR - 3, ym, lots, ink, zf, false, 1); else ++S.colSkipped; }
+        } else lcBox(x0, t0, xR, t1 + 1, fill);
+        used.push_back(Used{ x0, t0, xR, t1 + 1 }); ++S.colBoxes;
+        const int tw = lcTextW(lab, zf, true);
+        const Used u{ x0 - 3 - tw, ym - 7, x0 - 2, ym + 7 };
+        if (u.l < L + 2 || u.t < yTop || u.b > yBot || clash(u)) ++S.colSkipped;
+        else { used.push_back(u); lcText(x0 - 3, ym, lab, ink, zf, true, 1); }
+    }
+    if (!std::isfinite(w.lpoc)) { S.lpocWhy = w.first >= 0 ? "no single price at / below the 50% in the box or the box above" : "no highlighted box and no single price with real size"; return; }
+    const int yl = Y(w.lpoc);
+    if (yl < top || yl > bot) { S.lpocWhy = "off the pane"; return; }
+    int xe = L - 1;   // the price area's right edge: left of a BIG / Delta column between the candles and this slot
+    {   RCT scale; scale.getScaleRect(); int axisR = (int)pane.right; if (scale.left > pane.left && scale.left < pane.right && scale.right >= scale.left) axisR = scale.left - 2;
+        S.peers.step(S.sym, S.spb, S.chart, lqMs(), 0u);
+        cb::In in; in.paneL = pane.left; in.paneT = pane.top; in.paneB = pane.bottom; in.axisR = axisR;
+        in.levels = S.peers.on[cb::LEVELS]; in.levelsW = S.peers.w[cb::LEVELS]; in.delta = S.peers.on[cb::DELTA]; in.deltaW = S.peers.w[cb::DELTA];
+        in.dealer = S.peers.on[cb::DEALER]; in.dealerW = S.peers.w[cb::DEALER]; in.big = S.peers.on[cb::BIG]; in.bigW = S.peers.w[cb::BIG];
+        const cb::Layout Lc = cb::layout(in);
+        if (Lc.ok && Lc.margin > 0) { if (in.delta && Lc.delta.w() > 0) xe = std::min(xe, Lc.delta.l - 1); if (in.big && Lc.big.w() > 0) xe = std::min(xe, Lc.big.l - 1); } }
+    if (S.T.size() != (size_t)getBarCount()) { S.lpocWhy = "bars changed since the last calc"; return; }   // (review) the candle map is stale until the next calc
+    const int i2 = bpt::barAtOrBefore(S.T, c.t2);
+    int xs = (int)pane.left + 1;   // no extreme candle on the chart: from the left edge
+    if (i2 >= 0) { PNT p; p.set(i2, 0.0f, kBarCenter); xs = (int)p.h; }
+    xs = std::max((int)pane.left + 1, std::min(xs, xe));
+    if (xe - xs > 1) { lcSeg(xs, yl, xe, yl, LC_LPOC, 2); S.lpocDrawn = true; } else S.lpocWhy = "no room left of the columns";
+}
+std::string LiqProfile::columnStatus(const LQState& S) const {
+    std::string o = "COLUMN," + S.colPlace + "\n";
+    if (!S.colOk) return o + "COLUMN_WAVE,none (tool " + std::to_string(S.kPub + 1) + " of " + std::to_string(S.tools.size()) + ")\n";
+    const lqc::Col& c = S.col; const lqc::View& w = S.view;
+    o += "COLUMN_WAVE," + std::string(c.dir > 0 ? "up" : "down") + ",origin " + lqc::num(c.org) + ",extreme " + lqc::num(c.ext) + ",t2 " + lqc::hm12(c.t2) + (c.frozen ? ",broken" : "") + ",cover " + lqc::num(c.cover) + ",minBox " + lqc::num(c.minBox) + "\nCOLUMN_BOXES";
+    for (int i = 0; i < lqc::ZONE; ++i) { o += ","; if (c.st[i]) o += std::string(1, c.st[i]) + " " + lqp::ratioText(c.tr[i]) + " (live " + lqp::ratioText(w.ratio[i]) + ")"; else o += lqp::ratioText(w.ratio[i]); if (w.shown[i]) o += "*"; if (w.hl[i]) o += "h"; }
+    o += "\nCOLUMN_LPOC," + (std::isfinite(w.lpoc) ? lqc::priceText(w.lpoc, lqc::decimalsOf(S.tick)) + " box " + std::to_string(w.lbox) + (w.fallback ? std::string(" (no highlighted box: the busiest price to the 50%)") : " (first highlighted " + std::to_string(w.first) + ")") : std::string("none"))
+       + ",line " + (S.lpocDrawn ? std::string("drawn") : S.lpocWhy) + ",boxes drawn " + std::to_string(S.colBoxes) + ",labels skipped " + std::to_string(S.colSkipped) + "\n";
+    return o;
+}
+#endif
+
 int LiqProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
     LQState* S = slot_.get(this, false);
     if (!S || !S->keyed) return RTX_OK;   // draw never creates the state or reads the feed
     try {
         const bool pre = getReason() == REASON_PREDRAW;
+#if LQP_COLUMN
+        if (!pre) { ++S->drawPost; board(*S); drawColumn(*S); }   // (1.6.1) the column only: nothing on the candles, no level strip
+#else
         if (pre) { ++S->drawPre; S->sawPre = true; render(*S, true); }
         else { ++S->drawPost; render(*S, false); board(*S); renderStrip(*S); }   // (1.2.0) the level strip last, in its own slot
+#endif
     } catch (const std::exception& ex) { S->lastErr = std::string("draw: ") + ex.what(); }
       catch (...) { S->lastErr = "draw: unknown"; }
     return RTX_OK;
@@ -761,8 +948,14 @@ int LiqProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
 extern "C" cppExtension* CreateExtension(void) {
     LiqProfile* p = new LiqProfile();
     p->setArrayCount(1);
+#if LQP_COLUMN
+    p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
+    p->setDescription("LRA Liquidity Profile (column) - its own order feed: the latest Rly / Cob's big resting orders per box (1.5x+, origin to the 38.2%) pointing toward price, decided boxes as traces, and the LPoc (the volume-P rules); in the Limit Profile's slot left of the Options Profile.");
+    p->setVersion(LQC_HOST_VERSION);   // = LiquidityColumn.cpp's literal (gex-build reads that file's line)
+#else
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.6.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.6.1");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+#endif
     return p;
 }
