@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.5.0";   // 1.5.0 (Rassul 2026-12-11 09:11-09:12 CT "the only thing that should have changed is the overnight values for the boxes", "because of the session differences", "fix !"): THE BIG-ORDER SIZE BY SESSION - BIG_LOTS stays the day-session size; the params file may add BIG_LOTS_ASIA (17:00-02:00 CT) and BIG_LOTS_LON (02:00 to the market's day open); each order event is judged with the size of its own session (Tracker::bigAt); the box minimum uses the smallest of the sizes
+static const char* const VERSION = "1.6.0";   // 1.6.0 (Rassul 2026-12-11 19:08 CT "go" on the Liquidity Profile column, lsLiquidityColumn): build() also keeps each zone box's busiest single price at / below the 50% retracement (bestPx / bestLs) for the column's LPoc (the volume-P rules); nothing else changes
+// was static const char* const VERSION = "1.5.0";   // 1.5.0 (Rassul 2026-12-11 09:11-09:12 CT "the only thing that should have changed is the overnight values for the boxes", "because of the session differences", "fix !"): THE BIG-ORDER SIZE BY SESSION - BIG_LOTS stays the day-session size; the params file may add BIG_LOTS_ASIA (17:00-02:00 CT) and BIG_LOTS_LON (02:00 to the market's day open); each order event is judged with the size of its own session (Tracker::bigAt); the box minimum uses the smallest of the sizes
 // was VERSION = "1.4.0";   // 1.4.0 (2026-12-10 independent review, Rassul 10:56 "check the indicators to ensure there are no bugs like these ... i need to know when liquidity was taken, when stops were taken"): traded-through only past the order's own baseline (no fake fills from the candle's earlier range), never while the drain is capped, stamped inside its candle; reloaded orders unconfirmed until heard of (never counted filled, dropped after 10 min); an order that was big is followed to its end (all its fills / pulls); no 8-hour drop of quiet orders; a re-sent NEW keeps its rest clock; pullback / target boxes need real size (1 big order x 2 min) to get a ratio
 // was static const char* const VERSION = "1.3.5";   // 1.3.5 (10:54 Rassul "why does it say pulled .. didn't it break ? didnt they take the liquidity"): a big order price traded through with no FILL / DEL heard counts as FILLED there (it cannot have rested through the trade); the host's held -> broken re-check counts the lots taken during the break
 // was static const char* const VERSION = "1.3.4";   // 1.3.4: the host draws the boxes see-through
@@ -323,6 +324,7 @@ struct Profile {
     double org = 0, ext = 0, bs = 0;
     long long w0 = 0, w1 = 0; bool frozen = false;       // the pullback window; frozen = a candle traded through the origin
     double lotSec[BOXES] = {0}; double ratio[BOXES] = {0}; long long filled[BOXES] = {0};
+    double bestPx[BOXES] = {0}, bestLs[BOXES] = {0};   // (1.6.0) the busiest single price of each zone box at / below the 50% (0 = none)
     int lpoc = -1; int shown = 0;
     double cover = 0;                                     // share of the window's OPEN-market minutes with the order feed alive (0..1)
     double boxLo(int i) const { const double a = org + dir * i * bs, b = org + dir * (i + 1) * bs; return std::min(a, b); }
@@ -344,20 +346,28 @@ inline int boxOf(double px, double org, int dir, double bs) {
 // p1 / t1 = point 1 (origin), p2 / t2 = point 2 (Rly high / Cob low); `heart` = minutes (t / 60) with the feed alive. The segments must be
 // sorted by t1 (Tracker::sortSegs): the pieces that ended before the window are skipped by a binary search (review #6).
 inline Profile build(const Tracker& T, double p1, long long t1, double p2, long long t2, const std::vector<Bar>& B, long long now,
-                     const std::set<long long>& heart) {
+                     const std::set<long long>& heart, bool best = false) {   // (1.6.0 review) best = also each box's busiest price (only the published wave)
     Profile P; if (!std::isfinite(p1) || !std::isfinite(p2) || p1 == p2 || t2 <= 0) return P;
     P.dir = p2 > p1 ? 1 : -1; P.org = p1; P.ext = p2; P.bs = std::fabs(p2 - p1) / BOXES;
     const int side = P.dir > 0 ? 1 : 0;
     P.w0 = std::max(t1, t2); if (now <= P.w0) return P;   // (review #12) after both points, even if point 2 was dragged left of point 1
     P.w1 = windowEnd(B, P.w0, p1, P.dir, now, P.frozen); if (P.w1 <= P.w0) return P;
+    std::map<long long, std::pair<double, double> > byPx;   // (1.6.0) lower-half prices: key = the price in 1e-8 steps -> (price, lots x s)
+    const double half = 0.5 * std::fabs(p2 - p1);
     auto add = [&](long long a, long long b, long long since, double px, long long size) {
         const long long x0 = std::max(std::max(a, since + T.minRest), P.w0), x1 = std::min(b, P.w1); if (x1 <= x0) return;
         const int i = boxOf(px, P.org, P.dir, P.bs); if (i < 0 || i > ZONE_TOP) return;
-        P.lotSec[i] += (double)size * (double)(x1 - x0); };
+        const double ls = (double)size * (double)(x1 - x0);
+        P.lotSec[i] += ls;
+        if (best && (px - P.org) * P.dir <= half + 1e-9 * std::fabs(P.org)) { std::pair<double, double>& e = byPx[std::llround(px * 1e8)]; e.first = px; e.second += ls; } };
     auto from = std::lower_bound(T.segs.begin(), T.segs.end(), P.w0, [](const Seg& s, long long w) { return s.t1 < w; });
     for (auto it = from; it != T.segs.end(); ++it) { const Seg& s = *it; if (s.t0 >= P.w1) continue; if (s.side == side) add(s.t0, s.t1, s.since, s.px, s.size); }
     for (const auto& kv : T.live) { const Open& o = kv.second; if (o.side == side && o.conf && !o.remnant) add(o.t0, now, o.since, o.px, o.size); }   // (1.4.0) not a reloaded order never heard of, not a followed remainder
     for (const Fill& f : T.fills) { if (f.side != side || f.t < P.w0 || f.t > P.w1) continue; const int i = boxOf(f.px, P.org, P.dir, P.bs); if (i >= 0 && i <= ZONE_TOP) P.filled[i] += f.lots; }
+    for (const auto& kv : byPx) { const int i = boxOf(kv.second.first, P.org, P.dir, P.bs);   // (1.6.0) ties keep the price nearer the origin
+        if (i < 0 || i > ZONE_TOP) continue;
+        const bool nearer = P.dir > 0 ? kv.second.first < P.bestPx[i] : kv.second.first > P.bestPx[i];
+        if (kv.second.second > P.bestLs[i] || (kv.second.second == P.bestLs[i] && P.bestLs[i] > 0 && nearer)) { P.bestLs[i] = kv.second.second; P.bestPx[i] = kv.second.first; } }
     double sum = 0; for (int i = 0; i <= ZONE_TOP; ++i) sum += P.lotSec[i];
     const double avg = sum / (ZONE_TOP + 1);
     for (int i = 0; i <= ZONE_TOP; ++i) { P.ratio[i] = avg > 0 && P.lotSec[i] >= (double)T.bigMinOver(P.w0, P.w1) * MIN_BOX_S ? std::floor(P.lotSec[i] / avg * 10 + 0.5) / 10 : 0;   // (1.4.0) real size first

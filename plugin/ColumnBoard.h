@@ -31,7 +31,8 @@
 #include "BannerBoard.h"
 
 namespace cb {
-static const char* const VERSION = "1.11.0";   // (1.11.0, 2026-12-04) the LEVELS column may publish up to 560 px (Limit Profile 2.85.0: four 90 px profile columns)
+static const char* const VERSION = "1.12.0";   // (1.12.0, 2026-12-11 19:20 CT, the Liquidity Profile column "own slot left of Opt Vol") the LEVELS column may publish up to 760 px: Key Levels 170 + Liquidity column 130 + Options Profile 240 + level strip 92 = 632 (560 would drop the new column)
+// was static const char* const VERSION = "1.11.0";   // (1.11.0, 2026-12-04) the LEVELS column may publish up to 560 px (Limit Profile 2.85.0: four 90 px profile columns)
 // was static const char* const VERSION = "1.10.0";   // (1.10.0, 2026-11-04, audit "badges pinned behind the HOD/LOD table", Rassul "just build it") stack(): the promised 3rd (forward) pass for the top edge; planKeys(): the Key Levels band (title row, edge-marker rows, HOD/LOD table) decided BEFORE what is on screen - a level whose line is outside the band becomes the edge marker, a badge is pushed at most KEY_MAX_PUSH badge heights (past that: an edge marker near the band edge, else dropped)
 // was 1.9.1: // (1.9.1, 2026-10-28 12:50 CT Rassul "the hod lod should be on the right of the level column not in it. and it should be on the bottom left next to the levels column") dockKeys: lsHodLod's table docks at the BOTTOM-LEFT of the price area, immediately RIGHT of the Key Levels column (left = column right + 4, bottom = pane bottom - 6); the column keeps its full height
 // was 1.9.0: // (1.9.0, 2026-10-28 12:16-12:18 CT Rassul "i want a column for levels and move all the level badges in the levels column because the chart is too messy. also move the hod lod box aligned with the liquidity profile on the left") the KEY LEVELS column (lsDealerProfile 2.33.0) at the pane's LEFT edge: its own board key LRA_COLV_, leftKeep keeps every plugin right of it (lsHodLod docks INSIDE it, leftKeep(..., false))
@@ -52,7 +53,8 @@ inline Range range(int c)
 {
     switch (c) {
     case LIQ: return Range{ 20, 200, 60 };
-    case LEVELS: return Range{ 30, 560, 78 };   // (1.11.0, Limit Profile 2.85.0) hi 460 -> 560: Key Levels 170 + four 90 px profile columns = 530
+    case LEVELS: return Range{ 30, 760, 78 };   // (1.12.0) hi 560 -> 760: + the Liquidity Profile column (lsLiquidityColumn, 130 px)
+    // was case LEVELS: return Range{ 30, 560, 78 };   // (1.11.0, Limit Profile 2.85.0) hi 460 -> 560: Key Levels 170 + four 90 px profile columns = 530
     // was case LEVELS: return Range{ 30, 460, 78 };   // (1.4.0, DP 2.28.0) hi 250 -> 460: the combined Levels + Liquidity column (rank | liquidity | level chips | price | % block) publishes 420   // (1.3.0) hi 150 -> 250 (DP 2.19.0 publishes 150 + the % block); the setting stays 30-150   // (Rassul 11:39 CT) 40 -> 78 so "LonLO | HL 1.5K" fits
     case DELTA: return Range{ 40, 250, 80 };
     case BIG: return Range{ 30, 180, 44 };   // (LP 0.37.0, Rassul 13:23) three narrow columns LMT F | MKT | LMT R = 168
