@@ -27,7 +27,8 @@
 
 namespace vrr {
 
-static const char* const VERSION = "1.27.1";   // (1.27.1, Rassul 2026-12-12 16:00 CT "the reversal needs to be within 4 bars and the low cannot be higher than 1 atr of the pivot low", 16:11 "i'll go with your recommendaiton" = ATR 8): an R is the pivot candle or one of the 4 after it, its low at most 1 x ATR 8 above the pivot low (red: its high at most 1 x ATR 8 under the pivot high) - R_MAX_BARS, R_MAX_ATR
+static const char* const VERSION = "1.27.2";   // (1.27.2, Rassul 2026-12-12 17:09 CT "it has to occur within 4 bars including the pivot" - HG Dec 11 11:06 AM was 4 candles after the 10:54 pivot): an R is the pivot candle or one of the 3 after it (R_MAX_BARS 4 -> 3)
+// was static const char* const VERSION = "1.27.1";   // (1.27.1, Rassul 2026-12-12 16:00 CT "the reversal needs to be within 4 bars and the low cannot be higher than 1 atr of the pivot low", 16:11 "i'll go with your recommendaiton" = ATR 8): an R is the pivot candle or one of the 4 after it, its low at most 1 x ATR 8 above the pivot low (red: its high at most 1 x ATR 8 under the pivot high) - R_MAX_BARS, R_MAX_ATR
 // was static const char* const VERSION = "1.27.0";   // (1.27.0, Rassul 2026-12-12 12:51-13:22 CT "change the range inciator back to being the range from high to lo and being gray bars. add to averages on it  Exponential ATR 3 period and Exponential ATR 8 period", "use a white line for the 8 period", "if the short term is below the white line , color it dark gray", "color the gray bar green when the bar is above the 3 and 3 is above the 8 and the 3 was below the 8 before that  and the bar low is less than the dnpivot high", "the candle also has to be green", "the range should be bigger than the prior range", "now do  for the red bars also", "also color for bars that meet conditions that are breakout or breakdown bars", "its basically the logic of the breakout bar that we already have", "for the breakout bars , add a B on top of the bar and and R for the reversal bars", "from the pivot you can have at most 1 reversal bar and 1 breakout bar", "the infobox stays as it is today", "build"; mockup 5DavYbAN7hT3sL2bYCFucF v15): the Range pane bars grey again; ATR 3 / ATR 8 lines; R / B bars in green / red (rangeTest, rAt, bAt)
 // was static const char* const VERSION = "1.26.0";   // (1.26.0, Rassul 2026-12-11 10:20 CT "make the reversal read bars same color as the candles" -> "Range Read pane"): every Range pane bar in its candle's colour (green up, red down); letters and dots unchanged
 // was static const char* const VERSION = "1.25.0";   // (1.25.0, Rassul 2026-12-08 CT "dont color the bars in the range indicator.."): every Range pane bar is grey; letters and dots unchanged
@@ -70,14 +71,14 @@ enum HlKind { HL_BO = 1, HL_PBREV = 2, HL_COBREV = 3 };
 // the exponential average of the true range over 3 / 8 candles (alpha 2 / (n + 1), seeded with the first true range), their values at the right end.
 // A bar is coloured only when it passes the RANGE TEST - its range bigger than the bar before's and above ATR 3, ATR 3 above ATR 8 after being below it
 // on the bar before - and it is
-//   R green: a green candle (close > open) whose low is under the high of the latest DOWN pivot candle, at most 4 candles after it and its low
+//   R green: a green candle (close > open) whose low is under the high of the latest DOWN pivot candle, within 4 candles counting the pivot (1.27.2) and its low
 //            within 1 x ATR 8 of the pivot low (1.27.1; red: its high within 1 x ATR 8 of the pivot high);  R red: the mirror (red candle, high over the
 //            low of the latest UP pivot candle). Pivots = Price Wave's 3-bar High / Low ZigZag, decided at the candle's close: in an up-leg the latest
 //            down pivot is the leg's confirmed low and the latest up pivot is the leg's highest candle so far (the down-leg mirror) - never repainted.
 //   B:       lsBreakout's BO (green) / BD (red) candle (its record).
 // At most one R and one B per pivot (the first of each); a bar that is both shows B over R. The info box, the dots and the read are unchanged.
 static const int EA_FAST = 3, EA_SLOW = 8, ZZ_REV = 3, SCAN_B = 1000;   // the ATR lengths; the ZigZag's 3 bars (swc REV_BARS); bars looked back for an earlier B of the same pivot
-static const int R_MAX_BARS = 4; static const double R_MAX_ATR = 1.0;   // (1.27.1) an R: at most 4 candles after its pivot candle, its low within 1 x ATR 8 (on the R candle) of the pivot low (red: its high within 1 x ATR 8 of the pivot high)
+static const int R_MAX_BARS = 3; static const double R_MAX_ATR = 1.0;   // (1.27.2) an R: within 4 candles INCLUDING the pivot candle = at most 3 after it (1.27.1 allowed 4 after); its low within 1 x ATR 8 (on the R candle) of the pivot low (red: its high within 1 x ATR 8 of the pivot high)
 static const unsigned C_A3 = 0x0022D3EE, C_A3_DN = 0x004A4F5A, C_A8 = 0x00FFFFFF, C_A3_LBL_DN = 0x009CA3AF;   // ATR 3 cyan / dark grey while below ATR 8; ATR 8 white; (review) the ATR 3 value in light grey while below ATR 8 (dark grey text was unreadable)
 struct Hl { int dir = 0, kind = 0; };
 inline std::vector<std::string> hlSplit(const std::string& l, char sep, size_t maxN) {
@@ -700,7 +701,7 @@ inline std::string statusText(const Engine& E, const std::string& mkt, const std
         int rg = 0, rr = 0, bg = 0, br = 0; std::string lastRb; int shown = 0;
         for (int i = n - 1; i >= 0; --i) { const int r = E.rAt(i), q = E.bAt(i); if (r > 0) ++rg; else if (r < 0) ++rr; if (q > 0) ++bg; else if (q < 0) ++br;
             if ((r || q) && shown < 6) { ++shown; lastRb = "RBW," + std::to_string(E.T[(size_t)i]) + "," + std::to_string(i < (int)E.LT.size() ? E.LT[(size_t)i] : 0) + "," + (r ? "R" : "") + (q ? "B" : "") + "," + ((r ? r : q) > 0 ? "G" : "R") + "\n" + lastRb; } }
-        char z[400]; std::snprintf(z, sizeof z, "RB,1.27.1 grey bars; R / B only after the range test (range > the bar before's and > ATR 3; ATR 3 just crossed above ATR 8); R within 4 candles and 1 ATR 8 of its pivot,R green %d,R red %d,B green %d,B red %d,ATR3 %.2f,ATR8 %.2f ticks,ZigZag %s\n",
+        char z[400]; std::snprintf(z, sizeof z, "RB,1.27.2 grey bars; R / B only after the range test (range > the bar before's and > ATR 3; ATR 3 just crossed above ATR 8); R within 4 candles (the pivot included) and 1 ATR 8 of its pivot,R green %d,R red %d,B green %d,B red %d,ATR3 %.2f,ATR8 %.2f ticks,ZigZag %s\n",
             rg, rr, bg, br, E.A3.empty() ? 0.0 : E.A3.back(), E.A8.empty() ? 0.0 : E.A8.back(), E.zd > 0 ? "up-leg" : E.zd < 0 ? "down-leg" : "none");
         o += z; o += lastRb; }
     for (int i = std::max(0, n - 5); i < n; ++i) { const Stat& s = E.S[(size_t)i]; std::snprintf(b, sizeof b, "LAST,%lld,%s,%.10g,%sMax=%s,%s=%s,%s%s=%s\n", E.T[(size_t)i], s.green ? "G" : "R", E.V[(size_t)i], pre.c_str(), fm(s.mx()).c_str(), pre.c_str(), fm(s.all).c_str(), pre.c_str(), s.green ? "G" : "R", fm(s.same).c_str()); o += b; }

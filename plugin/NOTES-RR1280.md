@@ -45,3 +45,10 @@ The mockup used the day's final pivots (hindsight). The indicator decides each b
 - ES Dec 11 8:30 AM - 1:30 PM: no change (9:15 passes: low 14.50 over the pivot low, ATR 8 15.00); all day 27 R (28 before: 6:24 AM red dropped). Test data, 5 sessions: 200 R (226 before), the late ones 5-10 candles after the pivot and a few too far from the pivot price.
 - Independent review: correct, no blocker; added on its advice a made-up-bars test that a candle failing the new check does not use up its pivot's R (tests_volrange/syn_r1271.txt) and the NQ Nov 23 candle 464 test that the ATR 8 is the R candle's, not the pivot candle's - both fail on the broken code.
 - Tests: t_vr1270 41 / 41 (adds the 1.27.1 checks on ES Dec 11 and ES Nov 20-21: 61 R instead of 70, 10:39 AM +9 candles, 9:15 AM red 24.00 under the pivot high vs ATR 8 18.67); t_vr1260 / t_vr190 / t_vr150_split / test_volrange_130 pass; Volume pane identical; MinGW 0 errors 0 warnings.
+
+## 1.28.2 (VolRangeLogic 1.27.2) - 2026-12-12 17:09 CT
+- His words (HG Dec 11, the green R on the 11:06 AM candle, 4 candles after the 10:54 Tst pivot): "it has to occur within 4 bars including the pivot."
+- An R is the pivot candle or one of the 3 candles after it (R_MAX_BARS 4 -> 3; 1.27.1 read "within 4 bars" as 4 after the pivot).
+- ES Dec 11 8:30 AM - 1:30 PM: 9:15 and 10:18 are no longer R (10:18 keeps its B); all day 25 R (27 at 1.27.1). ES Nov 20-21: 57 (61). HG Dec 11: 11:06 and 9:15 no longer R; 9:27 red, 11:45, 12:00 red stay.
+- Tests: t_vr1270 43 / 43 (adds hg_1211.txt, his HG chart's ChartView export); t_vr1260 / t_vr190 / t_vr150_split / test_volrange_130 pass; Volume pane identical; MinGW 0 / 0.
+- Not changed: Price Wave's R (its own rule, no candle limit) - awaiting his answer.
