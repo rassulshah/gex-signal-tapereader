@@ -1,4 +1,4 @@
-// PofWords.h 1.0.0 (2026-12-05) - lsRevRead's words for Price Wave's badge letters (lsSweepCobZig 1.48.0 banner LRA_POF_). SDK-free.
+// PofWords.h 1.1.0 (2026-12-11: Price Wave's Tpoc / TLpoc badges are pullbacks too, and an unknown badge type is skipped - a Tpoc used to void the whole banner) 1.0.0 (2026-12-05) - lsRevRead's words for Price Wave's badge letters (lsSweepCobZig 1.48.0 banner LRA_POF_). SDK-free.
 // Rassul 2026-12-05 11:02 CT: "update the read info box of the stop run indicator to describe the tags on the pullbacks with their detail".
 // Banner: "<ms>|<type>:<chart time>:<turn side>:<bar before letters>:<turn / origin letters>;..." newest first, at most 4.
 #pragma once
@@ -9,10 +9,10 @@
 
 namespace pfw {
 
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";
 static const long long FRESH_MS = 60000;
 
-struct Item { std::string type; long long t = 0; int side = 0; std::string before, turn; bool pull() const { return type == "Pb" || type == "Tst" || type == "Tbo" || type == "Toi"; } };
+struct Item { std::string type; long long t = 0; int side = 0; std::string before, turn; bool pull() const { return type == "Pb" || type == "Tst" || type == "Tbo" || type == "Toi" || type == "Tpoc" || type == "TLpoc"; } };
 
 inline const char* word(char c, bool bull) {
     switch (c) {
@@ -47,7 +47,7 @@ inline bool parse(const std::string& v, long long nowMs, std::vector<Item>& out)
         std::vector<std::string> f; size_t p = 0; while (true) { const size_t c = it.find(':', p); f.push_back(it.substr(p, c == std::string::npos ? std::string::npos : c - p)); if (c == std::string::npos) break; p = c + 1; }
         if (f.size() != 5) return false;
         Item x; x.type = f[0];
-        if (!(x.type == "Pb" || x.type == "Tst" || x.type == "Tbo" || x.type == "Toi" || x.type == "Rly" || x.type == "Cob")) return false;
+        if (!(x.type == "Pb" || x.type == "Tst" || x.type == "Tbo" || x.type == "Toi" || x.type == "Tpoc" || x.type == "TLpoc" || x.type == "Rly" || x.type == "Cob")) continue;   // (1.1.0) a type this reader does not know is skipped, not the banner
         char* e2 = nullptr; x.t = std::strtoll(f[1].c_str(), &e2, 10); if (!e2 || *e2 != 0 || x.t <= 0) return false;
         if (f[2] == "1") x.side = 1; else if (f[2] == "-1") x.side = -1; else return false;
         if (!okLetters(f[3]) || !okLetters(f[4])) return false;

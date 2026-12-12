@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.6.1";   // 1.6.1 (2026-12-11 20:41 CT): no logic change - the engine also builds lsLiquidityColumn (LiqProfile.cpp LQP_COLUMN)
+static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-11 21:32 CT Rassul "Letters on target and level nodes"): LatchIn::keepTgtBreaks - lsLiquidityColumn keeps a target the run went through (B / P / ?) as its trace; lsLiqProfile unchanged
+// was static const char* const VERSION = "1.6.1";   // 1.6.1 (2026-12-11 20:41 CT): no logic change - the engine also builds lsLiquidityColumn (LiqProfile.cpp LQP_COLUMN)
 // was static const char* const VERSION = "1.6.0";   // 1.6.0 (Rassul 2026-12-11 19:08 CT "go" on the Liquidity Profile column, lsLiquidityColumn): build() also keeps each zone box's busiest single price at / below the 50% retracement (bestPx / bestLs) for the column's LPoc (the volume-P rules); nothing else changes
 // was static const char* const VERSION = "1.5.0";   // 1.5.0 (Rassul 2026-12-11 09:11-09:12 CT "the only thing that should have changed is the overnight values for the boxes", "because of the session differences", "fix !"): THE BIG-ORDER SIZE BY SESSION - BIG_LOTS stays the day-session size; the params file may add BIG_LOTS_ASIA (17:00-02:00 CT) and BIG_LOTS_LON (02:00 to the market's day open); each order event is judged with the size of its own session (Tracker::bigAt); the box minimum uses the smallest of the sizes
 // was VERSION = "1.4.0";   // 1.4.0 (2026-12-10 independent review, Rassul 10:56 "check the indicators to ensure there are no bugs like these ... i need to know when liquidity was taken, when stops were taken"): traded-through only past the order's own baseline (no fake fills from the candle's earlier range), never while the drain is capped, stamped inside its candle; reloaded orders unconfirmed until heard of (never counted filled, dropped after 10 min); an order that was big is followed to its end (all its fills / pulls); no 8-hour drop of quiet orders; a re-sent NEW keeps its rest clock; pullback / target boxes need real size (1 big order x 2 min) to get a ratio
@@ -550,7 +551,7 @@ static const size_t LATCH_CAP = 400;
 // the inputs of a decision: the bars, the fills and pulls of big orders, the feed-alive minutes, how far the feed has been read and whether the
 // last drain was capped (unread events)
 struct LatchIn { const std::vector<Bar>* B = nullptr; const std::vector<Fill>* F = nullptr; const std::vector<Fill>* Q = nullptr; const std::set<long long>* heart = nullptr;
-                 long long now = 0, readT = 0, spb = 180; bool capped = false; };
+                 long long now = 0, readT = 0, spb = 180; bool capped = false; bool keepTgtBreaks = false; };   // (1.7.0) the column keeps a target the run went through
 inline Trace latchOne(std::map<std::string, Latch>& M, long long& seq, const std::string& key, bool tgt, double lo, double hi, double ratio, bool sup,
                       long long w0, int dir, const LatchIn& in) {
     const std::vector<Bar>& B = *in.B;
@@ -571,7 +572,7 @@ inline Trace latchOne(std::map<std::string, Latch>& M, long long& seq, const std
         it->second.st = st; return it->second; };
     const bool ready = !in.capped && t.st && in.readT >= t.tBar + READ_GRACE_S;
     if (!ready) { if (!pending) keep(0); return Trace(); }                      // touched: decided later, whatever the ratio is by then
-    if (tgt && (t.st == 'B' || t.st == 'P' || t.st == '?')) { if (pending) M.erase(it); return t; }   // (1.3.2) a target the run went through is not kept
+    if (tgt && !in.keepTgtBreaks && (t.st == 'B' || t.st == 'P' || t.st == '?')) { if (pending) M.erase(it); return t; }   // (1.3.2) a target the run went through is not kept (1.7.0: the column keeps it)
     Latch& L = keep(t.st); L.filled = t.filled; L.pulled = pulled; L.tBar = t.tBar; L.seq = ++seq;
     return out(L);
 }
@@ -582,7 +583,7 @@ inline void recheckLatches(std::map<std::string, Latch>& M, const LatchIn& in) {
         if (!L.st) {   // (1.4.0) touched but undecided when its wave was replaced: decided here, from its own touch candle
             long long pulled = 0; const Trace t = judge(B, L.lo, L.hi, L.sup, L.a, *in.F, in.now, L.edge, in.Q, in.heart, &pulled);
             if (!(t.st && in.readT >= t.tBar + READ_GRACE_S)) { ++mi; continue; }
-            if (L.tgt && (t.st == 'B' || t.st == 'P' || t.st == '?')) { mi = M.erase(mi); continue; }
+            if (L.tgt && !in.keepTgtBreaks && (t.st == 'B' || t.st == 'P' || t.st == '?')) { mi = M.erase(mi); continue; }
             L.st = t.st; L.filled = t.filled; L.pulled = pulled; L.tBar = t.tBar; ++mi; continue; }
         if (L.st == '?') { ++mi; continue; }
         ++mi;   // L stays valid (map nodes do not move)

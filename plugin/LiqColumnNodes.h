@@ -1,0 +1,233 @@
+// LiqColumnNodes.h - lsLiquidityColumn 1.2.0: the column's ROWS (pullback, target and level liquidity at their prices), what each row says
+// (lots resting now and since when; during a touch the lots filled / pulled so far; after it the letter), the level rows' letters, the LPoc
+// history for Price Wave's TLpoc, the column's params file and its event lines for the nightly. SDK-free; tests_liqprofile/t_lqn.cpp.
+//
+// Rassul 2026-12-11 21:0x-21:32 CT: "it needs to show target liquidity also and levels liquidity", "can you put the amount and time in the node",
+// "what happens when price comes to the lpoc or in the node and the limit orders start executing. do during and after it is complete ?",
+// "yes", "lets add a test just like tpoc , call it TLpoc and make it purple", add-ons "Feed the Levels Read, Nightly scoring and tuning,
+// Letters on target and level nodes" (mockup claude.ai/artifact/NphHm56yUNySHD2fcxszxT v0.3).
+//
+//   ROWS   pullback = the published Rly / Cob's zone boxes (lsLiqProfile's, 1.5x+ or decided or being tested), purple
+//          target   = its 8 boxes past the extreme (lqp::buildTargets, 1.5x+ or decided or being tested), purple, dimmed once the run started
+//          level    = the level strip's nodes TIED to a key level (lvq, 1.5x+), green bids / red offers, named after the level; a level node
+//                     over a Rly row is not drawn twice (the Rly row names the key level inside it instead)
+//   TEXT   live:    "20 � 7:59 PM" = 20 lots of big orders resting in the box now (30 s+ at their price), the oldest since 7:59 PM;
+//                   "0 � left 8:40 PM" = nothing rests there now (hollow), the last piece ended 8:40 PM; targets lead with the extension "1.04 � "
+//          during:  price is in the box (touched, not decided): "20F 5P � 3 left" = lots filled / pulled since the touch, lots still resting
+//          after:   the letter (A absorbed, H held, B broke and taken, P broke and pulled, ? feed dark) before the frozen ratio, and
+//                   "20F 5P � 8 new" (big orders that arrived after the touch: a refill) or "� 3 left"
+//   LEVEL LETTERS  the same latch as the Rly boxes (lqp::latchOne / recheckLatches), from the time the node was first shown at a level
+//   LPOC HISTORY   the LPoc at each closed candle of the published wave (as the column showed it then), for Price Wave's TLpoc (LRA_LPC_)
+#pragma once
+#include "LiqProfileLogic.h"
+#include "LevelLiqLogic.h"
+#include "LiqColumnLogic.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace lqn {
+
+static const char* const VERSION = "1.0.0";
+enum Kind { PB = 0, TG = 1, LV = 2 };
+static const size_t LP_MAX = 240;           // LPoc history entries published (changes only)
+static const int LP_STEP_MAX = 80;          // candles of LPoc history computed per pass (a restart back-fills in a few passes)
+static const double TLPOC_ATR_DEF = 0.15;   // Price Wave's Tpoc allowance (swc::TPOC_ATR); the nightly may tune it per market (LRA-LiqColumn-<MKT>.csv)
+
+// a price in a box: edge +1 = [lo, hi), -1 = (lo, hi], 0 = both ends (lqp::fillsIn's rule)
+inline bool inBox(double px, double lo, double hi, int edge) {
+    const double eps = (hi - lo) * 1e-6;
+    return edge > 0 ? (px >= lo - eps && px < hi - eps) : edge < 0 ? (px > lo + eps && px <= hi + eps) : (px >= lo - eps && px <= hi + eps);
+}
+
+struct Rest { long long lots = 0, oldest = 0, fresh = 0, leftAt = 0; };
+// the big orders of `side` resting in the box NOW (rested minRest at their price, as everything the column counts): their lots, the oldest one's
+// arrival, the lots that arrived at / after `after` (> 0); nothing resting = leftAt, when the last counted piece there ended (pieces since `from`)
+inline Rest restIn(const lqp::Tracker& T, int side, double lo, double hi, int edge, long long now, long long after, long long from) {
+    Rest r;
+    for (const auto& kv : T.live) { const lqp::Open& o = kv.second;
+        if (o.side != side || !o.conf || o.remnant || o.size <= 0 || !inBox(o.px, lo, hi, edge) || o.since + T.minRest > now) continue;
+        r.lots += o.size; if (!r.oldest || o.since < r.oldest) r.oldest = o.since; if (after > 0 && o.since >= after) r.fresh += o.size; }
+    if (r.lots == 0) {
+        auto it = std::lower_bound(T.segs.begin(), T.segs.end(), from, [](const lqp::Seg& s, long long w) { return s.t1 < w; });
+        for (; it != T.segs.end(); ++it) { const lqp::Seg& s = *it; if (s.t1 > now) continue;
+            if (s.side == side && inBox(s.px, lo, hi, edge) && s.t1 > r.leftAt) r.leftAt = s.t1; } }
+    return r;
+}
+
+struct Row {
+    int kind = PB, side = 1, edge = 1; long long box = -1;   // box: the zone / target index, or the level box (price / box size)
+    double lo = 0, hi = 0, ratio = 0, ext = 0;
+    char st = 0;                 // decided letter (0 = live / during)
+    bool during = false;         // touched, not decided yet: price is in it
+    bool dim = false;            // a target window that stopped (the run past the extreme started) - the boxes are what rested before
+    long long filled = 0, pulled = 0, tTouch = 0, tBar = 0;   // tBar = the deciding candle's end (the event line)
+    Rest rest;
+    std::string tag;             // the key level inside (Rly rows) or the level it is tied to (level rows)
+};
+
+inline std::string lots(long long n) { return lqp::lotsText(n < 0 ? 0 : n); }
+// the text inside the row (the nightly and the mockup read it the same way)
+inline std::string inside(const Row& r) {
+    std::string o;
+    if (r.kind == TG && r.ext > 0) { char b[16]; std::snprintf(b, sizeof b, "%.2f \xB7 ", r.ext); o = b; }
+    if (r.st == '?') return o + "no MBO";
+    if (r.st || r.during) {
+        o += lots(r.filled) + "F " + lots(r.pulled) + "P \xB7 ";
+        if (r.st && r.rest.fresh > 0) return o + lots(r.rest.fresh) + " new";
+        return o + lots(r.rest.lots) + " left";
+    }
+    if (r.rest.lots > 0) return o + lots(r.rest.lots) + " \xB7 " + lqc::hm12(r.rest.oldest);
+    if (r.rest.leftAt > 0) return o + "0 \xB7 left " + lqc::hm12(r.rest.leftAt);
+    return o + "0";
+}
+// the label left of the row: "A PDL 4.4x"
+inline std::string label(const Row& r) {
+    std::string o; if (r.st) { o += r.st; o += ' '; }
+    if (!r.tag.empty()) o += r.tag + " ";
+    return o + lqp::ratioText(r.ratio);
+}
+// the support side of a row: bids hold price up (lqp::judge's `support`)
+inline bool support(const Row& r) { return r.side == 1; }
+
+// the one key level whose price lies inside [lo, hi] (the most important by lqp::keyRank), short name; "" = none
+inline std::string levelInside(const std::vector<pfb::Level>& L, double lo, double hi) {
+    std::string best; int br = 1000;
+    for (const pfb::Level& x : L) { if (!std::isfinite(x.px) || x.px < lo - 1e-9 * std::fabs(lo) || x.px > hi + 1e-9 * std::fabs(hi)) continue;
+        const std::string k = lqp::bestKey(x.name); const std::string nm = k.empty() ? x.name.substr(0, x.name.find_first_of("/+ ,")) : k;
+        const int rk = lqp::keyRank(nm); if (best.empty() || rk < br) { br = rk; best = nm; } }
+    return best.empty() ? best : lvq::shortName(best);
+}
+inline bool overlaps(const Row& a, double lo, double hi) { const double e = (a.hi - a.lo) * 1e-6; return a.lo < hi - e && lo < a.hi - e; }
+
+// (review) one row per box: the one being tested, then a live one, then a trace; the bigger ratio first (a trace kept from an earlier node, or
+// a box tied to two level names, never sits on another row)
+inline std::vector<Row> oneRowPerBox(std::vector<Row> out) {
+    std::stable_sort(out.begin(), out.end(), [](const Row& a, const Row& b) {
+        const int ra = a.during ? 0 : !a.st ? 1 : 2, rb = b.during ? 0 : !b.st ? 1 : 2; return ra < rb || (ra == rb && a.ratio > b.ratio); });
+    std::vector<Row> one;
+    for (const Row& r : out) { bool clash = false; for (const Row& q : one) if (overlaps(q, r.lo, r.hi)) { clash = true; break; } if (!clash) one.push_back(r); }
+    return one;
+}
+
+// ---- level rows ----------------------------------------------------------------------------------------------------------------------
+struct LvMem { long long session = -1; std::map<std::pair<int, long long>, long long> first; void reset(long long s) { session = s; first.clear(); } };
+inline std::string levelKey(int side, long long box, const std::string& name) { return "L|" + std::to_string(side) + "|" + std::to_string(box) + "|" + name; }
+inline bool parseLevelKey(const std::string& k, int& side, long long& box, std::string& name) {
+    if (k.size() < 6 || k.compare(0, 2, "L|") != 0) return false;
+    const size_t a = k.find('|', 2); if (a == std::string::npos) return false;
+    const size_t b = k.find('|', a + 1); if (b == std::string::npos) return false;
+    long long sd = -1, bx = 0; if (!lqc::numL(k.substr(2, a - 2), sd) || (sd != 0 && sd != 1) || !lqc::numL(k.substr(a + 1, b - a - 1), bx)) return false;
+    side = (int)sd; box = bx; name = k.substr(b + 1); return !name.empty();
+}
+// the lots filled / pulled in a box since a touch (the latch's own window, lqp::judge's rules)
+inline void touchLots(const lqp::LatchIn& in, int side, double lo, double hi, long long a, int edge, long long& f, long long& q) {
+    f = in.F ? lqp::fillsIn(*in.F, side, lo, hi, a, in.now + lqp::JUDGE_GRACE_S, edge) : 0;
+    q = in.Q ? lqp::pullsIn(*in.Q, side, lo, hi, a - lqp::PULL_PRE_S, in.now + lqp::JUDGE_GRACE_S, edge) : 0;
+}
+// the level strip's shown nodes tied to a key level -> rows; each gets a latch (from the time it was first shown); the decided / pending
+// level latches of the session whose node is no longer shown stay as rows (their trace)
+inline std::vector<Row> levelRows(const lvq::Result& R, LvMem& M, long long session, std::map<std::string, lqp::Latch>& latch, long long& seq,
+                                  const lqp::LatchIn& in, const lqp::Tracker& T) {
+    std::vector<Row> out; if (M.session != session) M.reset(session);
+    std::map<std::string, bool> seen;
+    for (const lvq::Node& x : R.nodes) {
+        if (x.lvl < 0 || (size_t)x.lvl >= R.levels.size() || x.st == lvq::BROKEN || !(x.hi > x.lo)) continue;
+        const std::string nm = lvq::shortName(R.levels[(size_t)x.lvl].name); if (nm.empty()) continue;
+        const std::pair<int, long long> id(x.side, x.box);
+        auto f = M.first.find(id); if (f == M.first.end()) f = M.first.insert(std::make_pair(id, in.now)).first;
+        const std::string key = levelKey(x.side, x.box, nm); seen[key] = true;
+        Row r; r.kind = LV; r.side = x.side; r.box = x.box; r.edge = 1; r.lo = x.lo; r.hi = x.hi; r.ratio = lqc::round1(x.ratio); r.tag = nm;
+        const lqp::Trace t = lqp::latchOne(latch, seq, key, false, x.lo, x.hi, r.ratio, x.side == 1, f->second, 1, in);
+        if (t.st) { r.st = t.st; r.ratio = t.ratio; r.filled = t.filled; r.pulled = t.pulled; r.tBar = t.tBar; }
+        out.push_back(r);
+    }
+    for (const auto& kv : latch) {
+        if (seen.count(kv.first)) continue;
+        int sd = 0; long long bx = 0; std::string nm;
+        if (!parseLevelKey(kv.first, sd, bx, nm)) continue;
+        const lqp::Latch& L = kv.second;
+        Row r; r.kind = LV; r.side = sd; r.box = bx; r.edge = 1; r.lo = L.lo; r.hi = L.hi; r.ratio = L.ratio; r.tag = nm; r.st = L.st;
+        r.filled = L.filled; r.pulled = L.pulled; r.tTouch = L.tTouch; r.tBar = L.tBar; out.push_back(r); }
+    // the rows being tested now (a pending latch) and the lots of every row
+    for (Row& r : out) {
+        auto it = latch.find(levelKey(r.side, r.box, r.tag));
+        if (it != latch.end()) { r.tTouch = it->second.tTouch;
+            if (!it->second.st) { r.during = true; r.ratio = it->second.ratio; touchLots(in, r.side, r.lo, r.hi, it->second.a, r.edge, r.filled, r.pulled); } }
+        r.rest = restIn(T, r.side, r.lo, r.hi, r.edge, in.now, r.st || r.during ? (it != latch.end() ? it->second.a : 0) : 0, in.now - 3600);
+    }
+    return oneRowPerBox(std::move(out));
+}
+// one row per price: a level row over a Rly row is dropped (the Rly row carries the level's name); neighbouring level rows of one side, level
+// and state merge (one label, the biggest ratio, the lots summed)
+inline std::vector<Row> mergeLevels(std::vector<Row> lv, const std::vector<Row>& rly) {
+    std::vector<Row> keep;
+    for (const Row& r : lv) { bool over = false; for (const Row& q : rly) if (overlaps(q, r.lo, r.hi)) { over = true; break; } if (!over) keep.push_back(r); }
+    std::sort(keep.begin(), keep.end(), [](const Row& a, const Row& b) { return a.lo > b.lo || (a.lo == b.lo && a.side < b.side); });
+    std::vector<Row> out;
+    for (const Row& r : keep) {
+        if (!out.empty()) { Row& g = out.back();
+            if (g.side == r.side && g.tag == r.tag && g.st == r.st && g.during == r.during && std::fabs(g.lo - r.hi) < (r.hi - r.lo) * 0.01) {
+                g.lo = r.lo; g.ratio = std::max(g.ratio, r.ratio); g.filled += r.filled; g.pulled += r.pulled; g.tBar = std::max(g.tBar, r.tBar);
+                if (r.tTouch && (!g.tTouch || r.tTouch < g.tTouch)) g.tTouch = r.tTouch;
+                g.rest.lots += r.rest.lots; g.rest.fresh += r.rest.fresh;
+                if (r.rest.oldest && (!g.rest.oldest || r.rest.oldest < g.rest.oldest)) g.rest.oldest = r.rest.oldest;
+                g.rest.leftAt = g.rest.lots > 0 ? 0 : std::max(g.rest.leftAt, r.rest.leftAt);
+                continue; } }
+        out.push_back(r); }
+    return out;
+}
+
+// ---- the LPoc history (LRA_LPC_) -----------------------------------------------------------------------------------------------------
+// "<ms>|<dir>|<origin>|<extreme>|<allowance x ATR>|<candle end>:<LPoc>;..." - the LPoc the column showed at each closed candle's end (changes
+// only; 0 = none); Price Wave tests its pullbacks against the LPoc of the candle before the pivot (swc::markTLpoc)
+struct LpHist { int dir = 0; double org = 0, ext = 0; long long t1 = 0, t2 = 0, upto = 0; std::vector<std::pair<long long, double> > h; };
+inline bool sameWave(const LpHist& a, int dir, double org, double ext, long long t1, long long t2) { return a.dir == dir && a.org == org && a.ext == ext && a.t1 == t1 && a.t2 == t2; }
+inline void lpAdd(LpHist& H, long long t, double px) {
+    if (!std::isfinite(px) || px < 0) px = 0;
+    if (!H.h.empty() && H.h.back().second == px) { H.upto = t; return; }
+    H.h.push_back(std::make_pair(t, px)); if (H.h.size() > LP_MAX) H.h.erase(H.h.begin());
+    H.upto = t;
+}
+inline std::string encLp(long long ms, const LpHist& H, double tolAtr) {
+    std::string o = std::to_string(ms) + "|" + std::to_string(H.dir) + "|" + lqc::num(H.org) + "|" + lqc::num(H.ext) + "|" + lqc::num(tolAtr) + "|";
+    for (size_t i = 0; i < H.h.size(); ++i) { if (i) o += ';'; o += std::to_string(H.h[i].first) + ":" + lqc::num(H.h[i].second); }
+    return o;
+}
+
+// ---- the column's params (LRA-LiqColumn-<MKT>.csv from the nightly): VERSION|1, MARKET|<m>, TLPOC_ATR|0.15 (0.05..0.50) ----------------
+inline bool parseParams(const std::string& txt, const std::string& mkt, double& tolAtr, std::string& why) {
+    tolAtr = TLPOC_ATR_DEF; why.clear(); bool ver = false, m = false; double t = TLPOC_ATR_DEF; int n = 0;
+    size_t a = 0;
+    while (a < txt.size()) { size_t b = txt.find('\n', a); if (b == std::string::npos) b = txt.size();
+        std::string l = txt.substr(a, b - a); a = b + 1; if (++n > 64) { why = "too many lines"; return false; }
+        while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+        if (l.empty() || l[0] == '#') continue;
+        const size_t p = l.find('|'); if (p == std::string::npos) { why = "line without '|'"; return false; }
+        const std::string k = l.substr(0, p), v = l.substr(p + 1);
+        if (k == "VERSION") { if (v != "1") { why = "version " + v; return false; } ver = true; }
+        else if (k == "MARKET") { if (v != mkt) { why = "market " + v; return false; } m = true; }
+        else if (k == "TLPOC_ATR") { double x = 0; if (!lqc::numD(v, x) || x < 0.05 || x > 0.50) { why = "TLPOC_ATR " + v; return false; } t = x; }
+    }
+    if (!ver || !m) { why = !ver ? "no VERSION" : "no MARKET"; return false; }
+    tolAtr = t; why = "nightly file"; return true;
+}
+
+// ---- the event lines for the nightly (LiquidityColumn\<root>-<contract>-<spb>-<yyyymmdd>-events.csv) ------------------------------------
+// LP,<candle end>,<LPoc>,<dir>,<origin>,<extreme>           the LPoc history (each change)
+// TR,<kind P/T/L>,<side 1 bids / 0 offers>,<lo>,<hi>,<ratio>,<letter>,<filled>,<pulled>,<touch candle end>,<deciding candle end>,<tag>,<dir>,<origin>,<extreme>
+inline std::string trLine(const Row& r, long long tBar, int dir, double org, double ext) {
+    const char kc = r.kind == PB ? 'P' : r.kind == TG ? 'T' : 'L';
+    return std::string("TR,") + kc + "," + std::to_string(r.side) + "," + lqc::num(r.lo) + "," + lqc::num(r.hi) + "," + lqc::num(r.ratio) + "," + std::string(1, r.st) + ","
+           + std::to_string(r.filled) + "," + std::to_string(r.pulled) + "," + std::to_string(r.tTouch) + "," + std::to_string(tBar) + "," + r.tag + ","
+           + std::to_string(dir) + "," + lqc::num(org) + "," + lqc::num(ext) + "\n";
+}
+inline std::string lpLine(long long t, double px, int dir, double org, double ext) {
+    return "LP," + std::to_string(t) + "," + lqc::num(px) + "," + std::to_string(dir) + "," + lqc::num(org) + "," + lqc::num(ext) + "\n";
+}
+
+}   // namespace lqn

@@ -47,7 +47,7 @@ int main() {
     LQState* S = static_cast<LQState*>(es.data);
     CHECK(S && S->keyed && S->dbo != nullptr && S->dboEvents == nEv && S->gaps == 0);
     CHECK(S && !S->writer);   // the foreign lock is fresh
-    { std::string v; CHECK(bb::bbGet(K("LRA_LCW_", es), v) && v.substr(v.find('|')) == "|130"); CHECK(!bb::bbGet(K("LRA_LVW_", es), v)); CHECK(!bb::bbGet(K("LRA_LCD_", es), v)); }
+    { std::string v; CHECK(bb::bbGet(K("LRA_LCW_", es), v) && v.substr(v.find('|')) == "|210"); CHECK(!bb::bbGet(K("LRA_LVW_", es), v)); CHECK(!bb::bbGet(K("LRA_LCD_", es), v)); }
     { std::string v; CHECK(bb::bbGet(K("LRA_PFP_", es), v) && !v.empty()); }   // the Levels Read still gets the wave
     // the profile: boxes 0 and 3 shown, the LPoc = 100.25 (the first highlighted box from the origin, its busiest price)
     CHECK(S && S->colOk && S->col.dir == 1 && S->view.shown[0] && S->view.shown[3] && S->view.nShown == 2 && S->view.lpoc == 100.25 && S->view.first == 0);
@@ -64,7 +64,7 @@ int main() {
     // the status file (written by calc every 30 s: forced now)
     S->statusMs = -100000; mock::current = &es; x->calc(0);
     {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-180.txt");
-        CHECK(st.find("LiquidityColumn 1.1.0 (engine LiqProfile 1.6.1)") == 0 && st.find("COLUMN,Limit Profile slot 1500-1630") != std::string::npos);
+        CHECK(st.find("LiquidityColumn 1.2.0 (engine LiqProfile 1.7.0)") == 0 && st.find("COLUMN,Limit Profile slot 1500-1630") != std::string::npos);
         CHECK(st.find("COLUMN_LPOC,100.25 box 0 (first highlighted 0)") != std::string::npos && st.find("(another chart writes it)") != std::string::npos); }
     // the foreign writer stopped (its lock 21 s old): a running reader does NOT take over (its file lines would double or lose the writer's open
     // orders - review); the column started afresh (IRT restart / re-added) takes it and writes
@@ -77,7 +77,7 @@ int main() {
     S = static_cast<LQState*>(es.data);
     CHECK(S && S->writer);
     { std::string v; CHECK(bb::bbGet(lqLockKey(day), v) && v.rfind("LiquidityColumn:", 0) == 0); }
-    {   const std::string f = get(day); CHECK(f.find("V|1.6.1|") != std::string::npos); }
+    {   const std::string f = get(day); CHECK(f.find("V|1.7.0|") != std::string::npos); }
     // no slot (no Limit Profile): nothing drawn at all
     bb::bbSet(K("LRA_LCR_", es), std::string()); cyc(x, es); CHECK(es.draws.empty());
     // removal: the slot request, the wave record and the writer lock go

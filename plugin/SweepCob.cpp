@@ -97,6 +97,11 @@ struct SWState {
     cb::Peers peers;   // (1.36.0) the other plugins' right-side columns on this chart
     std::map<long long, long long> pocTe;   // (1.69.1) the extreme candle each Engine::poc entry was built for (a provisional wave can move)
     bool vForce = false;   // (1.67.0) a new Wave POC (P) arrived: rebuild the live view on the next pass (pocFill)
+    std::string lpcVal, lpcWhy = "not read yet"; long long lpcMs = -100000;   // (1.90.0) the Liquidity column's LPoc record (LRA_LPC_) last read
+    std::set<long long> testHave, lpcHave; bool testLoaded = false; std::string testPath; long long testFails = 0, testFailMs = -100000;   // (1.90.0) the decided tests written (lsSweepCobZig)
+    std::map<long long, std::pair<int, double> > tlKeep; std::set<long long> keepHave; std::string tlKeepPath; long long recArmMs = 0; bool lpcSeen = false;   // (1.90.0 review) the decided TLpocs (no repaint; reloaded from the tests file) and the
+                                                                                        // time the bars were last (re)fed: no test is recorded in the first 10 s after it;
+                                                                                        // lpcSeen = a live LRA_LPC_ reached this chart this session (only then are keeps applied)
     std::map<long long, swc::WavePoc> wpAll; size_t wpAllN = (size_t)-1;   // (1.69.0) the block profile of every Rly / Cob since the last RTH open (swc::blockWaves), by origin candle time
     swc::WavePoc wp; size_t wpBars = 0;   // (1.38.0) the Wave POC of the latest Rly / Cob (rebuilt in calc when that wave changes, retried each new bar while its volume at price is missing)
     std::map<long long, std::pair<long long, long long> > srhBS;   // (1.52.0) closed bar t -> its buy / sell volume (IRT volume at price), newest 2000
@@ -110,6 +115,7 @@ struct SWState {
     swc::Engine V; bool vOk = false; long long vMs = -100000; size_t vN = 0; double vH = 0, vL = 0, vC = 0;   // (1.3.0) the live view (swc::liveView), rebuilt in calc when the bars / the forming bar changed, at most every 250 ms
 };
 
+static long long swcSteady() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }   // (1.90.0 review) = the column's lqMs clock
 static long long swcMs() {
 #if defined(_WIN32)
     return (long long)GetTickCount64();
@@ -142,6 +148,9 @@ public:
     void wavePoc(SWState& S);
     void wavePocAll(SWState& S);
     void pocFill(SWState& S);
+    void lpcRead(SWState& S);   // (1.90.0)
+    void recTests(SWState& S);   // (1.90.0)
+    void tlKeepSync(SWState& S);   // (1.90.0 review)
     void orderFlow(SWState& S);
     void cobBoxDraw(SWState& S, const RCT& pane, int lastX);
     long long localSec(RTDATE d);
@@ -173,7 +182,7 @@ bool SWC_CLASS::identify(SWState& S) {
     if (mkt.empty() || spb <= 0) return false;
     const long long tk = std::llround(tick * 1e9);
     if (!S.keyed || mkt != S.mkt || sym != S.sym || spb != S.spb || tk != S.tickKey) {
-        S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true;
+        S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true; S.recArmMs = swcSteady(); S.testLoaded = false; S.tlKeep.clear(); S.keepHave.clear(); S.tlKeepPath.clear(); S.lpcSeen = false;
         S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(mkt, tick, spb); S.raw.clear(); S.off = 0; S.haveForm = false; S.lastStatus.clear(); S.vOk = false; S.recW = 0; S.recLoaded = false;
         S.fp.clear(); S.ofAt.clear(); S.ofN = 0; S.ofMs = -100000; S.book = pof::Book(); S.bookSize = -1; S.bookMs = -100000;
         S.srhBS.clear(); S.srhKeys.clear(); S.srhKeyMs = -100000; S.srhPar = srh::Par(); S.srhParMs = -100000; S.srhRun = srh::Run(); S.ssm.reset();   // (1.54.1 review) another market / contract / bar size: no candle volumes, levels or stop run carried over (the volume cache is keyed by bar time, which overlaps)
@@ -197,7 +206,7 @@ void SWC_CLASS::tuneRead(SWState& S) {
     }
     S.tuneWhy = why; S.tuneOn = on;
     if (std::fabs(cob - S.E.cobDr) > 1e-9 || std::fabs(lvp - S.E.lvpDr) > 1e-9) {
-        S.E.cobDr = cob; S.E.lvpDr = lvp; S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); S.off = 0; S.lastStatus.clear(); }
+        S.E.cobDr = cob; S.E.lvpDr = lvp; S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); S.off = 0; S.lastStatus.clear(); S.recArmMs = swcSteady(); }
 }
 
 // closed bars in order, each once; a changed history, or more than MAX_BARS fed, = a replay of the newest KEEP_BARS
@@ -212,7 +221,7 @@ void SWC_CLASS::feed(SWState& S) {
     if (fed > 0) { const int lastIdx = S.off + fed - 1;
         if (lastIdx >= closed || (RTDATE)times[lastIdx] != S.raw.back() || (RTDATE)times[S.off] != S.raw.front()) replay = true; }
     if (fed >= swc::MAX_BARS) replay = true;
-    if (replay) { S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); }
+    if (replay) { S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); S.recArmMs = swcSteady(); }
     if (S.raw.empty()) S.off = std::max(0, closed - swc::KEEP_BARS);
     auto bar = [&](int i, swc::Bar& b) {
         b.t = localSec((RTDATE)times[i]); b.o = op[i]; b.h = hi[i]; b.l = lo[i]; b.c = cl[i]; b.v = haveVol ? (double)vo[i] : 0;
@@ -229,7 +238,9 @@ void SWC_CLASS::status(SWState& S) {
 #if !defined(SWC_ZIG) && !defined(SWC_HTF)   // (1.83.0) the HTF panes: no status file (it is the 3-min pane's)
     const long long now = swcMs(); if (now - S.statusMs < 30000 && now >= S.statusMs) return;
     const std::string flex = swcFlex(); if (flex.empty() || S.mkt.empty()) return;
-    const std::string text = swc::statusText(S.E, S.sym) + "TUNE," + (S.tuneOn ? "nightly file" : "defaults (" + S.tuneWhy + ")") + "\nSTATUS_WRITE_FAILS," + std::to_string(S.statusFails) + "\n";
+    int ntl = 0; { const swc::Engine& D = S.vOk ? S.V : S.E; for (const swc::Wave& w : D.W) if (w.tlpoc) ++ntl; }
+    const std::string text = swc::statusText(S.E, S.sym) + "TUNE," + (S.tuneOn ? "nightly file" : "defaults (" + S.tuneWhy + ")") + "\nSTATUS_WRITE_FAILS," + std::to_string(S.statusFails) + "\n"
+        + "TLPOC,Liquidity column LPoc " + (S.E.lpf.dir ? std::to_string(S.E.lpf.h.size()) + " changes, origin " + std::to_string(S.E.lpf.org) + ", allowance " + std::to_string(S.E.lpf.tolAtr) + " ATR" : S.lpcWhy) + ",TLpoc badges " + std::to_string(ntl) + ",kept " + std::to_string(S.tlKeep.size()) + ",tests file fails " + std::to_string(S.testFails) + "\n";   // (1.90.0)
     S.statusMs = now; if (text == S.lastStatus) return;
     const std::string path = flex + SWC_SEP "SweepCob.status-" + S.E.mkt + "-" + std::to_string(S.spb) + ".txt", tmp = path + ".tmp";
     bool ok = false; { std::ofstream f(tmp.c_str(), std::ios::binary | std::ios::trunc); if (f) { f << text; f.flush(); ok = f.good(); } }
@@ -356,7 +367,7 @@ void SWC_CLASS::orderFlow(SWState& S) {
     const swc::Engine& D = S.vOk ? S.V : S.E; const int n = (int)D.B.size(); if (n < 3 || !(S.tick > 0)) return;
     std::set<int> need;
     for (size_t k = 0; k < D.W.size(); ++k) { const swc::Wave& w = D.W[k]; if (w.e < n - 1500) continue;
-        if (w.pb || w.tst || w.bkt || w.tpoc || w.toi) { need.insert(w.e - 1); need.insert(w.e); }
+        if (w.pb || w.tst || w.bkt || w.tpoc || w.tlpoc || w.toi) { need.insert(w.e - 1); need.insert(w.e); }
         if (w.rly || w.cob) { need.insert(w.s - 1); need.insert(w.s); need.insert(w.s + 1); } }
     RTARRAYP vap(barVolumeProfile); std::vector<cppExtension::VOLPROFILE> rows;
     auto fpOf = [&](int j, pof::FpBar& out) -> bool {
@@ -418,6 +429,107 @@ void SWC_CLASS::wavePocAll(SWState& S) {
 // line: the biggest row between the origin and the 50% retracement) into Engine::poc by its origin candle's time; at most 4 new waves per call,
 // the newest first, the last 600 bars only; a wave whose volume at price is not loaded yet is retried on the next call. A new P rebuilds the live
 // view on the next pass (its Tpoc badges then show).
+// (1.90.0) the Liquidity column's LPoc history for the TLpoc (LRA_LPC_ of this chart), once a second; a changed record rebuilds the live view
+void SWC_CLASS::lpcRead(SWState& S) {
+#ifndef SWC_HTF
+    const long long ms = swcMs(); if (ms - S.lpcMs < 1000 && ms >= S.lpcMs) return; S.lpcMs = ms;
+    const char* cl = getChartLabel(); std::string v;
+    if (S.sym.empty() || !cl || !bb::bbGet(bb::key("LRA_LPC_", S.sym, getSecondsPerBar(), std::string(cl)), v)) v.clear();
+    swc::LpFeed F; std::string why;
+    if (!swc::decLp(v, swcSteady(), 600000, F, why)) F = swc::LpFeed();   // (review) the column's own clock (steady); 10 min like LRA_PBA_ (the record is tied to one wave)
+    S.lpcWhy = F.dir ? std::string("live") : why;
+    if (!swc::sameFeed(F, S.E.lpf)) { if (F.dir && !S.E.lpf.dir) S.recArmMs = swcSteady(); S.E.lpf = F; S.vForce = true; }   // (review) the feed arrived: 10 s before recording
+    if (F.dir) S.lpcSeen = true;
+#else
+    (void)S;
+#endif
+}
+// (1.90.0) the decided tests (pivot candle closed, its wave complete, the R found or REV_LOOK candles gone by) for the nightly, written once each by
+// the price-chart build (lsSweepCobZig): lsFlexLevels\SweepCob\<MKT>-<contract>-<spb>-tests.csv, swc::testType / the TEST line
+// (review) one file per contract: lsFlexLevels\SweepCob\<MKT>-<contract>-<spb>-tests.csv (two months on two charts never mix; it rolls with the contract)
+static std::string swcTestsPath(const SWState& S) {
+    const std::string flex = swcFlex(); if (flex.empty() || S.E.mkt.empty() || S.spb <= 0) return "";
+    std::string k; for (char c : S.sym) if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) k += c;
+    if (k.empty()) k = "X";
+    return flex + SWC_SEP "SweepCob" SWC_SEP + S.E.mkt + "-" + k + "-" + std::to_string(S.spb) + "-tests.csv";
+}
+// (1.90.0 review) a TLpoc never repaints: each decided one (its pivot and the candle after closed) is kept by its pivot candle (S.tlKeep -> Engine::tlKeep, which
+// markTLpoc applies first); kept across replays (the engine's copy is restored) and restarts (the TEST lines of the tests file); bounded by the bars kept
+void SWC_CLASS::tlKeepSync(SWState& S) {
+#ifndef SWC_HTF
+    const std::string path = swcTestsPath(S);
+    if (!path.empty() && path != S.tlKeepPath) { S.tlKeepPath = path; S.tlKeep.clear();
+        std::ifstream f(path.c_str(), std::ios::binary); std::string l; int k = 0;
+        while (f && std::getline(f, l) && k < 200000) { ++k; if (l.rfind("TEST,", 0) != 0 && l.rfind("KEEP,", 0) != 0) continue;
+            std::vector<std::string> x; size_t a = 0; for (;;) { const size_t b = l.find(',', a); x.push_back(l.substr(a, b == std::string::npos ? std::string::npos : b - a)); if (b == std::string::npos || x.size() > 14) break; a = b + 1; }
+            // TEST,<t>,<type>,<dir>,<pivot>,<ret>,<P>,<LPoc>,... (a TLpoc type) or KEEP,<t>,<dir>,<LPoc> (kept before its test was decided)
+            const bool keep = l.rfind("KEEP,", 0) == 0 && x.size() == 4; if (!keep && (x.size() != 13 || x[2].find("TLpoc") == std::string::npos)) continue;
+            char* e1 = nullptr; char* e2 = nullptr; char* e3 = nullptr; const long long t = std::strtoll(x[1].c_str(), &e1, 10);
+            const long dr = std::strtol(x[keep ? 2 : 3].c_str(), &e3, 10); const double lp = std::strtod(x[keep ? 3 : 7].c_str(), &e2);
+            if (e1 && *e1 == 0 && e2 && *e2 == 0 && e3 && *e3 == 0 && t > 0 && (dr == 1 || dr == -1) && std::isfinite(lp) && lp > 0) {
+                S.tlKeep[t] = std::make_pair((int)dr, lp); if (keep) S.keepHave.insert(t); } } }
+    if (S.vOk && S.E.lpf.dir) { const swc::Engine& D = S.V; const int n = (int)D.B.size();   // only with a live feed: a TLpoc decided on the column's record
+        for (size_t j = D.W.size() > 80 ? D.W.size() - 80 : 0; j < D.W.size(); ++j) { const swc::Wave& p = D.W[j];
+            if (p.tlpoc && !p.live && p.e >= 0 && p.e < n - 2 && p.lp > 0) S.tlKeep.emplace(D.B[(size_t)p.e].t, std::make_pair(p.dir, p.lp)); } }
+    if (!S.E.B.empty()) { const long long t0 = S.E.B.front().t; while (!S.tlKeep.empty() && (S.tlKeep.begin()->first < t0 || S.tlKeep.size() > 400)) S.tlKeep.erase(S.tlKeep.begin());
+        while (!S.keepHave.empty() && *S.keepHave.begin() < t0) S.keepHave.erase(S.keepHave.begin()); }
+    static const std::map<long long, std::pair<int, double> > none;
+    const std::map<long long, std::pair<int, double> >& use = S.lpcSeen ? S.tlKeep : none;   // (review) a chart that never had the column this session: unchanged
+    if (S.E.tlKeep != use) { S.E.tlKeep = use; S.vForce = true; }
+#else
+    (void)S;
+#endif
+}
+void SWC_CLASS::recTests(SWState& S) {
+#if defined(SWC_ZIG) && !defined(SWC_HTF)
+    if (!S.vOk) return;
+    { const long long sm = swcSteady(); if (sm - S.recArmMs < 10000 && sm >= S.recArmMs) return;          // (review) the P / LPoc of a fresh start or replay first
+      if (sm - S.testFailMs < 60000 && sm >= S.testFailMs) return; }                                     // (review) a failed write waits a minute
+    const std::string path = swcTestsPath(S); if (path.empty()) return;
+    const std::string dir = swcFlex() + SWC_SEP "SweepCob";
+    if (!S.testLoaded || path != S.testPath) { S.testHave.clear(); S.lpcHave.clear(); S.testPath = path; S.testLoaded = true;
+#if defined(_WIN32)
+        ::CreateDirectoryA(dir.c_str(), nullptr);
+#endif
+        std::ifstream f(path.c_str(), std::ios::binary); std::string l; int k = 0;
+        while (f && std::getline(f, l) && k < 200000) { ++k; if (l.rfind("TEST,", 0) == 0) S.testHave.insert(std::strtoll(l.c_str() + 5, nullptr, 10));
+            else if (l.rfind("LPC,", 0) == 0) S.lpcHave.insert(std::strtoll(l.c_str() + 4, nullptr, 10)); } }
+    const swc::Engine& D = S.V; const int n = (int)D.B.size(); if (n < 3) return;
+    std::string add; std::vector<long long> keys, ckeys, kkeys;
+    for (const auto& kv : S.tlKeep) if (!S.keepHave.count(kv.first) && !S.testHave.count(kv.first)) {   // (review) a restart before its test is decided keeps it
+        char b[120]; std::snprintf(b, sizeof b, "KEEP,%lld,%d,%.10g\n", kv.first, kv.second.first, kv.second.second); add += b; kkeys.push_back(kv.first); }
+    for (size_t j = D.W.size() > 60 ? D.W.size() - 60 : 0; j < D.W.size(); ++j) { const swc::Wave& p = D.W[j];
+        // LPC,<pivot candle end>,<type or ->,<dir>,<pivot px>,<LPoc>,<short of it in ATR>,<ATR>,<retracement>,<Rly origin>,<Rly extreme>,<Rly start>,<Rly extreme candle>
+        // every TLpoc candidate (all rules but the allowance) once two candles closed after its pivot - the nightly (lra.liqcol_score) tunes the allowance on them
+        if (p.lpc && !p.live && p.e >= 0 && p.e < n - 2 && !S.lpcHave.count(D.B[(size_t)p.e].t)) {
+            int rc = -1; for (size_t q = j; q-- > 0;) { const swc::Wave& w = D.W[q]; if ((w.rly || w.cob) && w.dir == -p.dir) { rc = (int)q; break; } }
+            if (rc >= 0) { const swc::Wave& R = D.W[(size_t)rc];
+                if (R.s >= 0 && R.e >= 0 && R.e < n) { const std::string ty = swc::testType(p); char b[400];
+                    std::snprintf(b, sizeof b, "LPC,%lld,%s,%d,%.10g,%.10g,%.4f,%.10g,%.4f,%.10g,%.10g,%lld,%lld\n", (long long)D.B[(size_t)p.e].t, ty.empty() ? "-" : ty.c_str(), p.dir,
+                        p.dir < 0 ? D.B[(size_t)p.e].l : D.B[(size_t)p.e].h, p.lpL, p.lpd, p.lpa, swc::pullRet(D, p, R), R.origin, R.dir > 0 ? D.B[(size_t)R.e].h : D.B[(size_t)R.e].l,
+                        (long long)D.B[(size_t)R.s].t, (long long)D.B[(size_t)R.e].t);
+                    add += b; ckeys.push_back(D.B[(size_t)p.e].t); } } }
+        const std::string ty = swc::testType(p); if (ty.empty() || p.live || p.e < 0 || p.e >= n - 1) continue;
+        if (!(p.rev >= 0 && p.rev < n - 1) && n - 1 - p.e <= swc::REV_LOOK) continue;   // the R is still possible
+        const long long key = D.B[(size_t)p.e].t; if (S.testHave.count(key)) continue;
+        int r = -1; for (size_t q = j; q-- > 0;) { const swc::Wave& w = D.W[q]; if ((w.rly || w.cob) && w.dir == -p.dir) { r = (int)q; break; } }
+        if (r < 0) continue;
+        const swc::Wave& R = D.W[(size_t)r];
+        if (R.s < 0 || R.e < 0 || R.e >= n) continue;
+        if (!D.poc.count(D.B[(size_t)R.s].t)) continue;   // (review) its P not built yet: the type may still change (a Tpoc read as a Tst)
+        double P = 0; { const auto it = D.poc.find(D.B[(size_t)R.s].t); if (it != D.poc.end() && it->second > 0) P = it->second; }
+        char b[400]; std::snprintf(b, sizeof b, "TEST,%lld,%s,%d,%.10g,%.4f,%.10g,%.10g,%lld,%.10g,%.10g,%lld,%lld\n", key, ty.c_str(), p.dir,
+            p.dir < 0 ? D.B[(size_t)p.e].l : D.B[(size_t)p.e].h, p.ret, P, p.lp, p.rev >= 0 && p.rev < n ? (long long)D.B[(size_t)p.rev].t : 0LL,
+            R.origin, R.dir > 0 ? D.B[(size_t)R.e].h : D.B[(size_t)R.e].l, (long long)D.B[(size_t)R.s].t, (long long)D.B[(size_t)R.e].t);
+        add += b; keys.push_back(key); }
+    if (add.empty()) return;
+    std::ofstream f(path.c_str(), std::ios::binary | std::ios::app);
+    if (f) { f << add; f.flush(); if (f.good()) { S.testHave.insert(keys.begin(), keys.end()); S.lpcHave.insert(ckeys.begin(), ckeys.end()); S.keepHave.insert(kkeys.begin(), kkeys.end()); } else { ++S.testFails; S.testFailMs = swcSteady(); } }
+    else { ++S.testFails; S.testFailMs = swcSteady(); }
+#else
+    (void)S;
+#endif
+}
 void SWC_CLASS::pocFill(SWState& S) {
 #ifdef SWC_ZIG
     if (!S.vOk || !(S.tick > 0)) return;
@@ -643,6 +755,9 @@ void SWC_CLASS::pump() {
     try { wavePoc(*S); } catch (...) { S->wp = swc::WavePoc(); S->wp.why = "fault"; }
     try { wavePocAll(*S); } catch (...) { S->wpAll.clear(); }
     try { pocFill(*S); } catch (...) {}
+    try { lpcRead(*S); } catch (...) { S->E.lpf = swc::LpFeed(); }
+    try { tlKeepSync(*S); } catch (...) { S->tlKeep.clear(); S->E.tlKeep.clear(); }
+    try { recTests(*S); } catch (...) { ++S->testFails; }
     try { orderFlow(*S); } catch (...) { S->ofAt.clear(); }
     try { status(*S); } catch (...) { ++S->statusFails; }
     try { record(*S); } catch (...) { ++S->statusFails; }
@@ -694,7 +809,7 @@ int SWC_CLASS::draw(void) {
         // (1.12.0, Rassul 2026-12-02 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp") our Pb / Lvp pivots for lsCobSignal's Rev:
         // "<ms>|<pivot bar END>,<side>;..." (the live view, newest 80), every draw
         try { std::string pv = std::to_string(bms) + "|"; int cnt = 0;
-            for (size_t k = D.W.size(); k-- > 0 && cnt < 80;) { const swc::Wave& w = D.W[k]; if (!(w.pb || w.lvp || w.tst || w.bkt || w.tpoc || w.toi) || w.e < 0 || w.e >= (int)D.B.size()) continue;   // (1.27.0) + Tst pivots   // (1.48.0, Rassul 11:25 CT "make sure the blue dot is applicable for all types of pullbacks") + Tbo / Toi
+            for (size_t k = D.W.size(); k-- > 0 && cnt < 80;) { const swc::Wave& w = D.W[k]; if (!(w.pb || w.lvp || w.tst || w.bkt || w.tpoc || w.tlpoc || w.toi) || w.e < 0 || w.e >= (int)D.B.size()) continue;   // (1.27.0) + Tst pivots   // (1.48.0, Rassul 11:25 CT "make sure the blue dot is applicable for all types of pullbacks") + Tbo / Toi
                 pv += std::to_string(D.B[(size_t)w.e].t) + (w.dir > 0 ? ",1;" : ",-1;"); ++cnt; }
             bb::bbSet(bb::key("LRA_PBL_", bsym, getSecondsPerBar(), bchart), pv); } catch (...) {}
         // (1.48.0, Rassul 2026-12-05 11:02 CT "update the read info box of the stop run indicator to describe the tags on the pullbacks with their
@@ -702,8 +817,8 @@ int SWC_CLASS::draw(void) {
         // (letters without commas; a Rly / Cob has its origin letters in the last field, S first)
         try { std::string pf = std::to_string(bms) + "|"; int cnt = 0; const int nr = (int)S->raw.size();
             for (size_t k = D.W.size(); k-- > 0 && cnt < 4;) { const swc::Wave& w = D.W[k]; if (w.e < 0 || w.e >= nr) continue;
-                const char* ty = w.pb ? "Pb" : w.tst ? "Tst" : w.bkt ? "Tbo" : w.tpoc ? "Tpoc" : w.toi ? "Toi" : w.cob ? "Cob" : w.rly ? "Rly" : nullptr; if (!ty) continue;
-                const bool pull = w.pb || w.tst || w.bkt || w.tpoc || w.toi; std::string a, b;
+                const char* ty = w.pb ? "Pb" : w.tst ? "Tst" : w.bkt ? "Tbo" : w.tpoc ? "Tpoc" : w.tlpoc ? "TLpoc" : w.toi ? "Toi" : w.cob ? "Cob" : w.rly ? "Rly" : nullptr; if (!ty) continue;
+                const bool pull = w.pb || w.tst || w.bkt || w.tpoc || w.tlpoc || w.toi; std::string a, b;
                 if (pull) { const std::string ln = swc::pullOf(D, v, k); const size_t dot = ln.find('\xB7'); if (dot != std::string::npos) { a = ln.substr(0, dot); b = ln.substr(dot + 1); } }
                 else b = swc::originOf(D, v, k);
                 auto nc = [](std::string t) { t.erase(std::remove(t.begin(), t.end(), ','), t.end()); return t; };
@@ -713,7 +828,7 @@ int SWC_CLASS::draw(void) {
         // (1.49.0, Rassul 2026-12-05 11:30 CT "when any type of pullback is occurring and there is a momentum divergence color the indicator") our pullbacks
         // for lsMOM / lsMFI (SweepDiv 1.7.0): "<ms>|<previous same-side pivot chart time>,<pullback pivot chart time>,<pullback dir>;..." (Pb / Tst / Tbo / Toi, newest 60)
         try { std::string pw = std::to_string(bms) + "|"; int cnt = 0; const int nr = (int)S->raw.size();
-            for (size_t k = D.W.size(); k-- > 0 && cnt < 60;) { const swc::Wave& w = D.W[k]; if (!(w.pb || w.tst || w.bkt || w.tpoc || w.toi) || k < 2 || w.e < 0 || w.e >= nr) continue;
+            for (size_t k = D.W.size(); k-- > 0 && cnt < 60;) { const swc::Wave& w = D.W[k]; if (!(w.pb || w.tst || w.bkt || w.tpoc || w.tlpoc || w.toi) || k < 2 || w.e < 0 || w.e >= nr) continue;
                 const swc::Wave& q = D.W[k - 2]; if (q.dir != w.dir || q.e < 0 || q.e >= w.e) continue;
                 pw += std::to_string((long long)S->raw[(size_t)q.e]) + "," + std::to_string((long long)S->raw[(size_t)w.e]) + (w.dir > 0 ? ",1;" : ",-1;"); ++cnt; }
             bb::bbSet(bb::key("LRA_PBW_", bsym, getSecondsPerBar(), bchart), pw); } catch (...) {}
@@ -863,23 +978,23 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // (1.82.0) on the 3-hour price chart
     p->setDescription("LRA Price Wave HTF - the 3-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P, key-level lines. Add to the price pane of a 3-hour chart.");
-    p->setVersion("1.89.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.90.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 3-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("1.89.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.90.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 3-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("1.89.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.90.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.89.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.90.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.89.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.90.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
