@@ -4,3 +4,5 @@ BookFlow
 BookFlowBg
 # 2026-12-02 retired by lra.unused_audit: on no chart for 7+ days, read by nothing
 MorrisRSI
+# 2026-12-12 retired by lra.unused_audit: on no chart for 7+ days, read by nothing
+ZzoDelta
