@@ -38,3 +38,10 @@ The mockup used the day's final pivots (hindsight). The indicator decides each b
 
 ## Not verified - needs his IRT
 - The 2 px lines (PNT setDrawPosition / drawLineTo, as SweepCobZig) in the Range pane; the values' room right of the last candle on his monitor.
+
+## 1.28.1 (VolRangeLogic 1.27.1) - 2026-12-12 16:00-16:11 CT
+- His words: 16:00 "the reversal needs to be within 4 bars and the low cannot be higher than 1 atr of the pivot low , do you understand"; 16:11 "i'll go with your recommendaiton" (ATR = ATR 8, the white line, on the R candle).
+- An R is the pivot candle or one of the 4 candles after it; green: its low at most 1 x ATR 8 above the pivot candle's low; red: its high at most 1 x ATR 8 under the pivot candle's high (R_MAX_BARS 4, R_MAX_ATR 1.0). A candle that fails these does not use up the pivot's one R.
+- ES Dec 11 8:30 AM - 1:30 PM: no change (9:15 passes: low 14.50 over the pivot low, ATR 8 15.00); all day 27 R (28 before: 6:24 AM red dropped). Test data, 5 sessions: 200 R (226 before), the late ones 5-10 candles after the pivot and a few too far from the pivot price.
+- Independent review: correct, no blocker; added on its advice a made-up-bars test that a candle failing the new check does not use up its pivot's R (tests_volrange/syn_r1271.txt) and the NQ Nov 23 candle 464 test that the ATR 8 is the R candle's, not the pivot candle's - both fail on the broken code.
+- Tests: t_vr1270 41 / 41 (adds the 1.27.1 checks on ES Dec 11 and ES Nov 20-21: 61 R instead of 70, 10:39 AM +9 candles, 9:15 AM red 24.00 under the pivot high vs ATR 8 18.67); t_vr1260 / t_vr190 / t_vr150_split / test_volrange_130 pass; Volume pane identical; MinGW 0 errors 0 warnings.
