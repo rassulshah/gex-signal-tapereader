@@ -40,7 +40,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.90.0";   // 1.90.0 (Rassul 2026-12-11 21:32 CT "lets add a test just like tpoc , call it TLpoc and make it purple. this will make it consistent with the other badges", "i'll go with your recommendation"): THE TLPOC - the Tpoc rules applied to lsLiquidityColumn's LPoc (LRA_LPC_, the LPoc of the candle before the pivot) for the Rly / Cob the column profiles; a purple "TLpoc" badge, both badges (Tpoc first) when a pullback is both; it beats Tst / Tbo / Tor / Pb as Tpoc does; the R after a TLpoc = the first green candle from the pivot candle on with its low under the pivot candle's high and its close back over the LPoc (no size rule; a Tpoc and a TLpoc on one pivot: the Tpoc's R)
+static const char* const VERSION = "1.91.0";   // 1.91.0 (Rassul 2026-12-12 11:05-11:11 CT "regarding pullbacks and tests / badges,  only look upto 4 pullback waves.   also if there is a wave that is bigger or has more volume than the rly or is a rly dn , stop looking for pullback/tst .. do you understand", ES 12-11 Tor on the 6th down-wave after the 10:36 AM Rly: "this tor is not valid and its R and blue dot are not valid because they come after 4 pullback waves. if it had more distance or volume , it would be disqualified also", 11:11 "go" - the pane numbers): THE PULLBACK LIMIT - a Rly / Cob's tests (Tst / Tbo / Tor / Tpoc / TLpoc, Pb when on) only on its first 4 pullback waves; the look stops at the first pullback wave whose Price Wave distance ratio or Wave Volume ratio prints above the Rly / Cob's own (that wave gets no test either); (11:25-11:26 CT, his NQ Dec 11 Tor 98% after the PhrH Rly: "here is another situation where the low fo the rly was taken out so stop looking for pullbacks tests", "even if it was touched , it would invalidated looking for pullbacks") and at the first pullback wave whose pivot touches or trades through the Rly / Cob's origin (its low; bearish: its high) - that wave gets no test either; no test = no R = no blue dot. See markLimit.
+// was static const char* const VERSION = "1.90.0";   // 1.90.0 (Rassul 2026-12-11 21:32 CT "lets add a test just like tpoc , call it TLpoc and make it purple. this will make it consistent with the other badges", "i'll go with your recommendation"): THE TLPOC - the Tpoc rules applied to lsLiquidityColumn's LPoc (LRA_LPC_, the LPoc of the candle before the pivot) for the Rly / Cob the column profiles; a purple "TLpoc" badge, both badges (Tpoc first) when a pullback is both; it beats Tst / Tbo / Tor / Pb as Tpoc does; the R after a TLpoc = the first green candle from the pivot candle on with its low under the pivot candle's high and its close back over the LPoc (no size rule; a Tpoc and a TLpoc on one pivot: the Tpoc's R)
 // was static const char* const VERSION = "1.89.0";   // 1.89.0 (Rassul 2026-12-11 10:07-10:21 CT "the cob shows on the indicaotr but not on the price pane .. fix", "price pande should be consistent with the indicator so show it"): the Cob's sweep is the Cob pane's (lsCobSignal) test - the origin beyond the level and the wave's pivot back beyond it; the pivot candle no longer has to CLOSE back through it (CL 10:03 AM: high 77.10 back over ONL 76.84, closed 76.45 - a Cob on the pane, none on the price chart)
 // was static const char* const VERSION = "1.88.0";   // 1.88.0 (Rassul 2026-12-11 08:39 CT "for tpoc reversal , the green candles close has to be over p , that will be the reversal trigger in the case for tpoc , whereas for the other R associated with other tests it is the 1.2 threshold", "build"): THE R after a TPOC = the first green candle from the pivot candle on with its low under the pivot candle's high and its CLOSE over P (bearish: red, high over the pivot candle's low, close under P), no size rule; after a Tst / Tbo / Tor the R stays the blue-dot candle (Thrust or PIC 1.2x). No test = no R = no dot (1.87.0: the 1.2x rule for every test, Tpoc included)
 // was VERSION = "1.87.0";   // 1.87.0 (Rassul 2026-12-11 08:08-08:11 CT, CL 7:24 AM pullback: "lets make it consistent, everything is based on a test first, so there needs to be a tst, tbo tor or tpoc for both the R and the blue dot and the R will be consistent across all thesese tests requireing the 1.2 pic or th", "lets make tpoc consistent also"): THE R (and its blue dot) after EVERY test - Tst / Tbo / Tor / Tpoc - with ONE rule: the first green candle from the pivot candle on with its low under the pivot candle's high and Thrust >= 1.2 or PIC >= 1.2 (revCandle, the blue dot); no test = no R = no dot (was 1.85.0-1.86.0: R only after a Tpoc, green with its high over P, no size rule); review fixes: markTst also stops at an opposite Cob, and a newer same-side Rly no longer hides the next test pivot from an earlier test's R look
@@ -180,6 +181,7 @@ struct Wave {
     bool rly = false;                          // (1.4.0) Rly: a clean higher high (lower low) rally wave with the 60-min direction - see rlyOf()
     bool tst = false;                          // (1.27.0) Tst: a pullback that tested the Rly / Cob wave's break line - see markTst()
     double ret = -1;                           // (1.63.0) the retracement of the Rly / Cob this pullback was badged for (0.55 = 55%), -1 = none
+    int cut = -1;                              // (1.91.0) on a Rly / Cob: the last candle its pullback look may use - the candle the first pullback wave past the limit starts from (markLimit; -1 = not cut by the limit) - an R after one of its tests must come by then (markRev), and its pullback is no longer active (LRA_PBA_)
     int rev = -1;                              // (1.87.0) the R candle after this test pullback - Tst / Tbo / Tor / Tpoc (bar index), -1 = none - see markRev() (1.85.0-1.86.0: after a Tpoc only; 1.13.0-1.84.1: after a Pb / Lvp / Tst ...)
     std::string lv;                            // the swept levels ("S1/LonLO")
     bool sl = false;                           // (1.1.1, scan only) the origin swept a local swing and the pivot bar closed back through it
@@ -766,6 +768,54 @@ inline void markToi(Engine& T) {
             if (!T.htf() && rv > 0 && waveVol(T, p) > TOI_VOL_X * rv + 1e-9) continue;   // (1.80.0) 3-hour: no volume rule
             p.toi = true; if (p.ret < 0) p.ret = pullRet(T, p, r); } }
 }
+// (1.91.0) THE PULLBACK LIMIT - see VERSION. A Rly / Cob's tests come only from its first PULL_WAVES (4) pullback waves (the waves against it, counted
+// from the one after its extreme). The look stops at the first pullback wave whose distance ratio (the Price Wave pane's number, Wave::dr) or volume
+// ratio (the Wave Volume pane's number: its volume / the mean of the 20 same-way waves before it, volRatios) PRINTS above the Rly / Cob's own - that wave
+// and every later one get no test, so no R and no blue dot. An opposite Rly / Cob or a newer same-side Rly / Cob ends the look as before. Run after
+// every mark* that sets a test and before markDeeper / markRev (clearing afterwards = stopping each look there: no test before the stop depends on a
+// later wave). 3-hour charts: the distance ratio only (no volume rule there, as smallPull / markTpoc). (1.91.0, 11:25-11:26 CT) The look also stops at
+// the first pullback wave whose pivot TOUCHES or trades through the Rly / Cob's origin (bullish: the pivot candle's low at / under the origin
+// candle's low, a quarter tick allowed for IRT's float prices; bearish: its high at / over the origin's high) - that wave gets no test either.
+static const int PULL_WAVES = 4;
+inline std::vector<double> volRatios(const Engine& T) {
+    const size_t nW = T.W.size(); std::vector<double> vol(nW, 0.0), v(nW, 0.0);
+    for (size_t k = 0; k < nW; ++k) vol[k] = waveVol(T, T.W[k]);
+    if (nW > 0 && T.W[nW - 1].live && T.W[nW - 1].s >= 0) {   // (review) the forming wave counts every candle to the newest, as the Wave Volume pane's live wave
+        double v = 0; for (int i = T.W[nW - 1].s + 1; i < (int)T.B.size(); ++i) v += T.B[(size_t)i].v; vol[nW - 1] = v; }
+    for (size_t k = 0; k < nW; ++k) { double s = 0; int c = 0;
+        for (size_t j = k; j-- > 0 && c < AVG_N;) if (T.W[j].dir == T.W[k].dir) { s += vol[j]; ++c; }
+        v[k] = c >= AVG_MIN && s > 0 ? vol[k] / (s / c) : 0.0; }
+    return v; }
+inline double printedRatio(double x) { return std::atof(ratioText(x, false, 1).c_str()); }   // as the panes print it (one decimal)
+// the first wave index after Rly / Cob k that is no longer one of its pullbacks (T.W.size() = the look is still open)
+inline size_t pullEnd(const Engine& T, size_t k, const std::vector<double>& vr) {
+    if (k >= T.W.size()) return T.W.size();
+    const Wave& r = T.W[k]; int cnt = 0;
+    for (size_t j = k + 1; j < T.W.size(); ++j) { const Wave& p = T.W[j];
+        if ((p.rly || p.cob) && p.dir != r.dir) return j;            // a Rly / Cob the other way
+        if (p.dir == r.dir) { if (p.rly || p.cob) return j; continue; }   // a newer same-side Rly / Cob owns the pullbacks after it
+        if (cnt >= PULL_WAVES) return j;                              // the 5th pullback wave
+        if (r.s >= 0 && r.s < (int)T.B.size() && p.e >= 0 && p.e < (int)T.B.size()) {   // the origin touched or taken out
+            const double tk = T.tick > 0 ? T.tick : 0.25, ep = 0.25 * tk;
+            const double org = r.dir > 0 ? T.B[(size_t)r.s].l : T.B[(size_t)r.s].h, x = r.dir > 0 ? T.B[(size_t)p.e].l : T.B[(size_t)p.e].h;
+            if (r.dir > 0 ? x <= org + ep : x >= org - ep) return j; }
+        if (r.dr > 0 && p.dr > 0 && printedRatio(p.dr) > printedRatio(r.dr) + 1e-9) return j;   // more distance than the Rly / Cob
+        if (!T.htf() && k < vr.size() && j < vr.size() && vr[k] > 0 && vr[j] > 0 && printedRatio(vr[j]) > printedRatio(vr[k]) + 1e-9) return j;   // more volume
+        ++cnt; }
+    return T.W.size(); }
+inline void markLimit(Engine& T) {
+    for (Wave& w : T.W) w.cut = -1;
+    if (T.W.empty()) return;
+    const std::vector<double> vr = volRatios(T);
+    for (size_t k = 0; k < T.W.size(); ++k) { if (!T.W[k].rly && !T.W[k].cob) continue; const int d = T.W[k].dir;
+        const size_t pe = pullEnd(T, k, vr);
+        // (review) cut by the limit (a pullback wave, not a Rly / Cob): the look's last candle = where that wave starts; markRev ends there
+        if (pe < T.W.size() && T.W[pe].dir != d && !T.W[pe].rly && !T.W[pe].cob && T.W[pe].s >= 0) T.W[k].cut = T.W[pe].s;
+        for (size_t j = pe; j < T.W.size(); ++j) { Wave& p = T.W[j];
+            if ((p.rly || p.cob) && p.dir != d) break;
+            if (p.dir == d) { if (p.rly || p.cob) break; continue; }
+            p.pb = p.tst = p.bkt = p.toi = p.tpoc = p.tlpoc = false; p.lp = 0; p.lpc = false; p.lpd = p.lpa = p.lpL = 0; p.ret = -1; } }
+}
 // (1.63.0, Rassul 2026-12-07 09:57 CT "if there is a pullback test, the next tst needs to have a deeper retracement", "gold has valid lower 2nd
 // test, but copper is higher so it should not be displayed"): after a Pb / Tst / Tbo / Toi of a Rly / Cob, a later one of the same Rly / Cob shows
 // only when its pivot is beyond the deepest badged pivot so far (bullish: a lower low, bearish: a higher high); otherwise its badge is removed
@@ -813,7 +863,7 @@ inline void markRev(Engine& T) {
             const int pv = p.e; const Bar& pb = T.B[(size_t)pv];
             int nextPv = n; for (size_t wj = j + 1; wj < T.W.size(); ++wj) { const Wave& q = T.W[wj];
                 if (q.dir == p.dir && (q.tst || q.bkt || q.toi || q.tpoc || q.tlpoc) && q.e > pv) { nextPv = q.e; break; } }   // the next test pivot of the same side (this Rly's or a newer one's) owns its own R; an opposite Rly / Cob ends the look in oppRlyBy (1.87.0 review: no stop at a newer same-side Rly here)
-            for (int q = pv; q < n && q <= pv + REV_LOOK && q < nextPv; ++q) { const Bar& b = T.B[(size_t)q];
+            for (int q = pv; q < n && q <= pv + REV_LOOK && q < nextPv && (r.cut < 0 || q <= r.cut); ++q) { const Bar& b = T.B[(size_t)q];   // (1.91.0 review) not past the limit
                 if (q > pv && (up ? b.l < pb.l : b.h > pb.h)) break;    // traded past the pivot: the pullback went on
                 if (q > pv && (up ? b.c < org : b.c > org)) break;      // closed past the origin
                 if (oppRlyBy(T, d, pv, q)) break;
@@ -839,7 +889,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
             if (sz > 0) { Wave b; b.s = x; b.e = e2; b.conf = n - 1; b.dir = -d; T.done(b); } }
     }
     for (size_t k = nW; k < T.W.size(); ++k) T.W[k].live = true;
-    if (RLY_ON) { for (Wave& w0 : T.W) w0.ret = -1; const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd) && vwapClose(T, T.W[k]); markPb(T); markTst(T); markBkt(T); markTpoc(T); markTLpoc(T); markToi(T); markDeeper(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
+    if (RLY_ON) { for (Wave& w0 : T.W) w0.ret = -1; const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd) && vwapClose(T, T.W[k]); markPb(T); markTst(T); markBkt(T); markTpoc(T); markTLpoc(T); markToi(T); markLimit(T); markDeeper(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
     T.d = 0;   // every wave is in W now: no separate live leg / block
     return T;
 }
