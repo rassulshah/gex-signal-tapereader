@@ -11,7 +11,7 @@ int main() {
         vrr::View v; v.l = 0; v.t = 0; v.r = 900; v.b = 120; v.first = 0; v.last = (int)E.V.size() - 1; v.bw = 10; v.X = [](int j) { return 150.0 + j * 40; };
         const std::vector<vrr::Prim> P = vrr::layout(E, v, nullptr);
         int up = 0, dn = 0, grey = 0; for (const vrr::Prim& q : P) if (q.fill && q.y1 == v.b) { if (q.col == vrr::C_UP) ++up; else if (q.col == vrr::C_DN) ++dn; else if (q.col == vrr::C_GREY) ++grey; }
-        if (mode == vrr::RANGE) C(up == 8 && dn == 4 && grey == 0, "Range pane: 8 green up candles, 4 red down candles, no grey bar");
+        if (mode == vrr::RANGE) C(grey == 12 && up == 0 && dn == 0, "Range pane (1.27.0, superseding 1.26.0): grey again - no R / B bar in this data");   // was 1.26.0: 8 green up candles, 4 red down candles, no grey bar
         else C(grey >= 10, "Volume pane: unmarked bars stay grey");
     }
     std::printf("t_vr1260: %s\n", fails ? "FAILED" : "all passed"); return fails ? 1 : 0;

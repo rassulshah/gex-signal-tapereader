@@ -36,17 +36,18 @@ int main() {
         for (int pick : { -1, 10, 59, 60, 0, 500 }) {
             v.readX = 642; const std::vector<vrr::Prim> Pm = vrr::layout(E, v, &form, pick);
             bool head = false, inside = true, cand = false, oldBox = false; int sentences = 0, dataX = 1 << 30, leftR = 0;
+            int rx = 642; for (const vrr::Prim& p : Pm) if (!p.fill && !p.line && isTime(p.text) && p.x0 >= 642 && p.y0 <= 2) rx = p.x0;   // (VolRangeLogic 1.27.0) the Range read sits right of the ATR labels
             for (const vrr::Prim& p : Pm) { if (p.fill) continue; if (p.x1 > 1300 || p.x0 < 642) continue;   // the bars / marks are left of 642
                 if (isTime(p.text)) continue;   // (1.5.3) the candle time is its own text, then the verdict
                 if (isHead(p.text) && p.y0 <= 2) head = true;
                 if (p.text == "Candle:") cand = true;
                 if ((p.text == "BVMax" || p.text == "BRMax") && p.col != vrr::C_LABEL) oldBox = true;   // (1.9.0) the coloured numbers column (grey labels) is back by design; the old white-label box is not
-                if (p.x0 == 642 && p.y0 > 2) { ++sentences; leftR = std::max(leftR, p.x1); }
+                if (p.x0 == rx && p.y0 > 2) { ++sentences; leftR = std::max(leftR, p.x1); }
                 if (p.text == (mode ? "Range" : "Volume") && p.x0 > 642) dataX = std::min(dataX, p.x0);
                 if (p.x0 < v.l || p.x1 > v.r || p.y0 < v.t || p.y1 > v.b) inside = false; }
             CHECK(head && !cand && !oldBox && inside, nm << " pick " << pick << ": the verdict line is drawn, no old Candle: line or box, inside the pane");
             CHECK(sentences >= (mode ? 1 : 0), nm << " pick " << pick << ": at least one sentence under the verdict (" << sentences << ")");
-            CHECK(leftR <= 642 + spt::LEFT_MAX, nm << " pick " << pick << ": the sentences stay inside the left column (" << leftR << ")");
+            CHECK(leftR <= rx + spt::LEFT_MAX, nm << " pick " << pick << ": the sentences stay inside the left column (" << leftR << ")");
             { bool num = false; for (const vrr::Prim& p : Pm) if (!p.fill && p.x0 > 642 + 100 && (p.text == "BVMax" || p.text == "BRMax") && p.col == vrr::C_LABEL) num = true;
               CHECK(dataX == (1 << 30) && num, nm << " pick " << pick << ": (1.9.0) the coloured numbers column right of the read, no old numbers table (" << dataX << ")"); }
         }

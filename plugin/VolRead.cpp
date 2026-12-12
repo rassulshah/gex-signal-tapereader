@@ -60,7 +60,8 @@
 #define VR_MODE vrr::VOL
 #endif
 
-static const char* VR_VERSION = "1.27.0";   // (1.27.0, Rassul 2026-12-11 10:20 CT "make the reversal read bars same color as the candles", "Range Read pane") VolRangeLogic 1.26.0: Range pane bars green / red like their candles
+static const char* VR_VERSION = "1.28.0";   // (1.28.0, Rassul 2026-12-12 12:51-13:22 CT, Range Read mockup 5DavYbAN7hT3sL2bYCFucF v15, "build") VolRangeLogic 1.27.0: Range pane bars grey; ATR 3 / ATR 8 lines with their values; R / B bars green / red (the Volume pane unchanged); the host draws the lines
+// was static const char* VR_VERSION = "1.27.0";   // (1.27.0, Rassul 2026-12-11 10:20 CT "make the reversal read bars same color as the candles", "Range Read pane") VolRangeLogic 1.26.0: Range pane bars green / red like their candles
 // was static const char* VR_VERSION = "1.26.0";   // (1.26.0, Rassul 2026-12-08 CT "dont color the bars in the range indicator..") VolRangeLogic 1.25.0: Range pane bars always grey
 // was static const char* VR_VERSION = "1.25.0";   // (1.25.0, Rassul 2026-12-07 10:01 CT "only highlight volume bars that have at least a BV max of 50") VolRangeLogic 1.24.0
 // was static const char* VR_VERSION = "1.24.0";   // (1.24.0, Rassul 2026-12-06 19:35 CT "get rid of the CX badge") VolRangeLogic 1.23.0: no Cx letter / colour in the Volume pane
@@ -366,7 +367,12 @@ int VolRead::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         S->drawn = (int)P.size();
         const int L = pane.left, T = pane.top, R = pane.right, Bt = pane.bottom;
         for (const vrr::Prim& p : P) {
-            if (p.oval) {   // (1.19.0) the thrust dot
+            if (p.line) {   // (1.28.0) the ATR 3 / ATR 8 lines (Range pane): 2 px, inside the pane only
+                if (std::min(p.x0, p.x1) < L || std::max(p.x0, p.x1) > R || std::min(p.y0, p.y1) < T || std::max(p.y0, p.y1) > Bt) continue;
+                setPen((COLOR)p.col, 2, P_SOLID);
+                PNT a; a.h = vrC(p.x0); a.v = vrC(p.y0); a.setDrawPosition();
+                PNT b; b.h = vrC(p.x1); b.v = vrC(p.y1); b.drawLineTo();
+            } else if (p.oval) {   // (1.19.0) the thrust dot
                 if (p.x0 < L || p.x1 > R || p.y0 < T || p.y1 > Bt) continue;
                 setPen((COLOR)p.col, 1, P_SOLID); CBRUSH bb((COLOR)p.col, PAT_SOLID); bb.set(); RCT o; o.set(vrC(p.x0), vrC(p.y0), vrC(p.x1 + 1), vrC(p.y1 + 1)); o.drawOval(DRAW_OPAQUE);
             } else if (p.fill) {
@@ -388,10 +394,10 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);   // (1.2.0) + the mouse picks the bar the read box is about                                    // its own pane, draws itself; no hovers, no settings
 #ifdef VR_RANGE
-    p->setDescription("LRA Range Read v1.4.0 - (1.4.0: the read right of the last candle - verdict, candle, two behaviour lines and the numbers, for the candle under the mouse) its own pane: each bar's range (high - low) in grey; a marked bar is green (bullish) or red (bearish) with one short code: CB = the Cob bar near the origin, SR = the stop-run bar into the Cob origin, Bk / Sw = the break / sweep candles the price chart marks, AR = the wide bar that answers a climax, exactly on the candle the price chart marks AR, Ct = a counter bar bigger than every bar since the Cob origin; no code: the biggest in 50 or more bars, a breakout candle of 1.2x ATR(13) or more. BRMax over every closed bar that is the biggest in 20 or more bars, and a read box that follows the mouse. Decided at the close of each bar, never repainted. No settings.");
+    p->setDescription("LRA Range Read v1.28.0 - its own pane: each bar's range (high - low) in grey; ATR 3 (cyan, dark grey while below ATR 8) and ATR 8 (white), the exponential ATRs, with their values at the right end. A bar passing the range test (range above the bar before's and above ATR 3, ATR 3 just crossed above ATR 8) is green / red when it is a reversal bar (R: the candle's low under the high of the latest down pivot candle - red: the mirror) or lsBreakout's BO / BD candle (B); at most one R and one B per pivot; R is decided at the candle's close, B when lsBreakout records the BO. BRMax over closed bars that are the biggest in 20 or more bars; a read and box that follow the mouse. No settings.");
 #else
     p->setDescription("LRA Volume Read v1.4.0 - (1.4.0: the read right of the last candle - verdict, candle, two behaviour lines and the numbers, for the candle under the mouse; it looks inside the candle through the Book Flow record) its own pane: each bar's volume in grey; a marked bar is green (bullish) or red (bearish) with one short code: CB = the Cob bar near the origin, SR = the stop-run bar into the Cob origin, Bk / Sw = the break / sweep candles the price chart marks, Ct = a counter bar bigger than every bar since the Cob origin, Cx = climactic volume, exactly on the candles the price chart marks Cx; no code: the biggest in 50 or more bars. BVMax over every closed bar that is the biggest in 20 or more bars, and a read box that follows the mouse. Decided at the close of each bar, never repainted. No settings.");
 #endif
-    p->setVersion("1.27.0");   // = VR_VERSION (gex-build reads this literal)
+    p->setVersion("1.28.0");   // = VR_VERSION (gex-build reads this literal)
     return p;
 }

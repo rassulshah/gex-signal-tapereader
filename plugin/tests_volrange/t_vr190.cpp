@@ -25,8 +25,8 @@ int main() {
             // everything inside the pane, no two texts overlap
             bool inside = true, clash = false;
             for (size_t a = 0; a < P.size(); ++a) { const auto& p = P[a]; if (p.x0 < v.l || p.x1 > v.r || p.y0 < v.t || p.y1 > v.b + 1) inside = false;
-                if (p.fill) continue;
-                for (size_t b = a + 1; b < P.size(); ++b) { const auto& q = P[b]; if (q.fill) continue; if (p.x0 < q.x1 && q.x0 < p.x1 && p.y0 < q.y1 && q.y0 < p.y1) clash = true; } }
+                if (p.fill || p.line) continue;   // (VolRangeLogic 1.27.0) the ATR lines are not texts
+                for (size_t b = a + 1; b < P.size(); ++b) { const auto& q = P[b]; if (q.fill || q.line) continue; if (p.x0 < q.x1 && q.x0 < p.x1 && p.y0 < q.y1 && q.y0 < p.y1) clash = true; } }
             C(inside, "every primitive inside the pane"); C(!clash, "no two texts overlap");
             const int avail = W - v.readX - 4; (void)avail;
             if (W == 1180) C(mx != nullptr, "wide pane: the numbers column is there");

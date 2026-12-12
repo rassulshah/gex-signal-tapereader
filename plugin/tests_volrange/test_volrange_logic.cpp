@@ -61,8 +61,9 @@ int main(int argc, char** argv) {
         CHECK(E.highlight(25) == -1, "a Rev wins over a BO on the same bar");
         vrr::View v; v.l = 0; v.t = 0; v.r = 600; v.b = 80; v.bw = 6; v.first = 0; v.last = 26; v.X = [](int j) { return 110.0 + j * 8.0; };
         int grey = 0, up = 0, dn = 0; for (const vrr::Prim& p : vrr::layout(E, v, nullptr)) if (p.fill) { if (p.col == vrr::C_GREY) ++grey; else if (p.col == vrr::C_UP) ++up; else if (p.col == vrr::C_DN) ++dn; }
-        CHECK(grey == 22 && up == 4 && dn == 0, "Range pane: grey bars, only the signal bars coloured, each in its CANDLE's colour (1.3.3: all four are up candles) (" << grey << " grey, " << up << " green, " << dn << " red)");
-        E.hlOn = false; int g2 = 0; for (const vrr::Prim& p : vrr::layout(E, v, nullptr)) if (p.fill && p.col == vrr::C_GREY) ++g2; CHECK(g2 == 0, "highlight off (the Volume pane): candle colours as before");
+        { int eu = 0, ed = 0; for (int i = 0; i < (int)E.V.size(); ++i) { const int d = E.rbDir(i); if (d > 0) ++eu; else if (d < 0) ++ed; }   // (VolRangeLogic 1.27.0) grey, only the R / B bars coloured
+          CHECK(grey + up + dn == 26 && up == eu && dn == ed, "Range pane 1.27.0: grey bars, only the R / B bars coloured (" << grey << " grey, " << up << " green, " << dn << " red; R / B " << eu << " / " << ed << ")"); }
+        E.hlOn = false; int g2 = 0; for (const vrr::Prim& p : vrr::layout(E, v, nullptr)) if (p.fill && p.col == vrr::C_GREY) ++g2; CHECK(g2 >= 20, "highlight off: the Range pane stays grey (1.27.0)");
         E.hlOn = true; CHECK(vrr::statusText(E, "ES", "ESZ6", 180).find("\nHIGHLIGHT,1.1.0") != std::string::npos, "status: highlight line"); }
     if (argc < 2) { std::cerr << "fixture path needed\n"; return 2; }
     std::vector<vrr::Bar> B; { std::ifstream f(argv[1]); std::string l; std::getline(f, l); while (std::getline(f, l)) { vrr::Bar b; if (std::sscanf(l.c_str(), "%lld,%lf,%lf,%lf,%lf,%lf", &b.t, &b.o, &b.h, &b.l, &b.c, &b.v) == 6) B.push_back(b); } }
@@ -83,7 +84,7 @@ int main(int argc, char** argv) {
         int bars = 0, nums = 0, boxTxt = 0; bool in = true, order = true; std::vector<std::string> keys; std::string title;
         for (const vrr::Prim& p : P) { in = in && p.x0 >= v.l && p.x1 <= v.r && p.y0 >= v.t && p.y1 <= v.b; if (p.fill) { if (p.col == vrr::C_UP || p.col == vrr::C_DN) ++bars; } else if (p.x1 <= 2 + vrr::BOX_W) { ++boxTxt; if (p.text.rfind("B", 0) == 0) keys.push_back(p.text); else if (p.text.find(" v") != std::string::npos) title = p.text; } else { ++nums; order = order && (p.text == "99+" || std::atoi(p.text.c_str()) >= vrr::SHOW_MIN) && p.x0 > 2 + vrr::BOX_W; } }
         const std::string pre = mode ? "BR" : "BV";
-        { bool clear = true; for (size_t i = 0; i < P.size(); ++i) for (size_t k = i + 1; k < P.size(); ++k) if (!P[i].fill && !P[k].fill && P[i].x0 > 2 + vrr::BOX_W && P[k].x0 > 2 + vrr::BOX_W && P[i].x0 < P[k].x1 && P[k].x0 < P[i].x1 && P[i].y0 < P[k].y1 && P[k].y0 < P[i].y1) clear = false; CHECK(clear, "no number overlaps another"); }
+        { bool clear = true; for (size_t i = 0; i < P.size(); ++i) for (size_t k = i + 1; k < P.size(); ++k) if (!P[i].fill && !P[k].fill && !P[i].line && !P[k].line && P[i].x0 > 2 + vrr::BOX_W && P[k].x0 > 2 + vrr::BOX_W && P[i].x0 < P[k].x1 && P[k].x0 < P[i].x1 && P[i].y0 < P[k].y1 && P[k].y0 < P[i].y1) clear = false; CHECK(clear, "no number overlaps another"); }
         CHECK(in, "everything inside the pane"); CHECK(bars > 150, "bars drawn (" << bars << ")"); CHECK(nums > 0 && order, "numbers only for Max 20+, right of the box (" << nums << ")");
         CHECK(keys.size() == 4 && keys[0] == pre + "Max" && keys[1] == pre && keys[2] == pre + "G" && keys[3] == pre + "R" && boxTxt == 8, "box rows in his order: Max, " << pre << ", " << pre << "G, " << pre << "R");
         CHECK(title.empty(), "no title row in the box (" << title << ")");
