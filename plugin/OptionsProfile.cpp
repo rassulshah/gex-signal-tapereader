@@ -12,8 +12,9 @@
  *    - three lines that stop at the price pane edge: OpRes (red) / OpSup (green) = the biggest Opt Vol strike above / below price, OPoc (cyan
  *      bar with a white outline) = the Opt Vol retracement POC of lsSweepCobZig's latest Rly / Cob; each with its 30m state
  *      (Building / Holding / Quiet)
- *    - a dot before the read: MenthorQ data age (green < 10 min, yellow 10-30, red > 30)
- *    - the read under the column headers, 3 lines: OpRes (red when 70%+ calls and not Quiet) / OPoc (cyan) / OpSup (green when Building)
+ *    - a dot in the header row: MenthorQ data age (green < 10 min, yellow 10-30, red > 30)
+ *    - (1.4.8) no read box under the headers ("remove the read at the top"); only without the Limit Profile slot (no columns) the 3-line read
+ *      box (OpRes / OPoc / OpSup) is drawn at the pane's top right so the levels never vanish
  *  Data: lsFlexLevels\LRA-Dealer-<MKT>.csv (OVK / OVH / OVP rows, PRICE, SYMBOL), MenthorQ's contract; a chart on another contract (a roll)
  *  is shifted by the measured spread (the chart's close at the file's minute - the file's price). No gamma. No settings. Never touches orders.
  *  Status: lsFlexLevels\OptionsProfile.status-<MKT>-<spb>.txt (every 30 s).
@@ -54,7 +55,8 @@
 #pragma comment(lib, "kernel32.lib")
 #endif
 
-#define OPF_VERSION "1.4.7"   // (1.4.7, 2026-12-10 independent review, Rassul "the profiles must be accurate so the read is accurate"): MenthorQ data 10+ min old publishes no Build / Hold state ("-"); a chart on another contract month than the MenthorQ file is always shifted by the measured spread, and with no chart bar at the file's time nothing is drawn (was: drawn unshifted)
+#define OPF_VERSION "1.4.8"   // (1.4.8, 2026-12-11 18:56 CT Rassul "remove the read at the top"): with the columns drawn (Limit Profile slot) the 3-line read box under the headers is gone - opR / OPoc / opS stay in their bars; the MenthorQ age dot moves to the header row; no slot = the read box stays as the only display
+// was #define OPF_VERSION "1.4.7"   // (1.4.7, 2026-12-10 independent review, Rassul "the profiles must be accurate so the read is accurate"): MenthorQ data 10+ min old publishes no Build / Hold state ("-"); a chart on another contract month than the MenthorQ file is always shifted by the measured spread, and with no chart bar at the file's time nothing is drawn (was: drawn unshifted)
 // was #define OPF_VERSION "1.4.6"   // (1.4.6, 2026-12-10 11:34 Rassul "did you update the options save to be lime"): the opS line of the read lime too (good support)
 // was #define OPF_VERSION "1.4.5"   // (1.4.5, 2026-12-10 09:37 Rassul "make options support level lime"): the opS bar lime
 // was OPF_VERSION "1.4.4"   // (1.4.4, 2026-12-10 08:30 Rassul "combine this also with options vol ... incase there is options volume confluence at the liquidity levels and see if its building"): every heavy Opt Vol strike (1.5x+) with its 30m state and call / put share also shared (LRA_PFO_ role "S")
@@ -283,8 +285,14 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             std::string h2 = "30m >"; if (o.ok && o.hasAdd && !stale) h2 = (o.sinceReset ? "since " + opf::hhmm(o.t0) : "30m " + opf::hhmm(o.t0) + "-" + opf::hhmm(o.t1)) + " >";
                 else if (o.ok && o.reset > 0 && !stale) h2 = "expiry " + opf::hhmm(o.reset) + " >";   // (1.2.0) the reset snapshot: no change yet
             text((short)(mid + cw / 2), (short)(top + 4 + th / 2), h2.c_str(), C_HEAD, zf, true, 2);
-            y = top + th + 8;
+            {   // (1.4.8) the MenthorQ age dot in the header row, left of "< Opt Vol" (the read box under the headers is gone)
+                const unsigned dc = S->ageMin >= 0 && S->ageMin < 10 ? C_GREEN : S->ageMin >= 0 && S->ageMin < 30 ? C_YELLOW : C_RED;
+                const int cx0 = L + 8, cy0 = top + 4 + th / 2;
+                setPen((COLOR)dc, 1, P_SOLID); CBRUSH br((COLOR)dc, PAT_SOLID); br.set();
+                RCT d; d.set((short)(cx0 - 4), (short)(cy0 - 4), (short)(cx0 + 5), (short)(cy0 + 5)); d.drawOval(DRAW_OPAQUE); }
+            yTop = top + th + 8;
           }
+          if (!slot) {   // (1.4.8) the read box only when there are no columns: then it is the only place the levels show (body kept as in 1.4.7)
             // the read: the freshness dot, then OpRes / OPoc / OpSup (one line each)
             std::vector<opf::Line> RL;
             if (stale) { opf::Line a; a.text = S->ageMin < 0 ? std::string("MenthorQ: no options data") : "MenthorQ data " + std::to_string(S->ageMin) + " min old"; RL.push_back(a); }
@@ -302,8 +310,15 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                 RCT d; d.set((short)(cx0 - 4), (short)(cy0 - 4), (short)(cx0 + 5), (short)(cy0 + 5)); d.drawOval(DRAW_OPAQUE); }
             for (size_t i = 0; i < lines.size(); ++i) text((short)(rL + 5 + (i == 0 ? 12 : 0)), (short)(y + 3 + lh / 2 + (int)i * lh), lines[i].first.c_str(), lines[i].second, zf, true, 0);
             yTop = y + bh + 6;
+          }
         }
-        if (!o.ok || stale) return RTX_OK;
+        if (!o.ok || stale) {   // (1.4.8 review) with columns and nothing to draw: one line saying why (the read box no longer does)
+            if (slot) { std::string why = stale ? (S->ageMin < 0 ? std::string("MenthorQ: no options data") : "MenthorQ data " + std::to_string(S->ageMin) + " min old")
+                                                : "Options: " + o.why;
+                const int avail = Rt - L - 12;
+                while (textW(why.c_str(), zf, false) > avail && why.size() > 4) { const size_t k = why.rfind(' '); if (k == std::string::npos) { why.resize(why.size() - 1); continue; } why.erase(k); }
+                text((short)(L + 6), (short)(yTop + 2 + th / 2), why.c_str(), C_HEAD, zf, false, 0); }
+            return RTX_OK; }
         // the columns: the visible strikes and the bar height from their spacing; every text measured so nothing leaves its bar / column
         if (slot) {
             std::vector<std::pair<int, int> > vis; double mxT = 0, mxA = 0;
@@ -362,7 +377,7 @@ extern "C" cppExtension* CreateExtension(void) {
     OptionsProfile* p = new OptionsProfile();
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
-    p->setDescription("LRA Options Profile - Opt Vol (today) and 30m change columns from MenthorQ, OpRes / OpSup / OPoc lines and the options read; sits left of the Limit Profile's Key Levels column.");
-    p->setVersion("1.4.7");   // = OPF_VERSION (gex-build reads this literal)
+    p->setDescription("LRA Options Profile - Opt Vol (today) and 30m change columns from MenthorQ, opR / OPoc / opS in their bars and a MenthorQ age dot; sits left of the Limit Profile's Key Levels column.");
+    p->setVersion("1.4.8");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }
