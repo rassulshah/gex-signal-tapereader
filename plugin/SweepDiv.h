@@ -31,12 +31,14 @@
 //   oscillator only has to be beyond its ref (a higher low / lower high).
 // THE LINE: blue; the stretch from the ref candle to the reclaim candle green (bullish) / red (bearish); where two stretches overlap the
 //   later decision wins. A sweep still waiting for its reclaim colours LIVE from the ref candle to the last candle; decided at the reclaim
-//   candle's close (recorded, never changed); dropped (back to blue) when it fails. No reference lines, no text on the chart, no settings.
+//   candle's close (recorded, never changed); dropped (back to blue) when it fails. No reference lines, no text on the chart, (1.8.0) lsMFI settings
+//   per indicator: smoothing Simple / Exponential / None and its period (default Simple 2), line colour (default blue) - OscCfg.
 #pragma once
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <string>
@@ -45,7 +47,8 @@
 #include "SweepCobLogic.h"      // (1.5.0) the Price Wave Rly (swc::rlyOf) for the pullback context
 
 namespace swd {
-static const char* const VERSION = "1.7.0";   // (1.7.0, Rassul 2026-12-05 11:30-11:31 CT "when any type of pullback is occurring and there is a momentum divergence color the indicator ... a test of the origin or another type of test where there is a divergence", "go") pullback divergence: per Price Wave pullback (Pb / Tst / Tbo / Toi, LRA_PBW_), the line from the previous same-side pivot to the pullback's pivot turns red (a pullback UP whose high reaches the earlier high while the oscillator peak is lower) / green (mirror), on candles not already coloured
+static const char* const VERSION = "1.8.0";   // (1.8.0, Rassul 2026-12-13 03:19 CT "update the mfi indicator so that it can accept different settings", settings picked: smoothing type + period, line colour; "this is just a setting on an indicator just like any setting for any indicator . you can have multiple indicators with different settting for any chart") OscCfg: the MFI smoothing (Simple / Exponential / None, period 1-50; default Simple 2 = every earlier version) and the line colour, per indicator; cfgTag keys the record files when the smoothing is not the default; parseParms decodes IRT's own per-indicator set (getParameters)
+// was static const char* const VERSION = "1.7.0";   // (1.7.0, Rassul 2026-12-05 11:30-11:31 CT "when any type of pullback is occurring and there is a momentum divergence color the indicator ... a test of the origin or another type of test where there is a divergence", "go") pullback divergence: per Price Wave pullback (Pb / Tst / Tbo / Toi, LRA_PBW_), the line from the previous same-side pivot to the pullback's pivot turns red (a pullback UP whose high reaches the earlier high while the oscillator peak is lower) / green (mirror), on candles not already coloured
 // was static const char* const VERSION = "1.6.0";   // (1.6.0, Rassul 2026-12-04 12:01-12:04 CT) wave dots: the MFI extreme against each Price Wave Rly / Cob wave (waveDots)
 // was VERSION = "1.5.0";   // (1.5.0, Rassul 2026-12-03 19:31-19:37 CT "the exception is when both closes for both pivots are above the vwap", "if there is a bear rally and the market is pulling back look for red divergence , same if both pivot closes are below vwap and vice versa", "this should be green because mfi didnt make a lower low and both pivot closes are above vwap", "ok build") THE CONTEXT RULE replaces the reclaim-VWAP rule: green when BOTH pivot candles (the swept swing and the new low) close above the session VWAP OR the market is pulling back after a bullish Price Wave Rly; red = mirror. No gap: any higher MFI low (lower high) counts; the record file is SWD|2 (decisions under the old rules are dropped)
 // was VERSION = "1.4.0";   // (1.4.0, Rassul 2026-12-01 21:40-21:41 CT "its just that the green will only occur if the close is above the vwap and vice versa", "a") the ONLY VWAP rule: the reclaim candle closes above the session VWAP (green) / below it (red); the sweep candle no longer has to reach across the VWAP (1.2.0 rule off)
@@ -69,8 +72,38 @@ struct Live { bool ok = false; int iRef = -1, dir = 0; };               // a swe
 
 inline bool fin(double x) { return std::isfinite(x); }
 
+// (1.8.0) the oscillator's settings, per indicator (lsMFI's settings window): the MFI smoothing and the line colour. Momentum ignores them.
+enum SmType { SM_SIMPLE = 0, SM_EXP = 1, SM_NONE = 2 };
+static const int SM_N_MIN = 1, SM_N_MAX = 50;
+struct OscCfg { int type = SM_SIMPLE; int n = MFI_SM; unsigned col = C_BLUE; };
+inline bool sameCalc(const OscCfg& a, const OscCfg& b) { return a.type == b.type && (a.type == SM_NONE || a.n == b.n); }
+// the record / status file suffix: "" for the default smoothing (Simple 2 - the files every earlier version wrote), else "-s3", "-e5", "-n"
+inline std::string cfgTag(const OscCfg& c) {
+    if (c.type == SM_SIMPLE && c.n == MFI_SM) return std::string();
+    if (c.type == SM_NONE) return "-n";
+    return std::string(c.type == SM_EXP ? "-e" : "-s") + std::to_string(c.n);
+}
+inline std::string cfgText(const OscCfg& c) {
+    char b[96]; std::snprintf(b, sizeof b, "%s %d,line %06X", c.type == SM_EXP ? "exponential" : c.type == SM_NONE ? "none" : "simple", c.type == SM_NONE ? 1 : c.n, (unsigned)(c.col & 0xFFFFFFu));
+    return b;
+}
+// (1.8.0) IRT's own parameter set of the indicator (getParameters, template PARM_TEMPLATE): rows "Smoothing period" (int), "Line colour"
+// (COLOR, 0x00RRGGBB), "Smoothing" (list index, short). In that order the three fields sit at bytes 0 / 4 / 8 whether IRT packs the struct
+// or aligns it (no padding between them), so the decode does not depend on how IRT lays it out.
+static const char* const PARM_TEMPLATE = "IUS";
+inline std::string parmDefaults() { char b[64]; std::snprintf(b, sizeof b, "%d,%u,%d", MFI_SM, (unsigned)C_BLUE, (int)SM_SIMPLE); return b; }
+// raw = the bytes IRT filled (at least 10); false = not a real set (why = the reason): a blank / unfilled copy (all zero) has period 0
+inline bool parseParms(const unsigned char* raw, size_t len, OscCfg& out, std::string& why) {
+    if (!raw || len < 10) { why = "short set"; return false; }
+    int n = 0; unsigned col = 0; short type = 0;
+    std::memcpy(&n, raw, 4); std::memcpy(&col, raw + 4, 4); std::memcpy(&type, raw + 8, 2);
+    if (n < SM_N_MIN || n > SM_N_MAX) { why = "smoothing period out of range (" + std::to_string(n) + ")"; return false; }
+    if (type < SM_SIMPLE || type > SM_NONE) { why = "smoothing type out of range (" + std::to_string((int)type) + ")"; return false; }
+    out.type = type; out.n = n; out.col = col & 0xFFFFFFu; why = "ok"; return true;   // (review) a colour's top byte is ignored (0x00RRGGBB), the smoothing kept
+}
+
 // the oscillator over B (NaN where not defined yet)
-inline std::vector<double> osc(const std::vector<Bar>& B, int kind) {
+inline std::vector<double> osc(const std::vector<Bar>& B, int kind, const OscCfg& cfg = OscCfg()) {
     const size_t n = B.size(); std::vector<double> out(n, NAN);
     if (kind == MOM) { for (size_t i = MOM_N; i < n; ++i) out[i] = B[i].c - B[i - MOM_N].c; return out; }
     std::vector<double> raw(n, NAN);
@@ -82,7 +115,19 @@ inline std::vector<double> osc(const std::vector<Bar>& B, int kind) {
         }
         raw[i] = neg <= 0 ? 100.0 : 100.0 - 100.0 / (1.0 + pos / neg);   // no down flow = 100 (as IRT)
     }
-    for (size_t i = 0; i < n; ++i) { if (i + 1 < (size_t)MFI_SM) continue; double s = 0; bool ok = true; for (size_t j = i + 1 - MFI_SM; j <= i; ++j) { if (!fin(raw[j])) { ok = false; break; } s += raw[j]; } if (ok) out[i] = s / MFI_SM; }
+    // (1.8.0) the smoothing of the indicator's settings (default Simple 2 = the earlier fixed rule, byte for byte)
+    const int N = std::max(SM_N_MIN, std::min(SM_N_MAX, cfg.n));
+    if (cfg.type == SM_NONE || N == 1) return raw;
+    if (cfg.type == SM_EXP) {   // EMA, alpha 2 / (N + 1), seeded with the simple average of the first N CONSECUTIVE readings (a gap restarts the seed)
+        const double a = 2.0 / (N + 1.0); double e = 0, sum = 0; int seeded = 0;
+        for (size_t i = 0; i < n; ++i) {
+            if (!fin(raw[i])) { if (seeded < N) { seeded = 0; sum = 0; } continue; }
+            if (seeded < N) { sum += raw[i]; if (++seeded == N) { e = sum / N; out[i] = e; } continue; }
+            e = a * raw[i] + (1.0 - a) * e; out[i] = e;
+        }
+        return out;
+    }
+    for (size_t i = 0; i < n; ++i) { if (i + 1 < (size_t)N) continue; double s = 0; bool ok = true; for (size_t j = i + 1 - N; j <= i; ++j) { if (!fin(raw[j])) { ok = false; break; } s += raw[j]; } if (ok) out[i] = s / N; }
     return out;
 }
 
@@ -141,10 +186,10 @@ inline std::vector<int> rlyContext(const std::vector<Bar>& B, int per, const std
 // (review 2026-12-07) fromI: the first sweep candle looked at (default 1 = all). The host's live run (twice a second, forming candle) passes
 // n - 1 - RECLAIM: a decision or a waiting window that involves the last candle can only start that close to the end, so the answer for the
 // last candle is the same as the full walk (t_swd: liveWindow) at a fraction of the cost
-inline Result run(const std::vector<Bar>& B, int kind, int per = 0, int openMin = -1, int closeMin = -1, const std::string& mkt = std::string(), int fromI = 1) {
+inline Result run(const std::vector<Bar>& B, int kind, int per = 0, int openMin = -1, int closeMin = -1, const std::string& mkt = std::string(), int fromI = 1, const OscCfg& cfg = OscCfg()) {   // (1.8.0) + the smoothing
     Result R; const int n = (int)B.size(); if (n < SMA_S + 2) return R;
     const std::vector<double> VW = USE_VWAP ? sessionVwap(B, per, openMin, closeMin) : std::vector<double>();
-    const std::vector<double> I = osc(B, kind); const std::vector<Piv> PV = pivots(B);
+    const std::vector<double> I = osc(B, kind, cfg); const std::vector<Piv> PV = pivots(B);
     const std::vector<int> RC = rlyContext(B, per, mkt);   // (1.5.0)
     std::vector<double> cs(n + 1, 0.0); for (int i = 0; i < n; ++i) cs[i + 1] = cs[i] + B[i].c;
     for (int side = -1; side <= 1; side += 2) {
@@ -304,7 +349,7 @@ inline void applyPullDiv(std::vector<int>& col, const std::vector<PbDiv>& D) {
 // ---- layout: the line in the pane, one segment per candle pair, in that candle's colour ----
 struct Seg { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = C_BLUE; int width = 1; };
 struct View { int l = 0, t = 0, r = 0, b = 0, first = 0, last = -1; std::function<double(int)> X; };
-inline std::vector<Seg> layout(const std::vector<double>& I, const std::vector<int>& col, int kind, const View& v) {
+inline std::vector<Seg> layout(const std::vector<double>& I, const std::vector<int>& col, int kind, const View& v, unsigned base = C_BLUE) {   // (1.8.0) base = the line colour
     std::vector<Seg> S; const int n = (int)I.size(); if (v.r - v.l < 10 || v.b - v.t < 10 || n < 2) return S;
     const int a = std::max(1, v.first), b = std::min(n - 1, v.last); if (b < a) return S;
     double lo = 0, hi = 100;
@@ -316,7 +361,7 @@ inline std::vector<Seg> layout(const std::vector<double>& I, const std::vector<i
     for (int i = a; i <= b; ++i) {
         if (!fin(I[i]) || !fin(I[i - 1])) continue;
         Seg s; s.x0 = (int)std::lround(v.X(i - 1)); s.x1 = (int)std::lround(v.X(i)); s.y0 = Y(I[i - 1]); s.y1 = Y(I[i]);
-        const int c = i < (int)col.size() ? col[i] : 0; s.col = c > 0 ? C_GREEN : c < 0 ? C_RED : C_BLUE; s.width = c ? 2 : 1; S.push_back(s);
+        const int c = i < (int)col.size() ? col[i] : 0; s.col = c > 0 ? C_GREEN : c < 0 ? C_RED : (base & 0xFFFFFFu); s.width = c ? 2 : 1; S.push_back(s);
     }
     return S;
 }

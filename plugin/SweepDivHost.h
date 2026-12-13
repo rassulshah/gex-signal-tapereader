@@ -3,7 +3,21 @@
 // windows.h -> irtsdk.h includes. All rules live in SweepDiv.h (SDK-free, tests_swd). Its own pane; MFI axis 0 - 100, MOM the visible range
 // (the line is laid out by SweepDiv.h itself; scale() returns 0 - 100 for both so IRT's own axis never fights it). Decisions are taken on
 // closed candles, recorded in lsFlexLevels\<NAME>\dv-<MKT>-<spb>.txt and redrawn from the record (never repainted); the forming candle's
-// value is drawn live. No settings (NO_UI), no hovers, no text on the chart.
+// value is drawn live. No hovers, no text on the chart. lsMOM has no settings; lsMFI has a settings window since 1.1.0 (below).
+// 1.1.1 (2026-12-13, independent review): the settings are read on EVERY calc and draw (the 1 s throttle could keep a change made right after
+// a calc off the chart until the next calc - a long wait in a quiet market); once a copy has read a good set, a refused / invalid read keeps
+// it (status: "kept"); the status file is per smoothing AND line colour (two copies differing only in colour no longer share it) and the
+// file a copy leaves after a change is marked SUPERSEDED.
+// 1.1.0 (2026-12-13, lsMFI 1.10.0; Rassul 03:19 CT "update the mfi indicator so that it can accept different settings", 03:20 "this is just a
+// setting on an indicator just like any setting for any indicator . you can have multiple indicators with different settting for any chart",
+// 03:21 "also check and ensure those setting can actually work because there was an issue with updating indicators"): with SWD_SETTINGS
+// (lsMFI only) the indicator has a settings window - Smoothing period (1-50, default 2), Line colour (default blue), Smoothing type (Simple /
+// Exponential / None, default Simple) - and every copy of the indicator keeps ITS OWN values: they are IRT's own per-indicator parameters
+// (getParameters, the lsWavePOC pattern that reads "PARMS,native,ok" on his ES / NQ / GC / NG charts), NOT a per-market file (the
+// per-market files are why changes made in a settings window that has no chart - 102 of the last 106 windows, Settings-dialog.log -
+// landed on ES). IRT stores the window's OK with the indicator itself; the plugin saves nothing. A set IRT refuses or that is not valid
+// (all zero = an unfilled copy) draws the defaults; the status file says which (PARMS line, with the raw bytes when refused).
+// Without SWD_SETTINGS (lsMOM) nothing changes.
 #include "SweepDiv.h"
 #include "BannerBoard.h"   // (1.7.0 MFI) bb::bbGet - lsSweepCobZig's Rly / Cob waves (LRA_RLW_)
 #include "MarketKey.h"
@@ -13,6 +27,9 @@
 #endif
 #include "PerfGuard.h"
 #include "SettingsGuard.h"
+#ifdef SWD_SETTINGS
+#include "SettingsHost.h"   // (1.1.0) ss::registerAll / fillDialog - the rows come from the table below
+#endif
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -49,6 +66,30 @@ static bool swdRead(const std::string& path, std::string& out) {   // bounded re
 }
 static short swdC(int v) { return (short)(v < -32000 ? -32000 : v > 32000 ? 32000 : v); }
 
+#ifdef SWD_SETTINGS
+// (1.1.0) the settings window: three rows, in the order of swd::PARM_TEMPLATE ("IUS"); parameter version 2 (version 1 had no rows)
+namespace swdset {
+enum K { K_SM_N, K_LINE, K_SM_TYPE, K_N };
+inline const ss::Spec& spec() {
+    static const ss::Row R[K_N] = {
+        ss::intRow("sm_n", "Smoothing period", swd::MFI_SM, swd::SM_N_MIN, swd::SM_N_MAX, 40),
+        ss::colorRow("line", "Line colour", swd::C_BLUE),
+        ss::listRow("sm_type", "Smoothing type", swd::SM_SIMPLE, "Simple;Exponential;None", 110),
+    };
+    static const ss::Spec S = { SWD_NAME, SWD_VERSION, 2, R, K_N, 0 };
+    return S;
+}
+inline ss::Ids& ids() { static ss::Ids I; return I; }
+// the bytes of a set laid out as PARM_TEMPLATE: int @0, COLOR @4, short @8
+union Raw { unsigned char b[16]; int align; };
+inline void put(Raw& r, const swd::OscCfg& c) {
+    std::memset(r.b, 0, sizeof r.b); const int n = c.n; const unsigned col = c.col & 0xFFFFFFu; const short t = (short)c.type;
+    std::memcpy(r.b, &n, 4); std::memcpy(r.b + 4, &col, 4); std::memcpy(r.b + 8, &t, 2);
+}
+inline std::string hex(const Raw& r, size_t n) { static const char* H = "0123456789ABCDEF"; std::string o; for (size_t i = 0; i < n && i < sizeof r.b; ++i) { o += H[r.b[i] >> 4]; o += H[r.b[i] & 15]; } return o; }
+} // namespace swdset
+#endif
+
 static const bool SWD_LIVE = true;   // (1.5.0) false = the 1.4.0 rule: decided on closed candles only (the waiting sweep still coloured)
 struct SWDState {
     std::string mkt, sym; int spb = 0; bool keyed = false;
@@ -62,15 +103,36 @@ struct SWDState {
     swd::Result RL; std::map<long long, swd::Div> liveRec; bool liveOk = false; long long liveMs = -100000; swd::Bar liveBar; int liveN = -1;
     std::string pbwText; std::vector<swd::PbWave> pbw; long long pbwMs = -1; int pbDivs = 0;   // (1.7.0 SweepDiv) Price Wave's pullbacks for the pullback divergence
     std::string rlwText; std::vector<swd::RlWave> rlw; bool rlwOk = false; long long rlwMs = -1; int dots = 0;   // (1.7.0 MFI) the shared Rly / Cob waves (parsed only when the text changed) and the dots drawn
+    swd::OscCfg cfg; std::string tag, parms = "defaults,not read"; long long parmsMs = -1;   // (1.1.0) this indicator's own settings (SWD_SETTINGS), when last read, the PARMS status line
+    std::string statusPk;   // (1.1.1) the PARMS / SETTINGS lines last written (a change is written at once, not after up to 30 s)
+    bool goodCfg = false;   // (1.1.1) a good set was read at least once (a later refused / invalid read keeps it)
 };
 
 class SWD_CLASS : public cppExtension {
 public:
     SS_SAFE_DIALOG(SWD_CLASS, SWD_NAME)
     SWD_CLASS() : cppExtension() {}
+#ifdef SWD_SETTINGS
+    // (1.1.0) the window shows IRT's own values for THIS indicator; IRT keeps the OK with the indicator (nothing saved by the plugin). Only a
+    // copy that holds no valid set (e.g. the Add Indicator window before the first OK) is filled with the defaults.
+    virtual int parmsLoadBody(void) {
+        if (!ss::inDialog(this) || !swdset::ids().ok) return RTX_OK;
+        swd::OscCfg c; std::string why; size_t used = 0; swdset::Raw r;
+        if (nativeCfg(c, why, used, r)) return RTX_OK;
+        ss::fillDialog(this, swdset::spec(), swdset::ids(), ss::defaults(swdset::spec(), -1), snap_);
+        return RTX_OK;
+    }
+    virtual int parmsApplyBody(void) { return RTX_OK; }
+    virtual int parmsUpdtBody(unsigned int) { return RTX_OK; }
+    virtual int parmsInit(unsigned int iVersion);   // an older saved set (version 1 = no rows) -> the defaults (the lsWavePOC pattern; no read inside)
+    bool nativeCfg(swd::OscCfg& out, std::string& why, size_t& used, swdset::Raw& r);
+    void readCfg(SWDState& S);
+    ss::Snap snap_;
+#else
     virtual int parmsLoadBody(void)  { return RTX_OK; }
     virtual int parmsApplyBody(void) { return RTX_OK; }
     virtual int parmsUpdtBody(unsigned int) { return RTX_OK; }
+#endif
     virtual int draw(void);
     virtual int scale(int, int, double* dMin, double* dMax) { if (dMin) *dMin = 0.0; if (dMax) *dMax = 100.0; return RTX_OK; }
     HostSlot<SWDState> slot_;
@@ -83,7 +145,38 @@ public:
 };
 
 int cppExtension::init(void) { return RTX_OK; }
+#ifdef SWD_SETTINGS
+int cppExtension::setup(void) { ss::registerAll(this, swdset::spec(), swdset::ids()); return RTX_OK; }   // (1.1.0) the three rows, parameter version 2
+// (1.1.0) IRT keeps each indicator's values with the indicator and hands them back with getParameters (one token per row, in row order).
+// The size is tried as the C struct (12 bytes) and as the packed fields (10) - the fields sit at the same offsets either way.
+bool SWD_CLASS::nativeCfg(swd::OscCfg& out, std::string& why, size_t& used, swdset::Raw& r) {
+    const std::string def = swd::parmDefaults(); used = 0;
+    static const size_t SZ[2] = { 12, 10 };
+    for (int k = 0; k < 2; ++k) {
+        std::memset(r.b, 0, sizeof r.b);
+        if (getParameters(r.b, SZ[k], swd::PARM_TEMPLATE, def.c_str()) == RTX_OK) { used = SZ[k]; return swd::parseParms(r.b, sizeof r.b, out, why); }
+    }
+    why = "refused"; return false;
+}
+int SWD_CLASS::parmsInit(unsigned int iVersion) {
+    if (iVersion >= swdset::spec().paramVersion) return RTX_OK;
+    swdset::Raw r; swdset::put(r, swd::OscCfg());
+    if (saveParameters(r.b, 12, swd::PARM_TEMPLATE) == RTX_OK) return RTX_OK;
+    return saveParameters(r.b, 10, swd::PARM_TEMPLATE) == RTX_OK ? RTX_OK : RTX_FAIL;
+}
+// this chart's copy: its own settings, read on every calc and draw (1.1.1: no throttle - a parse of three numbers); a refused / invalid set =
+// the last good set of this copy, or the defaults when it never had one
+void SWD_CLASS::readCfg(SWDState& S) {
+    S.parmsMs = swdMs();
+    swd::OscCfg c; std::string why; size_t used = 0; swdset::Raw r;
+    if (nativeCfg(c, why, used, r)) { S.cfg = c; S.goodCfg = true; S.parms = "native,ok,size " + std::to_string(used); return; }
+    const std::string bad = why + (used ? ",size " + std::to_string(used) + ",raw " + swdset::hex(r, used) : std::string());
+    if (S.goodCfg) { S.parms = "kept the last good set," + bad; return; }
+    S.cfg = swd::OscCfg(); S.parms = "defaults," + bad;
+}
+#else
 int cppExtension::setup(void) { setParameterVersion(1); return RTX_OK; }
+#endif
 int cppExtension::done(void) { static_cast<SWD_CLASS*>(this)->clear(); return RTX_OK; }
 int cppExtension::destroy(void) { static_cast<SWD_CLASS*>(this)->clear(); return RTX_OK; }
 int cppExtension::calc(int) { LSPERF_SCOPE(LSPERF_PLUGIN, "calc"); SWD_CLASS* me = static_cast<SWD_CLASS*>(this); try { me->pump(); } catch (...) {} return RTX_OK; }
@@ -94,17 +187,35 @@ bool SWD_CLASS::identify(SWDState& S) {
     const char* sy = getSymbol(); const std::string sym = sy ? sy : "";
     int spb = getSecondsPerBar(); if (spb < 0) spb = 0;
     if (mkt.empty() || spb <= 0) return false;
-    if (!S.keyed || mkt != S.mkt || sym != S.sym || spb != S.spb) {
+#ifdef SWD_SETTINGS
+    readCfg(S);   // (1.1.0) this indicator's own settings
+#endif
+    const std::string tag = swd::cfgTag(S.cfg);   // (1.1.0) "" = the default smoothing (the files every earlier version wrote)
+    const std::string oldStatus = S.statusPath, oldBody = S.statusBody;   // (1.1.1)
+    if (!S.keyed || mkt != S.mkt || sym != S.sym || spb != S.spb || tag != S.tag) {
+        const swd::OscCfg keepCfg = S.cfg; const std::string keepParms = S.parms; const long long keepMs = S.parmsMs; const bool keepGood = S.goodCfg;
         S = SWDState(); S.mkt = mkt; S.sym = sym; S.spb = spb; S.keyed = true;
+        S.cfg = keepCfg; S.parms = keepParms; S.parmsMs = keepMs; S.goodCfg = keepGood; S.tag = tag;   // a new smoothing = a new run and its own record
         const std::string d = swdFlex(), mk = mkey::norm(mkt);
         if (!d.empty()) {
             const std::string dir = d + SWD_SEP + SWD_NAME;
 #if defined(_WIN32)
             _mkdir(dir.c_str());
 #endif
-            S.dvPath = dir + SWD_SEP "dv-" + mk + "-" + std::to_string(spb) + ".txt";
-            S.statusPath = dir + SWD_SEP "status-" + mk + "-" + std::to_string(spb) + ".txt";
+            S.dvPath = dir + SWD_SEP "dv-" + mk + "-" + std::to_string(spb) + tag + ".txt";
             std::string txt; if (swdRead(S.dvPath, txt)) swd::dvParse(txt, mk, spb, S.rec);   // earlier decisions stay as they were
+        }
+    }
+    {   // (1.1.1) the status file: per market, bar size, smoothing AND line colour ("-cRRGGBB" unless blue); the file left behind says so
+        const std::string d = swdFlex(); std::string want;
+        if (!d.empty()) { const unsigned col = S.cfg.col & 0xFFFFFFu; char ct[16] = { 0 }; if (col != (swd::C_BLUE & 0xFFFFFFu)) std::snprintf(ct, sizeof ct, "-c%06X", col);
+            want = d + SWD_SEP + SWD_NAME + SWD_SEP "status-" + mkey::norm(mkt) + "-" + std::to_string(spb) + tag + ct + ".txt"; }
+        if (want != S.statusPath) {
+            if (!oldStatus.empty() && oldStatus != want && !oldBody.empty()) {
+                const size_t sl = want.find_last_of("\\/");
+                swdPublish(oldStatus, oldBody + "SUPERSEDED,this copy now writes " + (sl == std::string::npos ? want : want.substr(sl + 1)) + "\n");
+            }
+            S.statusPath = want; S.statusBody.clear(); S.statusCk = -1;   // written at once
         }
     }
     return true;
@@ -126,7 +237,7 @@ void SWD_CLASS::liveRun(SWDState& S) {
     const long long now = swdMs(); if (S.liveN == (int)S.B.size() && now - S.liveMs < 500 && now >= S.liveMs) return;
     std::vector<swd::Bar> B = S.B; B.push_back(b);
     int om = -1, cm = -1; const std::string mk = mkey::norm(S.mkt); if (!svl::rthOf(mk.c_str(), om, cm)) { om = -1; cm = -1; }
-    S.RL = swd::run(B, SWD_KIND, S.spb, om, cm, S.mkt, (int)B.size() - 1 - swd::RECLAIM);   // (1.6.0) + the market for the Price Wave Rly context; (review 2026-12-07) only the last RECLAIM + 1 sweep candles
+    S.RL = swd::run(B, SWD_KIND, S.spb, om, cm, S.mkt, (int)B.size() - 1 - swd::RECLAIM, S.cfg);   // (1.6.0) + the market for the Price Wave Rly context; (review 2026-12-07) only the last RECLAIM + 1 sweep candles
     S.liveRec.clear();   // (MFI 1.9.1 / MOM 1.8.1, review 2026-12-07) restored: the comment above had swallowed it, so a forming-candle mark that
                          // stopped qualifying stayed drawn
     for (const swd::Div& d : S.RL.decided) { const long long k = swd::dvKey(d); if (!S.rec.count(k)) S.liveRec[k] = d; }
@@ -153,9 +264,18 @@ bool SWD_CLASS::feed(SWDState& S) {
 
 void SWD_CLASS::status(SWDState& S, long long now) {
     if (S.statusPath.empty()) return;
-    if (S.statusCk >= 0 && now - S.statusCk < 30000 && now >= S.statusCk) return;   // at most every 30 s, only on change
+#ifdef SWD_SETTINGS
+    const std::string pk = S.parms + "|" + swd::cfgText(S.cfg); const bool parmsNew = pk != S.statusPk; S.statusPk = pk;   // (1.1.1)
+#else
+    const bool parmsNew = false;
+#endif
+    if (!parmsNew && S.statusCk >= 0 && now - S.statusCk < 30000 && now >= S.statusCk) return;   // at most every 30 s, only on change (settings changes at once)
     S.statusCk = now;
-    const std::string body = swd::statusText(std::string(SWD_NAME) + " " + SWD_VERSION, mkey::norm(S.mkt), S.sym, S.spb, (int)S.B.size(), S.rec.size(), S.R.live, S.segs) + "RUNS," + std::to_string(S.runs) + "\n";
+    const std::string body = swd::statusText(std::string(SWD_NAME) + " " + SWD_VERSION, mkey::norm(S.mkt), S.sym, S.spb, (int)S.B.size(), S.rec.size(), S.R.live, S.segs) + "RUNS," + std::to_string(S.runs) + "\n"
+#ifdef SWD_SETTINGS
+        + "PARMS," + S.parms + "\nSETTINGS," + swd::cfgText(S.cfg) + "\n"   // (1.1.0) which settings drew this chart
+#endif
+        ;
     if (body == S.statusBody) return;
     S.statusBody = body; swdPublish(S.statusPath, body);
 }
@@ -165,7 +285,7 @@ void SWD_CLASS::pump() {
     if (!identify(*S)) return;
     if (feed(*S)) {
         { int om = -1, cm = -1; const std::string mk = mkey::norm(S->mkt); if (!svl::rthOf(mk.c_str(), om, cm)) { om = -1; cm = -1; }
-          S->R = swd::run(S->B, SWD_KIND, S->spb, om, cm, S->mkt); } ++S->runs;   // (1.2.0) + the session VWAP filter
+          S->R = swd::run(S->B, SWD_KIND, S->spb, om, cm, S->mkt, 1, S->cfg); } ++S->runs;   // (1.2.0) + the session VWAP filter
         bool changed = false;
         for (const swd::Div& d : S->R.decided) { const long long k = swd::dvKey(d); if (!S->rec.count(k)) { S->rec[k] = d; changed = true; } }
         while (S->rec.size() > 4000) { S->rec.erase(S->rec.begin()); changed = true; }
@@ -189,7 +309,10 @@ int SWD_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
           if ((long)times.count >= n && (long)op.count >= n && (long)hi.count >= n && (long)lo.count >= n && (long)cl.count >= n) {
               swd::Bar b; b.t = (long long)times[f]; b.o = op[f]; b.h = hi[f]; b.l = lo[f]; b.c = cl[f]; b.v = (long)vol.count >= n ? (double)vol[f] : 0.0;
               if (swd::fin(b.o) && swd::fin(b.h) && swd::fin(b.l) && swd::fin(b.c) && b.h >= b.l && (B.empty() || b.t > B.back().t)) { if (!swd::fin(b.v) || b.v < 0) b.v = 0; B.push_back(b); } } }
-        const std::vector<double> I = swd::osc(B, SWD_KIND);
+#ifdef SWD_SETTINGS
+        readCfg(*S);   // (1.1.1) a change shows on the next draw even before a calc
+#endif
+        const std::vector<double> I = swd::osc(B, SWD_KIND, S->cfg);   // (1.1.0) this indicator's smoothing
         std::map<long long, swd::Div> recAll = S->rec; if (S->liveOk) recAll.insert(S->liveRec.begin(), S->liveRec.end());   // (1.5.0) + the forming candle's decisions
 #ifdef SWD_PULL_ONLY
         std::vector<int> col(B.size(), 0);   // (lsMFI 1.9.0, Rassul 2026-12-05 11:33-11:40 CT "update the indicator to only look for pullback type divergences ... i dont need dots or anything else", "ive been talking about MFI all this time") no sweep divergence colours
@@ -213,7 +336,7 @@ int SWD_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         if (last < 0) return RTX_OK;
         swd::View v; v.l = pane.left; v.t = pane.top + 2; v.r = pane.right; v.b = pane.bottom - 2; v.first = first; v.last = last;
         v.X = [this, &idx](int i) { PNT p; p.set(idx[(size_t)i] < 0 ? 0 : idx[(size_t)i], 0.0f, kBarCenter); return (double)p.h; };
-        const std::vector<swd::Seg> P = swd::layout(I, col, SWD_KIND, v);
+        const std::vector<swd::Seg> P = swd::layout(I, col, SWD_KIND, v, S->cfg.col);   // (1.1.0) this indicator's line colour
         S->segs = (int)P.size();
         const int L = pane.left, T = pane.top, R = pane.right, Bt = pane.bottom;
         for (const swd::Seg& s : P) {
@@ -245,7 +368,7 @@ int SWD_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
 extern "C" cppExtension* CreateExtension(void) {
     SWD_CLASS* p = new SWD_CLASS();
     p->setArrayCount(1);
-    p->setFlags(POST_DRAWING | NO_UI);                                    // its own pane, draws itself; no hovers, no settings
+    p->setFlags(POST_DRAWING | NO_UI);                                    // its own pane, draws itself; no hovers (1.1.0: lsMFI has settings rows - NO_UI only hides the value arrays, as lsWavePOC)
     p->setDescription(SWD_TITLE);
     swdStamp(p);   // the .cpp's setVersion literal
     return p;
