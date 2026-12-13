@@ -15,7 +15,7 @@ static void run(swc::Engine& T) { swc::markPb(T); swc::markTst(T); swc::markBkt(
 // flat bars 0-29 (99-101), an up Rly 29 -> 39 (origin low 99, high 120, 300 lots a bar), the pullback bars pb (pivot = its lowest low), then the
 // bars after (100 lots a bar); ATR(14) at the pivot about 2.7 (a 1.2x candle = a range over about 3.3), the average close change about 2
 static swc::Engine eng(double P, const std::vector<OHLC>& pb, const std::vector<OHLC>& after, double pbVol = 100) {
-    swc::Engine T; T.tick = 0.1; long long t = 1796000000;
+    swc::Engine T; T.rrGate = false; T.tick = 0.1; long long t = 1796000000;
     for (int i = 0; i < 30; ++i) { swc::Bar b; b.t = t; b.o = 100; b.h = 101; b.l = 99; b.c = 100; b.v = 100; T.B.push_back(b); t += 180; }
     for (int i = 0; i < 10; ++i) { swc::Bar b; b.t = t; b.o = 100 + i * 2; b.h = 102 + i * 2; b.l = 99.5 + i * 2; b.c = 101.5 + i * 2; b.v = 300; T.B.push_back(b); t += 180; }
     T.B[39].h = 120;
@@ -88,14 +88,14 @@ int main() {
         for (swc::Wave& w : T.W) w.dir = -w.dir; T.W[2].rly = false; T.W[2].cob = true; T.W[2].origin = 141; T.poc[T.B[29].t] = 130.0; run(T);
         chk(T.W[3].tpoc && T.W[3].rev == 43, "Cob mirror: Tpoc, then a red candle with its high over the pivot candle's low and its close under P: R"); }
     // ---- HG (HGH7) Dec 10 evening, real 3-minute bars: the 6:27 PM -> 7:06 PM Rly (5.4865 -> 5.5260), P 5.5050
-    {   swc::Engine E; E.setMarket("HG", 0.0005, 180); std::ifstream in("hg_1210_eve_bars.txt"); swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) E.addBar(b);
+    {   swc::Engine E; E.rrGate = false; E.setMarket("HG", 0.0005, 180); std::ifstream in("hg_1210_eve_bars.txt"); swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) E.addBar(b);
         chk(E.W.size() >= 7 && E.W[2].s == 4 && E.W[2].e == 17 && E.W[3].e == 22 && E.W[5].e == 33, "HG waves: Rly 6:27 -> 7:06, pivots 7:21 and 7:54");
         if (E.W.size() >= 7) {
             swc::Engine T = E; T.W[2].rly = true; T.poc[T.B[4].t] = 5.5050; run(T);
             chk(T.W[3].tpoc && T.W[3].rev == 22, "HG: the 7:21 PM Tpoc; the 7:21 candle (green, close 5.5065 over P 5.5050) is its R");
             chk(!T.W[5].tpoc && T.W[5].toi && T.W[5].rev == 34, "HG: the 7:54 PM pullback is a Tor (84%) and the green 7:57 candle (PIC 1.85) is its R (1.85.0-1.86.0 gave none: not a Tpoc)");
             // live: with the bars only up to 7:21 PM the 7:21 low is the provisional pivot and the R shows on it at once
-            swc::Engine E2; E2.setMarket("HG", 0.0005, 180); for (int i = 0; i <= 22; ++i) E2.addBar(E.B[(size_t)i]);
+            swc::Engine E2; E2.rrGate = false; E2.setMarket("HG", 0.0005, 180); for (int i = 0; i <= 22; ++i) E2.addBar(E.B[(size_t)i]);
             swc::Engine L = swc::liveView(E2, nullptr); int pl = -1, rl = -1;
             for (size_t k = 0; k < L.W.size(); ++k) { if (L.W[k].s == 4 && L.W[k].dir > 0) rl = (int)k; if (L.W[k].e == 22 && L.W[k].dir < 0) pl = (int)k; }
             if (rl >= 0 && pl > rl) { L.W[(size_t)rl].rly = true; L.poc[L.B[4].t] = 5.5050; run(L); }

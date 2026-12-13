@@ -14,7 +14,7 @@ static int np = 0, nf = 0; static void chk(bool c, const char* m) { if (c) ++np;
 // 12 plain waves (3 candles each, 100 lots a candle, dr 1.0), the Rly (up, dr 2.3, 500 lots a candle = volume ratio 5.0), then `npb` pullbacks
 // (down, Tor set) with up waves between them
 static swc::Engine eng(int npb, double rlyDr = 2.3) {
-    swc::Engine T; long long t = 1796000000;
+    swc::Engine T; T.rrGate = false; long long t = 1796000000;
     for (int i = 0; i < 400; ++i) { swc::Bar b; b.t = t; b.o = 100; b.h = 101; b.l = 99; b.c = 100; b.v = 100; T.B.push_back(b); t += 180; }
     int s = 0; int dir = 1;
     for (int k = 0; k < 12; ++k) { swc::Wave w; w.s = s; w.e = s + 3; w.dir = dir; w.dr = 1.0; w.size = 2; T.W.push_back(w); s += 3; dir = -dir; }
@@ -69,7 +69,7 @@ int main() {
       const swc::Wave& p = T.W[(size_t)pbIdx(0)];
       chk(!p.tpoc && !p.tlpoc && !p.lpc && !p.toi, "a bigger 1st pullback: no Tpoc, TLpoc, TLpoc candidate or Tor"); }
     {   // (review) the R after the 4th test may not come from past the limit: the 5th pullback's own blue-dot candle is not the 4th's R
-        swc::Engine T; long long t = 1796000000;
+        swc::Engine T; T.rrGate = false; long long t = 1796000000;
         for (int i = 0; i < 120; ++i) { swc::Bar b; b.t = t; b.o = 100.25; b.h = 101; b.l = 99; b.c = (i % 2) ? 100.5 : 100.0; b.v = 100; T.B.push_back(b); t += 180; }
         int s = 0, dir = 1;
         for (int k = 0; k < 12; ++k) { swc::Wave w; w.s = s; w.e = s + 3; w.dir = dir; w.dr = 1.0; w.size = 2; T.W.push_back(w); s += 3; dir = -dir; }
@@ -89,7 +89,7 @@ int main() {
         swc::Engine T = eng(2); T.W.back().live = true; const int e = T.W.back().e; for (int i = e + 1; i < e + 4; ++i) T.B[(size_t)i].v = 1000;
         T.B.resize((size_t)e + 4); const std::vector<double> vr = swc::volRatios(T); const std::vector<double> vr0 = swc::volRatios(eng(2));
         chk(vr.back() > vr0.back() + 1.0, "live last wave: the candles after its extreme count in its volume ratio"); }
-    { swc::Engine E; E.setMarket("ES", 0.25, 180); std::ifstream in("es_1211_chart_bars.txt"); std::string line; int nb = 0;
+    { swc::Engine E; E.rrGate = false; E.setMarket("ES", 0.25, 180); std::ifstream in("es_1211_chart_bars.txt"); std::string line; int nb = 0;
       while (std::getline(in, line)) { if (line.empty() || line[0] == '#') continue; swc::Bar b; if (std::sscanf(line.c_str(), "%lld %lf %lf %lf %lf %lf", &b.t, &b.o, &b.h, &b.l, &b.c, &b.v) == 6) { E.addBar(b); ++nb; } }
       chk(nb == 299, "ES Dec 11 chart bars read");
       const swc::Engine T = swc::liveView(E, nullptr);
@@ -100,7 +100,7 @@ int main() {
       chk(a >= 0 && T.W[(size_t)a].toi && T.W[(size_t)a].rev >= 0, "ES: the 10:54 Tor (1st pullback) and its R stay");
       chk(b >= 0 && !T.W[(size_t)b].toi && !T.W[(size_t)b].tst && !T.W[(size_t)b].bkt && !T.W[(size_t)b].tpoc && T.W[(size_t)b].rev < 0, "ES: the 13:27 Tor (6th pullback) and its R are gone");
       std::printf("ES: 10:54 wave %d toi %d rev %d | 13:27 wave %d toi %d rev %d\n", a, a >= 0 ? (int)T.W[(size_t)a].toi : -1, a >= 0 ? T.W[(size_t)a].rev : -9, b, b >= 0 ? (int)T.W[(size_t)b].toi : -1, b >= 0 ? T.W[(size_t)b].rev : -9); }
-    { swc::Engine E; E.setMarket("NQ", 0.25, 180); std::ifstream in("nq_1211_chart_bars.txt"); std::string line;
+    { swc::Engine E; E.rrGate = false; E.setMarket("NQ", 0.25, 180); std::ifstream in("nq_1211_chart_bars.txt"); std::string line;
       while (std::getline(in, line)) { if (line.empty() || line[0] == '#') continue; swc::Bar b; if (std::sscanf(line.c_str(), "%lld %lf %lf %lf %lf %lf", &b.t, &b.o, &b.h, &b.l, &b.c, &b.v) == 6) E.addBar(b); }
       const swc::Engine T = swc::liveView(E, nullptr); const std::vector<double> vr = swc::volRatios(T); int k5 = -1;
       for (size_t k = 0; k < T.W.size(); ++k) { const swc::Wave& w = T.W[k]; if (w.e >= 0 && (w.rly || w.cob) && w.dir > 0 && T.B[(size_t)w.e].t % 86400 == 5 * 3600 + 57 * 60) k5 = (int)k; }

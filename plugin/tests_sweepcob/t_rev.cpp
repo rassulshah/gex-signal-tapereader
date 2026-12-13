@@ -7,7 +7,7 @@
 static int fails = 0; static void C(bool c, const char* w) { std::printf("%s: %s\n", c ? "PASS" : "FAIL", w); if (!c) ++fails; }
 int main() {
     {   // synthetic: 20 calm candles, a down pullback pivot at 18, then candles 19 / 20
-        swc::Engine T; T.setMarket("ES", 0.25, 180);
+        swc::Engine T; T.rrGate = false; T.setMarket("ES", 0.25, 180);
         for (int i = 0; i < 22; ++i) { swc::Bar b; b.t = 1000 + i * 180; b.o = 100; b.c = i % 2 ? 100.5 : 100.0; b.h = 101; b.l = 99.5; T.B.push_back(b); }
         T.B[18].l = 98.5; T.B[18].o = 100; T.B[18].c = 99;                                    // the pivot candle (red)
         T.B[19].o = 99.2; T.B[19].c = 101.5; T.B[19].h = 101.8; T.B[19].l = 99.0;              // green, closes above 18's high (101), low under it, range 2.8

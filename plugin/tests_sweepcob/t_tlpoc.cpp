@@ -10,7 +10,7 @@
 static int np = 0, nf = 0; static void chk(bool c, const char* m) { if (c) ++np; else { ++nf; std::printf("FAIL %s\n", m); } }
 // flat 0-29 (ATR ~2), the Rly 30-39 from 99 to 120, the pullback 40-45 down to 109.5 (pivot candle 45: low 109.5, high 111.5), then candles 46+
 static swc::Engine eng(double lpBefore, double lpAtPivot, double tol = 0.15, double org = 99, double pocPx = 0) {
-    swc::Engine T; long long t = 1796000000;
+    swc::Engine T; T.rrGate = false; long long t = 1796000000;
     for (int i = 0; i < 30; ++i) { swc::Bar b; b.t = t; b.o = 100; b.h = 101; b.l = 99; b.c = 100; b.v = 100; T.B.push_back(b); t += 180; }
     for (int i = 0; i < 10; ++i) { swc::Bar b; b.t = t; b.o = 100 + i * 2; b.h = 102 + i * 2; b.l = 99.5 + i * 2; b.c = 101.5 + i * 2; b.v = 300; T.B.push_back(b); t += 180; }
     for (int i = 0; i < 6; ++i) { swc::Bar b; b.t = t; b.o = 119 - i * 1.6; b.h = 119.5 - i * 1.6; b.l = 117.5 - i * 1.6; b.c = 118 - i * 1.6; b.v = 100; T.B.push_back(b); t += 180; }

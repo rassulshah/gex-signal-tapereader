@@ -39,25 +39,28 @@ int main() {
     // the R bars and the B bars, 8:30 AM - 1:30 PM (decided at each candle's close, never repainted)
     std::string R, Bs;
     for (int i = i830; i <= i130; ++i) { const int r = E.rAt(i), b = E.bAt(i); if (r) R += hm(E.T[(size_t)i]) + (r > 0 ? "g " : "r "); if (b) Bs += hm(E.T[(size_t)i]) + (b > 0 ? "g " : "r "); }
-    C(R == "8:30r 8:51g 9:00r 9:24g 10:06r 10:54g 11:45g 12:03r 12:18r 12:27g 1:27g ", "R bars as decided at the close; 1.27.2: 9:15 and 10:18 are the 5th candle counting the pivot - no R (" + R + ")");
+    C(R == "8:30r 8:51g 9:00r 9:24g 10:06r 11:45g 12:18r 12:27g 1:27g ", "R bars as decided at the close; 1.27.2: 9:15 and 10:18 are the 5th candle counting the pivot; 1.27.3: 10:54 closed under the 10:51 high, 12:03 above the 12:00 low - no R (" + R + ")");
     C(Bs == "9:33g 10:18g 1:03r ", "B bars: BO 9:33, 10:18, BD 1:03; the 8:33 BO (no fresh ATR cross) and the 12:12 BO (range not above the bar before's) stay grey (" + Bs + ")");
     { const int i1106 = idx(E, at(B, 11, 6)); C(i1106 > 0 && E.rangeTest(i1106) && E.rAt(i1106) == 0 && E.pUp[(size_t)i1106] == E.pUp[(size_t)idx(E, at(B, 10, 54))], "11:06 passes the range test, same pivot as the 10:54 R: no R"); }
     { const int i833 = idx(E, at(B, 8, 33)), i1212 = idx(E, at(B, 12, 12)); C(!E.rangeTest(i833) && !E.rangeTest(i1212), "8:33 / 12:12 fail the range test"); }
     { bool ok = true; for (int i = 0; i < n; ++i) { if (E.rAt(i) && !E.rangeTest(i)) ok = false; if (E.rAt(i) > 0 && !(E.Cc[(size_t)i] > E.Oo[(size_t)i] && E.Ll[(size_t)i] < E.Hh[(size_t)E.pUp[(size_t)i]])) ok = false;
           if (E.rAt(i) < 0 && !(E.Cc[(size_t)i] < E.Oo[(size_t)i] && E.Hh[(size_t)i] > E.Ll[(size_t)E.pDn[(size_t)i]])) ok = false; }
       C(ok, "every R: the range test, a green (red) candle, its low under the down pivot's high (its high over the up pivot's low)"); }
+    { bool ok = true; for (int i = 1; i < n; ++i) { const int r = E.rAt(i); if (r > 0 && !(E.Cc[(size_t)i] > E.Hh[(size_t)i - 1])) ok = false; if (r < 0 && !(E.Cc[(size_t)i] < E.Ll[(size_t)i - 1])) ok = false; }
+      C(ok, "1.27.3: every green R closes above the prior candle's high, every red R below its low"); }
+    { const int k = idx(E, at(B, 10, 54)); C(k > 0 && E.rangeTest(k) && E.Cc[(size_t)k] > E.Oo[(size_t)k] && E.Cc[(size_t)k] <= E.Hh[(size_t)k - 1] && E.rAt(k) == 0, "1.27.3: ES 10:54 green passes the range test but closes at / under the 10:51 high - no R"); }
     { bool ok = true; for (int i = 0; i < n; ++i) { const int r = E.rAt(i); if (!r) continue; const int p = r > 0 ? E.pUp[(size_t)i] : E.pDn[(size_t)i];
           const double dist = r > 0 ? E.Ll[(size_t)i] - E.Ll[(size_t)p] : E.Hh[(size_t)p] - E.Hh[(size_t)i];
           if (i - p > vrr::R_MAX_BARS || i < p || dist > E.A8[(size_t)i] * E.tick + 1e-9) ok = false; }
       C(ok, "1.27.1: every R within 4 candles of its pivot and within 1 x ATR 8 of the pivot low (red: high)"); }
     { int cnt = 0; for (int i = 0; i < n; ++i) if (E.rAt(i)) ++cnt; const int k = idx(E, at(B, 6, 24));
-      C(cnt == 25 && k > 0 && E.rangeTest(k) && E.rAt(k) == 0 && E.Hh[(size_t)E.pDn[(size_t)k]] - E.Hh[(size_t)k] > E.A8[(size_t)k] * E.tick, "1.27.2: 25 R bars all day (28 at 1.27.0, 27 at 1.27.1); 6:24 AM red dropped - its high further under the pivot high than ATR 8 (" + std::to_string(cnt) + ")"); }
+      C(cnt == 19 && k > 0 && E.rangeTest(k) && E.rAt(k) == 0 && E.Hh[(size_t)E.pDn[(size_t)k]] - E.Hh[(size_t)k] > E.A8[(size_t)k] * E.tick, "1.27.3: 19 R bars all day (28 at 1.27.0, 27 at 1.27.1, 25 at 1.27.2); 6:24 AM red dropped - its high further under the pivot high than ATR 8 (" + std::to_string(cnt) + ")"); }
     { std::vector<vrr::Bar> X; std::vector<long long> LT; { std::ifstream in("es_1120.csv"); std::string l; while (std::getline(in, l)) { vrr::Bar b; long long lt = 0; if (std::sscanf(l.c_str(), "%lld,%lld,%lf,%lf,%lf,%lf,%lf", &b.t, &lt, &b.o, &b.h, &b.l, &b.c, &b.v) == 7) { X.push_back(b); LT.push_back(lt); } } }
       vrr::Engine F; F.mode = vrr::RANGE; F.tick = 0.25; F.spb = 180; F.hlOn = true; for (size_t i = 0; i < X.size(); ++i) F.addBar(X[i], LT[i]);
       int cnt = 0; for (int i = 0; i < (int)F.V.size(); ++i) if (F.rAt(i)) ++cnt;
       auto ix = [&](int hh, int mm, int nth) { int seen = 0; for (int i = 0; i < (int)F.LT.size(); ++i) if (((F.LT[(size_t)i] % 86400) + 86400) % 86400 == hh * 3600 + mm * 60 && ++seen == nth) return i; return -1; };
       const int a = ix(10, 39, 1), b = ix(9, 15, 2);
-      C(X.size() == 781 && cnt == 57, "ES Nov 20-21: 57 R bars (70 at 1.27.0, 61 at 1.27.1) (" + std::to_string(cnt) + ")");
+      C(X.size() == 781 && cnt == 44, "ES Nov 20-21: 44 R bars (70 at 1.27.0, 61 at 1.27.1, 57 at 1.27.2) (" + std::to_string(cnt) + ")");
       C(a > 0 && F.rangeTest(a) && F.rAt(a) == 0 && a - F.pUp[(size_t)a] == 9, "ES Nov 20 10:39 AM green: 9 candles after its pivot - no R");
       C(b > 0 && F.rangeTest(b) && F.rAt(b) == 0 && b - F.pDn[(size_t)b] == 4 && F.Hh[(size_t)F.pDn[(size_t)b]] - F.Hh[(size_t)b] > F.A8[(size_t)b] * F.tick, "ES Nov 21 9:15 AM red: 4 candles after its pivot but 24.00 under the pivot high, ATR 8 18.67 - no R"); }
     { std::set<int> su, sd; bool one = true; for (int i = 0; i < n; ++i) { if (E.rAt(i) > 0 && !su.insert(E.pUp[(size_t)i]).second) one = false; if (E.rAt(i) < 0 && !sd.insert(E.pDn[(size_t)i]).second) one = false; } C(one, "at most one R per pivot, all day"); }
@@ -118,7 +121,7 @@ int main() {
       bool ok = true; for (int i = 0; i < (int)D.V.size(); ++i) if (D.rAt(i) && D.deadBar(i)) ok = false; C(ok, "no R on a dead bar"); }
     // (1.27.1 review) a candle that fails the 4-candle / ATR 8 check does not use up its pivot's R: made-up bars - pivot low (bar 16, a hammer),
     // bar 17 passes the range test but its low is 7.50 over the pivot low (more than ATR 8), bar 19 (same pivot, 3 candles after it) is the R
-    { std::vector<vrr::Bar> Y; { std::ifstream in("syn_r1271.txt"); std::string l; while (std::getline(in, l)) { vrr::Bar b; if (std::sscanf(l.c_str(), "%lld %lf %lf %lf %lf %lf", &b.t, &b.o, &b.h, &b.l, &b.c, &b.v) == 6) Y.push_back(b); } }
+    { std::vector<vrr::Bar> Y; { std::ifstream in("syn_r1273.txt"); std::string l; while (std::getline(in, l)) { vrr::Bar b; if (std::sscanf(l.c_str(), "%lld %lf %lf %lf %lf %lf", &b.t, &b.o, &b.h, &b.l, &b.c, &b.v) == 6) Y.push_back(b); } }
       vrr::Engine G; G.mode = vrr::RANGE; G.tick = 0.25; G.spb = 180; G.hlOn = true; for (const vrr::Bar& b : Y) G.addBar(b, b.t);
       C(Y.size() == 21 && G.rangeTest(17) && G.Cc[17] > G.Oo[17] && G.pUp[17] == 16 && G.Ll[17] < G.Hh[16] && G.Ll[17] - G.Ll[16] > G.A8[17] * G.tick && G.rAt(17) == 0, "made-up bars: bar 17 passes every old test, too far above the pivot low (more than ATR 8) - no R");
       C(G.rangeTest(19) && G.pUp[19] == 16 && G.rAt(19) == 1, "made-up bars: bar 19, the same pivot, is its R (the failed bar 17 did not use it up)"); }
@@ -140,10 +143,10 @@ int main() {
       const int k = idx(H, at(Y, 11, 6)), p = k > 0 ? H.pUp[(size_t)k] : -1;
       C(Y.size() == 300 && k > 0 && H.rangeTest(k) && H.Cc[(size_t)k] > H.Oo[(size_t)k] && p == idx(H, at(Y, 10, 54)) && k - p == 4 && H.Ll[(size_t)k] < H.Hh[(size_t)p] && H.rAt(k) == 0, "HG Dec 11 11:06 AM: green, range test, low inside the 10:54 pivot candle, but 4 candles after it - no R");
       std::string RH; for (int i = idx(H, at(Y, 8, 30)); i >= 0 && i <= idx(H, at(Y, 13, 30)); ++i) if (H.rAt(i)) RH += hm(H.T[(size_t)i]) + (H.rAt(i) > 0 ? "g " : "r ");
-      C(RH == "9:27r 11:45g 12:00r ", "HG Dec 11 R bars 8:30 AM - 1:30 PM (" + RH + ")"); }
+      C(RH == "11:45g 12:00r ", "HG Dec 11 R bars 8:30 AM - 1:30 PM (" + RH + ")"); }
     // reset clears everything
     { vrr::Engine Z = E; Z.reset(); C(Z.A3.empty() && Z.A8.empty() && Z.rv.empty() && Z.pUp.empty() && Z.zx.empty() && Z.zd == 0 && Z.eaN == 0 && Z.eaFirst == -1 && Z.rUp == -1, "reset clears the ATRs, the ZigZag and the R"); }
     // status
-    { const std::string s = vrr::statusText(E, "ES", "ESZ6", 180); C(s.find("\nRB,1.27.2 ") != std::string::npos && s.find("\nRBW,") != std::string::npos && s.find("VERSION,1.27.2") == 0, "status: VERSION 1.27.2, the RB line and the last R / B bars"); }
+    { const std::string s = vrr::statusText(E, "ES", "ESZ6", 180); C(s.find("\nRB,1.27.3 ") != std::string::npos && s.find("\nRBW,") != std::string::npos && s.find("VERSION,1.27.3") == 0, "status: VERSION 1.27.3, the RB line and the last R / B bars"); }
     std::printf("%s %d pass, %d fail\n", nf ? "FAILED" : "ALL PASS", np, nf); return nf ? 1 : 0;
 }

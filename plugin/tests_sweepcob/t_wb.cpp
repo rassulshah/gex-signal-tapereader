@@ -49,7 +49,7 @@ int main() {
 // ---- (1.67.0) THE TPOC on CL 2026-12-03: the bearish Rly 6:33 -> 7:33 AM (85.82 -> 84.67), P 85.32; the 7:57 AM pullback topped at 85.31
 // (56%, within 0.1 ATR = 0.016 of P) - a Tpoc although it never reached the B candle (85.36); no P = no Tpoc; P 5 cents away = no Tpoc
 static int tpocTests() {
-    int f0 = fail; swc::Engine E; E.setMarket("CL", 0.01, 180); { std::ifstream in("cl_1203_bars.txt"); swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) E.addBar(b); }
+    int f0 = fail; swc::Engine E; E.rrGate = false; E.setMarket("CL", 0.01, 180); { std::ifstream in("cl_1203_bars.txt"); swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) E.addBar(b); }
     auto find = [](const swc::Engine& V, int hh, int mm, bool rly) { for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& w = V.W[k]; const int i = rly ? w.s : w.e; if (i < 0) continue;
         const long long t = V.B[(size_t)i].t; if (t % 86400 == hh * 3600 + mm * 60 && t / 86400 == 20790 && (!rly || w.rly)) return (int)k; } return -1; };
     swc::Engine V0 = swc::liveView(E, nullptr); const int r0 = find(V0, 6, 33, true), p0 = find(V0, 7, 57, false);

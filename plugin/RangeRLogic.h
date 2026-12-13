@@ -1,0 +1,84 @@
+// RangeRLogic.h 1.0.0 (2026-12-12) - THE RANGE READ R, one copy shared by lsRangeRead / lsVolRead (VolRangeLogic 1.27.3+) and Price Wave
+// (SweepCobLogic 1.92.0+). SDK-free. Tests: tests_volrange/t_vr1270.cpp (the Range pane) and tests_sweepcob/t_rr192.cpp (Price Wave).
+//
+// Rassul 2026-12-12 17:18 CT "require Price Waves R to have Range reads R" (17:2x: the blue dot with it, 3-minute charts only): Price Wave works
+// out the Range Read R itself with this code, so its R / blue dot needs a Range Read R on the same candle, same colour, even with no Range pane.
+// 17:24 CT "for green, require a close above prior bar high and vice versa for red".
+//
+// THE RULE (decided at the candle's close, never repainted):
+//   ATR 3 / ATR 8 = the exponential average of the true range (alpha 2 / (n + 1), seeded with the first true range), in whole ticks;
+//   RANGE TEST: the candle's range (whole ticks) bigger than the candle before's and above ATR 3; ATR 3 above ATR 8 after being below it on the
+//               candle before (a fresh cross);
+//   R green:    a green candle (close > open) passing the range test whose low is under the high of the latest DOWN pivot candle, the pivot
+//               candle or one of the 3 after it (4 candles counting the pivot), its low at most 1 x ATR 8 (on the R candle) above the pivot low,
+//               and it CLOSES ABOVE THE PRIOR CANDLE'S HIGH;
+//   R red:      the mirror (red candle, high over the low of the latest UP pivot candle, at most 1 x ATR 8 under the pivot high, closes below
+//               the prior candle's low);
+//   PIVOTS:     Price Wave's 3-bar High / Low ZigZag (swc::Engine::addBar) over the live bars, as it stands at the close: in an up-leg the latest
+//               down pivot is the leg's confirmed low, the latest up pivot the leg's highest candle so far (the down-leg mirror);
+//   at most one R per pivot (the first); a candle failing the checks does not use the pivot's R up.
+// The host stores the candle first, then calls add(); Acc gives size(), v(i) (range in whole ticks, 0 = none), h / l / o / c (i), dead(i).
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace rgr {
+
+static const char* const VERSION = "1.0.0";
+static const int EA_FAST = 3, EA_SLOW = 8, ZZ_REV = 3;   // the ATR lengths; the ZigZag's 3 bars (swc REV_BARS)
+static const int R_MAX_BARS = 3; static const double R_MAX_ATR = 1.0;   // an R within 4 candles counting the pivot, within 1 x ATR 8 of the pivot low / high
+
+struct State {
+    std::vector<double> A3, A8; int eaN = 0, eaFirst = -1;    // per candle; a dead candle keeps the value before; eaN = live candles fed, eaFirst = the first one
+    std::vector<int> pUp, pDn; std::vector<signed char> rv;   // per candle at its close: the latest down / up pivot (index, -1 none); the R (+1 / -1 / 0)
+    std::vector<int> zx; int zd = 0, zStart = 0, zExt = 0, rUp = -1, rDn = -1;   // the ZigZag over the live candles (zx = their indexes); the pivot of the last green / red R
+    void resetR() { A3.clear(); A8.clear(); eaN = 0; eaFirst = -1; pUp.clear(); pDn.clear(); rv.clear(); zx.clear(); zd = 0; zStart = 0; zExt = 0; rUp = -1; rDn = -1; }
+    int rAt(int i) const { return i >= 0 && i < (int)rv.size() ? rv[(size_t)i] : 0; }
+};
+
+// the true range of a candle against the last real close (prevC is updated); 0 for a dead candle
+inline double trueRange(double& prevC, double h, double l, double c, bool dead) {
+    const double r = std::isfinite(h - l) && h > l ? h - l : 0.0;
+    const double tr = dead ? 0.0 : std::isfinite(prevC) ? std::max(r, std::max(std::fabs(h - prevC), std::fabs(l - prevC))) : r;
+    if (!dead && std::isfinite(c)) prevC = c;
+    return tr;
+}
+// a candle's range in whole ticks (equal ranges compare equal), 0 = none
+inline double ticksOf(double h, double l, double tick) { const double r = h - l; if (!std::isfinite(r) || r <= 0) return 0.0; return tick > 0 ? (double)std::llround(r / tick) : r; }
+
+template <class Acc> bool rangeTest(const State& s, const Acc& a, int i) {
+    if (i < 1 || i >= a.size() || i >= (int)s.A3.size() || i >= (int)s.A8.size() || a.dead(i) || a.dead(i - 1)) return false;
+    const size_t k = (size_t)i;
+    return a.v(i) > a.v(i - 1) && a.v(i) > s.A3[k] + 1e-9 && s.A3[k] > s.A8[k] + 1e-12 && s.A3[k - 1] < s.A8[k - 1] - 1e-12;
+}
+
+// at the close of candle i = a.size() - 1 (already stored by the host): tr = its true range in price (0 when dead)
+template <class Acc> void add(State& s, const Acc& a, double tick, bool dead, double tr) {
+    const int i = a.size() - 1; if (i < 0) return;
+    if (dead) { s.A3.push_back(s.A3.empty() ? 0.0 : s.A3.back()); s.A8.push_back(s.A8.empty() ? 0.0 : s.A8.back());   // a dead candle keeps the pivots before it
+        s.pUp.push_back(s.pUp.empty() ? -1 : s.pUp.back()); s.pDn.push_back(s.pDn.empty() ? -1 : s.pDn.back()); s.rv.push_back(0); return; }
+    const double t = tick > 0 ? tr / tick : tr;
+    if (s.eaN == 0) { s.A3.push_back(t); s.A8.push_back(t); s.eaFirst = i; }
+    else { s.A3.push_back(s.A3.back() + 2.0 / (EA_FAST + 1) * (t - s.A3.back())); s.A8.push_back(s.A8.back() + 2.0 / (EA_SLOW + 1) * (t - s.A8.back())); }
+    ++s.eaN;
+    s.zx.push_back(i); const int j = (int)s.zx.size() - 1;   // Price Wave's ZigZag (swc::Engine::addBar), over the live candles
+    auto H = [&](int k) { return a.h(s.zx[(size_t)k]); }; auto L = [&](int k) { return a.l(s.zx[(size_t)k]); };
+    if (j == 1) { s.zd = H(1) >= H(0) ? 1 : -1; s.zExt = 0; s.zStart = 0; }
+    if (j >= 1) {
+        if (s.zd > 0) { if (H(j) > H(s.zExt)) s.zExt = j;
+            else if (j >= ZZ_REV && j != s.zExt) { double m = L(j - 1); for (int q = 2; q <= ZZ_REV; ++q) m = std::min(m, L(j - q)); if (L(j) < m) { s.zStart = s.zExt; s.zExt = j; s.zd = -1; } } }
+        else { if (L(j) < L(s.zExt)) s.zExt = j;
+            else if (j >= ZZ_REV && j != s.zExt) { double m = H(j - 1); for (int q = 2; q <= ZZ_REV; ++q) m = std::max(m, H(j - q)); if (H(j) > m) { s.zStart = s.zExt; s.zExt = j; s.zd = 1; } } }
+    }
+    int pu = -1, pd = -1; if (s.zd != 0) { pu = s.zx[(size_t)(s.zd > 0 ? s.zStart : s.zExt)]; pd = s.zx[(size_t)(s.zd < 0 ? s.zStart : s.zExt)]; }
+    s.pUp.push_back(pu); s.pDn.push_back(pd);
+    int r = 0;
+    if (rangeTest(s, a, i)) { const size_t k = (size_t)i;
+        const double a8 = R_MAX_ATR * (tick > 0 ? s.A8[k] * tick : s.A8[k]) + 1e-9;   // 1 x ATR 8 on this candle, in price
+        if (a.c(i) > a.o(i) && pu >= 0 && pu != s.rUp && a.l(i) < a.h(pu) && i - pu <= R_MAX_BARS && a.l(i) - a.l(pu) <= a8 && a.c(i) > a.h(i - 1)) { r = 1; s.rUp = pu; }
+        else if (a.c(i) < a.o(i) && pd >= 0 && pd != s.rDn && a.h(i) > a.l(pd) && i - pd <= R_MAX_BARS && a.h(pd) - a.h(i) <= a8 && a.c(i) < a.l(i - 1)) { r = -1; s.rDn = pd; } }
+    s.rv.push_back((signed char)r);
+}
+
+}  // namespace rgr

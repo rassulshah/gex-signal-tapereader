@@ -52,3 +52,9 @@ The mockup used the day's final pivots (hindsight). The indicator decides each b
 - ES Dec 11 8:30 AM - 1:30 PM: 9:15 and 10:18 are no longer R (10:18 keeps its B); all day 25 R (27 at 1.27.1). ES Nov 20-21: 57 (61). HG Dec 11: 11:06 and 9:15 no longer R; 9:27 red, 11:45, 12:00 red stay.
 - Tests: t_vr1270 43 / 43 (adds hg_1211.txt, his HG chart's ChartView export); t_vr1260 / t_vr190 / t_vr150_split / test_volrange_130 pass; Volume pane identical; MinGW 0 / 0.
 - Not changed: Price Wave's R (its own rule, no candle limit) - awaiting his answer.
+
+## 1.28.3 (VolRangeLogic 1.27.3) - 2026-12-12 17:18-17:24 CT
+- The R moved to RangeRLogic.h (rgr), the one copy Price Wave 1.92.0 runs too ("require Price Waves R to have Range reads R"); the Engine is an rgr::State (A3, A8, pUp, pDn, rv, the ZigZag), rangeTest / rbAdd call rgr. Proven unchanged by the 1.27.2 tests and identical Range / Volume pane draw lists before the new rule.
+- New rule, 17:24 "for green, require a close above prior bar high and vice versa for red": a green R closes above the prior candle's high, a red R below its low.
+- ES Dec 11 8:30 AM - 1:30 PM R: 8:30 red, 8:51, 9:00 red, 9:24, 10:06 red, 11:45, 12:18 red, 12:27, 1:27 (10:54 and 12:03 red gone); all day 19 (25). ES Nov 20-21: 44 (57). HG Dec 11: 11:45, 12:00 red (9:27 red gone).
+- Tests: t_vr1270 45 / 45 (made-up bars now syn_r1273.txt: bar 19 closes over bar 18's high); t_vr1260 / t_vr190 / t_vr150_split / test_volrange_130 pass.

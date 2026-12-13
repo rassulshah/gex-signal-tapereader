@@ -23,11 +23,13 @@
 #include <array>
 #include "VRRead.h"           // (1.4.0) the pane reads: verdict / candle / two behaviours + the numbers (SDK-free, tests_volrange/t_vrread)
 #include "SplitText.h"        // (1.5.0) the split read: verdict + plain-English sentences left, numbers right (SDK-free)
+#include "RangeRLogic.h"     // (1.27.3) the Range Read R - shared with Price Wave (SweepCobLogic 1.92.0)
 #include "HtfSr.h"          // (1.3.0) the 3-hour R1 / R2 / S1 / S2 walk (SDK-free; = lsLimitProfile / lsCobSignal)
 
 namespace vrr {
 
-static const char* const VERSION = "1.27.2";   // (1.27.2, Rassul 2026-12-12 17:09 CT "it has to occur within 4 bars including the pivot" - HG Dec 11 11:06 AM was 4 candles after the 10:54 pivot): an R is the pivot candle or one of the 3 after it (R_MAX_BARS 4 -> 3)
+static const char* const VERSION = "1.27.3";   // (1.27.3, Rassul 2026-12-12 17:18 CT "require Price Waves R to have Range reads R", 17:24 "for green, require a close above prior bar high and vice versa for red"): the R (ATRs, ZigZag, range test, 4 candles, 1 ATR 8, one per pivot) moved to RangeRLogic.h, the one copy Price Wave 1.92.0 uses too (Engine is an rgr::State); a green R also closes above the prior candle's high (red: below its low)
+// was static const char* const VERSION = "1.27.2";   // (1.27.2, Rassul 2026-12-12 17:09 CT "it has to occur within 4 bars including the pivot" - HG Dec 11 11:06 AM was 4 candles after the 10:54 pivot): an R is the pivot candle or one of the 3 after it (R_MAX_BARS 4 -> 3)
 // was static const char* const VERSION = "1.27.1";   // (1.27.1, Rassul 2026-12-12 16:00 CT "the reversal needs to be within 4 bars and the low cannot be higher than 1 atr of the pivot low", 16:11 "i'll go with your recommendaiton" = ATR 8): an R is the pivot candle or one of the 4 after it, its low at most 1 x ATR 8 above the pivot low (red: its high at most 1 x ATR 8 under the pivot high) - R_MAX_BARS, R_MAX_ATR
 // was static const char* const VERSION = "1.27.0";   // (1.27.0, Rassul 2026-12-12 12:51-13:22 CT "change the range inciator back to being the range from high to lo and being gray bars. add to averages on it  Exponential ATR 3 period and Exponential ATR 8 period", "use a white line for the 8 period", "if the short term is below the white line , color it dark gray", "color the gray bar green when the bar is above the 3 and 3 is above the 8 and the 3 was below the 8 before that  and the bar low is less than the dnpivot high", "the candle also has to be green", "the range should be bigger than the prior range", "now do  for the red bars also", "also color for bars that meet conditions that are breakout or breakdown bars", "its basically the logic of the breakout bar that we already have", "for the breakout bars , add a B on top of the bar and and R for the reversal bars", "from the pivot you can have at most 1 reversal bar and 1 breakout bar", "the infobox stays as it is today", "build"; mockup 5DavYbAN7hT3sL2bYCFucF v15): the Range pane bars grey again; ATR 3 / ATR 8 lines; R / B bars in green / red (rangeTest, rAt, bAt)
 // was static const char* const VERSION = "1.26.0";   // (1.26.0, Rassul 2026-12-11 10:20 CT "make the reversal read bars same color as the candles" -> "Range Read pane"): every Range pane bar in its candle's colour (green up, red down); letters and dots unchanged
@@ -72,13 +74,14 @@ enum HlKind { HL_BO = 1, HL_PBREV = 2, HL_COBREV = 3 };
 // A bar is coloured only when it passes the RANGE TEST - its range bigger than the bar before's and above ATR 3, ATR 3 above ATR 8 after being below it
 // on the bar before - and it is
 //   R green: a green candle (close > open) whose low is under the high of the latest DOWN pivot candle, within 4 candles counting the pivot (1.27.2) and its low
-//            within 1 x ATR 8 of the pivot low (1.27.1; red: its high within 1 x ATR 8 of the pivot high);  R red: the mirror (red candle, high over the
+//            within 1 x ATR 8 of the pivot low (1.27.1; red: its high within 1 x ATR 8 of the pivot high), closing above the prior candle's high
+//            (1.27.3; red: below its low);  R red: the mirror (red candle, high over the
 //            low of the latest UP pivot candle). Pivots = Price Wave's 3-bar High / Low ZigZag, decided at the candle's close: in an up-leg the latest
 //            down pivot is the leg's confirmed low and the latest up pivot is the leg's highest candle so far (the down-leg mirror) - never repainted.
 //   B:       lsBreakout's BO (green) / BD (red) candle (its record).
 // At most one R and one B per pivot (the first of each); a bar that is both shows B over R. The info box, the dots and the read are unchanged.
-static const int EA_FAST = 3, EA_SLOW = 8, ZZ_REV = 3, SCAN_B = 1000;   // the ATR lengths; the ZigZag's 3 bars (swc REV_BARS); bars looked back for an earlier B of the same pivot
-static const int R_MAX_BARS = 3; static const double R_MAX_ATR = 1.0;   // (1.27.2) an R: within 4 candles INCLUDING the pivot candle = at most 3 after it (1.27.1 allowed 4 after); its low within 1 x ATR 8 (on the R candle) of the pivot low (red: its high within 1 x ATR 8 of the pivot high)
+static const int EA_FAST = rgr::EA_FAST, EA_SLOW = rgr::EA_SLOW, ZZ_REV = rgr::ZZ_REV, SCAN_B = 1000;   // the ATR lengths; the ZigZag's 3 bars (swc REV_BARS) - (1.27.3) from RangeRLogic.h; bars looked back for an earlier B of the same pivot
+static const int R_MAX_BARS = rgr::R_MAX_BARS; static const double R_MAX_ATR = rgr::R_MAX_ATR;   // (1.27.2) an R: within 4 candles INCLUDING the pivot candle = at most 3 after it (1.27.1 allowed 4 after); its low within 1 x ATR 8 (on the R candle) of the pivot low (red: its high within 1 x ATR 8 of the pivot high)
 static const unsigned C_A3 = 0x0022D3EE, C_A3_DN = 0x004A4F5A, C_A8 = 0x00FFFFFF, C_A3_LBL_DN = 0x009CA3AF;   // ATR 3 cyan / dark grey while below ATR 8; ATR 8 white; (review) the ATR 3 value in light grey while below ATR 8 (dark grey text was unreadable)
 struct Hl { int dir = 0, kind = 0; };
 inline std::vector<std::string> hlSplit(const std::string& l, char sep, size_t maxN) {
@@ -221,7 +224,7 @@ inline std::string boMarket(std::string r) {
     if (has("ES") || has("EP")) return "ES";
     return boFileKey(r.substr(0, 8));
 }
-struct Engine {
+struct Engine : rgr::State {   // (1.27.3) the R state (A3, A8, pUp, pDn, rv, the ZigZag) comes from RangeRLogic.h
     int mode = VOL; double tick = 0.25; std::string mkt;   // (1.13.0) the market for the Big Lot tier (the host sets it)
     std::vector<double> V; std::vector<char> G; std::vector<long long> T; std::vector<Stat> S;   // closed bars only
     // (1.1.0) the highlight: per closed bar its price range, Wilder ATR(13) and its local time; the signal bars come from the host (files)
@@ -239,14 +242,12 @@ struct Engine {
     int wyCx() const { int k = 0; for (const auto& kv : wy) if (kv.second.code == MK_P) ++k; return k; }
     std::map<long long, int> wyTd;   // (1.19.0) the price chart's thrust dots by chart time
     int tdAt(int i) const { if (i < 0 || i >= (int)T.size()) return 0; const auto w = wyTd.find(T[(size_t)i]); return w != wyTd.end() ? w->second : 0; }
-    std::vector<double> A3, A8; int eaN = 0, eaFirst = -1;                // (1.27.0) exponential ATR 3 / 8 per closed bar in the pane's unit (ticks); a dead bar keeps the value before; eaN = live bars fed
-    std::vector<int> pUp, pDn; std::vector<signed char> rv;   // (1.27.0) per closed bar at its close: the latest down pivot (for a green bar) / up pivot (for a red bar), engine index (-1 none); the R decided (+1 / -1 / 0)
-    std::vector<int> zx; int zd = 0, zStart = 0, zExt = 0, rUp = -1, rDn = -1;   // (1.27.0) the ZigZag over the live bars (zx = their engine indexes; zStart / zExt index zx); rUp / rDn = the pivot of the last green / red R
+    // (1.27.3) A3, A8, eaN, eaFirst, pUp, pDn, rv, zx, zd, zStart, zExt, rUp, rDn: in rgr::State
     std::map<long long, int> wyAr;                                                                        // (1.11.0) the price chart's AR candles by chart time: +1 green / -1 red
     int arAt(int i) const { if (i < 0 || i >= (int)T.size()) return 0; const auto w = wyAr.find(T[(size_t)i]); return w != wyAr.end() ? w->second : 0; }   // (1.11.0) the AR on closed bar i - the Range pane only (BRMax 10+ made it)
     void reset() { Oo.clear(); Vol.clear(); V.clear(); G.clear(); T.clear(); S.clear(); PR.clear(); ATR.clear(); LT.clear(); prevC = NAN; trSum = 0;
         Hh.clear(); Ll.clear(); Cc.clear(); lvC.clear(); lvD.clear(); htf.clear(); hw.reset(); hsn = hsr::Snap(); lvDone = 0; lvLast.clear(); cbAt.clear(); srAt.clear(); ctAt.clear(); cobN = -1;
-        A3.clear(); A8.clear(); eaN = 0; eaFirst = -1; pUp.clear(); pDn.clear(); rv.clear(); zx.clear(); zd = 0; zStart = 0; zExt = 0; rUp = -1; rDn = -1; }   // (1.27.0)
+        resetR(); }   // (1.27.3)   // (1.27.0)
     bool deadBar(int i) const { return Hh[(size_t)i] == 0 && Ll[(size_t)i] == 0 && Cc[(size_t)i] == 0; }
     // (1.10.0) the pane's own ZigZag pivot rule (zigStep, 1.3.0: a confirmed pivot bar, or the bar before, biggest in 20+ of all bars OR of its own colour) is gone:
     // Cx comes from the price chart's file (cxAt), whose rule is the biggest volume of ALL the 20 candles before (LevelMarks.h)
@@ -312,12 +313,9 @@ struct Engine {
         return rev;
     }
     // (1.27.0) the range test of closed bar i: its range bigger than the bar before's and above ATR 3; ATR 3 above ATR 8 after being below it on the bar before
-    bool rangeTest(int i) const {
-        if (i < 1 || i >= (int)V.size() || i >= (int)A3.size() || i >= (int)A8.size() || deadBar(i) || deadBar(i - 1)) return false;
-        const size_t k = (size_t)i;
-        return V[k] > V[k - 1] && V[k] > A3[k] + 1e-9 && A3[k] > A8[k] + 1e-12 && A3[k - 1] < A8[k - 1] - 1e-12;
-    }
-    int rAt(int i) const { return i >= 0 && i < (int)rv.size() ? rv[(size_t)i] : 0; }   // (1.27.0) the R decided at the bar's close
+    struct Acc { const Engine& E; int size() const { return (int)E.V.size(); } double v(int i) const { return E.V[(size_t)i]; } double h(int i) const { return E.Hh[(size_t)i]; }   // (1.27.3) the bars as RangeRLogic.h reads them
+        double l(int i) const { return E.Ll[(size_t)i]; } double o(int i) const { return E.Oo[(size_t)i]; } double c(int i) const { return E.Cc[(size_t)i]; } bool dead(int i) const { return E.deadBar(i); } };
+    bool rangeTest(int i) const { return rgr::rangeTest(*this, Acc{ *this }, i); }   // (1.27.3) RangeRLogic.h; rAt (the R decided at the bar's close) is rgr::State's
     int boDir(int i) const {   // (1.27.0) lsBreakout's BO (+1) / BD (-1) record on closed bar i, 0 = none
         if (i < 0 || i >= (int)T.size()) return 0;
         const auto a = hlRaw.find(T[(size_t)i]); if (a != hlRaw.end() && a->second.kind == HL_BO) return a->second.dir;
@@ -346,34 +344,8 @@ struct Engine {
         a3 = A3.back() + 2.0 / (EA_FAST + 1) * (tr - A3.back()); a8 = A8.back() + 2.0 / (EA_SLOW + 1) * (tr - A8.back());
         return std::isfinite(a3) && std::isfinite(a8);
     }
-    // (1.27.0) at the close of the bar just added: the ATRs, the ZigZag, the latest pivots and the R
-    void rbAdd(bool dead, double tr) {
-        if (mode != RANGE) return;   // (review) the Volume pane keeps none of it
-        const int i = (int)V.size() - 1;
-        if (dead) { A3.push_back(A3.empty() ? 0.0 : A3.back()); A8.push_back(A8.empty() ? 0.0 : A8.back());   // (review) a dead bar keeps the pivots before it: one pivot's bars stay consecutive for bAt
-            pUp.push_back(pUp.empty() ? -1 : pUp.back()); pDn.push_back(pDn.empty() ? -1 : pDn.back()); rv.push_back(0); return; }
-        const double t = tick > 0 ? tr / tick : tr;
-        if (eaN == 0) { A3.push_back(t); A8.push_back(t); eaFirst = i; }
-        else { A3.push_back(A3.back() + 2.0 / (EA_FAST + 1) * (t - A3.back())); A8.push_back(A8.back() + 2.0 / (EA_SLOW + 1) * (t - A8.back())); }
-        ++eaN;
-        zx.push_back(i); const int j = (int)zx.size() - 1;   // Price Wave's ZigZag (swc::Engine::addBar), over the live bars
-        auto H = [&](int k) { return Hh[(size_t)zx[(size_t)k]]; }; auto L = [&](int k) { return Ll[(size_t)zx[(size_t)k]]; };
-        if (j == 1) { zd = H(1) >= H(0) ? 1 : -1; zExt = 0; zStart = 0; }
-        if (j >= 1) {
-            if (zd > 0) { if (H(j) > H(zExt)) zExt = j;
-                else if (j >= ZZ_REV && j != zExt) { double m = L(j - 1); for (int q = 2; q <= ZZ_REV; ++q) m = std::min(m, L(j - q)); if (L(j) < m) { zStart = zExt; zExt = j; zd = -1; } } }
-            else { if (L(j) < L(zExt)) zExt = j;
-                else if (j >= ZZ_REV && j != zExt) { double m = H(j - 1); for (int q = 2; q <= ZZ_REV; ++q) m = std::max(m, H(j - q)); if (H(j) > m) { zStart = zExt; zExt = j; zd = 1; } } }
-        }
-        int pu = -1, pd = -1; if (zd != 0) { pu = zx[(size_t)(zd > 0 ? zStart : zExt)]; pd = zx[(size_t)(zd < 0 ? zStart : zExt)]; }
-        pUp.push_back(pu); pDn.push_back(pd);
-        int r = 0;
-        if (mode == RANGE && rangeTest(i)) { const size_t k = (size_t)i;
-            const double a8 = R_MAX_ATR * (tick > 0 ? A8[k] * tick : A8[k]) + 1e-9;   // (1.27.1) 1 x ATR 8 on this candle, in price
-            if (Cc[k] > Oo[k] && pu >= 0 && pu != rUp && Ll[k] < Hh[(size_t)pu] && i - pu <= R_MAX_BARS && Ll[k] - Ll[(size_t)pu] <= a8) { r = 1; rUp = pu; }
-            else if (Cc[k] < Oo[k] && pd >= 0 && pd != rDn && Hh[k] > Ll[(size_t)pd] && i - pd <= R_MAX_BARS && Hh[(size_t)pd] - Hh[k] <= a8) { r = -1; rDn = pd; } }
-        rv.push_back((signed char)r);
-    }
+    // (1.27.0) at the close of the bar just added: the ATRs, the ZigZag, the latest pivots and the R (1.27.3: RangeRLogic.h)
+    void rbAdd(bool dead, double tr) { if (mode != RANGE) return; rgr::add(*this, Acc{ *this }, tick, dead, tr); }   // (1.27.3) RangeRLogic.h - the Volume pane keeps none of it
     // the ONE mark of closed bar i (code + direction: +1 green, -1 red), by priority
     Mk markOf(int i) const {
         Mk m; if (!hlOn || i < 0 || i >= (int)T.size()) return m;
@@ -701,7 +673,7 @@ inline std::string statusText(const Engine& E, const std::string& mkt, const std
         int rg = 0, rr = 0, bg = 0, br = 0; std::string lastRb; int shown = 0;
         for (int i = n - 1; i >= 0; --i) { const int r = E.rAt(i), q = E.bAt(i); if (r > 0) ++rg; else if (r < 0) ++rr; if (q > 0) ++bg; else if (q < 0) ++br;
             if ((r || q) && shown < 6) { ++shown; lastRb = "RBW," + std::to_string(E.T[(size_t)i]) + "," + std::to_string(i < (int)E.LT.size() ? E.LT[(size_t)i] : 0) + "," + (r ? "R" : "") + (q ? "B" : "") + "," + ((r ? r : q) > 0 ? "G" : "R") + "\n" + lastRb; } }
-        char z[400]; std::snprintf(z, sizeof z, "RB,1.27.2 grey bars; R / B only after the range test (range > the bar before's and > ATR 3; ATR 3 just crossed above ATR 8); R within 4 candles (the pivot included) and 1 ATR 8 of its pivot,R green %d,R red %d,B green %d,B red %d,ATR3 %.2f,ATR8 %.2f ticks,ZigZag %s\n",
+        char z[512]; std::snprintf(z, sizeof z, "RB,1.27.3 grey bars; R / B only after the range test (range > the bar before's and > ATR 3; ATR 3 just crossed above ATR 8); R within 4 candles (the pivot included) and 1 ATR 8 of its pivot and closing past the prior candle's high / low,R green %d,R red %d,B green %d,B red %d,ATR3 %.2f,ATR8 %.2f ticks,ZigZag %s\n",
             rg, rr, bg, br, E.A3.empty() ? 0.0 : E.A3.back(), E.A8.empty() ? 0.0 : E.A8.back(), E.zd > 0 ? "up-leg" : E.zd < 0 ? "down-leg" : "none");
         o += z; o += lastRb; }
     for (int i = std::max(0, n - 5); i < n; ++i) { const Stat& s = E.S[(size_t)i]; std::snprintf(b, sizeof b, "LAST,%lld,%s,%.10g,%sMax=%s,%s=%s,%s%s=%s\n", E.T[(size_t)i], s.green ? "G" : "R", E.V[(size_t)i], pre.c_str(), fm(s.mx()).c_str(), pre.c_str(), fm(s.all).c_str(), pre.c_str(), s.green ? "G" : "R", fm(s.same).c_str()); o += b; }

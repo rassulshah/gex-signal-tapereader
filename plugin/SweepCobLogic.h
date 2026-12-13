@@ -35,12 +35,14 @@
 #include <set>
 #include <string>
 #include <vector>
+#include "RangeRLogic.h"   // (1.92.0) the Range Read R (shared with lsRangeRead / VolRangeLogic 1.27.3)
 #include "WaveStory.h"        // (1.2.0) the read right of the last candle: Trend + one event line (break / level / shortening)
 #include "PullOfLogic.h"       // (1.47.0) the order-flow letters
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.91.0";   // 1.91.0 (Rassul 2026-12-12 11:05-11:11 CT "regarding pullbacks and tests / badges,  only look upto 4 pullback waves.   also if there is a wave that is bigger or has more volume than the rly or is a rly dn , stop looking for pullback/tst .. do you understand", ES 12-11 Tor on the 6th down-wave after the 10:36 AM Rly: "this tor is not valid and its R and blue dot are not valid because they come after 4 pullback waves. if it had more distance or volume , it would be disqualified also", 11:11 "go" - the pane numbers): THE PULLBACK LIMIT - a Rly / Cob's tests (Tst / Tbo / Tor / Tpoc / TLpoc, Pb when on) only on its first 4 pullback waves; the look stops at the first pullback wave whose Price Wave distance ratio or Wave Volume ratio prints above the Rly / Cob's own (that wave gets no test either); (11:25-11:26 CT, his NQ Dec 11 Tor 98% after the PhrH Rly: "here is another situation where the low fo the rly was taken out so stop looking for pullbacks tests", "even if it was touched , it would invalidated looking for pullbacks") and at the first pullback wave whose pivot touches or trades through the Rly / Cob's origin (its low; bearish: its high) - that wave gets no test either; no test = no R = no blue dot. See markLimit.
+static const char* const VERSION = "1.92.0";   // 1.92.0 (Rassul 2026-12-12 17:18 CT "require Price Waves R to have Range reads R" - HG Dec 11 11:06 AM; 17:2x answers: the blue dot with it, 3-minute charts only; 17:24 "for green, require a close above prior bar high and vice versa for red"): an R (and its blue dot) needs Range Read's R on the same candle, same colour - worked out here with RangeRLogic.h, the code lsRangeRead runs (range test, 4 candles counting the pivot, 1 ATR 8, the close past the prior candle, one per pivot); a Price Wave R candle without it is skipped and the look goes on to the next candle; the Range R must belong to the same pivot (so the R stays within 4 candles counting the test pivot). Only on the 3-minute charts (perSec 180). Engine::rr, rrGate, rangeROk
+// was VERSION = "1.91.0";   // 1.91.0 (Rassul 2026-12-12 11:05-11:11 CT "regarding pullbacks and tests / badges,  only look upto 4 pullback waves.   also if there is a wave that is bigger or has more volume than the rly or is a rly dn , stop looking for pullback/tst .. do you understand", ES 12-11 Tor on the 6th down-wave after the 10:36 AM Rly: "this tor is not valid and its R and blue dot are not valid because they come after 4 pullback waves. if it had more distance or volume , it would be disqualified also", 11:11 "go" - the pane numbers): THE PULLBACK LIMIT - a Rly / Cob's tests (Tst / Tbo / Tor / Tpoc / TLpoc, Pb when on) only on its first 4 pullback waves; the look stops at the first pullback wave whose Price Wave distance ratio or Wave Volume ratio prints above the Rly / Cob's own (that wave gets no test either); (11:25-11:26 CT, his NQ Dec 11 Tor 98% after the PhrH Rly: "here is another situation where the low fo the rly was taken out so stop looking for pullbacks tests", "even if it was touched , it would invalidated looking for pullbacks") and at the first pullback wave whose pivot touches or trades through the Rly / Cob's origin (its low; bearish: its high) - that wave gets no test either; no test = no R = no blue dot. See markLimit.
 // was static const char* const VERSION = "1.90.0";   // 1.90.0 (Rassul 2026-12-11 21:32 CT "lets add a test just like tpoc , call it TLpoc and make it purple. this will make it consistent with the other badges", "i'll go with your recommendation"): THE TLPOC - the Tpoc rules applied to lsLiquidityColumn's LPoc (LRA_LPC_, the LPoc of the candle before the pivot) for the Rly / Cob the column profiles; a purple "TLpoc" badge, both badges (Tpoc first) when a pullback is both; it beats Tst / Tbo / Tor / Pb as Tpoc does; the R after a TLpoc = the first green candle from the pivot candle on with its low under the pivot candle's high and its close back over the LPoc (no size rule; a Tpoc and a TLpoc on one pivot: the Tpoc's R)
 // was static const char* const VERSION = "1.89.0";   // 1.89.0 (Rassul 2026-12-11 10:07-10:21 CT "the cob shows on the indicaotr but not on the price pane .. fix", "price pande should be consistent with the indicator so show it"): the Cob's sweep is the Cob pane's (lsCobSignal) test - the origin beyond the level and the wave's pivot back beyond it; the pivot candle no longer has to CLOSE back through it (CL 10:03 AM: high 77.10 back over ONL 76.84, closed 76.45 - a Cob on the pane, none on the price chart)
 // was static const char* const VERSION = "1.88.0";   // 1.88.0 (Rassul 2026-12-11 08:39 CT "for tpoc reversal , the green candles close has to be over p , that will be the reversal trigger in the case for tpoc , whereas for the other R associated with other tests it is the 1.2 threshold", "build"): THE R after a TPOC = the first green candle from the pivot candle on with its low under the pivot candle's high and its CLOSE over P (bearish: red, high over the pivot candle's low, close under P), no size rule; after a Tst / Tbo / Tor the R stays the blue-dot candle (Thrust or PIC 1.2x). No test = no R = no dot (1.87.0: the 1.2x rule for every test, Tpoc included)
@@ -167,6 +169,10 @@ static const double TOI_VOL_X = 1.0;   // (1.48.0) a Toi's volume up to 1.0x the
 static const int MAX_BARS = 6000, KEEP_BARS = 5000;   // the host feeds at most KEEP_BARS; at MAX_BARS it replays the newest KEEP_BARS
 
 struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0, v = 0; };   // t = bar END, local seconds
+struct RAcc { const std::vector<Bar>& B; double tick;   // (1.92.0) the bars as RangeRLogic.h reads them (= lsRangeRead's: range in whole ticks, dead = h = l = c = 0)
+    int size() const { return (int)B.size(); } double v(int i) const { return rgr::ticksOf(B[(size_t)i].h, B[(size_t)i].l, tick); }
+    double h(int i) const { return B[(size_t)i].h; } double l(int i) const { return B[(size_t)i].l; } double o(int i) const { return B[(size_t)i].o; } double c(int i) const { return B[(size_t)i].c; }
+    bool dead(int i) const { return B[(size_t)i].h == 0 && B[(size_t)i].l == 0 && B[(size_t)i].c == 0; } };
 struct Wave {
     int s = -1, e = -1, conf = -1, dir = 0;   // s = the origin pivot bar, e = its own pivot bar, conf = the bar that confirmed it
     double size = 0, dr = 0, origin = 0;      // dr 0 = no average yet
@@ -197,6 +203,7 @@ struct Engine {
     std::map<long, std::map<std::string, double> > L;   // a session's key levels, known from its first RTH bar
     int d = 0, ext = 0, start = 0; std::vector<Wave> W;
     double cobDr = COB_DR, lvpDr = LVP_DR; bool scan = false;   // (1.1.0) kept across reset(): the host / the scanner set them
+    rgr::State rr; double rrPrevC = NAN; bool rrGate = true;   // (1.92.0) the Range Read R per bar (RangeRLogic.h); rrGate (kept across reset) = an R needs it
     struct Look { int cob = -1, n = 0; }; std::vector<Look> looks;
     struct Ext { int hiI = -1, loI = -1; }; std::map<long, Ext> X;   // (1.0.3) a session's high bar / low bar so far (the first bar at that price)
     std::map<long, Ext> XR;   // (1.10.0) the same, RTH bars only: a wave starting in RTH is judged against the RTH high / low
@@ -214,7 +221,7 @@ struct Engine {
                                           // a newer wave or restarts (no repaint); the host keeps it across replays and restarts (the tests file)
     std::map<long long, double> poc;   // (1.67.0) the Wave POC (P) of each Rly / Cob, by its origin candle's time (the host fills it from IRT's volume at price); 0 = none
 
-    void reset() { VW.clear(); accR.reset(); accO.reset(); accW.reset(); vwWeek = -1; vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); poc.clear(); lpf = LpFeed(); tlKeep.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = 0; }
+    void reset() { VW.clear(); accR.reset(); accO.reset(); accW.reset(); vwWeek = -1; vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); poc.clear(); lpf = LpFeed(); tlKeep.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = 0; rr.resetR(); rrPrevC = NAN; }
     bool setMarket(const std::string& root, double tk, int spb) {
         reset(); mkt = cobs::mktKey(root); tick = tk > 0 ? tk : 0.25; perSec = spb > 0 ? spb : 180;
         return svl::rthOf(mkt.c_str(), openMin, closeMin);
@@ -330,6 +337,7 @@ struct Engine {
     }
     void addBar(const Bar& b) {
         B.push_back(b); hs.push_back(H.add(cobBar(b), perSec));
+        { const bool dead = b.h == 0 && b.l == 0 && b.c == 0; rgr::add(rr, RAcc{ B, tick }, tick, dead, rgr::trueRange(rrPrevC, b.h, b.l, b.c, dead)); }   // (1.92.0) the Range Read R of this bar
         klv::Bar kb; kb.days = (long)cobs::floorDiv(b.t, 86400); kb.endSec = (int)(b.t - (long long)kb.days * 86400); kb.h = (float)b.h; kb.l = (float)b.l; kb.c = (float)b.c; kb.o = (float)b.o; kb.v = b.v;
         K.push_back(kb);
         const svl::Cls c = svl::classify(kb.days, kb.endSec, perSec, openMin, closeMin); cls.push_back(c);
@@ -843,6 +851,14 @@ inline void markDeeper(Engine& T) {
 // candle look of an earlier test - that one ends at the next test pivot of the same side. One R per candle; the dot is drawn in the R candle (no test =
 // no R = no dot). 3-hour: revCandle lets the R's low sit up to 0.1 ATR above the pivot candle's high (1.80.0, as the 3-hour blue dot).
 // (was 1.85.0-1.86.0: only after a Tpoc, green with high > P and no size rule; 1.26.0-1.84.1: revCandle after a Pb / Lvp / Tst / Tbo / Tpoc / Toi)
+// (1.92.0) the R / blue dot gate: Range Read's R (RangeRLogic.h) on candle q in colour d AND of the same pivot pv (review: so the R stays within 4
+// candles counting the test pivot - a later Range R of a newer pivot is not this test's R); only on the 3-minute charts ("Only the 3-minute charts"),
+// always true elsewhere or with rrGate off
+inline bool rangeROk(const Engine& T, int q, int d, int pv) {
+    if (!T.rrGate || T.perSec != 180) return true;
+    if (q < 0 || q >= (int)T.rr.pUp.size() || q >= (int)T.rr.pDn.size() || T.rr.rAt(q) != d) return false;
+    return (d > 0 ? T.rr.pUp[(size_t)q] : T.rr.pDn[(size_t)q]) == pv;
+}
 inline void markRev(Engine& T) {
     const int n = (int)T.B.size(); for (Wave& w : T.W) w.rev = -1;
     std::set<int> usedR;
@@ -870,7 +886,8 @@ inline void markRev(Engine& T) {
                 const bool hit = p.tpoc ? (P > 0 && (up ? (b.c > b.o && b.l < pb.h && b.c > P + eps) : (b.c < b.o && b.h > pb.l && b.c < P - eps)))   // (1.88.0) after a Tpoc: the close past P
                                         : p.tlpoc ? (p.lp > 0 && (up ? (b.c > b.o && b.l < pb.h && b.c > p.lp + eps) : (b.c < b.o && b.h > pb.l && b.c < p.lp - eps)))   // (1.90.0) after a TLpoc: the close back past the LPoc
                                         : revCandle(T, q, pv, d);                                                                              // after a Tst / Tbo / Tor: the blue dot (1.2x)
-                if (hit) { if (usedR.insert(q).second) p.rev = q; break; } } } }
+                const bool rOk = rangeROk(T, q, d, pv);   // (1.92.0) Range Read's R of this pivot on this candle, same colour (3-minute charts)
+                if (hit && rOk) { if (usedR.insert(q).second) p.rev = q; break; } } } }
 }
 
 // (1.3.0) the LIVE view the pane and the ZigZag draw: a copy of the engine with the forming bar walked as if closed, then the live tail
