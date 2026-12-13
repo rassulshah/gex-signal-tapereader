@@ -1,5 +1,5 @@
 /********************************************************************************
- *  Sot.cpp  --  Investor/RT RTX extension  lsSOT  "SOT" (shortening of thrust)  1.0.1  (2026-12-13; 1.0.1 12:50 CT "also for the sot line create a subtle gray 0 line")
+ *  Sot.cpp  --  Investor/RT RTX extension  lsSOT  "SOT" (shortening of thrust)  1.0.2  (2026-12-13; 1.0.2 13:02 CT "remove the ratios on top of the sot bars"; 1.0.1 12:50 CT "also for the sot line create a subtle gray 0 line")
  *
  *  Rassul 2026-12-13 04:43 CT "create an indicator called sot . it is the combination of 2 existing indicators" (his RTL custom indicators
  *  sot_highs_wave and sot_Lows_wave), 04:50 "i updated sot lows wave to be consistent with sot highs wave to use upto 3 waves", 04:55 "just
@@ -51,7 +51,7 @@
 #define SOT_SEP "/"
 #endif
 
-static const char* SOT_VERSION = "1.0.1";
+static const char* SOT_VERSION = "1.0.2";
 static const int SOT_MAX_BARS = 6000;
 
 static long long sotMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -266,7 +266,7 @@ extern "C" cppExtension* CreateExtension(void) {
     LsSOT* p = new LsSOT();
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);   // its own pane, draws itself; the mouse picks the candle the box is about; no settings
-    p->setDescription("LRA SOT v1.0.1 - shortening of thrust (his sot_highs_wave + sot_Lows_wave in one pane): on each 3-bar High / Low ZigZag pivot beyond both of the 2 same-side pivots before it, a bar of how far it went beyond - blue up for pivot highs, red down for pivot lows, from a subtle grey zero line; the last leg dynamic like the ZigZag; above / below each bar the ratio to the last same-side thrust (under 1.0x = shortening); info box for the candle under the mouse.");
-    p->setVersion("1.0.1");   // = SOT_VERSION (gex-build reads this literal)
+    p->setDescription("LRA SOT v1.0.2 - shortening of thrust (his sot_highs_wave + sot_Lows_wave in one pane): on each 3-bar High / Low ZigZag pivot beyond both of the 2 same-side pivots before it, a bar of how far it went beyond - blue up for pivot highs, red down for pivot lows, from a subtle grey zero line; the last leg dynamic like the ZigZag; info box for the candle under the mouse (shortening / lengthening vs the last same-side thrust).");
+    p->setVersion("1.0.2");   // = SOT_VERSION (gex-build reads this literal)
     return p;
 }

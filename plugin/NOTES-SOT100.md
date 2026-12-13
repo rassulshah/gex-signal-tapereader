@@ -56,3 +56,12 @@ tools\gex-build.bat (call :one Sot lsSOT ... + Sot in the :status list).
 ## Not verified (needs his IRT)
 - Parity with his RTL on his chart: put sot_highs_wave / sot_Lows_wave next to lsSOT once and compare a few bars.
 - How his ZZO "dynamic" signal treats the forming leg on HIS chart (the plugin moves the live bar with the leg).
+
+## 1.0.1 (2026-12-13 12:50 CT) - "also for the sot line create a subtle gray 0 line"
+- A 1 px dark grey (0x404040) zero line across the pane, drawn first (under the bars). t_sot checks it.
+
+## 1.0.2 (2026-12-13 13:02 CT) - "remove the ratios on top of the sot bars"
+- The ratio labels above / below the bars are gone. The bars, the zero line and the info box stay; the box's line 2 still says
+  Shortening / Lengthening (the ratio is under / over 1.0x), and the status file keeps the ratio per thrust (TH lines).
+- Tests: t_sot 64 / 0 (es_1201, nq_1201, es_1203: no ratio labels in a 160 px or a 100 px pane); t_sot_host 22 / 0 on each fixture
+  (no labels drawn, VERSION,SOT 1.0.2). The 1.0.1 header fails 6 checks (the test catches labels). MinGW vs the real irtsdk.h: 0 / 0.

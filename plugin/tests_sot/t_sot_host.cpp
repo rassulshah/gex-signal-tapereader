@@ -31,12 +31,12 @@ int main(int argc, char** argv) {
     int vis = 0; for (const sot::Th& t : TT) if (t.bar >= H.first && t.bar <= N - 1) ++vis;
     int ub = 0, db = 0, labels = 0; for (const auto& p : H.drawn) { if (p.k == 'F' && p.col == sot::C_UPB) ++ub; if (p.k == 'F' && p.col == sot::C_DNB) ++db; if (p.k == 'T' && p.text.size() && p.text.back() == 'x') ++labels; }
     ok(ub + db == vis && vis > 0, "one bar per visible thrust (" + std::to_string(ub) + " up + " + std::to_string(db) + " down, " + std::to_string(vis) + " thrusts)");
-    ok(labels > 0, "ratio labels drawn (" + std::to_string(labels) + ")");
+    ok(labels == 0, "(1.0.2) no ratio labels drawn (" + std::to_string(labels) + ")");
     SOTState* S = me->slot_.get(me, false);
     bool same = S && S->T.size() == TT.size(); for (size_t i = 0; same && i < TT.size(); ++i) same = S->T[i].bar == TT[i].bar && S->T[i].pts == TT[i].pts;
     ok(same, "the chart's thrusts = the engine on every candle (" + std::to_string(TT.size()) + ")");
     std::string st = slurp(home + "/InvestorRT/rtx/lsFlexLevels/Sot.status-ES-180.txt");
-    ok(st.find("VERSION,SOT 1.0.1") != std::string::npos && st.find("THRUSTS," + std::to_string(TT.size())) != std::string::npos && st.find("TH,") != std::string::npos, "status file");
+    ok(st.find("VERSION,SOT 1.0.2") != std::string::npos && st.find("THRUSTS," + std::to_string(TT.size())) != std::string::npos && st.find("TH,") != std::string::npos, "status file");
     // the box: nothing hovered = the latest thrust; a hovered candle = the latest at or before it
     auto boxLine = [&]() { for (const auto& p : H.drawn) if (p.k == 'T' && (p.text.rfind("Up thrust", 0) == 0 || p.text.rfind("Down thrust", 0) == 0)) return p.text; return std::string(); };
     const std::string live = boxLine(); ok(live.rfind(TT.back().side > 0 ? "Up thrust" : "Down thrust", 0) == 0, "box: the latest thrust (" + live + ")");

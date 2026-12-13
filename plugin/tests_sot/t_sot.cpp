@@ -2,7 +2,7 @@
 // (1) the ZigZag = swd::pivots (Price Wave / lsMFI), pivot for pivot, plus the dynamic last leg; (2) every candle's value = his two RTL formulas
 // evaluated independently, bar by bar, with Signal Statistics semantics (Ups#k / Dns#k = bars since the k-th most recent pivot signal at or before
 // the candle); (3) up values > 0 only on pivot highs, down < 0 only on pivot lows; (4) the ratio = |pts| / the previous same-side |pts|;
-// (5) layout: bars inside the pane, up above the zero line, down below, labels never overlap, the box inside the pane; (6) the box picks the
+// (5) layout: bars inside the pane, up above the zero line, down below, no ratio labels (1.0.2), the box inside the pane; (6) the box picks the
 // latest thrust at or before the hovered candle.
 // Build: g++ -std=c++17 -O1 -fsanitize=address,undefined -Werror -Wall -Wextra -Wno-misleading-indentation -I.. -I<plugin> t_sot.cpp -o t && ./t es_1201.csv nq_1201.csv es_1203.csv
 #include "../SotLogic.h"
@@ -63,7 +63,7 @@ int main(int argc, char** argv) {
         ok(signs, f + " up bars above the zero line, down below");
         { int zl = 0; size_t zi = L.size(), fb = L.size(); for (size_t i = 0; i < L.size(); ++i) { const sot::Prim& p = L[i]; if (p.fill && p.col == sot::C_ZERO) { ++zl; zi = i; if (!(p.y0 == y0 && p.y1 == y0 && p.x0 == v.l && p.x1 == v.r)) zl += 100; } if (p.fill && (p.col == sot::C_UPB || p.col == sot::C_DNB) && fb == L.size()) fb = i; }
           ok(zl == 1 && zi < fb, f + " (1.0.1) one grey zero line across the pane at the zero, drawn under the bars"); }
-        ok(noOverlap, f + " ratio labels never overlap each other or a bar (" + std::to_string(labels) + ")");
+        ok(labels == 0 && noOverlap, f + " (1.0.2) no ratio labels on the bars (" + std::to_string(labels) + ")");
         // (review) his pane: about 100 px high, 22 px candles - the tallest visible thrust keeps its label; the box clear of the bars when there is room
         { sot::View h = v; h.b = 100; h.bw = 22; h.first = n - 50; h.last = n - 1; h.X = [&](int i) { return (double)((i - h.first) * 22 + 11); }; h.readX = 50 * 22 + 20; h.r = h.readX + 400;
           const std::vector<sot::Prim> Q = sot::layout(B, T, h, -1, 0.25); int want = 0, got = 0; double big = 0; int bigBar = -1;
@@ -72,7 +72,7 @@ int main(int argc, char** argv) {
           bool bigLbl = false; const sot::Th* bt = nullptr; for (const sot::Th& t : T) if (t.bar == bigBar) bt = &t;
           if (bt && bt->prev > 0) { const int bxm = (int)h.X(bigBar); for (const sot::Prim& p : tl) if (std::abs((p.x0 + p.x1) / 2 - bxm) < 40) bigLbl = true; } else bigLbl = true;
           bool clear = !bx.empty(); for (const sot::Prim& b : bb2) if (hit(bx[0], b)) clear = false;
-          ok(got == want && bigLbl, f + " 100 px pane: every ratio label shows (" + std::to_string(got) + " / " + std::to_string(want) + "), the tallest too");
+          (void)want; (void)bigLbl; ok(got == 0, f + " (1.0.2) 100 px pane: no ratio labels (" + std::to_string(got) + ")");
           ok(clear, f + " the box clear of the bars when there is room right of the last candle"); }
         // (6) the box
         const sot::Th* lastT = &T.back(); const std::vector<std::pair<std::string, unsigned> > b0 = sot::boxRows(B, T, -1, 0.25);

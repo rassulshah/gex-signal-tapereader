@@ -1,4 +1,4 @@
-// SotLogic.h 1.0.0 (2026-12-13) - SDK-free engine of lsSOT "SOT" (shortening of thrust).
+// SotLogic.h 1.0.2 (2026-12-13; 1.0.2 13:02 CT "remove the ratios on top of the sot bars": no ratio labels on the bars) - SDK-free engine of lsSOT "SOT" (shortening of thrust).
 // Rassul 2026-12-13 04:43 CT "create an indicator called sot . it is the combination of 2 existing indicators" (his RTL custom indicators
 // sot_Lows_wave and sot_highs_wave), 04:50 "i updated sot lows wave to be consistent with sot highs wave to use upto 3 waves", 04:55 "just
 // build me the indicator".
@@ -15,7 +15,8 @@
 //   pivot too - its bar moves (repaints) while the leg extends, as on his chart.
 // ADDED (his standing IRT rules): the ratio of each thrust to the previous thrust of the same side above / below its bar ("0.6x" = this
 //   push went 0.6 times as far = shortening), and the info box right of the last candle for the candle under the mouse (the latest thrust
-//   at or before it): side, time, size in points and ticks, the ratio.
+//   at or before it): side, time, size in points and ticks, the ratio. (1.0.2, 13:02 "remove the ratios on top of the sot bars": the labels
+//   are gone; the ratio stays in the status file and decides the box's Shortening / Lengthening line.)
 // (review 2026-12-13, before delivery) prices to the tick's decimals (IRT hands the tick as a float: 0.01 -> 0.0099999998); a ratio label that
 //   does not fit above / below its bar goes beside it; the box has no title row and repeats nothing the bars show (his pane-read rules):
 //   line 1 = the thrust, line 2 = the conclusion (shortening / lengthening / the first of the session); the ratio compares within the
@@ -30,10 +31,11 @@
 
 namespace sot {
 
-static const char* const VERSION = "1.0.1";   // 1.0.1 (2026-12-13 12:50 CT Rassul "also for the sot line create a subtle gray 0 line"): a 1 px dark grey zero line across the pane, under the bars
+static const char* const VERSION = "1.0.2";   // 1.0.2 (2026-12-13 13:02 CT Rassul "remove the ratios on top of the sot bars"): the ratio labels above / below the bars are gone (the bars and the box stay)
+// was VERSION = "1.0.1";   // 1.0.1 (2026-12-13 12:50 CT Rassul "also for the sot line create a subtle gray 0 line"): a 1 px dark grey zero line across the pane, under the bars
 // was VERSION = "1.0.0";
 static const int ZZ = 3;                 // the 3-bar High / Low ZigZag
-static const double AXIS_PAD = 1.25;     // the pane's value axis = +-1.25 x the biggest visible thrust (room for the ratio labels); bars use the same scale
+static const double AXIS_PAD = 1.25;     // the pane's value axis = +-1.25 x the biggest visible thrust (headroom; the ratio labels it made room for went in 1.0.2); bars use the same scale
 static const unsigned C_UPB = 0x003D8BFF, C_DNB = 0x00E04848;   // his RTL: Up blue, Dn red (IRT COLOR = 0x00RRGGBB)
 static const unsigned C_TXT = 0x00FFFFFF, C_LABEL = 0x0094A3B8, C_BOXBG = 0x000D0D0D, C_BOXLN = 0x00888888;
 static const unsigned C_ZERO = 0x00404040;   // (1.0.1) the subtle grey zero line
@@ -108,7 +110,7 @@ inline std::string fmtPts(double v, double tick) { char b[48]; std::snprintf(b, 
 
 // the info box rows for the candle under the mouse (pick < 0 = the latest): the latest thrust at or before it
 // pick = -1: the latest; pick <= -2: a candle older than the candles kept (no thrust known there). Two lines, no title (his pane rules):
-// the thrust, then the conclusion - nothing the bars already show (the ratio number is on the bar)
+// the thrust, then the conclusion (1.0.2: the bars carry no ratio number any more; the box keeps its two lines)
 inline std::vector<std::pair<std::string, unsigned> > boxRows(const std::vector<Bar>& B, const std::vector<Th>& T, int pick, double tick) {
     std::vector<std::pair<std::string, unsigned> > R;
     const Th* best = nullptr; if (pick >= -1) for (const Th& t : T) if (pick < 0 || t.bar <= pick) best = &t;
@@ -126,8 +128,7 @@ inline std::vector<std::pair<std::string, unsigned> > boxRows(const std::vector<
 struct View { int l = 0, t = 0, r = 800, b = 100, first = 0, last = -1, bw = 6, textH = 11, readX = -1; std::function<double(int)> X; std::function<int(const std::string&)> textW; };
 struct Prim { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string text; bool fill = false, bold = false; };
 
-// bars from the zero line (middle of the pane): up blue above, down red below; the ratio vs the last same-side thrust above / below
-// each bar when it fits; the box right of the last candle (or at the left edge when the last candle is off screen)
+// bars from the zero line (middle of the pane): up blue above, down red below (1.0.2: no ratio labels on them); the box right of the last candle (or at the left edge when the last candle is off screen)
 inline std::vector<Prim> layout(const std::vector<Bar>& B, const std::vector<Th>& T, const View& v, int pick, double tick) {
     std::vector<Prim> P; const int n = (int)B.size(); if (n < 1 || v.r - v.l < 20 || v.b - v.t < 24 || !v.X) return P;
     const int a = std::max(0, v.first), z = std::min(n - 1, v.last);
@@ -135,24 +136,13 @@ inline std::vector<Prim> layout(const std::vector<Bar>& B, const std::vector<Th>
     const int y0 = (v.t + v.b) / 2, half = std::max(4, (int)std::lround((v.b - v.t) / 2.0 / AXIS_PAD));   // = IRT's axis (scale(): +-AXIS_PAD x mx)
     const int hw = std::max(1, (int)std::lround(v.bw * 0.35));
     { Prim z; z.fill = true; z.x0 = v.l; z.x1 = v.r; z.y0 = y0; z.y1 = y0; z.col = C_ZERO; P.push_back(z); }   // (1.0.1) the zero line, first = under the bars
-    int lastLblR = -100000, lastLblRd = -100000;
     if (mx > 0) for (const Th& t : T) {
         if (t.bar < a || t.bar > z) continue;
         const int x = (int)std::lround(v.X(t.bar)); const int h = std::max(1, (int)std::lround(std::fabs(t.pts) / mx * half));
         Prim f; f.fill = true; f.x0 = x - hw; f.x1 = x + hw; f.col = t.side > 0 ? C_UPB : C_DNB;
         if (t.side > 0) { f.y0 = y0 - h; f.y1 = y0; } else { f.y0 = y0; f.y1 = y0 + h; }
         P.push_back(f);
-        if (t.prev > 0 && v.textW) {
-            const std::string s = fmtX(ratio(t)); const int w = v.textW(s), lx = x - w / 2;
-            Prim L; L.text = s; L.col = C_TXT; L.x0 = lx; L.x1 = lx + w;
-            if (t.side > 0) { L.y1 = f.y0 - 1; L.y0 = L.y1 - v.textH; } else { L.y0 = f.y1 + 1; L.y1 = L.y0 + v.textH; }
-            if (L.y0 < v.t || L.y1 > v.b) {   // (review) no room above / below (the tallest bar in a short pane): beside the bar's end, toward the zero line
-                L.x0 = f.x1 + 2; L.x1 = L.x0 + w;
-                if (t.side > 0) { L.y0 = std::max(v.t, f.y0); L.y1 = L.y0 + v.textH; } else { L.y1 = std::min(v.b, f.y1); L.y0 = L.y1 - v.textH; }
-            }
-            int& lastR = t.side > 0 ? lastLblR : lastLblRd;   // (review) one tracker per side: an up label never blocks a down label
-            if (L.x0 > lastR + 2 && L.x0 >= v.l && L.x1 <= v.r && L.y0 >= v.t && L.y1 <= v.b) { P.push_back(L); lastR = L.x1; }
-        }
+        // (1.0.2, Rassul 13:02 "remove the ratios on top of the sot bars") no ratio label
     }
     // the info box
     const std::vector<std::pair<std::string, unsigned> > R = boxRows(B, T, pick, tick);
