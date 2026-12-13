@@ -102,6 +102,8 @@ struct SWState {
     std::map<long long, std::pair<int, double> > tlKeep; std::set<long long> keepHave; std::string tlKeepPath; long long recArmMs = 0; bool lpcSeen = false;   // (1.90.0 review) the decided TLpocs (no repaint; reloaded from the tests file) and the
                                                                                         // time the bars were last (re)fed: no test is recorded in the first 10 s after it;
                                                                                         // lpcSeen = a live LRA_LPC_ reached this chart this session (only then are keeps applied)
+    std::string tgcWhy = "not read yet"; long long tgcMs = -100000; bool tgcSeen = false;   // (1.93.0) the Liquidity column's TgPoc record (LRA_TGC_) last read; tgcSeen = a live one reached this chart this session
+    std::map<long long, swc::TgKeep> tgKeep; std::set<long long> tgHave; std::string tgKeepPath; long long tgArmMs = 0;   // tgArmMs (review): the TgPoc feed arrived - no hit is kept in the first 10 s after it   // (1.93.0) the reached TgPocs (no repaint; reloaded from the tests file's TGP lines), the TGP lines written
     std::map<long long, swc::WavePoc> wpAll; size_t wpAllN = (size_t)-1;   // (1.69.0) the block profile of every Rly / Cob since the last RTH open (swc::blockWaves), by origin candle time
     swc::WavePoc wp; size_t wpBars = 0;   // (1.38.0) the Wave POC of the latest Rly / Cob (rebuilt in calc when that wave changes, retried each new bar while its volume at price is missing)
     std::map<long long, std::pair<long long, long long> > srhBS;   // (1.52.0) closed bar t -> its buy / sell volume (IRT volume at price), newest 2000
@@ -151,6 +153,8 @@ public:
     void lpcRead(SWState& S);   // (1.90.0)
     void recTests(SWState& S);   // (1.90.0)
     void tlKeepSync(SWState& S);   // (1.90.0 review)
+    void tgcRead(SWState& S);   // (1.93.0)
+    void tgKeepSync(SWState& S);   // (1.93.0)
     void orderFlow(SWState& S);
     void cobBoxDraw(SWState& S, const RCT& pane, int lastX);
     long long localSec(RTDATE d);
@@ -238,9 +242,10 @@ void SWC_CLASS::status(SWState& S) {
 #if !defined(SWC_ZIG) && !defined(SWC_HTF)   // (1.83.0) the HTF panes: no status file (it is the 3-min pane's)
     const long long now = swcMs(); if (now - S.statusMs < 30000 && now >= S.statusMs) return;
     const std::string flex = swcFlex(); if (flex.empty() || S.mkt.empty()) return;
-    int ntl = 0; { const swc::Engine& D = S.vOk ? S.V : S.E; for (const swc::Wave& w : D.W) if (w.tlpoc) ++ntl; }
+    int ntl = 0, ntg = 0; { const swc::Engine& D = S.vOk ? S.V : S.E; for (const swc::Wave& w : D.W) { if (w.tlpoc) ++ntl; if (w.tgp >= 0) ++ntg; } }
     const std::string text = swc::statusText(S.E, S.sym) + "TUNE," + (S.tuneOn ? "nightly file" : "defaults (" + S.tuneWhy + ")") + "\nSTATUS_WRITE_FAILS," + std::to_string(S.statusFails) + "\n"
-        + "TLPOC,Liquidity column LPoc " + (S.E.lpf.dir ? std::to_string(S.E.lpf.h.size()) + " changes, origin " + std::to_string(S.E.lpf.org) + ", allowance " + std::to_string(S.E.lpf.tolAtr) + " ATR" : S.lpcWhy) + ",TLpoc badges " + std::to_string(ntl) + ",kept " + std::to_string(S.tlKeep.size()) + ",tests file fails " + std::to_string(S.testFails) + "\n";   // (1.90.0)
+        + "TLPOC,Liquidity column LPoc " + (S.E.lpf.dir ? std::to_string(S.E.lpf.h.size()) + " changes, origin " + std::to_string(S.E.lpf.org) + ", allowance " + std::to_string(S.E.lpf.tolAtr) + " ATR" : S.lpcWhy) + ",TLpoc badges " + std::to_string(ntl) + ",kept " + std::to_string(S.tlKeep.size()) + ",tests file fails " + std::to_string(S.testFails) + "\n"   // (1.90.0)
+        + "TGPOC,Liquidity column TgPoc " + (S.E.tgf.dir ? std::to_string(S.E.tgf.h.size()) + " changes, origin " + std::to_string(S.E.tgf.org) : S.tgcWhy) + ",TgPoc badges " + std::to_string(ntg) + ",kept " + std::to_string(S.tgKeep.size()) + "\n";   // (1.93.0)
     S.statusMs = now; if (text == S.lastStatus) return;
     const std::string path = flex + SWC_SEP "SweepCob.status-" + S.E.mkt + "-" + std::to_string(S.spb) + ".txt", tmp = path + ".tmp";
     bool ok = false; { std::ofstream f(tmp.c_str(), std::ios::binary | std::ios::trunc); if (f) { f << text; f.flush(); ok = f.good(); } }
@@ -480,6 +485,48 @@ void SWC_CLASS::tlKeepSync(SWState& S) {
     (void)S;
 #endif
 }
+// (1.93.0) the Liquidity column's TgPoc history (LRA_TGC_ of this chart, the LPoc record's format), once a second; a changed record rebuilds the live view
+void SWC_CLASS::tgcRead(SWState& S) {
+#ifndef SWC_HTF
+    const long long ms = swcMs(); if (ms - S.tgcMs < 1000 && ms >= S.tgcMs) return; S.tgcMs = ms;
+    const char* cl = getChartLabel(); std::string v;
+    if (S.sym.empty() || !cl || !bb::bbGet(bb::key("LRA_TGC_", S.sym, getSecondsPerBar(), std::string(cl)), v)) v.clear();
+    swc::LpFeed F; std::string why;
+    if (!swc::decLp(v, swcSteady(), 600000, F, why)) F = swc::LpFeed();
+    S.tgcWhy = F.dir ? std::string("live") : why == "no LPoc yet" ? std::string("no TgPoc yet") : why;
+    if (!swc::sameFeed(F, S.E.tgf)) { if (F.dir && !S.E.tgf.dir) S.tgArmMs = swcSteady(); S.E.tgf = F; S.vForce = true; }
+    if (F.dir) S.tgcSeen = true;
+#else
+    (void)S;
+#endif
+}
+// (1.93.0) a reached TgPoc never repaints: each one on a closed candle is kept by its candle (S.tgKeep -> Engine::tgKeep, which markTgPoc applies first);
+// kept across replays (the engine's copy is restored) and restarts (the tests file's TGP lines); bounded by the bars kept
+void SWC_CLASS::tgKeepSync(SWState& S) {
+#ifndef SWC_HTF
+    const std::string path = swcTestsPath(S);
+    if (!path.empty() && path != S.tgKeepPath) { S.tgKeepPath = path; S.tgKeep.clear();
+        std::ifstream f(path.c_str(), std::ios::binary); std::string l; int k = 0;
+        while (f && std::getline(f, l) && k < 200000) { ++k; if (l.rfind("TGP,", 0) != 0) continue;
+            // TGP,<candle end>,<dir>,<TgPoc>,<extension>,<origin>,<extreme>,<Rly start end>,<Rly extreme end>
+            std::vector<std::string> x; size_t a = 0; for (;;) { const size_t b = l.find(',', a); x.push_back(l.substr(a, b == std::string::npos ? std::string::npos : b - a)); if (b == std::string::npos || x.size() > 10) break; a = b + 1; }
+            if (x.size() != 9) continue;
+            char* e1 = nullptr; char* e2 = nullptr; char* e3 = nullptr; char* e4 = nullptr; char* e5 = nullptr; const long long te = std::strtoll(x[8].c_str(), &e5, 10);
+            const long long t = std::strtoll(x[1].c_str(), &e1, 10); const long dr = std::strtol(x[2].c_str(), &e2, 10);
+            const double px = std::strtod(x[3].c_str(), &e3), org = std::strtod(x[5].c_str(), &e4);
+            if (e1 && *e1 == 0 && e2 && *e2 == 0 && e3 && *e3 == 0 && e4 && *e4 == 0 && e5 && *e5 == 0 && t > 0 && te > 0 && te < t && (dr == 1 || dr == -1) && std::isfinite(px) && px > 0 && std::isfinite(org) && org > 0) {
+                swc::TgKeep g; g.dir = (int)dr; g.px = px; g.org = org; g.te = te; S.tgKeep[t] = g; } } }
+    if (S.vOk && S.E.tgf.dir && !(swcSteady() - S.tgArmMs < 10000 && swcSteady() >= S.tgArmMs)) { const swc::Engine& D = S.V; const int n = (int)D.B.size();   // only with a live feed (review: 10 s after it arrived): a TgPoc reached on the column's record, its candle closed
+        for (size_t j = D.W.size() > 80 ? D.W.size() - 80 : 0; j < D.W.size(); ++j) { const swc::Wave& r = D.W[j];
+            if (r.tgp >= 0 && r.tgp < n - 1 && r.tgx > 0 && !r.live && r.e >= 0 && r.e < n) { swc::TgKeep g; g.dir = r.dir; g.px = r.tgx; g.org = r.origin; g.te = D.B[(size_t)r.e].t; S.tgKeep.emplace(D.B[(size_t)r.tgp].t, g); } } }
+    if (!S.E.B.empty()) { const long long t0 = S.E.B.front().t; while (!S.tgKeep.empty() && (S.tgKeep.begin()->first < t0 || S.tgKeep.size() > 400)) S.tgKeep.erase(S.tgKeep.begin()); }
+    static const std::map<long long, swc::TgKeep> none;
+    const std::map<long long, swc::TgKeep>& use = S.tgcSeen ? S.tgKeep : none;   // a chart that never had the column this session: unchanged
+    if (S.E.tgKeep != use) { S.E.tgKeep = use; S.vForce = true; }
+#else
+    (void)S;
+#endif
+}
 void SWC_CLASS::recTests(SWState& S) {
 #if defined(SWC_ZIG) && !defined(SWC_HTF)
     if (!S.vOk) return;
@@ -487,15 +534,24 @@ void SWC_CLASS::recTests(SWState& S) {
       if (sm - S.testFailMs < 60000 && sm >= S.testFailMs) return; }                                     // (review) a failed write waits a minute
     const std::string path = swcTestsPath(S); if (path.empty()) return;
     const std::string dir = swcFlex() + SWC_SEP "SweepCob";
-    if (!S.testLoaded || path != S.testPath) { S.testHave.clear(); S.lpcHave.clear(); S.testPath = path; S.testLoaded = true;
+    if (!S.testLoaded || path != S.testPath) { S.testHave.clear(); S.lpcHave.clear(); S.tgHave.clear(); S.testPath = path; S.testLoaded = true;
 #if defined(_WIN32)
         ::CreateDirectoryA(dir.c_str(), nullptr);
 #endif
         std::ifstream f(path.c_str(), std::ios::binary); std::string l; int k = 0;
         while (f && std::getline(f, l) && k < 200000) { ++k; if (l.rfind("TEST,", 0) == 0) S.testHave.insert(std::strtoll(l.c_str() + 5, nullptr, 10));
-            else if (l.rfind("LPC,", 0) == 0) S.lpcHave.insert(std::strtoll(l.c_str() + 4, nullptr, 10)); } }
+            else if (l.rfind("LPC,", 0) == 0) S.lpcHave.insert(std::strtoll(l.c_str() + 4, nullptr, 10));
+            else if (l.rfind("TGP,", 0) == 0) S.tgHave.insert(std::strtoll(l.c_str() + 4, nullptr, 10)); } }   // (1.93.0)
     const swc::Engine& D = S.V; const int n = (int)D.B.size(); if (n < 3) return;
-    std::string add; std::vector<long long> keys, ckeys, kkeys;
+    std::string add; std::vector<long long> keys, ckeys, kkeys, gkeys;
+    // (1.93.0) TGP,<candle end>,<dir>,<TgPoc>,<extension>,<origin>,<extreme>,<Rly start end>,<Rly extreme end> - each reached TgPoc once its candle closed
+    // (the nightly scores what price did there; tgKeepSync reloads them: no repaint across restarts)
+    if (S.E.tgf.dir && !(swcSteady() - S.tgArmMs < 10000 && swcSteady() >= S.tgArmMs)) for (size_t j = D.W.size() > 80 ? D.W.size() - 80 : 0; j < D.W.size(); ++j) { const swc::Wave& r = D.W[j];
+        if (r.tgp < 0 || r.tgp >= n - 1 || r.live || !(r.tgx > 0) || r.s < 0 || r.e < 0 || r.e >= n) continue;
+        const long long key = D.B[(size_t)r.tgp].t; if (S.tgHave.count(key)) continue;
+        char b[300]; std::snprintf(b, sizeof b, "TGP,%lld,%d,%.10g,%.4f,%.10g,%.10g,%lld,%lld\n", key, r.dir, r.tgx, r.tge, r.origin, r.dir > 0 ? D.B[(size_t)r.e].h : D.B[(size_t)r.e].l,
+            (long long)D.B[(size_t)r.s].t, (long long)D.B[(size_t)r.e].t);
+        add += b; gkeys.push_back(key); }
     for (const auto& kv : S.tlKeep) if (!S.keepHave.count(kv.first) && !S.testHave.count(kv.first)) {   // (review) a restart before its test is decided keeps it
         char b[120]; std::snprintf(b, sizeof b, "KEEP,%lld,%d,%.10g\n", kv.first, kv.second.first, kv.second.second); add += b; kkeys.push_back(kv.first); }
     for (size_t j = D.W.size() > 60 ? D.W.size() - 60 : 0; j < D.W.size(); ++j) { const swc::Wave& p = D.W[j];
@@ -524,7 +580,7 @@ void SWC_CLASS::recTests(SWState& S) {
         add += b; keys.push_back(key); }
     if (add.empty()) return;
     std::ofstream f(path.c_str(), std::ios::binary | std::ios::app);
-    if (f) { f << add; f.flush(); if (f.good()) { S.testHave.insert(keys.begin(), keys.end()); S.lpcHave.insert(ckeys.begin(), ckeys.end()); S.keepHave.insert(kkeys.begin(), kkeys.end()); } else { ++S.testFails; S.testFailMs = swcSteady(); } }
+    if (f) { f << add; f.flush(); if (f.good()) { S.testHave.insert(keys.begin(), keys.end()); S.lpcHave.insert(ckeys.begin(), ckeys.end()); S.keepHave.insert(kkeys.begin(), kkeys.end()); S.tgHave.insert(gkeys.begin(), gkeys.end()); } else { ++S.testFails; S.testFailMs = swcSteady(); } }
     else { ++S.testFails; S.testFailMs = swcSteady(); }
 #else
     (void)S;
@@ -757,6 +813,8 @@ void SWC_CLASS::pump() {
     try { pocFill(*S); } catch (...) {}
     try { lpcRead(*S); } catch (...) { S->E.lpf = swc::LpFeed(); }
     try { tlKeepSync(*S); } catch (...) { S->tlKeep.clear(); S->E.tlKeep.clear(); }
+    try { tgcRead(*S); } catch (...) { S->E.tgf = swc::LpFeed(); }   // (1.93.0)
+    try { tgKeepSync(*S); } catch (...) { S->tgKeep.clear(); S->E.tgKeep.clear(); }   // (1.93.0)
     try { recTests(*S); } catch (...) { ++S->testFails; }
     try { orderFlow(*S); } catch (...) { S->ofAt.clear(); }
     try { status(*S); } catch (...) { ++S->statusFails; }
@@ -979,23 +1037,23 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // (1.82.0) on the 3-hour price chart
     p->setDescription("LRA Price Wave HTF - the 3-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P, key-level lines. Add to the price pane of a 3-hour chart.");
-    p->setVersion("1.92.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.93.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 3-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("1.92.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.93.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 3-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("1.92.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.93.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.92.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.93.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.92.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.93.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

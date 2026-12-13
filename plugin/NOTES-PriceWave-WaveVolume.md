@@ -58,3 +58,9 @@ Not verified - needs his IRT: the MSVC build; the look on his charts.
 - Dec 11 (his charts): ES 1.91 R's 10:54 green, 2:48 PM red -> 1.92: 2:51 PM red only (10:54 closed under the 10:51 high); HG 8:27 red, 11:06 green -> none; NQ 10:54 green kept.
 - Tests: tests_sweepcob/t_rr192.cpp 12 / 12 (a mutation without the same-pivot check fails 2) (hg_1211_chart_bars.txt added); t_rev / t_rev185 / t_tlpoc / t_lim191 / t_wb (CL Dec 3) run with rrGate = false (Price Wave's own rule, unchanged results; with the gate the CL Dec 3 7:57 PM R goes - no Range R there); the rest of the suite the same as 1.91.0 (t_swc 2 / t_tune 3 old fails unchanged). Independent review: the same-pivot and 3-minute fixes above; stale Range Read texts fixed. Range Read suite: all t_vr / test_volrange results the same as 1.28.2 except the R lists in t_vr1270 (45 / 45). MinGW against the real SDK: SweepCob, SweepCobZig, PriceWaveHTF, PriceWaveHTFPane, WaveVolumeHTF, BlockProfile, LiqProfile, LiquidityColumn, MoneyFlow, Momentum, VolRead, RangeRead - 0 errors, warnings as before.
 - gex-build.bat: RangeRLogic.h added to every line that lists SweepCobLogic.h or VolRangeLogic.h.
+
+## Price Wave 1.93.0 (2026-12-12 17:48-18:14 CT) - the TgPoc badge
+- His words: 17:48 "like the Tlpoc , i want to identify target poc too", 17:58 "TgPoc", 18:13 "it looks correct", 18:14 "yes".
+- markTgPoc: on the Liquidity column's wave (LRA_TGC_, lsLiquidityColumn 1.3.0), the first candle after the extreme candle that reaches the
+  TgPoc of the candle before gets a violet "TgPoc" / extension badge over the candle (under it after a down Rly / Cob); the look ends at a
+  trade through the origin; kept by its candle (tgKeep, TGP lines in the tests file); not on the 3-hour charts. See NOTES-LQC130-PW193.md.

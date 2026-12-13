@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-11 21:32 CT Rassul "Letters on target and level nodes"): LatchIn::keepTgtBreaks - lsLiquidityColumn keeps a target the run went through (B / P / ?) as its trace; lsLiqProfile unchanged
+static const char* const VERSION = "1.8.0";   // 1.8.0 (Rassul 2026-12-12 17:48 CT "like the Tlpoc, i want to identify target poc too", 17:58 "TgPoc", 18:13 "it looks correct", 18:14 "yes"): tgPocAt - the TgPoc (target POC) of the target boxes, see tgPocAt
+// was static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-11 21:32 CT Rassul "Letters on target and level nodes"): LatchIn::keepTgtBreaks - lsLiquidityColumn keeps a target the run went through (B / P / ?) as its trace; lsLiqProfile unchanged
 // was static const char* const VERSION = "1.6.1";   // 1.6.1 (2026-12-11 20:41 CT): no logic change - the engine also builds lsLiquidityColumn (LiqProfile.cpp LQP_COLUMN)
 // was static const char* const VERSION = "1.6.0";   // 1.6.0 (Rassul 2026-12-11 19:08 CT "go" on the Liquidity Profile column, lsLiquidityColumn): build() also keeps each zone box's busiest single price at / below the 50% retracement (bestPx / bestLs) for the column's LPoc (the volume-P rules); nothing else changes
 // was static const char* const VERSION = "1.5.0";   // 1.5.0 (Rassul 2026-12-11 09:11-09:12 CT "the only thing that should have changed is the overnight values for the boxes", "because of the session differences", "fix !"): THE BIG-ORDER SIZE BY SESSION - BIG_LOTS stays the day-session size; the params file may add BIG_LOTS_ASIA (17:00-02:00 CT) and BIG_LOTS_LON (02:00 to the market's day open); each order event is judged with the size of its own session (Tracker::bigAt); the box minimum uses the smallest of the sizes
@@ -425,7 +426,7 @@ struct Targets {
     static double extOf(int i) { return 1.0 + (i + 0.5) / BOXES; }
     int boxOf(double px) const { if (!(bs > 0)) return -1; const double d = (px - base) * dir; if (d < 0) return -1; const int i = (int)std::floor(d / bs + 1e-9); return i < TGT_BOXES ? i : -1; }   // (review 2) the same box rule as the orders, both directions
 };
-inline Targets buildTargets(const Tracker& T, double p1, long long t1, double p2, long long t2, const std::vector<Bar>& B, long long now) {
+inline Targets buildTargets(const Tracker& T, double p1, long long t1, double p2, long long t2, const std::vector<Bar>& B, long long now, bool withFills = true) {   // (1.8.0 review) withFills false = no fills scan (tgPocAt's history does not use them)
     Targets P; if (!std::isfinite(p1) || !std::isfinite(p2) || p1 == p2 || t2 <= 0) return P;
     P.dir = p2 > p1 ? 1 : -1; P.base = p2; P.bs = std::fabs(p2 - p1) / BOXES;
     const int side = P.dir > 0 ? 0 : 1;                  // a Rly: the offers above; a Cob: the bids below (side 1 = bids, as build())
@@ -443,7 +444,7 @@ inline Targets buildTargets(const Tracker& T, double p1, long long t1, double p2
     auto from = std::lower_bound(T.segs.begin(), T.segs.end(), P.w0, [](const Seg& s, long long w) { return s.t1 < w; });
     for (auto it = from; it != T.segs.end(); ++it) { const Seg& s = *it; if (s.t0 >= P.w1) continue; if (s.side == side) add(s.t0, s.t1, s.since, s.px, s.size); }
     for (const auto& kv : T.live) { const Open& o = kv.second; if (o.side == side && o.conf && !o.remnant) add(o.t0, now, o.since, o.px, o.size); }   // (1.4.0) not a reloaded order never heard of, not a followed remainder
-    for (const Fill& f : T.fills) { if (f.side != side || f.t < P.w0 || f.t > P.w1) continue; const int i = boxT(f.px); if (i >= 0) P.filled[i] += f.lots; }
+    if (withFills) for (const Fill& f : T.fills) { if (f.side != side || f.t < P.w0 || f.t > P.w1) continue; const int i = boxT(f.px); if (i >= 0) P.filled[i] += f.lots; }
     double sum = 0; for (int i = 0; i < TGT_BOXES; ++i) sum += P.lotSec[i];
     const double avg = sum / TGT_BOXES; double best = 0;
     for (int i = 0; i < TGT_BOXES; ++i) { const double raw = avg > 0 && P.lotSec[i] >= (double)T.bigMinOver(P.w0, P.w1) * MIN_BOX_S ? P.lotSec[i] / avg : 0;   // (1.4.0) real size first
@@ -451,6 +452,41 @@ inline Targets buildTargets(const Tracker& T, double p1, long long t1, double p2
         if (raw >= SHOW_X) { ++P.shown; if (raw > best) { best = raw; P.top = i; } }    // (review) the 1.5x test and the biggest on the unrounded ratio (= the nightly)
         else P.ratio[i] = std::min(P.ratio[i], SHOW_X - 0.1); }                       // a 1.46x box is not drawn and never reads "1.5x"
     P.ok = true; return P;
+}
+// (1.8.0, Rassul 2026-12-12 17:48 CT "like the Tlpoc, i want to identify target poc too", 17:58 "TgPoc", mockup v1.0 18:13 "it looks
+// correct", 18:14 "yes") the TgPoc = the busiest price in the target liquidity: the shown target box (SHOW_X+) with the highest ratio (G.top
+// first, then the others by their ratio, the nearer to the extreme on a tie), and in it the single price with the most lots x seconds (the
+// boxes' own measure, buildTargets) of the big orders STILL RESTING there at `at` (minRest at that price; review: a pulled order's lots x
+// seconds no longer count for its price - an order is its price + its time at that price, `since`); nothing resting in that box = the next box. Frozen with the boxes: once the run past the extreme started, the orders resting when it started. alt = the same
+// pick from the FIRST shown box going out from the extreme (the other rule; the nightly scores both). Boxes are half-open as boxOf.
+struct TgPick { double px = NAN, alt = NAN; int box = -1, altBox = -1; };
+inline TgPick tgPocAt(const Tracker& T, const Targets& G, long long at) {
+    TgPick k; if (!G.ok || G.shown <= 0 || !(G.bs > 0) || G.w1 <= G.w0) return k;
+    const int side = G.dir > 0 ? 0 : 1; const long long rt = G.frozen ? std::min(at, G.w1) : at;
+    std::map<double, double> ls[TGT_BOXES]; std::set<std::pair<double, long long> > rest;   // rest = the orders resting at rt: (price, since)
+    const auto from = std::lower_bound(T.segs.begin(), T.segs.end(), G.w0, [](const Seg& s, long long w) { return s.t1 < w; });
+    for (auto it = from; it != T.segs.end(); ++it) { const Seg& s = *it;
+        if (s.side == side && s.t0 <= rt && s.t1 > rt && s.since + T.minRest <= rt && G.boxOf(s.px) >= 0) rest.insert(std::make_pair(s.px, s.since)); }
+    for (const auto& kv : T.live) { const Open& o = kv.second;
+        if (o.side == side && o.conf && !o.remnant && o.size > 0 && o.since + T.minRest <= rt && G.boxOf(o.px) >= 0) rest.insert(std::make_pair(o.px, o.since)); }
+    auto add = [&](long long a, long long b, long long since, double px, long long size) {
+        const int i = G.boxOf(px); if (i < 0 || size <= 0 || !rest.count(std::make_pair(px, since))) return;
+        const long long x0 = std::max(std::max(a, since + T.minRest), G.w0), x1 = std::min(b, G.w1);
+        if (x1 > x0) ls[i][px] += (double)size * (double)(x1 - x0); };
+    if (rest.empty()) return k;
+    for (auto it = from; it != T.segs.end(); ++it) { const Seg& s = *it; if (s.side == side && s.t0 < G.w1) add(s.t0, s.t1, s.since, s.px, s.size); }
+    for (const auto& kv : T.live) { const Open& o = kv.second; if (o.side == side && o.conf && !o.remnant) add(o.t0, G.w1, o.since, o.px, o.size); }
+    auto busiest = [&](int i) { double best = -1, px = NAN;
+        for (const auto& e : ls[i]) { if (!(e.second > 0)) continue;
+            const bool nearer = std::isfinite(px) && (G.dir > 0 ? e.first < px : e.first > px);
+            if (e.second > best || (e.second == best && nearer)) { best = e.second; px = e.first; } }
+        return px; };
+    std::vector<int> ord; for (int i = 0; i < TGT_BOXES; ++i) if (G.ratio[i] >= SHOW_X) ord.push_back(i);
+    std::stable_sort(ord.begin(), ord.end(), [&](int a, int b) { const int ta = a == G.top ? 0 : 1, tb = b == G.top ? 0 : 1;
+        return ta < tb || (ta == tb && (G.ratio[a] > G.ratio[b] || (G.ratio[a] == G.ratio[b] && a < b))); });
+    for (int i : ord) { const double px = busiest(i); if (std::isfinite(px)) { k.px = px; k.box = i; break; } }
+    for (int i = 0; i < TGT_BOXES; ++i) { if (!(G.ratio[i] >= SHOW_X)) continue; const double px = busiest(i); if (std::isfinite(px)) { k.alt = px; k.altBox = i; break; } }
+    return k;
 }
 // (1.1.0) the key PRICE levels inside a box (never gamma / MenthorQ levels): the names of a level line that are key levels, e.g. "PFH/PDH/R1" -> "PFH PDH"
 inline std::string keyNames(const std::string& name) {

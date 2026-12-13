@@ -1,8 +1,13 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.2.0  (2026-12-11)
-// gex-build reads the version from this line:  p->setVersion("1.2.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.3.0  (2026-12-12)
+// gex-build reads the version from this line:  p->setVersion("1.3.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.3.0 (2026-12-12 18:14 CT Rassul "yes" on the TgPoc mockup v1.0 - 17:48 "like the Tlpoc, i want to identify target poc too", 17:58 "TgPoc",
+//          18:13 "it looks correct"): the TgPoc = the busiest price in the target liquidity (the highest-ratio shown target box, then its
+//          busiest price whose big orders still rest there; frozen with the boxes once the run past the extreme starts) - "TgPoc <px>" in the
+//          header next to the LPoc, a violet line from the extreme candle; its history for Price Wave's TgPoc badge (LRA_TGC_, Price Wave
+//          1.93.0+) and TG event lines for the nightly (lra.liqcol_score, with the first-shown-box pick as alt). LiqProfile.cpp 1.8.0.
 //   1.2.0 (2026-12-11 21:32 CT Rassul "yes", mockup v0.3, add-ons "Feed the Levels Read, Nightly scoring and tuning, Letters on target and
 //          level nodes"): ROWS for the pullback, target and level liquidity at their prices (purple / purple / green bids, red offers), each
 //          with the lots resting now and since when ("20 · 7:59 PM"; hollow "0 · left 8:40 PM" = gone), during a touch the lots filled /
@@ -18,5 +23,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.2.0"
+#define LQC_HOST_VERSION "1.3.0"
 #include "LiqProfile.cpp"

@@ -1,4 +1,4 @@
-// t_lqc_host.cpp -- lsLiquidityColumn 1.1.0 ON ITS OWN (LiquidityColumn.cpp = LiqProfile.cpp + LQP_COLUMN) on the mock SDK, fed big resting
+// t_lqc_host.cpp -- lsLiquidityColumn 1.1.0 (1.3.0: + the TgPoc - header, line, LRA_TGC_, status) ON ITS OWN (LiquidityColumn.cpp = LiqProfile.cpp + LQP_COLUMN) on the mock SDK, fed big resting
 // bids through the mock order feed: its own feed and profile, the column in the Limit Profile's slot (boxes, ratios, LPoc line from the Rly
 // high candle), nothing on the candles and no level strip, the slot request LRA_LCW_ (not the strip's LRA_LVW_), the Levels Read record
 // LRA_PFP_, the day-file writer lock shared with lsLiqProfile (a foreign fresh lock = not the writer, and never taken over mid-session; a chart
@@ -36,6 +36,7 @@ int main() {
     mock::feed.ev.clear(); mock::feed.at = 0;
     mock::feed.push(0, 1, 100.25f, 30, t2 + 60, 1); mock::feed.push(0, 1, 103.5f, 40, t2 + 60, 2); mock::feed.push(0, 1, 101.0f, 5, t2 + 60, 3);
     mock::feed.push(0, 0, 101.5f, 80, t2 + 60, 4);
+    mock::feed.push(0, 0, 114.0f, 50, t2 + 60, 5); mock::feed.push(0, 0, 113.25f, 30, t2 + 60, 6);   // (1.3.0) big OFFERS in the target boxes (bs 1.0): 50 at 114.00 (box 2), 30 at 113.25 (box 1)
     for (unsigned long t = t2 + 90, id = 100; t < now; t += 30, ++id) { mock::feed.push(0, 0, 110.0f, 1, t, (int)id); mock::feed.push(2, 0, 110.0f, 1, t, (int)id); }   // small offers every 30 s: the feed is alive (no dark gap)
     const long long nEv = (long long)mock::feed.ev.size();
     // a foreign writer lock on today's file (another chart's Liq Profile): this column must not append
@@ -52,20 +53,26 @@ int main() {
     // the profile: boxes 0 and 3 shown, the LPoc = 100.25 (the first highlighted box from the origin, its busiest price)
     CHECK(S && S->colOk && S->col.dir == 1 && S->view.shown[0] && S->view.shown[3] && S->view.nShown == 2 && S->view.lpoc == 100.25 && S->view.first == 0);
     // what is drawn: the column in the slot, two violet bars, the ratios, the header, the LPoc line from bar 50 to the slot; nothing on the candles
-    CHECK(hasText(es, "< Liquidity") && hasText(es, "Up " + lqc::hm12((long long)t2)) && hasText(es, "LPoc 100.25"));
+    CHECK(hasText(es, "< Liquidity") && hasText(es, "Up " + lqc::hm12((long long)t2)) && hasText(es, "LPoc 100.25") && hasText(es, "TgPoc 114.00"));   // (1.3.0) the TgPoc under the LPoc (one line does not fit this 130 px slot)
+    CHECK(S && S->tgNow.px == 114.0 && S->tgNow.box == 2 && S->tgNow.alt == 113.25 && S->tgNow.altBox == 1 && count(es, "line", LC_LPOC) == 0);   // (1.3.0) the highest-ratio target box's busiest price; alt = the first shown box
     CHECK(S && hasText(es, lqp::ratioText(S->view.ratio[0])) && hasText(es, lqp::ratioText(S->view.ratio[3])));
-    CHECK(count(es, "box", LC_VIOLET) == 2);
+    CHECK(count(es, "box", LC_VIOLET) == 4);   // (1.3.0 test) 2 pullback + 2 target boxes
     {   bool inside = true, line = false;
         for (size_t i = 0; i < es.draws.size(); ++i) { const mock::Draw& d = es.draws[i];
             if (d.type == "box" && (d.x < 1500 || d.r > 1630)) inside = false;
             if (d.type == "text") { const int tx = d.width == 1 ? (d.x + d.r) / 2 : d.x; if (tx < 1500 || tx > 1630) inside = false; }
             if (d.type == "line" && d.pen == LC_LPOC) line = i > 0 && es.draws[i - 1].x == 50 + 50 * es.barW && d.x == 1499; }
         CHECK(inside && line); }
+    {   int nl = 0; for (size_t i = 1; i < es.draws.size(); ++i) { const mock::Draw& d = es.draws[i]; if (d.type == "line" && d.pen == LC_LPOC && es.draws[i - 1].x == 50 + 50 * es.barW && d.x == 1499) ++nl; }
+        CHECK(nl == 2); }   // (1.3.0) the LPoc and the TgPoc lines, both from the Rly high candle
+    {   std::string v; CHECK(bb::bbGet(K("LRA_TGC_", es), v) && v.find("|1|100|112|") != std::string::npos && v.find(":114") != std::string::npos);   // (1.3.0) the TgPoc history for Price Wave
+        swc::LpFeed F; std::string why; CHECK(swc::decLp(v, -1, 0, F, why) && F.dir == 1 && F.org == 100 && F.ext == 112 && !F.h.empty() && F.h.back().second == 114.0); }
     // the status file (written by calc every 30 s: forced now)
     S->statusMs = -100000; mock::current = &es; x->calc(0);
     {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-180.txt");
-        CHECK(st.find("LiquidityColumn 1.2.0 (engine LiqProfile 1.7.0)") == 0 && st.find("COLUMN,Limit Profile slot 1500-1630") != std::string::npos);
-        CHECK(st.find("COLUMN_LPOC,100.25 box 0 (first highlighted 0)") != std::string::npos && st.find("(another chart writes it)") != std::string::npos); }
+        CHECK(st.find("LiquidityColumn 1.3.0 (engine LiqProfile 1.8.0)") == 0 && st.find("COLUMN,Limit Profile slot 1500-1630") != std::string::npos);
+        CHECK(st.find("COLUMN_LPOC,100.25 box 0 (first highlighted 0)") != std::string::npos && st.find("(another chart writes it)") != std::string::npos);
+        CHECK(st.find("\nCOLUMN_TGPOC,114.00 box 2,alt (first shown box) 113.25 box 1,line drawn,history ") != std::string::npos); }   // (1.3.0)
     // the foreign writer stopped (its lock 21 s old): a running reader does NOT take over (its file lines would double or lose the writer's open
     // orders - review); the column started afresh (IRT restart / re-added) takes it and writes
     bb::bbSet(lqLockKey(day), "LiqProfile:0x1|" + std::to_string(lqMs() - 21000));
@@ -77,7 +84,7 @@ int main() {
     S = static_cast<LQState*>(es.data);
     CHECK(S && S->writer);
     { std::string v; CHECK(bb::bbGet(lqLockKey(day), v) && v.rfind("LiquidityColumn:", 0) == 0); }
-    {   const std::string f = get(day); CHECK(f.find("V|1.7.0|") != std::string::npos); }
+    {   const std::string f = get(day); CHECK(f.find("V|1.8.0|") != std::string::npos); }
     // no slot (no Limit Profile): nothing drawn at all
     bb::bbSet(K("LRA_LCR_", es), std::string()); cyc(x, es); CHECK(es.draws.empty());
     // removal: the slot request, the wave record and the writer lock go

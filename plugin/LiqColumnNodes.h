@@ -32,7 +32,7 @@
 
 namespace lqn {
 
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-12 18:14 CT Rassul "yes" on the TgPoc mockup v1.0): the TgPoc history (LRA_TGC_, the LPoc record's format) and its event line (TG)
 enum Kind { PB = 0, TG = 1, LV = 2 };
 static const size_t LP_MAX = 240;           // LPoc history entries published (changes only)
 static const int LP_STEP_MAX = 80;          // candles of LPoc history computed per pass (a restart back-fills in a few passes)
@@ -219,12 +219,19 @@ inline bool parseParams(const std::string& txt, const std::string& mkt, double& 
 
 // ---- the event lines for the nightly (LiquidityColumn\<root>-<contract>-<spb>-<yyyymmdd>-events.csv) ------------------------------------
 // LP,<candle end>,<LPoc>,<dir>,<origin>,<extreme>           the LPoc history (each change)
+// TG,<candle end>,<TgPoc>,<alt>,<dir>,<origin>,<extreme>   (1.1.0) the TgPoc history (each change of either price)
 // TR,<kind P/T/L>,<side 1 bids / 0 offers>,<lo>,<hi>,<ratio>,<letter>,<filled>,<pulled>,<touch candle end>,<deciding candle end>,<tag>,<dir>,<origin>,<extreme>
 inline std::string trLine(const Row& r, long long tBar, int dir, double org, double ext) {
     const char kc = r.kind == PB ? 'P' : r.kind == TG ? 'T' : 'L';
     return std::string("TR,") + kc + "," + std::to_string(r.side) + "," + lqc::num(r.lo) + "," + lqc::num(r.hi) + "," + lqc::num(r.ratio) + "," + std::string(1, r.st) + ","
            + std::to_string(r.filled) + "," + std::to_string(r.pulled) + "," + std::to_string(r.tTouch) + "," + std::to_string(tBar) + "," + r.tag + ","
            + std::to_string(dir) + "," + lqc::num(org) + "," + lqc::num(ext) + "\n";
+}
+// (1.1.0) TG,<candle end>,<TgPoc>,<alt: the first-shown-box pick>,<dir>,<origin>,<extreme>   the TgPoc history (each change; 0 = none)
+inline std::string tgLine(long long t, double px, double alt, int dir, double org, double ext) {
+    if (!std::isfinite(px) || px < 0) px = 0;
+    if (!std::isfinite(alt) || alt < 0) alt = 0;
+    return "TG," + std::to_string(t) + "," + lqc::num(px) + "," + lqc::num(alt) + "," + std::to_string(dir) + "," + lqc::num(org) + "," + lqc::num(ext) + "\n";
 }
 inline std::string lpLine(long long t, double px, int dir, double org, double ext) {
     return "LP," + std::to_string(t) + "," + lqc::num(px) + "," + std::to_string(dir) + "," + lqc::num(org) + "," + lqc::num(ext) + "\n";

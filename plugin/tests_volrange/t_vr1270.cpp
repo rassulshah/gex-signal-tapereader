@@ -40,7 +40,7 @@ int main() {
     std::string R, Bs;
     for (int i = i830; i <= i130; ++i) { const int r = E.rAt(i), b = E.bAt(i); if (r) R += hm(E.T[(size_t)i]) + (r > 0 ? "g " : "r "); if (b) Bs += hm(E.T[(size_t)i]) + (b > 0 ? "g " : "r "); }
     C(R == "8:30r 8:51g 9:00r 9:24g 10:06r 11:45g 12:18r 12:27g 1:27g ", "R bars as decided at the close; 1.27.2: 9:15 and 10:18 are the 5th candle counting the pivot; 1.27.3: 10:54 closed under the 10:51 high, 12:03 above the 12:00 low - no R (" + R + ")");
-    C(Bs == "9:33g 10:18g 1:03r ", "B bars: BO 9:33, 10:18, BD 1:03; the 8:33 BO (no fresh ATR cross) and the 12:12 BO (range not above the bar before's) stay grey (" + Bs + ")");
+    C(Bs.empty(), "1.27.4 (Rassul 18:18 \"remove the breakout B , we will only look for R reversals\"): no B bars (1.27.0-1.27.3: BO 9:33, 10:18, BD 1:03) (" + Bs + ")");
     { const int i1106 = idx(E, at(B, 11, 6)); C(i1106 > 0 && E.rangeTest(i1106) && E.rAt(i1106) == 0 && E.pUp[(size_t)i1106] == E.pUp[(size_t)idx(E, at(B, 10, 54))], "11:06 passes the range test, same pivot as the 10:54 R: no R"); }
     { const int i833 = idx(E, at(B, 8, 33)), i1212 = idx(E, at(B, 12, 12)); C(!E.rangeTest(i833) && !E.rangeTest(i1212), "8:33 / 12:12 fail the range test"); }
     { bool ok = true; for (int i = 0; i < n; ++i) { if (E.rAt(i) && !E.rangeTest(i)) ok = false; if (E.rAt(i) > 0 && !(E.Cc[(size_t)i] > E.Oo[(size_t)i] && E.Ll[(size_t)i] < E.Hh[(size_t)E.pUp[(size_t)i]])) ok = false;
@@ -137,7 +137,7 @@ int main() {
       for (size_t i = (size_t)k18 + 1; i < B.size(); ++i) F.addBar(B[i], B[i].t);
       const int a = k18, b = idx(F, at(B, 10, 24)); vrr::Hl h; h.dir = 1; h.kind = vrr::HL_BO; F.hlRaw[F.T[(size_t)a]] = h; F.hlRaw[F.T[(size_t)b]] = h;
       C(b == a + 3 && F.rangeTest(a) && F.rangeTest(b) && F.pUp[(size_t)a] == F.pUp[(size_t)b] && F.pUp[(size_t)a + 1] == F.pUp[(size_t)a], "10:18 and 10:24: same pivot, both pass the range test, the dead bar keeps the pivot");
-      C(F.bAt(a) == 1 && F.bAt(b) == 0, "a dead bar between them does not give the pivot a 2nd B"); }
+      C(F.bAt(a) == 0 && F.bAt(b) == 0, "1.27.4: no B even with BO records (1.27.0-1.27.3: a dead bar between them did not give the pivot a 2nd B)"); }
     // (1.27.2) HG Dec 11 (his chart, ChartView export): the 11:06 AM green candle passed every test but is the 5th candle counting the 10:54 pivot - no R
     { std::vector<vrr::Bar> Y = load("hg_1211.txt"); vrr::Engine H; H.mode = vrr::RANGE; H.tick = 0.0005; H.spb = 180; H.mkt = "HG"; H.hlOn = true; for (const vrr::Bar& b : Y) H.addBar(b, b.t);
       const int k = idx(H, at(Y, 11, 6)), p = k > 0 ? H.pUp[(size_t)k] : -1;
@@ -147,6 +147,6 @@ int main() {
     // reset clears everything
     { vrr::Engine Z = E; Z.reset(); C(Z.A3.empty() && Z.A8.empty() && Z.rv.empty() && Z.pUp.empty() && Z.zx.empty() && Z.zd == 0 && Z.eaN == 0 && Z.eaFirst == -1 && Z.rUp == -1, "reset clears the ATRs, the ZigZag and the R"); }
     // status
-    { const std::string s = vrr::statusText(E, "ES", "ESZ6", 180); C(s.find("\nRB,1.27.3 ") != std::string::npos && s.find("\nRBW,") != std::string::npos && s.find("VERSION,1.27.3") == 0, "status: VERSION 1.27.3, the RB line and the last R / B bars"); }
+    { const std::string s = vrr::statusText(E, "ES", "ESZ6", 180); C(s.find("\nRB,1.27.4 ") != std::string::npos && s.find("\nRBW,") != std::string::npos && s.find("VERSION,1.27.4") == 0, "status: VERSION 1.27.4, the RB line and the last R / B bars"); }
     std::printf("%s %d pass, %d fail\n", nf ? "FAILED" : "ALL PASS", np, nf); return nf ? 1 : 0;
 }

@@ -58,3 +58,8 @@ The mockup used the day's final pivots (hindsight). The indicator decides each b
 - New rule, 17:24 "for green, require a close above prior bar high and vice versa for red": a green R closes above the prior candle's high, a red R below its low.
 - ES Dec 11 8:30 AM - 1:30 PM R: 8:30 red, 8:51, 9:00 red, 9:24, 10:06 red, 11:45, 12:18 red, 12:27, 1:27 (10:54 and 12:03 red gone); all day 19 (25). ES Nov 20-21: 44 (57). HG Dec 11: 11:45, 12:00 red (9:27 red gone).
 - Tests: t_vr1270 45 / 45 (made-up bars now syn_r1273.txt: bar 19 closes over bar 18's high); t_vr1260 / t_vr190 / t_vr150_split / test_volrange_130 pass.
+
+## Range Read 1.28.4 / VolRangeLogic 1.27.4 (2026-12-12 18:18 CT)
+- His words: "on the range , remove the breakout B , we will only look for R reversals". B_ON false: no B bars (colour or letter).
+- Next (asked 18:23, not built): "Bi" - a break in (the opposite of a breakout, like a spring); definition questions and a mockup estimate sent.
+- Tests: t_vr1270 45/45 (B checks now expect none), t_vr1260, t_vr190, t_vr150_split, test_volrange_130 pass; MinGW 0 / 0.

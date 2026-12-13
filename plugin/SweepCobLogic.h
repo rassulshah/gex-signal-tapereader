@@ -41,7 +41,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.92.0";   // 1.92.0 (Rassul 2026-12-12 17:18 CT "require Price Waves R to have Range reads R" - HG Dec 11 11:06 AM; 17:2x answers: the blue dot with it, 3-minute charts only; 17:24 "for green, require a close above prior bar high and vice versa for red"): an R (and its blue dot) needs Range Read's R on the same candle, same colour - worked out here with RangeRLogic.h, the code lsRangeRead runs (range test, 4 candles counting the pivot, 1 ATR 8, the close past the prior candle, one per pivot); a Price Wave R candle without it is skipped and the look goes on to the next candle; the Range R must belong to the same pivot (so the R stays within 4 candles counting the test pivot). Only on the 3-minute charts (perSec 180). Engine::rr, rrGate, rangeROk
+static const char* const VERSION = "1.93.0";   // 1.93.0 (Rassul 2026-12-12 17:48 CT "like the Tlpoc, i want to identify target poc too", 17:58 "TgPoc", 18:13 "it looks correct", 18:14 "yes"): the TgPoc badge - violet "TgPoc" / the extension on the candle that reaches the Liquidity column's TgPoc (LRA_TGC_), see markTgPoc
+// was static const char* const VERSION = "1.92.0";   // 1.92.0 (Rassul 2026-12-12 17:18 CT "require Price Waves R to have Range reads R" - HG Dec 11 11:06 AM; 17:2x answers: the blue dot with it, 3-minute charts only; 17:24 "for green, require a close above prior bar high and vice versa for red"): an R (and its blue dot) needs Range Read's R on the same candle, same colour - worked out here with RangeRLogic.h, the code lsRangeRead runs (range test, 4 candles counting the pivot, 1 ATR 8, the close past the prior candle, one per pivot); a Price Wave R candle without it is skipped and the look goes on to the next candle; the Range R must belong to the same pivot (so the R stays within 4 candles counting the test pivot). Only on the 3-minute charts (perSec 180). Engine::rr, rrGate, rangeROk
 // was VERSION = "1.91.0";   // 1.91.0 (Rassul 2026-12-12 11:05-11:11 CT "regarding pullbacks and tests / badges,  only look upto 4 pullback waves.   also if there is a wave that is bigger or has more volume than the rly or is a rly dn , stop looking for pullback/tst .. do you understand", ES 12-11 Tor on the 6th down-wave after the 10:36 AM Rly: "this tor is not valid and its R and blue dot are not valid because they come after 4 pullback waves. if it had more distance or volume , it would be disqualified also", 11:11 "go" - the pane numbers): THE PULLBACK LIMIT - a Rly / Cob's tests (Tst / Tbo / Tor / Tpoc / TLpoc, Pb when on) only on its first 4 pullback waves; the look stops at the first pullback wave whose Price Wave distance ratio or Wave Volume ratio prints above the Rly / Cob's own (that wave gets no test either); (11:25-11:26 CT, his NQ Dec 11 Tor 98% after the PhrH Rly: "here is another situation where the low fo the rly was taken out so stop looking for pullbacks tests", "even if it was touched , it would invalidated looking for pullbacks") and at the first pullback wave whose pivot touches or trades through the Rly / Cob's origin (its low; bearish: its high) - that wave gets no test either; no test = no R = no blue dot. See markLimit.
 // was static const char* const VERSION = "1.90.0";   // 1.90.0 (Rassul 2026-12-11 21:32 CT "lets add a test just like tpoc , call it TLpoc and make it purple. this will make it consistent with the other badges", "i'll go with your recommendation"): THE TLPOC - the Tpoc rules applied to lsLiquidityColumn's LPoc (LRA_LPC_, the LPoc of the candle before the pivot) for the Rly / Cob the column profiles; a purple "TLpoc" badge, both badges (Tpoc first) when a pullback is both; it beats Tst / Tbo / Tor / Pb as Tpoc does; the R after a TLpoc = the first green candle from the pivot candle on with its low under the pivot candle's high and its close back over the LPoc (no size rule; a Tpoc and a TLpoc on one pivot: the Tpoc's R)
 // was static const char* const VERSION = "1.89.0";   // 1.89.0 (Rassul 2026-12-11 10:07-10:21 CT "the cob shows on the indicaotr but not on the price pane .. fix", "price pande should be consistent with the indicator so show it"): the Cob's sweep is the Cob pane's (lsCobSignal) test - the origin beyond the level and the wave's pivot back beyond it; the pivot candle no longer has to CLOSE back through it (CL 10:03 AM: high 77.10 back over ONL 76.84, closed 76.45 - a Cob on the pane, none on the price chart)
@@ -179,6 +180,7 @@ struct Wave {
     bool cob = false, lvp = false, fail = false; int pbOf = -1;   // pbOf = the Cob wave this one is a pullback of
     bool live = false;                         // (1.3.0) provisional: only in a liveView() copy, repaints
     bool pb = false;                           // (1.5.0) Pb: a small, light pullback of a Rly - see pbOfRly()
+    int tgp = -1; double tgx = 0, tge = 0;   // (1.93.0) on a Rly / Cob: the candle that reached the Liquidity column's TgPoc (-1 = none), the TgPoc, its extension - see markTgPoc()
     bool tlpoc = false; double lp = 0;   // (1.90.0) TLpoc: the Tpoc rules on the Liquidity column's LPoc (lp = the LPoc tested) - see markTLpoc()
     bool lpc = false; double lpd = 0, lpa = 0, lpL = 0;   // (1.90.0) a TLpoc candidate (every rule but the allowance met, within 0.50 ATR + 1 tick): lpd = short of the LPoc in ATR (<= 0 = through), lpa = the ATR, lpL = the LPoc - recorded for the nightly allowance tuning
     bool tpoc = false;  // (1.67.0) Tpoc: a 50%+ pullback that tests the Rly / Cob's Wave POC (P) within TPOC_ATR - see markTpoc()
@@ -197,6 +199,9 @@ struct Wave {
 // (1.90.0) lsLiquidityColumn's LPoc of ONE Rly / Cob (its origin / extreme = this engine's wave, as Price Wave posted it in LRA_PBA_), by candle
 // END time (changes only), and the TLpoc allowance (x ATR; the nightly may tune it per market in LRA-LiqColumn-<MKT>.csv)
 struct LpFeed { int dir = 0; double org = 0, ext = 0, tolAtr = 0.15; std::vector<std::pair<long long, double> > h; };
+// (1.93.0) a reached TgPoc kept by its candle (no repaint): the Rly / Cob's direction and origin, the TgPoc
+struct TgKeep { int dir = 0; double px = 0, org = 0; long long te = 0;   // te (review) = the Rly / Cob's extreme candle end: a later Rly from the same origin price never takes it
+    bool operator==(const TgKeep& o) const { return dir == o.dir && px == o.px && org == o.org && te == o.te; } bool operator!=(const TgKeep& o) const { return !(*this == o); } };
 struct Engine {
     std::string mkt; double tick = 0.25; int perSec = 180, openMin = 510, closeMin = 900;
     std::vector<Bar> B; std::vector<klv::Bar> K; std::vector<svl::Cls> cls; cobs::Htf H; std::vector<cobs::HSnap> hs;
@@ -219,9 +224,11 @@ struct Engine {
     LpFeed lpf;   // (1.90.0) the column's LPoc (the host sets it from LRA_LPC_; empty = no column on this chart)
     std::map<long long, std::pair<int, double> > tlKeep;   // (1.90.0 review) the DECIDED TLpocs (pivot candle end -> the pullback's direction, the LPoc tested): a TLpoc stays one when the column moves on to
                                           // a newer wave or restarts (no repaint); the host keeps it across replays and restarts (the tests file)
+    LpFeed tgf;   // (1.93.0) the column's TgPoc history (the host sets it from LRA_TGC_, the LPoc record's format; empty = no column)
+    std::map<long long, TgKeep> tgKeep;   // (1.93.0) the reached TgPocs (candle end -> the wave), kept across replays and restarts (the host's tests file, TGP lines)
     std::map<long long, double> poc;   // (1.67.0) the Wave POC (P) of each Rly / Cob, by its origin candle's time (the host fills it from IRT's volume at price); 0 = none
 
-    void reset() { VW.clear(); accR.reset(); accO.reset(); accW.reset(); vwWeek = -1; vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); poc.clear(); lpf = LpFeed(); tlKeep.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = 0; rr.resetR(); rrPrevC = NAN; }
+    void reset() { VW.clear(); accR.reset(); accO.reset(); accW.reset(); vwWeek = -1; vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); poc.clear(); lpf = LpFeed(); tlKeep.clear(); tgf = LpFeed(); tgKeep.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = 0; rr.resetR(); rrPrevC = NAN; }
     bool setMarket(const std::string& root, double tk, int spb) {
         reset(); mkt = cobs::mktKey(root); tick = tk > 0 ? tk : 0.25; perSec = spb > 0 ? spb : 180;
         return svl::rthOf(mkt.c_str(), openMin, closeMin);
@@ -754,6 +761,34 @@ inline void markTLpoc(Engine& T) {
             if (!(up ? x <= L + tol + ep : x >= L - tol - ep)) continue;   // short of the LPoc by more than the allowance
             p.tlpoc = true; p.lp = L; p.pb = p.tst = p.bkt = p.toi = false; if (!p.tpoc) p.ret = rt; } }
 }
+// (1.93.0, Rassul 2026-12-12 17:48-18:14 CT, mockup v1.0) the TgPoc badge: on the Liquidity column's wave (LRA_TGC_ = the TgPoc it showed at each
+// closed candle; origin / extreme = this wave's), the first candle after the extreme candle that reaches the TgPoc of the candle before (up: its
+// high at / over it, down: its low at / under it) - a violet "TgPoc" badge with the extension ((TgPoc - origin) / (extreme - origin)) over the
+// candle (under it after a down Rly / Cob). The look ends at a candle trading through the origin (the targets end there too). A reached TgPoc on a
+// closed candle is kept by its candle (tgKeep: no repaint when the column moves on to a newer wave or restarts). Not on the 3-hour charts.
+inline void markTgPoc(Engine& T) {
+    const int n = (int)T.B.size(); for (Wave& w : T.W) { w.tgp = -1; w.tgx = w.tge = 0; }
+    if (T.htf()) return;
+    const LpFeed& F = T.tgf; const bool feed = F.dir != 0 && !F.h.empty(); if (!feed && T.tgKeep.empty()) return;
+    const double tk = T.tick > 0 ? T.tick : 0.25, ep = 0.25 * tk;
+    for (size_t k = 2; k < T.W.size(); ++k) { Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;
+        if (r.s < 0 || r.e < 0 || r.s >= n || r.e >= n) continue;
+        const bool up = r.dir > 0; const double ext = up ? T.B[(size_t)r.e].h : T.B[(size_t)r.e].l, org = r.origin, span = ext - org;
+        if (!(up ? span > 0 : span < 0)) continue;
+        bool kept = false;   // a kept one of this wave (its direction and origin), after its extreme candle
+        for (auto it = T.tgKeep.upper_bound(T.B[(size_t)r.e].t); it != T.tgKeep.end() && !kept; ++it) {
+            if (it->second.dir != r.dir || std::fabs(it->second.org - org) > 0.5 * tk || !(it->second.px > 0) || it->second.te != T.B[(size_t)r.e].t) continue;
+            const auto b = std::lower_bound(T.B.begin(), T.B.end(), it->first, [](const Bar& x, long long t) { return x.t < t; });
+            if (b == T.B.end() || b->t != it->first) continue;
+            r.tgp = (int)(b - T.B.begin()); r.tgx = it->second.px; r.tge = (r.tgx - org) / span; kept = true; }
+        if (kept) continue;
+        const bool mine = feed && r.dir == F.dir && std::fabs(org - F.org) <= 0.5 * tk && std::fabs(ext - F.ext) <= 0.5 * tk;   // the column's wave
+        if (!mine) continue;
+        for (int i = r.e + 1; i < n; ++i) { const Bar& b = T.B[(size_t)i];
+            if (up ? b.l < org - ep : b.h > org + ep) break;                       // through the origin: the targets ended
+            const double G = lpAt(F, T.B[(size_t)i - 1].t); if (!(G > 0) || !std::isfinite(G)) continue;
+            if (up ? b.h >= G - ep : b.l <= G + ep) { r.tgp = i; r.tgx = G; r.tge = (G - org) / span; break; } } }
+}
 // (1.48.0) Toi: see VERSION. The look ends at an opposite Rly / Cob, a newer same-side Rly / Cob, or a candle closing beyond the origin.
 inline void markToi(Engine& T) {
     const int n = (int)T.B.size(); for (Wave& w : T.W) w.toi = false;
@@ -906,7 +941,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
             if (sz > 0) { Wave b; b.s = x; b.e = e2; b.conf = n - 1; b.dir = -d; T.done(b); } }
     }
     for (size_t k = nW; k < T.W.size(); ++k) T.W[k].live = true;
-    if (RLY_ON) { for (Wave& w0 : T.W) w0.ret = -1; const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd) && vwapClose(T, T.W[k]); markPb(T); markTst(T); markBkt(T); markTpoc(T); markTLpoc(T); markToi(T); markLimit(T); markDeeper(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
+    if (RLY_ON) { for (Wave& w0 : T.W) w0.ret = -1; const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd) && vwapClose(T, T.W[k]); markPb(T); markTst(T); markBkt(T); markTpoc(T); markTLpoc(T); markTgPoc(T); markToi(T); markLimit(T); markDeeper(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
     T.d = 0;   // every wave is in W now: no separate live leg / block
     return T;
 }
@@ -1230,6 +1265,23 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         if (!ok) continue;
         Prim g; g.k = 1; g.s = s2; g.col = 0x00FFFFFF; g.x0 = f.x0; g.x1 = f.x1; g.y0 = f.y0; g.y1 = f.y1; g.bar = w.rev; g.ctr = true;
         badges.push_back(f); tx.push_back(g); }
+    // (1.93.0) the TgPoc badge on the candle that reached the column's TgPoc: violet, "TgPoc" (black) / the extension (white), over the candle after
+    // an up Rly / Cob (under it after a down one), past what is already placed
+    for (const Wave& w : E.W) { if (w.tgp < 0 || w.tgp < v.first || w.tgp > v.last || w.tgp >= (int)E.B.size()) continue;
+        const int d = w.dir; const Bar& b = E.B[(size_t)w.tgp]; char eb[16]; std::snprintf(eb, sizeof eb, "%.2f", w.tge);
+        const std::string s1 = "TgPoc", s2 = eb; const int bw2 = std::max(v.textW(s1), v.textW(s2)) + BADGE_PAD, hh = 2 * v.textH - ROW2_CUT;
+        Prim f; f.k = 0; f.col = C_TLPOC; const int xc = (int)std::lround(v.X(w.tgp)); f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = w.tgp;
+        int edge = d > 0 ? (int)std::lround(v.Y(b.h)) - 3 : (int)std::lround(v.Y(b.l)) + 3; bool ok = false;
+        for (int k = 0; k < 8 && !ok; ++k) { f.y0 = d > 0 ? edge - hh : edge; f.y1 = f.y0 + hh;
+            bool hit = f.y0 < v.t || f.y1 > v.b || f.x0 < v.l || f.x1 > v.r;
+            if (!hit) for (const Prim& q : tx) if (hits(f, q)) { hit = true; break; }
+            if (!hit) for (const Prim& q : badges) if (hits(f, q)) { hit = true; break; }
+            if (!hit) for (const Prim& q : v.keep) if (hits(f, q)) { hit = true; break; }
+            if (!hit) ok = true; else edge = d > 0 ? f.y0 - 2 : f.y1 + 2; }
+        if (!ok) continue;
+        Prim g; g.k = 1; g.s = s1; g.col = 0x00000000; g.x0 = f.x0; g.x1 = f.x1; g.y0 = f.y0; g.y1 = f.y0 + v.textH; g.bar = w.tgp; g.ctr = true;
+        Prim g2 = g; g2.s = s2; g2.sub2 = true; g2.col = 0x00FFFFFF; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1;
+        badges.push_back(f); tx.push_back(g); tx.push_back(g2); }
     // (1.7.0, Rassul 2026-12-02 08:18-08:34 CT "I want to draw a test line, which is at the prior high . it is drawn as long as the Rly is valid
     // upto the point it is tested until the next Rly or a counter raly", "identify local breakouts after the rly by putting a B in the candle
     // that is the breakout candle , which is a candle that is breaking out and its range is increasing over the prior bar", "use a white B",
