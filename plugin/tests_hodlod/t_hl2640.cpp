@@ -28,8 +28,8 @@ static long long T(int dayOff, int h, int m) { return 1796947200LL + (long long)
 
 int main() {
     // [1] versions
-    C(std::string(hl::HL_VERSION) == "2.64.1" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.64.1 = the settings version");
-    C(std::string(nowl::VERSION) == "1.10.0" && std::string(stp::VERSION) == "1.3.1" && std::string(l5::VERSION) == "1.4.1", "NowLevels 1.10.0, HodLodStops 1.3.1, HodLodLast5 1.4.1");
+    C(std::string(hl::HL_VERSION) == "2.64.2" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.64.2 = the settings version");
+    C(std::string(nowl::VERSION) == "1.10.0" && std::string(stp::VERSION) == "1.3.2" && std::string(l5::VERSION) == "1.4.1", "NowLevels 1.10.0, HodLodStops 1.3.2, HodLodLast5 1.4.1");
 
     // [2] settings: the box and the last 7 days ON by default (every market); a saved file without the keys reads them ON
     {   using namespace hlset; const ss::Spec& S = spec();
@@ -70,7 +70,7 @@ int main() {
         const stp::Out O = stp::compute(K, B, 510, 0.25, 103.0, &RS);
         C(O.ok, "computed");
         C(stp::names(O.runHi) == "ONH PhrH", "highs run in our order (overnight before prior hour): " + stp::names(O.runHi));
-        C(stp::names(O.runLo) == "PDL PWL", "(16:22) PDL / PWL broke before the session: listed under Stops run - their stops were run already: " + stp::names(O.runLo));
+        C(stp::names(O.runLo) == "-", "(1.3.2, 16:42 Stops run (RTH)) PDL / PWL broke before the session: run, but not listed: " + stp::names(O.runLo));
         bool pdlBefore = false; for (const stp::Lvl& x : O.all) if (x.name == "PDL") pdlBefore = x.before && x.run && x.runT == 0;
         C(pdlBefore, "PDL marked 'before', no run time (run in an earlier session)");
         C(stp::status(O, "PDL") == 1 && stp::status(O, "PWL") == 1, "the Level line tags PDL / PWL 'swept'");
@@ -81,7 +81,8 @@ int main() {
         const stp::Out O0 = stp::compute(K, B, 510, 0.25, 103.0);
         C(stp::names(O0.restUp) == "PDH PWH" && stp::names(O0.restDn) == "ONL", "without the standing pivots: key levels only");
         std::vector<stp::Bar> B2 = B; for (stp::Bar& b : B2) b.o = NAN;   // an unknown open: nothing is 'before'
-        C(stp::names(stp::compute(K, B2, 510, 0.25, 103.0).runLo) == "PDL PWL", "unknown open: as before 1.3.0 (traded through in the session = run)");
+        { const stp::Out OU = stp::compute(K, B2, 510, 0.25, 103.0); bool pr = false; for (const stp::Lvl& x : OU.all) if (x.name == "PDL") pr = x.run && !x.before && x.runT == B2.front().t;
+          C(pr && stp::names(OU.runLo) == "-", "unknown open: PDL run by the 5:03 PM bar (overnight: run, not listed)"); }
         {   // (review) "opened beyond" only from the session's first bar with a real open
             std::vector<stp::Bar> L = B; L.erase(L.begin());                 // the chart's history starts at 3:00 AM
             L.front().o = 97.5; const stp::Out OL = stp::compute(K, L, 510, 0.25, 103.0);
@@ -89,22 +90,30 @@ int main() {
             C(!pdlBefore, "a late-starting history never marks 'before'");
             std::vector<stp::Bar> Z = B; Z.front().o = 0; const stp::Out OZ = stp::compute(K, Z, 510, 0.25, 103.0);
             bool zb = false; for (const stp::Lvl& x : OZ.all) if (x.before) zb = true;
-            C(!zb && stp::names(OZ.runLo) == "PDL PWL", "an open of 0 is not a price: nothing 'before'");
+            C(!zb && stp::names(OZ.runLo) == "-" && stp::status(OZ, "PDL") == 1, "an open of 0 is not a price: nothing 'before' (run overnight, not listed)");
             std::vector<stp::Bar> H = B; H.front().o = 106.0; H.front().h = 106.5;   // opened above PDH 105: PDH broke before the session
             const stp::Out OH = stp::compute(K, H, 510, 0.25, 103.0);
-            C(stp::names(OH.runHi) == "ONH PhrH PDH" && stp::names(OH.restUp).find("PDH") == std::string::npos, "(16:22) PDH opened above: listed as run (after the session's own runs, our order), not resting"); }
+            C(stp::names(OH.runHi) == "ONH PhrH" && stp::names(OH.restUp).find("PDH") == std::string::npos && stp::status(OH, "PDH") == 1, "(16:22 / 16:42) PDH opened above: run (not resting), not listed under Stops run (RTH)"); }
         {   // (1.3.1, 16:22 / 16:23) short names, 9 pt text
             std::vector<stp::Lv> K2 = { stp::Lv{ "LonHI", 103.0 }, stp::Lv{ "AsiaLO", 98.0 }, stp::Lv{ "AHI", 104.0 } };
             const stp::Out O2 = stp::compute(K2, B, 510, 0.25, 103.0);
-            C(stp::names(O2.runHi) == "LHI" && stp::names(O2.runLo) == "ALO" && stp::names(O2.restUp) == "AHI", "LHI / ALO (the 3:00 AM bar went under it) / AHI shown: " + stp::names(O2.runHi) + " / " + stp::names(O2.runLo) + " / " + stp::names(O2.restUp));
+            C(stp::names(O2.runHi) == "LHI" && stp::names(O2.runLo) == "-" && stp::names(O2.restDn) == "-" && stp::names(O2.restUp) == "AHI", "LHI listed (run 9:03), ALO run at 3:00 AM: neither listed nor resting, AHI resting: " + stp::names(O2.runHi) + " / " + stp::names(O2.runLo) + " / " + stp::names(O2.restUp));
             C(stp::status(O2, "LonHI") == 1 && stp::status(O2, "LHI") == 1 && stp::status(O2, "AsiaLO") == 1 && stp::status(O2, "ALO") == 1 && stp::status(O2, "AsiaHI") == 0, "status reads long and short names");
+            {   // (1.3.2, 16:42 "limit it only to which levels were run in the RTH session") the bar ENDING at 8:30 is pre-open; 8:33 is the first RTH bar
+                const std::vector<stp::Lv> K3 = { stp::Lv{ "PDH", 105.0 }, stp::Lv{ "PFH", 106.0 } };
+                std::vector<stp::Bar> B3; auto b3 = [&](long long t, double o, double h, double l, double c) { stp::Bar b; b.t = t; b.o = o; b.h = h; b.l = l; b.c = c; B3.push_back(b); };
+                b3(T(-1, 17, 3), 100, 101, 99, 100); b3(T(0, 8, 30), 104, 105.5, 103, 105); b3(T(0, 8, 33), 105, 106.5, 104.5, 106);
+                const stp::Out O3 = stp::compute(K3, B3, 510, 0.25, 106.0);
+                C(stp::names(O3.runHi) == "PFH" && stp::status(O3, "PDH") == 1, "8:30 bar (pre-open) runs PDH: run, not listed; the 8:33 bar runs PFH: listed: " + stp::names(O3.runHi));
+                const stp::Draw D3 = stp::layout(O3, M, 0, 1000, 0, 0, 100000, true); bool hd = false; for (const stp::Item& it : D3.items) if (it.k == 1 && it.s == "Stops run (RTH)") hd = true;
+                C(hd, "the header reads 'Stops run (RTH)'"); }
             bool all9 = true; for (const stp::Item& it : stp::layout(O2, M, 0, 100000, 0, 0, 1000000, true).items) if (it.k == 1 && it.fs != 9) all9 = false;
             C(all9 && stp::FS == 9, "the column's text is 9 pt"); }
         const stp::Draw D = stp::layout(O, M, 0, 100000, 0, 0, 1000000, true);
         bool words = false; int upR = 0, dnG = 0;
         for (const stp::Item& it : D.items) { if (it.k == 1 && (it.s == "Highs" || it.s == "Lows")) words = true; if (it.k == 2 && it.col == stp::C_RED) upR++; if (it.k == 2 && it.col == stp::C_GREEN) dnG++; }
         C(D.ok && !words && upR > 0 && dnG > 0, "Stops run: arrows, no Highs / Lows words");
-        int yRun = -1, yLine = -1; for (const stp::Item& it : D.items) { if (it.k == 1 && it.s == "Stops run") yRun = it.t; if (it.k == 1 && it.s == "ONH PhrH") yLine = it.t; }
+        int yRun = -1, yLine = -1; for (const stp::Item& it : D.items) { if (it.k == 1 && it.s == "Stops run (RTH)") yRun = it.t; if (it.k == 1 && it.s == "ONH PhrH") yLine = it.t; }
         C(yRun >= 0 && yLine > yRun, "the run line under 'Stops run'"); }
 
     // [5] the Level line: no NEXT part when asked
@@ -138,7 +147,7 @@ int main() {
         C(has(s, "stp::layout(SO, measSt, 0, 100000") && has(s, "stp::layout(SO, measSt, HB.l") && has(s, "textW(s2, stp::FS, bold)"), "(2.64.1) the column measured at its 9 pt");
         C(has(s, "const bool withStops = colLaid && HB.r - HB.l > extraW;") && has(s, "colLaid = HB.ok && extraW > 0;"), "(review) no Stops column over the fallback box");
         C(has(s, "bb::key(\"LRA_RSB_\", rsy, getSecondsPerBar(), rcl)") && has(s, "top5 = rc.b + 4;"), "(review) the 7 days start under Price Wave's RS box");
-        const std::string g = rd("../HodLodSettings.h"); C(has(g, "\"2.64.1\""), "settings version literal"); }
+        const std::string g = rd("../HodLodSettings.h"); C(has(g, "\"2.64.2\""), "settings version literal"); }
 
     std::printf("t_hl2640 (lsHodLod %s): %d passed, %d failed\n", hl::HL_VERSION, ok, f);
     return f ? 1 : 0;

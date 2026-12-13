@@ -23,7 +23,8 @@
 #include <cstdio>
 
 namespace stp {
-static const char* const VERSION = "1.3.1";   // (1.3.1) Rassul 2026-12-13 16:22 CT "you may need to abreviate to LHI and AHI etc.", 16:23 "make the font slightly smaller in the stops run box": LHI / LLO / AHI / ALO shown; the column text 9 pt (FS); 16:22 levels run before the session listed under Stops run with no time
+static const char* const VERSION = "1.3.2";   // (1.3.2) Rassul 2026-12-13 16:42 CT "there are too many levels in the stops run , so limit it only to which levels were run in the RTH session , eventhough we know other levels were run in order not to take up so much space , just update the headers to includ Stops run (RTH)": "Stops run (RTH)" lists only the levels run from the RTH open on (a bar ENDING after the open); levels run overnight or before the session stay run (status / chips / Level line, never under Stops resting) but are not listed
+// was static const char* const VERSION = "1.3.1";   // (1.3.1) Rassul 2026-12-13 16:22 CT "you may need to abreviate to LHI and AHI etc.", 16:23 "make the font slightly smaller in the stops run box": LHI / LLO / AHI / ALO shown; the column text 9 pt (FS); 16:22 levels run before the session listed under Stops run with no time
 // was static const char* const VERSION = "1.3.0";   // (1.3.0 = lsHodLod 2.64.0, Rassul 2026-12-13 13:26-14:06 CT, sr-row-hodlod-mockup.html, "update and build"): the column moves FIRST in the HOD / LOD box (the host lays it out at the box's left);
 //   "Stops run" uses the arrows of "Stops resting" (13:39 "use arrows just like you use in the stops resting") - red up = highs, green down = lows; a prior-day / weekly level
 //   price was ALREADY beyond when the session started is listed under "Stops run" without a time (16:20 "if pdh has gone through then the stops are run",
@@ -52,6 +53,7 @@ inline int defOf(const std::string& n0) {
     for (int i = 0; i < 16; i++) if (n == DEFS[i].key || n == DEFS[i].show) return i;
     return -1; }
 inline int sessMin(int mod) { return ((mod - 17 * 60) % 1440 + 1440) % 1440; }   // minutes since the 5:00 PM session start
+inline int modMin(long long t) { return (int)(((t % 86400) + 86400) % 86400 / 60); }   // (1.3.2) a bar END's CT minute of the day
 
 struct Lvl { std::string name; double px = 0; bool hi = true; int order = 0; bool run = false; long long runT = 0; bool before = false; };   // (1.3.0) before = price was already beyond it when the session started (its stops went before this session)
 struct Out { std::vector<Lvl> runHi, runLo, restUp, restDn, all; std::string why; bool ok = false; };   // (1.1.0) all = every stop level, run or not
@@ -87,7 +89,9 @@ inline Out compute(const std::vector<Lv>& keys, const std::vector<Bar>& bars, in
     }
     std::sort(L.begin(), L.end(), [](const Lvl& a, const Lvl& b) { return a.order < b.order; });
     O.all = L;
-    for (const Lvl& x : L) if (x.run) (x.hi ? O.runHi : O.runLo).push_back(x);   // (1.3.0, 16:22) incl. the ones run before the session: their stops were run already
+    // (1.3.2, 16:42 "limit it only to which levels were run in the RTH session") listed: run by a bar that ENDS after the RTH open (the 8:30 bar of ES ends AT the open = pre-open)
+    for (const Lvl& x : L) if (x.run && x.runT > 0 && sessMin(modMin(x.runT)) > sessMin(openMin)) (x.hi ? O.runHi : O.runLo).push_back(x);
+    // was (1.3.0, 16:22): for (const Lvl& x : L) if (x.run) (x.hi ? O.runHi : O.runLo).push_back(x);   // incl. the ones run before the session
     std::vector<Lvl> up, dn;
     if (std::isfinite(last)) for (const Lvl& x : L) { if (x.run) continue; if (x.hi && x.px > last) up.push_back(x); if (!x.hi && x.px < last) dn.push_back(x); }
     if (standing && std::isfinite(last)) for (const Lv& z : *standing) {   // (1.3.0) R1 / R2 above, S1 / S2 below; a price a key level already has keeps the key level's name
@@ -119,7 +123,7 @@ inline std::string names(const std::vector<Lvl>& v) { std::string s; for (const 
 // the section may reach; right = the last bar
 inline Draw layout(const Out& O, const std::function<int(const std::string&, bool)>& M, int left, int bottom, int minH, int top, int right, bool inBox = false) {   // (1.2.0) inBox: no border of its own (a column of the HOD / LOD box, which draws the frame)
     Draw D; if (!O.ok) { D.why = O.why.empty() ? "no data" : O.why; return D; }
-    const std::string tR = "Stops resting", tN = "Stops run";   // (1.3.0) no Highs / Lows words: arrows
+    const std::string tR = "Stops resting", tN = "Stops run (RTH)";   // (1.3.2, 16:42 "update the headers to includ Stops run (RTH)")   // (1.3.0) no Highs / Lows words: arrows
     const std::vector<std::string> pH = pairs(O.runHi), pL = pairs(O.runLo);
     const std::string up = names(O.restUp), dn = names(O.restDn);
     const int la = 8;   // (1.1.1) the arrow slot (drawn arrow)

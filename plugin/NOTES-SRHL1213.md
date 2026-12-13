@@ -78,3 +78,16 @@ gone through earlier and back inside by 5 PM still shows under Stops resting (ne
 the box can grow a row when levels run before the session (check his ChartView export after the restart); the short-name map exists 4
 times (NowLevels, HodLodStops, HodLodLast5, CobBoxLogic) - one shared header later.
 Not verified until his IRT restart: the 9 pt text width in the live box, the short names on his charts.
+
+## 2.64.2 (Sun 2026-12-13, built on 2.64.1, not yet installed)
+Rassul 16:42 "there are too many levels in the stops run , so limit it only to which levels were run in the RTH session , eventhough we
+know other levels were run in order not to take up so much space , just update the headers to includ Stops run (RTH)"; 16:43 "make sure
+that the levels line right above the hod lod box looks just like it does now with only the "Next" removed".
+| Part | Version | Change |
+|---|---|---|
+| HodLodStops.h | 1.3.2 | "Stops run (RTH)": lists only levels run by a bar ending after the RTH open (ES: the 8:33 bar on); levels run overnight / before the session stay RUN (status, chips, the Level line's "swept", never under Stops resting) but are not listed |
+| lsHodLod | 2.64.2 | HL_VERSION / PLUGIN_VERSION / setVersion |
+Level line: checked against the installed code - NowLevels 1.10.0 only drops the NEXT part (the "NEXT ..." after TESTING / VOB / VOT /
+WATCH BkTst, and the gold "Next <below> <above>" when nothing is tested); badges, chips, stops / swept tags, the liquidity phrase,
+LAST BK, colours and the 10 pt font are unchanged; on the box's top-left edge (13:35). Mockup hodlod-build-mockup.html shows both.
+Tests: t_hl2640 54/0 (+ the 8:30 pre-open bar vs the 8:33 RTH bar, the header), t_hl2550 window tests on every run level + RTH listing.
