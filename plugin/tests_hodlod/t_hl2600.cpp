@@ -17,12 +17,12 @@ int main() {
     const ss::Spec& S = spec();
     C(std::string(hl::HL_VERSION) >= "2.60.0" && std::string(PLUGIN_VERSION) == hl::HL_VERSION && S.paramVersion == 9, "versions 2.60.0, parameter version 9");
     C(ss::find(S, "show_box") == K_SHOW_BOX && ss::find(S, "show_last7") == K_SHOW_LAST7, "the two rows at their keys");
-    for (int m = 0; m < ss::M_N; ++m) { const ss::Values D = ss::defaults(S, m); C(!D.b(K_SHOW_BOX) && !D.b(K_SHOW_LAST7), std::string("defaults off ") + ss::MARKETS[m]); }
+    for (int m = 0; m < ss::M_N; ++m) { const ss::Values D = ss::defaults(S, m); C(D.b(K_SHOW_BOX) && D.b(K_SHOW_LAST7), std::string("(2.64.0) defaults ON ") + ss::MARKETS[m]); }
     {   // his saved ES file from 2.59.x (no new keys): both off, the old values kept
         ss::Values V; const std::string old = "SPEC1|HodLod|2.59.2|ES\nposition=7\nshow_table=1\nshow_pre=0\npre_min=20\n";
-        C(ss::parse(S, ss::M_ES, old, V) && !V.b(K_SHOW_BOX) && !V.b(K_SHOW_LAST7) && !V.b(K_SHOW_PRE) && V.i(K_PRE_MIN) == 20, "old file: both off, the rest kept");
+        C(ss::parse(S, ss::M_ES, old, V) && V.b(K_SHOW_BOX) && V.b(K_SHOW_LAST7) && !V.b(K_SHOW_PRE) && V.i(K_PRE_MIN) == 20, "old file: both ON (2.64.0 defaults), the rest kept");
         ss::Values W; C(ss::parse(S, ss::M_ES, old + "show_box=1\nshow_last7=1\n", W) && W.b(K_SHOW_BOX) && W.b(K_SHOW_LAST7), "checked = on");
-        ss::Values G; C(ss::parse(S, ss::M_ES, old + "show_box=7\nshow_last7=x\n", G) && !G.b(K_SHOW_BOX) && !G.b(K_SHOW_LAST7), "garbage = the default (off)");
+        ss::Values G; C(ss::parse(S, ss::M_ES, old + "show_box=7\nshow_last7=x\n", G) && G.b(K_SHOW_BOX) && G.b(K_SHOW_LAST7), "garbage = the default (2.64.0: on)");
     }
     const std::string src = rd("../HodLod.cpp");
     C(has(src, std::string("p->setVersion(\"") + hl::HL_VERSION + "\")"), "setVersion literal");
@@ -32,6 +32,6 @@ int main() {
     const size_t a = src.find("const stp::Out SO = stp::compute("), b = src.find("if (!PL.showBox) S->hbWhy");
     C(a != std::string::npos && b != std::string::npos && a < b, "Stops computed before the box gate (the chips / Now line tags stay)");
     C(has(src, "const int anchorB = HB.ok ? HB.t : botY;") && has(src, "int botY = (int)pane.bottom;"), "no box = the Level line on the pane's bottom edge (2.61.0: or on the Cob box)");
-    C(has(src, "bb::key(\"LRA_CBB_\"") && has(src, "botY = rc.t - 1;") && has(src, "HB = hsb::layout(S->view, meas, (int)pb.l, botY,"), "(2.61.0) the Cob box lifts the box and the Level line");
+    C(has(src, "bb::key(\"LRA_CBB_\"") && has(src, "botY = rc.t - 1;") && has(src, "HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, r, extraW, stH, false, true)") /* (2.64.0) centred, Stops column at the left */, "(2.61.0) the Cob box lifts the box and the Level line");
     std::printf("%d passed, %d failed\n", ok, f); return f ? 1 : 0;
 }

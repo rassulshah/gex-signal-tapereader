@@ -20,11 +20,11 @@ int main() {
     for (const hl::SwCell& c : std::vector<hl::SwCell>()) (void)c;
     const hsb::Draw D = hsb::layout(v, M, 600, 900, 0, 1400);
     C(D.ok, "drawn");
-    C(has(D.text, "Avg Time Gap: 4h 6m ; 2nd \xB7 21m so far"), "today's 21m so far + the average: " + D.text.substr(0, 60));
+    C(has(D.text, "Exp. ; Act. \xB7 21m so far") && !has(D.text, "Avg Time Gap"), "(2.64.0) today's 21m so far on Act.; no Avg Time Gap: " + D.text.substr(0, 60));
     int yAvg = -1, yLab = -1, xAvg = -1, xLab = -1, wLab = 0; for (const auto& it : D.items) { if (it.k == 1 && it.s == "Avg Time Gap: 4h 6m") { yAvg = it.t; xAvg = it.l; } if (it.k == 1 && it.s == "extreme in by \xB7 % of days") { yLab = it.t; xLab = it.l; wLab = it.r - it.l; } }
-    C(yAvg >= 0 && yAvg == yLab && xAvg > xLab + wLab, "on the extreme-in-by line, right of its label");
-    v.secondFinal = true; C(has(hsb::layout(v, M, 600, 900, 0, 1400).text, "2nd \xB7 21m ;"), "no 'so far' after the close");
-    v.gapAvg = -1; v.side = 0; const hsb::Draw E = hsb::layout(v, M, 600, 900, 0, 1400); C(E.ok && !has(E.text, "Avg Time Gap") && has(E.text, "2nd ; Exp"), "no row / no 1st yet: nothing added");
+    C(yAvg < 0 && yLab < 0 && xAvg < 0 && xLab < 0 && wLab == 0, "(2.64.0) no Avg Time Gap; the label is 'Hod / Lod Times'");
+    v.secondFinal = true; C(has(hsb::layout(v, M, 600, 900, 0, 1400).text, "Act. \xB7 21m ;"), "no 'so far' after the close");
+    v.gapAvg = -1; v.side = 0; const hsb::Draw E = hsb::layout(v, M, 600, 900, 0, 1400); C(E.ok && !has(E.text, "Avg Time Gap") && has(E.text, "Act. ; Exp"), "no row / no 1st yet: nothing added");
     // (HodLodLast5 1.3.0, 09:26 "lets make it last 7 and slightly move the box higher so it doesnt take up any more space below")
     { std::vector<l5::Day> d7(7); for (int i = 0; i < 7; i++) { d7[(size_t)i].date = "2026-11-2" + std::to_string(i); d7[(size_t)i].first = "LOD"; d7[(size_t)i].lodT = 540; d7[(size_t)i].hodT = 800; d7[(size_t)i].lodLv = "ONL"; }
       const std::vector<l5::Day> d5(d7.begin(), d7.begin() + 5);

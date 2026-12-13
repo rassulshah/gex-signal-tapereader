@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
       // (1.3.0) the RS box: chips two rows tall, market on row 1, ratio on row 2
       cbx::Layout R1 = cbx::rsLayout(r, 100, 10, 2000, 15, tw);
       int chipFills = 0, tall = 0; for (auto& i : R1.items) if (i.k == 0 && i.x1 - i.x0 > 2 && i.y1 - i.y0 > 20) { ++chipFills; if (i.y1 - i.y0 == 30) ++tall; }
-      C(R1.w > 0 && R1.l == 100 && R1.t == 10 && R1.h == 2 + 15 + 2 + 30 + 3 /* 1.10.0: the RS chip one line */, "RS: one row of chips; the RS chip is one 15 px line (1.10.0), the Signal chip two");
+      C(R1.w > 0 && R1.l == 100 && R1.t == 10 && R1.h == 2 + 15 + 2 + 30 + 2 + 30 + 3 /* 1.10.0: the RS chip one line; 1.11.0: + the SR row */, "RS: one row of chips; the RS chip is one 15 px line (1.10.0), the SR and Signal chips two each (1.11.0)");
       { int pre = -1, post = -1, xp = -1, xq = -1; for (auto& i : R1.items) { if (i.k == 1 && i.s == r[0].pre) { pre = i.y0; xp = i.x0; } if (i.k == 1 && i.s == r[0].post && post < 0) { post = i.y0; xq = i.x0; } }
         C(pre >= 0 && post == pre && xq > xp, "RS (1.10.0): the market and its rank on the same line, the rank after it"); }
       cbx::Layout R2 = cbx::rsLayout(r, 100, 10, 200, 15, tw); C(R2.h > R1.h && R2.w <= 200 && inside(R2), "RS narrow: wraps onto a 2nd chip row, inside its width");
@@ -90,7 +90,10 @@ int main(int argc, char** argv) {
         cbx::Line Dx; C(!cbx::decode("NQ", "5|1000000|990000|10.0|5.0||1|X,1,5,A", 5, Dx), "Signal: a garbled 8th field is refused");
         std::vector<cbx::WaveIn> W2(3); W2[0].tStart = 1; W2[0].tPivot = 990500; W2[0].dir = 1; W2[0].cob = true; W2[0].lv = "ONL/PDL";
         W2[1].tStart = 2; W2[1].tPivot = 995000; W2[1].dir = -1; W2[1].rly = true; W2[2].tStart = 3; W2[2].tPivot = 996000; W2[2].dir = 1; W2[2].size = 1;
-        const cbx::Line Lw = cbx::lineOf("NQ", 1000000, 0.25, W2); C(Lw.sig.k == 'R' && Lw.sig.dir == -1 && Lw.sig.t == 995000, "Signal: the LATEST of Cob / Rly wins (a Rly after a Cob)");
+        const cbx::Line Lw = cbx::lineOf("NQ", 1000000, 0.25, W2); C(Lw.sig.k == 'C' && Lw.sig.dir == 1 && Lw.sig.t == 990500 && Lw.sig.lv == "ONL", "(1.11.0) Signal: Cobs only - a later Rly does not replace the Cob");
+        { std::vector<cbx::WaveIn> W3(1); W3[0].tStart = 2; W3[0].tPivot = 995000; W3[0].dir = -1; W3[0].rly = true; C(cbx::lineOf("NQ", 1000000, 0.25, W3).sig.k == 0, "(1.11.0) Signal: a Rly alone = none");
+          cbx::Line Lr2 = Ls; Lr2.sig.k = 'R'; Lr2.sig.t = 999500; std::vector<cbx::Line> lr{ Lr2 }; bool none = true; for (const cbx::RsChip& c : cbx::rsLine(lr, 1000100)) if (c.pre == "NQ" && c.sig.k) none = false;
+          C(none, "(1.11.0) Signal: an Rly sent by an older DLL on another chart is not shown"); }
         W2[2].cob = true; W2[2].lv = "S1/ONL"; const cbx::Line Lw2 = cbx::lineOf("NQ", 1000000, 0.25, W2); C(Lw2.sig.k == 'C' && Lw2.sig.lv == "S1", "Signal: a newer Cob replaces it, with its first level");
         std::vector<cbx::Line> ls{ Ls }; const std::vector<cbx::RsChip> rr = cbx::rsLine(ls, 1000100);
         {   // (1.8.0) only a signal of the last 90 minutes: at 90 min it shows, a second later it does not
@@ -101,6 +104,33 @@ int main(int argc, char** argv) {
         const cbx::Layout Rs = cbx::rsLayout(rr, 100, 10, 2000, 15, tw); bool top = false, tm = false, fillRed = false, hdr = false; int ty = -1, by = -1;
         for (auto& i : Rs.items) { if (i.k == 1 && i.s == "Cob PWH") { top = true; ty = i.y0; } if (i.k == 2 && i.s == cbx::clock12(999000)) { tm = true; by = i.y0; } if (i.k == 0 && i.col == cbx::DN3[1] && i.y1 - i.y0 == 30) fillRed = true; if (i.s == "Signal") hdr = true; }
         C(top && tm && by > ty + 10 && fillRed && hdr && inside(Rs), "Signal: red chip, 'Cob PWH' over the time, header 'Signal', inside the frame");
+        {   // (1.11.0) the SR row: between RS and Signal, "SR ONH" + arrow over the time, green / red by side, "-" none, 90-minute rule, newest per market
+            std::vector<cbx::RsChip> q = rr; std::vector<cbx::SrIn> in;
+            cbx::SrIn a; a.mkt = "NQ"; a.dir = -1; a.t = 999600; a.lv = "ONH"; in.push_back(a);
+            cbx::SrIn old = a; old.t = 999000; old.lv = "PDH"; in.push_back(old);                     // an older run of NQ: the newest wins
+            cbx::SrIn eu; eu.mkt = "EU"; eu.dir = 1; eu.t = 999700; eu.lv = "4HL"; in.push_back(eu);   // EU -> the "6E" chip
+            cbx::SrIn bad; bad.mkt = "CL"; bad.dir = 0; bad.t = 999700; in.push_back(bad);              // no direction = none
+            cbx::attachSR(q, in, 1000100);
+            const cbx::RsChip* nq = nullptr; const cbx::RsChip* e6 = nullptr; const cbx::RsChip* cl = nullptr;
+            for (const cbx::RsChip& c : q) { if (c.pre == "NQ") nq = &c; if (c.pre == "6E") e6 = &c; if (c.pre == "CL") cl = &c; }
+            C(nq && nq->sr.dir == -1 && nq->sr.lv == "ONH" && nq->sr.t == 999600 && nq->srTop() == "SR ONH" && e6 && e6->sr.dir == 1 && e6->srTop() == "SR 4HL" && cl && cl->sr.dir == 0 && cl->srTop() == "-",
+              "(1.11.0) SR: each market's newest run, EU on the 6E chip, none = '-'");
+            std::vector<cbx::RsChip> q9 = rr, q10 = rr; cbx::attachSR(q9, in, 999600 + cbx::SR_MAX_S); cbx::attachSR(q10, in, 999700 + cbx::SR_MAX_S + 1);
+            bool s9 = false, s10 = false; for (const cbx::RsChip& c : q9) if (c.pre == "NQ") s9 = c.sr.dir != 0; for (const cbx::RsChip& c : q10) if (c.pre == "NQ" || c.pre == "6E") s10 = s10 || c.sr.dir != 0;
+            C(s9 && !s10, "(1.11.0) SR: shown up to 90 minutes after the run's candle, not after");
+            std::vector<cbx::RsChip> qf = rr; std::vector<cbx::SrIn> fut{ a }; fut[0].t = 1000100 + 400; cbx::attachSR(qf, fut, 1000100); bool sf = false; for (const cbx::RsChip& c : qf) if (c.pre == "NQ") sf = c.sr.dir != 0;
+            C(!sf, "(1.11.0) SR: a run stamped well ahead of the clock (another PC's clock) is not shown");
+            const cbx::Layout Q = cbx::rsLayout(q, 100, 10, 2000, 15, tw);
+            int ySR = -1, yTm = -1, yCob = -1, yHs = -1, yHg = -1, yRs = -1; bool red = false, green = false, dash = false;
+            for (auto& i : Q.items) { if (i.k == 1 && i.s == "SR ONH") ySR = i.y0; if (i.k == 2 && i.s == cbx::clock12(999600)) yTm = i.y0; if (i.k == 1 && i.s == "Cob PWH") yCob = i.y0;
+                if (i.k == 2 && i.s == "SR") yHs = i.y0; if (i.k == 2 && i.s == "Signal") yHg = i.y0; if (i.k == 1 && i.s == "NQ") yRs = i.y0;
+                if (i.k == 0 && i.col == cbx::UP3[1] && i.y1 - i.y0 == 30) green = true; if (i.k == 1 && i.s == "-" ) dash = true; }
+            for (auto& i : Q.items) if (i.k == 0 && i.col == cbx::DN3[1] && i.y1 - i.y0 == 30 && i.y0 == ySR) red = true;   // the NQ SR chip (the Signal chip below is red too)
+            C(yRs >= 0 && ySR > yRs && yCob > ySR + 20 && yTm > ySR + 10 && yTm < yCob && yHs > yRs && yHg > yHs && red && green && dash && inside(Q),
+              "(1.11.0) SR row: under RS, over Signal; 'SR ONH' over its time; red / green chips; '-' for none; header SR; inside the frame");
+            int arrows = 0; for (auto& i : Q.items) if (i.k == 4 && i.y0 > yRs + 10 && i.y0 < yCob - 10) ++arrows;
+            C(arrows == 2, "(1.11.0) SR: an arrow on each SR chip");
+        }
       }
       {   // (1.4.0) the HTFR row: one chip per market above its RS chip, green up / red down / "-" unknown, same columns
           std::vector<cbx::RsChip> h = r; h[0].htf = 1; if (h.size() > 1) h[1].htf = -1; for (size_t k = 2; k < h.size(); ++k) h[k].htf = 0;

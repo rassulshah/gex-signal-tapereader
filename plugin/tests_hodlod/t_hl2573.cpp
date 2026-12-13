@@ -22,7 +22,7 @@ int main() {
     for (const stp::Item& it : D.items) { if (it.k != 1) continue; ++nText; maxR = (std::max)(maxR, it.r);
         if (it.s == "AsiaHI PDH PFH") { hi = true; hy = it.t; } if (it.s == "PhrL LonLO PDL") { lo = true; ly = it.t; } }
     C(hi && lo && ly == hy + stp::ROW, "Highs and Lows: one line each, one under the other");
-    C(nText == 8, "8 texts: 2 titles, 2 resting lines, 2 labels, 2 run lines (no wrapped extra)");
+    C(nText == 6, "6 texts: 2 titles, 2 resting lines, 2 run lines (1.3.0: arrows, no labels; no wrapped extra)");
     C(D.b - D.t == 3 + stp::ROW + 3 + 2 * stp::ROW + 4 + stp::ROW + 2 + 2 * stp::ROW + 3, "height = 2 run rows");
     C(D.b - D.t <= 7 * stp::ROW, "no taller than the box's 7 rows");
     C(maxR <= D.r - stp::PX, "every text ends inside the column (its padding kept)");

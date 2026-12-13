@@ -57,7 +57,8 @@
 namespace hl {
 
 static const bool HL_SHOW_GEX_LADDER = false;   // (2.15.3, Rassul 2026-11-02 10:25 CT "get rid of the above line") the Gex S/R strip (G4 G1 G2 | price | PS0 G3 G6) above the box
-static const char* const HL_VERSION = "2.63.0";   // (2.63.0, Rassul 2026-12-08 10:32 CT "get rid of the HOD and LOD badges") the HOD / LOD confirm badges are not drawn (HL_CONFIRM_BADGE)
+static const char* const HL_VERSION = "2.64.0";   // (2.64.0, Rassul 2026-12-13 12:51-14:06 CT, sr-row-hodlod-mockup.html, "update and build") the HOD / LOD box and the last 7 days are back ON by default; the box is centred at the bottom (was docked bottom-left since 2.54.1) with the Stops column FIRST (left), then "Exp. \xB7 <expected gap>" (1st, 2nd) over "Act. \xB7 <gap so far>" (1st, 2nd), then "Hod / Lod Times" (no Avg Time Gap) and the swept table; the Level line has no NEXT part and lines up with the box's left edge; Stops run with arrows, our level order, R1 / R2 / S1 / S2 resting, levels broken before the session left out (HodLodStops 1.3.0); one level a day in the last 7 (HodLodLast5 1.4.0)
+// was static const char* const HL_VERSION = "2.63.0";   // (2.63.0, Rassul 2026-12-08 10:32 CT "get rid of the HOD and LOD badges") the HOD / LOD confirm badges are not drawn (HL_CONFIRM_BADGE)
 static const bool HL_CONFIRM_BADGE = false;
 // was static const char* const HL_VERSION = "2.62.0";   // (2.62.0, Rassul 2026-12-05 21:59-22:09 CT, his ES chart: a "Swept" chip on Price Wave's Signal row, "yes") the Stops / Swept chips keep off lsSweepCobZig's RS box and Stop Run box (LRA_RSB_ / LRA_SRB_)
 // was static const char* const HL_VERSION = "2.61.0";   // (2.61.0, Rassul 2026-12-04 09:30-09:33 CT "I want the cob line moved to bottom center", "build") the HOD / LOD box and the Level line sit on top of lsSweepCobZig's bottom Cob box (LRA_CBB_), the Level line centred on it
@@ -3215,7 +3216,7 @@ inline std::vector<Run> exp2Runs(const hl::View& v) {
     return r;
 }
 // M(text, bold) = pixel width at the box font; cx = the candles' centre; bottom = the pane's bottom edge; [left, right] = the room
-inline Draw layout(const hl::View& v, const std::function<int(const std::string&, bool)>& M, int cx, int bottom, int left, int right, int extraW = 0, int minH = 0, bool compact = false) {   // (2.57.1) compact: tighter gaps, tried when the normal box does not fit (EU 11-27: 701 px wide, 684 free - no box)   // (2.57.0) extraW / minH: room for a column the host draws inside the box at its right (the Stops section), after a grey divider
+inline Draw layout(const hl::View& v, const std::function<int(const std::string&, bool)>& M, int cx, int bottom, int left, int right, int extraW = 0, int minH = 0, bool compact = false, bool extraLeft = false) {   // (2.64.0) extraLeft: the host's column (Stops) at the box's LEFT   // (2.57.1) compact: tighter gaps, tried when the normal box does not fit (EU 11-27: 701 px wide, 684 free - no box)   // (2.57.0) extraW / minH: room for a column the host draws inside the box at its right (the Stops section), after a grey divider
     Draw D; const int ROW = 18, PX = 6, GAP = compact ? 6 : 10, PADC = compact ? 8 : 14;   // (2.48.1, 08:58 "create some space ... in the 1st and 2nd") taller rows, 14 px each side of the 1st / 2nd columns
     const std::vector<Run> e1 = runsOf(v.E[hl::K_1ST]), e2 = exp2Runs(v), a1 = actRuns(v.A[hl::K_1ST]), a2 = actRuns(v.A[hl::K_2ND]);
     auto w = [&](const std::vector<Run>& r) { int s = 0; for (const Run& x : r) s += M(x.s, x.bold); return s; };
@@ -3242,12 +3243,15 @@ inline Draw layout(const hl::View& v, const std::function<int(const std::string&
     // the 2nd stacked (1st: Exp / Act, a thin line, 2nd \xB7 gap: Exp / Act); a grey divider; RIGHT: "extreme in by" as "9:00 61%" cells (16:07 "use
     // 9:00 61% format ... to make the box shorter") on the SAME columns as the HOD / LOD swept table under it; swept columns PRE-HR, ON, PD, PF
     // then DPoc, VA (16:13 "move DPoc and VA after all the price based levels")
-    const std::string lab0b = "extreme in by \xB7 % of days", la1 = "1st", la2 = "2nd";
+    const std::string lab0b = "Hod / Lod Times", la1 = "1st", la2 = "2nd";   // (2.64.0, 13:57 "update to Hod / Lod Times") was "extreme in by \xB7 % of days"
     // (2.59.0, Rassul 09:16 "the 2nd should indicate the current day tiem from 1 extreme to the next") today's HOD <-> LOD time, "so far" until the close
-    const std::string h2 = "2nd", h2g = (v.side != 0 && v.hodMod >= 0 && v.lodMod >= 0) ? " \xB7 " + gapText(std::abs(v.hodMod - v.lodMod)) + (v.secondFinal ? "" : " so far") : std::string();
-    const std::string avgT = v.gapAvg >= 0 ? "Avg Time Gap: " + std::to_string(v.gapAvg / 60) + "h " + std::to_string(v.gapAvg % 60) + "m" : std::string();   // (2.59.0) "Avg Time Gap: 4h 6m"
-    const int c0 = (std::max)(M("Exp", true), M("Act", true));
-    const int c1 = (std::max)((std::max)((std::max)(w(e1), w(a1)), (std::max)(w(e2), w(a2))), (std::max)(M("1st", false), M(h2, false) + (h2g.empty() ? 0 : M(h2g, false))));
+    const std::string h2 = "Act.", h2g = (v.side != 0 && v.hodMod >= 0 && v.lodMod >= 0) ? " \xB7 " + gapText(std::abs(v.hodMod - v.lodMod)) + (v.secondFinal ? "" : " so far") : std::string();
+    const std::string avgT;   // (2.64.0, 13:57 the Avg Time Gap crossed out) none: the expected gap is on the Exp. heading; was (2.59.0) "Avg Time Gap: 4h 6m"
+    // (2.64.0, 13:51 "update the 1st and 2nd to be Exp and Act. put the expected values in the Expected and actual in the actual", 13:55 "add the expected time gap to be consistent
+    // and abbreviate to Exp. and actual to Act.") "Exp. \xB7 3h 48m" = the typical 1st -> 2nd gap the 2nd's expected time is built from; "Act. \xB7 1h 24m so far"
+    const std::string hE = "Exp.", hEg = (std::isfinite(v.gapMed) && v.gapMed > 0) ? " \xB7 " + gapText(v.gapMed) : std::string();
+    const int c0 = (std::max)(M("1st", true), M("2nd", true));
+    const int c1 = (std::max)((std::max)((std::max)(w(e1), w(a1)), (std::max)(w(e2), w(a2))), (std::max)(M(hE, false) + (hEg.empty() ? 0 : M(hEg, false)), M(h2, false) + (h2g.empty() ? 0 : M(h2g, false))));
     const int leftW = c0 + PADC + c1;
     const std::string swL[2] = { "HOD swept", "LOD swept" }; const std::vector<hl::SwCell>* swV[2] = { &v.sxHi, &v.sxLo };
     const int nSw = (v.sxHi.empty() ? 0 : 1) + (v.sxLo.empty() ? 0 : 1);
@@ -3280,25 +3284,25 @@ inline Draw layout(const hl::View& v, const std::function<int(const std::string&
     const int Hl = 6 * ROW + RULE, Hr = 3 * ROW + (nSw ? RULE + (nSw + 1) * ROW : 0);
     const int W = PX + leftW + PADC + 1 + GAP + rightW + PX + (extraW > 0 ? extraW : 0), H = (std::max)(4 + (std::max)(Hl, Hr), minH);
     if (right - left < W) {
-        if (!compact) return layout(v, M, cx, bottom, left, right, extraW, minH, true);   // (2.57.1) a narrow chart: the same box with tighter gaps
+        if (!compact) return layout(v, M, cx, bottom, left, right, extraW, minH, true, extraLeft);   // (2.57.1) a narrow chart: the same box with tighter gaps
         D.why = "no room (" + std::to_string(W) + " px wide" + (compact ? " compact" : "") + ", " + std::to_string(right - left) + " px free)"; return D; }
     int l = cx - W / 2; if (l < left) l = left; if (l + W > right) l = right - W;
     D.l = l; D.r = l + W; D.b = bottom; D.t = bottom - H;
     D.items.push_back(Item{ 0, D.l, D.t, D.r, D.b, "", C_EDGE, C_BG, false });
     auto text = [&](int x, int y, const std::string& s, unsigned col, bool bold) { const int tw2 = M(s, bold); D.items.push_back(Item{ 1, x, y, x + tw2, y + ROW, s, col, 0, bold }); return tw2; };
     auto runs = [&](int x, int y, const std::vector<Run>& r) { for (const Run& g : r) x += text(x, y, g.s, g.col, g.bold); };
-    const int y0 = D.t + 2, x0 = D.l + PX, x1 = x0 + c0 + PADC, xs = x0 + leftW + PADC, xr = xs + 1 + GAP;
-    {   // LEFT: 1st over 2nd
-        text(x0, y0, "1st", C_HEAD, false);
-        text(x0, y0 + ROW, "Exp", C_TXT, true); runs(x1, y0 + ROW, e1);
-        text(x0, y0 + 2 * ROW, "Act", C_TXT, true); runs(x1, y0 + 2 * ROW, a1);
+    const int y0 = D.t + 2, x0 = D.l + PX + (extraLeft && extraW > 0 ? extraW : 0), x1 = x0 + c0 + PADC, xs = x0 + leftW + PADC, xr = xs + 1 + GAP;   // (2.64.0) after the host's left column
+    {   // LEFT (2.64.0): Exp. (1st, 2nd) over Act. (1st, 2nd); was 1st (Exp, Act) over 2nd (Exp, Act)
+        { const int he = text(x0, y0, hE, C_HEAD, false); if (!hEg.empty()) text(x0 + he, y0, hEg, C_TXT, false); }
+        text(x0, y0 + ROW, "1st", C_TXT, true); runs(x1, y0 + ROW, e1);
+        text(x0, y0 + 2 * ROW, "2nd", C_TXT, true); runs(x1, y0 + 2 * ROW, e2);
         const int yr = y0 + 3 * ROW + RULE / 2; D.items.push_back(Item{ 2, x0, yr, xs - PADC / 2, yr, "", C_SEPV, 0, false });
         const int y3 = y0 + 3 * ROW + RULE; const int hw = text(x0, y3, h2, C_HEAD, false); if (!h2g.empty()) text(x0 + hw, y3, h2g, C_TXT, false);
-        text(x0, y3 + ROW, "Exp", C_TXT, true); runs(x1, y3 + ROW, e2);
-        text(x0, y3 + 2 * ROW, "Act", C_TXT, true); runs(x1, y3 + 2 * ROW, a2);
+        text(x0, y3 + ROW, "1st", C_TXT, true); runs(x1, y3 + ROW, a1);
+        text(x0, y3 + 2 * ROW, "2nd", C_TXT, true); runs(x1, y3 + 2 * ROW, a2);
     }
     D.items.push_back(Item{ 2, xs, D.t + 4, xs, D.b - 4, "", C_SEPV, 0, false });   // the divider between the two blocks
-    if (extraW > 0) { const int xe = D.r - extraW; D.items.push_back(Item{ 2, xe, D.t + 4, xe, D.b - 4, "", C_SEPV, 0, false }); }   // (2.57.0) the divider before the host's column
+    if (extraW > 0) { const int xe = extraLeft ? D.l + extraW : D.r - extraW; D.items.push_back(Item{ 2, xe, D.t + 4, xe, D.b - 4, "", C_SEPV, 0, false }); }   // (2.57.0) the divider before the host's column; (2.64.0) after it when it is on the left
     auto colX = [&](int q) { int x = xr + rl; for (int z = 0; z < q; z++) x += cw[(size_t)z] + SWG; return x; };
     {   // RIGHT: extreme in by (1st / 2nd rows of "9:00 61%" cells), then the swept table on the same columns
         text(xr, y0, lab0b, C_HEAD, false);
@@ -3323,7 +3327,7 @@ inline Draw layout(const hl::View& v, const std::function<int(const std::string&
                 ++row; }
         }
     }
-    D.text = (avgT.empty() ? std::string() : avgT + " ; ") + "2nd" + h2g + " ; Exp " + plainRuns(e1) + " | " + plainRuns(e2) + " ; Act " + plainRuns(a1) + " | " + plainRuns(a2) + " ; 1st";
+    D.text = (avgT.empty() ? std::string() : avgT + " ; ") + "Exp." + hEg + " ; Act." + h2g + " ; Exp " + plainRuns(e1) + " | " + plainRuns(e2) + " ; Act " + plainRuns(a1) + " | " + plainRuns(a2) + " ; 1st";
     for (size_t q = 0; q < t1.size(); q++) D.text += " " + t1[q] + "=" + p1[q];
     D.text += " ; 2nd"; for (size_t q = 0; q < t2.size(); q++) D.text += " " + t2[q] + "=" + p2[q];
     for (int k = 0; k < 2; k++) { if (swV[k]->empty()) continue; D.text += k == 0 ? " ; HOD swept" : " ; LOD swept";

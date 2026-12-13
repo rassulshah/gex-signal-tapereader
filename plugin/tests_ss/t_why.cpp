@@ -8,7 +8,7 @@ static int fails = 0, passes = 0;
 static std::string text(const sspk::Line& L) { std::string t; for (const sspk::Piece& p : L) t += p.t; return t; }
 int main() {
     using namespace sspk;
-    CHECK(std::string(VERSION) == "1.7.1", "version 1.7.1");
+    CHECK(std::string(VERSION) == "1.7.2", "version 1.7.2");
     {   // the market part = buyers hit (resting offers filled) - sellers hit (resting bids filled); the limit part = bids (added - pulled) - offers (added - pulled)
         const Why a = whyOf(/*hitBid*/ 6852, /*hitAsk*/ 7862, /*addBid*/ 65622, /*pullBid*/ 58236, /*addAsk*/ 63152, /*pullAsk*/ 56166);   // ES 9:30 AM Dec 10 (the pane's record)
         CHECK(a.ok && a.mBuy == 1010 && a.mSell == 0 && a.lUp == 400 && a.lDn == 0 && a.green() == 1410 && a.red() == 0 && a.net() == 1410, "ES 9:30: buyers +1,010 hit, book up +400 -> green 1,410");

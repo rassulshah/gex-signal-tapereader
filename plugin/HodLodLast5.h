@@ -15,7 +15,8 @@
 #include <algorithm>
 
 namespace l5 {
-static const char* const VERSION = "1.3.0";   // (1.3.0, Rassul 2026-12-01 09:26 CT "lets make it last 7 and slightly move the box higher so it doesnt take up any more space below"): up to 7 days; the panel keeps the bottom edge the 5-day panel had and grows UP (never lower)
+static const char* const VERSION = "1.4.0";   // (1.4.0 = lsHodLod 2.64.0, Rassul 2026-12-13 13:13 CT "the 7 day will only mention 1 level using our levels approach of showing Session levels first", 13:49 "the panel should be using the same as the stats", 14:06 "update and build"): each cell shows ONE level - the first of the row's names that the HOD / LOD stats track (overnight / London / Asia, prior hour, prior day, prior full session, DPoc, VAH / VAL; the nightly lists them in that order); none = "-"; Favorite counts those
+// was static const char* const VERSION = "1.3.0";   // (1.3.0, Rassul 2026-12-01 09:26 CT "lets make it last 7 and slightly move the box higher so it doesnt take up any more space below"): up to 7 days; the panel keeps the bottom edge the 5-day panel had and grows UP (never lower)
 // was "1.2.0";   // (1.2.0, Rassul 2026-12-01 08:27-08:28 CT "remove last 5 days swept with favorite and add the most frequent level swept for lod and hod", "bui"): no title; a Favorite row under the headers = the level swept most often in each column over the days shown ("PhrL 3 of 5", a tie "PhrH / ONH 2 of 5")
 // was "1.1.0";   // (1.1.0, Rassul 2026-12-01 08:21-08:24 CT "i want another format where i can see the lod in a column and hod in a column", "make it less wide", "ceenter lod and hod on its column", "build"; Swept-Box-Columns.html): one row per day - Day | LOD | HOD, the 1st extreme's time boxed in amber
 // was "1.0.1";   // (1.0.1) the calendar height read from "PLACE,top left" or "PLACE,top centre"
@@ -37,6 +38,14 @@ inline bool isDate(const std::string& d) {
     const int mo = std::atoi(d.substr(5, 2).c_str()), dy = std::atoi(d.substr(8, 2).c_str());
     return mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31;
 }
+// (1.4.0) the levels the HOD / LOD stats track (HodLodLogic's swept table); a cell shows the first of these in its names
+inline bool statsLevel(const std::string& n) {
+    static const char* const S[15] = { "ONH", "ONL", "LonHI", "LonLO", "AsiaHI", "AsiaLO", "PhrH", "PhrL", "PDH", "PDL", "PFH", "PFL", "DPoc", "VAH", "VAL" };
+    for (const char* x : S) { if (n == x) return true; }
+    return false; }
+inline std::string oneLevel(const std::string& lv) {
+    size_t p = 0; while (p < lv.size()) { size_t q = lv.find(' ', p); if (q == std::string::npos) q = lv.size(); const std::string nm = lv.substr(p, q - p); if (statsLevel(nm)) return nm; p = q + 1; }
+    return std::string(); }
 // "-" = none; else 1-2 names of letters / digits, one space between, each <= 12 chars
 inline bool levels(const std::string& s, std::string& out) {
     if (s == "-") { out.clear(); return true; }
@@ -96,9 +105,8 @@ inline std::string dayLabel(const std::string& date) { return isDate(date) ? dow
 // (1.2.0) the level swept most often by the LOD (k 0) / HOD (k 1) over days[0..n): "PhrL 3 of 5", ties joined "PhrH / ONH 2 of 5", "-" none
 inline std::string favorite(const std::vector<Day>& days, int n, int k) {
     std::vector<std::pair<std::string, int> > c;
-    for (int i = 0; i < n && i < (int)days.size(); i++) { const std::string& lv = k ? days[(size_t)i].hodLv : days[(size_t)i].lodLv; size_t p = 0;
-        while (p < lv.size()) { size_t q = lv.find(' ', p); if (q == std::string::npos) q = lv.size(); const std::string nm = lv.substr(p, q - p); p = q + 1; if (nm.empty()) continue;
-            bool f = false; for (auto& e : c) if (e.first == nm) { e.second++; f = true; } if (!f) c.push_back(std::make_pair(nm, 1)); } }
+    for (int i = 0; i < n && i < (int)days.size(); i++) { const std::string nm = oneLevel(k ? days[(size_t)i].hodLv : days[(size_t)i].lodLv); if (nm.empty()) continue;   // (1.4.0) the level the cell shows
+        bool f = false; for (auto& e : c) if (e.first == nm) { e.second++; f = true; } if (!f) c.push_back(std::make_pair(nm, 1)); }
     int best = 0; for (const auto& e : c) best = (std::max)(best, e.second);
     if (best <= 0) return "-";
     std::string o; int nb = 0; for (const auto& e : c) if (e.second == best && nb < 2) { if (nb) o += " / "; o += e.first; nb++; }   // first seen = the newest day first
@@ -115,7 +123,8 @@ inline Draw layout(const std::vector<Day>& days, const std::function<int(const s
         const Day& d = days[(size_t)i];
         wDay = (std::max)(wDay, M(dayLabel(d.date), false));
         wT = (std::max)(wT, (std::max)(M(clk(d.hodT), false), M(clk(d.lodT), false)));
-        wLv[0] = (std::max)(wLv[0], M(d.lodLv.empty() ? "-" : d.lodLv, false)); wLv[1] = (std::max)(wLv[1], M(d.hodLv.empty() ? "-" : d.hodLv, false));
+        const std::string l1 = oneLevel(d.lodLv), h1 = oneLevel(d.hodLv);   // (1.4.0) one level a cell
+        wLv[0] = (std::max)(wLv[0], M(l1.empty() ? "-" : l1, false)); wLv[1] = (std::max)(wLv[1], M(h1.empty() ? "-" : h1, false));
     }
     const int wTB = wT + 2 * BOXPAD;   // the time cell (room for the 1st box)
     const std::string fav[2] = { favorite(days, n, 0), favorite(days, n, 1) };
@@ -143,7 +152,7 @@ inline Draw layout(const std::vector<Day>& days, const std::function<int(const s
         D.items.push_back(Item{ 1, left + PX, y, left + PX + M(dl, false), y + ROW, dl, C_HEAD, 0, false, false });
         D.text += " ; " + dl;
         for (int k = 0; k < 2; k++) {
-            const bool hi = k == 1; const std::string& lv = hi ? d.hodLv : d.lodLv; const int t = hi ? d.hodT : d.lodT;
+            const bool hi = k == 1; const std::string lv = oneLevel(hi ? d.hodLv : d.lodLv); const int t = hi ? d.hodT : d.lodT;   // (1.4.0) one level
             const bool f1 = hi == (d.first == "HOD");
             const int xt = xCol[k], wt = M(clk(t), false);
             if (f1) D.items.push_back(Item{ 0, xt, y + 1, xt + wTB, y + ROW - 1, "", C_TAG, C_BG, false, false });   // the 1st extreme: its time boxed

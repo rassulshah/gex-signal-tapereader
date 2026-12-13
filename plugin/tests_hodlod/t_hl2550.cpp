@@ -31,7 +31,7 @@ int main() {
     // 11:54 AM, the end of the Thanksgiving session (price 7232.75)
     std::vector<stp::Bar> B = bars(abs_(2026, 11, 26, 11, 57));
     const stp::Out O = stp::compute(K, B, 510, 0.25, B.back().c);
-    C(O.ok && nm(O.runHi) == "PhrH ONH LonHI AsiaHI PDH PFH", "11:54 highs run: " + nm(O.runHi));
+    C(O.ok && nm(O.runHi) == "ONH LonHI AsiaHI PhrH PDH PFH" /* (1.3.0) our order */, "11:54 highs run: " + nm(O.runHi));
     C(nm(O.runLo) == "PhrL", "11:54 lows run (1.1.0 Asia to 2:00 AM: the 1:12 AM bar is inside Asia): " + nm(O.runLo));
     C(nm(O.restUp) == "CWH PWH" && nm(O.restDn) == "LonLO AsiaLO", "11:54 resting: " + nm(O.restUp) + " / " + nm(O.restDn));
     for (const stp::Lvl& x : O.runHi) C(x.name != "DPoc" && x.name != "VAH" && x.name != "WPoc", "no volume levels");
@@ -58,17 +58,17 @@ int main() {
     // layout: right of the box, bottom on the pane, at least the box's height, 2 names a line, grows upward
     const stp::Draw D = stp::layout(O, M, 700, 900, 120, 100, 1200);
     C(D.ok && D.l == 699 && D.b == 900 && D.b - D.t >= 120, "docked right of the box, bottom on the pane");
-    int lines = 0; bool hiLab = false, loLab = false, upA = false; int yRest = -1, yRun = -1;
+    int lines = 0; bool hiLab = true, loLab = true, upA = false;   /* (1.3.0) no Highs / Lows words: arrows */ int yRest = -1, yRun = -1;
     for (const stp::Item& it : D.items) {
         if (it.k != 1) continue;
-        if (it.s == "PhrH ONH LonHI" || it.s == "AsiaHI PDH PFH" || it.s == "PhrL") lines++;   // (HodLodStops 1.2.1) 3 names a line
-        if (it.s == "Highs") hiLab = it.col == stp::C_RED;
-        if (it.s == "Lows") loLab = it.col == stp::C_GREEN;
+        if (it.s == "ONH LonHI AsiaHI" || it.s == "PhrH PDH PFH" || it.s == "PhrL") lines++;   // (HodLodStops 1.2.1) 3 names a line
+        if (it.s == "Highs") hiLab = false;
+        if (it.s == "Lows") loLab = false;
         if (it.s == "Stops resting") yRest = it.t;
         if (it.s == "Stops run") yRun = it.t;
     }
     for (const stp::Item& it : D.items) if (it.k == 2 && it.col == stp::C_RED) upA = true;   // (1.1.1) the up arrow is drawn (red lines)
-    C(lines == 3 && hiLab && loLab && upA, "3 names a line, red / green labels, drawn arrows");
+    C(lines == 3 && hiLab && loLab && upA, "3 names a line, no Highs / Lows words, drawn arrows");
     C(yRest >= 0 && yRun > yRest, "resting on top, run below");
     { int yLine = -1; for (const stp::Item& it : D.items) if (it.k == 2 && it.t < yRun && it.t > yRest + stp::ROW) yLine = it.t; C(yLine > 0 && yLine < yRun, "the divider above 'Stops run'"); }
     stp::Out big = O; for (int i = 0; i < 6; i++) big.runHi.push_back(big.runHi[0]);

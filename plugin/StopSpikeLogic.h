@@ -37,7 +37,8 @@
 #include <vector>
 
 namespace sspk {
-static const char* const VERSION = "1.7.1";   // 1.7.1 (Rassul 2026-12-11 12:31 CT "lets update SR to have BV of 50 or more"): SR_BV_MIN 20 -> 50
+static const char* const VERSION = "1.7.2";   // 1.7.2 (2026-12-13 Rassul 13:15-14:06 CT "what is the order of showing levels?", "update and build"): the stop run's level name follows our order - overnight, London, Asia, the prior hour(s), then daily, then weekly (the prior hours were after weekly)
+// was static const char* const VERSION = "1.7.1";   // 1.7.1 (Rassul 2026-12-11 12:31 CT "lets update SR to have BV of 50 or more"): SR_BV_MIN 20 -> 50
 // was static const char* const VERSION = "1.7.0";   // 1.7.0 + (Rassul 2026-12-11 10:35 CT "update the stop run defintiion so it requires a BV of at least 20", 10:49 "go") a stop run's candle needs BV >= 20 (SR_BV_MIN: its volume bigger than each of the 20 candles before it - the BV of the Volume Read); a candle under it is never called, the run is logged as an L line for the nightly; (Rassul 2026-12-11 09:00-09:35 CT "regarding the A spike that is in the indicator lets take that away and use something else", "what is the better for understanding why the bar is green or red and explains its size also ?", "yes but you need to keep the stoprun spike there also", "you can have a stop run strip at the bottom of the pane indicating why its a stop run , it can take up two lines and have the letters for the indications", "Build"; mockup claude.ai/artifact/S79qNcrU9Ts8i8QM7qRJRm): THE WHY BAR on every candle (whyOf / whyRatio: market orders hit + the limit-order book near price, from the order feed the pane already decides per candle), each shown stop run = a DOT under its candle (Rassul 09:59 "instead of having those stop run spikes just have a dot sot it doesnt take up so much vertical space") with its two lines of letters next to it (stripOf: line 1 what spiked S B T Y V, line 2 the type L W A C K F); the refill A is no longer drawn or decided (its code below stays only for old journals / its tests)
 // was static const char* const VERSION = "1.6.5";   // 1.6.5 (host only) (2026-12-10, the exchange replay: on a FILL, IRT's buySell is the AGGRESSOR's side - 100% of 821,726 Dec 8 fills: buySell 1 printed at the ask against a resting offer)
 // was static const char* const VERSION = "1.6.4";   // 1.6.4 (2026-12-09 22:55 CT, the remaining low review items): an SR and an A on the same candle share its slot (no overlap), ratio labels never overprint, the A remembers the threshold it fired at, a stop-run candidate whose pivot window has already passed is not picked
@@ -788,15 +789,15 @@ inline double barScore(const Call& k) { double s = 0; for (int q = 0; q < NPANE;
 inline long long boardSession(long long t) { const long long d = (t >= 0 ? t : t - 86399) / 86400, mod = t - d * 86400; return mod >= 17 * 3600 ? d + 1 : d; }
 // (1.2.1, Rassul 2026-12-07 09:36 "you only need to mention 1 level, starting with the overnight, then session, then phr, then dly, then weekly")
 // the one level a tile names: the first token by rank ON > Asia / London > prior hour > daily (PD / PF) > weekly; anything else (R1, S1 ...) ranks last
-inline int levelRank(const std::string& t) {   // (1.3.3) ON > London > Asia > day > week > the prior hours > the rest
+inline int levelRank(const std::string& t) {   // (1.3.3) ON > London > Asia > ...; (1.7.2, Rassul 2026-12-01 "overnight first, lon, asia, phr, then daily and weekly") the prior hours before daily
     if (t == "ONH" || t == "ONL") return 0;
     if (t == "LonHI" || t == "LonLO") return 1;
     if (t == "AsiaHI" || t == "AsiaLO" || t == "AHI" || t == "ALO") return 2;
-    if (t == "PDH" || t == "PDL" || t == "PFH" || t == "PFL") return 3;
-    if (t == "PWH" || t == "PWL" || t == "CWH" || t == "CWL") return 4;
-    if (t == "PhrH" || t == "PhrL" || t == "PHH" || t == "PHL") return 5;
-    if (t.size() == 3 && t[0] >= '1' && t[0] <= '9' && t[1] == 'H' && (t[2] == 'H' || t[2] == 'L')) return 5;   // (1.3.0) 1HH .. 4HL: the prior hours
-    return 6; }
+    if (t == "PhrH" || t == "PhrL" || t == "PHH" || t == "PHL") return 3;   // the prior hour (the hour before the RTH open): a session level
+    if (t == "PDH" || t == "PDL" || t == "PFH" || t == "PFL") return 4;
+    if (t == "PWH" || t == "PWL" || t == "CWH" || t == "CWL") return 5;
+    if (t.size() == 3 && t[0] >= '1' && t[0] <= '9' && t[1] == 'H' && (t[2] == 'H' || t[2] == 'L')) return 6;   // (1.3.0) 1HH .. 4HL: the rolling prior hours, after the key levels (1.3.3)
+    return 7; }
 inline std::string boardName(const std::string& lvl, int& n) {
     n = lvl.empty() ? 0 : 1; for (size_t i = lvl.find(" / "); i != std::string::npos; i = lvl.find(" / ", i + 3)) ++n;
     std::string f, best; int br = 99; size_t a = 0;

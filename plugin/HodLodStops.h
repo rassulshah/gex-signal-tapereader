@@ -23,7 +23,12 @@
 #include <cstdio>
 
 namespace stp {
-static const char* const VERSION = "1.2.1";   // (1.2.1, Rassul 2026-11-29 15:14 CT screenshot "make the stops part of the box a little wider beause it is taking up addtional line below making the entire box [wider]", 15:17 "go"): the run lines hold 3 names a line (was 2), so "Highs AsiaHI PDH PFH" / "Lows PhrL LonLO PDL" stay on one line each and the HOD / LOD box keeps its height; the column is as wide as its widest line. was "1.2.0";   // (1.2.0, Rassul 2026-11-26 19:01-19:10 CT + 11-27 08:15-08:16 "go": a Swept chip has a 2nd smaller line "5:45 \xB7 14h 15m" (time run \xB7 how long ago); R1 / R2 / S1 / S2 = stops on the Next line; the section can draw INSIDE the HOD / LOD box ("needs to be a part of the hod box"))
+static const char* const VERSION = "1.3.0";   // (1.3.0 = lsHodLod 2.64.0, Rassul 2026-12-13 13:26-14:06 CT, sr-row-hodlod-mockup.html, "update and build"): the column moves FIRST in the HOD / LOD box (the host lays it out at the box's left);
+//   "Stops run" uses the arrows of "Stops resting" (13:39 "use arrows just like you use in the stops resting") - red up = highs, green down = lows; a prior-day / weekly level
+//   price was ALREADY beyond when the session started is not listed as run (13:26 "is the stops run, stops already taken?" - PDL / PWL were broken before the session);
+//   the levels in our order (overnight, London, Asia, prior hour, then daily, then weekly - 2026-12-01 "overnight first, lon, asia, phr, then daily and weekly"); the
+//   standing 3-hour pivots R1 / R2 (highs) and S1 / S2 (lows) take part in "Stops resting" (13:38 "does stops resting consider S1 R1"), one name per price
+// was static const char* const VERSION = "1.2.1";   // (1.2.1, Rassul 2026-11-29 15:14 CT screenshot "make the stops part of the box a little wider beause it is taking up addtional line below making the entire box [wider]", 15:17 "go"): the run lines hold 3 names a line (was 2), so "Highs AsiaHI PDH PFH" / "Lows PhrL LonLO PDL" stay on one line each and the HOD / LOD box keeps its height; the column is as wide as its widest line. was "1.2.0";   // (1.2.0, Rassul 2026-11-26 19:01-19:10 CT + 11-27 08:15-08:16 "go": a Swept chip has a 2nd smaller line "5:45 \xB7 14h 15m" (time run \xB7 how long ago); R1 / R2 / S1 / S2 = stops on the Next line; the section can draw INSIDE the HOD / LOD box ("needs to be a part of the hod box"))
 // was "1.1.1";   // (1.1.1, Rassul 2026-11-26 18:57 CT, ES screenshot two "Stops" chips on PFH / PDH 7256.25: "if multiple levels are the same, show only one badge"; the "Stops resting" arrows printed as "â†‘" on his chart - drawn as lines now, as the Level line)
 static const int ROW = 16, PX = 8, GAP = 6;
 static const unsigned C_BG = 0x000B0F14, C_EDGE = 0x00444444, C_SEPV = 0x002A2F36, C_HEAD = 0x009A9A9A, C_TXT = 0x00E5E7EB,
@@ -31,13 +36,13 @@ static const unsigned C_BG = 0x000B0F14, C_EDGE = 0x00444444, C_SEPV = 0x002A2F3
 static const char* const UP = "\xE2\x86\x91", * const DN = "\xE2\x86\x93";
 
 struct Lv { std::string name; double px = 0; };
-struct Bar { long long t = 0; double h = 0, l = 0, c = 0; };      // t = bar END, local CT seconds since 1970
+struct Bar { long long t = 0; double h = 0, l = 0, c = 0; double o = NAN; };      // t = bar END, local CT seconds since 1970; (1.3.0) o = the open (NaN = unknown): the first bar's open is the price the session started at
 struct Def { const char* key; const char* show; bool hi; int form; };   // form: -1 session start, -2 RTH open, -3 London end, else CT minute
-// order = session, daily, weekly (Rassul 15:18 "session levels first, then daily ... then weekly")
+// order = session, daily, weekly (Rassul 15:18 "session levels first, then daily ... then weekly"); (1.3.0, 2026-12-01 "overnight first, lon, aisa, phr, then daily and weekly")
 static const Def DEFS[16] = {
-    { "PHH", "PhrH", true, -2 }, { "ONH", "ONH", true, -2 }, { "LonHI", "LonHI", true, -3 }, { "AsiaHI", "AsiaHI", true, 120 },
+    { "ONH", "ONH", true, -2 }, { "LonHI", "LonHI", true, -3 }, { "AsiaHI", "AsiaHI", true, 120 }, { "PHH", "PhrH", true, -2 },
     { "PDH", "PDH", true, -1 }, { "PFH", "PFH", true, -1 }, { "PWH", "PWH", true, -1 }, { "CWH", "CWH", true, -1 },
-    { "PHL", "PhrL", false, -2 }, { "ONL", "ONL", false, -2 }, { "LonLO", "LonLO", false, -3 }, { "AsiaLO", "AsiaLO", false, 120 },
+    { "ONL", "ONL", false, -2 }, { "LonLO", "LonLO", false, -3 }, { "AsiaLO", "AsiaLO", false, 120 }, { "PHL", "PhrL", false, -2 },
     { "PDL", "PDL", false, -1 }, { "PFL", "PFL", false, -1 }, { "PWL", "PWL", false, -1 }, { "CWL", "CWL", false, -1 } };
 inline int defOf(const std::string& n0) {
     const std::string n = n0 == "AHI" ? "AsiaHI" : n0 == "ALO" ? "AsiaLO" : n0 == "LHI" ? "LonHI" : n0 == "LLO" ? "LonLO" : n0;   // (1.1.0) the Level line's short names
@@ -45,17 +50,21 @@ inline int defOf(const std::string& n0) {
     return -1; }
 inline int sessMin(int mod) { return ((mod - 17 * 60) % 1440 + 1440) % 1440; }   // minutes since the 5:00 PM session start
 
-struct Lvl { std::string name; double px = 0; bool hi = true; int order = 0; bool run = false; long long runT = 0; };
+struct Lvl { std::string name; double px = 0; bool hi = true; int order = 0; bool run = false; long long runT = 0; bool before = false; };   // (1.3.0) before = price was already beyond it when the session started (its stops went before this session)
 struct Out { std::vector<Lvl> runHi, runLo, restUp, restDn, all; std::string why; bool ok = false; };   // (1.1.0) all = every stop level, run or not
 
 // keys: the chart's key levels (names may repeat at one price); bars: this session's bars from 5:00 PM (closed + forming), oldest first;
 // openMin = the RTH open (CT minute); last = the last price
-inline Out compute(const std::vector<Lv>& keys, const std::vector<Bar>& bars, int openMin, double tick, double last) {
+// (1.3.0) standing = the standing 3-hour pivots (R1 / R2 highs, S1 / S2 lows): candidates for "Stops resting" only (a run pivot moves on)
+inline Out compute(const std::vector<Lv>& keys, const std::vector<Bar>& bars, int openMin, double tick, double last, const std::vector<Lv>* standing = nullptr) {
     Out O;
     if (!(tick > 0) || !std::isfinite(tick)) { O.why = "no tick size"; return O; }
     if (keys.empty()) { O.why = "no key levels (LRA-KeyLevels missing / stale)"; return O; }
     if (bars.empty()) { O.why = "no bars this session"; return O; }
     const int lonEnd = (std::min)(7 * 60 + 30, openMin);
+    // (1.3.0 review) "opened beyond" only from the session's FIRST bar (it ends by 5:06 PM) with a real open - a chart whose history starts later
+    // (a fresh load, an RTH-only template) would mark a level run earlier this session as broken before it
+    const bool first = std::isfinite(bars.front().o) && bars.front().o > 0 && sessMin((int)(((bars.front().t % 86400) + 86400) % 86400 / 60)) <= 6;
     std::vector<Lvl> L;
     for (const Lv& k : keys) {
         const int d = defOf(k.name); if (d < 0 || !(k.px > 0) || !std::isfinite(k.px)) continue;
@@ -64,6 +73,8 @@ inline Out compute(const std::vector<Lv>& keys, const std::vector<Bar>& bars, in
         const Def& D = DEFS[d]; Lvl x; x.name = D.show; x.px = k.px; x.hi = D.hi; x.order = d;
         const int f = D.form == -1 ? -1 : D.form == -2 ? openMin : D.form == -3 ? lonEnd : D.form;
         const int fS = f < 0 ? -1 : sessMin(f);
+        if (D.form == -1 && first && (D.hi ? bars.front().o > k.px : bars.front().o < k.px)) {   // (1.3.0) a prior-day / weekly level the session opened beyond
+            x.run = true; x.before = true; x.runT = bars.front().t; L.push_back(x); continue; }
         for (const Bar& b : bars) {
             const int mod = (int)(((b.t % 86400) + 86400) % 86400 / 60), bs = sessMin(mod);
             if (fS >= 0 && bs <= fS) continue;   // the bar ENDS inside / before the level's window: the level is not formed yet
@@ -73,9 +84,16 @@ inline Out compute(const std::vector<Lv>& keys, const std::vector<Bar>& bars, in
     }
     std::sort(L.begin(), L.end(), [](const Lvl& a, const Lvl& b) { return a.order < b.order; });
     O.all = L;
-    for (const Lvl& x : L) if (x.run) (x.hi ? O.runHi : O.runLo).push_back(x);
+    for (const Lvl& x : L) if (x.run && !x.before) (x.hi ? O.runHi : O.runLo).push_back(x);   // (1.3.0) not the ones broken before the session
     std::vector<Lvl> up, dn;
     if (std::isfinite(last)) for (const Lvl& x : L) { if (x.run) continue; if (x.hi && x.px > last) up.push_back(x); if (!x.hi && x.px < last) dn.push_back(x); }
+    if (standing && std::isfinite(last)) for (const Lv& z : *standing) {   // (1.3.0) R1 / R2 above, S1 / S2 below; a price a key level already has keeps the key level's name
+        if (z.name.size() != 2 || (z.name[0] != 'R' && z.name[0] != 'S') || z.name[1] < '1' || z.name[1] > '9' || !(z.px > 0) || !std::isfinite(z.px)) continue;
+        const bool hi = z.name[0] == 'R'; if (hi ? !(z.px > last) : !(z.px < last)) continue;
+        bool same = false; for (const Lvl& x : L) if (std::fabs(x.px - z.px) < tick * 0.5) same = true;
+        for (const Lvl& x : (hi ? up : dn)) if (std::fabs(x.px - z.px) < tick * 0.5) same = true;
+        if (same) continue;
+        Lvl y; y.name = z.name; y.px = z.px; y.hi = hi; y.order = 16 + (z.name[1] - '0'); (hi ? up : dn).push_back(y); }
     std::stable_sort(up.begin(), up.end(), [](const Lvl& a, const Lvl& b) { return a.px < b.px || (a.px == b.px && a.order < b.order); });
     std::stable_sort(dn.begin(), dn.end(), [](const Lvl& a, const Lvl& b) { return a.px > b.px || (a.px == b.px && a.order < b.order); });
     for (size_t i = 0; i < up.size() && i < 2; i++) O.restUp.push_back(up[i]);
@@ -98,11 +116,11 @@ inline std::string names(const std::vector<Lvl>& v) { std::string s; for (const 
 // the section may reach; right = the last bar
 inline Draw layout(const Out& O, const std::function<int(const std::string&, bool)>& M, int left, int bottom, int minH, int top, int right, bool inBox = false) {   // (1.2.0) inBox: no border of its own (a column of the HOD / LOD box, which draws the frame)
     Draw D; if (!O.ok) { D.why = O.why.empty() ? "no data" : O.why; return D; }
-    const std::string tR = "Stops resting", tN = "Stops run", lH = "Highs", lL = "Lows";
+    const std::string tR = "Stops resting", tN = "Stops run";   // (1.3.0) no Highs / Lows words: arrows
     const std::vector<std::string> pH = pairs(O.runHi), pL = pairs(O.runLo);
     const std::string up = names(O.restUp), dn = names(O.restDn);
     const int la = 8;   // (1.1.1) the arrow slot (drawn arrow)
-    const int ll = (std::max)(M(lH, true), M(lL, true));
+    const int ll = la;   // (1.3.0, 13:39 "in the Stops run section use arrows just like you use in the stops resting") the arrow slot, as the resting rows
     int wN = M("none yet", false); for (const std::string& s : pH) wN = (std::max)(wN, M(s, false)); for (const std::string& s : pL) wN = (std::max)(wN, M(s, false));
     const int W = PX + (std::max)((std::max)(M(tR, false), M(tN, false)), (std::max)(la + GAP + (std::max)(M(up, false), M(dn, false)), ll + GAP + wN)) + PX;
     const int nRun = (int)(pH.size() + pL.size()), runRows = nRun ? nRun : 1;
@@ -125,8 +143,8 @@ inline Draw layout(const Out& O, const std::function<int(const std::string&, boo
     y += 2; D.items.push_back(Item{ 2, x0, y, D.r - PX, y, "", C_SEPV, 0, false }); y += 2;   // the line ABOVE "Stops run" (16:09)
     text(x0, y, tN, C_HEAD, false); y += ROW + 2;
     if (!nRun) { text(x0, y, "none yet", C_HEAD, false); }
-    for (size_t i = 0; i < pH.size(); i++) { if (!i) text(x0, y, lH, C_RED, true); text(x0 + ll + GAP, y, pH[i], C_TXT, false); y += ROW; }
-    for (size_t i = 0; i < pL.size(); i++) { if (!i) text(x0, y, lL, C_GREEN, true); text(x0 + ll + GAP, y, pL[i], C_TXT, false); y += ROW; }
+    for (size_t i = 0; i < pH.size(); i++) { if (!i) arrow(x0, y, 1, C_RED); text(x0 + ll + GAP, y, pH[i], C_TXT, false); y += ROW; }
+    for (size_t i = 0; i < pL.size(); i++) { if (!i) arrow(x0, y, -1, C_GREEN); text(x0 + ll + GAP, y, pL[i], C_TXT, false); y += ROW; }
     D.text = std::string("resting up ") + up + " ; down " + dn + " ; run highs " + names(O.runHi) + " ; lows " + names(O.runLo);
     D.ok = true; return D;
 }

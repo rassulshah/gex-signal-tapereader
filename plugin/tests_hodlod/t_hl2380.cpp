@@ -28,6 +28,7 @@ static Out testingOnh() { std::vector<Bar> F = bars(); F.back().c = 101.9; const
 // the WATCH case: price between two levels
 static Out watchCase() { std::vector<Bar> F = bars(); F.back().h = 101.2; F.back().c = 101.0; const std::vector<Key> K = { { "AsiaLO", 99.5 }, { "ONH", 103.0 } }; return compute(F, {}, K, 101.0, 0.25); }
 static unsigned wordCol(const std::vector<Seg>& v, const std::string& w) { for (const Seg& g : v) if (g.drop == 3 && g.s == w) return g.col; return 0; }
+static bool verGE(const std::string& a, const std::string& b) { int x[3] = {0,0,0}, y[3] = {0,0,0}; std::sscanf(a.c_str(), "%d.%d.%d", &x[0], &x[1], &x[2]); std::sscanf(b.c_str(), "%d.%d.%d", &y[0], &y[1], &y[2]); for (int i = 0; i < 3; i++) { if (x[i] != y[i]) return x[i] > y[i]; } return true; }   // (2.64.0) numeric: "1.10.0" >= "1.7.0"
 int main() {
     std::printf("[1] each state\n");
     {   const Out o = testingOnh(); CHECK(o.bs.state == 3, "fixture: TESTING ONH");
@@ -78,9 +79,9 @@ int main() {
     std::printf("[7] host + versions\n");
     {   const std::string s = rd("../HodLod.cpp");
         CHECK(s.find(std::string("p->setVersion(\"") + hl::HL_VERSION + "\")") != std::string::npos /* (2.39.0) version-agnostic: = HL_VERSION */ && s.find(" *  2.38.0 (2026-11-20 06:04 CT") != std::string::npos, "setVersion + header comment 2.38.0");
-        CHECK(s.find("\"levelliq-\" + S->mkt + \"-\" + std::to_string(S->per) + \".txt\"") != std::string::npos && s.find("nowl::segments(S->nlOut, lq)") != std::string::npos && s.find("nowE - S->nlLiqChecked >= 3") != std::string::npos, "host reads levelliq-<MKT>-<per>.txt at most every 3 s and passes it to segments");
+        CHECK(s.find("\"levelliq-\" + S->mkt + \"-\" + std::to_string(S->per) + \".txt\"") != std::string::npos && s.find("nowl::segments(S->nlOut, lq") != std::string::npos /* (2.64.0) + next = false */ && s.find("nowE - S->nlLiqChecked >= 3") != std::string::npos, "host reads levelliq-<MKT>-<per>.txt at most every 3 s and passes it to segments");
         CHECK(s.find(",liq \" + S->nlLiqWhy") != std::string::npos, "status names the liq file state");
-        CHECK(std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION && std::string(nowl::VERSION) >= std::string("1.3.0"), "PLUGIN_VERSION = HL_VERSION (2.39.0: version-agnostic), NowLevels 1.3.0 or later (2026-12-07: 1.9.1)");
+        CHECK(std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION && verGE(nowl::VERSION, "1.3.0"), "PLUGIN_VERSION = HL_VERSION (2.39.0: version-agnostic), NowLevels 1.3.0 or later (2026-12-07: 1.9.1)");
         const std::string g = rd("../HodLodLogic.h"); CHECK(g.find(std::string("static const char* const HL_VERSION = \"") + hl::HL_VERSION + "\"") != std::string::npos && g.find("was HL_VERSION = \"2.38.0\"") != std::string::npos, "HodLodLogic HL_VERSION literal (2.38.0 kept in the history)"); }
     std::printf("t_hl2380 (lsHodLod 2.38.0): %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;

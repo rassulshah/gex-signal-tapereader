@@ -702,7 +702,16 @@ void SWC_CLASS::cobBoxDraw(SWState& S, const RCT& pane, int lastX) {
     const long long clock = (era * 146097 + (long long)doe - 719468) * 86400 + lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec;   // the PC's clock (Central), local seconds
     std::vector<cbx::Line> lines;
     for (const char* m : cbx::ORDER) { std::string v; cbx::Line L; if (bb::bbGet(std::string("LRA_CBX_") + m, v) && cbx::decode(m, v, ms, L)) lines.push_back(L); }
-    const std::vector<cbx::RsChip> rs = cbx::rsLine(lines, clock);
+    std::vector<cbx::RsChip> rs = cbx::rsLine(lines, clock);
+    {   // (1.94.0, Rassul 2026-12-13 12:50-14:06 CT, sr-row-hodlod-mockup.html) the SR row in the RS box: every market's latest stop run from the board
+        // - lsStopSpike's confirmed runs (LRA_SSP_) first, Price Wave's own rule (LRA_SRH_) only for a market with no Stop Spike pane - as the old
+        // SR column read them (1.56.0); the column itself is gone
+        std::vector<cbx::SrIn> sr;
+        for (const char* m : srh::ORDER) { std::string v; srh::Line L;
+            const bool got = (bb::bbGet(std::string("LRA_SSP_") + m, v) && srh::decode(m, v, ms, L)) || (bb::bbGet(std::string("LRA_SRH_") + m, v) && srh::decode(m, v, ms, L));
+            if (got && L.dir != 0) { cbx::SrIn x; x.mkt = m; x.dir = L.dir; x.t = L.t; x.lv = L.name; sr.push_back(x); } }
+        cbx::attachSR(rs, sr, clock);
+    }
     const std::vector<cbx::CobChip> cobs = cbx::cobLine(lines, clock);
     const char* sy = getSymbol(); const char* cl = getChartLabel();
     {   // (1.36.0, Rassul 2026-12-04 12:07 CT "the cob should go to the next line, it should not go beyond the price pane", "it should not go beyond the price
@@ -738,45 +747,16 @@ void SWC_CLASS::cobBoxDraw(SWState& S, const RCT& pane, int lastX) {
         if (key != kS || val != vS || (ok && (ms - mS >= 20000 || ms < mS))) { bb::Rect rc; rc.l = l; rc.t = t; rc.r = r; rc.b = b;
             bb::bbSet(key, ok ? bb::encBanner(ms, rc) : std::string()); kS = key; vS = val; mS = ms; }
     };
-    int rsBottom = pane.top, calR = pane.left, calB = pane.top;   // (1.52.0) the Stop Run pane goes under the RS box; (1.54.0) or under the calendar when it fits there
     {   // (1.32.0) the RS box: top, right of the calendar (its rectangle LRA_ECR_), chips two rows tall
         int x0 = pane.left; const int y0 = pane.top; std::string v; bb::Rect r;
-        if (sy && cl && bb::bbGet(bb::key("LRA_ECR_", sy, getSecondsPerBar(), cl), v) && bb::decBanner(v, ms, r) && r.l >= pane.left - 2 && r.r > r.l && r.r < lastX - 120 && r.t <= pane.top + 4) { x0 = r.r; calR = r.r; calB = std::max((int)pane.top, r.b); }
+        if (sy && cl && bb::bbGet(bb::key("LRA_ECR_", sy, getSecondsPerBar(), cl), v) && bb::decBanner(v, ms, r) && r.l >= pane.left - 2 && r.r > r.l && r.r < lastX - 120 && r.t <= pane.top + 4) x0 = r.r;
         const int maxW = lastX - x0 - 2;
-        if (maxW >= 120) { const cbx::Layout Lo = cbx::rsLayout(rs, x0, y0, maxW, lineH, tw, cbx::rsHeader(clock)); bool rsOk = false; if (Lo.w > 0 && y0 + Lo.h <= pane.bottom) { paint(Lo); rsBottom = Lo.t + Lo.h; rsOk = true; }
+        if (maxW >= 120) { const cbx::Layout Lo = cbx::rsLayout(rs, x0, y0, maxW, lineH, tw, cbx::rsHeader(clock)); bool rsOk = false; if (Lo.w > 0 && y0 + Lo.h <= pane.bottom) { paint(Lo); rsOk = true; }
             pubRect("LRA_RSB_", S.rsbKey, S.rsbVal, S.rsbMs, rsOk, Lo.l, Lo.t, Lo.l + Lo.w, Lo.t + Lo.h); }
         else pubRect("LRA_RSB_", S.rsbKey, S.rsbVal, S.rsbMs, false, 0, 0, 0, 0);
     }
-    int srRight = pane.left;
-    {   // (1.52.0) the Stop Run pane: down the left side of the price pane, under the RS box, one row per market, the name alone in its block
-        std::vector<srh::Line> sl;
-        for (const char* m : srh::ORDER) { std::string v; srh::Line L;   // (1.56.0) the Stop Spike pane's confirmed stop runs (LRA_SSP_) first; the older rule only for a market with no Stop Spike pane
-            if (bb::bbGet(std::string("LRA_SSP_") + m, v) && srh::decode(m, v, ms, L)) { sl.push_back(L); continue; }
-            if (bb::bbGet(std::string("LRA_SRH_") + m, v) && srh::decode(m, v, ms, L)) sl.push_back(L); }
-        FONT fg = fb; fg.size = 16;
-        const srh::TextW tw2 = [this, &fb, &fn, &fg](const std::string& s, int k) { setFont(k == 5 ? fg : k == 1 ? fb : fn); return (int)getTextWidth(s.c_str(), -1) + 1; };
-        // (1.54.0, his chart 16:29 showed no box: 7 rows did not fit under the RS box) under the calendar when the box is no wider than it
-        // (more room), else under the RS box; then only the markets with a line; then a smaller line height
-        const std::vector<srh::Row> all = srh::rows(sl, clock), some = srh::rowsWith(all);
-        srh::Layout Lo;
-        for (int lh : { lineH, lineH - 2 }) { if (Lo.w > 0) break;
-            for (const std::vector<srh::Row>* rr : { &all, &some }) { if (Lo.w > 0 || rr->empty()) break;
-                const srh::Layout probe = srh::layout(*rr, pane.left, pane.top, 100000, lh, tw2);
-                const int yA = (probe.w > 0 && pane.left + probe.w <= calR - 2) ? calB + 4 : rsBottom + 4;
-                for (int y0 : { yA, rsBottom + 4 }) { Lo = srh::layout(*rr, pane.left, y0, pane.bottom - y0 - 2, lh, tw2); if (Lo.w > 0 || y0 == rsBottom + 4) break; } } }   // (1.54.1 review) the same spot is not laid out twice
-        if (Lo.w > 0 && pane.left + Lo.w < lastX - 40) {
-            for (const srh::Item& i : Lo.items) {
-                if (i.k == 3) { setPen((COLOR)i.col, 1, P_SOLID); RCT r; r.set(swcC(i.x0), swcC(i.y0), swcC(i.x1), swcC(i.y1)); r.draw(1, (COLOR)i.col, (COLOR)srh::C_BG, DRAW_OPAQUE, PAT_SOLID); }
-                else if (i.k == 0) { setPen((COLOR)i.col, 1, P_SOLID); RCT r; r.set(swcC(i.x0), swcC(i.y0), swcC(i.x1), swcC(i.y1)); r.draw(0, (COLOR)i.col, (COLOR)i.col, DRAW_OPAQUE, PAT_SOLID); }
-                else if (i.k == 4) { const int h = std::max(3, i.y1 - i.y0), w = std::max(3, i.x1 - i.x0), cx = (i.x0 + i.x1) / 2;
-                    for (int k = 0; k < h; ++k) { const int half = (int)((double)(i.dir > 0 ? k : h - 1 - k) * w / (2.0 * h)); RCT r; r.set(swcC(cx - half), swcC(i.y0 + k), swcC(cx + half + 1), swcC(i.y0 + k + 1)); r.draw(0, (COLOR)i.col, (COLOR)i.col, DRAW_OPAQUE, PAT_SOLID); } }
-                else { setFont(i.k == 5 ? fg : i.k == 1 ? fb : fn); setTextColor((COLOR)i.col); RCT r; r.set(swcC(i.x0), swcC(i.y0), swcC(i.x1 + 2), swcC(i.y1)); r.drawText(i.s.c_str(), false, false); }
-            }
-            srRight = Lo.l + Lo.w + 4;
-        }
-        const bool srOk = Lo.w > 0 && pane.left + Lo.w < lastX - 40;
-        pubRect("LRA_SRB_", S.srbKey, S.srbVal, S.srbMs, srOk, Lo.l, Lo.t, Lo.l + Lo.w, Lo.t + Lo.h);
-    }
+    const int srRight = pane.left;   // (1.94.0) the SR column on the left is gone - its row is in the RS box; its board rectangle is cleared
+    pubRect("LRA_SRB_", S.srbKey, S.srbVal, S.srbMs, false, 0, 0, 0, 0);
     {   // (1.32.0, Rassul 09:30 "I want the cob line moved to bottom center with the latest to the left") the Cob box: bottom centre of the
         // candles (the pane's left edge to the last bar), newest left; its rectangle goes on the banner board (LRA_CBB_) so lsHodLod puts the
         // Level line on top of it. No Cobs / no room = no box and the entry cleared.
@@ -1037,23 +1017,23 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // (1.82.0) on the 3-hour price chart
     p->setDescription("LRA Price Wave HTF - the 3-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P, key-level lines. Add to the price pane of a 3-hour chart.");
-    p->setVersion("1.93.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.94.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 3-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("1.93.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.94.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 3-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("1.93.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.94.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.93.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.94.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.93.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.94.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

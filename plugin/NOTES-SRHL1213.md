@@ -1,0 +1,62 @@
+# NOTES-SRHL1213 - SR row (Price Wave 1.94.0), Stop Spike 1.7.2, lsHodLod 2.64.0, nightly statistics (2026-12-13)
+
+Rassul, Sun 2026-12-13 (CT), design on sr-row-hodlod-mockup.html, then 14:06 "update and build":
+- 12:50 "currently i have a stoprun line but i want to change it so that it is below the RS line above signal and it is horizontal";
+  13:10 "lets keep SR simpler , since their is little space"; 13:13 "put SR before the level and time below , the signals will only
+  show Cob signals and not show Rly any more. the 7 day will only mention 1 level using our levels approach of showing Session levels first".
+- 12:51 "bring back the 7 day hod lod left side panel ... also show me the hod lod box that use to be at the bottom center".
+- 13:31 "if it goest too far, its a break not a sweep" (the 0.20 ADR sweep rule stays); 13:32 "move the stops column before the 1st
+  column in the hod lod box"; 13:35 "align next with the left side of the box"; 13:37 "remove Next for the stops line"; 13:38 "does
+  stops resting consider S1 R1"; 13:39 "in the Stops run section use arrows just like you use in the stops resting".
+- 13:47 "the 7 day hod lod should only consider the price levels we track"; 13:49 "the panel should be using the same as the stats".
+- 13:51 / 13:55 "update the 1st and 2nd to be Exp and Act ... add the expected time gap ... abbreviate to Exp. and Act."; 13:57 "update
+  to Hod / Lod Times" (Avg Time Gap crossed out); 14:04 then "never mind we will leave it" (the after / last 30 words stay).
+- 14:05 "i just want to make sure you constantly update the statistics and do it correctly".
+
+## What changed
+| Part | Version | Change |
+|---|---|---|
+| Price Wave (lsSweepCob family) | 1.94.0 | RS box: an SR row under RS and above Signal - "SR <level>" with the arrow over the time, from Stop Spike's confirmed runs (LRA_SSP_), else Price Wave's own rule (LRA_SRH_); newest run within 90 min; the left SR column is gone (its rect published empty). Signal row = Cobs only (no Rly). CobBoxLogic 1.11.0 |
+| Stop Spike | 1.7.2 | levelRank in our order: ON, London, Asia, prior hour, then daily, weekly, rolling hours, the rest |
+| lsHodLod | 2.64.0 | box + 7 days ON by default; the box centred at the bottom with the Stops column FIRST; left block "Exp. - <expected gap>" (1st, 2nd) over "Act. - <gap so far>" (1st, 2nd); "Hod / Lod Times", no Avg Time Gap; Level line without NEXT, aligned with the box's left edge |
+| HodLodStops | 1.3.0 | Stops run with arrows (no Highs / Lows words); levels in our order; a prior-day / weekly level the session OPENED beyond is not "run" this session; the standing R1 / R2 / S1 / S2 join Stops resting (one name per price) |
+| HodLodLast5 | 1.4.0 | one level a cell - the first of the stats levels (ON, Lon, Asia, PhrH / PhrL, PD, PF, DPoc, VAH / VAL); the Favorite counts that level |
+| NowLevels | 1.10.0 | segments(..., next = false): no NEXT part |
+| lra.hodlod_levels | 1.20.0 | L5 = the stats' levels, one a cell, our order; roll-window days back in the 7 days (kept out of the statistics); bars from the IRT store put on one contract month per session; a session that mixed months, or opens one spread from the last close, stays out of the statistics and its 7-day row names only its own session levels |
+| lra.irt_store | 1.3.0 | chart OHLC wins over the footprint's in the merge; a non-3-min chart file is not read; basis_fix() one month per session on read; basis_log.json |
+| lra.needs_fixing | 1.3.0 | morning check: HOD / LOD 7-day rows / statistics behind the newest session; the store mixing two months (names the market and days); bars off the 3-min grid |
+
+## Found on 12-13 (the statistics)
+The 7-day rows and the statistics for ES / NQ / CL stopped at 12-08: the roll window (12-09 .. 12-11) was out of everything, and the
+store had two contract months mixed bar by bar in ES 12-09 / 12-11, NQ 12-11, EU 12-07 .. 12-10, CL 10-14 / 10-15 / 12-09, GC 11-26,
+HG 11-25 / 11-26 (the footprint reader and the 3-min chart on different months; a 5-min chart wrote EU's chart file). After the fix
+every market's 7-day rows run through 12-11 (NG 12-10: the store has no NG 12-11 session). CL 12-09 keeps one unexplained jump after
+the fix (kept out of the statistics).
+
+## Tests
+- tests_hodlod: 43 suites run new vs the 2.63.0 baseline under ASan / UBSan; every difference traced to an intended change; 8 suites
+  updated to 2.64.0 (2380, 2440, 2510, 2540, 2550, 2573, 2590, 2600); new t_hl2640 46 / 0.
+- t_cbx 71 / 0; t_ss 66 / 0; t_why 50 / 0. MinGW vs the real irtsdk.h: HodLod, SweepCob, SweepCobZig, PriceWaveHTF, StopSpike 0 errors,
+  warnings identical to the originals'.
+- analytics: test_irt_store_basis 10 / 0, test_irt_store_live 2 / 0, test_hodlod_levels (+5 new; the fx_audit enrolment test needs
+  the full repo), test_needs_fixing_data 2 / 0 (also as a script).
+
+## Independent review (2026-12-13) and what was fixed
+1. BUG: the Stops column was drawn over the fallback box (the box laid out without the column) - now only when the box was laid out
+   with it (colLaid).
+2. 'Before the session' only from the session's first bar (ends by 5:06 PM) with a real open - a chart whose history starts later no
+   longer hides a level run this session.
+3-5. The store's one-month fix: a single jump moves bars only when a spread measured in this market within 12 days (2+ agreeing jumps)
+   explains it, near a roll; jumps of other sizes, too few bars, or a jump left after the move = 'unclear' -> out of the statistics
+   and no 7-day row (CL 12-09). Jumps after a hole (up to 60 min) count.
+7. Every roll-window day's 7-day row names only its own session levels.
+9. chart_3m reads the timeframe from the most common bar step.
+10-11. The morning check reports a missing / torn sweep file; L5 and DATA read separately; the test runs as a script too.
+12. lsStopSpikeMarks' version line 1.7.2 (was 1.6.4).
+13. hodlod_levels' module globals cleared at each night's start.
+14. The 7-day panel starts under Price Wave's RS box when that box sits at the top-left (the SR row made it taller).
+Open: #6 R1 / R2 / S1 / S2 in Stops resting (his 13:38 question - ask him); #8 ~28 other modules still read the raw 3-min store (a
+shared one-month reader is the follow-up); 5-min rows at :00 / :15 / :30 / :45 in EU 12-07 .. 12-10 stay (on the grid).
+
+## Not verified (needs his IRT)
+The SR row and the box at the bottom centre on his charts after the restart; the Stops column with real R / S pivots.

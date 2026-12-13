@@ -14,8 +14,9 @@ static int f = 0, ok = 0; static void C(bool c, const std::string& m) { if (c) +
 static std::vector<std::string> sp(const std::string& l) { std::vector<std::string> v; std::stringstream ss(l); std::string x; while (std::getline(ss, x, '|')) v.push_back(x); return v; }
 static std::string slurp(const char* p) { std::ifstream in(p, std::ios::binary); std::stringstream s; s << in.rdbuf(); return s.str(); }
 static bool has(const std::string& s, const char* w) { return s.find(w) != std::string::npos; }
+static bool verGE(const std::string& a, const std::string& b) { int x[3] = {0,0,0}, y[3] = {0,0,0}; std::sscanf(a.c_str(), "%d.%d.%d", &x[0], &x[1], &x[2]); std::sscanf(b.c_str(), "%d.%d.%d", &y[0], &y[1], &y[2]); for (int i = 0; i < 3; i++) { if (x[i] != y[i]) return x[i] > y[i]; } return true; }   // (2.64.0) numeric: "1.10.0" >= "1.7.0"
 int main() {
-    C(std::string(nowl::VERSION) >= std::string("1.7.0") && std::string(hl::HL_VERSION) >= std::string("2.47.0") && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "NowLevels 1.7.0 or later, lsHodLod 2.47.0+ = the settings version");
+    C(verGE(nowl::VERSION, "1.7.0") && std::string(hl::HL_VERSION) >= std::string("2.47.0") && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "NowLevels 1.7.0 or later, lsHodLod 2.47.0+ = the settings version");
     for (const char* n : { "ONH", "ONL", "LHI", "LLO", "LonHI", "AHI", "AsiaLO", "PDH", "PDL", "PFH", "PFL", "PWH", "PWL", "CWH", "CWL", "R1", "R2", "S1", "S2" }) C(nowl::major(n), std::string("major: ") + n);
     for (const char* n : { "PHH", "PHL", "2hH", "3hL", "1hL", "VAH", "VAL", "PhrH", "PhrL", "DPoc", "Open", "" }) C(!nowl::major(n), std::string("not major: ") + n);
     const double tick = 0.1; const long long D = 3878236800LL - nowl::E1904, s0 = D - 7 * 3600 + 180;

@@ -35,7 +35,7 @@ int main() {
     for (const hsb::Item& it : B.items) C(it.l >= B.l && it.r <= B.r && it.t >= B.t && it.b <= B.b, "inside the box: " + it.s);
     {   // HOD line on top, LOD below, both above the Exp / Act rows; labels in red / green
         int yH = -1, yL = -1, yE = -1; unsigned cH = 0, cL = 0;
-        for (const hsb::Item& it : B.items) { if (it.k != 1) continue; if (it.s == "HOD swept") { yH = it.t; cH = it.col; } if (it.s == "LOD swept") { yL = it.t; cL = it.col; } if (it.s == "Exp" && yE < 0) yE = it.t; }
+        for (const hsb::Item& it : B.items) { if (it.k != 1) continue; if (it.s == "HOD swept") { yH = it.t; cH = it.col; } if (it.s == "LOD swept") { yL = it.t; cL = it.col; } if ((it.s == "Exp" || it.s == "Exp.") && yE < 0) yE = it.t;   /* (2.64.0) "Exp." heading */ }
         C(yH >= 0 && yL > yH && yE >= 0 && yE < yH, "(2.55.0) the 1st Exp on top, then HOD swept, then LOD swept"); C(cH == hl::C_RED && cL == hl::C_GREEN, "labels red / green"); }
     {   // no LIFT rows (an old file): the % without brackets; no ROW rows: no swept lines, the box as 2.50.0
         std::string old = ES; old = old.substr(0, old.find("LIFT,"));

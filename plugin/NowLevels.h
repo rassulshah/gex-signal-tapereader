@@ -46,7 +46,8 @@
 
 namespace nowl {
 
-static const char* const VERSION = "1.9.1";   // (1.9.1 = lsHodLod 2.59.2, Rassul 2026-12-02 "The break to remove is the badge that is displayed in the price chart") no BREAK badge (NL_BREAK false); VOB / VOT, TESTING, WATCH, Next and Last Bk unchanged
+static const char* const VERSION = "1.10.0";   // (1.10.0 = lsHodLod 2.64.0, Rassul 2026-12-13 13:37 CT "remove Next for the stops line") segments(..., next = false): no NEXT part (the HOD / LOD box's Stops column shows the next stop levels)
+// was static const char* const VERSION = "1.9.1";   // (1.9.1 = lsHodLod 2.59.2, Rassul 2026-12-02 "The break to remove is the badge that is displayed in the price chart") no BREAK badge (NL_BREAK false); VOB / VOT, TESTING, WATCH, Next and Last Bk unchanged
 static const bool NL_BREAK = false;
 // was VERSION = "1.9.0";   // (1.9.0 = lsHodLod 2.57.0, Rassul 2026-11-26 19:09 CT "if pdl has stops show it like PDL stops but put stops dimmer smaller", 11-27 08:16 "go") a chip can carry a small dim tag after its name (Seg.tag, drawn at 8 pt)
 // was "1.8.0";   // (1.8.0 = lsHodLod 2.55.0, Rassul 16:08 CT) the gold "VOB(T) WATCH" word reads "Next"; the host centres the line on the HOD / LOD box
@@ -371,7 +372,7 @@ inline bool liqPick(const Liq& q, const std::vector<std::string>& lvs, LiqRow& o
 // the segments, most important first; named levels only (Rassul 18:42 "get rid of the values, just keep the named levels"): no prices, no
 // distances, no strength, no %, no time (18:43) - no numbers at all. drop = 2: the Last Bk part, dropped first when the line does not fit.
 // Consecutive badge pieces of one part are ONE filled badge.
-inline std::vector<Seg> segments(const Out& o, const Liq& lq = Liq()) {
+inline std::vector<Seg> segments(const Out& o, const Liq& lq = Liq(), bool next = true) {   // (1.10.0) next = false: no NEXT / Next levels part
     std::vector<Seg> v; if (!o.ok) return v;
     std::vector<std::string> named;   // (18:50) no level named twice
     auto has = [&](const std::string& n) { return std::find(named.begin(), named.end(), n) != named.end(); };
@@ -395,11 +396,11 @@ inline std::vector<Seg> segments(const Out& o, const Liq& lq = Liq()) {
         badge(std::string(o.bs.state == 1 ? "BREAK" : o.bs.dir > 0 ? "VOB" : "VOT"),   /* (1.7.0) the word, then the level in a chip; (1.6.0) was "SWEEP: " */ 0, "", o.bs.dir < 0 ? C_RED : C_GREEN, 1);
         chip(o.bs.dir, o.bs.name, o.bs.dir < 0 ? 1 : -1, 1); named.push_back(o.bs.name); phrase({ o.bs.name });
         const Next& nx = o.bs.dir < 0 ? dn : up;
-        if (nx.ok && !has(nx.name)) { sep(2); add("NEXT", 0, "", C_GREY, false, 2); arrowLv(o.bs.dir, nx.name, 2); named.push_back(nx.name); }
+        if (next && nx.ok && !has(nx.name)) { sep(2); add("NEXT", 0, "", C_GREY, false, 2); arrowLv(o.bs.dir, nx.name, 2); named.push_back(nx.name); }
     } else if (!testing && o.bs.state == 3) {   // (1.2.0, 23:02 CT) the forming candle at / through a watched level: gold, no side yet; then the next levels
         badge("TESTING", 0,   /* (1.7.0) the word, then the level in a gold chip (either side can reject the attempt); (1.6.1) was "TESTING: <lv> Bk / VOB(T)" */ "", C_GOLD, 1);
         chip(0, o.bs.name, 0, 1); named.push_back(o.bs.name); phrase({ o.bs.name });
-        const bool d = dn.ok && !has(dn.name), u = up.ok && !has(up.name) && !(d && up.name == dn.name);
+        const bool d = next && dn.ok && !has(dn.name), u = next && up.ok && !has(up.name) && !(d && up.name == dn.name);
         if (d || u) {
             sep(2); add("NEXT", 0, "", C_GREY, false, 2);
             if (d) { arrowLv(-1, dn.name, 2); named.push_back(dn.name); }
@@ -410,14 +411,14 @@ inline std::vector<Seg> segments(const Out& o, const Liq& lq = Liq()) {
         badge(o.tst.state == 2 ? "TESTING BkTst" : "WATCH BkTst Rev", 0, "", o.tst.state != 2 ? C_GOLD : o.tst.dir < 0 ? C_RED : C_GREEN, 1);   // (18:53) every WATCH is gold; only TESTING is red / green; (1.7.0) the level in a chip after it
         chip(o.tst.dir < 0 ? -1 : 1, o.tst.lv, o.tst.dir < 0 ? 1 : -1, 1);
         named.push_back(o.tst.lv); phrase({ o.tst.lv });
-        const bool d = dn.ok && !has(dn.name), u = up.ok && !has(up.name) && !(d && up.name == dn.name);
+        const bool d = next && dn.ok && !has(dn.name), u = next && up.ok && !has(up.name) && !(d && up.name == dn.name);
         if (d || u) {   // then the next levels, plainly (not in a badge: one badge at a time, 18:47)
             sep(2); add("NEXT", 0, "", C_GREY, false, 2);
             if (d) { arrowLv(-1, dn.name, 2); named.push_back(dn.name); }
             if (d && u) add(dot, 0, "", C_GREY, false, 2);
             if (u) { arrowLv(1, up.name, 2); named.push_back(up.name); }
         }
-    } else if (dn.ok || up.ok) {   // 2. else the gold WATCH badge with the next levels and their arrows (18:50): "WATCH: Bk / Sw at ↓ PDL · ↑ ONL"
+    } else if (next && (dn.ok || up.ok)) {   // 2. else the gold WATCH badge with the next levels and their arrows (18:50): "WATCH: Bk / Sw at ↓ PDL · ↑ ONL"
         // (19:03 "for watch it should be in this format : Watch Level Signal") "WATCH: PDL Bk / Sw ↓ · ONL Bk / Sw ↑" - below first, then above
         // (19:06 "update to WATCH: PDL ↓ · ONL↑ · Bk / Sw") the levels with their arrows, then the signal once at the end
         // (1.5.0, 11:47 "rename to Sweep Watch") was "WATCH: "
