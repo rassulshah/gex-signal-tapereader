@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
     bool same = S && S->T.size() == TT.size(); for (size_t i = 0; same && i < TT.size(); ++i) same = S->T[i].bar == TT[i].bar && S->T[i].pts == TT[i].pts;
     ok(same, "the chart's thrusts = the engine on every candle (" + std::to_string(TT.size()) + ")");
     std::string st = slurp(home + "/InvestorRT/rtx/lsFlexLevels/Sot.status-ES-180.txt");
-    ok(st.find("VERSION,SOT 1.0.0") != std::string::npos && st.find("THRUSTS," + std::to_string(TT.size())) != std::string::npos && st.find("TH,") != std::string::npos, "status file");
+    ok(st.find("VERSION,SOT 1.0.1") != std::string::npos && st.find("THRUSTS," + std::to_string(TT.size())) != std::string::npos && st.find("TH,") != std::string::npos, "status file");
     // the box: nothing hovered = the latest thrust; a hovered candle = the latest at or before it
     auto boxLine = [&]() { for (const auto& p : H.drawn) if (p.k == 'T' && (p.text.rfind("Up thrust", 0) == 0 || p.text.rfind("Down thrust", 0) == 0)) return p.text; return std::string(); };
     const std::string live = boxLine(); ok(live.rfind(TT.back().side > 0 ? "Up thrust" : "Down thrust", 0) == 0, "box: the latest thrust (" + live + ")");

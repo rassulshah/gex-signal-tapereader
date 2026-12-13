@@ -61,6 +61,8 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < lb.size(); ++i) { for (size_t j = i + 1; j < lb.size(); ++j) if (hit(lb[i], lb[j])) noOverlap = false; for (const sot::Prim& b : br) if (hit(lb[i], b)) noOverlap = false; }
         ok(inside && bars > 0, f + " everything inside the pane (" + std::to_string(bars) + " bars)");
         ok(signs, f + " up bars above the zero line, down below");
+        { int zl = 0; size_t zi = L.size(), fb = L.size(); for (size_t i = 0; i < L.size(); ++i) { const sot::Prim& p = L[i]; if (p.fill && p.col == sot::C_ZERO) { ++zl; zi = i; if (!(p.y0 == y0 && p.y1 == y0 && p.x0 == v.l && p.x1 == v.r)) zl += 100; } if (p.fill && (p.col == sot::C_UPB || p.col == sot::C_DNB) && fb == L.size()) fb = i; }
+          ok(zl == 1 && zi < fb, f + " (1.0.1) one grey zero line across the pane at the zero, drawn under the bars"); }
         ok(noOverlap, f + " ratio labels never overlap each other or a bar (" + std::to_string(labels) + ")");
         // (review) his pane: about 100 px high, 22 px candles - the tallest visible thrust keeps its label; the box clear of the bars when there is room
         { sot::View h = v; h.b = 100; h.bw = 22; h.first = n - 50; h.last = n - 1; h.X = [&](int i) { return (double)((i - h.first) * 22 + 11); }; h.readX = 50 * 22 + 20; h.r = h.readX + 400;

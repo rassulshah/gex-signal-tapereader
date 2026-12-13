@@ -30,11 +30,13 @@
 
 namespace sot {
 
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.0.1";   // 1.0.1 (2026-12-13 12:50 CT Rassul "also for the sot line create a subtle gray 0 line"): a 1 px dark grey zero line across the pane, under the bars
+// was VERSION = "1.0.0";
 static const int ZZ = 3;                 // the 3-bar High / Low ZigZag
 static const double AXIS_PAD = 1.25;     // the pane's value axis = +-1.25 x the biggest visible thrust (room for the ratio labels); bars use the same scale
 static const unsigned C_UPB = 0x003D8BFF, C_DNB = 0x00E04848;   // his RTL: Up blue, Dn red (IRT COLOR = 0x00RRGGBB)
 static const unsigned C_TXT = 0x00FFFFFF, C_LABEL = 0x0094A3B8, C_BOXBG = 0x000D0D0D, C_BOXLN = 0x00888888;
+static const unsigned C_ZERO = 0x00404040;   // (1.0.1) the subtle grey zero line
 
 struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0; };      // t = the candle's END in Central time, seconds (for the box text)
 struct Piv { int bar = 0, side = 0; double px = 0; bool live = false; long long t = 0; };   // t = its candle's time (the session) // side +1 = a pivot high, -1 = a pivot low; live = the forming leg's extreme
@@ -132,6 +134,7 @@ inline std::vector<Prim> layout(const std::vector<Bar>& B, const std::vector<Th>
     const double mx = maxIn(T, a, z);
     const int y0 = (v.t + v.b) / 2, half = std::max(4, (int)std::lround((v.b - v.t) / 2.0 / AXIS_PAD));   // = IRT's axis (scale(): +-AXIS_PAD x mx)
     const int hw = std::max(1, (int)std::lround(v.bw * 0.35));
+    { Prim z; z.fill = true; z.x0 = v.l; z.x1 = v.r; z.y0 = y0; z.y1 = y0; z.col = C_ZERO; P.push_back(z); }   // (1.0.1) the zero line, first = under the bars
     int lastLblR = -100000, lastLblRd = -100000;
     if (mx > 0) for (const Th& t : T) {
         if (t.bar < a || t.bar > z) continue;
