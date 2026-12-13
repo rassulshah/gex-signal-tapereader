@@ -15,7 +15,8 @@
 #include <algorithm>
 
 namespace l5 {
-static const char* const VERSION = "1.4.0";   // (1.4.0 = lsHodLod 2.64.0, Rassul 2026-12-13 13:13 CT "the 7 day will only mention 1 level using our levels approach of showing Session levels first", 13:49 "the panel should be using the same as the stats", 14:06 "update and build"): each cell shows ONE level - the first of the row's names that the HOD / LOD stats track (overnight / London / Asia, prior hour, prior day, prior full session, DPoc, VAH / VAL; the nightly lists them in that order); none = "-"; Favorite counts those
+static const char* const VERSION = "1.4.1";   // (1.4.1) Rassul 2026-12-13 16:22 CT "you may need to abreviate to LHI and AHI etc.", 16:23 "make the font slightly smaller in the stops run box": a cell / the Favorite shows LHI / LLO / AHI / ALO
+// was static const char* const VERSION = "1.4.0";   // (1.4.0 = lsHodLod 2.64.0, Rassul 2026-12-13 13:13 CT "the 7 day will only mention 1 level using our levels approach of showing Session levels first", 13:49 "the panel should be using the same as the stats", 14:06 "update and build"): each cell shows ONE level - the first of the row's names that the HOD / LOD stats track (overnight / London / Asia, prior hour, prior day, prior full session, DPoc, VAH / VAL; the nightly lists them in that order); none = "-"; Favorite counts those
 // was static const char* const VERSION = "1.3.0";   // (1.3.0, Rassul 2026-12-01 09:26 CT "lets make it last 7 and slightly move the box higher so it doesnt take up any more space below"): up to 7 days; the panel keeps the bottom edge the 5-day panel had and grows UP (never lower)
 // was "1.2.0";   // (1.2.0, Rassul 2026-12-01 08:27-08:28 CT "remove last 5 days swept with favorite and add the most frequent level swept for lod and hod", "bui"): no title; a Favorite row under the headers = the level swept most often in each column over the days shown ("PhrL 3 of 5", a tie "PhrH / ONH 2 of 5")
 // was "1.1.0";   // (1.1.0, Rassul 2026-12-01 08:21-08:24 CT "i want another format where i can see the lod in a column and hod in a column", "make it less wide", "ceenter lod and hod on its column", "build"; Swept-Box-Columns.html): one row per day - Day | LOD | HOD, the 1st extreme's time boxed in amber
@@ -43,8 +44,9 @@ inline bool statsLevel(const std::string& n) {
     static const char* const S[15] = { "ONH", "ONL", "LonHI", "LonLO", "AsiaHI", "AsiaLO", "PhrH", "PhrL", "PDH", "PDL", "PFH", "PFL", "DPoc", "VAH", "VAL" };
     for (const char* x : S) { if (n == x) return true; }
     return false; }
+inline std::string shortLv(const std::string& n) { return n == "LonHI" ? "LHI" : n == "LonLO" ? "LLO" : n == "AsiaHI" ? "AHI" : n == "AsiaLO" ? "ALO" : n; }   // (1.4.1)
 inline std::string oneLevel(const std::string& lv) {
-    size_t p = 0; while (p < lv.size()) { size_t q = lv.find(' ', p); if (q == std::string::npos) q = lv.size(); const std::string nm = lv.substr(p, q - p); if (statsLevel(nm)) return nm; p = q + 1; }
+    size_t p = 0; while (p < lv.size()) { size_t q = lv.find(' ', p); if (q == std::string::npos) q = lv.size(); const std::string nm = lv.substr(p, q - p); if (statsLevel(nm)) return shortLv(nm); p = q + 1; }   // (1.4.1) the short name
     return std::string(); }
 // "-" = none; else 1-2 names of letters / digits, one space between, each <= 12 chars
 inline bool levels(const std::string& s, std::string& out) {

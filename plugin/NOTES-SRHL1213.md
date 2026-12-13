@@ -60,3 +60,21 @@ shared one-month reader is the follow-up); 5-min rows at :00 / :15 / :30 / :45 i
 
 ## Not verified (needs his IRT)
 The SR row and the box at the bottom centre on his charts after the restart; the Stops column with real R / S pivots.
+
+## 2.64.1 / Price Wave 1.94.1 (Sun 2026-12-13, after the 2.64.0 build, not yet installed)
+Rassul: 16:20 "if pdh has gone through then the stops are run ."; 16:22 "yes, because its stops were run already";
+16:22 "you may need to abreviate to LHI and AHI etc."; 16:23 "and make the font slightly smaller in the stops run box."
+| Part | Version | Change |
+|---|---|---|
+| HodLodStops.h | 1.3.1 | a level already gone through before today's session is LISTED under Stops run (no time), not left out |
+| HodLodStops.h / HodLod.cpp | 1.3.1 / 2.64.1 | Stops column text 9 pt (was 10); measured and drawn at 9 |
+| HodLodStops.h / HodLodLast5.h | 1.3.1 / 1.4.1 | short names LHI / LLO / AHI / ALO in the Stops column and the 7-day panel (level keys unchanged) |
+| CobBoxLogic.h (Price Wave) | 1.11.1 / 1.94.1 | the RS box SR and Signal chips use the same short names ("SR LLO", "Cob AHI") |
+Tests: t_hl2640 52/0 (before-session run listed with no time, short names, 9 pt items); t_cbx 74/0 (+3: short names); t_hl2540 /
+2550 / 2560 / 2570 updated to the short names (2550 line 52 now checks "LHI"); all 44 HodLod suites re-run against a 2.64.0 overlay:
+the only differences are the intended names (old version-text fails unchanged); MinGW against the real SDK: same warnings, 0 errors.
+Independent review (16:45): no code bugs. Open (follow-up, not in this build): "before" = the session OPENED beyond the level; a PWL / PDL
+gone through earlier and back inside by 5 PM still shows under Stops resting (needs the earlier sessions' bars or a nightly "taken" flag);
+the box can grow a row when levels run before the session (check his ChartView export after the restart); the short-name map exists 4
+times (NowLevels, HodLodStops, HodLodLast5, CobBoxLogic) - one shared header later.
+Not verified until his IRT restart: the 9 pt text width in the live box, the short names on his charts.

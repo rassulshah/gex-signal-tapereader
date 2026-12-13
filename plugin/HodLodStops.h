@@ -23,14 +23,17 @@
 #include <cstdio>
 
 namespace stp {
-static const char* const VERSION = "1.3.0";   // (1.3.0 = lsHodLod 2.64.0, Rassul 2026-12-13 13:26-14:06 CT, sr-row-hodlod-mockup.html, "update and build"): the column moves FIRST in the HOD / LOD box (the host lays it out at the box's left);
+static const char* const VERSION = "1.3.1";   // (1.3.1) Rassul 2026-12-13 16:22 CT "you may need to abreviate to LHI and AHI etc.", 16:23 "make the font slightly smaller in the stops run box": LHI / LLO / AHI / ALO shown; the column text 9 pt (FS); 16:22 levels run before the session listed under Stops run with no time
+// was static const char* const VERSION = "1.3.0";   // (1.3.0 = lsHodLod 2.64.0, Rassul 2026-12-13 13:26-14:06 CT, sr-row-hodlod-mockup.html, "update and build"): the column moves FIRST in the HOD / LOD box (the host lays it out at the box's left);
 //   "Stops run" uses the arrows of "Stops resting" (13:39 "use arrows just like you use in the stops resting") - red up = highs, green down = lows; a prior-day / weekly level
-//   price was ALREADY beyond when the session started is not listed as run (13:26 "is the stops run, stops already taken?" - PDL / PWL were broken before the session);
+//   price was ALREADY beyond when the session started is listed under "Stops run" without a time (16:20 "if pdh has gone through then the stops are run",
+//   16:22 "yes, because its stops were run already") and never counted again (13:26 "is the stops run, stops already taken?");
 //   the levels in our order (overnight, London, Asia, prior hour, then daily, then weekly - 2026-12-01 "overnight first, lon, asia, phr, then daily and weekly"); the
 //   standing 3-hour pivots R1 / R2 (highs) and S1 / S2 (lows) take part in "Stops resting" (13:38 "does stops resting consider S1 R1"), one name per price
 // was static const char* const VERSION = "1.2.1";   // (1.2.1, Rassul 2026-11-29 15:14 CT screenshot "make the stops part of the box a little wider beause it is taking up addtional line below making the entire box [wider]", 15:17 "go"): the run lines hold 3 names a line (was 2), so "Highs AsiaHI PDH PFH" / "Lows PhrL LonLO PDL" stay on one line each and the HOD / LOD box keeps its height; the column is as wide as its widest line. was "1.2.0";   // (1.2.0, Rassul 2026-11-26 19:01-19:10 CT + 11-27 08:15-08:16 "go": a Swept chip has a 2nd smaller line "5:45 \xB7 14h 15m" (time run \xB7 how long ago); R1 / R2 / S1 / S2 = stops on the Next line; the section can draw INSIDE the HOD / LOD box ("needs to be a part of the hod box"))
 // was "1.1.1";   // (1.1.1, Rassul 2026-11-26 18:57 CT, ES screenshot two "Stops" chips on PFH / PDH 7256.25: "if multiple levels are the same, show only one badge"; the "Stops resting" arrows printed as "â†‘" on his chart - drawn as lines now, as the Level line)
 static const int ROW = 16, PX = 8, GAP = 6;
+static const int FS = 9;   // (1.3.1, 16:23 "make the font slightly smaller in the stops run box") the column's text size (was 10); the host measures at FS
 static const unsigned C_BG = 0x000B0F14, C_EDGE = 0x00444444, C_SEPV = 0x002A2F36, C_HEAD = 0x009A9A9A, C_TXT = 0x00E5E7EB,
                       C_RED = 0x00EF4444, C_GREEN = 0x0022C55E;
 static const char* const UP = "\xE2\x86\x91", * const DN = "\xE2\x86\x93";
@@ -40,9 +43,9 @@ struct Bar { long long t = 0; double h = 0, l = 0, c = 0; double o = NAN; };    
 struct Def { const char* key; const char* show; bool hi; int form; };   // form: -1 session start, -2 RTH open, -3 London end, else CT minute
 // order = session, daily, weekly (Rassul 15:18 "session levels first, then daily ... then weekly"); (1.3.0, 2026-12-01 "overnight first, lon, aisa, phr, then daily and weekly")
 static const Def DEFS[16] = {
-    { "ONH", "ONH", true, -2 }, { "LonHI", "LonHI", true, -3 }, { "AsiaHI", "AsiaHI", true, 120 }, { "PHH", "PhrH", true, -2 },
+    { "ONH", "ONH", true, -2 }, { "LonHI", "LHI", true, -3 }, { "AsiaHI", "AHI", true, 120 }, { "PHH", "PhrH", true, -2 },   /* (1.3.1) short names shown */
     { "PDH", "PDH", true, -1 }, { "PFH", "PFH", true, -1 }, { "PWH", "PWH", true, -1 }, { "CWH", "CWH", true, -1 },
-    { "ONL", "ONL", false, -2 }, { "LonLO", "LonLO", false, -3 }, { "AsiaLO", "AsiaLO", false, 120 }, { "PHL", "PhrL", false, -2 },
+    { "ONL", "ONL", false, -2 }, { "LonLO", "LLO", false, -3 }, { "AsiaLO", "ALO", false, 120 }, { "PHL", "PhrL", false, -2 },
     { "PDL", "PDL", false, -1 }, { "PFL", "PFL", false, -1 }, { "PWL", "PWL", false, -1 }, { "CWL", "CWL", false, -1 } };
 inline int defOf(const std::string& n0) {
     const std::string n = n0 == "AHI" ? "AsiaHI" : n0 == "ALO" ? "AsiaLO" : n0 == "LHI" ? "LonHI" : n0 == "LLO" ? "LonLO" : n0;   // (1.1.0) the Level line's short names
@@ -74,7 +77,7 @@ inline Out compute(const std::vector<Lv>& keys, const std::vector<Bar>& bars, in
         const int f = D.form == -1 ? -1 : D.form == -2 ? openMin : D.form == -3 ? lonEnd : D.form;
         const int fS = f < 0 ? -1 : sessMin(f);
         if (D.form == -1 && first && (D.hi ? bars.front().o > k.px : bars.front().o < k.px)) {   // (1.3.0) a prior-day / weekly level the session opened beyond
-            x.run = true; x.before = true; x.runT = bars.front().t; L.push_back(x); continue; }
+            x.run = true; x.before = true; x.runT = 0; L.push_back(x); continue; }   // runT 0: run before this session (no time shown)
         for (const Bar& b : bars) {
             const int mod = (int)(((b.t % 86400) + 86400) % 86400 / 60), bs = sessMin(mod);
             if (fS >= 0 && bs <= fS) continue;   // the bar ENDS inside / before the level's window: the level is not formed yet
@@ -84,7 +87,7 @@ inline Out compute(const std::vector<Lv>& keys, const std::vector<Bar>& bars, in
     }
     std::sort(L.begin(), L.end(), [](const Lvl& a, const Lvl& b) { return a.order < b.order; });
     O.all = L;
-    for (const Lvl& x : L) if (x.run && !x.before) (x.hi ? O.runHi : O.runLo).push_back(x);   // (1.3.0) not the ones broken before the session
+    for (const Lvl& x : L) if (x.run) (x.hi ? O.runHi : O.runLo).push_back(x);   // (1.3.0, 16:22) incl. the ones run before the session: their stops were run already
     std::vector<Lvl> up, dn;
     if (std::isfinite(last)) for (const Lvl& x : L) { if (x.run) continue; if (x.hi && x.px > last) up.push_back(x); if (!x.hi && x.px < last) dn.push_back(x); }
     if (standing && std::isfinite(last)) for (const Lv& z : *standing) {   // (1.3.0) R1 / R2 above, S1 / S2 below; a price a key level already has keeps the key level's name
@@ -130,7 +133,7 @@ inline Draw layout(const Out& O, const std::function<int(const std::string&, boo
     if (bottom - H < top) { D.why = "no room (" + std::to_string(H) + " px tall)"; return D; }
     D.l = inBox ? left - PX : left - 1; D.r = left + W; D.b = bottom; D.t = bottom - H;
     if (!inBox) D.items.push_back(Item{ 0, D.l, D.t, D.r, D.b, "", C_EDGE, C_BG, false });
-    auto text = [&](int x, int y, const std::string& s, unsigned col, bool bold) { const int w = M(s, bold); D.items.push_back(Item{ 1, x, y, x + w, y + ROW, s, col, 0, bold }); return w; };
+    auto text = [&](int x, int y, const std::string& s, unsigned col, bool bold) { const int w = M(s, bold); D.items.push_back(Item{ 1, x, y, x + w, y + ROW, s, col, 0, bold, FS }); return w; };   // (1.3.1) FS pt
     const int x0 = left + PX; int y = D.t + 3;
     text(x0, y, tR, C_HEAD, false); y += ROW + 1; D.items.push_back(Item{ 2, x0, y, D.r - PX, y, "", C_SEPV, 0, false }); y += 2;
     auto arrow = [&](int x, int yy, int dir, unsigned col) {   // (1.1.1) a shaft + two head strokes (IRT's font has no arrow glyph)

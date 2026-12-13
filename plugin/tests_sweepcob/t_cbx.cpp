@@ -115,6 +115,11 @@ int main(int argc, char** argv) {
             for (const cbx::RsChip& c : q) { if (c.pre == "NQ") nq = &c; if (c.pre == "6E") e6 = &c; if (c.pre == "CL") cl = &c; }
             C(nq && nq->sr.dir == -1 && nq->sr.lv == "ONH" && nq->sr.t == 999600 && nq->srTop() == "SR ONH" && e6 && e6->sr.dir == 1 && e6->srTop() == "SR 4HL" && cl && cl->sr.dir == 0 && cl->srTop() == "-",
               "(1.11.0) SR: each market's newest run, EU on the 6E chip, none = '-'");
+            {   // (1.11.1, Rassul 16:22 "you may need to abreviate to LHI and AHI etc.") the SR / Signal chips show the short names
+                cbx::RsChip k; k.sr.dir = 1; k.sr.lv = "LonLO"; k.sig.k = 'C'; k.sig.lv = "AsiaHI";
+                C(k.srTop() == "SR LLO" && k.sigTop() == "Cob AHI", "(1.11.1) short names LonLO -> LLO, AsiaHI -> AHI");
+                k.sr.lv = "PFL/PDL / LonLO"; C(k.srTop() == "SR PFL/PDL / LLO", "(1.11.1) combined names keep their separators");
+                k.sr.lv = "ONH"; k.sig.lv = "LonHI"; C(k.srTop() == "SR ONH" && k.sigTop() == "Cob LHI", "ON names unchanged, LonHI -> LHI"); }
             std::vector<cbx::RsChip> q9 = rr, q10 = rr; cbx::attachSR(q9, in, 999600 + cbx::SR_MAX_S); cbx::attachSR(q10, in, 999700 + cbx::SR_MAX_S + 1);
             bool s9 = false, s10 = false; for (const cbx::RsChip& c : q9) if (c.pre == "NQ") s9 = c.sr.dir != 0; for (const cbx::RsChip& c : q10) if (c.pre == "NQ" || c.pre == "6E") s10 = s10 || c.sr.dir != 0;
             C(s9 && !s10, "(1.11.0) SR: shown up to 90 minutes after the run's candle, not after");

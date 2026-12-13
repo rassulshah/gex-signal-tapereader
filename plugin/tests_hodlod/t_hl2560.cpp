@@ -43,11 +43,11 @@ int main() {
         if (it.k == 0) { stp::Box b{ it.l, it.t, it.r, it.b }; for (const stp::Box& p : bx) if (stp::hit(b, p)) over = true; for (const stp::Box& p : av) if (stp::hit(b, p)) inBox = true; bx.push_back(b); } }
     C(sw == 2 && stp_ >= 4, "2 Swept (PDH, PFH) + the Stops chips on screen: " + t);
     C(!over && !inBox, "chips never on each other or on a box");
-    C(t.find("PDH=Swept 5:45") != std::string::npos && t.find("PFH=Swept 6:21") != std::string::npos && t.find("LonLO=Stops") != std::string::npos && t.find("DPoc") == std::string::npos, "names: " + t);
+    C(t.find("PDH=Swept 5:45") != std::string::npos && t.find("PFH=Swept 6:21") != std::string::npos && t.find("LLO=Stops") != std::string::npos && t.find("DPoc") == std::string::npos, "names: " + t);
     { bool centred = false; for (const stp::Item& it : ch) if (it.k == 0 && it.s.empty() && std::abs((it.l + it.r) / 2 - 450) <= 1) centred = true; C(centred, "the first chip in the centre of the price area"); }
     { const std::vector<stp::Item> none = stp::chips(O, yOf, M, 0, 900, 30, 60, av); bool far = false; for (const stp::Item& it : none) if (it.t < 30 || it.b > 60) far = true; C(!far, "off-screen levels get no chip"); }
     // (1.1.1, 18:57 "if multiple levels are the same, show only one badge") ONH / LonHI / AsiaHI 7254.75 = one chip; PFH + PDH at one price = one chip
-    C(t.find("ONH/LonHI/AsiaHI=Stops") != std::string::npos && t.find("ONH=Stops") == std::string::npos, "same price: one chip: " + t);
+    C(t.find("ONH/LHI/AHI=Stops") != std::string::npos && t.find("ONH=Stops") == std::string::npos, "same price: one chip: " + t);
     { std::vector<stp::Lv> k = { { "PFH", 7256.25 }, { "PDH", 7256.25 }, { "PDL", 7232.5 } };
       std::vector<stp::Bar> b = { { A(2026, 11, 27, 9, 0), 7250, 7240, 7245 } };
       const stp::Out o = stp::compute(k, b, 510, 0.25, 7245); std::string tt;

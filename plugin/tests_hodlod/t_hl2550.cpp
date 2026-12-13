@@ -31,9 +31,9 @@ int main() {
     // 11:54 AM, the end of the Thanksgiving session (price 7232.75)
     std::vector<stp::Bar> B = bars(abs_(2026, 11, 26, 11, 57));
     const stp::Out O = stp::compute(K, B, 510, 0.25, B.back().c);
-    C(O.ok && nm(O.runHi) == "ONH LonHI AsiaHI PhrH PDH PFH" /* (1.3.0) our order */, "11:54 highs run: " + nm(O.runHi));
+    C(O.ok && nm(O.runHi) == "ONH LHI AHI PhrH PDH PFH" /* (1.3.1) short names */ /* (1.3.0) our order */, "11:54 highs run: " + nm(O.runHi));
     C(nm(O.runLo) == "PhrL", "11:54 lows run (1.1.0 Asia to 2:00 AM: the 1:12 AM bar is inside Asia): " + nm(O.runLo));
-    C(nm(O.restUp) == "CWH PWH" && nm(O.restDn) == "LonLO AsiaLO", "11:54 resting: " + nm(O.restUp) + " / " + nm(O.restDn));
+    C(nm(O.restUp) == "CWH PWH" && nm(O.restDn) == "LLO ALO", "11:54 resting: " + nm(O.restUp) + " / " + nm(O.restDn));
     for (const stp::Lvl& x : O.runHi) C(x.name != "DPoc" && x.name != "VAH" && x.name != "WPoc", "no volume levels");
     // 8:00 AM (price 7244.75): PDH 5:45 PM, PFH 6:21 PM run overnight; AsiaHI = 7254.75 touched, not run
     B = bars(abs_(2026, 11, 26, 8, 0));
@@ -47,11 +47,11 @@ int main() {
       stp::Out o = stp::compute(k, b, 510, 0.25, 100); C(nm(o.runHi) == "PDH", "inside Asia only PDH runs: " + nm(o.runHi));
       b.push_back(stp::Bar{ abs_(2026, 11, 26, 3, 0), 101, 89, 95 });                       // 3:00 AM London: above AsiaHI, below PDL
       o = stp::compute(k, b, 510, 0.25, 95);
-      C(nm(o.runHi) == "AsiaHI PDH" && nm(o.runLo) == "PDL", "London through AsiaHI and PDL (16:18): " + nm(o.runHi) + " / " + nm(o.runLo));
+      C(nm(o.runHi) == "AHI PDH" && nm(o.runLo) == "PDL", "London through AsiaHI and PDL (16:18): " + nm(o.runHi) + " / " + nm(o.runLo));
       b.push_back(stp::Bar{ abs_(2026, 11, 26, 7, 30), 101.5, 95, 96 });                    // 7:30 still London: LonHI not formed yet
-      o = stp::compute(k, b, 510, 0.25, 96); C(!has(nm(o.runHi), "LonHI") && !has(nm(o.runHi), "ONH"), "LonHI / ONH not before their windows");
+      o = stp::compute(k, b, 510, 0.25, 96); C(!has(nm(o.runHi), "LHI") && !has(nm(o.runHi), "ONH"), "LonHI / ONH not before their windows");
       b.push_back(stp::Bar{ abs_(2026, 11, 26, 8, 36), 101.5, 96, 101 });                   // 8:36 RTH
-      o = stp::compute(k, b, 510, 0.25, 101); C(nm(o.runHi) == "ONH LonHI AsiaHI PDH", "after the open: " + nm(o.runHi));
+      o = stp::compute(k, b, 510, 0.25, 101); C(nm(o.runHi) == "ONH LHI AHI PDH", "after the open: " + nm(o.runHi));
       std::vector<stp::Bar> t = { { abs_(2026, 11, 26, 9, 0), 100.0, 95, 99 } };          // a touch of PDH (no tick through)
       o = stp::compute(k, t, 510, 0.25, 99); C(!has(nm(o.runHi), "PDH"), "a touch is not a run"); }
     C(!stp::compute({}, B, 510, 0.25, 1).ok && !stp::compute(K, {}, 510, 0.25, 1).ok && !stp::compute(K, B, 510, 0, 1).ok, "no keys / bars / tick: not drawn");
@@ -61,7 +61,7 @@ int main() {
     int lines = 0; bool hiLab = true, loLab = true, upA = false;   /* (1.3.0) no Highs / Lows words: arrows */ int yRest = -1, yRun = -1;
     for (const stp::Item& it : D.items) {
         if (it.k != 1) continue;
-        if (it.s == "ONH LonHI AsiaHI" || it.s == "PhrH PDH PFH" || it.s == "PhrL") lines++;   // (HodLodStops 1.2.1) 3 names a line
+        if (it.s == "ONH LHI AHI" || it.s == "PhrH PDH PFH" || it.s == "PhrL") lines++;   // (HodLodStops 1.2.1) 3 names a line
         if (it.s == "Highs") hiLab = false;
         if (it.s == "Lows") loLab = false;
         if (it.s == "Stops resting") yRest = it.t;

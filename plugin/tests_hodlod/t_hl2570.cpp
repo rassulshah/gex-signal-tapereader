@@ -43,7 +43,7 @@ int main() {
     C(t.find("PFH=Swept 6:21 \xB7 13h 39m") != std::string::npos, "PFH: 6:21 · 13h 39m: " + t);
     { std::vector<stp::Bar> b2 = b; b2.push_back(stp::Bar{ A(2026, 11, 26, 9, 0), 7260, 7244, 7250 });
       const stp::Out o2 = stp::compute(k, b2, 510, 0.25, 7250); std::string t2; stp::chips(o2, yOf, M, 0, 900, 30, 500, {}, &t2, A(2026, 11, 26, 9, 20));
-      C(t2.find("AsiaHI=Swept 9:00 \xB7 20m") != std::string::npos, "under an hour: '9:00 · 20m': " + t2); }
+      C(t2.find("AHI=Swept 9:00 \xB7 20m") != std::string::npos, "under an hour: '9:00 · 20m': " + t2); }
     { bool tall = false; for (const stp::Item& it : ch) if (it.k == 0 && it.b - it.t > 13) tall = true; C(tall, "a Swept chip is two rows tall"); }
     // R1 / R2 / S1 / S2: stops
     C(stp::status(O, "R2") == 0 && stp::status(O, "S1") == 0 && stp::status(O, "DPoc") == -1 && stp::status(O, "R") == -1, "R1 / R2 / S1 / S2 = stops");
