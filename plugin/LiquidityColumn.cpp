@@ -1,8 +1,10 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.4.0  (2026-12-13)
-// gex-build reads the version from this line:  p->setVersion("1.4.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.4.1  (2026-12-13)
+// gex-build reads the version from this line:  p->setVersion("1.4.1")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.4.1 (2026-12-13 21:12 CT Rassul "explain the nodes" - ES "P 3.2x" was lettered by a crossing at 8:21 PM, before its 20-lot offer existed at
+//          8:47 PM): a box is tested only from when its first big order started counting. LiqProfile.cpp / LiqProfileLogic.h 1.9.1.
 //   1.4.0 (2026-12-13 19:22-19:39 CT Rassul "no pullback liquidity is being identified", "also look at the nq target lqiudiity .. i dont see
 //          the amount of lots", "wasn't it 30 seconds ?", "go"): a box needs one big order x 30 s of counted lots x seconds (was 2 min - ES
 //          15 lots x 77 s and 20 lots x 52 s showed nothing tonight); 19:45 his pick "Peak lots": a box's size = the most lots of big orders resting
@@ -31,5 +33,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.4.0"
+#define LQC_HOST_VERSION "1.4.1"
 #include "LiqProfile.cpp"

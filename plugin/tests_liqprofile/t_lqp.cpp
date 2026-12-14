@@ -1,6 +1,7 @@
 // t_lqp.cpp - LiqProfileLogic.h tests (g++ -std=c++17 -fsanitize=address,undefined -Wall -Wextra -Werror -I.. t_lqp.cpp)
 #include "../LiqProfileLogic.h"
 #include <cstdio>
+#include <algorithm>
 #include <array>
 static int fails = 0, n = 0;
 #define CHECK(c) do { ++n; if (!(c)) { ++fails; std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -93,6 +94,24 @@ int main() {
     Tracker R3; R3.big = 10; R3.reopen(oid, op, 2100); R3.onEvent(ev(MOD, 1, 100.0, 40, 77, 2500)); R3.onEvent(ev(DEL, 1, 100.0, 40, 77, 2600));
     CHECK(R3.segs.size() == 1 && R3.segs[0].t0 == 2500 && R3.segs[0].t1 == 2600);   // counted from the confirming event
     Tracker R4; R4.big = 10; R4.reopen(oid, op, 2100); R4.dropStale(2100 + UNCONF_S - 1); CHECK(R4.live.size() == 1); R4.dropStale(2100 + UNCONF_S + 1); CHECK(R4.live.empty() && R4.stale == 1);
+    // (1.9.1) a reloaded order's end is marked: heard of and gone before resting again = a Gone at that event (recorded); never heard of = unseen
+    // at its last known time (the unload, not recorded); one that rested again ends as a normal piece (no Gone)
+    CHECK(R2.gones.size() == 1 && R2.gones[0].t == 2500 && !R2.gones[0].unseen && R2.gones[0].size == 40 && R2.gones[0].px == 100.0
+          && std::count(R2.out.begin(), R2.out.end(), std::string("G|2500|1|100|40|0")) == 1);
+    CHECK(R3.gones.empty());
+    CHECK(R4.gones.size() == 1 && R4.gones[0].unseen && R4.gones[0].t == op.t0 && R4.out.empty());   // saved not given: its t0
+    { Tracker R6; R6.big = 10; R6.reopen(oid, op, 2100, 2000); R6.dropStale(2100 + UNCONF_S + 1); CHECK(R6.gones.size() == 1 && R6.gones[0].t == 2000 && R6.gones[0].unseen); }
+    { Tracker R7; R7.big = 10; R7.reopen(oid, op, 2100, 2000); R7.onEvent(ev(FILL, 1, 100.0, 40, 77, 2300));
+      CHECK(R7.segs.empty() && R7.gones.size() == 1 && R7.gones[0].t == 2300 && R7.fills.size() == 1 && R7.fills[0].lots == 40); }
+    { Tracker R8; R8.big = 10; R8.reopen(oid, op, 2100, 2000); R8.onEvent(ev(FILL, 1, 100.0, 35, 77, 2300));   // filled under big: counting ends there
+      CHECK(R8.gones.size() == 1 && R8.gones[0].t == 2300 && R8.live.count(oid) && R8.live[oid].remnant); }
+    { Tracker R9; R9.big = 10; R9.reopen(oid, op, 2100, 2000); R9.onEvent(ev(MOD, 1, 101.0, 40, 77, 2300));    // moved: a Gone at the old price; a normal order after
+      CHECK(R9.gones.size() == 1 && R9.gones[0].px == 100.0 && R9.live[oid].rT == 0); R9.onEvent(ev(DEL, 1, 101.0, 40, 77, 2310)); CHECK(R9.gones.size() == 1); }
+    { Tracker Rt; Rt.big = 10; Rt.reopen(oid, op, 2100, 2000);   // traded through while unconfirmed: a Gone at the candle that went through
+      Rt.tradedThrough(2220, 2160, 99.5, 100.5, 2220); Rt.tradedThrough(2400, 2340, 99.5, 100.5, 2400);
+      CHECK(Rt.live.empty() && Rt.gones.size() == 1 && Rt.gones[0].t == 2220 && !Rt.gones[0].unseen); }
+    { Gone gn; CHECK(parseLine("G|2500|1|100|40|0", s, f, h, k, nullptr, nullptr, nullptr, &gn) && k == 7 && gn.t == 2500 && gn.side == 1 && gn.px == 100.0 && gn.size == 40 && !gn.unseen);
+      CHECK(!parseLine("G|2500|2|100|40|0", s, f, h, k, nullptr, nullptr, nullptr, &gn) && !parseLine("G|2500|1|100|0|0", s, f, h, k) && !parseLine("G|2500|1|100|40", s, f, h, k)); }
     // (1.4.0, review M3) the feed went dark: what rested is ended at the last event and unconfirmed until heard of again
     Tracker R5; R5.big = 10; R5.onEvent(ev(NEW, 1, 100.0, 40, 8, 1000)); R5.suspendAll(1500, 3000); CHECK(R5.segs.size() == 1 && R5.segs[0].t1 == 1500 && !R5.live[8].conf);
     R5.onEvent(ev(MOD, 1, 100.0, 40, 8, 3100)); R5.onEvent(ev(DEL, 1, 100.0, 40, 8, 3200)); CHECK(R5.segs.size() == 2 && R5.segs[1].t0 == 3100);
@@ -154,6 +173,26 @@ int main() {
       CHECK(build(Rv, 100, 800, 112, 1000, B, 1559, heartAll()).lots[1] == 0 && build(Rv, 100, 800, 112, 1000, B, 1561, heartAll()).lots[1] == 10);
       Rv.boxS = 120; Rv.boxSAsia = 0; CHECK(Rv.restFor(1500) == 30 && Rv.restFor(9 * 3600) == 120);   // (review H3) the day's rest is not Asia's
       Rv.boxS = 10; CHECK(Rv.restFor(9 * 3600) == 30); }   // never under MIN_REST_S
+    // (1.9.1 review) a box is tested from when it first held enough to be shown (1.5x the divisor, or its own peak if under) - an earlier
+    // small order does not start it; an earlier order big enough does (a 40-lot tested, then more came)
+    {   Tracker Fs; Fs.big = 10; Fs.onEvent(ev(NEW, 1, 101.5, 10, 70, 1100)); Fs.onEvent(ev(DEL, 1, 101.5, 10, 70, 1250));   // 10 lots: under 1.5x
+        Fs.onEvent(ev(NEW, 1, 101.5, 40, 71, 1500)); Fs.onEvent(ev(DEL, 1, 101.5, 40, 71, 1650));
+        Fs.onEvent(ev(NEW, 1, 104.5, 20, 72, 1000)); Fs.onEvent(ev(DEL, 1, 104.5, 20, 72, 1800)); Fs.sortSegs();   // box 4: divisor (40 + 20) / 8 = 7.5, 1.5x = 11.25
+        const Profile Ps = build(Fs, 100, 800, 112, 1000, bars(111, 106, 20), 1900, heartAll());
+        CHECK(Ps.lots[1] == 40 && Ps.first[1] == 1530 && Ps.lots[4] == 20 && Ps.first[4] == 1030);
+        PeakAcc pa; pa.add(10, 50, 5); pa.add(20, 30, 7); pa.add(60, 90, 12); CHECK(pa.peak() == 12 && pa.reachAt(12) == 20 && pa.reachAt(5) == 10 && pa.reachAt(13) == 0); }
+    // (1.9.1) a box is tested only from when its first big order started counting (ES Dec 13: "P 3.2x" from a crossing 26 min before its offer)
+    {   std::vector<Bar> Bx = bars(111, 106, 20);   // window from t2 = 1000; candles end 960 + 60 k
+        Bx[3].l = 101.2; Bx[3].c = 101.5; Bx[4].l = 101.1; Bx[4].c = 100.5;          // price crosses box 1 (101-102) and closes through it at 1140-1200
+        Tracker Fb; Fb.big = 10; Fb.onEvent(ev(NEW, 1, 101.5, 20, 71, 1500)); Fb.onEvent(ev(DEL, 1, 101.5, 20, 71, 1650)); Fb.sortSegs();   // the bid comes at 1500
+        const Profile Pf = build(Fb, 100, 800, 112, 1000, Bx, 1900, heartAll());
+        CHECK(Pf.first[1] == 1530 && Pf.first[0] == 0 && Pf.lots[1] == 20 && Pf.ratio[1] == 8.0);
+        std::map<std::string, Latch> M; long long seq = 0; LatchIn in; in.B = &Bx; in.F = &Fb.fills; in.Q = &Fb.pulls; in.now = 1900; in.readT = 1900; in.spb = 60;
+        CHECK(latchOne(M, seq, "old", false, 101, 102, Pf.ratio[1], true, Pf.w0, 1, in).st == 'P');                        // judged from the window start: the 1140 crossing (the 1.9.0 bug)
+        CHECK(latchOne(M, seq, "new", false, 101, 102, Pf.ratio[1], true, std::max(Pf.w0, Pf.first[1]), 1, in).st == 0 && !M.count("new"));   // from 1530: no test yet
+        Bx[12].l = 101.6; Bx[12].c = 101.8; Bx[13].c = 103; Bx[13].l = 102.5;          // a real test after the bid came (1680-1740): held
+        CHECK(latchOne(M, seq, "new", false, 101, 102, Pf.ratio[1], true, std::max(Pf.w0, Pf.first[1]), 1, in).st == 'H');
+        Targets Tf = buildTargets(Fb, 100, 800, 112, 1000, Bx, 1900); CHECK(Tf.first[0] == 0); }
     // (1.9.0) PEAK lots: two orders one after the other = the bigger, at the same time = the sum; one order's size change is never counted twice
     { Tracker Pk; Pk.big = 10; Pk.minRest = 30;
       Pk.onEvent(ev(NEW, 1, 101.2, 20, 61, 1000)); Pk.onEvent(ev(DEL, 1, 101.2, 20, 61, 1200));

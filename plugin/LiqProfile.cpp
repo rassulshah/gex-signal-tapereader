@@ -77,7 +77,8 @@
 #endif
 
 #define LQP_T135 1796900220LL   // 2026-12-10 10:57 CT (local s): 1.3.5, the only version that booked traded-through orders as fills, was built after this
-#define LQP_VERSION "1.9.0"   // (1.9.0, 2026-12-13 19:39 CT Rassul "go"): the box minimum = 1 big order x 30 s (was 2 min), nightly-tunable per session (MIN_BOX_S*); rows say how their lots left ("40 pulled 7:21 PM")
+#define LQP_VERSION "1.9.1"   // (1.9.1, 21:12 CT) a box's test counts only from when its first big order started counting
+// was #define LQP_VERSION "1.9.0"   // (1.9.0, 2026-12-13 19:39 CT Rassul "go"): the box minimum = 1 big order x 30 s (was 2 min), nightly-tunable per session (MIN_BOX_S*); rows say how their lots left ("40 pulled 7:21 PM")
 // was #define LQP_VERSION "1.8.0"   // (1.8.0, 2026-12-12 18:14 CT Rassul "yes" on the TgPoc mockup v1.0 - 17:48 "like the Tlpoc, i want to identify target poc too", 17:58 "TgPoc", 18:13 "it looks correct"): the column also shows the TgPoc (target POC, lqp::tgPocAt) - "TgPoc <px>" in its header next to the LPoc and a violet line from the extreme candle - and publishes its history for Price Wave's TgPoc badge (LRA_TGC_) and the nightly (TG event lines)
 // was #define LQP_VERSION "1.7.0"   // (1.7.0, 2026-12-11 21:32 CT Rassul "yes", add-ons "Feed the Levels Read, Nightly scoring and tuning, Letters on target and level nodes"): the column (LQP_COLUMN) draws pullback + target + level liquidity with lots and time, during / after a touch, feeds the Levels Read (LRA_PFQ_), publishes the LPoc history for Price Wave's TLpoc (LRA_LPC_) and its event lines; lsLiqProfile itself unchanged
 // was #define LQP_VERSION "1.6.1"   // (1.6.1, 2026-12-11 20:41 CT Rassul "using liquidity column seperately independently", "go"): the engine also builds lsLiquidityColumn (LQP_COLUMN); one writer per day file across both DLLs (board lock LRA_LQDW_)
@@ -155,6 +156,9 @@ static std::string lqYmd(long long localSec) {   // yyyymmdd of a local-seconds 
 static std::string lqHm(long long localSec) { const long long s = ((localSec % 86400) + 86400) % 86400; const int h = (int)(s / 3600), m = (int)(s / 60 % 60);
     char b[16]; std::snprintf(b, sizeof b, "%d:%02d", (h + 11) % 12 + 1, m); return b; }
 
+// (1.9.1 review LOW) the open orders saved in the day files loaded at a key: read from every file first, taken back once after (a second
+// restart within 30 min across midnight: the first reload's V line is in the NEW day's file, so yesterday's O lines need it too)
+struct LQOpens { std::map<long long, std::pair<long long, lqp::Open> > opens; long long lastLoad = 0; };
 struct LQState {
     bool keyed = false; std::string root, mkt; int spb = 0; double tick = 0; long long tickKey = 0; std::string sym, symKey;
     std::string toolPath; long long toolStamp = -2, toolMs = -100000; std::vector<bpt::Tool> tools;
@@ -240,7 +244,9 @@ public:
     void drawTraces(LQState& S, std::vector<RCT>& used);
     void loadTools(LQState& S);
     void loadParams(LQState& S);
-    void loadDay(LQState& S, const std::string& path, long long now);
+    void loadDay(LQState& S, const std::string& path, long long now) { LQOpens o; readDay(S, path, o); reopenAll(S, o, now); }   // one file (tests)
+    void readDay(LQState& S, const std::string& path, LQOpens& o);
+    void reopenAll(LQState& S, const LQOpens& o, long long now);
     void openFeed(LQState& S);
     void drainFeed(LQState& S);
     void flush(LQState& S, bool force);
@@ -324,7 +330,7 @@ bool LiqProfile::identify(LQState& S) {
         loadParams(S);
         const long long now = chartNow(S);
         const int days = spb >= 10800 ? 7 : 2;   // (review #8) a 3-hour+ window spans days
-        for (int d = days - 1; d >= 0; --d) loadDay(S, dayFile(S, now - (long long)d * 86400), now);
+        { LQOpens ops; for (int d = days - 1; d >= 0; --d) readDay(S, dayFile(S, now - (long long)d * 86400), ops); reopenAll(S, ops, now); }   // (1.9.1) every file first
         S.trk.sortSegs();
         S.dayYmd = lqYmd(now); S.dayPath = dayFile(S, now);
         S.writer = lqTakeLock(S.dayPath, (const void*)&S, lqMs());
@@ -343,26 +349,35 @@ void LiqProfile::loadParams(LQState& S) {
         S.trk.bigDay = (ba > 0 || bl > 0) ? big : 0; S.trk.bigAsia = ba; S.trk.bigLon = bl; }   // (1.5.0) the session sizes (none = the day size all day, as before)
 }
 
-void LiqProfile::loadDay(LQState& S, const std::string& p, long long now) {
+void LiqProfile::readDay(LQState& S, const std::string& p, LQOpens& O) {
     if (p.empty()) return;
     std::string txt; if (!lqRead(p, txt, 32u * 1024 * 1024)) return;
-    std::map<long long, std::pair<long long, lqp::Open> > opens;   // id -> (saved, order): the last save of each order
+    auto& opens = O.opens;          // id -> (saved, order): the last save of each order
+    long long& lastLoad = O.lastLoad;   // (1.9.1) the time of the last V line (a load that wrote something)
     lqp::Seg prev; bool prevSeg = false, v140 = false;   // (1.4.0 review M3) the line before: 1.3.5's invented traded-through fill = its S line, then an F of the same order
     size_t i = 0; while (i < txt.size()) { size_t e = txt.find('\n', i); if (e == std::string::npos) e = txt.size(); std::string l = txt.substr(i, e - i); i = e + 1;
         if (!l.empty() && l.back() == '\r') l.pop_back();
         if (l.empty()) continue;
-        lqp::Seg s; lqp::Fill f; long long h = 0, oid = 0, saved = 0; int k = 0; lqp::Open op;
-        if (!lqp::parseLine(l, s, f, h, k, &oid, &op, &saved)) { ++S.loadedBad; continue; }
-        if (k == 6) { v140 = true; prevSeg = false; continue; }
+        lqp::Seg s; lqp::Fill f; long long h = 0, oid = 0, saved = 0; int k = 0; lqp::Open op; lqp::Gone gn;
+        if (!lqp::parseLine(l, s, f, h, k, &oid, &op, &saved, &gn)) { ++S.loadedBad; continue; }
+        if (k == 7) { S.trk.addGone(gn, false); prevSeg = false; continue; }   // (1.9.1) a reloaded order's recorded end
+        if (k == 6) { v140 = true; prevSeg = false; const size_t b = l.rfind('|'); const long long vt = b == std::string::npos ? 0 : std::atoll(l.c_str() + b + 1); if (vt > lastLoad) lastLoad = vt; continue; }
         if (k == 2 && !v140 && f.t >= LQP_T135 && prevSeg && prev.t1 == f.t && prev.side == f.side && prev.px == f.px && prev.size == f.lots) { ++S.droppedInvented; prevSeg = false; continue; }   // (a real FILL writes F, then S)
         prevSeg = k == 1; if (k == 1) prev = s;
         if (k == 1) { S.trk.addSeg(s, false); ++S.loadedSegs; } else if (k == 2) S.trk.addFill(f, false); else if (k == 3) S.heart.insert(h / 60);
         else if (k == 5) S.trk.addPull(f.t, f.side, f.px, f.lots, f.to, false);   // (1.4.0) pulls kept across a restart
         else if (k == 4) { auto it = opens.find(oid); if (it == opens.end() || saved >= it->second.first) opens[oid] = std::make_pair(saved, op); } }
-    // orders still resting at the unload, saved <= 30 min ago: tracked again (their time until the unload is already in the pieces; the gap
-    // while unloaded is not counted). Older saves are dropped - the order may be long gone.
-    for (const auto& kv : opens) { if (now - kv.second.first > lqp::REOPEN_S || now < kv.second.first) continue;
-        lqp::Open o = kv.second.second; o.t0 = now; S.trk.reopen(kv.first, o, now); ++S.reopened; }   // (1.4.0) unconfirmed until the exchange speaks of it
+}
+// orders still resting at the unload, saved <= 30 min ago: tracked again (their time until the unload is already in the pieces; the gap
+// while unloaded is not counted). Older saves are dropped - the order may be long gone.
+void LiqProfile::reopenAll(LQState& S, const LQOpens& O, long long now) {
+    const long long lastLoad = O.lastLoad;
+    for (const auto& kv : O.opens) {
+        // (1.9.1 re-check) only the LAST unload's orders: one saved before the last load (V line) and not saved again ended in that session
+        // (5 s slack: a session that wrote nothing before its unload writes its V line in the same flush, its clock read a moment later)
+        if (now - kv.second.first > lqp::REOPEN_S || now < kv.second.first || kv.second.first < lastLoad - 5) {   // too old to take back: unseen since that unload
+            lqp::Open o = kv.second.second; o.seenT = kv.second.first; S.trk.unseenMark(o); continue; }
+        lqp::Open o = kv.second.second; o.t0 = now; S.trk.reopen(kv.first, o, now, kv.second.first); ++S.reopened; }   // (1.4.0) unconfirmed until the exchange speaks of it
 }
 
 void LiqProfile::feedBars(LQState& S) {
@@ -520,8 +535,9 @@ void LiqProfile::traces(LQState& S, size_t k, long long now) {
         lqp::Trace t = lqp::latchOne(S.latch, S.latchSeq, lqLatchKey(S.tools[k], tgt, i), tgt, lo, hi, ratio, sup, w0, dir, in, force);
         if (t.st) t.bar = bpt::barAtOrBefore(S.T, t.tBar);
         return t; };
-    if (P.ok) for (int i = 0; i <= lqp::ZONE_TOP; ++i) S.pbT[k][(size_t)i] = one(false, i, P.boxLo(i), P.boxHi(i), P.ratio[i], P.dir > 0, P.w0, P.dir, i == P.big);
-    if (G.ok) for (int i = 0; i < lqp::TGT_BOXES; ++i) S.tgT[k][(size_t)i] = one(true, i, G.boxLo(i), G.boxHi(i), G.ratio[i], G.dir < 0, G.w0, G.dir, i == G.big);   // (1.9.0) the biggest box latched under 1.5x too
+    // (1.9.1) a box is judged from when its first big order started counting - a crossing before its liquidity existed is no test of it
+    if (P.ok) for (int i = 0; i <= lqp::ZONE_TOP; ++i) S.pbT[k][(size_t)i] = one(false, i, P.boxLo(i), P.boxHi(i), P.ratio[i], P.dir > 0, std::max(P.w0, P.first[i]), P.dir, i == P.big);
+    if (G.ok) for (int i = 0; i < lqp::TGT_BOXES; ++i) S.tgT[k][(size_t)i] = one(true, i, G.boxLo(i), G.boxHi(i), G.ratio[i], G.dir < 0, std::max(G.w0, G.first[i]), G.dir, i == G.big);   // (1.9.0) the biggest box latched under 1.5x too
 }
 
 void LiqProfile::profiles(LQState& S, long long now) {
@@ -885,6 +901,7 @@ void LiqProfile::loadColParams(LQState& S) {
 void LiqProfile::columnRows(LQState& S, long long now) {
     if (S.rowsAt == S.profMs) return;
     S.rowsAt = S.profMs;
+    S.trk.sortSegs();   // (1.9.1 review) restIn walks the pieces in end order
     S.rows.clear(); S.rowsP = S.rowsT = S.rowsL = S.rowsDuring = 0; S.tgNow = lqp::TgPick();
     const lqp::LatchIn in = lqIn(S, now);
     std::vector<lqn::Row> rly;
@@ -898,7 +915,7 @@ void LiqProfile::columnRows(LQState& S, long long now) {
             r.st = c.st[i]; r.filled = c.fl[i]; r.pulled = c.pl[i]; long long after = 0;
             if (it != S.latch.end()) { r.tTouch = it->second.tTouch; r.tBar = it->second.tBar; after = it->second.a; }
             if (pend) { r.during = true; r.ratio = it->second.ratio; lqn::touchLots(in, r.side, r.lo, r.hi, it->second.a, r.edge, r.filled, r.pulled); }
-            r.rest = lqn::restIn(S.trk, r.side, r.lo, r.hi, r.edge, now, r.st || r.during ? after : 0, now - 3600);
+            r.rest = lqn::restIn(S.trk, r.side, r.lo, r.hi, r.edge, now, r.st || r.during ? after : 0, lqn::leftFrom(now, P.w0));   // (1.9.1) back to the window start
             r.tag = lqn::levelInside(S.lvLevels, r.lo, r.hi); rly.push_back(r); ++S.rowsP; }
         if ((size_t)k < S.tgt.size() && S.tgt[(size_t)k].ok) { const lqp::Targets& G = S.tgt[(size_t)k];
             S.trk.sortSegs(); S.tgNow = lqp::tgPocAt(S.trk, G, now);   // (1.8.0) the TgPoc now (the pieces sorted: tgPocAt binary-searches them by their end)
@@ -912,7 +929,7 @@ void LiqProfile::columnRows(LQState& S, long long now) {
                 if (tr.st && tr.tBar) r.tBar = tr.tBar;
                 if (pend) { r.during = true; r.ratio = it->second.ratio; lqn::touchLots(in, r.side, r.lo, r.hi, it->second.a, r.edge, r.filled, r.pulled); }
                 r.dim = G.frozen && !r.st && !r.during;
-                r.rest = lqn::restIn(S.trk, r.side, r.lo, r.hi, r.edge, now, r.st || r.during ? after : 0, now - 3600);
+                r.rest = lqn::restIn(S.trk, r.side, r.lo, r.hi, r.edge, now, r.st || r.during ? after : 0, lqn::leftFrom(now, G.w0));
                 r.tag = lqn::levelInside(S.lvLevels, r.lo, r.hi); rly.push_back(r); ++S.rowsT; } } }
     std::vector<lqn::Row> lv;
     if (S.lvR.ok || !S.lvR.nodes.empty()) { const long long session = (now + 7 * 3600) / 86400;
@@ -1141,7 +1158,7 @@ extern "C" cppExtension* CreateExtension(void) {
 #else
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.9.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.9.1");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

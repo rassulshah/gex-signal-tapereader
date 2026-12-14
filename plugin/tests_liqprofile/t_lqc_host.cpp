@@ -70,7 +70,7 @@ int main() {
     // the status file (written by calc every 30 s: forced now)
     S->statusMs = -100000; mock::current = &es; x->calc(0);
     {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-180.txt");
-        CHECK(st.find("LiquidityColumn 1.4.0 (engine LiqProfile 1.9.0)") == 0 && st.find("COLUMN,Limit Profile slot 1500-1630") != std::string::npos);
+        CHECK(st.find("LiquidityColumn 1.4.1 (engine LiqProfile 1.9.1)") == 0 && st.find("COLUMN,Limit Profile slot 1500-1630") != std::string::npos);
         CHECK(st.find("box size = peak lots,normal box none yet (zone average)") != std::string::npos && st.find("s at a price,in a box (peak lots) after 30 s,") != std::string::npos);   // (1.4.0)
         CHECK(st.find(",peak lots 30 0 0 40 0 0 0 0,divisor 8.75 (zone average)") != std::string::npos);   // (1.4.0) 30 + 40 of 8 boxes
         CHECK(st.find("COLUMN_LPOC,103.50 box 3 (first highlighted 0) (80% rule: moved up from 100.25)") != std::string::npos && st.find("(another chart writes it)") != std::string::npos);
@@ -86,7 +86,7 @@ int main() {
     S = static_cast<LQState*>(es.data);
     CHECK(S && S->writer);
     { std::string v; CHECK(bb::bbGet(lqLockKey(day), v) && v.rfind("LiquidityColumn:", 0) == 0); }
-    {   const std::string f = get(day); CHECK(f.find("V|1.9.0|") != std::string::npos); }
+    {   const std::string f = get(day); CHECK(f.find("V|1.9.1|") != std::string::npos); }
     // (1.4.0) the nightly's normal box: LRA-LiqColumn-ES.csv NORM_PB -> the divisor and the status; a bad value is left out, the file still loads
     {   std::ofstream pf((root + "/InvestorRT/rtx/lsFlexLevels/LRA-LiqColumn-ES.csv").c_str()); pf << "VERSION|1\nMARKET|ES\nTLPOC_ATR|0.20\nNORM_PB|50\nNORM_PB_ASIA|50\nNORM_PB_LON|50\nNORM_TG|x\n"; }   // every session: the test runs at any hour
     S = static_cast<LQState*>(es.data); S->colParamMs = -100000; S->colParamStamp = -2; cyc(x, es);

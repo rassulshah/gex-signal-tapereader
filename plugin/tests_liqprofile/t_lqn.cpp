@@ -42,15 +42,51 @@ int main() {
     T.live[1] = op(1, 5.5725, 10, now - 600); T.live[2] = op(1, 5.5700, 5, now - 20);   // the second one too new (20 s)
     T.live[3] = op(0, 5.5725, 50, now - 600);                                            // an offer
     { lqp::Open o = op(1, 5.571, 7, now - 300); o.remnant = true; T.live[4] = o; }        // a followed remainder
-    { lqp::Open o = op(1, 5.571, 9, now - 300); o.conf = false; T.live[5] = o; }          // reloaded, never heard of
+    { lqp::Open o = op(1, 5.571, 9, now - 300); o.conf = false; T.live[5] = o; }          // reloaded, not heard of yet: (1.2.1) counts as resting
     T.live[6] = op(1, 5.5748, 40, now - 900);                                            // on the top edge: in (lo, hi] only
     lqn::Rest a = lqn::restIn(T, 1, 5.569, 5.5748, 1, now, now - 700, now - 3600);
-    CHECK(a.lots == 10 && a.oldest == now - 600 && a.fresh == 10 && a.leftAt == 0);
-    a = lqn::restIn(T, 1, 5.569, 5.5748, -1, now, 0, now - 3600); CHECK(a.lots == 50 && a.oldest == now - 900 && a.fresh == 0);
+    CHECK(a.lots == 19 && a.oldest == now - 600 && a.fresh == 19 && a.leftAt == 0);
+    a = lqn::restIn(T, 1, 5.569, 5.5748, -1, now, 0, now - 3600); CHECK(a.lots == 59 && a.oldest == now - 900 && a.fresh == 0);
+    {   // (1.2.1) HG Dec 13: the pieces end at the IRT unload (8:59 PM), the order is reloaded unconfirmed -> resting, not "8 gone 8:59 PM"
+        lqp::Tracker H; H.minRest = 30; lqp::Seg s; s.t0 = now - 1500; s.t1 = now - 960; s.since = now - 1500; s.side = 1; s.px = 5.5725; s.size = 8; H.segs.push_back(s);
+        lqp::Open o = op(1, 5.5725, 8, now - 1500); o.t0 = now - 360; o.conf = false; H.live[9] = o; H.sortSegs();
+        lqn::Rest h = lqn::restIn(H, 1, 5.569, 5.5748, 1, now, 0, now - 3600); CHECK(h.lots == 8 && h.oldest == now - 1500 && h.leftAt == 0);
+        H.live.clear(); h = lqn::restIn(H, 1, 5.569, 5.5748, 1, now, 0, now - 3600); CHECK(h.lots == 0 && h.leftAt == now - 960 && h.leftLots == 8); }   // dropped (never heard of): gone
     lqp::Tracker E; E.minRest = 30; { lqp::Seg s; s.t0 = now - 900; s.t1 = now - 400; s.since = now - 900; s.side = 1; s.px = 5.5725; s.size = 10; E.segs.push_back(s);
       s.t1 = now - 200; s.px = 5.60; E.segs.push_back(s); s.t1 = now + 50; s.px = 5.5725; E.segs.push_back(s); }   // other box / after now
     a = lqn::restIn(E, 1, 5.569, 5.5748, 1, now, 0, now - 3600); CHECK(a.lots == 0 && a.leftAt == now - 400);
     a = lqn::restIn(E, 1, 5.569, 5.5748, 1, now, 0, now - 300); CHECK(a.leftAt == 0);   // pieces before `from` not searched
+    // (1.2.1) leftFrom: an hour back, or the window start when earlier (at most 12 h); an order that left 2 h ago is still found
+    CHECK(lqn::leftFrom(now, 0) == now - 3600 && lqn::leftFrom(now, now - 600) == now - 3600 && lqn::leftFrom(now, now - 7200) == now - 7200
+          && lqn::leftFrom(now, now - 20 * 3600) == now - 12 * 3600);
+    { lqp::Tracker L; L.minRest = 30; lqp::Seg s; s.t0 = now - 9000; s.t1 = now - 7300; s.since = now - 9000; s.side = 1; s.px = 5.5725; s.size = 30; L.segs.push_back(s);
+      lqp::Fill pl; pl.t = now - 7300; pl.side = 1; pl.px = 5.5725; pl.lots = 30; L.pulls.push_back(pl);
+      a = lqn::restIn(L, 1, 5.569, 5.5748, 1, now, 0, now - 3600); CHECK(a.leftAt == 0);   // 1.2.0: lost after an hour -> "0 left"
+      a = lqn::restIn(L, 1, 5.569, 5.5748, 1, now, 0, lqn::leftFrom(now, now - 9500)); CHECK(a.leftAt == now - 7300 && a.leftLots == 30 && a.leftP == 30); }
+    // (1.2.1) orders taken back after a restart: how / when they really left, or unseen since the unload (HG / NQ / EU "N gone 8:59 PM", 12-13)
+    {   const long long U = D0 + 20 * 3600 + 59 * 60;   // the unload, 8:59 PM
+        lqp::Tracker G; G.big = 10; G.minRest = 30;
+        { lqp::Seg s; s.t0 = U - 1200; s.t1 = U; s.since = U - 1200; s.side = 1; s.px = 5.5725; s.size = 47; G.segs.push_back(s); }   // its piece up to the unload
+        lqp::Open o = op(1, 5.5725, 47, U - 1200); o.t0 = U + 900;
+        G.reopen(77, o, U + 900, U);
+        lqn::Rest x = lqn::restIn(G, 1, 5.569, 5.5748, 1, U + 1000, 0, U - 3600); CHECK(x.lots == 47);   // not heard of yet: still resting
+        G.dropStale(U + 900 + lqp::UNCONF_S + 1);
+        x = lqn::restIn(G, 1, 5.569, 5.5748, 1, U + 1600, 0, U - 3600);
+        CHECK(x.lots == 0 && x.unseen && x.leftAt == U && x.leftLots == 47 && lqn::leftText(x) == "47 unseen since 8:59 PM");
+        lqp::Tracker P2; P2.big = 10; P2.minRest = 30; P2.segs = G.segs; P2.reopen(77, o, U + 900, U);
+        P2.onEvent(lqpEv(lqp::DEL, 1, 5.5725, 47, 77, U + 960));   // heard of: pulled at 9:15 PM
+        x = lqn::restIn(P2, 1, 5.569, 5.5748, 1, U + 1600, 0, U - 3600);
+        CHECK(!x.unseen && x.leftAt == U + 960 && x.leftP == 47 && lqn::leftText(x) == "47 pulled 9:15 PM");
+        lqp::Tracker F2; F2.big = 10; F2.minRest = 30; F2.segs = G.segs; F2.reopen(77, o, U + 900, U);
+        F2.onEvent(lqpEv(lqp::FILL, 1, 5.5725, 47, 77, U + 960));
+        x = lqn::restIn(F2, 1, 5.569, 5.5748, 1, U + 1600, 0, U - 3600); CHECK(lqn::leftText(x) == "47 filled 9:15 PM");
+        lqp::Tracker T2; T2.big = 10; T2.minRest = 30; T2.segs = G.segs; T2.reopen(77, o, U + 900, U);   // traded through, no event heard
+        T2.tradedThrough(U + 1020, U + 960, 5.570, 5.580, U + 1020); T2.tradedThrough(U + 1200, U + 1140, 5.570, 5.580, U + 1200);
+        x = lqn::restIn(T2, 1, 5.569, 5.5748, 1, U + 1600, 0, U - 3600); CHECK(lqn::leftText(x) == "47 gone 9:16 PM");
+        // a later order that rested and left there is the latest: the normal piece path
+        { lqp::Seg s; s.t0 = U + 1300; s.t1 = U + 1500; s.since = U + 1300; s.side = 1; s.px = 5.5730; s.size = 12; G.segs.push_back(s); }
+        lqp::Fill q; q.t = U + 1500; q.side = 1; q.px = 5.5730; q.lots = 12; G.pulls.push_back(q);
+        x = lqn::restIn(G, 1, 5.569, 5.5748, 1, U + 1600, 0, U - 3600); CHECK(!x.unseen && x.leftAt == U + 1500 && lqn::leftText(x) == "12 pulled 9:24 PM"); }
     // (1.2.0) how the lots left: filled at that second (and the followed rest up to ENDED_S later), pulled at that second, or neither
     { lqp::Tracker F; F.big = 10; F.minRest = 30; const long long t0 = now - 900;
       F.onEvent(lqpEv(lqp::NEW, 1, 5.5725, 15, 71, t0)); F.onEvent(lqpEv(lqp::FILL, 0, 5.5725, 1, 71, t0 + 107));   // ES-like: 15 lots, first fill cuts it under big

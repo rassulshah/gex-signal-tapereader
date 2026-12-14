@@ -32,7 +32,12 @@
 
 namespace lqn {
 
-static const char* const VERSION = "1.2.0";   // 1.2.0 (Rassul 2026-12-13 19:26 CT "also look at the nq target lqiudiity .. i dont see the amount of lots", 19:39 "go"): a row whose big
+static const char* const VERSION = "1.2.1";   // 1.2.1 (Rassul 2026-12-13 21:15 CT "how come no liquidity" - HG read "8 gone 8:59 PM": 8:59 PM was the IRT
+//   restart, not the order leaving): an order reloaded after a restart (not yet heard of again, lqp::Open::conf false) counts as RESTING in the row
+//   text until it is heard of or dropped (lqp UNCONF_S, 10 min); then its real end (lqp::Gone): "47 pulled 9:15 PM", "47 gone 9:16 PM" (traded
+//   through) or "47 unseen since 8:59 PM" (never heard of again). leftFrom: the look-back reaches the wave's window start (at most 12 h); the
+//   latest piece end is found walking back from `now` (review: was a forward scan of the whole look-back)
+// was static const char* const VERSION = "1.2.0";   // 1.2.0 (Rassul 2026-12-13 19:26 CT "also look at the nq target lqiudiity .. i dont see the amount of lots", 19:39 "go"): a row whose big
 //   orders all left keeps their lots and says how they left - "40 pulled 7:21 PM", "15 filled 7:23 PM", "10F 5P \xB7 7:23 PM" (both), "15 gone 7:23 PM"
 //   (traded through with no fill / cancel heard) - instead of "0 \xB7 left 7:21 PM"; Rest::leftLots / leftF / leftP; 20:42 "explain the empty node that
 //   says 8.0": a tested box whose lots left BEFORE price got there says how ("0F 0P \xB7 30 pulled 8:12 PM", was "0F 0P \xB7 0 left")
@@ -49,22 +54,41 @@ inline bool inBox(double px, double lo, double hi, int edge) {
 }
 
 struct Rest { long long lots = 0, oldest = 0, fresh = 0, leftAt = 0;
-               long long leftLots = 0, leftF = 0, leftP = 0; };   // (1.2.0) the lots of the pieces that ended at leftAt, and of them the lots filled / pulled
+               long long leftLots = 0, leftF = 0, leftP = 0; bool unseen = false; };   // (1.2.1) unseen = not heard of since a restart (leftAt = its last known time)   // (1.2.0) the lots of the pieces that ended at leftAt, and of them the lots filled / pulled
 // the big orders of `side` resting in the box NOW (rested minRest at their price, as everything the column counts): their lots, the oldest one's
 // arrival, the lots that arrived at / after `after` (> 0); nothing resting = leftAt, when the last counted piece there ended (pieces since `from`);
 // (1.2.0) then leftLots = the lots of the orders whose last piece ended at that second (each order's biggest size over its chain of pieces at that
 // price), leftF = of them filled in the box from when they began to shrink (tA) to lqp::ENDED_S after leftAt (a big order cut under big by a fill is
 // followed for the rest), leftP = pulled there from tA to leftAt (cancelled / moved out / cut); neither = traded through with no fill / cancel heard
 // (lqp's rule: nothing booked)
+// (1.2.1) where restIn looks back for lots that left: the last hour, or back to the wave's window start when that is earlier (at most
+// 12 h) - a box whose order left 2 h ago kept "30 pulled 8:12 PM" only for an hour, then read "0 left" (ES 12-13 21:12)
+inline long long leftFrom(long long now, long long w0) {
+    long long f = now - 3600;
+    if (w0 > 0) f = std::min(f, std::max(w0, now - 12 * 3600));
+    return f;
+}
 inline Rest restIn(const lqp::Tracker& T, int side, double lo, double hi, int edge, long long now, long long after, long long from) {
     Rest r;
     for (const auto& kv : T.live) { const lqp::Open& o = kv.second;
-        if (o.side != side || !o.conf || o.remnant || o.size <= 0 || !inBox(o.px, lo, hi, edge) || o.since + T.minRest > now) continue;
+        if (o.side != side || o.remnant || o.size <= 0 || !inBox(o.px, lo, hi, edge) || o.since + T.minRest > now) continue;   // (1.2.1) a reloaded order (conf false) counts
         r.lots += o.size; if (!r.oldest || o.since < r.oldest) r.oldest = o.since; if (after > 0 && o.since >= after) r.fresh += o.size; }
     if (r.lots == 0) {
-        auto it = std::lower_bound(T.segs.begin(), T.segs.end(), from, [](const lqp::Seg& s, long long w) { return s.t1 < w; });
-        for (; it != T.segs.end(); ++it) { const lqp::Seg& s = *it; if (s.t1 > now) continue;
-            if (s.side == side && inBox(s.px, lo, hi, edge) && s.t1 > r.leftAt) r.leftAt = s.t1; }
+        {   // (1.2.1 review) the latest piece end in the box: segs are in t1 order, so walk back from `now` and stop at the first match
+            auto it = std::upper_bound(T.segs.begin(), T.segs.end(), now, [](long long w, const lqp::Seg& s) { return w < s.t1; });
+            while (it != T.segs.begin()) { --it; if (it->t1 < from) break; if (it->side == side && inBox(it->px, lo, hi, edge)) { r.leftAt = it->t1; break; } } }
+        // (1.2.1) a reloaded order's end (lqp::Gone) at / after the last piece is the real one: when it was filled / pulled / traded through,
+        // or "unseen" since its last known time (never heard of again after the restart)
+        long long gAt = 0, gLots = 0; bool gUnseen = true;
+        for (const lqp::Gone& g : T.gones) { if (g.side != side || g.t < from || g.t > now || !inBox(g.px, lo, hi, edge)) continue;
+            if (g.t > gAt) { gAt = g.t; gLots = 0; gUnseen = true; }
+            if (g.t == gAt) { gLots += g.size; gUnseen = gUnseen && g.unseen; } }
+        if (gAt > 0 && gAt >= r.leftAt) {
+            r.leftAt = gAt; r.leftLots = gLots; r.unseen = gUnseen;
+            if (!gUnseen) {
+                r.leftF = std::min(r.leftLots, lqp::fillsIn(T.fills, side, lo, hi, gAt - 1, std::min(now, gAt + lqp::ENDED_S), edge));
+                r.leftP = std::min(r.leftLots - r.leftF, lqp::pullsIn(T.pulls, side, lo, hi, gAt - 1, gAt, edge)); }
+            return r; }
         if (r.leftAt > 0) {   // each order that ended at leftAt: its chain of pieces back (same price, same `since`, end to start); its lots = the
             // biggest piece of the chain, and it began leaving when a piece first ended with a smaller one after it (a fill / cut) - tA
             long long tA = r.leftAt;
@@ -107,6 +131,7 @@ inline std::string leftText(const Rest& x) {
     if (x.leftF > 0 && x.leftP > 0) return lots(x.leftF) + "F " + lots(x.leftP) + "P \xB7 " + at;
     if (x.leftF > 0) return lots(x.leftF) + " filled " + at;
     if (x.leftP > 0) return lots(x.leftP) + " pulled " + at;
+    if (x.unseen && x.leftLots > 0) return lots(x.leftLots) + " unseen since " + at;   // (1.2.1) not heard of since a restart
     if (x.leftLots > 0) return lots(x.leftLots) + " gone " + at;   // (review) traded through, no fill / cancel heard ("left" = still resting)
     return std::string();
 }

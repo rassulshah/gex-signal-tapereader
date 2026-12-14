@@ -15,6 +15,18 @@ static LatchIn inOf(const std::vector<Bar>& B, const std::vector<Fill>& F, const
     LatchIn in; in.B = &B; in.F = &F; in.Q = Q; in.heart = h; in.now = now; in.readT = readT; in.spb = 60; in.capped = capped; return in; }
 
 int main() {
+    { // (1.9.1 re-check H) a pending test keeps its own start: the box's start moving later as lots stack must not leave it undecided
+      std::vector<Bar> B = mk({{105,104,104.5},{104,100.5,100.8}}, 1060); std::vector<Fill> F, Q; std::map<std::string, Latch> M, R; long long seq = 0, sr = 0;
+      latchOne(M, seq, "P|1", false, 100, 101, 2.0, true, 1000, 1, inOf(B, F, &Q, 1125, 1125)); latchOne(R, sr, "P|1", false, 100, 101, 2.0, true, 1000, 1, inOf(B, F, &Q, 1125, 1125));
+      CHECK(M.count("P|1") && M["P|1"].st == 0);
+      std::vector<Bar> B2 = mk({{105,104,104.5},{104,100.5,100.8},{103.5,101.6,103.2}}, 1060);
+      const Trace a = latchOne(M, seq, "P|1", false, 100, 101, 2.0, true, 1150, 1, inOf(B2, F, &Q, 1300, 1300));   // the box's start moved to 1150
+      const Trace b = latchOne(R, sr, "P|1", false, 100, 101, 2.0, true, 1000, 1, inOf(B2, F, &Q, 1300, 1300));
+      CHECK(a.st != 0 && a.st == b.st && M["P|1"].st == R["P|1"].st); }
+    { // (1.9.1 re-check M) a reloaded order that rested again is a normal order: a same-second fill then cancel makes no Gone
+      Tracker T; T.big = 10; Open o; o.side = 1; o.px = 100; o.size = 40; o.since = 900; o.t0 = 2100; T.reopen(7, o, 2100, 2000);
+      T.onEvent(ev(MOD, 1, 100, 41, 7, 2200)); T.onEvent(ev(FILL, 0, 100, 10, 7, 2300)); T.onEvent(ev(DEL, 1, 100, 31, 7, 2300));
+      CHECK(T.gones.empty() && T.segs.size() == 1 && T.segs[0].t0 == 2200 && T.segs[0].t1 == 2300); }
     { // B1 a bid placed AFTER the forming candle made its low is not "traded through"
       Tracker T; T.big = 10; T.onEvent(ev(NEW, 1, 100.0, 50, 7, 1100));
       T.tradedThrough(1180, 1000, 99.125, 100.875, 1110); T.tradedThrough(1180, 1000, 99.125, 100.875, 1120);

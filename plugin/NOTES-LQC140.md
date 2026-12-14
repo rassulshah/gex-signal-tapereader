@@ -1,4 +1,4 @@
-# lsLiquidityColumn 1.4.0 / LiqProfile engine 1.9.0 / LiqColumnNodes 1.2.0 / LiqColumnLogic 1.1.0 / lra.liqcol_score 1.2.0 (2026-12-13)
+# lsLiquidityColumn 1.4.0 -> 1.4.1 / LiqProfile engine 1.9.0 -> 1.9.1 / LiqColumnNodes 1.2.0 -> 1.2.1 / LiqColumnLogic 1.1.0 / lra.liqcol_score 1.2.0 (2026-12-13)
 
 ## Requests (Rassul, Sun 2026-12-13 CT)
 - 19:22 "no pullback liquidity is being identified" (ES / NQ screenshot)
@@ -46,3 +46,30 @@
 ## Not verified - needs his IRT
 - The column on the live charts after the install (ChartView / status check), a box shown under 1.5x when a normal is in force (no normal yet), the latch of a forced biggest box on a live test.
 - The level strip / level rows are unchanged (still lots x seconds).
+
+## 1.4.1 / engine 1.9.1 / LiqColumnNodes 1.2.1 (21:1x CT, after the first restart)
+- 21:12 "explain the nodes": ES "P 3.2x" (7175.75-7177.75) was lettered by price crossing the box at 8:21 PM - 26 minutes before the 20-lot offer
+  that made the box existed (8:47 PM). A box is now judged only from when its first big order started counting (Profile::first / Targets::first,
+  the host passes max(window start, first) to latchOne). Pre-existing since the column started (1.6.0); visible now that more boxes show.
+- 21:15 "how come no liquidity": HG rows read "8 gone 8:59 PM" / "14 gone 8:59 PM" - 8:59 PM was the IRT unload for the install, not the orders
+  leaving. Orders reloaded after a restart (not yet heard of again) now count as resting in the row text until heard of or dropped (10 min).
+- GC at 9:15 PM: the Cob ended 9:09 PM and IRT was closed 9:04-9:14 ("MBO 17% of pullback"): no 6+ lot offer rested in its zone - correct.
+- Tests: t_lqp 136 (the 8:21-before-8:47 case: old start -> P, new start -> no letter, then a real later test -> H), t_lqn 55 (the reloaded
+  order resting; dropped -> gone), all suites pass; MinGW 0 errors (the same 8 SweepCobLogic.h warnings).
+- (1.2.1 / 1.9.1, 21:22 CT) The lots-that-left text now looks back to the wave's window start (at most 12 h), not just the last hour: ES H box
+  read "30 pulled 8:12 PM" until 9:12, then "0F 0P - 0 left" (his 21:20 screenshot). lqn::leftFrom(now, w0); t_lqn +3 checks (58).
+- (1.2.1 / 1.9.1, 21:50 CT, after the independent review of the patch) The review found the reload fix only lasted 10 min: an order taken back after
+  a restart and never heard of again is dropped (UNCONF_S) and the row read "gone 8:59 PM" again. Now every such order's end is marked
+  (lqp::Gone): heard of then filled / pulled / moved / traded through before resting again -> "47 pulled 9:15 PM" / "47 filled ..." / "47 gone
+  9:16 PM" (recorded as G lines); never heard of -> "47 unseen since 8:59 PM" (rebuilt from the O lines at each load, never recorded twice).
+  Review M1: a box's test now starts when the box first held enough to be shown (min(peak, 1.5x the divisor)), not at an earlier small order.
+  Review M2: PULL_CAP 20000 -> 100000. Review L: restIn's last-piece search walks back from now (was a forward scan). Kept: same-candle touch
+  (bars cannot order a dip inside the candle the order came in); a book re-sent under new order ids would double count for up to 10 min.
+  Tests: t_lqp 149, t_lqn 64, t_lqc_rows 33, all suites pass; MinGW 0 errors (the same 8 SweepCobLogic.h warnings).
+- (1.2.1 / 1.9.1, 22:05 CT, the review's re-check) H: a test already under way keeps its own start (the box's start can move later as lots
+  stack - it was left undecided); M: a reloaded order that rested again is a normal order (pieceR clears its reload marks - a same-second fill
+  then cancel made a wrong "10 filled"); M: only the LAST unload's open orders are taken back (an order saved before the last load and not
+  saved again ended in that session - a second restart within 30 min brought it back as resting; 5 s slack for a V line written in the unload's
+  own flush). Tests: t_lqp_review 45, new t_lqload 4 - each new check fails with its fix taken out; all suites pass; MinGW 0 errors.
+  Review LOW (final check): the open orders from both day files loaded at a key are read first and taken back once (readDay / reopenAll), so
+  a second restart across midnight sees the first reload's V line in the new day's file. t_lqload 5 checks. The final check: no HIGH / MEDIUM.
