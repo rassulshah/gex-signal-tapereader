@@ -72,3 +72,46 @@ Not verified - needs his IRT: the MSVC build; the look on his charts.
   the LPoc, if its extreme stops within 1 ATR(14) past it (case E; more = no, case F). Unchanged: a pivot candle still touching the LPoc is a
   TLpoc however far it goes (D), the allowance short of it (C, nightly-tuned), every other rule. Test tests_sweepcob/t_tlpoc195.cpp (21/0;
   7 fail on 1.94.2). ATR(14) = the ATR the TLpoc already uses ("any").
+
+## 1.96.0 (2026-12-14) - Price Wave's own SR / SRc / c badges; no Stp badge
+Rassul 2026-12-14 CT: 10:10 "why is there no stop run badge on copper ?"; 10:16 "i am not using stop spike indicator , can another
+indicator place the badge instead ?"; 10:24 "isn't there a rule that a level can get a stop run ony once , unless it was run deeper ?",
+"the way it was designed before", "Go, mockup first" (sr-badge-mockup.html v0.1); 10:33 "the first run was the stop run of the key level
+and it was already found , so lets just keep it like that.. build the badge"; 10:37 "remove these stp badges".
+- Why there was no badge: the SR / SRc / c badges came only from lsStopSpike's journal; Stop Spike is on no chart (its files stopped
+  Sunday 12-13 3:12 PM CT), so nothing was drawn and the RS box's SR row fell back to the old push rule ("SR ONL 9:57" on copper).
+- Now (lsSweepCobZig, 3-minute price chart): when lsStopSpike has written no journal of today for the market, Price Wave decides the
+  stop runs itself on the CLOSED candles (BarStopRun.h 1.0.0 = Stop Spike's rules: key price levels only - ON / London / Asia / prior
+  hour / PD / PF / PW, each once it exists; a new session low / high 1+ tick past every earlier price and past a level the session had
+  not passed before this push; the low / high on the SR candle or within 2 after it; a spike = volume 2.0x the candle before or the
+  biggest in 10+; BV 50+; confirmed by a green candle / doji on it or the next, or green 2 after (red at a high); a close back across
+  the level within those 3 candles). Drawn exactly as before: SR (SRc) over the level on line 2, c on the confirming candle, the latest
+  per wave. The RS box's SR row shows the latest of these (badge and box agree). With today's Stop Spike journal present it stands
+  aside (the journal is the one source).
+- ONLY THE FIRST RUN of a key level (10:33). A later push past the session's earlier low (the 10:31 "SR LOD" option: a real stop pool
+  - held 10+ candles, 1-ATR bounce, < 1 ATR past) is coded but switched off (bsr::DEEPER_RUNS false).
+- The Stp badge (1.44.0) at the Rly / Cob origin is not drawn (SHOW_STP false).
+- Status: the Price Wave pane's status file has a SR_BADGES line (on / off, levels, the runs, the last runs turned away and why).
+- Copper Dec 14 (mockup and tests): SR 10:42 PM PFL (c 10:48), SR 4:00 AM AsiaLO (c 4:03); 7:21 AM ONL turned away (no spike: 281 lots
+  1.2x, BV 5); 9:57 AM not a run (ONL already run at 7:21). ES: SR 2:06 AM PFH (c 2:12); the 8:51 AM push over PFH is not a run.
+- Tests: tests_sweepcob/t_bsr196.cpp (27, logic + real copper / ES candles + a candle-by-candle replay that never removes a badge),
+  t_bsr_host196.cpp (7, mock SDK: drawn, the SR row, stands aside for a journal), t_swc (49, the Stp check flipped), t_tlpoc195 (version
+  check >= 1.95.0), t_spm / t_srh / t_cbx / t_tlpoc / t_tgpoc193 / t_rev185 / t_wb / t_tst unchanged and passing; MinGW syntax check of the
+  5 builds against the real irtsdk.h: 0 errors, no new warnings.
+- Not verified until his IRT restart: the badges on his live charts (bar END times from IRT, the levels file).
+
+### 1.96.0 independent review (2026-12-14, fixed before shipping)
+- HIGH (fixed): a badge could disappear when the 3rd candle after the run's low traded 1 tick past it (HOLD_MIN was 2) - a repaint.
+  Now all 3 candles after E must close before a badge is decided (HOLD_MIN 3): the badge shows 1 candle later and is never removed.
+  Test: t_bsr196 case 7 (2 candles = undecided, a 3rd past E = no badge ever) and case 11 (300 random sessions replayed candle by
+  candle: 0 badges removed). Copper / ES results unchanged.
+- MEDIUM (fixed): the session roll. 5:00-5:30 PM before the new session's first candle closes the key levels file has already rolled,
+  so Price Wave keeps its last decision (no recompute); when the new session's first candle closes, the old session's badges are frozen
+  (bsrPrevM) and stay drawn. Limit: after an IRT restart the previous session's Price Wave badges are not redrawn (its levels are gone);
+  Stop Spike's journal keeps them, Price Wave does not write one. Host test t_bsr_host196 (test clock SWC_TEST_CLOCK).
+- MEDIUM (fixed): the whole session must be on the chart (Stop Spike 1.3.2 covered()): first candle by 5:06 PM, no 30-min hole - else
+  no badge and the status line says why. t_bsr196 case 10.
+- Checked: no Stop Spike journal of Dec 14 exists on the PC for any market, so Price Wave's own badges are on everywhere today.
+- LOW (fixed): the status line counts the stop-run levels only ("14 levels" on copper). Header no longer claims "the same rules":
+  the push window is E and the 3 candles before (Stop Spike: 15).
+- LOW (left): LRA_SSP_ (Stop Spike, keyed by market) wins over LRA_SRH_ in the RS box if Stop Spike runs on another bar size.

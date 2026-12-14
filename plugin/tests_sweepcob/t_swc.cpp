@@ -290,7 +290,7 @@ int main() {
           char b[32]; std::snprintf(b, sizeof b, "%.2f", w.dir > 0 ? V.B[(size_t)w.s].l - 0.25 : V.B[(size_t)w.s].h + 0.25);
           if (std::find(prices.begin(), prices.end(), std::string(b)) == prices.end()) pxOk = false; }
       std::printf("(1.44.0) Stp badges %d, prices %zu, clear %d, prices right %d\n", nS, prices.size(), (int)ok, (int)pxOk);
-      C(nS >= 1 && nS <= 2 && ok && pxOk, "(1.44.0) Stp: latest Rly / Cob of each side only, stop 1 tick past the origin, clear of every other mark"); }
+      C(nS == 0, "(1.96.0, Rassul 2026-12-14 10:37 \"remove these stp badges\") no Stp badge (was 1.44.0: one per side at the latest Rly / Cob origin)"); }
     { // (1.6.0) the Cob badge: every Price Wave Cob in view gets one box with "Cob <level>", in the Cob's colour, nearest the ratio (review 2026-12-13: since 1.23.0 the box reads "Cob" with the level on a small 2nd line - both accepted)
       long cobs = 0, boxes = 0; bool ok = true; swc::View z; z.l = 0; z.t = 0; z.r = 4000000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1; z.first = 0;
       z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; z.X = [](int k) { return 10.0 + k * 30.0; };

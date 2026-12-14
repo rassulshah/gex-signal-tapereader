@@ -1,0 +1,167 @@
+// BarStopRun.h 1.0.0 (2026-12-14) - SDK-free: Price Wave's own SR / SRc / c badges when lsStopSpike is not on the chart.
+// Rassul 2026-12-14 10:10 CT "why is there no stop run badge on copper ?", 10:16 "i am not using stop spike indicator , can another indicator
+// place the badge instead ?", 10:24 (sr-badge-mockup.html v0.1) "isn't there a rule that a level can get a stop run only once , unless it was
+// run deeper ?", "the way it was designed before", "Go, mockup first".
+// lsStopSpike's rules (StopSpikeLogic.h) on closed candles - Price Wave has no order feed, so the spike is the candle's volume, and the push
+// is E and the 3 candles before it (Stop Spike looks 15 back):
+//   LEVELS   key PRICE levels only (his 12-06 rule: no VAH / VAL / POC / gamma): ON, London, Asia, the prior hour, PD, PF, PW, CW (10:46 "or CW
+//            right") (LRA-KeyLevels), each only once it exists: PD / PF / PW / CW from the 5:00 PM open, Asia after 2:00 AM, London after 7:30 AM, ON and the prior hour
+//            at the RTH open (SessionVWAPLogic rthOf: HG 7:10).
+//   RUN      a candle E making a NEW SESSION LOW (HIGH) 1+ tick past every earlier price of the session and past a key level on its side;
+//            E holds: the next 3 candles (all 3 closed - review: with 2 a 3rd candle 1 tick past E removed a shown badge) do not trade beyond it.
+//   WHOLE    (review; Stop Spike 1.3.2 covered()) the whole session is on the chart: its first candle ends by 5:06 PM (2 candles) and no
+//            two candles are more than 30 minutes apart - else no badge (a level taken in the missing hours would look fresh).
+//   ONCE     (10:27 "the first one already identified the stop run , can yo tell me about the deeper rule", recommendation sent 10:31; 10:33 "the
+//            first run was the stop run of the key level and it was already found , so lets just keep it like that .. build the badge") a level's
+//            stops run once: ONLY the FIRST push through a key level gets a badge, "SR <level>" (DEEPER_RUNS false). The 10:31 option, kept
+//            switched off: a later push past the session's earlier low (high) runs the
+//            new stops under THAT low, so it is labelled "LOD" / "HOD" (RTH; "Low" / "High" outside it), never the key level again, and counts
+//            only when that low is a real stop pool: it held 10+ candles, price bounced 1+ ATR(14) away from it, and the push goes less than
+//            1 ATR past it (farther = a break - his 12-13 rule). Either way the SR candle or one of the 2 after it closes back across the
+//            level / the earlier low (else it is a break - his 12-06 rule).
+//   SR CANDLE  among E and the PIVOT_BARS (2) candles before it (the low on the SR candle or within 2 candles after it, his 12-09 rule):
+//            past the level, beyond the 20 candles before it, with a SPIKE (volume 2.0x the candle before, or the biggest in 10+); the
+//            strongest (biggest BV) wins, then the later one.
+//   BV       the SR candle's BV (how many candles in a row before it had less volume) >= BV_MIN (50, his 12-11 rule).
+//   CONFIRM  a low: the SR candle or the next is green or a doji (body <= 1 tick), or the 2nd after is green (a high: red). Only a
+//            confirmed run is shown: SRc = the SR candle confirmed itself, else SR + a c on the confirming candle.
+// The caller keeps only the latest stop run per Price Wave wave (spm::latestPerWave, his 12-08 rule) and publishes the latest to the RS box's
+// SR row (LRA_SRH_), so the badge and the box agree (his 12-09 rule). Tests: tests_sweepcob/t_bsr196.cpp.
+#pragma once
+#include "SpikeMarks.h"
+#include "StopSpikeLogic.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace bsr {
+static const char* const VERSION = "1.0.0";
+static const int BV_MIN = 50;          // his 12-11 rule (Stop Spike SR_BV_MIN)
+static const int PIVOT_BARS = 2;       // his 12-09 rule
+static const int HOLD_BARS = 3, HOLD_MIN = 3;   // (review) all 3 candles after E closed: a badge is decided once and never removed (no repaint)
+static const long long HOLE_SEC = 30 * 60;      // (review) Stop Spike's HOLE_SEC: two session candles farther apart = part of the session is missing
+static const int EXT_N = 20;           // the SR candle is beyond the 20 candles before it
+static const double SPIKE_X = 2.0; static const int SPIKE_BV = 10;
+static const bool DEEPER_RUNS = false;   // (10:33 "the first run was the stop run of the key level and it was already found , so lets just keep it like that") a later push past the
+                                         // earlier low is NOT a stop run: only the first run of a key level gets a badge (true = the 10:31 'SR LOD' recommendation, kept for later)
+static const int POOL_BARS = 10, ATR_N = 14, PUSH_BARS = 3;   // the earlier low's stop pool: held 10+ candles; ATR(14); the push = E and the 3 candles before
+
+struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0, v = 0; };   // t = END, local seconds
+struct Lv { std::string name; double px = 0; };
+struct Why { long long t = 0; int side = 0; std::string lvl, why; int bv = 0; };   // a run that failed a rule (status / tests)
+
+// +1 = a high level (buy stops over it), -1 = a low level, 0 = not a stop-run level
+inline int sideOf(const std::string& n) {
+    static const char* const HI[] = { "ONH", "LonHI", "AsiaHI", "AHI", "PHH", "PhrH", "PDH", "PFH", "PWH", "CWH" };   // (10:46 "or CW right") + this week's high / low
+    static const char* const LO[] = { "ONL", "LonLO", "AsiaLO", "ALO", "PHL", "PhrL", "PDL", "PFL", "PWL", "CWL" };
+    for (const char* x : HI) if (n == x) return 1;
+    for (const char* x : LO) if (n == x) return -1;
+    return 0;
+}
+// when the level exists, local seconds; sessStart = the session's 5:00 PM
+inline long long knownAt(const std::string& n, long long sessStart, int openMin) {
+    if (n.compare(0, 2, "PD") == 0 || n.compare(0, 2, "PF") == 0 || n.compare(0, 2, "PW") == 0 || n.compare(0, 2, "CW") == 0) return sessStart;   // CWH / CWL: fixed at the session start (KeyLevelsLogic)
+    if (n.compare(0, 4, "Asia") == 0 || n == "AHI" || n == "ALO") return sessStart + 9 * 3600;            // 2:00 AM
+    if (n.compare(0, 3, "Lon") == 0) return sessStart + 14 * 3600 + 30 * 60;                              // 7:30 AM
+    return sessStart + 7 * 3600 + (long long)openMin * 60;                                                // ON / prior hour: the RTH open
+}
+inline long long sessStartOf(long long t) {   // the 5:00 PM that opened the session holding a candle ending at t
+    const long long d = sspk::floorDiv(t, 86400), mod = t - d * 86400;
+    return (mod > 17 * 3600 ? d : d - 1) * 86400 + 17 * 3600;
+}
+
+// every confirmed stop run of the session holding the last closed candle, as SpikeMarks marks (side -1 = a low, +1 = a high)
+inline std::vector<spm::Mark> calls(const std::vector<Bar>& B, const std::vector<Lv>& L, int spb, int openMin, double tick,
+                                    std::vector<Why>* why = nullptr, int bvMin = BV_MIN, bool deeper = DEEPER_RUNS) {
+    std::vector<spm::Mark> out; const int n = (int)B.size();
+    if (n < 4 || !(tick > 0) || spb <= 0) return out;
+    const long long ss = sessStartOf(B[(size_t)n - 1].t); int j0 = n - 1;
+    while (j0 > 0 && B[(size_t)j0 - 1].t > ss) --j0;
+    {   // (review) the whole session must be on the chart (IRT reopened before its back-fill finished = a taken level looks untaken)
+        auto hm = [](long long t) { const long long d = ((t % 86400) + 86400) % 86400; char b[16]; std::snprintf(b, sizeof b, "%02lld:%02lld", d / 3600, (d % 3600) / 60); return std::string(b); };
+        auto gap = [&](const std::string& w) { if (why) { Why y; y.t = B[(size_t)n - 1].t; y.side = 0; y.lvl = "session"; y.why = w; why->push_back(y); } return out; };
+        if (B[(size_t)j0].t > ss + 2LL * spb) return gap("part of the session is missing (first candle " + hm(B[(size_t)j0].t) + ")");
+        for (int k = j0 + 1; k < n; ++k) if (B[(size_t)k].t - B[(size_t)k - 1].t > HOLE_SEC)
+            return gap("part of the session is missing (" + std::to_string((B[(size_t)k].t - B[(size_t)k - 1].t) / 60) + "-min hole before " + hm(B[(size_t)k].t) + ")");
+    }
+    std::vector<int> bv((size_t)n, 0);
+    for (int i = 0; i < n; ++i) { int k = 0; for (int j = i - 1; j >= 0 && B[(size_t)j].v < B[(size_t)i].v; --j) ++k; bv[(size_t)i] = k; }
+    const double eps = tick * 0.25;
+    auto ext = [&](int i, int s) { return s < 0 ? B[(size_t)i].l : B[(size_t)i].h; };
+    auto beyond = [&](double a, double b, int s) { return s < 0 ? a <= b - tick + eps : a >= b + tick - eps; };   // a is 1+ tick past b
+    std::vector<std::pair<long long, int> > done;
+    for (int s : { -1, 1 }) {
+        double reach = 0; bool have = false;   // the session's earlier reach on this side
+        for (int e = j0; e < n; ++e) {
+            const double xe = ext(e, s);
+            const bool newX = have && beyond(xe, reach, s);
+            if (!have || (s < 0 ? xe < reach : xe > reach)) { reach = xe; have = true; }
+            if (!newX) continue;
+            int after = 0; bool holds = true;
+            for (int k = e + 1; k < n && k <= e + HOLD_BARS; ++k) { ++after; if (s < 0 ? B[(size_t)k].l < xe : B[(size_t)k].h > xe) { holds = false; break; } }
+            if (!holds || after < HOLD_MIN) continue;
+            // the reach BEFORE this push (E and the PUSH_BARS candles before it are one push) and the candle that made it
+            const int w0 = std::max(j0, e - PUSH_BARS); double pre = 0; int ri = -1;
+            for (int k = j0; k < w0; ++k) { const double x = ext(k, s); if (ri < 0 || (s < 0 ? x < pre : x > pre)) { pre = x; ri = k; } }
+            // the key levels on this side that exist by E's start, that E passed and the session had NOT passed before this push
+            const long long eStart = B[(size_t)e].t - spb; double best = 0; bool any = false, ranBefore = false;
+            for (const Lv& v : L) { if (sideOf(v.name) != s || !(v.px > 0)) continue;
+                if (ri >= 0 && beyond(pre, v.px, s)) { if (knownAt(v.name, ss, openMin) <= eStart) ranBefore = true; continue; }   // its stops were run earlier (a level that exists)
+                if (knownAt(v.name, ss, openMin) > eStart || !beyond(xe, v.px, s)) continue;
+                if (!any || std::fabs(v.px - xe) < std::fabs(best - xe)) { best = v.px; any = true; } }
+            std::string name; bool pool = false;
+            if (any) {
+                std::string lvl; for (const Lv& v : L) if (sideOf(v.name) == s && std::fabs(v.px - best) < eps && knownAt(v.name, ss, openMin) <= eStart) { if (!lvl.empty()) lvl += " / "; lvl += v.name; }
+                int nm = 0; name = sspk::boardName(lvl, nm);
+            } else {
+                if (!deeper || !ranBefore || ri < 0) continue;                                          // (10:33) first runs only; no key level run this session yet
+                // a run of the stops under the earlier low: a real pool (held, bounced) and a shallow push
+                double atr = 0; int na = 0;
+                for (int k = std::max(1, e - ATR_N); k < e; ++k) { const Bar& x = B[(size_t)k]; const double pc = B[(size_t)k - 1].c;
+                    atr += std::max(x.h - x.l, std::max(std::fabs(x.h - pc), std::fabs(x.l - pc))); ++na; }
+                atr = na > 0 ? atr / na : 0;
+                double away = 0; for (int k = ri + 1; k < e; ++k) away = std::max(away, s < 0 ? B[(size_t)k].h - pre : pre - B[(size_t)k].l);
+                auto fail0 = [&](const std::string& w) { if (why) { Why y; y.t = B[(size_t)e].t; y.side = s; y.lvl = "earlier low"; y.why = w; y.bv = bv[(size_t)e]; why->push_back(y); } };
+                if (!(atr > 0)) continue;
+                if (e - ri < POOL_BARS) { fail0("the earlier low held " + std::to_string(e - ri) + " candles (< 10)"); continue; }
+                if (away < atr) { fail0("no 1-ATR bounce from the earlier low"); continue; }
+                if (std::fabs(xe - pre) >= atr) { fail0("1+ ATR past the earlier low: a break"); continue; }
+                const long long rth = ss + 7 * 3600 + (long long)openMin * 60;
+                const bool inRth = B[(size_t)ri].t - spb >= rth && eStart >= rth;
+                name = inRth ? (s < 0 ? "LOD" : "HOD") : (s < 0 ? "Low" : "High"); best = pre; pool = true;
+            }
+            (void)pool;
+            int pick = -1;
+            for (int k = std::max(j0, e - PIVOT_BARS); k <= e; ++k) {
+                if (k < 1 || !beyond(ext(k, s), best, s)) continue;
+                bool x20 = true; for (int j = std::max(0, k - EXT_N); j < k; ++j) if (s < 0 ? !(B[(size_t)k].l < B[(size_t)j].l) : !(B[(size_t)k].h > B[(size_t)j].h)) { x20 = false; break; }
+                const bool spike = B[(size_t)k].v >= SPIKE_X * B[(size_t)k - 1].v || bv[(size_t)k] >= SPIKE_BV;
+                if (!x20 || !spike) continue;
+                if (pick < 0 || bv[(size_t)k] >= bv[(size_t)pick]) pick = k;
+            }
+            auto fail = [&](const std::string& w, int k) { if (why) { Why y; y.t = B[(size_t)k].t; y.side = s; y.lvl = name; y.why = w; y.bv = bv[(size_t)k]; why->push_back(y); } };
+            if (pick < 0) { fail("no spike", e); continue; }
+            if (bv[(size_t)pick] < bvMin) { fail("BV " + std::to_string(bv[(size_t)pick]) + " < " + std::to_string(bvMin), pick); continue; }
+            int conf = -1;
+            for (int d = 0; d <= 2 && pick + d < n; ++d) {
+                const Bar& x = B[(size_t)pick + (size_t)d]; const int col = x.c > x.o ? -1 : (x.c < x.o ? 1 : 0);   // green confirms a low (-1)
+                const bool doji = std::fabs(x.c - x.o) <= tick + eps;
+                if (col == s || (d < 2 && doji)) { conf = d; break; }
+            }
+            if (conf < 0) { if (pick + 2 < n) fail("no confirming candle", pick); continue; }   // not decided yet when the 2nd candle after is still to come
+            bool back = false; for (int d = 0; d <= 2 && pick + d < n && !back; ++d) back = s < 0 ? B[(size_t)pick + (size_t)d].c > best : B[(size_t)pick + (size_t)d].c < best;
+            if (!back) { if (pick + 2 < n) fail("no close back across " + name, pick); continue; }
+            const long long t = B[(size_t)pick].t;
+            if (std::find(done.begin(), done.end(), std::make_pair(t, s)) != done.end()) continue;
+            done.push_back(std::make_pair(t, s));
+            spm::Mark m; m.t = t; m.side = s; m.self = conf == 0; m.lvl = name; m.sr = t; out.push_back(m);
+            if (conf > 0) { spm::Mark c; c.t = B[(size_t)pick + (size_t)conf].t; c.side = s; c.c = true; c.sr = t; out.push_back(c); }
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const spm::Mark& a, const spm::Mark& b) { return a.t != b.t ? a.t < b.t : a.c < b.c; });
+    return out;
+}
+} // namespace bsr

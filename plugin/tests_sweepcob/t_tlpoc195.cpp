@@ -33,7 +33,7 @@ static swc::Engine eng(int sg, double pl, double ph, double lpBefore, double tol
 }
 static void all(swc::Engine& T) { swc::markTpoc(T); swc::markTLpoc(T); swc::markToi(T); swc::markDeeper(T); swc::markRev(T); }
 int main() {
-    chk(std::string(swc::VERSION) == "1.95.0", "VERSION 1.95.0");
+    chk(std::string(swc::VERSION) >= "1.95.0", "VERSION 1.95.0+");
     for (int sg : { 1, -1 }) {
         const char* side = sg > 0 ? "(bullish) " : "(bearish) ";
         swc::Engine T0 = eng(sg, 109.0, 110.0, 110.4); const double atr = swc::atrAt(T0, 45);

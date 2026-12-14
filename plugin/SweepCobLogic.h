@@ -41,7 +41,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.95.0";   // 1.95.0 (Rassul 2026-12-14 05:55-06:12 CT, tlpoc-rule.html v0.1: "i define it as the pivot high touches it without the low of the uppivot going above it or it can go above it but the high cannot go beyond 1 atr above the lpoc"; case D "Still a TLpoc", ATR "any", case C "Keep the small allowance", "Go, build now"): a TLpoc also when the pivot candle is WHOLLY past the LPoc, as long as its extreme stops within 1 ATR(14) past it (case E; more than 1 ATR = no, case F). Unchanged: a pivot candle still touching the LPoc is a TLpoc however far its extreme goes (case D), the allowance short of it (case C), every other rule
+static const char* const VERSION = "1.96.0";   // 1.96.0 (Rassul 2026-12-14 10:10-10:31 CT "why is there no stop run badge on copper ?", "i am not using stop spike indicator , can another indicator place the badge instead ?", "the way it was designed before", the deeper rule; sr-badge-mockup.html v0.1, "Go, mockup first"): with no lsStopSpike journal of today, Price Wave decides the SR / SRc / c itself on the closed candles (BarStopRun.h 1.0.0 = Stop Spike's rules, the spike = candle volume) and the RS box's SR row shows those; a level's stops run once - only the FIRST run of a key level gets a badge (10:33 "the first run was the stop run of the key level and it was already found , so lets just keep it like that .. build the badge"); (10:37 "remove these stp badges") no Stp badge (SHOW_STP)
+// was VERSION = "1.95.0";   // 1.95.0 (Rassul 2026-12-14 05:55-06:12 CT, tlpoc-rule.html v0.1: "i define it as the pivot high touches it without the low of the uppivot going above it or it can go above it but the high cannot go beyond 1 atr above the lpoc"; case D "Still a TLpoc", ATR "any", case C "Keep the small allowance", "Go, build now"): a TLpoc also when the pivot candle is WHOLLY past the LPoc, as long as its extreme stops within 1 ATR(14) past it (case E; more than 1 ATR = no, case F). Unchanged: a pivot candle still touching the LPoc is a TLpoc however far its extreme goes (case D), the allowance short of it (case C), every other rule
 // was static const char* const VERSION = "1.94.2";   // (1.94.2, independent review 2026-12-13) host only (SweepCob.cpp live()): the live view is also rebuilt when only the forming candle's VOLUME changes and after a replay / a re-set of the bars (it could keep showing the old copy until the next price change) - tests_sweepcob/t_livekey.cpp
 // was static const char* const VERSION = "1.94.1";   // (1.94.1, Rassul 2026-12-13 16:22 CT "you may need to abreviate to LHI and AHI etc.", 16:23 "make the font slightly smaller in the stops run box") CobBoxLogic 1.11.1: the SR / Signal chips with the short level names
 // was static const char* const VERSION = "1.94.0";   // 1.94.0 (Rassul 2026-12-13 12:50-14:06 CT, sr-row-hodlod-mockup.html, "update and build"): the SR column on the left of the price chart moved into the RS box as a row between RS and Signal ("SR ONH v" over the time, CobBoxLogic 1.11.0); the Signal row shows Cobs only
@@ -958,6 +959,7 @@ struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; s
     std::vector<Prim> keep;
     std::function<std::string(int, bool)> of; };   // (1.47.0) the host's order-flow letters of a bar for a bullish (true) / bearish turn: footprint A E T D + the nightly's K P I H B   // (1.5.0) pixel boxes other indicators already drew (SignalBoard L / Z / K): our labels and badges go past them
 static const unsigned C_STP = 0x00FACC15;   // (1.44.0) the Stp badge yellow
+static const bool SHOW_STP = false;    // (1.96.0, Rassul 2026-12-14 10:37 CT "remove these stp badges") the Stp badge at the Rly / Cob origin is not drawn
 static const unsigned C_RLY = 0x003B82F6;   // (1.4.0) the Rly blue (as his HHRly mark)
 static const unsigned C_TLPOC = 0x00A78BFA;   // (1.90.0) the TLpoc purple (the Liquidity column's LPoc violet)
 static const unsigned C_UP = 0x0022C55E, C_UP_MID = 0x0015803D, C_UP_DIM = 0x0014532D, C_DN = 0x00EF4444, C_DN_MID = 0x00B91C1C, C_DN_DIM = 0x007F1D1D,
@@ -1369,7 +1371,8 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
     }
     // (1.44.0) the Stp badge: the latest Rly / Cob of each side, at its origin (the other end of the wave from the Rly badge), "Stp" over the
     // stop = 1 tick past the origin; compact (two small rows, tight box); pushed away from the origin until clear of every other mark
-    {   std::vector<Prim> stp;
+    // (1.96.0, Rassul 2026-12-14 10:37 CT "remove these stp badges") not drawn: SHOW_STP false
+    if (SHOW_STP) {   std::vector<Prim> stp;
         auto fmt = [&](double x) { int dec = 0; double t = E.tick; while (dec < 6 && t > 0 && std::fabs(t - std::round(t)) > 1e-7) { t *= 10; ++dec; }
             char b[32]; std::snprintf(b, sizeof b, "%.*f", dec, x); return std::string(b); };
         int last[2] = { -1, -1 }; for (size_t k = 0; k < E.W.size(); ++k) { const Wave& w = E.W[k]; if ((w.rly || w.cob) && !w.live && w.s >= 0) last[w.dir > 0 ? 1 : 0] = (int)k; }
