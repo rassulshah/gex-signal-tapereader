@@ -91,3 +91,22 @@ Level line: checked against the installed code - NowLevels 1.10.0 only drops the
 WATCH BkTst, and the gold "Next <below> <above>" when nothing is tested); badges, chips, stops / swept tags, the liquidity phrase,
 LAST BK, colours and the 10 pt font are unchanged; on the box's top-left edge (13:35). Mockup hodlod-build-mockup.html shows both.
 Tests: t_hl2640 54/0 (+ the 8:30 pre-open bar vs the 8:33 RTH bar, the header), t_hl2550 window tests on every run level + RTH listing.
+
+## 2.65.0 (Sun 2026-12-13, prior-day-badges-mockup.html)
+Rassul 16:34 "can you make sue the hod and lod badges are placed on prior days so i can check them so for example, if i want to check the
+7 days hod lod i can do that and see the hod lod badges"; 18:29 "go" (also on the Stops resting fix offered at 16:50).
+| Part | Version | Change |
+|---|---|---|
+| HodLodConfirm.h | 1.1.0 | priorExtremes(): the RTH HOD / LOD candle (the FIRST bar that printed it; RTH bar = starts >= open, ends <= close, as the 7-day panel) of each of the last 7 sessions before today; today counts once its RTH close has passed; a session cut by the first loaded bar is skipped; tradeDayOf() |
+| lsHodLod | 2.65.0 | a filled red "HOD" pill above / green "LOD" pill below those candles (the 2.21.0 pill: no line, no dot), with the 7-day panel ("Show last 7"); keeps off the boxes, Level line, 7-day panel, chips, RS / Stop Run / Cob boxes; status line PRIORDAY (days, times, pills, no clear spot, off screen) |
+| HodLodStops.h | 1.4.0 | a PDH / PDL gone through after the prior day's RTH close, a PWH / PWL earlier this week (from Sunday 5:00 PM), count as run before the session even when back inside by 5:00 PM: not resting, not listed under Stops run (RTH), "swept"; the host passes the 6 days of bars before the session and the RTH close |
+Checked: the badge times equal the overnight 7-day rows on every shared day (ES Dec 3 / 4 / 7 / 8: 4 of 4).
+Found: the research store's ES 3-min bars for Dec 9 still mix two contract months after irt_store.basis_fix (9:15 - 10:42 about 65
+points higher, inside single source rows) - the overnight 7-day row / stats for ES Dec 9 may be wrong; the plugin uses the chart's own
+bars. Follow-up: fix basis_fix for a mid-session switch inside one source (estimate first).
+Independent review (18:55): no bugs. Fixed: badges / history cleared at the top of every recompute and drawn only on the bar size they were
+worked out on (a chart switched to 30-min kept 3-min indices); a half day ends by the clock (Dec 24 ES closes 12:15 with no later bar);
+"PRIORDAY," on the default status; the test builds with -Werror; + window-edge and CL close tests.
+Open (low): a holiday Monday's short session (MLK Jan 19) counts as the prior day for Tuesday's PDH / PDL window; the pills follow the
+chart's sessions, the panel the overnight file (between the close and the nightly run they can differ by a day).
+Tests: t_hl2650 34/0 (new, -Werror), t_hl2640 54/0, all HodLod suites vs the 2.64.0 overlay: only the intended version-pin change (t_hl2210 updated).

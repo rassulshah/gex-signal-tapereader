@@ -23,7 +23,8 @@
 #include <cstdio>
 
 namespace stp {
-static const char* const VERSION = "1.3.2";   // (1.3.2) Rassul 2026-12-13 16:42 CT "there are too many levels in the stops run , so limit it only to which levels were run in the RTH session , eventhough we know other levels were run in order not to take up so much space , just update the headers to includ Stops run (RTH)": "Stops run (RTH)" lists only the levels run from the RTH open on (a bar ENDING after the open); levels run overnight or before the session stay run (status / chips / Level line, never under Stops resting) but are not listed
+static const char* const VERSION = "1.4.0";   // (1.4.0 = lsHodLod 2.65.0, Rassul 2026-12-13 18:29 CT "go" on the 16:20 rule "if pdh has gone through then the stops are run"): a PDH / PDL price went through after the prior day's RTH close, and a PWH / PWL price went through earlier this week (from Sunday 5:00 PM), count as run BEFORE the session even when price came back inside by 5:00 PM (never under Stops resting, not listed under Stops run (RTH)); the host passes the bars before the session (hist) and the RTH close
+// was static const char* const VERSION = "1.3.2";   // (1.3.2) Rassul 2026-12-13 16:42 CT "there are too many levels in the stops run , so limit it only to which levels were run in the RTH session , eventhough we know other levels were run in order not to take up so much space , just update the headers to includ Stops run (RTH)": "Stops run (RTH)" lists only the levels run from the RTH open on (a bar ENDING after the open); levels run overnight or before the session stay run (status / chips / Level line, never under Stops resting) but are not listed
 // was static const char* const VERSION = "1.3.1";   // (1.3.1) Rassul 2026-12-13 16:22 CT "you may need to abreviate to LHI and AHI etc.", 16:23 "make the font slightly smaller in the stops run box": LHI / LLO / AHI / ALO shown; the column text 9 pt (FS); 16:22 levels run before the session listed under Stops run with no time
 // was static const char* const VERSION = "1.3.0";   // (1.3.0 = lsHodLod 2.64.0, Rassul 2026-12-13 13:26-14:06 CT, sr-row-hodlod-mockup.html, "update and build"): the column moves FIRST in the HOD / LOD box (the host lays it out at the box's left);
 //   "Stops run" uses the arrows of "Stops resting" (13:39 "use arrows just like you use in the stops resting") - red up = highs, green down = lows; a prior-day / weekly level
@@ -61,7 +62,11 @@ struct Out { std::vector<Lvl> runHi, runLo, restUp, restDn, all; std::string why
 // keys: the chart's key levels (names may repeat at one price); bars: this session's bars from 5:00 PM (closed + forming), oldest first;
 // openMin = the RTH open (CT minute); last = the last price
 // (1.3.0) standing = the standing 3-hour pivots (R1 / R2 highs, S1 / S2 lows): candidates for "Stops resting" only (a run pivot moves on)
-inline Out compute(const std::vector<Lv>& keys, const std::vector<Bar>& bars, int openMin, double tick, double last, const std::vector<Lv>* standing = nullptr) {
+// (1.4.0) hist = the chart's closed bars BEFORE this session (oldest first; the host keeps the last 6 days), closeMin = the RTH close (CT minute)
+inline long long floorDay(long long t) { return t >= 0 ? t / 86400 : -((-t + 86399) / 86400); }
+inline int weekdayOf(long long day) { return (int)(((day % 7) + 7 + 4) % 7); }   // 1970-01-01 = Thursday; 0 = Sunday
+inline Out compute(const std::vector<Lv>& keys, const std::vector<Bar>& bars, int openMin, double tick, double last, const std::vector<Lv>* standing = nullptr,
+                   const std::vector<Bar>* hist = nullptr, int closeMin = -1) {
     Out O;
     if (!(tick > 0) || !std::isfinite(tick)) { O.why = "no tick size"; return O; }
     if (keys.empty()) { O.why = "no key levels (LRA-KeyLevels missing / stale)"; return O; }
@@ -70,6 +75,19 @@ inline Out compute(const std::vector<Lv>& keys, const std::vector<Bar>& bars, in
     // (1.3.0 review) "opened beyond" only from the session's FIRST bar (it ends by 5:06 PM) with a real open - a chart whose history starts later
     // (a fresh load, an RTH-only template) would mark a level run earlier this session as broken before it
     const bool first = std::isfinite(bars.front().o) && bars.front().o > 0 && sessMin((int)(((bars.front().t % 86400) + 86400) % 86400 / 60)) <= 6;
+    // (1.4.0) the windows before this session where a prior-day / weekly level's stops can already have gone: PD* after the prior day's RTH
+    // close, PW* from this week's first session (Sunday 5:00 PM); both end at this session's start (5:00 PM). No hist / close = not checked.
+    long long sStart = 0, pdFrom = 0, pwFrom = 0; bool pdOk = false, pwOk = false;
+    if (hist && !hist->empty() && closeMin > openMin) {
+        const long long tday = floorDay(bars.back().t + 7 * 3600 - 1); sStart = tday * 86400 - 7 * 3600;
+        for (size_t i = hist->size(); i-- > 0; ) {   // the last RTH bar before this session: its day's close
+            const long long t = (*hist)[i].t; if (t > sStart) continue;
+            const long long d = floorDay(t); const int m = (int)((t - d * 86400) / 60), wd = weekdayOf(d);
+            if (wd >= 1 && wd <= 5 && m > openMin && m <= closeMin) { pdFrom = d * 86400 + (long long)closeMin * 60; pdOk = true; break; }
+        }
+        const int wd = weekdayOf(tday);
+        if (wd >= 1 && wd <= 5) { pwFrom = (tday - (wd - 1)) * 86400 - 7 * 3600; pwOk = pwFrom < sStart; }
+    }
     std::vector<Lvl> L;
     for (const Lv& k : keys) {
         const int d = defOf(k.name); if (d < 0 || !(k.px > 0) || !std::isfinite(k.px)) continue;
@@ -80,6 +98,14 @@ inline Out compute(const std::vector<Lv>& keys, const std::vector<Bar>& bars, in
         const int fS = f < 0 ? -1 : sessMin(f);
         if (D.form == -1 && first && (D.hi ? bars.front().o > k.px : bars.front().o < k.px)) {   // (1.3.0) a prior-day / weekly level the session opened beyond
             x.run = true; x.before = true; x.runT = 0; L.push_back(x); continue; }   // runT 0: run before this session (no time shown)
+        if (D.form == -1) {   // (1.4.0) gone through earlier, back inside by 5:00 PM
+            const std::string kk = D.key; const bool pd = kk == "PDH" || kk == "PDL", pw = kk == "PWH" || kk == "PWL";
+            const long long from = pd && pdOk ? pdFrom : pw && pwOk ? pwFrom : -1;
+            bool went = false;
+            if (from >= 0) for (const Bar& b : *hist) {
+                if (b.t <= from || b.t > sStart) continue;
+                if (D.hi ? (b.h >= k.px + tick * 0.999) : (b.l <= k.px - tick * 0.999)) { went = true; break; } }
+            if (went) { x.run = true; x.before = true; x.runT = 0; L.push_back(x); continue; } }
         for (const Bar& b : bars) {
             const int mod = (int)(((b.t % 86400) + 86400) % 86400 / 60), bs = sessMin(mod);
             if (fS >= 0 && bs <= fS) continue;   // the bar ENDS inside / before the level's window: the level is not formed yet

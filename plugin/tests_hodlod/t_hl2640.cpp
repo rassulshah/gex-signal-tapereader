@@ -24,12 +24,13 @@ static int M(const std::string& s, bool b) { return (int)s.size() * 6 + (b ? (in
 static std::string rd(const char* p) { std::ifstream i(p, std::ios::binary); std::stringstream s; s << i.rdbuf(); return s.str(); }
 static std::string segText(const std::vector<nowl::Seg>& v) { std::string s; for (const nowl::Seg& g : v) { if (g.sep) { s += " | "; continue; } s += g.s; if (!g.s2.empty()) s += (g.s.empty() ? "" : " ") + g.s2; s += " "; } return s; }
 // a bar END at h:m CT on 2026-12-11 (local seconds since 1970)
+static bool verGE(const std::string& a, const std::string& b) { int x[3] = {0,0,0}, y[3] = {0,0,0}; std::sscanf(a.c_str(), "%d.%d.%d", &x[0], &x[1], &x[2]); std::sscanf(b.c_str(), "%d.%d.%d", &y[0], &y[1], &y[2]); for (int i = 0; i < 3; i++) { if (x[i] != y[i]) return x[i] > y[i]; } return true; }   // (2.64.0) numeric: "1.10.0" >= "1.7.0"   // (2.65.0) BUILD-LESSONS #173: numeric version compare
 static long long T(int dayOff, int h, int m) { return 1796947200LL + (long long)dayOff * 86400 + h * 3600 + m * 60; }
 
 int main() {
     // [1] versions
-    C(std::string(hl::HL_VERSION) == "2.64.2" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.64.2 = the settings version");
-    C(std::string(nowl::VERSION) == "1.10.0" && std::string(stp::VERSION) == "1.3.2" && std::string(l5::VERSION) == "1.4.1", "NowLevels 1.10.0, HodLodStops 1.3.2, HodLodLast5 1.4.1");
+    C(verGE(hl::HL_VERSION, "2.64.2") && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.64.2+ = the settings version");   // (2.65.0) t_hl2650 pins the version
+    C(std::string(nowl::VERSION) == "1.10.0" && verGE(stp::VERSION, "1.3.2") && std::string(l5::VERSION) == "1.4.1", "NowLevels 1.10.0, HodLodStops 1.3.2+, HodLodLast5 1.4.1");
 
     // [2] settings: the box and the last 7 days ON by default (every market); a saved file without the keys reads them ON
     {   using namespace hlset; const ss::Spec& S = spec();
@@ -147,7 +148,7 @@ int main() {
         C(has(s, "stp::layout(SO, measSt, 0, 100000") && has(s, "stp::layout(SO, measSt, HB.l") && has(s, "textW(s2, stp::FS, bold)"), "(2.64.1) the column measured at its 9 pt");
         C(has(s, "const bool withStops = colLaid && HB.r - HB.l > extraW;") && has(s, "colLaid = HB.ok && extraW > 0;"), "(review) no Stops column over the fallback box");
         C(has(s, "bb::key(\"LRA_RSB_\", rsy, getSecondsPerBar(), rcl)") && has(s, "top5 = rc.b + 4;"), "(review) the 7 days start under Price Wave's RS box");
-        const std::string g = rd("../HodLodSettings.h"); C(has(g, "\"2.64.2\""), "settings version literal"); }
+        const std::string g = rd("../HodLodSettings.h"); C(has(g, "\"2.65.0\""), "settings version literal (2.65.0)"); }
 
     std::printf("t_hl2640 (lsHodLod %s): %d passed, %d failed\n", hl::HL_VERSION, ok, f);
     return f ? 1 : 0;

@@ -5,7 +5,8 @@
 
 namespace hlset {
 
-static const char* const PLUGIN_VERSION = "2.64.2";   // (2.64.2) = HL_VERSION
+static const char* const PLUGIN_VERSION = "2.65.0";   // (2.65.0) = HL_VERSION, no settings change
+// was static const char* const PLUGIN_VERSION = "2.64.2";   // (2.64.2) = HL_VERSION
 // was static const char* const PLUGIN_VERSION = "2.64.1";   // (2.64.1, 2026-12-13 16:22-16:23 CT) = HL_VERSION; no settings change
 // was static const char* const PLUGIN_VERSION = "2.64.0";   // (2.64.0, Rassul 2026-12-13 12:51 "bring back the 7 day hod lod left side panel ... show me the hod lod box", 14:06 "update and build") Show HOD / LOD box and Show last 7 default ON (his settings files have neither key, so the default applies)
 // was static const char* const PLUGIN_VERSION = "2.63.0";   // (2.63.0) no settings change

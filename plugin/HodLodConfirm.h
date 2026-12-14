@@ -12,6 +12,11 @@
 // agree within ~3 pts): the day's real HOD / LOD gets a badge 78-84%, ~1.0 badge a day (both sides) is later taken out, 60-64% of
 // badges mark the real extreme, lag median 30 min (q75 36-48).
 // Decided on closed bars only, from the chart's bars alone: the same bars give the same badges (no repaint; a restart redraws them).
+// (1.1.0, Rassul 2026-12-13 16:34 CT "can you make sue the hod and lod badges are placed on prior days so i can check them so for example,
+// if i want to check the 7 days hod lod i can do that and see the hod lod badges"; 18:29 "go") THE PRIOR-DAY BADGES: on each of the last 7
+// RTH sessions before today, a "HOD" pill above the candle that made the RTH high and a "LOD" pill below the one that made the RTH low -
+// the same rule as the 7-day panel (hodlod_levels.sessions: an RTH bar STARTS at / after the open and ENDS by the close; the FIRST bar
+// that printed the extreme). No line, no dot, nothing on today. A session cut by the first loaded bar is skipped (its extreme is unknown).
 #pragma once
 #include <vector>
 #include <string>
@@ -20,7 +25,8 @@
 #include <algorithm>
 
 namespace hcf {
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";   // (1.1.0, lsHodLod 2.65.0) + priorExtremes: the PRIOR-DAY HOD / LOD badges
+// was static const char* const VERSION = "1.0.0";
 static const double K = 0.25;          // x ADR, close back from the extreme
 static const long long HOLD_SEC = 1800; // the extreme held 30 minutes (bar END to bar END)
 static const int ADR_N = 14;
@@ -113,6 +119,32 @@ inline bool pill(int xExt, int xConf, int yExt, bool hod, int w, int h, const Px
     }
     return false;
 }
+
+// (1.1.0) the RTH HOD / LOD candle of each of the newest n sessions BEFORE tradeDay (the CT day of today's RTH), oldest first;
+// SS = sessions(B, ...) (weekday RTH sessions); per = bar seconds
+struct DayExt { long long day = 0; int hi = -1, lo = -1; long long hpx = 0, lpx = 0; };
+inline std::vector<DayExt> priorExtremes(const std::vector<Bar>& B, const std::vector<Session>& SS, long long per, int open, long long tradeDay, int n)
+{
+    std::vector<DayExt> out;
+    if (B.empty() || n <= 0) return out;
+    const long long firstLoaded = B.front().absEnd - per;
+    for (size_t k = SS.size(); k-- > 0 && (int)out.size() < n; ) {
+        const Session& s = SS[k];
+        if (s.day >= tradeDay || s.first < 0 || s.last < s.first || (size_t)s.last >= B.size()) continue;
+        if (d2open(s.day, open) < firstLoaded) continue;   // cut by the first loaded bar
+        DayExt d; d.day = s.day; d.hi = s.first; d.lo = s.first;
+        for (int i = s.first; i <= s.last; i++) {   // the FIRST bar that printed the extreme (strictly higher / lower moves it)
+            if (B[(size_t)i].h > B[(size_t)d.hi].h) d.hi = i;
+            if (B[(size_t)i].l < B[(size_t)d.lo].l) d.lo = i;
+        }
+        d.hpx = B[(size_t)d.hi].h; d.lpx = B[(size_t)d.lo].l;
+        out.push_back(d);
+    }
+    std::reverse(out.begin(), out.end());
+    return out;
+}
+// the CT trade day of a bar END (the session starts at 5:00 PM the day before): 5:00 PM onwards belongs to the next day
+inline long long tradeDayOf(long long absEnd) { return dayOf(absEnd + 7 * 3600 - 1); }
 
 // one record line per badge: B,<CT day yyyymmdd>,HOD|LOD,<extreme bar end HH:MM>,<confirm bar end HH:MM>,<price>,<adr>,<version>
 inline std::string ymd(long long day)

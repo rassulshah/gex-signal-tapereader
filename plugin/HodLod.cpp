@@ -467,6 +467,9 @@ struct HLState {
     struct CfDraw { bool hod; int ext, conf; double px; };
     std::vector<CfDraw> cfDraw; std::set<std::string> cfKeys; bool cfKeysLoaded = false; long long cfStamp = -2; std::string cfPath, cfWhy = "not run";
     long long cfLogs = 0, cfFails = 0, cfFromRec = 0; int cfDrawn = 0, cfNoPill = 0;
+    struct PdDraw { bool hod; int idx; double px; };   // (2.65.0) the PRIOR-DAY HOD / LOD badges: chart bar index + the extreme price
+    std::vector<PdDraw> pdDraw; std::string pdWhy = "PRIORDAY,not run"; int pdDrawn = 0, pdNoPill = 0, pdOff = 0;
+    std::vector<stp::Bar> stHist;   // (2.65.0) the closed bars of the 6 days BEFORE this session (HodLodStops 1.4.0: levels gone through earlier)
     ~HLState() { delete T; }
 };
 
@@ -1057,6 +1060,7 @@ static void hlDayType(HLState& S, const std::vector<hl::Bar>& B, long long per, 
 void HodLod::recompute(HLState& S, long n)
 {
     S.recomputes++;
+    S.pdDraw.clear(); S.stHist.clear(); S.pdWhy = "PRIORDAY,not run (no bars yet)";   // (2.65.0 review) never kept from another symbol / bar size
     double tick = (double)getProperty(SYM_TICKINCR);
     if (!std::isfinite(tick) || !(tick > 0) || tick >= 1000) { S.state = "chart tick size unavailable"; S.have = false; return; }
     tick = std::round(tick * 1e9) / 1e9;      // the float property, back to its decimal value (0.0005 not 0.000500000024)
@@ -1089,6 +1093,8 @@ void HodLod::recompute(HLState& S, long n)
         const long long fEnd = absOf((int)n - 1), s0 = tsig::sessionStart(fEnd - 1);
         S.nlBars.clear();
         for (const hl::Bar& b : B) if (b.absEnd > s0) S.nlBars.push_back(nowl::Bar{ b.absEnd, b.o, b.h, b.l, b.c, std::isfinite(b.v) ? b.v : 0.0 });
+        S.stHist.clear();   // (2.65.0) HodLodStops 1.4.0: a PDH / PDL gone through after the prior RTH close, a PWH / PWL earlier this week
+        for (const hl::Bar& b : B) if (b.absEnd > s0 - 6LL * 86400 && b.absEnd <= s0) S.stHist.push_back(stp::Bar{ b.absEnd, b.h, b.l, b.c, b.o });
         nowl::Bar f; f.t = fEnd; f.o = op[(int)n - 1]; f.h = hi[(int)n - 1]; f.l = lo[(int)n - 1]; f.c = cl[(int)n - 1]; S.nlBars.push_back(f);
         S.nlFh = f.h; S.nlFl = f.l; S.nlMs = -1;
         // (2.44.0) the 3-hour S / R from the chart's own bars (the lines lsHtfSR draws): the walk over the closed bars is kept until a new bar closes;
@@ -1223,6 +1229,17 @@ void HodLod::recompute(HLState& S, long n)
         }
         for (const hcf::Session& s : SS) for (const hcf::Badge& g : s.badges) if (!rec.count(hcf::key(s, CB, g)))   // write failed: still drawn this pass
             S.cfDraw.push_back(HLState::CfDraw{ g.hod, s2 + g.ext, s2 + g.conf, (double)g.px * tick });
+        {   // (2.65.0, Rassul 2026-12-13 16:34 CT "can you make sue the hod and lod badges are placed on prior days so i can check them", 18:29 "go")
+            // the RTH HOD / LOD candle of each of the last 7 sessions before today (today = the trade day of the last closed bar, unless its RTH is over)
+            const long long lastE = CB.empty() ? 0 : CB.back().absEnd; long long td = hcf::tradeDayOf(lastE);
+            if (lastE >= td * 86400 + (long long)K.close * 60 || hlNowCt() >= td * 86400 + (long long)K.close * 60) td++;   // today's RTH is over (or a half day's clock is past the close): it is a prior day now
+            const std::vector<hcf::DayExt> X = hcf::priorExtremes(CB, SS, per, K.open, td, 7);
+            S.pdDraw.clear(); std::string t;
+            for (const hcf::DayExt& d : X) {
+                S.pdDraw.push_back(HLState::PdDraw{ true, s2 + d.hi, (double)d.hpx * tick }); S.pdDraw.push_back(HLState::PdDraw{ false, s2 + d.lo, (double)d.lpx * tick });
+                t += std::string(t.empty() ? "" : "; ") + hcf::ymd(d.day).substr(4) + " HOD " + hcf::hm(CB[(size_t)d.hi].absEnd) + " LOD " + hcf::hm(CB[(size_t)d.lo].absEnd); }
+            S.pdWhy = "PRIORDAY," + std::string(hcf::VERSION) + ",days " + std::to_string(X.size()) + " before " + hcf::ymd(td) + " : " + (t.empty() ? std::string("none") : t);
+        }
         const hcf::Session* L2 = SS.empty() ? nullptr : &SS.back();
         char ad[48] = "-"; if (L2 && std::isfinite(L2->adrT)) std::snprintf(ad, sizeof ad, "%.*f", K.dec, L2->adrT * tick);
         std::string today; if (L2) for (const hcf::Badge& g : L2->badges) today += std::string(today.empty() ? "" : " ") + (g.hod ? "HOD " : "LOD ") + hcf::hm(CB[(size_t)g.ext].absEnd) + ">" + hcf::hm(CB[(size_t)g.conf].absEnd);
@@ -2434,7 +2451,8 @@ int HodLod::draw(void)
         std::vector<stp::Lv> K; for (const hsw::Lv& k : S->swKeys) K.push_back(stp::Lv{ k.name, k.px });
         std::vector<stp::Bar> SB; for (const nowl::Bar& b : S->nlBars) SB.push_back(stp::Bar{ b.t, b.h, b.l, b.c, b.o });   // (2.64.0) + the open: the session's first open
         std::vector<stp::Lv> RS; for (const hsr::Lv& z : S->nlHtf) RS.push_back(stp::Lv{ z.name, z.px });   // (2.64.0) the standing R1 / R2 / S1 / S2 for "Stops resting"
-        const stp::Out SO = stp::compute(K, SB, S->mi >= 0 ? hl::MKTS[S->mi].open : 510, S->tick, SB.empty() ? NAN : SB.back().c, &RS);
+        const stp::Out SO = stp::compute(K, SB, S->mi >= 0 ? hl::MKTS[S->mi].open : 510, S->tick, SB.empty() ? NAN : SB.back().c, &RS,
+                                         &S->stHist, S->mi >= 0 ? hl::MKTS[S->mi].close : -1);   // (2.65.0) + the bars before the session and the RTH close
         S->stOut = SO; S->stNowT = SB.empty() ? 0 : SB.back().t;
         // (2.61.0, Rassul 2026-12-04 09:30 "I want the cob line moved to bottom center") lsSweepCobZig 1.32.0 draws the Cob box at the bottom
         // centre and puts its rectangle on the banner board: the HOD / LOD box and the Level line sit on top of it, the Level line centred on it
@@ -2595,8 +2613,49 @@ int HodLod::draw(void)
             else textIn(it.l, it.r, (it.t + it.b) / 2, it.s, (COLOR)it.col, it.fs, false);
         }
         S->chWhy = !S->stOut.ok ? "not drawn: " + S->stWhy : CH.empty() ? std::string("none on screen") : std::to_string((int)std::count_if(CH.begin(), CH.end(), [](const stp::Item& q) { return q.k == 0; })) + " chips : " + ct;
+        {   // (2.65.0, Rassul 2026-12-13 16:34 CT "can you make sue the hod and lod badges are placed on prior days so i can check them ... if i want
+            // to check the 7 days hod lod i can do that and see the hod lod badges", 18:29 "go"; prior-day-badges-mockup.html) a filled "HOD" (red, above
+            // the high) / "LOD" (green, below the low) pill on the RTH extreme candle of each of the last 7 sessions - the same pill as the 2.21.0 confirm
+            // badge, no line, no dot; with the 7-day panel (Show last 7). It keeps off the boxes, the Level line, the 7-day panel, the chips and the
+            // RS / Stop Run / Cob boxes; no clear spot = left out (counted). Only candles on screen.
+            S->pdDrawn = 0; S->pdNoPill = 0; S->pdOff = 0;
+            if (PL.showLast7 && !S->pdDraw.empty()) {
+                std::vector<hcf::Px> ob;
+                for (const stp::Box& b : av) ob.push_back(hcf::Px{ b.l, b.t, b.r, b.b });
+                for (const stp::Item& it : CH) if (it.k == 0) ob.push_back(hcf::Px{ it.l - 1, it.t - 1, it.r + 1, it.b + 1 });
+                auto addB = [&](const hl::Box& b) { if (b.r > b.l && b.b > b.t) ob.push_back(hcf::Px{ b.l - 2, b.t - 2, b.r + 2, b.b + 2 }); };
+                for (const hl::Box& b : avoid) addB(b);
+                for (const hl::Box& b : L.blocks) addB(b);   // the older layout's pieces, as the 2.21.0 confirm badge
+                if (L.tableOk) addB(L.table);
+                if (L.gexOk) addB(L.gexRow);
+                if (L.qOk) addB(L.qBox);
+                if (L.preOk) addB(L.preRow);
+                if (L.dayOk) addB(L.dayBox);
+                for (const hl::Box& b : L.noteRows) addB(b);
+                for (const hl::Item& it : L.items) if (it.elem == hl::E_PROJ || it.elem == hl::E_MARK) addB(hl::Box{ (std::min)(it.l, it.r), (std::min)(it.t, it.b), (std::max)(it.l, it.r), (std::max)(it.t, it.b) });
+                if (stripOk) addB(stripBox);
+                const int fs = 9, pw = textW("HOD", fs, true) + 8, ph = 14;
+                const int rEdge = pe > 0 && pe < pb.r ? pe : pb.r;
+                const hcf::Px pz{ pb.l, (int)pane.top + 20, rEdge, pb.b };
+                const long nb = getBarCount();
+                for (const HLState::PdDraw& d : S->pdDraw) {
+                    if (d.idx < 0 || d.idx >= nb || (long long)getSecondsPerBar() != (long long)S->per) { S->pdOff++; continue; }   // (review) the bars it was worked out on
+                    PNT a; if (a.set(d.idx, (float)d.px, kBarCenter) != RTX_OK) { S->pdOff++; continue; }
+                    const int xe = (int)a.h, y = (int)a.v;
+                    if (xe < pz.l || xe > pz.r || y < pz.t || y > pz.b) { S->pdOff++; continue; }   // off screen
+                    hcf::Px p;
+                    if (hcf::pill(xe, xe, y, d.hod, pw, ph, pz, ob, p)) {
+                        const COLOR col = (COLOR)(d.hod ? hl::C_RED : hl::C_GREEN);
+                        RCT bx; bx.set((short)p.l, (short)p.t, (short)p.r, (short)p.b); bx.draw(0, col, col, DRAW_OPAQUE, PAT_SOLID);
+                        text(p.l + 4, (p.t + p.b) / 2, d.hod ? "HOD" : "LOD", (COLOR)0x00FFFFFF, fs, true);
+                        ob.push_back(p); S->pdDrawn++;
+                    } else S->pdNoPill++;
+                }
+            }
+        }
     }
     S->placeLine += "CHIPS," + std::string(stp::VERSION) + "," + S->chWhy + "\n";
+    S->placeLine += S->pdWhy + (PL.showLast7 ? ",pills " + std::to_string(S->pdDrawn) + ",no clear spot " + std::to_string(S->pdNoPill) + ",off screen " + std::to_string(S->pdOff) : std::string(",off (Show last 7 unchecked)")) + "\n";   // (2.65.0)
     S->placeLine += "COB_BOX," + S->cbbWhy + "\n";   // (2.61.0)
     S->placeLine += "STOPS," + std::string(stp::VERSION) + "," + S->stWhy + "\n";
     S->placeLine += "LAST5," + std::string(l5::VERSION) + "," + S->calWhy + "," + S->l5Why + "\n";
@@ -2784,6 +2843,6 @@ extern "C" cppExtension *CreateExtension(void)
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | INSTRUMENT_SCALE | ((HL_HOVERS || HL_PRE_HOVER) ? TRACK_MOUSE : 0));   // (2.6.0) TRACK_MOUSE for the Pre row's hover only   // (2.4.6) no TRACK_MOUSE while the hovers are off   // (2.1.0) TRACK_MOUSE: the GEX row's hover
     p->setDescription("LRA HOD / LOD: one compact table - Regime, the RTH hours and the options expiry; Expected (1st / 2nd time and their odds) and Actual (the extreme with its IN odds), a thin grey separator between the 1st and 2nd columns; the version small at the right of the top line (2.12.0: no Q-Scores, no 1ST / 2ND row, no Est row, no expiry footer). GEX: the strikes where a reaction can occur (top 3 abs GEX within 1 expected move or growing, from LRA-GexNodes-<MKT>.csv) - mouse over the row for the detail. A projection line from the 1st extreme to the target with its label on the arrowhead. The 1st Extreme model runs in the background (its call box on the candle). Use Settings > Position to place it. Reg / trend top right; Gex S/R = the 3 biggest abs-GEX strikes from the RTH open up to 1.38x the 1D Max (red) and down to 1.38x the 1D Min (green). 2.4.0: Reg = price vs the MenthorQ HVL the Dealer Profile draws; stale data reads STALE (Reg / Q / Gex row), never as live. 2.6.0: the Pre row - the pre-open MBO book (bids vs offers near price in the last N minutes before the open, the share that stayed, the opening imbalance) and an untested lean for the day's first extreme, shown from 30 min before the open to 60 min after; mouse over it for the detail.");
-    p->setVersion("2.64.2");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
+    p->setVersion("2.65.0");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
     return p;
 }
