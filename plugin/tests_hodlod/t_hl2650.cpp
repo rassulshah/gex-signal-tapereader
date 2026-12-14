@@ -10,6 +10,7 @@
 #include "../HodLodSettings.h"
 #include "../HodLodConfirm.h"
 #include "../HodLodStops.h"
+#include "../NowLevels.h"
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -23,7 +24,7 @@ static long long T(int dayOff, int h, int m) { return 1796947200LL + (long long)
 static long long DAY(int dayOff) { return (1796947200LL + (long long)dayOff * 86400) / 86400; }
 
 int main() {
-    C(std::string(hl::HL_VERSION) == "2.65.0" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.65.0 = the settings version");
+    C(std::string(hl::HL_VERSION) == "2.65.1" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.65.1 = the settings version");
     C(std::string(hcf::VERSION) == "1.1.0" && std::string(stp::VERSION) == "1.4.0", "HodLodConfirm 1.1.0, HodLodStops 1.4.0");
 
     // ---- [1] prior-day extremes: RTH bars Mon Dec 7 .. Fri Dec 11 (3-min, 8:33 .. 15:00), day k: highs 1000 + 10k, one HOD tie, one LOD
@@ -98,7 +99,7 @@ int main() {
         C(st(stp::compute(K, SB, 480, 0.01, 101, nullptr, &Hc, 810), "PDL") == "before", "CL (close 1:30 PM): a 2:00 PM break counts"); }
     // ---- [3] the host
     const std::string h = rd("../HodLod.cpp");
-    C(has(h, "p->setVersion(\"2.65.0\");"), "HodLod.cpp setVersion 2.65.0");
+    C(has(h, "p->setVersion(\"2.65.1\");"), "HodLod.cpp setVersion 2.65.1");
     C(has(h, "S.stHist.push_back(stp::Bar{ b.absEnd, b.h, b.l, b.c, b.o })") && has(h, "b.absEnd > s0 - 6LL * 86400 && b.absEnd <= s0"), "the 6 days of bars before the session");
     C(has(h, "&S->stHist, S->mi >= 0 ? hl::MKTS[S->mi].close : -1"), "the Stops compute gets the bars before the session and the RTH close");
     C(has(h, "hcf::priorExtremes(CB, SS, per, K.open, td, 7)") && has(h, "if (lastE >= td * 86400 + (long long)K.close * 60 ||"), "the last 7 sessions; today counts once its RTH is over");
@@ -108,7 +109,18 @@ int main() {
     C(has(h, "S->placeLine += S->pdWhy"), "the PRIORDAY status line");
     C(has(h, "S.pdDraw.clear(); S.stHist.clear(); S.pdWhy = \"PRIORDAY,not run (no bars yet)\";") && has(h, "(long long)getSecondsPerBar() != (long long)S->per"), "(review) nothing kept from another symbol / bar size");
     C(has(h, "|| hlNowCt() >= td * 86400 + (long long)K.close * 60) td++;"), "(review) a half day ends by the clock");
-    { const std::string g = rd("../HodLodSettings.h"); C(has(g, "\"2.65.0\""), "settings version literal"); }
+    { const std::string g = rd("../HodLodSettings.h"); C(has(g, "\"2.65.1\""), "settings version literal"); }
+    // ---- [4] 2.65.1 (19:16): the box flush left near the edge; the Level line's chips without the word "Next"
+    C(hl::BOX_SNAP == 120 && has(h, "if (gap > 0 && gap < hl::BOX_SNAP) { for (hsb::Item& it : HB.items) { it.l -= gap; it.r -= gap; } HB.l -= gap; HB.r -= gap; }"), "the box snaps flush left within 120 px");
+    {   nowl::Out o; o.ok = true; o.dn = nowl::Next{ true, "ONL", 6990.5, 0 }; o.up = nowl::Next{ true, "PDH", 7273.75, 0 }; o.haveBk = true; o.bk.lv = "ONH"; o.bk.dir = 1;
+        const std::vector<nowl::Seg> q = nowl::segments(o, nowl::Liq(), false); std::string w; int chips = 0;
+        for (const nowl::Seg& g : q) { w += g.s + "|"; if (g.chip) chips++; }
+        C(chips == 2 && w.find("Next") == std::string::npos && w.find("NEXT") == std::string::npos && w.find("LAST BK") != std::string::npos, "nothing tested: the 2 level chips + LAST BK, no 'Next' word (" + w + ")");
+        const std::vector<nowl::Seg> q2 = nowl::segments(o, nowl::Liq(), true); bool word = false; for (const nowl::Seg& g : q2) if (g.s == "Next") word = true;
+        C(word, "next = true keeps the word (other callers)");
+        nowl::Out t = o; t.bs.state = 3; t.bs.name = "PDH"; t.up = nowl::Next{ true, "PFH", 7302.0, 0 };
+        std::string w3; for (const nowl::Seg& g : nowl::segments(t, nowl::Liq(), false)) w3 += g.s + g.s2 + "|";
+        C(w3.find("NEXT") == std::string::npos && w3.find("PFH") == std::string::npos && w3.find("TESTING") != std::string::npos, "testing: no NEXT part (" + w3 + ")"); }
     std::printf("t_hl2650 (lsHodLod %s): %d passed, %d failed\n", hl::HL_VERSION, ok, f);
     return f ? 1 : 0;
 }

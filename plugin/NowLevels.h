@@ -46,7 +46,8 @@
 
 namespace nowl {
 
-static const char* const VERSION = "1.10.0";   // (1.10.0 = lsHodLod 2.64.0, Rassul 2026-12-13 13:37 CT "remove Next for the stops line") segments(..., next = false): no NEXT part (the HOD / LOD box's Stops column shows the next stop levels)
+static const char* const VERSION = "1.11.0";   // (1.11.0 = lsHodLod 2.65.1, Rassul 2026-12-13 19:16 CT "is the levels line missing", then "Keep the level chips, drop the word") nothing tested: the nearest level chips (below green, above red) with their liquidity phrase, without the word "Next"; the NEXT part after TESTING / VOB / VOT / WATCH stays off
+// was static const char* const VERSION = "1.10.0";   // (1.10.0 = lsHodLod 2.64.0, Rassul 2026-12-13 13:37 CT "remove Next for the stops line") segments(..., next = false): no NEXT part (the HOD / LOD box's Stops column shows the next stop levels)
 // was static const char* const VERSION = "1.9.1";   // (1.9.1 = lsHodLod 2.59.2, Rassul 2026-12-02 "The break to remove is the badge that is displayed in the price chart") no BREAK badge (NL_BREAK false); VOB / VOT, TESTING, WATCH, Next and Last Bk unchanged
 static const bool NL_BREAK = false;
 // was VERSION = "1.9.0";   // (1.9.0 = lsHodLod 2.57.0, Rassul 2026-11-26 19:09 CT "if pdl has stops show it like PDL stops but put stops dimmer smaller", 11-27 08:16 "go") a chip can carry a small dim tag after its name (Seg.tag, drawn at 8 pt)
@@ -418,13 +419,13 @@ inline std::vector<Seg> segments(const Out& o, const Liq& lq = Liq(), bool next 
             if (d && u) add(dot, 0, "", C_GREY, false, 2);
             if (u) { arrowLv(1, up.name, 2); named.push_back(up.name); }
         }
-    } else if (next && (dn.ok || up.ok)) {   // 2. else the gold WATCH badge with the next levels and their arrows (18:50): "WATCH: Bk / Sw at ↓ PDL · ↑ ONL"
+    } else if (dn.ok || up.ok) {   // (1.11.0) also with next = false: the chips without the word   // 2. else the gold WATCH badge with the next levels and their arrows (18:50): "WATCH: Bk / Sw at ↓ PDL · ↑ ONL"
         // (19:03 "for watch it should be in this format : Watch Level Signal") "WATCH: PDL Bk / Sw ↓ · ONL Bk / Sw ↑" - below first, then above
         // (19:06 "update to WATCH: PDL ↓ · ONL↑ · Bk / Sw") the levels with their arrows, then the signal once at the end
         // (1.5.0, 11:47 "rename to Sweep Watch") was "WATCH: "
         // (1.6.0, 14:29 "VOB(T) WATCH") was "SWEEP WATCH: " ... "Bk / Sw"
         // (1.7.0, option A) "VOB(T) WATCH" as gold text, each level its own chip: the low below price green, the high above red; no "Bk / VOB(T)"
-        add("Next", 0, "", C_GOLD, true, 2);   // (1.8.0 = lsHodLod 2.55.0, Rassul 2026-11-26 16:08 CT "update Vob Watch to Next and center it") was "VOB(T) WATCH"
+        if (next) add("Next", 0, "", C_GOLD, true, 2);   // (1.11.0, 19:16 "drop the word") the word only with next   // (1.8.0 = lsHodLod 2.55.0, Rassul 2026-11-26 16:08 CT "update Vob Watch to Next and center it") was "VOB(T) WATCH"
         if (dn.ok) { chip(-1, dn.name, -1, 2); named.push_back(dn.name); }
         if (up.ok) { chip(1, up.name, 1, 2); named.push_back(up.name); }
         { std::vector<std::string> lvs; if (dn.ok) lvs.push_back(dn.name); if (up.ok) lvs.push_back(up.name); phrase(lvs); }

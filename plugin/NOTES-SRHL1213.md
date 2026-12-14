@@ -110,3 +110,10 @@ worked out on (a chart switched to 30-min kept 3-min indices); a half day ends b
 Open (low): a holiday Monday's short session (MLK Jan 19) counts as the prior day for Tuesday's PDH / PDL window; the pills follow the
 chart's sessions, the panel the overnight file (between the close and the nightly run they can differ by a day).
 Tests: t_hl2650 34/0 (new, -Werror), t_hl2640 54/0, all HodLod suites vs the 2.64.0 overlay: only the intended version-pin change (t_hl2210 updated).
+
+## 2.65.1 (Sun 2026-12-13 19:16 CT, ES screenshot)
+Rassul: "move the box more to the left so there is no black space"; "is the levels line missing" -> chose "Keep the level chips, drop the word".
+- The HOD / LOD box: centred on the candles, but within BOX_SNAP (120) px of the pane's left edge it sits flush left, like the 7-day panel.
+- NowLevels 1.11.0: with nothing tested the Level line shows the nearest level chips (below green, above red, with "stops" / "swept" and the
+  liquidity phrase) without the word "Next"; the NEXT part after TESTING / VOB / VOT / WATCH stays off.
+Tests: t_hl2650 38/0, t_hl2640 54/0, the NowLevels suites vs the 2.64.0 overlay unchanged; MinGW clean.

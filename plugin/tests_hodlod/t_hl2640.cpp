@@ -30,7 +30,7 @@ static long long T(int dayOff, int h, int m) { return 1796947200LL + (long long)
 int main() {
     // [1] versions
     C(verGE(hl::HL_VERSION, "2.64.2") && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.64.2+ = the settings version");   // (2.65.0) t_hl2650 pins the version
-    C(std::string(nowl::VERSION) == "1.10.0" && verGE(stp::VERSION, "1.3.2") && std::string(l5::VERSION) == "1.4.1", "NowLevels 1.10.0, HodLodStops 1.3.2+, HodLodLast5 1.4.1");
+    C(verGE(nowl::VERSION, "1.10.0") && verGE(stp::VERSION, "1.3.2") && std::string(l5::VERSION) == "1.4.1", "NowLevels 1.10.0, HodLodStops 1.3.2+, HodLodLast5 1.4.1");
 
     // [2] settings: the box and the last 7 days ON by default (every market); a saved file without the keys reads them ON
     {   using namespace hlset; const ss::Spec& S = spec();
@@ -119,7 +119,7 @@ int main() {
 
     // [5] the Level line: no NEXT part when asked
     {   nowl::Out o; o.ok = true; o.up.ok = true; o.up.name = "PDH"; o.dn.ok = true; o.dn.name = "ONL";
-        C(has(segText(nowl::segments(o)), "Next") && nowl::segments(o, nowl::Liq(), false).empty(), "plain: 'Next' with next, nothing without");
+        C(has(segText(nowl::segments(o)), "Next") && !has(segText(nowl::segments(o, nowl::Liq(), false)), "Next") && has(segText(nowl::segments(o, nowl::Liq(), false)), "ONL"), "plain: 'Next' with next; without: the chips, no word (1.11.0, 19:16 'drop the word')");
         o.bs.state = 3; o.bs.name = "ONH";
         const std::string a = segText(nowl::segments(o)), b = segText(nowl::segments(o, nowl::Liq(), false));
         C(has(a, "TESTING") && has(a, "NEXT") && has(b, "TESTING") && !has(b, "NEXT") && !has(b, "PDH") && !has(b, "ONL"), "TESTING: the NEXT part dropped: " + b);
