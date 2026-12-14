@@ -114,7 +114,7 @@ struct SWState {
     std::string cbbKey, cbbVal; long long cbbMs = -100000;   // (1.32.0) the bottom Cob box's rectangle on the banner board (LRA_CBB_), re-set on change or every 20 s
     std::map<long long, pof::FpBar> fp; std::map<long long, std::pair<std::string, std::string> > ofAt; long long ofMs = -100000; size_t ofN = 0;   // (1.47.0) footprint per closed bar (newest 3000) and the letters per bar
     pof::Book book; long long bookMs = -100000; std::string bookWhy = "not read yet"; long long bookSize = -1;   // (1.47.0) the nightly order-book letters
-    swc::Engine V; bool vOk = false; long long vMs = -100000; size_t vN = 0; double vH = 0, vL = 0, vC = 0;   // (1.3.0) the live view (swc::liveView), rebuilt in calc when the bars / the forming bar changed, at most every 250 ms
+    swc::Engine V; bool vOk = false; long long vMs = -100000; size_t vN = 0; double vH = 0, vL = 0, vC = 0, vV = -1;   // (1.3.0) the live view (swc::liveView), rebuilt in calc when the bars / the forming bar changed, at most every 250 ms
 };
 
 static long long swcSteady() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }   // (1.90.0 review) = the column's lqMs clock
@@ -210,7 +210,7 @@ void SWC_CLASS::tuneRead(SWState& S) {
     }
     S.tuneWhy = why; S.tuneOn = on;
     if (std::fabs(cob - S.E.cobDr) > 1e-9 || std::fabs(lvp - S.E.lvpDr) > 1e-9) {
-        S.E.cobDr = cob; S.E.lvpDr = lvp; S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); S.off = 0; S.lastStatus.clear(); S.recArmMs = swcSteady(); }
+        S.E.cobDr = cob; S.E.lvpDr = lvp; S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); S.off = 0; S.lastStatus.clear(); S.recArmMs = swcSteady(); S.vForce = true; }   // (1.94.2 review) + the live view rebuilt with the new thresholds
 }
 
 // closed bars in order, each once; a changed history, or more than MAX_BARS fed, = a replay of the newest KEEP_BARS
@@ -225,7 +225,7 @@ void SWC_CLASS::feed(SWState& S) {
     if (fed > 0) { const int lastIdx = S.off + fed - 1;
         if (lastIdx >= closed || (RTDATE)times[lastIdx] != S.raw.back() || (RTDATE)times[S.off] != S.raw.front()) replay = true; }
     if (fed >= swc::MAX_BARS) replay = true;
-    if (replay) { S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); S.recArmMs = swcSteady(); }
+    if (replay) { S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); S.recArmMs = swcSteady(); S.vForce = true; }   // (1.94.2 review) the live view is rebuilt from the new bars (a replay can keep the bar count and the forming candle)
     if (S.raw.empty()) S.off = std::max(0, closed - swc::KEEP_BARS);
     auto bar = [&](int i, swc::Bar& b) {
         b.t = localSec((RTDATE)times[i]); b.o = op[i]; b.h = hi[i]; b.l = lo[i]; b.c = cl[i]; b.v = haveVol ? (double)vo[i] : 0;
@@ -290,10 +290,10 @@ void SWC_CLASS::record(SWState& S) {
 void SWC_CLASS::live(SWState& S) {
     if (!S.haveForm || S.E.B.size() < 2) { S.vOk = false; return; }
     const long long now = swcMs(); const swc::Bar& f = S.formBar;
-    const bool same = !S.vForce && S.vOk && S.vN == S.E.B.size() && S.vH == f.h && S.vL == f.l && S.vC == f.c;
+    const bool same = !S.vForce && S.vOk && S.vN == S.E.B.size() && S.vH == f.h && S.vL == f.l && S.vC == f.c && S.vV == f.v;   // (1.94.2 review) + the volume: the live view's volume rules (pullback limit, Tpoc / TLpoc / Tor) read the forming candle's
     if (same) return;
     if (!S.vForce && S.vOk && S.vN == S.E.B.size() && now - S.vMs < 250 && now >= S.vMs) return;   // the same bars: at most 4 times a second
-    S.V = swc::liveView(S.E, &f); S.vOk = true; S.vForce = false; S.vMs = now; S.vN = S.E.B.size(); S.vH = f.h; S.vL = f.l; S.vC = f.c;
+    S.V = swc::liveView(S.E, &f); S.vOk = true; S.vForce = false; S.vMs = now; S.vN = S.E.B.size(); S.vH = f.h; S.vL = f.l; S.vC = f.c; S.vV = f.v;
 }
 
 // (1.9.0, Rassul 2026-12-02 11:57-12:20 CT, the Cob box) this market's line for the box on every chart: its session's up / down waves
@@ -1017,23 +1017,23 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // (1.82.0) on the 3-hour price chart
     p->setDescription("LRA Price Wave HTF - the 3-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P, key-level lines. Add to the price pane of a 3-hour chart.");
-    p->setVersion("1.94.1");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.94.2");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 3-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("1.94.1");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.94.2");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 3-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("1.94.1");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.94.2");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.94.1");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.94.2");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.94.1");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.94.2");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

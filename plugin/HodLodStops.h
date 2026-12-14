@@ -23,7 +23,8 @@
 #include <cstdio>
 
 namespace stp {
-static const char* const VERSION = "1.4.0";   // (1.4.0 = lsHodLod 2.65.0, Rassul 2026-12-13 18:29 CT "go" on the 16:20 rule "if pdh has gone through then the stops are run"): a PDH / PDL price went through after the prior day's RTH close, and a PWH / PWL price went through earlier this week (from Sunday 5:00 PM), count as run BEFORE the session even when price came back inside by 5:00 PM (never under Stops resting, not listed under Stops run (RTH)); the host passes the bars before the session (hist) and the RTH close
+static const char* const VERSION = "1.4.1";   // (1.4.1 = lsHodLod 2.65.2, pre-trading review 2026-12-13) "Stops run (RTH)" lists a run only from the RTH open TO the RTH close (closeMin given): a level run in the 3:00 - 4:00 PM hour after the ES close is run (status / chips / never resting) but no longer listed under the "(RTH)" header (16:42 "limit it only to which levels were run in the RTH session")
+// was static const char* const VERSION = "1.4.0";   // (1.4.0 = lsHodLod 2.65.0, Rassul 2026-12-13 18:29 CT "go" on the 16:20 rule "if pdh has gone through then the stops are run"): a PDH / PDL price went through after the prior day's RTH close, and a PWH / PWL price went through earlier this week (from Sunday 5:00 PM), count as run BEFORE the session even when price came back inside by 5:00 PM (never under Stops resting, not listed under Stops run (RTH)); the host passes the bars before the session (hist) and the RTH close
 // was static const char* const VERSION = "1.3.2";   // (1.3.2) Rassul 2026-12-13 16:42 CT "there are too many levels in the stops run , so limit it only to which levels were run in the RTH session , eventhough we know other levels were run in order not to take up so much space , just update the headers to includ Stops run (RTH)": "Stops run (RTH)" lists only the levels run from the RTH open on (a bar ENDING after the open); levels run overnight or before the session stay run (status / chips / Level line, never under Stops resting) but are not listed
 // was static const char* const VERSION = "1.3.1";   // (1.3.1) Rassul 2026-12-13 16:22 CT "you may need to abreviate to LHI and AHI etc.", 16:23 "make the font slightly smaller in the stops run box": LHI / LLO / AHI / ALO shown; the column text 9 pt (FS); 16:22 levels run before the session listed under Stops run with no time
 // was static const char* const VERSION = "1.3.0";   // (1.3.0 = lsHodLod 2.64.0, Rassul 2026-12-13 13:26-14:06 CT, sr-row-hodlod-mockup.html, "update and build"): the column moves FIRST in the HOD / LOD box (the host lays it out at the box's left);
@@ -116,7 +117,8 @@ inline Out compute(const std::vector<Lv>& keys, const std::vector<Bar>& bars, in
     std::sort(L.begin(), L.end(), [](const Lvl& a, const Lvl& b) { return a.order < b.order; });
     O.all = L;
     // (1.3.2, 16:42 "limit it only to which levels were run in the RTH session") listed: run by a bar that ENDS after the RTH open (the 8:30 bar of ES ends AT the open = pre-open)
-    for (const Lvl& x : L) if (x.run && x.runT > 0 && sessMin(modMin(x.runT)) > sessMin(openMin)) (x.hi ? O.runHi : O.runLo).push_back(x);
+    // (1.4.1 review) ... and that ends by the RTH close (closeMin < 0 = old callers: no upper end, as 1.3.2)
+    for (const Lvl& x : L) if (x.run && x.runT > 0 && sessMin(modMin(x.runT)) > sessMin(openMin) && (closeMin < 0 || sessMin(modMin(x.runT)) <= sessMin(closeMin))) (x.hi ? O.runHi : O.runLo).push_back(x);
     // was (1.3.0, 16:22): for (const Lvl& x : L) if (x.run) (x.hi ? O.runHi : O.runLo).push_back(x);   // incl. the ones run before the session
     std::vector<Lvl> up, dn;
     if (std::isfinite(last)) for (const Lvl& x : L) { if (x.run) continue; if (x.hi && x.px > last) up.push_back(x); if (!x.hi && x.px < last) dn.push_back(x); }

@@ -57,7 +57,8 @@
 namespace hl {
 
 static const bool HL_SHOW_GEX_LADDER = false;   // (2.15.3, Rassul 2026-11-02 10:25 CT "get rid of the above line") the Gex S/R strip (G4 G1 G2 | price | PS0 G3 G6) above the box
-static const char* const HL_VERSION = "2.65.1";   // (2.65.1, Rassul 2026-12-13 19:16 CT ES screenshot "move the box more to the left so there is no black space", "is the levels line missing" -> "Keep the level chips, drop the word") the HOD / LOD box flush left when it was within BOX_SNAP px of the edge; NowLevels 1.11.0: the Level line shows the nearest level chips when nothing is tested
+static const char* const HL_VERSION = "2.65.2";   // (2.65.2, pre-trading review 2026-12-13) HodLodStops 1.4.1: "Stops run (RTH)" lists only runs between the RTH open and the RTH close (a 3:00 - 4:00 PM run is swept, not listed); draw() no longer creates the chart state (calc does - the Delta Profile 2.39.0 lesson)
+// was static const char* const HL_VERSION = "2.65.1";   // (2.65.1, Rassul 2026-12-13 19:16 CT ES screenshot "move the box more to the left so there is no black space", "is the levels line missing" -> "Keep the level chips, drop the word") the HOD / LOD box flush left when it was within BOX_SNAP px of the edge; NowLevels 1.11.0: the Level line shows the nearest level chips when nothing is tested
 static const int BOX_SNAP = 120;   // (2.65.1) px
 // was static const char* const HL_VERSION = "2.65.0";   // (2.65.0, Rassul 2026-12-13 18:29 CT "go", prior-day-badges-mockup.html) the PRIOR-DAY HOD / LOD badges (HodLodConfirm 1.1.0) on the last 7 sessions with the 7-day panel; Stops: a PDH / PDL / PWH / PWL gone through before the session and back inside counts as run (HodLodStops 1.4.0)
 // was static const char* const HL_VERSION = "2.64.2";   // (2.64.2, Rassul 2026-12-13 16:42 CT "limit it only to which levels were run in the RTH session ... update the headers to includ Stops run (RTH)") HodLodStops 1.3.2

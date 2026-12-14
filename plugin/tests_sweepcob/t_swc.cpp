@@ -291,14 +291,14 @@ int main() {
           if (std::find(prices.begin(), prices.end(), std::string(b)) == prices.end()) pxOk = false; }
       std::printf("(1.44.0) Stp badges %d, prices %zu, clear %d, prices right %d\n", nS, prices.size(), (int)ok, (int)pxOk);
       C(nS >= 1 && nS <= 2 && ok && pxOk, "(1.44.0) Stp: latest Rly / Cob of each side only, stop 1 tick past the origin, clear of every other mark"); }
-    { // (1.6.0) the Cob badge: every Price Wave Cob in view gets one box with "Cob <level>", in the Cob's colour, nearest the ratio
+    { // (1.6.0) the Cob badge: every Price Wave Cob in view gets one box with "Cob <level>", in the Cob's colour, nearest the ratio (review 2026-12-13: since 1.23.0 the box reads "Cob" with the level on a small 2nd line - both accepted)
       long cobs = 0, boxes = 0; bool ok = true; swc::View z; z.l = 0; z.t = 0; z.r = 4000000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1; z.first = 0;
       z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; z.X = [](int k) { return 10.0 + k * 30.0; };
       double lo = 1e18, hi = -1e18; for (const swc::Bar& b : B) { lo = std::min(lo, b.l); hi = std::max(hi, b.h); }
       z.Y = [lo, hi](double px) { return 100.0 + (hi - px) / (hi - lo + 1e-9) * 2800.0; };
       for (const swc::Wave& w : E.W) if (w.cob) ++cobs;
       const std::vector<swc::Prim> Z = swc::zigLayout(E, z, nullptr, &E);
-      for (const swc::Prim& f : Z) if (f.k == 0) for (const swc::Prim& t : Z) if (t.k == 1 && t.s.rfind("Cob ", 0) == 0 && t.x0 >= f.x0 && t.x1 <= f.x1 && t.y0 == f.y0) { ++boxes;
+      for (const swc::Prim& f : Z) if (f.k == 0) for (const swc::Prim& t : Z) if (t.k == 1 && (t.s == "Cob" || t.s.rfind("Cob ", 0) == 0) && t.x0 >= f.x0 && t.x1 <= f.x1 && t.y0 == f.y0) { ++boxes;
           if (f.col != swc::C_UP && f.col != swc::C_DN) ok = false; }
       std::printf("Cob badges: %ld Cobs, %ld drawn\n", cobs, boxes);
       C(ok && boxes > 0 && boxes * 10 >= cobs * 7, "Cob badge: the Price Wave Cob as a box in its colour on (nearly) every Cob"); }
@@ -347,7 +347,7 @@ int main() {
     C(swc::statusText(E, "ESZ6").find("COBS,") != std::string::npos && swc::cobText(E.W[0]).rfind("Cob ", 0) == 0, "status text");
     { swc::Wave w; w.dir = 1; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob ONL" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     { // (1.63.0) the badge 2nd line = the retracement; a later test of the same Rly must be deeper (HG 12-07: Toi 5.5540, then a Tbo at 5.5615 = dropped)
-      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) == "1.70.3", "(1.63.0) retracement text");
+      C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) >= "1.70.3", "(1.63.0) retracement text");
       swc::Engine T; for (int i = 0; i < 12; ++i) { swc::Bar b; b.h = 10; b.l = 9; T.B.push_back(b); }
       T.B[4].l = 5.0; T.B[6].l = 6.0; T.B[8].l = 4.0; T.B[10].l = 4.0;   // pullback pivots: 5.0 (first), 6.0 (higher), 4.0 (deeper), 4.0 (equal)
       swc::Wave r; r.dir = 1; r.rly = true; r.s = 0; r.e = 2; T.W.push_back(r);

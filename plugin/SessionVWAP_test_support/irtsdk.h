@@ -19,7 +19,7 @@ enum DRAW_TYPE { DRAW_CONNECTEDLINE, DRAW_INVISIBLE };
 enum OUTPUT_FLAGS { OUTPUT_ENABLED, OUTPUT_NO_UI };   // (RA1009) OUTPUT_NO_UI: SessionVWAP 1.3.4 hides its outputs
 enum DRAW_FLAGS { CONNECT_CNONZERO = 1, NO_AUTOSCALE = 2 };
 enum BRUSH_STYLE { PAT_SOLID };
-enum { POST_DRAWING = 1 << 0, OVERLAY = 1 << 1, INSTRUMENT_SCALE = 1 << 2 };
+enum { POST_DRAWING = 1 << 0, OVERLAY = 1 << 1, INSTRUMENT_SCALE = 1 << 2, NO_UI = 1 << 12 };   // (esrevC 2026-12-13) + NO_UI (SessionVWAP 1.9+ "no settings")
 enum { DRAW_OPAQUE = 0 };
 enum fARRAY { fOut1, fOut2, fOut3, fOut4, fOut5, fOut6, fOut7, fOut8, fOut9, fOut10, fOut11, barHigh, barLow, barClose, barOpen };   // (2026-10-27) + barOpen (SessionVWAP 1.7.0 self-awareness reads it)
 enum iARRAY { barVolume, barDateTime };
