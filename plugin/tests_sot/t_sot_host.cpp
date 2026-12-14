@@ -1,4 +1,4 @@
-// tests_sot/t_sot_host.cpp (2026-12-13, lsSOT 1.0.0) - the IRT host on the mock SDK (tests_sot/mock/irtsdk.h), real ES / NQ candles:
+// tests_sot/t_sot_host.cpp (2026-12-13, lsSOT 1.0.0; 1.1.0 2026-12-14 + Momentum) - the IRT host on the mock SDK (tests_sot/mock/irtsdk.h), real ES / NQ candles:
 // no settings rows; the pane draws one bar per visible thrust (blue up above, red down below the zero line) at the engine's values; bars fed
 // one at a time (the forming candle dynamic) end where a straight run on every candle ends; a shorter / replaced history starts again; the
 // mouse picks the box's candle; scale() = +-1.25 x the biggest visible thrust; the status file; destroy releases the chart state (ASan).
@@ -36,7 +36,21 @@ int main(int argc, char** argv) {
     bool same = S && S->T.size() == TT.size(); for (size_t i = 0; same && i < TT.size(); ++i) same = S->T[i].bar == TT[i].bar && S->T[i].pts == TT[i].pts;
     ok(same, "the chart's thrusts = the engine on every candle (" + std::to_string(TT.size()) + ")");
     std::string st = slurp(home + "/InvestorRT/rtx/lsFlexLevels/Sot.status-ES-180.txt");
-    ok(st.find("VERSION,SOT 1.0.2") != std::string::npos && st.find("THRUSTS," + std::to_string(TT.size())) != std::string::npos && st.find("TH,") != std::string::npos, "status file");
+    ok(st.find("MOM,close - close 40 candles back, 3-candle simple average,") != std::string::npos, "(1.1.0) status MOM line");
+    { int L = 0, inside = 1; std::string lab; for (const auto& p : H.drawn) { if (p.k == 'L') { ++L; inside &= p.col == sot::C_MOM && p.w == 2; } if (p.k == 'T' && p.text.rfind("Mom 40 (3) ", 0) == 0) lab = p.text; }
+      const std::vector<double> MM = sot::momentum(A); int want = 0; for (int i = std::max(1, H.first + 1); i <= N - 1; ++i) if (std::isfinite(MM[(size_t)i]) && std::isfinite(MM[(size_t)i - 1])) ++want;
+      ok(L == want && L > 0 && inside, "(1.1.0) Momentum: one dark grey 2 px segment per visible candle pair (" + std::to_string(L) + " / " + std::to_string(want) + ")");
+      ok(!lab.empty(), "(1.1.0) the Momentum value label is drawn (" + lab + ")");
+      ok(H.penW == 1 && H.pen == (COLOR)sot::C_BOXLN, "(review) the 2 px grey pen is reset after the line"); }
+    {   // (review) the forming candle's close moves inside its range: the live Momentum value follows (no stale line end / label)
+        SOTState* S1 = me->slot_.get(me, false); Fx Y = X; const int f = N - 1; const double h = Y.f[1][f], l = Y.f[2][f];
+        Y.f[3][f] = (float)(l + (h - l) * (Y.f[3][f] > (h + l) / 2 ? 0.1 : 0.9)); setBars(H, Y, N); x->calc(0); H.drawn.clear(); x->draw();
+        std::vector<sot::Bar> A2 = A; A2.back().c = Y.f[3][f]; const double want = sot::momentumAt(A2, N - 1);
+        std::string lab; for (const auto& p : H.drawn) if (p.k == 'T' && p.text.rfind("Mom 40 (3) ", 0) == 0) lab = p.text;
+        ok(S1 && std::fabs(S1->mom.back() - want) < 1e-6, "(review) a close-only change updates the live value (" + std::to_string(S1 ? S1->mom.back() : 0) + " / " + std::to_string(want) + ")");
+        ok(lab.empty() || lab == "Mom 40 (3) " + sot::fmtMom(want, 0.25), "(review) the label shows it (" + lab + ")");
+        setBars(H, X, N); x->calc(0); }
+    ok(st.find("VERSION,SOT 1.1.0") != std::string::npos && st.find("THRUSTS," + std::to_string(TT.size())) != std::string::npos && st.find("TH,") != std::string::npos, "status file");
     // the box: nothing hovered = the latest thrust; a hovered candle = the latest at or before it
     auto boxLine = [&]() { for (const auto& p : H.drawn) if (p.k == 'T' && (p.text.rfind("Up thrust", 0) == 0 || p.text.rfind("Down thrust", 0) == 0)) return p.text; return std::string(); };
     const std::string live = boxLine(); ok(live.rfind(TT.back().side > 0 ? "Up thrust" : "Down thrust", 0) == 0, "box: the latest thrust (" + live + ")");

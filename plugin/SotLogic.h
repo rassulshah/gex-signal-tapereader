@@ -1,4 +1,4 @@
-// SotLogic.h 1.0.2 (2026-12-13; 1.0.2 13:02 CT "remove the ratios on top of the sot bars": no ratio labels on the bars) - SDK-free engine of lsSOT "SOT" (shortening of thrust).
+// SotLogic.h 1.1.0 (2026-12-14; 1.1.0 11:49-11:53 CT Momentum 40 with 3-period smoothing, a dark grey line; 1.0.2 2026-12-13 13:02 CT "remove the ratios on top of the sot bars") - SDK-free engine of lsSOT "SOT" (shortening of thrust).
 // Rassul 2026-12-13 04:43 CT "create an indicator called sot . it is the combination of 2 existing indicators" (his RTL custom indicators
 // sot_Lows_wave and sot_highs_wave), 04:50 "i updated sot lows wave to be consistent with sot highs wave to use upto 3 waves", 04:55 "just
 // build me the indicator".
@@ -21,9 +21,15 @@
 //   does not fit above / below its bar goes beside it; the box has no title row and repeats nothing the bars show (his pane-read rules):
 //   line 1 = the thrust, line 2 = the conclusion (shortening / lengthening / the first of the session); the ratio compares within the
 //   session (17:00 CT start); "0.05x" / "12x" formats.
+// (1.1.0, Rassul 2026-12-14 11:49 CT "also for the sot indicator add a momentum 40 period on it also in darkgray . show mockup", 11:53 "use 3
+//   period smoothing", 11:53 "build" - sot-mom-mockup.html v3, option A) MOMENTUM 40: the close minus the close 40 candles back (his
+//   Momentum indicator's formula, interval 40), averaged over the last 3 candles (simple); a dark grey line on its OWN scale (+-the biggest
+//   |value| on the visible candles fills the pane, a 4 px margin) that shares the SOT zero line; drawn under the bars; its value at the last
+//   visible candle as a small dark grey label left of that candle (never on the box). The pane's axis stays the SOT points (scale()).
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <climits>
 #include <cstdio>
 #include <functional>
 #include <string>
@@ -31,7 +37,8 @@
 
 namespace sot {
 
-static const char* const VERSION = "1.0.2";   // 1.0.2 (2026-12-13 13:02 CT Rassul "remove the ratios on top of the sot bars"): the ratio labels above / below the bars are gone (the bars and the box stay)
+static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-14 11:49-11:53 CT "add a momentum 40 period on it also in darkgray", "use 3 period smoothing", "build"): Momentum 40 (3-period simple smoothing), a dark grey line on its own scale sharing the zero line
+// was VERSION = "1.0.2";   // 1.0.2 (2026-12-13 13:02 CT Rassul "remove the ratios on top of the sot bars"): the ratio labels above / below the bars are gone (the bars and the box stay)
 // was VERSION = "1.0.1";   // 1.0.1 (2026-12-13 12:50 CT Rassul "also for the sot line create a subtle gray 0 line"): a 1 px dark grey zero line across the pane, under the bars
 // was VERSION = "1.0.0";
 static const int ZZ = 3;                 // the 3-bar High / Low ZigZag
@@ -39,6 +46,8 @@ static const double AXIS_PAD = 1.25;     // the pane's value axis = +-1.25 x the
 static const unsigned C_UPB = 0x003D8BFF, C_DNB = 0x00E04848;   // his RTL: Up blue, Dn red (IRT COLOR = 0x00RRGGBB)
 static const unsigned C_TXT = 0x00FFFFFF, C_LABEL = 0x0094A3B8, C_BOXBG = 0x000D0D0D, C_BOXLN = 0x00888888;
 static const unsigned C_ZERO = 0x00404040;   // (1.0.1) the subtle grey zero line
+static const unsigned C_MOM = 0x00808080;    // (1.1.0) Momentum 40: dark grey
+static const int MOM_N = 40, MOM_SMOOTH = 3, MOM_W = 2;   // (1.1.0) interval 40, a 3-candle simple average, a 2 px line
 
 struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0; };      // t = the candle's END in Central time, seconds (for the box text)
 struct Piv { int bar = 0, side = 0; double px = 0; bool live = false; long long t = 0; };   // t = its candle's time (the session) // side +1 = a pivot high, -1 = a pivot low; live = the forming leg's extreme
@@ -108,6 +117,26 @@ inline int decimalsFor(double tick) { int d = 0; double x = tick; while (d < 7 &
 inline double cleanTick(double tick) { if (!(tick > 0) || !fin(tick)) return 0; const int d = decimalsFor(tick); const double k = std::pow(10.0, d); return std::round(tick * k) / k; }
 inline std::string fmtPts(double v, double tick) { char b[48]; std::snprintf(b, sizeof b, "%.*f", decimalsFor(tick > 0 ? tick : 0.01), v); return b; }
 
+// (1.1.0) Momentum: the close minus the close n candles back, averaged over the last sm candles (simple); NaN until defined (n + sm - 1 candles)
+inline double momentumAt(const std::vector<Bar>& B, int i, int n = MOM_N, int sm = MOM_SMOOTH) {   // candle i's value (NaN if not defined)
+    if (n < 1 || sm < 1 || i < n + sm - 1 || i >= (int)B.size()) return std::nan("");
+    double s = 0;
+    for (int k = 0; k < sm; ++k) { const double a = B[(size_t)(i - k)].c, b = B[(size_t)(i - k - n)].c;
+        if (!fin(a) || !fin(b) || !(a > 0) || !(b > 0)) return std::nan("");   // (review) a broken (0) close is no value, not a full-price spike
+        s += a - b; }
+    return s / sm;
+}
+inline std::vector<double> momentum(const std::vector<Bar>& B, int n = MOM_N, int sm = MOM_SMOOTH) {
+    const int N = (int)B.size(); std::vector<double> out((size_t)std::max(0, N), std::nan(""));
+    for (int i = 0; i < N; ++i) out[(size_t)i] = momentumAt(B, i, n, sm);
+    return out;
+}
+// (review) to the tick's decimals; a value that rounds to zero shows "0.00" with no sign (never "+0.00" / "-0.00")
+inline std::string fmtMom(double v, double tick) {
+    const std::string a = fmtPts(std::fabs(v), tick); bool zero = true; for (char c : a) if (c >= '1' && c <= '9') zero = false;
+    return zero ? a : std::string(v > 0 ? "+" : "-") + a;
+}
+
 // the info box rows for the candle under the mouse (pick < 0 = the latest): the latest thrust at or before it
 // pick = -1: the latest; pick <= -2: a candle older than the candles kept (no thrust known there). Two lines, no title (his pane rules):
 // the thrust, then the conclusion (1.0.2: the bars carry no ratio number any more; the box keeps its two lines)
@@ -126,16 +155,40 @@ inline std::vector<std::pair<std::string, unsigned> > boxRows(const std::vector<
 
 // ---- layout: the pane ----
 struct View { int l = 0, t = 0, r = 800, b = 100, first = 0, last = -1, bw = 6, textH = 11, readX = -1; std::function<double(int)> X; std::function<int(const std::string&)> textW; };
-struct Prim { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string text; bool fill = false, bold = false; };
+struct Prim { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string text; bool fill = false, bold = false, line = false; int w = 1; };   // (1.1.0) line = a segment (x0,y0)-(x1,y1), w px
 
 // bars from the zero line (middle of the pane): up blue above, down red below (1.0.2: no ratio labels on them); the box right of the last candle (or at the left edge when the last candle is off screen)
-inline std::vector<Prim> layout(const std::vector<Bar>& B, const std::vector<Th>& T, const View& v, int pick, double tick) {
+inline std::vector<Prim> layout(const std::vector<Bar>& B, const std::vector<Th>& T, const View& v, int pick, double tick, const std::vector<double>* mom = nullptr) {
     std::vector<Prim> P; const int n = (int)B.size(); if (n < 1 || v.r - v.l < 20 || v.b - v.t < 24 || !v.X) return P;
     const int a = std::max(0, v.first), z = std::min(n - 1, v.last);
     const double mx = maxIn(T, a, z);
     const int y0 = (v.t + v.b) / 2, half = std::max(4, (int)std::lround((v.b - v.t) / 2.0 / AXIS_PAD));   // = IRT's axis (scale(): +-AXIS_PAD x mx)
     const int hw = std::max(1, (int)std::lround(v.bw * 0.35));
     { Prim z; z.fill = true; z.x0 = v.l; z.x1 = v.r; z.y0 = y0; z.y1 = y0; z.col = C_ZERO; P.push_back(z); }   // (1.0.1) the zero line, first = under the bars
+    // (1.1.0) Momentum 40 on its own scale (the biggest |value| on the visible candles fills the pane less 4 px), sharing the zero line; under the bars
+    int momLast = -1; double momMax = 0, momVal = 0; int momY = y0;
+    const int halfM = std::max(4, (v.b - v.t) / 2 - 4);
+    if (mom && (int)mom->size() == n) {
+        for (int i = a; i <= z; ++i) { const double x = (*mom)[(size_t)i]; if (fin(x)) momMax = std::max(momMax, std::fabs(x)); }
+        if (momMax > 0) {
+            auto my = [&](double x) { return y0 - (int)std::lround(x / momMax * halfM); };
+            // (review) one point per candle; candles that fall in the same pixel column (zoomed out) become one vertical stroke from the end nearer
+            // the line's previous point to the other: at most 2 segments per pixel column however many candles it holds
+            int px = 0, py = 0; bool have = false;
+            auto seg = [&](int x1, int y1) { if (have && (x1 != px || y1 != py)) { Prim s; s.line = true; s.x0 = px; s.y0 = py; s.x1 = x1; s.y1 = y1; s.col = C_MOM; s.w = MOM_W; P.push_back(s); } px = x1; py = y1; have = true; };
+            int colX = INT_MIN, cMin = 0, cMax = 0;
+            auto flush = [&]() { if (colX == INT_MIN) return;
+                if (have && std::abs(py - cMax) < std::abs(py - cMin)) { seg(colX, cMax); seg(colX, cMin); } else { seg(colX, cMin); seg(colX, cMax); }
+                colX = INT_MIN; };
+            for (int i = a; i <= z; ++i) { const double x = (*mom)[(size_t)i];
+                if (!fin(x)) { flush(); have = false; continue; }
+                const int cx = (int)std::lround(v.X(i)), cy = my(x);
+                if (cx != colX) { flush(); colX = cx; cMin = cMax = cy; }
+                else { cMin = std::min(cMin, cy); cMax = std::max(cMax, cy); }
+                momLast = i; momVal = x; momY = cy; }
+            flush();
+        }
+    }
     if (mx > 0) for (const Th& t : T) {
         if (t.bar < a || t.bar > z) continue;
         const int x = (int)std::lround(v.X(t.bar)); const int h = std::max(1, (int)std::lround(std::fabs(t.pts) / mx * half));
@@ -157,13 +210,38 @@ inline std::vector<Prim> layout(const std::vector<Bar>& B, const std::vector<Th>
         int yy = by + 4;
         for (size_t i = 0; i < R.size(); ++i) { Prim tx; tx.text = R[i].first; tx.col = R[i].second; tx.bold = false; tx.x0 = bx + 4; tx.x1 = bx + 4 + (v.textW ? v.textW(R[i].first) : 0); tx.y0 = yy; tx.y1 = yy + v.textH; P.push_back(tx); yy += v.textH + 2; }
     }
+    // (1.1.0) Momentum's value at the last visible candle, left of it. (review) placed where it touches nothing: no SOT bar, no Momentum
+    // segment, not the box - tried above the line over the label's width, below it, the top / bottom edge of the pane, then the left corners
+    if (momLast >= 0) {
+        Prim lb; lb.text = "Mom 40 (3) " + fmtMom(momVal, tick); lb.col = C_MOM; lb.bold = false;
+        const int tw = v.textW ? v.textW(lb.text) : (int)lb.text.size() * 6, th = v.textH, lx = (int)std::lround(v.X(momLast));
+        auto clear = [&](int x0, int y0) {
+            const int x1 = x0 + tw, y1 = y0 + th;
+            if (x0 < v.l + 1 || x1 > v.r - 1 || y0 < v.t + 1 || y1 > v.b - 1) return false;
+            for (const Prim& q : P) {
+                if (q.fill && (q.col == C_UPB || q.col == C_DNB || q.col == C_BOXBG)) { if (x0 <= q.x1 + 1 && x1 >= q.x0 - 1 && y0 <= q.y1 + 1 && y1 >= q.y0 - 1) return false; }
+                else if (q.line) {   // the segment's y over the label's x-range, with a 2 px margin
+                    const int sx0 = std::min(q.x0, q.x1), sx1 = std::max(q.x0, q.x1); const int ox0 = std::max(sx0, x0 - 2), ox1 = std::min(sx1, x1 + 2); if (ox0 > ox1) continue;
+                    double ya, yb; if (q.x1 == q.x0) { ya = q.y0; yb = q.y1; }
+                    else { const double k = (double)(q.y1 - q.y0) / (q.x1 - q.x0); ya = q.y0 + k * (ox0 - q.x0); yb = q.y0 + k * (ox1 - q.x0); }
+                    const double lo = std::min(ya, yb) - 2, hi = std::max(ya, yb) + 2; if (hi >= y0 && lo <= y1) return false; } }
+            return true; };
+        int lineTop = momY, lineBot = momY;   // the line's extent under the label's x-range at its anchor
+        const int ax0 = std::max(v.l + 2, lx - 3 - tw), ax1 = ax0 + tw;
+        for (const Prim& q : P) if (q.line && std::max(q.x0, q.x1) >= ax0 && std::min(q.x0, q.x1) <= ax1) { lineTop = std::min(lineTop, std::min(q.y0, q.y1)); lineBot = std::max(lineBot, std::max(q.y0, q.y1)); }
+        const int cand[][2] = { { ax0, lineTop - th - 4 }, { ax0, lineBot + 4 }, { ax0, momVal >= 0 ? v.b - 2 - th : v.t + 2 }, { ax0, momVal >= 0 ? v.t + 2 : v.b - 2 - th },
+                                { v.l + 2, v.t + 2 }, { v.l + 2, v.b - 2 - th } };
+        for (const auto& c : cand) if (clear(c[0], c[1])) { lb.x0 = c[0]; lb.x1 = c[0] + tw; lb.y0 = c[1]; lb.y1 = c[1] + th; P.push_back(lb); break; }
+    }
     return P;
 }
 
-inline std::string statusText(const std::string& host, const std::string& mkt, const std::string& sym, int spb, const std::vector<Bar>& B, const std::vector<Piv>& P, const std::vector<Th>& T, double tick) {
+inline std::string statusText(const std::string& host, const std::string& mkt, const std::string& sym, int spb, const std::vector<Bar>& B, const std::vector<Piv>& P, const std::vector<Th>& T, double tick, const std::vector<double>* mom = nullptr) {
     std::string s = "VERSION," + host + "\nENGINE,SotLogic " + VERSION + "\nMARKET," + mkt + "\nSYMBOL," + sym + "\nSPB," + std::to_string(spb) +
         "\nBARS," + std::to_string(B.size()) + "\nPIVOTS," + std::to_string(P.size()) + "\nTHRUSTS," + std::to_string(T.size()) +
         "\nRULE,a 3-bar High / Low ZigZag pivot beyond both of the 2 same-side pivots before it (= his sot_highs_wave + sot_Lows_wave); dynamic last leg\n";
+    if (mom) { double last = std::nan(""); for (size_t i = mom->size(); i-- > 0;) if (fin((*mom)[i])) { last = (*mom)[i]; break; }
+        s += "MOM,close - close " + std::to_string(MOM_N) + " candles back, " + std::to_string(MOM_SMOOTH) + "-candle simple average," + (fin(last) ? fmtMom(last, tick) : std::string("not enough candles")) + "\n"; }
     for (size_t i = T.size() > 10 ? T.size() - 10 : 0; i < T.size(); ++i) { const Th& t = T[i];
         s += "TH," + (t.bar >= 0 && t.bar < (int)B.size() ? clock12(B[(size_t)t.bar].t) : std::string("?")) + "," + (t.side > 0 ? "up" : "down") + "," + fmtPts(t.pts, tick) +
              ",beyond " + fmtPts(t.ref, tick) + "," + (t.prev > 0 ? fmtX(ratio(t)) : std::string("first")) + (t.live ? ",forming" : "") + "\n"; }

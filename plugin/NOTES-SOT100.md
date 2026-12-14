@@ -65,3 +65,30 @@ tools\gex-build.bat (call :one Sot lsSOT ... + Sot in the :status list).
   Shortening / Lengthening (the ratio is under / over 1.0x), and the status file keeps the ratio per thrust (TH lines).
 - Tests: t_sot 64 / 0 (es_1201, nq_1201, es_1203: no ratio labels in a 160 px or a 100 px pane); t_sot_host 22 / 0 on each fixture
   (no labels drawn, VERSION,SOT 1.0.2). The 1.0.1 header fails 6 checks (the test catches labels). MinGW vs the real irtsdk.h: 0 / 0.
+
+## 1.1.0 - Momentum 40 (2026-12-14)
+- Requests (CT): 11:49 "also for the sot indicator add a momentum 40 period on it also in darkgray . show mockup"; 11:53 "use 3 period
+  smoothing"; 11:53 "build" (sot-mom-mockup.html v3, option A recommended: own scale sharing the zero line).
+- What: Momentum 40 = the close minus the close 40 candles back (his Momentum indicator's formula with interval 40), averaged over the
+  last 3 candles (simple). A dark grey (0x808080) 2 px line on its OWN scale - the biggest |value| on the visible candles reaches the pane
+  edge less 4 px - sharing the SOT zero line, drawn under the bars (the box covers it). Its value at the last visible candle as a small
+  dark grey label "Mom 40 (3) -39.17" left of that candle, above the line when positive, below when negative; skipped if it would sit on
+  the box. The forming candle counts (live). The pane's axis is still the SOT points (scale() unchanged). No settings.
+- Status file: a MOM line (rule + the latest value).
+- Tests (before the review): t_sot 94 / 0 (+11 per fixture: formula = (c-c40) 3-candle average, none on the first 42 candles, one segment per visible pair,
+  2 px dark grey, under the bars, own scale fills to the edge less 4 px, zero on the zero line and the sign above / below, the label text
+  and place, never on the box, under 43 candles nothing, a wrong-size vector ignored, the status line); t_sot_host 25 / 0 on each fixture
+  (+3: segments drawn with pen 0x808080 width 2 = one per visible pair, the label drawn, the status MOM line). MinGW against the real
+  irtsdk.h: 0 errors, 0 warnings.
+- Independent review (2026-12-14 ~12:10 CT): NOT READY -> fixed
+  - HIGH the live value went stale: a close moving inside the forming candle's range skipped compute(), so the line end, the label and
+    the status MOM line kept the old value (ES -1.17 vs -1.00). Now a close / open change updates the forming candle and its one
+    Momentum value (momentumAt), without re-running the ZigZag. Host test: close-only change = momentumAt.
+  - MEDIUM the label sat on a SOT bar (23-31% of windows), was crossed by its own line (66-72%) or vanished near the box. Now it is
+    placed where it touches nothing: above the line over its width, below it, the top / bottom edge, the left corners; dropped only
+    if all fail. Test: every window end of the fixtures, live edge and scrolled back - 0 touches, shown in 2,286 of 2,290.
+  - LOW the 2 px grey pen stayed in force for the bars / box: reset to 1 px after the line (host test).
+  - LOW draw cost zoomed out: one pen, one polyline (a new start only where the line breaks), and candles in one pixel column merge
+    into one vertical stroke: at most 2 segments per pixel column (2,868 candles at 0.3 px -> 1,600 segments).
+  - Minor: "+0.00" / "-0.00" -> "0.00"; a broken (0) close gives no value instead of a full-price spike; stale header comments.
+  - Tests after the fixes: t_sot 109 / 0, t_sot_host 28 / 0 on each fixture (ASan / UBSan); MinGW vs the real irtsdk.h 0 / 0.

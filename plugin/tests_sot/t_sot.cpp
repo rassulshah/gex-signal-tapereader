@@ -1,4 +1,4 @@
-// tests_sot/t_sot.cpp (2026-12-13, SotLogic 1.0.0) - lsSOT's engine on the real ES / NQ 3-min candles (es_1201, nq_1201, es_1203):
+// tests_sot/t_sot.cpp (2026-12-13, SotLogic 1.0.0; 1.1.0 2026-12-14 + (7) Momentum 40) - lsSOT's engine on the real ES / NQ 3-min candles (es_1201, nq_1201, es_1203):
 // (1) the ZigZag = swd::pivots (Price Wave / lsMFI), pivot for pivot, plus the dynamic last leg; (2) every candle's value = his two RTL formulas
 // evaluated independently, bar by bar, with Signal Statistics semantics (Ups#k / Dns#k = bars since the k-th most recent pivot signal at or before
 // the candle); (3) up values > 0 only on pivot highs, down < 0 only on pivot lows; (4) the ratio = |pts| / the previous same-side |pts|;
@@ -74,6 +74,69 @@ int main(int argc, char** argv) {
           bool clear = !bx.empty(); for (const sot::Prim& b : bb2) if (hit(bx[0], b)) clear = false;
           (void)want; (void)bigLbl; ok(got == 0, f + " (1.0.2) 100 px pane: no ratio labels (" + std::to_string(got) + ")");
           ok(clear, f + " the box clear of the bars when there is room right of the last candle"); }
+        // (7) (1.1.0) Momentum 40, 3-candle simple average, on its own scale sharing the zero line
+        { const std::vector<double> M = sot::momentum(B);
+          bool val = (int)M.size() == n; int nan0 = 0; for (int i = 0; i < n && i < 42; ++i) if (!std::isfinite(M[(size_t)i])) ++nan0;
+          for (int i = 42; val && i < n; ++i) { const double want = ((B[(size_t)i].c - B[(size_t)i - 40].c) + (B[(size_t)i - 1].c - B[(size_t)i - 41].c) + (B[(size_t)i - 2].c - B[(size_t)i - 42].c)) / 3.0;
+              val = std::fabs(M[(size_t)i] - want) < 1e-9; }
+          ok(val && nan0 == 42, f + " (1.1.0) momentum = (close - close 40 back), 3-candle simple average; none on the first 42 candles");
+          const std::vector<sot::Prim> Lm = sot::layout(B, T, v, -1, 0.25, &M);
+          int segs = 0, mi = -1, fb = -1, ins = 1, topY = 1 << 30, botY = -(1 << 30); size_t idx = 0; std::string lab; sot::Prim lp;
+          double mm = 0; for (int i = v.first; i <= v.last; ++i) if (std::isfinite(M[(size_t)i])) mm = std::max(mm, std::fabs(M[(size_t)i]));
+          for (const sot::Prim& p : Lm) { if (p.line) { ++segs; if (mi < 0) mi = (int)idx; ins &= p.x0 >= v.l && p.x1 <= v.r && p.y0 >= v.t && p.y1 <= v.b && p.col == sot::C_MOM && p.w == 2;
+              topY = std::min(topY, std::min(p.y0, p.y1)); botY = std::max(botY, std::max(p.y0, p.y1)); }
+            if (p.fill && (p.col == sot::C_UPB || p.col == sot::C_DNB) && fb < 0) fb = (int)idx;
+            if (!p.fill && !p.line && p.text.rfind("Mom 40 (3) ", 0) == 0) { lab = p.text; lp = p; } ++idx; }
+          int cnt = 0; for (int i = v.first; i <= v.last; ++i) if (i > 0 && std::isfinite(M[(size_t)i]) && std::isfinite(M[(size_t)i - 1]) && i - 1 >= v.first) ++cnt;
+          ok(segs == cnt && segs > 0 && ins, f + " (1.1.0) one dark grey 2 px segment per pair of visible candles, inside the pane (" + std::to_string(segs) + ")");
+          ok(fb < 0 || mi < fb, f + " (1.1.0) the line is drawn under the bars");
+          const int half = (v.b - v.t) / 2 - 4; ok(topY >= y0 - half - 1 && botY <= y0 + half + 1 && (topY <= y0 - half + 1 || botY >= y0 + half - 1), f + " (1.1.0) own scale: the biggest visible value reaches the edge less 4 px");
+          const double lastV = M[(size_t)v.last]; char want[64]; std::snprintf(want, sizeof want, "Mom 40 (3) %s%.2f", lastV > 0 ? "+" : "", lastV);
+          ok(lab == want && lp.x1 <= (int)v.X(v.last), f + " (1.1.0) the last value, left of the last candle (" + lab + " / " + want + ")");
+          // (review) the label never touches a SOT bar, a Momentum segment or the box - every window end, a 100 px pane, 8 px candles, live edge and scrolled back
+          { auto touch = [](const sot::Prim& lb, const std::vector<sot::Prim>& Q) {
+                for (const sot::Prim& q : Q) {
+                    if (q.fill && (q.col == sot::C_UPB || q.col == sot::C_DNB || q.col == sot::C_BOXBG)) { if (lb.x0 <= q.x1 && lb.x1 >= q.x0 && lb.y0 <= q.y1 && lb.y1 >= q.y0) return true; }
+                    else if (q.line) { const int sx0 = std::min(q.x0, q.x1), sx1 = std::max(q.x0, q.x1); const int o0 = std::max(sx0, lb.x0), o1 = std::min(sx1, lb.x1); if (o0 > o1) continue;
+                        double ya, yb; if (q.x1 == q.x0) { ya = q.y0; yb = q.y1; } else { const double k = (double)(q.y1 - q.y0) / (q.x1 - q.x0); ya = q.y0 + k * (o0 - q.x0); yb = q.y0 + k * (o1 - q.x0); }
+                        if (std::max(ya, yb) >= lb.y0 && std::min(ya, yb) <= lb.y1) return true; } }
+                return false; };
+            int wins = 0, shown = 0, bad = 0;
+            for (int scrolled = 0; scrolled < 2; ++scrolled) for (int e = 160; e < n; e += 3) {
+                sot::View w; w.l = 0; w.t = 0; w.b = 100; w.bw = 8; w.first = e - 120; w.last = e; w.X = [&w](int i) { return (double)((i - w.first) * 8 + 4); };
+                w.textW = [](const std::string& s) { return (int)s.size() * 6; }; w.readX = (int)w.X(e) + 20; w.r = scrolled ? (int)w.X(e) + 40 : w.readX + 350;
+                const std::vector<sot::Bar> Bw(B.begin(), B.begin() + e + 1); const std::vector<sot::Th> Tw = sot::thrusts(sot::pivots(Bw, true)); const std::vector<double> Mw = sot::momentum(Bw);
+                const std::vector<sot::Prim> Q = sot::layout(Bw, Tw, w, -1, 0.25, &Mw); ++wins;
+                for (const sot::Prim& q : Q) if (!q.fill && !q.line && q.text.rfind("Mom 40 (3) ", 0) == 0) { ++shown; if (touch(q, Q)) ++bad; } }
+            ok(bad == 0 && shown * 2 > wins, f + " (review) the label touches nothing (" + std::to_string(bad) + " bad), shown in " + std::to_string(shown) + " of " + std::to_string(wins) + " windows"); }
+          // (review) a pane that does not start at y 0: the line inside it, zero on the pane's middle
+          { sot::View w = v; w.t = 300; w.b = 460; const std::vector<sot::Prim> Q = sot::layout(B, T, w, -1, 0.25, &M); bool in = true; int nl = 0;
+            for (const sot::Prim& q : Q) if (q.line) { ++nl; in = in && q.y0 >= w.t && q.y0 <= w.b && q.y1 >= w.t && q.y1 <= w.b; }
+            std::vector<double> Z0(n, 0.0); bool mid = true; for (const sot::Prim& q : sot::layout(B, T, w, -1, 0.25, &Z0)) if (q.line) mid = mid && q.y0 == 380 && q.y1 == 380;
+            ok(in && nl > 0, f + " (review) pane at y 300-460: the line inside it"); ok(mid, f + " (review) zero momentum on that pane's zero line"); }
+          // (review) zoomed out (0.3 px per candle): candles in one pixel column merge - at most 2 segments per column
+          { sot::View w = v; w.first = 0; w.last = n - 1; w.X = [](int i) { return (double)(4 + i * 0.3); }; w.readX = (int)w.X(n - 1) + 20; w.r = w.readX + 350;
+            const std::vector<sot::Prim> Q = sot::layout(B, T, w, -1, 0.25, &M); int nl = 0; for (const sot::Prim& q : Q) if (q.line) ++nl;
+            const int cols = (int)w.X(n - 1) - (int)w.X(42) + 1;
+            ok(nl > 0 && nl <= 2 * cols, f + " (review) zoomed out: " + std::to_string(nl) + " segments for " + std::to_string(cols) + " pixel columns (" + std::to_string(n - 42) + " candles)"); }
+          // (review) the value text: to the tick, no '+0.00' / '-0.00'
+          ok(sot::fmtMom(0.001, 0.25) == "0.00" && sot::fmtMom(-0.004, 0.01) == "0.00" && sot::fmtMom(1.5, 0.25) == "+1.50" && sot::fmtMom(-39.1666, 0.25) == "-39.17", f + " (review) fmtMom signs");
+          // (review) a broken (0) close is no value - no full-price spike
+          { std::vector<sot::Bar> Bz = B; Bz[10].c = 0; const std::vector<double> Mz = sot::momentum(Bz); bool nn = !std::isfinite(Mz[50]) && !std::isfinite(Mz[52]) && std::isfinite(Mz[53]);
+            ok(nn, f + " (review) a broken close: no momentum on the candles that use it"); }
+          // zero momentum sits on the zero line; the sign follows the side
+          std::vector<double> Z(n, 0.0); Z[(size_t)v.last] = 5; Z[(size_t)v.last - 1] = -5; const std::vector<sot::Prim> Lz = sot::layout(B, T, v, -1, 0.25, &Z);
+          bool zr = true; int sgn = 0; for (const sot::Prim& p : Lz) if (p.line) { if (p.x1 < (int)v.X(v.last - 2)) zr &= p.y0 == y0 && p.y1 == y0; if (p.x1 == (int)std::lround(v.X(v.last))) sgn = (p.y1 < y0 ? 1 : 0) + (p.y0 > y0 ? 2 : 0); }
+          ok(zr && sgn == 3, f + " (1.1.0) zero on the zero line; +5 above it, -5 below");
+          // the status line
+          const std::string st = sot::statusText("SOT 1.1.0", "ES", "ESH7", 180, B, P, T, 0.25, &M);
+          ok(st.find("MOM,close - close 40 candles back, 3-candle simple average,") != std::string::npos, f + " (1.1.0) status MOM line");
+          // too few candles: no line, no label, no crash
+          std::vector<sot::Bar> Sh(B.begin(), B.begin() + 30); const std::vector<double> Ms = sot::momentum(Sh); sot::View vs = v; vs.first = 0; vs.last = 29;
+          int sl = 0; for (const sot::Prim& p : sot::layout(Sh, sot::thrusts(sot::pivots(Sh, true)), vs, -1, 0.25, &Ms)) if (p.line || p.text.rfind("Mom", 0) == 0) ++sl;
+          ok(sl == 0, f + " (1.1.0) under 43 candles: no momentum drawn");
+          // a momentum vector of the wrong size is ignored
+          std::vector<double> bad(5, 1.0); int bl = 0; for (const sot::Prim& p : sot::layout(B, T, v, -1, 0.25, &bad)) if (p.line) ++bl; ok(bl == 0, f + " (1.1.0) a wrong-size momentum is ignored"); }
         // (6) the box
         const sot::Th* lastT = &T.back(); const std::vector<std::pair<std::string, unsigned> > b0 = sot::boxRows(B, T, -1, 0.25);
         ok(b0.size() == 2 && b0[0].first.find(lastT->side > 0 ? "Up thrust" : "Down thrust") == 0 && b0[0].first.find("SOT") == std::string::npos, f + " box: the latest thrust, no title row");
