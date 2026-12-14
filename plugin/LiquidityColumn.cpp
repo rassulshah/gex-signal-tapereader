@@ -1,8 +1,16 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.3.0  (2026-12-12)
-// gex-build reads the version from this line:  p->setVersion("1.3.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.4.0  (2026-12-13)
+// gex-build reads the version from this line:  p->setVersion("1.4.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.4.0 (2026-12-13 19:22-19:39 CT Rassul "no pullback liquidity is being identified", "also look at the nq target lqiudiity .. i dont see
+//          the amount of lots", "wasn't it 30 seconds ?", "go"): a box needs one big order x 30 s of counted lots x seconds (was 2 min - ES
+//          15 lots x 77 s and 20 lots x 52 s showed nothing tonight); 19:45 his pick "Peak lots": a box's size = the most lots of big orders resting
+//          in it at one time (no longer lots x seconds); the ratio = the box / the bigger of the zone average and the nightly's NORMAL box for
+//          that market and session; the biggest box always shown; the LPoc 80% rule; the box rest and the normals in LRA-LiqColumn-<MKT>.csv
+//          (MIN_BOX_S* / NORM_PB* / NORM_TG*, lra.liqcol_score 1.2.0); a row whose orders all left says how many lots and how: "40 pulled
+//          7:21 PM", "15 filled 7:23 PM", "10F 5P \xB7 7:23 PM", "15 gone 7:23 PM" (traded through, nothing heard). LiqProfile.cpp 1.9.0,
+//          LiqProfileLogic.h 1.9.0, LiqColumnNodes.h 1.2.0, LiqColumnLogic.h 1.1.0.
 //   1.3.0 (2026-12-12 18:14 CT Rassul "yes" on the TgPoc mockup v1.0 - 17:48 "like the Tlpoc, i want to identify target poc too", 17:58 "TgPoc",
 //          18:13 "it looks correct"): the TgPoc = the busiest price in the target liquidity (the highest-ratio shown target box, then its
 //          busiest price whose big orders still rest there; frozen with the boxes once the run past the extreme starts) - "TgPoc <px>" in the
@@ -23,5 +31,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.3.0"
+#define LQC_HOST_VERSION "1.4.0"
 #include "LiqProfile.cpp"

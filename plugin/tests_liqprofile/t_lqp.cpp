@@ -30,8 +30,8 @@ int main() {
     H.onEvent(ev(NEW, 1, 200.0, 100, 7, 1000));
     long long sz = 100; for (long long t = 1010; t <= 1615; t += 10) { H.onEvent(ev(FILL, 0, 200.0, 1, 7, t)); --sz; H.onEvent(ev(MOD, 1, 200.0, sz, 7, t)); }
     { Profile P = build(H, 199.0, 900, 211.0, 1000, bars(212, 205), 1615, heartAll());
-      double ls = 0; for (int i = 0; i <= ZONE_TOP; ++i) ls += P.lotSec[i];
-      CHECK(P.ok && ls > 38000 && ls < 45000 && P.filled[1] == 61); }   // counted from 1030 (30 s rest): ~ (1615-1030) x ~70 lots
+      double ls = 0; for (int i = 0; i <= ZONE_TOP; ++i) ls += P.lots[i];
+      CHECK(P.ok && ls == 97 && P.filled[1] == 61); }   // (1.9.0) PEAK lots: counted from 1030 (30 s rest), when 97 were left (was ~ (1615-1030) x ~70 lots x s)
     // --- iceberg size MODs at the same price keep the clock; a new price restarts it
     Tracker I; I.big = 10;
     I.onEvent(ev(NEW, 1, 50.0, 20, 9, 0 + 1000));
@@ -106,11 +106,13 @@ int main() {
     P.sortSegs();
     Profile Rp = build(P, 100, 800, 112, 1000, B, 2000, heartAll());
     CHECK(Rp.ok && Rp.dir == 1 && Rp.w0 == 1000 && Rp.w1 == 2000 && !Rp.frozen);
-    CHECK(Rp.ratio[0] == 6.4 && Rp.ratio[3] == 1.6 && Rp.ratio[1] == 0 && Rp.lpoc == 0 && Rp.shown == 2 && Rp.filled[3] == 7 && Rp.cover > 0.99);
+    CHECK(Rp.ratio[0] == 5.3 && Rp.ratio[3] == 2.7 && Rp.ratio[1] == 0 && Rp.lpoc == 0 && Rp.shown == 2 && Rp.filled[3] == 7 && Rp.cover > 0.99);   // (1.9.0) peaks 20 / 10 of an average 3.75
+    CHECK(Rp.lots[0] == 20 && Rp.lots[3] == 10 && Rp.denom == 3.75 && Rp.norm == 0);
     // the rest clock: a piece whose order reached 30 s at its price only at 1500 counts from 1500
     Tracker Q2; Q2.big = 10; Seg y; y.t0 = 1000; y.t1 = 2000; y.since = 1470; y.side = 1; y.px = 100.5; y.size = 10; Q2.addSeg(y, false);
     Seg y2; y2.t0 = 1000; y2.t1 = 2000; y2.since = 0; y2.side = 1; y2.px = 103.5; y2.size = 10; Q2.addSeg(y2, false);
-    { Profile Pq = build(Q2, 100, 800, 112, 1000, B, 2000, heartAll()); CHECK(Pq.ok && Pq.lotSec[0] == 5000 && Pq.lotSec[3] == 10000); }
+    { Profile Pq = build(Q2, 100, 800, 112, 1000, B, 2000, heartAll()); CHECK(Pq.ok && Pq.lots[0] == 10 && Pq.lots[3] == 10); }
+    { Profile Pq = build(Q2, 100, 800, 112, 1000, B, 1499, heartAll()); CHECK(Pq.ok && Pq.lots[0] == 0 && Pq.lots[3] == 10); }   // (1.9.0) not before its 30 s
     // a candle through the origin freezes the window
     B[10].l = 99.5; { Profile F = build(P, 100, 800, 112, 1000, B, 2000, heartAll()); CHECK(F.frozen && F.w1 == B[10].t); }
     B[10].l = 104;
@@ -126,8 +128,41 @@ int main() {
     // live (still resting) orders count once they rested 30 s at the price
     Tracker Lv; Lv.big = 10; Lv.onEvent(ev(NEW, 1, 101.5, 10, 5, 1500));
     { Profile Lp = build(Lv, 100, 800, 112, 1000, B, 1520, heartAll()); CHECK(Lp.ok && Lp.shown == 0); }
-    { Profile Lp = build(Lv, 100, 800, 112, 1000, B, 1600, heartAll()); CHECK(Lp.ok && Lp.ratio[1] == 0); }   // (1.4.0, M10) under 1 big order x 2 min: no ratio
+    { Profile Lp = build(Lv, 100, 800, 112, 1000, B, 1530, heartAll()); CHECK(Lp.ok && Lp.ratio[1] == 0 && Lp.shown == 0); }   // (1.9.0) 30 s at its price, not yet counting
+    { Profile Lp = build(Lv, 100, 800, 112, 1000, B, 1531, heartAll()); CHECK(Lp.ok && Lp.ratio[1] == 8.0 && Lp.lpoc == 1 && Lp.lots[1] == 10); }   // (1.9.0) no 2-minute minimum
     { Profile Lp = build(Lv, 100, 800, 112, 1000, B, 1700, heartAll()); CHECK(Lp.ok && Lp.ratio[1] == 8.0 && Lp.lpoc == 1); }
+    // (1.9.0) the normal box: the divisor is the bigger of the zone average (1.25) and the normal; 1500 s = 00:25 = the Asia session
+    { Tracker Nv = Lv; Nv.normPbAsia = 20; Profile Lp = build(Nv, 100, 800, 112, 1000, B, 1700, heartAll()); CHECK(Lp.ok && Lp.norm == 20 && Lp.denom == 20 && Lp.ratio[1] == 0.5 && Lp.shown == 0 && Lp.lpoc < 0);
+      Nv.normPbAsia = 5; Lp = build(Nv, 100, 800, 112, 1000, B, 1700, heartAll()); CHECK(Lp.norm == 5 && Lp.ratio[1] == 2.0 && Lp.lpoc == 1);
+      Nv.normPbAsia = 0; Nv.normPbLon = 5; Nv.normPb = 20; Lp = build(Nv, 100, 800, 112, 1000, B, 1700, heartAll()); CHECK(Lp.norm == 0 && Lp.denom == 1.25);   // (review H3) no Asia normal: none - never London's or the day's
+      Nv.normPbAsia = 0.5; Lp = build(Nv, 100, 800, 112, 1000, B, 1700, heartAll()); CHECK(Lp.denom == 1.25 && Lp.ratio[1] == 8.0);   // a smaller normal: the zone average
+      Nv.normPbAsia = 1000; Lp = build(Nv, 100, 800, 112, 1000, B, 1700, heartAll()); CHECK(Lp.ratio[1] == 0.1 && Lp.big == 1);   // (review M6) real size never reads 0.0x; still the biggest
+      Tracker Dv = Lv; Dv.normPb = 20; CHECK(Dv.normAt(9 * 3600, false) == 20 && Dv.normAt(17 * 3600, false) == 0 && Dv.normAt(3 * 3600, false) == 0 && Dv.normAt(9 * 3600, true) == 0); }
+    // (1.9.0) the biggest box: always shown (Profile::big), under 1.5x too; a tie = nearer the origin; none without real size
+    { CHECK(Rp.big == 0);   // 20 lots at 100.5 vs 10 at 103.2
+      Tracker Nv = Lv; Nv.normPbAsia = 20; const Profile Lp = build(Nv, 100, 800, 112, 1000, B, 1700, heartAll()); CHECK(Lp.ratio[1] == 0.5 && Lp.shown == 0 && Lp.big == 1);
+      Tracker Tie; Tie.big = 10; { Seg x; x.t0 = 1000; x.t1 = 2000; x.since = 0; x.side = 1; x.px = 104.5; x.size = 10; Tie.addSeg(x, false); x.px = 101.5; Tie.addSeg(x, false); } Tie.sortSegs();
+      CHECK(build(Tie, 100, 800, 112, 1000, B, 2000, heartAll()).big == 1);
+      Tracker E0; E0.big = 10; CHECK(build(E0, 100, 800, 112, 1000, B, 2000, heartAll()).big == -1);
+      // the latch: a forced (biggest) box under 1.5x is latched; a plain one is not
+      std::map<std::string, Latch> M; long long seq = 0; std::vector<Bar> Bt = bars(111, 104, 20); Bt[12].l = 101.0; Bt[12].c = 101.5; Bt[13].c = 103; Bt[13].l = 102.5;
+      LatchIn in; in.B = &Bt; in.F = &Nv.fills; in.Q = &Nv.pulls; in.now = 2200; in.readT = 2200; in.spb = 60;
+      CHECK(latchOne(M, seq, "a", false, 101, 102, 0.5, true, 1000, 1, in).st == 0 && M.empty());
+      latchOne(M, seq, "b", false, 101, 102, 0.5, true, 1000, 1, in, true); CHECK(M.count("b") == 1); }
+    // (1.9.0) the box rest by session (MIN_BOX_S_ASIA): 60 s -> counts from 1560
+    { Tracker Rv = Lv; Rv.boxSAsia = 60; CHECK(Rv.restFor(1500) == 60 && Rv.restFor(9 * 3600) == 30);
+      CHECK(build(Rv, 100, 800, 112, 1000, B, 1559, heartAll()).lots[1] == 0 && build(Rv, 100, 800, 112, 1000, B, 1561, heartAll()).lots[1] == 10);
+      Rv.boxS = 120; Rv.boxSAsia = 0; CHECK(Rv.restFor(1500) == 30 && Rv.restFor(9 * 3600) == 120);   // (review H3) the day's rest is not Asia's
+      Rv.boxS = 10; CHECK(Rv.restFor(9 * 3600) == 30); }   // never under MIN_REST_S
+    // (1.9.0) PEAK lots: two orders one after the other = the bigger, at the same time = the sum; one order's size change is never counted twice
+    { Tracker Pk; Pk.big = 10; Pk.minRest = 30;
+      Pk.onEvent(ev(NEW, 1, 101.2, 20, 61, 1000)); Pk.onEvent(ev(DEL, 1, 101.2, 20, 61, 1200));
+      Pk.onEvent(ev(NEW, 1, 101.6, 15, 62, 1300)); Pk.onEvent(ev(DEL, 1, 101.6, 15, 62, 1500));
+      Pk.sortSegs(); CHECK(build(Pk, 100, 800, 112, 1000, B, 1600, heartAll()).lots[1] == 20);
+      Pk.onEvent(ev(NEW, 1, 101.4, 12, 63, 1350)); Pk.onEvent(ev(MOD, 1, 101.4, 30, 63, 1450));   // overlaps 62: 15 + 12, then 15 + 30
+      Pk.sortSegs(); CHECK(build(Pk, 100, 800, 112, 1000, B, 1600, heartAll()).lots[1] == 45);
+      CHECK(build(Pk, 100, 800, 112, 1000, B, 1449, heartAll()).lots[1] == 27);
+      PeakAcc a; a.add(10, 20, 5); a.add(20, 30, 7); a.add(15, 25, 1); a.add(30, 30, 99); a.add(5, 4, 99); CHECK(a.peak() == 8); }
     // coverage: half the minutes alive -> 0.5; shut minutes are not counted (review #9)
     { std::set<long long> hh; for (long long m = 1000 / 60; m <= 1500 / 60; ++m) hh.insert(m); Profile Cv = build(P, 100, 800, 112, 1000, B, 2000, hh); CHECK(Cv.cover > 0.4 && Cv.cover < 0.6); }
     // 2026-12-09 (Wednesday) 16:30 = shut, 15:00 = open; Saturday shut; Sunday 16:59 shut, 17:00 open
@@ -181,9 +216,12 @@ int main() {
       Targets T = buildTargets(G, 100.0, 900, 112.0, 1000, bars(111, 104), 1900);
       CHECK(T.ok && T.dir == 1 && T.bs == 1.0 && !T.frozen);
       const int b3 = (int)std::floor((115.5 - 112.0) / T.bs), b1 = (int)std::floor((113.2 - 112.0) / T.bs);
-      CHECK(T.lotSec[b3] > 0 && T.lotSec[b1] > 0 && T.top == b3 && T.ratio[b3] >= SHOW_X && T.ratio[b1] < T.ratio[b3]);
-      double tot = 0; for (int i = 0; i < TGT_BOXES; ++i) tot += T.lotSec[i];
-      CHECK(tot == T.lotSec[b3] + T.lotSec[b1]);
+      CHECK(T.lots[b3] == 40 && T.lots[b1] == 10 && T.top == b3 && T.ratio[b3] >= SHOW_X && T.ratio[b1] < T.ratio[b3]);   // (1.9.0) peak lots
+      double tot = 0; for (int i = 0; i < TGT_BOXES; ++i) tot += T.lots[i];
+      CHECK(tot == T.lots[b3] + T.lots[b1] && T.denom == 6.25 && T.ratio[b3] == 6.4);
+      CHECK(T.big == b3);
+      { Tracker Gn = G; Gn.normTgAsia = 50; Targets N = buildTargets(Gn, 100.0, 900, 112.0, 1000, bars(111, 104), 1900); CHECK(N.ok && N.denom == 50 && N.ratio[b3] == 0.8 && N.shown == 0 && N.top < 0 && N.big == b3);
+        Gn.normPbAsia = 1; N = buildTargets(Gn, 100.0, 900, 112.0, 1000, bars(111, 104), 1900); CHECK(N.denom == 50); }   // the target normal, not the pullback one
       CHECK(std::fabs(Targets::extOf(0) - (1.0 + 0.5 / 12)) < 1e-9 && std::fabs(Targets::extOf(TGT_BOXES - 1) - (1.0 + 7.5 / 12)) < 1e-9);
       CHECK(T.boxLo(0) == 112.0 && T.boxHi(0) == 113.0);
       CHECK(T.boxOf(112.0) == 0 && T.boxOf(113.0) == 1 && T.boxOf(111.9) == -1 && T.boxOf(120.0) == -1);
@@ -192,7 +230,7 @@ int main() {
         Targets Q = buildTargets(G, 100.0, 900, 112.0, 1000, R, 1900); CHECK(Q.ok && Q.frozen && Q.w1 == R[6].t); }
       std::vector<Bar> B = bars(111, 104); B[5].l = 99.0;
       Targets F = buildTargets(G, 100.0, 900, 112.0, 1000, B, 1900);
-      CHECK(F.ok && F.frozen && F.w1 == B[4].t && F.lotSec[b3] < T.lotSec[b3]);
+      CHECK(F.ok && F.frozen && F.w1 == B[4].t && F.w1 < T.w1 && F.lots[b3] == 40);
       // a Cob 112 -> 100: big BIDS below 100
       Tracker C; C.big = 10; C.onEvent(ev(NEW, 1, 97.2, 30, 31, 1000)); C.onEvent(ev(NEW, 0, 97.0, 30, 32, 1000));
       Targets D = buildTargets(C, 112.0, 900, 100.0, 1000, bars(108, 101), 1900);
@@ -200,7 +238,7 @@ int main() {
       // (review) a Cob: a trade back above its origin ends the boxes; a bid exactly on a box edge goes in the upper box only
       { std::vector<Bar> R = bars(108, 101); R[4].h = 112.5; Targets E = buildTargets(C, 112.0, 900, 100.0, 1000, R, 1900); CHECK(E.ok && E.frozen && E.w1 == R[3].t); }
       { Tracker K; K.big = 10; K.onEvent(ev(NEW, 0, 114.0, 30, 41, 1000)); Targets Q = buildTargets(K, 100.0, 900, 112.0, 1000, bars(111, 104), 1900);
-        CHECK(Q.ok && Q.top == 2 && Q.lotSec[1] == 0); }
+        CHECK(Q.ok && Q.top == 2 && Q.lots[1] == 0); }
       // nothing yet (now at point 2) and bad input
       CHECK(!buildTargets(G, 100.0, 900, 112.0, 1000, bars(111, 104), 1000).ok && !buildTargets(G, 100.0, 900, 100.0, 1000, bars(111, 104), 1900).ok); }
     CHECK(keyNames("PFH/PDH/R1") == "PFH PDH" && keyNames("Call Resistance") == "" && keyNames("ONL") == "ONL" && keyNames("LonLO+ONL") == "LonLO ONL" && keyNames("") == "");

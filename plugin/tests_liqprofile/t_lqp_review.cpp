@@ -64,7 +64,7 @@ int main() {
       std::map<std::string, Latch> M; long long seq = 0; Trace t; double r0 = 0, r1 = 0;
       for (long long now = 1610; now <= 2810; now += 120) { const Profile P = build(T, 100, 900, 112, 1000, B, now, std::set<long long>()); if (now == 1610) r0 = P.ratio[3]; r1 = P.ratio[3];
           t = latchOne(M, seq, "P|3", false, P.boxLo(3), P.boxHi(3), P.ratio[3], true, P.w0, 1, inOf(B, T.fills, &T.pulls, now, now)); }
-      CHECK(r0 >= SHOW_X && r1 < r0);
+      CHECK(r0 >= SHOW_X && r1 == r0);   // (LiqProfile 1.9.0) peak lots: the box keeps its peak after the order left (lots x seconds decayed)
       CHECK(t.st == 'P' && t.filled == 50 && t.pulled == 150 && t.ratio == r0); }   // the ratio when it was first shown
     { // replay finding 3: B / A only when lots taken >= lots pulled
       std::vector<Bar> B = mk({{105,104,104.5},{104,99.5,99.6}}, 1060);

@@ -8,6 +8,7 @@
 #pragma GCC diagnostic pop
 #include <random>
 #include <cstdio>
+#include <algorithm>
 #include <map>
 #include <set>
 static int fails = 0, n = 0;
@@ -37,7 +38,7 @@ int main() {
         CHECK(!dec("", 5000, 30000, d, why) && why == "empty");
         CHECK(!dec(std::string(MAX_LEN + 1, '1'), 5000, 30000, d, why) && why == "too long");
         CHECK(!dec("5000|1|100|112", 5000, 30000, d, why) && why == "fields");
-        CHECK(!dec(g + "|1", 5000, 30000, d, why) && why == "fields");
+        CHECK(!dec(g + "|1|1", 5000, 30000, d, why) && why == "fields");   // (1.1.0) 13 fields = + the normal box
         CHECK(!dec("x" + g, 5000, 30000, d, why) && why == "stamp");
         CHECK(!dec(g, 5000 + 30001, 30000, d, why) && why == "stale");
         CHECK(!dec(g, 4999, 30000, d, why) && why == "stale");          // the clock went back
@@ -137,7 +138,7 @@ int main() {
     }
     // ---- parity with the volume P (swc::wavePocPick) on the same boxes: the same first box and the same price, both directions, 20,000 waves
     {   std::mt19937 rng(7); std::uniform_real_distribution<double> U(0, 1);
-        int same = 0, compared = 0, skipped = 0, fb = 0;
+        int same = 0, compared = 0, skipped = 0, fb = 0, moved = 0;
         for (int it = 0; it < 20000; ++it) {
             const int dir = it % 2 ? 1 : -1; const double org = dir > 0 ? 100 : 112, ext = dir > 0 ? 112 : 100;
             double vol[12] = {0}; for (int i = 0; i < 8; ++i) vol[i] = U(rng) < 0.25 ? 0 : std::pow(10, 1 + 3 * U(rng));
@@ -153,11 +154,12 @@ int main() {
             std::sort(P.rows.begin(), P.rows.end());
             const bool okP = swc::wavePocPick(P, 0.25); const View v = view(c); ++compared;
             if (v.fallback) ++fb;
-            if (okP == std::isfinite(v.lpoc) && (!okP || P.pocPx == v.lpoc)) ++same;
+            const double lp = std::isfinite(v.lpoc0) ? v.lpoc0 : v.lpoc; if (std::isfinite(v.lpoc0)) ++moved;   // (1.1.0) the volume P has no 80% rule yet: compare before it
+            if (okP == std::isfinite(lp) && (!okP || P.pocPx == lp)) ++same;
             else if (fails < 30) std::printf("parity: dir %d P %d %.3f LPoc %.3f first %d\n", dir, okP, P.pocPx, v.lpoc, v.first);
         }
-        CHECK(compared > 15000 && same == compared && fb > 100);
-        std::printf("parity with the volume P: %d of %d waves identical (%d with the fallback, %d on a rounding edge skipped)\n", same, compared, fb, skipped);
+        CHECK(compared > 15000 && same == compared && fb > 100 && moved > 100);
+        std::printf("parity with the volume P: %d of %d waves identical (%d with the fallback, %d on a rounding edge skipped; %d LPocs moved up by the 80%% rule)\n", same, compared, fb, skipped, moved);
     }
     // ---- helpers
     CHECK(barLen(3.0, 6.0, 80) == 40 && barLen(6.0, 6.0, 80) == 80 && barLen(0.1, 6.0, 80) == 4 && barLen(9, 6, 80) == 80 && barLen(1, 0, 80) == 4 && barLen(1, 1, 3) == 3 && barLen(1, 1, -5) == 0);
@@ -184,10 +186,11 @@ int main() {
         CHECK(build(P, 100, 800, 112, 1000, B, 2000, heart).bestPx[0] == 0);   // only the published wave computes the busiest prices
         CHECK(R.ok && R.dir == 1);
         // the busiest price per box by brute force, ties to the price nearer the origin
-        CHECK(R.bestPx[0] == 100.25 && R.bestLs[0] == 20000 && R.bestPx[3] == 103.5 && R.bestLs[3] == 15000);
-        CHECK(R.bestPx[5] == 105.75 && R.bestPx[6] == 106.0 && R.bestLs[6] == 50000 && R.bestPx[7] == 0 && R.bestPx[1] == 0);
-        Col c; c.dir = R.dir; c.org = 100; c.ext = 112; c.t2 = 1000; c.frozen = R.frozen; c.cover = R.cover; c.minBox = (double)P.bigMinOver(R.w0, R.w1) * (double)MIN_BOX_S;
-        for (int i = 0; i < ZONE; ++i) { c.ls[i] = R.lotSec[i]; c.bp[i] = R.bestPx[i]; c.bl[i] = R.bestLs[i]; }
+        CHECK(R.bestPx[0] == 100.75 && R.bestLots[0] == 25 && R.bestPx[3] == 103.5 && R.bestLots[3] == 30);   // (LiqProfile 1.9.0) peak lots per price
+        CHECK(R.bestPx[5] == 105.75 && R.bestPx[6] == 106.0 && R.bestLots[6] == 50 && R.bestPx[7] == 0 && R.bestPx[1] == 0);
+        CHECK(R.lots[0] == 65 && R.lots[3] == 42);   // box 0: 20 + 20 + 25 at once (1000-1600); box 3: 12 + 30
+        Col c; c.dir = R.dir; c.org = 100; c.ext = 112; c.t2 = 1000; c.frozen = R.frozen; c.cover = R.cover; c.minBox = P.boxMinOver(R.w0, R.w1); c.norm = R.norm;
+        for (int i = 0; i < ZONE; ++i) { c.ls[i] = R.lots[i]; c.bp[i] = R.bestPx[i]; c.bl[i] = R.bestLots[i]; }
         Col d; std::string why; CHECK(dec(enc(3000, c), 3000, 30000, d, why));
         const View v = view(d);
         for (int i = 0; i < lqc::ZONE; ++i) { CHECK(v.ratio[i] == R.ratio[i]); CHECK(v.shown[i] == (R.ratio[i] >= lqp::SHOW_X)); CHECK(d.bp[i] == R.bestPx[i]); }
@@ -205,11 +208,49 @@ int main() {
         Q.sortSegs();
         const Profile D = build(Q, 112, 800, 100, 1000, B2, 2000, heart, true);
         CHECK(D.ok && D.dir == -1 && D.bestPx[0] == 111.75);   // a tie: the price nearer the origin (112)
-        Col e; e.dir = -1; e.org = 112; e.ext = 100; e.t2 = 1000; e.cover = D.cover; e.minBox = (double)Q.bigMinOver(D.w0, D.w1) * (double)MIN_BOX_S;
-        for (int i = 0; i < ZONE; ++i) { e.ls[i] = D.lotSec[i]; e.bp[i] = D.bestPx[i]; e.bl[i] = D.bestLs[i]; }
+        Col e; e.dir = -1; e.org = 112; e.ext = 100; e.t2 = 1000; e.cover = D.cover; e.minBox = Q.boxMinOver(D.w0, D.w1);
+        for (int i = 0; i < ZONE; ++i) { e.ls[i] = D.lots[i]; e.bp[i] = D.bestPx[i]; e.bl[i] = D.bestLots[i]; }
         CHECK(dec(enc(3000, e), 3000, 30000, d, why));
         const View w2 = view(d); for (int i = 0; i < ZONE; ++i) CHECK(w2.ratio[i] == D.ratio[i]);
         CHECK(w2.first == 0 && w2.lpoc == 111.75);
+        // (1.1.0) the normal box in the record: parity with build() when the tracker has one; a 12-field record = norm 0
+        { Tracker N = P; N.normPbAsia = 30;   // t 1000-2000 = 00:16-00:33, the Asia session
+          const Profile Rn = build(N, 100, 800, 112, 1000, B, 2000, heart, true); CHECK(Rn.norm == 30 && Rn.denom > 30 - 1e-9);
+          Col cn = c; cn.norm = Rn.norm; for (int i = 0; i < ZONE; ++i) cn.ls[i] = Rn.lots[i];
+          Col dn; CHECK(dec(enc(3000, cn), 3000, 30000, dn, why) && dn.norm == 30);
+          const View vn = view(dn); for (int i = 0; i < ZONE; ++i) CHECK(vn.ratio[i] == Rn.ratio[i]);
+          std::string old = enc(3000, c); CHECK(std::count(old.begin(), old.end(), '|') == 11);   // no normal box: the 1.0.0 record (12 fields)
+          Col d0; CHECK(dec(old, 3000, 30000, d0, why) && d0.norm == 0);
+          CHECK(!dec(old + "|-1", 3000, 30000, d0, why) && why == "norm"); CHECK(!dec(old + "|x", 3000, 30000, d0, why)); CHECK(!dec(enc(3000, cn) + "|5", 3000, 30000, d0, why)); }
+    }
+    // ---- (1.1.0) the biggest box is always shown (under 1.5x with a normal box); not counted as highlighted for the LPoc
+    {   Col c; c.dir = 1; c.org = 100; c.ext = 112; c.t2 = 1000; c.minBox = 10; c.norm = 100;
+        c.ls[2] = 30; c.bp[2] = 102.5; c.bl[2] = 30; c.ls[4] = 40; c.bp[4] = 104.5; c.bl[4] = 40;
+        View v = view(c); CHECK(v.big == 4 && v.shown[4] && !v.shown[2] && v.ratio[4] == 0.4 && v.ratio[2] == 0.3 && v.nShown == 1 && !v.hl[4] && v.first < 0);
+        { Col h = c; h.norm = 100000; const View w = view(h); CHECK(w.ratio[4] == 0.1 && w.ratio[2] == 0.1 && w.big == 4 && w.shown[4]); }   // (review M6) real size never 0.0x
+        CHECK(v.fallback && v.lpoc == 104.5);   // no highlighted box: the volume P's fallback (the busiest price to the 50%)
+        c.ls[4] = 5; c.bl[4] = 5; v = view(c); CHECK(v.big == 2 && !v.shown[4]);   // under minBox: no real size, never the biggest
+        Col e; e.dir = 1; e.org = 100; e.ext = 112; e.t2 = 1; v = view(e); CHECK(v.big == -1 && v.nShown == 0); }
+    // ---- (1.1.0) THE 80% RULE: an LPoc deeper than the 80% retracement moves to the next highlighted box higher, at / below the 50%
+    {   Col c; c.dir = 1; c.org = 100; c.ext = 112; c.t2 = 1000; c.minBox = 10;   // box = 1.0: box 0 = 92-100% retracement, box 2 = 75-83%, box 5 = 50-58%
+        c.ls[0] = 50; c.bp[0] = 100.5; c.bl[0] = 50;      // the first highlighted box: 95.8% retracement
+        c.ls[3] = 40; c.bp[3] = 103.5; c.bl[3] = 40;      // the next highlighted box: 70.8%
+        View v = view(c); CHECK(v.first == 0 && v.lpoc == 103.5 && v.lbox == 3 && v.lpoc0 == 100.5);
+        CHECK(std::fabs(retraceOf(c, 100.5) - 0.9583333) < 1e-6 && retraceOf(c, 112) == 0 && retraceOf(c, 100) == 1);
+        Col k = c; k.ls[3] = 0; k.bp[3] = 0; k.bl[3] = 0; v = view(k); CHECK(v.lpoc == 100.5 && !std::isfinite(v.lpoc0));   // nothing higher: it stays
+        k = c; k.ls[2] = 40; k.bp[2] = 102.9; k.bl[2] = 40; k.ls[3] = 0; k.bp[3] = 0; k.bl[3] = 0;   // the next box: 75.8% - still above 50%: it moves there
+        v = view(k); CHECK(v.lpoc == 102.9 && v.lbox == 2);
+        k = c; k.ls[1] = 50; k.bp[1] = 101.8; k.bl[1] = 60; v = view(k);   // the first box's pick is box 1's price (85%): still past 80% -> box 3
+        CHECK(v.lpoc == 103.5 && v.lpoc0 == 101.8);
+        k = c; k.ls[0] = 50; k.bp[0] = 0; k.bl[0] = 0; k.ls[1] = 0; k.ls[3] = 0; k.bp[3] = 0; k.bl[3] = 0; k.ls[4] = 40; k.bp[4] = 104.6; k.bl[4] = 40;   // box 0 highlighted, its pick from box 1 = none
+        v = view(k); CHECK(!std::isfinite(v.lpoc) || v.lpoc == 104.6);
+        // (review L11) the first higher pick no deeper than 80% wins over one still deeper (box 2's 81.7% vs box 4's 61.7%); only a deeper one = that one
+        k = c; k.ls[3] = 0; k.bp[3] = 0; k.bl[3] = 0; k.ls[2] = 40; k.bp[2] = 102.2; k.bl[2] = 40; k.ls[4] = 40; k.bp[4] = 104.6; k.bl[4] = 40;
+        v = view(k); CHECK(v.hl[2] && v.hl[4] && v.lpoc == 104.6 && v.lbox == 4 && v.lpoc0 == 100.5);
+        k.ls[4] = 0; k.bp[4] = 0; k.bl[4] = 0; v = view(k); CHECK(v.lpoc == 102.2 && v.lbox == 2);
+        Col dn; dn.dir = -1; dn.org = 112; dn.ext = 100; dn.t2 = 1000; dn.minBox = 10;   // a Cob: offers, the origin above
+        dn.ls[0] = 50; dn.bp[0] = 111.5; dn.bl[0] = 50; dn.ls[4] = 40; dn.bp[4] = 107.5; dn.bl[4] = 40;
+        v = view(dn); CHECK(v.lpoc == 107.5 && v.lpoc0 == 111.5 && std::fabs(retraceOf(dn, 107.5) - 0.625) < 1e-9);
     }
     std::printf("%s: %d checks, %d failed\n", fails ? "FAILED" : "ALL PASS", n, fails); return fails ? 1 : 0;
 }

@@ -1,4 +1,4 @@
-// t_lqn.cpp -- LiqColumnNodes.h (lsLiquidityColumn 1.2.0): the row text, labels, the resting lots / since / left, the level keys, the level
+// t_lqn.cpp -- LiqColumnNodes.h (lsLiquidityColumn 1.2.0; 1.4.0 / LiqColumnNodes 1.2.0: how the lots left): the row text, labels, the resting lots / since / left, the level keys, the level
 // merge, the LPoc history record, the params file, the event lines.
 // g++ -std=c++17 -fsanitize=address,undefined -Wall -Wextra -Werror -I.. t_lqn.cpp
 #include "../LiqColumnNodes.h"
@@ -6,6 +6,7 @@
 static int fails = 0, checks = 0;
 #define CHECK(c) do { ++checks; if (!(c)) { ++fails; std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
 static const long long D0 = 20000LL * 86400;   // a day at local midnight
+static lqp::Ev lqpEv(int a, int side, double px, long long sz, long long id, long long t) { lqp::Ev e; e.action = a; e.side = side; e.px = px; e.size = sz; e.id = id; e.t = t; return e; }
 static lqp::Open op(int side, double px, long long size, long long since) { lqp::Open o; o.side = side; o.px = px; o.size = size; o.since = since; o.t0 = since; return o; }
 
 int main() {
@@ -13,7 +14,21 @@ int main() {
     lqn::Row r; r.kind = lqn::PB; r.side = 1; r.lo = 5.569; r.hi = 5.5748; r.ratio = 4.4;
     r.rest.lots = 20; r.rest.oldest = D0 + 19 * 3600 + 59 * 60;
     CHECK(lqn::inside(r) == "20 \xB7 7:59 PM" && lqn::label(r) == "4.4x");
-    r.rest = lqn::Rest(); r.rest.leftAt = D0 + 20 * 3600 + 40 * 60; CHECK(lqn::inside(r) == "0 \xB7 left 8:40 PM");
+    r.rest = lqn::Rest(); r.rest.leftAt = D0 + 20 * 3600 + 40 * 60; CHECK(lqn::inside(r) == "0 \xB7 left 8:40 PM");   // nothing known about what left
+    // (1.2.0) the lots that left and how
+    r.rest.leftLots = 40; r.rest.leftP = 40; CHECK(lqn::inside(r) == "40 pulled 8:40 PM");
+    r.rest.leftP = 0; r.rest.leftF = 15; CHECK(lqn::inside(r) == "15 filled 8:40 PM");
+    r.rest.leftF = 10; r.rest.leftP = 5; CHECK(lqn::inside(r) == "10F 5P \xB7 8:40 PM");
+    r.rest.leftF = 0; r.rest.leftP = 0; CHECK(lqn::inside(r) == "40 gone 8:40 PM");   // traded through, no fill / cancel heard
+    { lqn::Row t2; t2.kind = lqn::TG; t2.side = 0; t2.ext = 1.54; t2.rest.leftAt = D0 + 19 * 3600 + 21 * 60; t2.rest.leftLots = 40; t2.rest.leftP = 40;
+      CHECK(lqn::inside(t2) == "1.54 \xB7 40 pulled 7:21 PM"); }   // NQ Dec 13 (was "1.54 \xB7 0 \xB7 left 7:21 PM")
+    {   // (1.2.0) ES Dec 13 8:3x PM: the box tested after its 30-lot offer had left at 8:12 PM
+        lqn::Row e; e.kind = lqn::PB; e.side = 0; e.st = 'H'; e.ratio = 8.0; e.tTouch = D0 + 20 * 3600 + 33 * 60;
+        e.rest.leftAt = D0 + 20 * 3600 + 12 * 60; e.rest.leftLots = 30; e.rest.leftP = 30; CHECK(lqn::inside(e) == "0F 0P \xB7 30 pulled 8:12 PM" && lqn::label(e) == "H 8.0x");
+        e.rest.leftAt = D0 + 20 * 3600 + 35 * 60; CHECK(lqn::inside(e) == "0F 0P \xB7 0 left");   // left during the test: the F / P say it
+        e.rest.leftAt = D0 + 20 * 3600 + 12 * 60; e.rest.lots = 5; CHECK(lqn::inside(e) == "0F 0P \xB7 5 left");
+        e.rest.lots = 0; e.tTouch = 0; CHECK(lqn::inside(e) == "0F 0P \xB7 0 left");
+        lqn::Rest none; CHECK(lqn::leftText(none).empty()); none.leftAt = 5; CHECK(lqn::leftText(none).empty()); }
     r.rest = lqn::Rest(); CHECK(lqn::inside(r) == "0");
     r.during = true; r.filled = 20; r.pulled = 5; r.rest.lots = 3; CHECK(lqn::inside(r) == "20F 5P \xB7 3 left");
     r.during = false; r.st = 'A'; r.rest.fresh = 8; r.tag = "PDL"; CHECK(lqn::inside(r) == "20F 5P \xB7 8 new" && lqn::label(r) == "A PDL 4.4x");
@@ -36,6 +51,25 @@ int main() {
       s.t1 = now - 200; s.px = 5.60; E.segs.push_back(s); s.t1 = now + 50; s.px = 5.5725; E.segs.push_back(s); }   // other box / after now
     a = lqn::restIn(E, 1, 5.569, 5.5748, 1, now, 0, now - 3600); CHECK(a.lots == 0 && a.leftAt == now - 400);
     a = lqn::restIn(E, 1, 5.569, 5.5748, 1, now, 0, now - 300); CHECK(a.leftAt == 0);   // pieces before `from` not searched
+    // (1.2.0) how the lots left: filled at that second (and the followed rest up to ENDED_S later), pulled at that second, or neither
+    { lqp::Tracker F; F.big = 10; F.minRest = 30; const long long t0 = now - 900;
+      F.onEvent(lqpEv(lqp::NEW, 1, 5.5725, 15, 71, t0)); F.onEvent(lqpEv(lqp::FILL, 0, 5.5725, 1, 71, t0 + 107));   // ES-like: 15 lots, first fill cuts it under big
+      F.onEvent(lqpEv(lqp::FILL, 0, 5.5725, 4, 71, t0 + 110)); F.onEvent(lqpEv(lqp::FILL, 0, 5.5725, 10, 71, t0 + 112));
+      F.onEvent(lqpEv(lqp::NEW, 1, 5.5700, 20, 72, t0)); F.onEvent(lqpEv(lqp::DEL, 1, 5.5700, 20, 72, t0 + 82));      // 20 lots pulled
+      F.sortSegs();
+      lqn::Rest b = lqn::restIn(F, 1, 5.5720, 5.5748, 1, now, 0, now - 3600); CHECK(b.lots == 0 && b.leftAt == t0 + 112 && b.leftLots == 15 && b.leftF == 15 && b.leftP == 0);   // 15 -> 14 -> 10 -> 0
+      b = lqn::restIn(F, 1, 5.5690, 5.5710, 1, now, 0, now - 3600); CHECK(b.leftAt == t0 + 82 && b.leftLots == 20 && b.leftP == 20 && b.leftF == 0);
+      b = lqn::restIn(F, 1, 5.5690, 5.5748, 1, now, 0, now - 3600); CHECK(b.leftAt == t0 + 112 && b.leftLots == 15 && b.leftF == 15 && b.leftP == 0);   // both in one box: the latest
+      { lqp::Tracker H; H.big = 15; H.minRest = 30; H.onEvent(lqpEv(lqp::NEW, 1, 5.5725, 15, 75, t0)); H.onEvent(lqpEv(lqp::FILL, 0, 5.5725, 1, 75, t0 + 107));   // ES 15: the first fill cuts it under big
+        H.onEvent(lqpEv(lqp::FILL, 0, 5.5725, 4, 75, t0 + 110)); H.onEvent(lqpEv(lqp::FILL, 0, 5.5725, 10, 75, t0 + 112)); H.sortSegs();
+        b = lqn::restIn(H, 1, 5.5720, 5.5748, 1, now, 0, now - 3600); CHECK(b.leftAt == t0 + 107 && b.leftLots == 15 && b.leftF == 15 && b.leftP == 0);
+        b = lqn::restIn(H, 1, 5.5720, 5.5748, 1, t0 + 108, 0, t0 - 3600); CHECK(b.leftF == 1 && b.leftLots == 15); }   // as of 1 s after the first fill
+      { lqp::Tracker C; C.big = 10; C.minRest = 30; C.onEvent(lqpEv(lqp::NEW, 1, 5.5725, 20, 76, t0)); C.onEvent(lqpEv(lqp::MOD, 1, 5.5725, 12, 76, t0 + 50));   // cut 8, then cancelled
+        C.onEvent(lqpEv(lqp::DEL, 1, 5.5725, 12, 76, t0 + 82)); C.sortSegs();
+        b = lqn::restIn(C, 1, 5.5720, 5.5748, 1, now, 0, now - 3600); CHECK(b.leftAt == t0 + 82 && b.leftLots == 20 && b.leftP == 20 && b.leftF == 0); }
+      lqp::Tracker G; G.big = 10; G.minRest = 30; G.onEvent(lqpEv(lqp::NEW, 1, 5.5725, 30, 81, t0));
+      G.tradedThrough(t0 + 300, t0, 5.5600, 5.5800, t0 + 300); G.tradedThrough(t0 + 300, t0, 5.5600, 5.5800, t0 + 305); G.sortSegs();
+      b = lqn::restIn(G, 1, 5.5720, 5.5748, 1, now, 0, now - 3600); CHECK(b.leftAt == t0 + 300 && b.leftLots == 30 && b.leftF == 0 && b.leftP == 0); }   // traded through: "30 gone"
     // ---- level keys
     { int sd = -1; long long bx = 0; std::string nm;
       CHECK(lqn::parseLevelKey(lqn::levelKey(1, 1114, "PDL"), sd, bx, nm) && sd == 1 && bx == 1114 && nm == "PDL");
@@ -68,6 +102,11 @@ int main() {
       CHECK(!lqn::parseParams("VERSION|1\nMARKET|HG\nTLPOC_ATR|0.9\n", "HG", v, why) && v == lqn::TLPOC_ATR_DEF);
       CHECK(!lqn::parseParams("VERSION|2\nMARKET|HG\n", "HG", v, why) && !lqn::parseParams("MARKET|HG\n", "HG", v, why) && !lqn::parseParams("VERSION|1\nMARKET|HG\nTLPOC_ATR|x\n", "HG", v, why));
       CHECK(lqn::parseParams("# tuned\r\nVERSION|1\r\nMARKET|HG\r\n", "HG", v, why) && v == lqn::TLPOC_ATR_DEF); }
+    {   // (1.2.0) the normal boxes and the box rest: bad values left out, never the whole file
+        double v = 0; std::string why; lqn::Norms N;
+        CHECK(lqn::parseParams("VERSION|1\nMARKET|NQ\nTLPOC_ATR|0.2\nNORM_PB|4.5\nNORM_PB_ASIA|2\nNORM_TG_LON|7\nNORM_TG|0.5\nNORM_PB_LON|x\nMIN_BOX_S|60\nMIN_BOX_S_ASIA|4\nMIN_BOX_S_LON|120\n", "NQ", v, why, &N));
+        CHECK(v == 0.2 && N.pb == 4.5 && N.pbAsia == 2 && N.tgLon == 7 && N.tg == 0 && N.pbLon == 0 && N.n == 3 && N.boxS == 60 && N.boxSAsia == 0 && N.boxSLon == 120);
+        lqn::Norms M; M.pb = 9; CHECK(!lqn::parseParams("VERSION|1\nMARKET|ES\nNORM_PB|5\n", "NQ", v, why, &M) && M.pb == 9); }   // refused file: untouched
     // ---- the event lines
     { lqn::Row e; e.kind = lqn::TG; e.side = 0; e.lo = 114; e.hi = 115; e.ratio = 4.6; e.st = 'H'; e.filled = 0; e.pulled = 40; e.tTouch = 900; e.tag = "ONH";
       CHECK(lqn::trLine(e, 1080, 1, 100, 112) == "TR,T,0,114,115,4.5999999999999996,H,0,40,900,1080,ONH,1,100,112\n");

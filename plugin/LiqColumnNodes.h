@@ -32,7 +32,11 @@
 
 namespace lqn {
 
-static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-12 18:14 CT Rassul "yes" on the TgPoc mockup v1.0): the TgPoc history (LRA_TGC_, the LPoc record's format) and its event line (TG)
+static const char* const VERSION = "1.2.0";   // 1.2.0 (Rassul 2026-12-13 19:26 CT "also look at the nq target lqiudiity .. i dont see the amount of lots", 19:39 "go"): a row whose big
+//   orders all left keeps their lots and says how they left - "40 pulled 7:21 PM", "15 filled 7:23 PM", "10F 5P \xB7 7:23 PM" (both), "15 gone 7:23 PM"
+//   (traded through with no fill / cancel heard) - instead of "0 \xB7 left 7:21 PM"; Rest::leftLots / leftF / leftP; 20:42 "explain the empty node that
+//   says 8.0": a tested box whose lots left BEFORE price got there says how ("0F 0P \xB7 30 pulled 8:12 PM", was "0F 0P \xB7 0 left")
+// was static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-12 18:14 CT Rassul "yes" on the TgPoc mockup v1.0): the TgPoc history (LRA_TGC_, the LPoc record's format) and its event line (TG)
 enum Kind { PB = 0, TG = 1, LV = 2 };
 static const size_t LP_MAX = 240;           // LPoc history entries published (changes only)
 static const int LP_STEP_MAX = 80;          // candles of LPoc history computed per pass (a restart back-fills in a few passes)
@@ -44,9 +48,14 @@ inline bool inBox(double px, double lo, double hi, int edge) {
     return edge > 0 ? (px >= lo - eps && px < hi - eps) : edge < 0 ? (px > lo + eps && px <= hi + eps) : (px >= lo - eps && px <= hi + eps);
 }
 
-struct Rest { long long lots = 0, oldest = 0, fresh = 0, leftAt = 0; };
+struct Rest { long long lots = 0, oldest = 0, fresh = 0, leftAt = 0;
+               long long leftLots = 0, leftF = 0, leftP = 0; };   // (1.2.0) the lots of the pieces that ended at leftAt, and of them the lots filled / pulled
 // the big orders of `side` resting in the box NOW (rested minRest at their price, as everything the column counts): their lots, the oldest one's
-// arrival, the lots that arrived at / after `after` (> 0); nothing resting = leftAt, when the last counted piece there ended (pieces since `from`)
+// arrival, the lots that arrived at / after `after` (> 0); nothing resting = leftAt, when the last counted piece there ended (pieces since `from`);
+// (1.2.0) then leftLots = the lots of the orders whose last piece ended at that second (each order's biggest size over its chain of pieces at that
+// price), leftF = of them filled in the box from when they began to shrink (tA) to lqp::ENDED_S after leftAt (a big order cut under big by a fill is
+// followed for the rest), leftP = pulled there from tA to leftAt (cancelled / moved out / cut); neither = traded through with no fill / cancel heard
+// (lqp's rule: nothing booked)
 inline Rest restIn(const lqp::Tracker& T, int side, double lo, double hi, int edge, long long now, long long after, long long from) {
     Rest r;
     for (const auto& kv : T.live) { const lqp::Open& o = kv.second;
@@ -55,7 +64,26 @@ inline Rest restIn(const lqp::Tracker& T, int side, double lo, double hi, int ed
     if (r.lots == 0) {
         auto it = std::lower_bound(T.segs.begin(), T.segs.end(), from, [](const lqp::Seg& s, long long w) { return s.t1 < w; });
         for (; it != T.segs.end(); ++it) { const lqp::Seg& s = *it; if (s.t1 > now) continue;
-            if (s.side == side && inBox(s.px, lo, hi, edge) && s.t1 > r.leftAt) r.leftAt = s.t1; } }
+            if (s.side == side && inBox(s.px, lo, hi, edge) && s.t1 > r.leftAt) r.leftAt = s.t1; }
+        if (r.leftAt > 0) {   // each order that ended at leftAt: its chain of pieces back (same price, same `since`, end to start); its lots = the
+            // biggest piece of the chain, and it began leaving when a piece first ended with a smaller one after it (a fill / cut) - tA
+            long long tA = r.leftAt;
+            auto j = std::lower_bound(T.segs.begin(), T.segs.end(), r.leftAt, [](const lqp::Seg& s, long long w) { return s.t1 < w; });
+            for (; j != T.segs.end() && j->t1 == r.leftAt; ++j) {   // segs in t1 order (Tracker::sortSegs, as above)
+                if (j->side != side || !inBox(j->px, lo, hi, edge)) continue;
+                long long mx = j->size, t0 = j->t0, nextSize = 0, start = r.leftAt; const double px = j->px; const long long since = j->since;
+                for (int guard = 0; guard < 4096; ++guard) {   // the piece before it: ends where this one starts
+                    auto k = std::lower_bound(T.segs.begin(), T.segs.end(), t0, [](const lqp::Seg& s, long long w) { return s.t1 < w; });
+                    const lqp::Seg* prev = nullptr;
+                    for (; k != T.segs.end() && k->t1 == t0; ++k) if (k->side == side && k->px == px && k->since == since) { prev = &*k; break; }
+                    if (!prev) break;
+                    nextSize = guard == 0 ? j->size : nextSize;
+                    if (prev->size > nextSize) start = prev->t1;   // it shrank here
+                    mx = std::max(mx, prev->size); nextSize = prev->size; t0 = prev->t0; }
+                r.leftLots += mx; tA = std::min(tA, start); }
+            const long long b = std::min(now, r.leftAt + lqp::ENDED_S);
+            r.leftF = std::min(r.leftLots, lqp::fillsIn(T.fills, side, lo, hi, tA - 1, b, edge));
+            r.leftP = std::min(r.leftLots - r.leftF, lqp::pullsIn(T.pulls, side, lo, hi, tA - 1, r.leftAt, edge)); } }
     return r;
 }
 
@@ -72,6 +100,16 @@ struct Row {
 
 inline std::string lots(long long n) { return lqp::lotsText(n < 0 ? 0 : n); }
 // the text inside the row (the nightly and the mockup read it the same way)
+// (1.2.0) how a box's lots left: "40 pulled 7:21 PM", "15 filled 7:23 PM", "10F 5P \xB7 7:23 PM", "15 gone 7:23 PM" (traded through, nothing heard); "" = none known
+inline std::string leftText(const Rest& x) {
+    if (x.leftAt <= 0) return std::string();
+    const std::string at = lqc::hm12(x.leftAt);
+    if (x.leftF > 0 && x.leftP > 0) return lots(x.leftF) + "F " + lots(x.leftP) + "P \xB7 " + at;
+    if (x.leftF > 0) return lots(x.leftF) + " filled " + at;
+    if (x.leftP > 0) return lots(x.leftP) + " pulled " + at;
+    if (x.leftLots > 0) return lots(x.leftLots) + " gone " + at;   // (review) traded through, no fill / cancel heard ("left" = still resting)
+    return std::string();
+}
 inline std::string inside(const Row& r) {
     std::string o;
     if (r.kind == TG && r.ext > 0) { char b[16]; std::snprintf(b, sizeof b, "%.2f \xB7 ", r.ext); o = b; }
@@ -79,10 +117,12 @@ inline std::string inside(const Row& r) {
     if (r.st || r.during) {
         o += lots(r.filled) + "F " + lots(r.pulled) + "P \xB7 ";
         if (r.st && r.rest.fresh > 0) return o + lots(r.rest.fresh) + " new";
+        if (r.rest.lots == 0 && r.rest.leftAt > 0 && r.tTouch > 0 && r.rest.leftAt < r.tTouch) {   // (1.2.0, Rassul 20:42 "explain the empty node that says 8.0")
+            const std::string lt = leftText(r.rest); if (!lt.empty()) return o + lt; }               // gone BEFORE price got there: say how
         return o + lots(r.rest.lots) + " left";
     }
     if (r.rest.lots > 0) return o + lots(r.rest.lots) + " \xB7 " + lqc::hm12(r.rest.oldest);
-    if (r.rest.leftAt > 0) return o + "0 \xB7 left " + lqc::hm12(r.rest.leftAt);
+    if (r.rest.leftAt > 0) { const std::string lt = leftText(r.rest); return o + (lt.empty() ? "0 \xB7 left " + lqc::hm12(r.rest.leftAt) : lt); }   // (1.2.0) the lots that left and how
     return o + "0";
 }
 // the label left of the row: "A PDL 4.4x"
@@ -176,7 +216,9 @@ inline std::vector<Row> mergeLevels(std::vector<Row> lv, const std::vector<Row>&
                 if (r.tTouch && (!g.tTouch || r.tTouch < g.tTouch)) g.tTouch = r.tTouch;
                 g.rest.lots += r.rest.lots; g.rest.fresh += r.rest.fresh;
                 if (r.rest.oldest && (!g.rest.oldest || r.rest.oldest < g.rest.oldest)) g.rest.oldest = r.rest.oldest;
-                g.rest.leftAt = g.rest.lots > 0 ? 0 : std::max(g.rest.leftAt, r.rest.leftAt);
+                if (g.rest.lots > 0) { g.rest.leftAt = 0; g.rest.leftLots = g.rest.leftF = g.rest.leftP = 0; }
+                else if (r.rest.leftAt > g.rest.leftAt) { g.rest.leftAt = r.rest.leftAt; g.rest.leftLots = r.rest.leftLots; g.rest.leftF = r.rest.leftF; g.rest.leftP = r.rest.leftP; }
+                else if (r.rest.leftAt == g.rest.leftAt && r.rest.leftAt > 0) { g.rest.leftLots += r.rest.leftLots; g.rest.leftF += r.rest.leftF; g.rest.leftP += r.rest.leftP; }
                 continue; } }
         out.push_back(r); }
     return out;
@@ -200,8 +242,14 @@ inline std::string encLp(long long ms, const LpHist& H, double tolAtr) {
 }
 
 // ---- the column's params (LRA-LiqColumn-<MKT>.csv from the nightly): VERSION|1, MARKET|<m>, TLPOC_ATR|0.15 (0.05..0.50) ----------------
-inline bool parseParams(const std::string& txt, const std::string& mkt, double& tolAtr, std::string& why) {
-    tolAtr = TLPOC_ATR_DEF; why.clear(); bool ver = false, m = false; double t = TLPOC_ATR_DEF; int n = 0;
+// (1.2.0) the NORMAL box (peak lots) per session, pullback and target: NORM_PB / NORM_PB_ASIA / NORM_PB_LON / NORM_TG / NORM_TG_ASIA /
+// NORM_TG_LON (1..100000 lots), and the rest an order needs to count in a box: MIN_BOX_S / _ASIA / _LON (5..600 s) - all lra.liqcol_score's;
+// a bad value is left out, never the whole file; 0 = not in the file
+struct Norms { double pb = 0, pbAsia = 0, pbLon = 0, tg = 0, tgAsia = 0, tgLon = 0; int n = 0;
+               long long boxS = 0, boxSAsia = 0, boxSLon = 0; };   // + MIN_BOX_S / MIN_BOX_S_ASIA / MIN_BOX_S_LON (5..600 s; 0 = not in the file: 30 s)
+inline bool parseParams(const std::string& txt, const std::string& mkt, double& tolAtr, std::string& why, Norms* norms = nullptr) {
+    tolAtr = TLPOC_ATR_DEF; why.clear(); bool ver = false, m = false; double t = TLPOC_ATR_DEF; int n = 0; Norms N;
+    static const char* const NK[] = { "NORM_PB", "NORM_PB_ASIA", "NORM_PB_LON", "NORM_TG", "NORM_TG_ASIA", "NORM_TG_LON" };
     size_t a = 0;
     while (a < txt.size()) { size_t b = txt.find('\n', a); if (b == std::string::npos) b = txt.size();
         std::string l = txt.substr(a, b - a); a = b + 1; if (++n > 64) { why = "too many lines"; return false; }
@@ -212,9 +260,13 @@ inline bool parseParams(const std::string& txt, const std::string& mkt, double& 
         if (k == "VERSION") { if (v != "1") { why = "version " + v; return false; } ver = true; }
         else if (k == "MARKET") { if (v != mkt) { why = "market " + v; return false; } m = true; }
         else if (k == "TLPOC_ATR") { double x = 0; if (!lqc::numD(v, x) || x < 0.05 || x > 0.50) { why = "TLPOC_ATR " + v; return false; } t = x; }
+        else if (k == "MIN_BOX_S" || k == "MIN_BOX_S_ASIA" || k == "MIN_BOX_S_LON") { long long x = 0;
+            if (lqc::numL(v, x) && x >= 5 && x <= 600) (k == "MIN_BOX_S" ? N.boxS : k == "MIN_BOX_S_ASIA" ? N.boxSAsia : N.boxSLon) = x; }
+        else for (int j = 0; j < 6; ++j) if (k == NK[j]) { double x = 0; if (lqc::numD(v, x) && x >= 1 && x <= 100000) {
+            double* d[6] = { &N.pb, &N.pbAsia, &N.pbLon, &N.tg, &N.tgAsia, &N.tgLon }; *d[j] = x; ++N.n; } break; }
     }
     if (!ver || !m) { why = !ver ? "no VERSION" : "no MARKET"; return false; }
-    tolAtr = t; why = "nightly file"; return true;
+    tolAtr = t; why = "nightly file"; if (norms) *norms = N; return true;
 }
 
 // ---- the event lines for the nightly (LiquidityColumn\<root>-<contract>-<spb>-<yyyymmdd>-events.csv) ------------------------------------

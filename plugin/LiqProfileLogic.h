@@ -34,7 +34,20 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.8.0";   // 1.8.0 (Rassul 2026-12-12 17:48 CT "like the Tlpoc, i want to identify target poc too", 17:58 "TgPoc", 18:13 "it looks correct", 18:14 "yes"): tgPocAt - the TgPoc (target POC) of the target boxes, see tgPocAt
+static const char* const VERSION = "1.9.0";   // 1.9.0 (Rassul 2026-12-13 19:22 CT "no pullback liquidity is being identified", 19:36 "wasn't it 30 seconds ?", 19:39 "go",
+//   19:42 "how can this be 3.4 x", 19:45 "shouldn't it just be lots , why do you multiply it by seconds ?" -> his pick "Peak lots"):
+//   - a box's size = its PEAK LOTS: the most lots of big orders resting in it at one time, an order counting once it rested MIN_BOX_S (30 s) at its
+//     price - no longer lots x seconds and no 2-minute minimum (ES Dec 13 7:17 PM: bids of 15 lots x 107 s and 20 lots x 82 s showed nothing);
+//     pullback boxes, target boxes, each box's busiest price (the LPoc) and the TgPoc's price; a box needs one big order (boxMinOver)
+//   - the ratio = the box / the BIGGER of the zone's average box and the NORMAL box of that market and session (Tracker::normPb / normTg, the
+//     nightly's NORM_PB* / NORM_TG* in LRA-LiqColumn-<MKT>.csv; 0 = none yet: the zone average alone, as before) - NQ Dec 13: one 3-lot bid
+//     read "3.4x" of a near-empty overnight zone
+//   - the nightly may set the rest per market and session: MIN_BOX_S / MIN_BOX_S_ASIA / MIN_BOX_S_LON in LRA-LiqColumn-<MKT>.csv (lra.liqcol_score,
+//     5..600 s, never under MIN_REST_S; the column host sets Tracker::boxS*)
+//   - THE BIGGEST BOX IS ALWAYS SHOWN (19:42-19:45 "ok" on "boxes under 1.5x stay hidden, unless they're the biggest in the zone"): Profile::big /
+//     Targets::big = the box with the most peak lots (one big order at least; a tie = nearer the origin / the extreme), drawn and latched even
+//     under 1.5x, with its own ratio
+// was static const char* const VERSION = "1.8.0";   // 1.8.0 (Rassul 2026-12-12 17:48 CT "like the Tlpoc, i want to identify target poc too", 17:58 "TgPoc", 18:13 "it looks correct", 18:14 "yes"): tgPocAt - the TgPoc (target POC) of the target boxes, see tgPocAt
 // was static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-11 21:32 CT Rassul "Letters on target and level nodes"): LatchIn::keepTgtBreaks - lsLiquidityColumn keeps a target the run went through (B / P / ?) as its trace; lsLiqProfile unchanged
 // was static const char* const VERSION = "1.6.1";   // 1.6.1 (2026-12-11 20:41 CT): no logic change - the engine also builds lsLiquidityColumn (LiqProfile.cpp LQP_COLUMN)
 // was static const char* const VERSION = "1.6.0";   // 1.6.0 (Rassul 2026-12-11 19:08 CT "go" on the Liquidity Profile column, lsLiquidityColumn): build() also keeps each zone box's busiest single price at / below the 50% retracement (bestPx / bestLs) for the column's LPoc (the volume-P rules); nothing else changes
@@ -60,7 +73,7 @@ static const long long MIN_REST_S = 30;     // a big order counts once it rested
 static const long long MAX_AGE_S = 8 * 3600;   // (review #3) an order not heard of for 8 h is dropped (a missed DEL) - (1.4.0) only an unconfirmed reloaded one now (UNCONF_S)
 static const long long JUDGE_GRACE_S = 10;    // (1.4.0, review H3) fills stamped up to 10 s after the deciding candle's close belong to it (a traded-through order seen on the next drain)
 static const long long READ_GRACE_S = 5;      // (1.4.0, review H3) a letter is decided only once the feed has been read 5 s past the deciding candle with no backlog
-static const long long MIN_BOX_S = 120;       // (1.4.0, review M10) a box gets a ratio only with 1 big order x 2 min of resting lots (one small order in an empty zone read "8.0x")
+static const long long MIN_BOX_S = 30;        // (1.9.0) an order counts in a box (its peak lots) once it rested this long at its price; the nightly may set it per session (1.4.0-1.8.0: MIN_BOX_S = 120 = a box needed 1 big order x 2 min of lots x seconds)
 static const long long THRU_GRACE_S = 5;    // (1.4.0) the bars (trades feed) can lead the order feed: a traded-through order waits 5 s for its own FILL / DEL
 static const long long PULL_PRE_S = 120;     // (1.4.0) pulls count from 2 min before the touch candle (pulled as price came)
 static const long long ENDED_S = 120;         // (1.4.0 review M1) a traded-through order's own late events counted for 2 min
@@ -122,6 +135,25 @@ public:
         if (!bySession()) return big;
         long long m = bigDay; if (bigAsia > 0) m = std::min(m, bigAsia); if (bigLon > 0) m = std::min(m, bigLon); return m;
     }
+    long long boxS = MIN_BOX_S, boxSAsia = 0, boxSLon = 0;   // (1.9.0) the rest an order needs to count in a box, by session; 0 = boxS
+    long long boxSAt(long long t) const {   // (review H3) a session without its own key = the default, never the day session's value
+        const long long mn = (((t % 86400) + 86400) % 86400) / 60;
+        if (mn >= 17 * 60 || mn < 2 * 60) return boxSAsia > 0 ? boxSAsia : MIN_BOX_S;
+        if (mn < openMin) return boxSLon > 0 ? boxSLon : MIN_BOX_S;
+        return boxS > 0 ? boxS : MIN_BOX_S;
+    }
+    long long restFor(long long since) const { const long long b = boxSAt(since); return b > minRest ? b : minRest; }   // (1.9.0) an order counts in a box once it rested this long at its price
+    // (1.9.0) the peak lots a box needs for a ratio over the window a..b: one big order (the smallest big size of the sessions it spans)
+    double boxMinOver(long long a, long long b) const { return (double)bigMinOver(a, b); }
+    // (1.9.0) the NORMAL box (peak lots) of the market and session, the nightly's (NORM_PB* / NORM_TG*); 0 = none
+    double normPb = 0, normPbAsia = 0, normPbLon = 0, normTg = 0, normTgAsia = 0, normTgLon = 0;
+    double normAt(long long t, bool target) const {   // (review H3) a session without its own normal = none (the zone average), never the day session's
+        const long long mn = (((t % 86400) + 86400) % 86400) / 60;
+        const double d = target ? normTg : normPb, a = target ? normTgAsia : normPbAsia, l = target ? normTgLon : normPbLon;
+        if (mn >= 17 * 60 || mn < 2 * 60) return a > 0 ? a : 0;
+        if (mn < openMin) return l > 0 ? l : 0;
+        return d > 0 ? d : 0;
+    }
     long long bigMinOver(long long a, long long b) const {   // (review) the box minimum for a window a..b: the smallest size of the sessions it spans
         if (!bySession() || b <= a) return bySession() ? bigAt(a) : big;
         if (b - a >= 6 * 3600) return bigMin();
@@ -145,7 +177,7 @@ public:
         case NEW:
             if (it != live.end()) {   // (1.4.0) a re-sent NEW of the same order at the same price keeps its rest clock
                 Open& o = it->second;
-                if (o.side == e.side && o.px == e.px && e.size >= big) { if (!o.remnant) piece(o, e.t); o.size = e.size; o.t0 = e.t; o.remnant = false; break; }
+                if (o.side == e.side && o.px == e.px && e.size >= big) { if (!o.remnant) piece(o, e.t); o.size = e.size; o.t0 = std::max(o.t0, e.t); o.remnant = false; break; }   // (1.9.0 review M8) an old stamp never re-opens time already in a piece
                 if (!o.remnant) piece(o, e.t);
                 live.erase(it); }
             if (e.size >= big && (e.side == 0 || e.side == 1)) start(e.id, e.side, e.px, e.size, e.t, e.t);
@@ -320,15 +352,27 @@ inline bool marketShut(long long minute) {
     return false;
 }
 
+// (1.9.0) PEAK LOTS: the most lots resting at one time. Each interval [a, b) adds its lots from a to b; an end at the same second as a start
+// is taken first, so one order's size change (a piece ending where the next begins) is never counted twice.
+struct PeakAcc {
+    std::vector<std::pair<long long, long long> > ev;
+    void add(long long a, long long b, long long n) { if (b > a && n > 0) { ev.push_back(std::make_pair(a, n)); ev.push_back(std::make_pair(b, -n)); } }
+    long long peak() {
+        std::sort(ev.begin(), ev.end(), [](const std::pair<long long, long long>& x, const std::pair<long long, long long>& y) { return x.first < y.first || (x.first == y.first && x.second < y.second); });
+        long long c = 0, m = 0; for (const auto& e : ev) { c += e.second; if (c > m) m = c; } return m; }
+};
+
 // ---- the profile of one drawing ------------------------------------------------------------------------------------------------------
 struct Bar { long long t = 0; double h = 0, l = 0, c = 0; };   // END local seconds; (1.3.0) c = close
 struct Profile {
     bool ok = false; int dir = 0;                        // +1 Rly (bids), -1 Cob down (offers)
     double org = 0, ext = 0, bs = 0;
     long long w0 = 0, w1 = 0; bool frozen = false;       // the pullback window; frozen = a candle traded through the origin
-    double lotSec[BOXES] = {0}; double ratio[BOXES] = {0}; long long filled[BOXES] = {0};
-    double bestPx[BOXES] = {0}, bestLs[BOXES] = {0};   // (1.6.0) the busiest single price of each zone box at / below the 50% (0 = none)
+    double lots[BOXES] = {0}; double ratio[BOXES] = {0}; long long filled[BOXES] = {0};   // (1.9.0) lots = PEAK lots (was lots x seconds)
+    double bestPx[BOXES] = {0}, bestLots[BOXES] = {0};   // (1.6.0) the busiest single price of each zone box at / below the 50% (0 = none); (1.9.0) its peak lots
+    double norm = 0, denom = 0;                          // (1.9.0) the normal box in force, and the ratio's divisor = max(zone average, norm)
     int lpoc = -1; int shown = 0;
+    int big = -1;                                         // (1.9.0) the biggest zone box (most peak lots, >= one big order; a tie = nearer the origin): always shown
     double cover = 0;                                     // share of the window's OPEN-market minutes with the order feed alive (0..1)
     double boxLo(int i) const { const double a = org + dir * i * bs, b = org + dir * (i + 1) * bs; return std::min(a, b); }
     double boxHi(int i) const { const double a = org + dir * i * bs, b = org + dir * (i + 1) * bs; return std::max(a, b); }
@@ -355,26 +399,30 @@ inline Profile build(const Tracker& T, double p1, long long t1, double p2, long 
     const int side = P.dir > 0 ? 1 : 0;
     P.w0 = std::max(t1, t2); if (now <= P.w0) return P;   // (review #12) after both points, even if point 2 was dragged left of point 1
     P.w1 = windowEnd(B, P.w0, p1, P.dir, now, P.frozen); if (P.w1 <= P.w0) return P;
-    std::map<long long, std::pair<double, double> > byPx;   // (1.6.0) lower-half prices: key = the price in 1e-8 steps -> (price, lots x s)
+    std::map<long long, std::pair<double, PeakAcc> > byPx;   // (1.6.0) lower-half prices: key = the price in 1e-8 steps -> (price, its peak lots)
+    PeakAcc acc[ZONE_TOP + 1];
     const double half = 0.5 * std::fabs(p2 - p1);
     auto add = [&](long long a, long long b, long long since, double px, long long size) {
-        const long long x0 = std::max(std::max(a, since + T.minRest), P.w0), x1 = std::min(b, P.w1); if (x1 <= x0) return;
+        const long long x0 = std::max(std::max(a, since + T.restFor(since)), P.w0), x1 = std::min(b, P.w1); if (x1 <= x0) return;
         const int i = boxOf(px, P.org, P.dir, P.bs); if (i < 0 || i > ZONE_TOP) return;
-        const double ls = (double)size * (double)(x1 - x0);
-        P.lotSec[i] += ls;
-        if (best && (px - P.org) * P.dir <= half + 1e-9 * std::fabs(P.org)) { std::pair<double, double>& e = byPx[std::llround(px * 1e8)]; e.first = px; e.second += ls; } };
+        acc[i].add(x0, x1, size);
+        if (best && (px - P.org) * P.dir <= half + 1e-9 * std::fabs(P.org)) { std::pair<double, PeakAcc>& e = byPx[std::llround(px * 1e8)]; e.first = px; e.second.add(x0, x1, size); } };
     auto from = std::lower_bound(T.segs.begin(), T.segs.end(), P.w0, [](const Seg& s, long long w) { return s.t1 < w; });
     for (auto it = from; it != T.segs.end(); ++it) { const Seg& s = *it; if (s.t0 >= P.w1) continue; if (s.side == side) add(s.t0, s.t1, s.since, s.px, s.size); }
     for (const auto& kv : T.live) { const Open& o = kv.second; if (o.side == side && o.conf && !o.remnant) add(o.t0, now, o.since, o.px, o.size); }   // (1.4.0) not a reloaded order never heard of, not a followed remainder
+    for (int i = 0; i <= ZONE_TOP; ++i) P.lots[i] = (double)acc[i].peak();
     for (const Fill& f : T.fills) { if (f.side != side || f.t < P.w0 || f.t > P.w1) continue; const int i = boxOf(f.px, P.org, P.dir, P.bs); if (i >= 0 && i <= ZONE_TOP) P.filled[i] += f.lots; }
-    for (const auto& kv : byPx) { const int i = boxOf(kv.second.first, P.org, P.dir, P.bs);   // (1.6.0) ties keep the price nearer the origin
+    for (auto& kv : byPx) { const int i = boxOf(kv.second.first, P.org, P.dir, P.bs);   // (1.6.0) ties keep the price nearer the origin
         if (i < 0 || i > ZONE_TOP) continue;
+        const double pk = (double)kv.second.second.peak();
         const bool nearer = P.dir > 0 ? kv.second.first < P.bestPx[i] : kv.second.first > P.bestPx[i];
-        if (kv.second.second > P.bestLs[i] || (kv.second.second == P.bestLs[i] && P.bestLs[i] > 0 && nearer)) { P.bestLs[i] = kv.second.second; P.bestPx[i] = kv.second.first; } }
-    double sum = 0; for (int i = 0; i <= ZONE_TOP; ++i) sum += P.lotSec[i];
-    const double avg = sum / (ZONE_TOP + 1);
-    for (int i = 0; i <= ZONE_TOP; ++i) { P.ratio[i] = avg > 0 && P.lotSec[i] >= (double)T.bigMinOver(P.w0, P.w1) * MIN_BOX_S ? std::floor(P.lotSec[i] / avg * 10 + 0.5) / 10 : 0;   // (1.4.0) real size first
-        if (P.ratio[i] >= SHOW_X) { ++P.shown; if (P.lpoc < 0) P.lpoc = i; } }
+        if (pk > P.bestLots[i] || (pk == P.bestLots[i] && P.bestLots[i] > 0 && nearer)) { P.bestLots[i] = pk; P.bestPx[i] = kv.second.first; } }
+    double sum = 0; for (int i = 0; i <= ZONE_TOP; ++i) sum += P.lots[i];
+    P.norm = T.normAt(P.w0, false); P.denom = std::max(sum / (ZONE_TOP + 1), P.norm); const double avg = P.denom;   // (1.9.0) the bigger of the zone average and the normal box
+    const double bmin = T.boxMinOver(P.w0, P.w1);
+    for (int i = 0; i <= ZONE_TOP; ++i) { P.ratio[i] = avg > 0 && P.lots[i] > 0 && P.lots[i] >= bmin ? std::max(0.1, std::floor(P.lots[i] / avg * 10 + 0.5) / 10) : 0;   // (1.4.0) real size first; (1.9.0 review M6) real size never reads 0.0x
+        if (P.ratio[i] >= SHOW_X) { ++P.shown; if (P.lpoc < 0) P.lpoc = i; }
+        if (P.ratio[i] > 0 && (P.big < 0 || P.lots[i] > P.lots[P.big])) P.big = i; }
     long long mins = 0, alive = 0; for (long long m = P.w0 / 60; m <= (P.w1 - 1) / 60; ++m) { if (marketShut(m)) continue; ++mins; if (heart.count(m)) ++alive; }
     P.cover = mins > 0 ? (double)alive / (double)mins : 1;
     P.ok = true; return P;
@@ -419,8 +467,10 @@ static const int TGT_BOXES = 8;
 struct Targets {
     bool ok = false; int dir = 0; double base = 0, bs = 0;
     long long w0 = 0, w1 = 0; bool frozen = false;
-    double lotSec[TGT_BOXES] = {0}; double ratio[TGT_BOXES] = {0}; long long filled[TGT_BOXES] = {0};
+    double lots[TGT_BOXES] = {0}; double ratio[TGT_BOXES] = {0}; long long filled[TGT_BOXES] = {0};   // (1.9.0) lots = PEAK lots
+    double norm = 0, denom = 0;                           // (1.9.0) the normal target box in force; the ratio's divisor
     int top = -1, shown = 0;                              // top = the biggest box at SHOW_X+ (outlined gold)
+    int big = -1;                                         // (1.9.0) the biggest target box (most peak lots, >= one big order; a tie = nearer the extreme): always shown
     double boxLo(int i) const { const double a = base + dir * i * bs, b = base + dir * (i + 1) * bs; return std::min(a, b); }
     double boxHi(int i) const { const double a = base + dir * i * bs, b = base + dir * (i + 1) * bs; return std::max(a, b); }
     static double extOf(int i) { return 1.0 + (i + 0.5) / BOXES; }
@@ -438,19 +488,22 @@ inline Targets buildTargets(const Tracker& T, double p1, long long t1, double p2
         prevEnd = b.t; }   // (review) the boxes are what was resting when the run past point 2 started (= the nightly score); a trade through the origin ends them too
     if (P.w1 <= P.w0) return P;
     auto boxT = [&](double px) { const double d = (px - P.base) * P.dir; if (d < 0) return -1; const int i = (int)std::floor(d / P.bs + 1e-9); return i >= TGT_BOXES ? -1 : i; };
+    PeakAcc acc[TGT_BOXES];
     auto add = [&](long long a, long long b, long long since, double px, long long size) {
-        const long long x0 = std::max(std::max(a, since + T.minRest), P.w0), x1 = std::min(b, P.w1); if (x1 <= x0) return;
-        const int i = boxT(px); if (i < 0) return; P.lotSec[i] += (double)size * (double)(x1 - x0); };
+        const long long x0 = std::max(std::max(a, since + T.restFor(since)), P.w0), x1 = std::min(b, P.w1); if (x1 <= x0) return;
+        const int i = boxT(px); if (i < 0) return; acc[i].add(x0, x1, size); };
     auto from = std::lower_bound(T.segs.begin(), T.segs.end(), P.w0, [](const Seg& s, long long w) { return s.t1 < w; });
     for (auto it = from; it != T.segs.end(); ++it) { const Seg& s = *it; if (s.t0 >= P.w1) continue; if (s.side == side) add(s.t0, s.t1, s.since, s.px, s.size); }
     for (const auto& kv : T.live) { const Open& o = kv.second; if (o.side == side && o.conf && !o.remnant) add(o.t0, now, o.since, o.px, o.size); }   // (1.4.0) not a reloaded order never heard of, not a followed remainder
     if (withFills) for (const Fill& f : T.fills) { if (f.side != side || f.t < P.w0 || f.t > P.w1) continue; const int i = boxT(f.px); if (i >= 0) P.filled[i] += f.lots; }
-    double sum = 0; for (int i = 0; i < TGT_BOXES; ++i) sum += P.lotSec[i];
-    const double avg = sum / TGT_BOXES; double best = 0;
-    for (int i = 0; i < TGT_BOXES; ++i) { const double raw = avg > 0 && P.lotSec[i] >= (double)T.bigMinOver(P.w0, P.w1) * MIN_BOX_S ? P.lotSec[i] / avg : 0;   // (1.4.0) real size first
-        P.ratio[i] = std::floor(raw * 10 + 0.5) / 10;
+    double sum = 0; for (int i = 0; i < TGT_BOXES; ++i) { P.lots[i] = (double)acc[i].peak(); sum += P.lots[i]; }
+    P.norm = T.normAt(P.w0, true); P.denom = std::max(sum / TGT_BOXES, P.norm); const double avg = P.denom; double best = 0;   // (1.9.0) the bigger of the average and the normal box
+    const double bmin = T.boxMinOver(P.w0, P.w1);
+    for (int i = 0; i < TGT_BOXES; ++i) { const double raw = avg > 0 && P.lots[i] > 0 && P.lots[i] >= bmin ? P.lots[i] / avg : 0;   // (1.4.0) real size first
+        P.ratio[i] = raw > 0 ? std::max(0.1, std::floor(raw * 10 + 0.5) / 10) : 0;   // (1.9.0 review M6) real size never reads 0.0x
         if (raw >= SHOW_X) { ++P.shown; if (raw > best) { best = raw; P.top = i; } }    // (review) the 1.5x test and the biggest on the unrounded ratio (= the nightly)
-        else P.ratio[i] = std::min(P.ratio[i], SHOW_X - 0.1); }                       // a 1.46x box is not drawn and never reads "1.5x"
+        else P.ratio[i] = std::min(P.ratio[i], SHOW_X - 0.1);                          // a 1.46x box is not drawn and never reads "1.5x"
+        if (raw > 0 && (P.big < 0 || P.lots[i] > P.lots[P.big])) P.big = i; }          // (1.9.0) the biggest box (always shown)
     P.ok = true; return P;
 }
 // (1.8.0, Rassul 2026-12-12 17:48 CT "like the Tlpoc, i want to identify target poc too", 17:58 "TgPoc", mockup v1.0 18:13 "it looks
@@ -463,21 +516,23 @@ struct TgPick { double px = NAN, alt = NAN; int box = -1, altBox = -1; };
 inline TgPick tgPocAt(const Tracker& T, const Targets& G, long long at) {
     TgPick k; if (!G.ok || G.shown <= 0 || !(G.bs > 0) || G.w1 <= G.w0) return k;
     const int side = G.dir > 0 ? 0 : 1; const long long rt = G.frozen ? std::min(at, G.w1) : at;
-    std::map<double, double> ls[TGT_BOXES]; std::set<std::pair<double, long long> > rest;   // rest = the orders resting at rt: (price, since)
+    std::map<double, PeakAcc> ls[TGT_BOXES]; std::set<std::pair<double, long long> > rest;   // rest = the orders resting at rt: (price, since); (1.9.0) per price its peak lots
     const auto from = std::lower_bound(T.segs.begin(), T.segs.end(), G.w0, [](const Seg& s, long long w) { return s.t1 < w; });
     for (auto it = from; it != T.segs.end(); ++it) { const Seg& s = *it;
-        if (s.side == side && s.t0 <= rt && s.t1 > rt && s.since + T.minRest <= rt && G.boxOf(s.px) >= 0) rest.insert(std::make_pair(s.px, s.since)); }
+        if (s.side == side && s.t0 <= rt && s.t1 > rt && s.since + T.restFor(s.since) <= rt && G.boxOf(s.px) >= 0) rest.insert(std::make_pair(s.px, s.since)); }
     for (const auto& kv : T.live) { const Open& o = kv.second;
-        if (o.side == side && o.conf && !o.remnant && o.size > 0 && o.since + T.minRest <= rt && G.boxOf(o.px) >= 0) rest.insert(std::make_pair(o.px, o.since)); }
+        if (o.side == side && o.conf && !o.remnant && o.size > 0 && o.since + T.restFor(o.since) <= rt && G.boxOf(o.px) >= 0) rest.insert(std::make_pair(o.px, o.since)); }
     auto add = [&](long long a, long long b, long long since, double px, long long size) {
         const int i = G.boxOf(px); if (i < 0 || size <= 0 || !rest.count(std::make_pair(px, since))) return;
-        const long long x0 = std::max(std::max(a, since + T.minRest), G.w0), x1 = std::min(b, G.w1);
-        if (x1 > x0) ls[i][px] += (double)size * (double)(x1 - x0); };
+        const long long x0 = std::max(std::max(a, since + T.restFor(since)), G.w0), x1 = std::min(b, G.w1);
+        if (x1 > x0) ls[i][px].add(x0, x1, size); };
     if (rest.empty()) return k;
     for (auto it = from; it != T.segs.end(); ++it) { const Seg& s = *it; if (s.side == side && s.t0 < G.w1) add(s.t0, s.t1, s.since, s.px, s.size); }
     for (const auto& kv : T.live) { const Open& o = kv.second; if (o.side == side && o.conf && !o.remnant) add(o.t0, G.w1, o.since, o.px, o.size); }
+    std::map<double, double> peakPx[TGT_BOXES];
+    for (int i = 0; i < TGT_BOXES; ++i) for (auto& e : ls[i]) peakPx[i][e.first] = (double)e.second.peak();
     auto busiest = [&](int i) { double best = -1, px = NAN;
-        for (const auto& e : ls[i]) { if (!(e.second > 0)) continue;
+        for (const auto& e : peakPx[i]) { if (!(e.second > 0)) continue;
             const bool nearer = std::isfinite(px) && (G.dir > 0 ? e.first < px : e.first > px);
             if (e.second > best || (e.second == best && nearer)) { best = e.second; px = e.first; } }
         return px; };
@@ -589,13 +644,13 @@ static const size_t LATCH_CAP = 400;
 struct LatchIn { const std::vector<Bar>* B = nullptr; const std::vector<Fill>* F = nullptr; const std::vector<Fill>* Q = nullptr; const std::set<long long>* heart = nullptr;
                  long long now = 0, readT = 0, spb = 180; bool capped = false; bool keepTgtBreaks = false; };   // (1.7.0) the column keeps a target the run went through
 inline Trace latchOne(std::map<std::string, Latch>& M, long long& seq, const std::string& key, bool tgt, double lo, double hi, double ratio, bool sup,
-                      long long w0, int dir, const LatchIn& in) {
+                      long long w0, int dir, const LatchIn& in, bool force = false) {   // (1.9.0) force = the biggest box: latched under 1.5x too
     const std::vector<Bar>& B = *in.B;
     auto it = M.find(key);
     auto out = [](const Latch& L) { Trace t; t.st = L.st; t.filled = L.filled; t.pulled = L.pulled; t.ratio = L.ratio; t.tBar = L.tBar; return t; };
     if (it != M.end() && it->second.st) return out(it->second);
     const bool pending = it != M.end();
-    if (!pending && ratio < SHOW_X) return Trace();
+    if (!pending && ratio < SHOW_X && !(force && ratio > 0)) return Trace();
     long long pulled = 0;
     const Trace t = judge(B, lo, hi, sup, w0, *in.F, in.now, dir, in.Q, in.heart, &pulled);
     if (t.touch < 0) return Trace();
