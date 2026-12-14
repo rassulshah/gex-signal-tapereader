@@ -115,3 +115,35 @@ and it was already found , so lets just keep it like that.. build the badge"; 10
 - LOW (fixed): the status line counts the stop-run levels only ("14 levels" on copper). Header no longer claims "the same rules":
   the push window is E and the 3 candles before (Stop Spike: 15).
 - LOW (left): LRA_SSP_ (Stop Spike, keyed by market) wins over LRA_SRH_ in the RS box if Stop Spike runs on another bar size.
+
+## 1.97.0 (2026-12-14) - the SR candle on BVMax 50+ (BarStopRun 1.1.0)
+Rassul 2026-12-14 CT: 15:55 "its not there" (copper 7:21 AM, no SR badge after the 1.96.0 restart); 15:59 "so if it was only BV50+ ,
+would you have indicated a stop run"; 16:00 "so maybe it is better to also allow BVMax"; 16:01 "are you sure , i have BVMax at 99+";
+16:05 "just look for the the BVmax".
+- Why 7:21 had no badge in 1.96.0: the rule wanted a spike (volume 2x the candle before or BV 10+) and BV 50+; the 7:21 candle was 281
+  lots after 237 (1.2x), BV 5 - but BVG 99+ (the biggest green candle in 99+ green candles), which is what his Volume pane's BVMax shows.
+- Now: the SR candle (among the run candle and the 2 before it, past the level, a 20-candle extreme) needs BVMax >= 50 and nothing else;
+  the biggest BVMax wins, then the later one. BVMax = bsr::bvMax, the Volume pane's count (VolRangeLogic statFor): BV over all candles and
+  BVG / BVR over the candle's own colour, the larger, stopping at the first candle as big or bigger, cap 99, 1500 back, green = close >= open.
+  The spike test and the separate BV check are gone. The level rules, the confirmation (SR / SRc / c), the once-per-level rule, the
+  whole-session rule and the no-repaint hold are unchanged. Status line: "BVMax 50"; a run turned away says "BVMax n < 50" (or
+  "not a 20-candle extreme").
+- Today (Dec 14, the research store's candles + today's key levels, same results as the PC's 1.96.0 status lines for the old rule):
+  copper + SRc 7:21 AM ONL (BVMax 99); NQ + SR 10:51 AM ONL (c 10:57; was BV 35); ES + SRc 3:03 PM PDL (was "no spike");
+  GC and CL unchanged (GC SR 5:30 PM PFH, SR 9:12 AM ONL; CL SRc 7:03 PM PDH; CL 3:09 AM AsiaHI still turned away, BVMax 10).
+- Tests: tests_sweepcob/t_bsr197.cpp (43: the 1.96.0 cases with the new reasons, copper with 7:21 SRc, bvMax = the Volume pane on every
+  copper candle and on 40 seeded random sessions of up to 4000 candles (2-98% green, both caps, the 1500 look-back), all vs same colour,
+  NaN / 0 / negative volume, several candles qualifying (the biggest BVMax wins, a 99 / 99 tie goes to the later), the turned-away reason), t_bsr_host197.cpp (11, mock SDK: 5 copper badges drawn, the
+  RS box's SR row = ONL, status line). Regression: t_swc 49, t_tlpoc 31, t_tlpoc195 21, t_rev185 33, t_tgpoc193 20, t_wb 36, t_tst,
+  t_rev, t_lim191 39, t_htf180 16, t_brk, t_pof, t_rr192, t_tpoc172 / 173, t_wpoc / 171, t_key176, t_livekey all pass; t_tune has the
+  same 3 old count failures as 1.96.0 (unrelated). MinGW syntax check of the 5 builds: 0 errors, the same warnings as 1.96.0.
+- Not verified until his IRT restart: the badges on his live charts.
+
+### 1.97.0 independent review (2026-12-14)
+- No blockers. bvMax matched the Volume pane on 824k fuzzed candles (the reviewer's own harness) and on the copper / random tests here.
+- Fixed: a run turned away names the best BVMax of its 3 candles, and Why.bv now carries that number (it held bar E's own); test added.
+- Fixed: the test gaps (several qualifying candles, the 99 / 99 tie, the random parity test with both caps and the 1500 look-back);
+  the header / include comments point to t_bsr197.cpp.
+- Left (by design): with the 99 cap ties are common; a tie goes to the later candle ("the strongest, then the later one", the 1.0.0 /
+  Stop Spike rule). Infinite volume (impossible: IRT volume is an integer) and the 1-minute chart's 2000-candle window at 90%+ one colour
+  can differ from the pane by a few counts - neither affects the 3-minute charts.
