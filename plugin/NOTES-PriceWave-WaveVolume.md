@@ -64,3 +64,11 @@ Not verified - needs his IRT: the MSVC build; the look on his charts.
 - markTgPoc: on the Liquidity column's wave (LRA_TGC_, lsLiquidityColumn 1.3.0), the first candle after the extreme candle that reaches the
   TgPoc of the candle before gets a violet "TgPoc" / extension badge over the candle (under it after a down Rly / Cob); the look ends at a
   trade through the origin; kept by its candle (tgKeep, TGP lines in the tests file); not on the 3-hour charts. See NOTES-LQC130-PW193.md.
+- 1.94.2 (2026-12-14 00:09 CT, the pre-trading review): the live view also rebuilds when only the forming candle's volume changes. See
+  NOTES-ESREVIEW-1213.md.
+- 1.95.0 (Rassul 2026-12-14 05:55 CT "how do you identify success test of lpoc right now. i define it as the pivot high touches it without the
+  low of the uppivot going above it or it can go above it but the high cannot go beyond 1 atr above the lpoc", tlpoc-rule.html v0.1; 06:12
+  case D "Still a TLpoc", ATR "any", case C "Keep the small allowance", "Go, build now"): a TLpoc also when the pivot candle is wholly past
+  the LPoc, if its extreme stops within 1 ATR(14) past it (case E; more = no, case F). Unchanged: a pivot candle still touching the LPoc is a
+  TLpoc however far it goes (D), the allowance short of it (C, nightly-tuned), every other rule. Test tests_sweepcob/t_tlpoc195.cpp (21/0;
+  7 fail on 1.94.2). ATR(14) = the ATR the TLpoc already uses ("any").

@@ -37,7 +37,7 @@ int main() {
     { swc::Engine T = eng(108.0, 108.0); all(T); chk(!T.W[3].tlpoc, "the pivot 1.5 short of the LPoc (allowance 0.15 ATR): no TLpoc"); }
     { swc::Engine T = eng(108.0, 108.0, 0.50); all(T); chk(!T.W[3].tlpoc, "0.5 ATR (~1) still short of 1.5: no TLpoc"); }
     { swc::Engine T = eng(109.3, 109.3); all(T); chk(T.W[3].tlpoc, "0.2 short with ATR ~2 (0.15 ATR = 0.3): TLpoc"); }
-    { swc::Engine T = eng(113.0, 113.0); all(T); chk(!T.W[3].tlpoc, "the pivot candle wholly under the LPoc (high 111.5 < 113): no TLpoc"); }
+    { swc::Engine T = eng(113.0, 113.0); all(T); chk(!T.W[3].tlpoc, "the pivot candle wholly under the LPoc (high 111.5 < 113) and its low 109.5 more than 1 ATR under it (1.95.0): no TLpoc"); }
     { swc::Engine T = eng(109.3, 109.3); all(T); const swc::Wave& p = T.W[3];
       chk(p.lpc && p.lpL == 109.3 && p.lpa > 0 && std::fabs(p.lpd * p.lpa - 0.2) < 1e-6, "(nightly) a TLpoc is also a candidate: 0.2 short of the LPoc, its ATR kept"); }
     { swc::Engine T = eng(109.0, 109.0, 0.05); all(T); const swc::Wave& p = T.W[3];
@@ -54,7 +54,7 @@ int main() {
       chk(T.W[3].tlpoc && T.W[3].lpc && T.W[3].lpd > 0.05, "(review) a kept TLpoc of the column's wave is still a candidate for the nightly"); }
     { swc::Engine T = eng(109.8, 109.8); T.tlKeep[1] = std::make_pair(-1, 50.0); T.lpf = swc::LpFeed(); all(T); chk(!T.W[3].tlpoc && T.W[3].tst, "(review) a keep of another candle changes nothing"); }
     { swc::Engine T = eng(109.8, 109.8); T.tlKeep[5] = std::make_pair(1, 1.0); T.reset(); chk(T.tlKeep.empty(), "(review) reset clears the engine's keep (the host restores it)"); }
-    { swc::Engine T = eng(113.0, 113.0); all(T); chk(!T.W[3].lpc, "(nightly) the pivot candle wholly under the LPoc: not a candidate"); }
+    { swc::Engine T = eng(113.0, 113.0); all(T); chk(!T.W[3].lpc, "(nightly) the pivot candle wholly under the LPoc, more than 1 ATR past (1.95.0): not a candidate"); }
     { swc::Engine T = eng(109.8, 109.8, 0.15, 99, 109.6); all(T); const swc::Wave& p = T.W[3];
       chk(p.tpoc && p.tlpoc && swc::testType(p) == "Tpoc+TLpoc", "P and the LPoc both reached: both badges");
       chk(p.rev == 46, "both: the Tpoc's R"); }

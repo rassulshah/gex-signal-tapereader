@@ -41,7 +41,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.94.2";   // (1.94.2, independent review 2026-12-13) host only (SweepCob.cpp live()): the live view is also rebuilt when only the forming candle's VOLUME changes and after a replay / a re-set of the bars (it could keep showing the old copy until the next price change) - tests_sweepcob/t_livekey.cpp
+static const char* const VERSION = "1.95.0";   // 1.95.0 (Rassul 2026-12-14 05:55-06:12 CT, tlpoc-rule.html v0.1: "i define it as the pivot high touches it without the low of the uppivot going above it or it can go above it but the high cannot go beyond 1 atr above the lpoc"; case D "Still a TLpoc", ATR "any", case C "Keep the small allowance", "Go, build now"): a TLpoc also when the pivot candle is WHOLLY past the LPoc, as long as its extreme stops within 1 ATR(14) past it (case E; more than 1 ATR = no, case F). Unchanged: a pivot candle still touching the LPoc is a TLpoc however far its extreme goes (case D), the allowance short of it (case C), every other rule
+// was static const char* const VERSION = "1.94.2";   // (1.94.2, independent review 2026-12-13) host only (SweepCob.cpp live()): the live view is also rebuilt when only the forming candle's VOLUME changes and after a replay / a re-set of the bars (it could keep showing the old copy until the next price change) - tests_sweepcob/t_livekey.cpp
 // was static const char* const VERSION = "1.94.1";   // (1.94.1, Rassul 2026-12-13 16:22 CT "you may need to abreviate to LHI and AHI etc.", 16:23 "make the font slightly smaller in the stops run box") CobBoxLogic 1.11.1: the SR / Signal chips with the short level names
 // was static const char* const VERSION = "1.94.0";   // 1.94.0 (Rassul 2026-12-13 12:50-14:06 CT, sr-row-hodlod-mockup.html, "update and build"): the SR column on the left of the price chart moved into the RS box as a row between RS and Signal ("SR ONH v" over the time, CobBoxLogic 1.11.0); the Signal row shows Cobs only
 // was static const char* const VERSION = "1.93.0";   // 1.93.0 (Rassul 2026-12-12 17:48 CT "like the Tlpoc, i want to identify target poc too", 17:58 "TgPoc", 18:13 "it looks correct", 18:14 "yes"): the TgPoc badge - violet "TgPoc" / the extension on the candle that reaches the Liquidity column's TgPoc (LRA_TGC_), see markTgPoc
@@ -688,8 +689,8 @@ inline void markTpoc(Engine& T) {
 }
 // (1.90.0) THE TLPOC - see VERSION. markTpoc's rules with the Liquidity column's LPoc in place of P: for the Rly / Cob the column profiles (its
 // origin and extreme within half a tick of the feed's), each of its pullbacks (PULL_MAX, before a close past the origin) whose pivot does not trade
-// past the origin, reaches the LPoc (within tolAtr x ATR(14) short of it, at least a tick, or through it), whose pivot candle still touches it,
-// that retraced 50%+ and had less volume than the Rly. The LPoc = the one the column showed at the close of the candle BEFORE the pivot candle
+// past the origin, reaches the LPoc (within tolAtr x ATR(14) short of it, at least a tick, or through it), whose pivot candle still touches it
+// (1.95.0: or, wholly past it, whose extreme stops within 1 ATR(14) past it), that retraced 50%+ and had less volume than the Rly. The LPoc = the one the column showed at the close of the candle BEFORE the pivot candle
 // (the level price came to; the pivot candle's own when there is none). It clears Pb / Tst / Tbo / Tor (a Tpoc stays: both badges). Never on a
 // 3-hour+ chart (no column there).
 // the record "<ms>|<dir>|<origin>|<extreme>|<allowance x ATR>|<candle end>:<LPoc>;..." (lqn::encLp); strict; older than maxAgeMs = no column (empty)
@@ -727,6 +728,7 @@ inline std::string testType(const Wave& w) {
     return w.pb ? "Pb" : std::string();
 }
 inline double lpAt(const LpFeed& f, long long t) { double v = 0; for (const auto& e : f.h) { if (e.first > t) break; v = e.second; } return v; }
+constexpr double TLPOC_PAST_ATR = 1.0;   // (1.95.0, Rassul 2026-12-14 05:55 CT "the high cannot go beyond 1 atr above the lpoc") a pivot candle wholly past the LPoc
 constexpr double TLPOC_ATR_MAX = 0.50;   // (1.90.0) the widest allowance the nightly may set (= lqn / decLp's 0.50 cap)
 inline void markTLpoc(Engine& T) {
     const int n = (int)T.B.size(); for (Wave& w : T.W) { w.tlpoc = false; w.lp = 0; w.lpc = false; w.lpd = w.lpa = w.lpL = 0; }
@@ -753,7 +755,8 @@ inline void markTLpoc(Engine& T) {
             double L = p.e - 1 > r.e ? lpAt(F, T.B[(size_t)p.e - 1].t) : 0; if (!(L > 0)) L = lpAt(F, T.B[(size_t)p.e].t);
             if (!(L > 0) || !std::isfinite(L)) continue;
             const double atr0 = atrAt(T, p.e); if (!(atr0 > 0)) continue;
-            if (up ? pv.h < L - ep : pv.l > L + ep) continue;               // the pivot candle wholly past the LPoc
+            if (up ? pv.h < L - ep : pv.l > L + ep) {                       // the pivot candle wholly past the LPoc:
+                if (up ? x < L - TLPOC_PAST_ATR * atr0 - ep : x > L + TLPOC_PAST_ATR * atr0 + ep) continue; }   // (1.95.0) a TLpoc only within 1 ATR past it
             const double rt = pullRet(T, p, r); if (rt < TPOC_RET - 1e-9) continue;
             { const double rv = waveVol(T, r); if (rv > 0 && waveVol(T, p) >= rv) continue; }
             const double dist = up ? x - L : L - x;                          // > 0 = short of the LPoc
