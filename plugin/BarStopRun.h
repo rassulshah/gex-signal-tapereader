@@ -1,4 +1,6 @@
-// BarStopRun.h 1.1.0 (2026-12-14) - SDK-free: Price Wave's own SR / SRc / c badges when lsStopSpike is not on the chart.
+// BarStopRun.h 1.2.0 (2026-12-14) - SDK-free: Price Wave's own SR / SRc / c badges when lsStopSpike is not on the chart.
+// 1.2.0 (Rassul 2026-12-14 17:46 CT "change it to BV 50+ or BV Max 99+"): the SR candle needs BV 50+ (all candles) OR BVMax 99+ (the Volume
+// pane's capped count, i.e. the biggest of its colour in 99+ candles); 1.1.0 (BVMax 50+) never went live.
 // 1.1.0 (Rassul 2026-12-14 16:00 CT "so maybe it is better to also allow BVMax", 16:01 "are you sure , i have BVMax at 99+", 16:05 "just look for the
 // the BVmax"; copper 7:21 AM ONL run, BV 5 but BVG 99+): the SR candle is the one with BVMax 50+ - BVMax = the larger of BV (all candles) and
 // BVG / BVR (same-colour candles), counted as the Volume pane counts it (VolRangeLogic statFor: stop at the first candle as big or bigger,
@@ -24,14 +26,14 @@
 //            1 ATR past it (farther = a break - his 12-13 rule). Either way the SR candle or one of the 2 after it closes back across the
 //            level / the earlier low (else it is a break - his 12-06 rule).
 //   SR CANDLE  among E and the PIVOT_BARS (2) candles before it (the low on the SR candle or within 2 candles after it, his 12-09 rule):
-//            past the level, beyond the 20 candles before it, with BVMax >= BV_MIN (50; his 12-11 rule on BV, 1.1.0 on BVMax); the
-//            strongest (biggest BVMax) wins, then the later one.
+//            past the level, beyond the 20 candles before it, with BV >= BV_MIN (50; his 12-11 rule) OR BVMax >= BVMAX_MIN (99; 1.2.0,
+//            17:46 "BV 50+ or BV Max 99+"); the strongest (biggest BVMax) wins, then the later one.
 //   BVMAX    the larger of BV (how many candles in a row before it had less volume) and BVG / BVR (the same over green / red candles
 //            only, by the candle's own colour), as the Volume pane shows it (cap 99).
 //   CONFIRM  a low: the SR candle or the next is green or a doji (body <= 1 tick), or the 2nd after is green (a high: red). Only a
 //            confirmed run is shown: SRc = the SR candle confirmed itself, else SR + a c on the confirming candle.
 // The caller keeps only the latest stop run per Price Wave wave (spm::latestPerWave, his 12-08 rule) and publishes the latest to the RS box's
-// SR row (LRA_SRH_), so the badge and the box agree (his 12-09 rule). Tests: tests_sweepcob/t_bsr197.cpp (1.0.0: t_bsr196.cpp).
+// SR row (LRA_SRH_), so the badge and the box agree (his 12-09 rule). Tests: tests_sweepcob/t_bsr198.cpp (1.1.0: t_bsr197.cpp, 1.0.0: t_bsr196.cpp).
 #pragma once
 #include "SpikeMarks.h"
 #include "StopSpikeLogic.h"
@@ -43,8 +45,9 @@
 #include <vector>
 
 namespace bsr {
-static const char* const VERSION = "1.1.0";
-static const int BV_MIN = 50;          // his 12-11 rule (Stop Spike SR_BV_MIN), on BVMax since 1.1.0 (16:05 "just look for the the BVmax")
+static const char* const VERSION = "1.2.0";   // was "1.1.0" (never went live)
+static const int BV_MIN = 50;          // his 12-11 rule (Stop Spike SR_BV_MIN): BV (all candles) 50+ ...
+static const int BVMAX_MIN = 99;       // ... or BVMax 99+ (1.2.0, 17:46 "change it to BV 50+ or BV Max 99+"; 99 = the Volume pane's cap, shown "99+")
 static const int BVM_CAP = 99, BVM_LOOK = 1500;   // (1.1.0) as VolRangeLogic CAP / LOOK: counts stop at 99, at most 1500 candles back
 static const int PIVOT_BARS = 2;       // his 12-09 rule
 static const int HOLD_BARS = 3, HOLD_MIN = 3;   // (review) all 3 candles after E closed: a badge is decided once and never removed (no repaint)
@@ -60,15 +63,17 @@ struct Why { long long t = 0; int side = 0; std::string lvl, why; int bv = 0; };
 
 // (1.1.0) BVMax of every candle, as the Volume pane (VolRangeLogic statFor): BV = candles in a row before it with LESS volume (stops at the
 // first one as big or bigger), BVG / BVR = the same over candles of its own colour (green = close >= open); the larger; capped at 99; 0 for no volume
-inline std::vector<int> bvMax(const std::vector<Bar>& B) {
-    const int n = (int)B.size(); std::vector<int> out((size_t)n, 0);
+struct BvStats { std::vector<int> all, mx; };   // (1.2.0) BV (all candles) and BVMax per candle
+inline BvStats bvStats(const std::vector<Bar>& B) {
+    const int n = (int)B.size(); BvStats r; r.all.assign((size_t)n, 0); r.mx.assign((size_t)n, 0);
     for (int i = 0; i < n; ++i) { const double x = B[(size_t)i].v; if (!(x > 0)) continue; const bool g = B[(size_t)i].c >= B[(size_t)i].o;
         int all = 0, same = 0; bool da = false, ds = false; const int lo = std::max(0, i - BVM_LOOK);
         for (int j = i - 1; j >= lo && !(da && ds); --j) { const bool big = B[(size_t)j].v >= x;
             if (!da) { if (big || all >= BVM_CAP) da = true; else ++all; }
             if (!ds && (B[(size_t)j].c >= B[(size_t)j].o) == g) { if (big || same >= BVM_CAP) ds = true; else ++same; } }
-        out[(size_t)i] = std::max(all, same); }
-    return out; }
+        r.all[(size_t)i] = all; r.mx[(size_t)i] = std::max(all, same); }
+    return r; }
+inline std::vector<int> bvMax(const std::vector<Bar>& B) { return bvStats(B).mx; }
 
 // +1 = a high level (buy stops over it), -1 = a low level, 0 = not a stop-run level
 inline int sideOf(const std::string& n) {
@@ -104,7 +109,7 @@ inline std::vector<spm::Mark> calls(const std::vector<Bar>& B, const std::vector
         for (int k = j0 + 1; k < n; ++k) if (B[(size_t)k].t - B[(size_t)k - 1].t > HOLE_SEC)
             return gap("part of the session is missing (" + std::to_string((B[(size_t)k].t - B[(size_t)k - 1].t) / 60) + "-min hole before " + hm(B[(size_t)k].t) + ")");
     }
-    const std::vector<int> bv = bvMax(B);   // (1.1.0) BVMax, as the Volume pane
+    const BvStats bst = bvStats(B); const std::vector<int>& bv = bst.mx; const std::vector<int>& bva = bst.all;   // (1.2.0) BVMax and BV, as the Volume pane
     const double eps = tick * 0.25;
     auto ext = [&](int i, int s) { return s < 0 ? B[(size_t)i].l : B[(size_t)i].h; };
     auto beyond = [&](double a, double b, int s) { return s < 0 ? a <= b - tick + eps : a >= b + tick - eps; };   // a is 1+ tick past b
@@ -150,17 +155,19 @@ inline std::vector<spm::Mark> calls(const std::vector<Bar>& B, const std::vector
                 name = inRth ? (s < 0 ? "LOD" : "HOD") : (s < 0 ? "Low" : "High"); best = pre; pool = true;
             }
             (void)pool;
-            int pick = -1, best_bv = -1;
+            int pick = -1, best_bv = -1, best_all = -1;
             for (int k = std::max(j0, e - PIVOT_BARS); k <= e; ++k) {
                 if (k < 1 || !beyond(ext(k, s), best, s)) continue;
                 bool x20 = true; for (int j = std::max(0, k - EXT_N); j < k; ++j) if (s < 0 ? !(B[(size_t)k].l < B[(size_t)j].l) : !(B[(size_t)k].h > B[(size_t)j].h)) { x20 = false; break; }
                 if (!x20) continue;
                 if (bv[(size_t)k] > best_bv) best_bv = bv[(size_t)k];
-                if (bv[(size_t)k] < bvMin) continue;                                                         // (1.1.0) BVMax 50+
+                if (bva[(size_t)k] > best_all) best_all = bva[(size_t)k];
+                if (bva[(size_t)k] < bvMin && bv[(size_t)k] < BVMAX_MIN) continue;                           // (1.2.0) BV 50+ or BVMax 99+
                 if (pick < 0 || bv[(size_t)k] >= bv[(size_t)pick]) pick = k;
             }
             auto fail = [&](const std::string& w, int k) { if (why) { Why y; y.t = B[(size_t)k].t; y.side = s; y.lvl = name; y.why = w; y.bv = bv[(size_t)k]; why->push_back(y); } };
-            if (pick < 0) { fail(best_bv < 0 ? std::string("not a 20-candle extreme") : "BVMax " + std::to_string(best_bv) + " < " + std::to_string(bvMin), e);
+            if (pick < 0) { fail(best_bv < 0 ? std::string("not a 20-candle extreme")
+                                             : "BV " + std::to_string(best_all) + " < " + std::to_string(bvMin) + ", BVMax " + std::to_string(best_bv) + " < " + std::to_string(BVMAX_MIN), e);
                 if (why && !why->empty()) why->back().bv = best_bv < 0 ? 0 : best_bv;   // (review 1.1.0) the BVMax the text names (the best of the 3 candles), not bar e's own
                 continue; }   // (1.1.0) was "no spike" / "BV n < 50"
             int conf = -1;

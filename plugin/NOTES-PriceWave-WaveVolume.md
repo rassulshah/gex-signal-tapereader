@@ -147,3 +147,19 @@ would you have indicated a stop run"; 16:00 "so maybe it is better to also allow
 - Left (by design): with the 99 cap ties are common; a tie goes to the later candle ("the strongest, then the later one", the 1.0.0 /
   Stop Spike rule). Infinite volume (impossible: IRT volume is an integer) and the 1-minute chart's 2000-candle window at 90%+ one colour
   can differ from the pane by a few counts - neither affects the 3-minute charts.
+
+## 1.98.0 (2026-12-14) - the SR candle on BV 50+ or BVMax 99+ (BarStopRun 1.2.0)
+Rassul 2026-12-14 17:46 CT: "change it to BV 50+ or BV Max 99+". 1.97.0 (BVMax 50+) was built but never installed (IRT not restarted).
+- The SR candle (among the run candle and the 2 before it, past the level, a 20-candle extreme) now needs BV 50+ (all candles, his 12-11
+  rule) OR BVMax 99+ (the Volume pane's cap, shown "99+": the biggest candle of its colour in 99+ candles). The biggest BVMax wins, then the
+  later one. A run turned away says "BV a < 50, BVMax m < 99". Status line: "BV 50 or BVMax 99". bsr::bvStats gives BV and BVMax per candle.
+- Today (Dec 14, the research store's candles + today's key levels): the same badges as 1.97.0 - copper SRc 7:21 AM ONL (BV 5, BVMax 99+),
+  NQ SR 10:51 AM ONL (BVMax 99+), ES SRc 3:03 PM PDL (BVMax 99+), GC / CL unchanged; CL 3:09 AM AsiaHI still turned away (BV 10, BVMax 10).
+  What 1.2.0 drops vs 1.1.0: a run whose best candle has BV under 50 and BVMax 50-98 (none today).
+- Tests: tests_sweepcob/t_bsr198.cpp (47: the 1.1.0 cases with the new reasons + BV 29 / BVR 0 rejected, BV 29 / BVR 99+ kept, BV 29 /
+  BVR 60 rejected, BV 50 / BVMax under 99 kept), t_bsr_host198.cpp (11). Regression: t_swc 49, t_tlpoc 31, t_tlpoc195 21, t_rev185 33,
+  t_tgpoc193 20, t_wb 36, t_tst, t_rev, t_lim191 39, t_livekey 3. MinGW syntax check of the 5 builds: 0 errors, the same warnings as 1.96.0.
+- Not verified until his IRT restart: the badges on his live charts.
+- Independent review (2026-12-14): no blockers (47/47 on its own copy; 3 mutated rules - 1.1.0, AND, BV only - each fail the suite; BV =
+  the pane's BV on 129k random candles). Done from it: the random test now also checks BV, the turned-away reasons asserted for the
+  rejected runs, the BV 50 boundary checked exactly.
