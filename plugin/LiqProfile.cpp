@@ -80,7 +80,8 @@
 #endif
 
 #define LQP_T135 1796900220LL   // 2026-12-10 10:57 CT (local s): 1.3.5, the only version that booked traded-through orders as fills, was built after this
-#define LQP_VERSION "1.11.0"   // (1.11.0, 2026-12-15 Rassul 08:19-08:59 CT "i want to see other liquidity levels , perhaps in a lighter shade", "build out the htf liquidity on the ltf which should be blue", "Yes build") the column's REGULAR rows and the 3-HOUR rows (LRA_HTR_); lsLiqProfile itself unchanged
+#define LQP_VERSION "1.11.1"   // (1.11.1, Rassul 2026-12-15 14:21 CT "Yes" to "regular rows faint green for bids / faint red for offers")
+// was #define LQP_VERSION "1.11.0"   // (1.11.0, 2026-12-15 Rassul 08:19-08:59 CT "i want to see other liquidity levels , perhaps in a lighter shade", "build out the htf liquidity on the ltf which should be blue", "Yes build") the column's REGULAR rows and the 3-HOUR rows (LRA_HTR_); lsLiqProfile itself unchanged
 // was #define LQP_VERSION "1.10.0"   // (1.10.0, 2026-12-15 Rassul 06:06 "build , but first show mockup", 07:10 "Full build", "Its own space at the right") the 3-hour chart: history from the nightly's full order data + the 3-minute recording, 5-min box rest, the column's own space
 // was #define LQP_VERSION "1.9.1"   // (1.9.1, 21:12 CT) a box's test counts only from when its first big order started counting
 // was #define LQP_VERSION "1.9.0"   // (1.9.0, 2026-12-13 19:39 CT Rassul "go"): the box minimum = 1 big order x 30 s (was 2 min), nightly-tunable per session (MIN_BOX_S*); rows say how their lots left ("40 pulled 7:21 PM")
@@ -1134,7 +1135,8 @@ void LiqProfile::events(LQState& S, long long now) {
     const bool ok = std::fwrite(S.evBuf.data(), 1, S.evBuf.size(), f) == S.evBuf.size() && std::fflush(f) == 0; std::fclose(f);
     if (ok) { for (char ch : S.evBuf) if (ch == '\n') ++S.evLines; S.evBuf.clear(); } else { ++S.evFails; if (S.evBuf.size() > 1000000) S.evBuf.clear(); }
 }
-static const COLOR LC_H3 = 0x001D4ED8, LC_H3T = 0x0093B4FF, LC_REG = 0x002F2A45;   // (1.11.0) the 3-hour rows (Price Wave's 3H line blue), their labels, the regular rows (faint violet-grey)
+static const COLOR LC_H3 = 0x001D4ED8, LC_H3T = 0x0093B4FF, LC_REG_G = 0x0016422A, LC_REG_R = 0x004E1E25;   // (1.11.1, Rassul 2026-12-15 14:21 CT "Yes" to "regular rows faint green for bids / faint red for offers") bids faint green, offers faint red
+// was static const COLOR LC_H3 = 0x001D4ED8, LC_H3T = 0x0093B4FF, LC_REG = 0x002F2A45;   // (1.11.0) the 3-hour rows (Price Wave's 3H line blue), their labels, the regular rows (faint violet-grey)
 static const COLOR LC_VIOLET = 0x006A55B8, LC_VIOLET_DIM = 0x00403560, LC_LPOC = 0x00A78BFA, LC_RATIO = 0x00C4B5FD, LC_HEAD = 0x00E6E8EC,
                    LC_MUT = 0x008A909C, LC_SEP = 0x002C313D, LC_LINE = 0x004B5563;
 void LiqProfile::drawColumn(LQState& S) {
@@ -1288,7 +1290,7 @@ void LiqProfile::drawColumn(LQState& S) {
                 if (u.t < yTop || u.b > yBot || clash(u)) continue;
                 t0 += dy; t1 += dy; ok = true; break; }
             if (!ok) { ++S.regHidden; continue; }
-            lcBox(x0, t0, xR, t1, LC_REG); used.push_back(Used{ x0, t0, xR, t1 });
+            lcBox(x0, t0, xR, t1, r->side ? LC_REG_G : LC_REG_R); used.push_back(Used{ x0, t0, xR, t1 });   // (1.11.1) side 1 = bid
             lcText(xR - 3, (t0 + t1) / 2, in, LC_MUT, zf, false, 1); ++S.regDrawn; } }
     if (!S.colOk) return;   // (1.11.0) no Rly / Cob: no LPoc / TgPoc line
     const lqc::Col& c = S.col; const lqc::View& w = S.view;
@@ -1370,7 +1372,7 @@ extern "C" cppExtension* CreateExtension(void) {
 #else
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.11.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.11.1");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

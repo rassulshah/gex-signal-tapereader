@@ -1,4 +1,4 @@
-// t_lqlayers.cpp -- lsLiquidityColumn 1.6.0 / LiqColumnNodes 1.3.0 (Rassul 2026-12-15 08:19 CT "i want to see other liquidity levels , perhaps
+// t_lqlayers.cpp -- lsLiquidityColumn 1.6.1 / LiqColumnNodes 1.3.0 (1.6.1: 14:21 "Yes" - regular rows green bids / red offers) (Rassul 2026-12-15 08:19 CT "i want to see other liquidity levels , perhaps
 // in a lighter shade", "build out the htf liquidity on the ltf which should be blue", 08:59 "Yes build"; liquidity-layers-mockup v1.0): the
 // REGULAR rows (every other big-order cluster: the level strip's box, biggest first, not over another row, rested, in reach) and the 3-HOUR rows
 // (LRA_HTR_: h3Of / encH3 / decH3 strict, labels, arrows); on the mock SDK the 3-minute column draws them: the 3-hour rows in blue behind its own
@@ -110,7 +110,11 @@ int main() {
     if (S) for (const lqn::Row& r : S->reg) { if (r.lo == 98 && r.rest.lots == 50 && r.side == 1) r98 = true; if (r.lo == 124 && r.rest.lots == 35 && r.side == 0) r124 = true; if (r.lo == 103) r103 = true; }
     CHECK(r98 && r124 && !r103);
     CHECK(hasText(es, "50 \xB7 " + lqc::hm12((long long)t2 + 60)) && hasText(es, "35 \xB7 " + lqc::hm12((long long)t2 + 120)));
-    CHECK(boxes(es, LC_REG) == 2 && S && S->regDrawn == 2 && S->regHidden == 0);
+    CHECK(boxes(es, LC_REG_G) + boxes(es, LC_REG_R) == 2 && S && S->regDrawn == 2 && S->regHidden == 0);
+    // (1.6.1, Rassul 14:21 "Yes") the bid row (98-99, side 1) faint green, the offer row (124-125, side 0) faint red
+    {   const mock::Draw* g = nullptr; const mock::Draw* rd = nullptr;
+        for (const mock::Draw& d : es.draws) { if (d.type == "box" && d.color == LC_REG_G) g = &d; if (d.type == "box" && d.color == LC_REG_R) rd = &d; }
+        CHECK(g && rd && g->y > rd->y && boxes(es, 0x002F2A45) == 0); }
     // the 3-hour rows: the pullback row in blue with its lots and label, the two off the pane as arrow rows
     CHECK(boxes(es, LC_H3) >= 3 && S && S->h3Drawn == 1 && S->h3Arrows == 2);
     CHECK(hasText(es, "547") && hasText(es, "3H LPoc 2.0x"));
@@ -120,7 +124,7 @@ int main() {
         int iH = -1, iP = -1; for (size_t i = 0; i < es.draws.size(); ++i) { const mock::Draw& d = es.draws[i]; if (d.type == "box" && d.color == LC_H3 && iH < 0 && d.y > 100) iH = (int)i; if (d.type == "box" && d.color == LC_VIOLET && iP < 0) iP = (int)i; }
         CHECK(iH >= 0 && iP >= 0 && iH < iP); }
     {   // no regular row and no label box overlaps another regular row; every regular row inside the pane
-        std::vector<mock::Draw> rg; for (const mock::Draw& d : es.draws) if (d.type == "box" && d.color == LC_REG) rg.push_back(d);
+        std::vector<mock::Draw> rg; for (const mock::Draw& d : es.draws) if (d.type == "box" && (d.color == LC_REG_G || d.color == LC_REG_R)) rg.push_back(d);
         bool ok = rg.size() == 2; for (const mock::Draw& d : rg) if (d.y < es.paneTop || d.b > es.paneBottom || d.x < 1400 || d.r > 1610) ok = false;
         if (rg.size() == 2 && rg[0].y < rg[1].b && rg[1].y < rg[0].b) ok = false;
         CHECK(ok); }
@@ -139,7 +143,7 @@ int main() {
         const mock::Draw* t547 = nullptr; for (const mock::Draw& d : es.draws) if (d.type == "text" && d.text == "547") t547 = &d;
         bool ok = t547 != nullptr;
         if (t547) for (const mock::Draw& d : es.draws) { if (&d == t547) continue;
-            if ((d.type == "box" && d.color == LC_REG) || (d.type == "text" && d.text.find(" \xB7 ") != std::string::npos && d.text.find("3H") == std::string::npos))
+            if ((d.type == "box" && (d.color == LC_REG_G || d.color == LC_REG_R)) || (d.type == "text" && d.text.find(" \xB7 ") != std::string::npos && d.text.find("3H") == std::string::npos))
                 if (d.y < t547->b && t547->y < (d.type == "box" ? d.b : d.y + 10) && d.x <= t547->x && t547->x - 60 <= (d.type == "box" ? d.r : d.x)) ok = false; }
         CHECK(ok && S && S->regDrawn + S->regHidden == 2); }
     // (review B2) three 3-hour rows over the pane: the column's own rows still drawn (the arrows take free slots only)
@@ -155,7 +159,7 @@ int main() {
     bb::bbSet(hkey, lqn::encH3(lqMs(), 1, 50, 140, H));
     // no 3-minute Rly / Cob: the regular and 3-hour rows still show
     bb::bbSet(hkey, lqn::encH3(lqMs(), 1, 50, 140, H)); bb::bbSet(K("LRA_PBA_", es), std::string()); S->toolMs = -100000; wait(1100); cyc(x, es); cyc(x, es);
-    CHECK(S && !S->colOk && hasText(es, "3H LPoc 2.0x") && boxes(es, LC_REG) >= 1);
+    CHECK(S && !S->colOk && hasText(es, "3H LPoc 2.0x") && boxes(es, LC_REG_G) + boxes(es, LC_REG_R) >= 1);
     mock::current = &es; x->destroy(); delete static_cast<LiqProfile*>(x);
     std::printf("%s: %d checks, %d failed\n", fails ? "FAILED" : "ALL PASS", checks, fails); return fails ? 1 : 0;
 }

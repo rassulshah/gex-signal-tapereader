@@ -69,3 +69,11 @@
   - L12: lsLiqProfile gets a version-only rebuild (harmless).
   - L13: regular rows have no bid / offer colour (as in the approved mockup), to raise with Rassul.
 - t_lqlayers is now 44 checks and t_lqhtf 42.
+
+## 1.6.1 / LiqProfile 1.11.1 (2026-12-15 14:21 CT)
+- Request: Rassul 14:21 "Yes" to "Should the regular liquidity rows be faint green for bids and faint red for offers instead of one
+  grey-violet?" (review L13). Mockup: liquidity-layers-mockup v1.1 (outputs/lclayers2).
+- Change: LiqProfile.cpp draws a regular row in LC_REG_G 0x16422A (side 1 = bid) or LC_REG_R 0x4E1E25 (side 0 = offer); text unchanged
+  (LC_MUT). LC_REG (0x2F2A45) removed. No logic change (LiqColumnNodes 1.3.0, LiqColumnLogic unchanged).
+- Versions: LQP_VERSION = lqp::VERSION = setVersion 1.11.1; LQC_HOST_VERSION 1.6.1 (+ line 2 literal for gex-build).
+- Tests: t_lqlayers (bid row green under the offer row red; no old grey box), t_lqhtf / t_lqc_host version strings; full suite + MinGW.

@@ -1,8 +1,10 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.6.0  (2026-12-15)
-// gex-build reads the version from this line:  p->setVersion("1.6.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.6.1  (2026-12-15)
+// gex-build reads the version from this line:  p->setVersion("1.6.1")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.6.1 (2026-12-15 Rassul 14:21 "Yes" to "Should the regular liquidity rows be faint green for bids and faint red
+//          for offers instead of one grey-violet?"): regular rows coloured by side. LiqProfile.cpp 1.11.1.
 //   1.6.0 (2026-12-15 Rassul 08:19 "currently the liquiidity profile only shows certain nodes like pullback and target liquidity, levels liquidity but i
 //          want to see other liquidity levels , perhaps in a lighter shade just to know the liquidity at various levels , can you build this out also ?
 //          finally i want you to build out the htf liquidity on the ltf which should be blue", 08:20 "show mockup", 08:59 "Yes build"; mockup
@@ -48,5 +50,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.6.0"
+#define LQC_HOST_VERSION "1.6.1"
 #include "LiqProfile.cpp"
