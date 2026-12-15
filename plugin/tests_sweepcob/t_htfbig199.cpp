@@ -99,14 +99,14 @@ int main() {
             vw.X = [bw](int j) { return 16.0 + j * bw; }; vw.Y = [](double p) { return 10 + (7460 - p) * 1.45; }; vw.textW = [](const std::string& s) { return (int)s.size() * 7; }; vw.lastX = 16 + 79 * bw + 7;
             const std::vector<swc::Prim> Z = swc::zigLayout(E, vw, nullptr, &T); const std::vector<swc::Prim> L = swc::wavePocLayoutAll(all, vw, 0.25, Z);
             std::map<int, swc::Prim> col;   // the columns as drawn, by their left edge
-            for (const auto& q : L) { const bool pl = q.k == 1 && q.s.rfind("P ", 0) == 0; const bool line = q.k == 2 && !q.thin; if (pl || line) continue;
+            for (const auto& q : L) { const bool pl = q.k == 1 && q.col == 0x0022D3EE; const bool line = q.k == 2 && !q.thin; if (pl || line) continue;
                 auto it = col.find(q.x0); if (it == col.end()) { swc::Prim c = q; c.y0 = std::min(q.y0, q.y1); c.y1 = std::max(q.y0, q.y1); col[q.x0] = c; }
                 else { swc::Prim& c = it->second; c.x1 = std::max(c.x1, q.x1); c.y0 = std::min({ c.y0, q.y0, q.y1 }); c.y1 = std::max({ c.y1, q.y0, q.y1 }); } }
             // (vertical edges at a column's right side start at x1 = their x0: merge them into the column whose left edge is nearest on the left)
             std::vector<swc::Prim> C; for (const auto& c : col) { bool inside = false; for (const auto& d : col) if (d.first < c.first && c.first <= d.second.x1 && c.second.x1 == c.first) inside = true; if (!inside) C.push_back(c.second); }
             int colHit = 0, lblHit = 0, lineHit = 0, badgeHit = 0;
             for (size_t i = 0; i < C.size(); ++i) for (size_t j = i + 1; j < C.size(); ++j) if (swc::primHit(C[i], C[j])) ++colHit;
-            for (const auto& q : L) if (q.k == 1 && q.s.rfind("P ", 0) == 0) { for (const auto& c : C) if (swc::primHit(q, c)) ++lblHit; for (const auto& z : Z) if (z.k != 2 && swc::primHit(q, z)) ++lblHit; }
+            for (const auto& q : L) if (q.k == 1 && q.col == 0x0022D3EE) { for (const auto& c : C) if (swc::primHit(q, c)) ++lblHit; for (const auto& z : Z) if (z.k != 2 && swc::primHit(q, z)) ++lblHit; }
             for (const auto& q : L) if (q.k == 2 && !q.thin && q.y0 == q.y1) for (const auto& c : C) if (q.x0 < c.x1 && c.x0 < q.x1 && q.y0 > c.y0 && q.y0 < c.y1) ++lineHit;
             for (const auto& c : C) for (const auto& z : Z) if (z.k != 2 && z.x0 > c.x0 + 4 && swc::primHit(c, z)) ++badgeHit;
             chk(C.size() == all.size(), std::to_string(bw) + " px: " + std::to_string(C.size()) + " columns drawn of " + std::to_string(all.size()));
@@ -122,6 +122,6 @@ int main() {
             for (size_t i = 0; same && i < old.size(); ++i) { const swc::Prim& a = old[i]; const swc::Prim& b = nw[i]; same = a.k == b.k && a.x0 == b.x0 && a.x1 == b.x1 && a.y0 == b.y0 && a.y1 == b.y1 && a.s == b.s && a.col == b.col; }
             chk(same && !old.empty(), "not a 3-hour chart: the profiles drawn exactly as 1.98.0"); }
     }
-    chk(std::string(swc::VERSION) == "1.99.0", "version 1.99.0");
+    chk(std::string(swc::VERSION) == "1.99.1", "version 1.99.1");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

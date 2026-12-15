@@ -190,3 +190,19 @@ also"; 21:22 "ok   do it".
   (4) Tests for the exact rule: 2.95x / 3.05x / exactly 3.0x, a gap candle (true range, not high - low), the ATR at the confirming candle,
   every 3-hour Rly also over 3 ATR - t_htfbig199.cpp now 38 checks (the overlap checks fail on the pre-fix layout: 5 failures).
 - Not verified until his IRT restart: the profiles on his live 3-hour charts.
+
+## 1.99.1 (2026-12-14) - the 3-candle MA on the 3-hour chart (immediate trend)
+Rassul 2026-12-14 21:52 CT: "also add a 3period ma , the idea is that if the close is above the 3 period ma in an uprotation , the immedicate
+trend is up and vice versa , do you understand"; 21:58 his choices: the 3-hour price chart, a coloured line, a simple MA of 3 closes, "Go,
+mockup first" (htf-ma3-mockup.html, outputs htfma1). Built on 1.99.0 (not installed yet: both go in at the same restart).
+- Price Wave HTF draws the simple average of the last 3 closes (swc::ma3Layout, 3-hour only). Each segment takes the colour of the candle it
+  ends on: green = that candle's ZigZag wave is up and it closed above the MA (immediate trend up), red = down wave closing below it (down),
+  grey = the close against its wave (stalling) or no wave yet; a close exactly on the MA = grey. The wave is the live view the ZigZag draws,
+  so the last leg's colours change when the ZigZag redraws it. 2 px, over the profiles' boxes, under every text and the ZigZag / badges.
+  The 3-minute Price Wave and the HTF panes draw nothing new.
+- Tests: tests_sweepcob/t_ma1991.cpp (23: all 77 colours = the mockup's, the named candles, the MA value, close = MA grey, the visible range,
+  not-3-hour nothing, a NaN / 0 close left out, empty). Regression: as 1.99.0 + t_htfbig199 38. MinGW: 0 errors, the same warnings.
+- Independent review (2026-12-14): no blockers (bounds probed; 0.3 ms a draw on 16,000 candles; versions consistent). Done from it: the MA is
+  drawn under every text (P labels, key-level names, box ratios); it uses the live view only (no grey tail from the fallback engine); a dead
+  (0) close never pulls the line off the pane; the close = MA case is tested (the >= mistake now fails 2 checks).
+- Not verified until his IRT restart: the line on his live 3-hour charts.

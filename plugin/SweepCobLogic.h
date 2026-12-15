@@ -42,7 +42,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.99.0";   // 1.99.0 (Rassul 2026-12-14 21:13-21:22 CT, ES 3-hour chart "I also want a block profile on any wave that is above 3 atr", "i wanted it to draw this one also", "ok do it" - htf-block-mockup.html panel B): on the 3-hour chart (lsPriceWaveHTF) a block profile + P on every ZigZag wave over 3x the 10-candle ATR, not only Rlys / Cobs; no tests / R on those
+static const char* const VERSION = "1.99.1";   // 1.99.1 (Rassul 2026-12-14 21:52 CT "also add a 3period ma ... if the close is above the 3 period ma in an uprotation, the immedicate trend is up and vice versa"; 21:58 the 3-hour chart, a coloured line, a simple MA of 3 closes, "Go, mockup first"): the 3-candle MA on Price Wave HTF
+// was VERSION = "1.99.0";   // 1.99.0 (Rassul 2026-12-14 21:13-21:22 CT, ES 3-hour chart "I also want a block profile on any wave that is above 3 atr", "i wanted it to draw this one also", "ok do it" - htf-block-mockup.html panel B): on the 3-hour chart (lsPriceWaveHTF) a block profile + P on every ZigZag wave over 3x the 10-candle ATR, not only Rlys / Cobs; no tests / R on those
 // was VERSION = "1.98.0";   // 1.98.0 (Rassul 2026-12-14 17:46 CT "change it to BV 50+ or BV Max 99+"): BarStopRun 1.2.0, the SR candle on BV 50+ or BVMax 99+ (1.97.0 never went live)
 // was VERSION = "1.97.0";   // 1.97.0 (Rassul 2026-12-14 15:55-16:05 CT, copper 7:21 AM ONL run "its not there", "so maybe it is better to also allow BVMax", "are you sure , i have BVMax at 99+", "just look for the the BVmax"): Price Wave's own SR candle (BarStopRun.h 1.1.0) needs BVMax 50+ (the larger of BV and BVG / BVR, as the Volume pane) - the 2x / BV 10 spike test and the BV 50 check are gone
 // was VERSION = "1.96.0";   // 1.96.0 (Rassul 2026-12-14 10:10-10:31 CT "why is there no stop run badge on copper ?", "i am not using stop spike indicator , can another indicator place the badge instead ?", "the way it was designed before", the deeper rule; sr-badge-mockup.html v0.1, "Go, mockup first"): with no lsStopSpike journal of today, Price Wave decides the SR / SRc / c itself on the closed candles (BarStopRun.h 1.0.0 = Stop Spike's rules, the spike = candle volume) and the RS box's SR row shows those; a level's stops run once - only the FIRST run of a key level gets a badge (10:33 "the first run was the stop run of the key level and it was already found , so lets just keep it like that .. build the badge"); (10:37 "remove these stp badges") no Stp badge (SHOW_STP)
@@ -1635,10 +1636,17 @@ inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double t
     if (xe > x0) { Prim l; l.k = 2; l.x0 = x0; l.x1 = xe; l.y0 = l.y1 = yp; l.col = CY; out.push_back(l); }
     { const std::string s = v.htf ? "P " + wpPrice(P.pocPx, tick) : "P " + wpPrice(P.pocPx, tick) + " \xB7 " + wpVol(P.pocVol); const int w = v.textW ? v.textW(s) : (int)s.size() * 7;   // (1.82.0) 3-hour: the price only
       Prim t; t.k = 1; t.plain = true; t.s = s; t.x1 = std::max(xe, x0 + w + 2); t.x0 = t.x1 - w - 2; t.y1 = yp - 2; t.y0 = t.y1 - v.textH; t.col = CY;
-      if (block) {   // (1.99.0) 3-hour: the first place clear of the other columns / badges / labels - over the line's end, under it, left of the column
+      if (block) {   // (1.99.0) 3-hour: the first place clear of the other columns / badges / labels - over the line's end, under it, further back along
+          // the line (over, under), the price alone along the line, left of the column; none clear: where it was
           Prim own; own.x0 = sx; own.x1 = bxR; own.y0 = -1000000; own.y1 = 1000000;   // its own column (any height)
           auto clear = [&](const Prim& f) { if (!B.empty() && primHit(f, own)) return false; for (const Prim& q : *block) if (primHit(f, q)) return false; return true; };
-          Prim c[3] = { t, t, t }; c[1].y0 = yp + 2; c[1].y1 = c[1].y0 + v.textH; c[2].x1 = sx - 2; c[2].x0 = c[2].x1 - w - 2;
+          std::vector<Prim> c; auto at = [&](const std::string& txt, int x1, bool under) { Prim f = t; f.s = txt; const int ww = v.textW ? v.textW(txt) : (int)txt.size() * 7;
+              f.x1 = x1; f.x0 = x1 - ww - 2; if (under) { f.y0 = yp + 2; f.y1 = f.y0 + v.textH; } c.push_back(f); };
+          at(s, t.x1, false); at(s, t.x1, true);
+          for (int x1 = t.x1 - 8; x1 - w - 2 >= x0; x1 -= 8) { at(s, x1, false); at(s, x1, true); }
+          { const std::string sp = wpPrice(P.pocPx, tick); const int wp = v.textW ? v.textW(sp) : (int)sp.size() * 7;
+            for (int x1 = xe; x1 - wp - 2 >= x0; x1 -= 8) { at(sp, x1, false); at(sp, x1, true); } }
+          { Prim f = t; f.x1 = sx - 2; f.x0 = f.x1 - w - 2; c.push_back(f); }
           for (const Prim& f : c) if (clear(f)) { t = f; break; } }
       out.push_back(t); }
     return out;
@@ -1672,8 +1680,37 @@ inline std::vector<Prim> wavePocLayoutAll(const std::map<long long, WavePoc>& al
         for (const Prim& c : cols) if (c.x0 != sx[i]) block.push_back(c);
         block.insert(block.end(), placed.begin(), placed.end());
         const std::vector<Prim> Q = wavePocLayout(*L[i], v, tick, capR[i], lineCap, &block);
-        for (const Prim& q : Q) if (q.k == 1 && q.s.rfind("P ", 0) == 0) placed.push_back(q);
+        for (const Prim& q : Q) if (q.k == 1 && q.col == 0x0022D3EE) placed.push_back(q);   // its P label (with or without the "P ")
         out.insert(out.end(), Q.begin(), Q.end()); }
+    return out;
+}
+// (1.99.1, Rassul 2026-12-14 21:52 CT "also add a 3period ma , the idea is that if the close is above the 3 period ma in an uprotation , the
+// immedicate trend is up and vice versa"; 21:58 his choices: the 3-hour chart, a coloured line, a simple MA of 3 closes; the mockup
+// htf-ma3-mockup.html) THE 3-CANDLE MA on the 3-hour price chart (v.htf only): the simple average of the last 3 closes, each segment in the
+// colour of the candle it ends on - green = that candle's ZigZag wave is up and it closed above the MA (the immediate trend is up), red = its
+// wave is down and it closed below (down), grey = the close is against its wave (the wave is stalling) or no wave yet. The wave is the one the
+// ZigZag draws now, so the last leg's colours change when the ZigZag redraws it.
+static const int MA_N = 3; static const unsigned C_MA_GREY = 0x009CA3AF;
+inline int ma3State(const Engine& T, int i, int waveDir, double* maOut = nullptr)
+{   // +1 up, -1 down, 0 against / no wave, -2 = no MA here
+    const int n = (int)T.B.size(); if (i < MA_N - 1 || i >= n) return -2;
+    double m = 0; for (int j = i - MA_N + 1; j <= i; ++j) { const double cj = T.B[(size_t)j].c; if (!std::isfinite(cj) || !(cj > 0)) return -2; m += cj; }   // a dead (0) candle: no MA
+    m /= MA_N; const double c = T.B[(size_t)i].c;
+    if (maOut) *maOut = m;
+    return waveDir > 0 && c > m ? 1 : waveDir < 0 && c < m ? -1 : 0;
+}
+inline std::vector<Prim> ma3Layout(const Engine& T, const View& v)
+{
+    std::vector<Prim> out; const int n = (int)T.B.size(); if (!v.htf || !v.X || !v.Y || n < MA_N + 1) return out;
+    const int a = std::max(MA_N, v.first), b = std::min(n - 1, v.last + 1); if (a > b) return out;
+    std::vector<int> wd((size_t)(b - a + 2), 0);   // the wave of candles a - 1 .. b (slot 0 = a - 1, kept for the indexing): the one whose s < i <= e (a pivot candle ends its wave)
+    for (const Wave& w : T.W) { if (w.dir == 0 || w.s < 0 || w.e < a - 1 || w.s >= b) continue;
+        for (int i = std::max(a - 1, w.s + 1); i <= w.e && i <= b; ++i) wd[(size_t)(i - a + 1)] = w.dir; }
+    for (int i = a; i <= b; ++i) { double m0 = 0, m1 = 0;
+        if (ma3State(T, i - 1, 0, &m0) == -2) continue;
+        const int st = ma3State(T, i, wd[(size_t)(i - a + 1)], &m1); if (st == -2) continue;
+        Prim p; p.k = 2; p.x0 = (int)std::lround(v.X(i - 1)); p.y0 = (int)std::lround(v.Y(m0)); p.x1 = (int)std::lround(v.X(i)); p.y1 = (int)std::lround(v.Y(m1));
+        p.col = st > 0 ? C_UP : st < 0 ? C_DN : C_MA_GREY; out.push_back(p); }
     return out;
 }
 // (1.80.0, Rassul 2026-12-08 13:47 CT "i want to see the key levels so i can anticipate the level the rly and the test will sweep", "update mockup",
