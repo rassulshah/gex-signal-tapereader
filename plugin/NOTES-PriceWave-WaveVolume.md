@@ -206,3 +206,32 @@ mockup first" (htf-ma3-mockup.html, outputs htfma1). Built on 1.99.0 (not instal
   drawn under every text (P labels, key-level names, box ratios); it uses the live view only (no grey tail from the fallback engine); a dead
   (0) close never pulls the line off the pane; the close = MA case is tested (the >= mistake now fails 2 checks).
 - Not verified until his IRT restart: the line on his live 3-hour charts.
+
+## 1.99.2 (2026-12-15) - the 3-hour Liquidity column's wave + the TLpoc on the 3-hour chart
+Rassul 2026-12-15 06:05 CT: "the next thing is to build the liqudity profile for the htf"; 06:06 "build , but first show mockup"; then "Full
+build (Recommended)" and "Its own space at the right (Recommended)" (htf-liquidity-mockup.html, outputs htflq1). 06:47 "you can also implement
+the Tlpoc badge"; 06:59 "Yes, add it to today's build". Built on 1.99.1 (not installed yet: 1.99.0 / 1.99.1 / 1.99.2 go in at the same restart).
+- Price Wave HTF posts LRA_PBA_ for its own chart (key: symbol, 10800, chart) so lsLiquidityColumn 1.5.0 on the 3-hour chart profiles that
+  wave's pullback and target liquidity: the newest Rly / Cob while its pullback runs (review H4: its own pullback growing past 3 ATR never takes
+  its place - the draft did); a wave over 3 ATR (bigWave) only when the newest Rly / Cob's pullback no longer runs, newer than it, complete,
+  with a closed candle after its extreme (never the forming wave), and never the Rly / Cob's own pullback unless a candle closed past its
+  origin (second review H4b: a break past the Rly's extreme keeps the Rly posted, inactive). The 3-minute charts post as before.
+- The TLpoc on the 3-hour chart (swc::markTLpoc; was never on a 3-hour+ chart): from the 3-hour column's LPoc record (LRA_LPC_ of the 3-hour
+  chart), on a Rly / Cob as the 3-hour Tpoc, with the 3-hour Tpoc's rules - the pivot may stop up to 0.20 ATR short of the LPoc (the 3-hour
+  Tpoc's allowance; the 3-minute TLpoc keeps the column's nightly allowance) and there is no "less volume" rule (the Rly and its pullback trade
+  in different sessions). The 1.95.0 rule (a pivot candle wholly past the LPoc counts only within 1 ATR past it), the 50% retracement and the
+  R (the first candle closing back past the LPoc; no Range Read gate on the 3-hour chart) as on the 3-minute chart. A wave over 3 ATR that is
+  not a Rly / Cob gets no TLpoc (no tests on those, as 1.99.0).
+- Price Wave HTF keeps its decided TLpocs in its own tests file lsFlexLevels\SweepCob\<MKT>-<contract>-10800-tests.csv (no repaint across
+  restarts, as the 3-minute file); the nightly (lra.liqcol_score) reads the -180- files only, so the 3-hour lines do not mix into its tuning.
+- Tests: t_pba1992 10 (a break of the Rly's low keeps the Rly, inactive; the active Rly stays posted while its pullback and the forming wave are over 3 ATR; 6 candles earlier the same; a
+  Rly closed past its origin is no longer active and a wave over 3 ATR is posted only once complete; the LPoc record of ITS chart read, a
+  3-minute record not), t_tlpoc_htf1992 30 (both directions: through the
+  LPoc, 0.19 ATR short yes / 3-minute no, 0.26 ATR short no, more volume yes on 3-hour / no on 3-minute, the 3-minute rule unchanged, no
+  column, another wave, wholly past by more than 1 ATR, the R). t_tlpoc: its "3-hour chart: no TLpoc" check now expects a TLpoc.
+- Not verified until his IRT restart: the badge on his live 3-hour charts (needs lsLiquidityColumn on the 3-hour price pane).
+- Independent review (2026-12-15, two rounds with the Liquidity column 1.5.0): round 1 H4 (the column lost the Rly to its own pullback once
+  that grew past 3 ATR) and round 2 H4b (the same on a break past the Rly's extreme) fixed as above; 3-minute charts verified unchanged.
+  Regression: t_htf180 16, t_swc 49, t_tlpoc 31, t_tlpoc195 21, t_rev185 33, t_tgpoc193 20, t_wb 36, t_htfbig199 38, t_ma1991 23, t_tst, t_rev,
+  t_lim191 39, t_livekey 3, t_bsr198 47, t_bsr_host198 11, t_rr192 12, t_pba1992 10, t_tlpoc_htf1992 30 (t_tune: the same 3 old failures).
+  MinGW (real irtsdk.h) of the 5 builds: 0 errors, the same warnings.

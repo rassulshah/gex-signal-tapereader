@@ -42,7 +42,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.99.1";   // 1.99.1 (Rassul 2026-12-14 21:52 CT "also add a 3period ma ... if the close is above the 3 period ma in an uprotation, the immedicate trend is up and vice versa"; 21:58 the 3-hour chart, a coloured line, a simple MA of 3 closes, "Go, mockup first"): the 3-candle MA on Price Wave HTF
+static const char* const VERSION = "1.99.2";   // 1.99.2 (Rassul 2026-12-15 06:06-07:10 CT "build" the Liquidity Profile for the 3-hour chart): host only - Price Wave HTF posts LRA_PBA_ (the latest Rly / Cob / wave over 3 ATR) for lsLiquidityColumn on the 3-hour chart; and (06:47 "you can also implement the Tlpoc badge", 06:59 "Yes, add it to today's build") the TLpoc on the 3-hour chart from the 3-hour column's LPoc, with the 3-hour Tpoc's rules (0.20 ATR, no volume rule) - markTLpoc
+// was VERSION = "1.99.1";   // 1.99.1 (Rassul 2026-12-14 21:52 CT "also add a 3period ma ... if the close is above the 3 period ma in an uprotation, the immedicate trend is up and vice versa"; 21:58 the 3-hour chart, a coloured line, a simple MA of 3 closes, "Go, mockup first"): the 3-candle MA on Price Wave HTF
 // was VERSION = "1.99.0";   // 1.99.0 (Rassul 2026-12-14 21:13-21:22 CT, ES 3-hour chart "I also want a block profile on any wave that is above 3 atr", "i wanted it to draw this one also", "ok do it" - htf-block-mockup.html panel B): on the 3-hour chart (lsPriceWaveHTF) a block profile + P on every ZigZag wave over 3x the 10-candle ATR, not only Rlys / Cobs; no tests / R on those
 // was VERSION = "1.98.0";   // 1.98.0 (Rassul 2026-12-14 17:46 CT "change it to BV 50+ or BV Max 99+"): BarStopRun 1.2.0, the SR candle on BV 50+ or BVMax 99+ (1.97.0 never went live)
 // was VERSION = "1.97.0";   // 1.97.0 (Rassul 2026-12-14 15:55-16:05 CT, copper 7:21 AM ONL run "its not there", "so maybe it is better to also allow BVMax", "are you sure , i have BVMax at 99+", "just look for the the BVmax"): Price Wave's own SR candle (BarStopRun.h 1.1.0) needs BVMax 50+ (the larger of BV and BVG / BVR, as the Volume pane) - the 2x / BV 10 spike test and the BV 50 check are gone
@@ -697,8 +698,10 @@ inline void markTpoc(Engine& T) {
 // origin and extreme within half a tick of the feed's), each of its pullbacks (PULL_MAX, before a close past the origin) whose pivot does not trade
 // past the origin, reaches the LPoc (within tolAtr x ATR(14) short of it, at least a tick, or through it), whose pivot candle still touches it
 // (1.95.0: or, wholly past it, whose extreme stops within 1 ATR(14) past it), that retraced 50%+ and had less volume than the Rly. The LPoc = the one the column showed at the close of the candle BEFORE the pivot candle
-// (the level price came to; the pivot candle's own when there is none). It clears Pb / Tst / Tbo / Tor (a Tpoc stays: both badges). Never on a
-// 3-hour+ chart (no column there).
+// (the level price came to; the pivot candle's own when there is none). It clears Pb / Tst / Tbo / Tor (a Tpoc stays: both badges).
+// (1.99.2, Rassul 2026-12-15 06:47 CT "you can also implement the Tlpoc badge", 06:59 "Yes, add it to today's build") also on the 3-hour chart, from the
+// 3-hour Liquidity column's LPoc (LRA_LPC_ of that chart), on a Rly / Cob as the 3-hour Tpoc, with the 3-hour Tpoc's rules: the allowance short of the
+// LPoc 0.20 ATR (the 3-hour Tpoc's, was: never on a 3-hour+ chart) and no "less volume" rule (the Rly and its pullback trade in different sessions).
 // the record "<ms>|<dir>|<origin>|<extreme>|<allowance x ATR>|<candle end>:<LPoc>;..." (lqn::encLp); strict; older than maxAgeMs = no column (empty)
 inline bool decLp(const std::string& s, long long nowMs, long long maxAgeMs, LpFeed& out, std::string& why) {
     out = LpFeed(); why.clear();
@@ -735,10 +738,11 @@ inline std::string testType(const Wave& w) {
 }
 inline double lpAt(const LpFeed& f, long long t) { double v = 0; for (const auto& e : f.h) { if (e.first > t) break; v = e.second; } return v; }
 constexpr double TLPOC_PAST_ATR = 1.0;   // (1.95.0, Rassul 2026-12-14 05:55 CT "the high cannot go beyond 1 atr above the lpoc") a pivot candle wholly past the LPoc
+constexpr double TLPOC_HTF_ATR = 0.20;   // (1.99.2) the 3-hour TLpoc's allowance short of the LPoc (= the 3-hour Tpoc's, markTpoc)
 constexpr double TLPOC_ATR_MAX = 0.50;   // (1.90.0) the widest allowance the nightly may set (= lqn / decLp's 0.50 cap)
 inline void markTLpoc(Engine& T) {
     const int n = (int)T.B.size(); for (Wave& w : T.W) { w.tlpoc = false; w.lp = 0; w.lpc = false; w.lpd = w.lpa = w.lpL = 0; }
-    const LpFeed& F = T.lpf; if (T.htf()) return;
+    const LpFeed& F = T.lpf;   // (1.99.2) the 3-hour chart too (was: if (T.htf()) return;)
     const bool feed = F.dir != 0 && !F.h.empty(); if (!feed && T.tlKeep.empty()) return;
     const double tk = T.tick > 0 ? T.tick : 0.25, ep = 0.25 * tk;
     for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;
@@ -764,12 +768,12 @@ inline void markTLpoc(Engine& T) {
             if (up ? pv.h < L - ep : pv.l > L + ep) {                       // the pivot candle wholly past the LPoc:
                 if (up ? x < L - TLPOC_PAST_ATR * atr0 - ep : x > L + TLPOC_PAST_ATR * atr0 + ep) continue; }   // (1.95.0) a TLpoc only within 1 ATR past it
             const double rt = pullRet(T, p, r); if (rt < TPOC_RET - 1e-9) continue;
-            { const double rv = waveVol(T, r); if (rv > 0 && waveVol(T, p) >= rv) continue; }
+            { const double rv = waveVol(T, r); if (!T.htf() && rv > 0 && waveVol(T, p) >= rv) continue; }   // (1.99.2) 3-hour: no volume rule (as the 3-hour Tpoc)
             const double dist = up ? x - L : L - x;                          // > 0 = short of the LPoc
             if (dist > TLPOC_ATR_MAX * atr0 + tk + ep) continue;             // never a TLpoc at any allowance the nightly may set
             p.lpc = true; p.lpd = dist / atr0; p.lpa = atr0; p.lpL = L;      // a candidate (the nightly tunes the allowance on these)
             if (kept) continue;                                              // decided already
-            const double tol = std::max(F.tolAtr * atr0, tk);
+            const double tol = std::max((T.htf() ? TLPOC_HTF_ATR : F.tolAtr) * atr0, tk);   // (1.99.2) 3-hour: the 3-hour Tpoc's 0.20 ATR
             if (!(up ? x <= L + tol + ep : x >= L - tol - ep)) continue;   // short of the LPoc by more than the allowance
             p.tlpoc = true; p.lp = L; p.pb = p.tst = p.bkt = p.toi = false; if (!p.tpoc) p.ret = rt; } }
 }

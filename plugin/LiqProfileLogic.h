@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.9.1";   // 1.9.1 (Rassul 2026-12-13 21:12 CT "explain the nodes": ES "P 3.2x" lettered by price crossing the box at 8:21 PM,
+static const char* const VERSION = "1.10.0";   // 1.10.0 (Rassul 2026-12-15 06:06 CT "build , but first show mockup", 07:10 "Full build"): the 3-hour history - clipSeg / HTF_BOX_S (a 3-hour+ chart also reads the nightly's full order data and the 3-minute recording for the minutes its own files miss; a box counts an order after 5 min)
+// was VERSION = "1.9.1";   // 1.9.1 (Rassul 2026-12-13 21:12 CT "explain the nodes": ES "P 3.2x" lettered by price crossing the box at 8:21 PM,
 //   26 minutes before the 20-lot offer that made the box existed): a box's test counts only from when the box first held enough to be shown
 //   (Profile::first / Targets::first = when its count first reached min(its peak, 1.5x the divisor); the host judges from max(window start, first)).
 //   21:20 HG / NQ / EU "N gone 8:59 PM" after his restart: an order taken back after a restart (or a dark feed) that ends before resting again,
@@ -108,6 +109,29 @@ struct Ev { int action = -1; int side = -1; double px = 0; long long size = 0; l
 // a piece of a big order's life at ONE price and ONE size: t0..t1, the order resting at that price since `since` (counts from since + 30 s)
 struct Seg { long long t0 = 0, t1 = 0, since = 0; int side = 0; double px = 0; long long size = 0; };
 struct Fill { long long t = 0; int side = 0; double px = 0; long long lots = 0; double to = NAN; };
+// (1.10.0, Rassul 2026-12-15 06:06-07:10 CT "build" the Liquidity Profile for the 3-hour chart; mockup htf-liquidity-mockup.html) THE 3-HOUR
+// HISTORY: a 3-hour wave spans days, and IRT records the order feed only while a chart is open. On a 3-hour+ chart the engine also reads, for the
+// minutes its own day files do not cover (their H lines), the nightly's full order data (lsFlexLevels\LiqProfile\<root>-<contract>-mbo-<yyyymmdd>.csv,
+// lra.liq_history) and then the 3-minute chart's recording (<root>-<contract>-180-<yyyymmdd>.csv), each piece cut to the minutes still missing.
+// An order counts in a 3-hour box once it rested HTF_BOX_S at its price (the mockup's "peak lots, 5 min rest").
+static const int HTF_SPB = 10800;
+static const long long HTF_BOX_S = 300;
+static const int HTF_DAYS = 7;
+inline long long minuteOf(long long t) { return t >= 0 ? t / 60 : -((-t + 59) / 60); }
+// a piece cut to the minutes NOT in `cov` (each run of uncovered minutes = one piece, `since` kept); cov empty = the piece whole
+inline void clipSeg(const Seg& s, const std::set<long long>& cov, std::vector<Seg>& out) {
+    if (s.t1 <= s.t0) return;
+    if (cov.empty()) { out.push_back(s); return; }
+    long long a = s.t0;
+    while (a < s.t1) {
+        long long m = minuteOf(a);
+        if (cov.count(m)) { a = (m + 1) * 60; continue; }   // a covered minute: its own file has it
+        long long b = s.t1;
+        while ((m + 1) * 60 < s.t1) { if (cov.count(m + 1)) { b = (m + 1) * 60; break; } ++m; }
+        Seg x = s; x.t0 = a; x.t1 = b; if (x.t1 > x.t0) out.push_back(x);
+        a = b;
+    }
+}
 // (1.9.1, Rassul 2026-12-13 21:12-21:20 "explain the nodes", HG / NQ / EU "N gone 8:59 PM" after his IRT restart): an order taken back after a
 // restart (or a dark feed) makes no piece until it rests again, so how and when it really left was lost - the row read the unload time. A
 // Gone marks it: t = when it ended (its FILL / DEL / move, or the candle that traded through it); unseen = never heard of again (t = the last
@@ -136,6 +160,7 @@ inline int rthOpenMin(const std::string& m) {
 class Tracker {
 public:
     long long big = 10, minRest = MIN_REST_S;
+    bool restAllBox = false;   // (1.10.0 review) the 3-hour chart: an order counts as resting (rows' "resting now") only after the box rest (restFor), as in its boxes
     long long bigDay = 0, bigAsia = 0, bigLon = 0; int openMin = 510;   // (1.5.0) session sizes; 0 = not set (then `big` alone, as before)
     bool bySession() const { return bigDay > 0 && (bigAsia > 0 || bigLon > 0); }
     long long bigAt(long long t) const {   // the size for an event at local time t (CT clock as epoch seconds)

@@ -61,7 +61,7 @@ int main() {
     { swc::Engine T = eng(109.8, 109.8); T.B[46].c = 109.7; T.B[46].h = 110.3; T.B[47].o = 109.7; T.B[47].l = 109.6; T.B[47].c = 109.75; all(T);
       chk(T.W[3].tlpoc && T.W[3].rev < 0, "no close back over the LPoc: no R"); }
     { swc::Engine T = eng(109.8, 109.8); T.lpf = swc::LpFeed(); all(T); chk(!T.W[3].tlpoc && T.W[3].tst, "no Liquidity column: no TLpoc"); }
-    { swc::Engine T = eng(109.8, 109.8); T.htfMode = true; T.perSec = 10800; swc::markTLpoc(T); chk(!T.W[3].tlpoc, "3-hour chart: no TLpoc"); }
+    { swc::Engine T = eng(109.8, 109.8); T.htfMode = true; T.perSec = 10800; swc::markTLpoc(T); chk(T.W[3].tlpoc, "3-hour chart: a TLpoc too (1.99.2, Rassul 2026-12-15 'add it to today's build'; was: none)"); }
     // the badge: purple TLpoc under the pivot
     { swc::Engine T = eng(109.8, 109.8); all(T);
       swc::View v; v.l = 0; v.r = 2000; v.t = 0; v.b = 800; v.first = 0; v.last = (int)T.B.size() - 1; v.bw = 7; v.lastX = 2000;

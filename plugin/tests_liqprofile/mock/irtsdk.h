@@ -41,7 +41,7 @@ struct Feed { bool subscribe = true; bool throwOnNext = false; std::vector<DEPTH
 extern Feed feed;
 struct Host {
     std::vector<DEPTH_LEVEL> depth; bool depthOn=true; unsigned long now=0; int depthObjects=0;
-    std::vector<Bar> bars; void* data; bool noSlot; float tick; int seconds;
+    std::vector<Bar> bars; void* data; bool noSlot; float tick; int seconds; int marginOpt = 0, marginSets = 0, marginRefused = 0; bool ppbOpt = false, inPre = false;   /* (second review H3b) setChartOption only inside preCalc / parmsApply */   // (lsLiquidityColumn 1.5.0) OPT_RIGHT_MARGIN
     std::string symbol,root,period,chart,directory;
     int parms[16]; int listIndex=0; int lists[16]; int boxes[16]; float floats[16]; bool floatSet[16]; int listSets=0, valueSets=0, boxSets=0; bool ignoreSets=false; int box6=1; float lineParm=1.5f, spikeAvg=2.0f, spikeJump=1.5f; int invalidates=0; unsigned long flags=0, xflags=0; int visFrom=-1, visTo=-1; int ppb=10; int faultBar=-1; int rowCalls,statsCalls; std::vector<Draw> draws;
     float priceBase = 80; int paneTop,paneBottom,paneLeft,paneRight,scaleLeft;
@@ -52,6 +52,8 @@ struct Host {
 extern Host* current;
 }
 enum { E_MOUSE_UP = 7, E_MOUSE_MOVE, E_MOUSE_DBL, E_MOUSE_SCROLL, E_MOUSE_HOVER = 113 };
+// (lsLiquidityColumn 1.5.0) the chart options the 3-hour column reads / sets (the real SDK: OPT_RIGHT_MARGIN, OPT_PIXELS_PER_BAR ...)
+typedef enum CHART_OPTION { OPT_RIGHT_MARGIN, OPT_FULL_REDRAW, OPT_CROSSHAIRS, OPT_GRIDLINES, OPT_BKGND_COLOR, OPT_GRIDLINE_COLOR, OPT_SCALEAREA_WIDTH, OPT_SHOW_TIMESCALE, OPT_MARGIN_ABOVE_BAR, OPT_MARGIN_BELOW_BAR, OPT_PIXELS_PER_BAR } CHART_OPTION;
 typedef struct RTX_EVENT { int type; union { struct { short v, h, shift, control; long bar; float price; } mouse; struct { int id; void* userdata; void* futureUse; } timer; } v; } RTX_EVENT;
 namespace mock { inline std::map<int,int>& timers() { static std::map<int,int> t; return t; } inline bool& refuseTimers() { static bool r = false; return r; } }
 class cppExtension {
@@ -123,7 +125,7 @@ public:
         }
     };
     virtual int init(); virtual int setup(); virtual int calc(int); virtual int done(); virtual int destroy();
-    virtual int draw(){return RTX_FAIL;} virtual int timer(RTX_EVENT*){return RTX_FAIL;} virtual int mouse(RTX_EVENT*){return RTX_FAIL;} virtual int scale(int,int,double*,double*){return RTX_FAIL;} virtual int parmsLoad(){return RTX_FAIL;} virtual int parmsApply(){return RTX_FAIL;} virtual int parmsUpdt(unsigned int){return RTX_FAIL;}
+    virtual int preCalc(){return RTX_FAIL;} virtual int draw(){return RTX_FAIL;} virtual int timer(RTX_EVENT*){return RTX_FAIL;} virtual int mouse(RTX_EVENT*){return RTX_FAIL;} virtual int scale(int,int,double*,double*){return RTX_FAIL;} virtual int parmsLoad(){return RTX_FAIL;} virtual int parmsApply(){return RTX_FAIL;} virtual int parmsUpdt(unsigned int){return RTX_FAIL;}
     RTX_RESULT createTimer(int id,int ms=1000,void* =NULL){ if(mock::refuseTimers()||ms<=0) return RTX_FAIL; mock::timers()[id]=ms; return RTX_OK; } RTX_RESULT destroyTimer(int id){ return mock::timers().erase(id)?RTX_OK:RTX_FAIL; }
     void* getUserData(){return mock::current->data;} void setUserData(void* p){if(!mock::current->noSlot)mock::current->data=p;}
     long getBarCount(){return static_cast<long>(mock::current->bars.size());}
@@ -141,6 +143,8 @@ public:
     COLOR getParameterColor(int){ return 0; } int setParameterColor(int,COLOR){ return 0; } int enableParameter(int,RTBOOL){ return 0; }
     void setParameterVersion(int){} void setParameterDialogHeight(int){} void setIntegerParameter(const char*,int,int=0,int=0){ ++nparm(); }
     int getIntegerValue(int i){return mock::current->parms[i];} int isBoxChecked(int i){return i==6?mock::current->box6:(i>=0&&i<16?mock::current->boxes[i]:0);} int checkBox(int i,int b){++mock::current->boxSets; if(mock::current->ignoreSets)return 0; if(i==6)mock::current->box6=b?1:0; else if(i>=0&&i<16)mock::current->boxes[i]=b?1:0; return 0;} void setBoolParameter(const char*,int,int=0){ ++nparm(); } int getListIndex(int i){return i>=0&&i<16&&mock::current->lists[i]!=-99?mock::current->lists[i]:mock::current->listIndex;} int setListIndex(int i,int v=-1){++mock::current->listSets; if(mock::current->ignoreSets)return 0; if(i>=0&&i<16)mock::current->lists[i]=v; return 0;} void setListParameter(const char*,short,const char*,int=0,int=0){ ++nparm(); }
+    int getChartOption(CHART_OPTION w,int* v){ if(!v)return RTX_FAIL; if(w==OPT_RIGHT_MARGIN){*v=mock::current->marginOpt;return RTX_OK;} if(w==OPT_PIXELS_PER_BAR){return mock::current->ppbOpt?(*v=mock::current->barW,RTX_OK):RTX_FAIL;}   /* (review H3) live IRT gives no bar width here: off unless a test turns it on */ return RTX_FAIL; }
+    int setChartOption(CHART_OPTION w,int v=1){ if(!mock::current->inPre){++mock::current->marginRefused;return RTX_FAIL;} if(w==OPT_RIGHT_MARGIN){mock::current->marginOpt=v;++mock::current->marginSets;return RTX_OK;} return RTX_FAIL; }
     int getVisibleBars(int* a,int* b){ if(mock::current->visFrom<0)return RTX_FAIL; *a=mock::current->visFrom; *b=mock::current->visTo; return RTX_OK; } short getPixelsPerBar(){return static_cast<short>(mock::current->ppb);} void setIntegerValue(int i,int v){++mock::current->valueSets; if(mock::current->ignoreSets)return; if(i>=0&&i<16)mock::current->parms[i]=v;}
     void setFont(FONT f){mock::current->fid=f.id;mock::current->fsize=f.size;mock::current->fstyle=f.style;} void setTextColor(COLOR c){mock::current->ink=c;}
 #ifdef OFF_REAL_WIDTHS

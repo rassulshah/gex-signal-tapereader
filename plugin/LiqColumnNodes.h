@@ -32,7 +32,8 @@
 
 namespace lqn {
 
-static const char* const VERSION = "1.2.1";   // 1.2.1 (Rassul 2026-12-13 21:15 CT "how come no liquidity" - HG read "8 gone 8:59 PM": 8:59 PM was the IRT
+static const char* const VERSION = "1.2.2";   // 1.2.2 (2026-12-15, lsLiquidityColumn 1.5.0, review): restIn on the 3-hour chart counts an order as resting after the box rest (Tracker::restAllBox, 5 min), as its boxes; the 3-minute chart unchanged
+// was static const char* const VERSION = "1.2.1";   // 1.2.1 (Rassul 2026-12-13 21:15 CT "how come no liquidity" - HG read "8 gone 8:59 PM": 8:59 PM was the IRT
 //   restart, not the order leaving): an order reloaded after a restart (not yet heard of again, lqp::Open::conf false) counts as RESTING in the row
 //   text until it is heard of or dropped (lqp UNCONF_S, 10 min); then its real end (lqp::Gone): "47 pulled 9:15 PM", "47 gone 9:16 PM" (traded
 //   through) or "47 unseen since 8:59 PM" (never heard of again). leftFrom: the look-back reaches the wave's window start (at most 12 h); the
@@ -71,7 +72,7 @@ inline long long leftFrom(long long now, long long w0) {
 inline Rest restIn(const lqp::Tracker& T, int side, double lo, double hi, int edge, long long now, long long after, long long from) {
     Rest r;
     for (const auto& kv : T.live) { const lqp::Open& o = kv.second;
-        if (o.side != side || o.remnant || o.size <= 0 || !inBox(o.px, lo, hi, edge) || o.since + T.minRest > now) continue;   // (1.2.1) a reloaded order (conf false) counts
+        if (o.side != side || o.remnant || o.size <= 0 || !inBox(o.px, lo, hi, edge) || o.since + (T.restAllBox ? T.restFor(o.since) : T.minRest) > now) continue;   // (1.2.1) a reloaded order (conf false) counts; (1.10.0 review) the 3-hour chart: its box rest
         r.lots += o.size; if (!r.oldest || o.since < r.oldest) r.oldest = o.since; if (after > 0 && o.since >= after) r.fresh += o.size; }
     if (r.lots == 0) {
         {   // (1.2.1 review) the latest piece end in the box: segs are in t1 order, so walk back from `now` and stop at the first match

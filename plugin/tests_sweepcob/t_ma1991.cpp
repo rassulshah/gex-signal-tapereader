@@ -44,6 +44,6 @@ int main() {
       bool ok = true; for (const auto& p : Q) if (p.x1 >= (int)std::lround(v.X(70)) && p.x1 <= (int)std::lround(v.X(73))) ok = false; chk(ok && (int)Q.size() == n - 3 - 4, "a NaN close: the 4 segments that use it are left out"); }
     { swc::Engine Z; Z.htfMode = true; Z.setMarket("ES", 0.25, 10800); chk(swc::ma3Layout(Z, v).empty(), "no candles: nothing"); }
     { swc::View w = v; w.X = nullptr; chk(swc::ma3Layout(T, w).empty(), "no X: nothing"); }
-    chk(std::string(swc::VERSION) == "1.99.1", "version 1.99.1");
+    chk(std::string(swc::VERSION) == "1.99.2", "version 1.99.2");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

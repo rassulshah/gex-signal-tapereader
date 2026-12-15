@@ -77,7 +77,8 @@
 #endif
 
 #define LQP_T135 1796900220LL   // 2026-12-10 10:57 CT (local s): 1.3.5, the only version that booked traded-through orders as fills, was built after this
-#define LQP_VERSION "1.9.1"   // (1.9.1, 21:12 CT) a box's test counts only from when its first big order started counting
+#define LQP_VERSION "1.10.0"   // (1.10.0, 2026-12-15 Rassul 06:06 "build , but first show mockup", 07:10 "Full build", "Its own space at the right") the 3-hour chart: history from the nightly's full order data + the 3-minute recording, 5-min box rest, the column's own space
+// was #define LQP_VERSION "1.9.1"   // (1.9.1, 21:12 CT) a box's test counts only from when its first big order started counting
 // was #define LQP_VERSION "1.9.0"   // (1.9.0, 2026-12-13 19:39 CT Rassul "go"): the box minimum = 1 big order x 30 s (was 2 min), nightly-tunable per session (MIN_BOX_S*); rows say how their lots left ("40 pulled 7:21 PM")
 // was #define LQP_VERSION "1.8.0"   // (1.8.0, 2026-12-12 18:14 CT Rassul "yes" on the TgPoc mockup v1.0 - 17:48 "like the Tlpoc, i want to identify target poc too", 17:58 "TgPoc", 18:13 "it looks correct"): the column also shows the TgPoc (target POC, lqp::tgPocAt) - "TgPoc <px>" in its header next to the LPoc and a violet line from the extreme candle - and publishes its history for Price Wave's TgPoc badge (LRA_TGC_) and the nightly (TG event lines)
 // was #define LQP_VERSION "1.7.0"   // (1.7.0, 2026-12-11 21:32 CT Rassul "yes", add-ons "Feed the Levels Read, Nightly scoring and tuning, Letters on target and level nodes"): the column (LQP_COLUMN) draws pullback + target + level liquidity with lots and time, during / after a touch, feeds the Levels Read (LRA_PFQ_), publishes the LPoc history for Price Wave's TLpoc (LRA_LPC_) and its event lines; lsLiqProfile itself unchanged
@@ -96,6 +97,8 @@
 // was LQP_VERSION "1.2.1"   // (1.2.1: also the badges / options records read at any age - a chart IRT is not drawing (another tab) posts no fresh copy, and both profiles clear theirs when removed) (1.2.1, 2026-12-10 08:14 Rassul "there is no pullback , target or levels liquidity .. fix it"): the pullback / target boxes also follow Price Wave's latest Rly / Cob (no drawing needed); the strip's nodes brighter and their labels short enough to show
 // was LQP_VERSION "1.2.0"   // (1.2.0, 2026-12-10 Rassul "this really should be called the liquidity profile", "go"): the LEVEL STRIP between the Options Profile and the Key Levels column (LevelLiqLogic.h) - big resting orders at the key levels, their states, connectors, a 2-line read; the three profiles share ProfileBoard.h
 // was LQP_VERSION "1.1.0"   // (1.1.0: the target boxes beyond point 2 out to the 1.68 extension, LiqProfileLogic.h buildTargets)
+static const int LQC_GAP = 16;
+static const int LQC_HTF_LBL = 140;   // (1.10.0 review M2) room for Price Wave HTF's key-level labels between the last candle and the column (e.g. "PDH/ONH 7368.25")     // (1.10.0) the 3-hour chart's own space: the gap between the last candle and the column
 static const int LQC_COL_W = 210;   // (1.7.0, mockup v0.3: the lots and time inside each row) the column's width asked from the Limit Profile (it accepts 90..240; was 130)
 #ifndef LQC_HOST_VERSION
 #define LQC_HOST_VERSION LQP_VERSION   // lsLiquidityColumn's own version (LiquidityColumn.cpp sets it)
@@ -188,6 +191,10 @@ struct LQState {
     std::string evPath; long long evRowsAt = -1; std::set<std::string> evHave; std::string evBuf; long long evFails = 0, evLines = 0, evMs = -100000; bool evWriter = false; int rowsP = 0, rowsT = 0, rowsL = 0, rowsDuring = 0; long long rowsAt = -1; std::vector<std::pair<long long, double> > lpNew;
     bool histReady = false; bool tgFz = false; double tgFzPx = 0, tgFzAlt = 0;   // (1.8.0 review) the LPoc / TgPoc histories caught up with the closed candles (only then published); the TgPoc once its targets froze (reused, no rebuild)
     lqn::LpHist tgh; double tgAlt = -1; lqp::TgPick tgNow; std::vector<std::pair<long long, std::pair<double, double> > > tgNew; bool tgDrawn = false; std::string tgWhy = "-";   // (1.8.0) the TgPoc history (LRA_TGC_), its alt pick, the current pick, the new history lines
+    // (1.10.0) the 3-hour chart: what its history came from, and its own space on the right (no Limit Profile there)
+    long long htfMboSegs = 0, htf3mSegs = 0, htfOther = 0; int htfMboFiles = 0, htf3mFiles = 0; std::string htfNote = "-";
+    cb::UnitProbe mprobe; cb::MarginCtl mctl; int mppb = 0, mRead = -1, mGap = -1, needPx = 0, mAsked = -1; long long mSetOk = 0, mSetFail = 0;
+    cb::Peers mpeers; std::string mPeerWhy;   // (1.10.0 review M2) another indicator's right-side column on this chart (Limit Profile levels / dealer, Delta Profile ...): it owns the margin
     ~LQState() { delete dbo; }
 };
 
@@ -220,6 +227,16 @@ public:
     virtual int parmsApplyBody(void) { return RTX_OK; }
     virtual int parmsUpdtBody(unsigned int) { return RTX_OK; }
     virtual int draw(void);
+    // (1.10.0 second review H3b) the SDK: setChartOption is "available in parmsApply and pre calc calls" - the 3-hour column's margin is set here
+    // (as the Limit Profile / Delta Profile do), and still tried from calc
+    virtual int preCalc(void) {
+#if LQP_COLUMN
+        try { LQState* S = slot_.get(this, false); if (S && S->keyed) applyMargin(*S); } catch (...) {}
+        return RTX_OK;
+#else
+        return RTX_FAIL;
+#endif
+    }
     HostSlot<LQState> slot_;
     void clear() { LQState* S = slot_.get(this, false); if (S) { unload(*S); release(*S); clearBoard(*S); } slot_.release(this); }
     void clearBoard(LQState& S) { if (S.boardSym.empty()) return;
@@ -246,6 +263,9 @@ public:
     void loadParams(LQState& S);
     void loadDay(LQState& S, const std::string& path, long long now) { LQOpens o; readDay(S, path, o); reopenAll(S, o, now); }   // one file (tests)
     void readDay(LQState& S, const std::string& path, LQOpens& o);
+    void readOther(LQState& S, const std::string& path, const std::set<long long>& cov, std::set<long long>& add, long long& segs);   // (1.10.0)
+    void htfHistory(LQState& S, long long now);   // (1.10.0)
+    void applyMargin(LQState& S);   // (1.10.0)
     void reopenAll(LQState& S, const LQOpens& o, long long now);
     void openFeed(LQState& S);
     void drainFeed(LQState& S);
@@ -324,6 +344,8 @@ bool LiqProfile::identify(LQState& S) {
         S.latch.clear(); S.latchDay.clear(); S.latchSeq = 0;   // (1.3.2) another contract / bar size: its traces go
         S.tools.clear(); S.lcdOk = false; S.colOk = false; S.kPub = -1; S.toolStamp = -2; S.toolMs = -100000; S.n = 0; S.B.clear(); S.T.clear(); S.prof.clear(); S.profMs = -100000;
         if (feedChange) { delete S.dbo; S.dbo = nullptr; S.dboDead = false; S.blocked = false; S.attempt = 0; S.lastEventMs = -1; S.firstEvent = 0; S.tzSet = false; S.tzOff = 0; S.lastEvT = 0; }
+        S.htfMboSegs = S.htf3mSegs = 0; S.htfMboFiles = S.htf3mFiles = 0; S.htfNote = "-"; S.needPx = 0;   // (1.10.0)
+        S.mprobe = cb::UnitProbe(); S.mprobe.units = cb::PIXELS; S.mctl = cb::MarginCtl(); S.mppb = 0; S.mRead = S.mGap = S.mAsked = -1; S.mPeerWhy.clear();   // (1.10.0 review H3) OPT_RIGHT_MARGIN is in pixels (the SDK; live: read 414 = gap 414)
         S.trk = lqp::Tracker(); S.trk.big = lqp::bigLotsFor(S.mkt); S.trk.openMin = lqp::rthOpenMin(S.mkt); S.heart.clear(); S.lastHeart = 0; S.capNow = false; S.buf.clear(); S.paramStamp = -2; S.paramMs = -100000;
         S.colParamStamp = -2; S.colParamMs = -100000;   // (1.9.0 review H2) the new Tracker has no normals / box rest: read the column file again
         S.lvP = lvq::Params(); S.lvP.boxTicks = lvq::boxTicksFor(S.mkt); S.lvStamp = -2; S.lvMs = -100000; S.lvM = lvq::Memory(); S.lvR = lvq::Result(); S.lvLevels.clear(); S.slotOk = false;   // (1.2.0)
@@ -331,6 +353,7 @@ bool LiqProfile::identify(LQState& S) {
         const long long now = chartNow(S);
         const int days = spb >= 10800 ? 7 : 2;   // (review #8) a 3-hour+ window spans days
         { LQOpens ops; for (int d = days - 1; d >= 0; --d) readDay(S, dayFile(S, now - (long long)d * 86400), ops); reopenAll(S, ops, now); }   // (1.9.1) every file first
+        if (spb >= lqp::HTF_SPB) htfHistory(S, now);   // (1.10.0) the minutes its own files miss: the nightly's full order data, then the 3-minute recording
         S.trk.sortSegs();
         S.dayYmd = lqYmd(now); S.dayPath = dayFile(S, now);
         S.writer = lqTakeLock(S.dayPath, (const void*)&S, lqMs());
@@ -378,6 +401,41 @@ void LiqProfile::reopenAll(LQState& S, const LQOpens& O, long long now) {
         if (now - kv.second.first > lqp::REOPEN_S || now < kv.second.first || kv.second.first < lastLoad - 5) {   // too old to take back: unseen since that unload
             lqp::Open o = kv.second.second; o.seenT = kv.second.first; S.trk.unseenMark(o); continue; }
         lqp::Open o = kv.second.second; o.t0 = now; S.trk.reopen(kv.first, o, now, kv.second.first); ++S.reopened; }   // (1.4.0) unconfirmed until the exchange speaks of it
+}
+
+// (1.10.0, Rassul 2026-12-15 06:06-07:10 CT "build" the Liquidity Profile for the 3-hour chart) another source's day file: its pieces cut to
+// the minutes `cov` does not cover (the pieces only - never written back, never an open order), its fills / pulls / ends in those minutes, its
+// H minutes added to `add`; a piece that can never count in a 3-hour box (under HTF_BOX_S at its price by its end) is skipped
+void LiqProfile::readOther(LQState& S, const std::string& p, const std::set<long long>& cov, std::set<long long>& add, long long& segs) {
+    if (p.empty()) return;
+    std::string txt; if (!lqRead(p, txt, 32u * 1024 * 1024)) return;
+    std::vector<lqp::Seg> cut;
+    size_t i = 0; while (i < txt.size()) { size_t e = txt.find('\n', i); if (e == std::string::npos) e = txt.size(); std::string l = txt.substr(i, e - i); i = e + 1;
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (l.empty()) continue;
+        lqp::Seg s; lqp::Fill f; long long h = 0, oid = 0, saved = 0; int k = 0; lqp::Open op; lqp::Gone gn;
+        if (!lqp::parseLine(l, s, f, h, k, &oid, &op, &saved, &gn)) { ++S.loadedBad; continue; }
+        if (k == 3) { add.insert(lqp::minuteOf(h)); continue; }
+        if (k == 1) { if (s.t1 - s.since < lqp::HTF_BOX_S) continue; cut.clear(); lqp::clipSeg(s, cov, cut);
+            for (const lqp::Seg& x : cut) { S.trk.addSeg(x, false); ++segs; } continue; }
+        if (k == 2) { if (!cov.count(lqp::minuteOf(f.t))) S.trk.addFill(f, false); continue; }
+        if (k == 5) { if (!cov.count(lqp::minuteOf(f.t))) S.trk.addPull(f.t, f.side, f.px, f.lots, f.to, false); continue; }
+        if (k == 7) { if (!cov.count(lqp::minuteOf(gn.t))) S.trk.addGone(gn, false); continue; } }   // V / O lines: not ours
+}
+// (1.10.0) the 3-hour chart's history for the minutes its own day files (just read) do not cover: first the nightly's full order data
+// (<root>-<contract>-mbo-<day>.csv), then the 3-minute chart's recording (<root>-<contract>-180-<day>.csv) for what is still missing
+void LiqProfile::htfHistory(LQState& S, long long now) {
+    if (S.dayDir.empty()) return;
+    const std::string base = S.dayDir + LQP_SEP + S.root + "-" + S.symKey + "-";
+    std::set<long long> cov(S.heart.begin(), S.heart.end()), addM, add3;
+    for (int d = lqp::HTF_DAYS - 1; d >= 0; --d) { const std::string p = base + "mbo-" + lqYmd(now - (long long)d * 86400) + ".csv";
+        if (lqStamp(p) >= 0) { ++S.htfMboFiles; readOther(S, p, cov, addM, S.htfMboSegs); } }
+    cov.insert(addM.begin(), addM.end());
+    for (int d = lqp::HTF_DAYS - 1; d >= 0; --d) { const std::string p = base + "180-" + lqYmd(now - (long long)d * 86400) + ".csv";
+        if (lqStamp(p) >= 0) { ++S.htf3mFiles; readOther(S, p, cov, add3, S.htf3mSegs); } }
+    S.heart.insert(addM.begin(), addM.end()); S.heart.insert(add3.begin(), add3.end());   // coverage ("MBO nn% of pullback") counts every source
+    S.htfNote = std::to_string(S.htfMboFiles) + " full-data day files (" + std::to_string(S.htfMboSegs) + " pieces), " + std::to_string(S.htf3mFiles)
+              + " 3-minute recordings (" + std::to_string(S.htf3mSegs) + " pieces) for the minutes its own files miss";
 }
 
 void LiqProfile::feedBars(LQState& S) {
@@ -778,6 +836,7 @@ void LiqProfile::pump() {
     loadLvParams(*S); levelStrip(*S, chartNow(*S));   // (1.2.0) (1.7.0: the column too - its level rows, and LRA_PFQ_ for the Levels Read)
 #if LQP_COLUMN
     columnRows(*S, chartNow(*S)); lpHistory(*S); events(*S, chartNow(*S));   // (1.7.0)
+    applyMargin(*S);   // (1.10.0) a 3-hour chart's own space
 #endif
     board(*S);
     status(*S);
@@ -892,10 +951,25 @@ void LiqProfile::loadColParams(LQState& S) {
     S.colParamStamp = st; std::string txt; double t = lqn::TLPOC_ATR_DEF; lqn::Norms N;
     auto setNorms = [&](const lqn::Norms& x) { S.trk.normPb = x.pb; S.trk.normPbAsia = x.pbAsia; S.trk.normPbLon = x.pbLon;   // (1.9.0) the normal boxes (none = the zone average alone)
         S.trk.normTg = x.tg; S.trk.normTgAsia = x.tgAsia; S.trk.normTgLon = x.tgLon; S.normN = x.n;
-        S.trk.boxS = x.boxS > 0 ? x.boxS : lqp::MIN_BOX_S; S.trk.boxSAsia = x.boxSAsia; S.trk.boxSLon = x.boxSLon; };   // (1.9.0) the rest an order needs to count in a box
+        S.trk.boxS = x.boxS > 0 ? x.boxS : lqp::MIN_BOX_S; S.trk.boxSAsia = x.boxSAsia; S.trk.boxSLon = x.boxSLon;   // (1.9.0) the rest an order needs to count in a box
+        if (S.spb >= lqp::HTF_SPB) { S.trk.boxS = S.trk.boxSAsia = S.trk.boxSLon = lqp::HTF_BOX_S; S.trk.restAllBox = true;   // (1.10.0) 3-hour: 5 min at its price, every session;
+            S.trk.normPb = S.trk.normPbAsia = S.trk.normPbLon = S.trk.normTg = S.trk.normTgAsia = S.trk.normTgLon = 0; S.normN = 0; } };   // the 3-minute normals do not apply (the zone's own average)
     if (st < 0 || !lqRead(p, txt, 8 * 1024)) { S.tolAtr = t; setNorms(lqn::Norms()); S.colParamWhy = "no params file (default)"; return; }
     if (!lqn::parseParams(txt, S.mkt, t, S.colParamWhy, &N)) { S.tolAtr = lqn::TLPOC_ATR_DEF; setNorms(lqn::Norms()); S.colParamWhy += " - default"; return; }
     S.tolAtr = t; setNorms(N);
+}
+// (1.10.0) the 3-hour chart's own space: the right margin the column asked for in its last draw (gap + its width), in IRT's unit
+// (cb::UnitProbe from the measured gap, as the Limit Profile), set only from calc (the SDK: parmsApply / pre-calc calls); grows at once,
+// shrinks after 60 s; nothing asked while the Limit Profile gives the slot (needPx 0)
+void LiqProfile::applyMargin(LQState& S) {
+    if (S.spb < lqp::HTF_SPB || S.needPx <= 0) return;
+    // (second review) a Limit Profile slot: drawColumn sets needPx 0 when the slot is valid (inside the pane - only known while drawing), so no second check here
+    if (!S.mPeerWhy.empty()) return;   // (review M2) another indicator's column owns the right side
+    int ppb = 0; if (getChartOption(OPT_PIXELS_PER_BAR, &ppb) != RTX_OK || ppb <= 0) ppb = S.mppb;   // (review H3) live IRT: 0 - the bar width from the last draw (getPixelsPerBar)
+    if (S.mprobe.units == cb::BARS && ppb <= 0) return;   // the bar width unknown: never guess a margin
+    int cur = -1; if (getChartOption(OPT_RIGHT_MARGIN, &cur) != RTX_OK) cur = S.mRead;
+    const int v = S.mctl.want(S.needPx, ppb, S.mprobe.units, cur, lqMs()); if (v < 0) return;
+    S.mAsked = v; if (setChartOption(OPT_RIGHT_MARGIN, v) == RTX_OK) ++S.mSetOk; else { ++S.mSetFail; S.mctl.lastSet = -1; }   // (second review) refused (calc): the next preCalc asks at once
 }
 // the rows the column draws (after each profile pass, every 2 s): the published wave's pullback and target boxes, the level rows
 void LiqProfile::columnRows(LQState& S, long long now) {
@@ -1023,9 +1097,27 @@ void LiqProfile::drawColumn(LQState& S) {
     RCT pane; pane.getPaneRect(false);
     const int top = (int)pane.top, bot = (int)pane.bottom;
     bb::Rect R; std::string v;
-    const bool slot = !S.sym.empty() && bb::bbGet(bb::key("LRA_LCR_", S.sym, S.spb, S.chart), v) && bb::decBanner(v, -1, R) && R.r - R.l >= 90 && R.l > (int)pane.left && R.r <= (int)pane.right + 1;
-    if (!slot) { S.colPlace = "no slot (no Limit Profile 2.94.0+ or no room): nothing drawn"; return; }
-    S.colPlace = "Limit Profile slot " + std::to_string(R.l) + "-" + std::to_string(R.r);
+    bool slot = !S.sym.empty() && bb::bbGet(bb::key("LRA_LCR_", S.sym, S.spb, S.chart), v) && bb::decBanner(v, -1, R) && R.r - R.l >= 90 && R.l > (int)pane.left && R.r <= (int)pane.right + 1;
+    if (slot) { S.needPx = 0; S.colPlace = "Limit Profile slot " + std::to_string(R.l) + "-" + std::to_string(R.r); }
+    else if (S.spb >= lqp::HTF_SPB) {   // (1.10.0, Rassul 2026-12-15 "Its own space at the right") a 3-hour chart has no Limit Profile: the column asks the
+        // chart for its own right margin (applyMargin, from calc) and draws in it, between the last candle and the price scale
+        RCT scale; scale.getScaleRect(); int axisR = (int)pane.right; if (scale.left > pane.left && scale.left < pane.right && scale.right >= scale.left) axisR = scale.left - 2;
+        // (review M2) another indicator's column at the right (it owns OPT_RIGHT_MARGIN): stand down, never fight it for the margin
+        S.mpeers.step(S.sym, S.spb, S.chart, lqMs(), 0u); S.mPeerWhy.clear();
+        { static const char* const nm[] = { "Liquidity Profile", "Limit Profile levels", "Delta Profile", "Limit Profile", "big prints" };
+          for (int c = 0; c < cb::NCOL; ++c) if (S.mpeers.on[c] && S.mpeers.w[c] > 0) { S.mPeerWhy = nm[c]; break; } }
+        if (!S.mPeerWhy.empty()) { S.needPx = 0; S.colPlace = "no room: the " + S.mPeerWhy + " column owns the right side of this chart"; return; }
+        // (review M2) its own space leaves room for Price Wave HTF's key-level labels (drawn from 8 px right of the last candle)
+        S.needPx = LQC_COL_W + LQC_GAP + LQC_HTF_LBL;
+        { int ppb = (int)getPixelsPerBar(); if (ppb > 0) S.mppb = ppb; else if (getChartOption(OPT_PIXELS_PER_BAR, &ppb) == RTX_OK && ppb > 0) S.mppb = ppb; }   // (review H3) the bar width: available while drawing
+        int cur = -1; if (getChartOption(OPT_RIGHT_MARGIN, &cur) == RTX_OK) S.mRead = cur;
+        const long nb = getBarCount(); int vs = 0, ve = -1; S.mGap = -1;
+        if (nb > 1 && getVisibleBars(&vs, &ve) == RTX_OK && ve == (int)nb - 1) { PNT pe; pe.set((int)nb - 1, 0.0f, kBarRight); S.mGap = axisR - pe.h; S.mprobe.observe(S.mRead, S.mppb, S.mGap); }
+        if (S.mGap >= 0 && S.mGap < S.needPx - 10) { S.colPlace = "making room: asked for a " + std::to_string(S.needPx) + " px right margin (gap " + std::to_string(S.mGap) + " px)"; return; }
+        R.l = axisR - LQC_COL_W; R.r = axisR; R.t = (int)pane.top; R.b = (int)pane.bottom; slot = R.l > (int)pane.left + 60;
+        if (!slot) { S.colPlace = "no room on this chart"; return; }
+        S.colPlace = "own space (3-hour) " + std::to_string(R.l) + "-" + std::to_string(R.r) + (S.mGap < 0 ? std::string(" (last candle off screen)") : std::string()); }
+    else { S.needPx = 0; S.colPlace = "no slot (no Limit Profile 2.94.0+ or no room): nothing drawn"; return; }
     const int L = R.l, Rt = R.r, W = Rt - L, zf = 10, th = zf + 4;
     const COLOR bg = getBackgroundColor();
     lcBox(L, top, Rt, bot, bg);
@@ -1112,6 +1204,10 @@ void LiqProfile::drawColumn(LQState& S) {
 }
 std::string LiqProfile::columnStatus(const LQState& S) const {
     std::string o = "COLUMN," + S.colPlace + "\n";
+    if (S.spb >= lqp::HTF_SPB) {   // (1.10.0) the 3-hour chart: its history sources, its box rest and its own space
+        o += "COLUMN_HTF,history " + S.htfNote + ",box rest " + std::to_string(S.trk.boxS) + " s,own space asked " + std::to_string(S.needPx) + " px (margin read "
+           + std::to_string(S.mRead) + ", set " + std::to_string(S.mAsked) + ", unit " + (S.mprobe.units == cb::PIXELS ? std::string("px") : std::string("bars")) + ", ok " + std::to_string(S.mSetOk)
+           + ", fail " + std::to_string(S.mSetFail) + ", gap " + std::to_string(S.mGap) + " px)\n"; }
     if (!S.colOk) return o + "COLUMN_WAVE,none (tool " + std::to_string(S.kPub + 1) + " of " + std::to_string(S.tools.size()) + ")\n";
     const lqc::Col& c = S.col; const lqc::View& w = S.view;
     o += "COLUMN_WAVE," + std::string(c.dir > 0 ? "up" : "down") + ",origin " + lqc::num(c.org) + ",extreme " + lqc::num(c.ext) + ",t2 " + lqc::hm12(c.t2) + (c.frozen ? ",broken" : "") + ",cover " + lqc::num(c.cover) + ",minBox " + lqc::num(c.minBox) + " lots,box size = peak lots,normal box " + (c.norm > 0 ? lqc::num(c.norm) + " lots (nightly)" : std::string("none yet (zone average)"))
@@ -1158,7 +1254,7 @@ extern "C" cppExtension* CreateExtension(void) {
 #else
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.9.1");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.10.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

@@ -1,8 +1,14 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.4.1  (2026-12-13)
-// gex-build reads the version from this line:  p->setVersion("1.4.1")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.5.0  (2026-12-15)
+// gex-build reads the version from this line:  p->setVersion("1.5.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.5.0 (2026-12-15 Rassul 06:05 "the next thing is to build the liqudity profile for the htf", 06:06 "build , but first show mockup and lets see
+//          how we can find liquidity", 06:14 "add the zig zag wave", 07:10 "Full build", "Its own space at the right"; mockup htf-liquidity-mockup.html):
+//          ON A 3-HOUR CHART the column takes Price Wave HTF's latest Rly / wave over 3 ATR (Price Wave 1.99.2 posts it), reads 7 days back and, for
+//          the minutes its own day files miss, the nightly's full order data (LiqProfile\<root>-<contract>-mbo-<day>.csv, lra.liq_history) and
+//          then the 3-minute chart's recording; an order counts in a 3-hour box after 5 min at its price (no 3-minute normals); with no Limit
+//          Profile on the chart it asks for its own right margin and draws there (status COLUMN_HTF). The 3-minute charts: unchanged. Engine 1.10.0.
 //   1.4.1 (2026-12-13 21:12 CT Rassul "explain the nodes" - ES "P 3.2x" was lettered by a crossing at 8:21 PM, before its 20-lot offer existed at
 //          8:47 PM): a box is tested only from when its first big order started counting. LiqProfile.cpp / LiqProfileLogic.h 1.9.1.
 //   1.4.0 (2026-12-13 19:22-19:39 CT Rassul "no pullback liquidity is being identified", "also look at the nq target lqiudiity .. i dont see
@@ -33,5 +39,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.4.1"
+#define LQC_HOST_VERSION "1.5.0"
 #include "LiqProfile.cpp"
