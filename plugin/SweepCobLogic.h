@@ -42,7 +42,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.99.2";   // 1.99.2 (Rassul 2026-12-15 06:06-07:10 CT "build" the Liquidity Profile for the 3-hour chart): host only - Price Wave HTF posts LRA_PBA_ (the latest Rly / Cob / wave over 3 ATR) for lsLiquidityColumn on the 3-hour chart; and (06:47 "you can also implement the Tlpoc badge", 06:59 "Yes, add it to today's build") the TLpoc on the 3-hour chart from the 3-hour column's LPoc, with the 3-hour Tpoc's rules (0.20 ATR, no volume rule) - markTLpoc
+static const char* const VERSION = "1.99.3";   // 1.99.3 (Rassul 2026-12-15 08:09 CT "the lpoc and p from the htf should also be shown on the ltf 3m charts right ? maybe make them a darker color of blue. this will help identify that the lower time fram is approaching or at the higher time frame poc or lpoc", 08:17 "yes, go"; combined-read-mockup v1.1): the 3-hour P and LPoc on the 3-minute price chart in dark blue - Price Wave HTF posts LRA_HTL_ (symbol-wide), the 3-minute Price Wave draws it (htfLvLayout)
+// was static const char* const VERSION = "1.99.2";   // 1.99.2 (Rassul 2026-12-15 06:06-07:10 CT "build" the Liquidity Profile for the 3-hour chart): host only - Price Wave HTF posts LRA_PBA_ (the latest Rly / Cob / wave over 3 ATR) for lsLiquidityColumn on the 3-hour chart; and (06:47 "you can also implement the Tlpoc badge", 06:59 "Yes, add it to today's build") the TLpoc on the 3-hour chart from the 3-hour column's LPoc, with the 3-hour Tpoc's rules (0.20 ATR, no volume rule) - markTLpoc
 // was VERSION = "1.99.1";   // 1.99.1 (Rassul 2026-12-14 21:52 CT "also add a 3period ma ... if the close is above the 3 period ma in an uprotation, the immedicate trend is up and vice versa"; 21:58 the 3-hour chart, a coloured line, a simple MA of 3 closes, "Go, mockup first"): the 3-candle MA on Price Wave HTF
 // was VERSION = "1.99.0";   // 1.99.0 (Rassul 2026-12-14 21:13-21:22 CT, ES 3-hour chart "I also want a block profile on any wave that is above 3 atr", "i wanted it to draw this one also", "ok do it" - htf-block-mockup.html panel B): on the 3-hour chart (lsPriceWaveHTF) a block profile + P on every ZigZag wave over 3x the 10-candle ATR, not only Rlys / Cobs; no tests / R on those
 // was VERSION = "1.98.0";   // 1.98.0 (Rassul 2026-12-14 17:46 CT "change it to BV 50+ or BV Max 99+"): BarStopRun 1.2.0, the SR candle on BV 50+ or BVMax 99+ (1.97.0 never went live)
@@ -1549,6 +1550,118 @@ inline std::string wpPrice(double px, double tick)
 {
     int dec = 0; double t = tick; while (dec < 6 && std::fabs(t - std::round(t)) > 1e-7) { t *= 10; ++dec; }
     char b[32]; std::snprintf(b, sizeof b, "%.*f", dec, px); return b;
+}
+// (1.99.3) THE 3-HOUR LEVELS ON THE 3-MINUTE CHART (Rassul 2026-12-15 08:09-08:17 CT, mockup v1.1): Price Wave HTF posts the wave its Liquidity
+// column profiles - its P (the volume POC of the Rly / Cob or the wave over 3 ATR) and the column's LPoc with that LPoc's box (the column's 12 boxes
+// from the origin) and the 3-hour ATR(14) - as LRA_HTL_ keyed by the SYMBOL only (no bar size, no chart: the 3-minute chart of the same contract
+// reads it): "<ms>|<dir>|<origin>|<extreme>|<P>|<LPoc>|<box lo>|<box hi>|<ATR>|<active>" (0 = none for P / LPoc / box). The 3-minute Price Wave
+// draws them in dark blue: the LPoc dashed, P solid, thin; the LPoc box a faint band; a label right of the last candle with the distance from the
+// last close in points and 3-hour ATR; within HTFLV_AT_ATR (0.20, the 3-hour Tpoc / TLpoc allowance) the line thickens and the label reads "AT";
+// a level off the pane = an arrow label at its top / bottom edge.
+struct HtfLv { bool ok = false; int dir = 0, act = 0; double org = 0, ext = 0, P = 0, lpoc = 0, bLo = 0, bHi = 0, atr = 0; long long ms = -1; };
+static const unsigned C_HTFLV = 0x001D4ED8, C_HTFLV_BAND = 0x00112F82;   // dark blue; the band a dimmer blue, drawn translucent by the host (review L6)
+constexpr double HTFLV_BAND_MAX = 0.35;   // (review L6) no band when the LPoc box is over 35% of the pane tall (a blue wash over the candles)
+constexpr double HTFLV_AT_ATR = 0.20;
+inline std::string encHtl(long long ms, const HtfLv& h)
+{
+    char b[300]; std::snprintf(b, sizeof b, "%lld|%d|%.10g|%.10g|%.10g|%.10g|%.10g|%.10g|%.10g|%d", ms, h.dir, h.org, h.ext, h.P, h.lpoc, h.bLo, h.bHi, h.atr, h.act ? 1 : 0);
+    return b;
+}
+inline bool decHtl(const std::string& s, long long nowMs, long long maxAgeMs, HtfLv& out, std::string& why)
+{
+    out = HtfLv(); why.clear();
+    if (s.empty()) { why = "no 3-hour Price Wave"; return false; }
+    if (s.size() > 400) { why = "too long"; return false; }
+    std::vector<std::string> f; size_t a = 0; for (;;) { const size_t c = s.find('|', a); f.push_back(s.substr(a, c == std::string::npos ? std::string::npos : c - a)); if (c == std::string::npos || f.size() > 11) break; a = c + 1; }
+    if (f.size() != 10) { why = "fields"; return false; }
+    auto num = [](const std::string& x, double& v) { if (x.empty() || x.size() > 32) return false; char* e = nullptr; v = std::strtod(x.c_str(), &e); return e && *e == '\0' && std::isfinite(v); };
+    auto inum = [](const std::string& x, long long& v) { if (x.empty() || x.size() > 20) return false; char* e = nullptr; v = std::strtoll(x.c_str(), &e, 10); return e && *e == '\0'; };
+    HtfLv h; long long ms = -1, d = 0, act = 0;
+    if (!inum(f[0], ms) || ms < 0) { why = "stamp"; return false; }
+    if (nowMs >= 0 && (nowMs < ms || nowMs - ms > maxAgeMs)) { why = "stale (no 3-hour chart drawing)"; return false; }
+    if (!inum(f[1], d) || (d != 1 && d != -1)) { why = "direction"; return false; }
+    if (!num(f[2], h.org) || !num(f[3], h.ext) || !(h.org > 0) || !(h.ext > 0) || (d > 0 ? !(h.ext > h.org) : !(h.ext < h.org))) { why = "prices"; return false; }
+    if (!num(f[4], h.P) || !num(f[5], h.lpoc) || !num(f[6], h.bLo) || !num(f[7], h.bHi) || !num(f[8], h.atr) || h.P < 0 || h.lpoc < 0 || h.bLo < 0 || h.bHi < h.bLo || h.atr < 0) { why = "levels"; return false; }
+    if (!inum(f[9], act) || (act != 0 && act != 1)) { why = "active"; return false; }
+    const double lo = std::min(h.org, h.ext), hi = std::max(h.org, h.ext), m = hi - lo;   // the levels lie in the wave (a little tolerance)
+    auto inWave = [&](double x) { return x == 0 || (x >= lo - 0.01 * m && x <= hi + 0.01 * m); };
+    if (!inWave(h.P) || !inWave(h.lpoc) || !inWave(h.bLo) || !inWave(h.bHi)) { why = "levels outside the wave"; return false; }
+    if (!(h.P > 0) && !(h.lpoc > 0)) { why = "no P / LPoc yet"; return false; }
+    h.dir = (int)d; h.act = (int)act; h.ms = ms; h.ok = true; out = h; return true;
+}
+// the label text of one level: "3H LPoc 3775.1 · +9.3 · 0.28 ATR" ("· AT" within HTFLV_AT_ATR; no ATR part without an ATR)
+inline std::string htfLvText(const char* nm, double px, double lastC, double atr, double tick, bool at)
+{
+    const double d = px - lastC; char b[64];
+    std::string t = std::string("3H ") + nm + " " + wpPrice(px, tick);
+    if (at) return t + " \xB7 AT";
+    std::snprintf(b, sizeof b, " \xB7 %s%s", d >= 0 ? "+" : "-", wpPrice(std::fabs(d), tick).c_str()); t += b;
+    if (atr > 0) { std::snprintf(b, sizeof b, " \xB7 %.2f ATR", std::fabs(d) / atr); t += b; }
+    return t;
+}
+struct HtfLvDraw { std::vector<Prim> p; int bandY0 = -1, bandY1 = -1, bandX0 = 0, bandX1 = 0; };
+// the layout: lines from the pane's left to the last candle; labels right of it when they fit before labR (the price area's right edge, left of the
+// other indicators' columns: review H1) and clear of the boxes other indicators drew (v.keep); else the short form there; else the full label
+// right-aligned to end at the last candle, over its line (as the 3-minute P label). Every label stays inside the pane (a free row searched down,
+// then up: review M3); a label with no room is left out, never a blank box. At AT the dashed LPoc line is two 1 px dashed lines (a dashed pen
+// wider than 1 px draws solid in Windows: review H2). Nothing when lastC is not finite.
+inline HtfLvDraw htfLvLayout(const HtfLv& h, const View& v, double lastC, double tick, int labR = -1)
+{
+    HtfLvDraw o; if (!h.ok || !v.Y || !std::isfinite(lastC) || !(lastC > 0) || !(tick > 0)) return o;
+    const int xl = v.l, xr = std::max(v.l + 10, v.lastX), th = v.textH + 2;
+    const int R = std::min(v.r, labR > v.l ? labR : v.r) - 2;   // a label ends by here
+    auto tw = [&](const std::string& s) { return (v.textW ? v.textW(s) : (int)s.size() * 7) + 10; };
+    auto clearOf = [&](int x0, int y0, int x1, int y1) { for (const Prim& q : v.keep) if (q.x1 >= x0 && q.x0 <= x1 && q.y1 >= y0 && q.y0 <= y1) return false; return true; };
+    std::vector<std::pair<int, int> > used;   // label rows taken (y0, y1)
+    const int ylo = v.t + 1, yhi = v.b - th - 1;
+    auto freeNear = [&](int y) {   // a free label row near y inside the pane: y, then down / up by a row; INT_MIN = none
+        if (yhi < ylo) return INT_MIN;
+        auto cl = [&](int yy) { return std::max(ylo, std::min(yhi, yy)); };
+        auto ok = [&](int yy) { for (const auto& u : used) if (yy + th >= u.first && yy <= u.second) return false; return true; };
+        const int y0 = cl(y);
+        for (int k = 0; k < 10; ++k) for (int sg = 1; sg >= -1; sg -= 2) { if (k == 0 && sg < 0) continue; const int yy = cl(y0 + sg * k * (th + 2)); if (ok(yy)) return yy; }
+        return INT_MIN; };
+    auto put = [&](const std::string& t, int x0, int w, int yy) {
+        used.push_back(std::make_pair(yy, yy + th));
+        Prim f; f.k = 0; f.x0 = x0; f.x1 = x0 + w; f.y0 = yy; f.y1 = yy + th; f.col = C_HTFLV; o.p.push_back(f);
+        Prim tx; tx.k = 1; tx.s = t; tx.col = 0x00FFFFFF; tx.x0 = x0; tx.x1 = x0 + w; tx.y0 = yy; tx.y1 = yy + th; tx.ctr = true; o.p.push_back(tx); };
+    if (h.bHi > h.bLo && h.lpoc > 0) { int y0 = (int)std::lround(v.Y(h.bHi)), y1 = (int)std::lround(v.Y(h.bLo)); if (y0 > y1) std::swap(y0, y1);
+        y0 = std::max(y0, v.t); y1 = std::min(y1, v.b);
+        if (y1 > y0 && (double)(y1 - y0) <= HTFLV_BAND_MAX * (double)(v.b - v.t)) { o.bandY0 = y0; o.bandY1 = y1; o.bandX0 = xl; o.bandX1 = xr; } }
+    struct L { const char* nm; double px; bool dash; };
+    const L lv[2] = { { "LPoc", h.lpoc, true }, { "P", h.P, false } };
+    for (const L& q : lv) { if (!(q.px > 0)) continue;
+        const bool at = h.atr > 0 && std::fabs(q.px - lastC) <= HTFLV_AT_ATR * h.atr + 1e-9;
+        const int y = (int)std::lround(v.Y(q.px));
+        if (y < v.t || y > v.b) {   // off the pane: an arrow label at that edge (right of the last candle, else ending at it)
+            const bool up = y < v.t; const std::string t = std::string(up ? "\x5E " : "v ") + htfLvText(q.nm, q.px, lastC, h.atr, tick, false);
+            const int w = tw(t); int x0 = xr + 6; if (x0 + w > R) x0 = std::max(xl + 2, xr - 2 - w);
+            const int yy = freeNear(up ? v.t + 2 : v.b - th - 2); if (yy != INT_MIN) put(t, x0, w, yy);
+            continue; }
+        if (q.dash && at) {   // AT: the dashed line thicker = two 1 px dashed lines
+            for (int d = 0; d < 2; ++d) { Prim ln; ln.k = 2; ln.x0 = xl; ln.x1 = xr; ln.y0 = ln.y1 = std::min(v.b, y + d); ln.col = C_HTFLV; ln.dash = true; ln.thin = true; o.p.push_back(ln); } }
+        else { Prim ln; ln.k = 2; ln.x0 = xl; ln.x1 = xr; ln.y0 = ln.y1 = y; ln.col = C_HTFLV; ln.dash = q.dash; ln.thin = !at; o.p.push_back(ln); }
+        const std::string full = htfLvText(q.nm, q.px, lastC, h.atr, tick, at), shrt = std::string("3H ") + q.nm + (at ? " AT" : "");
+        bool done = false;
+        for (const std::string& t : { full, shrt }) { const int w = tw(t), x0 = xr + 6; if (x0 + w > R) continue;   // right of the last candle
+            const int yy = freeNear(y - th / 2); if (yy == INT_MIN || !clearOf(x0, yy, x0 + w, yy + th)) continue;
+            put(t, x0, w, yy); done = true; break; }
+        if (!done) { const int w = tw(full), x0 = std::max(xl + 2, xr - 2 - w);   // ending at the last candle, over its line
+            const int yy = freeNear(y - th - 2); if (yy != INT_MIN) put(full, x0, w, yy); } }
+    return o;
+}
+// the record Price Wave HTF posts for the wave its column profiles (P: the Rly / Cob's Wave POC or the big wave's block-profile P; the LPoc only
+// when the column's record is for this wave; its box = the column's box holding it: 12 from the origin)
+inline HtfLv htfLvOf(int dir, double org, double ext, double P, const LpFeed& F, double tick, double atr, bool act)
+{
+    HtfLv h; if (dir == 0 || !(org > 0) || !(ext > 0)) return h;
+    h.dir = dir; h.org = org; h.ext = ext; h.P = P > 0 && std::isfinite(P) ? P : 0; h.atr = atr > 0 && std::isfinite(atr) ? atr : 0; h.act = act ? 1 : 0;
+    const double tk = tick > 0 ? tick : 0.25;
+    const bool mine = F.dir == dir && !F.h.empty() && std::fabs(F.org - org) <= 0.5 * tk && std::fabs(F.ext - ext) <= 0.5 * tk;
+    if (mine) { const double L = F.h.back().second; const double span = std::fabs(ext - org), bs = span / 12.0;
+        if (L > 0 && std::isfinite(L) && bs > 0) { const double d = std::fabs(L - org); int i = (int)std::floor(d / bs + 1e-9); if (i > 11) i = 11; if (i < 0) i = 0;
+            h.lpoc = L; const double a = org + (double)dir * bs * i, b = org + (double)dir * bs * (i + 1); h.bLo = std::min(a, b); h.bHi = std::max(a, b); } }
+    h.ok = h.P > 0 || h.lpoc > 0; return h;
 }
 inline std::string wpVol(double v) { char b[24]; if (v >= 1000) std::snprintf(b, sizeof b, "%.1fk", v / 1000.0); else std::snprintf(b, sizeof b, "%.0f", v); return b; }
 // (1.65.0, Rassul 2026-12-07 13:34-13:53 CT "chop up the rly or cob into a number of boxes with a volume print in each box and then identifying the

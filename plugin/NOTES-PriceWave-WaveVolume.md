@@ -235,3 +235,38 @@ the Tlpoc badge"; 06:59 "Yes, add it to today's build". Built on 1.99.1 (not ins
   Regression: t_htf180 16, t_swc 49, t_tlpoc 31, t_tlpoc195 21, t_rev185 33, t_tgpoc193 20, t_wb 36, t_htfbig199 38, t_ma1991 23, t_tst, t_rev,
   t_lim191 39, t_livekey 3, t_bsr198 47, t_bsr_host198 11, t_rr192 12, t_pba1992 10, t_tlpoc_htf1992 30 (t_tune: the same 3 old failures).
   MinGW (real irtsdk.h) of the 5 builds: 0 errors, the same warnings.
+
+## 1.99.3 (2026-12-15) - the 3-hour P and LPoc on the 3-minute chart (dark blue)
+Rassul 2026-12-15 08:09 CT: "the lpoc and p from the htf should also be shown on the ltf 3m charts right ? maybe make them a darker color of
+blue. this will help identify that the lower time fram is approaching or at the higher time frame poc or lpoc.. what do you recommend ?";
+08:17 "yes, go" (combined-read-mockup v1.1, outputs cread2). Built on 1.99.2 (all three go in at the same IRT restart).
+- Price Wave HTF posts LRA_HTL_ keyed by the SYMBOL only (no bar size, no chart - the 3-minute chart of the same contract reads it):
+  "<ms>|<dir>|<origin>|<extreme>|<P>|<LPoc>|<box lo>|<box hi>|<ATR>|<active>" for the wave it posts in LRA_PBA_ - P = its Wave POC (a Rly /
+  Cob's) or its block-profile P (a wave over 3 ATR), the LPoc = the 3-hour Liquidity column's latest (only when its record is for this
+  wave), the LPoc's box = the column's box holding it (12 from the origin), the ATR(14) of the 3-hour chart (swc::htfLvOf / encHtl).
+- The 3-minute Price Wave reads it once a second (strict: decHtl; 15 min without a post = none) and draws, under everything: the LPoc
+  dashed and P solid in dark blue (#1D4ED8), thin, from the pane's left to the last candle; the LPoc box as a faint translucent band; a label
+  right of the last candle "3H LPoc 3775.1 · +9.3 · 0.28 ATR" (the distance from the last close); within 0.20 ATR (the 3-hour Tpoc / TLpoc
+  allowance) the line thickens and the label reads "3H LPoc 3775.1 · AT"; a level off the pane = an arrow label at that edge; a label that
+  would land on another indicator's box is shortened, else moved to the pane's left edge (swc::htfLvLayout). Status: HTF_LEVELS line.
+- Tests: t_htl1993 30 (the record round trip, stale / future / fields / NaN / outside the wave / direction, the LPoc box = the column's
+  box, P only when the column is on another wave, the layout: lines, labels, AT at 0.14 ATR and not at 0.21, the arrow, the band, a label
+  moved off another indicator's box, NaN; the hosts: the 3-minute chart reads and draws it, a stale post and another contract's post draw
+  nothing).
+- Independent review (2026-12-15 08:47, review_1993/FINDINGS.md) - all fixed:
+  H1 labels covered the other indicators' right-side columns (Key Levels, Liquidity, Options, LMT F, Delta start ~20 px right of the last
+     candle): the labels now end at the price area's right edge (cb::layout priceRight, as the Cob box); if they do not fit there, the short
+     form; else the full label ends at the last candle, over its line (as the 3-minute P label).
+  H2 at AT the LPoc line became solid (Windows draws a dashed pen wider than 1 px solid): now two 1 px dashed lines.
+  M3 labels at the pane edges were dropped or drawn as blank boxes: a free row is searched down then up inside the pane; a label with no
+     room is left out (never a blank box).
+  M4 an unpainted 3-hour chart (minimized / covered) let the 3-minute lines expire: Price Wave HTF re-stamps its last post every 5 s from calc.
+  L5 every 3-hour+ chart posted on every draw (a daily chart of the contract would make the lines flicker): only a 3-hour chart posts, on a
+     change or every 5 s; an empty value once when the wave loses its levels.
+  L6 the band could cover half the pane: none when the LPoc box is over 35% of the pane tall; a dimmer blue (#112F82).
+  L7 no test of the posting side: t_htlpost1993 (the ES 3-hour Dec 14 bars: the post with the column's LPoc, the 5 s re-stamp without a
+     draw, a daily chart posts nothing).
+  Tests: t_htl1993 37 (+ the label bound, the short form, the edge cases, two 1 px dashed lines at AT, the band rule), t_htlpost1993 4; the
+  regression (t_htf180, t_swc, t_tlpoc, t_tlpoc195, t_rev185, t_tgpoc193, t_wb, t_htfbig199, t_ma1991, t_tst, t_rev, t_lim191, t_livekey,
+  t_bsr198, t_bsr_host198, t_pba1992, t_tlpoc_htf1992, t_rr192, t_key176, t_wpoc171) passes; t_tune the same 3 old failures. MinGW (real
+  irtsdk.h) on the 5 builds: 0 errors, the same warnings (8 / 9 / 9 / 8 / 8, all in the SDK / pragma lines).
