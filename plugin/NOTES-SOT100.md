@@ -113,3 +113,10 @@ make bot lines thinner", 19:23 "build" (sot-mom-mockup-v5.html).
   Tests added: those rates per pane size / candle width (live and scrolled back), 0 touches, the 82 / 83 / 84 candle boundary, the shared
   scale only when segments end at the last candle, the live Momentum 80 value and label (host). The FILE comment lists MOM / MOM80.
 - Tests after the review: t_sot 202 / 0, t_sot_host 30 / 0 on each fixture (ASan / UBSan); MinGW vs the real irtsdk.h 0 / 0.
+
+## 1.2.1 (2026-12-14) - Momentum 80 removed, Momentum 40 grey again
+Rassul 2026-12-14 20:44 CT: "on the sot indicator, get rid of the 80 period and go back to having 40 period in gray".
+- The host no longer computes or passes Momentum 80 (no red line, no Mom 80 label, no MOM80 status line); Momentum 40 is dark grey
+  (0x808080) again and stays 1 px (his 19:22 "make bot lines thinner"). The engine keeps its two-line path (tested, unused).
+- Tests: t_sot 202 / 0, t_sot_host 28 / 0 on each fixture (one grey 1 px line, the Mom 40 label, no Mom 80, status MOM grey / no MOM80),
+  ASan / UBSan clean; MinGW vs the real irtsdk.h 0 / 0. A revert onto the reviewed 1.1.0 host path and the reviewed 1.2.0 engine.

@@ -1,4 +1,5 @@
-// tests_sot/t_sot.cpp (2026-12-13, SotLogic 1.0.0; 1.1.0 2026-12-14 + (7) Momentum 40; 1.2.0 2026-12-14 19:23 + (8) Momentum 40 green + Momentum 80 red, 1 px) - lsSOT's engine on the real ES / NQ 3-min candles (es_1201, nq_1201, es_1203):
+// tests_sot/t_sot.cpp (2026-12-13, SotLogic 1.0.0; 1.1.0 2026-12-14 + (7) Momentum 40; 1.2.0 2026-12-14 19:23 + (8) Momentum 40 + Momentum 80 (engine), 1 px;
+// 1.2.1 20:44: Momentum 40 grey again, the host passes no Momentum 80 - (8) keeps testing the engine's two-line path) - lsSOT's engine on the real ES / NQ 3-min candles (es_1201, nq_1201, es_1203):
 // (1) the ZigZag = swd::pivots (Price Wave / lsMFI), pivot for pivot, plus the dynamic last leg; (2) every candle's value = his two RTL formulas
 // evaluated independently, bar by bar, with Signal Statistics semantics (Ups#k / Dns#k = bars since the k-th most recent pivot signal at or before
 // the candle); (3) up values > 0 only on pivot highs, down < 0 only on pivot lows; (4) the ratio = |pts| / the previous same-side |pts|;
@@ -88,7 +89,7 @@ int main(int argc, char** argv) {
             if (p.fill && (p.col == sot::C_UPB || p.col == sot::C_DNB) && fb < 0) fb = (int)idx;
             if (!p.fill && !p.line && p.text.rfind("Mom 40 (3) ", 0) == 0) { lab = p.text; lp = p; } ++idx; }
           int cnt = 0; for (int i = v.first; i <= v.last; ++i) if (i > 0 && std::isfinite(M[(size_t)i]) && std::isfinite(M[(size_t)i - 1]) && i - 1 >= v.first) ++cnt;
-          ok(segs == cnt && segs > 0 && ins, f + " (1.1.0 / 1.2.0) one green 1 px segment per pair of visible candles, inside the pane (" + std::to_string(segs) + ")");
+          ok(segs == cnt && segs > 0 && ins, f + " (1.1.0 / 1.2.1) one grey 1 px segment per pair of visible candles, inside the pane (" + std::to_string(segs) + ")");
           ok(fb < 0 || mi < fb, f + " (1.1.0) the line is drawn under the bars");
           const int half = (v.b - v.t) / 2 - 4; ok(topY >= y0 - half - 1 && botY <= y0 + half + 1 && (topY <= y0 - half + 1 || botY >= y0 + half - 1), f + " (1.1.0) own scale: the biggest visible value reaches the edge less 4 px");
           const double lastV = M[(size_t)v.last]; char want[64]; std::snprintf(want, sizeof want, "Mom 40 (3) %s%.2f", lastV > 0 ? "+" : "", lastV);
@@ -139,7 +140,7 @@ int main(int argc, char** argv) {
           std::vector<double> bad(5, 1.0); int bl = 0; for (const sot::Prim& p : sot::layout(B, T, v, -1, 0.25, &bad)) if (p.line) ++bl; ok(bl == 0, f + " (1.1.0) a wrong-size momentum is ignored"); }
         // (8) (1.2.0) Momentum 40 green + Momentum 80 red, 1 px, one shared scale, 80 under 40, both labels clear of everything and of each other
         { const std::vector<double> M = sot::momentum(B), M8 = sot::momentum(B, sot::MOM80_N);
-          ok(sot::C_MOM == 0x0026C35Au && sot::C_MOM80 == 0x00E04848u && sot::MOM_W == 1 && sot::MOM80_N == 80, f + " (1.2.0) green 40, red 80, 1 px");
+          ok(sot::C_MOM == 0x00808080u && sot::C_MOM80 == 0x00E04848u && sot::MOM_W == 1 && sot::MOM80_N == 80, f + " (1.2.1) grey 40 (1.2.0 engine path: red 80), 1 px");
           bool val = (int)M8.size() == n; int nan0 = 0; for (int i = 0; i < n && i < 82; ++i) if (!std::isfinite(M8[(size_t)i])) ++nan0;
           for (int i = 82; val && i < n; ++i) { const double want = ((B[(size_t)i].c - B[(size_t)i - 80].c) + (B[(size_t)i - 1].c - B[(size_t)i - 81].c) + (B[(size_t)i - 2].c - B[(size_t)i - 82].c)) / 3.0;
               val = std::fabs(M8[(size_t)i] - want) < 1e-9; }
@@ -208,7 +209,7 @@ int main(int argc, char** argv) {
               sot::View vs = v; vs.first = 0; vs.last = cnt - 1; int rr = 0, l8 = 0; for (const sot::Prim& p : sot::layout(Sh, sot::thrusts(sot::pivots(Sh, true)), vs, -1, 0.25, &Ms, &M8s)) { if (p.line && p.col == sot::C_MOM80) ++rr; if (p.text.rfind("Mom 80", 0) == 0) ++l8; }
               ok(std::isfinite(M8s[(size_t)cnt - 1]) == (cnt >= 83) && rr == (cnt >= 84 ? 1 : 0), f + " (1.2.0) " + std::to_string(cnt) + " candles: " + std::to_string(rr) + " red segments, " + std::to_string(l8) + " labels"); }
           const std::string st = sot::statusText("SOT 1.2.0", "ES", "ESH7", 180, B, P, T, 0.25, &M, &M8);
-          ok(st.find("MOM,close - close 40 candles back, 3-candle simple average, green,") != std::string::npos && st.find("MOM80,close - close 80 candles back, 3-candle simple average, red,") != std::string::npos, f + " (1.2.0) status MOM + MOM80 lines"); }
+          ok(st.find("MOM,close - close 40 candles back, 3-candle simple average, grey,") != std::string::npos && st.find("MOM80,close - close 80 candles back, 3-candle simple average, red,") != std::string::npos, f + " (1.2.0) status MOM + MOM80 lines"); }
         // (6) the box
         const sot::Th* lastT = &T.back(); const std::vector<std::pair<std::string, unsigned> > b0 = sot::boxRows(B, T, -1, 0.25);
         ok(b0.size() == 2 && b0[0].first.find(lastT->side > 0 ? "Up thrust" : "Down thrust") == 0 && b0[0].first.find("SOT") == std::string::npos, f + " box: the latest thrust, no title row");
