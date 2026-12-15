@@ -26,10 +26,11 @@ int main() {
     const std::vector<swc::Prim> K = swc::keyLevelLayout(T, v, 0.25); int lines = 0, labs = 0; std::printf("K %zu L %zu\n", K.size(), T.L.size()); for (const auto& p : K) { if (p.k == 2) ++lines; if (p.k == 1) { ++labs; std::printf("label %s\n", p.s.c_str()); } }
     chk(lines > 20 && labs <= 4, "key-level lines; Dec 8 before its RTH open has no levels yet - no labels");
     {   // the chart up to Dec 7 2 PM (today = Dec 7, its RTH levels known): the unswept levels nearest price labelled
-        swc::Engine E7; E7.htfMode = true; E7.setMarket("ES", 0.25, 10800); for (const swc::Bar& b : E.B) { if (b.t > civ(2026, 12, 7, 14, 0)) break; E7.addBar(b); }
+        // (1.99.5) labels only for levels in play (within 1 ATR of the last candle): Dec 7 2 PM has none in play, so Nov 24 2 PM (ONH/AHI 7298.25, LHI, ONL)
+        swc::Engine E7; E7.htfMode = true; E7.setMarket("ES", 0.25, 10800); for (const swc::Bar& b : E.B) { if (b.t > civ(2026, 11, 24, 14, 0)) break; E7.addBar(b); }
         const swc::Engine T7 = swc::liveView(E7, nullptr); v.last = (int)T7.B.size() - 1; v.lastX = (int)v.X(v.last) + 5;
-        int l7 = 0; for (const auto& p : swc::keyLevelLayout(T7, v, 0.25)) if (p.k == 1) { ++l7; std::printf("Dec 7 label %s\n", p.s.c_str()); }
-        chk(l7 >= 1 && l7 <= 4, "Dec 7: 1-4 labels"); { bool sh = false; for (const auto& p : swc::keyLevelLayout(T7, v, 0.25)) if (p.k == 1 && p.s.find("AHI") != std::string::npos && p.s.find("AsiaHI") == std::string::npos) sh = true; chk(sh, "(1.81.0) labels: AHI not AsiaHI"); } }
+        int l7 = 0; for (const auto& p : swc::keyLevelLayout(T7, v, 0.25)) if (p.k == 1) { ++l7; std::printf("Nov 24 label %s\n", p.s.c_str()); }
+        chk(l7 >= 1 && l7 <= 4, "Nov 24 2 PM (was Dec 7): 1-4 labels"); { bool sh = false; for (const auto& p : swc::keyLevelLayout(T7, v, 0.25)) if (p.k == 1 && p.s.find("AHI") != std::string::npos && p.s.find("AsiaHI") == std::string::npos) sh = true; chk(sh, "(1.81.0) labels: AHI not AsiaHI"); } }
     v.htf = false; chk(swc::keyLevelLayout(T, v, 0.25).empty(), "3-min chart: no key-level lines");
     swc::WaveBox b; b.kind = 2; b.jx = 2.13; b.vol = 123456; chk(swc::wbText(b, true) == "2.1x" && swc::wbText(b, false) == "2.1x 123.5k", "compact box text = the ratio only");
     swc::WaveBox b0; b0.vol = 5000; chk(swc::wbText(b0, true).empty(), "plain box: no text when compact");

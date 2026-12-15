@@ -330,3 +330,18 @@ Rassul 2026-12-15:
   - t_dt1994 is now 43 checks (+ the unit under the badge with its text, the 3-hour label as an obstacle, the ratio flipping left, no ratio without earlier delta, the wave started inside the band, the 3-hour extreme printed on / after the pivot).
   - The regression passes (t_tune the same 3 old failures).
   - MinGW: 0 errors on the 5 builds, warnings 8 / 9 / 9 / 8 / 8 as before.
+
+## 1.99.5 (2026-12-15) - 3-hour key-level lines only where IN PLAY
+- Request: Rassul 15:40 CT (ES 3-hour screenshot, three circled lines) "remove levels that are not in play"; 15:42 form "Within 1 ATR of price
+  (Recommended)", "Go, mockup first"; 15:43 "go". Mockup: key-levels-in-play-mockup v1.0 (outputs/klplay1).
+- SweepCobLogic.h keyLevelLayout: a key-level line (ON / London / Asia / prior day / prior week) is drawn only on runs of candles where the level is
+  within KL_REACH_ATR (1.0) x the 3-hour ATR(14, Wilder, through the candle before) of the candle's high (high level) / low (low level) - klInPlay();
+  it comes back when price returns. The current session's labels: only levels in play at the last candle. Sweep tick: only at the end of a drawn line.
+- Effect on his ES 3-hour Dec 1-15: key-level line length 3,376 px -> 2,232 px; PWH 7368 (7 ATR away) gone from Dec 14 on; the Dec 3 PD / Asia
+  highs and the Dec 11 Asia high shown only while in reach; ONH/AHI 7126 and LHI 7116 labels gone at Dec 15 4 PM (1.9 ATR above the candle).
+- Independent review (review_1995/FINDINGS.md): S1 sweep ticks without a line (scrolled back / 1 px a candle) - fixed (endDrawn); S2 the test only
+  checked one way - t_kl1995 now has a two-way coverage check (573 candle x level pairs, 0 mismatches, 20 levels in 2+ pieces), the scrolled-back /
+  zoomed-out no-lone-tick checks and the no-look-ahead unit case; L1 the ATR fallback used the candle's own range at candle 14 - removed; L2 t_htf180
+  wording. Not changed: labels use the forming candle's partial high / low (= "in play at the last candle").
+- Tests: t_kl1995 24 checks; t_htf180 (the label check moved from Dec 7 2 PM, no level in play, to Nov 24 2 PM); full regression as 1.99.4
+  (t_tune the same 3 old failures). MinGW (real irtsdk.h) 0 errors, warnings as 1.99.4.

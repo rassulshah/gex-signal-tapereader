@@ -42,7 +42,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.99.4";   // 1.99.4 (Rassul 2026-12-15 09:18-09:32 CT "a buy or sell trigger which is based on delta", delta-trigger-mockup v1.2, "Yes show mockup"): the DELTA ARROW after a Tpoc / TLpoc and at the 3-hour P / LPoc (deltaMarks / dtLayout)
+static const char* const VERSION = "1.99.5";   // 1.99.5 (Rassul 2026-12-15 15:40 CT "remove levels that are not in play", 15:42 "Within 1 ATR of price (Recommended)", 15:43 "go"; key-levels-in-play mockup v1.0): 3-hour key-level lines only where in play (within 1 ATR of the candle), labels only in play at the last candle
+// was static const char* const VERSION = "1.99.4";   // 1.99.4 (Rassul 2026-12-15 09:18-09:32 CT "a buy or sell trigger which is based on delta", delta-trigger-mockup v1.2, "Yes show mockup"): the DELTA ARROW after a Tpoc / TLpoc and at the 3-hour P / LPoc (deltaMarks / dtLayout)
 // was static const char* const VERSION = "1.99.3";   // 1.99.3 (Rassul 2026-12-15 08:09 CT "the lpoc and p from the htf should also be shown on the ltf 3m charts right ? maybe make them a darker color of blue. this will help identify that the lower time fram is approaching or at the higher time frame poc or lpoc", 08:17 "yes, go"; combined-read-mockup v1.1): the 3-hour P and LPoc on the 3-minute price chart in dark blue - Price Wave HTF posts LRA_HTL_ (symbol-wide), the 3-minute Price Wave draws it (htfLvLayout)
 // was static const char* const VERSION = "1.99.2";   // 1.99.2 (Rassul 2026-12-15 06:06-07:10 CT "build" the Liquidity Profile for the 3-hour chart): host only - Price Wave HTF posts LRA_PBA_ (the latest Rly / Cob / wave over 3 ATR) for lsLiquidityColumn on the 3-hour chart; and (06:47 "you can also implement the Tlpoc badge", 06:59 "Yes, add it to today's build") the TLpoc on the 3-hour chart from the 3-hour column's LPoc, with the 3-hour Tpoc's rules (0.20 ATR, no volume rule) - markTLpoc
 // was VERSION = "1.99.1";   // 1.99.1 (Rassul 2026-12-14 21:52 CT "also add a 3period ma ... if the close is above the 3 period ma in an uprotation, the immedicate trend is up and vice versa"; 21:58 the 3-hour chart, a coloured line, a simple MA of 3 closes, "Go, mockup first"): the 3-candle MA on Price Wave HTF
@@ -1922,9 +1923,19 @@ inline std::vector<Prim> ma3Layout(const Engine& T, const View& v)
 // the last close, levels at the same price on one label ("ONH/LonHI"), labels never overlapping. Colours: ON grey, London purple, Asia amber,
 // prior day orange, prior week blue (2 px).
 inline unsigned klDim(unsigned c) { const unsigned r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255; return ((r * 45 / 100) << 16) | ((g * 45 / 100) << 8) | (b * 45 / 100); }
+// (1.99.5, Rassul 2026-12-15 15:40 CT "remove levels that are not in play", 15:42 "Within 1 ATR of price (Recommended)", 15:43 "go") a key-level
+// line is drawn only on the candles where it is IN PLAY: within KL_REACH_ATR x the 3-hour ATR(14) (Wilder, through the candle before) of that
+// candle's high (a high level) / low (a low level); it comes back when price returns within reach (one line per run of in-play candles). The
+// current session's labels: only levels in play at the last candle. The sweep tick is always in play (the candle traded through the level).
+static const double KL_REACH_ATR = 1.0;
+inline bool klInPlay(const Engine& E, const std::vector<double>& at, int i, double x, bool hi) {
+    const int n = (int)E.B.size(); if (i < 0 || i >= n) return false;
+    double a = i > 0 ? at[(size_t)i - 1] : 0.0; if (!(a > 0)) return true;   // no ATR yet (first 14 candles): as before; (review L1) never the candle's own range
+    const Bar& b = E.B[(size_t)i]; const double d = hi ? x - b.h : b.l - x; return d <= KL_REACH_ATR * a; }
 inline std::vector<Prim> keyLevelLayout(const Engine& E, const View& v, double tick)
 {
     std::vector<Prim> out; const int n = (int)E.B.size(); if (!v.htf || n < 2 || !v.X || !v.Y || (int)E.cls.size() != n || !(tick > 0)) return out;
+    const std::vector<double> klAtr = wilderAtr(E, 14);   // (1.99.5) the reach
     static const char* const NM[] = { "ONH", "ONL", "LonHI", "LonLO", "AsiaHI", "AsiaLO", "PDH", "PDL", "PWH", "PWL" };
     auto fam = [](const std::string& nm) { return nm.compare(0, 2, "ON") == 0 ? 0 : nm.compare(0, 3, "Lon") == 0 ? 1 : nm.compare(0, 4, "Asia") == 0 ? 2 : nm.compare(0, 2, "PD") == 0 ? 3 : 4; };
     static const unsigned COL[5] = { 0x009CA3AF, 0x00A78BFA, 0x00FBBF24, 0x00F97316, 0x003B82F6 };
@@ -1942,12 +1953,18 @@ inline std::vector<Prim> keyLevelLayout(const Engine& E, const View& v, double t
             if (s0 < 0) continue;
             int sw = -1; for (int i = s0; i <= z; ++i) if (hi ? E.B[(size_t)i].h > x + tick * 0.25 : E.B[(size_t)i].l < x - tick * 0.25) { sw = i; break; }
             const unsigned c = cur ? COL[f] : klDim(COL[f]);
-            const int x0 = (int)std::lround(v.X(s0) - v.bw * 0.5), y = (int)std::lround(v.Y(x));
-            int x1 = sw >= 0 ? (int)std::lround(v.X(sw)) : (cur ? v.lastX : (int)std::lround(v.X(z) + v.bw * 0.5));
-            x1 = std::min(x1, v.lastX); if (x1 <= std::max(x0, v.l) || y < v.t || y > v.b) continue;
-            Prim l; l.k = 2; l.thin = f != 4; l.x0 = std::max(x0, v.l); l.x1 = x1; l.y0 = l.y1 = y; l.col = c; out.push_back(l);
-            if (sw >= 0) { Prim t; t.k = 2; t.thin = false; t.x0 = t.x1 = x1; t.y0 = y - 4; t.y1 = y + 4; t.col = c; out.push_back(t); }
-            if (cur && sw < 0) { bool m = false; for (Lab& q : lab) if (std::fabs(q.v - x) < tick * 0.5) { q.nm += "/" + nm; m = true; break; } if (!m) lab.push_back(Lab{ nm, x, COL[f] }); } } }
+            const int y = (int)std::lround(v.Y(x)); if (y < v.t || y > v.b) continue;
+            const int iz = sw >= 0 ? sw : z;   // the line's last candle
+            int xEnd = sw >= 0 ? (int)std::lround(v.X(sw)) : (cur ? v.lastX : (int)std::lround(v.X(z) + v.bw * 0.5)); xEnd = std::min(xEnd, v.lastX);
+            // (1.99.5) one line per run of in-play candles s0..iz
+            bool endDrawn = false;   // (review S1) the sweep tick only at the end of a drawn line
+            for (int i = s0; i <= iz; ) { if (!klInPlay(E, klAtr, i, x, hi)) { ++i; continue; }
+                int j = i; while (j + 1 <= iz && klInPlay(E, klAtr, j + 1, x, hi)) ++j;
+                const int xa = (int)std::lround(v.X(i) - v.bw * 0.5); const int xb = j == iz ? xEnd : std::min(v.lastX, (int)std::lround(v.X(j) + v.bw * 0.5));
+                if (xb > std::max(xa, v.l)) { endDrawn = j == iz; Prim l; l.k = 2; l.thin = f != 4; l.x0 = std::max(xa, v.l); l.x1 = xb; l.y0 = l.y1 = y; l.col = c; out.push_back(l); }
+                i = j + 1; }
+            if (sw >= 0 && endDrawn) { Prim t; t.k = 2; t.thin = false; t.x0 = t.x1 = xEnd; t.y0 = y - 4; t.y1 = y + 4; t.col = c; out.push_back(t); }
+            if (cur && sw < 0 && klInPlay(E, klAtr, n - 1, x, hi)) { /* (1.99.5) labelled only while in play */ bool m = false; for (Lab& q : lab) if (std::fabs(q.v - x) < tick * 0.5) { q.nm += "/" + nm; m = true; break; } if (!m) lab.push_back(Lab{ nm, x, COL[f] }); } } }
     // (1.81.0, Rassul 2026-12-08 14:38 CT "draw a small white line indicating the level that the rly or tst swept", 14:39 "build") a short white
     // line (3 candles) at the key level each Rly broke (its badge's 2nd line, on the first candle of the wave that crossed it) and each test's pivot
     // swept (on the pivot candle); the level's price from the session of those candles
