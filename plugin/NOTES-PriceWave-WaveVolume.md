@@ -163,3 +163,30 @@ Rassul 2026-12-14 17:46 CT: "change it to BV 50+ or BV Max 99+". 1.97.0 (BVMax 5
 - Independent review (2026-12-14): no blockers (47/47 on its own copy; 3 mutated rules - 1.1.0, AND, BV only - each fail the suite; BV =
   the pane's BV on 129k random candles). Done from it: the random test now also checks BV, the turned-away reasons asserted for the
   rejected runs, the BV 50 boundary checked exactly.
+
+## 1.99.0 (2026-12-14) - a block profile on every 3-hour wave over 3 ATR
+Rassul 2026-12-14 21:13 CT (ES 3-hour chart): "I also want a block profile on any wave that is above 3 atr . so will it draw a profile from
+the low 6990 on up also ?"; 21:15 "show me mockup"; 21:21 (his manual block profile on that wave, P 7053.00) "i wanted it to draw this one
+also"; 21:22 "ok   do it".
+- On the 3-hour chart (Price Wave HTF) every ZigZag wave bigger than 3 x the 10-candle ATR (the same size test as the 3-hour Rly: RLY_TR_X 3,
+  RLY_TR_N 10, at the candle that confirmed the wave; the forming wave at the last candle) gets a block profile and its P, like a Rly / Cob.
+  swc::bigWave; swc::blockWaves now takes Rly || Cob || bigWave (3-hour only). Those waves are NOT Rlys: no Tst / Tbo / Tor / Tpoc / R from
+  them, and the Tpoc's P (Engine::poc) still comes from Rlys / Cobs only. The 3-minute chart is unchanged (bigWave is false there).
+- ES today: the up wave 6990.50 -> 7197.75 (3.3x ATR, not a Rly: no close over 7368, no 20-candle high) and the forming down wave
+  7197.75 -> 7038.75 (3.5x) gain profiles; the Dec 7-9 waves (2.1-2.3x) and the newest wave (1.3x) do not. The up wave keeps its 1.98.0
+  Tbo + R (it is a pullback of the down Rly). The P comes from IRT's volume at price, so it should match his manual BProf (7053.00).
+- Tests: tests_sweepcob/t_htfbig199.cpp (20: the waves picked on the ES data, every non-Rly profile wave over 3 ATR, badges unchanged from
+  1.98.0 - checked wave by wave against the 1.98.0 engine, only the profile list differs -, no test / R after the new profiles, the 3-minute
+  and non-HTF engines never big, the cap of 12, NaN / empty / out of range, the profile's boxes + compact P). Regression: t_htf180 16,
+  t_swc 49, t_tlpoc 31, t_tlpoc195 21, t_rev185 33, t_tgpoc193 20, t_wb 36, t_tst, t_rev, t_lim191 39, t_livekey 3, t_bsr198 47,
+  t_bsr_host198 11 (t_tune: the same 3 old failures). MinGW syntax check of the 5 builds: 0 errors, the same warnings as 1.98.0.
+- Independent review (2026-12-14): no blockers (bigWave = the Rly's own size test; every wave flag identical to 1.98.0 on every prefix of the
+  ES data; the profile map stays at 12). Done from it: (1) NO OVERLAPS on the 3-hour chart (swc::wavePocLayoutAll): a column ends before the
+  next column and before a ZigZag badge / text in its price span (the ZigZag is now laid out first, still drawn last), its ratio text only
+  where it fits; a P line stops at the next column whose price span holds it; a P label takes the first place clear of the columns, badges and
+  labels (over the line's end, under it, left of its column). Checked on the ES data at 20 / 12 / 8 px a candle (8 px: one P label with no
+  clear place left). Other charts: drawn exactly as 1.98.0 (tested). (2) A profile whose volume at price is not loaded yet is retried every
+  5 s (was: on the next candle - 3 hours on a 3-hour chart). (3) The 12 profile slots: a big wave never pushes out a Rly / Cob's profile.
+  (4) Tests for the exact rule: 2.95x / 3.05x / exactly 3.0x, a gap candle (true range, not high - low), the ATR at the confirming candle,
+  every 3-hour Rly also over 3 ATR - t_htfbig199.cpp now 38 checks (the overlap checks fail on the pre-fix layout: 5 failures).
+- Not verified until his IRT restart: the profiles on his live 3-hour charts.

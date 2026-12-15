@@ -26,6 +26,7 @@
 //            that wave); one that holds the origin and has a ratio <= 0.7 is an Lvp.
 #pragma once
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -41,7 +42,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.98.0";   // 1.98.0 (Rassul 2026-12-14 17:46 CT "change it to BV 50+ or BV Max 99+"): BarStopRun 1.2.0, the SR candle on BV 50+ or BVMax 99+ (1.97.0 never went live)
+static const char* const VERSION = "1.99.0";   // 1.99.0 (Rassul 2026-12-14 21:13-21:22 CT, ES 3-hour chart "I also want a block profile on any wave that is above 3 atr", "i wanted it to draw this one also", "ok do it" - htf-block-mockup.html panel B): on the 3-hour chart (lsPriceWaveHTF) a block profile + P on every ZigZag wave over 3x the 10-candle ATR, not only Rlys / Cobs; no tests / R on those
+// was VERSION = "1.98.0";   // 1.98.0 (Rassul 2026-12-14 17:46 CT "change it to BV 50+ or BV Max 99+"): BarStopRun 1.2.0, the SR candle on BV 50+ or BVMax 99+ (1.97.0 never went live)
 // was VERSION = "1.97.0";   // 1.97.0 (Rassul 2026-12-14 15:55-16:05 CT, copper 7:21 AM ONL run "its not there", "so maybe it is better to also allow BVMax", "are you sure , i have BVMax at 99+", "just look for the the BVmax"): Price Wave's own SR candle (BarStopRun.h 1.1.0) needs BVMax 50+ (the larger of BV and BVG / BVR, as the Volume pane) - the 2x / BV 10 spike test and the BV 50 check are gone
 // was VERSION = "1.96.0";   // 1.96.0 (Rassul 2026-12-14 10:10-10:31 CT "why is there no stop run badge on copper ?", "i am not using stop spike indicator , can another indicator place the badge instead ?", "the way it was designed before", the deeper rule; sr-badge-mockup.html v0.1, "Go, mockup first"): with no lsStopSpike journal of today, Price Wave decides the SR / SRc / c itself on the closed candles (BarStopRun.h 1.0.0 = Stop Spike's rules, the spike = candle volume) and the RS box's SR row shows those; a level's stops run once - only the FIRST run of a key level gets a badge (10:33 "the first run was the stop run of the key level and it was already found , so lets just keep it like that .. build the badge"); (10:37 "remove these stp badges") no Stp badge (SHOW_STP)
 // was VERSION = "1.95.0";   // 1.95.0 (Rassul 2026-12-14 05:55-06:12 CT, tlpoc-rule.html v0.1: "i define it as the pivot high touches it without the low of the uppivot going above it or it can go above it but the high cannot go beyond 1 atr above the lpoc"; case D "Still a TLpoc", ATR "any", case C "Keep the small allowance", "Go, build now"): a TLpoc also when the pivot candle is WHOLLY past the LPoc, as long as its extreme stops within 1 ATR(14) past it (case E; more than 1 ATR = no, case F). Unchanged: a pivot candle still touching the LPoc is a TLpoc however far its extreme goes (case D), the allowance short of it (case C), every other rule
@@ -1573,30 +1575,51 @@ inline long long blockCutoff(const Engine& D)
         if (s1 > om && (s0 <= om || newDay) && s1 <= om + 3600) return D.B[i - 1].t; }
     return 0;
 }
+// (1.99.0, Rassul 2026-12-14 21:13 CT "I also want a block profile on any wave that is above 3 atr", 21:22 "ok do it") a 3-HOUR wave bigger than
+// RLY_TR_X (3) x the RLY_TR_N (10)-candle ATR at the candle that confirmed it (the live wave: the last candle) - the same size test as the 3-hour
+// Rly (rlyOf). It gets a block profile + P like a Rly / Cob; it is NOT a Rly (no Tst / Tbo / Tor / R from it).
+inline bool bigWave(const Engine& D, size_t k) {
+    if (!D.htf() || k >= D.W.size()) return false;
+    const Wave& w = D.W[k]; const int n = (int)D.B.size(); if (w.s < 0 || w.e <= w.s || w.e >= n || w.dir == 0) return false;
+    const int c = std::min(w.conf >= 0 ? w.conf : n - 1, n - 1); if (c < RLY_TR_N) return false;
+    double tr = 0; for (int i = c - RLY_TR_N + 1; i <= c; ++i) { const Bar& b = D.B[(size_t)i]; const double pc = D.B[(size_t)i - 1].c; tr += std::max(b.h, pc) - std::min(b.l, pc); }
+    tr /= RLY_TR_N;
+    const double size = w.dir > 0 ? D.B[(size_t)w.e].h - D.B[(size_t)w.s].l : D.B[(size_t)w.s].h - D.B[(size_t)w.e].l;
+    return std::isfinite(tr) && tr > 0 && std::isfinite(size) && size > RLY_TR_X * tr;
+}
 inline std::vector<int> blockWaves(const Engine& D, int cap = WB_MAXW)
-{   // wave indices, oldest first
-    std::vector<int> out; const long long cut = D.htf() ? 0 : blockCutoff(D);   // (1.80.0) 3-hour: the newest 12 Rlys / Cobs, any day
-    for (int k = (int)D.W.size() - 1; k >= 0 && (int)out.size() < cap; --k) { const Wave& w = D.W[(size_t)k];
-        if (!(w.rly || w.cob) || w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size()) continue;   // (1.69.1, Rassul 20:21 "start drawing as soon at the rly starts to qualify") the forming / provisional wave too (was: not live)
+{   // wave indices, oldest first: the newest 12 Rlys / Cobs (3-minute: since the last RTH open; 3-hour: any day) and (1.99.0, 3-hour) the waves
+    // over 3 ATR (bigWave) in the slots the Rlys / Cobs leave free - a big wave never pushes a Rly / Cob's profile out
+    std::vector<int> cand, out; const long long cut = D.htf() ? 0 : blockCutoff(D);   // (1.80.0) 3-hour: any day
+    if (cap <= 0) return out;
+    for (int k = (int)D.W.size() - 1; k >= 0 && (int)cand.size() < cap * 4; --k) { const Wave& w = D.W[(size_t)k];
+        if (!(w.rly || w.cob || bigWave(D, (size_t)k)) || w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size()) continue;   // (1.99.0) 3-hour: + every wave over 3 ATR   // (1.69.1, Rassul 20:21 "start drawing as soon at the rly starts to qualify") the forming / provisional wave too (was: not live)
         if (D.B[(size_t)w.s].t <= cut) break;
-        out.push_back(k); }
-    std::reverse(out.begin(), out.end()); return out;
+        cand.push_back(k); }
+    int nR = 0; for (int k : cand) if (D.W[(size_t)k].rly || D.W[(size_t)k].cob) ++nR;
+    const int bigSlots = cap - std::min(nR, cap); int tR = 0, tB = 0;
+    for (int k : cand) { const Wave& w = D.W[(size_t)k]; if (w.rly || w.cob) { if (tR < cap) { out.push_back(k); ++tR; } } else if (tB < bigSlots) { out.push_back(k); ++tB; } }
+    std::sort(out.begin(), out.end()); return out;
 }
 inline int barAt(const Engine& D, long long t)
 {   // the candle ending at t, -1 = not in the history
     size_t lo = 0, hi = D.B.size(); while (lo < hi) { const size_t m = (lo + hi) / 2; if (D.B[m].t < t) lo = m + 1; else hi = m; }
     return lo < D.B.size() && D.B[lo].t == t ? (int)lo : -1;
 }
-inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double tick)
+inline bool primHit(const Prim& a, const Prim& b) { return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1; }
+// (1.99.0) capR = the column's right edge at most (the next column / a badge starts there), lineCap = the P line's end at most, block = what the
+// P label must not cover (the other columns, the ZigZag badges, labels already placed); all off by default (the 3-minute chart: unchanged)
+inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double tick, int capR = INT_MAX, int lineCap = INT_MAX, const std::vector<Prim>* block = nullptr)
 {
     std::vector<Prim> out; if (!P.ok || !v.X || !v.Y || !(tick > 0) || P.s < v.first - 400) return out;
     const int sx = (int)std::lround(v.X(P.s) - v.bw * 0.45);
-    const std::vector<WaveBox> B = waveBoxes(P);
+    std::vector<WaveBox> B = waveBoxes(P);
     int bxR = sx;   // the column's right edge (the P line starts there)
+    if (!B.empty() && capR < sx + 4) B.clear();   // (1.99.0) no room for a column at all: the P line only
     if (!B.empty()) {
         int tw = 0; for (const WaveBox& b : B) tw = std::max(tw, v.textW ? v.textW(wbText(b, v.htf)) : (int)wbText(b, v.htf).size() * 7);
-        const int w = std::max(v.htf ? 30 : 34, tw + 8); bxR = sx + w;
-        const int rowPx = (int)std::lround(std::fabs(v.Y(B[0].lo) - v.Y(B[0].hi))); const bool txt = rowPx >= (v.htf ? 8 : v.textH - 3);   /* (1.83.2) 3-hour: the ratio from 8 px */
+        const int w = std::max(v.htf ? 30 : 34, tw + 8); bxR = std::min(sx + w, capR);
+        const int rowPx = (int)std::lround(std::fabs(v.Y(B[0].lo) - v.Y(B[0].hi))); const bool txt = rowPx >= (v.htf ? 8 : v.textH - 3) && bxR - sx >= tw + 4;   /* (1.83.2) 3-hour: the ratio from 8 px; (1.99.0) and only where it fits */
         const unsigned up = P.dir > 0 ? C_UP_MID : C_DN_MID, upE = P.dir > 0 ? C_UP : C_DN;
         for (const WaveBox& b : B) { const int yt = (int)std::lround(v.Y(b.hi)), yb = (int)std::lround(v.Y(b.lo));
             if (b.kind != 0) { Prim f; f.k = 0; f.x0 = sx; f.x1 = bxR; f.y0 = std::min(yt, yb); f.y1 = std::max(yt, yb); f.col = b.kind == 1 ? up : C_WB_JUMP; out.push_back(f); } }
@@ -1608,10 +1631,49 @@ inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double t
     }
     // P: its line to the right from the column (to the candle that ended it, else the last bar), the price and lots at its right end
     const unsigned CY = 0x0022D3EE; const int yp = (int)std::lround(v.Y(P.pocPx)); const int x0 = bxR + 1;
-    const int xe = P.endBar >= 0 ? (int)std::lround(v.X(P.endBar)) : v.lastX;
+    const int xe = std::min(P.endBar >= 0 ? (int)std::lround(v.X(P.endBar)) : v.lastX, lineCap);
     if (xe > x0) { Prim l; l.k = 2; l.x0 = x0; l.x1 = xe; l.y0 = l.y1 = yp; l.col = CY; out.push_back(l); }
     { const std::string s = v.htf ? "P " + wpPrice(P.pocPx, tick) : "P " + wpPrice(P.pocPx, tick) + " \xB7 " + wpVol(P.pocVol); const int w = v.textW ? v.textW(s) : (int)s.size() * 7;   // (1.82.0) 3-hour: the price only
-      Prim t; t.k = 1; t.plain = true; t.s = s; t.x1 = std::max(xe, x0 + w + 2); t.x0 = t.x1 - w - 2; t.y1 = yp - 2; t.y0 = t.y1 - v.textH; t.col = CY; out.push_back(t); }
+      Prim t; t.k = 1; t.plain = true; t.s = s; t.x1 = std::max(xe, x0 + w + 2); t.x0 = t.x1 - w - 2; t.y1 = yp - 2; t.y0 = t.y1 - v.textH; t.col = CY;
+      if (block) {   // (1.99.0) 3-hour: the first place clear of the other columns / badges / labels - over the line's end, under it, left of the column
+          Prim own; own.x0 = sx; own.x1 = bxR; own.y0 = -1000000; own.y1 = 1000000;   // its own column (any height)
+          auto clear = [&](const Prim& f) { if (!B.empty() && primHit(f, own)) return false; for (const Prim& q : *block) if (primHit(f, q)) return false; return true; };
+          Prim c[3] = { t, t, t }; c[1].y0 = yp + 2; c[1].y1 = c[1].y0 + v.textH; c[2].x1 = sx - 2; c[2].x0 = c[2].x1 - w - 2;
+          for (const Prim& f : c) if (clear(f)) { t = f; break; } }
+      out.push_back(t); }
+    return out;
+}
+// (1.99.0, the review of 2026-12-14: the 3-hour chart now has more profiles, a forming wave's column starts on the candle where the last one's P
+// line and the pullback badges are) EVERY BLOCK PROFILE, oldest first. 3-hour (v.htf): a column ends before the next column and before a ZigZag
+// badge / text in its price span (avoid = zigLayout's output), its ratio text only where it fits; a P line stops at the next column whose price
+// span holds it; each P label takes the first place clear of the columns, the badges and the labels before it. Other charts: as before.
+inline std::vector<Prim> wavePocLayoutAll(const std::map<long long, WavePoc>& all, const View& v, double tick, const std::vector<Prim>& avoid)
+{
+    std::vector<Prim> out;
+    if (!v.htf || !v.X || !v.Y) { for (const auto& q : all) { const std::vector<Prim> Q = wavePocLayout(q.second, v, tick); out.insert(out.end(), Q.begin(), Q.end()); } return out; }
+    std::vector<const WavePoc*> L; for (const auto& q : all) if (q.second.ok && q.second.s >= v.first - 400) L.push_back(&q.second);
+    std::stable_sort(L.begin(), L.end(), [](const WavePoc* a, const WavePoc* b) { return a->s < b->s; });
+    const size_t n = L.size(); std::vector<int> sx(n); std::vector<double> lo(n), hi(n);
+    for (size_t i = 0; i < n; ++i) { sx[i] = (int)std::lround(v.X(L[i]->s) - v.bw * 0.45); lo[i] = std::min(L[i]->org, L[i]->ext); hi[i] = std::max(L[i]->org, L[i]->ext); }
+    std::vector<Prim> cols, placed;   // the columns as drawn, the labels placed so far
+    std::vector<int> capR(n, INT_MAX);
+    for (size_t i = 0; i < n; ++i) {
+        for (size_t j = i + 1; j < n; ++j) if (sx[j] > sx[i]) { capR[i] = sx[j] - 2; break; }   // the next column
+        const int yt = (int)std::lround(v.Y(hi[i])), yb = (int)std::lround(v.Y(lo[i]));
+        for (const Prim& a : avoid) { if (a.k == 2 || a.x0 <= sx[i] + 4) continue;   // a badge on the origin candle itself: cannot be avoided
+            if (a.y0 < std::max(yt, yb) && std::min(yt, yb) < a.y1) capR[i] = std::min(capR[i], a.x0 - 2); }
+        if (capR[i] >= sx[i] + 4) { Prim c; c.k = 0; c.x0 = sx[i]; c.y0 = std::min(yt, yb); c.y1 = std::max(yt, yb);
+            int tw = 0; for (const WaveBox& b : waveBoxes(*L[i])) tw = std::max(tw, v.textW ? v.textW(wbText(b, true)) : (int)wbText(b, true).size() * 7);
+            c.x1 = std::min(sx[i] + std::max(30, tw + 8), capR[i]); cols.push_back(c); } }
+    for (size_t i = 0; i < n; ++i) {
+        int lineCap = INT_MAX; const double pp = L[i]->pocPx;
+        for (size_t j = i + 1; j < n; ++j) if (sx[j] > sx[i] && pp >= lo[j] && pp <= hi[j]) { lineCap = sx[j] - 2; break; }
+        std::vector<Prim> block = avoid; block.erase(std::remove_if(block.begin(), block.end(), [](const Prim& a) { return a.k == 2; }), block.end());
+        for (const Prim& c : cols) if (c.x0 != sx[i]) block.push_back(c);
+        block.insert(block.end(), placed.begin(), placed.end());
+        const std::vector<Prim> Q = wavePocLayout(*L[i], v, tick, capR[i], lineCap, &block);
+        for (const Prim& q : Q) if (q.k == 1 && q.s.rfind("P ", 0) == 0) placed.push_back(q);
+        out.insert(out.end(), Q.begin(), Q.end()); }
     return out;
 }
 // (1.80.0, Rassul 2026-12-08 13:47 CT "i want to see the key levels so i can anticipate the level the rly and the test will sweep", "update mockup",
