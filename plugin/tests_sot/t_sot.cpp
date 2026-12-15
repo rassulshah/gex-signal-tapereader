@@ -1,4 +1,4 @@
-// tests_sot/t_sot.cpp (2026-12-13, SotLogic 1.0.0; 1.1.0 2026-12-14 + (7) Momentum 40) - lsSOT's engine on the real ES / NQ 3-min candles (es_1201, nq_1201, es_1203):
+// tests_sot/t_sot.cpp (2026-12-13, SotLogic 1.0.0; 1.1.0 2026-12-14 + (7) Momentum 40; 1.2.0 2026-12-14 19:23 + (8) Momentum 40 green + Momentum 80 red, 1 px) - lsSOT's engine on the real ES / NQ 3-min candles (es_1201, nq_1201, es_1203):
 // (1) the ZigZag = swd::pivots (Price Wave / lsMFI), pivot for pivot, plus the dynamic last leg; (2) every candle's value = his two RTL formulas
 // evaluated independently, bar by bar, with Signal Statistics semantics (Ups#k / Dns#k = bars since the k-th most recent pivot signal at or before
 // the candle); (3) up values > 0 only on pivot highs, down < 0 only on pivot lows; (4) the ratio = |pts| / the previous same-side |pts|;
@@ -83,12 +83,12 @@ int main(int argc, char** argv) {
           const std::vector<sot::Prim> Lm = sot::layout(B, T, v, -1, 0.25, &M);
           int segs = 0, mi = -1, fb = -1, ins = 1, topY = 1 << 30, botY = -(1 << 30); size_t idx = 0; std::string lab; sot::Prim lp;
           double mm = 0; for (int i = v.first; i <= v.last; ++i) if (std::isfinite(M[(size_t)i])) mm = std::max(mm, std::fabs(M[(size_t)i]));
-          for (const sot::Prim& p : Lm) { if (p.line) { ++segs; if (mi < 0) mi = (int)idx; ins &= p.x0 >= v.l && p.x1 <= v.r && p.y0 >= v.t && p.y1 <= v.b && p.col == sot::C_MOM && p.w == 2;
+          for (const sot::Prim& p : Lm) { if (p.line) { ++segs; if (mi < 0) mi = (int)idx; ins &= p.x0 >= v.l && p.x1 <= v.r && p.y0 >= v.t && p.y1 <= v.b && p.col == sot::C_MOM && p.w == sot::MOM_W;
               topY = std::min(topY, std::min(p.y0, p.y1)); botY = std::max(botY, std::max(p.y0, p.y1)); }
             if (p.fill && (p.col == sot::C_UPB || p.col == sot::C_DNB) && fb < 0) fb = (int)idx;
             if (!p.fill && !p.line && p.text.rfind("Mom 40 (3) ", 0) == 0) { lab = p.text; lp = p; } ++idx; }
           int cnt = 0; for (int i = v.first; i <= v.last; ++i) if (i > 0 && std::isfinite(M[(size_t)i]) && std::isfinite(M[(size_t)i - 1]) && i - 1 >= v.first) ++cnt;
-          ok(segs == cnt && segs > 0 && ins, f + " (1.1.0) one dark grey 2 px segment per pair of visible candles, inside the pane (" + std::to_string(segs) + ")");
+          ok(segs == cnt && segs > 0 && ins, f + " (1.1.0 / 1.2.0) one green 1 px segment per pair of visible candles, inside the pane (" + std::to_string(segs) + ")");
           ok(fb < 0 || mi < fb, f + " (1.1.0) the line is drawn under the bars");
           const int half = (v.b - v.t) / 2 - 4; ok(topY >= y0 - half - 1 && botY <= y0 + half + 1 && (topY <= y0 - half + 1 || botY >= y0 + half - 1), f + " (1.1.0) own scale: the biggest visible value reaches the edge less 4 px");
           const double lastV = M[(size_t)v.last]; char want[64]; std::snprintf(want, sizeof want, "Mom 40 (3) %s%.2f", lastV > 0 ? "+" : "", lastV);
@@ -129,7 +129,7 @@ int main(int argc, char** argv) {
           bool zr = true; int sgn = 0; for (const sot::Prim& p : Lz) if (p.line) { if (p.x1 < (int)v.X(v.last - 2)) zr &= p.y0 == y0 && p.y1 == y0; if (p.x1 == (int)std::lround(v.X(v.last))) sgn = (p.y1 < y0 ? 1 : 0) + (p.y0 > y0 ? 2 : 0); }
           ok(zr && sgn == 3, f + " (1.1.0) zero on the zero line; +5 above it, -5 below");
           // the status line
-          const std::string st = sot::statusText("SOT 1.1.0", "ES", "ESH7", 180, B, P, T, 0.25, &M);
+          const std::string st = sot::statusText("SOT 1.2.0", "ES", "ESH7", 180, B, P, T, 0.25, &M);
           ok(st.find("MOM,close - close 40 candles back, 3-candle simple average,") != std::string::npos, f + " (1.1.0) status MOM line");
           // too few candles: no line, no label, no crash
           std::vector<sot::Bar> Sh(B.begin(), B.begin() + 30); const std::vector<double> Ms = sot::momentum(Sh); sot::View vs = v; vs.first = 0; vs.last = 29;
@@ -137,6 +137,78 @@ int main(int argc, char** argv) {
           ok(sl == 0, f + " (1.1.0) under 43 candles: no momentum drawn");
           // a momentum vector of the wrong size is ignored
           std::vector<double> bad(5, 1.0); int bl = 0; for (const sot::Prim& p : sot::layout(B, T, v, -1, 0.25, &bad)) if (p.line) ++bl; ok(bl == 0, f + " (1.1.0) a wrong-size momentum is ignored"); }
+        // (8) (1.2.0) Momentum 40 green + Momentum 80 red, 1 px, one shared scale, 80 under 40, both labels clear of everything and of each other
+        { const std::vector<double> M = sot::momentum(B), M8 = sot::momentum(B, sot::MOM80_N);
+          ok(sot::C_MOM == 0x0026C35Au && sot::C_MOM80 == 0x00E04848u && sot::MOM_W == 1 && sot::MOM80_N == 80, f + " (1.2.0) green 40, red 80, 1 px");
+          bool val = (int)M8.size() == n; int nan0 = 0; for (int i = 0; i < n && i < 82; ++i) if (!std::isfinite(M8[(size_t)i])) ++nan0;
+          for (int i = 82; val && i < n; ++i) { const double want = ((B[(size_t)i].c - B[(size_t)i - 80].c) + (B[(size_t)i - 1].c - B[(size_t)i - 81].c) + (B[(size_t)i - 2].c - B[(size_t)i - 82].c)) / 3.0;
+              val = std::fabs(M8[(size_t)i] - want) < 1e-9; }
+          ok(val && nan0 == 82, f + " (1.2.0) momentum 80 = (close - close 80 back), 3-candle simple average; none on the first 82 candles");
+          const std::vector<sot::Prim> Q = sot::layout(B, T, v, -1, 0.25, &M, &M8);
+          int g = 0, r = 0, firstG = -1, firstR = -1, lastR = -1, firstBar = -1, other = 0; size_t idx = 0; std::string l40, l80; sot::Prim p40, p80;
+          int topY = 1 << 30, botY = -(1 << 30);
+          for (const sot::Prim& p : Q) { if (p.line) { if (p.col == sot::C_MOM) { ++g; if (firstG < 0) firstG = (int)idx; } else if (p.col == sot::C_MOM80) { ++r; if (firstR < 0) firstR = (int)idx; lastR = (int)idx; } else ++other;
+                if (p.w != 1) ++other; topY = std::min(topY, std::min(p.y0, p.y1)); botY = std::max(botY, std::max(p.y0, p.y1)); }
+              if (p.fill && (p.col == sot::C_UPB || p.col == sot::C_DNB) && firstBar < 0) firstBar = (int)idx;
+              if (!p.fill && !p.line && p.text.rfind("Mom 40 (3) ", 0) == 0) { l40 = p.text; p40 = p; }
+              if (!p.fill && !p.line && p.text.rfind("Mom 80 (3) ", 0) == 0) { l80 = p.text; p80 = p; } ++idx; }
+          int c40 = 0, c80 = 0; for (int i = v.first + 1; i <= v.last; ++i) { if (std::isfinite(M[(size_t)i]) && std::isfinite(M[(size_t)i - 1])) ++c40; if (std::isfinite(M8[(size_t)i]) && std::isfinite(M8[(size_t)i - 1])) ++c80; }
+          ok(g == c40 && r == c80 && g > 0 && r > 0 && other == 0, f + " (1.2.0) one green and one red 1 px segment per visible candle pair (" + std::to_string(g) + "/" + std::to_string(c40) + " " + std::to_string(r) + "/" + std::to_string(c80) + ")");
+          ok(firstR < firstG && lastR < firstG && (firstBar < 0 || firstG < firstBar), f + " (1.2.0) the red line first, the green over it, both under the bars");
+          double mm = 0; for (int i = v.first; i <= v.last; ++i) { if (std::isfinite(M[(size_t)i])) mm = std::max(mm, std::fabs(M[(size_t)i])); if (std::isfinite(M8[(size_t)i])) mm = std::max(mm, std::fabs(M8[(size_t)i])); }
+          const int half = (v.b - v.t) / 2 - 4;
+          ok(topY >= y0 - half - 1 && botY <= y0 + half + 1 && (topY <= y0 - half + 1 || botY >= y0 + half - 1), f + " (1.2.0) one scale: the biggest |value| of either line reaches the edge less 4 px");
+          { bool sc = true; int fg = 0, fr = 0; for (const sot::Prim& p : Q) if (p.line && p.col == sot::C_MOM && p.x1 == (int)std::lround(v.X(v.last))) { ++fg; sc = sc && p.y1 == y0 - (int)std::lround(M[(size_t)v.last] / mm * half); }
+            for (const sot::Prim& p : Q) if (p.line && p.col == sot::C_MOM80 && p.x1 == (int)std::lround(v.X(v.last))) { ++fr; sc = sc && p.y1 == y0 - (int)std::lround(M8[(size_t)v.last] / mm * half); }
+            ok(sc && fg > 0 && fr > 0, f + " (1.2.0) both lines on the shared scale at the last candle (" + std::to_string(fg) + " / " + std::to_string(fr) + " segments end there)"); }
+          char w40[64], w80[64]; std::snprintf(w40, sizeof w40, "Mom 40 (3) %s%.2f", M[(size_t)v.last] > 0 ? "+" : "", M[(size_t)v.last]); std::snprintf(w80, sizeof w80, "Mom 80 (3) %s%.2f", M8[(size_t)v.last] > 0 ? "+" : "", M8[(size_t)v.last]);
+          ok(l40 == w40 && l80 == w80 && p40.col == sot::C_MOM && p80.col == sot::C_MOM80, f + " (1.2.0) both values, each in its line's colour (" + l40 + " / " + l80 + ")");
+          // every window end, a 100 px pane, 8 px candles, live edge and scrolled back: no label on a bar, a line, the box or the other label
+          auto touch = [](const sot::Prim& lb, const std::vector<sot::Prim>& QQ) {
+              for (const sot::Prim& q : QQ) {
+                  if (&q == &lb) continue;
+                  if (q.fill && (q.col == sot::C_UPB || q.col == sot::C_DNB || q.col == sot::C_BOXBG)) { if (lb.x0 <= q.x1 && lb.x1 >= q.x0 && lb.y0 <= q.y1 && lb.y1 >= q.y0) return true; }
+                  else if (!q.fill && !q.line && q.text.rfind("Mom ", 0) == 0) { if (lb.x0 <= q.x1 && lb.x1 >= q.x0 && lb.y0 <= q.y1 && lb.y1 >= q.y0) return true; }
+                  else if (q.line) { const int sx0 = std::min(q.x0, q.x1), sx1 = std::max(q.x0, q.x1); const int o0 = std::max(sx0, lb.x0), o1 = std::min(sx1, lb.x1); if (o0 > o1) continue;
+                      double ya, yb; if (q.x1 == q.x0) { ya = q.y0; yb = q.y1; } else { const double k = (double)(q.y1 - q.y0) / (q.x1 - q.x0); ya = q.y0 + k * (o0 - q.x0); yb = q.y0 + k * (o1 - q.x0); }
+                      if (std::max(ya, yb) >= lb.y0 && std::min(ya, yb) <= lb.y1) return true; } }
+              return false; };
+          // (review) 8 and 22 px candles, 60 / 100 / 160 px panes, live edge and scrolled back: 0 touches; at 100 px+ both labels show in 99%+
+          // of windows, 98%+ near their candle (not in a far-left corner) at the live edge, and no Mom 40 label 1.1.0 showed is lost
+          int bad = 0;
+          for (int bw : { 8, 22 }) for (int hgt : { 60, 100, 160 }) for (int scrolled = 0; scrolled < 2; ++scrolled) {
+              int wins = 0, s40 = 0, s80 = 0, n40 = 0, n80 = 0, lost = 0;
+              for (int e = 160; e < n; e += 3) {
+                  sot::View w; w.l = 0; w.t = 0; w.b = hgt; w.bw = bw; w.first = e - (bw == 8 ? 120 : 50); w.last = e; w.X = [&w, bw](int i) { return (double)((i - w.first) * bw + bw / 2); };
+                  w.textW = [](const std::string& s2) { return (int)s2.size() * 6; }; w.readX = (int)w.X(e) + 20; w.r = scrolled ? (int)w.X(e) + 40 : w.readX + 350;
+                  const std::vector<sot::Bar> Bw(B.begin(), B.begin() + e + 1); const std::vector<sot::Th> Tw = sot::thrusts(sot::pivots(Bw, true));
+                  const std::vector<double> Mw = sot::momentum(Bw), M8w = sot::momentum(Bw, sot::MOM80_N);
+                  const std::vector<sot::Prim> QQ = sot::layout(Bw, Tw, w, -1, 0.25, &Mw, &M8w); ++wins;
+                  bool had = false, has = false; for (const sot::Prim& q : sot::layout(Bw, Tw, w, -1, 0.25, &Mw)) if (q.text.rfind("Mom 40", 0) == 0) had = true;
+                  const int lx = (int)w.X(e);
+                  for (const sot::Prim& q : QQ) if (!q.fill && !q.line && q.text.rfind("Mom ", 0) == 0) { const bool is40 = q.text[4] == '4'; const int tw = (int)q.text.size() * 6;
+                      const bool nr = q.x0 >= lx - 3 - 3 * (tw + 8); if (is40) { ++s40; n40 += nr; has = true; } else { ++s80; n80 += nr; } if (touch(q, QQ)) ++bad; }
+                  if (had && !has) ++lost; }
+              const std::string tag = f + " (1.2.0) " + std::to_string(bw) + " px candles, " + std::to_string(hgt) + " px pane, " + (scrolled ? "scrolled" : "live") + ": ";
+              if (hgt >= 100) { ok(s40 * 100 >= wins * 99 && s80 * 100 >= wins * 99 && lost == 0, tag + "both labels in 99%+ (" + std::to_string(s40) + " / " + std::to_string(s80) + " of " + std::to_string(wins) + "), none lost vs 1.1.0 (" + std::to_string(lost) + ")");
+                  if (!scrolled) ok(n40 * 100 >= wins * 98 && n80 * 100 >= wins * 98, tag + "both labels near the last candle in 98%+ (" + std::to_string(n40) + " / " + std::to_string(n80) + ")"); }
+              else ok(s40 * 100 >= wins * 95 && s80 * 100 >= wins * 90, tag + "labels shown (" + std::to_string(s40) + " / " + std::to_string(s80) + " of " + std::to_string(wins) + ")"); }
+          ok(bad == 0, f + " (1.2.0) the labels touch nothing: no bar, line, box or the other label (" + std::to_string(bad) + " bad)");
+          // only Momentum 80 (no 40): the red line alone, on its own scale; a wrong-size 80 is ignored and the 40 still drawn
+          { int rr = 0, gg = 0; for (const sot::Prim& p : sot::layout(B, T, v, -1, 0.25, nullptr, &M8)) if (p.line) (p.col == sot::C_MOM80 ? rr : gg)++;
+            ok(rr == c80 && gg == 0, f + " (1.2.0) Momentum 80 alone draws only the red line"); }
+          { std::vector<double> bad8(7, 1.0); int rr = 0, gg = 0; for (const sot::Prim& p : sot::layout(B, T, v, -1, 0.25, &M, &bad8)) if (p.line) (p.col == sot::C_MOM80 ? rr : gg)++;
+            ok(rr == 0 && gg == c40, f + " (1.2.0) a wrong-size Momentum 80 is ignored, the 40 still drawn"); }
+          // under 83 candles: the 40 only
+          { std::vector<sot::Bar> Sh(B.begin(), B.begin() + 70); const std::vector<double> Ms = sot::momentum(Sh), M8s = sot::momentum(Sh, sot::MOM80_N); sot::View vs = v; vs.first = 0; vs.last = 69;
+            int rr = 0, gg = 0, l8 = 0; for (const sot::Prim& p : sot::layout(Sh, sot::thrusts(sot::pivots(Sh, true)), vs, -1, 0.25, &Ms, &M8s)) { if (p.line) (p.col == sot::C_MOM80 ? rr : gg)++; if (p.text.rfind("Mom 80", 0) == 0) ++l8; }
+            ok(rr == 0 && l8 == 0 && gg > 0, f + " (1.2.0) under 83 candles: no Momentum 80, the 40 drawn"); }
+          // the 83 / 84 candle boundary: Momentum 80's first value on candle 83 (index 82), its first segment on candle 84
+          for (int cnt : { 82, 83, 84 }) { std::vector<sot::Bar> Sh(B.begin(), B.begin() + cnt); const std::vector<double> Ms = sot::momentum(Sh), M8s = sot::momentum(Sh, sot::MOM80_N);
+              sot::View vs = v; vs.first = 0; vs.last = cnt - 1; int rr = 0, l8 = 0; for (const sot::Prim& p : sot::layout(Sh, sot::thrusts(sot::pivots(Sh, true)), vs, -1, 0.25, &Ms, &M8s)) { if (p.line && p.col == sot::C_MOM80) ++rr; if (p.text.rfind("Mom 80", 0) == 0) ++l8; }
+              ok(std::isfinite(M8s[(size_t)cnt - 1]) == (cnt >= 83) && rr == (cnt >= 84 ? 1 : 0), f + " (1.2.0) " + std::to_string(cnt) + " candles: " + std::to_string(rr) + " red segments, " + std::to_string(l8) + " labels"); }
+          const std::string st = sot::statusText("SOT 1.2.0", "ES", "ESH7", 180, B, P, T, 0.25, &M, &M8);
+          ok(st.find("MOM,close - close 40 candles back, 3-candle simple average, green,") != std::string::npos && st.find("MOM80,close - close 80 candles back, 3-candle simple average, red,") != std::string::npos, f + " (1.2.0) status MOM + MOM80 lines"); }
         // (6) the box
         const sot::Th* lastT = &T.back(); const std::vector<std::pair<std::string, unsigned> > b0 = sot::boxRows(B, T, -1, 0.25);
         ok(b0.size() == 2 && b0[0].first.find(lastT->side > 0 ? "Up thrust" : "Down thrust") == 0 && b0[0].first.find("SOT") == std::string::npos, f + " box: the latest thrust, no title row");

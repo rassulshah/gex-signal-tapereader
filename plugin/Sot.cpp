@@ -1,16 +1,16 @@
 /********************************************************************************
- *  Sot.cpp  --  Investor/RT RTX extension  lsSOT  "SOT" (shortening of thrust)  1.1.0  (2026-12-14 11:49-11:53 CT "add a momentum 40 period on it also in darkgray", "use 3 period smoothing", "build": Momentum 40, 3-candle simple average, a dark grey line on its own scale sharing the zero line - SotLogic.h; 1.0.2 13:02 CT "remove the ratios on top of the sot bars"; 1.0.1 12:50 CT "also for the sot line create a subtle gray 0 line")
+ *  Sot.cpp  --  Investor/RT RTX extension  lsSOT  "SOT" (shortening of thrust)  1.2.0  (2026-12-14 19:20-19:23 CT "also add 80 period momentum in red and turn the existing 40 momentum green", "make bot lines thinner", "build": Momentum 40 green + Momentum 80 red, 1 px; 1.1.0 2026-12-14 11:49-11:53 CT "add a momentum 40 period on it also in darkgray", "use 3 period smoothing", "build": Momentum 40, 3-candle simple average, a dark grey line on its own scale sharing the zero line - SotLogic.h; 1.0.2 13:02 CT "remove the ratios on top of the sot bars"; 1.0.1 12:50 CT "also for the sot line create a subtle gray 0 line")
  *
  *  Rassul 2026-12-13 04:43 CT "create an indicator called sot . it is the combination of 2 existing indicators" (his RTL custom indicators
  *  sot_highs_wave and sot_Lows_wave), 04:50 "i updated sot lows wave to be consistent with sot highs wave to use upto 3 waves", 04:55 "just
  *  build me the indicator". Its own pane: on each 3-bar High / Low ZigZag pivot that goes beyond BOTH of the 2 same-side pivots before it,
  *  a bar of how far it went beyond - up (blue) above the zero line for pivot highs, down (red) below it for pivot lows (= his two formulas
  *  added together); the last leg is dynamic as his ZigZag (1.0.2: no ratio labels on the bars; the box says shortening / lengthening); an
- *  info box right of the last candle for the candle under the mouse; (1.1.0) a dark grey Momentum 40 (3-candle average) line on its own scale. Rules = SotLogic.h (tests_sot). Computed natively
+ *  info box right of the last candle for the candle under the mouse; (1.1.0) a Momentum 40 (3-candle average) line on its own scale; (1.2.0) green, plus Momentum 80 in red on the same scale, both 1 px. Rules = SotLogic.h (tests_sot). Computed natively
  *  from the chart's own bars. No settings.
  *  (review before delivery) the tick snapped to its decimals (IRT hands a float); a zero / negative price candle is treated as broken; a hovered
  *  candle older than the candles kept shows no thrust; the mouse leaving is also noticed in draw (no ticks at the weekend).
- *  FILE  lsFlexLevels\Sot.status-<MKT>-<spb>.txt   version, rule, bars, pivots, the last 10 thrusts
+ *  FILE  lsFlexLevels\Sot.status-<MKT>-<spb>.txt   version, rule, bars, pivots, MOM (40, green) and MOM80 (80, red, 1.2.0) values, the last 10 thrusts
  ********************************************************************************/
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -52,7 +52,7 @@
 #define SOT_SEP "/"
 #endif
 
-static const char* SOT_VERSION = "1.1.0";   // was 1.0.2
+static const char* SOT_VERSION = "1.2.0";   // was 1.1.0 (1.0.2 before)
 static const int SOT_MAX_BARS = 6000;
 
 static long long sotMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -76,6 +76,7 @@ struct SOTState {
     sot::Bar form; bool haveForm = false;                            // the forming candle
     std::vector<sot::Bar> all; std::vector<sot::Piv> P; std::vector<sot::Th> T;   // closed + forming: the ZigZag and the thrusts (engine indexes)
     std::vector<double> mom;                                         // (1.1.0) Momentum 40 (3-candle average) per candle of `all` (live on the forming one)
+    std::vector<double> mom80;                                       // (1.2.0) Momentum 80 (3-candle average), the same way
     size_t calcN = 0; sot::Bar calcForm; bool calcHad = false; bool fresh = false;
     std::string statusPath, statusBody; long long statusCk = -1; int drawn = 0;
     int hov = -1, hovX = -1; pc::Tracker cur;                        // the chart bar under the mouse (-1 = not in this pane)
@@ -164,12 +165,14 @@ void LsSOT::compute(SOTState& S) {
     const bool same = S.calcN == S.B.size() && S.calcHad == S.haveForm && (!S.haveForm || (S.form.h == S.calcForm.h && S.form.l == S.calcForm.l && S.form.t == S.calcForm.t));
     if (same) {
         // (1.1.0 review) the forming candle's close moved inside its range: the ZigZag cannot change, Momentum's live value can - only that one
-        if (S.haveForm && !S.all.empty() && S.all.size() == S.mom.size() && (S.form.c != S.calcForm.c || S.form.o != S.calcForm.o)) {
-            S.all.back() = S.form; S.mom.back() = sot::momentumAt(S.all, (int)S.all.size() - 1); S.calcForm = S.form; S.fresh = true; }
+        if (S.haveForm && !S.all.empty() && S.all.size() == S.mom.size() && S.all.size() == S.mom80.size() && (S.form.c != S.calcForm.c || S.form.o != S.calcForm.o)) {
+            S.all.back() = S.form; S.mom.back() = sot::momentumAt(S.all, (int)S.all.size() - 1);
+            S.mom80.back() = sot::momentumAt(S.all, (int)S.all.size() - 1, sot::MOM80_N);   // (1.2.0)
+            S.calcForm = S.form; S.fresh = true; }
         return;
     }
     S.all = S.B; if (S.haveForm) S.all.push_back(S.form);
-    S.P = sot::pivots(S.all, true); S.T = sot::thrusts(S.P); S.mom = sot::momentum(S.all);
+    S.P = sot::pivots(S.all, true); S.T = sot::thrusts(S.P); S.mom = sot::momentum(S.all); S.mom80 = sot::momentum(S.all, sot::MOM80_N);   // (1.2.0) + Momentum 80
     S.calcN = S.B.size(); S.calcHad = S.haveForm; S.calcForm = S.form; S.fresh = true;
 }
 
@@ -178,7 +181,7 @@ void LsSOT::status(SOTState& S, long long now) {
     if (S.statusCk >= 0 && now - S.statusCk < 30000 && now >= S.statusCk && !S.fresh) return;   // on a change, at most every 30 s otherwise
     if (S.statusCk >= 0 && now - S.statusCk < 2000 && now >= S.statusCk) return;                // never more than every 2 s
     S.statusCk = now; S.fresh = false;
-    const std::string body = sot::statusText(std::string("SOT ") + SOT_VERSION, mkey::norm(S.mkt), S.sym, S.spb, S.all, S.P, S.T, S.tick, &S.mom) + "DRAWN," + std::to_string(S.drawn) + "\n";
+    const std::string body = sot::statusText(std::string("SOT ") + SOT_VERSION, mkey::norm(S.mkt), S.sym, S.spb, S.all, S.P, S.T, S.tick, &S.mom, &S.mom80) + "DRAWN," + std::to_string(S.drawn) + "\n";
     if (body == S.statusBody) return;
     S.statusBody = body; sotPublish(S.statusPath, body);
 }
@@ -251,19 +254,19 @@ int LsSOT::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         int pick = S->hov >= 0 ? S->hov - off : -1;                        // the candle under the mouse as an engine index
         if (S->hov >= 0 && S->hov < off) pick = -2;                        // (review) older than the candles kept: no thrust known there
         if (S->hov == (int)n - 1 && v.readX >= 0 && S->hovX > v.readX - 16) pick = -1;   // the empty space right of the last candle = the latest
-        const std::vector<sot::Prim> P = sot::layout(S->all, S->T, v, pick, S->tick, &S->mom);
+        const std::vector<sot::Prim> P = sot::layout(S->all, S->T, v, pick, S->tick, &S->mom, &S->mom80);
         S->drawn = (int)P.size();
         const int L = pane.left, T = pane.top, R = pane.right, Bt = pane.bottom;
-        bool penOn = false; int endH = INT_MIN, endV = INT_MIN;
+        bool penOn = false; unsigned penCol = 0; int endH = INT_MIN, endV = INT_MIN;
         for (const sot::Prim& p : P) {
-            if (p.line) {   // (1.1.0) the Momentum line: one pen, one polyline (review: a new start only where the line breaks)
+            if (p.line) {   // (1.1.0) the Momentum line: one pen, one polyline (review: a new start only where the line breaks); (1.2.0) a new pen and a new start per line colour
                 const int x0 = std::max(L, std::min(R, p.x0)), x1 = std::max(L, std::min(R, p.x1)), y0 = std::max(T, std::min(Bt, p.y0)), y1 = std::max(T, std::min(Bt, p.y1));
-                if (!penOn) { setPen((COLOR)p.col, (short)p.w, P_SOLID); penOn = true; }
+                if (!penOn || p.col != penCol) { setPen((COLOR)p.col, (short)p.w, P_SOLID); penOn = true; penCol = p.col; endH = INT_MIN; endV = INT_MIN; }
                 if (x0 != endH || y0 != endV) { PNT q0; q0.set(0, 0.0f); q0.h = sotC(x0); q0.v = sotC(y0); q0.setDrawPosition(); }
                 PNT q1; q1.set(0, 0.0f); q1.h = sotC(x1); q1.v = sotC(y1); q1.drawLineTo(); endH = x1; endV = y1;
                 continue;
             }
-            if (penOn) { setPen((COLOR)sot::C_BOXLN, 1, P_SOLID); penOn = false; }   // (review) the 2 px grey pen does not leak into the bars / box
+            if (penOn) { setPen((COLOR)sot::C_BOXLN, 1, P_SOLID); penOn = false; endH = INT_MIN; endV = INT_MIN; }   // (review) the line pen does not leak into the bars / box; (1.2.0) the next line starts fresh
             if (p.fill) {
                 const int x0 = std::max(L, std::min(p.x0, p.x1)), x1 = std::min(R, std::max(p.x0, p.x1)), y0 = std::max(T, std::min(p.y0, p.y1)), y1 = std::min(Bt, std::max(p.y0, p.y1));
                 if (x1 < x0 || y1 < y0) continue;
@@ -283,7 +286,7 @@ extern "C" cppExtension* CreateExtension(void) {
     LsSOT* p = new LsSOT();
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);   // its own pane, draws itself; the mouse picks the candle the box is about; no settings
-    p->setDescription("LRA SOT v1.1.0 - shortening of thrust (his sot_highs_wave + sot_Lows_wave in one pane): on each 3-bar High / Low ZigZag pivot beyond both of the 2 same-side pivots before it, a bar of how far it went beyond - blue up for pivot highs, red down for pivot lows, from a subtle grey zero line; the last leg dynamic like the ZigZag; info box for the candle under the mouse (shortening / lengthening vs the last same-side thrust); a dark grey Momentum 40 line (3-candle average) on its own scale sharing the zero line.");
-    p->setVersion("1.1.0");   // = SOT_VERSION (gex-build reads this literal)
+    p->setDescription("LRA SOT v1.2.0 - shortening of thrust (his sot_highs_wave + sot_Lows_wave in one pane): on each 3-bar High / Low ZigZag pivot beyond both of the 2 same-side pivots before it, a bar of how far it went beyond - blue up for pivot highs, red down for pivot lows, from a subtle grey zero line; the last leg dynamic like the ZigZag; info box for the candle under the mouse (shortening / lengthening vs the last same-side thrust); a green Momentum 40 and a red Momentum 80 line (3-candle averages, 1 px) on one momentum scale sharing the zero line.");
+    p->setVersion("1.2.0");   // = SOT_VERSION (gex-build reads this literal)
     return p;
 }

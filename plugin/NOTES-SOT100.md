@@ -92,3 +92,24 @@ tools\gex-build.bat (call :one Sot lsSOT ... + Sot in the :status list).
     into one vertical stroke: at most 2 segments per pixel column (2,868 candles at 0.3 px -> 1,600 segments).
   - Minor: "+0.00" / "-0.00" -> "0.00"; a broken (0) close gives no value instead of a full-price spike; stale header comments.
   - Tests after the fixes: t_sot 109 / 0, t_sot_host 28 / 0 on each fixture (ASan / UBSan); MinGW vs the real irtsdk.h 0 / 0.
+
+## 1.2.0 (2026-12-14) - Momentum 40 green + Momentum 80 red, 1 px
+Rassul 2026-12-14 CT: 19:20 "also add 80 period momentum in red and turn the existing 40 momentum green .. show mockup", 19:22 "can you
+make bot lines thinner", 19:23 "build" (sot-mom-mockup-v5.html).
+- Momentum 40 turns green (was dark grey); Momentum 80 added in red = the close minus the close 80 candles back (4 hours on 3-min), the
+  same 3-candle simple average; both lines 1 px (were 2 px), under the bars, on ONE momentum scale (the biggest |value| of either line on
+  the visible candles fills the pane less 4 px) sharing the SOT zero line. Red is drawn first, green over it.
+- Each line's value as a label in its colour ("Mom 40 (3) -39.17", "Mom 80 (3) -34.83") left of the last visible candle, placed where it
+  touches no bar, no line, the box or the other label (the 1.1.0 candidate spots plus a second row of spots).
+- Host: a new pen and a new start per line colour (the green line never joins the red line's end); the live forming candle updates both
+  values. Status: MOM (green) and MOM80 (red) lines. Momentum 80 needs 83 candles (none before).
+- Tests (before the review): t_sot 145 / 0 (+ (8): the 80 formula, green / red 1 px segment counts, red under green under the bars, the shared scale at the last
+  candle, both labels with the right values / colours, 0 touches over every window end in 100 / 160 px panes live and scrolled back, 80 alone,
+  a wrong-size 80 ignored, under 83 candles, status), t_sot_host 29 / 0 on each fixture (two colours, the green line's own start, both labels,
+  the pen reset), ASan / UBSan clean; MinGW vs the real irtsdk.h 0 / 0.
+- Independent review (2026-12-14 ~19:45 CT): no blockers. Fixed from it: when the spots near the last candle are taken, a label now tries
+  the same rows one and two label-widths further left (beside the other label) before the pane's left corners - no Mom 40 label 1.1.0
+  showed is lost, and at the live edge both labels sit near the last candle in 98%+ of windows (100 / 160 px panes, 8 / 22 px candles).
+  Tests added: those rates per pane size / candle width (live and scrolled back), 0 touches, the 82 / 83 / 84 candle boundary, the shared
+  scale only when segments end at the last candle, the live Momentum 80 value and label (host). The FILE comment lists MOM / MOM80.
+- Tests after the review: t_sot 202 / 0, t_sot_host 30 / 0 on each fixture (ASan / UBSan); MinGW vs the real irtsdk.h 0 / 0.
