@@ -22,6 +22,8 @@
  *  the lots resting and since when, the lots filled / pulled during a touch and the letter after it; it also runs the level strip's engine (no
  *  strip drawn) for its level rows and the Levels Read (LRA_PFQ_), publishes the LPoc history for Price Wave's TLpoc (LRA_LPC_) and writes
  *  lsFlexLevels\LiquidityColumn\<root>-<contract>-<spb>-<yyyymmdd>-events.csv for the nightly (lra.liqcol_score).
+ *  (1.11.0, 2026-12-15, mockup liquidity-layers v1.0) two more layers in the 3-minute column: REGULAR rows (every other big-order cluster,
+ *  faint, "lots \xB7 since") and the 3-HOUR column's pullback / target rows in blue (posted by the 3-hour column as LRA_HTR_).
  ********************************************************************************/
 #ifndef LQP_COLUMN
 #define LQP_COLUMN 0   // 1 = lsLiquidityColumn (LiquidityColumn.cpp)
@@ -59,6 +61,7 @@
 #include "SettingsGuard.h"
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -77,7 +80,8 @@
 #endif
 
 #define LQP_T135 1796900220LL   // 2026-12-10 10:57 CT (local s): 1.3.5, the only version that booked traded-through orders as fills, was built after this
-#define LQP_VERSION "1.10.0"   // (1.10.0, 2026-12-15 Rassul 06:06 "build , but first show mockup", 07:10 "Full build", "Its own space at the right") the 3-hour chart: history from the nightly's full order data + the 3-minute recording, 5-min box rest, the column's own space
+#define LQP_VERSION "1.11.0"   // (1.11.0, 2026-12-15 Rassul 08:19-08:59 CT "i want to see other liquidity levels , perhaps in a lighter shade", "build out the htf liquidity on the ltf which should be blue", "Yes build") the column's REGULAR rows and the 3-HOUR rows (LRA_HTR_); lsLiqProfile itself unchanged
+// was #define LQP_VERSION "1.10.0"   // (1.10.0, 2026-12-15 Rassul 06:06 "build , but first show mockup", 07:10 "Full build", "Its own space at the right") the 3-hour chart: history from the nightly's full order data + the 3-minute recording, 5-min box rest, the column's own space
 // was #define LQP_VERSION "1.9.1"   // (1.9.1, 21:12 CT) a box's test counts only from when its first big order started counting
 // was #define LQP_VERSION "1.9.0"   // (1.9.0, 2026-12-13 19:39 CT Rassul "go"): the box minimum = 1 big order x 30 s (was 2 min), nightly-tunable per session (MIN_BOX_S*); rows say how their lots left ("40 pulled 7:21 PM")
 // was #define LQP_VERSION "1.8.0"   // (1.8.0, 2026-12-12 18:14 CT Rassul "yes" on the TgPoc mockup v1.0 - 17:48 "like the Tlpoc, i want to identify target poc too", 17:58 "TgPoc", 18:13 "it looks correct"): the column also shows the TgPoc (target POC, lqp::tgPocAt) - "TgPoc <px>" in its header next to the LPoc and a violet line from the extreme candle - and publishes its history for Price Wave's TgPoc badge (LRA_TGC_) and the nightly (TG event lines)
@@ -194,6 +198,10 @@ struct LQState {
     // (1.10.0) the 3-hour chart: what its history came from, and its own space on the right (no Limit Profile there)
     long long htfMboSegs = 0, htf3mSegs = 0, htfOther = 0; int htfMboFiles = 0, htf3mFiles = 0; std::string htfNote = "-";
     cb::UnitProbe mprobe; cb::MarginCtl mctl; int mppb = 0, mRead = -1, mGap = -1, needPx = 0, mAsked = -1; long long mSetOk = 0, mSetFail = 0;
+    // (1.11.0) the REGULAR rows (3-minute) and the 3-HOUR rows: read on a 3-minute chart (LRA_HTR_), posted by the 3-hour column
+    std::vector<lqn::Row> reg; int regDrawn = 0, regHidden = 0;
+    lqn::H3 h3; std::string h3Why = "not read yet"; long long h3Ms = -100000; int h3Drawn = 0, h3Arrows = 0, h3Skipped = 0;
+    std::string h3Post; long long h3PostMs = -100000; std::string h3PostSym; size_t h3PostRows = 0; long long h3RowsAt = -2; bool h3ColOk = false;
     cb::Peers mpeers; std::string mPeerWhy;   // (1.10.0 review M2) another indicator's right-side column on this chart (Limit Profile levels / dealer, Delta Profile ...): it owns the margin
     ~LQState() { delete dbo; }
 };
@@ -244,6 +252,7 @@ public:
         bb::bbSet(bb::key("LRA_LCW_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_PFP_", S.boardSym, S.boardSpb, S.boardChart), std::string());
         bb::bbSet(bb::key("LRA_PFQ_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_LPC_", S.boardSym, S.boardSpb, S.boardChart), std::string());   // (1.7.0)
         bb::bbSet(bb::key("LRA_TGC_", S.boardSym, S.boardSpb, S.boardChart), std::string());   // (1.8.0)
+        if (!S.h3PostSym.empty()) { bb::bbSet(bb::key("LRA_HTR_", S.h3PostSym, 0, std::string()), std::string()); S.h3PostSym.clear(); S.h3Post.clear(); }   // (1.11.0 review S2) a removed 3-hour column's rows go at once
 #else
         bb::bbSet(bb::key("LRA_LVW_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_PFQ_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_PFP_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_LCD_", S.boardSym, S.boardSpb, S.boardChart), std::string());
 #endif
@@ -281,6 +290,7 @@ public:
     void drawColumn(LQState& S);
     std::string columnStatus(const LQState& S) const;
     void columnRows(LQState& S, long long now);   // (1.7.0)
+    void h3Board(LQState& S);   // (1.11.0) the 3-hour rows: posted by a 3-hour column, read by a 3-minute one
     void lpHistory(LQState& S);
     void loadColParams(LQState& S);
     void events(LQState& S, long long now);
@@ -292,7 +302,9 @@ public:
         else if (align == 2) { rc.set(lqC(x - 300), lqC(yy - sz), lqC(x + 300), lqC(yy + sz)); rc.drawText(t.c_str(), true, false); }
         else { rc.set(lqC(x), lqC(yy - sz), lqC(x + 600), lqC(yy + sz)); rc.drawText(t.c_str(), false, false); } }
     std::string lcFit(std::string t, int sz, bool bold, int avail) {   // too wide: the last words go, then letters
-        while (!t.empty() && lcTextW(t, sz, bold) > avail) { const size_t k = t.rfind(' '); if (k == std::string::npos || k == 0) t.pop_back(); else t.erase(k); }
+        bool cut = false;
+        while (!t.empty() && lcTextW(t, sz, bold) > avail) { cut = true; const size_t k = t.rfind(' '); if (k == std::string::npos || k == 0) t.pop_back(); else t.erase(k); }
+        while (cut && !t.empty() && (t.back() == ' ' || t.back() == '\xB7')) t.pop_back();   // (1.11.0 review S1) no hanging separator
         return t; }
     void lcBox(int l, int t, int r, int b, COLOR fill) { RCT rc; rc.set(lqC(l), lqC(t), lqC(r), lqC(b)); setPen(fill, 1, P_SOLID); rc.draw(0, fill, fill, DRAW_OPAQUE, PAT_SOLID); }
     void lcSeg(int x1, int y1, int x2, int y2, COLOR col, int w) { setPen(col, (short)w, P_SOLID); PNT a; a.h = lqC(x1); a.v = lqC(y1); a.setDrawPosition(); PNT b; b.h = lqC(x2); b.v = lqC(y2); b.drawLineTo(); }
@@ -334,6 +346,7 @@ bool LiqProfile::identify(LQState& S) {
     { const char* cl = getChartLabel(); S.chart = cl ? cl : ""; }   // (1.2.0) the board keys of this chart
     if (!S.keyed || root != S.root || spb != S.spb || tk != S.tickKey || sym != S.sym) {
         if (S.keyed) { unload(S); release(S); }
+        if (!S.h3PostSym.empty()) { bb::bbSet(bb::key("LRA_HTR_", S.h3PostSym, 0, std::string()), std::string()); S.h3PostSym.clear(); S.h3Post.clear(); }   // (1.11.0 review S2) another symbol / bar size: this chart's 3-hour rows go
         const bool feedChange = !S.keyed || sym != S.sym || root != S.root;
         S.root = root; S.mkt = mkey::norm(root); S.spb = spb; S.tick = tick; S.tickKey = tk; S.sym = sym; S.keyed = true;
         S.symKey.clear(); for (char c : sym) if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) S.symKey += c;
@@ -345,6 +358,7 @@ bool LiqProfile::identify(LQState& S) {
         S.tools.clear(); S.lcdOk = false; S.colOk = false; S.kPub = -1; S.toolStamp = -2; S.toolMs = -100000; S.n = 0; S.B.clear(); S.T.clear(); S.prof.clear(); S.profMs = -100000;
         if (feedChange) { delete S.dbo; S.dbo = nullptr; S.dboDead = false; S.blocked = false; S.attempt = 0; S.lastEventMs = -1; S.firstEvent = 0; S.tzSet = false; S.tzOff = 0; S.lastEvT = 0; }
         S.htfMboSegs = S.htf3mSegs = 0; S.htfMboFiles = S.htf3mFiles = 0; S.htfNote = "-"; S.needPx = 0;   // (1.10.0)
+        S.reg.clear(); S.h3 = lqn::H3(); S.h3Why = "not read yet"; S.h3Ms = -100000; S.h3Post.clear(); S.h3PostSym.clear(); S.h3PostMs = -100000; S.h3PostRows = 0;   // (1.11.0)
         S.mprobe = cb::UnitProbe(); S.mprobe.units = cb::PIXELS; S.mctl = cb::MarginCtl(); S.mppb = 0; S.mRead = S.mGap = S.mAsked = -1; S.mPeerWhy.clear();   // (1.10.0 review H3) OPT_RIGHT_MARGIN is in pixels (the SDK; live: read 414 = gap 414)
         S.trk = lqp::Tracker(); S.trk.big = lqp::bigLotsFor(S.mkt); S.trk.openMin = lqp::rthOpenMin(S.mkt); S.heart.clear(); S.lastHeart = 0; S.capNow = false; S.buf.clear(); S.paramStamp = -2; S.paramMs = -100000;
         S.colParamStamp = -2; S.colParamMs = -100000;   // (1.9.0 review H2) the new Tracker has no normals / box rest: read the column file again
@@ -825,7 +839,7 @@ void LiqProfile::pump() {
     LQState* S = slot_.get(this, true); if (!S) return;
     if (!identify(*S)) {   // (1.6.0 review) no usable symbol / tick: the column record must not be kept fresh by board() from draw
         if (S->lcdOk) { S->lcdOk = false; if (!S->boardSym.empty()) bb::bbSet(bb::key("LRA_LCD_", S->boardSym, S->boardSpb, S->boardChart), std::string()); }
-        S->colOk = false; return; }
+        S->colOk = false; S->rows.clear(); S->reg.clear(); S->h3 = lqn::H3(); S->h3Why = "no symbol / tick"; S->rowsAt = -1; return; }   // (1.11.0 review S4) the old symbol's rows go
     feedBars(*S); loadTools(*S); loadParams(*S);
 #if LQP_COLUMN
     loadColParams(*S);   // (1.9.0 review H1) the nightly's normal boxes / box rest BEFORE the first profile pass (a touched box latches its ratio there)
@@ -836,6 +850,7 @@ void LiqProfile::pump() {
     loadLvParams(*S); levelStrip(*S, chartNow(*S));   // (1.2.0) (1.7.0: the column too - its level rows, and LRA_PFQ_ for the Levels Read)
 #if LQP_COLUMN
     columnRows(*S, chartNow(*S)); lpHistory(*S); events(*S, chartNow(*S));   // (1.7.0)
+    try { h3Board(*S); } catch (...) { S->h3 = lqn::H3(); S->h3Why = "fault"; }   // (1.11.0)
     applyMargin(*S);   // (1.10.0) a 3-hour chart's own space
 #endif
     board(*S);
@@ -1011,6 +1026,35 @@ void LiqProfile::columnRows(LQState& S, long long now) {
     S.rowsL = (int)lv.size();
     S.rows = rly; S.rows.insert(S.rows.end(), lv.begin(), lv.end());
     for (const lqn::Row& r : S.rows) if (r.during) ++S.rowsDuring;
+    // (1.11.0, Rassul 2026-12-15 08:19 "i want to see other liquidity levels , perhaps in a lighter shade") the REGULAR rows: every other big-order
+    // cluster resting now, in the level strip's boxes, not over a row above (3-minute charts; the 3-hour column keeps its rows only)
+    const bool feedLive = S.dbo && !S.dboDead && !S.blocked && S.lastEventMs >= 0;   // (review S3) only while the order feed is live
+    if (S.spb < lqp::HTF_SPB && feedLive) { const double bs = S.lvR.bs > 0 ? S.lvR.bs : S.tick * S.lvP.boxTicks; S.reg = lqn::regularRows(S.trk, bs, S.lastC, now, S.lvP.span, S.rows); }
+    else S.reg.clear();
+}
+// (1.11.0, Rassul 2026-12-15 08:19 "build out the htf liquidity on the ltf which should be blue") a 3-HOUR column posts its pullback / target rows
+// for the 3-minute column of the same contract (LRA_HTR_, keyed by the symbol only): on every change, re-stamped every 5 s while it runs, an
+// empty value once when its wave goes; only a 3-hour chart posts (a 4-hour / daily chart would make them flicker). A 3-MINUTE column reads it
+// once a second; 15 min without a post = nothing drawn.
+void LiqProfile::h3Board(LQState& S) {
+    if (S.sym.empty()) return;
+    const long long ms = lqMs(); const std::string key = bb::key("LRA_HTR_", S.sym, 0, std::string());
+    if (S.spb == lqp::HTF_SPB) {
+        if (S.rowsAt == S.h3RowsAt && S.colOk == S.h3ColOk && ms - S.h3PostMs < 5000 && ms >= S.h3PostMs) return;   // (review L7) nothing new and no re-stamp due
+        S.h3RowsAt = S.rowsAt; S.h3ColOk = S.colOk;
+        std::vector<lqn::H3Row> R; if (S.colOk) R = lqn::h3Of(S.rows, S.view.lpoc, S.view.lbox);
+        const std::string body = S.colOk ? lqn::encH3(0, S.col.dir, S.col.org, S.col.ext, R) : std::string();
+        if (body.empty() && S.h3Post.empty()) { S.h3PostMs = ms; return; }   // (review L5) nothing posted yet: no empty value over another 3-hour chart's post
+        if (body != S.h3Post || S.sym != S.h3PostSym || (!body.empty() && ms - S.h3PostMs >= 5000)) {
+            bb::bbSet(key, body.empty() ? std::string() : lqn::encH3(ms, S.col.dir, S.col.org, S.col.ext, R));
+            S.h3Post = body; S.h3PostSym = S.sym; S.h3PostMs = ms; S.h3PostRows = R.size(); }
+        return; }
+    if (S.spb >= lqp::HTF_SPB) return;
+    if (ms - S.h3Ms < 1000 && ms >= S.h3Ms) return;
+    S.h3Ms = ms;
+    std::string v; if (!bb::bbGet(key, v)) v.clear();
+    lqn::H3 h; std::string why; if (!lqn::decH3(v, ms, 900000, h, why)) h = lqn::H3();
+    S.h3 = h; S.h3Why = h.ok ? (h.r.empty() ? std::string("live, no rows") : std::string("live")) : why;
 }
 // the LPoc at each closed candle of the published wave (as the column showed it at that close), for Price Wave's TLpoc; a new wave starts over
 void LiqProfile::lpHistory(LQState& S) {
@@ -1090,10 +1134,11 @@ void LiqProfile::events(LQState& S, long long now) {
     const bool ok = std::fwrite(S.evBuf.data(), 1, S.evBuf.size(), f) == S.evBuf.size() && std::fflush(f) == 0; std::fclose(f);
     if (ok) { for (char ch : S.evBuf) if (ch == '\n') ++S.evLines; S.evBuf.clear(); } else { ++S.evFails; if (S.evBuf.size() > 1000000) S.evBuf.clear(); }
 }
+static const COLOR LC_H3 = 0x001D4ED8, LC_H3T = 0x0093B4FF, LC_REG = 0x002F2A45;   // (1.11.0) the 3-hour rows (Price Wave's 3H line blue), their labels, the regular rows (faint violet-grey)
 static const COLOR LC_VIOLET = 0x006A55B8, LC_VIOLET_DIM = 0x00403560, LC_LPOC = 0x00A78BFA, LC_RATIO = 0x00C4B5FD, LC_HEAD = 0x00E6E8EC,
                    LC_MUT = 0x008A909C, LC_SEP = 0x002C313D, LC_LINE = 0x004B5563;
 void LiqProfile::drawColumn(LQState& S) {
-    S.colBoxes = 0; S.colSkipped = 0; S.lpocDrawn = false; S.lpocWhy = "-"; S.tgDrawn = false; S.tgWhy = std::isfinite(S.tgNow.px) ? "-" : "none";
+    S.colBoxes = 0; S.colSkipped = 0; S.h3Drawn = S.h3Arrows = S.h3Skipped = S.regDrawn = S.regHidden = 0; S.lpocDrawn = false; S.lpocWhy = "-"; S.tgDrawn = false; S.tgWhy = std::isfinite(S.tgNow.px) ? "-" : "none";
     RCT pane; pane.getPaneRect(false);
     const int top = (int)pane.top, bot = (int)pane.bottom;
     bb::Rect R; std::string v;
@@ -1124,32 +1169,59 @@ void LiqProfile::drawColumn(LQState& S) {
     lcSeg(L, top, L, bot, LC_SEP, 1);
     lcText(L + W / 2, top + 4 + th / 2, "< Liquidity", LC_HEAD, zf, true, 2);
     const int y2 = top + 4 + th + th / 2, y3 = y2 + th; int yTop = top + 3 * th + 8;   // (1.8.0) yTop moves down a row when the TgPoc needs its own header line
-    if (!S.colOk) {   // why there is nothing yet
-        const std::string why = S.tools.empty() ? std::string("no Rly / Cob") : S.blocked ? std::string("MBO not opened") : S.dboDead ? std::string("MBO feed fault")
+    int yBot = bot;
+    if (!S.colOk) {   // why there is no Rly / Cob column yet; (1.11.0) the level, 3-hour and regular rows still show under it
+        const std::string why = S.blocked ? std::string("MBO not opened") : S.dboDead ? std::string("MBO feed fault") : S.tools.empty() ? std::string("no Rly / Cob")   // (1.11.0 review S3) the feed first
                               : (S.lastEventMs < 0 && S.trk.segs.empty()) ? std::string("no order data yet") : std::string("pullback not started");
-        lcText(L + W / 2, y2, lcFit(why, zf, false, W - 6), LC_MUT, zf, false, 2); return; }
-    const lqc::Col& c = S.col; const lqc::View& w = S.view; const int dec = lqc::decimalsOf(S.tick);
-    lcText(L + W / 2, y2, lcFit(std::string(c.dir > 0 ? "Up " : "Down ") + lqc::hm12(c.t2) + (c.frozen ? " broken" : ""), zf, false, W - 6), LC_MUT, zf, false, 2);
-    {   // (1.8.0) "LPoc 5.5725 \xB7 TgPoc 5.6115" on one line when it fits the column, else the TgPoc on its own line under it
-        const std::string lp = std::isfinite(w.lpoc) ? "LPoc " + lqc::priceText(w.lpoc, dec) : std::string(), tg = std::isfinite(S.tgNow.px) ? "TgPoc " + lqc::priceText(S.tgNow.px, dec) : std::string();
-        const std::string one = lp + (!lp.empty() && !tg.empty() ? std::string(" \xB7 ") : std::string()) + tg;
-        if (!one.empty() && lcTextW(one, zf, true) <= W - 6) lcText(L + W / 2, y3, one, LC_LPOC, zf, true, 2);
-        else if (!one.empty()) { if (!lp.empty()) lcText(L + W / 2, y3, lcFit(lp, zf, true, W - 6), LC_LPOC, zf, true, 2);
-            if (!tg.empty()) { const int y4 = lp.empty() ? y3 : y3 + th; lcText(L + W / 2, y4, lcFit(tg, zf, true, W - 6), LC_LPOC, zf, true, 2); if (!lp.empty()) yTop += th; } } }
-    const bool lowCover = c.cover < 0.8;
-    const int yBot = lowCover ? bot - th - 4 : bot;   // the cover line has its own row: no bar under it
-    if (lowCover) { char cb2[48]; std::snprintf(cb2, sizeof cb2, "MBO %d%% of pullback", (int)std::lround(c.cover * 100));
-        lcText(L + W / 2, bot - 2 - th / 2, lcFit(cb2, zf, false, W - 6), LC_MUT, zf, false, 2); }
+        lcText(L + W / 2, y2, lcFit(why, zf, false, W - 6), LC_MUT, zf, false, 2); }
+    else {
+        const lqc::Col& c = S.col; const lqc::View& w = S.view; const int dec = lqc::decimalsOf(S.tick);
+        lcText(L + W / 2, y2, lcFit(std::string(c.dir > 0 ? "Up " : "Down ") + lqc::hm12(c.t2) + (c.frozen ? " broken" : ""), zf, false, W - 6), LC_MUT, zf, false, 2);
+        {   // (1.8.0) "LPoc 5.5725 \xB7 TgPoc 5.6115" on one line when it fits the column, else the TgPoc on its own line under it
+            const std::string lp = std::isfinite(w.lpoc) ? "LPoc " + lqc::priceText(w.lpoc, dec) : std::string(), tg = std::isfinite(S.tgNow.px) ? "TgPoc " + lqc::priceText(S.tgNow.px, dec) : std::string();
+            const std::string one = lp + (!lp.empty() && !tg.empty() ? std::string(" \xB7 ") : std::string()) + tg;
+            if (!one.empty() && lcTextW(one, zf, true) <= W - 6) lcText(L + W / 2, y3, one, LC_LPOC, zf, true, 2);
+            else if (!one.empty()) { if (!lp.empty()) lcText(L + W / 2, y3, lcFit(lp, zf, true, W - 6), LC_LPOC, zf, true, 2);
+                if (!tg.empty()) { const int y4 = lp.empty() ? y3 : y3 + th; lcText(L + W / 2, y4, lcFit(tg, zf, true, W - 6), LC_LPOC, zf, true, 2); if (!lp.empty()) yTop += th; } } }
+        const bool lowCover = c.cover < 0.8;
+        if (lowCover) { yBot = bot - th - 4;   // the cover line has its own row: no bar under it
+            char cb2[48]; std::snprintf(cb2, sizeof cb2, "MBO %d%% of pullback", (int)std::lround(c.cover * 100));
+            lcText(L + W / 2, bot - 2 - th / 2, lcFit(cb2, zf, false, W - 6), LC_MUT, zf, false, 2); } }
     auto Y = [this](double px) { return (int)getVerticalDrawPosition((float)px); };
-    {   const int ya = Y(c.ext), yb = Y(c.org); const int a = std::max(yTop, std::min(ya, yb)), b = std::min(yBot, std::max(ya, yb));
+    if (S.colOk) { const int ya = Y(S.col.ext), yb = Y(S.col.org); const int a = std::max(yTop, std::min(ya, yb)), b = std::min(yBot, std::max(ya, yb));
         if (b > a) lcSeg(Rt - 3, a, Rt - 3, b, LC_LINE, 1); }
     struct Used { int l, t, r, b; };
-    std::vector<Used> used; used.reserve(S.rows.size() * 2 + 2);
+    std::vector<Used> used; used.reserve(S.rows.size() * 2 + S.reg.size() + S.h3.r.size() * 2 + 2);
     auto clash = [&used](const Used& u) { for (const Used& q : used) if (u.l < q.r && q.l < u.r && u.t < q.b && q.t < u.b) return true; return false; };
+    const int xR = Rt - 6, room = std::max(0, W - 70);
+    // (1.11.0, Rassul 2026-12-15 08:19 "build out the htf liquidity on the ltf which should be blue", mockup liquidity-layers v1.0) THE 3-HOUR ROWS
+    // (3-minute charts): a row off the pane = an arrow row at the column's top / bottom (the nearest 3 each side, their rows reserved); a row on
+    // the pane = a blue bar at its prices BEHIND the column's own rows (solid while big orders rest there, hollow when none / decided, a white
+    // outline while price is in it), its lots inside and "3H 1.7x" / "3H LPoc 2.0x" / "3H T 2.9x" left of it where the column's rows leave room
+    struct H3Box { int x0, t0, t1; std::string lab, in; };
+    std::vector<H3Box> h3b; std::vector<const lqn::H3Row*> h3up, h3dn; const int dec = lqc::decimalsOf(S.tick);
+    // (1.11.0 review L6) a 3-hour post older than 15 min is not drawn even when calc has stopped re-reading it
+    if (S.spb < lqp::HTF_SPB && S.h3.ok && !S.h3.r.empty() && S.h3.ms >= 0 && lqMs() - S.h3.ms <= 900000) {
+        std::vector<const lqn::H3Row*> in;
+        for (const lqn::H3Row& r : S.h3.r) { const int ya = Y(r.hi), yb = Y(r.lo);   // (review L1) a row with under 6 px on the rows' part of the pane = an arrow
+            if (std::max(ya, yb) < yTop + 6) h3up.push_back(&r); else if (std::min(ya, yb) > yBot - 6) h3dn.push_back(&r); else in.push_back(&r); }
+        std::sort(h3up.begin(), h3up.end(), [](const lqn::H3Row* a, const lqn::H3Row* b) { return a->lo < b->lo; });   // the nearest first
+        std::sort(h3dn.begin(), h3dn.end(), [](const lqn::H3Row* a, const lqn::H3Row* b) { return a->hi > b->hi; });
+        double mx = 0; for (const lqn::H3Row* r : in) mx = std::max(mx, r->ratio);
+        for (const lqn::H3Row* r : in) {
+            const int ya = Y(r->hi), yb = Y(r->lo); int t0 = std::max(yTop, std::min(ya, yb)) + 1, t1 = std::min(yBot, std::max(ya, yb)) - 1;
+            if (t1 < t0) { ++S.h3Skipped; continue; }
+            const std::string inner = lqn::lots(r->lots), lab = lqn::h3Label(*r); const int tw = lcTextW(inner, zf, false), lw = lcTextW(lab, zf, true);
+            const int room3 = std::max(tw + 8, std::min(room, xR - (L + 2) - lw - 3));   // its label fits left of it ("3H LPoc 2.0x" is wider than the rows' 70 px)
+            const int len = std::min(room3, std::max(lqc::barLen(r->ratio, mx, room3), tw + 8)); if (len < 1) { ++S.h3Skipped; continue; }
+            const int x0 = xR - len;
+            if (r->lots > 0 && !r->st) lcBox(x0, t0, xR, t1 + 1, LC_H3);
+            else { RCT rc; rc.set(lqC(x0), lqC(t0), lqC(xR), lqC(t1 + 1)); setPen(LC_H3, 1, P_SOLID); rc.draw(1, LC_H3, LC_H3, DRAW_OPAQUE, PAT_HOLLOW); }
+            if (r->during) { RCT rc; rc.set(lqC(x0), lqC(t0), lqC(xR), lqC(t1 + 1)); setPen(LC_HEAD, 2, P_SOLID); rc.draw(1, LC_HEAD, LC_HEAD, DRAW_OPAQUE, PAT_HOLLOW); }
+            h3b.push_back(H3Box{ x0, t0, t1, lab, inner }); ++S.h3Drawn; } }
     // (1.7.0) every row at its price: the pullback and target boxes (purple; a target dimmed once the run started), the level rows (green bids /
     // red offers); inside: lots resting now and since when, or during a touch the lots filled / pulled so far (white outline), or after it the
     // letter's lots; the label left of the row
-    const int xR = Rt - 6, room = std::max(0, W - 70);
     double maxR = 0; for (const lqn::Row& r : S.rows) maxR = std::max(maxR, r.ratio);
     for (const lqn::Row& r : S.rows) {
         const int ya = Y(r.hi), yb = Y(r.lo);
@@ -1179,6 +1251,47 @@ void LiqProfile::drawColumn(LQState& S) {
         if (u.l < L + 2 || u.t < yTop || u.b > yBot || clash(u)) ++S.colSkipped;
         else { used.push_back(u); lcText(x0 - 3, ym, lab, ink, zf, true, 1); }
     }
+    // (1.11.0) the 3-hour rows' lots and labels where the column's own rows leave room: at the bar's middle, else near its top / bottom
+    for (const H3Box& b : h3b) {
+        const int tw = lcTextW(b.in, zf, false), lw = lcTextW(b.lab, zf, true);
+        bool inDone = false, labDone = false;
+        for (const int ym : { (b.t0 + b.t1) / 2, b.t0 + 8, b.t1 - 8 }) {
+            if (ym - 7 < b.t0 - 1 || ym + 7 > b.t1 + 2 || ym - 7 < yTop || ym + 7 > yBot) continue;
+            if (!inDone && b.t1 + 1 - b.t0 >= 11) { const Used u{ xR - 3 - tw, ym - 7, xR, ym + 7 }; if (!clash(u)) { lcText(xR - 3, ym, b.in, LC_HEAD, zf, false, 1); used.push_back(Used{ xR - 3 - tw, ym - 14, xR, ym + 7 }); inDone = true; } }   // (review B1) reserved, with the text's full height (lcText draws a little above y)
+            if (!labDone) { const Used u{ b.x0 - 3 - lw, ym - 7, b.x0 - 2, ym + 7 }; if (u.l >= L + 2 && !clash(u)) { used.push_back(u); lcText(b.x0 - 3, ym, b.lab, LC_H3T, zf, true, 1); labDone = true; } }
+            if (inDone && labDone) break; }
+        if (!labDone) ++S.h3Skipped; }
+    // (review B2) the arrow rows for the 3-hour rows off the pane: after the column's own rows, each in a free 13 px slot from the top (bottom)
+    // inward, never over a row; no slot = left out (counted)
+    {   const int ah = 13; int nUp = 0, nDn = 0;
+        auto slot = [&](int y0, int step) { for (int k = 0; k < 3; ++k) { const int yy = y0 + step * k * (ah + 2); if (yy < yTop || yy + ah > yBot) break; const Used u{ L + 4, yy, Rt - 4, yy + ah }; if (!clash(u)) return yy; } return INT_MIN; };
+        for (const lqn::H3Row* r : h3up) { int yy = INT_MIN; if (nUp < 3) yy = slot(yTop + 1, 1); if (yy == INT_MIN) { ++S.h3Skipped; continue; }
+            lcBox(L + 4, yy, Rt - 4, yy + ah, LC_H3); lcText(L + 7, yy + ah / 2, lcFit(lqn::h3Arrow(*r, true, dec), zf, true, W - 14), LC_HEAD, zf, true, 0); used.push_back(Used{ L + 4, yy, Rt - 4, yy + ah }); ++S.h3Arrows; ++nUp; }
+        for (const lqn::H3Row* r : h3dn) { int yy = INT_MIN; if (nDn < 3) yy = slot(yBot - ah - 1, -1); if (yy == INT_MIN) { ++S.h3Skipped; continue; }
+            lcBox(L + 4, yy, Rt - 4, yy + ah, LC_H3); lcText(L + 7, yy + ah / 2, lcFit(lqn::h3Arrow(*r, false, dec), zf, true, W - 14), LC_HEAD, zf, true, 0); used.push_back(Used{ L + 4, yy, Rt - 4, yy + ah }); ++S.h3Arrows; ++nDn; } }
+    // (1.11.0, Rassul 08:19 "i want to see other liquidity levels , perhaps in a lighter shade just to know the liquidity at various levels") THE
+    // REGULAR ROWS: the biggest RG_SHOW clusters on the pane, faint violet-grey, "lots \xB7 since" only (no ratio, no label); never over another
+    // row (moved up to 12 px, else left out); at least 12 px tall so the text fits
+    S.regDrawn = S.regHidden = 0;
+    if (!S.reg.empty()) {
+        long long mxL = 1; int nIn = 0;
+        std::vector<const lqn::Row*> vis;
+        for (const lqn::Row& r : S.reg) { const int ya = Y(r.hi), yb = Y(r.lo), ym = (ya + yb) / 2; if (ym < yTop + 6 || ym > yBot - 6) continue;
+            vis.push_back(&r); mxL = std::max(mxL, r.rest.lots); if (++nIn >= lqn::RG_SHOW) break; }
+        for (const lqn::Row* r : vis) {
+            const int ya = Y(r->hi), yb = Y(r->lo); int t0 = std::min(ya, yb), t1 = std::max(ya, yb);
+            if (t1 - t0 < 12) { const int m = (t0 + t1) / 2; t0 = m - 6; t1 = m + 6; }
+            const std::string in = lcFit(lqn::inside(*r), zf, false, std::max(10, room - 8)); const int tw = lcTextW(in, zf, false);   // (review L10) fitted to the slot
+            const int len = std::min(room, std::max(tw + 8, (int)std::lround(0.6 * room * (double)r->rest.lots / (double)mxL)));
+            const int x0 = xR - len; bool ok = false;
+            for (const int dy : { 0, -4, 4, -8, 8, -12, 12 }) { const Used u{ x0, t0 + dy, xR, t1 + dy };
+                if (u.t < yTop || u.b > yBot || clash(u)) continue;
+                t0 += dy; t1 += dy; ok = true; break; }
+            if (!ok) { ++S.regHidden; continue; }
+            lcBox(x0, t0, xR, t1, LC_REG); used.push_back(Used{ x0, t0, xR, t1 });
+            lcText(xR - 3, (t0 + t1) / 2, in, LC_MUT, zf, false, 1); ++S.regDrawn; } }
+    if (!S.colOk) return;   // (1.11.0) no Rly / Cob: no LPoc / TgPoc line
+    const lqc::Col& c = S.col; const lqc::View& w = S.view;
     // the LPoc and (1.8.0) TgPoc lines: from the extreme candle to the price area's right edge, at their prices
     const bool haveL = std::isfinite(w.lpoc), haveG = std::isfinite(S.tgNow.px);
     if (!haveL) S.lpocWhy = w.first >= 0 ? "no single price at / below the 50% in the box or the box above" : "no highlighted box and no single price with real size";
@@ -1204,11 +1317,14 @@ void LiqProfile::drawColumn(LQState& S) {
 }
 std::string LiqProfile::columnStatus(const LQState& S) const {
     std::string o = "COLUMN," + S.colPlace + "\n";
+    if (S.spb == lqp::HTF_SPB) o += "COLUMN_3H_POST," + (S.h3Post.empty() ? std::string("nothing posted (no wave)") : std::to_string(S.h3PostRows) + " rows posted for the 3-minute column (LRA_HTR_)") + "\n";   // (1.11.0)
+    else if (S.spb < lqp::HTF_SPB) o += "COLUMN_LAYERS,3-hour rows " + (S.h3.ok ? std::to_string(S.h3.r.size()) + " (" + S.h3Why + "; drawn " + std::to_string(S.h3Drawn) + ", arrows " + std::to_string(S.h3Arrows) + ", skipped " + std::to_string(S.h3Skipped) + ")" : S.h3Why)
+        + ",regular " + std::to_string(S.reg.size()) + " kept (drawn " + std::to_string(S.regDrawn) + ", no room " + std::to_string(S.regHidden) + ")\n";   // (1.11.0)
     if (S.spb >= lqp::HTF_SPB) {   // (1.10.0) the 3-hour chart: its history sources, its box rest and its own space
         o += "COLUMN_HTF,history " + S.htfNote + ",box rest " + std::to_string(S.trk.boxS) + " s,own space asked " + std::to_string(S.needPx) + " px (margin read "
            + std::to_string(S.mRead) + ", set " + std::to_string(S.mAsked) + ", unit " + (S.mprobe.units == cb::PIXELS ? std::string("px") : std::string("bars")) + ", ok " + std::to_string(S.mSetOk)
            + ", fail " + std::to_string(S.mSetFail) + ", gap " + std::to_string(S.mGap) + " px)\n"; }
-    if (!S.colOk) return o + "COLUMN_WAVE,none (tool " + std::to_string(S.kPub + 1) + " of " + std::to_string(S.tools.size()) + ")\n";
+    if (!S.colOk) return o + "COLUMN_WAVE,none (tool " + std::to_string(S.kPub + 1) + " of " + std::to_string(S.tools.size()) + ")\nCOLUMN_ROWS,level " + std::to_string(S.rowsL) + " (no Rly / Cob)\n";   // (1.11.0 review L11)
     const lqc::Col& c = S.col; const lqc::View& w = S.view;
     o += "COLUMN_WAVE," + std::string(c.dir > 0 ? "up" : "down") + ",origin " + lqc::num(c.org) + ",extreme " + lqc::num(c.ext) + ",t2 " + lqc::hm12(c.t2) + (c.frozen ? ",broken" : "") + ",cover " + lqc::num(c.cover) + ",minBox " + lqc::num(c.minBox) + " lots,box size = peak lots,normal box " + (c.norm > 0 ? lqc::num(c.norm) + " lots (nightly)" : std::string("none yet (zone average)"))
        + ",normals in file " + std::to_string(S.normN) + "\nCOLUMN_BOXES";
@@ -1254,7 +1370,7 @@ extern "C" cppExtension* CreateExtension(void) {
 #else
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.10.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.11.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

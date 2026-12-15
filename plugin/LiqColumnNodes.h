@@ -32,7 +32,8 @@
 
 namespace lqn {
 
-static const char* const VERSION = "1.2.2";   // 1.2.2 (2026-12-15, lsLiquidityColumn 1.5.0, review): restIn on the 3-hour chart counts an order as resting after the box rest (Tracker::restAllBox, 5 min), as its boxes; the 3-minute chart unchanged
+static const char* const VERSION = "1.3.0";   // 1.3.0 (Rassul 2026-12-15 08:19-08:59 CT "i want to see other liquidity levels , perhaps in a lighter shade", "build out the htf liquidity on the ltf which should be blue", "show mockup", "Yes build"; liquidity-layers-mockup v1.0): two more layers - REGULAR rows (every other big-order cluster: regularRows) and the 3-HOUR column's rows on the 3-minute column (H3Row, encH3 / decH3 / h3Of, LRA_HTR_)
+// was static const char* const VERSION = "1.2.2";   // 1.2.2 (2026-12-15, lsLiquidityColumn 1.5.0, review): restIn on the 3-hour chart counts an order as resting after the box rest (Tracker::restAllBox, 5 min), as its boxes; the 3-minute chart unchanged
 // was static const char* const VERSION = "1.2.1";   // 1.2.1 (Rassul 2026-12-13 21:15 CT "how come no liquidity" - HG read "8 gone 8:59 PM": 8:59 PM was the IRT
 //   restart, not the order leaving): an order reloaded after a restart (not yet heard of again, lqp::Open::conf false) counts as RESTING in the row
 //   text until it is heard of or dropped (lqp UNCONF_S, 10 min); then its real end (lqp::Gone): "47 pulled 9:15 PM", "47 gone 9:16 PM" (traded
@@ -43,7 +44,7 @@ static const char* const VERSION = "1.2.2";   // 1.2.2 (2026-12-15, lsLiquidityC
 //   (traded through with no fill / cancel heard) - instead of "0 \xB7 left 7:21 PM"; Rest::leftLots / leftF / leftP; 20:42 "explain the empty node that
 //   says 8.0": a tested box whose lots left BEFORE price got there says how ("0F 0P \xB7 30 pulled 8:12 PM", was "0F 0P \xB7 0 left")
 // was static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-12 18:14 CT Rassul "yes" on the TgPoc mockup v1.0): the TgPoc history (LRA_TGC_, the LPoc record's format) and its event line (TG)
-enum Kind { PB = 0, TG = 1, LV = 2 };
+enum Kind { PB = 0, TG = 1, LV = 2, RG = 3 };   // (1.3.0) RG = a regular row (never in the event lines)
 static const size_t LP_MAX = 240;           // LPoc history entries published (changes only)
 static const int LP_STEP_MAX = 80;          // candles of LPoc history computed per pass (a restart back-fills in a few passes)
 static const double TLPOC_ATR_DEF = 0.15;   // Price Wave's Tpoc allowance (swc::TPOC_ATR); the nightly may tune it per market (LRA-LiqColumn-<MKT>.csv)
@@ -313,6 +314,98 @@ inline std::string tgLine(long long t, double px, double alt, int dir, double or
 }
 inline std::string lpLine(long long t, double px, int dir, double org, double ext) {
     return "LP," + std::to_string(t) + "," + lqc::num(px) + "," + std::to_string(dir) + "," + lqc::num(org) + "," + lqc::num(ext) + "\n";
+}
+
+// ---- (1.3.0) THE REGULAR LAYER ------------------------------------------------------------------------------------------------------------
+// Rassul 08:19 "i want to see other liquidity levels , perhaps in a lighter shade just to know the liquidity at various levels": every other
+// cluster of big orders resting now (the column's big orders: rested their minimum at their price), in the level strip's boxes (ES 1 pt, NQ 5,
+// CL 5 c, GC $1, HG 0.005, NG 0.005, 6E 0.0002), within `span` boxes of the last price, not over a pullback / target / level row; biggest first,
+// RG_KEEP kept (the column draws the RG_SHOW biggest on the pane, faint, "lots - since" only, no ratio)
+static const size_t RG_KEEP = 40;
+static const int RG_SHOW = 8;
+inline std::vector<Row> regularRows(const lqp::Tracker& T, double bs, double last, long long now, int span, const std::vector<Row>& taken) {
+    std::vector<Row> out; if (!(bs > 0) || !std::isfinite(bs) || !std::isfinite(last) || !(last > 0) || span < 1) return out;
+    const double lb = std::floor(last / bs + 1e-9); if (!(std::fabs(lb) < 1e15)) return out;
+    const long long lastBox = (long long)lb;
+    std::map<std::pair<int, long long>, Row> M;
+    for (const auto& kv : T.live) { const lqp::Open& o = kv.second;
+        if (o.remnant || !o.conf || o.size <= 0 || !std::isfinite(o.px) || !(o.px > 0) || (o.side != 0 && o.side != 1) || o.since + (T.restAllBox ? T.restFor(o.since) : T.minRest) > now) continue;   // (review S3) a reloaded order not heard of again: not on this faint layer
+        const double bd = std::floor(o.px / bs + 1e-9); if (!(bd >= (double)(lastBox - span)) || !(bd <= (double)(lastBox + span))) continue;   // (review L8) range-checked before the cast
+        const long long b = (long long)bd;
+        Row& r = M[std::make_pair(o.side, b)];
+        if (!(r.hi > r.lo)) { r.kind = RG; r.side = o.side; r.edge = 0; r.box = b; r.lo = (double)b * bs; r.hi = r.lo + bs; }
+        r.rest.lots += o.size; if (!r.rest.oldest || o.since < r.rest.oldest) r.rest.oldest = o.since; }
+    for (const auto& kv : M) { const Row& r = kv.second; bool clash = false;
+        for (const Row& q : taken) if (overlaps(q, r.lo, r.hi)) { clash = true; break; }
+        if (!clash) out.push_back(r); }
+    std::stable_sort(out.begin(), out.end(), [](const Row& a, const Row& b) { return a.rest.lots > b.rest.lots || (a.rest.lots == b.rest.lots && a.lo < b.lo); });
+    if (out.size() > RG_KEEP) out.resize(RG_KEEP);
+    return out;
+}
+
+// ---- (1.3.0) THE 3-HOUR LAYER ------------------------------------------------------------------------------------------------------------
+// Rassul 08:19 "finally i want you to build out the htf liquidity on the ltf which should be blue": the 3-hour column (lsLiquidityColumn on a
+// 3-hour chart) posts its pullback and target rows for the 3-minute column of the same contract - LRA_HTR_ keyed by the SYMBOL only (as Price
+// Wave's LRA_HTL_): "<ms>|<dir>|<origin>|<extreme>|<n>|<row>;<row>..." with a row = "<kind 0 pullback / 1 target>,<side 1 bids / 0 offers>,<lo>,
+// <hi>,<ratio>,<lots resting now>,<letter code, 0 = none>,<1 = the LPoc's box>,<1 = being tested>"; the 3-minute column draws them in blue
+// behind its own rows ("3H 1.7x", "3H LPoc 2.0x", "3H T 2.9x", the lots inside), a row off the pane as an arrow row at the column's top / bottom
+struct H3Row { int kind = PB, side = 1; double lo = 0, hi = 0, ratio = 0; long long lots = 0; char st = 0; bool lpoc = false, during = false; };
+struct H3 { bool ok = false; int dir = 0; double org = 0, ext = 0; long long ms = -1; std::vector<H3Row> r; };
+static const size_t H3_MAX = 24;
+static const size_t H3_LEN = 3000;
+inline std::vector<H3Row> h3Of(const std::vector<Row>& rows, double lpoc, long long lbox = -1) {   // (review L2) lbox = the LPoc's zone box (-1 = by its price)
+    std::vector<H3Row> o;
+    for (const Row& r : rows) { if (r.kind != PB && r.kind != TG) continue; if (!(r.hi > r.lo) || !std::isfinite(r.lo) || !std::isfinite(r.hi) || !(r.lo > 0)) continue;
+        H3Row h; h.kind = r.kind; h.side = r.side ? 1 : 0; h.lo = r.lo; h.hi = r.hi; h.ratio = std::isfinite(r.ratio) && r.ratio > 0 ? std::min(r.ratio, 1e5) : 0;
+        h.lots = r.rest.lots > 0 ? std::min(r.rest.lots, 100000000LL) : 0;   // (review L4) the decoder's cap
+        h.st = lqc::letterOk((int)(unsigned char)r.st) ? r.st : 0; h.during = r.during;
+        h.lpoc = r.kind == PB && (lbox >= 0 ? r.box == lbox : (std::isfinite(lpoc) && lpoc >= r.lo - 1e-9 * std::fabs(r.lo) && lpoc <= r.hi + 1e-9 * std::fabs(r.hi)));
+        o.push_back(h); if (o.size() >= H3_MAX) break; }
+    return o;
+}
+inline std::string encH3(long long ms, int dir, double org, double ext, const std::vector<H3Row>& R) {
+    std::string o = std::to_string(ms) + "|" + std::to_string(dir > 0 ? 1 : -1) + "|" + lqc::num(org) + "|" + lqc::num(ext) + "|" + std::to_string(std::min(R.size(), H3_MAX)) + "|";
+    for (size_t i = 0; i < R.size() && i < H3_MAX; ++i) { const H3Row& h = R[i];
+        if (i) o += ";";
+        o += std::to_string(h.kind) + "," + std::to_string(h.side) + "," + lqc::num(h.lo) + "," + lqc::num(h.hi) + "," + lqc::num(h.ratio) + "," + std::to_string(h.lots) + ","
+           + std::to_string((int)(unsigned char)h.st) + "," + (h.lpoc ? "1" : "0") + "," + (h.during ? "1" : "0"); }
+    return o;
+}
+inline bool decH3(const std::string& s, long long nowMs, long long maxAgeMs, H3& out, std::string& why) {
+    out = H3(); why.clear();
+    if (s.empty()) { why = "no 3-hour wave posted"; return false; }
+    if (s.size() > H3_LEN) { why = "too long"; return false; }
+    const std::vector<std::string> f = lqc::split(s, '|', 7);
+    if (f.size() != 6) { why = "fields"; return false; }
+    H3 h; long long ms = -1, d = 0, n = -1;
+    if (!lqc::numL(f[0], ms) || ms < 0) { why = "stamp"; return false; }
+    if (nowMs >= 0 && (nowMs < ms || nowMs - ms > maxAgeMs)) { why = "stale (the 3-hour column stopped posting)"; return false; }
+    if (!lqc::numL(f[1], d) || (d != 1 && d != -1)) { why = "direction"; return false; }
+    if (!lqc::numD(f[2], h.org) || !lqc::numD(f[3], h.ext) || !(h.org > 0) || !(h.ext > 0) || (d > 0 ? !(h.ext > h.org) : !(h.ext < h.org))) { why = "prices"; return false; }
+    if (!lqc::numL(f[4], n) || n < 0 || n > (long long)H3_MAX) { why = "row count"; return false; }
+    const std::vector<std::string> rows = f[5].empty() ? std::vector<std::string>() : lqc::split(f[5], ';', H3_MAX + 1);
+    if ((long long)rows.size() != n) { why = "rows"; return false; }
+    for (const std::string& t : rows) { const std::vector<std::string> c = lqc::split(t, ',', 10);
+        if (c.size() != 9) { why = "row fields"; return false; }
+        H3Row r; long long k = 0, sd = 0, lots = 0, st = 0, lp = 0, du = 0;
+        if (!lqc::numL(c[0], k) || (k != PB && k != TG) || !lqc::numL(c[1], sd) || (sd != 0 && sd != 1)) { why = "row kind"; return false; }
+        if (!lqc::numD(c[2], r.lo) || !lqc::numD(c[3], r.hi) || !lqc::numD(c[4], r.ratio) || !(r.lo > 0) || !(r.hi > r.lo) || r.ratio < 0 || r.ratio > 1e6) { why = "row prices"; return false; }
+        if (!lqc::numL(c[5], lots) || lots < 0 || lots > 100000000LL || !lqc::numL(c[6], st) || st < 0 || st > 255 || !lqc::letterOk((int)st) || !lqc::numL(c[7], lp) || (lp != 0 && lp != 1) || !lqc::numL(c[8], du) || (du != 0 && du != 1)) { why = "row values"; return false; }
+        r.kind = (int)k; r.side = (int)sd; r.lots = lots; r.st = (char)st; r.lpoc = lp == 1; r.during = du == 1; h.r.push_back(r); }
+    h.dir = (int)d; h.ms = ms; h.ok = true; out = h; return true;
+}
+// "3H 1.7x", "3H LPoc 2.0x", "3H T 2.9x", "3H A 1.8x" (decided)
+inline std::string h3Label(const H3Row& r) {
+    std::string o = "3H ";
+    if (r.st) { o += r.st; o += ' '; }
+    if (r.lpoc) o += "LPoc ";
+    if (r.kind == TG) o += "T ";
+    return o + lqp::ratioText(r.ratio);
+}
+// an arrow row for a 3-hour row off the pane: "^ 3H LPoc 2.0x \xB7 547 \xB7 3771.8" - (review S1) the edge nearest price only (the low of a row
+// above the pane, the high of one below it): the full range did not fit the column in any market
+inline std::string h3Arrow(const H3Row& r, bool up, int dec) {
+    return std::string(up ? "^ " : "v ") + h3Label(r) + " \xB7 " + lots(r.lots) + " \xB7 " + lqc::priceText(up ? r.lo : r.hi, dec);
 }
 
 }   // namespace lqn

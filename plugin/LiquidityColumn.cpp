@@ -1,8 +1,17 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.5.0  (2026-12-15)
-// gex-build reads the version from this line:  p->setVersion("1.5.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.6.0  (2026-12-15)
+// gex-build reads the version from this line:  p->setVersion("1.6.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.6.0 (2026-12-15 Rassul 08:19 "currently the liquiidity profile only shows certain nodes like pullback and target liquidity, levels liquidity but i
+//          want to see other liquidity levels , perhaps in a lighter shade just to know the liquidity at various levels , can you build this out also ?
+//          finally i want you to build out the htf liquidity on the ltf which should be blue", 08:20 "show mockup", 08:59 "Yes build"; mockup
+//          liquidity-layers-mockup v1.0): the 3-MINUTE column adds REGULAR rows - every other big-order cluster resting now (the level strip's
+//          boxes: ES 1 pt, NQ 5, CL 5 c, GC $1, HG / NG 0.005, 6E 0.0002), the 8 biggest on the pane, faint violet-grey, "18 \xB7 12:00 PM", never over
+//          another row - and the 3-HOUR rows: the 3-hour column's pullback / target rows in blue behind its own rows ("3H 1.7x", "3H LPoc 2.0x",
+//          "3H T 2.9x", the lots inside), off the pane = an arrow row at the column's top / bottom; the 3-hour column posts them (LRA_HTR_, symbol
+//          only, re-stamped every 5 s). Without a 3-minute Rly / Cob the level, 3-hour and regular rows still show. Status COLUMN_LAYERS /
+//          COLUMN_3H_POST. LiqProfile.cpp 1.11.0, LiqColumnNodes.h 1.3.0.
 //   1.5.0 (2026-12-15 Rassul 06:05 "the next thing is to build the liqudity profile for the htf", 06:06 "build , but first show mockup and lets see
 //          how we can find liquidity", 06:14 "add the zig zag wave", 07:10 "Full build", "Its own space at the right"; mockup htf-liquidity-mockup.html):
 //          ON A 3-HOUR CHART the column takes Price Wave HTF's latest Rly / wave over 3 ATR (Price Wave 1.99.2 posts it), reads 7 days back and, for
@@ -39,5 +48,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.5.0"
+#define LQC_HOST_VERSION "1.6.0"
 #include "LiqProfile.cpp"

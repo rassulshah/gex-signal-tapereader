@@ -86,6 +86,11 @@ int main() {
     CHECK(S && S->rowsP >= 1 && S->rowsT >= 1);
     { bool tg = false; if (S) for (const lqn::Row& r : S->rows) if (r.kind == lqn::TG && r.side == 1 && r.lo <= 3650 && 3650 <= r.hi && r.ratio >= lqp::SHOW_X) tg = true; CHECK(tg); }
     CHECK(S && !std::isfinite(S->tgNow.px));        // no TgPoc: the TgPoc is a price with orders STILL resting (the bid left an hour later)
+    // (1.11.0) the 3-hour column posts its rows for the 3-minute column (LRA_HTR_, symbol only): the target bids at 3650 among them
+    {   std::string v; lqn::H3 h; std::string why; const bool got = bb::bbGet(bb::key("LRA_HTR_", "GCG7", 0, std::string()), v) && lqn::decH3(v, lqMs(), 900000, h, why);
+        bool tg = false; if (got) for (const lqn::H3Row& r : h.r) if (r.kind == lqn::TG && r.side == 1 && r.lo <= 3650 && 3650 <= r.hi) tg = true;
+        CHECK(got && h.dir == -1 && h.org == 3880 && h.ext == 3660 && h.r.size() == (size_t)(S->rowsP + S->rowsT) && tg);
+        }
     // (review H3) the margin in PIXELS (the SDK: OPT_RIGHT_MARGIN "value in pixels"; live IRT gives no OPT_PIXELS_PER_BAR - the mock neither):
     // 210 column + 16 gap + 140 for Price Wave HTF's key-level labels (review M2) = 366 px, asked from calc
     CHECK(gc.marginSets >= 1 && gc.marginOpt == LQC_COL_W + LQC_GAP + LQC_HTF_LBL && gc.marginOpt == 366);
@@ -116,7 +121,9 @@ int main() {
       cb::publish(cb::DELTA, "GCG7", 10800, "gc3h", lqMs() + 1, 110); cyc(x, gc); cb::publish(cb::DELTA, "GCG7", 10800, "gc3h", lqMs() + 2, 110); cyc(x, gc);
       CHECK(S && S->colPlace.find("no room: the Delta Profile column") == 0 && S->needPx == 0 && !hasText(gc, "< Liquidity") && gc.marginSets == sets && gc.marginOpt == 200);
       cb::clear(cb::DELTA, "GCG7", 10800, "gc3h"); gc.marginOpt = keep; cyc(x, gc); CHECK(S && S->colPlace.find("own space (3-hour)") == 0); }
+    { std::string v; CHECK(bb::bbGet(bb::key("LRA_HTR_", "GCG7", 0, std::string()), v) && !v.empty()); }
     x->destroy(); delete static_cast<LiqProfile*>(x);
+    { std::string v; CHECK(!bb::bbGet(bb::key("LRA_HTR_", "GCG7", 0, std::string()), v) || v.empty()); }   // (1.11.0 review S2) the removed 3-hour column's rows go at once
     // ---- the 3-MINUTE chart: unchanged - no history files read, 30 s box rest, no own space, nothing drawn without the Limit Profile ------
     {   mock::Host es; es.symbol = "GCG7"; es.root = "QGC"; es.chart = "gc3"; es.seconds = 180; es.tick = 0.1f; es.priceBase = 3600; es.visFrom = 0;
         const unsigned long t0 = (unsigned long)((now / 180) * 180 - 180 * 59);
@@ -127,6 +134,6 @@ int main() {
         CHECK(T && T->spb == 180 && T->htfMboFiles == 0 && T->htf3mFiles == 0 && T->trk.boxS == 30 && T->needPx == 0 && es.marginSets == 0);
         CHECK(T && T->colPlace.find("no slot") == 0);
         y->destroy(); delete static_cast<LiqProfile*>(y); }
-    CHECK(std::string(lqp::VERSION) == "1.10.0" && std::string(LQP_VERSION) == "1.10.0" && std::string(LQC_HOST_VERSION) == "1.5.0");
+    CHECK(std::string(lqp::VERSION) == "1.11.0" && std::string(LQP_VERSION) == "1.11.0" && std::string(LQC_HOST_VERSION) == "1.6.0");
     std::printf(fails ? "FAILED: %d checks, %d failed\n" : "ALL PASS: %d checks, %d failed\n", checks, fails); return fails ? 1 : 0;
 }
