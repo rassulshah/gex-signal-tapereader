@@ -270,3 +270,63 @@ blue. this will help identify that the lower time fram is approaching or at the 
   regression (t_htf180, t_swc, t_tlpoc, t_tlpoc195, t_rev185, t_tgpoc193, t_wb, t_htfbig199, t_ma1991, t_tst, t_rev, t_lim191, t_livekey,
   t_bsr198, t_bsr_host198, t_pba1992, t_tlpoc_htf1992, t_rr192, t_key176, t_wpoc171) passes; t_tune the same 3 old failures. MinGW (real
   irtsdk.h) on the 5 builds: 0 errors, the same warnings (8 / 9 / 9 / 8 / 8, all in the SDK / pragma lines).
+
+## 1.99.4 (2026-12-15) - the delta arrow on Tpoc / TLpoc pullbacks and at the 3-hour P / LPoc
+Rassul 2026-12-15:
+- 09:18 CT: "For the pullbacks, I want to implement a buy or sell trigger which is based on delta. If there is a tpoc or tlpoc that is a bullish , and the candle low is below the high of the dnpivot and has positive delta , give a buy signal. 1 signal per pivot ... The idea is that aggressive buyers are buying the poc or lpoc"
+- His picks: "Pivot candle + next 3", "Any positive delta but also indicate the change in delta ratio", "Small arrow only"
+- 09:28: "Delta ratio, also make sure to indicate this on bars that react from htf poc and liquidity poc". His picks: "A pivot at the 3H level", "\"3H\" before the ratio"
+- 09:31: "a ltf pivot reversal will indicate a signal from ltf or htf poc or lpoc and htf reversal will also indicate signal from a htf poc or lpoc right ?"
+- 09:32: "Yes show mockup" (delta-trigger-mockup v1.0-v1.2, outputs dtrig1-3)
+
+### The rule (swc::deltaMarks / dtTrigger)
+- After a bullish Tpoc or TLpoc (a DOWN pullback testing P or the LPoc), look at the pivot candle and the next 3.
+  - The first candle whose low is below the pivot candle's high, with positive delta (buy volume over sell volume), gets a small green up arrow under it.
+  - Bearish is the mirror: the high above the up-pivot candle's low, negative delta, a red down arrow over it.
+- One arrow per pivot. None when a later candle takes out the pivot extreme first.
+- Closed candles only, on the live view.
+- Next to the arrow: the delta ratio = the candle's |delta| / the average |delta| of the 20 candles before it ("1.3x").
+- 3-minute chart: a pivot (any wave end in the last 160 candles) within 0.20 of the 3-hour ATR of the 3-hour P or LPoc (LRA_HTL_, 1.99.3) gets the same arrow with "3H 1.3x".
+  - A Tpoc / TLpoc pivot at the 3-hour level keeps one arrow (the Tpoc's).
+  - Only the last 160 candles count: the 3-hour levels have no history.
+- 3-hour chart (Price Wave HTF): its own 3-hour Tpoc / TLpoc.
+
+### Drawing and data
+- The arrow is a 6-px filled triangle, 3 px under the candle's low (over its high), below / above every badge at that candle (ours and the L / Z / K boards).
+- The ratio is in the plain font right of it, in green / red.
+- It goes on the label board ('S'), so the other indicators keep clear.
+- Each closed candle's delta comes from IRT's volume at price (BARSTATISTICS buy - sell, deltaFill).
+  - The last 600 candles are covered, read once each (at most 200 reads a pass).
+  - A candle not loaded yet is retried on the next pass; a candle with unknown delta cannot trigger.
+
+### Tests
+- t_dt1994: 36 checks.
+  - The trigger: on the pivot candle, 2 candles after, not near, the pivot broken first, no positive delta in 4, unknown delta, Tpoc / TLpoc only (not Tst, not live, not forming), one per pivot, bearish.
+  - The 3-hour level: within / outside the allowance, P counts, no record, a Tpoc pivot keeps its own, older than 160.
+  - The layout: 6 rows, 3 px under the low, the tip, under a badge, scrolled off.
+  - The host: delta read from the volume at price, a 3H Buy drawn with "3H 15.0x", none without the 3-hour levels.
+
+### Independent review (review_1994/FINDINGS.md): no blockers; fixed
+- **S1:** the arrow kept clear of the 3-hour labels (1.99.3). They are passed to dtLayout as obstacles.
+- **S2:** the arrow and its ratio are placed as one 14 px unit, below / above every badge.
+  - The ratio never passes the last candle + 16 px or the price area's edge; it goes left of the arrow when it would.
+  - A unit still on something after the moves is left out.
+- **S3:** the 3H arrows count only:
+  - pivots after the 3-minute candle that printed the 3-hour wave's extreme, and
+  - waves that came to the level from outside its band (the wave's start beyond 0.20 ATR on the far side).
+  - In the reviewer's ES probe this cut the arrows from about 10.7 to 3.0 per 160 candles.
+- **S4:** failed volume-at-price reads are retried every 5 s, at most 10 times per candle.
+- **Lows:**
+  - L2: no earlier delta shows the arrow alone, without "0.0x".
+  - L3: a replay re-reads the deltas.
+  - L6: comments moved back to their own lines.
+  - L10: a final clear check before drawing.
+  - The new misleading-indentation warning is fixed, so the MinGW warning counts are the same as 1.99.3.
+- **Not changed** (to confirm with Rassul):
+  - L4: when the pivot candle triggers, its Tpoc badge and the arrow + ratio are on one candle (as the approved mockup).
+  - L5: a pivot that goes through the 3-hour level by more than 0.20 ATR is not marked.
+  - L9: 3H arrows show on any Price Wave price chart under 3 hours.
+- **Tests:**
+  - t_dt1994 is now 43 checks (+ the unit under the badge with its text, the 3-hour label as an obstacle, the ratio flipping left, no ratio without earlier delta, the wave started inside the band, the 3-hour extreme printed on / after the pivot).
+  - The regression passes (t_tune the same 3 old failures).
+  - MinGW: 0 errors on the 5 builds, warnings 8 / 9 / 9 / 8 / 8 as before.

@@ -42,7 +42,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.99.3";   // 1.99.3 (Rassul 2026-12-15 08:09 CT "the lpoc and p from the htf should also be shown on the ltf 3m charts right ? maybe make them a darker color of blue. this will help identify that the lower time fram is approaching or at the higher time frame poc or lpoc", 08:17 "yes, go"; combined-read-mockup v1.1): the 3-hour P and LPoc on the 3-minute price chart in dark blue - Price Wave HTF posts LRA_HTL_ (symbol-wide), the 3-minute Price Wave draws it (htfLvLayout)
+static const char* const VERSION = "1.99.4";   // 1.99.4 (Rassul 2026-12-15 09:18-09:32 CT "a buy or sell trigger which is based on delta", delta-trigger-mockup v1.2, "Yes show mockup"): the DELTA ARROW after a Tpoc / TLpoc and at the 3-hour P / LPoc (deltaMarks / dtLayout)
+// was static const char* const VERSION = "1.99.3";   // 1.99.3 (Rassul 2026-12-15 08:09 CT "the lpoc and p from the htf should also be shown on the ltf 3m charts right ? maybe make them a darker color of blue. this will help identify that the lower time fram is approaching or at the higher time frame poc or lpoc", 08:17 "yes, go"; combined-read-mockup v1.1): the 3-hour P and LPoc on the 3-minute price chart in dark blue - Price Wave HTF posts LRA_HTL_ (symbol-wide), the 3-minute Price Wave draws it (htfLvLayout)
 // was static const char* const VERSION = "1.99.2";   // 1.99.2 (Rassul 2026-12-15 06:06-07:10 CT "build" the Liquidity Profile for the 3-hour chart): host only - Price Wave HTF posts LRA_PBA_ (the latest Rly / Cob / wave over 3 ATR) for lsLiquidityColumn on the 3-hour chart; and (06:47 "you can also implement the Tlpoc badge", 06:59 "Yes, add it to today's build") the TLpoc on the 3-hour chart from the 3-hour column's LPoc, with the 3-hour Tpoc's rules (0.20 ATR, no volume rule) - markTLpoc
 // was VERSION = "1.99.1";   // 1.99.1 (Rassul 2026-12-14 21:52 CT "also add a 3period ma ... if the close is above the 3 period ma in an uprotation, the immedicate trend is up and vice versa"; 21:58 the 3-hour chart, a coloured line, a simple MA of 3 closes, "Go, mockup first"): the 3-candle MA on Price Wave HTF
 // was VERSION = "1.99.0";   // 1.99.0 (Rassul 2026-12-14 21:13-21:22 CT, ES 3-hour chart "I also want a block profile on any wave that is above 3 atr", "i wanted it to draw this one also", "ok do it" - htf-block-mockup.html panel B): on the 3-hour chart (lsPriceWaveHTF) a block profile + P on every ZigZag wave over 3x the 10-candle ATR, not only Rlys / Cobs; no tests / R on those
@@ -1662,6 +1663,89 @@ inline HtfLv htfLvOf(int dir, double org, double ext, double P, const LpFeed& F,
         if (L > 0 && std::isfinite(L) && bs > 0) { const double d = std::fabs(L - org); int i = (int)std::floor(d / bs + 1e-9); if (i > 11) i = 11; if (i < 0) i = 0;
             h.lpoc = L; const double a = org + (double)dir * bs * i, b = org + (double)dir * bs * (i + 1); h.bLo = std::min(a, b); h.bHi = std::max(a, b); } }
     h.ok = h.P > 0 || h.lpoc > 0; return h;
+}
+// (1.99.4) THE DELTA ARROW (Rassul 2026-12-15 09:18 CT "For the pullbacks, I want to implement a buy or sell trigger which is based on delta. If there
+// is a tpoc or tlpoc that is a bullish , and the candle low is below the high of the dnpivot and has positive delta , give a buy signal. 1 signal per
+// pivot ... The idea is that aggressive buyers are buying the poc or lpoc", his picks "Pivot candle + next 3", "Any positive delta but also indicate the
+// change in delta ratio", "Small arrow only", 09:28 "Delta ratio, also make sure to indicate this on bars that react from htf poc and liquidity poc",
+// "A pivot at the 3H level", "\"3H\" before the ratio", 09:31-09:32 the 3-hour chart too, "Yes show mockup"; delta-trigger-mockup v1.2):
+//   after a bullish Tpoc / TLpoc (a DOWN pullback testing P or the LPoc): from its pivot candle and the next DT_LOOK, the first candle whose low is
+//   below the pivot candle's high with positive delta (buy volume over sell volume) = a small green up arrow under it; bearish = the mirror (high
+//   above the up-pivot candle's low, negative delta, red down arrow over it); one per pivot; none when a later candle takes out the pivot extreme
+//   first. Next to it the delta ratio: the candle's |delta| / the average |delta| of the DT_AVG candles before it ("1.3x"). On a 3-minute chart a
+//   pivot (any wave end) within HTFLV_AT_ATR of the 3-hour P or LPoc (LRA_HTL_) gets the same arrow with "3H 1.3x" (the last DT_H3_BACK candles:
+//   the 3-hour levels have no history; review S3: only pivots after the 3-minute candle that printed the 3-hour wave's extreme, and only a wave that
+//   came to the level from outside its band). On a 3-hour chart: its own Tpoc / TLpoc. Closed candles only; the live view (it may move with the wave).
+constexpr int DT_LOOK = 3, DT_AVG = 20, DT_H3_BACK = 160;
+static const unsigned C_DT_UP = 0x0022C55E, C_DT_DN = 0x00EF4444;
+struct DtMark { int i = -1, j = -1, dir = 0; long long pt = 0, tt = 0; double d = 0, x = 0; bool h3 = false; };
+// the trigger for the pivot candle i (bull = a down pullback's low); dl = each closed candle's delta by its end time (missing / NaN = unknown)
+inline bool dtTrigger(const Engine& D, const std::map<long long, double>& dl, int i, bool bull, int nClosed, DtMark& m) {
+    if (i < 0 || i >= nClosed || nClosed > (int)D.B.size()) return false;
+    const Bar& pv = D.B[(size_t)i];
+    for (int j = i; j <= i + DT_LOOK && j < nClosed; ++j) {
+        const Bar& b = D.B[(size_t)j];
+        if (j > i && (bull ? b.l < pv.l : b.h > pv.h)) return false;   // the pivot extreme taken out first
+        const auto it = dl.find(b.t); if (it == dl.end() || !std::isfinite(it->second)) continue;
+        const double d = it->second;
+        if (!(bull ? b.l < pv.h : b.h > pv.l) || !(bull ? d > 0 : d < 0)) continue;
+        double s = 0; int n = 0;
+        for (int k = std::max(0, j - DT_AVG); k < j; ++k) { const auto q = dl.find(D.B[(size_t)k].t); if (q != dl.end() && std::isfinite(q->second) && D.B[(size_t)k].v > 0) { s += std::fabs(q->second); ++n; } }
+        m.i = i; m.j = j; m.dir = bull ? 1 : -1; m.pt = pv.t; m.tt = b.t; m.d = d; m.x = n > 0 && s > 0 ? std::fabs(d) / (s / n) : 0; return true; }
+    return false;
+}
+inline std::vector<DtMark> deltaMarks(const Engine& D, const std::map<long long, double>& dl, const HtfLv* h3, int nClosed) {
+    std::vector<DtMark> out; std::set<int> piv; if (nClosed > (int)D.B.size()) nClosed = (int)D.B.size();
+    for (const Wave& p : D.W) {
+        if (!(p.tpoc || p.tlpoc) || p.live || p.e < 0 || p.e >= nClosed || piv.count(p.e)) continue;
+        piv.insert(p.e); DtMark m; if (dtTrigger(D, dl, p.e, p.dir < 0, nClosed, m)) out.push_back(m); }
+    if (h3 && h3->ok && h3->atr > 0 && std::isfinite(h3->atr)) {
+        const double tol = HTFLV_AT_ATR * h3->atr;
+        int h3From = -1;   // (review S3) the last closed candle that printed the 3-hour wave's extreme (its high / low within half a tick... a 1e-6 band); none in view = the 160-candle limit only
+        for (int i = nClosed - 1; i >= 0 && i >= nClosed - 4000; --i) { const Bar& q = D.B[(size_t)i]; if (h3->dir > 0 ? q.h >= h3->ext - 1e-6 * std::fabs(h3->ext) : q.l <= h3->ext + 1e-6 * std::fabs(h3->ext)) { h3From = i; break; } }
+        for (const Wave& w : D.W) {
+            if (w.live || w.e < 0 || w.e >= nClosed || w.e < nClosed - DT_H3_BACK || w.dir == 0 || piv.count(w.e)) continue;
+            if (w.e <= h3From || w.s < 0 || w.s >= nClosed) continue;   // (review S3) only after the 3-hour extreme printed on this chart
+            const double px = w.dir < 0 ? D.B[(size_t)w.e].l : D.B[(size_t)w.e].h, st = w.dir < 0 ? D.B[(size_t)w.s].h : D.B[(size_t)w.s].l; bool hit = false;
+            for (const double lv : { h3->P, h3->lpoc }) if (lv > 0 && std::fabs(px - lv) <= tol + 1e-9 && (w.dir < 0 ? st > lv + tol : st < lv - tol)) hit = true;   // (review S3) the wave came to the level from outside its band
+            if (!hit) continue;
+            piv.insert(w.e); DtMark m; if (dtTrigger(D, dl, w.e, w.dir < 0, nClosed, m)) { m.h3 = true; out.push_back(m); } } }
+    return out;
+}
+inline std::string dtText(const DtMark& m) { if (!(m.x > 0)) return m.h3 ? std::string("3H") : std::string(); char b[24]; std::snprintf(b, sizeof b, "%s%.1fx", m.h3 ? "3H " : "", std::min(99.9, m.x)); return b; }   // (review L2) no earlier delta: no ratio
+// the arrow (a 6-px filled triangle) under the trigger candle's low (bullish) / over its high (bearish) with its ratio beside it, placed as ONE unit
+// (review S2): below / above every badge already at that candle (ours: Z, the 3-hour labels - review S1 - pass them in Z; the other indicators':
+// v.keep); the ratio right of the arrow, or left of it when it would pass labR (the price area's right edge: the other indicators' columns);
+// a unit still on something after the moves is left out (review L10)
+inline std::vector<Prim> dtLayout(const std::vector<DtMark>& M, const Engine& D, const View& v, const std::vector<Prim>& Z, int labR = -1) {
+    std::vector<Prim> o; if (!v.Y || !v.X || D.B.empty()) return o;
+    const int R = std::min(v.r, labR > v.l ? labR : v.r) - 2, H = std::max(8, v.textH);
+    for (const DtMark& m : M) {
+        int j = -1; { auto it = std::lower_bound(D.B.begin(), D.B.end(), m.tt, [](const Bar& b, long long t) { return b.t < t; }); if (it != D.B.end() && it->t == m.tt) j = (int)(it - D.B.begin()); }
+        if (j < 0 || j < v.first || j > v.last) continue;
+        const Bar& b = D.B[(size_t)j]; const int cx = (int)std::lround(v.X(j)), hw = 5; const bool up = m.dir > 0;
+        const std::string t = dtText(m); const int tw = t.empty() ? 0 : (v.textW ? v.textW(t) : (int)t.size() * 7) + 2;
+        int ux0 = cx - hw, ux1 = cx + hw;                       // the unit's x range: the arrow + its text
+        bool right = true;
+        if (tw > 0) { if (cx + hw + 2 + tw <= R) ux1 = cx + hw + 2 + tw; else { right = false; ux0 = cx - hw - 2 - tw; } }
+        if (ux0 < v.l || ux1 > R) continue;
+        int y = up ? (int)std::lround(v.Y(b.l)) + 3 : (int)std::lround(v.Y(b.h)) - 3;   // the unit's edge nearest the candle
+        auto box = [&](int yy, int& a, int& z) { if (up) { a = yy; z = yy + H; } else { a = yy - H; z = yy; } };
+        auto hits = [&](const Prim& q, int a, int z) { if (q.k != 0 && q.k != 1) return false; const int qa = std::min(q.y0, q.y1), qz = std::max(q.y0, q.y1);
+            return q.x1 >= ux0 && q.x0 <= ux1 && qz >= a && qa <= z; };
+        for (int pass = 0; pass < 6; ++pass) { bool moved = false; int a = 0, z = 0; box(y, a, z);
+            auto bump = [&](const Prim& q) { if (!hits(q, a, z)) return; const int qa = std::min(q.y0, q.y1), qz = std::max(q.y0, q.y1);
+                if (up) { if (qz + 2 > y) { y = qz + 2; moved = true; box(y, a, z); } } else { if (qa - 2 < y) { y = qa - 2; moved = true; box(y, a, z); } } };
+            const std::vector<Prim>* const Ls[3] = { &Z, &v.keep, &o }; for (const std::vector<Prim>* L : Ls) { for (const Prim& q : *L) bump(q); }
+            if (!moved) break; }
+        int a = 0, z = 0; box(y, a, z); if (a < v.t || z > v.b) continue;
+        bool clear = true; const std::vector<Prim>* const Lc[3] = { &Z, &v.keep, &o }; for (const std::vector<Prim>* L : Lc) { for (const Prim& q : *L) { if (hits(q, a, z)) clear = false; } }
+        if (!clear) continue;
+        const unsigned col = up ? C_DT_UP : C_DT_DN; const int ay0 = a + (H - 6) / 2;   // the arrow in the middle of the unit
+        for (int r = 0; r < 6; ++r) { const int w = up ? r : 5 - r; Prim f; f.k = 0; f.x0 = cx - w; f.x1 = cx + w; f.y0 = f.y1 = ay0 + r; f.col = col; f.bar = j; o.push_back(f); }   // bar: on the label board (the other indicators keep clear)
+        if (tw > 0) { Prim tx; tx.k = 1; tx.plain = true; tx.s = t; tx.col = col; tx.bar = j; tx.x0 = right ? cx + hw + 2 : cx - hw - 2 - tw; tx.x1 = tx.x0 + tw; tx.y0 = a; tx.y1 = z; o.push_back(tx); }
+    }
+    return o;
 }
 inline std::string wpVol(double v) { char b[24]; if (v >= 1000) std::snprintf(b, sizeof b, "%.1fk", v / 1000.0); else std::snprintf(b, sizeof b, "%.0f", v); return b; }
 // (1.65.0, Rassul 2026-12-07 13:34-13:53 CT "chop up the rly or cob into a number of boxes with a volume print in each box and then identifying the

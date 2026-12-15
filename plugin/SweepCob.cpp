@@ -100,6 +100,8 @@ struct SWState {
     bool vForce = false;   // (1.67.0) a new Wave POC (P) arrived: rebuild the live view on the next pass (pocFill)
     swc::HtfLv htl; std::string htlWhy = "not read yet"; long long htlMs = -100000;   // (1.99.3) the 3-hour chart's P / LPoc (LRA_HTL_, symbol-wide) - 3-minute charts
     std::string htlPost; long long htlPostMs = -100000; std::string htlPostSym; cb::Peers peersH;   // (1.99.3 review) the 3-hour chart's last post (re-stamped from calc: M4); the label bound (H1)
+    std::map<long long, double> dl; std::vector<swc::DtMark> dt; long long dtVapMiss = 0;   // (1.99.4) each closed candle's delta (buy - sell volume, IRT's volume at price) by its end time; the delta arrows
+    std::map<long long, int> dlTry; long long dlMs = -100000; bool dlFailed = false;   // (1.99.4 review S4) failed reads per candle (given up after 10), the last fill, whether it had failures
     std::string lpcVal, lpcWhy = "not read yet"; long long lpcMs = -100000;   // (1.90.0) the Liquidity column's LPoc record (LRA_LPC_) last read
     std::set<long long> testHave, lpcHave; bool testLoaded = false; std::string testPath; long long testFails = 0, testFailMs = -100000;   // (1.90.0) the decided tests written (lsSweepCobZig)
     std::map<long long, std::pair<int, double> > tlKeep; std::set<long long> keepHave; std::string tlKeepPath; long long recArmMs = 0; bool lpcSeen = false;   // (1.90.0 review) the decided TLpocs (no repaint; reloaded from the tests file) and the
@@ -160,6 +162,7 @@ public:
     void tgcRead(SWState& S);   // (1.93.0)
     void tgKeepSync(SWState& S);   // (1.93.0)
     void htlRead(SWState& S);   // (1.99.3)
+    void deltaFill(SWState& S);   // (1.99.4)
     void orderFlow(SWState& S);
     void cobBoxDraw(SWState& S, const RCT& pane, int lastX);
     long long localSec(RTDATE d);
@@ -191,7 +194,7 @@ bool SWC_CLASS::identify(SWState& S) {
     if (mkt.empty() || spb <= 0) return false;
     const long long tk = std::llround(tick * 1e9);
     if (!S.keyed || mkt != S.mkt || sym != S.sym || spb != S.spb || tk != S.tickKey) {
-        S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true; S.htlPost.clear(); S.htlPostSym.clear(); S.recArmMs = swcSteady(); S.testLoaded = false; S.tlKeep.clear(); S.keepHave.clear(); S.tlKeepPath.clear(); S.lpcSeen = false;
+        S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true; S.htlPost.clear(); S.htlPostSym.clear(); S.dl.clear(); S.dlTry.clear(); S.dt.clear();   /* (1.99.4) another contract / bar size: its deltas */ S.recArmMs = swcSteady(); S.testLoaded = false; S.tlKeep.clear(); S.keepHave.clear(); S.tlKeepPath.clear(); S.lpcSeen = false;
         S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(mkt, tick, spb); S.raw.clear(); S.off = 0; S.haveForm = false; S.lastStatus.clear(); S.vOk = false; S.recW = 0; S.recLoaded = false;
         S.fp.clear(); S.ofAt.clear(); S.ofN = 0; S.ofMs = -100000; S.book = pof::Book(); S.bookSize = -1; S.bookMs = -100000;
         S.srhBS.clear(); S.srhKeys.clear(); S.srhKeyMs = -100000; S.srhPar = srh::Par(); S.srhParMs = -100000; S.srhRun = srh::Run(); S.ssm.reset(); S.bsrM.clear(); S.bsrPrevM.clear(); S.bsrOn = false; S.bsrN = (size_t)-1; S.bsrLastT = 0; S.bsrKeyMs = LLONG_MIN; S.bsrSS = LLONG_MIN; S.bsrInfo.clear();   // (1.54.1 review) another market / contract / bar size: no candle volumes, levels or stop run carried over (the volume cache is keyed by bar time, which overlaps)
@@ -230,7 +233,7 @@ void SWC_CLASS::feed(SWState& S) {
     if (fed > 0) { const int lastIdx = S.off + fed - 1;
         if (lastIdx >= closed || (RTDATE)times[lastIdx] != S.raw.back() || (RTDATE)times[S.off] != S.raw.front()) replay = true; }
     if (fed >= swc::MAX_BARS) replay = true;
-    if (replay) { S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); S.recArmMs = swcSteady(); S.vForce = true; }   // (1.94.2 review) the live view is rebuilt from the new bars (a replay can keep the bar count and the forming candle)
+    if (replay) { S.dl.clear(); S.dlTry.clear(); S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); S.recArmMs = swcSteady(); S.vForce = true; }   // (1.94.2 review) the live view is rebuilt from the new bars (a replay can keep the bar count and the forming candle)
     if (S.raw.empty()) S.off = std::max(0, closed - swc::KEEP_BARS);
     auto bar = [&](int i, swc::Bar& b) {
         b.t = localSec((RTDATE)times[i]); b.o = op[i]; b.h = hi[i]; b.l = lo[i]; b.c = cl[i]; b.v = haveVol ? (double)vo[i] : 0;
@@ -334,6 +337,27 @@ static int swcVapRows(cppExtension::RTARRAYP* vap, int bar, cppExtension::VOLPRO
 #endif
 }
 #endif
+// (1.99.4) each closed candle's delta (buy - sell volume from IRT's volume at price) for the last DELTA_BARS candles, by its end time: read once per
+// candle (at most 200 reads a pass; a candle whose volume at price is not loaded yet is retried on the next pass); the delta arrows read it
+static const int SWC_DELTA_BARS = 600;
+void SWC_CLASS::deltaFill(SWState& S) {
+#ifdef SWC_ZIG
+    const int n = (int)S.E.B.size(); if (n < 2) return;
+    const long long ms = swcSteady(); if (S.dlFailed && ms - S.dlMs < 5000 && ms >= S.dlMs) return;   // (review S4) after a pass with failed reads: again in 5 s
+    S.dlMs = ms; S.dlFailed = false;
+    const int from = std::max(0, n - SWC_DELTA_BARS);
+    { const long long t0 = S.E.B[(size_t)from].t; S.dl.erase(S.dl.begin(), S.dl.lower_bound(t0)); S.dlTry.erase(S.dlTry.begin(), S.dlTry.lower_bound(t0)); }   // older candles go
+    RTARRAYP vap(barVolumeProfile); int reads = 0;
+    for (int i = n - 1; i >= from && reads < 200; --i) {   // the newest first
+        const long long t = S.E.B[(size_t)i].t; if (S.dl.count(t)) continue;
+        auto tr = S.dlTry.find(t); if (tr != S.dlTry.end() && tr->second >= 10) continue;   // (review S4) given up on this candle
+        ++reads; cppExtension::BARSTATISTICS st; const int c = swcVapStats(&vap, i + S.off, &st);
+        if (c > 0 && st.buyVolume >= 0 && st.sellVolume >= 0) { S.dl[t] = (double)st.buyVolume - (double)st.sellVolume; if (tr != S.dlTry.end()) S.dlTry.erase(tr); }
+        else { ++S.dtVapMiss; ++S.dlTry[t]; S.dlFailed = true; } }
+#else
+    (void)S;
+#endif
+}
 // (1.38.0) the Wave POC of the latest Rly / Cob: its candles' volume at price summed per tick, the POC at or beyond the 38.2% (swc::wavePocPick); rebuilt only
 // when that wave changes, retried on each new bar while a candle's volume at price is missing; its end (a close through it) followed each new bar
 void SWC_CLASS::wavePoc(SWState& S) {
@@ -875,6 +899,9 @@ void SWC_CLASS::pump() {
     try { tgcRead(*S); } catch (...) { S->E.tgf = swc::LpFeed(); }   // (1.93.0)
     try { tgKeepSync(*S); } catch (...) { S->tgKeep.clear(); S->E.tgKeep.clear(); }   // (1.93.0)
     try { htlRead(*S); } catch (...) { S->htl = swc::HtfLv(); S->htlWhy = "fault"; }   // (1.99.3)
+#ifdef SWC_ZIG
+    try { deltaFill(*S); const swc::Engine& D = S->vOk ? S->V : S->E; S->dt = swc::deltaMarks(D, S->dl, &S->htl, (int)S->E.B.size()); } catch (...) { S->dt.clear(); }   // (1.99.4) the delta arrows
+#endif
 #if defined(SWC_HTF) && defined(SWC_ZIG)
     try {   // (1.99.3 review M4) Price Wave HTF: the last 3-hour levels re-stamped every 5 s from calc, so a 3-hour chart that is not being painted
         // (minimized, covered, another page) keeps them on the 3-minute chart; draw() still posts every change
@@ -922,7 +949,7 @@ int SWC_CLASS::draw(void) {
                     int l = 0, t = 0, r = 0, b = 0; sb::tagBox(x, (int)std::lround(v.X(j)), (int)std::lround(v.Y(D.B[(size_t)j].h)), (int)std::lround(v.Y(D.B[(size_t)j].l)), l, t, r, b);
                     swc::Prim k; k.k = 0; k.x0 = l; k.y0 = t; k.x1 = r; k.y1 = b; v.keep.push_back(k); } } } catch (...) { v.keep.clear(); }
         std::vector<swc::Prim> P = swc::keyLevelLayout(D, v, S->tick);   // (1.80.0) the key-level lines first (under everything), 3-hour+ charts only
-        swc::HtfLvDraw hlv;   // (1.99.3) the 3-hour P / LPoc on the 3-minute chart: under everything but the band (drawn first, translucent)
+        swc::HtfLvDraw hlv; int hlvR = -1; (void)hlvR;   // (1.99.3) the 3-hour P / LPoc on the 3-minute chart: under everything but the band (drawn first, translucent); (1.99.4) its label bound
 #ifndef SWC_HTF
         if (S->htl.ok && !D.B.empty()) {
             int labR = pane.right;   // (review H1) the labels end left of the other indicators' right-side columns (Key Levels, Liquidity, Options, LMT F, Delta), as the Cob box does
@@ -932,7 +959,7 @@ int SWC_CLASS::draw(void) {
                 in.levels = S->peersH.on[cb::LEVELS]; in.levelsW = S->peersH.w[cb::LEVELS]; in.delta = S->peersH.on[cb::DELTA]; in.deltaW = S->peersH.w[cb::DELTA];
                 in.dealer = S->peersH.on[cb::DEALER]; in.dealerW = S->peersH.w[cb::DEALER]; in.big = S->peersH.on[cb::BIG]; in.bigW = S->peersH.w[cb::BIG];
                 const cb::Layout Lc = cb::layout(in); labR = (Lc.ok && Lc.margin > 0) ? Lc.priceRight : axisR; } catch (...) { labR = pane.right; }
-            hlv = swc::htfLvLayout(S->htl, v, D.B.back().c, S->tick, labR); P.insert(P.end(), hlv.p.begin(), hlv.p.end()); }
+            hlv = swc::htfLvLayout(S->htl, v, D.B.back().c, S->tick, labR); hlvR = labR; P.insert(P.end(), hlv.p.begin(), hlv.p.end()); }
 #endif
         // (1.38.0) the Wave POC next: under the ZigZag and badges; (1.69.0) every Rly / Cob since the last RTH open, oldest first
         v.of = [S, &D](int j, bool bull) { if (j < 0 || j >= (int)D.B.size()) return std::string(); const auto it = S->ofAt.find(D.B[(size_t)j].t); return it == S->ofAt.end() ? std::string() : (bull ? it->second.first : it->second.second); };   // (1.47.0)
@@ -943,6 +970,12 @@ int SWC_CLASS::draw(void) {
             if (!MA.empty()) { const auto it = std::stable_partition(P.begin(), P.end(), [](const swc::Prim& q) { return q.k != 1; });   // profiles' boxes and lines, under
                 P.insert(it, MA.begin(), MA.end()); } }   // every text (P labels, key-level names, box ratios) and the ZigZag and its badges
         P.insert(P.end(), Z.begin(), Z.end());
+        if (!S->dt.empty()) { std::vector<swc::Prim> obs = Z; int dtR = -1;   // (1.99.4) the delta arrows, under / over the badges; (review S1 / S2) clear of the 3-hour labels, inside the label bound
+#ifndef SWC_HTF
+            obs.insert(obs.end(), hlv.p.begin(), hlv.p.end()); dtR = hlvR;
+#endif
+            dtR = dtR > v.l ? std::min(dtR, v.lastX + 16) : v.lastX + 16;   // never past the gap before the other indicators' columns
+            const std::vector<swc::Prim> DT = swc::dtLayout(S->dt, D, v, obs, dtR); P.insert(P.end(), DT.begin(), DT.end()); }
 #ifndef SWC_HTF   // (1.82.0) lsPriceWaveHTF: no label board, no posts to the other indicators
         try { std::vector<sb::Ev> board;
             for (const swc::Prim& p : P) { if ((p.k != 0 && p.k != 1) || p.bar < 0 || p.bar >= (int)D.B.size()) continue; const swc::Bar& cb = D.B[(size_t)p.bar]; sb::Ev e;
@@ -1172,23 +1205,23 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // (1.82.0) on the 3-hour price chart
     p->setDescription("LRA Price Wave HTF - the 3-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P on the Rlys and (1.99.0) on every wave over 3 ATR, (1.99.1) the 3-candle MA coloured by the immediate trend, key-level lines. Add to the price pane of a 3-hour chart.");
-    p->setVersion("1.99.3");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.99.4");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 3-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("1.99.3");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.99.4");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 3-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("1.99.3");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.99.4");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("1.99.3");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.99.4");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("1.99.3");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("1.99.4");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
