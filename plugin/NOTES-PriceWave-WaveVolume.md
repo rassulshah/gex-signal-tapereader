@@ -345,3 +345,19 @@ Rassul 2026-12-15:
   wording. Not changed: labels use the forming candle's partial high / low (= "in play at the last candle").
 - Tests: t_kl1995 24 checks; t_htf180 (the label check moved from Dec 7 2 PM, no level in play, to Nov 24 2 PM); full regression as 1.99.4
   (t_tune the same 3 old failures). MinGW (real irtsdk.h) 0 errors, warnings as 1.99.4.
+
+## 1.99.6 (2026-12-15) - IRT froze: the volume-at-price reach
+- Request: Rassul 16:36 CT "why is linnsofit irt crashing.. fix it .. and check for memory leaks and see if there is any code you made that is crashing
+  it .. and fix."
+- What the logs show: IRT started 3:01 PM and 3:31 PM, both sessions ended without "ended" (msglog cut mid-line at 3:02:57; the 3:31 session's
+  Rithmic log ends 4:35:28 with every connection "Heartbeat has been quiet for 43 s"). In admin\ IRT was writing ESH7_155430_ticks.txt.bin (1.86 GB)
+  and NQH7_162727_ticks.txt.bin (371 MB) at ~775 KB/s - historical ticks. IRT's own memory stayed 213-460 MB (Perf\permem2-*), so not a leak. The
+  only change since the last clean run (12-14 8:42 PM - 12-15 12:51 PM): Price Wave 1.99.3 / 1.99.4 and the column 1.6.0 (installed at the 12:51
+  exit). 1.99.4's delta fill asked for the volume at price of the last 600 candles - on the 3-hour charts 75 days - and IRT fetches the ticks of
+  every candle a plugin asks for.
+- Fix (SweepCob.cpp): swcVapAt() - no candle older than SWC_VAP_REACH (3-hour 120 = 3 weeks, what the profiles on his chart use; 3-minute 2000 =
+  4 days) is ever asked for (all 6 call sites: delta fill, Wave POC, order-flow letters, block profiles, P / Tpoc, Stop Run row). The delta fill:
+  3-hour 40 candles, 3-minute 300 (was 600), 60 reads a pass (was 200), a candle not loaded 3 tries (was 10), a failed pass waits 30 s (was 5 s).
+- Memory: every cache is bounded (fp 3000, dl <= the fill, srhBS 2000, wpAll <= 12 waves, poc <= 600 candles) - unchanged.
+- Tests: t_vap1996 (3-hour host, 600 candles: the fill reads the newest 40 only, candles 121 / 600 back never reach IRT, 3 tries then given up);
+  full regression; MinGW 0 errors.
