@@ -54,7 +54,14 @@ int main() {
         chk(by["Rly"] + by["Cob"] <= want && by["Rly"] + by["Cob"] >= want - 2 && want > 0, "a green timeline: the bullish Rly / Cob drawn (" + std::to_string(by["Rly"] + by["Cob"]) + " of " + std::to_string(want) + ")");
         G.dNow = -1; G.hNow = -1; S->tl = G; std::map<std::string, int> b2; drawn(&b2); const int want2 = expected(-1);
         chk(b2["Rly"] + b2["Cob"] <= want2 && b2["Rly"] + b2["Cob"] >= want2 - 2 && want2 > 0, "a red timeline: the bearish ones (" + std::to_string(b2["Rly"] + b2["Cob"]) + " of " + std::to_string(want2) + ")");
-        G.dNow = 1; G.hNow = -1; S->tl = G; chk(drawn() == 0, "mixed: none"); S->alMs = -100000; }
+        // (2.0.4, Rassul 2026-12-16 08:31 "cobs require the daily to be favorable") mixed: no Rly, but the Cobs the daily's way still show
+        auto expC = [&](int dir) { const swc::Engine& T = S->vOk ? S->V : S->E; int c = 0; const int a = es.visFrom - S->off, z = es.visTo - S->off;
+            for (const swc::Wave& w : T.W) if (w.e >= a && w.e <= z && w.cob && w.dir == dir && aln::showD(S->tl, T.B[(size_t)w.e].t, w.dir)) ++c; return c; };
+        G.dNow = 1; G.hNow = -1; S->tl = G; { std::map<std::string, int> b3; drawn(&b3); const int wc = expC(1);
+            chk(b3["Rly"] == 0 && b3["Cob"] <= wc && b3["Cob"] >= wc - 2 && wc > 0, "mixed (D green, 3H red): no Rly, the bullish Cobs (" + std::to_string(b3["Cob"]) + " of " + std::to_string(wc) + ")"); }
+        G.dNow = -1; G.hNow = 1; S->tl = G; { std::map<std::string, int> b4; drawn(&b4); const int wc = expC(-1);
+            chk(b4["Rly"] == 0 && b4["Cob"] <= wc && b4["Cob"] >= wc - 2 && wc > 0, "mixed (D red, 3H green): no Rly, the bearish Cobs (" + std::to_string(b4["Cob"]) + " of " + std::to_string(wc) + ")"); }
+        G.dNow = 0; G.hNow = 1; S->tl = G; chk(drawn() == 0, "grey daily: none (no Cob, no Rly)"); S->alMs = -100000; }
     {   // (review H2) the Cob box and the RS Signal chip list only the Cobs in sync - judged by the same timeline
         auto line = [&](cbx::Line& L) { std::string v; return bb::bbGet("LRA_CBX_ES", v) && cbx::decode("ES", v, cbxSteadyMs(), L); };
         x->calc(0); aln::Tl G = S->tl; G.D.clear(); G.H.clear(); G.curS = 0; G.curK = 0; G.dNow = 1; G.hNow = 1; S->tl = G; S->tlOk = true;
@@ -66,7 +73,10 @@ int main() {
         int up0 = 0; for (const auto& c : L0.cobs) if (c.dir > 0) ++up0;
         chk(g1 && dn == 0 && up == up0, "both green: the box lists the bullish Cobs only (" + std::to_string(up) + " of " + std::to_string(L0.cobs.size()) + ")");
         chk(L.sig.k == 0 || L.sig.dir > 0, "both green: the Signal chip is a bullish Cob or none");
-        G.hNow = -1; S->tl = G; S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L2; chk(line(L2) && L2.cobs.empty() && L2.sig.k == 0, "mixed: no Cob in the box, no Signal chip");
+        G.hNow = -1; S->tl = G; S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L2; { int u2 = 0, d2 = 0; const bool g2 = line(L2); for (const auto& c : L2.cobs) (c.dir > 0 ? u2 : d2)++;
+            chk(g2 && d2 == 0 && u2 == up0, "(2.0.4) mixed, D green: the box still lists the bullish Cobs (the daily alone) (" + std::to_string(u2) + ")");
+            chk(L2.sig.k == 0 || L2.sig.dir > 0, "mixed: the Signal chip a bullish Cob or none"); }
+        G.dNow = 0; S->tl = G; S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L3; chk(line(L3) && L3.cobs.empty() && L3.sig.k == 0, "grey daily: no Cob in the box, no Signal chip");
         chk(L2.up + L2.dn > 0 && std::fabs(L2.up - L0.up) < 1e-9 && std::fabs(L2.dn - L0.dn) < 1e-9, "the RS sums unchanged (every wave still counts)");
         S->alMs = -100000; }
     {   // (review H1 / M2) the colours used are kept in lsFlexLevels\SweepCob\align-ES.txt; a restart loads them locked

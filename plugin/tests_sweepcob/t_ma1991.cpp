@@ -22,10 +22,13 @@ int main() {
     chk(seg(1796965200LL).col == swc::C_MA_GREY, "Dec 11 5 AM: the low candle of the down wave closed over the MA - grey");
     chk(seg(1796878800LL).col == swc::C_MA_GREY, "Dec 10 5 AM: down wave closed 7220.00 over the MA 7219.92 - grey");
     chk(seg(1796857200LL).col == swc::C_DN, "Dec 9 11 PM: down wave closed under the MA - red");
-    chk(seg(1797289200LL).col == swc::C_UP, "Dec 14 11 PM (forming): up wave closed 7095.75 over the MA 7077.50 - green");
+    // (2.0.4, Rassul 2026-12-16 08:39 "no 3 bar based reversal") the bounce after the Dec 14 low is the dynamic ZigZag's provisional leg, not a 3-bar
+    // reversal: the confirmed rotation is still DOWN - the 8 PM candle (closed under the MA) red (was grey), the forming 11 PM one (over the MA) grey (was green)
+    chk(seg(1797289200LL).col == swc::C_MA_GREY, "Dec 14 11 PM (forming): no 3-bar reversal - still down, closed 7095.75 over the MA 7077.50 - grey");
+    chk(seg(1797278400LL).col == swc::C_DN, "Dec 14 8 PM: no 3-bar reversal - down, closed under the MA - red");
     chk(seg(1796745600LL).col == swc::C_MA_GREY, "Dec 8 4 PM: the close (7251.25) EQUALS the MA in a down wave - grey (over / under only)");
     // every colour = the approved mockup's (htf-ma3-mockup.html, panel A: Dec 1 - 14, 77 segments), candle 3 on
-    {   static const std::string M = "GGGRRRGGRgRRgRRRGGggRRggRRRRRggRRRGGGGgggggRRRGGGgGgRRgRRRRgRRgGGGgGGGgRRRRgG";   // G green, R red, g grey
+    {   static const std::string M = "GGGRRRGGRgRRgRRRGGggRRggRRRRRggRRRGGGGgggggRRRGGGgGgRRgRRRRgRRgGGGgGGGgRRRRRg";   // G green, R red, g grey; (2.0.4) the last two by the confirmed rotation (were gG: the provisional leg)
         std::string got; for (const auto& p : L) got += p.col == swc::C_UP ? 'G' : p.col == swc::C_DN ? 'R' : 'g';
         chk(got == M, "all 77 colours = the mockup's (" + got + ")"); }
     { bool ok = true; for (const auto& p : L) if (!(p.col == swc::C_UP || p.col == swc::C_DN || p.col == swc::C_MA_GREY) || p.k != 2 || p.thin || p.dash) ok = false; chk(ok, "only green / red / grey, solid 2 px"); }
@@ -44,6 +47,6 @@ int main() {
       bool ok = true; for (const auto& p : Q) if (p.x1 >= (int)std::lround(v.X(70)) && p.x1 <= (int)std::lround(v.X(73))) ok = false; chk(ok && (int)Q.size() == n - 3 - 4, "a NaN close: the 4 segments that use it are left out"); }
     { swc::Engine Z; Z.htfMode = true; Z.setMarket("ES", 0.25, 10800); chk(swc::ma3Layout(Z, v).empty(), "no candles: nothing"); }
     { swc::View w = v; w.X = nullptr; chk(swc::ma3Layout(T, w).empty(), "no X: nothing"); }
-    chk(std::string(swc::VERSION) == "2.0.3", "version 1.99.3");
+    chk(std::string(swc::VERSION) == "2.0.4", "version 1.99.3");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

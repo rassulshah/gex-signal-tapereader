@@ -78,7 +78,7 @@ int main() {
     }
     // ---- 4. bad input
     {   swc::AlignCache C; const swc::Bar F = M.back();
-        chk(swc::alignOf(M, &F, 0, "ES", 0.25, C).d == 0 && swc::alignOf(M, &F, 7200, "ES", 0.25, C).h3 == 0 && swc::alignOf(M, &F, 10800, "ES", 0.25, C).h3 == 0, "bar size 0 / 2 h / 3 h: no read");
+        chk(swc::alignOf(M, &F, 0, "ES", 0.25, C).d == 0 && swc::alignOf(M, &F, 7200, "ES", 0.25, C).h3 == 0, "bar size 0 / 2 h: no read");   // (2.0.4) a 3-hour chart reads (2.0.0: its own daily candles) - its 0 here was incidental
         chk(swc::alignOf(std::vector<swc::Bar>(), nullptr, 180, "ES", 0.25, C).nD == 0, "no bars: no read");
         std::vector<swc::Bar> X(M.begin(), M.begin() + 200); const swc::AlignOut s = swc::alignOf(X, nullptr, 180, "ES", 0.25, C); chk(s.d == 0 && s.h3 == 0, "200 candles (under 4 closed 3-hour bars): unknown");
         std::vector<swc::Bar> Y = M; Y[100].h = NAN; Y[200].c = 0; Y[300].l = Y[300].h + 5; std::vector<swc::Bar> h1, h2; swc::alBars(Y, nullptr, 180, h1, h2);

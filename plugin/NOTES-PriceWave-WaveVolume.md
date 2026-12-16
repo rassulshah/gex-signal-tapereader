@@ -551,3 +551,39 @@ Rassul 2026-12-15:
 - Measured before the build (study bostudy/, 7 markets ~400 sessions, LEARNING): the plain break is the setup, not an entry - entry at the break
   close (stop past the leg's origin, 2R) aligned -0.08R vs mixed -0.12R; his PB Rev after a break aligned +0.10R (1,130, 70%) vs mixed +0.07R vs
   against +0.02R (NQ +0.21R, CL +0.25R, GC +0.16R, HG +0.18R; NG / 6E negative).
+
+## 2.0.4 (2026-12-16) - Cobs follow the DAILY colour alone; the 3-MA colour follows the CONFIRMED 3-bar rotation (AlignRead 1.2.0, lsCobSignal 1.22.0)
+- Requests: Rassul 08:21 CT "i also want to get the cob signals right but i think the alignment has to be specifically with only the dly timefram
+  rotation specifically"; 08:22 "so basically the moving avg for the dly should be red meaning that the last close is below the 3ma and the rotation
+  is dn"; 08:24 "are you lookding for the daily on the current day or the last daily close ?" (the last close); 08:26 (his ES daily, the Dec 2 high
+  pivot) "how many cobs are in the down rotation from the high pivot"; 08:31 "cobs require the daily to be favorable" (after the study: daily colour
+  with the Cob 51% / +0.02R on 936 Price Wave Cobs = no better than all; daily + 3-hour 58% / +0.10R; the locked CoB with the daily 46% / -0.15R -
+  told him; his call). 08:33 "breakouts / breakdowns with theh dly and the 3 hr and cobs with the daily rotation .. am i right ?" (yes).
+  08:39 (GC 3-hour, the forming candle after the 3644.6 low drawn grey) "why is this rotation gray, when the last close was below the 3ma and there
+  was no 3 bar based reversal ?" Mockup cobd1/cob-daily-rule-mockup.html (ES Nov 23 10:06 AM bearish Cob ONH: daily red, 3-hour green - hidden by
+  2.0.3, shown by 2.0.4; reached 1.33).
+- The Cob rule: a Cob shows when the DAILY colour (the last closed daily candle: its 3-bar rotation + its close vs its 3-MA) points its way - the
+  3-hour is not asked; grey = hidden. Everything that hangs off a Cob follows it: its Lvp, the tests of its pullbacks (Tst / Tbo / Tor / Tpoc /
+  TLpoc - the pullback's parent found by pullParent, the tests' forward rule read backwards), their R, its test line (and its B), its TgPoc, the
+  Price Wave pane's Cob / Lvp tags, the RS box's Cob box / Signal chip, lsCobSignal's CoB entry line and Mub / Mdb. Rly, BO / BD and their
+  pullbacks keep the daily + 3-hour rule. How: View::gateC (empty = gate: 2.0.3's output unchanged); the 3-minute chart aln::showD on its timeline,
+  the 3-hour chart the daily part of its gate, the pane / lsCobSignal aln::Reader::showD.
+- The rotation (rotAt): the 3-MA colour of a candle = its CONFIRMED 3-bar ZigZag rotation (after the last confirmed pivot the leg in progress, before
+  it the confirmed wave) + the close vs the 3-MA. 2.0.0 - 2.0.3 used the leg the dynamic ZigZag DRAWS, so a bounce off a new low (the provisional
+  opposite leg, e.g. GC 3-hour "0.2" after 3644.6) turned the colour grey without a 3-bar reversal - and the Trend row / gates with it once that
+  candle closed (GC: the 11:00 AM candle would have closed grey; now red). The MA line, closedMa / lastMaState (Trend row D / 3H, the posts, the
+  gates, the align walk) all use rotAt. liveView keeps the confirmed d / start in Engine::rotD / rotS (it clears d). The provisional leg is still drawn.
+- ES Dec 2 - 16 (his daily down rotation, March contract; Dec 1 - 11 the December bars + 66.5): 8 Cobs - 3 bearish (all reached 1.33: Dec 2 9:30 AM
+  LonHI and Dec 3 12:45 PM ONH with the daily still green, Dec 10 9:33 AM LonHI with it grey) and 5 bullish (1 reached 1.33). Under 2.0.4 none of
+  them shows except the 8:57 AM Dec 2 bullish Cob that made the high (daily green; lost) - the same as 2.0.3. ES Nov 2 - Dec 16: 4 Cobs newly shown
+  (Nov 6 9:39 AM / 11:54 AM, Nov 10 9:06 AM, Nov 23 10:06 AM; 2 reached 1.33).
+- Independent review (review_2004/FINDINGS.md, 1 H / 3 M / 6 L): H1 a Cob's test after the Cob's own BO wave was judged as the BO's (D + 3H)
+  - pullParent now mirrors the first pass (Rly / Cob parents only; a BO / BD's tests carry bkoT) - ES Oct 23 11:27 AM Tbo / 11:36 AM R now follow
+  the daily (t_cobd2004); pullParent = the first pass's parent on every tested pullback of the ES / 6E fixtures (0 of 203 differ). M1 a Cob's Tpoc /
+  TLpoc delta arrow followed D + 3H (DtMark::cobPar now). M2 (not changed, his call): the MA LINE still recolours the candles after a pivot when a
+  later 3-bar reversal confirms it (the ZigZag redraws them as the new leg) - the gates / posts use the colour at each close (frozen), unaffected;
+  an "as of its close" line is possible (needs a mockup + his OK). M3 t_ma1991 / t_align1997 re-run: pass. L1 an Lvp's tests by its parent (Lvps
+  off). L2 a view of a view keeps rotD. L3 comments / CobSignal description v1.22.0. L4 (tell him) at the install the colours already used stay
+  as kept in align-<MKT>.txt; new candles by the new rule. L5 pullParent only for a pullback badge; closedSt = closedMa (no live-view copy). L6 none.
+- The rule change in numbers (2.0.3 -> 2.0.4 colour at the close): ES daily 123 of 416 candles change (57 grey -> green / red, 66 green / red ->
+  grey, none green <-> red); ES 3-hour 26 of 71; 6E 3-hour (from 3-minute) 83 of 250. Those days / 3-hour candles show different signals.

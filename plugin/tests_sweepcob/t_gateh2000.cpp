@@ -37,7 +37,8 @@ int main() {
         auto drawn = [&]() { es.draws.clear(); x->draw(); int c = 0; for (const auto& d : es.draws) if (d.type == "text" && names.count(d.text)) ++c; return c; };
         const long long sNow = aln::sess(S->formBar.t); const swc::Engine& T = S->vOk ? S->V : S->E;
         auto colourAt = [&](long long t) { for (const auto& p : S->stH) if (p.first == t) return p.second; return S->stH.empty() ? 0 : (t > S->stH.back().first ? S->stH.back().second : 0); };
-        int nUp = 0, nDn = 0; for (const swc::Wave& w : T.W) if ((w.rly || w.cob) && w.e >= 0 && aln::sess(T.B[(size_t)w.e].t) >= sNow) { const int c = colourAt(T.B[(size_t)w.e].t); if (w.dir > 0 && c > 0) ++nUp; if (w.dir < 0 && c < 0) ++nDn; }
+        int nUp = 0, nDn = 0; for (const swc::Wave& w : T.W) if ((w.rly || w.cob) && w.e >= 0 && aln::sess(T.B[(size_t)w.e].t) >= sNow) { const int c = w.cob ? w.dir : colourAt(T.B[(size_t)w.e].t);   // (2.0.4) a Cob: the daily alone
+            if (w.dir > 0 && c > 0) ++nUp; if (w.dir < 0 && c < 0) ++nDn; }
         const int grey = drawn();
         bb::bbSet(kD, std::to_string(swcSteady()) + "|1|425"); S->alMs = -100000; x->calc(0); const int green = drawn();
         bb::bbSet(kD, std::to_string(swcSteady()) + "|-1|425"); S->alMs = -100000; x->calc(0); const int red = drawn();

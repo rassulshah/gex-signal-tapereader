@@ -1,4 +1,6 @@
-// AlignRead.h  --  1.1.0 (2026-12-15)  the ROTATIONS-IN-SYNC gate shared by Price Wave, lsBreakout and lsCobSignal (SDK-free, namespace aln)
+// AlignRead.h  --  1.2.0 (2026-12-16)  the ROTATIONS-IN-SYNC gate shared by Price Wave, lsBreakout and lsCobSignal (SDK-free, namespace aln)
+// (1.2.0, Rassul 2026-12-16 08:31 CT "cobs require the daily to be favorable") showD / Reader::showD: a Cob (and what hangs off it) needs the DAILY
+// colour alone to point its way; every other signal keeps the rule below (daily AND 3-hour).
 // Rassul 2026-12-15 20:13 CT "the other thing is that signals need to consistent with the rotations, so update cob , bo , rly's etc. to show only when
 // consistent . so the foundation or precondition is that the rotations are in sync , then show the signals"; his choices: not in sync (mixed or grey)
 // = "No signals", "D + 3H", all signals (Price Wave 3-minute, the BO indicator, the locked CoB signal, the 3-hour chart vs the daily); 20:2x "Hide
@@ -24,7 +26,8 @@
 #include <vector>
 
 namespace aln {
-static const char* const VERSION = "1.1.0";   // 1.1.0 (independent review H1 / H3 / M2 / L5; second review M1 / L5): Hist (a period's colour frozen once
+static const char* const VERSION = "1.2.0";   // 1.2.0 (Rassul 2026-12-16 08:21-08:31 CT "i also want to get the cob signals right but i think the alignment has to be specifically with only the dly timefram rotation", "the moving avg for the dly should be red meaning that the last close is below the 3ma and the rotation is dn", "cobs require the daily to be favorable"): showD() / Reader::showD() = the daily colour alone (Cobs).
+// was static const char* const VERSION = "1.1.0";   // 1.1.0 (independent review H1 / H3 / M2 / L5; second review M1 / L5): Hist (a period's colour frozen once
 // used, kept across replays and restarts; a post's colour never replaced by the own walk's; periods only move forward), Reader (a post once read
 // stays in force; candles newer than it = unknown; decoded only when it changed), at() by binary search
 // was static const char* const VERSION = "1.0.0";
@@ -48,6 +51,8 @@ inline void at(const Tl& T, long long tEnd, int& d, int& h) {
 }
 // the gate: in sync and the signal's way (dir +1 bullish, -1 bearish)
 inline bool show(const Tl& T, long long tEnd, int dir) { int d = 0, h = 0; at(T, tEnd, d, h); return d != 0 && d == h && dir == d; }
+// (1.2.0) the Cob gate: the daily colour alone points the signal's way (the 3-hour is not asked); grey / unknown = hidden
+inline bool showD(const Tl& T, long long tEnd, int dir) { int d = 0, h = 0; at(T, tEnd, d, h); return d != 0 && dir == d; }
 
 inline std::string encode(const Tl& T) {
     std::string o; char b[64];
@@ -141,6 +146,7 @@ struct Reader {
     Tl T; bool ever = false; std::string last;
     void read(const std::string* v, long long nowMs) { if (!v || (ever && *v == last)) return; Tl x; if (decode(*v, nowMs, 400LL * 86400000LL, x)) { T = x; ever = true; last = *v; } }   // (second review L5) decoded only when it changed
     bool show(long long tEnd, int dir) const { if (!ever) return true; if (bkey(tEnd) > T.curK) return false; return aln::show(T, tEnd, dir); }
+    bool showD(long long tEnd, int dir) const { if (!ever) return true; if (bkey(tEnd) > T.curK) return false; return aln::showD(T, tEnd, dir); }   // (1.2.0) Cobs: the daily alone
 };
 // the board key of a market (the same market name Price Wave uses, e.g. ES, NQ, EU for 6E)
 inline std::string key(const std::string& mkt) { std::string k = "LRA_ALN_"; for (char c : mkt) if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) k += c; return k; }
