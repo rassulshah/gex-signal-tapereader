@@ -590,3 +590,31 @@ Rassul 2026-12-15:
 - CobBoxLogic 1.15.0 (Rassul 09:56 CT "for the arrrow heads , you just need to have arrow heads for the daily and the 3hr only", his RS box
   screenshot): the Trend chip = the name + 2 arrow heads (D, 3H); the 3m arrow is no longer drawn (still in the LRA_CBX_ post). Same 2.0.4 build
   (not installed yet when changed). t_align1997 59/0, t_cbxal1997 10/0, t_cbx 74/0; MinGW SweepCob 0 errors, 33 warnings.
+
+## 2.0.5 (2026-12-16) - a 3-minute close through the candle before the period that closed against its 3-MA (AlignRead 1.3.0, lsCobSignal 1.23.0)
+- Requests: Rassul (after installing 2.0.4) 10:21 CT (GC 3-minute, a break, no BD) "why aren't there breakdown signals here when the 3h and daily
+  are down and there is a break" (GC daily grey: Dec 15 closed 3724.9 over its 3-MA 3721.6); 10:28 (ES) "is the reason why you are not showing
+  breakdowns here because the last close is above 3 ma on 3 hr" (ES 3-hour green: the 8 AM candle closed 7004.50 over 6998.08); 10:31 "so we will
+  need to modify the rules, that the bo would need to close below the 3hr that closed above and for gold the 3 hr would need to close below the daily
+  that closed above the 3ma"; 10:34 "for the daily it could also be a 3min close below the daily bar that closed abvoe the ma too right , that would
+  put the rotation back down"; 10:36 "i'll take your recommendation, mockup" (the candle's low / high, kept to the period's end, green or grey alike,
+  the mirror, Cobs too; mockup ovr1/override-rule-mockup.html); 10:59 "In both cases the rotations are consistently dn because the 3 min close
+  right ?"; 11:00 "Yes. Build. The point is for the rotations to be in the same direction."
+- The rule (swc::alOverrides): the last closed daily / 3-hour candle before a period closed ABOVE its 3-MA - the first 3-minute candle of the period
+  that closes BELOW that candle's low turns the period RED from that candle on, to the period's end; closed BELOW its 3-MA - the first close ABOVE its
+  high turns it GREEN. Green or grey alike. Everything gated reads it: BO / BD, Rly and their tests (D + 3H), Cobs (D), the Price Wave pane's tags,
+  lsCobSignal's entry line / Mub / Mdb (the post). The 3-hour chart: its own 3-hour closes through the day before (the daily part of its gate). The
+  Trend row shows the colours in force now. The frozen history (Hist) keeps the colours used at each period's start; the overrides sit on top
+  (Tl::OD / OH: key, the flip candle's END time, the colour), posted as 2 more fields (a 1.2.0 post still reads).
+- ES Dec 16: the 3-hour red from the 8:33 AM 3-minute close (6986.50 under the 8 AM candle's low 6987.25) - the 8:48 AM BD 2.1x shows. GC Dec 16: the
+  daily red from 4:30 AM (3673.1 under Dec 15's low 3673.3) - the 5:12 AM and 9:57 AM BD show. ES Nov 1 - Dec 16: 12 of 32 days and 82 of 259
+  3-hour periods get an override; GC 6 of 13 / 29 of 108.
+- Tests: t_ovr2005 24/0 (codec, at(), alOverrides = an O(n^2) reference on ES / GC, no repaint over prefixes, his two cases, the ES 8:48 AM BD with
+  the override and not without); t_gate2000 + 3 (the timeline / post / Trend row carry the overrides); t_gateh2000 + 1 (the 3-hour chart's days).
+- Independent review (review_2005/FINDINGS.md: 0 H, 1 M, 5 L; "OK to ship"): L3 no bars -> no overrides (guard); L1 the post carries only the
+  posted periods' overrides and stays under 30000 characters (oldest out); L2 no override in the warm-up / without a daily read (8+ days or a post);
+  L4 a flip that points the way the period's own colour already points is dropped (the own 3-minute walk's candle can differ from the daily / 3-hour
+  chart's). M1 NOT changed (known): the overrides are rebuilt from the chart's candles (about 11 days) after a restart, not kept in the file - signals
+  older than the chart's window (lsCobSignal's oldest) can differ after a restart. L5 a flip reaches the gate up to 1 s after its candle closes.
+  t_ovr2005 24/0, t_gate2000 30/0, t_gateh2000 9/0, t_cbxal1997 10/0 (the Trend row = the colours in force now), t_align2000 59/0, + the 2.0.4 suite
+  (t_cobd2004 69/0 ...) ; test_cobsignal_aln123 24/0; MinGW 12 plugins 0 errors, the same warnings as 2.0.4.

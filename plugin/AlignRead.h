@@ -1,4 +1,4 @@
-// AlignRead.h  --  1.2.0 (2026-12-16)  the ROTATIONS-IN-SYNC gate shared by Price Wave, lsBreakout and lsCobSignal (SDK-free, namespace aln)
+// AlignRead.h  --  1.3.0 (2026-12-16; 1.3.0 the overrides Tl::OD / OH - see VERSION)  the ROTATIONS-IN-SYNC gate shared by Price Wave, lsBreakout and lsCobSignal (SDK-free, namespace aln)
 // (1.2.0, Rassul 2026-12-16 08:31 CT "cobs require the daily to be favorable") showD / Reader::showD: a Cob (and what hangs off it) needs the DAILY
 // colour alone to point its way; every other signal keeps the rule below (daily AND 3-hour).
 // Rassul 2026-12-15 20:13 CT "the other thing is that signals need to consistent with the rotations, so update cob , bo , rly's etc. to show only when
@@ -26,7 +26,8 @@
 #include <vector>
 
 namespace aln {
-static const char* const VERSION = "1.2.0";   // 1.2.0 (Rassul 2026-12-16 08:21-08:31 CT "i also want to get the cob signals right but i think the alignment has to be specifically with only the dly timefram rotation", "the moving avg for the dly should be red meaning that the last close is below the 3ma and the rotation is dn", "cobs require the daily to be favorable"): showD() / Reader::showD() = the daily colour alone (Cobs).
+static const char* const VERSION = "1.3.0";   // 1.3.0 (Rassul 2026-12-16 10:31-11:00 CT "the bo would need to close below the 3hr that closed above and for gold the 3 hr would need to close below the daily that closed above the 3ma", 10:34 "it could also be a 3min close below the daily bar that closed abvoe the ma too", 10:36 "i'll take your recommendation" (the candle's low / high, kept to the period's end, green or grey alike, the mirror, Cobs too), 11:00 "Yes. Build. The point is for the rotations to be in the same direction"): THE OVERRIDES - Tl::OD / OH = (period key, the END time of the first 3-minute candle that closed beyond the candle before the period, the colour it counts as from then on to the period's end); at() applies them; posted as 2 more fields
+// was static const char* const VERSION = "1.2.0";   // 1.2.0 (Rassul 2026-12-16 08:21-08:31 CT "i also want to get the cob signals right but i think the alignment has to be specifically with only the dly timefram rotation", "the moving avg for the dly should be red meaning that the last close is below the 3ma and the rotation is dn", "cobs require the daily to be favorable"): showD() / Reader::showD() = the daily colour alone (Cobs).
 // was static const char* const VERSION = "1.1.0";   // 1.1.0 (independent review H1 / H3 / M2 / L5; second review M1 / L5): Hist (a period's colour frozen once
 // used, kept across replays and restarts; a post's colour never replaced by the own walk's; periods only move forward), Reader (a post once read
 // stays in force; candles newer than it = unknown; decoded only when it changed), at() by binary search
@@ -35,7 +36,14 @@ inline long long sess(long long tEnd) { const long long a = tEnd - 1 + 7 * 3600;
 inline int bucket(long long tEnd) { const long long s0 = sess(tEnd) * 86400 - 7 * 3600, k = (tEnd - 1 - s0) / 10800; return (int)(k < 0 ? 0 : k > 7 ? 7 : k); }
 inline long long bkey(long long tEnd) { return sess(tEnd) * 8 + bucket(tEnd); }
 
-struct Tl { long long ms = -1, curS = 0, curK = 0; int dNow = 0, hNow = 0; std::vector<std::pair<long long, int> > D, H; };
+// (1.3.0) an override: from the candle that ENDS at t on, period key (a session / a 3-hour bucket) counts as col (the candle before it closed above
+// its 3-MA and a 3-minute close went below its low = -1; closed below and a close above its high = +1); kept to the period's end
+struct Ov { long long key = 0, t = 0; int col = 0; bool operator==(const Ov& o) const { return key == o.key && t == o.t && col == o.col; } };
+struct Tl { long long ms = -1, curS = 0, curK = 0; int dNow = 0, hNow = 0; std::vector<std::pair<long long, int> > D, H; std::vector<Ov> OD, OH; };   // (1.3.0) + OD / OH (ascending keys)
+// (1.3.0) the colour of period key at a candle ending at tEnd after its override (base when none, or before the flip)
+inline int ovAt(const std::vector<Ov>& L, long long key, long long tEnd, int base) {
+    const auto it = std::lower_bound(L.begin(), L.end(), key, [](const Ov& o, long long k) { return o.key < k; });
+    return (it != L.end() && it->key == key && tEnd >= it->t) ? it->col : base; }
 
 // the D / 3H colours a candle ending at tEnd was judged by: in the current session / bucket the live ones (dNow / hNow), before that the last
 // candle CLOSED before its session / bucket; nothing known = 0
@@ -48,6 +56,7 @@ inline void at(const Tl& T, long long tEnd, int& d, int& h) {
     const long long s = sess(tEnd), k = s * 8 + bucket(tEnd);
     d = s >= T.curS ? T.dNow : before(T.D, s);
     h = k >= T.curK ? T.hNow : before(T.H, k);
+    d = ovAt(T.OD, s, tEnd, d); h = ovAt(T.OH, k, tEnd, h);   // (1.3.0) a 3-minute close through the candle before this period
 }
 // the gate: in sync and the signal's way (dir +1 bullish, -1 bearish)
 inline bool show(const Tl& T, long long tEnd, int dir) { int d = 0, h = 0; at(T, tEnd, d, h); return d != 0 && d == h && dir == d; }
@@ -60,6 +69,8 @@ inline std::string encode(const Tl& T) {
     for (size_t i = 0; i < T.D.size(); ++i) { std::snprintf(b, sizeof b, "%s%lld:%d", i ? "," : "", T.D[i].first, T.D[i].second); o += b; }
     o += "|";
     for (size_t i = 0; i < T.H.size(); ++i) { std::snprintf(b, sizeof b, "%s%lld:%d", i ? "," : "", T.H[i].first, T.H[i].second); o += b; }
+    for (int w = 0; w < 2; ++w) { const std::vector<Ov>& L = w ? T.OH : T.OD; o += "|";   // (1.3.0) the overrides "key:t:col,..."
+        for (size_t i = 0; i < L.size(); ++i) { std::snprintf(b, sizeof b, "%s%lld:%lld:%d", i ? "," : "", L[i].key, L[i].t, L[i].col); o += b; } }
     return o;
 }
 inline bool num(const std::string& s, long long& v) { if (s.empty() || s.size() > 20) return false; char* e = nullptr; v = std::strtoll(s.c_str(), &e, 10); return e && *e == 0; }
@@ -73,15 +84,26 @@ inline bool list(const std::string& s, std::vector<std::pair<long long, int> >& 
         L.push_back(std::make_pair(k, (int)v)); if (L.size() > 2000) return false; p = q + 1; if (q == s.size()) break; }
     return true;
 }
+// (1.3.0) "key:t:col,..." ascending keys, col -1 / +1, at most 2000
+inline bool ovList(const std::string& s, std::vector<Ov>& L) {
+    L.clear(); if (s.empty()) return true; size_t p = 0;
+    while (p <= s.size()) { size_t q = s.find(',', p); if (q == std::string::npos) q = s.size();
+        const std::string it = s.substr(p, q - p); const size_t c1 = it.find(':'), c2 = c1 == std::string::npos ? std::string::npos : it.find(':', c1 + 1); if (c2 == std::string::npos) return false;
+        long long k = 0, t = 0, v = 0; if (!num(it.substr(0, c1), k) || !num(it.substr(c1 + 1, c2 - c1 - 1), t) || !num(it.substr(c2 + 1), v) || (v != -1 && v != 1)) return false;
+        if (!L.empty() && k <= L.back().key) return false;
+        Ov o; o.key = k; o.t = t; o.col = (int)v; L.push_back(o); if (L.size() > 2000) return false; p = q + 1; if (q == s.size()) break; }
+    return true;
+}
 // false = none, garbled, from another clock or older than maxAgeMs
 inline bool decode(const std::string& v, long long nowMs, long long maxAgeMs, Tl& T) {
     T = Tl(); if (v.empty() || v.size() > 32000) return false;
-    std::vector<std::string> f; size_t p = 0; while (true) { const size_t q = v.find('|', p); f.push_back(v.substr(p, q == std::string::npos ? std::string::npos : q - p)); if (q == std::string::npos) break; p = q + 1; if (f.size() > 8) return false; }
-    if (f.size() != 7) return false;
+    std::vector<std::string> f; size_t p = 0; while (true) { const size_t q = v.find('|', p); f.push_back(v.substr(p, q == std::string::npos ? std::string::npos : q - p)); if (q == std::string::npos) break; p = q + 1; if (f.size() > 10) return false; }
+    if (f.size() != 7 && f.size() != 9) return false;   // (1.3.0) 9 = + the overrides; 7 = a 1.2.0 post (none)
     long long ms = 0, s = 0, k = 0, d = 0, h = 0;
     if (!num(f[0], ms) || !num(f[1], s) || !num(f[2], k) || !num(f[3], d) || !num(f[4], h) || !col(d) || !col(h)) return false;
     if (ms < 0 || nowMs < ms || nowMs - ms > maxAgeMs) return false;
     if (!list(f[5], T.D) || !list(f[6], T.H)) { T = Tl(); return false; }
+    if (f.size() == 9 && (!ovList(f[7], T.OD) || !ovList(f[8], T.OH))) { T = Tl(); return false; }
     T.ms = ms; T.curS = s; T.curK = k; T.dNow = (int)d; T.hNow = (int)h; return true;
 }
 // (1.1.0, review H1 / M2) the history a chart's signals are judged by. walk() = every closed candle's colour from the chart's own walk; use() =

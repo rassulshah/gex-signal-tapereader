@@ -32,6 +32,17 @@ int main() {
         chk(walkIn && S->tl.curS == aln::sess(S->formBar.t) && !S->tl.D.empty() && S->tl.D.back().first == S->tl.curS - 1 && S->tl.D.back().second == S->alD && S->tl.H.back().first == S->tl.curK - 1,
             "the timeline: this chart's own walk + the colours in force now at the keys before this session / 3-hour candle"); }
     {   std::string v; aln::Tl T; chk(bb::bbGet("LRA_ALN_ES", v) && aln::decode(v, swcSteady(), 600000, T) && T.D == S->tl.D && T.H == S->tl.H && T.dNow == S->alD && T.hNow == S->al3, "posted as LRA_ALN_ES (" + std::to_string(v.size()) + " chars)"); }
+    {   // (2.0.5) the overrides: the timeline and the post carry exactly what alOverrides gives on this chart's closed candles (first flip per period)
+        const auto oD = swc::alOverrides(S->E.B, S->alC.cD, true), oH = swc::alOverrides(S->E.B, S->alC.c3, false);
+        // (review L4) every alOverrides flip is kept unless it points the way the period's own colour already points (the own walk's candle can differ)
+        auto kept = [&](const std::vector<aln::Ov>& all, const std::vector<aln::Ov>& got, bool day) { size_t j = 0; for (const aln::Ov& o : all) {
+                int b = day ? (o.key >= S->tl.curS ? S->tl.dNow : aln::before(S->tl.D, o.key)) : (o.key >= S->tl.curK ? S->tl.hNow : aln::before(S->tl.H, o.key));
+                const bool want = b != o.col; if (want) { if (j >= got.size() || !(got[j] == o)) return false; ++j; } }
+            return j == got.size(); };
+        chk(!oH.empty() && kept(oD, S->tl.OD, true) && kept(oH, S->tl.OH, false), "(2.0.5) the timeline's overrides = alOverrides less the ones its own colour already gives (" + std::to_string(S->tl.OD.size()) + " of " + std::to_string(oD.size()) + " days, " + std::to_string(S->tl.OH.size()) + " of " + std::to_string(oH.size()) + " 3-hour)");
+        std::string v; aln::Tl T; chk(bb::bbGet("LRA_ALN_ES", v) && aln::decode(v, swcSteady(), 600000, T) && T.OD == S->tl.OD && T.OH == S->tl.OH && v.size() <= 30000, "(2.0.5) and posted (lsCobSignal / the pane read them; " + std::to_string(v.size()) + " chars)");
+        int eD = 0, eH = 0; aln::at(S->tl, S->formBar.t, eD, eH); S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L; std::string cv;
+        chk(bb::bbGet("LRA_CBX_ES", cv) && cbx::decode("ES", cv, cbxSteadyMs(), L) && L.al.d == eD && L.al.h3 == eH, "(2.0.5) the Trend row = the colours in force now (after an override)"); }
     const std::set<std::string> names = { "Cob", "Rly", "Tst", "Tbo", "Tpoc", "TLpoc", "Tor", "Pb", "Lvp", "R" };
     auto drawn = [&](std::map<std::string, int>* by = nullptr) { es.draws.clear(); x->draw(); int c = 0; for (const auto& d : es.draws) if (d.type == "text" && names.count(d.text)) { ++c; if (by) (*by)[d.text]++; } return c; };
     // what the logic says for the visible candles: badges of signals in sync with the timeline
@@ -49,7 +60,7 @@ int main() {
     {   // no timeline (e.g. a chart with too few days, before the first read): nothing drawn
         S->tlOk = false; S->alMs = swcSteady() + 100000; const int n = drawn(); chk(n == 0, "no timeline: no badge (" + std::to_string(n) + ")"); S->alMs = -100000; }
     {   // everything in sync the bullish way (a test timeline): the drawn Rly / Cob = the logic's bullish ones
-        x->calc(0); aln::Tl G = S->tl; G.D.clear(); G.H.clear(); G.curS = 0; G.curK = 0; G.dNow = 1; G.hNow = 1; S->tl = G; S->alMs = swcSteady() + 100000;
+        x->calc(0); aln::Tl G = S->tl; G.D.clear(); G.H.clear(); G.OD.clear(); G.OH.clear(); G.curS = 0; G.curK = 0; G.dNow = 1; G.hNow = 1; S->tl = G; S->alMs = swcSteady() + 100000;
         std::map<std::string, int> by; drawn(&by); const int want = expected(1);
         chk(by["Rly"] + by["Cob"] <= want && by["Rly"] + by["Cob"] >= want - 2 && want > 0, "a green timeline: the bullish Rly / Cob drawn (" + std::to_string(by["Rly"] + by["Cob"]) + " of " + std::to_string(want) + ")");
         G.dNow = -1; G.hNow = -1; S->tl = G; std::map<std::string, int> b2; drawn(&b2); const int want2 = expected(-1);
@@ -64,7 +75,7 @@ int main() {
         G.dNow = 0; G.hNow = 1; S->tl = G; chk(drawn() == 0, "grey daily: none (no Cob, no Rly)"); S->alMs = -100000; }
     {   // (review H2) the Cob box and the RS Signal chip list only the Cobs in sync - judged by the same timeline
         auto line = [&](cbx::Line& L) { std::string v; return bb::bbGet("LRA_CBX_ES", v) && cbx::decode("ES", v, cbxSteadyMs(), L); };
-        x->calc(0); aln::Tl G = S->tl; G.D.clear(); G.H.clear(); G.curS = 0; G.curK = 0; G.dNow = 1; G.hNow = 1; S->tl = G; S->tlOk = true;
+        x->calc(0); aln::Tl G = S->tl; G.D.clear(); G.H.clear(); G.OD.clear(); G.OH.clear(); G.curS = 0; G.curK = 0; G.dNow = 1; G.hNow = 1; S->tl = G; S->tlOk = true;
         S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L; const bool g1 = line(L); int up = 0, dn = 0; for (const auto& c : L.cobs) (c.dir > 0 ? up : dn)++;
         // the Cobs of the box's window without the gate
         cbx::Line L0; { const swc::Engine& D = S->vOk ? S->V : S->E; std::vector<cbx::WaveIn> W;

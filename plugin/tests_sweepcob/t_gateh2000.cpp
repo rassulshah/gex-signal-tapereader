@@ -29,6 +29,7 @@ int main() {
         for (size_t i = 0; same && i < S->E.B.size(); ++i) { E.addBar(S->E.B[i]); if (S->stH[i].first != S->E.B[i].t || S->stH[i].second != swc::lastMaState(swc::liveView(E, nullptr))) same = false; }
         chk(same, "each closed 3-hour candle's colour kept (= the live-view colour at its close)"); }
     chk(S->tlOk && !S->alC.tlD.empty(), "its own days walked (" + std::to_string(S->alC.tlD.size()) + " after the warm-up)");
+    { size_t j = 0; bool ok = true; for (const aln::Ov& o : swc::alOverrides(S->E.B, S->alC.cD, true)) { const int b = o.key >= aln::sess(S->formBar.t) ? S->hD : aln::before(S->hisDv, o.key); if (b != o.col) { if (j >= S->ovDv.size() || !(S->ovDv[j] == o)) ok = false; ++j; } } chk(ok && j == S->ovDv.size(), "(2.0.5) the days' overrides from its own 3-hour closes (" + std::to_string(S->ovDv.size()) + ")"); }
     {   // the daily chart posts green: today's signals only where the candle closed green and point up
         bb::bbSet(kD, std::to_string(swcSteady()) + "|1|425"); S->alMs = -100000; x->calc(0); chk(S->hD == 1, "lsPriceWaveDaily's colour used for today");
         bb::bbSet(kD, std::to_string(swcSteady()) + "|0|425"); S->alMs = -100000; x->calc(0); chk(S->hD == 0, "a grey daily");

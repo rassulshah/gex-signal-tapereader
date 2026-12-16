@@ -28,16 +28,18 @@ int main() {
     SWC_CLASS* x = static_cast<SWC_CLASS*>(CreateExtension()); x->calc(0); SWState* S = x->slot_.get(x, false);
     auto line = [&](cbx::Line& L) { std::string v; return bb::bbGet("LRA_CBX_ES", v) && cbx::decode("ES", v, cbxSteadyMs(), L); };
     swc::AlignCache C; const swc::AlignOut own = swc::alignOf(S->E.B, &S->formBar, 180, "ES", 0.25, C);
+    // (2.0.5) the Trend row shows the colours in force now: a period's own colour, then its override (a 3-minute close through the candle before it)
+    auto effD = [&](int base) { return aln::ovAt(S->tl.OD, S->tl.curS, S->formBar.t, base); }; auto effH = [&](int base) { return aln::ovAt(S->tl.OH, S->tl.curK, S->formBar.t, base); };
     {   cbx::Line L; chk(line(L) && L.al.m3 == swc::lastMaState(swc::liveView(S->E, nullptr)), "the 3m arrow = this chart's 3-MA colour at its last closed candle (" + std::to_string(L.al.m3) + ")");
-        chk(line(L) && L.al.ok && L.al.d == own.d && L.al.h3 == own.h3 && own.nD >= 8 && own.n3 >= 60,
+        chk(line(L) && L.al.ok && L.al.d == effD(own.d) && L.al.h3 == effH(own.h3) && own.nD >= 8 && own.n3 >= 60,
             "no daily / 3-hour chart: walked on this chart's candles (D " + std::to_string(L.al.d) + ", 3H " + std::to_string(L.al.h3) + "; " + std::to_string(own.nD) + " days, " + std::to_string(own.n3) + " 3-hour candles)"); }
     {   // the daily chart posts red, the 3-hour green: the line carries theirs
         bb::bbSet(kD, std::to_string(swcSteady()) + "|-1|425"); bb::bbSet(k3, std::to_string(swcSteady()) + "|1|86"); S->cbxMs = -100000; S->alMs = -100000; x->calc(0);
-        cbx::Line L; chk(line(L) && L.al.d == -1 && L.al.h3 == 1, "the daily / 3-hour charts' posts win (red / green)");
-        bb::bbSet(kD, std::to_string(swcSteady()) + "|0|425"); S->cbxMs = -100000; S->alMs = -100000; x->calc(0); chk(line(L) && L.al.d == 0 && L.al.h3 == 1, "a grey post is used (the daily chart is grey)");
+        cbx::Line L; chk(line(L) && L.al.d == effD(-1) && L.al.h3 == effH(1), "the daily / 3-hour charts' posts win (red / green; then their override)");
+        bb::bbSet(kD, std::to_string(swcSteady()) + "|0|425"); S->cbxMs = -100000; S->alMs = -100000; x->calc(0); chk(line(L) && L.al.d == effD(0) && L.al.h3 == effH(1), "a grey post is used (the daily chart is grey; then its override)");
         // stale (11 minutes): back to this chart's own walk
         bb::bbSet(kD, std::to_string(swcSteady() - 660000) + "|-1|425"); bb::bbSet(k3, "garbled"); S->cbxMs = -100000; S->alMs = -100000; x->calc(0);
-        chk(line(L) && L.al.d == own.d && L.al.h3 == own.h3, "a post older than 10 minutes / garbled: this chart's own walk"); }
+        chk(line(L) && L.al.d == effD(own.d) && L.al.h3 == effH(own.h3), "a post older than 10 minutes / garbled: this chart's own walk"); }
     {   // the forming candle moves: no change (17:30 "it is based on the last close")
         bb::bbSet(kD, std::string()); bb::bbSet(k3, std::string()); cbx::Line L0; S->cbxMs = -100000; S->alMs = -100000; x->calc(0); line(L0);
         mock::Bar& f = es.bars.back(); const float c0 = f.close; f.close = c0 + 300; f.high = std::max(f.high, f.close); S->cbxMs = -100000; S->alMs = -100000; x->calc(0); cbx::Line L1; line(L1);
@@ -46,7 +48,8 @@ int main() {
     {   // the RS box: the Align header and this market's chip
         bb::bbSet(kD, std::to_string(swcSteady()) + "|1|425"); bb::bbSet(k3, std::to_string(swcSteady()) + "|1|86"); S->cbxMs = -100000; S->alMs = -100000; x->calc(0);
         es.draws.clear(); x->draw(); bool hdr = false; int green = 0; for (const auto& d : es.draws) { if (d.type == "text" && d.text == "Trend") hdr = true; if (d.type == "box" && (d.color & 0xFFFFFF) == cbx::UP3[2]) ++green; }
-        chk(hdr, "the RS box draws the Align row"); chk(green == 8 + 2 * 9, "both green: the D and 3H arrow heads (9 rows each; 1.15.0 no 3m) and the 2 px green outline (" + std::to_string(green) + " fills)"); }
+        chk(hdr, "the RS box draws the Align row"); { const int eD = effD(1), eH = effH(1), want = eD > 0 && eH > 0 ? 8 + 2 * 9 : 0;   // bright green only in sync (1.14.0: not in sync = dimmed arrows)
+          chk(green == want, "both posts green: the green D / 3H arrow heads (9 rows each; 1.15.0 no 3m) and the 2 px outline where both green after the overrides (" + std::to_string(green) + " of " + std::to_string(want) + " fills; D " + std::to_string(eD) + " 3H " + std::to_string(eH) + ")"); } }
     {   // timing: the publish (once a second) with the walk cached
         const auto a = std::chrono::steady_clock::now(); for (int k = 0; k < 30; ++k) { S->cbxMs = -100000; S->alMs = -100000; es.bars.back().close += 0.25f; x->calc(0); }
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count() / 30;

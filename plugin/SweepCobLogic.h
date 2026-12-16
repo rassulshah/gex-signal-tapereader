@@ -43,7 +43,8 @@
 #include "AlignRead.h"        // (2.0.0) the rotations-in-sync gate (aln), shared with lsBreakout / lsCobSignal
 
 namespace swc {
-static const char* const VERSION = "2.0.4";   // 2.0.4 (Rassul 2026-12-16 08:21 CT "i also want to get the cob signals right but i think the alignment has to be specifically with only the dly timefram rotation specifically", 08:22 "so basically the moving avg for the dly should be red meaning that the last close is below the 3ma and the rotation is dn", 08:31 "cobs require the daily to be favorable"): a Cob, its Lvp, its pullback tests (Tst / Tbo / Tor / Tpoc / TLpoc), their R, its test line and its TgPoc show when the DAILY colour (the last closed daily candle: 3-bar rotation + close vs its 3-MA) points the Cob's way - the 3-hour is not asked (View::gateC); grey = hidden. Rly, BO / BD and their pullbacks keep the daily + 3-hour rule. And (08:39 "why is this rotation gray, when the last close was below the 3ma and there was no 3 bar based reversal ?" - GC 3-hour, the forming candle after the 3644.6 low) the 3-MA colour follows the CONFIRMED 3-bar rotation (rotAt): the provisional opposite leg the dynamic ZigZag draws no longer turns it grey / the other colour - the MA line, closedMa / lastMaState (the Trend row's D / 3H, the posts, the gates).
+static const char* const VERSION = "2.0.5";   // 2.0.5 (Rassul 2026-12-16 10:31-11:00 CT, see alOverrides / AlignRead 1.3.0): a 3-minute close through the daily / 3-hour candle before the period that closed against its 3-MA puts that time frame back the other way (red / green) until the period ends - "The point is for the rotations to be in the same direction"; the 3-hour chart: its own 3-hour closes through the day before; the Trend row shows the colours in force now
+// was static const char* const VERSION = "2.0.4";   // 2.0.4 (Rassul 2026-12-16 08:21 CT "i also want to get the cob signals right but i think the alignment has to be specifically with only the dly timefram rotation specifically", 08:22 "so basically the moving avg for the dly should be red meaning that the last close is below the 3ma and the rotation is dn", 08:31 "cobs require the daily to be favorable"): a Cob, its Lvp, its pullback tests (Tst / Tbo / Tor / Tpoc / TLpoc), their R, its test line and its TgPoc show when the DAILY colour (the last closed daily candle: 3-bar rotation + close vs its 3-MA) points the Cob's way - the 3-hour is not asked (View::gateC); grey = hidden. Rly, BO / BD and their pullbacks keep the daily + 3-hour rule. And (08:39 "why is this rotation gray, when the last close was below the 3ma and there was no 3 bar based reversal ?" - GC 3-hour, the forming candle after the 3644.6 low) the 3-MA colour follows the CONFIRMED 3-bar rotation (rotAt): the provisional opposite leg the dynamic ZigZag draws no longer turns it grey / the other colour - the MA line, closedMa / lastMaState (the Trend row's D / 3H, the posts, the gates).
 // was static const char* const VERSION = "2.0.3";   // 2.0.3 (Rassul 2026-12-16 06:10-06:44 CT "the next step is to look for signals on the lower time frame starting with breakouts like this", 06:37 "this is a breakout to the downside with the 3hr and daily timeframe rotational alignement", 06:44 "i asked you to implement the signal"): the BO / BD breakout badge on the 3-minute chart (brkSignals), in the Trend row's direction only
 // was static const char* const VERSION = "2.0.2";   // 2.0.2 (Rassul 2026-12-16): the daily chart's ZigZag ratios (zigRatios, 05:01-05:02 "the zig zags should have prices ... i dont see it on the dly price wave", "Same as 3-hour"); the 3-hour R1 / R2 / S1 / S2 and the 3-hour spring / upthrust of the Cob from the 3-bar ZigZag (CobSignalLogic 1.19.0 Htf::step3, 04:53 "using 3bar instead of 1 bar")
 // was static const char* const VERSION = "2.0.1";   // 2.0.1 (Rassul 2026-12-16 04:46-04:51 CT): CobBoxLogic 1.14.0 - the RS box's top row named "Trend", the markets whose D and 3H do not agree dimmed (market selection)
@@ -2108,8 +2109,11 @@ inline long long alSess(long long tEnd) { return aln::sess(tEnd); }   // (2.0.0)
 inline int alBucket(long long tEnd) { return aln::bucket(tEnd); }
 static const int AL_MIN_DAYS = 8;
 struct AlignOut { int d = 0, h3 = 0; int nD = 0, n3 = 0; };   // the daily / 3-hour MA colour at the last closed candle (+1 green, -1 red, 0 grey / unknown); nD / n3 = closed daily / 3-hour bars
+// (2.0.5) a closed daily / 3-hour candle for the overrides: its key, where it closed vs its 3-MA (+1 above, -1 below, 0 on it / no MA), its low / high
+struct HtfC { long long key = 0; int side = 0; double lo = 0, hi = 0; };
 struct AlignCache { std::string mkt; double tick = 0; long long kD = LLONG_MIN, k3 = LLONG_MIN; int sD = 0, s3 = 0;
-    std::vector<std::pair<long long, int> > tlD, tlH; };   // (2.0.0) every closed daily (session key) / 3-hour (bucket key) candle's colour at its close, oldest first (warm-up left out)
+    std::vector<std::pair<long long, int> > tlD, tlH;
+    std::vector<HtfC> cD, c3; };   // (2.0.5) every closed daily / 3-hour candle of the walk (oldest first) - alOverrides   // (2.0.0) every closed daily (session key) / 3-hour (bucket key) candle's colour at its close, oldest first (warm-up left out)
 // B = the chart's closed bars (t = END, local seconds), per = its seconds per bar (180 .. 3600), form = the forming bar (may be null). The
 // daily / 3-hour bars are built from them (a leading bucket / session the chart does not hold from its start is left out: its high / low
 // would be short); the last one is forming (as on the daily / 3-hour chart: a bar is closed once a later one exists) and does not count; the
@@ -2136,18 +2140,36 @@ inline AlignOut alignOf(const std::vector<Bar>& B, const Bar* form, int per, con
     std::vector<Bar> HD, H3; alBars(B, form, per, HD, H3);
     // (2.0.0) the walk keeps every closed candle's colour (closedMa: O(1) a candle) - the history the signals are judged by; the first warm candles
     // (8 days / 8 three-hour candles) are left out: unknown
-    auto walk = [&](const std::vector<Bar>& H, int spb, long long& key, int& st, std::vector<std::pair<long long, int> >& tl, bool day, size_t warm) -> int {
-        if (H.size() < 2) { tl.clear(); key = LLONG_MIN; return 0; }
+    auto walk = [&](const std::vector<Bar>& H, int spb, long long& key, int& st, std::vector<std::pair<long long, int> >& tl, bool day, size_t warm, std::vector<HtfC>& hc) -> int {
+        if (H.size() < 2) { tl.clear(); hc.clear(); key = LLONG_MIN; return 0; }
         const size_t nc = H.size() - 1; double sum = 0; for (size_t i = 0; i < nc; ++i) sum += H[i].h + H[i].l + H[i].c;
         const long long k = (long long)nc * 1000003LL ^ H[0].t ^ (H[nc - 1].t << 1) ^ (long long)std::llround(sum / (tick > 0 ? tick : 1e-9));
-        if (k != key) { Engine E; E.htfMode = true; E.setMarket(mkt, tick, spb); tl.clear();
-            for (size_t i = 0; i < nc; ++i) { E.addBar(H[i]); const int c = closedMa(E); if (i + 1 >= warm) tl.push_back(std::make_pair(day ? aln::sess(H[i].t) : aln::bkey(H[i].t), c)); st = c; }
+        if (k != key) { Engine E; E.htfMode = true; E.setMarket(mkt, tick, spb); tl.clear(); hc.clear();
+            for (size_t i = 0; i < nc; ++i) { E.addBar(H[i]); const int c = closedMa(E); const long long kk = day ? aln::sess(H[i].t) : aln::bkey(H[i].t); if (i + 1 >= warm) tl.push_back(std::make_pair(kk, c)); st = c;
+                double m = 0; HtfC q; q.key = kk; q.lo = H[i].l; q.hi = H[i].h; if (i + 1 >= warm && ma3State(E, (int)E.B.size() - 1, 0, &m) != -2) q.side = H[i].c > m ? 1 : H[i].c < m ? -1 : 0; hc.push_back(q); }   // (2.0.5; review L2: no side in the warm-up - unknown is not overridden)
             key = k; }
         return st; };
     o.nD = HD.empty() ? 0 : (int)HD.size() - 1; o.n3 = H3.empty() ? 0 : (int)H3.size() - 1;
-    { const int d = walk(HD, 86400, C.kD, C.sD, C.tlD, true, (size_t)AL_MIN_DAYS); o.d = o.nD >= AL_MIN_DAYS ? d : 0; }   // (review L) under 8 closed days the daily walk is unreliable (wrong 15 / 366 with 5 days, 1 / 366 with 10): "-"
-    { const int h = walk(H3, 10800, C.k3, C.s3, C.tlH, false, 8); o.h3 = o.n3 >= MA_N + 1 ? h : 0; }
+    { const int d = walk(HD, 86400, C.kD, C.sD, C.tlD, true, (size_t)AL_MIN_DAYS, C.cD); o.d = o.nD >= AL_MIN_DAYS ? d : 0; }   // (review L) under 8 closed days the daily walk is unreliable (wrong 15 / 366 with 5 days, 1 / 366 with 10): "-"
+    { const int h = walk(H3, 10800, C.k3, C.s3, C.tlH, false, 8, C.c3); o.h3 = o.n3 >= MA_N + 1 ? h : 0; }
     return o;
+}
+// (2.0.5, Rassul 2026-12-16 10:31 "the bo would need to close below the 3hr that closed above and for gold the 3 hr would need to close below the
+// daily that closed above the 3ma", 10:34 "it could also be a 3min close below the daily bar that closed abvoe the ma too right , that would put the
+// rotation back down", 10:36 "i'll take your recommendation", 11:00 "The point is for the rotations to be in the same direction") THE OVERRIDES: the
+// candle before a period (C, the last closed daily / 3-hour candle) closed ABOVE its 3-MA - the first closed bar B of the period (3-minute on the
+// 3-minute chart; 3-hour candles on the 3-hour chart for the days) that closes BELOW that candle's low turns the period red from that bar on, to the
+// period's end; closed BELOW its 3-MA - the first close ABOVE its high turns it green. Green or grey alike (the mirror too). day = sessions, else
+// 3-hour buckets. Ascending keys, one per period (the first close decides; closed bars never change - no repaint).
+inline std::vector<aln::Ov> alOverrides(const std::vector<Bar>& B, const std::vector<HtfC>& C, bool day) {
+    std::vector<aln::Ov> out; if (C.empty()) return out; long long done = LLONG_MIN;
+    for (const Bar& b : B) {
+        const long long k = day ? aln::sess(b.t) : aln::bkey(b.t); if (k == done) continue;
+        const auto it = std::lower_bound(C.begin(), C.end(), k, [](const HtfC& c, long long x) { return c.key < x; });   // the candle before: the last key under k
+        if (it == C.begin()) continue;
+        const HtfC& c = *(it - 1); if (c.side == 0 || !std::isfinite(b.c)) continue;
+        if (c.side > 0 ? b.c < c.lo : b.c > c.hi) { aln::Ov o; o.key = k; o.t = b.t; o.col = c.side > 0 ? -1 : 1; out.push_back(o); done = k; } }
+    return out;
 }
 // the daily / 3-hour chart's own MA colour (lsPriceWaveDaily / lsPriceWaveHTF post it): "<ms>|<state>|<bars>"; false = none, garbled or older than maxAgeMs
 inline bool decPwr(const std::string& v, long long nowMs, long long maxAgeMs, int& d, long long* tEnd = nullptr) {   // (2.0.0, second review M1) + the poster's last closed candle (END time): "<ms>|<state>|<bars>|<tEnd>"; an older 3-field post = unknown (LLONG_MIN)

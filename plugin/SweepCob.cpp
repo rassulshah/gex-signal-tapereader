@@ -135,6 +135,7 @@ struct SWState {
     std::vector<std::pair<long long, int> > stH; int hD = 0;   // (2.0.0) the 3-hour chart: each closed candle's 3-MA colour at its close (by its END time) and the daily colour now
     aln::Hist hisD, hisH; bool hisLoaded = false; std::string hisMkt, alnPosted, alnClaim; long long hisWMs = -100000; bool hisDirty = false, alnWriter = false; int hisFails = 0; long long hdS = LLONG_MIN;   // alnClaim / alnWriter: (second review M2) one writer per market; hdS: (second review L1) the 3-hour chart's session of its last daily read   // (2.0.0 review H1 / M2) the colours the signals were judged by: frozen once used, kept across replays; 3-minute charts: in lsFlexLevels\SweepCob\align-<MKT>.txt
     std::vector<std::pair<long long, int> > hisDv;   // (2.0.0 review H1) the 3-hour chart: its daily history as a sorted list (the gate's binary search)
+    std::map<long long, aln::Ov> ovD, ovH; std::vector<aln::Ov> ovDv; long long ovK = LLONG_MIN;   // (2.0.5) the overrides (swc::alOverrides): the first flip of a period kept; ovDv = the 3-hour chart's days (sorted)
     aln::Reader alnR;   // (2.0.0 review M4) the Price Wave pane: the 3-minute chart's post (its Cob / Lvp tags)
     long long gen = 0;   // (1.99.7 review H1) +1 at every new market / bar size / replay: the closed-candle colours are worked out again
     ~SWState() { if (!pwrKey.empty()) bb::bbSet(pwrKey, std::string()); swcAlnFinal(*this); }   // (2.0.0 review L3) + the LRA_ALN_ post   // (review L) the indicator removed: its post goes with it   // (1.99.7) the Align read's daily / 3-hour walk (3-minute charts); the last rotation post (3-hour / daily charts)
@@ -217,7 +218,7 @@ bool SWC_CLASS::identify(SWState& S) {
     const long long tk = std::llround(tick * 1e9);
     if (!S.keyed || mkt != S.mkt || sym != S.sym || spb != S.spb || tk != S.tickKey) {
         swcAlnFinal(S);   // (second review L3) the old market's used colours written, its post and writer claim released
-        S.tlOk = false; S.alMs = -100000; S.hisD.clear(); S.hisH.clear(); S.hisLoaded = false; S.hisDirty = false; S.hisDv.clear(); S.alnR = aln::Reader(); S.stH.clear(); S.hdS = LLONG_MIN;   // (2.0.0 review L1) no timeline of the old market / bar size
+        S.tlOk = false; S.alMs = -100000; S.hisD.clear(); S.hisH.clear(); S.hisLoaded = false; S.hisDirty = false; S.hisDv.clear(); S.alnR = aln::Reader(); S.stH.clear(); S.hdS = LLONG_MIN; S.ovD.clear(); S.ovH.clear(); S.ovDv.clear(); S.ovK = LLONG_MIN;   // (2.0.0 review L1) no timeline of the old market / bar size
         S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true; S.htlPost.clear(); S.htlPostSym.clear(); S.dl.clear(); S.dlTry.clear(); S.dt.clear();   /* (1.99.4) another contract / bar size: its deltas */ S.recArmMs = swcSteady(); S.testLoaded = false; S.tlKeep.clear(); S.keepHave.clear(); S.tlKeepPath.clear(); S.lpcSeen = false;
         ++S.gen; S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(mkt, tick, spb); S.raw.clear(); S.off = 0; S.haveForm = false; S.lastStatus.clear(); S.vOk = false; S.recW = 0; S.recLoaded = false;
         S.fp.clear(); S.ofAt.clear(); S.ofN = 0; S.ofMs = -100000; S.book = pof::Book(); S.bookSize = -1; S.bookMs = -100000;
@@ -786,6 +787,19 @@ void SWC_CLASS::alignRead(SWState& S) {
     if (!stale) { ch = S.hisD.use(cs - 1, dD, pD) || ch; ch = S.hisH.use(ck - 1, d3, p3) || ch; }
     S.hisD.trim(2000); S.hisH.trim(2000); if (ch) S.hisDirty = true;
     S.tl.ms = ms; S.tl.curS = cs; S.tl.curK = ck; S.tl.dNow = dD; S.tl.hNow = d3; S.tl.D = S.hisD.vec(); S.tl.H = S.hisH.vec(); S.tlOk = true;
+    if (!S.E.B.empty()) {   // (2.0.5) the overrides: a 3-minute close through the daily / 3-hour candle before its period that closed against its 3-MA (worked
+        // out when a bar closes; the first flip of a period is kept - closed bars never change); (review L3) no bars (a market change): none
+        const swc::Bar& lb = S.E.B.back(); const long long kk = (long long)S.E.B.size() * 1000003LL ^ lb.t ^ (S.E.B.front().t << 1) ^ (S.gen << 40) ^ std::llround(lb.c * 1000.0) ^ ((long long)S.alC.cD.size() << 20) ^ (long long)S.alC.c3.size();
+        if (kk != S.ovK) { S.ovK = kk;
+            // (review L2) the days only with a known daily read (a post, or 8+ days walked); (review L4) never against the colour that period is judged by:
+            // a green period was a close above its 3-MA (only a red flip), a red one below (only a green flip) - the own walk's candle can differ from the
+            // daily / 3-hour chart's (a settlement close)
+            auto agrees = [&S](const aln::Ov& o, bool day) { int b = 0; if (day) b = o.key >= S.tl.curS ? S.tl.dNow : aln::before(S.tl.D, o.key); else b = o.key >= S.tl.curK ? S.tl.hNow : aln::before(S.tl.H, o.key);
+                return !(b == 1 && o.col == 1) && !(b == -1 && o.col == -1); };
+            if (pD || a.nD >= swc::AL_MIN_DAYS) for (const aln::Ov& o : swc::alOverrides(S.E.B, S.alC.cD, true)) if (agrees(o, true)) S.ovD.emplace(o.key, o);
+            for (const aln::Ov& o : swc::alOverrides(S.E.B, S.alC.c3, false)) if (agrees(o, false)) S.ovH.emplace(o.key, o);
+            while (S.ovD.size() > 600) S.ovD.erase(S.ovD.begin()); while (S.ovH.size() > 1200) S.ovH.erase(S.ovH.begin()); }
+        S.tl.OD.clear(); for (const auto& kv : S.ovD) S.tl.OD.push_back(kv.second); S.tl.OH.clear(); for (const auto& kv : S.ovH) S.tl.OH.push_back(kv.second); }
     if (S.spb == 180) {   // the 3-minute chart posts it for the other indicators of this market (the newest 600 days / 1200 3-hour candles) and keeps the file
         // (second review M2) one writer per market (EP / ES, two contracts): LRA_ALNW_<MKT> = "<chart>|<ms>|<its forming candle>"; taken over when
         // the writer is gone (10 s) or this chart's data is newer
@@ -795,6 +809,13 @@ void SWC_CLASS::alignRead(SWState& S) {
         S.alnWriter = take;
         if (take) { bb::bbSet(wk, std::to_string(me) + "|" + std::to_string(ms) + "|" + std::to_string(S.formBar.t)); S.alnClaim = wk;
             aln::Tl P = S.tl; P.D = S.hisD.vec(600); P.H = S.hisH.vec(1200);
+            {   // (2.0.5 review L1) the overrides of the posted periods only, and the post under the readers' 32000-character limit (oldest out first)
+                const long long kD = P.D.empty() ? LLONG_MIN : P.D.front().first, kH = P.H.empty() ? LLONG_MIN : P.H.front().first;
+                P.OD.erase(std::remove_if(P.OD.begin(), P.OD.end(), [kD](const aln::Ov& o) { return o.key < kD; }), P.OD.end());
+                P.OH.erase(std::remove_if(P.OH.begin(), P.OH.end(), [kH](const aln::Ov& o) { return o.key < kH; }), P.OH.end());
+                while (aln::encode(P).size() > 30000 && (P.OH.size() > 1 || P.OD.size() > 1 || P.H.size() > 100)) {
+                    if (P.OH.size() > 1) P.OH.erase(P.OH.begin(), P.OH.begin() + (long)(P.OH.size() / 2)); else if (P.OD.size() > 1) P.OD.erase(P.OD.begin(), P.OD.begin() + (long)(P.OD.size() / 2));
+                    else P.H.erase(P.H.begin(), P.H.begin() + (long)(P.H.size() / 2)); } }
             const std::string k = aln::key(S.E.mkt); bb::bbSet(k, aln::encode(P)); S.alnPosted = k;
             if (S.hisDirty && (ms - S.hisWMs >= 30000 || ms < S.hisWMs)) { S.hisWMs = ms; swcAlnWrite(S); } } }
 #else
@@ -826,7 +847,8 @@ void SWC_CLASS::cobBoxPublish(SWState& S) {
         // close") the Align row: the daily and the 3-hour chart's 3-MA colour at its last CLOSED candle - as lsPriceWaveDaily / lsPriceWaveHTF draw it when they posted in the last 10 minutes,
         // else walked on this chart's own candles (about 10 days: the daily one may differ from the daily chart's)
         // (2.0.0) worked out by alignRead (the same colours the signals are judged by)
-        L.al.ok = S.tlOk; L.al.d = S.alD; L.al.h3 = S.al3; L.al.m3 = S.alM3; }
+        int eD = S.alD, eH = S.al3; if (S.tlOk && S.haveForm) aln::at(S.tl, S.formBar.t, eD, eH);   // (2.0.5) the Trend row: the colours in force now (after an override)
+        L.al.ok = S.tlOk; L.al.d = eD; L.al.h3 = eH; L.al.m3 = S.alM3; }
     bb::bbSet(std::string("LRA_CBX_") + S.E.mkt, cbx::encode(ms, L));
     try { srhPublish(S, ms); } catch (...) {}   // (1.52.0) the Stop Run pane's row for this market
 #else
@@ -1080,7 +1102,10 @@ void SWC_CLASS::pump() {
                 for (size_t i = Z.E.B.size(); i-- > 0;) if (aln::sess(Z.E.B[i].t) < cs) { prevS = aln::sess(Z.E.B[i].t); break; }
                 if (bb::bbGet(bb::key("LRA_PWR_", Z.E.mkt, 86400, std::string()), v) && swc::decPwr(v, ms, 600000, x, &te) && (te == LLONG_MIN || prevS == LLONG_MIN || aln::sess(te) == prevS)) { d = x; pD = true; }
                 const long long nowL = swcClockLocal(); const bool stale = nowL > 0 && nowL - Z.formBar.t > 10800;
-                Z.hD = d; Z.hisD.walk(Z.alC.tlD); if (!stale) Z.hisD.use(cs - 1, d, pD); Z.hisD.trim(2000); Z.hisDv = Z.hisD.vec(); Z.tlOk = true; } }   // (review H1) the day's colour in force, frozen once the day is over
+                Z.hD = d; Z.hisD.walk(Z.alC.tlD); if (!stale) Z.hisD.use(cs - 1, d, pD); Z.hisD.trim(2000); Z.hisDv = Z.hisD.vec(); Z.tlOk = true;
+                if (pD || a.nD >= swc::AL_MIN_DAYS) for (const aln::Ov& o : swc::alOverrides(Z.E.B, Z.alC.cD, true)) {   // (2.0.5) a 3-hour close through the day before
+                    const int b = o.key >= cs ? Z.hD : aln::before(Z.hisDv, o.key); if (b != o.col) Z.ovD.emplace(o.key, o); }   // (review L2 / L4, as the 3-minute chart)
+                while (Z.ovD.size() > 600) Z.ovD.erase(Z.ovD.begin()); Z.ovDv.clear(); for (const auto& kv : Z.ovD) Z.ovDv.push_back(kv.second); } }   // (review H1) the day's colour in force, frozen once the day is over
         else Z.tlOk = false;
     } catch (...) { S->tlOk = false; }
 #endif
@@ -1188,6 +1213,7 @@ int SWC_CLASS::draw(void) {
             if (!S->tlOk) return false;
             int d = 0; const long long s = aln::sess(t);
             if (s >= aln::sess(S->formBar.t)) d = S->hD; else d = aln::before(S->hisDv, s);   // (review H1 / L5) the used colours, binary search
+            d = aln::ovAt(S->ovDv, s, t, d);   // (2.0.5) a 3-hour close through the day before
             int h = 0;
             if (!S->stH.empty()) { if (t > S->stH.back().first) h = S->stH.back().second;
                 else { const auto it = std::lower_bound(S->stH.begin(), S->stH.end(), std::make_pair(t, INT_MIN)); if (it != S->stH.end() && it->first == t) h = it->second; } }
@@ -1196,6 +1222,7 @@ int SWC_CLASS::draw(void) {
             if (!S->tlOk) return false;
             int d = 0; const long long s = aln::sess(t);
             if (s >= aln::sess(S->formBar.t)) d = S->hD; else d = aln::before(S->hisDv, s);
+            d = aln::ovAt(S->ovDv, s, t, d);   // (2.0.5)
             return d != 0 && dir == d; };
 #elif defined(SWC_ZIG) && !defined(SWC_HTF)
         v.gate = [S](long long t, int dir) { return S->tlOk && aln::show(S->tl, t, dir); };   // (2.0.0) the 3-minute chart: the timeline alignRead keeps
@@ -1453,27 +1480,27 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_DAILY)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // (1.99.7) on the daily price chart; NO volume at price (it never asks IRT for ticks)
     p->setDescription("LRA Price Wave Daily - the 3-bar High/Low ZigZag (green up, red down, the live leg dashed) and the 3-candle MA (green = rotating up and closing above it, red = rotating down and closing below, grey = against) on a daily chart. Sends its MA colour to the 3-minute charts' Align row. Add to the daily price chart.");
-    p->setVersion("2.0.4");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.0.5");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // (1.82.0) on the 3-hour price chart
     p->setDescription("LRA Price Wave HTF - the 3-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P on the Rlys and (1.99.0) on every wave over 3 ATR, (1.99.1) the 3-candle MA coloured by the immediate trend, key-level lines. Add to the price pane of a 3-hour chart.");
-    p->setVersion("2.0.4");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.0.5");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 3-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("2.0.4");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.0.5");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 3-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("2.0.4");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.0.5");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("2.0.4");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.0.5");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("2.0.4");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.0.5");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
