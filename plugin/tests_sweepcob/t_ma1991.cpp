@@ -17,20 +17,34 @@ int main() {
     auto yOf = [&](double p) { return (int)std::lround(v.Y(p)); };
     {   const swc::Prim p = seg(1797224400LL);   // Dec 14 5 AM: the up wave closed 7148.50 under the MA 7170.17 - grey (stalling)
         chk(p.k == 2 && p.col == swc::C_MA_GREY && p.y1 == yOf((7190.0 + 7172.0 + 7148.5) / 3), "Dec 14 5 AM: up wave closed under the MA (7148.50 < 7170.17) - grey"); }
-    chk(seg(1797235200LL).col == swc::C_DN, "Dec 14 8 AM: down wave closed under the MA - red");
+    chk(seg(1797235200LL).col == swc::C_MA_GREY, "(2.0.6) Dec 14 8 AM: at its close the rotation was still UP (the 3-bar reversal down came later), closed under the MA - grey");
     chk(seg(1796976000LL).col == swc::C_UP, "Dec 11 8 AM: up wave closed over the MA (7111.25 > 7057.92) - green");
     chk(seg(1796965200LL).col == swc::C_MA_GREY, "Dec 11 5 AM: the low candle of the down wave closed over the MA - grey");
-    chk(seg(1796878800LL).col == swc::C_MA_GREY, "Dec 10 5 AM: down wave closed 7220.00 over the MA 7219.92 - grey");
-    chk(seg(1796857200LL).col == swc::C_DN, "Dec 9 11 PM: down wave closed under the MA - red");
+    chk(seg(1796878800LL).col == swc::C_DN, "(2.0.6) Dec 10 5 AM: down, closed 7220.00 vs the MA 7219.92 - within half a tick, counts with the wave - red");
+    chk(seg(1796857200LL).col == swc::C_MA_GREY, "(2.0.6) Dec 9 11 PM: at its close the rotation was still UP, closed under the MA - grey");
     // (2.0.4, Rassul 2026-12-16 08:39 "no 3 bar based reversal") the bounce after the Dec 14 low is the dynamic ZigZag's provisional leg, not a 3-bar
     // reversal: the confirmed rotation is still DOWN - the 8 PM candle (closed under the MA) red (was grey), the forming 11 PM one (over the MA) grey (was green)
     chk(seg(1797289200LL).col == swc::C_MA_GREY, "Dec 14 11 PM (forming): no 3-bar reversal - still down, closed 7095.75 over the MA 7077.50 - grey");
     chk(seg(1797278400LL).col == swc::C_DN, "Dec 14 8 PM: no 3-bar reversal - down, closed under the MA - red");
-    chk(seg(1796745600LL).col == swc::C_MA_GREY, "Dec 8 4 PM: the close (7251.25) EQUALS the MA in a down wave - grey (over / under only)");
+    chk(seg(1796745600LL).col == swc::C_UP, "(2.0.6) Dec 8 4 PM: the close (7251.25) EQUALS the MA, the rotation UP at its close - green");
     // every colour = the approved mockup's (htf-ma3-mockup.html, panel A: Dec 1 - 14, 77 segments), candle 3 on
-    {   static const std::string M = "GGGRRRGGRgRRgRRRGGggRRggRRRRRggRRRGGGGgggggRRRGGGgGgRRgRRRRgRRgGGGgGGGgRRRRRg";   // G green, R red, g grey; (2.0.4) the last two by the confirmed rotation (were gG: the provisional leg)
+    {   static const std::string M = "GGGgRRgGgGgRgRRRgGGGRRggRRRRRggRRRggGGgggGGgRRgGGgGgggRRRRRgRRgGGGgGGGggRRRRg";   // (2.0.6) as of each close (was GGGRRRGGRgRRgRRRGGggRRggRRRRRggRRRGGGGgggggRRRGGGgGgRRgRRRRgRRgGGGgGGGgRRRRRg: the confirmed wave each candle ended up in)   // G green, R red, g grey; (2.0.4) the last two by the confirmed rotation (were gG: the provisional leg)
         std::string got; for (const auto& p : L) got += p.col == swc::C_UP ? 'G' : p.col == swc::C_DN ? 'R' : 'g';
-        chk(got == M, "all 77 colours = the mockup's (" + got + ")"); }
+        chk(got == M, "all 77 colours (" + got + ")");
+        // (2.0.6) independent: each candle's colour from an engine rebuilt from scratch on the candles up to it (= what the Trend row showed at that close)
+        std::vector<swc::Bar> BB(T.B.begin(), T.B.end()); std::string pre;
+        for (int i = 3; i < n; ++i) { swc::Engine P; P.htfMode = true; P.setMarket("ES", 0.25, 10800); for (int j = 0; j <= i; ++j) P.addBar(BB[(size_t)j]);
+            const int st = swc::ma3State(P, i, swc::rotAt(P, i)); pre += st > 0 ? 'G' : st < 0 ? 'R' : 'g'; }
+        chk(got == pre, "(2.0.6) every candle = its colour at its close (rebuilt candle by candle: " + pre + ")"); }
+    // (2.0.6, Rassul 13:44 "the current rotation is down and the close hasn't occurred yet") the forming candle keeps the last close's colour
+    {   std::vector<swc::Bar> BB(T.B.begin(), T.B.end() - 1); swc::Engine E2; E2.htfMode = true; E2.setMarket("ES", 0.25, 10800); for (const auto& b : BB) E2.addBar(b);
+        const swc::Engine V2 = swc::liveView(E2, &T.B.back()); const auto L2 = swc::ma3Layout(V2, v, (int)E2.B.size()), L3 = swc::ma3Layout(V2, v);
+        chk(!L2.empty() && L2.back().col == swc::C_DN && L2[L2.size() - 2].col == swc::C_DN && L3.back().col == swc::C_MA_GREY,
+            "(2.0.6) the forming 11 PM candle (over the MA) keeps the 8 PM close's red; without formIdx it would be grey");
+        std::vector<swc::Prim> P2 = swc::ma3Layout(V2, v); swc::ma3PinLast(P2, v, (int)E2.B.size() - 1, -1);
+        chk(P2.back().col == swc::C_DN && P2[P2.size() - 2].col == swc::C_DN, "(2.0.6) ma3PinLast pins the forming segment with the last closed one"); }
+    {   chk(T.rotC.size() + 1 == T.B.size(), "(2.0.6) one rotation recorded per closed candle but the newest");
+        swc::Engine R = E; R.reset(); chk(R.rotC.empty() && R.B.empty(), "(2.0.6) reset clears it"); }
     { bool ok = true; for (const auto& p : L) if (!(p.col == swc::C_UP || p.col == swc::C_DN || p.col == swc::C_MA_GREY) || p.k != 2 || p.thin || p.dash) ok = false; chk(ok, "only green / red / grey, solid 2 px"); }
     { bool ok = true; for (size_t i = 1; i < L.size(); ++i) if (L[i].x0 != L[i - 1].x1 || L[i].y0 != L[i - 1].y1) ok = false; chk(ok, "one joined line"); }
     // the state rule on its own
@@ -47,6 +61,6 @@ int main() {
       bool ok = true; for (const auto& p : Q) if (p.x1 >= (int)std::lround(v.X(70)) && p.x1 <= (int)std::lround(v.X(73))) ok = false; chk(ok && (int)Q.size() == n - 3 - 4, "a NaN close: the 4 segments that use it are left out"); }
     { swc::Engine Z; Z.htfMode = true; Z.setMarket("ES", 0.25, 10800); chk(swc::ma3Layout(Z, v).empty(), "no candles: nothing"); }
     { swc::View w = v; w.X = nullptr; chk(swc::ma3Layout(T, w).empty(), "no X: nothing"); }
-    chk(std::string(swc::VERSION) == "2.0.5", "version 1.99.3");
+    chk(std::string(swc::VERSION) == "2.0.6", "version 1.99.3");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

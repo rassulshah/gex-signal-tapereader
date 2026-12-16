@@ -618,3 +618,21 @@ Rassul 2026-12-15:
   older than the chart's window (lsCobSignal's oldest) can differ after a restart. L5 a flip reaches the gate up to 1 s after its candle closes.
   t_ovr2005 24/0, t_gate2000 30/0, t_gateh2000 9/0, t_cbxal1997 10/0 (the Trend row = the colours in force now), t_align2000 59/0, + the 2.0.4 suite
   (t_cobd2004 69/0 ...) ; test_cobsignal_aln123 24/0; MinGW 12 plugins 0 errors, the same warnings as 2.0.4.
+
+## Price Wave 2.0.6 (2026-12-16 13:26-13:44 CT) - the 3-MA colour as of each close; the forming candle keeps the last close's colour
+Rassul (CT): 13:26 CL 3-hour screenshot "why is this gray ? it should be red"; 13:27 "and this should be green"; 13:40 "do you realize that the
+clolor is supposed to be red"; 13:41 "yes"; 13:43 ES daily "this is the daily chart , why did you make the ma gray"; 13:44 "the current rotation is
+down and the close hasn't occurred yet". Mockup: cl-3h-ma-colour-mockup.html.
+- Each candle keeps the colour it had AT ITS CLOSE (= what the Trend row showed then). Engine::rotC records every closed candle's confirmed 3-bar
+  rotation when the next candle arrives; ma3Layout reads it. 2.0.4 - 2.0.5 coloured a candle by the wave it ended up in, so a later reversal
+  recoloured the candles after its pivot (CL Fri 12/11 2 PM / 4 PM grey instead of red).
+- A close within half a tick of the MA counts with the wave (maSide; the MA of 3 closes moves in thirds of a tick): CL Mon 12/14 2 AM closed
+  77.73, the MA 77.733 - green (was grey). Same rule for the Trend row, the gates and the override side (a close at the MA takes its colour's side).
+- The forming candle's segment keeps the last closed candle's colour (ma3Layout formIdx, ma3PinLast covers it): the ES daily today was grey from the
+  live price, now red until the day closes.
+- Seen in the CL mockup: candles that closed against a rotation that was still in force are grey now where 2.0.5 showed the later wave's colour
+  (CL Mon 12/14 8 AM - 2 PM: red -> grey; the reversal down came at 4 PM).
+Tests: t_ma2006 (new, his CL chart: both circles, every candle 200 - 235 = an engine rebuilt candle by candle, the forming candle, maSide, rotC),
+t_ma1991 updated (4 expected colours + the 77-colour string, now also checked against the candle-by-candle rebuild), version checks -> 2.0.6;
+t_align1997 / t_align2000 / t_gate2000 / t_gateh2000 / t_ovr2005 / t_cobd2004 / t_pwd1997 / t_cbxal1997 / t_pwr1997 pass unchanged.
+Not verified - needs his IRT: the CL 3-hour and ES daily lines after the restart.
