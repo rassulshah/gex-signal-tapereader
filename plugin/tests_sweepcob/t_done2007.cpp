@@ -56,6 +56,13 @@ int main() {
         const std::string lg = rd("../SweepCobLogic.h");
         chk(lg.find("t.s = wbText(b, true);") != std::string::npos && lg.find("t.s = wbText(b, v.htf);") == std::string::npos && lg.find("v.textW(wbText(b, true)) : (int)wbText(b, true).size() * 7);") != std::string::npos,
             "wavePocLayout: the compact text on every chart (the column sized to it)"); }
+    // (2.0.8, 16:23 "make thinner , smaller font by 25% and slightly more transparent so i can see the candles")
+    {   chk(swc::wbColW(28) == 29 && swc::wbColW(10) == 22 && swc::wbTextW8(40) == 32, "the box column: the 8 pt ratio + 6 px, at least 22 px (a 3.5x box ~29 px, was 36)");
+        const std::string lg = rd("../SweepCobLogic.h"), hc = rd("../SweepCob.cpp");
+        chk(lg.find("f.col = b.kind == 1 ? up : C_WB_JUMP; f.tr = true;") != std::string::npos && lg.find("t.sm = true; t.s = wbText(b, true);") != std::string::npos
+            && lg.find("c.x1 = std::min(sx[i] + wbColW(tw), capR[i]);") != std::string::npos, "the fills translucent, the ratio small, the 3-hour columns the same width");
+        chk(hc.find("p.tr ? DRAW_TRANSLUCENT : DRAW_OPAQUE") != std::string::npos && hc.find("FONT fbs = fb; fbs.size = 8;") != std::string::npos && hc.find("setFont(p.sm ? (p.plain ? fsm : fbs) :") != std::string::npos,
+            "the host: translucent fill, 8 pt bold ratio"); }
     // the host
     {   const std::string h = rd("../SweepCob.cpp");
         chk(h.find("swcFormPin(*S, P, v);") != std::string::npos && h.find("swcFormPin(*S, MA, v);") != std::string::npos, "the daily and the 3-hour line call swcFormPin");
@@ -64,7 +71,7 @@ int main() {
         chk(h.find("aln::decode(s, ms, 600000, T) && (kSpb == 86400 ? T.curS == aln::sess(Z.formBar.t) : T.curK == aln::bkey(Z.formBar.t))) Z.fpCol = swc::ovInForce(T, kSpb == 86400);") != std::string::npos, "the line: the override in force, the same 3-hour candle, under 10 minutes old");
         chk(h.find("if (S.haveForm && swc::formDone(S.formBar.t, 180, swcClockLocal())) {") != std::string::npos && h.find("swc::alignClosedNow(S.E.B, &f, S.spb, S.E.mkt, S.tick, S.tcD, S.tcH)") != std::string::npos
             && h.find("aln::sess(te) == aln::sess(f.t)) eD = x;") != std::string::npos && h.find("aln::bkey(te) == aln::bkey(f.t)) eH = x;") != std::string::npos, "the Trend row: the finished candles (the daily / 3-hour chart's post first)");
-        chk(h.find("p->setVersion(\"2.0.7\")") != std::string::npos, "setVersion 2.0.7"); }
-    chk(std::string(swc::VERSION) == "2.0.7", "version 2.0.7");
+        chk(h.find("p->setVersion(\"2.0.8\")") != std::string::npos, "setVersion 2.0.8"); }
+    chk(std::string(swc::VERSION) == "2.0.8", "version 2.0.8");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

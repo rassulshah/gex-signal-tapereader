@@ -43,7 +43,8 @@
 #include "AlignRead.h"        // (2.0.0) the rotations-in-sync gate (aln), shared with lsBreakout / lsCobSignal
 
 namespace swc {
-static const char* const VERSION = "2.0.7";   // 2.0.7 (Rassul 2026-12-16 14:10 CT "ok.. build" - the 2.0.6 review M1 / L2): once the market is closed (4 - 5 PM, Friday 4 PM - Sunday 5 PM) the last daily / 3-hour candle counts as closed on the line and the Trend row (mktClosed, closedWith, alignClosedNow); while a period is open, a 3-minute override in force colours the daily / 3-hour line's forming segment (ovInForce)
+static const char* const VERSION = "2.0.8";   // 2.0.8 (Rassul 2026-12-16 16:23 CT "make thinner , smaller font by 25% and slightly more transparent so i can see the candles"): the Rly / Cob boxes - the column narrower (wbColW), the ratio in 8 pt (was 10), the fills translucent (Prim::tr)
+// was static const char* const VERSION = "2.0.7";   // 2.0.7 (Rassul 2026-12-16 14:10 CT "ok.. build" - the 2.0.6 review M1 / L2): once the market is closed (4 - 5 PM, Friday 4 PM - Sunday 5 PM) the last daily / 3-hour candle counts as closed on the line and the Trend row (mktClosed, closedWith, alignClosedNow); while a period is open, a 3-minute override in force colours the daily / 3-hour line's forming segment (ovInForce)
 //        + (14:22 CT "to make it more compact , just show the ratio") the Rly / Cob boxes on the 3-minute chart show the ratio only, as on the 3-hour chart
 // was static const char* const VERSION = "2.0.6";   // 2.0.6 (Rassul 2026-12-16 13:26-13:41 CT CL 3-hour screenshots "why is this gray ? it should be red", "and this should be green", "do you realize that the clolor is supposed to be red", "yes"; cl-3h-ma-colour-mockup.html): the 3-MA line keeps each candle's colour AS OF ITS CLOSE (Engine::rotC - a later 3-bar reversal no longer recolours the candles after its pivot); a close within half a tick of the MA counts with the wave (maSide - the line, the Trend row, the gates and the override side alike)
 // was static const char* const VERSION = "2.0.5";   // 2.0.5 (Rassul 2026-12-16 10:31-11:00 CT, see alOverrides / AlignRead 1.3.0): a 3-minute close through the daily / 3-hour candle before the period that closed against its 3-MA puts that time frame back the other way (red / green) until the period ends - "The point is for the rotations to be in the same direction"; the 3-hour chart: its own 3-hour closes through the day before; the Trend row shows the colours in force now
@@ -1061,7 +1062,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
 }
 
 // ---- drawing: SDK-free primitives ------------------------------------------------------------------------------------------------------------
-struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; int bar = -1; bool thin = false; bool plain = false; bool ctr = false; bool sub2 = false; };   // (1.23.0) small = the 2nd line of a badge (B thrust, Cob level), a smaller font than the badge name   // (1.23.0) ctr = a badge text, centred in its box (x0..x1 = the box)   // (1.8.0) plain = drawn in the regular (not bold) font   // (1.7.0) thin = a 1 px line (the Rly test lines)   // (1.5.0) bar = the pivot bar a ZigZag label / badge belongs to (published so other marks keep clear), -1 = none   // k 0 fill, 1 text (bold 10), 2 line
+struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; int bar = -1; bool thin = false; bool plain = false; bool ctr = false; bool sub2 = false; bool tr = false; bool sm = false; };   // (2.0.8) tr = a translucent fill (the candles show through), sm = the box ratio in the small bold font (8 pt)   // (1.23.0) small = the 2nd line of a badge (B thrust, Cob level), a smaller font than the badge name   // (1.23.0) ctr = a badge text, centred in its box (x0..x1 = the box)   // (1.8.0) plain = drawn in the regular (not bold) font   // (1.7.0) thin = a 1 px line (the Rly test lines)   // (1.5.0) bar = the pivot bar a ZigZag label / badge belongs to (published so other marks keep clear), -1 = none   // k 0 fill, 1 text (bold 10), 2 line
 struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW; int textH = 14; int lastX = 100000; bool htf = false;   /* (1.80.0) a 3-hour+ chart: compact block boxes, key-level lines */
     std::vector<Prim> keep;
     std::function<std::string(int, bool)> of;
@@ -1891,6 +1892,9 @@ inline std::string wpVol(double v) { char b[24]; if (v >= 1000) std::snprintf(b,
 // the volume of its neighbour on the origin side (the volume jump a pullback reaches last) is filled cyan with "2.3x 326"; the rest outlined, the volume
 // only. Replaces the grey profile rows, the spine and the 50% tick; P (the Wave POC line) stays.
 // (1.71.0) WB_N / WB_TOP / WB_JUMP / WaveBox / waveBoxes moved above wavePocPick (P is picked from the boxes)
+// (2.0.8) the box column's width for a ratio tw px wide at 10 pt: the text at 8 pt (0.8 of it) + 3 px a side, at least 22 px (was max(30 / 34, tw + 8))
+inline int wbTextW8(int tw10) { return (tw10 * 4 + 4) / 5; }
+inline int wbColW(int tw10) { return std::max(22, wbTextW8(tw10) + 6); }
 inline std::string wbText(const WaveBox& b, bool compact = false)
 {
     if (compact) { char c[16]; c[0] = 0; if (b.kind == 1) std::snprintf(c, sizeof c, "%.1fx", std::min(99.9, b.x)); else if (b.kind == 2) std::snprintf(c, sizeof c, "%.1fx", std::min(99.9, b.jx)); return c; }   // (1.80.0, Rassul 13:48 CT "make the box profile for the htf more compact by only showing the ratio")
@@ -1956,15 +1960,15 @@ inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double t
     if (!B.empty()) {
         // (2.0.7, Rassul 2026-12-16 14:22 CT ES 3-minute "to make it more compact , just show the ratio") the 3-minute chart too: the ratio only (as the 3-hour since 1.80.0)
         int tw = 0; for (const WaveBox& b : B) tw = std::max(tw, v.textW ? v.textW(wbText(b, true)) : (int)wbText(b, true).size() * 7);
-        const int w = std::max(v.htf ? 30 : 34, tw + 8); bxR = std::min(sx + w, capR);
-        const int rowPx = (int)std::lround(std::fabs(v.Y(B[0].lo) - v.Y(B[0].hi))); const bool txt = rowPx >= (v.htf ? 8 : v.textH - 3) && bxR - sx >= tw + 4;   /* (1.83.2) 3-hour: the ratio from 8 px; (1.99.0) and only where it fits */
+        const int w = wbColW(tw); bxR = std::min(sx + w, capR);   // (2.0.8) narrower, for the 8 pt ratio
+        const int rowPx = (int)std::lround(std::fabs(v.Y(B[0].lo) - v.Y(B[0].hi))); const bool txt = rowPx >= (v.htf ? 8 : v.textH - 5) && bxR - sx >= wbTextW8(tw) + 3;   // (2.0.8) the 8 pt text needs 2 px less   /* (1.83.2) 3-hour: the ratio from 8 px; (1.99.0) and only where it fits */
         const unsigned up = P.dir > 0 ? C_UP_MID : C_DN_MID, upE = P.dir > 0 ? C_UP : C_DN;
         for (const WaveBox& b : B) { const int yt = (int)std::lround(v.Y(b.hi)), yb = (int)std::lround(v.Y(b.lo));
-            if (b.kind != 0) { Prim f; f.k = 0; f.x0 = sx; f.x1 = bxR; f.y0 = std::min(yt, yb); f.y1 = std::max(yt, yb); f.col = b.kind == 1 ? up : C_WB_JUMP; out.push_back(f); } }
+            if (b.kind != 0) { Prim f; f.k = 0; f.x0 = sx; f.x1 = bxR; f.y0 = std::min(yt, yb); f.y1 = std::max(yt, yb); f.col = b.kind == 1 ? up : C_WB_JUMP; f.tr = true; out.push_back(f); } }   // (2.0.8) translucent
         for (const WaveBox& b : B) { const int yt = (int)std::lround(v.Y(b.hi)), yb = (int)std::lround(v.Y(b.lo)); const unsigned ec = b.kind == 1 ? upE : b.kind == 2 ? C_WB_CY : C_WB_EDGE;
             auto ln = [&](int x0, int y0, int x1, int y1) { Prim l; l.k = 2; l.thin = true; l.x0 = x0; l.y0 = y0; l.x1 = x1; l.y1 = y1; l.col = ec; out.push_back(l); };
             ln(sx, yt, bxR, yt); ln(sx, yb, bxR, yb); ln(sx, yt, sx, yb); ln(bxR, yt, bxR, yb);
-            if (txt) { Prim t; t.k = 1; t.ctr = true; t.plain = b.kind == 0; t.s = wbText(b, true); t.x0 = sx; t.x1 = bxR;
+            if (txt) { Prim t; t.k = 1; t.ctr = true; t.plain = b.kind == 0; t.sm = true; t.s = wbText(b, true); t.x0 = sx; t.x1 = bxR;
                 const int cy = (yt + yb) / 2; t.y0 = cy - v.textH / 2; t.y1 = t.y0 + v.textH; t.col = C_TXT; out.push_back(t); } }
     }
     // P: its line to the right from the column (to the candle that ended it, else the last bar), the price and lots at its right end
@@ -2009,7 +2013,7 @@ inline std::vector<Prim> wavePocLayoutAll(const std::map<long long, WavePoc>& al
             if (a.y0 < std::max(yt, yb) && std::min(yt, yb) < a.y1) capR[i] = std::min(capR[i], a.x0 - 2); }
         if (capR[i] >= sx[i] + 4) { Prim c; c.k = 0; c.x0 = sx[i]; c.y0 = std::min(yt, yb); c.y1 = std::max(yt, yb);
             int tw = 0; for (const WaveBox& b : waveBoxes(*L[i])) tw = std::max(tw, v.textW ? v.textW(wbText(b, true)) : (int)wbText(b, true).size() * 7);
-            c.x1 = std::min(sx[i] + std::max(30, tw + 8), capR[i]); cols.push_back(c); } }
+            c.x1 = std::min(sx[i] + wbColW(tw), capR[i]); cols.push_back(c); } }   // (2.0.8) = wavePocLayout's column
     for (size_t i = 0; i < n; ++i) {
         int lineCap = INT_MAX; const double pp = L[i]->pocPx;
         for (size_t j = i + 1; j < n; ++j) if (sx[j] > sx[i] && pp >= lo[j] && pp <= hi[j]) { lineCap = sx[j] - 2; break; }

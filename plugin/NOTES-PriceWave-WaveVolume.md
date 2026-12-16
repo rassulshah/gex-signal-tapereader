@@ -656,3 +656,9 @@ time), L5 then up to 3 days old (an idle weekend chart draws seldom); M2 finishe
 its END, a day at 4 PM of its session - formDone / periodEnd); M3 Christmas and New Year's Day closed (4 PM the day before - 5 PM that day; Good
 Friday / Thanksgiving not in the table: the candle stays "forming", never finished early); L4 the daily override pin only for the same day; L6 the old
 LRA_PWF_ key cleared on a market change; L7 the day count 8 as alignOf. Not changed: L8 the PC clock is taken as CT (as everywhere in the plugin).
+
+## Price Wave 2.0.8 (2026-12-16 16:23 CT "make thinner , smaller font by 25% and slightly more transparent so i can see the candles")
+The Rly / Cob boxes (3-minute and 3-hour): the column narrower (wbColW: the ratio at 8 pt + 6 px, at least 22 px; was max(30 / 34, the 10 pt
+text + 8)), the ratio in 8 pt bold (was 10 pt; 7.5 pt is not a size IRT takes), the fills translucent (DRAW_TRANSLUCENT, as the 3-hour LPoc band).
+Tests: t_done2007 + 3 checks; t_wb / t_wpoc / t_wpoc171 / t_htf180 / t_htfbig199 and the version checks pass. (t_htl1993's stale-post check needs
+the test machine up 15+ minutes - its steady clock minus 15 min.)
