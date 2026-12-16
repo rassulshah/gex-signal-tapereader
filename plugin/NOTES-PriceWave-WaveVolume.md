@@ -636,3 +636,23 @@ Tests: t_ma2006 (new, his CL chart: both circles, every candle 200 - 235 = an en
 t_ma1991 updated (4 expected colours + the 77-colour string, now also checked against the candle-by-candle rebuild), version checks -> 2.0.6;
 t_align1997 / t_align2000 / t_gate2000 / t_gateh2000 / t_ovr2005 / t_cobd2004 / t_pwd1997 / t_cbxal1997 / t_pwr1997 pass unchanged.
 Not verified - needs his IRT: the CL 3-hour and ES daily lines after the restart.
+
+## Price Wave 2.0.7 (2026-12-16 14:10 CT "ok.. build") - finished candles after the close; the override on the forming segment
+The two items the 2.0.6 review found (M1 / L2), offered at 14:07 and approved:
+- Once the market is closed (4 - 5 PM CT Monday - Thursday, Friday 4 PM - Sunday 5 PM; mktClosed on the PC clock) the last daily / 3-hour candle is
+  finished, though IRT keeps it "forming" until the next session's first bar: the line shows its own close's colour (closedWith), the daily /
+  3-hour chart posts it (LRA_PWF_<MKT>_<spb>) and the 3-minute chart's Trend row shows it (the post when under 10 minutes old, else
+  alignClosedNow on its own candles - the days only with 8+ closed days, as alignOf). Holidays are not in the schedule: on a holiday the candle
+  stays "forming" (the last close's colour) - never shown as closed early. The gates and the posts the signals use are unchanged.
+- While the market is open, a 3-minute close through the candle before the period (the 2.0.5 override, the 3-minute chart's LRA_ALN_ post under
+  10 minutes old; the 3-hour chart: the same 3-hour candle) colours the daily / 3-hour line's forming segment - the line agrees with the Trend row.
+Tests: t_done2007 (new: the clock, the Trend row after 4 PM = what it shows at 5 PM on his ES bars, closedWith, ovInForce, ma3PinAt, the host),
+the 2.0.6 suite + version checks -> 2.0.7.
+Not verified - needs his IRT: the lines and the Trend row between 4 and 5 PM.
+Also in 2.0.7: (14:22 CT ES 3-minute screenshot "to make it more compact , just show the ratio") the Rly / Cob boxes on the 3-minute chart show the
+ratio only ("3.5x", "10.0x"; a plain box no number), as the 3-hour chart has since 1.80.0 - the column is about half as wide.
+Independent review 2.0.7 (0 H, 3 M, 5 L), fixed: M1 the Trend row takes a LRA_PWF_ post only for this session's day / last 3-hour candle (its END
+time), L5 then up to 3 days old (an idle weekend chart draws seldom); M2 finished = the market closed AND the candle's period over (a 3-hour candle at
+its END, a day at 4 PM of its session - formDone / periodEnd); M3 Christmas and New Year's Day closed (4 PM the day before - 5 PM that day; Good
+Friday / Thanksgiving not in the table: the candle stays "forming", never finished early); L4 the daily override pin only for the same day; L6 the old
+LRA_PWF_ key cleared on a market change; L7 the day count 8 as alignOf. Not changed: L8 the PC clock is taken as CT (as everywhere in the plugin).

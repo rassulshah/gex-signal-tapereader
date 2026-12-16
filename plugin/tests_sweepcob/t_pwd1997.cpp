@@ -28,7 +28,7 @@ int main() {
     mkdir(root.c_str(), 0755); mkdir((root + "/InvestorRT").c_str(), 0755); mkdir((root + "/InvestorRT/rtx").c_str(), 0755); mkdir(flex.c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
     const std::string key = bb::key("LRA_PWR_", "ES", 86400, std::string());
-    chk(std::string(SWC_NAME) == "PriceWaveDaily" && std::string(swc::VERSION) == "2.0.6", "lsPriceWaveDaily 2.0.3");
+    chk(std::string(SWC_NAME) == "PriceWaveDaily" && std::string(swc::VERSION) == "2.0.7", "lsPriceWaveDaily 2.0.3");
     mock::Host es; es.symbol = "ESH7"; es.root = "ES"; es.chart = "esD"; es.seconds = 86400; es.tick = 0.25f; es.barW = 3; es.priceBase = 7050.0f; mock::current = &es;
     load(es, "d_es_1215.txt"); chk(es.bars.size() > 400, "the ES daily candles: " + std::to_string(es.bars.size()));
     es.visFrom = (int)es.bars.size() - 10; es.visTo = (int)es.bars.size() - 1; swcTestClock = (long long)es.bars.back().time;
@@ -87,7 +87,7 @@ int main() {
     {   std::string v; int d = 9; const bool got = bb::bbGet(key, v) && swc::decPwr(v, swcSteady(), 600000, d);
         const int want = swc::lastMaState(swc::liveView(S->E, nullptr));
         chk(got && d == want && v.find("|" + std::to_string(S->E.B.size())) != std::string::npos, "posts LRA_PWR_ES_86400 = the MA colour at the last closed candle (" + v + ", want " + std::to_string(want) + ")");
-        const std::set<std::string> after = envKeys(); std::string extra; for (const auto& k : after) if (!before.count(k) && k != key) extra += k + " ";
+        const std::set<std::string> after = envKeys(); std::string extra; for (const auto& k : after) if (!before.count(k) && k != key && k.rfind("LRA_PWF_ES_86400", 0) != 0) extra += k + " ";   // (2.0.7) + the finished-candle post while the market is closed
         chk(extra.empty(), "no other posts (no Cob box line, no 3-hour levels, no labels): " + extra); }
     {   // the forming candle: a big move does not change the colour (17:30 "it is based on the last close")
         std::string v0; bb::bbGet(key, v0); int d0 = 0; swc::decPwr(v0, swcSteady(), 600000, d0);

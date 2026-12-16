@@ -43,7 +43,9 @@
 #include "AlignRead.h"        // (2.0.0) the rotations-in-sync gate (aln), shared with lsBreakout / lsCobSignal
 
 namespace swc {
-static const char* const VERSION = "2.0.6";   // 2.0.6 (Rassul 2026-12-16 13:26-13:41 CT CL 3-hour screenshots "why is this gray ? it should be red", "and this should be green", "do you realize that the clolor is supposed to be red", "yes"; cl-3h-ma-colour-mockup.html): the 3-MA line keeps each candle's colour AS OF ITS CLOSE (Engine::rotC - a later 3-bar reversal no longer recolours the candles after its pivot); a close within half a tick of the MA counts with the wave (maSide - the line, the Trend row, the gates and the override side alike)
+static const char* const VERSION = "2.0.7";   // 2.0.7 (Rassul 2026-12-16 14:10 CT "ok.. build" - the 2.0.6 review M1 / L2): once the market is closed (4 - 5 PM, Friday 4 PM - Sunday 5 PM) the last daily / 3-hour candle counts as closed on the line and the Trend row (mktClosed, closedWith, alignClosedNow); while a period is open, a 3-minute override in force colours the daily / 3-hour line's forming segment (ovInForce)
+//        + (14:22 CT "to make it more compact , just show the ratio") the Rly / Cob boxes on the 3-minute chart show the ratio only, as on the 3-hour chart
+// was static const char* const VERSION = "2.0.6";   // 2.0.6 (Rassul 2026-12-16 13:26-13:41 CT CL 3-hour screenshots "why is this gray ? it should be red", "and this should be green", "do you realize that the clolor is supposed to be red", "yes"; cl-3h-ma-colour-mockup.html): the 3-MA line keeps each candle's colour AS OF ITS CLOSE (Engine::rotC - a later 3-bar reversal no longer recolours the candles after its pivot); a close within half a tick of the MA counts with the wave (maSide - the line, the Trend row, the gates and the override side alike)
 // was static const char* const VERSION = "2.0.5";   // 2.0.5 (Rassul 2026-12-16 10:31-11:00 CT, see alOverrides / AlignRead 1.3.0): a 3-minute close through the daily / 3-hour candle before the period that closed against its 3-MA puts that time frame back the other way (red / green) until the period ends - "The point is for the rotations to be in the same direction"; the 3-hour chart: its own 3-hour closes through the day before; the Trend row shows the colours in force now
 // was static const char* const VERSION = "2.0.4";   // 2.0.4 (Rassul 2026-12-16 08:21 CT "i also want to get the cob signals right but i think the alignment has to be specifically with only the dly timefram rotation specifically", 08:22 "so basically the moving avg for the dly should be red meaning that the last close is below the 3ma and the rotation is dn", 08:31 "cobs require the daily to be favorable"): a Cob, its Lvp, its pullback tests (Tst / Tbo / Tor / Tpoc / TLpoc), their R, its test line and its TgPoc show when the DAILY colour (the last closed daily candle: 3-bar rotation + close vs its 3-MA) points the Cob's way - the 3-hour is not asked (View::gateC); grey = hidden. Rly, BO / BD and their pullbacks keep the daily + 3-hour rule. And (08:39 "why is this rotation gray, when the last close was below the 3ma and there was no 3 bar based reversal ?" - GC 3-hour, the forming candle after the 3644.6 low) the 3-MA colour follows the CONFIRMED 3-bar rotation (rotAt): the provisional opposite leg the dynamic ZigZag draws no longer turns it grey / the other colour - the MA line, closedMa / lastMaState (the Trend row's D / 3H, the posts, the gates).
 // was static const char* const VERSION = "2.0.3";   // 2.0.3 (Rassul 2026-12-16 06:10-06:44 CT "the next step is to look for signals on the lower time frame starting with breakouts like this", 06:37 "this is a breakout to the downside with the 3hr and daily timeframe rotational alignement", 06:44 "i asked you to implement the signal"): the BO / BD breakout badge on the 3-minute chart (brkSignals), in the Trend row's direction only
@@ -1952,7 +1954,8 @@ inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double t
     int bxR = sx;   // the column's right edge (the P line starts there)
     if (!B.empty() && capR < sx + 4) B.clear();   // (1.99.0) no room for a column at all: the P line only
     if (!B.empty()) {
-        int tw = 0; for (const WaveBox& b : B) tw = std::max(tw, v.textW ? v.textW(wbText(b, v.htf)) : (int)wbText(b, v.htf).size() * 7);
+        // (2.0.7, Rassul 2026-12-16 14:22 CT ES 3-minute "to make it more compact , just show the ratio") the 3-minute chart too: the ratio only (as the 3-hour since 1.80.0)
+        int tw = 0; for (const WaveBox& b : B) tw = std::max(tw, v.textW ? v.textW(wbText(b, true)) : (int)wbText(b, true).size() * 7);
         const int w = std::max(v.htf ? 30 : 34, tw + 8); bxR = std::min(sx + w, capR);
         const int rowPx = (int)std::lround(std::fabs(v.Y(B[0].lo) - v.Y(B[0].hi))); const bool txt = rowPx >= (v.htf ? 8 : v.textH - 3) && bxR - sx >= tw + 4;   /* (1.83.2) 3-hour: the ratio from 8 px; (1.99.0) and only where it fits */
         const unsigned up = P.dir > 0 ? C_UP_MID : C_DN_MID, upE = P.dir > 0 ? C_UP : C_DN;
@@ -1961,7 +1964,7 @@ inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double t
         for (const WaveBox& b : B) { const int yt = (int)std::lround(v.Y(b.hi)), yb = (int)std::lround(v.Y(b.lo)); const unsigned ec = b.kind == 1 ? upE : b.kind == 2 ? C_WB_CY : C_WB_EDGE;
             auto ln = [&](int x0, int y0, int x1, int y1) { Prim l; l.k = 2; l.thin = true; l.x0 = x0; l.y0 = y0; l.x1 = x1; l.y1 = y1; l.col = ec; out.push_back(l); };
             ln(sx, yt, bxR, yt); ln(sx, yb, bxR, yb); ln(sx, yt, sx, yb); ln(bxR, yt, bxR, yb);
-            if (txt) { Prim t; t.k = 1; t.ctr = true; t.plain = b.kind == 0; t.s = wbText(b, v.htf); t.x0 = sx; t.x1 = bxR;
+            if (txt) { Prim t; t.k = 1; t.ctr = true; t.plain = b.kind == 0; t.s = wbText(b, true); t.x0 = sx; t.x1 = bxR;
                 const int cy = (yt + yb) / 2; t.y0 = cy - v.textH / 2; t.y1 = t.y0 + v.textH; t.col = C_TXT; out.push_back(t); } }
     }
     // P: its line to the right from the column (to the candle that ended it, else the last bar), the price and lots at its right end
@@ -2163,6 +2166,45 @@ inline AlignOut alignOf(const std::vector<Bar>& B, const Bar* form, int per, con
     { const int d = walk(HD, 86400, C.kD, C.sD, C.tlD, true, (size_t)AL_MIN_DAYS, C.cD); o.d = o.nD >= AL_MIN_DAYS ? d : 0; }   // (review L) under 8 closed days the daily walk is unreliable (wrong 15 / 366 with 5 days, 1 / 366 with 10): "-"
     { const int h = walk(H3, 10800, C.k3, C.s3, C.tlH, false, 8, C.c3); o.h3 = o.n3 >= MA_N + 1 ? h : 0; }
     return o;
+}
+// (2.0.7, Rassul 2026-12-16 14:10 CT "ok.. build": the 2.0.6 review M1) the CME futures here are closed 4 - 5 PM CT Monday - Thursday and Friday 4 PM -
+// Sunday 5 PM: then the last daily / 3-hour candle is finished, though IRT shows it as forming until the next session's first bar (local seconds)
+inline bool mktClosed(long long nowLocal) {
+    if (nowLocal <= 0) return false;
+    long long day = nowLocal / 86400; if (nowLocal % 86400 < 0) --day; const long long tod = nowLocal - day * 86400; const int dow = (int)(((day + 4) % 7 + 7) % 7);   // 0 Sunday (1970-01-01 = Thursday)
+    {   // (review M3) the full-day closures: Christmas and New Year's Day (closed from 4 PM the day before to 5 PM that day; a weekend after it stays closed)
+        const long long z = day + 719468, era = (z >= 0 ? z : z - 146096) / 146097; const long long doe = z - era * 146097, yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+        const long long doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153; const int dd = (int)(doy - (153 * mp + 2) / 5 + 1), mm = (int)(mp < 10 ? mp + 3 : mp - 9);
+        if (((mm == 12 && dd == 25) || (mm == 1 && dd == 1)) && tod < 17 * 3600) return true;
+        if (((mm == 12 && dd == 24) || (mm == 12 && dd == 31)) && tod >= 16 * 3600) return true; }
+    if (dow == 6) return true;
+    if (dow == 0) return tod < 17 * 3600;
+    if (dow == 5) return tod >= 16 * 3600;
+    return tod >= 16 * 3600 && tod < 17 * 3600;
+}
+// (review M2) the forming candle's period is over: the market closed AND its period ended - a 3-hour candle at its END stamp, a day at 4 PM of its
+// session (a candle that already belongs to the next session - a holiday's trading counted in the next day - is never finished early)
+inline long long periodEnd(long long formT, int spb) { return spb >= 72000 ? aln::sess(formT) * 86400 + 16 * 3600 : formT; }
+inline bool formDone(long long formT, int spb, long long nowLocal) { return mktClosed(nowLocal) && periodEnd(formT, spb) <= nowLocal; }
+// the colour a candle gets when it closes: the engine of the closed candles + f, as if closed (closedMa)
+inline int closedWith(const Engine& E, const Bar& f) { Engine T = E; T.addBar(f); return closedMa(T); }
+// (2.0.7) the Trend row while the market is closed: the daily / 3-hour colours with today's day and its last 3-hour candle closed (0 = too few candles)
+inline void alignClosedNow(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, double tick, int& d, int& h3) {
+    d = 0; h3 = 0; std::vector<Bar> HD, H3; alBars(B, form, per, HD, H3);
+    auto all = [&](const std::vector<Bar>& H, int spb) { if (H.size() < (size_t)MA_N + 1) return 0; Engine E; E.htfMode = true; E.setMarket(mkt, tick, spb); for (const Bar& b : H) E.addBar(b); return closedMa(E); };
+    d = HD.size() >= (size_t)AL_MIN_DAYS ? all(HD, 86400) : 0; h3 = all(H3, 10800);   // the days: 8+ closed, as alignOf (review L7: all of them are closed here)
+}
+// (2.0.7, the 2.0.6 review L2) the 3-minute chart's override in force for the current day (day) / 3-hour candle: its colour, 0 = none
+inline int ovInForce(const aln::Tl& T, bool day) {
+    const std::vector<aln::Ov>& L = day ? T.OD : T.OH; const long long k = day ? T.curS : T.curK;
+    for (const aln::Ov& o : L) if (o.key == k) return o.col;
+    return 0;
+}
+// (2.0.7) pin the segment ending on candle idx
+inline void ma3PinAt(std::vector<Prim>& MA, const View& v, int idx, int st) {
+    if (!v.X || idx < 0) return;
+    const int x1 = (int)std::lround(v.X(idx));
+    for (Prim& p : MA) if (p.k == 2 && p.x1 == x1) p.col = st > 0 ? C_UP : st < 0 ? C_DN : C_MA_GREY;
 }
 // (2.0.5, Rassul 2026-12-16 10:31 "the bo would need to close below the 3hr that closed above and for gold the 3 hr would need to close below the
 // daily that closed above the 3ma", 10:34 "it could also be a 3min close below the daily bar that closed abvoe the ma too right , that would put the

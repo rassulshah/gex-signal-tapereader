@@ -22,7 +22,7 @@ static std::vector<aln::Ov> ref(const std::vector<swc::Bar>& B, const std::vecto
         if (c->side > 0 ? B[i].c < c->lo : B[i].c > c->hi) { aln::Ov x; x.key = k; x.t = B[i].t; x.col = c->side > 0 ? -1 : 1; o.push_back(x); } }
     return o; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.0.6" && std::string(aln::VERSION) == "1.3.0", "Price Wave 2.0.5, AlignRead 1.3.0");
+    chk(std::string(swc::VERSION) == "2.0.7" && std::string(aln::VERSION) == "1.3.0", "Price Wave 2.0.5, AlignRead 1.3.0");
     {   // ovAt / at / codec
         aln::Tl T; T.ms = 5; const long long t = 1797409980; T.curS = aln::sess(t); T.curK = aln::bkey(t); T.dNow = -1; T.hNow = 1;
         aln::Ov o; o.key = T.curK; o.t = t; o.col = -1; T.OH.push_back(o);
