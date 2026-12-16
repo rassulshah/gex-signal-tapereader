@@ -26,7 +26,7 @@ int main() {
     // his second circle: Mon 12/14 2 AM closed 77.73, the MA 77.733 (a third of a tick over it)
     chk(col(1797213600LL) == G, "Mon 12/14 2 AM: up, closed AT the MA (within half a tick) - green (2.0.5: grey)");
     // the candles after the 78.47 high: the rotation still up at their close (the reversal down came at 4 PM), closed under the MA
-    chk(col(1797235200LL) == Y && col(1797246000LL) == Y && col(1797256800LL) == Y, "Mon 12/14 8 AM / 11 AM / 2 PM: still up at their close, under the MA - grey (2.0.5: red)");
+    chk(col(1797235200LL) == G && col(1797246000LL) == G && col(1797256800LL) == G, "(2.0.9) Mon 12/14 8 AM / 11 AM / 2 PM: still up at their close, inside closes keep the up state (the 5 AM close 78.17 over the 2 AM high 78.14) - green");
     // every candle = its colour at its close, rebuilt candle by candle (= what the Trend row showed then)
     {   bool ok = true; int bad = -1;
         for (int i = 200; i < (int)E.B.size(); ++i) { swc::Engine P; P.htfMode = true; P.setMarket("CL", 0.01, 10800); for (int j = 0; j <= i; ++j) P.addBar(B[(size_t)j]);
@@ -46,6 +46,6 @@ int main() {
     // the record: one per closed candle but the newest, rebuilt on reset, kept by a copy / live view
     chk(E.rotC.size() + 1 == E.B.size() && V.rotC.size() + 1 == V.B.size(), "rotC: one per candle but the newest");
     {   swc::Engine Z = E; Z.reset(); chk(Z.rotC.empty(), "reset clears rotC"); for (const auto& b : B) Z.addBar(b); chk(Z.rotC == E.rotC, "a replay records the same"); }
-    chk(std::string(swc::VERSION) == "2.0.8", "version 2.0.6");
+    chk(std::string(swc::VERSION) == "2.0.9", "version 2.0.6");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

@@ -28,7 +28,7 @@ int main() {
     mkdir(root.c_str(), 0755); mkdir((root + "/InvestorRT").c_str(), 0755); mkdir((root + "/InvestorRT/rtx").c_str(), 0755); mkdir(flex.c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
     const std::string key = bb::key("LRA_PWR_", "ES", 86400, std::string());
-    chk(std::string(SWC_NAME) == "PriceWaveDaily" && std::string(swc::VERSION) == "2.0.8", "lsPriceWaveDaily 2.0.3");
+    chk(std::string(SWC_NAME) == "PriceWaveDaily" && std::string(swc::VERSION) == "2.0.9", "lsPriceWaveDaily 2.0.3");
     mock::Host es; es.symbol = "ESH7"; es.root = "ES"; es.chart = "esD"; es.seconds = 86400; es.tick = 0.25f; es.barW = 3; es.priceBase = 7050.0f; mock::current = &es;
     load(es, "d_es_1215.txt"); chk(es.bars.size() > 400, "the ES daily candles: " + std::to_string(es.bars.size()));
     es.visFrom = (int)es.bars.size() - 10; es.visTo = (int)es.bars.size() - 1; swcTestClock = (long long)es.bars.back().time;
@@ -42,16 +42,16 @@ int main() {
         // what the chart should draw: the MA, then the ZigZag lines, those crossing the pane (the mock: x = 50 + bar * 3, y = 1000 - (price - 7050) * 20)
         swc::View v; v.l = 0; v.t = 0; v.r = 2000; v.b = 1000; v.first = es.visFrom - S->off; v.last = es.visTo - S->off; v.bw = 3; v.htf = true;
         v.X = [S](int j) { return 50.0 + (j + S->off) * 3; }; v.Y = [](double p) { return 1000.0 - (p - 7050.0) * 20; }; v.textW = [](const std::string& t) { return (int)t.size() * 7; };
-        const swc::Engine& T = S->vOk ? S->V : S->E; std::vector<swc::Prim> P = swc::ma3Layout(T, v); swc::ma3PinLast(P, v, (int)S->E.B.size() - 1, S->pwrSt); const std::vector<swc::Prim> Z = swc::zigLines(T, v); P.insert(P.end(), Z.begin(), Z.end());
+        const swc::Engine& T = S->vOk ? S->V : S->E; std::vector<swc::Prim> P; const std::vector<swc::Prim> Z = swc::zigLines(T, v); P.insert(P.end(), Z.begin(), Z.end());   // (2.0.9, Rassul 16:31 "remove the moving average lines") the ZigZag only
         std::vector<unsigned> want; int nMa = 0, nZ = 0; for (size_t i = 0; i < P.size(); ++i) { const auto& p = P[i]; if (std::max(p.x0, p.x1) < 0 || std::min(p.x0, p.x1) > 2000 || std::max(p.y0, p.y1) < 0 || std::min(p.y0, p.y1) > 1000) continue;
             want.push_back(p.col); (i < P.size() - Z.size() ? nMa : nZ)++; }
-        chk(other == 0 && lines == (int)want.size() && got == want && nMa > 0 && nZ > 0, "draws the MA then the ZigZag lines, the ones crossing the pane, in their colours (" + std::to_string(lines) + " = " + std::to_string(nMa) + " MA + " + std::to_string(nZ) + " ZigZag)");
+        chk(other == 0 && lines == (int)want.size() && got == want && nMa == 0 && nZ > 0, "(2.0.9) no MA line: the ZigZag lines only, the ones crossing the pane, in their colours (" + std::to_string(lines) + " = " + std::to_string(nZ) + " ZigZag)");
         // (2.0.2, 05:01-05:02 "the zig zags should have prices ... i dont see it on the dly price wave", "Same as 3-hour") + the ratio at each pivot inside the pane
         { std::vector<std::string> wantT; for (const auto& p : swc::zigRatios(T, v)) if (p.y0 >= 0 && p.y1 <= 1000 && p.x0 >= 0 && p.x1 <= 2000) wantT.push_back(p.s);
           chk(texts == (int)wantT.size() && gotT == wantT, "+ the ZigZag ratios inside the pane, nothing else written (" + std::to_string(texts) + ")"); std::printf("INFO daily pane: %d lines, %d ratio labels\n", lines, texts); }
         std::set<unsigned> cols; for (const auto& p : P) cols.insert(p.col);
         bool ok = true; for (unsigned c : cols) if (c != swc::C_UP && c != swc::C_DN && c != swc::C_MA_GREY) ok = false;
-        chk(ok && cols.count(swc::C_UP) && cols.count(swc::C_DN) && cols.count(swc::C_MA_GREY), "green / red ZigZag and MA, grey MA only");
+        chk(ok && cols.count(swc::C_UP) && cols.count(swc::C_DN) && !cols.count(swc::C_MA_GREY), "(2.0.9) green / red ZigZag only - no grey MA");
         chk(es.penW == 2, "2 px, as on the 3-hour chart"); }
     {   swc::View v; v.first = 0; v.last = 1 << 30; v.X = [](int j) { return (double)j; }; v.Y = [](double p) { return p; }; v.htf = true;
         const swc::Engine& T = S->vOk ? S->V : S->E; const size_t nz = swc::zigLines(T, v).size(), nm = swc::ma3Layout(T, v).size();

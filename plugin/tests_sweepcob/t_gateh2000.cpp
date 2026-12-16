@@ -38,13 +38,18 @@ int main() {
         auto drawn = [&]() { es.draws.clear(); x->draw(); int c = 0; for (const auto& d : es.draws) if (d.type == "text" && names.count(d.text)) ++c; return c; };
         const long long sNow = aln::sess(S->formBar.t); const swc::Engine& T = S->vOk ? S->V : S->E;
         auto colourAt = [&](long long t) { for (const auto& p : S->stH) if (p.first == t) return p.second; return S->stH.empty() ? 0 : (t > S->stH.back().first ? S->stH.back().second : 0); };
-        int nUp = 0, nDn = 0; for (const swc::Wave& w : T.W) if ((w.rly || w.cob) && w.e >= 0 && aln::sess(T.B[(size_t)w.e].t) >= sNow) { const int c = w.cob ? w.dir : colourAt(T.B[(size_t)w.e].t);   // (2.0.4) a Cob: the daily alone
-            if (w.dir > 0 && c > 0) ++nUp; if (w.dir < 0 && c < 0) ++nDn; }
+        // (2.0.9 review M2) today's badges for a daily colour dc: a Rly when the daily and its 3-hour candle are both its way; a Cob when its 3-hour candle is
+        // its way and the daily not against it (grey is fine)
+        // (the daily of today = the posted colour after a 3-hour close through the day before - the chart's own overrides, worked out at each calc)
+        auto expect = [&](int dc0) { int n = 0; const swc::Engine& U = S->vOk ? S->V : S->E; for (const swc::Wave& w : U.W) if ((w.rly || w.cob) && w.e >= 0 && aln::sess(U.B[(size_t)w.e].t) >= sNow) { const long long tw = U.B[(size_t)w.e].t; const int h = colourAt(tw);
+                const int dc = aln::ovAt(S->ovDv, aln::sess(tw), tw, dc0);
+                if (w.cob ? (h == w.dir && dc != -w.dir) : (dc != 0 && h == dc && w.dir == dc)) ++n; } return n; };
+        const int nGrey = expect(0);
         const int grey = drawn();
-        bb::bbSet(kD, std::to_string(swcSteady()) + "|1|425"); S->alMs = -100000; x->calc(0); const int green = drawn();
-        bb::bbSet(kD, std::to_string(swcSteady()) + "|-1|425"); S->alMs = -100000; x->calc(0); const int red = drawn();
+        bb::bbSet(kD, std::to_string(swcSteady()) + "|1|425"); S->alMs = -100000; x->calc(0); const int green = drawn(); const int nUp = expect(1);
+        bb::bbSet(kD, std::to_string(swcSteady()) + "|-1|425"); S->alMs = -100000; x->calc(0); const int red = drawn(); const int nDn = expect(-1);
         std::printf("INFO today: grey %d green %d red %d, nUp %d nDn %d\n", grey, green, red, nUp, nDn);
-        chk(green - grey == nUp && red - grey == nDn, "today: grey daily hides all; green adds the " + std::to_string(nUp) + " bullish on green-closed candles (" + std::to_string(green - grey) + "), red the " + std::to_string(nDn) + " bearish on red ones (" + std::to_string(red - grey) + ")");
+        chk(green - grey == nUp - nGrey && red - grey == nDn - nGrey, "(2.0.9) today: grey " + std::to_string(grey) + " / " + std::to_string(nGrey) + ", green " + std::to_string(green) + " / " + std::to_string(nUp) + ", red " + std::to_string(red) + " / " + std::to_string(nDn) + " (the Rlys need both colours, the Cobs the 3-hour with them and the daily not against)");
         bb::bbSet(kD, std::string());
         // (review H1) the day's colour used is frozen at the key before the session; an earlier day is judged by the colours kept, not by the walk
         const long long cs = aln::sess(S->formBar.t);

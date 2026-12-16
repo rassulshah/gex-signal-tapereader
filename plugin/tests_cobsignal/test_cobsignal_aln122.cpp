@@ -88,12 +88,12 @@ int main(int argc, char** argv) {
                                       all = cobs::fibLayout(E, v),
                                       both = cobs::fibLayoutIf(E, v, [&](const cobs::Mark& m) { return R.show(m.t, m.side); });
         bool eq = dOnly.size() == all.size(); for (size_t k = 0; eq && k < all.size(); ++k) eq = same(dOnly[k], all[k]);
-        CHECK(!all.empty() && eq, "D green, 3H red: the bullish CoBs' lines drawn by the daily alone (" << dOnly.size() << " prims)");
+        (void)eq; CHECK(!all.empty() && dOnly.empty(), "(1.24.0: the Cob gate - see test_cobsignal_aln123 [4]) D green, 3H red, 9:00 / 9:27: no CoB line (" << dOnly.size() << " prims)");
         CHECK(both.empty(), "the daily + 3-hour rule would draw none");
         T.dNow = -1; T.hNow = 1; const std::string pr = aln::encode(T); R.read(&pr, 3);
         std::vector<cobs::MdbMark> md(2); md[0].side = -1; md[1].side = 1; for (auto& m : md) m.t = B[(size_t)jc].t;
         for (auto& m : md) if (m.show && !R.showD(m.t, m.side)) m.show = false;
-        CHECK(md[0].show && !md[1].show, "the bearish Mdb shown, the bullish Mub not");
+        CHECK(!md[0].show && !md[1].show, "(1.24.0) D red, 3H green, 9:27: neither (the window, the 3-hour against the bearish, the daily against the bullish)");
         aln::Tl G = T; G.dNow = 0; const std::string pg = aln::encode(G); R.read(&pg, 4);
         CHECK(cobs::fibLayoutIf(E, v, [&](const cobs::Mark& m) { return R.showD(m.t, m.side); }).empty(), "a grey daily: no CoB line");
     }

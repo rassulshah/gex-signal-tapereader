@@ -65,13 +65,13 @@ int main() {
             "the host: translucent fill, 8 pt bold ratio"); }
     // the host
     {   const std::string h = rd("../SweepCob.cpp");
-        chk(h.find("swcFormPin(*S, P, v);") != std::string::npos && h.find("swcFormPin(*S, MA, v);") != std::string::npos, "the daily and the 3-hour line call swcFormPin");
+        chk(h.find("swcFormPin(*S, MA0, v); }   // (2.0.9, Rassul 16:31 \"remove the moving average lines\") no MA line;") != std::string::npos && h.find("if (S->vOk) { std::vector<swc::Prim> MA0; swcFormPin(*S, MA0, v); }") != std::string::npos && h.find("swc::ma3Layout(") == std::string::npos, "(2.0.9) no MA line drawn; the daily and the 3-hour still post the finished candle (swcFormPin)");
         chk(h.find("if (swc::formDone(Z.formBar.t, kSpb, swcClockLocal())) {") != std::string::npos && h.find("Z.fdCol = swc::closedWith(Z.E, f)") != std::string::npos && h.find("bb::key(\"LRA_PWF_\", Z.E.mkt, kSpb, std::string())") != std::string::npos,
             "the line: a finished candle's own close, posted as LRA_PWF_");
         chk(h.find("aln::decode(s, ms, 600000, T) && (kSpb == 86400 ? T.curS == aln::sess(Z.formBar.t) : T.curK == aln::bkey(Z.formBar.t))) Z.fpCol = swc::ovInForce(T, kSpb == 86400);") != std::string::npos, "the line: the override in force, the same 3-hour candle, under 10 minutes old");
         chk(h.find("if (S.haveForm && swc::formDone(S.formBar.t, 180, swcClockLocal())) {") != std::string::npos && h.find("swc::alignClosedNow(S.E.B, &f, S.spb, S.E.mkt, S.tick, S.tcD, S.tcH)") != std::string::npos
             && h.find("aln::sess(te) == aln::sess(f.t)) eD = x;") != std::string::npos && h.find("aln::bkey(te) == aln::bkey(f.t)) eH = x;") != std::string::npos, "the Trend row: the finished candles (the daily / 3-hour chart's post first)");
-        chk(h.find("p->setVersion(\"2.0.8\")") != std::string::npos, "setVersion 2.0.8"); }
-    chk(std::string(swc::VERSION) == "2.0.8", "version 2.0.8");
+        chk(h.find("p->setVersion(\"2.0.9\")") != std::string::npos, "setVersion 2.0.8"); }
+    chk(std::string(swc::VERSION) == "2.0.9", "version 2.0.8");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

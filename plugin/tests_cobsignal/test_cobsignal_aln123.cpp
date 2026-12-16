@@ -80,28 +80,23 @@ int main(int argc, char** argv) {
         for (size_t k = 0; k < md.size(); ++k) md[k].show = was[k] != 0;
         CHECK(md[0].show && md[1].show && !md[2].show, "the flags restored after the layout (the record is untouched)");
     }
-    // [4] (1.22.0) the daily alone: D green / 3H red - the (bullish) CoBs' entry lines and the bullish Mub drawn (the 3-hour not asked); D red - the
-    // bearish Mdb only; grey daily - none
+    // [4] (1.24.0, AlignRead 1.4.0, Price Wave 2.0.9: Rassul 15:35 - 16:4x "yes", "Re-test, then switch") the Cob gate: 9:30 AM - 4 PM CT, the 3-hour WITH the
+    // Cob, the daily NOT against it. The fixture's CoBs end 9:00 / 9:27 AM: hidden by the window; an Mdb / Mub at 10:00 AM shows the colours.
     {   cobs::Engine E = eng(B); E.marks.push_back(cob(B, i0, i1, ic, 1)); E.marks.push_back(cob(B, j0, j1, jc, 1));
-        aln::Reader R; aln::Tl T; T.ms = 1; T.curS = aln::sess(B[(size_t)jc].t); T.curK = aln::bkey(B[(size_t)jc].t); T.dNow = 1; T.hNow = -1; const std::string p = aln::encode(T); R.read(&p, 2);
-        const std::vector<cobs::Prim> dOnly = cobs::fibLayoutIf(E, v, [&](const cobs::Mark& m) { return R.showD(m.t, m.side); }),
-                                      all = cobs::fibLayout(E, v),
-                                      both = cobs::fibLayoutIf(E, v, [&](const cobs::Mark& m) { return R.show(m.t, m.side); });
-        bool eq = dOnly.size() == all.size(); for (size_t k = 0; eq && k < all.size(); ++k) eq = same(dOnly[k], all[k]);
-        CHECK(!all.empty() && eq, "D green, 3H red: the bullish CoBs' lines drawn by the daily alone (" << dOnly.size() << " prims)");
-        CHECK(both.empty(), "the daily + 3-hour rule would draw none");
+        const long long t10 = B[(size_t)jc].t + 33 * 60;   // 10:00 AM, the same 3-hour candle as 9:27
+        aln::Reader R; aln::Tl T; T.ms = 1; T.curS = aln::sess(B[(size_t)jc].t); T.curK = aln::bkey(B[(size_t)jc].t); T.dNow = 0; T.hNow = 1; const std::string p = aln::encode(T); R.read(&p, 2);
+        CHECK(aln::bkey(t10) == T.curK && aln::cobWindow(t10) && !aln::cobWindow(B[(size_t)ic].t) && !aln::cobWindow(B[(size_t)jc].t), "the fixture: 9:00 / 9:27 before the window, 10:00 in it");
+        CHECK(cobs::fibLayoutIf(E, v, [&](const cobs::Mark& m) { return R.showD(m.t, m.side); }).empty() && !cobs::fibLayout(E, v).empty(), "the 9:00 / 9:27 CoBs' entry lines: hidden (before 9:30)");
+        CHECK(R.showD(t10, 1) && !R.showD(t10, -1), "D grey, 3H green at 10:00: the bullish Mub shown, the bearish Mdb not");
         T.dNow = -1; T.hNow = 1; const std::string pr = aln::encode(T); R.read(&pr, 3);
-        std::vector<cobs::MdbMark> md(2); md[0].side = -1; md[1].side = 1; for (auto& m : md) m.t = B[(size_t)jc].t;
-        for (auto& m : md) if (m.show && !R.showD(m.t, m.side)) m.show = false;
-        CHECK(md[0].show && !md[1].show, "the bearish Mdb shown, the bullish Mub not");
-        aln::Tl G = T; G.dNow = 0; const std::string pg = aln::encode(G); R.read(&pg, 4);
-        CHECK(cobs::fibLayoutIf(E, v, [&](const cobs::Mark& m) { return R.showD(m.t, m.side); }).empty(), "a grey daily: no CoB line");
+        CHECK(!R.showD(t10, 1) && !R.showD(t10, -1), "D red, 3H green: none (bull: the daily against; bear: the 3-hour against)");
+        T.dNow = -1; T.hNow = -1; const std::string pb = aln::encode(T); R.read(&pb, 4);
+        CHECK(R.showD(t10, -1) && !R.showD(t10, 1), "D and 3H red: the bearish Mdb only");
     }
-    // [5] (1.23.0, AlignRead 1.3.0) the override in the post: daily grey, a 3-minute close through yesterday's low at the 2nd CoB's candle - from there red:
-    // the bearish Mdb at / after the flip shown, before it not
-    {   aln::Tl T; T.ms = 1; T.curS = aln::sess(B[(size_t)jc].t); T.curK = aln::bkey(B[(size_t)jc].t); T.dNow = 0; T.hNow = 1;
-        aln::Ov o; o.key = T.curS; o.t = B[(size_t)jc].t; o.col = -1; T.OD.push_back(o); const std::string p = aln::encode(T); aln::Reader R; R.read(&p, 2);
-        CHECK(R.ever && R.showD(B[(size_t)jc].t, -1) && !R.showD(B[(size_t)ic].t, -1) && !R.showD(B[(size_t)jc].t, 1), "the override read from the post: bearish from the flip candle on, not before");
+    // [5] (AlignRead 1.3.0 / 1.4.0) a 3-minute override in the post: the 3-hour green, a 3-minute close through the prior 3-hour candle's low at 10:00 - from there red
+    {   const long long t10 = B[(size_t)jc].t + 33 * 60; aln::Tl T; T.ms = 1; T.curS = aln::sess(t10); T.curK = aln::bkey(t10); T.dNow = 0; T.hNow = 1;
+        aln::Ov o; o.key = T.curK; o.t = t10; o.col = -1; T.OH.push_back(o); const std::string p = aln::encode(T); aln::Reader R; R.read(&p, 2);
+        CHECK(R.ever && R.showD(t10, -1) && !R.showD(t10 - 180, -1) && !R.showD(t10, 1), "the 3-hour override read from the post: bearish from the flip candle on, not before");
     }
     std::cout << "RESULT " << passed << " passed, " << failed << " failed\n";
     return failed ? 1 : 0;

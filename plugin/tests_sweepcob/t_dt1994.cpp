@@ -27,7 +27,7 @@ static swc::Engine mk(std::map<long long, double>& dl) {
 }
 int main() {
     setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.0.8", "VERSION 1.99.4");
+    chk(std::string(swc::VERSION) == "2.0.9", "VERSION 1.99.4");
     std::map<long long, double> dl;
     // ---- the trigger ------------------------------------------------------------------------------------------------------------------------
     {   swc::Engine D = mk(dl); dl[D.B[25].t] = 30;   // the pivot candle +30; the 20 candles before |10| each -> 3.0x

@@ -1,4 +1,4 @@
-// AlignRead.h  --  1.3.0 (2026-12-16; 1.3.0 the overrides Tl::OD / OH - see VERSION)  the ROTATIONS-IN-SYNC gate shared by Price Wave, lsBreakout and lsCobSignal (SDK-free, namespace aln)
+// AlignRead.h  --  1.4.0 (2026-12-16; 1.4.0 showD = the Cob gate, ALN2 history; 1.3.0 the overrides Tl::OD / OH - see VERSION)  the ROTATIONS-IN-SYNC gate shared by Price Wave, lsBreakout and lsCobSignal (SDK-free, namespace aln)
 // (1.2.0, Rassul 2026-12-16 08:31 CT "cobs require the daily to be favorable") showD / Reader::showD: a Cob (and what hangs off it) needs the DAILY
 // colour alone to point its way; every other signal keeps the rule below (daily AND 3-hour).
 // Rassul 2026-12-15 20:13 CT "the other thing is that signals need to consistent with the rotations, so update cob , bo , rly's etc. to show only when
@@ -26,7 +26,8 @@
 #include <vector>
 
 namespace aln {
-static const char* const VERSION = "1.3.0";   // 1.3.0 (Rassul 2026-12-16 10:31-11:00 CT "the bo would need to close below the 3hr that closed above and for gold the 3 hr would need to close below the daily that closed above the 3ma", 10:34 "it could also be a 3min close below the daily bar that closed abvoe the ma too", 10:36 "i'll take your recommendation" (the candle's low / high, kept to the period's end, green or grey alike, the mirror, Cobs too), 11:00 "Yes. Build. The point is for the rotations to be in the same direction"): THE OVERRIDES - Tl::OD / OH = (period key, the END time of the first 3-minute candle that closed beyond the candle before the period, the colour it counts as from then on to the period's end); at() applies them; posted as 2 more fields
+static const char* const VERSION = "1.4.0";   // 1.4.0 (Price Wave 2.0.9, Rassul 2026-12-16 15:35-15:43 CT the Cob study "yes", 16:4x "Re-test, then switch"): showD = the Cob gate - signalled 9:30 AM - 4 PM CT, the 3-hour with it, the daily not against it (61%, +0.10R on ~400 sessions vs 52%, -0.04R for all Cobs)
+// was static const char* const VERSION = "1.3.0";   // 1.3.0 (Rassul 2026-12-16 10:31-11:00 CT "the bo would need to close below the 3hr that closed above and for gold the 3 hr would need to close below the daily that closed above the 3ma", 10:34 "it could also be a 3min close below the daily bar that closed abvoe the ma too", 10:36 "i'll take your recommendation" (the candle's low / high, kept to the period's end, green or grey alike, the mirror, Cobs too), 11:00 "Yes. Build. The point is for the rotations to be in the same direction"): THE OVERRIDES - Tl::OD / OH = (period key, the END time of the first 3-minute candle that closed beyond the candle before the period, the colour it counts as from then on to the period's end); at() applies them; posted as 2 more fields
 // was static const char* const VERSION = "1.2.0";   // 1.2.0 (Rassul 2026-12-16 08:21-08:31 CT "i also want to get the cob signals right but i think the alignment has to be specifically with only the dly timefram rotation", "the moving avg for the dly should be red meaning that the last close is below the 3ma and the rotation is dn", "cobs require the daily to be favorable"): showD() / Reader::showD() = the daily colour alone (Cobs).
 // was static const char* const VERSION = "1.1.0";   // 1.1.0 (independent review H1 / H3 / M2 / L5; second review M1 / L5): Hist (a period's colour frozen once
 // used, kept across replays and restarts; a post's colour never replaced by the own walk's; periods only move forward), Reader (a post once read
@@ -61,7 +62,9 @@ inline void at(const Tl& T, long long tEnd, int& d, int& h) {
 // the gate: in sync and the signal's way (dir +1 bullish, -1 bearish)
 inline bool show(const Tl& T, long long tEnd, int dir) { int d = 0, h = 0; at(T, tEnd, d, h); return d != 0 && d == h && dir == d; }
 // (1.2.0) the Cob gate: the daily colour alone points the signal's way (the 3-hour is not asked); grey / unknown = hidden
-inline bool showD(const Tl& T, long long tEnd, int dir) { int d = 0, h = 0; at(T, tEnd, d, h); return d != 0 && dir == d; }
+// (1.4.0) the Cob gate (the name kept for its callers): the candle ENDS 9:30 AM - 4 PM CT, the 3-hour colour WITH the Cob, the daily NOT against it (grey is fine)
+inline bool cobWindow(long long tEnd) { long long s = tEnd % 86400; if (s < 0) s += 86400; const long long m = s / 60; return m >= 570 && m < 960; }
+inline bool showD(const Tl& T, long long tEnd, int dir) { int d = 0, h = 0; at(T, tEnd, d, h); return cobWindow(tEnd) && h != 0 && h == dir && d != -dir; }
 
 inline std::string encode(const Tl& T) {
     std::string o; char b[64];
@@ -129,10 +132,10 @@ struct Hist {
         for (const auto& p : v) { if (skip) { --skip; continue; } o.push_back(p); }
         return o; }
 };
-// the file a chart keeps the USED colours in (the own walk's are worked out again): "ALN1 <MKT>", "D|k:v,...", "H|k:v,...", "PD|k,..." and
+// the file a chart keeps the USED colours in (the own walk's are worked out again): "ALN2 <MKT>" (1.4.0; "ALN1" = the 3-MA colours, no longer read), "D|k:v,...", "H|k:v,...", "PD|k,..." and
 // "PH|k,..." (the keys whose colour came from a post); at most 2000 each, all locked when loaded
 inline std::string histText(const std::string& mkt, const Hist& D, const Hist& H) {
-    std::string o = "ALN1 " + mkt; char b[64];
+    std::string o = "ALN2 " + mkt; char b[64];   // (1.4.0 review M1) ALN2: the prior-candle colours (Price Wave 2.0.9) - an ALN1 file (3-MA colours) is not read: the history starts again
     auto put = [&](const Hist& X, const char* tag) { o += "\n"; o += tag; size_t i = 0, skip = X.lock.size() > 2000 ? X.lock.size() - 2000 : 0;
         for (const long long k : X.lock) { if (skip) { --skip; continue; } const auto it = X.v.find(k); if (it == X.v.end()) continue; std::snprintf(b, sizeof b, "%s%lld:%d", i++ ? "," : "", k, it->second); o += b; } };
     auto keys = [&](const Hist& X, const char* tag) { o += "\n"; o += tag; size_t i = 0, skip = X.post.size() > 2000 ? X.post.size() - 2000 : 0;
@@ -153,7 +156,7 @@ inline bool keyList(const std::string& s, std::vector<long long>& K) {
 inline bool histParse(const std::string& txt, const std::string& mkt, Hist& D, Hist& H) {
     D.clear(); H.clear(); if (txt.size() > 65536) return false;
     std::vector<std::string> ln; size_t p = 0; while (p < txt.size() && ln.size() < 6) { size_t q = txt.find('\n', p); if (q == std::string::npos) q = txt.size(); std::string l = txt.substr(p, q - p); if (!l.empty() && l.back() == '\r') l.pop_back(); ln.push_back(l); p = q + 1; }
-    if (ln.size() < 5 || ln[0] != "ALN1 " + mkt || ln[1].rfind("D|", 0) != 0 || ln[2].rfind("H|", 0) != 0 || ln[3].rfind("PD|", 0) != 0 || ln[4].rfind("PH|", 0) != 0) return false;
+    if (ln.size() < 5 || ln[0] != "ALN2 " + mkt || ln[1].rfind("D|", 0) != 0 || ln[2].rfind("H|", 0) != 0 || ln[3].rfind("PD|", 0) != 0 || ln[4].rfind("PH|", 0) != 0) return false;
     std::vector<std::pair<long long, int> > a, c; std::vector<long long> pa, pc;
     if (!list(ln[1].substr(2), a) || !list(ln[2].substr(2), c) || !keyList(ln[3].substr(3), pa) || !keyList(ln[4].substr(3), pc)) return false;
     Hist d, h; for (const auto& x : a) { d.v[x.first] = x.second; d.lock.insert(x.first); } for (const auto& x : c) { h.v[x.first] = x.second; h.lock.insert(x.first); }
@@ -168,7 +171,7 @@ struct Reader {
     Tl T; bool ever = false; std::string last;
     void read(const std::string* v, long long nowMs) { if (!v || (ever && *v == last)) return; Tl x; if (decode(*v, nowMs, 400LL * 86400000LL, x)) { T = x; ever = true; last = *v; } }   // (second review L5) decoded only when it changed
     bool show(long long tEnd, int dir) const { if (!ever) return true; if (bkey(tEnd) > T.curK) return false; return aln::show(T, tEnd, dir); }
-    bool showD(long long tEnd, int dir) const { if (!ever) return true; if (bkey(tEnd) > T.curK) return false; return aln::showD(T, tEnd, dir); }   // (1.2.0) Cobs: the daily alone
+    bool showD(long long tEnd, int dir) const { if (!ever) return cobWindow(tEnd); if (bkey(tEnd) > T.curK) return false; return aln::showD(T, tEnd, dir); }   // (1.2.0) Cobs: the daily alone   // (1.4.0 review L1) no post yet: the colours unknown, the time window still applies
 };
 // the board key of a market (the same market name Price Wave uses, e.g. ES, NQ, EU for 6E)
 inline std::string key(const std::string& mkt) { std::string k = "LRA_ALN_"; for (char c : mkt) if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) k += c; return k; }

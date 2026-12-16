@@ -662,3 +662,27 @@ The Rly / Cob boxes (3-minute and 3-hour): the column narrower (wbColW: the rati
 text + 8)), the ratio in 8 pt bold (was 10 pt; 7.5 pt is not a size IRT takes), the fills translucent (DRAW_TRANSLUCENT, as the 3-hour LPoc band).
 Tests: t_done2007 + 3 checks; t_wb / t_wpoc / t_wpoc171 / t_htf180 / t_htfbig199 and the version checks pass. (t_htl1993's stale-post check needs
 the test machine up 15+ minutes - its steady clock minus 15 min.)
+
+## Price Wave 2.0.9 (2026-12-16 16:29 - 17:05 CT) - the prior-candle colour rule; no MA lines; the Cob gate
+Rassul (CT): 16:29 "im thinking of change the close above 3ma rule to close above the prior bar high .. what do you think"; 16:31 "infact lets go with
+this rule , it is pure priced based and then i want you to remove the moving average lines from the price wave indciator also"; form: "Keep the last
+colour" (an inside close), "Mockup first" (prior-candle-colour-mockup.html), "Re-test, then switch" (the Cob rule); 16:53 "ok".
+- THE COLOUR of a closed daily / 3-hour candle: green = its 3-bar rotation up AND its close-vs-prior state up, red = down and down, grey otherwise. The state
+  (Engine::csC) is latched: a close above the prior candle's high = up, below its low = down, inside keeps it. ma3State keeps its name for every caller
+  (closedMa, the Trend row, the gates, alignOf, the finished-candle post); the 3-candle MA is no longer drawn (daily and 3-hour) or used.
+- The 3-minute override (2.0.5) now keys on the prior candle's colour: green -> a red flip on a 3-minute close below its low, red -> a green flip above
+  its high, grey -> either (the first close through) (HtfC.side 2). ES Dec 16: the 8 AM 3-hour candle grey, the 8:33 close under its low -> red -> the
+  8:48 BD shows (t_ovr2005); GC Dec 15's day is already red by the new rule.
+- THE COB GATE (AlignRead 1.4.0 showD, Price Wave's gateC, the Cob box, lsCobSignal 1.24.0's entry line / Mub / Mdb): the candle ends 9:30 AM - 4 PM
+  CT, the 3-hour colour WITH the Cob, the daily NOT against it (grey is fine). Re-tested on ~400 sessions (3,520 Cobs, 7 markets) with these colours and
+  overrides: 289 Cobs, 60% reached 1.33, +0.10R a trade (halves +0.11 / +0.08) vs all Cobs 52%, -0.04R. The 3-hour chart's own Cobs keep the daily-alone gate.
+Tests: t_ma1991 / t_ma2006 (the colours = an independent candle-by-candle rebuild with the prior-candle state), t_cobd2004 / t_gate2000 (the Cob gate),
+t_ovr2005 (the overrides), t_pwd1997 (no MA line), t_done2007, test_cobsignal_aln123 [4] / [5]; the version checks -> 2.0.9.
+Not verified - needs his IRT: the Trend row colours and the Cob badges after the restart.
+Independent review 2.0.9 (2 H, 3 M, 3 L), fixed: H1 the Cob gate judges a Cob at its PIVOT candle (the study used the confirming candle) - re-run at the
+pivot time on the same ~400 sessions: 259 Cobs, 60%, +0.10R (halves +0.06 / +0.14) - kept at the pivot; H2 everything that hangs off a Cob (its Lvp, the
+tests of its pullbacks, their R, its TgPoc, its delta arrows, lsCobSignal's Mub / Mdb) is judged at the Cob's own candle, so it hides with the Cob;
+M1 the history file is ALN2 (an ALN1 file of 3-MA colours is not read - the history starts again); M2 the 3-hour chart's own Cob gate = the 3-hour with
+it and the daily not against it (no time window there); M3 the overrides take the prior candle's side from the colours in use (sidesFrom); L1 a reader
+with no post yet still applies the 9:30 - 4 PM window; L2 swcFormPin reads nothing when there is no line to pin; L3 the descriptions and comments.
+lsCobSignal 1.24.0; test_cobsignal_aln122 / 123 updated; t_gateh2000 (the 3-hour chart's Cob gate with the overrides), t_align2000 (ALN2).

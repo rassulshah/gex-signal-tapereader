@@ -19,10 +19,11 @@ static std::vector<aln::Ov> ref(const std::vector<swc::Bar>& B, const std::vecto
         bool seen = false; for (const auto& x : o) if (x.key == k) seen = true; if (seen) continue;
         const swc::HtfC* c = nullptr; for (const auto& q : C) if (q.key < k) c = &q;
         if (!c || c->side == 0) continue;
-        if (c->side > 0 ? B[i].c < c->lo : B[i].c > c->hi) { aln::Ov x; x.key = k; x.t = B[i].t; x.col = c->side > 0 ? -1 : 1; o.push_back(x); } }
+        const bool dn = c->side > 0 && B[i].c < c->lo, up = (c->side < 0 || c->side == 2) && B[i].c > c->hi;   // (2.0.9) side = the colour; grey (2) either way
+        if (dn || up) { aln::Ov x; x.key = k; x.t = B[i].t; x.col = dn ? -1 : 1; o.push_back(x); } }
     return o; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.0.8" && std::string(aln::VERSION) == "1.3.0", "Price Wave 2.0.5, AlignRead 1.3.0");
+    chk(std::string(swc::VERSION) == "2.0.9" && std::string(aln::VERSION) == "1.4.0", "Price Wave 2.0.9, AlignRead 1.4.0");
     {   // ovAt / at / codec
         aln::Tl T; T.ms = 5; const long long t = 1797409980; T.curS = aln::sess(t); T.curK = aln::bkey(t); T.dNow = -1; T.hNow = 1;
         aln::Ov o; o.key = T.curK; o.t = t; o.col = -1; T.OH.push_back(o);
@@ -34,7 +35,7 @@ int main() {
         std::string old = aln::encode(T); for (int k = 0; k < 2; ++k) old = old.substr(0, old.rfind('|'));
         chk(aln::decode(old, 5, 1000, R) && R.OH.empty() && R.hNow == 1, "a 1.2.0 post (7 fields): read, no overrides");
         std::string bad = aln::encode(T); bad.replace(bad.rfind(":-1"), 3, ":0"); chk(!aln::decode(bad, 5, 1000, R), "an override colour other than -1 / +1: rejected");
-        aln::Reader Rd; const std::string pv = aln::encode(T); Rd.read(&pv, 5); chk(Rd.show(t + 300, -1) && !Rd.show(t - 180, -1) && Rd.showD(t + 300, -1), "the reader (lsCobSignal, the pane): the same");
+        aln::Reader Rd; const std::string pv = aln::encode(T); Rd.read(&pv, 5); chk(Rd.show(t + 300, -1) && !Rd.show(t - 180, -1) && Rd.showD(t + 300, -1) == aln::cobWindow(t + 300), "the reader (lsCobSignal, the pane): the same (2.0.9: the Cob gate also 9:30 AM - 4 PM)");
     }
     struct Fx { const char* f; const char* m; double tick; };
     for (const Fx fx : { Fx{ "es3m_1216.txt", "ES", 0.25 }, Fx{ "gc3m_1216.txt", "GC", 0.1 } }) {
@@ -67,8 +68,9 @@ int main() {
             const auto none = bds(T); aln::Tl T2 = T; T2.OH = oH; const auto with = bds(T2);
             chk(none.first == 0 && with.second == 1, "ES: the 8:48 AM BD drawn with the override (" + std::to_string(with.first) + " BD from 7 AM), none without");
         } else {
-            const long long k = aln::sess(1797395400LL); bool hit = false; for (const auto& o : oD) if (o.key == k && o.t == 1797395400LL && o.col == -1) hit = true;
-            chk(hit, "GC: the daily red from the 4:30 AM 3-minute close (3673.1 under Dec 15's low 3673.3)");
+            // (2.0.9) by the prior-candle rule Dec 15's day is already RED (rotation down, its close under Dec 14's low): the 4:30 AM 3-minute close changes nothing
+            const long long k = aln::sess(1797395400LL); bool any = false; for (const auto& o : oD) if (o.key == k) any = true;
+            chk(aln::before(C.tlD, k) == -1 && !any, "GC: the daily already red from Dec 15's close (2.0.5: red from the 4:30 AM 3-minute close) - no override needed");
         }
     }
     std::printf("%s %d pass, %d fail\n", nf ? "FAILED" : "ALL PASS", np, nf); return nf ? 1 : 0;

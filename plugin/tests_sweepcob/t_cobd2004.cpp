@@ -58,7 +58,7 @@ static void run(const char* name, const swc::Engine& E, bool htf) {
         chk(c1 > 0 && c2 == 0, std::string(name) + ": the pane's Cob tags follow gateC (" + std::to_string(c1) + ")"); }
 }
 int main() {
-    chk(std::string(swc::VERSION) == "2.0.8" && std::string(aln::VERSION) == "1.3.0", "Price Wave 2.0.4, AlignRead 1.2.0");
+    chk(std::string(swc::VERSION) == "2.0.9" && std::string(aln::VERSION) == "1.4.0", "Price Wave 2.0.4, AlignRead 1.2.0");
     { const auto B = load("es3m_align_1211.txt"); swc::Engine E; E.setMarket("ES", 0.25, 180); for (const auto& b : B) E.addBar(b); run("ES 3m", E, false); }
     { const auto B = load("eu3m_1216.txt"); swc::Engine E; E.setMarket("EU", 0.00005, 180); for (const auto& b : B) E.addBar(b); run("6E 3m", E, false); }
     { const auto B = load("es3h_1214_bars.txt"); swc::Engine E; E.htfMode = true; E.setMarket("ES", 0.25, 10800); for (const auto& b : B) E.addBar(b); if (E.B.size() > 60) run("ES 3h", E, true); else chk(false, "ES 3h fixture"); }
@@ -79,16 +79,20 @@ int main() {
             auto cnt = [&](bool g, bool gc) { swc::View u = v; u.gate = [g](long long, int) { return g; }; u.gateC = [gc](long long, int) { return gc; }; int tb = 0, r = 0;
                 for (const auto& p : swc::zigLayout(E, u, nullptr)) if (p.k == 1) { const int xc = (p.x0 + p.x1) / 2; if (p.s == "Tbo" && std::abs(xc - xw) <= 30) ++tb; if (p.s == "R" && std::abs(xc - xr) <= 12) ++r; } return tb * 10 + r; };
             chk(cnt(false, true) == 11 && cnt(true, false) == 0, "daily only: the Cob's Tbo and R drawn; daily + 3-hour only: not"); } }
-    {   // AlignRead: showD = the daily alone; show = daily + 3-hour
-        aln::Tl T; T.ms = 1; const long long t = 1795426380; T.curS = aln::sess(t); T.curK = aln::bkey(t);
-        T.dNow = 1; T.hNow = -1; chk(aln::showD(T, t, 1) && !aln::showD(T, t, -1) && !aln::show(T, t, 1) && !aln::show(T, t, -1), "D green, 3H red: a bullish Cob shows, nothing else");
-        T.dNow = -1; T.hNow = 1; chk(aln::showD(T, t, -1) && !aln::showD(T, t, 1), "D red, 3H green: a bearish Cob only");
-        T.dNow = 0; T.hNow = 1; chk(!aln::showD(T, t, 1) && !aln::showD(T, t, -1), "grey daily: no Cob");
+    {   // (AlignRead 1.4.0, Price Wave 2.0.9) showD = the Cob gate: 9:30 AM - 4 PM CT, the 3-hour with the Cob, the daily not against it; show = daily + 3-hour
+        aln::Tl T; T.ms = 1; const long long t = 1795426380; T.curS = aln::sess(t); T.curK = aln::bkey(t);   // Mon 11/23 9:33 AM
+        T.dNow = 1; T.hNow = -1; chk(!aln::showD(T, t, 1) && !aln::showD(T, t, -1) && !aln::show(T, t, 1) && !aln::show(T, t, -1), "D green, 3H red: no Cob (bull: 3H against; bear: daily against), nothing else");
+        T.dNow = -1; T.hNow = 1; chk(!aln::showD(T, t, -1) && !aln::showD(T, t, 1), "D red, 3H green: no Cob");
+        T.dNow = 0; T.hNow = 1; chk(aln::showD(T, t, 1) && !aln::showD(T, t, -1), "grey daily, 3H green: the bullish Cob (the daily not against it)");
+        T.dNow = 0; T.hNow = 0; chk(!aln::showD(T, t, 1) && !aln::showD(T, t, -1), "grey 3-hour: no Cob");
         T.dNow = 1; T.hNow = 1; chk(aln::showD(T, t, 1) && aln::show(T, t, 1), "both green: both gates bullish");
-        aln::Tl H = T; H.curS = T.curS + 1; H.curK = T.curK + 8; H.dNow = -1; H.D.push_back(std::make_pair(T.curS - 2, 1)); H.D.push_back(std::make_pair(T.curS - 1, -1)); H.D.push_back(std::make_pair(T.curS, 1));   // the day closed before its session (key s - 1) was red
-        chk(aln::showD(H, t, -1) && !aln::showD(H, t, 1), "an earlier candle: the daily colour of its own time (the last closed day before its session)");
+        {   const long long t8 = t - 63 * 60, t4 = t - 9 * 3600 - 33 * 60 + 16 * 3600, t329 = t - 4 * 60;   // 8:30 AM, 4:00 PM, 9:29 AM
+            chk(!aln::showD(T, t8, 1) && !aln::showD(T, t329, 1) && !aln::showD(T, t4, 1) && aln::showD(T, t - 3 * 60, 1) && aln::cobWindow(t4 - 60), "the window: 9:30 AM (a candle ending 9:30) - 3:59 PM; before 9:30 and from 4 PM none"); }
+        aln::Tl H = T; H.curS = T.curS + 1; H.curK = T.curK + 8; H.dNow = 1; H.hNow = 1; H.D.push_back(std::make_pair(T.curS - 2, 1)); H.D.push_back(std::make_pair(T.curS - 1, -1)); H.D.push_back(std::make_pair(T.curS, 1));   // the day closed before its session (key s - 1) was red
+        H.H.push_back(std::make_pair(T.curK - 1, -1));
+        chk(aln::showD(H, t, -1) && !aln::showD(H, t, 1), "an earlier candle: the colours of its own time (the day and the 3-hour candle closed before it: red / red)");
         aln::Reader R; chk(R.showD(t, 1) && R.showD(t, -1), "no post read yet: drawn as before");
-        aln::Tl P = T; P.dNow = -1; P.hNow = 1; const std::string ps = aln::encode(P); R.read(&ps, 2); chk(R.ever && R.showD(t, -1) && !R.showD(t, 1) && !R.show(t, -1), "Reader: D red 3H green - the bearish Cob yes, the 3H-gated signals no");
+        aln::Tl P = T; P.dNow = 0; P.hNow = -1; const std::string ps = aln::encode(P); R.read(&ps, 2); chk(R.ever && R.showD(t, -1) && !R.showD(t, 1) && !R.show(t, -1), "Reader: D grey 3H red - the bearish Cob yes, the 3H + daily signals no");
         chk(!R.showD(t + 3 * 3600, -1), "Reader: a candle newer than the post's 3-hour candle hidden"); }
     std::printf("%s %d pass, %d fail\n", nf ? "FAILED" : "ALL PASS", np, nf); return nf ? 1 : 0;
 }
