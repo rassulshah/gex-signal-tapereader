@@ -361,3 +361,45 @@ Rassul 2026-12-15:
 - Memory: every cache is bounded (fp 3000, dl <= the fill, srhBS 2000, wpAll <= 12 waves, poc <= 600 candles) - unchanged.
 - Tests: t_vap1996 (3-hour host, 600 candles: the fill reads the newest 40 only, candles 121 / 600 back never reach IRT, 3 tries then given up);
   full regression; MinGW 0 errors.
+
+## 1.99.7 (2026-12-15) - lsPriceWaveDaily + the Align row (CobBoxLogic 1.12.0)
+- Request: Rassul 17:10 CT "I think we first need alignment with the daily and the 3 hr .. i want a basic price wave indicator with zigzag and 3ma for
+  the daily too .. similar to the 3 hr"; 17:12 form "ZigZag + 3-MA only (Recommended)", "Yes, a line in the RS box", "Go, mockup first" (mockup
+  daily-price-wave-mockup.html v1.0, outputs/pwdaily1); 17:22 "build"; 17:28 "our first step will be to identify rotational alignement where both the
+  daily and the 3hr are both rotating up or down and have closes below the 3ma, so both will have to be red or both will have to be green"; 17:30
+  "regarding the close , it is based on the last close , because the current Last price which looks like the close may open above"; 17:31 "i think
+  you got it right in the mockup"; 18:01 "put align on top of RS , move the name of the marekt like ES from RS to Align and just have the 3 arrow heads
+  next to it with the time frame like D above the arrow head" (form: the 3rd arrow = "3m (this chart)"). Mockup v1.1 (outputs/pwdaily2).
+- lsPriceWaveDaily (PriceWaveDaily.cpp = SweepCob.cpp + SWC_ZIG + SWC_HTF + SWC_DAILY), on the DAILY price chart: the 3-bar High/Low ZigZag (green up,
+  red down, the live leg dashed) and the 3-candle MA (green / red / grey as on the 3-hour chart), both 2 px - nothing else. NO VAP_REQUIRED flag and
+  no call path to IRT's volume at price (pump: feed, live view, post only). A chart whose seconds per bar IRT does not give (<= 0) runs as a day.
+- The ALIGN READ = each chart's 3-MA colour at its LAST CLOSED candle (swc::lastMaState of the live view of the closed candles = the colour ma3Layout
+  draws there): green = the ZigZag wave is up and the candle closed above the MA, red = down and below, grey = against. The forming candle never
+  counts; the colour holds until the next close.
+  - lsPriceWaveDaily / lsPriceWaveHTF post it: LRA_PWR_<MKT>_86400 / _10800 = "<ms>|<state>|<bars>" every 5 s (worked out once per closed candle);
+    the key is removed when the chart changes market / bar size.
+  - the 3-minute chart (cobBoxPublish) uses those posts when they are under 10 minutes old, else walks its own candles (swc::alBars: 17:00-16:00
+    sessions, 3-hour buckets ending 8 / 11 PM, 2 / 5 / 8 / 11 AM, 2 / 4 PM = his 3-hour chart's candles; a partial first bucket / session left out;
+    the last one = forming; swc::alignOf: Price Wave's engine + live view over the closed ones, cached until they change). Checked on the research
+    bars (agree.cpp, ~1,500 points a market): the 5000-candle window = the full history 99.6-100% (daily, ES NQ GC CL) and 100% (3-hour).
+  - the 3rd arrow (3m): this 3-minute chart's own 3-MA colour at its last closed candle, the same rule (worked out once per closed candle).
+  - CobBoxLogic 1.12.0: Line 10th field "d,h3,m3" ("-" = none; old 9-field lines still decode); the RS box's ALIGN row ON TOP: per market its name
+    (moved out of the RS chip) and three arrow heads D / 3H / 3m in their colour ("-" grey / unknown) with the time frame above each; a 2 px green /
+    red outline when D and 3H agree. The box is one chip row (32 px) taller.
+  - the daily / 3-hour chart draws the MA segment of its last closed candle in the colour decided at its close (swc::ma3PinLast; review M1): the chart
+    and the Align arrow always agree (before, the forming candle's ZigZag could recolour it - 11% of closes on his candles).
+- Tests: t_align1997 (57: lastMaState = the drawn colour on every prefix of his ES 3-hour and daily candles; the buckets = his 3-hour chart's ends and
+  each = its 3-minute bars; the forming candle +/-400 changes nothing; cache / replay / market change; bad input; decPwr; the Line field; the Align
+  row layout), t_pwd1997 (23: daily host - lines only in their colours, 0 volume-at-price calls, only LRA_PWR_ES_86400 posted, the forming candle
+  changes nothing, seconds per bar 0, 5000 candles 37 ms first pass under ASan), t_pwr1997 (6: the 3-hour post on every closed candle of his
+  Dec 1-15 chart), t_cbxal1997 (10: posts win, stale / garbled -> own walk, the RS box draws Align, 0.6 ms a calc). Full regression; MinGW (real
+  irtsdk.h) 0 errors on the 6 builds, warnings as 1.99.6.
+- Independent review (review_1997/FINDINGS.md): H1 a daily / 3-hour chart switched to another market with the same dates kept posting the old
+  market's colour until the next close - fixed (a generation counter bumped at every new market / bar size / replay is in the closed-candle key;
+  t_pwd1997 switches ES -> NQ); M1 fixed (above); M2 the build line - added to gex-build.bat; L: decPwr rejects negative stamps; the 3-minute chart's
+  own daily walk needs 8+ closed days ("-" below); the post is removed when the indicator is removed (~SWState) or the chart changes market / bar
+  size; the daily build posts as 86400 for any seconds per bar of 20-25 h; lsPriceWaveDaily's volume-at-price helpers return at once (compiled out).
+  Not changed: off hours a candle counts as closed only once the next one exists (as every Price Wave rule); two charts of the same market and bar
+  size share the post (last writer).
+- Not verified - needs his IRT: the daily chart's seconds per bar (86400 expected), and that his daily candles are 5 PM - 4 PM sessions (if they are
+  RTH-only the 3-minute chart's own walk can differ from the daily chart; the daily chart's post wins whenever lsPriceWaveDaily is on it).

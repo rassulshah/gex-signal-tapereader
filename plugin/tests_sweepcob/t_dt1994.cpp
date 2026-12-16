@@ -27,7 +27,7 @@ static swc::Engine mk(std::map<long long, double>& dl) {
 }
 int main() {
     setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "1.99.6", "VERSION 1.99.4");
+    chk(std::string(swc::VERSION) == "1.99.7", "VERSION 1.99.4");
     std::map<long long, double> dl;
     // ---- the trigger ------------------------------------------------------------------------------------------------------------------------
     {   swc::Engine D = mk(dl); dl[D.B[25].t] = 30;   // the pivot candle +30; the 20 candles before |10| each -> 3.0x
@@ -120,7 +120,7 @@ int main() {
     bool got = false; if (S) for (const swc::DtMark& m : S->dt) if (m.h3 && m.dir == 1 && m.pt == S->E.B[(size_t)piv].t) got = true;
     chk(got, "the pivot low at the 3-hour LPoc with +300 delta: a 3H Buy (pivot candle " + std::to_string(piv) + ", marks " + std::to_string(S ? S->dt.size() : 0) + ")");
     if (getenv("DUMP")) { for (const mock::Draw& d : m3.draws) if (d.type == "text" || d.color == (COLOR)swc::C_DT_UP) std::printf("%s %d %d %06x %s\n", d.type.c_str(), d.x, d.y, (unsigned)d.color, d.text.c_str()); if (S) for (const swc::DtMark& m : S->dt) std::printf("mark j %d x %.2f h3 %d d %.0f\n", m.j, m.x, m.h3, m.d); }
-    { int green = 0; for (const mock::Draw& d : m3.draws) if (d.type == "box" && d.color == (COLOR)swc::C_DT_UP) ++green; chk(green == 6 && hasText(m3, "3H 15.0x"), "drawn: the green arrow (6 rows) and \"3H 15.0x\""); }
+    { int green = 0; for (const mock::Draw& d : m3.draws) if (d.type == "box" && d.color == (COLOR)swc::C_DT_UP && d.y > 150) ++green;   /* (1.99.7) below the RS box: its Align row has green arrow heads too */ chk(green == 6 && hasText(m3, "3H 15.0x"), "drawn: the green arrow (6 rows) and \"3H 15.0x\""); }
     bb::bbSet(bb::key("LRA_HTL_", "ESH7", 0, std::string()), std::string()); burn(1.1); x->calc(0); m3.draws.clear(); x->draw();
     chk(S && S->dt.empty() && !hasText(m3, "3H 15.0x"), "no 3-hour levels: no 3H arrow");
     x->destroy(); delete x;

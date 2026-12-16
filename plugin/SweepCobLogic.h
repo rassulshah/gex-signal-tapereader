@@ -42,7 +42,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.99.6";   // 1.99.6 (Rassul 2026-12-15 16:36 CT "why is linnsofit irt crashing.. fix it"): no logic change here - SweepCob.cpp never asks IRT for the volume at price of a candle older than SWC_VAP_REACH (3-hour 120, 3-minute 2000; the delta fill 40 / 300) - 1.99.4 asked for 75 days of ticks on the 3-hour charts and IRT froze
+static const char* const VERSION = "1.99.7";   // 1.99.7 (Rassul 2026-12-15 17:10-17:22 CT "i want a basic price wave indicator with zigzag and 3ma for the daily too .. similar to the 3 hr", "Yes, a line in the RS box", "build"): lsPriceWaveDaily (ZigZag + 3-MA, no volume at price) and the Align read (alignOf / lastMaState: the daily and 3-hour 3-MA colour, 17:28 "both will have to be red or both will have to be green") for the RS box
+// was static const char* const VERSION = "1.99.6";   // 1.99.6 (Rassul 2026-12-15 16:36 CT "why is linnsofit irt crashing.. fix it"): no logic change here - SweepCob.cpp never asks IRT for the volume at price of a candle older than SWC_VAP_REACH (3-hour 120, 3-minute 2000; the delta fill 40 / 300) - 1.99.4 asked for 75 days of ticks on the 3-hour charts and IRT froze
 // was static const char* const VERSION = "1.99.5";   // 1.99.5 (Rassul 2026-12-15 15:40 CT "remove levels that are not in play", 15:42 "Within 1 ATR of price (Recommended)", 15:43 "go"; key-levels-in-play mockup v1.0): 3-hour key-level lines only where in play (within 1 ATR of the candle), labels only in play at the last candle
 // was static const char* const VERSION = "1.99.4";   // 1.99.4 (Rassul 2026-12-15 09:18-09:32 CT "a buy or sell trigger which is based on delta", delta-trigger-mockup v1.2, "Yes show mockup"): the DELTA ARROW after a Tpoc / TLpoc and at the 3-hour P / LPoc (deltaMarks / dtLayout)
 // was static const char* const VERSION = "1.99.3";   // 1.99.3 (Rassul 2026-12-15 08:09 CT "the lpoc and p from the htf should also be shown on the ltf 3m charts right ? maybe make them a darker color of blue. this will help identify that the lower time fram is approaching or at the higher time frame poc or lpoc", 08:17 "yes, go"; combined-read-mockup v1.1): the 3-hour P and LPoc on the 3-minute price chart in dark blue - Price Wave HTF posts LRA_HTL_ (symbol-wide), the 3-minute Price Wave draws it (htfLvLayout)
@@ -1915,6 +1916,88 @@ inline std::vector<Prim> ma3Layout(const Engine& T, const View& v)
         Prim p; p.k = 2; p.x0 = (int)std::lround(v.X(i - 1)); p.y0 = (int)std::lround(v.Y(m0)); p.x1 = (int)std::lround(v.X(i)); p.y1 = (int)std::lround(v.Y(m1));
         p.col = st > 0 ? C_UP : st < 0 ? C_DN : C_MA_GREY; out.push_back(p); }
     return out;
+}
+// (1.99.7, Rassul 2026-12-15 17:10 CT "I think we first need alignment with the daily and the 3 hr .. i want a basic price wave indicator with
+// zigzag and 3ma for the daily too .. similar to the 3 hr"; 17:12 his choices "ZigZag + 3-MA only (Recommended)", "Yes, a line in the RS box";
+// the mockup daily-price-wave-mockup.html v1.0; 17:22 "build") THE ZIGZAG LINES ALONE (lsPriceWaveDaily): the wave lines zigLayout draws
+// first, nothing else (no ratio, no badges) - green up, red down, the live leg dashed.
+inline std::vector<Prim> zigLines(const Engine& T, const View& v) {
+    std::vector<Prim> P; if (!v.X || !v.Y || T.B.size() < 2) return P;
+    for (const Wave& w : T.W) {
+        if (w.s < 0 || w.e < 0 || w.s >= (int)T.B.size() || w.e >= (int)T.B.size() || w.e < v.first - 1 || w.s > v.last + 1) continue;
+        Prim p; p.k = 2; p.col = w.dir > 0 ? C_UP : C_DN; p.dash = w.live;
+        p.x0 = (int)std::lround(v.X(w.s)); p.y0 = (int)std::lround(v.Y(w.dir < 0 ? T.B[(size_t)w.s].h : T.B[(size_t)w.s].l));
+        p.x1 = (int)std::lround(v.X(w.e)); p.y1 = (int)std::lround(v.Y(w.dir > 0 ? T.B[(size_t)w.e].h : T.B[(size_t)w.e].l));
+        P.push_back(p); }
+    return P;
+}
+// (1.99.7) THE ALIGN READ for the RS box's Align row (Rassul 17:28 CT "our first step will be to identify rotational alignement where both the
+// daily and the 3hr are both rotating up or down and have closes below the 3ma, so both will have to be red or both will have to be green"):
+// each chart's 3-MA COLOUR at its LAST CLOSED candle, as ma3Layout draws it - green = the ZigZag wave the candle is in is up and it closed above
+// the 3-candle MA, red = down and below, grey = the close is against its wave. Aligned = the daily and the 3-hour both green or both red.
+// (17:30 "regarding the close , it is based on the last close , because the current Last price which looks like the close may open above") the
+// forming candle never counts: the colour is decided when a candle closes (the live view of the closed candles) and holds until the next close.
+inline int lastMaState(const Engine& T) {   // +1 green, -1 red, 0 grey / none
+    const int n = (int)T.B.size(); if (n < MA_N + 1) return 0; const int i = n - 1; int wd = 0;
+    for (const Wave& w : T.W) if (w.dir != 0 && w.s >= 0 && w.s < i && i <= w.e) wd = w.dir;   // the one ma3Layout colours candle i by (the last such wave)
+    const int st = ma3State(T, i, wd); return st == -2 ? 0 : st;
+}
+// the session (17:00 CT start, local seconds; k * 86400 - 7 h = its start) and the 3-hour bucket (0..7: 17-20, 20-23, 23-2, 2-5, 5-8, 8-11, 11-14,
+// 14-16 - the bars of his 3-hour chart) of a bar that ENDS at tEnd
+inline long long alSess(long long tEnd) { const long long a = tEnd - 1 + 7 * 3600; long long k = a / 86400; if (a < 0 && a % 86400) --k; return k; }
+inline int alBucket(long long tEnd) { const long long s0 = alSess(tEnd) * 86400 - 7 * 3600, k = (tEnd - 1 - s0) / 10800; return (int)std::max(0LL, std::min(7LL, k)); }
+static const int AL_MIN_DAYS = 8;
+struct AlignOut { int d = 0, h3 = 0; int nD = 0, n3 = 0; };   // the daily / 3-hour MA colour at the last closed candle (+1 green, -1 red, 0 grey / unknown); nD / n3 = closed daily / 3-hour bars
+struct AlignCache { std::string mkt; double tick = 0; long long kD = LLONG_MIN, k3 = LLONG_MIN; int sD = 0, s3 = 0; };
+// B = the chart's closed bars (t = END, local seconds), per = its seconds per bar (180 .. 3600), form = the forming bar (may be null). The
+// daily / 3-hour bars are built from them (a leading bucket / session the chart does not hold from its start is left out: its high / low
+// would be short); the last one is forming (as on the daily / 3-hour chart: a bar is closed once a later one exists) and does not count; the
+// closed ones are walked once - Price Wave's engine and live view, as the daily / 3-hour chart draws them - and the colour is kept until they change.
+inline void alBars(const std::vector<Bar>& B, const Bar* form, int per, std::vector<Bar>& HD, std::vector<Bar>& H3) {   // the daily / 3-hour bars (t = END; the last one = forming)
+    HD.clear(); H3.clear(); long long sD = LLONG_MIN, s3 = LLONG_MIN; bool skipD = false, skip3 = false;
+    auto put = [](std::vector<Bar>& H, const Bar& b, long long tEndBucket, bool fresh) {
+        if (fresh) { Bar x = b; x.t = tEndBucket; H.push_back(x); return; }
+        Bar& x = H.back(); x.h = std::max(x.h, b.h); x.l = std::min(x.l, b.l); x.c = b.c; x.v += b.v; };
+    const size_t nB = B.size() + (form ? 1 : 0);
+    for (size_t i = 0; i < nB; ++i) {
+        const Bar& b = i < B.size() ? B[i] : *form;
+        if (!std::isfinite(b.h) || !std::isfinite(b.l) || !std::isfinite(b.c) || !std::isfinite(b.o) || !(b.h >= b.l) || !(b.c > 0)) continue;
+        const long long s = alSess(b.t), st = s * 86400 - 7 * 3600; const int k = alBucket(b.t); const long long key3 = s * 8 + k;
+        if (s != sD) { sD = s; skipD = HD.empty() && b.t - per > st; if (!skipD) put(HD, b, st + 23 * 3600, true); }
+        else if (!skipD) put(HD, b, 0, false);
+        if (key3 != s3) { s3 = key3; const long long b0 = st + (long long)k * 10800; skip3 = H3.empty() && b.t - per > b0; if (!skip3) put(H3, b, k < 7 ? b0 + 10800 : st + 23 * 3600, true); }
+        else if (!skip3) put(H3, b, 0, false);
+    }
+}
+inline AlignOut alignOf(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, double tick, AlignCache& C) {
+    AlignOut o; if (per <= 0 || per > 3600 || 10800 % per || (B.empty() && !form)) return o;
+    if (C.mkt != mkt || C.tick != tick) { C.kD = C.k3 = LLONG_MIN; C.mkt = mkt; C.tick = tick; }   // another market: walk again
+    std::vector<Bar> HD, H3; alBars(B, form, per, HD, H3);
+    auto walk = [&](const std::vector<Bar>& H, int spb, long long& key, int& st) -> int {
+        const size_t nc = H.size() - 1; double sum = 0; for (size_t i = 0; i < nc; ++i) sum += H[i].h + H[i].l + H[i].c;
+        const long long k = (long long)nc * 1000003LL ^ H[0].t ^ (H[nc - 1].t << 1) ^ (long long)std::llround(sum / (tick > 0 ? tick : 1e-9));
+        if (k != key) { Engine E; E.htfMode = true; E.setMarket(mkt, tick, spb); for (size_t i = 0; i < nc; ++i) E.addBar(H[i]); st = lastMaState(liveView(E, nullptr)); key = k; }
+        return st; };
+    o.nD = HD.empty() ? 0 : (int)HD.size() - 1; o.n3 = H3.empty() ? 0 : (int)H3.size() - 1;
+    o.d = o.nD >= AL_MIN_DAYS ? walk(HD, 86400, C.kD, C.sD) : 0;   // (review L) under 8 closed days the daily walk is unreliable (wrong 15 / 366 with 5 days, 1 / 366 with 10): "-"
+    o.h3 = o.n3 >= MA_N + 1 ? walk(H3, 10800, C.k3, C.s3) : 0;
+    return o;
+}
+// the daily / 3-hour chart's own MA colour (lsPriceWaveDaily / lsPriceWaveHTF post it): "<ms>|<state>|<bars>"; false = none, garbled or older than maxAgeMs
+inline bool decPwr(const std::string& v, long long nowMs, long long maxAgeMs, int& d) {
+    d = 0; if (v.empty() || v.size() > 64) return false;
+    const size_t a = v.find('|'); if (a == std::string::npos) return false; const size_t b = v.find('|', a + 1); if (b == std::string::npos) return false;
+    char* e = nullptr; const long long ms = std::strtoll(v.c_str(), &e, 10); if (!e || *e != '|' || e == v.c_str()) return false;
+    if (ms < 0 || nowMs < ms || nowMs - ms > maxAgeMs) return false;   // (review L) a negative / garbage stamp never reads as fresh
+    const std::string ds = v.substr(a + 1, b - a - 1); if (ds != "1" && ds != "-1" && ds != "0") return false;
+    d = ds == "1" ? 1 : ds == "-1" ? -1 : 0; return true;
+}
+// (1.99.7 review M1) the MA segment that ends on the LAST CLOSED candle is drawn in the colour decided at its close (st = lastMaState of the closed
+// candles' live view - what the Align row shows), not the one the forming candle's ZigZag would give it now: the chart and the Align arrow agree
+inline void ma3PinLast(std::vector<Prim>& MA, const View& v, int iClosed, int st) {
+    if (!v.X || iClosed < 0) return;
+    const int x1 = (int)std::lround(v.X(iClosed));
+    for (Prim& p : MA) if (p.k == 2 && p.x1 == x1) p.col = st > 0 ? C_UP : st < 0 ? C_DN : C_MA_GREY;
 }
 // (1.80.0, Rassul 2026-12-08 13:47 CT "i want to see the key levels so i can anticipate the level the rly and the test will sweep", "update mockup",
 // 13:52 "this looks good", 13:54 "okay build") THE KEY-LEVEL LINES on a 3-hour+ chart (v.htf): each session's ON / London / Asia / prior day / prior
