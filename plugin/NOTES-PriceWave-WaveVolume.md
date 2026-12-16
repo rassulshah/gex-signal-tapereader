@@ -518,3 +518,36 @@ Rassul 2026-12-15:
   sqm, flow read) the same as before except t_hl2440 (3h keys now R1 3894.0 / S1 3502.9; the Bk R1 check uses the 3-bar R1) and t_bk17
   (PivWalk parity against zz 1). MinGW (real irtsdk.h) 27 builds: 0 errors, the same warnings.
 - Not verified - needs his IRT: the R1 / R2 / S1 / S2 lines on his charts after the restart (ES at 8:54 PM Dec 15: R1 7126, R2 7197.75).
+
+## 2.0.3 (2026-12-16) - the BO / BD breakout badge on the 3-minute chart
+- Rassul 06:10 CT (6E 3-minute picture): "so now that we have rotational alignement , the next step is to look for signals on the lower time frame
+  starting with breakouts like this"; 06:37 "this is a breakout to the downside with the 3hr and daily timeframe rotational alignement" (the Dec 15
+  5:39 PM candle under the 0.2 high, circled); 06:44 "i asked you to implement the signal"; 06:47 "this bar is a breakdown because the htf daily and
+  3hr are rotating down, so on the 3 min , you need to mark the breakdowns". Mockup brk1/breakdown-badge-mockup.html (his 6E Dec 15 candles).
+- brkSignals (SweepCobLogic.h): on closed candles, BD = the first candle that CLOSES below the last confirmed 3-bar ZigZag swing low (confirmed
+  before the candle; same session or under 6 hours old) with a range bigger than the candle before; one per swing low. BO = the mirror at the last
+  swing high. The badge (zigLayout): red "BD" under the candle / green "BO" over it, the candle's Thrust under the letters ("2.8x"); only in the
+  Trend row's direction (v.gate, 2.0.0: daily and 3-hour both red = BD only, both green = BO only, else none; no timeline = none); never on the
+  3-hour / daily chart; none on a candle that already carries Price Wave's B; pushed out until clear of every other mark. Decided at the close,
+  never repainted. 6E Nov - Dec: about 11 breaks a session, about 2 drawn (in sync).
+- Rassul 06:58 CT "this is good , now add the other pullback tests and update the mockup" (mockup v2): the wave holding a BO / BD candle (not a
+  Rly / Cob) is a BO / BD wave (markBko): its pullbacks get the Rly tests - Tst (back to the broken swing), Tbo (back to the BO / BD candle), Tor
+  (back to the origin) - and the R, by the same rules (markTst / markBkt / markToi / markLimit / markDeeper / markRev with parW); its break line =
+  the swing it closed through, its break candle = the BO / BD candle (breakPick). A 2nd marking pass in liveView: a Rly / Cob test stays exactly as
+  the 1st pass decided it (checked: 0 Rly / Cob tests changed on the 6E and ES fixtures; 82 / 46 BO / BD tests added); a pullback tested only as a
+  BO / BD's remembers its breakout candle (bkoT) and shows only when that BO / BD was in sync too. 6E Dec 15: BD 5:39 PM, Tbo 6:09 PM, Tor 6:33 PM,
+  R 6:39 PM. 3-hour / daily charts: no BO / BD waves.
+- Rassul 07:09 CT "arent these also tests ?" (mockup v3: the 7:09 PM and 7:51 PM pullbacks): an older Rly's pullback limit ran over the newer
+  BD and wiped its tests - a newer same-side BO / BD wave now owns the pullbacks after it (pass 2 only; the 1st pass is unchanged): 7:09 PM = a
+  2nd Tor 92% of the 5:39 PM BD, 7:51 PM = a Tst 67% of the 7:33 PM BD, R 7:54 PM.
+- Rassul 07:24 CT "lets also add a rule that the breakout down needs to close below the session vwap" (mockup v4): BD closes below the Session
+  VWAP at its candle (Engine::VW, as lsSessionVWAP draws it), BO above; no VWAP yet = no signal. 6E Nov - Dec: 599 -> 475 breaks.
+- Independent review (review_2003/FINDINGS.md): H1 the nightly TEST record took a BO / BD test's parent from the nearest Rly - BO / BD tests are
+  not recorded (recTests skips bkoT) and not posted to lsCobSignal (LRA_PBL_); M1 the BD gave way to a B from the live view (could appear later =
+  repaint) - now the B gives way on a BD candle (one break badge per candle, the BD never repaints); M2 the 2nd pass now runs on a copy and only
+  its additions come back (the BO / BD tests, their R / retracement, the BO / BD parents' marks and cut) - every Rly / Cob test, R, cut, TLpoc
+  candidate stays as the 1st pass decided (checked old vs new on 3 fixtures: 0 changes); M3 (open, asked): the first close through a swing uses
+  it up, also when that candle is narrow or on the wrong side of the VWAP.
+- Measured before the build (study bostudy/, 7 markets ~400 sessions, LEARNING): the plain break is the setup, not an entry - entry at the break
+  close (stop past the leg's origin, 2R) aligned -0.08R vs mixed -0.12R; his PB Rev after a break aligned +0.10R (1,130, 70%) vs mixed +0.07R vs
+  against +0.02R (NQ +0.21R, CL +0.25R, GC +0.16R, HG +0.18R; NG / 6E negative).

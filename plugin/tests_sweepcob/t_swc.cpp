@@ -54,7 +54,7 @@ int main() {
       { // (1.64.0) a Tbo's pivot stays inside its breakout candle (ES history), and GC 12-07: the 9:48 / 10:15 pullbacks of the 9:00 Cob are Toi
         long nb = 0, out = 0;
         for (size_t k = 0; k < V2.W.size(); ++k) { const swc::Wave& r = V2.W[k]; if (!(r.rly || r.cob)) continue; const swc::BreakPick bp = swc::breakPick(V2, k); if (bp.bar < 0) continue;
-            for (size_t j = k + 1; j < V2.W.size(); ++j) { const swc::Wave& q = V2.W[j]; if ((q.rly || q.cob) && q.dir == r.dir) break; if (!q.bkt || q.dir == r.dir) continue;
+            for (size_t j = k + 1; j < V2.W.size(); ++j) { const swc::Wave& q = V2.W[j]; if ((q.rly || q.cob) && q.dir == r.dir) break; if (!q.bkt || q.dir == r.dir || q.bkoT) continue;   // (2.0.3) a BO / BD's test: t_brk2003
                 bool own = true; for (size_t m2 = k + 1; m2 < j; ++m2) if ((V2.W[m2].rly || V2.W[m2].cob)) own = false; if (!own) continue;
                 ++nb; const swc::Bar& pv = V2.B[(size_t)q.e]; const swc::Bar& bk = V2.B[(size_t)bp.bar];
                 if (r.dir > 0 ? pv.l < bk.l - 1e-9 : pv.h > bk.h + 1e-9) ++out; } }
@@ -251,7 +251,7 @@ int main() {
     { // (1.59.0) the break rule: every Pb / Tst / Tbo / Toi of a Rly / Cob with a B candle reaches it (bull: pivot low <= the B high; bear mirror),
       // a Toi never trades past its Rly's origin, and some pullbacks past the 4th are marked (no first-4 limit)
       const swc::Engine V = swc::liveView(E, nullptr); long n = 0, bad = 0, late = 0, toiPast = 0;
-      for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& p = V.W[k]; if (!(p.pb || p.tst || p.bkt || p.toi)) continue;
+      for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& p = V.W[k]; if (!(p.pb || p.tst || p.bkt || p.toi) || p.bkoT) continue;   // (2.0.3) a BO / BD's test: t_brk2003
           for (size_t j = k; j-- > 0;) { const swc::Wave& r = V.W[j]; if (!r.rly && !r.cob) continue; if (r.dir == p.dir) continue;
               ++n; int cnt = 0; for (size_t q = j + 1; q <= k; ++q) if (V.W[q].dir != r.dir) ++cnt; if (cnt > swc::PB_MAX) ++late;
               if (!swc::inBreak(V, p, r, swc::breakBarOf(V, j))) {
@@ -263,7 +263,7 @@ int main() {
       C(n > 10 && bad == 0 && toiPast == 0, "(1.59.0) every pullback type reaches its Rly's B candle; no Toi trades past the origin; no first-4 limit"); }
     { // (1.43.0) every Pb / Tst / Tbo (bkt) pullback: retrace >= 0.38, distance <= 0.70, less volume than its Rly / Cob; a Tbo badge per bkt that is not a Pb / Tst
       const swc::Engine V = swc::liveView(E, nullptr); long nT = 0, nB = 0, bad = 0;
-      for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& p = V.W[k]; if (!(p.pb || p.tst || p.bkt)) continue; if (p.tst) ++nT; if (p.bkt && !p.pb && !p.tst) ++nB;
+      for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& p = V.W[k]; if (!(p.pb || p.tst || p.bkt) || p.bkoT) continue; if (p.tst) ++nT; if (p.bkt && !p.pb && !p.tst) ++nB;   // (2.0.3) a BO / BD's test (bkoT): t_brk2003
           bool found = false; for (size_t j = k; j-- > 0 && !found;) { const swc::Wave& r = V.W[j]; if ((!r.rly && !r.cob) || r.dir == p.dir) continue;
               const double rx = r.dir > 0 ? V.B[(size_t)r.e].h : V.B[(size_t)r.e].l, px2 = p.dir < 0 ? V.B[(size_t)p.e].l : V.B[(size_t)p.e].h;
               if ((r.dir > 0 ? rx - px2 : px2 - rx) / r.size >= 0.38 - 1e-9 && p.size <= 0.70 * r.size + 1e-9 && swc::waveVol(V, p) < swc::waveVol(V, r)) found = true; }

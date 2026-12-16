@@ -20,7 +20,7 @@ static void burn(double s) { const std::clock_t a = std::clock(); volatile doubl
 static bool hasText(const mock::Host& h, const std::string& s) { for (const mock::Draw& d : h.draws) if (d.type == "text" && d.text.find(s) != std::string::npos) return true; return false; }
 int main() {
     setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.0.2", "VERSION 1.99.3");
+    chk(std::string(swc::VERSION) == "2.0.3", "VERSION 1.99.3");
     // ---- the record -------------------------------------------------------------------------------------------------------------------------
     swc::LpFeed F; F.dir = -1; F.org = 3881.2; F.ext = 3662.3; F.h = { { 1000, 3780.0 }, { 2000, 3775.1 } };
     swc::HtfLv h = swc::htfLvOf(-1, 3881.2, 3662.3, 3800.0, F, 0.1, 33.5, true);

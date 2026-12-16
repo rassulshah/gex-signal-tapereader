@@ -43,7 +43,8 @@
 #include "AlignRead.h"        // (2.0.0) the rotations-in-sync gate (aln), shared with lsBreakout / lsCobSignal
 
 namespace swc {
-static const char* const VERSION = "2.0.2";   // 2.0.2 (Rassul 2026-12-16): the daily chart's ZigZag ratios (zigRatios, 05:01-05:02 "the zig zags should have prices ... i dont see it on the dly price wave", "Same as 3-hour"); the 3-hour R1 / R2 / S1 / S2 and the 3-hour spring / upthrust of the Cob from the 3-bar ZigZag (CobSignalLogic 1.19.0 Htf::step3, 04:53 "using 3bar instead of 1 bar")
+static const char* const VERSION = "2.0.3";   // 2.0.3 (Rassul 2026-12-16 06:10-06:44 CT "the next step is to look for signals on the lower time frame starting with breakouts like this", 06:37 "this is a breakout to the downside with the 3hr and daily timeframe rotational alignement", 06:44 "i asked you to implement the signal"): the BO / BD breakout badge on the 3-minute chart (brkSignals), in the Trend row's direction only
+// was static const char* const VERSION = "2.0.2";   // 2.0.2 (Rassul 2026-12-16): the daily chart's ZigZag ratios (zigRatios, 05:01-05:02 "the zig zags should have prices ... i dont see it on the dly price wave", "Same as 3-hour"); the 3-hour R1 / R2 / S1 / S2 and the 3-hour spring / upthrust of the Cob from the 3-bar ZigZag (CobSignalLogic 1.19.0 Htf::step3, 04:53 "using 3bar instead of 1 bar")
 // was static const char* const VERSION = "2.0.1";   // 2.0.1 (Rassul 2026-12-16 04:46-04:51 CT): CobBoxLogic 1.14.0 - the RS box's top row named "Trend", the markets whose D and 3H do not agree dimmed (market selection)
 // was static const char* const VERSION = "2.0.0";   // 2.0.0 (Rassul 2026-12-15 20:13 CT "signals need to consistent with the rotations, so update cob , bo , rly's etc. to show only when consistent . so the foundation or precondition is that the rotations are in sync , then show the signals"; not in sync = "No signals", "D + 3H", all signals, a grey daily hides): View::gate + AlignRead.h
 // was static const char* const VERSION = "1.99.8";   // 1.99.8 (Rassul 2026-12-15 18:38 CT "did you implement the signal ? why is there no signal" - his GC TLpoc at 6:36 PM, the pivot not confirmed yet; 18:42 "yes" to "make the delta arrow print on the unconfirmed pivot too"): the delta arrow on the live (provisional) pivot as well
@@ -152,6 +153,7 @@ static const char* const VERSION = "2.0.2";   // 2.0.2 (Rassul 2026-12-16): the 
 // was VERSION = "1.24.0";   // 1.24.0 (2026-12-02 23:28 CT, Rassul "another rule once you see a Rly that is bullish, dont look for bearish pb and rev, instead look for bullish pb and rev, and vice versa"): a Rly ends the Pb look of an earlier opposite Rly / Cob (markPb), and a Rev is not marked once an opposite Rly started after its pullback pivot (markRev)
 // was VERSION = "1.23.0";   // 1.23.0 (2026-12-02 23:19-23:20 CT, Rassul "remove the space on the left of the badges of B, Pb and Rev badges", "same with Rly and any other badge"): every badge text (Cob / Lvp / Pb / Rly / Rev / B + thrust) is centred in its box (drawn centred over the whole box, not left-aligned from +3 px) and the box is BADGE_PAD (4 px) wider than its text, was 6; 23:21 CT "make the strength line for the B badge smaller font than the B": the B badge's Thrust line in a smaller font (8 pt); 23:22 CT "for the Cob badge, put the level below the cob": "Cob" with its level on a small 2nd line (was "Cob S1" on one line); 23:23 CT "shorten the Rev to just R": the Rev badge reads R
 static const int BADGE_PAD = 4;   // (1.23.0) px of box around a badge's text (2 each side)
+static const bool BRK_ON = true;   // (2.0.3) the BO / BD breakout badge on the 3-minute chart
 static const int ROW2_CUT = 3;     // (1.23.0) the small 2nd line of a badge is this many px lower than a full row
 // was VERSION = "1.22.0";   // 1.22.0 (2026-12-02 18:36 CT "ok build", the 3 ENT slots): brokenPivots() - lsSweepCobZig adds the pivots the latest Rly / Cob broke to LRA_PBA_
 // was VERSION = "1.21.0";   // 1.21.0 (2026-12-02 16:40 CT): host only - lsSweepCobZig shares the latest Rly / Cob pullback (LRA_PBA_: side, origin, extreme, active) for the Limit Profile ENT zones
@@ -209,6 +211,8 @@ struct Wave {
     bool bkt = false;   // (1.34.0) a pullback wave whose pivot trades back below the breakout candle's high (bear: above its low) - sets up an R like a Pb / Tst
     bool rly = false;                          // (1.4.0) Rly: a clean higher high (lower low) rally wave with the 60-min direction - see rlyOf()
     bool tst = false;                          // (1.27.0) Tst: a pullback that tested the Rly / Cob wave's break line - see markTst()
+    bool bko = false; int bkoBar = -1; double bkoLvl = 0;   // (2.0.3) a BO / BD wave (not a Rly / Cob): the wave holding a breakout candle (bkoBar) through the swing at bkoLvl - its pullbacks get the tests a Rly's get
+    long long bkoT = 0;                        // (2.0.3) on a pullback: tested only as the pullback of a BO / BD wave - the END time of that breakout candle (its badge shows only when that BO / BD was in sync)
     double ret = -1;                           // (1.63.0) the retracement of the Rly / Cob this pullback was badged for (0.55 = 55%), -1 = none
     int cut = -1;                              // (1.91.0) on a Rly / Cob: the last candle its pullback look may use - the candle the first pullback wave past the limit starts from (markLimit; -1 = not cut by the limit) - an R after one of its tests must come by then (markRev), and its pullback is no longer active (LRA_PBA_)
     int rev = -1;                              // (1.87.0) the R candle after this test pullback - Tst / Tbo / Tor / Tpoc (bar index), -1 = none - see markRev() (1.85.0-1.86.0: after a Tpoc only; 1.13.0-1.84.1: after a Pb / Lvp / Tst ...)
@@ -216,6 +220,7 @@ struct Wave {
     bool sl = false;                           // (1.1.1, scan only) the origin swept a local swing and the pivot bar closed back through it
     std::string sw; bool ext = false;          // (1.1.0, scan only) every wave: the levels it swept and whether its origin is at the session extreme
 };
+inline bool parW(const Wave& w) { return w.rly || w.cob || w.bko; }   // (2.0.3) a wave whose pullbacks get the tests: a Rly, a Cob or a BO / BD wave
 
 // (1.90.0) lsLiquidityColumn's LPoc of ONE Rly / Cob (its origin / extreme = this engine's wave, as Price Wave posted it in LRA_PBA_), by candle
 // END time (changes only), and the TLpoc allowance (x ATR; the nightly may tune it per market in LRA-LiqColumn-<MKT>.csv)
@@ -546,6 +551,7 @@ inline std::vector<std::pair<double, int> > brokenLevels(const Engine& T, size_t
 struct BreakPick { int bar = -1; double lvl = 0; int piv = -1; };
 inline BreakPick breakPick(const Engine& T, size_t k) {
     BreakPick o; const int n = (int)T.B.size(); if (k >= T.W.size()) return o; const Wave& r = T.W[k]; if (r.s < 0 || r.e < 0 || r.e >= n) return o;
+    if (r.bko && !r.rly && !r.cob) { if (r.bkoBar > r.s && r.bkoBar <= r.e) { o.bar = r.bkoBar; o.lvl = r.bkoLvl; } return o; }   // (2.0.3) a BO / BD wave: its BO / BD candle and swing
     const std::vector<std::pair<double, int> > lv = brokenLevels(T, k);
     for (size_t m = 0; m < lv.size(); ++m) for (int i = std::max(r.s + 1, 1); i <= r.e && i < n; ++i)   // nearest pivot first (11:03 6E: its B + Tst stay); a pivot with no break candle passes to the next one up (GC: 3753.0 -> 3760.0)
         if (isBreakBar(T, i, lv[m].first, r.dir > 0, r.s)) { o.bar = i; o.lvl = lv[m].first; o.piv = lv[m].second; return o; }
@@ -579,11 +585,11 @@ inline double atrAt(const Engine& T, int i) { const int n = (int)T.B.size(); if 
 inline void markTst(Engine& T) {
     const int n = (int)T.B.size();
     for (Wave& w : T.W) w.tst = false;
-    for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;
+    for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!parW(r)) continue;
         double lvl = 0; const int bk = breakOf(T, k, lvl); if (bk < 0) continue;
         const bool up = r.dir > 0; int cnt = 0, nTst = 0; const int brk = breakBarOf(T, k);   // (1.59.0)
         for (size_t j = k + 1; j < T.W.size() && cnt < PULL_MAX && nTst < TST_MAX; ++j) { Wave& p = T.W[j]; if ((p.rly || p.cob) && p.dir != r.dir) break;   // (1.87.0 review) an opposite Cob ends it too, as in every other test (was: an opposite Rly only)
-            if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }   // (1.35.0) a newer same-side Rly / Cob owns the pullbacks after it
+            if (p.dir == r.dir) { if (p.rly || p.cob || p.bko) break; continue; }   // (1.35.0) a newer same-side Rly / Cob owns the pullbacks after it
             ++cnt; if (p.e < 0 || p.e >= n) break;
             const Bar& pv = T.B[(size_t)p.e];
             if (up ? pv.l < r.origin : pv.h > r.origin) break;
@@ -636,6 +642,52 @@ inline double volThOf(const Engine& T, int k) {
     double s = 0; int n = 0; for (int j = k - 1; j >= 0 && n < 14; --j) { if (!(T.B[(size_t)j].v > 0)) continue; s += T.B[(size_t)j].v; ++n; }
     return n == 14 && s > 0 ? T.B[(size_t)k].v / (s / 14.0) : 0;
 }
+// (2.0.3) THE BREAKOUT (Rassul 2026-12-16 06:10 CT on his 6E chart "the next step is to look for signals on the lower time frame starting with
+// breakouts like this", 06:37 "this is a breakout to the downside with the 3hr and daily timeframe rotational alignement" - the 5:39 PM candle
+// of Dec 15 that broke the swing low under the 0.2 high, 06:44 "i asked you to implement the signal"): on CLOSED candles of the 3-minute chart,
+//   BD = the first candle that CLOSES below the last confirmed swing low of the 3-bar ZigZag (a pivot confirmed before this candle, in the same
+//        session or under 6 hours old) with a range bigger than the candle before it, closing below the Session VWAP (07:24); one per swing low.
+//        BO = the mirror at the last swing high (closing above the VWAP).
+// Drawn only in the Trend row's direction (the daily and 3-hour 3-MA both red for a BD, both green for a BO - v.gate, 2.0.0), never repainted
+// (closed candles and confirmed pivots only). th = the candle's Thrust (range / the average true range before it), shown under the letters.
+struct BrkSig { int bar = -1, dir = 0, pivBar = -1; double piv = 0, th = 0; };
+static const long long BRK_PIV_AGE = 6 * 3600;   // a pivot from the previous session counts while it is under 6 hours old
+inline std::vector<BrkSig> brkSignals(const Engine& E) {
+    std::vector<BrkSig> out; const int n = (int)E.B.size(); if (n < 3) return out;
+    struct Pv { int conf, bar, side; double px; }; std::vector<Pv> pv;
+    for (const Wave& w : E.W) if (!w.live && w.e >= 0 && w.e < n && w.conf >= 0 && w.conf < n) pv.push_back(Pv{ w.conf, w.e, w.dir > 0 ? 1 : -1, w.dir > 0 ? E.B[(size_t)w.e].h : E.B[(size_t)w.e].l });
+    std::stable_sort(pv.begin(), pv.end(), [](const Pv& a, const Pv& b) { return a.conf < b.conf; });
+    const bool ses = (int)E.cls.size() == n;
+    size_t q = 0; int lastHi = -1, lastLo = -1, usedHi = -1, usedLo = -1;
+    for (int i = 1; i < n; ++i) {
+        while (q < pv.size() && pv[q].conf <= i - 1) { if (pv[q].side > 0) lastHi = (int)q; else lastLo = (int)q; ++q; }
+        const Bar& b = E.B[(size_t)i]; const Bar& p = E.B[(size_t)i - 1];
+        if (ses && E.cls[(size_t)i].sess != E.cls[(size_t)i - 1].sess) continue;   // the session's first candle: no candle before it to beat
+        if (!(b.h - b.l > p.h - p.l)) continue;
+        for (int side = -1; side <= 1; side += 2) {
+            const int pi = side < 0 ? lastLo : lastHi; if (pi < 0 || (side < 0 ? usedLo : usedHi) == pi) continue;
+            const Pv& k = pv[(size_t)pi];
+            if (ses && E.cls[(size_t)k.bar].sess != E.cls[(size_t)i].sess && b.t - E.B[(size_t)k.bar].t >= BRK_PIV_AGE) continue;
+            if (!(side < 0 ? b.c < k.px : b.c > k.px)) continue;
+            if (side < 0) usedLo = pi; else usedHi = pi;
+            bool earlier = false; for (int j = k.conf + 1; j < i; ++j) if (side < 0 ? E.B[(size_t)j].c < k.px : E.B[(size_t)j].c > k.px) { earlier = true; break; }
+            if (earlier) continue;   // already closed through before: not the first
+            {   // (2.0.3, Rassul 07:24 CT "lets also add a rule that the breakout down needs to close below the session vwap") BD: the candle closes below
+                // the Session VWAP (BO: above), as lsSessionVWAP draws it at that candle (VW); no VWAP yet = no signal
+                const double vw = (int)E.VW.size() == n ? E.VW[(size_t)i] : 0.0; if (!(vw > 0) || !(side < 0 ? b.c < vw : b.c > vw)) continue; }
+            BrkSig g; g.bar = i; g.dir = side; g.pivBar = k.bar; g.piv = k.px; g.th = thrustOf(E, i); out.push_back(g); } }
+    return out;
+}
+// (2.0.3, Rassul 06:58 CT "this is good , now add the other pullback tests and update the mockup") a BO / BD wave = the wave holding the first
+// breakout candle of brkSignals (on the closed candles E0), when it is not a Rly / Cob: its pullbacks get the Tst / Tbo / Tor tests and the R as
+// a Rly's do, its break line = the swing it closed through, its break candle = the BO / BD candle (3-minute chart only). Returns true when any.
+inline bool markBko(Engine& T, const Engine& E0) {
+    for (Wave& w : T.W) { w.bko = false; w.bkoBar = -1; w.bkoLvl = 0; w.bkoT = 0; }
+    if (!BRK_ON || T.htf()) return false;
+    bool any = false;
+    for (const BrkSig& g : brkSignals(E0)) for (Wave& w : T.W) { if (w.dir != g.dir || !(w.s < g.bar && g.bar <= w.e)) continue;
+        if (!w.rly && !w.cob && !w.bko) { w.bko = true; w.bkoBar = g.bar; w.bkoLvl = g.piv; any = true; } break; }
+    return any; }
 inline bool revCandle(const Engine& T, int k, int pv, int d) {
     if (k < REV_N + 1 || k >= (int)T.B.size() || pv < 0) return false;
     const Bar& b = T.B[(size_t)k]; const Bar& q = T.B[(size_t)k - 1];
@@ -656,11 +708,11 @@ inline bool oppRlyBy(const Engine& T, int d, int pv, int k) { for (const Wave& w
 // Rly's origin.
 inline void markBkt(Engine& T) {
     const int n = (int)T.B.size(); for (Wave& w : T.W) w.bkt = false;
-    for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;
+    for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!parW(r)) continue;
         const BreakPick bp = breakPick(T, k); if (bp.bar < 0) continue; const bool up = r.dir > 0;
         const double bh = up ? T.B[(size_t)bp.bar].h : T.B[(size_t)bp.bar].l; int cnt = 0;
         for (size_t j = k + 1; j < T.W.size() && cnt < PULL_MAX; ++j) { Wave& p = T.W[j]; if ((p.rly || p.cob) && p.dir != r.dir) break;
-            if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }   // (1.35.0) a newer same-side Rly / Cob owns the pullbacks after it
+            if (p.dir == r.dir) { if (p.rly || p.cob || p.bko) break; continue; }   // (1.35.0) a newer same-side Rly / Cob owns the pullbacks after it
             ++cnt; if (p.e < 0 || p.e >= n) break;
             const Bar& pv = T.B[(size_t)p.e];
             if (up ? pv.l < r.origin : pv.h > r.origin) break;
@@ -681,7 +733,7 @@ inline void markTpoc(Engine& T) {
         const auto it = T.poc.find(T.B[(size_t)r.s].t); if (it == T.poc.end() || !(it->second > 0)) continue;
         const double P = it->second; const bool up = r.dir > 0; const double org = up ? T.B[(size_t)r.s].l : T.B[(size_t)r.s].h; int cnt = 0;
         for (size_t j = k + 1; j < T.W.size() && cnt < PULL_MAX; ++j) { Wave& p = T.W[j]; if ((p.rly || p.cob) && p.dir != r.dir) break;
-            if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }
+            if (p.dir == r.dir) { if (p.rly || p.cob || p.bko) break; continue; }
             ++cnt; if (p.e < 0 || p.e >= n) break;
             bool closed = false; for (int q = r.e; q <= p.e && q < n; ++q) if (up ? T.B[(size_t)q].c < org : T.B[(size_t)q].c > org) closed = true;
             if (closed) break;
@@ -762,7 +814,7 @@ inline void markTLpoc(Engine& T) {
         if (!mine && T.tlKeep.empty()) continue;
         const double org = up ? T.B[(size_t)r.s].l : T.B[(size_t)r.s].h; int cnt = 0;
         for (size_t j = k + 1; j < T.W.size() && cnt < PULL_MAX; ++j) { Wave& p = T.W[j]; if ((p.rly || p.cob) && p.dir != r.dir) break;
-            if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }
+            if (p.dir == r.dir) { if (p.rly || p.cob || p.bko) break; continue; }
             ++cnt; if (p.e < 0 || p.e >= n) break;
             bool closed = false; for (int q = r.e; q <= p.e && q < n; ++q) if (up ? T.B[(size_t)q].c < org : T.B[(size_t)q].c > org) closed = true;
             if (closed) break;
@@ -818,12 +870,12 @@ inline void markTgPoc(Engine& T) {
 // (1.48.0) Toi: see VERSION. The look ends at an opposite Rly / Cob, a newer same-side Rly / Cob, or a candle closing beyond the origin.
 inline void markToi(Engine& T) {
     const int n = (int)T.B.size(); for (Wave& w : T.W) w.toi = false;
-    for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;
+    for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!parW(r)) continue;
         const int o = r.s; if (o < 0 || o + 1 >= n || r.e < 0) continue; const bool up = r.dir > 0;
         const double zone = up ? std::max(T.B[(size_t)o].h, T.B[(size_t)o + 1].h) : std::min(T.B[(size_t)o].l, T.B[(size_t)o + 1].l);
         const double org = up ? T.B[(size_t)o].l : T.B[(size_t)o].h; const double rv = waveVol(T, r); int cnt = 0; const int brkT = breakBarOf(T, k);
         for (size_t j = k + 1; j < T.W.size() && cnt < PULL_MAX; ++j) { Wave& p = T.W[j]; if ((p.rly || p.cob) && p.dir != r.dir) break;
-            if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }
+            if (p.dir == r.dir) { if (p.rly || p.cob || p.bko) break; continue; }
             ++cnt; if (p.e < 0 || p.e >= n) break;
             bool closed = false; for (int q = r.e; q <= p.e && q < n; ++q) if (up ? T.B[(size_t)q].c < org : T.B[(size_t)q].c > org) closed = true;
             if (closed) break;
@@ -862,7 +914,7 @@ inline size_t pullEnd(const Engine& T, size_t k, const std::vector<double>& vr) 
     const Wave& r = T.W[k]; int cnt = 0;
     for (size_t j = k + 1; j < T.W.size(); ++j) { const Wave& p = T.W[j];
         if ((p.rly || p.cob) && p.dir != r.dir) return j;            // a Rly / Cob the other way
-        if (p.dir == r.dir) { if (p.rly || p.cob) return j; continue; }   // a newer same-side Rly / Cob owns the pullbacks after it
+        if (p.dir == r.dir) { if (p.rly || p.cob || p.bko) return j; continue; }   // a newer same-side Rly / Cob owns the pullbacks after it
         if (cnt >= PULL_WAVES) return j;                              // the 5th pullback wave
         if (r.s >= 0 && r.s < (int)T.B.size() && p.e >= 0 && p.e < (int)T.B.size()) {   // the origin touched or taken out
             const double tk = T.tick > 0 ? T.tick : 0.25, ep = 0.25 * tk;
@@ -876,13 +928,13 @@ inline void markLimit(Engine& T) {
     for (Wave& w : T.W) w.cut = -1;
     if (T.W.empty()) return;
     const std::vector<double> vr = volRatios(T);
-    for (size_t k = 0; k < T.W.size(); ++k) { if (!T.W[k].rly && !T.W[k].cob) continue; const int d = T.W[k].dir;
+    for (size_t k = 0; k < T.W.size(); ++k) { if (!parW(T.W[k])) continue; const int d = T.W[k].dir;
         const size_t pe = pullEnd(T, k, vr);
         // (review) cut by the limit (a pullback wave, not a Rly / Cob): the look's last candle = where that wave starts; markRev ends there
         if (pe < T.W.size() && T.W[pe].dir != d && !T.W[pe].rly && !T.W[pe].cob && T.W[pe].s >= 0) T.W[k].cut = T.W[pe].s;
         for (size_t j = pe; j < T.W.size(); ++j) { Wave& p = T.W[j];
             if ((p.rly || p.cob) && p.dir != d) break;
-            if (p.dir == d) { if (p.rly || p.cob) break; continue; }
+            if (p.dir == d) { if (p.rly || p.cob || p.bko) break; continue; }
             p.pb = p.tst = p.bkt = p.toi = p.tpoc = p.tlpoc = false; p.lp = 0; p.lpc = false; p.lpd = p.lpa = p.lpL = 0; p.ret = -1; } }
 }
 // (1.63.0, Rassul 2026-12-07 09:57 CT "if there is a pullback test, the next tst needs to have a deeper retracement", "gold has valid lower 2nd
@@ -890,9 +942,9 @@ inline void markLimit(Engine& T) {
 // only when its pivot is beyond the deepest badged pivot so far (bullish: a lower low, bearish: a higher high); otherwise its badge is removed
 inline void markDeeper(Engine& T) {
     const int n = (int)T.B.size();
-    for (size_t k = 0; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue; const bool up = r.dir > 0; bool have = false; double deep = 0;
+    for (size_t k = 0; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!parW(r)) continue; const bool up = r.dir > 0; bool have = false; double deep = 0;
         for (size_t j = k + 1; j < T.W.size(); ++j) { Wave& p = T.W[j]; if ((p.rly || p.cob) && p.dir != r.dir) break;
-            if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }
+            if (p.dir == r.dir) { if (p.rly || p.cob || p.bko) break; continue; }
             if (!(p.pb || p.tst || p.bkt || p.tpoc || p.tlpoc || p.toi) || p.e < 0 || p.e >= n) continue;
             const double x = up ? T.B[(size_t)p.e].l : T.B[(size_t)p.e].h;
             if (have && !(up ? x < deep - 1e-12 : x > deep + 1e-12)) { if (p.tpoc || p.tlpoc) continue;   // (1.90.0) a TLpoc as a Tpoc   // (1.85.0, Rassul 2026-12-10 20:50-20:51 CT "tpoc takes precedence over all pullbacks / tsts") a Tpoc is never removed by an earlier, deeper test (it leaves 'deepest so far' as it was)
@@ -923,7 +975,7 @@ inline bool rangeROk(const Engine& T, int q, int d, int pv) {
 inline void markRev(Engine& T) {
     const int n = (int)T.B.size(); for (Wave& w : T.W) w.rev = -1;
     std::set<int> usedR;
-    for (size_t k = 0; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;
+    for (size_t k = 0; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!parW(r)) continue;
         if (r.s < 0 || r.e < 0 || r.s >= n || r.e >= n) continue;
         const bool up = r.dir > 0; const int d = r.dir;
         const double org = up ? T.B[(size_t)r.s].l : T.B[(size_t)r.s].h; int from = r.e;
@@ -931,7 +983,7 @@ inline void markRev(Engine& T) {
         const double eps = std::max(0.25 * (T.tick > 0 ? T.tick : 0.25), 1e-9 * std::max(1.0, std::fabs(P)));   // a quarter tick: the close must be STRICTLY past P (P + eps), float-safe - keep the sign
         for (size_t j = k + 1; j < T.W.size(); ++j) { Wave& p = T.W[j];
             if ((p.rly || p.cob) && p.dir != r.dir) break;             // an opposite Rly / Cob
-            if (p.dir == r.dir) { if (p.rly || p.cob) break; continue; }   // a newer same-side Rly / Cob owns the pullbacks after it
+            if (p.dir == r.dir) { if (p.rly || p.cob || p.bko) break; continue; }   // a newer same-side Rly / Cob owns the pullbacks after it
             if (p.e < 0 || p.e >= n) break;
             bool closed = false; for (int q = std::max(from, 0); q <= p.e && q < n; ++q) if (up ? T.B[(size_t)q].c < org : T.B[(size_t)q].c > org) { closed = true; break; }
             if (closed) break;                                          // a close past the origin: no more R for this Rly / Cob
@@ -967,7 +1019,21 @@ inline Engine liveView(const Engine& E, const Bar* form) {
             if (sz > 0) { Wave b; b.s = x; b.e = e2; b.conf = n - 1; b.dir = -d; T.done(b); } }
     }
     for (size_t k = nW; k < T.W.size(); ++k) T.W[k].live = true;
-    if (RLY_ON) { for (Wave& w0 : T.W) w0.ret = -1; const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd) && vwapClose(T, T.W[k]); markPb(T); markTst(T); markBkt(T); markTpoc(T); markTLpoc(T); markTgPoc(T); markToi(T); markLimit(T); markDeeper(T); markRev(T); }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
+    if (RLY_ON) { for (Wave& w0 : T.W) w0.ret = -1; const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd) && vwapClose(T, T.W[k]);
+        auto marks = [&T]() { markPb(T); markTst(T); markBkt(T); markTpoc(T); markTLpoc(T); markTgPoc(T); markToi(T); markLimit(T); markDeeper(T); markRev(T); };
+        for (Wave& w0 : T.W) { w0.bko = false; w0.bkoBar = -1; w0.bkoLvl = 0; w0.bkoT = 0; }
+        marks();   // (1.13.0) the Rly / Cob tests
+        // (2.0.3) the BO / BD waves' tests: a 2nd pass on a COPY with them as parents; only what the 2nd pass adds comes back - the tests of the
+        // pullbacks the 1st pass left untested (+ their R / retracement, and bkoT = the breakout candle they test) and the BO / BD parents' marks
+        // and limit cut. Everything the 1st pass decided (Rly / Cob tests, R, cut, TLpoc candidates, TgPoc) stays exactly as it was (review M2).
+        {   Engine T2 = T; if (markBko(T2, E)) {
+                std::swap(T, T2); for (Wave& w0 : T.W) w0.ret = -1; marks(); std::swap(T, T2);   // T2 = the 2nd pass
+                for (size_t j = 0; j < T.W.size() && j < T2.W.size(); ++j) { Wave& w = T.W[j]; const Wave& q = T2.W[j];
+                    if (q.bko) { w.bko = true; w.bkoBar = q.bkoBar; w.bkoLvl = q.bkoLvl; w.cut = q.cut; }
+                    const bool was = w.pb || w.tst || w.bkt || w.tpoc || w.tlpoc || w.toi || w.rev >= 0;
+                    if (was || !(q.tst || q.bkt || q.toi || q.rev >= 0)) continue;
+                    w.tst = q.tst; w.bkt = q.bkt; w.toi = q.toi; w.rev = q.rev; w.ret = q.ret;
+                    for (size_t k = j; k-- > 0;) { const Wave& r = T2.W[k]; if (r.dir == w.dir) continue; if (r.rly || r.cob) break; if (r.bko) { w.bkoT = T.B[(size_t)r.bkoBar].t; break; } } } } } }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
     T.d = 0;   // every wave is in W now: no separate live leg / block
     return T;
 }
@@ -1264,7 +1330,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         if (w.toi && !w.tpoc && !w.tlpoc && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tor", w.dir > 0 ? C_DN : C_UP, pl2, true, pl3 });   // (1.48.0)   // (1.43.0) test of the break bar, when no Pb / Tst   // (1.27.0) the test of the break line, the Pb's colour   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
         if (w.rly && !w.cob) bs.push_back(Bd{ "Rly", C_RLY, rlyBroke(E, kw), true });
         if (v.gate) {   // (2.0.0) only the badges in sync with the rotations: Cob / Rly point the wave's way, the pullback badges the other way
-            const long long te = E.B[(size_t)w.e].t; const bool okW = v.gate(te, w.dir), okP = v.gate(te, -w.dir);
+            const long long te = E.B[(size_t)w.e].t; const bool okW = v.gate(te, w.dir), okP = v.gate(te, -w.dir) && (w.bkoT == 0 || v.gate(w.bkoT, -w.dir));   // (2.0.3) a BO / BD's test: that BO / BD in sync too
             std::vector<Bd> kept; for (const Bd& d : bs) if ((d.s == "Cob" || d.s == "Rly") ? okW : okP) kept.push_back(d); bs.swap(kept); }   /* (1.70.0, Rassul 10:32 "if there is a Cob, there is no need to show a Rly since its already a cob") */   // (1.64.0) the level it broke (was originOf, the origin's order-flow letters)                     // (1.5.0) a badge, as the others
         for (const Bd& d : bs) { const std::string& b2 = d.s; const int bw2 = std::max(std::max(v.textW(b2), d.l2.empty() ? 0 : v.textW(d.l2)), d.l3.empty() ? 0 : v.textW(d.l3)) + BADGE_PAD;
             const int hh = d.l2.empty() ? v.textH : !d.l3.empty() ? 3 * v.textH - 2 * ROW2_CUT : 2 * v.textH - ROW2_CUT;   // (1.76.0) + a 3rd line
@@ -1280,7 +1346,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
     // (1.13.0) the Rev badge on its candle: green over a bullish Rev candle, red under a bearish one, past what is already placed
     std::vector<Prim> dots;   // (1.31.0) the thrust dot in the middle of each R candle, drawn last (over the candle)
     for (const Wave& w : E.W) { if (w.rev < v.first || w.rev > v.last || w.rev >= (int)E.B.size()) continue;
-        if (v.gate && !v.gate(E.B[(size_t)w.rev].t, -w.dir)) continue;   // (2.0.0)
+        if (v.gate && (!v.gate(E.B[(size_t)w.rev].t, -w.dir) || (w.bkoT != 0 && !v.gate(w.bkoT, -w.dir)))) continue;   // (2.0.0); (2.0.3) a BO / BD's R: that BO / BD in sync too
         const int d = -w.dir; const Bar& b = E.B[(size_t)w.rev]; const std::string s2 = "R";
         {   const int xm = (int)std::lround(v.X(w.rev)), ym = (int)std::lround(v.Y((b.h + b.l) / 2.0)), rr = std::max(2, std::min(4, v.bw / 2));
             if (ym - rr >= v.t && ym + rr <= v.b && xm - rr >= v.l && xm + rr <= v.r) {
@@ -1323,6 +1389,10 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
     // from that pivot to the first candle that trades back to it (a dot there), else to the next Rly (either side) or the candle that trades
     // through the Rly's origin, else the newest candle; and a white "B" inside the first candle of the Rly's wave that CLOSES through that
     // level with a bigger range than the candle before it. Live (from the live view), repaints with the Rly.
+    // (2.0.3 review M1) the BO / BD candles drawn (in sync): decided on closed candles, they never give way to a B (the B comes from the live view
+    // and can appear later) - a candle that is both shows the BO / BD only, one break badge per candle
+    std::vector<BrkSig> brk; std::set<int> bdBars;
+    if (BRK_ON && !v.htf && v.gate) { brk = brkSignals(E0); for (const BrkSig& g : brk) if (g.bar >= v.first && g.bar <= v.last && g.bar < (int)E.B.size() && v.gate(E0.B[(size_t)g.bar].t, g.dir)) bdBars.insert(g.bar); }
     if (RLY_TEST) {
         const int n = (int)E.B.size(); std::vector<size_t> rl; for (size_t k = 2; k < E.W.size(); ++k) if (E.W[k].rly || E.W[k].cob) rl.push_back(k);   // (1.27.0) Cob waves too; (2.0.0 review M1) every Rly / Cob still ends the line before it
         for (size_t a = 0; a < rl.size(); ++a) { const Wave& r = E.W[rl[a]]; const Wave& q = E.W[rl[a] - 2]; const bool up = r.dir > 0;
@@ -1352,7 +1422,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             // the candle before and is the rally's highest so far (bear: mirror); none = no B
             {   const BreakPick bpk = breakPick(E, rl[a]); std::set<int> used; bool first = true;
                 for (int i = bpk.bar; i >= 0; i = -1) { const Bar& b = E.B[(size_t)i];
-                        if (used.insert(i).second && i >= v.first && i <= v.last) {
+                        if (used.insert(i).second && i >= v.first && i <= v.last && !bdBars.count(i)) {
                             const double th = thrustOf(E, i); char tb[16]; std::snprintf(tb, sizeof tb, "%.1f", th > 0 ? th : 0.0);
                             const std::string l2 = th > 0 ? std::string(tb) : std::string("-");
                             const double vt = volThOf(E, i); char vb[16]; std::snprintf(vb, sizeof vb, "%.1f", vt > 0 ? std::min(vt, 99.9) : 0.0);   // (1.64.0) line 3 = VolTH
@@ -1396,6 +1466,26 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                 bool clash = t.y0 < v.t || t.y1 > v.b || t.x0 < v.l || t.x1 > v.r; for (const Prim& q : tx) if (hits(t, q)) clash = true;
                 if (!clash) tx.push_back(t); } }
     }
+    // (2.0.3) the BO / BD breakout badge (brkSignals): green "BO" over the candle / red "BD" under it, its Thrust under the letters (as the B
+    // badge), in the Trend row's direction only (bdBars, above: the B gives way on that candle); pushed out until clear of every other mark
+    if (BRK_ON && !v.htf && v.gate) {
+        for (const BrkSig& g : brk) { const int i = g.bar; if (!bdBars.count(i)) continue;
+            const bool up = g.dir > 0; const std::string l1 = up ? "BO" : "BD"; char tb[16]; std::snprintf(tb, sizeof tb, "%.1fx", g.th > 0 ? std::min(g.th, 99.9) : 0.0);
+            const std::string l2 = g.th > 0 ? std::string(tb) : std::string("-");
+            const int bw2 = std::max(v.textW(l1), v.textW(l2)) + BADGE_PAD, xc = (int)std::lround(v.X(i)), bh = 2 * v.textH - ROW2_CUT;
+            const Bar& b = E0.B[(size_t)i]; Prim f; f.k = 0; f.col = up ? C_UP : C_DN; f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = i;
+            int edge = up ? (int)std::lround(v.Y(b.h)) - 3 : (int)std::lround(v.Y(b.l)) + 3; bool ok = false;
+            for (int tries = 0; tries < 8 && !ok; ++tries) { f.y0 = up ? edge - bh : edge; f.y1 = f.y0 + bh;
+                bool hit = f.y0 < v.t || f.y1 > v.b || f.x0 < v.l || f.x1 > std::min(v.r, v.lastX + bw2 / 2);
+                if (!hit) for (const Prim& q : tx) if (hits(f, q)) { hit = true; break; }
+                if (!hit) for (const Prim& q : badges) if (hits(f, q)) { hit = true; break; }
+                if (!hit) for (const Prim& q : bBoxes) if (hits(f, q)) { hit = true; break; }
+                if (!hit) for (const Prim& q : v.keep) if (hits(f, q)) { hit = true; break; }
+                if (!hit) ok = true; else edge = up ? f.y0 - 2 : f.y1 + 2; }
+            if (!ok) continue;
+            bBoxes.push_back(f);
+            Prim g1; g1.k = 1; g1.s = l1; g1.col = 0x00000000; g1.x0 = f.x0; g1.x1 = f.x1; g1.ctr = true; g1.y0 = f.y0; g1.y1 = f.y0 + v.textH; g1.bar = i; bLetters.push_back(g1);
+            Prim g2; g2.k = 1; g2.s = l2; g2.col = 0x00FFFFFF; g2.plain = true; g2.sub2 = true; g2.x0 = f.x0; g2.x1 = f.x1; g2.ctr = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; g2.bar = i; bLetters.push_back(g2); } }
     // (1.44.0) the Stp badge: the latest Rly / Cob of each side, at its origin (the other end of the wave from the Rly badge), "Stp" over the
     // stop = 1 tick past the origin; compact (two small rows, tight box); pushed away from the origin until clear of every other mark
     // (1.96.0, Rassul 2026-12-14 10:37 CT "remove these stp badges") not drawn: SHOW_STP false
