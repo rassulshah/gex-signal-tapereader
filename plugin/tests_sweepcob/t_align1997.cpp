@@ -110,11 +110,11 @@ int main() {
         auto mk = [](const char* m, bool ok, int d, int h, int m3) { cbx::RsChip c; c.pre = m; c.post = "+0.10"; c.dir = 1; c.fill = true; c.bg = cbx::RS_UP[0]; c.fg = cbx::C_WHITE; c.al.ok = ok; c.al.d = d; c.al.h3 = h; c.al.m3 = m3; return c; };
         std::vector<cbx::RsChip> rs = { mk("ES", true, 1, 1, 1), mk("NQ", true, -1, -1, 1), mk("CL", true, 1, -1, -1), mk("GC", true, 0, 1, 0), mk("HG", false, 0, 0, 0), mk("NG", true, 1, 1, -1), mk("6E", true, -1, 0, 1) };
         const int lineH = 15; const cbx::Layout A = cbx::rsLayout(rs, 0, 0, 2400, lineH, tw);
-        chk(A.w > 0 && A.h == 2 + 2 * lineH + 2 + lineH + 2 + 2 * lineH + 2 + 2 * lineH + 3, "one chip row: Align + RS + SR + Signal (" + std::to_string(A.h) + " px)");
-        int hA = -1, hR = -1, hS = -1; for (const auto& i : A.items) if (i.k == 2) { if (i.s == "Align") hA = i.y0; if (i.s == "RS") hR = i.y0; if (i.s == "Signal") hS = i.y0; }
-        chk(hA >= 0 && hR > hA && hS > hR, "the Align header first, then RS, then Signal");
-        const int yA = 2, yR = 2 + 2 * lineH + 2;
-        auto inA = [&](const cbx::Item& i) { return i.y0 >= yA - 1 && i.y1 <= yA + 2 * lineH; };
+        chk(A.w > 0 && A.h == 2 + lineH + 2 + lineH + 2 + 2 * lineH + 2 + 2 * lineH + 3, "(CobBoxLogic 1.13.0, 20:38 'way too tall', form A) one chip row: a one-line Align + RS + SR + Signal (" + std::to_string(A.h) + " px)");
+        int hA = -1, hR = -1, hS = -1; for (const auto& i : A.items) if (i.k == 2) { if (i.s == "D 3H 3m") hA = i.y0; if (i.s == "RS") hR = i.y0; if (i.s == "Signal") hS = i.y0; }
+        chk(hA >= 0 && hR > hA && hS > hR, "the Align row first (named \"D 3H 3m\"), then RS, then Signal");
+        const int yA = 2, yR = 2 + lineH + 2;
+        auto inA = [&](const cbx::Item& i) { return i.y0 >= yA - 1 && i.y1 <= yA + lineH; };
         auto inR = [&](const cbx::Item& i) { return i.y0 >= yR && i.y1 <= yR + lineH; };
         int names = 0, rsNames = 0; for (const auto& i : A.items) for (const char* m : { "ES", "NQ", "CL", "GC", "HG", "NG", "6E" }) if (i.k == 1 && i.s == m) { if (inA(i)) ++names; if (inR(i)) ++rsNames; }
         chk(names == 7 && rsNames == 0, "the market names in the Align chips, none left in the RS chips");
@@ -127,8 +127,9 @@ int main() {
                 for (const auto& j : A.items) if (j.k == 4 && inA(j) && j.x0 < i.x1 && i.x0 < j.x1 && !(j.y0 >= i.y1 - 1)) above = false; } } }
         chk(up == 9 && dn == 6, "arrow heads: 9 green up, 6 red down (" + std::to_string(up) + " / " + std::to_string(dn) + ")");
         chk(gOut == 16 && rOut == 8, "outlined (2 px) where D and 3H agree: ES, NG green, NQ red (" + std::to_string(gOut) + " / " + std::to_string(rOut) + " fills)");
-        chk(dash == 6 && lab[0] == 7 && lab[1] == 7 && lab[2] == 7, "grey / unknown = \"-\" (GC D and 3m, 6E 3H, HG all three); D / 3H / 3m on every chip (" + std::to_string(dash) + ")");
-        chk(above, "each time frame above its arrow head");
+        chk(dash == 6 && lab[0] == 0 && lab[1] == 0 && lab[2] == 0, "grey / unknown = \"-\" (GC D and 3m, 6E 3H, HG all three); the time frames only in the row name (" + std::to_string(dash) + ")");
+        (void)above;
+        {   int wMax = 0; for (const auto& i : A.items) if (inA(i) && (i.k == 4 || i.k == 1)) wMax = std::max(wMax, i.y1 - i.y0); chk(wMax <= lineH, "the Align chip is one line"); }
         {   bool right = true; for (const auto& n : A.items) if (n.k == 1 && n.s == "ES" && inA(n)) for (const auto& j : A.items) if (j.k == 4 && inA(j) && j.x0 < n.x1 + 200 && j.x0 > n.x0 - 200 && j.x0 < n.x1 && j.y0 > n.y0 - lineH) right = right && j.x0 >= n.x1;
             chk(right, "the arrow heads right of the name"); }
         bool inside = true; for (const auto& i : A.items) if (i.k != 3 && (i.x0 < A.l || i.x1 > A.l + A.w || i.y0 < A.t - 1 || i.y1 > A.t + A.h)) inside = false; chk(inside, "everything inside the box");

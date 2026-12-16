@@ -412,3 +412,63 @@ Rassul 2026-12-15:
   the trigger candle still have to be closed. It can move or go when the ZigZag redraws (a new extreme), as the Tpoc / TLpoc badge does.
 - Tests: t_dtlive1998 (6: his GC candles of the evening - the 6:36 live pivot, a Sell at its close with a negative delta, a new high at 6:39 moves it),
   t_dt1994 (44: a live pivot gets the arrow; a live pivot whose candle is still forming does not). MinGW 0 errors, warnings as 1.99.7.
+
+## 2.0.0 (2026-12-15) - signals only when the rotations are in sync (AlignRead.h 1.1.0, CobBoxLogic 1.13.0, CobSignalLogic 1.18.0, lsCobSignal 1.20.0)
+- Request: Rassul 20:13 CT "the other thing is that signals need to consistent with the rotations, so update cob , bo , rly's etc. to show only when
+  consistent . so the foundation or precondition is that the rotations are in sync , then show the signals.. do you understand". Form: not in sync
+  -> "No signals (Recommended)"; rotations -> "D + 3H (Recommended)"; signals -> "all"; "Go, mockup first" (mockup rsync1/signals-in-sync-mockup.html).
+  Grey daily (Dec 15 ES: every signal of the drop hidden until 5 PM) -> "Hide (as agreed)". 20:38 (the RS box in 2 rows) "this needs to be redone
+  because it is way too tall, show me the mockup first" -> mockup alrow1/align-row-mockup.html -> "A: one-line Align row (Recommended)"; 20:53 "A".
+- The rule (every chart, every signal, judged at the signal's own candle - nothing changes later): a bullish signal shows only when the daily AND the
+  3-hour colours are both green; a bearish one only when both are red; mixed or grey -> hidden. A chart's colour = its 3-MA colour at its last CLOSED
+  candle (the 17:28 / 17:30 rule). The 3m arrow is information only. Hidden signals are still worked out (records, the nightly) - only not drawn.
+  - 3-minute Price Wave: Cob, Rly (wave direction, at the wave's end); Lvp, Pb, Tst, Tbo, Tpoc, TLpoc, Tor (the pullback's direction), R (its own
+    candle), TgPoc, the Rly / Cob test lines, the delta arrows (each at its trigger candle).
+  - 3-hour Price Wave HTF: the same badges, judged by the daily colour (from lsPriceWaveDaily's post, else the 3-hour chart's own walk of its candles
+    into daily sessions) and the 3-hour chart's own colour at that candle.
+  - Daily: no signals, unchanged.
+  - The RS box's Cob box and Signal chip list only the Cobs in sync (their size / direction still count for the RS).
+  - The SR / SRc / c stop-run badges on the 3-minute price chart (sell stops under a low = bullish) and the Price Wave pane's Cob / Lvp tags (from
+    the 3-minute chart's post).
+  - lsCobSignal 1.20.0: the M (Mdb) badges and the CoB entry (38.2) line follow the rule, read from the 3-minute chart's post LRA_ALN_<MKT>; a post once
+    read stays in force (the 4-5 PM halt, the weekend, the Price Wave chart closed); candles newer than the post's 3-hour candle hidden; no post ever
+    read (Price Wave not on a 3-minute chart of that market) = drawn as before. Its Cob / Lvp labels and Rev have been off since 1.18 / 1.19.
+  - lsBreakout: draws nothing since Nov 19 (BKO_DRAW false, records only) - no change needed.
+- A period's colour is FROZEN once used (review H1): the colour that judged a session / 3-hour candle while it was current is kept (at the key just
+  before it) and never changes afterwards - not when the 3-minute chart's own walk disagrees with the daily / 3-hour chart's post (another contract or
+  data: 8 of 69 3-hour candles in the review's ES test), not after a replay with fewer candles (the history is kept, M2), not after a restart (the
+  3-minute chart keeps the USED colours in lsFlexLevels\SweepCob\align-<MKT>.txt: written when changed, at most every 30 s and when the
+  chart is removed / changes market, .tmp per chart then replace (written through); read once, 64 KiB at most, strict parse, this market only).
+  A post's colour is never replaced by the own walk's; a period older than one already used is never changed; nothing is frozen while the chart is
+  more than 3 hours behind the PC's clock (the weekend, an old contract, data still filling in); a daily / 3-hour post counts only when its last
+  closed candle (now in LRA_PWR_: "<ms>|<state>|<bars>|<END time>") is the one before this chart's session / 3-hour candle. One writer per market
+  (LRA_ALNW_<MKT>: two ES 3-minute charts - EP / ES, two contracts - one posts and writes, the newest data wins). The 3-hour chart loads the days'
+  colours from the same file, then keeps its own the same way while IRT runs.
+- How: AlignRead.h (namespace aln, SDK-free): the session key (5 PM - 4 PM), the 3-hour bucket key (candles ending 8 PM, 11 PM, 2 AM, 5 AM, 8 AM,
+  11 AM, 2 PM, 4 PM), the timeline (every closed daily / 3-hour candle's colour + the current ones), at() = the colour as of a candle's time (its own
+  session / bucket -> the last closed one before it), show(), the post codec (ascending, <= 2000 entries, <= 32000 chars, same clock, max age).
+  swc::closedMa(E) = the colour of the last closed candle without copying the engine (= lastMaState(liveView(E)) on every candle of 4 charts).
+  AlignCache keeps both histories from the 3-minute chart's own walk; alignRead() (1/s) builds the timeline from the walk + the daily / 3-hour posts.
+  zigLayout takes View::gate (empty = no gate).
+- CobBoxLogic 1.13.0 (option A): the Align row is one line - "D 3H 3m" written once at the left, each market's chip = its name + 3 arrow heads; the
+  2 px outline when D and 3H agree. The RS box is 244 -> 110 px tall for his 7 markets (mockup numbers).
+- Not gated (levels / inputs, not signals): the Wave POC / P, the 3-hour P / LPoc lines, the posts other indicators read (LRA_RLC_ / REV_ / RLW_ / PBW_
+  / POF_ / PBA_ / HTL_: lsRangeRead's dot, lsMFI / lsMOM, lsRevRead, the Limit Profile zones) - lsRevReadMarks waits for his answer. The 3-hour
+  panes (htfPaneLayout) draw no tags. lsBreakout draws nothing (BKO_DRAW false since Nov 19), no change.
+- Independent review (review_2000/FINDINGS.md): H1 a period's colour switched source when it closed (fixed: frozen once used, the file); H2 the Cob
+  box / Signal chip listed out-of-sync Cobs (fixed); H3 lsCobSignal ungated everything 10 minutes after the last post (fixed: aln::Reader); M1 a hidden
+  counter-Rly no longer ended the Rly test line before it (fixed: every Rly / Cob still ends it, only the drawing is gated); M2 the 3-minute chart's
+  daily history (2-5 days) shrank at every replay (fixed: kept, + the file); M3 the CoB entry line (fixed); M4 SR badges and the pane tags (fixed;
+  the posts above left as they are); M5 lsBreakout draws nothing; M6 lsCobSignal's gate tested (tests_cobsignal/test_cobsignal_aln120.cpp).
+  L1 a new market / bar size clears the timeline and a new 3-hour candle re-reads at once; L2 the 3-hour colours kept for every candle the engine
+  holds; L3 the post removed with the indicator; L5 binary search.
+- Second review (review_2000/FINDINGS2.md, no H; 952,890 checks of the frozen colours across a weekend, 0 wrong): M1 the last value seen was frozen
+  whatever its source / candle (fixed: post flag, forward only, the 3-hour clock guard, the post's candle checked); M2 two ES 3-minute charts both
+  posted / wrote (fixed: one writer); M3 the 3-hour chart's days not kept (fixed: loaded from the file); L1 the 3-hour chart re-reads at a new
+  session at once; L2 out-of-sync stop runs dropped before the latest per wave is picked; L3 the last write when removed / market change, written
+  through; L5 the post decoded only when it changed. Known: L4 an lsCobSignal added while no 3-minute Price Wave chart posts is ungated (as before);
+  L6 at install only the last 3-5 days are known (the 3-minute walk) - older signals stay hidden until the file has built up. Not changed: L4 a chart whose bar size does not divide 3 hours draws no signals
+  (unknown = hidden); L6 a delta arrow is judged at its trigger candle and its Tpoc / TLpoc at the pivot (each at its own candle); L7 / L8 minor.
+- gex-build.bat: AlignRead.h added to the header list of every plugin that includes SweepCobLogic.h (SweepCob, SweepCobZig, PriceWaveHTF,
+  PriceWaveDaily, PriceWaveHTFPane, WaveVolumeHTF, BlockProfile, LiqProfile, LiquidityColumn, MoneyFlow, Momentum) and of CobSignal.
+

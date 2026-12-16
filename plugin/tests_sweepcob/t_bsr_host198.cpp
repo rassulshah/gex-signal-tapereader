@@ -38,6 +38,9 @@ int main() {
     chk(pub && srh::decode("HG", v, -1, L) && L.dir == 1 && L.name == "ONL", "the RS box's SR row = the latest badge (ONL, a low): " + v);
     std::string info; const bool gotInfo = bb::bbGet("LRA_BSR_HG_180", info);
     chk(gotInfo && info.find("SR 04:00 AsiaLO") != std::string::npos && info.find("07:21 ONL") != std::string::npos && info.find("no spike") == std::string::npos && info.find("BV 50 or BVMax 99") != std::string::npos, "the status line: " + info);
+    auto sync = [&](int c) { aln::Tl G; G.curS = 0; G.curK = 0; G.dNow = c; G.hNow = c; S->tl = G; S->tlOk = true; };   // (2.0.0) a test timeline: D and 3H both c
+    sync(-1); hg.draws.clear(); x->draw(); chk(countText(hg, "SR") == 0 && countText(hg, "c") == 0 && countText(hg, "SRc") == 0, "(2.0.0) D and 3H red: the stop runs under lows (bullish) not drawn");
+    sync(1);
     hg.draws.clear(); x->draw();
     { std::string all; for (const mock::Draw& d : hg.draws) if (d.type == "text" && (d.text == "SR" || d.text == "SRc" || d.text == "c" || d.text == "PFL" || d.text == "AsiaLO")) all += d.text + "@" + std::to_string(d.x) + "," + std::to_string(d.y) + " "; std::printf("texts: %s\n", all.substr(0, 1500).c_str()); }
     chk(countText(hg, "SR") == 2 && countText(hg, "c") == 2 && countText(hg, "SRc") == 1 && countText(hg, "AsiaLO") >= 1 && countText(hg, "PFL") >= 1 && countText(hg, "ONL") >= 1, "drawn: SR / c twice, SRc once, with the level on line 2");
@@ -49,7 +52,7 @@ int main() {
         b.time += 180; hg.bars.push_back(b);   // forming
         swcTestClock = d0 + 17 * 3600 + 400; burn(1.2); x->calc(0); burn(1.2); x->calc(0);
         chk(S->bsrPrevM.size() == 5 && S->bsrM.empty(), "the new session's first candle closed: yesterday's 5 badges frozen, none today yet");
-        hg.draws.clear(); x->draw();
+        sync(1); hg.draws.clear(); x->draw();
         chk(countText(hg, "SR") == 2 && countText(hg, "c") == 2 && countText(hg, "SRc") == 1, "the frozen badges are still drawn after the roll");
         hg.bars.pop_back(); hg.bars.pop_back(); hg.bars.pop_back(); swcTestClock = (long long)hg.bars.back().time + 1200;
         burn(1.2); x->calc(0); burn(1.2); x->calc(0);

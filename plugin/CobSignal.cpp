@@ -30,6 +30,7 @@
 #include "CobSignalLogic.h"
 #include "AccumLogic.h"            // (1.8.3) lsRevRead's accumulation / distribution zones: the boxes on the price chart
 #include "HostSlot.h"
+#include "AlignRead.h"             // (1.20.0) the rotations-in-sync gate (Price Wave posts LRA_ALN_<MKT>)
 #include "BannerBoard.h"           // (1.16.0) bb::bbGet: the Price Wave's Pb / Lvp pivots (LRA_PBL_, from lsSweepCobZig)
 #include "SignalBoard.h"           // (1.9.2) sb::publish('K', ...) - the candle labels as drawn (lsRevReadMarks keeps clear of them)
 static const bool CS_COB_LABELS = false;   // (1.15.0) false: no Cob / Lvp candle labels (lsSweepCobZig draws the Price Wave Cob / Lvp); Rev, the Fib and 3-hour lines unchanged
@@ -57,7 +58,8 @@ static const bool CS_COB_LABELS = false;   // (1.15.0) false: no Cob / Lvp candl
 #endif
 
 static const bool CS_REV_DRAW = false;   // (1.18.0)
-static const char* CS_VERSION = "1.19.0";   // (1.19.0) CobSignalLogic 1.17.0: 3 candles in a row of the CoB colour
+static const char* CS_VERSION = "1.20.0";   // (1.20.0, Rassul 2026-12-15 20:13 CT "signals need to consistent with the rotations ... show only when consistent", form: not in sync = "No signals", "D + 3H", "all") the Mub / Mdb badges (the only candle labels this indicator still draws) only when the daily and 3-hour rotations are in sync their way (AlignRead.h: Price Wave's LRA_ALN_<MKT>; none posted = drawn as before)
+// was static const char* CS_VERSION = "1.19.0";   // (1.19.0) CobSignalLogic 1.17.0: 3 candles in a row of the CoB colour
 // was static const char* CS_VERSION = "1.18.0";   // (1.18.0, Rassul 2026-12-02 13:45-14:03 CT "here should be a rev") the Rev badge is not drawn here any more (CS_REV_DRAW) - lsSweepCobZig draws the Rev after a Pb / Lvp
 // was static const char* CS_VERSION = "1.17.0";   // (1.17.0, Rassul 2026-12-02 13:45-13:46 CT "the rev should fit the conditions of the blue bar", "build") the Rev candle is a blue-dot candle (CobSignalLogic 1.16.0)
 // was static const char* CS_VERSION = "1.16.0";   // (1.16.0, Rassul 2026-12-02 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp", "go") a Rev is drawn only when its pullback holds a Price Wave Pb / Lvp (CobSignalLogic 1.15.0)
@@ -95,6 +97,7 @@ static long long csKey(const std::string& l);
 static long long csKeyOf(const std::string& l) { return csKey(l); }
 struct CSState {
     std::string mkt, sym; int spb = 0; double tick = 0; long long tickKey = 0; bool keyed = false, mktOk = false;
+    aln::Reader alnR;   // (1.20.0) Price Wave's rotations-in-sync timeline (LRA_ALN_<MKT>): once read it stays in force; none read yet = drawn as before
     cobs::Engine E; std::vector<RTDATE> raw; int off = 0;
     std::string recPath, statusPath, livePath, recWhy = "not opened"; std::set<long long> written, writtenLvp, writtenZzo, writtenRev; int recFails = 0; std::vector<std::string> pend;   /* (1.12.0) lines of CoBs whose ZZO count is still open */   // (1.4.0) + writtenZzo (ZZO lines)
     std::vector<acc::Zone> acZ; long long acMs = -100000; std::string acSig, acPath; int acDrawn = 0;   // (1.8.3) the zones lsRevRead saved (RevRead\\accum-<MKT>-<spb>.txt), looked at every 2 s
@@ -144,6 +147,7 @@ bool CobSignal::identify(CSState& S) {
     if (!std::isfinite(tick) || !(tick > 0) || tick >= 1000 || mkt.empty() || spb <= 0) return false;
     const long long tk = std::llround(tick * 1e9);
     if (!S.keyed || mkt != S.mkt || sym != S.sym || spb != S.spb || tk != S.tickKey) {
+        S.alnR = aln::Reader();   // (1.20.0) another market: its own timeline
         S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true;
         S.E.reset(); S.mktOk = S.E.setMarket(mkt, tick, spb); S.raw.clear(); S.off = 0; S.liveN = (size_t)-1;
         const std::string d = csFlex(); const std::string key = S.E.mkt + "-" + std::to_string(spb);
@@ -282,9 +286,15 @@ int CobSignal::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                         if (c2 != std::string::npos && bb::num(it.substr(0, c2), t) && bb::num(it.substr(c2 + 1), d) && (d == 1 || d == -1)) v.pbl.push_back(std::make_pair(t, (int)d));
                         a = e + 1; } } } }
         std::vector<cobs::Prim> P = cobs::htfLayout(S->E, v);           // (1.7.0) the 3-hour R1 / R2 / S1 / S2 lines first
-        { const std::vector<cobs::Prim> Q = cobs::fibLayout(S->E, v); P.insert(P.end(), Q.begin(), Q.end()); }   // (1.5.0) the Fib lines (under the labels)
+        { std::string av; const bool got = bb::bbGet(aln::key(cobs::mktKey(S->mkt)), av); S->alnR.read(got ? &av : nullptr, csMs()); }   // (1.20.0) the rotations-in-sync timeline
+        { const std::vector<cobs::Prim> Q = cobs::fibLayoutIf(S->E, v, [S](const cobs::Mark& m) { return S->alnR.show(m.t, m.side); }); P.insert(P.end(), Q.begin(), Q.end()); }   // (1.5.0) the Fib lines (under the labels); (1.20.0, review M3) a CoB out of sync: no entry line
         const size_t labFrom = P.size();                                  // (1.9.2) the candle labels (Cob..., Lvp, Rev) start here
-        { const std::vector<cobs::Prim> Q = cobs::layout(S->E, v); P.insert(P.end(), Q.begin(), Q.end()); }
+        {   // (1.20.0) the rotations-in-sync gate: an Mub / Mdb badge whose side is not the daily + 3-hour colour at its candle is not drawn (still
+            // decided and recorded); restored right after the layout
+            std::vector<char> was; was.reserve(S->E.mdbs.size());
+            for (cobs::MdbMark& m : S->E.mdbs) { was.push_back(m.show ? 1 : 0); if (m.show && !S->alnR.show(m.t, m.side)) m.show = false; }   // (review H3) a post once read stays in force
+            try { const std::vector<cobs::Prim> Q = cobs::layout(S->E, v); P.insert(P.end(), Q.begin(), Q.end()); } catch (...) {}
+            for (size_t k = 0; k < S->E.mdbs.size() && k < was.size(); ++k) S->E.mdbs[k].show = was[k] != 0; }
         S->drawn = (int)P.size();
         std::vector<sb::Ev> board;                                        // (1.9.2) SignalBoard 'K': each candle label as drawn
         FONT fs; fs.id = HELVETICA; fs.size = 8; fs.style = PLAIN;
@@ -327,6 +337,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA CoB Signal v1.10.0 - the CoB = a COMPLETED 3-bar High/Low ZigZag wave whose origin swept a named key level (in RTH) or a 3-hour support or resistance (spring / upthrust): the origin is the low of the 3-hour down swing below S1 or S2 (bear: the high above R1 or R2), the level still standing (no 3-hour close beyond it), and the wave closes back through it. 3-hour bars from 5:00 PM CT, 1-bar ZigZag; R1 / S1 = the last pivot high / low, R2 / S2 = the higher / lower of the last two; the four lines are drawn. From the 5:00 PM session start to 11:00 AM CT, >= 1.9x the last 20 waves, >= 3 bars, room 0.1 ADR, ZZO Combo count >= 10. Cob, Cob+R, Cob+V; Fib lines (stop 0, entry 38.2%, BE, 1.272 / 1.618 / 2.0); Lvp = low-volume pullback after a drawn CoB. Rev = the CoB pullback Rev: the first bar that closes above the prior bar's high (below its low for a bear CoB) while the pullback has carried 0.5x of the CoB wave's volume or less; up to 3 Revs on 3 separate pullbacks, until a bar closes through the CoB origin. Decided at the bar close, never repainted.");
-    p->setVersion("1.19.0");   // = CS_VERSION (gex-build reads this literal)
+    p->setVersion("1.20.0");   // = CS_VERSION (gex-build reads this literal)
     return p;
 }

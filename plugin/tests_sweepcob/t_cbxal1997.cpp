@@ -32,23 +32,23 @@ int main() {
         chk(line(L) && L.al.ok && L.al.d == own.d && L.al.h3 == own.h3 && own.nD >= 8 && own.n3 >= 60,
             "no daily / 3-hour chart: walked on this chart's candles (D " + std::to_string(L.al.d) + ", 3H " + std::to_string(L.al.h3) + "; " + std::to_string(own.nD) + " days, " + std::to_string(own.n3) + " 3-hour candles)"); }
     {   // the daily chart posts red, the 3-hour green: the line carries theirs
-        bb::bbSet(kD, std::to_string(swcSteady()) + "|-1|425"); bb::bbSet(k3, std::to_string(swcSteady()) + "|1|86"); S->cbxMs = -100000; x->calc(0);
+        bb::bbSet(kD, std::to_string(swcSteady()) + "|-1|425"); bb::bbSet(k3, std::to_string(swcSteady()) + "|1|86"); S->cbxMs = -100000; S->alMs = -100000; x->calc(0);
         cbx::Line L; chk(line(L) && L.al.d == -1 && L.al.h3 == 1, "the daily / 3-hour charts' posts win (red / green)");
-        bb::bbSet(kD, std::to_string(swcSteady()) + "|0|425"); S->cbxMs = -100000; x->calc(0); chk(line(L) && L.al.d == 0 && L.al.h3 == 1, "a grey post is used (the daily chart is grey)");
+        bb::bbSet(kD, std::to_string(swcSteady()) + "|0|425"); S->cbxMs = -100000; S->alMs = -100000; x->calc(0); chk(line(L) && L.al.d == 0 && L.al.h3 == 1, "a grey post is used (the daily chart is grey)");
         // stale (11 minutes): back to this chart's own walk
-        bb::bbSet(kD, std::to_string(swcSteady() - 660000) + "|-1|425"); bb::bbSet(k3, "garbled"); S->cbxMs = -100000; x->calc(0);
+        bb::bbSet(kD, std::to_string(swcSteady() - 660000) + "|-1|425"); bb::bbSet(k3, "garbled"); S->cbxMs = -100000; S->alMs = -100000; x->calc(0);
         chk(line(L) && L.al.d == own.d && L.al.h3 == own.h3, "a post older than 10 minutes / garbled: this chart's own walk"); }
     {   // the forming candle moves: no change (17:30 "it is based on the last close")
-        bb::bbSet(kD, std::string()); bb::bbSet(k3, std::string()); cbx::Line L0; S->cbxMs = -100000; x->calc(0); line(L0);
-        mock::Bar& f = es.bars.back(); const float c0 = f.close; f.close = c0 + 300; f.high = std::max(f.high, f.close); S->cbxMs = -100000; x->calc(0); cbx::Line L1; line(L1);
-        f.close = c0 - 300; f.low = std::min(f.low, f.close); S->cbxMs = -100000; x->calc(0); cbx::Line L2; line(L2);
+        bb::bbSet(kD, std::string()); bb::bbSet(k3, std::string()); cbx::Line L0; S->cbxMs = -100000; S->alMs = -100000; x->calc(0); line(L0);
+        mock::Bar& f = es.bars.back(); const float c0 = f.close; f.close = c0 + 300; f.high = std::max(f.high, f.close); S->cbxMs = -100000; S->alMs = -100000; x->calc(0); cbx::Line L1; line(L1);
+        f.close = c0 - 300; f.low = std::min(f.low, f.close); S->cbxMs = -100000; S->alMs = -100000; x->calc(0); cbx::Line L2; line(L2);
         chk(L1.al.d == L0.al.d && L1.al.h3 == L0.al.h3 && L2.al.d == L0.al.d && L2.al.h3 == L0.al.h3 && L1.al.m3 == L0.al.m3 && L2.al.m3 == L0.al.m3, "the last price +300 / -300: the same colours (D, 3H, 3m)"); f.close = c0; }
     {   // the RS box: the Align header and this market's chip
-        bb::bbSet(kD, std::to_string(swcSteady()) + "|1|425"); bb::bbSet(k3, std::to_string(swcSteady()) + "|1|86"); S->cbxMs = -100000; x->calc(0);
-        es.draws.clear(); x->draw(); bool hdr = false; int green = 0; for (const auto& d : es.draws) { if (d.type == "text" && d.text == "Align") hdr = true; if (d.type == "box" && (d.color & 0xFFFFFF) == cbx::UP3[2]) ++green; }
+        bb::bbSet(kD, std::to_string(swcSteady()) + "|1|425"); bb::bbSet(k3, std::to_string(swcSteady()) + "|1|86"); S->cbxMs = -100000; S->alMs = -100000; x->calc(0);
+        es.draws.clear(); x->draw(); bool hdr = false; int green = 0; for (const auto& d : es.draws) { if (d.type == "text" && d.text == "D 3H 3m") hdr = true; if (d.type == "box" && (d.color & 0xFFFFFF) == cbx::UP3[2]) ++green; }
         chk(hdr, "the RS box draws the Align row"); chk(green == 8 + (S->m3St > 0 ? 3 : 2) * 9, "both green: the arrow heads (9 rows each) and the 2 px green outline (" + std::to_string(green) + " fills)"); }
     {   // timing: the publish (once a second) with the walk cached
-        const auto a = std::chrono::steady_clock::now(); for (int k = 0; k < 30; ++k) { S->cbxMs = -100000; es.bars.back().close += 0.25f; x->calc(0); }
+        const auto a = std::chrono::steady_clock::now(); for (int k = 0; k < 30; ++k) { S->cbxMs = -100000; S->alMs = -100000; es.bars.back().close += 0.25f; x->calc(0); }
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count() / 30;
         std::printf("INFO calc with the Cob box publish: %.1f ms (ASan)\n", ms); chk(ms < 100, "a calc with the publish: " + std::to_string(ms) + " ms (ASan)"); }
     mock::current = &es; x->destroy(); delete x;

@@ -40,9 +40,11 @@
 #include "WaveStory.h"        // (1.2.0) the read right of the last candle: Trend + one event line (break / level / shortening)
 #include "PullOfLogic.h"       // (1.47.0) the order-flow letters
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
+#include "AlignRead.h"        // (2.0.0) the rotations-in-sync gate (aln), shared with lsBreakout / lsCobSignal
 
 namespace swc {
-static const char* const VERSION = "1.99.8";   // 1.99.8 (Rassul 2026-12-15 18:38 CT "did you implement the signal ? why is there no signal" - his GC TLpoc at 6:36 PM, the pivot not confirmed yet; 18:42 "yes" to "make the delta arrow print on the unconfirmed pivot too"): the delta arrow on the live (provisional) pivot as well
+static const char* const VERSION = "2.0.0";   // 2.0.0 (Rassul 2026-12-15 20:13 CT "signals need to consistent with the rotations, so update cob , bo , rly's etc. to show only when consistent . so the foundation or precondition is that the rotations are in sync , then show the signals"; not in sync = "No signals", "D + 3H", all signals, a grey daily hides): View::gate + AlignRead.h
+// was static const char* const VERSION = "1.99.8";   // 1.99.8 (Rassul 2026-12-15 18:38 CT "did you implement the signal ? why is there no signal" - his GC TLpoc at 6:36 PM, the pivot not confirmed yet; 18:42 "yes" to "make the delta arrow print on the unconfirmed pivot too"): the delta arrow on the live (provisional) pivot as well
 // was static const char* const VERSION = "1.99.7";   // 1.99.7 (Rassul 2026-12-15 17:10-17:22 CT "i want a basic price wave indicator with zigzag and 3ma for the daily too .. similar to the 3 hr", "Yes, a line in the RS box", "build"): lsPriceWaveDaily (ZigZag + 3-MA, no volume at price) and the Align read (alignOf / lastMaState: the daily and 3-hour 3-MA colour, 17:28 "both will have to be red or both will have to be green") for the RS box
 // was static const char* const VERSION = "1.99.6";   // 1.99.6 (Rassul 2026-12-15 16:36 CT "why is linnsofit irt crashing.. fix it"): no logic change here - SweepCob.cpp never asks IRT for the volume at price of a candle older than SWC_VAP_REACH (3-hour 120, 3-minute 2000; the delta fill 40 / 300) - 1.99.4 asked for 75 days of ticks on the 3-hour charts and IRT froze
 // was static const char* const VERSION = "1.99.5";   // 1.99.5 (Rassul 2026-12-15 15:40 CT "remove levels that are not in play", 15:42 "Within 1 ATR of price (Recommended)", 15:43 "go"; key-levels-in-play mockup v1.0): 3-hour key-level lines only where in play (within 1 ATR of the candle), labels only in play at the last candle
@@ -972,7 +974,8 @@ inline Engine liveView(const Engine& E, const Bar* form) {
 struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; int bar = -1; bool thin = false; bool plain = false; bool ctr = false; bool sub2 = false; };   // (1.23.0) small = the 2nd line of a badge (B thrust, Cob level), a smaller font than the badge name   // (1.23.0) ctr = a badge text, centred in its box (x0..x1 = the box)   // (1.8.0) plain = drawn in the regular (not bold) font   // (1.7.0) thin = a 1 px line (the Rly test lines)   // (1.5.0) bar = the pivot bar a ZigZag label / badge belongs to (published so other marks keep clear), -1 = none   // k 0 fill, 1 text (bold 10), 2 line
 struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW; int textH = 14; int lastX = 100000; bool htf = false;   /* (1.80.0) a 3-hour+ chart: compact block boxes, key-level lines */
     std::vector<Prim> keep;
-    std::function<std::string(int, bool)> of; };   // (1.47.0) the host's order-flow letters of a bar for a bullish (true) / bearish turn: footprint A E T D + the nightly's K P I H B   // (1.5.0) pixel boxes other indicators already drew (SignalBoard L / Z / K): our labels and badges go past them
+    std::function<std::string(int, bool)> of;
+    std::function<bool(long long, int)> gate; };   // (2.0.0) the rotations-in-sync gate: gate(candle END time, +1 bullish / -1 bearish) false = the signal is not drawn; empty = no gate   // (1.47.0) the host's order-flow letters of a bar for a bullish (true) / bearish turn: footprint A E T D + the nightly's K P I H B   // (1.5.0) pixel boxes other indicators already drew (SignalBoard L / Z / K): our labels and badges go past them
 static const unsigned C_STP = 0x00FACC15;   // (1.44.0) the Stp badge yellow
 static const bool SHOW_STP = false;    // (1.96.0, Rassul 2026-12-14 10:37 CT "remove these stp badges") the Stp badge at the Rly / Cob origin is not drawn
 static const unsigned C_RLY = 0x003B82F6;   // (1.4.0) the Rly blue (as his HHRly mark)
@@ -1093,8 +1096,9 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* f
       if (LVP_ON || PB_ON) { Prim c; c.k = 2; c.x0 = v.l; c.x1 = right - 1; c.y0 = c.y1 = yOf(LVP_ON ? E.lvpDr : PBR_DR); c.col = C_GREY; P.push_back(c); } }   // (1.66.0) no Pb: no Pb ratio line
     // tags first (Cob, Lvp, Fail), then the ratios of the waves that matter
     for (const Blk& k : blk) { const Wave& w = *k.w; const int xc = (k.x0 + k.x1) / 2;
-        if (w.cob) text(xc, k.y - 2 * v.textH - 1, cobText(w), w.dir > 0 ? C_UP : C_DN, true);
-        else if (w.lvp) text(xc, k.y - 2 * v.textH - 1, "Lvp", C_TXT, true);
+        const long long te = w.e >= 0 && w.e < (int)D.B.size() ? D.B[(size_t)w.e].t : 0;   // (2.0.0 review M4) the tags of signals in sync only
+        if (w.cob) { if (!v.gate || v.gate(te, w.dir)) text(xc, k.y - 2 * v.textH - 1, cobText(w), w.dir > 0 ? C_UP : C_DN, true); }
+        else if (w.lvp) { if (!v.gate || v.gate(te, -w.dir)) text(xc, k.y - 2 * v.textH - 1, "Lvp", C_TXT, true); }
         else if (w.fail) text(xc, k.y - 2 * v.textH - 1, "Fail", C_GREY, true); }
     for (int pass = 0; pass < 2; ++pass) for (const Blk& k : blk) { const Wave& w = *k.w;   // (1.0.4) every wave; the ones that matter first
         const bool key = w.cob || w.lvp || w.fail || w.pbOf >= 0 || w.dr >= E.cobDr - 1e-9;
@@ -1256,7 +1260,10 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         if (w.tpoc && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tpoc", w.dir > 0 ? C_DN : C_UP, pl2, true, pl3 });   // (1.67.0)
         if (w.tlpoc && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "TLpoc", C_TLPOC, w.tpoc ? std::string() : pl2, true, w.tpoc ? std::string() : pl3 });   // (1.90.0) purple; under a Tpoc on one line (the Tpoc carries the level / retracement)
         if (w.toi && !w.tpoc && !w.tlpoc && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tor", w.dir > 0 ? C_DN : C_UP, pl2, true, pl3 });   // (1.48.0)   // (1.43.0) test of the break bar, when no Pb / Tst   // (1.27.0) the test of the break line, the Pb's colour   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
-        if (w.rly && !w.cob) bs.push_back(Bd{ "Rly", C_RLY, rlyBroke(E, kw), true });   /* (1.70.0, Rassul 10:32 "if there is a Cob, there is no need to show a Rly since its already a cob") */   // (1.64.0) the level it broke (was originOf, the origin's order-flow letters)                     // (1.5.0) a badge, as the others
+        if (w.rly && !w.cob) bs.push_back(Bd{ "Rly", C_RLY, rlyBroke(E, kw), true });
+        if (v.gate) {   // (2.0.0) only the badges in sync with the rotations: Cob / Rly point the wave's way, the pullback badges the other way
+            const long long te = E.B[(size_t)w.e].t; const bool okW = v.gate(te, w.dir), okP = v.gate(te, -w.dir);
+            std::vector<Bd> kept; for (const Bd& d : bs) if ((d.s == "Cob" || d.s == "Rly") ? okW : okP) kept.push_back(d); bs.swap(kept); }   /* (1.70.0, Rassul 10:32 "if there is a Cob, there is no need to show a Rly since its already a cob") */   // (1.64.0) the level it broke (was originOf, the origin's order-flow letters)                     // (1.5.0) a badge, as the others
         for (const Bd& d : bs) { const std::string& b2 = d.s; const int bw2 = std::max(std::max(v.textW(b2), d.l2.empty() ? 0 : v.textW(d.l2)), d.l3.empty() ? 0 : v.textW(d.l3)) + BADGE_PAD;
             const int hh = d.l2.empty() ? v.textH : !d.l3.empty() ? 3 * v.textH - 2 * ROW2_CUT : 2 * v.textH - ROW2_CUT;   // (1.76.0) + a 3rd line
             Prim f; f.k = 0; f.col = d.col; f.x0 = p.x1 - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = w.e;
@@ -1271,6 +1278,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
     // (1.13.0) the Rev badge on its candle: green over a bullish Rev candle, red under a bearish one, past what is already placed
     std::vector<Prim> dots;   // (1.31.0) the thrust dot in the middle of each R candle, drawn last (over the candle)
     for (const Wave& w : E.W) { if (w.rev < v.first || w.rev > v.last || w.rev >= (int)E.B.size()) continue;
+        if (v.gate && !v.gate(E.B[(size_t)w.rev].t, -w.dir)) continue;   // (2.0.0)
         const int d = -w.dir; const Bar& b = E.B[(size_t)w.rev]; const std::string s2 = "R";
         {   const int xm = (int)std::lround(v.X(w.rev)), ym = (int)std::lround(v.Y((b.h + b.l) / 2.0)), rr = std::max(2, std::min(4, v.bw / 2));
             if (ym - rr >= v.t && ym + rr <= v.b && xm - rr >= v.l && xm + rr <= v.r) {
@@ -1291,6 +1299,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
     // (1.93.0) the TgPoc badge on the candle that reached the column's TgPoc: violet, "TgPoc" (black) / the extension (white), over the candle after
     // an up Rly / Cob (under it after a down one), past what is already placed
     for (const Wave& w : E.W) { if (w.tgp < 0 || w.tgp < v.first || w.tgp > v.last || w.tgp >= (int)E.B.size()) continue;
+        if (v.gate && !v.gate(E.B[(size_t)w.tgp].t, w.dir)) continue;   // (2.0.0)
         const int d = w.dir; const Bar& b = E.B[(size_t)w.tgp]; char eb[16]; std::snprintf(eb, sizeof eb, "%.2f", w.tge);
         const std::string s1 = "TgPoc", s2 = eb; const int bw2 = std::max(v.textW(s1), v.textW(s2)) + BADGE_PAD, hh = 2 * v.textH - ROW2_CUT;
         Prim f; f.k = 0; f.col = C_TLPOC; const int xc = (int)std::lround(v.X(w.tgp)); f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = w.tgp;
@@ -1313,9 +1322,10 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
     // through the Rly's origin, else the newest candle; and a white "B" inside the first candle of the Rly's wave that CLOSES through that
     // level with a bigger range than the candle before it. Live (from the live view), repaints with the Rly.
     if (RLY_TEST) {
-        const int n = (int)E.B.size(); std::vector<size_t> rl; for (size_t k = 2; k < E.W.size(); ++k) if (E.W[k].rly || E.W[k].cob) rl.push_back(k);   // (1.27.0) Cob waves too
+        const int n = (int)E.B.size(); std::vector<size_t> rl; for (size_t k = 2; k < E.W.size(); ++k) if (E.W[k].rly || E.W[k].cob) rl.push_back(k);   // (1.27.0) Cob waves too; (2.0.0 review M1) every Rly / Cob still ends the line before it
         for (size_t a = 0; a < rl.size(); ++a) { const Wave& r = E.W[rl[a]]; const Wave& q = E.W[rl[a] - 2]; const bool up = r.dir > 0;
             if (q.e < 0 || q.e >= n || r.s < 0 || r.e >= n) continue;
+            if (v.gate && (r.e < 0 || !v.gate(E.B[(size_t)r.e].t, r.dir))) continue;   // (2.0.0) the test line / B of a Rly / Cob in sync only
             double lvl = 0; int bk = breakOf(E, rl[a], lvl);   // (1.33.0) the break line = the highest broken pivot with a break candle (breakPick), else the 1.27.0 line
             if (bk < 0) { lvl = up ? E.B[(size_t)q.e].h : E.B[(size_t)q.e].l; bk = q.e; }
             const double org = r.origin;
@@ -1945,11 +1955,24 @@ inline int lastMaState(const Engine& T) {   // +1 green, -1 red, 0 grey / none
 }
 // the session (17:00 CT start, local seconds; k * 86400 - 7 h = its start) and the 3-hour bucket (0..7: 17-20, 20-23, 23-2, 2-5, 5-8, 8-11, 11-14,
 // 14-16 - the bars of his 3-hour chart) of a bar that ENDS at tEnd
-inline long long alSess(long long tEnd) { const long long a = tEnd - 1 + 7 * 3600; long long k = a / 86400; if (a < 0 && a % 86400) --k; return k; }
-inline int alBucket(long long tEnd) { const long long s0 = alSess(tEnd) * 86400 - 7 * 3600, k = (tEnd - 1 - s0) / 10800; return (int)std::max(0LL, std::min(7LL, k)); }
+// (2.0.0) lastMaState(liveView(E, nullptr)) without copying the engine: the colour of the last CLOSED candle (= the last candle of E) - the leg in
+// progress if it ends there, else the provisional opposite leg if that ends there, else grey (t_align2000 checks it on every candle of 5 charts)
+inline int closedMa(const Engine& E) {
+    const int n = (int)E.B.size(); if (n < MA_N + 1) return 0; const int i = n - 1; int wd = 0;
+    if (E.d != 0 && E.start >= 0 && E.ext > E.start && E.ext < n) {
+        if (E.ext == i) wd = E.d;
+        else { int e2 = E.ext + 1; for (int j = E.ext + 2; j < n; ++j) if (E.d > 0 ? E.B[(size_t)j].l < E.B[(size_t)e2].l : E.B[(size_t)j].h > E.B[(size_t)e2].h) e2 = j;
+            const double sz = E.d > 0 ? E.B[(size_t)E.ext].h - E.B[(size_t)e2].l : E.B[(size_t)e2].h - E.B[(size_t)E.ext].l;
+            if (sz > 0 && e2 == i) wd = -E.d; }
+    } else { for (const Wave& w : E.W) if (w.dir != 0 && w.s >= 0 && w.s < i && i <= w.e) wd = w.dir; }
+    const int st = ma3State(E, i, wd); return st == -2 ? 0 : st;
+}
+inline long long alSess(long long tEnd) { return aln::sess(tEnd); }   // (2.0.0) one definition, in AlignRead.h
+inline int alBucket(long long tEnd) { return aln::bucket(tEnd); }
 static const int AL_MIN_DAYS = 8;
 struct AlignOut { int d = 0, h3 = 0; int nD = 0, n3 = 0; };   // the daily / 3-hour MA colour at the last closed candle (+1 green, -1 red, 0 grey / unknown); nD / n3 = closed daily / 3-hour bars
-struct AlignCache { std::string mkt; double tick = 0; long long kD = LLONG_MIN, k3 = LLONG_MIN; int sD = 0, s3 = 0; };
+struct AlignCache { std::string mkt; double tick = 0; long long kD = LLONG_MIN, k3 = LLONG_MIN; int sD = 0, s3 = 0;
+    std::vector<std::pair<long long, int> > tlD, tlH; };   // (2.0.0) every closed daily (session key) / 3-hour (bucket key) candle's colour at its close, oldest first (warm-up left out)
 // B = the chart's closed bars (t = END, local seconds), per = its seconds per bar (180 .. 3600), form = the forming bar (may be null). The
 // daily / 3-hour bars are built from them (a leading bucket / session the chart does not hold from its start is left out: its high / low
 // would be short); the last one is forming (as on the daily / 3-hour chart: a bar is closed once a later one exists) and does not count; the
@@ -1971,26 +1994,35 @@ inline void alBars(const std::vector<Bar>& B, const Bar* form, int per, std::vec
     }
 }
 inline AlignOut alignOf(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, double tick, AlignCache& C) {
-    AlignOut o; if (per <= 0 || per > 3600 || 10800 % per || (B.empty() && !form)) return o;
+    AlignOut o; if (per <= 0 || per > 10800 || 10800 % per || (B.empty() && !form)) return o;   // (2.0.0) a 3-hour chart too (its daily candles)
     if (C.mkt != mkt || C.tick != tick) { C.kD = C.k3 = LLONG_MIN; C.mkt = mkt; C.tick = tick; }   // another market: walk again
     std::vector<Bar> HD, H3; alBars(B, form, per, HD, H3);
-    auto walk = [&](const std::vector<Bar>& H, int spb, long long& key, int& st) -> int {
+    // (2.0.0) the walk keeps every closed candle's colour (closedMa: O(1) a candle) - the history the signals are judged by; the first warm candles
+    // (8 days / 8 three-hour candles) are left out: unknown
+    auto walk = [&](const std::vector<Bar>& H, int spb, long long& key, int& st, std::vector<std::pair<long long, int> >& tl, bool day, size_t warm) -> int {
+        if (H.size() < 2) { tl.clear(); key = LLONG_MIN; return 0; }
         const size_t nc = H.size() - 1; double sum = 0; for (size_t i = 0; i < nc; ++i) sum += H[i].h + H[i].l + H[i].c;
         const long long k = (long long)nc * 1000003LL ^ H[0].t ^ (H[nc - 1].t << 1) ^ (long long)std::llround(sum / (tick > 0 ? tick : 1e-9));
-        if (k != key) { Engine E; E.htfMode = true; E.setMarket(mkt, tick, spb); for (size_t i = 0; i < nc; ++i) E.addBar(H[i]); st = lastMaState(liveView(E, nullptr)); key = k; }
+        if (k != key) { Engine E; E.htfMode = true; E.setMarket(mkt, tick, spb); tl.clear();
+            for (size_t i = 0; i < nc; ++i) { E.addBar(H[i]); const int c = closedMa(E); if (i + 1 >= warm) tl.push_back(std::make_pair(day ? aln::sess(H[i].t) : aln::bkey(H[i].t), c)); st = c; }
+            key = k; }
         return st; };
     o.nD = HD.empty() ? 0 : (int)HD.size() - 1; o.n3 = H3.empty() ? 0 : (int)H3.size() - 1;
-    o.d = o.nD >= AL_MIN_DAYS ? walk(HD, 86400, C.kD, C.sD) : 0;   // (review L) under 8 closed days the daily walk is unreliable (wrong 15 / 366 with 5 days, 1 / 366 with 10): "-"
-    o.h3 = o.n3 >= MA_N + 1 ? walk(H3, 10800, C.k3, C.s3) : 0;
+    { const int d = walk(HD, 86400, C.kD, C.sD, C.tlD, true, (size_t)AL_MIN_DAYS); o.d = o.nD >= AL_MIN_DAYS ? d : 0; }   // (review L) under 8 closed days the daily walk is unreliable (wrong 15 / 366 with 5 days, 1 / 366 with 10): "-"
+    { const int h = walk(H3, 10800, C.k3, C.s3, C.tlH, false, 8); o.h3 = o.n3 >= MA_N + 1 ? h : 0; }
     return o;
 }
 // the daily / 3-hour chart's own MA colour (lsPriceWaveDaily / lsPriceWaveHTF post it): "<ms>|<state>|<bars>"; false = none, garbled or older than maxAgeMs
-inline bool decPwr(const std::string& v, long long nowMs, long long maxAgeMs, int& d) {
-    d = 0; if (v.empty() || v.size() > 64) return false;
+inline bool decPwr(const std::string& v, long long nowMs, long long maxAgeMs, int& d, long long* tEnd = nullptr) {   // (2.0.0, second review M1) + the poster's last closed candle (END time): "<ms>|<state>|<bars>|<tEnd>"; an older 3-field post = unknown (LLONG_MIN)
+    d = 0; if (tEnd) *tEnd = LLONG_MIN; if (v.empty() || v.size() > 64) return false;
     const size_t a = v.find('|'); if (a == std::string::npos) return false; const size_t b = v.find('|', a + 1); if (b == std::string::npos) return false;
     char* e = nullptr; const long long ms = std::strtoll(v.c_str(), &e, 10); if (!e || *e != '|' || e == v.c_str()) return false;
     if (ms < 0 || nowMs < ms || nowMs - ms > maxAgeMs) return false;   // (review L) a negative / garbage stamp never reads as fresh
     const std::string ds = v.substr(a + 1, b - a - 1); if (ds != "1" && ds != "-1" && ds != "0") return false;
+    const size_t c = v.find('|', b + 1);
+    if (c != std::string::npos) { const std::string ts = v.substr(c + 1); char* e2 = nullptr; const long long t = std::strtoll(ts.c_str(), &e2, 10);
+        if (ts.empty() || ts.size() > 20 || !e2 || *e2 != 0) return false;
+        if (tEnd) *tEnd = t; }
     d = ds == "1" ? 1 : ds == "-1" ? -1 : 0; return true;
 }
 // (1.99.7 review M1) the MA segment that ends on the LAST CLOSED candle is drawn in the colour decided at its close (st = lastMaState of the closed

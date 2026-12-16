@@ -1,0 +1,148 @@
+// AlignRead.h  --  1.1.0 (2026-12-15)  the ROTATIONS-IN-SYNC gate shared by Price Wave, lsBreakout and lsCobSignal (SDK-free, namespace aln)
+// Rassul 2026-12-15 20:13 CT "the other thing is that signals need to consistent with the rotations, so update cob , bo , rly's etc. to show only when
+// consistent . so the foundation or precondition is that the rotations are in sync , then show the signals"; his choices: not in sync (mixed or grey)
+// = "No signals", "D + 3H", all signals (Price Wave 3-minute, the BO indicator, the locked CoB signal, the 3-hour chart vs the daily); 20:2x "Hide
+// (as agreed)" for a grey daily. The rule: a signal shows only when the daily (D) and the 3-hour (3H) 3-MA colours at their last CLOSED candle are both
+// green and the signal is bullish, or both red and it is bearish (17:28 "both will have to be red or both will have to be green", 17:30 "it is based
+// on the last close"). Each signal is judged by the colours at the moment it printed (its candle), so past signals never change.
+//
+// The 3-minute Price Wave chart posts the timeline for its market (process-wide board, BannerBoard.h):
+//   LRA_ALN_<MKT> = "<ms>|<curS>|<curK>|<dNow>|<hNow>|<s:v,s:v,...>|<k:v,k:v,...>"
+//     curS / curK = the session / 3-hour bucket of the forming candle; dNow / hNow = the D / 3H colours there (the Align row's);
+//     then the closed daily candles (session key : colour) and the closed 3-hour candles (bucket key : colour), oldest first.
+// A session key = the CT day a 17:00-16:00 session ends on (local seconds / 86400 after +7 h); a bucket key = session * 8 + 0..7 (17-20, 20-23, 23-2,
+// 2-5, 5-8, 8-11, 11-14, 14-16 = his 3-hour chart's candles). Times are local seconds (bar END times).
+#ifndef ALIGN_READ_H
+#define ALIGN_READ_H
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace aln {
+static const char* const VERSION = "1.1.0";   // 1.1.0 (independent review H1 / H3 / M2 / L5; second review M1 / L5): Hist (a period's colour frozen once
+// used, kept across replays and restarts; a post's colour never replaced by the own walk's; periods only move forward), Reader (a post once read
+// stays in force; candles newer than it = unknown; decoded only when it changed), at() by binary search
+// was static const char* const VERSION = "1.0.0";
+inline long long sess(long long tEnd) { const long long a = tEnd - 1 + 7 * 3600; long long k = a / 86400; if (a < 0 && a % 86400) --k; return k; }
+inline int bucket(long long tEnd) { const long long s0 = sess(tEnd) * 86400 - 7 * 3600, k = (tEnd - 1 - s0) / 10800; return (int)(k < 0 ? 0 : k > 7 ? 7 : k); }
+inline long long bkey(long long tEnd) { return sess(tEnd) * 8 + bucket(tEnd); }
+
+struct Tl { long long ms = -1, curS = 0, curK = 0; int dNow = 0, hNow = 0; std::vector<std::pair<long long, int> > D, H; };
+
+// the D / 3H colours a candle ending at tEnd was judged by: in the current session / bucket the live ones (dNow / hNow), before that the last
+// candle CLOSED before its session / bucket; nothing known = 0
+// (1.1.0, review L5) the colour of the last entry with a key under k; none (older than the history) = 0
+inline int before(const std::vector<std::pair<long long, int> >& L, long long k) {
+    const auto it = std::lower_bound(L.begin(), L.end(), k, [](const std::pair<long long, int>& p, long long x) { return p.first < x; });
+    return it == L.begin() ? 0 : (it - 1)->second;
+}
+inline void at(const Tl& T, long long tEnd, int& d, int& h) {
+    const long long s = sess(tEnd), k = s * 8 + bucket(tEnd);
+    d = s >= T.curS ? T.dNow : before(T.D, s);
+    h = k >= T.curK ? T.hNow : before(T.H, k);
+}
+// the gate: in sync and the signal's way (dir +1 bullish, -1 bearish)
+inline bool show(const Tl& T, long long tEnd, int dir) { int d = 0, h = 0; at(T, tEnd, d, h); return d != 0 && d == h && dir == d; }
+
+inline std::string encode(const Tl& T) {
+    std::string o; char b[64];
+    std::snprintf(b, sizeof b, "%lld|%lld|%lld|%d|%d|", T.ms, T.curS, T.curK, T.dNow, T.hNow); o = b;
+    for (size_t i = 0; i < T.D.size(); ++i) { std::snprintf(b, sizeof b, "%s%lld:%d", i ? "," : "", T.D[i].first, T.D[i].second); o += b; }
+    o += "|";
+    for (size_t i = 0; i < T.H.size(); ++i) { std::snprintf(b, sizeof b, "%s%lld:%d", i ? "," : "", T.H[i].first, T.H[i].second); o += b; }
+    return o;
+}
+inline bool num(const std::string& s, long long& v) { if (s.empty() || s.size() > 20) return false; char* e = nullptr; v = std::strtoll(s.c_str(), &e, 10); return e && *e == 0; }
+inline bool col(long long v) { return v == -1 || v == 0 || v == 1; }
+inline bool list(const std::string& s, std::vector<std::pair<long long, int> >& L) {
+    L.clear(); if (s.empty()) return true; size_t p = 0;
+    while (p <= s.size()) { size_t q = s.find(',', p); if (q == std::string::npos) q = s.size();
+        const std::string it = s.substr(p, q - p); const size_t c = it.find(':'); if (c == std::string::npos) return false;
+        long long k = 0, v = 0; if (!num(it.substr(0, c), k) || !num(it.substr(c + 1), v) || !col(v)) return false;
+        if (!L.empty() && k <= L.back().first) return false;   // ascending, no repeats
+        L.push_back(std::make_pair(k, (int)v)); if (L.size() > 2000) return false; p = q + 1; if (q == s.size()) break; }
+    return true;
+}
+// false = none, garbled, from another clock or older than maxAgeMs
+inline bool decode(const std::string& v, long long nowMs, long long maxAgeMs, Tl& T) {
+    T = Tl(); if (v.empty() || v.size() > 32000) return false;
+    std::vector<std::string> f; size_t p = 0; while (true) { const size_t q = v.find('|', p); f.push_back(v.substr(p, q == std::string::npos ? std::string::npos : q - p)); if (q == std::string::npos) break; p = q + 1; if (f.size() > 8) return false; }
+    if (f.size() != 7) return false;
+    long long ms = 0, s = 0, k = 0, d = 0, h = 0;
+    if (!num(f[0], ms) || !num(f[1], s) || !num(f[2], k) || !num(f[3], d) || !num(f[4], h) || !col(d) || !col(h)) return false;
+    if (ms < 0 || nowMs < ms || nowMs - ms > maxAgeMs) return false;
+    if (!list(f[5], T.D) || !list(f[6], T.H)) { T = Tl(); return false; }
+    T.ms = ms; T.curS = s; T.curK = k; T.dNow = (int)d; T.hNow = (int)h; return true;
+}
+// (1.1.0, review H1 / M2) the history a chart's signals are judged by. walk() = every closed candle's colour from the chart's own walk; use() =
+// the colour actually USED while a period was current, kept at the key just before that period (so at() finds it for every candle of the period)
+// and locked: once used, a period's colour never changes - not when the own walk disagrees later (another contract / data on the daily / 3-hour
+// chart), not after a replay with fewer candles, not after a restart (the file, histText / histParse; every loaded entry is locked).
+struct Hist {
+    std::map<long long, int> v; std::set<long long> lock, post;   // lock = used (or loaded); post = the value came from the daily / 3-hour chart's post
+    void clear() { v.clear(); lock.clear(); post.clear(); }
+    bool walk(const std::vector<std::pair<long long, int> >& W) { bool ch = false;
+        for (const auto& p : W) { if (lock.count(p.first)) continue; const auto it = v.find(p.first); if (it == v.end() || it->second != p.second) { v[p.first] = p.second; ch = true; } }
+        return ch; }
+    // (second review M1) a period's colour while current: a post's colour is never replaced by the own walk's; never a key older than one already
+    // used or loaded (a chart behind the others - an old contract, data not filled in yet - changes nothing)
+    bool use(long long k, int c, bool fromPost = false) {
+        if (!lock.empty() && k < *lock.rbegin()) return false;
+        if (!fromPost && post.count(k)) return false;
+        const auto it = v.find(k); const bool ch = it == v.end() || it->second != c || !lock.count(k) || (fromPost && !post.count(k));
+        v[k] = c; lock.insert(k); if (fromPost) post.insert(k); return ch; }
+    void trim(size_t n) { while (v.size() > n) { lock.erase(v.begin()->first); post.erase(v.begin()->first); v.erase(v.begin()); } }
+    std::vector<std::pair<long long, int> > vec(size_t lastN = (size_t)-1) const {
+        std::vector<std::pair<long long, int> > o; size_t skip = v.size() > lastN ? v.size() - lastN : 0; o.reserve(v.size() - skip);
+        for (const auto& p : v) { if (skip) { --skip; continue; } o.push_back(p); }
+        return o; }
+};
+// the file a chart keeps the USED colours in (the own walk's are worked out again): "ALN1 <MKT>", "D|k:v,...", "H|k:v,...", "PD|k,..." and
+// "PH|k,..." (the keys whose colour came from a post); at most 2000 each, all locked when loaded
+inline std::string histText(const std::string& mkt, const Hist& D, const Hist& H) {
+    std::string o = "ALN1 " + mkt; char b[64];
+    auto put = [&](const Hist& X, const char* tag) { o += "\n"; o += tag; size_t i = 0, skip = X.lock.size() > 2000 ? X.lock.size() - 2000 : 0;
+        for (const long long k : X.lock) { if (skip) { --skip; continue; } const auto it = X.v.find(k); if (it == X.v.end()) continue; std::snprintf(b, sizeof b, "%s%lld:%d", i++ ? "," : "", k, it->second); o += b; } };
+    auto keys = [&](const Hist& X, const char* tag) { o += "\n"; o += tag; size_t i = 0, skip = X.post.size() > 2000 ? X.post.size() - 2000 : 0;
+        for (const long long k : X.post) { if (skip) { --skip; continue; } std::snprintf(b, sizeof b, "%s%lld", i++ ? "," : "", k); o += b; } };
+    put(D, "D|"); put(H, "H|"); keys(D, "PD|"); keys(H, "PH|");
+    return o + "\n";
+}
+inline bool keyList(const std::string& s, std::vector<long long>& K) {
+    K.clear(); if (s.empty()) return true; size_t p = 0;
+    while (true) { size_t q = s.find(',', p); if (q == std::string::npos) q = s.size(); long long k = 0;
+        if (!num(s.substr(p, q - p), k) || (!K.empty() && k <= K.back())) return false;
+        K.push_back(k);
+        if (K.size() > 2000) return false;
+        if (q == s.size()) break;
+        p = q + 1; }
+    return true;
+}
+inline bool histParse(const std::string& txt, const std::string& mkt, Hist& D, Hist& H) {
+    D.clear(); H.clear(); if (txt.size() > 65536) return false;
+    std::vector<std::string> ln; size_t p = 0; while (p < txt.size() && ln.size() < 6) { size_t q = txt.find('\n', p); if (q == std::string::npos) q = txt.size(); std::string l = txt.substr(p, q - p); if (!l.empty() && l.back() == '\r') l.pop_back(); ln.push_back(l); p = q + 1; }
+    if (ln.size() < 5 || ln[0] != "ALN1 " + mkt || ln[1].rfind("D|", 0) != 0 || ln[2].rfind("H|", 0) != 0 || ln[3].rfind("PD|", 0) != 0 || ln[4].rfind("PH|", 0) != 0) return false;
+    std::vector<std::pair<long long, int> > a, c; std::vector<long long> pa, pc;
+    if (!list(ln[1].substr(2), a) || !list(ln[2].substr(2), c) || !keyList(ln[3].substr(3), pa) || !keyList(ln[4].substr(3), pc)) return false;
+    Hist d, h; for (const auto& x : a) { d.v[x.first] = x.second; d.lock.insert(x.first); } for (const auto& x : c) { h.v[x.first] = x.second; h.lock.insert(x.first); }
+    for (const long long k : pa) { if (!d.v.count(k)) return false; d.post.insert(k); }
+    for (const long long k : pc) { if (!h.v.count(k)) return false; h.post.insert(k); }
+    D = d; H = h; return true;
+}
+// (1.1.0, review H3) another indicator's read of the post (lsCobSignal, the Price Wave pane): a post once read stays in force - closed periods
+// never change (the 4-5 PM halt, the weekend, the Price Wave chart closed); a candle newer than the post's current 3-hour candle = unknown
+// (hidden); no post read yet in this chart's life = no gate (drawn as before)
+struct Reader {
+    Tl T; bool ever = false; std::string last;
+    void read(const std::string* v, long long nowMs) { if (!v || (ever && *v == last)) return; Tl x; if (decode(*v, nowMs, 400LL * 86400000LL, x)) { T = x; ever = true; last = *v; } }   // (second review L5) decoded only when it changed
+    bool show(long long tEnd, int dir) const { if (!ever) return true; if (bkey(tEnd) > T.curK) return false; return aln::show(T, tEnd, dir); }
+};
+// the board key of a market (the same market name Price Wave uses, e.g. ES, NQ, EU for 6E)
+inline std::string key(const std::string& mkt) { std::string k = "LRA_ALN_"; for (char c : mkt) if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) k += c; return k; }
+}   // namespace aln
+#endif

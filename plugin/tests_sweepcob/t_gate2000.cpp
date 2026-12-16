@@ -1,0 +1,111 @@
+// t_gate2000.cpp - Price Wave 2.0.0 on the 3-minute chart (host, mock SDK): the rotations-in-sync timeline (alignRead) is built and posted as
+// LRA_ALN_ES, and the drawn badges follow it (Rassul 2026-12-15 20:13 CT "show only when consistent"): both green = bullish badges only, both red =
+// bearish only, no timeline = none; ES research 3-minute candles Nov 24 - Dec 11.
+#define SWC_ZIG 1
+#define SWC_TEST_CLOCK 1
+#include "irtsdk.h"
+namespace mock { Feed feed; Host* current = nullptr; }
+#include "../SweepCob.cpp"
+#include <cstdio>
+#include <ctime>
+#include <fstream>
+#include <set>
+#include <algorithm>
+#include <iterator>
+#include <cmath>
+#include <sys/stat.h>
+static int np = 0, nf = 0;
+static void chk(bool c, const std::string& m) { if (c) ++np; else { ++nf; std::printf("FAIL %s\n", m.c_str()); } }
+static void load(mock::Host& h, const char* f) { std::ifstream in(f); long long t; double o, hi, l, c, v;
+    while (in >> t >> o >> hi >> l >> c >> v) { mock::Bar b; b.time = (unsigned long)t; b.open = (float)o; b.high = (float)hi; b.low = (float)l; b.close = (float)c; b.volume = (unsigned long)v; h.bars.push_back(b); } }
+int main() {
+    setenv("TZ", "UTC", 1); tzset();
+    const std::string root = "gate_tmp", flex = root + "/InvestorRT/rtx/lsFlexLevels";
+    mkdir(root.c_str(), 0755); mkdir((root + "/InvestorRT").c_str(), 0755); mkdir((root + "/InvestorRT/rtx").c_str(), 0755); mkdir(flex.c_str(), 0755);
+    setenv("USERPROFILE", root.c_str(), 1);
+    std::remove((flex + "/SweepCob/align-ES.txt").c_str()); std::remove((flex + "/SweepCob/align-NQ.txt").c_str());   // (2.0.0) no file of an earlier run
+    const std::string kD = bb::key("LRA_PWR_", "ES", 86400, std::string()), k3 = bb::key("LRA_PWR_", "ES", 10800, std::string());
+    mock::Host es; es.symbol = "ESZ6"; es.root = "ES"; es.chart = "es3m"; es.seconds = 180; es.tick = 0.25f; es.barW = 6; es.priceBase = 6780.0f; mock::current = &es;
+    load(es, "es3m_align_1211.txt"); es.visFrom = (int)es.bars.size() - 150; es.visTo = (int)es.bars.size() - 1; swcTestClock = (long long)es.bars.back().time + 60;
+    SWC_CLASS* x = static_cast<SWC_CLASS*>(CreateExtension()); x->calc(0); SWState* S = x->slot_.get(x, false);
+    {   bool walkIn = S && S->tlOk; if (walkIn) { for (const auto& p : S->alC.tlD) if (!(p.first < S->tl.curS - 1) || std::find(S->tl.D.begin(), S->tl.D.end(), p) != S->tl.D.end()) continue; else walkIn = false; }
+        chk(walkIn && S->tl.curS == aln::sess(S->formBar.t) && !S->tl.D.empty() && S->tl.D.back().first == S->tl.curS - 1 && S->tl.D.back().second == S->alD && S->tl.H.back().first == S->tl.curK - 1,
+            "the timeline: this chart's own walk + the colours in force now at the keys before this session / 3-hour candle"); }
+    {   std::string v; aln::Tl T; chk(bb::bbGet("LRA_ALN_ES", v) && aln::decode(v, swcSteady(), 600000, T) && T.D == S->tl.D && T.H == S->tl.H && T.dNow == S->alD && T.hNow == S->al3, "posted as LRA_ALN_ES (" + std::to_string(v.size()) + " chars)"); }
+    const std::set<std::string> names = { "Cob", "Rly", "Tst", "Tbo", "Tpoc", "TLpoc", "Tor", "Pb", "Lvp", "R" };
+    auto drawn = [&](std::map<std::string, int>* by = nullptr) { es.draws.clear(); x->draw(); int c = 0; for (const auto& d : es.draws) if (d.type == "text" && names.count(d.text)) { ++c; if (by) (*by)[d.text]++; } return c; };
+    // what the logic says for the visible candles: badges of signals in sync with the timeline
+    auto expected = [&](int dirOnly) { const swc::Engine& T = S->vOk ? S->V : S->E; int c = 0; const int a = es.visFrom - S->off, z = es.visTo - S->off;
+        for (const swc::Wave& w : T.W) { if (w.e < a || w.e > z) continue; const long long te = T.B[(size_t)w.e].t;
+            if ((w.rly || w.cob) && aln::show(S->tl, te, w.dir) && (dirOnly == 0 || w.dir == dirOnly)) ++c; }
+        return c; };
+    {   // the daily / 3-hour charts say both green: in the current session only bullish signals can show
+        bb::bbSet(kD, std::to_string(swcSteady()) + "|1|425"); bb::bbSet(k3, std::to_string(swcSteady()) + "|1|86"); S->alMs = -100000; x->calc(0);
+        chk(S->tl.dNow == 1 && S->tl.hNow == 1, "both charts green: the timeline's current colours green");
+        std::map<std::string, int> by; drawn(&by);
+        // every drawn Rly / Cob in the current bucket is bullish: none of the visible waves in this session drawn bearish
+        const swc::Engine& T = S->vOk ? S->V : S->E; int bearNow = 0; for (const swc::Wave& w : T.W) if ((w.rly || w.cob) && w.e >= 0 && aln::sess(T.B[(size_t)w.e].t) >= S->tl.curS && w.dir < 0 && aln::show(S->tl, T.B[(size_t)w.e].t, w.dir)) ++bearNow;
+        chk(bearNow == 0, "both green: no bearish Rly / Cob passes the gate today"); }
+    {   // no timeline (e.g. a chart with too few days, before the first read): nothing drawn
+        S->tlOk = false; S->alMs = swcSteady() + 100000; const int n = drawn(); chk(n == 0, "no timeline: no badge (" + std::to_string(n) + ")"); S->alMs = -100000; }
+    {   // everything in sync the bullish way (a test timeline): the drawn Rly / Cob = the logic's bullish ones
+        x->calc(0); aln::Tl G = S->tl; G.D.clear(); G.H.clear(); G.curS = 0; G.curK = 0; G.dNow = 1; G.hNow = 1; S->tl = G; S->alMs = swcSteady() + 100000;
+        std::map<std::string, int> by; drawn(&by); const int want = expected(1);
+        chk(by["Rly"] + by["Cob"] <= want && by["Rly"] + by["Cob"] >= want - 2 && want > 0, "a green timeline: the bullish Rly / Cob drawn (" + std::to_string(by["Rly"] + by["Cob"]) + " of " + std::to_string(want) + ")");
+        G.dNow = -1; G.hNow = -1; S->tl = G; std::map<std::string, int> b2; drawn(&b2); const int want2 = expected(-1);
+        chk(b2["Rly"] + b2["Cob"] <= want2 && b2["Rly"] + b2["Cob"] >= want2 - 2 && want2 > 0, "a red timeline: the bearish ones (" + std::to_string(b2["Rly"] + b2["Cob"]) + " of " + std::to_string(want2) + ")");
+        G.dNow = 1; G.hNow = -1; S->tl = G; chk(drawn() == 0, "mixed: none"); S->alMs = -100000; }
+    {   // (review H2) the Cob box and the RS Signal chip list only the Cobs in sync - judged by the same timeline
+        auto line = [&](cbx::Line& L) { std::string v; return bb::bbGet("LRA_CBX_ES", v) && cbx::decode("ES", v, cbxSteadyMs(), L); };
+        x->calc(0); aln::Tl G = S->tl; G.D.clear(); G.H.clear(); G.curS = 0; G.curK = 0; G.dNow = 1; G.hNow = 1; S->tl = G; S->tlOk = true;
+        S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L; const bool g1 = line(L); int up = 0, dn = 0; for (const auto& c : L.cobs) (c.dir > 0 ? up : dn)++;
+        // the Cobs of the box's window without the gate
+        cbx::Line L0; { const swc::Engine& D = S->vOk ? S->V : S->E; std::vector<cbx::WaveIn> W;
+            for (const swc::Wave& w : D.W) { if (w.s < 0 || w.e < 0 || w.s >= (int)D.B.size() || w.e >= (int)D.B.size()) continue; cbx::WaveIn q; q.tStart = D.B[(size_t)w.s].t; q.tPivot = D.B[(size_t)w.e].t; q.dir = w.dir; q.size = w.size; q.cob = w.cob; q.rly = w.rly; W.push_back(q); }
+            L0 = cbx::lineOf("ES", S->formBar.t, S->tick, W); }
+        int up0 = 0; for (const auto& c : L0.cobs) if (c.dir > 0) ++up0;
+        chk(g1 && dn == 0 && up == up0, "both green: the box lists the bullish Cobs only (" + std::to_string(up) + " of " + std::to_string(L0.cobs.size()) + ")");
+        chk(L.sig.k == 0 || L.sig.dir > 0, "both green: the Signal chip is a bullish Cob or none");
+        G.hNow = -1; S->tl = G; S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L2; chk(line(L2) && L2.cobs.empty() && L2.sig.k == 0, "mixed: no Cob in the box, no Signal chip");
+        chk(L2.up + L2.dn > 0 && std::fabs(L2.up - L0.up) < 1e-9 && std::fabs(L2.dn - L0.dn) < 1e-9, "the RS sums unchanged (every wave still counts)");
+        S->alMs = -100000; }
+    {   // (review H1 / M2) the colours used are kept in lsFlexLevels\SweepCob\align-ES.txt; a restart loads them locked
+        mkdir((flex + "/SweepCob").c_str(), 0755);   // (Windows: the plugin creates it)
+        S->hisWMs = -100000; S->hisDirty = true; S->alMs = -100000; x->calc(0);
+        std::ifstream f((flex + "/SweepCob/align-ES.txt").c_str()); std::string txt((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        std::map<long long, int> lockD, lockH; for (const long long k : S->hisD.lock) lockD[k] = S->hisD.v[k]; for (const long long k : S->hisH.lock) lockH[k] = S->hisH.v[k];
+        aln::Hist d, h; chk(aln::histParse(txt, "ES", d, h) && d.v == lockD && h.v == lockH && d.post == S->hisD.post && !S->hisDirty, "the file written: the used colours (" + std::to_string(txt.size()) + " bytes, " + std::to_string(d.v.size()) + " days, " + std::to_string(h.v.size()) + " 3-hour candles)");
+        // the key before today's session = the daily colour used now; the key before this 3-hour candle = the 3H used now; from the posts
+        const long long cs = aln::sess(S->formBar.t), ck = aln::bkey(S->formBar.t);
+        chk(S->hisD.v.count(cs - 1) && S->hisD.v[cs - 1] == S->alD && S->hisD.lock.count(cs - 1) && S->hisD.post.count(cs - 1) && S->hisH.v.count(ck - 1) && S->hisH.v[ck - 1] == S->al3 && S->hisH.post.count(ck - 1), "the colours in force now kept (locked, from the posts) at the keys before this session / 3-hour candle");
+        // (second review M1) a 3-hour post whose last candle is not the one before this chart's 3-hour candle is not used
+        {   long long prevK = 0; for (size_t i = S->E.B.size(); i-- > 0;) if (aln::bkey(S->E.B[i].t) < ck) { prevK = aln::bkey(S->E.B[i].t); break; }
+            long long tRight = 0; for (size_t i = S->E.B.size(); i-- > 0;) if (aln::bkey(S->E.B[i].t) < ck) { tRight = S->E.B[i].t; break; }   // the 3-hour candle just before this one
+            const long long tWrong = S->formBar.t + 3 * 3600;   // a poster a candle ahead
+            const int own = swc::alignOf(S->E.B, &S->formBar, S->spb, S->E.mkt, S->tick, S->alC).h3, other = own == 1 ? -1 : 1;
+            bb::bbSet(k3, std::to_string(swcSteady()) + "|" + std::to_string(other) + "|86|" + std::to_string(tWrong)); S->alMs = -100000; x->calc(0);
+            chk(S->al3 == own, "a 3-hour post a candle ahead of this chart: not used (the own walk's " + std::to_string(own) + ")");
+            chk(S->hisH.v[ck - 1] == 1, "and the post's colour used before stays for this candle (the own walk never replaces it)");
+            bb::bbSet(k3, std::to_string(swcSteady()) + "|" + std::to_string(other) + "|86|" + std::to_string(tRight)); S->alMs = -100000; x->calc(0);
+            chk(aln::bkey(tRight) == prevK && S->al3 == other && S->hisH.v[ck - 1] == other, "the matching 3-hour post: used");
+            bb::bbSet(k3, std::to_string(swcSteady()) + "|1|86"); S->alMs = -100000; x->calc(0); }
+        // a different colour in the file for an old day: after a restart it wins over the own walk
+        aln::Hist d2 = d; long long old = 0; for (const auto& kv : S->hisD.v) if (!S->hisD.lock.count(kv.first)) { old = kv.first; break; } const int was = S->hisD.v[old];   // a day only the own walk gave
+        d2.v[old] = was == 1 ? -1 : 1; d2.lock.insert(old);
+        { std::ofstream o((flex + "/SweepCob/align-ES.txt").c_str(), std::ios::trunc); o << aln::histText("ES", d2, h); }
+        mock::Host es2 = es; es2.data = nullptr; es2.chart = "es3m_restart"; es2.draws.clear(); mock::current = &es2;   // a second ES 3-minute chart (or IRT restarted)
+        SWC_CLASS* y = static_cast<SWC_CLASS*>(CreateExtension()); y->calc(0); SWState* S2 = y->slot_.get(y, false);
+        chk(old != 0 && S2 && S2 != S && S2->hisD.v.count(old) && S2->hisD.v[old] == (was == 1 ? -1 : 1) && S2->hisD.lock.count(old), "loaded: the file's colour for an old day wins (locked) over the own walk");
+        // (second review M2) one writer per market: the first chart keeps posting and writing, the second only reads
+        chk(S->alnWriter && !S2->alnWriter && S2->alnPosted.empty(), "two ES 3-minute charts: one writer");
+        std::string pv; y->destroy(); delete y; chk(bb::bbGet("LRA_ALN_ES", pv) && !pv.empty(), "the reader removed: the writer's post stays");
+        mock::current = &es;
+        // (review L1 / L3) another market: no timeline / history of the old one; the old market's post and writer claim go
+        x->calc(0); es.symbol = "NQZ6"; es.root = "NQ"; x->calc(0);
+        chk(S->E.mkt == "NQ" && S->hisMkt == "NQ" && S->hisD.lock.size() == 1 && S->hisH.lock.size() == 1 && !S->hisD.lock.count(old), "another market: the ES history and its locks gone (only the colours used now)");
+        std::string w; chk((!bb::bbGet("LRA_ALN_ES", pv) || pv.empty()) && (!bb::bbGet("LRA_ALNW_ES", w) || w.empty()) && bb::bbGet("LRA_ALN_NQ", pv) && !pv.empty(), "the ES post and claim removed with the market change; NQ posted");
+        es.symbol = "ESZ6"; es.root = "ES"; x->calc(0); }
+    mock::current = &es; x->destroy(); delete x;
+    { std::string pv; chk(!bb::bbGet("LRA_ALN_ES", pv) || pv.empty(), "(review L3) the writer removed: its post goes with it"); }
+    std::printf("%s %d pass, %d fail\n", nf ? "FAILED" : "ALL PASS", np, nf); return nf ? 1 : 0;
+}

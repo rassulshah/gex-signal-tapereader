@@ -51,7 +51,8 @@
 
 namespace cobs {
 
-static const char* const VERSION = "1.17.0";   // (1.17.0, Rassul 2026-12-05 "a bullish cob requires at least 3 green consecutive bars and vice versa", "both because cob requires 3 in a row") the CoB wave needs COB_RUN = 3 candles in a row of its colour (runOk)
+static const char* const VERSION = "1.18.0";   // (1.18.0, Rassul 2026-12-15 20:13 CT "signals need to consistent with the rotations ... show only when consistent"; lsCobSignal 1.20.0) fibLayoutIf: the entry lines of the CoBs a caller keeps (the rotations-in-sync gate); fibLayout unchanged
+// was static const char* const VERSION = "1.17.0";   // (1.17.0, Rassul 2026-12-05 "a bullish cob requires at least 3 green consecutive bars and vice versa", "both because cob requires 3 in a row") the CoB wave needs COB_RUN = 3 candles in a row of its colour (runOk)
 // was VERSION = "1.16.0";   // (1.16.0, Rassul 2026-12-02 13:45-13:46 CT "the rev should fit the conditions of the blue bar", "build") the Rev candle must also be a blue-dot candle: Thrust or PIC >= 1.2 and its low below the high of the pullback's pivot candle (revBlue)
 // was VERSION = "1.15.0";   // (1.15.0, Rassul 2026-12-02 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp", "go") a Rev is drawn only when its pullback holds a Price Wave Pb / Lvp (View::pbGate); the Rev rule and its record are unchanged
 // was VERSION = "1.14.0";   // (1.14.0, Rassul 2026-11-30 10:03-10:08 CT "identify the Mub or Mdb ... the markup bar or the markdown bar. it is the trigger and it occurs after the lvp. it is a bar that fits the condition of the blue dot", "it should have the Mdb badge. its strenthline can indicate the br max value and the ratio", "build") after a drawn Lvp, the FIRST candle that fits the thrust dot in the CoB's direction (its colour, Thrust and PIC 1.20+, still at the Lvp pivot) = Mub (bull CoB, green, under the candle) / Mdb (bear CoB, red, over it), strength line "R<BRMax> <thrust>x"; cancelled when price trades through the CoB wave's origin first; decided at the candle's close, never repainted
@@ -811,11 +812,12 @@ inline FibSet fibLines(const Engine& E, const Mark& m)
 static const unsigned C_ENTRY = 0x003B82F6, C_ONE = 0x006B7280;   // entry blue; (13:08) BE at the CoB high in the CoB colour like the targets (C_ONE no longer drawn); was grey = BE (Rassul 13:05 "add one more line for be which will be the cob high"); targets = the CoB's colour, stop = the other
 inline const char* fibName(int k) { static const char* N[] = { "Stop", "38.2%", "BE", "1.272", "1.618", "2.0" }; return N[k >= 0 && k < 6 ? k : 0]; }
 // lines (1 px, solid) from the CoB origin bar to the end bar (the live bar + 1 when open), the name right of the line's end, small
-inline std::vector<Prim> fibLayout(const Engine& E, const View& v)
+// (1.18.0) keep(m) false = that CoB's entry line is not drawn; the other CoBs' lines still end at it (fibLines is unchanged)
+template <class Keep> inline std::vector<Prim> fibLayoutIf(const Engine& E, const View& v, Keep keep)
 {
     std::vector<Prim> P;
     for (const Mark& m : E.marks) {
-        if (!fibDrawn(m)) continue;
+        if (!fibDrawn(m) || !keep(m)) continue;
         const FibSet F = fibLines(E, m); if (F.seg.empty()) continue;
         for (const FibSeg& g : F.seg) {
             if (g.kind != F_ENTRY) continue;   // (1.10.0, Rassul 16:10 CT "only keep the 38.2") the entry line only
@@ -832,6 +834,7 @@ inline std::vector<Prim> fibLayout(const Engine& E, const View& v)
     }
     return P;
 }
+inline std::vector<Prim> fibLayout(const Engine& E, const View& v) { return fibLayoutIf(E, v, [](const Mark&) { return true; }); }
 inline std::string fibStatus(const Engine& E)
 {
     std::string o = "FIB_RULES,1.6.5 targets 1.272/1.618/2.0, entry 38.2%, stop 0 - 1 tick; end: close through 0, session end, next drawn CoB; entry+stop: stop touched, T1 before fill, 3 h; a hit target ends at its hit\n";
