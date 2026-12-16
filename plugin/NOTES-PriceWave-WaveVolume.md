@@ -403,3 +403,12 @@ Rassul 2026-12-15:
   size share the post (last writer).
 - Not verified - needs his IRT: the daily chart's seconds per bar (86400 expected), and that his daily candles are 5 PM - 4 PM sessions (if they are
   RTH-only the 3-minute chart's own walk can differ from the daily chart; the daily chart's post wins whenever lsPriceWaveDaily is on it).
+
+## 1.99.8 (2026-12-15) - the delta arrow on the unconfirmed pivot too
+- Request: Rassul 18:38 CT (his GC 3-minute chart, a TLpoc on the 6:12 -> 6:36 PM pullback up into the LPoc 3719.5) "did you implement the signal ?
+  why is there no signal"; the 6:36 pivot was still the ZigZag's live leg (confirmation needs a candle under the lows of the 3 before it), and 1.99.4
+  drew the arrow on confirmed pivots only. 18:42 "yes" to "make the delta arrow print on the unconfirmed pivot too".
+- SweepCobLogic.h deltaMarks: live (provisional) Tpoc / TLpoc pivots and live pivots at the 3-hour P / LPoc get the arrow too - the pivot candle and
+  the trigger candle still have to be closed. It can move or go when the ZigZag redraws (a new extreme), as the Tpoc / TLpoc badge does.
+- Tests: t_dtlive1998 (6: his GC candles of the evening - the 6:36 live pivot, a Sell at its close with a negative delta, a new high at 6:39 moves it),
+  t_dt1994 (44: a live pivot gets the arrow; a live pivot whose candle is still forming does not). MinGW 0 errors, warnings as 1.99.7.

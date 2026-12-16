@@ -42,7 +42,8 @@
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 
 namespace swc {
-static const char* const VERSION = "1.99.7";   // 1.99.7 (Rassul 2026-12-15 17:10-17:22 CT "i want a basic price wave indicator with zigzag and 3ma for the daily too .. similar to the 3 hr", "Yes, a line in the RS box", "build"): lsPriceWaveDaily (ZigZag + 3-MA, no volume at price) and the Align read (alignOf / lastMaState: the daily and 3-hour 3-MA colour, 17:28 "both will have to be red or both will have to be green") for the RS box
+static const char* const VERSION = "1.99.8";   // 1.99.8 (Rassul 2026-12-15 18:38 CT "did you implement the signal ? why is there no signal" - his GC TLpoc at 6:36 PM, the pivot not confirmed yet; 18:42 "yes" to "make the delta arrow print on the unconfirmed pivot too"): the delta arrow on the live (provisional) pivot as well
+// was static const char* const VERSION = "1.99.7";   // 1.99.7 (Rassul 2026-12-15 17:10-17:22 CT "i want a basic price wave indicator with zigzag and 3ma for the daily too .. similar to the 3 hr", "Yes, a line in the RS box", "build"): lsPriceWaveDaily (ZigZag + 3-MA, no volume at price) and the Align read (alignOf / lastMaState: the daily and 3-hour 3-MA colour, 17:28 "both will have to be red or both will have to be green") for the RS box
 // was static const char* const VERSION = "1.99.6";   // 1.99.6 (Rassul 2026-12-15 16:36 CT "why is linnsofit irt crashing.. fix it"): no logic change here - SweepCob.cpp never asks IRT for the volume at price of a candle older than SWC_VAP_REACH (3-hour 120, 3-minute 2000; the delta fill 40 / 300) - 1.99.4 asked for 75 days of ticks on the 3-hour charts and IRT froze
 // was static const char* const VERSION = "1.99.5";   // 1.99.5 (Rassul 2026-12-15 15:40 CT "remove levels that are not in play", 15:42 "Within 1 ATR of price (Recommended)", 15:43 "go"; key-levels-in-play mockup v1.0): 3-hour key-level lines only where in play (within 1 ATR of the candle), labels only in play at the last candle
 // was static const char* const VERSION = "1.99.4";   // 1.99.4 (Rassul 2026-12-15 09:18-09:32 CT "a buy or sell trigger which is based on delta", delta-trigger-mockup v1.2, "Yes show mockup"): the DELTA ARROW after a Tpoc / TLpoc and at the 3-hour P / LPoc (deltaMarks / dtLayout)
@@ -1700,14 +1701,14 @@ inline bool dtTrigger(const Engine& D, const std::map<long long, double>& dl, in
 inline std::vector<DtMark> deltaMarks(const Engine& D, const std::map<long long, double>& dl, const HtfLv* h3, int nClosed) {
     std::vector<DtMark> out; std::set<int> piv; if (nClosed > (int)D.B.size()) nClosed = (int)D.B.size();
     for (const Wave& p : D.W) {
-        if (!(p.tpoc || p.tlpoc) || p.live || p.e < 0 || p.e >= nClosed || piv.count(p.e)) continue;
+        if (!(p.tpoc || p.tlpoc) || p.e < 0 || p.e >= nClosed || piv.count(p.e)) continue;   // (1.99.8) a live (provisional) pivot too: the arrow can go when the ZigZag redraws, as the Tpoc / TLpoc badge
         piv.insert(p.e); DtMark m; if (dtTrigger(D, dl, p.e, p.dir < 0, nClosed, m)) out.push_back(m); }
     if (h3 && h3->ok && h3->atr > 0 && std::isfinite(h3->atr)) {
         const double tol = HTFLV_AT_ATR * h3->atr;
         int h3From = -1;   // (review S3) the last closed candle that printed the 3-hour wave's extreme (its high / low within half a tick... a 1e-6 band); none in view = the 160-candle limit only
         for (int i = nClosed - 1; i >= 0 && i >= nClosed - 4000; --i) { const Bar& q = D.B[(size_t)i]; if (h3->dir > 0 ? q.h >= h3->ext - 1e-6 * std::fabs(h3->ext) : q.l <= h3->ext + 1e-6 * std::fabs(h3->ext)) { h3From = i; break; } }
         for (const Wave& w : D.W) {
-            if (w.live || w.e < 0 || w.e >= nClosed || w.e < nClosed - DT_H3_BACK || w.dir == 0 || piv.count(w.e)) continue;
+            if (w.e < 0 || w.e >= nClosed || w.e < nClosed - DT_H3_BACK || w.dir == 0 || piv.count(w.e)) continue;   // (1.99.8) live pivots too
             if (w.e <= h3From || w.s < 0 || w.s >= nClosed) continue;   // (review S3) only after the 3-hour extreme printed on this chart
             const double px = w.dir < 0 ? D.B[(size_t)w.e].l : D.B[(size_t)w.e].h, st = w.dir < 0 ? D.B[(size_t)w.s].h : D.B[(size_t)w.s].l; bool hit = false;
             for (const double lv : { h3->P, h3->lpoc }) if (lv > 0 && std::fabs(px - lv) <= tol + 1e-9 && (w.dir < 0 ? st > lv + tol : st < lv - tol)) hit = true;   // (review S3) the wave came to the level from outside its band

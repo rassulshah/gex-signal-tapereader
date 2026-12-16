@@ -27,7 +27,7 @@ static swc::Engine mk(std::map<long long, double>& dl) {
 }
 int main() {
     setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "1.99.7", "VERSION 1.99.4");
+    chk(std::string(swc::VERSION) == "1.99.8", "VERSION 1.99.4");
     std::map<long long, double> dl;
     // ---- the trigger ------------------------------------------------------------------------------------------------------------------------
     {   swc::Engine D = mk(dl); dl[D.B[25].t] = 30;   // the pivot candle +30; the 20 candles before |10| each -> 3.0x
@@ -53,7 +53,8 @@ int main() {
         chk(swc::deltaMarks(D, dl, nullptr, 40).empty(), "no Tpoc / TLpoc: no arrow");
         D.W[0].tlpoc = true; chk(swc::deltaMarks(D, dl, nullptr, 40).size() == 1, "a TLpoc: the arrow");
         D.W[0].tlpoc = false; D.W[0].tst = true; chk(swc::deltaMarks(D, dl, nullptr, 40).empty(), "a Tst alone: no arrow");
-        D.W[0].tst = false; D.W[0].tpoc = true; D.W[0].live = true; chk(swc::deltaMarks(D, dl, nullptr, 40).empty(), "a provisional (live) wave: no arrow");
+        D.W[0].tst = false; D.W[0].tpoc = true; D.W[0].live = true; chk(swc::deltaMarks(D, dl, nullptr, 40).size() == 1, "(1.99.8, Rassul 18:42 'yes') a provisional (live) pivot: the arrow too");
+        chk(swc::deltaMarks(D, dl, nullptr, 25).empty(), "a live pivot whose candle is still forming (not closed): no arrow");
         D.W[0].live = false; chk(swc::deltaMarks(D, dl, nullptr, 25).empty(), "the pivot candle still forming (not closed): no arrow");
         D.W.push_back(D.W[0]); chk(swc::deltaMarks(D, dl, nullptr, 40).size() == 1, "one per pivot"); }
     {   swc::Engine D = mk(dl); D.W[0].dir = 1; D.B[25].h = 102; D.B[25].l = 100.2; dl[D.B[25].t] = -40;   // a bearish Tpoc: an UP pullback's high
