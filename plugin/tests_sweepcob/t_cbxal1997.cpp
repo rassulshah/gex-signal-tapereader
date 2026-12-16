@@ -45,7 +45,7 @@ int main() {
         chk(L1.al.d == L0.al.d && L1.al.h3 == L0.al.h3 && L2.al.d == L0.al.d && L2.al.h3 == L0.al.h3 && L1.al.m3 == L0.al.m3 && L2.al.m3 == L0.al.m3, "the last price +300 / -300: the same colours (D, 3H, 3m)"); f.close = c0; }
     {   // the RS box: the Align header and this market's chip
         bb::bbSet(kD, std::to_string(swcSteady()) + "|1|425"); bb::bbSet(k3, std::to_string(swcSteady()) + "|1|86"); S->cbxMs = -100000; S->alMs = -100000; x->calc(0);
-        es.draws.clear(); x->draw(); bool hdr = false; int green = 0; for (const auto& d : es.draws) { if (d.type == "text" && d.text == "D 3H 3m") hdr = true; if (d.type == "box" && (d.color & 0xFFFFFF) == cbx::UP3[2]) ++green; }
+        es.draws.clear(); x->draw(); bool hdr = false; int green = 0; for (const auto& d : es.draws) { if (d.type == "text" && d.text == "Trend") hdr = true; if (d.type == "box" && (d.color & 0xFFFFFF) == cbx::UP3[2]) ++green; }
         chk(hdr, "the RS box draws the Align row"); chk(green == 8 + (S->m3St > 0 ? 3 : 2) * 9, "both green: the arrow heads (9 rows each) and the 2 px green outline (" + std::to_string(green) + " fills)"); }
     {   // timing: the publish (once a second) with the walk cached
         const auto a = std::chrono::steady_clock::now(); for (int k = 0; k < 30; ++k) { S->cbxMs = -100000; S->alMs = -100000; es.bars.back().close += 0.25f; x->calc(0); }

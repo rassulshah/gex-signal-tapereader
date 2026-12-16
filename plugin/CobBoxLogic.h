@@ -28,7 +28,8 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.13.0";   // (1.13.0, Rassul 2026-12-15 20:38 CT "this needs to be redone because it is way too tall, show me the mockup first", 20:5x form "A: one-line Align row", mockup align-row-mockup.html) the Align row is ONE line: the name + 3 arrow heads, "D 3H 3m" written once as the row name - the chip is as narrow as the RS chip, the 7 markets fit on one row again
+static const char* const VERSION = "1.14.0";   // (1.14.0, Rassul 2026-12-16 04:46 CT "the top row will help with market selection, indicating the 2 arrows are in the same direction ... this will then serve as a gate for taking long or short trades on lower timeframes", 04:47 "yes" to dimming the markets not aligned, mockup align-dim-mockup.html; 04:51 "update the first line to say Trend instead of D 2H 3m") the Align row: a market whose D and 3H arrows do not agree is dimmed (grey name, dark arrows); the row's name "Trend"
+// was static const char* const VERSION = "1.13.0";   // (1.13.0, Rassul 2026-12-15 20:38 CT "this needs to be redone because it is way too tall, show me the mockup first", 20:5x form "A: one-line Align row", mockup align-row-mockup.html) the Align row is ONE line: the name + 3 arrow heads, "D 3H 3m" written once as the row name - the chip is as narrow as the RS chip, the 7 markets fit on one row again
 // was static const char* const VERSION = "1.12.0";   // (1.12.0) Rassul 2026-12-15 17:10-17:22 CT "I think we first need alignment with the daily and the 3 hr", "Yes, a line in the RS box", "build" (mockup daily-price-wave-mockup.html v1.0): the ALIGN row ON TOP of RS (18:01) - per market its name + three arrow heads, the daily (D), 3-hour (3H) and this 3-minute (3m) chart's 3-MA colour at the last closed candle (17:28 "both will have to be red or both will have to be green", 17:30 "it is based on the last close"), the time frame above each, outlined green / red when D and 3H agree; the name left the RS chip; the line's 10th field
 // was static const char* const VERSION = "1.11.1";   // (1.11.1) Rassul 2026-12-13 16:22 CT "you may need to abreviate to LHI and AHI etc.", 16:23 "make the font slightly smaller in the stops run box": the SR and Signal chips show LHI / LLO / AHI / ALO (little space in the RS box)
 // was static const char* const VERSION = "1.11.0";   // 1.11.0 (2026-12-13 Rassul 12:50 CT "currently i have a stoprun line but i want to change it so that it is below the RS line above signal and it is horizontal", 13:10 "keep SR simpler", 13:13 "put SR before the level and time below, the signals will only show Cob signals and not show Rly any more", 14:06 "update and build"; sr-row-hodlod-mockup.html): an SR row between RS and Signal - per market "SR ONH v" over the stop run's time (green = stops under a low were run, red = over a high), "-" none in the last 90 min; the Signal row = the latest Cob only (no Rly)
@@ -321,13 +322,13 @@ inline void outline2(std::vector<Item>& it, int x, int y, int w, int h, unsigned
 inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW, const std::string& rsHdr, int CPAD, int GAP) {   // (1.6.1) the chip padding / gap as parameters
     Layout Lo; if (rs.empty() || maxW < 80 || lineH < 8) return Lo;
     // (1.4.0) each chip row has the HTFR row (one line: the market + its 3-hour arrow) above it, chip for chip in the same columns
-    const int chipH = 2 * lineH, alH = lineH, hH = SHOW_HTFR ? lineH + 1 : 0, gH = SHOW_HTFR ? 2 : 0, hdrW = std::max(std::max(std::max(SHOW_HTFR ? textW("HTFR", false) : 0, textW(rsHdr, false)), textW("Signal", false)), std::max(textW("SR", false), textW("D 3H 3m", false))) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
+    const int chipH = 2 * lineH, alH = lineH, hH = SHOW_HTFR ? lineH + 1 : 0, gH = SHOW_HTFR ? 2 : 0, hdrW = std::max(std::max(std::max(SHOW_HTFR ? textW("HTFR", false) : 0, textW(rsHdr, false)), textW("Signal", false)), std::max(textW("SR", false), textW("Trend", false))) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
     std::vector<Item> it; it.reserve(rs.size() * 12 + 4);
     int x = xs, y = y0 + 2, right = x;
     auto headers = [&](int yy) {
         if (SHOW_HTFR) it.push_back(Item{ 2, x0 + PAD, yy, x0 + PAD + hdrW, yy + lineH, C_DIM, "HTFR", 0 });
         const int ya = yy + hH + gH, yr = ya + alH + 2;   // (1.12.0, Rassul 18:01 "put align on top of RS") the Align row first, then RS / SR / Signal
-        it.push_back(Item{ 2, x0 + PAD, ya, x0 + PAD + hdrW, ya + lineH, C_DIM, "D 3H 3m", 0 });   // (1.13.0) one line, the time frames as its name
+        it.push_back(Item{ 2, x0 + PAD, ya, x0 + PAD + hdrW, ya + lineH, C_DIM, "Trend", 0 });   // (1.14.0, 04:51 "say Trend instead of D 2H 3m"; 1.13.0 one line, "D 3H 3m")
         it.push_back(Item{ 2, x0 + PAD, yr, x0 + PAD + hdrW, yr + lineH, C_DIM, rsHdr, 0 });
         it.push_back(Item{ 2, x0 + PAD, yr + lineH + 2 + lineH / 2, x0 + PAD + hdrW, yr + lineH + 2 + lineH / 2 + lineH, C_DIM, "SR", 0 });   // (1.11.0)
         it.push_back(Item{ 2, x0 + PAD, yr + lineH + 2 + chipH + 2 + lineH / 2, x0 + PAD + hdrW, yr + lineH + 2 + chipH + 2 + lineH / 2 + lineH, C_DIM, "Signal", 0 }); };
@@ -361,10 +362,11 @@ inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW,
             // a green / red outline when D and 3H agree (aligned)
             // (1.13.0, 20:38 "way too tall", form "A") ONE line: the name, then the 3 arrow heads (D, 3H, 3m - the order the row name gives)
             const int ya = y + hH + gH, sx = x + (w - wA) / 2;
-            it.push_back(Item{ 1, sx, ya, sx + wPre, ya + lineH, c.al.ok ? C_TXT : C_DIM, c.pre, 0 });
             const int v3[3] = { c.al.ok ? c.al.d : 0, c.al.ok ? c.al.h3 : 0, c.al.ok ? c.al.m3 : 0 };
+            const bool alg = v3[0] && v3[0] == v3[1];   // (1.14.0, 04:46 / 04:47) in sync = a market to trade (its signals show); not in sync = dimmed: grey name, dark arrows
+            it.push_back(Item{ 1, sx, ya, sx + wPre, ya + lineH, alg ? C_TXT : C_DIM, c.pre, 0 });
             for (int k = 0; k < 3; ++k) { const int cx = sx + wPre + 4 + k * (alSw + alG) + alSw / 2;
-                if (v3[k]) it.push_back(Item{ 4, cx - aw / 2, ya + 3, cx - aw / 2 + aw, ya + lineH - 3, v3[k] > 0 ? UP3[2] : DN3[2], "", v3[k] });
+                if (v3[k]) it.push_back(Item{ 4, cx - aw / 2, ya + 3, cx - aw / 2 + aw, ya + lineH - 3, v3[k] > 0 ? UP3[alg ? 2 : 0] : DN3[alg ? 2 : 0], "", v3[k] });
                 else { const int wd = textW("-", true); it.push_back(Item{ 1, cx - wd / 2, ya, cx - wd / 2 + wd, ya + lineH, C_DIM, "-", 0 }); } }
             if (v3[0] && v3[0] == v3[1]) outline2(it, x, ya, w, alH, v3[0] > 0 ? UP3[2] : DN3[2]);
         }

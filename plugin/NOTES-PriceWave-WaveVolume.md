@@ -472,3 +472,15 @@ Rassul 2026-12-15:
 - gex-build.bat: AlignRead.h added to the header list of every plugin that includes SweepCobLogic.h (SweepCob, SweepCobZig, PriceWaveHTF,
   PriceWaveDaily, PriceWaveHTFPane, WaveVolumeHTF, BlockProfile, LiqProfile, LiquidityColumn, MoneyFlow, Momentum) and of CobSignal.
 
+## 2.0.1 (2026-12-16) - the "Trend" row for market selection (CobBoxLogic 1.14.0)
+- Rassul 04:46 CT: "the bottom line is that the top row will help with market selection, indicating the 2 arrows are in the same direction . the two
+  arrows are for the daily and the 3 hr .. When they do this they indicate a market is rotating up or down indicating rotation markdown on higher
+  timeframes ... this will then serve as a gate for taking long or short trades on lower timeframes. by seeing singals that are indifify trend
+  continuation (breakout + pullback tests) or trend reversals (cob) in that direction"; 04:47 "yes" to dimming the markets not aligned (mockup
+  dimrow1/align-dim-mockup.html, his 8:38 PM box); 04:48 "GC shows the two arrows down for daily and 3 hr, so now i will wait for breakdown or cob on
+  it"; 04:51 "update the first line to say Trend instead of D 2H 3m".
+- The RS box's top row is named "Trend"; a market whose D and 3H arrows are not both green or both red is dimmed (grey name, the darkest green / red
+  arrows); aligned markets keep the white name, bright arrows and the 2 px outline. Nothing else changes; the box height is the same.
+- lsRevReadMarks (asked 2026-12-15): nothing to gate - it draws only the A / E sequence letters and the Ex badge (context); I / Rev / FT / Tst / Bk /
+  Sw / Cx have not been drawn since early December.
+

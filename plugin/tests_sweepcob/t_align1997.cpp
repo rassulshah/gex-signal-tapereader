@@ -1,3 +1,4 @@
+#include <map>
 // t_align1997.cpp - Price Wave 1.99.7 / CobBoxLogic 1.12.0 (Rassul 2026-12-15 17:10 CT "I think we first need alignment with the daily and the 3 hr",
 // 17:28 "both the daily and the 3hr are both rotating up or down and have closes below the 3ma, so both will have to be red or both will have to be
 // green", 17:30 "it is based on the last close"): swc::lastMaState = the colour ma3Layout draws at the last candle; swc::alBars / alignOf build
@@ -111,8 +112,8 @@ int main() {
         std::vector<cbx::RsChip> rs = { mk("ES", true, 1, 1, 1), mk("NQ", true, -1, -1, 1), mk("CL", true, 1, -1, -1), mk("GC", true, 0, 1, 0), mk("HG", false, 0, 0, 0), mk("NG", true, 1, 1, -1), mk("6E", true, -1, 0, 1) };
         const int lineH = 15; const cbx::Layout A = cbx::rsLayout(rs, 0, 0, 2400, lineH, tw);
         chk(A.w > 0 && A.h == 2 + lineH + 2 + lineH + 2 + 2 * lineH + 2 + 2 * lineH + 3, "(CobBoxLogic 1.13.0, 20:38 'way too tall', form A) one chip row: a one-line Align + RS + SR + Signal (" + std::to_string(A.h) + " px)");
-        int hA = -1, hR = -1, hS = -1; for (const auto& i : A.items) if (i.k == 2) { if (i.s == "D 3H 3m") hA = i.y0; if (i.s == "RS") hR = i.y0; if (i.s == "Signal") hS = i.y0; }
-        chk(hA >= 0 && hR > hA && hS > hR, "the Align row first (named \"D 3H 3m\"), then RS, then Signal");
+        int hA = -1, hR = -1, hS = -1; for (const auto& i : A.items) if (i.k == 2) { if (i.s == "Trend") hA = i.y0; if (i.s == "RS") hR = i.y0; if (i.s == "Signal") hS = i.y0; }
+        chk(hA >= 0 && hR > hA && hS > hR, "the Align row first (named \"Trend\", CobBoxLogic 1.14.0 - 04:51 \"say Trend instead of D 2H 3m\"), then RS, then Signal");
         const int yA = 2, yR = 2 + lineH + 2;
         auto inA = [&](const cbx::Item& i) { return i.y0 >= yA - 1 && i.y1 <= yA + lineH; };
         auto inR = [&](const cbx::Item& i) { return i.y0 >= yR && i.y1 <= yR + lineH; };
@@ -120,12 +121,18 @@ int main() {
         chk(names == 7 && rsNames == 0, "the market names in the Align chips, none left in the RS chips");
         int up = 0, dn = 0, gOut = 0, rOut = 0, dash = 0, lab[3] = { 0, 0, 0 }; bool above = true;
         for (const auto& i : A.items) { if (!inA(i)) continue;
-            if (i.k == 4) { if (i.col == cbx::UP3[2] && i.dir > 0) ++up; else if (i.col == cbx::DN3[2] && i.dir < 0) ++dn; }
+            if (i.k == 4) { if ((i.col == cbx::UP3[2] || i.col == cbx::UP3[0]) && i.dir > 0) ++up; else if ((i.col == cbx::DN3[2] || i.col == cbx::DN3[0]) && i.dir < 0) ++dn; }
             if (i.k == 0 && i.col == cbx::UP3[2]) ++gOut; if (i.k == 0 && i.col == cbx::DN3[2]) ++rOut;
             if (i.k == 1 && i.s == "-") ++dash;
             if (i.k == 2) { const int k = i.s == "D" ? 0 : i.s == "3H" ? 1 : i.s == "3m" ? 2 : -1; if (k >= 0) { ++lab[k];
                 for (const auto& j : A.items) if (j.k == 4 && inA(j) && j.x0 < i.x1 && i.x0 < j.x1 && !(j.y0 >= i.y1 - 1)) above = false; } } }
         chk(up == 9 && dn == 6, "arrow heads: 9 green up, 6 red down (" + std::to_string(up) + " / " + std::to_string(dn) + ")");
+        {   // (1.14.0, 04:46 / 04:47 "yes") market selection: D and 3H agree = white name + bright arrows; otherwise dimmed (grey name, darkest arrows)
+            int bU = 0, bD = 0, dU = 0, dD = 0; std::map<std::string, unsigned> nameCol;
+            for (const auto& i : A.items) { if (!inA(i)) continue; if (i.k == 4) { if (i.col == cbx::UP3[2]) ++bU; else if (i.col == cbx::DN3[2]) ++bD; else if (i.col == cbx::UP3[0]) ++dU; else if (i.col == cbx::DN3[0]) ++dD; }
+                if (i.k == 1 && i.s.size() == 2 && i.s != "-") nameCol[i.s] = i.col; }
+            chk(bU == 6 && bD == 3 && dU == 3 && dD == 3, "bright arrows for ES / NQ / NG (in sync), dark for CL / GC / 6E (" + std::to_string(bU) + " " + std::to_string(bD) + " " + std::to_string(dU) + " " + std::to_string(dD) + ")");
+            chk(nameCol["ES"] == cbx::C_TXT && nameCol["NQ"] == cbx::C_TXT && nameCol["NG"] == cbx::C_TXT && nameCol["CL"] == cbx::C_DIM && nameCol["GC"] == cbx::C_DIM && nameCol["HG"] == cbx::C_DIM && nameCol["6E"] == cbx::C_DIM, "the names: white in sync, grey otherwise (no read too)"); }
         chk(gOut == 16 && rOut == 8, "outlined (2 px) where D and 3H agree: ES, NG green, NQ red (" + std::to_string(gOut) + " / " + std::to_string(rOut) + " fills)");
         chk(dash == 6 && lab[0] == 0 && lab[1] == 0 && lab[2] == 0, "grey / unknown = \"-\" (GC D and 3m, 6E 3H, HG all three); the time frames only in the row name (" + std::to_string(dash) + ")");
         (void)above;
