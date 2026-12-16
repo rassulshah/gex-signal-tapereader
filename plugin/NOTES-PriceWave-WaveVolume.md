@@ -484,3 +484,37 @@ Rassul 2026-12-15:
 - lsRevReadMarks (asked 2026-12-15): nothing to gate - it draws only the A / E sequence letters and the Ex badge (context); I / Rev / FT / Tst / Bk /
   Sw / Cx have not been drawn since early December.
 
+
+## 2.0.2 (2026-12-16) - the 3-hour R1 / R2 / S1 / S2 and the 3-hour spring / upthrust on the 3-BAR ZigZag; the daily ZigZag ratios
+- Rassul 04:53 CT: "I also want you to update the sp and ut to be based on 3 bar instead , do you understand" and "I also want R1 R2 and S1 and S2
+  lines drawn , similar to the way they are now , but using 3bar instead of 1 bar"; form: Sp / Ut = "3-hour spring / upthrust (Recommended)" (the CoB
+  sweep of a 3-hour S1 / S2 / R1 / R2), "Replace with 3-bar (Recommended)", "Go, mockup first" (sr3m2/sr3-mockup.html: ES R1 7118.50 / R2 7126 ->
+  R1 7126 / R2 7197.75 at 8:54 PM Dec 15; GC the same levels; 3-hour pivots over 8 sessions ES 15 -> 10, GC 24 -> 13).
+- Rassul 05:01-05:02 CT: "the zig zags should have prices ... i dont see it on the dly price wave"; form "ZigZag prices", then (correction: the
+  3-hour numbers are wave ratios) "Same as 3-hour (Recommended)"; mockup dlab1/daily-zigzag-ratios-mockup.html (ES / GC daily).
+- ONE set of 3-hour levels everywhere, on his 3-bar High / Low ZigZag of the 3-hour bars (a leg turns when a 3-hour bar takes out the lows / highs
+  of the 3 bars before it; the same rule as Price Wave's own ZigZag):
+  - cobs::Htf (CobSignalLogic.h 1.19.0): lsCobSignal 1.21.0's R1 / R2 / S1 / S2 lines and the CoB's 3-hour sweep (checkWaveHtf), Price Wave's
+    3-hour levels and Cob 3-hour sweep, CobCheck.h (Wave Volume), WavePOC's CoB.
+  - hsr::Walk (HtfSr.h 1.1.0): lsHtfSR 1.1.0, the Limit Profile's levels, HodLod / NowLevels, Stop Spike, Reversal Read (+ Marks), Vol Read /
+    Range Read.
+  - analytics/lra/trade_def.py htf_levels (HTF_ZZ_BARS = 3): the locked CoB definition's 3-hour sweep in the nightly CoB study (cob3h_score,
+    hodlod_sweep, level_setups follow). Parity: Python = cobs::Htf = hsr::Walk on 20,122 ES 3-minute bars, 0 differences.
+  - The HOURLY walks stay 1-bar (Price Wave's hourly walk calls Htf::step; LevelMarks' PivWalk) - only the 3-hour levels were asked for.
+    hsr::Walk::zz = 1 keeps the 1-bar walk for t_bk17's PivWalk parity check only. ls3hBO (Bo3hLogic.h) has its own walk: unchanged.
+- Daily Price Wave: the ratio at each ZigZag pivot (swc::zigRatios: bold 10 pt, green over a high / red under a low, 4 px off the pivot, the next row
+  out on overlap; the newest pivot's label ends at the last candle instead of being dropped). Nothing else on the daily.
+- gex-build.bat: RevRead now lists HtfSr.h, WavePOC lists CobSignalLogic.h (they include them; without it they would not rebuild).
+- Independent review (review_2002/FINDINGS.md): the walk is right - step3 = Price Wave's own 3-bar engine, parity 0 differences on 179,586
+  random bars (cobs::Htf = hsr::Walk = trade_def; zz 1 = the old walk; pivots = swc::Engine's). Fixed: H1 the two lines above in
+  gex-build.bat; M1 cob3h_score 1.0.1 PARITY_FROM 2026-12-17 (the record file keeps 1-bar decisions before the install); M3 the texts that
+  still said 1-bar (lsCobSignal / lsHtfSR descriptions, the HTF_RULES status line 1.19.0, comments in CobSignalLogic.h, CobBoxLogic.h,
+  LevelMarks.h, Bo3hLogic.h, SweepCobLogic.h). Open: M2 ls3hBO's own SP / UT badges still walk 1 bar (asked Rassul); CobCheck.h's Win table
+  was measured on the 1-bar CoB set (the nightly cob3h_score re-checks every cell); a chart holding under ~4 days can show a different R1 / S1
+  (the 3-bar walk needs up to ~85 hours of history to settle, was ~50).
+- Tests: Price Wave 34 suites as 2.0.1 (t_tune the same 3 old failures); t_pwd1997 26/0 (new: the ratios on a tall pane, 5 of 5 pivots, value /
+  colour / side, inside, no overlap; one per wave over the whole chart 66 / 66); test_htfsr 98/0 (ES parity 0 / 20,122); test_cobsignal_htf
+  48/1 (the old line-109 failure), _190 6/0; 29 consumer suites (HodLod, LevelMarks, Stop Spike, VolRange, Breakout, Turn, ZzoCob, review,
+  sqm, flow read) the same as before except t_hl2440 (3h keys now R1 3894.0 / S1 3502.9; the Bk R1 check uses the 3-bar R1) and t_bk17
+  (PivWalk parity against zz 1). MinGW (real irtsdk.h) 27 builds: 0 errors, the same warnings.
+- Not verified - needs his IRT: the R1 / R2 / S1 / S2 lines on his charts after the restart (ES at 8:54 PM Dec 15: R1 7126, R2 7197.75).

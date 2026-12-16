@@ -43,7 +43,8 @@
 #include "AlignRead.h"        // (2.0.0) the rotations-in-sync gate (aln), shared with lsBreakout / lsCobSignal
 
 namespace swc {
-static const char* const VERSION = "2.0.1";   // 2.0.1 (Rassul 2026-12-16 04:46-04:51 CT): CobBoxLogic 1.14.0 - the RS box's top row named "Trend", the markets whose D and 3H do not agree dimmed (market selection)
+static const char* const VERSION = "2.0.2";   // 2.0.2 (Rassul 2026-12-16): the daily chart's ZigZag ratios (zigRatios, 05:01-05:02 "the zig zags should have prices ... i dont see it on the dly price wave", "Same as 3-hour"); the 3-hour R1 / R2 / S1 / S2 and the 3-hour spring / upthrust of the Cob from the 3-bar ZigZag (CobSignalLogic 1.19.0 Htf::step3, 04:53 "using 3bar instead of 1 bar")
+// was static const char* const VERSION = "2.0.1";   // 2.0.1 (Rassul 2026-12-16 04:46-04:51 CT): CobBoxLogic 1.14.0 - the RS box's top row named "Trend", the markets whose D and 3H do not agree dimmed (market selection)
 // was static const char* const VERSION = "2.0.0";   // 2.0.0 (Rassul 2026-12-15 20:13 CT "signals need to consistent with the rotations, so update cob , bo , rly's etc. to show only when consistent . so the foundation or precondition is that the rotations are in sync , then show the signals"; not in sync = "No signals", "D + 3H", all signals, a grey daily hides): View::gate + AlignRead.h
 // was static const char* const VERSION = "1.99.8";   // 1.99.8 (Rassul 2026-12-15 18:38 CT "did you implement the signal ? why is there no signal" - his GC TLpoc at 6:36 PM, the pivot not confirmed yet; 18:42 "yes" to "make the delta arrow print on the unconfirmed pivot too"): the delta arrow on the live (provisional) pivot as well
 // was static const char* const VERSION = "1.99.7";   // 1.99.7 (Rassul 2026-12-15 17:10-17:22 CT "i want a basic price wave indicator with zigzag and 3ma for the daily too .. similar to the 3 hr", "Yes, a line in the RS box", "build"): lsPriceWaveDaily (ZigZag + 3-MA, no volume at price) and the Align read (alignOf / lastMaState: the daily and 3-hour 3-MA colour, 17:28 "both will have to be red or both will have to be green") for the RS box
@@ -435,7 +436,7 @@ static const bool RLY_TEST = true;   // (1.7.0) the Rly test lines and the B bre
 static const double RLY_PAST_X = 0.33;   // (1.42.0) rule 6
 static const double RLY_TR_X = 3.0; static const int RLY_TR_N = 10, RLY_HI_N = 20, RLY_AVG_N = 20;
 // (1.4.0, Rassul 07:36 CT "the htf is the 60 min and its direction") the 60-minute direction per bar: 60-min bars built from the chart's bars
-// (hour buckets by bar START), walked with the same swing rule as cobs::Htf (an up swing turns down on a 60-min LOW below the previous
+// (hour buckets by bar START), walked with cobs::Htf::step, the 1-bar rule (the 3-hour levels walk 3 bars since 2.0.2; this hourly read does not) (an up swing turns down on a 60-min LOW below the previous
 // 60-min bar's low, and back up on a HIGH above its high), the forming 60-min bar included - as his CI_HTFRotation's mixed-periodicity read
 inline std::vector<int> hourDir(const Engine& E) {
     std::vector<int> out(E.B.size(), 0); std::vector<cobs::HBar> H; int d = 0, ext = 0; std::vector<std::pair<int, int> > piv;
@@ -1941,6 +1942,24 @@ inline std::vector<Prim> zigLines(const Engine& T, const View& v) {
         p.x0 = (int)std::lround(v.X(w.s)); p.y0 = (int)std::lround(v.Y(w.dir < 0 ? T.B[(size_t)w.s].h : T.B[(size_t)w.s].l));
         p.x1 = (int)std::lround(v.X(w.e)); p.y1 = (int)std::lround(v.Y(w.dir > 0 ? T.B[(size_t)w.e].h : T.B[(size_t)w.e].l));
         P.push_back(p); }
+    return P;
+}
+// (2.0.2, Rassul 2026-12-16 05:01-05:02 CT "the zig zags should have prices ... i see it on the 3h ... but i dont see it on the dly price wave", form
+// "Same as 3-hour") lsPriceWaveDaily: each wave's ratio at its pivot (its size vs the average of the last 20 waves of its direction, "-" = a down
+// wave), placed as zigLayout places its ratio - 4 px off the pivot, over a high / under a low, the next row out when it would cover another one
+inline std::vector<Prim> zigRatios(const Engine& T, const View& v) {
+    std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || T.B.size() < 2) return P;
+    for (const Wave& w : T.W) {
+        if (!(w.dr > 0) || w.e < 0 || w.e >= (int)T.B.size() || w.e < v.first || w.e > v.last) continue;
+        const bool up = w.dir > 0; const std::string s = ratioText(w.dr, true, w.dir); const int tw = v.textW(s);
+        const int x = (int)std::lround(v.X(w.e)), y = (int)std::lround(v.Y(up ? T.B[(size_t)w.e].h : T.B[(size_t)w.e].l));
+        Prim t; t.k = 1; t.s = s; t.col = up ? C_UP : C_DN; t.x0 = x - tw / 2; t.x1 = t.x0 + tw; t.bar = w.e;
+        const int xr = std::min(v.r, v.lastX); if (t.x1 > xr) { t.x0 = xr - tw; t.x1 = xr; }   // the newest pivot: ends at the last candle, not dropped
+        int edge = up ? y - 4 : y + 4; bool ok = false;
+        for (int k = 0; k < 4 && !ok; ++k) { t.y0 = up ? edge - v.textH : edge; t.y1 = t.y0 + v.textH; ok = t.y0 >= v.t && t.y1 <= v.b && t.x0 >= v.l && t.x1 <= std::min(v.r, v.lastX);
+            for (const Prim& q : P) if (ok && hits(t, q)) ok = false;
+            if (!ok) edge = up ? t.y0 - 2 : t.y1 + 2; }
+        if (ok) P.push_back(t); }
     return P;
 }
 // (1.99.7) THE ALIGN READ for the RS box's Align row (Rassul 17:28 CT "our first step will be to identify rotational alignement where both the

@@ -18,21 +18,22 @@ int main(int argc, char** argv)
         std::printf("%s bars %ld differences %ld | %s\n", argv[a], n, diff, hsr::statusText(last, 0.25, (int)W.HB.size(), 180).c_str());
         CHECK(n > 1000); CHECK(diff == 0);
     }
-    // 2. a hand-made walk: 3-hour bars fed as 3-hour bars (a 180-min chart)
+    // 2. a hand-made walk: 3-hour bars fed as 3-hour bars (a 180-min chart) - (1.1.0) the 3-BAR walk: a swing turns only when a bar takes out the
+    //    lows / highs of the 3 bars before it
     {   hsr::Walk W; long long t = 86400LL * 100 + 20 * 3600;   // a bar ending 20:00 = the 17-20 bar
-        struct R { double h, l, c; }; const R r[] = { {100,95,99}, {104,98,103}, {103,96,97}, {99,92,93}, {98,93,97}, {101,96,100}, {100,94,95} };
+        struct R { double h, l, c; }; const R r[] = { {100,95,99}, {104,98,103}, {103,97,98}, {102,96,97}, {101,94,95}, {99,92,93}, {98,93,97}, {103,95,102}, {105,100,104} };
         hsr::Snap s; for (const R& x : r) { hsr::Bar b; b.t = t; b.h = x.h; b.l = x.l; b.c = x.c; s = W.add(b, 10800); t += 10800; }
-        // up to 104 (bar 1); bar 2 lower low -> pivot high 104; down to 92 (bar 3); bar 4 higher high? 98 < 99 no; bar 5 h 101 > 98 -> pivot low 92; up; bar 6 (forming) l 94 < 96 and no new high -> pivot high 101
-        CHECK(s.r1 == 101); CHECK(s.r2 == 104); CHECK(s.s1 == 92); CHECK(s.s2 == 92); CHECK(s.dir == -1);
-        CHECK(s.r1ok && s.r2ok && s.s1ok);
-        CHECK((int)W.HB.size() == 7);
-        auto v = hsr::standing(s, 0.25); CHECK(v.size() == 3); CHECK(v[0].name == "R1" && v[0].px == 101 && v[0].side == 1); CHECK(v[1].name == "R2" && v[1].px == 104); CHECK(v[2].name == "S1" && v[2].px == 92 && v[2].side == -1);
-        // a completed bar closing above R2 breaks R1 and R2 once a later bar exists
-        hsr::Bar b; b.t = t; b.h = 106; b.l = 99; b.c = 105; s = W.add(b, 10800); t += 10800;
-        b.t = t; b.h = 105.5; b.l = 103; b.c = 104; s = W.add(b, 10800);
-        v = hsr::standing(s, 0.25); bool anyR = false; for (auto& q : v) if (q.side > 0) anyR = true;
+        // up to 104 (bar 1); bars 2 / 3 do not take out the 3 lows before them; bar 4 does -> pivot high 104; down to 92 (bar 5); bar 7 takes out the 3 highs -> pivot low 92; bar 8 (forming) 105
+        CHECK(W.piv.size() == 2); CHECK(s.r1 == 104); CHECK(s.r2 == 104); CHECK(s.s1 == 92); CHECK(s.s2 == 92); CHECK(s.dir == 1); CHECK(s.ext == 105);
+        CHECK(s.r1ok && s.s1ok);
+        CHECK((int)W.HB.size() == 9);
+        auto v = hsr::standing(s, 0.25); CHECK(v.size() == 2); CHECK(v[0].name == "R1" && v[0].px == 104 && v[0].side == 1); CHECK(v[1].name == "S1" && v[1].px == 92 && v[1].side == -1);
+        CHECK(hsr::statusText(s, 0.25, 9, 10800).find("3-bar High/Low ZigZag") != std::string::npos);
+        // a completed bar closing above R1 breaks it once a later bar exists
+        hsr::Bar b; b.t = t; b.h = 106; b.l = 103; b.c = 105.5; s = W.add(b, 10800); t += 10800;
+        b.t = t; b.h = 106.5; b.l = 104; b.c = 104.5; s = W.add(b, 10800);
         std::printf("after break: r1 %.2f ok %d r2 %.2f ok %d s1 %.2f ok %d\n", s.r1, s.r1ok, s.r2, s.r2ok, s.s1, s.s1ok);
-        CHECK(!(s.r1 == 101 && s.r1ok)); CHECK(!(s.r2 == 104 && s.r2ok)); (void)anyR;
+        CHECK(!(s.r1 == 104 && s.r1ok)); CHECK(s.s1 == 92 && s.s1ok);
     }
     // 2b. (review) a 3-hour chart: the short last bar of the session (14:00 - 16:00, stamped 16:00) is its own bar, never merged into 11 - 14
     {   hsr::Walk W; hsr::Bar b; const long long day = 86400LL * 200;

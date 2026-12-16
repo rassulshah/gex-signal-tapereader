@@ -51,7 +51,8 @@
 
 namespace cobs {
 
-static const char* const VERSION = "1.18.0";   // (1.18.0, Rassul 2026-12-15 20:13 CT "signals need to consistent with the rotations ... show only when consistent"; lsCobSignal 1.20.0) fibLayoutIf: the entry lines of the CoBs a caller keeps (the rotations-in-sync gate); fibLayout unchanged
+static const char* const VERSION = "1.19.0";   // (1.19.0, Rassul 2026-12-16 04:53 CT "I also want R1 R2 and S1 and S2 lines drawn , similar to the way they are now , but using 3bar instead of 1 bar", "update the sp and ut to be based on 3 bar instead"; form: the 3-hour spring / upthrust, "Replace with 3-bar", "Go, mockup first" - sr3-mockup.html) the 3-hour R1 / R2 / S1 / S2 and the 3-hour spring / upthrust (the CoB sweep) from the 3-BAR High / Low ZigZag of the 3-hour bars (Htf::step3 - a swing turns only when a 3-hour bar takes out the low / high of the 3 before it, as Price Wave); Htf::step (1-bar) kept for the hourly walk that uses it
+// was static const char* const VERSION = "1.18.0";   // (1.18.0, Rassul 2026-12-15 20:13 CT "signals need to consistent with the rotations ... show only when consistent"; lsCobSignal 1.20.0) fibLayoutIf: the entry lines of the CoBs a caller keeps (the rotations-in-sync gate); fibLayout unchanged
 // was static const char* const VERSION = "1.17.0";   // (1.17.0, Rassul 2026-12-05 "a bullish cob requires at least 3 green consecutive bars and vice versa", "both because cob requires 3 in a row") the CoB wave needs COB_RUN = 3 candles in a row of its colour (runOk)
 // was VERSION = "1.16.0";   // (1.16.0, Rassul 2026-12-02 13:45-13:46 CT "the rev should fit the conditions of the blue bar", "build") the Rev candle must also be a blue-dot candle: Thrust or PIC >= 1.2 and its low below the high of the pullback's pivot candle (revBlue)
 // was VERSION = "1.15.0";   // (1.15.0, Rassul 2026-12-02 13:05-13:08 CT "update the rev tag so it requires a pb or a lvp", "go") a Rev is drawn only when its pullback holds a Price Wave Pb / Lvp (View::pbGate); the Rev rule and its record are unchanged
@@ -243,8 +244,9 @@ inline std::string lvpLine(const LvpMark& m) {
 
 // ---- (1.7.0) THE 3-HOUR SUPPORT / RESISTANCE (his setHrlyLvls on a 180-min chart) built from the chart's own bars.
 //   3-hour bars from 5:00 PM CT (17-20, 20-23, 23-2, 2-5, 5-8, 8-11, 11-14, 14-17); the forming bar counts, as on his live chart.
-//   ZigZag  his 1-bar High / Low ZigZag as IRT walks it: up while highs extend, turns down on a bar with a lower low than the bar
-//           before and no new high (mirror); a bar that makes both keeps the extreme (no split inside the bar).
+//   ZigZag  (1.19.0) his 3-BAR High / Low ZigZag (step3, as Price Wave's own ZigZag): up while highs extend, turns down on a bar whose low
+//           is below the lows of the 3 bars before it and no new high (mirror); a bar that makes both keeps the extreme. Was the 1-bar
+//           walk (step: a lower low than the bar before) - step stays for Price Wave's HOURLY walk only.
 //   R1 = the last confirmed pivot high, R2 = the higher of the last two;  S1 = the last confirmed pivot low, S2 = the lower of the last two.
 //   standing = no COMPLETED 3-hour bar since that pivot has closed beyond the level (a closed break is a break, not a spring / upthrust).
 //   Each chart bar keeps the four values as they stood at its close: decided once, never repainted.
@@ -263,15 +265,29 @@ struct Htf {
         if (d == 1) { if (b.h > H[(size_t)ext].h) ext = i; else if (b.l < p.l && i != ext) { out.push_back(std::make_pair(ext, 1)); ext = i; d = -1; } }
         else        { if (b.l < H[(size_t)ext].l) ext = i; else if (b.h > p.h && i != ext) { out.push_back(std::make_pair(ext, -1)); ext = i; d = 1; } }
     }
+    // (1.19.0) THE 3-HOUR WALK: his 3-bar High / Low ZigZag (Price Wave's rule, SweepCobLogic.h REV_BARS 3): an up swing turns down only when a 3-hour bar's
+    // low is under the lows of the 3 bars before it (a down swing the mirror); a bar making a new extreme keeps it. step (1-bar) stays for its other users.
+    static const int ZZ_BARS = 3;
+    static void step3(const std::vector<HBar>& H, int i, int& d, int& ext, std::vector<std::pair<int, int>>& out) {
+        if (i < 1 || i >= (int)H.size()) return;
+        if (d == 0) { d = H[1].h >= H[0].h ? 1 : -1; ext = 0; }
+        const HBar& b = H[(size_t)i];
+        if (d == 1) { if (b.h > H[(size_t)ext].h) ext = i;
+            else if (i >= ZZ_BARS && i != ext) { double m = H[(size_t)i - 1].l; for (int q = 2; q <= ZZ_BARS; ++q) m = std::min(m, H[(size_t)(i - q)].l);
+                if (b.l < m) { out.push_back(std::make_pair(ext, 1)); ext = i; d = -1; } } }
+        else        { if (b.l < H[(size_t)ext].l) ext = i;
+            else if (i >= ZZ_BARS && i != ext) { double m = H[(size_t)i - 1].h; for (int q = 2; q <= ZZ_BARS; ++q) m = std::max(m, H[(size_t)(i - q)].h);
+                if (b.h > m) { out.push_back(std::make_pair(ext, -1)); ext = i; d = 1; } } }
+    }
     HSnap add(const Bar& b, int perSec) {
         HSnap o; if (perSec <= 0 || perSec >= HTF_SECS || HTF_SECS % perSec != 0) return o;
         const long long k = floorDiv(b.t - perSec - 7200, HTF_SECS);          // 17:00 = 7200 s past a 3-hour boundary of the day
         if (HB.empty() || k != HB.back().k) {
-            if (!HB.empty()) step(HB, (int)HB.size() - 1, d, ext, piv);       // the bar that just completed joins the walk
+            if (!HB.empty()) step3(HB, (int)HB.size() - 1, d, ext, piv);       // the bar that just completed joins the walk
             HBar n; n.k = k; n.h = b.h; n.l = b.l; n.c = b.c; HB.push_back(n);
         } else { HBar& n = HB.back(); n.h = std::max(n.h, b.h); n.l = std::min(n.l, b.l); n.c = b.c; }
         const int last = (int)HB.size() - 1; int d2 = d, e2 = ext; std::vector<std::pair<int, int>> extra;
-        step(HB, last, d2, e2, extra);                                         // the forming bar, as the live chart walks it
+        step3(HB, last, d2, e2, extra);                                         // the forming bar, as the live chart walks it
         if (d2 == 0) return o;
         o.dir = d2; o.ext = d2 > 0 ? HB[(size_t)e2].h : HB[(size_t)e2].l;
         int hi[2] = { -1, -1 }, lo[2] = { -1, -1 }, nh = 0, nl = 0;
@@ -873,7 +889,7 @@ inline std::vector<Prim> htfLayout(const Engine& E, const View& v)
 }
 inline std::string htfStatus(const Engine& E)
 {
-    std::string o = "HTF_RULES,1.7.1 3-hour bars from 17:00 CT (forming bar counts); 1-bar High/Low ZigZag; R1 = last pivot high, R2 = higher of the last 2; S1 = last pivot low, S2 = lower of the last 2; standing = no completed 3-hour bar closed beyond; the CoB origin = the 3-hour swing's extreme beyond a standing level, the wave back through it; window = the 5:00 PM session start to 11:00 AM CT\n";
+    std::string o = "HTF_RULES,1.19.0 3-hour bars from 17:00 CT (forming bar counts); 3-bar High/Low ZigZag; R1 = last pivot high, R2 = higher of the last 2; S1 = last pivot low, S2 = lower of the last 2; standing = no completed 3-hour bar closed beyond; the CoB origin = the 3-hour swing's extreme beyond a standing level, the wave back through it; window = the 5:00 PM session start to 11:00 AM CT\n";
     if (!E.hs.empty()) { const HSnap& h = E.hs.back(); char b[200]; std::snprintf(b, sizeof b, "HTF,R1=%.6g%s,R2=%.6g%s,S1=%.6g%s,S2=%.6g%s,swing %s\n", h.r1, h.r1ok ? "" : " broken", h.r2, h.r2ok ? "" : " broken", h.s1, h.s1ok ? "" : " broken", h.s2, h.s2ok ? "" : " broken", h.dir > 0 ? "up" : h.dir < 0 ? "down" : "-"); o += b;
         const double tk = E.tick > 0 ? E.tick : 1; auto rt = [tk](double v) { return std::isfinite(v) ? std::round(v / tk) * tk : v; };
         std::snprintf(b, sizeof b, "HTFNOW,%.10g,%d,%.10g,%d,%.10g,%d,%.10g,%d,%d,%.10g\n", rt(h.r1), h.r1ok ? 1 : 0, rt(h.r2), h.r2ok ? 1 : 0, rt(h.s1), h.s1ok ? 1 : 0, rt(h.s2), h.s2ok ? 1 : 0, h.dir, rt(h.ext)); o += b; }   // r1,ok,r2,ok,s1,ok,s2,ok,swing,swing extreme (for the MQ Reader)

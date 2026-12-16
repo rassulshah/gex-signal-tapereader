@@ -31,11 +31,14 @@ int main() {
     auto keysAt = [&](size_t n) { std::vector<nowl::Key> k = file; hsr::Walk W; hsr::Snap s; for (size_t i = 0; i < n; ++i) { hsr::Bar q; q.t = A[i].t; q.h = A[i].h; q.l = A[i].l; q.c = A[i].c; s = W.add(q, 180); }
         for (const hsr::Lv& z : hsr::standing(s, tick)) { k.push_back(nowl::Key{ z.name, z.px }); }
         return k; };
+    auto r1Ticks = [&](const std::vector<nowl::Key>& k) { for (const nowl::Key& q : k) if (q.name == "R1") return std::to_string(std::llround(q.px / tick)); return std::string("0"); };
     auto lineAt = [&](size_t n, const std::string& wy, const std::vector<nowl::Key>& keys) { std::vector<nowl::Bar> B; for (size_t i = 0; i < n; ++i) if (A[i].t >= s0) B.push_back(A[i]);
         const std::vector<nowl::Mark> marks = nowl::parseWy(wy, tick, B.front().t - 180, B.back().t); return nowl::plain(nowl::segments(nowl::compute(B, marks, keys, B.back().c, tick))); };
     { const std::vector<nowl::Key> k = keysAt(A.size()); bool r1 = false, s1 = false, s2 = false;
-      for (const nowl::Key& q : k) { if (q.name == "R1" && std::fabs(q.px - 3691.0) < 1e-6) r1 = true; if (q.name == "S1" && std::fabs(q.px - 3599.9) < 1e-6) s1 = true; if (q.name == "S2" && std::fabs(q.px - 3502.9) < 1e-6) s2 = true; }
-      C(r1 && s1 && s2, "the 3h keys at 2:15 PM: R1 3691.0, S1 3599.9, S2 3502.9 (his 180-minute chart)");
+      // (lsHtfSR 1.1.0, Rassul 2026-12-16 04:53 CT "R1 R2 and S1 and S2 lines ... using 3bar instead of 1 bar") the 3-BAR walk: R1 3894.0, S1 3502.9 (R2 = R1,
+      // S2 = S1: not repeated); the 1-bar walk had R1 3691.0, S1 3599.9, S2 3502.9
+      for (const nowl::Key& q : k) { if (q.name == "R1" && std::fabs(q.px - 3894.0) < 1e-6) r1 = true; if (q.name == "S1" && std::fabs(q.px - 3502.9) < 1e-6) s1 = true; if (q.name == "S2" || q.name == "R2") s2 = true; }
+      C(r1 && s1 && !s2, "the 3h keys at 2:15 PM (3-bar walk): R1 3894.0, S1 3502.9, no R2 / S2 apart from them");
       const std::string a = lineAt(A.size(), wyNew, k), b = lineAt(A.size(), wyOld, k);
       C(a == "Next {\xE2\x86\x93 PFH} {\xE2\x86\x91 R1} \xE2\x94\x82 LAST BK \xE2\x86\x91 ONH", "GC 2:15 PM with 0.24.0's marks: " + a);
       C(b == "Next {\xE2\x86\x93 PFH} {\xE2\x86\x91 R1} \xE2\x94\x82 LAST BK \xE2\x86\x91 LHI", "the same with the live (0.23.0) marks: the last MAJOR break is LHI 7:27 AM (the 1hL breaks after it are not named): " + b); }
@@ -51,7 +54,7 @@ int main() {
     { size_t n = 0; while (n < A.size() && A[n].t <= D + 7 * 3600 + 57 * 60) ++n; ++n;   // + the forming 8:00 candle
       const std::vector<nowl::Key> k = keysAt(n); const std::string st = std::to_string(D + 7 * 3600 + 57 * 60 + nowl::E1904);
       const std::string bk = lineAt(n, "WY|1|GC|180|0.24.0\n" + st + "|Bk|1|ONH|36364|V99+\n", k), swH = lineAt(n, "WY|1|GC|180|0.23.0\n" + st + "|Sw|1|PhrL|36125|V99+\n", k);
-      const std::string swM = lineAt(n, "WY|1|GC|180|0.24.0\n" + st + "|Sw|1|ONL|36125|V99+\n", k), bkH = lineAt(n, "WY|1|GC|180|0.24.0\n" + st + "|Bk|1|1hH|36270|V99+\n", k), bk3 = lineAt(n, "WY|1|GC|180|0.24.0\n" + st + "|Bk|1|R1|36364|V99+\n", k);
+      const std::string swM = lineAt(n, "WY|1|GC|180|0.24.0\n" + st + "|Sw|1|ONL|36125|V99+\n", k), bkH = lineAt(n, "WY|1|GC|180|0.24.0\n" + st + "|Bk|1|1hH|36270|V99+\n", k), bk3 = lineAt(n, "WY|1|GC|180|0.24.0\n" + st + "|Bk|1|R1|" + r1Ticks(k) + "|V99+\n", k);   // (1.1.0) at the 3-bar R1
       // (2026-12-07 nightly FIX FIRST) NowLevels 1.9.1 / lsHodLod 2.59.2, Rassul 2026-12-02 "The break to remove is the badge that is displayed in the price chart":
       // no BREAK badge; the line falls through to the Next levels and the Last Bk part names the broken level (was: [BREAK] {ONH} / [BREAK] {R1})
       C(!nowl::NL_BREAK && !has(bk, "BREAK]") && has(bk, "Next") && has(bk, "LAST BK \xE2\x86\x91 ONH"), "a Bk ONH mark on the closed candle: no BREAK badge (12-02), Next + LAST BK ONH - " + bk);

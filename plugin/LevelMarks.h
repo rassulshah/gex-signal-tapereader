@@ -155,7 +155,7 @@ struct H3 { long long r1 = 0, r2 = 0, s1 = 0, s2 = 0; bool has(long long px) con
     bool has4(long long px) const { return px > 0 && (px == h4h || px == h4l); }
     bool has3(long long px) const { return px > 0 && (px == h3h || px == h3l); } };
 // (1.17.0) THE HOURLY PIVOTS and THE 4-HOUR HIGH / LOW, walked by the host over the chart's candles (any bar size dividing the block):
-//   PivWalk = HtfSr.h's hsr::Walk with the block size as a parameter (1 hour, blocks on the clock hour): his 1-bar High / Low ZigZag, the
+//   PivWalk = HtfSr.h's hsr::Walk 1-bar walk (zz = 1; the 3-hour levels walk 3 bars since 2026-12-16) with the block size as a parameter (1 hour, blocks on the clock hour): his 1-bar High / Low ZigZag, the
 //   forming block counts, R1 = the last confirmed pivot high, R2 = the higher of the last two, S1 / S2 the same for lows, standing = no
 //   COMPLETED block since the pivot has closed beyond it. Blk4 = the high / low of the last COMPLETED 4-hour block (17-21, 21-01, 01-05,
 //   05-09, 09-13, 13-17 CT). t = the candle END, local seconds of an epoch that starts on a local midnight (IRT's own times).

@@ -107,8 +107,8 @@ struct Line { std::string mkt; long long now = 0, sess = 0; double up = 0, dn = 
               struct Al { bool ok = false; int d = 0, h3 = 0, m3 = 0; } al; };   // (1.12.0) the Align read: d / h3 / m3 = the daily / 3-hour / 3-minute chart's 3-MA colour at its last closed candle (+1 green, -1 red, 0 grey / unknown)
 
 // (1.4.0) the 3-hour rotation: 3-hour bars from 5 PM CT built from the chart's own bars (the forming one counts), his 1-bar High / Low
-// ZigZag on them (a bar making both a new extreme and a break keeps the extreme) - the same walk as trade_def.htf_levels "dir" and the
-// Cob's 3-hour S1 / S2 / R1 / R2. B = bars with .t (END, local seconds) .h .l; per = seconds per bar. Returns +1 up, -1 down, 0 unknown.
+// ZigZag on them (a bar making both a new extreme and a break keeps the extreme). Hidden (SHOW_HTFR false); still the 1-bar walk - the
+// 3-hour levels (trade_def.htf_levels, the Cob's 3-hour S1 / S2 / R1 / R2) walk 3 bars since 2026-12-16. B = bars with .t (END, local seconds) .h .l; per = seconds per bar. Returns +1 up, -1 down, 0 unknown.
 template <class BarT> inline int htfDir(const std::vector<BarT>& B, long long per) {
     static const long long HTF = 10800;
     if (per <= 0 || per >= HTF || HTF % per || B.size() < 2) return 0;

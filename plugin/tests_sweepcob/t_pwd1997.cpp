@@ -28,7 +28,7 @@ int main() {
     mkdir(root.c_str(), 0755); mkdir((root + "/InvestorRT").c_str(), 0755); mkdir((root + "/InvestorRT/rtx").c_str(), 0755); mkdir(flex.c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
     const std::string key = bb::key("LRA_PWR_", "ES", 86400, std::string());
-    chk(std::string(SWC_NAME) == "PriceWaveDaily" && std::string(swc::VERSION) == "2.0.1", "lsPriceWaveDaily 2.0.1");
+    chk(std::string(SWC_NAME) == "PriceWaveDaily" && std::string(swc::VERSION) == "2.0.2", "lsPriceWaveDaily 2.0.2");
     mock::Host es; es.symbol = "ESH7"; es.root = "ES"; es.chart = "esD"; es.seconds = 86400; es.tick = 0.25f; es.barW = 3; es.priceBase = 7050.0f; mock::current = &es;
     load(es, "d_es_1215.txt"); chk(es.bars.size() > 400, "the ES daily candles: " + std::to_string(es.bars.size()));
     es.visFrom = (int)es.bars.size() - 10; es.visTo = (int)es.bars.size() - 1; swcTestClock = (long long)es.bars.back().time;
@@ -38,14 +38,17 @@ int main() {
     const auto t0 = std::chrono::steady_clock::now(); x->calc(0); const double ms0 = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     x->calc(0); es.draws.clear(); x->draw();
     SWState* S = x->slot_.get(x, false); chk(S && S->spb == 86400 && S->E.htf() && S->E.B.size() == es.bars.size() - 1, "a daily chart: the 3-hour+ rules, every closed candle fed");
-    {   int lines = 0, other = 0; std::vector<unsigned> got; for (const auto& d : es.draws) { if (d.type == "line") { ++lines; got.push_back(d.pen & 0xFFFFFF); } else if (d.type != "move") ++other; }
+    {   int lines = 0, other = 0, texts = 0; std::vector<std::string> gotT; std::vector<unsigned> got; for (const auto& d : es.draws) { if (d.type == "line") { ++lines; got.push_back(d.pen & 0xFFFFFF); } else if (d.type == "text") { ++texts; gotT.push_back(d.text); } else if (d.type != "move") ++other; }
         // what the chart should draw: the MA, then the ZigZag lines, those crossing the pane (the mock: x = 50 + bar * 3, y = 1000 - (price - 7050) * 20)
         swc::View v; v.l = 0; v.t = 0; v.r = 2000; v.b = 1000; v.first = es.visFrom - S->off; v.last = es.visTo - S->off; v.bw = 3; v.htf = true;
         v.X = [S](int j) { return 50.0 + (j + S->off) * 3; }; v.Y = [](double p) { return 1000.0 - (p - 7050.0) * 20; }; v.textW = [](const std::string& t) { return (int)t.size() * 7; };
         const swc::Engine& T = S->vOk ? S->V : S->E; std::vector<swc::Prim> P = swc::ma3Layout(T, v); swc::ma3PinLast(P, v, (int)S->E.B.size() - 1, S->pwrSt); const std::vector<swc::Prim> Z = swc::zigLines(T, v); P.insert(P.end(), Z.begin(), Z.end());
         std::vector<unsigned> want; int nMa = 0, nZ = 0; for (size_t i = 0; i < P.size(); ++i) { const auto& p = P[i]; if (std::max(p.x0, p.x1) < 0 || std::min(p.x0, p.x1) > 2000 || std::max(p.y0, p.y1) < 0 || std::min(p.y0, p.y1) > 1000) continue;
             want.push_back(p.col); (i < P.size() - Z.size() ? nMa : nZ)++; }
-        chk(other == 0 && lines == (int)want.size() && got == want && nMa > 0 && nZ > 0, "draws only lines: the MA then the ZigZag, the ones crossing the pane, in their colours (" + std::to_string(lines) + " = " + std::to_string(nMa) + " MA + " + std::to_string(nZ) + " ZigZag)");
+        chk(other == 0 && lines == (int)want.size() && got == want && nMa > 0 && nZ > 0, "draws the MA then the ZigZag lines, the ones crossing the pane, in their colours (" + std::to_string(lines) + " = " + std::to_string(nMa) + " MA + " + std::to_string(nZ) + " ZigZag)");
+        // (2.0.2, 05:01-05:02 "the zig zags should have prices ... i dont see it on the dly price wave", "Same as 3-hour") + the ratio at each pivot inside the pane
+        { std::vector<std::string> wantT; for (const auto& p : swc::zigRatios(T, v)) if (p.y0 >= 0 && p.y1 <= 1000 && p.x0 >= 0 && p.x1 <= 2000) wantT.push_back(p.s);
+          chk(texts == (int)wantT.size() && gotT == wantT, "+ the ZigZag ratios inside the pane, nothing else written (" + std::to_string(texts) + ")"); std::printf("INFO daily pane: %d lines, %d ratio labels\n", lines, texts); }
         std::set<unsigned> cols; for (const auto& p : P) cols.insert(p.col);
         bool ok = true; for (unsigned c : cols) if (c != swc::C_UP && c != swc::C_DN && c != swc::C_MA_GREY) ok = false;
         chk(ok && cols.count(swc::C_UP) && cols.count(swc::C_DN) && cols.count(swc::C_MA_GREY), "green / red ZigZag and MA, grey MA only");
@@ -53,6 +56,33 @@ int main() {
     {   swc::View v; v.first = 0; v.last = 1 << 30; v.X = [](int j) { return (double)j; }; v.Y = [](double p) { return p; }; v.htf = true;
         const swc::Engine& T = S->vOk ? S->V : S->E; const size_t nz = swc::zigLines(T, v).size(), nm = swc::ma3Layout(T, v).size();
         chk(nz > 20 && nm > 300 && swc::zigLines(T, v).back().dash, "the ZigZag over the whole chart, the live leg dashed (" + std::to_string(nz) + " waves, " + std::to_string(nm) + " MA segments)"); }
+    {   // (2.0.2) a tall pane over the last 30 candles: the host WRITES the ratio at each pivot - its value, green over a high / red under a low,
+        // inside the pane, left of the last candle, never two on top of each other
+        const int keepF = es.visFrom, keepB = es.paneBottom; const float keepP = es.priceBase;
+        es.visFrom = (int)es.bars.size() - 30; double lo = 1e18, hi = -1e18; for (int j = es.visFrom; j <= es.visTo; ++j) { lo = std::min(lo, (double)es.bars[(size_t)j].low); hi = std::max(hi, (double)es.bars[(size_t)j].high); }
+        es.priceBase = (float)(lo - 10.0); es.paneBottom = (int)std::lround((hi - lo + 20.0) * 20.0);
+        es.draws.clear(); x->draw();
+        const swc::Engine& T = S->vOk ? S->V : S->E; const int lastX = std::min(es.paneRight, 50 + ((int)es.bars.size() - 1) * es.barW + std::max(1, (int)es.ppb) / 2 + 1);   // as the host: the last candle's centre + half the pixels per bar
+        int nT = 0, okT = 0, inside = 0, clash = 0; std::vector<const mock::Draw*> L;
+        for (const auto& d : es.draws) if (d.type == "text") { ++nT; L.push_back(&d);
+            const int top = 2 * d.y - d.b; const bool in = d.x >= 0 && d.r <= lastX + 2 && top >= 0 && d.b <= es.paneBottom; if (in) ++inside;
+            for (const auto& w : T.W) { if (!(w.dr > 0) || w.e < es.visFrom - S->off || w.e > es.visTo - S->off) continue;
+                const int bx = 50 + (w.e + S->off) * es.barW; if (std::abs((d.x + d.r) / 2 - bx) > 2 && !(d.r >= lastX - 1 && d.x <= bx && bx <= d.r)) continue;   // centred on its pivot, or the newest one moved left to end at the last candle
+                const bool up = w.dir > 0; const double py = es.paneBottom - ((up ? T.B[(size_t)w.e].h : T.B[(size_t)w.e].l) - es.priceBase) * 20.0;
+                if (d.text == swc::ratioText(w.dr, true, w.dir) && (d.color & 0xFFFFFF) == (up ? swc::C_UP : swc::C_DN) && (up ? d.b <= py - 3 : top >= py + 3)) { ++okT; break; } } }
+        for (size_t i = 0; i < L.size(); ++i) for (size_t j = i + 1; j < L.size(); ++j) if (L[i]->x < L[j]->r && L[j]->x < L[i]->r && std::abs(L[i]->y - L[j]->y) < 12) ++clash;
+        int vis = 0; for (const auto& w : T.W) if (w.dr > 0 && w.e >= es.visFrom - S->off && w.e <= es.visTo - S->off) ++vis;
+        std::printf("INFO tall pane, 30 candles: %d waves end in view, %d ratios written, %d right, %d inside, %d overlaps\n", vis, nT, okT, inside, clash);
+        chk(vis >= 3 && nT == vis && okT == nT && inside == nT && clash == 0, "the host writes the ratio at the pivots in view (" + std::to_string(nT) + " of " + std::to_string(vis) + "), value / colour / side right (" + std::to_string(okT) + "), inside and left of the last candle, no overlap");
+        es.visFrom = keepF; es.paneBottom = keepB; es.priceBase = keepP; }
+    {   // (2.0.2) the ratios over the whole chart: one per wave (its size vs the last 20 of its direction), over a high / under a low, the right colour
+        swc::View v; v.l = 0; v.t = 0; v.r = 1 << 20; v.b = 1 << 24; v.first = 0; v.last = 1 << 30; v.lastX = 1 << 30; v.textH = 14; v.X = [](int j) { return 100.0 + j * 40.0; }; v.Y = [](double p) { return 8000000.0 - p * 1000.0; }; v.textW = [](const std::string& t) { return (int)t.size() * 7; };
+        const swc::Engine& T = S->vOk ? S->V : S->E; const auto R = swc::zigRatios(T, v); int nW = 0, okN = 0; for (const auto& w : T.W) if (w.dr > 0) ++nW;
+        for (const auto& p : R) { const swc::Wave* w = nullptr; for (const auto& q : T.W) if (q.e == p.bar && q.dr > 0) w = &q; if (!w) continue;
+            const bool up = w->dir > 0; const int y = (int)std::lround(v.Y(up ? T.B[(size_t)w->e].h : T.B[(size_t)w->e].l));
+            if (p.s == swc::ratioText(w->dr, true, w->dir) && p.col == (up ? swc::C_UP : swc::C_DN) && (up ? p.y1 <= y - 4 : p.y0 >= y + 4)) ++okN; }
+        std::printf("INFO whole chart: %d waves, %d ratio labels, %d right\n", nW, (int)R.size(), okN);
+        chk(nW > 20 && (int)R.size() == nW && okN == nW, "a ratio at every pivot (" + std::to_string(R.size()) + " of " + std::to_string(nW) + " waves), its value, colour and side right (" + std::to_string(okN) + ")"); }
     chk(es.statsCalls == 0 && es.rowCalls == 0, "never asks IRT for the volume at price (" + std::to_string(es.statsCalls) + " / " + std::to_string(es.rowCalls) + ")");
     {   std::string v; int d = 9; const bool got = bb::bbGet(key, v) && swc::decPwr(v, swcSteady(), 600000, d);
         const int want = swc::lastMaState(swc::liveView(S->E, nullptr));

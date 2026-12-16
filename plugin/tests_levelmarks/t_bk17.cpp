@@ -21,12 +21,12 @@ int main() {
     { std::ifstream in("gc1123.psv"); std::string l; std::vector<wyr::Bar> A;
       while (std::getline(in, l)) { const auto v = split(l); if (v.size() < 8 || v[0] != "B") continue; wyr::Bar b; b.t = std::stoll(v[1]); b.o = std::stoll(v[2]); b.h = std::stoll(v[3]); b.l = std::stoll(v[4]); b.c = std::stoll(v[5]); A.push_back(b); }
       C(A.size() > 2000, "gc1123.psv read (" + std::to_string(A.size()) + " candles)");
-      hsr::Walk W; lvm::PivWalk P; P.secs = 10800; P.off = 7200; int same = 0, n = 0;
+      hsr::Walk W; W.zz = 1; lvm::PivWalk P; P.secs = 10800; P.off = 7200; int same = 0, n = 0;   // (lsHtfSR 1.1.0) the levels walk 3 bars now; PivWalk (hourly) stays the 1-bar walk = zz 1
       for (const wyr::Bar& b : A) { hsr::Bar q; q.t = b.t; q.h = (double)b.h; q.l = (double)b.l; q.c = (double)b.c; const hsr::Snap s = W.add(q, 180); const lvm::PivSnap p = P.add(b.t, 180, b.h, b.l, b.c);
           auto tk = [](bool okv, double x) -> long long { return okv && std::isfinite(x) ? (long long)std::llround(x) : 0; };
           const long long r2 = tk(s.r2ok, s.r2) == tk(s.r1ok, s.r1) ? 0 : tk(s.r2ok, s.r2), s2 = tk(s.s2ok, s.s2) == tk(s.s1ok, s.s1) ? 0 : tk(s.s2ok, s.s2);
           ++n; if (p.r1 == tk(s.r1ok, s.r1) && p.s1 == tk(s.s1ok, s.s1) && p.r2 == r2 && p.s2 == s2) ++same; }
-      C(same == n, "PivWalk(3h) = hsr::Walk on every candle (" + std::to_string(same) + " / " + std::to_string(n) + ")");
+      C(same == n, "PivWalk(3h) = hsr::Walk's 1-bar walk on every candle (" + std::to_string(same) + " / " + std::to_string(n) + ")");
       // the hourly walk gives standing pivots most of the time and they sit on 1-hour block highs / lows
       lvm::PivWalk H; int have = 0; for (const wyr::Bar& b : A) { const lvm::PivSnap p = H.add(b.t, 180, b.h, b.l, b.c); if (p.r1 > 0 || p.s1 > 0) ++have; }
       C(have > (int)A.size() * 8 / 10, "hourly pivots exist on most candles (" + std::to_string(have) + ")"); }

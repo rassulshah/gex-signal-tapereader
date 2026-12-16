@@ -4,7 +4,8 @@
 // The SAME walk as lsCobSignal 1.7.x (CobSignalLogic.h struct Htf, his setHrlyLvls): tests_htfsr proves the two give identical values
 // on every bar of the recorded charts.
 //   3-hour bars from 5:00 PM CT (17-20, 20-23, 23-2, 2-5, 5-8, 8-11, 11-14, 14-17), built from the chart's bars; the forming bar counts.
-//   ZigZag  his 1-bar High / Low ZigZag as IRT walks it (a bar that makes both a new high and a lower low keeps the extreme).
+//   ZigZag  (1.1.0) his 3-bar High / Low ZigZag, as Price Wave walks it: a swing turns only when a 3-hour bar takes out the low / high of
+//           the 3 bars before it (a bar that makes a new extreme keeps it). (1.0.x: the 1-bar ZigZag)
 //   R1 = the last confirmed pivot high, R2 = the higher of the last two;  S1 = the last confirmed pivot low, S2 = the lower of the last two.
 //   standing = no COMPLETED 3-hour bar since that pivot has closed beyond the level. A broken level is not a level any more.
 #pragma once
@@ -17,7 +18,8 @@
 #include <vector>
 
 namespace hsr {
-static const char* const VERSION = "1.0.2";   // = the lsHtfSR setVersion literal   // (1.0.2, Rassul 2026-11-22 19:41 CT "the R1 R2 and S1 and S2 levels should be colored. R should be red and S should be green", 20:22 "A" on now-line-mockup.html picture 2) R1 / R2 red, S1 / S2 green (line and name); rsSide / rsColour for the Limit Profile   // was "1.0.1"
+static const char* const VERSION = "1.1.0";   // = the lsHtfSR setVersion literal   // (1.1.0, Rassul 2026-12-16 04:53 CT "I also want R1 R2 and S1 and S2 lines drawn , similar to the way they are now , but using 3bar instead of 1 bar", "update the sp and ut to be based on 3 bar instead"; form: the 3-hour spring / upthrust, "Replace with 3-bar", "Go, mockup first" - sr3-mockup.html) the 3-BAR High / Low ZigZag of the 3-hour bars (Walk::step3, = cobs::Htf 1.19.0)
+// was static const char* const VERSION = "1.0.2";   // = the lsHtfSR setVersion literal   // (1.0.2, Rassul 2026-11-22 19:41 CT "the R1 R2 and S1 and S2 levels should be colored. R should be red and S should be green", 20:22 "A" on now-line-mockup.html picture 2) R1 / R2 red, S1 / S2 green (line and name); rsSide / rsColour for the Limit Profile   // was "1.0.1"
 static const int SECS = 10800;
 inline long long floorDiv(long long a, long long b) { long long q = a / b; if ((a % b != 0) && ((a < 0) != (b < 0))) --q; return q; }
 struct Bar { long long t = 0; double h = 0, l = 0, c = 0; };   // t = the bar END, local wall-clock seconds (any epoch that starts on a local midnight)
@@ -26,6 +28,7 @@ struct Snap { double r1 = NAN, r2 = NAN, s1 = NAN, s2 = NAN, ext = 0; int dir = 
 inline bool periodOk(int perSec) { return perSec > 0 && perSec <= SECS && SECS % perSec == 0; }   // a 3-hour chart walks its own bars
 struct Walk {
     std::vector<HBar> HB; int d = 0, ext = 0; std::vector<std::pair<int, int>> piv;   // piv = (bar, +1 high / -1 low), confirmed by completed bars
+    int zz = 3;   // (1.1.0) the walk: 3 = the 3-bar ZigZag the levels use; 1 = the old 1-bar walk (kept for LevelMarks' hourly PivWalk parity test only)
     void reset() { HB.clear(); d = 0; ext = 0; piv.clear(); }
     static void step(const std::vector<HBar>& H, int i, int& d, int& ext, std::vector<std::pair<int, int>>& out) {
         if (i < 1 || i >= (int)H.size()) return;
@@ -34,6 +37,19 @@ struct Walk {
         if (d == 1) { if (b.h > H[(size_t)ext].h) ext = i; else if (b.l < p.l && i != ext) { out.push_back(std::make_pair(ext, 1)); ext = i; d = -1; } }
         else        { if (b.l < H[(size_t)ext].l) ext = i; else if (b.h > p.h && i != ext) { out.push_back(std::make_pair(ext, -1)); ext = i; d = 1; } }
     }
+    static const int ZZ_BARS = 3;   // (1.1.0) the 3-bar walk the levels use (step = the 1-bar one, kept)
+    static void step3(const std::vector<HBar>& H, int i, int& d, int& ext, std::vector<std::pair<int, int>>& out) {
+        if (i < 1 || i >= (int)H.size()) return;
+        if (d == 0) { d = H[1].h >= H[0].h ? 1 : -1; ext = 0; }
+        const HBar& b = H[(size_t)i];
+        if (d == 1) { if (b.h > H[(size_t)ext].h) ext = i;
+            else if (i >= ZZ_BARS && i != ext) { double m = H[(size_t)i - 1].l; for (int q = 2; q <= ZZ_BARS; ++q) m = std::min(m, H[(size_t)(i - q)].l);
+                if (b.l < m) { out.push_back(std::make_pair(ext, 1)); ext = i; d = -1; } } }
+        else        { if (b.l < H[(size_t)ext].l) ext = i;
+            else if (i >= ZZ_BARS && i != ext) { double m = H[(size_t)i - 1].h; for (int q = 2; q <= ZZ_BARS; ++q) m = std::max(m, H[(size_t)(i - q)].h);
+                if (b.h > m) { out.push_back(std::make_pair(ext, -1)); ext = i; d = 1; } } }
+    }
+    void stepZ(const std::vector<HBar>& H, int i, int& dd, int& ee, std::vector<std::pair<int, int>>& out) const { if (zz == 1) step(H, i, dd, ee, out); else step3(H, i, dd, ee, out); }
     Snap add(const Bar& b, int perSec) {
         Snap o;
         if (!periodOk(perSec) || !std::isfinite(b.h) || !std::isfinite(b.l) || !std::isfinite(b.c)) return o;
@@ -41,11 +57,11 @@ struct Walk {
         // last one of the session (14:00 - 16:00), which a clock bucket would merge into the bar before it.
         const long long k = perSec == SECS ? (HB.empty() ? 0 : HB.back().k + 1) : floorDiv(b.t - perSec - 7200, SECS);
         if (HB.empty() || k != HB.back().k) {
-            if (!HB.empty()) step(HB, (int)HB.size() - 1, d, ext, piv);       // the bar that just completed joins the walk
+            if (!HB.empty()) stepZ(HB, (int)HB.size() - 1, d, ext, piv);       // the bar that just completed joins the walk
             HBar n; n.k = k; n.h = b.h; n.l = b.l; n.c = b.c; HB.push_back(n);
         } else { HBar& n = HB.back(); n.h = std::max(n.h, b.h); n.l = std::min(n.l, b.l); n.c = b.c; }
         const int last = (int)HB.size() - 1; int d2 = d, e2 = ext; std::vector<std::pair<int, int>> extra;
-        step(HB, last, d2, e2, extra);                                         // the forming bar, as the live chart walks it
+        stepZ(HB, last, d2, e2, extra);                                         // the forming bar, as the live chart walks it
         if (d2 == 0) return o;
         o.dir = d2; o.ext = d2 > 0 ? HB[(size_t)e2].h : HB[(size_t)e2].l;
         int hi[2] = { -1, -1 }, lo[2] = { -1, -1 }, nh = 0, nl = 0;
@@ -127,7 +143,7 @@ template <class M> inline int addTo(std::vector<M>& V, const std::vector<Lv>& L,
 inline std::string statusText(const Snap& s, double tick, int bars, int perSec)
 {
     char b[400]; auto rt = [&](double x) { return std::isfinite(x) ? (tick > 0 ? std::round(x / tick) * tick : x) : 0.0; };
-    std::snprintf(b, sizeof b, "HTFSR,%s,3-hour bars from 17:00 CT (forming bar counts) 1-bar High/Low ZigZag,period %d,3-hour bars %d,R1 %.10g %s,R2 %.10g %s,S1 %.10g %s,S2 %.10g %s,swing %s %.10g",
+    std::snprintf(b, sizeof b, "HTFSR,%s,3-hour bars from 17:00 CT (forming bar counts) 3-bar High/Low ZigZag,period %d,3-hour bars %d,R1 %.10g %s,R2 %.10g %s,S1 %.10g %s,S2 %.10g %s,swing %s %.10g",
                   VERSION, perSec, bars, rt(s.r1), s.r1ok ? "standing" : "broken", rt(s.r2), s.r2ok ? "standing" : "broken", rt(s.s1), s.s1ok ? "standing" : "broken", rt(s.s2), s.s2ok ? "standing" : "broken",
                   s.dir > 0 ? "up" : s.dir < 0 ? "down" : "-", rt(s.ext));
     return b;

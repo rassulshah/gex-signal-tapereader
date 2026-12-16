@@ -13,7 +13,7 @@
 // rule" ... "the test needs to be .33 at of the pivot break"; "yes both" (overlap AND 1/3 ATR); "build"; 20:17 "rename the bo indicator to  3h BO", 20:20 "im talking about the htf bo right .. dont mess up
 // the 3min bo indicator", 20:25 "1" (its own indicator). Mockup breakout-3h-mockup.html v5.
 // Bullish shown, bearish = mirror. Used ONLY on a 10800-second chart. lsBreakout (the 3-minute BO) is NOT involved: it is as it was (1.29.0).
-//   ZigZag  his 1-bar High / Low ZigZag (the walk of HtfSr.h / lsCobSignal): pivots confirmed by CLOSED candles.
+//   ZigZag  his 1-bar High / Low ZigZag (its own walk; HtfSr.h / lsCobSignal walk 3 bars since 2026-12-16): pivots confirmed by CLOSED candles.
 //   BO      a closed candle CLOSES above a confirmed pivot high (one of the last two not yet closed through) and its range is bigger than
 //           the candle before. A pivot stays live until a candle closes beyond it; closed through by a candle that is not bigger = no BO.
 //   Tst     a pivot LOW after the BO move topped (the first pivot high at / after the BO candle): its candle OVERLAPS the BO candle; it

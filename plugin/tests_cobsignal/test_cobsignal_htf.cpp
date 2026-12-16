@@ -10,24 +10,29 @@ static bool eq(double a, double b) { return std::fabs(a - b) < 1e-9; }
 // one 3-min bar per 3-hour bucket is enough to drive the 3-hour walk: bucket n starts at 17:00 + 3 h * n (local secs, day 20000 = a weekday is not needed here)
 static cobs::Bar hb(int n, double h, double l, double c) { cobs::Bar b; b.t = 20000LL * 86400 + 17 * 3600 + (long long)n * 10800 + 180; b.o = c; b.h = h; b.l = l; b.c = c; b.v = 1; return b; }
 int main(int argc, char** argv) {
-    {   // pivots: up to 110 (bar 1), down to 95 (bar 3), up to 108 (bar 5), down to 97 (bar 7), then up
+    {   // (1.19.0, Rassul 2026-12-16 04:53 CT "using 3bar instead of 1 bar") the 3-BAR walk: up to 104 (bar 1); bars 2 / 3 dip without taking out the
+        // lows of the 3 bars before them (the 1-bar walk turned on bar 2); bar 4 does -> pivot high 104; down to 92 (bar 5); bar 7 takes out the highs
+        // of the 3 before it -> pivot low 92; up; bar 8 (forming) a new high
         cobs::Htf H; cobs::HSnap s;
-        const double X[][3] = { {100, 98, 99}, {110, 100, 109}, {108, 99, 100}, {101, 95, 96}, {104, 96, 103}, {108, 100, 107}, {106, 99, 100}, {102, 97, 98}, {105, 98, 104} };
+        const double X[][3] = { {100, 95, 99}, {104, 98, 103}, {103, 97, 98}, {102, 96, 97}, {101, 94, 95}, {99, 92, 93}, {98, 93, 97}, {103, 95, 102}, {105, 100, 104} };
         for (int i = 0; i < 9; ++i) s = H.add(hb(i, X[i][0], X[i][1], X[i][2]), 180);
-        CHECK(eq(s.r1, 108) && eq(s.r2, 110), "R1 = last pivot high 108, R2 = higher of the last two 110 (" << s.r1 << ", " << s.r2 << ")");
-        CHECK(eq(s.s1, 97) && eq(s.s2, 95), "S1 = last pivot low 97, S2 = lower of the last two 95 (" << s.s1 << ", " << s.s2 << ")");
+        CHECK(H.piv.size() == 2 && H.piv[0].first == 1 && H.piv[1].first == 5, "3-bar pivots only: high bar 1, low bar 5 (" << H.piv.size() << ")");
+        CHECK(eq(s.r1, 104) && eq(s.r2, 104), "R1 = last pivot high 104, R2 = the higher of the last two = 104 (" << s.r1 << ", " << s.r2 << ")");
+        CHECK(eq(s.s1, 92) && eq(s.s2, 92), "S1 = S2 = the pivot low 92 (" << s.s1 << ", " << s.s2 << ")");
         CHECK(s.dir == 1 && eq(s.ext, 105), "the forming swing is up, its extreme = the forming bar's high");
-        CHECK(s.r1ok && s.r2ok && s.s1ok && s.s2ok, "all four standing");
-        // the forming bar counts: a later 3-min bar of the SAME bucket dips under the previous bar's low without a new high -> pivot high confirmed live
-        cobs::Bar b = hb(9, 104, 103, 103.5); s = H.add(b, 180); CHECK(s.dir == 1 && eq(s.r1, 108), "bar 9 opens inside: nothing changes");
-        b.t += 180; b.h = 103.5; b.l = 96.5; b.c = 97.5; s = H.add(b, 180);
-        CHECK(s.dir == -1 && eq(s.r1, 105) && eq(s.r2, 108) && eq(s.ext, 96.5), "the forming bar turned the swing down: R1 = 105 live, extreme 96.5 (" << s.r1 << ")");
-        CHECK(eq(s.s1, 97) && s.s1ok, "S1 97 undercut inside the forming bar is still standing (no 3-hour close below)");
+        CHECK(s.r1ok && s.s1ok, "standing");
+        // the forming bar counts: a later 3-min bar of the SAME bucket takes out the lows of the 3 bars before it -> pivot high confirmed live
+        cobs::Bar b = hb(9, 104, 103, 103.5); s = H.add(b, 180); CHECK(s.dir == 1 && eq(s.r1, 104), "bar 9 opens inside: nothing changes");
+        b.t += 180; b.h = 103.5; b.l = 94.5; b.c = 95; s = H.add(b, 180);
+        CHECK(s.dir == 1 && eq(s.r1, 104), "a low under bar 8's (100) but not under the 3 bars' (93): no turn on the 3-bar walk (" << s.r1 << ")");
+        b.t += 180; b.h = 95; b.l = 92.5; b.c = 93; s = H.add(b, 180);
+        CHECK(s.dir == -1 && eq(s.r1, 105) && eq(s.r2, 105) && eq(s.ext, 92.5), "under the 3 bars' lows: the swing turns down live, R1 = 105 (" << s.r1 << ")");
+        CHECK(eq(s.s1, 92) && s.s1ok, "S1 92 still standing");
         // a completed 3-hour close below S1 = broken
-        s = H.add(hb(10, 98, 94, 94.5), 180); s = H.add(hb(11, 95, 93, 94), 180);
-        CHECK(eq(s.s1, 97) && !s.s1ok, "a completed 3-hour close under S1 breaks it (" << s.s1 << ")");
-        // outside bar keeps the extreme (IRT): new low AND higher high than the bar before in a down swing -> stays down
-        s = H.add(hb(12, 99, 92, 98), 180); CHECK(s.dir == -1 && eq(s.ext, 92), "an outside bar with a new low keeps the down swing (no split inside the bar)");
+        s = H.add(hb(10, 93, 90, 91), 180); s = H.add(hb(11, 92, 89, 90), 180);
+        CHECK(eq(s.s1, 92) && !s.s1ok, "a completed 3-hour close under S1 breaks it (" << s.s1 << ")");
+        // a bar with a new low keeps the down swing even with a higher high than the bar before
+        s = H.add(hb(12, 99, 88, 98), 180); CHECK(s.dir == -1 && eq(s.ext, 88), "a new low keeps the down swing (no split inside the bar)");
         cobs::Htf N; CHECK(!std::isfinite(N.add(hb(0, 1, 0, 1), 10800).r1) && N.HB.empty(), "no 3-hour levels on a 3-hour (or longer) chart");
         cobs::Htf M; CHECK(M.add(hb(0, 1, 0, 1), 420).dir == 0 && M.HB.empty(), "nor on a bar size that does not divide 3 hours");
     }
@@ -59,9 +64,9 @@ int main(int argc, char** argv) {
         CHECK(same, "3-hour levels never repaint (prefix run = the full run)");
         bool mk = true; size_t n = 0; for (const cobs::Mark& m : E.marks) if (m.idx < (int)cut) { ++n; bool f = false; for (const cobs::Mark& q : P.marks) f = f || (q.t == m.t && q.side == m.side && q.levels == m.levels); mk = mk && f; }
         CHECK(mk && n == P.marks.size(), "CoBs never repaint (" << n << " in the prefix)"); }
-    {   cobs::View v; v.l = 0; v.t = 0; v.r = 1400; v.b = 800; v.last = (int)E.B.size() - 1; v.first = v.last - 300;
+    {   cobs::View v; v.l = 0; v.t = 0; v.r = 1400; v.b = 800; v.last = (int)E.B.size() - 1; v.first = v.last - 1300;   /* (1.19.0) the newest 1300 bars: with the 3-bar walk the newest 300 hold no standing level inside their range */
         double lo = 1e300, hi = -1e300; for (int i = v.first; i <= v.last; ++i) { lo = std::min(lo, E.B[(size_t)i].l); hi = std::max(hi, E.B[(size_t)i].h); }
-        const int f0 = v.first; v.X = [f0](int j) { return 10.0 + (j - f0) * 4.0; }; v.Y = [lo, hi](double p) { return 780.0 - (p - lo) / (hi - lo) * 760.0; };
+        const int f0 = v.first; v.X = [f0](int j) { return 10.0 + (j - f0) * 1.0; }; v.Y = [lo, hi](double p) { return 780.0 - (p - lo) / (hi - lo) * 760.0; };
         const std::vector<cobs::Prim> P = cobs::htfLayout(E, v); int lines = 0, names = 0; bool col = true, in = true; std::string nm;
         // (1.11.1, Rassul 2026-11-22 19:41 CT "R should be red and S should be green", 20:22 "A") R1 / R2 red, S1 / S2 green: every piece is one of the
         // two, a name has its line's colour (the name follows its line) and the colour its letter says; no resistance line under a support line
@@ -102,7 +107,7 @@ int main(int argc, char** argv) {
         CHECK(badge, "(1.10.0) every Rev is a badge posted with flag 7 (one Rev per candle with lsRevReadMarks)");
         { int cb = 0; bool ok = true; for (const cobs::Prim& p : cobs::layout(E, v)) if (p.text.rfind("Cob", 0) == 0) { ++cb; ok = ok && p.badge && !p.text2.empty() && std::isdigit((unsigned char)p.text2[0]); } CHECK(cb > 0 && ok, "(1.10.0) every Cob is a badge with its ZZO count on line 2 (" << cb << ")"); }
         const std::string st = cobs::statusText(E, "ESZ6", 180, "x"); CHECK(st.find("\nREV_RULES,1.8.0") != std::string::npos && st.find("\nREVS," + std::to_string(n) + "\n") != std::string::npos, "status: Rev rule + count"); }
-    {   const std::string st = cobs::statusText(E, "ESZ6", 180, "x"); CHECK(st.rfind(std::string("VERSION,") + cobs::VERSION + "\n", 0) == 0 /* (1.11.1) version-agnostic: was pinned to "VERSION,1.11.0" and failed on the bump */ && st.find("\nHTF_RULES,1.7.1") != std::string::npos && st.find("\nHTF,R1=") != std::string::npos, "status: version + 3-hour rules + levels"); }
+    {   const std::string st = cobs::statusText(E, "ESZ6", 180, "x"); CHECK(st.rfind(std::string("VERSION,") + cobs::VERSION + "\n", 0) == 0 /* (1.11.1) version-agnostic: was pinned to "VERSION,1.11.0" and failed on the bump */ && st.find("\nHTF_RULES,1.19.0 3-hour bars from 17:00 CT (forming bar counts); 3-bar High/Low ZigZag;") != std::string::npos && st.find("\nHTF,R1=") != std::string::npos, "status: version + 3-hour rules + levels"); }
     {   // (1.8.1, independent review) every drawn CoB starts its pullback look exactly once (revOn); finished looks are pruned without a second
         // walk: no (bar, CoB) has two Rev marks; the 3-hour lines never draw a broken level
         std::map<std::pair<long long, long long>, int> seen; int dup = 0; for (const cobs::RevMark& r : E.revs) if (++seen[std::make_pair(r.t, r.cobT)] > 1) ++dup;

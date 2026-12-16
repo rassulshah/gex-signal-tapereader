@@ -21,7 +21,7 @@ int main(int argc, char** argv) {
         if (!order) ++bad; if (nh && nk) ++both; else if (nk) ++keyOnly; else ++htfOnly;
         if (!nh && nk) { const int mod = (int)((m.t % 86400 + 86400) % 86400) / 60; if (mod > 8 * 60 + 30 && mod <= 11 * 60) ++rthOnly; if (m.phOnly) ++ph; if (!m.show) ++hidden; } }
     std::cout << "3-hour only rule: " << O.marks.size() << " CoBs | either: " << E.marks.size() << " (3-hour only " << htfOnly << ", key only " << keyOnly << ", both " << both << "; prior-hour alone " << ph << ", hidden " << hidden << ")\n";
-    CHECK(O.marks.size() >= 5 && kept == (int)O.marks.size(), "every 3-hour CoB of the old rule is still a CoB, same wave, its 3-hour names first (" << kept << " of " << O.marks.size() << ")");
+    CHECK(O.marks.size() >= 3 && kept == (int)O.marks.size(), "(1.19.0: >= 3 - the 3-bar walk has fewer 3-hour swings; was >= 5) every 3-hour CoB of the old rule is still a CoB, same wave, its 3-hour names first (" << kept << " of " << O.marks.size() << ")");
     CHECK(keyOnly > 0 && E.marks.size() == O.marks.size() + (size_t)keyOnly, "the only new CoBs are the ones that swept a key level alone (" << keyOnly << ")");
     CHECK(bad == 0, "the level names are well formed, 3-hour names before key names");
     CHECK(rthOnly == keyOnly, "a key-level-only CoB is always in RTH by 11:00 AM (" << rthOnly << " of " << keyOnly << ")");
