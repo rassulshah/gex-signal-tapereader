@@ -126,15 +126,15 @@ int main() {
             if (i.k == 1 && i.s == "-") ++dash;
             if (i.k == 2) { const int k = i.s == "D" ? 0 : i.s == "3H" ? 1 : i.s == "3m" ? 2 : -1; if (k >= 0) { ++lab[k];
                 for (const auto& j : A.items) if (j.k == 4 && inA(j) && j.x0 < i.x1 && i.x0 < j.x1 && !(j.y0 >= i.y1 - 1)) above = false; } } }
-        chk(up == 9 && dn == 6, "arrow heads: 9 green up, 6 red down (" + std::to_string(up) + " / " + std::to_string(dn) + ")");
+        chk(up == 6 && dn == 4, "(CobBoxLogic 1.15.0, 09:56 \"arrow heads for the daily and the 3hr only\") arrow heads D + 3H: 6 green up, 4 red down (" + std::to_string(up) + " / " + std::to_string(dn) + ")");
         {   // (1.14.0, 04:46 / 04:47 "yes") market selection: D and 3H agree = white name + bright arrows; otherwise dimmed (grey name, darkest arrows)
             int bU = 0, bD = 0, dU = 0, dD = 0; std::map<std::string, unsigned> nameCol;
             for (const auto& i : A.items) { if (!inA(i)) continue; if (i.k == 4) { if (i.col == cbx::UP3[2]) ++bU; else if (i.col == cbx::DN3[2]) ++bD; else if (i.col == cbx::UP3[0]) ++dU; else if (i.col == cbx::DN3[0]) ++dD; }
                 if (i.k == 1 && i.s.size() == 2 && i.s != "-") nameCol[i.s] = i.col; }
-            chk(bU == 6 && bD == 3 && dU == 3 && dD == 3, "bright arrows for ES / NQ / NG (in sync), dark for CL / GC / 6E (" + std::to_string(bU) + " " + std::to_string(bD) + " " + std::to_string(dU) + " " + std::to_string(dD) + ")");
+            chk(bU == 4 && bD == 2 && dU == 2 && dD == 2, "bright arrows for ES / NQ / NG (in sync), dark for CL / GC / 6E (" + std::to_string(bU) + " " + std::to_string(bD) + " " + std::to_string(dU) + " " + std::to_string(dD) + ")");
             chk(nameCol["ES"] == cbx::C_TXT && nameCol["NQ"] == cbx::C_TXT && nameCol["NG"] == cbx::C_TXT && nameCol["CL"] == cbx::C_DIM && nameCol["GC"] == cbx::C_DIM && nameCol["HG"] == cbx::C_DIM && nameCol["6E"] == cbx::C_DIM, "the names: white in sync, grey otherwise (no read too)"); }
         chk(gOut == 16 && rOut == 8, "outlined (2 px) where D and 3H agree: ES, NG green, NQ red (" + std::to_string(gOut) + " / " + std::to_string(rOut) + " fills)");
-        chk(dash == 6 && lab[0] == 0 && lab[1] == 0 && lab[2] == 0, "grey / unknown = \"-\" (GC D and 3m, 6E 3H, HG all three); the time frames only in the row name (" + std::to_string(dash) + ")");
+        chk(dash == 4 && lab[0] == 0 && lab[1] == 0 && lab[2] == 0, "grey / unknown = \"-\" (GC D, 6E 3H, HG both; no 3m slot); the time frames only in the row name (" + std::to_string(dash) + ")");
         (void)above;
         {   int wMax = 0; for (const auto& i : A.items) if (inA(i) && (i.k == 4 || i.k == 1)) wMax = std::max(wMax, i.y1 - i.y0); chk(wMax <= lineH, "the Align chip is one line"); }
         {   bool right = true; for (const auto& n : A.items) if (n.k == 1 && n.s == "ES" && inA(n)) for (const auto& j : A.items) if (j.k == 4 && inA(j) && j.x0 < n.x1 + 200 && j.x0 > n.x0 - 200 && j.x0 < n.x1 && j.y0 > n.y0 - lineH) right = right && j.x0 >= n.x1;

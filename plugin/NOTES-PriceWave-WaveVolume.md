@@ -587,3 +587,6 @@ Rassul 2026-12-15:
   as kept in align-<MKT>.txt; new candles by the new rule. L5 pullParent only for a pullback badge; closedSt = closedMa (no live-view copy). L6 none.
 - The rule change in numbers (2.0.3 -> 2.0.4 colour at the close): ES daily 123 of 416 candles change (57 grey -> green / red, 66 green / red ->
   grey, none green <-> red); ES 3-hour 26 of 71; 6E 3-hour (from 3-minute) 83 of 250. Those days / 3-hour candles show different signals.
+- CobBoxLogic 1.15.0 (Rassul 09:56 CT "for the arrrow heads , you just need to have arrow heads for the daily and the 3hr only", his RS box
+  screenshot): the Trend chip = the name + 2 arrow heads (D, 3H); the 3m arrow is no longer drawn (still in the LRA_CBX_ post). Same 2.0.4 build
+  (not installed yet when changed). t_align1997 59/0, t_cbxal1997 10/0, t_cbx 74/0; MinGW SweepCob 0 errors, 33 warnings.
