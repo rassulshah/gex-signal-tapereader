@@ -2474,9 +2474,10 @@ int HodLod::draw(void)
             HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, r, extraW, stH, false, true); colLaid = HB.ok && extraW > 0;
             if (!HB.ok && extraW > 0) { HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, r); S->stWhy = "not drawn: no room for the column"; }
             // (2.65.1, Rassul 2026-12-13 19:16 CT ES screenshot "move the box more to the left so there is no black space") centred, the box
-            // left a thin strip at the pane's left edge: within BOX_SNAP px of it, the box sits flush left (like the 7-day panel above it)
+            // left a thin strip at the pane's left edge: within 120 px of it, the box sat flush left (2.65.1 - 2.65.2)
             if (HB.ok) { const int gap = HB.l - (int)pb.l;
-                if (gap > 0 && gap < hl::BOX_SNAP) { for (hsb::Item& it : HB.items) { it.l -= gap; it.r -= gap; } HB.l -= gap; HB.r -= gap; } }
+                // (2.66.0, Rassul 2026-12-16 13:01 "move the hod lod box to left justify without black space , it has a tendency to move") always flush left
+                if (gap > 0) { for (hsb::Item& it : HB.items) { it.l -= gap; it.r -= gap; } HB.l -= gap; HB.r -= gap; } }
         }
         const bool withStops = colLaid && HB.r - HB.l > extraW;   // (2.64.0 review) not on the fallback box: its own text starts at its left edge
         if (HB.ok && HB.t > (int)pane.top + 24) {
@@ -2847,6 +2848,6 @@ extern "C" cppExtension *CreateExtension(void)
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | INSTRUMENT_SCALE | ((HL_HOVERS || HL_PRE_HOVER) ? TRACK_MOUSE : 0));   // (2.6.0) TRACK_MOUSE for the Pre row's hover only   // (2.4.6) no TRACK_MOUSE while the hovers are off   // (2.1.0) TRACK_MOUSE: the GEX row's hover
     p->setDescription("LRA HOD / LOD: one compact table - Regime, the RTH hours and the options expiry; Expected (1st / 2nd time and their odds) and Actual (the extreme with its IN odds), a thin grey separator between the 1st and 2nd columns; the version small at the right of the top line (2.12.0: no Q-Scores, no 1ST / 2ND row, no Est row, no expiry footer). GEX: the strikes where a reaction can occur (top 3 abs GEX within 1 expected move or growing, from LRA-GexNodes-<MKT>.csv) - mouse over the row for the detail. A projection line from the 1st extreme to the target with its label on the arrowhead. The 1st Extreme model runs in the background (its call box on the candle). Use Settings > Position to place it. Reg / trend top right; Gex S/R = the 3 biggest abs-GEX strikes from the RTH open up to 1.38x the 1D Max (red) and down to 1.38x the 1D Min (green). 2.4.0: Reg = price vs the MenthorQ HVL the Dealer Profile draws; stale data reads STALE (Reg / Q / Gex row), never as live. 2.6.0: the Pre row - the pre-open MBO book (bids vs offers near price in the last N minutes before the open, the share that stayed, the opening imbalance) and an untested lean for the day's first extreme, shown from 30 min before the open to 60 min after; mouse over it for the detail.");
-    p->setVersion("2.65.2");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
+    p->setVersion("2.66.0");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
     return p;
 }
