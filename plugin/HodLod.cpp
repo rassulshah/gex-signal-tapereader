@@ -2583,7 +2583,20 @@ int HodLod::draw(void)
         const int bot5 = S->nlDrawn ? S->nlBox.t : (S->hbBoxOk ? S->hbBoxT : (S->cbbOk ? S->cbbBox.t : (int)pane.bottom));
         auto meas5 = [&](const std::string& s2, bool bold) { return textW(s2, 10, bold); };
         S->l5Ok = false;
-        const l5::Draw P = PL.showLast7 ? l5::layout(S->sw.ok ? S->sw.l5 : std::vector<l5::Day>(), meas5, (int)pane.left, top5, bot5 - 2, r5) : l5::Draw();   // (2.60.0) Show last 7 (off by default)
+        // (2.67.0, Rassul 2026-12-16 16:26 CT "under favorite add a line for today , which will indicate the lod and hod swepp till now , which is subject
+        // to change") the Today row: this session's RTH LOD / HOD so far (time, the levels swept), the 1st extreme boxed; "-" before the RTH open
+        l5::Day td; const l5::Day* tdp = nullptr;
+        if (PL.showLast7) {
+            if (S->view.has && !S->view.prior && !S->view.session.empty()) {   // this session's RTH so far
+                td.date = S->view.session; td.first = S->view.side == 1 ? "LOD" : S->view.side == 2 ? "HOD" : "";
+                td.hodT = S->view.hodMod; td.lodT = S->view.lodMod;
+                // (review M3) every key level each extreme went through, in the stats order (the dated rows' order)
+                std::vector<std::pair<std::string, double> > kp; for (const hsw::Lv& k : S->swKeys) kp.push_back(std::make_pair(k.name, k.px));
+                const double op = (double)S->view.open * tick;
+                td.hodLv = l5::sweptNames(kp, op, (double)S->view.hod * tick, true); td.lodLv = l5::sweptNames(kp, op, (double)S->view.lod * tick, false); }
+            else { const long long nc = hlNowCt(); if (nc > 0) td.date = l5::sessDate(nc); }   // (review M1) before the RTH open (the view still shows the prior session): "-"
+            tdp = &td; }
+        const l5::Draw P = PL.showLast7 ? l5::layout(S->sw.ok ? S->sw.l5 : std::vector<l5::Day>(), meas5, (int)pane.left, top5, bot5 - 2, r5, tdp) : l5::Draw();   // (2.60.0) Show last 7 (off by default)
         if (!PL.showLast7) S->l5Why = "off (Show last 7 unchecked)";
         else if (P.ok) {
             for (const l5::Item& it : P.items) {
@@ -2848,6 +2861,6 @@ extern "C" cppExtension *CreateExtension(void)
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | INSTRUMENT_SCALE | ((HL_HOVERS || HL_PRE_HOVER) ? TRACK_MOUSE : 0));   // (2.6.0) TRACK_MOUSE for the Pre row's hover only   // (2.4.6) no TRACK_MOUSE while the hovers are off   // (2.1.0) TRACK_MOUSE: the GEX row's hover
     p->setDescription("LRA HOD / LOD: one compact table - Regime, the RTH hours and the options expiry; Expected (1st / 2nd time and their odds) and Actual (the extreme with its IN odds), a thin grey separator between the 1st and 2nd columns; the version small at the right of the top line (2.12.0: no Q-Scores, no 1ST / 2ND row, no Est row, no expiry footer). GEX: the strikes where a reaction can occur (top 3 abs GEX within 1 expected move or growing, from LRA-GexNodes-<MKT>.csv) - mouse over the row for the detail. A projection line from the 1st extreme to the target with its label on the arrowhead. The 1st Extreme model runs in the background (its call box on the candle). Use Settings > Position to place it. Reg / trend top right; Gex S/R = the 3 biggest abs-GEX strikes from the RTH open up to 1.38x the 1D Max (red) and down to 1.38x the 1D Min (green). 2.4.0: Reg = price vs the MenthorQ HVL the Dealer Profile draws; stale data reads STALE (Reg / Q / Gex row), never as live. 2.6.0: the Pre row - the pre-open MBO book (bids vs offers near price in the last N minutes before the open, the share that stayed, the opening imbalance) and an untested lean for the day's first extreme, shown from 30 min before the open to 60 min after; mouse over it for the detail.");
-    p->setVersion("2.66.0");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
+    p->setVersion("2.67.0");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
     return p;
 }
