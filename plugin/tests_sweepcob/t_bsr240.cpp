@@ -11,7 +11,7 @@ static int fails = 0, passes = 0;
 #define CHECK(c, msg) do { if (c) ++passes; else { ++fails; std::printf("FAIL %s (line %d)\n", msg, __LINE__); } } while (0)
 static long long T(int d, int hh, int mm) { return 1797465600LL + (long long)(d - 17) * 86400 + hh * 3600 + mm * 60; }   // Dec d, local seconds
 int main() {
-    CHECK(std::string(bsr::VERSION) == "1.3.0" && bsr::RTH_RUNS, "BarStopRun 1.3.0, RTH runs on");
+    CHECK(std::string(bsr::VERSION) == "1.4.0" && bsr::RTH_RUNS, "BarStopRun 1.4.0, RTH runs on");
     std::vector<bsr::Bar> A; { std::ifstream in("eu3m_1217.txt"); bsr::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) A.push_back(b); }
     CHECK(A.size() == 2000 && A.back().t == T(17, 10, 45), "fixture: 2,000 candles to 10:45 AM");
     const std::vector<bsr::Lv> L = { {"PDH", 1.07545}, {"PDL", 1.07040}, {"AsiaHI", 1.07255}, {"AsiaLO", 1.07075}, {"LonHI", 1.07630}, {"LonLO", 1.07160},
@@ -68,7 +68,15 @@ int main() {
                                           {"LonLO", 78.98}, {"AsiaHI", 79.67}, {"PHL", 80.12}, {"ONH", 80.57}, {"PHH", 80.57}, {"LonHI", 80.57}, {"PWH", 84.86} };
         auto str = [](const std::vector<spm::Mark>& Q) { std::string g; for (const spm::Mark& m : Q) { long long s2 = m.t % 86400; char b[64]; std::snprintf(b, sizeof b, "%s%s@%lld:%02lld ", m.c ? "c" : (m.self ? "SRc" : "SR"), m.c ? "" : ("[" + m.lvl + "]").c_str(), s2 / 3600, s2 % 3600 / 60); g += b; } return g; };
         const std::string g = str(bsr::calls(C, LC, 180, 480, 0.01)); std::printf("  CL marks: %s\n", g.c_str());
-        CHECK(C.size() == 2000 && g == "SR[HOD]@10:39 c@10:45 ", "CL Dec 17: SR HOD (a climax run, no key level) on 10:39, c on 10:45 - and no overnight climax badges (RTH only)");
+        CHECK(C.size() == 2000 && g == "SR[LOD]@9:21 c@9:24 SR[HOD]@10:39 c@10:45 ", "CL Dec 17: SR LOD on the 9:21 spike, c on 9:24; SR HOD (a climax run, no key level) on 10:39, c on 10:45 - and no overnight climax badges (RTH only)");
+        // (1.4.0, Rassul 13:38-13:52 "first explain why it would get a SR" / "go") the 9:21 spike (red, BVMax 99, low 80.27 = 3 ticks over the 8:03 RTH low 80.24)
+        // is the SR candle of the 9:24 run (80.18, BVMax 2, VolTH 1.20x); 9:24 green, closed 80.30 back over 80.24
+        {   std::vector<bsr::Bar> C3 = C; for (bsr::Bar& b : C3) if (b.t == T(17, 9, 21)) b.c = 80.50;   // 9:21 green: not a push into the low
+            CHECK(str(bsr::calls(C3, LC, 180, 480, 0.01)).find("LOD") == std::string::npos, "a green candle before the low is not a spike SR candle"); }
+        {   std::vector<bsr::Bar> C3 = C; for (bsr::Bar& b : C3) { if (b.t == T(17, 9, 24)) { b.c = 80.20; } if (b.t == T(17, 9, 27) || b.t == T(17, 9, 30)) { b.o = 80.30; b.c = 80.21; } }
+            CHECK(str(bsr::calls(C3, LC, 180, 480, 0.01)).find("LOD") == std::string::npos, "no close back over the earlier low (80.24) or the spike's open from E on: no badge"); }
+        {   std::vector<bsr::Bar> C3 = C; for (bsr::Bar& b : C3) if (b.t == T(17, 9, 24)) { b.v = 5000; }   // the run candle itself qualifies: it is the SR candle, not the spike
+            const std::string g3 = str(bsr::calls(C3, LC, 180, 480, 0.01)); CHECK(g3.find("SRc[LOD]@9:24 ") != std::string::npos, "a run candle with the volume beats the spike (SRc on 9:24)"); std::printf("  CL big 9:24: %s\n", g3.c_str()); }
         CHECK(str(bsr::calls(C, LC, 180, 480, 0.01, nullptr, bsr::BV_MIN, bsr::DEEPER_RUNS, true, false)) == "", "climax runs off: no badge");
         std::vector<bsr::Bar> C2 = C; for (bsr::Bar& b : C2) if (b.t == T(17, 10, 45)) b.c = 81.25;   // 10:45 closes over 10:39's open 81.21 (and 10:48 at 81.25): no close back
         CHECK(str(bsr::calls(C2, LC, 180, 480, 0.01)).find("HOD") == std::string::npos, "no close back past the SR candle's open: no climax badge"); }

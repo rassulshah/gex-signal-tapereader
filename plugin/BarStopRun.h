@@ -52,7 +52,7 @@
 #include <vector>
 
 namespace bsr {
-static const char* const VERSION = "1.3.0";   // 1.3.0 RTH_RUNS (Rassul 2026-12-17 11:10); was "1.2.0"
+static const char* const VERSION = "1.4.0";   // 1.4.0 the climax spike (Rassul 2026-12-17 13:52 "go"); was "1.3.0" RTH_RUNS (11:10); was "1.2.0"
 static const int BV_MIN = 50;          // his 12-11 rule (Stop Spike SR_BV_MIN): BV (all candles) 50+ ...
 static const int BVMAX_MIN = 99;       // ... or BVMax 99+ (1.2.0, 17:46 "change it to BV 50+ or BV Max 99+"; 99 = the Volume pane's cap, shown "99+")
 static const int BVM_CAP = 99, BVM_LOOK = 1500;   // (1.1.0) as VolRangeLogic CAP / LOOK: counts stop at 99, at most 1500 candles back
@@ -200,18 +200,24 @@ inline std::vector<spm::Mark> calls(const std::vector<Bar>& B, const std::vector
                 name = inRth ? (s < 0 ? "LOD" : "HOD") : (s < 0 ? "Low" : "High"); best = pre; pool = true;
             }
             (void)pool;
-            int pick = -1, best_bv = -1, best_all = -1; double best_th = -1;
+            int pick = -1, spk = -1, best_bv = -1, best_all = -1; double best_th = -1;   // (1.4.0) spk = the best spike candle (used only when no candle past the extreme qualifies)
             for (int k = std::max(j0, e - PIVOT_BARS); k <= e; ++k) {
-                if (k < 1 || !beyond(ext(k, s), best, s)) continue;
-                bool x20 = true; if (newX) for (int j = std::max(0, k - EXT_N); j < k; ++j) if (s < 0 ? !(B[(size_t)k].l < B[(size_t)j].l) : !(B[(size_t)k].h > B[(size_t)j].h)) { x20 = false; break; }   // (1.3.0) an RTH run: E is the new extreme; the SR candle may be the break candle before it (Rassul 11:35 GC 9:03 "a bar that breaks but is a stop run")
+                // (1.4.0) a climax run: the SR candle may be the volume spike up to 2 candles before E that pushed into the earlier extreme without
+                // passing it itself (a red candle for a low run, green for a high); CL 12-17: the 9:21 spike (BVMax 99), low 80.27 vs the 8:03 low 80.24, E 9:24 80.18
+                const bool past = beyond(ext(k, s), best, s);
+                const bool spike = clim && !past && k < e && (s < 0 ? B[(size_t)k].c < B[(size_t)k].o : B[(size_t)k].c > B[(size_t)k].o);
+                if (k < 1 || (!past && !spike)) continue;
+                bool x20 = true; if (newX && past) for (int j = std::max(0, k - EXT_N); j < k; ++j) if (s < 0 ? !(B[(size_t)k].l < B[(size_t)j].l) : !(B[(size_t)k].h > B[(size_t)j].h)) { x20 = false; break; }   // (1.3.0) an RTH run: E is the new extreme; the SR candle may be the break candle before it (Rassul 11:35 GC 9:03 "a bar that breaks but is a stop run")
                 if (!x20) continue;
                 if (bv[(size_t)k] > best_bv) best_bv = bv[(size_t)k];
                 if (bva[(size_t)k] > best_all) best_all = bva[(size_t)k];
                 double pv = NAN; const double th = volTh(B, k, &pv); if (std::isfinite(th) && th > best_th) best_th = th;
                 const bool thOk = thRule && std::isfinite(th) && th >= VOLTH_MIN - 1e-9 && std::isfinite(pv) && B[(size_t)k].v > pv;   // (1.3.0) VolTH 2.0x+ and more than the candle before
                 if (clim ? (bv[(size_t)k] < BVMAX_MIN && !thOk) : (bva[(size_t)k] < bvMin && bv[(size_t)k] < BVMAX_MIN && !thOk)) continue;   // (1.3.0) a climax run: BVMax 99+ or the VolTH rule                  // (1.2.0) BV 50+ or BVMax 99+; (1.3.0) or the VolTH rule
+                if (spike) { if (spk < 0 || bv[(size_t)k] >= bv[(size_t)spk]) spk = k; continue; }
                 if (pick < 0 || bv[(size_t)k] >= bv[(size_t)pick]) pick = k;
             }
+            const bool isSpike = pick < 0 && spk >= 0; if (isSpike) pick = spk;   // (1.4.0)
             auto fail = [&](const std::string& w, int k) { if (why) { Why y; y.t = B[(size_t)k].t; y.side = s; y.lvl = name; y.why = w; y.bv = bv[(size_t)k]; why->push_back(y); } };
             if (pick < 0) { fail(best_bv < 0 ? std::string("not a 20-candle extreme")
                                              : "BV " + std::to_string(best_all) + " < " + std::to_string(bvMin) + ", BVMax " + std::to_string(best_bv) + " < " + std::to_string(BVMAX_MIN)
@@ -219,7 +225,7 @@ inline std::vector<spm::Mark> calls(const std::vector<Bar>& B, const std::vector
                 if (why && !why->empty()) why->back().bv = best_bv < 0 ? 0 : best_bv;   // (review 1.1.0) the BVMax the text names (the best of the 3 candles), not bar e's own
                 continue; }   // (1.1.0) was "no spike" / "BV n < 50"
             int conf = -1;
-            for (int d = 0; d <= 2 && pick + d < n; ++d) {
+            for (int d = isSpike ? e - pick : 0; d <= 2 && pick + d < n; ++d) {   // (1.4.0) a spike SR candle: the confirming candle is E or after
                 const Bar& x = B[(size_t)pick + (size_t)d]; const int col = x.c > x.o ? -1 : (x.c < x.o ? 1 : 0);   // green confirms a low (-1)
                 const bool doji = std::fabs(x.c - x.o) <= tick + eps;
                 if (col == s || (d < 2 && doji)) { conf = d; break; }
@@ -229,8 +235,8 @@ inline std::vector<spm::Mark> calls(const std::vector<Bar>& B, const std::vector
             bool rOk = false; double rpre = 0; if (!newX) for (int k = r0; k < w0; ++k) { const double x = ext(k, s); if (!rOk || (s < 0 ? x < rpre : x > rpre)) { rpre = x; rOk = true; } }
             if (rOk && (!beyond(rpre, best, s) || !beyond(xe, rpre, s))) rOk = false;   // the earlier extreme lay past the level and E ran it
             const int backTo = (newX && !clim) ? pick + 2 : std::max(pick + 2, e + 2);   // (1.3.0) a climax run too: up to 2 candles after the extreme   // (1.3.0) an RTH run: the close back up to 2 candles after the extreme E
-            bool back = false; for (int d = 0; pick + d <= backTo && pick + d < n && !back; ++d) { const double c = B[(size_t)pick + (size_t)d].c;
-                if (clim) { back = s < 0 ? c > B[(size_t)pick].o : c < B[(size_t)pick].o; continue; }   // (1.3.0) a climax run: a close back past the SR candle's open
+            bool back = false; for (int d = isSpike ? e - pick : 0; pick + d <= backTo && pick + d < n && !back; ++d) { const double c = B[(size_t)pick + (size_t)d].c;
+                if (clim) { back = s < 0 ? (c > B[(size_t)pick].o || (isSpike && c > best)) : (c < B[(size_t)pick].o || (isSpike && c < best)); continue; }   // (1.3.0) a climax run: a close back past the SR candle's open; (1.4.0) a spike SR candle: or back across the earlier extreme E ran, from E on
                 back = s < 0 ? (c > best || (rOk && c > rpre)) : (c < best || (rOk && c < rpre)); }
             if (!back) { if (backTo < n) fail("no close back across " + name, pick); continue; }
             const long long t = B[(size_t)pick].t;

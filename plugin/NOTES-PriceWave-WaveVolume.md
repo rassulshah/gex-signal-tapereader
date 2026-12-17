@@ -874,3 +874,24 @@ Rassul 12:12 on GC's 1.9 wave (9:09 -> 9:21) "why isnt' it a cob also"; 12:13 "1
   - t_stops2100 34 (the independent push check = the new push);
   - Passing: t_cobd2004, t_kl1995, t_done2007, t_bo231, t_gate2000, t_dt1994, t_ma2006, t_pwd1997, t_htfbig199, t_tlpoc_htf1992, t_brk2003, t_pbx2200, t_ovr2005.
   - MinGW at baseline (SweepCob 8, SweepCobZig 10).
+
+## Price Wave 2.4.1 / BarStopRun 1.4.0 - the climax spike SR candle (2026-12-17)
+Rassul 13:19 (CL screenshot) "look at this volume spike at a multi bar low"; 13:38 "first explain why it would get a SR"; 13:52 "go".
+- A climax run (RTH, no key level): when no candle that went past the earlier extreme has the volume, the SR candle may be the volume spike up to 2 candles before E that pushed into the earlier extreme without passing it.
+  - The spike must point into the run: a red candle for a low, green for a high.
+  - Volume test as before: BVMax 99+ or VolTH 2.0x+ and more than the candle before.
+  - A candle past the extreme with the volume still wins over a spike.
+- For a spike SR candle only:
+  - the confirming candle is E or after;
+  - the close back counts from E on, past the spike's open OR back across the earlier extreme E ran.
+  - Every other run is unchanged.
+- CL Dec 17: SR LOD on 9:21 (red, BVMax 99, VolTH 1.82x, low 80.27 = 3 ticks over the 8:03 RTH low 80.24) + c on 9:24 (ran to 80.18, green, closed 80.30 back over 80.24). 80.18 held; CL rallied to 81.23 by 10:36.
+- Dec 1-17, ES / NQ / GC / CL / 6E, climax runs only:
+  - 5 new SR badges: NQ 12-9 3:00 PM, GC 12-8 7:36 AM, GC 12-17 9:03 AM (a LonLO run on his chart), CL 12-7 9:09 AM, CL 12-17 9:21 AM;
+  - no existing badge changed (67 -> 77 marks incl. c).
+- Tests:
+  - t_bsr240 21: CL now "SR LOD 9:21 c 9:24 SR HOD 10:39 c 10:45"; a green candle is no spike; no close back = no badge; a run candle with the volume beats the spike;
+  - t_bsr198 47, t_bsr_host198 12, t_done2007 31, t_ma2006 16;
+  - version literals 2.4.0 -> 2.4.1 in 15 tests (only the number changed);
+  - MinGW at baseline (SweepCob 8, SweepCobZig 10, PriceWaveHTF 10).
+  - No separate review (small change).
