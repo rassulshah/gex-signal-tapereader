@@ -39,6 +39,7 @@
 #include "HodLodSweeps.h"   // (1.52.0) hsw::parseKeys: today's levels from the Limit Profile's LRA-KeyLevels-<MKT>.csv
 static const bool SWC_SR_BADGE = false;   // (1.57.0) the old-rule SR badge on the price candles is not drawn (Rassul 2026-12-06 19:42 CT)
 #include "SpikeMarks.h"      // (1.60.0) spm::Reader / marks: the Stop Spike SR / SRc / c badges from lsStopSpike's journal (tests_sweepcob/t_spm.cpp)
+#include "SrBoard.h"       // (2.4.2) srb::enc: the SR badges' rectangles on the banner board (LRA_SRX_) - lsHodLod keeps off them
 #include "BarStopRun.h"     // (1.96.0; 1.98.0 = BarStopRun 1.2.0, the SR candle on BV 50+ or BVMax 99+) bsr::calls: Price Wave's own SR / SRc / c when lsStopSpike is not on the chart (tests_sweepcob/t_bsr198.cpp)
 #include "StopRunHL.h"     // (1.52.0) the Stop Run pane: stop runs like those that made the HOD / LOD at the stats levels (tests_sweepcob/t_srh.cpp)
 #include "HostSlot.h"
@@ -127,6 +128,7 @@ struct SWState {
     std::vector<spm::Mark> bsrM, bsrPrevM; bool bsrOn = false; size_t bsrN = (size_t)-1; long long bsrLastT = 0, bsrKeyMs = LLONG_MIN, bsrSS = LLONG_MIN; std::string bsrInfo;   // (1.96.0) BarStopRun.h: the badges when no Stop Spike journal of today exists
     std::vector<std::pair<std::string, double> > srhKeys; long long srhKeyMs = -100000; srh::Par srhPar; long long srhParMs = -100000; std::string srhWhy = "not read yet";
     std::string rsbKey, rsbVal, srbKey, srbVal; long long rsbMs = -100000, srbMs = -100000;   // (1.54.2) the RS box / Stop Run box rectangles on the banner board (LRA_RSB_ / LRA_SRB_) so lsHodLod's Stops / Swept chips keep off them
+    std::string srxKey, srxVal; long long srxMs = -100000;   // (2.4.2) the SR badges' rectangles on the banner board (LRA_SRX_), re-set on change or every 10 s
     std::string cbbKey, cbbVal; long long cbbMs = -100000;   // (1.32.0) the bottom Cob box's rectangle on the banner board (LRA_CBB_), re-set on change or every 20 s
     std::map<long long, pof::FpBar> fp; std::map<long long, std::pair<std::string, std::string> > ofAt; long long ofMs = -100000; size_t ofN = 0;   // (1.47.0) footprint per closed bar (newest 3000) and the letters per bar
     pof::Book book; long long bookMs = -100000; std::string bookWhy = "not read yet"; long long bookSize = -1;   // (1.47.0) the nightly order-book letters
@@ -1506,11 +1508,26 @@ int SWC_CLASS::draw(void) {
         // column) - "SR" ("SRc" when the stop-run candle confirmed itself) over the level on line 2, under the low (sell stops, green) / over the
         // high (buy stops, red), and a small "c" on the confirming candle; clear of the other badges; never repainted (the journal's first decision)
         // (2.4.0) the stop runs, placed first before the layout (srBox, kept free in v.keep): drawn here on top
+        // (2.4.2, Rassul 2026-12-17 15:10-15:13 CT "we need a distinct color for sr badges", sr-badge-colour-mockup.html option A "yes , lets do this")
+        // white fill, the text green under a low (sell stops run) / red over a high (buy stops run); was the green / red fill with white text
         try { for (const SrBox& b : srBox) {
-                const COLOR c = (COLOR)(b.low ? srh::C_UP : srh::C_DN); setPen(c, 1, P_SOLID);
-                RCT r; r.set(swcC(b.x0), swcC(b.y0), swcC(b.x1), swcC(b.y1)); r.draw(0, c, c, DRAW_OPAQUE, PAT_SOLID);
-                setTextColor((COLOR)srh::C_WHITE); setFont(fb); RCT t; t.set(swcC(b.x0), swcC(b.y0), swcC(b.x1), swcC(b.y0 + 15)); t.drawText(b.top.c_str(), true, false);
+                const COLOR w = (COLOR)srh::C_WHITE; setPen(w, 1, P_SOLID);
+                RCT r; r.set(swcC(b.x0), swcC(b.y0), swcC(b.x1), swcC(b.y1)); r.draw(0, w, w, DRAW_OPAQUE, PAT_SOLID);
+                setTextColor((COLOR)(b.low ? srh::C_UP : srh::C_DN)); setFont(fb); RCT t; t.set(swcC(b.x0), swcC(b.y0), swcC(b.x1), swcC(b.y0 + 15)); t.drawText(b.top.c_str(), true, false);
                 if (b.y1 - b.y0 > 15) { setFont(fp); RCT t2; t2.set(swcC(b.x0), swcC(b.y0 + 14), swcC(b.x1), swcC(b.y1)); t2.drawText(b.lvl.c_str(), true, false); } } } catch (...) {}
+        try {   // (2.4.2, Rassul 15:13 "make sure it is visible because other badges are being displayed on it": lsHodLod's LOD pill sat on the 6E SR PHL
+                // badge) the SR badges' rectangles go on the banner board (LRA_SRX_, SrBoard.h) so lsHodLod's HOD / LOD pills and Stops / Swept chips keep off them;
+                // re-set on change or every 10 s, cleared when none / the chart's symbol or bar size changed
+            const char* sy2 = getSymbol(); const char* cl2 = getChartLabel();
+            if (sy2 && cl2) {
+                const long long ms2 = cbxSteadyMs();
+                std::vector<srb::Rect> R; std::string val;
+                for (const SrBox& b : srBox) { srb::Rect r; r.l = b.x0; r.t = b.y0; r.r = b.x1; r.b = b.y1; R.push_back(r);
+                    val += std::to_string(r.l) + "," + std::to_string(r.t) + "," + std::to_string(r.r) + "," + std::to_string(r.b) + ";"; }
+                const std::string key = bb::key(srb::PREFIX, sy2, getSecondsPerBar(), cl2);
+                if (key != S->srxKey && !S->srxKey.empty()) bb::bbSet(S->srxKey, std::string());
+                if (key != S->srxKey || val != S->srxVal || (!R.empty() && (ms2 - S->srxMs >= 10000 || ms2 < S->srxMs))) {
+                    bb::bbSet(key, R.empty() ? std::string() : srb::enc(ms2, R)); S->srxKey = key; S->srxVal = val; S->srxMs = ms2; } } } catch (...) {}
         try { cobBoxDraw(*S, pane, v.lastX); } catch (...) {}   // (1.9.0) the Cob box, drawn last (on top)
 #endif
 #endif
@@ -1524,27 +1541,27 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_DAILY)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // (1.99.7) on the daily price chart; NO volume at price (it never asks IRT for ticks)
     p->setDescription("LRA Price Wave Daily - the 3-bar High/Low ZigZag (green up, red down, the live leg dashed) on a daily chart. Its colour (green = rotating up and the last close outside the prior candle above its high, red = rotating down and below its low, grey = against; 2.0.9) goes to the 3-minute charts' Trend row. Add to the daily price chart.");
-    p->setVersion("2.4.1");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.4.2");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // (1.82.0) on the 3-hour price chart
     p->setDescription("LRA Price Wave HTF - the 3-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P on the Rlys and (1.99.0) on every wave over 3 ATR, (1.99.1) the key-level lines. Add to the price pane of a 3-hour chart.");
-    p->setVersion("2.4.1");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.4.2");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 3-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("2.4.1");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.4.2");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 3-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("2.4.1");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.4.2");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("2.4.1");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.4.2");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("2.4.1");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.4.2");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

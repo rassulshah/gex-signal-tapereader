@@ -895,3 +895,19 @@ Rassul 13:19 (CL screenshot) "look at this volume spike at a multi bar low"; 13:
   - version literals 2.4.0 -> 2.4.1 in 15 tests (only the number changed);
   - MinGW at baseline (SweepCob 8, SweepCobZig 10, PriceWaveHTF 10).
   - No separate review (small change).
+
+## Price Wave 2.4.2 / lsHodLod 2.68.0 / SrBoard 1.0.0 - white SR badges, kept clear (2026-12-17)
+Rassul 15:10 "we need a distinct color for sr badges , what do you suggest"; sr-badge-colour-mockup.html option A; 15:13 "yes , lets do this and you need to make sure it is visible because other badges are being displayed on it" (6E screenshot: lsHodLod's LOD pill sat on the SR PHL badge at 8:48).
+- SR / SRc / c badges: white fill, green text under a low (sell stops run), red text over a high (buy stops run). Placement unchanged (first, on the candle).
+- Price Wave posts the SR badges' rectangles on the banner board (LRA_SRX_<sym, bar size, chart>; SrBoard.h: "ms|l,t,r,b|...", at most 16, 60 s fresh); re-set on change or every 10 s, cleared when none.
+- lsHodLod 2.68.0 reads them into the boxes its Stops / Swept chips and its HOD / LOD pills keep off, so the LOD pill steps under (or beside) the SR badge.
+  - One redraw of lag when the chart scrolls (as the Cob box / RS box rectangles).
+- gex-build.bat: SrBoard.h added to the HodLod, SweepCob, SweepCobZig, PriceWaveHTF, PriceWaveDaily, PriceWaveHTFPane and WaveVolumeHTF lines.
+- Tests:
+  - t_srb 15 (encode / decode, stale, malformed, at most 16, the host's white fill and post);
+  - t_hl2680 6 (the LOD pill clears the SR rectangle; the host reads LRA_SRX_);
+  - t_hl2650 38, t_hl2670 18 (versions), t_bsr_host198 12, t_done2007 31;
+  - version literals 2.4.1 -> 2.4.2 in 15 tests;
+  - t_hl240 has 1 fail (header versions, line 134), the same before this change;
+  - MinGW at baseline: SweepCob 8, SweepCobZig 10, PriceWaveHTF 10, HodLod 1.
+  - No separate review (small change).
