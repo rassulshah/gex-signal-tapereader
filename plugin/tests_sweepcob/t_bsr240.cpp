@@ -3,6 +3,7 @@
 // Fixture eu3m_1217.txt: 6E 3-minute candles (END times) to Dec 17 10:45 AM (the IRT store + his ChartView export; Dec 16 5:03-7:15 PM missing in
 // the store, filled flat at 1.0718 so the session is whole - no low there); levels from his chart: PhrL 1.07375, LonLO 1.07160, ONL / AsiaLO 1.07075,
 // PDL / PFL 1.07040, PDH 1.07545, AsiaHI 1.07255, LonHI / ONH 1.07630.
+// + (Rassul 11:28 "use VolTh value >=2 and bigger than the prior bar") the SR candle's volume: BV 50+ or BVMax 99+ or (VolTH 2.0x+ and more than the candle before).
 #include "../BarStopRun.h"
 #include <cstdio>
 #include <fstream>
@@ -18,10 +19,12 @@ int main() {
     std::vector<bsr::Why> W; const std::vector<spm::Mark> M = bsr::calls(A, L, 180, 440, 0.00005, &W);
     std::string got; for (const spm::Mark& m : M) { long long s = m.t % 86400; char b[64]; std::snprintf(b, sizeof b, "%s%s@%lld:%02lld ", m.c ? "c" : (m.self ? "SRc" : "SR"), m.c ? "" : ("[" + m.lvl + "]").c_str(), s / 3600, s % 3600 / 60); got += b; }
     std::printf("  marks: %s\n", got.c_str());
-    CHECK(got == "SR[PHL]@8:48 c@8:51 ", "6E Dec 17: SR PhrL on the 8:48 AM LOD (a new RTH low, not a session low), c on 8:51");
-    bool w15 = false, wPdh = false; for (const bsr::Why& w : W) { if (w.t == T(17, 8, 15) && w.lvl == "PHL" && w.why.find("BV 2 < 50") != std::string::npos) w15 = true; if (w.t == T(17, 7, 0) && w.lvl == "PDH") wPdh = true; }
-    CHECK(w15, "8:15 AM (the first new RTH low past PhrL): turned away, BV 2");
-    CHECK(wPdh, "7:00 AM PDH (London, a session high): turned away as before (BV 15)");
+    CHECK(got == "SR[PDH]@7:00 c@7:03 SR[PHL]@8:48 c@8:51 ", "6E Dec 17: SR PDH at 7:00 AM (BV 15, VolTH 2x+ and up: the new volume rule), c 7:03; SR PhrL on the 8:48 AM LOD (a new RTH low, not a session low), c 8:51");
+    bool w15 = false, wPdh = false; for (const bsr::Why& w : W) { if (w.t == T(17, 8, 15) && w.lvl == "PHL" && w.why.find("BV 2 < 50") != std::string::npos && w.why.find("VolTH 1.98x") != std::string::npos) w15 = true; if (w.t == T(17, 7, 0) && w.lvl == "PDH") wPdh = true; }
+    CHECK(w15, "8:15 AM (the first new RTH low past PhrL): turned away, BV 2, VolTH 1.98x (just under 2.0x)");
+    CHECK(!wPdh, "7:00 AM PDH: no longer turned away (VolTH rule)");
+    {   double pv = 0; const int k = [&]() { for (int i = 0; i < (int)A.size(); ++i) if (A[(size_t)i].t == T(17, 7, 0)) return i; return -1; }(); const double th = bsr::volTh(A, k, &pv);
+        std::printf("  7:00 AM VolTH %.2f, volume %.0f vs %.0f\n", th, A[(size_t)k].v, pv); CHECK(th >= 2.0 && A[(size_t)k].v > pv, "7:00 AM: VolTH 2.0x+ and more volume than the candle before"); }
     // the same with 1.2.0's rule (session extremes only): nothing
     {   std::vector<bsr::Lv> L2 = L; std::vector<bsr::Bar> B2(A.begin(), A.end());
         // a session-only check: the 8:48 low is above the session's 5 PM - 8:48 low, so it is not a session low
@@ -47,6 +50,27 @@ int main() {
         { bsr::Bar& b = at(7, 45); b.l = 99.6; }   // no earlier run: the 9:00 new RTH low runs PHL's stops
         const std::vector<spm::Mark> Q2 = bsr::calls(B, L3, 180, 440, 0.01); std::string g2; for (const spm::Mark& m : Q2) if (!m.c) g2 += m.lvl + " ";
         CHECK(g2 == "PHL ", "no earlier run: SR PHL on the 9:00 new RTH low (" + g2 + ")"); }
+    // (Rassul 11:35 GC "this is a bar that breaks but is a stop run , do you see the volth ratio .. do you see how it reversed and went up") GC Dec 17:
+    // the 9:03 AM break candle (888 lots, VolTH 2.35x, BV small, not a 20-candle low - 8:05 was lower) drove into the 9:09 LOD (a new RTH low under
+    // 8:05's 3680.2) and 9:12 closed back over LonLO 3689.4: SR LonLO on 9:03, c on 9:09 (green)
+    {   std::vector<bsr::Bar> G; { std::ifstream in("gc3m_1217.txt"); bsr::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) G.push_back(b); }
+        const std::vector<bsr::Lv> LG = { {"PDH", 3669.5}, {"PDL", 3632.7}, {"AsiaHI", 3706.4}, {"AsiaLO", 3671.0}, {"LonHI", 3718.2}, {"LonLO", 3689.4}, {"PHH", 3712.0}, {"PHL", 3700.3},
+                                          {"ONH", 3718.2}, {"ONL", 3671.0}, {"PWL", 3662.3}, {"PFH", 3718.2} };
+        const std::vector<spm::Mark> Q = bsr::calls(G, LG, 180, 440, 0.1); std::string g; for (const spm::Mark& m : Q) { long long s2 = m.t % 86400; char b[64]; std::snprintf(b, sizeof b, "%s%s@%lld:%02lld ", m.c ? "c" : (m.self ? "SRc" : "SR"), m.c ? "" : ("[" + m.lvl + "]").c_str(), s2 / 3600, s2 % 3600 / 60); g += b; }
+        std::printf("  GC marks: %s\n", g.c_str());
+        CHECK(G.size() == 2000 && g.find("SR[LonLO]@9:03 c@9:09 ") != std::string::npos, "GC Dec 17: SR LonLO on the 9:03 AM break candle (VolTH 2.35x), c on 9:09");
+        CHECK(g.find("SR[AsiaHI]@6:24 ") != std::string::npos, "GC Dec 17: SR AsiaHI at 6:24 AM (a session high, as before)"); }
+    // the VolTH rule alone: a candle with BV < 50 and BVMax < 99 (an even bigger candle 30 back) but 2.0x+ the 14 before and more than the prior candle
+    {   std::vector<bsr::Bar> B; for (int k = 0; k < 400; ++k) { bsr::Bar b; b.t = T(17, 0, 0) - 7 * 3600 + 180 * (k + 1); b.o = b.c = 100.0; b.h = 100.5; b.l = 99.5; b.v = 100; B.push_back(b); }
+        auto idx = [&](int hh, int mm) { for (int i = 0; i < (int)B.size(); ++i) if (B[(size_t)i].t == T(17, hh, mm)) return i; return -1; };
+        B[(size_t)idx(8, 0)].v = 5000;   // a bigger candle 30 back: BV / BVMax of 9:30 stay under 50 / 99
+        const int e = idx(9, 30); B[(size_t)e].o = 99.6; B[(size_t)e].l = 99.0; B[(size_t)e].c = 99.3; B[(size_t)e].v = 250;   // VolTH 2.5x, more than 100 before
+        B[(size_t)e + 1].o = 99.3; B[(size_t)e + 1].c = 99.6;   // green: confirms, closes back over 99.2
+        const std::vector<bsr::Lv> L4 = { {"PHL", 99.2} };
+        auto srs = [&]() { int n = 0; for (const spm::Mark& m : bsr::calls(B, L4, 180, 440, 0.01)) if (!m.c) ++n; return n; };
+        CHECK(srs() == 1, "VolTH 2.5x and up (BV < 50, BVMax < 99): SR");
+        B[(size_t)e - 1].v = 300; CHECK(srs() == 0, "the same VolTH but LESS volume than the candle before: no SR");
+        B[(size_t)e - 1].v = 100; B[(size_t)e].v = 190; CHECK(srs() == 0, "VolTH 1.9x: no SR"); }
     std::printf("%s %d pass, %d fail\n", fails ? "FAILED" : "ALL PASS", passes, fails);
     return fails ? 1 : 0;
 }

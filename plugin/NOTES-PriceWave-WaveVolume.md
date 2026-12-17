@@ -837,3 +837,17 @@ Rassul 11:09 (6E, circled the 8:48 AM LOD, the HOD / LOD box "Stops run (RTH) Ph
   - Passing: t_done2007, t_dt1994, t_gate2000, t_bo231, t_stops2100, t_pbx2200.
   - MinGW at baseline (SweepCob 8, SweepCobZig 10, PriceWaveHTF 10).
 - Not verified on IRT: the badge-first placement on his chart (send a screenshot).
+- (11:35, BarStopRun 1.3.0 continued) Rassul 11:28 "so right now its BV50+ or BVMax 99+ , lets add increasing volume with a ratio of 2x or more" and, asked, "use VolTh value >=2 and bigger than the prior bar" / "volth ratio".
+  - The SR candle's volume test is now: BV 50+ OR BVMax 99+ OR (VolTH 2.0x+ AND more volume than the candle before).
+  - VolTH = volume / the average volume of the 14 live candles before it, as the Volume pane's VolTH (VolRangeLogic thStat).
+  - The turned-away reason names the best VolTH ("VolTH 1.98x < 2.0x or not up"); the status line reads "BV 50 or BVMax 99 or VolTH 2.0x up".
+  - calls(..., thRule = true): t_bsr198 keeps testing the 1.2.0 volume rule with thRule false.
+  - 6E Dec 17 now also: SR PDH at 7:00 AM (BV 15 but VolTH 2.09x, 1,160 vs 1,133) + c 7:03. The 8:15 AM PhrL run stays turned away (VolTH 1.98x).
+  - Tests: t_bsr240 13 (+ the 7:00 AM PDH; the VolTH rule alone: 2.5x and up = SR, less than the candle before = none, 1.9x = none); t_bsr198 47; t_bsr_host198 12.
+- (11:40) Rassul 11:35 on GC "this is a bar that breaks but is a stop run , do you see the volth ratio .. do you see how it reversed and went up". The 9:03 AM break candle: 888 lots, VolTH 2.35x, labelled BD. The 9:09 LOD was the new RTH low (under 8:05's 3680.2), and 9:12 closed back over LonLO 3689.4. For an RTH run:
+  - the SR candle may be the break candle before the extreme. The 20-candle-extreme test applies only to session runs, since E is the new RTH extreme;
+  - the close back may come up to 2 candles after the extreme E;
+  - "across the earlier RTH extreme" now also needs E to have run it.
+  - Result: GC Dec 17 = SR LonLO on 9:03 + c on 9:09, and SR AsiaHI 6:24 (as before). 6E unchanged.
+  - The ES Dec 14 fixture gains SRc 8:45 PhrH (a new RTH high past the pre-open hour's high).
+  - Tests: t_bsr240 15 (+ GC, fixture gc3m_1217.txt); t_bsr198 47 (ES expectation + 8:45); t_bsr_host198 12; MinGW SweepCobZig 10 (baseline).

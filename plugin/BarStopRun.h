@@ -3,6 +3,9 @@
 // SESSION low; 11:10 "yeah , fix it , i need to see stop runs badge !"): RTH_RUNS - in RTH a candle that makes a new RTH low (high: 1+ tick past
 // every earlier price since the RTH open) is a run too, of the nearest key level on its side that exists by then and that no candle has traded
 // past since it existed (its stops still there); the SR candle / confirm / close-back rules as before. A new SESSION extreme keeps the 1.2.0 path.
+// 1.3.0 also (Rassul 11:28 "lets add increasing volume with a ratio of 2x or more", "use VolTh value >=2 and bigger than the prior bar", "volth ratio"):
+// the SR candle's volume test = BV 50+ OR BVMax 99+ OR (VolTH 2.0x+ AND more volume than the candle before); VolTH = volume / the average volume of
+// the 14 candles before it (the Volume pane's VolTH, VolRangeLogic thStat: dead candles skipped, fewer than 14 = no VolTH).
 // 1.2.0 (Rassul 2026-12-14 17:46 CT "change it to BV 50+ or BV Max 99+"): the SR candle needs BV 50+ (all candles) OR BVMax 99+ (the Volume
 // pane's capped count, i.e. the biggest of its colour in 99+ candles); 1.1.0 (BVMax 50+) never went live.
 // 1.1.0 (Rassul 2026-12-14 16:00 CT "so maybe it is better to also allow BVMax", 16:01 "are you sure , i have BVMax at 99+", 16:05 "just look for the
@@ -57,6 +60,8 @@ static const int PIVOT_BARS = 2;       // his 12-09 rule
 static const int HOLD_BARS = 3, HOLD_MIN = 3;   // (review) all 3 candles after E closed: a badge is decided once and never removed (no repaint)
 static const long long HOLE_SEC = 30 * 60;      // (review) Stop Spike's HOLE_SEC: two session candles farther apart = part of the session is missing
 static const int EXT_N = 20;           // the SR candle is beyond the 20 candles before it
+static const double VOLTH_MIN = 2.0;   // (1.3.0, Rassul 11:28) ... or VolTH 2.0x+ with more volume than the candle before
+static const int VOLTH_N = 14;         // VolTH = volume / VMA(14), as the Volume pane (VolRangeLogic TH_N)
 static const bool DEEPER_RUNS = false;   // (10:33 "the first run was the stop run of the key level and it was already found , so lets just keep it like that") a later push past the
                                          // earlier low is NOT a stop run: only the first run of a key level gets a badge (true = the 10:31 'SR LOD' recommendation, kept for later)
 static const bool RTH_RUNS = true;     // (1.3.0, Rassul 2026-12-17 11:10) a new RTH low / high that runs a level whose stops were still there gets a badge too
@@ -79,6 +84,13 @@ inline BvStats bvStats(const std::vector<Bar>& B) {
         r.all[(size_t)i] = all; r.mx[(size_t)i] = std::max(all, same); }
     return r; }
 inline std::vector<int> bvMax(const std::vector<Bar>& B) { return bvStats(B).mx; }
+// (1.3.0) VolTH of candle k (volume / the average volume of the VOLTH_N live candles before it; a dead candle = no volume) and the live candle before it;
+// fewer than VOLTH_N live candles before = NAN
+inline double volTh(const std::vector<Bar>& B, int k, double* prevV = nullptr) {
+    if (prevV) *prevV = NAN;
+    if (k < 1 || k >= (int)B.size() || !(B[(size_t)k].v > 0)) return NAN;
+    double s = 0; int m = 0; for (int j = k - 1; j >= 0 && m < VOLTH_N; --j) { if (!(B[(size_t)j].v > 0)) continue; if (m == 0 && prevV) *prevV = B[(size_t)j].v; s += B[(size_t)j].v; ++m; }
+    return m < VOLTH_N || !(s > 0) ? NAN : B[(size_t)k].v / (s / m); }
 
 // +1 = a high level (buy stops over it), -1 = a low level, 0 = not a stop-run level
 inline int sideOf(const std::string& n) {
@@ -102,7 +114,7 @@ inline long long sessStartOf(long long t) {   // the 5:00 PM that opened the ses
 
 // every confirmed stop run of the session holding the last closed candle, as SpikeMarks marks (side -1 = a low, +1 = a high)
 inline std::vector<spm::Mark> calls(const std::vector<Bar>& B, const std::vector<Lv>& L, int spb, int openMin, double tick,
-                                    std::vector<Why>* why = nullptr, int bvMin = BV_MIN, bool deeper = DEEPER_RUNS) {
+                                    std::vector<Why>* why = nullptr, int bvMin = BV_MIN, bool deeper = DEEPER_RUNS, bool thRule = true) {   // (1.3.0) thRule: the VolTH way in (false = 1.2.0)
     std::vector<spm::Mark> out; const int n = (int)B.size();
     if (n < 4 || !(tick > 0) || spb <= 0) return out;
     const long long ss = sessStartOf(B[(size_t)n - 1].t); int j0 = n - 1;
@@ -180,19 +192,22 @@ inline std::vector<spm::Mark> calls(const std::vector<Bar>& B, const std::vector
                 name = inRth ? (s < 0 ? "LOD" : "HOD") : (s < 0 ? "Low" : "High"); best = pre; pool = true;
             }
             (void)pool;
-            int pick = -1, best_bv = -1, best_all = -1;
+            int pick = -1, best_bv = -1, best_all = -1; double best_th = -1;
             for (int k = std::max(j0, e - PIVOT_BARS); k <= e; ++k) {
                 if (k < 1 || !beyond(ext(k, s), best, s)) continue;
-                bool x20 = true; for (int j = std::max(0, k - EXT_N); j < k; ++j) if (s < 0 ? !(B[(size_t)k].l < B[(size_t)j].l) : !(B[(size_t)k].h > B[(size_t)j].h)) { x20 = false; break; }
+                bool x20 = true; if (newX) for (int j = std::max(0, k - EXT_N); j < k; ++j) if (s < 0 ? !(B[(size_t)k].l < B[(size_t)j].l) : !(B[(size_t)k].h > B[(size_t)j].h)) { x20 = false; break; }   // (1.3.0) an RTH run: E is the new extreme; the SR candle may be the break candle before it (Rassul 11:35 GC 9:03 "a bar that breaks but is a stop run")
                 if (!x20) continue;
                 if (bv[(size_t)k] > best_bv) best_bv = bv[(size_t)k];
                 if (bva[(size_t)k] > best_all) best_all = bva[(size_t)k];
-                if (bva[(size_t)k] < bvMin && bv[(size_t)k] < BVMAX_MIN) continue;                           // (1.2.0) BV 50+ or BVMax 99+
+                double pv = NAN; const double th = volTh(B, k, &pv); if (std::isfinite(th) && th > best_th) best_th = th;
+                const bool thOk = thRule && std::isfinite(th) && th >= VOLTH_MIN - 1e-9 && std::isfinite(pv) && B[(size_t)k].v > pv;   // (1.3.0) VolTH 2.0x+ and more than the candle before
+                if (bva[(size_t)k] < bvMin && bv[(size_t)k] < BVMAX_MIN && !thOk) continue;                  // (1.2.0) BV 50+ or BVMax 99+; (1.3.0) or the VolTH rule
                 if (pick < 0 || bv[(size_t)k] >= bv[(size_t)pick]) pick = k;
             }
             auto fail = [&](const std::string& w, int k) { if (why) { Why y; y.t = B[(size_t)k].t; y.side = s; y.lvl = name; y.why = w; y.bv = bv[(size_t)k]; why->push_back(y); } };
             if (pick < 0) { fail(best_bv < 0 ? std::string("not a 20-candle extreme")
-                                             : "BV " + std::to_string(best_all) + " < " + std::to_string(bvMin) + ", BVMax " + std::to_string(best_bv) + " < " + std::to_string(BVMAX_MIN), e);
+                                             : "BV " + std::to_string(best_all) + " < " + std::to_string(bvMin) + ", BVMax " + std::to_string(best_bv) + " < " + std::to_string(BVMAX_MIN)
+                                               + (!thRule ? std::string() : ", VolTH " + (best_th >= 0 ? [&]() { char b[24]; std::snprintf(b, sizeof b, "%.2fx", best_th); return std::string(b); }() : std::string("-")) + " < 2.0x or not up"), e);
                 if (why && !why->empty()) why->back().bv = best_bv < 0 ? 0 : best_bv;   // (review 1.1.0) the BVMax the text names (the best of the 3 candles), not bar e's own
                 continue; }   // (1.1.0) was "no spike" / "BV n < 50"
             int conf = -1;
@@ -204,9 +219,10 @@ inline std::vector<spm::Mark> calls(const std::vector<Bar>& B, const std::vector
             if (conf < 0) { if (pick + 2 < n) fail("no confirming candle", pick); continue; }   // not decided yet when the 2nd candle after is still to come
             // (1.3.0) an RTH run: the close back may also be across the RTH's earlier extreme that already lay past the level (the low it ran)
             bool rOk = false; double rpre = 0; if (!newX) for (int k = r0; k < w0; ++k) { const double x = ext(k, s); if (!rOk || (s < 0 ? x < rpre : x > rpre)) { rpre = x; rOk = true; } }
-            if (rOk && !beyond(rpre, best, s)) rOk = false;
-            bool back = false; for (int d = 0; d <= 2 && pick + d < n && !back; ++d) { const double c = B[(size_t)pick + (size_t)d].c; back = s < 0 ? (c > best || (rOk && c > rpre)) : (c < best || (rOk && c < rpre)); }
-            if (!back) { if (pick + 2 < n) fail("no close back across " + name, pick); continue; }
+            if (rOk && (!beyond(rpre, best, s) || !beyond(xe, rpre, s))) rOk = false;   // the earlier extreme lay past the level and E ran it
+            const int backTo = newX ? pick + 2 : std::max(pick + 2, e + 2);   // (1.3.0) an RTH run: the close back up to 2 candles after the extreme E
+            bool back = false; for (int d = 0; pick + d <= backTo && pick + d < n && !back; ++d) { const double c = B[(size_t)pick + (size_t)d].c; back = s < 0 ? (c > best || (rOk && c > rpre)) : (c < best || (rOk && c < rpre)); }
+            if (!back) { if (backTo < n) fail("no close back across " + name, pick); continue; }
             const long long t = B[(size_t)pick].t;
             if (std::find(done.begin(), done.end(), std::make_pair(t, s)) != done.end()) continue;
             done.push_back(std::make_pair(t, s));

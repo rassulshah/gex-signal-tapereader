@@ -968,7 +968,7 @@ void SWC_CLASS::srhPublish(SWState& S, long long ms) {
                 std::vector<bsr::Why> W; S.bsrM = bsr::calls(BB, LV, S.spb, om, S.tick, &W);
                 auto hm = [](long long t) { const long long d = ((t % 86400) + 86400) % 86400; char b[16]; std::snprintf(b, sizeof b, "%02lld:%02lld", d / 3600, (d % 3600) / 60); return std::string(b); };
                 int nl = 0; for (const bsr::Lv& v : LV) if (bsr::sideOf(v.name)) ++nl;   // (review) the stop-run levels only
-                std::string info = "on," + std::to_string(nl) + " levels,BV " + std::to_string(bsr::BV_MIN) + " or BVMax " + std::to_string(bsr::BVMAX_MIN) + ",runs";   // (1.98.0) BarStopRun 1.2.0
+                std::string info = "on," + std::to_string(nl) + " levels,BV " + std::to_string(bsr::BV_MIN) + " or BVMax " + std::to_string(bsr::BVMAX_MIN) + " or VolTH 2.0x up,runs";   // (1.98.0) BarStopRun 1.2.0; (2.4.0) 1.3.0 + VolTH 2.0x and more than the candle before
                 int nr = 0; for (const spm::Mark& m : S.bsrM) if (!m.c) { if (++nr <= 6) info += " " + std::string(m.self ? "SRc " : "SR ") + hm(m.t) + " " + m.lvl; }
                 if (!nr) { info += " none"; }
                 info += ",turned away";
