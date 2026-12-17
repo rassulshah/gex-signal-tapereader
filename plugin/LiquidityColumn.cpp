@@ -1,8 +1,15 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.6.1  (2026-12-15)
-// gex-build reads the version from this line:  p->setVersion("1.6.1")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.7.0  (2026-12-16)
+// gex-build reads the version from this line:  p->setVersion("1.7.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.7.0 (2026-12-16 Rassul 18:12 CT "also on the ltf charts , its getting really messy again when it comes to liquidity , lets go back to pullback ,
+//          target (updto 1.68) and levels liquidity. on the ltf.. do you understand . but this time we can include waves that have breakouts even if
+//          they are not completed rly, so i know where to enter and exit , and we can have poc for breakout waves also", 20:15 "go"; mockup
+//          ltf-liquidity-mockup v1): on the 3-MINUTE chart the column follows Price Wave's newest Rly / Cob OR BO / BD wave (LRA_PBX_, Price Wave
+//          2.2.0+; an older Price Wave = LRA_PBA_, the Rly / Cob only) - so a breakout wave gets its pullback rows / LPoc and target rows / TgPoc - and
+//          draws only the pullback, target and level rows: the regular rows and the 3-hour rows (1.6.0 / 1.6.1) are off on the 3-minute chart. The
+//          3-hour chart's column is unchanged. LiqProfile.cpp 1.12.0.
 //   1.6.1 (2026-12-15 Rassul 14:21 "Yes" to "Should the regular liquidity rows be faint green for bids and faint red
 //          for offers instead of one grey-violet?"): regular rows coloured by side. LiqProfile.cpp 1.11.1.
 //   1.6.0 (2026-12-15 Rassul 08:19 "currently the liquiidity profile only shows certain nodes like pullback and target liquidity, levels liquidity but i
@@ -50,5 +57,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.6.1"
+#define LQC_HOST_VERSION "1.7.0"
 #include "LiqProfile.cpp"

@@ -739,3 +739,25 @@ lsCobSignal 1.24.0; test_cobsignal_aln122 / 123 updated; t_gateh2000 (the 3-hour
 - lsZzoCombo 3.7.1 / lsZzoComboMarks 3.0.7 (version bump only, Rassul 20:15 "go"): their Wave Volume Cob / Lvp tags and SR / CB badges
   come from lsCobSignal's engine (CobCheck.h reads cobs::Engine marks), so they follow the stops rule too. The old ZzoCobFinder.h finder
   the review named is not drawn since 3.0.0 (xr.on).
+
+## Price Wave 2.2.0 - BO / BD waves get their block profile and P; the Liquidity column follows them (2026-12-16)
+
+### Request
+- Rassul 18:12 CT: "also on the ltf charts , its getting really messy again when it comes to liquidity , lets go back to pullback , target (updto 1.68) and levels liquidity. on the ltf.. do you understand . but this time we can include waves that have breakouts even if they are not completed rly, so i know where to enter and exit , and we can have poc for breakout waves also".
+- Mockup ltf-liquidity-mockup v1 (CL 12/16 BD wave 8:36 - 9:06 AM). 20:15 "go", 20:24 "i already said go".
+
+### Changes (3-minute chart only; the 3-hour chart is unchanged)
+- swc::blockWaves: a BO / BD wave (w.bko - the wave holding a breakout candle, not a Rly / Cob) is a main wave like a Rly / Cob: its block profile (teal / blue boxes) and its P line.
+  - The 12-profile cap is shared; the newest main waves keep theirs.
+- The host posts LRA_PBX_ (the same fields as LRA_PBA_) = the newest Rly / Cob OR BO / BD wave. Only lsLiquidityColumn 1.7.0 reads it.
+  - LRA_PBA_ (Limit Profile, Options Profile, Levels Read, Stop Spike, Liq zones) still carries the Rly / Cob only - nothing else on the chart changes.
+- lsLiquidityColumn 1.7.0 / LiqProfile engine 1.12.0 (its own notes in LiquidityColumn.cpp): on the 3-minute chart only the pullback, target (to the 1.67 extension) and level rows; the regular rows and the 3-hour rows are off.
+
+### Tests
+- tests_sweepcob/t_pbx2200.cpp (new, mock-SDK host, CL 12/16 to 9:03 AM, fixture cl3m_1216_0903.txt): LRA_PBX_ = the BD wave down from 78.23 (a BO / BD wave, its block profile built, one of blockWaves); LRA_PBA_ = the newest Rly / Cob (another wave).
+- tests_sweepcob/t_wb.cpp: the 6E 12/07 day-session profiles now include the 7:27 - 7:42 AM BO wave.
+- Version literals 2.1.0 -> 2.2.0 in the test files; the Price Wave suites; MinGW: the same warning counts as 2.1.0.
+- Independent review (review_2200/FINDINGS.md), fixed before delivery:
+  - H1 / M3: LRA_PBX_ keeps the newest Rly / Cob while its pullback still runs (the Liquidity column's LPoc / TgPoc history stays on it, so its TLpoc / TgPoc badges are decided; a BD inside a Rly's pullback does not take the column away from his buy zone). A newer BO / BD wave only after that pullback is over. Test: t_pbx2200 CL 1:03 PM (fixture cl3m_1216_1303.txt).
+  - M1: the BO / BD waves take only the block-profile slots the Rlys / Cobs leave free (as the 3-hour big waves). Test: t_wb cap 3 / cap 5.
+  - Open for Rassul: once price runs past a Rly's extreme and a newer BO wave forms, the column follows the BO wave, so that Rly's TgPoc badge is no longer decided.

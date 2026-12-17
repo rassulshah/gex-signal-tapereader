@@ -1,0 +1,226 @@
+/********************************************************************************
+ *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.0.0  (2026-12-16)
+ *  gex-build reads the version from this line:  p->setVersion("1.0.0")
+ *
+ *  Rassul 2026-12-16 17:09-18:58 CT (mockup session-candles v16; see SessionCandlesLogic.h for every quote), 20:15 "go", 20:24 "i already said
+ *  go": its OWN PANE under a 3-minute chart - one candle per session (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5
+ *  trading days in a row from the left; its letter inside (A / L / D, white; beside a thin body), the name under it and the date under the Day;
+ *  above a candle the earlier sessions whose HIGH it went past ("DH>LH", a second one on the line under it: "AH"), below it the LOWS it went
+ *  under ("DL<LL"); from the prior day only PDH / PDL; "Stops" over / under a high / low no later session has taken yet. No grid, no lines.
+ *  THE COB LEVELS READ at the top centre of the pane (18:37 "create a read that is simple first by indicating which levels still have stops
+ *  upto the prior day", 18:38 "how put this on the center top of the chart", 18:57 "keep the read simple to only indicate the level(s) to look
+ *  for , for a cob", 20:52 "i had asked for a read to be on the session chart right ?"): "Cob levels · ES · 4:00 PM", "Above  DH 7,058.50",
+ *  "Below  DL 6,948.75" - the nearest level that still has its stops above and below price (the prior day's PDH / PDL and today's finished
+ *  sessions' highs / lows); the candles sit under it.
+ *  No settings. Never touches orders.
+ *  FILE  lsFlexLevels\SessionCandles.status-<MKT>-<spb>.txt   version, sessions with their labels, the read
+ ********************************************************************************/
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#if defined(_WIN32)
+#include <windows.h>     // BEFORE irtsdk.h
+#endif
+#include "irtsdk.h"
+#ifdef far
+#undef far
+#endif
+#ifdef near
+#undef near
+#endif
+#include "SessionCandlesLogic.h"
+#include "MarketKey.h"
+#include "HostSlot.h"
+#ifndef LSPERF_PLUGIN
+  #define LSPERF_PLUGIN "SessionCandles"
+#endif
+#include "PerfGuard.h"
+#include "SettingsGuard.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <climits>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#if defined(_WIN32)
+#define SSN_SEP "\\"
+#else
+#define SSN_SEP "/"
+#endif
+#define SSN_NAME "SessionCandles"
+#define SSN_CLASS LsSessionCandles
+static const int SSN_MAX_BARS = 4000;          // 3-minute: about 9 trading days (5 shown + the look-back)
+static const int SSN_MAX_SPB = 1800;           // an intraday chart of 30 minutes or less
+
+static long long ssnMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+static std::string ssnFlex() { const char* up = std::getenv("USERPROFILE"); return up && *up ? std::string(up) + SSN_SEP "InvestorRT" SSN_SEP "rtx" SSN_SEP "lsFlexLevels" : std::string(); }
+static bool ssnPublish(const std::string& path, const std::string& text) {
+    const std::string tmp = path + ".tmp";
+    { std::ofstream f(tmp.c_str(), std::ios::binary | std::ios::trunc); if (!f) return false; f.write(text.data(), (std::streamsize)text.size()); f.flush(); if (!f.good()) { f.close(); std::remove(tmp.c_str()); return false; } }
+#if defined(_WIN32)
+    if (::MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+    std::remove(tmp.c_str()); return false;
+#else
+    if (std::rename(tmp.c_str(), path.c_str()) != 0) { std::remove(tmp.c_str()); return false; }
+    return true;
+#endif
+}
+static short ssnC(int v) { return (short)(v < -32000 ? -32000 : v > 32000 ? 32000 : v); }
+
+struct SSNState {
+    std::string mkt, sym; int spb = 0; double tick = 0; long long tickKey = 0; bool keyed = false; ssn::Rth rth; bool intraday = false;
+    std::vector<ssn::Bar> B; std::vector<RTDATE> raw; int off = 0;   // the closed candles fed (chart index = off + i)
+    ssn::Bar form; bool haveForm = false;                            // the forming candle
+    std::vector<ssn::Bar> all; std::vector<ssn::Sess> S; ssn::Read R; // closed + forming: the sessions and the read
+    size_t calcN = 0; ssn::Bar calcForm; bool calcHad = false; bool fresh = false;
+    std::string statusPath, statusBody; long long statusCk = -1; int drawn = 0, shown = 0; std::string place = "not drawn yet";
+    int paneH = 300, paneW = 1200;                                   // the pane's size at the last draw (scale() makes no SDK call)
+    size_t statusN = 0;                                              // (review L4) the closed candles at the last status write
+};
+
+class SSN_CLASS : public cppExtension {
+public:
+    SS_SAFE_DIALOG(SSN_CLASS, SSN_NAME)
+    SSN_CLASS() : cppExtension() {}
+    virtual int parmsLoadBody(void)  { return RTX_OK; }
+    virtual int parmsApplyBody(void) { return RTX_OK; }
+    virtual int parmsUpdtBody(unsigned int) { return RTX_OK; }
+    virtual int draw(void);
+    virtual int scale(int iStartBar, int iEndBar, double* dMin, double* dMax);
+    HostSlot<SSNState> slot_;
+    void clear();
+    void pump();
+    bool identify(SSNState& S);
+    void feed(SSNState& S);
+    void compute(SSNState& S);
+    void status(SSNState& S, long long now);
+    long long localSec(RTDATE d);
+};
+
+void SSN_CLASS::clear() { slot_.release(this); }
+int cppExtension::init(void) { return RTX_OK; }
+int cppExtension::setup(void) { setParameterVersion(1); return RTX_OK; }
+int cppExtension::done(void) { static_cast<SSN_CLASS*>(this)->clear(); return RTX_OK; }
+int cppExtension::destroy(void) { static_cast<SSN_CLASS*>(this)->clear(); return RTX_OK; }
+int cppExtension::calc(int) { LSPERF_SCOPE(LSPERF_PLUGIN, "calc"); SSN_CLASS* me = static_cast<SSN_CLASS*>(this); try { me->pump(); } catch (...) {} return RTX_OK; }
+
+long long SSN_CLASS::localSec(RTDATE d) {          // the chart's local wall clock (Central) in seconds
+    struct tm t; std::memset(&t, 0, sizeof t);
+    if (!getLocaltime(d, &t) || t.tm_mon < 0 || t.tm_mon > 11 || t.tm_mday < 1 || t.tm_mday > 31) return 0;
+    long long y = t.tm_year + 1900; const unsigned m = (unsigned)t.tm_mon + 1, dd = (unsigned)t.tm_mday;
+    y -= m <= 2; const long long era = (y >= 0 ? y : y - 399) / 400; const unsigned yoe = (unsigned)(y - era * 400);
+    const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + dd - 1; const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    const long long days = era * 146097 + (long long)doe - 719468;
+    return days * 86400 + t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec;
+}
+
+bool SSN_CLASS::identify(SSNState& S) {
+    char rb[64] = { 0 }; const char* rs = getRootSymbol(rb); std::string mkt = rs ? rs : "";
+    for (char& c : mkt) if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) c = '_';
+    const char* sy = getSymbol(); const std::string sym = sy ? sy : "";
+    int spb = getSecondsPerBar(); if (spb < 0) spb = 0;
+    double tick = (double)getProperty(SYM_TICKINCR);
+    if (!std::isfinite(tick) || !(tick > 0) || tick >= 1000 || mkt.empty() || spb <= 0) return false;
+    { const int dec = ssn::decimalsOf(std::round(tick * 1e8) / 1e8); const double p = std::pow(10.0, dec); tick = std::round(tick * p) / p; }   // 0.0099999998 -> 0.01
+    if (!(tick > 0)) return false;
+    const long long tk = std::llround(tick * 1e9);
+    if (!S.keyed || mkt != S.mkt || sym != S.sym || spb != S.spb || tk != S.tickKey) {
+        S = SSNState(); S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true; S.rth = ssn::rthOf(mkt); S.intraday = spb <= SSN_MAX_SPB;
+        const std::string d = ssnFlex();
+        S.statusPath = d.empty() ? std::string() : d + SSN_SEP SSN_NAME ".status-" + mkey::norm(mkt) + "-" + std::to_string(spb) + ".txt";
+    }
+    return true;
+}
+
+// closed candles in order, each once; a changed history (first stamp moved, fewer candles) = start again; the forming candle kept apart
+void SSN_CLASS::feed(SSNState& S) {
+    const long n = getBarCount(); if (n < 2) { S.haveForm = false; return; }
+    RTARRAYI times(barDateTime); RTARRAY op(barOpen), hi(barHigh), lo(barLow), cl(barClose);
+    if ((long)times.count < n || (long)op.count < n || (long)hi.count < n || (long)lo.count < n || (long)cl.count < n) { S.haveForm = false; return; }
+    const int closed = (int)n - 1;
+    const int fed = (int)S.raw.size();
+    if (fed > 0) { const int lastIdx = S.off + fed - 1;
+        if (lastIdx >= closed || (RTDATE)times[lastIdx] != S.raw.back() || (RTDATE)times[S.off] != S.raw.front()) { S.B.clear(); S.raw.clear(); S.calcN = 0; } }
+    if (S.raw.empty()) S.off = std::max(0, closed - SSN_MAX_BARS);
+    auto bar = [&](int i) { ssn::Bar b; b.t = localSec((RTDATE)times[i]); b.o = op[i]; b.h = hi[i]; b.l = lo[i]; b.c = cl[i]; return b; };   // a broken candle is skipped by the logic
+    for (int i = S.off + (int)S.raw.size(); i < closed; ++i) { S.B.push_back(bar(i)); S.raw.push_back((RTDATE)times[i]); }
+    if ((int)S.B.size() > SSN_MAX_BARS + 500) { const int cut = (int)S.B.size() - SSN_MAX_BARS; S.B.erase(S.B.begin(), S.B.begin() + cut); S.raw.erase(S.raw.begin(), S.raw.begin() + cut); S.off += cut; S.calcN = 0; }
+    S.form = bar(closed); S.haveForm = true;
+}
+
+// the sessions and the read: again only when a candle closed or the forming candle changed
+void SSN_CLASS::compute(SSNState& S) {
+    const bool same = S.calcN == S.B.size() && S.calcHad == S.haveForm && (!S.haveForm || (S.form.h == S.calcForm.h && S.form.l == S.calcForm.l && S.form.t == S.calcForm.t && S.form.c == S.calcForm.c && S.form.o == S.calcForm.o));
+    if (same) return;
+    S.all = S.B; if (S.haveForm) S.all.push_back(S.form);
+    if (S.intraday) { S.S = ssn::sessions(S.all, S.rth, S.spb); S.R = ssn::cobLevels(S.all, S.S, S.tick); }
+    else { S.S.clear(); S.R = ssn::Read(); S.R.why = "needs an intraday chart (30 minutes or less)"; }
+    S.calcN = S.B.size(); S.calcHad = S.haveForm; S.calcForm = S.form; S.fresh = true;
+}
+
+void SSN_CLASS::status(SSNState& S, long long now) {
+    if (S.statusPath.empty()) return;
+    // (review L4) on a closed candle; the forming candle's changes at most every 30 s
+    if (S.statusCk >= 0 && now - S.statusCk < 30000 && now >= S.statusCk && (!S.fresh || S.calcN == S.statusN)) return;
+    if (S.statusCk >= 0 && now - S.statusCk < 2000 && now >= S.statusCk) return;                // never more than every 2 s
+    S.statusCk = now; S.fresh = false; S.statusN = S.calcN;
+    const std::string head = std::string("ls" SSN_NAME " ") + ssn::VERSION + (S.intraday ? std::string() : std::string(" - needs an intraday chart (30 minutes or less)"));
+    char rth[64]; std::snprintf(rth, sizeof rth, "RTH,%d:%02d-%d:%02d\n", S.rth.open / 60, S.rth.open % 60, S.rth.close / 60, S.rth.close % 60);
+    const std::string body = ssn::statusText(head, mkey::norm(S.mkt), S.spb, S.S, S.R, S.tick) + rth + "DRAWN," + std::to_string(S.drawn) + " (sessions shown " + std::to_string(S.shown) + "; " + S.place + ")\n";
+    if (body == S.statusBody) return;
+    S.statusBody = body; ssnPublish(S.statusPath, body);
+}
+
+void SSN_CLASS::pump() {
+    SSNState* S = slot_.get(this, true); if (!S) return;
+    if (!identify(*S)) return;
+    feed(*S); compute(*S); status(*S, ssnMs());
+}
+
+// the pane's own price axis: the shown sessions' range with room for the labels (the candles are drawn on the same range)
+int SSN_CLASS::scale(int, int, double* dMin, double* dMax) {
+    double lo = 0, hi = 1;
+    SSNState* S = slot_.get(this, false);
+    if (S && S->keyed && !S->S.empty()) { try { const ssn::Range g = ssn::rangeOf(S->S, ssn::shownFrom(S->S, S->paneW), S->paneH, true); if (g.ok) { lo = g.lo; hi = g.hi; } } catch (...) {} }
+    if (dMin) *dMin = lo;
+    if (dMax) *dMax = hi;
+    return RTX_OK;
+}
+
+int SSN_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
+    SSNState* S = slot_.get(this, false);
+    if (!S || !S->keyed) return RTX_OK;                                  // draw never reads bars
+    try {
+        RCT pane; pane.getPaneRect(false);
+        FONT fp; fp.id = HELVETICA; fp.size = 10; fp.style = PLAIN; FONT fb; fb.id = HELVETICA; fb.size = 10; fb.style = BOLD;
+        auto textW = [this, &fb](const std::string& s) { setFont(fb); return (int)getTextWidth(s.c_str(), -1); };
+        auto exec = [&](const std::vector<ssn::Prim>& P) { int k = 0;
+            for (const ssn::Prim& p : P) {
+                if (p.k == 0) { RCT r; r.set(ssnC(p.x0), ssnC(p.y0), ssnC(p.x1 + 1), ssnC(p.y1 + 1)); r.draw(0, (COLOR)p.col, (COLOR)p.col, DRAW_OPAQUE, PAT_SOLID); ++k; }
+                else if (p.k == 3) { setPen((COLOR)p.col, 1, P_SOLID); RCT r; r.set(ssnC(p.x0), ssnC(p.y0), ssnC(p.x1), ssnC(p.y1)); r.draw(1, (COLOR)p.col, (COLOR)ssn::C_BACK, DRAW_OPAQUE, PAT_SOLID); ++k; }
+                else if (p.k == 1) { setFont(p.bold ? fb : fp); setTextColor((COLOR)p.col); RCT r; r.set(ssnC(p.x0), ssnC(p.y0), ssnC(p.x1 + 2), ssnC(p.y1)); r.drawText(p.s.c_str(), false, false); ++k; } }
+            return k; };
+        ssn::View v; v.l = pane.left; v.t = pane.top; v.r = pane.right; v.b = pane.bottom; v.tick = S->tick; v.dec = ssn::decimalsOf(S->tick);
+        S->paneH = std::max(60, (int)pane.bottom - (int)pane.top); S->paneW = std::max(60, (int)pane.right - (int)pane.left);
+        if (!S->intraday) { std::vector<ssn::Prim> P; ssn::Prim q; q.k = 1; q.x0 = v.l + 8; q.y0 = v.t + 6; q.s = "Session Candles: add it to a 3-minute chart"; q.x1 = q.x0 + textW(q.s); q.y1 = q.y0 + 12; q.col = ssn::C_MUT; P.push_back(q);
+            S->drawn = exec(P); S->place = "not intraday"; return RTX_OK; }
+        int shown = 0; ssn::Box bx; const std::vector<ssn::Prim> P = ssn::layout(S->S, v, textW, &shown, &S->R, mkey::norm(S->mkt), &bx);
+        S->drawn = exec(P); S->shown = shown; S->place = P.empty() ? std::string("pane too small / no sessions") : std::string("own pane") + (bx.ok ? ", read top centre " + std::to_string(bx.l) + "-" + std::to_string(bx.r) : std::string(", no read (") + (S->R.ok ? "no room" : S->R.why) + ")");
+    } catch (...) {}
+    return RTX_OK;
+}
+
+extern "C" cppExtension* CreateExtension(void) {
+    SSN_CLASS* p = new SSN_CLASS();
+    p->setArrayCount(1);
+    p->setFlags(POST_DRAWING | NO_UI);   // its own pane, draws itself; no settings
+    p->setDescription("LRA Session Candles v1.0.0 - its own pane under a 3-minute chart: one candle per session (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price. No settings.");
+    p->setVersion("1.0.0");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
+    return p;
+}

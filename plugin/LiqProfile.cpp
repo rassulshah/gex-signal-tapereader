@@ -80,7 +80,8 @@
 #endif
 
 #define LQP_T135 1796900220LL   // 2026-12-10 10:57 CT (local s): 1.3.5, the only version that booked traded-through orders as fills, was built after this
-#define LQP_VERSION "1.11.1"   // (1.11.1, Rassul 2026-12-15 14:21 CT "Yes" to "regular rows faint green for bids / faint red for offers")
+#define LQP_VERSION "1.12.0"   // (1.12.0, Rassul 2026-12-16 18:12 CT "its getting really messy again when it comes to liquidity , lets go back to pullback , target (updto 1.68) and levels liquidity. on the ltf ... this time we can include waves that have breakouts even if they are not completed rly, so i know where to enter and exit , and we can have poc for breakout waves also", 20:15 "go"; mockup ltf-liquidity v1): the 3-MINUTE column follows Price Wave's newest Rly / Cob OR BO / BD wave (LRA_PBX_, Price Wave 2.2.0+; else LRA_PBA_) and draws only the pullback, target and level rows - the regular rows and the 3-hour rows are off on the 3-minute chart (the 3-hour chart's column unchanged)
+// was #define LQP_VERSION "1.11.1"   // (1.11.1, Rassul 2026-12-15 14:21 CT "Yes" to "regular rows faint green for bids / faint red for offers")
 // was #define LQP_VERSION "1.11.0"   // (1.11.0, 2026-12-15 Rassul 08:19-08:59 CT "i want to see other liquidity levels , perhaps in a lighter shade", "build out the htf liquidity on the ltf which should be blue", "Yes build") the column's REGULAR rows and the 3-HOUR rows (LRA_HTR_); lsLiqProfile itself unchanged
 // was #define LQP_VERSION "1.10.0"   // (1.10.0, 2026-12-15 Rassul 06:06 "build , but first show mockup", 07:10 "Full build", "Its own space at the right") the 3-hour chart: history from the nightly's full order data + the 3-minute recording, 5-min box rest, the column's own space
 // was #define LQP_VERSION "1.9.1"   // (1.9.1, 21:12 CT) a box's test counts only from when its first big order started counting
@@ -110,6 +111,9 @@ static const int LQC_COL_W = 210;   // (1.7.0, mockup v0.3: the lots and time in
 #endif
 #if LQP_COLUMN
 #define LQP_NAME "LiquidityColumn"
+// (1.12.0) the 3-minute column: Price Wave's BO / BD waves too (LRA_PBX_), and no regular / 3-hour rows (Rassul 2026-12-16 18:12 "lets go back to
+// pullback , target (updto 1.68) and levels liquidity. on the ltf")
+static const bool LQC_BO_WAVES = true, LQC_REG_ON = false, LQC_H3_ON = false;
 #else
 #define LQP_NAME "LiqProfile"
 #endif
@@ -479,7 +483,13 @@ void LiqProfile::loadTools(LQState& S) {
             if (S.spb >= 10800) bpt::oneOnly(S.drawn); } }   // as lsBlockProfile 1.2.1: 3-hour+ charts keep the latest drawing
     // (1.2.1) Price Wave's latest Rly / Cob (LRA_PBA_ "<ms>|<dir>,<origin>,<extreme>,<extreme bar time>,..."): profiled like a drawing, no drawing needed
     std::vector<bpt::Tool> T = S.drawn; int pw = -1; std::string v;
-    if (S.sym.empty() || !bb::bbGet(bb::key("LRA_PBA_", S.sym, S.spb, S.chart), v) || v.empty()) S.pwNote = "no Price Wave signal on this chart";
+    bool pbxRead = false;
+#if LQP_COLUMN
+    // (1.12.0) the 3-minute column: Price Wave 2.2.0+'s newest Rly / Cob OR BO / BD wave (LRA_PBX_, same fields); an older Price Wave posts only LRA_PBA_
+    if (LQC_BO_WAVES && !S.sym.empty() && S.spb < lqp::HTF_SPB && bb::bbGet(bb::key("LRA_PBX_", S.sym, S.spb, S.chart), v) && !v.empty()) pbxRead = true;
+#endif
+    if (!pbxRead && (S.sym.empty() || !bb::bbGet(bb::key("LRA_PBA_", S.sym, S.spb, S.chart), v))) v.clear();
+    if (v.empty()) S.pwNote = "no Price Wave signal on this chart";
     else {
         const size_t bar = v.find('|'); std::vector<std::string> f; long long stMs = -1;
         if (bar != std::string::npos && bar > 0 && bar < 20) { const std::string hd = v.substr(0, bar); char* e = nullptr; stMs = std::strtoll(hd.c_str(), &e, 10); if (!e || *e) stMs = -1;   /* (1.4.0) e points into hd, kept alive */
@@ -499,7 +509,7 @@ void LiqProfile::loadTools(LQState& S) {
             else { bpt::Tool t; t.t1 = S.T[(size_t)io]; t.p1 = org; t.t2 = te; t.p2 = ext; t.sym = S.sym;
                 bool dup = false; for (size_t qi = 0; qi < S.drawn.size() && !dup; ++qi) { const bpt::Tool& q = S.drawn[qi];
                     if (std::llabs(q.t2 - t.t2) <= S.spb && std::fabs(q.p1 - t.p1) <= S.tick * 2 + 1e-12) { dup = true; pw = (int)qi; } }   // (1.6.0 review) the matching drawing is Price Wave's wave
-                char nb[120]; std::snprintf(nb, sizeof nb, "%s %.10g -> %.10g%s", d > 0 ? "Rly" : "Cob", org, ext, dup ? " (already drawn)" : ""); S.pwNote = nb;
+                char nb[160]; std::snprintf(nb, sizeof nb, "%s %.10g -> %.10g%s%s", d > 0 ? "Rly" : "Cob", org, ext, dup ? " (already drawn)" : "", pbxRead ? " (LRA_PBX_: Rly / Cob / BO / BD)" : ""); S.pwNote = nb;   // (1.12.0) the source
                 if (!dup) { pw = (int)T.size(); T.push_back(t); } } }
     }
     bool same = T.size() == S.tools.size(); for (size_t k = 0; same && k < T.size(); ++k) same = bpt::sameTool(T[k], S.tools[k]);
@@ -1030,7 +1040,7 @@ void LiqProfile::columnRows(LQState& S, long long now) {
     // (1.11.0, Rassul 2026-12-15 08:19 "i want to see other liquidity levels , perhaps in a lighter shade") the REGULAR rows: every other big-order
     // cluster resting now, in the level strip's boxes, not over a row above (3-minute charts; the 3-hour column keeps its rows only)
     const bool feedLive = S.dbo && !S.dboDead && !S.blocked && S.lastEventMs >= 0;   // (review S3) only while the order feed is live
-    if (S.spb < lqp::HTF_SPB && feedLive) { const double bs = S.lvR.bs > 0 ? S.lvR.bs : S.tick * S.lvP.boxTicks; S.reg = lqn::regularRows(S.trk, bs, S.lastC, now, S.lvP.span, S.rows); }
+    if (LQC_REG_ON && S.spb < lqp::HTF_SPB && feedLive) { const double bs = S.lvR.bs > 0 ? S.lvR.bs : S.tick * S.lvP.boxTicks; S.reg = lqn::regularRows(S.trk, bs, S.lastC, now, S.lvP.span, S.rows); }
     else S.reg.clear();
 }
 // (1.11.0, Rassul 2026-12-15 08:19 "build out the htf liquidity on the ltf which should be blue") a 3-HOUR column posts its pullback / target rows
@@ -1051,6 +1061,7 @@ void LiqProfile::h3Board(LQState& S) {
             S.h3Post = body; S.h3PostSym = S.sym; S.h3PostMs = ms; S.h3PostRows = R.size(); }
         return; }
     if (S.spb >= lqp::HTF_SPB) return;
+    if (!LQC_H3_ON) { S.h3 = lqn::H3(); S.h3Why = "off on the 3-minute chart (1.12.0)"; return; }   // (1.12.0) pullback, target and level rows only
     if (ms - S.h3Ms < 1000 && ms >= S.h3Ms) return;
     S.h3Ms = ms;
     std::string v; if (!bb::bbGet(key, v)) v.clear();
@@ -1372,7 +1383,7 @@ extern "C" cppExtension* CreateExtension(void) {
 #else
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.11.1");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.12.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

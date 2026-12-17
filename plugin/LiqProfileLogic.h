@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.11.1";   // 1.11.1 (2026-12-15 14:21 CT): no logic change here - the host colours the regular rows by side
+static const char* const VERSION = "1.12.0";   // 1.12.0 (2026-12-16 20:15 CT): no logic change here - the 3-minute column follows BO / BD waves too (LRA_PBX_) and drops its regular / 3-hour rows (host)
+// was static const char* const VERSION = "1.11.1";   // 1.11.1 (2026-12-15 14:21 CT): no logic change here - the host colours the regular rows by side
 // was static const char* const VERSION = "1.11.0";   // 1.11.0 (2026-12-15 08:59 CT): no logic change here - the column's regular / 3-hour layers (LiqColumnNodes.h 1.3.0, LiqProfile.cpp); kept equal to LQP_VERSION
 // was static const char* const VERSION = "1.10.0";   // 1.10.0 (Rassul 2026-12-15 06:06 CT "build , but first show mockup", 07:10 "Full build"): the 3-hour history - clipSeg / HTF_BOX_S (a 3-hour+ chart also reads the nightly's full order data and the 3-minute recording for the minutes its own files miss; a box counts an order after 5 min)
 // was VERSION = "1.9.1";   // 1.9.1 (Rassul 2026-12-13 21:12 CT "explain the nodes": ES "P 3.2x" lettered by price crossing the box at 8:21 PM,

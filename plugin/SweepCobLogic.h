@@ -43,7 +43,8 @@
 #include "AlignRead.h"        // (2.0.0) the rotations-in-sync gate (aln), shared with lsBreakout / lsCobSignal
 
 namespace swc {
-static const char* const VERSION = "2.1.0";   // 2.1.0 (Rassul 2026-12-16 18:43-19:26 CT "it seems like when the stops are taken , we need to check for a change of behavior wave", "update the cob code also to only use levels that have stops", "that includes the indicators and and badges", "also the signals at the top..", "yes" to CWH / CWL): a Cob sweep counts a level only while it still had its STOPS - no candle traded a tick through it from the moment it was set up to the start of the push into the Cob origin (the staircase of lower highs into a low / higher lows into a high); the 3-hour S1 / S2 / R1 / R2 from their pivot bar; + this week's high / low (CWH / CWL) - CobSignalLogic 1.20.0 stopsLeft / keyFormT. Every Cob-based badge (Lvp, tests, R, TgPoc, block profile / P, the Trend box Signal row, the Liquidity column wave) follows
+static const char* const VERSION = "2.2.0";   // 2.2.0 (Rassul 2026-12-16 18:12 CT "lets go back to pullback , target (updto 1.68) and levels liquidity. on the ltf ... include waves that have breakouts even if they are not completed rly, so i know where to enter and exit , and we can have poc for breakout waves also", 20:15 "go"): 3-minute - a BO / BD wave (w.bko) gets its block profile and P like a Rly / Cob (blockWaves); the host posts LRA_PBX_ (the newest Rly / Cob or BO / BD wave) for lsLiquidityColumn
+// was VERSION = "2.1.0";   // 2.1.0 (Rassul 2026-12-16 18:43-19:26 CT "it seems like when the stops are taken , we need to check for a change of behavior wave", "update the cob code also to only use levels that have stops", "that includes the indicators and and badges", "also the signals at the top..", "yes" to CWH / CWL): a Cob sweep counts a level only while it still had its STOPS - no candle traded a tick through it from the moment it was set up to the start of the push into the Cob origin (the staircase of lower highs into a low / higher lows into a high); the 3-hour S1 / S2 / R1 / R2 from their pivot bar; + this week's high / low (CWH / CWL) - CobSignalLogic 1.20.0 stopsLeft / keyFormT. Every Cob-based badge (Lvp, tests, R, TgPoc, block profile / P, the Trend box Signal row, the Liquidity column wave) follows
 // was static const char* const VERSION = "2.0.9";   // 2.0.9 (Rassul 2026-12-16 16:29-16:53 CT "change the close above 3ma rule to close above the prior bar high", "lets go with this rule , it is pure priced based and then i want you to remove the moving average lines from the price wave indciator also", form "Keep the last colour", "Mockup first", prior-candle-colour-mockup.html, "ok"): the daily / 3-hour colour = the rotation + the close vs the PRIOR CANDLE (above its high = up, below its low = down, inside keeps - Engine::csC); the MA lines gone; (+ the re-test "Re-test, then switch") a Cob signals only 9:30 AM - 4 PM CT with the 3-hour with it and the daily not against it (AlignRead 1.4.0 showD)
 // was static const char* const VERSION = "2.0.8";   // 2.0.8 (Rassul 2026-12-16 16:23 CT "make thinner , smaller font by 25% and slightly more transparent so i can see the candles"): the Rly / Cob boxes - the column narrower (wbColW), the ratio in 8 pt (was 10), the fills translucent (Prim::tr)
 // was static const char* const VERSION = "2.0.7";   // 2.0.7 (Rassul 2026-12-16 14:10 CT "ok.. build" - the 2.0.6 review M1 / L2): once the market is closed (4 - 5 PM, Friday 4 PM - Sunday 5 PM) the last daily / 3-hour candle counts as closed on the line and the Trend row (mktClosed, closedWith, alignClosedNow); while a period is open, a 3-minute override in force colours the daily / 3-hour line's forming segment (ovInForce)
@@ -1954,15 +1955,19 @@ inline bool bigWave(const Engine& D, size_t k) {
 inline std::vector<int> blockWaves(const Engine& D, int cap = WB_MAXW)
 {   // wave indices, oldest first: the newest 12 Rlys / Cobs (3-minute: since the last RTH open; 3-hour: any day) and (1.99.0, 3-hour) the waves
     // over 3 ATR (bigWave) in the slots the Rlys / Cobs leave free - a big wave never pushes a Rly / Cob's profile out
+    // (2.2.0, Rassul 2026-12-16 18:12 CT "include waves that have breakouts even if they are not completed rly ... and we can have poc for breakout
+    // waves also", 20:15 "go") 3-minute: a BO / BD wave (w.bko) gets its block profile and P like a Rly / Cob
     std::vector<int> cand, out; const long long cut = D.htf() ? 0 : blockCutoff(D);   // (1.80.0) 3-hour: any day
     if (cap <= 0) return out;
+    // (2.2.0 review M1) the BO / BD waves take only the slots the Rlys / Cobs leave free (as the 3-hour big waves) - they never push a Rly / Cob out
+    const bool ltf = !D.htf(); auto isMain = [](const Wave& w) { return w.rly || w.cob; };
     for (int k = (int)D.W.size() - 1; k >= 0 && (int)cand.size() < cap * 4; --k) { const Wave& w = D.W[(size_t)k];
-        if (!(w.rly || w.cob || bigWave(D, (size_t)k)) || w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size()) continue;   // (1.99.0) 3-hour: + every wave over 3 ATR   // (1.69.1, Rassul 20:21 "start drawing as soon at the rly starts to qualify") the forming / provisional wave too (was: not live)
+        if (!(isMain(w) || (ltf && w.bko) || bigWave(D, (size_t)k)) || w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size()) continue;   // (1.99.0) 3-hour: + every wave over 3 ATR   // (1.69.1, Rassul 20:21 "start drawing as soon at the rly starts to qualify") the forming / provisional wave too (was: not live)
         if (D.B[(size_t)w.s].t <= cut) break;
         cand.push_back(k); }
-    int nR = 0; for (int k : cand) if (D.W[(size_t)k].rly || D.W[(size_t)k].cob) ++nR;
+    int nR = 0; for (int k : cand) if (isMain(D.W[(size_t)k])) ++nR;
     const int bigSlots = cap - std::min(nR, cap); int tR = 0, tB = 0;
-    for (int k : cand) { const Wave& w = D.W[(size_t)k]; if (w.rly || w.cob) { if (tR < cap) { out.push_back(k); ++tR; } } else if (tB < bigSlots) { out.push_back(k); ++tB; } }
+    for (int k : cand) { const Wave& w = D.W[(size_t)k]; if (isMain(w)) { if (tR < cap) { out.push_back(k); ++tR; } } else if (tB < bigSlots) { out.push_back(k); ++tB; } }
     std::sort(out.begin(), out.end()); return out;
 }
 inline int barAt(const Engine& D, long long t)

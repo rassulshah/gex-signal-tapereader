@@ -85,11 +85,20 @@ static int blockTests() {
     auto hm = [&](long long t) { return (int)((t - day) / 60); };
     C(swc::blockCutoff(V) == day + 7 * 3600 + 18 * 60, "cutoff = the candle before the first RTH candle (6E RTH opens 7:20 AM)");
     const std::vector<int> K = swc::blockWaves(V);
-    std::string got; for (int k : K) { const swc::Wave& w = V.W[(size_t)k]; got += std::string(w.rly ? "R" : "C") + std::to_string(hm(V.B[(size_t)w.s].t)) + ">" + std::to_string(hm(V.B[(size_t)w.e].t)) + ";"; }
-    C(got == "R513>549;C549>579;R735>768;", ("day session at 1:12 PM: " + got).c_str());
+    std::string got; for (int k : K) { const swc::Wave& w = V.W[(size_t)k]; got += std::string(w.rly ? "R" : w.cob ? "C" : w.bko ? "B" : "?") + std::to_string(hm(V.B[(size_t)w.s].t)) + ">" + std::to_string(hm(V.B[(size_t)w.e].t)) + ";"; }
+    // (2.2.0, Rassul 2026-12-16 18:12 "include waves that have breakouts even if they are not completed rly ... and we can have poc for breakout
+    // waves also") + the BO / BD wave 7:27 -> 7:42 AM (w.bko, after the 7:20 open) gets its profile too
+    C(got == "B447>462;R513>549;C549>579;R735>768;", ("day session at 1:12 PM: " + got).c_str());
     swc::Engine V2 = V; V2.W = swc::Engine().W;   // no wave at all -> nothing
     C(swc::blockWaves(V2).empty(), "no waves -> no columns");
     C(swc::blockWaves(V, 2).size() == 2 && V.W[(size_t)swc::blockWaves(V, 2)[0]].cob, "the cap keeps the newest (cap 2: the Cob and the 12:15 Rly)");
+    {   // (2.2.0 review M1) a BO / BD wave takes only a slot the Rlys / Cobs leave free: a newer BO wave (made one here) with a cap of 3 = the 3 Rly / Cob
+        swc::Engine V3 = V; int nk = -1; for (size_t k = V3.W.size(); k-- > 0;) { const swc::Wave& w = V3.W[k]; if (!w.rly && !w.cob && !w.bko && w.s >= 0 && w.e > w.s && w.e < (int)V3.B.size()) { nk = (int)k; break; } }
+        if (nk >= 0) V3.W[(size_t)nk].bko = true;
+        std::string g3; for (int k : swc::blockWaves(V3, 3)) { const swc::Wave& w = V3.W[(size_t)k]; g3 += std::string(w.rly ? "R" : w.cob ? "C" : w.bko ? "B" : "?") + std::to_string(hm(V3.B[(size_t)w.s].t)) + ";"; }
+        C(nk >= 0 && g3 == "R513;C549;R735;", ("cap 3 with a newer BO wave: the Rly / Cob keep their slots (" + g3 + ")").c_str());
+        std::string g4; for (int k : swc::blockWaves(V3, 5)) { const swc::Wave& w = V3.W[(size_t)k]; g4 += std::string(w.rly ? "R" : w.cob ? "C" : w.bko ? "B" : "?"); }
+        C(g4 == "BRCRB", ("cap 5: the BO waves in the slots left (" + g4 + ")").c_str()); }
     // the next night: the same history + overnight candles (flat copies of the last close, 17:03 PM -> 1:00 AM) -> the day session's waves stay
     { swc::Engine N; N.setMarket("6E", 0.00005, 180); for (const swc::Bar& b : all) N.addBar(b); const swc::Bar last = all.back();
       for (long long t = day + 17 * 3600 + 180; t <= day + 86400 + 3600; t += 180) { swc::Bar b = last; b.t = t; b.o = b.h = b.l = b.c = last.c; b.v = 10; N.addBar(b); }
