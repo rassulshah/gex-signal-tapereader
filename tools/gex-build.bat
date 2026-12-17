@@ -137,7 +137,7 @@ call :one LevelsRead lsLevelsRead LevelsReadLogic.h ProfileBoard.h BannerBoard.h
 REM (2026-12-13) lsSOT 1.0.0 (Rassul 04:43-04:55 CT "create an indicator called sot . it is the combination of 2 existing indicators", "just build me the indicator"): its own pane - his sot_highs_wave + sot_Lows_wave
 call :one Sot lsSOT SotLogic.h PaneCursor.h MarketKey.h HostSlot.h SettingsGuard.h PerfGuard.h SettingsHost.h SettingsSpec.h
 REM (2026-12-16 20:15 CT) lsSessionCandles 1.0.0 (Rassul 17:09-20:52 CT "is there such a thing as a session chart", "go", "i had asked for a read to be on the session chart right ?"): its own pane - one candle per Asia / London / Day session, the last 5 days, penetrations, Stops, the Cob levels read at the top
-call :one SessionCandles lsSessionCandles SessionCandlesLogic.h MarketKey.h HostSlot.h SettingsGuard.h PerfGuard.h SettingsHost.h SettingsSpec.h
+call :one SessionCandles lsSessionCandles SessionCandlesLogic.h MarketKey.h HostSlot.h BannerBoard.h SettingsGuard.h PerfGuard.h SettingsHost.h SettingsSpec.h
 REM (2026-12-09 13:00 CT) lsOptionsProfile 1.0.0 (Rassul "lets make this part of the seperate options profile", "ok build"): Opt Vol + 30m change
 REM columns, OpRes / OpSup / OPoc, the options read; sits in the slot lsLimitProfile 2.92.0 reserves left of the Key Levels column
 call :one OptionsProfile lsOptionsProfile OptProfileLogic.h ProfileBoard.h OptVolLogic.h DealerLogic.h BannerBoard.h LimitColLogic.h HostSlot.h PerfGuard.h SettingsGuard.h SettingsHost.h SettingsSpec.h
