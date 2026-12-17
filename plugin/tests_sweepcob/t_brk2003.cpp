@@ -27,13 +27,13 @@ static std::set<Sig> ref(const swc::Engine& E) {   // straight from the words: e
             if (ses && E.cls[pb].sess != E.cls[i].sess && b.t - E.B[pb].t >= swc::BRK_PIV_AGE) continue;
             if (!(side < 0 ? b.c < px : b.c > px)) continue;
             used.insert(std::make_pair(last, side));
-            bool earlier = false; for (int j = pc + 1; j < i; ++j) if (side < 0 ? E.B[j].c < px : E.B[j].c > px) earlier = true;
+            bool earlier = false; for (int j = pc + 1; j < i; ++j) earlier = side < 0 ? E.B[j].c < px : E.B[j].c > px;   // (2.3.1) the last close before decides: a close back resets
             const double vw = E.VW[i]; const bool vwOk = vw > 0 && (side < 0 ? b.c < vw : b.c > vw);   // (07:24) closes beyond the Session VWAP
             if (!earlier && vwOk) o.insert(std::make_tuple(i, side, px)); } }
     return o; }
 static std::set<Sig> got(const swc::Engine& E) { std::set<Sig> o; for (const auto& g : swc::brkSignals(E)) o.insert(std::make_tuple(g.bar, g.dir, g.piv)); return o; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.3.0" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
+    chk(std::string(swc::VERSION) == "2.3.1" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
     struct Fx { const char* f; const char* m; double tick; } FX[2] = { { "eu3m_1216.txt", "EU", 0.00005 }, { "es3m_align_1211.txt", "ES", 0.25 } };
     for (const Fx& fx : FX) {
         const auto B = load(fx.f); swc::Engine E; E.setMarket(fx.m, fx.tick, 180); for (const auto& b : B) E.addBar(b);

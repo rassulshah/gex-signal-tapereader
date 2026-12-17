@@ -43,7 +43,8 @@
 #include "AlignRead.h"        // (2.0.0) the rotations-in-sync gate (aln), shared with lsBreakout / lsCobSignal
 
 namespace swc {
-static const char* const VERSION = "2.3.0";   // 2.3.0 (Rassul 2026-12-17 05:41 CT "I want to modify the origin pullback so that it can have a low below the origin but has to close above it", 06:04 "so a low is allowed but not a close", "go" on keeping the rest alive to a close): Tor = its pivot may trade past the origin, no candle may CLOSE past it (markToi); the pullback that reaches the origin keeps its test and the look ends at the NEXT pullback wave (pullEnd; not stopped by "more distance than the Rly"); the TgPoc look ends at a close past the origin (with the Liquidity column 1.10.0: pullback / target rows end at a close)
+static const char* const VERSION = "2.3.1";   // 2.3.1 (Rassul 2026-12-17 07:10-07:12 CT "you can have tpoc tlpoc for breakout waves , which means your can also have reversals", "go", "isn't this a breakout", "Yes, include it"; "since it is more, we will leave it" - the bigger-wave stop stays on printed ratios): Tpoc / TLpoc (and their R) on BO / BD waves (markTpoc / markTLpoc on parW; the 2nd pass's Tpoc / TLpoc come back; the host fills the BO / BD wave's P); a BO / BD after a weak close through the swing that closed back is the first again (brkSignals)
+// was static const char* const VERSION = "2.3.0";   // 2.3.0 (Rassul 2026-12-17 05:41 CT "I want to modify the origin pullback so that it can have a low below the origin but has to close above it", 06:04 "so a low is allowed but not a close", "go" on keeping the rest alive to a close): Tor = its pivot may trade past the origin, no candle may CLOSE past it (markToi); the pullback that reaches the origin keeps its test and the look ends at the NEXT pullback wave (pullEnd; not stopped by "more distance than the Rly"); the TgPoc look ends at a close past the origin (with the Liquidity column 1.10.0: pullback / target rows end at a close)
 // was static const char* const VERSION = "2.2.0";   // 2.2.0 (Rassul 2026-12-16 18:12 CT "lets go back to pullback , target (updto 1.68) and levels liquidity. on the ltf ... include waves that have breakouts even if they are not completed rly, so i know where to enter and exit , and we can have poc for breakout waves also", 20:15 "go"): 3-minute - a BO / BD wave (w.bko) gets its block profile and P like a Rly / Cob (blockWaves); the host posts LRA_PBX_ (the newest Rly / Cob or BO / BD wave) for lsLiquidityColumn
 // was VERSION = "2.1.0";   // 2.1.0 (Rassul 2026-12-16 18:43-19:26 CT "it seems like when the stops are taken , we need to check for a change of behavior wave", "update the cob code also to only use levels that have stops", "that includes the indicators and and badges", "also the signals at the top..", "yes" to CWH / CWL): a Cob sweep counts a level only while it still had its STOPS - no candle traded a tick through it from the moment it was set up to the start of the push into the Cob origin (the staircase of lower highs into a low / higher lows into a high); the 3-hour S1 / S2 / R1 / R2 from their pivot bar; + this week's high / low (CWH / CWL) - CobSignalLogic 1.20.0 stopsLeft / keyFormT. Every Cob-based badge (Lvp, tests, R, TgPoc, block profile / P, the Trend box Signal row, the Liquidity column wave) follows
 // was static const char* const VERSION = "2.0.9";   // 2.0.9 (Rassul 2026-12-16 16:29-16:53 CT "change the close above 3ma rule to close above the prior bar high", "lets go with this rule , it is pure priced based and then i want you to remove the moving average lines from the price wave indciator also", form "Keep the last colour", "Mockup first", prior-candle-colour-mockup.html, "ok"): the daily / 3-hour colour = the rotation + the close vs the PRIOR CANDLE (above its high = up, below its low = down, inside keeps - Engine::csC); the MA lines gone; (+ the re-test "Re-test, then switch") a Cob signals only 9:30 AM - 4 PM CT with the 3-hour with it and the daily not against it (AlignRead 1.4.0 showD)
@@ -715,8 +716,12 @@ inline std::vector<BrkSig> brkSignals(const Engine& E) {
             if (ses && E.cls[(size_t)k.bar].sess != E.cls[(size_t)i].sess && b.t - E.B[(size_t)k.bar].t >= BRK_PIV_AGE) continue;
             if (!(side < 0 ? b.c < k.px : b.c > k.px)) continue;
             if (side < 0) usedLo = pi; else usedHi = pi;
-            bool earlier = false; for (int j = k.conf + 1; j < i; ++j) if (side < 0 ? E.B[(size_t)j].c < k.px : E.B[(size_t)j].c > k.px) { earlier = true; break; }
-            if (earlier) continue;   // already closed through before: not the first
+            // (2.3.1, Rassul 2026-12-17 07:12 CT "isn't this a breakout" - ES 12:27 AM: the 12:15 AM candle closed one tick over the 11:42 PM swing high
+            // 7077.75 with no bigger range, 12:21 / 12:24 closed back under it, then 12:27 closed 7080.50 with a 12.5-point range; "Yes, include it")
+            // an earlier close through the swing blocks this one only while price has stayed through it: a close back on the other side (at or
+            // under a high / at or over a low) resets it, and the next candle that closes through with a bigger range is the first again
+            bool earlier = false; for (int j = k.conf + 1; j < i; ++j) { const double c = E.B[(size_t)j].c; if (side < 0 ? c < k.px : c > k.px) earlier = true; else earlier = false; }
+            if (earlier) continue;   // already closed through before and still through: not the first
             {   // (2.0.3, Rassul 07:24 CT "lets also add a rule that the breakout down needs to close below the session vwap") BD: the candle closes below
                 // the Session VWAP (BO: above), as lsSessionVWAP draws it at that candle (VW); no VWAP yet = no signal
                 const double vw = (int)E.VW.size() == n ? E.VW[(size_t)i] : 0.0; if (!(vw > 0) || !(side < 0 ? b.c < vw : b.c > vw)) continue; }
@@ -773,7 +778,7 @@ static const double TPOC_ATR = 0.15, TPOC_RET = 0.50, TPOC_CLOSE_ATR = 0.10;   /
 inline void markTpoc(Engine& T) {
     const int n = (int)T.B.size(); for (Wave& w : T.W) w.tpoc = false;
     if (T.poc.empty()) return;
-    for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;
+    for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!parW(r)) continue;   // (2.3.1, Rassul 2026-12-17 07:10 CT "you can have tpoc tlpoc for breakout waves , which means your can also have reversals", 07:12 "go") + a BO / BD wave (was: Rly / Cob only)
         if (r.s < 0 || r.e < 0 || r.s >= n || r.e >= n) continue;
         const auto it = T.poc.find(T.B[(size_t)r.s].t); if (it == T.poc.end() || !(it->second > 0)) continue;
         const double P = it->second; const bool up = r.dir > 0; const double org = up ? T.B[(size_t)r.s].l : T.B[(size_t)r.s].h; int cnt = 0;
@@ -852,7 +857,7 @@ inline void markTLpoc(Engine& T) {
     const LpFeed& F = T.lpf;   // (1.99.2) the 3-hour chart too (was: if (T.htf()) return;)
     const bool feed = F.dir != 0 && !F.h.empty(); if (!feed && T.tlKeep.empty()) return;
     const double tk = T.tick > 0 ? T.tick : 0.25, ep = 0.25 * tk;
-    for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!r.rly && !r.cob) continue;
+    for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!parW(r)) continue;   // (2.3.1) + a BO / BD wave (the Liquidity column follows it on LRA_PBX_)
         if (r.s < 0 || r.e < 0 || r.s >= n || r.e >= n) continue;
         const bool up = r.dir > 0; const double ext = up ? T.B[(size_t)r.e].h : T.B[(size_t)r.e].l;
         const bool mine = feed && r.dir == F.dir && std::fabs(r.origin - F.org) <= 0.5 * tk && std::fabs(ext - F.ext) <= 0.5 * tk;   // the column's wave
@@ -1090,8 +1095,9 @@ inline Engine liveView(const Engine& E, const Bar* form) {
                 for (size_t j = 0; j < T.W.size() && j < T2.W.size(); ++j) { Wave& w = T.W[j]; const Wave& q = T2.W[j];
                     if (q.bko) { w.bko = true; w.bkoBar = q.bkoBar; w.bkoLvl = q.bkoLvl; w.cut = q.cut; }
                     const bool was = w.pb || w.tst || w.bkt || w.tpoc || w.tlpoc || w.toi || w.rev >= 0;
-                    if (was || !(q.tst || q.bkt || q.toi || q.rev >= 0)) continue;
+                    if (was || !(q.tst || q.bkt || q.toi || q.tpoc || q.tlpoc || q.rev >= 0)) continue;
                     w.tst = q.tst; w.bkt = q.bkt; w.toi = q.toi; w.rev = q.rev; w.ret = q.ret;
+                    w.tpoc = q.tpoc; w.tlpoc = q.tlpoc; w.lp = q.lp;   // (2.3.1) a BO / BD wave's Tpoc / TLpoc (and its R above)
                     for (size_t k = j; k-- > 0;) { const Wave& r = T2.W[k]; if (r.dir == w.dir) continue; if (r.rly || r.cob) break; if (r.bko) { w.bkoT = T.B[(size_t)r.bkoBar].t; break; } } } } } }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
     T.rotD = E.d != 0 ? E.d : E.rotD; T.rotS = E.d != 0 ? E.start : E.rotS;   // (2.0.4) the confirmed 3-bar rotation, for rotAt (the 3-MA colour); (review L2) a view of a view keeps it
     T.d = 0;   // every wave is in W now: no separate live leg / block
