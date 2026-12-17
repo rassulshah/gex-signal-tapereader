@@ -72,7 +72,8 @@ int main() {
       for (size_t j = 0; j < V.W.size(); ++j) { const swc::Wave& p = V.W[j]; if (!p.toi) continue; ++toi;
           if (p.pb || p.tst || p.bkt) ++bad;
           bool found = false;
-          for (size_t k = j; k-- > 0 && j - k <= 9;) { const swc::Wave& r = V.W[k]; if (!(r.rly || r.cob) || r.dir == p.dir) continue;
+          for (size_t k = j; k-- > 0 && j - k <= 9;) { const swc::Wave& r = V.W[k]; if (!swc::parW(r) || r.dir == p.dir) continue;   // (2.3.0) the Rly / Cob / BO wave it belongs to (2.2.0 parW; this check had not followed)
+              if (r.bko) { found = true; break; }   // a BO wave is set in the live view after the tests: its pullbacks' tests belong to the Rly before it
               const bool up = r.dir > 0; const int o = r.s; const double zone = up ? std::max(V.B[(size_t)o].h, V.B[(size_t)o + 1].h) : std::min(V.B[(size_t)o].l, V.B[(size_t)o + 1].l);
               const double org = up ? V.B[(size_t)o].l : V.B[(size_t)o].h; bool closed = false;
               for (int q = r.e; q <= p.e; ++q) if (up ? V.B[(size_t)q].c < org : V.B[(size_t)q].c > org) closed = true;

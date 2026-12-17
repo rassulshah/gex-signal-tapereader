@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.14.0";   // 1.14.0 (2026-12-17 05:16 CT): no logic change here - the column's LRA_LQB_ post adds the level rows' ratio / pulled / filled (host + LevelLiqLogic.h 1.3.0)
+static const char* const VERSION = "1.15.0";   // 1.15.0 (Rassul 2026-12-17 05:41-06:04 CT, Price Wave 2.3.0's Tor "a low is allowed but not a close"): the pullback window and the targets end at a CLOSE past the origin (windowEnd, buildTargets; was: a candle trading through it)
+// was static const char* const VERSION = "1.14.0";   // 1.14.0 (2026-12-17 05:16 CT): no logic change here - the column's LRA_LQB_ post adds the level rows' ratio / pulled / filled (host + LevelLiqLogic.h 1.3.0)
 // was static const char* const VERSION = "1.13.0";   // 1.13.0 (2026-12-16 21:47 CT): no logic change here - the 3-minute column posts its resting big orders per box (LRA_LQB_, host)
 // was static const char* const VERSION = "1.12.0";   // 1.12.0 (2026-12-16 20:15 CT): no logic change here - the 3-minute column follows BO / BD waves too (LRA_PBX_) and drops its regular / 3-hour rows (host)
 // was static const char* const VERSION = "1.11.1";   // 1.11.1 (2026-12-15 14:21 CT): no logic change here - the host colours the regular rows by side
@@ -450,11 +451,13 @@ struct Profile {
     double boxLo(int i) const { const double a = org + dir * i * bs, b = org + dir * (i + 1) * bs; return std::min(a, b); }
     double boxHi(int i) const { const double a = org + dir * i * bs, b = org + dir * (i + 1) * bs; return std::max(a, b); }
 };
-// the window end: now, or the END of the first candle after w0 that traded through the origin (that pullback failed: frozen there)
+// the window end: now, or the END of the first candle after w0 that CLOSED past the origin (that pullback failed: frozen there)
+// (1.15.0, Rassul 2026-12-17 05:41-06:04 CT "it can have a low below the origin but has to close above it", "so a low is allowed but not a close",
+// "go" - Price Wave 2.3.0's Tor): a wick past the origin no longer ends the pullback (was: a candle trading through it)
 inline long long windowEnd(const std::vector<Bar>& B, long long w0, double org, int dir, long long now, bool& frozen) {
     frozen = false;
     for (const Bar& b : B) { if (b.t <= w0) continue; if (b.t > now) break;
-        if ((dir > 0 && b.l < org) || (dir < 0 && b.h > org)) { frozen = true; return b.t; } }
+        if ((dir > 0 && b.c < org) || (dir < 0 && b.c > org)) { frozen = true; return b.t; } }
     return now;
 }
 inline int boxOf(double px, double org, int dir, double bs) {
@@ -536,7 +539,7 @@ inline long long eventTime(long long stamp, long long chartNow, long long last) 
 // Boxes of the same height (the wave / 12) from point 2 outward: box i spans the extension 1 + i/12 .. 1 + (i+1)/12 of the wave measured
 // from the origin, TGT_BOXES of them (to 1.667, the 1.68 extension). The big orders resting on the TARGET side - offers
 // above a Rly high, bids below a Cob low - from point 2's candle on, lots x seconds per box like the pullback boxes; frozen when a candle
-// trades back through the origin (the wave failed, as the pullback boxes) or trades past the last box (the targets are used up).
+// closes back past the origin (1.15.0; was: trades through it - the wave failed, as the pullback boxes) or trades past the last box (the targets are used up).
 static const int TGT_BOXES = 8;
 struct Targets {
     bool ok = false; int dir = 0; double base = 0, bs = 0;
@@ -559,7 +562,7 @@ inline Targets buildTargets(const Tracker& T, double p1, long long t1, double p2
     P.w1 = now;
     long long prevEnd = P.w0;
     for (const Bar& b : B) { if (b.t <= P.w0) { prevEnd = std::max(prevEnd, b.t); continue; } if (b.t > now) break;
-        if ((P.dir > 0 && (b.l < p1 || b.h > p2)) || (P.dir < 0 && (b.h > p1 || b.l < p2))) { P.frozen = true; P.w1 = prevEnd; break; }   // (review 2) ends at that candle's START (= the nightly): the orders the run itself lifted do not count
+        if ((P.dir > 0 && (b.c < p1 || b.h > p2)) || (P.dir < 0 && (b.c > p1 || b.l < p2))) { P.frozen = true; P.w1 = prevEnd; break; }   // (1.15.0) a CLOSE past the origin (was: trading through it); past point 2 as before   // (review 2) ends at that candle's START (= the nightly): the orders the run itself lifted do not count
         prevEnd = b.t; }   // (review) the boxes are what was resting when the run past point 2 started (= the nightly score); a trade through the origin ends them too
     if (P.w1 <= P.w0) return P;
     auto boxT = [&](double px) { const double d = (px - P.base) * P.dir; if (d < 0) return -1; const int i = (int)std::floor(d / P.bs + 1e-9); return i >= TGT_BOXES ? -1 : i; };

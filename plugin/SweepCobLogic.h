@@ -43,7 +43,8 @@
 #include "AlignRead.h"        // (2.0.0) the rotations-in-sync gate (aln), shared with lsBreakout / lsCobSignal
 
 namespace swc {
-static const char* const VERSION = "2.2.0";   // 2.2.0 (Rassul 2026-12-16 18:12 CT "lets go back to pullback , target (updto 1.68) and levels liquidity. on the ltf ... include waves that have breakouts even if they are not completed rly, so i know where to enter and exit , and we can have poc for breakout waves also", 20:15 "go"): 3-minute - a BO / BD wave (w.bko) gets its block profile and P like a Rly / Cob (blockWaves); the host posts LRA_PBX_ (the newest Rly / Cob or BO / BD wave) for lsLiquidityColumn
+static const char* const VERSION = "2.3.0";   // 2.3.0 (Rassul 2026-12-17 05:41 CT "I want to modify the origin pullback so that it can have a low below the origin but has to close above it", 06:04 "so a low is allowed but not a close", "go" on keeping the rest alive to a close): Tor = its pivot may trade past the origin, no candle may CLOSE past it (markToi); the pullback that reaches the origin keeps its test and the look ends at the NEXT pullback wave (pullEnd; not stopped by "more distance than the Rly"); the TgPoc look ends at a close past the origin (with the Liquidity column 1.10.0: pullback / target rows end at a close)
+// was static const char* const VERSION = "2.2.0";   // 2.2.0 (Rassul 2026-12-16 18:12 CT "lets go back to pullback , target (updto 1.68) and levels liquidity. on the ltf ... include waves that have breakouts even if they are not completed rly, so i know where to enter and exit , and we can have poc for breakout waves also", 20:15 "go"): 3-minute - a BO / BD wave (w.bko) gets its block profile and P like a Rly / Cob (blockWaves); the host posts LRA_PBX_ (the newest Rly / Cob or BO / BD wave) for lsLiquidityColumn
 // was VERSION = "2.1.0";   // 2.1.0 (Rassul 2026-12-16 18:43-19:26 CT "it seems like when the stops are taken , we need to check for a change of behavior wave", "update the cob code also to only use levels that have stops", "that includes the indicators and and badges", "also the signals at the top..", "yes" to CWH / CWL): a Cob sweep counts a level only while it still had its STOPS - no candle traded a tick through it from the moment it was set up to the start of the push into the Cob origin (the staircase of lower highs into a low / higher lows into a high); the 3-hour S1 / S2 / R1 / R2 from their pivot bar; + this week's high / low (CWH / CWL) - CobSignalLogic 1.20.0 stopsLeft / keyFormT. Every Cob-based badge (Lvp, tests, R, TgPoc, block profile / P, the Trend box Signal row, the Liquidity column wave) follows
 // was static const char* const VERSION = "2.0.9";   // 2.0.9 (Rassul 2026-12-16 16:29-16:53 CT "change the close above 3ma rule to close above the prior bar high", "lets go with this rule , it is pure priced based and then i want you to remove the moving average lines from the price wave indciator also", form "Keep the last colour", "Mockup first", prior-candle-colour-mockup.html, "ok"): the daily / 3-hour colour = the rotation + the close vs the PRIOR CANDLE (above its high = up, below its low = down, inside keeps - Engine::csC); the MA lines gone; (+ the re-test "Re-test, then switch") a Cob signals only 9:30 AM - 4 PM CT with the 3-hour with it and the daily not against it (AlignRead 1.4.0 showD)
 // was static const char* const VERSION = "2.0.8";   // 2.0.8 (Rassul 2026-12-16 16:23 CT "make thinner , smaller font by 25% and slightly more transparent so i can see the candles"): the Rly / Cob boxes - the column narrower (wbColW), the ratio in 8 pt (was 10), the fills translucent (Prim::tr)
@@ -907,7 +908,7 @@ inline void markTgPoc(Engine& T) {
         const bool mine = feed && r.dir == F.dir && std::fabs(org - F.org) <= 0.5 * tk && std::fabs(ext - F.ext) <= 0.5 * tk;   // the column's wave
         if (!mine) continue;
         for (int i = r.e + 1; i < n; ++i) { const Bar& b = T.B[(size_t)i];
-            if (up ? b.l < org - ep : b.h > org + ep) break;                       // through the origin: the targets ended
+            if (up ? b.c < org - ep : b.c > org + ep) break;                       // (2.3.0) a CLOSE past the origin: the targets ended (was: trading through it)
             const double G = lpAt(F, T.B[(size_t)i - 1].t); if (!(G > 0) || !std::isfinite(G)) continue;
             if (up ? b.h >= G - ep : b.l <= G + ep) { r.tgp = i; r.tgx = G; r.tge = (G - org) / span; break; } } }
 }
@@ -927,7 +928,9 @@ inline void markToi(Engine& T) {
             if (p.pb || p.tst || p.bkt || p.tpoc || p.tlpoc) continue;   // (1.67.0) + a Tpoc comes first (1.90.0: and a TLpoc)
             { const double tz = T.htf() ? 0.25 * atrAt(T, p.e) : 0.0;   // (1.80.0) 3-hour: within 0.25 ATR of the origin zone
               if (!(up ? pv.l <= zone + tz : pv.h >= zone - tz)) continue; }
-            if (up ? pv.l < org : pv.h > org) continue;   // (1.59.0) its distance under the Rly's: the pivot does not trade past the origin
+            // (2.3.0, Rassul 2026-12-17 05:41 CT "modify the origin pullback so that it can have a low below the origin but has to close above it",
+            // 06:04 "so a low is allowed but not a close"): the pivot MAY trade past the origin; no candle may CLOSE past it (the closed check above,
+            // to the pivot candle) - was 1.59.0-2.2.0: the pivot not past the origin
             if (!inBreak(T, p, r, brkT)) continue;   // (1.59.0) the break rule
             if (pullRet(T, p, r) < (T.htf() ? 0.30 : PBR_RET) - 1e-9) continue;   // (1.80.0) 3-hour: 30%+
             if (!T.htf() && rv > 0 && waveVol(T, p) > TOI_VOL_X * rv + 1e-9) continue;   // (1.80.0) 3-hour: no volume rule
@@ -942,6 +945,12 @@ inline void markToi(Engine& T) {
 // the first pullback wave whose pivot TOUCHES or trades through the Rly / Cob's origin (bullish: the pivot candle's low at / under the origin
 // candle's low, a quarter tick allowed for IRT's float prices; bearish: its high at / over the origin's high) - that wave gets no test either.
 static const int PULL_WAVES = 4;
+// (2.3.0) the pullback that reaches the origin (a Tor at / past it) is at least the Rly's size in points by definition, so "more distance than the
+// Rly / Cob" does not stop it (1.48.0: "the 0.70 distance and the 0.6 ratio do not apply" to a Tor); its volume rule stays
+#ifndef SWC_TOR_PAST_DR_FREE
+#define SWC_TOR_PAST_DR_FREE 1
+#endif
+static const bool TOR_PAST_DR_FREE = SWC_TOR_PAST_DR_FREE != 0;
 inline std::vector<double> volRatios(const Engine& T) {
     const size_t nW = T.W.size(); std::vector<double> vol(nW, 0.0), v(nW, 0.0);
     for (size_t k = 0; k < nW; ++k) vol[k] = waveVol(T, T.W[k]);
@@ -955,16 +964,22 @@ inline double printedRatio(double x) { return std::atof(ratioText(x, false, 1).c
 // the first wave index after Rly / Cob k that is no longer one of its pullbacks (T.W.size() = the look is still open)
 inline size_t pullEnd(const Engine& T, size_t k, const std::vector<double>& vr) {
     if (k >= T.W.size()) return T.W.size();
-    const Wave& r = T.W[k]; int cnt = 0;
+    const Wave& r = T.W[k]; int cnt = 0; bool atOrg = false;
     for (size_t j = k + 1; j < T.W.size(); ++j) { const Wave& p = T.W[j];
         if ((p.rly || p.cob) && p.dir != r.dir) return j;            // a Rly / Cob the other way
         if (p.dir == r.dir) { if (p.rly || p.cob || p.bko) return j; continue; }   // a newer same-side Rly / Cob owns the pullbacks after it
         if (cnt >= PULL_WAVES) return j;                              // the 5th pullback wave
-        if (r.s >= 0 && r.s < (int)T.B.size() && p.e >= 0 && p.e < (int)T.B.size()) {   // the origin touched or taken out
+        if (atOrg) return j;                                          // (2.3.0) the wave after the one that reached the origin
+        bool orgWave = false;
+        if (r.s >= 0 && r.s < (int)T.B.size() && r.e >= 0 && p.e >= 0 && p.e < (int)T.B.size()) {   // the origin touched or taken out
             const double tk = T.tick > 0 ? T.tick : 0.25, ep = 0.25 * tk;
             const double org = r.dir > 0 ? T.B[(size_t)r.s].l : T.B[(size_t)r.s].h, x = r.dir > 0 ? T.B[(size_t)p.e].l : T.B[(size_t)p.e].h;
-            if (r.dir > 0 ? x <= org + ep : x >= org - ep) return j; }
-        if (r.dr > 0 && p.dr > 0 && printedRatio(p.dr) > printedRatio(r.dr) + 1e-9) return j;   // more distance than the Rly / Cob
+            if (r.dir > 0 ? x <= org + ep : x >= org - ep) {
+                // (2.3.0, Rassul 06:04 CT "so a low is allowed but not a close") a CLOSE past the origin (from the Rly / Cob's extreme to this
+                // pivot) ends the look here, no test; only a wick past it: this wave may still be a Tor and the look ends at the next pullback wave
+                for (int q = r.e; q <= p.e && q < (int)T.B.size(); ++q) if (r.dir > 0 ? T.B[(size_t)q].c < org : T.B[(size_t)q].c > org) return j;
+                atOrg = orgWave = true; } }
+        if (!(orgWave && TOR_PAST_DR_FREE) && r.dr > 0 && p.dr > 0 && printedRatio(p.dr) > printedRatio(r.dr) + 1e-9) return j;   // more distance than the Rly / Cob
         if (!T.htf() && k < vr.size() && j < vr.size() && vr[k] > 0 && vr[j] > 0 && printedRatio(vr[j]) > printedRatio(vr[k]) + 1e-9) return j;   // more volume
         ++cnt; }
     return T.W.size(); }

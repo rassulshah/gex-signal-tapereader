@@ -33,7 +33,7 @@ static std::set<Sig> ref(const swc::Engine& E) {   // straight from the words: e
     return o; }
 static std::set<Sig> got(const swc::Engine& E) { std::set<Sig> o; for (const auto& g : swc::brkSignals(E)) o.insert(std::make_tuple(g.bar, g.dir, g.piv)); return o; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.2.0" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
+    chk(std::string(swc::VERSION) == "2.3.0" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
     struct Fx { const char* f; const char* m; double tick; } FX[2] = { { "eu3m_1216.txt", "EU", 0.00005 }, { "es3m_align_1211.txt", "ES", 0.25 } };
     for (const Fx& fx : FX) {
         const auto B = load(fx.f); swc::Engine E; E.setMarket(fx.m, fx.tick, 180); for (const auto& b : B) E.addBar(b);
@@ -61,7 +61,8 @@ int main() {
                 for (size_t k = j; k-- > 0;) { const auto& r = T.W[k]; if (r.dir == p.dir) continue; if (!r.bko || T.B[r.bkoBar].t != p.bkoT) break; ++ruleN;
                     if (!swc::inBreak(T, p, r, r.bkoBar)) ++ruleBad;
                     if ((p.tst || p.bkt) && !swc::pullOk(T, p, r)) ++ruleBad;
-                    if (p.toi && (r.dir > 0 ? T.B[p.e].l < T.B[r.s].l : T.B[p.e].h > T.B[r.s].h)) ++ruleBad;
+                    if (p.toi) { const double og = r.dir > 0 ? T.B[r.s].l : T.B[r.s].h;   // (2.3.0) a Tor may wick past the origin, never CLOSE past it
+                        for (int q = r.e; q >= 0 && q <= p.e; ++q) if (r.dir > 0 ? T.B[q].c < og : T.B[q].c > og) { ++ruleBad; break; } }
                     break; } }
             chk(ruleN > 10 && ruleN <= tested && ruleBad == 0, std::string(fx.m) + ": every BO / BD test keeps the Rly test rules against its own BO / BD wave (" + std::to_string(ruleN) + " checked, " + std::to_string(ruleBad) + " break them)");
             chk(tested > 10 && bko > 50 && badT == 0, std::string(fx.m) + ": BO / BD waves " + std::to_string(bko) + ", their tested pullbacks " + std::to_string(tested) + " - each a test of a real breakout candle, never a Rly / Cob wave (" + std::to_string(badT) + " bad)");

@@ -257,10 +257,11 @@ int main() {
               if (!swc::inBreak(V, p, r, swc::breakBarOf(V, j))) {
                   bool other = false; for (size_t j2 = j + 1; j2 < k; ++j2) if ((V.W[j2].rly || V.W[j2].cob) && V.W[j2].dir == r.dir) other = true;   // owned by a newer Rly: judged there
                   if (!other) ++bad; }
-              if (p.toi && r.s >= 0 && (r.dir > 0 ? V.B[(size_t)p.e].l < V.B[(size_t)r.s].l : V.B[(size_t)p.e].h > V.B[(size_t)r.s].h)) ++toiPast;
+              if (p.toi && r.s >= 0) { const double og = r.dir > 0 ? V.B[(size_t)r.s].l : V.B[(size_t)r.s].h;   // (2.3.0) a Tor may wick past the origin, never CLOSE past it
+                  for (int q = r.e; q >= 0 && q <= p.e; ++q) if (r.dir > 0 ? V.B[(size_t)q].c < og : V.B[(size_t)q].c > og) { ++toiPast; break; } }
               break; } }
-      std::printf("break rule: %ld pullbacks, %ld not reaching the B, %ld past the 4th, %ld Toi past the origin\n", n, bad, late, toiPast);
-      C(n > 10 && bad == 0 && toiPast == 0, "(1.59.0) every pullback type reaches its Rly's B candle; no Toi trades past the origin; no first-4 limit"); }
+      std::printf("break rule: %ld pullbacks, %ld not reaching the B, %ld past the 4th, %ld Toi with a close past the origin\n", n, bad, late, toiPast);
+      C(n > 10 && bad == 0 && toiPast == 0, "(1.59.0) every pullback type reaches its Rly's B candle; (2.3.0) no Toi with a CLOSE past the origin; no first-4 limit"); }
     { // (1.43.0) every Pb / Tst / Tbo (bkt) pullback: retrace >= 0.38, distance <= 0.70, less volume than its Rly / Cob; a Tbo badge per bkt that is not a Pb / Tst
       const swc::Engine V = swc::liveView(E, nullptr); long nT = 0, nB = 0, bad = 0;
       for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& p = V.W[k]; if (!(p.pb || p.tst || p.bkt) || p.bkoT) continue; if (p.tst) ++nT; if (p.bkt && !p.pb && !p.tst) ++nB;   // (2.0.3) a BO / BD's test (bkoT): t_brk2003

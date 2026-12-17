@@ -31,7 +31,8 @@ int main() {
       chk(T.W[3].tgp < 0 && T.W[4].tgp < 0, "only the Rly carries it"); }
     { swc::Engine T = eng(121.5, 99, 49); swc::markTgPoc(T); chk(T.W[2].tgp == 50, "a TgPoc first shown at candle 49's close: candle 49 cannot use it - 50 reaches it"); }
     { swc::Engine T = eng(121.0); swc::markTgPoc(T); chk(T.W[2].tgp == 48, "at the TgPoc exactly (121.0): reached"); }
-    { swc::Engine T = eng(); T.B[46].l = 98.5; swc::markTgPoc(T); chk(T.W[2].tgp < 0, "a candle trades through the origin first: the targets ended, no badge"); }
+    { swc::Engine T = eng(); T.B[46].l = 98.5; T.B[46].c = std::max(T.B[46].c, 99.5); swc::markTgPoc(T); chk(T.W[2].tgp == 49, "(2.3.0) a candle WICKS through the origin first: the targets go on, the badge at 49"); }
+    { swc::Engine T = eng(); T.B[46].l = 98.5; T.B[46].c = 98.75; T.B[46].o = std::max(T.B[46].o, 98.75); swc::markTgPoc(T); chk(T.W[2].tgp < 0, "(2.3.0) a candle CLOSES through the origin first: the targets ended, no badge"); }
     { swc::Engine T = eng(121.5, 98); swc::markTgPoc(T); chk(T.W[2].tgp < 0, "another wave (the feed's origin a point off): none"); }
     { swc::Engine T = eng(130.0); swc::markTgPoc(T); chk(T.W[2].tgp < 0, "never reached: none"); }
     { swc::Engine T = eng(); T.tgf = swc::LpFeed(); swc::markTgPoc(T); chk(T.W[2].tgp < 0, "no Liquidity column: none"); }

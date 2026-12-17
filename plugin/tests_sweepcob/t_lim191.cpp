@@ -59,9 +59,11 @@ int main() {
       chk(!T.W[(size_t)pbIdx(7)].toi, "newer same-side Rly: its 5th pullback loses its test"); }
     { swc::Engine T = eng(6); T.B[(size_t)T.W[(size_t)pbIdx(1)].e].l = 95.0; swc::markLimit(T);   // the 2nd pullback touches the origin low
       chk(T.W[(size_t)pbIdx(0)].toi, "origin touched: the pullback before keeps");
-      chk(!T.W[(size_t)pbIdx(1)].toi && !T.W[(size_t)pbIdx(2)].toi && !T.W[(size_t)pbIdx(3)].toi, "origin touched: that pullback and every later one lose their test"); }
+      chk(T.W[(size_t)pbIdx(1)].toi && !T.W[(size_t)pbIdx(2)].toi && !T.W[(size_t)pbIdx(3)].toi, "(2.3.0) origin touched, no close past it: that pullback keeps its test, every later one loses it"); }
     { swc::Engine T = eng(6); T.B[(size_t)T.W[(size_t)pbIdx(1)].e].l = 94.0; swc::markLimit(T);
-      chk(!T.W[(size_t)pbIdx(1)].toi && !T.W[(size_t)pbIdx(2)].toi, "origin taken out: the look ends"); }
+      chk(T.W[(size_t)pbIdx(1)].toi && !T.W[(size_t)pbIdx(2)].toi, "(2.3.0) origin taken out by a wick: that pullback keeps its test (a Tor), the look ends after it"); }
+    { swc::Engine T = eng(6); swc::Bar& b = T.B[(size_t)T.W[(size_t)pbIdx(1)].e]; b.l = 94.0; b.c = 94.5; b.o = std::max(b.o, 94.5); swc::markLimit(T);
+      chk(!T.W[(size_t)pbIdx(1)].toi && !T.W[(size_t)pbIdx(2)].toi, "(2.3.0) a CLOSE past the origin: the look ends there, no test"); }
     { swc::Engine T = eng(6); T.B[(size_t)T.W[(size_t)pbIdx(1)].e].l = 95.5; swc::markLimit(T);
       chk(T.W[(size_t)pbIdx(1)].toi && T.W[(size_t)pbIdx(3)].toi, "2 ticks above the origin low: not touched, the look goes on"); }
     { swc::Engine T = eng(2); T.W[(size_t)pbIdx(0)].tpoc = true; T.W[(size_t)pbIdx(0)].tlpoc = true; T.W[(size_t)pbIdx(0)].lpc = true; T.W[(size_t)pbIdx(0)].dr = 9;
@@ -105,8 +107,10 @@ int main() {
       const swc::Engine T = swc::liveView(E, nullptr); const std::vector<double> vr = swc::volRatios(T); int k5 = -1;
       for (size_t k = 0; k < T.W.size(); ++k) { const swc::Wave& w = T.W[k]; if (w.e >= 0 && (w.rly || w.cob) && w.dir > 0 && T.B[(size_t)w.e].t % 86400 == 5 * 3600 + 57 * 60) k5 = (int)k; }
       chk(k5 >= 0, "NQ Dec 11: the 5:57 AM Rly (PhrH)");
-      if (k5 >= 0) { const size_t pe = swc::pullEnd(T, (size_t)k5, vr); chk(pe == (size_t)k5 + 1, "NQ Dec 11: its first pullback (6:48 AM, 26029.75) takes out the origin 26031.75 - the look ends there");
-        bool any = false; for (size_t j = (size_t)k5 + 1; j < T.W.size(); ++j) { const swc::Wave& p = T.W[j]; if ((p.rly || p.cob)) break; if (p.dir < 0 && (p.toi || p.tst || p.bkt || p.tpoc || p.tlpoc)) any = true; }
-        chk(!any, "NQ Dec 11: no test badge after the origin was taken out (his Tor 98%)"); } }
+      // (2.3.0, Rassul 2026-12-17 "a low is allowed but not a close") its first pullback (6:48 AM, 26029.75) wicks 2 points under the origin
+      // 26031.75 with no close under it: a Tor now; the look ends at the next pullback wave, nothing after it
+      if (k5 >= 0) { const size_t pe = swc::pullEnd(T, (size_t)k5, vr); chk(pe > (size_t)k5 + 1 && T.W[(size_t)k5 + 1].toi, "NQ Dec 11: the 6:48 AM pullback under the origin (no close under it) is a Tor");
+        bool any = false; for (size_t j = (size_t)k5 + 2; j < T.W.size(); ++j) { const swc::Wave& p = T.W[j]; if ((p.rly || p.cob)) break; if (p.dir < 0 && (p.toi || p.tst || p.bkt || p.tpoc || p.tlpoc)) any = true; }
+        chk(!any, "NQ Dec 11: no test badge after it"); } }
     std::printf("%s %d pass, %d fail\n", nf ? "FAILED" : "ALL PASS", np, nf); return nf ? 1 : 0;
 }

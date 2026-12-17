@@ -1,8 +1,11 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.9.0  (2026-12-17)
-// gex-build reads the version from this line:  p->setVersion("1.9.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.10.0  (2026-12-17)
+// gex-build reads the version from this line:  p->setVersion("1.10.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.10.0 (2026-12-17 Rassul 05:41-06:04 CT "modify the origin pullback so that it can have a low below the origin but has to close above
+//          it", "so a low is allowed but not a close", "go"): the pullback and target rows stay until a candle CLOSES past the wave's origin (a
+//          wick past it no longer ends them) - with Price Wave 2.3.0's Tor. LiqProfile.cpp 1.15.0 (LiqProfileLogic.h 1.15.0).
 //   1.9.0 (2026-12-17 Rassul 05:16 CT "are you looking for iqudity the way you look for it now for levels liquidity" -> "Column's way + 0.2 ADR"):
 //          the LRA_LQB_ post for Session Candles carries each box's level-row numbers too (ratio = last-hour lot-seconds / the average box of
 //          its side, pulled 10 min, filled 30 min; LevelLiqLogic.h 1.3.0 Result.all). The column itself draws nothing new. LiqProfile.cpp 1.14.0.
@@ -64,5 +67,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.9.0"
+#define LQC_HOST_VERSION "1.10.0"
 #include "LiqProfile.cpp"

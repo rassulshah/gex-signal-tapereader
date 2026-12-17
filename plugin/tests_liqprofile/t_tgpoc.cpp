@@ -7,7 +7,7 @@
 static int fails = 0, n = 0;
 #define CHECK(c) do { ++n; if (!(c)) { ++fails; std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 static lqp::Ev ev(int a, int side, double px, long long sz, long long id, long long t) { lqp::Ev e; e.action = a; e.side = side; e.px = px; e.size = sz; e.id = id; e.t = t; return e; }
-static std::vector<lqp::Bar> bars(double h, double l, int k = 40) { std::vector<lqp::Bar> B; for (int i = 0; i < k; ++i) { lqp::Bar x; x.t = 900 + i * 60; x.h = h; x.l = l; B.push_back(x); } return B; }
+static std::vector<lqp::Bar> bars(double h, double l, int k = 40) { std::vector<lqp::Bar> B; for (int i = 0; i < k; ++i) { lqp::Bar x; x.t = 900 + i * 60; x.h = h; x.l = l; x.c = (h + l) / 2; B.push_back(x);   /* (1.15.0) a close: the windows end at a CLOSE past the origin */ } return B; }
 int main() {
     using namespace lqp;
     // a Rly 100 -> 112 (box 1.0): offers 112-120. Box 3 (115-116): 40 lots at 115.5 + 10 at 115.2; box 1 (113-114): 20 at 113.2 - all from 1000

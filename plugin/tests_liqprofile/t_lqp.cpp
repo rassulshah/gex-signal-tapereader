@@ -6,7 +6,7 @@
 static int fails = 0, n = 0;
 #define CHECK(c) do { ++n; if (!(c)) { ++fails; std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 static lqp::Ev ev(int a, int side, double px, long long sz, long long id, long long t) { lqp::Ev e; e.action = a; e.side = side; e.px = px; e.size = sz; e.id = id; e.t = t; return e; }
-static std::vector<lqp::Bar> bars(double h, double l, int k = 40) { std::vector<lqp::Bar> B; for (int i = 0; i < k; ++i) { lqp::Bar x; x.t = 900 + i * 60; x.h = h; x.l = l; B.push_back(x); } return B; }
+static std::vector<lqp::Bar> bars(double h, double l, int k = 40) { std::vector<lqp::Bar> B; for (int i = 0; i < k; ++i) { lqp::Bar x; x.t = 900 + i * 60; x.h = h; x.l = l; x.c = (h + l) / 2; B.push_back(x);   /* (1.15.0) a close: the windows end at a CLOSE past the origin */ } return B; }
 static std::set<long long> heartAll() { std::set<long long> h; for (long long m = 0; m <= 5000 / 60; ++m) h.insert(m); return h; }
 int main() {
     using namespace lqp;
@@ -132,9 +132,10 @@ int main() {
     Seg y2; y2.t0 = 1000; y2.t1 = 2000; y2.since = 0; y2.side = 1; y2.px = 103.5; y2.size = 10; Q2.addSeg(y2, false);
     { Profile Pq = build(Q2, 100, 800, 112, 1000, B, 2000, heartAll()); CHECK(Pq.ok && Pq.lots[0] == 10 && Pq.lots[3] == 10); }
     { Profile Pq = build(Q2, 100, 800, 112, 1000, B, 1499, heartAll()); CHECK(Pq.ok && Pq.lots[0] == 0 && Pq.lots[3] == 10); }   // (1.9.0) not before its 30 s
-    // a candle through the origin freezes the window
-    B[10].l = 99.5; { Profile F = build(P, 100, 800, 112, 1000, B, 2000, heartAll()); CHECK(F.frozen && F.w1 == B[10].t); }
-    B[10].l = 104;
+    // (1.15.0, Rassul 2026-12-17 "a low is allowed but not a close") a wick through the origin keeps the window; a CLOSE through it freezes it
+    { const Bar keep = B[10]; B[10].l = 99.5; { Profile F = build(P, 100, 800, 112, 1000, B, 2000, heartAll()); CHECK(!F.frozen && F.w1 == 2000); }
+      B[10].c = 99.75; { Profile F = build(P, 100, 800, 112, 1000, B, 2000, heartAll()); CHECK(F.frozen && F.w1 == B[10].t); }
+      B[10] = keep; }
     // review #12: point 2 dragged left of point 1 -> the window starts after both
     { Profile W = build(P, 100, 1200, 112, 1000, B, 2000, heartAll()); CHECK(W.ok && W.w0 == 1200); }
     // Cob down 112 -> 100: offers, origin 112
@@ -267,7 +268,9 @@ int main() {
       // the pullback trades below the origin: frozen at that bar (the target window ends there)
       { std::vector<Bar> R = bars(111, 104); R[7].h = 112.5;          // (review) the run past point 2 starts: the boxes stop there
         Targets Q = buildTargets(G, 100.0, 900, 112.0, 1000, R, 1900); CHECK(Q.ok && Q.frozen && Q.w1 == R[6].t); }
-      std::vector<Bar> B = bars(111, 104); B[5].l = 99.0;
+      std::vector<Bar> B = bars(111, 104); B[5].l = 99.0;   // (1.15.0) a wick below the origin: the targets stay
+      { Targets W = buildTargets(G, 100.0, 900, 112.0, 1000, B, 1900); CHECK(W.ok && !W.frozen && W.w1 == T.w1); }
+      B[5].c = 99.5;                                         // a CLOSE below it: frozen at that candle's start
       Targets F = buildTargets(G, 100.0, 900, 112.0, 1000, B, 1900);
       CHECK(F.ok && F.frozen && F.w1 == B[4].t && F.w1 < T.w1 && F.lots[b3] == 40);
       // a Cob 112 -> 100: big BIDS below 100
@@ -275,7 +278,8 @@ int main() {
       Targets D = buildTargets(C, 112.0, 900, 100.0, 1000, bars(108, 101), 1900);
       CHECK(D.ok && D.dir == -1 && D.top == (int)std::floor((100.0 - 97.2) / D.bs) && D.boxHi(0) == 100.0 && D.boxOf(100.0) == 0 && D.boxOf(99.0) == 1);
       // (review) a Cob: a trade back above its origin ends the boxes; a bid exactly on a box edge goes in the upper box only
-      { std::vector<Bar> R = bars(108, 101); R[4].h = 112.5; Targets E = buildTargets(C, 112.0, 900, 100.0, 1000, R, 1900); CHECK(E.ok && E.frozen && E.w1 == R[3].t); }
+      { std::vector<Bar> R = bars(108, 101); R[4].h = 112.5; Targets W = buildTargets(C, 112.0, 900, 100.0, 1000, R, 1900); CHECK(W.ok && !W.frozen);   // (1.15.0) a wick: kept
+        R[4].c = 112.25; Targets E = buildTargets(C, 112.0, 900, 100.0, 1000, R, 1900); CHECK(E.ok && E.frozen && E.w1 == R[3].t); }   // a close above the origin
       { Tracker K; K.big = 10; K.onEvent(ev(NEW, 0, 114.0, 30, 41, 1000)); Targets Q = buildTargets(K, 100.0, 900, 112.0, 1000, bars(111, 104), 1900);
         CHECK(Q.ok && Q.top == 2 && Q.lots[1] == 0); }
       // nothing yet (now at point 2) and bad input
