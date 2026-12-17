@@ -1,4 +1,4 @@
-// AlignRead.h  --  1.4.0 (2026-12-16; 1.4.0 showD = the Cob gate, ALN2 history; 1.3.0 the overrides Tl::OD / OH - see VERSION)  the ROTATIONS-IN-SYNC gate shared by Price Wave, lsBreakout and lsCobSignal (SDK-free, namespace aln)
+// AlignRead.h  --  1.5.0 (2026-12-17; 1.5.0 show() = the 3-hour alone; 1.4.0 showD = the Cob gate, ALN2 history; 1.3.0 the overrides Tl::OD / OH - see VERSION)  the ROTATIONS-IN-SYNC gate shared by Price Wave, lsBreakout and lsCobSignal (SDK-free, namespace aln)
 // (1.2.0, Rassul 2026-12-16 08:31 CT "cobs require the daily to be favorable") showD / Reader::showD: a Cob (and what hangs off it) needs the DAILY
 // colour alone to point its way; every other signal keeps the rule below (daily AND 3-hour).
 // Rassul 2026-12-15 20:13 CT "the other thing is that signals need to consistent with the rotations, so update cob , bo , rly's etc. to show only when
@@ -26,7 +26,8 @@
 #include <vector>
 
 namespace aln {
-static const char* const VERSION = "1.4.0";   // 1.4.0 (Price Wave 2.0.9, Rassul 2026-12-16 15:35-15:43 CT the Cob study "yes", 16:4x "Re-test, then switch"): showD = the Cob gate - signalled 9:30 AM - 4 PM CT, the 3-hour with it, the daily not against it (61%, +0.10R on ~400 sessions vs 52%, -0.04R for all Cobs)
+static const char* const VERSION = "1.5.0";   // 1.5.0 (Price Wave 2.3.2, Rassul 2026-12-17 09:31-09:32 CT "lets limit this just to the 3 hr"): show() = the 3-hour colour alone (Rly, BO / BD and their pullback tests / R); showD (the Cob gate) unchanged
+// was static const char* const VERSION = "1.4.0";   // 1.4.0 (Price Wave 2.0.9, Rassul 2026-12-16 15:35-15:43 CT the Cob study "yes", 16:4x "Re-test, then switch"): showD = the Cob gate - signalled 9:30 AM - 4 PM CT, the 3-hour with it, the daily not against it (61%, +0.10R on ~400 sessions vs 52%, -0.04R for all Cobs)
 // was static const char* const VERSION = "1.3.0";   // 1.3.0 (Rassul 2026-12-16 10:31-11:00 CT "the bo would need to close below the 3hr that closed above and for gold the 3 hr would need to close below the daily that closed above the 3ma", 10:34 "it could also be a 3min close below the daily bar that closed abvoe the ma too", 10:36 "i'll take your recommendation" (the candle's low / high, kept to the period's end, green or grey alike, the mirror, Cobs too), 11:00 "Yes. Build. The point is for the rotations to be in the same direction"): THE OVERRIDES - Tl::OD / OH = (period key, the END time of the first 3-minute candle that closed beyond the candle before the period, the colour it counts as from then on to the period's end); at() applies them; posted as 2 more fields
 // was static const char* const VERSION = "1.2.0";   // 1.2.0 (Rassul 2026-12-16 08:21-08:31 CT "i also want to get the cob signals right but i think the alignment has to be specifically with only the dly timefram rotation", "the moving avg for the dly should be red meaning that the last close is below the 3ma and the rotation is dn", "cobs require the daily to be favorable"): showD() / Reader::showD() = the daily colour alone (Cobs).
 // was static const char* const VERSION = "1.1.0";   // 1.1.0 (independent review H1 / H3 / M2 / L5; second review M1 / L5): Hist (a period's colour frozen once
@@ -60,7 +61,10 @@ inline void at(const Tl& T, long long tEnd, int& d, int& h) {
     d = ovAt(T.OD, s, tEnd, d); h = ovAt(T.OH, k, tEnd, h);   // (1.3.0) a 3-minute close through the candle before this period
 }
 // the gate: in sync and the signal's way (dir +1 bullish, -1 bearish)
-inline bool show(const Tl& T, long long tEnd, int dir) { int d = 0, h = 0; at(T, tEnd, d, h); return d != 0 && d == h && dir == d; }
+// (1.5.0, Rassul 2026-12-17 09:31 CT "right now breakouts and rly s need alignment with the dly and the 3hr, lets limit this just to the 3 hr", 09:32 "yes go")
+// the 3-hour colour alone points the signal's way (the daily is not asked; grey / unknown 3-hour = hidden)
+inline bool show(const Tl& T, long long tEnd, int dir) { int d = 0, h = 0; at(T, tEnd, d, h); (void)d; return h != 0 && h == dir; }
+// was: d != 0 && d == h && dir == d (1.0.0 - 1.4.0: the daily AND the 3-hour)
 // (1.2.0) the Cob gate: the daily colour alone points the signal's way (the 3-hour is not asked); grey / unknown = hidden
 // (1.4.0) the Cob gate (the name kept for its callers): the candle ENDS 9:30 AM - 4 PM CT, the 3-hour colour WITH the Cob, the daily NOT against it (grey is fine)
 inline bool cobWindow(long long tEnd) { long long s = tEnd % 86400; if (s < 0) s += 86400; const long long m = s / 60; return m >= 570 && m < 960; }

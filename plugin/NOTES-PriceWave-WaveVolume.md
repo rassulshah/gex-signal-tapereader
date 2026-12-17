@@ -779,3 +779,23 @@ lsCobSignal 1.24.0; test_cobsignal_aln122 / 123 updated; t_gateh2000 (the 3-hour
 - brkSignals: an earlier close through the swing blocks a BO only while price has stayed through it; a close back at / under the high (at / over a low) resets it. ES Dec 17: the 12:15 AM candle closed 1 tick over 7,077.75 (range not bigger), 12:21 / 12:24 closed back under, so 12:27 AM (close 7,080.50, 12.5 points, Thrust 4.9) is now a BO. Still one BO per swing.
 - The BO reset adds signals: t_brk2003 fixtures ES 209 -> 219, 6E 475 -> 493 (its reference now resets on a close back).
 - Tests: t_bo231 13 (new, es3m_1217.txt from the IRT store: the 12:27 AM BO, one per swing, a BO wave's Tpoc + R with a set P, no Tpoc without P, the 6:39 AM pullback stays untested); version literals 2.3.0 -> 2.3.1; the Price Wave suites; MinGW at baseline.
+
+## Price Wave 2.3.2 / AlignRead 1.5.0 (2026-12-17 09:45 CT) - Rly and BO need only the 3-hour
+Rassul 09:31 "right now breakouts and rly s need alignment with the dly and the 3hr, lets limit this just to the 3 hr .. do you understand"; 09:32 "yes go. for example i want to look for a short after DH took out stops above LH, but i cant see bo or rly or liquidity etc."
+- aln::show (and Reader::show): a signal shows when the 3-hour 3-MA colour at its candle points its way. Grey or unknown 3-hour = hidden. The daily is no longer asked; up to 2.3.1 it was "daily AND 3-hour".
+- What follows this rule:
+  - Rly and BO / BD on the 3-minute chart;
+  - the pullback tests (Tst / Tbo / Tor / Tpoc / TLpoc) and R of a Rly / BO;
+  - the Signal chip and the Rly box;
+  - the 3-hour pane's reader.
+- The Cob gate (showD) is unchanged: the 3-hour with the Cob, the daily not against it, 9:30 AM - 4 PM CT. lsCobSignal uses only showD, so it rebuilds with no change in behaviour.
+- Note for his CL example at 9:32: the Trend row showed CL daily and 3-hour both green. Bearish Rly / BD therefore show only once the 3-hour turns red: a red 3-hour candle, or the override, where the 3-hour candle before closed above its 3-MA and a 3-minute close went below its low.
+- Tests:
+  - t_align2000 59: mixed = the 3-hour decides; a grey daily does not matter; a grey 3-hour hides.
+  - t_cobd2004 71: D green / 3H red gives the bearish 3H signals, no Cob; the Reader with D grey / 3H red likewise.
+  - t_gate2000 30: no bearish Rly / Cob in the current 3-hour candle while both charts are green.
+  - t_ovr2005 24.
+  - test_cobsignal_aln120 19: D green / 3H red = the bearish one; a grey daily with 3H green = the bullish one.
+  - Version literals 2.3.1 -> 2.3.2 (15 suites).
+  - Passing: t_done2007, t_bo231, t_gateh2000, t_brk2003, t_ma2006, t_ma1991, t_stops2100, t_kl1995, t_htfbig199, t_pwd1997, t_tlpoc_htf1992, t_pbx2200, t_dt1994.
+- Review agent skipped (speed request, a one-line rule change).
