@@ -41,3 +41,14 @@
 - L2: a narrow pane draws the newest sessions that fit at 40 px each (scale() uses the same set).
 - L3: E-mini crude (QM) / gold (QO) use CL / GC hours.
 - L4: the status file is rewritten on a closed candle; the forming candle's changes at most every 30 s.
+
+## 1.1.0 - the liquidity at the read's levels (2026-12-16)
+- Rassul 21:41 "arent you going to indicate the liquidity around those levels", 21:42 "when yo umention the liqudition , describe its amount , so i know if its alot or a little", 21:46 "the read has too many lines.. keep it simple , above below", "ok.. build", 21:47 "are you giving .2 ADR allowance for liquidity so it is not exactly at the level". Mockup cob-levels-read v1.
+- The read stays three lines (the header, Above, Below). Each level line ends with its liquidity:
+  - "LH 26,424.25 · Light 10 offers (1.3x)?": the big orders resting within 0.2 ADR of the level (offers for a level above price, bids for one below), and how much that is.
+  - How much = the zone's lots / the lots that side of the book holds in the same width on average (the side's range starts at the last price), on the book's box grid, rounded to 0.1: Light under 1.5x, Moderate 1.5 - 3x, Heavy 3 - 4x, Very Heavy 4x+. Offers red, bids green. "?" until proven per market.
+  - "no big offers / bids" = nothing big resting in the zone; "beyond the book" = the zone is wholly outside what the Liquidity column covers (60 boxes either side of price); no column on the chart = the level only.
+  - ADR = the average full-day range (Asia + London + Day) of the last complete days the chart holds (up to 10; about 7 with 4,000 3-minute candles).
+- Source: lsLiquidityColumn 1.8.0+ on the same chart posts its big orders resting now per level-strip box (LRA_LQB_, once a second, only while its order feed is live). Nothing new subscribes to the book.
+- Independent review (quick): fixed before delivery - the ratio is worked out on the side's own side of price and on whole boxes (it read about 2x too high, and very high at the book's edge), the word and the number come from the same rounded ratio, a reloaded order counts as in the column's rows, a negative stamp in a garbled post is refused.
+- Tests: t_ssn_host 33 (+ the liquidity: post read, Light 70 offers (1.2x), no big bids, stale / garbled posts, an even book = 1.0x everywhere, the edge, the words); t_ssn_logic 24; t_lqlayers 40 (the LRA_LQB_ post); MinGW 0 warnings.

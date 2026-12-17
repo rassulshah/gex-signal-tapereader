@@ -1,8 +1,12 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.7.0  (2026-12-16)
-// gex-build reads the version from this line:  p->setVersion("1.7.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.8.0  (2026-12-16)
+// gex-build reads the version from this line:  p->setVersion("1.8.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.8.0 (2026-12-16 Rassul 21:41-21:47 CT "arent you going to indicate the liquidity around those levels", "when yo umention the liqudition ,
+//          describe its amount , so i know if its alot or a little", "ok.. build", "are you giving .2 ADR allowance for liquidity so it is not
+//          exactly at the level"): the 3-minute column posts its big orders resting now per level-strip box (LRA_LQB_) - lsSessionCandles 1.1.0
+//          shows them on its Cob levels read (the lots within 0.2 ADR of the level, Light / Moderate / Heavy / Very Heavy). LiqProfile.cpp 1.13.0.
 //   1.7.0 (2026-12-16 Rassul 18:12 CT "also on the ltf charts , its getting really messy again when it comes to liquidity , lets go back to pullback ,
 //          target (updto 1.68) and levels liquidity. on the ltf.. do you understand . but this time we can include waves that have breakouts even if
 //          they are not completed rly, so i know where to enter and exit , and we can have poc for breakout waves also", 20:15 "go"; mockup
@@ -57,5 +61,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.7.0"
+#define LQC_HOST_VERSION "1.8.0"
 #include "LiqProfile.cpp"
