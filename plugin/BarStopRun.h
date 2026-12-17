@@ -1,4 +1,8 @@
-// BarStopRun.h 1.2.0 (2026-12-14) - SDK-free: Price Wave's own SR / SRc / c badges when lsStopSpike is not on the chart.
+// BarStopRun.h 1.3.0 (2026-12-17) - SDK-free: Price Wave's own SR / SRc / c badges when lsStopSpike is not on the chart.
+// 1.3.0 (Rassul 2026-12-17 11:09 CT on 6E 'its there .. look' - the 8:48 AM LOD ran PhrL on a 99+ candle, no SR badge because it was not a new
+// SESSION low; 11:10 "yeah , fix it , i need to see stop runs badge !"): RTH_RUNS - in RTH a candle that makes a new RTH low (high: 1+ tick past
+// every earlier price since the RTH open) is a run too, of the nearest key level on its side that exists by then and that no candle has traded
+// past since it existed (its stops still there); the SR candle / confirm / close-back rules as before. A new SESSION extreme keeps the 1.2.0 path.
 // 1.2.0 (Rassul 2026-12-14 17:46 CT "change it to BV 50+ or BV Max 99+"): the SR candle needs BV 50+ (all candles) OR BVMax 99+ (the Volume
 // pane's capped count, i.e. the biggest of its colour in 99+ candles); 1.1.0 (BVMax 50+) never went live.
 // 1.1.0 (Rassul 2026-12-14 16:00 CT "so maybe it is better to also allow BVMax", 16:01 "are you sure , i have BVMax at 99+", 16:05 "just look for the
@@ -45,7 +49,7 @@
 #include <vector>
 
 namespace bsr {
-static const char* const VERSION = "1.2.0";   // was "1.1.0" (never went live)
+static const char* const VERSION = "1.3.0";   // 1.3.0 RTH_RUNS (Rassul 2026-12-17 11:10); was "1.2.0"
 static const int BV_MIN = 50;          // his 12-11 rule (Stop Spike SR_BV_MIN): BV (all candles) 50+ ...
 static const int BVMAX_MIN = 99;       // ... or BVMax 99+ (1.2.0, 17:46 "change it to BV 50+ or BV Max 99+"; 99 = the Volume pane's cap, shown "99+")
 static const int BVM_CAP = 99, BVM_LOOK = 1500;   // (1.1.0) as VolRangeLogic CAP / LOOK: counts stop at 99, at most 1500 candles back
@@ -55,6 +59,7 @@ static const long long HOLE_SEC = 30 * 60;      // (review) Stop Spike's HOLE_SE
 static const int EXT_N = 20;           // the SR candle is beyond the 20 candles before it
 static const bool DEEPER_RUNS = false;   // (10:33 "the first run was the stop run of the key level and it was already found , so lets just keep it like that") a later push past the
                                          // earlier low is NOT a stop run: only the first run of a key level gets a badge (true = the 10:31 'SR LOD' recommendation, kept for later)
+static const bool RTH_RUNS = true;     // (1.3.0, Rassul 2026-12-17 11:10) a new RTH low / high that runs a level whose stops were still there gets a badge too
 static const int POOL_BARS = 10, ATR_N = 14, PUSH_BARS = 3;   // the earlier low's stop pool: held 10+ candles; ATR(14); the push = E and the 3 candles before
 
 struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0, v = 0; };   // t = END, local seconds
@@ -114,13 +119,26 @@ inline std::vector<spm::Mark> calls(const std::vector<Bar>& B, const std::vector
     auto ext = [&](int i, int s) { return s < 0 ? B[(size_t)i].l : B[(size_t)i].h; };
     auto beyond = [&](double a, double b, int s) { return s < 0 ? a <= b - tick + eps : a >= b + tick - eps; };   // a is 1+ tick past b
     std::vector<std::pair<long long, int> > done;
+    const long long rthT = ss + 7 * 3600 + (long long)openMin * 60;   // (1.3.0) the RTH open (local seconds)
+    int r0 = j0; while (r0 < n && B[(size_t)r0].t - spb < rthT) ++r0;   // (1.3.0) the first RTH candle
+    // (1.3.0) the start of the push into E: after the last candle that went past E's extreme, the candle with the highest high (a low run; mirror)
+    auto pushStart = [&](int e, int s) { const double xe = s < 0 ? B[(size_t)e].l : B[(size_t)e].h; int a = e - 1;
+        while (a >= j0 && !(s < 0 ? B[(size_t)a].l < xe - tick * 0.25 : B[(size_t)a].h > xe + tick * 0.25)) --a;
+        int ps = std::max(j0, a + 1); double hb = s < 0 ? B[(size_t)ps].h : B[(size_t)ps].l;
+        for (int k = ps; k < e; ++k) { const double x = s < 0 ? B[(size_t)k].h : B[(size_t)k].l; if (s < 0 ? x > hb : x < hb) { hb = x; ps = k; } }
+        return ps; };
+    struct RK { long long t; int s; std::string lvl; int ps; }; std::vector<RK> rk;   // (1.3.0) the RTH runs: one badge per level per push (the latest)
     for (int s : { -1, 1 }) {
         double reach = 0; bool have = false;   // the session's earlier reach on this side
+        double rreach = 0; bool rhave = false;   // (1.3.0) the RTH's earlier reach on this side
         for (int e = j0; e < n; ++e) {
             const double xe = ext(e, s);
             const bool newX = have && beyond(xe, reach, s);
             if (!have || (s < 0 ? xe < reach : xe > reach)) { reach = xe; have = true; }
-            if (!newX) continue;
+            const bool inR = B[(size_t)e].t - spb >= rthT;
+            const bool newR = RTH_RUNS && inR && rhave && beyond(xe, rreach, s);   // (1.3.0) a new RTH extreme
+            if (inR && (!rhave || (s < 0 ? xe < rreach : xe > rreach))) { rreach = xe; rhave = true; }
+            if (!newX && !newR) continue;
             int after = 0; bool holds = true;
             for (int k = e + 1; k < n && k <= e + HOLD_BARS; ++k) { ++after; if (s < 0 ? B[(size_t)k].l < xe : B[(size_t)k].h > xe) { holds = false; break; } }
             if (!holds || after < HOLD_MIN) continue;
@@ -129,15 +147,22 @@ inline std::vector<spm::Mark> calls(const std::vector<Bar>& B, const std::vector
             for (int k = j0; k < w0; ++k) { const double x = ext(k, s); if (ri < 0 || (s < 0 ? x < pre : x > pre)) { pre = x; ri = k; } }
             // the key levels on this side that exist by E's start, that E passed and the session had NOT passed before this push
             const long long eStart = B[(size_t)e].t - spb; double best = 0; bool any = false, ranBefore = false;
-            for (const Lv& v : L) { if (sideOf(v.name) != s || !(v.px > 0)) continue;
+            // (1.3.0) an RTH extreme that is not the session's: a level whose stops are still there = no candle since it existed traded past it before this push
+            const int psb = newX ? -1 : pushStart(e, s), lim = newX ? w0 : std::min(w0, psb);   // (1.3.0) its stops still there when this push started
+            auto ranSince = [&](const Lv& v) { const long long ka = knownAt(v.name, ss, openMin); for (int k = j0; k < lim; ++k) if (B[(size_t)k].t - spb >= ka && beyond(ext(k, s), v.px, s)) return true; return false; };
+            if (newX) for (const Lv& v : L) { if (sideOf(v.name) != s || !(v.px > 0)) continue;
                 if (ri >= 0 && beyond(pre, v.px, s)) { if (knownAt(v.name, ss, openMin) <= eStart) ranBefore = true; continue; }   // its stops were run earlier (a level that exists)
                 if (knownAt(v.name, ss, openMin) > eStart || !beyond(xe, v.px, s)) continue;
+                if (!any || std::fabs(v.px - xe) < std::fabs(best - xe)) { best = v.px; any = true; } }
+            else for (const Lv& v : L) { if (sideOf(v.name) != s || !(v.px > 0)) continue;
+                if (knownAt(v.name, ss, openMin) > eStart || !beyond(xe, v.px, s) || ranSince(v)) continue;
                 if (!any || std::fabs(v.px - xe) < std::fabs(best - xe)) { best = v.px; any = true; } }
             std::string name; bool pool = false;
             if (any) {
                 std::string lvl; for (const Lv& v : L) if (sideOf(v.name) == s && std::fabs(v.px - best) < eps && knownAt(v.name, ss, openMin) <= eStart) { if (!lvl.empty()) lvl += " / "; lvl += v.name; }
                 int nm = 0; name = sspk::boardName(lvl, nm);
             } else {
+                if (!newX) continue;                                                                    // (1.3.0) an RTH extreme: a key level whose stops were still there, or nothing
                 if (!deeper || !ranBefore || ri < 0) continue;                                          // (10:33) first runs only; no key level run this session yet
                 // a run of the stops under the earlier low: a real pool (held, bounced) and a shallow push
                 double atr = 0; int na = 0;
@@ -177,15 +202,20 @@ inline std::vector<spm::Mark> calls(const std::vector<Bar>& B, const std::vector
                 if (col == s || (d < 2 && doji)) { conf = d; break; }
             }
             if (conf < 0) { if (pick + 2 < n) fail("no confirming candle", pick); continue; }   // not decided yet when the 2nd candle after is still to come
-            bool back = false; for (int d = 0; d <= 2 && pick + d < n && !back; ++d) back = s < 0 ? B[(size_t)pick + (size_t)d].c > best : B[(size_t)pick + (size_t)d].c < best;
+            // (1.3.0) an RTH run: the close back may also be across the RTH's earlier extreme that already lay past the level (the low it ran)
+            bool rOk = false; double rpre = 0; if (!newX) for (int k = r0; k < w0; ++k) { const double x = ext(k, s); if (!rOk || (s < 0 ? x < rpre : x > rpre)) { rpre = x; rOk = true; } }
+            if (rOk && !beyond(rpre, best, s)) rOk = false;
+            bool back = false; for (int d = 0; d <= 2 && pick + d < n && !back; ++d) { const double c = B[(size_t)pick + (size_t)d].c; back = s < 0 ? (c > best || (rOk && c > rpre)) : (c < best || (rOk && c < rpre)); }
             if (!back) { if (pick + 2 < n) fail("no close back across " + name, pick); continue; }
             const long long t = B[(size_t)pick].t;
             if (std::find(done.begin(), done.end(), std::make_pair(t, s)) != done.end()) continue;
             done.push_back(std::make_pair(t, s));
             spm::Mark m; m.t = t; m.side = s; m.self = conf == 0; m.lvl = name; m.sr = t; out.push_back(m);
+            if (!newX) { RK x; x.t = t; x.s = s; x.lvl = name; x.ps = psb; rk.push_back(x); }
             if (conf > 0) { spm::Mark c; c.t = B[(size_t)pick + (size_t)conf].t; c.side = s; c.c = true; c.sr = t; out.push_back(c); }
         }
     }
+    (void)rk;   // (1.3.0) a decided badge is never removed (the no-repaint test); the host keeps the latest per Price Wave wave
     std::sort(out.begin(), out.end(), [](const spm::Mark& a, const spm::Mark& b) { return a.t != b.t ? a.t < b.t : a.c < b.c; });
     return out;
 }

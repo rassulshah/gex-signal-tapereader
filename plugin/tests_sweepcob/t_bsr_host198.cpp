@@ -39,7 +39,7 @@ int main() {
     std::string info; const bool gotInfo = bb::bbGet("LRA_BSR_HG_180", info);
     chk(gotInfo && info.find("SR 04:00 AsiaLO") != std::string::npos && info.find("07:21 ONL") != std::string::npos && info.find("no spike") == std::string::npos && info.find("BV 50 or BVMax 99") != std::string::npos, "the status line: " + info);
     auto sync = [&](int c) { aln::Tl G; G.curS = 0; G.curK = 0; G.dNow = c; G.hNow = c; S->tl = G; S->tlOk = true; };   // (2.0.0) a test timeline: D and 3H both c
-    sync(-1); hg.draws.clear(); x->draw(); chk(countText(hg, "SR") == 0 && countText(hg, "c") == 0 && countText(hg, "SRc") == 0, "(2.0.0) D and 3H red: the stop runs under lows (bullish) not drawn");
+    sync(-1); hg.draws.clear(); x->draw(); chk(countText(hg, "SR") == 2 && countText(hg, "c") == 2 && countText(hg, "SRc") == 1, "(Price Wave 2.4.0, Rassul 2026-12-17 11:10 \"i need to see stop runs badge !\") D and 3H red: the stop runs under lows still drawn (no rotation gate)");
     sync(1);
     hg.draws.clear(); x->draw();
     { std::string all; for (const mock::Draw& d : hg.draws) if (d.type == "text" && (d.text == "SR" || d.text == "SRc" || d.text == "c" || d.text == "PFL" || d.text == "AsiaLO")) all += d.text + "@" + std::to_string(d.x) + "," + std::to_string(d.y) + " "; std::printf("texts: %s\n", all.substr(0, 1500).c_str()); }

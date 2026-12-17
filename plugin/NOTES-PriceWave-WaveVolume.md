@@ -820,3 +820,20 @@ Rassul 10:46 "what were the cob rules as of 3 days ago"; 10:49 "we are going to 
   - Passing: t_cobd2004, t_gateh2000, t_ovr2005, t_done2007, t_bo231, t_dt1994, t_stops2100, t_ma2006, t_pwd1997, t_htfbig199, t_tlpoc_htf1992, t_brk2003, t_kl1995, t_ma1991, t_pbx2200, t_align2000.
   - MinGW at baseline (SweepCob 8, PriceWaveHTF 10).
 - Review agent skipped (speed request; the change switches gates off).
+
+## Price Wave 2.4.0 + BarStopRun 1.3.0 (2026-12-17 11:25 CT) - stop runs on RTH extremes, the SR badge first, no gate on stop runs
+Rassul 11:09 (6E, circled the 8:48 AM LOD, the HOD / LOD box "Stops run (RTH) PhrL" and the 99+ volume candle) "its there .. look"; 11:10 "yeah , fix it , i need to see stop runs badge !"; 11:11 "if ther eare multiple badges, show the SR stop run badge first"; 11:21 "what is the definition for stop run right now ?" (answered with the rules below).
+- BarStopRun 1.3.0 RTH_RUNS: in RTH, a candle that makes a new RTH low / high (1+ tick past every earlier price since the RTH open) is a run too, when it passes a key level on its side whose stops were still there.
+  - "Still there" means no candle traded past the level after it existed and before this push started. The push start is the highest high (lowest low) since the last candle that went past E's extreme.
+  - The close back may also be across the RTH's earlier extreme that already lay past the level (the low it ran).
+  - A new SESSION extreme keeps 1.2.0's path unchanged.
+  - Decided badges are never removed; the host keeps the latest per Price Wave wave.
+- 6E Dec 17: the 8:48 AM LOD (1.07240) was not a session low (London / Asia lower), so 1.2.0 gave no badge. Now "SR PhrL" (8:48, BV 99+) with "c" on 8:51, which closed back over the 8:15 low 1.07275. 8:15 itself ran PhrL first but BV 2 (turned away).
+- Price Wave host (SweepCob.cpp, the 3-minute chart): the stop-run badges are laid out FIRST, before zigLayout, on their candle (+4 px under the low / over the high), and kept free in v.keep, so the Rly / Cob / test / delta badges go beyond them. They are drawn last, on top. Stop runs no longer pass the rotation gate (2.0.0 - 2.3.2: v.gate).
+- Tests:
+  - t_bsr240 9 (new, fixture eu3m_1217.txt: 6E to 10:45 AM): SR PHL @ 8:48 + c @ 8:51; 8:15 turned away BV 2; no repaint bar by bar; a level run before the push started = no badge; no earlier run = SR.
+  - t_bsr198 47 (no repaint over 300 random sessions).
+  - t_bsr_host198 12 (copper Dec 14's 5 marks unchanged; red D / 3H: the bullish stop runs still drawn).
+  - Passing: t_done2007, t_dt1994, t_gate2000, t_bo231, t_stops2100, t_pbx2200.
+  - MinGW at baseline (SweepCob 8, SweepCobZig 10, PriceWaveHTF 10).
+- Not verified on IRT: the badge-first placement on his chart (send a screenshot).

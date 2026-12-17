@@ -1255,6 +1255,40 @@ int SWC_CLASS::draw(void) {
         v.gate = [S](long long t, int dir) { return S->tlOk && aln::show(S->tl, t, dir); };   // (2.0.0) the 3-minute chart: the timeline alignRead keeps
         v.gateC = [](long long, int) { return true; };   // (2.4.0, Rassul 2026-12-17 10:51 "lets use this cob definition") a Cob and what hangs off it: no rotation gate (2.0.4 - 2.3.2: aln::showD)
 #endif
+#if !defined(SWC_HTF)
+        // (2.4.0, Rassul 2026-12-17 11:11 CT "if ther eare multiple badges, show the SR stop run badge first") the stop-run badges are placed FIRST, on
+        // their candle (under the low, green: sell stops / over the high, red: buy stops) and kept free (v.keep), so the Rly / Cob / test badges go
+        // beyond them; (11:10 "i need to see stop runs badge !") no rotation gate on a stop run. Every stop run lsStopSpike confirmed (its journal) and
+        // Price Wave's own (BarStopRun) when no Stop Spike journal of today exists; the latest per Price Wave wave (1.70.0); "SR" / "SRc" over the level
+        // on line 2, a small "c" on the confirming candle; never right of the last candle
+        struct SrBox { int x0, y0, x1, y1; bool low; std::string top, lvl; }; std::vector<SrBox> srBox;
+        try { const swc::Engine& D2 = S->vOk ? S->V : S->E; const int nB = (int)D2.B.size();
+            if (nB > 1 && !S->E.mkt.empty() && S->spb > 0) {
+                S->ssm.refresh(swcFlex(), S->E.mkt, S->spb, D2.B[(size_t)nB - 1].t, cbxSteadyMs());
+                std::vector<spm::Mark> all = spm::marks(S->ssm.files);
+                if (S->bsrOn) all.insert(all.end(), S->bsrM.begin(), S->bsrM.end());
+                all.insert(all.end(), S->bsrPrevM.begin(), S->bsrPrevM.end());   // (review) the previous session's, frozen at the roll
+                const std::vector<spm::Mark> M = spm::latestPerWave(all, [&](long long t, int side) -> long long {
+                    int lo2 = 0, hi2 = nB - 1, j2 = -1; while (lo2 <= hi2) { const int md = (lo2 + hi2) / 2; if (D2.B[(size_t)md].t == t) { j2 = md; break; } if (D2.B[(size_t)md].t < t) lo2 = md + 1; else hi2 = md - 1; }
+                    if (j2 < 0) return -1;
+                    for (size_t k = D2.W.size(); k-- > 0;) { const swc::Wave& w = D2.W[k]; if (w.e < j2) break; if (w.dir == side && w.s < j2 && j2 <= w.e) return (long long)D2.B[(size_t)w.s].t; }
+                    return -1; });
+                const long long tA = D2.B[(size_t)std::max(0, v.first)].t, tB = D2.B[(size_t)std::min(nB - 1, std::max(0, v.last))].t;
+                for (const spm::Mark& m : M) { if (m.t < tA || m.t > tB) continue;
+                    int lo = 0, hi = nB - 1, j = -1; while (lo <= hi) { const int md = (lo + hi) / 2; if (D2.B[(size_t)md].t == m.t) { j = md; break; } if (D2.B[(size_t)md].t < m.t) lo = md + 1; else hi = md - 1; }
+                    if (j < 0) continue;
+                    const bool low = m.side < 0; const std::string top = m.c ? std::string("c") : std::string(m.self ? "SRc" : "SR");
+                    setFont(fb); int tw0 = (int)getTextWidth(top.c_str(), -1) + 8; if (!m.c && !m.lvl.empty()) { setFont(fp); tw0 = std::max(tw0, (int)getTextWidth(m.lvl.c_str(), -1) + 8); }
+                    const int h0 = (m.c || m.lvl.empty()) ? 15 : 30, cx = (int)std::lround(v.X(j));
+                    int y0 = low ? (int)std::lround(v.Y(D2.B[(size_t)j].l)) + 4 : (int)std::lround(v.Y(D2.B[(size_t)j].h)) - 4 - h0;
+                    auto hits = [&](int a, int b) { for (const swc::Prim& p : v.keep) if (p.x1 >= cx - tw0 / 2 && p.x0 <= cx + tw0 / 2 && p.y1 >= a && p.y0 <= b) return true;
+                        for (const SrBox& d : srBox) if (d.x1 >= cx - tw0 / 2 && d.x0 <= cx + tw0 / 2 && d.y1 >= a && d.y0 <= b) return true;
+                        return false; };
+                    for (int k = 0; k < 6 && hits(y0, y0 + h0); ++k) y0 += low ? h0 + 2 : -(h0 + 2);
+                    if (!(y0 > pane.top && y0 + h0 < pane.bottom && cx - tw0 / 2 > pane.left && cx + tw0 / 2 < v.lastX)) continue;
+                    SrBox b; b.x0 = cx - tw0 / 2; b.y0 = y0; b.x1 = cx + tw0 / 2; b.y1 = y0 + h0; b.low = low; b.top = top; b.lvl = m.lvl; srBox.push_back(b);
+                    swc::Prim k; k.k = 0; k.x0 = b.x0 - 1; k.y0 = b.y0 - 1; k.x1 = b.x1 + 1; k.y1 = b.y1 + 1; v.keep.push_back(k); } } } catch (...) { srBox.clear(); }
+#endif
         const std::vector<swc::Prim> Z = swc::zigLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr);   // (1.99.0) laid out first (still drawn last): the 3-hour profiles keep clear of its badges
         if (S->wpAll.empty()) { const std::vector<swc::Prim> Q = swc::wavePocLayout(S->wp, v, S->tick); P.insert(P.end(), Q.begin(), Q.end()); }
         else { const std::vector<swc::Prim> Q = swc::wavePocLayoutAll(S->wpAll, v, S->tick, Z); P.insert(P.end(), Q.begin(), Q.end()); }   // (1.99.0) 3-hour: no column / P label over another or over a badge; other charts as before
@@ -1469,40 +1503,12 @@ int SWC_CLASS::draw(void) {
         // badges, drawn here so no overlay is needed: every stop run lsStopSpike CONFIRMED (its journal, the same decision as its pane and the SR
         // column) - "SR" ("SRc" when the stop-run candle confirmed itself) over the level on line 2, under the low (sell stops, green) / over the
         // high (buy stops, red), and a small "c" on the confirming candle; clear of the other badges; never repainted (the journal's first decision)
-        try { const swc::Engine& D2 = S->vOk ? S->V : S->E; const int nB = (int)D2.B.size();
-            if (nB > 1 && !S->E.mkt.empty() && S->spb > 0) {
-                S->ssm.refresh(swcFlex(), S->E.mkt, S->spb, D2.B[(size_t)nB - 1].t, cbxSteadyMs());
-                // (1.70.0, Rassul 10:33 "if we have multiple stop runs in the same wave, just show the latest one")
-                std::vector<spm::Mark> all = spm::marks(S->ssm.files);   // (1.96.0) + Price Wave's own (BarStopRun.h) when no Stop Spike journal of today exists
-                if (S->bsrOn) all.insert(all.end(), S->bsrM.begin(), S->bsrM.end());
-                all.insert(all.end(), S->bsrPrevM.begin(), S->bsrPrevM.end());   // (review) the previous session's, frozen at the roll
-                if (v.gate) all.erase(std::remove_if(all.begin(), all.end(), [&](const spm::Mark& m) { return !v.gate(m.t, m.side < 0 ? 1 : -1); }), all.end());   // (2.0.0 second review L2) out-of-sync stop runs out before the latest per wave is picked
-                const std::vector<spm::Mark> M = spm::latestPerWave(all, [&](long long t, int side) -> long long {
-                    int lo2 = 0, hi2 = nB - 1, j2 = -1; while (lo2 <= hi2) { const int md = (lo2 + hi2) / 2; if (D2.B[(size_t)md].t == t) { j2 = md; break; } if (D2.B[(size_t)md].t < t) lo2 = md + 1; else hi2 = md - 1; }
-                    if (j2 < 0) return -1;
-                    for (size_t k = D2.W.size(); k-- > 0;) { const swc::Wave& w = D2.W[k]; if (w.e < j2) break; if (w.dir == side && w.s < j2 && j2 <= w.e) return (long long)D2.B[(size_t)w.s].t; }
-                    return -1; });
-                const long long tA = D2.B[(size_t)std::max(0, v.first)].t, tB = D2.B[(size_t)std::min(nB - 1, std::max(0, v.last))].t;
-                std::vector<std::pair<std::pair<int, int>, std::pair<int, int> > > drawn;   // the boxes drawn here (x0, y0), (x1, y1)
-                for (size_t q = 0; q < M.size(); ++q) { const spm::Mark& m = M[q]; if (m.t < tA || m.t > tB) continue;
-                    int lo = 0, hi = nB - 1, j = -1; while (lo <= hi) { const int md = (lo + hi) / 2; if (D2.B[(size_t)md].t == m.t) { j = md; break; } if (D2.B[(size_t)md].t < m.t) lo = md + 1; else hi = md - 1; }
-                    if (j < 0) continue;
-                    if (v.gate && !v.gate(m.t, m.side < 0 ? 1 : -1)) continue;   // (2.0.0 review M4) the stop runs in sync only (sell stops under a low = bullish)
-                    const bool low = m.side < 0; const std::string top = m.c ? std::string("c") : std::string(m.self ? "SRc" : "SR");
-                    setFont(fb); int tw0 = (int)getTextWidth(top.c_str(), -1) + 8; if (!m.c && !m.lvl.empty()) { setFont(fp); tw0 = std::max(tw0, (int)getTextWidth(m.lvl.c_str(), -1) + 8); }
-                    const int h0 = (m.c || m.lvl.empty()) ? 15 : 30, cx = (int)std::lround(v.X(j));
-                    int y0 = low ? (int)std::lround(v.Y(D2.B[(size_t)j].l)) + 4 : (int)std::lround(v.Y(D2.B[(size_t)j].h)) - 4 - h0;
-                    auto hits = [&](int a, int b) { for (const swc::Prim& p : P) if ((p.k == 0 || p.k == 1) && p.x1 >= cx - tw0 / 2 && p.x0 <= cx + tw0 / 2 && p.y1 >= a && p.y0 <= b) return true;
-                        for (const swc::Prim& p : v.keep) if (p.x1 >= cx - tw0 / 2 && p.x0 <= cx + tw0 / 2 && p.y1 >= a && p.y0 <= b) return true;
-                        for (size_t d = 0; d < drawn.size(); ++d) if (drawn[d].second.first >= cx - tw0 / 2 && drawn[d].first.first <= cx + tw0 / 2 && drawn[d].second.second >= a && drawn[d].first.second <= b) return true;
-                        return false; };
-                    for (int k = 0; k < 6 && hits(y0, y0 + h0); ++k) y0 += low ? h0 + 2 : -(h0 + 2);
-                    if (!(y0 > pane.top && y0 + h0 < pane.bottom && cx - tw0 / 2 > pane.left && cx + tw0 / 2 < v.lastX)) continue;
-                    drawn.push_back(std::make_pair(std::make_pair(cx - tw0 / 2, y0), std::make_pair(cx + tw0 / 2, y0 + h0)));
-                    const COLOR c = (COLOR)(low ? srh::C_UP : srh::C_DN); setPen(c, 1, P_SOLID);
-                    RCT b; b.set(swcC(cx - tw0 / 2), swcC(y0), swcC(cx + tw0 / 2), swcC(y0 + h0)); b.draw(0, c, c, DRAW_OPAQUE, PAT_SOLID);
-                    setTextColor((COLOR)srh::C_WHITE); setFont(fb); RCT t; t.set(swcC(cx - tw0 / 2), swcC(y0), swcC(cx + tw0 / 2), swcC(y0 + 15)); t.drawText(top.c_str(), true, false);
-                    if (h0 > 15) { setFont(fp); RCT t2; t2.set(swcC(cx - tw0 / 2), swcC(y0 + 14), swcC(cx + tw0 / 2), swcC(y0 + h0)); t2.drawText(m.lvl.c_str(), true, false); } } } } catch (...) {}
+        // (2.4.0) the stop runs, placed first before the layout (srBox, kept free in v.keep): drawn here on top
+        try { for (const SrBox& b : srBox) {
+                const COLOR c = (COLOR)(b.low ? srh::C_UP : srh::C_DN); setPen(c, 1, P_SOLID);
+                RCT r; r.set(swcC(b.x0), swcC(b.y0), swcC(b.x1), swcC(b.y1)); r.draw(0, c, c, DRAW_OPAQUE, PAT_SOLID);
+                setTextColor((COLOR)srh::C_WHITE); setFont(fb); RCT t; t.set(swcC(b.x0), swcC(b.y0), swcC(b.x1), swcC(b.y0 + 15)); t.drawText(b.top.c_str(), true, false);
+                if (b.y1 - b.y0 > 15) { setFont(fp); RCT t2; t2.set(swcC(b.x0), swcC(b.y0 + 14), swcC(b.x1), swcC(b.y1)); t2.drawText(b.lvl.c_str(), true, false); } } } catch (...) {}
         try { cobBoxDraw(*S, pane, v.lastX); } catch (...) {}   // (1.9.0) the Cob box, drawn last (on top)
 #endif
 #endif
