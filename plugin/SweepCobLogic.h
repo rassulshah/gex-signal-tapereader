@@ -311,12 +311,13 @@ struct Engine {
         // (the start pivot of the wave before this one); unknown push = as before
         // the push = the staircase into the origin: the wave before this one, extended back while each earlier same-way wave started beyond it
         // (lower highs into a low, higher lows into a high) - a small 3-bar bounce inside the decline does not restart the push
+        // (2.4.0, Rassul 2026-12-17 12:13-12:14 CT GC 9:09 "it went lower right ?", "yes": the same push as the SR badge, BarStopRun 1.3.0) the push = from
+        // the highest high (a Cob from a low; mirror) since the last candle that went past the origin's extreme - the whole decline into a new low, so
+        // a level its earlier legs swept still counts (2.1.0 - 2.3.2: the staircase of the waves, which restarted at a slightly higher pullback high)
         int ps = -1;
-        if (stopsRule && !W.empty() && W.back().e == p0 && W.back().dir == -side && W.back().s >= 0) {
-            const int k = (int)W.size() - 1; ps = W[(size_t)k].s; double best = side > 0 ? B[(size_t)ps].h : B[(size_t)ps].l;
-            for (int q = k - 2; q >= 0; q -= 2) { const Wave& o = W[(size_t)q]; if (o.dir != -side || o.s < 0 || o.s >= (int)B.size()) break;
-                const double x = side > 0 ? B[(size_t)o.s].h : B[(size_t)o.s].l;
-                if (side > 0 ? x > best : x < best) { best = x; ps = o.s; } else break; } }
+        if (stopsRule) { int a = p0 - 1; while (a >= 0 && !(side > 0 ? B[(size_t)a].l < e0 - eps : B[(size_t)a].h > e0 + eps)) --a;
+            ps = std::max(0, a + 1); double hb = side > 0 ? B[(size_t)ps].h : B[(size_t)ps].l;
+            for (int k = ps; k < p0; ++k) { const double x = side > 0 ? B[(size_t)k].h : B[(size_t)k].l; if (side > 0 ? x > hb : x < hb) { hb = x; ps = k; } } }
         if (side > 0) { if (!(h.dir >= 0 || e0 > h.ext + eps)) {      // the origin is the low of the 3-hour down swing
                 if (h.s1ok && through(h.s1) && cobs::stopsLeft(B, h.s1, 1, h.s1t, ps, tick)) add("S1");
                 if (h.s2ok && std::fabs(h.s2 - h.s1) > eps && through(h.s2) && cobs::stopsLeft(B, h.s2, 1, h.s2t, ps, tick)) add("S2"); } }
@@ -375,9 +376,9 @@ struct Engine {
     // the cob on nq must have more distance and volume but it didn't so it is not a cob"): the Cob wave beats the previous wave of its own
     // direction on BOTH distance and volume (the candles after the origin up to the pivot, as Wave Volume sums them)
     double wvol(const Wave& w) const { double v = 0; for (int i = w.s + 1; i <= w.e && i < (int)B.size(); ++i) v += B[(size_t)i].v; return v; }
-    bool beatsPrior(const Wave& w) const {
+    bool beatsPrior(const Wave& w) const {   // (2.4.0, Rassul 2026-12-17 12:14 CT "change the second rule so it works because the wave is bigger .. so the wave is required to be bigger"): distance only (1.64.0 - 2.3.2: distance AND volume)
         for (size_t k = W.size(); k-- > 0;) { const Wave& q = W[k]; if (q.dir != w.dir) continue;
-            return w.size > q.size + 1e-12 && wvol(w) > wvol(q); }
+            return w.size > q.size + 1e-12; }
         return true;   // no earlier wave of its direction: nothing to beat
     }
     bool localSweep(const Wave& w) const {   // (1.1.1) the nearest earlier same-side pivot still unbroken when this origin printed

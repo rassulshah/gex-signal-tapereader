@@ -45,8 +45,8 @@ int main() {
         { bsr::Bar& b = at(9, 0); b.o = 99.4; b.l = 98.8; b.c = 98.9; b.v = 5000; } { bsr::Bar& b = at(9, 3); b.o = 98.9; b.l = 98.85; b.c = 99.6; b.v = 40; }
         for (int mm = 6; mm <= 12; mm += 3) { bsr::Bar& b = at(9, mm); b.l = 99.2; b.o = 99.5; b.c = 99.6; }
         std::vector<bsr::Lv> L3 = { {"PHL", 99.2} };
-        const std::vector<spm::Mark> Q = bsr::calls(B, L3, 180, 440, 0.01); int n = 0; for (const spm::Mark& m : Q) if (!m.c) ++n;
-        CHECK(n == 0, "PHL run at 7:45 before the 9:00 push (which started at the 8:30 high): no badge at 9:00 (its stops were gone)");
+        const std::vector<spm::Mark> Q = bsr::calls(B, L3, 180, 440, 0.01); int n = 0, lod = 0; for (const spm::Mark& m : Q) if (!m.c) { if (m.lvl == "PHL") ++n; if (m.lvl == "LOD") ++lod; }
+        CHECK(n == 0 && lod == 1, "PHL run at 7:45 before the 9:00 push (which started at the 8:30 high): no PHL badge at 9:00 (its stops were gone) - a climax SR LOD instead (the 7:45 low's stops)");
         { bsr::Bar& b = at(7, 45); b.l = 99.6; }   // no earlier run: the 9:00 new RTH low runs PHL's stops
         const std::vector<spm::Mark> Q2 = bsr::calls(B, L3, 180, 440, 0.01); std::string g2; for (const spm::Mark& m : Q2) if (!m.c) g2 += m.lvl + " ";
         CHECK(g2 == "PHL ", "no earlier run: SR PHL on the 9:00 new RTH low (" + g2 + ")"); }
@@ -60,6 +60,18 @@ int main() {
         std::printf("  GC marks: %s\n", g.c_str());
         CHECK(G.size() == 2000 && g.find("SR[LonLO]@9:03 c@9:09 ") != std::string::npos, "GC Dec 17: SR LonLO on the 9:03 AM break candle (VolTH 2.35x), c on 9:09");
         CHECK(g.find("SR[AsiaHI]@6:24 ") != std::string::npos, "GC Dec 17: SR AsiaHI at 6:24 AM (a session high, as before)"); }
+    // (Rassul 12:19-12:28 CL "do you see the sr in cl ?" - the 10:42 AM HOD on two 99+ candles, no key level with stops near: ONH / LonHI / PhrH 80.57
+    // run at 8:03) a CLIMAX run: SR HOD on 10:39 (1,472 lots, BVMax 99+, VolTH 2.22x), c on 10:45 (red, closed 81.16 under 10:39's open 81.21);
+    // it ran the 10:15 - 10:18 double top 80.92 (9 candles old)
+    {   std::vector<bsr::Bar> C; { std::ifstream in("cl3m_1217.txt"); bsr::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) C.push_back(b); }
+        const std::vector<bsr::Lv> LC = { {"CWL", 75.18}, {"PFL", 75.44}, {"PWL", 75.68}, {"PDL", 77.18}, {"ONL", 78.14}, {"AsiaLO", 78.21}, {"PFH", 78.68}, {"PDH", 78.68},
+                                          {"LonLO", 78.98}, {"AsiaHI", 79.67}, {"PHL", 80.12}, {"ONH", 80.57}, {"PHH", 80.57}, {"LonHI", 80.57}, {"PWH", 84.86} };
+        auto str = [](const std::vector<spm::Mark>& Q) { std::string g; for (const spm::Mark& m : Q) { long long s2 = m.t % 86400; char b[64]; std::snprintf(b, sizeof b, "%s%s@%lld:%02lld ", m.c ? "c" : (m.self ? "SRc" : "SR"), m.c ? "" : ("[" + m.lvl + "]").c_str(), s2 / 3600, s2 % 3600 / 60); g += b; } return g; };
+        const std::string g = str(bsr::calls(C, LC, 180, 480, 0.01)); std::printf("  CL marks: %s\n", g.c_str());
+        CHECK(C.size() == 2000 && g == "SR[HOD]@10:39 c@10:45 ", "CL Dec 17: SR HOD (a climax run, no key level) on 10:39, c on 10:45 - and no overnight climax badges (RTH only)");
+        CHECK(str(bsr::calls(C, LC, 180, 480, 0.01, nullptr, bsr::BV_MIN, bsr::DEEPER_RUNS, true, false)) == "", "climax runs off: no badge");
+        std::vector<bsr::Bar> C2 = C; for (bsr::Bar& b : C2) if (b.t == T(17, 10, 45)) b.c = 81.25;   // 10:45 closes over 10:39's open 81.21 (and 10:48 at 81.25): no close back
+        CHECK(str(bsr::calls(C2, LC, 180, 480, 0.01)).find("HOD") == std::string::npos, "no close back past the SR candle's open: no climax badge"); }
     // the VolTH rule alone: a candle with BV < 50 and BVMax < 99 (an even bigger candle 30 back) but 2.0x+ the 14 before and more than the prior candle
     {   std::vector<bsr::Bar> B; for (int k = 0; k < 400; ++k) { bsr::Bar b; b.t = T(17, 0, 0) - 7 * 3600 + 180 * (k + 1); b.o = b.c = 100.0; b.h = 100.5; b.l = 99.5; b.v = 100; B.push_back(b); }
         auto idx = [&](int hh, int mm) { for (int i = 0; i < (int)B.size(); ++i) if (B[(size_t)i].t == T(17, hh, mm)) return i; return -1; };

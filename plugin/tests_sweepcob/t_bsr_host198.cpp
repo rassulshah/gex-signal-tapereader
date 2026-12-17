@@ -33,30 +33,30 @@ int main() {
     SWState* S = x->slot_.get(x, false);
     chk(S && S->bsrOn, "no Stop Spike journal of today: Price Wave's own badges are on");
     std::string got; for (const spm::Mark& m : S->bsrM) got += std::string(m.c ? "c" : (m.self ? "SRc" : "SR")) + (m.c ? "" : "[" + m.lvl + "]") + " ";
-    chk(S->bsrM.size() == 5 && got == "SR[PFL] c SR[AsiaLO] c SRc[ONL] ", "copper Dec 14: SR PFL + c, SR AsiaLO + c, SRc ONL at 7:21 (" + got + ")");
+    chk(S->bsrM.size() == 6 && got == "SR[PFL] c SR[AsiaLO] c SRc[ONL] SRc[LOD] ", "copper Dec 14: SR PFL + c, SR AsiaLO + c, SRc ONL at 7:21, + (BarStopRun 1.3.0 climax run, Rassul 2026-12-17) SRc LOD at 9:57 (" + got + ")");
     std::string v; const bool pub = bb::bbGet("LRA_SRH_HG", v); srh::Line L;
-    chk(pub && srh::decode("HG", v, -1, L) && L.dir == 1 && L.name == "ONL", "the RS box's SR row = the latest badge (ONL, a low): " + v);
+    chk(pub && srh::decode("HG", v, -1, L) && L.dir == 1 && L.name == "LOD", "the RS box's SR row = the latest badge (the 9:57 LOD, a low): " + v);
     std::string info; const bool gotInfo = bb::bbGet("LRA_BSR_HG_180", info);
     chk(gotInfo && info.find("SR 04:00 AsiaLO") != std::string::npos && info.find("07:21 ONL") != std::string::npos && info.find("no spike") == std::string::npos && info.find("BV 50 or BVMax 99") != std::string::npos, "the status line: " + info);
     auto sync = [&](int c) { aln::Tl G; G.curS = 0; G.curK = 0; G.dNow = c; G.hNow = c; S->tl = G; S->tlOk = true; };   // (2.0.0) a test timeline: D and 3H both c
-    sync(-1); hg.draws.clear(); x->draw(); chk(countText(hg, "SR") == 2 && countText(hg, "c") == 2 && countText(hg, "SRc") == 1, "(Price Wave 2.4.0, Rassul 2026-12-17 11:10 \"i need to see stop runs badge !\") D and 3H red: the stop runs under lows still drawn (no rotation gate)");
+    sync(-1); hg.draws.clear(); x->draw(); chk(countText(hg, "SR") == 2 && countText(hg, "c") == 2 && countText(hg, "SRc") == 2, "(Price Wave 2.4.0, Rassul 2026-12-17 11:10 \"i need to see stop runs badge !\") D and 3H red: the stop runs under lows still drawn (no rotation gate)");
     sync(1);
     hg.draws.clear(); x->draw();
     { std::string all; for (const mock::Draw& d : hg.draws) if (d.type == "text" && (d.text == "SR" || d.text == "SRc" || d.text == "c" || d.text == "PFL" || d.text == "AsiaLO")) all += d.text + "@" + std::to_string(d.x) + "," + std::to_string(d.y) + " "; std::printf("texts: %s\n", all.substr(0, 1500).c_str()); }
-    chk(countText(hg, "SR") == 2 && countText(hg, "c") == 2 && countText(hg, "SRc") == 1 && countText(hg, "AsiaLO") >= 1 && countText(hg, "PFL") >= 1 && countText(hg, "ONL") >= 1, "drawn: SR / c twice, SRc once, with the level on line 2");
+    chk(countText(hg, "SR") == 2 && countText(hg, "c") == 2 && countText(hg, "SRc") == 2 && countText(hg, "LOD") >= 1 && countText(hg, "AsiaLO") >= 1 && countText(hg, "PFL") >= 1 && countText(hg, "ONL") >= 1, "drawn: SR / c twice, SRc twice (ONL, LOD), with the level on line 2");
     {   // (review) 5:00-5:30 PM before the new session's first candle: the last decision is kept (the key levels file has already rolled)
         const long long d0 = (long long)hg.bars.back().time / 86400 * 86400; swcTestClock = d0 + 17 * 3600 + 600;   // 5:10 PM
         mock::Bar b = hg.bars.back(); b.time += 180; b.volume = 5; hg.bars.push_back(b); burn(1.2); x->calc(0); burn(1.2); x->calc(0);
-        chk(S->bsrM.size() == 5 && S->bsrN != S->E.B.size(), "5:10 PM, old session's candle: not recomputed, the 5 badges kept");
+        chk(S->bsrM.size() == 6 && S->bsrN != S->E.B.size(), "5:10 PM, old session's candle: not recomputed, the 6 badges kept");
         b.time = (unsigned long)(d0 + 17 * 3600 + 180); b.open = b.high = b.low = b.close = 5.36f; b.volume = 40; hg.bars.push_back(b);   // the new session's first candle (5:03 PM)
         b.time += 180; hg.bars.push_back(b);   // forming
         swcTestClock = d0 + 17 * 3600 + 400; burn(1.2); x->calc(0); burn(1.2); x->calc(0);
-        chk(S->bsrPrevM.size() == 5 && S->bsrM.empty(), "the new session's first candle closed: yesterday's 5 badges frozen, none today yet");
+        chk(S->bsrPrevM.size() == 6 && S->bsrM.empty(), "the new session's first candle closed: yesterday's 6 badges frozen, none today yet");
         sync(1); hg.draws.clear(); x->draw();
-        chk(countText(hg, "SR") == 2 && countText(hg, "c") == 2 && countText(hg, "SRc") == 1, "the frozen badges are still drawn after the roll");
+        chk(countText(hg, "SR") == 2 && countText(hg, "c") == 2 && countText(hg, "SRc") == 2, "the frozen badges are still drawn after the roll");
         hg.bars.pop_back(); hg.bars.pop_back(); hg.bars.pop_back(); swcTestClock = (long long)hg.bars.back().time + 1200;
         burn(1.2); x->calc(0); burn(1.2); x->calc(0);
-        chk(S->bsrM.size() == 5 && S->bsrPrevM.empty(), "back to the old session (test only): recomputed, nothing frozen"); }
+        chk(S->bsrM.size() == 6 && S->bsrPrevM.empty(), "back to the old session (test only): recomputed, nothing frozen"); }
     // with today's Stop Spike journal present Price Wave stands aside (its journal is the one source)
     { std::ofstream j((flex + "\\StopSpike\\HG-180-2026-12-14.csv").c_str()); j << "VERSION,1.7.2\n"; }   // spm::pathOf joins with backslashes (Windows): the same name here
     burn(1.2); hg.bars.back().volume += 1; x->calc(0); burn(1.2); x->calc(0);

@@ -851,3 +851,26 @@ Rassul 11:09 (6E, circled the 8:48 AM LOD, the HOD / LOD box "Stops run (RTH) Ph
   - Result: GC Dec 17 = SR LonLO on 9:03 + c on 9:09, and SR AsiaHI 6:24 (as before). 6E unchanged.
   - The ES Dec 14 fixture gains SRc 8:45 PhrH (a new RTH high past the pre-open hour's high).
   - Tests: t_bsr240 15 (+ GC, fixture gc3m_1217.txt); t_bsr198 47 (ES expectation + 8:45); t_bsr_host198 12; MinGW SweepCobZig 10 (baseline).
+- (12:20) SR badge placement: under the lowest low (over the highest high) of the candles under the badge, so no candle is covered. Found in the GC mockup, where the 9:03 SR box covered 9:06 / 9:09.
+
+## Price Wave 2.4.0 (cont., 2026-12-17 12:40 CT) - the Cob push = the SR push; "bigger" = distance only; the climax-run SR
+Rassul 12:12 on GC's 1.9 wave (9:09 -> 9:21) "why isnt' it a cob also"; 12:13 "1. it went lower right ?"; 12:14 "yes, and since change the second rule so it works because the wave is bigger .. so the wave is required to be bigger"; 12:19 / 12:27 CL "do you see the sr in cl ?" (the 10:42 HOD on two 99+ candles); 12:35 "ok".
+- sweptBy's stops rule: the push into the origin = from the highest high (a Cob from a low; mirror) since the last candle that went past the origin's extreme. This is the same push as BarStopRun 1.3.0's RTH runs, so a level an earlier leg of the same decline swept still counts. 2.1.0 - 2.3.2 used the waves' staircase, which restarted at GC's 8:51 high (2 ticks over 8:21's).
+- beatsPrior = more DISTANCE than the previous same-way wave. 1.64.0 - 2.3.2 also needed more volume; GC 9:09's wave had 2,067 lots vs 2,098.
+- GC Dec 17: 9:09 -> 9:21 is now a Cob (LonLO, 1.85x). Today's RTH Cobs: NQ 9:39 (PWH, lost), 6E 9:15 (PhrL, 1.33 hit), GC 9:21 (LonLO, open at 10:45).
+- BarStopRun 1.3.0 CLIMAX_RUNS (RTH only): a new session / RTH extreme with no key level whose stops were still there gets "SR HOD" / "SR LOD" when:
+  - the earlier extreme it ran is 5+ candles old (CLIMAX_POOL);
+  - the SR candle (E or the 2 before) has BVMax 99+ OR the VolTH rule (not BV 50+ alone);
+  - a candle closes back past the SR candle's OPEN within 2 candles after the extreme;
+  - the c rule is as before.
+- CL Dec 17: SR HOD on 10:39 (1,472 lots, BVMax 99+, VolTH 2.22x; it ran the 10:15 - 10:18 double top 80.92) + c on 10:45 (closed 81.16 under 10:39's open 81.21). No overnight climax badges (RTH only).
+- Copper Dec 14 gains SRc LOD 9:57: the deeper run he turned down on 12-14 now shows as a climax run, per today's request.
+- calls(..., climax = true): t_bsr198 keeps the 1.2.0 rules (thRule and climax off).
+- Tests:
+  - t_bsr240 18 (+ CL: SR HOD 10:39 + c 10:45, none with climax off, none without the close back; the synthetic PHL case now a climax LOD);
+  - t_bsr_host198 12 (copper: 6 badges incl. SRc LOD 9:57; the RS row = LOD);
+  - t_bsr198 47;
+  - t_swc 49 (a Cob beats the prior wave on distance);
+  - t_stops2100 34 (the independent push check = the new push);
+  - Passing: t_cobd2004, t_kl1995, t_done2007, t_bo231, t_gate2000, t_dt1994, t_ma2006, t_pwd1997, t_htfbig199, t_tlpoc_htf1992, t_brk2003, t_pbx2200, t_ovr2005.
+  - MinGW at baseline (SweepCob 8, SweepCobZig 10).

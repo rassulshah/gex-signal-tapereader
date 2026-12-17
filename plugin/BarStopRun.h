@@ -64,6 +64,9 @@ static const double VOLTH_MIN = 2.0;   // (1.3.0, Rassul 11:28) ... or VolTH 2.0
 static const int VOLTH_N = 14;         // VolTH = volume / VMA(14), as the Volume pane (VolRangeLogic TH_N)
 static const bool DEEPER_RUNS = false;   // (10:33 "the first run was the stop run of the key level and it was already found , so lets just keep it like that") a later push past the
                                          // earlier low is NOT a stop run: only the first run of a key level gets a badge (true = the 10:31 'SR LOD' recommendation, kept for later)
+static const bool CLIMAX_RUNS = true;  // (1.3.0, Rassul 2026-12-17 12:19-12:28 CT CL 10:42 HOD "do you see the sr in cl ?", "did you see the sr in crude ?") a new session / RTH extreme
+                                       // with no key level: the SR candle BVMax 99+ or the VolTH rule, and a close back past its open = "SR HOD" / "SR LOD"
+static const int CLIMAX_POOL = 5;      // (1.3.0) a climax run: the earlier extreme it runs is 5+ candles old
 static const bool RTH_RUNS = true;     // (1.3.0, Rassul 2026-12-17 11:10) a new RTH low / high that runs a level whose stops were still there gets a badge too
 static const int POOL_BARS = 10, ATR_N = 14, PUSH_BARS = 3;   // the earlier low's stop pool: held 10+ candles; ATR(14); the push = E and the 3 candles before
 
@@ -114,7 +117,7 @@ inline long long sessStartOf(long long t) {   // the 5:00 PM that opened the ses
 
 // every confirmed stop run of the session holding the last closed candle, as SpikeMarks marks (side -1 = a low, +1 = a high)
 inline std::vector<spm::Mark> calls(const std::vector<Bar>& B, const std::vector<Lv>& L, int spb, int openMin, double tick,
-                                    std::vector<Why>* why = nullptr, int bvMin = BV_MIN, bool deeper = DEEPER_RUNS, bool thRule = true) {   // (1.3.0) thRule: the VolTH way in (false = 1.2.0)
+                                    std::vector<Why>* why = nullptr, int bvMin = BV_MIN, bool deeper = DEEPER_RUNS, bool thRule = true, bool climax = CLIMAX_RUNS) {   // (1.3.0) thRule: the VolTH way in (false = 1.2.0)
     std::vector<spm::Mark> out; const int n = (int)B.size();
     if (n < 4 || !(tick > 0) || spb <= 0) return out;
     const long long ss = sessStartOf(B[(size_t)n - 1].t); int j0 = n - 1;
@@ -169,10 +172,15 @@ inline std::vector<spm::Mark> calls(const std::vector<Bar>& B, const std::vector
             else for (const Lv& v : L) { if (sideOf(v.name) != s || !(v.px > 0)) continue;
                 if (knownAt(v.name, ss, openMin) > eStart || !beyond(xe, v.px, s) || ranSince(v)) continue;
                 if (!any || std::fabs(v.px - xe) < std::fabs(best - xe)) { best = v.px; any = true; } }
-            std::string name; bool pool = false;
+            std::string name; bool pool = false, clim = false;
             if (any) {
                 std::string lvl; for (const Lv& v : L) if (sideOf(v.name) == s && std::fabs(v.px - best) < eps && knownAt(v.name, ss, openMin) <= eStart) { if (!lvl.empty()) lvl += " / "; lvl += v.name; }
                 int nm = 0; name = sspk::boardName(lvl, nm);
+            } else if (climax && inR) {   // (1.3.0) a climax run (RTH only): the stops past the earlier extreme (the session's, or the RTH's for an RTH extreme) with no key level
+                double ref = 0; bool rf = false; int rk = -1; const int k0 = newX ? j0 : r0;
+                for (int k = k0; k < w0; ++k) { const double x = ext(k, s); if (!rf || (s < 0 ? x < ref : x > ref)) { ref = x; rf = true; rk = k; } }
+                if (!rf || e - rk < CLIMAX_POOL) continue;   // the earlier extreme held 5+ candles: a pool of stops (CL 12-17: the 10:15 double top 80.92, run at 10:39 - 10:42)
+                name = inR ? (s < 0 ? "LOD" : "HOD") : (s < 0 ? "Low" : "High"); best = ref; clim = true;
             } else {
                 if (!newX) continue;                                                                    // (1.3.0) an RTH extreme: a key level whose stops were still there, or nothing
                 if (!deeper || !ranBefore || ri < 0) continue;                                          // (10:33) first runs only; no key level run this session yet
@@ -201,7 +209,7 @@ inline std::vector<spm::Mark> calls(const std::vector<Bar>& B, const std::vector
                 if (bva[(size_t)k] > best_all) best_all = bva[(size_t)k];
                 double pv = NAN; const double th = volTh(B, k, &pv); if (std::isfinite(th) && th > best_th) best_th = th;
                 const bool thOk = thRule && std::isfinite(th) && th >= VOLTH_MIN - 1e-9 && std::isfinite(pv) && B[(size_t)k].v > pv;   // (1.3.0) VolTH 2.0x+ and more than the candle before
-                if (bva[(size_t)k] < bvMin && bv[(size_t)k] < BVMAX_MIN && !thOk) continue;                  // (1.2.0) BV 50+ or BVMax 99+; (1.3.0) or the VolTH rule
+                if (clim ? (bv[(size_t)k] < BVMAX_MIN && !thOk) : (bva[(size_t)k] < bvMin && bv[(size_t)k] < BVMAX_MIN && !thOk)) continue;   // (1.3.0) a climax run: BVMax 99+ or the VolTH rule                  // (1.2.0) BV 50+ or BVMax 99+; (1.3.0) or the VolTH rule
                 if (pick < 0 || bv[(size_t)k] >= bv[(size_t)pick]) pick = k;
             }
             auto fail = [&](const std::string& w, int k) { if (why) { Why y; y.t = B[(size_t)k].t; y.side = s; y.lvl = name; y.why = w; y.bv = bv[(size_t)k]; why->push_back(y); } };
@@ -220,8 +228,10 @@ inline std::vector<spm::Mark> calls(const std::vector<Bar>& B, const std::vector
             // (1.3.0) an RTH run: the close back may also be across the RTH's earlier extreme that already lay past the level (the low it ran)
             bool rOk = false; double rpre = 0; if (!newX) for (int k = r0; k < w0; ++k) { const double x = ext(k, s); if (!rOk || (s < 0 ? x < rpre : x > rpre)) { rpre = x; rOk = true; } }
             if (rOk && (!beyond(rpre, best, s) || !beyond(xe, rpre, s))) rOk = false;   // the earlier extreme lay past the level and E ran it
-            const int backTo = newX ? pick + 2 : std::max(pick + 2, e + 2);   // (1.3.0) an RTH run: the close back up to 2 candles after the extreme E
-            bool back = false; for (int d = 0; pick + d <= backTo && pick + d < n && !back; ++d) { const double c = B[(size_t)pick + (size_t)d].c; back = s < 0 ? (c > best || (rOk && c > rpre)) : (c < best || (rOk && c < rpre)); }
+            const int backTo = (newX && !clim) ? pick + 2 : std::max(pick + 2, e + 2);   // (1.3.0) a climax run too: up to 2 candles after the extreme   // (1.3.0) an RTH run: the close back up to 2 candles after the extreme E
+            bool back = false; for (int d = 0; pick + d <= backTo && pick + d < n && !back; ++d) { const double c = B[(size_t)pick + (size_t)d].c;
+                if (clim) { back = s < 0 ? c > B[(size_t)pick].o : c < B[(size_t)pick].o; continue; }   // (1.3.0) a climax run: a close back past the SR candle's open
+                back = s < 0 ? (c > best || (rOk && c > rpre)) : (c < best || (rOk && c < rpre)); }
             if (!back) { if (backTo < n) fail("no close back across " + name, pick); continue; }
             const long long t = B[(size_t)pick].t;
             if (std::find(done.begin(), done.end(), std::make_pair(t, s)) != done.end()) continue;

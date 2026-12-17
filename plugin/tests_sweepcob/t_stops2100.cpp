@@ -53,12 +53,14 @@ int main() {
             double lo = 1e18; for (size_t q = 0; q < E.B.size(); ++q) if (E.B[q].t > h.s1t - 10800 && E.B[q].t <= h.s1t) lo = std::min(lo, E.B[q].l);
             if (((h.s1t - 7200) % 10800 + 10800) % 10800 == 0 && h.s1t <= E.B[i].t && std::fabs(lo - h.s1) < 1e-9) ++ok; }
         chk(n > 50 && ok == n, "S1's time = the END of the 3-hour bar holding that low (" + std::to_string(ok) + " of " + std::to_string(n) + ")"); }
-    // Price Wave's Cobs: every key level named still had its stops (an independent check of the staircase push), Dec 16 as expected
+    // Price Wave's Cobs: every key level named still had its stops (an independent check of the push: 2.4.0 the whole move since the last candle past the origin), Dec 16 as expected
     const long long d16 = 20803LL * 86400; bool c921 = false, c1106 = false, stale = false; int cobs = 0; std::string lv921;
     for (size_t k = 0; k < E.W.size(); ++k) { const swc::Wave& w = E.W[k]; if (!w.cob) continue; ++cobs;
         const long long te = E.B[(size_t)w.e].t; if (te == d16 + 9 * 3600 + 21 * 60 && w.dir > 0) { c921 = true; lv921 = w.lv; } if (te == d16 + 11 * 3600 + 6 * 60 && w.dir > 0) c1106 = true;
-        int ps = -1; if (k >= 1 && E.W[k - 1].e == w.s && E.W[k - 1].dir == -w.dir) { ps = E.W[k - 1].s; double best = w.dir > 0 ? E.B[ps].h : E.B[ps].l;
-            for (int q = (int)k - 3; q >= 0; q -= 2) { const swc::Wave& o = E.W[q]; if (o.dir != -w.dir) break; const double x = w.dir > 0 ? E.B[o.s].h : E.B[o.s].l; if (w.dir > 0 ? x > best : x < best) { best = x; ps = o.s; } else break; } }
+        // (Price Wave 2.4.0) the push = from the highest high (a Cob from a low) since the last candle that went past the origin's extreme (as the SR badge)
+        int ps = -1; { const double e0 = w.dir > 0 ? E.B[(size_t)w.s].l : E.B[(size_t)w.s].h; int a = w.s - 1; while (a >= 0 && !(w.dir > 0 ? E.B[(size_t)a].l < e0 - 0.0625 : E.B[(size_t)a].h > e0 + 0.0625)) --a;
+            ps = std::max(0, a + 1); double hb = w.dir > 0 ? E.B[(size_t)ps].h : E.B[(size_t)ps].l;
+            for (int q = ps; q < w.s; ++q) { const double x = w.dir > 0 ? E.B[(size_t)q].h : E.B[(size_t)q].l; if (w.dir > 0 ? x > hb : x < hb) { hb = x; ps = q; } } }
         const svl::Cls& c = E.cls[(size_t)w.conf]; auto it = E.L.find(c.sess); if (it == E.L.end()) continue;
         for (const std::string& nm : split(w.lv)) { if (nm[0] == 'S' || nm[0] == 'R') continue; auto v = it->second.find(nm); if (v == it->second.end()) continue;
             const long long f = cobs::keyFormT(nm, c.sess, E.openMin, E.B, E.cls, w.s);

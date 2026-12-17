@@ -8,7 +8,7 @@
 #include <sstream>
 static int fails = 0, passes = 0;
 // (BarStopRun 1.3.0) this suite tests the 1.2.0 volume rule (BV 50+ or BVMax 99+): the VolTH way in off (t_bsr240.cpp tests it)
-static std::vector<spm::Mark> calls0(const std::vector<bsr::Bar>& B, const std::vector<bsr::Lv>& L, int spb, int om, double tick, std::vector<bsr::Why>* why = nullptr, int bvMin = bsr::BV_MIN, bool deeper = bsr::DEEPER_RUNS) { return bsr::calls(B, L, spb, om, tick, why, bvMin, deeper, false); }
+static std::vector<spm::Mark> calls0(const std::vector<bsr::Bar>& B, const std::vector<bsr::Lv>& L, int spb, int om, double tick, std::vector<bsr::Why>* why = nullptr, int bvMin = bsr::BV_MIN, bool deeper = bsr::DEEPER_RUNS) { return bsr::calls(B, L, spb, om, tick, why, bvMin, deeper, false, false); }
 #define CHECK(c, msg) do { if (c) ++passes; else { ++fails; std::printf("FAIL %s (line %d)\n", msg, __LINE__); } } while (0)
 static const long long D0 = 20000LL * 86400;              // a day number (local seconds); the session opens D0 - 7 h (5:00 PM the day before)
 static long long T(int hh, int mm) { return D0 + hh * 3600 + mm * 60; }   // a candle END on the session date

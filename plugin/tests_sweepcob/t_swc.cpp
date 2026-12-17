@@ -35,9 +35,9 @@ int main() {
       long n = 0, bad = 0; for (size_t k = 0; k < E.W.size(); ++k) { const swc::Wave& w = E.W[k]; if (!w.cob) continue; ++n;
           for (size_t j = k; j-- > 0;) { const swc::Wave& q = E.W[j]; if (q.dir != w.dir) continue;
               double vw = 0, vq = 0; for (int i = w.s + 1; i <= w.e; ++i) vw += E.B[(size_t)i].v; for (int i = q.s + 1; i <= q.e; ++i) vq += E.B[(size_t)i].v;
-              if (!(w.size > q.size && vw > vq)) ++bad; break; } }
-      std::printf("(1.64.0) %ld Cobs, %ld not bigger than the prior same-way wave\n", n, bad);
-      C(n > 0 && bad == 0, "(1.64.0) a Cob has more distance AND volume than the previous wave of its direction"); }
+              (void)vw; (void)vq; if (!(w.size > q.size)) ++bad; break; } }
+      std::printf("(2.4.0) %ld Cobs, %ld not bigger than the prior same-way wave\n", n, bad);
+      C(n > 0 && bad == 0, "(Price Wave 2.4.0, Rassul 2026-12-17 12:14 \"the wave is required to be bigger\") a Cob has more distance than the previous wave of its direction (1.64.0 - 2.3.2: and volume)"); }
     { // (1.64.0) the Rly badge's 2nd line = the one level the Rly broke (closed beyond), by the SR tile order
       const swc::Engine V2 = swc::liveView(E, nullptr);   // the Rly marks are made on the view
       std::map<std::string, long> cnt; long rl = 0, none = 0, badName = 0;
