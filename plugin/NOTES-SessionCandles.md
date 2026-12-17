@@ -93,3 +93,9 @@ Rassul 09:08 "the chart doesn't respond to the x axis, you only implemented the 
 - t_ssn_logic 24. MinGW 0 warnings.
 - Review agent skipped (Rassul 06:12 speed request; a change to an approved build).
 - Not verified on IRT yet: the tags in the axis now that the flag is right, IRT's highlighter over the candles, and the zones' room in his right margin.
+
+## 1.3.2 (2026-12-17 10:25 CT) - the instrument's price scale
+Rassul 10:19 "when i put my mouse on the htf 3 hr chart , i see a horizontal price line on the 3hr , but i dont see this on the session charts . do you understand?"; 10:20 "go !".
+- IRT draws its linked price line (from the mouse on another chart of the market) and its own crosshair price only in price panes. The Session pane had its own scale, so IRT treated it as an indicator pane. It now sets INSTRUMENT_SCALE ("this extension scaling is to the same scale as the instrument when NO_UI flag is on"). scale() / setMinMaxDrawPrice stay, in case IRT still asks.
+- Risk, to check on his IRT: IRT may fit the pane to the 3-minute bars in view instead of the session candles, which could cut off the label rows above and below them. The fallback is the session candles on the chart's price pane with the 3-minute candles hidden.
+- Tests: t_ssn_host 70 (+ the flags). MinGW 0.

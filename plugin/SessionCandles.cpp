@@ -1,7 +1,10 @@
 /********************************************************************************
- *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.3.1  (2026-12-17)
- *  gex-build reads the version from this line:  p->setVersion("1.3.1")
+ *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.3.2  (2026-12-17)
+ *  gex-build reads the version from this line:  p->setVersion("1.3.2")
  *
+ *  1.3.2 (Rassul 10:19 "when i put my mouse on the htf 3 hr chart , i see a horizontal price line on the 3hr , but i dont see this on the session
+ *  charts", 10:20 "go !"): INSTRUMENT_SCALE - the pane is on the instrument's price scale, so IRT treats it as a price pane (its linked price line
+ *  from another chart of the market, its own crosshair and price tag). scale() / setMinMaxDrawPrice stay (used if IRT still asks).
  *  1.3.1 (Rassul 09:08 "the chart doesn't respond to the x axis, you only implemented the y axis", -> "it should be like it is for the price chart",
  *  09:11 "i dont see the current price on the y axis , i cannot put the chart highlighter on the current session candle"; mockup
  *  session-candles-time-axis): each session candle spans its own candles on IRT's time axis (getVisibleBars + PNT::set of its first / last candle
@@ -332,9 +335,9 @@ int SSN_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
 extern "C" cppExtension* CreateExtension(void) {
     SSN_CLASS* p = new SSN_CLASS();
     p->setArrayCount(1);
-    p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);   // its own pane, draws itself; no settings; (1.3.0) the mouse for the crosshair (never used up)
+    p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE | INSTRUMENT_SCALE);   // its own pane, draws itself; no settings; (1.3.0) the mouse for the crosshair (never used up); (1.3.2) the instrument's price scale: IRT's linked price line from his other charts
     p->setExtendedFlags(DRAW_IN_SCALE);                 // (1.3.1, Rassul 09:11 "i dont see the current price on the y axis") the price tags in the axis: an EXTENDED flag (1.3.0 put it in setFlags, where bit 4 is "array 4 is a signal")
-    p->setDescription("LRA Session Candles v1.3.1 - its own pane under an intraday chart: one candle per session, over its own candles (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price, with the big orders resting at it and out to 0.2 ADR beyond it, measured as the Liquidity column's level rows (Light / Moderate / Heavy / Very Heavy by the biggest box's last-hour ratio), and filled / pulled lots (from the Liquidity column 1.9.0+ on the same chart). No settings.");
-    p->setVersion("1.3.1");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
+    p->setDescription("LRA Session Candles v1.3.2 - its own pane under an intraday chart: one candle per session, over its own candles (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price, with the big orders resting at it and out to 0.2 ADR beyond it, measured as the Liquidity column's level rows (Light / Moderate / Heavy / Very Heavy by the biggest box's last-hour ratio), and filled / pulled lots (from the Liquidity column 1.9.0+ on the same chart). No settings.");
+    p->setVersion("1.3.2");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
     return p;
 }

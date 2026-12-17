@@ -17,7 +17,7 @@ static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS
 static bool has(const mock::Host& h, const std::string& t) { for (const auto& d : h.draws) if (d.type == "text" && d.text == t) return true; return false; }
 static std::string get(const std::string& p) { std::ifstream f(p); std::stringstream s; s << f.rdbuf(); return s.str(); }
 int main() {
-    chk(std::string(ssn::VERSION) == "1.3.1", "SessionCandlesLogic 1.3.1");
+    chk(std::string(ssn::VERSION) == "1.3.2", "SessionCandlesLogic 1.3.2");
     const std::string root = "ssnhost_tmp"; std::filesystem::remove_all(root);
     for (const char* d : { "", "/InvestorRT", "/InvestorRT/rtx", "/InvestorRT/rtx/lsFlexLevels" }) mkdir((root + d).c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
@@ -62,7 +62,7 @@ int main() {
     // the status file
     S->statusCk = -100000; x->calc(0);
     const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/SessionCandles.status-ES-180.txt");
-    chk(st.rfind("lsSessionCandles 1.3.1", 0) == 0 && st.find("S,Wed 12/16,Asia,") != std::string::npos && st.find("lo<PDL") != std::string::npos, "status file");
+    chk(st.rfind("lsSessionCandles 1.3.2", 0) == 0 && st.find("S,Wed 12/16,Asia,") != std::string::npos && st.find("lo<PDL") != std::string::npos, "status file");
     chk(st.find("READ,4:00 PM,last 7041.00,above DH 7058.50,below DL 6948.75") != std::string::npos, "the read in the status: above DH 7058.50, below DL 6948.75");
     if (getenv("DUMP")) std::printf("%s", st.c_str());
     // (1.1.0 / 1.2.0) the liquidity at Above / Below from the Liquidity column's post (LRA_LQB_, 1.9.0: side, box low, lots, ratio, pulled, filled).
@@ -127,6 +127,7 @@ int main() {
     es.draws.clear(); x->draw(); axis(); es.draws.clear(); x->draw();   // the first draw on the time axis; then IRT asks scale() for the candles in view
     if (getenv("DRAWS2")) { std::FILE* f = std::fopen(getenv("DRAWS2"), "w"); for (const auto& d : es.draws) std::fprintf(f, "%s\t%d\t%d\t%d\t%d\t%06x\t%d\t%s\n", d.type.c_str(), d.x, d.y, d.r, d.b, (unsigned)(d.type == "line" ? d.pen : d.color), d.fstyle, d.text.c_str()); std::fclose(f); }
     chk(S->timeMode && S->place.find("time axis, right margin 354 px") != std::string::npos, "the time axis: " + S->place);
+    chk((es.flags & INSTRUMENT_SCALE) != 0 && (es.flags & NO_UI) != 0 && (es.flags & TRACK_MOUSE) != 0, "(1.3.2) INSTRUMENT_SCALE: the pane on the instrument's price scale (IRT's linked price line)");
     chk((es.xflags & DRAW_IN_SCALE) != 0, "(1.3.1) DRAW_IN_SCALE set as an EXTENDED flag (1.3.0 put it in setFlags: no tags in the axis)");
     auto bodyOf = [&](const ssn::Sess& s) { const mock::Draw* b = nullptr; const unsigned col = s.c >= s.o ? ssn::C_UP : ssn::C_DN; const int yo = (int)(es.paneBottom - (s.o - es.priceBase) * es.ppp), yc = (int)(es.paneBottom - (s.c - es.priceBase) * es.ppp);
         for (const auto& d : es.draws) if (d.type == "box" && d.color == (COLOR)col && d.x < es.scaleLeft && std::abs(d.y - std::min(yo, yc)) <= 1 && d.r - d.x > 4) b = &d;
