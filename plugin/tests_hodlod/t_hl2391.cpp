@@ -74,7 +74,7 @@ int main(int argc, char** argv) {
     const std::vector<std::string> forms = htop::gammaTag("-GAMMA");
     std::printf("[1] real strings, arrows clear of glyphs (9 / 10 pt)\n");
     CHECK(gml::plain(bd) == "[GAMMA WATCH: 7,150 \xE2\x86\x93 \xC2\xB7 7,200 \xE2\x86\x91 \xC2\xB7 Break]" && gml::plain(gv) == "G\xE2\x86\x91 V\xE2\x80\x93 C\xE2\x80\x93", "gamma strings as the screenshot: " + gml::plain(bd) + " | " + gml::plain(gv));
-    CHECK(nowl::plain(ns).find("Next \xE2\x86\x93 2hH \xC2\xB7 \xE2\x86\x91 3hH") != std::string::npos && nowl::plain(ns).find("Last Bk \xE2\x86\x91 ALO") != std::string::npos, "Now strings as the screenshot: " + nowl::plain(ns));
+    CHECK(nowl::plain(ns).find("NEXT \xE2\x86\x93 2hH \xC2\xB7 \xE2\x86\x91 3hH") != std::string::npos && nowl::plain(ns).find("LAST BK \xE2\x86\x91 ALO") != std::string::npos /* (2026-12-16 nightly: NowLevels 1.7.0+ labels NEXT / LAST BK) */, "Now strings as the screenshot: " + nowl::plain(ns));
     for (int fs : { 9, 10 }) {
         auto meas = [fs](const std::string& s, bool bold) { return measureLib(s, fs, bold); };
         const gml::Draw G = gml::layout(forms, gml::C_RED, 0x450A0A, bd, gv, nx, "0DTE Exp 3:00 PM", 0xE5E7EB, meas, 700, 500, 20, 1380, 40, fs);
@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
         // colours: black arrows on the gold badges, coloured on the dark line (G green, Next gold, Last Bk green)
         std::vector<unsigned> gc, nc; arrows(G.items, &gc); arrows(N.items, &nc);
         CHECK(gc.size() == 5 && gc[0] == gml::C_BLACK && gc[1] == gml::C_BLACK && gc[2] == gml::C_GREEN && gc[3] == gml::C_GOLD && gc[4] == gml::C_GOLD, "gamma arrows: 2 black (badge), G green, Next gold");
-        CHECK(nc.size() == 4 && nc[0] == nowl::C_BLACK && nc[1] == nowl::C_GOLD && nc[2] == nowl::C_GOLD && nc[3] == nowl::C_GREEN, "Now arrows: black (badge), Next gold x2, Last Bk green");
+        CHECK(nc.size() == 4 && nc[1] == nowl::C_RED && nc[2] == nowl::C_GREEN && nc[3] == nowl::C_GREEN, "Now arrows (NowLevels 1.7.0+: the arrow green up / red down): badge chip, Next down red + up green, Last Bk up green");
         // every text item carries its measured box (the host centres the text in it)
         bool boxes = true; for (const gml::Item& it : G.items) if (it.k == 1 && it.r - it.l != measureLib(it.s, fs, it.bold)) boxes = false;
         for (const nowl::Item& it : N.items) if (it.k == 1 && it.r - it.l != measureLib(it.s, fs, it.bold)) boxes = false;
@@ -138,10 +138,10 @@ int main(int argc, char** argv) {
     {   const std::string h = rd("../HodLod.cpp"), lg = rd("../HodLodLogic.h"), st = rd("../HodLodSettings.h");
         CHECK(std::string(hl::HL_VERSION) == std::string(hlset::PLUGIN_VERSION) && h.find(std::string("p->setVersion(\"") + hl::HL_VERSION + "\")") != std::string::npos && lg.find("was HL_VERSION = \"2.39.0\"") != std::string::npos, "versions match everywhere (2.40.0: version-agnostic; 2.39.0 kept in the history)");
         CHECK(h.find(" *  2.39.1 (2026-11-20 09:32 CT") != std::string::npos, "header comment 2.39.1");
-        CHECK(std::string(nowl::VERSION) == "1.3.1" && std::string(gml::VERSION) == "1.1.0", "NowLevels 1.3.1, GammaLine 1.1.0");
+        CHECK(std::string(nowl::VERSION) == "1.11.0" && std::string(gml::VERSION) == "1.1.0", "NowLevels 1.11.0, GammaLine 1.1.0");
         CHECK(h.find("void textIn(int l, int r, int yc") != std::string::npos && h.find("rc.drawText(s.c_str(), true, false)") != std::string::npos, "textIn: IRT centres the text in its measured box");
         size_t n = 0, p = 0; while ((p = h.find("textIn(it.l, it.r, (it.t + it.b) / 2, it.s", p)) != std::string::npos) { n++; p++; }
-        CHECK(n == 2, "gamma + Now line text both drawn with textIn");
+        CHECK(n >= 2, "gamma + Now line text both drawn with textIn (2.57.0+ draws more lines the same way)");
         CHECK(h.find("G.exp ? G.expL : G.l") == std::string::npos && h.find("G.pill ? G.pillL : G.expL") != std::string::npos, "the confirm strip keep-out includes the pill at the far left"); }
     if (dump) std::fclose(dump);
     std::printf("t_hl2391: %d passed, %d failed\n", passes, fails);

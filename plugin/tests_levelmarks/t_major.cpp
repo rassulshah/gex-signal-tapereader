@@ -14,7 +14,7 @@ static std::vector<wyr::Bar> flat(int n) { std::vector<wyr::Bar> B; for (int i =
 static wyr::Lvl key(const char* n, long long px) { wyr::Lvl z; z.name = n; z.px = px; return z; }
 static std::string one(const std::map<long long, lvm::Mark>& M, long long t) { const auto it = M.find(t); return it == M.end() ? std::string("-") : std::string(lvm::codeText(it->second.code)) + " " + it->second.lv + " " + std::to_string(it->second.dir); }
 int main() {
-    C(std::string(lvm::VERSION) == "1.30.0", "LevelMarks 1.14.0");
+    C(std::string(lvm::VERSION) == "1.32.0", "LevelMarks 1.14.0");
     // ---- which levels may name a Sw
     for (const char* n : { "ONH", "ONL", "LonHI", "LonLO", "AsiaHI", "AsiaLO", "ONH/LonHI", "PDH", "PDL", "PFH/PDH", "PFH", "PFL", "PWH", "PWL", "CWH", "CWL", "R1", "R2", "S1", "S2", "PFL/PWL" }) C(lvm::swMajor(n, 0), std::string("major: ") + n);
     for (const char* n : { "VAH", "VAL", "PHH", "PHL", "DPoc", "WPoc", "Open", "VWAP", "CR0", "" }) C(!lvm::swMajor(n, 0), std::string("not major: ") + n);
@@ -55,7 +55,7 @@ int main() {
         if (v.size() >= 5 && (v[1] == "Sw" || v[1] == "Bk" || v[1] == "Cx")) live[std::stoll(v[0])] = v[1] + " " + v[3] + " " + v[2]; } }
     C(A.size() > 3000 && keys.size() >= 12, "GC fixture loaded");
     const long long D = 3878236800LL, s0 = D - 7 * 3600 + 180;
-    hsr::Walk W; std::vector<hsr::Snap> hs; for (const wyr::Bar& b : A) { hsr::Bar q; q.t = b.t; q.h = (double)b.h; q.l = (double)b.l; q.c = (double)b.c; hs.push_back(W.add(q, 180)); }
+    hsr::Walk W; W.zz = 1; /* (2026-12-16 nightly fix: lsHtfSR 1.1.0 walks 3 bars by default; this fixture = his 1-bar 180-min chart of 11-23, as t_bk17) */ std::vector<hsr::Snap> hs; for (const wyr::Bar& b : A) { hsr::Bar q; q.t = b.t; q.h = (double)b.h; q.l = (double)b.l; q.c = (double)b.c; hs.push_back(W.add(q, 180)); }
     C(hs.back().r1ok && std::llround(hs.back().r1) == 36910 && hs.back().s1ok && std::llround(hs.back().s1) == 35999 && hs.back().s2ok && std::llround(hs.back().s2) == 35029, "the 3h levels at 2:15 PM: R1 3691.0, S1 3599.9, S2 3502.9 (his 180-minute chart)");
     int first = 0; while (first < (int)A.size() && A[(size_t)first].t < s0) ++first;
     auto sess = [&](int n, std::vector<wyr::Bar>& WB, std::vector<lvm::H3>& H) { WB.assign(A.begin() + first, A.begin() + n); H.assign(WB.size(), lvm::H3());

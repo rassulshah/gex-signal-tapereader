@@ -25,7 +25,7 @@ int main() {
         C(same && !a.empty(), "HodLod signal line (tsig::parseWy): same signals with the I lines"); for (const auto& s : b) C(s.type == "Sw" || s.type == "BkTst", "signal line: Sw / BkTst only"); }
     {   std::map<long long, vrr::Mk> a, b; const int na = vrr::parseWy(base, a), nb = vrr::parseWy(withI, b); bool same = na == nb && a.size() == b.size();
         for (const auto& kv : a) { const auto it = b.find(kv.first); same = same && it != b.end() && it->second.code == kv.second.code && it->second.dir == kv.second.dir; }
-        C(same && na == 2, "VolRead / RangeRead (vrr::parseWy): Bk / Sw only, same with the I lines"); }
+        C(same && na == 1, "VolRead / RangeRead (vrr::parseWy): Bk only since VolRangeLogic 1.17.0 (Sw -> BI, Rassul 2026-11-27), same with the I lines"); }
     {   const auto a = svx::parseSw(base, from, to), b = svx::parseSw(withI, from, to); bool same = a.size() == b.size();
         for (size_t i = 0; same && i < a.size(); ++i) same = a[i].t == b[i].t && a[i].dir == b[i].dir && a[i].lv == b[i].lv;
         C(same && a.size() == 1, "Sw voice (svx::parseSw): same with the I lines"); }
