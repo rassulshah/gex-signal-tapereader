@@ -831,7 +831,7 @@ void SWC_CLASS::cobBoxPublish(SWState& S) {
     std::vector<cbx::WaveIn> W; W.reserve(D.W.size());
     for (const swc::Wave& w : D.W) { if (w.s < 0 || w.e < 0 || w.s >= (int)D.B.size() || w.e >= (int)D.B.size()) continue;
         cbx::WaveIn x; x.tStart = D.B[(size_t)w.s].t; x.tPivot = D.B[(size_t)w.e].t; x.dir = w.dir; x.size = w.size; x.cob = w.cob; x.lv = w.cob ? swc::cobKey(w) : w.lv;   /* (1.69.8) the Cob's key level */ x.rly = w.rly;
-        if (!(S.tlOk && aln::showD(S.tl, x.tPivot, w.dir))) x.cob = false;   // (2.0.4) a Cob: the daily alone
+        // (2.4.0, Rassul 2026-12-17 10:49-10:51 CT "we are going to go back to the prior definition but require it to sweep a previously unswept level", "lets use this cob definition"): a Cob is not gated by the rotations (2.0.4 - 2.3.2: showD)
         if (!(S.tlOk && aln::show(S.tl, x.tPivot, w.dir))) x.rly = false;   // (2.0.0 review H2) the Cob box and the Signal chip: only Cobs in sync (the size / direction still count for the RS)
         W.push_back(x); }   // (1.54.0) + the Rly for the Signal row
     cbx::Line L = cbx::lineOf(S.E.mkt, S.formBar.t, S.tick, W);
@@ -1249,19 +1249,11 @@ int SWC_CLASS::draw(void) {
             int h = 0;
             if (!S->stH.empty()) { if (t > S->stH.back().first) h = S->stH.back().second;
                 else { const auto it = std::lower_bound(S->stH.begin(), S->stH.end(), std::make_pair(t, INT_MIN)); if (it != S->stH.end() && it->first == t) h = it->second; } }
-            return d != 0 && d == h && dir == d; };
-        v.gateC = [S](long long t, int dir) {   // (2.0.4) a Cob and what hangs off it: the daily colour alone (the 3-hour is not asked)
-            if (!S->tlOk) return false;
-            int d = 0; const long long s = aln::sess(t);
-            if (s >= aln::sess(S->formBar.t)) d = S->hD; else d = aln::before(S->hisDv, s);
-            d = aln::ovAt(S->ovDv, s, t, d);   // (2.0.5)
-            int h = 0;   // (2.0.9 review M2) as the 3-minute chart's Cob gate: the 3-hour WITH the Cob, the daily NOT against it (no time window on the 3-hour chart)
-            if (!S->stH.empty()) { if (t > S->stH.back().first) h = S->stH.back().second;
-                else { const auto it = std::lower_bound(S->stH.begin(), S->stH.end(), std::make_pair(t, INT_MIN)); if (it != S->stH.end() && it->first == t) h = it->second; } }
-            return h != 0 && h == dir && d != -dir; };
+            (void)d; return h != 0 && h == dir; };   // (2.4.0, Rassul 2026-12-17 09:31 "lets limit this just to the 3 hr") the 3-hour chart too: its own 3-hour colour alone (2.0.0 - 2.3.2: d == h && dir == d)
+        v.gateC = [](long long, int) { return true; };   // (2.4.0, Rassul 10:51 "lets use this cob definition") a Cob and what hangs off it: no rotation gate
 #elif defined(SWC_ZIG) && !defined(SWC_HTF)
         v.gate = [S](long long t, int dir) { return S->tlOk && aln::show(S->tl, t, dir); };   // (2.0.0) the 3-minute chart: the timeline alignRead keeps
-        v.gateC = [S](long long t, int dir) { return S->tlOk && aln::showD(S->tl, t, dir); };   // (2.0.4) a Cob and what hangs off it: the daily alone
+        v.gateC = [](long long, int) { return true; };   // (2.4.0, Rassul 2026-12-17 10:51 "lets use this cob definition") a Cob and what hangs off it: no rotation gate (2.0.4 - 2.3.2: aln::showD)
 #endif
         const std::vector<swc::Prim> Z = swc::zigLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr);   // (1.99.0) laid out first (still drawn last): the 3-hour profiles keep clear of its badges
         if (S->wpAll.empty()) { const std::vector<swc::Prim> Q = swc::wavePocLayout(S->wp, v, S->tick); P.insert(P.end(), Q.begin(), Q.end()); }
@@ -1414,7 +1406,7 @@ int SWC_CLASS::draw(void) {
         {   // (2.0.0 review M4) the pane's Cob / Lvp tags follow the rotations-in-sync rule too: the 3-minute price chart's post (no post yet = as before)
             std::string av; const bool got = !S->E.mkt.empty() && bb::bbGet(aln::key(S->E.mkt), av); S->alnR.read(got ? &av : nullptr, swcSteady());
             v.gate = [S](long long t, int dir) { return S->alnR.show(t, dir); };
-            v.gateC = [S](long long t, int dir) { return S->alnR.showD(t, dir); }; }   // (2.0.4) the Cob / Lvp tags: the daily alone
+            v.gateC = [](long long, int) { return true; }; }   // (2.4.0) the Cob / Lvp tags: no rotation gate (2.0.4 - 2.3.2: alnR.showD)
         const std::vector<swc::Prim> P = swc::paneLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr);
 #endif
 #endif
@@ -1524,27 +1516,27 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_DAILY)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // (1.99.7) on the daily price chart; NO volume at price (it never asks IRT for ticks)
     p->setDescription("LRA Price Wave Daily - the 3-bar High/Low ZigZag (green up, red down, the live leg dashed) on a daily chart. Its colour (green = rotating up and the last close outside the prior candle above its high, red = rotating down and below its low, grey = against; 2.0.9) goes to the 3-minute charts' Trend row. Add to the daily price chart.");
-    p->setVersion("2.3.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.4.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // (1.82.0) on the 3-hour price chart
     p->setDescription("LRA Price Wave HTF - the 3-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P on the Rlys and (1.99.0) on every wave over 3 ATR, (1.99.1) the key-level lines. Add to the price pane of a 3-hour chart.");
-    p->setVersion("2.3.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.4.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 3-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("2.3.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.4.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 3-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("2.3.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.4.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("2.3.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.4.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("2.3.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.4.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

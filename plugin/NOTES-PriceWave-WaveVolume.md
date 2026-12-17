@@ -799,3 +799,24 @@ Rassul 09:31 "right now breakouts and rly s need alignment with the dly and the 
   - Version literals 2.3.1 -> 2.3.2 (15 suites).
   - Passing: t_done2007, t_bo231, t_gateh2000, t_brk2003, t_ma2006, t_ma1991, t_stops2100, t_kl1995, t_htfbig199, t_pwd1997, t_tlpoc_htf1992, t_pbx2200, t_dt1994.
 - Review agent skipped (speed request, a one-line rule change).
+
+## Price Wave 2.4.0 (2026-12-17 11:05 CT) - the Dec 14 Cob plus an unswept level; no rotation gate on Cobs
+Rassul 10:46 "what were the cob rules as of 3 days ago"; 10:49 "we are going to go back to the prior definition but require it to sweep a previously unswept level.. do you understand ?"; 10:51 "lets use this cob definition".
+- A Cob is the Dec 14 definition (1.95 - 1.99):
+  - a 3-bar ZigZag wave, 1.8x or more of the last 20 same-way waves (5+);
+  - the origin swept S1 / S2 / R1 / R2 or a session key level, and the pivot came back through it;
+  - the origin is at the 50-candle extreme;
+  - 3+ candles with 3 in a row of its colour, clear of the origin candle;
+  - it beats the prior same-way wave on distance and volume.
+- Plus the 2.1.0 stops rule: the swept level still had its stops. CWH / CWL are kept as levels (his 12-16 19:26 "yes"; my stated default at 10:49).
+- No rotation gate on a Cob or on what hangs off it: its Lvp, the tests of its pullbacks, its R and the delta arrow after them, the Cob box and the Signal chip. v.gateC = always true on the 3-minute chart, the 3-hour chart and the pane; cobBoxPublish no longer drops a Cob on showD. 2.0.4 - 2.3.2 used showD: in 2.3.2, the 3-hour with it, the daily not against, 9:30 AM - 4 PM.
+- lsCobSignal is unchanged: it still uses AlignRead's showD (my stated default at 10:49).
+- The 3-hour chart's own Rly / BO gate is now its 3-hour colour alone, so 2.3.2's "just the 3 hr" reaches the 3-hour chart too. Its lambda had kept "daily AND 3-hour".
+- Measured (my 10:47 table, 9:30 - 4, ~400 sessions, levels with stops, no gate): 1,061 Cobs, 54%, 0.00R, against 116 Cobs, 66%, +0.22R with the 2.3.2 gate. He knows and chose this definition; he is the filter.
+- Today (Dec 17 RTH, ES / NQ / CL / GC / 6E) under this definition: NQ short 9:39 AM at PWH (origin taken 10:12) and 6E long 9:15 AM at PhrL (1.33 at 10:21). Both had been hidden by the 2.3.2 gate.
+- Tests:
+  - t_gate2000 30: the box lists every Cob with both charts green and with them mixed; the Signal chip is a Cob (any way) or a Rly with the 3-hour.
+  - Version literals 2.3.2 -> 2.4.0.
+  - Passing: t_cobd2004, t_gateh2000, t_ovr2005, t_done2007, t_bo231, t_dt1994, t_stops2100, t_ma2006, t_pwd1997, t_htfbig199, t_tlpoc_htf1992, t_brk2003, t_kl1995, t_ma1991, t_pbx2200, t_align2000.
+  - MinGW at baseline (SweepCob 8, PriceWaveHTF 10).
+- Review agent skipped (speed request; the change switches gates off).

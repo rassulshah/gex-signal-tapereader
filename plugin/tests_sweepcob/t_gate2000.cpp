@@ -83,12 +83,12 @@ int main() {
         cbx::Line L0; { const swc::Engine& D = S->vOk ? S->V : S->E; std::vector<cbx::WaveIn> W;
             for (const swc::Wave& w : D.W) { if (w.s < 0 || w.e < 0 || w.s >= (int)D.B.size() || w.e >= (int)D.B.size()) continue; cbx::WaveIn q; q.tStart = D.B[(size_t)w.s].t; q.tPivot = D.B[(size_t)w.e].t; q.dir = w.dir; q.size = w.size; q.cob = w.cob; q.rly = w.rly; W.push_back(q); }
             L0 = cbx::lineOf("ES", S->formBar.t, S->tick, W); }
-        int up0 = 0; for (const auto& c : L0.cobs) if (c.dir > 0) ++up0;
-        chk(g1 && dn == 0 && up == up0, "both green: the box lists the bullish Cobs only (" + std::to_string(up) + " of " + std::to_string(L0.cobs.size()) + ")");
-        chk(L.sig.k == 0 || L.sig.dir > 0, "both green: the Signal chip is a bullish Cob or none");
+        int up0 = 0, dn0 = 0; for (const auto& c : L0.cobs) (c.dir > 0 ? up0 : dn0)++;
+        chk(g1 && dn == dn0 && up == up0, "(Price Wave 2.4.0, Rassul 10:51 \"lets use this cob definition\") both green: the box lists every Cob, no rotation gate (" + std::to_string(up + dn) + " of " + std::to_string(L0.cobs.size()) + ")");
+        chk(L.sig.k == 0 || L.sig.k == 'C' || aln::show(S->tl, L.sig.t, L.sig.dir), "(2.4.0) both green: the Signal chip = a Cob (no gate) or a Rly with the 3-hour");
         G.hNow = -1; S->tl = G; S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L2; { int u2 = 0, d2 = 0; const bool g2 = line(L2); for (const auto& c : L2.cobs) (c.dir > 0 ? u2 : d2)++;
-            chk(g2 && d2 == 0 && u2 == 0, "(2.0.9) mixed, D green 3H red: no Cob in the box (" + std::to_string(u2) + ")");
-            chk(L2.sig.k == 0, "mixed: no Signal chip"); }
+            chk(g2 && d2 == dn0 && u2 == up0, "(2.4.0) mixed, D green 3H red: the same Cobs in the box, no rotation gate (" + std::to_string(u2 + d2) + ")");
+            chk(L2.sig.k == 0 || L2.sig.k == 'C' || aln::show(S->tl, L2.sig.t, L2.sig.dir), "(2.4.0) mixed: the Signal chip = a Cob (no gate) or a Rly with the 3-hour"); }
         G.dNow = 0; S->tl = G; S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L3; { int u3 = 0; for (const auto& c : L3.cobs) if (c.dir > 0) ++u3;
             chk(line(L3) && u3 == 0 && (L3.sig.k == 0 || L3.sig.dir < 0), "(2.0.9) grey daily, 3H red: no bullish Cob in the box, the Signal chip bearish or none"); }
         chk(L2.up + L2.dn > 0 && std::fabs(L2.up - L0.up) < 1e-9 && std::fabs(L2.dn - L0.dn) < 1e-9, "the RS sums unchanged (every wave still counts)");

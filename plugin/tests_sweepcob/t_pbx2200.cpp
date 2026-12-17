@@ -19,7 +19,7 @@ static std::vector<std::string> fields(const std::string& v) { const size_t b = 
     std::vector<std::string> F; size_t i = 0; while (i <= f.size()) { size_t e = f.find(',', i); if (e == std::string::npos) e = f.size(); F.push_back(f.substr(i, e - i)); i = e + 1; } return F; }
 int main() {
     setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.3.2", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.4.0", std::string("Price Wave ") + swc::VERSION);
     const std::string root = "pbxhost_tmp", flex = root + "/InvestorRT/rtx/lsFlexLevels";
     mkdir(root.c_str(), 0755); mkdir((root + "/InvestorRT").c_str(), 0755); mkdir((root + "/InvestorRT/rtx").c_str(), 0755); mkdir(flex.c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
