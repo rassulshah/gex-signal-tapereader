@@ -934,3 +934,23 @@ Rassul 15:13 "also make sure you look for the stoprun no matter the level around
   - version literals 2.4.2 -> 2.5.0 in 17 tests;
   - MinGW at baseline.
   - No separate review (small change).
+
+## Price Wave 2.6.0 - a Cob needs a stop run on the wave before it (2026-12-17)
+Rassul 16:44 "when i say cob had a stop run , i mean that the downwave prior to the buillish cob had a stop run and vice versa", "basically its a sequence - stop run on the down wave, followed by a cob on the upwave"; 16:48 "a stop run is required for a cob .. make the update"; 16:56 "there should also be a rule that the cob should close above the stoprun high volume bar, trapping the high volume".
+- Engine::srBefore (intraday charts; srRule, default on, kept across reset):
+  - a Cob up needs a low stop run (SR / SRc) on the down wave before it: a BarStopRun calls() badge on a candle after that wave's start pivot, up to 2 candles after the origin, or the stop run at the Cob's origin (cobRuns, 2.5.0);
+  - and a candle of the Cob wave (after the origin, up to its pivot) closing above that SR candle's high - the volume is trapped;
+  - a Cob down is the mirror.
+- The 3-hour / daily rules are unchanged. A Cob turned away is counted (status COB_NO_SR). lsCobSignal is unchanged.
+- SweepCobLogic.h includes BarStopRun.h. The levels are the session's own (Engine L); the badge uses the key levels file.
+- Dec 1-17, ES / NQ / GC / CL / 6E (replay of the stored bars):
+  - 52 Cobs before -> 14 now: 6 reached 1.33 first, 6 lost the origin, 2 open (was 17 / 22 / 13);
+  - today: GC 9:21 LonLO and 6E 9:15 PHL stay (both won).
+  - The trap rule removed none of the 14 on these days.
+- Tests:
+  - t_cobsr260 7 (GC / 6E Dec 17 Cobs stay; a quiet sweep: no Cob with the rule; an untrapped SR candle: no Cob; 3-hour: off);
+  - t_swc 49, t_stops2100 34, t_cobd2004 71, t_align2000 59 now run their Cob mechanics with srRule = false;
+  - the regression set passes (t_gate2000, t_kl1995, t_dt1994, t_bsr*, t_srb, t_htl1993, t_rev185, t_lim191, t_htf180 and more);
+  - version literals 2.5.0 -> 2.6.0;
+  - MinGW at baseline (SweepCob 8, SweepCobZig 10, PriceWaveHTF 10; BlockProfile / LiqProfile / LiquidityColumn / MoneyFlow / Momentum unchanged).
+  - No separate review (small change).

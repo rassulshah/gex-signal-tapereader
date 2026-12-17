@@ -41,9 +41,11 @@
 #include "PullOfLogic.h"       // (1.47.0) the order-flow letters
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
 #include "AlignRead.h"        // (2.0.0) the rotations-in-sync gate (aln), shared with lsBreakout / lsCobSignal
+#include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.5.0";   // 2.5.0 the stop run at every Cob origin (BarStopRun 1.5.0 cobRuns, nearestSwept; Rassul 2026-12-17 15:13 / 15:32 CT)
+static const char* const VERSION = "2.6.0";   // 2.6.0 a Cob needs a stop run on the wave before it (srBefore; Rassul 2026-12-17 16:44-16:48 CT)
+// was static const char* const VERSION = "2.5.0";   // 2.5.0 the stop run at every Cob origin (BarStopRun 1.5.0 cobRuns, nearestSwept; Rassul 2026-12-17 15:13 / 15:32 CT)
 // was static const char* const VERSION = "2.4.2";   // 2.4.2 the SR badges white (green / red text) and on the banner board (LRA_SRX_) so lsHodLod keeps off them (Rassul 2026-12-17 15:13 CT)
 // was static const char* const VERSION = "2.4.1";   // 2.4.1 BarStopRun 1.4.0: the climax spike SR candle (Rassul 2026-12-17 13:52 "go")
 // was static const char* const VERSION = "2.4.0";   // 2.4.0 (Rassul 2026-12-17 10:49-10:51 CT "we are going to go back to the prior definition but require it to sweep a previously unswept level", "lets use this cob definition"): a Cob = the Dec 14 definition (1.95 - 1.99: the swept level, ratio 1.8, the 50-candle extreme, the shape, beats the prior wave) + the swept level still had its stops (2.1.0, CWH / CWL kept); NO rotation gate on Cobs or what hangs off them (Lvp, the tests of its pullbacks, its R, the Cob box / Signal chip; 2.0.4 - 2.3.2: showD). The 3-hour chart's Rly / BO gate = its 3-hour colour alone (as 2.3.2 on the 3-minute chart). lsCobSignal unchanged
@@ -266,13 +268,14 @@ struct Engine {
     std::vector<signed char> rotC;   // (2.0.6) rotC[i] = the confirmed 3-bar rotation when candle i CLOSED (+1 up, -1 down, 0 none) - B.size() - 1 entries (the newest candle: rotAt now)
     int rotD = 0, rotS = -1;   // (2.0.4) in a liveView() copy: the confirmed rotation (d / start, which liveView clears) - see rotAt
     double cobDr = COB_DR, lvpDr = LVP_DR; bool scan = false;
+    bool srRule = true;   // (2.6.0) a Cob needs a stop run on the wave before it (false = the 2.5.0 rule - tests / studies); kept across reset()
     bool stopsRule = true;   // (2.1.0) a Cob's swept level must still have had its stops (false = the 2.0.9 rule - tests / studies); kept across reset()   // (1.1.0) kept across reset(): the host / the scanner set them
     rgr::State rr; double rrPrevC = NAN; bool rrGate = true;   // (1.92.0) the Range Read R per bar (RangeRLogic.h); rrGate (kept across reset) = an R needs it
     struct Look { int cob = -1, n = 0; }; std::vector<Look> looks;
     struct Ext { int hiI = -1, loI = -1; }; std::map<long, Ext> X;   // (1.0.3) a session's high bar / low bar so far (the first bar at that price)
     std::map<long, Ext> XR;   // (1.10.0) the same, RTH bars only: a wave starting in RTH is judged against the RTH high / low
     long long offExt_ = 0;   // sweeps of 1.8x+ that were not at the session extreme (not a Cob)
-    long long cobs_ = 0, lvps_ = 0, fails_ = 0;
+    long long cobs_ = 0, lvps_ = 0, fails_ = 0, noSr_ = 0;   // (2.6.0) noSr_ = Cobs turned away for no stop run on the wave before
     // (1.64.0, Rassul 2026-12-07 10:51-10:52 CT "a rly high must close above the session vwap and vice versa") the Session VWAP at each bar's
     // close, as lsSessionVWAP draws it: RTH bars = the RTH VWAP from the open, overnight bars = the O/N VWAP from 17:00, after the close = the
     // RTH VWAP frozen; typical price (h + l + c) / 3 x volume (svl::Acc). 0 = none yet
@@ -287,7 +290,7 @@ struct Engine {
     std::map<long long, TgKeep> tgKeep;   // (1.93.0) the reached TgPocs (candle end -> the wave), kept across replays and restarts (the host's tests file, TGP lines)
     std::map<long long, double> poc;   // (1.67.0) the Wave POC (P) of each Rly / Cob, by its origin candle's time (the host fills it from IRT's volume at price); 0 = none
 
-    void reset() { VW.clear(); accR.reset(); accO.reset(); accW.reset(); vwWeek = -1; vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); poc.clear(); lpf = LpFeed(); tlKeep.clear(); tgf = LpFeed(); tgKeep.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = 0; rr.resetR(); rrPrevC = NAN; rotC.clear(); csC.clear(); }
+    void reset() { VW.clear(); accR.reset(); accO.reset(); accW.reset(); vwWeek = -1; vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); poc.clear(); lpf = LpFeed(); tlKeep.clear(); tgf = LpFeed(); tgKeep.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = noSr_ = 0; rr.resetR(); rrPrevC = NAN; rotC.clear(); csC.clear(); }
     bool setMarket(const std::string& root, double tk, int spb) {
         reset(); mkt = cobs::mktKey(root); tick = tk > 0 ? tk : 0.25; perSec = spb > 0 ? spb : 180;
         return svl::rthOf(mkt.c_str(), openMin, closeMin);
@@ -412,6 +415,38 @@ struct Engine {
             later = have ? (w.dir > 0 ? std::min(later, q.origin) : std::max(later, q.origin)) : q.origin; have = true; }
         return false;
     }
+    // (2.6.0, Rassul 2026-12-17 16:44 CT "when i say cob had a stop run , i mean that the downwave prior to the buillish cob had a stop run and vice
+    // versa", "basically its a sequence - stop run on the down wave, followed by a cob on the upwave"; 16:48 "a stop run is required for a cob .. make
+    // the update") a Cob needs a stop run on the wave before it: a low SR (sell stops run) on the down wave before a Cob up, a high SR before a Cob
+    // down - one of Price Wave's stop-run badges (BarStopRun calls: the level runs, the RTH and climax runs) on a candle after that wave's start
+    // pivot, up to 2 candles after the origin, or the stop run at the Cob's origin whatever level it swept (cobRuns). Intraday charts only.
+    // (16:56 "there should also be a rule that the cob should close above the stoprun high volume bar, trapping the high volume") and a candle of the
+    // Cob wave (after the origin, up to its pivot) closes above that stop-run candle's HIGH (a Cob down: below its LOW) - the volume is trapped
+    bool srBefore(const Wave& w, const std::string& lv) const {
+        if (!srRule || htf() || perSec >= 3600) return true;
+        const int n = (int)B.size(); if (w.s < 0 || w.s >= n) return false;
+        int ps = -1; for (size_t k = W.size(); k-- > 0;) { if (W[k].e == w.s && W[k].dir == -w.dir) { ps = W[k].s; break; } if (W[k].e >= 0 && W[k].e < w.s) break; }
+        const long long tLo = ps >= 0 ? B[(size_t)ps].t : B[(size_t)std::max(0, w.s - 20)].t, tHi = B[(size_t)std::min(n - 1, w.s + 2)].t;
+        std::vector<bsr::Bar> BB; const int from = std::max(0, n - 2000); BB.reserve((size_t)(n - from));
+        for (int i = from; i < n; ++i) { const Bar& b = B[(size_t)i]; bsr::Bar x; x.t = b.t; x.o = b.o; x.h = b.h; x.l = b.l; x.c = b.c; x.v = b.v; BB.push_back(x); }
+        std::vector<bsr::Lv> LV;
+        if (!cls.empty()) { const std::map<long, std::map<std::string, double> >::const_iterator it = L.find(cls.back().sess);
+            if (it != L.end()) for (const auto& kv : it->second) { bsr::Lv v; v.name = kv.first; v.px = kv.second; LV.push_back(v); } }
+        const int side = -w.dir;
+        auto trapped = [&](long long t) {   // a close of the Cob wave beyond the SR candle's far side (a low SR: over its high)
+            int k = -1; for (int i = n - 1; i >= from; --i) if (B[(size_t)i].t == t) { k = i; break; }
+            if (k < 0) return false;
+            const double x = side < 0 ? B[(size_t)k].h : B[(size_t)k].l;
+            for (int i = std::max(k, w.s) + 1; i <= w.e && i < n; ++i) if (side < 0 ? B[(size_t)i].c > x : B[(size_t)i].c < x) return true;
+            return false; };
+        const std::vector<spm::Mark> M = bsr::calls(BB, LV, perSec, openMin, tick);
+        for (const spm::Mark& m : M) if (!m.c && m.side == side && m.t > tLo && m.t <= tHi && trapped(m.t)) return true;
+        Wave q = w; q.lv = lv; const std::pair<std::string, double> ns = nearestSwept(q); if (ns.first.empty()) return false;
+        bsr::CobO c; c.t = B[(size_t)w.s].t; c.side = side; c.px = ns.second; c.name = ns.first;
+        std::vector<spm::Mark> M2; for (const spm::Mark& m : M) if (!(m.t > tLo && m.t <= tHi)) M2.push_back(m);   // an untrapped SR on this wave does not block the origin's own check
+        for (const spm::Mark& m : bsr::cobRuns(BB, std::vector<bsr::CobO>(1, c), tick, M2)) if (!m.c && m.side == side && trapped(m.t)) return true;
+        return false;
+    }
     void done(Wave w) {   // a wave was confirmed: its ratio, the Cob test, then the open pullback looks
         w.size = w.dir > 0 ? B[(size_t)w.e].h - B[(size_t)w.s].l : B[(size_t)w.s].h - B[(size_t)w.e].l;
         w.origin = w.dir > 0 ? B[(size_t)w.s].l : B[(size_t)w.s].h;
@@ -430,7 +465,7 @@ struct Engine {
         }
         if (scan) { w.sw = sweptBy(w); w.ext = atExtreme(w); w.sl = localSweep(w); }
         if (w.dr >= cobDr - 1e-9 && cobShape(w) && beatsPrior(w)) { const std::string lv = sweptBy(w);   // (1.64.0) + beats the prior same-way wave
-            if (!lv.empty()) { if (atExtreme(w)) { w.lv = lv; w.cob = true; ++cobs_; Look k; k.cob = me; looks.push_back(k); } else ++offExt_; } }
+            if (!lv.empty()) { if (atExtreme(w)) { if (srBefore(w, lv)) { w.lv = lv; w.cob = true; ++cobs_; Look k; k.cob = me; looks.push_back(k); } else ++noSr_; } else ++offExt_; } }
         W.push_back(w);
     }
     void addBar(const Bar& b) {
@@ -1658,7 +1693,7 @@ inline bool tune(const std::vector<std::string>& L, const std::string& market, d
 inline std::string statusText(const Engine& E, const std::string& sym) {
     std::string s = std::string("lsSweepCob ") + VERSION + "\nVERSION," + VERSION + "\nMARKET," + E.mkt + "\nSYMBOL," + sym + "\nSECONDS_PER_BAR," + std::to_string(E.perSec) +
         "\nRULES,ZigZag High/Low 3 bars; ratio = wave / average of the previous 20 same-direction waves (5+); Cob = a swept level (S1 S2 R1 R2 or a session key level, the pivot back beyond it - 1.89.0 as lsCobSignal, no close needed), ratio >= 1.8 and the origin at the 50-bar extreme (its low under the high of the 50-bar-low bar; mirror); Lvp = a pullback (first 3) that holds the Cob origin with ratio <= 0.7; Fail = a pullback through the origin" +
-        "\nCOB_DR," + ratioText(E.cobDr, false, 1) + "\nLVP_DR," + ratioText(E.lvpDr, false, 1) + "\nBARS," + std::to_string(E.B.size()) + "\nWAVES," + std::to_string(E.W.size()) + "\nCOBS," + std::to_string(E.cobs_) + "\nLVPS," + std::to_string(E.lvps_) + "\nFAILS," + std::to_string(E.fails_) + "\nSWEEPS_NOT_AT_EXTREME," + std::to_string(E.offExt_) + "\n";
+        "\nCOB_DR," + ratioText(E.cobDr, false, 1) + "\nLVP_DR," + ratioText(E.lvpDr, false, 1) + "\nBARS," + std::to_string(E.B.size()) + "\nWAVES," + std::to_string(E.W.size()) + "\nCOBS," + std::to_string(E.cobs_) + "\nCOB_NO_SR," + std::to_string(E.noSr_) + "\nLVPS," + std::to_string(E.lvps_) + "\nFAILS," + std::to_string(E.fails_) + "\nSWEEPS_NOT_AT_EXTREME," + std::to_string(E.offExt_) + "\n";
     int n = 0;
     for (size_t k = E.W.size(); k-- > 0 && n < 40;) { const Wave& w = E.W[k]; if (!w.cob && !w.lvp && !w.fail) continue; ++n;
         char b[200]; std::snprintf(b, sizeof b, "%s,%lld,%s,%.2f,%s,%.10g\n", w.cob ? "COB" : w.lvp ? "LVP" : "FAIL", E.B[(size_t)w.e].t, w.dir > 0 ? "UP" : "DN", w.dr, w.lv.empty() ? "-" : w.lv.c_str(), w.origin); s += b; }

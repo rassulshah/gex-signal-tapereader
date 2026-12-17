@@ -14,7 +14,7 @@ static long long T(int d, int hh, int mm) { return (20438LL + d) * 86400 + hh * 
 static std::vector<std::string> split(const std::string& s) { std::vector<std::string> o; size_t a = 0; while (a <= s.size()) { size_t b = s.find('/', a); if (b == std::string::npos) b = s.size(); if (b > a) o.push_back(s.substr(a, b - a)); a = b + 1; } return o; }
 int main() {
     std::printf("Price Wave %s, CobSignalLogic %s\n", swc::VERSION, cobs::VERSION);
-    chk(std::string(swc::VERSION) == "2.5.0" && std::string(cobs::VERSION) == "1.20.0", "versions");
+    chk(std::string(swc::VERSION) == "2.6.0" && std::string(cobs::VERSION) == "1.20.0", "versions");
     {   // keyFormT: ES session of Wednesday 2026-12-16 (days 20803), RTH 8:30 - 3:00
         const long sess = 20803; const long long d0 = (long long)sess * 86400;
         chk(svl::weekdayOf(sess) == 3, "12/16 is a Wednesday");
@@ -47,7 +47,7 @@ int main() {
         B[4].l = 99.0; chk(cobs::stopsLeft(B, 100.0, 1, 1000, 9, 0.25) == false && cobs::stopsLeft(B, NAN, 1, 1000, 9, 0.25), "NaN level: kept");
     }
     const auto A = load("es3m_1216day.txt"); chk(A.size() > 3000, "fixture (" + std::to_string(A.size()) + " candles)");
-    swc::Engine E; E.setMarket("ES", 0.25, 180); for (const auto& b : A) E.addBar(b);
+    swc::Engine E; E.srRule = false; /* (2.6.0) the Cob mechanics without the stop-run rule (that rule: t_cobsr260) */ E.setMarket("ES", 0.25, 180); for (const auto& b : A) E.addBar(b);
     {   // the 3-hour pivot times: the END of a 3-hour bar (17:00 + k x 3 h), the 3-minute low of that bar = S1
         int n = 0, ok = 0; for (size_t i = 0; i < E.B.size(); i += 7) { const cobs::HSnap& h = E.hs[i]; if (!std::isfinite(h.s1) || h.s1t < 0) continue; ++n;
             double lo = 1e18; for (size_t q = 0; q < E.B.size(); ++q) if (E.B[q].t > h.s1t - 10800 && E.B[q].t <= h.s1t) lo = std::min(lo, E.B[q].l);
@@ -71,7 +71,7 @@ int main() {
         "  its levels: LonLO and PHL, not PDL / PFL / PWL (taken in Asia) [" + lv921 + "]");
     chk(!c1106, "Dec 16 11:06 AM: no Cob - LonLO's stops went at 8:33 and price had reclaimed it before the 9:21 - 10:33 push");
     {   // the old rule (stopsRule off) on the same bars: the new Cobs are a subset, each naming a subset of the old levels; 11:06 was one
-        swc::Engine F; F.stopsRule = false; F.setMarket("ES", 0.25, 180); for (const auto& b : A) F.addBar(b);
+        swc::Engine F; F.stopsRule = false; F.srRule = false; F.setMarket("ES", 0.25, 180); for (const auto& b : A) F.addBar(b);
         std::map<long long, std::string> old; for (const auto& w : F.W) if (w.cob) old[E.B[(size_t)w.e].t * 10 + (w.dir > 0 ? 1 : 2)] = w.lv;
         bool sub = true, lvsub = true; int nn = 0; for (const auto& w : E.W) if (w.cob) { ++nn; auto it = old.find(E.B[(size_t)w.e].t * 10 + (w.dir > 0 ? 1 : 2)); if (it == old.end()) { sub = false; continue; }
             for (const std::string& nm : split(w.lv)) if (nm != "CWL" && nm != "CWH" && ("/" + it->second + "/").find("/" + nm + "/") == std::string::npos) lvsub = false; }

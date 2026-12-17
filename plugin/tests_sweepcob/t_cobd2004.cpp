@@ -58,13 +58,13 @@ static void run(const char* name, const swc::Engine& E, bool htf) {
         chk(c1 > 0 && c2 == 0, std::string(name) + ": the pane's Cob tags follow gateC (" + std::to_string(c1) + ")"); }
 }
 int main() {
-    chk(std::string(swc::VERSION) == "2.5.0" && std::string(aln::VERSION) == "1.5.0", "Price Wave 2.3.2, AlignRead 1.5.0");
+    chk(std::string(swc::VERSION) == "2.6.0" && std::string(aln::VERSION) == "1.5.0", "Price Wave 2.3.2, AlignRead 1.5.0");
     { const auto B = load("es3m_align_1211.txt"); swc::Engine E; E.setMarket("ES", 0.25, 180); for (const auto& b : B) E.addBar(b); run("ES 3m", E, false); }
     { const auto B = load("eu3m_1216.txt"); swc::Engine E; E.setMarket("EU", 0.00005, 180); for (const auto& b : B) E.addBar(b); run("6E 3m", E, false); }
     { const auto B = load("es3h_1214_bars.txt"); swc::Engine E; E.htfMode = true; E.setMarket("ES", 0.25, 10800); for (const auto& b : B) E.addBar(b); if (E.B.size() > 60) run("ES 3h", E, true); else chk(false, "ES 3h fixture"); }
     {   // (review H1) a Cob's pullback test after the Cob's BO wave belongs to the Cob, not the BO: ES Oct 23 - the bullish Cob 9:30 - 9:57 AM, its BO
         // up-wave to 10:36, the Tbo at 11:27 and its R at 11:36 - on a daily-green / 3-hour-red day both drawn (they were hidden)
-        const auto B = load("es_bars.txt"); swc::Engine E; E.stopsRule = false; /* (2.1.0) this Oct 23 Cob swept levels already taken: the parent / test mechanics on the 2.0.9 Cob set */ E.setMarket("ES", 0.25, 180); for (const auto& b : B) E.addBar(b); const swc::Engine T = swc::liveView(E, nullptr);
+        const auto B = load("es_bars.txt"); swc::Engine E; E.stopsRule = false; E.srRule = false; /* (2.1.0) this Oct 23 Cob swept levels already taken: the parent / test mechanics on the 2.0.9 Cob set */ E.setMarket("ES", 0.25, 180); for (const auto& b : B) E.addBar(b); const swc::Engine T = swc::liveView(E, nullptr);
         int jw = -1; for (size_t k = 0; k < T.W.size(); ++k) if (T.W[k].e >= 0 && T.B[(size_t)T.W[k].e].t == 1792754820LL && T.W[k].bkt) jw = (int)k;
         chk(jw > 0 && T.W[(size_t)jw].rev >= 0 && T.B[(size_t)T.W[(size_t)jw].rev].t == 1792755360LL, "ES Oct 23: the 11:27 AM Tbo and its 11:36 AM R found");
         if (jw > 0) { const swc::Wave& w = T.W[(size_t)jw]; const int par = swc::pullParent(T, (size_t)jw);

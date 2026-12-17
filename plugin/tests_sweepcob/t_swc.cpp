@@ -15,7 +15,7 @@ static bool same(const swc::Wave& a, const swc::Wave& b) { return a.s == b.s && 
 int main() {
     const std::vector<swc::Bar> B = load("es_bars.txt");
     C(B.size() > 20000, "real bars loaded");
-    swc::Engine E; C(E.setMarket("ES", 0.25, 180), "ES is a known market");
+    swc::Engine E; E.srRule = false; /* (2.6.0) the Cob mechanics without the stop-run rule (that rule: t_cobsr260) */ C(E.setMarket("ES", 0.25, 180), "ES is a known market");
     for (const swc::Bar& b : B) E.addBar(b);
     // ---- 1. the ZigZag and the ratio = the Python walk
     { std::ifstream in("py_waves.txt"); int s, e, cf, d; double sz, dr; size_t n = 0, diff = 0, k = 0; std::vector<std::vector<double> > py;
@@ -59,7 +59,7 @@ int main() {
                 ++nb; const swc::Bar& pv = V2.B[(size_t)q.e]; const swc::Bar& bk = V2.B[(size_t)bp.bar];
                 if (r.dir > 0 ? pv.l < bk.l - 1e-9 : pv.h > bk.h + 1e-9) ++out; } }
         C(nb > 0 && out == 0, "(1.64.0) every Tbo pivot stays inside the breakout candle");
-        std::vector<swc::Bar> G = load("gc_1207_bars.txt"); swc::Engine EG; EG.setMarket("GC", 0.1, 180); for (const swc::Bar& b : G) EG.addBar(b);
+        std::vector<swc::Bar> G = load("gc_1207_bars.txt"); swc::Engine EG; EG.srRule = false; EG.setMarket("GC", 0.1, 180); for (const swc::Bar& b : G) EG.addBar(b);
         const swc::Engine VG = swc::liveView(EG, nullptr); int toi = 0;
         for (const swc::Wave& w : VG.W) { const long long te = VG.B[(size_t)w.e].t; if ((te == 1796636880LL || te == 1796638500LL) && w.toi && !w.bkt) ++toi; }
         C(toi == 2, "(1.64.0) GC 12-07 9:48 and 10:15: below the breakout candle, origin low held = Toi (not Tbo)"); }
@@ -113,12 +113,12 @@ int main() {
       std::printf("real ES: waves %zu, Cobs %ld (3-hour %ld, key level only %ld), Lvp %ld, Fail %ld, sweeps not at the extreme %lld\n", E.W.size(), cob, s12, key, lvp, fl, E.offExt_);
       C(bad == 0 && cob > 20 && fl > 0 && cob == E.cobs_ && lvp == E.lvps_ && fl == E.fails_, "every Cob / Lvp / Fail obeys its rule; counters agree"); }
     // ---- 4. no repaint: a replay stopped anywhere = the same waves so far
-    { bool ok = true; for (size_t stop : { (size_t)500, (size_t)3333, (size_t)9000, B.size() - 1 }) { swc::Engine F; F.setMarket("ES", 0.25, 180); for (size_t i = 0; i < stop; ++i) F.addBar(B[i]);
+    { bool ok = true; for (size_t stop : { (size_t)500, (size_t)3333, (size_t)9000, B.size() - 1 }) { swc::Engine F; F.srRule = false; F.setMarket("ES", 0.25, 180); for (size_t i = 0; i < stop; ++i) F.addBar(B[i]);
           if (F.W.size() > E.W.size()) { ok = false; }
           for (size_t k = 0; ok && k < F.W.size(); ++k) { if (!same(F.W[k], E.W[k])) ok = false; } }
       C(ok, "no repaint: a wave decided at its confirming bar never changes"); }
     // ---- 5. a built case: sweep of the 3-hour S1, a 2x up wave, a small pullback that holds (Lvp), then one that breaks (no second mark)
-    { swc::Engine G; G.setMarket("ES", 0.25, 180);
+    { swc::Engine G; G.srRule = false; G.setMarket("ES", 0.25, 180);
       std::vector<swc::Wave> W; (void)W;
       // direct rule check through done(): bars are only needed at the wave's pivots
       auto bar = [&](double o, double h, double l, double c) { swc::Bar b; b.t = 1795000000 + 180 * (long long)G.B.size(); b.o = o; b.h = h; b.l = l; b.c = c; b.v = 100; G.B.push_back(b); G.hs.push_back(cobs::HSnap()); svl::Cls cl; cl.kind = svl::ON; cl.sess = 1; G.cls.push_back(cl); };
@@ -163,7 +163,7 @@ int main() {
       z.X = [](int i) { return (double)(i % 2000); }; z.Y = [](double) { return 200.0; };
       const std::vector<swc::Prim> Z = swc::zigLayout(E, z, &fb); bool dash = false; for (const swc::Prim& p : Z) if (p.dash) dash = true; C(dash, "the live leg is drawn dashed"); }
     // ---- 7. (1.0.5) the wave in progress: drawn to the newest bar, grows with the forming bar, never changes a completed wave
-    { swc::Engine F; F.setMarket("ES", 0.25, 180); bool ok = true; long shown = 0, grew = 0;
+    { swc::Engine F; F.srRule = false; F.setMarket("ES", 0.25, 180); bool ok = true; long shown = 0, grew = 0;
       const auto tw = [](const std::string& s) { return (int)s.size() * 7; };
       for (size_t i = 0; i < 3000; ++i) { F.addBar(B[i]); if (i < 400 || i % 37) continue;
           const swc::Live a = swc::liveWave(F, nullptr); swc::Bar fb = B[i + 1]; const swc::Live b = swc::liveWave(F, &fb);
@@ -181,7 +181,7 @@ int main() {
       C(ok && shown > 40 && grew > 3 && same2, "the wave in progress: drawn to the newest bar, grows with the forming bar, completed waves untouched"); }
     // ---- (1.3.0) the LIVE view: E untouched, the decided waves its prefix, the provisional waves chained to the newest bar, dashed legs;
     // and how often the first provisional pivot is the one the 3-bar walk later decides (reported, not a rule)
-    { swc::Engine F; F.setMarket("ES", 0.25, 180); bool ok = true; long tried = 0, split = 0, liveCob = 0, liveLvp = 0, kept = 0, judged = 0, dashOk = 0;
+    { swc::Engine F; F.srRule = false; F.setMarket("ES", 0.25, 180); bool ok = true; long tried = 0, split = 0, liveCob = 0, liveLvp = 0, kept = 0, judged = 0, dashOk = 0;
       std::vector<std::pair<int, int> > guess;   // (provisional pivot bar, dir) seen with the live tail split
       for (size_t i = 0; i + 1 < B.size() && i < 12000; ++i) { F.addBar(B[i]); if (i < 400) continue;
           const swc::Bar fb = B[i + 1]; const std::vector<swc::Wave> before = F.W; const int d0 = F.d, s0 = F.start, x0 = F.ext;
@@ -349,7 +349,7 @@ int main() {
     { swc::Wave w; w.dir = 1; w.lv = "S1/ONL/LonLO"; C(swc::cobText(w) == "Cob ONL" && swc::ratioText(1.26, true, -1) == "-1.3" && swc::ratioText(2.04, false, 1) == "2.0", "labels"); }
     { // (1.63.0) the badge 2nd line = the retracement; a later test of the same Rly must be deeper (HG 12-07: Toi 5.5540, then a Tbo at 5.5615 = dropped)
       C(swc::retText(0.552) == "55%" && swc::retText(1.0) == "100%" && swc::retText(-1) == "" && std::string(swc::VERSION) >= "1.70.3", "(1.63.0) retracement text");
-      swc::Engine T; for (int i = 0; i < 12; ++i) { swc::Bar b; b.h = 10; b.l = 9; T.B.push_back(b); }
+      swc::Engine T; T.srRule = false; for (int i = 0; i < 12; ++i) { swc::Bar b; b.h = 10; b.l = 9; T.B.push_back(b); }
       T.B[4].l = 5.0; T.B[6].l = 6.0; T.B[8].l = 4.0; T.B[10].l = 4.0;   // pullback pivots: 5.0 (first), 6.0 (higher), 4.0 (deeper), 4.0 (equal)
       swc::Wave r; r.dir = 1; r.rly = true; r.s = 0; r.e = 2; T.W.push_back(r);
       for (int e : {4, 6, 8, 10}) { swc::Wave d; d.dir = -1; d.e = e; d.s = e - 1; d.tst = e != 4; d.toi = e == 4; d.ret = 0.5; T.W.push_back(d); swc::Wave u; u.dir = 1; u.s = e; u.e = e + 1; T.W.push_back(u); }
