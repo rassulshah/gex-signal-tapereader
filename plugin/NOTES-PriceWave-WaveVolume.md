@@ -735,5 +735,7 @@ lsCobSignal 1.24.0; test_cobsignal_aln122 / 123 updated; t_gateh2000 (the 3-hour
 - Independent review (review_2100/FINDINGS.md): no high findings. Changed after it: a dead / bad candle (high or low 0 or not a number) takes no
   stops (test added); the lsCobSignal description names the stops rule. Kept as designed: London is set at 7:30 AM CT for every market because
   the key level's own window is London = candles ending after 2:00 and up to 7:30 (KeyLevelsLogic.h), also for GC / HG / 6E that open at
-  7:10 / 7:20; a Cob dropped by the rule can show as a BO / BD wave with its badges instead. Not changed: lsZzoCombo's own Cob finder
-  (ZzoCobFinder.h, the Wave Volume pane's Cob tags on ES / NQ) still uses the old rule.
+  7:10 / 7:20; a Cob dropped by the rule can show as a BO / BD wave with its badges instead.
+- lsZzoCombo 3.7.1 / lsZzoComboMarks 3.0.7 (version bump only, Rassul 20:15 "go"): their Wave Volume Cob / Lvp tags and SR / CB badges
+  come from lsCobSignal's engine (CobCheck.h reads cobs::Engine marks), so they follow the stops rule too. The old ZzoCobFinder.h finder
+  the review named is not drawn since 3.0.0 (xr.on).

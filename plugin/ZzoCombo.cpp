@@ -1,6 +1,10 @@
 /********************************************************************************
  *  ZzoCombo.cpp  --  Investor/RT RTX extension  lsZzoCombo  "Cob Reader" (was "ZZO Combo")  3.0.0  (2026-11-15)
  *
+ *  3.7.1 (Rassul 2026-12-16 18:58-20:15 CT "update the cob code also to only use levels that have stops", "that includes the indicators and
+ *  and badges", "go"): the Cob / Lvp tags and the SR / CB badges follow lsCobSignal 1.25.0 (CobSignalLogic.h 1.20.0): a Cob counts a swept
+ *  key level or 3-hour S1 / S2 / R1 / R2 only while it still had its stops (no candle a tick through it from when it was set to the start of
+ *  the push into the origin); CWH / CWL added. Nothing else changed.
  *  3.5.0 (Rassul 2026-12-02 05:22-05:26 CT "price wave needs to be mor dynamic like wave volume and repaint as necessary", "show the signals live
  *  and repaint them as needed"): the Cob / Lvp tags and the read are LIVE - from a copy of lsCobSignal's engine with the forming bar walked as
  *  if closed (LIVE_COB); they show as soon as the forming bar completes the wave and repaint; tags are drawn on the live waves too. The status
@@ -611,6 +615,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | VAP_REQUIRED | TRACK_MOUSE);   // its own pane, draws itself; (3.1.0) the mouse picks the wave the read is about
 #endif
     p->setDescription("LRA Cob Reader v3.1.0 (was ZZO Combo; 3.1.0 = the wave read: verdict, wave, two behaviour lines and the numbers, for the wave under the mouse; 3.0.3 = the CoBs of lsCobSignal 1.9.0: a key level or a 3-hour level swept; 3.0.2 = the wave columns show the wave's volume itself, as IRT's ZZO; 3.0.1 = the read box sits right of the last candle; 3.0.0 = the 3-hour-sweep CoBs of lsCobSignal with the checklist) - 3-bar High/Low ZigZag waves: volume ramp vs the last 5 same-way waves, 2.0x+ ratio and count; Cob = the CoB Signal's 3-hour-sweep CoB (a count 10+ wave whose origin swept a standing 3-hour S1 / S2 / R1 / R2 and came back through it), Lvp = its low-volume pullback; read box: Cob, Lvl, Check (3row, SMA, S1 / R1), Lvp, Warn (counter wave 0.8x+), Win. No settings.");
-    p->setVersion("3.7.0");   // = zcf::COMBO_VERSION (gex-build reads this literal)
+    p->setVersion("3.7.1");   // = zcf::COMBO_VERSION (gex-build reads this literal)
     return p;
 }
