@@ -1280,7 +1280,9 @@ int SWC_CLASS::draw(void) {
                     const bool low = m.side < 0; const std::string top = m.c ? std::string("c") : std::string(m.self ? "SRc" : "SR");
                     setFont(fb); int tw0 = (int)getTextWidth(top.c_str(), -1) + 8; if (!m.c && !m.lvl.empty()) { setFont(fp); tw0 = std::max(tw0, (int)getTextWidth(m.lvl.c_str(), -1) + 8); }
                     const int h0 = (m.c || m.lvl.empty()) ? 15 : 30, cx = (int)std::lround(v.X(j));
-                    int y0 = low ? (int)std::lround(v.Y(D2.B[(size_t)j].l)) + 4 : (int)std::lround(v.Y(D2.B[(size_t)j].h)) - 4 - h0;
+                    double ex = low ? D2.B[(size_t)j].l : D2.B[(size_t)j].h;   // (2.4.0) under the lowest low (over the highest high) of the candles under the badge: no candle covered
+                    for (int q = std::max(0, j - 8); q <= std::min(nB - 1, j + 8); ++q) { const double xq = v.X(q); if (std::fabs(xq - cx) > tw0 / 2.0 + v.bw / 2.0 + 1) continue; ex = low ? std::min(ex, D2.B[(size_t)q].l) : std::max(ex, D2.B[(size_t)q].h); }
+                    int y0 = low ? (int)std::lround(v.Y(ex)) + 4 : (int)std::lround(v.Y(ex)) - 4 - h0;
                     auto hits = [&](int a, int b) { for (const swc::Prim& p : v.keep) if (p.x1 >= cx - tw0 / 2 && p.x0 <= cx + tw0 / 2 && p.y1 >= a && p.y0 <= b) return true;
                         for (const SrBox& d : srBox) if (d.x1 >= cx - tw0 / 2 && d.x0 <= cx + tw0 / 2 && d.y1 >= a && d.y0 <= b) return true;
                         return false; };
