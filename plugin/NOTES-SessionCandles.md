@@ -73,3 +73,23 @@
 - The read levels' liquidity (Rassul 08:08 "So now I should be able to see the stops liquidity that price will want to target sweep and where a potential cob can come from"): each read level gets an amber line from its session candle; right of the newest candle its zone out to 0.2 ADR (red offers above a high, green bids below a low), shaded by the size word (Light 18%, Moderate 30%, Heavy 46%, Very Heavy 62%), the biggest resting box a solid bar at its middle price (Liq.wall), the part past the column's reach outlined only, the read's words inside ("Very Heavy 70 offers 4.5x?", "filled 60 (30 min)" / "pulled 80 (10 min)"). Needs 110 px right of the newest candle.
 - Not verified on IRT yet: getVerticalDrawPosition / setMinMaxDrawPrice / getVisibleBars on an own pane and the DRAW_IN_SCALE tag (none of his indicators used the last two before) - check after the restart.
 - Tests: t_ssn_host 61 (+ the axis fit, no own labels, a wick where the axis puts it and following a squeezed axis, the last price on the axis and its line, the crosshair and its redraw, the wheel left to IRT, the crosshair gone after 1.5 s, scrolled back = older sessions and no read, the zone / wall / level line / labels, no text overlap); t_ssn_logic 24; the shared mock (tests_liqprofile/mock/irtsdk.h) gains ppp, setMinMaxDrawPrice and DRAW_IN_SCALE (t_lqlayers 41, t_lqc_host 36, t_lqp_host 9, t_lqhtf 42 still pass); MinGW 0 warnings.
+
+## 1.3.1 (2026-12-17 09:25 CT) - the time axis
+Rassul 09:08 "the chart doesn't respond to the x axis, you only implemented the y axis" -> "it should be like it is for the price chart"; 09:11 "i dont see the current price on the y axis , i cannot put the chart highlighter on the current session candle", "what else is not there ?". Mockup: outputs/ssn132/session-candles-time-axis-mockup.html.
+- Each session candle now spans its own candles on IRT's time axis. The host finds the session's first and last candle (S.all, chart index = off + i), takes the part in view from getVisibleBars, places it with PNT::set(bar, price, kBarCenter) +- half a bar (getPixelsPerBar) and counts the part out of view in bar widths. Zoom, scroll and IRT's own highlighter therefore work as on the price chart. The body is the span less min(12 px, 15%); the wick sits in the middle of the span, or of the part in view.
+- The axis (scale() over iStartBar..iEndBar, and setMinMaxDrawPrice) fits the candles in view, as the price chart's autoscale does.
+- Texts are placed by priority: letters and the zones' words, then Stops, then the levels taken (DH>LH), then the names, then the dates. A text is dropped when it would leave the pane, sit over a text already placed, sit over a candle (a white letter inside its own body excepted), or sit under the read box. Zoomed out, the dates go first.
+- The read box is top centre over the candles in view. The zones sit in the chart's right margin, from the newest candle + 10 px to the pane's edge, and need about 130 px. The status line DRAWN gives "time axis, right margin N px".
+- **Bug fixed:** DRAW_IN_SCALE is an EXTENDED flag (RTX_FLAGS_EXT). 1.3.0 put it in setFlags, where bit 4 means "array 4 is a signal", so IRT never let the indicator draw in the axis: no last-price tag and no crosshair price. It is now set with setExtendedFlags(DRAW_IN_SCALE).
+- No visible candles from IRT (getVisibleBars fails, or pixels per bar <= 0): the 1.3.0 columns.
+- Mock: Host.xFrom, so PNT::set gives h = 50 + (bar - xFrom) x barW (default 0: the other suites are unchanged).
+- Tests: t_ssn_host 69. The 1.2.0 checks run in the column fallback. The new time-axis checks:
+  - the newest session spans its own candles;
+  - zoomed out, it is half as wide and still ends at its last candle;
+  - scrolled back 100 candles, the running session is clipped at the pane edge and there is no read;
+  - at 1 px a candle over 1,800 candles, every session in view is drawn and no text sits over another text or a candle;
+  - the extended flag is set;
+  - the 1.3.0 axis / crosshair / scroll / zone checks pass on the time axis.
+- t_ssn_logic 24. MinGW 0 warnings.
+- Review agent skipped (Rassul 06:12 speed request; a change to an approved build).
+- Not verified on IRT yet: the tags in the axis now that the flag is right, IRT's highlighter over the candles, and the zones' room in his right margin.

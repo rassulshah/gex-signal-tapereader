@@ -33,7 +33,8 @@
 #include <vector>
 
 namespace ssn {
-static const char* const VERSION = "1.3.0";   // 1.3.0 (Rassul 2026-12-17 07:48-08:04 CT "the candles dont respond to the scale", "i also dont see the chart highlighter and cross hairs", "it needs to act more like a chart", "there should be price indicated on the axis like on any regular chart", 07:57 "mouse scroll should work like a chart", "I want to see the levels liquidity above or below the session highs and lows that is in the read", 08:04 "Build"): the pane follows IRT's price axis (the host's price -> pixel), the last price line + its price on the axis, the crosshair and the candle under the mouse highlighted, the sessions up to the chart's last visible candle, the read levels' liquidity zones on the chart
+static const char* const VERSION = "1.3.1";   // 1.3.1 (Rassul 2026-12-17 09:08-09:11 CT "the chart doesn't respond to the x axis, you only implemented the y axis", "it should be like it is for the price chart", "i dont see the current price on the y axis , i cannot put the chart highlighter on the current session candle"): each candle spans its own candles on IRT's time axis (zoom, scroll and the highlighter as on the price chart; the axis fits the candles in view); texts by priority, none over another or over a candle (zoomed out the dates go first); the zones in the right margin; the axis tags fixed (host)
+// was static const char* const VERSION = "1.3.0";   // 1.3.0 (Rassul 2026-12-17 07:48-08:04 CT "the candles dont respond to the scale", "i also dont see the chart highlighter and cross hairs", "it needs to act more like a chart", "there should be price indicated on the axis like on any regular chart", 07:57 "mouse scroll should work like a chart", "I want to see the levels liquidity above or below the session highs and lows that is in the read", 08:04 "Build"): the pane follows IRT's price axis (the host's price -> pixel), the last price line + its price on the axis, the crosshair and the candle under the mouse highlighted, the sessions up to the chart's last visible candle, the read levels' liquidity zones on the chart
 // was static const char* const VERSION = "1.2.0";   // 1.2.0 (Rassul 2026-12-17 05:16 CT "are you looking for iqudity the way you look for it now for levels liquidity" -> "Column's way + 0.2 ADR"): the liquidity is measured as the Liquidity column's level rows measure it (last-hour lot-seconds per box vs the average box of its side; the biggest box in the zone), on the far side of the level out to 0.2 ADR, with pulled / filled
 // was static const char* const VERSION = "1.1.0";   // 1.1.0 (Rassul 2026-12-16 21:41-21:47 CT "arent you going to indicate the liquidity around those levels", "when yo umention the liqudition , describe its amount , so i know if its alot or a little", "the read has too many lines.. keep it simple , above below", "ok.. build", "are you giving .2 ADR allowance for liquidity so it is not exactly at the level"): the Above / Below lines end with the big orders resting within 0.2 ADR of the level and how much that is (Light / Moderate / Heavy / Very Heavy)
 // was VERSION = "1.0.0";
@@ -224,7 +225,7 @@ inline std::vector<Piece> liqPieces(const Liq& L, bool above) {
 
 // ---- layout (pixels; the host executes it) ---------------------------------------------------------------------------------------------------
 static const int DAYS = 5, LINE_H = 13, TEXT_H = 12;
-struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool bold = false; bool back = true; };   // back: a text on a dark backing   // k: 0 fill, 1 text, 2 line, 3 framed box
+struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool bold = false; bool back = true; int pri = 9; };   // (1.3.1) pri: a text's priority (0 first)   // back: a text on a dark backing   // k: 0 fill, 1 text, 2 line, 3 framed box
 struct View { int l = 0, t = 0, r = 0, b = 0; double tick = 0.25; int dec = 2; };
 inline int decimalsOf(double tick) { int d = 0; double t = tick; while (d < 6 && std::fabs(t - std::round(t)) > 1e-9) { t *= 10; ++d; } return d; }
 inline std::string px(double v, int dec) {   // "7,094.50"
@@ -284,7 +285,9 @@ inline Range rangeOf(const std::vector<Sess>& S, int from, int paneH, bool withR
 // (1.3.0) the chart hooks from the host: Y = IRT's price -> pixel for the pane (getVerticalDrawPosition: the candles follow the axis when it is
 // dragged or scrolled; the axis carries the prices, so no labels of our own); hiX = the mouse x (the candle under it is highlighted, -1 = none);
 // zones = draw the read levels' liquidity zones (only on the live view)
-struct Chart { std::function<int(double)> Y; int hiX = -1; bool zones = true; };
+// (1.3.1, Rassul 09:08 "the chart doesn't respond to the x axis") XS = a session's left / right pixel edges on IRT's time axis (false = not in view):
+// each candle spans its own candles of the chart, so zoom / scroll / IRT's highlighter work as on the price chart
+struct Chart { std::function<int(double)> Y; int hiX = -1; bool zones = true; std::function<bool(const Sess&, int&, int&)> XS; };
 inline unsigned mix(unsigned a, unsigned b, double t) {   // t of colour a over b (0x00RRGGBB)
     auto ch = [&](int sh) { const double x = t * (double)((a >> sh) & 0xFF) + (1 - t) * (double)((b >> sh) & 0xFF); return (unsigned)std::max(0.0, std::min(255.0, std::round(x))) << sh; };
     return ch(16) | ch(8) | ch(0); }
@@ -292,27 +295,35 @@ inline double wordShade(double r) { return r >= 4 ? 0.62 : r >= 3 ? 0.46 : r >= 
 // the pane: one candle per session in a row from the left, the price labels on the left (none with the host's axis); textW = the host's text width (bold 10 pt)
 template <class TW> inline std::vector<Prim> layout(const std::vector<Sess>& S, const View& v, TW textW, int* shownOut = nullptr, const Read* R = nullptr, const std::string& mkt = std::string(), Box* boxOut = nullptr, const Chart* ch = nullptr) {
     std::vector<Prim> P; if (S.empty() || v.r - v.l < 200 || v.b - v.t < 120) return P;
-    const int from = shownFrom(S, v.r - v.l);
-    const int n = (int)S.size() - from; if (shownOut) *shownOut = n;
-    const bool ax = ch && ch->Y;   // (1.3.0) IRT's axis
-    const Range g = rangeOf(S, from, v.b - v.t, true); if (!g.ok) return P;
+    const bool ax = ch && ch->Y;    // (1.3.0) IRT's price axis
+    const bool tx = ax && ch->XS;   // (1.3.1) IRT's time axis: each candle spans its own candles of the chart
+    const int padL = ax ? (tx ? 0 : 14) : 64, padR = 16;
+    // the candles shown: idx = the session, gx0 / gx1 = its span, bw = its body's width
+    std::vector<int> idx, gx0, gx1, gbw;
+    if (tx) { for (int i = 0; i < (int)S.size(); ++i) { int a = 0, b = 0; if (!ch->XS(S[(size_t)i], a, b) || b <= a || b < v.l || a > v.r) continue;
+            const int w = b - a; idx.push_back(i); gx0.push_back(a); gx1.push_back(b); gbw.push_back(std::max(2, w - std::min(12, (int)(w * 0.15)))); } }
+    else { const int from = shownFrom(S, v.r - v.l), n0 = (int)S.size() - from; const int cw = std::max(40, std::min(80, (v.r - v.l - padL - padR) / std::max(1, n0)));
+        for (int j = 0; j < n0; ++j) { const int x = v.l + padL + j * cw + cw / 2; idx.push_back(from + j); gx0.push_back(x - cw / 2); gx1.push_back(x + cw / 2); gbw.push_back(std::max(8, (int)(cw * 0.64))); } }
+    const int n = (int)idx.size(); if (shownOut) *shownOut = n; if (!n) return P;
+    Range g; { std::vector<Sess> V; for (int i : idx) V.push_back(S[(size_t)i]); g = rangeOf(V, 0, v.b - v.t, true); } if (!g.ok) return P;
     auto Y = [&](double p) { return ax ? ch->Y(p) : v.t + (int)std::lround((g.hi - p) / (g.hi - g.lo) * (double)(v.b - v.t)); };
-    const int padL = ax ? 14 : 64, padR = 16; const int cw = std::max(40, std::min(80, (v.r - v.l - padL - padR) / std::max(1, n)));
-    auto X = [&](int j) { return v.l + padL + j * cw + cw / 2; };
-    const int bwAll = std::max(8, (int)(cw * 0.64));
+    // each candle: its body (clipped to the pane) and its wick (the middle of its span, or of the part in view)
+    std::vector<int> bl(n), br(n), cx(n);
+    for (int j = 0; j < n; ++j) { const int mid = (gx0[j] + gx1[j]) / 2; bl[j] = std::max(v.l, mid - gbw[j] / 2); br[j] = std::min(v.r, mid + gbw[j] / 2); cx[j] = mid >= v.l && mid <= v.r ? mid : (bl[j] + br[j]) / 2; }
     // (1.3.0) the candle under the mouse: a faint band behind it
-    if (ch && ch->hiX >= 0) for (int j = 0; j < n; ++j) if (ch->hiX >= X(j) - cw / 2 && ch->hiX < X(j) + cw / 2) { Prim q; q.k = 0; q.x0 = X(j) - cw / 2 + 2; q.x1 = X(j) + cw / 2 - 2; q.y0 = v.t; q.y1 = v.b; q.col = mix(C_MUT, C_BACK, 0.16); P.push_back(q); }
-    std::vector<Prim> T;   // the texts, drawn after the candles with a dark backing
+    if (ch && ch->hiX >= 0) for (int j = 0; j < n; ++j) { const int a = std::max(v.l, gx0[j]), b = std::min(v.r, gx1[j]); if (ch->hiX >= a && ch->hiX < b) { Prim q; q.k = 0; q.x0 = a + 2; q.x1 = b - 2; q.y0 = v.t; q.y1 = v.b; q.col = mix(C_MUT, C_BACK, 0.16); if (q.x1 > q.x0) P.push_back(q); } }
+    std::vector<Prim> T;   // the texts, drawn after the candles with a dark backing, by priority (pri), none over another or over a candle
     // (1.3.0, Rassul 07:57 "I want to see the levels liquidity above or below the session highs and lows that is in the read") each read level: an amber
     // line from its session candle to the right; right of the newest candle its zone out to 0.2 ADR - offers red above a high, bids green below a low,
     // darker = heavier, the biggest resting wall a solid bar, the part past what the column covers outlined only; its label inside: "Heavy 140 bids 3.4x?",
-    // "filled 40 (30 min)". The last price: a thin line right of the newest candle (its price goes on the axis, host)
+    // "filled 40 (30 min)". The last price: a thin line right of the newest candle (its price goes on the axis, host).
+    // (1.3.1) on the time axis the zones go in the chart's right margin (right of the last candle): they need 110 px of it
     if (ax && R && R->ok) {
-        const int zx0 = X(n - 1) + cw / 2 + 14, zx1 = v.r - 6; const bool room = ch->zones && zx1 - zx0 >= 110;
+        const int zx0 = gx1[(size_t)(n - 1)] + (tx ? 10 : 14), zx1 = v.r - 6; const bool room = ch->zones && zx1 - zx0 >= 110;
         for (int side = 0; side < 2; ++side) { const Lvl* lv = side == 0 ? R->up : R->dn; if (!lv) continue; const Liq& L = side == 0 ? R->upL : R->dnL; const bool above = side == 0;
-            int src = -1; for (int i = from; i < (int)S.size(); ++i) if (S[(size_t)i].t1 == lv->from) { src = i - from; break; }
-            const int xa = src >= 0 ? X(src) + bwAll / 2 + 2 : v.l + padL, y = Y(lv->px);
-            if (y >= v.t && y <= v.b) { Prim q; q.k = 2; q.x0 = xa; q.x1 = room ? zx1 : v.r - 6; q.y0 = q.y1 = y; q.col = C_STOPS; P.push_back(q); }
+            int src = -1; for (int j = 0; j < n; ++j) if (S[(size_t)idx[(size_t)j]].t1 == lv->from) { src = j; break; }
+            const int xa = src >= 0 ? br[(size_t)src] + 2 : v.l + padL, y = Y(lv->px);
+            if (y >= v.t && y <= v.b) { Prim q; q.k = 2; q.x0 = xa; q.x1 = room ? zx1 : v.r - 6; q.y0 = q.y1 = y; q.col = C_STOPS; if (q.x1 > q.x0) P.push_back(q); }
             if (!room || L.st == 0 || L.st == 3 || !(L.cov1 > L.cov0)) continue;
             const double w = LIQ_ADR * (R->adr > 0 ? R->adr : 0); if (!(w > 0)) continue;
             const double far = above ? lv->px + w : lv->px - w, c = above ? std::min(far, L.cov1) : std::max(far, L.cov0);
@@ -327,25 +338,26 @@ template <class TW> inline std::vector<Prim> layout(const std::vector<Sess>& S, 
             else l1 = std::string(above ? "no big offers" : "no big bids") + (L.st == 4 ? " to the book's edge" : "");
             std::string l2; { const int ls = liqState(L); if (ls) { char b[64]; std::snprintf(b, sizeof b, "%s %lld (%s)", ls == 2 ? "filled" : "pulled", ls == 2 ? L.filled : L.pulled, ls == 2 ? "30 min" : "10 min"); l2 = b; } }
             const int ty1 = above ? y - 2 - (l2.empty() ? 1 : 2) * LINE_H : y + 3, ty2 = ty1 + LINE_H;
-            { Prim q; q.k = 1; q.x0 = zx0 + 6; q.y0 = ty1; q.x1 = q.x0 + textW(l1); q.y1 = ty1 + TEXT_H; q.col = L.st == 1 ? sc : C_MUT; q.s = l1; q.bold = true; T.push_back(q); }
-            if (!l2.empty()) { Prim q; q.k = 1; q.x0 = zx0 + 6; q.y0 = ty2; q.x1 = q.x0 + textW(l2); q.y1 = ty2 + TEXT_H; q.col = C_TEXT; q.s = l2; q.bold = true; T.push_back(q); } }
-        { const Sess& s = S.back(); const int y = Y(R->last); if (y >= v.t && y <= v.b) { Prim q; q.k = 2; q.x0 = X(n - 1) + bwAll / 2 + 2; q.x1 = v.r; q.y0 = q.y1 = y; q.col = mix(s.c >= s.o ? C_UP : C_DN, C_BACK, 0.55); P.push_back(q); } } }
+            { Prim q; q.k = 1; q.x0 = zx0 + 6; q.y0 = ty1; q.x1 = q.x0 + textW(l1); q.y1 = ty1 + TEXT_H; q.col = L.st == 1 ? sc : C_MUT; q.s = l1; q.bold = true; q.pri = 0; T.push_back(q); }
+            if (!l2.empty()) { Prim q; q.k = 1; q.x0 = zx0 + 6; q.y0 = ty2; q.x1 = q.x0 + textW(l2); q.y1 = ty2 + TEXT_H; q.col = C_TEXT; q.s = l2; q.bold = true; q.pri = 0; T.push_back(q); } }
+        { const Sess& s = S.back(); const int y = Y(R->last); if (y >= v.t && y <= v.b) { Prim q; q.k = 2; q.x0 = br[(size_t)(n - 1)] + 2; q.x1 = v.r; q.y0 = q.y1 = y; q.col = mix(s.c >= s.o ? C_UP : C_DN, C_BACK, 0.55); if (q.x1 > q.x0) P.push_back(q); } } }
     // the price labels (no grid): 5 round steps - (1.3.0) not with IRT's axis
     if (!ax) { const double span = g.hi - g.lo; double st = std::pow(10.0, std::floor(std::log10(span / 5))); for (double m : { 1.0, 2.0, 2.5, 5.0, 10.0 }) if (span / (st * m) <= 6) { st *= m; break; }
       for (double p = std::ceil(g.lo / st) * st; p <= g.hi; p += st) { const int y = Y(p); if (y < v.t + 6 || y > v.b - 6) continue;
-          Prim q; q.k = 1; q.x0 = v.l + 4; q.y0 = y - TEXT_H / 2; q.x1 = v.l + padL - 6; q.y1 = q.y0 + TEXT_H; q.col = C_MUT; q.s = px(p, v.dec <= 2 ? 0 : v.dec - 1); if (st < 1) q.s = px(p, v.dec); P.push_back(q); } }
-    auto text = [&](const std::string& s, int x, int yTop, unsigned col, bool bold, bool centre) { const int w = textW(s); Prim q; q.k = 1; q.x0 = centre ? x - w / 2 : x; q.y0 = yTop; q.x1 = q.x0 + w; q.y1 = yTop + TEXT_H; q.col = col; q.s = s; q.bold = bold; T.push_back(q); return w; };
-    for (int j = 0; j < n; ++j) { const int i = from + j; const Sess& s = S[(size_t)i]; const bool up = s.c >= s.o; const unsigned col = up ? C_UP : C_DN; const int x = X(j);
+          Prim q; q.k = 1; q.x0 = v.l + 4; q.y0 = y - TEXT_H / 2; q.x1 = v.l + padL - 6; q.y1 = q.y0 + TEXT_H; q.col = C_MUT; q.s = px(p, v.dec <= 2 ? 0 : v.dec - 1); if (st < 1) q.s = px(p, v.dec); q.pri = 0; P.push_back(q); } }
+    auto text = [&](const std::string& s, int x, int yTop, unsigned col, bool bold, bool centre, int pri) { const int w = textW(s); Prim q; q.k = 1; q.x0 = centre ? x - w / 2 : x; q.y0 = yTop; q.x1 = q.x0 + w; q.y1 = yTop + TEXT_H; q.col = col; q.s = s; q.bold = bold; q.pri = pri; T.push_back(q); return w; };
+    std::vector<Prim> O;   // (1.3.1) the candles' bodies and wicks: no text over them (but a letter inside its own body)
+    for (int j = 0; j < n; ++j) { const int i = idx[(size_t)j]; const Sess& s = S[(size_t)i]; const bool up = s.c >= s.o; const unsigned col = up ? C_UP : C_DN; const int x = cx[(size_t)j], bw = br[(size_t)j] - bl[(size_t)j];
         // wick and body
-        { Prim q; q.k = 0; q.x0 = x - 1; q.x1 = x + 1; q.y0 = Y(s.h); q.y1 = Y(s.l); q.col = col; P.push_back(q); }
-        const int bw = std::max(8, (int)(cw * 0.64)); const int yo = Y(s.o), yc = Y(s.c); int bt = std::min(yo, yc), bb2 = std::max(yo, yc); if (bb2 - bt < 2) bb2 = bt + 2;
-        { Prim q; q.k = 0; q.x0 = x - bw / 2; q.x1 = x + bw / 2; q.y0 = bt; q.y1 = bb2; q.col = col; P.push_back(q); }
+        { Prim q; q.k = 0; q.x0 = x - 1; q.x1 = x + 1; q.y0 = Y(s.h); q.y1 = Y(s.l); q.col = col; P.push_back(q); O.push_back(q); }
+        const int yo = Y(s.o), yc = Y(s.c); int bt = std::min(yo, yc), bb2 = std::max(yo, yc); if (bb2 - bt < 2) bb2 = bt + 2;
+        { Prim q; q.k = 0; q.x0 = bl[(size_t)j]; q.x1 = br[(size_t)j]; q.y0 = bt; q.y1 = bb2; q.col = col; P.push_back(q); O.push_back(q); }
         // its letter: white inside the body when it fits, else beside it in the candle's colour
-        if (bb2 - bt >= 15) { text(letter(s.kind), x, (bt + bb2) / 2 - TEXT_H / 2, C_WHITE, true, true); T.back().back = false; }   // white on the body, no backing
-        else text(letter(s.kind), x + bw / 2 + 4 + textW(letter(s.kind)) / 2, (bt + bb2) / 2 - TEXT_H / 2, col, true, true);
+        if (bb2 - bt >= 15 && bw >= 12) { text(letter(s.kind), x, (bt + bb2) / 2 - TEXT_H / 2, C_WHITE, true, true, 0); T.back().back = false; }   // white on the body, no backing
+        else text(letter(s.kind), br[(size_t)j] + 4 + textW(letter(s.kind)) / 2, (bt + bb2) / 2 - TEXT_H / 2, col, true, true, 0);
         // the name, and the date under a Day candle
-        text(kindName(s.kind), x, v.b - 2 * LINE_H - 4, C_MUT, false, true);
-        if (s.kind == DAY) text(dayLabel(s.day), x, v.b - LINE_H - 2, C_MUT, false, true);
+        text(kindName(s.kind), x, v.b - 2 * LINE_H - 4, C_MUT, false, true, 3);
+        if (s.kind == DAY) text(dayLabel(s.day), x, v.b - LINE_H - 2, C_MUT, false, true, 4);
         // penetrations: above the high (green), below the low (red); the second level under the first, without the prefix; Stops beyond them
         const Pen pn = pens(S, i, v.tick);
         for (int side = 0; side < 2; ++side) { const bool hi = side == 0; const std::vector<int>& L = hi ? pn.hi : pn.lo; const std::vector<std::string> lines = penLines(S, i, L, hi);
@@ -354,15 +366,24 @@ template <class TW> inline std::vector<Prim> layout(const std::vector<Sess>& S, 
             int left = 0;
             if (n2) { const std::string pre = penPrefix(S, i, hi); const int w0 = textW(lines[0]); left = x - w0 / 2; const int pw = textW(pre);
                 for (int k = 0; k < n2; ++k) { const int yTop = hi ? edge - (n2 - k) * LINE_H : edge + k * LINE_H;   // above: line 1 on top, line 2 next to the candle
-                    if (k == 0) text(lines[0], left, yTop, c2, true, false); else text(lines[k], left + pw, yTop, c2, true, false); } }
-            if (untaken(S, i, hi, v.tick)) { const int yTop = hi ? edge - (n2 + 1) * LINE_H : edge + n2 * LINE_H; text("Stops", x, yTop, C_STOPS, true, true); } } }
-    // texts last, each on a dark backing; a text that leaves the pane is not drawn
+                    if (k == 0) text(lines[0], left, yTop, c2, true, false, 2); else text(lines[k], left + pw, yTop, c2, true, false, 2); } }
+            if (untaken(S, i, hi, v.tick)) { const int yTop = hi ? edge - (n2 + 1) * LINE_H : edge + n2 * LINE_H; text("Stops", x, yTop, C_STOPS, true, true, 1); } } }
+    // the Cob levels read: top centre over the candles in view (the band above them is kept free for it)
+    Box bx; if (R && R->ok) { const int c = (std::max(v.l, gx0[0]) + std::min(v.r, gx1[(size_t)(n - 1)])) / 2; bx = readBox(*R, mkt, c, v.t + 3, v.l + 2, v.r - 2, v.dec, textW); if (!(bx.ok && bx.b <= v.b)) bx = Box(); }
+    // (1.3.1) texts last, by priority (letters and the zones' words, Stops, the levels taken, the names, the dates): a text that leaves the pane,
+    // or would sit over a text already placed, over another candle or under the read box, is not drawn (zoomed out: the dates go first)
+    std::stable_sort(T.begin(), T.end(), [](const Prim& a, const Prim& b) { return a.pri < b.pri; });
+    std::vector<Prim> K; auto hit = [](int ax0, int ay0, int ax1, int ay1, int bx0, int by0, int bx1, int by1) { return ax0 < bx1 && bx0 < ax1 && ay0 < by1 && by0 < ay1; };
     for (const Prim& q : T) { if (q.y0 < v.t || q.y1 > v.b || q.x0 < v.l || q.x1 > v.r) continue;
+        const int rx0 = q.x0 - 2, rx1 = q.x1 + 2, ry0 = q.y0, ry1 = q.y1 + 1; bool ok = true;
+        for (const Prim& k : K) if (hit(rx0, ry0, rx1, ry1, k.x0 - 2, k.y0, k.x1 + 2, k.y1 + 1)) { ok = false; break; }
+        if (ok && q.back) for (const Prim& o : O) if (hit(rx0, ry0, rx1, ry1, o.x0, o.y0, o.x1, o.y1)) { ok = false; break; }
+        if (ok && bx.ok && hit(rx0, ry0, rx1, ry1, bx.l, bx.t, bx.r, bx.b)) ok = false;
+        if (!ok) continue;
+        K.push_back(q);
         if (q.back) { Prim bk; bk.k = 0; bk.x0 = q.x0 - 2; bk.x1 = q.x1 + 2; bk.y0 = q.y0; bk.y1 = q.y1 + 1; bk.col = C_BACK; P.push_back(bk); }
         P.push_back(q); }
-    // the Cob levels read: top centre over the candles (the band above them is kept free for it)
-    if (R && R->ok) { const int cx = (X(0) - cw / 2 + X(n - 1) + cw / 2) / 2; const Box bx = readBox(*R, mkt, cx, v.t + 3, v.l + 2, v.r - 2, v.dec, textW);
-        if (bx.ok && bx.b <= v.b) { P.insert(P.end(), bx.P.begin(), bx.P.end()); if (boxOut) *boxOut = bx; } }
+    if (bx.ok) { P.insert(P.end(), bx.P.begin(), bx.P.end()); if (boxOut) *boxOut = bx; }
     return P; }
 
 // the status text (the host adds its own lines)

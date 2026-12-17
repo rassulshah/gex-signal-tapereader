@@ -17,18 +17,18 @@ static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS
 static bool has(const mock::Host& h, const std::string& t) { for (const auto& d : h.draws) if (d.type == "text" && d.text == t) return true; return false; }
 static std::string get(const std::string& p) { std::ifstream f(p); std::stringstream s; s << f.rdbuf(); return s.str(); }
 int main() {
-    chk(std::string(ssn::VERSION) == "1.3.0", "SessionCandlesLogic 1.3.0");
+    chk(std::string(ssn::VERSION) == "1.3.1", "SessionCandlesLogic 1.3.1");
     const std::string root = "ssnhost_tmp"; std::filesystem::remove_all(root);
     for (const char* d : { "", "/InvestorRT", "/InvestorRT/rtx", "/InvestorRT/rtx/lsFlexLevels" }) mkdir((root + d).c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
     mock::Host es; es.symbol = "ESH7"; es.root = "ES"; es.chart = "es3"; es.seconds = 180; es.tick = 0.25f; es.paneTop = 600; es.paneBottom = 1000; es.paneLeft = 0; es.paneRight = 2000; es.scaleLeft = 1940;   // (1.3.0) the mock scale rect 1940-2000
     { std::ifstream in("es3m_tail.txt"); long long t; double o, h, l, c, v;
       while (in >> t >> o >> h >> l >> c >> v) { mock::Bar b; b.time = (unsigned long)t; b.open = (float)o; b.high = (float)h; b.low = (float)l; b.close = (float)c; b.volume = (unsigned long)v; es.bars.push_back(b); } }
-    es.visFrom = (int)es.bars.size() - 200; es.visTo = (int)es.bars.size() - 1;
+    es.visFrom = -1; es.visTo = (int)es.bars.size() - 1;   // (1.3.1) first without visible candles from IRT: the 1.3.0 columns (the fallback)
     mock::current = &es; cppExtension* x = CreateExtension(); x->setup(); x->init();
     x->calc(0); es.draws.clear(); x->draw();
     // (1.3.0) IRT's axis: the mock maps prices as IRT would with the range scale() asks for (priceBase at the pane bottom, ppp pixels a point)
-    auto axis = [&]() { double lo = 0, hi = 0; x->scale(0, es.visTo, &lo, &hi); es.priceBase = (float)lo; es.ppp = (float)((es.paneBottom - es.paneTop) / (hi - lo)); };
+    auto axis = [&]() { double lo = 0, hi = 0; x->scale(std::max(0, es.visFrom), es.visTo, &lo, &hi); es.priceBase = (float)lo; es.ppp = (float)((es.paneBottom - es.paneTop) / (hi - lo)); };
     axis(); x->calc(0); es.draws.clear(); x->draw();
     SSNState* S = static_cast<SSNState*>(es.data);
     if (getenv("DRAWS")) { std::FILE* f = std::fopen(getenv("DRAWS"), "w"); for (const auto& d : es.draws) std::fprintf(f, "%s\t%d\t%d\t%d\t%d\t%06x\t%d\t%s\n", d.type.c_str(), d.x, d.y, d.r, d.b, (unsigned)d.color, d.fstyle, d.text.c_str()); std::fclose(f); }
@@ -62,7 +62,7 @@ int main() {
     // the status file
     S->statusCk = -100000; x->calc(0);
     const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/SessionCandles.status-ES-180.txt");
-    chk(st.rfind("lsSessionCandles 1.3.0", 0) == 0 && st.find("S,Wed 12/16,Asia,") != std::string::npos && st.find("lo<PDL") != std::string::npos, "status file");
+    chk(st.rfind("lsSessionCandles 1.3.1", 0) == 0 && st.find("S,Wed 12/16,Asia,") != std::string::npos && st.find("lo<PDL") != std::string::npos, "status file");
     chk(st.find("READ,4:00 PM,last 7041.00,above DH 7058.50,below DL 6948.75") != std::string::npos, "the read in the status: above DH 7058.50, below DL 6948.75");
     if (getenv("DUMP")) std::printf("%s", st.c_str());
     // (1.1.0 / 1.2.0) the liquidity at Above / Below from the Liquidity column's post (LRA_LQB_, 1.9.0: side, box low, lots, ratio, pulled, filled).
@@ -121,6 +121,39 @@ int main() {
             q.ratio = 0; q.filled = 0; q.pulled = 0; const std::vector<ssn::Piece> pq = ssn::liqPieces(q, false);
             chk(pq.size() == 2 && pq[1].s == "50 bids" && pq[1].col == ssn::C_UP, "resting lots with no ratio yet (just reloaded): the lots only, no word"); }
         bb::bbSet(key, std::string()); }
+    chk(!S->timeMode && S->place.find("columns") != std::string::npos, "no visible candles from IRT: the columns (" + S->place + ")");
+    // ---- (1.3.1) on IRT's time axis: 8 px a candle, the last 200 candles in view (x = 50 + (bar - first in view) x 8), the right margin after them
+    const int N = (int)es.bars.size(); es.visFrom = N - 200; es.visTo = N - 1; es.xFrom = es.visFrom; es.barW = 8; es.ppb = 8;
+    es.draws.clear(); x->draw(); axis(); es.draws.clear(); x->draw();   // the first draw on the time axis; then IRT asks scale() for the candles in view
+    if (getenv("DRAWS2")) { std::FILE* f = std::fopen(getenv("DRAWS2"), "w"); for (const auto& d : es.draws) std::fprintf(f, "%s\t%d\t%d\t%d\t%d\t%06x\t%d\t%s\n", d.type.c_str(), d.x, d.y, d.r, d.b, (unsigned)(d.type == "line" ? d.pen : d.color), d.fstyle, d.text.c_str()); std::fclose(f); }
+    chk(S->timeMode && S->place.find("time axis, right margin 354 px") != std::string::npos, "the time axis: " + S->place);
+    chk((es.xflags & DRAW_IN_SCALE) != 0, "(1.3.1) DRAW_IN_SCALE set as an EXTENDED flag (1.3.0 put it in setFlags: no tags in the axis)");
+    auto bodyOf = [&](const ssn::Sess& s) { const mock::Draw* b = nullptr; const unsigned col = s.c >= s.o ? ssn::C_UP : ssn::C_DN; const int yo = (int)(es.paneBottom - (s.o - es.priceBase) * es.ppp), yc = (int)(es.paneBottom - (s.c - es.priceBase) * es.ppp);
+        for (const auto& d : es.draws) if (d.type == "box" && d.color == (COLOR)col && d.x < es.scaleLeft && std::abs(d.y - std::min(yo, yc)) <= 1 && d.r - d.x > 4) b = &d;
+        return b; };
+    {   const ssn::Sess& ls = S->S.back(); long long b0 = 0, b1 = 0; ssnBarsOf(*S, ls, b0, b1);
+        const int L = 50 + (int)(std::max<long long>(b0, es.visFrom) - es.visFrom) * 8 - 4 - (int)(std::max<long long>(0, es.visFrom - b0)) * 8, Rr = 50 + (int)(b1 - es.visFrom) * 8 + 4;
+        const mock::Draw* b = bodyOf(ls); const int mid = (L + Rr) / 2, w = Rr - L, bw = std::max(2, w - std::min(12, (int)(w * 0.15)));
+        const int w1 = b ? b->r - b->x : 0;
+        chk(b && std::abs((b->x + b->r) / 2 - mid) <= 1 && std::abs((b->r - 1 - b->x) - bw) <= 2, "the newest session (" + std::string(ssn::kindName(ls.kind)) + ") spans its own candles to the last: body " + (b ? std::to_string(b->x) + "-" + std::to_string(b->r) : std::string("none")) + " vs span " + std::to_string(L) + "-" + std::to_string(Rr));
+        // zoom out (4 px a candle): the same session half as wide, still ending at the last candle
+        es.barW = 4; es.ppb = 4; axis(); es.draws.clear(); x->draw(); const mock::Draw* b2 = bodyOf(ls);
+        const int R2 = 50 + (int)(b1 - es.visFrom) * 4 + 2; chk(w1 > 0 && b2 && b2->r <= R2 + 1 && b2->r >= R2 - 12 && (b2->r - b2->x) * 2 <= w1 + 14, "zoomed out: half as wide (" + (b2 ? std::to_string(b2->r - b2->x) : std::string("-")) + " px), ends at the last candle");
+        es.barW = 8; es.ppb = 8; axis(); es.draws.clear(); x->draw(); }
+    {   // scroll back 100 candles: the candles move right by 800 px, the newest one runs past the pane (clipped), no read
+        const int k0 = es.visFrom, k1 = es.visTo; es.visFrom = k0 - 100; es.visTo = k1 - 100; es.xFrom = es.visFrom; axis(); es.draws.clear(); x->draw();
+        bool clip = false; for (const auto& d : es.draws) if (d.type == "box" && (d.color == (COLOR)ssn::C_UP || d.color == (COLOR)ssn::C_DN) && d.r == es.paneRight + 1 && d.r - d.x > 4) clip = true;
+        chk(!S->live && clip && !has(es, "Above"), "scrolled back 100 candles: the running session clipped at the pane's edge, no read");
+        es.visFrom = k0; es.visTo = k1; es.xFrom = k0; axis(); es.draws.clear(); x->draw(); chk(S->live && has(es, "Above"), "back: live, the read"); }
+    {   // zoomed far out (1 px a candle, 1,800 candles: about 4 days): every session in view drawn, no text over another or over a candle
+        const int k0 = es.visFrom; es.visFrom = N - 1800; es.xFrom = es.visFrom; es.barW = 1; es.ppb = 1; axis(); es.draws.clear(); x->draw();
+        int bodies = 0; for (const auto& d : es.draws) if (d.type == "box" && d.x < es.scaleLeft && (d.color == (COLOR)ssn::C_UP || d.color == (COLOR)ssn::C_DN) && d.r - d.x > 4) ++bodies;
+        const std::vector<ssn::Sess> V = ssnInView(*S, S->S.size(), es.visFrom, es.visTo);
+        std::vector<const mock::Draw*> T3; for (const auto& d : es.draws) if (d.type == "text") T3.push_back(&d);
+        bool clr = true; for (size_t i = 0; i < T3.size(); ++i) for (size_t j = i + 1; j < T3.size(); ++j) { const auto* a2 = T3[i]; const auto* b2 = T3[j]; if (a2->x < b2->r - 2 && b2->x < a2->r - 2 && a2->b - 12 < b2->b && b2->b - 12 < a2->b) { clr = false; std::printf("  overlap '%s' / '%s'\n", a2->text.c_str(), b2->text.c_str()); } }
+        bool over = false; for (const auto* t : T3) { if (t->color == (COLOR)ssn::C_WHITE) continue; for (const auto& d : es.draws) if (d.type == "box" && (d.color == (COLOR)ssn::C_UP || d.color == (COLOR)ssn::C_DN) && d.x < es.scaleLeft && t->x < d.r && d.x < t->r - 2 && t->b - 12 < d.b && d.y < t->b) { over = true; std::printf("  '%s' over a candle %d-%d\n", t->text.c_str(), d.x, d.r); } }
+        chk(bodies == (int)V.size() && V.size() >= 10 && clr && !over, "1 px a candle: " + std::to_string(bodies) + " candles (" + std::to_string(V.size()) + " sessions in view), no text over another or over a candle (" + std::to_string(T3.size()) + " texts)");
+        es.visFrom = k0; es.xFrom = k0; es.barW = 8; es.ppb = 8; axis(); es.draws.clear(); x->draw(); }
     // ---- (1.3.0) like a chart: IRT's axis, the last price on it, the crosshair, scrolling back, the zones
     {   chk(es.mmHi > es.mmLo && es.mmLo > 6000, "setMinMaxDrawPrice: the axis' autoscale fits the candles (" + std::to_string(es.mmLo) + " - " + std::to_string(es.mmHi) + ")");
         bool noOwn = true; for (const auto& d : es.draws) if (d.type == "text" && d.x < 60 && d.text.find(',') != std::string::npos && d.text.find('.') == std::string::npos) noOwn = false;
@@ -149,9 +182,9 @@ int main() {
         S->msMs -= 5000; es.draws.clear(); x->draw(); chk(!has(es, "7,000.00"), "no mouse for 1.5 s: no crosshair");
         // scrolled back to Tue 12/15 4:00 PM: the sessions that had started by then, no read, no zones
         const int keepTo = es.visTo; int k15 = -1; for (size_t i = 0; i < S->B.size(); ++i) if (S->B[i].t % 86400 == 16 * 3600 && S->B[i].t / 86400 == 1797292800LL / 86400) k15 = S->off + (int)i;   // Tue 12/15 4:00 PM
-        if (k15 >= 0) { es.visTo = k15; axis(); es.draws.clear(); x->draw();
+        if (k15 >= 0) { const int keepFrom = es.visFrom; es.visTo = k15; es.visFrom = k15 - 199; es.xFrom = es.visFrom; axis(); es.draws.clear(); x->draw();
             chk(!S->live && S->shownS < (int)S->S.size() && !has(es, "Above") && !has(es, "Cob levels \xB7 ES \xB7 4:00 PM"), "scrolled back: older sessions (" + std::to_string(S->shownS) + " of " + std::to_string(S->S.size()) + "), no read");
-            es.visTo = keepTo; axis(); es.draws.clear(); x->draw(); chk(S->live && has(es, "Above"), "back at the newest candle: live, the read again"); }
+            es.visTo = keepTo; es.visFrom = keepFrom; es.xFrom = keepFrom; axis(); es.draws.clear(); x->draw(); chk(S->live && has(es, "Above"), "back at the newest candle: live, the read again"); }
         else chk(false, "a 4:00 PM candle to scroll to"); }
     // ---- (1.3.0) the read levels' liquidity zones: the post of 1.2.0's test (offers 7058 3.4x 60 filled ... ; bids none at 6940, 80 pulled)
     {   const std::string key = bb::key("LRA_LQB_", "ESH7", 180, "es3");

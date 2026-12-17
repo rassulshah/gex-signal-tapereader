@@ -44,7 +44,7 @@ struct Host {
     std::vector<Bar> bars; void* data; bool noSlot; float tick; int seconds; int marginOpt = 0, marginSets = 0, marginRefused = 0; bool ppbOpt = false, inPre = false;   /* (second review H3b) setChartOption only inside preCalc / parmsApply */   // (lsLiquidityColumn 1.5.0) OPT_RIGHT_MARGIN
     std::string symbol,root,period,chart,directory;
     int parms[16]; int listIndex=0; int lists[16]; int boxes[16]; float floats[16]; bool floatSet[16]; int listSets=0, valueSets=0, boxSets=0; bool ignoreSets=false; int box6=1; float lineParm=1.5f, spikeAvg=2.0f, spikeJump=1.5f; int invalidates=0; unsigned long flags=0, xflags=0; int visFrom=-1, visTo=-1; int ppb=10; int faultBar=-1; int rowCalls,statsCalls; std::vector<Draw> draws;
-    float priceBase = 80; float ppp = 20; float mmLo = 0, mmHi = 0; int paneTop,paneBottom,paneLeft,paneRight,scaleLeft;   // ppp: pixels per price unit (2026-12-17 lsSessionCandles 1.3.0); mmLo / mmHi: setMinMaxDrawPrice
+    float priceBase = 80; float ppp = 20; int xFrom = 0; float mmLo = 0, mmHi = 0; int paneTop,paneBottom,paneLeft,paneRight,scaleLeft;   // ppp: pixels per price unit (2026-12-17 lsSessionCandles 1.3.0); mmLo / mmHi: setMinMaxDrawPrice
     COLOR ink; COLOR pen = 0x00FFFFFF; int penW = 1; int barW = 10;   // pen: starts WHITE (the outline Rassul saw if a box is drawn with the pen left in effect)
     int fid = 0, fsize = 0, fstyle = 0;   // bar spacing (px) and the current font, for the render check
     Host():data(NULL),noSlot(false),tick(1),seconds(60),symbol("ESZ26"),root("ES"),period("1 min"),chart("test"),rowCalls(0),statsCalls(0),paneTop(0),paneBottom(1000),paneLeft(0),paneRight(2000),scaleLeft(1980),ink(0){parms[0]=20;parms[1]=1;parms[2]=9;parms[3]=0;parms[4]=10;parms[5]=0;parms[6]=1000;parms[7]=0; for(int k=8;k<16;++k)parms[k]=0; for(int k=0;k<16;++k){lists[k]=-99;boxes[k]=0;floats[k]=0;floatSet[k]=false;}}
@@ -81,7 +81,7 @@ public:
     };
     struct PNT {
         short h,v;
-        int set(int bar,float price,int=0) { h=static_cast<short>(50+bar*mock::current->barW); v=static_cast<short>(mock::current->paneBottom-(price-mock::current->priceBase)*mock::current->ppp); return 0; }
+        int set(int bar,float price,int=0) { h=static_cast<short>(50+(bar-mock::current->xFrom)*mock::current->barW); v=static_cast<short>(mock::current->paneBottom-(price-mock::current->priceBase)*mock::current->ppp); return 0; }
         void setDrawPosition(){ mock::current->draws.push_back(mock::Draw("move",h,v)); }   /* (lsLiquidityColumn test) the start of the next line */ void drawLineTo(){ mock::current->draws.push_back(mock::Draw("line",h,v)); mock::current->draws.back().pen=mock::current->pen; }
         int showHelpTip(const char* s){ mock::current->draws.push_back(mock::Draw("tip",h,v,s)); return 0; } int hideHelpTip(){ mock::current->draws.push_back(mock::Draw("tipoff",h,v)); return 0; }   // (1.22.0) the info icon
     };
