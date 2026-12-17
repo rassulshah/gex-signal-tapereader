@@ -58,7 +58,7 @@ static void run(const char* name, const swc::Engine& E, bool htf) {
         chk(c1 > 0 && c2 == 0, std::string(name) + ": the pane's Cob tags follow gateC (" + std::to_string(c1) + ")"); }
 }
 int main() {
-    chk(std::string(swc::VERSION) == "2.3.1" && std::string(aln::VERSION) == "1.4.0", "Price Wave 2.0.4, AlignRead 1.2.0");
+    chk(std::string(swc::VERSION) == "2.3.2" && std::string(aln::VERSION) == "1.5.0", "Price Wave 2.3.2, AlignRead 1.5.0");
     { const auto B = load("es3m_align_1211.txt"); swc::Engine E; E.setMarket("ES", 0.25, 180); for (const auto& b : B) E.addBar(b); run("ES 3m", E, false); }
     { const auto B = load("eu3m_1216.txt"); swc::Engine E; E.setMarket("EU", 0.00005, 180); for (const auto& b : B) E.addBar(b); run("6E 3m", E, false); }
     { const auto B = load("es3h_1214_bars.txt"); swc::Engine E; E.htfMode = true; E.setMarket("ES", 0.25, 10800); for (const auto& b : B) E.addBar(b); if (E.B.size() > 60) run("ES 3h", E, true); else chk(false, "ES 3h fixture"); }
@@ -81,7 +81,7 @@ int main() {
             chk(cnt(false, true) == 11 && cnt(true, false) == 0, "daily only: the Cob's Tbo and R drawn; daily + 3-hour only: not"); } }
     {   // (AlignRead 1.4.0, Price Wave 2.0.9) showD = the Cob gate: 9:30 AM - 4 PM CT, the 3-hour with the Cob, the daily not against it; show = daily + 3-hour
         aln::Tl T; T.ms = 1; const long long t = 1795426380; T.curS = aln::sess(t); T.curK = aln::bkey(t);   // Mon 11/23 9:33 AM
-        T.dNow = 1; T.hNow = -1; chk(!aln::showD(T, t, 1) && !aln::showD(T, t, -1) && !aln::show(T, t, 1) && !aln::show(T, t, -1), "D green, 3H red: no Cob (bull: 3H against; bear: daily against), nothing else");
+        T.dNow = 1; T.hNow = -1; chk(!aln::showD(T, t, 1) && !aln::showD(T, t, -1) && !aln::show(T, t, 1) && aln::show(T, t, -1), "D green, 3H red: no Cob (bull: 3H against; bear: daily against); (2.3.2) the bearish 3H signals yes");
         T.dNow = -1; T.hNow = 1; chk(!aln::showD(T, t, -1) && !aln::showD(T, t, 1), "D red, 3H green: no Cob");
         T.dNow = 0; T.hNow = 1; chk(aln::showD(T, t, 1) && !aln::showD(T, t, -1), "grey daily, 3H green: the bullish Cob (the daily not against it)");
         T.dNow = 0; T.hNow = 0; chk(!aln::showD(T, t, 1) && !aln::showD(T, t, -1), "grey 3-hour: no Cob");
@@ -92,7 +92,7 @@ int main() {
         H.H.push_back(std::make_pair(T.curK - 1, -1));
         chk(aln::showD(H, t, -1) && !aln::showD(H, t, 1), "an earlier candle: the colours of its own time (the day and the 3-hour candle closed before it: red / red)");
         aln::Reader R; chk(R.showD(t, 1) && R.showD(t, -1), "no post read yet: drawn as before");
-        aln::Tl P = T; P.dNow = 0; P.hNow = -1; const std::string ps = aln::encode(P); R.read(&ps, 2); chk(R.ever && R.showD(t, -1) && !R.showD(t, 1) && !R.show(t, -1), "Reader: D grey 3H red - the bearish Cob yes, the 3H + daily signals no");
+        aln::Tl P = T; P.dNow = 0; P.hNow = -1; const std::string ps = aln::encode(P); R.read(&ps, 2); chk(R.ever && R.showD(t, -1) && !R.showD(t, 1) && R.show(t, -1) && !R.show(t, 1), "Reader: D grey 3H red - the bearish Cob yes, (2.3.2) the bearish 3H signals yes");
         chk(!R.showD(t + 3 * 3600, -1), "Reader: a candle newer than the post's 3-hour candle hidden"); }
     std::printf("%s %d pass, %d fail\n", nf ? "FAILED" : "ALL PASS", np, nf); return nf ? 1 : 0;
 }

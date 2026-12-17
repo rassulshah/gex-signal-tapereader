@@ -55,8 +55,8 @@ int main() {
         chk(S->tl.dNow == 1 && S->tl.hNow == 1, "both charts green: the timeline's current colours green");
         std::map<std::string, int> by; drawn(&by);
         // every drawn Rly / Cob in the current bucket is bullish: none of the visible waves in this session drawn bearish
-        const swc::Engine& T = S->vOk ? S->V : S->E; int bearNow = 0; for (const swc::Wave& w : T.W) if ((w.rly || w.cob) && w.e >= 0 && aln::sess(T.B[(size_t)w.e].t) >= S->tl.curS && w.dir < 0 && aln::show(S->tl, T.B[(size_t)w.e].t, w.dir)) ++bearNow;
-        chk(bearNow == 0, "both green: no bearish Rly / Cob passes the gate today"); }
+        const swc::Engine& T = S->vOk ? S->V : S->E; int bearNow = 0; for (const swc::Wave& w : T.W) if ((w.rly || w.cob) && w.e >= 0 && aln::bkey(T.B[(size_t)w.e].t) >= S->tl.curK && w.dir < 0 && aln::show(S->tl, T.B[(size_t)w.e].t, w.dir)) ++bearNow;
+        chk(bearNow == 0, "both green: no bearish Rly / Cob passes the gate in the current 3-hour candle (2.3.2: the 3-hour alone)"); }
     {   // no timeline (e.g. a chart with too few days, before the first read): nothing drawn
         S->tlOk = false; S->alMs = swcSteady() + 100000; const int n = drawn(); chk(n == 0, "no timeline: no badge (" + std::to_string(n) + ")"); S->alMs = -100000; }
     {   // everything in sync the bullish way (a test timeline): the drawn Rly / Cob = the logic's bullish ones

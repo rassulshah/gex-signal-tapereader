@@ -1,4 +1,4 @@
-// t_bo231.cpp - Price Wave 2.3.1 (Rassul 2026-12-17 07:10-07:12 CT "you can have tpoc tlpoc for breakout waves , which means your can also have
+// t_bo231.cpp - Price Wave 2.3.2 (Rassul 2026-12-17 07:10-07:12 CT "you can have tpoc tlpoc for breakout waves , which means your can also have
 // reversals", "go", "isn't this a breakout", "Yes, include it", "since it is more, we will leave it") on ES Dec 15 5:03 PM - Dec 17 7:06 AM
 // (es3m_1217.txt, IRT store): the 12:27 AM BO after the 12:15 AM one-tick close and the close back under; a BO wave's Tpoc and its R; the
 // 6:27 AM BO wave's pullbacks stay without a test (the bigger-wave stop on printed ratios).
@@ -10,7 +10,7 @@ static int np = 0, nf = 0;
 static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS" : "FAIL", m.c_str()); if (c) ++np; else ++nf; }
 static long long ct(int d, int h, int m) { return (long long)(1797465600LL + (long long)(d - 17) * 86400 + h * 3600 + m * 60); }   // 2026-12-17 00:00 local as epoch
 int main() {
-    chk(std::string(swc::VERSION) == "2.3.1", "SweepCobLogic 2.3.1");
+    chk(std::string(swc::VERSION) == "2.3.2", "SweepCobLogic 2.3.1");
     swc::Engine E; E.rrGate = false; E.setMarket("ES", 0.25, 180);
     { std::ifstream in("es3m_1217.txt"); std::string line; while (std::getline(in, line)) { if (line.empty() || line[0] == '#') continue; swc::Bar b; if (std::sscanf(line.c_str(), "%lld %lf %lf %lf %lf %lf", &b.t, &b.o, &b.h, &b.l, &b.c, &b.v) == 6) E.addBar(b); } }
     chk(E.B.size() == 743, "ES Dec 15 5:03 PM - Dec 17 7:06 AM read (" + std::to_string(E.B.size()) + " candles)");

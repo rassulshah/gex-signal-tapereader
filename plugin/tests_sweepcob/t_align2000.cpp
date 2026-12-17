@@ -43,8 +43,8 @@ int main() {
         auto sh = [&](int dd, int hh, int dir) { G.dNow = dd; G.hNow = hh; return aln::show(G, 100LL * 86400 + 10 * 3600, dir); };
         chk(sh(1, 1, 1) && !sh(1, 1, -1), "both green: bullish shown, bearish hidden");
         chk(sh(-1, -1, -1) && !sh(-1, -1, 1), "both red: bearish shown, bullish hidden");
-        chk(!sh(1, -1, 1) && !sh(1, -1, -1) && !sh(-1, 1, 1), "mixed: nothing");
-        chk(!sh(0, 1, 1) && !sh(1, 0, 1) && !sh(0, 0, 1) && !sh(0, -1, -1), "grey daily or grey 3H: nothing (20:2x 'Hide (as agreed)')");
+        chk(!sh(1, -1, 1) && sh(1, -1, -1) && sh(-1, 1, 1) && !sh(-1, 1, -1), "(Price Wave 2.3.2, Rassul 09:31 \"lets limit this just to the 3 hr\") mixed: the 3-hour decides");
+        chk(sh(0, 1, 1) && !sh(1, 0, 1) && !sh(0, 0, 1) && sh(0, -1, -1) && !sh(-1, 0, -1), "(2.3.2) a grey daily does not matter; a grey 3H: nothing");
         chk(aln::key("ES") == "LRA_ALN_ES" && aln::key("E-U") == "LRA_ALN_EU", "the board key");
     }
     // ---- 3. alignOf's histories = an independent walk; a 3-hour chart's own days
