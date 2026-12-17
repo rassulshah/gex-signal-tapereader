@@ -11,7 +11,7 @@ static int fails = 0, passes = 0;
 #define CHECK(c, msg) do { if (c) ++passes; else { ++fails; std::printf("FAIL %s (line %d)\n", msg, __LINE__); } } while (0)
 static long long T(int d, int hh, int mm) { return 1797465600LL + (long long)(d - 17) * 86400 + hh * 3600 + mm * 60; }   // Dec d, local seconds
 int main() {
-    CHECK(std::string(bsr::VERSION) == "1.4.0" && bsr::RTH_RUNS, "BarStopRun 1.4.0, RTH runs on");
+    CHECK(std::string(bsr::VERSION) == "1.5.0" && bsr::RTH_RUNS, "BarStopRun 1.5.0, RTH runs on");
     std::vector<bsr::Bar> A; { std::ifstream in("eu3m_1217.txt"); bsr::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) A.push_back(b); }
     CHECK(A.size() == 2000 && A.back().t == T(17, 10, 45), "fixture: 2,000 candles to 10:45 AM");
     const std::vector<bsr::Lv> L = { {"PDH", 1.07545}, {"PDL", 1.07040}, {"AsiaHI", 1.07255}, {"AsiaLO", 1.07075}, {"LonHI", 1.07630}, {"LonLO", 1.07160},

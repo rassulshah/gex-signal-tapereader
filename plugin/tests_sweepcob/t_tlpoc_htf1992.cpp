@@ -32,7 +32,7 @@ static swc::Engine eng(int sg, bool htf, double pl, double ph, double lpBefore, 
 }
 static void all(swc::Engine& T) { swc::markTpoc(T); swc::markTLpoc(T); swc::markToi(T); swc::markDeeper(T); swc::markRev(T); }
 int main() {
-    chk(std::string(swc::VERSION) == "2.4.2", "VERSION 1.99.3");
+    chk(std::string(swc::VERSION) == "2.5.0", "VERSION 1.99.3");
     chk(swc::TLPOC_HTF_ATR == 0.20, "the 3-hour allowance 0.20 ATR");
     for (int sg : { 1, -1 }) {
         const std::string side = sg > 0 ? "(bullish) " : "(bearish) ";

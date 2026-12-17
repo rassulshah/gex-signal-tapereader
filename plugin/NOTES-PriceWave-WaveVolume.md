@@ -911,3 +911,26 @@ Rassul 15:10 "we need a distinct color for sr badges , what do you suggest"; sr-
   - t_hl240 has 1 fail (header versions, line 134), the same before this change;
   - MinGW at baseline: SweepCob 8, SweepCobZig 10, PriceWaveHTF 10, HodLod 1.
   - No separate review (small change).
+
+## Price Wave 2.5.0 / BarStopRun 1.5.0 - the stop run at every Cob origin (2026-12-17)
+Rassul 15:13 "also make sure you look for the stoprun no matter the level around the origin of the cobs , do you understand !"; 15:32 "Yes" (cob-origin-sr-mockup.html).
+- Every Cob of the session (Engine W, cob): its origin is checked for a stop run on the level the Cob swept that is nearest the origin's extreme (Engine::nearestSwept: S1 / S2 / R1 / R2 from the 3-hour snapshot, key levels from the session's own). This is checked whether or not the origin is a session / RTH extreme, and whether or not the level is on the SR level list (bsr::cobRuns).
+- The SR candle is the origin or one of the 2 before it:
+  - past the level, with the SR volume (BV 50+, BVMax 99+ or VolTH 2.0x and more than the candle before), the biggest BVMax;
+  - else the 1.4.0 spike: a volume candle into the level, before the origin, that stopped short of it.
+- The confirming candle works as for every SR (SRc when the SR candle confirms itself; for a spike, the origin or after).
+- A close back across the level must come within 2 candles of the SR candle or the origin.
+- An origin with a stop-run badge of its side already (the origin +- 2 candles) is left alone.
+- The badges join Price Wave's own (bsrM): same drawing, latest per wave, the RS box's SR row; the status line LRA_BSR_ adds "cob origins N".
+- Dec 1-17, ES / NQ / GC / CL / 6E, 52 Cobs:
+  - 10 already had an SR at the origin;
+  - 4 new: ES 12-8 8:33 PHL (the RTH open candle), NQ 12-3 4:03 AM S1, GC 12-2 7:45 AM R1, 6E 12-7 5:48 AM R2;
+  - 38 without: 28 no volume, 6 no confirming candle, 4 no close back.
+- Copper Dec 14 (t_bsr_host198) gains SRc LonLO 8:33.
+- Tests:
+  - t_cobsr250 12 (the rule both sides, the spike, no volume / no close back / not past / already badged; GC Dec 17: nearestSwept = LonLO 3689.4 at the 9:09 origin, no second badge next to SR LonLO 9:03);
+  - t_bsr_host198 12 (7 badges);
+  - t_bsr240 21, t_bsr198 47, t_srb 15, t_done2007 31;
+  - version literals 2.4.2 -> 2.5.0 in 17 tests;
+  - MinGW at baseline.
+  - No separate review (small change).

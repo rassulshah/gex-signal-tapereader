@@ -52,7 +52,8 @@
 #include <vector>
 
 namespace bsr {
-static const char* const VERSION = "1.4.0";   // 1.4.0 the climax spike (Rassul 2026-12-17 13:52 "go"); was "1.3.0" RTH_RUNS (11:10); was "1.2.0"
+static const char* const VERSION = "1.5.0";   // 1.5.0 the stop run at every Cob origin (Rassul 2026-12-17 15:13 / 15:32 CT)
+// was static const char* const VERSION = "1.4.0";   // 1.4.0 the climax spike (Rassul 2026-12-17 13:52 "go"); was "1.3.0" RTH_RUNS (11:10); was "1.2.0"
 static const int BV_MIN = 50;          // his 12-11 rule (Stop Spike SR_BV_MIN): BV (all candles) 50+ ...
 static const int BVMAX_MIN = 99;       // ... or BVMax 99+ (1.2.0, 17:46 "change it to BV 50+ or BV Max 99+"; 99 = the Volume pane's cap, shown "99+")
 static const int BVM_CAP = 99, BVM_LOOK = 1500;   // (1.1.0) as VolRangeLogic CAP / LOOK: counts stop at 99, at most 1500 candles back
@@ -248,6 +249,62 @@ inline std::vector<spm::Mark> calls(const std::vector<Bar>& B, const std::vector
         }
     }
     (void)rk;   // (1.3.0) a decided badge is never removed (the no-repaint test); the host keeps the latest per Price Wave wave
+    std::sort(out.begin(), out.end(), [](const spm::Mark& a, const spm::Mark& b) { return a.t != b.t ? a.t < b.t : a.c < b.c; });
+    return out;
+}
+// (1.5.0, Rassul 2026-12-17 15:13 CT "also make sure you look for the stoprun no matter the level around the origin of the cobs , do you understand !",
+// 15:32 "Yes") a stop run at every Cob ORIGIN, whatever level the Cob swept (a key level, S1 / S2 / R1 / R2) and whether or not the origin is a
+// session / RTH extreme: the SR candle is the origin candle or one of the 2 before it -
+//   past the level (a tick through it) with the volume (BV 50+, BVMax 99+ or VolTH 2.0x and more than the candle before), the one with the biggest BVMax;
+//   else (1.4.0's spike) a candle into the level that stopped short of it, before the origin, with that volume;
+// the confirming candle as calls() (green for a low, the SR candle itself = SRc; a spike: the origin or after); a close back across the level
+// within 2 candles of the SR candle or the origin. An origin that already has a stop-run badge of its side (the origin or 2 candles either side) is left alone.
+struct CobO { long long t = 0; int side = 0; double px = 0; std::string name; };   // t = the origin candle's END; side -1 = a low origin (a Cob up), +1 = a high origin
+inline std::vector<spm::Mark> cobRuns(const std::vector<Bar>& B, const std::vector<CobO>& C, double tick, const std::vector<spm::Mark>& have,
+                                      std::vector<Why>* why = nullptr, int bvMin = BV_MIN) {
+    std::vector<spm::Mark> out; const int n = (int)B.size();
+    if (n < 4 || !(tick > 0) || C.empty()) return out;
+    const BvStats bst = bvStats(B); const std::vector<int>& bv = bst.mx; const std::vector<int>& bva = bst.all;
+    const double eps = tick * 0.25;
+    auto ext = [&](int i, int s) { return s < 0 ? B[(size_t)i].l : B[(size_t)i].h; };
+    auto beyond = [&](double a, double b, int s) { return s < 0 ? a <= b - tick + eps : a >= b + tick - eps; };
+    auto idx = [&](long long t) { int lo = 0, hi = n - 1; while (lo <= hi) { const int md = (lo + hi) / 2; if (B[(size_t)md].t == t) return md; if (B[(size_t)md].t < t) lo = md + 1; else hi = md - 1; } return -1; };
+    auto fail = [&](const CobO& c, const std::string& w) { if (why) { Why y; y.t = c.t; y.side = c.side; y.lvl = "Cob " + c.name; y.why = w; why->push_back(y); } };
+    for (const CobO& c : C) {
+        const int o = idx(c.t), s = c.side; if (o < 1 || (s != -1 && s != 1) || !(c.px > 0) || !std::isfinite(c.px)) continue;
+        const long long ta = B[(size_t)std::max(0, o - 2)].t, tb = B[(size_t)std::min(n - 1, o + 2)].t;
+        bool dup = false;
+        for (const spm::Mark& m : have) if (!m.c && m.side == s && m.t >= ta && m.t <= tb) { dup = true; break; }
+        for (const spm::Mark& m : out) if (!m.c && m.side == s && m.t >= ta && m.t <= tb) { dup = true; break; }
+        if (dup) continue;
+        if (!beyond(ext(o, s), c.px, s)) { fail(c, "the origin did not trade past " + c.name); continue; }
+        int pick = -1, spk = -1, best_bv = -1, best_all = -1;
+        for (int k = std::max(1, o - PIVOT_BARS); k <= o; ++k) {
+            const bool past = beyond(ext(k, s), c.px, s);
+            const bool spike = !past && k < o && (s < 0 ? B[(size_t)k].c < B[(size_t)k].o : B[(size_t)k].c > B[(size_t)k].o);
+            if (!past && !spike) continue;
+            best_bv = std::max(best_bv, bv[(size_t)k]); best_all = std::max(best_all, bva[(size_t)k]);
+            double pv = NAN; const double th = volTh(B, k, &pv);
+            const bool thOk = std::isfinite(th) && th >= VOLTH_MIN - 1e-9 && std::isfinite(pv) && B[(size_t)k].v > pv;
+            if (bva[(size_t)k] < bvMin && bv[(size_t)k] < BVMAX_MIN && !thOk) continue;
+            if (spike) { if (spk < 0 || bv[(size_t)k] >= bv[(size_t)spk]) spk = k; continue; }
+            if (pick < 0 || bv[(size_t)k] >= bv[(size_t)pick]) pick = k;
+        }
+        const bool isSpike = pick < 0 && spk >= 0; if (isSpike) pick = spk;
+        if (pick < 0) { fail(c, "BV " + std::to_string(std::max(0, best_all)) + ", BVMax " + std::to_string(std::max(0, best_bv)) + ": no volume"); continue; }
+        const int d0 = isSpike ? o - pick : 0;
+        int conf = -1;
+        for (int d = d0; d <= 2 && pick + d < n; ++d) {
+            const Bar& x = B[(size_t)pick + (size_t)d]; const int col = x.c > x.o ? -1 : (x.c < x.o ? 1 : 0);
+            if (col == s || (d < 2 && std::fabs(x.c - x.o) <= tick + eps)) { conf = d; break; }
+        }
+        if (conf < 0) { if (pick + 2 < n) fail(c, "no confirming candle"); continue; }
+        const int backTo = std::max(pick + 2, o + 2); bool back = false;
+        for (int d = d0; pick + d <= backTo && pick + d < n && !back; ++d) { const double x = B[(size_t)pick + (size_t)d].c; back = s < 0 ? x > c.px : x < c.px; }
+        if (!back) { if (backTo < n) fail(c, "no close back across " + c.name); continue; }
+        spm::Mark m; m.t = B[(size_t)pick].t; m.side = s; m.self = conf == 0; m.lvl = c.name; m.sr = m.t; out.push_back(m);
+        if (conf > 0) { spm::Mark k2; k2.t = B[(size_t)pick + (size_t)conf].t; k2.side = s; k2.c = true; k2.sr = m.t; out.push_back(k2); }
+    }
     std::sort(out.begin(), out.end(), [](const spm::Mark& a, const spm::Mark& b) { return a.t != b.t ? a.t < b.t : a.c < b.c; });
     return out;
 }

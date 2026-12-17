@@ -43,7 +43,8 @@
 #include "AlignRead.h"        // (2.0.0) the rotations-in-sync gate (aln), shared with lsBreakout / lsCobSignal
 
 namespace swc {
-static const char* const VERSION = "2.4.2";   // 2.4.2 the SR badges white (green / red text) and on the banner board (LRA_SRX_) so lsHodLod keeps off them (Rassul 2026-12-17 15:13 CT)
+static const char* const VERSION = "2.5.0";   // 2.5.0 the stop run at every Cob origin (BarStopRun 1.5.0 cobRuns, nearestSwept; Rassul 2026-12-17 15:13 / 15:32 CT)
+// was static const char* const VERSION = "2.4.2";   // 2.4.2 the SR badges white (green / red text) and on the banner board (LRA_SRX_) so lsHodLod keeps off them (Rassul 2026-12-17 15:13 CT)
 // was static const char* const VERSION = "2.4.1";   // 2.4.1 BarStopRun 1.4.0: the climax spike SR candle (Rassul 2026-12-17 13:52 "go")
 // was static const char* const VERSION = "2.4.0";   // 2.4.0 (Rassul 2026-12-17 10:49-10:51 CT "we are going to go back to the prior definition but require it to sweep a previously unswept level", "lets use this cob definition"): a Cob = the Dec 14 definition (1.95 - 1.99: the swept level, ratio 1.8, the 50-candle extreme, the shape, beats the prior wave) + the swept level still had its stops (2.1.0, CWH / CWL kept); NO rotation gate on Cobs or what hangs off them (Lvp, the tests of its pullbacks, its R, the Cob box / Signal chip; 2.0.4 - 2.3.2: showD). The 3-hour chart's Rly / BO gate = its 3-hour colour alone (as 2.3.2 on the 3-minute chart). lsCobSignal unchanged
 // was static const char* const VERSION = "2.3.2";   // 2.3.2 (Rassul 2026-12-17 09:31-09:32 CT "right now breakouts and rly s need alignment with the dly and the 3hr, lets limit this just to the 3 hr", "yes go"): Rly, BO / BD and their pullback tests / R need only the 3-hour 3-MA colour their way (AlignRead 1.5.0); the Cob gate unchanged
@@ -356,6 +357,25 @@ struct Engine {
             const bool beyond = low ? b.l < x - eps : b.h > x + eps, back = low ? (b.c > x || c2 > x) : (b.c < x || c2 < x);
             if (beyond && back) { if (!out.empty()) out += "/"; out += nm; } }
         return out;
+    }
+    // (2.5.0, Rassul 2026-12-17 15:13 CT "make sure you look for the stoprun no matter the level around the origin of the cobs", 15:32 "Yes") of the
+    // levels a Cob swept (w.lv, "/"-joined), the one nearest its origin's extreme and its price (S1 / S2 / R1 / R2 from the 3-hour snapshot at the
+    // origin, the key levels from the session's own); none found = ("", 0)
+    std::pair<std::string, double> nearestSwept(const Wave& w) const {
+        const int p0 = w.s, n = (int)B.size(); if (p0 < 0 || p0 >= n || w.lv.empty() || hs.size() != B.size() || cls.size() != B.size()) return std::make_pair(std::string(), 0.0);
+        const int j = w.conf >= 0 && w.conf < n ? w.conf : (w.e >= 0 && w.e < n ? w.e : p0);
+        const double e0 = w.dir > 0 ? B[(size_t)p0].l : B[(size_t)p0].h; const cobs::HSnap& h = hs[(size_t)p0];
+        const std::map<long, std::map<std::string, double> >::const_iterator it = L.find(cls[(size_t)j].sess);
+        std::string best; double bp = 0; size_t a = 0;
+        while (a <= w.lv.size()) { const size_t c = w.lv.find('/', a); const std::string nm = w.lv.substr(a, c == std::string::npos ? std::string::npos : c - a);
+            double px = NAN;
+            if (nm == "S1") px = h.s1; else if (nm == "S2") px = h.s2; else if (nm == "R1") px = h.r1; else if (nm == "R2") px = h.r2;
+            else if (it != L.end()) { const std::map<std::string, double>::const_iterator v = it->second.find(nm); if (v != it->second.end()) px = v->second; }
+            if (std::isfinite(px) && px > 0 && (best.empty() || std::fabs(px - e0) < std::fabs(bp - e0))) { best = nm; bp = px; }
+            if (c == std::string::npos) break;
+            a = c + 1;
+        }
+        return std::make_pair(best, bp);
     }
     bool atExtreme(const Wave& w) const {   // (1.45.0, Rassul 2026-12-05 10:26 CT "the low of the cob origins low bar should be below the high of the 50 bar low bar")
         // bullish: the origin bar's low is under the HIGH of the bar holding the lowest low of the last COB_LOOK bars (ending at the origin);

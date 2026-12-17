@@ -968,12 +968,24 @@ void SWC_CLASS::srhPublish(SWState& S, long long ms) {
                 std::vector<bsr::Lv> LV; LV.reserve(S.srhKeys.size()); for (const auto& k : S.srhKeys) { bsr::Lv v; v.name = k.first; v.px = k.second; LV.push_back(v); }
                 int om = 0, cm = 0; if (!svl::rthOf(S.E.mkt.c_str(), om, cm)) om = 8 * 60 + 30;
                 std::vector<bsr::Why> W; S.bsrM = bsr::calls(BB, LV, S.spb, om, S.tick, &W);
+                int nCob = 0;
+                {   // (2.5.0, Rassul 2026-12-17 15:13 CT "make sure you look for the stoprun no matter the level around the origin of the cobs", 15:32 "Yes";
+                    // cob-origin-sr-mockup.html) a stop run at every Cob origin of this session, whatever level the Cob swept (BarStopRun 1.5.0 cobRuns)
+                    std::vector<bsr::CobO> CO;
+                    for (const swc::Wave& w : S.E.W) { if (!w.cob || w.s < 0 || w.s >= (int)S.E.B.size() || S.E.B[(size_t)w.s].t <= ssLast) continue;
+                        const std::pair<std::string, double> ns = S.E.nearestSwept(w); if (ns.first.empty()) continue;
+                        bsr::CobO c; c.t = S.E.B[(size_t)w.s].t; c.side = -w.dir; c.px = ns.second; c.name = ns.first; CO.push_back(c); }
+                    const std::vector<spm::Mark> CR = bsr::cobRuns(BB, CO, S.tick, S.bsrM, &W);
+                    for (const spm::Mark& m : CR) if (!m.c) ++nCob;
+                    if (!CR.empty()) { S.bsrM.insert(S.bsrM.end(), CR.begin(), CR.end());
+                        std::sort(S.bsrM.begin(), S.bsrM.end(), [](const spm::Mark& a, const spm::Mark& b) { return a.t != b.t ? a.t < b.t : a.c < b.c; }); }
+                }
                 auto hm = [](long long t) { const long long d = ((t % 86400) + 86400) % 86400; char b[16]; std::snprintf(b, sizeof b, "%02lld:%02lld", d / 3600, (d % 3600) / 60); return std::string(b); };
                 int nl = 0; for (const bsr::Lv& v : LV) if (bsr::sideOf(v.name)) ++nl;   // (review) the stop-run levels only
                 std::string info = "on," + std::to_string(nl) + " levels,BV " + std::to_string(bsr::BV_MIN) + " or BVMax " + std::to_string(bsr::BVMAX_MIN) + " or VolTH 2.0x up,runs";   // (1.98.0) BarStopRun 1.2.0; (2.4.0) 1.3.0 + VolTH 2.0x and more than the candle before
                 int nr = 0; for (const spm::Mark& m : S.bsrM) if (!m.c) { if (++nr <= 6) info += " " + std::string(m.self ? "SRc " : "SR ") + hm(m.t) + " " + m.lvl; }
                 if (!nr) { info += " none"; }
-                info += ",turned away";
+                info += ",cob origins " + std::to_string(nCob) + ",turned away";
                 int nw = 0; for (size_t q = W.size(); q-- > 0 && nw < 4; ++nw) info += " " + hm(W[q].t) + " " + W[q].lvl + " " + W[q].why + ";";
                 if (W.empty()) info += " none";
                 S.bsrInfo = info;
@@ -1541,27 +1553,27 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_DAILY)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // (1.99.7) on the daily price chart; NO volume at price (it never asks IRT for ticks)
     p->setDescription("LRA Price Wave Daily - the 3-bar High/Low ZigZag (green up, red down, the live leg dashed) on a daily chart. Its colour (green = rotating up and the last close outside the prior candle above its high, red = rotating down and below its low, grey = against; 2.0.9) goes to the 3-minute charts' Trend row. Add to the daily price chart.");
-    p->setVersion("2.4.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.5.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // (1.82.0) on the 3-hour price chart
     p->setDescription("LRA Price Wave HTF - the 3-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P on the Rlys and (1.99.0) on every wave over 3 ATR, (1.99.1) the key-level lines. Add to the price pane of a 3-hour chart.");
-    p->setVersion("2.4.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.5.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 3-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("2.4.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.5.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 3-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("2.4.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.5.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("2.4.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.5.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("2.4.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.5.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
