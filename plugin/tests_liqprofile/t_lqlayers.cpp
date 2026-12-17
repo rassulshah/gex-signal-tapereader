@@ -115,11 +115,15 @@ int main() {
     S->statusMs = -100000; mock::current = &es; x->calc(0);
     {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-180.txt");
         CHECK(st.find("COLUMN_LAYERS,3-hour rows off on the 3-minute chart (1.12.0),regular 0 kept (drawn 0, no room 0)") != std::string::npos);
-        CHECK(st.find("LiquidityColumn 1.8.0 (engine LiqProfile 1.13.0)") == 0); }
+        CHECK(st.find("LiquidityColumn 1.9.0 (engine LiqProfile 1.14.0)") == 0); }
     // (1.13.0) the resting big orders per box for Session Candles (LRA_LQB_): bids 30 at 103-104, bids 50 at 98-99, offers 35 at 124-125
     {   S->boardMs = -100000; cyc(x, es); std::string v; const bool got = bb::bbGet(K("LRA_LQB_", es), v);
         CHECK(got && v.find("1,103,30") != std::string::npos);
         CHECK(got && v.find("1,98,50") != std::string::npos && v.find("0,124,35") != std::string::npos);
+        // (1.14.0) each box also carries the level rows' ratio (last-hour lot-seconds / the average box of its side), pulled and filled: the two
+        // bid boxes rested the same time, 30 and 50 lots -> 0.75x / 1.25x of their side's average box; the offers alone on their side -> 1.00x
+        if (getenv("DUMP")) std::printf("LQB %s\n", v.c_str());
+        CHECK(got && v.find("1,103,30,0.7500,0,0") != std::string::npos && v.find("1,98,50,1.2500,0,0") != std::string::npos && v.find("0,124,35,1.0000,0,0") != std::string::npos);
         const std::string st = (S->statusMs = -100000, mock::current = &es, x->calc(0), get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-180.txt"));
         CHECK(st.find("COLUMN_BOOK_POST,") != std::string::npos && st.find(" boxes for Session Candles (LRA_LQB_)") != std::string::npos); }
     // (1.12.0) Price Wave 2.2.0's LRA_PBX_ (the newest Rly / Cob or BO / BD wave) is read before LRA_PBA_

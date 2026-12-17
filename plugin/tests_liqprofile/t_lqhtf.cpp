@@ -134,6 +134,6 @@ int main() {
         CHECK(T && T->spb == 180 && T->htfMboFiles == 0 && T->htf3mFiles == 0 && T->trk.boxS == 30 && T->needPx == 0 && es.marginSets == 0);
         CHECK(T && T->colPlace.find("no slot") == 0);
         y->destroy(); delete static_cast<LiqProfile*>(y); }
-    CHECK(std::string(lqp::VERSION) == "1.13.0" && std::string(LQP_VERSION) == "1.13.0" && std::string(LQC_HOST_VERSION) == "1.8.0");
+    CHECK(std::string(lqp::VERSION) == "1.14.0" && std::string(LQP_VERSION) == "1.14.0" && std::string(LQC_HOST_VERSION) == "1.9.0" && std::string(lvq::VERSION) == "1.3.0");
     std::printf(fails ? "FAILED: %d checks, %d failed\n" : "ALL PASS: %d checks, %d failed\n", checks, fails); return fails ? 1 : 0;
 }

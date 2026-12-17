@@ -29,7 +29,8 @@
 
 namespace lvq {
 
-static const char* const VERSION = "1.2.1";   // 1.2.1 (review L2): pulled lots net out only the lots that came back
+static const char* const VERSION = "1.3.0";   // 1.3.0 (Rassul 2026-12-17 05:16 CT "are you looking for iqudity the way you look for it now for levels liquidity", answer "Column's way + 0.2 ADR"): Result.all = every node in the span (not only the shown ones) for the column's LRA_LQB_ post to lsSessionCandles; nothing else changed
+// was static const char* const VERSION = "1.2.1";   // 1.2.1 (review L2): pulled lots net out only the lots that came back
 // was static const char* const VERSION = "1.2.0";   // 1.2.0 (2026-12-10 independent review): refilled = orders that arrived after the last fill; a fill beats a pull only with as many lots; a pull before the newest arrival does not count; a reclaimed level is no longer "broken"; reloaded-unheard orders and followed remainders are not resting liquidity
 // was static const char* const VERSION = "1.1.1";   // 1.1.1: a kept (older) filled node keeps its lots
 // was static const char* const VERSION = "1.1.0";   // 1.1.0 (2026-12-10): Group.filled (lots) for the strip label and the Levels Read
@@ -77,6 +78,7 @@ struct Memory {                                   // per chart, for the session:
 };
 struct Result {
     bool ok = false; double bs = 0; std::vector<Node> nodes; std::vector<Group> groups; std::vector<pfb::Level> levels;
+    std::vector<Node> all; long long t = 0;   // (1.3.0) every node in the span with its live ratio / pulled / filled / state (shown or not; offers then bids, price low to high); t = the build time (chart s)
     int lvlAbove = -1, lvlBelow = -1, vAbove = V_NONE, vBelow = V_NONE; std::string read[2]; bool readOk[2] = { false, false };
 };
 
@@ -92,7 +94,7 @@ inline Result build(const lqp::Tracker& T, const std::vector<pfb::Level>& levels
                     const Params& P, Memory& M) {
     Result R; if (!(tick > 0) || !std::isfinite(last) || last <= 0 || now <= 0 || P.boxTicks < 1) return R;
     if (M.session != session) M.reset(session);
-    const double bs = tick * P.boxTicks; R.bs = bs; R.levels = levels;
+    const double bs = tick * P.boxTicks; R.bs = bs; R.levels = levels; R.t = now;
     const long long lastBox = (long long)std::floor(last / bs + 1e-9), w0 = now - P.winS;
     std::map<std::pair<int, long long>, Node> N;
     auto nodeAt = [&](int side, double px) -> Node* { const long long b = (long long)std::floor(px / bs + 1e-9);
@@ -127,6 +129,9 @@ inline Result build(const lqp::Tracker& T, const std::vector<pfb::Level>& levels
         else if (x.live >= T.big && x.fresh * 10 >= x.live * 8 && x.ratio >= P.showX) x.st = NEWN;
         else x.st = RESTING;
         if (x.st == BROKEN && x.lvl >= 0 && x.ratio >= P.levelX) M.broken[levels[(size_t)x.lvl].name] = now; }   // (review) filled and traded through between two builds
+    // (1.3.0) every node of the span with its LIVE values (last-hour ratio, 10-min pulled, 30-min filled, state) - taken before the session
+    // memory below lifts a kept node's ratio / filled (review M1: the Session Candles read wants the last hour, not a fill hours old)
+    R.all.reserve(N.size()); for (const auto& kv : N) R.all.push_back(kv.second);
     // the session memory: a filled node stays (hollow, its ratio when it was filled) until price trades a box through it
     for (auto& kv : N) { Node& x = kv.second; if (x.st == FILLED && x.ratio >= (x.lvl >= 0 ? P.levelX : P.showX)) { Kept k; k.side = x.side; k.box = x.box; k.ratio = x.ratio; k.t = now; k.lvl = x.lvl;
         auto o = M.filled.find(kv.first); k.filled = std::max(x.filled, o != M.filled.end() ? o->second.filled : 0LL); M.filled[kv.first] = k; } }

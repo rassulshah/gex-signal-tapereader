@@ -80,7 +80,8 @@
 #endif
 
 #define LQP_T135 1796900220LL   // 2026-12-10 10:57 CT (local s): 1.3.5, the only version that booked traded-through orders as fills, was built after this
-#define LQP_VERSION "1.13.0"   // (1.13.0, Rassul 2026-12-16 21:41-21:47 CT "arent you going to indicate the liquidity around those levels", "when yo umention the liqudition , describe its amount , so i know if its alot or a little", "ok.. build", "are you giving .2 ADR allowance for liquidity so it is not exactly at the level"): the 3-minute column posts its big orders resting now, per level-strip box within the strip's span (LRA_LQB_), for Session Candles' Cob levels read
+#define LQP_VERSION "1.14.0"   // (1.14.0, Rassul 2026-12-17 05:16 CT "are you looking for iqudity the way you look for it now for levels liquidity" -> "Column's way + 0.2 ADR"): LRA_LQB_ items add the level rows' ratio / pulled / filled per box (lvq 1.3.0 Result.all) for lsSessionCandles 1.2.0
+// was #define LQP_VERSION "1.13.0"   // (1.13.0, Rassul 2026-12-16 21:41-21:47 CT "arent you going to indicate the liquidity around those levels", "when yo umention the liqudition , describe its amount , so i know if its alot or a little", "ok.. build", "are you giving .2 ADR allowance for liquidity so it is not exactly at the level"): the 3-minute column posts its big orders resting now, per level-strip box within the strip's span (LRA_LQB_), for Session Candles' Cob levels read
 // was #define LQP_VERSION "1.12.0"   // (1.12.0, Rassul 2026-12-16 18:12 CT "its getting really messy again when it comes to liquidity , lets go back to pullback , target (updto 1.68) and levels liquidity. on the ltf ... this time we can include waves that have breakouts even if they are not completed rly, so i know where to enter and exit , and we can have poc for breakout waves also", 20:15 "go"; mockup ltf-liquidity v1): the 3-MINUTE column follows Price Wave's newest Rly / Cob OR BO / BD wave (LRA_PBX_, Price Wave 2.2.0+; else LRA_PBA_) and draws only the pullback, target and level rows - the regular rows and the 3-hour rows are off on the 3-minute chart (the 3-hour chart's column unchanged)
 // was #define LQP_VERSION "1.11.1"   // (1.11.1, Rassul 2026-12-15 14:21 CT "Yes" to "regular rows faint green for bids / faint red for offers")
 // was #define LQP_VERSION "1.11.0"   // (1.11.0, 2026-12-15 Rassul 08:19-08:59 CT "i want to see other liquidity levels , perhaps in a lighter shade", "build out the htf liquidity on the ltf which should be blue", "Yes build") the column's REGULAR rows and the 3-HOUR rows (LRA_HTR_); lsLiqProfile itself unchanged
@@ -692,21 +693,32 @@ void LiqProfile::loadLvParams(LQState& S) {
 
 // (1.13.0) the big orders resting now (rested their minimum at their price, as the column's rows count them) summed per level-strip box, within
 // the strip's span of the last price, for lsSessionCandles' Cob levels read: LRA_LQB_ "<ms>|<box>|<covered lo>|<covered hi>|<n>|<side 1 bids /
-// 0 offers>,<box low>,<lots>;..." (at most 400 boxes; empty = no order feed)
+// 0 offers>,<box low>,<lots>,<ratio>,<pulled>,<filled>;..." (at most 400 boxes; empty = no order feed)
+// (1.14.0, Rassul 2026-12-17 05:16 CT "are you looking for iqudity the way you look for it now for levels liquidity" -> "Column's way + 0.2 ADR")
+// each box also carries the level rows' own numbers from the level strip (lvq 1.3.0 Result.all): ratio = the box's big orders over the last hour
+// as lot-seconds / the average box of its side within the span (the ratio a level row shows), pulled = big lots cancelled there in the last 10
+// min (net of the ones that came back), filled = big lots traded there in the last 30 min (or kept for the session as the retest line)
 #if LQP_COLUMN
-static std::string lqBookPost(const lqp::Tracker& T, double bs, double last, long long now, int span, long long ms) {
+static std::string lqBookPost(const lqp::Tracker& T, const lvq::Result& R, double bs, double last, long long now, int span, long long ms) {
     if (!(bs > 0) || !std::isfinite(bs) || !std::isfinite(last) || !(last > 0) || span < 1) return std::string();
     const double lb = std::floor(last / bs + 1e-9); if (!(std::fabs(lb) < 1e15)) return std::string();
     const long long lastBox = (long long)lb;
-    std::map<std::pair<int, long long>, long long> M;
+    struct It { long long lots = 0, pulled = 0, filled = 0; double ratio = 0; };
+    std::map<std::pair<int, long long>, It> M;
     for (const auto& kv : T.live) { const lqp::Open& o = kv.second;
         if (o.remnant || o.size <= 0 || !std::isfinite(o.px) || !(o.px > 0) || (o.side != 0 && o.side != 1) || o.since + (T.restAllBox ? T.restFor(o.since) : T.minRest) > now) continue;   // (review) a reloaded order (conf false) counts, as in the column's rows (restIn)
         const double bd = std::floor(o.px / bs + 1e-9); if (!(bd >= (double)(lastBox - span)) || !(bd <= (double)(lastBox + span))) continue;
-        long long& v = M[std::make_pair(o.side, (long long)bd)]; v = std::min<long long>(v + o.size, 100000000LL); }
-    char h[200]; std::snprintf(h, sizeof h, "%lld|%.10g|%.10g|%.10g|%d|", ms, bs, (double)(lastBox - span) * bs, (double)(lastBox + span + 1) * bs, (int)std::min<size_t>(M.size(), 400));
-    std::string out = h; int n = 0;
-    for (const auto& kv : M) { if (n >= 400) break; char b[96]; std::snprintf(b, sizeof b, "%s%d,%.10g,%lld", n ? ";" : "", kv.first.first, (double)kv.first.second * bs, kv.second); out += b; ++n; }
-    return out; }
+        long long& v = M[std::make_pair(o.side, (long long)bd)].lots; v = std::min<long long>(v + o.size, 100000000LL); }
+    if (R.ok && std::fabs(R.bs - bs) <= bs * 1e-9 && now - R.t <= 5 && now >= R.t)   // (1.14.0) the level strip's own boxes (same grid; review L7: only a build of the last 5 s)
+        for (const lvq::Node& x : R.all) { if ((x.side != 0 && x.side != 1) || x.box < lastBox - span || x.box > lastBox + span) continue;
+            const double r = std::isfinite(x.ratio) && x.ratio > 0 ? std::min(x.ratio, 999.0) : 0; const long long pu = std::max(0LL, std::min<long long>(x.pulled, 100000000LL)), fi = std::max(0LL, std::min<long long>(x.filled, 100000000LL));
+            if (!(r > 0) && !pu && !fi) continue;
+            It& v = M[std::make_pair(x.side, x.box)]; v.ratio = r; v.pulled = pu; v.filled = fi; }
+    std::string items; int n = 0;
+    for (const auto& kv : M) { if (n >= 400 || items.size() > 28000) break; char b[160];   // (review L10) far under the board's 32,767 limit
+        std::snprintf(b, sizeof b, "%s%d,%.10g,%lld,%.4f,%lld,%lld", n ? ";" : "", kv.first.first, (double)kv.first.second * bs, kv.second.lots, kv.second.ratio, kv.second.pulled, kv.second.filled); items += b; ++n; }   // (review L4) 4 decimals: the reader rounds once, to 0.1
+    char h[200]; std::snprintf(h, sizeof h, "%lld|%.10g|%.10g|%.10g|%d|", ms, bs, (double)(lastBox - span) * bs, (double)(lastBox + span + 1) * bs, n);
+    return h + items; }
 #endif
 
 // the strip's width for the Limit Profile (LRA_LVW_ "<ms>|<px>"), once a second, from calc and draw (a quiet chart keeps its slot)
@@ -722,7 +734,7 @@ void LiqProfile::board(LQState& S) {
     bb::bbSet(bb::key("LRA_TGC_", S.sym, S.spb, S.chart), S.histReady && S.tgh.dir != 0 && !S.tgh.h.empty() ? lqn::encLp(ms, S.tgh, lqn::TLPOC_ATR_DEF) : std::string());
     if (S.spb < lqp::HTF_SPB) {   // (1.13.0) the resting big orders per box for Session Candles' Cob levels read (only while the order feed is live)
         const bool live = S.dbo && !S.dboDead && !S.blocked && S.lastEventMs >= 0; const double bs = S.lvR.bs > 0 ? S.lvR.bs : S.tick * S.lvP.boxTicks;
-        const std::string bk = live ? lqBookPost(S.trk, bs, S.lastC, chartNow(S), S.lvP.span, ms) : std::string(); S.bookBoxes = bk.empty() ? -1 : (int)std::count(bk.begin(), bk.end(), ';') + (bk.back() == '|' ? 0 : 1);
+        const std::string bk = live ? lqBookPost(S.trk, S.lvR, bs, S.lastC, chartNow(S), S.lvP.span, ms) : std::string(); S.bookBoxes = bk.empty() ? -1 : (int)std::count(bk.begin(), bk.end(), ';') + (bk.back() == '|' ? 0 : 1);
         bb::bbSet(bb::key("LRA_LQB_", S.sym, S.spb, S.chart), bk); }   // (1.8.0) the TgPoc history for Price Wave's TgPoc badge (the LPoc record's format; its allowance field unused)
 #else
     bb::bbSet(bb::key("LRA_LVW_", S.sym, S.spb, S.chart), std::to_string(ms) + "|" + std::to_string(LV_W));
@@ -1410,7 +1422,7 @@ extern "C" cppExtension* CreateExtension(void) {
 #else
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.13.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.14.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

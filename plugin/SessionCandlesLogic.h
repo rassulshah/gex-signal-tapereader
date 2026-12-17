@@ -32,7 +32,8 @@
 #include <vector>
 
 namespace ssn {
-static const char* const VERSION = "1.1.0";   // 1.1.0 (Rassul 2026-12-16 21:41-21:47 CT "arent you going to indicate the liquidity around those levels", "when yo umention the liqudition , describe its amount , so i know if its alot or a little", "the read has too many lines.. keep it simple , above below", "ok.. build", "are you giving .2 ADR allowance for liquidity so it is not exactly at the level"): the Above / Below lines end with the big orders resting within 0.2 ADR of the level and how much that is (Light / Moderate / Heavy / Very Heavy)
+static const char* const VERSION = "1.2.0";   // 1.2.0 (Rassul 2026-12-17 05:16 CT "are you looking for iqudity the way you look for it now for levels liquidity" -> "Column's way + 0.2 ADR"): the liquidity is measured as the Liquidity column's level rows measure it (last-hour lot-seconds per box vs the average box of its side; the biggest box in the zone), on the far side of the level out to 0.2 ADR, with pulled / filled
+// was static const char* const VERSION = "1.1.0";   // 1.1.0 (Rassul 2026-12-16 21:41-21:47 CT "arent you going to indicate the liquidity around those levels", "when yo umention the liqudition , describe its amount , so i know if its alot or a little", "the read has too many lines.. keep it simple , above below", "ok.. build", "are you giving .2 ADR allowance for liquidity so it is not exactly at the level"): the Above / Below lines end with the big orders resting within 0.2 ADR of the level and how much that is (Light / Moderate / Heavy / Very Heavy)
 // was VERSION = "1.0.0";
 
 static const unsigned C_UP = 0x0022C55E, C_DN = 0x00EF4444, C_STOPS = 0x00F59E0B, C_TEXT = 0x00E5E7EB, C_MUT = 0x009CA3AF, C_BACK = 0x0005070A, C_EDGE = 0x004B5563, C_WHITE = 0x00FFFFFF;   // IRT COLOR 0x00RRGGBB (as Price Wave): green, red, amber Stops, text, grey, the dark backing, the box edge
@@ -112,8 +113,12 @@ inline bool untaken(const std::vector<Sess>& S, int i, bool hi, double tick) {
 
 // ---- the Cob levels read ------------------------------------------------------------------------------------------------------------------
 struct Lvl { std::string nm; double px = 0; bool hi = false; long long from = 0, taken = 0; };
+// the liquidity at a level (set by the host from the Liquidity column's post): st 0 nothing to show, 1 big orders resting, 2 none resting in the
+// zone, 3 the zone is beyond the book, 4 none resting in the part the book covers; lots = resting now; ratio = the biggest resting box's
+// level-row ratio (0.1, at least 0.1); pulled = big lots pulled in the last 10 min, filled = traded in the last 30 min
+struct Liq { int st = 0; long long lots = 0; double ratio = 0; long long pulled = 0, filled = 0; };   // st 4 = none resting where the book reaches (the zone runs past its edge)
 struct Read { bool ok = false; std::string why; double last = 0; long long t = 0; std::vector<Lvl> all; const Lvl* up = nullptr; const Lvl* dn = nullptr;
-    int upLiq = 0, dnLiq = 0; long long upLots = 0, dnLots = 0; double upX = 0, dnX = 0; };   // (1.1.0) the liquidity at Above / Below (Liq st, lots, ratio) - set by the host
+    Liq upL, dnL; };   // (1.2.0) the liquidity at Above / Below (was 1.1.0 upLiq / upLots / upX ...)
 inline Read cobLevels(const std::vector<Bar>& B, const std::vector<Sess>& S, double tick) {
     Read R; if (B.empty() || S.empty() || !(tick > 0)) { R.why = B.empty() ? "no candles" : S.empty() ? "no sessions" : "no tick"; return R; }
     const double e = tick * 0.5; const Bar& lb = B.back(); R.last = lb.c; R.t = lb.t;
@@ -128,14 +133,20 @@ inline Read cobLevels(const std::vector<Bar>& B, const std::vector<Sess>& S, dou
         if (v.px > R.last) { if (!R.up || v.px < R.up->px) R.up = &v; } else { if (!R.dn || v.px > R.dn->px) R.dn = &v; } }
     R.ok = true; R.why = "ok"; return R; }
 
-// ---- (1.1.0) the liquidity at a level ---------------------------------------------------------------------------------------------------------
-// The Liquidity column (lsLiquidityColumn 1.8.0+) on the same chart posts its big orders resting now per box (LRA_LQB_ "<ms>|<box>|<covered lo>|
-// <covered hi>|<n>|<side 1 bids / 0 offers>,<box low>,<lots>;..."). A level's liquidity = the lots of its side (a level above price: offers; below:
-// bids) in the boxes within 0.2 ADR of it (Rassul 21:47 "are you giving .2 ADR allowance for liquidity so it is not exactly at the level"); how much
-// = those lots / the lots of that side the book holds in the same width on average (all of that side's lots in the covered range x zone width /
-// covered width): Light under 1.5x, Moderate 1.5 - 3x, Heavy 3 - 4x, Very Heavy 4x+ (his scale). The zone wholly outside the covered range =
-// "beyond the book"; inside it with nothing = "no big offers / bids"; no post = nothing shown.
-struct BookBox { int side = 0; double lo = 0; long long lots = 0; };
+// ---- (1.1.0 / 1.2.0) the liquidity at a level --------------------------------------------------------------------------------------------
+// The Liquidity column (lsLiquidityColumn 1.9.0+) on the same chart posts every box of its level strip (LRA_LQB_ "<ms>|<box>|<covered lo>|
+// <covered hi>|<n>|<side 1 bids / 0 offers>,<box low>,<lots>,<ratio>,<pulled>,<filled>;..."): lots = big orders resting now; ratio = the box's
+// big orders over the last hour as lot-seconds / the average box of its side within the column's span (exactly the ratio the column's level rows
+// show); pulled = big lots cancelled there in the last 10 min; filled = big lots traded there in the last 30 min.
+// (1.2.0, Rassul 2026-12-17 05:16 CT "are you looking for iqudity the way you look for it now for levels liquidity" -> "Column's way + 0.2 ADR")
+// a level's zone = its own box and the boxes BEYOND it out to 0.2 ADR (Rassul 21:47 "are you giving .2 ADR allowance"): offers at / above a high
+// above price, bids at / below a low under price - the stops side, as the column ties a box to a level. Read as the column reads its rows: the
+// lots resting in the zone (summed), how much = the BIGGEST resting box's ratio (Light under 1.5x - the column shows no level row under 1.5x -,
+// Moderate 1.5 - 3x, Heavy 3 - 4x, Very Heavy 4x+), then "filled N (30 min)" or "pulled N (10 min)" by the level
+// strip's box rule with its windows (pulled 10 min, filled 30 min - review M2: not the column row's counts since a touch). The zone wholly outside
+// the covered range = "beyond the book"; nothing resting = "no big offers / bids" ("... to the book's edge" when the zone runs past it); no post =
+// nothing shown.
+struct BookBox { int side = 0; double lo = 0; long long lots = 0; double ratio = 0; long long pulled = 0, filled = 0; };
 struct Book { bool ok = false; std::string why = "no post"; double bs = 0, lo = 0, hi = 0; std::vector<BookBox> b; };
 static const double LIQ_ADR = 0.2;
 static const long long BOOK_MAX_AGE_MS = 15000;
@@ -147,12 +158,18 @@ inline bool decBook(const std::string& v, long long nowMs, Book& K) {
     char* e = nullptr; const long long ms = std::strtoll(f[0].c_str(), &e, 10); if (!e || *e || f[0].empty()) { K.why = "garbled"; return false; }
     if (ms < 0 || nowMs < ms || nowMs - ms > BOOK_MAX_AGE_MS) { K.why = "stale"; return false; }   // (review 5) a negative stamp never subtracted
     auto num = [](const std::string& s, double& x) { char* q = nullptr; x = std::strtod(s.c_str(), &q); return !s.empty() && q && !*q && std::isfinite(x); };
-    double n = 0; if (!num(f[1], K.bs) || !num(f[2], K.lo) || !num(f[3], K.hi) || !num(f[4], n) || !(K.bs > 0) || !(K.hi > K.lo) || n < 0 || n > 400) { K.why = "garbled"; return false; }
+    double n = 0; if (!num(f[1], K.bs) || !num(f[2], K.lo) || !num(f[3], K.hi) || !num(f[4], n) || !(K.bs > 0) || !(K.hi > K.lo) || n < 0 || n > 400 || n != std::floor(n)) { K.why = "garbled"; return false; }
+    auto bad = [&](const char* why) { K.b.clear(); K.why = why; return false; };   // (review L9) nothing kept from a refused post
     size_t p = 0; while (p < rest.size()) { size_t q = rest.find(';', p); if (q == std::string::npos) q = rest.size(); const std::string it = rest.substr(p, q - p); p = q + 1;
-        const size_t c1 = it.find(','), c2 = c1 == std::string::npos ? c1 : it.find(',', c1 + 1); if (c2 == std::string::npos) { K.why = "garbled"; return false; }
-        double sd = 0, lo = 0, lots = 0; if (!num(it.substr(0, c1), sd) || !num(it.substr(c1 + 1, c2 - c1 - 1), lo) || !num(it.substr(c2 + 1), lots) || (sd != 0 && sd != 1) || !(lots > 0) || lots > 1e9) { K.why = "garbled"; return false; }
-        BookBox x; x.side = (int)sd; x.lo = lo; x.lots = (long long)lots; K.b.push_back(x); }
-    if ((double)K.b.size() != n) { K.why = "garbled"; return false; }
+        if ((double)K.b.size() >= n) return bad("garbled");
+        if (std::count(it.begin(), it.end(), ',') == 2) return bad("old Liquidity column (needs 1.9.0+)");   // (review L8) a 1.8.0 post: side, box, lots
+        double x[6]; size_t s0 = 0; int k = 0;   // (1.2.0) side, box low, lots, ratio, pulled, filled
+        for (; k < 6; ++k) { const size_t c = k < 5 ? it.find(',', s0) : std::string::npos; if (k < 5 && c == std::string::npos) break;
+            if (!num(it.substr(s0, k < 5 ? c - s0 : std::string::npos), x[k])) break;
+            s0 = k < 5 ? c + 1 : it.size(); }
+        if (k < 6 || (x[0] != 0 && x[0] != 1) || x[2] < 0 || x[2] > 1e9 || x[3] < 0 || x[3] > 1000 || x[4] < 0 || x[4] > 1e9 || x[5] < 0 || x[5] > 1e9) return bad("garbled");
+        BookBox b; b.side = (int)x[0]; b.lo = x[1]; b.lots = (long long)x[2]; b.ratio = x[3]; b.pulled = (long long)x[4]; b.filled = (long long)x[5]; K.b.push_back(b); }
+    if ((double)K.b.size() != n) return bad("garbled");
     K.ok = true; K.why = "live"; return true; }
 // the average full-day range of the last 10 trading days that are complete (the newest, still running, left out); 0 = fewer than 3 days
 inline double adrOf(const std::vector<Sess>& S, int days = 10) {
@@ -165,39 +182,42 @@ inline double adrOf(const std::vector<Sess>& S, int days = 10) {
     if (R.size() < 3) return 0;
     double t = 0; for (double r : R) t += r;
     return t / (double)R.size(); }
-struct Liq { int st = 0; long long lots = 0; double ratio = 0; };   // st: 0 nothing to show, 1 lots, 2 none in reach, 3 beyond the book
-// (review 1 / 2) on the book's box grid and on the side's own side of price: offers rest above the last price, bids below - the zone (0.2 ADR
-// either side of the level) and the side's range are both cut at the last price, both counted in whole boxes; ratio = the zone's lots / the side's
-// lots spread evenly over its boxes x the zone's boxes, rounded to 0.1 (the word and the number then agree)
-inline Liq liqAt(const Book& K, double px, bool above, double adr, double last) {
+// (1.2.0) the zone on the book's box grid: a level above price = its box up to the box holding level + 0.2 ADR (offers); under price = the box
+// holding level - 0.2 ADR up to its box (bids)
+inline Liq liqAt(const Book& K, double px, bool above, double adr) {
     Liq o;
-    if (!K.ok || !(adr > 0) || !std::isfinite(px) || !std::isfinite(last) || !(K.bs > 0)) return o;
+    if (!K.ok || !(adr > 0) || !std::isfinite(px) || !std::isfinite(adr) || !(K.bs > 0)) return o;
     const int side = above ? 0 : 1; const double w = LIQ_ADR * adr;
-    if (px - w > K.hi || px + w < K.lo) { o.st = 3; return o; }                    // wholly outside what the book covers
-    const double sLo = above ? std::max(K.lo, last) : K.lo, sHi = above ? K.hi : std::min(K.hi, last);
-    const double zLo = std::max(px - w, sLo), zHi = std::min(px + w, sHi);
-    if (!(sHi > sLo) || !(zHi > zLo)) { o.st = 3; return o; }
-    auto idx = [&](double p) { return (long long)std::floor((p - K.lo) / K.bs + 1e-9); };
-    const long long s0 = idx(sLo), s1 = (long long)std::ceil((sHi - K.lo) / K.bs - 1e-9) - 1, z0 = idx(zLo), z1 = (long long)std::ceil((zHi - K.lo) / K.bs - 1e-9) - 1;
-    if (s1 < s0 || z1 < z0) { o.st = 3; return o; }
-    long long z = 0, all = 0;
-    for (const BookBox& x : K.b) { if (x.side != side) continue; const long long i = (long long)std::llround((x.lo - K.lo) / K.bs);
-        if (i >= s0 && i <= s1) all += x.lots;
-        if (i >= z0 && i <= z1) z += x.lots; }
-    if (z <= 0) { o.st = 2; return o; }
-    const double avg = (double)all * (double)(z1 - z0 + 1) / (double)(s1 - s0 + 1);
-    o.st = 1; o.lots = z; o.ratio = avg > 0 ? std::round((double)z / avg * 10.0) / 10.0 : 0; return o; }
+    auto box = [&](double p) { return std::floor(p / K.bs + 1e-9); };
+    const double z0 = above ? box(px) : box(px - w), z1 = above ? box(px + w) : box(px), c0 = std::round(K.lo / K.bs), c1 = std::round(K.hi / K.bs) - 1;
+    if (!(std::fabs(z0) < 1e15) || !(std::fabs(z1) < 1e15) || !(std::fabs(c0) < 1e15) || !(std::fabs(c1) < 1e15)) return o;
+    if (z1 < c0 || z0 > c1) { o.st = 3; return o; }                    // wholly outside what the book covers
+    double big = 0;
+    for (const BookBox& x : K.b) { if (x.side != side) continue; const double i = std::round(x.lo / K.bs); if (i < z0 || i > z1) continue;
+        o.lots = std::min<long long>(o.lots + x.lots, 1000000000LL); o.pulled = std::min<long long>(o.pulled + x.pulled, 1000000000LL); o.filled = std::min<long long>(o.filled + x.filled, 1000000000LL);
+        if (x.lots > 0 && x.ratio > big) big = x.ratio; }
+    o.st = o.lots > 0 ? 1 : (above ? z1 > c1 : z0 < c0) ? 4 : 2;   // (review L6) 4 = none in the part of the zone the book covers
+    o.ratio = big > 0 ? std::max(0.1, std::round(big * 10.0) / 10.0) : 0; return o; }   // (review L5) never 0.0x for a box with a ratio
 inline const char* sizeWord(double r) { return r >= 4 ? "Very Heavy" : r >= 3 ? "Heavy" : r >= 1.5 ? "Moderate" : "Light"; }
-// the text pieces after the level: " � Light 25 offers (0.8x)?" / " � no big offers" / " � beyond the book"
+// (1.2.0) the zone's state by the level strip's box rule (lvq): filled (big lots traded there in the last 30 min, at least as many as were
+// pulled in the last 10 min), pulled (as many lots pulled as still rest), else filled if any traded; else none. (review M2) These are the strip's
+// windows - not the column row's counts since its touch - so the text names the window: "filled 60 (30 min)", "pulled 80 (10 min)".
+inline int liqState(const Liq& L) { return L.filled > 0 && L.filled >= L.pulled ? 2 : L.pulled > 0 && L.pulled >= L.lots ? 1 : L.filled > 0 ? 2 : 0; }   // (review L3) lvq's three branches
+// the text pieces after the level: " � Heavy 120 offers (3.4x)?" / " � no big offers  �  pulled 80 (10 min)" / " � beyond the book"
 struct Piece { std::string s; unsigned col = 0; };
 inline std::vector<Piece> liqPieces(const Liq& L, bool above) {
     std::vector<Piece> o;
     if (L.st == 0) return o;
-    o.push_back(Piece{ "  �  ", C_MUT });
+    o.push_back(Piece{ "  \xB7  ", C_MUT });
     if (L.st == 3) { o.push_back(Piece{ "beyond the book", C_MUT }); return o; }
-    if (L.st == 2) { o.push_back(Piece{ above ? "no big offers" : "no big bids", C_MUT }); return o; }
-    char b[96]; std::snprintf(b, sizeof b, "%lld %s (%.1fx)?", L.lots, above ? "offers" : "bids", L.ratio);
-    o.push_back(Piece{ std::string(sizeWord(L.ratio)) + " ", C_MUT }); o.push_back(Piece{ b, above ? C_DN : C_UP }); return o; }
+    if (L.st == 2 || L.st == 4) o.push_back(Piece{ std::string(above ? "no big offers" : "no big bids") + (L.st == 4 ? " to the book's edge" : ""), C_MUT });
+    else { char b[96];
+        if (L.ratio > 0) { std::snprintf(b, sizeof b, "%lld %s (%.1fx)?", L.lots, above ? "offers" : "bids", L.ratio); o.push_back(Piece{ std::string(sizeWord(L.ratio)) + " ", C_MUT }); }
+        else std::snprintf(b, sizeof b, "%lld %s", L.lots, above ? "offers" : "bids");   // orders not yet an hour's worth of the column's count (just reloaded)
+        o.push_back(Piece{ b, above ? C_DN : C_UP }); }
+    const int ls = liqState(L);
+    if (ls) { char b[64]; std::snprintf(b, sizeof b, "%s %lld (%s)", ls == 2 ? "filled" : "pulled", ls == 2 ? L.filled : L.pulled, ls == 2 ? "30 min" : "10 min"); o.push_back(Piece{ "  \xB7  ", C_MUT }); o.push_back(Piece{ b, C_TEXT }); }
+    return o; }
 
 // ---- layout (pixels; the host executes it) ---------------------------------------------------------------------------------------------------
 static const int DAYS = 5, LINE_H = 13, TEXT_H = 12;
@@ -227,7 +247,7 @@ template <class TW> inline Box readBox(const Read& R, const std::string& mkt, in
     Box o; if (!R.ok || maxR - minL < 160) return o;
     const std::string hd = std::string("Cob levels \xB7 ") + mkt + " \xB7 " + hm12(R.t);
     const std::string a = R.up ? R.up->nm + " " + px(R.up->px, dec) : std::string("none"), b = R.dn ? R.dn->nm + " " + px(R.dn->px, dec) : std::string("none");
-    Liq lu; lu.st = R.up ? R.upLiq : 0; lu.lots = R.upLots; lu.ratio = R.upX; Liq ld; ld.st = R.dn ? R.dnLiq : 0; ld.lots = R.dnLots; ld.ratio = R.dnX;
+    Liq lu = R.upL, ld = R.dnL; if (!R.up) lu.st = 0; if (!R.dn) ld.st = 0;
     const std::vector<Piece> pa = liqPieces(lu, true), pb = liqPieces(ld, false);
     auto pw = [&](const std::vector<Piece>& V) { int x = 0; for (const Piece& q : V) x += textW(q.s); return x; };
     const int kw = std::max(textW("Above"), textW("Below")) + 10;
@@ -312,8 +332,11 @@ inline std::string statusText(const std::string& head, const std::string& mkt, i
         o += std::string("S,") + dayLabel(s.day) + "," + kindName(s.kind) + "," + pr + ",hi>" + (ph.empty() ? "-" : ph) + ",lo<" + (pl.empty() ? "-" : pl)
              + (untaken(S, (int)i, true, tick) ? ",H stops" : "") + (untaken(S, (int)i, false, tick) ? ",L stops" : "") + (s.done ? "" : ",running") + "\n"; }
     auto pl = [dec](double v) { char b2[48]; std::snprintf(b2, sizeof b2, "%.*f", dec, v); return std::string(b2); };
-    auto lq = [](int st, long long lots, double x) { char b[64]; if (st == 1) std::snprintf(b, sizeof b, " (%lld lots %.2fx %s)", lots, x, sizeWord(x)); else std::snprintf(b, sizeof b, "%s", st == 2 ? " (none in reach)" : st == 3 ? " (beyond the book)" : ""); return std::string(b); };
-    if (R.ok) { o += "READ," + hm12(R.t) + ",last " + pl(R.last) + ",above " + (R.up ? R.up->nm + " " + pl(R.up->px) + lq(R.upLiq, R.upLots, R.upX) : std::string("none")) + ",below " + (R.dn ? R.dn->nm + " " + pl(R.dn->px) + lq(R.dnLiq, R.dnLots, R.dnX) : std::string("none")) + "\n";
+    auto lq = [](const Liq& L) { char b[128]; const int ls = liqState(L); const char* sw = ls == 2 ? " filled" : ls == 1 ? " pulled" : "";
+        if (L.st == 1 || ((L.st == 2 || L.st == 4) && ls)) std::snprintf(b, sizeof b, " (%lld lots %.1fx %s, pulled 10 min %lld, filled 30 min %lld%s)", L.lots, L.ratio, L.st == 1 ? (L.ratio > 0 ? sizeWord(L.ratio) : "no ratio yet") : L.st == 4 ? "none resting to the book's edge" : "none resting", L.pulled, L.filled, sw);
+        else std::snprintf(b, sizeof b, "%s", L.st == 2 ? " (none in reach)" : L.st == 4 ? " (none to the book's edge)" : L.st == 3 ? " (beyond the book)" : "");
+        return std::string(b); };
+    if (R.ok) { o += "READ," + hm12(R.t) + ",last " + pl(R.last) + ",above " + (R.up ? R.up->nm + " " + pl(R.up->px) + lq(R.upL) : std::string("none")) + ",below " + (R.dn ? R.dn->nm + " " + pl(R.dn->px) + lq(R.dnL) : std::string("none")) + "\n";
         for (const Lvl& v : R.all) o += "LEVEL," + v.nm + "," + pl(v.px) + "," + (v.taken ? "taken " + hm12(v.taken) : std::string("stops")) + "\n"; }
     else o += "READ,none (" + R.why + ")\n";
     return o; }

@@ -34,7 +34,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.13.0";   // 1.13.0 (2026-12-16 21:47 CT): no logic change here - the 3-minute column posts its resting big orders per box (LRA_LQB_, host)
+static const char* const VERSION = "1.14.0";   // 1.14.0 (2026-12-17 05:16 CT): no logic change here - the column's LRA_LQB_ post adds the level rows' ratio / pulled / filled (host + LevelLiqLogic.h 1.3.0)
+// was static const char* const VERSION = "1.13.0";   // 1.13.0 (2026-12-16 21:47 CT): no logic change here - the 3-minute column posts its resting big orders per box (LRA_LQB_, host)
 // was static const char* const VERSION = "1.12.0";   // 1.12.0 (2026-12-16 20:15 CT): no logic change here - the 3-minute column follows BO / BD waves too (LRA_PBX_) and drops its regular / 3-hour rows (host)
 // was static const char* const VERSION = "1.11.1";   // 1.11.1 (2026-12-15 14:21 CT): no logic change here - the host colours the regular rows by side
 // was static const char* const VERSION = "1.11.0";   // 1.11.0 (2026-12-15 08:59 CT): no logic change here - the column's regular / 3-hour layers (LiqColumnNodes.h 1.3.0, LiqProfile.cpp); kept equal to LQP_VERSION

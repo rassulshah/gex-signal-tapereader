@@ -57,9 +57,16 @@ int main() {
       lvq::Result R = lvq::build(T, L, 26710, tk, 10800, 7, P, M);
       const lvq::Group* f = groupAt(R, 0, 26732);
       CHECK(R.ok && f && f->st == lvq::FILLED && f->lvl == 0 && R.vAbove == lvq::V_ABS && R.read[0] == "AHI \xB7 Abs?" && M.filled.size() == 2);
+      // (1.3.0) Result.all: every node of the span, shown or not, with its ratio / filled (the column's LRA_LQB_ post for Session Candles)
+      { size_t notShown = 0; bool small = false, fill = false; for (const lvq::Node& x : R.all) { if (!x.shown) ++notShown;
+            if (x.side == 0 && x.lo <= 26900 && 26900 < x.hi && x.ratio > 0 && x.ratio < 1 && !x.shown) small = true;
+            if (x.side == 0 && x.lo <= 26730 && 26730 < x.hi && x.filled == 25 && x.st == lvq::FILLED) fill = true; }
+        CHECK(R.all.size() > R.nodes.size() && notShown >= 3 && small && fill); }
       // 3 h later the window no longer holds those orders: the node is still there from the session memory
       R = lvq::build(T, L, 26700, tk, 10800 + 3 * 3600, 7, P, M);
       f = groupAt(R, 0, 26732); CHECK(f && f->st == lvq::FILLED);
+      { bool old = false; for (const lvq::Node& x : R.all) if (x.side == 0 && x.lo <= 26730 && 26730 < x.hi && (x.filled > 0 || x.st == lvq::FILLED || x.kept)) old = true;
+        CHECK(!old && R.t == 10800 + 3 * 3600); }   // (1.3.0 review M1) Result.all = the live values: a fill 3 hours old is not in it (the strip keeps it as its retest line)
       // traded a box through it: removed, AHI tagged broken
       R = lvq::build(T, L, 26746, tk, 10800 + 3 * 3600 + 60, 7, P, M);
       CHECK(!groupAt(R, 0, 26732) && M.filled.empty() && M.broken.count("AsiaHI") && R.vBelow == lvq::V_BROKEN && R.read[1] == "AHI \xB7 broken");

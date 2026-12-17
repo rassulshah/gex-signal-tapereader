@@ -1,6 +1,13 @@
 /********************************************************************************
- *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.1.0  (2026-12-16)
- *  gex-build reads the version from this line:  p->setVersion("1.1.0")
+ *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.2.0  (2026-12-17)
+ *  gex-build reads the version from this line:  p->setVersion("1.2.0")
+ *
+ *  1.2.0 (Rassul 2026-12-17 05:16 CT "are you looking for iqudity the way you look for it now for levels liquidity" -> "Column's way + 0.2
+ *  ADR"): the liquidity is measured the way the Liquidity column's level rows measure it - each box's big orders over the last hour as
+ *  lot-seconds / the average box of its side, the zone's biggest resting box gives the word - over the level's own box and the boxes BEYOND
+ *  it out to 0.2 ADR (offers at / above a high, bids at / below a low), plus "filled N (30 min)" / "pulled N (10 min)" by the level
+ *  strip's box rule: "DH 7,058.50 · Heavy 120 offers (3.4x)?  ·  filled 60 (30 min)", "DL 6,948.75 · no big bids  ·  pulled 80 (10 min)".
+ *  Needs lsLiquidityColumn 1.9.0+ (an older column's post: "old Liquidity column (needs 1.9.0+)" in the status).
  *
  *  1.1.0 (Rassul 21:41 "arent you going to indicate the liquidity around those levels", 21:42 "describe its amount , so i know if its alot or a
  *  little", 21:46 "keep it simple , above below", "ok.. build", 21:47 "are you giving .2 ADR allowance for liquidity so it is not exactly at the
@@ -182,7 +189,7 @@ void SSN_CLASS::status(SSNState& S, long long now) {
     S.statusCk = now; S.fresh = false; S.statusN = S.calcN;
     const std::string head = std::string("ls" SSN_NAME " ") + ssn::VERSION + (S.intraday ? std::string() : std::string(" - needs an intraday chart (30 minutes or less)"));
     char rth[64]; std::snprintf(rth, sizeof rth, "RTH,%d:%02d-%d:%02d\n", S.rth.open / 60, S.rth.open % 60, S.rth.close / 60, S.rth.close % 60);
-    char bk[200]; std::snprintf(bk, sizeof bk, "BOOK,%s,%d boxes,ADR %.6g (liquidity counted within 0.2 ADR = %.6g of a level)\n", S.book.why.c_str(), (int)S.book.b.size(), S.adr, ssn::LIQ_ADR * S.adr);
+    char bk[320]; std::snprintf(bk, sizeof bk, "BOOK,%s,%d boxes,ADR %.6g (liquidity counted at a level and out to 0.2 ADR = %.6g beyond it, the column's level-row ratio)\n", S.book.why.c_str(), (int)S.book.b.size(), S.adr, ssn::LIQ_ADR * S.adr);
     const std::string body = ssn::statusText(head, mkey::norm(S.mkt), S.spb, S.S, S.R, S.tick) + rth + bk + "DRAWN," + std::to_string(S.drawn) + " (sessions shown " + std::to_string(S.shown) + "; " + S.place + ")\n";
     if (body == S.statusBody) return;
     S.statusBody = body; ssnPublish(S.statusPath, body);
@@ -194,12 +201,12 @@ void SSN_CLASS::liquidity(SSNState& S, bool force) {
     S.bookMs = ms;
     { const char* sy = getSymbol(); const char* cl = getChartLabel(); std::string v;
       if (!sy || !cl || !bb::bbGet(bb::key("LRA_LQB_", sy, S.spb, cl), v)) v.clear();
-      if (!ssn::decBook(v, ms, S.book) && S.book.why == "no post") S.book.why = "no Liquidity column 1.8.0+ on this chart"; }
+      if (!ssn::decBook(v, ms, S.book) && S.book.why == "no post") S.book.why = "no Liquidity column 1.9.0+ on this chart"; }
     if (S.adrN != S.S.size()) { S.adr = ssn::adrOf(S.S); S.adrN = S.S.size(); }
-    ssn::Read& R = S.R; R.upLiq = R.dnLiq = 0; R.upLots = R.dnLots = 0; R.upX = R.dnX = 0;
+    ssn::Read& R = S.R; R.upL = ssn::Liq(); R.dnL = ssn::Liq();
     if (!R.ok) return;
-    if (R.up) { const ssn::Liq L = ssn::liqAt(S.book, R.up->px, true, S.adr, R.last); R.upLiq = L.st; R.upLots = L.lots; R.upX = L.ratio; }
-    if (R.dn) { const ssn::Liq L = ssn::liqAt(S.book, R.dn->px, false, S.adr, R.last); R.dnLiq = L.st; R.dnLots = L.lots; R.dnX = L.ratio; }
+    if (R.up) R.upL = ssn::liqAt(S.book, R.up->px, true, S.adr);    // (1.2.0) the column's level-row measure, the far side out to 0.2 ADR
+    if (R.dn) R.dnL = ssn::liqAt(S.book, R.dn->px, false, S.adr);
 }
 
 void SSN_CLASS::pump() {
@@ -245,7 +252,7 @@ extern "C" cppExtension* CreateExtension(void) {
     SSN_CLASS* p = new SSN_CLASS();
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | NO_UI);   // its own pane, draws itself; no settings
-    p->setDescription("LRA Session Candles v1.1.0 - its own pane under a 3-minute chart: one candle per session (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price, with the big orders resting within 0.2 ADR of it and how much that is (Light / Moderate / Heavy / Very Heavy; from the Liquidity column on the same chart). No settings.");
-    p->setVersion("1.1.0");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
+    p->setDescription("LRA Session Candles v1.2.0 - its own pane under a 3-minute chart: one candle per session (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price, with the big orders resting at it and out to 0.2 ADR beyond it, measured as the Liquidity column's level rows (Light / Moderate / Heavy / Very Heavy by the biggest box's last-hour ratio), and filled / pulled lots (from the Liquidity column 1.9.0+ on the same chart). No settings.");
+    p->setVersion("1.2.0");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
     return p;
 }

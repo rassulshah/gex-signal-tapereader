@@ -1,4 +1,4 @@
-// t_ssn_host.cpp - lsSessionCandles 1.0.0 on the mock SDK: ES 3-minute Dec 1-16 (bar END times), its own pane 2000 x 400:
+// t_ssn_host.cpp - lsSessionCandles 1.2.0 on the mock SDK: ES 3-minute Dec 1-16 (bar END times), its own pane 2000 x 400:
 // the last 5 trading days drawn (15 sessions), the labels of his mockup (Wed 12/16: Asia "AL<PDL", London "LH>AH", Day "DL<LL" and "DH>LH"),
 // Stops, the dates under the Day candles, no text over another text, everything inside the pane, the status file, scale() = the drawn range.
 // g++ -std=c++17 -DLSPERF_FAKE -DHB_FAKE -fsanitize=address,undefined -Wall -Wextra -Werror -Wno-unknown-pragmas -Wno-delete-non-virtual-dtor
@@ -17,7 +17,7 @@ static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS
 static bool has(const mock::Host& h, const std::string& t) { for (const auto& d : h.draws) if (d.type == "text" && d.text == t) return true; return false; }
 static std::string get(const std::string& p) { std::ifstream f(p); std::stringstream s; s << f.rdbuf(); return s.str(); }
 int main() {
-    chk(std::string(ssn::VERSION) == "1.1.0", "SessionCandlesLogic 1.1.0");
+    chk(std::string(ssn::VERSION) == "1.2.0", "SessionCandlesLogic 1.2.0");
     const std::string root = "ssnhost_tmp"; std::filesystem::remove_all(root);
     for (const char* d : { "", "/InvestorRT", "/InvestorRT/rtx", "/InvestorRT/rtx/lsFlexLevels" }) mkdir((root + d).c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
@@ -59,45 +59,64 @@ int main() {
     // the status file
     S->statusCk = -100000; x->calc(0);
     const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/SessionCandles.status-ES-180.txt");
-    chk(st.rfind("lsSessionCandles 1.1.0", 0) == 0 && st.find("S,Wed 12/16,Asia,") != std::string::npos && st.find("lo<PDL") != std::string::npos, "status file");
+    chk(st.rfind("lsSessionCandles 1.2.0", 0) == 0 && st.find("S,Wed 12/16,Asia,") != std::string::npos && st.find("lo<PDL") != std::string::npos, "status file");
     chk(st.find("READ,4:00 PM,last 7041.00,above DH 7058.50,below DL 6948.75") != std::string::npos, "the read in the status: above DH 7058.50, below DL 6948.75");
     if (getenv("DUMP")) std::printf("%s", st.c_str());
-    // (1.1.0) the liquidity at Above / Below from the Liquidity column's post (LRA_LQB_): offers 40 at 7055, 20 at 7060, 10 at 7080; bids 30 at 7000
+    // (1.1.0 / 1.2.0) the liquidity at Above / Below from the Liquidity column's post (LRA_LQB_, 1.9.0: side, box low, lots, ratio, pulled, filled).
+    // (1.2.0, Rassul 05:16 "the way you look for it now for levels liquidity") the level's own box and the boxes BEYOND it out to 0.2 ADR:
+    // offers 40 at 7055 (5.0x - between price and DH: not counted), 40 at 7058 (DH's box, 3.4x, 60 filled), 20 at 7060 (1.2x), 10 at 7080 (4.5x);
+    // bids 30 at 7000 (between price and DL: not counted), none resting at 6940 (80 pulled)
     {   const std::string key = bb::key("LRA_LQB_", "ESH7", 180, "es3");
-        chk(S->book.why == "no Liquidity column 1.8.0+ on this chart" && !has(es, "beyond the book"), "no column: the level only (" + S->book.why + ")");
-        bb::bbSet(key, std::to_string(ssnMs()) + "|1|6981|7102|4|0,7055,40;0,7060,20;0,7080,10;1,7000,30");
+        chk(S->book.why == "no Liquidity column 1.9.0+ on this chart" && !has(es, "beyond the book"), "no column: the level only (" + S->book.why + ")");
+        const std::string items = "0,7055,40,5.00,0,0;0,7058,40,3.40,0,60;0,7060,20,1.20,0,0;0,7080,10,4.50,0,0;1,7000,30,2.00,0,0;1,6940,0,2.50,80,0";
+        bb::bbSet(key, std::to_string(ssnMs()) + "|1|6900|7110|6|" + items);
         S->bookMs = -100000; x->calc(0); es.draws.clear(); x->draw();
-        // expected, worked out by hand on the 1-point grid: offers rest above the last 7041 -> their boxes 7041 .. 7101 (61); the zone 7058.5 +- 0.2 ADR
-        // cut at 7041 and at the book's top 7102, in whole boxes; the ratio = the zone's lots / (the side's lots / 61 x the zone's boxes), to 0.1
-        const double adr = S->adr, w = 0.2 * adr; const double zl = std::max(7058.5 - w, 7041.0), zh = std::min(7058.5 + w, 7102.0);
-        const int zb0 = (int)std::floor(zl), zb1 = (int)std::ceil(zh) - 1; long long z = 0;
-        for (int p : { 7055, 7060, 7080 }) if (p >= zb0 && p <= zb1) z += p == 7055 ? 40 : p == 7060 ? 20 : 10;
-        const double avg = 70.0 * (zb1 - zb0 + 1) / 61.0, r = std::round(z / avg * 10.0) / 10.0;
-        char e[64]; std::snprintf(e, sizeof e, "%lld offers (%.1fx)?", z, r);
+        const double adr = S->adr, w = 0.2 * adr; const int z1 = (int)std::floor(7058.5 + w), y0 = (int)std::floor(6948.75 - w);
+        long long lots = 40; double big = 3.4; if (7060 <= z1) lots += 20; if (7080 <= z1) { lots += 10; big = 4.5; }
+        char e[64]; std::snprintf(e, sizeof e, "%lld offers (%.1fx)?", lots, big);
         chk(adr > 30 && adr < 200, "ADR of the last 10 days " + std::to_string(adr));
-        chk(S->book.ok && has(es, e) && has(es, std::string(ssn::sizeWord(r)) + " "), std::string("Above: ") + ssn::sizeWord(r) + " " + e);
-        const bool beyond = 6948.75 + w < 6981.0; const std::string bel = beyond ? "beyond the book" : "no big bids";   // bids only at 7000, above the zone
-        chk(has(es, bel), "Below DL 6,948.75 (zone to " + std::to_string(6948.75 + w) + "): " + bel);
-        const mock::Draw* off = nullptr; for (const auto& d : es.draws) if (d.type == "text" && d.text == e) off = &d;
-        chk(off && off->color == (COLOR)ssn::C_DN, "offers in red");
-        // the box still clear of the candles; nothing over another text
+        chk(S->book.ok && S->book.b.size() == 6 && has(es, e) && has(es, std::string(ssn::sizeWord(big)) + " "), std::string("Above: ") + ssn::sizeWord(big) + " " + e + " (the 5.0x box under DH not counted)");
+        chk(has(es, "filled 60 (30 min)") && S->R.upL.filled == 60 && S->R.upL.pulled == 0, "Above: filled 60 (offers traded at DH's box)");
+        chk(y0 <= 6940 && has(es, "no big bids") && has(es, "pulled 80 (10 min)") && S->R.dnL.st == 2 && S->R.dnL.lots == 0, "Below DL 6,948.75 (zone from " + std::to_string(y0) + "): no big bids, pulled 80 (the 30 bids at 7000 are between price and DL)");
+        const mock::Draw* off = nullptr; const mock::Draw* fil = nullptr; for (const auto& d : es.draws) { if (d.type == "text" && d.text == e) off = &d; if (d.type == "text" && d.text == "filled 60 (30 min)") fil = &d; }
+        chk(off && off->color == (COLOR)ssn::C_DN && fil && fil->color == (COLOR)ssn::C_TEXT, "offers in red, filled in the text colour");
         S->statusCk = -100000; x->calc(0); const std::string st2 = get(root + "/InvestorRT/rtx/lsFlexLevels/SessionCandles.status-ES-180.txt");
-        chk(st2.find("BOOK,live,4 boxes,ADR ") != std::string::npos && st2.find(beyond ? "(beyond the book)" : "(none in reach)") != std::string::npos && st2.find(" lots ") != std::string::npos, "status: BOOK line, the liquidity in the READ line");
+        char sl[128]; std::snprintf(sl, sizeof sl, "(%lld lots %.1fx %s, pulled 10 min 0, filled 30 min 60 filled)", lots, big, ssn::sizeWord(big));
+        chk(st2.find("BOOK,live,6 boxes,ADR ") != std::string::npos && st2.find(sl) != std::string::npos && st2.find("(0 lots 0.0x none resting, pulled 10 min 80, filled 30 min 0 pulled)") != std::string::npos, std::string("status: BOOK line, the liquidity in the READ line ") + sl);
+        if (getenv("DUMP")) std::printf("%s", st2.c_str());
         // a stale post (over 15 s): nothing shown
-        bb::bbSet(key, std::to_string(ssnMs() - 20000) + "|1|6981|7102|4|0,7055,40;0,7060,20;0,7080,10;1,7000,30"); S->bookMs = -100000; x->calc(0); es.draws.clear(); x->draw();
-        chk(!has(es, e) && !has(es, bel) && S->book.why == "stale", "a stale post: the levels only");
+        bb::bbSet(key, std::to_string(ssnMs() - 20000) + "|1|6900|7110|6|" + items); S->bookMs = -100000; x->calc(0); es.draws.clear(); x->draw();
+        chk(!has(es, e) && !has(es, "no big bids") && !has(es, "pulled 80 (10 min)") && S->book.why == "stale", "a stale post: the levels only");
         // garbled posts are refused
-        ssn::Book K; chk(!ssn::decBook(std::to_string(ssnMs()) + "|1|6981|7102|2|0,7055,40", ssnMs(), K) && K.why == "garbled", "a count that does not match: refused");
-        chk(!ssn::decBook(std::to_string(ssnMs()) + "|1|6981|7102|1|2,7055,40", ssnMs(), K) && !ssn::decBook(std::to_string(ssnMs()) + "|0|6981|7102|0|", ssnMs(), K), "a bad side / box: refused");
+        ssn::Book K; chk(!ssn::decBook(std::to_string(ssnMs()) + "|1|6981|7102|2|0,7055,40,1.00,0,0", ssnMs(), K) && K.why == "garbled", "a count that does not match: refused");
+        chk(!ssn::decBook(std::to_string(ssnMs()) + "|1|6981|7102|1|2,7055,40,1.00,0,0", ssnMs(), K) && !ssn::decBook(std::to_string(ssnMs()) + "|0|6981|7102|0|", ssnMs(), K), "a bad side / box: refused");
+        chk(!ssn::decBook(std::to_string(ssnMs()) + "|1|6981|7102|1|0,7055,40", ssnMs(), K) && K.why == "old Liquidity column (needs 1.9.0+)", "(1.2.0, review L8) a 1.8.0 post (3 fields a box): refused, named");
+        chk(!ssn::decBook(std::to_string(ssnMs()) + "|1|6981|7102|2|0,7055,40,1,0,0;0,7056,x,1,0,0", ssnMs(), K) && K.b.empty() && K.why == "garbled", "(review L9) a refused post keeps no boxes");
+        chk(!ssn::decBook(std::to_string(ssnMs()) + "|1|6981|7102|1|0,7055,40,1,0,0;0,7056,40,1,0,0", ssnMs(), K) && K.b.empty(), "(review L9) more boxes than announced: refused at once");
+        chk(!ssn::decBook(std::to_string(ssnMs()) + "|1|6981|7102|1|0,7055,40,-1,0,0", ssnMs(), K) && !ssn::decBook(std::to_string(ssnMs()) + "|1|6981|7102|1|0,7055,40,1,0,0,9", ssnMs(), K)
+            && !ssn::decBook(std::to_string(ssnMs()) + "|1|6981|7102|1|0,7055,40,nan,0,0", ssnMs(), K) && !ssn::decBook(std::to_string(ssnMs()) + "|1|6981|7102|1|0,7055,40,1,-5,0", ssnMs(), K), "(1.2.0) a negative / NaN ratio, a 7th field, negative pulled: refused");
         chk(ssn::decBook(std::to_string(ssnMs()) + "|1|6981|7102|0|", ssnMs(), K) && K.b.empty(), "an empty book is read");
         chk(!ssn::decBook("-9223372036854775807|1|6981|7102|0|", ssnMs(), K) && K.why == "stale", "(review 5) a negative stamp: refused");
-        {   // (review 1 / 2) an even book (10 lots a box both sides): about 1.0x, never Moderate; a zone at the book's edge is not inflated
-            ssn::Book E; E.ok = true; E.bs = 1; E.lo = 6981; E.hi = 7102; for (int p = 6981; p < 7102; ++p) { ssn::BookBox q; q.side = p >= 7041 ? 0 : 1; q.lo = p; q.lots = 10; E.b.push_back(q); }
-            const ssn::Liq a1 = ssn::liqAt(E, 7071.0, true, 50.0, 7041.0), a2 = ssn::liqAt(E, 7045.0, true, 50.0, 7041.0), a3 = ssn::liqAt(E, 7110.75, true, 50.0, 7041.0), b1 = ssn::liqAt(E, 7010.0, false, 50.0, 7041.0);
-            chk(a1.st == 1 && a1.ratio == 1.0 && a2.st == 1 && a2.ratio == 1.0 && b1.st == 1 && b1.ratio == 1.0, "an even book: 1.0x above, near price and below");
-            chk(a3.st == 1 && a3.ratio == 1.0 && std::string(ssn::sizeWord(a1.ratio)) == "Light", "a zone at the book's top edge: 1.0x (whole boxes)");
-            chk(ssn::liqAt(E, 7200.0, true, 50.0, 7041.0).st == 3 && ssn::liqAt(E, 6900.0, false, 50.0, 7041.0).st == 3, "a level wholly past the book: beyond the book");
-            chk(std::string(ssn::sizeWord(1.5)) == "Moderate" && std::string(ssn::sizeWord(3.0)) == "Heavy" && std::string(ssn::sizeWord(4.0)) == "Very Heavy", "the size words"); }
+        {   // an even book (10 lots and 1.0x a box both sides): 1.0x; a zone at the book's edge counts its boxes inside; beyond the book; the far side only
+            ssn::Book E; E.ok = true; E.bs = 1; E.lo = 6981; E.hi = 7102; for (int p = 6981; p < 7102; ++p) { ssn::BookBox q; q.side = p >= 7041 ? 0 : 1; q.lo = p; q.lots = 10; q.ratio = 1.0; E.b.push_back(q); }
+            const ssn::Liq a1 = ssn::liqAt(E, 7071.0, true, 50.0), a3 = ssn::liqAt(E, 7095.75, true, 50.0), b1 = ssn::liqAt(E, 7010.0, false, 50.0);
+            chk(a1.st == 1 && a1.lots == 110 && a1.ratio == 1.0 && b1.st == 1 && b1.lots == 110 && b1.ratio == 1.0, "an even book: 1.0x, the level's box + 10 beyond (11 boxes x 10)");
+            chk(a3.st == 1 && a3.lots == 70 && a3.ratio == 1.0 && std::string(ssn::sizeWord(a1.ratio)) == "Light", "a zone at the book's top edge: its 7 boxes inside");
+            chk(ssn::liqAt(E, 7200.0, true, 50.0).st == 3 && ssn::liqAt(E, 6900.0, false, 50.0).st == 3, "a level wholly past the book: beyond the book");
+            E.b[7071 - 6981].ratio = 3.6; E.b[7075 - 6981].ratio = 6.0; E.b[7075 - 6981].lots = 0; E.b[7065 - 6981].ratio = 9.0;
+            const ssn::Liq a4 = ssn::liqAt(E, 7071.0, true, 50.0);
+            chk(a4.st == 1 && a4.ratio == 3.6 && a4.lots == 100 && std::string(ssn::sizeWord(a4.ratio)) == "Heavy", "the biggest RESTING box beyond the level gives the word (a 6.0x box with nothing resting and a 9.0x box under the level do not)");
+            chk(std::string(ssn::sizeWord(1.5)) == "Moderate" && std::string(ssn::sizeWord(3.0)) == "Heavy" && std::string(ssn::sizeWord(4.0)) == "Very Heavy", "the size words");
+            {   ssn::Book T = E; for (auto& q2 : T.b) if (q2.side == 0) { q2.lots = 0; } T.b[7101 - 6981].lots = 0;
+                const ssn::Liq e4 = ssn::liqAt(T, 7095.75, true, 50.0), e2 = ssn::liqAt(T, 7071.0, true, 50.0);
+                chk(e4.st == 4 && e2.st == 2 && ssn::liqPieces(e4, true)[1].s == "no big offers to the book's edge", "(review L6) none resting and the zone runs past the book's edge: said so"); }
+            {   ssn::Book T = E; for (auto& q2 : T.b) q2.ratio = 0.03; const ssn::Liq t1 = ssn::liqAt(T, 7071.0, true, 50.0); chk(t1.ratio == 0.1, "(review L5) a tiny ratio reads 0.1x, never 0.0x"); }
+            ssn::Liq q; q.st = 1; q.lots = 50; q.pulled = 60; chk(ssn::liqState(q) == 1, "pulled 60 >= 50 resting: pulled");
+            q.pulled = 40; chk(ssn::liqState(q) == 0, "pulled 40 < 50 resting: no state");
+            q.filled = 40; chk(ssn::liqState(q) == 2, "filled 40 >= pulled 40: filled");
+            q.filled = 10; q.pulled = 30; chk(ssn::liqState(q) == 2, "(review L3) some filled, more pulled but fewer than rest: filled (lvq's third branch)");
+            q.ratio = 0; q.filled = 0; q.pulled = 0; const std::vector<ssn::Piece> pq = ssn::liqPieces(q, false);
+            chk(pq.size() == 2 && pq[1].s == "50 bids" && pq[1].col == ssn::C_UP, "resting lots with no ratio yet (just reloaded): the lots only, no word"); }
         bb::bbSet(key, std::string()); }
     // a 3-hour chart: nothing but the note
     { mock::Host h3 = es; h3.chart = "es3h"; h3.seconds = 10800; h3.data = nullptr; mock::current = &h3; cppExtension* y = CreateExtension(); y->calc(0); h3.draws.clear(); y->draw();

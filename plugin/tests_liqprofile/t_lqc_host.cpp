@@ -70,7 +70,7 @@ int main() {
     // the status file (written by calc every 30 s: forced now)
     S->statusMs = -100000; mock::current = &es; x->calc(0);
     {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-180.txt");
-        CHECK(st.find("LiquidityColumn 1.8.0 (engine LiqProfile 1.13.0)") == 0 && st.find("COLUMN,Limit Profile slot 1500-1630") != std::string::npos);
+        CHECK(st.find("LiquidityColumn 1.9.0 (engine LiqProfile 1.14.0)") == 0 && st.find("COLUMN,Limit Profile slot 1500-1630") != std::string::npos);
         CHECK(st.find("box size = peak lots,normal box none yet (zone average)") != std::string::npos && st.find("s at a price,in a box (peak lots) after 30 s,") != std::string::npos);   // (1.4.0)
         CHECK(st.find(",peak lots 30 0 0 40 0 0 0 0,divisor 8.75 (zone average)") != std::string::npos);   // (1.4.0) 30 + 40 of 8 boxes
         CHECK(st.find("COLUMN_LPOC,103.50 box 3 (first highlighted 0) (80% rule: moved up from 100.25)") != std::string::npos && st.find("(another chart writes it)") != std::string::npos);
