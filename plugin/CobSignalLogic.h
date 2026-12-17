@@ -51,7 +51,8 @@
 
 namespace cobs {
 
-static const char* const VERSION = "1.19.0";   // (1.19.0, Rassul 2026-12-16 04:53 CT "I also want R1 R2 and S1 and S2 lines drawn , similar to the way they are now , but using 3bar instead of 1 bar", "update the sp and ut to be based on 3 bar instead"; form: the 3-hour spring / upthrust, "Replace with 3-bar", "Go, mockup first" - sr3-mockup.html) the 3-hour R1 / R2 / S1 / S2 and the 3-hour spring / upthrust (the CoB sweep) from the 3-BAR High / Low ZigZag of the 3-hour bars (Htf::step3 - a swing turns only when a 3-hour bar takes out the low / high of the 3 before it, as Price Wave); Htf::step (1-bar) kept for the hourly walk that uses it
+static const char* const VERSION = "1.20.0";   // (1.20.0, Rassul 2026-12-16 18:58-19:26 CT "update the cob code also to only use levels that have stops", "that includes the indicators and and badges", "also the signals at the top..", "yes" to adding the current week high / low): a swept level counts for a CoB only while it still had its STOPS - no candle traded a tick through it from the moment it was set up to the start of the push into the CoB origin (stopsLeft / keyFormT); + CWH / CWL in the key-level sweep
+// was static const char* const VERSION = "1.19.0";   // (1.19.0, Rassul 2026-12-16 04:53 CT "I also want R1 R2 and S1 and S2 lines drawn , similar to the way they are now , but using 3bar instead of 1 bar", "update the sp and ut to be based on 3 bar instead"; form: the 3-hour spring / upthrust, "Replace with 3-bar", "Go, mockup first" - sr3-mockup.html) the 3-hour R1 / R2 / S1 / S2 and the 3-hour spring / upthrust (the CoB sweep) from the 3-BAR High / Low ZigZag of the 3-hour bars (Htf::step3 - a swing turns only when a 3-hour bar takes out the low / high of the 3 before it, as Price Wave); Htf::step (1-bar) kept for the hourly walk that uses it
 // was static const char* const VERSION = "1.18.0";   // (1.18.0, Rassul 2026-12-15 20:13 CT "signals need to consistent with the rotations ... show only when consistent"; lsCobSignal 1.20.0) fibLayoutIf: the entry lines of the CoBs a caller keeps (the rotations-in-sync gate); fibLayout unchanged
 // was static const char* const VERSION = "1.17.0";   // (1.17.0, Rassul 2026-12-05 "a bullish cob requires at least 3 green consecutive bars and vice versa", "both because cob requires 3 in a row") the CoB wave needs COB_RUN = 3 candles in a row of its colour (runOk)
 // was VERSION = "1.16.0";   // (1.16.0, Rassul 2026-12-02 13:45-13:46 CT "the rev should fit the conditions of the blue bar", "build") the Rev candle must also be a blue-dot candle: Thrust or PIC >= 1.2 and its low below the high of the pullback's pivot candle (revBlue)
@@ -254,7 +255,36 @@ static const int HTF_SECS = 10800;
 static const int HTF_TO_MIN = 11 * 60;           // (1.7.1) the CoB window = the session start (5:00 PM CT) to 11:00 AM CT: origin and confirming bar both inside it
 inline bool htfInWindow(int startMin, int endMin) { return startMin >= 17 * 60 || endMin <= HTF_TO_MIN; }   // bar start at / after 17:00 (the evening) or bar end by 11:00
 struct HBar { long long k = 0; double h = 0, l = 0, c = 0; };
-struct HSnap { double r1 = NAN, r2 = NAN, s1 = NAN, s2 = NAN, ext = 0; int dir = 0; bool r1ok = false, r2ok = false, s1ok = false, s2ok = false; };
+struct HSnap { double r1 = NAN, r2 = NAN, s1 = NAN, s2 = NAN, ext = 0; int dir = 0; bool r1ok = false, r2ok = false, s1ok = false, s2ok = false;
+               long long r1t = -1, r2t = -1, s1t = -1, s2t = -1; };   // (1.20.0) the END of the 3-hour pivot bar that set each level (stopsLeft counts from there)
+// (1.20.0, Rassul 2026-12-16 18:41-19:26 CT: "it seems like when the stops are taken , we need to check for a change of behavior wave", "update the cob
+// code also to only use levels that have stops", "that includes the indicators and and badges", "also the signals at the top..") A key level has
+// STOPS only until the first candle trades a tick through it; after that its stops are gone (e.g. PDL taken in Asia: the day session has no PDL
+// stops left to run). A CoB sweep counts a level only if it still had them when the push into the CoB origin started.
+// keyFormT: when a key level of session `sess` (days of its date, CT clock) is set - the END of its last bar, as KeyLevelsLogic.h defines it;
+// -1 = not a key level (the caller decides). B / cls = the chart's bars and their classes, p0 = the CoB origin (for the prior RTH close).
+template <class BarT> inline long long keyFormT(const std::string& nm, long sess, int openMin, const std::vector<BarT>& B, const std::vector<svl::Cls>& cls, int p0) {
+    const long long d0 = (long long)sess * 86400;
+    if (nm == "ONL" || nm == "ONH" || nm == "PHL" || nm == "PHH") return d0 + (long long)openMin * 60;   // overnight / pre-open hour: at the RTH open
+    if (nm == "LonLO" || nm == "LonHI") return d0 + 7 * 3600 + 1800;                                  // London: bars END in (02:00, 07:30]
+    if (nm == "AsiaLO" || nm == "AsiaHI") return d0 + 2 * 3600;                                       // Asia: END in (18:00, 02:00]
+    if (nm == "PFL" || nm == "PFH" || nm == "CWL" || nm == "CWH") return d0 - 7 * 3600;              // the prior full session / this week before it: at 17:00
+    if (nm == "PDL" || nm == "PDH") {                                                                 // the prior session's RTH: its last RTH bar
+        for (int i = std::min(p0, (int)std::min(B.size(), cls.size()) - 1); i >= 0; --i) if (cls[(size_t)i].kind == svl::RTH && cls[(size_t)i].sess < sess) return B[(size_t)i].t;
+        return d0 - 7 * 3600; }
+    if (nm == "PWL" || nm == "PWH") { const int wd = svl::weekdayOf(sess); const long mon = sess - (wd >= 1 ? wd - 1 : 6); return (long long)mon * 86400 - 7 * 3600; }   // the prior week: from this week's first session (Sunday 17:00)
+    return -1;
+}
+// stopsLeft: no candle after formT, up to and including candle ps (the start of the push into the CoB origin), traded a tick through v
+// (side +1 = a low, -1 = a high). formT < 0 or ps < 0 = unknown: the level keeps its stops (as before 1.20.0).
+template <class BarT> inline bool stopsLeft(const std::vector<BarT>& B, double v, int side, long long formT, int ps, double tick) {
+    if (formT < 0 || ps < 0 || !std::isfinite(v)) return true;
+    const double eps = tick * 0.5;
+    for (int i = std::min(ps, (int)B.size() - 1); i >= 0; --i) { const BarT& b = B[(size_t)i]; if (b.t <= formT) break;
+        if (!(b.h > 0) || !(b.l > 0) || !std::isfinite(b.h) || !std::isfinite(b.l)) continue;   // (review) a dead / bad candle takes no stops
+        if (side > 0 ? b.l < v - eps : b.h > v + eps) return false; }
+    return true;
+}
 struct Htf {
     std::vector<HBar> HB; int d = 0, ext = 0; std::vector<std::pair<int, int>> piv;   // piv = (bar, +1 high / -1 low), confirmed by completed bars
     void reset() { HB.clear(); d = 0; ext = 0; piv.clear(); }
@@ -295,8 +325,9 @@ struct Htf {
         for (size_t q = extra.size(); q-- > 0;) take(extra[q]);
         for (size_t q = piv.size(); q-- > 0 && (nh < 2 || nl < 2);) take(piv[q]);
         auto stand = [&](int pb, double L, int sd) { for (int q = pb + 1; q < last; ++q) if (sd > 0 ? HB[(size_t)q].c > L : HB[(size_t)q].c < L) return false; return true; };
-        if (nh >= 1) { o.r1 = HB[(size_t)hi[0]].h; o.r1ok = stand(hi[0], o.r1, 1); int b2 = hi[0]; if (nh >= 2 && HB[(size_t)hi[1]].h > o.r1) b2 = hi[1]; o.r2 = HB[(size_t)b2].h; o.r2ok = stand(b2, o.r2, 1); }
-        if (nl >= 1) { o.s1 = HB[(size_t)lo[0]].l; o.s1ok = stand(lo[0], o.s1, -1); int b2 = lo[0]; if (nl >= 2 && HB[(size_t)lo[1]].l < o.s1) b2 = lo[1]; o.s2 = HB[(size_t)b2].l; o.s2ok = stand(b2, o.s2, -1); }
+        auto endT = [&](int i) { return HB[(size_t)i].k * HTF_SECS + 7200 + HTF_SECS; };   // (1.20.0) the 3-hour bar's END (its bucket starts at k x 3 h + 7200 s)
+        if (nh >= 1) { o.r1 = HB[(size_t)hi[0]].h; o.r1ok = stand(hi[0], o.r1, 1); o.r1t = endT(hi[0]); int b2 = hi[0]; if (nh >= 2 && HB[(size_t)hi[1]].h > o.r1) b2 = hi[1]; o.r2 = HB[(size_t)b2].h; o.r2ok = stand(b2, o.r2, 1); o.r2t = endT(b2); }
+        if (nl >= 1) { o.s1 = HB[(size_t)lo[0]].l; o.s1ok = stand(lo[0], o.s1, -1); o.s1t = endT(lo[0]); int b2 = lo[0]; if (nl >= 2 && HB[(size_t)lo[1]].l < o.s1) b2 = lo[1]; o.s2 = HB[(size_t)b2].l; o.s2ok = stand(b2, o.s2, -1); o.s2t = endT(b2); }
         return o;
     }
 };
@@ -330,6 +361,7 @@ struct Engine {
     }
     Lvp lvp; std::vector<std::string> lvpOut;        // (1.3.0) LVP decisions + record lines not yet written
     std::vector<RevTrack> revTr; std::vector<RevMark> revs;   // (1.8.0) the CoB pullback Rev
+    bool stopsRule = true;   // (1.20.0) a CoB's swept level must still have had its stops (false = the 1.19.0 rule - tests / studies)
     bool keySweep = true;   // (1.9.0) the named key levels count as well as the 3-hour ones; false = 3-hour only (the 1.7.0 - 1.8.x rule, tests)
     Htf H; std::vector<HSnap> hs; bool htfSweep = true;   // (1.7.0) the 3-hour S / R as of every bar; false = the 1.6.x named key levels (tests)
     zzd::Engine Z3;                                  // (1.4.0) the ZZO Combo engine on the same bars (wave counts for the CoB filter)
@@ -455,6 +487,18 @@ struct Engine {
         for (int q = std::max(0, p0 + 1); q <= p1 && q < (int)B.size(); ++q) { const Bar& x = B[(size_t)q]; run = (side > 0 ? x.c > x.o : x.c < x.o) ? run + 1 : 0; best = std::max(best, run); }
         return best >= COB_RUN;
     }
+    int pushStart(size_t k) const {   // (1.20.0) -1 = unknown; the push = the staircase into the origin (lower highs into a low / higher lows into a high)
+        if (k == 0 || k > Z3.W.size()) return -1;
+        const zzd::Wave& q0 = Z3.W[k - 1];
+        if (q0.s < 1 || q0.s - 1 >= (int)Z3.B.size()) return -1;
+        const int dn = q0.dir;   // the push's direction (-1 = into a low)
+        int st = q0.s - 1; double best = dn < 0 ? Z3.B[(size_t)st].h : Z3.B[(size_t)st].l;
+        for (int r = (int)k - 3; r >= 0; r -= 2) { const zzd::Wave& o = Z3.W[(size_t)r]; if (o.dir != dn || o.s < 1 || o.s - 1 >= (int)Z3.B.size()) break;
+            const double x = dn < 0 ? Z3.B[(size_t)(o.s - 1)].h : Z3.B[(size_t)(o.s - 1)].l;
+            if (dn < 0 ? x > best : x < best) { best = x; st = o.s - 1; } else break; }
+        const long long t = Z3.B[(size_t)st].t; int lo = 0, hi = (int)B.size() - 1;
+        while (lo <= hi) { const int md = (lo + hi) / 2; if (B[(size_t)md].t == t) return md; if (B[(size_t)md].t < t) lo = md + 1; else hi = md - 1; }
+        return -1; }
     void checkWaveHtf(size_t k, int j) {
         if (k >= Z3.W.size() || j < 0 || j >= (int)B.size() || hs.size() != B.size()) return;
         const zzd::Wave& w = Z3.W[k]; const int side = w.dir > 0 ? 1 : -1;
@@ -483,18 +527,22 @@ struct Engine {
         std::string kw; auto addK = [&](const char* nm) { if (!kw.empty()) kw += "/"; kw += nm; };
         if (keySweep && s.lv && c.kind == svl::RTH && c0.kind == svl::RTH) {
             auto lvl = [&](const char* nm, double& v) { auto it = s.L.find(nm); if (it == s.L.end()) return false; v = it->second; return true; };
-            if (side > 0) { const char* N[] = { "ONL", "PDL", "PFL", "LonLO", "PWL", "AsiaLO", "PHL" }; for (const char* nm : N) { double v; if (lvl(nm, v) && ext0 < v && v < ext1) addK(nm); } }
-            else { const char* N[] = { "ONH", "PDH", "PFH", "LonHI", "PWH", "AsiaHI", "PHH" }; for (const char* nm : N) { double v; if (lvl(nm, v) && ext1 < v && v < ext0) addK(nm); } }
+            const int ps = stopsRule ? pushStart(k) : -1;   // (1.20.0) only a level that still had its stops when the push into p0 started
+            auto fresh = [&](const char* nm, double v) { return stopsLeft(B, v, side, keyFormT(nm, c.sess, openMin, B, cls, p0), ps, tick); };
+            if (side > 0) { const char* N[] = { "ONL", "PDL", "PFL", "LonLO", "PWL", "AsiaLO", "PHL", "CWL" }; for (const char* nm : N) { double v; if (lvl(nm, v) && ext0 < v && v < ext1 && fresh(nm, v)) addK(nm); } }
+            else { const char* N[] = { "ONH", "PDH", "PFH", "LonHI", "PWH", "AsiaHI", "PHH", "CWH" }; for (const char* nm : N) { double v; if (lvl(nm, v) && ext1 < v && v < ext0 && fresh(nm, v)) addK(nm); } }
         }
         if (side > 0) {
             if (!(h.dir >= 0 || ext0 > h.ext + eps)) {                          // the origin is the low of the 3-hour down swing
-                if (h.s1ok && ext0 < h.s1 && h.s1 < ext1) add("S1");
-                if (h.s2ok && std::fabs(h.s2 - h.s1) > eps && ext0 < h.s2 && h.s2 < ext1) add("S2"); }
+                const int ps = stopsRule ? pushStart(k) : -1;   // (1.20.0) the 3-hour level still had its stops (from its pivot bar's end)
+                if (h.s1ok && ext0 < h.s1 && h.s1 < ext1 && stopsLeft(B, h.s1, 1, h.s1t, ps, tick)) add("S1");
+                if (h.s2ok && std::fabs(h.s2 - h.s1) > eps && ext0 < h.s2 && h.s2 < ext1 && stopsLeft(B, h.s2, 1, h.s2t, ps, tick)) add("S2"); }
             if ((sw.empty() && kw.empty()) || !(B[(size_t)j].c - ext0 >= 0.1 * adr)) return;
         } else {
             if (!(h.dir <= 0 || ext0 < h.ext - eps)) {
-                if (h.r1ok && ext1 < h.r1 && h.r1 < ext0) add("R1");
-                if (h.r2ok && std::fabs(h.r2 - h.r1) > eps && ext1 < h.r2 && h.r2 < ext0) add("R2"); }
+                const int ps = stopsRule ? pushStart(k) : -1;
+                if (h.r1ok && ext1 < h.r1 && h.r1 < ext0 && stopsLeft(B, h.r1, -1, h.r1t, ps, tick)) add("R1");
+                if (h.r2ok && std::fabs(h.r2 - h.r1) > eps && ext1 < h.r2 && h.r2 < ext0 && stopsLeft(B, h.r2, -1, h.r2t, ps, tick)) add("R2"); }
             if ((sw.empty() && kw.empty()) || !(ext0 - B[(size_t)j].c >= 0.1 * adr)) return;
         }
         const std::string all = sw.empty() ? kw : kw.empty() ? sw : sw + "/" + kw;
@@ -536,13 +584,15 @@ struct Engine {
         auto lvl = [&](const char* nm, double& v) { auto it = s.L.find(nm); if (it == s.L.end()) return false; v = it->second; return true; };
         std::string sw; auto add = [&](const char* nm) { if (!sw.empty()) sw += "/"; sw += nm; };
         const double ext0 = side > 0 ? B[(size_t)p0].l : B[(size_t)p0].h, ext1 = side > 0 ? B[(size_t)p1].h : B[(size_t)p1].l;
+        const int ps = stopsRule ? pushStart(k) : -1;   // (1.20.0) only a level that still had its stops when the push into p0 started
+        auto fresh = [&](const char* nm, double v) { return stopsLeft(B, v, side, keyFormT(nm, c.sess, openMin, B, cls, p0), ps, tick); };
         if (side > 0) {
-            const char* N[] = { "ONL", "PDL", "PFL", "LonLO", "PWL", "AsiaLO", "PHL" };
-            for (const char* nm : N) { double v; if (lvl(nm, v) && ext0 < v && v < ext1) add(nm); }
+            const char* N[] = { "ONL", "PDL", "PFL", "LonLO", "PWL", "AsiaLO", "PHL", "CWL" };
+            for (const char* nm : N) { double v; if (lvl(nm, v) && ext0 < v && v < ext1 && fresh(nm, v)) add(nm); }
             if (sw.empty() || !(B[(size_t)j].c - ext0 >= 0.1 * adr)) return;
         } else {
-            const char* N[] = { "ONH", "PDH", "PFH", "LonHI", "PWH", "AsiaHI", "PHH" };
-            for (const char* nm : N) { double v; if (lvl(nm, v) && ext1 < v && v < ext0) add(nm); }
+            const char* N[] = { "ONH", "PDH", "PFH", "LonHI", "PWH", "AsiaHI", "PHH", "CWH" };
+            for (const char* nm : N) { double v; if (lvl(nm, v) && ext1 < v && v < ext0 && fresh(nm, v)) add(nm); }
             if (sw.empty() || !(ext0 - B[(size_t)j].c >= 0.1 * adr)) return;
         }
         Mark m; m.t = B[(size_t)j].t; m.idx = j; m.side = side; m.dratio = dr; m.adr = adr; m.legStart = p0; m.legEnd = p1; m.ext = ext0; m.levels = sw;

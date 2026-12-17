@@ -686,3 +686,54 @@ M1 the history file is ALN2 (an ALN1 file of 3-MA colours is not read - the hist
 it and the daily not against it (no time window there); M3 the overrides take the prior candle's side from the colours in use (sidesFrom); L1 a reader
 with no post yet still applies the 9:30 - 4 PM window; L2 swcFormPin reads nothing when there is no line to pin; L3 the descriptions and comments.
 lsCobSignal 1.24.0; test_cobsignal_aln122 / 123 updated; t_gateh2000 (the 3-hour chart's Cob gate with the overrides), t_align2000 (ALN2).
+
+## Price Wave 2.1.0 / CobSignalLogic 1.20.0 / lsCobSignal 1.25.0 (2026-12-16 evening) - a Cob needs a level that still had its STOPS
+
+### What he asked
+- 18:41 CT "does it make sense that daily did not have to go below the prior day low becoause aisan low oalready took those stops"
+- 18:43 "it seems like when the stops are taken , we need to check for a change of behavior wave"
+- 18:58 "update the cob code also to only use levels that have stops"; "that includes the indicators and and badges"; 19:23 "also the signals at the top.."
+- 19:26 "yes" to adding the current week high / low (CWH / CWL) to the Cob levels.
+
+### What changed
+- A key level counts in a Cob's sweep only if NO candle traded a tick through it from the moment it was set up to the start of the PUSH into the Cob origin (cobs::stopsLeft).
+- When each level is set (cobs::keyFormT, the KeyLevelsLogic.h windows, bar END times):
+  - ONH / ONL and PhrH / PhrL (PHH / PHL): at the RTH open.
+  - LonHI / LonLO: at 7:30 AM. AsiaHI / AsiaLO: at 2:00 AM.
+  - PFH / PFL and CWH / CWL: at the 5:00 PM session start.
+  - PDH / PDL: the prior session's last RTH candle.
+  - PWH / PWL: this week's first session start (Sunday 5:00 PM).
+  - 3-hour S1 / S2 / R1 / R2: the end of their 3-hour pivot bar (HSnap s1t / s2t / r1t / r2t, new).
+- The PUSH = the wave that ends at the origin, extended back while each earlier same-way wave started beyond it (lower highs into a low, higher lows into a high). A small 3-bar bounce inside a decline does not restart it.
+- Unknown push or level time = the level keeps its stops (as before). Engine::stopsRule / cobs::Engine::stopsRule = false gives the old rule (tests, studies).
+- CWH / CWL join the Cob key-level lists (Price Wave sweptBy; lsCobSignal checkWave / checkWaveHtf).
+- Everything built on a Cob follows: the Cob badge and box, its Lvp, its pullback tests and R, TgPoc, the block profile / P, the Trend box Signal row (CobBoxLogic reads Price Wave's Cob flags), the Liquidity column's wave, lsCobSignal's CoB / Mub / Mdb / lines and lsZzoCombo's CoB checklist (CobCheck.h -> CobSignalLogic.h).
+
+### Study (before the build; ~420 sessions Apr 2025 - Dec 11 2026, 7 markets, his win rule 1.33 before the origin, R net of costs)
+| Rule | Cobs (all) | Inside his filter (9:30 AM - 4 PM, 3H with, daily not against) | older half | newer half |
+|---|---|---|---|---|
+| 2.0.9 (any swept level) | 3,520 52% -0.04R | 259 60% +0.10R | 57% +0.06R | 63% +0.14R |
+| 2.1.0 (levels with stops) | 2,414 51% -0.04R | 116 66% +0.22R | 61% +0.15R | 72% +0.29R |
+
+- Per market, inside the filter: NQ 75% (32), ES 61% (33), NG 77% (13), CL 53% (19), GC 62% (8), HG 83% (6), EU 60% (5).
+- Dec 16 ES:
+  - 9:21 Cob up stays: LonLO / PhrL still had their stops (the push began at 6:33).
+  - 11:06 Cob drops: LonLO's stops went at 8:33 and price had reclaimed it.
+- Dec 16 NQ: 9:12 stays; 8:57 and 11:06 drop.
+
+### Tests
+- tests_sweepcob/t_stops2100.cpp (new, 32 checks):
+  - keyFormT for every level, including the Wednesday PD / PW.
+  - stopsLeft: through / not, half a tick, at the level, before / after the push, highs, unknowns, NaN.
+  - HSnap.s1t = the end of the 3-hour bar holding S1.
+  - Price Wave on ES Dec 1-16 (es3m_1216day.txt): no Cob names a stale level (an independent staircase); 9:21 stays with LonLO + PHL and without PDL / PFL / PWL; 11:06 goes.
+  - New Cobs are a subset of the old, naming only levels the old rule named (or CW); the same for lsCobSignal's engine.
+- tests_cobsignal: test_cobsignal_htf / test_cobsignal_190 run with stopsRule = false. They check the sweep / Rev / badge mechanics and the 1.9.0 sweep-set comparison.
+- Regression: the Price Wave suites listed in reg2100a / reg2100b, aln120 / 122 / 123, fib, revpb.
+  - Pre-existing failures unchanged: test_cobsignal_htf "status: Rev rule + count", test_cobsignal_1120 version, test_cobsignal_lvp.
+- MinGW: the same warning counts as 2.0.9, no new ones.
+- Independent review (review_2100/FINDINGS.md): no high findings. Changed after it: a dead / bad candle (high or low 0 or not a number) takes no
+  stops (test added); the lsCobSignal description names the stops rule. Kept as designed: London is set at 7:30 AM CT for every market because
+  the key level's own window is London = candles ending after 2:00 and up to 7:30 (KeyLevelsLogic.h), also for GC / HG / 6E that open at
+  7:10 / 7:20; a Cob dropped by the rule can show as a BO / BD wave with its badges instead. Not changed: lsZzoCombo's own Cob finder
+  (ZzoCobFinder.h, the Wave Volume pane's Cob tags on ES / NQ) still uses the old rule.

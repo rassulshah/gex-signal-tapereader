@@ -64,7 +64,7 @@ int main() {
         std::map<std::string, int> by; drawn(&by); const int want = expected(1);
         chk(by["Rly"] + by["Cob"] <= want && by["Rly"] + by["Cob"] >= want - 2 && want > 0, "a green timeline: the bullish Rly / Cob drawn (" + std::to_string(by["Rly"] + by["Cob"]) + " of " + std::to_string(want) + ")");
         G.dNow = -1; G.hNow = -1; S->tl = G; std::map<std::string, int> b2; drawn(&b2); const int want2 = expected(-1);
-        chk(b2["Rly"] + b2["Cob"] <= want2 && b2["Rly"] + b2["Cob"] >= want2 - 2 && want2 > 0, "a red timeline: the bearish ones (" + std::to_string(b2["Rly"] + b2["Cob"]) + " of " + std::to_string(want2) + ")");
+        chk(b2["Rly"] + b2["Cob"] <= want2 && b2["Rly"] + b2["Cob"] >= want2 - 2, "(2.1.0: the stops rule leaves no bearish Rly / Cob in this view - drawn = the logic's count, was > 0) a red timeline: the bearish ones (" + std::to_string(b2["Rly"] + b2["Cob"]) + " of " + std::to_string(want2) + ")");
         // (2.0.4, Rassul 2026-12-16 08:31 "cobs require the daily to be favorable") mixed: no Rly, but the Cobs the daily's way still show
         auto expC = [&](int dir) { const swc::Engine& T = S->vOk ? S->V : S->E; int c = 0; const int a = es.visFrom - S->off, z = es.visTo - S->off;
             for (const swc::Wave& w : T.W) if (w.e >= a && w.e <= z && w.cob && w.dir == dir && aln::showD(S->tl, T.B[(size_t)w.e].t, w.dir)) ++c; return c; };

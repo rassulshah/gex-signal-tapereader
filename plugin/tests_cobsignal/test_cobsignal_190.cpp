@@ -10,8 +10,8 @@ int main(int argc, char** argv) {
     if (argc < 2) { std::cout << "fixture path needed\n"; return 1; }
     std::vector<cobs::Bar> B; { std::ifstream f(argv[1]); std::string l; std::getline(f, l);
         while (std::getline(f, l)) { cobs::Bar b; if (std::sscanf(l.c_str(), "%lld,%lf,%lf,%lf,%lf,%lf", &b.t, &b.o, &b.h, &b.l, &b.c, &b.v) == 6) B.push_back(b); } }
-    cobs::Engine O; O.setMarket("ES", 0.25, 180); O.keySweep = false; for (const cobs::Bar& b : B) O.addBar(b);     // the 1.8.x rule: 3-hour only
-    cobs::Engine E; E.setMarket("ES", 0.25, 180); for (const cobs::Bar& b : B) E.addBar(b);                          // 1.9.0: either
+    cobs::Engine O; O.setMarket("ES", 0.25, 180); O.keySweep = false; O.stopsRule = false;   /* (1.20.0) both without the stops rule: this compares the 1.9.0 sweep sets (the stops rule: t_stops2100.cpp) */ for (const cobs::Bar& b : B) O.addBar(b);     // the 1.8.x rule: 3-hour only
+    cobs::Engine E; E.setMarket("ES", 0.25, 180); E.stopsRule = false; for (const cobs::Bar& b : B) E.addBar(b);                          // 1.9.0: either
     std::map<std::pair<long long, int>, const cobs::Mark*> M; for (const cobs::Mark& m : E.marks) M[std::make_pair(m.t, m.side)] = &m;
     int kept = 0, both = 0, keyOnly = 0, htfOnly = 0, bad = 0, ph = 0, rthOnly = 0, hidden = 0;
     for (const cobs::Mark& o : O.marks) { const auto it = M.find(std::make_pair(o.t, o.side));
@@ -27,7 +27,7 @@ int main(int argc, char** argv) {
     CHECK(rthOnly == keyOnly, "a key-level-only CoB is always in RTH by 11:00 AM (" << rthOnly << " of " << keyOnly << ")");
     {   std::string rec; bool htfLine = true; for (const std::string& l : E.out) { if (l.compare(0, 4, "HTF,") == 0) { int commas = 0; for (char ch : l) if (ch == ',') ++commas; htfLine = htfLine && commas >= 4; } }
         CHECK(htfLine, "an HTF record line always names a 3-hour level with its price"); }
-    {   const size_t cut = B.size() * 2 / 3; cobs::Engine P; P.setMarket("ES", 0.25, 180); for (size_t i = 0; i < cut; ++i) P.addBar(B[i]); bool pre = true; size_t k = 0;
+    {   const size_t cut = B.size() * 2 / 3; cobs::Engine P; P.setMarket("ES", 0.25, 180); P.stopsRule = false; for (size_t i = 0; i < cut; ++i) P.addBar(B[i]); bool pre = true; size_t k = 0;
         for (const cobs::Mark& m : E.marks) if (m.idx < (int)cut - 5) { ++k; bool f = false; for (const cobs::Mark& p : P.marks) if (p.t == m.t && p.side == m.side && p.levels == m.levels) f = true; pre = pre && f; }
         CHECK(pre && k > 10, "no repaint: the CoBs decided on the first two thirds are the same when the rest of the bars arrive (" << k << ")"); }
     std::cout << "cmp_190: " << passed << " passed, " << failed << " failed\n"; return failed ? 1 : 0;

@@ -43,7 +43,8 @@
 #include "AlignRead.h"        // (2.0.0) the rotations-in-sync gate (aln), shared with lsBreakout / lsCobSignal
 
 namespace swc {
-static const char* const VERSION = "2.0.9";   // 2.0.9 (Rassul 2026-12-16 16:29-16:53 CT "change the close above 3ma rule to close above the prior bar high", "lets go with this rule , it is pure priced based and then i want you to remove the moving average lines from the price wave indciator also", form "Keep the last colour", "Mockup first", prior-candle-colour-mockup.html, "ok"): the daily / 3-hour colour = the rotation + the close vs the PRIOR CANDLE (above its high = up, below its low = down, inside keeps - Engine::csC); the MA lines gone; (+ the re-test "Re-test, then switch") a Cob signals only 9:30 AM - 4 PM CT with the 3-hour with it and the daily not against it (AlignRead 1.4.0 showD)
+static const char* const VERSION = "2.1.0";   // 2.1.0 (Rassul 2026-12-16 18:43-19:26 CT "it seems like when the stops are taken , we need to check for a change of behavior wave", "update the cob code also to only use levels that have stops", "that includes the indicators and and badges", "also the signals at the top..", "yes" to CWH / CWL): a Cob sweep counts a level only while it still had its STOPS - no candle traded a tick through it from the moment it was set up to the start of the push into the Cob origin (the staircase of lower highs into a low / higher lows into a high); the 3-hour S1 / S2 / R1 / R2 from their pivot bar; + this week's high / low (CWH / CWL) - CobSignalLogic 1.20.0 stopsLeft / keyFormT. Every Cob-based badge (Lvp, tests, R, TgPoc, block profile / P, the Trend box Signal row, the Liquidity column wave) follows
+// was static const char* const VERSION = "2.0.9";   // 2.0.9 (Rassul 2026-12-16 16:29-16:53 CT "change the close above 3ma rule to close above the prior bar high", "lets go with this rule , it is pure priced based and then i want you to remove the moving average lines from the price wave indciator also", form "Keep the last colour", "Mockup first", prior-candle-colour-mockup.html, "ok"): the daily / 3-hour colour = the rotation + the close vs the PRIOR CANDLE (above its high = up, below its low = down, inside keeps - Engine::csC); the MA lines gone; (+ the re-test "Re-test, then switch") a Cob signals only 9:30 AM - 4 PM CT with the 3-hour with it and the daily not against it (AlignRead 1.4.0 showD)
 // was static const char* const VERSION = "2.0.8";   // 2.0.8 (Rassul 2026-12-16 16:23 CT "make thinner , smaller font by 25% and slightly more transparent so i can see the candles"): the Rly / Cob boxes - the column narrower (wbColW), the ratio in 8 pt (was 10), the fills translucent (Prim::tr)
 // was static const char* const VERSION = "2.0.7";   // 2.0.7 (Rassul 2026-12-16 14:10 CT "ok.. build" - the 2.0.6 review M1 / L2): once the market is closed (4 - 5 PM, Friday 4 PM - Sunday 5 PM) the last daily / 3-hour candle counts as closed on the line and the Trend row (mktClosed, closedWith, alignClosedNow); while a period is open, a 3-minute override in force colours the daily / 3-hour line's forming segment (ovInForce)
 //        + (14:22 CT "to make it more compact , just show the ratio") the Rly / Cob boxes on the 3-minute chart show the ratio only, as on the 3-hour chart
@@ -256,7 +257,8 @@ struct Engine {
     std::vector<signed char> csC;   // (2.0.9) csC[i] = the close vs the prior candle, latched: +1 once a close above the prior high, -1 below the prior low, an inside close keeps it (B.size() entries)
     std::vector<signed char> rotC;   // (2.0.6) rotC[i] = the confirmed 3-bar rotation when candle i CLOSED (+1 up, -1 down, 0 none) - B.size() - 1 entries (the newest candle: rotAt now)
     int rotD = 0, rotS = -1;   // (2.0.4) in a liveView() copy: the confirmed rotation (d / start, which liveView clears) - see rotAt
-    double cobDr = COB_DR, lvpDr = LVP_DR; bool scan = false;   // (1.1.0) kept across reset(): the host / the scanner set them
+    double cobDr = COB_DR, lvpDr = LVP_DR; bool scan = false;
+    bool stopsRule = true;   // (2.1.0) a Cob's swept level must still have had its stops (false = the 2.0.9 rule - tests / studies); kept across reset()   // (1.1.0) kept across reset(): the host / the scanner set them
     rgr::State rr; double rrPrevC = NAN; bool rrGate = true;   // (1.92.0) the Range Read R per bar (RangeRLogic.h); rrGate (kept across reset) = an R needs it
     struct Look { int cob = -1, n = 0; }; std::vector<Look> looks;
     struct Ext { int hiI = -1, loI = -1; }; std::map<long, Ext> X;   // (1.0.3) a session's high bar / low bar so far (the first bar at that price)
@@ -299,20 +301,32 @@ struct Engine {
         auto through = [&](double v) { return side > 0 ? (e0 < v && v < e1) : (e1 < v && v < e0); };   // (1.89.0) as lsCobSignal: the pivot back beyond it (no close needed)
         (void)c1;
         const cobs::HSnap& h = hs[(size_t)p0];
+        // (2.1.0, Rassul 2026-12-16 18:58-19:26 CT "update the cob code also to only use levels that have stops" - CobSignalLogic 1.20.0 stopsLeft):
+        // a level counts only if no candle traded a tick through it between the moment it was set and the start of the push into this origin
+        // (the start pivot of the wave before this one); unknown push = as before
+        // the push = the staircase into the origin: the wave before this one, extended back while each earlier same-way wave started beyond it
+        // (lower highs into a low, higher lows into a high) - a small 3-bar bounce inside the decline does not restart the push
+        int ps = -1;
+        if (stopsRule && !W.empty() && W.back().e == p0 && W.back().dir == -side && W.back().s >= 0) {
+            const int k = (int)W.size() - 1; ps = W[(size_t)k].s; double best = side > 0 ? B[(size_t)ps].h : B[(size_t)ps].l;
+            for (int q = k - 2; q >= 0; q -= 2) { const Wave& o = W[(size_t)q]; if (o.dir != -side || o.s < 0 || o.s >= (int)B.size()) break;
+                const double x = side > 0 ? B[(size_t)o.s].h : B[(size_t)o.s].l;
+                if (side > 0 ? x > best : x < best) { best = x; ps = o.s; } else break; } }
         if (side > 0) { if (!(h.dir >= 0 || e0 > h.ext + eps)) {      // the origin is the low of the 3-hour down swing
-                if (h.s1ok && through(h.s1)) add("S1");
-                if (h.s2ok && std::fabs(h.s2 - h.s1) > eps && through(h.s2)) add("S2"); } }
+                if (h.s1ok && through(h.s1) && cobs::stopsLeft(B, h.s1, 1, h.s1t, ps, tick)) add("S1");
+                if (h.s2ok && std::fabs(h.s2 - h.s1) > eps && through(h.s2) && cobs::stopsLeft(B, h.s2, 1, h.s2t, ps, tick)) add("S2"); } }
         else { if (!(h.dir <= 0 || e0 < h.ext - eps)) {
-                if (h.r1ok && through(h.r1)) add("R1");
-                if (h.r2ok && std::fabs(h.r2 - h.r1) > eps && through(h.r2)) add("R2"); } }
+                if (h.r1ok && through(h.r1) && cobs::stopsLeft(B, h.r1, -1, h.r1t, ps, tick)) add("R1");
+                if (h.r2ok && std::fabs(h.r2 - h.r1) > eps && through(h.r2) && cobs::stopsLeft(B, h.r2, -1, h.r2t, ps, tick)) add("R2"); } }
         const svl::Cls& c = cls[(size_t)j]; const svl::Cls& c0 = cls[(size_t)p0];
         if (c.kind == svl::RTH && c0.kind == svl::RTH && c.sess == c0.sess) {
             const std::map<long, std::map<std::string, double> >::const_iterator it = L.find(c.sess);
             if (it != L.end()) {
-                static const char* const LO[] = { "ONL", "PDL", "PFL", "LonLO", "PWL", "AsiaLO", "PHL" };
-                static const char* const HI[] = { "ONH", "PDH", "PFH", "LonHI", "PWH", "AsiaHI", "PHH" };
-                for (int q = 0; q < 7; ++q) { const char* nm = side > 0 ? LO[q] : HI[q]; const std::map<std::string, double>::const_iterator v = it->second.find(nm);
-                    if (v != it->second.end() && std::isfinite(v->second) && through(v->second)) add(nm); }
+                static const char* const LO[] = { "ONL", "PDL", "PFL", "LonLO", "PWL", "AsiaLO", "PHL", "CWL" };   // (2.1.0) + this week's high / low (Rassul 19:26 "yes")
+                static const char* const HI[] = { "ONH", "PDH", "PFH", "LonHI", "PWH", "AsiaHI", "PHH", "CWH" };
+                for (int q = 0; q < 8; ++q) { const char* nm = side > 0 ? LO[q] : HI[q]; const std::map<std::string, double>::const_iterator v = it->second.find(nm);
+                    if (v != it->second.end() && std::isfinite(v->second) && through(v->second)
+                        && cobs::stopsLeft(B, v->second, side, cobs::keyFormT(nm, c.sess, openMin, B, cls, p0), ps, tick)) add(nm); }
             }
         }
         return out;
