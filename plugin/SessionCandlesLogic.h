@@ -28,11 +28,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <vector>
 
 namespace ssn {
-static const char* const VERSION = "1.2.0";   // 1.2.0 (Rassul 2026-12-17 05:16 CT "are you looking for iqudity the way you look for it now for levels liquidity" -> "Column's way + 0.2 ADR"): the liquidity is measured as the Liquidity column's level rows measure it (last-hour lot-seconds per box vs the average box of its side; the biggest box in the zone), on the far side of the level out to 0.2 ADR, with pulled / filled
+static const char* const VERSION = "1.3.0";   // 1.3.0 (Rassul 2026-12-17 07:48-08:04 CT "the candles dont respond to the scale", "i also dont see the chart highlighter and cross hairs", "it needs to act more like a chart", "there should be price indicated on the axis like on any regular chart", 07:57 "mouse scroll should work like a chart", "I want to see the levels liquidity above or below the session highs and lows that is in the read", 08:04 "Build"): the pane follows IRT's price axis (the host's price -> pixel), the last price line + its price on the axis, the crosshair and the candle under the mouse highlighted, the sessions up to the chart's last visible candle, the read levels' liquidity zones on the chart
+// was static const char* const VERSION = "1.2.0";   // 1.2.0 (Rassul 2026-12-17 05:16 CT "are you looking for iqudity the way you look for it now for levels liquidity" -> "Column's way + 0.2 ADR"): the liquidity is measured as the Liquidity column's level rows measure it (last-hour lot-seconds per box vs the average box of its side; the biggest box in the zone), on the far side of the level out to 0.2 ADR, with pulled / filled
 // was static const char* const VERSION = "1.1.0";   // 1.1.0 (Rassul 2026-12-16 21:41-21:47 CT "arent you going to indicate the liquidity around those levels", "when yo umention the liqudition , describe its amount , so i know if its alot or a little", "the read has too many lines.. keep it simple , above below", "ok.. build", "are you giving .2 ADR allowance for liquidity so it is not exactly at the level"): the Above / Below lines end with the big orders resting within 0.2 ADR of the level and how much that is (Light / Moderate / Heavy / Very Heavy)
 // was VERSION = "1.0.0";
 
@@ -116,9 +118,9 @@ struct Lvl { std::string nm; double px = 0; bool hi = false; long long from = 0,
 // the liquidity at a level (set by the host from the Liquidity column's post): st 0 nothing to show, 1 big orders resting, 2 none resting in the
 // zone, 3 the zone is beyond the book, 4 none resting in the part the book covers; lots = resting now; ratio = the biggest resting box's
 // level-row ratio (0.1, at least 0.1); pulled = big lots pulled in the last 10 min, filled = traded in the last 30 min
-struct Liq { int st = 0; long long lots = 0; double ratio = 0; long long pulled = 0, filled = 0; };   // st 4 = none resting where the book reaches (the zone runs past its edge)
+struct Liq { int st = 0; long long lots = 0; double ratio = 0; long long pulled = 0, filled = 0; double wall = 0, cov0 = 0, cov1 = 0; };   // (1.3.0) wall = the biggest resting box's middle price; cov0 / cov1 = the price range the column covers   // st 4 = none resting where the book reaches (the zone runs past its edge)
 struct Read { bool ok = false; std::string why; double last = 0; long long t = 0; std::vector<Lvl> all; const Lvl* up = nullptr; const Lvl* dn = nullptr;
-    Liq upL, dnL; };   // (1.2.0) the liquidity at Above / Below (was 1.1.0 upLiq / upLots / upX ...)
+    Liq upL, dnL; double adr = 0; };   // (1.2.0) the liquidity at Above / Below (was 1.1.0 upLiq / upLots / upX ...); (1.3.0) adr = the ADR the zones use (host)
 inline Read cobLevels(const std::vector<Bar>& B, const std::vector<Sess>& S, double tick) {
     Read R; if (B.empty() || S.empty() || !(tick > 0)) { R.why = B.empty() ? "no candles" : S.empty() ? "no sessions" : "no tick"; return R; }
     const double e = tick * 0.5; const Bar& lb = B.back(); R.last = lb.c; R.t = lb.t;
@@ -191,11 +193,12 @@ inline Liq liqAt(const Book& K, double px, bool above, double adr) {
     auto box = [&](double p) { return std::floor(p / K.bs + 1e-9); };
     const double z0 = above ? box(px) : box(px - w), z1 = above ? box(px + w) : box(px), c0 = std::round(K.lo / K.bs), c1 = std::round(K.hi / K.bs) - 1;
     if (!(std::fabs(z0) < 1e15) || !(std::fabs(z1) < 1e15) || !(std::fabs(c0) < 1e15) || !(std::fabs(c1) < 1e15)) return o;
+    o.cov0 = K.lo; o.cov1 = K.hi;
     if (z1 < c0 || z0 > c1) { o.st = 3; return o; }                    // wholly outside what the book covers
     double big = 0;
     for (const BookBox& x : K.b) { if (x.side != side) continue; const double i = std::round(x.lo / K.bs); if (i < z0 || i > z1) continue;
         o.lots = std::min<long long>(o.lots + x.lots, 1000000000LL); o.pulled = std::min<long long>(o.pulled + x.pulled, 1000000000LL); o.filled = std::min<long long>(o.filled + x.filled, 1000000000LL);
-        if (x.lots > 0 && x.ratio > big) big = x.ratio; }
+        if (x.lots > 0 && x.ratio > big) { big = x.ratio; o.wall = x.lo + K.bs / 2; } }
     o.st = o.lots > 0 ? 1 : (above ? z1 > c1 : z0 < c0) ? 4 : 2;   // (review L6) 4 = none in the part of the zone the book covers
     o.ratio = big > 0 ? std::max(0.1, std::round(big * 10.0) / 10.0) : 0; return o; }   // (review L5) never 0.0x for a box with a ratio
 inline const char* sizeWord(double r) { return r >= 4 ? "Very Heavy" : r >= 3 ? "Heavy" : r >= 1.5 ? "Moderate" : "Light"; }
@@ -273,24 +276,64 @@ struct Range { double lo = 0, hi = 0; bool ok = false; };
 static const int PAD_TOP = 3 * LINE_H + 10, PAD_BOT = 3 * LINE_H + 2 * LINE_H + 14, READ_H = 3 * (LINE_H + 3) + 8, READ_PAD = READ_H + 8;   // READ_PAD: the read box above the candles
 inline Range rangeOf(const std::vector<Sess>& S, int from, int paneH, bool withRead = true) {
     const int padTop = PAD_TOP + (withRead ? READ_PAD : 0);
+    if (paneH < padTop + PAD_BOT + 120) paneH = padTop + PAD_BOT + 240;   // (1.3.0) a pane not measured yet (or tiny): never a range many times the candles
     Range g; double lo = 1e300, hi = -1e300; for (size_t i = (size_t)std::max(0, from); i < S.size(); ++i) { lo = std::min(lo, S[i].l); hi = std::max(hi, S[i].h); }
     if (!(hi >= lo) || !std::isfinite(lo) || !std::isfinite(hi)) return g;
     const double inner = (double)std::max(20, paneH - padTop - PAD_BOT), span = std::max(hi - lo, 1e-9), per = span / inner;
     g.lo = lo - PAD_BOT * per; g.hi = hi + padTop * per; g.ok = true; return g; }
-// the pane: one candle per session in a row from the left, the price labels on the left; textW = the host's text width (bold 10 pt)
-template <class TW> inline std::vector<Prim> layout(const std::vector<Sess>& S, const View& v, TW textW, int* shownOut = nullptr, const Read* R = nullptr, const std::string& mkt = std::string(), Box* boxOut = nullptr) {
+// (1.3.0) the chart hooks from the host: Y = IRT's price -> pixel for the pane (getVerticalDrawPosition: the candles follow the axis when it is
+// dragged or scrolled; the axis carries the prices, so no labels of our own); hiX = the mouse x (the candle under it is highlighted, -1 = none);
+// zones = draw the read levels' liquidity zones (only on the live view)
+struct Chart { std::function<int(double)> Y; int hiX = -1; bool zones = true; };
+inline unsigned mix(unsigned a, unsigned b, double t) {   // t of colour a over b (0x00RRGGBB)
+    auto ch = [&](int sh) { const double x = t * (double)((a >> sh) & 0xFF) + (1 - t) * (double)((b >> sh) & 0xFF); return (unsigned)std::max(0.0, std::min(255.0, std::round(x))) << sh; };
+    return ch(16) | ch(8) | ch(0); }
+inline double wordShade(double r) { return r >= 4 ? 0.62 : r >= 3 ? 0.46 : r >= 1.5 ? 0.30 : 0.18; }   // the zone's shade by the size word
+// the pane: one candle per session in a row from the left, the price labels on the left (none with the host's axis); textW = the host's text width (bold 10 pt)
+template <class TW> inline std::vector<Prim> layout(const std::vector<Sess>& S, const View& v, TW textW, int* shownOut = nullptr, const Read* R = nullptr, const std::string& mkt = std::string(), Box* boxOut = nullptr, const Chart* ch = nullptr) {
     std::vector<Prim> P; if (S.empty() || v.r - v.l < 200 || v.b - v.t < 120) return P;
     const int from = shownFrom(S, v.r - v.l);
     const int n = (int)S.size() - from; if (shownOut) *shownOut = n;
+    const bool ax = ch && ch->Y;   // (1.3.0) IRT's axis
     const Range g = rangeOf(S, from, v.b - v.t, true); if (!g.ok) return P;
-    auto Y = [&](double p) { return v.t + (int)std::lround((g.hi - p) / (g.hi - g.lo) * (double)(v.b - v.t)); };
-    const int padL = 64, padR = 16; const int cw = std::max(40, std::min(80, (v.r - v.l - padL - padR) / std::max(1, n)));
+    auto Y = [&](double p) { return ax ? ch->Y(p) : v.t + (int)std::lround((g.hi - p) / (g.hi - g.lo) * (double)(v.b - v.t)); };
+    const int padL = ax ? 14 : 64, padR = 16; const int cw = std::max(40, std::min(80, (v.r - v.l - padL - padR) / std::max(1, n)));
     auto X = [&](int j) { return v.l + padL + j * cw + cw / 2; };
-    // the price labels (no grid): 5 round steps
-    { const double span = g.hi - g.lo; double st = std::pow(10.0, std::floor(std::log10(span / 5))); for (double m : { 1.0, 2.0, 2.5, 5.0, 10.0 }) if (span / (st * m) <= 6) { st *= m; break; }
+    const int bwAll = std::max(8, (int)(cw * 0.64));
+    // (1.3.0) the candle under the mouse: a faint band behind it
+    if (ch && ch->hiX >= 0) for (int j = 0; j < n; ++j) if (ch->hiX >= X(j) - cw / 2 && ch->hiX < X(j) + cw / 2) { Prim q; q.k = 0; q.x0 = X(j) - cw / 2 + 2; q.x1 = X(j) + cw / 2 - 2; q.y0 = v.t; q.y1 = v.b; q.col = mix(C_MUT, C_BACK, 0.16); P.push_back(q); }
+    std::vector<Prim> T;   // the texts, drawn after the candles with a dark backing
+    // (1.3.0, Rassul 07:57 "I want to see the levels liquidity above or below the session highs and lows that is in the read") each read level: an amber
+    // line from its session candle to the right; right of the newest candle its zone out to 0.2 ADR - offers red above a high, bids green below a low,
+    // darker = heavier, the biggest resting wall a solid bar, the part past what the column covers outlined only; its label inside: "Heavy 140 bids 3.4x?",
+    // "filled 40 (30 min)". The last price: a thin line right of the newest candle (its price goes on the axis, host)
+    if (ax && R && R->ok) {
+        const int zx0 = X(n - 1) + cw / 2 + 14, zx1 = v.r - 6; const bool room = ch->zones && zx1 - zx0 >= 110;
+        for (int side = 0; side < 2; ++side) { const Lvl* lv = side == 0 ? R->up : R->dn; if (!lv) continue; const Liq& L = side == 0 ? R->upL : R->dnL; const bool above = side == 0;
+            int src = -1; for (int i = from; i < (int)S.size(); ++i) if (S[(size_t)i].t1 == lv->from) { src = i - from; break; }
+            const int xa = src >= 0 ? X(src) + bwAll / 2 + 2 : v.l + padL, y = Y(lv->px);
+            if (y >= v.t && y <= v.b) { Prim q; q.k = 2; q.x0 = xa; q.x1 = room ? zx1 : v.r - 6; q.y0 = q.y1 = y; q.col = C_STOPS; P.push_back(q); }
+            if (!room || L.st == 0 || L.st == 3 || !(L.cov1 > L.cov0)) continue;
+            const double w = LIQ_ADR * (R->adr > 0 ? R->adr : 0); if (!(w > 0)) continue;
+            const double far = above ? lv->px + w : lv->px - w, c = above ? std::min(far, L.cov1) : std::max(far, L.cov0);
+            const unsigned sc = above ? C_DN : C_UP;
+            const int yf = Y(far), yc = Y(c), top = std::max(v.t, std::min(y, yf)), bot = std::min(v.b, std::max(y, yf));
+            if (bot - top < 2) continue;
+            if (L.st == 1 && (above ? c > lv->px : c < lv->px)) { Prim f; f.k = 0; f.x0 = zx0; f.x1 = zx1; f.y0 = std::max(v.t, std::min(y, yc)); f.y1 = std::min(v.b, std::max(y, yc)); f.col = mix(sc, C_BACK, wordShade(L.ratio)); if (f.y1 > f.y0) P.push_back(f); }
+            { const unsigned oc = mix(sc, C_BACK, 0.55); auto ln = [&](int x0, int y0, int x1, int y1) { Prim q; q.k = 2; q.x0 = x0; q.y0 = y0; q.x1 = x1; q.y1 = y1; q.col = oc; P.push_back(q); };
+              ln(zx0, top, zx1, top); ln(zx0, bot, zx1, bot); ln(zx0, top, zx0, bot); ln(zx1, top, zx1, bot); }
+            if (L.st == 1 && L.wall > 0) { const int yw = Y(L.wall); if (yw > top && yw < bot) { Prim q; q.k = 0; q.x0 = zx0 + 1; q.x1 = zx1 - 1; q.y0 = yw - 1; q.y1 = yw + 1; q.col = sc; P.push_back(q); } }
+            std::string l1; if (L.st == 1) { char b[96]; if (L.ratio > 0) std::snprintf(b, sizeof b, "%s %lld %s %.1fx?", sizeWord(L.ratio), L.lots, above ? "offers" : "bids", L.ratio); else std::snprintf(b, sizeof b, "%lld %s", L.lots, above ? "offers" : "bids"); l1 = b; }
+            else l1 = std::string(above ? "no big offers" : "no big bids") + (L.st == 4 ? " to the book's edge" : "");
+            std::string l2; { const int ls = liqState(L); if (ls) { char b[64]; std::snprintf(b, sizeof b, "%s %lld (%s)", ls == 2 ? "filled" : "pulled", ls == 2 ? L.filled : L.pulled, ls == 2 ? "30 min" : "10 min"); l2 = b; } }
+            const int ty1 = above ? y - 2 - (l2.empty() ? 1 : 2) * LINE_H : y + 3, ty2 = ty1 + LINE_H;
+            { Prim q; q.k = 1; q.x0 = zx0 + 6; q.y0 = ty1; q.x1 = q.x0 + textW(l1); q.y1 = ty1 + TEXT_H; q.col = L.st == 1 ? sc : C_MUT; q.s = l1; q.bold = true; T.push_back(q); }
+            if (!l2.empty()) { Prim q; q.k = 1; q.x0 = zx0 + 6; q.y0 = ty2; q.x1 = q.x0 + textW(l2); q.y1 = ty2 + TEXT_H; q.col = C_TEXT; q.s = l2; q.bold = true; T.push_back(q); } }
+        { const Sess& s = S.back(); const int y = Y(R->last); if (y >= v.t && y <= v.b) { Prim q; q.k = 2; q.x0 = X(n - 1) + bwAll / 2 + 2; q.x1 = v.r; q.y0 = q.y1 = y; q.col = mix(s.c >= s.o ? C_UP : C_DN, C_BACK, 0.55); P.push_back(q); } } }
+    // the price labels (no grid): 5 round steps - (1.3.0) not with IRT's axis
+    if (!ax) { const double span = g.hi - g.lo; double st = std::pow(10.0, std::floor(std::log10(span / 5))); for (double m : { 1.0, 2.0, 2.5, 5.0, 10.0 }) if (span / (st * m) <= 6) { st *= m; break; }
       for (double p = std::ceil(g.lo / st) * st; p <= g.hi; p += st) { const int y = Y(p); if (y < v.t + 6 || y > v.b - 6) continue;
           Prim q; q.k = 1; q.x0 = v.l + 4; q.y0 = y - TEXT_H / 2; q.x1 = v.l + padL - 6; q.y1 = q.y0 + TEXT_H; q.col = C_MUT; q.s = px(p, v.dec <= 2 ? 0 : v.dec - 1); if (st < 1) q.s = px(p, v.dec); P.push_back(q); } }
-    std::vector<Prim> T;   // the texts, drawn after the candles with a dark backing
     auto text = [&](const std::string& s, int x, int yTop, unsigned col, bool bold, bool centre) { const int w = textW(s); Prim q; q.k = 1; q.x0 = centre ? x - w / 2 : x; q.y0 = yTop; q.x1 = q.x0 + w; q.y1 = yTop + TEXT_H; q.col = col; q.s = s; q.bold = bold; T.push_back(q); return w; };
     for (int j = 0; j < n; ++j) { const int i = from + j; const Sess& s = S[(size_t)i]; const bool up = s.c >= s.o; const unsigned col = up ? C_UP : C_DN; const int x = X(j);
         // wick and body

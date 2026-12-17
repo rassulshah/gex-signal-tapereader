@@ -22,7 +22,7 @@ enum BRUSH_STYLE { PAT_NONE, PAT_HOLLOW, PAT_SOLID };   // global, as in the rea
 enum PEN_STYLE { P_SOLID, P_DOT, P_DASH };              // global, as in the real irtsdk.h (1.0.1: the pen is tracked)
 typedef int RTX_RESULT;
 typedef struct DEPTH_ORDER { RTDATE timestamp; float price; float previousPrice; float bid, ask; unsigned long bidsize, asksize; unsigned long size; int orderID; int aggressorOrderID; unsigned char action; unsigned char buySell; } DEPTH_ORDER;
-enum { REASON_PREDRAW=77, PRE_DRAWING=64, RTX_OK=0, RTX_FAIL=-1, POST_DRAWING=1, OVERLAY=2, NO_UI=4, INSTRUMENT_SCALE=8, VAP_REQUIRED=16, FRONT_DRAWING=32, TRACK_MOUSE=(1<<27), kParmAppendSameLine=1, SYM_TICKINCR=171, CALL_CONTINUOUSLY=1 };
+enum { REASON_PREDRAW=77, PRE_DRAWING=64, RTX_OK=0, RTX_FAIL=-1, POST_DRAWING=1, OVERLAY=2, NO_UI=4, INSTRUMENT_SCALE=8, VAP_REQUIRED=16, FRONT_DRAWING=32, TRACK_MOUSE=(1<<27), DRAW_IN_SCALE=(1<<4), kParmAppendSameLine=1, SYM_TICKINCR=171, CALL_CONTINUOUSLY=1 };
 typedef struct DEPTH_LEVEL { float bid, ask; unsigned short bidsize, asksize; } DEPTH_LEVEL;
 enum iARRAY { barDateTime,barVolume };
 enum fARRAY { barOpen,barHigh,barLow,barClose };
@@ -44,7 +44,7 @@ struct Host {
     std::vector<Bar> bars; void* data; bool noSlot; float tick; int seconds; int marginOpt = 0, marginSets = 0, marginRefused = 0; bool ppbOpt = false, inPre = false;   /* (second review H3b) setChartOption only inside preCalc / parmsApply */   // (lsLiquidityColumn 1.5.0) OPT_RIGHT_MARGIN
     std::string symbol,root,period,chart,directory;
     int parms[16]; int listIndex=0; int lists[16]; int boxes[16]; float floats[16]; bool floatSet[16]; int listSets=0, valueSets=0, boxSets=0; bool ignoreSets=false; int box6=1; float lineParm=1.5f, spikeAvg=2.0f, spikeJump=1.5f; int invalidates=0; unsigned long flags=0, xflags=0; int visFrom=-1, visTo=-1; int ppb=10; int faultBar=-1; int rowCalls,statsCalls; std::vector<Draw> draws;
-    float priceBase = 80; int paneTop,paneBottom,paneLeft,paneRight,scaleLeft;
+    float priceBase = 80; float ppp = 20; float mmLo = 0, mmHi = 0; int paneTop,paneBottom,paneLeft,paneRight,scaleLeft;   // ppp: pixels per price unit (2026-12-17 lsSessionCandles 1.3.0); mmLo / mmHi: setMinMaxDrawPrice
     COLOR ink; COLOR pen = 0x00FFFFFF; int penW = 1; int barW = 10;   // pen: starts WHITE (the outline Rassul saw if a box is drawn with the pen left in effect)
     int fid = 0, fsize = 0, fstyle = 0;   // bar spacing (px) and the current font, for the render check
     Host():data(NULL),noSlot(false),tick(1),seconds(60),symbol("ESZ26"),root("ES"),period("1 min"),chart("test"),rowCalls(0),statsCalls(0),paneTop(0),paneBottom(1000),paneLeft(0),paneRight(2000),scaleLeft(1980),ink(0){parms[0]=20;parms[1]=1;parms[2]=9;parms[3]=0;parms[4]=10;parms[5]=0;parms[6]=1000;parms[7]=0; for(int k=8;k<16;++k)parms[k]=0; for(int k=0;k<16;++k){lists[k]=-99;boxes[k]=0;floats[k]=0;floatSet[k]=false;}}
@@ -81,7 +81,7 @@ public:
     };
     struct PNT {
         short h,v;
-        int set(int bar,float price,int=0) { h=static_cast<short>(50+bar*mock::current->barW); v=static_cast<short>(mock::current->paneBottom-(price-mock::current->priceBase)*20); return 0; }
+        int set(int bar,float price,int=0) { h=static_cast<short>(50+bar*mock::current->barW); v=static_cast<short>(mock::current->paneBottom-(price-mock::current->priceBase)*mock::current->ppp); return 0; }
         void setDrawPosition(){ mock::current->draws.push_back(mock::Draw("move",h,v)); }   /* (lsLiquidityColumn test) the start of the next line */ void drawLineTo(){ mock::current->draws.push_back(mock::Draw("line",h,v)); mock::current->draws.back().pen=mock::current->pen; }
         int showHelpTip(const char* s){ mock::current->draws.push_back(mock::Draw("tip",h,v,s)); return 0; } int hideHelpTip(){ mock::current->draws.push_back(mock::Draw("tipoff",h,v)); return 0; }   // (1.22.0) the info icon
     };
@@ -152,7 +152,8 @@ public:
 #else
     int getTextWidth(const char* t,int){return static_cast<int>(std::strlen(t))*6;}
 #endif
-    float getVerticalDrawPosition(float price){ return static_cast<float>(mock::current->paneBottom-(price-mock::current->priceBase)*20); }
+    float getVerticalDrawPosition(float price){ return static_cast<float>(mock::current->paneBottom-(price-mock::current->priceBase)*mock::current->ppp); }
+    int setMinMaxDrawPrice(float a,float b){ mock::current->mmLo=a; mock::current->mmHi=b; return RTX_OK; }
     int getReason(){return 0;} COLOR getBackgroundColor(){return 0x00101010;} void setPen(COLOR c,int w,int){mock::current->pen=c;mock::current->penW=w;} int invalidateChart(bool=false){++mock::current->invalidates;return 0;} void setFloatParameter(const char*,float,int=0,int=0){ ++nparm(); } void setFloatValue(int i,float v){++mock::current->valueSets; if(mock::current->ignoreSets)return; if(i>=0&&i<16){mock::current->floats[i]=v;mock::current->floatSet[i]=true;}} float getFloatValue(int i){if(i>=0&&i<16&&mock::current->floatSet[i])return mock::current->floats[i]; return i==2?mock::current->spikeAvg:i==3?mock::current->spikeJump:mock::current->lineParm;} void setExtendedFlags2(unsigned long){} void setParameterDialogHeight2(int){} void setArrayCount(int){} void setFlags(unsigned long f){mock::current->flags=f;} void setDescription(const char*){} void setVersion(const char*){}
 };
 #endif

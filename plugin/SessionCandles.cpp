@@ -1,6 +1,15 @@
 /********************************************************************************
- *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.2.0  (2026-12-17)
- *  gex-build reads the version from this line:  p->setVersion("1.2.0")
+ *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.3.0  (2026-12-17)
+ *  gex-build reads the version from this line:  p->setVersion("1.3.0")
+ *
+ *  1.3.0 (Rassul 07:48 "the candles dont respond to the scale", "i also dont see the chart highlighter and cross hairs", "it needs to act more like
+ *  a chart", "there should be price indicated on the axis like on any regular chart", 07:57 "mouse scroll should work like a chart", "I want to see
+ *  the levels liquidity above or below the session highs and lows that is in the read", 08:04 "Build"; mockup session-candles-1.3): the candles
+ *  are placed by IRT's own price axis (getVerticalDrawPosition; setMinMaxDrawPrice fits its autoscale), so dragging / scrolling the axis moves them;
+ *  no price labels of our own; the last price on the axis (the newest candle's colour) with a thin line; a crosshair (a line at the mouse with its
+ *  price on the axis, a line down, the candle under it highlighted); the pane shows the sessions up to the chart's last visible candle (scroll
+ *  back = older sessions, no read); each read level's liquidity zone right of the newest candle (amber level line, red offers / green bids out to
+ *  0.2 ADR, darker = heavier, the biggest wall a bar, past the column's reach outlined; the read's words inside).
  *
  *  1.2.0 (Rassul 2026-12-17 05:16 CT "are you looking for iqudity the way you look for it now for levels liquidity" -> "Column's way + 0.2
  *  ADR"): the liquidity is measured the way the Liquidity column's level rows measure it - each box's big orders over the last hour as
@@ -97,6 +106,8 @@ struct SSNState {
     int paneH = 300, paneW = 1200;                                   // the pane's size at the last draw (scale() makes no SDK call)
     size_t statusN = 0;                                              // (review L4) the closed candles at the last status write
     ssn::Book book; long long bookMs = -100000; double adr = 0; size_t adrN = (size_t)-1;   // (1.1.0) the Liquidity column's orders, the ADR
+    int msH = -1, msV = -1; float msPx = 0; long long msMs = -100000;   // (1.3.0) the mouse in this pane (crosshair), its time
+    bool live = true; int shownS = 0;                                   // (1.3.0) the view ends at the newest candle; the sessions drawn (up to the last visible candle)
 };
 
 class SSN_CLASS : public cppExtension {
@@ -108,6 +119,7 @@ public:
     virtual int parmsUpdtBody(unsigned int) { return RTX_OK; }
     virtual int draw(void);
     virtual int scale(int iStartBar, int iEndBar, double* dMin, double* dMax);
+    virtual int mouse(RTX_EVENT* e);
     HostSlot<SSNState> slot_;
     void clear();
     void pump();
@@ -215,14 +227,35 @@ void SSN_CLASS::pump() {
     feed(*S); const bool changed = compute(*S); liquidity(*S, changed); status(*S, ssnMs());   // a new read gets its liquidity at once
 }
 
-// the pane's own price axis: the shown sessions' range with room for the labels (the candles are drawn on the same range)
-int SSN_CLASS::scale(int, int, double* dMin, double* dMax) {
+// (1.3.0, Rassul 07:57 "mouse scroll should work like a chart") the sessions up to the chart's last visible candle: scrolled back = the sessions that
+// had started by then (live = false: no read, no zones); at the newest candle = all of them
+static size_t ssnUpTo(const SSNState& S, long long endBar, bool& live) {
+    live = true; const long long newest = (long long)S.off + (long long)S.raw.size();   // the forming candle's index
+    if (endBar < 0 || endBar >= newest || S.raw.empty() || endBar < S.off) return S.S.size();
+    live = false; const long long tEnd = S.B[(size_t)(endBar - S.off)].t;
+    size_t n = 0; while (n < S.S.size() && S.S[n].t0 < tEnd) ++n;
+    return std::max<size_t>(n, 1); }
+// the pane's own price axis: the shown sessions' range with room for the labels (1.3.0: the candles follow the axis IRT draws, so a scroll or a
+// drag of the axis moves them)
+int SSN_CLASS::scale(int, int iEndBar, double* dMin, double* dMax) {
     double lo = 0, hi = 1;
     SSNState* S = slot_.get(this, false);
-    if (S && S->keyed && !S->S.empty()) { try { const ssn::Range g = ssn::rangeOf(S->S, ssn::shownFrom(S->S, S->paneW), S->paneH, true); if (g.ok) { lo = g.lo; hi = g.hi; } } catch (...) {} }
+    if (S && S->keyed && !S->S.empty()) { try { bool lv = true; const size_t m = ssnUpTo(*S, iEndBar, lv); const std::vector<ssn::Sess> V(S->S.begin(), S->S.begin() + (long)m);
+        const ssn::Range g = ssn::rangeOf(V, ssn::shownFrom(V, S->paneW), S->paneH, lv); if (g.ok) { lo = g.lo; hi = g.hi; } } catch (...) {} }
     if (dMin) *dMin = lo;
     if (dMax) *dMax = hi;
     return RTX_OK;
+}
+
+// (1.3.0, Rassul 07:48 "i also dont see the chart highlighter and cross hairs") the mouse in this pane: the crosshair and the candle under it (a
+// redraw when it moved 2 px); the event is never used up (RTX_FAIL), so IRT's own scroll / zoom / drag keep working
+int SSN_CLASS::mouse(RTX_EVENT* e) {
+    if (!e || (e->type != E_MOUSE_MOVE && e->type != E_MOUSE_HOVER)) return RTX_FAIL;
+    SSNState* S = slot_.get(this, false); if (!S) return RTX_FAIL;
+    const int h = e->v.mouse.h, v = e->v.mouse.v; const bool moved = std::abs(h - S->msH) >= 2 || std::abs(v - S->msV) >= 2 || ssnMs() - S->msMs > 1000;
+    S->msH = h; S->msV = v; S->msPx = e->v.mouse.price; S->msMs = ssnMs();
+    if (moved) invalidateChart(false);
+    return RTX_FAIL;
 }
 
 int SSN_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
@@ -236,14 +269,34 @@ int SSN_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             for (const ssn::Prim& p : P) {
                 if (p.k == 0) { RCT r; r.set(ssnC(p.x0), ssnC(p.y0), ssnC(p.x1 + 1), ssnC(p.y1 + 1)); r.draw(0, (COLOR)p.col, (COLOR)p.col, DRAW_OPAQUE, PAT_SOLID); ++k; }
                 else if (p.k == 3) { setPen((COLOR)p.col, 1, P_SOLID); RCT r; r.set(ssnC(p.x0), ssnC(p.y0), ssnC(p.x1), ssnC(p.y1)); r.draw(1, (COLOR)p.col, (COLOR)ssn::C_BACK, DRAW_OPAQUE, PAT_SOLID); ++k; }
-                else if (p.k == 1) { setFont(p.bold ? fb : fp); setTextColor((COLOR)p.col); RCT r; r.set(ssnC(p.x0), ssnC(p.y0), ssnC(p.x1 + 2), ssnC(p.y1)); r.drawText(p.s.c_str(), false, false); ++k; } }
+                else if (p.k == 1) { setFont(p.bold ? fb : fp); setTextColor((COLOR)p.col); RCT r; r.set(ssnC(p.x0), ssnC(p.y0), ssnC(p.x1 + 2), ssnC(p.y1)); r.drawText(p.s.c_str(), false, false); ++k; }
+                else if (p.k == 2) { setPen((COLOR)p.col, 1, P_SOLID); PNT a; a.h = ssnC(p.x0); a.v = ssnC(p.y0); a.setDrawPosition(); PNT b; b.h = ssnC(p.x1); b.v = ssnC(p.y1); b.drawLineTo(); ++k; } }
             return k; };
         ssn::View v; v.l = pane.left; v.t = pane.top; v.r = pane.right; v.b = pane.bottom; v.tick = S->tick; v.dec = ssn::decimalsOf(S->tick);
         S->paneH = std::max(60, (int)pane.bottom - (int)pane.top); S->paneW = std::max(60, (int)pane.right - (int)pane.left);
         if (!S->intraday) { std::vector<ssn::Prim> P; ssn::Prim q; q.k = 1; q.x0 = v.l + 8; q.y0 = v.t + 6; q.s = "Session Candles: add it to a 3-minute chart"; q.x1 = q.x0 + textW(q.s); q.y1 = q.y0 + 12; q.col = ssn::C_MUT; P.push_back(q);
             S->drawn = exec(P); S->place = "not intraday"; return RTX_OK; }
-        int shown = 0; ssn::Box bx; const std::vector<ssn::Prim> P = ssn::layout(S->S, v, textW, &shown, &S->R, mkey::norm(S->mkt), &bx);
-        S->drawn = exec(P); S->shown = shown; S->place = P.empty() ? std::string("pane too small / no sessions") : std::string("own pane") + (bx.ok ? ", read top centre " + std::to_string(bx.l) + "-" + std::to_string(bx.r) : std::string(", no read (") + (S->R.ok ? "no room" : S->R.why) + ")");
+        // (1.3.0) the sessions up to the last visible candle; IRT's axis maps the prices; the crosshair while the mouse moved in the last 1.5 s
+        int vb0 = -1, vb1 = -1; if (getVisibleBars(&vb0, &vb1) != RTX_OK) vb1 = -1;
+        bool live = true; const size_t m = ssnUpTo(*S, vb1, live); S->live = live; S->shownS = (int)m;
+        const std::vector<ssn::Sess> VS(S->S.begin(), S->S.begin() + (long)m);
+        { const ssn::Range g = ssn::rangeOf(VS, ssn::shownFrom(VS, S->paneW), S->paneH, live); if (g.ok) setMinMaxDrawPrice((float)g.lo, (float)g.hi); }   // the axis' autoscale fits the candles
+        const long long nowMs = ssnMs(); const bool cross = S->msMs > 0 && nowMs - S->msMs < 1500 && S->msH >= pane.left && S->msH <= pane.right && S->msV >= pane.top && S->msV <= pane.bottom;
+        ssn::Chart ch; ch.Y = [this](double p) { return (int)getVerticalDrawPosition((float)p); }; ch.hiX = cross ? S->msH : -1; ch.zones = live;
+        ssn::Read R = S->R; R.adr = S->adr;
+        int shown = 0; ssn::Box bx; const std::vector<ssn::Prim> P = ssn::layout(VS, v, textW, &shown, live ? &R : nullptr, mkey::norm(S->mkt), &bx, &ch);
+        S->drawn = exec(P); S->shown = shown;
+        // (1.3.0, Rassul 07:48 "there should be price indicated on the axis like on any regular chart") the last price on the axis (in the newest
+        // candle's colour), and the crosshair: a line at the mouse with its price on the axis, a line down through the candle under it
+        { RCT sc; sc.getScaleRect(); const int dec = ssn::decimalsOf(S->tick);
+          auto tag = [&](double price, unsigned col) { const int y = (int)getVerticalDrawPosition((float)price); if (y < pane.top + 6 || y > pane.bottom - 6 || sc.right - sc.left < 20) return;
+              RCT r; r.set(ssnC(sc.left + 1), ssnC(y - 7), ssnC(sc.right - 1), ssnC(y + 8)); r.draw(0, (COLOR)col, (COLOR)col, DRAW_OPAQUE, PAT_SOLID);
+              setFont(fb); setTextColor((COLOR)ssn::C_WHITE); RCT t; t.set(ssnC(sc.left + 4), ssnC(y - 7), ssnC(sc.right - 1), ssnC(y + 8)); t.drawText(ssn::px(price, dec).c_str(), false, false); };
+          if (live && !VS.empty() && !S->all.empty()) { const ssn::Sess& ls = VS.back(); tag(S->all.back().c, ls.c >= ls.o ? ssn::C_UP : ssn::C_DN); }
+          if (cross) { setPen((COLOR)ssn::mix(ssn::C_TEXT, ssn::C_BACK, 0.45), 1, P_SOLID);
+              { PNT a; a.h = ssnC(pane.left); a.v = ssnC(S->msV); a.setDrawPosition(); PNT b; b.h = ssnC(pane.right); b.v = ssnC(S->msV); b.drawLineTo(); }
+              { PNT a; a.h = ssnC(S->msH); a.v = ssnC(pane.top); a.setDrawPosition(); PNT b; b.h = ssnC(S->msH); b.v = ssnC(pane.bottom); b.drawLineTo(); }
+              if (std::isfinite(S->msPx) && S->msPx > 0) tag(S->msPx, 0x00475569); } } S->place = P.empty() ? std::string("pane too small / no sessions") : std::string("own pane") + (bx.ok ? ", read top centre " + std::to_string(bx.l) + "-" + std::to_string(bx.r) : std::string(", no read (") + (S->R.ok ? "no room" : S->R.why) + ")");
     } catch (...) {}
     return RTX_OK;
 }
@@ -251,8 +304,8 @@ int SSN_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
 extern "C" cppExtension* CreateExtension(void) {
     SSN_CLASS* p = new SSN_CLASS();
     p->setArrayCount(1);
-    p->setFlags(POST_DRAWING | NO_UI);   // its own pane, draws itself; no settings
-    p->setDescription("LRA Session Candles v1.2.0 - its own pane under a 3-minute chart: one candle per session (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price, with the big orders resting at it and out to 0.2 ADR beyond it, measured as the Liquidity column's level rows (Light / Moderate / Heavy / Very Heavy by the biggest box's last-hour ratio), and filled / pulled lots (from the Liquidity column 1.9.0+ on the same chart). No settings.");
-    p->setVersion("1.2.0");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
+    p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE | DRAW_IN_SCALE);   // its own pane, draws itself; no settings; (1.3.0) the mouse for the crosshair (never used up), the price tags in the axis
+    p->setDescription("LRA Session Candles v1.3.0 - its own pane under a 3-minute chart: one candle per session (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price, with the big orders resting at it and out to 0.2 ADR beyond it, measured as the Liquidity column's level rows (Light / Moderate / Heavy / Very Heavy by the biggest box's last-hour ratio), and filled / pulled lots (from the Liquidity column 1.9.0+ on the same chart). No settings.");
+    p->setVersion("1.3.0");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
     return p;
 }
