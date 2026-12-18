@@ -47,11 +47,13 @@
 #include "MarketKey.h"
 #include "KeyLevelsLogic.h"
 #include "CobImpulseLogic.h"
+#include "RangeRLogic.h"     // (1.21.0) the universal trigger (rgr::rangeTest, ATR 3 / ATR 8) for the Mub / Mdb
 #include "ZzoDeltaLogic.h"   // (1.3.0) zzd::Engine::step = the 3-bar High / Low ZigZag (COMBO_REV_BARS) for LVP
 
 namespace cobs {
 
-static const char* const VERSION = "1.20.0";   // (1.20.0, Rassul 2026-12-16 18:58-19:26 CT "update the cob code also to only use levels that have stops", "that includes the indicators and and badges", "also the signals at the top..", "yes" to adding the current week high / low): a swept level counts for a CoB only while it still had its STOPS - no candle traded a tick through it from the moment it was set up to the start of the push into the CoB origin (stopsLeft / keyFormT); + CWH / CWL in the key-level sweep
+static const char* const VERSION = "1.21.0";   // (1.21.0, Rassul 2026-12-18 10:01 CT "we will use this as a universal trigger ... anywhere we use a trgger to use this trigger", 10:5x "Use the trigger" for the Mub / Mdb): the Mub / Mdb after an Lvp = THE UNIVERSAL TRIGGER on the Lvp pivot (RangeRLogic.h): 1 EXPANSION (range bigger than the candle before and than ATR 3, ATR 3 above ATR 8), 2 CONTRACTION (the candle before: ATR 3 under ATR 8, or smaller than the candle before it), 3 COLOUR, 4 PIVOT (the Lvp pivot bar or one of the 3 after it, low under the pivot candle's high and within 1 x ATR 8 of its low; bear mirror), 5 STRONG CLOSE (above the prior candle's high; bear below its low); none in those 4 candles = no Mub / Mdb for that Lvp. Replaces Thrust and PIC 1.20+ (the strength line keeps the thrust); COBS_MDB_TRIG 0 = the 1.14.0 rule (tests)
+// was static const char* const VERSION = "1.20.0";   // (1.20.0, Rassul 2026-12-16 18:58-19:26 CT "update the cob code also to only use levels that have stops", "that includes the indicators and and badges", "also the signals at the top..", "yes" to adding the current week high / low): a swept level counts for a CoB only while it still had its STOPS - no candle traded a tick through it from the moment it was set up to the start of the push into the CoB origin (stopsLeft / keyFormT); + CWH / CWL in the key-level sweep
 // was static const char* const VERSION = "1.19.0";   // (1.19.0, Rassul 2026-12-16 04:53 CT "I also want R1 R2 and S1 and S2 lines drawn , similar to the way they are now , but using 3bar instead of 1 bar", "update the sp and ut to be based on 3 bar instead"; form: the 3-hour spring / upthrust, "Replace with 3-bar", "Go, mockup first" - sr3-mockup.html) the 3-hour R1 / R2 / S1 / S2 and the 3-hour spring / upthrust (the CoB sweep) from the 3-BAR High / Low ZigZag of the 3-hour bars (Htf::step3 - a swing turns only when a 3-hour bar takes out the low / high of the 3 before it, as Price Wave); Htf::step (1-bar) kept for the hourly walk that uses it
 // was static const char* const VERSION = "1.18.0";   // (1.18.0, Rassul 2026-12-15 20:13 CT "signals need to consistent with the rotations ... show only when consistent"; lsCobSignal 1.20.0) fibLayoutIf: the entry lines of the CoBs a caller keeps (the rotations-in-sync gate); fibLayout unchanged
 // was static const char* const VERSION = "1.17.0";   // (1.17.0, Rassul 2026-12-05 "a bullish cob requires at least 3 green consecutive bars and vice versa", "both because cob requires 3 in a row") the CoB wave needs COB_RUN = 3 candles in a row of its colour (runOk)
@@ -225,6 +227,14 @@ struct Lvp {
 };
 // ---- (1.14.0) Mub / Mdb: the markup / markdown bar after an Lvp (rules in the VERSION line)
 static const double MDB_X = 1.2; static const int MDB_N = 14;
+#ifndef COBS_MDB_TRIG
+#define COBS_MDB_TRIG 1   // (1.21.0) 0 = the 1.14.0 blue-dot Mub / Mdb (Thrust and PIC 1.20+, no window)
+#endif
+// (1.21.0) the engine's candles as RangeRLogic.h reads them (ranges in whole ticks)
+struct MdbAcc { const std::vector<Bar>& B; double tk; int n;
+    int size() const { return n; } double v(int i) const { return rgr::ticksOf(B[(size_t)i].h, B[(size_t)i].l, tk); }
+    double h(int i) const { return B[(size_t)i].h; } double l(int i) const { return B[(size_t)i].l; } double o(int i) const { return B[(size_t)i].o; } double c(int i) const { return B[(size_t)i].c; }
+    bool dead(int i) const { const Bar& b = B[(size_t)i]; return !std::isfinite(b.h) || !std::isfinite(b.l) || !std::isfinite(b.c) || b.h < b.l; } };
 struct MdbMark { long long t = 0; int idx = -1, side = 0; long long cobT = 0, lvpT = 0; double th = 0, pic = 0; bool show = true; };
 struct MdbWatch { long long cobT = 0, lvpT = 0, hi = 0, lo = 0; int lvpIdx = -1, side = 0, next = 0; bool show = true; };
 // Thrust (range / the mean true range of the 14 candles before) and PIC (|close change| / their mean |close change|) - ThrustDot.h thPic
@@ -344,15 +354,27 @@ struct Engine {
     std::vector<Mark> marks; std::vector<std::string> out;   // decisions + record lines not yet written
     long long trimmed = 0; std::string lastWhy;
     std::vector<MdbMark> mdbs; std::vector<MdbWatch> mdbW;   // (1.14.0) the Mub / Mdb marks and the Lvps still waiting for theirs
+    bool mdbTrig = COBS_MDB_TRIG != 0;   // (1.21.0) the Mub / Mdb = the universal trigger; false = the 1.14.0 blue-dot rule (tests)
+    rgr::State RS; double rsPc = NAN;    // (1.21.0) ATR 3 / ATR 8 over B (one entry per candle, reset with B)
     void mdbStep(size_t nl) {   // nl = lvp.marks.size() before this bar: new Lvps start a watch; then every watch reads the candles it has not seen
         const int j = (int)B.size() - 1; if (j < 0) return;
-        for (size_t q = nl; q < lvp.marks.size(); ++q) { const LvpMark& m = lvp.marks[q]; MdbWatch w; w.cobT = m.cobT; w.lvpT = m.t; w.lvpIdx = m.idx; w.side = m.side; w.hi = m.cobHi; w.lo = m.cobLo; w.show = m.show; w.next = m.idx + 1; mdbW.push_back(w); }
+        for (size_t q = nl; q < lvp.marks.size(); ++q) { const LvpMark& m = lvp.marks[q]; MdbWatch w; w.cobT = m.cobT; w.lvpT = m.t; w.lvpIdx = m.idx; w.side = m.side; w.hi = m.cobHi; w.lo = m.cobLo; w.show = m.show; w.next = mdbTrig ? m.idx : m.idx + 1; mdbW.push_back(w); }
         for (size_t a = 0; a < mdbW.size();) { MdbWatch& w = mdbW[a]; bool drop = w.lvpIdx < 0 || w.lvpIdx >= (int)B.size() || w.side == 0;
             for (int k = std::max(w.next, 1); k <= j && !drop; ++k) {
                 if (k >= (int)lvp.Z.size()) break;
                 if (w.side > 0 ? lvp.Z[(size_t)k].l < w.lo : lvp.Z[(size_t)k].h > w.hi) { drop = true; break; }   // through the CoB wave's origin first
                 const Bar& c = B[(size_t)k]; const Bar& p = B[(size_t)w.lvpIdx]; double th = 0, pic = 0;
                 const bool col = w.side > 0 ? c.c > c.o : c.c < c.o, turn = w.side > 0 ? c.l < p.h : c.h > p.l;
+                if (mdbTrig) {   // (1.21.0) THE UNIVERSAL TRIGGER on the Lvp pivot (the VERSION line); none within the pivot candle + 3 = no Mub / Mdb
+                    if (k - w.lvpIdx > rgr::R_MAX_BARS) { drop = true; break; }
+                    if (!col || !turn || k < 1 || k >= (int)RS.A8.size()) continue;
+                    const MdbAcc a{ B, tick, (int)B.size() }; const Bar& q = B[(size_t)k - 1];
+                    if (!rgr::rangeTest(RS, a, k)) continue;
+                    const double a8 = rgr::R_MAX_ATR * RS.A8[(size_t)k] * (tick > 0 ? tick : 1.0) + 1e-9;
+                    if (w.side > 0 ? c.l - p.l > a8 : p.h - c.h > a8) continue;
+                    if (!(w.side > 0 ? c.c > q.h : c.c < q.l)) continue;
+                    if (!mdbThPic(B, k, th, pic)) th = pic = 0;   // the strength line's thrust
+                    MdbMark m; m.t = c.t; m.idx = k; m.side = w.side; m.cobT = w.cobT; m.lvpT = w.lvpT; m.th = th; m.pic = pic; m.show = w.show; mdbs.push_back(m); drop = true; break; }
                 if (col && turn && mdbThPic(B, k, th, pic) && th >= MDB_X && pic >= MDB_X) {
                     MdbMark m; m.t = c.t; m.idx = k; m.side = w.side; m.cobT = w.cobT; m.lvpT = w.lvpT; m.th = th; m.pic = pic; m.show = w.show; mdbs.push_back(m); drop = true; } }
             w.next = j + 1;
@@ -365,7 +387,7 @@ struct Engine {
     bool keySweep = true;   // (1.9.0) the named key levels count as well as the 3-hour ones; false = 3-hour only (the 1.7.0 - 1.8.x rule, tests)
     Htf H; std::vector<HSnap> hs; bool htfSweep = true;   // (1.7.0) the 3-hour S / R as of every bar; false = the 1.6.x named key levels (tests)
     zzd::Engine Z3;                                  // (1.4.0) the ZZO Combo engine on the same bars (wave counts for the CoB filter)
-    void reset() { wSeen = 0; lastWaveT = 0; if (!mkt.empty()) { Z3.reset(); Z3.revBars = zzd::COMBO_REV_BARS; Z3.setMarket(rootRaw.empty() ? mkt : rootRaw, perSec); } lvp.reset(); lvpOut.clear(); H.reset(); hs.clear(); revTr.clear(); revs.clear(); B.clear(); K.clear(); CB.clear(); cls.clear(); dirn = 0; ext = 0; start = 0; legs.clear(); lastLowPivot = -1; S.clear(); doneOrder.clear(); marks.clear(); out.clear(); lastWhy.clear(); }
+    void reset() { wSeen = 0; lastWaveT = 0; if (!mkt.empty()) { Z3.reset(); Z3.revBars = zzd::COMBO_REV_BARS; Z3.setMarket(rootRaw.empty() ? mkt : rootRaw, perSec); } lvp.reset(); lvpOut.clear(); RS.resetR(); rsPc = NAN; H.reset(); hs.clear(); revTr.clear(); revs.clear(); B.clear(); K.clear(); CB.clear(); cls.clear(); dirn = 0; ext = 0; start = 0; legs.clear(); lastLowPivot = -1; S.clear(); doneOrder.clear(); marks.clear(); out.clear(); lastWhy.clear(); }
     bool setMarket(const std::string& m, double tk, int spb) {
         mkt = mktKey(m); rootRaw = m; tick = tk > 0 ? tk : 0.25; perSec = spb > 0 ? spb : 180; lvp.tick = tick;
         Z3.reset(); Z3.revBars = zzd::COMBO_REV_BARS; Z3.setMarket(rootRaw, perSec);   // (1.4.0); (1.6.2) the chart's own root = exactly the ZZO Combo pane's counts
@@ -390,6 +412,8 @@ struct Engine {
     void addBar(const Bar& b) {
         if ((int)B.size() >= MAX_BARS) { trimmed += (long long)B.size(); reset(); }
         B.push_back(b); hs.push_back(H.add(b, perSec));
+        { const MdbAcc a{ B, tick, (int)B.size() }; const bool dd = a.dead((int)B.size() - 1);   // (1.21.0) ATR 3 / ATR 8 for the Mub / Mdb trigger
+          rgr::add(RS, a, tick, dd, dd ? 0.0 : rgr::trueRange(rsPc, b.h, b.l, b.c, false)); }
         klv::Bar kb; kb.days = (long)floorDiv(b.t, 86400); kb.endSec = (int)(b.t - (long long)kb.days * 86400); kb.h = (float)b.h; kb.l = (float)b.l; kb.c = (float)b.c; kb.o = (float)b.o; kb.v = b.v;
         K.push_back(kb);
         cimp::Bar cb; cb.t = b.t; cb.o = b.o; cb.h = b.h; cb.l = b.l; cb.c = b.c; cb.v = b.v; CB.push_back(cb);
