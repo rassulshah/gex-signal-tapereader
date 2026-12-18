@@ -16,3 +16,4 @@
 - tests_lvc/test_levelscolumn.cpp 34 pass (+6): his GC 8:45 levels -> [ONL/LonLO | PWL] at 3661.0, [PhrL | Open], [PDL | VAL] unchanged; the full order ON, London, Asia, prior hour, PD, PF, PW.
 - MinGW (real irtsdk.h) LimitProfile.cpp: 0 errors, the same 10 warnings as 2.94.0.
 - Not run: the old test_dealerprofile_* host tests (need the tests_dp290 data, not in the cloud copy). Not verified on his chart: needs his IRT restart.
+- DealerProfileSettings.h PLUGIN_VERSION 2.94.0 -> 2.95.0 (no settings change). The settings contract pins the setVersion literal to it: the 2.95.0 commit at 8:46 failed the contract ("setVersion literal must be setVersion("2.94.0")") and held every build from 8:52 to 8:56 CT, until this file was committed (contract PASS 49853 checks at 8:56). Lesson: a Limit Profile version bump also bumps DealerProfileSettings.h.
