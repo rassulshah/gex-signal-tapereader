@@ -30,7 +30,7 @@ int main() {
         swc::Engine E7; E7.htfMode = true; E7.setMarket("ES", 0.25, 10800); for (const swc::Bar& b : E.B) { if (b.t > civ(2026, 11, 24, 14, 0)) break; E7.addBar(b); }
         const swc::Engine T7 = swc::liveView(E7, nullptr); v.last = (int)T7.B.size() - 1; v.lastX = (int)v.X(v.last) + 5;
         int l7 = 0; for (const auto& p : swc::keyLevelLayout(T7, v, 0.25)) if (p.k == 1) { ++l7; std::printf("Nov 24 label %s\n", p.s.c_str()); }
-        chk(l7 >= 1 && l7 <= 4, "Nov 24 2 PM (was Dec 7): 1-4 labels"); { bool sh = false; for (const auto& p : swc::keyLevelLayout(T7, v, 0.25)) if (p.k == 1 && p.s.find("AHI") != std::string::npos && p.s.find("AsiaHI") == std::string::npos) sh = true; chk(sh, "(1.81.0) labels: AHI not AsiaHI"); } }
+        chk(l7 >= 1 && l7 <= 4, "Nov 24 2 PM (was Dec 7): 1-4 labels"); { bool sh = false; for (const auto& p : swc::keyLevelLayout(T7, v, 0.25)) if (p.k == 1 && (p.s.find("LLO") != std::string::npos || p.s.find("AHI") != std::string::npos) && p.s.find("LonLO") == std::string::npos && p.s.find("AsiaHI") == std::string::npos) sh = true; chk(sh, "(1.81.0) labels: short names (LLO not LonLO; 2.7.4 Nov 24 2 PM labels only LonLO, being swept)"); } }
     v.htf = false; chk(swc::keyLevelLayout(T, v, 0.25).empty(), "3-min chart: no key-level lines");
     swc::WaveBox b; b.kind = 2; b.jx = 2.13; b.vol = 123456; chk(swc::wbText(b, true) == "2.1x" && swc::wbText(b, false) == "2.1x 123.5k", "compact box text = the ratio only");
     swc::WaveBox b0; b0.vol = 5000; chk(swc::wbText(b0, true).empty(), "plain box: no text when compact");

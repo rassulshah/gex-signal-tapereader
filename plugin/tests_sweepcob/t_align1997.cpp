@@ -111,7 +111,7 @@ int main() {
         auto mk = [](const char* m, bool ok, int d, int h, int m3) { cbx::RsChip c; c.pre = m; c.post = "+0.10"; c.dir = 1; c.fill = true; c.bg = cbx::RS_UP[0]; c.fg = cbx::C_WHITE; c.al.ok = ok; c.al.d = d; c.al.h3 = h; c.al.m3 = m3; return c; };
         std::vector<cbx::RsChip> rs = { mk("ES", true, 1, 1, 1), mk("NQ", true, -1, -1, 1), mk("CL", true, 1, -1, -1), mk("GC", true, 0, 1, 0), mk("HG", false, 0, 0, 0), mk("NG", true, 1, 1, -1), mk("6E", true, -1, 0, 1) };
         const int lineH = 15; const cbx::Layout A = cbx::rsLayout(rs, 0, 0, 2400, lineH, tw);
-        chk(A.w > 0 && A.h == 2 + lineH + 2 + lineH + 2 + 2 * lineH + 2 + 2 * lineH + 3, "(CobBoxLogic 1.13.0, 20:38 'way too tall', form A) one chip row: a one-line Align + RS + SR + Signal (" + std::to_string(A.h) + " px)");
+        chk(A.w > 0 && A.h == 2 + lineH + 2 + lineH + 2 + 2 * lineH + 3, "(CobBoxLogic 1.16.0, 2026-12-18 08:13 'combine SR and Signal to one line'; 1.13.0 form A) one chip row: a one-line Align + RS + Signal (" + std::to_string(A.h) + " px)");
         int hA = -1, hR = -1, hS = -1; for (const auto& i : A.items) if (i.k == 2) { if (i.s == "Trend") hA = i.y0; if (i.s == "RS") hR = i.y0; if (i.s == "Signal") hS = i.y0; }
         chk(hA >= 0 && hR > hA && hS > hR, "the Align row first (named \"Trend\", CobBoxLogic 1.14.0 - 04:51 \"say Trend instead of D 2H 3m\"), then RS, then Signal");
         const int yA = 2, yR = 2 + lineH + 2;

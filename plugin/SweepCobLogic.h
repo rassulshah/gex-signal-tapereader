@@ -44,7 +44,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.7.3";   // 2.7.3 the price under the mouse on the banner board (LRA_XHP_) for the Session Candles pane (Rassul 2026-12-18 06:40 CT)
+static const char* const VERSION = "2.7.4";   // 2.7.4 the RS box: SR and Signal on one row, whichever came last (CobBoxLogic 1.16.0, Rassul 2026-12-18 08:13 CT); 3-hour key-level lines only where a candle sweeps them (08:15 CT "only display when they are being swept")
+// was static const char* const VERSION = "2.7.3";   // 2.7.3 the price under the mouse on the banner board (LRA_XHP_) for the Session Candles pane (Rassul 2026-12-18 06:40 CT)
 // was static const char* const VERSION = "2.7.2";   // 2.7.2 the Rly's break badge reads BO / BD (was "B") (Rassul 2026-12-18 06:28 CT "b dn BD should both be BD")
 // was static const char* const VERSION = "2.7.1";   // 2.7.1 the SR candles on the banner board (LRA_SRT_) for the Volume pane (Rassul 2026-12-17 22:02 CT "color the stop run bars too")
 // was static const char* const VERSION = "2.7.0";   // 2.7.0 overnight Cobs: the session key levels known at the origin (Rassul 2026-12-17 21:05-21:09 CT HG "why isn't this a cob", "yes")
@@ -2436,6 +2437,7 @@ inline unsigned klDim(unsigned c) { const unsigned r = (c >> 16) & 255, g = (c >
 // candle's high (a high level) / low (a low level); it comes back when price returns within reach (one line per run of in-play candles). The
 // current session's labels: only levels in play at the last candle. The sweep tick is always in play (the candle traded through the level).
 static const double KL_REACH_ATR = 1.0;
+static const int KL_SWEEP_BEFORE = 2;   // (2.7.4) the 3-hour key-level line: the sweep candle and the 2 before it
 inline bool klInPlay(const Engine& E, const std::vector<double>& at, int i, double x, bool hi) {
     const int n = (int)E.B.size(); if (i < 0 || i >= n) return false;
     double a = i > 0 ? at[(size_t)i - 1] : 0.0; if (!(a > 0)) return true;   // no ATR yet (first 14 candles): as before; (review L1) never the candle's own range
@@ -2443,7 +2445,6 @@ inline bool klInPlay(const Engine& E, const std::vector<double>& at, int i, doub
 inline std::vector<Prim> keyLevelLayout(const Engine& E, const View& v, double tick)
 {
     std::vector<Prim> out; const int n = (int)E.B.size(); if (!v.htf || n < 2 || !v.X || !v.Y || (int)E.cls.size() != n || !(tick > 0)) return out;
-    const std::vector<double> klAtr = wilderAtr(E, 14);   // (1.99.5) the reach
     static const char* const NM[] = { "ONH", "ONL", "LonHI", "LonLO", "AsiaHI", "AsiaLO", "PDH", "PDL", "PWH", "PWL" };
     auto fam = [](const std::string& nm) { return nm.compare(0, 2, "ON") == 0 ? 0 : nm.compare(0, 3, "Lon") == 0 ? 1 : nm.compare(0, 4, "Asia") == 0 ? 2 : nm.compare(0, 2, "PD") == 0 ? 3 : 4; };
     static const unsigned COL[5] = { 0x009CA3AF, 0x00A78BFA, 0x00FBBF24, 0x00F97316, 0x003B82F6 };
@@ -2464,15 +2465,15 @@ inline std::vector<Prim> keyLevelLayout(const Engine& E, const View& v, double t
             const int y = (int)std::lround(v.Y(x)); if (y < v.t || y > v.b) continue;
             const int iz = sw >= 0 ? sw : z;   // the line's last candle
             int xEnd = sw >= 0 ? (int)std::lround(v.X(sw)) : (cur ? v.lastX : (int)std::lround(v.X(z) + v.bw * 0.5)); xEnd = std::min(xEnd, v.lastX);
-            // (1.99.5) one line per run of in-play candles s0..iz
-            bool endDrawn = false;   // (review S1) the sweep tick only at the end of a drawn line
-            for (int i = s0; i <= iz; ) { if (!klInPlay(E, klAtr, i, x, hi)) { ++i; continue; }
-                int j = i; while (j + 1 <= iz && klInPlay(E, klAtr, j + 1, x, hi)) ++j;
-                const int xa = (int)std::lround(v.X(i) - v.bw * 0.5); const int xb = j == iz ? xEnd : std::min(v.lastX, (int)std::lround(v.X(j) + v.bw * 0.5));
-                if (xb > std::max(xa, v.l)) { endDrawn = j == iz; Prim l; l.k = 2; l.thin = f != 4; l.x0 = std::max(xa, v.l); l.x1 = xb; l.y0 = l.y1 = y; l.col = c; out.push_back(l); }
-                i = j + 1; }
-            if (sw >= 0 && endDrawn) { Prim t; t.k = 2; t.thin = false; t.x0 = t.x1 = xEnd; t.y0 = y - 4; t.y1 = y + 4; t.col = c; out.push_back(t); }
-            if (cur && sw < 0 && klInPlay(E, klAtr, n - 1, x, hi)) { /* (1.99.5) labelled only while in play */ bool m = false; for (Lab& q : lab) if (std::fabs(q.v - x) < tick * 0.5) { q.nm += "/" + nm; m = true; break; } if (!m) lab.push_back(Lab{ nm, x, COL[f] }); } } }
+            // (2.7.4, Rassul 2026-12-18 08:15 CT "i told you to get rid of these key levels on the chart because it makes it messy , only display when
+            // they are being swept because they are in play then .") a level shows only where a candle SWEEPS it: a short line over the sweep candle
+            // and the KL_SWEEP_BEFORE candles before it, ending in the sweep tick. A level no candle has swept is not drawn. (1.99.5: runs of candles
+            // within 1 ATR)
+            (void)iz; if (sw < 0) continue;
+            {   const int i0 = std::max(s0, sw - KL_SWEEP_BEFORE); const int xa = std::max(v.l, (int)std::lround(v.X(i0) - v.bw * 0.5));
+                if (xEnd > xa && (int)std::lround(v.X(sw)) <= v.lastX) { Prim l; l.k = 2; l.thin = f != 4; l.x0 = xa; l.x1 = xEnd; l.y0 = l.y1 = y; l.col = c; out.push_back(l);
+                    Prim t; t.k = 2; t.thin = false; t.x0 = t.x1 = xEnd; t.y0 = y - 4; t.y1 = y + 4; t.col = c; out.push_back(t); } }
+            if (cur && sw >= n - 2) { /* (2.7.4) labelled only while being swept: by the forming candle or the one before it */ bool m = false; for (Lab& q : lab) if (std::fabs(q.v - x) < tick * 0.5) { q.nm += "/" + nm; m = true; break; } if (!m) lab.push_back(Lab{ nm, x, COL[f] }); } } }
     // (1.81.0, Rassul 2026-12-08 14:38 CT "draw a small white line indicating the level that the rly or tst swept", 14:39 "build") a short white
     // line (3 candles) at the key level each Rly broke (its badge's 2nd line, on the first candle of the wave that crossed it) and each test's pivot
     // swept (on the pivot candle); the level's price from the session of those candles

@@ -28,7 +28,8 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.15.0";   // (1.15.0, Rassul 2026-12-16 09:56 CT "for the arrrow heads , you just need to have arrow heads for the daily and the 3hr only") the Trend chip: the name + 2 arrow heads (D, 3H); the 3m arrow is not drawn (still in the post)
+static const char* const VERSION = "1.16.0";   // (1.16.0, Rassul 2026-12-18 08:13 CT "combine SR and Signal to one line , which will mention SR or the Cob depending on what came later.. the idea is that there is a SR first followed by a Cob") one Signal row: the newer of the market's SR and Cob
+// was static const char* const VERSION = "1.15.0";   // (1.15.0, Rassul 2026-12-16 09:56 CT "for the arrrow heads , you just need to have arrow heads for the daily and the 3hr only") the Trend chip: the name + 2 arrow heads (D, 3H); the 3m arrow is not drawn (still in the post)
 // was static const char* const VERSION = "1.14.0";   // (1.14.0, Rassul 2026-12-16 04:46 CT "the top row will help with market selection, indicating the 2 arrows are in the same direction ... this will then serve as a gate for taking long or short trades on lower timeframes", 04:47 "yes" to dimming the markets not aligned, mockup align-dim-mockup.html; 04:51 "update the first line to say Trend instead of D 2H 3m") the Align row: a market whose D and 3H arrows do not agree is dimmed (grey name, dark arrows); the row's name "Trend"
 // was static const char* const VERSION = "1.13.0";   // (1.13.0, Rassul 2026-12-15 20:38 CT "this needs to be redone because it is way too tall, show me the mockup first", 20:5x form "A: one-line Align row", mockup align-row-mockup.html) the Align row is ONE line: the name + 3 arrow heads, "D 3H 3m" written once as the row name - the chip is as narrow as the RS chip, the 7 markets fit on one row again
 // was static const char* const VERSION = "1.12.0";   // (1.12.0) Rassul 2026-12-15 17:10-17:22 CT "I think we first need alignment with the daily and the 3 hr", "Yes, a line in the RS box", "build" (mockup daily-price-wave-mockup.html v1.0): the ALIGN row ON TOP of RS (18:01) - per market its name + three arrow heads, the daily (D), 3-hour (3H) and this 3-minute (3m) chart's 3-MA colour at the last closed candle (17:28 "both will have to be red or both will have to be green", 17:30 "it is based on the last close"), the time frame above each, outlined green / red when D and 3H agree; the name left the RS chip; the line's 10th field
@@ -225,6 +226,7 @@ struct SrSig { int dir = 0; long long t = 0; std::string lv; };   // (1.11.0) a 
 struct SrIn { std::string mkt; int dir = 0; long long t = 0; std::string lv; };   // (1.11.0) one market's line from the SR board (lsStopSpike LRA_SSP_ / Price Wave LRA_SRH_)
 struct RsChip { std::string pre, post; int dir = 0; unsigned bg = 0, fg = 0; bool fill = false; double score = 0; bool none = false; double r = 0; bool top = false; int htf = 0; Sig sig; SrSig sr; Line::Al al;   // (1.12.0) al = the Align read
     static std::string shortLv(const std::string& v) { std::string o, t; for (size_t i = 0; i <= v.size(); ++i) { const char ch = i < v.size() ? v[i] : '\0'; if (ch == '/' || ch == ' ' || ch == '\0') { o += t == "LonHI" ? "LHI" : t == "LonLO" ? "LLO" : t == "AsiaHI" ? "AHI" : t == "AsiaLO" ? "ALO" : t; if (ch) o += ch; t.clear(); } else t += ch; } return o; }   // (1.11.1) LHI / LLO / AHI / ALO
+    int sigKind() const { if (sig.k == 'C' && (!sr.dir || sig.t >= sr.t)) return 2; if (sr.dir) return 1; return 0; }   // (1.16.0) the Signal row: 2 = the Cob (at or after the SR), 1 = the SR (newer than the Cob, or no Cob), 0 = none
     std::string srTop() const { return sr.dir ? (sr.lv.empty() ? std::string("SR") : "SR " + shortLv(sr.lv)) : std::string("-"); } std::string sigTop() const { return sig.k == 'C' ? (sig.lv.empty() ? std::string("Cob") : "Cob " + shortLv(sig.lv)) : sig.k == 'R' ? std::string("Rly") : std::string("-"); } std::string text() const { return pre + (dir > 0 ? " ^" : dir < 0 ? " v" : " ") + post; } };
 struct CobChip { std::string pre, post; int dir = 0; unsigned bg = 0, fg = 0; long long t = 0; std::string text() const { return pre + (dir > 0 ? " ^" : " v") + post; } };   // text() = the tests' view; the box draws the arrow
 inline std::string clock12(long long t) {
@@ -331,10 +333,10 @@ inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW,
         const int ya = yy + hH + gH, yr = ya + alH + 2;   // (1.12.0, Rassul 18:01 "put align on top of RS") the Align row first, then RS / SR / Signal
         it.push_back(Item{ 2, x0 + PAD, ya, x0 + PAD + hdrW, ya + lineH, C_DIM, "Trend", 0 });   // (1.14.0, 04:51 "say Trend instead of D 2H 3m"; 1.13.0 one line, "D 3H 3m")
         it.push_back(Item{ 2, x0 + PAD, yr, x0 + PAD + hdrW, yr + lineH, C_DIM, rsHdr, 0 });
-        it.push_back(Item{ 2, x0 + PAD, yr + lineH + 2 + lineH / 2, x0 + PAD + hdrW, yr + lineH + 2 + lineH / 2 + lineH, C_DIM, "SR", 0 });   // (1.11.0)
-        it.push_back(Item{ 2, x0 + PAD, yr + lineH + 2 + chipH + 2 + lineH / 2, x0 + PAD + hdrW, yr + lineH + 2 + chipH + 2 + lineH / 2 + lineH, C_DIM, "Signal", 0 }); };
+        // (1.16.0) one row, "Signal": the SR row (1.11.0) and the Signal row combined
+        it.push_back(Item{ 2, x0 + PAD, yr + lineH + 2 + lineH / 2, x0 + PAD + hdrW, yr + lineH + 2 + lineH / 2 + lineH, C_DIM, "Signal", 0 }); };
     const int rsH = lineH;   // (1.10.0) the RS chip is ONE line: arrow, RS ((1.12.0) the market's name moved to the Align chip)
-    const int rowH = hH + gH + alH + 2 + rsH + 2 + chipH + 2 + chipH;   // (1.13.0) the Align row one line   // (1.6.0) HTFR + RS + Signal; (1.11.0) + the SR row; (1.12.0) + the Align row (on top)
+    const int rowH = hH + gH + alH + 2 + rsH + 2 + chipH;   // (1.16.0) one Signal row (SR or Cob); was + 2 + chipH for the SR row (1.11.0)   // (1.13.0) the Align row one line   // (1.6.0) HTFR + RS + Signal; (1.11.0) + the SR row; (1.12.0) + the Align row (on top)
     const int alSw = std::max(aw + 2, textW("-", true)), alG = 2;   // (1.13.0) the Align chip: the name + 3 arrow-head slots on one line
     headers(y);
     for (const RsChip& c : rs) {
@@ -342,11 +344,12 @@ inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW,
         const int wPre = textW(c.pre, true), wPost = textW(c.post, true), w2 = (c.dir ? aw + 2 : 0) + wPost;   // (1.10.0) one line; (1.12.0) no name
         const int wA = wPre + 4 + 2 * alSw + alG;   // (1.15.0) "ES" + 2 arrow heads (D, 3H; 1.13.0 - 1.14.0: + 3m)
         const int wH = SHOW_HTFR ? wPre + (c.htf ? aw + 3 : textW(" -", true)) : 0;
-        const std::string sT = c.sigTop(), sB = c.sig.k ? clock12(c.sig.t) : std::string();
-        const int wS = std::max(textW(sT, true) + (c.sig.k ? aw + 3 : 0), sB.empty() ? 0 : textW(sB, false));
-        const std::string rT = c.srTop(), rB = c.sr.dir ? clock12(c.sr.t) : std::string();   // (1.11.0) the SR chip: "SR ONH" + arrow over the time
-        const int wR = std::max(textW(rT, true) + (c.sr.dir ? aw + 3 : 0), rB.empty() ? 0 : textW(rB, false));
-        const int w = std::max(std::max(std::max(w2, wH), wS), std::max(wR, wA)) + 2 * CPAD;
+        // (1.16.0) the Signal chip = the newer of the SR (1.11.0) and the Cob (1.6.0): the sequence is a stop run, then the Cob from it - a Cob at
+        // or after the SR shows the Cob, a newer SR shows the SR; "SR ONH" / "Cob PWH" + arrow over the time
+        const int sk = c.sigKind(), sDir = sk == 2 ? c.sig.dir : sk == 1 ? c.sr.dir : 0;
+        const std::string sT = sk == 2 ? c.sigTop() : sk == 1 ? c.srTop() : std::string("-"), sB = sk == 2 ? clock12(c.sig.t) : sk == 1 ? clock12(c.sr.t) : std::string();
+        const int wS = std::max(textW(sT, true) + (sDir ? aw + 3 : 0), sB.empty() ? 0 : textW(sB, false));
+        const int w = std::max(std::max(std::max(w2, wH), wS), wA) + 2 * CPAD;
         if (x + w > x0 + maxW - PAD && x > xs) { x = xs; y += rowH + 2; }
         if (SHOW_HTFR) {   // the HTFR chip: green rotating up, red rotating down, "-" unknown
             const int hx = x + (w - wH) / 2;
@@ -378,19 +381,11 @@ inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW,
         (void)sp1;
         if (c.dir) { it.push_back(Item{ 4, cx, yc + 3, cx + aw, yc + lineH - 3, c.fg, "", c.dir }); cx += aw + 2; }
         it.push_back(Item{ 1, cx, yc, cx + wPost, yc + lineH, c.fg, c.post, 0 });
-        {   // (1.11.0) the SR chip: green = stops under a low were run (bullish), red = over a high (bearish); none in the last 90 min = "-"
-            const int ys = yc + rsH + 2, wT = textW(rT, true);
-            if (c.sr.dir) { it.push_back(Item{ 0, x, ys, x + w, ys + chipH, c.sr.dir > 0 ? UP3[1] : DN3[1], "", 0 });
-                const int tx = x + (w - (wT + aw + 3)) / 2; it.push_back(Item{ 1, tx, ys, tx + wT, ys + lineH, C_WHITE, rT, 0 });
-                it.push_back(Item{ 4, tx + wT + 3, ys + 3, tx + wT + 3 + aw, ys + lineH - 3, C_WHITE, "", c.sr.dir });
-                const int wB = textW(rB, false), bx = x + (w - wB) / 2; it.push_back(Item{ 2, bx, ys + lineH - 1, bx + wB, ys + chipH - 1, C_WHITE, rB, 0 }); }
-            else { const int tx = x + (w - wT) / 2; it.push_back(Item{ 1, tx, ys, tx + wT, ys + lineH, C_DIM, rT, 0 }); }
-        }
-        {   // (1.6.0) the Signal chip: the latest Cob (1.11.0: Cobs only), green up / red down, "Cob PWH" + arrow over the time; none = "-"
-            const int ys = yc + rsH + 2 + chipH + 2, wT = textW(sT, true);   // (1.11.0) under the SR row
-            if (c.sig.k) { it.push_back(Item{ 0, x, ys, x + w, ys + chipH, c.sig.dir > 0 ? UP3[1] : DN3[1], "", 0 });
+        {   // (1.16.0) the Signal chip (one row): the newer of the SR and the Cob, green up / red down, its name + arrow over the time; none = "-"
+            const int ys = yc + rsH + 2, wT = textW(sT, true);
+            if (sDir) { it.push_back(Item{ 0, x, ys, x + w, ys + chipH, sDir > 0 ? UP3[1] : DN3[1], "", 0 });
                 const int tx = x + (w - (wT + aw + 3)) / 2; it.push_back(Item{ 1, tx, ys, tx + wT, ys + lineH, C_WHITE, sT, 0 });
-                it.push_back(Item{ 4, tx + wT + 3, ys + 3, tx + wT + 3 + aw, ys + lineH - 3, C_WHITE, "", c.sig.dir });
+                it.push_back(Item{ 4, tx + wT + 3, ys + 3, tx + wT + 3 + aw, ys + lineH - 3, C_WHITE, "", sDir });
                 const int wB = textW(sB, false), bx = x + (w - wB) / 2; it.push_back(Item{ 2, bx, ys + lineH - 1, bx + wB, ys + chipH - 1, C_WHITE, sB, 0 }); }
             else { const int tx = x + (w - wT) / 2; it.push_back(Item{ 1, tx, ys, tx + wT, ys + lineH, C_DIM, sT, 0 }); }
         }

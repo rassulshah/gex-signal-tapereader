@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
       // (1.3.0) the RS box: chips two rows tall, market on row 1, ratio on row 2
       cbx::Layout R1 = cbx::rsLayout(r, 100, 10, 2000, 15, tw);
       int chipFills = 0, tall = 0; for (auto& i : R1.items) if (i.k == 0 && i.x1 - i.x0 > 2 && i.y1 - i.y0 > 20) { ++chipFills; if (i.y1 - i.y0 == 30) ++tall; }
-      C(R1.w > 0 && R1.l == 100 && R1.t == 10 && R1.h == 2 + 15 + 2 + 15 + 2 + 30 + 2 + 30 + 3 /* 1.10.0: the RS chip one line; 1.11.0: + the SR row; 1.12.0: + the Align row on top; 1.13.0: one line */, "RS: one row of chips; the RS chip is one 15 px line (1.10.0), the SR and Signal chips two each (1.11.0)");
+      C(R1.w > 0 && R1.l == 100 && R1.t == 10 && R1.h == 2 + 15 + 2 + 15 + 2 + 30 + 3 /* 1.10.0: the RS chip one line; 1.11.0: + the SR row; 1.12.0: + the Align row on top; 1.13.0: one line; 1.16.0: SR + Signal one row */, "RS: one row of chips; the RS chip is one 15 px line (1.10.0), the Signal chip (SR or Cob, 1.16.0) two");
       { int pre = -1, post = -1, xp = -1, xq = -1; for (auto& i : R1.items) { if (i.k == 1 && i.s == r[0].pre) { pre = i.y0; xp = i.x0; } if (i.k == 1 && i.s == r[0].post && post < 0) { post = i.y0; xq = i.x0; } }
         C(pre >= 0 && post > pre && post - pre <= 15 + 2 + 15, "RS (1.12.0, Rassul 18:01 'move the name of the marekt like ES from RS to Align'): the market's name in the Align chip, its RS value in the chip under it"); (void)xp; (void)xq; }
       cbx::Layout R2 = cbx::rsLayout(r, 100, 10, 200, 15, tw); C(R2.h > R1.h && R2.w <= 200 && inside(R2), "RS narrow: wraps onto a 2nd chip row, inside its width");
@@ -125,16 +125,25 @@ int main(int argc, char** argv) {
             C(s9 && !s10, "(1.11.0) SR: shown up to 90 minutes after the run's candle, not after");
             std::vector<cbx::RsChip> qf = rr; std::vector<cbx::SrIn> fut{ a }; fut[0].t = 1000100 + 400; cbx::attachSR(qf, fut, 1000100); bool sf = false; for (const cbx::RsChip& c : qf) if (c.pre == "NQ") sf = c.sr.dir != 0;
             C(!sf, "(1.11.0) SR: a run stamped well ahead of the clock (another PC's clock) is not shown");
+            // (1.16.0, Rassul 2026-12-18 08:13 CT "combine SR and Signal to one line , which will mention SR or the Cob depending on what came later") one
+            // Signal row: NQ's SR ONH (999600) is newer than its Cob PWH (999000) -> "SR ONH"; 6E's SR -> "SR 4HL"; CL none -> "-"; no "SR" row
             const cbx::Layout Q = cbx::rsLayout(q, 100, 10, 2000, 15, tw);
             int ySR = -1, yTm = -1, yCob = -1, yHs = -1, yHg = -1, yRs = -1; bool red = false, green = false, dash = false;
             for (auto& i : Q.items) { if (i.k == 1 && i.s == "SR ONH") ySR = i.y0; if (i.k == 2 && i.s == cbx::clock12(999600)) yTm = i.y0; if (i.k == 1 && i.s == "Cob PWH") yCob = i.y0;
                 if (i.k == 2 && i.s == "SR") yHs = i.y0; if (i.k == 2 && i.s == "Signal") yHg = i.y0; if (i.k == 1 && i.s == "NQ") yRs = i.y0;
                 if (i.k == 0 && i.col == cbx::UP3[1] && i.y1 - i.y0 == 30) green = true; if (i.k == 1 && i.s == "-" ) dash = true; }
-            for (auto& i : Q.items) if (i.k == 0 && i.col == cbx::DN3[1] && i.y1 - i.y0 == 30 && i.y0 == ySR) red = true;   // the NQ SR chip (the Signal chip below is red too)
-            C(yRs >= 0 && ySR > yRs && yCob > ySR + 20 && yTm > ySR + 10 && yTm < yCob && yHs > yRs && yHg > yHs && red && green && dash && inside(Q),
-              "(1.11.0) SR row: under RS, over Signal; 'SR ONH' over its time; red / green chips; '-' for none; header SR; inside the frame");
-            int arrows = 0; for (auto& i : Q.items) if (i.k == 4 && i.y0 > yRs + 10 && i.y0 < yCob - 10) ++arrows;
-            C(arrows == 2, "(1.11.0) SR: an arrow on each SR chip");
+            for (auto& i : Q.items) if (i.k == 0 && i.col == cbx::DN3[1] && i.y1 - i.y0 == 30 && i.y0 == ySR) red = true;
+            C(yRs >= 0 && ySR > yRs && yCob < 0 && yTm > ySR + 10 && yHs < 0 && yHg > yRs && red && green && dash && inside(Q),
+              "(1.16.0) one Signal row: NQ's newer SR ONH (not its older Cob PWH) over its time; red / green chips; '-' for none; no SR row; inside the frame");
+            int arrows = 0; for (auto& i : Q.items) if (i.k == 4 && i.y0 > yRs + 10) ++arrows;
+            C(arrows == 2, "(1.16.0) an arrow on each shown chip (NQ SR, 6E SR)");
+            {   // the sequence: a stop run, then the Cob from it -> the Cob shows; a Cob at the same candle as the SR -> the Cob
+                std::vector<cbx::RsChip> q2 = rr; std::vector<cbx::SrIn> in2; cbx::SrIn a2 = a; a2.t = 998700; in2.push_back(a2); cbx::attachSR(q2, in2, 1000100);
+                const cbx::Layout Q2 = cbx::rsLayout(q2, 100, 10, 2000, 15, tw); bool cob = false, sr = false, tmC = false;
+                for (auto& i : Q2.items) { if (i.k == 1 && i.s == "Cob PWH") cob = true; if (i.k == 1 && i.s == "SR ONH") sr = true; if (i.k == 2 && i.s == cbx::clock12(999000)) tmC = true; }
+                C(cob && tmC && !sr, "(1.16.0) SR at 998700, then the Cob at 999000: the Cob shows (with its time)");
+                cbx::RsChip k; k.sr.dir = 1; k.sr.t = 5000; k.sig.k = 'C'; k.sig.dir = 1; k.sig.t = 5000; C(k.sigKind() == 2, "(1.16.0) same candle: the Cob");
+                k.sr.t = 5180; C(k.sigKind() == 1, "(1.16.0) a newer SR: the SR"); k.sig.k = 0; k.sr.t = 0; k.sr.dir = 0; C(k.sigKind() == 0, "(1.16.0) neither: none"); }
         }
       }
       {   // (1.4.0) the HTFR row: one chip per market above its RS chip, green up / red down / "-" unknown, same columns

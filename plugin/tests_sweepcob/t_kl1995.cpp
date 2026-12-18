@@ -1,6 +1,8 @@
 // t_kl1995.cpp - Price Wave 1.99.5 (Rassul 2026-12-15 15:40 CT "remove levels that are not in play", 15:42 "Within 1 ATR of price", 15:43 "go";
 // key-levels-in-play mockup v1.0): the 3-hour key-level lines only on candles within 1 ATR(14) of the candle's high / low; labels only in play
-// at the last candle. Data: his ES 3-hour chart Dec 1 - Dec 15 4 PM (ChartView export, bar END stamps).
+// at the last candle. (2.7.4, Rassul 2026-12-18 08:15 CT "only display when they are being swept because they are in play then") a level is drawn
+// only where a candle sweeps it: the sweep candle and the 2 before it, the sweep tick at its end; labels only while being swept (the last 2
+// candles). Data: his ES 3-hour chart Dec 1 - Dec 15 4 PM (ChartView export, bar END stamps).
 #include "../SweepCobLogic.h"
 #include <cstdio>
 #include <fstream>
@@ -18,7 +20,7 @@ static double pxOf(int y) { return 7480 - (y - 10) / 880.0 * (7480 - 6900); }
 static bool klCol(unsigned c) { static const unsigned K[5] = { 0x009CA3AF, 0x00A78BFA, 0x00FBBF24, 0x00F97316, 0x003B82F6 };
     for (unsigned k : K) if (c == k || c == swc::klDim(k)) return true; return false; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.7.3", "version 1.99.5"); chk(swc::KL_REACH_ATR == 1.0, "reach = 1 ATR");
+    chk(std::string(swc::VERSION) == "2.7.4", "version 1.99.5"); chk(swc::KL_REACH_ATR == 1.0, "reach = 1 ATR");
     const swc::Engine E = load(civ(2026, 12, 15, 16, 0)); const swc::Engine T = swc::liveView(E, nullptr); const int n = (int)T.B.size();
     chk(n == 86, "86 three-hour candles Dec 1 - Dec 15 4 PM");
     const swc::View v = view(T); const std::vector<swc::Prim> K = swc::keyLevelLayout(T, v, 0.25); const std::vector<double> at = swc::wilderAtr(T, 14);
@@ -30,24 +32,15 @@ int main() {
         if (p.x0 == p.x1) { ++ticks; bool end = false; for (const swc::Prim& q : K) if (q.k == 2 && q.y0 == q.y1 && q.x1 == p.x0 && std::abs(q.y0 - (p.y0 + 4)) <= 0 && klCol(q.col)) end = true; if (!end) ++orphan; continue; }
         if (p.y0 != p.y1) continue; ++segs; const double lv = pxOf(p.y0);
         if (std::fabs(lv - 7368) < 1.5 && p.x0 >= (int)v.X(iDec14) - 6) ++pwhLate;
-        // every candle under the segment (not the sweep candle) is within 1 ATR (+ the pixel rounding of the level) of the level
-        for (int i = 0; i < n; ++i) { const double cx = v.X(i); if (cx - 6 < p.x0 || cx + 6 > p.x1) continue; const swc::Bar& b = T.B[(size_t)i];
-            if (b.l <= lv + 0.7 && b.h >= lv - 0.7) continue;   // traded through it (the sweep candle)
-            double a = i > 0 ? at[(size_t)i - 1] : 0; if (!(a > 0)) a = at[(size_t)i]; if (!(a > 0)) continue;
-            const double d = lv > b.h ? lv - b.h : b.l - lv; if (d > a + 0.7) { ++bad; if (bad < 4) std::printf("  out of play: level %.1f candle %d d %.1f atr %.1f\n", lv, i, d, a); } } }
+        // (2.7.4) the segment ends on a candle that traded through the level and spans at most 3 candles
+        int iEnd = -1; for (int i = 0; i < n; ++i) if ((int)std::lround(v.X(i)) == p.x1) iEnd = i;
+        if (iEnd < 0) { ++bad; std::printf("  line not ending on a candle: %.1f\n", lv); continue; }
+        if (p.x0 < (int)std::lround(v.X(iEnd - 2) - 6) - 1) { ++bad; std::printf("  line longer than 3 candles at %.1f\n", lv); } }
     std::printf("segments %d ticks %d labels %d\n", segs, ticks, labs);
-    chk(segs >= 20, "key-level lines still drawn"); chk(bad == 0, "every candle under a line is within 1 ATR of it");
-    chk(pwhLate == 0, "his circle: PWH 7368 not drawn from Dec 14 8 PM on (7 ATR above price)");
+    chk(segs >= 10, "swept key levels drawn"); chk(bad == 0, "(2.7.4) every line ends on a candle and spans at most 3 candles (the walk below checks it is the sweep candle)");
+    chk(pwhLate == 0, "PWH 7368 (never swept) not drawn");
     chk(ticks >= 5 && orphan == 0, "sweep ticks kept, each at the end of its line");
-    chk(labs == 0, "Dec 15 4 PM: ONH/AHI 7126 and LHI 7116 are 1.9 ATR above the candle: no label");
-    {   // labels exist from a session's first RTH candle: Dec 8 2 PM (price around them) keeps ONH 7277.50 / ONL/ALO / PDL; Dec 14 2 PM drops PWH 7368 (6 ATR away)
-        auto labs = [&](long long upto) { const swc::Engine Ex = load(upto); const swc::Engine Tx = swc::liveView(Ex, nullptr); const swc::View vx = view(Tx); std::string L;
-            for (const swc::Prim& p : swc::keyLevelLayout(Tx, vx, 0.25)) if (p.k == 1) L += p.s + "|"; return L; };
-        const std::string d8 = labs(civ(2026, 12, 8, 14, 0)), d14 = labs(civ(2026, 12, 14, 14, 0)), d14b = labs(civ(2026, 12, 14, 16, 0));
-        std::printf("Dec 8 2 PM [%s] Dec 14 2 PM [%s] 4 PM [%s]\n", d8.c_str(), d14.c_str(), d14b.c_str());
-        chk(d8.find("ONH 7277.50") != std::string::npos && d8.find("PDL 7209.50") != std::string::npos, "Dec 8 2 PM: the in-play levels labelled");
-        chk(d14.find("PWH") == std::string::npos && d14b.find("PWH") == std::string::npos, "Dec 14: PWH 7368 not labelled (out of play)");
-        chk(d14b.find("PWL 6990.50") != std::string::npos, "Dec 14 4 PM: PWL 6990.50 (in play) labelled"); }
+    chk(labs == 2, "Dec 15 4 PM: ONL 7007 and PWL 6990.50 being swept by the last candles: labelled (the walk below checks every cut)");
     {   // klInPlay: no ATR yet = as before; a high level 1 ATR above the high = in play, 1 tick more = out
         swc::Engine Q; Q.htfMode = true; Q.setMarket("ES", 0.25, 10800); for (int i = 0; i < 20; ++i) { swc::Bar b; b.t = civ(2026, 12, 1, 2, 0) + i * 10800LL; b.o = 100; b.h = 110; b.l = 100; b.c = 105; b.v = 1; Q.addBar(b); }
         const std::vector<double> a = swc::wilderAtr(Q, 14); chk(std::fabs(a[18] - 10) < 1e-9, "ATR 10");
@@ -57,7 +50,7 @@ int main() {
         chk(!swc::klInPlay(Q, a, 20, 100, true) && !swc::klInPlay(Q, a, -1, 100, true), "out of range candle: no"); }
     {   // (review S2) TWO-WAY coverage on a view where y = the price in ticks: every in-play candle of a level is under its line, every
         // out-of-play one is not; ATR(14) re-computed here, through the candle before (4 cut-off times, his ES 3-hour Dec 1 - 15)
-        const long long cuts[] = { civ(2026, 12, 3, 14, 0), civ(2026, 12, 8, 14, 0), civ(2026, 12, 11, 20, 0), civ(2026, 12, 15, 16, 0) }; int cand = 0, bad = 0, multi = 0;
+        const long long cuts[] = { civ(2026, 12, 3, 14, 0), civ(2026, 12, 8, 14, 0), civ(2026, 12, 8, 11, 0), civ(2026, 12, 9, 11, 0), civ(2026, 12, 10, 11, 0), civ(2026, 12, 11, 20, 0), civ(2026, 12, 14, 14, 0), civ(2026, 12, 15, 11, 0), civ(2026, 12, 15, 16, 0) }; int cand = 0, bad = 0, multi = 0, labCut = 0, labOkAll = 0, labBad = 0;
         static const char* const NM[] = { "ONH", "ONL", "LonHI", "LonLO", "AsiaHI", "AsiaLO", "PDH", "PDL", "PWH", "PWL" };
         for (long long cut : cuts) { const swc::Engine E0 = load(cut); const swc::Engine Tc = swc::liveView(E0, nullptr); const int nc = (int)Tc.B.size();
             std::vector<double> A(nc, 0.0); { double s0 = 0, c0 = 0; for (int j = 0; j < nc; ++j) { const swc::Bar& b = Tc.B[(size_t)j]; double tr = b.h - b.l;
@@ -67,20 +60,25 @@ int main() {
             vc.X = [bw](int j) { return (double)(j * bw + bw / 2); }; vc.Y = [](double p) { return (double)std::lround(p * 4); }; vc.textW = [](const std::string& t) { return (int)t.size() * 7; };
             vc.lastX = (int)vc.X(nc - 1) + bw / 2 + 1;
             std::map<int, std::vector<std::pair<int, int> > > seg; for (const swc::Prim& p : swc::keyLevelLayout(Tc, vc, 0.25)) if (p.k == 2 && p.y0 == p.y1 && klCol(p.col)) seg[p.y0].push_back(std::make_pair(p.x0, p.x1));
-            const long long om = Tc.openMin >= 0 ? (long long)Tc.openMin * 60 : 8 * 3600 + 1800;
+            const long long om = Tc.openMin >= 0 ? (long long)Tc.openMin * 60 : 8 * 3600 + 1800; std::vector<std::string> wantLab; int gotLab = 0, labOk = 0;
             for (const auto& kv : Tc.L) { int a = -1, z = -1; for (int i = 0; i < nc; ++i) if (Tc.cls[(size_t)i].sess == kv.first) { if (a < 0) a = i; z = i; } if (a < 0) continue;
                 for (const char* nm0 : NM) { const auto it = kv.second.find(nm0); if (it == kv.second.end() || !std::isfinite(it->second)) continue; const std::string nm = nm0; const double x = it->second;
                     const bool hi = nm.back() == 'H' || nm.back() == 'I'; const int fam = nm.compare(0, 2, "ON") == 0 ? 0 : nm.compare(0, 3, "Lon") == 0 ? 1 : nm.compare(0, 4, "Asia") == 0 ? 2 : 3; int s0 = a;
                     if (fam == 2) { s0 = -1; for (int i = a; i <= z; ++i) { const long long st = (Tc.B[(size_t)i].t - Tc.perSec) % 86400; if (st >= 7200 && st < 17 * 3600) { s0 = i; break; } } }
                     if (fam <= 1) { s0 = -1; for (int i = a; i <= z; ++i) { const long long en = Tc.B[(size_t)i].t % 86400; if (en > om && en < 17 * 3600) { s0 = i; break; } } }
                     if (s0 < 0) continue; int sw = -1; for (int i = s0; i <= z; ++i) if (hi ? Tc.B[(size_t)i].h > x + 0.0625 : Tc.B[(size_t)i].l < x - 0.0625) { sw = i; break; }
-                    const int iz = sw >= 0 ? sw : z; const std::vector<std::pair<int, int> >& Sg = seg[(int)std::lround(x * 4)]; int runs = 0; bool prev = false;
-                    for (int i = s0; i <= iz; ++i) { const double at = i ? A[(size_t)i - 1] : 0; const double d = hi ? x - Tc.B[(size_t)i].h : Tc.B[(size_t)i].l - x; const bool in = !(at > 0) || d <= at;
-                        if (in && !prev) ++runs; prev = in; const int cx = (int)vc.X(i); bool cov = false; for (const auto& q : Sg) if (q.first <= cx - 1 && q.second >= cx) cov = true;
-                        ++cand; if (in != cov) { ++bad; if (bad < 5) std::printf("  coverage: %s %.2f candle %d in %d drawn %d\n", nm0, x, i, (int)in, (int)cov); } }
-                    if (runs > 1) ++multi; } } }
+                    const std::vector<std::pair<int, int> >& Sg = seg[(int)std::lround(x * 4)]; bool drawn = false;
+                    for (const auto& q : Sg) if (sw >= 0 && q.second == (int)vc.X(sw) && q.first == (int)vc.X(std::max(s0, sw - 2)) - bw / 2) drawn = true;
+                    ++cand; if (drawn != (sw >= 0)) { ++bad; if (bad < 5) std::printf("  sweep line: %s %.2f sw %d drawn %d\n", nm0, x, sw, (int)drawn); }
+                    if (sw >= 0) ++multi;
+                    if (kv.first == Tc.cls[(size_t)nc - 1].sess && sw >= nc - 2) wantLab.push_back(nm0);
+                    } }
+            for (const swc::Prim& p : swc::keyLevelLayout(Tc, vc, 0.25)) if (p.k == 1) { ++gotLab; for (const std::string& w : wantLab) if (p.s.find(w.substr(0, 2)) != std::string::npos || p.s.find(w.size() > 4 ? (w.compare(0, 4, "Asia") == 0 ? (w.back() == 'I' ? "AHI" : "ALO") : (w.back() == 'I' ? "LHI" : "LLO")) : w.c_str()) != std::string::npos) { ++labOk; break; } }
+            labCut += gotLab; labOkAll += labOk; if (wantLab.empty() != (gotLab == 0) || labOk != gotLab) { ++labBad; std::printf("  labels at cut %lld: want %zu got %d ok %d\n", cut, wantLab.size(), gotLab, labOk); } }
         std::printf("coverage: %d candle x level pairs, %d mismatches, %d levels drawn in 2+ pieces\n", cand, bad, multi);
-        chk(cand > 300 && bad == 0, "two-way: in play <=> under the line (run ends, comes back, last run)"); chk(multi >= 5, "levels that come back (2+ pieces) are in the data"); }
+        std::printf("labels: %d at the cuts, %d matched\n", labCut, labOkAll);
+        chk(cand > 40 && bad == 0, "(2.7.4) two-way: a swept level <=> its 3-candle line ending on the sweep candle; an unswept level is not drawn"); chk(multi >= 10, "swept levels are in the data");
+        chk(labBad == 0, "(2.7.4) labels only for current-session levels swept by the last 2 candles"); }
     {   // (review S1) scrolled back (the last candle off the view) and zoomed out: no sweep tick without its line
         auto lone = [&](const swc::View& vv) { const std::vector<swc::Prim> P = swc::keyLevelLayout(T, vv, 0.25); int n0 = 0;
             for (const swc::Prim& p : P) { if (p.k != 2 || p.x0 != p.x1 || !klCol(p.col)) continue; bool end = false;
