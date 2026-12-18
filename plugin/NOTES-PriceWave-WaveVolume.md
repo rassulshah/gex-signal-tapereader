@@ -1058,3 +1058,18 @@ Rassul 06:40 CT "when i have the crosshairs on irt witht he chart highlihter on 
 - Effect: ES 23,880 candles 96 R's (2.7.4: own rule + Range R gate) -> 132; ES Dec 11 + 2:06 AM red; Dec 1-18 Range pane R's: GC 367 -> 452, ES 330 -> 415, NQ 400 -> 473, CL 271 -> 352.
 - Tests: t_trig280 (new, 11: every R = the trigger on its own test pivot on 4 fixtures incl. the 3-hour chart, each R re-checked from the bars - expansion after contraction, colour, pivot, strong close; 7 Tst / Tbo / Tor R's that the 1.2x rule would have refused; made-up contraction candles); version literals 2.7.4 -> 2.8.0 (19 tests); the R tests (t_rev, t_rev185, t_rr192, t_tgpoc193, t_tlpoc, t_tlpoc195, t_tlpoc_htf1992, t_lim191) and the regression set pass; t_wb's 4 failures are the same on 2.7.4 (old). Range pane: t_vr1270 47 (its ES day fixture 21 R's (was 19), ES Nov 20-21 54 (was 44), HG Dec 11 8:51 AM green new), t_vr1280 17.
 - Not yet switched (his yes needed): Price Wave's delta arrow, lsBreakout's PB Rev, Cob Signal's Mub / Mdb. Not verified: needs his IRT restart.
+
+## 2.9.0 (2026-12-18) - the DELTA ARROW on the universal trigger
+- Rassul 10:46 CT "lets go over 1 by one, go"; item 1 (Price Wave's delta arrow) = "Trigger only".
+- What changed:
+  - After a Tpoc / TLpoc pullback (or a touch of the 3-hour P / LPoc), the arrow goes on the universal-trigger candle of that pivot (trigR, the same R as 2.8.0's markRev).
+  - Delta is no longer required.
+  - The delta ratio ("1.3x") is still shown when the candle's delta is known; with no delta, no ratio.
+- The arrow and the R now mark the same candle after a Tpoc / TLpoc. The arrow adds the delta ratio.
+- `Engine::rrGate = false` (tests only) keeps the 1.99.4 rule (low past the pivot candle's high with positive delta; bear mirror).
+- Tests:
+  - t_trig280: 13 pass. A new delta-arrow block: 132 arrows on the trigger vs 0 on the old rule (no delta given); with delta given, the same arrows and the ratio "3.0x".
+  - t_dt1994: 46 pass, in rrGate-off legacy mode.
+  - Version literals 2.8.0 -> 2.9.0 in 19 tests.
+- Built with CobSignalLogic 1.21.0 (the Mub / Mdb on the trigger, committed separately).
+- Not verified: needs his IRT restart.

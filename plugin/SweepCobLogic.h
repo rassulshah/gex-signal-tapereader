@@ -44,7 +44,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.8.0";   // 2.8.0 THE UNIVERSAL TRIGGER (Rassul 2026-12-18 09:55-10:01 CT "expansion after contraction from a pivot and confirms with a strong close", "we will use this as a universal trigger. you can update the R after the pullback tests"): the R after every test = RangeRLogic 1.1.0's R on the test pivot, every chart
+static const char* const VERSION = "2.9.0";   // 2.9.0 the DELTA ARROW = the universal trigger on the Tpoc / TLpoc (and 3-hour P / LPoc) pivot, delta no longer required, the ratio still shown (Rassul 2026-12-18 10:5x CT "Trigger only")
+// was static const char* const VERSION = "2.8.0";   // 2.8.0 THE UNIVERSAL TRIGGER (Rassul 2026-12-18 09:55-10:01 CT "expansion after contraction from a pivot and confirms with a strong close", "we will use this as a universal trigger. you can update the R after the pullback tests"): the R after every test = RangeRLogic 1.1.0's R on the test pivot, every chart
 // was static const char* const VERSION = "2.7.4";   // 2.7.4 the RS box: SR and Signal on one row, whichever came last (CobBoxLogic 1.16.0, Rassul 2026-12-18 08:13 CT); 3-hour key-level lines only where a candle sweeps them (08:15 CT "only display when they are being swept")
 // was static const char* const VERSION = "2.7.3";   // 2.7.3 the price under the mouse on the banner board (LRA_XHP_) for the Session Candles pane (Rassul 2026-12-18 06:40 CT)
 // was static const char* const VERSION = "2.7.2";   // 2.7.2 the Rly's break badge reads BO / BD (was "B") (Rassul 2026-12-18 06:28 CT "b dn BD should both be BD")
@@ -1997,12 +1998,15 @@ inline bool dtTrigger(const Engine& D, const std::map<long long, double>& dl, in
     for (int j = i; j <= i + DT_LOOK && j < nClosed; ++j) {
         const Bar& b = D.B[(size_t)j];
         if (j > i && (bull ? b.l < pv.l : b.h > pv.h)) return false;   // the pivot extreme taken out first
-        const auto it = dl.find(b.t); if (it == dl.end() || !std::isfinite(it->second)) continue;
-        const double d = it->second;
-        if (!(bull ? b.l < pv.h : b.h > pv.l) || !(bull ? d > 0 : d < 0)) continue;
+        // (2.9.0, Rassul 2026-12-18 10:5x CT "Trigger only" for the delta arrow - "we will use this as a universal trigger ... anywhere we use a trgger")
+        // the arrow candle = THE UNIVERSAL TRIGGER on this pivot (RangeRLogic's R: expansion after contraction, colour, pivot, strong close); delta is no
+        // longer required (1.99.4 - 2.8.0: low past the pivot candle's high / low with positive / negative delta); the ratio is still shown when known
+        const auto it = dl.find(b.t); const double d = (it != dl.end() && std::isfinite(it->second)) ? it->second : NAN;
+        if (D.rrGate) { if (!trigR(D, j, bull ? 1 : -1, i)) continue; }
+        else if (!std::isfinite(d) || !(bull ? b.l < pv.h : b.h > pv.l) || !(bull ? d > 0 : d < 0)) continue;   // rrGate off (tests only): the 1.99.4 delta rule
         double s = 0; int n = 0;
         for (int k = std::max(0, j - DT_AVG); k < j; ++k) { const auto q = dl.find(D.B[(size_t)k].t); if (q != dl.end() && std::isfinite(q->second) && D.B[(size_t)k].v > 0) { s += std::fabs(q->second); ++n; } }
-        m.i = i; m.j = j; m.dir = bull ? 1 : -1; m.pt = pv.t; m.tt = b.t; m.d = d; m.x = n > 0 && s > 0 ? std::fabs(d) / (s / n) : 0; return true; }
+        m.i = i; m.j = j; m.dir = bull ? 1 : -1; m.pt = pv.t; m.tt = b.t; m.d = std::isfinite(d) ? d : 0; m.x = std::isfinite(d) && n > 0 && s > 0 ? std::fabs(d) / (s / n) : 0; return true; }
     return false;
 }
 inline std::vector<DtMark> deltaMarks(const Engine& D, const std::map<long long, double>& dl, const HtfLv* h3, int nClosed) {

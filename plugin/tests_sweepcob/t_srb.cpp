@@ -26,7 +26,7 @@ int main() {
         CHECK(h.find("r.draw(0, w, w, DRAW_OPAQUE, PAT_SOLID);") != std::string::npos && h.find("setTextColor((COLOR)(b.low ? srh::C_UP : srh::C_DN)); setFont(fb);") != std::string::npos, "white fill, green / red text");
         CHECK(h.find("bb::key(srb::PREFIX, sy2, getSecondsPerBar(), cl2)") != std::string::npos && h.find("bb::bbSet(key, R.empty() ? std::string() : srb::enc(ms2, R));") != std::string::npos, "posted on the banner board, cleared when none");
         CHECK(h.find("for (size_t q = srBox.size(); q-- > 0;) { const SrBox& b = srBox[q];") != std::string::npos, "(1.1.0) posted newest first");
-        CHECK(h.find("setVersion(\"2.8.0\")") != std::string::npos, "Price Wave 2.8.0"); }
+        CHECK(h.find("setVersion(\"2.9.0\")") != std::string::npos, "Price Wave 2.9.0"); }
     std::printf("%s %d pass, %d fail\n", fails ? "FAILED" : "ALL PASS", passes, fails);
     return fails ? 1 : 0;
 }

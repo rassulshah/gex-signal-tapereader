@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <fstream>
 #include <string>
+#include <map>
 static int np = 0, nf = 0;
 static void chk(bool c, const std::string& w) { std::printf("%s %s\n", c ? "PASS" : "FAIL", w.c_str()); c ? ++np : ++nf; }
 static swc::Engine load(const char* f, const char* m, double tick, int spb, bool gate) {
@@ -15,7 +16,7 @@ static swc::Engine load(const char* f, const char* m, double tick, int spb, bool
 }
 static double rT(const swc::Engine& T, int i) { return rgr::ticksOf(T.B[(size_t)i].h, T.B[(size_t)i].l, T.tick); }
 int main() {
-    chk(std::string(swc::VERSION) == "2.8.0" && std::string(rgr::VERSION) == "1.1.0", "Price Wave 2.8.0, RangeRLogic 1.1.0");
+    chk(std::string(swc::VERSION) == "2.9.0" && std::string(rgr::VERSION) == "1.1.0", "Price Wave 2.9.0, RangeRLogic 1.1.0");
     struct Fx { const char* f; const char* m; double tick; int spb; } fx[] = { { "es_bars.txt", "ES", 0.25, 180 }, { "es_1211_chart_bars.txt", "ES", 0.25, 180 },
         { "hg_1211_chart_bars.txt", "HG", 0.0005, 180 }, { "htf_es3h_1215.txt", "ES", 0.25, 10800 } };
     int totG = 0, totO = 0, notThrust = 0, notP = 0;
@@ -44,6 +45,22 @@ int main() {
     }
     std::printf("Tst / Tbo / Tor R's without the old 1.2x Thrust / PIC: %d; Tpoc R's that do not close past P: %d\n", notThrust, notP);
     chk(totG > 0 && notThrust > 0, "the R after a Tst / Tbo / Tor no longer needs the 1.2x Thrust / PIC (" + std::to_string(notThrust) + " R's would have failed it)");
+    // (2.9.0, Rassul 10:5x CT "Trigger only") THE DELTA ARROW after a Tpoc / TLpoc = the universal trigger on that pivot; delta no longer needed (none
+    // loaded here: the arrows still come, without a ratio); with rrGate off (the 1.99.4 rule) no delta = no arrow
+    {   const swc::Engine G0 = load("es_bars.txt", "ES", 0.25, 180, true), O0 = load("es_bars.txt", "ES", 0.25, 180, false);
+        swc::Engine G = swc::liveView(G0, nullptr), O = swc::liveView(O0, nullptr); const std::map<long long, double> none;
+        // no Wave POC / LPoc in a logic-only run (they come from the chart): the pullbacks that got an R are marked Tpoc here (the same in both copies)
+        int marked = 0; for (size_t k = 0; k < G.W.size(); ++k) { const bool t = G.W[k].rev >= 0; G.W[k].tpoc = t; G.W[k].tlpoc = false; if (t) ++marked;
+            for (swc::Wave& w : O.W) if (w.e == G.W[k].e && w.dir == G.W[k].dir) { w.tpoc = t; w.tlpoc = false; } }
+        for (swc::Wave& w : O.W) { bool t = false; for (const swc::Wave& g : G.W) if (g.e == w.e && g.dir == w.dir && g.tpoc) t = true; w.tpoc = t; w.tlpoc = false; }
+        const std::vector<swc::DtMark> M = swc::deltaMarks(G, none, nullptr, (int)G.B.size()), MO = swc::deltaMarks(O, none, nullptr, (int)O.B.size());
+        bool ok = true; for (const swc::DtMark& m : M) if (!swc::trigR(G, m.j, m.dir, m.i) || m.j < m.i || m.j - m.i > swc::DT_LOOK || m.x != 0 || swc::dtText(m) != "") ok = false;
+        std::printf("ES delta arrows with no delta loaded (%d Tpoc pullbacks): %zu (trigger), %zu (the 1.99.4 rule)\n", marked, M.size(), MO.size());
+        chk(!M.empty() && ok && MO.empty(), "delta arrow = the universal trigger on the Tpoc / TLpoc pivot, no delta needed (" + std::to_string(M.size()) + " arrows, no ratio without delta); the old rule needed delta (0)");
+        std::map<long long, double> dl; for (const swc::Bar& b : G.B) dl[b.t] = 10; if (!M.empty()) dl[G.B[(size_t)M[0].j].t] = -30;   // a NEGATIVE delta on a bullish / bearish trigger candle: still the arrow, ratio 3.0x
+        const std::vector<swc::DtMark> M2 = swc::deltaMarks(G, dl, nullptr, (int)G.B.size());
+        bool same = M2.size() == M.size(); for (size_t k = 0; same && k < M.size(); ++k) same = M2[k].j == M[k].j && M2[k].i == M[k].i;
+        chk(same && !M2.empty() && std::fabs(M2[0].x - 3.0) < 1e-9 && swc::dtText(M2[0]) == "3.0x", "with delta loaded: the same arrows (delta's sign does not matter), the ratio shown (" + (M2.empty() ? std::string() : swc::dtText(M2[0])) + ")"); }
     // RangeRLogic 1.1.0 contraction on made-up candles: ATR 3 already over ATR 8 on the candle before, which is smaller than the one before it
     {   std::vector<swc::Bar> Y; long long t = 1797465600; double p = 100;
         for (int i = 0; i < 30; ++i) { swc::Bar b; b.t = (t += 180); b.o = p; b.h = p + 2; b.l = p - 2; b.c = p + 0.5; b.v = 100; Y.push_back(b); p += 0.5; }

@@ -19,7 +19,7 @@ static void burn(double s) { const std::clock_t a = std::clock(); volatile doubl
 static bool hasText(const mock::Host& h, const std::string& s) { for (const mock::Draw& d : h.draws) if (d.type == "text" && d.text.find(s) != std::string::npos) return true; return false; }
 // 40 flat candles (delta +-10) and a down pullback (a bullish Tpoc) whose pivot candle (25) has low 99 / high 101
 static swc::Engine mk(std::map<long long, double>& dl) {
-    swc::Engine D; dl.clear();
+    swc::Engine D; D.rrGate = false; dl.clear();   // (2.9.0) the 1.99.4 delta rule (rrGate off); the universal-trigger arrow: t_trig280
     for (int i = 0; i < 40; ++i) { swc::Bar b; b.t = 1000 + i * 180; b.o = 100.5; b.h = 101.5; b.l = 100; b.c = 101; b.v = 500; D.B.push_back(b); dl[b.t] = (i % 2) ? 10 : -10; }
     D.B[25].l = 99; D.B[25].h = 101;
     swc::Wave p; p.s = 20; p.e = 25; p.dir = -1; p.tpoc = true; D.W.push_back(p);
@@ -27,7 +27,7 @@ static swc::Engine mk(std::map<long long, double>& dl) {
 }
 int main() {
     setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.8.0", "VERSION 1.99.4");
+    chk(std::string(swc::VERSION) == "2.9.0", "VERSION 1.99.4");
     std::map<long long, double> dl;
     // ---- the trigger ------------------------------------------------------------------------------------------------------------------------
     {   swc::Engine D = mk(dl); dl[D.B[25].t] = 30;   // the pivot candle +30; the 20 candles before |10| each -> 3.0x
@@ -115,7 +115,7 @@ int main() {
     swc::HtfLv e3; e3.ok = true; e3.dir = -1; e3.org = 7368; e3.ext = 6990.5; e3.P = 7150.0; e3.lpoc = (double)m3.bars[(size_t)piv].low + 1.0; e3.bLo = e3.lpoc - 10; e3.bHi = e3.lpoc + 20; e3.atr = 60.0; e3.act = 1;
     bb::bbSet(bb::key("LRA_HTL_", "ESH7", 0, std::string()), swc::encHtl(swcSteady(), e3));
     SWC_CLASS* x = static_cast<SWC_CLASS*>(CreateExtension());
-    x->calc(0); burn(1.1); x->calc(0); burn(1.1); x->calc(0); m3.draws.clear(); x->draw();
+    x->calc(0); { SWState* S0 = x->slot_.get(x, false); if (S0) { S0->E.rrGate = false; S0->V.rrGate = false; } }   /* (2.9.0) the host path of the 1.99.4 delta rule (rrGate off); the universal-trigger arrow: t_trig280 */ burn(1.1); x->calc(0); burn(1.1); x->calc(0); m3.draws.clear(); x->draw();
     SWState* S = x->slot_.get(x, false);
     chk(S && S->htl.ok && S->dl.size() >= 70, "the candles' delta read from IRT's volume at price: " + std::to_string(S ? S->dl.size() : 0));
     bool got = false; if (S) for (const swc::DtMark& m : S->dt) if (m.h3 && m.dir == 1 && m.pt == S->E.B[(size_t)piv].t) got = true;
