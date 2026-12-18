@@ -1035,3 +1035,8 @@ Rassul 06:28 CT ES screenshot (a red "B 1.5 / 0.7" badge and a "BD 1.5x" badge c
 - The Rly's break-candle badge (breakPick, 1.20.0 / 1.33.0; was "B") now reads "BD" on a down break and "BO" on an up break, as the breakout badge; its Thrust and VolTH lines are unchanged.
 - Prim::brk marks it (tests tell it apart from the breakout badge).
 - Tests: t_brk2003 (+ the break badges read BO / BD; its BO / BD counts leave the break badges out), t_swc (B -> brk), t_ovr2005 (BD count leaves them out); version literals 2.7.1 -> 2.7.2; MinGW at baseline. No separate review (label change).
+
+## Price Wave 2.7.3 - the price under the mouse for the session pane (2026-12-18)
+Rassul 06:40 CT "when i have the crosshairs on irt witht he chart highlihter on the 3 min chart i can see the horizontal line showiing me the price but i dont see the horizontal line showing me the price on the session chart , so there is a sync issues withe the y axis" (lsSessionCandles 1.3.3)
+- The price-chart builds (lsSweepCobZig 3-minute, lsPriceWaveHTF 3-hour, lsPriceWaveDaily) take TRACK_MOUSE: the price under the mouse goes on the banner board LRA_XHP_<market> = "<steady ms>|<price>" (on a 2-tick or 50 ms change, the same price at most every 0.5 s). The event is never used up (RTX_FAIL): IRT's own scroll / zoom / crosshair / highlighter are unchanged.
+- Tests: t_bsr_host198 21 (+ the post, the throttle, a click posts nothing); version literals 2.7.2 -> 2.7.3; the regression set; MinGW at baseline (SweepCob 8, SweepCobZig 10, PriceWaveHTF 10, PriceWaveDaily 9).

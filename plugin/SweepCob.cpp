@@ -129,7 +129,8 @@ struct SWState {
     std::vector<std::pair<std::string, double> > srhKeys; long long srhKeyMs = -100000; srh::Par srhPar; long long srhParMs = -100000; std::string srhWhy = "not read yet";
     std::string rsbKey, rsbVal, srbKey, srbVal; long long rsbMs = -100000, srbMs = -100000;   // (1.54.2) the RS box / Stop Run box rectangles on the banner board (LRA_RSB_ / LRA_SRB_) so lsHodLod's Stops / Swept chips keep off them
     std::string srxKey, srxVal; long long srxMs = -100000;
-    std::string srtKey, srtVal; long long srtMs = -100000;   // (2.7.1) the SR candles on the banner board (LRA_SRT_), re-set on change or every 10 s   // (2.4.2) the SR badges' rectangles on the banner board (LRA_SRX_), re-set on change or every 10 s
+    std::string srtKey, srtVal; long long srtMs = -100000;
+    float xhPx = 0; long long xhMs = -100000;   // (2.7.3) the last mouse price posted (LRA_XHP_)   // (2.7.1) the SR candles on the banner board (LRA_SRT_), re-set on change or every 10 s   // (2.4.2) the SR badges' rectangles on the banner board (LRA_SRX_), re-set on change or every 10 s
     std::string cbbKey, cbbVal; long long cbbMs = -100000;   // (1.32.0) the bottom Cob box's rectangle on the banner board (LRA_CBB_), re-set on change or every 20 s
     std::map<long long, pof::FpBar> fp; std::map<long long, std::pair<std::string, std::string> > ofAt; long long ofMs = -100000; size_t ofN = 0;   // (1.47.0) footprint per closed bar (newest 3000) and the letters per bar
     pof::Book book; long long bookMs = -100000; std::string bookWhy = "not read yet"; long long bookSize = -1;   // (1.47.0) the nightly order-book letters
@@ -165,6 +166,7 @@ public:
     virtual int parmsApplyBody(void) { return RTX_OK; }
     virtual int parmsUpdtBody(unsigned int) { return RTX_OK; }
     virtual int draw(void);
+    virtual int mouse(RTX_EVENT* e);   // (2.7.3) the price under the mouse, for the session pane
     HostSlot<SWState> slot_;
     void clear() { slot_.release(this); }
     void pump();
@@ -1592,33 +1594,58 @@ int SWC_CLASS::draw(void) {
     return RTX_OK;
 }
 
+// (2.7.3, Rassul 2026-12-18 06:40 CT "when i have the crosshairs on irt witht he chart highlihter on the 3 min chart i can see the horizontal line
+// showiing me the price but i dont see the horizontal line showing me the price on the session chart , so there is a sync issues withe the y axis")
+// IRT draws its linked price line only in price panes, not in the Session Candles pane (1.3.2's INSTRUMENT_SCALE did not change that). The price
+// under the mouse on this price chart (3-minute, 3-hour, daily) goes on the banner board for lsSessionCandles: LRA_XHP_<market> = "<steady ms>|<price>"
+// (on a 2-tick or 50 ms change; the session pane draws it for 1.5 s), and this chart redraws (a session pane under it follows). Never used up.
+int SWC_CLASS::mouse(RTX_EVENT* e) {
+#if defined(SWC_ZIG) || defined(SWC_DAILY)
+    try {
+        if (!e || (e->type != E_MOUSE_MOVE && e->type != E_MOUSE_HOVER)) return RTX_FAIL;
+        const float px = e->v.mouse.price; if (!std::isfinite(px) || px <= 0) return RTX_FAIL;
+        SWState* S = slot_.get(this, false); char rb[64] = { 0 }; const char* rs = getRootSymbol(rb); if (!S || !rs || !*rs) return RTX_FAIL;
+        std::string mk; for (const char* c = rs; *c && mk.size() < 12; ++c) if ((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9')) mk += *c;
+        if (mk.empty()) return RTX_FAIL;
+        const long long ms = cbxSteadyMs(); const double tk = S->tick > 0 ? S->tick : 0.0;
+        if (std::fabs(px - S->xhPx) < (tk > 0 ? tk * 0.5 : 1e-9) && ms - S->xhMs < 500 && ms >= S->xhMs) return RTX_FAIL;
+        if (ms - S->xhMs < 50 && ms >= S->xhMs && std::fabs(px - S->xhPx) < (tk > 0 ? 2 * tk : 1e-9)) return RTX_FAIL;
+        char b[48]; std::snprintf(b, sizeof b, "%.10g", (double)px);
+        bb::bbSet("LRA_XHP_" + mk, std::to_string(ms) + "|" + b); S->xhPx = px; S->xhMs = ms;
+    } catch (...) {}
+#else
+    (void)e;
+#endif
+    return RTX_FAIL;
+}
+
 extern "C" cppExtension* CreateExtension(void) {
     SWC_CLASS* p = new SWC_CLASS();
     p->setArrayCount(1);
 #if defined(SWC_DAILY)
-    p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // (1.99.7) on the daily price chart; NO volume at price (it never asks IRT for ticks)
+    p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | TRACK_MOUSE);   // (2.7.3) TRACK_MOUSE: the mouse price for the session pane; (1.99.7) on the daily price chart; NO volume at price (it never asks IRT for ticks)
     p->setDescription("LRA Price Wave Daily - the 3-bar High/Low ZigZag (green up, red down, the live leg dashed) on a daily chart. Its colour (green = rotating up and the last close outside the prior candle above its high, red = rotating down and below its low, grey = against; 2.0.9) goes to the 3-minute charts' Trend row. Add to the daily price chart.");
-    p->setVersion("2.7.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.7.3");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
-    p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // (1.82.0) on the 3-hour price chart
+    p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // (1.82.0) on the 3-hour price chart; (2.7.3) the mouse price
     p->setDescription("LRA Price Wave HTF - the 3-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P on the Rlys and (1.99.0) on every wave over 3 ATR, (1.99.1) the key-level lines. Add to the price pane of a 3-hour chart.");
-    p->setVersion("2.7.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.7.3");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 3-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("2.7.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.7.3");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 3-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("2.7.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.7.3");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
-    p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
+    p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // on the price chart; (1.38.0) volume at price for the Wave POC; (2.7.3) the mouse price for the session pane
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("2.7.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.7.3");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("2.7.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.7.3");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

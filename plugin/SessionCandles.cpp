@@ -1,6 +1,10 @@
 /********************************************************************************
- *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.3.2  (2026-12-17)
- *  gex-build reads the version from this line:  p->setVersion("1.3.2")
+ *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.3.3  (2026-12-18)
+ *  gex-build reads the version from this line:  p->setVersion("1.3.3")
+ *
+ *  1.3.3 (Rassul 2026-12-18 06:40 "i dont see the horizontal line showing me the price on the session chart"): IRT still does not draw its linked
+ *  price line in this pane (1.3.2 did not change that). Price Wave 2.7.3 posts the price under the mouse on its price chart (LRA_XHP_<market>);
+ *  this pane draws a line at it with the price on the axis while it is under 1.5 s old.
  *
  *  1.3.2 (Rassul 10:19 "when i put my mouse on the htf 3 hr chart , i see a horizontal price line on the 3hr , but i dont see this on the session
  *  charts", 10:20 "go !"): INSTRUMENT_SCALE - the pane is on the instrument's price scale, so IRT treats it as a price pane (its linked price line
@@ -116,6 +120,7 @@ struct SSNState {
     size_t statusN = 0;                                              // (review L4) the closed candles at the last status write
     ssn::Book book; long long bookMs = -100000; double adr = 0; size_t adrN = (size_t)-1;   // (1.1.0) the Liquidity column's orders, the ADR
     int msH = -1, msV = -1; float msPx = 0; long long msMs = -100000;   // (1.3.0) the mouse in this pane (crosshair), its time
+    bool xhOk = false;   // (1.3.3) the price line from Price Wave's chart (LRA_XHP_) drawn on the last draw
     bool live = true; int shownS = 0;                                   // (1.3.0) the view ends at the newest candle; the sessions drawn (up to the last visible candle)
     bool timeMode = true; int margin = 0;                               // (1.3.1) the candles on IRT's time axis (false: getVisibleBars failed - the 1.3.0 columns); the right margin in px
 };
@@ -327,7 +332,22 @@ int SSN_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
           if (cross) { setPen((COLOR)ssn::mix(ssn::C_TEXT, ssn::C_BACK, 0.45), 1, P_SOLID);
               { PNT a; a.h = ssnC(pane.left); a.v = ssnC(S->msV); a.setDrawPosition(); PNT b; b.h = ssnC(pane.right); b.v = ssnC(S->msV); b.drawLineTo(); }
               { PNT a; a.h = ssnC(S->msH); a.v = ssnC(pane.top); a.setDrawPosition(); PNT b; b.h = ssnC(S->msH); b.v = ssnC(pane.bottom); b.drawLineTo(); }
-              if (std::isfinite(S->msPx) && S->msPx > 0) tag(S->msPx, 0x00475569); } } S->place = P.empty() ? std::string("pane too small / no sessions") : std::string("own pane, ") + (S->timeMode ? "time axis, right margin " + std::to_string(S->margin) + " px (the zones need 130)" : std::string("columns (no visible candles from IRT)")) + (bx.ok ? ", read top centre " + std::to_string(bx.l) + "-" + std::to_string(bx.r) : std::string(", no read (") + (S->R.ok ? "no room" : S->R.why) + ")");
+              if (std::isfinite(S->msPx) && S->msPx > 0) tag(S->msPx, 0x00475569); }
+          // (1.3.3, Rassul 2026-12-18 06:40 CT "when i have the crosshairs on irt witht he chart highlihter on the 3 min chart i can see the horizontal
+          // line showiing me the price but i dont see the horizontal line showing me the price on the session chart , so there is a sync issues withe
+          // the y axis") IRT draws its linked price line only in price panes, not here (1.3.2's INSTRUMENT_SCALE did not change that): Price Wave
+          // 2.7.3 posts the price under the mouse on its price chart (3-minute / 3-hour / daily, the same market) on the banner board
+          // (LRA_XHP_<market> = "<steady ms>|<price>"); while it is under 1.5 s old and the mouse is not in this pane: a line at that price across
+          // the pane with the price on the axis, as the crosshair
+          else { std::string mk; for (const char* c = S->mkt.c_str(); *c && mk.size() < 12; ++c) if ((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9')) mk += *c;
+              std::string xv; double xp = 0; long long xm = -1;
+              if (!mk.empty() && bb::bbGet("LRA_XHP_" + mk, xv) && xv.size() < 64) { const size_t bar = xv.find('|');
+                  if (bar != std::string::npos && bb::num(xv.substr(0, bar), xm)) { char* e = nullptr; const std::string ps = xv.substr(bar + 1); xp = std::strtod(ps.c_str(), &e); if (!e || *e || !std::isfinite(xp)) xp = 0; } }
+              S->xhOk = xp > 0 && xm >= 0 && nowMs >= xm && nowMs - xm < 1500;
+              if (S->xhOk) { const int y = (int)getVerticalDrawPosition((float)xp);
+                  if (y > pane.top && y < pane.bottom) { setPen((COLOR)ssn::mix(ssn::C_TEXT, ssn::C_BACK, 0.45), 1, P_SOLID);
+                      PNT a; a.h = ssnC(pane.left); a.v = ssnC(y); a.setDrawPosition(); PNT b; b.h = ssnC(pane.right); b.v = ssnC(y); b.drawLineTo();
+                      tag(xp, 0x00475569); } } } } S->place = P.empty() ? std::string("pane too small / no sessions") : std::string("own pane, ") + (S->timeMode ? "time axis, right margin " + std::to_string(S->margin) + " px (the zones need 130)" : std::string("columns (no visible candles from IRT)")) + (bx.ok ? ", read top centre " + std::to_string(bx.l) + "-" + std::to_string(bx.r) : std::string(", no read (") + (S->R.ok ? "no room" : S->R.why) + ")");
     } catch (...) {}
     return RTX_OK;
 }
@@ -337,7 +357,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE | INSTRUMENT_SCALE);   // its own pane, draws itself; no settings; (1.3.0) the mouse for the crosshair (never used up); (1.3.2) the instrument's price scale: IRT's linked price line from his other charts
     p->setExtendedFlags(DRAW_IN_SCALE);                 // (1.3.1, Rassul 09:11 "i dont see the current price on the y axis") the price tags in the axis: an EXTENDED flag (1.3.0 put it in setFlags, where bit 4 is "array 4 is a signal")
-    p->setDescription("LRA Session Candles v1.3.2 - its own pane under an intraday chart: one candle per session, over its own candles (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price, with the big orders resting at it and out to 0.2 ADR beyond it, measured as the Liquidity column's level rows (Light / Moderate / Heavy / Very Heavy by the biggest box's last-hour ratio), and filled / pulled lots (from the Liquidity column 1.9.0+ on the same chart). No settings.");
-    p->setVersion("1.3.2");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
+    p->setDescription("LRA Session Candles v1.3.3 - its own pane under an intraday chart: one candle per session, over its own candles (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price, with the big orders resting at it and out to 0.2 ADR beyond it, measured as the Liquidity column's level rows (Light / Moderate / Heavy / Very Heavy by the biggest box's last-hour ratio), and filled / pulled lots (from the Liquidity column 1.9.0+ on the same chart). No settings.");
+    p->setVersion("1.3.3");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
     return p;
 }

@@ -8,6 +8,7 @@
 namespace mock { Feed feed; Host* current = nullptr; }
 #include "../SweepCob.cpp"
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <fstream>
 #include <sys/stat.h>
@@ -36,6 +37,13 @@ int main() {
     chk(S && S->bsrOn, "no Stop Spike journal of today: Price Wave's own badges are on");
     std::string got; for (const spm::Mark& m : S->bsrM) got += std::string(m.c ? "c" : (m.self ? "SRc" : "SR")) + (m.c ? "" : "[" + m.lvl + "]") + " ";
     chk(S->bsrM.size() == 7 && got == "SR[PFL] c SR[AsiaLO] c SRc[ONL] SRc[LonLO] SRc[LOD] ", "copper Dec 14: SR PFL + c, SR AsiaLO + c, SRc ONL at 7:21, + (BarStopRun 1.3.0 climax run, Rassul 2026-12-17) SRc LOD at 9:57, + (1.5.0, 15:32 \"Yes\") SRc LonLO at 8:33, a Cob origin (" + got + ")");
+    {   // (2.7.3, Rassul 2026-12-18 06:40 CT the session chart's price line) the price under the mouse on the banner board LRA_XHP_<market>; never used up
+        RTX_EVENT e; std::memset(&e, 0, sizeof e); e.type = E_MOUSE_MOVE; e.v.mouse.h = 300; e.v.mouse.v = 120; e.v.mouse.price = 5.4785f;
+        const int r = x->mouse(&e); std::string xv; const bool got = bb::bbGet("LRA_XHP_HG", xv); const size_t bar = xv.find('|');
+        chk(r == RTX_FAIL && got && bar != std::string::npos && std::fabs(std::atof(xv.c_str() + bar + 1) - 5.4785) < 1e-4, "(2.7.3) the mouse price posted for the session pane (LRA_XHP_HG = " + xv + "), the event not used up");
+        e.v.mouse.price = 5.4790f; x->mouse(&e); std::string xv2; bb::bbGet("LRA_XHP_HG", xv2);
+        chk(xv2 == xv, "(2.7.3) a 1-tick move within 50 ms: not posted again");
+        e.type = E_MOUSE_UP; e.v.mouse.price = 6.0f; chk(x->mouse(&e) == RTX_FAIL, "(2.7.3) a click: left to IRT"); std::string xv3; bb::bbGet("LRA_XHP_HG", xv3); chk(xv3 == xv, "(2.7.3) a click posts nothing"); }
     std::string v; const bool pub = bb::bbGet("LRA_SRH_HG", v); srh::Line L;
     chk(pub && srh::decode("HG", v, -1, L) && L.dir == 1 && L.name == "LOD", "the RS box's SR row = the latest badge (the 9:57 LOD, a low): " + v);
     std::string info; const bool gotInfo = bb::bbGet("LRA_BSR_HG_180", info);

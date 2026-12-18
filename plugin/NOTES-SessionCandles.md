@@ -99,3 +99,10 @@ Rassul 10:19 "when i put my mouse on the htf 3 hr chart , i see a horizontal pri
 - IRT draws its linked price line (from the mouse on another chart of the market) and its own crosshair price only in price panes. The Session pane had its own scale, so IRT treated it as an indicator pane. It now sets INSTRUMENT_SCALE ("this extension scaling is to the same scale as the instrument when NO_UI flag is on"). scale() / setMinMaxDrawPrice stay, in case IRT still asks.
 - Risk, to check on his IRT: IRT may fit the pane to the 3-minute bars in view instead of the session candles, which could cut off the label rows above and below them. The fallback is the session candles on the chart's price pane with the 3-minute candles hidden.
 - Tests: t_ssn_host 70 (+ the flags). MinGW 0.
+
+## 1.3.3 (2026-12-18 06:40 CT) - the price line from Price Wave's chart
+Rassul 06:40 "when i have the crosshairs on irt witht he chart highlihter on the 3 min chart i can see the horizontal line showiing me the price but i dont see the horizontal line showing me the price on the session chart , so there is a sync issues withe the y axis".
+- 1.3.2's INSTRUMENT_SCALE did not make IRT draw its linked price line in this pane.
+- Now Price Wave 2.7.3 (on the 3-minute, 3-hour and daily price charts) posts the price under the mouse on the banner board: LRA_XHP_<market> = "<steady ms>|<price>" (on a 2-tick or 50 ms change; never uses the mouse event up). While that is under 1.5 s old and the mouse is not in this pane, this pane draws a line at that price across the pane, with the price on the axis (grey, as its own crosshair).
+- Risk, to check on his IRT: the pane draws only when IRT redraws it. A session pane under the same chart redraws with it; on a separate chart it follows only if IRT redraws that chart for its chart highlighter. If the line lags there, the next step is CALL_CONTINUOUSLY (the pane redraws while idle).
+- Tests: t_ssn_host 73 (+ the line and its price at 6,987.25, gone after 1.5 s, another market's price not drawn); t_ssn_logic; MinGW 0. Price Wave: t_bsr_host198 21 (+ the post, the throttle, a click posts nothing).

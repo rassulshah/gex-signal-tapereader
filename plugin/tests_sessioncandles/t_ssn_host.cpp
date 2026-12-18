@@ -17,7 +17,7 @@ static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS
 static bool has(const mock::Host& h, const std::string& t) { for (const auto& d : h.draws) if (d.type == "text" && d.text == t) return true; return false; }
 static std::string get(const std::string& p) { std::ifstream f(p); std::stringstream s; s << f.rdbuf(); return s.str(); }
 int main() {
-    chk(std::string(ssn::VERSION) == "1.3.2", "SessionCandlesLogic 1.3.2");
+    chk(std::string(ssn::VERSION) == "1.3.3", "SessionCandlesLogic 1.3.3");
     const std::string root = "ssnhost_tmp"; std::filesystem::remove_all(root);
     for (const char* d : { "", "/InvestorRT", "/InvestorRT/rtx", "/InvestorRT/rtx/lsFlexLevels" }) mkdir((root + d).c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
@@ -62,7 +62,7 @@ int main() {
     // the status file
     S->statusCk = -100000; x->calc(0);
     const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/SessionCandles.status-ES-180.txt");
-    chk(st.rfind("lsSessionCandles 1.3.2", 0) == 0 && st.find("S,Wed 12/16,Asia,") != std::string::npos && st.find("lo<PDL") != std::string::npos, "status file");
+    chk(st.rfind("lsSessionCandles 1.3.3", 0) == 0 && st.find("S,Wed 12/16,Asia,") != std::string::npos && st.find("lo<PDL") != std::string::npos, "status file");
     chk(st.find("READ,4:00 PM,last 7041.00,above DH 7058.50,below DL 6948.75") != std::string::npos, "the read in the status: above DH 7058.50, below DL 6948.75");
     if (getenv("DUMP")) std::printf("%s", st.c_str());
     // (1.1.0 / 1.2.0) the liquidity at Above / Below from the Liquidity column's post (LRA_LQB_, 1.9.0: side, box low, lots, ratio, pulled, filled).
@@ -181,6 +181,15 @@ int main() {
         chk(h && vline && band && has(es, "7,000.00"), "crosshair: a line at the mouse, its price 7,000.00 on the axis, a line down, the candle under it highlighted");
         ev.type = E_MOUSE_SCROLL; chk(static_cast<SSN_CLASS*>(x)->mouse(&ev) == RTX_FAIL, "a wheel event is left to IRT");
         S->msMs -= 5000; es.draws.clear(); x->draw(); chk(!has(es, "7,000.00"), "no mouse for 1.5 s: no crosshair");
+        {   // (1.3.3, Rassul 2026-12-18 06:40 CT "i dont see the horizontal line showing me the price on the session chart") the price under the mouse
+            // on Price Wave's chart (LRA_XHP_ES): a line at it across the pane, its price on the axis; gone when older than 1.5 s
+            bb::bbSet("LRA_XHP_ES", std::to_string(ssnMs()) + "|6987.25"); es.draws.clear(); x->draw();
+            const int yx = (int)(es.paneBottom - (6987.25 - es.priceBase) * es.ppp); bool hl = false;
+            for (size_t i = 1; i < es.draws.size(); ++i) if (es.draws[i].type == "line" && es.draws[i - 1].type == "move" && std::abs(es.draws[i].y - yx) <= 1 && std::abs(es.draws[i - 1].y - yx) <= 1 && es.draws[i - 1].x == es.paneLeft && es.draws[i].x == es.paneRight) hl = true;
+            chk(S->xhOk && hl && has(es, "6,987.25"), "(1.3.3) Price Wave's mouse price: a line across the pane at 6,987.25 and the price on the axis");
+            bb::bbSet("LRA_XHP_ES", std::to_string(ssnMs() - 2000) + "|6987.25"); es.draws.clear(); x->draw(); chk(!S->xhOk && !has(es, "6,987.25"), "(1.3.3) older than 1.5 s: gone");
+            bb::bbSet("LRA_XHP_NQ", std::to_string(ssnMs()) + "|21000"); es.draws.clear(); x->draw(); chk(!S->xhOk, "(1.3.3) another market's mouse price: not drawn");
+            bb::bbSet("LRA_XHP_ES", std::string()); }
         // scrolled back to Tue 12/15 4:00 PM: the sessions that had started by then, no read, no zones
         const int keepTo = es.visTo; int k15 = -1; for (size_t i = 0; i < S->B.size(); ++i) if (S->B[i].t % 86400 == 16 * 3600 && S->B[i].t / 86400 == 1797292800LL / 86400) k15 = S->off + (int)i;   // Tue 12/15 4:00 PM
         if (k15 >= 0) { const int keepFrom = es.visFrom; es.visTo = k15; es.visFrom = k15 - 199; es.xFrom = es.visFrom; axis(); es.draws.clear(); x->draw();

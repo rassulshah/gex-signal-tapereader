@@ -71,7 +71,7 @@ int main() {
         chk(h.find("aln::decode(s, ms, 600000, T) && (kSpb == 86400 ? T.curS == aln::sess(Z.formBar.t) : T.curK == aln::bkey(Z.formBar.t))) Z.fpCol = swc::ovInForce(T, kSpb == 86400);") != std::string::npos, "the line: the override in force, the same 3-hour candle, under 10 minutes old");
         chk(h.find("if (S.haveForm && swc::formDone(S.formBar.t, 180, swcClockLocal())) {") != std::string::npos && h.find("swc::alignClosedNow(S.E.B, &f, S.spb, S.E.mkt, S.tick, S.tcD, S.tcH)") != std::string::npos
             && h.find("aln::sess(te) == aln::sess(f.t)) eD = x;") != std::string::npos && h.find("aln::bkey(te) == aln::bkey(f.t)) eH = x;") != std::string::npos, "the Trend row: the finished candles (the daily / 3-hour chart's post first)");
-        chk(h.find("p->setVersion(\"2.7.2\")") != std::string::npos, "setVersion 2.7.2"); }
-    chk(std::string(swc::VERSION) == "2.7.2", "version 2.0.8");
+        chk(h.find("p->setVersion(\"2.7.3\")") != std::string::npos, "setVersion 2.7.3"); }
+    chk(std::string(swc::VERSION) == "2.7.3", "version 2.0.8");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }
