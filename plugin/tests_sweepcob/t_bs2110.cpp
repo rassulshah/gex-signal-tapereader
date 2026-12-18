@@ -1,4 +1,4 @@
-// t_bs2110.cpp - Price Wave 2.11.0 (Rassul 2026-12-18 15:01-15:06 CT "After it pulls back we should look for the universal trigger right ? If it is
+// t_bs2110.cpp - Price Wave 2.12.0 (Rassul 2026-12-18 15:01-15:06 CT "After it pulls back we should look for the universal trigger right ? If it is
 // there put a compact buy badge on top of the candle", "Same with sell", "Yes" to buy-sell-badge-mockup.html; 15:03 "If both tlpoc and tpoc are true
 // just show the deeper one", "You can track Both are tested, but just show one").
 //  [1] the R after a pullback test is drawn as "Buy" (green box over the candle) / "Sell" (red box under it); no "R" text is drawn any more
@@ -25,7 +25,7 @@ static swc::Engine build(const std::vector<swc::Bar>& B, double tk) {
     return swc::liveView(E, nullptr);
 }
 int main() {
-    chk(std::string(swc::VERSION) == "2.11.0", "Price Wave 2.11.0");
+    chk(std::string(swc::VERSION) == "2.12.0", "Price Wave 2.12.0");
     // [2] the rule itself
     { swc::Wave w; w.tpoc = true; w.tlpoc = true; w.dir = -1; w.tpx = 100; w.lp = 101;
       chk(swc::tpocShown(w) && !swc::tlpocShown(w), "bull parent (pullback down): P 100 below the LPoc 101 = the Tpoc is the deeper, only it shows");

@@ -1125,3 +1125,18 @@ Rassul 06:40 CT "when i have the crosshairs on irt witht he chart highlihter on 
   - Version literals -> 2.11.0.
   - MinGW vs the real SDK: 0 errors; warnings at baseline.
 - Not verified: needs his IRT restart.
+
+## 2.12.0 (2026-12-18): pivot PRICES on the 3-hour and daily charts
+- Rassul 17:08 CT, on a GC 3-hour screenshot: "the zig zags should have price not the ratio".
+- Rassul 17:09: "3-hour only" (the 3-hour and the daily; the 3-minute keeps the ratios), and "also you need to tpt the labels like tst  sp ut so they do not overlay the prices".
+- Each ZigZag pivot on the 3-hour price chart (zigLayout with htfMode) and the daily (zigRatios) is now labelled with its price instead of the ratio.
+  - pivotPx: the pivot high or low, in the market's decimals (GC 3739.6, ES 7379.50, 6E 1.07530).
+  - The live leg's label follows the same rule.
+- The badges (Tst / Tbo / Tpoc / Rly / Buy / Sell) start 3 px past the price label.
+- The ratios stay in the Price Wave / Wave Volume panes, and on the 3-minute chart.
+- Seen on his screenshot: every label was printed twice (0.6 over 0.6, -0.4 over the Tst). That looks like a second Price Wave indicator on the same 3-hour chart, probably lsPriceWaveDaily, which draws its own labels without avoiding the 3-hour overlay's badges. Asked him to check.
+- Tests:
+  - t_px2120 (new): 6 pass. The decimals for 7 markets.
+  - ES 3-hour (made from the 3-minute store): 27 pivots, all with prices, no ratios, no overlap with a badge.
+  - The 3-minute keeps 59 ratios. The daily: 29 of 29 labels are prices.
+  - Version literals -> 2.12.0.

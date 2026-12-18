@@ -44,7 +44,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.11.0";   // 2.11.0 (Rassul 2026-12-18 15:01-15:06 CT "After it pulls back we should look for the universal trigger right ? If it is there put a compact buy badge on top of the candle", "Same with sell", "Yes" to buy-sell-badge-mockup.html; 15:03 "If both tlpoc and tpoc are true just show the deeper one", "You can track Both are tested, but just show one"): the R after a pullback test is drawn as a compact "Buy" (green, over the candle) / "Sell" (red, under it); a Tpoc + TLpoc pullback draws only the deeper badge (tpocShown / tlpocShown), both kept in the records
+static const char* const VERSION = "2.12.0";   // 2.12.0 (Rassul 2026-12-18 17:08 CT "the zig zags should have price not the ratio" [GC 3-hour], 17:09 answer "3-hour only" [the 3-hour and the daily; the 3-minute keeps the ratios], "also you need to tpt the labels like tst  sp ut so they do not overlay the prices"): on the 3-hour and daily price charts each ZigZag pivot is labelled with its PRICE (pivotPx, the market's decimals) instead of the ratio; the Tst / Tpoc / Rly badges start 3 px past it
+// was static const char* const VERSION = "2.11.0";   // 2.11.0 (Rassul 2026-12-18 15:01-15:06 CT "After it pulls back we should look for the universal trigger right ? If it is there put a compact buy badge on top of the candle", "Same with sell", "Yes" to buy-sell-badge-mockup.html; 15:03 "If both tlpoc and tpoc are true just show the deeper one", "You can track Both are tested, but just show one"): the R after a pullback test is drawn as a compact "Buy" (green, over the candle) / "Sell" (red, under it); a Tpoc + TLpoc pullback draws only the deeper badge (tpocShown / tlpocShown), both kept in the records
 // was static const char* const VERSION = "2.10.0";   // 2.10.0 (Rassul 2026-12-18 11:39 CT "i want to add 1 more thing about the universal trigger .. for bullish , price needs to close above the poc of the candle and vice versa for bearish", 12:1x "Skip the POC check" when not loaded; 11:42 / 12:1x "i want the same rule for poc , basically if the lpoc or poc is more than 80, move it higher , but still below 50"): (1) THE UNIVERSAL TRIGGER's 6th condition - the R after the tests and the delta arrow need the close past the candle's own volume POC (RangeRLogic 1.2.0; Engine::cpocAt, the host reads IRT's candle POC for a candle that passed the other 5; not loaded = skipped); (2) THE 80% RULE for P (wavePocPick): a P deeper than 80% moves to the next highlighted box toward the extreme, still at or below the 50%
 // was static const char* const VERSION = "2.9.0";   // 2.9.0 the DELTA ARROW = the universal trigger on the Tpoc / TLpoc (and 3-hour P / LPoc) pivot, delta no longer required, the ratio still shown (Rassul 2026-12-18 10:5x CT "Trigger only")
 // was static const char* const VERSION = "2.8.0";   // 2.8.0 THE UNIVERSAL TRIGGER (Rassul 2026-12-18 09:55-10:01 CT "expansion after contraction from a pivot and confirms with a strong close", "we will use this as a universal trigger. you can update the R after the pullback tests"): the R after every test = RangeRLogic 1.1.0's R on the test pivot, every chart
@@ -647,6 +648,11 @@ inline bool rlyOf(const Engine& E, size_t k, const std::vector<int>& hd) {
     return m >= 5 && size > sum / m;
 }
 
+// (2.12.0, Rassul 2026-12-18 17:08 CT "the zig zags should have price not the ratio", 17:09 "3-hour only" [the 3-hour and the daily]) the
+// pivot's PRICE in the market's own decimals (the tick's: GC 0.1 -> 1, ES 0.25 -> 2, 6E 0.00005 -> 5)
+inline std::string pivotPx(double p, double tick) {
+    int dec = 0; if (tick > 0 && std::isfinite(tick)) { double t = tick; while (dec < 6 && std::fabs(t - std::round(t)) > 1e-9) { t *= 10; ++dec; } }
+    char b[32]; std::snprintf(b, sizeof b, "%.*f", dec, p); return b; }
 inline std::string ratioText(double dr, bool sign, int dir) { char b[24]; std::snprintf(b, sizeof b, "%s%.1f", sign && dir < 0 ? "-" : "", dr); return b; }
 // (1.5.0, Rassul 2026-12-02 07:43 CT "now lets implement the pb . its like the lvp but for rly . the distance ratio must be less than or
 // equal to .6 and the distance and volume must be less than .68 of the Rly") one of the first PB_MAX (3) pullback waves after a Rly (as the
@@ -1512,9 +1518,11 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         const int up = w.dir > 0 ? 1 : 0; int edge = up ? p.y1 - 4 : p.y1 + 4;   // the outer edge so far
         auto place = [&](Prim& f, int gap, int hh = 0) { if (hh <= 0) hh = v.textH; for (int k = 0; k < 6; ++k) { f.y0 = up ? edge - gap - hh : edge + gap; f.y1 = f.y0 + hh;
                 if (!taken(f)) { edge = up ? f.y0 : f.y1; return true; } edge = up ? f.y0 : f.y1; gap = 2; } return false; };
-        const std::string s = ratioText(w.dr, true, w.dir); const int tw = v.textW(s);
+        // (2.12.0, Rassul 17:08 "the zig zags should have price not the ratio", "3-hour only") the 3-hour chart labels the pivot with its price;
+        // (17:09 "you need to put the labels like tst spaced out so they do not overlay the prices") the badges then start 3 px past it
+        const std::string s = E.htfMode ? pivotPx(px(w.e, w.dir > 0), E.tick) : ratioText(w.dr, true, w.dir); const int tw = v.textW(s);
         Prim t; t.k = 1; t.s = s; t.col = w.dir > 0 ? C_UP : C_DN; t.x0 = p.x1 - tw / 2; t.x1 = t.x0 + tw; t.bar = w.e;
-        if (place(t, 0)) tx.push_back(t);
+        if (place(t, 0)) { tx.push_back(t); if (E.htfMode) edge += up ? -3 : 3; }
         struct Bd { std::string s; unsigned col; std::string l2; bool ofl = false; std::string l3 = std::string(); }; std::vector<Bd> bs;
         const size_t kw = (size_t)(&w - &E.W[0]);   // (1.47.0) this wave's index, for its order-flow letters
         if (w.cob) { const std::string lv2 = cobKey(w);   // (1.69.8, Rassul 09:15 "2nd line of cob should only mention the key level") no order-flow letters (were originOf)
@@ -1675,7 +1683,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             p.x0 = (int)std::lround(v.X(E.start)); p.y0 = (int)std::lround(v.Y(px(E.start, E.d < 0)));
             p.x1 = (int)std::lround(v.X(ei)); p.y1 = (int)std::lround(v.Y(epx)); P.push_back(p);
             const Live lw = liveWave(E, form);   // (1.0.5) the live leg's ratio so far
-            if (lw.ok && lw.dr > 0 && ei >= v.first && ei <= v.last) { const std::string s = ratioText(lw.dr, true, lw.dir); const int tw = v.textW(s);
+            if (lw.ok && lw.dr > 0 && ei >= v.first && ei <= v.last) { const std::string s = E.htfMode ? pivotPx(epx, E.tick) : ratioText(lw.dr, true, lw.dir); const int tw = v.textW(s);   // (2.12.0) the 3-hour: the price
                 Prim t; t.k = 1; t.s = s; t.col = p.col; t.x0 = p.x1 - tw / 2; t.x1 = t.x0 + tw; t.y0 = E.d > 0 ? p.y1 - v.textH - 4 : p.y1 + 4; t.y1 = t.y0 + v.textH;
                 bool clash = t.y0 < v.t || t.y1 > v.b || t.x0 < v.l || t.x1 > v.r; for (const Prim& q : tx) if (hits(t, q)) clash = true;
                 if (!clash) tx.push_back(t); } }
@@ -2310,7 +2318,7 @@ inline std::vector<Prim> zigRatios(const Engine& T, const View& v) {
     std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || T.B.size() < 2) return P;
     for (const Wave& w : T.W) {
         if (!(w.dr > 0) || w.e < 0 || w.e >= (int)T.B.size() || w.e < v.first || w.e > v.last) continue;
-        const bool up = w.dir > 0; const std::string s = ratioText(w.dr, true, w.dir); const int tw = v.textW(s);
+        const bool up = w.dir > 0; const std::string s = pivotPx(up ? T.B[(size_t)w.e].h : T.B[(size_t)w.e].l, T.tick); const int tw = v.textW(s);   // (2.12.0, Rassul 17:08 "the zig zags should have price not the ratio") the daily: the pivot's price (was the ratio)
         const int x = (int)std::lround(v.X(w.e)), y = (int)std::lround(v.Y(up ? T.B[(size_t)w.e].h : T.B[(size_t)w.e].l));
         Prim t; t.k = 1; t.s = s; t.col = up ? C_UP : C_DN; t.x0 = x - tw / 2; t.x1 = t.x0 + tw; t.bar = w.e;
         const int xr = std::min(v.r, v.lastX); if (t.x1 > xr) { t.x0 = xr - tw; t.x1 = xr; }   // the newest pivot: ends at the last candle, not dropped
