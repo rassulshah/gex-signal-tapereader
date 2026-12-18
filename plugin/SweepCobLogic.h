@@ -44,7 +44,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.7.4";   // 2.7.4 the RS box: SR and Signal on one row, whichever came last (CobBoxLogic 1.16.0, Rassul 2026-12-18 08:13 CT); 3-hour key-level lines only where a candle sweeps them (08:15 CT "only display when they are being swept")
+static const char* const VERSION = "2.8.0";   // 2.8.0 THE UNIVERSAL TRIGGER (Rassul 2026-12-18 09:55-10:01 CT "expansion after contraction from a pivot and confirms with a strong close", "we will use this as a universal trigger. you can update the R after the pullback tests"): the R after every test = RangeRLogic 1.1.0's R on the test pivot, every chart
+// was static const char* const VERSION = "2.7.4";   // 2.7.4 the RS box: SR and Signal on one row, whichever came last (CobBoxLogic 1.16.0, Rassul 2026-12-18 08:13 CT); 3-hour key-level lines only where a candle sweeps them (08:15 CT "only display when they are being swept")
 // was static const char* const VERSION = "2.7.3";   // 2.7.3 the price under the mouse on the banner board (LRA_XHP_) for the Session Candles pane (Rassul 2026-12-18 06:40 CT)
 // was static const char* const VERSION = "2.7.2";   // 2.7.2 the Rly's break badge reads BO / BD (was "B") (Rassul 2026-12-18 06:28 CT "b dn BD should both be BD")
 // was static const char* const VERSION = "2.7.1";   // 2.7.1 the SR candles on the banner board (LRA_SRT_) for the Volume pane (Rassul 2026-12-17 22:02 CT "color the stop run bars too")
@@ -1146,6 +1147,11 @@ inline bool rangeROk(const Engine& T, int q, int d, int pv) {
     if (q < 0 || q >= (int)T.rr.pUp.size() || q >= (int)T.rr.pDn.size() || T.rr.rAt(q) != d) return false;
     return (d > 0 ? T.rr.pUp[(size_t)q] : T.rr.pDn[(size_t)q]) == pv;
 }
+// (2.8.0) THE UNIVERSAL TRIGGER on candle q in colour d for the pivot candle pv: RangeRLogic's R (decided at q's close) of that same pivot - any chart
+inline bool trigR(const Engine& T, int q, int d, int pv) {
+    if (q < 0 || q >= (int)T.rr.rv.size() || q >= (int)T.rr.pUp.size() || q >= (int)T.rr.pDn.size() || T.rr.rAt(q) != d) return false;
+    return (d > 0 ? T.rr.pUp[(size_t)q] : T.rr.pDn[(size_t)q]) == pv;
+}
 inline void markRev(Engine& T) {
     const int n = (int)T.B.size(); for (Wave& w : T.W) w.rev = -1;
     std::set<int> usedR;
@@ -1170,11 +1176,17 @@ inline void markRev(Engine& T) {
                 if (q > pv && (up ? b.l < pb.l : b.h > pb.h)) break;    // traded past the pivot: the pullback went on
                 if (q > pv && (up ? b.c < org : b.c > org)) break;      // closed past the origin
                 if (oppRlyBy(T, d, pv, q)) break;
-                const bool hit = p.tpoc ? (P > 0 && (up ? (b.c > b.o && b.l < pb.h && b.c > P + eps) : (b.c < b.o && b.h > pb.l && b.c < P - eps)))   // (1.88.0) after a Tpoc: the close past P
-                                        : p.tlpoc ? (p.lp > 0 && (up ? (b.c > b.o && b.l < pb.h && b.c > p.lp + eps) : (b.c < b.o && b.h > pb.l && b.c < p.lp - eps)))   // (1.90.0) after a TLpoc: the close back past the LPoc
-                                        : revCandle(T, q, pv, d);                                                                              // after a Tst / Tbo / Tor: the blue dot (1.2x)
-                const bool rOk = rangeROk(T, q, d, pv);   // (1.92.0) Range Read's R of this pivot on this candle, same colour (3-minute charts)
-                if (hit && rOk) { if (usedR.insert(q).second) p.rev = q; break; } } } }
+                // (2.8.0, Rassul 2026-12-18 10:01 CT "we will use this as a universal trigger. you can update the R after the pullback tests and anywhere
+                // we use a trgger to use this trigger") THE R after every test (Tst / Tbo / Tor / Tpoc / TLpoc), every chart (3-minute, 3-hour, daily) = THE
+                // UNIVERSAL TRIGGER on this test's pivot: RangeRLogic's R (1 expansion or 2 contraction, 3 colour, 4 pivot = this test pivot, 5 strong close).
+                // It replaces the blue dot's 1.2x Thrust / PIC (Tst / Tbo / Tor), the close past P (Tpoc) and the close past the LPoc (TLpoc).
+                // rrGate off (tests only) keeps the 1.87.0 - 1.92.0 rules without the Range R.
+                bool hit = false;
+                if (T.rrGate) hit = trigR(T, q, d, pv);
+                else hit = p.tpoc ? (P > 0 && (up ? (b.c > b.o && b.l < pb.h && b.c > P + eps) : (b.c < b.o && b.h > pb.l && b.c < P - eps)))   // (1.88.0) after a Tpoc: the close past P
+                                  : p.tlpoc ? (p.lp > 0 && (up ? (b.c > b.o && b.l < pb.h && b.c > p.lp + eps) : (b.c < b.o && b.h > pb.l && b.c < p.lp - eps)))   // (1.90.0) after a TLpoc: the close back past the LPoc
+                                  : revCandle(T, q, pv, d);                                                                              // after a Tst / Tbo / Tor: the blue dot (1.2x)
+                if (hit) { if (usedR.insert(q).second) p.rev = q; break; } } } }
 }
 
 // (1.3.0) the LIVE view the pane and the ZigZag draw: a copy of the engine with the forming bar walked as if closed, then the live tail

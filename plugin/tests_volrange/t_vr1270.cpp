@@ -54,13 +54,13 @@ int main() {
           if (i - p > vrr::R_MAX_BARS || i < p || dist > E.A8[(size_t)i] * E.tick + 1e-9) ok = false; }
       C(ok, "1.27.1: every R within 4 candles of its pivot and within 1 x ATR 8 of the pivot low (red: high)"); }
     { int cnt = 0; for (int i = 0; i < n; ++i) if (E.rAt(i)) ++cnt; const int k = idx(E, at(B, 6, 24));
-      C(cnt == 19 && k > 0 && E.rangeTest(k) && E.rAt(k) == 0 && E.Hh[(size_t)E.pDn[(size_t)k]] - E.Hh[(size_t)k] > E.A8[(size_t)k] * E.tick, "1.27.3: 19 R bars all day (28 at 1.27.0, 27 at 1.27.1, 25 at 1.27.2); 6:24 AM red dropped - its high further under the pivot high than ATR 8 (" + std::to_string(cnt) + ")"); }
+      C(cnt == 21 && k > 0 && E.rangeTest(k) && E.rAt(k) == 0 && E.Hh[(size_t)E.pDn[(size_t)k]] - E.Hh[(size_t)k] > E.A8[(size_t)k] * E.tick, "1.29.0 (RangeRLogic 1.1.0 contraction): 21 R bars all day (19 at 1.27.3, 28 at 1.27.0, 27 at 1.27.1, 25 at 1.27.2); 6:24 AM red dropped - its high further under the pivot high than ATR 8 (" + std::to_string(cnt) + ")"); }
     { std::vector<vrr::Bar> X; std::vector<long long> LT; { std::ifstream in("es_1120.csv"); std::string l; while (std::getline(in, l)) { vrr::Bar b; long long lt = 0; if (std::sscanf(l.c_str(), "%lld,%lld,%lf,%lf,%lf,%lf,%lf", &b.t, &lt, &b.o, &b.h, &b.l, &b.c, &b.v) == 7) { X.push_back(b); LT.push_back(lt); } } }
       vrr::Engine F; F.mode = vrr::RANGE; F.tick = 0.25; F.spb = 180; F.hlOn = true; for (size_t i = 0; i < X.size(); ++i) F.addBar(X[i], LT[i]);
       int cnt = 0; for (int i = 0; i < (int)F.V.size(); ++i) if (F.rAt(i)) ++cnt;
       auto ix = [&](int hh, int mm, int nth) { int seen = 0; for (int i = 0; i < (int)F.LT.size(); ++i) if (((F.LT[(size_t)i] % 86400) + 86400) % 86400 == hh * 3600 + mm * 60 && ++seen == nth) return i; return -1; };
       const int a = ix(10, 39, 1), b = ix(9, 15, 2);
-      C(X.size() == 781 && cnt == 44, "ES Nov 20-21: 44 R bars (70 at 1.27.0, 61 at 1.27.1, 57 at 1.27.2) (" + std::to_string(cnt) + ")");
+      C(X.size() == 781 && cnt == 54, "ES Nov 20-21: 54 R bars with the contraction rule (44 at 1.27.3, 70 at 1.27.0, 61 at 1.27.1, 57 at 1.27.2) (" + std::to_string(cnt) + ")");
       C(a > 0 && F.rangeTest(a) && F.rAt(a) == 0 && a - F.pUp[(size_t)a] == 9, "ES Nov 20 10:39 AM green: 9 candles after its pivot - no R");
       C(b > 0 && F.rangeTest(b) && F.rAt(b) == 0 && b - F.pDn[(size_t)b] == 4 && F.Hh[(size_t)F.pDn[(size_t)b]] - F.Hh[(size_t)b] > F.A8[(size_t)b] * F.tick, "ES Nov 21 9:15 AM red: 4 candles after its pivot but 24.00 under the pivot high, ATR 8 18.67 - no R"); }
     { std::set<int> su, sd; bool one = true; for (int i = 0; i < n; ++i) { if (E.rAt(i) > 0 && !su.insert(E.pUp[(size_t)i]).second) one = false; if (E.rAt(i) < 0 && !sd.insert(E.pDn[(size_t)i]).second) one = false; } C(one, "at most one R per pivot, all day"); }
@@ -143,10 +143,21 @@ int main() {
       const int k = idx(H, at(Y, 11, 6)), p = k > 0 ? H.pUp[(size_t)k] : -1;
       C(Y.size() == 300 && k > 0 && H.rangeTest(k) && H.Cc[(size_t)k] > H.Oo[(size_t)k] && p == idx(H, at(Y, 10, 54)) && k - p == 4 && H.Ll[(size_t)k] < H.Hh[(size_t)p] && H.rAt(k) == 0, "HG Dec 11 11:06 AM: green, range test, low inside the 10:54 pivot candle, but 4 candles after it - no R");
       std::string RH; for (int i = idx(H, at(Y, 8, 30)); i >= 0 && i <= idx(H, at(Y, 13, 30)); ++i) if (H.rAt(i)) RH += hm(H.T[(size_t)i]) + (H.rAt(i) > 0 ? "g " : "r ");
-      C(RH == "11:45g 12:00r ", "HG Dec 11 R bars 8:30 AM - 1:30 PM (" + RH + ")"); }
+      { const int i851 = idx(H, at(Y, 8, 51)); const size_t k = (size_t)i851;
+        C(i851 > 1 && H.rangeTest(i851) && H.A3[k - 1] >= H.A8[k - 1] && H.V[k - 1] > 0 && rgr::ticksOf(H.Hh[k - 1], H.Ll[k - 1], H.tick) < rgr::ticksOf(H.Hh[k - 2], H.Ll[k - 2], H.tick) && H.rAt(i851) == 1,
+          "HG Dec 11 8:51 AM green: ATR 3 already over ATR 8 on the candle before, but that candle was smaller than the one before it (contraction) - expansion, an R"); }
+      C(RH == "8:51g 11:45g 12:00r ", "HG Dec 11 R bars 8:30 AM - 1:30 PM, 8:51 green new with the contraction rule (" + RH + ")"); }
+    // (1.29.0 / RangeRLogic 1.1.0, Rassul 2026-12-18 09:55-10:01 CT "we will call condtion 1 expansion and condition 2 contraction", "expansion after
+    // contraction from a pivot") CONTRACTION: ATR 3 under ATR 8 on the candle before, OR that candle smaller than the one before it
+    {
+        bool every = true; for (int i = 2; i < n; ++i) if (E.rangeTest(i)) { const size_t j = (size_t)i;
+            const bool contr = E.A3[j - 1] < E.A8[j - 1] || rgr::ticksOf(E.Hh[j - 1], E.Ll[j - 1], E.tick) < rgr::ticksOf(E.Hh[j - 2], E.Ll[j - 2], E.tick);
+            const bool expn = rgr::ticksOf(E.Hh[j], E.Ll[j], E.tick) > rgr::ticksOf(E.Hh[j - 1], E.Ll[j - 1], E.tick) && E.A3[j] > E.A8[j];
+            if (!contr || !expn) every = false; }
+        C(every, "every candle passing the range test has expansion (bigger than the candle before, ATR 3 over ATR 8) after contraction"); }
     // reset clears everything
     { vrr::Engine Z = E; Z.reset(); C(Z.A3.empty() && Z.A8.empty() && Z.rv.empty() && Z.pUp.empty() && Z.zx.empty() && Z.zd == 0 && Z.eaN == 0 && Z.eaFirst == -1 && Z.rUp == -1, "reset clears the ATRs, the ZigZag and the R"); }
     // status
-    { const std::string s = vrr::statusText(E, "ES", "ESZ6", 180); C(s.find("\nRB,1.27.4 ") != std::string::npos && s.find("\nRBW,") != std::string::npos && s.find("VERSION,1.28.0") == 0, "status: VERSION 1.28.0 (the Volume pane's stop-run bars, t_vr1280), the RB line and the last R / B bars"); }
+    { const std::string s = vrr::statusText(E, "ES", "ESZ6", 180); C(s.find("\nRB,1.27.4 ") != std::string::npos && s.find("\nRBW,") != std::string::npos && s.find("VERSION,1.29.0") == 0, "status: VERSION 1.29.0 (RangeRLogic 1.1.0), the RB line and the last R / B bars"); }
     std::printf("%s %d pass, %d fail\n", nf ? "FAILED" : "ALL PASS", np, nf); return nf ? 1 : 0;
 }

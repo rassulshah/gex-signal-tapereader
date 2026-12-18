@@ -1,14 +1,18 @@
-// RangeRLogic.h 1.0.0 (2026-12-12) - THE RANGE READ R, one copy shared by lsRangeRead / lsVolRead (VolRangeLogic 1.27.3+) and Price Wave
+// RangeRLogic.h 1.1.0 (2026-12-18: the universal trigger - contraction may be a smaller candle; 1.0.0 2026-12-12) - THE RANGE READ R, one copy shared by lsRangeRead / lsVolRead (VolRangeLogic 1.27.3+) and Price Wave
 // (SweepCobLogic 1.92.0+). SDK-free. Tests: tests_volrange/t_vr1270.cpp (the Range pane) and tests_sweepcob/t_rr192.cpp (Price Wave).
 //
 // Rassul 2026-12-12 17:18 CT "require Price Waves R to have Range reads R" (17:2x: the blue dot with it, 3-minute charts only): Price Wave works
 // out the Range Read R itself with this code, so its R / blue dot needs a Range Read R on the same candle, same colour, even with no Range pane.
 // 17:24 CT "for green, require a close above prior bar high and vice versa for red".
 //
+// (1.1.0, Rassul 2026-12-18 09:55-10:01 CT) "we will call condtion 1 expansion and condition 2 contraction. condition 3 is color . condition 4
+// is pivot", "call 5 strong close. so basically the trigger looks for expansion after contraction from a pivot and confirms with a strong close",
+// "we will use this as a universal trigger": Price Wave's R after its pullback tests is this R too (SweepCobLogic 2.8.0 markRev).
 // THE RULE (decided at the candle's close, never repainted):
 //   ATR 3 / ATR 8 = the exponential average of the true range (alpha 2 / (n + 1), seeded with the first true range), in whole ticks;
-//   RANGE TEST: the candle's range (whole ticks) bigger than the candle before's and above ATR 3; ATR 3 above ATR 8 after being below it on the
-//               candle before (a fresh cross);
+//   1 EXPANSION:   the candle's range (whole ticks) bigger than the candle before's and above ATR 3, ATR 3 above ATR 8;
+//   2 CONTRACTION: on the candle before, ATR 3 was below ATR 8, or (1.1.0) that candle's range was smaller than the candle before it;
+//   3 COLOUR, 4 PIVOT, 5 STRONG CLOSE: below;
 //   R green:    a green candle (close > open) passing the range test whose low is under the high of the latest DOWN pivot candle, the pivot
 //               candle or one of the 3 after it (4 candles counting the pivot), its low at most 1 x ATR 8 (on the R candle) above the pivot low,
 //               and it CLOSES ABOVE THE PRIOR CANDLE'S HIGH;
@@ -25,7 +29,8 @@
 
 namespace rgr {
 
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";   // 1.1.0 (Rassul 2026-12-18 09:55-10:01 CT, range-r-contraction mockup): CONTRACTION may also be the candle before being smaller than the one before it; "we will use this as a universal trigger"
+// was static const char* const VERSION = "1.0.0";
 static const int EA_FAST = 3, EA_SLOW = 8, ZZ_REV = 3;   // the ATR lengths; the ZigZag's 3 bars (swc REV_BARS)
 static const int R_MAX_BARS = 3; static const double R_MAX_ATR = 1.0;   // an R within 4 candles counting the pivot, within 1 x ATR 8 of the pivot low / high
 
@@ -50,7 +55,10 @@ inline double ticksOf(double h, double l, double tick) { const double r = h - l;
 template <class Acc> bool rangeTest(const State& s, const Acc& a, int i) {
     if (i < 1 || i >= a.size() || i >= (int)s.A3.size() || i >= (int)s.A8.size() || a.dead(i) || a.dead(i - 1)) return false;
     const size_t k = (size_t)i;
-    return a.v(i) > a.v(i - 1) && a.v(i) > s.A3[k] + 1e-9 && s.A3[k] > s.A8[k] + 1e-12 && s.A3[k - 1] < s.A8[k - 1] - 1e-12;
+    // EXPANSION: bigger than the candle before and than ATR 3, ATR 3 above ATR 8; CONTRACTION (the candle before): ATR 3 was under ATR 8 there, or
+    // (1.1.0) that candle was smaller than the one before it (a dead candle before it = no such contraction)
+    const bool contraction = s.A3[k - 1] < s.A8[k - 1] - 1e-12 || (i >= 2 && !a.dead(i - 2) && a.v(i - 1) < a.v(i - 2));
+    return a.v(i) > a.v(i - 1) && a.v(i) > s.A3[k] + 1e-9 && s.A3[k] > s.A8[k] + 1e-12 && contraction;
 }
 
 // at the close of candle i = a.size() - 1 (already stored by the host): tr = its true range in price (0 when dead)
