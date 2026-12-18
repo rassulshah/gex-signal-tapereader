@@ -1023,3 +1023,9 @@ Rassul 21:05 CT HG screenshot (the 6.0 down wave from the 7:48 PM high, SR PFH o
   - t_cobon270 12 (new; fixtures hg3m_1217eve.txt, es3m_1214on.txt): HG 7:48 PM Cob on / off, ES 2:06 AM Cob on / off, AsiaHI from 2:00 AM, LonHI from 7:30 AM, no ONH before the open, 3-hour off;
   - the regression set; version literals 2.6.3 -> 2.7.0; MinGW at baseline (SweepCob 8, SweepCobZig 10, PriceWaveHTF 10).
   - No separate review (small change).
+
+## Price Wave 2.7.1 - the SR candles for the Volume pane (2026-12-17)
+Rassul 22:02 CT "color the stop run bars too" -> "SR badge bars in Volume pane" (lsVolRead 1.29.0, NOTES-VR1290.md)
+- Every SR / SRc candle Price Wave draws (all sessions on the chart, not only the visible ones) goes on the banner board: LRA_SRT_ "<steady ms>|<local seconds>,<side -1 low / +1 high>;..." newest first, at most 300, re-set on change or every 10 s, cleared when the chart's symbol / bar size changes.
+- lsVolRead colours those candles' volume bars (the candle's colour, the BVMax on it).
+- Tests: t_bsr_host198 17 (+ LRA_SRT_: the 5 SR / SRc candles); version literals 2.7.0 -> 2.7.1; the regression set; MinGW at baseline.

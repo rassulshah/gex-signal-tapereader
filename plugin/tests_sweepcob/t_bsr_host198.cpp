@@ -47,6 +47,10 @@ int main() {
     { std::string all; for (const mock::Draw& d : hg.draws) if (d.type == "text" && (d.text.compare(0, 3, "SR ") == 0 || d.text.compare(0, 4, "SRc ") == 0 || d.text == "c" || d.text == "PFL" || d.text == "AsiaLO")) all += d.text + "@" + std::to_string(d.x) + "," + std::to_string(d.y) + " "; std::printf("texts: %s\n", all.substr(0, 1500).c_str()); }
     chk(countPre(hg, "SR ") == 2 && countText(hg, "c") == 2 && countPre(hg, "SRc ") == 3 && countText(hg, "LonLO") >= 1 && countText(hg, "LOD") >= 1 && countText(hg, "AsiaLO") >= 1 && countText(hg, "PFL") >= 1 && countText(hg, "ONL") >= 1, "drawn: SR / c twice, SRc 3 times (ONL, LonLO, LOD), with the level on line 2");
     chk(srTexts(hg) == "SR 55;SR 99+;SRc 99+;SRc 99+;SRc 21;", "(2.6.3, Rassul 2026-12-17 20:38 CT \"ad the bv max\") the BVMax after SR / SRc: " + srTexts(hg));
+    {   // (2.7.1, Rassul 2026-12-17 22:02 CT "color the stop run bars too") every SR / SRc candle on the banner board for lsVolRead: "<ms>|<local t>,<side>;..."
+        std::string sv; const bool got = bb::bbGet(bb::key("LRA_SRT_", "HGH7", 180, "hg3"), sv); int n = 0, lows = 0; size_t a = sv.find('|');
+        while (a != std::string::npos && a + 1 < sv.size()) { const size_t e = sv.find(';', a + 1); if (e == std::string::npos) break; const std::string f = sv.substr(a + 1, e - a - 1); ++n; if (f.size() > 3 && f.compare(f.size() - 3, 3, ",-1") == 0) ++lows; a = e; }
+        chk(got && n == 5 && lows == 5, "LRA_SRT_: the 5 SR / SRc candles (all under lows) posted for the Volume pane (" + std::to_string(n) + ", " + std::to_string(lows) + " lows): " + sv.substr(0, 120)); }
     {   // (2.6.3) swc::bvMaxAt = the stop-run rule's own count (bsr::bvStats, = the Volume pane's BVMax) on every candle
         const swc::Engine& E0 = S->E; std::vector<bsr::Bar> BB; for (const swc::Bar& b : E0.B) { bsr::Bar y; y.t = b.t; y.o = b.o; y.h = b.h; y.l = b.l; y.c = b.c; y.v = b.v; BB.push_back(y); }
         const std::vector<int> mx = bsr::bvMax(BB); int bad = 0; for (size_t i = 0; i < mx.size(); ++i) if (swc::bvMaxAt(E0.B, (int)i) != mx[i]) ++bad;

@@ -60,7 +60,8 @@
 #define VR_MODE vrr::VOL
 #endif
 
-static const char* VR_VERSION = "1.28.4";   // (1.28.4, Rassul 2026-12-12 18:18 CT "on the range , remove the breakout B , we will only look for R reversals") VolRangeLogic 1.27.4: no B bars
+static const char* VR_VERSION = "1.29.0";   // (1.29.0, Rassul 2026-12-17 21:52-22:00 CT "only color 99+ bars", "build") VolRangeLogic 1.28.0: the Volume pane colours only the stop-run bar of each ZigZag pivot (the pivot or the 2 candles before it, BVMax 99+) and Price Wave's SR / SRc candles (LRA_SRT_, 22:02 "color the stop run bars too"), in the candle's colour, the BVMax on it; the rest grey
+// was static const char* VR_VERSION = "1.28.4";   // (1.28.4, Rassul 2026-12-12 18:18 CT "on the range , remove the breakout B , we will only look for R reversals") VolRangeLogic 1.27.4: no B bars
 // was static const char* VR_VERSION = "1.28.3";   // (1.28.3, Rassul 2026-12-12 17:18 CT) VolRangeLogic 1.27.3: the R moved to RangeRLogic.h (shared with Price Wave 1.92.0); 17:24 a green R closes above the prior candle's high (red: below its low)
 // was static const char* VR_VERSION = "1.28.2";   // (1.28.2, Rassul 2026-12-12 17:09 CT "it has to occur within 4 bars including the pivot") VolRangeLogic 1.27.2: an R is the pivot candle or one of the 3 after it
 // was static const char* VR_VERSION = "1.28.1";   // (1.28.1, Rassul 2026-12-12 16:00-16:11 CT) VolRangeLogic 1.27.1: an R within 4 candles and 1 x ATR 8 of its pivot
@@ -360,6 +361,18 @@ int VolRead::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                         const std::vector<std::string> f = bb::split(val.substr(a, e - a), ',', 2); long long t = 0, d = 0;
                         if (f.size() == 2 && bb::num(f[0], t) && bb::num(f[1], d) && (d == 1 || d == -1)) v.rev[t] = (int)d;
                         a = e + 1; } } } }
+        if (S->E.mode == vrr::VOL) {   // (1.29.0, Rassul 2026-12-17 22:02 CT "color the stop run bars too") Price Wave's SR / SRc candles: "<ms>|<local seconds>,<side>;..." (lsSweepCobZig 2.7.1)
+            std::map<long long, int> m; const char* sy = getSymbol(); const char* chl = getChartLabel(); std::string val;
+            const long long ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            if (sy && chl && bb::bbGet(bb::key("LRA_SRT_", sy, getSecondsPerBar(), chl), val) && val.size() < 16000) {
+                const size_t bar = val.find('|'); long long st = -1;
+                if (bar != std::string::npos && bb::num(val.substr(0, bar), st) && ms >= st && ms - st <= bb::FRESH_MS) {
+                    size_t a = bar + 1;
+                    while (a < val.size() && m.size() < 300) { size_t e = val.find(';', a); if (e == std::string::npos) e = val.size();
+                        const std::vector<std::string> f = bb::split(val.substr(a, e - a), ',', 2); long long t = 0, d = 0;
+                        if (f.size() == 2 && bb::num(f[0], t) && bb::num(f[1], d) && (d == 1 || d == -1)) m[t] = (int)d;
+                        a = e + 1; } } }
+            S->E.srB.swap(m); }
         {   // (1.22.1) what the dot gate saw: the Rly / Cob list (newest 5) and the last 12 thrust dots, shown or hidden
             std::string dg = "RLC," + std::to_string(v.rlc.size()) + (v.rlc.empty() ? ",none (no fresh LRA_RLC_ from lsSweepCobZig on this chart)" : "") + "\n";
             for (size_t q = v.rlc.size() > 5 ? v.rlc.size() - 5 : 0; q < v.rlc.size(); ++q) dg += "RLCW," + std::to_string(v.rlc[q][0]) + "," + std::to_string(v.rlc[q][1]) + "," + std::to_string(v.rlc[q][2]) + "\n";
@@ -402,6 +415,6 @@ extern "C" cppExtension* CreateExtension(void) {
 #else
     p->setDescription("LRA Volume Read v1.4.0 - (1.4.0: the read right of the last candle - verdict, candle, two behaviour lines and the numbers, for the candle under the mouse; it looks inside the candle through the Book Flow record) its own pane: each bar's volume in grey; a marked bar is green (bullish) or red (bearish) with one short code: CB = the Cob bar near the origin, SR = the stop-run bar into the Cob origin, Bk / Sw = the break / sweep candles the price chart marks, Ct = a counter bar bigger than every bar since the Cob origin, Cx = climactic volume, exactly on the candles the price chart marks Cx; no code: the biggest in 50 or more bars. BVMax over every closed bar that is the biggest in 20 or more bars, and a read box that follows the mouse. Decided at the close of each bar, never repainted. No settings.");
 #endif
-    p->setVersion("1.28.4");   // = VR_VERSION (gex-build reads this literal)
+    p->setVersion("1.29.0");   // = VR_VERSION (gex-build reads this literal)
     return p;
 }

@@ -28,7 +28,8 @@
 
 namespace vrr {
 
-static const char* const VERSION = "1.27.4";   // (1.27.4, Rassul 2026-12-12 18:18 CT "on the range , remove the breakout B , we will only look for R reversals"): B_ON false - no B bar (colour or letter); only the R
+static const char* const VERSION = "1.28.0";   // (1.28.0, Rassul 2026-12-17 21:52-22:00 CT "i want the volume bars to only be colored when ther is a pivot or within 2 bars and meets the volume thresholds and only then have the BV max number", "i am trying to color the stop run bar", "only color 99+ bars", stop-run-volume-bars-mockup.html, "build"): the Volume pane colours only the stop-run bar of each ZigZag pivot (the pivot candle or one of the 2 before it, BVMax 99+, the biggest volume) and (22:02 "color the stop run bars too") Price Wave's SR / SRc candles (LRA_SRT_), in the candle's colour (22:06 "the color should match the bar color"), its BVMax on it; every other bar grey, no number, no letter. The Range pane is unchanged
+// was static const char* const VERSION = "1.27.4";   // (1.27.4, Rassul 2026-12-12 18:18 CT "on the range , remove the breakout B , we will only look for R reversals"): B_ON false - no B bar (colour or letter); only the R
 // was static const char* const VERSION = "1.27.3";   // (1.27.3, Rassul 2026-12-12 17:18 CT "require Price Waves R to have Range reads R", 17:24 "for green, require a close above prior bar high and vice versa for red"): the R (ATRs, ZigZag, range test, 4 candles, 1 ATR 8, one per pivot) moved to RangeRLogic.h, the one copy Price Wave 1.92.0 uses too (Engine is an rgr::State); a green R also closes above the prior candle's high (red: below its low)
 // was static const char* const VERSION = "1.27.2";   // (1.27.2, Rassul 2026-12-12 17:09 CT "it has to occur within 4 bars including the pivot" - HG Dec 11 11:06 AM was 4 candles after the 10:54 pivot): an R is the pivot candle or one of the 3 after it (R_MAX_BARS 4 -> 3)
 // was static const char* const VERSION = "1.27.1";   // (1.27.1, Rassul 2026-12-12 16:00 CT "the reversal needs to be within 4 bars and the low cannot be higher than 1 atr of the pivot low", 16:11 "i'll go with your recommendaiton" = ATR 8): an R is the pivot candle or one of the 4 after it, its low at most 1 x ATR 8 above the pivot low (red: its high at most 1 x ATR 8 under the pivot high) - R_MAX_BARS, R_MAX_ATR
@@ -124,7 +125,9 @@ inline void parseCobRev(const std::string& text, std::map<long long, Hl>& out) {
     });
 }
 static const int CAP = 99;          // counts are shown as "99+" from here
-static const int VOL_HL_MIN = 50;   // (1.24.0) the Volume pane colours only bars with BVMax 50+
+static const int VOL_HL_MIN = 50;   // (1.24.0) the Volume pane colours only bars with BVMax 50+ (1.28.0: not used - the stop-run bars below)
+static const int SRV_BACK = 2;      // (1.28.0) the stop-run bar = the pivot candle or one of the SRV_BACK candles before it ...
+static const int SRV_MIN = CAP;     // ... with BVMax 99+ (21:59 "only color 99+ bars"); the biggest volume of them
 static const int SHOW_MIN = 20;     // the Max number goes on a bar from this count
 static const int SHOW_MIN_LV = 10;  // (1.8.0, Rassul 18:19 CT "switch to 10") ... and on a Bk / Sw bar from this count
 static const int LV_MIN = 5, PV_MIN = 20, BIG_MIN = 50, LV_COOL = 10, CT_BACK = 40, CT_FWD = 60;   // (1.3.0) the mark thresholds
@@ -249,7 +252,7 @@ struct Engine : rgr::State {   // (1.27.3) the R state (A3, A8, pUp, pDn, rv, th
     int arAt(int i) const { if (i < 0 || i >= (int)T.size()) return 0; const auto w = wyAr.find(T[(size_t)i]); return w != wyAr.end() ? w->second : 0; }   // (1.11.0) the AR on closed bar i - the Range pane only (BRMax 10+ made it)
     void reset() { Oo.clear(); Vol.clear(); V.clear(); G.clear(); T.clear(); S.clear(); PR.clear(); ATR.clear(); LT.clear(); prevC = NAN; trSum = 0;
         Hh.clear(); Ll.clear(); Cc.clear(); lvC.clear(); lvD.clear(); htf.clear(); hw.reset(); hsn = hsr::Snap(); lvDone = 0; lvLast.clear(); cbAt.clear(); srAt.clear(); ctAt.clear(); cobN = -1;
-        resetR(); }   // (1.27.3)   // (1.27.0)
+        resetR(); sv.clear(); svp.clear(); svx.clear(); svd = 0; svS = 0; svE = 0; svN = 0; }   // (1.27.3); (1.28.0) the stop-run bars   // (1.27.0)
     bool deadBar(int i) const { return Hh[(size_t)i] == 0 && Ll[(size_t)i] == 0 && Cc[(size_t)i] == 0; }
     // (1.10.0) the pane's own ZigZag pivot rule (zigStep, 1.3.0: a confirmed pivot bar, or the bar before, biggest in 20+ of all bars OR of its own colour) is gone:
     // Cx comes from the price chart's file (cxAt), whose rule is the biggest volume of ALL the 20 candles before (LevelMarks.h)
@@ -348,7 +351,35 @@ struct Engine : rgr::State {   // (1.27.3) the R state (A3, A8, pUp, pDn, rv, th
         return std::isfinite(a3) && std::isfinite(a8);
     }
     // (1.27.0) at the close of the bar just added: the ATRs, the ZigZag, the latest pivots and the R (1.27.3: RangeRLogic.h)
-    void rbAdd(bool dead, double tr) { if (mode != RANGE) return; rgr::add(*this, Acc{ *this }, tick, dead, tr); }   // (1.27.3) RangeRLogic.h - the Volume pane keeps none of it
+    void rbAdd(bool dead, double tr) { srvAdd(dead); if (mode != RANGE) return; rgr::add(*this, Acc{ *this }, tick, dead, tr); }   // (1.27.3) RangeRLogic.h - the Volume pane keeps none of it; (1.28.0) its stop-run bars
+    // (1.28.0) the Volume pane's stop-run bars: Price Wave's 3-bar High / Low ZigZag over the live candles (as rgr::add); when a pivot is confirmed (the
+    // leg turns) its stop-run bar is the pivot candle or one of the SRV_BACK candles before it with BVMax SRV_MIN+, the biggest volume (a candle that
+    // is the other side's pivot does not count; one bar per pivot); sv: -1 under a low (green), +1 over a high (red), 0 none. Decided when the pivot is
+    // confirmed (2 - 3 candles after it), from the bars alone: the same on every replay
+    std::vector<signed char> sv, svp; std::vector<int> svx; int svd = 0, svS = 0, svE = 0, svN = 0;
+    int svAt(int i) const { return i >= 0 && i < (int)sv.size() ? sv[(size_t)i] : 0; }
+    // (1.28.0, 22:02 "color the stop run bars too", "SR badge bars in Volume pane") Price Wave's SR / SRc candles (its banner board LRA_SRT_, local seconds -> side;
+    // the host fills it every draw; empty = no Price Wave on the chart): coloured and numbered too, whatever their BVMax
+    std::map<long long, int> srB;
+    int srbAt(int i) const { if (i < 0 || i >= (int)LT.size() || srB.empty()) return 0; const auto w = srB.find(LT[(size_t)i]); return w != srB.end() ? w->second : 0; }
+    void svPivot(int p, int side) {
+        if (p < 0 || p >= (int)sv.size()) return;
+        svp[(size_t)p] = (signed char)side; int best = -1;
+        for (int k = std::max(0, p - SRV_BACK); k <= p; ++k) { if (deadBar(k) || sv[(size_t)k] || (k != p && svp[(size_t)k] == -side) || S[(size_t)k].mx() < SRV_MIN) continue;
+            if (best < 0 || Vol[(size_t)k] >= Vol[(size_t)best]) best = k; }
+        if (best >= 0) { sv[(size_t)best] = (signed char)side; ++svN; } }
+    void srvAdd(bool dead) {
+        sv.push_back(0); svp.push_back(0); if (mode != VOL || dead) return;
+        const int i = (int)V.size() - 1; svx.push_back(i); const int j = (int)svx.size() - 1;
+        auto H = [&](int k) { return Hh[(size_t)svx[(size_t)k]]; }; auto L = [&](int k) { return Ll[(size_t)svx[(size_t)k]]; };
+        if (j == 1) { svd = H(1) >= H(0) ? 1 : -1; svE = 0; svS = 0; }
+        if (j < 1) return;
+        if (svd > 0) { if (H(j) > H(svE)) svE = j;
+            else if (j >= rgr::ZZ_REV && j != svE) { double m = L(j - 1); for (int q = 2; q <= rgr::ZZ_REV; ++q) m = std::min(m, L(j - q));
+                if (L(j) < m) { svPivot(svx[(size_t)svE], 1); svS = svE; svE = j; svd = -1; } } }
+        else { if (L(j) < L(svE)) svE = j;
+            else if (j >= rgr::ZZ_REV && j != svE) { double m = H(j - 1); for (int q = 2; q <= rgr::ZZ_REV; ++q) m = std::max(m, H(j - q));
+                if (H(j) > m) { svPivot(svx[(size_t)svE], -1); svS = svE; svE = j; svd = 1; } } } }
     // the ONE mark of closed bar i (code + direction: +1 green, -1 red), by priority
     Mk markOf(int i) const {
         Mk m; if (!hlOn || i < 0 || i >= (int)T.size()) return m;
@@ -477,6 +508,7 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         const int y = v.b - std::max(1, (int)std::lround(val / mx * (v.b - top)));
         unsigned col = g ? C_UP : C_DN;
         Mk mk; if (E.hlOn) { if (i < n) mk = E.markOf(i); if (!SHOW_BK && mk.code == MK_BK) mk = Mk(); if (!SHOW_CX && mk.code == MK_P) mk = Mk(); if (E.mode == VOL && mk.code && !(i < n && E.S[(size_t)i].mx() >= VOL_HL_MIN)) mk = Mk(); col = mk.code ? (g ? C_UP : C_DN) : C_GREY; }   // (1.3.0) grey unless a marked bar; (1.3.3) a marked bar takes its CANDLE's colour (green up, red down), not the mark's direction
+        int srv = 0; if (E.mode == VOL) { mk = Mk(); srv = i < n ? (E.svAt(i) ? E.svAt(i) : E.srbAt(i)) : 0; col = srv ? (g ? C_UP : C_DN) : C_GREY; }   // (1.28.0) the Volume pane: the stop-run bars only (22:06 "the color should match the bar color": the candle's colour), no letters
         const unsigned mkCol = E.mode == RANGE ? (g ? C_UP : C_DN) : col;   // (1.27.0) a CB / SR / BI letter keeps today's colour (the candle's, 1.26.0)
         int rR = 0, rB = 0;   // (1.27.0) the Range pane: grey, unless an R (decided at the close) or a B bar
         if (E.mode == RANGE) { col = C_GREY; if (i < n) { rR = E.rAt(i); rB = E.bAt(i); } if (rR) col = rR > 0 ? C_UP : C_DN; else if (rB) col = rB > 0 ? C_UP : C_DN; }
@@ -504,7 +536,8 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         };
         if (rR) put("R", rR > 0 ? C_UP : C_DN, true);   // (1.27.0) the letters right over the bar: R, then B on top
         if (rB) put("B", rB > 0 ? C_UP : C_DN, true);
-        if (i < n && E.S[(size_t)i].mx() >= ((mk.code == MK_BK || mk.code == MK_SW || mk.code == MK_AR) ? SHOW_MIN_LV : SHOW_MIN)) put(fm(E.S[(size_t)i].mx()), C_TXT, false);          // closed bars only: decided once; (1.8.0) a Bk / Sw bar from 10 up
+        if (E.mode == VOL) { if (srv) put(fm(E.S[(size_t)i].mx()), C_TXT, false); }   // (1.28.0) the number on the stop-run bar only
+        else if (i < n && E.S[(size_t)i].mx() >= ((mk.code == MK_BK || mk.code == MK_SW || mk.code == MK_AR) ? SHOW_MIN_LV : SHOW_MIN)) put(fm(E.S[(size_t)i].mx()), C_TXT, false);          // closed bars only: decided once; (1.8.0) a Bk / Sw bar from 10 up
         if (mk.code >= MK_P && !(rR && rB)) put(mk.code == MK_SW ? (mk.dir > 0 ? "VOB" : "VOT") : mkText(mk.code), mkCol, true);   // (1.27.0) at most 2 letters: none when the bar has R and B   /* (1.16.0, Rassul 2026-11-25 14:28-14:29 CT "relabel sweep to VOB (volume off the bottom) and VOT (Volume off the top)") was "Sw" */                                          // (1.3.0) the ONE code of a marked bar, in its colour
     }
     // (1.27.0) ATR 8 (white) then ATR 3 (cyan; dark grey where it is below ATR 8) over the bars; their ends for the labels
@@ -672,6 +705,9 @@ inline std::string statusText(const Engine& E, const std::string& mkt, const std
              + "AR,1.11.0 " + (vol ? std::string("no AR in the Volume pane (AR = a range bar)") : std::string("AR from the price chart's marks file,") + (E.wyLines < 0 ? std::string("no file - no AR") : std::to_string(E.wyAr.size()) + " AR read")) + "\n" + last; }
     if (E.hlOn) { int g = 0, r = 0; for (int i = 0; i < n; ++i) { const int h = E.highlight(i); if (h > 0) ++g; else if (h < 0) ++r; }
         o += "HIGHLIGHT,1.1.0 grey bars; BO / BD with range >= 1.2 x ATR(13) of the bar before, every PB Rev and CoB Rev bar green / red,signals read " + std::to_string(E.hlRaw.size()) + " + " + std::to_string(E.hlLocal.size()) + ",green " + std::to_string(g) + ",red " + std::to_string(r) + "\n"; }
+    if (E.mode == VOL) { std::string last; int k = 0; for (int i = n - 1; i >= 0 && k < 6; --i) if (E.svAt(i)) { ++k; last += "SRVB," + std::to_string(E.T[(size_t)i]) + "," + std::to_string(i < (int)E.LT.size() ? E.LT[(size_t)i] : 0) + "," + (E.svAt(i) < 0 ? "LOW" : "HIGH") + "\n"; }
+        int nb = 0; for (int i = 0; i < n; ++i) if (!E.svAt(i) && E.srbAt(i)) ++nb;
+        o += "STOPRUN_BARS,1.28.0 coloured only (in the candle's colour, its BVMax on it): the stop-run bar of a ZigZag pivot (the pivot candle or the " + std::to_string(SRV_BACK) + " before it) with BVMax " + fm(SRV_MIN) + ", the biggest volume; and Price Wave's SR / SRc candles (LRA_SRT_); the rest grey,pivot bars " + std::to_string(E.svN) + ",Price Wave SR candles " + std::to_string(E.srB.size()) + " read (" + std::to_string(nb) + " more coloured)\n" + last; }   // (1.28.0)
     if (E.mode == RANGE) {   // (1.27.0) the R / B bars and the ATR lines
         int rg = 0, rr = 0, bg = 0, br = 0; std::string lastRb; int shown = 0;
         for (int i = n - 1; i >= 0; --i) { const int r = E.rAt(i), q = E.bAt(i); if (r > 0) ++rg; else if (r < 0) ++rr; if (q > 0) ++bg; else if (q < 0) ++br;

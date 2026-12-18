@@ -44,7 +44,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.7.0";   // 2.7.0 overnight Cobs: the session key levels known at the origin (Rassul 2026-12-17 21:05-21:09 CT HG "why isn't this a cob", "yes")
+static const char* const VERSION = "2.7.1";   // 2.7.1 the SR candles on the banner board (LRA_SRT_) for the Volume pane (Rassul 2026-12-17 22:02 CT "color the stop run bars too")
+// was static const char* const VERSION = "2.7.0";   // 2.7.0 overnight Cobs: the session key levels known at the origin (Rassul 2026-12-17 21:05-21:09 CT HG "why isn't this a cob", "yes")
 // was static const char* const VERSION = "2.6.3";   // 2.6.3 the SR badge shows its BVMax ("SR 99+"); a Cob's stop run at its origin or up to 2 candles before (Rassul 2026-12-17 20:38 CT)
 // was static const char* const VERSION = "2.6.2";   // 2.6.2 a BO / BD inside a drawn Rly: the Rly only (Rassul 2026-12-17 19:36 CT)
 // was static const char* const VERSION = "2.6.1";   // 2.6.1 the previous session's SR badges after a fresh start (Rassul 2026-12-17 18:16 CT "fix it")
