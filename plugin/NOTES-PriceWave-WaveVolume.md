@@ -975,3 +975,15 @@ Rassul 18:14-18:19 (ES 3:03 PM high, CL 10:39 AM high and 9:21 AM low, ES Dec 14
   - version literals 2.6.0 -> 2.6.1;
   - MinGW at baseline.
   - No separate review (small change).
+
+## Price Wave 2.6.2 - a BO / BD inside a drawn Rly: the Rly only (2026-12-17)
+Rassul 19:36 (NQ Dec 15 7:12 AM, BO 2.0x over Rly AsiaHI) "when there is a bo and a rly , only show Rly".
+- zigLayout: the Rly badges drawn are noted (origin bar, pivot bar, direction). A BO / BD badge on a candle inside a drawn Rly wave of its direction (after the origin, up to the pivot) is not drawn.
+- When the Rly badge is not drawn (gated / no room), the BO / BD shows as before. A Cob keeps its BO / BD as before.
+- Tests:
+  - t_brk2003 32: EU 9 Rly drawn with 6 BO / BD signals inside them, ES 6 with 4; 0 BO / BD badges drawn inside them;
+  - t_bo231, t_done2007, t_gate2000, t_dt1994, t_pbx2200, t_bsr_host198, t_srb pass;
+  - t_htl1993 passes run alone (its 15-minute stale-post check is timing-sensitive when run 3 at a time);
+  - version literals 2.6.1 -> 2.6.2;
+  - MinGW at baseline.
+  - No separate review (small change).

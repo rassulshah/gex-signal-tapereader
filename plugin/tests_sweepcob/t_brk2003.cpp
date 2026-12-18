@@ -33,7 +33,7 @@ static std::set<Sig> ref(const swc::Engine& E) {   // straight from the words: e
     return o; }
 static std::set<Sig> got(const swc::Engine& E) { std::set<Sig> o; for (const auto& g : swc::brkSignals(E)) o.insert(std::make_tuple(g.bar, g.dir, g.piv)); return o; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.6.1" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
+    chk(std::string(swc::VERSION) == "2.6.2" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
     struct Fx { const char* f; const char* m; double tick; } FX[2] = { { "eu3m_1216.txt", "EU", 0.00005 }, { "es3m_align_1211.txt", "ES", 0.25 } };
     for (const Fx& fx : FX) {
         const auto B = load(fx.f); swc::Engine E; E.setMarket(fx.m, fx.tick, 180); for (const auto& b : B) E.addBar(b);
@@ -103,6 +103,14 @@ int main() {
                 for (const auto& q : texts) if (&q != &t && q.bar != t.bar && swc::hits(t, q)) ++clash;
                 for (const auto& q : texts) if (q.s == "B" && q.bar == t.bar) ++onB;
                 for (const auto& q : boxes) if (q.bar != t.bar && swc::hits(t, q)) ++clash; }
+            {   // (2.6.2, Rassul 2026-12-17 19:36 CT "when there is a bo and a rly , only show Rly") no BO / BD badge on a candle inside a Rly wave of its
+                // direction whose Rly badge is drawn; and with the rule off (no Rly drawn) the same BO / BD would show
+                int inRly = 0, rlyN = 0, wouldBe = 0;
+                for (const auto& f : texts) if (f.s == "Rly") for (const swc::Wave& w : E.W) if (w.e >= a && w.s >= 0 && std::abs((f.x0 + f.x1) / 2 - (int)std::lround(v.X(w.e))) <= 8) { ++rlyN;
+                    for (const auto& q : texts) if (((q.s == "BO" && w.dir > 0) || (q.s == "BD" && w.dir < 0)) && q.bar > w.s && q.bar <= w.e) ++inRly;
+                    for (const auto& g : G) if (g.dir == w.dir && g.bar > w.s && g.bar <= w.e) ++wouldBe; }
+                std::printf("  %s: %d Rly drawn, %d BO / BD signals inside them, %d BO / BD badges drawn inside them\n", fx.m, rlyN, wouldBe, inRly);
+                chk(rlyN > 0 && inRly == 0, std::string(fx.m) + ": no BO / BD badge inside a drawn Rly wave of its direction"); }
             chk(nb > 0 && out == 0 && clash == 0 && onB == 0, std::string(fx.m) + ": all badges (" + std::to_string(nb) + ") inside the pane, over no other mark, none on a B candle (out " + std::to_string(out) + ", clash " + std::to_string(clash) + ", on B " + std::to_string(onB) + ")"); }
     }
     std::printf("%s %d pass, %d fail\n", nf ? "FAILED" : "ALL PASS", np, nf); return nf ? 1 : 0; }

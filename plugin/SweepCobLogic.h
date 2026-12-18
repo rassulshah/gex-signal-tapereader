@@ -44,7 +44,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.6.1";   // 2.6.1 the previous session's SR badges after a fresh start (Rassul 2026-12-17 18:16 CT "fix it")
+static const char* const VERSION = "2.6.2";   // 2.6.2 a BO / BD inside a drawn Rly: the Rly only (Rassul 2026-12-17 19:36 CT)
+// was static const char* const VERSION = "2.6.1";   // 2.6.1 the previous session's SR badges after a fresh start (Rassul 2026-12-17 18:16 CT "fix it")
 // was static const char* const VERSION = "2.6.0";   // 2.6.0 a Cob needs a stop run on the wave before it (srBefore; Rassul 2026-12-17 16:44-16:48 CT)
 // was static const char* const VERSION = "2.5.0";   // 2.5.0 the stop run at every Cob origin (BarStopRun 1.5.0 cobRuns, nearestSwept; Rassul 2026-12-17 15:13 / 15:32 CT)
 // was static const char* const VERSION = "2.4.2";   // 2.4.2 the SR badges white (green / red text) and on the banner board (LRA_SRX_) so lsHodLod keeps off them (Rassul 2026-12-17 15:13 CT)
@@ -1417,6 +1418,7 @@ inline std::string rlyBroke(const Engine& E, size_t k) {
 inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* form, const Engine* view = nullptr) {
     std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || E0.B.size() < 2) return P;
     Engine own; if (!view) { own = liveView(E0, form); view = &own; } const Engine& E = *view;   // (1.3.0) the live view: a provisional leg is dashed and repaints
+    struct RlyD { int s, e, dir; }; std::vector<RlyD> rlyDrawn;   // (2.6.2) the Rly badges placed: the wave's origin bar, its pivot bar, its direction
     std::vector<Prim> tx, badges, bLetters, bBoxes;   // (1.3.0) badges = the Lvp boxes (fills), drawn under their text; (1.7.0) bLetters = the B in the candle
     auto px = [&](int i, bool hi) { return hi ? E.B[(size_t)i].h : E.B[(size_t)i].l; };
     for (const Wave& w : E.W) {
@@ -1471,6 +1473,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             if (!place(f, 3, hh)) continue;
             Prim g; g.k = 1; g.s = b2; g.col = 0x00000000; g.x0 = f.x0; g.x1 = f.x1; g.y0 = f.y0; g.y1 = f.y0 + v.textH; g.ctr = true;
             badges.push_back(f); tx.push_back(g);
+            if (d.s == "Rly") rlyDrawn.push_back(RlyD{ w.s, w.e, w.dir });   // (2.6.2)
             if (!d.l2.empty()) { Prim g2 = g; g2.s = d.l2; g2.sub2 = true; g2.y0 = f.y0 + v.textH; g2.y1 = d.l3.empty() ? f.y1 : g2.y0 + v.textH - ROW2_CUT; g2.col = 0x00FFFFFF;
                 if (!d.l3.empty()) { Prim g3 = g2; g3.s = d.l3; g3.y0 = g2.y1; g3.y1 = f.y1; tx.push_back(g3); }   // (1.76.0) line 3 white
                   /* (1.75.0, Rassul 2026-12-08 13:20 CT "i cant see the black font, use black for the 1st line and then white for the 2nd lines for all badges") line 1 black, line 2 white */   /* (1.69.9, Rassul 09:28 "and also make it white color") the Cob's level in white */ tx.push_back(g2);   // (1.47.0) black letters; (1.54.0, Rassul 16:33 "the second line for Rly cant be seen, so make it white") white on the blue Rly
@@ -1606,6 +1609,10 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
     // badge), in the Trend row's direction only (bdBars, above: the B gives way on that candle); pushed out until clear of every other mark
     if (BRK_ON && !v.htf && v.gate) {
         for (const BrkSig& g : brk) { const int i = g.bar; if (!bdBars.count(i)) continue;
+            // (2.6.2, Rassul 2026-12-17 19:36 CT "when there is a bo and a rly , only show Rly") a BO / BD candle inside a Rly wave of its direction whose Rly
+            // badge is drawn: the Rly only
+            { bool inRly = false; for (const RlyD& r : rlyDrawn) if (r.dir == g.dir && r.s < i && i <= r.e) { inRly = true; break; }
+              if (inRly) continue; }
             const bool up = g.dir > 0; const std::string l1 = up ? "BO" : "BD"; char tb[16]; std::snprintf(tb, sizeof tb, "%.1fx", g.th > 0 ? std::min(g.th, 99.9) : 0.0);
             const std::string l2 = g.th > 0 ? std::string(tb) : std::string("-");
             const int bw2 = std::max(v.textW(l1), v.textW(l2)) + BADGE_PAD, xc = (int)std::lround(v.X(i)), bh = 2 * v.textH - ROW2_CUT;
