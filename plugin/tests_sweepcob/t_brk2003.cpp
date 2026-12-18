@@ -33,7 +33,7 @@ static std::set<Sig> ref(const swc::Engine& E) {   // straight from the words: e
     return o; }
 static std::set<Sig> got(const swc::Engine& E) { std::set<Sig> o; for (const auto& g : swc::brkSignals(E)) o.insert(std::make_tuple(g.bar, g.dir, g.piv)); return o; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.7.1" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
+    chk(std::string(swc::VERSION) == "2.7.2" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
     struct Fx { const char* f; const char* m; double tick; } FX[2] = { { "eu3m_1216.txt", "EU", 0.00005 }, { "es3m_align_1211.txt", "ES", 0.25 } };
     for (const Fx& fx : FX) {
         const auto B = load(fx.f); swc::Engine E; E.setMarket(fx.m, fx.tick, 180); for (const auto& b : B) E.addBar(b);
@@ -88,7 +88,7 @@ int main() {
         const int n = (int)E.B.size(), a = n - 400; swc::View v; v.l = 0; v.t = 0; v.r = 6000; v.b = 2000; v.first = a; v.last = n - 1; v.bw = 12; v.textH = 14; v.htf = false;
         double lo = 1e18, hi = -1e18; for (int i = a; i < n; ++i) { lo = std::min(lo, E.B[i].l); hi = std::max(hi, E.B[i].h); }
         v.X = [a](int j) { return 20.0 + (j - a) * 12.0; }; v.Y = [lo, hi](double p) { return 40.0 + (hi - p) / (hi - lo) * 1900.0; }; v.textW = [](const std::string& s) { return (int)s.size() * 7 + 2; }; v.lastX = (int)v.X(n - 1) + 7;
-        auto count = [&](const std::string& s) { int c = 0; for (const auto& p : swc::zigLayout(E, v, nullptr)) if (p.k == 1 && p.s == s) ++c; return c; };
+        auto count = [&](const std::string& s) { int c = 0; for (const auto& p : swc::zigLayout(E, v, nullptr)) if (p.k == 1 && p.s == s && !p.brk) ++c; return c; };   // (2.7.2) not the Rly's break badge (also BO / BD now)
         v.gate = [](long long, int d) { return d < 0; }; const int bdOnly = count("BD"), boNone = count("BO");
         int inView = 0; for (const auto& g : G) if (g.bar >= a && g.dir < 0) ++inView;
         chk(bdOnly > 0 && boNone == 0 && bdOnly <= inView, std::string(fx.m) + ": daily + 3-hour down - BD only (" + std::to_string(bdOnly) + " of " + std::to_string(inView) + " in view, BO 0)");
@@ -98,16 +98,18 @@ int main() {
         v.gate = [](long long, int) { return true; }; v.htf = true; chk(count("BD") + count("BO") == 0, std::string(fx.m) + ": a 3-hour chart - none"); v.htf = false;
         {   const auto P = swc::zigLayout(E, v, nullptr); int out = 0, clash = 0, onB = 0, nb = 0; std::vector<swc::Prim> boxes, texts;
             for (const auto& p : P) { if (p.k == 0) boxes.push_back(p); if (p.k == 1) texts.push_back(p); }
-            for (const auto& t : texts) if (t.s == "BD" || t.s == "BO") { ++nb;
+            { int nbk = 0, okk = 0; for (const auto& t : texts) if (t.brk) { ++nbk; if (t.s == "BO" || t.s == "BD") ++okk; }
+              chk(nbk == okk, std::string(fx.m) + ": (2.7.2, Rassul 2026-12-18 06:28 CT \"b dn BD should both be BD\") the Rly break badges read BO / BD (" + std::to_string(okk) + " of " + std::to_string(nbk) + ")"); }
+            for (const auto& t : texts) if ((t.s == "BD" || t.s == "BO") && !t.brk) { ++nb;
                 if (t.x0 < v.l || t.y0 < v.t || t.y1 > v.b || t.x1 > v.lastX + 20) ++out;
                 for (const auto& q : texts) if (&q != &t && q.bar != t.bar && swc::hits(t, q)) ++clash;
-                for (const auto& q : texts) if (q.s == "B" && q.bar == t.bar) ++onB;
+                for (const auto& q : texts) if (q.brk && q.bar == t.bar) ++onB;
                 for (const auto& q : boxes) if (q.bar != t.bar && swc::hits(t, q)) ++clash; }
             {   // (2.6.2, Rassul 2026-12-17 19:36 CT "when there is a bo and a rly , only show Rly") no BO / BD badge on a candle inside a Rly wave of its
                 // direction whose Rly badge is drawn; and with the rule off (no Rly drawn) the same BO / BD would show
                 int inRly = 0, rlyN = 0, wouldBe = 0;
                 for (const auto& f : texts) if (f.s == "Rly") for (const swc::Wave& w : E.W) if (w.e >= a && w.s >= 0 && std::abs((f.x0 + f.x1) / 2 - (int)std::lround(v.X(w.e))) <= 8) { ++rlyN;
-                    for (const auto& q : texts) if (((q.s == "BO" && w.dir > 0) || (q.s == "BD" && w.dir < 0)) && q.bar > w.s && q.bar <= w.e) ++inRly;
+                    for (const auto& q : texts) if (!q.brk && ((q.s == "BO" && w.dir > 0) || (q.s == "BD" && w.dir < 0)) && q.bar > w.s && q.bar <= w.e) ++inRly;
                     for (const auto& g : G) if (g.dir == w.dir && g.bar > w.s && g.bar <= w.e) ++wouldBe; }
                 std::printf("  %s: %d Rly drawn, %d BO / BD signals inside them, %d BO / BD badges drawn inside them\n", fx.m, rlyN, wouldBe, inRly);
                 chk(rlyN > 0 && inRly == 0, std::string(fx.m) + ": no BO / BD badge inside a drawn Rly wave of its direction"); }

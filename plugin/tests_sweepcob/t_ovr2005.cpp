@@ -23,7 +23,7 @@ static std::vector<aln::Ov> ref(const std::vector<swc::Bar>& B, const std::vecto
         if (dn || up) { aln::Ov x; x.key = k; x.t = B[i].t; x.col = dn ? -1 : 1; o.push_back(x); } }
     return o; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.7.1" && std::string(aln::VERSION) == "1.5.0", "Price Wave 2.3.2, AlignRead 1.5.0");
+    chk(std::string(swc::VERSION) == "2.7.2" && std::string(aln::VERSION) == "1.5.0", "Price Wave 2.3.2, AlignRead 1.5.0");
     {   // ovAt / at / codec
         aln::Tl T; T.ms = 5; const long long t = 1797409980; T.curS = aln::sess(t); T.curK = aln::bkey(t); T.dNow = -1; T.hNow = 1;
         aln::Ov o; o.key = T.curK; o.t = t; o.col = -1; T.OH.push_back(o);
@@ -64,7 +64,7 @@ int main() {
             v.textW = [](const std::string& s) { return (int)s.size() * 7 + 2; }; v.lastX = (int)v.X(n - 1) + 13;
             auto bds = [&](const aln::Tl& L) { swc::View u = v; u.gate = [&L](long long t, int d) { return aln::show(L, t, d); }; u.gateC = [&L](long long t, int d) { return aln::showD(L, t, d); };
                 int c = 0, at848 = 0; const int x848 = (int)std::lround(v.X([&]() { int i = a; while (i < n && E.B[(size_t)i].t < 1797410880LL) ++i; return i; }()));
-                for (const auto& p : swc::zigLayout(E, u, nullptr)) if (p.k == 1 && p.s == "BD") { ++c; if (std::abs((p.x0 + p.x1) / 2 - x848) <= 14) ++at848; } return std::make_pair(c, at848); };
+                for (const auto& p : swc::zigLayout(E, u, nullptr)) if (p.k == 1 && p.s == "BD" && !p.brk) { ++c; if (std::abs((p.x0 + p.x1) / 2 - x848) <= 14) ++at848; } return std::make_pair(c, at848); };
             const auto none = bds(T); aln::Tl T2 = T; T2.OH = oH; const auto with = bds(T2);
             // (Price Wave 2.6.2, Rassul 2026-12-17 19:36 CT "when there is a bo and a rly , only show Rly") the 8:48 AM BD sits inside the down wave that
             // gets the Rly (the 8:45 - 9:00 AM wave, ratio 3.5): with the override that Rly is drawn and the BD is not; without it neither

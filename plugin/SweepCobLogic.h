@@ -44,7 +44,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.7.1";   // 2.7.1 the SR candles on the banner board (LRA_SRT_) for the Volume pane (Rassul 2026-12-17 22:02 CT "color the stop run bars too")
+static const char* const VERSION = "2.7.2";   // 2.7.2 the Rly's break badge reads BO / BD (was "B") (Rassul 2026-12-18 06:28 CT "b dn BD should both be BD")
+// was static const char* const VERSION = "2.7.1";   // 2.7.1 the SR candles on the banner board (LRA_SRT_) for the Volume pane (Rassul 2026-12-17 22:02 CT "color the stop run bars too")
 // was static const char* const VERSION = "2.7.0";   // 2.7.0 overnight Cobs: the session key levels known at the origin (Rassul 2026-12-17 21:05-21:09 CT HG "why isn't this a cob", "yes")
 // was static const char* const VERSION = "2.6.3";   // 2.6.3 the SR badge shows its BVMax ("SR 99+"); a Cob's stop run at its origin or up to 2 candles before (Rassul 2026-12-17 20:38 CT)
 // was static const char* const VERSION = "2.6.2";   // 2.6.2 a BO / BD inside a drawn Rly: the Rly only (Rassul 2026-12-17 19:36 CT)
@@ -1212,7 +1213,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
 }
 
 // ---- drawing: SDK-free primitives ------------------------------------------------------------------------------------------------------------
-struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; int bar = -1; bool thin = false; bool plain = false; bool ctr = false; bool sub2 = false; bool tr = false; bool sm = false; };   // (2.0.8) tr = a translucent fill (the candles show through), sm = the box ratio in the small bold font (8 pt)   // (1.23.0) small = the 2nd line of a badge (B thrust, Cob level), a smaller font than the badge name   // (1.23.0) ctr = a badge text, centred in its box (x0..x1 = the box)   // (1.8.0) plain = drawn in the regular (not bold) font   // (1.7.0) thin = a 1 px line (the Rly test lines)   // (1.5.0) bar = the pivot bar a ZigZag label / badge belongs to (published so other marks keep clear), -1 = none   // k 0 fill, 1 text (bold 10), 2 line
+struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; int bar = -1; bool thin = false; bool plain = false; bool ctr = false; bool sub2 = false; bool tr = false; bool sm = false; bool brk = false; };   // (2.0.8) tr = a translucent fill (the candles show through), sm = the box ratio in the small bold font (8 pt)   // (1.23.0) small = the 2nd line of a badge (B thrust, Cob level), a smaller font than the badge name   // (1.23.0) ctr = a badge text, centred in its box (x0..x1 = the box)   // (1.8.0) plain = drawn in the regular (not bold) font   // (1.7.0) thin = a 1 px line (the Rly test lines)   // (1.5.0) bar = the pivot bar a ZigZag label / badge belongs to (published so other marks keep clear), -1 = none   // k 0 fill, 1 text (bold 10), 2 line
 struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW; int textH = 14; int lastX = 100000; bool htf = false;   /* (1.80.0) a 3-hour+ chart: compact block boxes, key-level lines */
     std::vector<Prim> keep;
     std::function<std::string(int, bool)> of;
@@ -1611,7 +1612,9 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                             const std::string l2 = th > 0 ? std::string(tb) : std::string("-");
                             const double vt = volThOf(E, i); char vb[16]; std::snprintf(vb, sizeof vb, "%.1f", vt > 0 ? std::min(vt, 99.9) : 0.0);   // (1.64.0) line 3 = VolTH
                             const std::string l3 = vt > 0 ? std::string(vb) : std::string("-");
-                            const int bw2 = std::max(v.textW("B"), std::max(v.textW(l2), v.textW(l3))) + BADGE_PAD, xc = (int)std::lround(v.X(i));
+                            // (2.7.2, Rassul 2026-12-18 06:28 CT "b dn BD should both be BD") the break badge reads BO / BD as the breakout badge (was "B")
+                            const std::string l1 = up ? "BO" : "BD";
+                            const int bw2 = std::max(v.textW(l1), std::max(v.textW(l2), v.textW(l3))) + BADGE_PAD, xc = (int)std::lround(v.X(i));
                             const int bh3 = 3 * v.textH - 2 * ROW2_CUT;
                             Prim f; f.k = 0; f.col = up ? C_UP : C_DN; f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = i;
                             int edge = up ? (int)std::lround(v.Y(b.h)) - 3 : (int)std::lround(v.Y(b.l)) + 3; bool ok = false;
@@ -1623,7 +1626,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                                 if (!hit) for (const Prim& q : v.keep) if (hits(f, q)) { hit = true; break; }
                                 if (!hit) ok = true; else edge = up ? f.y0 - 2 : f.y1 + 2; }
                             if (ok) { bBoxes.push_back(f);
-                                Prim g1; g1.k = 1; g1.s = "B"; g1.col = 0x00000000; g1.x0 = f.x0; g1.x1 = f.x1; g1.ctr = true; g1.y0 = f.y0; g1.y1 = f.y0 + v.textH; g1.bar = i; bLetters.push_back(g1);
+                                Prim g1; g1.k = 1; g1.s = l1; g1.brk = true; g1.col = 0x00000000; g1.x0 = f.x0; g1.x1 = f.x1; g1.ctr = true; g1.y0 = f.y0; g1.y1 = f.y0 + v.textH; g1.bar = i; bLetters.push_back(g1);
                                 Prim g2; g2.k = 1; g2.s = l2; g2.col = 0x00FFFFFF; g2.plain = true; g2.sub2 = true; g2.x0 = f.x0; g2.x1 = f.x1; g2.ctr = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y0 + 2 * v.textH - ROW2_CUT; g2.bar = i; bLetters.push_back(g2);
                                 Prim g3 = g2; g3.s = l3; g3.y0 = g2.y1; g3.y1 = f.y1; bLetters.push_back(g3); } }   // (1.64.0) line 3: VolTH
                         if (F_ON && first) { first = false;   // (1.43.0, Rassul 06:24 CT "remove the white F": off)  (1.8.0) F = the first of the next 3 candles in the Rly's colour with a higher high and close than the break candle (bear: lower)

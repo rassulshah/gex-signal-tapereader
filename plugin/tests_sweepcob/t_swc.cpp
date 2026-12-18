@@ -321,13 +321,13 @@ int main() {
       for (size_t k = 0; k < V.W.size(); ++k) if (V.W[k].cob) for (size_t j = k + 1; j < V.W.size() && j <= k + 6; ++j) if (V.W[j].pb && V.W[j].dir != V.W[k].dir) { ++pbCob; break; }
       const std::vector<swc::Prim> Z = swc::zigLayout(E, z, nullptr, &V);
       for (const swc::Prim& p : Z) { if (p.k == 2 && p.thin && p.col != 0x00000000 && p.col != 0x00FFFFFF /* 1.47.0 the badge separator; 1.54.0 white on the Rly badge */) { ++lines; if (p.col != swc::C_RLY || p.y0 != p.y1 || p.x1 <= p.x0) ok = false; }
-          if (p.k == 1 && p.s == "B") { ++bs; if (p.col != 0x00000000 || p.plain) ok = false; bool box = false; for (const swc::Prim& q : Z) if (q.k == 0 && q.bar == p.bar && q.y0 == p.y0 && (q.col == swc::C_UP || q.col == swc::C_DN)) box = true; if (!box) ok = false; }
+          if (p.k == 1 && p.brk) { ++bs; if (p.s != "BO" && p.s != "BD") ok = false;   /* (2.7.2) BO / BD (was "B") */ if (p.col != 0x00000000 || p.plain) ok = false; bool box = false; for (const swc::Prim& q : Z) if (q.k == 0 && q.bar == p.bar && q.y0 == p.y0 && (q.col == swc::C_UP || q.col == swc::C_DN)) box = true; if (!box) ok = false; }
           if (p.k == 1 && p.s == "F") { ++fs; if (p.col != 0x00FFFFFF || !p.plain) ok = false; }
           if (p.k == 1 && p.s == "Pb") { for (const swc::Prim& q : Z) if (q.k == 1 && q.s == "Lvp" && std::abs(q.x0 - p.x0) < 30 && std::abs(q.y0 - p.y0) < 60) ok = false; } }
       std::printf("Rly test lines: %ld lines, %ld B / %ld F for %ld Rlys; Pb after a Cob %ld; Lvp+Pb pullbacks %ld (Lvp shown)\n", lines, bs, fs, rlys, pbCob, pbOnLvp);
       { // (1.64.0) the B badge has 3 lines: B, Thrust, VolTH (= volume / the 14 candles before), all inside its box
         const std::vector<swc::Prim> Z3 = swc::zigLayout(E, z, nullptr); long nb3 = 0, bad3 = 0;
-        for (const swc::Prim& p : Z3) { if (!(p.k == 1 && p.s == "B")) continue; ++nb3; const swc::Prim* box = nullptr;
+        for (const swc::Prim& p : Z3) { if (!(p.k == 1 && p.brk)) continue; ++nb3; const swc::Prim* box = nullptr;
             for (const swc::Prim& q : Z3) if (q.k == 0 && q.bar == p.bar && q.y0 == p.y0 && (q.col == swc::C_UP || q.col == swc::C_DN)) box = &q;
             int lines3 = 0; double vt = -1;
             for (const swc::Prim& q : Z3) if (q.k == 1 && q.bar == p.bar && q.sub2 && box && q.y0 >= box->y0 && q.y1 <= box->y1) { ++lines3; if (q.y0 > p.y1) vt = std::atof(q.s.c_str()); }

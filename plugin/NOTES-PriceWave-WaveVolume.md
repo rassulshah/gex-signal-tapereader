@@ -1029,3 +1029,9 @@ Rassul 22:02 CT "color the stop run bars too" -> "SR badge bars in Volume pane" 
 - Every SR / SRc candle Price Wave draws (all sessions on the chart, not only the visible ones) goes on the banner board: LRA_SRT_ "<steady ms>|<local seconds>,<side -1 low / +1 high>;..." newest first, at most 300, re-set on change or every 10 s, cleared when the chart's symbol / bar size changes.
 - lsVolRead colours those candles' volume bars (the candle's colour, the BVMax on it).
 - Tests: t_bsr_host198 17 (+ LRA_SRT_: the 5 SR / SRc candles); version literals 2.7.0 -> 2.7.1; the regression set; MinGW at baseline.
+
+## Price Wave 2.7.2 - the Rly's break badge reads BO / BD (2026-12-18)
+Rassul 06:28 CT ES screenshot (a red "B 1.5 / 0.7" badge and a "BD 1.5x" badge circled) "b dn BD should both be BD"
+- The Rly's break-candle badge (breakPick, 1.20.0 / 1.33.0; was "B") now reads "BD" on a down break and "BO" on an up break, as the breakout badge; its Thrust and VolTH lines are unchanged.
+- Prim::brk marks it (tests tell it apart from the breakout badge).
+- Tests: t_brk2003 (+ the break badges read BO / BD; its BO / BD counts leave the break badges out), t_swc (B -> brk), t_ovr2005 (BD count leaves them out); version literals 2.7.1 -> 2.7.2; MinGW at baseline. No separate review (label change).
