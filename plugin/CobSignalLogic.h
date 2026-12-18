@@ -52,7 +52,8 @@
 
 namespace cobs {
 
-static const char* const VERSION = "1.22.0";   // (1.22.0, Rassul 2026-12-18 11:39 CT "i want to add 1 more thing about the universal trigger .. for bullish , price needs to close above the poc of the candle and vice versa for bearish", 12:1x "Skip the POC check" when not loaded, "Read it themselves"): the Mub / Mdb also closes at least a tick past the candle's own volume POC (Engine::cpocAt; lsCobSignal reads IRT's volume at price for that candle)
+static const char* const VERSION = "1.23.0";   // (1.23.0, Rassul 2026-12-18 14:30 CT "rev - yes"): the CoB pullback Rev = THE UNIVERSAL TRIGGER on the pullback's pivot candle (revTrigOk: expansion after contraction, colour, the pivot candle or the 3 after it within 1 x ATR 8, strong close, close past the candle's own volume POC); replaces the 1.16.0 blue-dot candle; the pullback volume rule (<= 0.5x of the wave), up to 3 Revs per CoB and the Pb / Lvp drawing gate stay; COBS_REV_TRIG 0 = the old rule
+// was static const char* const VERSION = "1.22.0";   // (1.22.0, Rassul 2026-12-18 11:39 CT "i want to add 1 more thing about the universal trigger .. for bullish , price needs to close above the poc of the candle and vice versa for bearish", 12:1x "Skip the POC check" when not loaded, "Read it themselves"): the Mub / Mdb also closes at least a tick past the candle's own volume POC (Engine::cpocAt; lsCobSignal reads IRT's volume at price for that candle)
 // was static const char* const VERSION = "1.21.0";   // (1.21.0, Rassul 2026-12-18 10:01 CT "we will use this as a universal trigger ... anywhere we use a trgger to use this trigger", 10:5x "Use the trigger" for the Mub / Mdb): the Mub / Mdb after an Lvp = THE UNIVERSAL TRIGGER on the Lvp pivot (RangeRLogic.h): 1 EXPANSION (range bigger than the candle before and than ATR 3, ATR 3 above ATR 8), 2 CONTRACTION (the candle before: ATR 3 under ATR 8, or smaller than the candle before it), 3 COLOUR, 4 PIVOT (the Lvp pivot bar or one of the 3 after it, low under the pivot candle's high and within 1 x ATR 8 of its low; bear mirror), 5 STRONG CLOSE (above the prior candle's high; bear below its low); none in those 4 candles = no Mub / Mdb for that Lvp. Replaces Thrust and PIC 1.20+ (the strength line keeps the thrust); COBS_MDB_TRIG 0 = the 1.14.0 rule (tests)
 // was static const char* const VERSION = "1.20.0";   // (1.20.0, Rassul 2026-12-16 18:58-19:26 CT "update the cob code also to only use levels that have stops", "that includes the indicators and and badges", "also the signals at the top..", "yes" to adding the current week high / low): a swept level counts for a CoB only while it still had its STOPS - no candle traded a tick through it from the moment it was set up to the start of the push into the CoB origin (stopsLeft / keyFormT); + CWH / CWL in the key-level sweep
 // was static const char* const VERSION = "1.19.0";   // (1.19.0, Rassul 2026-12-16 04:53 CT "I also want R1 R2 and S1 and S2 lines drawn , similar to the way they are now , but using 3bar instead of 1 bar", "update the sp and ut to be based on 3 bar instead"; form: the 3-hour spring / upthrust, "Replace with 3-bar", "Go, mockup first" - sr3-mockup.html) the 3-hour R1 / R2 / S1 / S2 and the 3-hour spring / upthrust (the CoB sweep) from the 3-BAR High / Low ZigZag of the 3-hour bars (Htf::step3 - a swing turns only when a 3-hour bar takes out the low / high of the 3 before it, as Price Wave); Htf::step (1-bar) kept for the hourly walk that uses it
@@ -127,7 +128,7 @@ inline bool revBlue(const std::vector<Bar>& B, int k, int pivot, int d) {
     double th = 0, pic = 0; if (!revThPic(B, k, th, pic)) return false;
     return th >= REV_TP_X - 1e-9 || pic >= REV_TP_X - 1e-9;
 }
-struct RevMark { long long t = 0, cobT = 0; int idx = -1, side = 0, nth = 0, topIdx = -1; double ratio = 0, depth = 0; };
+struct RevMark { long long t = 0, cobT = 0; int idx = -1, side = 0, nth = 0, topIdx = -1; double ratio = 0, depth = 0; int pvIdx = -1; };   // (1.23.0) pvIdx = the pullback pivot candle the trigger was read from
 struct RevTrack { long long cobT = 0; int cobIdx = -1, p0 = -1, p1 = -1, side = 0, q = -1, topIdx = -1, n = 0; double ext = 0, top = 0, waveVol = 0, pbVol = 0, pe = 0; bool done = false, armed = true; int peIdx = -1; };   // (1.16.0) peIdx = the pullback's pivot candle
 static const int COB_RUN = 3;          // (1.17.0, Rassul 2026-12-05 14:54 / 16:25 CT "a bullish cob requires at least 3 green consecutive bars and vice versa", "both because cob requires 3 in a row") 3+ consecutive candles of the CoB's colour after the origin
 static const int ZZO_COB_MIN = 10;      // (1.4.0) the CoB wave's ZZO Combo count (Rassul: "at least a 10")
@@ -228,6 +229,9 @@ struct Lvp {
 };
 // ---- (1.14.0) Mub / Mdb: the markup / markdown bar after an Lvp (rules in the VERSION line)
 static const double MDB_X = 1.2; static const int MDB_N = 14;
+#ifndef COBS_REV_TRIG
+#define COBS_REV_TRIG 1   // (1.23.0) 0 = the 1.16.0 blue-dot CoB pullback Rev (tests)
+#endif
 #ifndef COBS_MDB_TRIG
 #define COBS_MDB_TRIG 1   // (1.21.0) 0 = the 1.14.0 blue-dot Mub / Mdb (Thrust and PIC 1.20+, no window)
 #endif
@@ -356,6 +360,22 @@ struct Engine {
     long long trimmed = 0; std::string lastWhy;
     std::vector<MdbMark> mdbs; std::vector<MdbWatch> mdbW;   // (1.14.0) the Mub / Mdb marks and the Lvps still waiting for theirs
     bool mdbTrig = COBS_MDB_TRIG != 0;   // (1.21.0) the Mub / Mdb = the universal trigger; false = the 1.14.0 blue-dot rule (tests)
+    bool revTrig = COBS_REV_TRIG != 0;   // (1.23.0) the CoB pullback Rev = the universal trigger; false = the 1.16.0 blue-dot rule (tests)
+    // (1.23.0, Rassul 2026-12-18 14:30 CT "rev - yes" to "Cob Signal's own pullback Rev ... should it move to the trigger too?") THE UNIVERSAL TRIGGER
+    // on the pullback's pivot candle (its running extreme so far, peIdx): 1 EXPANSION after 2 CONTRACTION (rgr::rangeTest), 3 COLOUR, 4 PIVOT (the
+    // pivot candle or one of the 3 after it, low under the pivot's high and within 1 x ATR 8 of its low; bear mirror), 5 STRONG CLOSE (past the prior
+    // candle), 6 the close past the candle's own volume POC (cpocAt; not loaded = skipped). The pullback volume rule (<= REV_VOL_X of the wave) stays.
+    bool revTrigOk(int q, int pv, int d) const {
+        if (q < 1 || pv < 0 || pv > q || q - pv > rgr::R_MAX_BARS || q >= (int)RS.A8.size() || q >= (int)B.size()) return false;
+        const Bar& b = B[(size_t)q]; const Bar& pr = B[(size_t)q - 1]; const Bar& p = B[(size_t)pv];
+        if (!(d > 0 ? b.c > b.o : b.c < b.o)) return false;
+        if (!(d > 0 ? b.l < p.h : b.h > p.l)) return false;
+        const MdbAcc a{ B, tick, (int)B.size() }; if (!rgr::rangeTest(RS, a, q)) return false;
+        const double a8 = rgr::R_MAX_ATR * RS.A8[(size_t)q] * (tick > 0 ? tick : 1.0) + 1e-9;
+        if (d > 0 ? b.l - p.l > a8 : p.h - b.h > a8) return false;
+        if (!(d > 0 ? b.c > pr.h : b.c < pr.l)) return false;
+        return !cpocAt || rgr::closePastPoc(b.c, cpocAt(q), d, tick);
+    }
     rgr::State RS; double rsPc = NAN;    // (1.21.0) ATR 3 / ATR 8 over B (one entry per candle, reset with B)
     std::function<double(int)> cpocAt;   // (1.22.0) the host's reader of candle k's volume POC (IRT's volume at price; NAN = not loaded = skipped), kept across reset
     void mdbStep(size_t nl) {   // nl = lvp.marks.size() before this bar: new Lvps start a watch; then every watch reads the candles it has not seen
@@ -483,10 +503,10 @@ struct Engine {
                 if (d > 0 ? b.c < x.ext : b.c > x.ext) { x.done = true; break; }                                       // a close through the CoB origin: the CoB is no longer valid
                 if (d > 0 ? b.h > x.top : b.l < x.top) { x.top = d > 0 ? b.h : b.l; x.topIdx = x.q; x.pe = x.top; x.peIdx = x.q; x.pbVol = 0; x.armed = true; continue; }   // a new extreme: that pullback is over, the next one starts here
                 if (d > 0 ? b.l < x.pe : b.h > x.pe) { x.peIdx = x.q; } x.pe = d > 0 ? std::min(x.pe, b.l) : std::max(x.pe, b.h);
-                if (x.armed && x.q >= x.cobIdx && (d > 0 ? (b.c > p.h && b.c > b.o) : (b.c < p.l && b.c < b.o)) && revBlue(B, x.q, x.peIdx, d)) {   // the first bar closing beyond the prior bar that is a blue-dot candle (1.16.0) decides this pullback
+                if (x.armed && x.q >= x.cobIdx && (revTrig ? revTrigOk(x.q, x.peIdx, d) : ((d > 0 ? (b.c > p.h && b.c > b.o) : (b.c < p.l && b.c < b.o)) && revBlue(B, x.q, x.peIdx, d)))) {   // (1.23.0) the universal trigger on the pullback pivot (1.16.0: the first bar closing beyond the prior bar that is a blue-dot candle) decides this pullback   // the first bar closing beyond the prior bar that is a blue-dot candle (1.16.0) decides this pullback
                     x.armed = false;
                     const double ratio = x.pbVol / x.waveVol;
-                    if (ratio <= REV_VOL_X) { RevMark r; r.t = b.t; r.cobT = x.cobT; r.idx = x.q; r.side = d; r.nth = ++x.n; r.topIdx = x.topIdx; r.ratio = ratio; r.depth = std::fabs(x.top - x.pe) / std::fabs(x.top - x.ext); revs.push_back(r);
+                    if (ratio <= REV_VOL_X) { RevMark r; r.t = b.t; r.cobT = x.cobT; r.idx = x.q; r.side = d; r.nth = ++x.n; r.topIdx = x.topIdx; r.ratio = ratio; r.depth = std::fabs(x.top - x.pe) / std::fabs(x.top - x.ext); r.pvIdx = x.peIdx; revs.push_back(r);
                         char ln[160]; std::snprintf(ln, sizeof ln, "REV,%lld,%s,%lld,%.2f,%.2f,%d", r.t, d > 0 ? "BULL" : "BEAR", r.cobT, r.ratio, r.depth, r.nth); out.push_back(ln);
                         if (x.n >= REV_MAX) { x.done = true; ++x.q; break; } }
                 }
@@ -1008,7 +1028,7 @@ inline std::string statusText(const Engine& E, const std::string& sym, int spb, 
     for (size_t k = nl > 8 ? nl - 8 : 0; k < nl; ++k) o += "LAST" + lvpLine(E.lvp.marks[k]) + "\n";
     o += fibStatus(E);   // (1.5.0)
     o += htfStatus(E);   // (1.7.0)
-    o += "REV_RULES,1.16.0 the Rev candle is a blue-dot candle (Thrust or PIC >= 1.2, low back below the pullback pivot candle's high), its pullback holds a Price Wave Pb / Lvp to be drawn; 1.8.0 CoB pullback Rev: after a drawn CoB, pullback inside the CoB range (no close through the origin, no new extreme); the first bar closing beyond the prior bar (and its own open) is a Rev when the pullback volume before it <= " + std::string("0.5") + "x the CoB wave volume; a new extreme starts the next pullback; up to 3 Revs per CoB, until a close through the origin\nREVS," + std::to_string(E.revs.size()) + "\n";   // (1.8.0)
+    o += "REV_RULES,1.23.0 the Rev candle = the universal trigger on the pullback pivot (expansion after contraction, colour, the pivot + 3 candles within 1 x ATR 8, strong close, close past the candle POC); the pullback volume rule stays; 1.16.0 the Rev candle is a blue-dot candle (Thrust or PIC >= 1.2, low back below the pullback pivot candle's high), its pullback holds a Price Wave Pb / Lvp to be drawn; 1.8.0 CoB pullback Rev: after a drawn CoB, pullback inside the CoB range (no close through the origin, no new extreme); the first bar closing beyond the prior bar (and its own open) is a Rev when the pullback volume before it <= " + std::string("0.5") + "x the CoB wave volume; a new extreme starts the next pullback; up to 3 Revs per CoB, until a close through the origin\nREVS," + std::to_string(E.revs.size()) + "\n";   // (1.8.0)
     const size_t nt = E.lvp.tr.size();
     for (size_t k = nt > 4 ? nt - 4 : 0; k < nt; ++k) { const LvpTrack& x = E.lvp.tr[k]; o += "LVPLOOK," + std::to_string(x.cobT) + "," + (x.side > 0 ? "BULL" : "BEAR") + "," + std::to_string(x.vol) + "," + std::to_string(x.n) + "," + std::to_string(x.lvp) + "," + x.why + "\n"; }
     return o;

@@ -9,6 +9,7 @@
 //  [5] decided once: a run on any prefix gives a subset of the full run's marks, each unchanged (no repaint)
 //  [6] mdbTrig false = the 1.14.0 blue-dot rule (Thrust and PIC 1.20+)      [7] version 1.22.0
 //  [8] (1.22.0) the close past the candle's own volume POC (cpocAt): not loaded = skipped; at the high = no Mub; at the low = no Mdb
+//  [9] (1.23.0, Rassul 14:30 CT "rev - yes") the CoB pullback Rev = the universal trigger on the pullback pivot, with the candle POC; the volume rule stays
 #include "CobSignalLogic.h"
 #include <fstream>
 #include <iostream>
@@ -69,7 +70,7 @@ static void feed(cobs::Engine& E, const std::vector<cobs::Bar>& B, size_t n, boo
 static std::string key(const cobs::MdbMark& m) { char b[96]; std::snprintf(b, sizeof b, "%lld|%d|%lld|%lld|%.6f", m.t, m.side, m.cobT, m.lvpT, m.th); return b; }
 
 int main() {
-    CHECK(std::string(cobs::VERSION) == "1.22.0" && std::string(rgr::VERSION) == "1.2.0", "[7] version 1.22.0, RangeRLogic 1.2.0");
+    CHECK(std::string(cobs::VERSION) == "1.23.0" && std::string(rgr::VERSION) == "1.2.0", "[7] version 1.23.0, RangeRLogic 1.2.0");
     struct M { const char* f; const char* mkt; double tk; } MK[] = { { "cobsignal_es.csv", "ES", 0.25 }, { "lvp_gc_1103.csv", "GC", 0.1 }, { "fib_eu_1105.csv", "EU", 0.00005 } };
     int allT = 0, allL = 0, allLvp = 0;
     for (int inj = 0; inj < 2; ++inj) for (const M& mk0 : MK) {
@@ -132,6 +133,26 @@ int main() {
         CHECK(past, "[8] POC in the middle: every Mub / Mdb closes at least a tick past it");
     }
     CHECK(allT > 0, "[1] trigger Mub / Mdb exist");
+    {   // [9] (1.23.0, Rassul 14:30 CT "rev - yes") the CoB pullback Rev = the universal trigger on the pullback pivot (+ the candle POC)
+        const std::vector<cobs::Bar> B = load("cobsignal_es.csv"); const Ind X = ind(B, 0.25);
+        auto run = [&](int kind, bool trig) { cobs::Engine E; E.setMarket("ES", 0.25, 180); E.stopsRule = false; E.revTrig = trig; const std::vector<cobs::Bar>* pb = &B;
+            if (kind) E.cpocAt = [pb, kind](int k) -> double { if (k < 0 || k >= (int)pb->size()) return NAN; const cobs::Bar& b = (*pb)[(size_t)k];
+                return kind == 1 ? NAN : kind == 2 ? b.h : kind == 3 ? b.l : std::round((b.h + b.l) / 2 / 0.25) * 0.25; };
+            for (const cobs::Bar& b : B) E.addBar(b);
+            return E; };
+        const cobs::Engine T = run(0, true), O = run(0, false), TN = run(1, true), TH = run(2, true), TL = run(3, true);
+        int bad = 0; for (const cobs::RevMark& r : T.revs) { std::string why; if (!rule(B, X, 0.25, r.pvIdx, r.idx, r.side, &why)) { ++bad; std::cerr << "  Rev bar " << r.idx << " (pivot " << r.pvIdx << "): " << why << "\n"; } }
+        auto side = [](const cobs::Engine& E, int d) { std::set<std::pair<long long, long long> > r; for (const cobs::RevMark& m : E.revs) if (m.side == d) r.insert(std::make_pair(m.t, m.cobT)); return r; };
+        std::printf("  ES Rev: trigger %zu (bull %zu / bear %zu), old blue-dot rule %zu; POC at the high %zu / %zu, at the low %zu / %zu\n", T.revs.size(), side(T, 1).size(), side(T, -1).size(), O.revs.size(),
+            side(TH, 1).size(), side(TH, -1).size(), side(TL, 1).size(), side(TL, -1).size());
+        CHECK(!T.revs.empty() && bad == 0, "[9] every Rev passes the independent trigger rule on its pullback pivot (" + std::to_string(bad) + " of " + std::to_string(T.revs.size()) + " fail)");
+        bool vol = true; for (const cobs::RevMark& r : T.revs) if (!(r.ratio <= cobs::REV_VOL_X + 1e-9) || r.nth < 1 || r.nth > cobs::REV_MAX) vol = false;
+        CHECK(vol, "[9] the pullback volume rule (<= 0.5x of the wave) and up to 3 Revs per CoB stay");
+        CHECK(!O.revs.empty(), "[9] revTrig false = the 1.16.0 blue-dot Rev still works");
+        CHECK(side(TN, 1) == side(T, 1) && side(TN, -1) == side(T, -1), "[9] POC not loaded = skipped: the same Revs");
+        CHECK(side(TH, 1).empty() && side(TH, -1) == side(T, -1), "[9] POC at the candle high: no bull Rev, the bear Revs unchanged");
+        CHECK(side(TL, -1).empty() && side(TL, 1) == side(T, 1), "[9] POC at the candle low: no bear Rev, the bull Revs unchanged");
+    }
     std::printf("test_cobsignal_mdb126: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }
