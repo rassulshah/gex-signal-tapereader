@@ -187,7 +187,8 @@ static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.94.0";   // (2.94.0, 2026-12-11 19:08 CT Rassul "go" on the Liquidity Profile column, mockup claude.ai/artifact/NphHm56yUNySHD2fcxszxT): a slot for lsLiquidityColumn (LRA_LCW_ -> LRA_LCR_) LEFT of the Options Profile; with too little room it goes first, then the level strip; nothing else changes
+static const char* DP_VERSION = "2.95.0";   // (2.95.0, Rassul 2026-12-18 08:45 CT GC "the cob says overnight low , but the levels profile doesn't show it") LevelsColumn 1.2.0: inside a merged Key Levels row the session levels come first (ON, London, Asia, prior hour, then PD, PF, weeks) - the chip cut for room is the later one (GC: ONL/LonLO 3661.0 kept, PWL 3662.3 after it)
+// was static const char* DP_VERSION = "2.94.0";   // (2.94.0, 2026-12-11 19:08 CT Rassul "go" on the Liquidity Profile column, mockup claude.ai/artifact/NphHm56yUNySHD2fcxszxT): a slot for lsLiquidityColumn (LRA_LCW_ -> LRA_LCR_) LEFT of the Options Profile; with too little room it goes first, then the level strip; nothing else changes
 // was static const char* DP_VERSION = "2.93.0";   // (2.93.0, 2026-12-10 Rassul "ok. go") a slot for the Liquidity Profile's level strip (LRA_LVW_ -> LRA_LVR_) between the Options Profile and the Key Levels column; the shown key badges published for the other profiles (LRA_PFL_, ProfileBoard.h)
 // was DP_VERSION "2.92.0";   // (2.92.0, Rassul 2026-12-09 13:00 CT "ok build") room for the separate Options Profile (lsOptionsProfile 1.0.0) left of the Key Levels column: its width read from LRA_OPW_, the slot published back as LRA_OPR_
 // was DP_VERSION = "2.91.0";   // (2.91.0, Rassul 2026-12-08 12:33 CT "remove the options column for now .") OPT_COLS false: no options columns (the Limit Profile shows the Key Levels column only)
@@ -3671,6 +3672,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.94.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.95.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }

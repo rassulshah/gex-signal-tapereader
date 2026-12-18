@@ -54,5 +54,25 @@ int main() {
     CHECK(lq(7749.25) == "100" && !rowAt(7749.25)->bid, "the G2 offer joins the ONH/LonHI | G2 row, red");
     CHECK(rowAt(7739.5)->bid, "PFH bids = green");
     CHECK(rk(7755.0) == 0 && lq(7755.0).empty(), "G3: no orders, no rank");
+    {   // (1.2.0, Rassul 2026-12-18 08:45 CT GC "the cob says overnight low , but the levels profile doesn't show it") his GC 8:45 AM key levels
+        // (LRA-KeyLevels-GC.csv), tick 0.1, ATR 4.5 (0.3 ATR = 1.35): ONL/LonLO 3661.0 joins PWL 3662.3's row and now comes FIRST (the chip the
+        // Limit Profile keeps when the row has room for one); PhrL 3668.9 + Open 3669.6 -> PhrL first; PFL 3671.0 alone; PDL + VAL -> PDL | VAL
+        CHECK(std::string(lvc::VERSION) == "1.2.0", "LevelsColumn 1.2.0");
+        std::vector<lvc::In> g = { L(3679.5, "PDL", 0), L(3680.0, "VAL", 0), L(3677.5, "PhrH", 0), L(3671.0, "PFL", 0), L(3669.6, "Open", 0), L(3668.9, "PhrL", 0),
+            L(3662.3, "PWL", 0), L(3661.0, "ONL/LonLO", 0), L(3632.7, "CWL", 0) };
+        for (size_t i = 0; i < g.size(); ++i) g[i].idx = i;
+        const std::vector<lvc::Row> q = lvc::group(g, 0.1, 4.5); std::string all; for (auto& r : q) all += "[" + chips(r) + "] ";
+        std::printf("GC rows %s\n", all.c_str());
+        const lvc::Row* on = nullptr; for (auto& r : q) for (auto& c : r.chips) if (c.text == "ONL/LonLO") on = &r;
+        CHECK(on && on->chips.size() == 2 && on->chips[0].text == "ONL/LonLO" && on->chips[1].text == "PWL", "GC: ONL/LonLO first in the PWL row (was PWL | ONL/LonLO, ONL cut): " + (on ? chips(*on) : std::string("none")));
+        CHECK(on && std::fabs(on->px - 3661.0) < 1e-9, "the row sits at ONL 3661.0 (its first chip)");
+        bool ph = false; for (auto& r : q) if (r.chips.size() == 2 && r.chips[0].text == "PhrL" && r.chips[1].text == "Open") ph = true;
+        CHECK(ph, "PhrL (prior hour) before Open: " + all);
+        bool pv = false; for (auto& r : q) if (chips(r) == "PDL(0) | VAL(1)") pv = true; CHECK(pv, "key before volume unchanged: PDL | VAL");
+        std::vector<lvc::In> h = { L(100.0, "PWH", 0), L(100.1, "PDH", 0), L(100.2, "AsiaHI", 0), L(100.3, "LonHI", 0), L(100.4, "PFH", 0), L(100.5, "PHH", 0), L(100.6, "ONH", 0) };
+        for (size_t i = 0; i < h.size(); ++i) h[i].idx = i;
+        const std::vector<lvc::Row> qh = lvc::group(h, 0.1, 10.0);
+        CHECK(qh.size() == 1 && chips(qh[0]) == "ONH(0) | LonHI(0) | AsiaHI(0) | PHH(0) | PDH(0) | PFH(0) | PWH(0)", "his order: ON, London, Asia, prior hour, PD, PF, PW: " + (qh.empty() ? std::string() : chips(qh[0])));
+    }
     std::printf("RESULT %d passed, %d failed\n", passes, fails); return fails ? 1 : 0;
 }

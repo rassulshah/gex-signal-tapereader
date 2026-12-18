@@ -1,6 +1,6 @@
 #ifndef LS_LEVELS_COLUMN_H
 #define LS_LEVELS_COLUMN_H
-// LevelsColumn.h 1.1.0 (1.1.0: attach reachAtr (0.5 ATR), rank top 10) 1.0.0 (2026-10-27, Rassul approved 13:30-13:39 CT, mockup levels_final.png "i think this is a cleaner approach. build")
+// LevelsColumn.h 1.2.0 (1.2.0: key chips in a row session levels first) 1.1.0 (1.1.0: attach reachAtr (0.5 ATR), rank top 10) 1.0.0 (2026-10-27, Rassul approved 13:30-13:39 CT, mockup levels_final.png "i think this is a cleaner approach. build")
 // SDK-free logic of lsDealerProfile 2.28.0's combined LEVELS + LIQUIDITY column (tested by tests_lvc/test_levelscolumn.cpp):
 //   one row per price: [rank] [liquidity: the big limit orders at the level, "800 + 50"] [level chips] [price] [odds]
 //   * every level type in one column: key price levels, volume levels, gamma levels (+ big unnamed gamma strikes "GEX")
@@ -20,7 +20,8 @@
 #include "LineLevelTag.h"
 
 namespace lvc {
-static const char* const VERSION = "1.1.0";   // (1.1.0, 2026-10-27 14:55-14:58 CT Rassul "rank up to top 10 liquidity levels", "liquidity close to the level" -> 0.5 ATR) attach reach + top-10 rank
+static const char* const VERSION = "1.2.0";   // (1.2.0, Rassul 2026-12-18 08:45 CT GC "the cob says overnight low , but the levels profile doesn't show it": ONL/LonLO 3661.0 shared a row with PWL 3662.3 and its chip was cut) key chips in a row in his level order - session levels first (ON, London, Asia, prior hour, then prior day, prior full, weeks, the rest)
+// was static const char* const VERSION = "1.1.0";   // (1.1.0, 2026-10-27 14:55-14:58 CT Rassul "rank up to top 10 liquidity levels", "liquidity close to the level" -> 0.5 ATR) attach reach + top-10 rank
 static const double TAG_ATR = 0;          // (15:4x CT Rassul chose HIS rule over 0.5 ATR) 0 = no extra reach: the order's level comes from lsLiquidityProfile's LineLevelTag - ONE-SIDED, from the level out to 1 ATR BEYOND it (PDH up to PDH + 1 ATR, PDL down to PDL - 1 ATR), never inside
 static const int MAX_RANK = 10;           // ranks 1-10; an 11th+ row keeps its bar in the column but no number
 enum Fam { KEY = 0, VOLUME = 1, GAMMA = 2 };
@@ -66,6 +67,20 @@ inline double mergeTol(double tick, double atr)
     const double a = (std::isfinite(atr) && atr > 0) ? MERGE_ATR * atr : 0.0;
     return std::max(MERGE_TICKS * (tick > 0 ? tick : 0.0), a);
 }
+// (1.2.0) the order of KEY chips inside one row = his level order (SweepCob / Stop Spike levelRank): ON, London, Asia, prior hour, then prior day,
+// prior full session, weeks, the rest (Open, unknown). A chip ranks by its best token ("PFH/PDH" = PD). Same rank = the higher price first, as before.
+inline int keyPri(const std::string& t)
+{
+    auto is = [&](const char* a) { return t.compare(0, std::string(a).size(), a) == 0; };
+    if (is("ON")) return 0;
+    if (is("Lon") || t == "LHI" || t == "LLO") return 1;
+    if (is("Asia") || t == "AHI" || t == "ALO") return 2;
+    if (t == "PHH" || t == "PHL" || is("Phr")) return 3;
+    if (is("PD") && t.size() == 3) return 4;
+    if (is("PF") && t.size() == 3) return 5;
+    if ((is("PW") || is("CW")) && t.size() == 3) return 6;
+    return 9;
+}
 // rows, top (highest price) first; neighbours within tol (of the row's first member) join it
 inline std::vector<Row> group(const std::vector<In>& in, double tick, double atr)
 {
@@ -93,6 +108,11 @@ inline std::vector<Row> group(const std::vector<In>& in, double tick, double atr
                 if (txt.empty()) continue;
                 Chip c; c.fam = fam; c.text = txt; c.col = L.col; c.member = R.members[m]; R.chips.push_back(c);
             }
+        {   // (1.2.0) the KEY chips (they come first) in his level order, stable
+            size_t nk = 0; while (nk < R.chips.size() && R.chips[nk].fam == KEY) ++nk;
+            auto pri = [&](const Chip& c) { int p = 99; for (const std::string& t : tokens(c.text)) p = std::min(p, keyPri(t)); return p; };
+            std::stable_sort(R.chips.begin(), R.chips.begin() + (long)nk, [&](const Chip& a, const Chip& b) { return pri(a) < pri(b); });
+        }
         R.px = R.chips.empty() ? in[R.members.front()].px : in[R.chips.front().member].px;
     }
     rows.erase(std::remove_if(rows.begin(), rows.end(), [](const Row& R) { return R.chips.empty(); }), rows.end());
