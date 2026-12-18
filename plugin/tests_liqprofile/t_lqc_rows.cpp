@@ -1,4 +1,4 @@
-// t_lqc_rows.cpp -- lsLiquidityColumn 1.2.0 on the mock SDK: the ROWS. An ES Rly 100 -> 112 with big bids in the pullback zone (103.50, 105.25),
+// t_lqc_rows.cpp -- lsLiquidityColumn 1.2.0 on the mock SDK: the ROWS (1.11.0: only rows still in play are drawn). An ES Rly 100 -> 112 with big bids in the pullback zone (103.50, 105.25),
 // big offers past the high (114.50 = 1.21 ext with ONH inside, 117.25) and big bids at PDH (94.25); price dips into the 105-106 box (a fill of
 // 10 lots) and stays there (DURING: white outline, "10F 0P · 60 left" with a new 30-lot bid), then closes back above it (AFTER: "A 4.0x",
 // "10F 0P · 30 new"); the target rows ("ONH 4.6x", "1.21 · 40 · <time>"), the level row ("PDH" green), the Levels Read feed LRA_PFQ_ (no
@@ -84,6 +84,22 @@ int main() {
     CHECK(p5 && p5->st == 'A' && !p5->during && p5->ratio == r5 && p5->filled == 10 && p5->rest.fresh == 30 && p5->rest.lots == 60);
     CHECK(p5 && lqn::label(*p5) == "A " + lqp::ratioText(r5) && lqn::inside(*p5) == "10F 0P \xB7 30 new" && hasText(es, "A " + lqp::ratioText(r5)) && hasText(es, "10F 0P \xB7 30 new"));
     {   bool green = false; for (const mock::Draw& d : es.draws) if (d.type == "box" && d.color == C_TR_G && d.pat == PAT_HOLLOW) green = true; CHECK(green); }
+    {   // (LiquidityColumn 1.11.0, Rassul 2026-12-18 08:17 / 08:24 CT "liquidity that is no longer in play is what is also creating noise") the
+        // column draws a row only while big orders still rest in it: a B row ("B 3.3x" / "141F 40P \xB7 0 left"), a P row and a level row whose
+        // bids were all pulled ("120 pulled ...") are hidden; the A row with 60 lots still resting stays
+        mock::current = &es; es.draws.clear(); x->draw(); const int base = S->colGone;
+        const std::vector<lqn::Row> keep = S->rows; const lqn::Row a = *row(S, lqn::PB, 105);
+        lqn::Row b = a; b.lo = 108.0; b.hi = 109.0; b.st = 'B'; b.ratio = 3.3; b.filled = 141; b.pulled = 40; b.rest = lqn::Rest();
+        lqn::Row q = a; q.lo = 109.0; q.hi = 110.0; q.st = 'P'; q.ratio = 2.2; q.filled = 7; q.pulled = 33; q.rest = lqn::Rest();
+        lqn::Row g = a; g.kind = lqn::LV; g.tag = "AHI"; g.st = 0; g.during = false; g.lo = 110.0; g.hi = 111.0; g.ratio = 1.8; g.rest = lqn::Rest(); g.rest.leftAt = (long long)now - 600; g.rest.leftLots = 120; g.rest.leftP = 120;
+        lqn::Row live = a; live.lo = 111.0; live.hi = 112.0; live.st = 0; live.during = false; live.ratio = 2.6; live.rest = lqn::Rest(); live.rest.lots = 44; live.rest.oldest = (long long)now - 900; live.tag = "LLO"; live.kind = lqn::LV;
+        CHECK(!lqn::inPlay(b) && !lqn::inPlay(q) && !lqn::inPlay(g) && lqn::inPlay(live) && lqn::inPlay(a));
+        S->rows.push_back(b); S->rows.push_back(q); S->rows.push_back(g); S->rows.push_back(live);
+        mock::current = &es; es.draws.clear(); x->draw();
+        CHECK(S->colGone == base + 3);
+        CHECK(!hasText(es, "B 3.3x") && !hasText(es, lqn::inside(b)) && !hasText(es, lqn::label(q)) && !hasText(es, lqn::inside(g)) && !hasText(es, lqn::label(g)));
+        CHECK(hasText(es, lqn::label(live)) && hasText(es, lqn::inside(live)) && hasText(es, lqn::label(a)));
+        S->rows = keep; mock::current = &es; es.draws.clear(); x->draw(); CHECK(S->colGone == base); }
     // ---- the event file: TR for the A, LP for the history; the status lines
     wait(5100); cyc(x, es);
     const std::string ev = root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn/ES-ESZ26-180-" + lqYmd((long long)now) + "-events.csv";

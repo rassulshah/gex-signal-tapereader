@@ -153,5 +153,15 @@ int main() {
         lqn::Row d = a; d.st = 0; d.during = true; d.lo = 101; d.hi = 102; d.ratio = 1.5;                       // being tested on c's box
         const std::vector<lqn::Row> o = lqn::oneRowPerBox({a, b, c, d});
         CHECK(o.size() == 2 && o[0].during && o[0].lo == 101 && o[1].tag == "ONL" && o[1].lo == 100); }   // (review) one row per box: tested > live > trace
+    {   // (1.4.0, Rassul 2026-12-18 08:17 / 08:24 CT) inPlay: big orders resting now, and not B / P / ?
+        CHECK(std::string(lqn::VERSION) == "1.4.0");
+        lqn::Row r; r.rest.lots = 20; CHECK(lqn::inPlay(r));                              // live, "20 \xB7 7:59 PM"
+        r.during = true; CHECK(lqn::inPlay(r));                                            // being tested, lots left
+        r.rest.lots = 0; CHECK(!lqn::inPlay(r));                                           // "32F 24P \xB7 0 left"
+        r.during = false; r.rest.leftAt = 1000; r.rest.leftLots = 15; r.rest.leftP = 15; CHECK(!lqn::inPlay(r));   // "15 pulled 8:15"
+        r.rest.leftP = 0; r.rest.leftF = 0; CHECK(!lqn::inPlay(r));                       // "15 gone"
+        lqn::Row h; h.st = 'A'; h.rest.lots = 60; h.rest.fresh = 30; CHECK(lqn::inPlay(h));   // held, orders still there ("10F 0P \xB7 30 new")
+        h.st = 'H'; h.rest.lots = 3; CHECK(lqn::inPlay(h)); h.rest.lots = 0; CHECK(!lqn::inPlay(h));
+        for (char c : { 'B', 'P', '?' }) { lqn::Row x; x.st = c; x.rest.lots = 50; CHECK(!lqn::inPlay(x)); } }   // broke / pulled / no feed: never, even with new orders
     std::printf("%s: %d checks, %d failed\n", fails ? "FAILED" : "ALL PASS", checks, fails); return fails ? 1 : 0;
 }

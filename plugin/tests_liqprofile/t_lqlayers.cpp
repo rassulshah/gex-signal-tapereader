@@ -115,7 +115,7 @@ int main() {
     S->statusMs = -100000; mock::current = &es; x->calc(0);
     {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-180.txt");
         CHECK(st.find("COLUMN_LAYERS,3-hour rows off on the 3-minute chart (1.12.0),regular 0 kept (drawn 0, no room 0)") != std::string::npos);
-        CHECK(st.find("LiquidityColumn 1.10.0 (engine LiqProfile 1.15.0)") == 0); }
+        CHECK(st.find("LiquidityColumn 1.11.0 (engine LiqProfile 1.15.0)") == 0); }
     // (1.13.0) the resting big orders per box for Session Candles (LRA_LQB_): bids 30 at 103-104, bids 50 at 98-99, offers 35 at 124-125
     {   S->boardMs = -100000; cyc(x, es); std::string v; const bool got = bb::bbGet(K("LRA_LQB_", es), v);
         CHECK(got && v.find("1,103,30") != std::string::npos);

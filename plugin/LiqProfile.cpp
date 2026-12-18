@@ -197,7 +197,7 @@ struct LQState {
     long long statusMs = -100000, drawPre = 0, drawPost = 0; bool sawPre = false; std::string lastErr;
     // (1.6.1) the column (lsLiquidityColumn): the published wave's boxes / LPoc (also the LRA_LCD_ record), where and what it drew
     int kPub = -1; bool colOk = false; lqc::Col col; lqc::View view; cb::Peers peers;
-    std::string colPlace = "not drawn yet", lpocWhy = "-"; int colBoxes = 0, colSkipped = 0; bool lpocDrawn = false; long long colWMs = -100000;
+    std::string colPlace = "not drawn yet", lpocWhy = "-"; int colBoxes = 0, colSkipped = 0, colGone = 0; bool lpocDrawn = false; long long colWMs = -100000;
     // (1.7.0) the column's rows, the level rows' memory, the LPoc history (LRA_LPC_), its params and its event file
     std::vector<lqn::Row> rows; lqn::LvMem lvMem; lqn::LpHist lph; double tolAtr = lqn::TLPOC_ATR_DEF; int normN = 0; std::string colParamWhy = "not read yet"; long long colParamMs = -100000, colParamStamp = -2;
     std::string evPath; long long evRowsAt = -1; std::set<std::string> evHave; std::string evBuf; long long evFails = 0, evLines = 0, evMs = -100000; bool evWriter = false; int rowsP = 0, rowsT = 0, rowsL = 0, rowsDuring = 0; long long rowsAt = -1; std::vector<std::pair<long long, double> > lpNew;
@@ -1190,7 +1190,7 @@ static const COLOR LC_H3 = 0x001D4ED8, LC_H3T = 0x0093B4FF, LC_REG_G = 0x0016422
 static const COLOR LC_VIOLET = 0x006A55B8, LC_VIOLET_DIM = 0x00403560, LC_LPOC = 0x00A78BFA, LC_RATIO = 0x00C4B5FD, LC_HEAD = 0x00E6E8EC,
                    LC_MUT = 0x008A909C, LC_SEP = 0x002C313D, LC_LINE = 0x004B5563;
 void LiqProfile::drawColumn(LQState& S) {
-    S.colBoxes = 0; S.colSkipped = 0; S.h3Drawn = S.h3Arrows = S.h3Skipped = S.regDrawn = S.regHidden = 0; S.lpocDrawn = false; S.lpocWhy = "-"; S.tgDrawn = false; S.tgWhy = std::isfinite(S.tgNow.px) ? "-" : "none";
+    S.colBoxes = 0; S.colSkipped = 0; S.colGone = 0; S.h3Drawn = S.h3Arrows = S.h3Skipped = S.regDrawn = S.regHidden = 0; S.lpocDrawn = false; S.lpocWhy = "-"; S.tgDrawn = false; S.tgWhy = std::isfinite(S.tgNow.px) ? "-" : "none";
     RCT pane; pane.getPaneRect(false);
     const int top = (int)pane.top, bot = (int)pane.bottom;
     bb::Rect R; std::string v;
@@ -1274,8 +1274,9 @@ void LiqProfile::drawColumn(LQState& S) {
     // (1.7.0) every row at its price: the pullback and target boxes (purple; a target dimmed once the run started), the level rows (green bids /
     // red offers); inside: lots resting now and since when, or during a touch the lots filled / pulled so far (white outline), or after it the
     // letter's lots; the label left of the row
-    double maxR = 0; for (const lqn::Row& r : S.rows) maxR = std::max(maxR, r.ratio);
+    double maxR = 0; for (const lqn::Row& r : S.rows) if (lqn::inPlay(r)) maxR = std::max(maxR, r.ratio);   // (1.11.0) the bars scale to the rows drawn
     for (const lqn::Row& r : S.rows) {
+        if (!lqn::inPlay(r)) { ++S.colGone; continue; }   // (LiquidityColumn 1.11.0, Rassul 2026-12-18 08:17 / 08:24 CT) only liquidity still in play: no B / P / ? rows, no row whose orders all left
         const int ya = Y(r.hi), yb = Y(r.lo);
         if (std::max(ya, yb) < yTop || std::min(ya, yb) > yBot) continue;
         int t0 = std::max(yTop, std::min(ya, yb)) + 1, t1 = std::min(yBot, std::max(ya, yb)) - 1; if (t1 < t0) t1 = t0;
@@ -1383,7 +1384,7 @@ std::string LiqProfile::columnStatus(const LQState& S) const {
        + ",normals in file " + std::to_string(S.normN) + "\nCOLUMN_BOXES";
     for (int i = 0; i < lqc::ZONE; ++i) { o += ","; if (c.st[i]) o += std::string(1, c.st[i]) + " " + lqp::ratioText(c.tr[i]) + " (live " + lqp::ratioText(w.ratio[i]) + ")"; else o += lqp::ratioText(w.ratio[i]); if (w.shown[i]) o += "*"; if (w.hl[i]) o += "h"; }
     o += "\nCOLUMN_LPOC," + (std::isfinite(w.lpoc) ? lqc::priceText(w.lpoc, lqc::decimalsOf(S.tick)) + " box " + std::to_string(w.lbox) + (w.fallback ? std::string(" (no highlighted box: the busiest price to the 50%)") : " (first highlighted " + std::to_string(w.first) + ")") + (std::isfinite(w.lpoc0) ? " (80% rule: moved up from " + lqc::priceText(w.lpoc0, lqc::decimalsOf(S.tick)) + ")" : std::string()) : std::string("none"))
-       + ",line " + (S.lpocDrawn ? std::string("drawn") : S.lpocWhy) + ",boxes drawn " + std::to_string(S.colBoxes) + ",labels skipped " + std::to_string(S.colSkipped) + "\n";
+       + ",line " + (S.lpocDrawn ? std::string("drawn") : S.lpocWhy) + ",boxes drawn " + std::to_string(S.colBoxes) + ",not in play (hidden) " + std::to_string(S.colGone) + ",labels skipped " + std::to_string(S.colSkipped) + "\n";
     // (1.7.0) the rows, the LPoc history for Price Wave, the params, the event file
     o += "COLUMN_ROWS,pullback " + std::to_string(S.rowsP) + ",target " + std::to_string(S.rowsT) + ",level " + std::to_string(S.rowsL) + ",being tested " + std::to_string(S.rowsDuring);
     for (const lqn::Row& r : S.rows) o += " | " + std::string(r.kind == lqn::PB ? "P" : r.kind == lqn::TG ? "T" : "L") + " " + lqc::priceText(r.lo, lqc::decimalsOf(S.tick)) + "-" + lqc::priceText(r.hi, lqc::decimalsOf(S.tick)) + " " + lqn::label(r) + " [" + lqn::inside(r) + "]";

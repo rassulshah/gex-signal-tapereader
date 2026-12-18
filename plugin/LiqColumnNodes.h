@@ -32,7 +32,8 @@
 
 namespace lqn {
 
-static const char* const VERSION = "1.3.0";   // 1.3.0 (Rassul 2026-12-15 08:19-08:59 CT "i want to see other liquidity levels , perhaps in a lighter shade", "build out the htf liquidity on the ltf which should be blue", "show mockup", "Yes build"; liquidity-layers-mockup v1.0): two more layers - REGULAR rows (every other big-order cluster: regularRows) and the 3-HOUR column's rows on the 3-minute column (H3Row, encH3 / decH3 / h3Of, LRA_HTR_)
+static const char* const VERSION = "1.4.0";   // 1.4.0 (Rassul 2026-12-18 08:17 CT "i want to make the liquidy profile filtered more so it is more actionable, it should only display pullback target (1.68)  and level liqudiity , but this looks noisy", 08:24 "the broken lqiudity and pulled liquidity , bascially liquidity that is no longer in play is what is also creating noise"; liquidity-in-play mockup v1.0): inPlay() - the column draws a row only while big orders still rest in it
+// was static const char* const VERSION = "1.3.0";   // 1.3.0 (Rassul 2026-12-15 08:19-08:59 CT "i want to see other liquidity levels , perhaps in a lighter shade", "build out the htf liquidity on the ltf which should be blue", "show mockup", "Yes build"; liquidity-layers-mockup v1.0): two more layers - REGULAR rows (every other big-order cluster: regularRows) and the 3-HOUR column's rows on the 3-minute column (H3Row, encH3 / decH3 / h3Of, LRA_HTR_)
 // was static const char* const VERSION = "1.2.2";   // 1.2.2 (2026-12-15, lsLiquidityColumn 1.5.0, review): restIn on the 3-hour chart counts an order as resting after the box rest (Tracker::restAllBox, 5 min), as its boxes; the 3-minute chart unchanged
 // was static const char* const VERSION = "1.2.1";   // 1.2.1 (Rassul 2026-12-13 21:15 CT "how come no liquidity" - HG read "8 gone 8:59 PM": 8:59 PM was the IRT
 //   restart, not the order leaving): an order reloaded after a restart (not yet heard of again, lqp::Open::conf false) counts as RESTING in the row
@@ -157,6 +158,13 @@ inline std::string label(const Row& r) {
     std::string o; if (r.st) { o += r.st; o += ' '; }
     if (!r.tag.empty()) o += r.tag + " ";
     return o + lqp::ratioText(r.ratio);
+}
+// (1.4.0) a row still IN PLAY: big orders rest in it now (live, being tested with lots left, or held - A / H - with orders still there).
+// Not in play: B (broke), P (pulled), ? (no feed), or every order gone ("0 left", "pulled", "filled", "gone"). Only the DRAWING uses it:
+// the rows, the event lines, the nightly and the LRA_LQB_ post keep every row.
+inline bool inPlay(const Row& r) {
+    if (r.st == 'B' || r.st == 'P' || r.st == '?') return false;
+    return r.rest.lots > 0;
 }
 // the support side of a row: bids hold price up (lqp::judge's `support`)
 inline bool support(const Row& r) { return r.side == 1; }
