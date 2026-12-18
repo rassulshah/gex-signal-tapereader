@@ -954,3 +954,24 @@ Rassul 16:44 "when i say cob had a stop run , i mean that the downwave prior to 
   - version literals 2.5.0 -> 2.6.0;
   - MinGW at baseline (SweepCob 8, SweepCobZig 10, PriceWaveHTF 10; BlockProfile / LiqProfile / LiquidityColumn / MoneyFlow / Momentum unchanged).
   - No separate review (small change).
+
+## Price Wave 2.6.1 - the stop runs of every session on the chart (2026-12-17)
+Rassul 18:14-18:19 (ES 3:03 PM high, CL 10:39 AM high and 9:21 AM low, ES Dec 14 3:03 PM low) "its a high right ?", "fix it", "here is another example", "another example".
+- The bug: the SR badges were worked out for the current session only. The previous session's were kept only when IRT was open at the 5 PM roll, so:
+  - IRT reopened in the evening lost the day's badges;
+  - older days never had any, though a Cob (2.6.0) needs one.
+- The fix:
+  - every earlier session on the chart is worked out once (up to 40 per pass) from its own candles and its own key levels (the engine's, since the levels file has rolled), with its Cob origins, and kept (bsrPast, by the session's 5 PM start);
+  - a session this run saw live keeps the badges it had at the roll (keys-file levels);
+  - all of them are drawn where they are on screen;
+  - the status line LRA_BSR_ shows "earlier sessions N".
+- Replay (store bars, engine levels):
+  - ES Dec 17: SRc HOD 3:03 PM (7276.75 over the 3:00 high 7270, 41,763 lots, closed 7266);
+  - CL Dec 17: SR LOD 9:21 + c 9:24, SR HOD 10:39 + c 10:45;
+  - ES Dec 14: SRc PDL 3:03 PM (low 7038.75, 27,509 lots).
+- Tests:
+  - t_bsr_host198 13 (+ a fresh start in the new session: the old session's SR PDL / AsiaLO, SRc ONL / LonLO / LOD worked out and drawn);
+  - t_done2007, t_srb, t_gate2000, t_gateh2000, t_cbxal1997, t_dt1994, t_htl1993, t_ovr2005, t_cobsr260, t_kl1995, t_ma2006, t_pwd1997 pass;
+  - version literals 2.6.0 -> 2.6.1;
+  - MinGW at baseline.
+  - No separate review (small change).

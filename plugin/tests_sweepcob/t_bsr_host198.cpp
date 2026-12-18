@@ -54,6 +54,17 @@ int main() {
         chk(S->bsrPrevM.size() == 7 && S->bsrM.empty(), "the new session's first candle closed: yesterday's 7 badges frozen, none today yet");
         sync(1); hg.draws.clear(); x->draw();
         chk(countText(hg, "SR") == 2 && countText(hg, "c") == 2 && countText(hg, "SRc") == 3, "the frozen badges are still drawn after the roll");
+        {   // (2.6.1, Rassul 2026-12-17 18:14-18:19 CT "fix it": IRT reopened after the 5 PM roll lost the day's badges) a fresh start on the same chart in
+            // the new session works the old session out from its own candles and the engine's key levels
+            mock::Host h2 = hg; h2.data = nullptr; h2.draws.clear(); mock::current = &h2;
+            SweepCobZig* y = static_cast<SweepCobZig*>(CreateExtension());
+            y->calc(0); burn(1.2); y->calc(0); burn(1.2); y->calc(0);
+            SWState* S2 = y->slot_.get(y, false);
+            size_t np = 0; std::string g2; if (S2) for (const auto& kv : S2->bsrPast) for (const spm::Mark& m : kv.second) { if (!m.c) { ++np; g2 += std::string(m.self ? "SRc" : "SR") + "[" + m.lvl + "] "; } }
+            sync(1); h2.draws.clear(); y->draw();
+            std::printf("  fresh start after the roll: %s| drawn SR %d SRc %d c %d\n", g2.c_str(), countText(h2, "SR"), countText(h2, "SRc"), countText(h2, "c"));
+            chk(S2 && S2->bsrM.empty() && np >= 4 && countText(h2, "SR") + countText(h2, "SRc") >= 4, "a fresh start in the new session: the old session's stop runs worked out and drawn");
+            y->destroy(); delete y; mock::current = &hg; }
         hg.bars.pop_back(); hg.bars.pop_back(); hg.bars.pop_back(); swcTestClock = (long long)hg.bars.back().time + 1200;
         burn(1.2); x->calc(0); burn(1.2); x->calc(0);
         chk(S->bsrM.size() == 7 && S->bsrPrevM.empty(), "back to the old session (test only): recomputed, nothing frozen"); }

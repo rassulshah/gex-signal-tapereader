@@ -44,7 +44,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.6.0";   // 2.6.0 a Cob needs a stop run on the wave before it (srBefore; Rassul 2026-12-17 16:44-16:48 CT)
+static const char* const VERSION = "2.6.1";   // 2.6.1 the previous session's SR badges after a fresh start (Rassul 2026-12-17 18:16 CT "fix it")
+// was static const char* const VERSION = "2.6.0";   // 2.6.0 a Cob needs a stop run on the wave before it (srBefore; Rassul 2026-12-17 16:44-16:48 CT)
 // was static const char* const VERSION = "2.5.0";   // 2.5.0 the stop run at every Cob origin (BarStopRun 1.5.0 cobRuns, nearestSwept; Rassul 2026-12-17 15:13 / 15:32 CT)
 // was static const char* const VERSION = "2.4.2";   // 2.4.2 the SR badges white (green / red text) and on the banner board (LRA_SRX_) so lsHodLod keeps off them (Rassul 2026-12-17 15:13 CT)
 // was static const char* const VERSION = "2.4.1";   // 2.4.1 BarStopRun 1.4.0: the climax spike SR candle (Rassul 2026-12-17 13:52 "go")

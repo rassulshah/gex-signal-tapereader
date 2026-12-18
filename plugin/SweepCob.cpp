@@ -125,7 +125,7 @@ struct SWState {
     std::map<long long, std::pair<long long, long long> > srhBS;   // (1.52.0) closed bar t -> its buy / sell volume (IRT volume at price), newest 2000
     spm::Reader ssm;   // (1.60.0) the Stop Spike journals of this market / bar size (the SR / SRc / c badges)
     srh::Run srhRun;   // (1.53.0) this market's latest Stop Run (the SR badge on the price chart)
-    std::vector<spm::Mark> bsrM, bsrPrevM; bool bsrOn = false; size_t bsrN = (size_t)-1; long long bsrLastT = 0, bsrKeyMs = LLONG_MIN, bsrSS = LLONG_MIN; std::string bsrInfo;   // (1.96.0) BarStopRun.h: the badges when no Stop Spike journal of today exists
+    std::vector<spm::Mark> bsrM, bsrPrevM; std::map<long long, std::vector<spm::Mark> > bsrPast; bool bsrOn = false; size_t bsrN = (size_t)-1; long long bsrLastT = 0, bsrKeyMs = LLONG_MIN, bsrSS = LLONG_MIN; std::string bsrInfo;   // (1.96.0) BarStopRun.h: the badges when no Stop Spike journal of today exists   // (2.6.1) bsrPast: every earlier session's stop runs on the chart, by its 5 PM start, worked out once
     std::vector<std::pair<std::string, double> > srhKeys; long long srhKeyMs = -100000; srh::Par srhPar; long long srhParMs = -100000; std::string srhWhy = "not read yet";
     std::string rsbKey, rsbVal, srbKey, srbVal; long long rsbMs = -100000, srbMs = -100000;   // (1.54.2) the RS box / Stop Run box rectangles on the banner board (LRA_RSB_ / LRA_SRB_) so lsHodLod's Stops / Swept chips keep off them
     std::string srxKey, srxVal; long long srxMs = -100000;   // (2.4.2) the SR badges' rectangles on the banner board (LRA_SRX_), re-set on change or every 10 s
@@ -225,7 +225,7 @@ bool SWC_CLASS::identify(SWState& S) {
         S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true; S.htlPost.clear(); S.htlPostSym.clear(); S.dl.clear(); S.dlTry.clear(); S.dt.clear();   /* (1.99.4) another contract / bar size: its deltas */ S.recArmMs = swcSteady(); S.testLoaded = false; S.tlKeep.clear(); S.keepHave.clear(); S.tlKeepPath.clear(); S.lpcSeen = false;
         ++S.gen; S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(mkt, tick, spb); S.raw.clear(); S.off = 0; S.haveForm = false; S.lastStatus.clear(); S.vOk = false; S.recW = 0; S.recLoaded = false;
         S.fp.clear(); S.ofAt.clear(); S.ofN = 0; S.ofMs = -100000; S.book = pof::Book(); S.bookSize = -1; S.bookMs = -100000;
-        S.srhBS.clear(); S.srhKeys.clear(); S.srhKeyMs = -100000; S.srhPar = srh::Par(); S.srhParMs = -100000; S.srhRun = srh::Run(); S.ssm.reset(); S.bsrM.clear(); S.bsrPrevM.clear(); S.bsrOn = false; S.bsrN = (size_t)-1; S.bsrLastT = 0; S.bsrKeyMs = LLONG_MIN; S.bsrSS = LLONG_MIN; S.bsrInfo.clear();   // (1.54.1 review) another market / contract / bar size: no candle volumes, levels or stop run carried over (the volume cache is keyed by bar time, which overlaps)
+        S.srhBS.clear(); S.srhKeys.clear(); S.srhKeyMs = -100000; S.srhPar = srh::Par(); S.srhParMs = -100000; S.srhRun = srh::Run(); S.ssm.reset(); S.bsrM.clear(); S.bsrPrevM.clear(); S.bsrPast.clear(); S.bsrOn = false; S.bsrN = (size_t)-1; S.bsrLastT = 0; S.bsrKeyMs = LLONG_MIN; S.bsrSS = LLONG_MIN; S.bsrInfo.clear();   // (1.54.1 review) another market / contract / bar size: no candle volumes, levels or stop run carried over (the volume cache is keyed by bar time, which overlaps)
         // (1.48.0 review) another market / bar size: no letters carried over (bar times overlap)
     }
     return true;
@@ -960,7 +960,7 @@ void SWC_CLASS::srhPublish(SWState& S, long long ms) {
             const long long ssLast = bsr::sessStartOf(lastT), clk = swcClockLocal(), ssClk = clk > 0 ? bsr::sessStartOf(clk) : LLONG_MIN;
             const bool rolling = clk > 0 && ssClk > ssLast && clk - ssClk < 30 * 60;
             if (!rolling && (S.bsrN != S.E.B.size() || S.bsrLastT != lastT || S.bsrKeyMs != S.srhKeyMs)) {
-                if (S.bsrSS != LLONG_MIN && S.bsrSS != ssLast) { if (ssLast > S.bsrSS) S.bsrPrevM = S.bsrM; else S.bsrPrevM.clear(); S.bsrM.clear(); }
+                if (S.bsrSS != LLONG_MIN && S.bsrSS != ssLast) { if (ssLast > S.bsrSS) { S.bsrPrevM = S.bsrM; S.bsrPast[S.bsrSS] = S.bsrM; } else { S.bsrPrevM.clear(); S.bsrPast.erase(ssLast); } S.bsrM.clear(); }
                 S.bsrSS = ssLast;
                 S.bsrN = S.E.B.size(); S.bsrLastT = lastT; S.bsrKeyMs = S.srhKeyMs;
                 std::vector<bsr::Bar> BB; const size_t from = S.E.B.size() > 2000 ? S.E.B.size() - 2000 : 0; BB.reserve(S.E.B.size() - from);
@@ -980,12 +980,41 @@ void SWC_CLASS::srhPublish(SWState& S, long long ms) {
                     if (!CR.empty()) { S.bsrM.insert(S.bsrM.end(), CR.begin(), CR.end());
                         std::sort(S.bsrM.begin(), S.bsrM.end(), [](const spm::Mark& a, const spm::Mark& b) { return a.t != b.t ? a.t < b.t : a.c < b.c; }); }
                 }
+                // (2.6.1, Rassul 2026-12-17 18:14-18:19 CT ES 3:03 PM, CL 10:39 / 9:21 AM, ES Dec 14 2:57 PM "its a high right ?", "fix it", "another example":
+                // the SR badges were worked out for this session only and kept for the previous one only when this run saw the 5 PM roll - IRT reopened in
+                // the evening lost the day's, and older days had none, while a Cob needs one) every earlier session on the chart is worked out ONCE from its
+                // own candles and its own key levels (the engine's: the levels file has rolled), with its Cob origins, and kept (frozen); a session this run
+                // saw live keeps the badges it had at the roll
+                {   int p = (int)S.E.B.size() - 1, nNew = 0;
+                    while (p > 30 && nNew < 40) {
+                        while (p >= 0 && S.E.B[(size_t)p].t > ssLast) --p;
+                        if (p <= 30) break;
+                        const long long ss = bsr::sessStartOf(S.E.B[(size_t)p].t);
+                        int q0 = p; while (q0 > 0 && S.E.B[(size_t)q0 - 1].t > ss) --q0;
+                        if (!S.bsrPast.count(ss) && p - q0 >= 30) {
+                            std::vector<bsr::Bar> PB; const int f2 = std::max(0, p + 1 - 2000); PB.reserve((size_t)(p + 1 - f2));
+                            for (int q = f2; q <= p; ++q) { const swc::Bar& b = S.E.B[(size_t)q]; bsr::Bar x; x.t = b.t; x.o = b.o; x.h = b.h; x.l = b.l; x.c = b.c; x.v = b.v; PB.push_back(x); }
+                            std::vector<bsr::Lv> PL;
+                            if ((int)S.E.cls.size() > p) { const auto it = S.E.L.find(S.E.cls[(size_t)p].sess); if (it != S.E.L.end()) for (const auto& kv : it->second) { bsr::Lv v; v.name = kv.first; v.px = kv.second; PL.push_back(v); } }
+                            std::vector<spm::Mark> PM = bsr::calls(PB, PL, S.spb, om, S.tick);
+                            std::vector<bsr::CobO> PC;
+                            for (const swc::Wave& w : S.E.W) { if (!w.cob || w.s < q0 || w.s > p) continue;
+                                const std::pair<std::string, double> ns = S.E.nearestSwept(w); if (ns.first.empty()) continue;
+                                bsr::CobO c; c.t = S.E.B[(size_t)w.s].t; c.side = -w.dir; c.px = ns.second; c.name = ns.first; PC.push_back(c); }
+                            const std::vector<spm::Mark> PR = bsr::cobRuns(PB, PC, S.tick, PM);
+                            PM.insert(PM.end(), PR.begin(), PR.end());
+                            std::sort(PM.begin(), PM.end(), [](const spm::Mark& a, const spm::Mark& b) { return a.t != b.t ? a.t < b.t : a.c < b.c; });
+                            S.bsrPast[ss] = PM; ++nNew;
+                        }
+                        p = q0 - 1; if (p < 0) break;
+                    }
+                }
                 auto hm = [](long long t) { const long long d = ((t % 86400) + 86400) % 86400; char b[16]; std::snprintf(b, sizeof b, "%02lld:%02lld", d / 3600, (d % 3600) / 60); return std::string(b); };
                 int nl = 0; for (const bsr::Lv& v : LV) if (bsr::sideOf(v.name)) ++nl;   // (review) the stop-run levels only
                 std::string info = "on," + std::to_string(nl) + " levels,BV " + std::to_string(bsr::BV_MIN) + " or BVMax " + std::to_string(bsr::BVMAX_MIN) + " or VolTH 2.0x up,runs";   // (1.98.0) BarStopRun 1.2.0; (2.4.0) 1.3.0 + VolTH 2.0x and more than the candle before
                 int nr = 0; for (const spm::Mark& m : S.bsrM) if (!m.c) { if (++nr <= 6) info += " " + std::string(m.self ? "SRc " : "SR ") + hm(m.t) + " " + m.lvl; }
                 if (!nr) { info += " none"; }
-                info += ",cob origins " + std::to_string(nCob) + ",turned away";
+                info += ",cob origins " + std::to_string(nCob) + ",earlier sessions " + std::to_string(S.bsrPast.size()) + ",turned away";
                 int nw = 0; for (size_t q = W.size(); q-- > 0 && nw < 4; ++nw) info += " " + hm(W[q].t) + " " + W[q].lvl + " " + W[q].why + ";";
                 if (W.empty()) info += " none";
                 S.bsrInfo = info;
@@ -1281,7 +1310,7 @@ int SWC_CLASS::draw(void) {
                 S->ssm.refresh(swcFlex(), S->E.mkt, S->spb, D2.B[(size_t)nB - 1].t, cbxSteadyMs());
                 std::vector<spm::Mark> all = spm::marks(S->ssm.files);
                 if (S->bsrOn) all.insert(all.end(), S->bsrM.begin(), S->bsrM.end());
-                all.insert(all.end(), S->bsrPrevM.begin(), S->bsrPrevM.end());   // (review) the previous session's, frozen at the roll
+                for (const auto& kv : S->bsrPast) all.insert(all.end(), kv.second.begin(), kv.second.end());   // (2.6.1) every earlier session's (the previous one: frozen at the roll when this run saw it)
                 const std::vector<spm::Mark> M = spm::latestPerWave(all, [&](long long t, int side) -> long long {
                     int lo2 = 0, hi2 = nB - 1, j2 = -1; while (lo2 <= hi2) { const int md = (lo2 + hi2) / 2; if (D2.B[(size_t)md].t == t) { j2 = md; break; } if (D2.B[(size_t)md].t < t) lo2 = md + 1; else hi2 = md - 1; }
                     if (j2 < 0) return -1;
@@ -1553,27 +1582,27 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_DAILY)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);   // (1.99.7) on the daily price chart; NO volume at price (it never asks IRT for ticks)
     p->setDescription("LRA Price Wave Daily - the 3-bar High/Low ZigZag (green up, red down, the live leg dashed) on a daily chart. Its colour (green = rotating up and the last close outside the prior candle above its high, red = rotating down and below its low, grey = against; 2.0.9) goes to the 3-minute charts' Trend row. Add to the daily price chart.");
-    p->setVersion("2.6.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.6.1");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // (1.82.0) on the 3-hour price chart
     p->setDescription("LRA Price Wave HTF - the 3-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P on the Rlys and (1.99.0) on every wave over 3 ATR, (1.99.1) the key-level lines. Add to the price pane of a 3-hour chart.");
-    p->setVersion("2.6.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.6.1");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 3-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("2.6.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.6.1");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 3-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("2.6.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.6.1");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // on the price chart; (1.38.0) volume at price for the Wave POC
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("2.6.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.6.1");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("2.6.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.6.1");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
