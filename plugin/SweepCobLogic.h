@@ -44,7 +44,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.6.3";   // 2.6.3 the SR badge shows its BVMax ("SR 99+"); a Cob's stop run at its origin or up to 2 candles before (Rassul 2026-12-17 20:38 CT)
+static const char* const VERSION = "2.7.0";   // 2.7.0 overnight Cobs: the session key levels known at the origin (Rassul 2026-12-17 21:05-21:09 CT HG "why isn't this a cob", "yes")
+// was static const char* const VERSION = "2.6.3";   // 2.6.3 the SR badge shows its BVMax ("SR 99+"); a Cob's stop run at its origin or up to 2 candles before (Rassul 2026-12-17 20:38 CT)
 // was static const char* const VERSION = "2.6.2";   // 2.6.2 a BO / BD inside a drawn Rly: the Rly only (Rassul 2026-12-17 19:36 CT)
 // was static const char* const VERSION = "2.6.1";   // 2.6.1 the previous session's SR badges after a fresh start (Rassul 2026-12-17 18:16 CT "fix it")
 // was static const char* const VERSION = "2.6.0";   // 2.6.0 a Cob needs a stop run on the wave before it (srBefore; Rassul 2026-12-17 16:44-16:48 CT)
@@ -284,6 +285,29 @@ struct Engine {
     std::vector<signed char> rotC;   // (2.0.6) rotC[i] = the confirmed 3-bar rotation when candle i CLOSED (+1 up, -1 down, 0 none) - B.size() - 1 entries (the newest candle: rotAt now)
     int rotD = 0, rotS = -1;   // (2.0.4) in a liveView() copy: the confirmed rotation (d / start, which liveView clears) - see rotAt
     double cobDr = COB_DR, lvpDr = LVP_DR; bool scan = false;
+    // (2.7.0, Rassul 2026-12-17 21:05-21:09 CT HG 7:48 PM "why isn't this a cob", "yes") overnight Cobs: an origin before the RTH open counts the session
+    // key levels known at that candle (KeyLevelsLogic at that bar: PDH / PDL, PFH / PFL, PWH / PWL, CWH / CWL, AsiaHI / AsiaLO after 2:00 AM, LonHI / LonLO
+    // after 7:30 AM - the levels file's own overnight set; no ONH / ONL / PHH / PHL before the open) as well as the 3-hour S / R; false = RTH only (2.6.3);
+    // kept across reset()
+    bool onCob = true;
+    mutable std::map<long, std::map<std::string, double> > LN;   // (2.7.0) the overnight levels per session x 4 + phase (0 before 2:00 AM, 1 to 7:30 AM, 2 after)
+    bool onOk() const { return onCob && !htf() && perSec > 0 && perSec < 3600; }
+    const std::map<std::string, double>* lvAt(int p) const {   // (2.7.0) the key levels known at candle p: RTH = the session's (L), overnight = LN
+        if (p < 0 || p >= (int)B.size() || p >= (int)cls.size()) return nullptr;
+        const svl::Cls& c = cls[(size_t)p];
+        if (c.kind == svl::RTH) { const std::map<long, std::map<std::string, double> >::const_iterator it = L.find(c.sess); return it == L.end() ? nullptr : &it->second; }
+        if (c.kind != svl::ON || !onOk() || K.size() != B.size()) return nullptr;
+        const long long es = ((B[(size_t)p].t % 86400) + 86400) % 86400; const int em = (int)(es / 60);
+        const int ph = es >= 17 * 3600 ? 0 : em <= 2 * 60 ? 0 : em <= 7 * 60 + 30 ? 1 : 2;
+        const long key = c.sess * 4 + ph;
+        std::map<long, std::map<std::string, double> >::iterator it = LN.find(key);
+        if (it == LN.end()) {
+            const std::vector<klv::Bar> Kp(K.begin(), K.begin() + (long)p + 1);
+            std::map<std::string, double> m; for (const klv::Level& x : klv::compute(Kp, perSec, openMin, closeMin, tick)) m[x.code] = x.price;
+            it = LN.emplace(key, m).first;
+            while (LN.size() > 160) LN.erase(LN.begin());
+            it = LN.find(key); if (it == LN.end()) return nullptr; }
+        return &it->second; }
     bool srRule = true;   // (2.6.0) a Cob needs a stop run on the wave before it (false = the 2.5.0 rule - tests / studies); kept across reset()
     bool stopsRule = true;   // (2.1.0) a Cob's swept level must still have had its stops (false = the 2.0.9 rule - tests / studies); kept across reset()   // (1.1.0) kept across reset(): the host / the scanner set them
     rgr::State rr; double rrPrevC = NAN; bool rrGate = true;   // (1.92.0) the Range Read R per bar (RangeRLogic.h); rrGate (kept across reset) = an R needs it
@@ -306,7 +330,7 @@ struct Engine {
     std::map<long long, TgKeep> tgKeep;   // (1.93.0) the reached TgPocs (candle end -> the wave), kept across replays and restarts (the host's tests file, TGP lines)
     std::map<long long, double> poc;   // (1.67.0) the Wave POC (P) of each Rly / Cob, by its origin candle's time (the host fills it from IRT's volume at price); 0 = none
 
-    void reset() { VW.clear(); accR.reset(); accO.reset(); accW.reset(); vwWeek = -1; vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); poc.clear(); lpf = LpFeed(); tlKeep.clear(); tgf = LpFeed(); tgKeep.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = noSr_ = 0; rr.resetR(); rrPrevC = NAN; rotC.clear(); csC.clear(); }
+    void reset() { VW.clear(); accR.reset(); accO.reset(); accW.reset(); vwWeek = -1; vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); LN.clear(); poc.clear(); lpf = LpFeed(); tlKeep.clear(); tgf = LpFeed(); tgKeep.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = noSr_ = 0; rr.resetR(); rrPrevC = NAN; rotC.clear(); csC.clear(); }
     bool setMarket(const std::string& root, double tk, int spb) {
         reset(); mkt = cobs::mktKey(root); tick = tk > 0 ? tk : 0.25; perSec = spb > 0 ? spb : 180;
         return svl::rthOf(mkt.c_str(), openMin, closeMin);
@@ -347,13 +371,15 @@ struct Engine {
                 if (h.r1ok && through(h.r1) && cobs::stopsLeft(B, h.r1, -1, h.r1t, ps, tick)) add("R1");
                 if (h.r2ok && std::fabs(h.r2 - h.r1) > eps && through(h.r2) && cobs::stopsLeft(B, h.r2, -1, h.r2t, ps, tick)) add("R2"); } }
         const svl::Cls& c = cls[(size_t)j]; const svl::Cls& c0 = cls[(size_t)p0];
-        if (c.kind == svl::RTH && c0.kind == svl::RTH && c.sess == c0.sess) {
-            const std::map<long, std::map<std::string, double> >::const_iterator it = L.find(c.sess);
-            if (it != L.end()) {
+        const std::map<std::string, double>* lvm = nullptr;
+        if (c.kind == svl::RTH && c0.kind == svl::RTH && c.sess == c0.sess) lvm = lvAt(j);
+        else if (onOk() && c0.kind == svl::ON && (c.kind == svl::ON || c.kind == svl::RTH) && c.sess == c0.sess) lvm = lvAt(p0);   // (2.7.0) an overnight origin
+        {
+            if (lvm) { const std::map<std::string, double>& lvs = *lvm;
                 static const char* const LO[] = { "ONL", "PDL", "PFL", "LonLO", "PWL", "AsiaLO", "PHL", "CWL" };   // (2.1.0) + this week's high / low (Rassul 19:26 "yes")
                 static const char* const HI[] = { "ONH", "PDH", "PFH", "LonHI", "PWH", "AsiaHI", "PHH", "CWH" };
-                for (int q = 0; q < 8; ++q) { const char* nm = side > 0 ? LO[q] : HI[q]; const std::map<std::string, double>::const_iterator v = it->second.find(nm);
-                    if (v != it->second.end() && std::isfinite(v->second) && through(v->second)
+                for (int q = 0; q < 8; ++q) { const char* nm = side > 0 ? LO[q] : HI[q]; const std::map<std::string, double>::const_iterator v = lvs.find(nm);
+                    if (v != lvs.end() && std::isfinite(v->second) && through(v->second)
                         && cobs::stopsLeft(B, v->second, side, cobs::keyFormT(nm, c.sess, openMin, B, cls, p0), ps, tick)) add(nm); }
             }
         }
@@ -384,12 +410,13 @@ struct Engine {
         const int p0 = w.s, n = (int)B.size(); if (p0 < 0 || p0 >= n || w.lv.empty() || hs.size() != B.size() || cls.size() != B.size()) return std::make_pair(std::string(), 0.0);
         const int j = w.conf >= 0 && w.conf < n ? w.conf : (w.e >= 0 && w.e < n ? w.e : p0);
         const double e0 = w.dir > 0 ? B[(size_t)p0].l : B[(size_t)p0].h; const cobs::HSnap& h = hs[(size_t)p0];
-        const std::map<long, std::map<std::string, double> >::const_iterator it = L.find(cls[(size_t)j].sess);
+        const std::map<std::string, double>* lvm = cls[(size_t)p0].kind == svl::ON && onOk() ? lvAt(p0) : nullptr;   // (2.7.0) an overnight origin: the levels known there
+        if (!lvm) { const std::map<long, std::map<std::string, double> >::const_iterator it = L.find(cls[(size_t)j].sess); if (it != L.end()) lvm = &it->second; }
         std::string best; double bp = 0; size_t a = 0;
         while (a <= w.lv.size()) { const size_t c = w.lv.find('/', a); const std::string nm = w.lv.substr(a, c == std::string::npos ? std::string::npos : c - a);
             double px = NAN;
             if (nm == "S1") px = h.s1; else if (nm == "S2") px = h.s2; else if (nm == "R1") px = h.r1; else if (nm == "R2") px = h.r2;
-            else if (it != L.end()) { const std::map<std::string, double>::const_iterator v = it->second.find(nm); if (v != it->second.end()) px = v->second; }
+            else if (lvm) { const std::map<std::string, double>::const_iterator v = lvm->find(nm); if (v != lvm->end()) px = v->second; }
             if (std::isfinite(px) && px > 0 && (best.empty() || std::fabs(px - e0) < std::fabs(bp - e0))) { best = nm; bp = px; }
             if (c == std::string::npos) break;
             a = c + 1;
@@ -448,8 +475,9 @@ struct Engine {
         std::vector<bsr::Bar> BB; const int from = std::max(0, n - 2000); BB.reserve((size_t)(n - from));
         for (int i = from; i < n; ++i) { const Bar& b = B[(size_t)i]; bsr::Bar x; x.t = b.t; x.o = b.o; x.h = b.h; x.l = b.l; x.c = b.c; x.v = b.v; BB.push_back(x); }
         std::vector<bsr::Lv> LV;
-        if (!cls.empty()) { const std::map<long, std::map<std::string, double> >::const_iterator it = L.find(cls.back().sess);
-            if (it != L.end()) for (const auto& kv : it->second) { bsr::Lv v; v.name = kv.first; v.px = kv.second; LV.push_back(v); } }
+        if (!cls.empty()) { const std::map<std::string, double>* lvm = cls.back().kind == svl::ON ? lvAt(n - 1) : nullptr;   // (2.7.0) overnight: the levels known now
+            if (!lvm) { const std::map<long, std::map<std::string, double> >::const_iterator it = L.find(cls.back().sess); if (it != L.end()) lvm = &it->second; }
+            if (lvm) for (const auto& kv : *lvm) { bsr::Lv v; v.name = kv.first; v.px = kv.second; LV.push_back(v); } }
         const int side = -w.dir;
         auto trapped = [&](long long t) {   // a close of the Cob wave beyond the SR candle's far side (a low SR: over its high)
             int k = -1; for (int i = n - 1; i >= from; --i) if (B[(size_t)i].t == t) { k = i; break; }

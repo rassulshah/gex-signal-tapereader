@@ -1005,3 +1005,21 @@ Rassul 19:21 CT "add the BV max value after SR , show mockup" (sr-bvmax-mockup.h
   - the regression set passes; version literals 2.6.2 -> 2.6.3; MinGW at baseline (SweepCob 8, SweepCobZig 10, PriceWaveHTF 10).
   - t_ovr2005 24: its 8:48 AM BD check now expects the Rly only (2.6.2 hides a BD inside a drawn Rly; that test was not in the 2.6.2 run).
   - No separate review (small change).
+
+## Price Wave 2.7.0 - overnight Cobs (2026-12-17)
+Rassul 21:05 CT HG screenshot (the 6.0 down wave from the 7:48 PM high, SR PFH on its top candle) "why isn't this a cob"; 21:09 "yes" (to: count PDH / PFH / PWH and the rest overnight, replay Dec 1-17 first)
+- Before: a Cob's swept level was a session key level only when its origin and finish were in RTH; overnight only the 3-hour S1 / S2 / R1 / R2 counted (HG 7:48 PM: R2 5.5165 not reached, R1 not set -> no Cob). The stop-run check (srBefore) read the same RTH levels, so overnight it found none either.
+- Now (Engine::onCob, default on; intraday charts only - the 3-hour / daily rules unchanged):
+  - an overnight origin counts the key levels known at that candle = KeyLevelsLogic computed at that bar (the levels file's own overnight set): PDH / PDL, PFH / PFL, PWH / PWL, CWH / CWL; AsiaHI / AsiaLO from 2:00 AM; LonHI / LonLO from 7:30 AM; no ONH / ONL / PHH / PHL before the open;
+  - Engine::lvAt(p): RTH = the session's levels (L) as before; overnight = LN, cached per session and phase (before 2:00 AM / to 7:30 AM / after);
+  - the stops rule (stopsLeft), the stop-run rule (srBefore, now with the overnight levels) and the trap rule apply as in RTH.
+- Dec 1-17 replay (ES / NQ / GC / CL / 6E / HG): RTH Cobs unchanged; 7 new overnight Cobs, 4 reached 1.33 first, 2 lost the origin, 1 open:
+  - ES 12/14 2:06 AM dn PDH/PFH/AsiaHI won; GC 12/3 12:48 AM dn R1/PDH/PFH won; HG 12/4 2:03 AM up AsiaLO won; 6E 12/17 7:18 AM dn PDH won;
+  - CL 12/7 1:15 AM dn PFH lost; 6E 12/3 2:27 AM up AsiaLO lost;
+  - HG 12/17 7:48 PM dn PDH/PFH open (tonight);
+  - NQ 12/3 4:03 AM (S1) and HG 12/9 7:09 PM (S1) were Cobs already; they now also name PDL / PFL / AsiaLO / CWL.
+- Display: the Cob badge keeps its gates (the daily rotation), as for the day's Cobs.
+- Tests:
+  - t_cobon270 12 (new; fixtures hg3m_1217eve.txt, es3m_1214on.txt): HG 7:48 PM Cob on / off, ES 2:06 AM Cob on / off, AsiaHI from 2:00 AM, LonHI from 7:30 AM, no ONH before the open, 3-hour off;
+  - the regression set; version literals 2.6.3 -> 2.7.0; MinGW at baseline (SweepCob 8, SweepCobZig 10, PriceWaveHTF 10).
+  - No separate review (small change).

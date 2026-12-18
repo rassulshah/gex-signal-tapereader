@@ -46,6 +46,6 @@ int main() {
     // the record: one per closed candle but the newest, rebuilt on reset, kept by a copy / live view
     chk(E.rotC.size() + 1 == E.B.size() && V.rotC.size() + 1 == V.B.size(), "rotC: one per candle but the newest");
     {   swc::Engine Z = E; Z.reset(); chk(Z.rotC.empty(), "reset clears rotC"); for (const auto& b : B) Z.addBar(b); chk(Z.rotC == E.rotC, "a replay records the same"); }
-    chk(std::string(swc::VERSION) == "2.6.3", "version 2.0.6");
+    chk(std::string(swc::VERSION) == "2.7.0", "version 2.0.6");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

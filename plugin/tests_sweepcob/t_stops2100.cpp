@@ -14,7 +14,7 @@ static long long T(int d, int hh, int mm) { return (20438LL + d) * 86400 + hh * 
 static std::vector<std::string> split(const std::string& s) { std::vector<std::string> o; size_t a = 0; while (a <= s.size()) { size_t b = s.find('/', a); if (b == std::string::npos) b = s.size(); if (b > a) o.push_back(s.substr(a, b - a)); a = b + 1; } return o; }
 int main() {
     std::printf("Price Wave %s, CobSignalLogic %s\n", swc::VERSION, cobs::VERSION);
-    chk(std::string(swc::VERSION) == "2.6.3" && std::string(cobs::VERSION) == "1.20.0", "versions");
+    chk(std::string(swc::VERSION) == "2.7.0" && std::string(cobs::VERSION) == "1.20.0", "versions");
     {   // keyFormT: ES session of Wednesday 2026-12-16 (days 20803), RTH 8:30 - 3:00
         const long sess = 20803; const long long d0 = (long long)sess * 86400;
         chk(svl::weekdayOf(sess) == 3, "12/16 is a Wednesday");
