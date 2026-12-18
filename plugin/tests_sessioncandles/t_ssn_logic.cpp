@@ -49,6 +49,12 @@ int main() {
       bool in = true; for (const auto& p : P) if (p.x0 < v.l || p.x1 > v.r + 2 || p.y0 < v.t || p.y1 > v.b + 1 || p.x1 < p.x0 || p.y1 < p.y0) in = false;
       chk(!P.empty() && in && shown == 3 && bx.ok, "layout: 3 candles (the oldest session may have started before the data: not shown), the read, everything inside the pane");
       chk(ssn::layout(S, ssn::View(), [](const std::string&) { return 10; }).empty(), "no pane: nothing"); }
+    {   // (1.3.4, Rassul 2026-12-18 08:12 CT "the current session shouldn't indicate stops until it ends") today's Day (running, its high untaken): no Stops;
+        // the same session once it has ended: Stops over it
+        ssn::View v; v.l = 0; v.t = 0; v.r = 900; v.b = 300; v.tick = 0.25; v.dec = 2; auto tw = [](const std::string& s) { return (int)s.size() * 7; };
+        auto stops = [&](const std::vector<ssn::Sess>& X) { int k = 0; for (const auto& p : ssn::layout(X, v, tw)) if (p.k == 1 && p.s == "Stops") ++k; return k; };
+        std::vector<ssn::Sess> E = S; E.back().done = true;
+        chk(!S.back().done && ssn::untaken(S, 3, true, 0.25) && stops(S) == 0 && stops(E) == 2, "the running Day session: no Stops (its high and low untaken) (" + std::to_string(stops(S)) + "); ended: Stops (" + std::to_string(stops(E)) + ")"); }
     // the after-close hour trades: it takes a level set before it (PDH 110 here)
     { std::vector<ssn::Bar> c = b; c[2].h = 111; const auto S3 = ssn::sessions(c, es, 180); const ssn::Read R3 = ssn::cobLevels(c, S3, 0.25);
       chk(R3.ok && R3.up == nullptr && R3.all[0].nm == "PDH" && R3.all[0].taken == hm(-1, 15, 30), "the after-close candle took PDH: no level above"); }

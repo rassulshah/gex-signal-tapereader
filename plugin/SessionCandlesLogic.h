@@ -33,7 +33,8 @@
 #include <vector>
 
 namespace ssn {
-static const char* const VERSION = "1.3.3";   // 1.3.3 (Rassul 2026-12-18 06:40 CT "i dont see the horizontal line showing me the price on the session chart"): the price line from Price Wave's chart (LRA_XHP_)
+static const char* const VERSION = "1.3.4";   // 1.3.4 (Rassul 2026-12-18 08:12 CT "the current session shouldn't indicate stops until it ends"): no Stops on the running session; the mouse line redraws a separate session chart
+// was static const char* const VERSION = "1.3.3";   // 1.3.3 (Rassul 2026-12-18 06:40 CT "i dont see the horizontal line showing me the price on the session chart"): the price line from Price Wave's chart (LRA_XHP_)
 // was static const char* const VERSION = "1.3.2";   // 1.3.2 (Rassul 2026-12-17 10:19-10:20 CT "i see a horizontal price line on the 3hr , but i dont see this on the session charts", "go !"): the host sets INSTRUMENT_SCALE (the pane on the instrument's price scale); the logic unchanged
 // was static const char* const VERSION = "1.3.1";   // 1.3.1 (Rassul 2026-12-17 09:08-09:11 CT "the chart doesn't respond to the x axis, you only implemented the y axis", "it should be like it is for the price chart", "i dont see the current price on the y axis , i cannot put the chart highlighter on the current session candle"): each candle spans its own candles on IRT's time axis (zoom, scroll and the highlighter as on the price chart; the axis fits the candles in view); texts by priority, none over another or over a candle (zoomed out the dates go first); the zones in the right margin; the axis tags fixed (host)
 // was static const char* const VERSION = "1.3.0";   // 1.3.0 (Rassul 2026-12-17 07:48-08:04 CT "the candles dont respond to the scale", "i also dont see the chart highlighter and cross hairs", "it needs to act more like a chart", "there should be price indicated on the axis like on any regular chart", 07:57 "mouse scroll should work like a chart", "I want to see the levels liquidity above or below the session highs and lows that is in the read", 08:04 "Build"): the pane follows IRT's price axis (the host's price -> pixel), the last price line + its price on the axis, the crosshair and the candle under the mouse highlighted, the sessions up to the chart's last visible candle, the read levels' liquidity zones on the chart
@@ -369,7 +370,8 @@ template <class TW> inline std::vector<Prim> layout(const std::vector<Sess>& S, 
             if (n2) { const std::string pre = penPrefix(S, i, hi); const int w0 = textW(lines[0]); left = x - w0 / 2; const int pw = textW(pre);
                 for (int k = 0; k < n2; ++k) { const int yTop = hi ? edge - (n2 - k) * LINE_H : edge + k * LINE_H;   // above: line 1 on top, line 2 next to the candle
                     if (k == 0) text(lines[0], left, yTop, c2, true, false, 2); else text(lines[k], left + pw, yTop, c2, true, false, 2); } }
-            if (untaken(S, i, hi, v.tick)) { const int yTop = hi ? edge - (n2 + 1) * LINE_H : edge + n2 * LINE_H; text("Stops", x, yTop, C_STOPS, true, true, 1); } } }
+            // (1.3.4, Rassul 2026-12-18 08:12 CT "the current session shouldn't indicate stops until it ends") Stops only on a session that has ended
+            if (s.done && untaken(S, i, hi, v.tick)) { const int yTop = hi ? edge - (n2 + 1) * LINE_H : edge + n2 * LINE_H; text("Stops", x, yTop, C_STOPS, true, true, 1); } } }
     // the Cob levels read: top centre over the candles in view (the band above them is kept free for it)
     Box bx; if (R && R->ok) { const int c = (std::max(v.l, gx0[0]) + std::min(v.r, gx1[(size_t)(n - 1)])) / 2; bx = readBox(*R, mkt, c, v.t + 3, v.l + 2, v.r - 2, v.dec, textW); if (!(bx.ok && bx.b <= v.b)) bx = Box(); }
     // (1.3.1) texts last, by priority (letters and the zones' words, Stops, the levels taken, the names, the dates): a text that leaves the pane,

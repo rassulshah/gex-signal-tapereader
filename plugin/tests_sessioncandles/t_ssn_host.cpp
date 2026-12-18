@@ -17,7 +17,7 @@ static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS
 static bool has(const mock::Host& h, const std::string& t) { for (const auto& d : h.draws) if (d.type == "text" && d.text == t) return true; return false; }
 static std::string get(const std::string& p) { std::ifstream f(p); std::stringstream s; s << f.rdbuf(); return s.str(); }
 int main() {
-    chk(std::string(ssn::VERSION) == "1.3.3", "SessionCandlesLogic 1.3.3");
+    chk(std::string(ssn::VERSION) == "1.3.4", "SessionCandlesLogic 1.3.4");
     const std::string root = "ssnhost_tmp"; std::filesystem::remove_all(root);
     for (const char* d : { "", "/InvestorRT", "/InvestorRT/rtx", "/InvestorRT/rtx/lsFlexLevels" }) mkdir((root + d).c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
@@ -62,7 +62,7 @@ int main() {
     // the status file
     S->statusCk = -100000; x->calc(0);
     const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/SessionCandles.status-ES-180.txt");
-    chk(st.rfind("lsSessionCandles 1.3.3", 0) == 0 && st.find("S,Wed 12/16,Asia,") != std::string::npos && st.find("lo<PDL") != std::string::npos, "status file");
+    chk(st.rfind("lsSessionCandles 1.3.4", 0) == 0 && st.find("S,Wed 12/16,Asia,") != std::string::npos && st.find("lo<PDL") != std::string::npos, "status file");
     chk(st.find("READ,4:00 PM,last 7041.00,above DH 7058.50,below DL 6948.75") != std::string::npos, "the read in the status: above DH 7058.50, below DL 6948.75");
     if (getenv("DUMP")) std::printf("%s", st.c_str());
     // (1.1.0 / 1.2.0) the liquidity at Above / Below from the Liquidity column's post (LRA_LQB_, 1.9.0: side, box low, lots, ratio, pulled, filled).
@@ -189,6 +189,14 @@ int main() {
             chk(S->xhOk && hl && has(es, "6,987.25"), "(1.3.3) Price Wave's mouse price: a line across the pane at 6,987.25 and the price on the axis");
             bb::bbSet("LRA_XHP_ES", std::to_string(ssnMs() - 2000) + "|6987.25"); es.draws.clear(); x->draw(); chk(!S->xhOk && !has(es, "6,987.25"), "(1.3.3) older than 1.5 s: gone");
             bb::bbSet("LRA_XHP_NQ", std::to_string(ssnMs()) + "|21000"); es.draws.clear(); x->draw(); chk(!S->xhOk, "(1.3.3) another market's mouse price: not drawn");
+            {   // (1.3.4) the session chart in its own window: calc (every tick) redraws it when Price Wave posts a new mouse price; once more when the line expires
+                S->xhPollMs = -100000; const int i0 = es.invalidates; bb::bbSet("LRA_XHP_ES", std::to_string(ssnMs()) + "|6990"); x->calc(0);
+                chk(es.invalidates == i0 + 1, "(1.3.4) a new mouse price: this chart redraws");
+                S->xhPollMs = -100000; x->calc(0); chk(es.invalidates == i0 + 1, "(1.3.4) the same post: no second redraw");
+                es.draws.clear(); x->draw(); chk(S->xhOk, "(1.3.4) drawn");
+                bb::bbSet("LRA_XHP_ES", std::to_string(ssnMs() - 3000) + "|6990"); S->xhSeen = ssnMs() - 3000; S->xhPollMs = -100000; x->calc(0);
+                chk(es.invalidates == i0 + 2, "(1.3.4) the line older than 1.5 s: one redraw to clear it");
+                es.draws.clear(); x->draw(); S->xhPollMs = -100000; x->calc(0); chk(!S->xhOk && es.invalidates == i0 + 2, "(1.3.4) cleared: no more redraws"); }
             bb::bbSet("LRA_XHP_ES", std::string()); }
         // scrolled back to Tue 12/15 4:00 PM: the sessions that had started by then, no read, no zones
         const int keepTo = es.visTo; int k15 = -1; for (size_t i = 0; i < S->B.size(); ++i) if (S->B[i].t % 86400 == 16 * 3600 && S->B[i].t / 86400 == 1797292800LL / 86400) k15 = S->off + (int)i;   // Tue 12/15 4:00 PM

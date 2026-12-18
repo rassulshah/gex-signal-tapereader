@@ -1,6 +1,9 @@
 /********************************************************************************
- *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.3.3  (2026-12-18)
- *  gex-build reads the version from this line:  p->setVersion("1.3.3")
+ *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.3.4  (2026-12-18)
+ *  gex-build reads the version from this line:  p->setVersion("1.3.4")
+ *
+ *  1.3.4 (Rassul 08:12 "the current session shouldn't indicate stops until it ends"; his session candles are in their own chart window): no Stops
+ *  on the running session; calc (every tick) redraws this chart when Price Wave posts a new mouse price, so the 1.3.3 line follows the mouse.
  *
  *  1.3.3 (Rassul 2026-12-18 06:40 "i dont see the horizontal line showing me the price on the session chart"): IRT still does not draw its linked
  *  price line in this pane (1.3.2 did not change that). Price Wave 2.7.3 posts the price under the mouse on its price chart (LRA_XHP_<market>);
@@ -121,6 +124,7 @@ struct SSNState {
     ssn::Book book; long long bookMs = -100000; double adr = 0; size_t adrN = (size_t)-1;   // (1.1.0) the Liquidity column's orders, the ADR
     int msH = -1, msV = -1; float msPx = 0; long long msMs = -100000;   // (1.3.0) the mouse in this pane (crosshair), its time
     bool xhOk = false;   // (1.3.3) the price line from Price Wave's chart (LRA_XHP_) drawn on the last draw
+    long long xhSeen = -1, xhPollMs = -100000;   // (1.3.4) the last LRA_XHP_ post seen by calc, when calc last looked
     bool live = true; int shownS = 0;                                   // (1.3.0) the view ends at the newest candle; the sessions drawn (up to the last visible candle)
     bool timeMode = true; int margin = 0;                               // (1.3.1) the candles on IRT's time axis (false: getVisibleBars failed - the 1.3.0 columns); the right margin in px
 };
@@ -138,6 +142,7 @@ public:
     HostSlot<SSNState> slot_;
     void clear();
     void pump();
+    void xhPoll();   // (1.3.4) a new mouse price from Price Wave's chart (LRA_XHP_): this chart redraws
     bool identify(SSNState& S);
     void feed(SSNState& S);
     bool compute(SSNState& S);
@@ -151,7 +156,7 @@ int cppExtension::init(void) { return RTX_OK; }
 int cppExtension::setup(void) { setParameterVersion(1); return RTX_OK; }
 int cppExtension::done(void) { static_cast<SSN_CLASS*>(this)->clear(); return RTX_OK; }
 int cppExtension::destroy(void) { static_cast<SSN_CLASS*>(this)->clear(); return RTX_OK; }
-int cppExtension::calc(int) { LSPERF_SCOPE(LSPERF_PLUGIN, "calc"); SSN_CLASS* me = static_cast<SSN_CLASS*>(this); try { me->pump(); } catch (...) {} return RTX_OK; }
+int cppExtension::calc(int) { LSPERF_SCOPE(LSPERF_PLUGIN, "calc"); SSN_CLASS* me = static_cast<SSN_CLASS*>(this); try { me->pump(); me->xhPoll(); } catch (...) {} return RTX_OK; }
 
 long long SSN_CLASS::localSec(RTDATE d) {          // the chart's local wall clock (Central) in seconds
     struct tm t; std::memset(&t, 0, sizeof t);
@@ -234,6 +239,21 @@ void SSN_CLASS::liquidity(SSNState& S, bool force) {
     if (!R.ok) return;
     if (R.up) R.upL = ssn::liqAt(S.book, R.up->px, true, S.adr);    // (1.2.0) the column's level-row measure, the far side out to 0.2 ADR
     if (R.dn) R.dnL = ssn::liqAt(S.book, R.dn->px, false, S.adr);
+}
+
+// (1.3.4, Rassul 2026-12-18 08:12 CT screenshot: the session candles in their own chart window "Session CL") IRT redraws this window only for
+// its own ticks / mouse, not when the mouse moves on the 3-minute chart; calc comes with every tick of the market, so it looks at Price Wave's
+// mouse post (LRA_XHP_<market>, at most every 40 ms): a new post -> this chart redraws (the line follows); the line it drew got older than 1.5 s
+// -> one more redraw (it goes)
+void SSN_CLASS::xhPoll() {
+    SSNState* S = slot_.get(this, false); if (!S || !S->keyed) return;
+    const long long now = ssnMs(); if (now - S->xhPollMs < 40 && now >= S->xhPollMs) return;
+    S->xhPollMs = now;
+    std::string mk; for (const char* c = S->mkt.c_str(); *c && mk.size() < 12; ++c) if ((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9')) mk += *c;
+    std::string xv; long long xm = -1;
+    if (!mk.empty() && bb::bbGet("LRA_XHP_" + mk, xv) && xv.size() < 64) { const size_t bar = xv.find('|'); if (bar == std::string::npos || !bb::num(xv.substr(0, bar), xm)) xm = -1; }
+    if (xm >= 0 && xm != S->xhSeen) { S->xhSeen = xm; if (now >= xm && now - xm < 1500) invalidateChart(false); return; }
+    if (S->xhOk && (xm < 0 || now - xm >= 1500)) invalidateChart(false);
 }
 
 void SSN_CLASS::pump() {
@@ -357,7 +377,7 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE | INSTRUMENT_SCALE);   // its own pane, draws itself; no settings; (1.3.0) the mouse for the crosshair (never used up); (1.3.2) the instrument's price scale: IRT's linked price line from his other charts
     p->setExtendedFlags(DRAW_IN_SCALE);                 // (1.3.1, Rassul 09:11 "i dont see the current price on the y axis") the price tags in the axis: an EXTENDED flag (1.3.0 put it in setFlags, where bit 4 is "array 4 is a signal")
-    p->setDescription("LRA Session Candles v1.3.3 - its own pane under an intraday chart: one candle per session, over its own candles (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price, with the big orders resting at it and out to 0.2 ADR beyond it, measured as the Liquidity column's level rows (Light / Moderate / Heavy / Very Heavy by the biggest box's last-hour ratio), and filled / pulled lots (from the Liquidity column 1.9.0+ on the same chart). No settings.");
-    p->setVersion("1.3.3");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
+    p->setDescription("LRA Session Candles v1.3.4 - its own pane under an intraday chart: one candle per session, over its own candles (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price, with the big orders resting at it and out to 0.2 ADR beyond it, measured as the Liquidity column's level rows (Light / Moderate / Heavy / Very Heavy by the biggest box's last-hour ratio), and filled / pulled lots (from the Liquidity column 1.9.0+ on the same chart). No settings.");
+    p->setVersion("1.3.4");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
     return p;
 }
