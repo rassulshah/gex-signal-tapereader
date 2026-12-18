@@ -43,7 +43,7 @@ int main() {
         std::string v; aln::Tl T; chk(bb::bbGet("LRA_ALN_ES", v) && aln::decode(v, swcSteady(), 600000, T) && T.OD == S->tl.OD && T.OH == S->tl.OH && v.size() <= 30000, "(2.0.5) and posted (lsCobSignal / the pane read them; " + std::to_string(v.size()) + " chars)");
         int eD = 0, eH = 0; aln::at(S->tl, S->formBar.t, eD, eH); S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L; std::string cv;
         chk(bb::bbGet("LRA_CBX_ES", cv) && cbx::decode("ES", cv, cbxSteadyMs(), L) && L.al.d == eD && L.al.h3 == eH, "(2.0.5) the Trend row = the colours in force now (after an override)"); }
-    const std::set<std::string> names = { "Cob", "Rly", "Tst", "Tbo", "Tpoc", "TLpoc", "Tor", "Pb", "Lvp", "R" };
+    const std::set<std::string> names = { "Cob", "Rly", "Tst", "Tbo", "Tpoc", "TLpoc", "Tor", "Pb", "Lvp", "R", "Buy", "Sell" };
     auto drawn = [&](std::map<std::string, int>* by = nullptr) { es.draws.clear(); x->draw(); int c = 0; for (const auto& d : es.draws) if (d.type == "text" && names.count(d.text)) { ++c; if (by) (*by)[d.text]++; } return c; };
     // what the logic says for the visible candles: badges of signals in sync with the timeline
     auto expected = [&](int dirOnly) { const swc::Engine& T = S->vOk ? S->V : S->E; int c = 0; const int a = es.visFrom - S->off, z = es.visTo - S->off;

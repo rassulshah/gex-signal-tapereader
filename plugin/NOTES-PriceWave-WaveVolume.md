@@ -1104,3 +1104,24 @@ Rassul 06:40 CT "when i have the crosshairs on irt witht he chart highlihter on 
   - Mock irtsdk.h (tests_liqprofile/mock): BARSTATISTICS + vpoc, as in the real SDK.
   - MinGW vs the real SDK: 0 errors; warnings at their baselines (Zig 10, HTF 10, Daily 9).
 - Not verified: needs his IRT restart. The separate review agent was skipped (his speed rule).
+
+## 2.11.0 (2026-12-18): Buy / Sell badges + only the deeper of Tpoc / TLpoc
+- Rassul 15:01 CT: "After it pulls back we should look for the universal trigger right ? If it is there put a compact buy badge on top of the candle".
+- Rassul 15:02: "Same with sell". 15:06: "Yes" to buy-sell-badge-mockup.html.
+- Rassul 15:03: "If both tlpoc and tpoc are true just show the deeper one", "You can track Both are tested, but just show one".
+- Buy / Sell badge: the R after a pullback test (Tst / Tbo / Tor / Tpoc / TLpoc, i.e. the universal trigger) is now drawn as a compact "Buy" in a green box over the candle, or "Sell" in a red box under it.
+  - The same placement and gates as the R it replaces.
+  - The dot in the candle and the delta arrow stay.
+- Deeper badge only: when a pullback is both a Tpoc and a TLpoc, only the DEEPER badge is drawn (tpocShown / tlpocShown).
+  - After an up wave: the lower of P and the LPoc. After a down wave: the higher.
+  - Equal or unknown = Tpoc.
+  - Both stay tracked: the record type "Tpoc+TLpoc", the Buy / Sell, the status. The post to the box shows the deeper one.
+  - Wave::tpx = the P the Tpoc tested.
+- Tests:
+  - t_bs2110 (new): 20 pass.
+    - ES last 1500 candles: 13 R's -> 4 Buy + 9 Sell; no "R" text left; Buy over the high in green, Sell under the low in red.
+    - The deeper rule, both ways, with the record type kept.
+  - The "R" badge expectations moved to Buy / Sell: t_align2000, t_gate2000, t_brk2003, t_cobd2004, t_tst.
+  - Version literals -> 2.11.0.
+  - MinGW vs the real SDK: 0 errors; warnings at baseline.
+- Not verified: needs his IRT restart.

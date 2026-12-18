@@ -33,7 +33,7 @@ static std::set<Sig> ref(const swc::Engine& E) {   // straight from the words: e
     return o; }
 static std::set<Sig> got(const swc::Engine& E) { std::set<Sig> o; for (const auto& g : swc::brkSignals(E)) o.insert(std::make_tuple(g.bar, g.dir, g.piv)); return o; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.10.0" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
+    chk(std::string(swc::VERSION) == "2.11.0" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
     struct Fx { const char* f; const char* m; double tick; } FX[2] = { { "eu3m_1216.txt", "EU", 0.00005 }, { "es3m_align_1211.txt", "ES", 0.25 } };
     for (const Fx& fx : FX) {
         const auto B = load(fx.f); swc::Engine E; E.setMarket(fx.m, fx.tick, 180); for (const auto& b : B) E.addBar(b);
@@ -79,9 +79,9 @@ int main() {
                 v2.X = [&v2](int j) { return 20.0 + (j - v2.first) * 12.0; }; v2.Y = [lo2, hi2](double p) { return 40.0 + (hi2 - p) / (hi2 - lo2) * 1900.0; }; v2.textW = [](const std::string& s) { return (int)s.size() * 7 + 2; }; v2.lastX = 100000;
                 auto has = [&](const char* nm, int bar) { for (const auto& p : swc::zigLayout(E, v2, nullptr)) if (p.k == 1 && p.s == nm) { if (bar < 0) return true; const int xc = (int)std::lround(v2.X(bar)); if (std::abs((p.x0 + p.x1) / 2 - xc) <= 8) return true; } return false; };
                 v2.gate = [](long long, int d) { return d < 0; };
-                chk(has("BD", iBD) && has("Tbo", i1) && has("Tor", i2) && has("R", iR), "both down: BD, Tbo, Tor and R drawn");
+                chk(has("BD", iBD) && has("Tbo", i1) && has("Tor", i2) && has("Sell", iR), "both down: BD, Tbo, Tor and the Sell (2.11.0, was R) drawn");
                 const long long tBD = T.B[iBD].t; v2.gate = [tBD](long long t, int d) { return d < 0 && t != tBD; };
-                chk(!has("BD", iBD) && !has("Tbo", i1) && !has("Tor", i2) && !has("R", iR), "the BD not in sync: its tests and R are not drawn either"); }
+                chk(!has("BD", iBD) && !has("Tbo", i1) && !has("Tor", i2) && !has("Sell", iR) && !has("R", iR), "the BD not in sync: its tests and R are not drawn either"); }
             swc::Engine H; H.htfMode = true; H.setMarket(fx.m, fx.tick, 10800); for (int i = 0; i < 300 && i < (int)E.B.size(); ++i) H.addBar(E.B[i]);
             swc::Engine Hc = H; chk(!swc::markBko(Hc, H), std::string(fx.m) + ": a 3-hour engine never has BO / BD waves"); }
         // layout: the badge follows the gate

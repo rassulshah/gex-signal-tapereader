@@ -44,7 +44,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.10.0";   // 2.10.0 (Rassul 2026-12-18 11:39 CT "i want to add 1 more thing about the universal trigger .. for bullish , price needs to close above the poc of the candle and vice versa for bearish", 12:1x "Skip the POC check" when not loaded; 11:42 / 12:1x "i want the same rule for poc , basically if the lpoc or poc is more than 80, move it higher , but still below 50"): (1) THE UNIVERSAL TRIGGER's 6th condition - the R after the tests and the delta arrow need the close past the candle's own volume POC (RangeRLogic 1.2.0; Engine::cpocAt, the host reads IRT's candle POC for a candle that passed the other 5; not loaded = skipped); (2) THE 80% RULE for P (wavePocPick): a P deeper than 80% moves to the next highlighted box toward the extreme, still at or below the 50%
+static const char* const VERSION = "2.11.0";   // 2.11.0 (Rassul 2026-12-18 15:01-15:06 CT "After it pulls back we should look for the universal trigger right ? If it is there put a compact buy badge on top of the candle", "Same with sell", "Yes" to buy-sell-badge-mockup.html; 15:03 "If both tlpoc and tpoc are true just show the deeper one", "You can track Both are tested, but just show one"): the R after a pullback test is drawn as a compact "Buy" (green, over the candle) / "Sell" (red, under it); a Tpoc + TLpoc pullback draws only the deeper badge (tpocShown / tlpocShown), both kept in the records
+// was static const char* const VERSION = "2.10.0";   // 2.10.0 (Rassul 2026-12-18 11:39 CT "i want to add 1 more thing about the universal trigger .. for bullish , price needs to close above the poc of the candle and vice versa for bearish", 12:1x "Skip the POC check" when not loaded; 11:42 / 12:1x "i want the same rule for poc , basically if the lpoc or poc is more than 80, move it higher , but still below 50"): (1) THE UNIVERSAL TRIGGER's 6th condition - the R after the tests and the delta arrow need the close past the candle's own volume POC (RangeRLogic 1.2.0; Engine::cpocAt, the host reads IRT's candle POC for a candle that passed the other 5; not loaded = skipped); (2) THE 80% RULE for P (wavePocPick): a P deeper than 80% moves to the next highlighted box toward the extreme, still at or below the 50%
 // was static const char* const VERSION = "2.9.0";   // 2.9.0 the DELTA ARROW = the universal trigger on the Tpoc / TLpoc (and 3-hour P / LPoc) pivot, delta no longer required, the ratio still shown (Rassul 2026-12-18 10:5x CT "Trigger only")
 // was static const char* const VERSION = "2.8.0";   // 2.8.0 THE UNIVERSAL TRIGGER (Rassul 2026-12-18 09:55-10:01 CT "expansion after contraction from a pivot and confirms with a strong close", "we will use this as a universal trigger. you can update the R after the pullback tests"): the R after every test = RangeRLogic 1.1.0's R on the test pivot, every chart
 // was static const char* const VERSION = "2.7.4";   // 2.7.4 the RS box: SR and Signal on one row, whichever came last (CobBoxLogic 1.16.0, Rassul 2026-12-18 08:13 CT); 3-hour key-level lines only where a candle sweeps them (08:15 CT "only display when they are being swept")
@@ -248,6 +249,7 @@ struct Wave {
     bool live = false;                         // (1.3.0) provisional: only in a liveView() copy, repaints
     bool pb = false;                           // (1.5.0) Pb: a small, light pullback of a Rly - see pbOfRly()
     int tgp = -1; double tgx = 0, tge = 0;   // (1.93.0) on a Rly / Cob: the candle that reached the Liquidity column's TgPoc (-1 = none), the TgPoc, its extension - see markTgPoc()
+    double tpx = 0;   // (2.11.0) the P a Tpoc tested (to show only the deeper of Tpoc / TLpoc)
     bool tlpoc = false; double lp = 0;   // (1.90.0) TLpoc: the Tpoc rules on the Liquidity column's LPoc (lp = the LPoc tested) - see markTLpoc()
     bool lpc = false; double lpd = 0, lpa = 0, lpL = 0;   // (1.90.0) a TLpoc candidate (every rule but the allowance met, within 0.50 ATR + 1 tick): lpd = short of the LPoc in ATR (<= 0 = through), lpa = the ATR, lpL = the LPoc - recorded for the nightly allowance tuning
     bool tpoc = false;  // (1.67.0) Tpoc: a 50%+ pullback that tests the Rly / Cob's Wave POC (P) within TPOC_ATR - see markTpoc()
@@ -892,7 +894,7 @@ inline void markBkt(Engine& T) {
 // The look ends at an opposite Rly / Cob, a newer same-side Rly / Cob, or a candle closing beyond the origin (as Toi).
 static const double TPOC_ATR = 0.15, TPOC_RET = 0.50, TPOC_CLOSE_ATR = 0.10;   // (1.74.0, Rassul 2026-12-08 13:18 CT "do it also") short of P: 0.15 ATR (was 0.10)   // (1.73.0) TPOC_ATR = how far short of P still counts; TPOC_CLOSE_ATR = how far beyond P a close may be
 inline void markTpoc(Engine& T) {
-    const int n = (int)T.B.size(); for (Wave& w : T.W) w.tpoc = false;
+    const int n = (int)T.B.size(); for (Wave& w : T.W) { w.tpoc = false; w.tpx = 0; }
     if (T.poc.empty()) return;
     for (size_t k = 2; k < T.W.size(); ++k) { const Wave& r = T.W[k]; if (!parW(r)) continue;   // (2.3.1, Rassul 2026-12-17 07:10 CT "you can have tpoc tlpoc for breakout waves , which means your can also have reversals", 07:12 "go") + a BO / BD wave (was: Rly / Cob only)
         if (r.s < 0 || r.e < 0 || r.s >= n || r.e >= n) continue;
@@ -920,7 +922,7 @@ inline void markTpoc(Engine& T) {
             if (up ? pv.h < P - ep : pv.l > P + ep) continue;   // the pivot candle is wholly past P
             const double rt = pullRet(T, p, r); if (rt < TPOC_RET - 1e-9) continue;
             { const double rv = waveVol(T, r); if (!T.htf() && rv > 0 && waveVol(T, p) >= rv) continue; }   // (1.73.0) less volume than the Rly / Cob; no 70%-distance cap (was pullOk) - P sits in the origin half, so a test of it is often deeper than 70% (ES 3-hour Nov 19 90%, Nov 23 77%)
-            p.tpoc = true; p.pb = p.tst = p.bkt = p.toi = false; p.ret = rt; } }   // (1.72.0) Tpoc wins: the other test flags cleared
+            p.tpoc = true; p.tpx = P; p.pb = p.tst = p.bkt = p.toi = false; p.ret = rt; } }   // (1.72.0) Tpoc wins: the other test flags cleared
 }
 // (1.90.0) THE TLPOC - see VERSION. markTpoc's rules with the Liquidity column's LPoc in place of P: for the Rly / Cob the column profiles (its
 // origin and extreme within half a tick of the feed's), each of its pullbacks (PULL_MAX, before a close past the origin) whose pivot does not trade
@@ -956,6 +958,12 @@ inline bool decLp(const std::string& s, long long nowMs, long long maxAgeMs, LpF
 inline bool sameFeed(const LpFeed& a, const LpFeed& b) { return a.dir == b.dir && a.org == b.org && a.ext == b.ext && a.tolAtr == b.tolAtr && a.h == b.h; }
 // (1.90.0) a test's record line for the nightly (lsFlexLevels\SweepCob\<MKT>-<contract>-<spb>-tests.csv, written by lsSweepCobZig once the test is decided):
 // TEST,<pivot candle end>,<type>,<pullback dir>,<pivot price>,<retracement>,<P>,<LPoc>,<R candle end, 0 = none>,<Rly origin>,<Rly extreme>,<Rly start end>,<Rly extreme end>
+// (2.11.0, Rassul 2026-12-18 15:03 CT "If both tlpoc and tpoc are true just show the deeper one", "You can track Both are tested, but just show one"):
+// a pullback that is both a Tpoc and a TLpoc keeps both (the records - testType "Tpoc+TLpoc" -, the R / Buy / Sell, the status), but only the DEEPER
+// badge is drawn: the level nearer the origin - after an up wave (the pullback goes down) the lower of P and the LPoc, after a down wave the higher;
+// equal or unknown = the Tpoc
+inline bool tpocShown(const Wave& w) { if (!w.tpoc) return false; if (!w.tlpoc || !(w.tpx > 0) || !(w.lp > 0)) return true; return w.dir < 0 ? w.tpx <= w.lp : w.tpx >= w.lp; }
+inline bool tlpocShown(const Wave& w) { return w.tlpoc && !tpocShown(w); }
 inline std::string testType(const Wave& w) {
     if (w.tpoc) return w.tlpoc ? "Tpoc+TLpoc" : "Tpoc";
     if (w.tlpoc) return "TLpoc";
@@ -1115,7 +1123,7 @@ inline void markLimit(Engine& T) {
         for (size_t j = pe; j < T.W.size(); ++j) { Wave& p = T.W[j];
             if ((p.rly || p.cob) && p.dir != d) break;
             if (p.dir == d) { if (p.rly || p.cob || p.bko) break; continue; }
-            p.pb = p.tst = p.bkt = p.toi = p.tpoc = p.tlpoc = false; p.lp = 0; p.lpc = false; p.lpd = p.lpa = p.lpL = 0; p.ret = -1; } }
+            p.pb = p.tst = p.bkt = p.toi = p.tpoc = p.tlpoc = false; p.lp = 0; p.tpx = 0; p.lpc = false; p.lpd = p.lpa = p.lpL = 0; p.ret = -1; } }
 }
 // (1.63.0, Rassul 2026-12-07 09:57 CT "if there is a pullback test, the next tst needs to have a deeper retracement", "gold has valid lower 2nd
 // test, but copper is higher so it should not be displayed"): after a Pb / Tst / Tbo / Toi of a Rly / Cob, a later one of the same Rly / Cob shows
@@ -1224,7 +1232,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
                     const bool was = w.pb || w.tst || w.bkt || w.tpoc || w.tlpoc || w.toi || w.rev >= 0;
                     if (was || !(q.tst || q.bkt || q.toi || q.tpoc || q.tlpoc || q.rev >= 0)) continue;
                     w.tst = q.tst; w.bkt = q.bkt; w.toi = q.toi; w.rev = q.rev; w.ret = q.ret;
-                    w.tpoc = q.tpoc; w.tlpoc = q.tlpoc; w.lp = q.lp;   // (2.3.1) a BO / BD wave's Tpoc / TLpoc (and its R above)
+                    w.tpoc = q.tpoc; w.tlpoc = q.tlpoc; w.lp = q.lp; w.tpx = q.tpx;   // (2.3.1) a BO / BD wave's Tpoc / TLpoc (and its R above)
                     for (size_t k = j; k-- > 0;) { const Wave& r = T2.W[k]; if (r.dir == w.dir) continue; if (r.rly || r.cob) break; if (r.bko) { w.bkoT = T.B[(size_t)r.bkoBar].t; break; } } } } } }   // (1.13.0) + Rev   // (1.5.0) + Pb   // (1.4.0) the Rly mark (live waves too: repaints)
     T.rotD = E.d != 0 ? E.d : E.rotD; T.rotS = E.d != 0 ? E.start : E.rotS;   // (2.0.4) the confirmed 3-bar rotation, for rotAt (the 3-MA colour); (review L2) a view of a view keeps it
     T.d = 0;   // every wave is in W now: no separate live leg / block
@@ -1522,8 +1530,8 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         if (w.pb && !w.lvp) bs.push_back(Bd{ "Pb", w.dir > 0 ? C_DN : C_UP, pl2, true, pl3 });
         if (w.tst) bs.push_back(Bd{ "Tst", w.dir > 0 ? C_DN : C_UP, pl2, true, pl3 });
         if (w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tbo", w.dir > 0 ? C_DN : C_UP, pl2, true, pl3 });
-        if (w.tpoc && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tpoc", w.dir > 0 ? C_DN : C_UP, pl2, true, pl3 });   // (1.67.0)
-        if (w.tlpoc && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "TLpoc", C_TLPOC, w.tpoc ? std::string() : pl2, true, w.tpoc ? std::string() : pl3 });   // (1.90.0) purple; under a Tpoc on one line (the Tpoc carries the level / retracement)
+        if (tpocShown(w) && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tpoc", w.dir > 0 ? C_DN : C_UP, pl2, true, pl3 });   // (2.11.0) only the deeper of Tpoc / TLpoc   // (1.67.0)
+        if (tlpocShown(w) && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "TLpoc", C_TLPOC, pl2, true, pl3 });   // (2.11.0) only when deeper than the Tpoc (was: under a Tpoc on one line)   // (1.90.0) purple; under a Tpoc on one line (the Tpoc carries the level / retracement)
         if (w.toi && !w.tpoc && !w.tlpoc && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tor", w.dir > 0 ? C_DN : C_UP, pl2, true, pl3 });   // (1.48.0)   // (1.43.0) test of the break bar, when no Pb / Tst   // (1.27.0) the test of the break line, the Pb's colour   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
         if (w.rly && !w.cob) bs.push_back(Bd{ "Rly", C_RLY, rlyBroke(E, kw), true });
         if (v.gate) {   // (2.0.0) only the badges in sync with the rotations: Cob / Rly point the wave's way, the pullback badges the other way
@@ -1551,7 +1559,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             const auto& g = (parCob && v.gateC) ? v.gateC : v.gate;
             const long long tg = parCob ? E.B[(size_t)E.W[(size_t)par].e].t : E.B[(size_t)w.rev].t;   // (2.0.9 review H2) the R of a Cob's pullback: judged at its Cob
             if (!g(tg, -w.dir) || (w.bkoT != 0 && !v.gate(w.bkoT, -w.dir))) continue; }   // (2.0.0); (2.0.3) a BO / BD's R: that BO / BD in sync too
-        const int d = -w.dir; const Bar& b = E.B[(size_t)w.rev]; const std::string s2 = "R";
+        const int d = -w.dir; const Bar& b = E.B[(size_t)w.rev]; const std::string s2 = d > 0 ? "Buy" : "Sell";   // (2.11.0, Rassul 2026-12-18 15:01-15:06 CT "If it is there put a compact buy badge on top of the candle", "Same with sell", "Yes" to buy-sell-badge-mockup.html) was "R"
         {   const int xm = (int)std::lround(v.X(w.rev)), ym = (int)std::lround(v.Y((b.h + b.l) / 2.0)), rr = std::max(2, std::min(4, v.bw / 2));
             if (ym - rr >= v.t && ym + rr <= v.b && xm - rr >= v.l && xm + rr <= v.r) {
                 if (d < 0) { Prim o; o.k = 5; o.col = 0x00FFFFFF; o.x0 = xm - rr - 1; o.x1 = xm + rr + 1; o.y0 = ym - rr - 1; o.y1 = ym + rr + 1; o.bar = w.rev; dots.push_back(o); }   // a white ring: the red dot reads on a red candle

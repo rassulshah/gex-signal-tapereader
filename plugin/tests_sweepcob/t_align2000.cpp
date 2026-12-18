@@ -69,7 +69,7 @@ int main() {
         const swc::Engine T = swc::liveView(E, &M.back());
         swc::View v; v.l = 0; v.t = 0; v.r = 1 << 20; v.b = 1 << 20; v.first = 0; v.last = (int)T.B.size() - 1; v.bw = 4;
         v.X = [](int j) { return 10.0 + j * 4; }; v.Y = [](double p) { return 400000.0 - p * 40; }; v.textW = [](const std::string& s) { return (int)s.size() * 7; };
-        const std::set<std::string> names = { "Cob", "Rly", "Tst", "Tbo", "Tpoc", "TLpoc", "Tor", "Pb", "Lvp", "R" };
+        const std::set<std::string> names = { "Cob", "Rly", "Tst", "Tbo", "Tpoc", "TLpoc", "Tor", "Pb", "Lvp", "R", "Buy", "Sell" };
         auto count = [&](const swc::View& vv, std::map<std::string, int>* by = nullptr) { int c = 0; for (const swc::Prim& p : swc::zigLayout(E, vv, &M.back(), &T)) if (p.k == 1 && names.count(p.s)) { ++c; if (by) (*by)[p.s]++; } return c; };
         std::map<std::string, int> all; const int n0 = count(v, &all);
         swc::View vt = v; vt.gate = [](long long, int) { return true; }; const int n1 = count(vt);

@@ -15,7 +15,7 @@ static std::string cobsToday(const std::vector<swc::Bar>& G, const char* mkt, do
     if (noSr) *noSr = E.noSr_;
     return g; }
 int main() {
-    CHECK(std::string(swc::VERSION) == "2.10.0", "Price Wave 2.9.0");
+    CHECK(std::string(swc::VERSION) == "2.11.0", "Price Wave 2.9.0");
     {   swc::Engine E; CHECK(E.srRule, "the stop-run rule is on by default"); }
     // GC Dec 17: SR LonLO 9:03 on the down wave, then the 9:21 Cob up (won, 1.33 at 11:03)
     const std::vector<swc::Bar> G = load("gc3m_1217.txt");

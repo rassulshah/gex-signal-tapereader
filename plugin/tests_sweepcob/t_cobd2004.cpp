@@ -14,7 +14,7 @@
 static int np = 0, nf = 0;
 static void chk(bool c, const std::string& m) { if (c) ++np; else { ++nf; std::printf("FAIL %s\n", m.c_str()); } }
 static std::vector<swc::Bar> load(const char* f) { std::vector<swc::Bar> B; std::ifstream in(f); swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) B.push_back(b); return B; }
-static const char* const NAMES[] = { "Cob", "Rly", "Lvp", "Pb", "Tst", "Tbo", "Tor", "Tpoc", "TLpoc", "R", "TgPoc" };
+static const char* const NAMES[] = { "Cob", "Rly", "Lvp", "Pb", "Tst", "Tbo", "Tor", "Tpoc", "TLpoc", "R", "Buy", "Sell", "TgPoc" };
 struct Count { std::map<std::string, int> n; int lines = 0; };
 static Count count(const std::vector<swc::Prim>& P) { Count c; for (const auto& p : P) { if (p.k == 1) for (const char* nm : NAMES) if (p.s == nm) c.n[nm]++;
         if (p.k == 2 && p.thin && p.col == swc::C_RLY) ++c.lines; } return c; }
@@ -36,7 +36,7 @@ static void run(const char* name, const swc::Engine& E, bool htf) {
     chk(cobSide.n["Rly"] == 0 && rlySide.n["Rly"] == all.n["Rly"], std::string(name) + ": the Rly badge follows gate only (" + std::to_string(rlySide.n["Rly"]) + ")");
     chk(rlySide.n["Lvp"] == 0 && cobSide.n["Lvp"] == all.n["Lvp"], std::string(name) + ": the Lvp (a Cob's pullback) follows gateC (" + std::to_string(all.n["Lvp"]) + ")");
     int tot = 0, cobTests = 0;
-    for (const char* nm : { "Pb", "Tst", "Tbo", "Tor", "Tpoc", "TLpoc", "R", "TgPoc" }) { tot += all.n[nm]; cobTests += cobSide.n[nm];
+    for (const char* nm : { "Pb", "Tst", "Tbo", "Tor", "Tpoc", "TLpoc", "R", "Buy", "Sell", "TgPoc" }) { tot += all.n[nm]; cobTests += cobSide.n[nm];
         chk(cobSide.n[nm] + rlySide.n[nm] == all.n[nm], std::string(name) + ": " + nm + " drawn once between the two gates (" + std::to_string(cobSide.n[nm]) + " + " + std::to_string(rlySide.n[nm]) + " = " + std::to_string(all.n[nm]) + ")"); }
     chk(tot > 0, std::string(name) + ": pullback badges in view (" + std::to_string(tot) + ", " + std::to_string(cobTests) + " of a Cob)");
     chk(cobSide.lines + rlySide.lines == all.lines && all.lines > 0, std::string(name) + ": the test lines partitioned (" + std::to_string(cobSide.lines) + " Cob + " + std::to_string(rlySide.lines) + " Rly = " + std::to_string(all.lines) + ")");
@@ -58,7 +58,7 @@ static void run(const char* name, const swc::Engine& E, bool htf) {
         chk(c1 > 0 && c2 == 0, std::string(name) + ": the pane's Cob tags follow gateC (" + std::to_string(c1) + ")"); }
 }
 int main() {
-    chk(std::string(swc::VERSION) == "2.10.0" && std::string(aln::VERSION) == "1.5.0", "Price Wave 2.3.2, AlignRead 1.5.0");
+    chk(std::string(swc::VERSION) == "2.11.0" && std::string(aln::VERSION) == "1.5.0", "Price Wave 2.3.2, AlignRead 1.5.0");
     { const auto B = load("es3m_align_1211.txt"); swc::Engine E; E.setMarket("ES", 0.25, 180); for (const auto& b : B) E.addBar(b); run("ES 3m", E, false); }
     { const auto B = load("eu3m_1216.txt"); swc::Engine E; E.setMarket("EU", 0.00005, 180); for (const auto& b : B) E.addBar(b); run("6E 3m", E, false); }
     { const auto B = load("es3h_1214_bars.txt"); swc::Engine E; E.htfMode = true; E.setMarket("ES", 0.25, 10800); for (const auto& b : B) E.addBar(b); if (E.B.size() > 60) run("ES 3h", E, true); else chk(false, "ES 3h fixture"); }
@@ -77,7 +77,7 @@ int main() {
             v.textW = [](const std::string& s) { return (int)s.size() * 7 + 2; }; v.lastX = 199000;
             const int xw = (int)std::lround(v.X(w.e)), xr = (int)std::lround(v.X(w.rev));
             auto cnt = [&](bool g, bool gc) { swc::View u = v; u.gate = [g](long long, int) { return g; }; u.gateC = [gc](long long, int) { return gc; }; int tb = 0, r = 0;
-                for (const auto& p : swc::zigLayout(E, u, nullptr)) if (p.k == 1) { const int xc = (p.x0 + p.x1) / 2; if (p.s == "Tbo" && std::abs(xc - xw) <= 30) ++tb; if (p.s == "R" && std::abs(xc - xr) <= 12) ++r; } return tb * 10 + r; };
+                for (const auto& p : swc::zigLayout(E, u, nullptr)) if (p.k == 1) { const int xc = (p.x0 + p.x1) / 2; if (p.s == "Tbo" && std::abs(xc - xw) <= 30) ++tb; if ((p.s == "Buy" || p.s == "Sell") && std::abs(xc - xr) <= 12) ++r; } return tb * 10 + r; };
             chk(cnt(false, true) == 11 && cnt(true, false) == 0, "daily only: the Cob's Tbo and R drawn; daily + 3-hour only: not"); } }
     {   // (AlignRead 1.4.0, Price Wave 2.0.9) showD = the Cob gate: 9:30 AM - 4 PM CT, the 3-hour with the Cob, the daily not against it; show = daily + 3-hour
         aln::Tl T; T.ms = 1; const long long t = 1795426380; T.curS = aln::sess(t); T.curK = aln::bkey(t);   // Mon 11/23 9:33 AM
