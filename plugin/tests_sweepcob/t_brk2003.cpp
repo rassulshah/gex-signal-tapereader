@@ -33,7 +33,7 @@ static std::set<Sig> ref(const swc::Engine& E) {   // straight from the words: e
     return o; }
 static std::set<Sig> got(const swc::Engine& E) { std::set<Sig> o; for (const auto& g : swc::brkSignals(E)) o.insert(std::make_tuple(g.bar, g.dir, g.piv)); return o; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.9.0" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
+    chk(std::string(swc::VERSION) == "2.10.0" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
     struct Fx { const char* f; const char* m; double tick; } FX[2] = { { "eu3m_1216.txt", "EU", 0.00005 }, { "es3m_align_1211.txt", "ES", 0.25 } };
     for (const Fx& fx : FX) {
         const auto B = load(fx.f); swc::Engine E; E.setMarket(fx.m, fx.tick, 180); for (const auto& b : B) E.addBar(b);

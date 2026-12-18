@@ -15,7 +15,7 @@ static long long T(int d, int h, int m) { return 1797465600LL + (long long)(d - 
 static vrr::Engine build(const std::vector<vrr::Bar>& B, int mode, double tick, const char* mkt) { vrr::Engine E; E.mode = mode; E.tick = tick; E.spb = 180; E.mkt = mkt; E.hlOn = true; for (const vrr::Bar& b : B) E.addBar(b, b.t); return E; }
 static std::string srvList(const vrr::Engine& E, long long from, long long to) { std::string g; for (int i = 0; i < (int)E.T.size(); ++i) if (E.T[(size_t)i] >= from && E.T[(size_t)i] <= to && E.svAt(i)) g += hm(E.T[(size_t)i]) + (E.svAt(i) < 0 ? "L " : "H "); return g; }
 int main() {
-    C(std::string(vrr::VERSION) == "1.29.0" && vrr::SRV_BACK == 2 && vrr::SRV_MIN == 99, "VolRangeLogic 1.28.0: the pivot or the 2 before it, BVMax 99+");
+    C(std::string(vrr::VERSION) == "1.30.0" && vrr::SRV_BACK == 2 && vrr::SRV_MIN == 99, "VolRangeLogic 1.28.0: the pivot or the 2 before it, BVMax 99+");
     {   // NQ Tue Dec 15 5:00 - 9:30 AM: 7:12 (1,196 lots, BV 99) = the stop run into the 7:15 high; 7:33 (2,621) into the 7:39 low; 8:42 (11,225) the low; 6:03 (BVMax 68) and 8:03 (9) not
         const std::vector<vrr::Bar> B = load("nq_1215.txt"); const vrr::Engine E = build(B, vrr::VOL, 0.25, "NQ");
         const std::string g = srvList(E, T(15, 5, 0), T(15, 9, 30)); std::printf("  NQ 12/15: %s\n", g.c_str());

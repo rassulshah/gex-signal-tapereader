@@ -111,6 +111,7 @@ struct SWState {
     bool vForce = false;   // (1.67.0) a new Wave POC (P) arrived: rebuild the live view on the next pass (pocFill)
     swc::HtfLv htl; std::string htlWhy = "not read yet"; long long htlMs = -100000;   // (1.99.3) the 3-hour chart's P / LPoc (LRA_HTL_, symbol-wide) - 3-minute charts
     std::string htlPost; long long htlPostMs = -100000; std::string htlPostSym; cb::Peers peersH;   // (1.99.3 review) the 3-hour chart's last post (re-stamped from calc: M4); the label bound (H1)
+    int vapFloor = 0; long long cpocReads = 0, cpocMiss = 0;   // (2.10.0) the oldest chart candle whose POC may be read (the reach); candle POC reads / misses (the trigger's 6th condition)
     std::map<long long, double> dl; std::vector<swc::DtMark> dt; long long dtVapMiss = 0;   // (1.99.4) each closed candle's delta (buy - sell volume, IRT's volume at price) by its end time; the delta arrows
     std::map<long long, int> dlTry; long long dlMs = -100000; bool dlFailed = false;   // (1.99.4 review S4) failed reads per candle (given up after 10), the last fill, whether it had failures
     std::string lpcVal, lpcWhy = "not read yet"; long long lpcMs = -100000;   // (1.90.0) the Liquidity column's LPoc record (LRA_LPC_) last read
@@ -253,6 +254,7 @@ void SWC_CLASS::tuneRead(SWState& S) {
 }
 
 // closed bars in order, each once; a changed history, or more than MAX_BARS fed, = a replay of the newest KEEP_BARS
+static void swcCpocHook(SWState& S, int closed);   // (2.10.0) below, after the volume-at-price readers
 void SWC_CLASS::feed(SWState& S) {
     const long n = getBarCount(); if (n < 3) return;
     RTARRAYI times(barDateTime); RTARRAY op(barOpen), hi(barHigh), lo(barLow), cl(barClose); RTARRAYI vo(barVolume);
@@ -273,6 +275,7 @@ void SWC_CLASS::feed(SWState& S) {
     };
     int budget = 20000;                                                  // never more than one replay's worth per pass
     if (replay || S.raw.empty()) S.stH.clear();
+    swcCpocHook(S, closed);   // (2.10.0) the candle-POC reader for the universal trigger's 6th condition (price-chart builds only)
     for (int i = S.off + (int)S.raw.size(); i < closed && budget-- > 0; ++i) { swc::Bar b; bar(i, b); S.E.addBar(b); S.raw.push_back((RTDATE)times[i]);
 #if defined(SWC_HTF) && defined(SWC_ZIG) && !defined(SWC_DAILY)
         S.stH.push_back(std::make_pair(b.t, swc::closedMa(S.E)));   // (2.0.0) the colour this candle closed with (the 3H of its own signals)
@@ -395,6 +398,27 @@ static int swcVapAt(const SWState& S, int j, cppExtension::RTARRAYP* vap, cppExt
     return swcVapStats(vap, j + S.off, st);
 }
 #endif
+// (2.10.0, Rassul 2026-12-18 11:39 CT "for bullish , price needs to close above the poc of the candle and vice versa for bearish", 12:1x "Skip the POC
+// check" when not loaded) the universal trigger's 6th condition: the engine asks for candle j's volume POC only when that candle passed the other 5
+// (RangeRLogic 1.2.0); read from IRT's volume at price (BARSTATISTICS vpoc) for candles inside the reach (SWC_VAP_REACH from the last closed candle:
+// 3-minute 2000, 3-hour 120 - the freeze lesson of 1.99.6), else NAN = not known = the check is skipped. Price-chart builds only (they have the
+// volume at price); the panes and the daily build skip it.
+static void swcCpocHook(SWState& S, int closed)
+{
+#if defined(SWC_ZIG) && !defined(SWC_DAILY)
+    S.vapFloor = std::max(0, closed - SWC_VAP_REACH);
+    if (S.E.cpocAt) return;
+    SWState* sp = &S;
+    S.E.cpocAt = [sp](int j) -> double {
+        const int ci = j + sp->off;
+        if (j < 0 || ci < sp->vapFloor) return NAN;
+        ++sp->cpocReads; cppExtension::RTARRAYP vap(barVolumeProfile); cppExtension::BARSTATISTICS st;
+        if (swcVapStats(&vap, ci, &st) > 0 && std::isfinite((double)st.vpoc) && st.vpoc > 0) return (double)st.vpoc;
+        ++sp->cpocMiss; return NAN; };
+#else
+    (void)S; (void)closed;
+#endif
+}
 // (1.99.4) each closed candle's delta (buy - sell volume from IRT's volume at price) for the last DELTA_BARS candles, by its end time: read once per
 // candle (at most 200 reads a pass; a candle whose volume at price is not loaded yet is retried on the next pass); the delta arrows read it
 // (1.99.6) 3-hour: the last 40 candles (was 600 = 75 days of ticks); 3-minute: 300; 60 reads a pass; a candle not loaded is tried 3 times, a pass
@@ -1625,27 +1649,27 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_DAILY)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | TRACK_MOUSE);   // (2.7.3) TRACK_MOUSE: the mouse price for the session pane; (1.99.7) on the daily price chart; NO volume at price (it never asks IRT for ticks)
     p->setDescription("LRA Price Wave Daily - the 3-bar High/Low ZigZag (green up, red down, the live leg dashed) on a daily chart. Its colour (green = rotating up and the last close outside the prior candle above its high, red = rotating down and below its low, grey = against; 2.0.9) goes to the 3-minute charts' Trend row. Add to the daily price chart.");
-    p->setVersion("2.9.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.10.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // (1.82.0) on the 3-hour price chart; (2.7.3) the mouse price
     p->setDescription("LRA Price Wave HTF - the 3-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P on the Rlys and (1.99.0) on every wave over 3 ATR, (1.99.1) the key-level lines. Add to the price pane of a 3-hour chart.");
-    p->setVersion("2.9.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.10.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 3-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("2.9.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.10.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 3-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("2.9.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.10.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // on the price chart; (1.38.0) volume at price for the Wave POC; (2.7.3) the mouse price for the session pane
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("2.9.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.10.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("2.9.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.10.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

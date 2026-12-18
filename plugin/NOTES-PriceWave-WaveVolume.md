@@ -1073,3 +1073,34 @@ Rassul 06:40 CT "when i have the crosshairs on irt witht he chart highlihter on 
   - Version literals 2.8.0 -> 2.9.0 in 19 tests.
 - Built with CobSignalLogic 1.21.0 (the Mub / Mdb on the trigger, committed separately).
 - Not verified: needs his IRT restart.
+
+## 2.10.0 (2026-12-18): the trigger's 6th condition (close past the candle POC) + P's 80% rule
+- Rassul 11:39 CT: "i want to add 1 more thing about the universal trigger .. for bullish , price needs to close above the poc of the candle and vice versa for bearish".
+- Rassul 12:1x answers: "Skip the POC check" when the candle's volume at price isn't loaded; Cob Signal / Range pane "Read it themselves".
+- Rassul 11:42 CT: "do you have a rule for poc and lpoc , that if it 90% retracement or more , to find the next one ?"
+- Rassul 12:1x: "i want the same rule for poc , basically if the lpoc or poc is more than 80, move it higher , but still below 50".
+- RangeRLogic 1.2.0 (shared with the Range pane, lsBreakout and lsCobSignal) adds condition 6:
+  - A green R closes at least one tick above the candle's own volume POC; a red R closes at least one tick below it.
+  - The POC is asked for only after the other 5 conditions pass. That is about 1 candle in 16.
+  - A candle that fails only the POC check does not use up the pivot; a later candle in the window can still be the R.
+  - Not loaded = the check is skipped.
+- Price Wave: Engine::cpocAt. The price-chart builds (lsSweepCobZig, lsPriceWaveHTF) read IRT's candle POC (BARSTATISTICS vpoc):
+  - only within the reach: 2000 3-minute / 120 3-hour candles, the 1.99.6 freeze lesson;
+  - the R after the tests and the delta arrow both read it (trigR);
+  - the panes and the daily build skip it.
+- THE 80% RULE for P (wavePocPick), the same as the Liquidity column's LPoc:
+  - A P deeper than 80% retracement moves to the next highlighted box toward the extreme: the busiest price in that box or the box after it.
+  - It stays at or below the 50%.
+  - It takes the first such box no deeper than 80%; if there is none, the first one shallower than P.
+  - If there is no such box, P stays.
+- Effect on ES 23,880 candles:
+  - POC at mid-candle (illustration): R's 1,458 -> 1,386.
+  - POC at the high: no green R. POC at the low: no red R.
+  - The POC was asked for 1,458 times in total.
+- Tests:
+  - t_poc2100 (new): 23 pass.
+  - t_trig280: 13 pass. t_rr192: 12 pass. Plus the version-literal tests (19) and t_stops2100 (cobs 1.22.0).
+  - wavePocPick suites: t_wpoc, t_wpoc171, t_tpoc172, t_tlpoc all pass. t_wb has the same 4 failures as before this change.
+  - Mock irtsdk.h (tests_liqprofile/mock): BARSTATISTICS + vpoc, as in the real SDK.
+  - MinGW vs the real SDK: 0 errors; warnings at their baselines (Zig 10, HTF 10, Daily 9).
+- Not verified: needs his IRT restart. The separate review agent was skipped (his speed rule).

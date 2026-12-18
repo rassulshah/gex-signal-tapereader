@@ -1,15 +1,17 @@
-// test_bo1300_trig.cpp -- lsBreakout 1.30.0 / BreakoutLogic 1.29.0 (Rassul 2026-12-18 10:01 CT "we will use this as a universal trigger ...
+// test_bo1300_trig.cpp -- lsBreakout 1.31.0 / BreakoutLogic 1.30.0 ([7] the 6th condition, close past the candle POC); lsBreakout 1.30.0 / BreakoutLogic 1.29.0 (Rassul 2026-12-18 10:01 CT "we will use this as a universal trigger ...
 // anywhere we use a trgger", 10:5x "Use the trigger" for the PB Rev): the Rev after a Pb (and the Rly Pboc thrust, BRO) = THE UNIVERSAL TRIGGER.
 // Real 3-minute bars (ES / NQ / GC week, ES 10-28..30, 6E 11-04..05), one straight pass and a bar-by-bar replay.
 //  [1] every Rev / BRO re-checked by an independent rule (own ATR 3 / ATR 8, own range ticks): expansion after contraction, colour, the Pb
 //      pivot bar or one of the 3 after it, low under the pivot bar's high and within 1 x ATR 8 of its low (bear mirror), close past the prior bar
 //  [2] it is the FIRST bar from the pivot that passes        [3] trigger Revs exist in every market; old-rule counts printed beside them
 //  [4] BKO_REV_TRIG / revTrig = false gives the 1.27.4 thrust Revs (the old suites build with it)
-//  [5] bar-by-bar replay = one straight pass, a decided Rev never changes (no repaint)      [6] version 1.29.0
+//  [5] bar-by-bar replay = one straight pass, a decided Rev never changes (no repaint)      [6] version 1.30.0
+//  [7] (1.30.0) the close past the candle's volume POC: not loaded = skipped; POC at the high = no bull Rev; at the low = no bear Rev
 #include "BreakoutLogic.h"
 #include <fstream>
 #include <cstdio>
 #include <cstring>
+#include <set>
 static int fails = 0, passes = 0;
 #define CHECK(c, m) do { if (c) ++passes; else { ++fails; std::printf("FAIL %s\n", std::string(m).c_str()); } } while (0)
 static const long long OFF = 2082844800LL;
@@ -54,7 +56,7 @@ static int idx(const std::vector<bko::In>& B, long long t) { for (size_t i = 0; 
 
 int main() {
     std::printf("test_bo1300_trig (BreakoutLogic %s)\n", bko::VERSION);
-    CHECK(std::string(bko::VERSION) == "1.29.0", "[6] version 1.29.0");
+    CHECK(std::string(bko::VERSION) == "1.30.0", "[6] version 1.30.0");
     struct M { const char* f; double tk; const char* name; } MK[] = { { "wk_ES_3m.txt", 0.25, "ES wk" }, { "wk_NQ_3m.txt", 0.25, "NQ wk" }, { "wk_GC_3m.txt", 0.1, "GC wk" },
         { "es_2026-10-28_30_3m.txt", 0.25, "ES 10-28" }, { "eu_1104_1105_3m.txt", 0.00005, "6E 11-04" } };
     int allT = 0, allL = 0;
@@ -96,6 +98,26 @@ int main() {
         CHECK(changed == 0, "[5] no decided Rev changed in the replay (" + std::to_string(changed) + ")");
         CHECK(eq, "[5] the replay ends = one straight pass (" + std::to_string(R.rev.size()) + " vs " + std::to_string(S.rev.size()) + ")");
         CHECK(first.size() == S.rev.size(), "[5] no Rev seen in the replay that the straight pass lacks");
+    }
+    {   // [7] (1.30.0, Rassul 11:39 CT) the 6th condition: the close past the candle's own volume POC (rows from vapAt; none = skipped)
+        for (const M& m : MK) {
+            const std::vector<bko::In> B = load(m.f); if (B.size() < 300) continue;
+            auto run = [&](int kind, int* asks) { bko::Engine E; E.vapAt = [&B, kind, asks, &m](int j, std::vector<wpc::VRow>& out) -> int { out.clear(); if (asks) ++*asks; if (kind == 0 || j < 0 || j >= (int)B.size()) return 0;
+                    const bko::In& b = B[(size_t)j]; long long lo = 0, hi = 0; if (!wpc::toTicks(b.l, m.tk, lo) || !wpc::toTicks(b.h, m.tk, hi)) return 0;
+                    const long long pk = kind == 1 ? hi : kind == 2 ? lo : (lo + hi) / 2;
+                    for (long long t = lo; t <= hi; ++t) { wpc::VRow r; r.tick = t; r.vol = t == pk ? 100 : 10; out.push_back(r); } return 1; };
+                E.update(B, (long)B.size(), B[0].t, m.tk, 180, 510, 900); E.vapAt = nullptr; return E; };
+            int a0 = 0; const bko::Engine E0 = run(0, &a0), EH = run(1, nullptr), EL = run(2, nullptr), EM = run(3, nullptr); bko::Engine EN; EN.update(B, (long)B.size(), B[0].t, m.tk, 180, 510, 900);
+            auto sideSet = [](const bko::Engine& E, int d) { std::set<std::pair<long long, long long> > r; for (const auto& kv : E.rev) if (kv.second.dir == d) r.insert(std::make_pair(kv.first, kv.second.tr)); return r; };
+            auto n = [](const bko::Engine& E, int d) { int c = 0; for (const auto& kv : E.rev) if (kv.second.dir == d) ++c; return c; };
+            std::printf("  %s POC: none %d / %d, at the high %d / %d, at the low %d / %d, middle %d / %d (bull / bear Revs)\n", m.name, n(EN, 1), n(EN, -1), n(EH, 1), n(EH, -1), n(EL, 1), n(EL, -1), n(EM, 1), n(EM, -1));
+            CHECK(sideSet(E0, 1) == sideSet(EN, 1) && sideSet(E0, -1) == sideSet(EN, -1), std::string("[7] volume at price not loaded = the POC check skipped, ") + m.name);
+            CHECK(n(EH, 1) == 0 && sideSet(EH, -1) == sideSet(EN, -1), std::string("[7] POC at the candle high: no bull Rev, the bear Revs unchanged, ") + m.name);
+            CHECK(n(EL, -1) == 0 && sideSet(EL, 1) == sideSet(EN, 1), std::string("[7] POC at the candle low: no bear Rev, the bull Revs unchanged, ") + m.name);
+            bool past = true; for (const auto& kv : EM.rev) { const int j = idx(B, kv.second.tr); if (j < 0) continue; long long lo = 0, hi = 0, ct = 0; wpc::toTicks(B[(size_t)j].l, m.tk, lo); wpc::toTicks(B[(size_t)j].h, m.tk, hi); wpc::toTicks(B[(size_t)j].c, m.tk, ct);
+                const long long pk = (lo + hi) / 2; if (!(kv.second.dir > 0 ? ct > pk : ct < pk)) past = false; }
+            CHECK(past, std::string("[7] POC in the middle: every Rev closes at least a tick past it, ") + m.name);
+        }
     }
     std::printf("test_bo1300_trig: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;

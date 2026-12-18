@@ -14,7 +14,7 @@ static std::string cobList(const swc::Engine& E, long long from) { std::string g
     return g; }
 static int idxAt(const swc::Engine& E, long long t) { for (int i = (int)E.B.size() - 1; i >= 0; --i) if (E.B[(size_t)i].t == t) return i; return -1; }
 int main() {
-    CHECK(std::string(swc::VERSION) == "2.9.0", "Price Wave 2.9.0");
+    CHECK(std::string(swc::VERSION) == "2.10.0", "Price Wave 2.9.0");
     { swc::Engine E; CHECK(E.onCob, "overnight Cobs on by default"); }
     {   // HG Dec 17 evening (the Dec 18 session): the 6.0 down wave from the 7:48 PM high 5.5085 (SR PFH on that candle) - PDH 5.4920 / PFH 5.4965
         const std::vector<swc::Bar> G = load("hg3m_1217eve.txt");

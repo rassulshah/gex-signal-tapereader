@@ -7,7 +7,8 @@
 //  [2] it is the FIRST candle from the Lvp pivot that passes, and nothing before it took out the CoB wave's origin
 //  [3] an Lvp with no passing candle in its 4 candles has no Mub / Mdb       [4] the strength line's thrust is kept (= mdbThPic)
 //  [5] decided once: a run on any prefix gives a subset of the full run's marks, each unchanged (no repaint)
-//  [6] mdbTrig false = the 1.14.0 blue-dot rule (Thrust and PIC 1.20+)      [7] version 1.21.0
+//  [6] mdbTrig false = the 1.14.0 blue-dot rule (Thrust and PIC 1.20+)      [7] version 1.22.0
+//  [8] (1.22.0) the close past the candle's own volume POC (cpocAt): not loaded = skipped; at the high = no Mub; at the low = no Mdb
 #include "CobSignalLogic.h"
 #include <fstream>
 #include <iostream>
@@ -68,7 +69,7 @@ static void feed(cobs::Engine& E, const std::vector<cobs::Bar>& B, size_t n, boo
 static std::string key(const cobs::MdbMark& m) { char b[96]; std::snprintf(b, sizeof b, "%lld|%d|%lld|%lld|%.6f", m.t, m.side, m.cobT, m.lvpT, m.th); return b; }
 
 int main() {
-    CHECK(std::string(cobs::VERSION) == "1.21.0", "[7] version 1.21.0");
+    CHECK(std::string(cobs::VERSION) == "1.22.0" && std::string(rgr::VERSION) == "1.2.0", "[7] version 1.22.0, RangeRLogic 1.2.0");
     struct M { const char* f; const char* mkt; double tk; } MK[] = { { "cobsignal_es.csv", "ES", 0.25 }, { "lvp_gc_1103.csv", "GC", 0.1 }, { "fib_eu_1105.csv", "EU", 0.00005 } };
     int allT = 0, allL = 0, allLvp = 0;
     for (int inj = 0; inj < 2; ++inj) for (const M& mk0 : MK) {
@@ -113,6 +114,23 @@ int main() {
         CHECK(extra == 0, std::string("[5] prefix runs decide only marks the full run keeps, unchanged, ") + nm + " (" + std::to_string(extra) + ")");
     }
     std::printf("  all: Lvps %d, trigger Mub/Mdb %d, old rule %d\n", allLvp, allT, allL);
+    {   // [8] (1.22.0, Rassul 11:39 CT) the 6th condition: the close past the candle's own volume POC (cpocAt; not loaded = skipped)
+        const std::vector<cobs::Bar> B = load("cobsignal_es.csv");
+        auto run = [&](int kind) { cobs::Engine E; E.setMarket("ES", 0.25, 180); E.stopsRule = false; const std::vector<cobs::Bar>* pb = &B;
+            if (kind) E.cpocAt = [pb, kind](int k) -> double { if (k < 0 || k >= (int)pb->size()) return NAN; const cobs::Bar& b = (*pb)[(size_t)k];
+                return kind == 1 ? NAN : kind == 2 ? b.h : kind == 3 ? b.l : std::round((b.h + b.l) / 2 / 0.25) * 0.25; };
+            feed(E, B, B.size(), true); return E; };
+        const cobs::Engine E0 = run(0), EN = run(1), EH = run(2), EL = run(3), EM = run(4);
+        auto side = [](const cobs::Engine& E, int d) { std::set<std::string> r; for (const cobs::MdbMark& m : E.mdbs) if (m.side == d) r.insert(key(m)); return r; };
+        std::printf("  ES (+ injected CoBs) POC: none %zu / %zu, at the high %zu / %zu, at the low %zu / %zu, middle %zu / %zu (Mub / Mdb)\n", side(E0, 1).size(), side(E0, -1).size(),
+            side(EH, 1).size(), side(EH, -1).size(), side(EL, 1).size(), side(EL, -1).size(), side(EM, 1).size(), side(EM, -1).size());
+        CHECK(side(EN, 1) == side(E0, 1) && side(EN, -1) == side(E0, -1) && !E0.mdbs.empty(), "[8] POC not loaded = skipped: the same Mub / Mdb");
+        CHECK(side(EH, 1).empty() && side(EH, -1) == side(E0, -1), "[8] POC at the candle high: no Mub, the Mdb unchanged");
+        CHECK(side(EL, -1).empty() && side(EL, 1) == side(E0, 1), "[8] POC at the candle low: no Mdb, the Mub unchanged");
+        bool past = true; for (const cobs::MdbMark& m : EM.mdbs) { const cobs::Bar& b = B[(size_t)m.idx]; const long long ct = std::llround(b.c / 0.25), pt = std::llround(std::round((b.h + b.l) / 2 / 0.25));
+            if (!(m.side > 0 ? ct > pt : ct < pt)) past = false; }
+        CHECK(past, "[8] POC in the middle: every Mub / Mdb closes at least a tick past it");
+    }
     CHECK(allT > 0, "[1] trigger Mub / Mdb exist");
     std::printf("test_cobsignal_mdb126: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

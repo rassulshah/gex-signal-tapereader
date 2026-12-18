@@ -44,7 +44,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.9.0";   // 2.9.0 the DELTA ARROW = the universal trigger on the Tpoc / TLpoc (and 3-hour P / LPoc) pivot, delta no longer required, the ratio still shown (Rassul 2026-12-18 10:5x CT "Trigger only")
+static const char* const VERSION = "2.10.0";   // 2.10.0 (Rassul 2026-12-18 11:39 CT "i want to add 1 more thing about the universal trigger .. for bullish , price needs to close above the poc of the candle and vice versa for bearish", 12:1x "Skip the POC check" when not loaded; 11:42 / 12:1x "i want the same rule for poc , basically if the lpoc or poc is more than 80, move it higher , but still below 50"): (1) THE UNIVERSAL TRIGGER's 6th condition - the R after the tests and the delta arrow need the close past the candle's own volume POC (RangeRLogic 1.2.0; Engine::cpocAt, the host reads IRT's candle POC for a candle that passed the other 5; not loaded = skipped); (2) THE 80% RULE for P (wavePocPick): a P deeper than 80% moves to the next highlighted box toward the extreme, still at or below the 50%
+// was static const char* const VERSION = "2.9.0";   // 2.9.0 the DELTA ARROW = the universal trigger on the Tpoc / TLpoc (and 3-hour P / LPoc) pivot, delta no longer required, the ratio still shown (Rassul 2026-12-18 10:5x CT "Trigger only")
 // was static const char* const VERSION = "2.8.0";   // 2.8.0 THE UNIVERSAL TRIGGER (Rassul 2026-12-18 09:55-10:01 CT "expansion after contraction from a pivot and confirms with a strong close", "we will use this as a universal trigger. you can update the R after the pullback tests"): the R after every test = RangeRLogic 1.1.0's R on the test pivot, every chart
 // was static const char* const VERSION = "2.7.4";   // 2.7.4 the RS box: SR and Signal on one row, whichever came last (CobBoxLogic 1.16.0, Rassul 2026-12-18 08:13 CT); 3-hour key-level lines only where a candle sweeps them (08:15 CT "only display when they are being swept")
 // was static const char* const VERSION = "2.7.3";   // 2.7.3 the price under the mouse on the banner board (LRA_XHP_) for the Session Candles pane (Rassul 2026-12-18 06:40 CT)
@@ -237,7 +238,9 @@ inline std::string srTop(bool self, int bvMax) { return std::string(self ? "SRc 
 struct RAcc { const std::vector<Bar>& B; double tick;   // (1.92.0) the bars as RangeRLogic.h reads them (= lsRangeRead's: range in whole ticks, dead = h = l = c = 0)
     int size() const { return (int)B.size(); } double v(int i) const { return rgr::ticksOf(B[(size_t)i].h, B[(size_t)i].l, tick); }
     double h(int i) const { return B[(size_t)i].h; } double l(int i) const { return B[(size_t)i].l; } double o(int i) const { return B[(size_t)i].o; } double c(int i) const { return B[(size_t)i].c; }
-    bool dead(int i) const { return B[(size_t)i].h == 0 && B[(size_t)i].l == 0 && B[(size_t)i].c == 0; } };
+    bool dead(int i) const { return B[(size_t)i].h == 0 && B[(size_t)i].l == 0 && B[(size_t)i].c == 0; }
+    const std::function<double(int)>* pf = nullptr;   // (2.10.0) the candle's volume POC (the host's reader; NAN = not known): the trigger's 6th condition
+    double poc(int i) const { return pf && *pf ? (*pf)(i) : NAN; } };
 struct Wave {
     int s = -1, e = -1, conf = -1, dir = 0;   // s = the origin pivot bar, e = its own pivot bar, conf = the bar that confirmed it
     double size = 0, dr = 0, origin = 0;      // dr 0 = no average yet
@@ -316,6 +319,7 @@ struct Engine {
         return &it->second; }
     bool srRule = true;   // (2.6.0) a Cob needs a stop run on the wave before it (false = the 2.5.0 rule - tests / studies); kept across reset()
     bool stopsRule = true;   // (2.1.0) a Cob's swept level must still have had its stops (false = the 2.0.9 rule - tests / studies); kept across reset()   // (1.1.0) kept across reset(): the host / the scanner set them
+    std::function<double(int)> cpocAt;   // (2.10.0) the host's reader of candle i's volume POC (IRT's volume at price; NAN = not loaded), kept across reset
     rgr::State rr; double rrPrevC = NAN; bool rrGate = true;   // (1.92.0) the Range Read R per bar (RangeRLogic.h); rrGate (kept across reset) = an R needs it
     struct Look { int cob = -1, n = 0; }; std::vector<Look> looks;
     struct Ext { int hiI = -1, loI = -1; }; std::map<long, Ext> X;   // (1.0.3) a session's high bar / low bar so far (the first bar at that price)
@@ -528,7 +532,7 @@ struct Engine {
             if (n >= 2) { const Bar& p = B[n - 2]; const bool ok = std::isfinite(b.c) && b.c > 0 && std::isfinite(p.h) && std::isfinite(p.l) && p.h >= p.l && p.l > 0;
                 if (ok) { if (b.c > p.h) cs = 1; else if (b.c < p.l) cs = -1; } }
             csC.push_back((signed char)cs); }
-        { const bool dead = b.h == 0 && b.l == 0 && b.c == 0; rgr::add(rr, RAcc{ B, tick }, tick, dead, rgr::trueRange(rrPrevC, b.h, b.l, b.c, dead)); }   // (1.92.0) the Range Read R of this bar
+        { const bool dead = b.h == 0 && b.l == 0 && b.c == 0; rgr::add(rr, RAcc{ B, tick, &cpocAt }, tick, dead, rgr::trueRange(rrPrevC, b.h, b.l, b.c, dead)); }   // (1.92.0) the Range Read R of this bar
         klv::Bar kb; kb.days = (long)cobs::floorDiv(b.t, 86400); kb.endSec = (int)(b.t - (long long)kb.days * 86400); kb.h = (float)b.h; kb.l = (float)b.l; kb.c = (float)b.c; kb.o = (float)b.o; kb.v = b.v;
         K.push_back(kb);
         const svl::Cls c = svl::classify(kb.days, kb.endSec, perSec, openMin, closeMin); cls.push_back(c);
@@ -1774,9 +1778,11 @@ inline std::string statusText(const Engine& E, const std::string& sym) {
 // the 38% retracement", 16:32 "it should be profiling the latest rly or cob", "add a zig zag so i can see it clearly"): the volume profile of the LATEST completed
 // Rly or Cob wave on a spine at its start candle; P = the biggest volume row at or below the 38.2% retracement (bearish: at or above), its line to the right
 // until a candle closes through it; a newer Rly / Cob replaces it. The host fills rows from IRT's volume at price (calc only); the layout is drawn from this.
+static const double WP_DEEP = 0.80;   // (2.10.0) the 80% rule: a P deeper than this retracement moves to the next highlighted box (as the LPoc)
 static const double WP_RET = 0.5;   /* (1.40.0) the profile and P: from the origin to the 50% retracement (was 0.382) */ static const int WP_MIN_W = 40, WP_MAX_W = 90, WP_ROW_PX = 3;
 struct WavePoc { bool ok = false; long long ts = 0, te = 0; int s = -1, e = -1, dir = 0, endBar = -1, endWhy = 0;   /* (1.39.0) endWhy 1 touched P +- 0.2 ATR, 2 closed through, 3 one hour */ double org = 0, ext = 0, r38 = 0, pocPx = 0, pocVol = 0, maxVol = 0;
-                 std::vector<std::pair<double, double> > rows; std::string why = "no Rly / Cob yet"; };
+                 std::vector<std::pair<double, double> > rows; std::string why = "no Rly / Cob yet";
+                 double poc0 = NAN; };   // (2.10.0) P before the 80% rule moved it (NAN = not moved)
 static const int WB_N = 12; static const double WB_TOP = 1.5, WB_JUMP = 1.75;   // (1.70.2, Rassul 2026-12-08 11:18 CT "lets go with 1.75"; 11:16 1.8) was 1.9
 struct WaveBox { double lo = 0, hi = 0, vol = 0, x = 0, jx = 0; int kind = 0; };   // kind 0 plain, 1 high volume (>= WB_TOP x the average), 2 volume jump (>= WB_JUMP x the origin-side box)
 inline std::vector<WaveBox> waveBoxes(const WavePoc& P, int n = WB_N)
@@ -1823,7 +1829,25 @@ inline bool wavePocPick(WavePoc& P, double tick)
             for (const auto& r : P.rows) { if (!(r.second > 0) || r.first < pmin - sz * 0.5 || r.first > pmin + (n + 0.5) * sz) continue;
                 int i = (int)std::floor((r.first - pmin) / sz); i = std::max(0, std::min(n - 1, i));
                 if ((i == fb || i == nb) && inHalf(r.first) && r.second > P.pocVol) { P.pocVol = r.second; P.pocPx = r.first; } }
-            if (P.pocVol > 0) { P.ok = P.maxVol > 0; P.why = P.ok ? "ok (box)" : "no volume"; return P.ok; } } }
+            // (2.10.0, Rassul 2026-12-18 11:42 CT "do you have a rule for poc and lpoc , that if it 90% retracement or more , to find the next one ?",
+            // 12:1x "i want the same rule for poc , basically if the lpoc or poc is more than 80, move it higher , but still below 50") THE 80% RULE
+            // (the Liquidity column's LPoc rule, LiqColumnLogic 1.1.0): a P deeper than the 80% retracement moves to the next highlighted box toward the
+            // extreme - the busiest price in it or the box after it, still at or below the 50%; the first one no deeper than 80%, else the first one
+            // shallower than P; none = P stays
+            if (P.pocVol > 0 && P.ext != P.org) {
+                auto ret = [&](double px) { return (P.ext - px) / (P.ext - P.org); };
+                if (ret(P.pocPx) > WP_DEEP + 1e-9) {
+                    double p1 = NAN, p2 = NAN, v1 = 0, v2 = 0;
+                    for (int st = (P.dir > 0 ? fb : n - 1 - fb) + 1; st < n / 2 && !std::isfinite(p1); ++st) {
+                        const int i = P.dir > 0 ? st : n - 1 - st; if (WB[(size_t)i].kind == 0) continue;
+                        const int i2 = P.dir > 0 ? i + 1 : i - 1; double bv = 0, bp = NAN;
+                        for (const auto& r : P.rows) { if (!(r.second > 0) || r.first < pmin - sz * 0.5 || r.first > pmin + (n + 0.5) * sz) continue;
+                            int k = (int)std::floor((r.first - pmin) / sz); k = std::max(0, std::min(n - 1, k));
+                            if ((k == i || k == i2) && inHalf(r.first) && r.second > bv) { bv = r.second; bp = r.first; } }
+                        if (!std::isfinite(bp) || bp == P.pocPx || !(ret(bp) < ret(P.pocPx))) continue;
+                        if (ret(bp) <= WP_DEEP + 1e-9) { p1 = bp; v1 = bv; } else if (!std::isfinite(p2)) { p2 = bp; v2 = bv; } }
+                    if (std::isfinite(p1) || std::isfinite(p2)) { P.poc0 = P.pocPx; P.pocPx = std::isfinite(p1) ? p1 : p2; P.pocVol = std::isfinite(p1) ? v1 : v2; } } }
+            if (P.pocVol > 0) { P.ok = P.maxVol > 0; P.why = P.ok ? (std::isfinite(P.poc0) ? "ok (box, 80% rule)" : "ok (box)") : "no volume"; return P.ok; } } }
     for (const auto& r : P.rows) {
         const bool in = P.dir > 0 ? (r.first <= P.r38 + eps && r.first >= P.org - eps) : (r.first >= P.r38 - eps && r.first <= P.org + eps);
         if (in && r.second > P.pocVol) { P.pocVol = r.second; P.pocPx = r.first; } }

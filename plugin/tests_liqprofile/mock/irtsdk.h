@@ -96,7 +96,7 @@ public:
     };
     struct CBRUSH { CBRUSH(COLOR,int){} void set(){} };
     struct VOLPROFILE { float price; long buyVolume,sellVolume,totalVolume,tickCount,maxDelta,minDelta; };
-    struct BARSTATISTICS { long buyVolume,sellVolume,totalVolume; short prices; };
+    struct BARSTATISTICS { long buyVolume,sellVolume,totalVolume; short prices; float vpoc; };   // (2026-12-18) + vpoc = the bar's volume POC price, as the real SDK (Price Wave 2.10.0 / lsRangeRead 1.31.0 / lsCobSignal 1.27.0 read it)
     enum { DRAW_INVISIBLE=0, OUTPUT_NO_UI=2 };
     struct RTARRAYI {
         iARRAY type; long count;
@@ -115,7 +115,8 @@ public:
             ++mock::current->statsCalls; mock::Bar& b=mock::current->bars.at(i);
             if(b.failStats)return RTX_FAIL;
             s.buyVolume=0;s.sellVolume=0;s.totalVolume=0;
-            for(const mock::Price& p:b.rows){s.buyVolume+=p.buy;s.sellVolume+=p.sell;s.totalVolume+=p.total;}
+            s.vpoc=0; long best=-1;
+            for(const mock::Price& p:b.rows){s.buyVolume+=p.buy;s.sellVolume+=p.sell;s.totalVolume+=p.total; if(p.total>best){best=p.total;s.vpoc=p.price;}}
             s.prices=static_cast<short>(b.reportedPrices<0?b.rows.size():b.reportedPrices);return RTX_OK;
         }
         int getVolumeProfile(int i,int k,VOLPROFILE& v){

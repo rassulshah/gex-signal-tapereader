@@ -1,4 +1,4 @@
-// RangeRLogic.h 1.1.0 (2026-12-18: the universal trigger - contraction may be a smaller candle; 1.0.0 2026-12-12) - THE RANGE READ R, one copy shared by lsRangeRead / lsVolRead (VolRangeLogic 1.27.3+) and Price Wave
+// RangeRLogic.h 1.2.0 (2026-12-18 11:39 CT: 6 CLOSE PAST THE CANDLE POC; 1.1.0 the universal trigger - contraction may be a smaller candle; 1.0.0 2026-12-12) - THE RANGE READ R, one copy shared by lsRangeRead / lsVolRead (VolRangeLogic 1.27.3+) and Price Wave
 // (SweepCobLogic 1.92.0+). SDK-free. Tests: tests_volrange/t_vr1270.cpp (the Range pane) and tests_sweepcob/t_rr192.cpp (Price Wave).
 //
 // Rassul 2026-12-12 17:18 CT "require Price Waves R to have Range reads R" (17:2x: the blue dot with it, 3-minute charts only): Price Wave works
@@ -20,8 +20,13 @@
 //               the prior candle's low);
 //   PIVOTS:     Price Wave's 3-bar High / Low ZigZag (swc::Engine::addBar) over the live bars, as it stands at the close: in an up-leg the latest
 //               down pivot is the leg's confirmed low, the latest up pivot the leg's highest candle so far (the down-leg mirror);
+//   6 CLOSE PAST THE CANDLE POC (1.2.0, Rassul 2026-12-18 11:39 CT "i want to add 1 more thing about the universal trigger .. for bullish , price
+//               needs to close above the poc of the candle and vice versa for bearish"; 12:1x "Skip the POC check" when it is not known): green = the
+//               close at least one tick above the candle's own volume POC (IRT's volume at price), red = at least one tick below it; a candle whose
+//               volume at price is not loaded (Acc::poc(i) NAN / missing) skips this check;
 //   at most one R per pivot (the first); a candle failing the checks does not use the pivot's R up.
-// The host stores the candle first, then calls add(); Acc gives size(), v(i) (range in whole ticks, 0 = none), h / l / o / c (i), dead(i).
+// The host stores the candle first, then calls add(); Acc gives size(), v(i) (range in whole ticks, 0 = none), h / l / o / c (i), dead(i), and
+// optionally (1.2.0) poc(i) = the candle's volume POC price (NAN = not known; asked only for a candle that passed 1 - 5).
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -29,7 +34,8 @@
 
 namespace rgr {
 
-static const char* const VERSION = "1.1.0";   // 1.1.0 (Rassul 2026-12-18 09:55-10:01 CT, range-r-contraction mockup): CONTRACTION may also be the candle before being smaller than the one before it; "we will use this as a universal trigger"
+static const char* const VERSION = "1.2.0";   // 1.2.0 (Rassul 2026-12-18 11:39 CT, 12:1x answers): 6 CLOSE PAST THE CANDLE POC (green above it, red below it, by a tick or more; not known = skipped)
+// was static const char* const VERSION = "1.1.0";   // 1.1.0 (Rassul 2026-12-18 09:55-10:01 CT, range-r-contraction mockup): CONTRACTION may also be the candle before being smaller than the one before it; "we will use this as a universal trigger"
 // was static const char* const VERSION = "1.0.0";
 static const int EA_FAST = 3, EA_SLOW = 8, ZZ_REV = 3;   // the ATR lengths; the ZigZag's 3 bars (swc REV_BARS)
 static const int R_MAX_BARS = 3; static const double R_MAX_ATR = 1.0;   // an R within 4 candles counting the pivot, within 1 x ATR 8 of the pivot low / high
@@ -52,6 +58,16 @@ inline double trueRange(double& prevC, double h, double l, double c, bool dead) 
 // a candle's range in whole ticks (equal ranges compare equal), 0 = none
 inline double ticksOf(double h, double l, double tick) { const double r = h - l; if (!std::isfinite(r) || r <= 0) return 0.0; return tick > 0 ? (double)std::llround(r / tick) : r; }
 
+// (1.2.0) 6: the candle's volume POC (Acc::poc when the host gives one, else NAN = not known) and the close past it by a whole tick
+template <class Acc> auto accPoc(const Acc& a, int i, int) -> decltype(a.poc(i)) { return a.poc(i); }
+template <class Acc> double accPoc(const Acc&, int, long) { return NAN; }
+inline bool closePastPoc(double c, double poc, int d, double tick) {
+    if (!std::isfinite(poc) || !(poc > 0) || !std::isfinite(c)) return true;   // not known: skipped (Rassul 12:1x "Skip the POC check")
+    if (!(tick > 0)) return d > 0 ? c > poc : c < poc;
+    const long long ct = std::llround(c / tick), pt = std::llround(poc / tick);   // whole ticks (IRT's POC is a float: 4143.4 = 4143.3999...)
+    return d > 0 ? ct > pt : ct < pt;
+}
+template <class Acc> bool pocOk(const Acc& a, int i, int d, double tick) { return closePastPoc(a.c(i), accPoc(a, i, 0), d, tick); }
 template <class Acc> bool rangeTest(const State& s, const Acc& a, int i) {
     if (i < 1 || i >= a.size() || i >= (int)s.A3.size() || i >= (int)s.A8.size() || a.dead(i) || a.dead(i - 1)) return false;
     const size_t k = (size_t)i;
@@ -84,8 +100,8 @@ template <class Acc> void add(State& s, const Acc& a, double tick, bool dead, do
     int r = 0;
     if (rangeTest(s, a, i)) { const size_t k = (size_t)i;
         const double a8 = R_MAX_ATR * (tick > 0 ? s.A8[k] * tick : s.A8[k]) + 1e-9;   // 1 x ATR 8 on this candle, in price
-        if (a.c(i) > a.o(i) && pu >= 0 && pu != s.rUp && a.l(i) < a.h(pu) && i - pu <= R_MAX_BARS && a.l(i) - a.l(pu) <= a8 && a.c(i) > a.h(i - 1)) { r = 1; s.rUp = pu; }
-        else if (a.c(i) < a.o(i) && pd >= 0 && pd != s.rDn && a.h(i) > a.l(pd) && i - pd <= R_MAX_BARS && a.h(pd) - a.h(i) <= a8 && a.c(i) < a.l(i - 1)) { r = -1; s.rDn = pd; } }
+        if (a.c(i) > a.o(i) && pu >= 0 && pu != s.rUp && a.l(i) < a.h(pu) && i - pu <= R_MAX_BARS && a.l(i) - a.l(pu) <= a8 && a.c(i) > a.h(i - 1) && pocOk(a, i, 1, tick)) { r = 1; s.rUp = pu; }
+        else if (a.c(i) < a.o(i) && pd >= 0 && pd != s.rDn && a.h(i) > a.l(pd) && i - pd <= R_MAX_BARS && a.h(pd) - a.h(i) <= a8 && a.c(i) < a.l(i - 1) && pocOk(a, i, -1, tick)) { r = -1; s.rDn = pd; } }
     s.rv.push_back((signed char)r);
 }
 

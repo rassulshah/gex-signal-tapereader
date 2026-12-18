@@ -58,7 +58,8 @@ static const bool CS_COB_LABELS = false;   // (1.15.0) false: no Cob / Lvp candl
 #endif
 
 static const bool CS_REV_DRAW = false;   // (1.18.0)
-static const char* CS_VERSION = "1.26.0";   // (1.26.0) CobSignalLogic 1.21.0 (Rassul 2026-12-18 10:01 CT "universal trigger", 10:5x "Use the trigger"): the Mub / Mdb = the universal trigger on the Lvp pivot (expansion after contraction, colour, the pivot + 3 candles within 1 x ATR 8, strong close); the strength line keeps the thrust
+static const char* CS_VERSION = "1.27.0";   // (1.27.0) CobSignalLogic 1.22.0 (Rassul 2026-12-18 11:39 CT "for bullish , price needs to close above the poc of the candle", 12:1x "Read it themselves", "Skip the POC check"): the Mub / Mdb's 6th condition - the close past the candle's volume POC, read here from IRT's volume at price (VAP_REQUIRED) for that candle only, the last 2000 3-minute / 120 3-hour candles; not loaded = skipped
+// was static const char* CS_VERSION = "1.26.0";   // (1.26.0) CobSignalLogic 1.21.0 (Rassul 2026-12-18 10:01 CT "universal trigger", 10:5x "Use the trigger"): the Mub / Mdb = the universal trigger on the Lvp pivot (expansion after contraction, colour, the pivot + 3 candles within 1 x ATR 8, strong close); the strength line keeps the thrust
 // was static const char* CS_VERSION = "1.25.0";   // (1.25.0) CobSignalLogic 1.20.0 (Rassul 2026-12-16 18:58-19:26 CT "update the cob code also to only use levels that have stops", "that includes the indicators and and badges"): a CoB counts a swept key level (and the 3-hour S1 / S2 / R1 / R2) only while it still had its stops; + CWH / CWL
 // was static const char* CS_VERSION = "1.24.0";   // (1.24.0) AlignRead 1.4.0 (Price Wave 2.0.9, Rassul 2026-12-16 15:35 - 16:53 CT, the Cob re-test "Re-test, then switch"): a CoB's entry line / Mub / Mdb only 9:30 AM - 4 PM CT with the 3-hour with it and the daily not against it
 // was static const char* CS_VERSION = "1.23.0";   // (1.23.0) AlignRead 1.3.0: the CoB entry line / Mub / Mdb judged by the daily colour after its override (a 3-minute close through yesterday's candle that closed against its 3-MA - Price Wave 2.0.5 posts it)
@@ -105,6 +106,7 @@ struct CSState {
     std::string mkt, sym; int spb = 0; double tick = 0; long long tickKey = 0; bool keyed = false, mktOk = false;
     aln::Reader alnR;   // (1.20.0) Price Wave's rotations-in-sync timeline (LRA_ALN_<MKT>): once read it stays in force; none read yet = drawn as before
     cobs::Engine E; std::vector<RTDATE> raw; int off = 0;
+    int vapFloor = 0; long long cpocReads = 0, cpocMiss = 0;   // (1.27.0) the oldest chart candle whose POC may be read (the reach); candle POC reads / not loaded
     std::string recPath, statusPath, livePath, recWhy = "not opened"; std::set<long long> written, writtenLvp, writtenZzo, writtenRev; int recFails = 0; std::vector<std::string> pend;   /* (1.12.0) lines of CoBs whose ZZO count is still open */   // (1.4.0) + writtenZzo (ZZO lines)
     std::vector<acc::Zone> acZ; long long acMs = -100000; std::string acSig, acPath; int acDrawn = 0;   // (1.8.3) the zones lsRevRead saved (RevRead\\accum-<MKT>-<spb>.txt), looked at every 2 s
     long long statusMs = -1, statusCk = -1; std::string statusBody; size_t liveN = (size_t)-1; int drawn = 0;   // statusCk (1.8.1) = when the text was last built
@@ -167,6 +169,20 @@ bool CobSignal::identify(CSState& S) {
     return S.mktOk;
 }
 
+// (1.27.0) the candle's volume POC (BARSTATISTICS vpoc) behind an exception guard; NAN = not loaded (the 6th condition is then skipped)
+static double csVpoc(cppExtension::RTARRAYP* vap, int bar)
+{
+#if defined(_MSC_VER) || (defined(__clang__) && defined(_WIN32))
+    __try {
+#endif
+        if (!vap || bar < 0) return NAN;
+        cppExtension::BARSTATISTICS st; std::memset(&st, 0, sizeof(st));
+        if (vap->getBarStatistics(bar, st) != RTX_OK || st.prices <= 0) return NAN;
+        return std::isfinite((double)st.vpoc) && st.vpoc > 0 ? (double)st.vpoc : NAN;
+#if defined(_MSC_VER) || (defined(__clang__) && defined(_WIN32))
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return NAN; }
+#endif
+}
 // closed bars in order, each once; a changed history (first stamp moved, fewer bars) = replay from the start
 void CobSignal::feed(CSState& S) {
     const long n = getBarCount(); if (n < 3) return;
@@ -178,6 +194,13 @@ void CobSignal::feed(CSState& S) {
     if (fed > 0) { const int lastIdx = S.off + fed - 1;
         if (lastIdx >= closed || (RTDATE)times[lastIdx] != S.raw.back() || (RTDATE)times[S.off] != S.raw.front()) { S.E.reset(); S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); S.liveN = (size_t)-1; } }
     if (S.raw.empty()) S.off = std::max(0, closed - (cobs::MAX_BARS - 1000));
+    S.vapFloor = std::max(0, closed - (S.spb >= 3600 ? 120 : 2000));   // (1.27.0) the candle-POC reach (Price Wave's 1.99.6 freeze lesson)
+    if (!S.E.cpocAt) { CSState* sp = &S; S.E.cpocAt = [sp](int k) -> double {
+        const int ci = k + sp->off;
+        if (k < 0 || ci < sp->vapFloor) return NAN;
+        ++sp->cpocReads; cppExtension::RTARRAYP vap(barVolumeProfile); const double p = csVpoc(&vap, ci);
+        if (!std::isfinite(p)) ++sp->cpocMiss;
+        return p; }; }
     for (int i = S.off + (int)S.raw.size(); i < closed; ++i) {
         cobs::Bar b; b.t = localSec((RTDATE)times[i]); b.o = op[i]; b.h = hi[i]; b.l = lo[i]; b.c = cl[i]; b.v = haveVol ? (double)vo[i] : 0;
         if (!std::isfinite(b.h) || !std::isfinite(b.l)) { b.h = b.l = b.o = b.c = S.E.B.empty() ? 0 : S.E.B.back().c; }
@@ -341,8 +364,8 @@ int CobSignal::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
 extern "C" cppExtension* CreateExtension(void) {
     CobSignal* p = new CobSignal();
     p->setArrayCount(1);
-    p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
+    p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED);   // (1.27.0) + IRT's volume at price: the candle POC for the Mub / Mdb's 6th condition
     p->setDescription("LRA CoB Signal v1.25.0 - the CoB = a COMPLETED 3-bar High/Low ZigZag wave whose origin swept a named key level (in RTH) or a 3-hour support or resistance that still had its stops (no candle traded through it from when it was set to the start of the push into the origin) (spring / upthrust): the origin is the low of the 3-hour down swing below S1 or S2 (bear: the high above R1 or R2), the level still standing (no 3-hour close beyond it), and the wave closes back through it. 3-hour bars from 5:00 PM CT, his 3-bar High/Low ZigZag (a 3-hour bar beyond the 3 before it turns the swing); R1 / S1 = the last pivot high / low, R2 / S2 = the higher / lower of the last two; the four lines are drawn. From the 5:00 PM session start to 11:00 AM CT, >= 1.9x the last 20 waves, >= 3 bars, room 0.1 ADR, ZZO Combo count >= 10. Cob, Cob+R, Cob+V; Fib lines (stop 0, entry 38.2%, BE, 1.272 / 1.618 / 2.0); Lvp = low-volume pullback after a drawn CoB. Rev = the CoB pullback Rev: the first bar that closes above the prior bar's high (below its low for a bear CoB) while the pullback has carried 0.5x of the CoB wave's volume or less; up to 3 Revs on 3 separate pullbacks, until a bar closes through the CoB origin. Decided at the bar close, never repainted.");
-    p->setVersion("1.26.0");   // = CS_VERSION (gex-build reads this literal)
+    p->setVersion("1.27.0");   // = CS_VERSION (gex-build reads this literal)
     return p;
 }
