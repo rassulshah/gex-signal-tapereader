@@ -11,9 +11,9 @@
 #include <vector>
 
 namespace srb {
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";   // 1.1.0 64 rectangles (Price Wave 2.6.1 shows every session's SR badges); was "1.0.0" (16)
 static const char* const PREFIX = "LRA_SRX_";
-static const int MAX_RECTS = 16;
+static const int MAX_RECTS = 64;
 static const long long FRESH_MS = 60000;
 struct Rect { int l = 0, t = 0, r = 0, b = 0; };
 
@@ -33,7 +33,7 @@ inline std::string enc(long long ms, const std::vector<Rect>& R) {
 // nowMs < 0 = any age
 inline std::vector<Rect> dec(const std::string& s, long long nowMs) {
     std::vector<Rect> out;
-    if (s.empty() || s.size() > 2048) return out;
+    if (s.empty() || s.size() > 8192) return out;
     std::vector<std::string> f; size_t a = 0;
     while (true) { const size_t c = s.find('|', a); f.push_back(s.substr(a, c == std::string::npos ? std::string::npos : c - a)); if (c == std::string::npos) break; a = c + 1; if (f.size() > (size_t)MAX_RECTS + 1) break; }
     long long ms = 0; if (f.empty() || !num(f[0], ms) || ms < 0) return out;

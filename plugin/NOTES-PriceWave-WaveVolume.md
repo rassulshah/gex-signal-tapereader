@@ -987,3 +987,21 @@ Rassul 19:36 (NQ Dec 15 7:12 AM, BO 2.0x over Rly AsiaHI) "when there is a bo an
   - version literals 2.6.1 -> 2.6.2;
   - MinGW at baseline.
   - No separate review (small change).
+
+## Price Wave 2.6.3 - "SR 99+" on the badge; a Cob's stop run at its origin or up to 2 candles before (2026-12-17)
+Rassul 19:21 CT "add the BV max value after SR , show mockup" (sr-bvmax-mockup.html); 18:07-18:08 "the idea is that there is high volume at the origin or 2 bars before it that gets trapped", "we cap it to upto 2 bars prior"; 20:38 "ad the bv max , SR cap - upto 2 bars"
+- SR badge line 1 = "SR 99+" / "SRc 21": the SR candle's BVMax as the Volume pane counts it (swc::bvMaxAt = bsr::bvStats; capped "99+"). Line 2 (the level) and the "c" mark unchanged.
+  - The wider badge on the last 2 candles slides left (its right edge before the last candle) and stays over its candle; it was dropped before.
+- Engine::srBefore: the SR candle must be the Cob's origin candle or one of the 2 candles before it (was: anywhere on the down wave after its start pivot); up to 2 after the origin as before; the trap rule unchanged.
+  - Dec 1-17 (ES / NQ / GC / CL / 6E replay): 14 Cobs -> 13.
+    - Gone: CL 12/3 11:00 down PHH (SR 10:06) and 6E 12/7 9:08 up PHL (SR LOD 8:53) - both had reached 1.33.
+    - New: ES 12/2 8:42 up PHL (SR PHL 8:36 = 2 candles before; it was the down wave's own start candle, so 2.6.2 did not count it) - neither 1.33 nor the origin by the close.
+- SrBoard 1.1.0: 64 rectangles (was 16), posted newest first. With every session's SR badges on the chart (2.6.1) the newest were past the 16 and lsHodLod's pills sat on them (CL 12/17 HOD pill on the SR badge). lsHodLod rebuilds with it (code and version unchanged, 2.68.0).
+- Tests:
+  - t_bsr_host198 16 (texts "SR 55;SR 99+;SRc 99+;SRc 99+;SRc 21;", bvMaxAt = bvStats on every candle);
+  - t_cobsr260 9 (+ ES 12/2 cap Cob, 6E 12/7 no Cob; fixtures es3m_1202.txt, eu3m_1207.txt);
+  - t_srb 16 (64, newest first);
+  - tests_hodlod/t_hl2680 7 (40 badges carried);
+  - the regression set passes; version literals 2.6.2 -> 2.6.3; MinGW at baseline (SweepCob 8, SweepCobZig 10, PriceWaveHTF 10).
+  - t_ovr2005 24: its 8:48 AM BD check now expects the Rly only (2.6.2 hides a BD inside a drawn Rly; that test was not in the 2.6.2 run).
+  - No separate review (small change).

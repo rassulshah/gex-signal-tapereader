@@ -44,7 +44,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.6.2";   // 2.6.2 a BO / BD inside a drawn Rly: the Rly only (Rassul 2026-12-17 19:36 CT)
+static const char* const VERSION = "2.6.3";   // 2.6.3 the SR badge shows its BVMax ("SR 99+"); a Cob's stop run at its origin or up to 2 candles before (Rassul 2026-12-17 20:38 CT)
+// was static const char* const VERSION = "2.6.2";   // 2.6.2 a BO / BD inside a drawn Rly: the Rly only (Rassul 2026-12-17 19:36 CT)
 // was static const char* const VERSION = "2.6.1";   // 2.6.1 the previous session's SR badges after a fresh start (Rassul 2026-12-17 18:16 CT "fix it")
 // was static const char* const VERSION = "2.6.0";   // 2.6.0 a Cob needs a stop run on the wave before it (srBefore; Rassul 2026-12-17 16:44-16:48 CT)
 // was static const char* const VERSION = "2.5.0";   // 2.5.0 the stop run at every Cob origin (BarStopRun 1.5.0 cobRuns, nearestSwept; Rassul 2026-12-17 15:13 / 15:32 CT)
@@ -213,6 +214,19 @@ static const double TOI_VOL_X = 1.0;   // (1.48.0) a Toi's volume up to 1.0x the
 static const int MAX_BARS = 6000, KEEP_BARS = 5000;   // the host feeds at most KEEP_BARS; at MAX_BARS it replays the newest KEEP_BARS
 
 struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0, v = 0; };   // t = bar END, local seconds
+// (2.6.3, Rassul 2026-12-17 19:21 CT "add the BV max value after SR , show mockup" (sr-bvmax-mockup.html), 20:38 "ad the bv max") the SR badge's
+// line 1 = "SR 99+" / "SRc 29": the SR candle's BVMax as the Volume pane counts it (bsr::bvStats: BV = candles in a row before it with less volume,
+// the same over candles of its own colour, the larger; capped at 99 = "99+"; 0 for no volume)
+inline int bvMaxAt(const std::vector<Bar>& B, int i) {
+    if (i < 0 || i >= (int)B.size()) return 0;
+    const double x = B[(size_t)i].v; if (!(x > 0)) return 0; const bool g = B[(size_t)i].c >= B[(size_t)i].o;
+    int all = 0, same = 0; bool da = false, ds = false; const int lo = std::max(0, i - bsr::BVM_LOOK);
+    for (int j = i - 1; j >= lo && !(da && ds); --j) { const bool big = B[(size_t)j].v >= x;
+        if (!da) { if (big || all >= bsr::BVM_CAP) da = true; else ++all; }
+        if (!ds && (B[(size_t)j].c >= B[(size_t)j].o) == g) { if (big || same >= bsr::BVM_CAP) ds = true; else ++same; } }
+    return std::max(all, same); }
+inline std::string bvTxt(int v) { return v >= bsr::BVM_CAP ? std::string("99+") : std::to_string(v < 0 ? 0 : v); }
+inline std::string srTop(bool self, int bvMax) { return std::string(self ? "SRc " : "SR ") + bvTxt(bvMax); }
 struct RAcc { const std::vector<Bar>& B; double tick;   // (1.92.0) the bars as RangeRLogic.h reads them (= lsRangeRead's: range in whole ticks, dead = h = l = c = 0)
     int size() const { return (int)B.size(); } double v(int i) const { return rgr::ticksOf(B[(size_t)i].h, B[(size_t)i].l, tick); }
     double h(int i) const { return B[(size_t)i].h; } double l(int i) const { return B[(size_t)i].l; } double o(int i) const { return B[(size_t)i].o; } double c(int i) const { return B[(size_t)i].c; }
@@ -427,8 +441,10 @@ struct Engine {
     bool srBefore(const Wave& w, const std::string& lv) const {
         if (!srRule || htf() || perSec >= 3600) return true;
         const int n = (int)B.size(); if (w.s < 0 || w.s >= n) return false;
-        int ps = -1; for (size_t k = W.size(); k-- > 0;) { if (W[k].e == w.s && W[k].dir == -w.dir) { ps = W[k].s; break; } if (W[k].e >= 0 && W[k].e < w.s) break; }
-        const long long tLo = ps >= 0 ? B[(size_t)ps].t : B[(size_t)std::max(0, w.s - 20)].t, tHi = B[(size_t)std::min(n - 1, w.s + 2)].t;
+        // (2.6.3, Rassul 2026-12-17 18:07-18:08 CT "the idea is that there is high volume at the origin or 2 bars before it that gets trapped", "we cap it
+        // to upto 2 bars prior", 20:38 "SR cap - upto 2 bars") the SR candle is the origin candle or one of the 2 before it (was: anywhere on the wave
+        // before, from its start pivot); up to 2 after the origin as before
+        const long long tLo = B[(size_t)std::max(0, w.s - 2)].t, tHi = B[(size_t)std::min(n - 1, w.s + 2)].t;
         std::vector<bsr::Bar> BB; const int from = std::max(0, n - 2000); BB.reserve((size_t)(n - from));
         for (int i = from; i < n; ++i) { const Bar& b = B[(size_t)i]; bsr::Bar x; x.t = b.t; x.o = b.o; x.h = b.h; x.l = b.l; x.c = b.c; x.v = b.v; BB.push_back(x); }
         std::vector<bsr::Lv> LV;
@@ -442,10 +458,10 @@ struct Engine {
             for (int i = std::max(k, w.s) + 1; i <= w.e && i < n; ++i) if (side < 0 ? B[(size_t)i].c > x : B[(size_t)i].c < x) return true;
             return false; };
         const std::vector<spm::Mark> M = bsr::calls(BB, LV, perSec, openMin, tick);
-        for (const spm::Mark& m : M) if (!m.c && m.side == side && m.t > tLo && m.t <= tHi && trapped(m.t)) return true;
+        for (const spm::Mark& m : M) if (!m.c && m.side == side && m.t >= tLo && m.t <= tHi && trapped(m.t)) return true;
         Wave q = w; q.lv = lv; const std::pair<std::string, double> ns = nearestSwept(q); if (ns.first.empty()) return false;
         bsr::CobO c; c.t = B[(size_t)w.s].t; c.side = side; c.px = ns.second; c.name = ns.first;
-        std::vector<spm::Mark> M2; for (const spm::Mark& m : M) if (!(m.t > tLo && m.t <= tHi)) M2.push_back(m);   // an untrapped SR on this wave does not block the origin's own check
+        std::vector<spm::Mark> M2; for (const spm::Mark& m : M) if (!(m.t >= tLo && m.t <= tHi)) M2.push_back(m);   // an untrapped SR on this wave does not block the origin's own check
         for (const spm::Mark& m : bsr::cobRuns(BB, std::vector<bsr::CobO>(1, c), tick, M2)) if (!m.c && m.side == side && trapped(m.t)) return true;
         return false;
     }

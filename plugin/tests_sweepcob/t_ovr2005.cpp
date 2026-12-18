@@ -23,7 +23,7 @@ static std::vector<aln::Ov> ref(const std::vector<swc::Bar>& B, const std::vecto
         if (dn || up) { aln::Ov x; x.key = k; x.t = B[i].t; x.col = dn ? -1 : 1; o.push_back(x); } }
     return o; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.6.2" && std::string(aln::VERSION) == "1.5.0", "Price Wave 2.3.2, AlignRead 1.5.0");
+    chk(std::string(swc::VERSION) == "2.6.3" && std::string(aln::VERSION) == "1.5.0", "Price Wave 2.3.2, AlignRead 1.5.0");
     {   // ovAt / at / codec
         aln::Tl T; T.ms = 5; const long long t = 1797409980; T.curS = aln::sess(t); T.curK = aln::bkey(t); T.dNow = -1; T.hNow = 1;
         aln::Ov o; o.key = T.curK; o.t = t; o.col = -1; T.OH.push_back(o);
@@ -66,7 +66,14 @@ int main() {
                 int c = 0, at848 = 0; const int x848 = (int)std::lround(v.X([&]() { int i = a; while (i < n && E.B[(size_t)i].t < 1797410880LL) ++i; return i; }()));
                 for (const auto& p : swc::zigLayout(E, u, nullptr)) if (p.k == 1 && p.s == "BD") { ++c; if (std::abs((p.x0 + p.x1) / 2 - x848) <= 14) ++at848; } return std::make_pair(c, at848); };
             const auto none = bds(T); aln::Tl T2 = T; T2.OH = oH; const auto with = bds(T2);
-            chk(none.first == 0 && with.second == 1, "ES: the 8:48 AM BD drawn with the override (" + std::to_string(with.first) + " BD from 7 AM), none without");
+            // (Price Wave 2.6.2, Rassul 2026-12-17 19:36 CT "when there is a bo and a rly , only show Rly") the 8:48 AM BD sits inside the down wave that
+            // gets the Rly (the 8:45 - 9:00 AM wave, ratio 3.5): with the override that Rly is drawn and the BD is not; without it neither
+            auto rlyOn848 = [&](const aln::Tl& L) { swc::View u = v; u.gate = [&L](long long t, int d) { return aln::show(L, t, d); }; u.gateC = [&L](long long t, int d) { return aln::showD(L, t, d); };
+                int i848 = a; while (i848 < n && E.B[(size_t)i848].t < 1797410880LL) ++i848; int we = -1;
+                for (const swc::Wave& w : E.W) if (w.dir < 0 && w.s < i848 && i848 <= w.e) we = w.e;
+                int c = 0; if (we >= 0) for (const auto& p : swc::zigLayout(E, u, nullptr)) if (p.k == 1 && p.s == "Rly" && std::abs((p.x0 + p.x1) / 2 - (int)std::lround(v.X(we))) <= 14) ++c;
+                return c; };
+            chk(none.first == 0 && with.second == 0 && rlyOn848(T2) == 1 && rlyOn848(T) == 0, "ES: the 8:48 AM BD's wave gets its Rly with the override (" + std::to_string(with.first) + " BD from 7 AM: none, the Rly only), nothing without");
         } else {
             // (2.0.9) by the prior-candle rule Dec 15's day is already RED (rotation down, its close under Dec 14's low): the 4:30 AM 3-minute close changes nothing
             const long long k = aln::sess(1797395400LL); bool any = false; for (const auto& o : oD) if (o.key == k) any = true;

@@ -15,7 +15,7 @@ static std::string cobsToday(const std::vector<swc::Bar>& G, const char* mkt, do
     if (noSr) *noSr = E.noSr_;
     return g; }
 int main() {
-    CHECK(std::string(swc::VERSION) == "2.6.2", "Price Wave 2.6.2");
+    CHECK(std::string(swc::VERSION) == "2.6.3", "Price Wave 2.6.3");
     {   swc::Engine E; CHECK(E.srRule, "the stop-run rule is on by default"); }
     // GC Dec 17: SR LonLO 9:03 on the down wave, then the 9:21 Cob up (won, 1.33 at 11:03)
     const std::vector<swc::Bar> G = load("gc3m_1217.txt");
@@ -39,6 +39,17 @@ int main() {
     std::printf("  6E today: %s\n", u1.c_str());
     CHECK(u1.find("PHL@9:15 ") != std::string::npos, "6E: the 9:15 Cob (SR PHL 8:48 on the wave before) stays");
     {   swc::Engine H; H.htfMode = true; H.setMarket("GC", 0.1, 10800); CHECK(H.htf() && H.srBefore(swc::Wave(), ""), "a 3-hour chart: the rule does not apply"); }
+    {   // (2.6.3, Rassul 2026-12-17 18:07-18:08 CT "high volume at the origin or 2 bars before it that gets trapped", "we cap it to upto 2 bars prior",
+        // 20:38 "SR cap - upto 2 bars") the SR candle = the origin or one of the 2 candles before it
+        auto origins = [](const char* f, const char* mkt, double tick, long long from) { const std::vector<swc::Bar> Q = load(f); swc::Engine E; E.setMarket(mkt, tick, 180);
+            for (const swc::Bar& b : Q) E.addBar(b);
+            std::string g; for (const swc::Wave& w : E.W) if (w.cob && w.s >= 0 && E.B[(size_t)w.s].t >= from) { long long s = E.B[(size_t)w.s].t % 86400; char b[64];
+                std::snprintf(b, sizeof b, "%s@%lld:%02lld ", w.lv.c_str(), s / 3600, s % 3600 / 60); g += b; }
+            return g; };
+        const std::string e2 = origins("es3m_1202.txt", "ES", 0.25, T(2, 0, 0) - 7 * 3600), u7 = origins("eu3m_1207.txt", "EU", 0.00005, T(7, 0, 0) - 7 * 3600);
+        std::printf("  cap: ES Dec 2 %s| 6E Dec 7 %s\n", e2.c_str(), u7.c_str());
+        CHECK(e2.find("PHL@8:42 ") != std::string::npos, "ES Dec 2: SR PHL 8:36 = 2 candles before the 8:42 origin (the down wave's own start candle): a Cob now");
+        CHECK(u7.find("@9:08 ") == std::string::npos, "6E Dec 7: SR LOD 8:53 = 5 candles before the 9:08 origin: no Cob (was one before 2.6.3)"); }
     std::printf("%s %d pass, %d fail\n", fails ? "FAILED" : "ALL PASS", passes, fails);
     return fails ? 1 : 0;
 }

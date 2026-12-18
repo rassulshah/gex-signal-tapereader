@@ -11,7 +11,7 @@ static long long T(int d, int h, int m) { return 1797465600LL + (long long)(d - 
 static std::string str(const std::vector<spm::Mark>& Q) { std::string g; for (const spm::Mark& m : Q) { long long s2 = m.t % 86400; char b[64];
     std::snprintf(b, sizeof b, "%s%s@%lld:%02lld ", m.c ? "c" : (m.self ? "SRc" : "SR"), m.c ? "" : ("[" + m.lvl + "]").c_str(), s2 / 3600, s2 % 3600 / 60); g += b; } return g; }
 int main() {
-    CHECK(std::string(bsr::VERSION) == "1.5.0" && std::string(swc::VERSION) == "2.6.2", "BarStopRun 1.5.0, Price Wave 2.5.0");
+    CHECK(std::string(bsr::VERSION) == "1.5.0" && std::string(swc::VERSION) == "2.6.3", "BarStopRun 1.5.0, Price Wave 2.5.0");
     // a quiet tape, a Cob up from 9:30 that swept S1 99.2 (not a session / RTH extreme rule: cobRuns does not ask)
     std::vector<bsr::Bar> B; for (int k = 0; k < 400; ++k) { bsr::Bar b; b.t = T(17, 0, 0) - 7 * 3600 + 180 * (k + 1); b.o = b.c = 100.0; b.h = 100.5; b.l = 99.5; b.v = 100; B.push_back(b); }
     auto idx = [&](int hh, int mm) { for (int i = 0; i < (int)B.size(); ++i) if (B[(size_t)i].t == T(17, hh, mm)) return i; return -1; };

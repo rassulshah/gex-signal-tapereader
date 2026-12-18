@@ -14,6 +14,8 @@ namespace mock { Feed feed; Host* current = nullptr; }
 static int np = 0, nf = 0;
 static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS" : "FAIL", m.c_str()); c ? ++np : ++nf; }
 static void burn(double s) { const std::clock_t a = std::clock(); volatile double x = 0; while ((double)(std::clock() - a) / CLOCKS_PER_SEC < s) x += 1; }
+static int countPre(const mock::Host& h, const std::string& t) { int n = 0; for (const mock::Draw& d : h.draws) if (d.type == "text" && d.text.compare(0, t.size(), t) == 0 && d.x > 60) ++n; return n; }   // (2.6.3) "SR 99+" / "SRc 29": the BVMax after SR
+static std::string srTexts(const mock::Host& h) { std::string g; for (const mock::Draw& d : h.draws) if (d.type == "text" && d.x > 60 && (d.text.compare(0, 3, "SR ") == 0 || d.text.compare(0, 4, "SRc ") == 0)) g += d.text + ";"; return g; }
 static int countText(const mock::Host& h, const std::string& t) { int n = 0; for (const mock::Draw& d : h.draws) if (d.type == "text" && d.text == t && d.x > 60) ++n; return n; }   // x > 60: not the RS box's "SR" row header
 int main() {
     setenv("TZ", "UTC", 1); tzset();
@@ -39,11 +41,17 @@ int main() {
     std::string info; const bool gotInfo = bb::bbGet("LRA_BSR_HG_180", info);
     chk(gotInfo && info.find("SR 04:00 AsiaLO") != std::string::npos && info.find("07:21 ONL") != std::string::npos && info.find("no spike") == std::string::npos && info.find("BV 50 or BVMax 99") != std::string::npos && info.find("SRc 08:33 LonLO") != std::string::npos && info.find(",cob origins 1,") != std::string::npos, "the status line: " + info);
     auto sync = [&](int c) { aln::Tl G; G.curS = 0; G.curK = 0; G.dNow = c; G.hNow = c; S->tl = G; S->tlOk = true; };   // (2.0.0) a test timeline: D and 3H both c
-    sync(-1); hg.draws.clear(); x->draw(); chk(countText(hg, "SR") == 2 && countText(hg, "c") == 2 && countText(hg, "SRc") == 3, "(Price Wave 2.4.0, Rassul 2026-12-17 11:10 \"i need to see stop runs badge !\") D and 3H red: the stop runs under lows still drawn (no rotation gate)");
+    sync(-1); hg.draws.clear(); x->draw(); chk(countPre(hg, "SR ") == 2 && countText(hg, "c") == 2 && countPre(hg, "SRc ") == 3, "(Price Wave 2.4.0, Rassul 2026-12-17 11:10 \"i need to see stop runs badge !\") D and 3H red: the stop runs under lows still drawn (no rotation gate)");
     sync(1);
     hg.draws.clear(); x->draw();
-    { std::string all; for (const mock::Draw& d : hg.draws) if (d.type == "text" && (d.text == "SR" || d.text == "SRc" || d.text == "c" || d.text == "PFL" || d.text == "AsiaLO")) all += d.text + "@" + std::to_string(d.x) + "," + std::to_string(d.y) + " "; std::printf("texts: %s\n", all.substr(0, 1500).c_str()); }
-    chk(countText(hg, "SR") == 2 && countText(hg, "c") == 2 && countText(hg, "SRc") == 3 && countText(hg, "LonLO") >= 1 && countText(hg, "LOD") >= 1 && countText(hg, "AsiaLO") >= 1 && countText(hg, "PFL") >= 1 && countText(hg, "ONL") >= 1, "drawn: SR / c twice, SRc 3 times (ONL, LonLO, LOD), with the level on line 2");
+    { std::string all; for (const mock::Draw& d : hg.draws) if (d.type == "text" && (d.text.compare(0, 3, "SR ") == 0 || d.text.compare(0, 4, "SRc ") == 0 || d.text == "c" || d.text == "PFL" || d.text == "AsiaLO")) all += d.text + "@" + std::to_string(d.x) + "," + std::to_string(d.y) + " "; std::printf("texts: %s\n", all.substr(0, 1500).c_str()); }
+    chk(countPre(hg, "SR ") == 2 && countText(hg, "c") == 2 && countPre(hg, "SRc ") == 3 && countText(hg, "LonLO") >= 1 && countText(hg, "LOD") >= 1 && countText(hg, "AsiaLO") >= 1 && countText(hg, "PFL") >= 1 && countText(hg, "ONL") >= 1, "drawn: SR / c twice, SRc 3 times (ONL, LonLO, LOD), with the level on line 2");
+    chk(srTexts(hg) == "SR 55;SR 99+;SRc 99+;SRc 99+;SRc 21;", "(2.6.3, Rassul 2026-12-17 20:38 CT \"ad the bv max\") the BVMax after SR / SRc: " + srTexts(hg));
+    {   // (2.6.3) swc::bvMaxAt = the stop-run rule's own count (bsr::bvStats, = the Volume pane's BVMax) on every candle
+        const swc::Engine& E0 = S->E; std::vector<bsr::Bar> BB; for (const swc::Bar& b : E0.B) { bsr::Bar y; y.t = b.t; y.o = b.o; y.h = b.h; y.l = b.l; y.c = b.c; y.v = b.v; BB.push_back(y); }
+        const std::vector<int> mx = bsr::bvMax(BB); int bad = 0; for (size_t i = 0; i < mx.size(); ++i) if (swc::bvMaxAt(E0.B, (int)i) != mx[i]) ++bad;
+        chk(!mx.empty() && bad == 0, "bvMaxAt = bvStats on all " + std::to_string(mx.size()) + " candles (" + std::to_string(bad) + " differ)");
+        chk(swc::bvTxt(99) == "99+" && swc::bvTxt(150) == "99+" && swc::bvTxt(7) == "7" && swc::srTop(true, 21) == "SRc 21" && swc::srTop(false, 99) == "SR 99+", "SR 99+ / SRc 21 text"); }
     {   // (review) 5:00-5:30 PM before the new session's first candle: the last decision is kept (the key levels file has already rolled)
         const long long d0 = (long long)hg.bars.back().time / 86400 * 86400; swcTestClock = d0 + 17 * 3600 + 600;   // 5:10 PM
         mock::Bar b = hg.bars.back(); b.time += 180; b.volume = 5; hg.bars.push_back(b); burn(1.2); x->calc(0); burn(1.2); x->calc(0);
@@ -53,7 +61,7 @@ int main() {
         swcTestClock = d0 + 17 * 3600 + 400; burn(1.2); x->calc(0); burn(1.2); x->calc(0);
         chk(S->bsrPrevM.size() == 7 && S->bsrM.empty(), "the new session's first candle closed: yesterday's 7 badges frozen, none today yet");
         sync(1); hg.draws.clear(); x->draw();
-        chk(countText(hg, "SR") == 2 && countText(hg, "c") == 2 && countText(hg, "SRc") == 3, "the frozen badges are still drawn after the roll");
+        chk(countPre(hg, "SR ") == 2 && countText(hg, "c") == 2 && countPre(hg, "SRc ") == 3, "the frozen badges are still drawn after the roll");
         {   // (2.6.1, Rassul 2026-12-17 18:14-18:19 CT "fix it": IRT reopened after the 5 PM roll lost the day's badges) a fresh start on the same chart in
             // the new session works the old session out from its own candles and the engine's key levels
             mock::Host h2 = hg; h2.data = nullptr; h2.draws.clear(); mock::current = &h2;
@@ -62,8 +70,8 @@ int main() {
             SWState* S2 = y->slot_.get(y, false);
             size_t np = 0; std::string g2; if (S2) for (const auto& kv : S2->bsrPast) for (const spm::Mark& m : kv.second) { if (!m.c) { ++np; g2 += std::string(m.self ? "SRc" : "SR") + "[" + m.lvl + "] "; } }
             sync(1); h2.draws.clear(); y->draw();
-            std::printf("  fresh start after the roll: %s| drawn SR %d SRc %d c %d\n", g2.c_str(), countText(h2, "SR"), countText(h2, "SRc"), countText(h2, "c"));
-            chk(S2 && S2->bsrM.empty() && np >= 4 && countText(h2, "SR") + countText(h2, "SRc") >= 4, "a fresh start in the new session: the old session's stop runs worked out and drawn");
+            std::printf("  fresh start after the roll: %s| drawn SR %d SRc %d c %d\n", g2.c_str(), countPre(h2, "SR "), countPre(h2, "SRc "), countText(h2, "c"));
+            chk(S2 && S2->bsrM.empty() && np >= 4 && countPre(h2, "SR ") + countPre(h2, "SRc ") >= 4, "a fresh start in the new session: the old session's stop runs worked out and drawn");
             y->destroy(); delete y; mock::current = &hg; }
         hg.bars.pop_back(); hg.bars.pop_back(); hg.bars.pop_back(); swcTestClock = (long long)hg.bars.back().time + 1200;
         burn(1.2); x->calc(0); burn(1.2); x->calc(0);
@@ -73,8 +81,8 @@ int main() {
     burn(1.2); hg.bars.back().volume += 1; x->calc(0); burn(1.2); x->calc(0);
     chk(!S->bsrOn && S->bsrM.empty(), "today's Stop Spike journal present: Price Wave's own badges off");
     hg.draws.clear(); x->draw();
-    { std::string all; for (const mock::Draw& d : hg.draws) if (d.type == "text" && (d.text == "SR" || d.text == "SRc" || d.text == "c")) all += d.text + "@" + std::to_string(d.x) + " "; std::printf("texts2: %s\n", all.c_str()); }
-    chk(countText(hg, "SR") == 0 && countText(hg, "SRc") == 0, "nothing drawn from an empty journal");
+    { std::string all; for (const mock::Draw& d : hg.draws) if (d.type == "text" && (d.text.compare(0, 3, "SR ") == 0 || d.text.compare(0, 4, "SRc ") == 0 || d.text == "c")) all += d.text + "@" + std::to_string(d.x) + " "; std::printf("texts2: %s\n", all.c_str()); }
+    chk(countPre(hg, "SR ") == 0 && countPre(hg, "SRc ") == 0, "nothing drawn from an empty journal");
     std::remove((flex + "\\StopSpike\\HG-180-2026-12-14.csv").c_str());
     x->destroy(); delete x;
     std::printf("%s %d pass, %d fail\n", nf ? "FAILED" : "ALL PASS", np, nf); return nf ? 1 : 0;
