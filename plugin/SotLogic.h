@@ -1,4 +1,4 @@
-// SotLogic.h 1.2.1 (2026-12-14; 1.2.1 20:44 CT Momentum 80 removed, Momentum 40 grey again (1 px); 1.2.0 19:20-19:23 CT Momentum 40 green + Momentum 80 red, both 1 px; 1.1.0 11:49-11:53 CT Momentum 40 with 3-period smoothing, a dark grey line; 1.0.2 2026-12-13 13:02 CT "remove the ratios on top of the sot bars") - SDK-free engine of lsSOT "SOT" (shortening of thrust).
+// SotLogic.h 1.3.0 (2026-12-18 09:18 CT Momentum 30 instead of 40); 1.2.1 (2026-12-14; 1.2.1 20:44 CT Momentum 80 removed, Momentum 40 grey again (1 px); 1.2.0 19:20-19:23 CT Momentum 40 green + Momentum 80 red, both 1 px; 1.1.0 11:49-11:53 CT Momentum 40 with 3-period smoothing, a dark grey line; 1.0.2 2026-12-13 13:02 CT "remove the ratios on top of the sot bars") - SDK-free engine of lsSOT "SOT" (shortening of thrust).
 // Rassul 2026-12-13 04:43 CT "create an indicator called sot . it is the combination of 2 existing indicators" (his RTL custom indicators
 // sot_Lows_wave and sot_highs_wave), 04:50 "i updated sot lows wave to be consistent with sot highs wave to use upto 3 waves", 04:55 "just
 // build me the indicator".
@@ -45,7 +45,8 @@
 
 namespace sot {
 
-static const char* const VERSION = "1.2.1";   // 1.2.1 (2026-12-14 20:44 CT "get rid of the 80 period and go back to having 40 period in gray")
+static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-18 09:18 CT "update the momentum to be 30 period instead of 40 period"): Momentum 30 (3-candle smoothing, grey, 1 px)
+// was static const char* const VERSION = "1.2.1";   // 1.2.1 (2026-12-14 20:44 CT "get rid of the 80 period and go back to having 40 period in gray")
 // was VERSION = "1.2.0";   // 1.2.0 (2026-12-14 19:20-19:23 CT "add 80 period momentum in red and turn the existing 40 momentum green", "make bot lines thinner", "build")
 // was VERSION = "1.1.0";   // 1.1.0 (2026-12-14 11:49-11:53 CT "add a momentum 40 period on it also in darkgray", "use 3 period smoothing", "build"): Momentum 40 (3-period simple smoothing), a dark grey line on its own scale sharing the zero line
 // was VERSION = "1.0.2";   // 1.0.2 (2026-12-13 13:02 CT Rassul "remove the ratios on top of the sot bars"): the ratio labels above / below the bars are gone (the bars and the box stay)
@@ -58,7 +59,7 @@ static const unsigned C_TXT = 0x00FFFFFF, C_LABEL = 0x0094A3B8, C_BOXBG = 0x000D
 static const unsigned C_ZERO = 0x00404040;   // (1.0.1) the subtle grey zero line
 static const unsigned C_MOM = 0x00808080;    // (1.2.1) Momentum 40: dark grey again (1.2.0: green 0x0026C35A)
 static const unsigned C_MOM80 = 0x00E04848;  // (1.2.0) Momentum 80: red - (1.2.1) not drawn: the host passes no Momentum 80
-static const int MOM_N = 40, MOM_SMOOTH = 3, MOM_W = 1;   // (1.1.0) interval 40, a 3-candle simple average; (1.2.0) 1 px lines (were 2 px)
+static const int MOM_N = 30, MOM_SMOOTH = 3, MOM_W = 1;   // (1.3.0, Rassul 2026-12-18 09:18 CT "update the momentum to be 30 period instead of 40 period") interval 30 (1.1.0 - 1.2.1: 40), a 3-candle simple average; (1.2.0) 1 px lines (were 2 px)
 static const int MOM80_N = 80;               // (1.2.0) the second line's interval
 
 struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0; };      // t = the candle's END in Central time, seconds (for the box text)

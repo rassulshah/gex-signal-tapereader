@@ -36,10 +36,10 @@ int main(int argc, char** argv) {
     bool same = S && S->T.size() == TT.size(); for (size_t i = 0; same && i < TT.size(); ++i) same = S->T[i].bar == TT[i].bar && S->T[i].pts == TT[i].pts;
     ok(same, "the chart's thrusts = the engine on every candle (" + std::to_string(TT.size()) + ")");
     std::string st = slurp(home + "/InvestorRT/rtx/lsFlexLevels/Sot.status-ES-180.txt");
-    ok(st.find("MOM,close - close 40 candles back, 3-candle simple average, grey,") != std::string::npos && st.find("MOM80") == std::string::npos, "(1.2.1) status: the MOM line (grey), no MOM80");
+    ok(st.find("MOM,close - close 30 candles back, 3-candle simple average, grey,") != std::string::npos && st.find("MOM80") == std::string::npos, "(1.2.1) status: the MOM line (grey), no MOM80");
     { int L = 0, other = 0; std::string lab, lab8;
       for (const auto& p : H.drawn) { if (p.k == 'L') { if (p.col == (COLOR)sot::C_MOM && p.w == 1) ++L; else ++other; }
-          if (p.k == 'T' && p.text.rfind("Mom 40 (3) ", 0) == 0) lab = p.text; if (p.k == 'T' && p.text.rfind("Mom 80", 0) == 0) lab8 = p.text; }
+          if (p.k == 'T' && p.text.rfind("Mom 30 (3) ", 0) == 0) lab = p.text; if (p.k == 'T' && p.text.rfind("Mom 80", 0) == 0) lab8 = p.text; }
       const std::vector<double> MM = sot::momentum(A); int want = 0; for (int i = std::max(1, H.first + 1); i <= N - 1; ++i) if (std::isfinite(MM[(size_t)i]) && std::isfinite(MM[(size_t)i - 1])) ++want;
       ok(L == want && L > 0 && other == 0, "(1.2.1) Momentum 40 only: one grey 1 px segment per visible candle pair, no other line (" + std::to_string(L) + " / " + std::to_string(want) + ", other " + std::to_string(other) + ")");
       ok(!lab.empty() && lab8.empty(), "(1.2.1) the Mom 40 label drawn, no Mom 80 label (" + lab + ")");
@@ -48,11 +48,11 @@ int main(int argc, char** argv) {
         SOTState* S1 = me->slot_.get(me, false); Fx Y = X; const int f = N - 1; const double h = Y.f[1][f], l = Y.f[2][f];
         Y.f[3][f] = (float)(l + (h - l) * (Y.f[3][f] > (h + l) / 2 ? 0.1 : 0.9)); setBars(H, Y, N); x->calc(0); H.drawn.clear(); x->draw();
         std::vector<sot::Bar> A2 = A; A2.back().c = Y.f[3][f]; const double want = sot::momentumAt(A2, N - 1);
-        std::string lab; for (const auto& p : H.drawn) if (p.k == 'T' && p.text.rfind("Mom 40 (3) ", 0) == 0) lab = p.text;
+        std::string lab; for (const auto& p : H.drawn) if (p.k == 'T' && p.text.rfind("Mom 30 (3) ", 0) == 0) lab = p.text;
         ok(S1 && std::fabs(S1->mom.back() - want) < 1e-6, "(review) a close-only change updates the live value (" + std::to_string(S1 ? S1->mom.back() : 0) + " / " + std::to_string(want) + ")");
-        ok(lab.empty() || lab == "Mom 40 (3) " + sot::fmtMom(want, 0.25), "(review) the label shows it (" + lab + ")");
+        ok(lab.empty() || lab == "Mom 30 (3) " + sot::fmtMom(want, 0.25), "(review) the label shows it (" + lab + ")");
         setBars(H, X, N); x->calc(0); }
-    ok(st.find("VERSION,SOT 1.2.1") != std::string::npos && st.find("THRUSTS," + std::to_string(TT.size())) != std::string::npos && st.find("TH,") != std::string::npos, "status file");
+    ok(st.find("VERSION,SOT 1.3.0") != std::string::npos && st.find("THRUSTS," + std::to_string(TT.size())) != std::string::npos && st.find("TH,") != std::string::npos, "status file");
     // the box: nothing hovered = the latest thrust; a hovered candle = the latest at or before it
     auto boxLine = [&]() { for (const auto& p : H.drawn) if (p.k == 'T' && (p.text.rfind("Up thrust", 0) == 0 || p.text.rfind("Down thrust", 0) == 0)) return p.text; return std::string(); };
     const std::string live = boxLine(); ok(live.rfind(TT.back().side > 0 ? "Up thrust" : "Down thrust", 0) == 0, "box: the latest thrust (" + live + ")");

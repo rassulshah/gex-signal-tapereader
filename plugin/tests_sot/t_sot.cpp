@@ -77,22 +77,22 @@ int main(int argc, char** argv) {
           ok(clear, f + " the box clear of the bars when there is room right of the last candle"); }
         // (7) (1.1.0) Momentum 40, 3-candle simple average, on its own scale sharing the zero line
         { const std::vector<double> M = sot::momentum(B);
-          bool val = (int)M.size() == n; int nan0 = 0; for (int i = 0; i < n && i < 42; ++i) if (!std::isfinite(M[(size_t)i])) ++nan0;
-          for (int i = 42; val && i < n; ++i) { const double want = ((B[(size_t)i].c - B[(size_t)i - 40].c) + (B[(size_t)i - 1].c - B[(size_t)i - 41].c) + (B[(size_t)i - 2].c - B[(size_t)i - 42].c)) / 3.0;
+          bool val = (int)M.size() == n; int nan0 = 0; for (int i = 0; i < n && i < 32; ++i) if (!std::isfinite(M[(size_t)i])) ++nan0;
+          for (int i = 32; val && i < n; ++i) { const double want = ((B[(size_t)i].c - B[(size_t)i - 30].c) + (B[(size_t)i - 1].c - B[(size_t)i - 31].c) + (B[(size_t)i - 2].c - B[(size_t)i - 32].c)) / 3.0;
               val = std::fabs(M[(size_t)i] - want) < 1e-9; }
-          ok(val && nan0 == 42, f + " (1.1.0) momentum = (close - close 40 back), 3-candle simple average; none on the first 42 candles");
+          ok(val && nan0 == 32 && sot::MOM_N == 30, f + " (1.3.0) momentum = (close - close 30 back), 3-candle simple average; none on the first 32 candles");
           const std::vector<sot::Prim> Lm = sot::layout(B, T, v, -1, 0.25, &M);
           int segs = 0, mi = -1, fb = -1, ins = 1, topY = 1 << 30, botY = -(1 << 30); size_t idx = 0; std::string lab; sot::Prim lp;
           double mm = 0; for (int i = v.first; i <= v.last; ++i) if (std::isfinite(M[(size_t)i])) mm = std::max(mm, std::fabs(M[(size_t)i]));
           for (const sot::Prim& p : Lm) { if (p.line) { ++segs; if (mi < 0) mi = (int)idx; ins &= p.x0 >= v.l && p.x1 <= v.r && p.y0 >= v.t && p.y1 <= v.b && p.col == sot::C_MOM && p.w == sot::MOM_W;
               topY = std::min(topY, std::min(p.y0, p.y1)); botY = std::max(botY, std::max(p.y0, p.y1)); }
             if (p.fill && (p.col == sot::C_UPB || p.col == sot::C_DNB) && fb < 0) fb = (int)idx;
-            if (!p.fill && !p.line && p.text.rfind("Mom 40 (3) ", 0) == 0) { lab = p.text; lp = p; } ++idx; }
+            if (!p.fill && !p.line && p.text.rfind("Mom 30 (3) ", 0) == 0) { lab = p.text; lp = p; } ++idx; }
           int cnt = 0; for (int i = v.first; i <= v.last; ++i) if (i > 0 && std::isfinite(M[(size_t)i]) && std::isfinite(M[(size_t)i - 1]) && i - 1 >= v.first) ++cnt;
           ok(segs == cnt && segs > 0 && ins, f + " (1.1.0 / 1.2.1) one grey 1 px segment per pair of visible candles, inside the pane (" + std::to_string(segs) + ")");
           ok(fb < 0 || mi < fb, f + " (1.1.0) the line is drawn under the bars");
           const int half = (v.b - v.t) / 2 - 4; ok(topY >= y0 - half - 1 && botY <= y0 + half + 1 && (topY <= y0 - half + 1 || botY >= y0 + half - 1), f + " (1.1.0) own scale: the biggest visible value reaches the edge less 4 px");
-          const double lastV = M[(size_t)v.last]; char want[64]; std::snprintf(want, sizeof want, "Mom 40 (3) %s%.2f", lastV > 0 ? "+" : "", lastV);
+          const double lastV = M[(size_t)v.last]; char want[64]; std::snprintf(want, sizeof want, "Mom 30 (3) %s%.2f", lastV > 0 ? "+" : "", lastV);
           ok(lab == want && lp.x1 <= (int)v.X(v.last), f + " (1.1.0) the last value, left of the last candle (" + lab + " / " + want + ")");
           // (review) the label never touches a SOT bar, a Momentum segment or the box - every window end, a 100 px pane, 8 px candles, live edge and scrolled back
           { auto touch = [](const sot::Prim& lb, const std::vector<sot::Prim>& Q) {
@@ -108,7 +108,7 @@ int main(int argc, char** argv) {
                 w.textW = [](const std::string& s) { return (int)s.size() * 6; }; w.readX = (int)w.X(e) + 20; w.r = scrolled ? (int)w.X(e) + 40 : w.readX + 350;
                 const std::vector<sot::Bar> Bw(B.begin(), B.begin() + e + 1); const std::vector<sot::Th> Tw = sot::thrusts(sot::pivots(Bw, true)); const std::vector<double> Mw = sot::momentum(Bw);
                 const std::vector<sot::Prim> Q = sot::layout(Bw, Tw, w, -1, 0.25, &Mw); ++wins;
-                for (const sot::Prim& q : Q) if (!q.fill && !q.line && q.text.rfind("Mom 40 (3) ", 0) == 0) { ++shown; if (touch(q, Q)) ++bad; } }
+                for (const sot::Prim& q : Q) if (!q.fill && !q.line && q.text.rfind("Mom 30 (3) ", 0) == 0) { ++shown; if (touch(q, Q)) ++bad; } }
             ok(bad == 0 && shown * 2 > wins, f + " (review) the label touches nothing (" + std::to_string(bad) + " bad), shown in " + std::to_string(shown) + " of " + std::to_string(wins) + " windows"); }
           // (review) a pane that does not start at y 0: the line inside it, zero on the pane's middle
           { sot::View w = v; w.t = 300; w.b = 460; const std::vector<sot::Prim> Q = sot::layout(B, T, w, -1, 0.25, &M); bool in = true; int nl = 0;
@@ -118,12 +118,12 @@ int main(int argc, char** argv) {
           // (review) zoomed out (0.3 px per candle): candles in one pixel column merge - at most 2 segments per column
           { sot::View w = v; w.first = 0; w.last = n - 1; w.X = [](int i) { return (double)(4 + i * 0.3); }; w.readX = (int)w.X(n - 1) + 20; w.r = w.readX + 350;
             const std::vector<sot::Prim> Q = sot::layout(B, T, w, -1, 0.25, &M); int nl = 0; for (const sot::Prim& q : Q) if (q.line) ++nl;
-            const int cols = (int)w.X(n - 1) - (int)w.X(42) + 1;
-            ok(nl > 0 && nl <= 2 * cols, f + " (review) zoomed out: " + std::to_string(nl) + " segments for " + std::to_string(cols) + " pixel columns (" + std::to_string(n - 42) + " candles)"); }
+            const int cols = (int)w.X(n - 1) - (int)w.X(32) + 1;   // (1.3.0) Momentum 30: defined from candle 32
+            ok(nl > 0 && nl <= 2 * cols, f + " (review) zoomed out: " + std::to_string(nl) + " segments for " + std::to_string(cols) + " pixel columns (" + std::to_string(n - 32) + " candles)"); }
           // (review) the value text: to the tick, no '+0.00' / '-0.00'
           ok(sot::fmtMom(0.001, 0.25) == "0.00" && sot::fmtMom(-0.004, 0.01) == "0.00" && sot::fmtMom(1.5, 0.25) == "+1.50" && sot::fmtMom(-39.1666, 0.25) == "-39.17", f + " (review) fmtMom signs");
           // (review) a broken (0) close is no value - no full-price spike
-          { std::vector<sot::Bar> Bz = B; Bz[10].c = 0; const std::vector<double> Mz = sot::momentum(Bz); bool nn = !std::isfinite(Mz[50]) && !std::isfinite(Mz[52]) && std::isfinite(Mz[53]);
+          { std::vector<sot::Bar> Bz = B; Bz[10].c = 0; const std::vector<double> Mz = sot::momentum(Bz); bool nn = !std::isfinite(Mz[40]) && !std::isfinite(Mz[42]) && std::isfinite(Mz[43]);   // (1.3.0) candle 10 is 30 back for 40 - 42
             ok(nn, f + " (review) a broken close: no momentum on the candles that use it"); }
           // zero momentum sits on the zero line; the sign follows the side
           std::vector<double> Z(n, 0.0); Z[(size_t)v.last] = 5; Z[(size_t)v.last - 1] = -5; const std::vector<sot::Prim> Lz = sot::layout(B, T, v, -1, 0.25, &Z);
@@ -131,7 +131,7 @@ int main(int argc, char** argv) {
           ok(zr && sgn == 3, f + " (1.1.0) zero on the zero line; +5 above it, -5 below");
           // the status line
           const std::string st = sot::statusText("SOT 1.2.0", "ES", "ESH7", 180, B, P, T, 0.25, &M);
-          ok(st.find("MOM,close - close 40 candles back, 3-candle simple average,") != std::string::npos, f + " (1.1.0) status MOM line");
+          ok(st.find("MOM,close - close 30 candles back, 3-candle simple average,") != std::string::npos, f + " (1.1.0) status MOM line");
           // too few candles: no line, no label, no crash
           std::vector<sot::Bar> Sh(B.begin(), B.begin() + 30); const std::vector<double> Ms = sot::momentum(Sh); sot::View vs = v; vs.first = 0; vs.last = 29;
           int sl = 0; for (const sot::Prim& p : sot::layout(Sh, sot::thrusts(sot::pivots(Sh, true)), vs, -1, 0.25, &Ms)) if (p.line || p.text.rfind("Mom", 0) == 0) ++sl;
@@ -151,7 +151,7 @@ int main(int argc, char** argv) {
           for (const sot::Prim& p : Q) { if (p.line) { if (p.col == sot::C_MOM) { ++g; if (firstG < 0) firstG = (int)idx; } else if (p.col == sot::C_MOM80) { ++r; if (firstR < 0) firstR = (int)idx; lastR = (int)idx; } else ++other;
                 if (p.w != 1) ++other; topY = std::min(topY, std::min(p.y0, p.y1)); botY = std::max(botY, std::max(p.y0, p.y1)); }
               if (p.fill && (p.col == sot::C_UPB || p.col == sot::C_DNB) && firstBar < 0) firstBar = (int)idx;
-              if (!p.fill && !p.line && p.text.rfind("Mom 40 (3) ", 0) == 0) { l40 = p.text; p40 = p; }
+              if (!p.fill && !p.line && p.text.rfind("Mom 30 (3) ", 0) == 0) { l40 = p.text; p40 = p; }
               if (!p.fill && !p.line && p.text.rfind("Mom 80 (3) ", 0) == 0) { l80 = p.text; p80 = p; } ++idx; }
           int c40 = 0, c80 = 0; for (int i = v.first + 1; i <= v.last; ++i) { if (std::isfinite(M[(size_t)i]) && std::isfinite(M[(size_t)i - 1])) ++c40; if (std::isfinite(M8[(size_t)i]) && std::isfinite(M8[(size_t)i - 1])) ++c80; }
           ok(g == c40 && r == c80 && g > 0 && r > 0 && other == 0, f + " (1.2.0) one green and one red 1 px segment per visible candle pair (" + std::to_string(g) + "/" + std::to_string(c40) + " " + std::to_string(r) + "/" + std::to_string(c80) + ")");
@@ -162,7 +162,7 @@ int main(int argc, char** argv) {
           { bool sc = true; int fg = 0, fr = 0; for (const sot::Prim& p : Q) if (p.line && p.col == sot::C_MOM && p.x1 == (int)std::lround(v.X(v.last))) { ++fg; sc = sc && p.y1 == y0 - (int)std::lround(M[(size_t)v.last] / mm * half); }
             for (const sot::Prim& p : Q) if (p.line && p.col == sot::C_MOM80 && p.x1 == (int)std::lround(v.X(v.last))) { ++fr; sc = sc && p.y1 == y0 - (int)std::lround(M8[(size_t)v.last] / mm * half); }
             ok(sc && fg > 0 && fr > 0, f + " (1.2.0) both lines on the shared scale at the last candle (" + std::to_string(fg) + " / " + std::to_string(fr) + " segments end there)"); }
-          char w40[64], w80[64]; std::snprintf(w40, sizeof w40, "Mom 40 (3) %s%.2f", M[(size_t)v.last] > 0 ? "+" : "", M[(size_t)v.last]); std::snprintf(w80, sizeof w80, "Mom 80 (3) %s%.2f", M8[(size_t)v.last] > 0 ? "+" : "", M8[(size_t)v.last]);
+          char w40[64], w80[64]; std::snprintf(w40, sizeof w40, "Mom 30 (3) %s%.2f", M[(size_t)v.last] > 0 ? "+" : "", M[(size_t)v.last]); std::snprintf(w80, sizeof w80, "Mom 80 (3) %s%.2f", M8[(size_t)v.last] > 0 ? "+" : "", M8[(size_t)v.last]);
           ok(l40 == w40 && l80 == w80 && p40.col == sot::C_MOM && p80.col == sot::C_MOM80, f + " (1.2.0) both values, each in its line's colour (" + l40 + " / " + l80 + ")");
           // every window end, a 100 px pane, 8 px candles, live edge and scrolled back: no label on a bar, a line, the box or the other label
           auto touch = [](const sot::Prim& lb, const std::vector<sot::Prim>& QQ) {
@@ -185,9 +185,9 @@ int main(int argc, char** argv) {
                   const std::vector<sot::Bar> Bw(B.begin(), B.begin() + e + 1); const std::vector<sot::Th> Tw = sot::thrusts(sot::pivots(Bw, true));
                   const std::vector<double> Mw = sot::momentum(Bw), M8w = sot::momentum(Bw, sot::MOM80_N);
                   const std::vector<sot::Prim> QQ = sot::layout(Bw, Tw, w, -1, 0.25, &Mw, &M8w); ++wins;
-                  bool had = false, has = false; for (const sot::Prim& q : sot::layout(Bw, Tw, w, -1, 0.25, &Mw)) if (q.text.rfind("Mom 40", 0) == 0) had = true;
+                  bool had = false, has = false; for (const sot::Prim& q : sot::layout(Bw, Tw, w, -1, 0.25, &Mw)) if (q.text.rfind("Mom 30", 0) == 0) had = true;
                   const int lx = (int)w.X(e);
-                  for (const sot::Prim& q : QQ) if (!q.fill && !q.line && q.text.rfind("Mom ", 0) == 0) { const bool is40 = q.text[4] == '4'; const int tw = (int)q.text.size() * 6;
+                  for (const sot::Prim& q : QQ) if (!q.fill && !q.line && q.text.rfind("Mom ", 0) == 0) { const bool is40 = q.text.compare(4, 2, "30") == 0; /* (1.3.0) the main line is Momentum 30 */ const int tw = (int)q.text.size() * 6;
                       const bool nr = q.x0 >= lx - 3 - 3 * (tw + 8); if (is40) { ++s40; n40 += nr; has = true; } else { ++s80; n80 += nr; } if (touch(q, QQ)) ++bad; }
                   if (had && !has) ++lost; }
               const std::string tag = f + " (1.2.0) " + std::to_string(bw) + " px candles, " + std::to_string(hgt) + " px pane, " + (scrolled ? "scrolled" : "live") + ": ";
@@ -209,7 +209,7 @@ int main(int argc, char** argv) {
               sot::View vs = v; vs.first = 0; vs.last = cnt - 1; int rr = 0, l8 = 0; for (const sot::Prim& p : sot::layout(Sh, sot::thrusts(sot::pivots(Sh, true)), vs, -1, 0.25, &Ms, &M8s)) { if (p.line && p.col == sot::C_MOM80) ++rr; if (p.text.rfind("Mom 80", 0) == 0) ++l8; }
               ok(std::isfinite(M8s[(size_t)cnt - 1]) == (cnt >= 83) && rr == (cnt >= 84 ? 1 : 0), f + " (1.2.0) " + std::to_string(cnt) + " candles: " + std::to_string(rr) + " red segments, " + std::to_string(l8) + " labels"); }
           const std::string st = sot::statusText("SOT 1.2.0", "ES", "ESH7", 180, B, P, T, 0.25, &M, &M8);
-          ok(st.find("MOM,close - close 40 candles back, 3-candle simple average, grey,") != std::string::npos && st.find("MOM80,close - close 80 candles back, 3-candle simple average, red,") != std::string::npos, f + " (1.2.0) status MOM + MOM80 lines"); }
+          ok(st.find("MOM,close - close 30 candles back, 3-candle simple average, grey,") != std::string::npos && st.find("MOM80,close - close 80 candles back, 3-candle simple average, red,") != std::string::npos, f + " (1.2.0) status MOM + MOM80 lines"); }
         // (6) the box
         const sot::Th* lastT = &T.back(); const std::vector<std::pair<std::string, unsigned> > b0 = sot::boxRows(B, T, -1, 0.25);
         ok(b0.size() == 2 && b0[0].first.find(lastT->side > 0 ? "Up thrust" : "Down thrust") == 0 && b0[0].first.find("SOT") == std::string::npos, f + " box: the latest thrust, no title row");
