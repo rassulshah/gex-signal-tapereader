@@ -22,7 +22,7 @@ static swc::View view(const swc::Engine& T, int first, int last, double pxH) {
     v.X = [first](int i) { return 20.0 + (i - first) * 14.0; }; v.Y = [lo, hi, pxH](double p) { return 60 + (hi - p) / (hi - lo) * pxH; };
     v.textW = [](const std::string& s) { return (int)s.size() * 7 + 2; }; v.textH = 13; return v; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.12.7", "Price Wave 2.12.0");
+    chk(std::string(swc::VERSION) == "2.12.8", "Price Wave 2.12.0");
     // (2.12.1, Rassul 17:51 "why did you put so many decimals when gold only has 1") IRT's SYM_TICKINCR and prices are floats: 0.1f = 0.100000001
     chk(swc::pivotPx((float)3739.6, (float)0.1) == "3739.6" && swc::pivotPx((float)7379.5, (float)0.25) == "7379.50" && swc::pivotPx((float)81.25, (float)0.01) == "81.25"
         && swc::pivotPx((float)1.0753, (float)0.00005) == "1.07530" && swc::pivotPx((float)5.1235, (float)0.0005) == "5.1235" && swc::pivotPx((float)4.123, (float)0.001) == "4.123"

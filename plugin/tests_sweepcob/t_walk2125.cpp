@@ -13,7 +13,7 @@ static swc::WavePoc wave(int dir, double org, double ext, const Bars& b) { swc::
     for (const auto& c : b) for (const auto& r : c) acc[r.first] += r.second; for (const auto& q : acc) P.rows.push_back({q.first * 0.1, q.second}); return P; }
 static Bars mirror(const Bars& b, long long sum) { Bars o; for (const auto& c : b) { o.emplace_back(); for (const auto& r : c) o.back().push_back({sum - r.first, r.second}); } return o; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.12.7", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.12.8", std::string("Price Wave ") + swc::VERSION);
     const Bars B15 = {{{36674,1},{36675,2},{36676,3},{36677,4},{36679,1},{36685,2},{36687,3},{36688,1},{36689,3},{36690,2},{36692,3},{36693,1},{36694,1},{36695,3},{36696,2},{36697,3},{36698,3}},
       {{36689,1},{36690,3},{36691,5},{36692,4},{36693,5},{36694,2},{36697,2}},
       {{36694,2},{36695,1},{36696,2},{36697,3},{36699,1},{36703,9},{36704,5},{36705,1},{36706,3},{36707,5},{36708,4},{36709,1},{36710,16},{36712,1},{36714,10}},
