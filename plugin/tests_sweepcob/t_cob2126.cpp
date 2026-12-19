@@ -25,15 +25,15 @@ static void rows(mock::Bar& b, const R& r) {   // volume at price over the candl
     for (int i = 0; i < n; ++i) { const float px = (float)(r.l + i * 0.1); const long add = std::llround((r.l + i * 0.1) / 0.1) == std::llround(r.c / 0.1) ? (long)r.v : 0; b.rows.push_back(mock::Price(px, (each + add) / 2, each + add - (each + add) / 2, each + add)); } }
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0); setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.12.7", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.12.8", std::string("Price Wave ") + swc::VERSION);
     const std::vector<R> X = load(); chk(X.size() == 1840, "fixture " + std::to_string(X.size()) + " candles");
     const long long t1218 = 1797580080, t1217 = 1797499260;   // the Cob candles (END): 12-18 7:48 AM, 12-17 9:21 AM
     // ---- 1. the whole fixture: his 12-18 Cob hidden (30-min 7:30-8:00 and 60-min 7:00-8:00 both red), 12-17 9:21 drawn
     {   swc::Engine E; E.setMarket("GC", 0.1, 180); for (const R& r : X) E.addBar(bar(r));
         const int ke = waveAt(E, t1218), k2 = waveAt(E, t1217); chk(ke >= 0 && E.W[(size_t)ke].cob && k2 >= 0 && E.W[(size_t)k2].cob, "the engine finds both Cobs (12-18 7:48 ONL, 12-17 9:21)");
         const swc::Engine V = swc::liveView(E, nullptr); const int kv = waveAt(V, t1218), k2v = waveAt(V, t1217);
-        chk(kv >= 0 && !V.W[(size_t)kv].cob && V.W[(size_t)kv].cobHid, "12-18 7:48 AM Cob ONL: hidden (30 and 60-min closed red)");
-        chk(k2v >= 0 && V.W[(size_t)k2v].cob && !V.W[(size_t)k2v].cobHid, "12-17 9:21 AM Cob LonLO: drawn (30-min 9:00-9:30 closed green)");
+        chk(kv >= 0 && !V.W[(size_t)kv].cob && V.W[(size_t)kv].cobHid, "12-18 7:48 AM Cob ONL: hidden (the 60-min 7:00-8:00 closed red)");
+        chk(k2v >= 0 && V.W[(size_t)k2v].cob && !V.W[(size_t)k2v].cobHid, "12-17 9:21 AM Cob LonLO: drawn (2.12.8: the 60-min 9:00-10:00 closed green)");
         // its Fail (the pullback through 3651.8) goes with it; the engine still has it (records)
         int fE = -1; for (size_t j = (size_t)ke + 1; j < E.W.size() && j < (size_t)ke + 9; ++j) if (E.W[j].fail) { fE = (int)j; break; }
         chk(fE >= 0 && !V.W[(size_t)fE].fail, "its Fail wave is not a Fail in the view (" + std::to_string(fE) + ")");
@@ -43,21 +43,25 @@ int main() {
         {   int agree = 0, tot = 0, vwOnly = 0; for (size_t k = 0; k < E.W.size(); ++k) { const swc::Wave& w = E.W[k]; if (!w.cob) continue; ++tot;
                 const bool want = swc::cobHtf(E, w, (int)E.B.size() - 1) == 1 && swc::vwapClose(E, w); if (swc::cobHtf(E, w, (int)E.B.size() - 1) == 1 && !swc::vwapClose(E, w)) ++vwOnly;
                 if (k < V.W.size() && V.W[k].cob == want) ++agree; }
-            chk(tot > 0 && agree == tot, "(10:2x) drawn = the 30 / 60-min close AND a wave candle closing beyond the Session VWAP, for every Cob (" + std::to_string(agree) + " of " + std::to_string(tot) + "; " + std::to_string(vwOnly) + " hidden by the VWAP rule alone)"); }
+            chk(tot > 0 && agree == tot, "(10:2x, 2.12.8) drawn = the 60-min close AND a wave candle closing beyond the Session VWAP, for every Cob (" + std::to_string(agree) + " of " + std::to_string(tot) + "; " + std::to_string(vwOnly) + " hidden by the VWAP rule alone)"); }
         { swc::Engine F; chk(!F.srRule, "(10:1x \"30/60 close only\") no stop run needed by default (srRule false)"); }
         swc::Engine E2 = E; E2.cobHtfOn = false; const swc::Engine V2 = swc::liveView(E2, nullptr); int n2 = 0; for (const swc::Wave& w : V2.W) n2 += w.cob;
         chk(n2 == nE, "cobHtfOn = false: every Cob drawn as before (" + std::to_string(n2) + ")"); }
     // ---- 2. timing, no repaint: not drawn while the 30-min candle forms, drawn at its green close, then stays
     {   const swc::Engine a = viewAt(X, 1797499620);   // closed to 9:27, the 9:30 candle forming
-        const int ka = waveAt(a, t1217); chk(ka >= 0 && !a.W[(size_t)ka].cob && a.W[(size_t)ka].cobHid, "12-17 9:21 Cob at 9:28 AM (the 9:00-9:30 candle forming): not drawn yet");
+        const int ka = waveAt(a, t1217); chk(ka >= 0 && !a.W[(size_t)ka].cob && a.W[(size_t)ka].cobHid, "12-17 9:21 Cob at 9:28 AM (the 9:00-10:00 hour forming): not drawn yet");
         const swc::Engine b = viewAt(X, 1797499800);   // closed to 9:30
-        const int kb = waveAt(b, t1217); chk(kb >= 0 && b.W[(size_t)kb].cob, "at 9:30 AM (the 30-min closed green 3689.3): drawn");
-        bool stay = true; for (long long t = 1797499980; t <= 1797510000; t += 1800) { const swc::Engine c = viewAt(X, t); const int kc = waveAt(c, t1217); if (kc < 0 || !c.W[(size_t)kc].cob) stay = false; }
-        chk(stay, "and still drawn at every later half hour to 12:20 PM (no repaint)");
+        const int kb = waveAt(b, t1217); chk(kb >= 0 && !b.W[(size_t)kb].cob && b.W[(size_t)kb].cobHid, "(2.12.8) at 9:30 AM (the 30-min closed green, the hour still forming): not drawn - only the 60-min counts");
+        const swc::Engine b2 = viewAt(X, 1797501420);   // closed to 9:57, the 10:00 candle forming
+        const int kb2 = waveAt(b2, t1217); chk(kb2 >= 0 && !b2.W[(size_t)kb2].cob, "(2.12.8) at 9:58 AM (the 10:00 candle forming): not drawn");
+        const swc::Engine b3 = viewAt(X, 1797501600);   // closed to 10:00: the 9:00-10:00 hour closed green
+        const int kb3 = waveAt(b3, t1217); chk(kb3 >= 0 && b3.W[(size_t)kb3].cob && b3.W[(size_t)kb3].e >= 0 && b3.B[(size_t)b3.W[(size_t)kb3].e].t == t1217, "(2.12.8) at 10:00 AM (the 9:00-10:00 hour closed green): drawn, on the 9:21 wave top");
+        bool stay = true; for (long long t = 1797503400; t <= 1797510000; t += 1800) { const swc::Engine c = viewAt(X, t); const int kc = waveAt(c, t1217); if (kc < 0 || !c.W[(size_t)kc].cob) stay = false; }
+        chk(stay, "and still drawn at every later half hour from 10:30 AM to 12:20 PM (no repaint)");
         const swc::Engine d = viewAt(X, 1797580620);   // 12-18 closed to 7:57, the 8:00 candle forming
         const int kd = waveAt(d, t1218); chk(kd >= 0 && !d.W[(size_t)kd].cob, "12-18 7:48 Cob at 7:58 AM (forming): not drawn");
         const swc::Engine e = viewAt(X, 1797580800);   // closed to 8:00: 30 and 60-min red
-        const int ke2 = waveAt(e, t1218); chk(ke2 >= 0 && !e.W[(size_t)ke2].cob && e.W[(size_t)ke2].cobHid, "at 8:00 AM (both closed red): hidden for good"); }
+        const int ke2 = waveAt(e, t1218); chk(ke2 >= 0 && !e.W[(size_t)ke2].cob && e.W[(size_t)ke2].cobHid, "at 8:00 AM (the hour closed red): hidden for good"); }
     // ---- 3. cobHtf by hand: 30 red / 60 green, flat, bearish, slow charts
     {   swc::Engine T; T.setMarket("GC", 0.1, 180); const long long t700 = 1797577200;   // 12-18 7:00 AM
         auto mk = [&](double o30a, double c30a, double o30b, double c30b) { T.B.clear();   // 7:00-7:30 then 7:30-8:00, each 10 candles, then 8:03
@@ -70,7 +74,10 @@ int main() {
         chk(swc::cobHtf(T, w, 20) == 1, "30-min red, 60-min green: drawn at the 60-min close");
         mk(97, 105, 104, 96); chk(swc::cobHtf(T, w, 20) == 0, "30 and 60-min red: hidden");
         mk(96, 105, 104, 96); chk(swc::cobHtf(T, w, 20) == 0, "60-min flat (96 -> 96) and 30-min red: hidden");
-        swc::Wave b = w; b.dir = -1; chk(swc::cobHtf(T, b, 20) == 1, "a bearish Cob with the 30-min red: drawn");
+        mk(97, 105, 104, 96); swc::Wave b = w; b.dir = -1; chk(swc::cobHtf(T, b, 20) == 1, "a bearish Cob with the 60-min red: drawn");
+        mk(96, 105, 104, 96); chk(swc::cobHtf(T, b, 20) == 0, "(2.12.8) a bearish Cob with the 30-min red but the 60-min flat: hidden");
+        mk(105, 95, 96, 104); chk(swc::cobHtf(T, w, 20) == 0, "(2.12.8) 30-min green (96 -> 104) but the 60-min red (105 -> 104): hidden - only the hour counts");
+        chk(swc::cobHtf(T, w, 18) == -1, "(2.12.8) the same, the hour still forming at 7:57: not yet (the green 30-min does not draw it early)");
         T.B.pop_back(); chk(swc::cobHtf(T, w, 19) == 0, "the 8:00 candle closed and last on the chart (it ends the bucket): closed");
         chk(swc::cobHtf(T, w, 18) == -1, "the 8:00 candle forming: not yet");
         T.perSec = 1800; chk(swc::cobHtf(T, w, 19) == 1, "a 30-minute chart: no filter");

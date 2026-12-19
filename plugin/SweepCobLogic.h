@@ -44,7 +44,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.12.7";   // 2.12.7 (Rassul 2026-12-19 10:49 CT "also make the price wave so it works on 30 min and 60 min charts", 10:5x "Like the 3-hour" + "3-bar"): lsPriceWaveHTF (+ its panes) on a 30 / 60-minute chart runs the 3-hour rules - the ZigZag (3-bar) with pivot prices, the 3-hour Rly, its tests and R, the block profiles + P, Tpoc / TLpoc and the Buy / Sell badges (Engine::htf(): perSec >= 1800 with htfMode). (11:11 "having an hourly option for the 3 min chart backgrond instead of 30 min") the 3-minute chart's background candles: 30 or 60 minutes (setting "Candle period")
+static const char* const VERSION = "2.12.8";   // 2.12.8 (Rassul 2026-12-19 13:29 CT "so the cob will also need a 60 min confirmation right ?", 13:31 "if we will use a 30min or 60 min confirmation ?" -> 60-min, 13:37 "yes"): a Cob is drawn once the 60-MINUTE candle holding its confirming candle closes with it (the 30-minute one no longer counts; cobHtf); the background candles default to 60-min. Study (cob-filter-study, 375 drawn Cobs Aug-Dec 18, 7 markets): 30 or 60 = 3.6 a week per market, 18% Fail, 1.33 first 65%, 12 min after the confirming candle (median); 60 only = 3.1, 13% (halves 14 / 12), 73%, 24 min
+// was static const char* const VERSION = "2.12.7";   // 2.12.7 (Rassul 2026-12-19 10:49 CT "also make the price wave so it works on 30 min and 60 min charts", 10:5x "Like the 3-hour" + "3-bar"): lsPriceWaveHTF (+ its panes) on a 30 / 60-minute chart runs the 3-hour rules - the ZigZag (3-bar) with pivot prices, the 3-hour Rly, its tests and R, the block profiles + P, Tpoc / TLpoc and the Buy / Sell badges (Engine::htf(): perSec >= 1800 with htfMode). (11:11 "having an hourly option for the 3 min chart backgrond instead of 30 min") the 3-minute chart's background candles: 30 or 60 minutes (setting "Candle period")
 // was static const char* const VERSION = "2.12.6";   // 2.12.6 (Rassul 2026-12-19 09:25 CT [GC 12-18 7:48 AM Cob ONL, Fail] "this cob failed and i need a filter to make sure we have cobs that work.  try using either the 30m or 60m green candle. the idea is to show the cob only if at least the 30 min or 60 min candle associated with the wave closes green", 09:26 "test cobs to see if that makes a differentce", 09:3x "Candle it prints in"): THE COB FILTER - a Cob is drawn only once the 30-minute OR the 60-minute candle holding its confirming candle (the candle the Cob prints on) has closed green (bearish: red); both closed against it (or flat) = hidden, with what hangs off it (its pullback tests, R, Fail, Lvp, block profile, line, the Cob box); still forming = not drawn yet (cobHtf / cobHtfFilter, applied in liveView; 3-hour and slower charts unfiltered). (10:08-10:1x "30/60 close only") the stop-run requirement of 2.6.0 is dropped (srRule = false): 30 / 60-min close only, 521 Cobs 22% Fail vs both 191 Cobs 24%. (10:2x "add the close above the session VWAP requirement but sometimes it's an earlier bar in the wave that closes above the VWAP") + the Rly's VWAP close (any candle of the wave, or the 2 after its pivot): 375 Cobs, 18% Fail. Study (cob-filter-study.html, 256 Cobs, 7 markets, Aug-Dec 18): shown Cobs Fail 24%, hidden 57%, every market and both halves the same way; typical wait 12 min. (09:36 "i like this idea , build it , but include the wick and a faint white line representing the poc of the cande too") the 3-minute price chart also draws each 30-minute candle behind its 3-minute candles: translucent body, a white wick that stops at the body (09:44, 09:51), a solid white line at its volume POC (09:52) (h30Layout; setting "30-min candles")
 // was static const char* const VERSION = "2.12.5";   // 2.12.5 (Rassul 2026-12-19 04:46-04:49 CT "i used irt profile tool , drew it from low to high and then moved the high point backward finding the poc below 50%", "go"): wavePocWalk - the automatic P (block profiles, the latest wave, the Tpoc) = his method: the wave's profile with its end moved back one candle at a time, the first window whose POC is deeper than the 50% - even deeper than 80% (04:53 "even if it is deeper than 80%"); none: the busiest 50-80% of the whole wave. GC 12-18 3:27 PM Rly 3671.0 (was 3672.0), 11:33 AM Rly 3665.6. The Block Profile tool keeps wavePocPick (its window is his)
 // was static const char* const VERSION = "2.12.4";   // 2.12.4 (Rassul 2026-12-18 22:05 CT "lets update the poc just be the busiest node between the 50% and the 80%.. do you understand and would it identify the yellow line which is poc drawn manually", 22:1x "Strictly below 50%"): wavePocPick - P = the busiest price deeper than the 50% retracement and at most 80% back (exactly on the 50% does not count), nothing there = the busiest deeper than 50%; the boxes no longer pick P. GC 12-18 11:33 AM Rly: P 3665.6 (his yellow line; the 1:27 PM pullback low), was 3667.8. The Block Profile tool uses the same pick
@@ -254,7 +255,7 @@ struct Wave {
     int s = -1, e = -1, conf = -1, dir = 0;   // s = the origin pivot bar, e = its own pivot bar, conf = the bar that confirmed it
     double size = 0, dr = 0, origin = 0;      // dr 0 = no average yet
     bool cob = false, lvp = false, fail = false; int pbOf = -1;   // pbOf = the Cob wave this one is a pullback of
-    bool cobHid = false;                       // (2.12.6) a view only: a Cob whose 30 / 60-minute candle did not close with it (or has not closed yet) - not drawn as a Cob (cob = false)
+    bool cobHid = false;                       // (2.12.6; 2.12.8: the 60-minute candle only) a view only: a Cob whose 30 / 60-minute candle did not close with it (or has not closed yet) - not drawn as a Cob (cob = false)
     bool live = false;                         // (1.3.0) provisional: only in a liveView() copy, repaints
     bool pb = false;                           // (1.5.0) Pb: a small, light pullback of a Rly - see pbOfRly()
     int tgp = -1; double tgx = 0, tge = 0;   // (1.93.0) on a Rly / Cob: the candle that reached the Liquidity column's TgPoc (-1 = none), the TgPoc, its extension - see markTgPoc()
@@ -1228,21 +1229,20 @@ inline void markRev(Engine& T) {
 // none closed with it and one is still forming. A bucket has closed when its last candle is closed (index <= lastClosed) and a later candle
 // exists or that candle ends the bucket (its END time = the bucket's end). Charts of 30 minutes or slower (the 3-hour, the daily): +1, no filter.
 static const long long COB_HTF_A = 1800, COB_HTF_B = 3600;
+// (2.12.8, Rassul 2026-12-19 13:29-13:37 CT) only the 60-MINUTE candle (COB_HTF_B) holding the confirming candle counts now: +1 = it closed with
+// the Cob, 0 = it closed against it or flat, -1 = still forming. (2.12.6-2.12.7: the 30 OR the 60-minute candle.)
 inline int cobHtf(const Engine& T, const Wave& w, int lastClosed) {
     const int n = (int)T.B.size(), per = T.perSec > 0 ? T.perSec : 180;
     if (per >= COB_HTF_A || T.htf()) return 1;
     if (w.conf < 0 || w.conf >= n) return -1;
-    bool pend = false;
-    for (const long long P : { COB_HTF_A, COB_HTF_B }) {
-        const long long k = cobs::floorDiv(T.B[(size_t)w.conf].t - per, P);
-        int a = w.conf, z = w.conf;
-        while (a > 0 && cobs::floorDiv(T.B[(size_t)a - 1].t - per, P) == k) --a;
-        while (z + 1 < n && cobs::floorDiv(T.B[(size_t)z + 1].t - per, P) == k) ++z;
-        const bool closed = z <= lastClosed && (z + 1 < n || T.B[(size_t)z].t >= (k + 1) * P);
-        if (!closed) { pend = true; continue; }
-        const double o = T.B[(size_t)a].o, c = T.B[(size_t)z].c;
-        if (std::isfinite(o) && std::isfinite(c) && (w.dir > 0 ? c > o : c < o)) return 1; }
-    return pend ? -1 : 0;
+    const long long P = COB_HTF_B, k = cobs::floorDiv(T.B[(size_t)w.conf].t - per, P);
+    int a = w.conf, z = w.conf;
+    while (a > 0 && cobs::floorDiv(T.B[(size_t)a - 1].t - per, P) == k) --a;
+    while (z + 1 < n && cobs::floorDiv(T.B[(size_t)z + 1].t - per, P) == k) ++z;
+    const bool closed = z <= lastClosed && (z + 1 < n || T.B[(size_t)z].t >= (k + 1) * P);
+    if (!closed) return -1;
+    const double o = T.B[(size_t)a].o, c = T.B[(size_t)z].c;
+    return (std::isfinite(o) && std::isfinite(c) && (w.dir > 0 ? c > o : c < o)) ? 1 : 0;
 }
 // the view's Cobs that cobHtf (or the VWAP close, below) does not pass stop being Cobs (cobHid = true), and so does what hangs off them: the Fail / Lvp the engine's look of
 // such a Cob put on its pullbacks (the look replayed as done() runs it: the next PB_MAX waves the other way, the first one through the origin

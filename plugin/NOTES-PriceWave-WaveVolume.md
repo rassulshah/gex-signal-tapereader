@@ -1271,3 +1271,16 @@ Rassul 17:51 CT [GC 3-hour screenshot, pivots printed 3739.600098 / 3718.199951 
   period" (30-min / 60-min, appended next to the "30-min candles" box): h30Layout / h30Fill take the period (60-min: 48 hourly buckets = 2 days).
 - Tests: tests_sweepcob/t_pw30_2127.cpp (new, 10 pass; fixture gc60_1218.txt); t_cob2126 + the 60-minute period (43 pass); version literals
   2.12.6 -> 2.12.7.
+
+## Price Wave 2.12.8 (2026-12-19) - the Cob needs the 60-minute close; the background candles default to 60-min
+- Rassul 13:25 CT "first tell me if i should use a 30 min or hourly background on the 3 min chart ?" -> hourly (on the 375 drawn Cobs the hour holding
+  the sweep low green or a strong hourly candle in the wave: 12% Fail vs 35%, every market, both halves; on the 30-min nearly every Cob qualifies).
+  13:29 "ok. lets use it. so the cob will also need a 60 min confirmation right ?", 13:31 "if we will use a 30min or 60 min confirmation ?" -> 60-min,
+  13:34 "should it also be vice versa" (no: the wave may start in the hour before - 212 of 318 Cobs, 11% Fail vs 17% inside the hour), 13:37 "yes".
+- cobHtf: only the 60-minute candle holding the Cob's confirming candle counts (+1 closed with it, 0 against / flat, -1 forming); the VWAP close
+  rule unchanged. Study (375 drawn Cobs Aug-Dec 18, 7 markets): 30 or 60 = 3.6 a week per market, 18% Fail, 1.33 first 65%, 12 min after the
+  confirming candle (median); 60 only = 3.1 a week, 13% Fail (halves 14 / 12), 73%, 24 min (75% within 39).
+- lsSweepCobZig: "Candle period" defaults to 60-min (index 1); the checkbox is now "Background candles" (was "30-min candles"); SWState h30Per 3600.
+- This week's Cobs under the rule: outputs/cobfilter/cobs-this-week.html (39 Cobs Dec 14-18; 18 drawn, 5 failed; 21 hidden, 11 failed).
+- Tests: t_cob2126 on the 60-min rule (48 pass: 9:30 not drawn, 9:58 not drawn, 10:00 drawn on the 9:21 top; 30-min green + 60-min red hidden);
+  version literals 2.12.7 -> 2.12.8; the regression (34 suites) passes (t_htl1993 timing-flaky under load, passes alone).
