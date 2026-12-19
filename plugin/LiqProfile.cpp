@@ -50,6 +50,10 @@
 #include "LiqColumnLogic.h"   // (1.6.0) the column's boxes / LPoc rules (and the LRA_LCD_ record)
 #include "BannerBoard.h"     // (1.2.0) the slot from the Limit Profile, the profiles' shared records
 #include "ColumnBoard.h"     // (1.6.1) the column's LPoc line stops at the price area's right edge
+#if LQP_COLUMN
+#include "ColOptLogic.h"     // (LiquidityColumn 1.12.0) put support / call resistance rows from the dealer file (OptVolLogic.h)
+#include "DealerLogic.h"     // (LiquidityColumn 1.12.0) the dealer file's PRICE / SYMBOL (the contract offset) and its stamp
+#endif
 #include "LiqColumnNodes.h"  // (1.7.0) the column's rows (pullback / target / level), their text, the LPoc history, params and event lines
 #include "HostSlot.h"
 #if LQP_COLUMN
@@ -211,6 +215,14 @@ struct LQState {
     lqn::H3 h3; std::string h3Why = "not read yet"; long long h3Ms = -100000; int h3Drawn = 0, h3Arrows = 0, h3Skipped = 0;
     int bookBoxes = -1;   // (1.13.0) the boxes posted on LRA_LQB_ (-1 = nothing posted)
     std::string h3Post; long long h3PostMs = -100000; std::string h3PostSym; size_t h3PostRows = 0; long long h3RowsAt = -2; bool h3ColOk = false;
+#if LQP_COLUMN
+    // (LiquidityColumn 1.12.0) PS / CR from LRA-Dealer-<MKT>.csv: the file (re-read when its stamp changes, checked every 3 s), the contract offset,
+    // the picks (rebuilt only when the file, the wave, the price or the offset changes) and what was drawn
+    std::string optPath; long long optStamp = -2, optCheckMs = -100000; ovl::Hist optH; dl::Data optD; bool optBad = false;
+    long optNbOff = -1; long long optStampOff = -3; double optOff = 0; bool optOffOk = true; std::string optOffWhy;
+    lqo::Out opt; long long optKeyT = -1, optKeyFile = -3; int optKeyDir = 0; double optKeyOrg = 0, optKeyExt = 0, optKeyPx = 0, optKeyOff = 0, optKeyPad = 0;
+    long long optAgeS = -1; std::string optWhy = "not read yet"; int optDrawn = 0, optMoved = 0, optHidden = 0;
+#endif
     cb::Peers mpeers; std::string mPeerWhy;   // (1.10.0 review M2) another indicator's right-side column on this chart (Limit Profile levels / dealer, Delta Profile ...): it owns the margin
     ~LQState() { delete dbo; }
 };
@@ -303,6 +315,8 @@ public:
     void h3Board(LQState& S);   // (1.11.0) the 3-hour rows: posted by a 3-hour column, read by a 3-minute one
     void lpHistory(LQState& S);
     void loadColParams(LQState& S);
+    void loadOpt(LQState& S);         // (1.12.0) the dealer file for PS / CR
+    void optOffset(LQState& S);       // (1.12.0) its contract offset
     void events(LQState& S, long long now);
     int lcTextW(const std::string& t, int sz, bool bold) { FONT f; f.id = HELVETICA; f.size = (short)sz; f.style = bold ? BOLD : PLAIN; setFont(f); return (int)getTextWidth(t.c_str(), -1); }
     void lcText(int x, int y, const std::string& t, COLOR col, int sz, bool bold, int align) {   // align 0 left, 1 right, 2 centre; y = the text's middle
@@ -902,6 +916,7 @@ void LiqProfile::pump() {
     columnRows(*S, chartNow(*S)); lpHistory(*S); events(*S, chartNow(*S));   // (1.7.0)
     try { h3Board(*S); } catch (...) { S->h3 = lqn::H3(); S->h3Why = "fault"; }   // (1.11.0)
     applyMargin(*S);   // (1.10.0) a 3-hour chart's own space
+    if (S->spb < lqp::HTF_SPB) { try { loadOpt(*S); optOffset(*S); } catch (...) { S->optH.clear(); S->optWhy = "fault reading the dealer file"; } }   // (1.12.0) PS / CR
 #endif
     board(*S);
     status(*S);
@@ -1009,6 +1024,55 @@ void LiqProfile::render(LQState& S, bool back) {
 //   as a violet line from the extreme candle to the price area's right edge; "MBO nn% of pullback" in its own bottom row. No slot = nothing.
 // ---- (1.7.0) the column's rows, params, LPoc history and events --------------------------------------------------------------------------
 // LRA-LiqColumn-<MKT>.csv (the nightly's tuned TLpoc allowance), looked at once a minute; garbled = the default and the reason in the status
+// (LiquidityColumn 1.12.0) the dealer file LRA-Dealer-<MKT>.csv for PS / CR: its OVK / OVH / OVP rows (ovl) and PRICE / SYMBOL (dl); checked every
+// 3 s, re-read only when its stamp changes, at most 2 MB (lsOptionsProfile's reader)
+void LiqProfile::loadOpt(LQState& S) {
+    const long long nowMs = lqMs(); if (nowMs - S.optCheckMs < 3000 && nowMs >= S.optCheckMs) return;
+    S.optCheckMs = nowMs;
+    const std::string mk = dl::marketForRoot(S.root);
+    if (mk.empty()) { S.optH.clear(); S.optD = dl::Data(); S.optStamp = -2; S.optWhy = "no MenthorQ market for " + S.root; return; }
+    const std::string p = lqFlex() + LQP_SEP "LRA-Dealer-" + mk + ".csv";
+    if (p != S.optPath) { S.optPath = p; S.optStamp = -2; }
+    const long long st = dl::fileStamp(p); if (st == S.optStamp) return;
+    S.optStamp = st; S.optH.clear(); S.optD = dl::Data(); S.optBad = false; S.optNbOff = -1;
+    std::ifstream f(p.c_str(), std::ios::binary); if (!f) { S.optWhy = "no dealer file"; return; }
+    f.seekg(0, std::ios::end); const std::streamoff sz = f.tellg(); f.seekg(0, std::ios::beg);
+    if (sz <= 0) { S.optWhy = "empty dealer file"; return; }
+    std::string t((size_t)std::min<std::streamoff>(sz, (std::streamoff)(2u << 20)), '\0'); f.read(&t[0], (std::streamsize)t.size()); t.resize((size_t)f.gcount());
+    size_t i = 0;
+    while (i < t.size()) {
+        size_t j = t.find('\n', i); if (j == std::string::npos) j = t.size();
+        std::string ln = t.substr(i, j - i); if (!ln.empty() && ln.back() == '\r') ln.pop_back(); i = j + 1;
+        if (ln.compare(0, 4, "OVK|") == 0 || ln.compare(0, 4, "OVH|") == 0 || ln.compare(0, 4, "OVP|") == 0) { if (!S.optBad && !ovl::parseLine(S.optH, ln)) S.optBad = true; continue; }
+        if (ln.compare(0, 4, "NODE") == 0) continue;
+        dl::parseLine(S.optD, ln);
+    }
+    if (S.optBad) { S.optH.clear(); S.optWhy = "malformed options volume rows"; }
+    else S.optWhy = S.optH.ok() ? std::string("ok") : std::string("no options volume rows");
+}
+// the contract offset: 0 on MenthorQ's own contract; else the chart's close at the file's minute - the file's PRICE (dl::offsetFor, under 3%);
+// another month with no measurable spread = refused (nothing drawn, never unshifted) - lsOptionsProfile's rule
+void LiqProfile::optOffset(LQState& S) {
+    const long n = getBarCount();
+    if (n == S.optNbOff && S.optStamp == S.optStampOff) return;
+    S.optNbOff = n; S.optStampOff = S.optStamp; S.optOff = 0; S.optOffOk = true; S.optOffWhy.clear();
+    const char* sy = getSymbol(); const std::string chartSym = sy ? sy : "";
+    if (S.optD.chartSym.empty() || dl::sameContract(chartSym, S.optD.chartSym)) return;
+    auto refuse = [&](const char* why) { S.optOffOk = false; S.optOffWhy = why; S.optNbOff = -1; };
+    if (!S.optD.hasPrice || S.optD.asofSo < 0) { refuse("another contract month and no MenthorQ price / time to measure the spread"); return; }
+    if (n < 2) { refuse("chart not loaded yet"); return; }
+    RTARRAY cl(barClose); RTARRAYI dt(barDateTime); if ((long)cl.count < n || (long)dt.count < n) { refuse("chart not loaded yet"); return; }
+    auto dayOf = [&](long i, double& so) -> long long { struct tm t; std::memset(&t, 0, sizeof t); getLocaltime((RTDATE)dt[i], &t);
+        so = t.tm_hour * 3600.0 + t.tm_min * 60.0 + t.tm_sec; return (long long)(t.tm_year + 1900) * 10000 + (t.tm_mon + 1) * 100 + t.tm_mday; };
+    long hit = -1;
+    if (S.optD.y > 0) {
+        const long long want = (long long)S.optD.y * 10000 + S.optD.mo * 100 + S.optD.d; long lo = 0, hi = n - 1;
+        while (lo <= hi) { const long mid = lo + (hi - lo) / 2; double so = 0; const long long dy = dayOf(mid, so);
+            if (dy < want || (dy == want && so <= S.optD.asofSo)) { if (dy == want) hit = mid; lo = mid + 1; } else hi = mid - 1; }
+    } else { for (long i = n - 1, lo = std::max(0L, n - 3000); i >= lo; --i) { double so = 0; dayOf(i, so); if (so <= S.optD.asofSo) { hit = i; break; } } }
+    if (hit < 0) { refuse("no chart candle at the MenthorQ file's time"); return; }
+    float o = 0; if (dl::offsetFor((float)cl[hit], S.optD.px, o)) S.optOff = o; else refuse("spread over 3%");
+}
 void LiqProfile::loadColParams(LQState& S) {
     const long long ms = lqMs(); if (ms - S.colParamMs < 60000 && ms >= S.colParamMs) return; S.colParamMs = ms;
     const std::string fx = lqFlex(); if (fx.empty() || S.mkt.empty()) return;
@@ -1343,6 +1407,46 @@ void LiqProfile::drawColumn(LQState& S) {
             if (!ok) { ++S.regHidden; continue; }
             lcBox(x0, t0, xR, t1, r->side ? LC_REG_G : LC_REG_R); used.push_back(Used{ x0, t0, xR, t1 });   // (1.11.1) side 1 = bid
             lcText(xR - 3, (t0 + t1) / 2, in, LC_MUT, zf, false, 1); ++S.regDrawn; } }
+    // (LiquidityColumn 1.12.0, Rassul 2026-12-18 18:36-19:05 CT "have the put support and call resistance also in the liqudiity column", "make the
+    // cr and ps more compact and it can be justified on the left side", "just keep PS and CR with the level on top and the ratio and number below")
+    // PUT SUPPORT / CALL RESISTANCE: two compact labels, flush left in the column: the PS / CR badge and the level on top, "1.2x +225" below
+    // starting under the badge (19:15 "move the ratio to the left ... aligne to the left , no black space")
+    // (the pace ratio, the contracts added since the extreme); the ratio in the badge's colour when that side is Building. A label that would sit
+    // on a row or the other label steps away (CR up, PS down, up to 40 px) with a leader to its price; no room = not drawn (counted)
+    S.optDrawn = S.optMoved = S.optHidden = 0;
+    if (S.colOk && S.spb < lqp::HTF_SPB) {
+        const lqc::Col& oc = S.col; double price = 0, atr = 0;
+        if (!S.B.empty()) { price = S.B.back().c; size_t n = 0; double sum = 0;
+            for (size_t i = S.B.size() - 1; i > 0 && n < 13; --i, ++n) { const lqp::Bar& b = S.B[i]; const double pc = S.B[i - 1].c; sum += std::max(b.h - b.l, std::max(std::fabs(b.h - pc), std::fabs(b.l - pc))); }
+            if (n > 0) atr = sum / (double)n; }
+        const double pad = lqo::PAD_ATR * atr, tk = S.tick > 0 ? S.tick : 0.01, pxKey = std::round(price / tk) * tk;
+        S.optAgeS = S.optH.ok() ? std::max(0LL, lqNowLocal() - S.optH.t.back()) : -1;
+        if (!S.optH.ok()) { S.opt = lqo::Out(); S.opt.why = S.optWhy; S.optKeyT = -1; }
+        else if (!S.optOffOk) { S.opt = lqo::Out(); S.opt.why = "contract offset refused: " + S.optOffWhy; S.optKeyT = -1; }
+        else if (S.optAgeS > lqo::STALE_S) { S.opt = lqo::Out(); S.opt.why = "MenthorQ grid " + std::to_string(S.optAgeS / 60) + " min old"; S.optKeyT = -1; }
+        else if (S.optKeyFile != S.optStamp || S.optKeyT != oc.t2 || S.optKeyDir != oc.dir || S.optKeyOrg != oc.org || S.optKeyExt != oc.ext || S.optKeyPx != pxKey || S.optKeyOff != S.optOff || std::fabs(S.optKeyPad - pad) > tk * 0.5) {
+            S.optKeyFile = S.optStamp; S.optKeyT = oc.t2; S.optKeyDir = oc.dir; S.optKeyOrg = oc.org; S.optKeyExt = oc.ext; S.optKeyPx = pxKey; S.optKeyOff = S.optOff; S.optKeyPad = pad;
+            S.opt = lqo::build(S.optH, oc.t2, S.optOff, oc.dir, oc.org, oc.ext, pad, price); }   // rebuilt only when something changed, never per draw
+        if (S.opt.ok) {
+            const int x0 = L + 2, bw = 20, bh = 12, lh = 11, fz = 10;   // flush left in the column (19:15 "aligned to the left, no black space")
+            for (int k = 0; k < 2; ++k) {
+                const bool isCr = k == 0; const lqo::Pick& p = isCr ? S.opt.cr : S.opt.ps; if (!p.ok) continue;
+                const COLOR ink = isCr ? C_TX_R : C_TX_G;
+                const int yp = Y(p.px); if (yp < yTop + 4 || yp > yBot - 4) { ++S.optHidden; continue; }
+                const std::string lv = lqc::priceText(p.px, dec), r2 = lqo::ratioText(p), l2 = lqo::lotsText(p);
+                const int w2 = (r2.empty() ? 0 : lcTextW(r2, fz, true) + 4) + lcTextW(l2, fz, false), w = std::max(bw + 4 + lcTextW(lv, fz, true), w2);   // line 2 starts under the badge
+                int yl = yp; bool ok = false;
+                for (int step = 0; step <= 40; step += 4) { const int cand = isCr ? yp - step : yp + step;
+                    const Used u{ x0, cand - bh / 2 - 1, x0 + w, cand + bh / 2 + lh + 1 };
+                    if (u.t < yTop || u.b > yBot || clash(u)) continue;
+                    yl = cand; ok = true; break; }
+                if (!ok) { ++S.optHidden; continue; }
+                if (yl != yp) { lcSeg(L + 1, yp, x0 - 2, yp, ink, 1); lcSeg(x0 - 2, yp, x0 - 2, yl, ink, 1); ++S.optMoved; }
+                lcBox(x0, yl - bh / 2, x0 + bw, yl + bh / 2, ink); lcText(x0 + bw / 2, yl, isCr ? "CR" : "PS", 0x00FFFFFF, fz, true, 2);
+                lcText(x0 + bw + 4, yl, lv, LC_HEAD, fz, true, 0);
+                int xx = x0; if (!r2.empty()) { lcText(xx, yl + lh, r2, p.building ? ink : LC_MUT, fz, true, 0); xx += lcTextW(r2, fz, true) + 4; }
+                lcText(xx, yl + lh, l2, LC_HEAD, fz, false, 0);
+                used.push_back(Used{ x0, yl - bh / 2 - 1, x0 + w, yl + bh / 2 + lh + 1 }); ++S.optDrawn; } } }
     if (!S.colOk) return;   // (1.11.0) no Rly / Cob: no LPoc / TgPoc line
     const lqc::Col& c = S.col; const lqc::View& w = S.view;
     // the LPoc and (1.8.0) TgPoc lines: from the extreme candle to the price area's right edge, at their prices
@@ -1378,6 +1482,12 @@ std::string LiqProfile::columnStatus(const LQState& S) const {
         o += "COLUMN_HTF,history " + S.htfNote + ",box rest " + std::to_string(S.trk.boxS) + " s,own space asked " + std::to_string(S.needPx) + " px (margin read "
            + std::to_string(S.mRead) + ", set " + std::to_string(S.mAsked) + ", unit " + (S.mprobe.units == cb::PIXELS ? std::string("px") : std::string("bars")) + ", ok " + std::to_string(S.mSetOk)
            + ", fail " + std::to_string(S.mSetFail) + ", gap " + std::to_string(S.mGap) + " px)\n"; }
+    if (S.spb < lqp::HTF_SPB) {   // (1.12.0) PS / CR
+        const int dec = lqc::decimalsOf(S.tick);
+        o += "COLUMN_OPTIONS,ColOptLogic " + std::string(lqo::VERSION) + "," + (S.opt.ok ? lqo::statusText("CR", S.opt.cr, dec) + "," + lqo::statusText("PS", S.opt.ps, dec) : "none (" + S.opt.why + ")")
+           + ",drawn " + std::to_string(S.optDrawn) + " (moved " + std::to_string(S.optMoved) + ", no room / off the pane " + std::to_string(S.optHidden) + ")"
+           + ",file " + (S.optPath.empty() ? std::string("-") : S.optPath) + " (" + S.optWhy + ", strikes " + std::to_string(S.optH.k.size()) + ", grids " + std::to_string(S.optH.v.size())
+           + ", newest " + (S.optAgeS < 0 ? std::string("-") : std::to_string(S.optAgeS / 60) + " min old") + "),offset " + lqc::num(S.optOff) + (S.optOffOk ? std::string() : " (refused: " + S.optOffWhy + ")") + "\n"; }
     if (!S.colOk) return o + "COLUMN_WAVE,none (tool " + std::to_string(S.kPub + 1) + " of " + std::to_string(S.tools.size()) + ")\nCOLUMN_ROWS,level " + std::to_string(S.rowsL) + " (no Rly / Cob)\n";   // (1.11.0 review L11)
     const lqc::Col& c = S.col; const lqc::View& w = S.view;
     o += "COLUMN_WAVE," + std::string(c.dir > 0 ? "up" : "down") + ",origin " + lqc::num(c.org) + ",extreme " + lqc::num(c.ext) + ",t2 " + lqc::hm12(c.t2) + (c.frozen ? ",broken" : "") + ",cover " + lqc::num(c.cover) + ",minBox " + lqc::num(c.minBox) + " lots,box size = peak lots,normal box " + (c.norm > 0 ? lqc::num(c.norm) + " lots (nightly)" : std::string("none yet (zone average)"))

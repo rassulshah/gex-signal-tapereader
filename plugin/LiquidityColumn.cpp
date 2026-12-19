@@ -1,8 +1,20 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.11.0  (2026-12-18)
-// gex-build reads the version from this line:  p->setVersion("1.11.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.12.0  (2026-12-18)
+// gex-build reads the version from this line:  p->setVersion("1.12.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.12.0 (2026-12-18 Rassul 18:36 CT "is it possible to have the put support and call resistance also in the liqudiity column profile  so i dont
+//          need another profile column", 18:37 "the idea is to only show the put suppor and call resistance.. so for example , if there is a breakout
+//          wave or a rly , i want  to know where the put support is", 18:56 "make the cr and ps more compact and it can be justified on the left side",
+//          19:01 "just keep PS and CR with the level on top and the ratio and number below", 19:05 "build"; mockup liquidity-column-ps-cr v3): on the
+//          3-MINUTE chart, for the column's wave (Price Wave's newest Rly / Cob / BO / BD), two compact labels at the column's LEFT edge: PS = the
+//          strike with the most options volume added since the wave's extreme candle at / below price, CR = the same above price (inside the wave,
+//          up to 0.25 ATR past the extreme - the Limit Profile's rule, OptVolLogic 1.1.0); the badge and the level on top, "1.2x +225" below (the
+//          pace ratio, the contracts added: puts for PS, calls for CR); the ratio in the badge's colour when that side is Building (1.2x+ and 60%+).
+//          Data: LRA-Dealer-<MKT>.csv (MenthorQ grids, the contract offset measured as lsOptionsProfile does); nothing when the newest grid is 30+
+//          min old. A label on a row steps away (CR up, PS down) with a leader. Status COLUMN_OPTIONS. ColOptLogic.h 1.0.0. The 3-hour chart: unchanged.
+//          19:15 "move the ratio to the left and make sure it and the ps and cr badges are aligne to the left , no black space": both lines flush
+//          left in the column (x = left + 2), the ratio directly under the badge.
 //   1.11.0 (2026-12-18 Rassul 08:17 CT "i want to make the liquidy profile filtered more so it is more actionable, it should only display pullback
 //          target (1.68)  and level liqudiity , but this looks noisy", 08:24 "the broken lqiudity and pulled liquidity , bascially liquidity that is no
 //          longer in play is what is also creating noise"; liquidity-in-play mockup v1.0): a pullback / target / level row is drawn only while big
@@ -72,5 +84,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.11.0"
+#define LQC_HOST_VERSION "1.12.0"   // was "1.11.0"
 #include "LiqProfile.cpp"
