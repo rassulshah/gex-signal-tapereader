@@ -143,7 +143,7 @@ int main() {
             const size_t a = s.find("nowl::segments(S->nlOut, lq, false)"), e = s.find('\n', a), b0 = s.rfind('\n', a);
             const std::string ln = s.substr(b0 + 1, e - b0 - 1); const size_t cm = ln.find("//"), ph = ln.find("S->nlLiqPhrase = true;");
             C(ph != std::string::npos && (cm == std::string::npos || ph < cm), "the liquidity-phrase flag is still set on that line (not commented out)"); }
-        C(has(s, "hsb::layout(S->view, meas, cxC, botY, (int)pb.l, r, extraW, stH, false, true)"), "the box centred, the Stops column at its left");
+        C(has(s, "hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox, extraW, stH, false, true"), "the box centred, the Stops column at its left");
         C(has(s, "&RS") && has(s, "stp::compute("), "the standing R / S passed to Stops");
         C(has(s, "stp::layout(SO, measSt, 0, 100000") && has(s, "stp::layout(SO, measSt, HB.l") && has(s, "textW(s2, stp::FS, bold)"), "(2.64.1) the column measured at its 9 pt");
         C(has(s, "const bool withStops = colLaid && HB.r - HB.l > extraW;") && has(s, "colLaid = HB.ok && extraW > 0;"), "(review) no Stops column over the fallback box");

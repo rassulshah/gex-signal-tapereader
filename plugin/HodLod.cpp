@@ -2475,14 +2475,17 @@ int HodLod::draw(void)
         int l5W = 0; S->l5NoRoom.clear(); std::string& l5NoRoom = S->l5NoRoom;
         if (PL.showLast7 && PL.showBox && S->sw.ok && !S->sw.l5.empty()) { const l5::Draw L0 = l5::layoutBox(S->sw.l5, meas9, 0, 0, 1000, 0); if (L0.ok) l5W = L0.r - L0.l + 1; else l5NoRoom = L0.why; }
         bool l5Laid = false;
+        // (2.69.1, Rassul 2026-12-19 17:18 CT "build updated hod lod box and you can put it over the entire chart length over the profiles") the box's
+        // room = the whole pane width (past the last bar, over the profiles on the right), not up to the last bar (2.48.0 - 2.69.0); still flush left
+        const int rBox = (int)pb.r - 4;
         if (!PL.showBox) S->hbWhy = "off (Show HOD / LOD box unchecked)";   // (2.60.0) the Level line then sits on the pane's bottom edge
-        else if (r - (int)pb.l >= 40) {
+        else if (rBox - (int)pb.l >= 40) {
             // (2.64.0, Rassul 12:51 "show me the hod lod box that use to be at the bottom center", 13:32 "move the stops column before the 1st column") centred on the
             // candles again (docked bottom-left 2.54.1 - 2.63.0), the Stops column at its LEFT
-            HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, r, extraW, stH, false, true, l5W); l5Laid = HB.ok && l5W > 0;
-            if (!HB.ok && l5W > 0) { HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, r, extraW, stH, false, true); l5NoRoom = "no room in the box"; }   // (2.69.0) the panel instead
+            HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox, extraW, stH, false, true, l5W); l5Laid = HB.ok && l5W > 0;
+            if (!HB.ok && l5W > 0) { HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox, extraW, stH, false, true); l5NoRoom = "no room in the box"; }   // (2.69.0) the panel instead
             colLaid = HB.ok && extraW > 0;
-            if (!HB.ok && extraW > 0) { HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, r); S->stWhy = "not drawn: no room for the column"; }
+            if (!HB.ok && extraW > 0) { HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox); S->stWhy = "not drawn: no room for the column"; }
             // (2.65.1, Rassul 2026-12-13 19:16 CT ES screenshot "move the box more to the left so there is no black space") centred, the box
             // left a thin strip at the pane's left edge: within 120 px of it, the box sat flush left (2.65.1 - 2.65.2)
             if (HB.ok) { const int gap = HB.l - (int)pb.l;
@@ -2888,6 +2891,6 @@ extern "C" cppExtension *CreateExtension(void)
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | INSTRUMENT_SCALE | ((HL_HOVERS || HL_PRE_HOVER) ? TRACK_MOUSE : 0));   // (2.6.0) TRACK_MOUSE for the Pre row's hover only   // (2.4.6) no TRACK_MOUSE while the hovers are off   // (2.1.0) TRACK_MOUSE: the GEX row's hover
     p->setDescription("LRA HOD / LOD: one compact table - Regime, the RTH hours and the options expiry; Expected (1st / 2nd time and their odds) and Actual (the extreme with its IN odds), a thin grey separator between the 1st and 2nd columns; the version small at the right of the top line (2.12.0: no Q-Scores, no 1ST / 2ND row, no Est row, no expiry footer). GEX: the strikes where a reaction can occur (top 3 abs GEX within 1 expected move or growing, from LRA-GexNodes-<MKT>.csv) - mouse over the row for the detail. A projection line from the 1st extreme to the target with its label on the arrowhead. The 1st Extreme model runs in the background (its call box on the candle). Use Settings > Position to place it. Reg / trend top right; Gex S/R = the 3 biggest abs-GEX strikes from the RTH open up to 1.38x the 1D Max (red) and down to 1.38x the 1D Min (green). 2.4.0: Reg = price vs the MenthorQ HVL the Dealer Profile draws; stale data reads STALE (Reg / Q / Gex row), never as live. 2.6.0: the Pre row - the pre-open MBO book (bids vs offers near price in the last N minutes before the open, the share that stayed, the opening imbalance) and an untested lean for the day's first extreme, shown from 30 min before the open to 60 min after; mouse over it for the detail.");
-    p->setVersion("2.69.0");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
+    p->setVersion("2.69.1");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
     return p;
 }

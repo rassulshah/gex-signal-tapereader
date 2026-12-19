@@ -32,6 +32,6 @@ int main() {
     const size_t a = src.find("const stp::Out SO = stp::compute("), b = src.find("if (!PL.showBox) S->hbWhy");
     C(a != std::string::npos && b != std::string::npos && a < b, "Stops computed before the box gate (the chips / Now line tags stay)");
     C(has(src, "const int anchorB = HB.ok ? HB.t : botY;") && has(src, "int botY = (int)pane.bottom;"), "no box = the Level line on the pane's bottom edge (2.61.0: or on the Cob box)");
-    C(has(src, "bb::key(\"LRA_CBB_\"") && has(src, "botY = rc.t - 1;") && has(src, "HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, r, extraW, stH, false, true)") /* (2.64.0) centred, Stops column at the left */, "(2.61.0) the Cob box lifts the box and the Level line");
+    C(has(src, "bb::key(\"LRA_CBB_\"") && has(src, "botY = rc.t - 1;") && has(src, "HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox, extraW, stH, false, true") /* (2.64.0) centred, Stops column at the left */, "(2.61.0) the Cob box lifts the box and the Level line");
     std::printf("%d passed, %d failed\n", ok, f); return f ? 1 : 0;
 }

@@ -13,7 +13,7 @@ static int ok = 0, f = 0;
 static void C(bool c, const std::string& m) { if (c) ++ok; else { ++f; std::printf("FAIL %s\n", m.c_str()); } }
 static std::string rd(const char* p) { std::ifstream i(p, std::ios::binary); std::stringstream s; s << i.rdbuf(); return s.str(); }
 int main() {
-    C(std::string(hl::HL_VERSION) == "2.69.0" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION && std::string(srb::VERSION) == "1.1.0", "lsHodLod 2.68.0, SrBoard 1.1.0");
+    C(std::string(hl::HL_VERSION) == "2.69.1" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION && std::string(srb::VERSION) == "1.1.0", "lsHodLod 2.68.0, SrBoard 1.1.0");
     {   // (SrBoard 1.1.0, Price Wave 2.6.3, Rassul 2026-12-17 CL: the HOD pill on the SR badge - with every session's badges shown, the newest were past
         // the 16 carried) 40 badges posted, newest first: the newest (index 0 here) and the 40th all reach lsHodLod
         std::vector<srb::Rect> M; for (int k = 0; k < 40; ++k) { srb::Rect r; r.l = 1180 - 30 * k; r.t = 300; r.r = r.l + 50; r.b = 330; M.push_back(r); }
@@ -31,7 +31,7 @@ int main() {
     C(h.find("#include \"SrBoard.h\"") != std::string::npos && h.find("bb::key(srb::PREFIX, csy, getSecondsPerBar(), ccl)") != std::string::npos
           && h.find("for (const srb::Rect& r : srb::dec(sv, cms)) av.push_back(stp::Box{ r.l - 2, r.t - 2, r.r + 2, r.b + 2 });") != std::string::npos, "the host reads LRA_SRX_ into the boxes the chips and pills keep off");
     C(h.find("for (const stp::Box& b : av) ob.push_back(hcf::Px{ b.l, b.t, b.r, b.b });") != std::string::npos, "the pills keep off av");
-    C(h.find("p->setVersion(\"2.69.0\")") != std::string::npos, "setVersion 2.68.0");
+    C(h.find("p->setVersion(\"2.69.1\")") != std::string::npos, "setVersion 2.68.0");
     std::printf("t_hl2680 (lsHodLod %s): %d passed, %d failed\n", hl::HL_VERSION, ok, f);
     return f ? 1 : 0;
 }

@@ -31,3 +31,12 @@ Mockup: hodlod-last5-in-box-mockup.html (drawn by the plugin's own layout code, 
 
 ## Not verified
 On his IRT: the column's width on each market's chart (a narrow chart uses the compact box; no room at all = the panel as before).
+
+# lsHodLod 2.69.1 — the box over the whole chart width (2026-12-19)
+
+Rassul 17:18 CT "build updated hod lod box and you can put it over the entire chart length over the profiles .. do you understand".
+- HodLod.cpp: the box's room is the whole pane width (`rBox = pane right - 4`), past the last bar and over the right-side profiles
+  (2.48.0 - 2.69.0: up to the last bar). It stays flush left and keeps its normal spacing (no compact fallback on his charts), so the
+  last 5 days column fits. The Level line stays centred on the candles; the fallback 7-day panel still ends at the last bar.
+- Tests: t_hl2690 27 pass (+ the rBox checks); t_hl2600 18 and t_hl2640 54 now look for the rBox call; version literals 2.69.1 in
+  t_hl2650 38, t_hl2670 18, t_hl2680 7. MinGW: 0 errors, the 1 old warning.
