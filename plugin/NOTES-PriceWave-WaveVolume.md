@@ -1150,3 +1150,18 @@ Rassul 17:51 CT [GC 3-hour screenshot, pivots printed 3739.600098 / 3718.199951 
 - Tests: t_px2120 [1b] (new) feeds float ticks and float prices as IRT does - failed on 2.12.0 (3739.600098), passes on 2.12.1; 7 pass. Version literals bumped in the 23 suites that check it.
 - Files: SweepCobLogic.h, SweepCob.cpp (6 setVersion), SweepCobZig.cpp, PriceWaveHTF.cpp, PriceWaveDaily.cpp, PriceWaveHTFPane.cpp, WaveVolumeHTF.cpp.
 - Not verified on his IRT until the restart (3-hour and daily pivot labels).
+
+## Price Wave 2.12.2 (2026-12-18 19:35-20:10 CT) - every block profile built in one update
+
+- Rassul 19:35 CT, GC 3-minute, the 10:09 -> 10:27 AM Rly (2.1) circled: "why doesn't this have the profile".
+- Cause: the block profiles (wavePocAll) and the P of the Tpoc (pocFill) were built at most 4 waves per update (calc). After his IRT restart
+  at 17:48 the market was closed, IRT calls calc about once with no ticks, so only the day's 4 oldest waves (7:39 Cob, 8:24 / 9:06 / 9:45 BO)
+  got a profile; the 10:09 Rly (5th) and every later wave (11:33 Rly, 11:57 BO, 2:03 BO, 3:27 Rly) had none. The wave IS a Rly (all 6 rules
+  and the VWAP close pass on his chart's candles - the ChartView export matched the store candle for candle).
+- Fix: a budget of swc::WP_BUDGET_BARS (1500) candles of volume at price per update (at least one wave) in place of 4 waves - a whole day's
+  12 profiles (GC Dec 18: 61 candles) in one update; and when a new P (or a feed) arrives, the live view is rebuilt in the same update (was: on
+  the next one, which on a closed market may never come), so the Tpoc badges show at once.
+- Tests: tests_sweepcob/t_wp2122.cpp (new, mock-SDK host, GC Dec 14-18 3-minute candles, ONE calc): 9 of 9 block profiles built, the 10:09
+  Rly's P inside origin..50% and its P label drawn, 24 of 24 P's for the Tpoc, the live view = a full rebuild (7 Tpoc). Regression: the 26
+  suites (t_bo231 .. t_trig280, t_gate2000, t_align2000, t_tst) all pass; version literals 2.12.1 -> 2.12.2.
+- Not verified - needs his IRT: after the restart (market closed) the GC 3-minute chart shows a profile on every Rly / Cob / BO wave of the day.
