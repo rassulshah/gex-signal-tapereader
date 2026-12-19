@@ -1284,3 +1284,26 @@ Rassul 17:51 CT [GC 3-hour screenshot, pivots printed 3739.600098 / 3718.199951 
 - This week's Cobs under the rule: outputs/cobfilter/cobs-this-week.html (39 Cobs Dec 14-18; 18 drawn, 5 failed; 21 hidden, 11 failed).
 - Tests: t_cob2126 on the 60-min rule (48 pass: 9:30 not drawn, 9:58 not drawn, 10:00 drawn on the 9:21 top; 30-min green + 60-min red hidden);
   version literals 2.12.7 -> 2.12.8; the regression (34 suites) passes (t_htl1993 timing-flaky under load, passes alone).
+
+## Price Wave 2.12.9 (2026-12-19) - the hourly rotation replaces the 3-hour on the 3-minute chart; no POC line on the background candles
+- Rassul 13:44 CT "right now we require alignemnt for rly badge to be aligned with the 3hr rotation right ?", "what else requires 3hr rotation ?",
+  13:45 "update the 3hr rotatin to instead be the hourly instead.", 13:50 "get rid of the poc line", 14:22 "so basically now we have rly waves and bo
+  waves and cob waves that are aligned with the hourly rotation" (the Cob: the 60-min close of 2.12.8, not the rotation).
+- SweepCobLogic.h: hrKey / HrCache / hrBars / hrWalk / hrOverrides / hrTimeline / hrAt / hrShow / hrClosedNow / HrReader / hrPostKey - each closed
+  hourly candle's 3-MA colour (closedMa on 60-minute candles built from the chart's own candles; a leading partial hour left out; 8 warm-up hours
+  unknown), a candle judged by the last hour closed before its hour, the flips inside the hour as alOverrides (a 3-minute close below the low of a
+  green hour before it = red, above a red one's high = green, a grey one either way; never a flip to the colour it already has). No post, no file:
+  closed candles never change, so the colours never change (no repaint).
+- SweepCob.cpp (lsSweepCobZig on the 3-minute chart): View::gate = the hourly colour (Rly, BO / BD, their pullback tests Tst / Tbo / Tor / Tpoc /
+  TLpoc, Buy / Sell, the break line, TgPoc, the Tpoc / TLpoc arrows); the Signal chip's Rly; the Trend chip's second arrow = the hourly colour now
+  (market closed: the last hour closed; the hourly chart's LRA_PWF_<MKT>_3600 post when it is of that hour). The 3-minute chart posts the hourly
+  timeline as LRA_ALN1_<MKT>; the Price Wave pane gates its tags with it (HrReader). The 3-hour timeline (LRA_ALN_<MKT>, the align-<MKT>.txt file,
+  the overrides) is still worked out and posted for lsBreakout / lsCobSignal; the 3-hour / daily charts unchanged; the Cob: no rotation (2.4.0).
+- Checked on IRT's own 60-minute GC candles: the hours built from the 3-minute candles = IRT's (91 of 91 OHLC), the last 24 colours = IRT's
+  60-minute chart walked (24 of 24). This morning: HG 9:09-9:27 (1.8x) had no BO by the rule (the 9:21 break was of the lower pivot); GC 9:21 BO
+  hidden (hour red), GC 10:03 BO and the 10:09-10:27 Rly (BO 10:18) shown (the 10:00 hour green; the 3-hour still red hid them).
+- H30_POC_ON = false: the background candles draw no POC line and read no volume at price (h30Fill kept for when it comes back).
+- Fixes found by t_hr2129 under ASan (a view scrolled before the engine's first candle): the Buy / Sell loop skipped waves with no R (w.rev = -1,
+  read E.B[-1]); a pullback's parent Cob with no candle (e = -1) is not read.
+- Tests: tests_sweepcob/t_hr2129.cpp (new, 44 pass); t_gate2000 / t_dt1994 set the hourly timeline; t_cob2126 no POC line (49 pass); version
+  literals 2.12.8 -> 2.12.9.

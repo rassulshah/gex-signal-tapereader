@@ -41,14 +41,14 @@ int main() {
             return j == got.size(); };
         chk(!oH.empty() && kept(oD, S->tl.OD, true) && kept(oH, S->tl.OH, false), "(2.0.5) the timeline's overrides = alOverrides less the ones its own colour already gives (" + std::to_string(S->tl.OD.size()) + " of " + std::to_string(oD.size()) + " days, " + std::to_string(S->tl.OH.size()) + " of " + std::to_string(oH.size()) + " 3-hour)");
         std::string v; aln::Tl T; chk(bb::bbGet("LRA_ALN_ES", v) && aln::decode(v, swcSteady(), 600000, T) && T.OD == S->tl.OD && T.OH == S->tl.OH && v.size() <= 30000, "(2.0.5) and posted (lsCobSignal / the pane read them; " + std::to_string(v.size()) + " chars)");
-        int eD = 0, eH = 0; aln::at(S->tl, S->formBar.t, eD, eH); S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L; std::string cv;
-        chk(bb::bbGet("LRA_CBX_ES", cv) && cbx::decode("ES", cv, cbxSteadyMs(), L) && L.al.d == eD && L.al.h3 == eH, "(2.0.5) the Trend row = the colours in force now (after an override)"); }
+        int eD = 0, eH = 0; aln::at(S->tl, S->formBar.t, eD, eH); eH = swc::hrAt(S->tl1, S->formBar.t);   /* (2.12.9) the second arrow: the hourly */ S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L; std::string cv;
+        chk(bb::bbGet("LRA_CBX_ES", cv) && cbx::decode("ES", cv, cbxSteadyMs(), L) && L.al.d == eD && L.al.h3 == eH, "(2.0.5; 2.12.9 the hourly) the Trend row = the colours in force now (after an override)"); }
     const std::set<std::string> names = { "Cob", "Rly", "Tst", "Tbo", "Tpoc", "TLpoc", "Tor", "Pb", "Lvp", "R", "Buy", "Sell" };
     auto drawn = [&](std::map<std::string, int>* by = nullptr) { es.draws.clear(); x->draw(); int c = 0; for (const auto& d : es.draws) if (d.type == "text" && names.count(d.text)) { ++c; if (by) (*by)[d.text]++; } return c; };
     // what the logic says for the visible candles: badges of signals in sync with the timeline
     auto expected = [&](int dirOnly) { const swc::Engine& T = S->vOk ? S->V : S->E; int c = 0; const int a = es.visFrom - S->off, z = es.visTo - S->off;
         for (const swc::Wave& w : T.W) { if (w.e < a || w.e > z) continue; const long long te = T.B[(size_t)w.e].t;
-            if ((w.rly || w.cob) && aln::show(S->tl, te, w.dir) && (dirOnly == 0 || w.dir == dirOnly)) ++c; }
+            if ((w.rly || w.cob) && swc::hrShow(S->tl1, te, w.dir) && (dirOnly == 0 || w.dir == dirOnly)) ++c; }
         return c; };
     {   // the daily / 3-hour charts say both green: in the current session only bullish signals can show
         bb::bbSet(kD, std::to_string(swcSteady()) + "|1|425"); bb::bbSet(k3, std::to_string(swcSteady()) + "|1|86"); S->alMs = -100000; x->calc(0);
@@ -58,26 +58,26 @@ int main() {
         const swc::Engine& T = S->vOk ? S->V : S->E; int bearNow = 0; for (const swc::Wave& w : T.W) if ((w.rly || w.cob) && w.e >= 0 && aln::bkey(T.B[(size_t)w.e].t) >= S->tl.curK && w.dir < 0 && aln::show(S->tl, T.B[(size_t)w.e].t, w.dir)) ++bearNow;
         chk(bearNow == 0, "both green: no bearish Rly / Cob passes the gate in the current 3-hour candle (2.3.2: the 3-hour alone)"); }
     {   // no timeline (e.g. a chart with too few days, before the first read): nothing drawn
-        S->tlOk = false; S->alMs = swcSteady() + 100000; const int n = drawn(); chk(n == 0, "no timeline: no badge (" + std::to_string(n) + ")"); S->alMs = -100000; }
+        S->tlOk = false; S->tl1Ok = false; S->alMs = swcSteady() + 100000; const int n = drawn(); chk(n == 0, "no timeline: no badge (" + std::to_string(n) + ")"); S->alMs = -100000; }
     {   // everything in sync the bullish way (a test timeline): the drawn Rly / Cob = the logic's bullish ones
-        x->calc(0); aln::Tl G = S->tl; G.D.clear(); G.H.clear(); G.OD.clear(); G.OH.clear(); G.curS = 0; G.curK = 0; G.dNow = 1; G.hNow = 1; S->tl = G; S->alMs = swcSteady() + 100000;
+        x->calc(0); aln::Tl G = S->tl; G.D.clear(); G.H.clear(); G.OD.clear(); G.OH.clear(); G.curS = 0; G.curK = 0; G.dNow = 1; G.hNow = 1; S->tl = G; S->tl1 = G; S->tl1Ok = true; S->alMs = swcSteady() + 100000;
         std::map<std::string, int> by; drawn(&by); const int want = expected(1);
         chk(by["Rly"] + by["Cob"] <= want && by["Rly"] + by["Cob"] >= want - 2 && want > 0, "a green timeline: the bullish Rly / Cob drawn (" + std::to_string(by["Rly"] + by["Cob"]) + " of " + std::to_string(want) + ")");
-        G.dNow = -1; G.hNow = -1; S->tl = G; std::map<std::string, int> b2; drawn(&b2); const int want2 = expected(-1);
+        G.dNow = -1; G.hNow = -1; S->tl = G; S->tl1 = G; S->tl1Ok = true; std::map<std::string, int> b2; drawn(&b2); const int want2 = expected(-1);
         chk(b2["Rly"] + b2["Cob"] <= want2 && b2["Rly"] + b2["Cob"] >= want2 - 2, "(2.1.0: the stops rule leaves no bearish Rly / Cob in this view - drawn = the logic's count, was > 0) a red timeline: the bearish ones (" + std::to_string(b2["Rly"] + b2["Cob"]) + " of " + std::to_string(want2) + ")");
         // (2.0.4, Rassul 2026-12-16 08:31 "cobs require the daily to be favorable") mixed: no Rly, but the Cobs the daily's way still show
         auto expC = [&](int dir) { const swc::Engine& T = S->vOk ? S->V : S->E; int c = 0; const int a = es.visFrom - S->off, z = es.visTo - S->off;
             for (const swc::Wave& w : T.W) if (w.e >= a && w.e <= z && w.cob && w.dir == dir && aln::showD(S->tl, T.B[(size_t)w.e].t, w.dir)) ++c; return c; };
-        G.dNow = 1; G.hNow = -1; S->tl = G; { std::map<std::string, int> b3; drawn(&b3); const int wc = expC(1);
+        G.dNow = 1; G.hNow = -1; S->tl = G; S->tl1 = G; S->tl1Ok = true; { std::map<std::string, int> b3; drawn(&b3); const int wc = expC(1);
             chk(b3["Rly"] == 0 && b3["Cob"] == 0 && wc == 0 && expC(-1) == 0, "(2.0.9) mixed (D green, 3H red): no Rly, no Cob (bull: 3H against; bear: daily against) (" + std::to_string(b3["Cob"]) + ")"); }
-        G.dNow = -1; G.hNow = 1; S->tl = G; { std::map<std::string, int> b4; drawn(&b4); const int wc = expC(-1);
+        G.dNow = -1; G.hNow = 1; S->tl = G; S->tl1 = G; S->tl1Ok = true; { std::map<std::string, int> b4; drawn(&b4); const int wc = expC(-1);
             chk(b4["Rly"] == 0 && b4["Cob"] == 0 && wc == 0, "(2.0.9) mixed (D red, 3H green): no Rly, no Cob (" + std::to_string(b4["Cob"]) + ")"); }
-        G.dNow = 0; G.hNow = 1; S->tl = G; { std::map<std::string, int> b5; drawn(&b5); const int wc = expC(1);
+        G.dNow = 0; G.hNow = 1; S->tl = G; S->tl1 = G; S->tl1Ok = true; { std::map<std::string, int> b5; drawn(&b5); const int wc = expC(1);
             chk(b5["Rly"] == 0 && b5["Cob"] <= wc && b5["Cob"] >= wc - 2 && expC(-1) == 0, "(2.0.9) grey daily, 3H green: no Rly, the bullish Cobs 9:30 - 4 PM (" + std::to_string(b5["Cob"]) + " of " + std::to_string(wc) + ")"); }
         S->alMs = -100000; }
     {   // (review H2) the Cob box and the RS Signal chip list only the Cobs in sync - judged by the same timeline
         auto line = [&](cbx::Line& L) { std::string v; return bb::bbGet("LRA_CBX_ES", v) && cbx::decode("ES", v, cbxSteadyMs(), L); };
-        x->calc(0); aln::Tl G = S->tl; G.D.clear(); G.H.clear(); G.OD.clear(); G.OH.clear(); G.curS = 0; G.curK = 0; G.dNow = 1; G.hNow = 1; S->tl = G; S->tlOk = true;
+        x->calc(0); aln::Tl G = S->tl; G.D.clear(); G.H.clear(); G.OD.clear(); G.OH.clear(); G.curS = 0; G.curK = 0; G.dNow = 1; G.hNow = 1; S->tl = G; S->tl1 = G; S->tl1Ok = true; S->tlOk = true;
         S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L; const bool g1 = line(L); int up = 0, dn = 0; for (const auto& c : L.cobs) (c.dir > 0 ? up : dn)++;
         // the Cobs of the box's window without the gate
         cbx::Line L0; { const swc::Engine& D = S->vOk ? S->V : S->E; std::vector<cbx::WaveIn> W;
@@ -85,11 +85,11 @@ int main() {
             L0 = cbx::lineOf("ES", S->formBar.t, S->tick, W); }
         int up0 = 0, dn0 = 0; for (const auto& c : L0.cobs) (c.dir > 0 ? up0 : dn0)++;
         chk(g1 && dn == dn0 && up == up0, "(Price Wave 2.4.0, Rassul 10:51 \"lets use this cob definition\") both green: the box lists every Cob, no rotation gate (" + std::to_string(up + dn) + " of " + std::to_string(L0.cobs.size()) + ")");
-        chk(L.sig.k == 0 || L.sig.k == 'C' || aln::show(S->tl, L.sig.t, L.sig.dir), "(2.4.0) both green: the Signal chip = a Cob (no gate) or a Rly with the 3-hour");
-        G.hNow = -1; S->tl = G; S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L2; { int u2 = 0, d2 = 0; const bool g2 = line(L2); for (const auto& c : L2.cobs) (c.dir > 0 ? u2 : d2)++;
+        chk(L.sig.k == 0 || L.sig.k == 'C' || swc::hrShow(S->tl1, L.sig.t, L.sig.dir), "(2.4.0) both green: the Signal chip = a Cob (no gate) or a Rly with the hourly (2.12.9)");
+        G.hNow = -1; S->tl = G; S->tl1 = G; S->tl1Ok = true; S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L2; { int u2 = 0, d2 = 0; const bool g2 = line(L2); for (const auto& c : L2.cobs) (c.dir > 0 ? u2 : d2)++;
             chk(g2 && d2 == dn0 && u2 == up0, "(2.4.0) mixed, D green 3H red: the same Cobs in the box, no rotation gate (" + std::to_string(u2 + d2) + ")");
-            chk(L2.sig.k == 0 || L2.sig.k == 'C' || aln::show(S->tl, L2.sig.t, L2.sig.dir), "(2.4.0) mixed: the Signal chip = a Cob (no gate) or a Rly with the 3-hour"); }
-        G.dNow = 0; S->tl = G; S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L3; { int u3 = 0; for (const auto& c : L3.cobs) if (c.dir > 0) ++u3;
+            chk(L2.sig.k == 0 || L2.sig.k == 'C' || swc::hrShow(S->tl1, L2.sig.t, L2.sig.dir), "(2.4.0) mixed: the Signal chip = a Cob (no gate) or a Rly with the hourly (2.12.9)"); }
+        G.dNow = 0; S->tl = G; S->tl1 = G; S->tl1Ok = true; S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L3; { int u3 = 0; for (const auto& c : L3.cobs) if (c.dir > 0) ++u3;
             chk(line(L3) && u3 == 0 && (L3.sig.k == 0 || L3.sig.dir < 0), "(2.0.9) grey daily, 3H red: no bullish Cob in the box, the Signal chip bearish or none"); }
         chk(L2.up + L2.dn > 0 && std::fabs(L2.up - L0.up) < 1e-9 && std::fabs(L2.dn - L0.dn) < 1e-9, "the RS sums unchanged (every wave still counts)");
         S->alMs = -100000; }

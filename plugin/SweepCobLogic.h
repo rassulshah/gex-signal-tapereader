@@ -44,7 +44,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.12.8";   // 2.12.8 (Rassul 2026-12-19 13:29 CT "so the cob will also need a 60 min confirmation right ?", 13:31 "if we will use a 30min or 60 min confirmation ?" -> 60-min, 13:37 "yes"): a Cob is drawn once the 60-MINUTE candle holding its confirming candle closes with it (the 30-minute one no longer counts; cobHtf); the background candles default to 60-min. Study (cob-filter-study, 375 drawn Cobs Aug-Dec 18, 7 markets): 30 or 60 = 3.6 a week per market, 18% Fail, 1.33 first 65%, 12 min after the confirming candle (median); 60 only = 3.1, 13% (halves 14 / 12), 73%, 24 min
+static const char* const VERSION = "2.12.9";   // 2.12.9 (Rassul 2026-12-19 13:45 CT "update the 3hr rotatin to instead be the hourly instead."): on the 3-minute chart the rotation gate (Rly, BO / BD, their pullback tests, Buy / Sell, break line, TgPoc, Tpoc / TLpoc arrows), the Signal chip's Rly and the Trend chip's second arrow use the HOURLY colour (hrKey .. hrReader) instead of the 3-hour; the Price Wave pane reads it from LRA_ALN1_<MKT>; the 3-hour timeline is still worked out and posted (LRA_ALN_) for lsBreakout / lsCobSignal
+// was static const char* const VERSION = "2.12.8";   // 2.12.8 (Rassul 2026-12-19 13:29 CT "so the cob will also need a 60 min confirmation right ?", 13:31 "if we will use a 30min or 60 min confirmation ?" -> 60-min, 13:37 "yes"): a Cob is drawn once the 60-MINUTE candle holding its confirming candle closes with it (the 30-minute one no longer counts; cobHtf); the background candles default to 60-min. Study (cob-filter-study, 375 drawn Cobs Aug-Dec 18, 7 markets): 30 or 60 = 3.6 a week per market, 18% Fail, 1.33 first 65%, 12 min after the confirming candle (median); 60 only = 3.1, 13% (halves 14 / 12), 73%, 24 min
 // was static const char* const VERSION = "2.12.7";   // 2.12.7 (Rassul 2026-12-19 10:49 CT "also make the price wave so it works on 30 min and 60 min charts", 10:5x "Like the 3-hour" + "3-bar"): lsPriceWaveHTF (+ its panes) on a 30 / 60-minute chart runs the 3-hour rules - the ZigZag (3-bar) with pivot prices, the 3-hour Rly, its tests and R, the block profiles + P, Tpoc / TLpoc and the Buy / Sell badges (Engine::htf(): perSec >= 1800 with htfMode). (11:11 "having an hourly option for the 3 min chart backgrond instead of 30 min") the 3-minute chart's background candles: 30 or 60 minutes (setting "Candle period")
 // was static const char* const VERSION = "2.12.6";   // 2.12.6 (Rassul 2026-12-19 09:25 CT [GC 12-18 7:48 AM Cob ONL, Fail] "this cob failed and i need a filter to make sure we have cobs that work.  try using either the 30m or 60m green candle. the idea is to show the cob only if at least the 30 min or 60 min candle associated with the wave closes green", 09:26 "test cobs to see if that makes a differentce", 09:3x "Candle it prints in"): THE COB FILTER - a Cob is drawn only once the 30-minute OR the 60-minute candle holding its confirming candle (the candle the Cob prints on) has closed green (bearish: red); both closed against it (or flat) = hidden, with what hangs off it (its pullback tests, R, Fail, Lvp, block profile, line, the Cob box); still forming = not drawn yet (cobHtf / cobHtfFilter, applied in liveView; 3-hour and slower charts unfiltered). (10:08-10:1x "30/60 close only") the stop-run requirement of 2.6.0 is dropped (srRule = false): 30 / 60-min close only, 521 Cobs 22% Fail vs both 191 Cobs 24%. (10:2x "add the close above the session VWAP requirement but sometimes it's an earlier bar in the wave that closes above the VWAP") + the Rly's VWAP close (any candle of the wave, or the 2 after its pivot): 375 Cobs, 18% Fail. Study (cob-filter-study.html, 256 Cobs, 7 markets, Aug-Dec 18): shown Cobs Fail 24%, hidden 57%, every market and both halves the same way; typical wait 12 min. (09:36 "i like this idea , build it , but include the wick and a faint white line representing the poc of the cande too") the 3-minute price chart also draws each 30-minute candle behind its 3-minute candles: translucent body, a white wick that stops at the body (09:44, 09:51), a solid white line at its volume POC (09:52) (h30Layout; setting "30-min candles")
 // was static const char* const VERSION = "2.12.5";   // 2.12.5 (Rassul 2026-12-19 04:46-04:49 CT "i used irt profile tool , drew it from low to high and then moved the high point backward finding the poc below 50%", "go"): wavePocWalk - the automatic P (block profiles, the latest wave, the Tpoc) = his method: the wave's profile with its end moved back one candle at a time, the first window whose POC is deeper than the 50% - even deeper than 80% (04:53 "even if it is deeper than 80%"); none: the busiest 50-80% of the whole wave. GC 12-18 3:27 PM Rly 3671.0 (was 3672.0), 11:33 AM Rly 3665.6. The Block Profile tool keeps wavePocPick (its window is his)
@@ -1328,6 +1329,7 @@ static const unsigned C_H30_UP = C_UP_DIM, C_H30_DN = C_DN_DIM, C_H30_WICK = 0x0
 inline long long h30Key(long long t, int per, long long P = COB_HTF_A) { return cobs::floorDiv(t - per, P); }   // (2.12.7) P = the candle period (30 or 60 minutes)
 inline bool h30Chart(const Engine& D, long long P = COB_HTF_A) { const int per = D.perSec > 0 ? D.perSec : 180; return !D.htf() && per < P && P % per == 0; }
 // (2.12.7, Rassul 2026-12-19 11:11 CT "having an hourly option for the 3 min chart backgrond instead of 30 min") P = 1800 (30-min) or 3600 (60-min)
+static const bool H30_POC_ON = false;   // (2.12.9, Rassul 2026-12-19 13:50 CT "get rid of the poc line") the background candles' POC line is not drawn (and its volume at price not read)
 inline std::vector<Prim> h30Layout(const Engine& D, const View& v, const std::map<long long, double>& poc, long long P = COB_HTF_A) {
     std::vector<Prim> out; const int n = (int)D.B.size(), per = D.perSec > 0 ? D.perSec : 180;
     if (n == 0 || !h30Chart(D, P) || !v.X || !v.Y) return out;
@@ -1348,7 +1350,7 @@ inline std::vector<Prim> h30Layout(const Engine& D, const View& v, const std::ma
                 if (yh < bd.y0) { Prim wk; wk.k = 0; wk.tr = true; wk.col = C_H30_WICK; wk.x0 = xm; wk.x1 = xm + 1; wk.y0 = yh; wk.y1 = bd.y0 - 1; out.push_back(wk); }
                 if (yl > bd.y1) { Prim wk; wk.k = 0; wk.tr = true; wk.col = C_H30_WICK; wk.x0 = xm; wk.x1 = xm + 1; wk.y0 = bd.y1 + 1; wk.y1 = yl; out.push_back(wk); }
                 const auto it = poc.find(k);
-                if (it != poc.end() && std::isfinite(it->second) && it->second >= lo - 1e-9 && it->second <= h + 1e-9) {
+                if (H30_POC_ON && it != poc.end() && std::isfinite(it->second) && it->second >= lo - 1e-9 && it->second <= h + 1e-9) {
                     Prim pl; pl.k = 0; pl.tr = false; pl.col = C_H30_POC; pl.x0 = x0; pl.x1 = x1; pl.y0 = pl.y1 = (int)std::lround(v.Y(it->second)); out.push_back(pl); } } }
         i = z + 1; }
     return out;
@@ -1640,7 +1642,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         if (v.gate) {   // (2.0.0) only the badges in sync with the rotations: Cob / Rly point the wave's way, the pullback badges the other way
             const auto& gC = v.gateC ? v.gateC : v.gate;   // (2.0.4) a Cob, its Lvp and the tests of a Cob's pullbacks: the daily alone
             bool needP = false; for (const Bd& d : bs) if (d.s != "Cob" && d.s != "Rly") needP = true;   // (review L5) the parent only for a pullback badge
-            const int par = (!needP || w.bkoT != 0) ? -1 : pullParent(E, kw); const bool parCob = par >= 0 && E.W[(size_t)par].cob;   // (review L1) by its parent (an Lvp's is its Cob)
+            const int par = (!needP || w.bkoT != 0) ? -1 : pullParent(E, kw); const bool parCob = par >= 0 && E.W[(size_t)par].cob && E.W[(size_t)par].e >= 0 && E.W[(size_t)par].e < (int)E.B.size();   /* (2.12.9, t_hr2129 ASan) a parent with no candle (e = -1) is not read */   // (review L1) by its parent (an Lvp's is its Cob)
             const long long te = E.B[(size_t)w.e].t; const bool okW = v.gate(te, w.dir), okC = gC(te, w.dir), okP = (parCob ? gC(E.B[(size_t)E.W[(size_t)par].e].t, -w.dir) : v.gate(te, -w.dir)) && (w.bkoT == 0 || v.gate(w.bkoT, -w.dir));   // (2.0.9 review H2) a Cob's pullback badge: judged at its Cob (hidden with it)   // (2.0.3) a BO / BD's test: that BO / BD in sync too
             std::vector<Bd> kept; for (const Bd& d : bs) if (d.s == "Cob" ? okC : d.s == "Rly" ? okW : okP) kept.push_back(d); bs.swap(kept); }   /* (1.70.0, Rassul 10:32 "if there is a Cob, there is no need to show a Rly since its already a cob") */   // (1.64.0) the level it broke (was originOf, the origin's order-flow letters)                     // (1.5.0) a badge, as the others
         for (const Bd& d : bs) { const std::string& b2 = d.s; const int bw2 = std::max(std::max(v.textW(b2), d.l2.empty() ? 0 : v.textW(d.l2)), d.l3.empty() ? 0 : v.textW(d.l3)) + BADGE_PAD;
@@ -1657,8 +1659,8 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
     }
     // (1.13.0) the Rev badge on its candle: green over a bullish Rev candle, red under a bearish one, past what is already placed
     std::vector<Prim> dots;   // (1.31.0) the thrust dot in the middle of each R candle, drawn last (over the candle)
-    for (const Wave& w : E.W) { if (w.rev < v.first || w.rev > v.last || w.rev >= (int)E.B.size()) continue;
-        if (v.gate) { const int par = (w.bkoT != 0 || !v.gateC) ? -1 : pullParent(E, (size_t)(&w - &E.W[0])); const bool parCob = par >= 0 && E.W[(size_t)par].cob;   // (2.0.4) the R after a Cob's pullback: the daily alone
+    for (const Wave& w : E.W) { if (w.rev < 0 || w.rev < v.first || w.rev > v.last || w.rev >= (int)E.B.size()) continue;   // (2.12.9, t_hr2129 ASan) w.rev < 0: no R (a view scrolled before the engine's first candle has v.first < 0)
+        if (v.gate) { const int par = (w.bkoT != 0 || !v.gateC) ? -1 : pullParent(E, (size_t)(&w - &E.W[0])); const bool parCob = par >= 0 && E.W[(size_t)par].cob && E.W[(size_t)par].e >= 0 && E.W[(size_t)par].e < (int)E.B.size();   /* (2.12.9, t_hr2129 ASan) as above */   // (2.0.4) the R after a Cob's pullback: the daily alone
             const auto& g = (parCob && v.gateC) ? v.gateC : v.gate;
             const long long tg = parCob ? E.B[(size_t)E.W[(size_t)par].e].t : E.B[(size_t)w.rev].t;   // (2.0.9 review H2) the R of a Cob's pullback: judged at its Cob
             if (!g(tg, -w.dir) || (w.bkoT != 0 && !v.gate(w.bkoT, -w.dir))) continue; }   // (2.0.0); (2.0.3) a BO / BD's R: that BO / BD in sync too
@@ -2570,6 +2572,72 @@ inline std::vector<aln::Ov> alOverrides(const std::vector<Bar>& B, const std::ve
         if (dn || up) { aln::Ov o; o.key = k; o.t = b.t; o.col = dn ? -1 : 1; out.push_back(o); done = k; } }
     return out;
 }
+// (2.12.9, Rassul 2026-12-19 13:45 CT "update the 3hr rotatin to instead be the hourly instead.") THE HOURLY GATE: on the 3-minute chart the Rly,
+// BO / BD, their pullback tests, their Buy / Sell, the break line, the TgPoc and the Tpoc / TLpoc arrows (View::gate), the Signal chip's Rly and the
+// Trend chip's second arrow use the 60-MINUTE colour where they used the 3-hour one - the same rule on hourly candles: each closed hourly candle's
+// 3-MA colour (closedMa: the confirmed 3-bar rotation and the close vs its 3-candle MA; grey = against), a candle judged by the last hourly candle
+// CLOSED before its hour, and the same flip inside the hour (alOverrides: a 3-minute close below the low of a green hour before it = red, above the
+// high of a red one = green, the first close through either side of a grey one). Built from the chart's own candles (no post, no history file:
+// closed candles never change, so the colours never change). The daily, the 3-hour chart, lsBreakout and lsCobSignal keep the 3-hour timeline.
+inline long long hrKey(long long tEnd) { return cobs::floorDiv(tEnd - 1, 3600); }   // the hour holding a candle that ENDS at tEnd (= h30Key(tEnd, per, 3600) for a period dividing 60 minutes)
+struct HrCache { std::string mkt; double tick = 0; long long key = LLONG_MIN; std::vector<std::pair<long long, int> > tl; std::vector<HtfC> hc; int last = 0; };
+// the hourly candles of the chart's closed candles + the forming one (END = the hour's end; a leading hour the chart does not hold from its start
+// is left out; the last one is the forming hour and is not walked)
+inline void hrBars(const std::vector<Bar>& B, const Bar* form, int per, std::vector<Bar>& H1) {
+    H1.clear(); long long kk = LLONG_MIN; bool skip = false; const size_t nB = B.size() + (form ? 1 : 0);
+    for (size_t i = 0; i < nB; ++i) { const Bar& b = i < B.size() ? B[i] : *form;
+        if (!std::isfinite(b.h) || !std::isfinite(b.l) || !std::isfinite(b.c) || !std::isfinite(b.o) || !(b.h >= b.l) || !(b.c > 0)) continue;
+        const long long k = hrKey(b.t);
+        if (k != kk) { kk = k; skip = H1.empty() && b.t - per > k * 3600; if (!skip) { Bar x = b; x.t = (k + 1) * 3600; H1.push_back(x); } }
+        else if (!skip) { Bar& x = H1.back(); x.h = std::max(x.h, b.h); x.l = std::min(x.l, b.l); x.c = b.c; x.v += b.v; } }
+}
+// every closed hourly candle's colour (oldest first, the first 8 left out: warm-up) and its side for the flips; walked again only when they change
+inline void hrWalk(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, double tick, HrCache& C) {
+    if (per <= 0 || per > 3600 || 3600 % per) { C.tl.clear(); C.hc.clear(); C.key = LLONG_MIN; C.last = 0; return; }
+    if (C.mkt != mkt || C.tick != tick) { C.key = LLONG_MIN; C.mkt = mkt; C.tick = tick; }
+    std::vector<Bar> H; hrBars(B, form, per, H);
+    if (H.size() < 2) { C.tl.clear(); C.hc.clear(); C.key = LLONG_MIN; C.last = 0; return; }
+    const size_t nc = H.size() - 1; double sum = 0; for (size_t i = 0; i < nc; ++i) sum += H[i].h + H[i].l + H[i].c;
+    const long long k = (long long)nc * 1000003LL ^ H[0].t ^ (H[nc - 1].t << 1) ^ (long long)std::llround(sum / (tick > 0 ? tick : 1e-9));
+    if (k == C.key) return;
+    Engine E; E.htfMode = true; E.setMarket(mkt, tick, 3600); C.tl.clear(); C.hc.clear(); C.last = 0;
+    for (size_t i = 0; i < nc; ++i) { E.addBar(H[i]); const int c = closedMa(E); const long long kk = hrKey(H[i].t);
+        if (i + 1 >= 8) { C.tl.push_back(std::make_pair(kk, c)); C.last = c; }
+        double m = 0; HtfC q; q.key = kk; q.lo = H[i].l; q.hi = H[i].h; if (i + 1 >= 8 && ma3State(E, (int)E.B.size() - 1, 0, &m) != -2) q.side = c == 0 ? 2 : c; C.hc.push_back(q); }
+    C.key = k;
+}
+// the flips inside an hour (as alOverrides for the daily / 3-hour): the first 3-minute close through the hourly candle before it
+inline std::vector<aln::Ov> hrOverrides(const std::vector<Bar>& B, const std::vector<HtfC>& C) {
+    std::vector<aln::Ov> out; if (C.empty()) return out; long long done = LLONG_MIN;
+    for (const Bar& b : B) { const long long k = hrKey(b.t); if (k == done) continue;
+        const auto it = std::lower_bound(C.begin(), C.end(), k, [](const HtfC& c, long long x) { return c.key < x; });
+        if (it == C.begin()) continue;
+        const HtfC& c = *(it - 1); if (c.side == 0 || !std::isfinite(b.c)) continue;
+        const bool dn = c.side > 0 && b.c < c.lo, up = (c.side < 0 || c.side == 2) && b.c > c.hi;
+        if (dn || up) { aln::Ov o; o.key = k; o.t = b.t; o.col = dn ? -1 : 1; out.push_back(o); done = k; } }
+    return out;
+}
+// the hourly timeline (aln::Tl: H = the closed hours' colours, curK = the forming hour, hNow = the last closed hour's colour, OH = the flips; D unused)
+inline aln::Tl hrTimeline(const HrCache& C, const std::vector<Bar>& B, long long formT) {
+    aln::Tl T; T.curK = hrKey(formT); T.hNow = C.last; T.H = C.tl; T.curS = 0; T.dNow = 0;
+    for (const aln::Ov& o : hrOverrides(B, C.hc)) {   // never a flip to the colour the hour already has (as the 3-minute chart's agrees())
+        const int b = o.key >= T.curK ? T.hNow : aln::before(T.H, o.key); if (!(b == o.col)) T.OH.push_back(o); }
+    return T;
+}
+// the colour a candle ending at tEnd is judged by, and the gate (the colour points the signal's way; grey / unknown = hidden)
+inline int hrAt(const aln::Tl& T, long long tEnd) { const long long k = hrKey(tEnd); const int h = k >= T.curK ? T.hNow : aln::before(T.H, k); return aln::ovAt(T.OH, k, tEnd, h); }
+inline bool hrShow(const aln::Tl& T, long long tEnd, int dir) { const int h = hrAt(T, tEnd); return h != 0 && h == dir; }
+// the Trend chip while the market is closed: the hourly colour with the last hour closed
+inline int hrClosedNow(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, double tick) {
+    std::vector<Bar> H; hrBars(B, form, per, H); if (H.size() < (size_t)MA_N + 1) return 0;
+    Engine E; E.htfMode = true; E.setMarket(mkt, tick, 3600); for (const Bar& b : H) E.addBar(b); return closedMa(E); }
+// the Price Wave pane's read of the 3-minute chart's hourly post (LRA_ALN1_<MKT>, aln::encode of hrTimeline): as aln::Reader, by the hour
+struct HrReader {
+    aln::Tl T; bool ever = false; std::string last;
+    void read(const std::string* v, long long nowMs) { if (!v || (ever && *v == last)) return; aln::Tl x; if (aln::decode(*v, nowMs, 400LL * 86400000LL, x)) { T = x; ever = true; last = *v; } }
+    bool show(long long tEnd, int dir) const { if (!ever) return true; if (hrKey(tEnd) > T.curK) return false; return hrShow(T, tEnd, dir); }
+};
+inline std::string hrPostKey(const std::string& mkt) { return "LRA_ALN1_" + aln::key(mkt).substr(8); }
 // the daily / 3-hour chart's own MA colour (lsPriceWaveDaily / lsPriceWaveHTF post it): "<ms>|<state>|<bars>"; false = none, garbled or older than maxAgeMs
 inline bool decPwr(const std::string& v, long long nowMs, long long maxAgeMs, int& d, long long* tEnd = nullptr) {   // (2.0.0, second review M1) + the poster's last closed candle (END time): "<ms>|<state>|<bars>|<tEnd>"; an older 3-field post = unknown (LLONG_MIN)
     d = 0; if (tEnd) *tEnd = LLONG_MIN; if (v.empty() || v.size() > 64) return false;
