@@ -25,7 +25,7 @@ static vrr::Engine build(const std::vector<vrr::Bar>& B, const char* m, double t
 static int cnt(const vrr::Engine& E, int d) { int n = 0; for (signed char r : E.rv) if (r == d) ++n; return n; }
 static bool same(const vrr::Engine& A, const vrr::Engine& B, int d) { if (A.rv.size() != B.rv.size()) return false; for (size_t i = 0; i < A.rv.size(); ++i) if ((A.rv[i] == d) != (B.rv[i] == d)) return false; return true; }
 int main() {
-    C(std::string(vrr::VERSION) == "1.30.0" && std::string(rgr::VERSION) == "1.2.0", "VolRangeLogic 1.30.0, RangeRLogic 1.2.0");
+    C(std::string(vrr::VERSION) == "1.30.0" && std::string(rgr::VERSION) == "1.3.0", "VolRangeLogic 1.30.0, RangeRLogic 1.2.0");
     struct Fx { const char* f; const char* m; double tick; } fx[] = { { "es_1211.txt", "ES", 0.25 }, { "hg_1211.txt", "HG", 0.0005 } };
     for (const Fx& x : fx) {
         const std::vector<vrr::Bar> B = load(x.f); const std::string tag = std::string(x.m) + " (" + std::to_string(B.size()) + " candles): ";

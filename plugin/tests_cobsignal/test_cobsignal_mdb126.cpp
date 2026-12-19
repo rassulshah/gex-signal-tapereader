@@ -47,7 +47,7 @@ static bool rule(const std::vector<cobs::Bar>& B, const Ind& X, double tk, int p
     const cobs::Bar& c = B[(size_t)k]; const cobs::Bar& q = B[(size_t)k - 1]; const cobs::Bar& pv = B[(size_t)p];
     if (!(d > 0 ? c.c > c.o : c.c < c.o)) return no("colour");
     if (!(X.v[(size_t)k] > X.v[(size_t)k - 1] && X.v[(size_t)k] > X.a3[(size_t)k] + 1e-9 && X.a3[(size_t)k] > X.a8[(size_t)k] + 1e-12)) return no("expansion");
-    if (!(X.a3[(size_t)k - 1] < X.a8[(size_t)k - 1] - 1e-12 || (k >= 2 && X.v[(size_t)k - 1] < X.v[(size_t)k - 2]))) return no("contraction");
+    // (RangeRLogic 1.3.0, Rassul 2026-12-18 18:42 CT "contraction is not required") no contraction test
     if (!(d > 0 ? c.l < pv.h : c.h > pv.l)) return no("not under the pivot's high");
     const double a8 = X.a8[(size_t)k] * tk + 1e-9;
     if (d > 0 ? c.l - pv.l > a8 : pv.h - c.h > a8) return no("more than 1 x ATR 8 from the pivot");
@@ -70,7 +70,7 @@ static void feed(cobs::Engine& E, const std::vector<cobs::Bar>& B, size_t n, boo
 static std::string key(const cobs::MdbMark& m) { char b[96]; std::snprintf(b, sizeof b, "%lld|%d|%lld|%lld|%.6f", m.t, m.side, m.cobT, m.lvpT, m.th); return b; }
 
 int main() {
-    CHECK(std::string(cobs::VERSION) == "1.23.0" && std::string(rgr::VERSION) == "1.2.0", "[7] version 1.23.0, RangeRLogic 1.2.0");
+    CHECK(std::string(cobs::VERSION) == "1.23.0" && std::string(rgr::VERSION) == "1.3.0", "[7] version 1.23.0, RangeRLogic 1.2.0");
     struct M { const char* f; const char* mkt; double tk; } MK[] = { { "cobsignal_es.csv", "ES", 0.25 }, { "lvp_gc_1103.csv", "GC", 0.1 }, { "fib_eu_1105.csv", "EU", 0.00005 } };
     int allT = 0, allL = 0, allLvp = 0;
     for (int inj = 0; inj < 2; ++inj) for (const M& mk0 : MK) {

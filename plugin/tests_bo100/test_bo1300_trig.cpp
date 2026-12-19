@@ -45,7 +45,7 @@ static bool passes_(const std::vector<bko::In>& B, const Ind& X, double tk, int 
     const bko::In& b = B[(size_t)j]; const bko::In& pr = B[(size_t)j - 1]; const bko::In& pv = B[(size_t)p];
     if (!(d > 0 ? b.c > b.o : b.c < b.o)) return no("colour");
     if (!(X.v[(size_t)j] > X.v[(size_t)j - 1] && X.v[(size_t)j] > X.a3[(size_t)j] + 1e-9 && X.a3[(size_t)j] > X.a8[(size_t)j] + 1e-12)) return no("expansion");
-    if (!(X.a3[(size_t)j - 1] < X.a8[(size_t)j - 1] - 1e-12 || (j >= 2 && X.v[(size_t)j - 1] < X.v[(size_t)j - 2]))) return no("contraction");
+    // (RangeRLogic 1.3.0, Rassul 2026-12-18 18:42 CT "contraction is not required") no contraction test
     if (!(d > 0 ? b.l < pv.h - tk * 0.1 : b.h > pv.l + tk * 0.1)) return no("not under the pivot bar's high");
     const double a8 = X.a8[(size_t)j] * tk + 1e-9;
     if (d > 0 ? b.l - pv.l > a8 : pv.h - b.h > a8) return no("more than 1 x ATR 8 from the pivot");
