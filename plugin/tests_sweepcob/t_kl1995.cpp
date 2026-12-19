@@ -20,7 +20,7 @@ static double pxOf(int y) { return 7480 - (y - 10) / 880.0 * (7480 - 6900); }
 static bool klCol(unsigned c) { static const unsigned K[5] = { 0x009CA3AF, 0x00A78BFA, 0x00FBBF24, 0x00F97316, 0x003B82F6 };
     for (unsigned k : K) if (c == k || c == swc::klDim(k)) return true; return false; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.12.4", "version 1.99.5"); chk(swc::KL_REACH_ATR == 1.0, "reach = 1 ATR");
+    chk(std::string(swc::VERSION) == "2.12.5", "version 1.99.5"); chk(swc::KL_REACH_ATR == 1.0, "reach = 1 ATR");
     const swc::Engine E = load(civ(2026, 12, 15, 16, 0)); const swc::Engine T = swc::liveView(E, nullptr); const int n = (int)T.B.size();
     chk(n == 86, "86 three-hour candles Dec 1 - Dec 15 4 PM");
     const swc::View v = view(T); const std::vector<swc::Prim> K = swc::keyLevelLayout(T, v, 0.25); const std::vector<double> at = swc::wilderAtr(T, 14);

@@ -1192,3 +1192,22 @@ Rassul 17:51 CT [GC 3-hour screenshot, pivots printed 3739.600098 / 3718.199951 
   (3668.0, 58 lots, sits exactly on the 50% line). GC 3:27 PM Rly: P 3672.0 (19 lots). ES 12-02 Rly: P 7414.00.
 - The 4-week pullback test (2.12.3 notes): this rule was within 0.2 ATR of the pullback low 13% of the time (the others 13-14%, the 61.8% line 18%).
 - Tests: t_pin2123 rewritten for this rule (9 pass); t_wpoc, t_wpoc171, t_poc2100 expectations updated to it; version literals 2.12.3 -> 2.12.4.
+
+## Price Wave 2.12.5 (2026-12-19 04:45-05:20 CT) - the automatic P = his walk-back method
+
+- Rassul 04:45 CT "did you impleemtn the block profile right?" (GC 3:27 PM Rly, P 3672.0 - right by the 2.12.4 rule); 04:46 "when i draw it
+  manually looking at the prices below 50% , i get the yellow line" (IRT's profile tool: POC 3671.0, VPOC 17); 04:48 "i used irt profile tool , drew
+  it from low to high and then moved the high point backward finding the poc below 50%"; 04:49 "go".
+- Now (wavePocWalk): the wave's volume profile from the origin to the extreme, its end moved back one candle at a time; the FIRST window whose POC
+  (busiest price) is deeper than the 50% retracement gives P, with that window's lots - even deeper than 80% back (04:53 "actually we need to
+  consider the case where it is deeper that 80 percent.  we need to continue to use the approach that the manual tool uses even if it is deeper than
+  80%").
+  05:05 "it needs to match the tool.  for a bullish pullback, i draw the low the high and drag the high point back until i get a poc below 50
+  percent": the window's box top is the dragged-back candle's high (bear: its low) - volume an earlier candle traded above it is not counted, as
+  in IRT's profile tool.
+  No window's POC below the 50%: the 2.12.4 rule (the busiest price 50-80% of the whole wave). The boxes still show the whole wave.
+- Used for the block profiles on every Rly / Cob / BO wave, the latest wave's P and the P of the Tpoc (3-minute and 3-hour). The Block Profile
+  tool keeps the 2.12.4 rule on the window he draws.
+- GC 12-18: 3:27 PM Rly P 3671.0 (17 lots, window to 3:36; 2.12.4 gave 3672.0 - the 3:39 candle crossing the 50% added 9 lots at 3672.0);
+  11:33 AM Rly P 3665.6 (41 lots, window to 11:36) - both = his manual lines.
+- Tests: tests_sweepcob/t_walk2125.cpp (new, 9 pass); version literals 2.12.4 -> 2.12.5.

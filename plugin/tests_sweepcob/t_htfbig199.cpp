@@ -122,6 +122,6 @@ int main() {
             for (size_t i = 0; same && i < old.size(); ++i) { const swc::Prim& a = old[i]; const swc::Prim& b = nw[i]; same = a.k == b.k && a.x0 == b.x0 && a.x1 == b.x1 && a.y0 == b.y0 && a.y1 == b.y1 && a.s == b.s && a.col == b.col; }
             chk(same && !old.empty(), "not a 3-hour chart: the profiles drawn exactly as 1.98.0"); }
     }
-    chk(std::string(swc::VERSION) == "2.12.4", "version 1.99.3");
+    chk(std::string(swc::VERSION) == "2.12.5", "version 1.99.3");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

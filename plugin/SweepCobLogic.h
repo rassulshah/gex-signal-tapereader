@@ -44,7 +44,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.12.4";   // 2.12.4 (Rassul 2026-12-18 22:05 CT "lets update the poc just be the busiest node between the 50% and the 80%.. do you understand and would it identify the yellow line which is poc drawn manually", 22:1x "Strictly below 50%"): wavePocPick - P = the busiest price deeper than the 50% retracement and at most 80% back (exactly on the 50% does not count), nothing there = the busiest deeper than 50%; the boxes no longer pick P. GC 12-18 11:33 AM Rly: P 3665.6 (his yellow line; the 1:27 PM pullback low), was 3667.8. The Block Profile tool uses the same pick
+static const char* const VERSION = "2.12.5";   // 2.12.5 (Rassul 2026-12-19 04:46-04:49 CT "i used irt profile tool , drew it from low to high and then moved the high point backward finding the poc below 50%", "go"): wavePocWalk - the automatic P (block profiles, the latest wave, the Tpoc) = his method: the wave's profile with its end moved back one candle at a time, the first window whose POC is deeper than the 50% - even deeper than 80% (04:53 "even if it is deeper than 80%"); none: the busiest 50-80% of the whole wave. GC 12-18 3:27 PM Rly 3671.0 (was 3672.0), 11:33 AM Rly 3665.6. The Block Profile tool keeps wavePocPick (its window is his)
+// was static const char* const VERSION = "2.12.4";   // 2.12.4 (Rassul 2026-12-18 22:05 CT "lets update the poc just be the busiest node between the 50% and the 80%.. do you understand and would it identify the yellow line which is poc drawn manually", 22:1x "Strictly below 50%"): wavePocPick - P = the busiest price deeper than the 50% retracement and at most 80% back (exactly on the 50% does not count), nothing there = the busiest deeper than 50%; the boxes no longer pick P. GC 12-18 11:33 AM Rly: P 3665.6 (his yellow line; the 1:27 PM pullback low), was 3667.8. The Block Profile tool uses the same pick
 // was static const char* const VERSION = "2.12.3";   // 2.12.3 (Rassul 2026-12-18 20:13-20:2x CT, GC 3:27 PM Rly P 3670.3 [9 lots] in a plain box: "are you sure it doesnt find the poc in a highlighted box ?", "when did i say this?  i thought the idea was to use the highlighted box"; 20:47 "keep it the way it is" after the pullback test [no rule beat the 61.8% line], 20:56 "lets update the poc to be within the box"): wavePocPick takes P from INSIDE the first highlighted box only (was: it or the box above it, 1.71.0 "the poc will be in it or in the box above it"); the 80% rule moves P into the next highlighted box only (was: it or the box after it). GC 3:27 PM Rly: P 3669.7 (8 lots, the cyan box), was 3670.3. The Block Profile tool uses the same pick
 // was static const char* const VERSION = "2.12.2";   // 2.12.2 (Rassul 2026-12-18 19:35 CT, GC 3-minute "why doesn't this have the profile" [the 10:09 -> 10:27 AM Rly, 2.1]): the block profiles and the P of the Tpoc were built at most 4 waves per update (calc); after a restart on a closed market IRT calls calc about once, so only the day's 4 oldest waves got a profile. Now a budget of WP_BUDGET_BARS (1500) candles of volume at price per update - a whole day in one update - and a new P rebuilds the live view in the same update (was: on the next one)
 // was static const char* const VERSION = "2.12.1";   // 2.12.1 (Rassul 2026-12-18 17:51 CT "why did you put so many decimals when gold only has 1.   you should follow the instrument" [GC 3-hour pivots printed 3739.600098]): pivotPx counts the tick's decimals with a tolerance of 1e-3 of the scaled tick - IRT's SYM_TICKINCR is a float (0.1 -> 0.100000001) and the 1e-9 test ran to 6 decimals; now GC 3739.6, ES 7379.50, CL 81.25, HG 5.1235, NG 4.123, 6E 1.07530
@@ -1854,6 +1855,35 @@ inline bool wavePocPick(WavePoc& P, double tick)
     if (pick(WP_DEEP)) { P.ok = P.maxVol > 0; P.why = P.ok ? "ok (busiest 50-80%)" : "no volume"; return P.ok; }
     if (pick(1.0)) { P.ok = P.maxVol > 0; P.why = P.ok ? "ok (nothing 50-80%: busiest past 80%)" : "no volume"; return P.ok; }
     P.why = "no volume deeper than the 50% retracement"; return false;
+}
+// (2.12.5, Rassul 2026-12-19 04:46-04:49 CT "when i draw it manually looking at the prices below 50% , i get the yellow line", "i used irt profile tool
+// , drew it from low to high and then moved the high point backward finding the poc below 50%", "go") HIS METHOD: the profile of the whole wave
+// (origin -> extreme), its end moved back one candle at a time; the FIRST window whose POC (its busiest price) is deeper than the 50% retracement
+// gives P - even deeper than 80% back (04:53 "even if it is deeper than 80%"). No window's POC below the 50%: wavePocPick (the busiest price
+// 50-80% of the whole wave). bars = each candle's volume at price, origin first (price in ticks, lots). P.rows (the whole wave) stay for the boxes.
+// GC 12-18: the 3:27 PM Rly -> 3671.0 (17 lots, the window to 3:36), the 11:33 AM Rly -> 3665.6 (41 lots, the window to 11:36) = his lines.
+inline bool wavePocWalk(WavePoc& P, const std::vector<std::vector<std::pair<long long, double> > >& bars, double tick)
+{
+    const bool base = wavePocPick(P, tick);   // r38, maxVol and the fallback
+    if (!(tick > 0) || bars.empty() || P.dir == 0) return base;
+    const double span = P.ext - P.org; if (!(std::fabs(span) > 0)) return base;
+    auto ret = [&](double px) { return (P.ext - px) / span; };
+    // (05:05 "it needs to match the tool.  for a bullish pullback, i draw the low the high and drag the high point back until i get a poc below 50
+    // percent") the tool's box runs from the origin to the dragged-back point - the end candle's high (bull) / low (bear): volume beyond it is not
+    // counted (matters when an earlier candle of the window traded past it). Windows from the whole wave back; the first POC deeper than the 50% wins.
+    for (int k = (int)bars.size() - 1; k >= 0; --k) {
+        bool any = false; long long cap = 0;
+        for (const auto& r : bars[(size_t)k]) if (r.second > 0 && std::isfinite(r.second)) { if (!any || (P.dir > 0 ? r.first > cap : r.first < cap)) cap = r.first; any = true; }
+        if (!any) continue;   // a candle with no volume at price: the same window as the one before it
+        std::map<long long, double> acc;
+        for (int j = 0; j <= k; ++j) for (const auto& r : bars[(size_t)j]) if (r.second > 0 && std::isfinite(r.second) && (P.dir > 0 ? r.first <= cap : r.first >= cap)) acc[r.first] += r.second;
+        long long pt = 0; double pv = 0;   // the window's POC; equal volume: the one nearer the 50%
+        for (const auto& q : acc) if (q.second > pv || (q.second == pv && std::fabs(ret((double)q.first * tick) - 0.5) < std::fabs(ret((double)pt * tick) - 0.5))) { pv = q.second; pt = q.first; }
+        if (pv > 0 && ret((double)pt * tick) > WP_RET + 1e-7) {   // deeper than the 50% (even past 80%: 04:53)
+            P.pocPx = (double)pt * tick; P.pocVol = pv; P.ok = P.maxVol > 0;
+            P.why = P.ok ? "ok (the POC of the window to candle " + std::to_string(k + 1) + " of " + std::to_string(bars.size()) + ")" : "no volume"; return P.ok; } }
+    if (base) P.why += " (no window POC below the 50%)";
+    return base;
 }
 // (1.39.0) WP_TOUCH_ATR / WP_ATR_N / WP_MAX_S: the P line ends at the first candle after the wave that touches P +- 0.2 ATR(13) (bull: its low at or under
 // P + 0.2 ATR; the ATR of the candles before it, Wilder), closes through P, or ends 1 hour or more after the wave's end candle; -1 = none yet
