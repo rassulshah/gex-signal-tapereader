@@ -28,12 +28,12 @@ static std::set<Sig> ref(const swc::Engine& E) {   // straight from the words: e
             if (!(side < 0 ? b.c < px : b.c > px)) continue;
             used.insert(std::make_pair(last, side));
             bool earlier = false; for (int j = pc + 1; j < i; ++j) earlier = side < 0 ? E.B[j].c < px : E.B[j].c > px;   // (2.3.1) the last close before decides: a close back resets
-            const double vw = E.VW[i]; const bool vwOk = vw > 0 && (side < 0 ? b.c < vw : b.c > vw);   // (07:24) closes beyond the Session VWAP
+            const double vw = E.VW[i]; const bool vwOk = !swc::BRK_VWAP || (vw > 0 && (side < 0 ? b.c < vw : b.c > vw));   // (07:24) closes beyond the Session VWAP; (2.13.0) only while BRK_VWAP
             if (!earlier && vwOk) o.insert(std::make_tuple(i, side, px)); } }
     return o; }
 static std::set<Sig> got(const swc::Engine& E) { std::set<Sig> o; for (const auto& g : swc::brkSignals(E)) o.insert(std::make_tuple(g.bar, g.dir, g.piv)); return o; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.12.9" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
+    chk(std::string(swc::VERSION) == "2.13.0" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
     struct Fx { const char* f; const char* m; double tick; } FX[2] = { { "eu3m_1216.txt", "EU", 0.00005 }, { "es3m_align_1211.txt", "ES", 0.25 } };
     for (const Fx& fx : FX) {
         const auto B = load(fx.f); swc::Engine E; E.setMarket(fx.m, fx.tick, 180); for (const auto& b : B) E.addBar(b);
@@ -41,9 +41,9 @@ int main() {
         chk(B.size() > 2000 && G.size() > 50 && Gs == R, std::string(fx.m) + ": brkSignals = the reference (" + std::to_string(G.size()) + " signals, reference " + std::to_string(R.size()) + ")");
         int bad = 0; std::set<std::pair<double, int> > per;
         for (const auto& g : G) { const auto& b = E.B[g.bar]; const auto& p = E.B[g.bar - 1];
-            if (!(b.h - b.l > p.h - p.l) || !(g.dir < 0 ? b.c < g.piv : b.c > g.piv) || g.pivBar >= g.bar || !(g.th >= 0) || !(E.VW[g.bar] > 0 && (g.dir < 0 ? b.c < E.VW[g.bar] : b.c > E.VW[g.bar]))) ++bad;
+            if (!(b.h - b.l > p.h - p.l) || !(g.dir < 0 ? b.c < g.piv : b.c > g.piv) || g.pivBar >= g.bar || !(g.th >= 0) || (swc::BRK_VWAP && !(E.VW[g.bar] > 0 && (g.dir < 0 ? b.c < E.VW[g.bar] : b.c > E.VW[g.bar])))) ++bad;   // (2.13.0) the VWAP close only while BRK_VWAP
             if (!per.insert(std::make_pair(g.piv, g.pivBar)).second) ++bad; }
-        chk(bad == 0, std::string(fx.m) + ": every signal: a bigger range than the candle before, closed through the pivot and beyond the Session VWAP, one per pivot (" + std::to_string(bad) + " bad)");
+        chk(bad == 0, std::string(fx.m) + ": every signal: a bigger range than the candle before, closed through the pivot (2.13.0: no VWAP close needed), one per pivot (" + std::to_string(bad) + " bad)");
         // no repaint: the engine fed only up to a candle decides the same signals before it
         int rep = 0, cuts = 0; for (size_t cut = 600; cut < B.size(); cut += B.size() / 9) { ++cuts; swc::Engine P; P.setMarket(fx.m, fx.tick, 180); for (size_t i = 0; i < cut; ++i) P.addBar(B[i]);
             std::set<Sig> a, b; for (const auto& s : got(P)) a.insert(s); for (const auto& s : Gs) if (std::get<0>(s) < (int)cut) b.insert(s); if (a != b) ++rep; }

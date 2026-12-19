@@ -1307,3 +1307,26 @@ Rassul 17:51 CT [GC 3-hour screenshot, pivots printed 3739.600098 / 3718.199951 
   read E.B[-1]); a pullback's parent Cob with no candle (e = -1) is not read.
 - Tests: tests_sweepcob/t_hr2129.cpp (new, 44 pass); t_gate2000 / t_dt1994 set the hourly timeline; t_cob2126 no POC line (49 pass); version
   literals 2.12.8 -> 2.12.9.
+
+## Price Wave 2.13.0 (2026-12-19) - CBO / CBD; the BO / BD candle without the Session VWAP close
+- Rassul 14:29-14:31 CT "what would make it a breakout", "and a breakout wave"; 14:39 "what if rule 3 was changed to aligned with the hourly
+  rotation"; 14:46 "lets do it so it has a breakout", "i think we should alos require a cob to make a higher high for bullish and a lower low for
+  bearish. add the condition"; 14:48 "so im going to be lookin for a sweep that leads to a breakout or a cob that makes a higher high , both need to
+  be aligned with the hourly and hold the pullback ... we will call the breakout that is coming from the sweep a CBO" (form: CBO sweep "Like the
+  Cob", higher high "The high it fell from", Cob hourly "Hourly rotation", pullback "Mark the hold"); 15:1x the study, "infact make that the cob
+  requires a breakout also"; 15:30 "i'll go with your recommendation".
+- The study (7 markets Aug 23 / Sep 13 - Dec 18, Fail = a pullback through the origin within 4, every Cob counted from its print): the Cob with the
+  60-minute close 326, 14% Fail, 71% to 1.33; + higher high 259, 14%, 70%; hourly rotation instead 267, 21%, 58%; with a breakout in the wave 163,
+  13% vs without 163, 15% (halves disagree); hourly rotation + breakout 26% Fail. So the Cob stays as 2.12.9 (COB_HH_ON / COB_GATE_HR false, the
+  code kept: Engine::makesHH, hrTimelineOf with the engine's shared HrCache).
+- BRK_VWAP false: the BO / BD candle = the first close through the last confirmed swing high / low with a bigger range than the candle before (no
+  Session VWAP close); the hourly gate (2.12.9) decides what is drawn: 3,526 drawn (34 a week per market, 65% Fail) vs 2,993 with the VWAP rule (66%).
+- CBO / CBD: a BO / BD wave (markBko) whose origin swept a key level with its stops (Engine::sweptBy, the Cob's level rule, no ratio): its breakout
+  candle reads "CBO?" / "CBD?" (the "?" until new days prove it): drawn (hour with it) 49 = 0.5 a week per market, 39% Fail, 49% to 1.33; hidden
+  (hour against) 210, 59% Fail. The pullback tests and the Buy / Sell of a BO wave as before (the hold). Wave::cbo, copied into the view with bko.
+- Mockup: outputs/cobfilter/cbo-mockup.html (this week: 18 CBO / CBD, 2 drawn - CL Fri 4:06 AM held to 1.33, 6E Wed 8:18 AM CBD held to 1.33).
+- Tests: tests_sweepcob/t_cbo2130.cpp (new, fixture hg3m_1211_1218.txt: HG Fri 9:21 AM a BO though under the VWAP, the 9:09 - 9:27 wave a CBO, "CBO?"
+  drawn when the hour is green, hidden when red); t_brk2003 reference without the VWAP close; version literals 2.12.9 -> 2.13.0.
+- (15:38 "so keep the cob but just identify the cbo in it", 15:39 "this is a good example" - HG Fri 9:09 - 9:27 AM) the breakout candle inside a drawn
+  Cob of its direction reads "CBO?" / "CBD?" too (the Cob badge stays on the wave top); t_cbo2130 checks one (23 pass). The regression (36 suites)
+  passes; t_brk2003's reference updated for the VWAP close.

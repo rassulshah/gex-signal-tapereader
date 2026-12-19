@@ -33,6 +33,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -44,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.12.9";   // 2.12.9 (Rassul 2026-12-19 13:45 CT "update the 3hr rotatin to instead be the hourly instead."): on the 3-minute chart the rotation gate (Rly, BO / BD, their pullback tests, Buy / Sell, break line, TgPoc, Tpoc / TLpoc arrows), the Signal chip's Rly and the Trend chip's second arrow use the HOURLY colour (hrKey .. hrReader) instead of the 3-hour; the Price Wave pane reads it from LRA_ALN1_<MKT>; the 3-hour timeline is still worked out and posted (LRA_ALN_) for lsBreakout / lsCobSignal
+static const char* const VERSION = "2.13.0";   // 2.13.0 (Rassul 2026-12-19 14:39-14:48 CT "what if rule 3 was changed to aligned with the hourly rotation", "lets do it so it has a breakout", "i think we should alos require a cob to make a higher high  for bullish and a lower low for bearish. add the condition", "so im going to be lookin for a sweep that leads to a breakout or a cob that makes a higher high , both need to be aligned with the hourly and hold the pullback ... we will call the breakout that is coming from the sweep a CBO"; form: CBO sweep "Like the Cob", higher high "The high it fell from", Cob hourly "Hourly rotation", pullback "Mark the hold"): the BO / BD candle no longer needs the Session VWAP close (BRK_VWAP); a BO / BD wave whose origin swept a key level with its stops reads CBO / CBD (Wave::cbo); a Cob makes a higher high / lower low (COB_HH_ON, makesHH) and is drawn when the hourly colour points its way (COB_GATE_HR, hrTimelineOf) instead of the 60-minute close
+// was static const char* const VERSION = "2.12.9";   // 2.12.9 (Rassul 2026-12-19 13:45 CT "update the 3hr rotatin to instead be the hourly instead."): on the 3-minute chart the rotation gate (Rly, BO / BD, their pullback tests, Buy / Sell, break line, TgPoc, Tpoc / TLpoc arrows), the Signal chip's Rly and the Trend chip's second arrow use the HOURLY colour (hrKey .. hrReader) instead of the 3-hour; the Price Wave pane reads it from LRA_ALN1_<MKT>; the 3-hour timeline is still worked out and posted (LRA_ALN_) for lsBreakout / lsCobSignal
 // was static const char* const VERSION = "2.12.8";   // 2.12.8 (Rassul 2026-12-19 13:29 CT "so the cob will also need a 60 min confirmation right ?", 13:31 "if we will use a 30min or 60 min confirmation ?" -> 60-min, 13:37 "yes"): a Cob is drawn once the 60-MINUTE candle holding its confirming candle closes with it (the 30-minute one no longer counts; cobHtf); the background candles default to 60-min. Study (cob-filter-study, 375 drawn Cobs Aug-Dec 18, 7 markets): 30 or 60 = 3.6 a week per market, 18% Fail, 1.33 first 65%, 12 min after the confirming candle (median); 60 only = 3.1, 13% (halves 14 / 12), 73%, 24 min
 // was static const char* const VERSION = "2.12.7";   // 2.12.7 (Rassul 2026-12-19 10:49 CT "also make the price wave so it works on 30 min and 60 min charts", 10:5x "Like the 3-hour" + "3-bar"): lsPriceWaveHTF (+ its panes) on a 30 / 60-minute chart runs the 3-hour rules - the ZigZag (3-bar) with pivot prices, the 3-hour Rly, its tests and R, the block profiles + P, Tpoc / TLpoc and the Buy / Sell badges (Engine::htf(): perSec >= 1800 with htfMode). (11:11 "having an hourly option for the 3 min chart backgrond instead of 30 min") the 3-minute chart's background candles: 30 or 60 minutes (setting "Candle period")
 // was static const char* const VERSION = "2.12.6";   // 2.12.6 (Rassul 2026-12-19 09:25 CT [GC 12-18 7:48 AM Cob ONL, Fail] "this cob failed and i need a filter to make sure we have cobs that work.  try using either the 30m or 60m green candle. the idea is to show the cob only if at least the 30 min or 60 min candle associated with the wave closes green", 09:26 "test cobs to see if that makes a differentce", 09:3x "Candle it prints in"): THE COB FILTER - a Cob is drawn only once the 30-minute OR the 60-minute candle holding its confirming candle (the candle the Cob prints on) has closed green (bearish: red); both closed against it (or flat) = hidden, with what hangs off it (its pullback tests, R, Fail, Lvp, block profile, line, the Cob box); still forming = not drawn yet (cobHtf / cobHtfFilter, applied in liveView; 3-hour and slower charts unfiltered). (10:08-10:1x "30/60 close only") the stop-run requirement of 2.6.0 is dropped (srRule = false): 30 / 60-min close only, 521 Cobs 22% Fail vs both 191 Cobs 24%. (10:2x "add the close above the session VWAP requirement but sometimes it's an earlier bar in the wave that closes above the VWAP") + the Rly's VWAP close (any candle of the wave, or the 2 after its pivot): 375 Cobs, 18% Fail. Study (cob-filter-study.html, 256 Cobs, 7 markets, Aug-Dec 18): shown Cobs Fail 24%, hidden 57%, every market and both halves the same way; typical wait 12 min. (09:36 "i like this idea , build it , but include the wick and a faint white line representing the poc of the cande too") the 3-minute price chart also draws each 30-minute candle behind its 3-minute candles: translucent body, a white wick that stops at the body (09:44, 09:51), a solid white line at its volume POC (09:52) (h30Layout; setting "30-min candles")
@@ -201,6 +203,9 @@ static const int ROW2_CUT = 3;     // (1.23.0) the small 2nd line of a badge is 
 // was VERSION = "1.19.0";   // 1.19.0 (2026-12-02, Rassul 14:42-14:46 CT "it should be on the earlier Break", "it should be a bar that is breaking a pivot , its low should be at or below the pivot and its high should be above it and its range should be increasing , being bigger han the prior bar"): the white B = the first candle of the Rly wave whose low is at or below the pivot and high above it (bear: high at or above, low below) with a range bigger than the candle before - no close through needed
 // was VERSION = "1.18.0";   // 1.18.0 (2026-12-02, Rassul 14:36-14:40 CT "im thinking of only have pb", "go"): no Lvp - LVP_ON false; a Cob's pullbacks are judged by the Pb rule like a Rly's (printed ratio 0.6 or less, origin held, first 4, size under 0.70, retrace 0.38+); the pane's grey line now at the Pb ratio 0.6
 static const bool LVP_ON = false;
+static const bool COB_HH_ON = false;    // (2.13.0, Rassul 14:46 CT) a Cob makes a higher high (bearish: a lower low) - Engine::makesHH; OFF pending his answer (study: 3.2 -> 2.5 Cobs a week per market, Fail 14% either way)
+static const bool COB_GATE_HR = false;  // OFF pending his answer (study: hourly rotation 21% Fail / 58% to 1.33 vs the 60-min close 14% / 71%); (2.13.0, Rassul 14:48 CT form "Hourly rotation") a Cob on a chart faster than 30 minutes is drawn when the hourly colour points its way (hrShow; 2.12.6 - 2.12.9: the 30 / 60-minute close, cobHtf)
+static const bool BRK_VWAP = false;     // (2.13.0, Rassul 14:39-14:46 CT "what if rule 3 was changed to aligned with the hourly rotation", "lets do it so it has a breakout") the BO / BD candle no longer has to close beyond the Session VWAP (the hourly gate decides what is drawn)
 // was VERSION = "1.17.0";   // 1.17.0 (2026-12-02, Rassul 14:32 CT): a Pb needs the printed ratio 0.6 or less (PBR_DR, was 0.7)
 // was VERSION = "1.16.0";   // 1.16.0 (2026-12-02, Rassul 14:25 CT "so maybe it should only use distance"): the Pb on distance only (PB_VOL false) - ratio, size vs the Rly / Cob, retracement, first 4 pullbacks
 // was VERSION = "1.15.0";   // 1.15.0 (2026-12-02, Rassul 14:15 CT): host only - lsSweepCobZig shares its Rly / Cob list (LRA_RLC_) so lsRangeRead draws the thrust dot only after a same-side Rly / Cob
@@ -268,6 +273,7 @@ struct Wave {
     bool bkt = false;   // (1.34.0) a pullback wave whose pivot trades back below the breakout candle's high (bear: above its low) - sets up an R like a Pb / Tst
     bool rly = false;                          // (1.4.0) Rly: a clean higher high (lower low) rally wave with the 60-min direction - see rlyOf()
     bool tst = false;                          // (1.27.0) Tst: a pullback that tested the Rly / Cob wave's break line - see markTst()
+    bool cbo = false;   // (2.13.0, Rassul 2026-12-19 14:48 CT "we will call the breakout that is coming from the sweep a CBO") a BO / BD wave whose origin swept a key level nobody had swept yet (sweptBy, the Cob's level rule; no ratio): its breakout candle reads CBO / CBD
     bool bko = false; int bkoBar = -1; double bkoLvl = 0;   // (2.0.3) a BO / BD wave (not a Rly / Cob): the wave holding a breakout candle (bkoBar) through the swing at bkoLvl - its pullbacks get the tests a Rly's get
     long long bkoT = 0;                        // (2.0.3) on a pullback: tested only as the pullback of a BO / BD wave - the END time of that breakout candle (its badge shows only when that BO / BD was in sync)
     double ret = -1;                           // (1.63.0) the retracement of the Rly / Cob this pullback was badged for (0.55 = 55%), -1 = none
@@ -298,8 +304,10 @@ struct LpFeed { int dir = 0; double org = 0, ext = 0, tolAtr = 0.15; std::vector
 struct TgKeep { int dir = 0; double px = 0, org = 0; long long te = 0;   // te (review) = the Rly / Cob's extreme candle end: a later Rly from the same origin price never takes it
     bool operator==(const TgKeep& o) const { return dir == o.dir && px == o.px && org == o.org && te == o.te; } bool operator!=(const TgKeep& o) const { return !(*this == o); } };
 struct Engine; inline int rotAt(const Engine& T, int i);   // (2.0.6) Engine::addBar records each closed candle's rotation with it
+struct HrCache;   // (2.13.0) the hourly colours (defined with hrKey, below)
 struct Engine {
     std::string mkt; double tick = 0.25; int perSec = 180, openMin = 510, closeMin = 900;
+    mutable std::shared_ptr<HrCache> hrc;   // (2.13.0) the hourly walk the Cob gate uses, shared by this engine's copies (the live view) so it is walked again only when a closed hour changes
     std::vector<Bar> B; std::vector<klv::Bar> K; std::vector<svl::Cls> cls; cobs::Htf H; std::vector<cobs::HSnap> hs;
     std::map<long, std::map<std::string, double> > L;   // a session's key levels, known from its first RTH bar
     int d = 0, ext = 0, start = 0; std::vector<Wave> W;
@@ -339,7 +347,7 @@ struct Engine {
     struct Ext { int hiI = -1, loI = -1; }; std::map<long, Ext> X;   // (1.0.3) a session's high bar / low bar so far (the first bar at that price)
     std::map<long, Ext> XR;   // (1.10.0) the same, RTH bars only: a wave starting in RTH is judged against the RTH high / low
     long long offExt_ = 0;   // sweeps of 1.8x+ that were not at the session extreme (not a Cob)
-    long long cobs_ = 0, lvps_ = 0, fails_ = 0, noSr_ = 0;   // (2.6.0) noSr_ = Cobs turned away for no stop run on the wave before
+    long long cobs_ = 0, lvps_ = 0, fails_ = 0, noSr_ = 0, noHH_ = 0;   /* (2.13.0) noHH_ = 1.8x+ waves turned away for no higher high (lower low) */   // (2.6.0) noSr_ = Cobs turned away for no stop run on the wave before
     // (1.64.0, Rassul 2026-12-07 10:51-10:52 CT "a rly high must close above the session vwap and vice versa") the Session VWAP at each bar's
     // close, as lsSessionVWAP draws it: RTH bars = the RTH VWAP from the open, overnight bars = the O/N VWAP from 17:00, after the close = the
     // RTH VWAP frozen; typical price (h + l + c) / 3 x volume (svl::Acc). 0 = none yet
@@ -355,7 +363,7 @@ struct Engine {
     std::map<long long, TgKeep> tgKeep;   // (1.93.0) the reached TgPocs (candle end -> the wave), kept across replays and restarts (the host's tests file, TGP lines)
     std::map<long long, double> poc;   // (1.67.0) the Wave POC (P) of each Rly / Cob, by its origin candle's time (the host fills it from IRT's volume at price); 0 = none
 
-    void reset() { VW.clear(); accR.reset(); accO.reset(); accW.reset(); vwWeek = -1; vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); LN.clear(); poc.clear(); lpf = LpFeed(); tlKeep.clear(); tgf = LpFeed(); tgKeep.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = noSr_ = 0; rr.resetR(); rrPrevC = NAN; rotC.clear(); csC.clear(); }
+    void reset() { hrc.reset(); VW.clear(); accR.reset(); accO.reset(); accW.reset(); vwWeek = -1; vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); LN.clear(); poc.clear(); lpf = LpFeed(); tlKeep.clear(); tgf = LpFeed(); tgKeep.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = noSr_ = 0; rr.resetR(); rrPrevC = NAN; rotC.clear(); csC.clear(); }
     bool setMarket(const std::string& root, double tk, int spb) {
         reset(); mkt = cobs::mktKey(root); tick = tk > 0 ? tk : 0.25; perSec = spb > 0 ? spb : 180;
         return svl::rthOf(mkt.c_str(), openMin, closeMin);
@@ -469,6 +477,14 @@ struct Engine {
     // the cob on nq must have more distance and volume but it didn't so it is not a cob"): the Cob wave beats the previous wave of its own
     // direction on BOTH distance and volume (the candles after the origin up to the pivot, as Wave Volume sums them)
     double wvol(const Wave& w) const { double v = 0; for (int i = w.s + 1; i <= w.e && i < (int)B.size(); ++i) v += B[(size_t)i].v; return v; }
+    // (2.13.0, Rassul 2026-12-19 14:46 CT "i think we should alos require a cob to make a higher high  for bullish and a lower low for bearish. add the
+    // condition", form "The high it fell from"): the Cob's pivot beyond the swing the wave into its origin started from (bullish: its high over the
+    // high the decline into the sweep began at; bearish: its low under that low). COB_HH_ON
+    bool makesHH(const Wave& w) const {
+        if (W.empty() || w.e < 0 || w.e >= (int)B.size()) return true;
+        const Wave& p = W.back();
+        if (p.dir == w.dir || p.s < 0 || p.s >= (int)B.size()) return true;
+        return w.dir > 0 ? B[(size_t)w.e].h > B[(size_t)p.s].h + 1e-9 : B[(size_t)w.e].l < B[(size_t)p.s].l - 1e-9; }
     bool beatsPrior(const Wave& w) const {   // (2.4.0, Rassul 2026-12-17 12:14 CT "change the second rule so it works because the wave is bigger .. so the wave is required to be bigger"): distance only (1.64.0 - 2.3.2: distance AND volume)
         for (size_t k = W.size(); k-- > 0;) { const Wave& q = W[k]; if (q.dir != w.dir) continue;
             return w.size > q.size + 1e-12; }
@@ -535,7 +551,8 @@ struct Engine {
             ++q;
         }
         if (scan) { w.sw = sweptBy(w); w.ext = atExtreme(w); w.sl = localSweep(w); }
-        if (w.dr >= cobDr - 1e-9 && cobShape(w) && beatsPrior(w)) { const std::string lv = sweptBy(w);   // (1.64.0) + beats the prior same-way wave
+        const bool cobBase = w.dr >= cobDr - 1e-9 && cobShape(w) && beatsPrior(w), hh = !COB_HH_ON || makesHH(w); if (cobBase && !hh) ++noHH_;   // (2.13.0) + the higher high
+        if (cobBase && hh) { const std::string lv = sweptBy(w);   // (1.64.0) + beats the prior same-way wave
             if (!lv.empty()) { if (atExtreme(w)) { if (srBefore(w, lv)) { w.lv = lv; w.cob = true; ++cobs_; Look k; k.cob = me; looks.push_back(k); } else ++noSr_; } else ++offExt_; } }
         W.push_back(w);
     }
@@ -860,7 +877,7 @@ inline std::vector<BrkSig> brkSignals(const Engine& E) {
             if (earlier) continue;   // already closed through before and still through: not the first
             {   // (2.0.3, Rassul 07:24 CT "lets also add a rule that the breakout down needs to close below the session vwap") BD: the candle closes below
                 // the Session VWAP (BO: above), as lsSessionVWAP draws it at that candle (VW); no VWAP yet = no signal
-                const double vw = (int)E.VW.size() == n ? E.VW[(size_t)i] : 0.0; if (!(vw > 0) || !(side < 0 ? b.c < vw : b.c > vw)) continue; }
+                if (BRK_VWAP) { const double vw = (int)E.VW.size() == n ? E.VW[(size_t)i] : 0.0; if (!(vw > 0) || !(side < 0 ? b.c < vw : b.c > vw)) continue; } }   // (2.13.0) off: BRK_VWAP
             BrkSig g; g.bar = i; g.dir = side; g.pivBar = k.bar; g.piv = k.px; g.th = thrustOf(E, i); out.push_back(g); } }
     return out;
 }
@@ -868,11 +885,11 @@ inline std::vector<BrkSig> brkSignals(const Engine& E) {
 // breakout candle of brkSignals (on the closed candles E0), when it is not a Rly / Cob: its pullbacks get the Tst / Tbo / Tor tests and the R as
 // a Rly's do, its break line = the swing it closed through, its break candle = the BO / BD candle (3-minute chart only). Returns true when any.
 inline bool markBko(Engine& T, const Engine& E0) {
-    for (Wave& w : T.W) { w.bko = false; w.bkoBar = -1; w.bkoLvl = 0; w.bkoT = 0; }
+    for (Wave& w : T.W) { w.bko = false; w.cbo = false; w.bkoBar = -1; w.bkoLvl = 0; w.bkoT = 0; }
     if (!BRK_ON || T.htf()) return false;
     bool any = false;
     for (const BrkSig& g : brkSignals(E0)) for (Wave& w : T.W) { if (w.dir != g.dir || !(w.s < g.bar && g.bar <= w.e)) continue;
-        if (!w.rly && !w.cob && !w.bko) { w.bko = true; w.bkoBar = g.bar; w.bkoLvl = g.piv; any = true; } break; }
+        if (!w.rly && !w.cob && !w.bko) { w.bko = true; w.bkoBar = g.bar; w.bkoLvl = g.piv; w.cbo = !T.sweptBy(w).empty(); any = true; } break; }   // (2.13.0) cbo: the wave's origin swept a key level with its stops (the Cob's rule)
     return any; }
 inline bool revCandle(const Engine& T, int k, int pv, int d) {
     if (k < REV_N + 1 || k >= (int)T.B.size() || pv < 0) return false;
@@ -1249,6 +1266,8 @@ inline int cobHtf(const Engine& T, const Wave& w, int lastClosed) {
 // such a Cob put on its pullbacks (the look replayed as done() runs it: the next PB_MAX waves the other way, the first one through the origin
 // fails) unless a drawn Cob's look put it there too; pbOf moves to a drawn Cob's look or -1. Runs before the Rly / tests pass (liveView), so the
 // pullback tests, the R, the block profile, the lines and the Cob box never see a hidden Cob.
+inline aln::Tl hrTimelineOf(const Engine& T);   // (2.13.0) defined with the hourly gate, below
+inline bool hrShow(const aln::Tl& T, long long tEnd, int dir);
 inline void cobHtfFilter(Engine& T, int lastClosed) {
     if (!T.cobHtfOn) return;
     const size_t nW = T.W.size(); std::vector<char> hid(nW, 0); bool any = false;
@@ -1256,7 +1275,10 @@ inline void cobHtfFilter(Engine& T, int lastClosed) {
     // bar in the wave that closes above the VWAP") + the Rly's VWAP rule (vwapClose: a candle of the wave after the origin, up to the pivot or the 2
     // candles after it, closes beyond the Session VWAP) - charts faster than 30 minutes (cobHtf's): 375 Cobs 18% Fail vs 146 without it 32%
     const int per = T.perSec > 0 ? T.perSec : 180; const bool fast = per < COB_HTF_A && !T.htf();
-    for (size_t k = 0; k < nW; ++k) { const Wave& w = T.W[k]; if (w.cob && (cobHtf(T, w, lastClosed) != 1 || (fast && !vwapClose(T, w)))) { hid[k] = 1; any = true; } }
+    aln::Tl hr; if (fast && COB_GATE_HR) hr = hrTimelineOf(T);   // (2.13.0) the hourly colours (the 3-minute chart's Rly / BO gate, worked out on this engine's candles)
+    for (size_t k = 0; k < nW; ++k) { const Wave& w = T.W[k]; if (!w.cob) continue;
+        const bool gateOk = (fast && COB_GATE_HR) ? (w.e >= 0 && w.e < (int)T.B.size() && hrShow(hr, T.B[(size_t)w.e].t, w.dir)) : cobHtf(T, w, lastClosed) == 1;   // (2.13.0) the hourly colour at the Cob's pivot (2.12.6 - 2.12.9: the 30 / 60-minute close)
+        if (!gateOk || (fast && !vwapClose(T, w))) { hid[k] = 1; any = true; } }
     if (!any) return;
     const int nb = (int)T.B.size(); std::vector<char> fS(nW, 0), fH(nW, 0), lS(nW, 0), lH(nW, 0); std::vector<int> pS(nW, -1);
     for (size_t k = 0; k < nW; ++k) { const Wave& c = T.W[k]; if (!c.cob) continue; int m = 0;
@@ -1288,7 +1310,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
     cobHtfFilter(T, form ? (int)T.B.size() - 2 : (int)T.B.size() - 1);   // (2.12.6) the Cob filter: before the Rly / tests pass
     if (RLY_ON) { for (Wave& w0 : T.W) w0.ret = -1; const std::vector<int> hd = hourDir(T); for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k, hd) && vwapClose(T, T.W[k]);
         auto marks = [&T]() { markPb(T); markTst(T); markBkt(T); markTpoc(T); markTLpoc(T); markTgPoc(T); markToi(T); markLimit(T); markDeeper(T); markRev(T); };
-        for (Wave& w0 : T.W) { w0.bko = false; w0.bkoBar = -1; w0.bkoLvl = 0; w0.bkoT = 0; }
+        for (Wave& w0 : T.W) { w0.bko = false; w0.cbo = false; w0.bkoBar = -1; w0.bkoLvl = 0; w0.bkoT = 0; }
         marks();   // (1.13.0) the Rly / Cob tests
         // (2.0.3) the BO / BD waves' tests: a 2nd pass on a COPY with them as parents; only what the 2nd pass adds comes back - the tests of the
         // pullbacks the 1st pass left untested (+ their R / retracement, and bkoT = the breakout candle they test) and the BO / BD parents' marks
@@ -1296,7 +1318,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
         {   Engine T2 = T; if (markBko(T2, E)) {
                 std::swap(T, T2); for (Wave& w0 : T.W) w0.ret = -1; marks(); std::swap(T, T2);   // T2 = the 2nd pass
                 for (size_t j = 0; j < T.W.size() && j < T2.W.size(); ++j) { Wave& w = T.W[j]; const Wave& q = T2.W[j];
-                    if (q.bko) { w.bko = true; w.bkoBar = q.bkoBar; w.bkoLvl = q.bkoLvl; w.cut = q.cut; }
+                    if (q.bko) { w.bko = true; w.cbo = q.cbo; w.bkoBar = q.bkoBar; w.bkoLvl = q.bkoLvl; w.cut = q.cut; }   // (2.13.0) + cbo
                     const bool was = w.pb || w.tst || w.bkt || w.tpoc || w.tlpoc || w.toi || w.rev >= 0;
                     if (was || !(q.tst || q.bkt || q.toi || q.tpoc || q.tlpoc || q.rev >= 0)) continue;
                     w.tst = q.tst; w.bkt = q.bkt; w.toi = q.toi; w.rev = q.rev; w.ret = q.ret;
@@ -1793,7 +1815,10 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             // badge is drawn: the Rly only
             { bool inRly = false; for (const RlyD& r : rlyDrawn) if (r.dir == g.dir && r.s < i && i <= r.e) { inRly = true; break; }
               if (inRly) continue; }
-            const bool up = g.dir > 0; const std::string l1 = up ? "BO" : "BD"; char tb[16]; std::snprintf(tb, sizeof tb, "%.1fx", g.th > 0 ? std::min(g.th, 99.9) : 0.0);
+            // (2.13.0) the BO of a wave from a sweep: CBO / CBD - a BO / BD wave whose origin swept a key level, or (15:38 "so keep the cob but just identify the
+            // cbo in it") the breakout candle inside a drawn Cob of its direction (a Cob swept a key level by definition)
+            bool cbo = false; for (const Wave& w : E.W) { if (w.dir != g.dir || !(w.s < i && i <= w.e)) continue; if ((w.bko && w.bkoBar == i && w.cbo) || w.cob) { cbo = true; break; } }
+            const bool up = g.dir > 0; const std::string l1 = cbo ? (up ? "CBO?" : "CBD?") : (up ? "BO" : "BD");   /* (2.13.0) "?" until new days prove it (0.4 a week per market, 35% Fail in-sample) */ char tb[16]; std::snprintf(tb, sizeof tb, "%.1fx", g.th > 0 ? std::min(g.th, 99.9) : 0.0);
             const std::string l2 = g.th > 0 ? std::string(tb) : std::string("-");
             const int bw2 = std::max(v.textW(l1), v.textW(l2)) + BADGE_PAD, xc = (int)std::lround(v.X(i)), bh = 2 * v.textH - ROW2_CUT;
             const Bar& b = E0.B[(size_t)i]; Prim f; f.k = 0; f.col = up ? C_UP : C_DN; f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = i;
@@ -2627,6 +2652,12 @@ inline aln::Tl hrTimeline(const HrCache& C, const std::vector<Bar>& B, long long
 // the colour a candle ending at tEnd is judged by, and the gate (the colour points the signal's way; grey / unknown = hidden)
 inline int hrAt(const aln::Tl& T, long long tEnd) { const long long k = hrKey(tEnd); const int h = k >= T.curK ? T.hNow : aln::before(T.H, k); return aln::ovAt(T.OH, k, tEnd, h); }
 inline bool hrShow(const aln::Tl& T, long long tEnd, int dir) { const int h = hrAt(T, tEnd); return h != 0 && h == dir; }
+// (2.13.0) the hourly timeline of an engine's own candles (the last one = the forming hour's), the walk kept in the engine's shared cache
+inline aln::Tl hrTimelineOf(const Engine& T) {
+    if (T.B.empty()) return aln::Tl();
+    if (!T.hrc) T.hrc = std::make_shared<HrCache>();
+    const int per = T.perSec > 0 ? T.perSec : 180; hrWalk(T.B, nullptr, per, T.mkt, T.tick, *T.hrc);
+    return hrTimeline(*T.hrc, T.B, T.B.back().t); }
 // the Trend chip while the market is closed: the hourly colour with the last hour closed
 inline int hrClosedNow(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, double tick) {
     std::vector<Bar> H; hrBars(B, form, per, H); if (H.size() < (size_t)MA_N + 1) return 0;
