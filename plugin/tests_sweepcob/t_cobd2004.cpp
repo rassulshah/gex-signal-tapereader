@@ -58,9 +58,9 @@ static void run(const char* name, const swc::Engine& E, bool htf) {
         chk(c1 > 0 && c2 == 0, std::string(name) + ": the pane's Cob tags follow gateC (" + std::to_string(c1) + ")"); }
 }
 int main() {
-    chk(std::string(swc::VERSION) == "2.13.0" && std::string(aln::VERSION) == "1.5.0", "Price Wave 2.3.2, AlignRead 1.5.0");
+    chk(std::string(swc::VERSION) == "2.13.1" && std::string(aln::VERSION) == "1.5.0", "Price Wave 2.3.2, AlignRead 1.5.0");
     { const auto B = load("es3m_align_1211.txt"); swc::Engine E; E.setMarket("ES", 0.25, 180); for (const auto& b : B) E.addBar(b); run("ES 3m", E, false); }
-    { const auto B = load("eu3m_1216.txt"); swc::Engine E; E.setMarket("EU", 0.00005, 180); for (const auto& b : B) E.addBar(b); run("6E 3m", E, false); }
+    { const auto B = load("eu3m_1216.txt"); swc::Engine E; E.cobHH = false; /* (2.13.1) this fixture's Cobs make no higher high: the gating checks on the 2.13.0 Cob set */ E.setMarket("EU", 0.00005, 180); for (const auto& b : B) E.addBar(b); run("6E 3m", E, false); }
     { const auto B = load("es3h_1214_bars.txt"); swc::Engine E; E.htfMode = true; E.setMarket("ES", 0.25, 10800); for (const auto& b : B) E.addBar(b); if (E.B.size() > 60) run("ES 3h", E, true); else chk(false, "ES 3h fixture"); }
     {   // (review H1) a Cob's pullback test after the Cob's BO wave belongs to the Cob, not the BO: ES Oct 23 - the bullish Cob 9:30 - 9:57 AM, its BO
         // up-wave to 10:36, the Tbo at 11:27 and its R at 11:36 - on a daily-green / 3-hour-red day both drawn (they were hidden)

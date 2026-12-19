@@ -9,13 +9,13 @@ static int passes = 0, fails = 0;
 static long long T(int d, int h, int m) { return 1797465600LL + (long long)(d - 17) * 86400 + h * 3600 + m * 60; }
 static std::vector<swc::Bar> load(const char* f) { std::vector<swc::Bar> G; std::ifstream in(f); swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) G.push_back(b); return G; }
 static std::string cobsToday(const std::vector<swc::Bar>& G, const char* mkt, double tick, bool sr, long long* noSr = nullptr) {
-    swc::Engine E; E.srRule = sr; E.setMarket(mkt, tick, 180); for (const swc::Bar& b : G) E.addBar(b);
+    swc::Engine E; E.cobHH = false; /* (2.13.1) the SR rule on the 2.13.0 Cob set */ E.srRule = sr; E.setMarket(mkt, tick, 180); for (const swc::Bar& b : G) E.addBar(b);
     std::string g; for (const swc::Wave& w : E.W) if (w.cob && w.e >= 0 && E.B[(size_t)w.e].t > T(17, 0, 0) - 7 * 3600) { long long s = E.B[(size_t)w.e].t % 86400; char b[64];
         std::snprintf(b, sizeof b, "%s@%lld:%02lld ", w.lv.c_str(), s / 3600, s % 3600 / 60); g += b; }
     if (noSr) *noSr = E.noSr_;
     return g; }
 int main() {
-    CHECK(std::string(swc::VERSION) == "2.13.0", "Price Wave 2.9.0");
+    CHECK(std::string(swc::VERSION) == "2.13.1", "Price Wave 2.9.0");
     {   swc::Engine E; CHECK(!E.srRule, "(2.12.6, Rassul 2026-12-19 10:1x \"30/60 close only\") the stop-run rule is OFF by default; the checks below turn it on"); }
     // GC Dec 17: SR LonLO 9:03 on the down wave, then the 9:21 Cob up (won, 1.33 at 11:03)
     const std::vector<swc::Bar> G = load("gc3m_1217.txt");
@@ -41,7 +41,7 @@ int main() {
     {   swc::Engine H; H.srRule = true; H.htfMode = true; H.setMarket("GC", 0.1, 10800); CHECK(H.htf() && H.srBefore(swc::Wave(), ""), "a 3-hour chart: the rule does not apply"); }
     {   // (2.6.3, Rassul 2026-12-17 18:07-18:08 CT "high volume at the origin or 2 bars before it that gets trapped", "we cap it to upto 2 bars prior",
         // 20:38 "SR cap - upto 2 bars") the SR candle = the origin or one of the 2 candles before it
-        auto origins = [](const char* f, const char* mkt, double tick, long long from) { const std::vector<swc::Bar> Q = load(f); swc::Engine E; E.srRule = true; E.setMarket(mkt, tick, 180);
+        auto origins = [](const char* f, const char* mkt, double tick, long long from) { const std::vector<swc::Bar> Q = load(f); swc::Engine E; E.cobHH = false; /* (2.13.1) the SR rule on the 2.13.0 Cob set */ E.srRule = true; E.setMarket(mkt, tick, 180);
             for (const swc::Bar& b : Q) E.addBar(b);
             std::string g; for (const swc::Wave& w : E.W) if (w.cob && w.s >= 0 && E.B[(size_t)w.s].t >= from) { long long s = E.B[(size_t)w.s].t % 86400; char b[64];
                 std::snprintf(b, sizeof b, "%s@%lld:%02lld ", w.lv.c_str(), s / 3600, s % 3600 / 60); g += b; }

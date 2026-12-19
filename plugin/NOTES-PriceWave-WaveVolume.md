@@ -1330,3 +1330,28 @@ Rassul 17:51 CT [GC 3-hour screenshot, pivots printed 3739.600098 / 3718.199951 
 - (15:38 "so keep the cob but just identify the cbo in it", 15:39 "this is a good example" - HG Fri 9:09 - 9:27 AM) the breakout candle inside a drawn
   Cob of its direction reads "CBO?" / "CBD?" too (the Cob badge stays on the wave top); t_cbo2130 checks one (23 pass). The regression (36 suites)
   passes; t_brk2003's reference updated for the VWAP close.
+
+## Price Wave 2.13.1 (2026-12-19 17:17-17:40 CT) - the Cob makes a higher high; BD badge over the candle, BO under it; no CBO
+
+Requests:
+- 17:17 CT "update so that cob is required to make a higher high"
+- 17:40 CT "i think get rid of cbo ,  we already have breakout"
+- 17:21 CT (6E screenshot, a BD under its candle against the Cob PDH badge) "i need to see the breaks clearly and i think the badge is interfering withother badges, so put the breakdown badge above the bar and vice versa"
+
+What changed (SweepCobLogic.h):
+- COB_HH_ON = true: a Cob (bullish) needs its pivot high above the high the decline into its sweep started from (bearish: its low under
+  that low) - Engine::makesHH, built in 2.13.0 and left off. The study (7 markets, Aug - Dec 18): 3.2 -> 2.5 Cobs a week per market,
+  Fail 14% either way, 1.33 first 71% -> 70%.
+- BRK_FLIP = true: the BD / CBD badge sits over its candle's high, the BO / CBO badge under its candle's low (2.0.3 - 2.13.0: BO over,
+  BD under); pushed further out until clear of every other mark, as before.
+- CBO_ON = false (17:40 CT "i think get rid of cbo , we already have breakout"): the breakout badge always reads BO / BD; the
+  2.13.0 CBO? / CBD? label is gone (Wave::cbo is still marked inside the engine for the logs and tests).
+- Engine::cobHH (= COB_HH_ON, kept across reset): tests on fixtures whose Cobs make no higher high turn it off to keep checking the
+  60-minute close / SR / gating mechanics on the 2.13.0 Cob set (t_cob2126, t_cobd2004 6E, t_cobsr260).
+- Version 2.13.1 in SweepCobLogic.h and the six builds' setVersion literals; test literals updated.
+
+Tests: t_cbo2130 25 pass (the BO badge under its candle in both host cases, no CBO? / CBD?, the higher high ON); t_cob2126 50 (+ the 12-18
+7:48 AM wave is no Cob with the higher high on), t_cobd2004 77, t_cobsr260 9, t_brk2003 34, t_bo231 13, t_bs2110 20, t_hr2129 44,
+t_done2007 31, t_dt1994 46, t_ovr2005 24, t_pbx2200 13, t_cobsr250 12, t_cobon270 12, t_pw30_2127 10, t_walk2125 11 - all pass.
+MinGW against the real irtsdk.h: 0 errors, the same 8-10 warnings per build as 2.13.0.
+Not verified: on his charts (a BD over its candle should no longer sit on a Cob badge under the wave's low).
