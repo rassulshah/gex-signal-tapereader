@@ -44,7 +44,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.12.3";   // 2.12.3 (Rassul 2026-12-18 20:13-20:2x CT, GC 3:27 PM Rly P 3670.3 [9 lots] in a plain box: "are you sure it doesnt find the poc in a highlighted box ?", "when did i say this?  i thought the idea was to use the highlighted box"; 20:47 "keep it the way it is" after the pullback test [no rule beat the 61.8% line], 20:56 "lets update the poc to be within the box"): wavePocPick takes P from INSIDE the first highlighted box only (was: it or the box above it, 1.71.0 "the poc will be in it or in the box above it"); the 80% rule moves P into the next highlighted box only (was: it or the box after it). GC 3:27 PM Rly: P 3669.7 (8 lots, the cyan box), was 3670.3. The Block Profile tool uses the same pick
+static const char* const VERSION = "2.12.4";   // 2.12.4 (Rassul 2026-12-18 22:05 CT "lets update the poc just be the busiest node between the 50% and the 80%.. do you understand and would it identify the yellow line which is poc drawn manually", 22:1x "Strictly below 50%"): wavePocPick - P = the busiest price deeper than the 50% retracement and at most 80% back (exactly on the 50% does not count), nothing there = the busiest deeper than 50%; the boxes no longer pick P. GC 12-18 11:33 AM Rly: P 3665.6 (his yellow line; the 1:27 PM pullback low), was 3667.8. The Block Profile tool uses the same pick
+// was static const char* const VERSION = "2.12.3";   // 2.12.3 (Rassul 2026-12-18 20:13-20:2x CT, GC 3:27 PM Rly P 3670.3 [9 lots] in a plain box: "are you sure it doesnt find the poc in a highlighted box ?", "when did i say this?  i thought the idea was to use the highlighted box"; 20:47 "keep it the way it is" after the pullback test [no rule beat the 61.8% line], 20:56 "lets update the poc to be within the box"): wavePocPick takes P from INSIDE the first highlighted box only (was: it or the box above it, 1.71.0 "the poc will be in it or in the box above it"); the 80% rule moves P into the next highlighted box only (was: it or the box after it). GC 3:27 PM Rly: P 3669.7 (8 lots, the cyan box), was 3670.3. The Block Profile tool uses the same pick
 // was static const char* const VERSION = "2.12.2";   // 2.12.2 (Rassul 2026-12-18 19:35 CT, GC 3-minute "why doesn't this have the profile" [the 10:09 -> 10:27 AM Rly, 2.1]): the block profiles and the P of the Tpoc were built at most 4 waves per update (calc); after a restart on a closed market IRT calls calc about once, so only the day's 4 oldest waves got a profile. Now a budget of WP_BUDGET_BARS (1500) candles of volume at price per update - a whole day in one update - and a new P rebuilds the live view in the same update (was: on the next one)
 // was static const char* const VERSION = "2.12.1";   // 2.12.1 (Rassul 2026-12-18 17:51 CT "why did you put so many decimals when gold only has 1.   you should follow the instrument" [GC 3-hour pivots printed 3739.600098]): pivotPx counts the tick's decimals with a tolerance of 1e-3 of the scaled tick - IRT's SYM_TICKINCR is a float (0.1 -> 0.100000001) and the 1e-9 test ran to 6 decimals; now GC 3739.6, ES 7379.50, CL 81.25, HG 5.1235, NG 4.123, 6E 1.07530
 // was:    2.12.0 (Rassul 2026-12-18 17:08 CT "the zig zags should have price not the ratio" [GC 3-hour], 17:09 answer "3-hour only" [the 3-hour and the daily; the 3-minute keeps the ratios], "also you need to tpt the labels like tst  sp ut so they do not overlay the prices"): on the 3-hour and daily price charts each ZigZag pivot is labelled with its PRICE (pivotPx, the market's decimals) instead of the ratio; the Tst / Tpoc / Rly badges start 3 px past it
@@ -1831,47 +1832,28 @@ inline int latestRlyCob(const Engine& D)
     return -1;
 }
 // rows (price, volume) of the wave's candles -> the POC between the origin and the 50% retracement (WP_RET; r38 holds that level); false = no row there
+// (2.12.4, Rassul 2026-12-18 22:05 CT "lets update the poc just be the busiest node between the 50% and the 80%.. do you understand and would it
+// identify the yellow line which is poc drawn manually", 22:1x "Strictly below 50%") P = THE BUSIEST PRICE DEEPER THAN THE 50% RETRACEMENT AND AT
+// MOST 80% BACK (a price exactly on the 50% line does not count); the boxes no longer pick P (they stay drawn). Equal volume: the one nearer the
+// 50%. Nothing traded in that band: the busiest price deeper than the 50% (to the origin). GC 12-18 11:33 -> 11:54 AM Rly 3661.2 -> 3674.8: P 3665.6
+// (41 lots, 75% back) = his yellow line and the 1:27 PM pullback low (3668.0, 58 lots, is exactly the 50%). Was (1.71.0 - 2.12.3): the busiest
+// price in the first highlighted box from the origin (2.12.3: inside it; before: it or the box above), the 80% rule, else the busiest origin -> 50%.
 inline bool wavePocPick(WavePoc& P, double tick)
 {
-    P.ok = false; P.pocVol = P.maxVol = 0; if (P.rows.empty() || !(tick > 0) || P.dir == 0) { P.why = "no volume at price"; return false; }
-    P.r38 = P.ext - WP_RET * (P.ext - P.org); const double eps = tick * 0.5;
+    P.ok = false; P.pocVol = P.maxVol = 0; P.poc0 = NAN; if (P.rows.empty() || !(tick > 0) || P.dir == 0) { P.why = "no volume at price"; return false; }
+    P.r38 = P.ext - WP_RET * (P.ext - P.org);
     for (const auto& r : P.rows) P.maxVol = std::max(P.maxVol, r.second);
-    // (1.71.0, Rassul 2026-12-08 12:39-12:45 CT "try to identify the poc closer to a green or blue box below the 50%", "find the first box and the poc
-    // will be in it or in the box above it", "its the first box from the low (origin) going up", "build"): the first highlighted box (high volume or
-    // cyan jump) from the origin toward the 50% retracement (boxes 1-6 of 12); P = the biggest row in it or in the next box toward the extreme.
-    // No highlighted box in the origin half: the old rule (the biggest row from the origin to the 50%).
-    {   const std::vector<WaveBox> WB = waveBoxes(P); const int n = (int)WB.size(); int fb = -1;
-        if (n == WB_N) for (int st = 0; st < n / 2; ++st) { const int i = P.dir > 0 ? st : n - 1 - st; if (WB[(size_t)i].kind != 0) { fb = i; break; } }
-        if (fb >= 0) { const double pmin = std::min(P.org, P.ext), sz = (std::max(P.org, P.ext) - pmin) / n;
-            // (1.84.1) the busiest price in the first highlighted box - never past the 50% retracement; (2.12.3, Rassul 20:2x "i thought the idea was to
-            // use the highlighted box") inside that box only - the box above it no longer counts (it put P on a plain box: GC 12-18 3:27 PM Rly 3670.3, 9 lots)
-            auto inHalf = [&](double px) { return P.dir > 0 ? (px <= P.r38 + eps && px >= P.org - eps) : (px >= P.r38 - eps && px <= P.org + eps); };
-            for (const auto& r : P.rows) { if (!(r.second > 0) || r.first < pmin - sz * 0.5 || r.first > pmin + (n + 0.5) * sz) continue;
-                int i = (int)std::floor((r.first - pmin) / sz); i = std::max(0, std::min(n - 1, i));
-                if (i == fb && inHalf(r.first) && r.second > P.pocVol) { P.pocVol = r.second; P.pocPx = r.first; } }   // (2.12.3) inside the highlighted box only (was: i == fb || i == nb)
-            // (2.10.0, Rassul 2026-12-18 11:42 CT "do you have a rule for poc and lpoc , that if it 90% retracement or more , to find the next one ?",
-            // 12:1x "i want the same rule for poc , basically if the lpoc or poc is more than 80, move it higher , but still below 50") THE 80% RULE
-            // (the Liquidity column's LPoc rule, LiqColumnLogic 1.1.0): a P deeper than the 80% retracement moves to the next highlighted box toward the
-            // extreme - the busiest price in it or the box after it, still at or below the 50%; the first one no deeper than 80%, else the first one
-            // shallower than P; none = P stays
-            if (P.pocVol > 0 && P.ext != P.org) {
-                auto ret = [&](double px) { return (P.ext - px) / (P.ext - P.org); };
-                if (ret(P.pocPx) > WP_DEEP + 1e-9) {
-                    double p1 = NAN, p2 = NAN, v1 = 0, v2 = 0;
-                    for (int st = (P.dir > 0 ? fb : n - 1 - fb) + 1; st < n / 2 && !std::isfinite(p1); ++st) {
-                        const int i = P.dir > 0 ? st : n - 1 - st; if (WB[(size_t)i].kind == 0) continue;
-                        double bv = 0, bp = NAN;
-                        for (const auto& r : P.rows) { if (!(r.second > 0) || r.first < pmin - sz * 0.5 || r.first > pmin + (n + 0.5) * sz) continue;
-                            int k = (int)std::floor((r.first - pmin) / sz); k = std::max(0, std::min(n - 1, k));
-                            if (k == i && inHalf(r.first) && r.second > bv) { bv = r.second; bp = r.first; } }   // (2.12.3) inside that highlighted box only (was: k == i || k == i2)
-                        if (!std::isfinite(bp) || bp == P.pocPx || !(ret(bp) < ret(P.pocPx))) continue;
-                        if (ret(bp) <= WP_DEEP + 1e-9) { p1 = bp; v1 = bv; } else if (!std::isfinite(p2)) { p2 = bp; v2 = bv; } }
-                    if (std::isfinite(p1) || std::isfinite(p2)) { P.poc0 = P.pocPx; P.pocPx = std::isfinite(p1) ? p1 : p2; P.pocVol = std::isfinite(p1) ? v1 : v2; } } }
-            if (P.pocVol > 0) { P.ok = P.maxVol > 0; P.why = P.ok ? (std::isfinite(P.poc0) ? "ok (box, 80% rule)" : "ok (box)") : "no volume"; return P.ok; } } }
-    for (const auto& r : P.rows) {
-        const bool in = P.dir > 0 ? (r.first <= P.r38 + eps && r.first >= P.org - eps) : (r.first >= P.r38 - eps && r.first <= P.org + eps);
-        if (in && r.second > P.pocVol) { P.pocVol = r.second; P.pocPx = r.first; } }
-    P.ok = P.pocVol > 0 && P.maxVol > 0; P.why = P.ok ? "ok" : "no volume between the origin and the 50% retracement"; return P.ok;
+    const double span = P.ext - P.org; if (!(std::fabs(span) > 0)) { P.why = "no wave"; return false; }
+    auto ret = [&](double px) { return (P.ext - px) / span; };   // 0 at the extreme, 1 at the origin (either direction)
+    auto pick = [&](double deepest) { double bv = 0, bp = NAN, br = 0;
+        for (const auto& r : P.rows) { if (!(r.second > 0) || !std::isfinite(r.first)) continue; const double q = ret(r.first);
+            if (q <= WP_RET + 1e-7 || q > deepest + 1e-7) continue;   // strictly deeper than the 50%, at most `deepest` back
+            if (r.second > bv || (r.second == bv && q < br)) { bv = r.second; bp = r.first; br = q; } }
+        if (!(bv > 0)) return false;
+        P.pocVol = bv; P.pocPx = bp; return true; };
+    if (pick(WP_DEEP)) { P.ok = P.maxVol > 0; P.why = P.ok ? "ok (busiest 50-80%)" : "no volume"; return P.ok; }
+    if (pick(1.0)) { P.ok = P.maxVol > 0; P.why = P.ok ? "ok (nothing 50-80%: busiest past 80%)" : "no volume"; return P.ok; }
+    P.why = "no volume deeper than the 50% retracement"; return false;
 }
 // (1.39.0) WP_TOUCH_ATR / WP_ATR_N / WP_MAX_S: the P line ends at the first candle after the wave that touches P +- 0.2 ATR(13) (bull: its low at or under
 // P + 0.2 ATR; the ATR of the candles before it, Wilder), closes through P, or ends 1 hour or more after the wave's end candle; -1 = none yet

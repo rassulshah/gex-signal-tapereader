@@ -33,7 +33,7 @@ static swc::WavePoc wp(int dir, const std::vector<std::pair<double, double> >& r
 static double ret(const swc::WavePoc& P, double px) { return (P.ext - px) / (P.ext - P.org); }
 
 int main() {
-    chk(std::string(swc::VERSION) == "2.12.3" && std::string(rgr::VERSION) == "1.3.0", "Price Wave 2.12.0, RangeRLogic 1.2.0");
+    chk(std::string(swc::VERSION) == "2.12.4" && std::string(rgr::VERSION) == "1.3.0", "Price Wave 2.12.0, RangeRLogic 1.2.0");
     // (A) the 6th condition
     struct Fx { const char* f; double tick; int spb; } fx[] = { { "es_bars.txt", 0.25, 180 }, { "htf_es3h_1215.txt", 0.25, 10800 } };
     for (const Fx& x : fx) {
@@ -61,10 +61,10 @@ int main() {
         // box 0 heavy (P at 100.5 = 95.8% back), box 3 heavy (103.5 = 70.8%)
         std::vector<std::pair<double, double> > a = with(with(R, 100.5, 400), 103.5, 300);
         swc::WavePoc P = wp(1, a);
-        chk(P.ok && std::fabs(P.pocPx - 103.5) < 1e-9 && std::fabs(P.poc0 - 100.5) < 1e-9 && ret(P, P.pocPx) <= 0.80 && ret(P, P.pocPx) >= 0.5,
-            "80% rule: P 100.5 (96% back) moves up to the next highlighted box, 103.5 (71% back), still at or below the 50% (got " + std::to_string(P.pocPx) + ")");
+        chk(P.ok && std::fabs(P.pocPx - 103.5) < 1e-9 && ret(P, P.pocPx) <= 0.80 && ret(P, P.pocPx) > 0.5,
+            "(2.12.4) P = the busiest price 50-80%: 103.5 (71% back), the heavier 100.5 (96% back) is outside the band (got " + std::to_string(P.pocPx) + ")");
         swc::WavePoc Q = wp(1, with(R, 100.5, 400));
-        chk(Q.ok && std::fabs(Q.pocPx - 100.5) < 1e-9 && !std::isfinite(Q.poc0), "80% rule: no other highlighted box in the origin half = P stays (100.5)");
+        chk(Q.ok && std::fabs(Q.pocPx - 105.75) < 1e-9, "(2.12.4) 100.5 is 96% back - outside 50-80%; the rows in the band are equal: the one nearest the 50%, 105.75");
         swc::WavePoc S2 = wp(1, with(with(R, 102.75, 400), 104.5, 300));
         chk(S2.ok && std::fabs(S2.pocPx - 102.75) < 1e-9 && !std::isfinite(S2.poc0), "80% rule: P 102.75 (77% back, not deeper than 80%) stays");
         swc::WavePoc S4 = wp(1, with(with(R, 102.25, 400), 104.5, 300));
@@ -72,10 +72,10 @@ int main() {
         swc::WavePoc S3 = wp(1, with(with(R, 101.0, 400), 101.75, 350));
         chk(S3.ok && ret(S3, S3.pocPx) >= 0.5, "80% rule: the move never goes past the 50%");
         swc::WavePoc T = wp(1, with(with(R, 100.5, 400), 108.5, 300));
-        chk(T.ok && std::fabs(T.pocPx - 100.5) < 1e-9, "80% rule: a highlighted box past the 50% is not used (P stays 100.5)");
+        chk(T.ok && std::fabs(T.pocPx - 105.75) < 1e-9, "(2.12.4) 108.5 (above the 50%) and 100.5 (96% back) are both outside 50-80%: P 105.75");
         // bear mirror: 112 -> 100, box 11 (111-112) heavy at 111.5, box 8 (108-109) heavy at 108.5 (70.8% back)
         swc::WavePoc Bm = wp(-1, with(with(R, 111.5, 400), 108.5, 300));
-        chk(Bm.ok && std::fabs(Bm.pocPx - 108.5) < 1e-9 && std::fabs(Bm.poc0 - 111.5) < 1e-9, "80% rule, bear: P 111.5 (96% back) moves down to 108.5 (71% back) (got " + std::to_string(Bm.pocPx) + ")");
+        chk(Bm.ok && std::fabs(Bm.pocPx - 108.5) < 1e-9, "(2.12.4) bear: P 108.5 (71% back), not the heavier 111.5 (96% back) (got " + std::to_string(Bm.pocPx) + ")");
         swc::WavePoc Bs = wp(-1, with(R, 108.5, 400));
         chk(Bs.ok && std::fabs(Bs.pocPx - 108.5) < 1e-9 && !std::isfinite(Bs.poc0), "80% rule, bear: a P no deeper than 80% is not moved");
     }

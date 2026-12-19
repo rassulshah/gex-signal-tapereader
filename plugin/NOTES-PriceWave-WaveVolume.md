@@ -1180,3 +1180,15 @@ Rassul 17:51 CT [GC 3-hour screenshot, pivots printed 3739.600098 / 3718.199951 
   0.2 ATR of P: now 14%, inside the box 13%, busiest price 50-80% 13%, in a box 50-80% 14%, the 50% line 16%, the 61.8% line 18%; typical miss
   0.85 / 0.90 / 0.79 / 0.79 / 0.68 / 0.73 ATR. Inside the box is not more precise (no worse in any real sense either); he chose it for the box.
 - Tests: tests_sweepcob/t_pin2123.cpp (new, 9 pass; on 2.12.2 its P checks fail); version literals 2.12.2 -> 2.12.3.
+
+## Price Wave 2.12.4 (2026-12-18 22:05-22:40 CT) - P = the busiest price between the 50% and 80%
+
+- Rassul 22:05 CT [GC 3-minute, a yellow line he drew at ~3665.5]: "lets update the poc just be the busiest node between the 50% and the 80%.. do
+  you understand and would it identify the yellow line which is poc drawn manually"; 22:1x "Strictly below 50%".
+- Now: P = the busiest single price DEEPER than the 50% retracement and at most 80% back (a price exactly on the 50% line does not count; equal
+  volume: the one nearest the 50%). Nothing traded in that band: the busiest price deeper than the 50%. The 12 boxes are still drawn but no
+  longer pick P. Same in the Block Profile tool.
+- GC 12-18 11:33 -> 11:54 AM Rly (3661.2 -> 3674.8): P 3665.6 (41 lots, 75% back) = his yellow line, and the 1:27 PM pullback low was 3665.6
+  (3668.0, 58 lots, sits exactly on the 50% line). GC 3:27 PM Rly: P 3672.0 (19 lots). ES 12-02 Rly: P 7414.00.
+- The 4-week pullback test (2.12.3 notes): this rule was within 0.2 ATR of the pullback low 13% of the time (the others 13-14%, the 61.8% line 18%).
+- Tests: t_pin2123 rewritten for this rule (9 pass); t_wpoc, t_wpoc171, t_poc2100 expectations updated to it; version literals 2.12.3 -> 2.12.4.
