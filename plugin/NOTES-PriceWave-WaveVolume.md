@@ -1140,3 +1140,13 @@ Rassul 06:40 CT "when i have the crosshairs on irt witht he chart highlihter on 
   - ES 3-hour (made from the 3-minute store): 27 pivots, all with prices, no ratios, no overlap with a badge.
   - The 3-minute keeps 59 ratios. The daily: 29 of 29 labels are prices.
   - Version literals -> 2.12.0.
+
+## 2.12.1 (2026-12-18 ~18:05 CT) - pivot prices in the market's own decimals
+
+Rassul 17:51 CT [GC 3-hour screenshot, pivots printed 3739.600098 / 3718.199951 / 3679.500000]: "why did you put so many decimals when gold only has 1.   you should follow the instrument".
+
+- Cause: pivotPx counted the tick's decimals with an absolute 1e-9 test. IRT's SYM_TICKINCR is a float, so GC's 0.1 arrives as 0.100000001 and the count ran to 6 decimals; the 2.12.0 test used exact doubles and missed it.
+- Fix: the test is now 1e-3 of the scaled tick, so GC prints 3739.6, ES 7379.50, NQ 28091.25, CL 81.25, HG 5.1235, NG 4.123, 6E 1.07530.
+- Tests: t_px2120 [1b] (new) feeds float ticks and float prices as IRT does - failed on 2.12.0 (3739.600098), passes on 2.12.1; 7 pass. Version literals bumped in the 23 suites that check it.
+- Files: SweepCobLogic.h, SweepCob.cpp (6 setVersion), SweepCobZig.cpp, PriceWaveHTF.cpp, PriceWaveDaily.cpp, PriceWaveHTFPane.cpp, WaveVolumeHTF.cpp.
+- Not verified on his IRT until the restart (3-hour and daily pivot labels).
