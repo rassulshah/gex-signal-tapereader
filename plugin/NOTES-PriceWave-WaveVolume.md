@@ -1211,3 +1211,46 @@ Rassul 17:51 CT [GC 3-hour screenshot, pivots printed 3739.600098 / 3718.199951 
 - GC 12-18: 3:27 PM Rly P 3671.0 (17 lots, window to 3:36; 2.12.4 gave 3672.0 - the 3:39 candle crossing the 50% added 9 lots at 3672.0);
   11:33 AM Rly P 3665.6 (41 lots, window to 11:36) - both = his manual lines.
 - Tests: tests_sweepcob/t_walk2125.cpp (new, 9 pass); version literals 2.12.4 -> 2.12.5.
+
+## Price Wave 2.12.6 (2026-12-19 09:25-10:00 CT) - the Cob filter (30 / 60-min close) and the 30-minute candles
+
+- Rassul 09:25 CT [GC 12-18 7:48 AM Cob ONL, Fail]: "this cob failed and i need a filter to make sure we have cobs that work.  try using either
+  the 30m or 60m green candle. the idea is to show the cob only if at least the 30 min or 60 min candle associated with the wave closes green";
+  09:26 "test cobs to see if that makes a differentce"; answer to the rule question: "Candle it prints in".
+- Study (outputs/cobfilter/cob-filter-study.html): the Price Wave engine over IRT 3-minute bars, 7 markets, Aug 23 / Sep 13 - Dec 18 (NG to
+  Dec 11), 256 Cobs. Fail = one of the next 4 pullback waves through the Cob's origin. Counted only when the origin was intact at the 30 / 60-min
+  close. No filter 33% Fail. 30 or 60-min candle holding the CONFIRMING candle closes with the Cob: 191 drawn, 24% Fail; 61 hidden, 57% Fail;
+  typical wait 12 min; every market and both halves of the period the same way (Aug-Oct 23 31% vs 57%, Oct 23-Dec 18 16% vs 57%). Other rules:
+  the candle holding the Cob's top 28% / 50%; 60-min only 19% / 52% (hides 36%, 24 min). Entering at the close adds no R (about 0R either way):
+  the gain is in which Cobs to take pullbacks from.
+- Now (cobHtf / cobHtfFilter, in liveView): a Cob is drawn once the 30-min OR the 60-min candle holding its confirming candle has closed green
+  (bearish: red). Both closed against it or flat = hidden; still forming = not drawn yet. A hidden Cob takes with it what hangs off it: its
+  pullback tests (Tst / Tpoc / Tor ...), the R, its Fail and Lvp, its block profile, its line and its place in the Cob box. The engine and the
+  records (lsFlexLevels\SweepCob) still keep every Cob. 3-hour / daily (30 min or slower) charts: no filter. A hidden Cob's wave can still be a
+  Rly by the Rly rules.
+- 10:08 "also determine if i should keep the stop run requirement or just the 30/60m close requirement?", 10:09 "im trying to identify how best
+  to improve the odds of a cob and filter out the fake cobs", answer "30/60 close only": the engine run with and without the 2.6.0 stop-run
+  rule (702 Cobs without it): neither 32% Fail, stop run only 33% (256), 30 / 60 close only 22% (521), both 24% (191); with / without a stop run
+  once the close passes 24% / 21%. The stop run does not change the odds, it only removed two thirds of the Cobs -> srRule = false by default (the
+  SR badges still show).
+- More reads on top (both halves the same way): ratio 2.5x+ 17% vs 30%, a wave candle closing beyond the Session VWAP 18% vs 32%, the 60-min
+  rotation with the Cob 17% vs 27% (gave back, first hour, range used, RTH vs overnight: no stable difference). His answer: "I need to ensure I get
+  enough signals so let's add the close above the session VWAP requirement but sometimes it's an earlier bar in the wave that closes above the
+  VWAP" -> the Rly's vwapClose (any candle of the wave after the origin up to its pivot, or the 2 candles after it) is required too: 375 Cobs, 18%
+  Fail, held 59%, 1.33 first 65% (about 3.7 a week per market).
+- 10:28 "Also check the cob timing per market because early cobs tend to do better ... before 11 am or even 10 30 am ... oil or gold ... first
+  couple of hours since the session open": on the new set the first RTH hour was the weakest (28% Fail), 2nd hour 21%, 3rd 11%, later 13%,
+  overnight 20%, after the close 11%; ES to 10:30 35% (31) vs after 11:00 11% (9). Small per-market samples, 1st hour unstable between halves
+  (21% / 34%): no time cut.
+- GC 12-18 7:48 AM Cob ONL: hidden (30-min 7:30-8:00 closed 3655.1 red, 60-min 7:00-8:00 red). GC 12-17 9:21 AM Cob LonLO: drawn at 9:30 (30-min
+  9:00-9:30 closed green 3689.3).
+- 09:36 "i like this idea , build it , but include the wick and a faint white line representing the poc of the cande too"; 09:44 "make the wich
+  white"; 09:51 "why is the wick through the candle ?" (fixed: the wick stops at the body); 09:52 "make the poc of the candle white".
+  The 3-minute price chart (lsSweepCobZig) draws each 30-minute candle behind its 3-minute candles (h30Layout): translucent body (dim green /
+  dim red), a translucent white 2 px wick from the high to the body and from the body to the low, a solid white 1 px line at the 30-minute POC
+  (IRT's volume at price of its candles summed, h30Fill: the last 96 buckets, 60 candle reads a pass, a pass a second). Setting "30-min candles"
+  (the indicator's first parameter, on by default).
+- Tests: tests_sweepcob/t_cob2126.cpp (new, 40 pass; + every Cob drawn = 30 / 60 close AND VWAP close, srRule false by default): his two GC Cobs, timing (not drawn while the 30-min forms, drawn at its green close, no
+  repaint to 12:20 PM), cobHtf by hand (30 red / 60 green, flat, bearish, a 30-minute / 3-hour chart), h30Layout (bodies, wicks never through the
+  body, POC line, charts that get none), the host (setting on / off, the POC = by hand, drawn under the badges). Version literals 2.12.5 -> 2.12.6.
+- Not verified on his IRT yet: the translucency IRT gives the body / wick, and the parameter dialog (one checkbox).
