@@ -1254,3 +1254,20 @@ Rassul 17:51 CT [GC 3-hour screenshot, pivots printed 3739.600098 / 3718.199951 
   repaint to 12:20 PM), cobHtf by hand (30 red / 60 green, flat, bearish, a 30-minute / 3-hour chart), h30Layout (bodies, wicks never through the
   body, POC line, charts that get none), the host (setting on / off, the POC = by hand, drawn under the badges). Version literals 2.12.5 -> 2.12.6.
 - Not verified on his IRT yet: the translucency IRT gives the body / wick, and the parameter dialog (one checkbox).
+
+## Price Wave 2.12.7 (2026-12-19 10:49-11:15 CT) - lsPriceWaveHTF on 30 / 60-minute charts
+
+- Rassul 10:49 CT "also make the price wave so it works on 30 min and 60 min charts"; answers: "Like the 3-hour" (not the 3-minute set), ZigZag
+  "3-bar".
+- Now Engine::htf() = htfMode and 30 minutes or slower (was 3 hours or slower): lsPriceWaveHTF and its panes on a 30 / 60-minute chart run the
+  3-hour rules - the 3-bar ZigZag with pivot prices, the 3-hour Rly (a wave candle closing beyond the prior Rly pivot, the 20-candle high / low, 3x
+  the 10-candle ATR, the weekly VWAP close) and its tests / R, block profiles + P on Rlys and on waves over 3 ATR, Tpoc / TLpoc, Buy / Sell. The
+  3-hour chart's posts (the 3-hour P / LPoc for the 3-minute chart, the 3-hour rotation) stay 3-hour only. Volume-at-price reach stays 120 candles
+  (30-min: 2.5 days, 60-min: 5 days). lsSweepCobZig (the 3-minute Price Wave) on a 30 / 60-min chart: unchanged.
+- Mockup: outputs/cobfilter/price-wave-30-60-mockup.html (GC 60 / 30-minute to Dec 18, drawn by the plugin's code on the mock host).
+- Rassul 11:11 CT "also determine if it is better to use hourly vs 30 min , as well as having an hourly option for the 3 min chart backgrond
+  instead of 30 min .. did hourly do better ?": the sweep study (outputs/cobfilter/htf-sweep-study.html) - 30-min slightly better (PD/PF/PW +
+  strong push: +0.40R vs +0.36R; all sweeps +0.03R vs 0.00R; tighter stops); 60-min better in GC and CL. lsSweepCobZig gets parameter 1 "Candle
+  period" (30-min / 60-min, appended next to the "30-min candles" box): h30Layout / h30Fill take the period (60-min: 48 hourly buckets = 2 days).
+- Tests: tests_sweepcob/t_pw30_2127.cpp (new, 10 pass; fixture gc60_1218.txt); t_cob2126 + the 60-minute period (43 pass); version literals
+  2.12.6 -> 2.12.7.

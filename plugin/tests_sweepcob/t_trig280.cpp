@@ -16,7 +16,7 @@ static swc::Engine load(const char* f, const char* m, double tick, int spb, bool
 }
 static double rT(const swc::Engine& T, int i) { return rgr::ticksOf(T.B[(size_t)i].h, T.B[(size_t)i].l, T.tick); }
 int main() {
-    chk(std::string(swc::VERSION) == "2.12.6" && std::string(rgr::VERSION) == "1.3.0", "Price Wave 2.12.0, RangeRLogic 1.2.0");
+    chk(std::string(swc::VERSION) == "2.12.7" && std::string(rgr::VERSION) == "1.3.0", "Price Wave 2.12.0, RangeRLogic 1.2.0");
     struct Fx { const char* f; const char* m; double tick; int spb; } fx[] = { { "es_bars.txt", "ES", 0.25, 180 }, { "es_1211_chart_bars.txt", "ES", 0.25, 180 },
         { "hg_1211_chart_bars.txt", "HG", 0.0005, 180 }, { "htf_es3h_1215.txt", "ES", 0.25, 10800 } };
     int totG = 0, totO = 0, notThrust = 0, notP = 0;

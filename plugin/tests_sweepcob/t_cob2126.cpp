@@ -25,7 +25,7 @@ static void rows(mock::Bar& b, const R& r) {   // volume at price over the candl
     for (int i = 0; i < n; ++i) { const float px = (float)(r.l + i * 0.1); const long add = std::llround((r.l + i * 0.1) / 0.1) == std::llround(r.c / 0.1) ? (long)r.v : 0; b.rows.push_back(mock::Price(px, (each + add) / 2, each + add - (each + add) / 2, each + add)); } }
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0); setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.12.6", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.12.7", std::string("Price Wave ") + swc::VERSION);
     const std::vector<R> X = load(); chk(X.size() == 1840, "fixture " + std::to_string(X.size()) + " candles");
     const long long t1218 = 1797580080, t1217 = 1797499260;   // the Cob candles (END): 12-18 7:48 AM, 12-17 9:21 AM
     // ---- 1. the whole fixture: his 12-18 Cob hidden (30-min 7:30-8:00 and 60-min 7:00-8:00 both red), 12-17 9:21 drawn
@@ -104,9 +104,9 @@ int main() {
     const std::string root = "cob2126_tmp", flex = root + "/InvestorRT/rtx/lsFlexLevels";
     mkdir(root.c_str(), 0755); mkdir((root + "/InvestorRT").c_str(), 0755); mkdir((root + "/InvestorRT/rtx").c_str(), 0755); mkdir(flex.c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
-    for (int on = 1; on >= 0; --on) {
+    for (int on = 2; on >= 0; --on) {   // 2 = on with the 60-minute period (2.12.7), 1 = on (30-minute), 0 = off
         mock::Host gc; gc.symbol = "QGCG7"; gc.root = "GC"; gc.chart = on ? "gc3m" : "gc3m_off"; gc.seconds = 180; gc.tick = 0.1f; gc.barW = 8; gc.priceBase = 3600.0f; gc.ppp = 10.0f; mock::current = &gc;
-        gc.boxes[0] = on;
+        gc.boxes[0] = on ? 1 : 0; if (on == 2) gc.lists[1] = 1;
         for (const R& r : X) { mock::Bar b; b.time = (unsigned long)r.t; b.open = (float)r.o; b.high = (float)r.h; b.low = (float)r.l; b.close = (float)r.c; b.volume = (unsigned long)r.v; rows(b, r); gc.bars.push_back(b); }
         int i0 = -1; for (size_t i = 0; i < gc.bars.size(); ++i) if ((long long)gc.bars[i].time == 1797573780) i0 = (int)i;   // 12-18 6:03 AM
         gc.visFrom = i0; gc.visTo = i0 + 79; gc.xFrom = i0;   // 6:03 - 10:00 AM
@@ -116,6 +116,15 @@ int main() {
         if (!on) { gc.draws.clear(); x->draw(); int h = 0; for (const mock::Draw& d : gc.draws) if (d.type == "box" && (d.color == (COLOR)swc::C_H30_UP || d.color == (COLOR)swc::C_H30_DN || d.color == (COLOR)swc::C_H30_POC)) ++h;
             chk(h == 0 && S->h30poc.empty(), "setting off: no 30-min candles drawn, no volume at price read for them"); x->destroy(); delete x; break; }
         for (int pass = 0; pass < 40; ++pass) { S->h30Ms = -100000; x->h30Fill(*S); }
+        if (on == 2) {   // (2.12.7, Rassul 11:11 CT "having an hourly option for the 3 min chart backgrond instead of 30 min") the 60-minute candles
+            chk(S->h30Per == 3600 && (int)S->h30poc.size() == 48, "Candle period 60-min: 48 hourly buckets (2 days) with a POC (" + std::to_string(S->h30poc.size()) + ")");
+            std::map<long long, double> acc; double hi = -1e9, lo = 1e9; for (const mock::Bar& b : gc.bars) { const long long t = (long long)b.time; if (t <= 1797577200 || t > 1797580800) continue;
+                hi = std::max(hi, (double)b.high); lo = std::min(lo, (double)b.low); for (const mock::Price& p : b.rows) acc[std::llround(p.price / 0.1)] += p.total; }
+            double best = -1, bp = 0; const double mid = (hi + lo) / 2; for (const auto& q : acc) { const double px = q.first * 0.1; if (q.second > best || (q.second == best && std::fabs(px - mid) < std::fabs(bp - mid))) { best = q.second; bp = px; } }
+            const auto it = S->h30poc.find(swc::h30Key(1797580800, 180, 3600)); chk(it != S->h30poc.end() && std::fabs(it->second - bp) < 1e-3, "7:00-8:00 AM POC " + (it != S->h30poc.end() ? std::to_string(it->second) : std::string("none")) + " = by hand " + std::to_string(bp));
+            gc.draws.clear(); x->draw(); int b60 = 0, p60 = 0; for (const mock::Draw& d : gc.draws) if (d.type == "box") { if (d.color == (COLOR)swc::C_H30_UP || d.color == (COLOR)swc::C_H30_DN) ++b60; if (d.color == (COLOR)swc::C_H30_POC) ++p60; }
+            chk(b60 == 4 && p60 == 4, "6:00-10:00 AM: 4 hourly bodies and POC lines (" + std::to_string(b60) + ", " + std::to_string(p60) + ")");
+            x->destroy(); delete x; continue; }
         chk((int)S->h30poc.size() == 96, "96 buckets (2 days) have a POC (" + std::to_string(S->h30poc.size()) + ")");
         // the 7:30-8:00 bucket's POC by hand
         { std::map<long long, double> acc; double hi = -1e9, lo = 1e9; for (const mock::Bar& b : gc.bars) { const long long t = (long long)b.time; if (t <= 1797579000 || t > 1797580800) continue;
