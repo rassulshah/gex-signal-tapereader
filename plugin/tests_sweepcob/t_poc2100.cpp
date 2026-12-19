@@ -33,7 +33,7 @@ static swc::WavePoc wp(int dir, const std::vector<std::pair<double, double> >& r
 static double ret(const swc::WavePoc& P, double px) { return (P.ext - px) / (P.ext - P.org); }
 
 int main() {
-    chk(std::string(swc::VERSION) == "2.12.2" && std::string(rgr::VERSION) == "1.3.0", "Price Wave 2.12.0, RangeRLogic 1.2.0");
+    chk(std::string(swc::VERSION) == "2.12.3" && std::string(rgr::VERSION) == "1.3.0", "Price Wave 2.12.0, RangeRLogic 1.2.0");
     // (A) the 6th condition
     struct Fx { const char* f; double tick; int spb; } fx[] = { { "es_bars.txt", 0.25, 180 }, { "htf_es3h_1215.txt", 0.25, 10800 } };
     for (const Fx& x : fx) {

@@ -44,7 +44,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.12.2";   // 2.12.2 (Rassul 2026-12-18 19:35 CT, GC 3-minute "why doesn't this have the profile" [the 10:09 -> 10:27 AM Rly, 2.1]): the block profiles and the P of the Tpoc were built at most 4 waves per update (calc); after a restart on a closed market IRT calls calc about once, so only the day's 4 oldest waves got a profile. Now a budget of WP_BUDGET_BARS (1500) candles of volume at price per update - a whole day in one update - and a new P rebuilds the live view in the same update (was: on the next one)
+static const char* const VERSION = "2.12.3";   // 2.12.3 (Rassul 2026-12-18 20:13-20:2x CT, GC 3:27 PM Rly P 3670.3 [9 lots] in a plain box: "are you sure it doesnt find the poc in a highlighted box ?", "when did i say this?  i thought the idea was to use the highlighted box"; 20:47 "keep it the way it is" after the pullback test [no rule beat the 61.8% line], 20:56 "lets update the poc to be within the box"): wavePocPick takes P from INSIDE the first highlighted box only (was: it or the box above it, 1.71.0 "the poc will be in it or in the box above it"); the 80% rule moves P into the next highlighted box only (was: it or the box after it). GC 3:27 PM Rly: P 3669.7 (8 lots, the cyan box), was 3670.3. The Block Profile tool uses the same pick
+// was static const char* const VERSION = "2.12.2";   // 2.12.2 (Rassul 2026-12-18 19:35 CT, GC 3-minute "why doesn't this have the profile" [the 10:09 -> 10:27 AM Rly, 2.1]): the block profiles and the P of the Tpoc were built at most 4 waves per update (calc); after a restart on a closed market IRT calls calc about once, so only the day's 4 oldest waves got a profile. Now a budget of WP_BUDGET_BARS (1500) candles of volume at price per update - a whole day in one update - and a new P rebuilds the live view in the same update (was: on the next one)
 // was static const char* const VERSION = "2.12.1";   // 2.12.1 (Rassul 2026-12-18 17:51 CT "why did you put so many decimals when gold only has 1.   you should follow the instrument" [GC 3-hour pivots printed 3739.600098]): pivotPx counts the tick's decimals with a tolerance of 1e-3 of the scaled tick - IRT's SYM_TICKINCR is a float (0.1 -> 0.100000001) and the 1e-9 test ran to 6 decimals; now GC 3739.6, ES 7379.50, CL 81.25, HG 5.1235, NG 4.123, 6E 1.07530
 // was:    2.12.0 (Rassul 2026-12-18 17:08 CT "the zig zags should have price not the ratio" [GC 3-hour], 17:09 answer "3-hour only" [the 3-hour and the daily; the 3-minute keeps the ratios], "also you need to tpt the labels like tst  sp ut so they do not overlay the prices"): on the 3-hour and daily price charts each ZigZag pivot is labelled with its PRICE (pivotPx, the market's decimals) instead of the ratio; the Tst / Tpoc / Rly badges start 3 px past it
 // was static const char* const VERSION = "2.11.0";   // 2.11.0 (Rassul 2026-12-18 15:01-15:06 CT "After it pulls back we should look for the universal trigger right ? If it is there put a compact buy badge on top of the candle", "Same with sell", "Yes" to buy-sell-badge-mockup.html; 15:03 "If both tlpoc and tpoc are true just show the deeper one", "You can track Both are tested, but just show one"): the R after a pullback test is drawn as a compact "Buy" (green, over the candle) / "Sell" (red, under it); a Tpoc + TLpoc pullback draws only the deeper badge (tpocShown / tlpocShown), both kept in the records
@@ -1841,12 +1842,13 @@ inline bool wavePocPick(WavePoc& P, double tick)
     // No highlighted box in the origin half: the old rule (the biggest row from the origin to the 50%).
     {   const std::vector<WaveBox> WB = waveBoxes(P); const int n = (int)WB.size(); int fb = -1;
         if (n == WB_N) for (int st = 0; st < n / 2; ++st) { const int i = P.dir > 0 ? st : n - 1 - st; if (WB[(size_t)i].kind != 0) { fb = i; break; } }
-        if (fb >= 0) { const int nb = P.dir > 0 ? fb + 1 : fb - 1; const double pmin = std::min(P.org, P.ext), sz = (std::max(P.org, P.ext) - pmin) / n;
-            // (1.84.1) the busiest price in the first highlighted box or the box above it - never past the 50% retracement
+        if (fb >= 0) { const double pmin = std::min(P.org, P.ext), sz = (std::max(P.org, P.ext) - pmin) / n;
+            // (1.84.1) the busiest price in the first highlighted box - never past the 50% retracement; (2.12.3, Rassul 20:2x "i thought the idea was to
+            // use the highlighted box") inside that box only - the box above it no longer counts (it put P on a plain box: GC 12-18 3:27 PM Rly 3670.3, 9 lots)
             auto inHalf = [&](double px) { return P.dir > 0 ? (px <= P.r38 + eps && px >= P.org - eps) : (px >= P.r38 - eps && px <= P.org + eps); };
             for (const auto& r : P.rows) { if (!(r.second > 0) || r.first < pmin - sz * 0.5 || r.first > pmin + (n + 0.5) * sz) continue;
                 int i = (int)std::floor((r.first - pmin) / sz); i = std::max(0, std::min(n - 1, i));
-                if ((i == fb || i == nb) && inHalf(r.first) && r.second > P.pocVol) { P.pocVol = r.second; P.pocPx = r.first; } }
+                if (i == fb && inHalf(r.first) && r.second > P.pocVol) { P.pocVol = r.second; P.pocPx = r.first; } }   // (2.12.3) inside the highlighted box only (was: i == fb || i == nb)
             // (2.10.0, Rassul 2026-12-18 11:42 CT "do you have a rule for poc and lpoc , that if it 90% retracement or more , to find the next one ?",
             // 12:1x "i want the same rule for poc , basically if the lpoc or poc is more than 80, move it higher , but still below 50") THE 80% RULE
             // (the Liquidity column's LPoc rule, LiqColumnLogic 1.1.0): a P deeper than the 80% retracement moves to the next highlighted box toward the
@@ -1858,10 +1860,10 @@ inline bool wavePocPick(WavePoc& P, double tick)
                     double p1 = NAN, p2 = NAN, v1 = 0, v2 = 0;
                     for (int st = (P.dir > 0 ? fb : n - 1 - fb) + 1; st < n / 2 && !std::isfinite(p1); ++st) {
                         const int i = P.dir > 0 ? st : n - 1 - st; if (WB[(size_t)i].kind == 0) continue;
-                        const int i2 = P.dir > 0 ? i + 1 : i - 1; double bv = 0, bp = NAN;
+                        double bv = 0, bp = NAN;
                         for (const auto& r : P.rows) { if (!(r.second > 0) || r.first < pmin - sz * 0.5 || r.first > pmin + (n + 0.5) * sz) continue;
                             int k = (int)std::floor((r.first - pmin) / sz); k = std::max(0, std::min(n - 1, k));
-                            if ((k == i || k == i2) && inHalf(r.first) && r.second > bv) { bv = r.second; bp = r.first; } }
+                            if (k == i && inHalf(r.first) && r.second > bv) { bv = r.second; bp = r.first; } }   // (2.12.3) inside that highlighted box only (was: k == i || k == i2)
                         if (!std::isfinite(bp) || bp == P.pocPx || !(ret(bp) < ret(P.pocPx))) continue;
                         if (ret(bp) <= WP_DEEP + 1e-9) { p1 = bp; v1 = bv; } else if (!std::isfinite(p2)) { p2 = bp; v2 = bv; } }
                     if (std::isfinite(p1) || std::isfinite(p2)) { P.poc0 = P.pocPx; P.pocPx = std::isfinite(p1) ? p1 : p2; P.pocVol = std::isfinite(p1) ? v1 : v2; } } }

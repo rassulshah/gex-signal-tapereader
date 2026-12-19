@@ -1165,3 +1165,18 @@ Rassul 17:51 CT [GC 3-hour screenshot, pivots printed 3739.600098 / 3718.199951 
   Rly's P inside origin..50% and its P label drawn, 24 of 24 P's for the Tpoc, the live view = a full rebuild (7 Tpoc). Regression: the 26
   suites (t_bo231 .. t_trig280, t_gate2000, t_align2000, t_tst) all pass; version literals 2.12.1 -> 2.12.2.
 - Not verified - needs his IRT: after the restart (market closed) the GC 3-minute chart shows a profile on every Rly / Cob / BO wave of the day.
+
+## Price Wave 2.12.3 (2026-12-18 20:13-21:10 CT) - P inside the highlighted box
+
+- Rassul 20:13 CT "are you sure it doesnt find the poc in a highlighted box ?" (GC 3:27 PM Rly, P 3670.3 with 9 lots, drawn by the Block
+  Profile tool); 20:2x "when did i say this?  i thought the idea was to use the highlighted box"; 20:47 "keep it the way it is" (after the test
+  below); 20:56 "lets update the poc to be within the box".
+- Before: P = the busiest price in the first highlighted box from the origin OR the plain box above it (1.71.0, 12-08 12:4x "the poc will be in
+  it or in the box above it"); the 80% rule likewise took the next highlighted box or the box after it.
+- Now: P = the busiest price INSIDE the first highlighted box (still at or below the 50%); the 80% rule moves it INSIDE the next highlighted box.
+  GC 12-18 3:27 PM Rly: P 3669.7 (8 lots, the cyan box), was 3670.3 (9 lots, the plain box above). The Block Profile tool uses the same pick.
+- The pullback test he asked for (20:21 "can you test to see if the poc in the box is more precise for the pullback ?"): 1,610 Rly / Cob / BO
+  waves, ES GC CL HG, Nov 19 - Dec 18, IRT's 1-minute footprint. On the 899 pullbacks that went on to a new extreme, the low / high came within
+  0.2 ATR of P: now 14%, inside the box 13%, busiest price 50-80% 13%, in a box 50-80% 14%, the 50% line 16%, the 61.8% line 18%; typical miss
+  0.85 / 0.90 / 0.79 / 0.79 / 0.68 / 0.73 ATR. Inside the box is not more precise (no worse in any real sense either); he chose it for the box.
+- Tests: tests_sweepcob/t_pin2123.cpp (new, 9 pass; on 2.12.2 its P checks fail); version literals 2.12.2 -> 2.12.3.
