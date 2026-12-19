@@ -15,7 +15,8 @@
 #include <algorithm>
 
 namespace l5 {
-static const char* const VERSION = "1.5.0";   // (1.5.0 = lsHodLod 2.67.0) Rassul 2026-12-16 16:26 CT "under favorite add a line for today , which will indicate the lod and hod swepp till now , which is subject to change", hodlod-today-row-mockup.html, 16:4x "Go": a Today row under Favorite - today's LOD / HOD so far (time, the level swept), the 1st extreme boxed; gone once the nightly's row for today arrives
+static const char* const VERSION = "1.6.0";   // (1.6.0 = lsHodLod 2.69.0) Rassul 2026-12-19 17:05 CT "i want the last 7 days to be in the same lod hod box but only the last 5 so it doesn't increase the height of the box": layoutBox() = the last 5 days as a column at the RIGHT of the HOD / LOD box, the box's own height (Day / LOD / HOD, Favorite, 5 days; no Today row - the box's Act. cells are today)
+// was static const char* const VERSION = "1.5.0";   // (1.5.0 = lsHodLod 2.67.0) Rassul 2026-12-16 16:26 CT "under favorite add a line for today , which will indicate the lod and hod swepp till now , which is subject to change", hodlod-today-row-mockup.html, 16:4x "Go": a Today row under Favorite - today's LOD / HOD so far (time, the level swept), the 1st extreme boxed; gone once the nightly's row for today arrives
 // was static const char* const VERSION = "1.4.1";   // (1.4.1) Rassul 2026-12-13 16:22 CT "you may need to abreviate to LHI and AHI etc.", 16:23 "make the font slightly smaller in the stops run box": a cell / the Favorite shows LHI / LLO / AHI / ALO
 // was static const char* const VERSION = "1.4.0";   // (1.4.0 = lsHodLod 2.64.0, Rassul 2026-12-13 13:13 CT "the 7 day will only mention 1 level using our levels approach of showing Session levels first", 13:49 "the panel should be using the same as the stats", 14:06 "update and build"): each cell shows ONE level - the first of the row's names that the HOD / LOD stats track (overnight / London / Asia, prior hour, prior day, prior full session, DPoc, VAH / VAL; the nightly lists them in that order); none = "-"; Favorite counts those
 // was static const char* const VERSION = "1.3.0";   // (1.3.0, Rassul 2026-12-01 09:26 CT "lets make it last 7 and slightly move the box higher so it doesnt take up any more space below"): up to 7 days; the panel keeps the bottom edge the 5-day panel had and grows UP (never lower)
@@ -202,5 +203,54 @@ inline Draw layout(const std::vector<Day>& days, const std::function<int(const s
         y += ROW;
     }
     D.ok = true; return D;
+}
+// (1.6.0, Rassul 2026-12-19 17:05 CT) THE LAST 5 DAYS INSIDE THE HOD / LOD BOX: a column at the box's right, [left, right] x [top, bottom] = the
+// column's room inside the box (its height = the box's, never more). Rows: Day | LOD | HOD, Favorite (over the days shown), a thin line, then up
+// to BOX_DAYS days, newest first; the 1st extreme's time boxed in amber as in the panel. Text at FS_BOX pt (M measures at that size). The row
+// height shrinks to fit (down to BOX_ROW_MIN); fewer days when even that does not fit. right <= left = a dry run for the width (D.r - D.l).
+static const int BOX_DAYS = 5, FS_BOX = 9, BOX_ROW = 16, BOX_ROW_MIN = 13, BOX_PX = 8;
+inline int boxHeight(int n, int row) { return n <= 0 ? 0 : 2 + 2 * row + 3 + n * row + 2; }
+inline Draw layoutBox(const std::vector<Day>& days, const std::function<int(const std::string&, bool)>& M, int left, int top, int bottom, int right) {
+    Draw D;
+    if (days.empty()) { D.why = "no L5 rows (nightly 1.15.0 not run yet)"; return D; }
+    int n = (std::min)((int)days.size(), BOX_DAYS), row = BOX_ROW;
+    while (row > BOX_ROW_MIN && boxHeight(n, row) > bottom - top) row--;
+    while (n > 0 && boxHeight(n, row) > bottom - top) n--;
+    if (n <= 0) { D.why = "no room (" + std::to_string(bottom - top) + " px tall)"; return D; }
+    int wDay = (std::max)(M("Day", false), M("Favorite", false)), wT = 0, wLv[2] = { 0, 0 };
+    for (int i = 0; i < n; i++) { const Day& d = days[(size_t)i];
+        wDay = (std::max)(wDay, M(dayLabel(d.date), false));
+        wT = (std::max)(wT, (std::max)(M(clk(d.hodT), false), M(clk(d.lodT), false)));
+        const std::string l1 = oneLevel(d.lodLv), h1 = oneLevel(d.hodLv);
+        wLv[0] = (std::max)(wLv[0], M(l1.empty() ? "-" : l1, false)); wLv[1] = (std::max)(wLv[1], M(h1.empty() ? "-" : h1, false)); }
+    const int wTB = wT + 2 * BOXPAD;
+    const std::string fav[2] = { favorite(days, n, 0), favorite(days, n, 1) };
+    int wCol[2]; for (int k = 0; k < 2; k++) wCol[k] = (std::max)((std::max)(wTB + GAP + wLv[k], M(k ? "HOD" : "LOD", true)), M(fav[k], false));
+    const int W = BOX_PX + wDay + GAP + wCol[0] + 2 * GAP + wCol[1] + BOX_PX;
+    D.l = left; D.r = left + W; D.t = top; D.b = bottom; D.shown = n;
+    if (right > left && left + W > right) { D.why = "no room (" + std::to_string(W) + " px wide, " + std::to_string(right - left) + " free)"; return D; }
+    const int H = boxHeight(n, row); int y = top + (bottom - top - H) / 2 + 2;   // centred in the box's height
+    const int x0 = left + BOX_PX, xCol[2] = { x0 + wDay + GAP, x0 + wDay + GAP + wCol[0] + 2 * GAP };
+    D.items.push_back(Item{ 1, x0, y, x0 + M("Day", false), y + row, "Day", C_HEAD, 0, false, false });
+    for (int k = 0; k < 2; k++) D.items.push_back(Item{ 1, xCol[k], y, xCol[k] + wCol[k], y + row, k ? "HOD" : "LOD", k ? C_RED : C_GREEN, 0, true, false });   // centred on its column
+    y += row;
+    D.items.push_back(Item{ 1, x0, y, x0 + M("Favorite", false), y + row, "Favorite", C_HEAD, 0, false, false });
+    for (int k = 0; k < 2; k++) D.items.push_back(Item{ 1, xCol[k], y, xCol[k] + wCol[k], y + row, fav[k], fav[k] == "-" ? C_HEAD : C_TXT, 0, false, false });
+    D.text = "Favorite LOD " + fav[0] + " HOD " + fav[1];
+    y += row + 1; D.items.push_back(Item{ 2, x0, y, D.r - BOX_PX, y, "", C_SEPV, 0, false, false }); y += 2;
+    for (int i = 0; i < n; i++) {
+        const Day& d = days[(size_t)i]; const std::string dl = dayLabel(d.date);
+        D.items.push_back(Item{ 1, x0, y, x0 + M(dl, false), y + row, dl, C_HEAD, 0, false, false }); D.text += " ; " + dl;
+        for (int k = 0; k < 2; k++) {
+            const bool hi = k == 1; const std::string lv = oneLevel(hi ? d.hodLv : d.lodLv); const int t = hi ? d.hodT : d.lodT;
+            const bool f1 = hi == (d.first == "HOD") && (d.first == "HOD" || d.first == "LOD") && t >= 0;
+            const std::string ts = clk(t); const int xt = xCol[k], wt = M(ts, false);
+            if (f1) D.items.push_back(Item{ 0, xt, y + 1, xt + wTB, y + row - 1, "", C_TAG, C_BG, false, false });   // the 1st extreme: its time boxed
+            D.items.push_back(Item{ 1, xt + wTB - BOXPAD - wt, y, xt + wTB - BOXPAD, y + row, ts, f1 ? C_AMBER : C_HEAD, 0, false, true });
+            const std::string s2 = lv.empty() ? "-" : lv; const int ws = M(s2, false), xl = xt + wTB + GAP;
+            D.items.push_back(Item{ 1, xl, y, xl + ws, y + row, s2, lv.empty() ? C_HEAD : C_TXT, 0, false, false });
+            D.text += std::string(hi ? " HOD " : " LOD ") + ts + " " + s2 + (f1 ? " [1st]" : ""); }
+        y += row; }
+    D.ok = true; D.why = "drawn"; return D;
 }
 }  // namespace l5

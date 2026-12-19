@@ -57,7 +57,8 @@
 namespace hl {
 
 static const bool HL_SHOW_GEX_LADDER = false;   // (2.15.3, Rassul 2026-11-02 10:25 CT "get rid of the above line") the Gex S/R strip (G4 G1 G2 | price | PS0 G3 G6) above the box
-static const char* const HL_VERSION = "2.68.0";   // (2.68.0, Rassul 2026-12-17 15:13 CT 6E screenshot "make sure it is visible because other badges are being displayed on it") the HOD / LOD pills and Stops / Swept chips keep off Price Wave's SR badges (LRA_SRX_, SrBoard.h 1.0.0)
+static const char* const HL_VERSION = "2.69.0";   // (2.69.0, Rassul 2026-12-19 17:05 CT "i want the last 7 days to be in the same lod hod box but only the last 5 so it doesn't increase the height of the box") the last 5 days are a column at the box's RIGHT (HodLodLast5 1.6.0 layoutBox, hsb::layout extraR); the separate panel only when the box is off or has no room for it
+// was static const char* const HL_VERSION = "2.68.0";   // (2.68.0, Rassul 2026-12-17 15:13 CT 6E screenshot "make sure it is visible because other badges are being displayed on it") the HOD / LOD pills and Stops / Swept chips keep off Price Wave's SR badges (LRA_SRX_, SrBoard.h 1.0.0)
 // was static const char* const HL_VERSION = "2.67.0";   // (2.67.0, Rassul 2026-12-16 16:26 CT "under favorite add a line for today ...", hodlod-today-row-mockup.html, "Go") HodLodLast5 1.5.0: a Today row in the 7-day panel - this session's LOD / HOD so far
 // was static const char* const HL_VERSION = "2.66.0";   // (2.66.0, Rassul 2026-12-16 13:01 CT 6E screenshot "move the hod lod box to left justify without black space , it has a tendency to move", 13:26 "yes"; hodlod-box-left-mockup.html) the HOD / LOD box always docks bottom-left, flush with the pane's left edge (was: centred on the candles, flush only within 120 px), so it no longer moves as bars come in
 // was static const char* const HL_VERSION = "2.65.2";   // (2.65.2, pre-trading review 2026-12-13) HodLodStops 1.4.1: "Stops run (RTH)" lists only runs between the RTH open and the RTH close (a 3:00 - 4:00 PM run is swept, not listed); draw() no longer creates the chart state (calc does - the Delta Profile 2.39.0 lesson)
@@ -3224,7 +3225,7 @@ inline std::vector<Run> exp2Runs(const hl::View& v) {
     return r;
 }
 // M(text, bold) = pixel width at the box font; cx = the candles' centre; bottom = the pane's bottom edge; [left, right] = the room
-inline Draw layout(const hl::View& v, const std::function<int(const std::string&, bool)>& M, int cx, int bottom, int left, int right, int extraW = 0, int minH = 0, bool compact = false, bool extraLeft = false) {   // (2.64.0) extraLeft: the host's column (Stops) at the box's LEFT   // (2.57.1) compact: tighter gaps, tried when the normal box does not fit (EU 11-27: 701 px wide, 684 free - no box)   // (2.57.0) extraW / minH: room for a column the host draws inside the box at its right (the Stops section), after a grey divider
+inline Draw layout(const hl::View& v, const std::function<int(const std::string&, bool)>& M, int cx, int bottom, int left, int right, int extraW = 0, int minH = 0, bool compact = false, bool extraLeft = false, int extraR = 0) {   // (2.69.0) extraR: the host's column at the box's RIGHT (the last 5 days)   // (2.64.0) extraLeft: the host's column (Stops) at the box's LEFT   // (2.57.1) compact: tighter gaps, tried when the normal box does not fit (EU 11-27: 701 px wide, 684 free - no box)   // (2.57.0) extraW / minH: room for a column the host draws inside the box at its right (the Stops section), after a grey divider
     Draw D; const int ROW = 18, PX = 6, GAP = compact ? 6 : 10, PADC = compact ? 8 : 14;   // (2.48.1, 08:58 "create some space ... in the 1st and 2nd") taller rows, 14 px each side of the 1st / 2nd columns
     const std::vector<Run> e1 = runsOf(v.E[hl::K_1ST]), e2 = exp2Runs(v), a1 = actRuns(v.A[hl::K_1ST]), a2 = actRuns(v.A[hl::K_2ND]);
     auto w = [&](const std::vector<Run>& r) { int s = 0; for (const Run& x : r) s += M(x.s, x.bold); return s; };
@@ -3290,9 +3291,9 @@ inline Draw layout(const hl::View& v, const std::function<int(const std::string&
     const int rightW = (std::max)(rl + cols, M(lab0b, false) + (avgT.empty() ? 0 : 16 + M(avgT, true)));
     const int RULE = 5;
     const int Hl = 6 * ROW + RULE, Hr = 3 * ROW + (nSw ? RULE + (nSw + 1) * ROW : 0);
-    const int W = PX + leftW + PADC + 1 + GAP + rightW + PX + (extraW > 0 ? extraW : 0), H = (std::max)(4 + (std::max)(Hl, Hr), minH);
+    const int W = PX + leftW + PADC + 1 + GAP + rightW + PX + (extraW > 0 ? extraW : 0) + (extraR > 0 ? extraR : 0), H = (std::max)(4 + (std::max)(Hl, Hr), minH);
     if (right - left < W) {
-        if (!compact) return layout(v, M, cx, bottom, left, right, extraW, minH, true, extraLeft);   // (2.57.1) a narrow chart: the same box with tighter gaps
+        if (!compact) return layout(v, M, cx, bottom, left, right, extraW, minH, true, extraLeft, extraR);   // (2.57.1) a narrow chart: the same box with tighter gaps
         D.why = "no room (" + std::to_string(W) + " px wide" + (compact ? " compact" : "") + ", " + std::to_string(right - left) + " px free)"; return D; }
     int l = cx - W / 2; if (l < left) l = left; if (l + W > right) l = right - W;
     D.l = l; D.r = l + W; D.b = bottom; D.t = bottom - H;
@@ -3310,7 +3311,9 @@ inline Draw layout(const hl::View& v, const std::function<int(const std::string&
         text(x0, y3 + 2 * ROW, "2nd", C_TXT, true); runs(x1, y3 + 2 * ROW, a2);
     }
     D.items.push_back(Item{ 2, xs, D.t + 4, xs, D.b - 4, "", C_SEPV, 0, false });   // the divider between the two blocks
-    if (extraW > 0) { const int xe = extraLeft ? D.l + extraW : D.r - extraW; D.items.push_back(Item{ 2, xe, D.t + 4, xe, D.b - 4, "", C_SEPV, 0, false }); }   // (2.57.0) the divider before the host's column; (2.64.0) after it when it is on the left
+    if (extraW > 0) { const int xe = extraLeft ? D.l + extraW : D.r - (extraR > 0 ? extraR : 0) - extraW; D.items.push_back(Item{ 2, xe, D.t + 4, xe, D.b - 4, "", C_SEPV, 0, false }); }
+    if (extraR > 0) { const int xe2 = D.r - extraR; D.items.push_back(Item{ 2, xe2, D.t + 4, xe2, D.b - 4, "", C_SEPV, 0, false }); }   // (2.69.0) the divider before the last 5 days
+    const int rEdge = D.r - (extraW > 0 && !extraLeft ? extraW : 0) - (extraR > 0 ? extraR : 0);   // (2.69.0) the right block ends before the host's right column(s)   // (2.57.0) the divider before the host's column; (2.64.0) after it when it is on the left
     auto colX = [&](int q) { int x = xr + rl; for (int z = 0; z < q; z++) x += cw[(size_t)z] + SWG; return x; };
     {   // RIGHT: extreme in by (1st / 2nd rows of "9:00 61%" cells), then the swept table on the same columns
         text(xr, y0, lab0b, C_HEAD, false);
@@ -3322,7 +3325,7 @@ inline Draw layout(const hl::View& v, const std::function<int(const std::string&
                 x += text(x, y, T[q], C_HEAD, false) + TG; text(x, y, P[q], C_TXT, true); }
         }
         if (nSw) {
-            const int yr = y0 + 3 * ROW + RULE / 2; D.items.push_back(Item{ 2, xr, yr, D.r - PX, yr, "", C_SEPV, 0, false });
+            const int yr = y0 + 3 * ROW + RULE / 2; D.items.push_back(Item{ 2, xr, yr, rEdge - PX, yr, "", C_SEPV, 0, false });
             const int yh = y0 + 3 * ROW + RULE;
             for (size_t q = 0; q < swCols.size(); q++) { const int hw = M(swCols[q], false); text(colX((int)q) + (cw[q] - hw) / 2, yh, swCols[q], C_HEAD, false); }
             int row = 1;

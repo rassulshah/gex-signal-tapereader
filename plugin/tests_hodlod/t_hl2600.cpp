@@ -27,7 +27,7 @@ int main() {
     const std::string src = rd("../HodLod.cpp");
     C(has(src, std::string("p->setVersion(\"") + hl::HL_VERSION + "\")"), "setVersion literal");
     C(has(src, "P.showBox = V.b(K_SHOW_BOX); P.showLast7 = V.b(K_SHOW_LAST7);"), "read every draw from the chart's settings");
-    C(has(src, "if (!PL.showBox) S->hbWhy = \"off") && has(src, "const l5::Draw P = PL.showLast7 ? l5::layout("), "box and last 7 gated");
+    C(has(src, "if (!PL.showBox) S->hbWhy = \"off") && has(src, "const bool l5Panel = PL.showLast7 && !S->l5In;") && has(src, "const l5::Draw P = l5Panel ? l5::layout(")   /* (2.69.0) the panel only when the last 5 are not in the box */, "box and last 7 gated");
     // the Level line and the chips are not gated: they only use stOut (computed before the box) and the box rectangle when it exists
     const size_t a = src.find("const stp::Out SO = stp::compute("), b = src.find("if (!PL.showBox) S->hbWhy");
     C(a != std::string::npos && b != std::string::npos && a < b, "Stops computed before the box gate (the chips / Now line tags stay)");

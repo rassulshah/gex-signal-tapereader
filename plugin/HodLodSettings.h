@@ -5,7 +5,8 @@
 
 namespace hlset {
 
-static const char* const PLUGIN_VERSION = "2.68.0";   // (2.68.0) = HL_VERSION, no settings change
+static const char* const PLUGIN_VERSION = "2.69.0";   // (2.69.0) = HL_VERSION; the Show last 7 label reads "Show last 5 days" (same key, same parameter version)
+// was PLUGIN_VERSION "2.68.0";   // (2.68.0) = HL_VERSION, no settings change
 // was static const char* const PLUGIN_VERSION = "2.67.0";   // (2.67.0) = HL_VERSION, no settings change
 // was PLUGIN_VERSION "2.66.0";   // (2.66.0) = HL_VERSION, no settings change
 // was PLUGIN_VERSION "2.65.2";   // (2.65.2) = HL_VERSION, no settings change
@@ -49,7 +50,7 @@ inline const ss::Spec& spec() {
         ss::masterOf(ss::boolRow("show_pre", "Show pre-open line", true)),                      // (2.6.0) the PRE-OPEN BOOK row
         ss::same(ss::in(ss::intRow("pre_min", "Pre-open minutes", 15, 5, 60, 50), "show_pre")),   // (2.6.0) N: the minutes before the open measured
         ss::boolRow("show_box", "Show HOD / LOD box", true),      // (2.60.0, Rassul 2026-12-04 "options for hod lod box and the last 7, both which are unselected by defaults"); (2.64.0) on by default
-        ss::boolRow("show_last7", "Show last 7", true),           // (2.60.0) the Level line, the Stops / Swept chips stay either way; (2.64.0) on by default
+        ss::boolRow("show_last7", "Show last 5 days", true),   /* (2.69.0) the last 5 days in the HOD / LOD box (was "Show last 7": the 7-day panel) */           // (2.60.0) the Level line, the Stops / Swept chips stay either way; (2.64.0) on by default
     };
     static const ss::Spec S = { "HodLod", PLUGIN_VERSION, 9, R, K_N, 0 };   // 9 (2.60.0): + Show HOD / LOD box / Show last 7 (default off);   // 8 (2.6.0): + Show pre-open line / Pre-open minutes; 7 (2.4.4): Offset X / Y removed (the 9-spot Position only); his saved offsets were 0
     return S;

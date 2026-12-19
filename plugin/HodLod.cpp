@@ -428,7 +428,7 @@ struct HLState {
     // stamp-checked at most every 5 s
     long long rdStamp = -2; time_t rdChecked = 0; hrd::File rdf; std::string rdWhy; hrd::Out rdOut;   // (2.19.0) LRA-RangeDay-<MKT>.csv
     int calH = -1; long long calStamp = -2; std::string calWhy = "not read";   // (2.54.0) lsEventCal's box height (its status file), for the last 5 days panel
-    std::string l5Why = "not drawn"; bool l5Ok = false; hl::Box l5Box = { 0, 0, 0, 0 }; bool hbBoxOk = false; int hbBoxT = 0;
+    std::string l5Why = "not drawn"; bool l5Ok = false; bool l5In = false; std::string l5NoRoom;   /* (2.69.0) the last 5 days drawn as the box's right column; why not (the panel then) */ hl::Box l5Box = { 0, 0, 0, 0 }; bool hbBoxOk = false; int hbBoxT = 0;
     bool cbbOk = false; hl::Box cbbBox = { 0, 0, 0, 0 }; std::string cbbWhy = "not read yet";   // (2.61.0) lsSweepCobZig's bottom Cob box (LRA_CBB_): the bottom stack sits on top of it
     std::string stWhy = "not drawn"; bool stOk = false; hl::Box stBox = { 0, 0, 0, 0 }; stp::Out stOut; long long stNowT = 0; hl::Box hbBox = { 0, 0, 0, 0 }; std::string chWhy = "not drawn";   // (2.56.0) + the stop levels for the chips / Next tags   // (2.55.0) the Stops resting / Stops run section   // (2.54.0) the HOD / LOD box drawn this pass + its top
     long long swStamp = -2, swKeyStamp = -2; time_t swChecked = 0; hsw::File sw; std::vector<hsw::Lv> swKeys; std::string swWhy, swKeyWhy;
@@ -2468,11 +2468,20 @@ int HodLod::draw(void)
         const stp::Draw SD0 = stp::layout(SO, measSt, 0, 100000, 0, 0, 1000000, true);   // dry run: the column's width and height
         const int stW = SD0.ok ? SD0.r - (SD0.l + stp::PX) : 0, stH = SD0.ok ? SD0.b - SD0.t + 2 : 0, extraW = SD0.ok ? stW + 2 : 0;
         hsb::Draw HB; S->hbWhy = "not drawn (no room)"; bool colLaid = false;   // (2.64.0 review) the box was laid out WITH the Stops column
+        // (2.69.0, Rassul 2026-12-19 17:05 CT "i want the last 7 days to be in the same lod hod box but only the last 5 so it doesn't increase the height
+        // of the box", hodlod-last5-in-box-mockup.html) Show last 7 = the last 5 days as a column at the box's RIGHT (HodLodLast5 1.6.0 layoutBox, the
+        // box's own height); the separate panel only when the box is off or has no room for the column
+        S->l5In = false; auto meas9 = [&](const std::string& s2, bool bold) { return textW(s2, l5::FS_BOX, bold); };
+        int l5W = 0; S->l5NoRoom.clear(); std::string& l5NoRoom = S->l5NoRoom;
+        if (PL.showLast7 && PL.showBox && S->sw.ok && !S->sw.l5.empty()) { const l5::Draw L0 = l5::layoutBox(S->sw.l5, meas9, 0, 0, 1000, 0); if (L0.ok) l5W = L0.r - L0.l + 1; else l5NoRoom = L0.why; }
+        bool l5Laid = false;
         if (!PL.showBox) S->hbWhy = "off (Show HOD / LOD box unchecked)";   // (2.60.0) the Level line then sits on the pane's bottom edge
         else if (r - (int)pb.l >= 40) {
             // (2.64.0, Rassul 12:51 "show me the hod lod box that use to be at the bottom center", 13:32 "move the stops column before the 1st column") centred on the
             // candles again (docked bottom-left 2.54.1 - 2.63.0), the Stops column at its LEFT
-            HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, r, extraW, stH, false, true); colLaid = HB.ok && extraW > 0;
+            HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, r, extraW, stH, false, true, l5W); l5Laid = HB.ok && l5W > 0;
+            if (!HB.ok && l5W > 0) { HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, r, extraW, stH, false, true); l5NoRoom = "no room in the box"; }   // (2.69.0) the panel instead
+            colLaid = HB.ok && extraW > 0;
             if (!HB.ok && extraW > 0) { HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, r); S->stWhy = "not drawn: no room for the column"; }
             // (2.65.1, Rassul 2026-12-13 19:16 CT ES screenshot "move the box more to the left so there is no black space") centred, the box
             // left a thin strip at the pane's left edge: within 120 px of it, the box sat flush left (2.65.1 - 2.65.2)
@@ -2500,6 +2509,17 @@ int HodLod::draw(void)
                     S->stWhy = "drawn in the box " + std::to_string(SD.l) + "," + std::to_string(SD.t) + "," + std::to_string(SD.r) + "," + std::to_string(SD.b) + " : " + SD.text;
                 } else S->stWhy = "not drawn: " + SD.why;
             } else if (!SD0.ok) S->stWhy = "not drawn: " + SD0.why;
+            if (l5Laid) {   // (2.69.0) the last 5 days at the box's right, inside its frame (after the divider hsb drew)
+                const l5::Draw P5 = l5::layoutBox(S->sw.l5, meas9, HB.r - l5W + 1, HB.t, HB.b, HB.r);
+                if (P5.ok) {
+                    for (const l5::Item& it : P5.items) {
+                        if (it.k == 0) { RCT rc; rc.set((short)it.l, (short)it.t, (short)it.r, (short)it.b); rc.draw(1, (COLOR)it.col, (COLOR)it.fill, DRAW_OPAQUE, PAT_SOLID); }
+                        else if (it.k == 1) textIn(it.l, it.r, (it.t + it.b) / 2, it.s, (COLOR)it.col, l5::FS_BOX, it.bold);
+                        else line(it.l, it.t, it.r, it.b, (COLOR)it.col, 1);
+                    }
+                    S->l5In = true;
+                    S->l5Why = "in the box " + std::to_string(P5.l) + "," + std::to_string(P5.t) + "," + std::to_string(P5.r) + "," + std::to_string(P5.b) + " days " + std::to_string(P5.shown) + " : " + P5.text;
+                } else l5NoRoom = P5.why; }
         } else { if (!HB.why.empty()) S->hbWhy = "not drawn: " + HB.why; HB.ok = false; S->stWhy = PL.showBox ? "not drawn: no HOD / LOD box" : "off (Show HOD / LOD box unchecked; the chips stay)"; }
         S->hbBoxOk = HB.ok; S->hbBoxT = HB.t; S->hbBox = hl::Box{ HB.l, HB.t, HB.r, HB.b };
         const int anchorB = HB.ok ? HB.t : botY;   // (2.61.0) on the Cob box when there is one   // the Level line's bottom edge ON the box's top edge (no gap); no box = the pane's bottom
@@ -2587,7 +2607,8 @@ int HodLod::draw(void)
         // (2.67.0, Rassul 2026-12-16 16:26 CT "under favorite add a line for today , which will indicate the lod and hod swepp till now , which is subject
         // to change") the Today row: this session's RTH LOD / HOD so far (time, the levels swept), the 1st extreme boxed; "-" before the RTH open
         l5::Day td; const l5::Day* tdp = nullptr;
-        if (PL.showLast7) {
+        const bool l5Panel = PL.showLast7 && !S->l5In;   // (2.69.0) in the box: no separate panel
+        if (l5Panel) {
             if (S->view.has && !S->view.prior && !S->view.session.empty()) {   // this session's RTH so far
                 td.date = S->view.session; td.first = S->view.side == 1 ? "LOD" : S->view.side == 2 ? "HOD" : "";
                 td.hodT = S->view.hodMod; td.lodT = S->view.lodMod;
@@ -2597,8 +2618,9 @@ int HodLod::draw(void)
                 td.hodLv = l5::sweptNames(kp, op, (double)S->view.hod * tick, true); td.lodLv = l5::sweptNames(kp, op, (double)S->view.lod * tick, false); }
             else { const long long nc = hlNowCt(); if (nc > 0) td.date = l5::sessDate(nc); }   // (review M1) before the RTH open (the view still shows the prior session): "-"
             tdp = &td; }
-        const l5::Draw P = PL.showLast7 ? l5::layout(S->sw.ok ? S->sw.l5 : std::vector<l5::Day>(), meas5, (int)pane.left, top5, bot5 - 2, r5, tdp) : l5::Draw();   // (2.60.0) Show last 7 (off by default)
+        const l5::Draw P = l5Panel ? l5::layout(S->sw.ok ? S->sw.l5 : std::vector<l5::Day>(), meas5, (int)pane.left, top5, bot5 - 2, r5, tdp) : l5::Draw();   // (2.60.0) Show last 7 (off by default)
         if (!PL.showLast7) S->l5Why = "off (Show last 7 unchecked)";
+        else if (S->l5In) { /* (2.69.0) drawn in the box (l5Why set there) */ }
         else if (P.ok) {
             for (const l5::Item& it : P.items) {
                 if (it.k == 0) { RCT rc; rc.set((short)it.l, (short)it.t, (short)it.r, (short)it.b); rc.draw(1, (COLOR)it.col, (COLOR)it.fill, DRAW_OPAQUE, PAT_SOLID); }
@@ -2606,7 +2628,7 @@ int HodLod::draw(void)
                 else line(it.l, it.t, it.r, it.b, (COLOR)it.col, 1);
             }
             S->l5Ok = true; S->l5Box = hl::Box{ P.l, P.t, P.r, P.b };
-            S->l5Why = "drawn " + std::to_string(P.l) + "," + std::to_string(P.t) + "," + std::to_string(P.r) + "," + std::to_string(P.b) + " days " + std::to_string(P.shown) + " : " + P.text;
+            S->l5Why = (S->l5NoRoom.empty() ? std::string() : "panel (not in the box: " + S->l5NoRoom + ") ") + "drawn " + std::to_string(P.l) + "," + std::to_string(P.t) + "," + std::to_string(P.r) + "," + std::to_string(P.b) + " days " + std::to_string(P.shown) + " : " + P.text;
         } else S->l5Why = "not drawn: " + P.why;
     }
     {   // (2.56.0, LevelSwept-mockup.html) "Stops" / "Swept" chips in the centre of every stop level's line, clear of the boxes
@@ -2866,6 +2888,6 @@ extern "C" cppExtension *CreateExtension(void)
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | INSTRUMENT_SCALE | ((HL_HOVERS || HL_PRE_HOVER) ? TRACK_MOUSE : 0));   // (2.6.0) TRACK_MOUSE for the Pre row's hover only   // (2.4.6) no TRACK_MOUSE while the hovers are off   // (2.1.0) TRACK_MOUSE: the GEX row's hover
     p->setDescription("LRA HOD / LOD: one compact table - Regime, the RTH hours and the options expiry; Expected (1st / 2nd time and their odds) and Actual (the extreme with its IN odds), a thin grey separator between the 1st and 2nd columns; the version small at the right of the top line (2.12.0: no Q-Scores, no 1ST / 2ND row, no Est row, no expiry footer). GEX: the strikes where a reaction can occur (top 3 abs GEX within 1 expected move or growing, from LRA-GexNodes-<MKT>.csv) - mouse over the row for the detail. A projection line from the 1st extreme to the target with its label on the arrowhead. The 1st Extreme model runs in the background (its call box on the candle). Use Settings > Position to place it. Reg / trend top right; Gex S/R = the 3 biggest abs-GEX strikes from the RTH open up to 1.38x the 1D Max (red) and down to 1.38x the 1D Min (green). 2.4.0: Reg = price vs the MenthorQ HVL the Dealer Profile draws; stale data reads STALE (Reg / Q / Gex row), never as live. 2.6.0: the Pre row - the pre-open MBO book (bids vs offers near price in the last N minutes before the open, the share that stayed, the opening imbalance) and an untested lean for the day's first extreme, shown from 30 min before the open to 60 min after; mouse over it for the detail.");
-    p->setVersion("2.68.0");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
+    p->setVersion("2.69.0");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
     return p;
 }
