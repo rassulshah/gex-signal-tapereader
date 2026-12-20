@@ -29,11 +29,13 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
 namespace ssn {
-static const char* const VERSION = "1.3.4";   // 1.3.4 (Rassul 2026-12-18 08:12 CT "the current session shouldn't indicate stops until it ends"): no Stops on the running session; the mouse line redraws a separate session chart
+static const char* const VERSION = "1.4.0";   // 1.4.0 (Rassul 2026-12-19 18:38 CT "add a level to the top center indicating the next level that price is targetting", 19:32 "just use target , because that is were price is going in the direction in the current moment and is the closest right ?", 21:19 "build"; 17:46 "instead of saying stops , actually indicate the liqudity similar to the liquidity info we get from the lqiuidity column profile", 21:20 "liquidity labels - yes"): the read = one Target line (the nearest level with stops in the direction of Price Wave's hourly colour, LRA_ALN1_<MKT>) instead of Above / Below (kept when the hourly is unknown or flat); the untaken session highs / lows read their liquidity instead of "Stops"
+// was static const char* const VERSION = "1.3.4";   // 1.3.4 (Rassul 2026-12-18 08:12 CT "the current session shouldn't indicate stops until it ends"): no Stops on the running session; the mouse line redraws a separate session chart
 // was static const char* const VERSION = "1.3.3";   // 1.3.3 (Rassul 2026-12-18 06:40 CT "i dont see the horizontal line showing me the price on the session chart"): the price line from Price Wave's chart (LRA_XHP_)
 // was static const char* const VERSION = "1.3.2";   // 1.3.2 (Rassul 2026-12-17 10:19-10:20 CT "i see a horizontal price line on the 3hr , but i dont see this on the session charts", "go !"): the host sets INSTRUMENT_SCALE (the pane on the instrument's price scale); the logic unchanged
 // was static const char* const VERSION = "1.3.1";   // 1.3.1 (Rassul 2026-12-17 09:08-09:11 CT "the chart doesn't respond to the x axis, you only implemented the y axis", "it should be like it is for the price chart", "i dont see the current price on the y axis , i cannot put the chart highlighter on the current session candle"): each candle spans its own candles on IRT's time axis (zoom, scroll and the highlighter as on the price chart; the axis fits the candles in view); texts by priority, none over another or over a candle (zoomed out the dates go first); the zones in the right margin; the axis tags fixed (host)
@@ -124,7 +126,12 @@ struct Lvl { std::string nm; double px = 0; bool hi = false; long long from = 0,
 // level-row ratio (0.1, at least 0.1); pulled = big lots pulled in the last 10 min, filled = traded in the last 30 min
 struct Liq { int st = 0; long long lots = 0; double ratio = 0; long long pulled = 0, filled = 0; double wall = 0, cov0 = 0, cov1 = 0; };   // (1.3.0) wall = the biggest resting box's middle price; cov0 / cov1 = the price range the column covers   // st 4 = none resting where the book reaches (the zone runs past its edge)
 struct Read { bool ok = false; std::string why; double last = 0; long long t = 0; std::vector<Lvl> all; const Lvl* up = nullptr; const Lvl* dn = nullptr;
-    Liq upL, dnL; double adr = 0; };   // (1.2.0) the liquidity at Above / Below (was 1.1.0 upLiq / upLots / upX ...); (1.3.0) adr = the ADR the zones use (host)
+    Liq upL, dnL; double adr = 0;
+    // (1.4.0) the Target: dir = Price Wave's hourly colour now (1 green, -1 red, 0 flat / unknown); tgt = the index in all of the nearest level with
+    // stops that way (-1 none, why says so: "none left above (PDH taken 9:21 AM)"); sesL = the liquidity beyond each untaken session high / low (host,
+    // the Liquidity column's post; key = sesKey)
+    int dir = 0; int tgt = -1; std::string tgtWhy; std::map<long long, Liq> sesL; };
+inline long long sesKey(long long t1, bool hi) { return t1 * 2 + (hi ? 1 : 0); }   // (1.2.0) the liquidity at Above / Below (was 1.1.0 upLiq / upLots / upX ...); (1.3.0) adr = the ADR the zones use (host)
 inline Read cobLevels(const std::vector<Bar>& B, const std::vector<Sess>& S, double tick) {
     Read R; if (B.empty() || S.empty() || !(tick > 0)) { R.why = B.empty() ? "no candles" : S.empty() ? "no sessions" : "no tick"; return R; }
     const double e = tick * 0.5; const Bar& lb = B.back(); R.last = lb.c; R.t = lb.t;
@@ -138,6 +145,17 @@ inline Read cobLevels(const std::vector<Bar>& B, const std::vector<Sess>& S, dou
     for (const Lvl& v : R.all) { if (v.taken) continue;
         if (v.px > R.last) { if (!R.up || v.px < R.up->px) R.up = &v; } else { if (!R.dn || v.px > R.dn->px) R.dn = &v; } }
     R.ok = true; R.why = "ok"; return R; }
+// (1.4.0, Rassul 2026-12-19 18:38 / 19:32 CT) the Target = the nearest level that still has its stops in the direction of the hourly colour (Price Wave's
+// LRA_ALN1_<MKT>): up = Above, down = Below; none that way = "none left above (PDH taken 9:21 AM)" (the last level of that side taken); dir 0 = no Target
+inline std::string hm12(long long t);
+inline void setTarget(Read& R, int dir) {
+    R.dir = dir > 0 ? 1 : dir < 0 ? -1 : 0; R.tgt = -1; R.tgtWhy.clear(); if (!R.ok || !R.dir) return;
+    // as Above / Below (cobLevels), by index - a copy of a Read keeps it (up / dn point into the original's levels)
+    for (size_t k = 0; k < R.all.size(); ++k) { const Lvl& v = R.all[k]; if (v.taken) continue;
+        if (R.dir > 0 ? v.px > R.last : v.px <= R.last) { if (R.tgt < 0 || (R.dir > 0 ? v.px < R.all[(size_t)R.tgt].px : v.px > R.all[(size_t)R.tgt].px)) R.tgt = (int)k; } }
+    if (R.tgt >= 0) return;
+    const Lvl* last = nullptr; for (const Lvl& v : R.all) if (v.hi == (R.dir > 0) && v.taken && (!last || v.taken > last->taken)) last = &v;
+    R.tgtWhy = std::string(R.dir > 0 ? "none left above" : "none left below") + (last ? " (" + last->nm + " taken " + hm12(last->taken) + ")" : std::string()); }
 
 // ---- (1.1.0 / 1.2.0) the liquidity at a level --------------------------------------------------------------------------------------------
 // The Liquidity column (lsLiquidityColumn 1.9.0+) on the same chart posts every box of its level strip (LRA_LQB_ "<ms>|<box>|<covered lo>|
@@ -253,6 +271,28 @@ struct Box { int l = 0, t = 0, r = 0, b = 0; std::vector<Prim> P; bool ok = fals
 template <class TW> inline Box readBox(const Read& R, const std::string& mkt, int cx, int top, int minL, int maxR, int dec, TW textW) {
     Box o; if (!R.ok || maxR - minL < 160) return o;
     const std::string hd = std::string("Cob levels \xB7 ") + mkt + " \xB7 " + hm12(R.t);
+    if (R.dir) {   // (1.4.0, Rassul 19:32 CT "just use target") one line: "Target", an arrow in the hourly's colour, the level, how far, its liquidity
+        const Lvl* t = R.tgt >= 0 && R.tgt < (int)R.all.size() ? &R.all[(size_t)R.tgt] : nullptr; const bool up = R.dir > 0;
+        std::string a, d; if (t) { a = t->nm + " " + px(t->px, dec); const double dv = t->px - R.last; d = std::string("  ") + (dv >= 0 ? "+" : "-") + px(std::fabs(dv), dec); } else a = R.tgtWhy;
+        Liq lq = up ? R.upL : R.dnL; if (!t) lq.st = 0; const std::vector<Piece> pa = liqPieces(lq, up);
+        int pwid = 0; for (const Piece& q : pa) pwid += textW(q.s);
+        const int kw = textW("Target") + 10, aw = 12;
+        const int w = std::max(textW(hd), kw + aw + textW(a) + (d.empty() ? 0 : textW(d)) + pwid) + 20, h = 2 * (LINE_H + 3) + 8;
+        int l = cx - w / 2; if (l + w > maxR) l = maxR - w; if (l < minL) l = minL; if (l + w > maxR) return o;
+        o.l = l; o.t = top; o.r = l + w; o.b = top + h; o.ok = true;
+        Prim bg; bg.k = 3; bg.x0 = o.l; bg.y0 = o.t; bg.x1 = o.r; bg.y1 = o.b; bg.col = C_EDGE; o.P.push_back(bg);
+        auto tt = [&](const std::string& s2, int x, int y, unsigned col, bool bold) { Prim q; q.k = 1; q.x0 = x; q.y0 = y; q.x1 = x + textW(s2); q.y1 = y + TEXT_H; q.col = col; q.s = s2; q.bold = bold; o.P.push_back(q); };
+        tt(hd, o.l + (w - textW(hd)) / 2, o.t + 4, C_TEXT, true);
+        const int y1 = o.t + 4 + LINE_H + 3; tt("Target", o.l + 10, y1, C_MUT, true);
+        {   // the arrow (lines: the font has no arrow glyph), the hourly's colour
+            const unsigned ac = up ? C_UP : C_DN; const int xm = o.l + 10 + kw + 4, ya = y1 + 1, yb = y1 + TEXT_H - 1;
+            auto ln = [&](int x0, int y0, int x1, int y1b) { Prim q; q.k = 2; q.x0 = x0; q.y0 = y0; q.x1 = x1; q.y1 = y1b; q.col = ac; o.P.push_back(q); };
+            ln(xm, ya, xm, yb); ln(xm + 1, ya, xm + 1, yb);
+            if (up) { ln(xm, ya, xm - 4, ya + 4); ln(xm + 1, ya, xm + 5, ya + 4); } else { ln(xm, yb, xm - 4, yb - 4); ln(xm + 1, yb, xm + 5, yb - 4); } }
+        int x = o.l + 10 + kw + aw; tt(a, x, y1, t ? C_STOPS : C_MUT, true); x += textW(a);
+        if (!d.empty()) { tt(d, x, y1, C_MUT, false); x += textW(d); }
+        for (const Piece& q : pa) { tt(q.s, x, y1, q.col, true); x += textW(q.s); }
+        return o; }
     const std::string a = R.up ? R.up->nm + " " + px(R.up->px, dec) : std::string("none"), b = R.dn ? R.dn->nm + " " + px(R.dn->px, dec) : std::string("none");
     Liq lu = R.upL, ld = R.dnL; if (!R.up) lu.st = 0; if (!R.dn) ld.st = 0;
     const std::vector<Piece> pa = liqPieces(lu, true), pb = liqPieces(ld, false);
@@ -277,7 +317,7 @@ inline int shownFrom(const std::vector<Sess>& S, int paneW) {
     return from; }
 // the price range the pane shows (the axis scale() returns the same); pads make room for 2 label lines + Stops above, the same + 2 name rows below
 struct Range { double lo = 0, hi = 0; bool ok = false; };
-static const int PAD_TOP = 3 * LINE_H + 10, PAD_BOT = 3 * LINE_H + 2 * LINE_H + 14, READ_H = 3 * (LINE_H + 3) + 8, READ_PAD = READ_H + 8;   // READ_PAD: the read box above the candles
+static const int PAD_TOP = 4 * LINE_H + 10, PAD_BOT = 4 * LINE_H + 2 * LINE_H + 14,   /* (1.4.0) + a line: the liquidity takes 2 where Stops took 1 */ READ_H = 3 * (LINE_H + 3) + 8, READ_PAD = READ_H + 8;   // READ_PAD: the read box above the candles
 inline Range rangeOf(const std::vector<Sess>& S, int from, int paneH, bool withRead = true) {
     const int padTop = PAD_TOP + (withRead ? READ_PAD : 0);
     if (paneH < padTop + PAD_BOT + 120) paneH = padTop + PAD_BOT + 240;   // (1.3.0) a pane not measured yet (or tiny): never a range many times the candles
@@ -323,7 +363,9 @@ template <class TW> inline std::vector<Prim> layout(const std::vector<Sess>& S, 
     // (1.3.1) on the time axis the zones go in the chart's right margin (right of the last candle): they need 110 px of it
     if (ax && R && R->ok) {
         const int zx0 = gx1[(size_t)(n - 1)] + (tx ? 10 : 14), zx1 = v.r - 6; const bool room = ch->zones && zx1 - zx0 >= 110;
-        for (int side = 0; side < 2; ++side) { const Lvl* lv = side == 0 ? R->up : R->dn; if (!lv) continue; const Liq& L = side == 0 ? R->upL : R->dnL; const bool above = side == 0;
+        for (int side = 0; side < 2; ++side) { const Lvl* lv = side == 0 ? R->up : R->dn; if (!lv) continue;
+            if (R->dir > 0 ? side != 0 : R->dir < 0 ? side != 1 : false) continue;   /* (1.4.0) with a Target: its line and zone only */
+            const Liq& L = side == 0 ? R->upL : R->dnL; const bool above = side == 0;
             int src = -1; for (int j = 0; j < n; ++j) if (S[(size_t)idx[(size_t)j]].t1 == lv->from) { src = j; break; }
             const int xa = src >= 0 ? br[(size_t)src] + 2 : v.l + padL, y = Y(lv->px);
             if (y >= v.t && y <= v.b) { Prim q; q.k = 2; q.x0 = xa; q.x1 = room ? zx1 : v.r - 6; q.y0 = q.y1 = y; q.col = C_STOPS; if (q.x1 > q.x0) P.push_back(q); }
@@ -371,7 +413,19 @@ template <class TW> inline std::vector<Prim> layout(const std::vector<Sess>& S, 
                 for (int k = 0; k < n2; ++k) { const int yTop = hi ? edge - (n2 - k) * LINE_H : edge + k * LINE_H;   // above: line 1 on top, line 2 next to the candle
                     if (k == 0) text(lines[0], left, yTop, c2, true, false, 2); else text(lines[k], left + pw, yTop, c2, true, false, 2); } }
             // (1.3.4, Rassul 2026-12-18 08:12 CT "the current session shouldn't indicate stops until it ends") Stops only on a session that has ended
-            if (s.done && untaken(S, i, hi, v.tick)) { const int yTop = hi ? edge - (n2 + 1) * LINE_H : edge + n2 * LINE_H; text("Stops", x, yTop, C_STOPS, true, true, 1); } } }
+            if (s.done && untaken(S, i, hi, v.tick)) {
+                // (1.4.0, Rassul 17:46 CT "instead of saying stops , actually indicate the liqudity similar to the liquidity info we get from the lqiuidity
+                // column profile", 21:20 "yes") the big orders resting beyond the level out to 0.2 ADR, the column's way (liqAt): "Moderate 2.6x" / "74 bids"
+                // (bids green under a low, offers red over a high); nothing resting = "no big bids"; no post / beyond the book / scrolled back = "Stops"
+                const Liq* lq = nullptr; if (R) { const auto it = R->sesL.find(sesKey(s.t1, hi)); if (it != R->sesL.end()) lq = &it->second; }
+                std::vector<std::pair<std::string, unsigned> > L2; std::vector<bool> bo;
+                if (lq && lq->st == 1) { char b1[64], b2[64]; const unsigned c3 = hi ? C_DN : C_UP;
+                    if (lq->ratio > 0) { std::snprintf(b1, sizeof b1, "%s %.1fx", sizeWord(lq->ratio), lq->ratio); L2.push_back(std::make_pair(std::string(b1), c3)); bo.push_back(true); }
+                    std::snprintf(b2, sizeof b2, "%lld %s", lq->lots, hi ? "offers" : "bids"); L2.push_back(std::make_pair(std::string(b2), c3)); bo.push_back(lq->ratio <= 0); }
+                else if (lq && (lq->st == 2 || lq->st == 4)) { L2.push_back(std::make_pair(std::string(hi ? "no big offers" : "no big bids"), C_MUT)); bo.push_back(false); }
+                else { L2.push_back(std::make_pair(std::string("Stops"), C_STOPS)); bo.push_back(true); }
+                const int nl = (int)L2.size();
+                for (int k = 0; k < nl; ++k) { const int yTop = hi ? edge - (n2 + nl - k) * LINE_H : edge + (n2 + k) * LINE_H; text(L2[(size_t)k].first, x, yTop, L2[(size_t)k].second, bo[(size_t)k], true, 1); } } } }
     // the Cob levels read: top centre over the candles in view (the band above them is kept free for it)
     Box bx; if (R && R->ok) { const int c = (std::max(v.l, gx0[0]) + std::min(v.r, gx1[(size_t)(n - 1)])) / 2; bx = readBox(*R, mkt, c, v.t + 3, v.l + 2, v.r - 2, v.dec, textW); if (!(bx.ok && bx.b <= v.b)) bx = Box(); }
     // (1.3.1) texts last, by priority (letters and the zones' words, Stops, the levels taken, the names, the dates): a text that leaves the pane,
@@ -405,7 +459,11 @@ inline std::string statusText(const std::string& head, const std::string& mkt, i
         else std::snprintf(b, sizeof b, "%s", L.st == 2 ? " (none in reach)" : L.st == 4 ? " (none to the book's edge)" : L.st == 3 ? " (beyond the book)" : "");
         return std::string(b); };
     if (R.ok) { o += "READ," + hm12(R.t) + ",last " + pl(R.last) + ",above " + (R.up ? R.up->nm + " " + pl(R.up->px) + lq(R.upL) : std::string("none")) + ",below " + (R.dn ? R.dn->nm + " " + pl(R.dn->px) + lq(R.dnL) : std::string("none")) + "\n";
-        for (const Lvl& v : R.all) o += "LEVEL," + v.nm + "," + pl(v.px) + "," + (v.taken ? "taken " + hm12(v.taken) : std::string("stops")) + "\n"; }
+        for (const Lvl& v : R.all) o += "LEVEL," + v.nm + "," + pl(v.px) + "," + (v.taken ? "taken " + hm12(v.taken) : std::string("stops")) + "\n";
+        // (1.4.0) the Target and the session highs / lows' liquidity
+        o += std::string("TARGET,") + (R.dir > 0 ? "hourly up" : R.dir < 0 ? "hourly down" : "no hourly (Above / Below shown)") + ","
+             + (R.tgt >= 0 && R.tgt < (int)R.all.size() ? R.all[(size_t)R.tgt].nm + " " + pl(R.all[(size_t)R.tgt].px) : R.dir ? R.tgtWhy : std::string("-")) + "\n";
+        for (const auto& kv : R.sesL) { const Liq& L = kv.second; char b[160]; std::snprintf(b, sizeof b, "SESLIQ,%s,%s,st %d,%lld lots,%.1fx\n", hm12(kv.first / 2).c_str(), (kv.first & 1) ? "high" : "low", L.st, L.lots, L.ratio); o += b; } }
     else o += "READ,none (" + R.why + ")\n";
     return o; }
 }  // namespace ssn

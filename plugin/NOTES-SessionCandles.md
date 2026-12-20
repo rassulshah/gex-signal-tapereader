@@ -112,3 +112,24 @@ Rassul 08:12 (screenshot: "Session CL" in its own chart window, "Stops" over the
 - Stops only on a session that has ended (Sess::done: a later candle exists). The running session keeps its penetration labels (DH>LH ...).
 - The session candles are in their own chart window, which IRT redraws only for its own ticks / mouse. calc (every tick of the market) now looks at Price Wave's mouse post (LRA_XHP_<market>, at most every 40 ms): a new post -> this chart redraws, so the 1.3.3 line follows the mouse; once more when the line gets older than 1.5 s, so it goes. In a quiet market (few ticks) the line can lag.
 - Tests: t_ssn_logic 25 (+ the running Day: no Stops; ended: Stops above and below); t_ssn_host 78 (+ calc redraws on a new post, not twice for the same post, once more to clear it). MinGW 0.
+
+## 1.4.0 (2026-12-19 evening) - the Target line, and the liquidity instead of "Stops"
+
+Rassul 18:38 CT [Session CL] "add a level to the top center indicating the next level that price is targetting . for example the day was targetting
+the prior day high . show mockup"; 19:32 "just use target , because that is were price is going in the direction in the current moment and is the
+closest right ?"; 21:19 "build". 17:46 [Session GC] "instead of saying stops , actually indicate the liqudity similar to the liquidity info we get from
+the lqiuidity column profile , show mockup"; 21:20 "2. liquidity labels - yes".
+
+- The read box: "Cob levels · GC · 4:00 PM" then one line "Target <arrow> PDH 81.43  +0.40 · <liquidity>": the nearest level that still has its
+  stops (the read's levels: PDH / PDL and today's ended sessions' highs / lows) in the direction of Price Wave's hourly colour now (LRA_ALN1_<MKT>,
+  posted by Price Wave on the market's 3-minute chart, under 10 minutes old). The arrow is drawn with lines in the hourly's colour (the font has no
+  arrow). None left that way: "none left above (PDH taken 9:21 AM)". The hourly unknown (no Price Wave post / stale) or flat: Above / Below as 1.3.4.
+- With a Target only its level's amber line and liquidity zone are drawn (was both levels).
+- Each ended session's untaken high / low: the big orders resting beyond it out to 0.2 ADR, the Liquidity column's way (liqAt, as the read's levels):
+  "Very Heavy 4.5x" over "70 offers" (red over a high, green "bids" under a low); nothing resting = "no big offers / bids" (grey); no Liquidity column
+  post, a stale post, beyond what the column covers, or scrolled back = "Stops" as before. PAD_TOP / PAD_BOT one line taller.
+- Status: TARGET and SESLIQ lines.
+- Tests: new t_ssn140 (22 pass); t_ssn_logic 25, t_ssn_host 78 (unchanged: no hourly post there = Above / Below). MinGW 0 errors 0 warnings.
+- gex-build.bat's SessionCandles line does not list AlignRead.h (only a rebuild trigger; the include compiles) - a change to AlignRead.h alone will
+  not rebuild this plugin.
+- Not verified on his IRT yet: check the box and the labels after the restart (Price Wave must be on the market's 3-minute chart for the Target).
