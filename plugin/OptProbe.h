@@ -20,7 +20,8 @@
 
 namespace opb {
 
-static const char* const VERSION = "1.0.0";   // (1.0.0 = lsHodLod 2.70.0, Rassul 2026-12-20 17:05 CT "ok lets do the probe")
+static const char* const VERSION = "1.1.0";   // (1.1.0 = lsHodLod 2.70.0, Rassul 17:34 "come up with a way to check different option strikes") + the strike ladder
+// was static const char* const VERSION = "1.0.0";   // (1.0.0 = lsHodLod 2.70.0, Rassul 2026-12-20 17:05 CT "ok lets do the probe")
 static const int RUNS_MAX = 6;
 static const long long FIRST_DELAY_S = 60;
 static const long long EVERY_S = 300;
@@ -88,6 +89,21 @@ inline std::vector<Cand> candidates(const std::string& chartSym, long long ct, d
         Cand c; c.sym = b.b + (sp ? " P" : "P") + kk; c.why = b.why + (kk.size() > std::to_string(k).size() ? ", strike x10" : ", strike $") + (sp ? ", space" : ", no space");
         if (std::none_of(v.begin(), v.end(), [&](const Cand& x) { return x.sym == c.sym; })) v.push_back(c);
     }
+    return v;
+}
+
+// (1.1.0, Rassul 17:34 "it seems like irt supports options but you need to come up with a way to check different option strikes")
+// THE STRIKE LADDER: once one symbol is found, the same format with other strikes - the puts 20 and 10 below / 10 and 20 above, and the
+// call at the same strike. Finding these proves any strike can be built by changing the number (no lookup needed).
+inline std::vector<Cand> ladder(const std::string& found, int k) {
+    std::vector<Cand> v; if (k <= 0) return v;
+    const size_t p = found.find_last_of("PC"); if (p == std::string::npos || p + 1 >= found.size()) return v;
+    const std::string num = found.substr(p + 1); for (char ch : num) if (ch < '0' || ch > '9') return v;
+    const long kk = std::strtol(num.c_str(), nullptr, 10); const int scale = kk == (long)k * 10 ? 10 : (kk == k ? 1 : 0); if (!scale) return v;
+    const std::string head = found.substr(0, p);
+    const int off[4] = { -20, -10, 10, 20 };
+    for (int o : off) { Cand c; c.sym = head + "P" + std::to_string((k + o) * scale); c.why = "ladder: put " + std::to_string(k + o); v.push_back(c); }
+    Cand c; c.sym = head + "C" + std::to_string(k * scale); c.why = "ladder: call " + std::to_string(k); v.push_back(c);
     return v;
 }
 

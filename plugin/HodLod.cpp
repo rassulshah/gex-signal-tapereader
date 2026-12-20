@@ -1865,6 +1865,20 @@ void HodLod::optProbe(HLState& S)
         } catch (...) { r.err = "fault"; }
         R.push_back(r);
     }
+    {   // (OptProbe 1.1.0, 17:34 "check different option strikes") the strike ladder in the first format IRT knows
+        std::string f1; for (const opb::Res& r : R) if (opb::found(r)) { f1 = r.sym; break; }
+        for (const opb::Cand& c : opb::ladder(f1, strike)) {
+            opb::Res r; r.sym = c.sym; r.why = c.why;
+            try {
+                const char* t = c.sym.c_str();
+                r.sectype = (long)getLongProperty(SYM_SECTYPE, t);
+                r.last = (double)getProperty(SYM_LAST, t); r.bid = (double)getProperty(SYM_BID, t); r.ask = (double)getProperty(SYM_ASK, t);
+                r.oi = (double)getProperty(SYM_OPENINT, t); r.vol = (double)getProperty(SYM_VOL, t);
+                r.quoteT = (long long)getLongProperty(SYM_QUOTETIME, t); r.expD = (long long)getLongProperty(SYM_EXPDATE, t);
+            } catch (...) { r.err = "fault"; }
+            R.push_back(r);
+        }
+    }
     const DATA_SOURCE ds = getDataSource(); const std::string src = ds == DS_RITHMIC ? std::string("Rithmic") : "source " + std::to_string((int)ds);
     hl::writeAtomic(F, sp, opb::text("ran", now, sym, px, strike, S.opbRuns, src, R));
     hl::writeAtomic(F, gp, "DONE " + std::to_string(now) + "\n");

@@ -71,3 +71,7 @@ Rassul 16:34 CT: "is there a plugin you can create for linnsoft that gets the da
 - Tests: t_hl2700 15/15 (new); t_hl2560 23, t_hl2570 17, t_hl2600 18, t_hl2640 54, t_hl2650 38, t_hl2670 18, t_hl2680 7, t_hl2690 27,
   t_hl2693 9 - all pass. MinGW syntax check against the real irtsdk.h: 0 errors, 0 new warnings.
 - Risk: an unknown symbol might make IRT show a message (why it never runs in trading hours). No separate review agent (small, self-contained).
+- OptProbe 1.1.0 (Rassul 17:34 CT, screenshot of IRT's Chart Wizard with an "Option" ticker type: "it seems like irt supports options but you
+  need to come up with a way to check different option strikes"): THE STRIKE LADDER - once a symbol is found, the same format is tried
+  with the puts 20 / 10 below and 10 / 20 above and the call at the same strike, to prove any strike can be built by changing the number.
+  t_hl2700 19/19.

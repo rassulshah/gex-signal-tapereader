@@ -13,7 +13,7 @@ static void C(bool ok, const std::string& m) { if (ok) np++; else { nf++; std::p
 static std::string rd(const char* p) { std::ifstream f(p, std::ios::binary); std::stringstream b; b << f.rdbuf(); return b.str(); }
 static bool hasSym(const std::vector<opb::Cand>& v, const std::string& s) { for (const opb::Cand& c : v) if (c.sym == s) return true; return false; }
 int main() {
-    C(std::string(opb::VERSION) == "1.0.0" && std::string(hl::HL_VERSION) == "2.70.0" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "OptProbe 1.0.0, lsHodLod 2.70.0 = settings");
+    C(std::string(opb::VERSION) == "1.1.0" && std::string(hl::HL_VERSION) == "2.70.0" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "OptProbe 1.1.0, lsHodLod 2.70.0 = settings");
     // session dates and weekly codes
     { const opb::Sess s = opb::sessionOf(1797786300LL);   // Sun 2026-12-20 17:05 CT -> Mon 12/21, the 3rd Monday
       C(s.y == 2026 && s.m == 12 && s.d == 21 && s.wd == 1 && s.nth == 3 && opb::weeklyRoot(s.wd, s.nth) == "G3M", "Sunday 5:05 PM -> Monday 12/21 G3M"); }
@@ -39,8 +39,15 @@ int main() {
     C(opb::found(a) && !opb::found(b) && opb::found(c), "found = futures option type or a live price");
     a.barsTried = true; a.bars = 30; a.buyV = 120; a.sellV = 80;
     const std::string t = opb::text("ran", 1797786300LL, "GCG7", 3668.4, 3660, 1, "Rithmic", { a, b, c });
-    C(t.find("OPTPROBE,1.0.0\nSTATE,ran\nWHEN,2026-12-20 17:05:00 CT\nRUN,1 of 6\nCHART,GCG7 last 3668.40 strike 3660 (puts)\nDATA_SOURCE,Rithmic\nFOUND,2 of 3\n") == 0
+    C(t.find("OPTPROBE,1.1.0\nSTATE,ran\nWHEN,2026-12-20 17:05:00 CT\nRUN,1 of 6\nCHART,GCG7 last 3668.40 strike 3660 (puts)\nDATA_SOURCE,Rithmic\nFOUND,2 of 3\n") == 0
       && t.find("SYM,FOUND | OGG7 P3660 | type 5") != std::string::npos && t.find("at the ask (buyers) 120, at the bid (sellers) 80") != std::string::npos && t.find("SYM,none  | X") != std::string::npos, "status text:\n" + t);
+    // the strike ladder (1.1.0)
+    { const std::vector<opb::Cand> L = opb::ladder("G3MZ6 P3660", 3660);
+      C(L.size() == 5 && L[0].sym == "G3MZ6 P3640" && L[1].sym == "G3MZ6 P3650" && L[2].sym == "G3MZ6 P3670" && L[3].sym == "G3MZ6 P3680" && L[4].sym == "G3MZ6 C3660", "ladder in dollars, with the space");
+      const std::vector<opb::Cand> M = opb::ladder("OGF7P36600", 3660);
+      C(M.size() == 5 && M[0].sym == "OGF7P36400" && M[4].sym == "OGF7C36600", "ladder x10, no space");
+      C(opb::ladder("", 3660).empty() && opb::ladder("OGF7 P3655", 3660).empty() && opb::ladder("OGF7 PX", 3660).empty(), "nothing found / other strike: no ladder"); }
+    { const std::string h = rd("../HodLod.cpp"); C(h.find("for (const opb::Cand& c : opb::ladder(f1, strike))") != std::string::npos, "host: the ladder after the first pass"); }
     // the host
     { const std::string h = rd("../HodLod.cpp");
       C(h.find("#include \"OptProbe.h\"") != std::string::npos && h.find("if (S.opbOff || S.mkt != \"GC\") return;") != std::string::npos
