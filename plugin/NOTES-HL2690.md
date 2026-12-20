@@ -56,3 +56,18 @@ Rassul 15:28 CT (screenshot "↓ CWL stops  ↑ ALO swept"): "update to only hav
 - Tests: t_hl2693 9/9 (new); t_hl2560 23, t_hl2570 17, t_hl2600 18, t_hl2640 54, t_hl2650 38, t_hl2670 18, t_hl2680 7, t_hl2690 27 - all pass.
   MinGW syntax check against the real irtsdk.h: 0 errors (1 old warning in first_extreme_inference.cpp).
 - No separate review agent (small change). Not verified on his IRT yet.
+
+## lsHodLod 2.70.0 (OptProbe 1.0.0) - 2026-12-20
+Rassul 16:34 CT: "is there a plugin you can create for linnsoft that gets the data for the options using rightmic data ?"; 17:05 "ok lets do the probe".
+- Question: does Investor/RT, through his Rithmic feed, load COMEX gold option symbols (quotes, open interest, 1-minute bars split into
+  volume traded at the ask = buyers and at the bid = sellers)? Linnsoft's Rithmic symbol guide lists futures only, so the symbol format is unknown.
+- The probe (inside lsHodLod, already on his gold chart; draws nothing): ONE gold chart, never Mon-Fri 8:15 AM - 3:15 PM CT, first run
+  1 minute after the chart loads, then every 5 minutes, at most 6 runs per IRT session. Each run asks IRT for 16 likely symbols for one put
+  strike at / below price ($10 grid): the session's same-day weekly (Mon G<n>M, Tue G<n>T, Wed G<n>W, Thu G<n>R, Fri OG<n>) and the monthly
+  OG, each with two month codes, the strike as dollars or x10, with and without the space (e.g. "G3MZ6 P3660", "OGF7 P3660").
+  For each: security type, last / bid / ask, open interest, volume, quote time, expiry; for the first 2 IRT knows: today's 1-minute bars
+  with buyer / seller volume. Written to lsFlexLevels\HodLod\OptProbe-GC.txt.
+- Crash guard: OptProbe-GC.guard = RUNNING during the IRT calls, DONE after; RUNNING at the next start = the probe stays off.
+- Tests: t_hl2700 15/15 (new); t_hl2560 23, t_hl2570 17, t_hl2600 18, t_hl2640 54, t_hl2650 38, t_hl2670 18, t_hl2680 7, t_hl2690 27,
+  t_hl2693 9 - all pass. MinGW syntax check against the real irtsdk.h: 0 errors, 0 new warnings.
+- Risk: an unknown symbol might make IRT show a message (why it never runs in trading hours). No separate review agent (small, self-contained).

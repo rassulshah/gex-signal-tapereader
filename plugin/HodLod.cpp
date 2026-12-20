@@ -281,6 +281,7 @@ static const bool HL_CANDLE_KEEPOUT = false;   // (2.15.1) the box never moves s
 #include "ColumnBoard.h"          // (2.9.x, 2026-10-28) cb::leftKeep: the table stays right of the left Liquidity column
 #include "BoxDock.h"             // (2.4.1) the table rectangle for the Big Lot box (lsBigBidAsk) to dock to
 #include <chrono>
+#include "OptProbe.h"            // (2.70.0) the OPTIONS PROBE (SDK-free): which gold option symbols IRT loads through Rithmic
 #include "PreOpenLogic.h"        // (2.6.0) the PRE-OPEN BOOK row (SDK-free)
 #include "DayTypeLogic.h"        // (2.7.0) the day type in the header trend (SDK-free, price only)
 #include "MarkParams.h"          // (2.7.0) per-market SHOW / LOG params (LRA-PreOpen / LRA-DayType-<MKT>.csv)
@@ -471,6 +472,7 @@ struct HLState {
     struct PdDraw { bool hod; int idx; double px; };   // (2.65.0) the PRIOR-DAY HOD / LOD badges: chart bar index + the extreme price
     std::vector<PdDraw> pdDraw; std::string pdWhy = "PRIORDAY,not run"; int pdDrawn = 0, pdNoPill = 0, pdOff = 0;
     std::vector<stp::Bar> stHist;   // (2.65.0) the closed bars of the 6 days BEFORE this session (HodLodStops 1.4.0: levels gone through earlier)
+    int opbRuns = 0; long long opbNext = 0; bool opbChecked = false, opbOff = false, opbWaitWritten = false;   // (2.70.0) the OPTIONS PROBE (OptProbe.h)
     ~HLState() { delete T; }
 };
 
@@ -482,11 +484,13 @@ public:
     virtual int mouse(RTX_EVENT* e);                                 // (2.1.0) the GEX row's hover; (2.6.0) the Pre row's hover
     virtual int timer(RTX_EVENT* e);                                 // (2.6.0) the pre-open order feed's 250 ms clock
     void preTick(HLState& S);                                        // (2.6.0) the PRE-OPEN BOOK: feed, engine, record (calc / draw)
+    void optProbe(HLState& S);                                       // (2.70.0) the OPTIONS PROBE: gold option symbols through Rithmic (OptProbe.h)
     void preRoute(HLState& S, const DEPTH_ORDER& o);
     void preRestore(HLState& S);
     void preStopTimer(HLState& S) { if (S.preTimerOn) { destroyTimer(S.preTimerId); S.preTimerOn = false; } if (S.preTimerId) preTimers().erase(S.preTimerId); S.preTimerId = 0; }
     static std::map<int, HLState*>& preTimers() { static std::map<int, HLState*> m; return m; }
     static std::map<int, HLState*>& clkTimers() { static std::map<int, HLState*> m; return m; }   // (2.15.2) the bar-countdown clock
+    static HLState*& optProbeOwner() { static HLState* o = nullptr; return o; }   // (2.70.0) the one gold chart that probes
     void clkStart(HLState& S)
     {   // once per chart state, only on a real chart (S.mi >= 0, a bar size): the settings-window copy never gets a clock
         if (S.clkTried || S.clkOn || S.mi < 0 || S.per <= 0 || S.per > 3600) return;
@@ -530,6 +534,7 @@ public:
         HLState* S = slot_.get(this, false);
         if (S && S->hlbPosted) { bdk::clearHodLod(S->hlbSym, S->hlbSpb, S->hlbChart); bdk::clearHodLodTable(S->hlbSym, S->hlbSpb, S->hlbChart); S->hlbPosted = false; }   // (2.4.1)
         if (S && S->mstPosted) { mst::clear("HODLOD", S->mstSym, S->mstSpb, S->mstChart); mst::clear("TREND", S->mstSym, S->mstSpb, S->mstChart); S->selfHL.clear(S->mstSym, S->mstSpb, S->mstChart); S->selfTR.clear(S->mstSym, S->mstSpb, S->mstChart); S->aw.clear(S->mstSym, S->mstSpb, S->mstChart); S->mstPosted = false; }
+        if (S && optProbeOwner() == S) optProbeOwner() = nullptr;   // (2.70.0) another gold chart may probe
         if (S) { preStopTimer(*S); clkStop(*S); S->preFeed.close(); }   // (2.15.2) the countdown clock stops too            // (2.6.0) the clock stops before the state goes; the feed unsubscribes
         slot_.release(this);
     }
@@ -582,6 +587,7 @@ int cppExtension::calc(int)
     if (S) x->refresh(*S);
     if (S && S->mi >= 0) x->preTick(*S);                               // (2.6.0) the pre-open book's feed is read on every calc too
     if (S && S->mi >= 0) x->clkStart(*S);                              // (2.15.2) the 1 s bar-countdown clock (real chart only)
+    if (S && S->mi >= 0) { try { x->optProbe(*S); } catch (...) { S->opbOff = true; } }   // (2.70.0) the OPTIONS PROBE (gold chart, outside trading hours)
     return RTX_OK;
 }
 
@@ -1799,6 +1805,71 @@ static bool hlAppend(const std::string& p, const std::string& header, const std:
     f << text; f.flush(); return f.good();
 }
 // calc / draw (chart context): today's engine, the chart's near band, the feed while it is wanted, the decisions, the record
+// (2.70.0, Rassul 2026-12-20 16:34 CT "is there a plugin you can create for linnsoft that gets the data for the options using rightmic data ?", 17:05 "ok lets do the probe")
+// THE OPTIONS PROBE (OptProbe.h): on ONE gold chart, outside his trading hours, at most 6 runs per IRT session, ask IRT for 16 likely gold
+// option symbols (one put strike near price) - security type, last / bid / ask, open interest, volume, quote time, expiry - and for the
+// first 2 it knows, today's 1-minute bars with volume traded at the ask (buyers) and at the bid (sellers). Writes
+// lsFlexLevels\HodLod\OptProbe-GC.txt; draws nothing. Crash guard: OptProbe-GC.guard says RUNNING during the IRT calls and DONE after; a
+// RUNNING found at the next start turns the probe off.
+void HodLod::optProbe(HLState& S)
+{
+    if (S.opbOff || S.mkt != "GC") return;
+    if (optProbeOwner() && optProbeOwner() != &S) return;
+    const char* sy0 = getSymbol(); const std::string sym = sy0 ? sy0 : "";
+    const long long now = hlNowCt();
+    const std::string sp = flexPath(std::string("HodLod") + HL_SEP + "OptProbe-GC.txt"), gp = flexPath(std::string("HodLod") + HL_SEP + "OptProbe-GC.guard");
+    if (sp.empty() || gp.empty()) return;
+    hl::FileOps F;
+    int fm = 0, fy = 0;
+    if (!opb::parseFut(sym, fm, fy)) {   // not a GC<month><year> chart: say so once (the status file shows why nothing ran)
+        if (!S.opbWaitWritten) { S.opbWaitWritten = true; hl::writeAtomic(F, sp, std::string("OPTPROBE,") + opb::VERSION + "\nSTATE,not run - chart symbol '" + sym.substr(0, 20) + "' is not GC<month><year>\n"); }
+        return;
+    }
+    if (!S.opbChecked) {
+        S.opbChecked = true; optProbeOwner() = &S; S.opbNext = now + opb::FIRST_DELAY_S;
+        std::string g; long long st = -1;
+        if (hlSmallRead(gp, 4096, g, st) && g.compare(0, 7, "RUNNING") == 0) {
+            S.opbOff = true;
+            hl::writeAtomic(F, sp, std::string("OPTPROBE,") + opb::VERSION + "\nSTATE,OFF - Investor/RT stopped during the last probe (guard: " + g.substr(0, 40) + "); the probe stays off\n");
+            return;
+        }
+    }
+    if (S.opbRuns >= opb::RUNS_MAX || now < S.opbNext) return;
+    if (!opb::allowed(now)) {   // his trading hours: wait (checked again every minute)
+        S.opbNext = now + 60;
+        if (!S.opbWaitWritten) { S.opbWaitWritten = true; hl::writeAtomic(F, sp, std::string("OPTPROBE,") + opb::VERSION + "\nSTATE,waiting - never runs Mon-Fri 8:15 AM - 3:15 PM CT\n"); }
+        return;
+    }
+    S.opbNext = now + opb::EVERY_S;
+    double px = (double)getProperty(SYM_LAST);
+    if (!(std::isfinite(px) && px > 0)) { const long n2 = getBarCount(); if (n2 > 0) { RTARRAY cl2(barClose); if ((long)cl2.count >= n2) px = (double)cl2[(int)(n2 - 1)]; } }
+    int strike = 0; const std::vector<opb::Cand> C = opb::candidates(sym, now, px, strike);
+    if (C.empty()) return;
+    if (!hl::writeAtomic(F, gp, "RUNNING " + std::to_string(now) + "\n")) return;   // the guard before any call into IRT for an option symbol
+    S.opbRuns++;
+    std::vector<opb::Res> R; int barsDone = 0;
+    for (const opb::Cand& c : C) {
+        opb::Res r; r.sym = c.sym; r.why = c.why;
+        try {
+            const char* t = c.sym.c_str();
+            r.sectype = (long)getLongProperty(SYM_SECTYPE, t);
+            r.last = (double)getProperty(SYM_LAST, t); r.bid = (double)getProperty(SYM_BID, t); r.ask = (double)getProperty(SYM_ASK, t);
+            r.oi = (double)getProperty(SYM_OPENINT, t); r.vol = (double)getProperty(SYM_VOL, t);
+            r.quoteT = (long long)getLongProperty(SYM_QUOTETIME, t); r.expD = (long long)getLongProperty(SYM_EXPDATE, t);
+            if (opb::found(r) && barsDone < 2) {   // today's 1-minute bars with volume at price: buyers (at the ask) / sellers (at the bid)
+                barsDone++; r.barsTried = true;
+                RTBARS b(PD_INTRA, 1, true, t, false, 0, false);
+                r.bars = (long)b.count;
+                for (long i = 0; i < (long)b.count && i < 2000; i++) { BARSTATISTICS bs; std::memset(&bs, 0, sizeof bs); if (b.getBarStatistics((int)i, bs) == RTX_OK) { r.buyV += bs.buyVolume; r.sellV += bs.sellVolume; } }
+            }
+        } catch (...) { r.err = "fault"; }
+        R.push_back(r);
+    }
+    const DATA_SOURCE ds = getDataSource(); const std::string src = ds == DS_RITHMIC ? std::string("Rithmic") : "source " + std::to_string((int)ds);
+    hl::writeAtomic(F, sp, opb::text("ran", now, sym, px, strike, S.opbRuns, src, R));
+    hl::writeAtomic(F, gp, "DONE " + std::to_string(now) + "\n");
+}
+
 void HodLod::preTick(HLState& S)
 {
     if (S.mi < 0 || S.preBusy) return;
@@ -2893,6 +2964,6 @@ extern "C" cppExtension *CreateExtension(void)
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | INSTRUMENT_SCALE | ((HL_HOVERS || HL_PRE_HOVER) ? TRACK_MOUSE : 0));   // (2.6.0) TRACK_MOUSE for the Pre row's hover only   // (2.4.6) no TRACK_MOUSE while the hovers are off   // (2.1.0) TRACK_MOUSE: the GEX row's hover
     p->setDescription("LRA HOD / LOD: one compact table - Regime, the RTH hours and the options expiry; Expected (1st / 2nd time and their odds) and Actual (the extreme with its IN odds), a thin grey separator between the 1st and 2nd columns; the version small at the right of the top line (2.12.0: no Q-Scores, no 1ST / 2ND row, no Est row, no expiry footer). GEX: the strikes where a reaction can occur (top 3 abs GEX within 1 expected move or growing, from LRA-GexNodes-<MKT>.csv) - mouse over the row for the detail. A projection line from the 1st extreme to the target with its label on the arrowhead. The 1st Extreme model runs in the background (its call box on the candle). Use Settings > Position to place it. Reg / trend top right; Gex S/R = the 3 biggest abs-GEX strikes from the RTH open up to 1.38x the 1D Max (red) and down to 1.38x the 1D Min (green). 2.4.0: Reg = price vs the MenthorQ HVL the Dealer Profile draws; stale data reads STALE (Reg / Q / Gex row), never as live. 2.6.0: the Pre row - the pre-open MBO book (bids vs offers near price in the last N minutes before the open, the share that stayed, the opening imbalance) and an untested lean for the day's first extreme, shown from 30 min before the open to 60 min after; mouse over it for the detail.");
-    p->setVersion("2.69.3");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
+    p->setVersion("2.70.0");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
     return p;
 }

@@ -5,7 +5,7 @@
 
 namespace hlset {
 
-static const char* const PLUGIN_VERSION = "2.69.3";   // (2.69.3) = HL_VERSION, no settings change
+static const char* const PLUGIN_VERSION = "2.70.0";   // (2.70.0) = HL_VERSION, no settings change
 // was static const char* const PLUGIN_VERSION = "2.69.0";   // (2.69.0) = HL_VERSION; the Show last 7 label reads "Show last 5 days" (same key, same parameter version)
 // was PLUGIN_VERSION "2.68.0";   // (2.68.0) = HL_VERSION, no settings change
 // was static const char* const PLUGIN_VERSION = "2.67.0";   // (2.67.0) = HL_VERSION, no settings change
