@@ -1407,3 +1407,25 @@ then the level the candle closed through, then "Swing").
 - Switch: BRK_SWEPT (true). New test t_lvl2133 (15 pass, fixtures hg3m_1211_1218.txt and the new cl3m_1211_1218.txt); t_big2132 reads
   line 2 through brkLabel.
 - Not verified on his IRT yet: check a BO / BD badge after the restart.
+
+## Price Wave 2.13.4 (2026-12-19 evening) - a Cob from a test of the sweep ("Cob?")
+
+Rassul 19:57 CT [CL 12/18 screenshot, the -1.8 wave circled] "why isn't this a cob when it is a sweep of the PDH?"; 20:26 "its fine , even if it is a
+lower high , it can be a test of  the sweep  because many times there is a sweep of a fresh level with stops and then multiple tests prior to a cob. do
+you understand?"; answers: a test = trades back through the level (superseded at 20:28), window "Rest of the session", "Build now as Cob?";
+20:28 "as long as the frist trade takes out the stops and then the cob high is abvoe the low of the uppivot , do you understand?"
+
+- Engine::testOf(w): only when w's own origin swept nothing new (sweptBy empty). The latest earlier wave of w's direction in the same session whose
+  origin made a fresh sweep (sweptBy: the first trade through a level with stops), with no candle past that sweep's extreme since (a new high past it
+  = a new sweep), and w's origin candle reaching the sweep's pivot candle (bearish: w's origin high above the LOW of the up-pivot candle that swept;
+  bullish: its low under that down-pivot candle's HIGH). Returns the sweep's levels.
+- Every other Cob rule unchanged (1.8x, the shape, beats the prior wave, the lower low / higher high, at the extreme, the hourly gate and the VWAP
+  close of cobHtfFilter). Badge "Cob?" with the level under it (cobKey); record line "Cob? PDH". Switch COB_TEST_ON / Engine::cobTest.
+- CL Fri 12/18: the 9:24 HOD candle (81.53 / low 81.35) swept R1 / PDH / PFH; the 9:39 lower high (81.50) tests it; the 1.85x wave 9:39 - 9:57 ->
+  "Cob? PDH". Live it is held back by the hourly gate until 11:03 AM (the hourly green at 9:57).
+- HG Dec 11-18 fixture: 7 regular Cobs (unchanged) + 2 Cob?.
+- Not measured yet (Rassul chose to build first): the Cob? fail rate vs regular Cobs - the "?" stays until it is.
+- New test t_cobt2134 (17 pass). Updated: t_hr2129 (a drawn Cob's own break badge has no hourly gate - the ES window now holds a
+  bullish Cob?, its BO counted with it), t_gate2000 (the Cob box check counted the Cobs before reading the box - always 0; now the same Cobs
+  as the ungated window, the Signal chip may be a Cob: 2.4.0 "no rotation gate").
+  t_stops2100: test Cobs off (Engine::cobTest = false) - its checks are the stops rule of the regular Cob. All 35 related tests pass.

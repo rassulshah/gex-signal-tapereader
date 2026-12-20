@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.13.3";   // 2.13.3 (Rassul 2026-12-19 19:37 CT "what would it be for eth cl example and the earlier hg exampel i gave you", 19:40 "i'll go with your recommendation"): line 2 of the BO / BD badge names the key level swept at the turn before the break first (brkSwept: CL 12/18 9:54 BD -> PDH, swept by the 9:24 high; HG 12/18 9:21 BO -> ONL, swept by the 9:09 low), then the level it closed through (brkLevel), then "Swing"
+static const char* const VERSION = "2.13.4";   // 2.13.4 (Rassul 2026-12-19 20:26 CT "even if it is a lower high , it can be a test of  the sweep  because many times there is a sweep of a fresh level with stops and then multiple tests prior to a cob", 20:27 "Rest of the session", "Build now as Cob?", 20:28 "as long as the frist trade takes out the stops and then the cob high is abvoe the low of the uppivot"): a Cob can start at a TEST of an earlier fresh sweep (testOf), shown "Cob?"
+// was static const char* const VERSION = "2.13.3";   // 2.13.3 (Rassul 2026-12-19 19:37 CT "what would it be for eth cl example and the earlier hg exampel i gave you", 19:40 "i'll go with your recommendation"): line 2 of the BO / BD badge names the key level swept at the turn before the break first (brkSwept: CL 12/18 9:54 BD -> PDH, swept by the 9:24 high; HG 12/18 9:21 BO -> ONL, swept by the 9:09 low), then the level it closed through (brkLevel), then "Swing"
 // was static const char* const VERSION = "2.13.2";   // 2.13.2 (Rassul 2026-12-19 18:11-18:18 CT, CL 9:54 AM BD hidden by the green hourly: "i think we need an exception to show bo or bd after a sweep", "what if showing the BD only when it is part of a big wave ? like in this case it is 1.8", "do it and build"; 18:34 "a big wave that has within it a close that takes out the session vwap", "the second line of the breakout or breakdown can mention the type of level and the current ratio ... moved to the third line"): BRK_BIG - a BO / BD against the hourly shows once its wave reaches 1.8x and a candle of it closed beyond the Session VWAP (789, Fail 36%, 1.33 first 51%); the BO / BD badge: line 2 = the level it broke (brkLevel, else Swing), line 3 = its Thrust (study 7 markets Sep 15 - Dec 18: 984, Fail 37% / 1.33 first 50% vs the hourly-aligned BOs 52% / 45%; the sweep exception 295, 56%, halves 66 / 47 - not built)
 // was static const char* const VERSION = "2.13.1";   // 2.13.1 (17:40 CT "i think get rid of cbo , we already have breakout": CBO_ON off - the badge reads BO / BD) (Rassul 2026-12-19 17:17 CT "update so that cob is required to make a higher high": COB_HH_ON on - a Cob's pivot beyond the swing the decline into its sweep began at; 17:21 CT 6E screenshot "i need to see the breaks clearly and i think the badge is interfering withother badges, so put the breakdown badge above the bar and vice versa": BRK_FLIP - the BD / CBD badge over its candle, the BO / CBO badge under it)
 // was static const char* const VERSION = "2.13.0";   // 2.13.0 (Rassul 2026-12-19 14:39-14:48 CT "what if rule 3 was changed to aligned with the hourly rotation", "lets do it so it has a breakout", "i think we should alos require a cob to make a higher high  for bullish and a lower low for bearish. add the condition", "so im going to be lookin for a sweep that leads to a breakout or a cob that makes a higher high , both need to be aligned with the hourly and hold the pullback ... we will call the breakout that is coming from the sweep a CBO"; form: CBO sweep "Like the Cob", higher high "The high it fell from", Cob hourly "Hourly rotation", pullback "Mark the hold"): the BO / BD candle no longer needs the Session VWAP close (BRK_VWAP); a BO / BD wave whose origin swept a key level with its stops reads CBO / CBD (Wave::cbo); a Cob makes a higher high / lower low (COB_HH_ON, makesHH) and is drawn when the hourly colour points its way (COB_GATE_HR, hrTimelineOf) instead of the 60-minute close
@@ -206,6 +207,7 @@ static const int ROW2_CUT = 3;     // (1.23.0) the small 2nd line of a badge is 
 // was VERSION = "1.19.0";   // 1.19.0 (2026-12-02, Rassul 14:42-14:46 CT "it should be on the earlier Break", "it should be a bar that is breaking a pivot , its low should be at or below the pivot and its high should be above it and its range should be increasing , being bigger han the prior bar"): the white B = the first candle of the Rly wave whose low is at or below the pivot and high above it (bear: high at or above, low below) with a range bigger than the candle before - no close through needed
 // was VERSION = "1.18.0";   // 1.18.0 (2026-12-02, Rassul 14:36-14:40 CT "im thinking of only have pb", "go"): no Lvp - LVP_ON false; a Cob's pullbacks are judged by the Pb rule like a Rly's (printed ratio 0.6 or less, origin held, first 4, size under 0.70, retrace 0.38+); the pane's grey line now at the Pb ratio 0.6
 static const bool LVP_ON = false;
+static const bool COB_TEST_ON = true;   // (2.13.4, Rassul 2026-12-19 20:26 - 20:28 CT) a Cob from a test of an earlier sweep (Engine::testOf), drawn "Cob?" until proven
 static const bool COB_HH_ON = true;     // (2.13.1, Rassul 2026-12-19 17:17 CT "update so that cob is required to make a higher high") ON; (2.13.0, 14:46 CT) a Cob makes a higher high (bearish: a lower low) - Engine::makesHH; was OFF pending his answer (study: 3.2 -> 2.5 Cobs a week per market, Fail 14% either way)
 static const bool CBO_ON = false;       // (2.13.1, Rassul 2026-12-19 17:40 CT "i think get rid of cbo , we already have breakout") the breakout badge always reads BO / BD (2.13.0: CBO? / CBD? on a BO from a sweep); Wave::cbo still marked (logs / tests)
 static const bool BRK_BIG = true;       // (2.13.2) a BO / BD whose wave (the live view's, so far) is BRK_BIG_DR+ shows even when the hourly is against it
@@ -269,6 +271,7 @@ struct Wave {
     int s = -1, e = -1, conf = -1, dir = 0;   // s = the origin pivot bar, e = its own pivot bar, conf = the bar that confirmed it
     double size = 0, dr = 0, origin = 0;      // dr 0 = no average yet
     bool cob = false, lvp = false, fail = false; int pbOf = -1;   // pbOf = the Cob wave this one is a pullback of
+    bool cobT = false;                         // (2.13.4) a Cob from a TEST of an earlier sweep (testOf): its badge reads "Cob?"
     bool cobHid = false;                       // (2.12.6; 2.12.8: the 60-minute candle only) a view only: a Cob whose 30 / 60-minute candle did not close with it (or has not closed yet) - not drawn as a Cob (cob = false)
     bool live = false;                         // (1.3.0) provisional: only in a liveView() copy, repaints
     bool pb = false;                           // (1.5.0) Pb: a small, light pullback of a Rly - see pbOfRly()
@@ -350,7 +353,7 @@ struct Engine {
     bool srRule = false;   // (2.12.6, Rassul 2026-12-19 10:08 CT "also determine if i should keep the stop run requirement or just the 30/60m close requirement?", 10:1x "30/60 close only": 702 Cobs, 7 markets, Aug-Dec 18 - with or without a stop run they fail alike [21% / 24% once the 30 / 60-min close is required]; the stop run only cut two thirds of them) OFF: no stop run needed (the SR badges still show). true = the 2.6.0 rule (tests / studies): a Cob needs a stop run on the wave before it; kept across reset()
     bool stopsRule = true;   // (2.1.0) a Cob's swept level must still have had its stops (false = the 2.0.9 rule - tests / studies); kept across reset()   // (1.1.0) kept across reset(): the host / the scanner set them
     std::function<double(int)> cpocAt;   // (2.10.0) the host's reader of candle i's volume POC (IRT's volume at price; NAN = not loaded), kept across reset
-    rgr::State rr; double rrPrevC = NAN; bool rrGate = true; bool cobHH = COB_HH_ON;   /* (2.13.1) the Cob's higher high (COB_HH_ON); kept across reset; off = the 2.13.0 rule (tests on older fixtures) */   // (1.92.0) the Range Read R per bar (RangeRLogic.h); rrGate (kept across reset) = an R needs it
+    rgr::State rr; double rrPrevC = NAN; bool rrGate = true; bool cobHH = COB_HH_ON; bool cobTest = COB_TEST_ON;   /* (2.13.4) cobTest: the Cob from a test (testOf), kept across reset */ /* (2.13.1) the Cob's higher high (COB_HH_ON); kept across reset; off = the 2.13.0 rule (tests on older fixtures) */   // (1.92.0) the Range Read R per bar (RangeRLogic.h); rrGate (kept across reset) = an R needs it
     struct Look { int cob = -1, n = 0; }; std::vector<Look> looks;
     struct Ext { int hiI = -1, loI = -1; }; std::map<long, Ext> X;   // (1.0.3) a session's high bar / low bar so far (the first bar at that price)
     std::map<long, Ext> XR;   // (1.10.0) the same, RTH bars only: a wave starting in RTH is judged against the RTH high / low
@@ -464,6 +467,26 @@ struct Engine {
         }
         return std::make_pair(best, bp);
     }
+    // (2.13.4, Rassul 2026-12-19 20:26 CT "even if it is a lower high , it can be a test of the sweep because many times there is a sweep of a fresh level with
+    // stops and then multiple tests prior to a cob", 20:27 "Rest of the session", 20:28 "as long as the frist trade takes out the stops and then the cob high is
+    // abvoe the low of the uppivot") a Cob from a TEST of an earlier sweep: w's origin swept nothing new (sweptBy empty), but an earlier wave of w's direction
+    // in the same session started at a fresh sweep (sweptBy: the first trade through a level with stops), no candle has gone past that sweep's extreme since
+    // (a new high past it = a new sweep; rest of the session otherwise), and w's origin candle reaches the sweep's pivot candle (bearish: w's origin high above
+    // the LOW of the up-pivot candle that swept; bullish: its low under that down-pivot candle's HIGH). Returns that sweep's levels ("R1/PDH/PFH"), the latest
+    // sweep first; empty = none. CL 12/18: the 9:24 HOD (81.53, low 81.35) swept R1 / PDH / PFH, the 9:39 lower high (81.50) tests it -> the 1.85x wave down
+    std::string testOf(const Wave& w) const {
+        const int n = (int)B.size(), p0 = w.s; if (!cobTest || p0 < 0 || p0 >= n || cls.size() != B.size() || hs.size() != B.size()) return std::string();
+        const int d = w.dir; const double eps = tick * 0.25, e0 = d > 0 ? B[(size_t)p0].l : B[(size_t)p0].h;
+        const svl::Cls& c0 = cls[(size_t)p0]; if (c0.kind == svl::NONE) return std::string();
+        for (size_t k = W.size(); k-- > 0;) { const Wave& q = W[k]; if (q.dir != d || q.s < 0 || q.s >= p0) continue;
+            const svl::Cls& cq = cls[(size_t)q.s]; if (cq.kind == svl::NONE || cq.sess != c0.sess) break;   // this session only
+            const Bar& pv = B[(size_t)q.s]; const double x = d > 0 ? pv.l : pv.h;   // the sweep's pivot candle and its extreme
+            bool past = false; for (int i = q.s + 1; i <= p0 && !past; ++i) past = d > 0 ? B[(size_t)i].l < x - eps : B[(size_t)i].h > x + eps;
+            if (past) continue;   // price went past this sweep (a newer sweep, or none)
+            if (!(d > 0 ? e0 < pv.h - eps : e0 > pv.l + eps)) continue;   // the test reaches the sweep's pivot candle
+            const std::string sw = sweptBy(q); if (!sw.empty()) return sw; }
+        return std::string();
+    }
     bool atExtreme(const Wave& w) const {   // (1.45.0, Rassul 2026-12-05 10:26 CT "the low of the cob origins low bar should be below the high of the 50 bar low bar")
         // bullish: the origin bar's low is under the HIGH of the bar holding the lowest low of the last COB_LOOK bars (ending at the origin);
         // bearish: the origin bar's high is above the LOW of the 50-bar-high bar. Replaces the session / RTH low-bar test of 1.0.3 / 1.10.0.
@@ -560,8 +583,9 @@ struct Engine {
         }
         if (scan) { w.sw = sweptBy(w); w.ext = atExtreme(w); w.sl = localSweep(w); }
         const bool cobBase = w.dr >= cobDr - 1e-9 && cobShape(w) && beatsPrior(w), hh = !cobHH || makesHH(w); if (cobBase && !hh) ++noHH_;   // (2.13.0) + the higher high
-        if (cobBase && hh) { const std::string lv = sweptBy(w);   // (1.64.0) + beats the prior same-way wave
-            if (!lv.empty()) { if (atExtreme(w)) { if (srBefore(w, lv)) { w.lv = lv; w.cob = true; ++cobs_; Look k; k.cob = me; looks.push_back(k); } else ++noSr_; } else ++offExt_; } }
+        if (cobBase && hh) { std::string lv = sweptBy(w); bool viaT = false;   // (1.64.0) + beats the prior same-way wave
+            if (lv.empty() && cobTest) { lv = testOf(w); viaT = !lv.empty(); }   // (2.13.4) a test of an earlier sweep: "Cob?"
+            if (!lv.empty()) { if (atExtreme(w)) { if (srBefore(w, lv)) { w.lv = lv; w.cob = true; w.cobT = viaT; ++cobs_; Look k; k.cob = me; looks.push_back(k); } else ++noSr_; } else ++offExt_; } }
         W.push_back(w);
     }
     void addBar(const Bar& b) {
@@ -1397,7 +1421,7 @@ inline std::string cobKey(const Wave& w) {
         const int rk = brokeRank(t); if (rk < 14 && brokeSide(t) != w.dir && rk < br) { br = rk; best = t; } }
     return best.empty() ? first : best;
 }
-inline std::string cobText(const Wave& w) { return "Cob " + cobKey(w); }   // (1.69.8) the key level (was the first swept level)   // "Cob S1": the first swept level (3-hour before key levels)
+inline std::string cobText(const Wave& w) { return (w.cobT ? "Cob? " : "Cob ") + cobKey(w); }   /* (2.13.4) "Cob?" from a test */   // (1.69.8) the key level (was the first swept level)   // "Cob S1": the first swept level (3-hour before key levels)
 inline bool hits(const Prim& a, const Prim& b) { return a.x0 < b.x1 + 2 && b.x0 < a.x1 + 2 && a.y0 < b.y1 && b.y0 < a.y1; }
 
 // (1.2.0) a wave's volume against NORMAL FOR ITS TIME OF DAY: the sum of its bars' volume / the sum of each bar's normal, where a bar's
@@ -1698,7 +1722,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         struct Bd { std::string s; unsigned col; std::string l2; bool ofl = false; std::string l3 = std::string(); }; std::vector<Bd> bs;
         const size_t kw = (size_t)(&w - &E.W[0]);   // (1.47.0) this wave's index, for its order-flow letters
         if (w.cob) { const std::string lv2 = cobKey(w);   // (1.69.8, Rassul 09:15 "2nd line of cob should only mention the key level") no order-flow letters (were originOf)
-            bs.push_back(Bd{ "Cob", w.dir > 0 ? C_UP : C_DN, lv2, true }); }   // (1.23.0, Rassul 23:22 CT "for the Cob badge, put the level below the cob") "Cob" with its level on a small 2nd line   // (1.6.0, Rassul 08:08 CT "update the cob badge so its consistent with the Cob that i display on the Price Wave") the Price Wave Cob, nearest the ratio
+            bs.push_back(Bd{ w.cobT ? "Cob?" : "Cob", w.dir > 0 ? C_UP : C_DN, lv2, true }); }   /* (2.13.4) a Cob from a test: "Cob?" */   // (1.23.0, Rassul 23:22 CT "for the Cob badge, put the level below the cob") "Cob" with its level on a small 2nd line   // (1.6.0, Rassul 08:08 CT "update the cob badge so its consistent with the Cob that i display on the Price Wave") the Price Wave Cob, nearest the ratio
         if (w.lvp) bs.push_back(Bd{ "Lvp", w.dir > 0 ? C_DN : C_UP, "" });   // (1.3.0) the Cob's colour
         // (1.63.0, Rassul 2026-12-07 09:55 CT "update the Tst 2nd line to have the amount of retracement instead", "all the pullback types that test")
         // Pb / Tst / Tbo / Toi: the 2nd line = how much of the Rly / Cob the pullback retraced ("55%"); the order-flow letters stay in the read box
@@ -1716,10 +1740,10 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         if (w.rly && !w.cob) bs.push_back(Bd{ "Rly", C_RLY, rlyBroke(E, kw), true });
         if (v.gate) {   // (2.0.0) only the badges in sync with the rotations: Cob / Rly point the wave's way, the pullback badges the other way
             const auto& gC = v.gateC ? v.gateC : v.gate;   // (2.0.4) a Cob, its Lvp and the tests of a Cob's pullbacks: the daily alone
-            bool needP = false; for (const Bd& d : bs) if (d.s != "Cob" && d.s != "Rly") needP = true;   // (review L5) the parent only for a pullback badge
+            bool needP = false; for (const Bd& d : bs) if (d.s != "Cob" && d.s != "Cob?" && d.s != "Rly") needP = true;   // (review L5) the parent only for a pullback badge
             const int par = (!needP || w.bkoT != 0) ? -1 : pullParent(E, kw); const bool parCob = par >= 0 && E.W[(size_t)par].cob && E.W[(size_t)par].e >= 0 && E.W[(size_t)par].e < (int)E.B.size();   /* (2.12.9, t_hr2129 ASan) a parent with no candle (e = -1) is not read */   // (review L1) by its parent (an Lvp's is its Cob)
             const long long te = E.B[(size_t)w.e].t; const bool okW = v.gate(te, w.dir), okC = gC(te, w.dir), okP = (parCob ? gC(E.B[(size_t)E.W[(size_t)par].e].t, -w.dir) : v.gate(te, -w.dir)) && (w.bkoT == 0 || v.gate(w.bkoT, -w.dir));   // (2.0.9 review H2) a Cob's pullback badge: judged at its Cob (hidden with it)   // (2.0.3) a BO / BD's test: that BO / BD in sync too
-            std::vector<Bd> kept; for (const Bd& d : bs) if (d.s == "Cob" ? okC : d.s == "Rly" ? okW : okP) kept.push_back(d); bs.swap(kept); }   /* (1.70.0, Rassul 10:32 "if there is a Cob, there is no need to show a Rly since its already a cob") */   // (1.64.0) the level it broke (was originOf, the origin's order-flow letters)                     // (1.5.0) a badge, as the others
+            std::vector<Bd> kept; for (const Bd& d : bs) if ((d.s == "Cob" || d.s == "Cob?") ? okC : d.s == "Rly" ? okW : okP) kept.push_back(d); bs.swap(kept); }   /* (1.70.0, Rassul 10:32 "if there is a Cob, there is no need to show a Rly since its already a cob") */   // (1.64.0) the level it broke (was originOf, the origin's order-flow letters)                     // (1.5.0) a badge, as the others
         for (const Bd& d : bs) { const std::string& b2 = d.s; const int bw2 = std::max(std::max(v.textW(b2), d.l2.empty() ? 0 : v.textW(d.l2)), d.l3.empty() ? 0 : v.textW(d.l3)) + BADGE_PAD;
             const int hh = d.l2.empty() ? v.textH : !d.l3.empty() ? 3 * v.textH - 2 * ROW2_CUT : 2 * v.textH - ROW2_CUT;   // (1.76.0) + a 3rd line
             Prim f; f.k = 0; f.col = d.col; f.x0 = p.x1 - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = w.e;
