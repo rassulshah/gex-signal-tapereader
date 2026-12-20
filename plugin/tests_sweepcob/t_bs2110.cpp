@@ -25,7 +25,7 @@ static swc::Engine build(const std::vector<swc::Bar>& B, double tk) {
     return swc::liveView(E, nullptr);
 }
 int main() {
-    chk(std::string(swc::VERSION) == "2.13.5", "Price Wave 2.12.0");
+    chk(std::string(swc::VERSION) == "2.13.6", "Price Wave 2.12.0");
     // [2] the rule itself
     { swc::Wave w; w.tpoc = true; w.tlpoc = true; w.dir = -1; w.tpx = 100; w.lp = 101;
       chk(swc::tpocShown(w) && !swc::tlpocShown(w), "bull parent (pullback down): P 100 below the LPoc 101 = the Tpoc is the deeper, only it shows");

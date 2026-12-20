@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.13.5";   // 2.13.5 (Rassul 2026-12-19 21:21 CT "1) you can round it to 1.8 right ?" - the HG 12/18 9:21 AM BO in a 1.77x wave): the BO / BD against the hourly compares its wave ratio as the chart shows it, rounded to 1 decimal (1.75 and up = 1.8x)
+static const char* const VERSION = "2.13.6";   // 2.13.6 (Rassul 2026-12-19 21:36 CT [6E Thu 12/17, Cob PDH / Cob PHL] "why do these cobs dont have block profiles", 22:25 "yes" to "keep profiles for the last 5 days instead (up to 40 waves)"): the 3-minute block profiles cover the last BLOCK_DAYS (5) RTH sessions, the newest WB_MAXW_LTF (40) Rly / Cob / BO waves (was: the last RTH session, 12)
+// was static const char* const VERSION = "2.13.5";   // 2.13.5 (Rassul 2026-12-19 21:21 CT "1) you can round it to 1.8 right ?" - the HG 12/18 9:21 AM BO in a 1.77x wave): the BO / BD against the hourly compares its wave ratio as the chart shows it, rounded to 1 decimal (1.75 and up = 1.8x)
 // was static const char* const VERSION = "2.13.4";   // 2.13.4 (Rassul 2026-12-19 20:26 CT "even if it is a lower high , it can be a test of  the sweep  because many times there is a sweep of a fresh level with stops and then multiple tests prior to a cob", 20:27 "Rest of the session", "Build now as Cob?", 20:28 "as long as the frist trade takes out the stops and then the cob high is abvoe the low of the uppivot"): a Cob can start at a TEST of an earlier fresh sweep (testOf), shown "Cob?"
 // was static const char* const VERSION = "2.13.3";   // 2.13.3 (Rassul 2026-12-19 19:37 CT "what would it be for eth cl example and the earlier hg exampel i gave you", 19:40 "i'll go with your recommendation"): line 2 of the BO / BD badge names the key level swept at the turn before the break first (brkSwept: CL 12/18 9:54 BD -> PDH, swept by the 9:24 high; HG 12/18 9:21 BO -> ONL, swept by the 9:09 low), then the level it closed through (brkLevel), then "Swing"
 // was static const char* const VERSION = "2.13.2";   // 2.13.2 (Rassul 2026-12-19 18:11-18:18 CT, CL 9:54 AM BD hidden by the green hourly: "i think we need an exception to show bo or bd after a sweep", "what if showing the BD only when it is part of a big wave ? like in this case it is 1.8", "do it and build"; 18:34 "a big wave that has within it a close that takes out the session vwap", "the second line of the breakout or breakdown can mention the type of level and the current ratio ... moved to the third line"): BRK_BIG - a BO / BD against the hourly shows once its wave reaches 1.8x and a candle of it closed beyond the Session VWAP (789, Fail 36%, 1.33 first 51%); the BO / BD badge: line 2 = the level it broke (brkLevel, else Swing), line 3 = its Thrust (study 7 markets Sep 15 - Dec 18: 984, Fail 37% / 1.33 first 50% vs the hourly-aligned BOs 52% / 45%; the sweep exception 295, 56%, halves 66 / 47 - not built)
@@ -2348,16 +2349,20 @@ static const unsigned C_WB_CY = 0x0022D3EE;
 // candle of the LAST RTH session (today's RTH while it runs; overnight = the day session just finished + tonight's waves), the newest WB_MAXW.
 // (1.69.1) provisional and still-forming Rly / Cob waves included: the column shows as soon as the wave qualifies and is rebuilt as it grows.
 static const int WB_MAXW = 12;
+// (2.13.6, Rassul 2026-12-19 21:36 CT "why do these cobs dont have block profiles" [6E Thu 12/17 on Saturday], 22:25 "yes") the 3-minute chart: the waves
+// of the last BLOCK_DAYS RTH sessions, the newest WB_MAXW_LTF (the 3-hour keeps WB_MAXW, any day); the volume at price is still read WP_BUDGET_BARS a pass
+static const int BLOCK_DAYS = 5, WB_MAXW_LTF = 40;
 // (2.12.2, Rassul 2026-12-18 19:35 CT "why doesn't this have the profile") the volume at price read per update for the block profiles (and the P of the
 // Tpoc): up to this many candles (at least one wave) - was 4 waves an update, which after a restart on a closed market (one update) left every
 // Rly / Cob / BO wave after the day's 4th without its profile
 static const int WP_BUDGET_BARS = 1500;
-inline long long blockCutoff(const Engine& D)
-{   // the END time of the candle before the most recent RTH session's first candle; 0 = no RTH candle in the history (then every wave counts)
-    if (D.openMin < 0 || D.B.size() < 2) return 0;
-    const long long om = (long long)D.openMin * 60;
+inline long long blockCutoff(const Engine& D, int days = 1)
+{   // the END time of the candle before the first candle of the days-th most recent RTH session (1 = the most recent); 0 = no RTH candle in the
+    // history, or (2.13.6) fewer than days RTH sessions in it (then every wave counts)
+    if (D.openMin < 0 || D.B.size() < 2 || days < 1) return 0;
+    const long long om = (long long)D.openMin * 60; int seen = 0;
     for (size_t i = D.B.size(); i-- > 1;) { const long long s1 = D.B[i].t % 86400, s0 = D.B[i - 1].t % 86400; const bool newDay = D.B[i].t / 86400 != D.B[i - 1].t / 86400;
-        if (s1 > om && (s0 <= om || newDay) && s1 <= om + 3600) return D.B[i - 1].t; }
+        if (s1 > om && (s0 <= om || newDay) && s1 <= om + 3600 && ++seen >= days) return D.B[i - 1].t; }
     return 0;
 }
 // (1.99.0, Rassul 2026-12-14 21:13 CT "I also want a block profile on any wave that is above 3 atr", 21:22 "ok do it") a 3-HOUR wave bigger than
@@ -2372,11 +2377,14 @@ inline bool bigWave(const Engine& D, size_t k) {
     const double size = w.dir > 0 ? D.B[(size_t)w.e].h - D.B[(size_t)w.s].l : D.B[(size_t)w.s].h - D.B[(size_t)w.e].l;
     return std::isfinite(tr) && tr > 0 && std::isfinite(size) && size > RLY_TR_X * tr;
 }
-inline std::vector<int> blockWaves(const Engine& D, int cap = WB_MAXW)
+inline std::vector<int> blockWaves(const Engine& D, int cap = -1)
 {   // wave indices, oldest first: the newest 12 Rlys / Cobs (3-minute: since the last RTH open; 3-hour: any day) and (1.99.0, 3-hour) the waves
     // over 3 ATR (bigWave) in the slots the Rlys / Cobs leave free - a big wave never pushes a Rly / Cob's profile out
     // (2.2.0, Rassul 2026-12-16 18:12 CT "include waves that have breakouts even if they are not completed rly ... and we can have poc for breakout
     // waves also", 20:15 "go") 3-minute: a BO / BD wave (w.bko) gets its block profile and P like a Rly / Cob
+    // (2.13.6) the default on the 3-minute chart: the last RTH session as before (WB_MAXW, its BO / BD waves in the free slots), then the Rlys / Cobs
+    // of the BLOCK_DAYS - 1 sessions before it, newest first, up to WB_MAXW_LTF in all (an explicit cap: the last session only, as before)
+    const bool more = cap < 0 && !D.htf(); if (cap < 0) cap = WB_MAXW;
     std::vector<int> cand, out; const long long cut = D.htf() ? 0 : blockCutoff(D);   // (1.80.0) 3-hour: any day
     if (cap <= 0) return out;
     // (2.2.0 review M1) the BO / BD waves take only the slots the Rlys / Cobs leave free (as the 3-hour big waves) - they never push a Rly / Cob out
@@ -2388,6 +2396,11 @@ inline std::vector<int> blockWaves(const Engine& D, int cap = WB_MAXW)
     int nR = 0; for (int k : cand) if (isMain(D.W[(size_t)k])) ++nR;
     const int bigSlots = cap - std::min(nR, cap); int tR = 0, tB = 0;
     for (int k : cand) { const Wave& w = D.W[(size_t)k]; if (isMain(w)) { if (tR < cap) { out.push_back(k); ++tR; } } else if (tB < bigSlots) { out.push_back(k); ++tB; } }
+    if (more && cut > 0) { const long long cut5 = blockCutoff(D, BLOCK_DAYS);   // (2.13.6) the earlier days' Rlys / Cobs (0 = fewer days in the history: all of it)
+        for (int k = (int)D.W.size() - 1; k >= 0 && (int)out.size() < WB_MAXW_LTF; --k) { const Wave& w = D.W[(size_t)k];
+            if (!isMain(w) || w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size() || D.B[(size_t)w.s].t > cut) continue;
+            if (D.B[(size_t)w.s].t <= cut5) break;
+            out.push_back(k); } }
     std::sort(out.begin(), out.end()); return out;
 }
 inline int barAt(const Engine& D, long long t)

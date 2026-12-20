@@ -1440,3 +1440,16 @@ Rassul 21:20 CT "what is 1) ?" (the BO / BD size line: the HG Fri 9:21 AM BO hid
   the rounding (1.75+) sits between them.
 - Tests: t_lvl2133 + 2 checks (17 pass), t_big2132 / t_brk2003 / t_hr2129 use brkBigDr; t_cbo2130: the HG 9:21 BO now shows with the hour red.
   11 related tests pass.
+
+## Price Wave 2.13.6 (2026-12-19 evening) - block profiles for the last 5 days
+
+Rassul 21:36 CT [6E Thu 12/17 on Saturday: Cob PDH / Cob PHL without profiles] "why do these cobs dont have block profiles"; 22:25 "yes" to "keep
+profiles for the last 5 days instead (up to 40 waves)".
+
+- blockWaves (3-minute, default): the last RTH session's set exactly as before (the newest 12 Rlys / Cobs, its BO / BD waves in the free slots), then
+  the Rlys / Cobs of the 4 RTH sessions before it (blockCutoff(D, BLOCK_DAYS)), newest first, up to WB_MAXW_LTF (40). An explicit cap and the 3-hour
+  chart (12, any day) are unchanged. The volume at price is still read WP_BUDGET_BARS (1500) candles a pass, so the older profiles fill in over a few
+  updates after a restart.
+- 6E Dec 11-18 fixture: 40 block waves back to Mon 12/14 7 PM, Thu 12/17 7:18 AM Cob PDH included.
+- Tests: new t_blk2136 (10 pass); t_wb (the last session's 4 at the end, earlier days' Rly / Cob before them; yesterday's Rly / Cob kept at the next
+  RTH open, its BO waves dropped) and t_pbx2200 (the BO / BD slot check on the last session's set) updated.
