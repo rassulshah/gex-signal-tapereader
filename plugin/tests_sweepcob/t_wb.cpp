@@ -88,7 +88,11 @@ static int blockTests() {
     std::string got; for (int k : K) { const swc::Wave& w = V.W[(size_t)k]; got += std::string(w.rly ? "R" : w.cob ? "C" : w.bko ? "B" : "?") + std::to_string(hm(V.B[(size_t)w.s].t)) + ">" + std::to_string(hm(V.B[(size_t)w.e].t)) + ";"; }
     // (2.2.0, Rassul 2026-12-16 18:12 "include waves that have breakouts even if they are not completed rly ... and we can have poc for breakout
     // waves also") + the BO / BD wave 7:27 -> 7:42 AM (w.bko, after the 7:20 open) gets its profile too
-    C(got == "B447>462;R513>549;C549>579;R735>768;", ("day session at 1:12 PM: " + got).c_str());
+    {   // (2.13.6, Rassul 22:25 "yes" - the last 5 days) the last session's set as before, at the end; before it only the earlier days' Rlys / Cobs (after the 5th RTH open back)
+        const std::string tail = "B447>462;R513>549;C549>579;R735>768;"; const long long c1 = swc::blockCutoff(V), c5 = swc::blockCutoff(V, swc::BLOCK_DAYS);
+        bool older = true; int nOld = 0; for (int k : K) { const swc::Wave& w = V.W[(size_t)k]; const long long ts = V.B[(size_t)w.s].t; if (ts > c1) continue; ++nOld; if (!(w.rly || w.cob) || ts <= c5) older = false; }
+        C(got.size() >= tail.size() && got.compare(got.size() - tail.size(), tail.size(), tail) == 0 && older && nOld > 0 && (int)K.size() <= swc::WB_MAXW_LTF,
+          ("day session at 1:12 PM: the session's 4 as before (" + tail + "), before them " + std::to_string(nOld) + " Rly / Cob of the earlier days, " + std::to_string(K.size()) + " in all").c_str()); }
     swc::Engine V2 = V; V2.W = swc::Engine().W;   // no wave at all -> nothing
     C(swc::blockWaves(V2).empty(), "no waves -> no columns");
     C(swc::blockWaves(V, 2).size() == 2 && V.W[(size_t)swc::blockWaves(V, 2)[0]].cob, "the cap keeps the newest (cap 2: the Cob and the 12:15 Rly)");
@@ -107,7 +111,8 @@ static int blockTests() {
       // the next RTH opens (8:33 AM candle): the cutoff moves, yesterday's waves drop
       for (long long t = day + 86400 + 3600 + 180; t <= day + 86400 + 8 * 3600 + 36 * 60; t += 180) { swc::Bar b = last; b.t = t; b.o = b.h = b.l = b.c = last.c; b.v = 10; N.addBar(b); }
       const swc::Engine NV2 = swc::liveView(N, nullptr); bool old = false; for (int k : swc::blockWaves(NV2)) if (NV2.B[(size_t)NV2.W[(size_t)k].s].t < day + 86400) old = true;
-      C(swc::blockCutoff(NV2) == day + 86400 + 7 * 3600 + 18 * 60 && !old, "next RTH open: yesterday's waves dropped"); }
+      bool oldBo = false, keptRc = false; for (int k : swc::blockWaves(NV2)) { const swc::Wave& w = NV2.W[(size_t)k]; if (NV2.B[(size_t)w.s].t < day + 86400) { if (!(w.rly || w.cob)) oldBo = true; else keptRc = true; } }
+      C(swc::blockCutoff(NV2) == day + 86400 + 7 * 3600 + 18 * 60 && old && keptRc && !oldBo, "next RTH open: (2.13.6) yesterday's Rlys / Cobs kept (5 days), its BO waves dropped"); }
     // barAt finds candles by time; layouts of all three draw boxes from each origin
     C(swc::barAt(V, V.B[100].t) == 100 && swc::barAt(V, V.B[100].t + 1) == -1, "barAt by time");
     return fail - f0;

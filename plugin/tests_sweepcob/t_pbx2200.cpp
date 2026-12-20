@@ -19,7 +19,7 @@ static std::vector<std::string> fields(const std::string& v) { const size_t b = 
     std::vector<std::string> F; size_t i = 0; while (i <= f.size()) { size_t e = f.find(',', i); if (e == std::string::npos) e = f.size(); F.push_back(f.substr(i, e - i)); i = e + 1; } return F; }
 int main() {
     setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.13.5", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.13.6", std::string("Price Wave ") + swc::VERSION);
     const std::string root = "pbxhost_tmp", flex = root + "/InvestorRT/rtx/lsFlexLevels";
     mkdir(root.c_str(), 0755); mkdir((root + "/InvestorRT").c_str(), 0755); mkdir((root + "/InvestorRT/rtx").c_str(), 0755); mkdir(flex.c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
@@ -48,7 +48,7 @@ int main() {
     if (S && S->vOk && A.size() >= 4) { const long long te = std::atoll(A[3].c_str()); for (const swc::Wave& w : S->V.W) if (w.e >= 0 && w.e < (int)S->raw.size() && (long long)S->raw[(size_t)w.e] == te && (w.rly || w.cob)) aIsRc = true; }
     chk(aIsRc, "LRA_PBA_'s wave is a Rly / Cob");
     // the old rule (2.1.0) would not have had a profile for it: blockWaves of the same view without the BO / BD flags
-    if (S && S->vOk) { swc::Engine V2 = S->V; for (swc::Wave& w : V2.W) w.bko = false; size_t n1 = swc::blockWaves(S->V).size(), n2 = swc::blockWaves(V2).size();
+    if (S && S->vOk) { swc::Engine V2 = S->V; for (swc::Wave& w : V2.W) w.bko = false; size_t n1 = swc::blockWaves(S->V, swc::WB_MAXW).size(), n2 = swc::blockWaves(V2, swc::WB_MAXW).size();   /* (2.13.6) the last session's set */
         chk(n1 == n2 + 1 || (n1 == n2 && n1 == (size_t)swc::WB_MAXW), "exactly one more profile than without BO / BD waves (" + std::to_string(n1) + " vs " + std::to_string(n2) + ")"); }
     x->destroy(); delete x;
     // (review H1 / M3) CL to the 1:03 PM candle: the up Rly 10:57 -> 11:51 AM still has its pullback running and a newer BO wave exists - LRA_PBX_

@@ -16,7 +16,7 @@ static int np = 0, nf = 0;
 static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS" : "FAIL", m.c_str()); c ? ++np : ++nf; }
 int main() {
     setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.13.5" && swc::WP_BUDGET_BARS == 1500, std::string("Price Wave ") + swc::VERSION + ", budget " + std::to_string(swc::WP_BUDGET_BARS) + " candles an update");
+    chk(std::string(swc::VERSION) == "2.13.6" && swc::WP_BUDGET_BARS == 1500, std::string("Price Wave ") + swc::VERSION + ", budget " + std::to_string(swc::WP_BUDGET_BARS) + " candles an update");
     const std::string root = "wp2122_tmp", flex = root + "/InvestorRT/rtx/lsFlexLevels";
     mkdir(root.c_str(), 0755); mkdir((root + "/InvestorRT").c_str(), 0755); mkdir((root + "/InvestorRT/rtx").c_str(), 0755); mkdir(flex.c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
