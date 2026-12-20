@@ -1476,3 +1476,12 @@ Results: HG 9:27 Cob ONL -> 5.4310 (green block). GC 12/18 3:27 PM Rly -> 3671.0
 Tests: t_walk2125 (13 pass: + the HG Cob from the recorded trades; the made-up cases re-expected), and the P tests t_wp2122 t_poc2100 t_pin2123 t_bs2110 t_htfbig199 t_pbx2200 t_pw30_2127 t_tlpoc t_tpoc172 t_wb t_wpoc t_wpoc171 t_blk2136 t_px2120 t_lvl2133 t_cobt2134; version literals 2.13.7 in 34 tests. MinGW: 0 errors, the same 8-10 warnings as 2.13.6. No separate review agent (a small rule change).
 Also (08:13 "draw the left border of the block profile the same color as the zig zag , so i can quicktly asoociate the zig zag to its block profile"): wavePocLayout draws the block profile column's left border as one 2 px line, the column's full height, in the wave's ZigZag colour (bullish green C_UP, bearish red C_DN), over the boxes' 1 px edges; t_wb +2 checks (40 pass).
 Not verified: IRT's own volume at price (the HG numbers are the recorded trades) - check the HG 12/18 Cob's P line after the restart.
+
+## 2.13.8 (2026-12-20) - the POC label shows how far back it is
+
+Rassul 10:15 CT [GC Wed 12/16 7:51 PM Rly] "add the retracement amount like 58% to the blue poc line befoe p and rename p to poc , show mockup"; 10:17 "this is good enough" (the right-aligned label, mockup poc-label-mockup.html); 10:20 "y".
+
+- The blue line's label reads "<how far back>% POC <price> · <lots>" (3-hour charts: "<how far back>% POC <price>"), e.g. GC 12/16 "67% POC 3690.0 · 25", HG 12/18 9:27 AM Cob "74% POC 5.4310 · 54". How far back = (extreme - POC) / (extreme - origin), rounded to a whole percent (0% the extreme, 100% the origin). New helper wpPocText().
+- Placement unchanged: the label ends where the line ends (it can sit over a ratio, as he accepted).
+- Tests: t_walk2125 16 (+ GC "64% POC 3671.0" / bearish "64% POC 3673.7", HG "74% POC 5.4310"), t_htfbig199 39 (+ 3-hour label = "NN% POC price", no lots), t_wp2122 12 (the label drawn), t_pw30_2127 10, t_wb 40, t_wpoc, t_wpoc171 9, t_tlpoc 31, t_done2007 31, t_htl1993 37 (one timing flake on two runs, passes on rerun; untouched code), t_pin2123 9, t_poc2100 23. MinGW 0 errors, same warnings as 2.13.7. No separate review agent (label text only).
+- Not verified: the width on his chart (a longer label; the 3-hour placement still steps away from other labels).

@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.13.7";   // 2.13.7 (Rassul 2026-12-20 07:55 CT [HG Fri 12/18, the 9:27 AM Cob ONL 1.8x] "why is there no line from the plock profile green box for the cob ?  was there no busy price from 50-80?", 07:59 "yes", 08:04 "you need to find the 50-80% poc , first using the walk back method, then using the block method - which is finding the pice in the highlighted block, then just selecting the buisines price in that zone"): 08:08 "lets switch this up,  find the 50-80% poc , first using the block , then walk back , then busiest price": P is always 50-80% back - 1) the busiest price 50-80% back inside any highlighted block (08:10 "it can be any highlighted block": green or blue), 2) the walk-back: the first window whose POC is 50-80% back (a POC deeper than 80%, e.g. the sweep's own volume at the origin, no longer stops it), 3) the busiest price 50-80% back, 4) nothing traded there: the busiest deeper than 50%; (08:13 "draw the left border of the block profile the same color as the zig zag") the block profile's left border = a 2 px line in its ZigZag's colour (HG: 5.4255, 63 lots at the 9:06 sweep, -> 5.4310, 54 lots, 74% back, in the green 2.4x block = what held the 9:36 pullback)
+static const char* const VERSION = "2.13.8";   // 2.13.8 (Rassul 2026-12-20 10:15 CT [GC Wed 12/16 7:51 PM Rly] "add the retracement amount like 58% to the blue poc line befoe p and rename p to poc , show mockup", 10:17 "this is good enough" [the right-aligned label], 10:20 "y"): the blue line's label reads "<how far back>% POC <price> \xB7 <lots>" (3-hour: "<how far back>% POC <price>"), e.g. "67% POC 3690.0 \xB7 25"; placement unchanged (right end of the line)
+// was static const char* const VERSION = "2.13.7";   // 2.13.7 (Rassul 2026-12-20 07:55 CT [HG Fri 12/18, the 9:27 AM Cob ONL 1.8x] "why is there no line from the plock profile green box for the cob ?  was there no busy price from 50-80?", 07:59 "yes", 08:04 "you need to find the 50-80% poc , first using the walk back method, then using the block method - which is finding the pice in the highlighted block, then just selecting the buisines price in that zone"): 08:08 "lets switch this up,  find the 50-80% poc , first using the block , then walk back , then busiest price": P is always 50-80% back - 1) the busiest price 50-80% back inside any highlighted block (08:10 "it can be any highlighted block": green or blue), 2) the walk-back: the first window whose POC is 50-80% back (a POC deeper than 80%, e.g. the sweep's own volume at the origin, no longer stops it), 3) the busiest price 50-80% back, 4) nothing traded there: the busiest deeper than 50%; (08:13 "draw the left border of the block profile the same color as the zig zag") the block profile's left border = a 2 px line in its ZigZag's colour (HG: 5.4255, 63 lots at the 9:06 sweep, -> 5.4310, 54 lots, 74% back, in the green 2.4x block = what held the 9:36 pullback)
 // was static const char* const VERSION = "2.13.6";   // 2.13.6 (Rassul 2026-12-19 21:36 CT [6E Thu 12/17, Cob PDH / Cob PHL] "why do these cobs dont have block profiles", 22:25 "yes" to "keep profiles for the last 5 days instead (up to 40 waves)"): the 3-minute block profiles cover the last BLOCK_DAYS (5) RTH sessions, the newest WB_MAXW_LTF (40) Rly / Cob / BO waves (was: the last RTH session, 12)
 // was static const char* const VERSION = "2.13.5";   // 2.13.5 (Rassul 2026-12-19 21:21 CT "1) you can round it to 1.8 right ?" - the HG 12/18 9:21 AM BO in a 1.77x wave): the BO / BD against the hourly compares its wave ratio as the chart shows it, rounded to 1 decimal (1.75 and up = 1.8x)
 // was static const char* const VERSION = "2.13.4";   // 2.13.4 (Rassul 2026-12-19 20:26 CT "even if it is a lower high , it can be a test of  the sweep  because many times there is a sweep of a fresh level with stops and then multiple tests prior to a cob", 20:27 "Rest of the session", "Build now as Cob?", 20:28 "as long as the frist trade takes out the stops and then the cob high is abvoe the low of the uppivot"): a Cob can start at a TEST of an earlier fresh sweep (testOf), shown "Cob?"
@@ -2424,6 +2425,14 @@ inline int barAt(const Engine& D, long long t)
 inline bool primHit(const Prim& a, const Prim& b) { return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1; }
 // (1.99.0) capR = the column's right edge at most (the next column / a badge starts there), lineCap = the P line's end at most, block = what the
 // P label must not cover (the other columns, the ZigZag badges, labels already placed); all off by default (the 3-minute chart: unchanged)
+// (2.13.8, Rassul 2026-12-20 10:15 CT "add the retracement amount like 58% to the blue poc line befoe p and rename p to poc") the POC label:
+// how far back into the wave it sits (0% the extreme, 100% the origin) then "POC" and the price, e.g. "67% POC 3690.0"
+inline std::string wpPocText(const WavePoc& P, double tick)
+{
+    const double span = P.ext - P.org; std::string pct;
+    if (std::fabs(span) > 0 && std::isfinite(P.pocPx)) { const double r = (P.ext - P.pocPx) / span; if (std::isfinite(r)) pct = std::to_string((long long)std::lround(r * 100.0)) + "% "; }
+    return pct + "POC " + wpPrice(P.pocPx, tick);
+}
 inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double tick, int capR = INT_MAX, int lineCap = INT_MAX, const std::vector<Prim>* block = nullptr)
 {
     std::vector<Prim> out; if (!P.ok || !v.X || !v.Y || !(tick > 0) || P.s < v.first - 400) return out;
@@ -2453,7 +2462,7 @@ inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double t
     const unsigned CY = 0x0022D3EE; const int yp = (int)std::lround(v.Y(P.pocPx)); const int x0 = bxR + 1;
     const int xe = std::min(P.endBar >= 0 ? (int)std::lround(v.X(P.endBar)) : v.lastX, lineCap);
     if (xe > x0) { Prim l; l.k = 2; l.x0 = x0; l.x1 = xe; l.y0 = l.y1 = yp; l.col = CY; out.push_back(l); }
-    { const std::string s = v.htf ? "P " + wpPrice(P.pocPx, tick) : "P " + wpPrice(P.pocPx, tick) + " \xB7 " + wpVol(P.pocVol); const int w = v.textW ? v.textW(s) : (int)s.size() * 7;   // (1.82.0) 3-hour: the price only
+    { const std::string s = v.htf ? wpPocText(P, tick) : wpPocText(P, tick) + " \xB7 " + wpVol(P.pocVol); const int w = v.textW ? v.textW(s) : (int)s.size() * 7;   // (1.82.0) 3-hour: the price only
       Prim t; t.k = 1; t.plain = true; t.s = s; t.x1 = std::max(xe, x0 + w + 2); t.x0 = t.x1 - w - 2; t.y1 = yp - 2; t.y0 = t.y1 - v.textH; t.col = CY;
       if (block) {   // (1.99.0) 3-hour: the first place clear of the other columns / badges / labels - over the line's end, under it, further back along
           // the line (over, under), the price alone along the line, left of the column; none clear: where it was
@@ -2499,7 +2508,7 @@ inline std::vector<Prim> wavePocLayoutAll(const std::map<long long, WavePoc>& al
         for (const Prim& c : cols) if (c.x0 != sx[i]) block.push_back(c);
         block.insert(block.end(), placed.begin(), placed.end());
         const std::vector<Prim> Q = wavePocLayout(*L[i], v, tick, capR[i], lineCap, &block);
-        for (const Prim& q : Q) if (q.k == 1 && q.col == 0x0022D3EE) placed.push_back(q);   // its P label (with or without the "P ")
+        for (const Prim& q : Q) if (q.k == 1 && q.col == 0x0022D3EE) placed.push_back(q);   // its POC label ("67% POC 3690.0 \xB7 25", 3-hour price only)
         out.insert(out.end(), Q.begin(), Q.end()); }
     return out;
 }

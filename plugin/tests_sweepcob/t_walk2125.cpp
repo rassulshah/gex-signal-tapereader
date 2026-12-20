@@ -13,7 +13,7 @@ static swc::WavePoc wave(int dir, double org, double ext, const Bars& b) { swc::
     for (const auto& c : b) for (const auto& r : c) acc[r.first] += r.second; for (const auto& q : acc) P.rows.push_back({q.first * 0.1, q.second}); return P; }
 static Bars mirror(const Bars& b, long long sum) { Bars o; for (const auto& c : b) { o.emplace_back(); for (const auto& r : c) o.back().push_back({sum - r.first, r.second}); } return o; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.13.7", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.13.8", std::string("Price Wave ") + swc::VERSION);
     const Bars B15 = {{{36674,1},{36675,2},{36676,3},{36677,4},{36679,1},{36685,2},{36687,3},{36688,1},{36689,3},{36690,2},{36692,3},{36693,1},{36694,1},{36695,3},{36696,2},{36697,3},{36698,3}},
       {{36689,1},{36690,3},{36691,5},{36692,4},{36693,5},{36694,2},{36697,2}},
       {{36694,2},{36695,1},{36696,2},{36697,3},{36699,1},{36703,9},{36704,5},{36705,1},{36706,3},{36707,5},{36708,4},{36709,1},{36710,16},{36712,1},{36714,10}},
@@ -38,7 +38,8 @@ int main() {
         swc::WavePoc Q = wave(1, 3667.4, 3677.3, B15); swc::wavePocPick(Q, 0.1);
         chk(std::fabs(Q.pocPx - 3672.0) < 1e-6, "the whole-wave busiest 50-80% was 3672.0 (19 lots: the 3:39 candle added 9) - 2.12.4");
         const Bars M = mirror(B15, 36674 + 36773); swc::WavePoc R = wave(-1, 3677.3, 3667.4, M);
-        chk(swc::wavePocWalk(R, M, 0.1) && std::fabs(R.pocPx - (3667.4 + 3677.3 - 3671.0)) < 1e-6, "bearish mirror: P 3673.7"); }
+        chk(swc::wavePocWalk(R, M, 0.1) && std::fabs(R.pocPx - (3667.4 + 3677.3 - 3671.0)) < 1e-6, "bearish mirror: P 3673.7");
+        chk(swc::wpPocText(P, 0.1) == "64% POC 3671.0" && swc::wpPocText(R, 0.1) == "64% POC 3673.7", "(2.13.8) labels \"" + swc::wpPocText(P, 0.1) + "\" / bearish \"" + swc::wpPocText(R, 0.1) + "\""); }
     {   swc::WavePoc P = wave(1, 3661.2, 3674.8, B11); const bool ok = swc::wavePocWalk(P, B11, 0.1);
         chk(B11.size() == 8 && ok && std::fabs(P.pocPx - 3667.8) < 1e-6 && P.pocVol == 28 && P.why.find("highlighted block") != std::string::npos, "(2.13.7, 08:10 \"any highlighted block\") 11:33 AM Rly: P 3667.8 (28 lots, 51.5% back) in the blue 5.2x jump block 3666.9-3668.0 - the 1:27 PM pullback low 3668.0 held 2 ticks above it (the walk-back alone: 3665.6, his yellow line) (got " + std::to_string(P.pocPx) + ", " + P.why + ")"); }
     // made-up: wave 100 -> 112 (50% = 106, 80% = 102.4), ticks of 0.1
@@ -65,6 +66,7 @@ int main() {
         for (const auto& q : acc) P.rows.push_back({q.first * 0.0005, q.second});
         const bool okH = swc::wavePocWalk(P, H, 0.0005);
         chk(okH && std::fabs(P.pocPx - 5.431) < 1e-9 && P.pocVol == 54 && P.why.find("highlighted block") != std::string::npos,
-            "HG 9:27 AM Cob ONL: P 5.4310 (54 lots, 74% back, in the green block) - not the 9:06 sweep's 5.4255 (got " + std::to_string(P.pocPx) + ", " + P.why + ")"); }
+            "HG 9:27 AM Cob ONL: P 5.4310 (54 lots, 74% back, in the green block) - not the 9:06 sweep's 5.4255 (got " + std::to_string(P.pocPx) + ", " + P.why + ")");
+        chk(swc::wpPocText(P, 0.0005) == "74% POC 5.4310", "(2.13.8) HG label \"" + swc::wpPocText(P, 0.0005) + "\" (his chart: \"74% POC 5.4310 \xB7 54\")"); }
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

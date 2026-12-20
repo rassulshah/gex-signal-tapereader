@@ -16,7 +16,7 @@ static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS
 static void burn(double s) { const std::clock_t a = std::clock(); volatile double x = 0; while ((double)(std::clock() - a) / CLOCKS_PER_SEC < s) x += 1; }
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0); setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.13.7", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.13.8", std::string("Price Wave ") + swc::VERSION);
     auto H = [](bool mode, int spb) { swc::Engine E; E.htfMode = mode; E.setMarket("GC", 0.1, spb); return E.htf(); };
     chk(H(true, 1800) && H(true, 3600) && H(true, 10800), "lsPriceWaveHTF: the 3-hour rules on 30-min, 60-min and 3-hour charts");
     chk(!H(true, 900) && !H(true, 180), "15-min and 3-min charts: not");
@@ -39,7 +39,7 @@ int main() {
     chk(S && S->E.htf() && S->E.perSec == 3600, "the engine runs the 3-hour rules on the 60-minute chart");
     int piv = 0, p = 0, ratio = 0; for (const mock::Draw& d : gc.draws) if (d.type == "text") { const std::string& s = d.text;
         if (s.size() >= 6 && s.find('.') == s.size() - 2 && s.find_first_not_of("0123456789.") == std::string::npos) ++piv;   // a GC pivot price, 1 decimal ("3739.1")
-        if (s.rfind("P ", 0) == 0) ++p; if (s.size() >= 2 && s.back() == 'x' && s[0] >= '0' && s[0] <= '9') ++ratio; }
+        if (s.find("% POC ") != std::string::npos) ++p; if (s.size() >= 2 && s.back() == 'x' && s[0] >= '0' && s[0] <= '9') ++ratio; }
     chk(piv >= 8, "the ZigZag pivots carry their prices, 1 decimal (" + std::to_string(piv) + ")");
     chk(p >= 1 && ratio >= 4, "block profiles with their box ratios and P (" + std::to_string(p) + " P, " + std::to_string(ratio) + " ratios)");
     bool noRatio = true; if (S) for (const swc::Wave& w : S->V.W) (void)w; for (const mock::Draw& d : gc.draws) if (d.type == "text" && (d.text == "Cob" || d.text == "Lvp")) noRatio = false;

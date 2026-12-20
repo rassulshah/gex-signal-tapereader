@@ -53,8 +53,9 @@ int main() {
         chk(ok && B.size() == 12 && hl >= 2 && P.pocPx >= 6990.50 && P.pocPx <= 7094.125, "the up wave's 12 boxes, highlighted ones, P in its lower half (" + std::to_string(P.pocPx) + ")");
         swc::View vw; vw.l = 0; vw.t = 0; vw.r = 1240; vw.b = 760; vw.first = 0; vw.last = 79; vw.bw = 12; vw.htf = true; vw.X = [](int j) { return 16.0 + j * 12; }; vw.Y = [](double p) { return 10 + (7600 - p) * 0.9; };
         vw.textW = [](const std::string& s) { return (int)s.size() * 7; }; vw.lastX = 16 + 79 * 12 + 7;
-        const std::vector<swc::Prim> L = swc::wavePocLayout(P, vw, 0.25); int pl = 0; std::string pt; for (const auto& q : L) if (q.s.rfind("P ", 0) == 0) { ++pl; pt = q.s; }
-        chk(!L.empty() && pl == 1 && pt.find("\xB7") == std::string::npos, "drawn: boxes + one compact P label (" + pt + ")"); }
+        const std::vector<swc::Prim> L = swc::wavePocLayout(P, vw, 0.25); int pl = 0; std::string pt; for (const auto& q : L) if (q.s.find("% POC ") != std::string::npos) { ++pl; pt = q.s; }
+        chk(!L.empty() && pl == 1 && pt.find("\xB7") == std::string::npos, "drawn: boxes + one compact POC label (" + pt + ")");
+        chk(pt == swc::wpPocText(P, 0.25) && pt.find("% POC ") > 0 && pt.find("% POC ") <= 3, "(2.13.8) 3-hour label = \"<NN>% POC <price>\", no lots (" + pt + ")"); }
     // bad input
     { swc::Engine Z; Z.htfMode = true; Z.setMarket("ES", 0.25, 10800); chk(!swc::bigWave(Z, 0) && swc::blockWaves(Z).empty(), "no candles: nothing"); }
     chk(!swc::bigWave(T, T.W.size() + 5), "out of range: false");
@@ -122,6 +123,6 @@ int main() {
             for (size_t i = 0; same && i < old.size(); ++i) { const swc::Prim& a = old[i]; const swc::Prim& b = nw[i]; same = a.k == b.k && a.x0 == b.x0 && a.x1 == b.x1 && a.y0 == b.y0 && a.y1 == b.y1 && a.s == b.s && a.col == b.col; }
             chk(same && !old.empty(), "not a 3-hour chart: the profiles drawn exactly as 1.98.0"); }
     }
-    chk(std::string(swc::VERSION) == "2.13.7", "version 1.99.3");
+    chk(std::string(swc::VERSION) == "2.13.8", "version 1.99.3");
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

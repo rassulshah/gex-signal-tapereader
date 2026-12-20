@@ -16,7 +16,7 @@ static int np = 0, nf = 0;
 static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS" : "FAIL", m.c_str()); c ? ++np : ++nf; }
 int main() {
     setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.13.7" && swc::WP_BUDGET_BARS == 1500, std::string("Price Wave ") + swc::VERSION + ", budget " + std::to_string(swc::WP_BUDGET_BARS) + " candles an update");
+    chk(std::string(swc::VERSION) == "2.13.8" && swc::WP_BUDGET_BARS == 1500, std::string("Price Wave ") + swc::VERSION + ", budget " + std::to_string(swc::WP_BUDGET_BARS) + " candles an update");
     const std::string root = "wp2122_tmp", flex = root + "/InvestorRT/rtx/lsFlexLevels";
     mkdir(root.c_str(), 0755); mkdir((root + "/InvestorRT").c_str(), 0755); mkdir((root + "/InvestorRT/rtx").c_str(), 0755); mkdir(flex.c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
@@ -48,8 +48,8 @@ int main() {
     chk(kR >= 0 && S->V.W[(size_t)kR].rly, "the 10:09 -> 10:27 AM wave is a Rly");
     if (kR >= 0) { const auto it = S->wpAll.find(t1009); const bool ok = it != S->wpAll.end() && it->second.ok;
         chk(ok && it->second.pocPx >= 3653.3 - 1e-6 && it->second.pocPx <= 3661.8 + 1e-6, "its P is between the origin 3653.3 and the 50% 3661.8 (" + (ok ? std::to_string(it->second.pocPx) : std::string("none")) + ")");
-        bool lab = false; if (ok) { const std::string want = "P " + swc::wpPrice(it->second.pocPx, gc.tick); for (const mock::Draw& d : gc.draws) if (d.type == "text" && d.text.compare(0, want.size(), want) == 0) lab = true; }
-        chk(lab, "its P label is drawn on the chart"); }
+        bool lab = false; if (ok) { const std::string want = swc::wpPocText(it->second, gc.tick) + " \xB7 "; for (const mock::Draw& d : gc.draws) if (d.type == "text" && d.text.compare(0, want.size(), want) == 0) lab = true; }
+        chk(lab, "(2.13.8) its label \"<NN>% POC <price> \xB7 <lots>\" is drawn on the chart"); }
     // the P of the Tpoc for every finished wave of the last 600 candles in the same update, and the live view rebuilt with them at once
     { int need = 0, have = 0; const int nE = (int)S->E.B.size(); const long long tc = S->E.B[(size_t)std::max(0, nE - 600)].t;
       for (size_t k = 0; k < S->V.W.size(); ++k) { const swc::Wave& w = S->V.W[k]; if (!swc::parW(w) || !swc::waveDone(S->V, k) || w.s < 0 || w.e <= w.s || w.e >= nE) continue;
