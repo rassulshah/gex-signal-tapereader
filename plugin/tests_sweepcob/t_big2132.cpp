@@ -17,7 +17,7 @@ static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS
 static std::vector<swc::Bar> bars(const char* f) { std::vector<swc::Bar> B; std::ifstream in(f); swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) B.push_back(b); return B; }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.13.4", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.13.5", std::string("Price Wave ") + swc::VERSION);
     chk(swc::BRK_BIG && std::fabs(swc::BRK_BIG_DR - 1.8) < 1e-12 && swc::BRK_BIG_VWAP && swc::BRK_FLIP && !swc::CBO_ON, "the switches: BRK_BIG 1.8x + the VWAP close, BRK_FLIP, no CBO");
     const std::vector<swc::Bar> X = bars("hg3m_1211_1218.txt"); chk(X.size() == 2529, "fixture " + std::to_string(X.size()));
     swc::Engine E; E.setMarket("HG", 0.0005, 180); for (const auto& b : X) E.addBar(b);
@@ -70,7 +70,7 @@ int main() {
         chk(y1 < 0, "the hourly against it: the BO / BD of the " + std::to_string(smallDr).substr(0, 4) + "x wave stays hidden");
         chk(y2 >= 0, "the hourly with it: shows (" + std::to_string(y2) + ")"); }
     {   const std::string h = [] { std::ifstream i("../SweepCobLogic.h", std::ios::binary); std::stringstream s; s << i.rdbuf(); return s.str(); }();
-        chk(h.find("if (BRK_BIG) for (const BrkSig& g : brk) { if (bdBars.count(g.bar)") != std::string::npos && h.find("if (w.dr >= BRK_BIG_DR - 1e-9 && (!BRK_BIG_VWAP || vwapClose(E, w))) bdBars.insert(g.bar); break;") != std::string::npos, "the source: the 1.8x + VWAP-close exception adds to the drawn BO / BD candles"); }
+        chk(h.find("if (BRK_BIG) for (const BrkSig& g : brk) { if (bdBars.count(g.bar)") != std::string::npos && h.find("if (brkBigDr(w.dr) && (!BRK_BIG_VWAP || vwapClose(E, w))) bdBars.insert(g.bar); break;") != std::string::npos, "the source: the 1.8x + VWAP-close exception adds to the drawn BO / BD candles"); }
     S->alMs = -100000; x->destroy(); delete x;
     std::printf("t_big2132: %d pass, %d fail\n", np, nf);
     return nf ? 1 : 0;

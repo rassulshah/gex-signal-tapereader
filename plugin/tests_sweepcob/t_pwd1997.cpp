@@ -28,7 +28,7 @@ int main() {
     mkdir(root.c_str(), 0755); mkdir((root + "/InvestorRT").c_str(), 0755); mkdir((root + "/InvestorRT/rtx").c_str(), 0755); mkdir(flex.c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
     const std::string key = bb::key("LRA_PWR_", "ES", 86400, std::string());
-    chk(std::string(SWC_NAME) == "PriceWaveDaily" && std::string(swc::VERSION) == "2.13.4", "lsPriceWaveDaily 2.0.3");
+    chk(std::string(SWC_NAME) == "PriceWaveDaily" && std::string(swc::VERSION) == "2.13.5", "lsPriceWaveDaily 2.0.3");
     mock::Host es; es.symbol = "ESH7"; es.root = "ES"; es.chart = "esD"; es.seconds = 86400; es.tick = 0.25f; es.barW = 3; es.priceBase = 7050.0f; mock::current = &es;
     load(es, "d_es_1215.txt"); chk(es.bars.size() > 400, "the ES daily candles: " + std::to_string(es.bars.size()));
     es.visFrom = (int)es.bars.size() - 10; es.visTo = (int)es.bars.size() - 1; swcTestClock = (long long)es.bars.back().time;

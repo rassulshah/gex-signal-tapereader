@@ -20,7 +20,7 @@ static void load(mock::Host& h, const char* f) { std::ifstream in(f); long long 
     while (in >> t >> o >> hi >> l >> c >> v) { mock::Bar b; b.time = (unsigned long)t; b.open = (float)o; b.high = (float)hi; b.low = (float)l; b.close = (float)c; b.volume = (unsigned long)v; h.bars.push_back(b); } }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.13.4", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.13.5", std::string("Price Wave ") + swc::VERSION);
     // ---- 1. the hour of a candle (END time)
     {   const long long h9 = 1797580800LL - 3600;   // 12-18 7:00 AM as local seconds
         chk(swc::hrKey(h9 + 3600) == h9 / 3600 && swc::hrKey(h9 + 180) == h9 / 3600 && swc::hrKey(h9 + 3780) == h9 / 3600 + 1, "a candle ending 8:00 AM is in the 7-8 AM hour, one ending 8:03 in the next");
@@ -97,7 +97,7 @@ int main() {
         auto drawn = [&](std::map<std::string, int>* by = nullptr) { fit(); es.draws.clear(); x->draw(); int c = 0; for (const auto& d : es.draws) if (d.type == "text" && names.count(d.text)) { ++c; if (by) (*by)[d.text]++; } return c; };
         auto cobsIn = [&]() { int c = 0; for (const auto& d : es.draws) if (d.type == "text" && (d.text == "Cob" || d.text == "Cob?")) ++c; return c; };   // (2.13.4) a drawn Cob's own break badge (BO / BD) has no hourly gate (gateC), as its Cob
         auto bigIn = [&]() { const swc::Engine& V = S->vOk ? S->V : S->E; int c = 0; const int a = es.visFrom - S->off, z = es.visTo - S->off;   // (2.13.2) BO / BD candles in view in a 1.8x+ wave: shown whatever the hour
-            for (const swc::BrkSig& g : swc::brkSignals(S->E)) { if (g.bar < a || g.bar > z) continue; for (const swc::Wave& w : V.W) if (w.dir == g.dir && w.s < g.bar && g.bar <= w.e) { if (w.dr >= swc::BRK_BIG_DR - 1e-9 && swc::vwapClose(V, w)) ++c; break; } } return c; };
+            for (const swc::BrkSig& g : swc::brkSignals(S->E)) { if (g.bar < a || g.bar > z) continue; for (const swc::Wave& w : V.W) if (w.dir == g.dir && w.s < g.bar && g.bar <= w.e) { if (swc::brkBigDr(w.dr) && swc::vwapClose(V, w)) ++c; break; } } return c; };
         auto expRly = [&](const aln::Tl& T, bool hourly) { const swc::Engine& V = S->vOk ? S->V : S->E; int c = 0; const int a = es.visFrom - S->off, z = es.visTo - S->off;
             for (const swc::Wave& w : V.W) { if (w.e < a || w.e > z || !w.rly || w.cob) continue; const long long te = V.B[(size_t)w.e].t; if (hourly ? swc::hrShow(T, te, w.dir) : aln::show(T, te, w.dir)) ++c; } return c; };
         {   std::map<std::string, int> by; drawn(&by); const int want = expRly(S->tl1, true);

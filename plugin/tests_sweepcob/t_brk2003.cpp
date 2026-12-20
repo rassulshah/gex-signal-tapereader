@@ -33,7 +33,7 @@ static std::set<Sig> ref(const swc::Engine& E) {   // straight from the words: e
     return o; }
 static std::set<Sig> got(const swc::Engine& E) { std::set<Sig> o; for (const auto& g : swc::brkSignals(E)) o.insert(std::make_tuple(g.bar, g.dir, g.piv)); return o; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.13.4" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
+    chk(std::string(swc::VERSION) == "2.13.5" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
     struct Fx { const char* f; const char* m; double tick; } FX[2] = { { "eu3m_1216.txt", "EU", 0.00005 }, { "es3m_align_1211.txt", "ES", 0.25 } };
     for (const Fx& fx : FX) {
         const auto B = load(fx.f); swc::Engine E; E.setMarket(fx.m, fx.tick, 180); for (const auto& b : B) E.addBar(b);
@@ -90,7 +90,7 @@ int main() {
         v.X = [a](int j) { return 20.0 + (j - a) * 12.0; }; v.Y = [lo, hi](double p) { return 40.0 + (hi - p) / (hi - lo) * 1900.0; }; v.textW = [](const std::string& s) { return (int)s.size() * 7 + 2; }; v.lastX = (int)v.X(n - 1) + 7;
         auto count = [&](const std::string& s) { int c = 0; for (const auto& p : swc::zigLayout(E, v, nullptr)) if (p.k == 1 && p.s == s && !p.brk) ++c; return c; };   // (2.7.2) not the Rly's break badge (also BO / BD now)
         // (2.13.2) BRK_BIG: a BO / BD whose wave is 1.8x+ shows whatever the gate - against the gate only those may be drawn
-        std::set<int> big; for (const auto& g : G) if (g.bar >= a) for (const swc::Wave& w : E.W) if (w.dir == g.dir && w.s < g.bar && g.bar <= w.e) { if (w.dr >= swc::BRK_BIG_DR - 1e-9) big.insert(g.bar); break; }
+        std::set<int> big; for (const auto& g : G) if (g.bar >= a) for (const swc::Wave& w : E.W) if (w.dir == g.dir && w.s < g.bar && g.bar <= w.e) { if (swc::brkBigDr(w.dr)) big.insert(g.bar); break; }
         auto onBig = [&](const std::string& s) { int c = 0, off = 0; for (const auto& p : swc::zigLayout(E, v, nullptr)) if (p.k == 1 && p.s == s && !p.brk) { ++c; bool ok = false;
                 for (int j : big) if (std::abs((int)std::lround(v.X(j)) - (p.x0 + p.x1) / 2) <= 8) { ok = true; break; } if (!ok) ++off; } return std::make_pair(c, off); };
         v.gate = [](long long, int d) { return d < 0; }; const int bdOnly = count("BD"); const auto boAg = onBig("BO");

@@ -19,7 +19,7 @@ static std::vector<swc::Bar> bars(const char* f) { std::vector<swc::Bar> B; std:
 static bool sigAt(const std::vector<swc::BrkSig>& BS, const swc::Engine& E, long long t, swc::BrkSig& out) { for (const auto& g : BS) if (E.B[(size_t)g.bar].t == t) { out = g; return true; } return false; }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.13.4", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.13.5", std::string("Price Wave ") + swc::VERSION);
     chk(swc::BRK_SWEPT, "BRK_SWEPT on");
     // CL Fri 12/18 9:54 AM BD (logic)
     {   const std::vector<swc::Bar> X = bars("cl3m_1211_1218.txt"); chk(X.size() == 2592, "CL fixture " + std::to_string(X.size()));
@@ -55,7 +55,12 @@ int main() {
     if (okh) { const int j = gh.bar; view(j); aln::Tl G; G.curK = 0; G.hNow = 1; S->tl1 = G; S->alMs = swcSteady() + 100000; hg.draws.clear(); x->draw();
         const int xc = 50 + (j + S->off - hg.xFrom) * hg.barW; int y1 = -1, y2 = -1, yOpen = -1;
         for (const auto& d : hg.draws) if (d.type == "text" && std::abs(d.x - xc) < 30) { if (d.text == "BO") y1 = d.y; else if (d.text == "ONL") y2 = d.y; else if (d.text == "Open") yOpen = d.y; }
-        chk(y1 >= 0 && y2 > y1 && yOpen < 0, "drawn (hourly with it): BO, then ONL under it, no Open (" + std::to_string(y1) + ", " + std::to_string(y2) + ")"); }
+        chk(y1 >= 0 && y2 > y1 && yOpen < 0, "drawn (hourly with it): BO, then ONL under it, no Open (" + std::to_string(y1) + ", " + std::to_string(y2) + ")");
+        // (2.13.5, Rassul 21:21 CT "you can round it to 1.8 right ?") its wave is 1.77x: rounded 1.8x, so against the hourly it shows too
+        G.hNow = -1; S->tl1 = G; S->alMs = swcSteady() + 100000; hg.draws.clear(); x->draw(); int ya = -1;
+        for (const auto& d : hg.draws) if (d.type == "text" && std::abs(d.x - xc) < 30 && d.text == "BO") ya = d.y;
+        chk(ya >= 0, "(2.13.5) the hourly against it: the 1.77x wave rounds to 1.8x - the BO shows (" + std::to_string(ya) + ")"); }
+    chk(!swc::brkBigDr(1.74) && swc::brkBigDr(1.75) && swc::brkBigDr(1.77) && swc::brkBigDr(1.8) && swc::brkBigDr(3.0) && !swc::brkBigDr(NAN), "(2.13.5) brkBigDr: 1.74 no, 1.75 / 1.77 / 1.8 yes");
     {   std::ifstream in("../SweepCobLogic.h"); std::string h((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         chk(h.find("l2 = brkLabel(E0, E, g);") != std::string::npos, "the source: the badge's line 2 comes from brkLabel"); }
     S->alMs = -100000; x->destroy(); delete x;

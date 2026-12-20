@@ -19,7 +19,7 @@ static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS
 static std::vector<swc::Bar> bars(const char* f) { std::vector<swc::Bar> B; std::ifstream in(f); swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) B.push_back(b); return B; }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.13.4", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.13.5", std::string("Price Wave ") + swc::VERSION);
     chk(!swc::BRK_VWAP && swc::COB_HH_ON && !swc::COB_GATE_HR, /* (2.13.1) the higher high ON */ "the switches: BO without the VWAP close; the Cob's higher high and hourly rotation off (the 60-minute close kept)");
     const std::vector<swc::Bar> X = bars("hg3m_1211_1218.txt"); chk(X.size() == 2529, "fixture HG 3-min Dec 11 5 PM - Dec 18 4 PM: " + std::to_string(X.size()));
     swc::Engine E; E.setMarket("HG", 0.0005, 180); for (const auto& b : X) E.addBar(b);
@@ -68,7 +68,7 @@ int main() {
         auto texts = [&]() { fit(); hg.draws.clear(); x->draw(); std::map<std::string, int> T; for (const auto& d : hg.draws) if (d.type == "text") T[d.text]++; return T; };
         chk(S->tl1Ok && swc::hrAt(S->tl1, t921) < 0, "the real hourly colour at 9:21 AM: red");
         std::map<std::string, int> a = texts(); auto boAt = [&](const std::string& w) { int y = -1; for (const auto& d : hg.draws) if (d.type == "text" && d.text == w && std::abs(d.x - (50 + (j - hg.xFrom) * hg.barW)) < 30) y = d.y; return y; };
-        chk(a["CBO?"] == 0 && boAt("BO") < 0, "the hour red: no BO on the 9:21 candle, no CBO? anywhere");
+        chk(a["CBO?"] == 0 && boAt("BO") >= 0, "the hour red: (2.13.5, Rassul 21:21 \"you can round it to 1.8\") the 9:21 BO shows - its 1.77x wave rounds to 1.8x, a VWAP close; no CBO? anywhere");
         aln::Tl G; G.curK = 0; G.hNow = 1; S->tl1 = G; S->alMs = swcSteady() + 100000;
         std::map<std::string, int> b = texts(); chk(!swc::CBO_ON && b["CBO?"] == 0 && b["CBD?"] == 0 && boAt("BO") >= 0, "(2.13.1, 17:40 \"get rid of cbo\") the hour green (test timeline): the 9:21 candle reads BO - no CBO? (" + std::to_string(b["CBO?"]) + ")");
         const bool onIt = boAt("BO") >= 0;
@@ -77,7 +77,7 @@ int main() {
             const float yLow = (float)hg.paneBottom - (hg.bars[(size_t)j].low - hg.priceBase) * hg.ppp, yHigh = (float)hg.paneBottom - (hg.bars[(size_t)j].high - hg.priceBase) * hg.ppp;
             const int yT = boAt("BO");
             chk(swc::BRK_FLIP && yT > (int)yLow && yT > (int)yHigh, "(2.13.1) the BO badge under the 9:21 candle (text y " + std::to_string(yT) + " > low y " + std::to_string((int)yLow) + ")"); }
-        G.hNow = -1; S->tl1 = G; std::map<std::string, int> c = texts(); chk(c["CBO?"] == 0 && c["CBD?"] == 0 && boAt("BO") < 0, "the hour red (test timeline): no BO on the 9:21 candle");
+        G.hNow = -1; S->tl1 = G; std::map<std::string, int> c = texts(); chk(c["CBO?"] == 0 && c["CBD?"] == 0 && boAt("BO") >= 0, "the hour red (test timeline): (2.13.5) the 9:21 BO shows (1.77x rounds to 1.8x)");
         {   // (15:38 "so keep the cob but just identify the cbo in it") a drawn Cob keeps its Cob badge; its breakout candle reads CBO? / CBD?
             const swc::Engine& V = S->vOk ? S->V : S->E; int kc = -1, bar = -1;
             for (size_t k = 0; k < V.W.size() && kc < 0; ++k) { const swc::Wave& w = V.W[k]; if (!w.cob) continue;

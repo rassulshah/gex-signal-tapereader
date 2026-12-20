@@ -1429,3 +1429,14 @@ you understand?"; answers: a test = trades back through the level (superseded at
   bullish Cob?, its BO counted with it), t_gate2000 (the Cob box check counted the Cobs before reading the box - always 0; now the same Cobs
   as the ungated window, the Signal chip may be a Cob: 2.4.0 "no rotation gate").
   t_stops2100: test Cobs off (Engine::cobTest = false) - its checks are the stops rule of the regular Cob. All 35 related tests pass.
+
+## Price Wave 2.13.5 (2026-12-19 evening) - the 1.8x line on the ratio as shown
+
+Rassul 21:20 CT "what is 1) ?" (the BO / BD size line: the HG Fri 9:21 AM BO hidden, its wave 1.77x), 21:21 "1) you can round it to 1.8 right ?"
+
+- A BO / BD against the hourly: its wave's ratio rounded to 1 decimal, as the chart shows it, must be 1.8x+ (brkBigDr: 1.75 and up), with the VWAP
+  close as before. HG 12/18 9:21 AM BO (1.77x, swept ONL) now shows against the hourly: BO / ONL / 1.5x.
+- Study (Sep 15 - Dec 18, 7 markets, against the hourly with the VWAP close): 1.8x+ 792 signals 36% Fail (halves 38 / 34); 1.7x+ 850, 36% (38 / 33);
+  the rounding (1.75+) sits between them.
+- Tests: t_lvl2133 + 2 checks (17 pass), t_big2132 / t_brk2003 / t_hr2129 use brkBigDr; t_cbo2130: the HG 9:21 BO now shows with the hour red.
+  11 related tests pass.
