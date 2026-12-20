@@ -1389,3 +1389,21 @@ wave stays hidden, BO under / BD over the candle, the badge reads BD / PhrL / 3.
 and the close, else Swing / the prior hour); t_brk2003 34, t_hr2129 44, t_ovr2005 24 (their gate checks now allow the 1.8x + VWAP BO / BD);
 t_cbo2130 25, t_bs2110 20, t_pbx2200 13, t_wb 38, t_bo231 13, t_done2007 31, t_gate2000 30, t_dt1994 46, t_cob2126 50, t_cobd2004 77,
 t_cobsr260 9 - all pass. MinGW 0 errors, the same warnings as 2.13.1.
+
+## Price Wave 2.13.3 (2026-12-19 evening) - the BO / BD badge names the swept level first
+
+Rassul 19:34 CT "did yo uwork on updating the breakouts to include the level .. give some example"; 19:37 "what would it be for eth cl example
+and the earlier hg exampel i gave you"; 19:40 "i'll go with your recommendation" (rule B: the level swept at the turn before the break first,
+then the level the candle closed through, then "Swing").
+
+- Line 2 of the BO / BD badge = brkLabel: brkSwept first, else brkLevel (2.13.2), else "Swing".
+- brkSwept: the turns looked at are the origins of the waves of the break's direction, from the wave that made the broken swing (it ends at the
+  swing's pivot) up to the break; the latest whose origin swept a level (sweptBy) names it the way a Cob names its level (cobKey: ON > London >
+  Asia > day > week).
+- CL Fri 12/18 9:54 AM BD: was "Swing" -> now "PDH" (the 9:24 high, 81.53, swept R1 / PDH / PFH; the 9:39 lower high swept nothing).
+- HG Fri 12/18 9:21 AM BO: was "Open" -> now "ONL" (the 9:09 low, 5.4255, swept ONL / LonLO / AsiaLO / PHL). It stays hidden while the hourly
+  is against it: its wave is 1.77x, under the 1.8x line.
+- In the HG Dec 11-18 fixture 11 of 140 BO / BDs get a swept level; the rest keep the 2.13.2 label.
+- Switch: BRK_SWEPT (true). New test t_lvl2133 (15 pass, fixtures hg3m_1211_1218.txt and the new cl3m_1211_1218.txt); t_big2132 reads
+  line 2 through brkLabel.
+- Not verified on his IRT yet: check a BO / BD badge after the restart.

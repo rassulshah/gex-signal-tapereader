@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.13.2";   // 2.13.2 (Rassul 2026-12-19 18:11-18:18 CT, CL 9:54 AM BD hidden by the green hourly: "i think we need an exception to show bo or bd after a sweep", "what if showing the BD only when it is part of a big wave ? like in this case it is 1.8", "do it and build"; 18:34 "a big wave that has within it a close that takes out the session vwap", "the second line of the breakout or breakdown can mention the type of level and the current ratio ... moved to the third line"): BRK_BIG - a BO / BD against the hourly shows once its wave reaches 1.8x and a candle of it closed beyond the Session VWAP (789, Fail 36%, 1.33 first 51%); the BO / BD badge: line 2 = the level it broke (brkLevel, else Swing), line 3 = its Thrust (study 7 markets Sep 15 - Dec 18: 984, Fail 37% / 1.33 first 50% vs the hourly-aligned BOs 52% / 45%; the sweep exception 295, 56%, halves 66 / 47 - not built)
+static const char* const VERSION = "2.13.3";   // 2.13.3 (Rassul 2026-12-19 19:37 CT "what would it be for eth cl example and the earlier hg exampel i gave you", 19:40 "i'll go with your recommendation"): line 2 of the BO / BD badge names the key level swept at the turn before the break first (brkSwept: CL 12/18 9:54 BD -> PDH, swept by the 9:24 high; HG 12/18 9:21 BO -> ONL, swept by the 9:09 low), then the level it closed through (brkLevel), then "Swing"
+// was static const char* const VERSION = "2.13.2";   // 2.13.2 (Rassul 2026-12-19 18:11-18:18 CT, CL 9:54 AM BD hidden by the green hourly: "i think we need an exception to show bo or bd after a sweep", "what if showing the BD only when it is part of a big wave ? like in this case it is 1.8", "do it and build"; 18:34 "a big wave that has within it a close that takes out the session vwap", "the second line of the breakout or breakdown can mention the type of level and the current ratio ... moved to the third line"): BRK_BIG - a BO / BD against the hourly shows once its wave reaches 1.8x and a candle of it closed beyond the Session VWAP (789, Fail 36%, 1.33 first 51%); the BO / BD badge: line 2 = the level it broke (brkLevel, else Swing), line 3 = its Thrust (study 7 markets Sep 15 - Dec 18: 984, Fail 37% / 1.33 first 50% vs the hourly-aligned BOs 52% / 45%; the sweep exception 295, 56%, halves 66 / 47 - not built)
 // was static const char* const VERSION = "2.13.1";   // 2.13.1 (17:40 CT "i think get rid of cbo , we already have breakout": CBO_ON off - the badge reads BO / BD) (Rassul 2026-12-19 17:17 CT "update so that cob is required to make a higher high": COB_HH_ON on - a Cob's pivot beyond the swing the decline into its sweep began at; 17:21 CT 6E screenshot "i need to see the breaks clearly and i think the badge is interfering withother badges, so put the breakdown badge above the bar and vice versa": BRK_FLIP - the BD / CBD badge over its candle, the BO / CBO badge under it)
 // was static const char* const VERSION = "2.13.0";   // 2.13.0 (Rassul 2026-12-19 14:39-14:48 CT "what if rule 3 was changed to aligned with the hourly rotation", "lets do it so it has a breakout", "i think we should alos require a cob to make a higher high  for bullish and a lower low for bearish. add the condition", "so im going to be lookin for a sweep that leads to a breakout or a cob that makes a higher high , both need to be aligned with the hourly and hold the pullback ... we will call the breakout that is coming from the sweep a CBO"; form: CBO sweep "Like the Cob", higher high "The high it fell from", Cob hourly "Hourly rotation", pullback "Mark the hold"): the BO / BD candle no longer needs the Session VWAP close (BRK_VWAP); a BO / BD wave whose origin swept a key level with its stops reads CBO / CBD (Wave::cbo); a Cob makes a higher high / lower low (COB_HH_ON, makesHH) and is drawn when the hourly colour points its way (COB_GATE_HR, hrTimelineOf) instead of the 60-minute close
 // was static const char* const VERSION = "2.12.9";   // 2.12.9 (Rassul 2026-12-19 13:45 CT "update the 3hr rotatin to instead be the hourly instead."): on the 3-minute chart the rotation gate (Rly, BO / BD, their pullback tests, Buy / Sell, break line, TgPoc, Tpoc / TLpoc arrows), the Signal chip's Rly and the Trend chip's second arrow use the HOURLY colour (hrKey .. hrReader) instead of the 3-hour; the Price Wave pane reads it from LRA_ALN1_<MKT>; the 3-hour timeline is still worked out and posted (LRA_ALN_) for lsBreakout / lsCobSignal
@@ -1645,6 +1646,26 @@ inline std::string brkLevel(const Engine& E, const BrkSig& g) {
         const int rk = brokeRank(q.first); if (rk < br) { br = rk; best = q.first; } }
     return best.empty() ? std::string("Swing") : best;
 }
+// (2.13.3, Rassul 2026-12-19 19:37 - 19:40 CT) line 2 of the BO / BD badge: the key level swept at the turn before the break comes first. The turns
+// looked at: the origins of the waves of the break's direction from the one that made the broken swing (the wave ending at g.pivBar) up to the break;
+// the latest whose origin swept a level (sweptBy) names it, as a Cob names its level (cobKey: ON > London > Asia > day > week). CL 12/18 9:54 BD: the
+// 9:24 high swept R1 / PDH / PFH, the 9:39 lower high nothing -> "PDH"; HG 12/18 9:21 BO: the 9:09 low swept ONL / LonLO / AsiaLO / PHL -> "ONL".
+// Empty = no sweep at those turns (the badge then names the level it closed through, brkLevel, else "Swing").
+static const bool BRK_SWEPT = true;
+inline std::string brkSwept(const Engine& V, const BrkSig& g) {
+    const int n = (int)V.B.size(); if (g.bar < 0 || g.bar >= n || g.pivBar < 0 || g.pivBar >= n) return std::string();
+    int from = -1; for (const Wave& w : V.W) if (w.dir == g.dir && w.e == g.pivBar && w.s >= 0) { from = w.s; break; }
+    if (from < 0) return std::string();
+    std::string best; int bs = -1;
+    for (const Wave& w : V.W) { if (w.dir != g.dir || w.s < from || w.s >= g.bar || w.s <= bs) continue;
+        const std::string lv = V.sweptBy(w); if (lv.empty()) continue; Wave q = w; q.lv = lv; const std::string k = cobKey(q); if (!k.empty()) { best = k; bs = w.s; } }
+    return best;
+}
+// the badge's line 2: the swept level (brkSwept, on the live view V), else the level it closed through (brkLevel, on E0), else "Swing"
+inline std::string brkLabel(const Engine& E0, const Engine& V, const BrkSig& g) {
+    if (BRK_SWEPT) { const std::string a = brkSwept(V, g); if (!a.empty()) return a; }
+    return brkLevel(E0, g);
+}
 inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* form, const Engine* view = nullptr) {
     std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || E0.B.size() < 2) return P;
     Engine own; if (!view) { own = liveView(E0, form); view = &own; } const Engine& E = *view;   // (1.3.0) the live view: a provisional leg is dashed and repaints
@@ -1857,7 +1878,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             bool cbo = false; for (const Wave& w : E.W) { if (w.dir != g.dir || !(w.s < i && i <= w.e)) continue; if ((w.bko && w.bkoBar == i && w.cbo) || w.cob) { cbo = true; break; } }
             const bool up = g.dir > 0; const std::string l1 = (cbo && CBO_ON) ? (up ? "CBO?" : "CBD?") : (up ? "BO" : "BD");   /* (2.13.1) CBO_ON off: BO / BD */   /* (2.13.0) "?" until new days prove it (0.4 a week per market, 35% Fail in-sample) */ char tb[16]; std::snprintf(tb, sizeof tb, "%.1fx", g.th > 0 ? std::min(g.th, 99.9) : 0.0);
             // (2.13.2, Rassul 18:34 CT) line 2 = the level it broke (brkLevel: a key level, else "Swing"), line 3 = its Thrust (was line 2)
-            const std::string l3 = g.th > 0 ? std::string(tb) : std::string("-"), l2 = brkLevel(E0, g);
+            const std::string l3 = g.th > 0 ? std::string(tb) : std::string("-"), l2 = brkLabel(E0, E, g);   /* (2.13.3) the swept level first */
             const int bw2 = std::max(v.textW(l1), std::max(v.textW(l2), v.textW(l3))) + BADGE_PAD, xc = (int)std::lround(v.X(i)), bh = 3 * v.textH - 2 * ROW2_CUT;
             const Bar& b = E0.B[(size_t)i]; Prim f; f.k = 0; f.col = up ? C_UP : C_DN; f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = i;
             const bool above = BRK_FLIP ? !up : up;   // (2.13.1) BD / CBD over the candle, BO / CBO under it

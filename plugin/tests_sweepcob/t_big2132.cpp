@@ -17,7 +17,7 @@ static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS
 static std::vector<swc::Bar> bars(const char* f) { std::vector<swc::Bar> B; std::ifstream in(f); swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) B.push_back(b); return B; }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.13.2", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.13.3", std::string("Price Wave ") + swc::VERSION);
     chk(swc::BRK_BIG && std::fabs(swc::BRK_BIG_DR - 1.8) < 1e-12 && swc::BRK_BIG_VWAP && swc::BRK_FLIP && !swc::CBO_ON, "the switches: BRK_BIG 1.8x + the VWAP close, BRK_FLIP, no CBO");
     const std::vector<swc::Bar> X = bars("hg3m_1211_1218.txt"); chk(X.size() == 2529, "fixture " + std::to_string(X.size()));
     swc::Engine E; E.setMarket("HG", 0.0005, 180); for (const auto& b : X) E.addBar(b);
@@ -56,7 +56,7 @@ int main() {
     else chk(true, "(no 1.8x wave without a VWAP close in the fixture)");
     {   // (18:34) the badge's 3 lines: BO / BD, the level (brkLevel), the Thrust
         const int j = bigBar; drawAgainst(j, bigDir, bigDir); const int xc = 50 + (j + S->off - hg.xFrom) * hg.barW;
-        swc::BrkSig gb; for (const swc::BrkSig& g : BS) if (g.bar == j) gb = g; const std::string lv = swc::brkLevel(E, gb);
+        swc::BrkSig gb; for (const swc::BrkSig& g : BS) if (g.bar == j) gb = g; const std::string lv = swc::brkLabel(E, D, gb);   /* (2.13.3) the swept level first */
         char tb[16]; std::snprintf(tb, sizeof tb, "%.1fx", gb.th > 0 ? std::min(gb.th, 99.9) : 0.0);
         int y1 = -1, y2 = -1, y3 = -1; for (const auto& d : hg.draws) if (d.type == "text" && std::abs(d.x - xc) < 30) { if (d.text == (bigDir > 0 ? "BO" : "BD")) y1 = d.y; else if (d.text == lv) y2 = d.y; else if (d.text == tb) y3 = d.y; }
         chk(!lv.empty() && y1 >= 0 && y2 > y1 && y3 > y2, "the badge reads " + std::string(bigDir > 0 ? "BO" : "BD") + " / " + lv + " / " + tb + " top to bottom (" + std::to_string(y1) + ", " + std::to_string(y2) + ", " + std::to_string(y3) + ")"); }

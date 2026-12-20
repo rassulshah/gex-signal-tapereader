@@ -16,7 +16,7 @@ static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS
 static void burn(double s) { const std::clock_t a = std::clock(); volatile double x = 0; while ((double)(std::clock() - a) / CLOCKS_PER_SEC < s) x += 1; }
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0); setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.13.2", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.13.3", std::string("Price Wave ") + swc::VERSION);
     auto H = [](bool mode, int spb) { swc::Engine E; E.htfMode = mode; E.setMarket("GC", 0.1, spb); return E.htf(); };
     chk(H(true, 1800) && H(true, 3600) && H(true, 10800), "lsPriceWaveHTF: the 3-hour rules on 30-min, 60-min and 3-hour charts");
     chk(!H(true, 900) && !H(true, 180), "15-min and 3-min charts: not");

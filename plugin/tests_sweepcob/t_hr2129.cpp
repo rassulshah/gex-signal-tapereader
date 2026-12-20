@@ -20,7 +20,7 @@ static void load(mock::Host& h, const char* f) { std::ifstream in(f); long long 
     while (in >> t >> o >> hi >> l >> c >> v) { mock::Bar b; b.time = (unsigned long)t; b.open = (float)o; b.high = (float)hi; b.low = (float)l; b.close = (float)c; b.volume = (unsigned long)v; h.bars.push_back(b); } }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.13.2", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.13.3", std::string("Price Wave ") + swc::VERSION);
     // ---- 1. the hour of a candle (END time)
     {   const long long h9 = 1797580800LL - 3600;   // 12-18 7:00 AM as local seconds
         chk(swc::hrKey(h9 + 3600) == h9 / 3600 && swc::hrKey(h9 + 180) == h9 / 3600 && swc::hrKey(h9 + 3780) == h9 / 3600 + 1, "a candle ending 8:00 AM is in the 7-8 AM hour, one ending 8:03 in the next");
