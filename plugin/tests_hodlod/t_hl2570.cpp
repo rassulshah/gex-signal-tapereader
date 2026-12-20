@@ -14,7 +14,7 @@ static void C(bool c, const std::string& m) { if (c) ++ok; else { ++f; std::prin
 static int M(const std::string& s, bool b) { return (int)s.size() * 6 + (b ? (int)s.size() : 0); }
 static long long A(int y, int mo, int d, int h, int mi) { return hl::daysFromCivil(y, mo, d) * 86400 + h * 3600 + mi * 60; }
 int main() {
-    C(std::string(hl::HL_VERSION) >= "2.57.0" && std::string(hl::HL_VERSION) == std::string(hlset::PLUGIN_VERSION) && std::string(stp::VERSION) == "1.5.0" && std::string(nowl::VERSION) == "1.11.0", "versions");   // (2.69.2) NowLevels moved on (was 1.9.0)
+    C(std::string(hl::HL_VERSION) >= "2.57.0" && std::string(hl::HL_VERSION) == std::string(hlset::PLUGIN_VERSION) && std::string(stp::VERSION) == "1.5.0" && std::string(nowl::VERSION) == "1.12.0", "versions");   // (2.69.2) NowLevels moved on (was 1.9.0)
     std::vector<stp::Lv> k = { { "PDH", 7214 }, { "PFH", 7224 }, { "AsiaHI", 7254.75 }, { "LonLO", 7213.75 }, { "PDL", 6982.5 } };
     std::vector<stp::Bar> b = { { A(2026, 11, 25, 17, 45), 7215, 7200, 7210 }, { A(2026, 11, 25, 18, 21), 7225, 7210, 7220 }, { A(2026, 11, 26, 8, 0), 7246, 7240, 7244.75 } };
     const stp::Out O = stp::compute(k, b, 510, 0.25, 7244.75);

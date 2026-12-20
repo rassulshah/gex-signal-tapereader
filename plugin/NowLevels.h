@@ -43,10 +43,12 @@
 #include <cstdlib>
 #include <cerrno>
 #include <algorithm>
+#include <functional>
 
 namespace nowl {
 
-static const char* const VERSION = "1.11.0";   // (1.11.0 = lsHodLod 2.65.1, Rassul 2026-12-13 19:16 CT "is the levels line missing", then "Keep the level chips, drop the word") nothing tested: the nearest level chips (below green, above red) with their liquidity phrase, without the word "Next"; the NEXT part after TESTING / VOB / VOT / WATCH stays off
+static const char* const VERSION = "1.12.0";   // (1.12.0 = lsHodLod 2.69.3, Rassul 2026-12-20 15:28 CT "update to only have the nearest level that has stops") compute(..., stopsOf): the level chips = ONE chip, the nearest level whose stops are still there (stopsOf == 0); a swept level (1) or a level without stops (-1) is skipped and the next one out is looked at; no stopsOf = the nearest level each side as before
+// was static const char* const VERSION = "1.11.0";   // (1.11.0 = lsHodLod 2.65.1, Rassul 2026-12-13 19:16 CT "is the levels line missing", then "Keep the level chips, drop the word") nothing tested: the nearest level chips (below green, above red) with their liquidity phrase, without the word "Next"; the NEXT part after TESTING / VOB / VOT / WATCH stays off
 // was static const char* const VERSION = "1.10.0";   // (1.10.0 = lsHodLod 2.64.0, Rassul 2026-12-13 13:37 CT "remove Next for the stops line") segments(..., next = false): no NEXT part (the HOD / LOD box's Stops column shows the next stop levels)
 // was static const char* const VERSION = "1.9.1";   // (1.9.1 = lsHodLod 2.59.2, Rassul 2026-12-02 "The break to remove is the badge that is displayed in the price chart") no BREAK badge (NL_BREAK false); VOB / VOT, TESTING, WATCH, Next and Last Bk unchanged
 static const bool NL_BREAK = false;
@@ -211,7 +213,8 @@ inline int partStart(const std::vector<Bar>& B, int f, int openMin) {
     if (!inDay(f)) return 0;
     int k = f; while (k > 0 && inDay(k - 1) && B[(size_t)k].t - B[(size_t)k - 1].t < 6 * 3600) --k;
     return k; }
-inline Out compute(const std::vector<Bar>& B, const std::vector<Mark>& marksIn, const std::vector<Key>& keysIn, double live, double tick, int openMin = -2) {
+inline Out compute(const std::vector<Bar>& B, const std::vector<Mark>& marksIn, const std::vector<Key>& keysIn, double live, double tick, int openMin = -2,
+                   const std::function<int(const std::string&)>& stopsOf = std::function<int(const std::string&)>()) {   // (1.12.0) stopsOf(name): 0 stops still there, 1 swept, -1 not a stop level
     Out o; o.live = live; if (B.size() < 3 || !std::isfinite(live) || !(tick > 0)) return o; o.ok = true;
     const int n = (int)B.size();
     auto idxOf = [&](long long t) { for (int i = n - 2; i >= 0; i--) if (B[(size_t)i].t == t) return i; return -1; };   // closed candles only
@@ -316,11 +319,13 @@ inline Out compute(const std::vector<Bar>& B, const std::vector<Mark>& marksIn, 
         if (kk.px < live - eps && loP < kk.px - eps) continue;   // (1.5.0) below, already traded through
         if (o.tst.ok && std::fabs(kk.px - o.tst.px) <= eps) continue;   // the level being tested is already on the line
         if (o.bs.state && std::fabs(kk.px - o.bs.px) <= eps) continue;   // the level broken / swept now is already on the line
+        if (stopsOf && stopsOf(kk.name) != 0) continue;   // (1.12.0) only a level whose stops are still there
         if (kk.px > live + eps) { if (!o.up.ok || kk.px < o.up.px - eps || (std::fabs(kk.px - o.up.px) <= eps && pri(kk.name) < pri(o.up.name))) { o.up.ok = true; o.up.name = kk.name; o.up.px = kk.px; } }
         else if (kk.px < live - eps) { if (!o.dn.ok || kk.px > o.dn.px + eps || (std::fabs(kk.px - o.dn.px) <= eps && pri(kk.name) < pri(o.dn.name))) { o.dn.ok = true; o.dn.name = kk.name; o.dn.px = kk.px; } }
     }
     if (o.up.ok) o.up.pts = o.up.px - live;
     if (o.dn.ok) o.dn.pts = live - o.dn.px;
+    if (stopsOf && o.up.ok && o.dn.ok) { if (o.up.pts < o.dn.pts) o.dn = Next(); else o.up = Next(); }   // (1.12.0) only the nearest one (a tie: the one below)
     return o;
 }
 

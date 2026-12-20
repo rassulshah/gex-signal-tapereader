@@ -2340,7 +2340,9 @@ int HodLod::draw(void)
                 std::vector<nowl::Key> keys; for (const hsw::Lv& k : S->swKeys) { size_t a = 0; const std::string& nm = k.name;   // a merged row ("PFL/PDL") gives each name
                     while (a <= nm.size()) { const size_t e = nm.find('/', a); const std::string one = nm.substr(a, e == std::string::npos ? std::string::npos : e - a); if (!one.empty()) keys.push_back(nowl::Key{ one, k.px }); if (e == std::string::npos) break; a = e + 1; } }
                 for (const hsr::Lv& z : S->nlHtf) if (z.px > 0) keys.push_back(nowl::Key{ z.name, z.px });   // (2.44.0) R1 R2 S1 S2
-                S->nlOut = nowl::compute(S->nlBars, marks, keys, std::isfinite(live) ? live : f.c, S->tick, nowl::rthOpenMin(S->mkt));   // (2.45.0) Sweep Watch: untouched levels of the current session part only
+                std::function<int(const std::string&)> stopsOf;   // (2.69.3, Rassul 15:28 "only have the nearest level that has stops") the Stops column's state (the last draw's); none yet = the nearest level each side
+                if (S->stOut.ok) { const stp::Out* sp = &S->stOut; stopsOf = [sp](const std::string& nm) { return stp::status(*sp, nm); }; }
+                S->nlOut = nowl::compute(S->nlBars, marks, keys, std::isfinite(live) ? live : f.c, S->tick, nowl::rthOpenMin(S->mkt), stopsOf);   // (2.45.0) Sweep Watch: untouched levels of the current session part only
                 {   // (2.38.0) lsLimitProfile 2.68.0's level liquidity (DealerProfile\levelliq-<MKT>-<spb>.txt): read at most every 3 s, judged fresh every run
                     if (S->nlLiqChecked == 0 || nowE - S->nlLiqChecked >= 3 || nowE < S->nlLiqChecked) {
                         S->nlLiqChecked = nowE;
@@ -2891,6 +2893,6 @@ extern "C" cppExtension *CreateExtension(void)
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | INSTRUMENT_SCALE | ((HL_HOVERS || HL_PRE_HOVER) ? TRACK_MOUSE : 0));   // (2.6.0) TRACK_MOUSE for the Pre row's hover only   // (2.4.6) no TRACK_MOUSE while the hovers are off   // (2.1.0) TRACK_MOUSE: the GEX row's hover
     p->setDescription("LRA HOD / LOD: one compact table - Regime, the RTH hours and the options expiry; Expected (1st / 2nd time and their odds) and Actual (the extreme with its IN odds), a thin grey separator between the 1st and 2nd columns; the version small at the right of the top line (2.12.0: no Q-Scores, no 1ST / 2ND row, no Est row, no expiry footer). GEX: the strikes where a reaction can occur (top 3 abs GEX within 1 expected move or growing, from LRA-GexNodes-<MKT>.csv) - mouse over the row for the detail. A projection line from the 1st extreme to the target with its label on the arrowhead. The 1st Extreme model runs in the background (its call box on the candle). Use Settings > Position to place it. Reg / trend top right; Gex S/R = the 3 biggest abs-GEX strikes from the RTH open up to 1.38x the 1D Max (red) and down to 1.38x the 1D Min (green). 2.4.0: Reg = price vs the MenthorQ HVL the Dealer Profile draws; stale data reads STALE (Reg / Q / Gex row), never as live. 2.6.0: the Pre row - the pre-open MBO book (bids vs offers near price in the last N minutes before the open, the share that stayed, the opening imbalance) and an untested lean for the day's first extreme, shown from 30 min before the open to 60 min after; mouse over it for the detail.");
-    p->setVersion("2.69.2");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
+    p->setVersion("2.69.3");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
     return p;
 }

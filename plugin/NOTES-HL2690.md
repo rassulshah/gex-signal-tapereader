@@ -46,3 +46,13 @@ Rassul 17:18 CT "build updated hod lod box and you can put it over the entire ch
 Rassul 08:00 CT: "also when a levels gets swept we have a gray line nd a badge and it becomes noisey , so just remove the line and the badge."
 HodLodStops 1.5.0 (SWEPT_CHIPS = false): a level that was run gets no chip - neither the grey "Swept" badge nor its grey second line ("7:54 · 8h 6m"). The gold "Stops" chips on levels not yet run stay; the Stops resting / Stops run column in the box and the "swept" tag on the Next line are unchanged. The level's own line is the key level's (drawn by the Limit Profile in the level's colour) - not changed.
 Tests: t_hl2560 (23), t_hl2570 (17), t_hl2640 (54), t_hl2650 (38), t_hl2670 (18), t_hl2680 (7), t_hl2690 (27), t_hl2600 (18) pass; t_hl2570's stale version checks updated (HodLodStops 1.5.0, NowLevels 1.11.0). MinGW: 0 errors.
+
+## lsHodLod 2.69.3 (NowLevels 1.12.0) - 2026-12-20
+Rassul 15:28 CT (screenshot "↓ CWL stops  ↑ ALO swept"): "update to only have the nearest level that has stops".
+- The Level line above the HOD / LOD box: the level chips are now ONE chip - the nearest level whose stops are still there (the Stops
+  column's state). A swept level is skipped and the next level out is looked at; a level that is not a stop level is skipped too.
+- BREAK / VOB / VOT / TESTING / BkTst chips are unchanged (they show what is happening at a level now).
+- No Stops state yet (first draw, or the Stops column could not be worked out): the nearest level each side, as before.
+- Tests: t_hl2693 9/9 (new); t_hl2560 23, t_hl2570 17, t_hl2600 18, t_hl2640 54, t_hl2650 38, t_hl2670 18, t_hl2680 7, t_hl2690 27 - all pass.
+  MinGW syntax check against the real irtsdk.h: 0 errors (1 old warning in first_extreme_inference.cpp).
+- No separate review agent (small change). Not verified on his IRT yet.

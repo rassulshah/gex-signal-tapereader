@@ -12,7 +12,7 @@ static int ok = 0, f = 0;
 static void C(bool c, const std::string& m) { if (c) ++ok; else { ++f; std::printf("FAIL %s\n", m.c_str()); } }
 static std::string rd(const char* p) { std::ifstream i(p, std::ios::binary); std::stringstream s; s << i.rdbuf(); return s.str(); }
 int main() {
-    C(std::string(l5::VERSION) == "1.6.0" && std::string(hl::HL_VERSION) == "2.69.2" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "HodLodLast5 1.5.0, lsHodLod 2.67.0");
+    C(std::string(l5::VERSION) == "1.6.0" && std::string(hl::HL_VERSION) == "2.69.3" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "HodLodLast5 1.5.0, lsHodLod 2.67.0");
     auto M = [](const std::string& s, bool b) { return (int)s.size() * (b ? 8 : 7); };
     // his CL panel (16:26 screenshot): 7 days + today (LOD 10:12 first, HOD 11:51 through PFH)
     std::vector<l5::Day> d(7); const char* dates[7] = { "2026-12-15", "2026-12-14", "2026-12-11", "2026-12-10", "2026-12-09", "2026-12-08", "2026-12-07" };
@@ -53,7 +53,7 @@ int main() {
     C(l5::namesOf("PFH 78.05;ONH 78.10;CR 7850") == "PFH ONH CR" && l5::namesOf("") == "" && l5::oneLevel(l5::namesOf("CR 7850;LonLO 7,838.25")) == "LLO", "the swept list -> names -> one stats level");
     {   const std::string h = rd("../HodLod.cpp");
         C(h.find("td.hodLv = l5::sweptNames(kp, op, (double)S->view.hod * tick, true);") != std::string::npos && h.find("if (S->view.has && !S->view.prior && !S->view.session.empty())") != std::string::npos && h.find("td.date = l5::sessDate(nc);") != std::string::npos && h.find("r5, tdp) : l5::Draw();") != std::string::npos
-          && h.find("p->setVersion(\"2.69.2\")") != std::string::npos, "the host: today from lsHodLod's own HOD / LOD"); }
+          && h.find("p->setVersion(\"2.69.3\")") != std::string::npos, "the host: today from lsHodLod's own HOD / LOD"); }
     std::printf("t_hl2670 (lsHodLod %s): %d passed, %d failed\n", hl::HL_VERSION, ok, f);
     return f ? 1 : 0;
 }

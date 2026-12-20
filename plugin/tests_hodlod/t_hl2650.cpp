@@ -24,7 +24,7 @@ static long long T(int dayOff, int h, int m) { return 1796947200LL + (long long)
 static long long DAY(int dayOff) { return (1796947200LL + (long long)dayOff * 86400) / 86400; }
 
 int main() {
-    C(std::string(hl::HL_VERSION) == "2.69.2" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.69.1 = the settings version");   // (2.66.0) was 2.65.2   // (review 2.65.2) was 2.65.1
+    C(std::string(hl::HL_VERSION) == "2.69.3" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.69.1 = the settings version");   // (2.66.0) was 2.65.2   // (review 2.65.2) was 2.65.1
     C(std::string(hcf::VERSION) == "1.1.0" && std::string(stp::VERSION) == "1.5.0", "HodLodConfirm 1.1.0, HodLodStops 1.5.0");   // (review) was 1.4.0
 
     // ---- [1] prior-day extremes: RTH bars Mon Dec 7 .. Fri Dec 11 (3-min, 8:33 .. 15:00), day k: highs 1000 + 10k, one HOD tie, one LOD
@@ -99,7 +99,7 @@ int main() {
         C(st(stp::compute(K, SB, 480, 0.01, 101, nullptr, &Hc, 810), "PDL") == "before", "CL (close 1:30 PM): a 2:00 PM break counts"); }
     // ---- [3] the host
     const std::string h = rd("../HodLod.cpp");
-    C(has(h, "p->setVersion(\"2.69.2\");"), "HodLod.cpp setVersion 2.69.1");   // (2.66.0) was 2.65.2
+    C(has(h, "p->setVersion(\"2.69.3\");"), "HodLod.cpp setVersion 2.69.1");   // (2.66.0) was 2.65.2
     C(has(h, "S.stHist.push_back(stp::Bar{ b.absEnd, b.h, b.l, b.c, b.o })") && has(h, "b.absEnd > s0 - 6LL * 86400 && b.absEnd <= s0"), "the 6 days of bars before the session");
     C(has(h, "&S->stHist, S->mi >= 0 ? hl::MKTS[S->mi].close : -1"), "the Stops compute gets the bars before the session and the RTH close");
     C(has(h, "hcf::priorExtremes(CB, SS, per, K.open, td, 7)") && has(h, "if (lastE >= td * 86400 + (long long)K.close * 60 ||"), "the last 7 sessions; today counts once its RTH is over");
@@ -109,9 +109,9 @@ int main() {
     C(has(h, "S->placeLine += S->pdWhy"), "the PRIORDAY status line");
     C(has(h, "S.pdDraw.clear(); S.stHist.clear(); S.pdWhy = \"PRIORDAY,not run (no bars yet)\";") && has(h, "(long long)getSecondsPerBar() != (long long)S->per"), "(review) nothing kept from another symbol / bar size");
     C(has(h, "|| hlNowCt() >= td * 86400 + (long long)K.close * 60) td++;"), "(review) a half day ends by the clock");
-    { const std::string g = rd("../HodLodSettings.h"); C(has(g, "\"2.69.2\""), "settings version literal"); }   // (review) was 2.65.1
+    { const std::string g = rd("../HodLodSettings.h"); C(has(g, "\"2.69.3\""), "settings version literal"); }   // (review) was 2.65.1
     // ---- [4] 2.65.1 (19:16): the box flush left near the edge; the Level line's chips without the word "Next"
-    C(has(h, "if (gap > 0) { for (hsb::Item& it : HB.items) { it.l -= gap; it.r -= gap; } HB.l -= gap; HB.r -= gap; }") && !has(h, "BOX_SNAP") && has(h, "p->setVersion(\"2.69.2\")"), "(2.66.0) the box always docks flush left");
+    C(has(h, "if (gap > 0) { for (hsb::Item& it : HB.items) { it.l -= gap; it.r -= gap; } HB.l -= gap; HB.r -= gap; }") && !has(h, "BOX_SNAP") && has(h, "p->setVersion(\"2.69.3\")"), "(2.66.0) the box always docks flush left");
     {   nowl::Out o; o.ok = true; o.dn = nowl::Next{ true, "ONL", 6990.5, 0 }; o.up = nowl::Next{ true, "PDH", 7273.75, 0 }; o.haveBk = true; o.bk.lv = "ONH"; o.bk.dir = 1;
         const std::vector<nowl::Seg> q = nowl::segments(o, nowl::Liq(), false); std::string w; int chips = 0;
         for (const nowl::Seg& g : q) { w += g.s + "|"; if (g.chip) chips++; }
