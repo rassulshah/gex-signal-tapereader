@@ -20,7 +20,7 @@ static const long long T939 = 1797586200LL + 9 * 60, T957 = 1797586200LL + 27 * 
 static int waveAt(const swc::Engine& V, long long ts, long long te) { for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& w = V.W[k]; if (w.s >= 0 && w.e >= 0 && w.e < (int)V.B.size() && V.B[(size_t)w.s].t == ts && V.B[(size_t)w.e].t == te) return (int)k; } return -1; }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.13.6", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.13.7", std::string("Price Wave ") + swc::VERSION);
     chk(swc::COB_TEST_ON, "COB_TEST_ON");
     const std::vector<swc::Bar> X = bars("cl3m_1211_1218.txt"); chk(X.size() == 2592, "CL fixture " + std::to_string(X.size()));
     {   swc::Engine E; E.setMarket("CL", 0.01, 180); chk(E.cobTest, "Engine::cobTest on by default"); for (const auto& b : X) E.addBar(b);

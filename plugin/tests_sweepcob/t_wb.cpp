@@ -36,6 +36,15 @@ int main() {
     C(fills == 3 && texts == 12, "3 filled boxes (2 green + 1 cyan), 12 numbers");
     C(minX == (int)std::lround(v.X(P.s) - v.bw * 0.45), "the column starts at the origin candle");
     C(lineAfter, "the P line runs right from the column");
+    // (2.13.7, Rassul 2026-12-20 08:13 CT "draw the left border of the block profile the same color as the zig zag") a 2 px line at the column's left
+    // edge, its full height, in the ZigZag's colour: bullish green, bearish red
+    {   const int sx = (int)std::lround(v.X(P.s) - v.bw * 0.45), yTop = (int)std::lround(v.Y(3793.0)), yBot = (int)std::lround(v.Y(3774.4));
+        bool up = false; for (const auto& p : L) if (p.k == 2 && !p.thin && p.x0 == sx && p.x1 == sx && p.col == swc::C_UP && std::min(p.y0, p.y1) == yTop && std::max(p.y0, p.y1) == yBot) up = true;
+        C(up, "(2.13.7) the bullish column's left border: 2 px, green (the ZigZag's colour), the column's full height");
+        swc::WavePoc Qd = Q; Qd.s = P.s; Qd.e = P.e; swc::wavePocPick(Qd, 0.1); Qd.endBar = -1;
+        swc::View vq = v; vq.Y = [](double p) { return 20.0 + (3830 - p) * 16.0; };
+        bool dn = false, green = false; for (const auto& p : swc::wavePocLayout(Qd, vq, 0.1)) if (p.k == 2 && !p.thin && p.x0 == sx && p.x1 == sx) { if (p.col == swc::C_DN) dn = true; if (p.col == swc::C_UP) green = true; }
+        C(dn && !green, "(2.13.7) the bearish column's left border is red"); }
     // tiny rows: no numbers (row under textH - 3 px)
     swc::View s2 = v; s2.Y = [](double p) { return 20.0 + (3796 - p) * 4.0; };
     int t2 = 0; for (const auto& p : swc::wavePocLayout(P, s2, 0.1)) if (p.k == 1 && p.ctr) ++t2; C(t2 == 0, "boxes too short for text -> boxes only");

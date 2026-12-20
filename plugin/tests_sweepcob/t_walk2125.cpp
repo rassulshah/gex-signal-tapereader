@@ -1,4 +1,4 @@
-// t_walk2125.cpp - Price Wave 2.12.5 (Rassul 2026-12-19 04:46-04:49 CT "when i draw it manually looking at the prices below 50% , i get the yellow
+// t_walk2125.cpp - (2.13.7: P always 50-80% back - the walk, else the highlighted block, else the busiest there) Price Wave 2.12.5 (Rassul 2026-12-19 04:46-04:49 CT "when i draw it manually looking at the prices below 50% , i get the yellow
 // line", "i used irt profile tool , drew it from low to high and then moved the high point backward finding the poc below 50%", "go"): wavePocWalk -
 // the wave's profile with its end moved back one candle at a time; the first window whose POC is deeper than the 50% gives P (deeper than 80%: the
 // busiest 50-80% of that window - REMOVED 04:53 "we need to continue to use the approach that the manual tool uses even if it is deeper than
@@ -13,7 +13,7 @@ static swc::WavePoc wave(int dir, double org, double ext, const Bars& b) { swc::
     for (const auto& c : b) for (const auto& r : c) acc[r.first] += r.second; for (const auto& q : acc) P.rows.push_back({q.first * 0.1, q.second}); return P; }
 static Bars mirror(const Bars& b, long long sum) { Bars o; for (const auto& c : b) { o.emplace_back(); for (const auto& r : c) o.back().push_back({sum - r.first, r.second}); } return o; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.13.6", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.13.7", std::string("Price Wave ") + swc::VERSION);
     const Bars B15 = {{{36674,1},{36675,2},{36676,3},{36677,4},{36679,1},{36685,2},{36687,3},{36688,1},{36689,3},{36690,2},{36692,3},{36693,1},{36694,1},{36695,3},{36696,2},{36697,3},{36698,3}},
       {{36689,1},{36690,3},{36691,5},{36692,4},{36693,5},{36694,2},{36697,2}},
       {{36694,2},{36695,1},{36696,2},{36697,3},{36699,1},{36703,9},{36704,5},{36705,1},{36706,3},{36707,5},{36708,4},{36709,1},{36710,16},{36712,1},{36714,10}},
@@ -40,12 +40,14 @@ int main() {
         const Bars M = mirror(B15, 36674 + 36773); swc::WavePoc R = wave(-1, 3677.3, 3667.4, M);
         chk(swc::wavePocWalk(R, M, 0.1) && std::fabs(R.pocPx - (3667.4 + 3677.3 - 3671.0)) < 1e-6, "bearish mirror: P 3673.7"); }
     {   swc::WavePoc P = wave(1, 3661.2, 3674.8, B11); const bool ok = swc::wavePocWalk(P, B11, 0.1);
-        chk(B11.size() == 8 && ok && std::fabs(P.pocPx - 3665.6) < 1e-6 && P.pocVol == 41, "11:33 AM Rly: P 3665.6 (41 lots) = his yellow line, the window to 11:36 (got " + std::to_string(P.pocPx) + ", " + P.why + ")"); }
+        chk(B11.size() == 8 && ok && std::fabs(P.pocPx - 3667.8) < 1e-6 && P.pocVol == 28 && P.why.find("highlighted block") != std::string::npos, "(2.13.7, 08:10 \"any highlighted block\") 11:33 AM Rly: P 3667.8 (28 lots, 51.5% back) in the blue 5.2x jump block 3666.9-3668.0 - the 1:27 PM pullback low 3668.0 held 2 ticks above it (the walk-back alone: 3665.6, his yellow line) (got " + std::to_string(P.pocPx) + ", " + P.why + ")"); }
     // made-up: wave 100 -> 112 (50% = 106, 80% = 102.4), ticks of 0.1
     {   Bars b = { { {1003, 50}, {1010, 5} }, { {1080, 60} }, { {1100, 70} } };   // the windows' POCs: 110 / 108 (above the 50%), then 100.3 (97.5% back); the POC stays (deeper than 80%)
-        swc::WavePoc P = wave(1, 100, 112, b); chk(swc::wavePocWalk(P, b, 0.1) && std::fabs(P.pocPx - 100.3) < 1e-6, "the first window POC below the 50% is 97.5% back: it stays (100.3)");
+        swc::WavePoc P = wave(1, 100, 112, b); chk(swc::wavePocWalk(P, b, 0.1) && std::fabs(P.pocPx - 100.3) < 1e-6, "(2.13.7) no window POC 50-80%, no block or trade 50-80%: the busiest deeper than 50% (still 100.3)");
         Bars c = { { {1003, 50}, {1040, 20} }, { {1080, 60} }, { {1100, 70} } };
-        swc::WavePoc Q = wave(1, 100, 112, c); chk(swc::wavePocWalk(Q, c, 0.1) && std::fabs(Q.pocPx - 100.3) < 1e-6 && Q.pocVol == 50, "(04:53 \"even if it is deeper than 80%\") the window POC 100.3 (97.5% back) stays - not the 104.0 row in 50-80%");
+        swc::WavePoc Q = wave(1, 100, 112, c); chk(swc::wavePocWalk(Q, c, 0.1) && std::fabs(Q.pocPx - 104.0) < 1e-6 && Q.pocVol == 20 && Q.why.find("highlighted block") != std::string::npos, "(2.13.7) the window POC 100.3 is 97.5% back: not 50-80% - the 104.0 row in its highlighted block (1.6x) instead (was 100.3 under 04:53)");
+        Bars c2 = { { {1003, 5}, {1018, 50}, {1040, 20} }, { {1080, 60} }, { {1100, 70} } };   // 101.8 = 85% back: deeper than 80% but under 90% - it stays (04:53)
+        swc::WavePoc Q2 = wave(1, 100, 112, c2); chk(swc::wavePocWalk(Q2, c2, 0.1) && std::fabs(Q2.pocPx - 104.0) < 1e-6 && Q2.why.find("no highlighted block") != std::string::npos, "(2.13.7) a window POC 85% back (101.8) no longer counts; no block 50-80%: the busiest 50-80% (104.0)");
         Bars d = { { {1080, 60} }, { {1100, 70}, {1050, 10} } };   // every window's POC above the 50%: the busiest 50-80% of the whole wave (105.0)
         swc::WavePoc R = wave(1, 100, 112, d); chk(swc::wavePocWalk(R, d, 0.1) && std::fabs(R.pocPx - 105.0) < 1e-6 && R.why.find("no window POC") != std::string::npos, "no window's POC below the 50%: the whole wave's busiest 50-80% (105.0)");
         Bars e = { { {1020, 30} }, { {1050, 40} }, { {1090, 90} } };   // window to candle 2: POC 105.0 (58%) - the latest window wins over the one before
@@ -56,5 +58,13 @@ int main() {
             "window to candle 3: box top 106.0 (its high) - the 108.0 row of candle 2 is above the box: POC 105.0 (counting it would give 108.0, then 101.0)");
         const Bars M = mirror(f, 1000 + 1120); swc::WavePoc Q = wave(-1, 112, 100, M);
         chk(swc::wavePocWalk(Q, M, 0.1) && std::fabs(Q.pocPx - 107.0) < 1e-6, "bearish mirror: box bottom = the candle's low (P 107.0)"); }
+    // (2.13.7, Rassul 2026-12-20 07:55 CT) HG Fri 12/18, the 9:09 -> 9:27 AM Cob ONL 1.8x (5.4255 -> 5.4470), the recorded trades per 3-minute candle
+    // (price in ticks of 0.0005, lots): the whole wave's POC is the low itself (63 lots at the 9:06 sweep, 100% back) - P = the busiest 50-80%: 5.4310 (54 lots)
+    {   const Bars H = {{{10851,63},{10852,10},{10853,16},{10854,9},{10855,11},{10856,27},{10857,40},{10858,21},{10859,33},{10860,27},{10861,14},{10862,10},{10863,11},{10864,8},{10865,1},{10866,5},{10869,1},{10870,1},{10871,1}},{{10867,8},{10868,18},{10869,12},{10870,25},{10871,6},{10872,7},{10873,1}},{{10860,3},{10861,3},{10862,7},{10866,3},{10867,7},{10868,2},{10869,8},{10870,16},{10871,6},{10872,6},{10873,2},{10874,5},{10875,8}},{{10861,1},{10862,37},{10863,35},{10864,37},{10865,7},{10866,6},{10867,3}},{{10863,2},{10864,6},{10865,5},{10866,1},{10867,1},{10868,4},{10870,2},{10871,2},{10872,1},{10873,2},{10876,3},{10877,3},{10878,1},{10879,7},{10880,6},{10881,4}},{{10874,5},{10875,2},{10876,10},{10877,2},{10878,5},{10880,1},{10881,1},{10882,1},{10883,7},{10884,14},{10885,8},{10886,17},{10887,3},{10888,11}},{{10883,5},{10884,9},{10885,5},{10886,6},{10887,11},{10888,25},{10889,13},{10890,8},{10891,12},{10892,8},{10893,10},{10894,5}}};
+        swc::WavePoc P; P.dir = 1; P.org = 5.4255; P.ext = 5.447; std::map<long long, double> acc; for (const auto& c : H) for (const auto& r : c) acc[r.first] += r.second;
+        for (const auto& q : acc) P.rows.push_back({q.first * 0.0005, q.second});
+        const bool okH = swc::wavePocWalk(P, H, 0.0005);
+        chk(okH && std::fabs(P.pocPx - 5.431) < 1e-9 && P.pocVol == 54 && P.why.find("highlighted block") != std::string::npos,
+            "HG 9:27 AM Cob ONL: P 5.4310 (54 lots, 74% back, in the green block) - not the 9:06 sweep's 5.4255 (got " + std::to_string(P.pocPx) + ", " + P.why + ")"); }
     std::printf(nf ? "FAILED %d pass, %d fail\n" : "ALL PASS %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.13.6";   // 2.13.6 (Rassul 2026-12-19 21:36 CT [6E Thu 12/17, Cob PDH / Cob PHL] "why do these cobs dont have block profiles", 22:25 "yes" to "keep profiles for the last 5 days instead (up to 40 waves)"): the 3-minute block profiles cover the last BLOCK_DAYS (5) RTH sessions, the newest WB_MAXW_LTF (40) Rly / Cob / BO waves (was: the last RTH session, 12)
+static const char* const VERSION = "2.13.7";   // 2.13.7 (Rassul 2026-12-20 07:55 CT [HG Fri 12/18, the 9:27 AM Cob ONL 1.8x] "why is there no line from the plock profile green box for the cob ?  was there no busy price from 50-80?", 07:59 "yes", 08:04 "you need to find the 50-80% poc , first using the walk back method, then using the block method - which is finding the pice in the highlighted block, then just selecting the buisines price in that zone"): 08:08 "lets switch this up,  find the 50-80% poc , first using the block , then walk back , then busiest price": P is always 50-80% back - 1) the busiest price 50-80% back inside any highlighted block (08:10 "it can be any highlighted block": green or blue), 2) the walk-back: the first window whose POC is 50-80% back (a POC deeper than 80%, e.g. the sweep's own volume at the origin, no longer stops it), 3) the busiest price 50-80% back, 4) nothing traded there: the busiest deeper than 50%; (08:13 "draw the left border of the block profile the same color as the zig zag") the block profile's left border = a 2 px line in its ZigZag's colour (HG: 5.4255, 63 lots at the 9:06 sweep, -> 5.4310, 54 lots, 74% back, in the green 2.4x block = what held the 9:36 pullback)
+// was static const char* const VERSION = "2.13.6";   // 2.13.6 (Rassul 2026-12-19 21:36 CT [6E Thu 12/17, Cob PDH / Cob PHL] "why do these cobs dont have block profiles", 22:25 "yes" to "keep profiles for the last 5 days instead (up to 40 waves)"): the 3-minute block profiles cover the last BLOCK_DAYS (5) RTH sessions, the newest WB_MAXW_LTF (40) Rly / Cob / BO waves (was: the last RTH session, 12)
 // was static const char* const VERSION = "2.13.5";   // 2.13.5 (Rassul 2026-12-19 21:21 CT "1) you can round it to 1.8 right ?" - the HG 12/18 9:21 AM BO in a 1.77x wave): the BO / BD against the hourly compares its wave ratio as the chart shows it, rounded to 1 decimal (1.75 and up = 1.8x)
 // was static const char* const VERSION = "2.13.4";   // 2.13.4 (Rassul 2026-12-19 20:26 CT "even if it is a lower high , it can be a test of  the sweep  because many times there is a sweep of a fresh level with stops and then multiple tests prior to a cob", 20:27 "Rest of the session", "Build now as Cob?", 20:28 "as long as the frist trade takes out the stops and then the cob high is abvoe the low of the uppivot"): a Cob can start at a TEST of an earlier fresh sweep (testOf), shown "Cob?"
 // was static const char* const VERSION = "2.13.3";   // 2.13.3 (Rassul 2026-12-19 19:37 CT "what would it be for eth cl example and the earlier hg exampel i gave you", 19:40 "i'll go with your recommendation"): line 2 of the BO / BD badge names the key level swept at the turn before the break first (brkSwept: CL 12/18 9:54 BD -> PDH, swept by the 9:24 high; HG 12/18 9:21 BO -> ONL, swept by the 9:09 low), then the level it closed through (brkLevel), then "Swing"
@@ -2071,12 +2072,22 @@ inline bool wavePocPick(WavePoc& P, double tick)
 inline bool wavePocWalk(WavePoc& P, const std::vector<std::vector<std::pair<long long, double> > >& bars, double tick)
 {
     const bool base = wavePocPick(P, tick);   // r38, maxVol and the fallback
-    if (!(tick > 0) || bars.empty() || P.dir == 0) return base;
+    if (!(tick > 0) || P.dir == 0) return base;   // (2.13.7) no candles: the block and the fallback only
     const double span = P.ext - P.org; if (!(std::fabs(span) > 0)) return base;
     auto ret = [&](double px) { return (P.ext - px) / span; };
     // (05:05 "it needs to match the tool.  for a bullish pullback, i draw the low the high and drag the high point back until i get a poc below 50
     // percent") the tool's box runs from the origin to the dragged-back point - the end candle's high (bull) / low (bear): volume beyond it is not
     // counted (matters when an earlier candle of the window traded past it). Windows from the whole wave back; the first POC deeper than the 50% wins.
+    // (2.13.7, 08:08 "lets switch this up,  find the 50-80% poc , first using the block , then walk back , then busiest price") 1) THE BLOCK: the busiest
+    // price 50-80% back inside any highlighted block (green: high volume, blue: a volume jump) of the wave's profile; 2) the walk-back below; 3) wavePocPick's busiest 50-80%
+    {   const std::vector<WaveBox> WB = waveBoxes(P); double bv = 0, bp = NAN, br = 0; const double eps = tick * 1e-3;
+        for (const auto& r : P.rows) { if (!(r.second > 0) || !std::isfinite(r.first)) continue; const double q = ret(r.first);
+            if (q <= WP_RET + 1e-7 || q > WP_DEEP + 1e-7) continue;
+            bool inBlock = false; for (const WaveBox& b : WB) if (b.kind != 0 && r.first >= b.lo - eps && r.first <= b.hi + eps) inBlock = true;   // (08:10 "it can be any highlighted block") the green (high volume) or the blue (volume jump)
+            if (!inBlock) continue;
+            if (r.second > bv || (r.second == bv && q < br)) { bv = r.second; bp = r.first; br = q; } }
+        if (bv > 0) { P.pocPx = bp; P.pocVol = bv; P.ok = P.maxVol > 0; P.why = P.ok ? "ok (the busiest price 50-80% in a highlighted block)" : "no volume"; return P.ok; } }
+    // 2) the walk-back (no highlighted block 50-80%)
     for (int k = (int)bars.size() - 1; k >= 0; --k) {
         bool any = false; long long cap = 0;
         for (const auto& r : bars[(size_t)k]) if (r.second > 0 && std::isfinite(r.second)) { if (!any || (P.dir > 0 ? r.first > cap : r.first < cap)) cap = r.first; any = true; }
@@ -2085,10 +2096,12 @@ inline bool wavePocWalk(WavePoc& P, const std::vector<std::vector<std::pair<long
         for (int j = 0; j <= k; ++j) for (const auto& r : bars[(size_t)j]) if (r.second > 0 && std::isfinite(r.second) && (P.dir > 0 ? r.first <= cap : r.first >= cap)) acc[r.first] += r.second;
         long long pt = 0; double pv = 0;   // the window's POC; equal volume: the one nearer the 50%
         for (const auto& q : acc) if (q.second > pv || (q.second == pv && std::fabs(ret((double)q.first * tick) - 0.5) < std::fabs(ret((double)pt * tick) - 0.5))) { pv = q.second; pt = q.first; }
-        if (pv > 0 && ret((double)pt * tick) > WP_RET + 1e-7) {   // deeper than the 50% (even past 80%: 04:53)
+        // (2.13.7, Rassul 2026-12-20 08:04 CT "you need to find the 50-80% poc , first using the walk back method") only a window POC 50-80% back
+        // counts (was: deeper than 50%, even past 80% - 04:53); a POC deeper than 80% (HG 12-18: the 9:06 sweep's 63 lots at the low) keeps the walk going
+        if (pv > 0 && ret((double)pt * tick) > WP_RET + 1e-7 && ret((double)pt * tick) <= WP_DEEP + 1e-7) {
             P.pocPx = (double)pt * tick; P.pocVol = pv; P.ok = P.maxVol > 0;
-            P.why = P.ok ? "ok (the POC of the window to candle " + std::to_string(k + 1) + " of " + std::to_string(bars.size()) + ")" : "no volume"; return P.ok; } }
-    if (base) P.why += " (no window POC below the 50%)";
+            P.why = P.ok ? "ok (no block 50-80%: the POC of the window to candle " + std::to_string(k + 1) + " of " + std::to_string(bars.size()) + ")" : "no volume"; return P.ok; } }
+    if (base) P.why += " (no highlighted block 50-80%, no window POC 50-80%)";
     return base;
 }
 // (1.39.0) WP_TOUCH_ATR / WP_ATR_N / WP_MAX_S: the P line ends at the first candle after the wave that touches P +- 0.2 ATR(13) (bull: its low at or under
@@ -2431,6 +2444,10 @@ inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double t
             ln(sx, yt, bxR, yt); ln(sx, yb, bxR, yb); ln(sx, yt, sx, yb); ln(bxR, yt, bxR, yb);
             if (txt) { Prim t; t.k = 1; t.ctr = true; t.plain = b.kind == 0; t.sm = true; t.s = wbText(b, true); t.x0 = sx; t.x1 = bxR;
                 const int cy = (yt + yb) / 2; t.y0 = cy - v.textH / 2; t.y1 = t.y0 + v.textH; t.col = C_TXT; out.push_back(t); } }
+        // (2.13.7, Rassul 2026-12-20 08:13 CT "draw the left border of the block profile the same color as the zig zag , so i can quicktly asoociate the
+        // zig zag to its block profile") the column's left border: one 2 px line its full height in the wave's ZigZag colour (bullish green, bearish red)
+        {   int ct = INT_MAX, cb = INT_MIN; for (const WaveBox& b : B) { const int yt = (int)std::lround(v.Y(b.hi)), yb = (int)std::lround(v.Y(b.lo)); ct = std::min(ct, std::min(yt, yb)); cb = std::max(cb, std::max(yt, yb)); }
+            if (cb > ct) { Prim l; l.k = 2; l.thin = false; l.x0 = l.x1 = sx; l.y0 = ct; l.y1 = cb; l.col = P.dir > 0 ? C_UP : C_DN; out.push_back(l); } }
     }
     // P: its line to the right from the column (to the candle that ended it, else the last bar), the price and lots at its right end
     const unsigned CY = 0x0022D3EE; const int yp = (int)std::lround(v.Y(P.pocPx)); const int x0 = bxR + 1;

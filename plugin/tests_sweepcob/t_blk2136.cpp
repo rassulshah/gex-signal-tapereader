@@ -7,7 +7,7 @@
 static int np = 0, nf = 0;
 static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS" : "FAIL", m.c_str()); c ? ++np : ++nf; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.13.6", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.13.7", std::string("Price Wave ") + swc::VERSION);
     chk(swc::BLOCK_DAYS == 5 && swc::WB_MAXW_LTF == 40 && swc::WB_MAXW == 12, "5 days, 40 waves (the 3-hour keeps 12)");
     std::vector<swc::Bar> B; { std::ifstream in("eu3m_1211_1218.txt"); swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) B.push_back(b); }
     chk(B.size() == 2554, "fixture " + std::to_string(B.size()));

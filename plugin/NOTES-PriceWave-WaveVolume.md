@@ -1453,3 +1453,26 @@ profiles for the last 5 days instead (up to 40 waves)".
 - 6E Dec 11-18 fixture: 40 block waves back to Mon 12/14 7 PM, Thu 12/17 7:18 AM Cob PDH included.
 - Tests: new t_blk2136 (10 pass); t_wb (the last session's 4 at the end, earlier days' Rly / Cob before them; yesterday's Rly / Cob kept at the next
   RTH open, its BO waves dropped) and t_pbx2200 (the BO / BD slot check on the last session's set) updated.
+
+## 2.13.7 (2026-12-20) - P is always 50-80% back: block, walk-back, busiest
+
+Requests (Rassul, CT):
+- 07:52 [HG Fri 12/18 screenshot] "the only thing that seems to work is the block profile , which profiles the upmove and shows the block which held the pullback"
+- 07:55 "why is there no line from the plock profile green box for the cob ?  was there no busy price from 50-80?"; 07:59 "yes" (to the fix)
+- 08:04 "you need to find the 50-80% poc , first using the walk back method, then using the block method - which is finding the pice in the highlighted block, then just selecting the buisines price in that zone"
+- 08:08 "infact lets switch this up,  find the 50-80% poc , first using the block , then walk back , then busiest price"
+- 08:10 "1. it can be any highlighted block."
+
+Why there was no line: the 9:09 -> 9:27 AM Cob ONL 1.8x (5.4255 -> 5.4470). The walk-back (2.12.5) took the first window whose POC was deeper than 50% "even past 80%" - the whole wave's POC was the low itself (63 lots at the 9:06 sweep, 100% back), so P = 5.4255 = the origin = the S1 5.4255 line: its P line ran 1 hour under the cyan S1 line. The 50-80% zone (5.4298 - 5.4363) had the green 2.4x block: 5.4310 (54 lots), 5.4320 (51), 5.4315 (48); the 9:36 pullback low (5.4295) came within 3 ticks of it.
+
+What changed (SweepCobLogic.h wavePocWalk):
+1. THE BLOCK: the busiest price 50-80% back (strictly deeper than 50%, at most 80%) inside any highlighted block of the wave's profile (green = high volume, >= 1.5x the average box; blue = volume jump, > 1.75x the box on the origin side).
+2. THE WALK-BACK (no highlighted block there): the first window (the wave's end dragged back a candle at a time, the box top = the end candle's high) whose POC is 50-80% back; a POC deeper than 80% no longer stops it.
+3. THE BUSIEST PRICE 50-80% back of the whole wave (wavePocPick).
+4. Nothing traded 50-80%: the busiest price deeper than 50% (as before).
+
+Results: HG 9:27 Cob ONL -> 5.4310 (green block). GC 12/18 3:27 PM Rly -> 3671.0 (his line, now via a blue block). GC 12/18 11:33 AM Rly -> 3667.8 (28 lots, 51.5% back, blue 5.2x jump block 3666.9-3668.0; the 1:27 PM pullback low 3668.0 held 2 ticks above it) - was 3665.6 (his yellow line, the walk-back); told to Rassul 08:11.
+
+Tests: t_walk2125 (13 pass: + the HG Cob from the recorded trades; the made-up cases re-expected), and the P tests t_wp2122 t_poc2100 t_pin2123 t_bs2110 t_htfbig199 t_pbx2200 t_pw30_2127 t_tlpoc t_tpoc172 t_wb t_wpoc t_wpoc171 t_blk2136 t_px2120 t_lvl2133 t_cobt2134; version literals 2.13.7 in 34 tests. MinGW: 0 errors, the same 8-10 warnings as 2.13.6. No separate review agent (a small rule change).
+Also (08:13 "draw the left border of the block profile the same color as the zig zag , so i can quicktly asoociate the zig zag to its block profile"): wavePocLayout draws the block profile column's left border as one 2 px line, the column's full height, in the wave's ZigZag colour (bullish green C_UP, bearish red C_DN), over the boxes' 1 px edges; t_wb +2 checks (40 pass).
+Not verified: IRT's own volume at price (the HG numbers are the recorded trades) - check the HG 12/18 Cob's P line after the restart.
