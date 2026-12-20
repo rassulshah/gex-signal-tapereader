@@ -141,7 +141,7 @@ REM (2026-12-16 20:15 CT) lsSessionCandles 1.0.0 (Rassul 17:09-20:52 CT "is ther
 call :one SessionCandles lsSessionCandles SessionCandlesLogic.h MarketKey.h HostSlot.h BannerBoard.h SettingsGuard.h PerfGuard.h SettingsHost.h SettingsSpec.h
 REM (2026-12-09 13:00 CT) lsOptionsProfile 1.0.0 (Rassul "lets make this part of the seperate options profile", "ok build"): Opt Vol + 30m change
 REM columns, OpRes / OpSup / OPoc, the options read; sits in the slot lsLimitProfile 2.92.0 reserves left of the Key Levels column
-call :one OptionsProfile lsOptionsProfile OptProfileLogic.h ProfileBoard.h OptVolLogic.h DealerLogic.h BannerBoard.h LimitColLogic.h HostSlot.h PerfGuard.h SettingsGuard.h SettingsHost.h SettingsSpec.h
+call :one OptionsProfile lsOptionsProfile OptLeftLogic.h OptProfileLogic.h BoxDock.h ProfileBoard.h OptVolLogic.h DealerLogic.h BannerBoard.h LimitColLogic.h HostSlot.h PerfGuard.h SettingsGuard.h SettingsHost.h SettingsSpec.h
 REM (2026-12-09 18:40 CT) lsLiqProfile 1.0.0 (Rassul "build" on the Rly liquidity profile mockup liq-markets.html v10): big resting orders per Block Profile box, order-by-order feed
 REM (2026-12-11 21:32 CT, Rassul "yes" on the Liquidity column mockup v0.3 + add-ons) lsLiqProfile 1.7.0 / lsLiquidityColumn 1.2.0: LiqColumnNodes.h 1.0.0 (the column's rows, LPoc history, events) hashed
 call :one LiqProfile lsLiqProfile LiqColumnNodes.h LiqColumnLogic.h LiqProfileLogic.h LevelLiqLogic.h ProfileBoard.h NearLevels.h BlockProfileLogic.h PaneCursor.h PerfGuard.h SweepCobLogic.h AlignRead.h RangeRLogic.h PullOfLogic.h CobSignalLogic.h KeyLevelsLogic.h CobImpulseLogic.h ZzoDeltaLogic.h ZzoParams.h SessionVWAPLogic.h OnTouchLogic.h OnTouchParams.h MarketKey.h HostSlot.h SettingsGuard.h WaveStory.h SignalBoard.h BannerBoard.h CobBoxLogic.h HodLodSweeps.h HodLodLast5.h StopRunHL.h SpikeMarks.h StopSpikeLogic.h ColumnBoard.h BoxPlace.h SettingsHost.h SettingsSpec.h
@@ -478,3 +478,4 @@ for %%N in (LimitProfile OptionsProfile BlockProfile LiqProfile LiquidityColumn 
 )
 goto :eof
 REM (2026-12-20 17:30 CT) lsHodLod 2.70.0 - the OPTIONS PROBE (Rassul 17:05 "ok lets do the probe"): OptProbe.h hashed on the HodLod line
+REM (2026-12-20 18:30 CT) lsOptionsProfile 2.0.0 - the left Options profile + zone (Rassul 17:35 "can you build the option profile we have so far ?"): OptLeftLogic.h + BoxDock.h hashed
