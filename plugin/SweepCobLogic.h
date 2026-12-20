@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.13.1";   // 2.13.1 (17:40 CT "i think get rid of cbo , we already have breakout": CBO_ON off - the badge reads BO / BD) (Rassul 2026-12-19 17:17 CT "update so that cob is required to make a higher high": COB_HH_ON on - a Cob's pivot beyond the swing the decline into its sweep began at; 17:21 CT 6E screenshot "i need to see the breaks clearly and i think the badge is interfering withother badges, so put the breakdown badge above the bar and vice versa": BRK_FLIP - the BD / CBD badge over its candle, the BO / CBO badge under it)
+static const char* const VERSION = "2.13.2";   // 2.13.2 (Rassul 2026-12-19 18:11-18:18 CT, CL 9:54 AM BD hidden by the green hourly: "i think we need an exception to show bo or bd after a sweep", "what if showing the BD only when it is part of a big wave ? like in this case it is 1.8", "do it and build"; 18:34 "a big wave that has within it a close that takes out the session vwap", "the second line of the breakout or breakdown can mention the type of level and the current ratio ... moved to the third line"): BRK_BIG - a BO / BD against the hourly shows once its wave reaches 1.8x and a candle of it closed beyond the Session VWAP (789, Fail 36%, 1.33 first 51%); the BO / BD badge: line 2 = the level it broke (brkLevel, else Swing), line 3 = its Thrust (study 7 markets Sep 15 - Dec 18: 984, Fail 37% / 1.33 first 50% vs the hourly-aligned BOs 52% / 45%; the sweep exception 295, 56%, halves 66 / 47 - not built)
+// was static const char* const VERSION = "2.13.1";   // 2.13.1 (17:40 CT "i think get rid of cbo , we already have breakout": CBO_ON off - the badge reads BO / BD) (Rassul 2026-12-19 17:17 CT "update so that cob is required to make a higher high": COB_HH_ON on - a Cob's pivot beyond the swing the decline into its sweep began at; 17:21 CT 6E screenshot "i need to see the breaks clearly and i think the badge is interfering withother badges, so put the breakdown badge above the bar and vice versa": BRK_FLIP - the BD / CBD badge over its candle, the BO / CBO badge under it)
 // was static const char* const VERSION = "2.13.0";   // 2.13.0 (Rassul 2026-12-19 14:39-14:48 CT "what if rule 3 was changed to aligned with the hourly rotation", "lets do it so it has a breakout", "i think we should alos require a cob to make a higher high  for bullish and a lower low for bearish. add the condition", "so im going to be lookin for a sweep that leads to a breakout or a cob that makes a higher high , both need to be aligned with the hourly and hold the pullback ... we will call the breakout that is coming from the sweep a CBO"; form: CBO sweep "Like the Cob", higher high "The high it fell from", Cob hourly "Hourly rotation", pullback "Mark the hold"): the BO / BD candle no longer needs the Session VWAP close (BRK_VWAP); a BO / BD wave whose origin swept a key level with its stops reads CBO / CBD (Wave::cbo); a Cob makes a higher high / lower low (COB_HH_ON, makesHH) and is drawn when the hourly colour points its way (COB_GATE_HR, hrTimelineOf) instead of the 60-minute close
 // was static const char* const VERSION = "2.12.9";   // 2.12.9 (Rassul 2026-12-19 13:45 CT "update the 3hr rotatin to instead be the hourly instead."): on the 3-minute chart the rotation gate (Rly, BO / BD, their pullback tests, Buy / Sell, break line, TgPoc, Tpoc / TLpoc arrows), the Signal chip's Rly and the Trend chip's second arrow use the HOURLY colour (hrKey .. hrReader) instead of the 3-hour; the Price Wave pane reads it from LRA_ALN1_<MKT>; the 3-hour timeline is still worked out and posted (LRA_ALN_) for lsBreakout / lsCobSignal
 // was static const char* const VERSION = "2.12.8";   // 2.12.8 (Rassul 2026-12-19 13:29 CT "so the cob will also need a 60 min confirmation right ?", 13:31 "if we will use a 30min or 60 min confirmation ?" -> 60-min, 13:37 "yes"): a Cob is drawn once the 60-MINUTE candle holding its confirming candle closes with it (the 30-minute one no longer counts; cobHtf); the background candles default to 60-min. Study (cob-filter-study, 375 drawn Cobs Aug-Dec 18, 7 markets): 30 or 60 = 3.6 a week per market, 18% Fail, 1.33 first 65%, 12 min after the confirming candle (median); 60 only = 3.1, 13% (halves 14 / 12), 73%, 24 min
@@ -206,6 +207,9 @@ static const int ROW2_CUT = 3;     // (1.23.0) the small 2nd line of a badge is 
 static const bool LVP_ON = false;
 static const bool COB_HH_ON = true;     // (2.13.1, Rassul 2026-12-19 17:17 CT "update so that cob is required to make a higher high") ON; (2.13.0, 14:46 CT) a Cob makes a higher high (bearish: a lower low) - Engine::makesHH; was OFF pending his answer (study: 3.2 -> 2.5 Cobs a week per market, Fail 14% either way)
 static const bool CBO_ON = false;       // (2.13.1, Rassul 2026-12-19 17:40 CT "i think get rid of cbo , we already have breakout") the breakout badge always reads BO / BD (2.13.0: CBO? / CBD? on a BO from a sweep); Wave::cbo still marked (logs / tests)
+static const bool BRK_BIG = true;       // (2.13.2) a BO / BD whose wave (the live view's, so far) is BRK_BIG_DR+ shows even when the hourly is against it
+static const double BRK_BIG_DR = 1.8;
+static const bool BRK_BIG_VWAP = true;  // (2.13.2, Rassul 18:34 CT "a big wave that has within it a close that takes out the session vwap") + a candle of that wave closes beyond the Session VWAP (vwapClose)
 static const bool BRK_FLIP = true;      // (2.13.1, Rassul 17:21 CT "put the breakdown badge above the bar and vice versa") the BD / CBD badge over its candle, the BO / CBO badge under it (2.0.3 - 2.13.0: BO over, BD under)
 static const bool COB_GATE_HR = false;  // OFF pending his answer (study: hourly rotation 21% Fail / 58% to 1.33 vs the 60-min close 14% / 71%); (2.13.0, Rassul 14:48 CT form "Hourly rotation") a Cob on a chart faster than 30 minutes is drawn when the hourly colour points its way (hrShow; 2.12.6 - 2.12.9: the 30 / 60-minute close, cobHtf)
 static const bool BRK_VWAP = false;     // (2.13.0, Rassul 14:39-14:46 CT "what if rule 3 was changed to aligned with the hourly rotation", "lets do it so it has a breakout") the BO / BD candle no longer has to close beyond the Session VWAP (the hourly gate decides what is drawn)
@@ -1616,6 +1620,31 @@ inline std::string rlyBroke(const Engine& E, size_t k) {
         if (rk < br) { br = rk; best = c.first; } }
     return best;
 }
+// (2.13.2, Rassul 2026-12-19 18:34 CT "the second line of the breakout or breakdown can mention the type of level and the current ratio that
+// describes the size ratio can be moved to the third line") THE LEVEL A BO / BD CANDLE BROKE: the best-ranked key level (brokeRank: the session
+// levels, then the prior clock hour PhrH / PhrL, the volume levels, R1 / R2 / S1 / S2) at or beyond the swing it closed through and inside its
+// close (a BO: swing <= level < close; a BD: close < level <= swing), of its side (brokeSide); none = "Swing"
+inline std::string brkLevel(const Engine& E, const BrkSig& g) {
+    const int n = (int)E.B.size(), i = g.bar; if (i < 0 || i >= n || !(E.tick > 0)) return "Swing";
+    const int d = g.dir; const double eps = E.tick * 0.25, c = E.B[(size_t)i].c;
+    std::vector<std::pair<std::string, double> > cand;
+    if ((int)E.cls.size() == n) { const std::map<long, std::map<std::string, double> >::const_iterator it = E.L.find(E.cls[(size_t)i].sess);
+        if (it != E.L.end()) for (const auto& kv : it->second) { if (kv.first == "PHH" || kv.first == "PHL") continue; cand.push_back(kv); } }
+    {   const long long h1 = cobs::floorDiv(E.B[(size_t)i].t - 1, 3600) * 3600, h0 = h1 - 3600; double hh = -1e300, ll = 1e300;   // the prior clock hour
+        for (int j = i; j >= 0 && E.B[(size_t)j].t > h0; --j) if (E.B[(size_t)j].t <= h1) { hh = std::max(hh, E.B[(size_t)j].h); ll = std::min(ll, E.B[(size_t)j].l); }
+        if (hh > -1e299) { cand.push_back(std::make_pair(std::string("PhrH"), hh)); cand.push_back(std::make_pair(std::string("PhrL"), ll)); } }
+    if ((int)E.hs.size() == n) { const cobs::HSnap& h = E.hs[(size_t)i];
+        if (h.r1ok) cand.push_back(std::make_pair(std::string("R1"), h.r1));
+        if (h.r2ok) cand.push_back(std::make_pair(std::string("R2"), h.r2));
+        if (h.s1ok) cand.push_back(std::make_pair(std::string("S1"), h.s1));
+        if (h.s2ok) cand.push_back(std::make_pair(std::string("S2"), h.s2)); }
+    std::string best; int br = 99;
+    for (const auto& q : cand) { const double v = q.second; if (!std::isfinite(v) || !(v > 0)) continue;
+        const int bs = brokeSide(q.first); if (bs != 0 && bs != d) continue;
+        if (!(d > 0 ? (v >= g.piv - eps && v < c - eps) : (v <= g.piv + eps && v > c + eps))) continue;
+        const int rk = brokeRank(q.first); if (rk < br) { br = rk; best = q.first; } }
+    return best.empty() ? std::string("Swing") : best;
+}
 inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* form, const Engine* view = nullptr) {
     std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || E0.B.size() < 2) return P;
     Engine own; if (!view) { own = liveView(E0, form); view = &own; } const Engine& E = *view;   // (1.3.0) the live view: a provisional leg is dashed and repaints
@@ -1734,7 +1763,12 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
     // (2.0.3 review M1) the BO / BD candles drawn (in sync): decided on closed candles, they never give way to a B (the B comes from the live view
     // and can appear later) - a candle that is both shows the BO / BD only, one break badge per candle
     std::vector<BrkSig> brk; std::set<int> bdBars;
-    if (BRK_ON && !v.htf && v.gate) { brk = brkSignals(E0); for (const BrkSig& g : brk) if (g.bar >= v.first && g.bar <= v.last && g.bar < (int)E.B.size() && v.gate(E0.B[(size_t)g.bar].t, g.dir)) bdBars.insert(g.bar); }
+    if (BRK_ON && !v.htf && v.gate) { brk = brkSignals(E0); for (const BrkSig& g : brk) if (g.bar >= v.first && g.bar <= v.last && g.bar < (int)E.B.size() && v.gate(E0.B[(size_t)g.bar].t, g.dir)) bdBars.insert(g.bar);
+        // (2.13.2, Rassul 18:17 CT "what if showing the BD only when it is part of a big wave ? like in this case it is 1.8", 18:18 "do it and build")
+        // against the hourly: the BO / BD shows once the wave holding it (the live view's - a forming wave counts with its ratio so far) is 1.8x+
+        // and (18:34 CT) a candle of that wave closed beyond the Session VWAP (the Rly's vwapClose: from the origin to 2 candles after the pivot)
+        if (BRK_BIG) for (const BrkSig& g : brk) { if (bdBars.count(g.bar) || g.bar < v.first || g.bar > v.last || g.bar >= (int)E.B.size()) continue;
+            for (const Wave& w : E.W) if (w.dir == g.dir && w.s < g.bar && g.bar <= w.e) { if (w.dr >= BRK_BIG_DR - 1e-9 && (!BRK_BIG_VWAP || vwapClose(E, w))) bdBars.insert(g.bar); break; } } }
     if (RLY_TEST) {
         const int n = (int)E.B.size(); std::vector<size_t> rl; for (size_t k = 2; k < E.W.size(); ++k) if (E.W[k].rly || E.W[k].cob) rl.push_back(k);   // (1.27.0) Cob waves too; (2.0.0 review M1) every Rly / Cob still ends the line before it
         for (size_t a = 0; a < rl.size(); ++a) { const Wave& r = E.W[rl[a]]; const Wave& q = E.W[rl[a] - 2]; const bool up = r.dir > 0;
@@ -1822,8 +1856,9 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             // cbo in it") the breakout candle inside a drawn Cob of its direction (a Cob swept a key level by definition)
             bool cbo = false; for (const Wave& w : E.W) { if (w.dir != g.dir || !(w.s < i && i <= w.e)) continue; if ((w.bko && w.bkoBar == i && w.cbo) || w.cob) { cbo = true; break; } }
             const bool up = g.dir > 0; const std::string l1 = (cbo && CBO_ON) ? (up ? "CBO?" : "CBD?") : (up ? "BO" : "BD");   /* (2.13.1) CBO_ON off: BO / BD */   /* (2.13.0) "?" until new days prove it (0.4 a week per market, 35% Fail in-sample) */ char tb[16]; std::snprintf(tb, sizeof tb, "%.1fx", g.th > 0 ? std::min(g.th, 99.9) : 0.0);
-            const std::string l2 = g.th > 0 ? std::string(tb) : std::string("-");
-            const int bw2 = std::max(v.textW(l1), v.textW(l2)) + BADGE_PAD, xc = (int)std::lround(v.X(i)), bh = 2 * v.textH - ROW2_CUT;
+            // (2.13.2, Rassul 18:34 CT) line 2 = the level it broke (brkLevel: a key level, else "Swing"), line 3 = its Thrust (was line 2)
+            const std::string l3 = g.th > 0 ? std::string(tb) : std::string("-"), l2 = brkLevel(E0, g);
+            const int bw2 = std::max(v.textW(l1), std::max(v.textW(l2), v.textW(l3))) + BADGE_PAD, xc = (int)std::lround(v.X(i)), bh = 3 * v.textH - 2 * ROW2_CUT;
             const Bar& b = E0.B[(size_t)i]; Prim f; f.k = 0; f.col = up ? C_UP : C_DN; f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = i;
             const bool above = BRK_FLIP ? !up : up;   // (2.13.1) BD / CBD over the candle, BO / CBO under it
             int edge = above ? (int)std::lround(v.Y(b.h)) - 3 : (int)std::lround(v.Y(b.l)) + 3; bool ok = false;
@@ -1837,7 +1872,8 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             if (!ok) continue;
             bBoxes.push_back(f);
             Prim g1; g1.k = 1; g1.s = l1; g1.col = 0x00000000; g1.x0 = f.x0; g1.x1 = f.x1; g1.ctr = true; g1.y0 = f.y0; g1.y1 = f.y0 + v.textH; g1.bar = i; bLetters.push_back(g1);
-            Prim g2; g2.k = 1; g2.s = l2; g2.col = 0x00FFFFFF; g2.plain = true; g2.sub2 = true; g2.x0 = f.x0; g2.x1 = f.x1; g2.ctr = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y1; g2.bar = i; bLetters.push_back(g2); } }
+            Prim g2; g2.k = 1; g2.s = l2; g2.col = 0x00FFFFFF; g2.plain = true; g2.sub2 = true; g2.x0 = f.x0; g2.x1 = f.x1; g2.ctr = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y0 + 2 * v.textH - ROW2_CUT; g2.bar = i; bLetters.push_back(g2);
+            Prim g3 = g2; g3.s = l3; g3.y0 = g2.y1; g3.y1 = f.y1; bLetters.push_back(g3); } }   // (2.13.2) line 3: the Thrust
     // (1.44.0) the Stp badge: the latest Rly / Cob of each side, at its origin (the other end of the wave from the Rly badge), "Stp" over the
     // stop = 1 tick past the origin; compact (two small rows, tight box); pushed away from the origin until clear of every other mark
     // (1.96.0, Rassul 2026-12-14 10:37 CT "remove these stp badges") not drawn: SHOW_STP false

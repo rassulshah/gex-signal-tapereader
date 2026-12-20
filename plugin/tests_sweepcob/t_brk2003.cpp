@@ -33,7 +33,7 @@ static std::set<Sig> ref(const swc::Engine& E) {   // straight from the words: e
     return o; }
 static std::set<Sig> got(const swc::Engine& E) { std::set<Sig> o; for (const auto& g : swc::brkSignals(E)) o.insert(std::make_tuple(g.bar, g.dir, g.piv)); return o; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.13.1" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
+    chk(std::string(swc::VERSION) == "2.13.2" && swc::BRK_ON, "Price Wave 2.0.3, the breakout badge on");
     struct Fx { const char* f; const char* m; double tick; } FX[2] = { { "eu3m_1216.txt", "EU", 0.00005 }, { "es3m_align_1211.txt", "ES", 0.25 } };
     for (const Fx& fx : FX) {
         const auto B = load(fx.f); swc::Engine E; E.setMarket(fx.m, fx.tick, 180); for (const auto& b : B) E.addBar(b);
@@ -89,11 +89,15 @@ int main() {
         double lo = 1e18, hi = -1e18; for (int i = a; i < n; ++i) { lo = std::min(lo, E.B[i].l); hi = std::max(hi, E.B[i].h); }
         v.X = [a](int j) { return 20.0 + (j - a) * 12.0; }; v.Y = [lo, hi](double p) { return 40.0 + (hi - p) / (hi - lo) * 1900.0; }; v.textW = [](const std::string& s) { return (int)s.size() * 7 + 2; }; v.lastX = (int)v.X(n - 1) + 7;
         auto count = [&](const std::string& s) { int c = 0; for (const auto& p : swc::zigLayout(E, v, nullptr)) if (p.k == 1 && p.s == s && !p.brk) ++c; return c; };   // (2.7.2) not the Rly's break badge (also BO / BD now)
-        v.gate = [](long long, int d) { return d < 0; }; const int bdOnly = count("BD"), boNone = count("BO");
+        // (2.13.2) BRK_BIG: a BO / BD whose wave is 1.8x+ shows whatever the gate - against the gate only those may be drawn
+        std::set<int> big; for (const auto& g : G) if (g.bar >= a) for (const swc::Wave& w : E.W) if (w.dir == g.dir && w.s < g.bar && g.bar <= w.e) { if (w.dr >= swc::BRK_BIG_DR - 1e-9) big.insert(g.bar); break; }
+        auto onBig = [&](const std::string& s) { int c = 0, off = 0; for (const auto& p : swc::zigLayout(E, v, nullptr)) if (p.k == 1 && p.s == s && !p.brk) { ++c; bool ok = false;
+                for (int j : big) if (std::abs((int)std::lround(v.X(j)) - (p.x0 + p.x1) / 2) <= 8) { ok = true; break; } if (!ok) ++off; } return std::make_pair(c, off); };
+        v.gate = [](long long, int d) { return d < 0; }; const int bdOnly = count("BD"); const auto boAg = onBig("BO");
         int inView = 0; for (const auto& g : G) if (g.bar >= a && g.dir < 0) ++inView;
-        chk(bdOnly > 0 && boNone == 0 && bdOnly <= inView, std::string(fx.m) + ": daily + 3-hour down - BD only (" + std::to_string(bdOnly) + " of " + std::to_string(inView) + " in view, BO 0)");
-        v.gate = [](long long, int d) { return d > 0; }; chk(count("BD") == 0 && count("BO") > 0, std::string(fx.m) + ": both up - BO only");
-        v.gate = [](long long, int) { return false; }; chk(count("BD") + count("BO") == 0, std::string(fx.m) + ": not in sync - none");
+        chk(bdOnly > 0 && boAg.second == 0 && bdOnly <= inView, std::string(fx.m) + ": daily + 3-hour down - BD (" + std::to_string(bdOnly) + " of " + std::to_string(inView) + " in view); a BO only in a 1.8x+ wave (" + std::to_string(boAg.first) + ")");
+        v.gate = [](long long, int d) { return d > 0; }; { const auto bdAg = onBig("BD"); chk(count("BO") > 0 && bdAg.second == 0, std::string(fx.m) + ": both up - BO; a BD only in a 1.8x+ wave (" + std::to_string(bdAg.first) + ")"); }
+        v.gate = [](long long, int) { return false; }; { const auto x1 = onBig("BO"), x2 = onBig("BD"); chk(x1.second + x2.second == 0 && x1.first + x2.first <= (int)big.size(), std::string(fx.m) + ": not in sync - only the 1.8x+ waves' (" + std::to_string(x1.first + x2.first) + " of " + std::to_string(big.size()) + ")"); }
         v.gate = nullptr; chk(count("BD") + count("BO") == 0, std::string(fx.m) + ": no Trend timeline - none");
         v.gate = [](long long, int) { return true; }; v.htf = true; chk(count("BD") + count("BO") == 0, std::string(fx.m) + ": a 3-hour chart - none"); v.htf = false;
         {   const auto P = swc::zigLayout(E, v, nullptr); int out = 0, clash = 0, onB = 0, nb = 0; std::vector<swc::Prim> boxes, texts;

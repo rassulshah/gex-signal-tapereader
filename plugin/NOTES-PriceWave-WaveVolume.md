@@ -1355,3 +1355,37 @@ Tests: t_cbo2130 25 pass (the BO badge under its candle in both host cases, no C
 t_done2007 31, t_dt1994 46, t_ovr2005 24, t_pbx2200 13, t_cobsr250 12, t_cobon270 12, t_pw30_2127 10, t_walk2125 11 - all pass.
 MinGW against the real irtsdk.h: 0 errors, the same 8-10 warnings per build as 2.13.0.
 Not verified: on his charts (a BD over its candle should no longer sit on a Cob badge under the wave's low).
+
+## Price Wave 2.13.2 (2026-12-19 18:11-18:34 CT) - a BO / BD against the hourly shows when its wave is 1.8x+ with a VWAP close; 3-line BO / BD badge
+
+Requests (CL Fri 12/18, the 9:54 AM BD through the 9:30 swing low after the 9:24 high swept R1 / PDH / PFH, hidden by the green hourly):
+- 18:11 CT "i think we need an exception to show bo or bd after a sweep as in this case where the pdh was swept and then a break occurred"
+- 18:17 CT "what if showing the BD only when it is part of a big wave ? like in this case it is 1.8"
+- 18:18 CT "do it and build"
+
+Study (wkcob/st131.cpp, 7 markets, the 3-minute store Sep 15 - Dec 18, every first BO / BD of a wave; Fail = a pullback pivot past the wave's
+origin within PB_MAX pullbacks; 1.33 first = the 1.33 extension before the origin breaks, in the session):
+- with the hourly (shown in 2.13.1): 6,409, 55 a week per market, Fail 52%, 1.33 first 45%
+- against the hourly, its wave 1.8x+: 984, 8.4 a week per market, Fail 37% (halves 39 / 36), 1.33 first 50%; every market better than
+  its aligned BOs (CL 39 / 52, ES 38 / 52, EU 38 / 48, GC 31 / 55, HG 35 / 53, NG 48 / 54, NQ 34 / 52)
+- against the hourly, the swing it breaks made by the first leg from a key-level sweep: 295, Fail 56% (halves 66 / 47), 1.33 first 42% - not built
+- against, neither: 2,450, Fail 64% - stay hidden
+
+18:34 CT "so lets use this , a big wave that has within it a close that takes out the session vwap. also the second line of the breakout or
+breakdown can mention the type of level and the current ratio that describes the size ratio can be moved to the third line."
+- the same study with the VWAP close (st131v.cpp): against the hourly, 1.8x+ AND a candle of the wave closing beyond the Session VWAP: 789,
+  6.8 a week per market, Fail 36% (halves 38 / 33), 1.33 first 51%; 1.8x+ without the VWAP close: 195, Fail 45%. Per market Fail 31-44%.
+
+What changed (SweepCobLogic.h): BRK_BIG / BRK_BIG_DR 1.8 / BRK_BIG_VWAP - a BO / BD candle whose wave in the live view (a forming wave with
+its ratio so far) is 1.8x+ and has a candle closing beyond the Session VWAP (vwapClose, as the Rly: from the origin to 2 candles after the
+pivot) joins the drawn BO / BD candles whatever the hourly. The BO / BD badge has 3 lines: BO / BD, the level it broke (brkLevel: the
+best-ranked key level at / beyond the swing and inside its close - session levels, then the prior clock hour PhrH / PhrL, the volume levels,
+R1 / R2 / S1 / S2 - else "Swing"), its Thrust (was line 2). The Rly's own break badge (BO / BD, Thrust, VolTH inside a Rly) is unchanged. It appears when the wave reaches 1.8x (CL 9:54 BD: at the 9:57 close,
+1.85x), on the BO / BD candle; a wave that falls back under 1.8x is not possible (the ratio only grows inside a wave). Its pullback tests /
+Buy / Sell keep the hourly gate (the badge only).
+
+Tests: t_big2132 15 pass (HG fixture: the BO / BD of a 3.16x wave with a VWAP close shows with the hourly against it, the one of a 0.38x
+wave stays hidden, BO under / BD over the candle, the badge reads BD / PhrL / 3.9x top to bottom, brkLevel picks PDH / PDL between the swing
+and the close, else Swing / the prior hour); t_brk2003 34, t_hr2129 44, t_ovr2005 24 (their gate checks now allow the 1.8x + VWAP BO / BD);
+t_cbo2130 25, t_bs2110 20, t_pbx2200 13, t_wb 38, t_bo231 13, t_done2007 31, t_gate2000 30, t_dt1994 46, t_cob2126 50, t_cobd2004 77,
+t_cobsr260 9 - all pass. MinGW 0 errors, the same warnings as 2.13.1.

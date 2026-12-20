@@ -23,7 +23,7 @@ static std::vector<aln::Ov> ref(const std::vector<swc::Bar>& B, const std::vecto
         if (dn || up) { aln::Ov x; x.key = k; x.t = B[i].t; x.col = dn ? -1 : 1; o.push_back(x); } }
     return o; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.13.1" && std::string(aln::VERSION) == "1.5.0", "Price Wave 2.3.2, AlignRead 1.5.0");
+    chk(std::string(swc::VERSION) == "2.13.2" && std::string(aln::VERSION) == "1.5.0", "Price Wave 2.3.2, AlignRead 1.5.0");
     {   // ovAt / at / codec
         aln::Tl T; T.ms = 5; const long long t = 1797409980; T.curS = aln::sess(t); T.curK = aln::bkey(t); T.dNow = -1; T.hNow = 1;
         aln::Ov o; o.key = T.curK; o.t = t; o.col = -1; T.OH.push_back(o);
@@ -73,7 +73,8 @@ int main() {
                 for (const swc::Wave& w : E.W) if (w.dir < 0 && w.s < i848 && i848 <= w.e) we = w.e;
                 int c = 0; if (we >= 0) for (const auto& p : swc::zigLayout(E, u, nullptr)) if (p.k == 1 && p.s == "Rly" && std::abs((p.x0 + p.x1) / 2 - (int)std::lround(v.X(we))) <= 14) ++c;
                 return c; };
-            chk(none.first == 0 && with.second == 0 && rlyOn848(T2) == 1 && rlyOn848(T) == 0, "ES: the 8:48 AM BD's wave gets its Rly with the override (" + std::to_string(with.first) + " BD from 7 AM: none, the Rly only), nothing without");
+            // (2.13.2) BRK_BIG: without the override the 8:48 AM BD shows anyway - its wave is 3.5x (1.8x+), the hourly against it
+            chk(none.second == 1 && with.second == 0 && rlyOn848(T2) == 1 && rlyOn848(T) == 0, "ES: the 8:48 AM BD's wave gets its Rly with the override (" + std::to_string(with.first) + " BD from 7 AM: none at 8:48, the Rly only); without it the BD of the 3.5x wave (2.13.2), no Rly");
         } else {
             // (2.0.9) by the prior-candle rule Dec 15's day is already RED (rotation down, its close under Dec 14's low): the 4:30 AM 3-minute close changes nothing
             const long long k = aln::sess(1797395400LL); bool any = false; for (const auto& o : oD) if (o.key == k) any = true;

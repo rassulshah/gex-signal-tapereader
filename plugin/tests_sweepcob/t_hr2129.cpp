@@ -20,7 +20,7 @@ static void load(mock::Host& h, const char* f) { std::ifstream in(f); long long 
     while (in >> t >> o >> hi >> l >> c >> v) { mock::Bar b; b.time = (unsigned long)t; b.open = (float)o; b.high = (float)hi; b.low = (float)l; b.close = (float)c; b.volume = (unsigned long)v; h.bars.push_back(b); } }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.13.1", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.13.2", std::string("Price Wave ") + swc::VERSION);
     // ---- 1. the hour of a candle (END time)
     {   const long long h9 = 1797580800LL - 3600;   // 12-18 7:00 AM as local seconds
         chk(swc::hrKey(h9 + 3600) == h9 / 3600 && swc::hrKey(h9 + 180) == h9 / 3600 && swc::hrKey(h9 + 3780) == h9 / 3600 + 1, "a candle ending 8:00 AM is in the 7-8 AM hour, one ending 8:03 in the next");
@@ -95,6 +95,8 @@ int main() {
         auto fit = [&]() { float lo = 1e9f, hi = -1e9f; for (int i = std::max(0, es.visFrom); i <= es.visTo && i < (int)es.bars.size(); ++i) { lo = std::min(lo, es.bars[(size_t)i].low); hi = std::max(hi, es.bars[(size_t)i].high); }
             const float rg = std::max(1.0f, hi - lo); es.priceBase = lo - 0.25f * rg; es.ppp = (float)(es.paneBottom - es.paneTop) / (1.5f * rg); es.xFrom = es.visFrom; };
         auto drawn = [&](std::map<std::string, int>* by = nullptr) { fit(); es.draws.clear(); x->draw(); int c = 0; for (const auto& d : es.draws) if (d.type == "text" && names.count(d.text)) { ++c; if (by) (*by)[d.text]++; } return c; };
+        auto bigIn = [&]() { const swc::Engine& V = S->vOk ? S->V : S->E; int c = 0; const int a = es.visFrom - S->off, z = es.visTo - S->off;   // (2.13.2) BO / BD candles in view in a 1.8x+ wave: shown whatever the hour
+            for (const swc::BrkSig& g : swc::brkSignals(S->E)) { if (g.bar < a || g.bar > z) continue; for (const swc::Wave& w : V.W) if (w.dir == g.dir && w.s < g.bar && g.bar <= w.e) { if (w.dr >= swc::BRK_BIG_DR - 1e-9 && swc::vwapClose(V, w)) ++c; break; } } return c; };
         auto expRly = [&](const aln::Tl& T, bool hourly) { const swc::Engine& V = S->vOk ? S->V : S->E; int c = 0; const int a = es.visFrom - S->off, z = es.visTo - S->off;
             for (const swc::Wave& w : V.W) { if (w.e < a || w.e > z || !w.rly || w.cob) continue; const long long te = V.B[(size_t)w.e].t; if (hourly ? swc::hrShow(T, te, w.dir) : aln::show(T, te, w.dir)) ++c; } return c; };
         {   std::map<std::string, int> by; drawn(&by); const int want = expRly(S->tl1, true);
@@ -106,12 +108,12 @@ int main() {
                 for (int d : { 1, -1 }) { G.hNow = d; S->tl1 = G; std::map<std::string, int> b; drawn(&b); if (b["Rly"] + b["BO"] + b["BD"] > 0) { dirUsed = d; nUp = b["Rly"] + b["BO"] + b["BD"]; break; } } }
             chk(dirUsed != 0, "a view with Rly / BO / BD badges found (" + std::to_string(nUp) + " drawn, candles " + std::to_string(es.visFrom) + "-" + std::to_string(es.visTo) + ")");
             G.hNow = 0; S->tl1 = G; std::map<std::string, int> b0; drawn(&b0);
-            chk(b0["Rly"] + b0["BO"] + b0["BD"] == 0, "the same view, the hour grey and the 3-hour with them: no Rly / BO / BD (the 3-hour no longer decides)");
+            chk(b0["Rly"] == 0 && b0["BO"] + b0["BD"] <= bigIn(), "the same view, the hour grey and the 3-hour with them: no Rly, BO / BD only in 1.8x+ waves (2.13.2: " + std::to_string(b0["BO"] + b0["BD"]) + " of " + std::to_string(bigIn()) + ") - the 3-hour no longer decides");
             G.hNow = -dirUsed; S->tl1 = G; std::map<std::string, int> b1; drawn(&b1); const int other = expRly(G, true);
             chk(b1["Rly"] <= other, "the hour the other way: only Rlys of that way (" + std::to_string(b1["Rly"]) + ", the logic's " + std::to_string(other) + ")");
             G.hNow = dirUsed; S->tl1 = G; G3.hNow = 0; G3.dNow = 0; S->tl = G3; std::map<std::string, int> b2; drawn(&b2);
             chk(b2["Rly"] + b2["BO"] + b2["BD"] == nUp, "the hour with them, the 3-hour grey: the same " + std::to_string(nUp) + " Rly / BO / BD drawn (the hourly decides)");
-            S->tl1Ok = false; std::map<std::string, int> b5; drawn(&b5); chk(b5["Rly"] + b5["BO"] + b5["BD"] == 0, "no hourly timeline: no Rly / BO / BD");
+            S->tl1Ok = false; std::map<std::string, int> b5; drawn(&b5); chk(b5["Rly"] == 0 && b5["BO"] + b5["BD"] <= bigIn(), "no hourly timeline: no Rly; BO / BD only in 1.8x+ waves (2.13.2: " + std::to_string(b5["BO"] + b5["BD"]) + ")");
             es.visFrom = (int)es.bars.size() - 150; es.visTo = (int)es.bars.size() - 1; S->alMs = -100000; x->calc(0); chk(S->tl1Ok, "the next read rebuilds it"); }
         {   S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L; std::string cv;
             chk(bb::bbGet("LRA_CBX_ES", cv) && cbx::decode("ES", cv, cbxSteadyMs(), L) && L.al.h3 == swc::hrAt(S->tl1, S->formBar.t), "the Trend chip's second arrow = the hourly colour now (" + std::to_string(L.al.h3) + ")");
