@@ -76,7 +76,7 @@ int main() {
         C(pdlBefore, "PDL marked 'before', no run time (run in an earlier session)");
         C(stp::status(O, "PDL") == 1 && stp::status(O, "PWL") == 1, "the Level line tags PDL / PWL 'swept'");
         {   std::string ct; const std::vector<stp::Item> ch = stp::chips(O, [](double px) { return (int)(1000 - px * 5); }, M, 0, 2000, 0, 2000, {}, &ct, B.back().t);
-            const size_t q = ct.find("PDL=Swept"); C(q != std::string::npos && (q + 9 >= ct.size() || !std::isdigit((unsigned char)ct[q + 10])), "the PDL chip says Swept with no time: " + ct); }
+            C(ct.find("PDL=") == std::string::npos, "(2.69.2) the PDL was run: no chip: " + ct); }
         C(stp::names(O.restUp) == "PDH R1", "resting highs: PDH then R1 (R2 = PWH's price keeps PWH): " + stp::names(O.restUp));
         C(stp::names(O.restDn) == "S1 ONL", "resting lows: S1, ONL (PDL / PWL already gone, S2 3rd): " + stp::names(O.restDn));
         const stp::Out O0 = stp::compute(K, B, 510, 0.25, 103.0);

@@ -15,7 +15,7 @@ static std::string rd(const char* p) { std::ifstream i(p, std::ios::binary); std
 static bool has(const std::string& h, const std::string& n) { return h.find(n) != std::string::npos; }
 static bool over(int al, int at, int ar, int ab, int bl, int bt, int br, int bb) { return al < br && bl < ar && at < bb && bt < ab; }
 int main() {
-    C(std::string(l5::VERSION) == "1.6.0" && std::string(hl::HL_VERSION) == "2.69.1" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "HodLodLast5 1.6.0, lsHodLod 2.69.1 = settings");
+    C(std::string(l5::VERSION) == "1.6.0" && std::string(hl::HL_VERSION) == "2.69.2" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "HodLodLast5 1.6.0, lsHodLod 2.69.1 = settings");
     auto M = [](const std::string& s, bool b) { return (int)s.size() * (b ? 7 : 6); };   // ~9 pt
     auto M10 = [](const std::string& s, bool b) { return (int)s.size() * (b ? 8 : 7); };
     // his GC panel (17:05 screenshot): 7 dated rows, newest first
@@ -80,7 +80,7 @@ int main() {
         C(has(h, "const l5::Draw P = l5Panel ? l5::layout(S->sw.ok ? S->sw.l5 : std::vector<l5::Day>(), meas5, (int)pane.left, top5, bot5 - 2, r5, tdp)"), "the fallback panel still ends at the last bar (r5)");
         C(has(h, "const bool l5Panel = PL.showLast7 && !S->l5In;") && has(h, "const l5::Draw P = l5Panel ? l5::layout("), "the host: the separate panel only when not in the box");
         C(has(h, "if (PL.showLast7 && PL.showBox && S->sw.ok && !S->sw.l5.empty())"), "the host: the column only with Show last 5 days and the box on");
-        C(has(h, "p->setVersion(\"2.69.1\")") && has(g, "ss::boolRow(\"show_last7\", \"Show last 5 days\", true)") && has(g, "{ \"HodLod\", PLUGIN_VERSION, 9, R, K_N, 0 }"), "setVersion 2.69.1; the label; same key and parameter version 9"); }
+        C(has(h, "p->setVersion(\"2.69.2\")") && has(g, "ss::boolRow(\"show_last7\", \"Show last 5 days\", true)") && has(g, "{ \"HodLod\", PLUGIN_VERSION, 9, R, K_N, 0 }"), "setVersion 2.69.1; the label; same key and parameter version 9"); }
     std::printf("t_hl2690 (lsHodLod %s): %d passed, %d failed\n", hl::HL_VERSION, ok, f);
     return f ? 1 : 0;
 }

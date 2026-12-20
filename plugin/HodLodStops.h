@@ -23,7 +23,8 @@
 #include <cstdio>
 
 namespace stp {
-static const char* const VERSION = "1.4.1";   // (1.4.1 = lsHodLod 2.65.2, pre-trading review 2026-12-13) "Stops run (RTH)" lists a run only from the RTH open TO the RTH close (closeMin given): a level run in the 3:00 - 4:00 PM hour after the ES close is run (status / chips / never resting) but no longer listed under the "(RTH)" header (16:42 "limit it only to which levels were run in the RTH session")
+static const char* const VERSION = "1.5.0";   // (1.5.0 = lsHodLod 2.69.2, Rassul 2026-12-20 08:00 CT "when a levels gets swept we have a gray line nd a badge and it becomes noisey , so just remove the line and the badge") a SWEPT (run) level gets no chip - neither the grey "Swept" nor its grey time line; the gold "Stops" chips stay
+// was static const char* const VERSION = "1.4.1";   // (1.4.1 = lsHodLod 2.65.2, pre-trading review 2026-12-13) "Stops run (RTH)" lists a run only from the RTH open TO the RTH close (closeMin given): a level run in the 3:00 - 4:00 PM hour after the ES close is run (status / chips / never resting) but no longer listed under the "(RTH)" header (16:42 "limit it only to which levels were run in the RTH session")
 // was static const char* const VERSION = "1.4.0";   // (1.4.0 = lsHodLod 2.65.0, Rassul 2026-12-13 18:29 CT "go" on the 16:20 rule "if pdh has gone through then the stops are run"): a PDH / PDL price went through after the prior day's RTH close, and a PWH / PWL price went through earlier this week (from Sunday 5:00 PM), count as run BEFORE the session even when price came back inside by 5:00 PM (never under Stops resting, not listed under Stops run (RTH)); the host passes the bars before the session (hist) and the RTH close
 // was static const char* const VERSION = "1.3.2";   // (1.3.2) Rassul 2026-12-13 16:42 CT "there are too many levels in the stops run , so limit it only to which levels were run in the RTH session , eventhough we know other levels were run in order not to take up so much space , just update the headers to includ Stops run (RTH)": "Stops run (RTH)" lists only the levels run from the RTH open on (a bar ENDING after the open); levels run overnight or before the session stay run (status / chips / Level line, never under Stops resting) but are not listed
 // was static const char* const VERSION = "1.3.1";   // (1.3.1) Rassul 2026-12-13 16:22 CT "you may need to abreviate to LHI and AHI etc.", 16:23 "make the font slightly smaller in the stops run box": LHI / LLO / AHI / ALO shown; the column text 9 pt (FS); 16:22 levels run before the session listed under Stops run with no time
@@ -197,6 +198,7 @@ inline int status(const Out& O, const std::string& name) {
         a = p + 1; }
     return -1;
 }
+static const bool SWEPT_CHIPS = false;   // (1.5.0) the run levels' chip off
 static const unsigned C_SWEPT2 = 0x009AA4B2;   // (1.2.0) the dim 2nd line
 static const unsigned C_STOPS = 0x00F0C040, C_STOPS_B = 0x007A6420, C_SWEPT = 0x00CBD5E1, C_SWEPT_B = 0x006B7280;
 struct Box { int l = 0, t = 0, r = 0, b = 0; };
@@ -221,6 +223,7 @@ inline std::vector<Item> chips(const Out& O, const std::function<int(double)>& y
     }
     for (const Lvl& x : v) {
         const int y = yOf(x.px); if (y - H / 2 < top || y + H / 2 > bottom) continue;
+        if (x.run && !SWEPT_CHIPS) continue;   // (1.5.0) swept: no chip (its line is the key level's own, drawn by the Limit Profile)
         const std::string s = x.run ? "Swept" : "Stops";
         std::string s2;   // (1.2.0, 19:01 "put the time on a second line", 19:04 "make the 2nd line font smaller") "5:45 \xB7 14h 15m"
         if (x.run && x.runT > 0) {

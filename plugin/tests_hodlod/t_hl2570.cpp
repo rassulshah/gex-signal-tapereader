@@ -14,7 +14,7 @@ static void C(bool c, const std::string& m) { if (c) ++ok; else { ++f; std::prin
 static int M(const std::string& s, bool b) { return (int)s.size() * 6 + (b ? (int)s.size() : 0); }
 static long long A(int y, int mo, int d, int h, int mi) { return hl::daysFromCivil(y, mo, d) * 86400 + h * 3600 + mi * 60; }
 int main() {
-    C(std::string(hl::HL_VERSION) >= "2.57.0" && std::string(hl::HL_VERSION) == std::string(hlset::PLUGIN_VERSION) && std::string(stp::VERSION) == "1.2.0" && std::string(nowl::VERSION) == "1.9.0", "versions");
+    C(std::string(hl::HL_VERSION) >= "2.57.0" && std::string(hl::HL_VERSION) == std::string(hlset::PLUGIN_VERSION) && std::string(stp::VERSION) == "1.5.0" && std::string(nowl::VERSION) == "1.11.0", "versions");   // (2.69.2) NowLevels moved on (was 1.9.0)
     std::vector<stp::Lv> k = { { "PDH", 7214 }, { "PFH", 7224 }, { "AsiaHI", 7254.75 }, { "LonLO", 7213.75 }, { "PDL", 6982.5 } };
     std::vector<stp::Bar> b = { { A(2026, 11, 25, 17, 45), 7215, 7200, 7210 }, { A(2026, 11, 25, 18, 21), 7225, 7210, 7220 }, { A(2026, 11, 26, 8, 0), 7246, 7240, 7244.75 } };
     const stp::Out O = stp::compute(k, b, 510, 0.25, 7244.75);
@@ -39,12 +39,12 @@ int main() {
     std::string t; const std::vector<stp::Item> ch = stp::chips(O, yOf, M, 0, 900, 30, 500, {}, &t, A(2026, 11, 26, 8, 0));
     bool two = false, small = false;
     for (const stp::Item& it : ch) { if (it.k == 1 && it.s == "5:45 \xB7 14h 15m") { two = true; small = it.fs == 8 && it.col == stp::C_SWEPT2; } }
-    C(two && small, "PDH: 2nd line '5:45 · 14h 15m' at 8 pt, dim: " + t);
-    C(t.find("PFH=Swept 6:21 \xB7 13h 39m") != std::string::npos, "PFH: 6:21 · 13h 39m: " + t);
+    C(!two, "(2.69.2) PDH was run: no Swept chip, no 2nd line: " + t);
+    C(t.find("PFH") == std::string::npos && t.find("Swept") == std::string::npos, "(2.69.2) PFH was run: no chip, no time line: " + t);
     { std::vector<stp::Bar> b2 = b; b2.push_back(stp::Bar{ A(2026, 11, 26, 9, 0), 7260, 7244, 7250 });
       const stp::Out o2 = stp::compute(k, b2, 510, 0.25, 7250); std::string t2; stp::chips(o2, yOf, M, 0, 900, 30, 500, {}, &t2, A(2026, 11, 26, 9, 20));
-      C(t2.find("AHI=Swept 9:00 \xB7 20m") != std::string::npos, "under an hour: '9:00 · 20m': " + t2); }
-    { bool tall = false; for (const stp::Item& it : ch) if (it.k == 0 && it.b - it.t > 13) tall = true; C(tall, "a Swept chip is two rows tall"); }
+      C(t2.find("AHI") == std::string::npos, "(2.69.2) AHI run: no chip: " + t2); }
+    { bool tall = false; for (const stp::Item& it : ch) if (it.k == 0 && it.b - it.t > 13) tall = true; C(!tall, "(2.69.2) no two-row (Swept) chip"); }
     // R1 / R2 / S1 / S2: stops
     C(stp::status(O, "R2") == 0 && stp::status(O, "S1") == 0 && stp::status(O, "DPoc") == -1 && stp::status(O, "R") == -1, "R1 / R2 / S1 / S2 = stops");
     // the Next chip tag

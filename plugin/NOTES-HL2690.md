@@ -40,3 +40,9 @@ Rassul 17:18 CT "build updated hod lod box and you can put it over the entire ch
   last 5 days column fits. The Level line stays centred on the candles; the fallback 7-day panel still ends at the last bar.
 - Tests: t_hl2690 27 pass (+ the rBox checks); t_hl2600 18 and t_hl2640 54 now look for the rBox call; version literals 2.69.1 in
   t_hl2650 38, t_hl2670 18, t_hl2680 7. MinGW: 0 errors, the 1 old warning.
+
+## 2.69.2 (2026-12-20) - no chip on a swept level
+
+Rassul 08:00 CT: "also when a levels gets swept we have a gray line nd a badge and it becomes noisey , so just remove the line and the badge."
+HodLodStops 1.5.0 (SWEPT_CHIPS = false): a level that was run gets no chip - neither the grey "Swept" badge nor its grey second line ("7:54 · 8h 6m"). The gold "Stops" chips on levels not yet run stay; the Stops resting / Stops run column in the box and the "swept" tag on the Next line are unchanged. The level's own line is the key level's (drawn by the Limit Profile in the level's colour) - not changed.
+Tests: t_hl2560 (23), t_hl2570 (17), t_hl2640 (54), t_hl2650 (38), t_hl2670 (18), t_hl2680 (7), t_hl2690 (27), t_hl2600 (18) pass; t_hl2570's stale version checks updated (HodLodStops 1.5.0, NowLevels 1.11.0). MinGW: 0 errors.
