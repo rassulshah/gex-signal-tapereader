@@ -8,25 +8,71 @@ static int np = 0, nf = 0;
 static void C(bool ok, const std::string& m) { if (ok) np++; else { nf++; std::printf("FAIL %s\n", m.c_str()); } }
 static bool hasText(const olp::Draw& d, const std::string& s) { for (const olp::Item& it : d.items) if (it.k == 1 && it.s == s) return true; return false; }
 int main() {
-    C(std::string(olp::VERSION) == "1.2.0", "OptLeftLogic 1.2.0");
+    C(std::string(olp::VERSION) == "1.3.0", "OptLeftLogic 1.3.0");
     C(olp::C_ZONE_PUT != olp::C_PUT && olp::C_ZONE_CALL != olp::C_CALL, "zone fill fainter than the badge colours");
-    // the dealer file: 3650 .. 3675; the grid at 10:27 (the Rly top) and 10:46
+    // the dealer file: 3655 .. 3670 (the 1.3.0 block below adds 3650 / 3675); the grid at 10:27 (the Rly top) and 10:46
     ovl::Hist H; const char* L[] = {
-        "OVK|3650.00,3655.00,3660.00,3665.00,3670.00,3675.00",
-        "OVH|37620|2026-12-18|700,456,634,129,310,600",      // 10:27: total = puts + calls
-        "OVP|37620|2026-12-18|500,305,439,65,178,90",
-        "OVH|38760|2026-12-18|756,459,646,160,343,689",      // 10:46
-        "OVP|38760|2026-12-18|530,307,450,87,183,89" };
+        "OVK|3655.00,3660.00,3665.00,3670.00",
+        "OVH|37620|2026-12-18|456,634,129,310",      // 10:27: total = puts + calls
+        "OVP|37620|2026-12-18|305,439,65,178",
+        "OVH|38760|2026-12-18|459,646,160,343",      // 10:46
+        "OVP|38760|2026-12-18|307,450,87,183" };
     for (const char* l : L) C(ovl::parseLine(H, l), std::string("parse ") + l);
     olp::Snap N;
-    C(olp::parseSnapLine(N, H, "OVOP|38760|2026-12-18|2164,174,435,232,356,1811") && olp::parseSnapLine(N, H, "OVOC|38760|2026-12-18|865,62,204,246,119,713")
-      && olp::parseSnapLine(N, H, "OVG|38760|2026-12-18|-3318888,-318545,-666574,-145772,-1027483,-2684129") && N.ok, "snapshot rows");
+    C(olp::parseSnapLine(N, H, "OVOP|38760|2026-12-18|174,435,232,356") && olp::parseSnapLine(N, H, "OVOC|38760|2026-12-18|62,204,246,119")
+      && olp::parseSnapLine(N, H, "OVG|38760|2026-12-18|-318545,-666574,-145772,-1027483") && N.ok, "snapshot rows");
     { olp::Snap X = N; C(!olp::parseSnapLine(X, H, "OVOP|38760|2026-12-18|1,2,3") && X.ok, "wrong length refused, the snapshot kept");
-      C(!olp::parseSnapLine(X, H, "OVOC|38760|2026-12-18|1,2,-3,4,5,6") && X.ok, "negative OI refused");
+      C(!olp::parseSnapLine(X, H, "OVOC|38760|2026-12-18|1,2,-3,4") && X.ok, "negative OI refused");
       C(olp::parseSnapLine(X, H, "NODE|1|2") && X.ok, "other rows ignored"); }
     const long long tExt = ovl::ctKey(2026, 12, 18, 10 * 3600 + 27 * 60);
     const olp::Out o = olp::build(H, N, tExt, 0.0, +1, 3653.3, 3670.3, 3.73, 3663.6);
-    C(o.ok && o.oiOk && o.rows.size() == 4 && o.rows.front().k == 3655 && o.rows.back().k == 3670, "rows 3655 .. 3670 (3650 / 3675 outside the wave + 0.25 ATR): " + o.why);
+    C(o.ok && o.oiOk && o.rows.size() == 4 && o.rows.front().k == 3655 && o.rows.back().k == 3670, "rows 3655 .. 3670: " + o.why);
+    // (1.3.0, the data review) the strikes reach one strike step past the wave (0.25 ATR = 0.9 here): with 3650 / 3675 in the file, the
+    // 3650 put wall 3.3 under the wave's start (2,164 OI + 530 today = 2,694, 3x 3660) becomes PS; 3675 (+90 calls since the top) CR
+    {   ovl::Hist H6; for (const char* l : { "OVK|3650.00,3655.00,3660.00,3665.00,3670.00,3675.00", "OVH|37620|2026-12-18|700,456,634,129,310,600", "OVP|37620|2026-12-18|500,305,439,65,178,90",
+            "OVH|38760|2026-12-18|756,459,646,160,343,689", "OVP|38760|2026-12-18|530,307,450,87,183,89" }) ovl::parseLine(H6, l);
+        olp::Snap N6; olp::parseSnapLine(N6, H6, "OVOP|38760|2026-12-18|2164,174,435,232,356,1811"); olp::parseSnapLine(N6, H6, "OVOC|38760|2026-12-18|865,62,204,246,119,713");
+        olp::parseSnapLine(N6, H6, "OVG|38760|2026-12-18|-3318888,-318545,-666574,-145772,-1027483,-2684129");
+        const olp::Out o6 = olp::build(H6, N6, tExt, 0.0, +1, 3653.3, 3670.3, 3.73, 3663.6);
+        C(o6.ok && o6.rows.size() == 6 && o6.rows.front().k == 3650 && o6.rows.back().k == 3675, "1.3.0: rows 3650 .. 3675 (one strike step past the wave)");
+        C(o6.ps >= 0 && o6.rows[(size_t)o6.ps].k == 3660 && o6.cr >= 0 && o6.rows[(size_t)o6.cr].k == 3675, "1.3.0: the 3650 wall (2,694) is under the Rly's start 3653.3: a row, never PS - PS 3660 (885), CR 3675 (+90)");
+        C(std::fabs(o6.fib - (3670.3 - 0.382 * 17.0)) < 1e-9 && !o6.kept, "the 38.2% level 3663.8");
+        // the GC 12-21 7:42 case (the review): wave 3651.1 -> 3665.5, ATR 2.12, price 3653.8; strikes 3640 .. 3670 with the real put OI
+        ovl::Hist G; for (const char* l : { "OVK|3640.00,3645.00,3650.00,3655.00,3660.00,3665.00,3670.00", "OVH|25200|2026-12-21|300,400,1300,500,900,700,600", "OVP|25200|2026-12-21|200,250,900,100,300,100,80",
+            "OVH|27600|2026-12-21|320,420,1330,520,930,720,640", "OVP|27600|2026-12-21|210,255,912,115,310,104,82" }) ovl::parseLine(G, l);
+        olp::Snap NG; olp::parseSnapLine(NG, G, "OVOP|27600|2026-12-21|197,230,1684,136,385,120,90"); olp::parseSnapLine(NG, G, "OVOC|27600|2026-12-21|100,120,300,400,600,700,800");
+        const olp::Out og = olp::build(G, NG, ovl::ctKey(2026, 12, 21, 7 * 3600 + 15 * 60), 0.0, +1, 3651.1, 3665.5, 2.12, 3653.8);
+        // (1.3.0, Rassul 10:14-10:19 "the most put interest from 38 to 100% of the rly", B) the range 3660.0 (38.2%) .. 3651.1 (the start)
+        const long long tE = ovl::ctKey(2026, 12, 21, 7 * 3600 + 15 * 60);
+        auto psAt = [&](double px, double xc) { const olp::Out q = olp::build(G, NG, tE, 0.0, +1, 3651.1, 3665.5, 2.12, px, xc); return q.ps >= 0 ? q.rows[(size_t)q.ps].k : -1.0; };
+        C(std::fabs(og.fib - 3660.0) < 0.01, "GC 12-21: the 38.2% level 3660.0");
+        C(psAt(3663.4, NAN) == 3660, "7:15, price 3663.4: PS 3660 (at the 38.2% level; 3650 is under the start)");
+        C(psAt(3658.4, 3658.4) == 3655, "price under 3660: PS steps down to 3655");
+        { const olp::Out q = olp::build(G, NG, tE, 0.0, +1, 3651.1, 3665.5, 2.12, 3653.5, 3656.3);
+          C(q.ps >= 0 && q.rows[(size_t)q.ps].k == 3655 && q.kept && std::fabs(q.zLo - 3655) < 1e-9, "price 3653.5 under 3655, no close under it yet (lowest close 3656.3): 3655 kept"); }
+        C(psAt(3653.8, 3653.6) < 0, "a candle closed at 3653.6 under 3655: no PS (3650 is under the Rly's start)");
+        { const olp::Out q = olp::build(G, NG, tE, 0.0, +1, 3651.1, 3665.5, 2.12, 3653.8, 3653.6); C(q.rows.size() == 5 && q.rows.front().k == 3650, "the strikes still show (3650 as a row)"); }
+        // (Rassul 12-21 12:49 / 12:55) the CR test strike: the most call interest from 0.25 ATR past the high to 1 ATR short of it
+        {   const olp::Out q = olp::build(G, NG, tE, 0.0, +1, 3651.1, 3665.5, 2.12, 3663.0, NAN);
+            C(q.test >= 0 && q.rows[(size_t)q.test].k == 3665, "CR test: high 3665.5, ATR 2.12 -> 3665 (0.5 past the high, inside 0.53)");
+            const olp::Out q2 = olp::build(G, NG, tE, 0.0, +1, 3651.1, 3663.2, 2.12, 3662.0, NAN);
+            C(q2.test >= 0 && q2.rows[(size_t)q2.test].k == 3665, "CR test: high 3663.2 -> 3665 (1.8 above, inside 1 ATR)");
+            const olp::Out q3 = olp::build(G, NG, tE, 0.0, +1, 3651.1, 3667.0, 2.12, 3664.0, NAN);
+            C(q3.test < 0, "CR test: high 3667.0 went 2.0 past 3665 (over 0.25 ATR) and 3670 is 3.0 away (over 1 ATR): no test strike");
+            const olp::Out q4 = olp::build(G, NG, tE, 0.0, -1, 3665.5, 3651.1, 2.12, 3653.0, NAN);
+            C(q4.test >= 0 && q4.rows[(size_t)q4.test].k == 3650, "PS test (down wave): low 3651.1 -> 3650 (1.1 under, inside 1 ATR)");
+            const olp::Out q5 = olp::build(G, NG, tE, 0.0, -1, 3665.5, 3649.4, 2.12, 3652.0, NAN);
+            C(q5.test < 0, "PS test: low 3649.4 went 0.6 past 3650 (over 0.25 ATR = 0.53) and 3645 is 4.4 under (over 1 ATR): no test strike");
+            // (REVIEW-233 M3) the CR badge (3670: +38 calls since the top, above price) wins when it lies in the window; else the most interest, "Top"
+            C(!q.testBadge && std::fabs(q.testPx - 3665) < 1e-9, "the 3665.5 high: CR badge 3670 is 4.5 above (over 1 ATR): the most call interest 3665, not the badge (Top)");
+            const olp::Out q6 = olp::build(G, NG, tE, 0.0, +1, 3651.1, 3669.5, 2.12, 3667.0, NAN);
+            C(q6.cr >= 0 && q6.rows[(size_t)q6.cr].k == 3670 && q6.testBadge && q6.test == q6.cr && std::fabs(q6.testPx - 3670) < 1e-9, "the 3669.5 high: the CR badge 3670 is in the window - the test names the badge");
+            // (REVIEW-233 M4) no open-interest snapshot: no writing line (it said "vol new" with no OI evidence)
+            olp::Snap none; const olp::Out q7 = olp::build(G, none, tE, 0.0, +1, 3651.1, 3665.5, 2.12, 3663.0, NAN);
+            C(q7.ok && !q7.oiOk && olp::writingText(q7, 1).first.empty(), "no OI snapshot: no writing line");
+        }
+        const olp::Out ow = olp::build(G, NG, tE, -2.5, +1, 3651.1, 3665.5, 2.12, 3653.8, NAN);
+        C(ow.ok && ow.ps >= 0 && ow.rows[(size_t)ow.ps].k == 3655, "a -2.5 offset (the old bug) draws 3655 at 3652.5, under price: it is PS again - why the offset fix matters"); }
     auto R = [&](double k) -> const olp::Row& { for (const olp::Row& r : o.rows) if (r.k == k) return r; return o.rows.front(); };
     C(R(3660).putOI == 435 && R(3660).putVol == 450 && R(3660).callOI == 204 && R(3660).callVol == 196 && olp::putInt(R(3660)) == 885, "3660: 435 + 450 = 885 puts, 204 + 196 calls");
     C(R(3670).callAdd == 28 && R(3665).callAdd == 9 && R(3665).putAdd == 22 && R(3660).putAdd == 11, "added since the top: 3670 +28 calls, 3665 +22 puts / +9 calls, 3660 +11 puts");
@@ -48,13 +94,26 @@ int main() {
     { const olp::Out q = olp::build(H, N, tExt, 0.0, -1, 3672.0, 3654.0, 4.0, 3662.0);
       C(q.ok && q.cr >= 0 && q.rows[(size_t)q.cr].k == 3665, "down wave CR 3665 (call interest 319 at / above 3662)");
       C(q.oiMax >= 0 && q.rows[(size_t)q.oiMax].k == 3665 && q.zone && std::fabs(q.zHi - 3665) < 1e-9 && std::fabs(q.zLo - 3663) < 1e-9, "down wave: mOI on calls (3665: 246), zone 3663 - 3665"); }
+    // (1.3.0) a down wave: CR = the most call interest between the 38.2% retracement (up from the low) and the start, at / above price;
+    // price over the last strike with no close over it: kept
+    {   const olp::Out q = olp::build(H, N, tExt, 0.0, -1, 3672.0, 3654.0, 4.0, 3661.0);   // 38.2% = 3654 + 0.382 x 18 = 3660.9
+        C(q.ok && std::fabs(q.fib - 3660.876) < 1e-6 && q.cr >= 0 && q.rows[(size_t)q.cr].k == 3665, "down wave: CR 3665 (between 3660.9 and 3672, at / above 3661)");
+        const olp::Out k = olp::build(H, N, tExt, 0.0, -1, 3672.0, 3654.0, 4.0, 3671.0, 3669.0);
+        C(k.cr >= 0 && k.rows[(size_t)k.cr].k == 3670 && k.kept, "price 3671 over 3670 (the last strike under the start 3672), highest close 3669: 3670 kept");
+        const olp::Out g = olp::build(H, N, tExt, 0.0, -1, 3672.0, 3654.0, 4.0, 3671.0, 3670.5);
+        C(g.cr < 0, "a close at 3670.5 over 3670: no CR"); }
+    // (1.3.0) the ratio in the badge: the typical strike = the median put interest of every strike in the file (481, 885, 319, 539: the
+    // upper middle of 4 = 539); 885 / 539 = 1.6x
+    C(std::fabs(o.typP - 539) < 1e-9 && olp::keyRatioText(o, o.ps) == "1.6x" && olp::keyRatioText(o, o.cr).empty(), "PS 1.6x (885 / 539); the added-side CR has no ratio");
     // bad input
     C(!olp::build(ovl::Hist(), N, tExt, 0, 1, 1, 2, 1, 1).ok && !olp::build(H, N, 0, 0, 1, 3653.3, 3670.3, 3.73, 3663.6).ok && !olp::build(H, N, tExt, 0, 1, 3653.3, 3670.3, 0, 3663.6).ok, "no data / no wave / no ATR: nothing");
     // the layout
     auto yOf = [](double p) { return (int)std::lround(600 - (p - 3640) * 12); };   // 12 px a point
     const olp::Draw d = olp::layout(o, yOf, [](int, int, int, int) { return true; }, 1, 0, 700, 0x00000000, "");
     C(d.ok && d.shown == 4 && d.l == 1 && d.r == 191, "4 rows shown in a 190 px column");
-    C(hasText(d, "Options") && hasText(d, "since 10:27 AM") && hasText(d, "885") && hasText(d, "PS") && hasText(d, "CR") && hasText(d, "mOI") && hasText(d, "V>OI") && hasText(d, "mG") && hasText(d, "3660"), "header, number, badges, tags, strike");
+    C(hasText(d, "Options") && hasText(d, "since 10:27 AM") && hasText(d, "885") && hasText(d, "PS") && hasText(d, "1.6x") && hasText(d, "CR") && hasText(d, "mOI") && hasText(d, "V>OI") && hasText(d, "mG") && hasText(d, "3660"), "header, number, badges, tags, strike");
+    {   int yb = -1, yr = -1; for (const olp::Item& it : d.items) if (it.k == 1) { if (it.s == "PS") yb = it.t; if (it.s == "1.6x") yr = it.t; }
+        C(yb > 0 && yr == yb + 16, "the ratio under the PS badge (10:31 \"put the ratio below the PS badge\")"); }
     { bool inside = true, title = true; for (const olp::Item& it : d.items) { if (it.k == 0 && (it.l < 1 || it.r > 191)) inside = false; if (it.t < 22 && it.k != 2) title = false; }
       C(inside && title, "everything inside the column and under the IRT title row"); }
     { int bars = 0; for (const olp::Item& it : d.items) if (it.k == 0 && it.l < 100 && (it.col == olp::C_PUT_OI || it.col == olp::C_PUT || it.col == olp::C_CALL_OI || it.col == olp::C_CALL)) ++bars; C(bars == 16, "4 bar parts a row (" + std::to_string(bars) + ")"); }
@@ -97,9 +156,35 @@ int main() {
       C(olp::layout(o, yOf, [](int, int, int, int) { return true; }, 1, 0, 120, 0, "", 10, std::function<std::vector<std::vector<int> >(int, int, int, int)>(), &hr).why == "pane too short", "a short pane: nothing");
       // (1.2.0, the review) the lines in regular weight with a width limit for the host's trim, the status bold within the column
       bool linesOk = true, statOk = false; for (const olp::Item& it : r.items) if (it.k == 1) {
-          if (it.s == "Ready \xB7 live 1s") statOk = it.bold && it.maxW == olp::COL_W - 23 && it.l == 1 + 21;
+          if (it.s == "Ready \xB7 live 1s") statOk = it.bold && it.maxW == olp::COL_W - 8 && it.l == 1 + 6;   // (1.3.0) the status text starts at the left (the dot moved to the title)
           if (it.s.compare(0, 2, "IV") == 0 || it.s.compare(0, 4, "Puts") == 0 || it.s.compare(0, 5, "Calls") == 0) linesOk = linesOk && !it.bold && it.maxW == olp::COL_W - 8 && it.l + it.maxW <= 1 + olp::COL_W; }
       C(statOk && linesOk, "status bold, lines regular, both limited to the column");
+      // (1.3.0, Rassul 11:31 "remove the first line and move the rest up and put the ready dot next to the header") ready: no status line,
+      // the lines move up one, the dot left of the title; not ready: the fix-it line stays
+      { olp::HeadRead h2 = hr; h2.showStatus = false; const olp::Draw r2 = olp::layout(o, yOf, [](int, int, int, int) { return true; }, 1, 0, 700, 0, "", 10, std::function<std::vector<std::vector<int> >(int, int, int, int)>(), &h2);
+        int yIv = -1, yIv0 = -1, dotT = -1; for (const olp::Item& it : r2.items) { if (it.k == 1 && it.s.compare(0, 2, "IV") == 0) yIv = it.t; if (it.k == 1 && it.s.compare(0, 5, "Ready") == 0) yIv = -999;
+            if (it.k == 0 && it.fill == hr.dot && it.r - it.l == 8 && it.b - it.t == 8) dotT = it.t; }
+        for (const olp::Item& it : r.items) if (it.k == 1 && it.s.compare(0, 2, "IV") == 0) yIv0 = it.t;
+        C(yIv == yIv0 - olp::READ_LH && olp::readH(&h2) == olp::readH(&hr) - olp::READ_LH, "ready: no status line, the lines one row up");
+        C(dotT == 22 + 5, "the dot beside the title (same row)"); }
+      // (1.3.0, Rassul 11:56 "move PS writing likely under PS Reinforced and put a slight gray seperator below between it and IV line")
+      { olp::HeadRead h3; h3.on = true; h3.showStatus = false; h3.dot = olp::C_PUT;
+        for (const char* t : { "PS Reinforced 3/3 ?", "PS writing likely \xB7 vol 1.6x OI ?", "IV 29.0>28.1 \xB7 skew 1.7>1.5 ?", "Puts sold 240 \xB7 Heavy 3.4x ?" }) h3.lines.push_back(std::make_pair(std::string(t), olp::C_PUT));
+        h3.sepAfter = 1;
+        const olp::Draw r3 = olp::layout(o, yOf, [](int, int, int, int) { return true; }, 1, 0, 700, 0, "", 10, std::function<std::vector<std::vector<int> >(int, int, int, int)>(), &h3);
+        int yW = -1, yIv = -1, ySep = -1; for (const olp::Item& it : r3.items) { if (it.k == 1 && it.s.compare(0, 10, "PS writing") == 0) yW = it.t;
+            if (it.k == 1 && it.s.compare(0, 2, "IV") == 0) yIv = it.t;
+            if (it.k == 2 && it.col == olp::C_SEP && it.l == 1 + 6) ySep = it.t; }
+        C(yW > 0 && ySep > yW && yIv > ySep && yIv - yW == olp::READ_LH + olp::SEP_H && olp::readH(&h3) == 4 * olp::READ_LH + 8 + olp::SEP_H, "the writing line under the verdict, the grey rule, then IV"); }
+      // the writing text: put volume over open interest at PS and the puts line green = writing likely
+      { olp::Out w = o; const int ki = w.ps; if (ki >= 0) {
+          w.rows[(size_t)ki].putOI = 100; w.rows[(size_t)ki].putVol = 160;
+          C(olp::writingText(w, 1).first == "PS writing likely \xB7 vol 1.6x OI ?" && olp::writingText(w, 1).second == 1, "vol 1.6x OI and puts sold: writing likely, green");
+          C(olp::writingText(w, 0).first == "PS vol 1.6x OI \xB7 not sold ?" && olp::writingText(w, 0).second == 0, "vol over OI but the puts line grey: not sold, grey");
+          w.rows[(size_t)ki].putVol = 11; w.rows[(size_t)ki].putOI = 136;
+          C(olp::writingText(w, 1).first == "PS vol 0.1x OI \xB7 no writing ?" && olp::writingText(w, 1).second == 0, "gold 12-21 3655: 11 v 136 open: no writing");
+          w.rows[(size_t)ki].putOI = 0; w.rows[(size_t)ki].putVol = 25;
+          C(olp::writingText(w, 1).first == "PS writing likely \xB7 vol new ?", "no open interest before today: all new"); } }
       // (1.2.0, the review) the Event Calendar's box at the top-left: the column (header, read, rows) starts under it
       const olp::Draw ec = olp::layout(o, yOf, [](int, int, int, int) { return true; }, 1, 0, 700, 0, "", 10, std::function<std::vector<std::vector<int> >(int, int, int, int)>(), &hr, 90);
       int yOpt = -1, yRead = -1, topBg = 10000; for (const olp::Item& it : ec.items) { if (it.k == 1 && it.s == "Options") yOpt = it.t; if (it.k == 1 && it.s == "Ready \xB7 live 1s") yRead = it.t; if (it.k == 0) topBg = std::min(topBg, it.t); }
@@ -114,6 +199,6 @@ int main() {
       const olp::Draw k2 = olp::layout(o, yOf, [](int, int t, int, int b) { return b < 400 || t > 500; }, 1, 0, 700, 0, "", 10, parts);
       bool onTable = false; for (const olp::Item& it : k2.items) if ((it.k == 0 || it.k == 2) && it.t < 500 && it.b > 400 && it.t >= 22) onTable = true;
       C(!onTable, "nothing of the column between y 400 and 500 (the table)"); }
-    C(olp::statusText(o, 1).find("PS 3660 (interest 885), CR 3670 (added 28), mOI 3660, mG 3670, zone 3660.0 - 3661.9") != std::string::npos, "status: " + olp::statusText(o, 1));
+    C(olp::statusText(o, 1).find("PS 3660 (interest 885, 1.6x), CR 3670 (added 28), 38.2% 3663.81, mOI 3660, mG 3670, zone 3660.0 - 3661.9") != std::string::npos, "status: " + olp::statusText(o, 1));
     std::printf("t_olp: %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

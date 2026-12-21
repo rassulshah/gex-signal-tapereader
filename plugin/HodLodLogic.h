@@ -57,7 +57,9 @@
 namespace hl {
 
 static const bool HL_SHOW_GEX_LADDER = false;   // (2.15.3, Rassul 2026-11-02 10:25 CT "get rid of the above line") the Gex S/R strip (G4 G1 G2 | price | PS0 G3 G6) above the box
-static const char* const HL_VERSION = "2.70.1";   // (2.70.1, Rassul 2026-12-20 18:08 CT "you need to look it up ..first check online") OptProbe 1.2.0: Rithmic's own option spelling (1-3 spaces, ".COMEX" / "-COMEX" / none)
+static const char* const HL_VERSION = "2.70.2";   // (2.70.2, Rassul 2026-12-21 09:41 CT "what is this" - the HOD? / LOD? marker's "called 9:03" box sat on the Options profile's
+// header) the marker keeps off the left Options column (lsOptionsProfile 2.3.0 publishes it as LRA_OPC_): beside the candle, or no box
+// was static const char* const HL_VERSION = "2.70.1";   // (2.70.1, Rassul 2026-12-20 18:08 CT "you need to look it up ..first check online") OptProbe 1.2.0: Rithmic's own option spelling (1-3 spaces, ".COMEX" / "-COMEX" / none)
 // was static const char* const HL_VERSION = "2.70.0";   // (2.70.0, Rassul 2026-12-20 16:34 CT "is there a plugin you can create for linnsoft that gets the data for the options using rightmic data ?", 17:05 "ok lets do the probe") the OPTIONS PROBE (OptProbe.h 1.0.0): on one gold chart, outside his trading hours, asks IRT for 16 likely gold option symbols and writes what it returned (quotes, open interest, 1-minute buyer / seller volume) to lsFlexLevels\HodLod\OptProbe-GC.txt; draws nothing
 // was static const char* const HL_VERSION = "2.69.3";   // (2.69.3, Rassul 2026-12-20 15:28 CT "update to only have the nearest level that has stops") NowLevels 1.12.0: the Level line's level chips = one chip, the nearest level whose stops are still there (the Stops column's state); swept levels are skipped
 // was static const char* const HL_VERSION = "2.69.2";   // (2.69.2, Rassul 2026-12-20 08:00 CT "when a levels gets swept we have a gray line nd a badge and it becomes noisey , so just remove the line and the badge") HodLodStops 1.5.0: a swept level gets no "Swept" chip (badge + its grey time line); "Stops" chips stay

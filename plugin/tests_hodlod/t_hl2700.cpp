@@ -13,7 +13,7 @@ static void C(bool ok, const std::string& m) { if (ok) np++; else { nf++; std::p
 static std::string rd(const char* p) { std::ifstream f(p, std::ios::binary); std::stringstream b; b << f.rdbuf(); return b.str(); }
 static bool hasSym(const std::vector<opb::Cand>& v, const std::string& s) { for (const opb::Cand& c : v) if (c.sym == s) return true; return false; }
 int main() {
-    C(std::string(opb::VERSION) == "1.2.0" && std::string(hl::HL_VERSION) == "2.70.1" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "OptProbe 1.2.0, lsHodLod 2.70.1 = settings");
+    C(std::string(opb::VERSION) == "1.2.0" && std::string(hl::HL_VERSION) == "2.70.2" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "OptProbe 1.2.0, lsHodLod 2.70.2 = settings");
     // session dates and weekly codes
     { const opb::Sess s = opb::sessionOf(1797786300LL);   // Sun 2026-12-20 17:05 CT -> Mon 12/21, the 3rd Monday
       C(s.y == 2026 && s.m == 12 && s.d == 21 && s.wd == 1 && s.nth == 3 && opb::weeklyRoot(s.wd, s.nth) == "G3M", "Sunday 5:05 PM -> Monday 12/21 G3M"); }
@@ -59,7 +59,7 @@ int main() {
         && h.find("hl::writeAtomic(F, gp, \"DONE \" + std::to_string(now) + \"\\n\");") != std::string::npos
         && h.find("g.compare(0, 7, \"RUNNING\") == 0") != std::string::npos && h.find("RTBARS b(PD_INTRA, 1, true, t, false, 0, false);") != std::string::npos
         && h.find("if (S && optProbeOwner() == S) optProbeOwner() = nullptr;") != std::string::npos
-        && h.find("try { x->optProbe(*S); } catch (...) { S->opbOff = true; }") != std::string::npos && h.find("p->setVersion(\"2.70.1\")") != std::string::npos,
+        && h.find("try { x->optProbe(*S); } catch (...) { S->opbOff = true; }") != std::string::npos && h.find("p->setVersion(\"2.70.2\")") != std::string::npos,
         "host: gold only, one chart, outside trading hours, the guard around the IRT calls, setVersion 2.70.0"); }
     std::printf("t_hl2700: %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

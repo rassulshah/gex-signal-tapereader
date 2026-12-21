@@ -19,7 +19,7 @@ static std::vector<swc::Bar> bars(const char* f) { std::vector<swc::Bar> B; std:
 static bool sigAt(const std::vector<swc::BrkSig>& BS, const swc::Engine& E, long long t, swc::BrkSig& out) { for (const auto& g : BS) if (E.B[(size_t)g.bar].t == t) { out = g; return true; } return false; }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.13.8", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.13.9", std::string("Price Wave ") + swc::VERSION);
     chk(swc::BRK_SWEPT, "BRK_SWEPT on");
     // CL Fri 12/18 9:54 AM BD (logic)
     {   const std::vector<swc::Bar> X = bars("cl3m_1211_1218.txt"); chk(X.size() == 2592, "CL fixture " + std::to_string(X.size()));

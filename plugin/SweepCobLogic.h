@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.13.8";   // 2.13.8 (Rassul 2026-12-20 10:15 CT [GC Wed 12/16 7:51 PM Rly] "add the retracement amount like 58% to the blue poc line befoe p and rename p to poc , show mockup", 10:17 "this is good enough" [the right-aligned label], 10:20 "y"): the blue line's label reads "<how far back>% POC <price> \xB7 <lots>" (3-hour: "<how far back>% POC <price>"), e.g. "67% POC 3690.0 \xB7 25"; placement unchanged (right end of the line)
+static const char* const VERSION = "2.13.9";   // 2.13.9 (Rassul 2026-12-21 11:33 CT "while you are doing this i want to piroritize the the walkback method finding the poc int he 50-80% retracement level.. do you understand"): the block profile's POC = 1) the walk-back window POC 50-80% back, 2) else the busiest price 50-80% in a highlighted block, 3) else the busiest 50-80% (2.13.7 had the block first)
+// was static const char* const VERSION = "2.13.8";   // 2.13.8 (Rassul 2026-12-20 10:15 CT [GC Wed 12/16 7:51 PM Rly] "add the retracement amount like 58% to the blue poc line befoe p and rename p to poc , show mockup", 10:17 "this is good enough" [the right-aligned label], 10:20 "y"): the blue line's label reads "<how far back>% POC <price> \xB7 <lots>" (3-hour: "<how far back>% POC <price>"), e.g. "67% POC 3690.0 \xB7 25"; placement unchanged (right end of the line)
 // was static const char* const VERSION = "2.13.7";   // 2.13.7 (Rassul 2026-12-20 07:55 CT [HG Fri 12/18, the 9:27 AM Cob ONL 1.8x] "why is there no line from the plock profile green box for the cob ?  was there no busy price from 50-80?", 07:59 "yes", 08:04 "you need to find the 50-80% poc , first using the walk back method, then using the block method - which is finding the pice in the highlighted block, then just selecting the buisines price in that zone"): 08:08 "lets switch this up,  find the 50-80% poc , first using the block , then walk back , then busiest price": P is always 50-80% back - 1) the busiest price 50-80% back inside any highlighted block (08:10 "it can be any highlighted block": green or blue), 2) the walk-back: the first window whose POC is 50-80% back (a POC deeper than 80%, e.g. the sweep's own volume at the origin, no longer stops it), 3) the busiest price 50-80% back, 4) nothing traded there: the busiest deeper than 50%; (08:13 "draw the left border of the block profile the same color as the zig zag") the block profile's left border = a 2 px line in its ZigZag's colour (HG: 5.4255, 63 lots at the 9:06 sweep, -> 5.4310, 54 lots, 74% back, in the green 2.4x block = what held the 9:36 pullback)
 // was static const char* const VERSION = "2.13.6";   // 2.13.6 (Rassul 2026-12-19 21:36 CT [6E Thu 12/17, Cob PDH / Cob PHL] "why do these cobs dont have block profiles", 22:25 "yes" to "keep profiles for the last 5 days instead (up to 40 waves)"): the 3-minute block profiles cover the last BLOCK_DAYS (5) RTH sessions, the newest WB_MAXW_LTF (40) Rly / Cob / BO waves (was: the last RTH session, 12)
 // was static const char* const VERSION = "2.13.5";   // 2.13.5 (Rassul 2026-12-19 21:21 CT "1) you can round it to 1.8 right ?" - the HG 12/18 9:21 AM BO in a 1.77x wave): the BO / BD against the hourly compares its wave ratio as the chart shows it, rounded to 1 decimal (1.75 and up = 1.8x)
@@ -2079,16 +2080,11 @@ inline bool wavePocWalk(WavePoc& P, const std::vector<std::vector<std::pair<long
     // (05:05 "it needs to match the tool.  for a bullish pullback, i draw the low the high and drag the high point back until i get a poc below 50
     // percent") the tool's box runs from the origin to the dragged-back point - the end candle's high (bull) / low (bear): volume beyond it is not
     // counted (matters when an earlier candle of the window traded past it). Windows from the whole wave back; the first POC deeper than the 50% wins.
-    // (2.13.7, 08:08 "lets switch this up,  find the 50-80% poc , first using the block , then walk back , then busiest price") 1) THE BLOCK: the busiest
-    // price 50-80% back inside any highlighted block (green: high volume, blue: a volume jump) of the wave's profile; 2) the walk-back below; 3) wavePocPick's busiest 50-80%
-    {   const std::vector<WaveBox> WB = waveBoxes(P); double bv = 0, bp = NAN, br = 0; const double eps = tick * 1e-3;
-        for (const auto& r : P.rows) { if (!(r.second > 0) || !std::isfinite(r.first)) continue; const double q = ret(r.first);
-            if (q <= WP_RET + 1e-7 || q > WP_DEEP + 1e-7) continue;
-            bool inBlock = false; for (const WaveBox& b : WB) if (b.kind != 0 && r.first >= b.lo - eps && r.first <= b.hi + eps) inBlock = true;   // (08:10 "it can be any highlighted block") the green (high volume) or the blue (volume jump)
-            if (!inBlock) continue;
-            if (r.second > bv || (r.second == bv && q < br)) { bv = r.second; bp = r.first; br = q; } }
-        if (bv > 0) { P.pocPx = bp; P.pocVol = bv; P.ok = P.maxVol > 0; P.why = P.ok ? "ok (the busiest price 50-80% in a highlighted block)" : "no volume"; return P.ok; } }
-    // 2) the walk-back (no highlighted block 50-80%)
+    // (2.13.9, Rassul 2026-12-21 11:33 CT "while you are doing this i want to piroritize the the walkback method finding the poc int he 50-80%
+    // retracement level") THE ORDER: 1) the walk-back - the first window (the end moved back from the whole wave) whose POC is 50-80% back;
+    // 2) no such window: the busiest price 50-80% back inside any highlighted block (green / blue); 3) wavePocPick's busiest 50-80%.
+    // (was 2.13.7, 08:08 "first using the block , then walk back , then busiest price")
+    // 1) THE WALK-BACK (2.13.9, Rassul 2026-12-21 11:33 CT "i want to prioritize the walkback method finding the poc in the 50-80% retracement level")
     for (int k = (int)bars.size() - 1; k >= 0; --k) {
         bool any = false; long long cap = 0;
         for (const auto& r : bars[(size_t)k]) if (r.second > 0 && std::isfinite(r.second)) { if (!any || (P.dir > 0 ? r.first > cap : r.first < cap)) cap = r.first; any = true; }
@@ -2101,7 +2097,15 @@ inline bool wavePocWalk(WavePoc& P, const std::vector<std::vector<std::pair<long
         // counts (was: deeper than 50%, even past 80% - 04:53); a POC deeper than 80% (HG 12-18: the 9:06 sweep's 63 lots at the low) keeps the walk going
         if (pv > 0 && ret((double)pt * tick) > WP_RET + 1e-7 && ret((double)pt * tick) <= WP_DEEP + 1e-7) {
             P.pocPx = (double)pt * tick; P.pocVol = pv; P.ok = P.maxVol > 0;
-            P.why = P.ok ? "ok (no block 50-80%: the POC of the window to candle " + std::to_string(k + 1) + " of " + std::to_string(bars.size()) + ")" : "no volume"; return P.ok; } }
+            P.why = P.ok ? "ok (the walk-back: the POC of the window to candle " + std::to_string(k + 1) + " of " + std::to_string(bars.size()) + ")" : "no volume"; return P.ok; } }
+    // 2) THE BLOCK (no window POC 50-80%)
+    {   const std::vector<WaveBox> WB = waveBoxes(P); double bv = 0, bp = NAN, br = 0; const double eps = tick * 1e-3;
+        for (const auto& r : P.rows) { if (!(r.second > 0) || !std::isfinite(r.first)) continue; const double q = ret(r.first);
+            if (q <= WP_RET + 1e-7 || q > WP_DEEP + 1e-7) continue;
+            bool inBlock = false; for (const WaveBox& b : WB) if (b.kind != 0 && r.first >= b.lo - eps && r.first <= b.hi + eps) inBlock = true;   // (08:10 "it can be any highlighted block") the green (high volume) or the blue (volume jump)
+            if (!inBlock) continue;
+            if (r.second > bv || (r.second == bv && q < br)) { bv = r.second; bp = r.first; br = q; } }
+        if (bv > 0) { P.pocPx = bp; P.pocVol = bv; P.ok = P.maxVol > 0; P.why = P.ok ? "ok (no window POC 50-80%: the busiest price 50-80% in a highlighted block)" : "no volume"; return P.ok; } }
     if (base) P.why += " (no highlighted block 50-80%, no window POC 50-80%)";
     return base;
 }

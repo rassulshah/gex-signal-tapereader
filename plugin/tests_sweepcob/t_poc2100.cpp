@@ -33,7 +33,7 @@ static swc::WavePoc wp(int dir, const std::vector<std::pair<double, double> >& r
 static double ret(const swc::WavePoc& P, double px) { return (P.ext - px) / (P.ext - P.org); }
 
 int main() {
-    chk(std::string(swc::VERSION) == "2.13.8" && std::string(rgr::VERSION) == "1.4.0" && !rgr::POC_ON, "Price Wave 2.13.8, RangeRLogic 1.4.0 (the POC check off)");   // (RangeRLogic 1.4.0, Rassul 2026-12-21 04:42 CT "update universal trigger to green bar , close above high and vice versa": no expansion, no POC)
+    chk(std::string(swc::VERSION) == "2.13.9" && std::string(rgr::VERSION) == "1.4.0" && !rgr::POC_ON, "Price Wave 2.13.8, RangeRLogic 1.4.0 (the POC check off)");   // (RangeRLogic 1.4.0, Rassul 2026-12-21 04:42 CT "update universal trigger to green bar , close above high and vice versa": no expansion, no POC)
     // (A) the 6th condition
     struct Fx { const char* f; double tick; int spb; } fx[] = { { "es_bars.txt", 0.25, 180 }, { "htf_es3h_1215.txt", 0.25, 10800 } };
     for (const Fx& x : fx) {

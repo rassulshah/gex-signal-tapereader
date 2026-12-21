@@ -6,7 +6,7 @@
 // 16:07 "split the volume green bar by oi number in dark green", 16:10 "mOI and V>Oi", "mG", 16:14 "regarding put support it looks valid position",
 // 17:35 "can you build the option profile we have so far ?" (mockup put-support-options.html, View 1).
 //   header   "Options" / "since <the wave's extreme candle, h:mm AM>"
-//   rows     every strike inside the wave (origin .. extreme, up to 0.25 ATR past either end): two bars, calls above (dark red = open interest,
+//   rows     every strike inside the wave (origin .. extreme, up to max(0.25 ATR, one strike step) past either end; 1.3.0): two bars, calls above (dark red = open interest,
 //            red = traded today), puts below (dark green = open interest, green = traded today), one scale for the whole profile; the number
 //            = the support side's interest (open interest + traded today: puts in an up wave, calls in a down wave)
 //   tags     mOI = the most open interest of the support side in the wave; V>OI = traded today on that side more than its open interest;
@@ -28,14 +28,28 @@
 
 namespace olp {
 
-static const char* const VERSION = "1.2.0";   // (1.2.0, the independent review of 2.1.0) the read's lines in regular weight with a width limit (Item maxW: the host trims what
+static const char* const VERSION = "1.3.0";   // (1.3.0, 2026-12-21 Rassul 09:41 "go and fix"; 10:14 "it should be at or below the 38%", 10:16 "i would not let it
+// go below the rly because it would mean the rly failed", 10:18 "B") PUT SUPPORT for an up wave = the most put interest (OI + traded today) AT OR
+// BELOW THE 38.2% RETRACEMENT and AT OR ABOVE THE RLY'S START, at / below price (it steps down as price trades under it); when price is under
+// the last such strike but no candle has CLOSED under it yet, that strike stays PS, and goes once one does. Down wave: CR mirrored. The
+// strikes shown reach max(0.25 ATR, one strike step) past the wave (a bigger wall just under the start shows as a row, never as PS).
+// was VERSION "1.2.0";   // (1.2.0, the independent review of 2.1.0) the read's lines in regular weight with a width limit (Item maxW: the host trims what
 // still does not fit), the status in bold within the column; layout's t0min: the column starts under the Event Calendar box when that box sits at the pane's top-left
 // was VERSION "1.1.0";   // (1.1.0, 2026-12-20 22:48 / 22:54 CT Rassul "put this read at the top , below the ready line", "put the IV line first") HeadRead: the status line (dot + text) and the read lines (OptFlowLogic) under the title
 // was VERSION "1.0.1";   // (1.0.1, 2026-12-20 22:31 CT Rassul "make the put support more transparent") C_ZONE_PUT / C_ZONE_CALL: the zone fill, 30% of the badge colour, drawn translucent
 // was VERSION "1.0.0";   // + the independent review fixes (HOD / LOD keep-out of the whole column, short ground without data, dense rows, all-zero OI)
 static const double PAD_ATR = 0.25;            // a strike up to 0.25 ATR past the wave's ends is in the profile
 static const double ZONE_ATR = 0.5;            // the zone's height
+static const double FIB = 0.382;               // (1.3.0) the key level sits at or beyond the 38.2% retracement (his pullback rule)
+static const double FIB_TOL_ATR = 0.1;         // (1.3.0) ... within 0.1 ATR of it
+static const double KEY_MIN_X = 0;             // (1.3.0) the smallest ratio to the typical strike that still makes a PS / CR (0 = none; his call)
 static const double CR_MIN = 5;                // contracts added since the extreme for the added-side badge
+// (1.3.0, Rassul 2026-12-21 12:49 "when price was going to this level , it was tagging CR and i think there was call writing there", 12:55
+// "yes") the CR test (up wave) / PS test (down wave): the strike with the most call (put) interest within 1 ATR of the wave's extreme -
+// the level price is testing at the top (bottom); the flow read of its options is OptFlowLogic's test line
+static const double TEST_REACH_ATR = 1.0;
+static const double TEST_OVER_ATR = 0.25;       // ... a strike price went past by more than this is broken, not tested (ES 12-21 9:59: 7425 under a
+                                                // 7430.9 high was not the level tested)
 static const long long SNAP_MAX_LAG_S = 15 * 60;   // the OI / GEX snapshot may lag the newest volume row by up to 15 min
 
 struct Snap { bool ok = false; long long t = 0; std::vector<double> putOI, callOI, gex; };
@@ -71,17 +85,31 @@ struct Out {
     int dir = 0; long long tExt = 0; bool oiOk = false;
     std::vector<Row> rows;                      // price order (low to high)
     int ps = -1, cr = -1, oiMax = -1, gMax = -1;
+    int test = -1;                              // (1.3.0) the CR test (up wave) / PS test (down wave) strike's row (-1: none, or not a row)
+    double testPx = std::nan(""); bool testBadge = false;   // (REVIEW-233 M3) its chart price; true = it is the CR (up) / PS (down) badge
     bool zone = false; double zLo = 0, zHi = 0;
+    double fib = 0; bool kept = false;          // (1.3.0) the 38.2% level; the key level kept (price past it, no close past it yet)
+    double typP = 0, typC = 0;                  // (1.3.0, Rassul 10:28 "add the ratio in the PS badge") the typical strike's put / call interest
+                                                // (the median over every strike in the dealer file, about 1.5 expected moves around price)
     double mx = 0;                              // the bar scale: the biggest put or call interest in the profile
 };
 inline double putInt(const Row& r) { return r.putOI + r.putVol; }
 inline double callInt(const Row& r) { return r.callOI + r.callVol; }
+// (1.3.0) the key badge's ratio to the typical strike: "1.5x", "12x"; empty when there is no typical strike
+inline std::string keyRatioText(const Out& o, int i)
+{
+    if (i < 0 || (size_t)i >= o.rows.size() || i != (o.dir > 0 ? o.ps : o.cr)) return std::string();   // the key badge only (PS up, CR down)
+    const bool ps = i == o.ps; const double t = ps ? o.typP : o.typC, x = ps ? putInt(o.rows[(size_t)i]) : callInt(o.rows[(size_t)i]);
+    if (!(t > 0)) return std::string();
+    const double r = x / t; char b[16]; if (r >= 9.95) std::snprintf(b, sizeof b, "%.0fx", r); else std::snprintf(b, sizeof b, "%.1fx", r); return b;
+}
 // the number at the row: the support side's interest
 inline double sideInt(const Row& r, int dir) { return dir < 0 ? callInt(r) : putInt(r); }
 
 // H = the volume rows; N = the newest OI / GEX snapshot; tExt = the wave's extreme candle (ovl::ctKey, Central); off = chart - MenthorQ;
 // dir +1 up / -1 down; org / ext = the wave's origin / extreme (chart prices); atr = ATR(13) of the chart; price = the last price
-inline Out build(const ovl::Hist& H, const Snap& N, long long tExt, double off, int dir, double org, double ext, double atr, double price)
+inline Out build(const ovl::Hist& H, const Snap& N, long long tExt, double off, int dir, double org, double ext, double atr, double price,
+                 double xClose = std::nan(""))   // (1.3.0) up wave: the lowest close of a completed candle after the extreme; down wave: the highest
 {
     Out o;
     if (!H.ok()) { o.why = "no options volume in the dealer file"; return o; }
@@ -95,7 +123,8 @@ inline Out build(const ovl::Hist& H, const Snap& N, long long tExt, double off, 
     o.dir = dir; o.tExt = tExt;
     o.oiOk = N.ok && N.putOI.size() == H.k.size() && std::llabs(N.t - H.t[n]) <= SNAP_MAX_LAG_S;
     if (o.oiOk) { double sum = 0; for (size_t i = 0; i < N.putOI.size(); ++i) sum += N.putOI[i] + N.callOI[i]; if (!(sum > 0)) o.oiOk = false; }   // (review) an all-zero snapshot = no OI
-    const double pad = PAD_ATR * atr, lo = std::min(org, ext) - pad, hi = std::max(org, ext) + pad;
+    double step = 0; for (size_t i = 1; i < H.k.size(); ++i) { const double d = H.k[i] - H.k[i - 1]; if (d > 1e-9 && (step <= 0 || d < step)) step = d; }
+    const double pad = std::max(PAD_ATR * atr, step), lo = std::min(org, ext) - pad, hi = std::max(org, ext) + pad;   // (1.3.0) at least one strike step
     for (size_t i = 0; i < H.k.size(); ++i) {
         const double px = H.k[i] + off; if (px < lo - 1e-9 || px > hi + 1e-9) continue;
         Row r; r.k = H.k[i]; r.px = px;
@@ -106,24 +135,62 @@ inline Out build(const ovl::Hist& H, const Snap& N, long long tExt, double off, 
     }
     if (o.rows.empty()) { o.why = "no strikes inside the wave"; return o; }
     double bi = 0, ba = 0, bo = 0, bg = 0;
+    {   // (1.3.0) the typical strike: the median interest over every strike in the file (zero strikes left out)
+        std::vector<double> vp, vc;
+        for (size_t i = 0; i < H.k.size(); ++i) {
+            const double pv = std::max(0.0, H.p[n][i]), cv = std::max(0.0, H.v[n][i] - H.p[n][i]);
+            const double pi = pv + (o.oiOk ? N.putOI[i] : 0), ci = cv + (o.oiOk ? N.callOI[i] : 0);
+            if (pi > 0) vp.push_back(pi);
+            if (ci > 0) vc.push_back(ci); }
+        auto med = [](std::vector<double>& v) { if (v.empty()) return 0.0; std::nth_element(v.begin(), v.begin() + (long)(v.size() / 2), v.end()); return v[v.size() / 2]; };
+        o.typP = med(vp); o.typC = med(vc); }
+    auto big = [&](double x, bool put) { const double t = put ? o.typP : o.typC; return KEY_MIN_X <= 0 || (t > 0 && x >= KEY_MIN_X * t); };
+    // (1.3.0) the key level's range: up wave the Rly's start .. the 38.2% retracement; down wave the 38.2% retracement .. the start
+    o.fib = dir > 0 ? ext - FIB * (ext - org) : ext + FIB * (org - ext);
+    const double tol = FIB_TOL_ATR * atr;   // a strike a hair past the 38.2% (GC 12-21: 3660 v 3659.999) still counts
+    const double kLo = dir > 0 ? org : o.fib - tol, kHi = dir > 0 ? o.fib + tol : org;
+    int last = -1;   // up wave: the lowest strike in that range (the last one price can step down to); down wave: the highest
     for (size_t i = 0; i < o.rows.size(); ++i) {
         const Row& r = o.rows[i];
         o.mx = std::max(o.mx, std::max(putInt(r), callInt(r)));
+        const bool inK = r.px >= kLo - 1e-9 && r.px <= kHi + 1e-9;
         if (dir > 0) {
-            if (r.px <= price + 1e-9 && putInt(r) > bi) { bi = putInt(r); o.ps = (int)i; }
+            if (inK && (last < 0 || r.px < o.rows[(size_t)last].px) && putInt(r) > 0 && big(putInt(r), true)) last = (int)i;
+            if (inK && r.px <= price + 1e-9 && putInt(r) > bi && big(putInt(r), true)) { bi = putInt(r); o.ps = (int)i; }
             if (r.px > price + 1e-9 && r.callAdd >= CR_MIN && r.callAdd > ba) { ba = r.callAdd; o.cr = (int)i; }
         } else {
-            if (r.px >= price - 1e-9 && callInt(r) > bi) { bi = callInt(r); o.cr = (int)i; }
+            if (inK && (last < 0 || r.px > o.rows[(size_t)last].px) && callInt(r) > 0 && big(callInt(r), false)) last = (int)i;
+            if (inK && r.px >= price - 1e-9 && callInt(r) > bi && big(callInt(r), false)) { bi = callInt(r); o.cr = (int)i; }
             if (r.px < price - 1e-9 && r.putAdd >= CR_MIN && r.putAdd > ba) { ba = r.putAdd; o.ps = (int)i; }
         }
         const double oi = dir > 0 ? r.putOI : r.callOI; if (oi > bo) { bo = oi; o.oiMax = (int)i; }
         if (std::fabs(r.gex) > bg) { bg = std::fabs(r.gex); o.gMax = (int)i; }
+    }
+    // (1.3.0, REVIEW-233 M3) the CR / PS test strike, in [high - 0.25 ATR, high + 1 ATR] (up wave) / [low - 1 ATR, low + 0.25 ATR] (down): the CR
+    // (up) / PS (down) badge when it lies there - the line then names the badge he sees; else the most call (up) / put (down) interest there
+    // over EVERY strike of the dealer file (the rows stop a pad past the wave), and the line says "Top" / "Low" instead of "CR" / "PS"
+    if (atr > 0 && std::isfinite(ext)) {
+        const double lo = dir > 0 ? ext - TEST_OVER_ATR * atr : ext - TEST_REACH_ATR * atr, hi = dir > 0 ? ext + TEST_REACH_ATR * atr : ext + TEST_OVER_ATR * atr;
+        const int badge = dir > 0 ? o.cr : o.ps;
+        if (badge >= 0 && o.rows[(size_t)badge].px >= lo - 1e-9 && o.rows[(size_t)badge].px <= hi + 1e-9) { o.test = badge; o.testPx = o.rows[(size_t)badge].px; o.testBadge = true; }
+        else { double bt = 0;
+            for (size_t i = 0; i < H.k.size(); ++i) { const double px = H.k[i] + off; if (px < lo - 1e-9 || px > hi + 1e-9) continue;
+                const double pv = std::max(0.0, H.p[n][i]), cv = std::max(0.0, H.v[n][i] - H.p[n][i]);
+                const double x = dir > 0 ? cv + (o.oiOk ? N.callOI[i] : 0) : pv + (o.oiOk ? N.putOI[i] : 0);
+                if (x > bt && big(x, dir < 0)) { bt = x; o.testPx = px; } }
+            if (std::isfinite(o.testPx)) for (size_t i = 0; i < o.rows.size(); ++i) if (std::fabs(o.rows[i].px - o.testPx) < 1e-9) o.test = (int)i; }
     }
     for (size_t i = 0; i < o.rows.size(); ++i) {
         Row& r = o.rows[i];
         r.mOI = (int)i == o.oiMax && o.oiOk;
         r.vOI = o.oiOk && (dir > 0 ? r.putVol > r.putOI : r.callVol > r.callOI);
         r.mG = (int)i == o.gMax && o.oiOk;
+    }
+    // (1.3.0, Rassul 10:18 "B") price past the last strike of the range with no candle closed past it yet: that strike stays the key level
+    if ((dir > 0 ? o.ps : o.cr) < 0 && last >= 0) {
+        const double k = o.rows[(size_t)last].px;
+        const bool closedPast = std::isfinite(xClose) && (dir > 0 ? xClose < k - 1e-9 : xClose > k + 1e-9);
+        if (!closedPast) { (dir > 0 ? o.ps : o.cr) = last; o.kept = true; }
     }
     const int key = dir > 0 ? o.ps : o.cr;
     if (key >= 0) { const double k = o.rows[(size_t)key].px; o.zone = true; o.zLo = dir > 0 ? k : k - ZONE_ATR * atr; o.zHi = dir > 0 ? k + ZONE_ATR * atr : k; }
@@ -158,9 +225,30 @@ static const unsigned C_PUT_OI = 0x00166534, C_PUT = 0x0022C55E, C_CALL_OI = 0x0
                       C_SEP = 0x003A4350, C_BADGE_TXT_G = 0x00101A10, C_BADGE_TXT_R = 0x001A0B0B;
 // colours as 0x00RRGGBB (the host converts to IRT's COLOR)
 // (1.1.0) the read under the title: a status line with a dot, then up to 3 lines (text, colour)
-struct HeadRead { bool on = false; unsigned dot = 0, statusCol = 0; std::string status; std::vector<std::pair<std::string, unsigned> > lines; };
+// (1.3.0, Rassul 2026-12-21 11:31 "remove the first line and move the rest up and put the ready dot next to the header") the dot sits left
+// of the "Options" title; the status text is drawn only when it is not ready (showStatus: what to fix), the lines move up
+// (1.3.0, Rassul 11:56 "move PS writing likely under PS Reinforced and put a slight gray seperator below between it and IV line") sepAfter = a
+// thin grey rule after that line (the verdict block above, the three measures below)
+struct HeadRead { bool on = false, showStatus = true; unsigned dot = 0, statusCol = 0; std::string status; std::vector<std::pair<std::string, unsigned> > lines; int sepAfter = -1; };
+static const int SEP_H = 7;                     // (1.3.0) the separator's extra height
 static const int READ_LH = 18;                  // (1.1.0) one read line
-inline int readH(const HeadRead* hr) { return hr && hr->on ? READ_LH * (1 + (int)hr->lines.size()) + 8 : 0; }
+// (1.3.0, Rassul 11:45-11:56: put writing = puts SOLD with today's volume above the open interest at the strike) the line under the verdict:
+// up wave "PS writing likely \xB7 vol 1.6x OI ?" (green) when the key strike's put volume today is over its open interest and the puts line
+// (lineTone) is green, else "PS vol 0.1x OI \xB7 no writing ?" (grey); down wave "CR ..." with the calls (writing likely = red). Empty: no key strike.
+inline std::pair<std::string, int> writingText(const Out& o, int lineTone)
+{
+    if (!o.ok || o.dir == 0 || !o.oiOk) return std::make_pair(std::string(), 0);   // (REVIEW-233 M4) no OI snapshot: no "vol new" claim
+    const int ki = o.dir > 0 ? o.ps : o.cr; if (ki < 0 || (size_t)ki >= o.rows.size()) return std::make_pair(std::string(), 0);
+    const Row& r = o.rows[(size_t)ki]; const double vol = o.dir > 0 ? r.putVol : r.callVol, oi = o.dir > 0 ? r.putOI : r.callOI;
+    const std::string who = o.dir > 0 ? "PS" : "CR"; const int want = o.dir > 0 ? 1 : -1;
+    char b[24]; if (oi > 0) std::snprintf(b, sizeof b, "%.1fx", vol / oi); else std::snprintf(b, sizeof b, "new");
+    const bool over = vol > oi && vol > 0;
+    if (over && lineTone == want) return std::make_pair(who + " writing likely \xB7 vol " + b + (oi > 0 ? " OI ?" : " ?"), want);
+    return std::make_pair(who + " vol " + b + (oi > 0 ? " OI" : "") + (over ? " \xB7 not sold ?" : " \xB7 no writing ?"), 0);
+}
+inline int readH(const HeadRead* hr) { return hr && hr->on && (hr->showStatus || !hr->lines.empty()) ? READ_LH * ((hr->showStatus ? 1 : 0) + (int)hr->lines.size()) + 8
+                                                + (hr->sepAfter >= 0 && hr->sepAfter + 1 < (int)hr->lines.size() ? SEP_H : 0) : 0; }
+static const int TITLE_HALF_W = 30;             // (1.3.0) about half the width of "Options" (11 pt bold): the dot goes just left of it
 static const unsigned C_AMBER = 0x00EAB308;
 struct Item { int k = 0; int l = 0, t = 0, r = 0, b = 0; std::string s; unsigned col = 0, fill = 0; bool bold = false; int fs = 10; int align = 0; int maxW = 0; };   // (1.2.0) maxW > 0: the host trims a text wider than this (px)   // k 0 rect, 1 text (align 0 left, 1 right, 2 centre), 2 line
 struct Draw { bool ok = false; int l = 0, r = 0, shown = 0, hidden = 0; std::vector<Item> items; std::string why; };
@@ -187,12 +275,15 @@ inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const st
     const int cx = L + COL_W / 2;
     const bool hdr = keep(L, t0, L + COL_W, t0 + 36 + rh);   // (review) the header (and the read) never paint on the HOD / LOD table
     if (hdr) text(cx, t0 + 9, "Options", C_TXT, true, 2, fs + 1);
+    if (hdr && hr && hr->on) rect(cx - TITLE_HALF_W - 13, t0 + 5, cx - TITLE_HALF_W - 5, t0 + 13, hr->dot);   // (1.3.0) the ready dot next to the title
     // (1.1.0) the read: the status line (a dot + text) and the lines, under "since ..."; a thin rule under them
     auto readBlock = [&]() {
         if (!hdr || rh == 0) return;
-        int y = t0 + 36 + READ_LH / 2;
-        rect(L + 8, y - 4, L + 16, y + 4, hr->dot); text(L + 21, y, hr->status, hr->statusCol, true, 0, fs, COL_W - 23);
-        for (const auto& ln : hr->lines) { y += READ_LH; text(L + 6, y, ln.first, ln.second, false, 0, fs, COL_W - 8); }   // (1.2.0) regular weight: "Calls bought 9.9x+ · Building ?" fits
+        int y = t0 + 36 + READ_LH / 2 - READ_LH;
+        if (hr->showStatus) { y += READ_LH; text(L + 6, y, hr->status, hr->statusCol, true, 0, fs, COL_W - 8); }   // (1.3.0) only what to fix
+        for (size_t i = 0; i < hr->lines.size(); ++i) { y += READ_LH; text(L + 6, y, hr->lines[i].first, hr->lines[i].second, false, 0, fs, COL_W - 8);
+            if ((int)i == hr->sepAfter && i + 1 < hr->lines.size()) {   // (1.3.0) the thin grey rule between the verdict block and the measures
+                Item sp; sp.k = 2; sp.l = L + 6; sp.r = L + COL_W - 8; sp.t = sp.b = y + READ_LH / 2 + SEP_H / 2; sp.col = C_SEP; d.items.push_back(sp); y += SEP_H; } }   // (1.2.0) regular weight: "Calls bought 9.9x+ · Building ?" fits
         Item rule; rule.k = 2; rule.l = L; rule.t = t0 + 36 + rh - 3; rule.r = L + COL_W - 1; rule.b = rule.t; rule.col = C_SEP; d.items.push_back(rule); };
     if (!full) { if (hdr) text(cx, t0 + 26, noData.empty() ? o.why : noData, C_MUT, false, 2, fs); readBlock(); d.ok = true; return d; }
     if (hdr) text(cx, t0 + 26, "since " + clock12(o.tExt), C_MUT, false, 2, fs);
@@ -221,7 +312,11 @@ inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const st
             if (nl == std::string::npos) text(tagR, y, tg, C_TXT, false, 1, fs);
             else { text(tagR, y - 6, tg.substr(0, nl), C_TXT, false, 1, fs); text(tagR, y + 7, tg.substr(nl + 1), C_TXT, false, 1, fs); } }
         if (i == o.ps || i == o.cr) { const bool ps = i == o.ps; Item bx2; bx2.k = 0; bx2.l = badgeL; bx2.t = y - 8; bx2.r = badgeR; bx2.b = y + 7; bx2.col = ps ? C_PUT : C_CALL; bx2.fill = bx2.col; d.items.push_back(bx2);
-            text((badgeL + badgeR) / 2, y, ps ? "PS" : "CR", ps ? C_BADGE_TXT_G : C_BADGE_TXT_R, true, 2, fs); }
+            text((badgeL + badgeR) / 2, y, ps ? "PS" : "CR", ps ? C_BADGE_TXT_G : C_BADGE_TXT_R, true, 2, fs);
+            // (1.3.0, Rassul 10:31 "put the ratio below the PS badge") the key badge's ratio to the typical strike, under it in its colour
+            // (only when the rows are 26+ px apart, so it never sits on the next row)
+            const std::string rt = keyRatioText(o, i);
+            if (!rt.empty() && !oneTag) text((badgeL + badgeR) / 2, y + 16, rt, ps ? C_PUT : C_CALL, true, 2, fs); }
         if (txt) text(strikeR, y, strikeText(r.k), C_MUT, false, 1, fs);
         ++d.shown;
     }
@@ -234,8 +329,10 @@ inline std::string statusText(const Out& o, int dec)
     if (!o.ok) return "not built: " + o.why;
     std::string s = std::string(o.dir > 0 ? "up" : "down") + " wave, since " + clock12(o.tExt) + ", strikes " + std::to_string(o.rows.size()) + (o.oiOk ? "" : " (no OI snapshot: bars = traded today only)");
     auto one = [&](const char* nm, int i, bool interest) { if (i < 0) { s += std::string(", ") + nm + " none"; return; } const Row& r = o.rows[(size_t)i];
-        char b[96]; std::snprintf(b, sizeof b, ", %s %s (%s %.0f)", nm, strikeText(r.k).c_str(), interest ? "interest" : "added", interest ? (nm[0] == 'P' ? putInt(r) : callInt(r)) : (nm[0] == 'P' ? r.putAdd : r.callAdd)); s += b; };
+        char b[96]; std::snprintf(b, sizeof b, ", %s %s (%s %.0f", nm, strikeText(r.k).c_str(), interest ? "interest" : "added", interest ? (nm[0] == 'P' ? putInt(r) : callInt(r)) : (nm[0] == 'P' ? r.putAdd : r.callAdd)); s += b;
+        const std::string rt = keyRatioText(o, i); s += (rt.empty() ? std::string() : ", " + rt) + ")"; };
     one("PS", o.ps, o.dir > 0); one("CR", o.cr, o.dir < 0);
+    { char b[64]; std::snprintf(b, sizeof b, ", 38.2%% %.2f%s", o.fib, o.kept ? ", kept (price past it, no close past it yet)" : ""); s += b; }
     if (o.oiMax >= 0) s += ", mOI " + strikeText(o.rows[(size_t)o.oiMax].k);
     if (o.gMax >= 0) s += ", mG " + strikeText(o.rows[(size_t)o.gMax].k);
     if (o.zone) s += ", zone " + priceText(o.zLo, dec) + " - " + priceText(o.zHi, dec);
