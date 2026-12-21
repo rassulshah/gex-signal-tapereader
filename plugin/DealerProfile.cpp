@@ -125,6 +125,7 @@ static void* dpCursorWindow() { return NULL; }
 #include "BannerBoard.h"        // (2.73.0) bb::bbGet: lsSweepCobZig's latest Rly / Cob pullback (LRA_PBA_) for the ENT zones
 #include <climits>               // (2.81.0) LLONG_MIN (volNodes)
 #include "LimitColLogic.h"        /* (2.85.0) the two limit-order columns + the intensity rules (SDK-free, tested: tests_lqz/t_lmc.cpp) */
+#include "KeyOptLogic.h"         /* (2.97.0) PS / CR on the Key Levels badges: line 2 "PS 9.6x 31k V>OI" (SDK-free, tested: tests_lqz/t_kol.cpp) */
 #include "OptVolLogic.h"         /* (2.84.0) the two options-volume columns (SDK-free, tested: tests_lqz/t_ovl.cpp); 2.86.0 OVP puts rows, PS / CR (t_ovp.cpp) */
 #include "PullbackReadLogic.h"   /* (2.86.0) the Limits / Options read boxes (SDK-free, tested: tests_lqz/t_pbr.cpp) */
 #include "GexColLogic.h"         // (2.79.0) the GEX column: net GEX per strike + GE1 / GE2 / GT1 / GT2 (SDK-free, tested: tests_lqz/t_gxc.cpp)
@@ -188,7 +189,8 @@ static const int DP_KEYS_RW = 150, DP_LQ_RW = 170;   // (2.96.0, Rassul 2026-12-
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.96.0";   // (2.96.0, Rassul 2026-12-20 22:29 CT "did you reduce the size of the liqudity column yet ?" - the plan "can both be the same and be around 150 each ?  adjust the lqiudity and levels badges as needed", mockup column-widths v2) the Key Levels column 150 px (was 170); a merged row that does not fit keeps its first name(s) and says so with "+" ("ONL+" for ONL/LonLO), the price never cut
+static const char* DP_VERSION = "2.97.0";   // (2.97.0, Rassul 2026-12-21 14:23-14:48 CT "do you already identify put and call interest at major key levels ?" -> "show mockup" -> "just keep PS and CR" -> "are you also checking around the level" -> his pick "B: on line 2" -> "you can also have indications like V>OI, in smaller font and abreviate the amount"; mockup key-levels-psl-crl-mockup.html) KeyOptLogic 1.0.0: under a key level's badge a second line "PS 9.6x 31k V>OI" (green, put interest at a level under price) / "CR 1.6x 7.3k" (red, call interest above price) when the biggest strike within one strike step is 1.5x+ the typical strike (OI + today's volume, MenthorQ, all expiries)
+// was static const char* DP_VERSION = "2.96.0";   // (2.96.0, Rassul 2026-12-20 22:29 CT "did you reduce the size of the liqudity column yet ?" - the plan "can both be the same and be around 150 each ?  adjust the lqiudity and levels badges as needed", mockup column-widths v2) the Key Levels column 150 px (was 170); a merged row that does not fit keeps its first name(s) and says so with "+" ("ONL+" for ONL/LonLO), the price never cut
 // was static const char* DP_VERSION = "2.95.0";   // (2.95.0, Rassul 2026-12-18 08:45 CT GC "the cob says overnight low , but the levels profile doesn't show it") LevelsColumn 1.2.0: inside a merged Key Levels row the session levels come first (ON, London, Asia, prior hour, then PD, PF, weeks) - the chip cut for room is the later one (GC: ONL/LonLO 3661.0 kept, PWL 3662.3 after it)
 // was static const char* DP_VERSION = "2.94.0";   // (2.94.0, 2026-12-11 19:08 CT Rassul "go" on the Liquidity Profile column, mockup claude.ai/artifact/NphHm56yUNySHD2fcxszxT): a slot for lsLiquidityColumn (LRA_LCW_ -> LRA_LCR_) LEFT of the Options Profile; with too little room it goes first, then the level strip; nothing else changes
 // was static const char* DP_VERSION = "2.93.0";   // (2.93.0, 2026-12-10 Rassul "ok. go") a slot for the Liquidity Profile's level strip (LRA_LVW_ -> LRA_LVR_) between the Options Profile and the Key Levels column; the shown key badges published for the other profiles (LRA_PFL_, ProfileBoard.h)
@@ -454,7 +456,7 @@ public:
         bool qFromBoard = false; bool bookMode = false, bInit = false, keysCleared = false; t10::Board bBoard; int bNodes = 0, bExtras = 0, bTop = 0; long long bKing = 0; int qShown = 0, vPosted = 0;   /* (2.40.0) whole-book mode */ t10::Board top10; t10::Board zBid, zAsk; bool zInit = false; int zCands = 0, zShownB = 0, zShownA = 0; bool zMode = false; lfd::Tracker fadeT; std::string fadeMkt; int qBoard = 0, qOff = 0, qQuoting = 0, qMovedMarks = 0, qKingOff = 0;   // (2.31.0) the steady top 10   // (2.30.0) the liquidity top 10 from SignalBoard 'B'; levels posted as 'V'
         lpct::Table lpT; long long lpStamp = -2, lpChecked = -1; std::string lpWhy = "not read yet", lpMkt; int lpShown = 0, lpGreen = 0, lpNoRow = 0, lpNoRoom = 0;   // (2.19.0) the level % file
         qm::File qmF; long long qmStamp = -2, qmChecked = -1, qmMtime = 0; std::string qmMkt; int qmOnBadge = 0, qmAlone = 0, qmFar = 0, qmInactive = 0, qmNoRoom = 0;   // (2.20.0) the queue meter file
-        std::vector<lvc::Order> lmtO; long long lmtStamp = -2, lmtChecked = -1; std::string lmtWhy = "not read yet"; int lvcRows = 0, lvcLiq = 0, lvcMerged = 0, lvcGex = 0, lvcChipsCut = 0; ebd::Out eb; int ebFacts = -1, ebDrawn = 0, ebBook = 0, ebAdded = 0; ebd::Par ebPar, ebSnap; bool ebParInit = false; long long ebParRead = 0, ebSnapTd = 0;   // (2.57.0) nightly params + the snapshot for the current label   /* (2.56.0) */   // (2.28.0)
+        std::vector<lvc::Order> lmtO; long long lmtStamp = -2, lmtChecked = -1; std::string lmtWhy = "not read yet"; int lvcRows = 0, lvcLiq = 0, lvcMerged = 0, lvcGex = 0, lvcChipsCut = 0; int kolShown = 0, kolPs = 0, kolCr = 0, kolVoi = 0, kolLevels = 0, kolNoRoom = 0, kolNarrow = 0; std::string kolWhy = "not run yet"; struct KolMem { int side = 0; bool shown = false; }; std::map<long long, KolMem> kolMem;   /* (2.97.0) the Key Levels PS / CR line; kolMem = each level's side / shown (no flicker) */ ebd::Out eb; int ebFacts = -1, ebDrawn = 0, ebBook = 0, ebAdded = 0; ebd::Par ebPar, ebSnap; bool ebParInit = false; long long ebParRead = 0, ebSnapTd = 0;   // (2.57.0) nightly params + the snapshot for the current label   /* (2.56.0) */   // (2.28.0)
         std::map<std::string, dcol::HLState> hl; int hlOn = 0, liqBlocks = 0;                   // HL hysteresis per level
         dpaudit::WriteGate gateOld, gateMkt;                                                     // (2.17.0) this chart's status writes (was one static for every chart)
         bool mstPosted = false; std::string mstSym, mstChart; long mstSpb = 0;                   // (2.17.0) the Market State entry of this chart
@@ -481,6 +483,7 @@ public:
     long long nowMsC();
     // (2.9.0) the file 2.4 rows the Profile alone reads, the hover state and this draw's hover targets
     std::vector<dpaudit::NodeX> nx; dpaudit::BookAsOf bookAt; ovl::Hist ovh; std::string mqState = "ok";   /* (2.84.0) the options-volume rows (2.85.0 + the MenthorQ sign-in state) */
+    kol::Grid kog;   /* (2.97.0) the newest grid's strikes, volume, puts and open interest for the Key Levels PS / CR line */
     struct HoverT { short l = 0, t = 0, r = 0, b = 0; std::string key; dpaudit::Hover h; bool pct = false, qm = false; };   // (2.20.0) qm = a queue meter badge (its hover stays on)   // (2.19.0) pct = the level % block (its hover stays on)
     std::vector<HoverT> hovT;                       // this draw's targets (kept in the host state for mouse())
     bool msHas = false; long msBar = -1; float msPrice = 0; short msH = 0, msV = 0; std::string hovKey;
@@ -642,6 +645,7 @@ public:
         std::vector<dpaudit::LiqZ> liqZ; long long liqStamp = -2; time_t liqChecked = 0; std::map<long long, bool> liqShown;   // (2.8.0)
         std::map<long long, LiqMem> liqMem; time_t liqGoodAt = 0; std::map<std::string, short> lblX; int liqColRight = 0;     // (2.8.1)
         std::vector<dpaudit::NodeX> nx; dpaudit::BookAsOf bookAt; ovl::Hist ovh; std::string mqState;                      // (2.9.0) (2.84.0 ovh, 2.85.0 mqState)
+        kol::Grid kog;                                                                                                      // (2.97.0)
         std::vector<HoverT> hovT; bool msHas = false; long msBar = -1; float msPrice = 0; short msH = 0, msV = 0; std::string hovKey;
         std::vector<void*> hovWnds;
         ColsState cs;                                                                                                      // (2.11.0)
@@ -666,7 +670,7 @@ void DealerProfile::clearWorkingState()
     mql.clear(); mqlStamp = -2; mqlChecked = 0; tps.clear(); tpStamp.clear(); tpChecked.clear(); tpAt.clear();
     lvs.clear(); lvStamp.clear(); lvChecked.clear(); lvAt.clear(); lvStale.clear(); klc.clear();
     liqZ.clear(); liqStamp = -2; liqChecked = 0; liqShown.clear(); liqMem.clear(); liqGoodAt = 0; lblX.clear(); liqColRight = 0;
-    nx.clear(); ovh.clear(); mqState = "ok"; bookAt = dpaudit::BookAsOf(); hovT.clear(); msHas = false; msBar = -1; msPrice = 0; msH = msV = 0; hovKey.clear(); hovWnds.clear();
+    nx.clear(); ovh.clear(); kog = kol::Grid(); mqState = "ok"; bookAt = dpaudit::BookAsOf(); hovT.clear(); msHas = false; msBar = -1; msPrice = 0; msH = msV = 0; hovKey.clear(); hovWnds.clear();
     hvlFound = false; hvlChartPx = 0; keyPx.clear(); cs = ColsState();
 }
 
@@ -681,7 +685,7 @@ bool DealerProfile::loadHostState(bool create)
     lvAt = s->lvAt; lvStale = s->lvStale; klc = s->klc;
     liqZ = s->liqZ; liqStamp = s->liqStamp; liqChecked = s->liqChecked; liqShown = s->liqShown;
     liqMem = s->liqMem; liqGoodAt = s->liqGoodAt; lblX = s->lblX; liqColRight = s->liqColRight;
-    nx = s->nx; ovh = s->ovh; mqState = s->mqState; bookAt = s->bookAt; hovT = s->hovT; msHas = s->msHas; msBar = s->msBar; msPrice = s->msPrice; msH = s->msH; msV = s->msV;
+    nx = s->nx; ovh = s->ovh; kog = s->kog; mqState = s->mqState; bookAt = s->bookAt; hovT = s->hovT; msHas = s->msHas; msBar = s->msBar; msPrice = s->msPrice; msH = s->msH; msV = s->msV;
     hovKey = s->hovKey; hovWnds = s->hovWnds; cs = s->cs;
     return true;
 }
@@ -697,7 +701,7 @@ void DealerProfile::saveHostState()
     s->lvAt = lvAt; s->lvStale = lvStale; s->klc = klc;
     s->liqZ = liqZ; s->liqStamp = liqStamp; s->liqChecked = liqChecked; s->liqShown = liqShown;
     s->liqMem = liqMem; s->liqGoodAt = liqGoodAt; s->lblX = lblX; s->liqColRight = liqColRight;
-    s->nx = nx; s->ovh = ovh; s->mqState = mqState; s->bookAt = bookAt; s->hovT = hovT; s->msHas = msHas; s->msBar = msBar; s->msPrice = msPrice; s->msH = msH; s->msV = msV;
+    s->nx = nx; s->ovh = ovh; s->kog = kog; s->mqState = mqState; s->bookAt = bookAt; s->hovT = hovT; s->msHas = msHas; s->msBar = msBar; s->msPrice = msPrice; s->msH = msH; s->msV = msV;
     s->hovKey = hovKey; s->hovWnds = hovWnds; s->cs = cs;
 }
 
@@ -816,18 +820,20 @@ void DealerProfile::load()
     const char* rs = getRootSymbol(buf);
     root = rs ? rs : "";
     mkt = dl::marketFor(cfg.market, root);
-    if (mkt.empty()) { D = dl::Data(); nx.clear(); ovh.clear(); bookAt = dpaudit::BookAsOf(); loadedPath.clear(); return; }
-    const char* up = getenv("USERPROFILE"); if (!up) { D = dl::Data(); nx.clear(); ovh.clear(); bookAt = dpaudit::BookAsOf(); return; }
+    if (mkt.empty()) { D = dl::Data(); nx.clear(); ovh.clear(); kog = kol::Grid(); bookAt = dpaudit::BookAsOf(); loadedPath.clear(); return; }
+    const char* up = getenv("USERPROFILE"); if (!up) { D = dl::Data(); nx.clear(); ovh.clear(); kog = kol::Grid(); bookAt = dpaudit::BookAsOf(); return; }
     std::string path = std::string(up) + "\\InvestorRT\\rtx\\lsFlexLevels\\LRA-Dealer-" + mkt + ".csv";
     long long st = dl::fileStamp(path);
     if (st == loadedStamp && path == loadedPath) return;                   // unchanged, including a known-missing file: no repeat disk open
-    if (st < 0) { D = dl::Data(); nx.clear(); ovh.clear(); bookAt = dpaudit::BookAsOf(); loadedStamp = st; loadedPath = path; return; } // cache a missing file rather than stat/opening each repaint
+    if (st < 0) { D = dl::Data(); nx.clear(); ovh.clear(); kog = kol::Grid(); bookAt = dpaudit::BookAsOf(); loadedStamp = st; loadedPath = path; return; } // cache a missing file rather than stat/opening each repaint
     std::vector<std::string> lines;
     if (dpaudit::readBoundedLines(path, lines) != dpaudit::READ_OK || dl::fileStamp(path) != st) return;
     dl::Data parsed;
     std::vector<dpaudit::NodeX> px_; dpaudit::BookAsOf ba_; ovl::Hist ov_; bool ovBad = false; std::string mq_ = "ok";   /* (2.84.0) a malformed OVK / OVH row drops only the volume columns */
+    kol::Parser kp_;   /* (2.97.0) OVK / OVH / OVP / OVOP / OVOC -> the newest grid for the Key Levels PS / CR line (a bad row only drops that line) */
     for (size_t i = 0; i < lines.size(); ++i) {
         const std::string& ln = lines[i];
+        if (ln.compare(0, 2, "OV") == 0) kp_.line(ln);
         if (ln.compare(0, 6, "NODEX|") == 0) { dpaudit::NodeX x; if (!dpaudit::parseNodeX(ln, x)) return; px_.push_back(x); continue; }    // (2.9.0) file 2.4
         if (ln.compare(0, 8, "MQSTATE|") == 0) { mq_ = ln.substr(8, 16); continue; }   // (2.85.0) file 2.5: ok / signed-out / no-tab
         if (ln.compare(0, 4, "OVK|") == 0 || ln.compare(0, 4, "OVH|") == 0) { if (!ovBad && !ovl::parseLine(ov_, ln)) ovBad = true; continue; }   // (2.84.0) file 2.5
@@ -836,7 +842,7 @@ void DealerProfile::load()
     }
     if (parsed.ver.empty()) return;                              // declared file grammar starts with VERSION; do not install a torn prefix
     dpSanitizeDealerData(parsed);
-    D = parsed; nx.swap(px_); bookAt = ba_; if (ovBad) ov_.clear(); ovh = ov_; mqState = mq_;
+    D = parsed; nx.swap(px_); bookAt = ba_; if (ovBad) ov_.clear(); ovh = ov_; kog = kp_.finish(); mqState = mq_;
     loadedStamp = st; loadedPath = path;
 }
 
@@ -1119,6 +1125,7 @@ void DealerProfile::writeStatus(const char* what)
       << "WEEKLY_POC," << (offWk.have ? "off screen " + std::string(offWk.dist >= 0 ? "above" : "below") + " (column edge marker)" : std::string("on screen or none (badge)")) << " (2.39.0; the Wave POC badge of 2.38.0 removed)\n"
       << "LIQ_LAYOUT,bar room " << cs.lqBarW << " px,amount reserve " << cs.lqLotW << " px,tag lane " << cs.lqTagLane << " px (2.39.0: only while a tag is shown)\n"
       << "VOL_COLUMN,GexColLogic " << gxc::VERSION << ",reads " << cs.vxReads << ",Rly rows " << cs.vxNodes << ",session rows " << cs.vxNodesAll << ",drawn " << cs.vxDrawn << "," << cs.vxWhy << "\n"   // (2.82.0)
+      << "KEY_OPT,KeyOptLogic " << kol::VERSION << "," << cs.kolWhy << ",grid " << (kog.ok() ? std::to_string((kog.key % 86400) / 3600) + ":" + (((kog.key % 3600) / 60) < 10 ? "0" : "") + std::to_string((kog.key % 3600) / 60) : std::string("none")) << ",strikes " << kog.k.size() << ",key levels " << cs.kolLevels << ",lines PS " << cs.kolPs << " / CR " << cs.kolCr << ",V>OI " << cs.kolVoi << ",no room " << cs.kolNoRoom << ",too narrow " << cs.kolNarrow << "\n"   // (2.97.0)
       << "OPT_VOL,OptVolLogic " << ovl::VERSION << ",strikes " << ovh.k.size() << ",grids " << ovh.v.size() << ",today bars " << cs.ovDrawnT << ",added bars " << cs.ovDrawnA << ",records " << cs.ovRecLines << " (failed " << cs.ovRecFails << ")," << cs.ovWhy << "\n"   // (2.84.0)
       << "PULLBACK_READ,PullbackReadLogic " << pbr::VERSION << ",candles measured " << cs.chgBars << ",boxes drawn " << cs.pbDrawn << ",PS / CR tags " << cs.psDrawn << ",records " << cs.pbRec << " (failed " << cs.pbRecFails << ")," << cs.pbWhy << "\n"   // (2.86.0)
       << "LIMITS,LimitColLogic " << lmc::VERSION << ",passes " << cs.lmPasses << ",last pass " << cs.lmPassUs << " us (max " << cs.lmPassMaxUs << " us),orders " << cs.lm.orders << ",counted " << cs.lm.used << ",since Rly " << (cs.lm.addOk ? "yes" : "no (no Rly / book opened after the high)") << ",rows drawn " << cs.lmDrawnA << " / " << cs.lmDrawnT << ",MenthorQ " << mqState << "\n"   // (2.85.0)
@@ -2540,6 +2547,36 @@ void DealerProfile::flushLines(const Settings& S)
         }
     }
     lvc::rank(rows, shown, lastPx);
+    // (2.97.0, Rassul 2026-12-21 14:23-14:48 CT, his pick "B: on line 2") PS / CR under a key level's badge (KeyOptLogic): the biggest put (level
+    // at / under price) or call (above price) interest within one strike step of the level, vs the typical strike; MenthorQ's prices = chart - off.
+    // Key and volume levels on screen only (not VWAP, not the pullback POC, not gamma-only rows - those are strikes already); a strike goes to
+    // the nearest of them. (review) No flicker: each level remembers its side (kept within 0.2 strike step of price) and whether its line showed
+    // (kept down to 1.3x) - cs.kolMem, this chart's, keyed by the level's tick and pruned to the levels on screen.
+    std::vector<kol::Chip> kch(rows.size()); std::vector<char> kOk(rows.size(), 0);
+    {   cs.kolShown = cs.kolPs = cs.kolCr = cs.kolVoi = cs.kolLevels = cs.kolNoRoom = 0;
+        const bool kfr = kol::fresh(kog.key, ctNowSec(), mqState == "signed-out");
+        if (!kog.ok()) cs.kolWhy = "no grid (OVK / OVH / OVP / OVOP / OVOC rows)";
+        else if (!kfr) cs.kolWhy = mqState == "signed-out" ? "MenthorQ signed out" : "grid stale (over 30 min in market hours)";
+        else if (!(lastPx > 0) || !std::isfinite(off)) cs.kolWhy = "no price";
+        else {
+            const double qt = tick > 0 ? tick : 0.01;
+            std::vector<double> lv(rows.size(), std::nan("")); std::vector<int> ps0(rows.size(), 0); std::vector<long long> kk(rows.size(), LLONG_MIN);
+            for (size_t r : shown) { if (r >= rows.size()) continue; bool key = false;
+                for (const lvc::Chip& C : rows[r].chips) { const bool vw = C.text.compare(0, 4, "VWAP") == 0, pb = C.text.compare(0, 2, "Pb") == 0;
+                    if ((C.fam == lvc::KEY && !vw) || (C.fam == lvc::VOLUME && !pb)) key = true; }
+                if (!key || !std::isfinite(rows[r].px)) continue;
+                lv[r] = rows[r].px - (double)off; kk[r] = std::llround(rows[r].px / qt); ++cs.kolLevels;
+                const std::map<long long, ColsState::KolMem>::const_iterator it = cs.kolMem.find(kk[r]); if (it != cs.kolMem.end()) ps0[r] = it->second.side; }
+            kch = kol::assign(kog, lv, lastPx - (double)off, &ps0);
+            std::map<long long, ColsState::KolMem> nm;
+            for (size_t r = 0; r < rows.size(); ++r) { if (kk[r] == LLONG_MIN || !kch[r].on) continue;
+                const std::map<long long, ColsState::KolMem>::const_iterator it = cs.kolMem.find(kk[r]);
+                const int sd = kch[r].ps ? 1 : -1; const bool was = it != cs.kolMem.end() && it->second.shown && it->second.side == sd;
+                kOk[r] = kch[r].keep(was) ? 1 : 0; ColsState::KolMem m; m.side = sd; m.shown = kOk[r] != 0; nm[kk[r]] = m; }
+            cs.kolMem.swap(nm);
+            cs.kolWhy = "ok";
+        }
+    }
     // (2.30.0) THE LIQUIDITY TOP 10 from lsLiquidityProfile's resting big orders (SignalBoard 'B', live): the 10 biggest on screen, ranked by lots
     // (this indicator owns the rank - ChainSpec.h); each level's badge rank = the best-ranked of them from the level out to 1 ATR BEYOND it,
     // never inside (his rule, 2026-10-27). No 'B' producer = the 2.29.0 ranking from the level-tagged order file (said so in the status).
@@ -2775,11 +2812,11 @@ void DealerProfile::flushLines(const Settings& S)
         solid = false; return C_AMBER;
     };
     // pass 1: each row's badge width, line colour / style
-    struct BG { size_t r; int y, w, l = 0; COLOR lc; bool dash; std::string odds; int yb = 0; bool on = true; size_t nChips = 0; int ow = 0; bool faint = false; bool plus = false; std::string lastText; };   // (2.96.0) plus = names were cut: lastText ("ONL+") replaces the last chip's text   // (2.70.0) faint = Asia / Open / DPoc only: faded badge, no line   // (2.34.0) ow = the odds text width (left-justified)   // (2.33.0) yb = the badge's row in the Key Levels column
+    struct BG { size_t r; int y, w, l = 0; COLOR lc; bool dash; std::string odds; int yb = 0; bool on = true; size_t nChips = 0; int ow = 0; bool faint = false; bool plus = false; std::string lastText; bool two = false; };   // (2.97.0) two = the PS / CR line 2   // (2.96.0) plus = names were cut: lastText ("ONL+") replaces the last chip's text   // (2.70.0) faint = Asia / Open / DPoc only: faded badge, no line   // (2.34.0) ow = the odds text width (left-justified)   // (2.33.0) yb = the badge's row in the Key Levels column
     std::vector<BG> bgs;
     for (size_t r : shown) {
         const lvc::Row& R = rows[r]; if (R.chips.empty()) continue;
-        BG g; g.r = r; g.y = yOf[r];
+        BG g; g.r = r; g.y = yOf[r]; g.two = r < kOk.size() && kOk[r];   // (2.97.0) a PS / CR line 2 wanted (kol::chooseTwo decides if it fits)
         const PendLbl& P0 = pend[in[R.chips.front().member].idx];
         bool solid = true; g.lc = chipCol(R.chips.front(), P0, solid); g.dash = R.chips.front().fam != lvc::KEY && lower(R.chips.front().text).find("wpoc") == std::string::npos;
         if (R.chips.front().fam == lvc::KEY) g.lc = P0.col;
@@ -2817,7 +2854,21 @@ void DealerProfile::flushLines(const Settings& S)
     std::vector<bp::Box> placed;
     std::sort(bgs.begin(), bgs.end(), [](const BG& a, const BG& b) { return a.y < b.y; });
     {   // (2.52.3) the band of step 1 (same title row / table / marker rule); planKeys stacks with the push cap and may add a marker row
-        std::vector<cb::Item> kit; for (const BG& g : bgs) { cb::Item it; it.want = g.y; it.h = bh + 1; kit.push_back(it); }
+        // (2.97.0, independent review REVIEW-297 1.1) line 2 never costs a level: the badges are planned exactly as 2.96.0 (one row each); a
+        // wanted PS / CR line 2 (biggest ratio first) is kept only if the plan with it shows the same badges and adds no edge row (kol::chooseTwo)
+        std::vector<cb::Item> kit;
+        {   std::vector<int> ly; std::vector<char> cand; std::vector<double> prio;
+            for (const BG& g : bgs) { ly.push_back(g.y); cand.push_back(g.two ? 1 : 0); prio.push_back(g.r < kch.size() ? kch[g.r].ratio : 0.0); }
+            auto planW = [&](const std::vector<int>& w, const std::vector<int>& h, std::vector<char>& on) -> int {
+                std::vector<cb::Item> k2; for (size_t i = 0; i < w.size(); ++i) { cb::Item it; it.want = w[i]; it.h = h[i]; k2.push_back(it); }
+                const cb::KeyPlan p2 = cb::planKeys(k2, kTop0, kBot0, kRowH, offUp.have, offDn.have, kWk, kFy, kPush);
+                on.assign(w.size(), 0); for (size_t i = 0; i < w.size(); ++i) on[i] = p2.st[i] == cb::K_SHOWN && k2[i].shown ? 1 : 0;
+                return (p2.up ? 2 : 0) + (p2.dn ? 1 : 0); };
+            std::vector<char> two(bgs.size(), 0);
+            if (std::find(cand.begin(), cand.end(), 1) != cand.end()) two = kol::chooseTwo(ly, cand, prio, bh, planW);
+            for (size_t i = 0; i < bgs.size(); ++i) { if (bgs[i].two && !two[i]) ++cs.kolNoRoom; bgs[i].two = two[i] != 0; }
+            std::vector<int> w, h; kol::layout(ly, two, bh, w, h);
+            for (size_t i = 0; i < bgs.size(); ++i) { cb::Item it; it.want = w[i]; it.h = h[i]; kit.push_back(it); } }
         const cb::KeyPlan kp = cb::planKeys(kit, kTop0, kBot0, kRowH, offUp.have, offDn.have, kWk, kFy, kPush);
         for (size_t i = 0; i < bgs.size(); ++i) { BG& g = bgs[i];
             if (kp.st[i] == cb::K_UP || kp.st[i] == cb::K_DN) { rowOff(g.r, kp.st[i] == cb::K_UP, g.y); if (kp.outside[i]) ++cs.keysOut; } }
@@ -2830,8 +2881,8 @@ void DealerProfile::flushLines(const Settings& S)
             textLJ((short)(kL + 4), (short)kp.wkY, t.c_str(), (COLOR)0x00E8D5B0, sf, true);
             cs.weeklyText = t; }
         cs.keysTop = kp.top; cs.keysBot = kp.bot;
-        for (size_t i = 0; i < bgs.size(); ++i) { BG& g = bgs[i]; g.on = kp.st[i] == cb::K_SHOWN && kit[i].shown; g.yb = kit[i].y; g.l = DP_KEYS_RIGHT ? kL + 4 : kR - 3 - g.w;   // (2.40.0) left-justified, facing the price area   // (2.34.0) right-justified
-            if (g.on) { placed.push_back(bp::mk(kL + 1, g.yb - bh / 2 - 1, kR - 1, g.yb - bh / 2 + bh + 1)); if (std::abs(g.yb - g.y) > 1) ++cs.keysMoved; } }
+        for (size_t i = 0; i < bgs.size(); ++i) { BG& g = bgs[i]; g.on = kp.st[i] == cb::K_SHOWN && kit[i].shown; g.yb = kit[i].y - (g.two ? (bh + 1) / 2 : 0); g.l = DP_KEYS_RIGHT ? kL + 4 : kR - 3 - g.w;   // (2.40.0) left-justified, facing the price area   // (2.34.0) right-justified
+            if (g.on) { placed.push_back(bp::mk(kL + 1, g.yb - bh / 2 - 1, kR - 1, g.yb - bh / 2 + bh + 1 + (g.two ? bh + 1 : 0))); if (std::abs(g.yb - g.y) > 1) ++cs.keysMoved; } }
     }
     if (!cs.sym.empty()) {   // (2.93.0) the shown key badges for the other profiles (LRA_PFL_): name, true price, badge row; re-stamped every 2 s, on change at once
         std::vector<pfb::Level> pl;
@@ -2954,6 +3005,26 @@ void DealerProfile::flushLines(const Settings& S)
             RCT rb; rb.set((short)rl, (short)(t + 2), (short)rr, (short)(b - 2)); rb.draw(1, ring, king ? (COLOR)0x00F8FAFC : (COLOR)0x001E293B, DRAW_OPAQUE, PAT_SOLID);
             textC((short)((rl + rr) / 2), (short)g.yb, rk.c_str(), king ? C_DARK : (COLOR)0x00F8FAFC, sf, true);   // (2.52.1) centred by IRT
             ++cs.keysRankChips;
+        }
+        if (g.two && g.r < kch.size()) {   // (2.97.0, his "B: on line 2" + 14:48 "V>OI, in smaller font and abreviate the amount") "PS 9.6x 31k V>OI" under the badge
+            const kol::Chip& c = kch[g.r];
+            const int t2 = b + 1, b2 = t2 + bh, y2 = t2 + bh / 2;
+            const COLOR cc = c.ps ? C_BUY : C_SELL;
+            const std::string lab = kol::label(c), rt = kol::ratioText(c), am = kol::amountText(c.interest);
+            const bool vo = kol::vOverOi(c); const int vf = kf - 1 >= 10 ? kf - 1 : kf;   // (review) smaller only above his 10 pt minimum, never bigger than the line
+            const int wl = textW(lab.c_str(), kf, true) + 8, wr = textW(rt.c_str(), kf, true), wa = textW(am.c_str(), kf, false), wv = vo ? textW("V>OI", vf, false) : 0;
+            const int room = kW - 8; int need = wl + 3 + wr;
+            if (need > room) { ++cs.kolNarrow; } else {   // (review) a column too narrow for "PS 9.6x": no line 2
+            const bool showA = need + 4 + wa <= room; if (showA) need += 4 + wa;
+            const bool showV = vo && need + 4 + wv <= room; if (showV) need += 4 + wv;
+            int x2 = DP_KEYS_RIGHT ? l : std::max(kL + 2, rgt - need);
+            box((short)x2, (short)(t2 + 2), (short)(x2 + wl), (short)(b2 - 2), cc);
+            const bool dk = (0.299 * ((cc >> 16) & 0xFF) + 0.587 * ((cc >> 8) & 0xFF) + 0.114 * (cc & 0xFF)) >= 150.0;
+            textLJ((short)(x2 + 4), (short)y2, lab.c_str(), dk ? C_DARK : (COLOR)0x00FFFFFF, kf, true); x2 += wl + 3;
+            textLJ((short)x2, (short)y2, rt.c_str(), cc, kf, true); x2 += wr + 4;
+            if (showA) { textLJ((short)x2, (short)y2, am.c_str(), (COLOR)0x00E2E8F0, kf, false); x2 += wa + 4; }
+            if (showV) textLJ((short)x2, (short)y2, "V>OI", C_GREYC, vf, false);
+            ++cs.kolShown; if (c.ps) ++cs.kolPs; else ++cs.kolCr; if (showV) ++cs.kolVoi; }
         }
         if (!g.odds.empty()) textLJ((short)(kL + 4), (short)g.yb, g.odds.c_str(), C_GREYC, sf, false);   // (2.34.0) the odds LEFT-justified at the column's left edge
         ++cs.badgesShown; ++cs.lvcRows;
@@ -3688,6 +3759,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.96.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.97.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }

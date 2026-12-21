@@ -1,0 +1,223 @@
+// KeyOptLogic.h 1.0.0 (2026-12-21, Limit Profile 2.97.0) - PS / CR on the Key Levels badges: the put interest (support) under a key
+// level below price, the call interest (resistance) at a key level above price, from MenthorQ's open interest + today's volume.
+// Rassul 2026-12-21 14:23 CT "do you already identify put and call interest at major key levels ?", 14:26 "maybe we can call the badge
+// PS-L and CR-L .. show mockup", 14:39 "just keep PS and CR instead of PS-L ... since you will use the levels profile to show the levels
+// with high put and call interest", 14:39 "are you also checking around the level in case the call or put interest is not at the level
+// exactly ?", his pick "B: on line 2" (mockup key-levels-ps-cr-150px-A-vs-B.png): line 1 = the level badge as before, line 2 =
+// "PS 9.6x" (green) / "CR 1.6x" (red) under it; 14:48 "you can also have indications like V>OI, in smaller font and abreviate the amount
+// also like 1.1k": then the strike's amount (OI + today, "31k", "1.1k") and "V>OI" (smaller, grey) when today's volume at that strike
+// is bigger than its open interest (new positions - e.g. put writing).
+// The rule (mockup key-levels-psl-crl-mockup.html, real 12-21 data):
+//   side      a level at or below price -> PS (PUT interest), above price -> CR (CALL interest)
+//   strikes   every MenthorQ strike within ONE strike step of the level (5 in ES / GC), only strikes below price for PS / above price
+//             for CR (a wall at the current price is neither); a strike belongs to ONE level - the nearest (ties: the first level)
+//   interest  open interest (OVOP / OVOC, all expiries) + today's volume (puts = OVP, calls = OVH - OVP) of the newest grid
+//   ratio     the level's biggest owned strike / the median interest of the strikes with interest on that side (the grid's strikes
+//             near price, dealer_irt OVK); shown at 1.5x or more (the rounded ratio, so a "1.5x" is never hidden)
+//   fresh     nothing while MenthorQ is signed out or the grid is over 30 min old in market hours (the Options columns' rule:
+//             after 15:15 CT / weekends a grid from 13:00+ of the last trading day is the close, not stale)
+// File rows (LRA-Dealer-<MKT>.csv, dealer_irt.py file 2.5 / 2.6): OVK|k,k,..  OVH|sod|date|vol,..  OVP|sod|date|puts,..  (one pair per
+// grid, oldest first)  OVOP|sod|date|put OI,..  OVOC|sod|date|call OI,..  (the newest grid). Strikes are MenthorQ's: the caller passes
+// level prices and the last price already minus the chart's contract offset.
+// Independent review (REVIEW-297): no flicker - a level keeps its side while price is within 0.2 strike step of it (prevSide), and a
+// shown line stays until the ratio is under 1.3x (HIDE_X); the host plans the badges exactly as 2.96.0 and adds line 2 only where it
+// keeps every level 2.96.0 showed (chooseTwo: a line 2 that would drop a badge or add an edge row is not drawn). Amounts round half up.
+// SDK-free; tests_lqz/t_kol.cpp.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+namespace kol {
+
+static const char* const VERSION = "1.0.0";
+static const size_t MAX_K = 200;
+static const double SHOW_X = 1.5;              // the rounded ratio that shows the line
+static const double HIDE_X = 1.3;              // (review) a shown line stays down to this rounded ratio
+static const double SIDE_DEAD = 0.2;           // (review) strike steps: inside this distance a level keeps its previous side
+static const long long STALE_S = 1800;         // 30 min (the Options columns' mqStale)
+
+inline long long daysFromCivil(int y, int m, int d)   // days since 1970-01-01 (Howard Hinnant)
+{
+    y -= m <= 2 ? 1 : 0;
+    const long long era = (y >= 0 ? y : y - 399) / 400;
+    const unsigned yoe = (unsigned)(y - era * 400);
+    const unsigned doy = (unsigned)((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1);
+    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + (long long)doe - 719468;
+}
+
+// the newest grid's numbers, in the OVK strike order
+struct Grid {
+    std::vector<double> k, vol, put, oiP, oiC;
+    long long key = 0;                         // CT time key of the newest OVH row (days * 86400 + sec of day, = ovl::ctKey)
+    bool ok() const {
+        const size_t n = k.size();
+        return n > 0 && vol.size() == n && put.size() == n && oiP.size() == n && oiC.size() == n && key > 0;
+    }
+};
+
+inline bool splitNums(const std::string& s, std::vector<double>& out, size_t cap)
+{
+    out.clear(); size_t i = 0;
+    while (i <= s.size()) {
+        const size_t j = std::min(s.find(',', i), s.size());
+        const std::string tok = s.substr(i, j - i); if (tok.empty()) return false;
+        char* e = nullptr; const double x = std::strtod(tok.c_str(), &e);
+        if (!e || *e != 0 || !std::isfinite(x)) return false;
+        out.push_back(x); if (out.size() > cap) return false;
+        i = j + 1; if (j == s.size()) break;
+    }
+    return !out.empty();
+}
+
+// "<TAG>|sod|date|v,v,.." -> key + values (false = malformed)
+inline bool parseRow(const std::string& ln, size_t tagLen, long long& key, std::vector<double>& v)
+{
+    const size_t a = ln.find('|', tagLen); if (a == std::string::npos || a == tagLen) return false;
+    const size_t b = ln.find('|', a + 1); if (b == std::string::npos) return false;
+    char* e = nullptr; const std::string sodS = ln.substr(tagLen, a - tagLen); const long long sod = std::strtoll(sodS.c_str(), &e, 10);
+    if (!e || *e != 0 || sod < 0 || sod >= 86400) return false;
+    int y = 0, mo = 0, d = 0; if (std::sscanf(ln.substr(a + 1, b - a - 1).c_str(), "%d-%d-%d", &y, &mo, &d) != 3 || y < 2000 || mo < 1 || mo > 12 || d < 1 || d > 31) return false;
+    if (!splitNums(ln.substr(b + 1), v, MAX_K)) return false;
+    key = daysFromCivil(y, mo, d) * 86400LL + sod;
+    return true;
+}
+
+// feed every line of the dealer file; finish() gives the newest grid (or an empty Grid when a needed row is missing / malformed)
+struct Parser {
+    std::vector<double> k, lastV, lastP, oiP, oiC; long long lastKey = 0, pKey = -1; bool bad = false;
+    void line(const std::string& ln) {
+        if (ln.compare(0, 4, "OVK|") == 0) { std::vector<double> x; if (!splitNums(ln.substr(4), x, MAX_K)) { bad = true; return; }
+            for (size_t i = 1; i < x.size(); ++i) if (!(x[i] > x[i - 1])) { bad = true; return; }
+            k.swap(x); lastV.clear(); lastP.clear(); oiP.clear(); oiC.clear(); lastKey = 0; pKey = -1; return; }
+        std::vector<double> v; long long key = 0;
+        if (ln.compare(0, 4, "OVH|") == 0) { if (!parseRow(ln, 4, key, v) || v.size() != k.size()) { bad = true; return; }
+            if (key >= lastKey) { lastKey = key; lastV.swap(v); lastP.clear(); pKey = -1; } return; }
+        if (ln.compare(0, 4, "OVP|") == 0) { if (!parseRow(ln, 4, key, v) || v.size() != k.size()) return;   // a bad OVP row: no puts for it
+            if (key == lastKey) { lastP.swap(v); pKey = key; } return; }
+        const bool p = ln.compare(0, 5, "OVOP|") == 0, c = !p && ln.compare(0, 5, "OVOC|") == 0;
+        if (!p && !c) return;
+        if (!parseRow(ln, 5, key, v) || v.size() != k.size()) return;
+        (p ? oiP : oiC).swap(v);
+    }
+    Grid finish() const {
+        Grid g; if (bad || k.empty() || lastV.size() != k.size() || pKey != lastKey || lastP.size() != k.size() || oiP.size() != k.size() || oiC.size() != k.size()) return g;
+        g.k = k; g.vol = lastV; g.put = lastP; g.oiP = oiP; g.oiC = oiC; g.key = lastKey; return g;
+    }
+};
+
+// usable now? (the Options columns' rule: signed out = never; stale = over 30 min old unless MenthorQ is closed and the grid is the close)
+inline bool fresh(long long gridKey, long long nowKey, bool signedOut)
+{
+    if (signedOut || gridKey <= 0 || nowKey <= 0) return false;
+    const long long ageS = nowKey - gridKey; if (ageS < -300) return false;   // a grid from the future (clock / file mix-up): not used
+    if (ageS <= STALE_S) return true;
+    const long long dN = nowKey / 86400, sN = nowKey % 86400, dG = gridKey / 86400, sG = gridKey % 86400;
+    auto wd = [](long long d) { return (int)(((d % 7) + 11) % 7); };   // 0 = Sunday (day 0 = 1970-01-01, a Thursday)
+    const bool wkNow = wd(dN) >= 1 && wd(dN) <= 5, open = wkNow && sN >= 8 * 3600 + 30 * 60 && sN < 15 * 3600 + 15 * 60;
+    long long last = dN; if (!(wkNow && sN >= 15 * 3600)) { last = dN - 1; while (wd(last) == 0 || wd(last) == 6) --last; }
+    return !open && dG == last && sG >= 13 * 3600;
+}
+
+struct Chip {
+    bool on = false, ps = false; double k = std::nan(""); double interest = 0, oi = 0, vol = 0, typical = 0, ratio = 0;
+    bool show() const { return on && std::floor(ratio * 10.0 + 0.5) / 10.0 >= SHOW_X - 1e-9; }
+    bool keep(bool wasShown) const { return on && std::floor(ratio * 10.0 + 0.5) / 10.0 >= (wasShown ? HIDE_X : SHOW_X) - 1e-9; }   // (review) hysteresis
+};
+
+inline double median(std::vector<double> x)
+{
+    x.erase(std::remove_if(x.begin(), x.end(), [](double v) { return !(v > 0) || !std::isfinite(v); }), x.end());
+    if (x.empty()) return 0;
+    std::sort(x.begin(), x.end()); const size_t n = x.size();
+    return n % 2 ? x[n / 2] : 0.5 * (x[n / 2 - 1] + x[n / 2]);
+}
+
+// levels: each key level's price in MenthorQ's terms (NaN = not a key level / skip); price = the last price in MenthorQ's terms.
+// prevSide (optional, one per level): +1 = was PS, -1 = was CR, 0 = none; within SIDE_DEAD strike steps of price a level keeps it.
+// Returns one Chip per level (on = a strike was found; show() / keep() = draw the line).
+inline std::vector<Chip> assign(const Grid& G, const std::vector<double>& levels, double price, const std::vector<int>* prevSide = nullptr)
+{
+    std::vector<Chip> out(levels.size());
+    if (!G.ok() || !std::isfinite(price) || !(price > 0)) return out;
+    const size_t n = G.k.size();
+    double step = 0; for (size_t i = 1; i < n; ++i) { const double d = G.k[i] - G.k[i - 1]; if (d > 0 && (step <= 0 || d < step)) step = d; }
+    if (!(step > 0)) return out;
+    std::vector<double> putI(n), callI(n);
+    for (size_t i = 0; i < n; ++i) { putI[i] = std::max(0.0, G.oiP[i]) + std::max(0.0, G.put[i]);
+        callI[i] = std::max(0.0, G.oiC[i]) + std::max(0.0, G.vol[i] - G.put[i]); }
+    const double typP = median(putI), typC = median(callI);
+    const double eps = step * 1e-6;
+    std::vector<char> isPs(levels.size(), 0);
+    for (size_t L = 0; L < levels.size(); ++L) { if (!std::isfinite(levels[L])) continue;
+        const int pv = (prevSide && L < prevSide->size()) ? (*prevSide)[L] : 0;
+        isPs[L] = (pv != 0 && std::fabs(price - levels[L]) < SIDE_DEAD * step) ? (pv > 0) : (levels[L] <= price); }
+    auto cand = [&](size_t L, size_t i) -> bool {
+        const double lv = levels[L]; if (!std::isfinite(lv)) return false;
+        if (std::fabs(G.k[i] - lv) > step + eps) return false;
+        return isPs[L] ? G.k[i] < price : G.k[i] > price; };
+    std::vector<long> owner(n, -1);
+    for (size_t i = 0; i < n; ++i) for (size_t L = 0; L < levels.size(); ++L) if (cand(L, i)) {
+        if (owner[i] < 0 || std::fabs(G.k[i] - levels[L]) < std::fabs(G.k[i] - levels[(size_t)owner[i]]) - eps) owner[i] = (long)L; }
+    for (size_t L = 0; L < levels.size(); ++L) {
+        if (!std::isfinite(levels[L])) continue;
+        const bool ps = isPs[L] != 0; const std::vector<double>& I = ps ? putI : callI; const double typ = ps ? typP : typC;
+        long best = -1; for (size_t i = 0; i < n; ++i) if (owner[i] == (long)L && (best < 0 || I[i] > I[(size_t)best])) best = (long)i;
+        if (best < 0 || !(typ > 0) || !(I[(size_t)best] > 0)) continue;
+        Chip& c = out[L]; c.on = true; c.ps = ps; c.k = G.k[(size_t)best]; c.interest = I[(size_t)best]; c.typical = typ; c.ratio = c.interest / typ;
+        c.oi = ps ? G.oiP[(size_t)best] : G.oiC[(size_t)best]; c.vol = ps ? G.put[(size_t)best] : std::max(0.0, G.vol[(size_t)best] - G.put[(size_t)best]);
+    }
+    return out;
+}
+
+// (review 1.1) line 2 never costs a level. The badges are first planned exactly as 2.96.0 (one row each); then, the biggest ratio first,
+// each candidate becomes a two-line item (block 2 * bh + 2 high, centred half a row lower so line 1 stays on its level; wants kept in price
+// order) and the plan is re-run: the line is kept only if the same badges are still shown and no new edge-marker row appears.
+// layout(): the wants / heights for a given choice (the host plans with them). lineY must be sorted (top first).
+inline void layout(const std::vector<int>& lineY, const std::vector<char>& two, int bh, std::vector<int>& want, std::vector<int>& h)
+{
+    const size_t n = lineY.size(); want.assign(n, 0); h.assign(n, bh + 1); long long last = -2147483647LL;
+    for (size_t i = 0; i < n; ++i) { const bool t = i < two.size() && two[i];
+        long long w = (long long)lineY[i] + (t ? (bh + 1) / 2 : 0); if (w < last) w = last; last = w; want[i] = (int)w; h[i] = t ? 2 * bh + 2 : bh + 1; }
+}
+// plan(want, h, on) runs the host's planner and returns its edge-row signature (e.g. up * 2 + dn); on[i] = badge i shown.
+template <class Plan>
+std::vector<char> chooseTwo(const std::vector<int>& lineY, const std::vector<char>& cand, const std::vector<double>& prio, int bh, Plan plan)
+{
+    const size_t n = lineY.size(); std::vector<char> two(n, 0);
+    std::vector<int> w, h; std::vector<char> on0, on;
+    layout(lineY, two, bh, w, h); const int sig0 = plan(w, h, on0);
+    std::vector<size_t> order; for (size_t i = 0; i < n; ++i) if (i < cand.size() && cand[i] && i < on0.size() && on0[i]) order.push_back(i);
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return (a < prio.size() ? prio[a] : 0) > (b < prio.size() ? prio[b] : 0); });
+    for (size_t c : order) {
+        two[c] = 1; layout(lineY, two, bh, w, h);
+        const int sig = plan(w, h, on);
+        if (sig != sig0 || on != on0) two[c] = 0;
+    }
+    return two;
+}
+
+inline std::string label(const Chip& c) { return c.ps ? "PS" : "CR"; }
+inline bool vOverOi(const Chip& c) { return c.on && c.vol > c.oi; }   // today's volume (that side) bigger than the open interest
+inline std::string amountText(double v)   // 980, 1.1k, 31k, 1.2M (rounded, never "1000")
+{
+    char b[32]; if (!std::isfinite(v) || v < 0) v = 0;
+    const double r = std::floor(v + 0.5);   // (review) every step rounds half up ("1.3k" for 1,250, never printf's half-even)
+    if (r < 1000) std::snprintf(b, sizeof b, "%.0f", r);
+    else if (r < 9950) std::snprintf(b, sizeof b, "%.1fk", std::floor(r / 100.0 + 0.5) / 10.0);
+    else if (r < 999500) std::snprintf(b, sizeof b, "%.0fk", std::floor(r / 1000.0 + 0.5));
+    else std::snprintf(b, sizeof b, "%.1fM", std::floor(r / 1e5 + 0.5) / 10.0);
+    return b;
+}
+inline std::string ratioText(const Chip& c)
+{
+    char b[32]; const double r = std::floor(c.ratio * 10.0 + 0.5) / 10.0;
+    if (r >= 100) std::snprintf(b, sizeof b, "%.0fx", r); else std::snprintf(b, sizeof b, "%.1fx", r);
+    return b;
+}
+
+} // namespace kol
