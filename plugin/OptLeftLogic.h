@@ -1,4 +1,4 @@
-// OptLeftLogic.h 1.0.0 (2026-12-20, lsOptionsProfile 2.0.0) - THE OPTIONS PROFILE ON THE LEFT of the price pane, for Price Wave's newest
+// OptLeftLogic.h 1.2.0 (2026-12-20, lsOptionsProfile 2.0.0 / 2.1.0) - THE OPTIONS PROFILE ON THE LEFT of the price pane, for Price Wave's newest
 // Rly / Cob / BO (or BD / bearish Cob).
 // Rassul 2026-12-20 12:34 CT "im thinking of having a seperate options profile on the left side of the chart that will have the CR and PS bades
 // and info", 15:38 "the mixed colors bright and dim doesnt' make sense , just use one color t zone needs to be tigher", 15:41 "extend zone",
@@ -28,7 +28,10 @@
 
 namespace olp {
 
-static const char* const VERSION = "1.0.1";   // (1.0.1, 2026-12-20 22:31 CT Rassul "make the put support more transparent") C_ZONE_PUT / C_ZONE_CALL: the zone fill, 30% of the badge colour, drawn translucent
+static const char* const VERSION = "1.2.0";   // (1.2.0, the independent review of 2.1.0) the read's lines in regular weight with a width limit (Item maxW: the host trims what
+// still does not fit), the status in bold within the column; layout's t0min: the column starts under the Event Calendar box when that box sits at the pane's top-left
+// was VERSION "1.1.0";   // (1.1.0, 2026-12-20 22:48 / 22:54 CT Rassul "put this read at the top , below the ready line", "put the IV line first") HeadRead: the status line (dot + text) and the read lines (OptFlowLogic) under the title
+// was VERSION "1.0.1";   // (1.0.1, 2026-12-20 22:31 CT Rassul "make the put support more transparent") C_ZONE_PUT / C_ZONE_CALL: the zone fill, 30% of the badge colour, drawn translucent
 // was VERSION "1.0.0";   // + the independent review fixes (HOD / LOD keep-out of the whole column, short ground without data, dense rows, all-zero OI)
 static const double PAD_ATR = 0.25;            // a strike up to 0.25 ATR past the wave's ends is in the profile
 static const double ZONE_ATR = 0.5;            // the zone's height
@@ -154,32 +157,47 @@ static const unsigned C_ZONE_PUT = 0x000A3B1C, C_ZONE_CALL = 0x00481414;   // (1
 static const unsigned C_PUT_OI = 0x00166534, C_PUT = 0x0022C55E, C_CALL_OI = 0x007F1D1D, C_CALL = 0x00EF4444, C_TXT = 0x00E6E8EB, C_MUT = 0x009AA3AD,
                       C_SEP = 0x003A4350, C_BADGE_TXT_G = 0x00101A10, C_BADGE_TXT_R = 0x001A0B0B;
 // colours as 0x00RRGGBB (the host converts to IRT's COLOR)
-struct Item { int k = 0; int l = 0, t = 0, r = 0, b = 0; std::string s; unsigned col = 0, fill = 0; bool bold = false; int fs = 10; int align = 0; };   // k 0 rect, 1 text (align 0 left, 1 right, 2 centre), 2 line
+// (1.1.0) the read under the title: a status line with a dot, then up to 3 lines (text, colour)
+struct HeadRead { bool on = false; unsigned dot = 0, statusCol = 0; std::string status; std::vector<std::pair<std::string, unsigned> > lines; };
+static const int READ_LH = 18;                  // (1.1.0) one read line
+inline int readH(const HeadRead* hr) { return hr && hr->on ? READ_LH * (1 + (int)hr->lines.size()) + 8 : 0; }
+static const unsigned C_AMBER = 0x00EAB308;
+struct Item { int k = 0; int l = 0, t = 0, r = 0, b = 0; std::string s; unsigned col = 0, fill = 0; bool bold = false; int fs = 10; int align = 0; int maxW = 0; };   // (1.2.0) maxW > 0: the host trims a text wider than this (px)   // k 0 rect, 1 text (align 0 left, 1 right, 2 centre), 2 line
 struct Draw { bool ok = false; int l = 0, r = 0, shown = 0, hidden = 0; std::vector<Item> items; std::string why; };
 // L = the column's left edge (the pane's left + 1); top / bot = the pane; yOf(price) = the chart's y; keep(l, t, r, b) = false when that
 // rectangle would sit on something that must stay visible (the HOD / LOD table: rows and header are skipped there); bgParts(l, t, r, b)
 // = the pieces of a fill that may be painted (the host cuts the table out; default: the whole rectangle)
 inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const std::function<bool(int, int, int, int)>& keep, int L, int top, int bot, unsigned bg,
                    const std::string& noData, int fs = 10,
-                   const std::function<std::vector<std::vector<int> >(int, int, int, int)>& bgParts = std::function<std::vector<std::vector<int> >(int, int, int, int)>())
+                   const std::function<std::vector<std::vector<int> >(int, int, int, int)>& bgParts = std::function<std::vector<std::vector<int> >(int, int, int, int)>(),
+                   const HeadRead* hr = nullptr, int t0min = 0)
 {
     Draw d; d.l = L; d.r = L + COL_W;
-    const int t0 = top + TITLE_H;   // the IRT title row stays clear
-    if (bot - t0 < 80) { d.why = "pane too short"; return d; }
+    const int t0 = std::max(top + TITLE_H, t0min);   // the IRT title row stays clear; (1.2.0) t0min: under the Event Calendar box
+    const int rh = readH(hr);       // (1.1.0) the read block's height (0 = none)
+    if (bot - t0 < 80 + rh) { d.why = "pane too short"; return d; }
     const bool full = o.ok && noData.empty();   // (review) no data / nothing built: only the header's ground, never a tall empty panel
-    const int gb = full ? bot : t0 + 36;
+    const int gb = full ? bot : t0 + 36 + rh;
     {   std::vector<std::vector<int> > P; if (bgParts) P = bgParts(L, t0, L + COL_W, gb); else P.push_back(std::vector<int>{ L, t0, L + COL_W, gb });
         for (const std::vector<int>& q : P) { if (q.size() != 4 || q[2] <= q[0] || q[3] <= q[1]) continue; Item bgI; bgI.k = 0; bgI.l = q[0]; bgI.t = q[1]; bgI.r = q[2]; bgI.b = q[3]; bgI.col = bg; bgI.fill = bg; d.items.push_back(bgI); }
         if (full) { std::vector<std::vector<int> > S2; if (bgParts) S2 = bgParts(L + COL_W, t0, L + COL_W + 1, bot); else S2.push_back(std::vector<int>{ L + COL_W, t0, L + COL_W + 1, bot });
             for (const std::vector<int>& q : S2) { if (q.size() != 4 || q[3] <= q[1]) continue; Item sep; sep.k = 2; sep.l = L + COL_W; sep.t = q[1]; sep.r = L + COL_W; sep.b = q[3] - 1; sep.col = C_SEP; d.items.push_back(sep); } } }
-    auto text = [&](int x, int y, const std::string& s, unsigned c, bool bold, int al, int f) { Item it; it.k = 1; it.l = x; it.t = y; it.s = s; it.col = c; it.bold = bold; it.align = al; it.fs = f; d.items.push_back(it); };
+    auto text = [&](int x, int y, const std::string& s, unsigned c, bool bold, int al, int f, int mw = 0) { Item it; it.k = 1; it.l = x; it.t = y; it.s = s; it.col = c; it.bold = bold; it.align = al; it.fs = f; it.maxW = mw; d.items.push_back(it); };
     auto rect = [&](int l, int t, int r, int b, unsigned c) { if (r <= l || b <= t) return; Item it; it.k = 0; it.l = l; it.t = t; it.r = r; it.b = b; it.col = c; it.fill = c; d.items.push_back(it); };
     const int cx = L + COL_W / 2;
-    const bool hdr = keep(L, t0, L + COL_W, t0 + 36);   // (review) the header never paints on the HOD / LOD table
+    const bool hdr = keep(L, t0, L + COL_W, t0 + 36 + rh);   // (review) the header (and the read) never paint on the HOD / LOD table
     if (hdr) text(cx, t0 + 9, "Options", C_TXT, true, 2, fs + 1);
-    if (!full) { if (hdr) text(cx, t0 + 26, noData.empty() ? o.why : noData, C_MUT, false, 2, fs); d.ok = true; return d; }
+    // (1.1.0) the read: the status line (a dot + text) and the lines, under "since ..."; a thin rule under them
+    auto readBlock = [&]() {
+        if (!hdr || rh == 0) return;
+        int y = t0 + 36 + READ_LH / 2;
+        rect(L + 8, y - 4, L + 16, y + 4, hr->dot); text(L + 21, y, hr->status, hr->statusCol, true, 0, fs, COL_W - 23);
+        for (const auto& ln : hr->lines) { y += READ_LH; text(L + 6, y, ln.first, ln.second, false, 0, fs, COL_W - 8); }   // (1.2.0) regular weight: "Calls bought 9.9x+ · Building ?" fits
+        Item rule; rule.k = 2; rule.l = L; rule.t = t0 + 36 + rh - 3; rule.r = L + COL_W - 1; rule.b = rule.t; rule.col = C_SEP; d.items.push_back(rule); };
+    if (!full) { if (hdr) text(cx, t0 + 26, noData.empty() ? o.why : noData, C_MUT, false, 2, fs); readBlock(); d.ok = true; return d; }
     if (hdr) text(cx, t0 + 26, "since " + clock12(o.tExt), C_MUT, false, 2, fs);
-    const int rowTop = t0 + 44, rowBot = bot - 6;
+    readBlock();
+    const int rowTop = t0 + 44 + rh, rowBot = bot - 6;
     // the visible rows and their spacing
     std::vector<std::pair<int, int> > vis;
     for (size_t i = 0; i < o.rows.size(); ++i) { const int y = yOf(o.rows[i].px); if (y < rowTop || y > rowBot) { ++d.hidden; continue; }

@@ -1,5 +1,19 @@
 /********************************************************************************
- *  OptionsProfile.cpp  --  Investor/RT RTX extension  lsOptionsProfile  "Options Profile"  2.0.0  (2026-12-20)
+ *  OptionsProfile.cpp  --  Investor/RT RTX extension  lsOptionsProfile  "Options Profile"  2.1.0  (2026-12-20)
+ *
+ *  2.1.0 - THE OPTIONS READ from the Rithmic stream (Rassul 22:35 "now that you have the data , how will the read look ?", 22:46 "keep the
+ *  most valueable informaiton", 22:48 "put this read at the top , below the ready line", 22:54 "put the IV line first.. double check for
+ *  memory leaks, design, code reviews and test", 23:01 "test and check this for all the markets"; mockup options-read-rithmic-mockup.html v5):
+ *  under "since ..." a status line (green dot "Ready · live 1s", or an amber dot + what to fix) and three lines - IV at the key strike
+ *  since the extreme, puts / calls sold v bought at the key strike, calls / puts near the money (OptFlowLogic.h 1.0.0 has every rule).
+ *  Data: lsFlexLevels\LRA-OptStream-<product>-<series>.csv (the LRA OptStream reader, every second) and (after the independent review) the
+ *  reader's own count, lsFlexLevels\LRA-OptFlow-<product>-<series>-<session>.csv (sold / bought per strike as it happens, the futures and
+ *  option midpoints per minute) - read as it grows, so a restart simply reads it again; this plugin writes nothing but its status. The key
+ *  strike = the PS (up wave) / CR (down wave) row's price, less the chart / board futures difference, matched to the stream's nearest
+ *  strike; without MenthorQ the stream's own biggest put / call volume. Review fixes: every stream file listed by its write time and only
+ *  the fresh ones opened (a week of expiries no longer hides the live board), the followed board kept while it is fine, the read refreshed
+ *  from draw when no ticks come, the texts fit the column (regular weight, trimmed if still too wide), the column starts under the Event
+ *  Calendar's box (LRA_ECR_) when that box sits at the pane's top-left.
  *
  *  2.0.0 - THE OPTIONS PROFILE ON THE LEFT (Rassul 2026-12-20 12:34 CT "im thinking of having a seperate options profile on the left side of
  *  the chart that will have the CR and PS bades and info", 15:38 "just use one color ... zone needs to be tigher", 15:41 "extend zone", 15:54
@@ -51,6 +65,7 @@
 #undef near
 #endif
 #include "OptLeftLogic.h"
+#include "OptFlowLogic.h"   // (2.1.0) the read from the Rithmic stream
 #include "DealerLogic.h"
 #include "BannerBoard.h"
 #include "BoxDock.h"         // (2.0.0) the HOD / LOD table keep-out (LRA_HLT_)
@@ -72,12 +87,17 @@
 #pragma comment(lib, "kernel32.lib")
 #endif
 
-#define OPF_VERSION "2.0.1"   // (2.0.1, 2026-12-20 22:31 CT Rassul "can you make the put support more transparent and you dont need to place the putsupport price range label on top of the putsupport") the zone fill is 30% of the badge colour (OptLeftLogic 1.0.1 C_ZONE_PUT / C_ZONE_CALL, still translucent; the key edge line stays full colour) and the "low - high" label above / below the zone is gone
+#define OPF_VERSION "2.1.0"   // (2.1.0, 2026-12-20 22:54 CT Rassul "put the IV line first.. double check for memory leaks, design, code reviews and test") the read under the title from the Rithmic stream (OptFlowLogic.h 1.0.0, OptLeftLogic 1.1.0 HeadRead)
+// was #define OPF_VERSION "2.0.1"   // (2.0.1, 2026-12-20 22:31 CT Rassul "can you make the put support more transparent and you dont need to place the putsupport price range label on top of the putsupport") the zone fill is 30% of the badge colour (OptLeftLogic 1.0.1 C_ZONE_PUT / C_ZONE_CALL, still translucent; the key edge line stays full colour) and the "low - high" label above / below the zone is gone
 // was #define OPF_VERSION "2.0.0"   // (2.0.0, 2026-12-20 17:35 CT Rassul "can you build the option profile we have so far ?") the left Options profile + the zone (OptLeftLogic.h 1.0.0)
 // was #define OPF_VERSION "1.4.8"   // (1.4.8, 2026-12-11 18:56 CT Rassul "remove the read at the top")
 #define OPF_NAME "OptionsProfile"
 
+#if defined(_WIN32)
 static std::string opfFlexDir() { const char* up = getenv("USERPROFILE"); return std::string(up ? up : "C:") + "\\InvestorRT\\rtx\\lsFlexLevels\\"; }
+#else
+static std::string opfFlexDir() { const char* up = getenv("USERPROFILE"); return std::string(up ? up : ".") + "/InvestorRT/rtx/lsFlexLevels/"; }   // (2.1.0) the Linux host tests
+#endif
 static long long opfNowMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 struct OPCtx { int dir = 0; double org = 0, ext = 0; long long extDt = 0; std::string src = "none"; };
@@ -91,6 +111,11 @@ struct OPState {
     olp::Out out; std::string outSig;
     bdk::TableWatch tw;   // (review) LRA_HLB_ = the HOD / LOD table + strip + header: nothing of ours paints on it
     int shown = 0, hidden = 0, zoneDrawn = 0, zoneEnd = -1; long long draws = 0; std::string drawWhy = "not drawn";
+    // (2.1.0) the Rithmic stream and the read
+    ofl::Flow flow; ofl::Snap snap; ofl::Read read; std::string streamName, flowPath, keySrc = "none"; double keyK = std::nan(""), futOff = 0;
+    long long streamMs = -100000, nowKey = 0; int nowYear = 0, streamFiles = 0, streamOpened = 0, flowReadFail = 0;
+    // (2.1.0 review) the Event Calendar's box at the pane's top-left (LRA_ECR_): the column starts under it
+    int ecBottom = 0;
 };
 
 class OptionsProfile : public cppExtension {
@@ -108,6 +133,7 @@ public:
     void contractOffset(OPState& S);
     void readCtx(OPState& S, long long nowMs);
     void measure(OPState& S);
+    void stream(OPState& S, long long nowMs);   // (2.1.0)
     void status(OPState& S, long long nowMs);
     void text(int x, int y, const std::string& s, unsigned col, int sz, bool bold, int align)   // align 0 left, 1 right, 2 centre; y = the text's middle
     {
@@ -116,6 +142,16 @@ public:
         if (align == 1) rc.set((short)(x - 400), (short)(yy - sz), (short)x, (short)(yy + sz)), rc.drawText(s.c_str(), false, true);
         else if (align == 2) rc.set((short)(x - 300), (short)(yy - sz), (short)(x + 300), (short)(yy + sz)), rc.drawText(s.c_str(), true, false);
         else rc.set((short)x, (short)(yy - sz), (short)(x + 600), (short)(yy + sz)), rc.drawText(s.c_str(), false, false);
+    }
+    // (2.1.0 review) a text wider than maxW px: first without the " \xB7 " separator, then cut with ".." (never below 10 pt)
+    std::string fit(const std::string& s, int sz, bool bold, int maxW)
+    {
+        FONT f; f.id = HELVETICA; f.size = (short)sz; f.style = bold ? BOLD : PLAIN; setFont(f);
+        auto w = [&](const std::string& x) { return (int)getTextWidth(x.c_str(), -1); };
+        if (w(s) <= maxW) return s;
+        std::string t = s; const size_t d = t.find(" \xB7 "); if (d != std::string::npos) { t.replace(d, 3, " "); if (w(t) <= maxW) return t; }
+        while (t.size() > 4 && w(t + "..") > maxW) t.pop_back();
+        return t + "..";
     }
     void box(int l, int t, int r, int b, unsigned fill, unsigned edge, int w, bool translucent = false)
     { if (r <= l || b <= t) return; RCT rc; rc.set((short)l, (short)t, (short)r, (short)b); rc.draw((short)w, (COLOR)edge, (COLOR)fill, translucent ? DRAW_TRANSLUCENT : DRAW_OPAQUE, PAT_SOLID); }
@@ -216,6 +252,106 @@ void OptionsProfile::measure(OPState& S)
     }
 }
 
+// (2.1.0) a file into a string, at most maxB bytes ("" when missing)
+static std::string opfRead(const std::string& p, size_t maxB)
+{
+    std::ifstream f(p.c_str(), std::ios::binary); if (!f) return std::string();
+    f.seekg(0, std::ios::end); const std::streamoff sz = f.tellg(); f.seekg(0, std::ios::beg); if (sz <= 0 || (size_t)sz > maxB) return std::string();
+    std::string t((size_t)sz, '\0'); f.read(&t[0], (std::streamsize)t.size()); t.resize((size_t)f.gcount()); return t;
+}
+// (2.1.0) the PC's Central time key and year
+static long long opfNowKey(int& year)
+{
+    const std::time_t tn = std::time(nullptr); struct tm lt; std::memset(&lt, 0, sizeof lt);
+#if defined(_WIN32)
+    localtime_s(&lt, &tn);
+#else
+    localtime_r(&tn, &lt);
+#endif
+    year = lt.tm_year + 1900;
+    return ovl::ctKey(lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, (long long)lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec);
+}
+
+#if !defined(_WIN32)
+#include <dirent.h>
+#include <sys/stat.h>
+#endif
+// (2.1.0 review C1) every LRA-OptStream-<product>-*.csv with the seconds since it was written (its file time, no opening)
+static void opfListStreams(const std::string& dir, const std::string& prod, std::vector<std::string>& names, std::vector<long long>& ages)
+{
+    const std::string pre = "LRA-OptStream-" + prod + "-";
+#if defined(_WIN32)
+    WIN32_FIND_DATAA fd; std::memset(&fd, 0, sizeof fd);
+    FILETIME nf; GetSystemTimeAsFileTime(&nf); const unsigned long long nowFt = ((unsigned long long)nf.dwHighDateTime << 32) | nf.dwLowDateTime;
+    struct FindGuard { HANDLE h; ~FindGuard() { if (h != INVALID_HANDLE_VALUE) FindClose(h); } } g{ FindFirstFileA((dir + pre + "*.csv").c_str(), &fd) };   // (review) closed on every path
+    if (g.h == INVALID_HANDLE_VALUE) return;
+    do { if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue; if (names.size() >= 200) break;
+        const unsigned long long ft = ((unsigned long long)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime;
+        names.push_back(fd.cFileName); ages.push_back(nowFt >= ft ? (long long)((nowFt - ft) / 10000000ULL) : 0);
+    } while (FindNextFileA(g.h, &fd));
+#else
+    DIR* d = opendir(dir.c_str()); if (!d) return;
+    const std::time_t tn = std::time(nullptr);
+    for (struct dirent* e = readdir(d); e && names.size() < 200; e = readdir(d)) {
+        const std::string n = e->d_name; if (n.size() <= pre.size() + 4 || n.compare(0, pre.size(), pre) != 0 || n.compare(n.size() - 4, 4, ".csv") != 0) continue;
+        struct stat st; if (stat((dir + n).c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        names.push_back(n); ages.push_back(tn >= st.st_mtime ? (long long)(tn - st.st_mtime) : 0); }
+    closedir(d);
+#endif
+}
+// (2.1.0 review) the bytes of a file from offset `from`, at most maxB; size = the file's size now (-1 = missing)
+static std::string opfReadFrom(const std::string& p, long long from, size_t maxB, long long& size)
+{
+    size = -1; std::ifstream f(p.c_str(), std::ios::binary); if (!f) return std::string();
+    f.seekg(0, std::ios::end); const std::streamoff sz = f.tellg(); if (sz < 0) return std::string(); size = (long long)sz;
+    if (from >= size) return std::string();
+    const size_t n = (size_t)std::min<long long>(size - from, (long long)maxB);
+    f.seekg((std::streamoff)from, std::ios::beg); std::string t(n, '\0'); f.read(&t[0], (std::streamsize)n); t.resize((size_t)f.gcount()); return t;
+}
+
+// (2.1.0) the stream, at most once a second (review: the key strike and the read too): the market's fresh LRA-OptStream files (review C1:
+// every file listed by its write time, only the fresh ones opened), the one already followed while it is fine (review: no flipping), the
+// reader's flow file for it read as it grows (the sold / bought counts and the midpoints - review: counted once, by the reader); then the read
+void OptionsProfile::stream(OPState& S, long long nowMs)
+{
+    if (!(nowMs - S.streamMs >= 900 || nowMs < S.streamMs)) return;
+    S.streamMs = nowMs;
+    S.nowKey = opfNowKey(S.nowYear);
+    const std::string dir = opfFlexDir(), prod = ofl::streamProd(S.mkt);
+    std::vector<std::string> names; std::vector<long long> ages;
+    opfListStreams(dir, prod, names, ages);
+    std::vector<ofl::Cand> c;
+    for (size_t k : ofl::chooseFiles(ages)) { ofl::Cand x; x.name = names[k]; x.s = ofl::parse(opfRead(dir + x.name, ofl::MAX_TEXT)); c.push_back(x); }
+    S.streamFiles = (int)names.size(); S.streamOpened = (int)c.size();
+    const std::string chartSym = S.sym;
+    const int i = ofl::pick(c, [&](const std::string& und) { return dl::sameContract(chartSym, und); }, S.nowKey, S.nowYear, S.streamName);
+    if (i < 0) { S.snap = ofl::Snap(); S.snap.why = names.empty() ? "no stream file" : "no readable stream file"; S.streamName.clear(); }
+    else { S.snap = c[(size_t)i].s; S.streamName = c[(size_t)i].name; }
+    // the flow file of this stream and session: read from where we stopped (a new name / a shorter file = from the start)
+    const std::string fn = S.snap.ok ? ofl::flowName(S.streamName, S.nowKey) : std::string();
+    if (!fn.empty()) {
+        if (fn != S.flow.name) { S.flow.reset(fn); S.flowPath = dir + fn; }
+        long long size = -1; const std::string t = opfReadFrom(S.flowPath, S.flow.used, ofl::FLOW_CHUNK, size);
+        if (size < 0) S.flow.why = "no flow file yet (LRA OptStream 1.3.0+ writes it with the first trade / minute)";
+        else if (size < S.flow.used) { S.flow.reset(fn); ++S.flowReadFail; }   // the file was replaced: read it again next second
+        else if (!t.empty()) { S.flow.used += (long long)ofl::feed(S.flow, t);
+            const std::string want = "," + S.streamName.substr(14, S.streamName.size() - 18);   // "#LRA-OptFlow,1,<session>,GC-G3MZ6"
+            if (!S.flow.head.empty() && !(S.flow.head.size() >= want.size() && S.flow.head.compare(S.flow.head.size() - want.size(), want.size(), want) == 0)) {
+                S.flow.reset(fn); S.flow.why = "flow file header is for another board"; ++S.flowReadFail; } }
+    }
+    // the key strike: the PS (up) / CR (down) row's chart price -> the stream's nearest strike, the chart / board futures difference taken
+    // off (review: a continuous chart in a roll); else the stream's own biggest put / call volume
+    S.keyK = std::nan(""); S.keySrc = "none"; S.futOff = 0;
+    {   const double fm = S.snap.fmid();
+        if (S.snap.ok && ofl::fin(fm) && S.px > 0 && std::fabs(S.px - fm) <= 0.03 * S.px) S.futOff = S.px - fm; }
+    if (S.out.ok) { const int ki = S.out.dir > 0 ? S.out.ps : S.out.cr;
+        if (ki >= 0 && (size_t)ki < S.out.rows.size()) { S.keyK = ofl::nearestStrike(S.snap, S.out.rows[(size_t)ki].px - S.futOff); if (ofl::fin(S.keyK)) S.keySrc = "MenthorQ"; } }
+    if (!ofl::fin(S.keyK) && S.ctx.dir != 0 && S.atr > 0) {
+        const double pad = olp::PAD_ATR * S.atr; S.keyK = ofl::keyFallback(S.snap, S.ctx.dir, std::min(S.ctx.org, S.ctx.ext) - pad - S.futOff, std::max(S.ctx.org, S.ctx.ext) + pad - S.futOff);
+        if (ofl::fin(S.keyK)) S.keySrc = "stream"; }
+    S.read = ofl::makeRead(S.flow, S.snap, S.keyK, S.ctx.dir, S.tExt, S.nowKey, S.sym, S.nowYear, S.snap.ok && dl::sameContract(S.sym, S.snap.und));
+}
+
 void OptionsProfile::status(OPState& S, long long nowMs)
 {
     if (nowMs - S.statusMs < 30000 && nowMs >= S.statusMs) return;
@@ -231,6 +367,16 @@ void OptionsProfile::status(OPState& S, long long nowMs)
       << "WAVE," << S.ctx.src << ",extreme bar " << S.iExt << ",since " << (S.tExt > 0 ? olp::clock12(S.tExt) : std::string("-")) << ",ATR " << S.atr << ",price " << S.px << "\n"
       << "OUT," << olp::statusText(S.out, dec) << "\n"
       << "MQ_AGE_MIN," << S.ageMin << "\n"
+      << "STREAM," << OPF_VERSION << " OptFlowLogic " << ofl::VERSION << ",files " << S.streamFiles << " (opened " << S.streamOpened << ")," << (S.streamName.empty() ? std::string("none") : S.streamName)
+      << (S.snap.ok ? ",series " + S.snap.series + ",board " + S.snap.und + ",strikes " + std::to_string(S.snap.rows.size()) + ",written " + std::to_string(S.nowKey - S.snap.wKey) + " s ago,futures updated "
+          + std::to_string(S.snap.uKey > 0 ? S.nowKey - S.snap.uKey : -1) + " s ago,mode " + S.snap.mode : ",why " + S.snap.why)
+      << ",expiry " << (S.read.expiry > 0 ? olp::clock12(S.read.expiry) + " in " + std::to_string((S.read.expiry - S.nowKey) / 60) + " min" : "unknown (" + S.read.expiryWhy + ")") << "\n"
+      << "FLOW," << S.flowPath << "," << S.flow.why << ",read " << S.flow.used << " bytes,T " << S.flow.tLines << " (sold " << S.flow.sold << ", bought " << S.flow.bought << ", unknown " << S.flow.unk
+      << "),F " << S.flow.fLines << ",M " << S.flow.mLines << ",bad " << S.flow.bad << ",minutes " << S.flow.m.size() << ",strikes with midpoints " << S.flow.mid.size()
+      << (S.flowReadFail ? ",re-read " + std::to_string(S.flowReadFail) : std::string()) << ",futures offset " << S.futOff << "\n"
+      << "READ," << S.read.status << " | " << S.read.iv.text << " | " << S.read.key.text << " | " << S.read.near.text << ",key strike " << (ofl::fin(S.keyK) ? olp::strikeText(S.keyK) : std::string("-")) << " (" << S.keySrc << ")"
+      << ",IV strike " << (S.read.ivUsed ? olp::strikeText((double)S.read.ivUsed / 10000.0) : std::string("-")) << ",IV move floor " << (ofl::fin(S.read.ivFloor) ? ofl::fmt1(100 * S.read.ivFloor) + " pts" : std::string("-"))
+      << ",calendar box bottom " << S.ecBottom << "\n"
       << "DRAWN," << S.drawWhy << ",rows " << S.shown << ",hidden " << S.hidden << ",zone " << S.zoneDrawn << (S.zoneEnd >= 0 ? ",zone ended at bar " + std::to_string(S.zoneEnd) : std::string()) << ",draws " << S.draws << ",slots made " << hostSlotMade() << "\n";
     f.close(); std::remove(p.c_str()); std::rename(tmp.c_str(), p.c_str());
 }
@@ -266,6 +412,7 @@ void OptionsProfile::pump()
         else if (S->ctx.dir != 0 && S->tExt <= 0) { S->out = olp::Out(); S->out.why = "the wave's extreme candle is not on this chart"; }
         else S->out = olp::build(S->H, S->N, S->tExt, S->off, S->ctx.dir, S->ctx.org, S->ctx.ext, S->atr, S->px);
     }
+    stream(*S, now);   // (2.1.0)
     status(*S, now);
 }
 
@@ -282,13 +429,23 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         // the HOD / LOD table + strip + header (LRA_HLB_, TableWatch): nothing of ours paints over it
         const long long now = opfNowMs();
         const bool tblOn = !S->sym.empty() && S->tw.refresh(S->sym, S->spb, S->chart, now); const bdk::Box tbl = S->tw.box;
+        if (now - S->streamMs > 2000 || now < S->streamMs) { try { stream(*S, now); } catch (...) {} }   // (review) no ticks = no calc: the read must not freeze on "Ready"
+        S->ecBottom = 0;   // (review) the Event Calendar's box at the pane's top-left (LRA_ECR_): the column starts under it
+        {   std::string v; bb::Rect r;
+            if (!S->sym.empty() && bb::bbGet(bb::key("LRA_ECR_", S->sym, S->spb, S->chart), v) && bb::decBanner(v, now, r) && r.l < L + olp::COL_W && r.r > L && r.t <= top + 40 && r.b < bot - 200)
+                S->ecBottom = r.b + 2; }
         const bool stale = S->ageMin < 0 || S->ageMin >= 30;
         const std::string noData = S->ageMin < 0 ? std::string("no MenthorQ options data") : stale ? "MenthorQ data " + std::to_string(S->ageMin) + " min old" : std::string();
         auto yOf = [&](double p) { PNT q; q.set((int)nb - 1, (float)p); return (int)q.v; };
         auto keep = [&](int l, int t, int r, int b) { return !(tblOn && bdk::hitsTable(tbl, l, t, r, b)); };
         auto parts = [&](int l, int t, int r, int b) { std::vector<std::vector<int> > v; bdk::Box out[4]; const int n = tblOn ? bdk::rectParts(tbl, bdk::mk(l, t, r, b), out) : 0;
             if (!tblOn) v.push_back(std::vector<int>{ l, t, r, b }); else for (int k = 0; k < n; ++k) v.push_back(std::vector<int>{ out[k].l, out[k].t, out[k].r, out[k].b }); return v; };
-        const olp::Draw D = olp::layout(S->out, yOf, keep, L, top, bot, bg, noData, 10, parts);
+        olp::HeadRead hr; hr.on = true;   // (2.1.0) the read: green dot + "Ready" and the lines, or an amber dot + what to fix
+        if (S->read.ready) { hr.dot = olp::C_PUT; hr.statusCol = olp::C_PUT; hr.status = S->read.status;
+            for (const ofl::Line* ln : { &S->read.iv, &S->read.key, &S->read.near }) if (!ln->text.empty())
+                hr.lines.push_back(std::make_pair(ln->text, ln->tone > 0 ? olp::C_PUT : ln->tone < 0 ? olp::C_CALL : olp::C_MUT)); }
+        else { hr.dot = olp::C_AMBER; hr.statusCol = olp::C_TXT; hr.status = S->read.status.empty() ? std::string("No stream - open the board") : S->read.status; }
+        const olp::Draw D = olp::layout(S->out, yOf, keep, L, top, bot, bg, noData, 10, parts, &hr, S->ecBottom);
         // the zone first (under the column): from the extreme candle to the first close through it, else the last candle
         if (S->out.ok && S->out.zone && !stale && S->iExt >= 0 && S->iExt < nb) {
             std::vector<double> closes; { RTARRAY c(barClose); const long m = std::min(nb, (long)c.count); for (long i = S->iExt; i < m; ++i) closes.push_back((double)c[i]); }   // (review) from the extreme only
@@ -314,7 +471,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         }
         for (const olp::Item& it : D.items) {
             if (it.k == 0) box(it.l, it.t, it.r, it.b, it.fill, it.col, 0);
-            else if (it.k == 1) text(it.l, it.t, it.s, it.col, it.fs, it.bold, it.align);
+            else if (it.k == 1) text(it.l, it.t, it.maxW > 0 ? fit(it.s, it.fs, it.bold, it.maxW) : it.s, it.col, it.fs, it.bold, it.align);
             else line(it.l, it.t, it.r, it.b, it.col, 1);
         }
         S->shown = D.shown; S->hidden = D.hidden; S->drawWhy = D.ok ? (noData.empty() ? std::string("ok") : noData) : D.why;
@@ -326,7 +483,7 @@ extern "C" cppExtension* CreateExtension(void) {
     OptionsProfile* p = new OptionsProfile();
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
-    p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: open interest and today's volume per strike (puts / calls), mOI / V>OI / mG, the PS / CR badges and the zone on the chart (MenthorQ).");
-    p->setVersion("2.0.1");   // = OPF_VERSION (gex-build reads this literal)
+    p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: the read (IV, sold / bought at PS / CR and near the money, from the Rithmic stream), open interest and today's volume per strike (puts / calls), mOI / V>OI / mG, the PS / CR badges and the zone on the chart (MenthorQ).");
+    p->setVersion("2.1.0");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }

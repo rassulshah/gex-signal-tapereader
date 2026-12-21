@@ -2,12 +2,13 @@
 // (mockup put-support-options.html View 1), a down wave, the snapshot parse, the zone end and the layout.
 // Build: g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I.. t_olp.cpp -o t && ./t
 #include "../OptLeftLogic.h"
+#include <functional>
 #include <cstdio>
 static int np = 0, nf = 0;
 static void C(bool ok, const std::string& m) { if (ok) np++; else { nf++; std::printf("FAIL %s\n", m.c_str()); } }
 static bool hasText(const olp::Draw& d, const std::string& s) { for (const olp::Item& it : d.items) if (it.k == 1 && it.s == s) return true; return false; }
 int main() {
-    C(std::string(olp::VERSION) == "1.0.1", "OptLeftLogic 1.0.1");
+    C(std::string(olp::VERSION) == "1.2.0", "OptLeftLogic 1.2.0");
     C(olp::C_ZONE_PUT != olp::C_PUT && olp::C_ZONE_CALL != olp::C_CALL, "zone fill fainter than the badge colours");
     // the dealer file: 3650 .. 3675; the grid at 10:27 (the Rly top) and 10:46
     ovl::Hist H; const char* L[] = {
@@ -69,6 +70,43 @@ int main() {
       auto yz = [](double p) { return (int)std::lround(600 - (p - 3640) * 2); };      // 10 px apart: text only on the key rows
       const olp::Draw z2 = olp::layout(o, yz, [](int, int, int, int) { return true; }, 1, 0, 700, 0, "");
       C(!hasText(z2, "3665") && hasText(z2, "3660") && hasText(z2, "3670") && z2.shown == 4, "10 px apart: no text on 3665 / 3655, bars still drawn"); }
+    // (1.1.0) the read under the title: status + 3 lines, rows start under it, nothing over the IRT title row; with MenthorQ stale the
+    // read still shows under the "why" line
+    { olp::HeadRead hr; hr.on = true; hr.dot = olp::C_PUT; hr.statusCol = olp::C_PUT; hr.status = "Ready \xB7 live 1s";
+      hr.lines.push_back(std::make_pair(std::string("IV falling 26.9 > 26.2% ?"), olp::C_PUT));
+      hr.lines.push_back(std::make_pair(std::string("Puts sold 3.0x \xB7 Building ?"), olp::C_PUT));
+      hr.lines.push_back(std::make_pair(std::string("Calls bought 2.1x \xB7 Building ?"), olp::C_PUT));
+      const olp::Draw r = olp::layout(o, yOf, [](int, int, int, int) { return true; }, 1, 0, 700, 0, "", 10, std::function<std::vector<std::vector<int> >(int, int, int, int)>(), &hr);
+      C(r.ok && hasText(r, "Ready \xB7 live 1s") && hasText(r, "IV falling 26.9 > 26.2% ?") && hasText(r, "Calls bought 2.1x \xB7 Building ?"), "read lines drawn");
+      int yIV = -1, yPuts = -1, yCalls = -1, yStat = -1, firstRow = 10000; for (const olp::Item& it : r.items) if (it.k == 1) {
+          if (it.s == "Ready \xB7 live 1s") yStat = it.t;
+          if (it.s.compare(0, 2, "IV") == 0) yIV = it.t;
+          if (it.s.compare(0, 4, "Puts") == 0) yPuts = it.t;
+          if (it.s.compare(0, 5, "Calls") == 0) yCalls = it.t;
+          if (it.s == "3670" || it.s == "3665" || it.s == "3660" || it.s == "3655") firstRow = std::min(firstRow, it.t); }
+      C(yStat > 22 + 26 && yStat < yIV && yIV < yPuts && yPuts < yCalls, "order: since, status, IV, puts, calls");
+      C(yCalls + 8 <= 22 + 44 + olp::readH(&hr) && r.shown <= 4, "the strike rows start under the read");
+      const olp::Draw rs = olp::layout(o, yOf, [](int, int, int, int) { return true; }, 1, 0, 700, 0, "MenthorQ data 35 min old", 10, std::function<std::vector<std::vector<int> >(int, int, int, int)>(), &hr);
+      int maxB = 0; for (const olp::Item& it : rs.items) if (it.k == 0) maxB = std::max(maxB, it.b);
+      C(hasText(rs, "MenthorQ data 35 min old") && hasText(rs, "IV falling 26.9 > 26.2% ?") && rs.shown == 0 && maxB == 22 + 36 + olp::readH(&hr), "MenthorQ stale: the read still shows, ground to its end");
+      olp::HeadRead st; st.on = true; st.dot = olp::C_AMBER; st.statusCol = olp::C_TXT; st.status = "Stream stopped - reopen the sheet";
+      const olp::Draw rr = olp::layout(o, yOf, [](int, int, int, int) { return true; }, 1, 0, 700, 0, "", 10, std::function<std::vector<std::vector<int> >(int, int, int, int)>(), &st);
+      C(hasText(rr, "Stream stopped - reopen the sheet") && olp::readH(&st) == 18 + 8, "a fix-it line alone");
+      const olp::Draw tbl = olp::layout(o, yOf, [](int, int t, int, int) { return t > 200; }, 1, 0, 700, 0, "", 10, std::function<std::vector<std::vector<int> >(int, int, int, int)>(), &hr);
+      C(!hasText(tbl, "IV falling 26.9 > 26.2% ?") && !hasText(tbl, "Options"), "the table over the header: no header, no read");
+      C(olp::layout(o, yOf, [](int, int, int, int) { return true; }, 1, 0, 120, 0, "", 10, std::function<std::vector<std::vector<int> >(int, int, int, int)>(), &hr).why == "pane too short", "a short pane: nothing");
+      // (1.2.0, the review) the lines in regular weight with a width limit for the host's trim, the status bold within the column
+      bool linesOk = true, statOk = false; for (const olp::Item& it : r.items) if (it.k == 1) {
+          if (it.s == "Ready \xB7 live 1s") statOk = it.bold && it.maxW == olp::COL_W - 23 && it.l == 1 + 21;
+          if (it.s.compare(0, 2, "IV") == 0 || it.s.compare(0, 4, "Puts") == 0 || it.s.compare(0, 5, "Calls") == 0) linesOk = linesOk && !it.bold && it.maxW == olp::COL_W - 8 && it.l + it.maxW <= 1 + olp::COL_W; }
+      C(statOk && linesOk, "status bold, lines regular, both limited to the column");
+      // (1.2.0, the review) the Event Calendar's box at the top-left: the column (header, read, rows) starts under it
+      const olp::Draw ec = olp::layout(o, yOf, [](int, int, int, int) { return true; }, 1, 0, 700, 0, "", 10, std::function<std::vector<std::vector<int> >(int, int, int, int)>(), &hr, 90);
+      int yOpt = -1, yRead = -1, topBg = 10000; for (const olp::Item& it : ec.items) { if (it.k == 1 && it.s == "Options") yOpt = it.t; if (it.k == 1 && it.s == "Ready \xB7 live 1s") yRead = it.t; if (it.k == 0) topBg = std::min(topBg, it.t); }
+      C(yOpt == 90 + 9 && yRead > 90 + 36 && topBg >= 90, "under the calendar box (bottom 90): Options at 99, nothing above 90");
+      const olp::Draw ec0 = olp::layout(o, yOf, [](int, int, int, int) { return true; }, 1, 0, 700, 0, "", 10, std::function<std::vector<std::vector<int> >(int, int, int, int)>(), &hr, 5);
+      int yOpt0 = -1; for (const olp::Item& it : ec0.items) if (it.k == 1 && it.s == "Options") yOpt0 = it.t;
+      C(yOpt0 == 22 + 9, "a calendar bottom above the title row changes nothing"); }
     { olp::Snap Z = N; for (double& x : Z.putOI) x = 0; for (double& x : Z.callOI) x = 0; const olp::Out q = olp::build(H, Z, tExt, 0.0, +1, 3653.3, 3670.3, 3.73, 3663.6); C(q.ok && !q.oiOk, "all-zero OI = no OI"); }
     { const std::vector<double> sl = { 3670, 3665, 3662.3, 3663, 3659.9 }; C(olp::zoneEnd(sl, 0, o) == 4, "zone end on a slice from the extreme"); }
     // the HOD / LOD table keep-out: the column's ground is cut around it (the host's rectParts)
