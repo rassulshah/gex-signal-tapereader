@@ -75,3 +75,8 @@ Rassul 16:34 CT: "is there a plugin you can create for linnsoft that gets the da
   need to come up with a way to check different option strikes"): THE STRIKE LADDER - once a symbol is found, the same format is tried
   with the puts 20 / 10 below and 10 / 20 above and the call at the same strike, to prove any strike can be built by changing the number.
   t_hl2700 19/19.
+- lsHodLod 2.70.1 / OptProbe 1.2.0 (Rassul 18:08 CT "you need to look it up ..first check online"): runs 1-2 of 1.1.0 (18:01 / 18:06, data source
+  Rithmic) found none of the 16 CME-style names. Online: Rithmic writes an option "<root><month><year> <C|P><strike>.<EXCHANGE>" (Sierra Chart
+  support board: "6BU3 P1510.CME"; Sierra Chart uses "-CME"; the number of spaces varies) and Linnsoft's Rithmic guide says the exchange name
+  must exactly match Rithmic's. 1.2.0 tries 27 names: same-day weekly / OG option month / OG futures month x 1-3 spaces x no suffix / ".COMEX" /
+  "-COMEX", strike in dollars; the ladder keeps the spaces and the suffix. t_hl2700 20/20.

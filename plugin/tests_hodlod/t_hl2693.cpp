@@ -15,7 +15,7 @@ static std::string chips(const std::vector<nowl::Seg>& v) { std::string s; for (
 static std::string rd(const char* p) { std::ifstream f(p, std::ios::binary); std::stringstream b; b << f.rdbuf(); return b.str(); }
 static stp::Lvl L(const char* nm, bool run) { stp::Lvl x; x.name = nm; x.order = stp::defOf(nm); x.run = run; return x; }
 int main() {
-    C(std::string(nowl::VERSION) == "1.12.0" && std::string(hl::HL_VERSION) == "2.70.0" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "NowLevels 1.12.0, lsHodLod 2.69.3 = settings");
+    C(std::string(nowl::VERSION) == "1.12.0" && std::string(hl::HL_VERSION) == "2.70.1" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "NowLevels 1.12.0, lsHodLod 2.69.3 = settings");
     C(stp::defOf("CWL") >= 0 && stp::defOf("ALO") >= 0 && stp::defOf("PDH") >= 0 && stp::defOf("PDL") >= 0, "the stop levels are known by their short names");
     // price 100 in a quiet range (98.5 - 101.5); levels: ALO 102 (swept), PDH 106 (stops), CWL 97 (stops), PDL 93 (stops), ONL 98 (swept)
     std::vector<nowl::Bar> B; for (int i = 0; i < 12; i++) { nowl::Bar b; b.t = 1797760000LL + 180 * i; b.o = 100; b.h = 101.5; b.l = 98.5; b.c = 100; b.v = 100; B.push_back(b); }
@@ -40,6 +40,6 @@ int main() {
         C(o.dn.ok && o.dn.name == "PDL" && !o.up.ok, "tie: the level below"); }
     {   const std::string h = rd("../HodLod.cpp");
         C(h.find("nowl::rthOpenMin(S->mkt), stopsOf);") != std::string::npos && h.find("if (S->stOut.ok) { const stp::Out* sp = &S->stOut;") != std::string::npos
-          && h.find("p->setVersion(\"2.70.0\")") != std::string::npos, "host: the Stops state goes to the Level line; setVersion 2.69.3"); }
+          && h.find("p->setVersion(\"2.70.1\")") != std::string::npos, "host: the Stops state goes to the Level line; setVersion 2.69.3"); }
     std::printf("t_hl2693: %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

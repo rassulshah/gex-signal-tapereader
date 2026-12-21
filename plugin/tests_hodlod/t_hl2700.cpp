@@ -13,7 +13,7 @@ static void C(bool ok, const std::string& m) { if (ok) np++; else { nf++; std::p
 static std::string rd(const char* p) { std::ifstream f(p, std::ios::binary); std::stringstream b; b << f.rdbuf(); return b.str(); }
 static bool hasSym(const std::vector<opb::Cand>& v, const std::string& s) { for (const opb::Cand& c : v) if (c.sym == s) return true; return false; }
 int main() {
-    C(std::string(opb::VERSION) == "1.1.0" && std::string(hl::HL_VERSION) == "2.70.0" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "OptProbe 1.1.0, lsHodLod 2.70.0 = settings");
+    C(std::string(opb::VERSION) == "1.2.0" && std::string(hl::HL_VERSION) == "2.70.1" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "OptProbe 1.2.0, lsHodLod 2.70.1 = settings");
     // session dates and weekly codes
     { const opb::Sess s = opb::sessionOf(1797786300LL);   // Sun 2026-12-20 17:05 CT -> Mon 12/21, the 3rd Monday
       C(s.y == 2026 && s.m == 12 && s.d == 21 && s.wd == 1 && s.nth == 3 && opb::weeklyRoot(s.wd, s.nth) == "G3M", "Sunday 5:05 PM -> Monday 12/21 G3M"); }
@@ -29,17 +29,20 @@ int main() {
     C(opb::allowed(1797847200LL - (10 * 60 - 8 * 60 - 14) * 60) && !opb::allowed(1797847200LL - (10 * 60 - 8 * 60 - 15) * 60), "8:14 AM allowed, 8:15 AM blocked");
     // the candidates: GCG7 at 3668.4 on Sunday 12/20 5:05 PM
     int k = 0; const std::vector<opb::Cand> v = opb::candidates("GCG7", 1797786300LL, 3668.4, k);
-    C(k == 3660 && v.size() == 16, "strike 3660, 16 symbols (" + std::to_string(v.size()) + ")");
-    C(hasSym(v, "G3MZ6 P3660") && hasSym(v, "G3MZ6P3660") && hasSym(v, "G3MZ6 P36600") && hasSym(v, "G3MG7 P3660") && hasSym(v, "OGF7 P3660") && hasSym(v, "OGG7 P3660") && hasSym(v, "OGG7P36600"),
-      "weekly G3M (Z6 / G7) and monthly OG (F7 / G7), $ and x10, space and none");
+    C(k == 3660 && v.size() == 27, "strike 3660, 27 symbols (" + std::to_string(v.size()) + ")");
+    C(hasSym(v, "G3MZ6 P3660") && hasSym(v, "G3MZ6  P3660.COMEX") && hasSym(v, "G3MZ6   P3660-COMEX") && hasSym(v, "OGF7 P3660.COMEX") && hasSym(v, "OGG7  P3660") && hasSym(v, "OGG7   P3660-COMEX") && !hasSym(v, "G3MZ6P3660"),
+      "(1.2.0) Rithmic's spelling: weekly G3MZ6 and monthly OGF7 / OGG7, 1-3 spaces, .COMEX / -COMEX / none");
     { int k2 = 0; const std::vector<opb::Cand> w = opb::candidates("GCF7", 1797786300LL, 3668.4, k2); C(hasSym(w, "OGZ6 P3660") && hasSym(w, "OGF7 P3660"), "GCF7: monthly OGZ6 and OGF7"); }
+    { const std::vector<opb::Cand> L2 = opb::ladder("OGG7  P3660.COMEX", 3660);
+      C(L2.size() == 5 && L2[0].sym == "OGG7  P3640.COMEX" && L2[4].sym == "OGG7  C3660.COMEX", "(1.2.0) the ladder keeps the spaces and the exchange suffix (COMEX's C is not the call)"); }
+
     { int k3 = 0; C(opb::candidates("ESH7", 1797786300LL, 6000, k3).empty() && opb::candidates("GCG7", 1797786300LL, NAN, k3).empty(), "not gold / no price: nothing"); }
     // found / status text
     opb::Res a; a.sym = "OGG7 P3660"; a.sectype = 5; opb::Res b; b.sym = "X"; b.last = 0; b.bid = NAN; opb::Res c; c.sym = "Y"; c.bid = 12.5;
     C(opb::found(a) && !opb::found(b) && opb::found(c), "found = futures option type or a live price");
     a.barsTried = true; a.bars = 30; a.buyV = 120; a.sellV = 80;
     const std::string t = opb::text("ran", 1797786300LL, "GCG7", 3668.4, 3660, 1, "Rithmic", { a, b, c });
-    C(t.find("OPTPROBE,1.1.0\nSTATE,ran\nWHEN,2026-12-20 17:05:00 CT\nRUN,1 of 6\nCHART,GCG7 last 3668.40 strike 3660 (puts)\nDATA_SOURCE,Rithmic\nFOUND,2 of 3\n") == 0
+    C(t.find("OPTPROBE,1.2.0\nSTATE,ran\nWHEN,2026-12-20 17:05:00 CT\nRUN,1 of 6\nCHART,GCG7 last 3668.40 strike 3660 (puts)\nDATA_SOURCE,Rithmic\nFOUND,2 of 3\n") == 0
       && t.find("SYM,FOUND | OGG7 P3660 | type 5") != std::string::npos && t.find("at the ask (buyers) 120, at the bid (sellers) 80") != std::string::npos && t.find("SYM,none  | X") != std::string::npos, "status text:\n" + t);
     // the strike ladder (1.1.0)
     { const std::vector<opb::Cand> L = opb::ladder("G3MZ6 P3660", 3660);
@@ -56,7 +59,7 @@ int main() {
         && h.find("hl::writeAtomic(F, gp, \"DONE \" + std::to_string(now) + \"\\n\");") != std::string::npos
         && h.find("g.compare(0, 7, \"RUNNING\") == 0") != std::string::npos && h.find("RTBARS b(PD_INTRA, 1, true, t, false, 0, false);") != std::string::npos
         && h.find("if (S && optProbeOwner() == S) optProbeOwner() = nullptr;") != std::string::npos
-        && h.find("try { x->optProbe(*S); } catch (...) { S->opbOff = true; }") != std::string::npos && h.find("p->setVersion(\"2.70.0\")") != std::string::npos,
+        && h.find("try { x->optProbe(*S); } catch (...) { S->opbOff = true; }") != std::string::npos && h.find("p->setVersion(\"2.70.1\")") != std::string::npos,
         "host: gold only, one chart, outside trading hours, the guard around the IRT calls, setVersion 2.70.0"); }
     std::printf("t_hl2700: %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

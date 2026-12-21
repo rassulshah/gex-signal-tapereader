@@ -20,7 +20,8 @@
 
 namespace opb {
 
-static const char* const VERSION = "1.1.0";   // (1.1.0 = lsHodLod 2.70.0, Rassul 17:34 "come up with a way to check different option strikes") + the strike ladder
+static const char* const VERSION = "1.2.0";   // (1.2.0 = lsHodLod 2.70.1, Rassul 2026-12-20 18:08 CT "you need to look it up ..first check online") RITHMIC'S OWN FORMAT: runs 1-2 of 1.1.0 found none of the CME-style names (no exchange); Rithmic writes an option as "<root><month><year> <C|P><strike>.<EXCHANGE>" (Sierra Chart support board: "6BU3 P1510.CME", Sierra uses "-CME", the number of spaces varies) and Linnsoft: "the exchange name ... must exactly match Rithmic's" - so 27 names: 3 roots x 1 / 2 / 3 spaces x no suffix / ".COMEX" / "-COMEX"
+// was static const char* const VERSION = "1.1.0";   // (1.1.0 = lsHodLod 2.70.0, Rassul 17:34 "come up with a way to check different option strikes") + the strike ladder
 // was static const char* const VERSION = "1.0.0";   // (1.0.0 = lsHodLod 2.70.0, Rassul 2026-12-20 17:05 CT "ok lets do the probe")
 static const int RUNS_MAX = 6;
 static const long long FIRST_DELAY_S = 60;
@@ -84,11 +85,17 @@ inline std::vector<Cand> candidates(const std::string& chartSym, long long ct, d
     const std::string prevMY = std::string(1, monthCode(pm)) + (char)('0' + py);
     if (!wr.empty()) { B.push_back({ wr + expMY, "same-day weekly, expiry month" }); if (futMY != expMY) B.push_back({ wr + futMY, "same-day weekly, futures month" }); }
     B.push_back({ "OG" + prevMY, "monthly, option month" }); if (prevMY != futMY) B.push_back({ "OG" + futMY, "monthly, futures month" });
-    const std::string ks[2] = { std::to_string(k), std::to_string(k * 10) };
-    for (const Base& b : B) for (const std::string& kk : ks) for (int sp = 1; sp >= 0; --sp) {
-        Cand c; c.sym = b.b + (sp ? " P" : "P") + kk; c.why = b.why + (kk.size() > std::to_string(k).size() ? ", strike x10" : ", strike $") + (sp ? ", space" : ", no space");
-        if (std::none_of(v.begin(), v.end(), [&](const Cand& x) { return x.sym == c.sym; })) v.push_back(c);
+    // (1.2.0) Rithmic's own spelling: the strike in dollars (no decimals), 1 / 2 / 3 spaces, the exchange as ".COMEX", "-COMEX" or none
+    // (1.1.0 tried 1 / 0 spaces and the strike x10 without an exchange: none found on 2026-12-20 18:01 / 18:06)
+    std::vector<Base> B2; if (!wr.empty()) B2.push_back({ wr + expMY, "same-day weekly" });
+    B2.push_back({ "OG" + prevMY, "monthly, option month" }); if (prevMY != futMY) B2.push_back({ "OG" + futMY, "monthly, futures month" });
+    static const char* const SUF[3] = { "", ".COMEX", "-COMEX" };
+    for (const Base& b : B2) for (int sp = 1; sp <= 3; ++sp) for (int x = 0; x < 3; ++x) {
+        Cand c; c.sym = b.b + std::string((size_t)sp, ' ') + "P" + std::to_string(k) + SUF[x];
+        c.why = b.why + ", " + std::to_string(sp) + (sp == 1 ? " space" : " spaces") + (x == 0 ? ", no exchange" : x == 1 ? ", .COMEX" : ", -COMEX");
+        if (std::none_of(v.begin(), v.end(), [&](const Cand& q) { return q.sym == c.sym; })) v.push_back(c);
     }
+    (void)B;
     return v;
 }
 
@@ -97,13 +104,16 @@ inline std::vector<Cand> candidates(const std::string& chartSym, long long ct, d
 // call at the same strike. Finding these proves any strike can be built by changing the number (no lookup needed).
 inline std::vector<Cand> ladder(const std::string& found, int k) {
     std::vector<Cand> v; if (k <= 0) return v;
-    const size_t p = found.find_last_of("PC"); if (p == std::string::npos || p + 1 >= found.size()) return v;
-    const std::string num = found.substr(p + 1); for (char ch : num) if (ch < '0' || ch > '9') return v;
+    // (1.2.0) the strike = the digits after the LAST P / C that is followed by a digit (".COMEX" has a C); the rest is the exchange suffix
+    size_t p = std::string::npos; for (size_t i = 0; i + 1 < found.size(); ++i) if ((found[i] == 'P' || found[i] == 'C') && found[i + 1] >= '0' && found[i + 1] <= '9') p = i;
+    if (p == std::string::npos) return v;
+    size_t q = p + 1; while (q < found.size() && found[q] >= '0' && found[q] <= '9') ++q;
+    const std::string num = found.substr(p + 1, q - p - 1), tail = found.substr(q);
     const long kk = std::strtol(num.c_str(), nullptr, 10); const int scale = kk == (long)k * 10 ? 10 : (kk == k ? 1 : 0); if (!scale) return v;
     const std::string head = found.substr(0, p);
     const int off[4] = { -20, -10, 10, 20 };
-    for (int o : off) { Cand c; c.sym = head + "P" + std::to_string((k + o) * scale); c.why = "ladder: put " + std::to_string(k + o); v.push_back(c); }
-    Cand c; c.sym = head + "C" + std::to_string(k * scale); c.why = "ladder: call " + std::to_string(k); v.push_back(c);
+    for (int o : off) { Cand c; c.sym = head + "P" + std::to_string((k + o) * scale) + tail; c.why = "ladder: put " + std::to_string(k + o); v.push_back(c); }
+    Cand c; c.sym = head + "C" + std::to_string(k * scale) + tail; c.why = "ladder: call " + std::to_string(k); v.push_back(c);
     return v;
 }
 
