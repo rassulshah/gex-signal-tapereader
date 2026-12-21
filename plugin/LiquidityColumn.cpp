@@ -1,8 +1,14 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.12.0  (2026-12-18)
-// gex-build reads the version from this line:  p->setVersion("1.12.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.13.0  (2026-12-20)
+// gex-build reads the version from this line:  p->setVersion("1.13.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.13.0 (2026-12-20 Rassul 22:28 CT "now PS and CR should only be in the options profile", 22:29 "also , did you reduce the size of the
+//          liqudity column yet ?" - the 150 px plan from "can both be the same and be around 150 each ?  adjust the lqiudity and levels badges as
+//          needed"; mockup column-widths v2): the column is 150 px wide (was 210; the Limit Profile accepts 90..240) and draws NO PS / CR labels
+//          (they show only in the Options Profile on the left; the dealer file is no longer read here; status COLUMN_OPTIONS "off"). The time
+//          inside a row drops AM / PM ("40 \xB7 11:45"; the header keeps it); the bars scale to the narrower room (W - 70 = 80 px) and the
+//          "LPoc \xB7 TgPoc" header takes two lines when one does not fit (as before). Rows, records, the nightly and LRA_LQB_ unchanged.
 //   1.12.0 (2026-12-18 Rassul 18:36 CT "is it possible to have the put support and call resistance also in the liqudiity column profile  so i dont
 //          need another profile column", 18:37 "the idea is to only show the put suppor and call resistance.. so for example , if there is a breakout
 //          wave or a rly , i want  to know where the put support is", 18:56 "make the cr and ps more compact and it can be justified on the left side",
@@ -84,5 +90,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.12.0"   // was "1.11.0"
+#define LQC_HOST_VERSION "1.13.0"   // was "1.12.0"
 #include "LiqProfile.cpp"

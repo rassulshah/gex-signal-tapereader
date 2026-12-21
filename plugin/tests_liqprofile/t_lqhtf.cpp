@@ -78,7 +78,7 @@ int main() {
     CHECK(S && S->trk.boxS == 300 && S->trk.boxSAsia == 300 && S->trk.boxSLon == 300 && S->trk.normPb == 0 && S->trk.normTg == 0);
     // the column: Price Wave HTF's wave, drawn in its OWN space (no Limit Profile slot): axis 1978, last candle's right edge 340 -> room
     CHECK(S && S->colOk && S->col.dir == -1 && S->col.org == 3880 && S->col.ext == 3660);
-    CHECK(S && S->colPlace.find("own space (3-hour) 1768-1978") == 0);
+    CHECK(S && S->colPlace.find("own space (3-hour) 1828-1978") == 0);
     CHECK(hasText(gc, "< Liquidity"));
     CHECK(S && S->needPx == LQC_COL_W + LQC_GAP + LQC_HTF_LBL);
     // the TARGET liquidity on the 3-hour chart: the bids under the wave's low, 8 boxes of (3880-3660)/12 = 18.33 out from 3660
@@ -92,12 +92,12 @@ int main() {
         CHECK(got && h.dir == -1 && h.org == 3880 && h.ext == 3660 && h.r.size() == (size_t)(S->rowsP + S->rowsT) && tg);
         }
     // (review H3) the margin in PIXELS (the SDK: OPT_RIGHT_MARGIN "value in pixels"; live IRT gives no OPT_PIXELS_PER_BAR - the mock neither):
-    // 210 column + 16 gap + 140 for Price Wave HTF's key-level labels (review M2) = 366 px, asked from calc
-    CHECK(gc.marginSets >= 1 && gc.marginOpt == LQC_COL_W + LQC_GAP + LQC_HTF_LBL && gc.marginOpt == 366);
+    // 150 column (1.13.0, was 210) + 16 gap + 140 for Price Wave HTF's key-level labels (review M2) = 306 px, asked from calc
+    CHECK(gc.marginSets >= 1 && gc.marginOpt == LQC_COL_W + LQC_GAP + LQC_HTF_LBL && gc.marginOpt == 306);
     // (second review H3b) set from preCalc (the SDK allows setChartOption only there / in parmsApply; the mock refuses it elsewhere)
     { mock::Host h2 = gc; h2.marginOpt = 0; h2.marginSets = 0; h2.marginRefused = 0; mock::current = &h2; S->mctl = cb::MarginCtl();
       h2.draws.clear(); x->calc(0); x->draw(); x->calc(0); CHECK(h2.marginSets == 0 && h2.marginRefused >= 1);    // calc only: refused, nothing set
-      h2.inPre = true; x->preCalc(); h2.inPre = false; CHECK(h2.marginSets == 1 && h2.marginOpt == 366);           // the next preCalc sets it at once
+      h2.inPre = true; x->preCalc(); h2.inPre = false; CHECK(h2.marginSets == 1 && h2.marginOpt == 306);           // the next preCalc sets it at once
       mock::current = &gc; S->mctl = cb::MarginCtl(); cyc(x, gc); }
     CHECK(S && S->mppb == 10 && S->mprobe.units == cb::PIXELS);   // the bar width from getPixelsPerBar() while drawing
     // the rows' "resting now" on the 3-hour chart: an order counts after the 5-minute box rest (review), as in the boxes
@@ -113,7 +113,7 @@ int main() {
       bb::bbSet(K("LRA_LCR_", gc), std::string()); }
     // (review) an INVALID Limit Profile record (too narrow) is no slot: the own space stays and the margin stays asked
     { bb::Rect R; R.l = 1500; R.r = 1520; R.t = gc.paneTop; R.b = gc.paneBottom; bb::bbSet(K("LRA_LCR_", gc), bb::encBanner(1, R)); cyc(x, gc);
-      CHECK(S && S->colPlace.find("own space (3-hour)") == 0 && S->needPx == 366); bb::bbSet(K("LRA_LCR_", gc), std::string()); }
+      CHECK(S && S->colPlace.find("own space (3-hour)") == 0 && S->needPx == 306); bb::bbSet(K("LRA_LCR_", gc), std::string()); }
     // (review M2) another indicator's column at the right of this chart (a Delta Profile drawing): stand down - no margin fight, nothing drawn
     { const int keep = gc.marginOpt;
       cb::publish(cb::DELTA, "GCG7", 10800, "gc3h", lqMs(), 110); cyc(x, gc);
@@ -134,6 +134,6 @@ int main() {
         CHECK(T && T->spb == 180 && T->htfMboFiles == 0 && T->htf3mFiles == 0 && T->trk.boxS == 30 && T->needPx == 0 && es.marginSets == 0);
         CHECK(T && T->colPlace.find("no slot") == 0);
         y->destroy(); delete static_cast<LiqProfile*>(y); }
-    CHECK(std::string(lqp::VERSION) == "1.15.0" && std::string(LQP_VERSION) == "1.15.0" && std::string(LQC_HOST_VERSION) == "1.12.0" && std::string(lvq::VERSION) == "1.3.0");
+    CHECK(std::string(lqp::VERSION) == "1.15.0" && std::string(LQP_VERSION) == "1.15.0" && std::string(LQC_HOST_VERSION) == "1.13.0" && std::string(lvq::VERSION) == "1.3.0");
     std::printf(fails ? "FAILED: %d checks, %d failed\n" : "ALL PASS: %d checks, %d failed\n", checks, fails); return fails ? 1 : 0;
 }

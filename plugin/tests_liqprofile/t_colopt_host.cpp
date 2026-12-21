@@ -1,4 +1,7 @@
-// t_colopt_host.cpp -- lsLiquidityColumn 1.12.0 on the mock SDK: PUT SUPPORT / CALL RESISTANCE in the column (ColOptLogic 1.0.0).
+// t_colopt_host.cpp -- lsLiquidityColumn 1.13.0 on the mock SDK: NO put support / call resistance in the column any more (Rassul 2026-12-20
+// 22:28 CT "now PS and CR should only be in the options profile"): with a fresh dealer file the column draws no PS / CR, reads no dealer file and
+// its status says COLUMN_OPTIONS off. (Was 1.12.0: the labels drawn - ColOptLogic 1.0.0 is still tested by t_colopt.cpp.)
+// The 1.12.0 notes:
 // Rassul 2026-12-18 18:36-19:05 CT "have the put support and call resistance also in the liqudiity column", "just keep PS and CR with the level on
 // top and the ratio and number below", "build". The t_lqc_host scene (Rly 100 -> 112, price 107, the Limit Profile's slot 1500-1630) plus a dealer
 // file with options volume since the Rly high:
@@ -58,37 +61,27 @@ int main() {
     bb::Rect R; R.l = 1500; R.r = 1630; R.t = es.paneTop; R.b = es.paneBottom; bb::bbSet(K("LRA_LCR_", es), bb::encBanner(1, R));
     cyc(x, es); cyc(x, es);
     LQState* S = static_cast<LQState*>(es.data);
-    CHECK(S && S->colOk && S->optH.ok() && S->optOffOk && S->optOff == 0);
-    CHECK(S && S->opt.ok && S->opt.ps.ok && S->opt.ps.px == 105 && S->opt.cr.ok && S->opt.cr.px == 110);
-    // [1] the labels at the column's left edge
-    const mock::Draw* ps = textAt(es, "PS"); const mock::Draw* cr = textAt(es, "CR"); const mock::Draw* l1 = textAt(es, "105.00"); const mock::Draw* l2 = textAt(es, "110.00");
-    CHECK(ps && cr && l1 && l2);
-    if (l1 && l2) { CHECK(l1->x == 1500 + 2 + 20 + 4 && l2->x == 1500 + 2 + 20 + 4); }
-    if (S) std::printf("  PS %s | CR %s | drawn %d moved %d hidden %d\n", lqo::line2(S->opt.ps).c_str(), lqo::line2(S->opt.cr).c_str(), S->optDrawn, S->optMoved, S->optHidden);
-    // [2] PS: 175 puts since the high, pace (98)/(48) ~2.0x, 100% puts -> Building: the ratio in green; CR: 30 calls, half the new volume -> grey
-    CHECK(S && S->opt.ps.lots == 175 && S->opt.ps.building && S->opt.cr.lots == 30 && !S->opt.cr.building);
-    if (S) { const mock::Draw* r1 = textAt(es, lqo::ratioText(S->opt.ps)); const mock::Draw* r2 = textAt(es, lqo::ratioText(S->opt.cr));
-        CHECK(r1 && r1->color == C_TX_G && r2 && r2->color == LC_MUT && textAt(es, "+175") && textAt(es, "+30"));
-        // (19:15) the ratio starts under the badge, flush left: same x as the badge's left edge; the PS badge box starts at 1502
-        const mock::Draw* b1 = nullptr; for (const mock::Draw& d : es.draws) if (d.type == "box" && d.color == C_TX_G && d.x == 1502) b1 = &d;
-        CHECK(b1 && r1 && r1->x == 1502 && r2 && r2->x == 1502); }
-    CHECK(S && S->optDrawn == 2);
+    // (1.13.0, Rassul 2026-12-20 22:28 CT "now PS and CR should only be in the options profile") a fresh dealer file with a clear PS 105 / CR 110:
+    // [1] the column draws NO PS / CR label, no level text, no badge box, and does not even read the dealer file
+    CHECK(S && S->colOk);
+    CHECK(!textAt(es, "PS") && !textAt(es, "CR") && !textAt(es, "105.00") && !textAt(es, "110.00") && !textAt(es, "+175") && !textAt(es, "+30"));
+    {   bool badge = false; for (const mock::Draw& d : es.draws) if (d.type == "box" && (d.color == C_TX_G || d.color == C_TX_R) && d.x == 1502) badge = true;
+        CHECK(!badge); }
+    CHECK(S && S->optDrawn == 0 && S->optMoved == 0 && S->optHidden == 0);
+    CHECK(S && !S->optH.ok() && S->optPath.empty() && !S->opt.ok);
+    // [2] everything still inside the slot
     {   bool inside = true; for (const mock::Draw& d : es.draws) { if (d.type == "text") { const int tx = d.width == 1 ? (d.x + d.r) / 2 : d.x; if (tx < 1500 || tx > 1630) inside = false; } if (d.type == "box" && (d.x < 1500 || d.r > 1630)) inside = false; }
         CHECK(inside); }
-    // [3] the status line
+    // [3] the status line says the options are off here
     S->statusMs = -100000; mock::current = &es; x->calc(0);
     {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-180.txt");
-        CHECK(st.find("LiquidityColumn 1.12.0 (engine LiqProfile 1.15.0)") == 0);
-        CHECK(st.find("COLUMN_OPTIONS,ColOptLogic 1.0.0,CR 110.00 ") != std::string::npos && st.find(",PS 105.00 ") != std::string::npos && st.find(" Building") != std::string::npos && st.find(",drawn 2 (moved 0") != std::string::npos); }
-    // [4] stale: the newest grid 40 min old
-    dealer(dpath, "ESZ26", true, (long long)t2, (long long)now - 2400); touchAhead(dpath, 10); S->optCheckMs = -100000;
-    cyc(x, es); cyc(x, es);
-    if (S) std::printf("  stale: ok %d why [%s] age %lld optWhy [%s] grids %d\n", (int)S->opt.ok, S->opt.why.c_str(), S->optAgeS, S->optWhy.c_str(), (int)S->optH.t.size());
-    CHECK(S && !S->opt.ok && S->opt.why.find("min old") != std::string::npos && !textAt(es, "PS") && !textAt(es, "CR"));
-    // [5] another month (ESH27) and no PRICE: refused, nothing drawn
+        CHECK(st.find("LiquidityColumn 1.13.0 (engine LiqProfile 1.15.0)") == 0);
+        CHECK(st.find("COLUMN_OPTIONS,off (1.13.0: put support / call resistance show only in the Options Profile)") != std::string::npos);
+        CHECK(st.find("COLUMN_OPTIONS,ColOptLogic") == std::string::npos); }
+    // [4] a newer dealer file changes nothing (never read)
     dealer(dpath, "ESH27", false, (long long)t2, (long long)now - 120); touchAhead(dpath, 20); S->optCheckMs = -100000;
     cyc(x, es); cyc(x, es);
-    CHECK(S && !S->optOffOk && !S->opt.ok && S->opt.why.find("contract offset refused") == 0 && !textAt(es, "PS"));
+    CHECK(S && !S->optH.ok() && S->optPath.empty() && !textAt(es, "PS") && S->optDrawn == 0);
     mock::current = &es; x->destroy(); delete static_cast<LiqProfile*>(x);
     std::printf("%s: %d checks, %d failed\n", fails ? "FAILED" : "ALL PASS", checks, fails);
     return fails ? 1 : 0;

@@ -183,11 +183,13 @@ static int gexColW() { if (OVOL_ON && !LMT_COLS && !OPT_COLS) return g_lcW + g_o
 static const bool LQZ_ON = true; static const int LQZ_W = 58;
 static const bool VOL_ON = true; static const int VOL_W = 58;   // (2.81.0) the Vol column (cyan badges) left of the Liq strip and its width, px   // (2.73.0) the Liq strip (ENT / EXIT zones) and its width, px, left of the Key Levels column
 static const bool DP_LIQ_COL = false;      // (2.71.0) the Liquidity column on the right: hidden (Rassul 2026-11-25)
-static const int DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-02 10:27-10:30 CT "the liquidity column is taking up too much space, reduce it by 25% ... make them the same size") 200 + 230 -> 170 + 170 = 340   // was 200, 230:   // (2.40.0) right mode: Key Levels 200 px + Liquidity 230 px (bars + "465  52%  VAH") = one published Levels width of 430 (<= 460)
+static const int DP_KEYS_RW = 150, DP_LQ_RW = 170;   // (2.96.0, Rassul 2026-12-20 "can both be the same and be around 150 each ?", mockup column-widths v2) the Key Levels column 170 -> 150 (DP_LQ_RW: the hidden right Liquidity column, unused)
+// was DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-02 10:27-10:30 CT "the liquidity column is taking up too much space, reduce it by 25% ... make them the same size") 200 + 230 -> 170 + 170 = 340   // was 200, 230:   // (2.40.0) right mode: Key Levels 200 px + Liquidity 230 px (bars + "465  52%  VAH") = one published Levels width of 430 (<= 460)
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.95.0";   // (2.95.0, Rassul 2026-12-18 08:45 CT GC "the cob says overnight low , but the levels profile doesn't show it") LevelsColumn 1.2.0: inside a merged Key Levels row the session levels come first (ON, London, Asia, prior hour, then PD, PF, weeks) - the chip cut for room is the later one (GC: ONL/LonLO 3661.0 kept, PWL 3662.3 after it)
+static const char* DP_VERSION = "2.96.0";   // (2.96.0, Rassul 2026-12-20 22:29 CT "did you reduce the size of the liqudity column yet ?" - the plan "can both be the same and be around 150 each ?  adjust the lqiudity and levels badges as needed", mockup column-widths v2) the Key Levels column 150 px (was 170); a merged row that does not fit keeps its first name(s) and says so with "+" ("ONL+" for ONL/LonLO), the price never cut
+// was static const char* DP_VERSION = "2.95.0";   // (2.95.0, Rassul 2026-12-18 08:45 CT GC "the cob says overnight low , but the levels profile doesn't show it") LevelsColumn 1.2.0: inside a merged Key Levels row the session levels come first (ON, London, Asia, prior hour, then PD, PF, weeks) - the chip cut for room is the later one (GC: ONL/LonLO 3661.0 kept, PWL 3662.3 after it)
 // was static const char* DP_VERSION = "2.94.0";   // (2.94.0, 2026-12-11 19:08 CT Rassul "go" on the Liquidity Profile column, mockup claude.ai/artifact/NphHm56yUNySHD2fcxszxT): a slot for lsLiquidityColumn (LRA_LCW_ -> LRA_LCR_) LEFT of the Options Profile; with too little room it goes first, then the level strip; nothing else changes
 // was static const char* DP_VERSION = "2.93.0";   // (2.93.0, 2026-12-10 Rassul "ok. go") a slot for the Liquidity Profile's level strip (LRA_LVW_ -> LRA_LVR_) between the Options Profile and the Key Levels column; the shown key badges published for the other profiles (LRA_PFL_, ProfileBoard.h)
 // was DP_VERSION "2.92.0";   // (2.92.0, Rassul 2026-12-09 13:00 CT "ok build") room for the separate Options Profile (lsOptionsProfile 1.0.0) left of the Key Levels column: its width read from LRA_OPW_, the slot published back as LRA_OPR_
@@ -446,7 +448,7 @@ public:
         int xlines = 0, xlinesVwap = 0, xlinesHtf = 0, xlinesRs = 0; std::string htfLine; int htfAdded = 0;   // (2.66.0) the 3-hour S / R: rows without their own dim line, the status line, levels added / joined   // (2.53.0) dim level lines drawn / VWAP rows skipped
         long acN = -1; long long acLastT = -1, acStamp = -2; int acClock = -99999, acIdx = -1; long long acScans = 0; std::string acPath;   // (2.64.0) alignContract: the candle at the dealer file's minute, looked for once per candle / file
         int keysOut = 0, keysCapped = 0, keysBot = 0, keysEdgeRow = 0; std::string keysEdgeUp, keysEdgeDn;   // (2.52.3) the band plan
-        int keysW = 0, keysL = 0, keysTop = 0, keysMoved = 0, keysOddsCut = 0, keysRankChips = 0; bool keysDocked = false, keysPosted = false; std::string keysSym, keysChart; long keysSpb = 0;   // (2.33.0) the Key Levels column
+        int keysW = 0, keysL = 0, keysTop = 0, keysMoved = 0, keysOddsCut = 0, keysRankChips = 0, keysNameCut = 0; bool keysDocked = false, keysPosted = false; std::string keysSym, keysChart; long keysSpb = 0;   // (2.33.0) the Key Levels column
         long long firstMs = -1;
         dcol::LiqLevels liqL; long long liqLStamp = -2, liqLChecked = -1; std::string liqLWhy;   // (11:39 CT) the per-level liquidity file
         bool qFromBoard = false; bool bookMode = false, bInit = false, keysCleared = false; t10::Board bBoard; int bNodes = 0, bExtras = 0, bTop = 0; long long bKing = 0; int qShown = 0, vPosted = 0;   /* (2.40.0) whole-book mode */ t10::Board top10; t10::Board zBid, zAsk; bool zInit = false; int zCands = 0, zShownB = 0, zShownA = 0; bool zMode = false; lfd::Tracker fadeT; std::string fadeMkt; int qBoard = 0, qOff = 0, qQuoting = 0, qMovedMarks = 0, qKingOff = 0;   // (2.31.0) the steady top 10   // (2.30.0) the liquidity top 10 from SignalBoard 'B'; levels posted as 'V'
@@ -1109,7 +1111,7 @@ void DealerProfile::writeStatus(const char* what)
       << "LIQUIDITY_TOP10," << (cs.qFromBoard ? "from SignalBoard B (lsLiquidityProfile)" : "no B producer: 2.29.0 level-tagged orders") << ",shown " << cs.qShown << ",levels posted V " << cs.vPosted
       << ",candidates " << (cs.zMode ? "ZONES from lsLiquidityProfile (B code 2: >= 2.0x the median real level, +-1 tick zones, own distribution, 3 ATR)" : "old B list (no code-2 facts)") << " " << cs.zCands << ",shown bids " << cs.zShownB << " / offers " << cs.zShownA << " (max " << DP_SIDEN << " a side)"
       << ",shown top " << (cs.zMode ? 2 * DP_SIDEN : DP_TOPN) << " (both sides),steady Top10Stable " << t10::VERSION << " (in 30 s + 1.20x, out 10 s, swap 1.25x),book levels on screen " << cs.qBoard << ",ranked over the whole posted book (not the visible pane) " << cs.qBoard << " levels,off screen in the top 10 " << cs.qOff << ",king off screen (edge marker) " << cs.qKingOff << ",moving / quoting dimmed ~ (LevelFade " << lfd::VERSION << ", never dropped) " << cs.qQuoting << ",king ~ " << cs.qMovedMarks << ",tracked " << cs.top10.tracked() << ",place " << (cb::LEVELS_LEFT ? "left" : cb::LEVELS_OUTER ? "right, after Delta (rank | bar | lots)" : "right") << "\n"
-      << "KEYS_COLUMN,left edge (ColumnBoard " << cb::VERSION << "),x " << cs.keysL << ",width " << cs.keysW << ",ground solid 0x" << std::hex << (unsigned)cs.keysBg << std::dec << " (chart background, full column)" << ",HOD/LOD table " << (cs.keysDocked ? "docked bottom-left, right of the column" : "not docked") << ",VWAP " << cs.vwapPx << " (badges " << cs.vwapBadges << "),filtered (gamma / VWAP bands) " << cs.keysFiltered << ",CR0/PS0 badges " << cs.zeroDte << ",layout odds left | name + price right" << ",badges from y " << cs.keysTop << " to " << cs.keysBot << ",moved (tick) " << cs.keysMoved << ",(2.52.3) behind table / title -> edge marker " << cs.keysOut << ",pushed past 2 badge heights " << cs.keysCapped << ",edge markers " << cs.keysEdgeRow << " (^ " << (cs.keysEdgeUp.empty() ? std::string("-") : cs.keysEdgeUp) << " / v " << (cs.keysEdgeDn.empty() ? std::string("-") : cs.keysEdgeDn) << ")" << ",odds cut " << cs.keysOddsCut << ",liquidity rank chips " << cs.keysRankChips << ",in the price area 0\n" << "XLINES,2.53.0 dim level lines across the price area,drawn " << cs.xlines << ",vwap skipped " << cs.xlinesVwap << ",fade " << DP_XLINE_FADE << "\n"
+      << "KEYS_COLUMN,left edge (ColumnBoard " << cb::VERSION << "),x " << cs.keysL << ",width " << cs.keysW << ",ground solid 0x" << std::hex << (unsigned)cs.keysBg << std::dec << " (chart background, full column)" << ",HOD/LOD table " << (cs.keysDocked ? "docked bottom-left, right of the column" : "not docked") << ",VWAP " << cs.vwapPx << " (badges " << cs.vwapBadges << "),filtered (gamma / VWAP bands) " << cs.keysFiltered << ",CR0/PS0 badges " << cs.zeroDte << ",layout odds left | name + price right" << ",badges from y " << cs.keysTop << " to " << cs.keysBot << ",moved (tick) " << cs.keysMoved << ",(2.52.3) behind table / title -> edge marker " << cs.keysOut << ",pushed past 2 badge heights " << cs.keysCapped << ",edge markers " << cs.keysEdgeRow << " (^ " << (cs.keysEdgeUp.empty() ? std::string("-") : cs.keysEdgeUp) << " / v " << (cs.keysEdgeDn.empty() ? std::string("-") : cs.keysEdgeDn) << ")" << ",odds cut " << cs.keysOddsCut << ",merged names cut to + " << cs.keysNameCut << ",liquidity rank chips " << cs.keysRankChips << ",in the price area 0\n" << "XLINES,2.53.0 dim level lines across the price area,drawn " << cs.xlines << ",vwap skipped " << cs.xlinesVwap << ",fade " << DP_XLINE_FADE << "\n"
       << "OWN_FEED," << lpf::VERSION << "," << cs.lfText << ",events " << cs.lfEvents << (cs.lf ? ",via " + cs.lf->via + ",faults " + std::to_string(cs.lf->faults) + ",reconnects " + std::to_string(cs.lf->reconnects) + ",slices capped " + std::to_string(cs.lf->capHits) + "," + cs.lf->tbLine : std::string()) << "\n"
       << "TOP_BOOK_G," << (cs.lfUsed ? "OWN FEED (LimitFeed + TopBook, no lsBookFlow needed)" : cs.gNative ? "NATIVE (lsBookFlow 1.37.0 kind G, TopBook)" : "no kind G (lsBookFlow 1.37.0 not on this chart / no order feed)") << ",book orders " << cs.gBook << ",shown " << cs.gShown << " (3 bids + 3 offers max),mostly one order ? " << cs.gSingle << ",S20 " << cs.gS20 << ",% real rows " << cs.gReal << " (model LIVE markets only)" << ",NODES (2.59.0) drawn " << cs.gNodes << ",ONE KING (2.67.0) mark now " << (cs.kingMark ? std::string(1, cs.kingMark) : std::string("-")) << " drawn " << cs.kingMarkDrawn << ",ranked rows not shown " << cs.kingRanksDropped << ",king records " << cs.kingLines << (cs.kingFails ? ",KING RECORD FAILED " + std::to_string(cs.kingFails) : std::string()) << ",level liquidity rows (2.65.0) " << cs.gLevelRows << ",dark lot texts " << cs.gDarkInk << ",level badges " << cs.gBadges << ",held draws this minute " << cs.gHeld << ",update every " << dpGHoldSec() << " s" << ",LEVEL LIQ (2.68.0 LevelLiq " << llq::VERSION << ") watches " << cs.ll.watches().size() << " letters " << cs.ll.marks().size() << " drawn " << cs.llMarksDrawn << " (H only) line ends " << cs.ll.ends().size() << " record lines " << cs.llRecLines << (cs.llRecFails ? " RECORD FAILED " + std::to_string(cs.llRecFails) : std::string()) << " now-file writes " << cs.llPubWrites << (cs.llPubFails ? " NOW FILE FAILED " + std::to_string(cs.llPubFails) : std::string())<< ",LINES (2.60.0) bright stretches kept " << cs.gSegs.size() << ",drawn " << cs.gSegDrawn << ",recorded lines " << cs.gSegLines << (cs.gSegFails ? ",RECORD FAILED " + std::to_string(cs.gSegFails) : std::string()) << (cs.rkHide && cs.gNative ? ",warming (no ranks)" : "") << "\n"
       << "LIQ_BOOK," << (cs.bookMode ? "WHOLE BOOK (lsLiquidityProfile 0.70.0 B code 4: real orders rested 10 min+, any distance)" : "not in use (no code-4 facts: an older lsLiquidityProfile)") << ",LiqPick " << lpk::VERSION << ",nodes " << cs.bNodes << ",board " << DP_BOOKN << ",king " << cs.bKing << " lots,shown top " << cs.bTop << " + level-linked >= " << (int)(lpk::PCT * 100) << "% within " << lpk::ATR_X << " ATR " << cs.bExtras << ",tags off,odds " << (DP_ODDS ? "on" : "off") << ",badge rank chips " << (DP_RANK_CHIPS ? "on" : "off") << ",Key Levels column " << (DP_KEYS_RIGHT ? "RIGHT (left of the Liquidity column)" : "left") << "\n"
@@ -2138,7 +2140,7 @@ void DealerProfile::flushLines(const Settings& S)
     if (cs.keysPosted && (cs.keysSym != cs.sym || cs.keysSpb != cs.spb || cs.keysChart != cs.chart)) cb::clearKeys(cs.keysSym, cs.keysSpb, cs.keysChart);
     cb::publishKeys(cs.sym, cs.spb, cs.chart, dpNowMs(), kW); cs.keysPosted = !cs.sym.empty(); cs.keysSym = cs.sym; cs.keysSpb = cs.spb; cs.keysChart = cs.chart;
     }
-    cs.keysW = kW; cs.keysL = kL; cs.keysDocked = hbDocked; cs.keysMoved = cs.keysOddsCut = cs.keysRankChips = 0; cs.keysOut = cs.keysCapped = cs.keysBot = cs.keysEdgeRow = 0; cs.keysEdgeUp.clear(); cs.keysEdgeDn.clear(); cs.vwapBadges = cs.keysFiltered = cs.zeroDte = cs.lqGapMax = cs.rankByName = 0;
+    cs.keysW = kW; cs.keysL = kL; cs.keysDocked = hbDocked; cs.keysMoved = cs.keysOddsCut = cs.keysRankChips = cs.keysNameCut = 0; cs.keysOut = cs.keysCapped = cs.keysBot = cs.keysEdgeRow = 0; cs.keysEdgeUp.clear(); cs.keysEdgeDn.clear(); cs.vwapBadges = cs.keysFiltered = cs.zeroDte = cs.lqGapMax = cs.rankByName = 0;
     const int xL = DP_KEYS_RIGHT ? (int)pane.left + 2 : cb::KEYS_LEFT ? kR + 3 : (leftCol ? col.r + 3 : ((cb::DELTA_LEFT && cs.lay.delta.w() > 0) ? cs.lay.delta.r + 3 : pane.left + 2));
     const int xR = (leftCol || outerCol) ? ((cs.lay.big.w() > 0 ? cs.lay.big.l : cs.lay.priceRight) - 2) : col.l - 1;
     if (cb::KEYS_LEFT) {   // (2.36.1, Rassul 18:24 CT "you shouldn't be able to see the background") the Key Levels column's ground: SOLID, the chart
@@ -2773,7 +2775,7 @@ void DealerProfile::flushLines(const Settings& S)
         solid = false; return C_AMBER;
     };
     // pass 1: each row's badge width, line colour / style
-    struct BG { size_t r; int y, w, l = 0; COLOR lc; bool dash; std::string odds; int yb = 0; bool on = true; size_t nChips = 0; int ow = 0; bool faint = false; };   // (2.70.0) faint = Asia / Open / DPoc only: faded badge, no line   // (2.34.0) ow = the odds text width (left-justified)   // (2.33.0) yb = the badge's row in the Key Levels column
+    struct BG { size_t r; int y, w, l = 0; COLOR lc; bool dash; std::string odds; int yb = 0; bool on = true; size_t nChips = 0; int ow = 0; bool faint = false; bool plus = false; std::string lastText; };   // (2.96.0) plus = names were cut: lastText ("ONL+") replaces the last chip's text   // (2.70.0) faint = Asia / Open / DPoc only: faded badge, no line   // (2.34.0) ow = the odds text width (left-justified)   // (2.33.0) yb = the badge's row in the Key Levels column
     std::vector<BG> bgs;
     for (size_t r : shown) {
         const lvc::Row& R = rows[r]; if (R.chips.empty()) continue;
@@ -2795,6 +2797,19 @@ void DealerProfile::flushLines(const Settings& S)
         g.ow = g.odds.empty() ? 0 : textW(g.odds.c_str(), sf, false);
         if (!g.odds.empty() && w + 2 + 6 + g.ow + 4 > room) { g.odds.clear(); g.ow = 0; ++cs.keysOddsCut; }
         while (w + 2 > room && g.nChips > 1) { w -= textW(R.chips[g.nChips - 1].text.c_str(), kf, true) + 8 + 3; --g.nChips; ++cs.lvcChipsCut; }   // (2.42.0) the rank box is kept, a name chip goes first
+        // (2.96.0, Rassul 2026-12-20, mockup column-widths v2: "a merged name that doesn't fit is cut to its first name + '+'") a cut row says so: the
+        // last name kept carries "+" ("ONL+" for ONL/LonLO); its few extra pixels can cost one more name, never the first
+        // and a chip whose own name is merged ("ONL/LonLO" - levels at one price) is cut name by name from the end: "ONL+"
+        if (g.nChips > 0) {
+            const std::string full = R.chips[g.nChips - 1].text; std::string t = full; const bool cutChips = g.nChips < R.chips.size();
+            if (cutChips) t += "+";
+            w += textW(t.c_str(), kf, true) - textW(full.c_str(), kf, true);
+            while (w + 2 > room && g.nChips > 1 && cutChips && t.find('/') == std::string::npos) {   // the "+" cost one more whole chip
+                w -= textW(t.c_str(), kf, true) + 8 + 3; --g.nChips; ++cs.lvcChipsCut;
+                const std::string f2 = R.chips[g.nChips - 1].text; w += textW((f2 + "+").c_str(), kf, true) - textW(f2.c_str(), kf, true); t = f2 + "+"; }
+            for (size_t sl; w + 2 > room && (sl = t.rfind('/')) != std::string::npos; ) {   // drop the last name of a merged chip
+                const std::string t2 = t.substr(0, sl) + "+"; w += textW(t2.c_str(), kf, true) - textW(t.c_str(), kf, true); t = t2; ++cs.keysNameCut; }
+            if (t != R.chips[g.nChips - 1].text) { g.plus = true; g.lastText = t; } }
         g.w = std::min(w + 2, room); bgs.push_back(g);
     }
     // pass 2 (2.33.0): every badge in the KEY LEVELS column at its own price row, in price order, never overlapping (cb::stack), below the
@@ -2910,16 +2925,17 @@ void DealerProfile::flushLines(const Settings& S)
         }
         for (size_t ci = 0; ci < g.nChips && ci < R.chips.size(); ++ci) { const lvc::Chip& C = R.chips[ci];
             const PendLbl& P = pend[in[C.member].idx];
-            const int w = textW(C.text.c_str(), kf, true) + 8;
+            const std::string ctext = (g.plus && ci + 1 == g.nChips) ? g.lastText : C.text;   // (2.96.0) "ONL+": more names in this row than fit
+            const int w = textW(ctext.c_str(), kf, true) + 8;
             bool solid = true; const COLOR cc0 = chipCol(C, P, solid); const COLOR cc = g.faint ? fade(cc0, DP_FAINT_FADE) : cc0;   // (2.70.0) a faint row: the chip faded too
             if (solid) {
                 box((short)x, (short)(t + 2), (short)(x + w), (short)(b - 2), cc);
                 if (P.pick) rect((short)x, (short)(t + 2), (short)(x + w), (short)(b - 2), 0x00FFFFFF);
                 const bool dark = (0.299 * ((cc >> 16) & 0xFF) + 0.587 * ((cc >> 8) & 0xFF) + 0.114 * (cc & 0xFF)) >= 150.0;
-                textLJ((short)(x + 4), (short)g.yb, C.text.c_str(), dark ? C_DARK : (COLOR)0x00FFFFFF, kf, true);
+                textLJ((short)(x + 4), (short)g.yb, ctext.c_str(), dark ? C_DARK : (COLOR)0x00FFFFFF, kf, true);
             } else {
                 rect((short)x, (short)(t + 2), (short)(x + w), (short)(b - 2), P.stale ? fade(cc, 0.45f) : cc);
-                textLJ((short)(x + 4), (short)g.yb, C.text.c_str(), P.stale ? fade(cc, 0.45f) : cc, kf, true);
+                textLJ((short)(x + 4), (short)g.yb, ctext.c_str(), P.stale ? fade(cc, 0.45f) : cc, kf, true);
             }
             x += w + 3;
         }
@@ -3672,6 +3688,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.95.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.96.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }

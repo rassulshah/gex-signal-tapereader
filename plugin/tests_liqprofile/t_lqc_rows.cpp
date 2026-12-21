@@ -98,7 +98,7 @@ int main() {
         mock::current = &es; es.draws.clear(); x->draw();
         CHECK(S->colGone == base + 3);
         CHECK(!hasText(es, "B 3.3x") && !hasText(es, lqn::inside(b)) && !hasText(es, lqn::label(q)) && !hasText(es, lqn::inside(g)) && !hasText(es, lqn::label(g)));
-        CHECK(hasText(es, lqn::label(live)) && hasText(es, lqn::inside(live)) && hasText(es, lqn::label(a)));
+        CHECK(hasText(es, lqn::label(live)) && hasText(es, lcNoAmPm(lqn::inside(live))) && lcNoAmPm(lqn::inside(live)).find(" AM") == std::string::npos && lcNoAmPm(lqn::inside(live)).find(" PM") == std::string::npos && hasText(es, lqn::label(a)));
         S->rows = keep; mock::current = &es; es.draws.clear(); x->draw(); CHECK(S->colGone == base); }
     // ---- the event file: TR for the A, LP for the history; the status lines
     wait(5100); cyc(x, es);

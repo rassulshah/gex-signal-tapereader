@@ -112,7 +112,7 @@
 // was LQP_VERSION "1.1.0"   // (1.1.0: the target boxes beyond point 2 out to the 1.68 extension, LiqProfileLogic.h buildTargets)
 static const int LQC_GAP = 16;
 static const int LQC_HTF_LBL = 140;   // (1.10.0 review M2) room for Price Wave HTF's key-level labels between the last candle and the column (e.g. "PDH/ONH 7368.25")     // (1.10.0) the 3-hour chart's own space: the gap between the last candle and the column
-static const int LQC_COL_W = 210;   // (1.7.0, mockup v0.3: the lots and time inside each row) the column's width asked from the Limit Profile (it accepts 90..240; was 130)
+static const int LQC_COL_W = 150;   // (LiquidityColumn 1.13.0, Rassul 2026-12-20 "can both be the same and be around 150 each ?") the column's width asked from the Limit Profile (it accepts 90..240; was 210 from 1.7.0, 130 before)
 #ifndef LQC_HOST_VERSION
 #define LQC_HOST_VERSION LQP_VERSION   // lsLiquidityColumn's own version (LiquidityColumn.cpp sets it)
 #endif
@@ -121,10 +121,21 @@ static const int LQC_COL_W = 210;   // (1.7.0, mockup v0.3: the lots and time in
 // (1.12.0) the 3-minute column: Price Wave's BO / BD waves too (LRA_PBX_), and no regular / 3-hour rows (Rassul 2026-12-16 18:12 "lets go back to
 // pullback , target (updto 1.68) and levels liquidity. on the ltf")
 static const bool LQC_BO_WAVES = true, LQC_REG_ON = false, LQC_H3_ON = false;
+// (LiquidityColumn 1.13.0, Rassul 2026-12-20 22:28 CT "now PS and CR should only be in the options profile") no PS / CR labels in the column and
+// the dealer file is not read; the code stays (one switch) in case they come back
+static const bool LQC_OPT_ON = false;
 #else
 #define LQP_NAME "LiqProfile"
 #endif
 
+#if LQP_COLUMN
+// (LiquidityColumn 1.13.0) the 150 px column: the time inside a row without AM / PM ("40 \xB7 11:45"); the header keeps it. Draw only - the
+// record text (lqn::inside) the nightly and the mockup read is unchanged.
+static std::string lcNoAmPm(std::string t) {
+    for (const char* ap : { " AM", " PM" }) { size_t k; while ((k = t.find(ap)) != std::string::npos) t.erase(k, 3); }
+    return t;
+}
+#endif
 static long long lqMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 static short lqC(int v) { return (short)(v < -32000 ? -32000 : v > 32000 ? 32000 : v); }
 static std::string lqFlex() {
@@ -916,7 +927,7 @@ void LiqProfile::pump() {
     columnRows(*S, chartNow(*S)); lpHistory(*S); events(*S, chartNow(*S));   // (1.7.0)
     try { h3Board(*S); } catch (...) { S->h3 = lqn::H3(); S->h3Why = "fault"; }   // (1.11.0)
     applyMargin(*S);   // (1.10.0) a 3-hour chart's own space
-    if (S->spb < lqp::HTF_SPB) { try { loadOpt(*S); optOffset(*S); } catch (...) { S->optH.clear(); S->optWhy = "fault reading the dealer file"; } }   // (1.12.0) PS / CR
+    if (LQC_OPT_ON && S->spb < lqp::HTF_SPB) { try { loadOpt(*S); optOffset(*S); } catch (...) { S->optH.clear(); S->optWhy = "fault reading the dealer file"; } }   // (1.12.0) PS / CR
 #endif
     board(*S);
     status(*S);
@@ -1344,7 +1355,7 @@ void LiqProfile::drawColumn(LQState& S) {
         const int ya = Y(r.hi), yb = Y(r.lo);
         if (std::max(ya, yb) < yTop || std::min(ya, yb) > yBot) continue;
         int t0 = std::max(yTop, std::min(ya, yb)) + 1, t1 = std::min(yBot, std::max(ya, yb)) - 1; if (t1 < t0) t1 = t0;
-        std::string in = lqn::inside(r); int tw = lcTextW(in, zf, false);
+        std::string in = lcNoAmPm(lqn::inside(r)); int tw = lcTextW(in, zf, false);   // (1.13.0) no AM / PM inside a row
         if (tw + 8 > room) { in = lcFit(in, zf, false, room - 8); tw = lcTextW(in, zf, false); }
         const int len = std::min(room, std::max(lqc::barLen(r.ratio, maxR, room), tw + 8)); if (len < 1) continue;
         const int x0 = xR - len, ym = (t0 + t1) / 2;
@@ -1398,7 +1409,7 @@ void LiqProfile::drawColumn(LQState& S) {
         for (const lqn::Row* r : vis) {
             const int ya = Y(r->hi), yb = Y(r->lo); int t0 = std::min(ya, yb), t1 = std::max(ya, yb);
             if (t1 - t0 < 12) { const int m = (t0 + t1) / 2; t0 = m - 6; t1 = m + 6; }
-            const std::string in = lcFit(lqn::inside(*r), zf, false, std::max(10, room - 8)); const int tw = lcTextW(in, zf, false);   // (review L10) fitted to the slot
+            const std::string in = lcFit(lcNoAmPm(lqn::inside(*r)), zf, false, std::max(10, room - 8)); const int tw = lcTextW(in, zf, false);   // (review L10) fitted to the slot
             const int len = std::min(room, std::max(tw + 8, (int)std::lround(0.6 * room * (double)r->rest.lots / (double)mxL)));
             const int x0 = xR - len; bool ok = false;
             for (const int dy : { 0, -4, 4, -8, 8, -12, 12 }) { const Used u{ x0, t0 + dy, xR, t1 + dy };
@@ -1414,7 +1425,7 @@ void LiqProfile::drawColumn(LQState& S) {
     // (the pace ratio, the contracts added since the extreme); the ratio in the badge's colour when that side is Building. A label that would sit
     // on a row or the other label steps away (CR up, PS down, up to 40 px) with a leader to its price; no room = not drawn (counted)
     S.optDrawn = S.optMoved = S.optHidden = 0;
-    if (S.colOk && S.spb < lqp::HTF_SPB) {
+    if (LQC_OPT_ON && S.colOk && S.spb < lqp::HTF_SPB) {
         const lqc::Col& oc = S.col; double price = 0, atr = 0;
         if (!S.B.empty()) { price = S.B.back().c; size_t n = 0; double sum = 0;
             for (size_t i = S.B.size() - 1; i > 0 && n < 13; --i, ++n) { const lqp::Bar& b = S.B[i]; const double pc = S.B[i - 1].c; sum += std::max(b.h - b.l, std::max(std::fabs(b.h - pc), std::fabs(b.l - pc))); }
@@ -1482,7 +1493,8 @@ std::string LiqProfile::columnStatus(const LQState& S) const {
         o += "COLUMN_HTF,history " + S.htfNote + ",box rest " + std::to_string(S.trk.boxS) + " s,own space asked " + std::to_string(S.needPx) + " px (margin read "
            + std::to_string(S.mRead) + ", set " + std::to_string(S.mAsked) + ", unit " + (S.mprobe.units == cb::PIXELS ? std::string("px") : std::string("bars")) + ", ok " + std::to_string(S.mSetOk)
            + ", fail " + std::to_string(S.mSetFail) + ", gap " + std::to_string(S.mGap) + " px)\n"; }
-    if (S.spb < lqp::HTF_SPB) {   // (1.12.0) PS / CR
+    if (!LQC_OPT_ON && S.spb < lqp::HTF_SPB) o += "COLUMN_OPTIONS,off (1.13.0: put support / call resistance show only in the Options Profile)\n";
+    else if (S.spb < lqp::HTF_SPB) {   // (1.12.0) PS / CR
         const int dec = lqc::decimalsOf(S.tick);
         o += "COLUMN_OPTIONS,ColOptLogic " + std::string(lqo::VERSION) + "," + (S.opt.ok ? lqo::statusText("CR", S.opt.cr, dec) + "," + lqo::statusText("PS", S.opt.ps, dec) : "none (" + S.opt.why + ")")
            + ",drawn " + std::to_string(S.optDrawn) + " (moved " + std::to_string(S.optMoved) + ", no room / off the pane " + std::to_string(S.optHidden) + ")"
