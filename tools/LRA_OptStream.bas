@@ -1,16 +1,18 @@
 Attribute VB_Name = "LRA_OptStream"
-' LRA OptStream v1.0.0 (2026-12-20)
+' LRA OptStream v1.1.0 (2026-12-20)
 ' Rassul 20:57 "i shouldnt have to create files everytime".
-' Excel add-in: every second, for every open workbook that has the sheet
-' "Options Board-Full" (R|Trader Pro Options Board -> Create Live Streaming
-' Spreadsheet), write the strikes around the money to
+' 1.1.0 (21:20 "rithmic allows you to open saved spreadsheed as well as name the
+' stream"): any sheet whose name ends in "Full" and whose A1 is "Underlying
+' Symbol" is a board (Set Stream Name renames it, Linkable Mode puts several
+' boards in one workbook); every such sheet in every open workbook is read.
+' Excel add-in: every second, for every R|Trader Pro Options Board stream
+' (Create Live Streaming Spreadsheet), write the strikes around the money to
 '   %USERPROFILE%\InvestorRT\rtx\lsFlexLevels\LRA-OptStream-<product>-<series>.csv
 ' plus LRA-OptStream-status.txt. READ ONLY: it never writes to any workbook and
 ' never touches the order sheets.
 Option Explicit
 
-Private Const OS_VERSION As String = "1.0.0"
-Private Const OS_SHEET As String = "Options Board-Full"
+Private Const OS_VERSION As String = "1.1.0"
 Private Const OS_HALF As Long = 60          ' strikes kept on each side of the money
 Private mNext As Date
 Private mOn As Boolean
@@ -58,29 +60,44 @@ End Sub
 
 Public Sub OsWriteAllTo(ByVal d As String)
     Dim wb As Workbook, ws As Worksheet, n As Long, st As String, res As String
+    Dim iw As Long, isht As Long, isb As Boolean
     On Error Resume Next
-    For Each wb In Application.Workbooks
-        Set ws = OsSheet(wb)
-        If Not ws Is Nothing Then
-            res = ""
-            Err.Clear
-            res = OsWriteBoard(ws, d)
-            If Err.Number <> 0 Then
-                res = OsSafe(wb.Name) & ",ERROR," & Err.Number
+    For iw = 1 To Application.Workbooks.Count
+        Set wb = Nothing
+        Set wb = Application.Workbooks(iw)
+        If wb Is Nothing Then GoTo nextWb
+        For isht = 1 To wb.Worksheets.Count
+            Set ws = Nothing
+            Set ws = wb.Worksheets(isht)
+            isb = False
+            If Not ws Is Nothing Then isb = OsIsBoard(ws)
+            If isb Then
+                res = ""
                 Err.Clear
+                res = OsWriteBoard(ws, d)
+                If Err.Number <> 0 Then
+                    res = OsSafe(wb.Name) & "|" & OsSafe(ws.Name) & ",ERROR," & Err.Number
+                    Err.Clear
+                End If
+                st = st & "BOARD," & res & vbCrLf
+                n = n + 1
             End If
-            st = st & "BOARD," & res & vbCrLf
-            n = n + 1
-        End If
-    Next wb
+        Next isht
+nextWb:
+    Next iw
     OsWriteFile d & "LRA-OptStream-status.txt", "VERSION," & OS_VERSION & vbCrLf & _
         "TIME," & OsNow() & vbCrLf & "BOARDS," & n & vbCrLf & st
 End Sub
 
-Private Function OsSheet(wb As Workbook) As Worksheet
-    On Error Resume Next
-    Set OsSheet = Nothing
-    Set OsSheet = wb.Worksheets(OS_SHEET)
+Private Function OsIsBoard(ws As Worksheet) As Boolean
+    Dim nm As String, a1 As String
+    On Error GoTo notBoard
+    nm = ws.Name
+    a1 = OsTxt(ws.Cells(1, 1).Value2)
+    OsIsBoard = (LCase$(Right$(nm, 4)) = "full") And (a1 = "Underlying Symbol")
+    Exit Function
+notBoard:
+    OsIsBoard = False
 End Function
 
 Private Function OsNow() As String
@@ -187,7 +204,7 @@ Private Function OsWriteBoard(ws As Worksheet, d As String) As String
     nr = ur.Row + ur.Rows.Count - 1
     nc = ur.Column + ur.Columns.Count - 1
     If nr < 6 Or nc < 10 Then
-        OsWriteBoard = OsSafe(ws.Parent.Name) & ",EMPTY"
+        OsWriteBoard = OsSafe(ws.Parent.Name) & "|" & OsSafe(ws.Name) & ",EMPTY"
         Exit Function
     End If
     v = ws.Range(ws.Cells(1, 1), ws.Cells(nr, nc)).Value2
@@ -207,7 +224,7 @@ Private Function OsWriteBoard(ws As Worksheet, d As String) As String
     ' option columns: headers in row 5, calls left of Strike, puts right of it
     cStrike = OsCol(v, 5, "Strike", 1, nc)
     If cStrike = 0 Then
-        OsWriteBoard = OsSafe(ws.Parent.Name) & ",NOSTRIKE"
+        OsWriteBoard = OsSafe(ws.Parent.Name) & "|" & OsSafe(ws.Name) & ",NOSTRIKE"
         Exit Function
     End If
     names = Array("Symbol", "Bid Qty", "Bid", "Ask", "Ask Qty", "Last", "Volume", "Settlement Price")
@@ -229,7 +246,7 @@ Private Function OsWriteBoard(ws As Worksheet, d As String) As String
         End If
     Next r
     If m = 0 Then
-        OsWriteBoard = OsSafe(ws.Parent.Name) & ",NOROWS"
+        OsWriteBoard = OsSafe(ws.Parent.Name) & "|" & OsSafe(ws.Name) & ",NOROWS"
         Exit Function
     End If
 
@@ -271,7 +288,7 @@ Private Function OsWriteBoard(ws As Worksheet, d As String) As String
     fname = "LRA-OptStream-" & OsSafe(prod) & "-" & OsSafe(ser) & ".csv"
 
     s = "#LRA-OptStream," & OS_VERSION & vbCrLf
-    s = s & "W," & OsNow() & "," & OsSafe(ws.Parent.Name) & vbCrLf
+    s = s & "W," & OsNow() & "," & OsSafe(ws.Parent.Name) & "|" & OsSafe(ws.Name) & vbCrLf
     s = s & "U," & OsSafe(OsTxt(OsCell(v, 2, OsCol(v, 1, "Underlying Symbol", 1, nc)))) & "," & _
         OsSafe(OsTxt(OsCell(v, 2, OsCol(v, 1, "Exchange", 1, nc)))) & "," & OsSafe(prod) & "," & _
         OsNum(OsCell(v, 2, OsCol(v, 1, "Bid Price", 1, nc))) & "," & _
@@ -308,7 +325,7 @@ Private Function OsWriteBoard(ws As Worksheet, d As String) As String
     s = s & "END," & (hi - lo + 1) & vbCrLf
     OsWriteFile d & fname, s
 
-    OsWriteBoard = OsSafe(ws.Parent.Name) & "," & OsSafe(prod) & "," & OsSafe(ser) & "," & _
+    OsWriteBoard = OsSafe(ws.Parent.Name) & "|" & OsSafe(ws.Name) & "," & OsSafe(prod) & "," & OsSafe(ser) & "," & _
         (hi - lo + 1) & "," & OsStr(uMid) & "," & _
         OsTime(OsCell(v, 2, OsCol(v, 1, "Update Time", 1, nc))) & "," & fname
 End Function
