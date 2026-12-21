@@ -16,7 +16,7 @@ static swc::Engine load(const char* f, const char* m, double tick, int spb, bool
 }
 static double rT(const swc::Engine& T, int i) { return rgr::ticksOf(T.B[(size_t)i].h, T.B[(size_t)i].l, T.tick); }
 int main() {
-    chk(std::string(swc::VERSION) == "2.13.8" && std::string(rgr::VERSION) == "1.3.0", "Price Wave 2.12.0, RangeRLogic 1.2.0");
+    chk(std::string(swc::VERSION) == "2.13.8" && std::string(rgr::VERSION) == "1.4.0" && !rgr::EXPANSION_ON, "Price Wave 2.13.8, RangeRLogic 1.4.0 (no expansion)");   // (RangeRLogic 1.4.0, Rassul 2026-12-21 04:42 CT "update universal trigger to green bar , close above high and vice versa": no expansion, no POC)
     struct Fx { const char* f; const char* m; double tick; int spb; } fx[] = { { "es_bars.txt", "ES", 0.25, 180 }, { "es_1211_chart_bars.txt", "ES", 0.25, 180 },
         { "hg_1211_chart_bars.txt", "HG", 0.0005, 180 }, { "htf_es3h_1215.txt", "ES", 0.25, 10800 } };
     int totG = 0, totO = 0, notThrust = 0, notP = 0;
@@ -30,7 +30,7 @@ int main() {
             if (!swc::trigR(G, q, d, w.e) || q < w.e || q - w.e > swc::REV_LOOK) every = false;
             // the five conditions, re-checked from the bars: 1 expansion or 2 contraction (with expansion), 3 colour, 4 pivot, 5 strong close
             const swc::Bar& b = G.B[(size_t)q]; const swc::Bar& pv = G.B[(size_t)w.e]; const swc::Bar& pr = G.B[(size_t)q - 1];
-            const size_t k = (size_t)q; const bool expn = rT(G, q) > rT(G, q - 1) && rT(G, q) > G.rr.A3[k] && G.rr.A3[k] > G.rr.A8[k];
+            const size_t k = (size_t)q; const bool expn = !rgr::EXPANSION_ON || (rT(G, q) > rT(G, q - 1) && rT(G, q) > G.rr.A3[k] && G.rr.A3[k] > G.rr.A8[k]);   // (1.4.0) off
             const bool contr = true;   // (RangeRLogic 1.3.0, Rassul 18:42 "contraction is not required")
             const bool colour = d > 0 ? b.c > b.o : b.c < b.o, pivot = d > 0 ? b.l < pv.h : b.h > pv.l, strong = d > 0 ? b.c > pr.h : b.c < pr.l;
             if (!(expn && contr && colour && pivot && strong)) cond = false;
@@ -41,7 +41,7 @@ int main() {
         totG += g; totO += o;
         std::printf("%s R / blue dot: %d with the universal trigger, %d with the old rules (no Range R)\n", tag.c_str(), g, o);
         chk(every, tag + "every R is the universal trigger on its own test pivot, within REV_LOOK candles (" + std::to_string(g) + ")");
-        chk(cond, tag + "every R re-checked from the bars: expansion after contraction, colour, low under the pivot candle's high (red: mirror), strong close");
+        chk(cond, tag + "every R re-checked from the bars (1.4.0): green, low under the pivot candle's high, close above the prior candle's high (red: mirror)");
     }
     std::printf("Tst / Tbo / Tor R's without the old 1.2x Thrust / PIC: %d; Tpoc R's that do not close past P: %d\n", notThrust, notP);
     chk(totG > 0 && notThrust > 0, "the R after a Tst / Tbo / Tor no longer needs the 1.2x Thrust / PIC (" + std::to_string(notThrust) + " R's would have failed it)");

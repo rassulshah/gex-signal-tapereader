@@ -273,6 +273,7 @@ struct Engine {
     // POC from IRT's volume at price (vapAt rows: the biggest row; a tie = the one nearest the far side - bull the highest, bear the lowest), the close at
     // least one tick past it (rgr::closePastPoc); no rows = skipped
     bool revPocOk(int j, int d, double c) const {
+        if (!rgr::POC_ON) return true;   // (RangeRLogic 1.4.0, Rassul 2026-12-21 "update universal trigger to green bar , close above high") the POC check is off: no volume at price read
         if (!vapAt || !(tick > 0)) return true;
         std::vector<wpc::VRow> rows; if (vapAt(j, rows) <= 0 || rows.empty()) return true;
         long long best = -1, pt = 0; bool have = false;

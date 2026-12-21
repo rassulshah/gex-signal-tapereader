@@ -374,7 +374,7 @@ struct Engine {
         const double a8 = rgr::R_MAX_ATR * RS.A8[(size_t)q] * (tick > 0 ? tick : 1.0) + 1e-9;
         if (d > 0 ? b.l - p.l > a8 : p.h - b.h > a8) return false;
         if (!(d > 0 ? b.c > pr.h : b.c < pr.l)) return false;
-        return !cpocAt || rgr::closePastPoc(b.c, cpocAt(q), d, tick);
+        return !rgr::POC_ON || !cpocAt || rgr::closePastPoc(b.c, cpocAt(q), d, tick);   // (RangeRLogic 1.4.0) the POC check off: not read
     }
     rgr::State RS; double rsPc = NAN;    // (1.21.0) ATR 3 / ATR 8 over B (one entry per candle, reset with B)
     std::function<double(int)> cpocAt;   // (1.22.0) the host's reader of candle k's volume POC (IRT's volume at price; NAN = not loaded = skipped), kept across reset
@@ -395,7 +395,7 @@ struct Engine {
                     const double a8 = rgr::R_MAX_ATR * RS.A8[(size_t)k] * (tick > 0 ? tick : 1.0) + 1e-9;
                     if (w.side > 0 ? c.l - p.l > a8 : p.h - c.h > a8) continue;
                     if (!(w.side > 0 ? c.c > q.h : c.c < q.l)) continue;
-                    if (cpocAt && !rgr::closePastPoc(c.c, cpocAt(k), w.side, tick)) continue;   // (1.22.0) 6: the close past the candle's own volume POC (not loaded = skipped)
+                    if (rgr::POC_ON && cpocAt && !rgr::closePastPoc(c.c, cpocAt(k), w.side, tick)) continue;   // (RangeRLogic 1.4.0: off, not read)   // (1.22.0) 6: the close past the candle's own volume POC (not loaded = skipped)
                     if (!mdbThPic(B, k, th, pic)) th = pic = 0;   // the strength line's thrust
                     MdbMark m; m.t = c.t; m.idx = k; m.side = w.side; m.cobT = w.cobT; m.lvpT = w.lvpT; m.th = th; m.pic = pic; m.show = w.show; mdbs.push_back(m); drop = true; break; }
                 if (col && turn && mdbThPic(B, k, th, pic) && th >= MDB_X && pic >= MDB_X) {

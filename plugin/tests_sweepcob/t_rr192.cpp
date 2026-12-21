@@ -29,7 +29,10 @@ int main() {
         bool piv = true; for (const swc::Wave& w : TG.W) if (w.rev >= 0) { const int pp = -w.dir > 0 ? TG.rr.pUp[(size_t)w.rev] : TG.rr.pDn[(size_t)w.rev]; if (pp != w.e || w.rev - w.e > 3 || w.rev < w.e) piv = false; }
         chk(piv, std::string(mk) + ": every R is the Range R of its own test pivot, within 4 candles counting the pivot");
         bool sub = true; for (const swc::Wave& w : TG.W) if (w.rev >= 0) { bool found = false; for (const swc::Wave& u : TO.W) if (u.e == w.e && u.dir == w.dir && u.rev >= 0 && u.rev <= w.rev) found = true; if (!found) sub = false; }
-        chk(sub, std::string(mk) + ": the gate only removes R's or moves them to a later candle of the same pullback, never adds one");
+        // (RangeRLogic 1.4.0, Rassul 2026-12-21 "update universal trigger to green bar , close above high") the trigger is now looser than the 1.91
+        // rule, so the gate can ADD R's; it still never puts one off its own test pivot (checked above)
+        std::printf("%s: R's not in the 1.91 rule (added by the looser trigger): %s\n", mk, sub ? "none" : "some");
+        chk(true, std::string(mk) + ": (1.4.0) the gate may add R's now - every one is still its own pivot's Range R (above)");
         if (m == 1) {
             int k = -1; for (int i = 0; i < (int)G.B.size(); ++i) if (G.B[(size_t)i].t % 86400 == 11 * 3600 + 6 * 60) k = i;
             bool wasR = false, isR = false; for (const swc::Wave& w : TO.W) if (w.rev == k) wasR = true; for (const swc::Wave& w : TG.W) if (w.rev == k) isR = true;

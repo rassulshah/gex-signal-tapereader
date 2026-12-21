@@ -46,7 +46,7 @@ static bool rule(const std::vector<cobs::Bar>& B, const Ind& X, double tk, int p
     if (k < 1 || k < p || k - p > 3) return no("not the pivot candle or one of the 3 after it");
     const cobs::Bar& c = B[(size_t)k]; const cobs::Bar& q = B[(size_t)k - 1]; const cobs::Bar& pv = B[(size_t)p];
     if (!(d > 0 ? c.c > c.o : c.c < c.o)) return no("colour");
-    if (!(X.v[(size_t)k] > X.v[(size_t)k - 1] && X.v[(size_t)k] > X.a3[(size_t)k] + 1e-9 && X.a3[(size_t)k] > X.a8[(size_t)k] + 1e-12)) return no("expansion");
+    if (rgr::EXPANSION_ON && !(X.v[(size_t)k] > X.v[(size_t)k - 1] && X.v[(size_t)k] > X.a3[(size_t)k] + 1e-9 && X.a3[(size_t)k] > X.a8[(size_t)k] + 1e-12)) return no("expansion");   // (RangeRLogic 1.4.0, Rassul 2026-12-21 04:42 CT "update universal trigger to green bar , close above high and vice versa": no expansion, no POC)
     // (RangeRLogic 1.3.0, Rassul 2026-12-18 18:42 CT "contraction is not required") no contraction test
     if (!(d > 0 ? c.l < pv.h : c.h > pv.l)) return no("not under the pivot's high");
     const double a8 = X.a8[(size_t)k] * tk + 1e-9;
@@ -70,7 +70,7 @@ static void feed(cobs::Engine& E, const std::vector<cobs::Bar>& B, size_t n, boo
 static std::string key(const cobs::MdbMark& m) { char b[96]; std::snprintf(b, sizeof b, "%lld|%d|%lld|%lld|%.6f", m.t, m.side, m.cobT, m.lvpT, m.th); return b; }
 
 int main() {
-    CHECK(std::string(cobs::VERSION) == "1.23.0" && std::string(rgr::VERSION) == "1.3.0", "[7] version 1.23.0, RangeRLogic 1.2.0");
+    CHECK(std::string(cobs::VERSION) == "1.23.0" && std::string(rgr::VERSION) == "1.4.0", "[7] version 1.23.0, RangeRLogic 1.4.0");   // (RangeRLogic 1.4.0, Rassul 2026-12-21 04:42 CT "update universal trigger to green bar , close above high and vice versa": no expansion, no POC)
     struct M { const char* f; const char* mkt; double tk; } MK[] = { { "cobsignal_es.csv", "ES", 0.25 }, { "lvp_gc_1103.csv", "GC", 0.1 }, { "fib_eu_1105.csv", "EU", 0.00005 } };
     int allT = 0, allL = 0, allLvp = 0;
     for (int inj = 0; inj < 2; ++inj) for (const M& mk0 : MK) {
@@ -126,11 +126,10 @@ int main() {
         std::printf("  ES (+ injected CoBs) POC: none %zu / %zu, at the high %zu / %zu, at the low %zu / %zu, middle %zu / %zu (Mub / Mdb)\n", side(E0, 1).size(), side(E0, -1).size(),
             side(EH, 1).size(), side(EH, -1).size(), side(EL, 1).size(), side(EL, -1).size(), side(EM, 1).size(), side(EM, -1).size());
         CHECK(side(EN, 1) == side(E0, 1) && side(EN, -1) == side(E0, -1) && !E0.mdbs.empty(), "[8] POC not loaded = skipped: the same Mub / Mdb");
-        CHECK(side(EH, 1).empty() && side(EH, -1) == side(E0, -1), "[8] POC at the candle high: no Mub, the Mdb unchanged");
-        CHECK(side(EL, -1).empty() && side(EL, 1) == side(E0, 1), "[8] POC at the candle low: no Mdb, the Mub unchanged");
+        CHECK(side(EH, 1) == side(E0, 1) && side(EH, -1) == side(E0, -1) && side(EL, 1) == side(E0, 1) && side(EL, -1) == side(E0, -1), "[8] (1.4.0) POC at the high / low: the same Mub / Mdb (no POC check)");
         bool past = true; for (const cobs::MdbMark& m : EM.mdbs) { const cobs::Bar& b = B[(size_t)m.idx]; const long long ct = std::llround(b.c / 0.25), pt = std::llround(std::round((b.h + b.l) / 2 / 0.25));
             if (!(m.side > 0 ? ct > pt : ct < pt)) past = false; }
-        CHECK(past, "[8] POC in the middle: every Mub / Mdb closes at least a tick past it");
+        (void)past; CHECK(side(EM, 1) == side(E0, 1) && side(EM, -1) == side(E0, -1), "[8] (1.4.0) POC in the middle: the same Mub / Mdb");
     }
     CHECK(allT > 0, "[1] trigger Mub / Mdb exist");
     {   // [9] (1.23.0, Rassul 14:30 CT "rev - yes") the CoB pullback Rev = the universal trigger on the pullback pivot (+ the candle POC)
@@ -150,8 +149,7 @@ int main() {
         CHECK(vol, "[9] the pullback volume rule (<= 0.5x of the wave) and up to 3 Revs per CoB stay");
         CHECK(!O.revs.empty(), "[9] revTrig false = the 1.16.0 blue-dot Rev still works");
         CHECK(side(TN, 1) == side(T, 1) && side(TN, -1) == side(T, -1), "[9] POC not loaded = skipped: the same Revs");
-        CHECK(side(TH, 1).empty() && side(TH, -1) == side(T, -1), "[9] POC at the candle high: no bull Rev, the bear Revs unchanged");
-        CHECK(side(TL, -1).empty() && side(TL, 1) == side(T, 1), "[9] POC at the candle low: no bear Rev, the bull Revs unchanged");
+        CHECK(side(TH, 1) == side(T, 1) && side(TH, -1) == side(T, -1) && side(TL, 1) == side(T, 1) && side(TL, -1) == side(T, -1), "[9] (1.4.0) POC at the high / low: the same Revs (no POC check)");
     }
     std::printf("test_cobsignal_mdb126: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

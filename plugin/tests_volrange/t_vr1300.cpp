@@ -25,7 +25,7 @@ static vrr::Engine build(const std::vector<vrr::Bar>& B, const char* m, double t
 static int cnt(const vrr::Engine& E, int d) { int n = 0; for (signed char r : E.rv) if (r == d) ++n; return n; }
 static bool same(const vrr::Engine& A, const vrr::Engine& B, int d) { if (A.rv.size() != B.rv.size()) return false; for (size_t i = 0; i < A.rv.size(); ++i) if ((A.rv[i] == d) != (B.rv[i] == d)) return false; return true; }
 int main() {
-    C(std::string(vrr::VERSION) == "1.30.0" && std::string(rgr::VERSION) == "1.3.0", "VolRangeLogic 1.30.0, RangeRLogic 1.2.0");
+    C(std::string(vrr::VERSION) == "1.30.0" && std::string(rgr::VERSION) == "1.4.0" && !rgr::POC_ON, "VolRangeLogic 1.30.0, RangeRLogic 1.4.0 (the POC check off)");   // (RangeRLogic 1.4.0, Rassul 2026-12-21 04:42 CT "update universal trigger to green bar , close above high and vice versa": no expansion, no POC)
     struct Fx { const char* f; const char* m; double tick; } fx[] = { { "es_1211.txt", "ES", 0.25 }, { "hg_1211.txt", "HG", 0.0005 } };
     for (const Fx& x : fx) {
         const std::vector<vrr::Bar> B = load(x.f); const std::string tag = std::string(x.m) + " (" + std::to_string(B.size()) + " candles): ";
@@ -34,12 +34,9 @@ int main() {
         std::printf("%sR green / red: no reader %d / %d, not loaded %d / %d, POC high %d / %d, POC low %d / %d, POC middle %d / %d; asked %lld\n", tag.c_str(),
             cnt(E0, 1), cnt(E0, -1), cnt(EN, 1), cnt(EN, -1), cnt(EH, 1), cnt(EH, -1), cnt(EL, 1), cnt(EL, -1), cnt(EM, 1), cnt(EM, -1), aN);
         C(E0.rv == EN.rv && cnt(E0, 1) + cnt(E0, -1) > 0, tag + "POC not loaded = skipped: the same R's as before");
-        C(cnt(EH, 1) == 0 && same(EH, E0, -1), tag + "POC at the high: no green R, red R's unchanged");
-        C(cnt(EL, -1) == 0 && same(EL, E0, 1), tag + "POC at the low: no red R, green R's unchanged");
-        bool past = true; for (size_t i = 0; i < EM.rv.size(); ++i) { const int r = EM.rv[i]; if (!r) continue; const long long ct = std::llround(B[i].c / x.tick), pt = std::llround(std::round((B[i].h + B[i].l) / 2 / x.tick));
-            if (!(r > 0 ? ct > pt : ct < pt)) past = false; }
-        C(past, tag + "POC in the middle: every R closes at least a tick past it");
-        C(aN > 0 && aN * 4 < (long long)B.size(), tag + "the POC is asked only for candles that passed the other 5 (" + std::to_string(aN) + ")");
+        // (1.4.0) the POC no longer counts: at the high, the low or the middle the R's are those with no POC, and it is never asked
+        C(EH.rv == E0.rv && EL.rv == E0.rv && EM.rv == E0.rv, tag + "POC at the high / low / middle: the same R's (1.4.0: no POC check)");
+        C(aN == 0, tag + "the POC is never asked (1.4.0) (" + std::to_string(aN) + ")");
         // the Volume pane keeps no R (unchanged)
         vrr::Engine V; V.mode = vrr::VOL; V.tick = x.tick; V.spb = 180; V.mkt = x.m; long long aV = 0; V.cpocAt = [&aV](int) { ++aV; return NAN; }; for (const vrr::Bar& b : B) V.addBar(b, b.t);
         C(aV == 0, tag + "the Volume pane never asks for a POC");

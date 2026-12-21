@@ -44,7 +44,7 @@ static bool passes_(const std::vector<bko::In>& B, const Ind& X, double tk, int 
     if (j < 1 || j < p || j - p > 3) return no("not the pivot bar or one of the 3 after it");
     const bko::In& b = B[(size_t)j]; const bko::In& pr = B[(size_t)j - 1]; const bko::In& pv = B[(size_t)p];
     if (!(d > 0 ? b.c > b.o : b.c < b.o)) return no("colour");
-    if (!(X.v[(size_t)j] > X.v[(size_t)j - 1] && X.v[(size_t)j] > X.a3[(size_t)j] + 1e-9 && X.a3[(size_t)j] > X.a8[(size_t)j] + 1e-12)) return no("expansion");
+    if (rgr::EXPANSION_ON && !(X.v[(size_t)j] > X.v[(size_t)j - 1] && X.v[(size_t)j] > X.a3[(size_t)j] + 1e-9 && X.a3[(size_t)j] > X.a8[(size_t)j] + 1e-12)) return no("expansion");   // (RangeRLogic 1.4.0, Rassul 2026-12-21 04:42 CT "update universal trigger to green bar , close above high and vice versa": no expansion, no POC)
     // (RangeRLogic 1.3.0, Rassul 2026-12-18 18:42 CT "contraction is not required") no contraction test
     if (!(d > 0 ? b.l < pv.h - tk * 0.1 : b.h > pv.l + tk * 0.1)) return no("not under the pivot bar's high");
     const double a8 = X.a8[(size_t)j] * tk + 1e-9;
@@ -112,11 +112,10 @@ int main() {
             auto n = [](const bko::Engine& E, int d) { int c = 0; for (const auto& kv : E.rev) if (kv.second.dir == d) ++c; return c; };
             std::printf("  %s POC: none %d / %d, at the high %d / %d, at the low %d / %d, middle %d / %d (bull / bear Revs)\n", m.name, n(EN, 1), n(EN, -1), n(EH, 1), n(EH, -1), n(EL, 1), n(EL, -1), n(EM, 1), n(EM, -1));
             CHECK(sideSet(E0, 1) == sideSet(EN, 1) && sideSet(E0, -1) == sideSet(EN, -1), std::string("[7] volume at price not loaded = the POC check skipped, ") + m.name);
-            CHECK(n(EH, 1) == 0 && sideSet(EH, -1) == sideSet(EN, -1), std::string("[7] POC at the candle high: no bull Rev, the bear Revs unchanged, ") + m.name);
-            CHECK(n(EL, -1) == 0 && sideSet(EL, 1) == sideSet(EN, 1), std::string("[7] POC at the candle low: no bear Rev, the bull Revs unchanged, ") + m.name);
+            CHECK(sideSet(EH, 1) == sideSet(EN, 1) && sideSet(EH, -1) == sideSet(EN, -1) && sideSet(EL, 1) == sideSet(EN, 1) && sideSet(EL, -1) == sideSet(EN, -1), std::string("[7] (1.4.0) POC at the high / low: the same Revs (no POC check), ") + m.name);
             bool past = true; for (const auto& kv : EM.rev) { const int j = idx(B, kv.second.tr); if (j < 0) continue; long long lo = 0, hi = 0, ct = 0; wpc::toTicks(B[(size_t)j].l, m.tk, lo); wpc::toTicks(B[(size_t)j].h, m.tk, hi); wpc::toTicks(B[(size_t)j].c, m.tk, ct);
                 const long long pk = (lo + hi) / 2; if (!(kv.second.dir > 0 ? ct > pk : ct < pk)) past = false; }
-            CHECK(past, std::string("[7] POC in the middle: every Rev closes at least a tick past it, ") + m.name);
+            (void)past; CHECK(sideSet(EM, 1) == sideSet(EN, 1) && sideSet(EM, -1) == sideSet(EN, -1), std::string("[7] (1.4.0) POC in the middle: the same Revs, ") + m.name);
         }
     }
     std::printf("test_bo1300_trig: %d passed, %d failed\n", passes, fails);
