@@ -28,7 +28,8 @@
 
 namespace olp {
 
-static const char* const VERSION = "1.0.0";   // + the independent review fixes (HOD / LOD keep-out of the whole column, short ground without data, dense rows, all-zero OI)
+static const char* const VERSION = "1.0.1";   // (1.0.1, 2026-12-20 22:31 CT Rassul "make the put support more transparent") C_ZONE_PUT / C_ZONE_CALL: the zone fill, 30% of the badge colour, drawn translucent
+// was VERSION "1.0.0";   // + the independent review fixes (HOD / LOD keep-out of the whole column, short ground without data, dense rows, all-zero OI)
 static const double PAD_ATR = 0.25;            // a strike up to 0.25 ATR past the wave's ends is in the profile
 static const double ZONE_ATR = 0.5;            // the zone's height
 static const double CR_MIN = 5;                // contracts added since the extreme for the added-side badge
@@ -149,6 +150,7 @@ inline std::string tags(const Row& r) { std::string s; int n = 0; auto add = [&]
 
 // ---- the column's drawing (SDK-free) ------------------------------------------------------------------------------------------------
 static const int COL_W = 190, TITLE_H = 22, BAR_W = 44, BAR_H = 6;
+static const unsigned C_ZONE_PUT = 0x000A3B1C, C_ZONE_CALL = 0x00481414;   // (1.0.1) the zone fill (translucent): 30% of C_PUT / C_CALL, so the candles show through
 static const unsigned C_PUT_OI = 0x00166534, C_PUT = 0x0022C55E, C_CALL_OI = 0x007F1D1D, C_CALL = 0x00EF4444, C_TXT = 0x00E6E8EB, C_MUT = 0x009AA3AD,
                       C_SEP = 0x003A4350, C_BADGE_TXT_G = 0x00101A10, C_BADGE_TXT_R = 0x001A0B0B;
 // colours as 0x00RRGGBB (the host converts to IRT's COLOR)

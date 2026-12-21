@@ -72,7 +72,8 @@
 #pragma comment(lib, "kernel32.lib")
 #endif
 
-#define OPF_VERSION "2.0.0"   // (2.0.0, 2026-12-20 17:35 CT Rassul "can you build the option profile we have so far ?") the left Options profile + the zone (OptLeftLogic.h 1.0.0)
+#define OPF_VERSION "2.0.1"   // (2.0.1, 2026-12-20 22:31 CT Rassul "can you make the put support more transparent and you dont need to place the putsupport price range label on top of the putsupport") the zone fill is 30% of the badge colour (OptLeftLogic 1.0.1 C_ZONE_PUT / C_ZONE_CALL, still translucent; the key edge line stays full colour) and the "low - high" label above / below the zone is gone
+// was #define OPF_VERSION "2.0.0"   // (2.0.0, 2026-12-20 17:35 CT Rassul "can you build the option profile we have so far ?") the left Options profile + the zone (OptLeftLogic.h 1.0.0)
 // was #define OPF_VERSION "1.4.8"   // (1.4.8, 2026-12-11 18:56 CT Rassul "remove the read at the top")
 #define OPF_NAME "OptionsProfile"
 
@@ -301,16 +302,14 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                 if (tblOn && bdk::hitsTable(tbl, xs, yt, xe, yb)) { parts.clear(); const bdk::Box g = bdk::grow(tbl, bdk::KEEP_MARGIN);
                     if (g.l > xs) parts.push_back(std::make_pair(xs, std::min(xe, g.l)));
                     if (g.r < xe) parts.push_back(std::make_pair(std::max(xs, g.r), xe)); }
-                for (const auto& pr : parts) { box(pr.first, yt, pr.second, yb, zc, zc, 0, true);
+                const unsigned zf = up ? olp::C_ZONE_PUT : olp::C_ZONE_CALL;   // (2.0.1) the fill: 30% of the colour, translucent
+                for (const auto& pr : parts) { box(pr.first, yt, pr.second, yb, zf, zf, 0, true);
                     const int ky = up ? yb : yt; line(pr.first, ky, pr.second, ky, zc, 2); ++S->zoneDrawn; }
                 {   const int other = up ? S->out.cr : S->out.ps;   // the other badge's line (CR in an up wave, PS in a down wave), cut at the table
                     if (other >= 0) { const int yo = yOf(S->out.rows[(size_t)other].px);
                         if (yo > top + olp::TITLE_H && yo < bot) { bdk::Seg sg[2]; const int ns = tblOn ? bdk::segParts(tbl, xs, yo, xe, yo, sg) : 0;
                             if (!tblOn) line(xs, yo, xe, yo, up ? olp::C_CALL : olp::C_PUT, 1); else for (int k = 0; k < ns; ++k) line(sg[k].x1, sg[k].y1, sg[k].x2, sg[k].y2, up ? olp::C_CALL : olp::C_PUT, 1); } } }
-                const int dec = S->mkt == "GC" ? 1 : S->mkt == "HG" || S->mkt == "NG" ? 3 : S->mkt == "EU" ? 4 : 2;
-                const std::string zt = olp::priceText(S->out.zLo, dec) + " - " + olp::priceText(S->out.zHi, dec);
-                const int ty = up ? yt - 8 : yb + 8;
-                if (ty - 7 >= top + olp::TITLE_H && ty + 7 <= bot && !(tblOn && bdk::hitsTable(tbl, xe - 120, ty - 7, xe, ty + 7))) text(xe - 4, ty, zt, zc, 10, true, 1);
+                // (2.0.1) no "low - high" price label on the zone (Rassul 22:31 "you dont need to place the putsupport price range label")
             }
         }
         for (const olp::Item& it : D.items) {
@@ -328,6 +327,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: open interest and today's volume per strike (puts / calls), mOI / V>OI / mG, the PS / CR badges and the zone on the chart (MenthorQ).");
-    p->setVersion("2.0.0");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("2.0.1");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }

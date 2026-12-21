@@ -7,7 +7,8 @@ static int np = 0, nf = 0;
 static void C(bool ok, const std::string& m) { if (ok) np++; else { nf++; std::printf("FAIL %s\n", m.c_str()); } }
 static bool hasText(const olp::Draw& d, const std::string& s) { for (const olp::Item& it : d.items) if (it.k == 1 && it.s == s) return true; return false; }
 int main() {
-    C(std::string(olp::VERSION) == "1.0.0", "OptLeftLogic 1.0.0");
+    C(std::string(olp::VERSION) == "1.0.1", "OptLeftLogic 1.0.1");
+    C(olp::C_ZONE_PUT != olp::C_PUT && olp::C_ZONE_CALL != olp::C_CALL, "zone fill fainter than the badge colours");
     // the dealer file: 3650 .. 3675; the grid at 10:27 (the Rly top) and 10:46
     ovl::Hist H; const char* L[] = {
         "OVK|3650.00,3655.00,3660.00,3665.00,3670.00,3675.00",

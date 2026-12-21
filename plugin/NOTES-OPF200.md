@@ -32,3 +32,9 @@ interest and net GEX per strike (older readers ignore them). analytics/lra/deale
   dense rows (one tag under 26 px, text on key rows only under 14 px), an all-zero OI snapshot = no OI, the zone clamped under the title row,
   closes read from the extreme only, LRA_PFO_ no longer cleared every 10 s.
 - Not verified on his IRT yet: add the indicator once to each 3-minute price pane (it was removed from the charts on 12-11).
+
+## lsOptionsProfile 2.0.1 / OptLeftLogic 1.0.1 (2026-12-20 22:31 CT)
+Rassul 22:31: "can you make the put support more transparent and you dont need to place the putsupport price range label on top of the putsupport".
+- The zone fill is now 30% of the badge colour (C_ZONE_PUT 0x0A3B1C, C_ZONE_CALL 0x481414), still drawn translucent, so the candles show through; the key edge line (PS at the bottom of an up-wave zone, CR at the top of a down-wave zone) stays full colour.
+- The "low - high" price label above / below the zone is removed.
+- Tests: tests_optprofile/t_olp (version + zone colours). Small change: no separate review agent.
