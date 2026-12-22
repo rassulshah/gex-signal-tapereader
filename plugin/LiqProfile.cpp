@@ -112,7 +112,8 @@
 // was LQP_VERSION "1.1.0"   // (1.1.0: the target boxes beyond point 2 out to the 1.68 extension, LiqProfileLogic.h buildTargets)
 static const int LQC_GAP = 16;
 static const int LQC_HTF_LBL = 140;   // (1.10.0 review M2) room for Price Wave HTF's key-level labels between the last candle and the column (e.g. "PDH/ONH 7368.25")     // (1.10.0) the 3-hour chart's own space: the gap between the last candle and the column
-static const int LQC_COL_W = 150;   // (LiquidityColumn 1.13.0, Rassul 2026-12-20 "can both be the same and be around 150 each ?") the column's width asked from the Limit Profile (it accepts 90..240; was 210 from 1.7.0, 130 before)
+static const int LQC_COL_W = 112;   // (LiquidityColumn 1.14.0, Rassul 2026-12-21 16:31 CT "make the lqiudity profile 25%smaller") 150 -> 112
+// was static const int LQC_COL_W = 150;   // (LiquidityColumn 1.13.0, Rassul 2026-12-20 "can both be the same and be around 150 each ?") the column's width asked from the Limit Profile (it accepts 90..240; was 210 from 1.7.0, 130 before)
 #ifndef LQC_HOST_VERSION
 #define LQC_HOST_VERSION LQP_VERSION   // lsLiquidityColumn's own version (LiquidityColumn.cpp sets it)
 #endif

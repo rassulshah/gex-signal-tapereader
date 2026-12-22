@@ -48,7 +48,7 @@ int main() {
     LQState* S = static_cast<LQState*>(es.data);
     CHECK(S && S->keyed && S->dbo != nullptr && S->dboEvents == nEv && S->gaps == 0);
     CHECK(S && !S->writer);   // the foreign lock is fresh
-    { std::string v; CHECK(bb::bbGet(K("LRA_LCW_", es), v) && v.substr(v.find('|')) == "|150"); CHECK(!bb::bbGet(K("LRA_LVW_", es), v)); CHECK(!bb::bbGet(K("LRA_LCD_", es), v)); }
+    { std::string v; CHECK(bb::bbGet(K("LRA_LCW_", es), v) && v.substr(v.find('|')) == "|112"); CHECK(!bb::bbGet(K("LRA_LVW_", es), v)); CHECK(!bb::bbGet(K("LRA_LCD_", es), v)); }
     { std::string v; CHECK(bb::bbGet(K("LRA_PFP_", es), v) && !v.empty()); }   // the Levels Read still gets the wave
     // the profile: boxes 0 and 3 shown, the LPoc = 100.25 (the first highlighted box from the origin, its busiest price)
     CHECK(S && S->colOk && S->col.dir == 1 && S->view.shown[0] && S->view.shown[3] && S->view.nShown == 2 && S->view.lpoc == 103.5 && S->view.lpoc0 == 100.25 && S->view.first == 0);
@@ -70,7 +70,7 @@ int main() {
     // the status file (written by calc every 30 s: forced now)
     S->statusMs = -100000; mock::current = &es; x->calc(0);
     {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-180.txt");
-        CHECK(st.find("LiquidityColumn 1.13.0 (engine LiqProfile 1.15.0)") == 0 && st.find("COLUMN,Limit Profile slot 1500-1630") != std::string::npos);
+        CHECK(st.find("LiquidityColumn 1.14.0 (engine LiqProfile 1.15.0)") == 0 && st.find("COLUMN,Limit Profile slot 1500-1630") != std::string::npos);
         CHECK(st.find("box size = peak lots,normal box none yet (zone average)") != std::string::npos && st.find("s at a price,in a box (peak lots) after 30 s,") != std::string::npos);   // (1.4.0)
         CHECK(st.find(",peak lots 30 0 0 40 0 0 0 0,divisor 8.75 (zone average)") != std::string::npos);   // (1.4.0) 30 + 40 of 8 boxes
         CHECK(st.find("COLUMN_LPOC,103.50 box 3 (first highlighted 0) (80% rule: moved up from 100.25)") != std::string::npos && st.find("(another chart writes it)") != std::string::npos);

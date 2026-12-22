@@ -1,4 +1,4 @@
-// t_kol.cpp - KeyOptLogic 1.0.0 (Limit Profile 2.97.0): PS / CR on the Key Levels badges.
+// t_kol.cpp - KeyOptLogic 1.1.0 (Limit Profile 2.98.0: the typical strike near price; 1.0.0 = 2.97.0): PS / CR on the Key Levels badges.
 // The fixtures are the real 12-21 MenthorQ dealer files (ES grid 2:12 PM, GC 2:08 PM) behind the approved mockup
 // (key-levels-psl-crl-mockup.html): ES AsiaHI PS 9.6x (7400), LonLO PS 1.9x, PHL PS 1.5x, PFH... PS 2.0x (7380), ONH/LonHI CR 1.6x;
 // GC ONL/PHL/LonLO CR 4.8x (3650).
@@ -22,15 +22,15 @@ int main() {
         const std::vector<double> L = { 7383.75, 7391.0, 7402.5, 7404.5, 7412.75, 7417.25, 7418.0 };   // PFH/PDH/VAH/PWH LonLO AsiaHI PHL Open PHH ONH/LonHI
         const std::vector<kol::Chip> C = kol::assign(G, L, 7410.25);
         CHECK(C.size() == L.size(), "one chip per level");
-        CHECK(C[0].on && C[0].ps && C[0].k == 7380 && approx(C[0].ratio, 2.0) && C[0].show(), "PFH... PS 2.0x at 7380 (around the level, not the nearest 7385)");
-        CHECK(C[1].on && C[1].ps && C[1].k == 7390 && approx(C[1].ratio, 1.9) && C[1].show(), "LonLO PS 1.9x at 7390");
-        CHECK(C[2].on && C[2].ps && C[2].k == 7400 && approx(C[2].ratio, 9.6) && C[2].show(), "AsiaHI PS 9.6x at 7400");
+        CHECK(C[0].on && C[0].ps && C[0].k == 7380 && approx(C[0].ratio, 1.3) && !C[0].show(), "(1.1.0) PFH... 7380 (around the level, not the nearest 7385) only 1.3x the strikes near price: no line");
+        CHECK(C[1].on && C[1].ps && C[1].k == 7390 && approx(C[1].ratio, 1.3) && !C[1].show(), "(1.1.0) LonLO 7390 1.3x: no line");
+        CHECK(C[2].on && C[2].ps && C[2].k == 7400 && approx(C[2].ratio, 6.4) && C[2].show() && approx(C[2].typical, 4926, 1.0), "(1.1.0) AsiaHI PS 6.4x at 7400 (typical put near price 4,926: 7375-7450)");
         CHECK(C[2].interest == 31492 && C[2].oi == 23069 && C[2].vol == 8423, "7400 puts = OI 23,069 + today 8,423");
-        CHECK(C[3].on && C[3].k == 7405 && kol::ratioText(C[3]) == "1.5x" && C[3].show(), "PHL PS 1.5x at 7405 (7400 belongs to AsiaHI, the nearer level)");
-        CHECK(C[4].on && !C[4].ps && C[4].k == 7415 && approx(C[4].ratio, 1.3) && !C[4].show(), "Open CR 1.3x at 7415: no line (7410 is at / under price, not resistance)");
+        CHECK(C[3].on && C[3].k == 7405 && kol::ratioText(C[3]) == "1.0x" && !C[3].show(), "PHL 7405 (7400 belongs to AsiaHI, the nearer level) 1.0x: no line");
+        CHECK(C[4].on && !C[4].ps && C[4].k == 7415 && approx(C[4].ratio, 0.9) && !C[4].show(), "Open CR 0.9x at 7415: no line (7410 is at / under price, not resistance)");
         CHECK(!C[5].on, "PHH: 7415 went to Open (tie, the first level), 7420 to ONH/LonHI (nearer) - nothing left");
-        CHECK(C[6].on && !C[6].ps && C[6].k == 7420 && approx(C[6].ratio, 1.6) && C[6].show(), "ONH/LonHI CR 1.6x at 7420");
-        CHECK(kol::label(C[2]) == "PS" && kol::label(C[6]) == "CR" && kol::ratioText(C[2]) == "9.6x", "texts: PS / CR and the ratio");
+        CHECK(C[6].on && !C[6].ps && C[6].k == 7420 && approx(C[6].ratio, 1.1) && !C[6].show() && approx(C[6].typical, 6662, 1.0), "(1.1.0) ONH/LonHI 7420 1.1x the calls near price (6,662): no line");
+        CHECK(kol::label(C[2]) == "PS" && kol::label(C[6]) == "CR" && kol::ratioText(C[2]) == "6.4x", "texts: PS / CR and the ratio");
         CHECK(kol::amountText(C[2].interest) == "31k" && kol::amountText(C[1].interest) == "6.2k" && kol::amountText(C[6].interest) == "7.3k", "amounts 31k / 6.2k / 7.3k");
         CHECK(!kol::vOverOi(C[2]) && kol::vOverOi(C[1]) && kol::vOverOi(C[3]) && kol::vOverOi(C[6]) && kol::vOverOi(C[0]), "V>OI: 7400 no (8.4k vs 23k OI), LonLO / PHL / ONH / PFH yes");
         std::vector<double> L2 = L; L2[1] = std::nan(""); const std::vector<kol::Chip> C2 = kol::assign(G, L2, 7410.25);
@@ -40,12 +40,12 @@ int main() {
         CHECK(G.ok(), "GC grid parsed");
         const std::vector<double> L = { 3632.7, 3644.2, 3651.1, 3658.3, 3661.6 };   // PWL PFL/PDL/VAL ONL/PHL/LonLO Open AsiaLO
         const std::vector<kol::Chip> C = kol::assign(G, L, 3636.1);
-        CHECK(C[0].on && C[0].ps && C[0].k == 3630 && approx(C[0].ratio, 1.1) && !C[0].show(), "PWL PS 1.1x: no line");
+        CHECK(C[0].on && C[0].ps && C[0].k == 3630 && approx(C[0].ratio, 1.0) && !C[0].show(), "PWL PS 1.0x: no line");
         CHECK(C[1].on && !C[1].ps && C[1].k == 3640 && !C[1].show(), "PFL/PDL/VAL CR 0.7x: no line");
-        CHECK(C[2].on && !C[2].ps && C[2].k == 3650 && approx(C[2].ratio, 4.8) && C[2].show() && C[2].interest == 1135, "ONL/PHL/LonLO CR 4.8x (1,135 calls at 3650)");
+        CHECK(C[2].on && !C[2].ps && C[2].k == 3650 && approx(C[2].ratio, 5.2) && C[2].show() && C[2].interest == 1135, "(1.1.0) ONL/PHL/LonLO CR 5.2x (1,135 calls at 3650 vs 218 near price)");
         CHECK(C[3].on && C[3].k == 3655 && !C[3].show(), "Open CR 0.4x (3660 went to AsiaLO, nearer)");
         CHECK(kol::amountText(C[2].interest) == "1.1k" && !kol::vOverOi(C[2]), "GC 3650: 1.1k, no V>OI (337 vs 798 OI)");
-        CHECK(C[4].on && C[4].k == 3665 && approx(C[4].ratio, 1.4) && !C[4].show(), "AsiaLO CR 1.4x: no line");
+        CHECK(C[4].on && C[4].k == 3665 && approx(C[4].ratio, 1.5) && C[4].show(), "(1.1.0) AsiaLO CR 1.5x: shown (the calls near price are thin)");
         const std::vector<kol::Chip> D = kol::assign(G, L, 3655.0);   // price moved up: PWL / PFL / ONL are now support
         CHECK(D[2].on && D[2].ps && D[2].k == 3650, "price above the level -> PS from the puts (3650 puts)");
     }

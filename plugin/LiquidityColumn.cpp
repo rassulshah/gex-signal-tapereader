@@ -1,8 +1,11 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.13.0  (2026-12-20)
-// gex-build reads the version from this line:  p->setVersion("1.13.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.14.0  (2026-12-21)
+// gex-build reads the version from this line:  p->setVersion("1.14.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.14.0 (2026-12-21 Rassul 16:31 CT "make the lqiudity profile 25%smaller and this options key levels profile bigger 25%", 17:11 "build"):
+//          the column asks the Limit Profile for 112 px (was 150; it accepts 90..240) - the Levels Profile (Limit Profile 2.98.0) takes 250 px
+//          right of it. The bars keep W - 70 (42 px); a row's "lots \xB7 time" is fitted to it (lcFit) as before. Nothing else changes.
 //   1.13.0 (2026-12-20 Rassul 22:28 CT "now PS and CR should only be in the options profile", 22:29 "also , did you reduce the size of the
 //          liqudity column yet ?" - the 150 px plan from "can both be the same and be around 150 each ?  adjust the lqiudity and levels badges as
 //          needed"; mockup column-widths v2): the column is 150 px wide (was 210; the Limit Profile accepts 90..240) and draws NO PS / CR labels
@@ -90,5 +93,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.13.0"   // was "1.12.0"
+#define LQC_HOST_VERSION "1.14.0"   // was "1.13.0"   // was "1.12.0"
 #include "LiqProfile.cpp"

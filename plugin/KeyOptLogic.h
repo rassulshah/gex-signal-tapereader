@@ -1,4 +1,4 @@
-// KeyOptLogic.h 1.0.0 (2026-12-21, Limit Profile 2.97.0) - PS / CR on the Key Levels badges: the put interest (support) under a key
+// KeyOptLogic.h 1.1.0 (2026-12-21, Limit Profile 2.98.0; 1.0.0 = 2.97.0) - PS / CR on the Key Levels badges: the put interest (support) under a key
 // level below price, the call interest (resistance) at a key level above price, from MenthorQ's open interest + today's volume.
 // Rassul 2026-12-21 14:23 CT "do you already identify put and call interest at major key levels ?", 14:26 "maybe we can call the badge
 // PS-L and CR-L .. show mockup", 14:39 "just keep PS and CR instead of PS-L ... since you will use the levels profile to show the levels
@@ -12,8 +12,11 @@
 //   strikes   every MenthorQ strike within ONE strike step of the level (5 in ES / GC), only strikes below price for PS / above price
 //             for CR (a wall at the current price is neither); a strike belongs to ONE level - the nearest (ties: the first level)
 //   interest  open interest (OVOP / OVOC, all expiries) + today's volume (puts = OVP, calls = OVH - OVP) of the newest grid
-//   ratio     the level's biggest owned strike / the median interest of the strikes with interest on that side (the grid's strikes
-//             near price, dealer_irt OVK); shown at 1.5x or more (the rounded ratio, so a "1.5x" is never hidden)
+//   ratio     the level's biggest owned strike / the median interest on that side of the strikes NEAR PRICE (within NEAR_STEPS = 8
+//             strike steps; 1.1.0, Rassul 2026-12-21 18:01 CT "why are there so many PS and CR ?" -> his pick "Near price": against the
+//             whole MenthorQ list the small far strikes made nearly every strike near price 1.8-2.1x, so every level had a badge; near price
+//             only a real wall stands out - ES 12-21 2:33 PM: AsiaHI 7400 6.1x, the others 1.0-1.3x); shown at 1.5x or more (the rounded
+//             ratio, so a "1.5x" is never hidden)
 //   fresh     nothing while MenthorQ is signed out or the grid is over 30 min old in market hours (the Options columns' rule:
 //             after 15:15 CT / weekends a grid from 13:00+ of the last trading day is the close, not stale)
 // File rows (LRA-Dealer-<MKT>.csv, dealer_irt.py file 2.5 / 2.6): OVK|k,k,..  OVH|sod|date|vol,..  OVP|sod|date|puts,..  (one pair per
@@ -33,12 +36,13 @@
 
 namespace kol {
 
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";   // was "1.0.0" (2.97.0: the typical strike = the whole list)
 static const size_t MAX_K = 200;
 static const double SHOW_X = 1.5;              // the rounded ratio that shows the line
 static const double HIDE_X = 1.3;              // (review) a shown line stays down to this rounded ratio
 static const double SIDE_DEAD = 0.2;           // (review) strike steps: inside this distance a level keeps its previous side
 static const long long STALE_S = 1800;         // 30 min (the Options columns' mqStale)
+static const int NEAR_STEPS = 8;               // (1.1.0) the typical strike: the strikes within 8 strike steps of price
 
 inline long long daysFromCivil(int y, int m, int d)   // days since 1970-01-01 (Howard Hinnant)
 {
@@ -150,7 +154,9 @@ inline std::vector<Chip> assign(const Grid& G, const std::vector<double>& levels
     std::vector<double> putI(n), callI(n);
     for (size_t i = 0; i < n; ++i) { putI[i] = std::max(0.0, G.oiP[i]) + std::max(0.0, G.put[i]);
         callI[i] = std::max(0.0, G.oiC[i]) + std::max(0.0, G.vol[i] - G.put[i]); }
-    const double typP = median(putI), typC = median(callI);
+    std::vector<double> nP, nC;   // (1.1.0) the typical strike near price (the whole list made every strike near price look big)
+    for (size_t i = 0; i < n; ++i) if (std::fabs(G.k[i] - price) <= NEAR_STEPS * step + step * 1e-6) { nP.push_back(putI[i]); nC.push_back(callI[i]); }
+    const double typP = median(nP), typC = median(nC);
     const double eps = step * 1e-6;
     std::vector<char> isPs(levels.size(), 0);
     for (size_t L = 0; L < levels.size(); ++L) { if (!std::isfinite(levels[L])) continue;
