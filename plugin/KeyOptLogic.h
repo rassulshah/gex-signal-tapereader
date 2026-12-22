@@ -15,7 +15,7 @@
 //   ratio     the level's biggest owned strike / the median interest on that side of the strikes NEAR PRICE (within NEAR_STEPS = 8
 //             strike steps; 1.1.0, Rassul 2026-12-21 18:01 CT "why are there so many PS and CR ?" -> his pick "Near price": against the
 //             whole MenthorQ list the small far strikes made nearly every strike near price 1.8-2.1x, so every level had a badge; near price
-//             only a real wall stands out - ES 12-21 2:33 PM: AsiaHI 7400 6.1x, the others 1.0-1.3x); shown at 1.5x or more (the rounded
+//             only a real wall stands out - ES 12-21 2:33 PM: AsiaHI 7400 5.8x, the others 1.0-1.3x); shown at 1.5x or more (the rounded
 //             ratio, so a "1.5x" is never hidden)
 //   fresh     nothing while MenthorQ is signed out or the grid is over 30 min old in market hours (the Options columns' rule:
 //             after 15:15 CT / weekends a grid from 13:00+ of the last trading day is the close, not stale)

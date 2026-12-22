@@ -2650,9 +2650,8 @@ int HodLod::draw(void)
             nlSegs2.back().tag = st ? "swept" : "stops"; nlSegs2.back().tagCol = stp::C_SWEPT2;   // (2.57.0, 19:09 "show it like PDL stops but put stops dimmer smaller") inside the chip, 8 pt, dim
         }
         nowl::Draw D; if (!nlSegs2.empty() && r - l >= 40) D = nowl::layout(nlSegs2, meas, HB.ok ? (HB.l + HB.r) / 2 : (S->cbbOk ? (S->cbbBox.l + S->cbbBox.r) / 2 : cx), nowB, l, r, 10);   // (2.55.0, Rassul 16:08 "update Vob Watch to Next and center it") centred on the box   // (2.50.0) the Level line flush left ON the box (its left edge = the box's)
-        if (D.ok && HB.ok) {   // (2.64.0, Rassul 13:35 "align next with the left side of the box") the Level line's left edge = the box's (it stays inside [l, r])
-            int dx = HB.l - D.l; if (D.r + dx > r) dx = r - D.r; if (D.l + dx < l) dx = l - D.l;
-            if (dx) { for (nowl::Item& it : D.items) { it.l += dx; it.r += dx; } D.l += dx; D.r += dx; } }
+        // (2.70.3, Rassul 2026-12-21 18:10 CT "move the nearest stop level to the center of the hod lod box") the Level line stays centred on the
+        // box (nowl::layout above, inside [l, r]); the 2.64.0 shift to the box's left edge (Rassul 13:35 "align next with the left side of the box") is gone
         const int yB = nowB, yT = D.ok ? D.t : yB - 18;
         const int gLeft = (G.pill || G.exp) ? (std::min)(G.l, G.pill ? G.pillL : G.expL) : G.l;   // (2.39.1) the pill / 0DTE at the far left
         if (gmDrawn && !(yT > (int)pane.top + 24) && !stripOk) { stripBox = hl::Box{ gLeft, G.t, G.r, G.b }; stripOk = true; }
@@ -2984,6 +2983,6 @@ extern "C" cppExtension *CreateExtension(void)
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | INSTRUMENT_SCALE | ((HL_HOVERS || HL_PRE_HOVER) ? TRACK_MOUSE : 0));   // (2.6.0) TRACK_MOUSE for the Pre row's hover only   // (2.4.6) no TRACK_MOUSE while the hovers are off   // (2.1.0) TRACK_MOUSE: the GEX row's hover
     p->setDescription("LRA HOD / LOD: one compact table - Regime, the RTH hours and the options expiry; Expected (1st / 2nd time and their odds) and Actual (the extreme with its IN odds), a thin grey separator between the 1st and 2nd columns; the version small at the right of the top line (2.12.0: no Q-Scores, no 1ST / 2ND row, no Est row, no expiry footer). GEX: the strikes where a reaction can occur (top 3 abs GEX within 1 expected move or growing, from LRA-GexNodes-<MKT>.csv) - mouse over the row for the detail. A projection line from the 1st extreme to the target with its label on the arrowhead. The 1st Extreme model runs in the background (its call box on the candle). Use Settings > Position to place it. Reg / trend top right; Gex S/R = the 3 biggest abs-GEX strikes from the RTH open up to 1.38x the 1D Max (red) and down to 1.38x the 1D Min (green). 2.4.0: Reg = price vs the MenthorQ HVL the Dealer Profile draws; stale data reads STALE (Reg / Q / Gex row), never as live. 2.6.0: the Pre row - the pre-open MBO book (bids vs offers near price in the last N minutes before the open, the share that stayed, the opening imbalance) and an untested lean for the day's first extreme, shown from 30 min before the open to 60 min after; mouse over it for the detail.");
-    p->setVersion("2.70.2");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
+    p->setVersion("2.70.3");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
     return p;
 }
