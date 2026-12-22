@@ -14,7 +14,8 @@ symbol in its database (proven 20:49: OptProbe found G4TZ6 P3630 last 16.60 bid 
 ## The chain
 1. The reader (1.6.0) writes `lsFlexLevels\LRA-OptSymbols-GC-next.txt` after 4:05 PM CT (and at start): the weeklies of the next TWO trading
    days (the second covers the hours after the first expires at 12:30 PM until the evening import), the strike nearest the futures price and
-   60 each side, call and put: 484 lines like `G4TZ6 P3640` (Rithmic's own symbols, one space). Price: the newest IRT stream file of gold,
+   30 each side (Rassul 22:09 "keep it practical to the strikes we need": +-$150 on gold; the reads use +-20 at most), call and put:
+   244 lines like `G4TZ6 P3640` (Rithmic's own symbols, one space). Price: the newest IRT stream file of gold,
    else the last close in `lsFlexLevels\ChartView\GC_*.json`. Week number = the n-th such weekday of the month (G5TZ6 = the 5th Tuesday).
 2. Rassul imports it: Data -> Import Data -> Ticker Symbols. Instrument Defaults must be Future Option / COMEX / session 31 (set 20:14).
 3. lsOptionsProfile 2.4.0 on the first gold chart (bar size up to an hour) = the market's FEED OWNER:
@@ -54,7 +55,7 @@ N8 (--excel reads IRT files at the Excel pace), N9, N10 (other markets' codes un
   t_opf_host 33/0 - ASan / UBSan, -Werror. MinGW against the real irtsdk.h: 0 errors, 0 warnings; clang -fms-extensions with _MSC_VER (the
   __try branches): 0 errors.
 - test_reader_160 ALL PASS (helpers; file mode on the plugin's own output fx_irt/snap1..5 from gen_irt.cpp: sold at the bid, bought at the
-  ask, a minute gap = unknown, each write counted once, F / M lines, trade log, an Excel-era file ignored, the import list (484 CRLF
+  ask, a minute gap = unknown, each write counted once, F / M lines, trade log, an Excel-era file ignored, the import list (244 CRLF
   lines), the price fallbacks, Saturday / Thursday evening lists; a start with blank volumes; a malformed strike; --excel with gold from
   IRT: the GC Excel board left alone, ES read),
   test_reader_150 / 140c / flow ALL PASS.
