@@ -151,6 +151,16 @@ int main() {
         CHECK(wmax > 0 && wmax <= b.R - b.L - 12, "a long level name: the read line stays inside the column"); }
     {   kol::Grid gs = G; gs.src = "SPX"; lvp::In b = in; b.G = &gs; const lvp::Out q = lvp::layout(b, lv, yOf, tw);   // (2026-12-22) the SPX chain is named in the header
         CHECK(textAt(q, "SPX 2:33 PM", 29) && !textAt(q, "MenthorQ 2:33 PM", 29) && q.items.size() == o.items.size(), "header: SPX + the grid time"); }
+    {   // (2026-12-22 15:46, his screenshot: "153.3k" under "V>OI") SPX amounts never run into the tags, at his column's real text widths
+        kol::Grid gs; gs.key = in.G->key; gs.src = "SPX"; const double kk[] = { 7352, 7357, 7362, 7367, 7372, 7377, 7382, 7387, 7392, 7397, 7402 };
+        for (double k : kk) { gs.k.push_back(k); gs.put.push_back(k == 7367 ? 258293 : 45941); gs.vol.push_back(k == 7367 ? 434047 : k == 7392 ? 160147 : 91882); gs.oiP.push_back(k == 7367 ? 143613 : 2693); gs.oiC.push_back(k == 7392 ? 82050 : 6519); }
+        auto tws = [](const std::string& t, int, bool) { double w = 0; for (char c : t) w += c == '.' || c == ',' ? 3.5 : c == 'I' ? 4 : c >= '0' && c <= '9' ? 7 : c == 'm' || c == 'M' ? 10 : c == 'O' ? 9 : 8; return (int)std::ceil(w); };
+        auto yS = [](double p) { return (int)std::lround(90 + (7404 - p) / 56 * 620); };
+        lvp::In b = in; b.G = &gs; b.off = 0; b.last = 7390; b.head.clear(); const kol::Walls w = kol::walls(gs, {}, 7390); b.ps = w.ps.c; b.cr = w.cr.c;
+        const lvp::Out q = lvp::layout(b, std::vector<lvp::Lvl>(), yS, tws); int amts = 0, bad = 0; bool shortK = false;
+        for (const lvp::Item& a : q.items) if (a.k == 1 && a.align == 1) { ++amts; if (a.s == "46k") shortK = true;
+            for (const lvp::Item& t : q.items) if (t.k == 1 && t.align == 0 && (t.s == "V>OI" || t.s == "mOI") && std::abs(t.t - a.t) < 14 && t.l + tws(t.s, 10, false) + 3 > a.l - tws(a.s, 10, false)) ++bad; }
+        CHECK(q.ok && amts == 11 && q.voi >= 1 && q.moi == 2 && bad == 0, "no amount touches a tag"); (void)shortK; }
     std::printf("t_lvp: %d pass, %d fail\n", pass, fail);
     return fail ? 1 : 0;
 }

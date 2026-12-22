@@ -67,6 +67,18 @@ inline std::string sourceName(const std::string& ln)
     for (char c : s) if (c < 'A' || c > 'Z') return std::string();
     return s;
 }
+// (2026-12-22, Rassul 15:46: the column went blank 30 minutes after the close) usable now? Under 30 minutes old, or MenthorQ is closed and the grid is
+// the last day's close (13:00 CT or later) - the Levels Profile's rule (kol::fresh). Keys = ovl::ctKey (Central)
+inline bool usable(long long gridKey, long long nowKey)
+{
+    if (gridKey <= 0 || nowKey <= 0) return false;
+    if (nowKey - gridKey < 1800) return true;                                   // (a grid a little ahead of the PC's clock counts as new)
+    const long long dN = nowKey / 86400, sN = nowKey % 86400, dG = gridKey / 86400, sG = gridKey % 86400;
+    auto wd = [](long long d) { return (int)(((d % 7) + 11) % 7); };            // 0 = Sunday (day 0 = 1970-01-01, a Thursday)
+    const bool wkNow = wd(dN) >= 1 && wd(dN) <= 5, open = wkNow && sN >= 8 * 3600 + 30 * 60 && sN < 15 * 3600 + 15 * 60;
+    long long last = dN; if (!(wkNow && sN >= 15 * 3600)) { last = dN - 1; while (wd(last) == 0 || wd(last) == 6) --last; }
+    return !open && dG == last && sG >= 13 * 3600;
+}
 struct Snap { bool ok = false; long long t = 0; std::vector<double> putOI, callOI, gex; };
 
 // one OVOP / OVOC / OVG line into N (aligned with H.k); returns false when the line is one of them but unusable (N keeps what it had)
@@ -97,7 +109,7 @@ struct Row {
 };
 struct Out {
     bool ok = false; std::string why = "not built";
-    int dir = 0; long long tExt = 0; bool oiOk = false;
+    int dir = 0; long long tExt = 0; bool oiOk = false, baseOk = false;   // baseOk: (2026-12-22) a grid at / before the extreme exists (the "added" numbers are real)
     std::vector<Row> rows;                      // price order (low to high)
     int ps = -1, cr = -1, oiMax = -1, gMax = -1;
     int test = -1;                              // (1.3.0) the CR test (up wave) / PS test (down wave) strike's row (-1: none, or not a row)
@@ -140,7 +152,7 @@ inline Out build(const ovl::Hist& H, const Snap& N, long long tExt, double off, 
     if (H.p.size() != H.v.size() || H.p[n].size() != H.k.size()) { o.why = "the dealer file has no puts split (OVP rows)"; return o; }
     int b = -1; for (int i = (int)H.t.size() - 1; i >= 0; --i) if (H.t[(size_t)i] <= tExt) { b = i; break; }
     const bool baseOk = b >= 0 && H.p[(size_t)b].size() == H.k.size();
-    o.dir = dir; o.tExt = tExt;
+    o.dir = dir; o.tExt = tExt; o.baseOk = baseOk;
     o.oiOk = N.ok && N.putOI.size() == H.k.size() && std::llabs(N.t - H.t[n]) <= SNAP_MAX_LAG_S;
     if (o.oiOk) { double sum = 0; for (size_t i = 0; i < N.putOI.size(); ++i) sum += N.putOI[i] + N.callOI[i]; if (!(sum > 0)) o.oiOk = false; }   // (review) an all-zero snapshot = no OI
     double step = 0; for (size_t i = 1; i < H.k.size(); ++i) { const double d = H.k[i] - H.k[i - 1]; if (d > 1e-9 && (step <= 0 || d < step)) step = d; }
@@ -263,6 +275,31 @@ static const int READ_LH = 18;                  // (1.1.0) one read line
 // (1.3.0, Rassul 11:45-11:56: put writing = puts SOLD with today's volume above the open interest at the strike) the line under the verdict:
 // up wave "PS writing likely \xB7 vol 1.6x OI ?" (green) when the key strike's put volume today is over its open interest and the puts line
 // (lineTone) is green, else "PS vol 0.1x OI \xB7 no writing ?" (grey); down wave "CR ..." with the calls (writing likely = red). Empty: no key strike.
+// (2026-12-22, Rassul 15:48 CT "dont forget to update the reads at the top also") the read under the title from the same MenthorQ rows (SPX / NDX or the
+// future's own chain), without the Rithmic stream:
+//   1  ES / NQ only (measured there; "?"): "PS Reinforced ?" = the puts at PS grew 2%+ of its interest since the high AND today's puts are over its open
+//      interest (held 60% of 38%+ pullbacks, 50% expected; Sep 28 - Dec 18, the futures' own chains), else "PS Not Reinforced ?". Down wave: CR, calls.
+//   2  "PS 7367 3.5x \xB7 22.3 pts" and the CR line, as the Levels Profile's read
+//   3  "Puts at PS +34% \xB7 1.5x OI": what grew since the extreme (of the strike's interest then), today's volume v its open interest
+struct TopRead { std::string verdict, ps, cr, grow; int tone = 0; double grew = 0, voi = 0; };   // tone: +1 green, -1 red, 0 grey
+inline TopRead topRead(const Out& o, bool measured, double price, int dec)
+{
+    TopRead t; if (!o.ok || o.dir == 0) return t;
+    auto wall = [&](int i, const char* nm) -> std::string { if (i < 0 || (size_t)i >= o.rows.size()) return std::string(nm) + " none in this move";
+        const Row& r = o.rows[(size_t)i]; const std::string rt = keyRatioText(o, i); std::string s = std::string(nm) + " " + strikeText(r.k) + (rt.empty() ? std::string() : " " + rt);
+        if (std::isfinite(price)) s += " \xB7 " + priceText(std::fabs(r.px - price), std::max(0, std::min(5, dec))) + " pts";
+        return s; };
+    t.ps = wall(o.ps, "PS"); t.cr = wall(o.cr, "CR");
+    const bool up = o.dir > 0; const int k = up ? o.ps : o.cr; if (k < 0 || (size_t)k >= o.rows.size() || !o.oiOk || !o.baseOk) return t;
+    const Row& r = o.rows[(size_t)k]; const double vol = up ? r.putVol : r.callVol, oi = up ? r.putOI : r.callOI, add = up ? r.putAdd : r.callAdd, was = oi + vol - add;
+    if (!(was > 0)) return t;
+    t.grew = 100.0 * add / was; t.voi = oi > 0 ? vol / oi : 0;
+    char b[96]; if (oi > 0) std::snprintf(b, sizeof b, "%s at %s +%.0f%% \xB7 %.1fx OI", up ? "Puts" : "Calls", up ? "PS" : "CR", t.grew, t.voi);
+    else std::snprintf(b, sizeof b, "%s at %s +%.0f%% \xB7 all new", up ? "Puts" : "Calls", up ? "PS" : "CR", t.grew);
+    t.grow = b;
+    if (measured) { const bool re = t.grew >= 2.0 && vol > oi; t.verdict = std::string(up ? "PS" : "CR") + (re ? " Reinforced ?" : " Not Reinforced ?"); t.tone = re ? (up ? 1 : -1) : 0; }
+    return t;
+}
 inline std::pair<std::string, int> writingText(const Out& o, int lineTone)
 {
     if (!o.ok || o.dir == 0 || !o.oiOk) return std::make_pair(std::string(), 0);   // (REVIEW-233 M4) no OI snapshot: no "vol new" claim

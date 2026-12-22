@@ -127,9 +127,11 @@ inline Col added(const Hist& H, long long tExt, double off)
     return c;
 }
 
-inline std::string amountText(double v)   // "17.8k" from 10,000 up, "4,486" below
+inline std::string amountText(double v)   // "153k" from 100,000 up (2026-12-22: SPX's "153.3k" ran into the tags), "17.8k" from 10,000, "4,486" below
 {
     char b[32]; const long long n = (long long)std::llround(v);
+    if (n >= 999500) { std::snprintf(b, sizeof b, "%.1fM", (double)n / 1000000.0); return b; }
+    if (n >= 99950) { std::snprintf(b, sizeof b, "%.0fk", (double)n / 1000.0); return b; }
     if (n >= 10000) { std::snprintf(b, sizeof b, "%.1fk", (double)n / 1000.0); return b; }
     if (n >= 1000) { std::snprintf(b, sizeof b, "%lld,%03lld", n / 1000, n % 1000); return b; }
     std::snprintf(b, sizeof b, "%lld", n < 0 ? 0 : n); return b;

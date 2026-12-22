@@ -135,7 +135,7 @@ struct OPCtx { int dir = 0; double org = 0, ext = 0; long long extDt = 0; std::s
 struct OPState {
     std::string mkt, sym, chart, root; long spb = 0;
     std::string path; long long stamp = -2, checkMs = -100000, statusMs = -100000, clearMs = -100000;
-    ovl::Hist H; olp::Snap N; dl::Data D; bool ovBad = false; int snapBad = 0; std::string src;   // src: (2026-12-22) "SPX" / "NDX" = the index chain's rows (OVSRC)
+    ovl::Hist H; olp::Snap N; dl::Data D; bool ovBad = false, usable = false; int snapBad = 0; std::string src; olp::TopRead top;   // src: (2026-12-22) "SPX" / "NDX" = the index chain's rows (OVSRC)
     long nbOff = -1; long long stampOff = -3; double off = 0; bool offOk = false; std::string offWhy;
     OPCtx ctx; long nbSeen = -1; long long nbChgMs = 0;
     long long ageMin = -1; double atr = 0, px = 0; long long tExt = 0; int iExt = -1;
@@ -645,6 +645,7 @@ void OptionsProfile::status(OPState& S, long long nowMs)
       << "OFFSET," << S.off << (S.offOk ? std::string() : " (refused: " + S.offWhy + ")") << "\n"
       << "WAVE," << S.ctx.src << ",extreme bar " << S.iExt << ",since " << (S.tExt > 0 ? olp::clock12(S.tExt) : std::string("-")) << ",ATR " << S.atr << ",price " << S.px << "\n"
       << "OUT," << olp::statusText(S.out, dec) << "\n"
+      << "READ_TOP," << (S.top.verdict.empty() ? std::string("-") : S.top.verdict) << "," << S.top.ps << "," << S.top.cr << "," << S.top.grow << "\n"
       << "MQ_AGE_MIN," << S.ageMin << "\n"
       << "FEED," << (!S.feedOn ? std::string("off") : S.feedOwner ? std::string("writing ") + (S.feedFile.empty() ? std::string("nothing") : S.feedFile)
                     : feedOwners().count(S.mkt) ? std::string("not this chart (another ") + S.mkt + " chart writes it)"
@@ -705,7 +706,8 @@ void OptionsProfile::pump()
             localtime_r(&tn, &lt);
 #endif
             const long long nk = ovl::ctKey(lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, (long long)lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec);
-            ageMin = nk >= S->H.t.back() ? (nk - S->H.t.back()) / 60 : 0; }
+            ageMin = nk >= S->H.t.back() ? (nk - S->H.t.back()) / 60 : 0; S->usable = olp::usable(S->H.t.back(), nk); }
+        else S->usable = false;
         S->ageMin = ageMin; }
     char sig[256]; std::snprintf(sig, sizeof sig, "%lld|%lld|%.10g|%d|%.10g|%.10g|%lld|%.10g|%d|%.10g|%.10g|%.10g", S->stamp, S->H.ok() ? S->H.t.back() : 0LL, S->px, S->ctx.dir, S->ctx.org, S->ctx.ext, S->tExt, S->off, S->offOk ? 1 : 0, S->atr, S->xClose, S->cx);
     if (sig != S->outSig) {
@@ -744,14 +746,24 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         {   std::string v; bb::Rect r;
             if (!S->sym.empty() && bb::bbGet(bb::key("LRA_ECR_", S->sym, S->spb, S->chart), v) && bb::decBanner(v, now, r) && r.l < L + olp::COL_W && r.r > L && r.t <= top + 40 && r.b < bot - 200)
                 S->ecBottom = r.b + 2; }
-        const bool stale = S->ageMin < 0 || S->ageMin >= 30;
+        const bool stale = !S->usable;   // (2026-12-22) was: 30+ minutes old, also after the close
         const std::string noData = S->ageMin < 0 ? std::string("no MenthorQ options data") : stale ? "MenthorQ data " + std::to_string(S->ageMin) + " min old" : std::string();
         auto yOf = [&](double p) { PNT q; q.set((int)nb - 1, (float)p); return (int)q.v; };
         auto keep = [&](int l, int t, int r, int b) { return !(tblOn && bdk::hitsTable(tbl, l, t, r, b)); };
         auto parts = [&](int l, int t, int r, int b) { std::vector<std::vector<int> > v; bdk::Box out[4]; const int n = tblOn ? bdk::rectParts(tbl, bdk::mk(l, t, r, b), out) : 0;
             if (!tblOn) v.push_back(std::vector<int>{ l, t, r, b }); else for (int k = 0; k < n; ++k) v.push_back(std::vector<int>{ out[k].l, out[k].t, out[k].r, out[k].b }); return v; };
-        olp::HeadRead hr;   // (2.5.0) off without the Rithmic read
-#if OPF_RITHMIC
+        olp::HeadRead hr;
+#if !OPF_RITHMIC
+        // (2026-12-22) the read at the top from MenthorQ's rows: green dot = data under 30 minutes old, amber = the closing data / nothing usable
+        hr.on = true; hr.showStatus = false; hr.dot = !stale && S->ageMin >= 0 && S->ageMin < 30 ? olp::C_PUT : olp::C_AMBER;
+        S->top = olp::TopRead();
+        if (!stale && S->out.ok) {
+            const int rdec = S->mkt == "GC" ? 1 : S->mkt == "HG" || S->mkt == "NG" ? 3 : S->mkt == "EU" ? 4 : 2;
+            S->top = olp::topRead(S->out, S->mkt == "ES" || S->mkt == "NQ", S->px, rdec);
+            if (!S->top.verdict.empty()) { hr.lines.push_back(std::make_pair(S->top.verdict, S->top.tone > 0 ? olp::C_PUT : S->top.tone < 0 ? olp::C_CALL : olp::C_TXT)); hr.sepAfter = 0; }
+            hr.lines.push_back(std::make_pair(S->top.ps, S->out.ps >= 0 ? olp::C_PUT : olp::C_MUT)); hr.lines.push_back(std::make_pair(S->top.cr, S->out.cr >= 0 ? olp::C_CALL : olp::C_MUT));
+            if (!S->top.grow.empty()) hr.lines.push_back(std::make_pair(S->top.grow, olp::C_TXT)); }
+#else
         hr.on = true;   // (2.1.0) the read: green dot + "Ready" and the lines, or an amber dot + what to fix
         if (S->read.ready) { hr.dot = olp::C_PUT; hr.statusCol = olp::C_PUT; hr.status = S->read.status; hr.showStatus = false;   // (2.3.0) the green dot by the title, no "Ready" line
             auto col = [](int t) { return t > 0 ? olp::C_PUT : t < 0 ? olp::C_CALL : olp::C_MUT; };

@@ -120,6 +120,11 @@ int main() {
         C(std::fabs(a.typP - 300) < 1e-9 && std::fabs(a.typC - 301) < 1e-9 && a.ps >= 0 && a.rows[(size_t)a.ps].k == 3660 && olp::keyRatioText(a, a.ps) == "3.0x", "near price: 900 / 300 = 3.0x, not 90x");
         const olp::Out b = olp::build(F, FN, ovl::ctKey(2026, 12, 18, 38760), 2.0, +1, 3647.0, 3674.0, 3.7, 3663.0);
         C(std::fabs(b.typP - a.typP) < 1e-9 && olp::keyRatioText(b, b.ps) == "3.0x", "the same with a contract offset"); }
+    // (2026-12-22) the closing grid stays usable while MenthorQ is closed; in the session 30 minutes is old
+    {   auto k = [](int d, int h, int m) { return ovl::ctKey(2026, 12, d, h * 3600 + m * 60); };   // 22 = Tuesday, 25 = Friday, 27 = Sunday, 28 = Monday
+        C(olp::usable(k(22, 14, 59), k(22, 15, 46)) && olp::usable(k(22, 14, 59), k(22, 23, 0)) && olp::usable(k(22, 14, 59), k(23, 7, 0)) && olp::usable(k(25, 14, 59), k(27, 20, 0)) && olp::usable(k(25, 14, 59), k(28, 8, 0)), "the close: that evening, the night, the weekend");
+        C(!olp::usable(k(22, 14, 59), k(23, 9, 0)) && !olp::usable(k(22, 10, 0), k(22, 10, 30)) && olp::usable(k(22, 10, 0), k(22, 10, 29)) && !olp::usable(k(22, 11, 0), k(22, 16, 0)) && !olp::usable(k(21, 14, 59), k(22, 16, 0)) && !olp::usable(0, k(22, 9, 0)), "old in the session, a morning grid after the close, yesterday's close today"); }
+    C(ovl::amountText(153341) == "153k" && ovl::amountText(99949) == "99.9k" && ovl::amountText(99950) == "100k" && ovl::amountText(1250000) == "1.2M" && ovl::amountText(45941) == "45.9k" && ovl::amountText(4486) == "4,486", "SPX amounts are short");
     // the header names the index chain
     {   C(olp::sourceName("OVSRC|SPX|1.009273|52860|2026-12-22|67.80") == "SPX" && olp::sourceName("OVSRC|NDX") == "NDX" && olp::sourceName("OVSRC|").empty() && olp::sourceName("OVSRC|spx|1").empty()
           && olp::sourceName("OVSRC|TOOLONGNAME|1").empty() && olp::sourceName("SRC|SPX|1").empty(), "OVSRC row");
@@ -249,6 +254,15 @@ int main() {
         while (std::getline(f, ln)) { if (ln.compare(0, 6, "OVSRC|") == 0) src = olp::sourceName(ln); if (!ovl::parseLine(S, ln)) ok = false; if (ln.compare(0, 3, "OVO") == 0 || ln.compare(0, 4, "OVG|") == 0) sn.push_back(ln); }
         for (const std::string& l : sn) if (!olp::parseSnapLine(SN, S, l)) ok = false;
         const olp::Out q = olp::build(S, SN, ovl::ctKey(2026, 12, 22, 12 * 3600 + 48 * 60), 0.0, +1, 7356.25, 7386.75, 3.03, 7377.75, NAN, 7367.5);
+        {   // (2026-12-22, Rassul 15:48 "dont forget to update the reads at the top also") the read from the same rows
+            const olp::TopRead t = olp::topRead(q, true, 7377.75, 2); C(t.verdict == "PS Reinforced ?" && t.tone == 1 && t.ps == "PS 7368 3.5x \xB7 9.75 pts" && t.cr == "CR 7378 3.0x \xB7 0.25 pts" && t.grow == "Puts at PS +51% \xB7 1.8x OI", "read: [" + t.verdict + "] [" + t.ps + "] [" + t.cr + "] [" + t.grow + "]");
+            C(olp::topRead(q, false, 7377.75, 2).verdict.empty() && !olp::topRead(q, false, 7377.75, 2).ps.empty(), "gold, crude ...: no verdict (not measured there)");
+            olp::Out e = q; e.rows[(size_t)e.ps].putAdd = 1000; C(olp::topRead(e, true, 7377.75, 2).verdict == "PS Not Reinforced ?" && olp::topRead(e, true, 7377.75, 2).tone == 0, "+0.4%: not reinforced");
+            e = q; e.rows[(size_t)e.ps].putOI = 400000; C(olp::topRead(e, true, 7377.75, 2).verdict == "PS Not Reinforced ?", "today's puts under the open interest: not reinforced");
+            e = q; e.baseOk = false; C(olp::topRead(e, true, 7377.75, 2).verdict.empty() && olp::topRead(e, true, 7377.75, 2).grow.empty(), "no grid before the high: no claim");
+            e = q; e.ps = -1; C(olp::topRead(e, true, 7377.75, 2).ps == "PS none in this move" && olp::topRead(olp::Out(), true, 1, 2).ps.empty(), "no PS / not built");
+            const olp::Out dn = olp::build(S, SN, ovl::ctKey(2026, 12, 22, 12 * 3600 + 48 * 60), 0.0, -1, 7386.75, 7356.25, 3.03, 7362.0, NAN, 7370.0); const olp::TopRead td = olp::topRead(dn, true, 7362.0, 2);
+            C(dn.cr >= 0 && td.grow.compare(0, 11, "Calls at CR") == 0 && td.verdict.compare(0, 3, "CR ") == 0, "down wave: the CR's calls [" + td.verdict + "] [" + td.grow + "]"); }
         C(ok && src == "SPX" && q.ok && q.oiOk && q.rows[(size_t)q.ps].k == 7368 && olp::keyRatioText(q, q.ps) == "3.5x" && q.rows[(size_t)q.cr].k == 7378 && olp::keyRatioText(q, q.cr) == "3.0x", "SPX: " + olp::statusText(q, 1)); }
     std::printf("t_olp: %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

@@ -78,9 +78,11 @@ struct Out {
 };
 
 inline std::string ratioText(double r) { char b[24]; std::snprintf(b, sizeof b, "%.1fx", std::floor(r * 10.0 + 0.5) / 10.0); return b; }
-inline std::string amountText(double v)   // = ovl::amountText (OptVolLogic 1.1.0): "17.8k" from 10,000 up, "4,486" below
+inline std::string amountText(double v)   // = ovl::amountText: "153k" from 100,000 up (SPX: 2026-12-22 15:46, "153.3k" ran into the tags), "17.8k" from 10,000, "4,486" below
 {
     char b[32]; const long long n = (long long)std::llround(v);
+    if (n >= 999500) { std::snprintf(b, sizeof b, "%.1fM", (double)n / 1000000.0); return b; }
+    if (n >= 99950) { std::snprintf(b, sizeof b, "%.0fk", (double)n / 1000.0); return b; }
     if (n >= 10000) { std::snprintf(b, sizeof b, "%.1fk", (double)n / 1000.0); return b; }
     if (n >= 1000) { std::snprintf(b, sizeof b, "%lld,%03lld", n / 1000, n % 1000); return b; }
     std::snprintf(b, sizeof b, "%lld", n < 0 ? 0 : n); return b;
@@ -202,9 +204,13 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
         if (wpV > 0) add(0, barR - wpO - wpV, y + 1, barR - wpO, y + h + 1, C_PUT, C_PUT, false, in.fs, 0, "");
         if (!txt) continue;
         const bool putSide = wl ? wl->ps : r.below;   // (1.1.0) a PS / CR row shows its own side's amount (it keeps its side within 0.2 step of price)
-        add(1, amtR, y + (putSide ? 3 : -3), 0, 0, putSide ? C_PUT : C_CALL, 0, false, in.fs, 1, amountText(putSide ? r.putI : r.callI));
+        const size_t amtAt = o.items.size(); const double amt = putSide ? r.putI : r.callI;
+        add(1, amtR, y + (putSide ? 3 : -3), 0, 0, putSide ? C_PUT : C_CALL, 0, false, in.fs, 1, amountText(amt));
         std::vector<std::string> tg; if (wl && kol::vOverOi(*wl)) { tg.push_back("V>OI"); ++o.voi; } if (moiRow) { tg.push_back("mOI"); ++o.moi; }
         if (oneTag && tg.size() > 1) tg.resize(1);
+        int tgR = 0; for (const std::string& q : tg) tgR = std::max(tgR, tagX + tw(q, in.fs, false));
+        if (tgR > 0 && amt >= 10000 && tgR + 4 > amtR - tw(o.items[amtAt].s, in.fs, false)) {   // (2026-12-22) "45.9k" beside a wide tag: "46k"
+            char b[32]; std::snprintf(b, sizeof b, amt >= 999500 ? "%.0fM" : "%.0fk", amt / (amt >= 999500 ? 1000000.0 : 1000.0)); o.items[amtAt].s = b; }
         if (tg.size() == 1) add(1, tagX, y, 0, 0, C_TXT, 0, false, in.fs, 0, tg[0]);
         else if (tg.size() == 2) { add(1, tagX, y - 6, 0, 0, C_TXT, 0, false, in.fs, 0, tg[0]); add(1, tagX, y + 7, 0, 0, C_TXT, 0, false, in.fs, 0, tg[1]); }
         if (wl) { const kol::Chip& c = *wl; const unsigned cc = c.ps ? C_PUT : C_CALL;

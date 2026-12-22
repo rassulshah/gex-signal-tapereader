@@ -12,5 +12,10 @@ using rithmic for options information and just stick with what we can get from m
 - "Near price" is counted in the usual distance between strikes: NQ / NDX list every 10 points plus the 25s and 75s, so 8 steps were only 40 NQ points,
   now 80 (ES, GC, CL: the same as before).
 - OptVolLogic.h: grids more than 30 minutes apart give no pace.
-- Tests: t_olp.cpp 99 (was 90); with -DOPF_RITHMIC=1 t_opf_host 33, t_opf240 35 (ASan / UBSan). Independent review 2026-12-22: safe to install.
+- The read at the top (Rassul 15:48 CT "dont forget to update the reads at the top also"), from the same SPX / NDX rows, no Rithmic: "PS Reinforced ?" (ES / NQ
+  only: puts at PS grew 2%+ of its interest since the high AND today's puts are over its open interest; measured Sep 28 - Dec 18 on the futures' own chains:
+  held 60% of the time, 50% expected - so "?"), the PS and the CR with ratio and distance, "Puts at PS +39% . 1.5x OI". Down wave: CR and calls.
+- 15:46 screenshot: the column no longer goes blank 30 minutes after the close (the closing data stays until the next session, amber dot); amounts from 100,000 up
+  without a decimal ("153k") so they never run into V>OI / mOI.
+- Tests: t_opf_mq.cpp 5 (the shipped build with the SPX file), t_olp.cpp 109 (was 90); with -DOPF_RITHMIC=1 t_opf_host 33, t_opf240 35 (ASan / UBSan). Independent review 2026-12-22: safe to install.
 - Not verified - needs his IRT: the MSVC build, the look on his charts.
