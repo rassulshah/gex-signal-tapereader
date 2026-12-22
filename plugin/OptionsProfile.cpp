@@ -111,7 +111,11 @@
 #pragma comment(lib, "kernel32.lib")
 #endif
 
-#define OPF_VERSION "2.4.0"   // (2.4.0, 2026-12-21 20:52 CT Rassul "yes") the options read from IRT (imported symbols) and written as the stream file: no Excel
+#ifndef OPF_RITHMIC
+#define OPF_RITHMIC 0   // (2.5.0, Rassul 2026-12-22 09:37 CT) 1 = the read from the Rithmic options stream + the IRT options feed (the tests; kept, off)
+#endif
+#define OPF_VERSION "2.5.0"   // (2.5.0, 2026-12-22 Rassul 09:55 CT "it should be looking for the most put interest int he retracement") both badges = the most total interest in the retracement (OptLeftLogic 1.4.0); 09:37 "we will stop using rithmic for options information and just stick with what we can get from menthorq": the Rithmic read and feed are off (OPF_RITHMIC 0)
+// was #define OPF_VERSION "2.4.0"   // (2.4.0, 2026-12-21 20:52 CT Rassul "yes") the options read from IRT (imported symbols) and written as the stream file: no Excel
 // was #define OPF_VERSION "2.3.0"   // (2.3.0, 2026-12-21 09:41 CT Rassul "go and fix") put support on the right strike: offsets under 1/4 EM = 0, the read uses the badge's strike, symbol change resets
 // was #define OPF_VERSION "2.2.0"   // (2.2.0, 2026-12-21 07:57 CT Rassul "fix the numbers and show updated mockup") the read keeps its 3 lines with the contracts ("Puts sold 12 v 0"), a 3-print minimum, "est." on the Ready line, IV against its own noise and "quotes lagging" (OptFlowLogic 1.2.0; reader 1.4.0)
 // was #define OPF_VERSION "2.1.0"   // (2.1.0, 2026-12-20 22:54 CT Rassul "put the IV line first.. double check for memory leaks, design, code reviews and test") the read under the title from the Rithmic stream (OptFlowLogic.h 1.0.0, OptLeftLogic 1.1.0 HeadRead)
@@ -131,7 +135,7 @@ struct OPCtx { int dir = 0; double org = 0, ext = 0; long long extDt = 0; std::s
 struct OPState {
     std::string mkt, sym, chart, root; long spb = 0;
     std::string path; long long stamp = -2, checkMs = -100000, statusMs = -100000, clearMs = -100000;
-    ovl::Hist H; olp::Snap N; dl::Data D; bool ovBad = false; int snapBad = 0;
+    ovl::Hist H; olp::Snap N; dl::Data D; bool ovBad = false; int snapBad = 0; std::string src;   // src: (2026-12-22) "SPX" / "NDX" = the index chain's rows (OVSRC)
     long nbOff = -1; long long stampOff = -3; double off = 0; bool offOk = false; std::string offWhy;
     OPCtx ctx; long nbSeen = -1; long long nbChgMs = 0;
     long long ageMin = -1; double atr = 0, px = 0; long long tExt = 0; int iExt = -1;
@@ -141,6 +145,7 @@ struct OPState {
     // (2.1.0) the Rithmic stream and the read
     ofl::Flow flow; ofl::Snap snap; ofl::Read read; std::string streamName, flowPath, keySrc = "none", writing; double keyK = std::nan(""), futOff = 0, testK = std::nan("");
     double futVol = -1; std::vector<long long> events; long long calMs = -100000;
+    double cx = std::nan("");       // (2.5.0) the far price against the wave since its extreme (down wave: the highest high, up wave: the lowest low)
     double xClose = std::nan("");   // (2.3.0) up wave: the lowest close of a completed candle after the extreme (down wave: the highest)   // (2.3.0) the futures traded since the extreme, the market's releases
     long long streamMs = -100000, nowKey = 0; int nowYear = 0, streamFiles = 0, streamOpened = 0, flowReadFail = 0;
     // (2.1.0 review) the Event Calendar's box at the pane's top-left (LRA_ECR_): the column starts under it
@@ -225,7 +230,7 @@ void OptionsProfile::loadFile(OPState& S, long long nowMs)
     if (nowMs - S.checkMs < 3000 && nowMs >= S.checkMs) return;
     S.checkMs = nowMs;
     const long long st = dl::fileStamp(S.path); if (st == S.stamp) return;
-    S.stamp = st; S.H.clear(); S.N = olp::Snap(); S.D = dl::Data(); S.ovBad = false; S.snapBad = 0;
+    S.stamp = st; S.H.clear(); S.N = olp::Snap(); S.D = dl::Data(); S.ovBad = false; S.snapBad = 0; S.src.clear();
     std::ifstream f(S.path.c_str(), std::ios::binary); if (!f) return;
     f.seekg(0, std::ios::end); const std::streamoff sz = f.tellg(); f.seekg(0, std::ios::beg);
     if (sz <= 0) return;
@@ -236,6 +241,7 @@ void OptionsProfile::loadFile(OPState& S, long long nowMs)
         std::string ln = t.substr(i, j - i); if (!ln.empty() && ln.back() == '\r') ln.pop_back(); i = j + 1;
         if (ln.compare(0, 4, "OVK|") == 0 || ln.compare(0, 4, "OVH|") == 0 || ln.compare(0, 4, "OVP|") == 0) { if (!S.ovBad && !ovl::parseLine(S.H, ln)) S.ovBad = true; continue; }
         if (ln.compare(0, 5, "OVOP|") == 0 || ln.compare(0, 5, "OVOC|") == 0 || ln.compare(0, 4, "OVG|") == 0) { snapRows.push_back(ln); continue; }   // (2.0.0) after the volume rows
+        if (ln.compare(0, 6, "OVSRC|") == 0) { S.src = olp::sourceName(ln); continue; }
         if (ln.compare(0, 4, "NODE") == 0) continue;
         dl::parseLine(S.D, ln);
     }
@@ -298,7 +304,7 @@ void OptionsProfile::measure(OPState& S)
     const long n = getBarCount(); if (n < 15) return;
     RTARRAY hi(barHigh), lo(barLow), cl(barClose); RTARRAYI dt(barDateTime);
     if ((long)cl.count < n || (long)hi.count < n || (long)lo.count < n || (long)dt.count < n) return;
-    S.px = (double)cl[n - 1]; S.futVol = -1; S.xClose = std::nan("");
+    S.px = (double)cl[n - 1]; S.futVol = -1; S.xClose = std::nan(""); S.cx = std::nan("");
     const long a0 = std::max(1L, n - 300); double atr = 0; int k = 0;
     for (long i = a0; i < n; ++i) { const double tr = std::max((double)hi[i], (double)cl[i - 1]) - std::min((double)lo[i], (double)cl[i - 1]);
         if (!std::isfinite(tr)) continue;
@@ -312,7 +318,9 @@ void OptionsProfile::measure(OPState& S)
             RTARRAYI vol(barVolume); if ((long)vol.count >= n) { long long sum = 0; for (long i = S.iExt + 1; i < n; ++i) if (vol[i] > 0) sum += (long long)vol[i]; S.futVol = (double)sum; }
             // (2.3.0, Rassul 10:18 "B") the completed candles after the extreme (the forming one is not a close): the lowest / highest close
             for (long i = S.iExt + 1; i < n - 1; ++i) { const double c = (double)cl[i]; if (!std::isfinite(c)) continue;
-                if (!std::isfinite(S.xClose) || (S.ctx.dir > 0 ? c < S.xClose : c > S.xClose)) S.xClose = c; } }
+                if (!std::isfinite(S.xClose) || (S.ctx.dir > 0 ? c < S.xClose : c > S.xClose)) S.xClose = c; }
+            for (long i = S.iExt + 1; i < n; ++i) { const double x = (double)(S.ctx.dir > 0 ? lo[i] : hi[i]); if (!std::isfinite(x) || !(x > 0)) continue;   // (2.5.0) with the forming candle
+                if (!std::isfinite(S.cx) || (S.ctx.dir > 0 ? x < S.cx : x > S.cx)) S.cx = x; } }
     }
 }
 
@@ -633,7 +641,7 @@ void OptionsProfile::status(OPState& S, long long nowMs)
     const int dec = S.mkt == "GC" ? 1 : S.mkt == "HG" || S.mkt == "NG" ? 3 : S.mkt == "EU" ? 4 : 2;
     f << "VERSION,lsOptionsProfile " << OPF_VERSION << ",OptLeftLogic " << olp::VERSION << ",OptVolLogic " << ovl::VERSION << ",OptFlowLogic " << ofl::VERSION << "\n"
       << "FILE," << S.path << ",strikes " << S.H.k.size() << ",grids " << S.H.v.size() << (S.ovBad ? ",MALFORMED volume rows" : "") << ",OI snapshot " << (S.N.ok ? "yes" : "no")
-      << (S.snapBad ? ",bad OI rows " + std::to_string(S.snapBad) : std::string()) << ",symbol " << S.D.chartSym << "\n"
+      << (S.snapBad ? ",bad OI rows " + std::to_string(S.snapBad) : std::string()) << ",symbol " << S.D.chartSym << ",chain " << (S.src.empty() ? std::string("own") : S.src) << "\n"
       << "OFFSET," << S.off << (S.offOk ? std::string() : " (refused: " + S.offWhy + ")") << "\n"
       << "WAVE," << S.ctx.src << ",extreme bar " << S.iExt << ",since " << (S.tExt > 0 ? olp::clock12(S.tExt) : std::string("-")) << ",ATR " << S.atr << ",price " << S.px << "\n"
       << "OUT," << olp::statusText(S.out, dec) << "\n"
@@ -699,16 +707,19 @@ void OptionsProfile::pump()
             const long long nk = ovl::ctKey(lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, (long long)lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec);
             ageMin = nk >= S->H.t.back() ? (nk - S->H.t.back()) / 60 : 0; }
         S->ageMin = ageMin; }
-    char sig[256]; std::snprintf(sig, sizeof sig, "%lld|%lld|%.10g|%d|%.10g|%.10g|%lld|%.10g|%d|%.10g|%.10g", S->stamp, S->H.ok() ? S->H.t.back() : 0LL, S->px, S->ctx.dir, S->ctx.org, S->ctx.ext, S->tExt, S->off, S->offOk ? 1 : 0, S->atr, S->xClose);
+    char sig[256]; std::snprintf(sig, sizeof sig, "%lld|%lld|%.10g|%d|%.10g|%.10g|%lld|%.10g|%d|%.10g|%.10g|%.10g", S->stamp, S->H.ok() ? S->H.t.back() : 0LL, S->px, S->ctx.dir, S->ctx.org, S->ctx.ext, S->tExt, S->off, S->offOk ? 1 : 0, S->atr, S->xClose, S->cx);
     if (sig != S->outSig) {
         S->outSig = sig;
         if (!S->offOk) { S->out = olp::Out(); S->out.why = "contract offset refused: " + S->offWhy; }
         else if (S->ctx.dir != 0 && S->tExt <= 0) { S->out = olp::Out(); S->out.why = "the wave's extreme candle is not on this chart"; }
-        else S->out = olp::build(S->H, S->N, S->tExt, S->off, S->ctx.dir, S->ctx.org, S->ctx.ext, S->atr, S->px, S->xClose);
+        else S->out = olp::build(S->H, S->N, S->tExt, S->off, S->ctx.dir, S->ctx.org, S->ctx.ext, S->atr, S->px, S->xClose, S->cx);
+        S->out.src = S->src;
     }
+#if OPF_RITHMIC
     feedClaim(*S);                                   // (2.4.0) the options from IRT (the market's owner chart writes the stream file)
     if (S->feedOwner) { try { feedTick(*S); } catch (...) { S->feedWhy = "fault (kept off this tick)"; } }
     stream(*S, now);   // (2.1.0)
+#endif
     status(*S, now);
 }
 
@@ -725,8 +736,10 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         // the HOD / LOD table + strip + header (LRA_HLB_, TableWatch): nothing of ours paints over it
         const long long now = opfNowMs();
         const bool tblOn = !S->sym.empty() && S->tw.refresh(S->sym, S->spb, S->chart, now); const bdk::Box tbl = S->tw.box;
+#if OPF_RITHMIC
         if (S->feedOwner && (now - S->feedMs > S->feedGapMs + 600 || now < S->feedMs)) { try { feedTick(*S); } catch (...) {} }   // (2.4.0) no ticks: the feed goes on (with the timer)
         if (now - S->streamMs > 2000 || now < S->streamMs) { try { stream(*S, now); } catch (...) {} }   // (review) no ticks = no calc: the read must not freeze on "Ready"
+#endif
         S->ecBottom = 0;   // (review) the Event Calendar's box at the pane's top-left (LRA_ECR_): the column starts under it
         {   std::string v; bb::Rect r;
             if (!S->sym.empty() && bb::bbGet(bb::key("LRA_ECR_", S->sym, S->spb, S->chart), v) && bb::decBanner(v, now, r) && r.l < L + olp::COL_W && r.r > L && r.t <= top + 40 && r.b < bot - 200)
@@ -737,7 +750,9 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         auto keep = [&](int l, int t, int r, int b) { return !(tblOn && bdk::hitsTable(tbl, l, t, r, b)); };
         auto parts = [&](int l, int t, int r, int b) { std::vector<std::vector<int> > v; bdk::Box out[4]; const int n = tblOn ? bdk::rectParts(tbl, bdk::mk(l, t, r, b), out) : 0;
             if (!tblOn) v.push_back(std::vector<int>{ l, t, r, b }); else for (int k = 0; k < n; ++k) v.push_back(std::vector<int>{ out[k].l, out[k].t, out[k].r, out[k].b }); return v; };
-        olp::HeadRead hr; hr.on = true;   // (2.1.0) the read: green dot + "Ready" and the lines, or an amber dot + what to fix
+        olp::HeadRead hr;   // (2.5.0) off without the Rithmic read
+#if OPF_RITHMIC
+        hr.on = true;   // (2.1.0) the read: green dot + "Ready" and the lines, or an amber dot + what to fix
         if (S->read.ready) { hr.dot = olp::C_PUT; hr.statusCol = olp::C_PUT; hr.status = S->read.status; hr.showStatus = false;   // (2.3.0) the green dot by the title, no "Ready" line
             auto col = [](int t) { return t > 0 ? olp::C_PUT : t < 0 ? olp::C_CALL : olp::C_MUT; };
             // (2.3.0, Rassul 11:24-11:56) the verdict, the writing line under it, a thin grey rule, then IV / puts / calls (the net: status file only)
@@ -749,6 +764,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             // (2.3.0, Rassul 12:49 / 12:55) the CR / PS test at the wave's top / bottom: the last line, only once price came within reach
             if (!S->read.test.text.empty()) hr.lines.push_back(std::make_pair(S->read.test.text, col(S->read.test.tone))); }
         else { hr.dot = olp::C_AMBER; hr.statusCol = olp::C_TXT; hr.status = S->read.status.empty() ? std::string("No stream - open the board") : S->read.status; }
+#endif
         const olp::Draw D = olp::layout(S->out, yOf, keep, L, top, bot, bg, noData, 10, parts, &hr, S->ecBottom);
         // (2.3.0) the column's rectangle on the banner board (LRA_OPC_): lsHodLod 2.70.2's HOD? / LOD? marker keeps off it
         if (!S->sym.empty()) { std::string v; if (D.ok) { bb::Rect r; r.l = L; r.t = std::max(top, S->ecBottom); r.r = L + olp::COL_W; r.b = bot; v = bb::encBanner(now, r); }
@@ -791,6 +807,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: the read (IV, sold / bought at PS / CR and near the money, from the Rithmic stream), open interest and today's volume per strike (puts / calls), mOI / V>OI / mG, the PS / CR badges and the zone on the chart (MenthorQ).");
-    p->setVersion("2.4.0");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("2.5.0");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }

@@ -1,16 +1,19 @@
-// LevelsProfLogic.h 1.0.0 (2026-12-21, Limit Profile 2.98.0; with the independent review REVIEW-298 fixes and his 18:01 picks) - THE LEVELS PROFILE: the Key Levels column redrawn as the Options Profile
+// LevelsProfLogic.h 1.1.0 (2026-12-22, Limit Profile 2.99.0; 1.0.0 = 2026-12-21, 2.98.0; with the independent review REVIEW-298 fixes and his 18:01 picks) - THE LEVELS PROFILE: the Key Levels column redrawn as the Options Profile
 // mirrored, with the key levels on it.
 // Rassul 2026-12-21 16:30 CT "i want to redesign the levels profile so it is similar to the options profile but with key levels", 16:31 "make
 // the lqiudity profile 25%smaller and this options key levels profile bigger 25%", 16:57 "lets start by just making it look like the options
 // profile without key levels and then we will add step by step", 16:59 "the options profiel has the ps and cr badges and the amounts facing
 // price so you need to do the same", 17:01 "get rid of the level like 7420 because we will use the price axis , so move the levels provile to
 // the right of liquidity", 17:02 "the bars should be facing price", 17:06 "ok now add the key levels", 17:11 "this looks correct ... build"
-// (mockup levels-profile-step2.html); his picks 17:20: PS / CR on every qualifying level (the 2.97.0 rule, KeyOptLogic) and V>OI only on
+// (mockup levels-profile-step2.html); his picks 17:20: PS / CR on every qualifying level (the 2.97.0 rule; one of each since 1.1.0) and V>OI only on
 // the PS / CR rows.
+// 1.1.0 (Rassul 2026-12-22 09:29 CT "there should be 1 put support and 1 cr and then they are mentioned in the read on top"): the host passes the
+// one PS and the one CR (kol::walls); each gets its badge on its strike row when that is on screen, and both are ALWAYS named in the read on
+// top: "PS PFL 7350 7.3x - 34.8 pts" (its key level when one is within a strike step, the strike, the ratio, the distance of the strike).
 //   column   [L, R] right of the Liquidity column, left of the price axis (the Limit Profile's Key Levels slot)
 //   header   a dot (green = MenthorQ grid fresh) + "Levels" centred, "MenthorQ <grid time>" under it
 //   rows     every MenthorQ strike whose price (strike + the chart's contract offset) is inside the band: from price outward (left to right)
-//            [key level names][PS / CR badge, ratio under it][tags][amount][bars <- anchored at the right edge, pointing toward price].
+//            [key level names][PS / CR badge (one of each, 1.1.0), ratio under it][tags][amount][bars <- anchored at the right edge, pointing toward price].
 //            No strike number - the price axis shows it.
 //   bars     calls above the row, puts below; dark = open interest (the bar's base), bright = traded today (the tip); one scale for the column
 //   amount   the side the strike is on: puts (green) at / below price, calls (red) above
@@ -34,7 +37,7 @@
 
 namespace lvp {
 
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";   // was "1.0.0"
 static const int PROF_W = 150;      // the mirrored Options Profile part (badge, tags, amount, bars) at full width
 static const int MIN_W = 220;       // narrower than this: the host keeps the 2.97.0 badge column (review 1.2: under ~215 px most names do not fit)
 static const int BAR_W = 44, BAR_H = 6, BADGE_W = 22, HEAD_H = 40;
@@ -44,8 +47,8 @@ static const unsigned C_PUT_OI = 0x00166534, C_PUT = 0x0022C55E, C_CALL_OI = 0x0
 struct Lvl {                        // one shown key-level row of the host (already merged / named)
     std::string name;               // compact badge text ("PFH+", "AsiaHI")
     double px = std::nan("");       // the level's chart price
-    bool chip = false, ps = false, voi = false;   // a PS / CR shown on it (KeyOptLogic show / keep), its side, V>OI at its strike
-    double chipK = std::nan(""), ratio = 0;       // the PS / CR strike (MenthorQ's terms) and its ratio
+    bool chip = false;              // (1.1.0) it names the PS or the CR: it sits on that strike's row, first
+    double chipK = std::nan("");    // that strike (MenthorQ's terms)
     bool key = true;                // a key level (filled chip) - placed before the gamma / volume outlines on a shared row
 };
 struct Item { int k = 0; int l = 0, t = 0, r = 0, b = 0; unsigned col = 0, fill = 0; bool bold = false; int fs = 10; int align = 0; std::string s; };   // k: 0 fill, 1 text (align 0 left / 1 right / 2 centre, l,t = anchor, t = middle), 2 line
@@ -61,7 +64,8 @@ struct In {
     std::string gridTime;           // "2:33 PM"
     int upRows = 0, dnRows = 0;     // edge-marker rows the host draws at the band's top / bottom (bh + 2 each)
     std::vector<std::pair<std::string, unsigned> > head;   // extra read lines under the title (text, colour)
-    bool strongest = true;          // (his pick B, 18:01 CT) the header's read lines: the strongest PS and CR on screen, ratio and distance
+    kol::Chip ps, cr;               // (1.1.0) the one PS and the one CR (kol::walls; .on = false: none) - badges and the header's read lines
+    std::string psName, crName;     // (1.1.0) the key level that names each ("PFL", "LonHI+"; "" = none within a strike step)
     bool stale = false;             // (review 1.4) the grid is not fresh: the profile stays, the dot is amber (no PS / CR - the host passes none)
     int dec = 2;                    // price decimals (the distance text)
     int maxPush = 1000000;          // (review 1.3) a name moved further than this from its row is merged into the badge above it ("+")
@@ -107,15 +111,17 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
     {   const int tw0 = tw("Levels", in.fs + 1, true);
         const int dl = cx - tw0 / 2 - 14; const unsigned dot = in.stale ? C_AMBER : C_PUT; add(0, dl, ty - 4, dl + 8, ty + 4, dot, dot, false, in.fs, 0, "");
         add(1, cx, ty, 0, 0, C_TXT, 0, true, in.fs + 1, 2, "Levels");
-        add(1, cx, sy, 0, 0, C_MUT, 0, false, in.fs, 2, "MenthorQ " + in.gridTime); }
+        add(1, cx, sy, 0, 0, C_MUT, 0, false, in.fs, 2, (G.src.empty() ? std::string("MenthorQ") : G.src) + " " + in.gridTime); }   // (2026-12-22) "SPX 2:41 PM" when the numbers are the SPX chain's (NQ: NDX)
     int headH = HEAD_H;
     std::vector<std::pair<std::string, unsigned> > head;
-    if (in.strongest) {   // (his pick B) "PS AsiaHI 6.4x \xB7 8.00 pts" / "CR ONH+ 2.0x \xB7 7.50 pts": the biggest ratio each side, its distance from price
-        for (int side = 1; side >= 0; --side) { long b = -1;
-            for (size_t L = 0; L < lv.size(); ++L) if (lv[L].chip && lv[L].ps == (side == 1) && std::isfinite(lv[L].px) && (b < 0 || lv[L].ratio > lv[(size_t)b].ratio)) b = (long)L;
-            if (b < 0) continue;
-            char d[48]; std::snprintf(d, sizeof d, " \xB7 %.*f pts", std::max(0, std::min(6, in.dec)), std::fabs(lv[(size_t)b].px - in.last));
-            head.push_back(std::make_pair(std::string(side ? "PS " : "CR ") + lv[(size_t)b].name + " " + ratioText(lv[(size_t)b].ratio) + d, side ? C_PUT : C_CALL)); } }
+    for (int sd = 0; sd < 2; ++sd) {   // (1.1.0) the read on top: the PS, then the CR - always, on screen or not
+        const kol::Chip& c = sd == 0 ? in.ps : in.cr; if (!c.on || !std::isfinite(c.k)) continue;
+        const std::string nm = sd == 0 ? in.psName : in.crName, a0 = sd == 0 ? "PS " : "CR ", rt = ratioText(c.ratio), kt = kol::strikeText(c.k);
+        char d[48]; std::snprintf(d, sizeof d, " \xB7 %.*f pts", std::max(0, std::min(6, in.dec)), std::fabs(c.k + in.off - in.last));
+        std::string t = a0 + (nm.empty() ? std::string() : nm + " ") + kt + " " + rt + d;
+        if (tw(t, in.fs, false) > W - 12) t = a0 + (nm.empty() ? kt : nm) + " " + rt + d;   // too long: the name without the strike
+        if (tw(t, in.fs, false) > W - 12) t = a0 + kt + " " + rt;
+        head.push_back(std::make_pair(t, sd == 0 ? C_PUT : C_CALL)); }
     for (const std::pair<std::string, unsigned>& h : in.head) head.push_back(h);
     if (!head.empty()) {   // the read lines, left-aligned, a rule under them (as the Options Profile)
         int y = in.top + HEAD_H + 2;
@@ -167,6 +173,8 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
     std::vector<long> chipOf(rows.size(), -1); std::vector<std::vector<size_t> > names(rows.size());
     for (size_t L = 0; L < lv.size(); ++L) { if (rowOf[L] < 0) continue; const size_t j = (size_t)rowOf[L]; names[j].push_back(L);
         if (lv[L].chip && chipOf[j] < 0 && std::isfinite(lv[L].chipK) && std::fabs(G.k[rows[j].i] - lv[L].chipK) <= eps) chipOf[j] = (long)L; }
+    std::vector<const kol::Chip*> wallOf(rows.size(), nullptr);   // (1.1.0) the PS / CR strike's row
+    for (size_t j = 0; j < rows.size(); ++j) { if (in.ps.on && std::fabs(G.k[rows[j].i] - in.ps.k) <= eps) wallOf[j] = &in.ps; else if (in.cr.on && std::fabs(G.k[rows[j].i] - in.cr.k) <= eps) wallOf[j] = &in.cr; }
     for (size_t j = 0; j < rows.size(); ++j) {
         const double kp = G.k[rows[j].i] + in.off; const long ow = chipOf[j];
         std::stable_sort(names[j].begin(), names[j].end(), [&](size_t a, size_t b) {
@@ -183,8 +191,8 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
     const int amtR = barR - barW - 5;
     // the rows
     for (size_t j = 0; j < rows.size(); ++j) {
-        const Row& r = rows[j]; const int y = r.y; const long ow = chipOf[j];
-        const bool moiRow = (long)j == moiP || (long)j == moiC, keyRow = ow >= 0 || moiRow || !names[j].empty();
+        const Row& r = rows[j]; const int y = r.y; const kol::Chip* wl = wallOf[j];
+        const bool moiRow = (long)j == moiP || (long)j == moiC, keyRow = wl || moiRow || !names[j].empty();
         const bool txt = !keyOnly || keyRow; ++o.rows; if (txt) ++o.rowsText;
         const double m = mx > 0 ? mx : 1.0;
         const int wcO = (int)std::lround(barW * r.callOI / m), wcV = (int)std::lround(barW * r.callV / m), wpO = (int)std::lround(barW * r.putOI / m), wpV = (int)std::lround(barW * r.putV / m);
@@ -193,12 +201,13 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
         if (wpO > 0) add(0, barR - wpO, y + 1, barR, y + h + 1, C_PUT_OI, C_PUT_OI, false, in.fs, 0, "");
         if (wpV > 0) add(0, barR - wpO - wpV, y + 1, barR - wpO, y + h + 1, C_PUT, C_PUT, false, in.fs, 0, "");
         if (!txt) continue;
-        add(1, amtR, y + (r.below ? 3 : -3), 0, 0, r.below ? C_PUT : C_CALL, 0, false, in.fs, 1, amountText(r.below ? r.putI : r.callI));
-        std::vector<std::string> tg; if (ow >= 0 && lv[(size_t)ow].voi) { tg.push_back("V>OI"); ++o.voi; } if (moiRow) { tg.push_back("mOI"); ++o.moi; }
+        const bool putSide = wl ? wl->ps : r.below;   // (1.1.0) a PS / CR row shows its own side's amount (it keeps its side within 0.2 step of price)
+        add(1, amtR, y + (putSide ? 3 : -3), 0, 0, putSide ? C_PUT : C_CALL, 0, false, in.fs, 1, amountText(putSide ? r.putI : r.callI));
+        std::vector<std::string> tg; if (wl && kol::vOverOi(*wl)) { tg.push_back("V>OI"); ++o.voi; } if (moiRow) { tg.push_back("mOI"); ++o.moi; }
         if (oneTag && tg.size() > 1) tg.resize(1);
         if (tg.size() == 1) add(1, tagX, y, 0, 0, C_TXT, 0, false, in.fs, 0, tg[0]);
         else if (tg.size() == 2) { add(1, tagX, y - 6, 0, 0, C_TXT, 0, false, in.fs, 0, tg[0]); add(1, tagX, y + 7, 0, 0, C_TXT, 0, false, in.fs, 0, tg[1]); }
-        if (ow >= 0) { const Lvl& c = lv[(size_t)ow]; const unsigned cc = c.ps ? C_PUT : C_CALL;
+        if (wl) { const kol::Chip& c = *wl; const unsigned cc = c.ps ? C_PUT : C_CALL;
             add(0, bL, y - 8, bR, y + 7, cc, cc, false, in.fs, 0, "");
             add(1, (bL + bR) / 2, y, 0, 0, c.ps ? C_BADGE_TXT_G : C_BADGE_TXT_R, 0, true, in.fs, 2, c.ps ? "PS" : "CR");
             if (!oneTag) add(1, (bL + bR) / 2, y + 16, 0, 0, cc, 0, true, in.fs, 2, ratioText(c.ratio));

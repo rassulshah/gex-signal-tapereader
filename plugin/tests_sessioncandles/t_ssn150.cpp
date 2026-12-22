@@ -4,7 +4,9 @@
 // the mouse on 3m ltf , it shows on the session chart , but not vice versa") the mouse price posted for Price Wave (LRA_XHS_ES).
 // g++ -std=c++17 -DLSPERF_FAKE -DHB_FAKE -fsanitize=address,undefined -Wall -Wextra -Werror -Wno-unknown-pragmas -Wno-delete-non-virtual-dtor
 //     -I../tests_liqprofile/mock -I.. t_ssn150.cpp ; run from tests_sessioncandles
+#define SSN_TEST_CURSOR 1
 #include "irtsdk.h"
+void* ssnTestWnd = nullptr; int ssnTestX = 0, ssnTestY = 0;   // (1.5.1) the fake screen cursor
 namespace mock { Feed feed; Host* current = nullptr; }
 #include "../SessionCandles.cpp"
 #include <cstdio>
@@ -20,8 +22,8 @@ static int count(const mock::Host& h, const std::string& t) { int c = 0; for (co
 static std::string get(const std::string& p) { std::ifstream f(p); std::stringstream s; s << f.rdbuf(); return s.str(); }
 static std::string hourly(int h, long long ms) { aln::Tl T; T.ms = ms; T.curS = 20803; T.curK = 20803LL * 8 + 3; T.dNow = h; T.hNow = h; T.H.push_back(std::make_pair(T.curK - 1, h)); return aln::encode(T); }
 int main() {
-    chk(std::string(ssn::VERSION) == "1.5.0", "SessionCandlesLogic 1.5.0");
-    {   const std::string src = get("../SessionCandles.cpp"); chk(src.find("p->setVersion(\"1.5.0\")") != std::string::npos, "setVersion 1.5.0"); }
+    chk(std::string(ssn::VERSION) == "1.5.1", "SessionCandlesLogic 1.5.1");
+    {   const std::string src = get("../SessionCandles.cpp"); chk(src.find("p->setVersion(\"1.5.1\")") != std::string::npos, "setVersion 1.5.1"); }
     // ---- pure helpers
     chk(ssn::bookPrefix("6EH7") == "LRA_LQB_6EH7_" && ssn::bookPrefix("ES H7!") == "LRA_LQB_ESH7_", "bookPrefix = bb::key without the bar size / chart");
     chk(bb::key("LRA_LQB_", "6EH7", 180, "x").rfind(ssn::bookPrefix("6EH7"), 0) == 0, "the prefix matches bb::key");
@@ -53,7 +55,7 @@ int main() {
     bb::bbSet("LRA_ALN1_ES", hourly(1, ssnMs())); redraw();
     chk(count(es, "Stops") == 0 && !has(es, "beyond book") && !has(es, "no big bids"), "no Liquidity column anywhere: no labels, never Stops");
     {   S->statusCk = -100000; x->calc(0); const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/SessionCandles.status-ES-180.txt");
-        chk(st.find("BOOK,no Liquidity column 1.9.0+ on any chart of this symbol") != std::string::npos && st.find("lsSessionCandles 1.5.0") == 0, "status: no column on any chart"); }
+        chk(st.find("BOOK,no Liquidity column 1.9.0+ on any chart of this symbol") != std::string::npos && st.find("lsSessionCandles 1.5.1") == 0, "status: no column on any chart"); }
     const std::string other = bb::key("LRA_LQB_", "ESH7", 180, "es3main");
     const std::string items = "0,7055,40,5.00,0,0;0,7058,40,3.40,0,60;0,7060,20,1.20,0,0;0,7080,10,4.50,0,0;1,7000,30,2.00,0,0;1,6940,0,2.50,80,0";
     bb::bbSet(bb::key("LRA_LQB_", "NQH7", 180, "nq3"), std::to_string(ssnMs()) + "|1|20000|21000|0|");   // another symbol: never read
@@ -89,7 +91,21 @@ int main() {
         S->xsMs -= 60; ev.v.mouse.price = 7003.0f; ev.v.mouse.h = 310; static_cast<SSN_CLASS*>(x)->mouse(&ev); bb::bbGet("LRA_XHS_ES", v); chk(v.substr(v.find('|') + 1) == "7003", "a 6-tick move after 50 ms: posted (7003)");
         ev.type = E_MOUSE_SCROLL; ev.v.mouse.price = 7100.0f; static_cast<SSN_CLASS*>(x)->mouse(&ev); bb::bbGet("LRA_XHS_ES", v); chk(v.substr(v.find('|') + 1) == "7003", "a wheel event posts nothing");
         bb::bbSet("LRA_XHS_ES", std::string()); }
-    x->destroy(); delete static_cast<SSN_CLASS*>(x); mock::current = nullptr;
+    // ---- (1.5.1, Rassul 2026-12-22 09:28 CT) the mouse resting on a prior session's high keeps its price on the price chart: a 500 ms clock
+    {   SSN_CLASS* z = static_cast<SSN_CLASS*>(x); chk(S->xtOn && mock::timers().count(S->xtId) == 1 && mock::timers()[S->xtId] == 500, "its own 500 ms clock");
+        int fake = 0; ssnTestWnd = &fake; ssnTestX = 1300; ssnTestY = 1800; es.draws.clear(); x->draw();
+        RTX_EVENT ev; std::memset(&ev, 0, sizeof ev); ev.type = E_MOUSE_MOVE; ev.v.mouse.h = 300; ev.v.mouse.v = 800; ev.v.mouse.price = 7010.25f; S->xsMs -= 1000; z->mouse(&ev);
+        RTX_EVENT t; std::memset(&t, 0, sizeof t); t.v.timer.id = S->xtId; std::string v; const int i0 = es.invalidates;
+        S->msMs -= 600; bb::bbSet("LRA_XHS_ES", std::string()); chk(z->timer(&t) == RTX_OK && bb::bbGet("LRA_XHS_ES", v) && v.substr(v.find('|') + 1) == "7010.25" && ssnMs() - bb::stampOf(v) < 200, "the mouse rests: its price is posted again with a new time (" + v + ")");
+        chk(es.invalidates == i0, "no redraw of this chart for it");
+        z->timer(&t); S->msMs -= 600; ssnTestX = 1300 - 400; bb::bbSet("LRA_XHS_ES", std::string()); z->timer(&t); v.clear(); bb::bbGet("LRA_XHS_ES", v); chk(v.empty(), "the cursor left the pane: nothing posted");
+        ssnTestX = 1300; S->msMs -= 600; z->timer(&t); v.clear(); bb::bbGet("LRA_XHS_ES", v); chk(v.empty(), "it came back without a mouse event: nothing until IRT says so");
+        z->mouse(&ev); int other = 0; ssnTestWnd = &other; S->msMs -= 600; bb::bbSet("LRA_XHS_ES", std::string()); z->timer(&t); v.clear(); bb::bbGet("LRA_XHS_ES", v); chk(v.empty(), "another window over the pane: nothing posted");
+        t.v.timer.id = 1; chk(z->timer(&t) == RTX_FAIL, "another indicator's timer is not used up"); ssnTestWnd = nullptr;
+        // (review) another contract on the chart: the old clock stops, one new one runs; none after the indicator goes
+        for (int k = 0; k < 3; ++k) { es.symbol = k % 2 ? "ESH7" : "ESM7"; x->calc(0); es.draws.clear(); x->draw(); }
+        S = static_cast<SSNState*>(es.data); chk(SSN_CLASS::xsTimers().size() == 1 && mock::timers().size() == 1 && S->xtOn && SSN_CLASS::xsTimers().count(S->xtId) == 1, "3 contract changes: still one clock (" + std::to_string(mock::timers().size()) + ")"); es.symbol = "ESH7"; }
+    x->destroy(); chk(mock::timers().empty() && SSN_CLASS::xsTimers().empty(), "removed: no clock left"); delete static_cast<SSN_CLASS*>(x); mock::current = nullptr;
     std::filesystem::remove_all(root);
     std::printf("t_ssn150: %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

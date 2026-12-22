@@ -3,8 +3,10 @@
 // (key-levels-psl-crl-mockup.html): ES AsiaHI PS 9.6x (7400), LonLO PS 1.9x, PHL PS 1.5x, PFH... PS 2.0x (7380), ONH/LonHI CR 1.6x;
 // GC ONL/PHL/LonLO CR 4.8x (3650).
 #include "KeyOptLogic.h"
+#include "OptVolLogic.h"
 #include "ColumnBoard.h"   // the Key Levels stacking the plugin uses (planKeys): two-line badges never overlap
 #include <cstdio>
+#include <initializer_list>
 #include <fstream>
 #include <sstream>
 #include <algorithm>
@@ -49,6 +51,34 @@ int main() {
         const std::vector<kol::Chip> D = kol::assign(G, L, 3655.0);   // price moved up: PWL / PFL / ONL are now support
         CHECK(D[2].on && D[2].ps && D[2].k == 3650, "price above the level -> PS from the puts (3650 puts)");
     }
+    // (1.2.0, Rassul 2026-12-22 09:29 CT "there should be 1 put support and 1 cr") one PS and one CR
+    {   const double N = std::nan("");
+        const kol::Grid G = load((fx + "/kol_es_1222.csv").c_str()); CHECK(G.ok(), "ES 12-22 9:28 AM grid parsed");
+        const std::vector<double> L = { 7354.5, 7366.25, 7371.5, 7374.5, 7383.0, 7394.75, 7404.75, 7425.75 };   // PFL ONL PHL PhrL PDL AsiaLO LonHI AsiaHI
+        const kol::Walls w = kol::walls(G, L, 7384.75);
+        CHECK(w.ps.c.on && w.ps.c.ps && w.ps.c.k == 7350 && kol::ratioText(w.ps.c) == "7.3x" && w.ps.level == 0 && w.ps.c.interest == 17264, "one PS: 7350 (17,264 puts, 7.3x), named by PFL - not 7375 (2.6x)");
+        CHECK(w.cr.c.on && !w.cr.c.ps && w.cr.c.k == 7400 && kol::ratioText(w.cr.c) == "9.4x" && w.cr.level == 6, "one CR: 7400 (9.4x), named by LonHI (AsiaLO is 5.25 away, over a step)");
+        CHECK(!kol::vOverOi(w.ps.c) && !kol::vOverOi(w.cr.c), "both mostly older positions");
+        const kol::Walls n0 = kol::walls(G, {}, 7384.75); CHECK(n0.ps.c.k == 7350 && n0.cr.c.k == 7400 && n0.ps.level == -1 && n0.cr.level == -1, "no key levels: the walls stay, unnamed");
+        const std::vector<double> bad = { N, 7354.5 }; CHECK(kol::walls(G, bad, 7384.75).ps.level == 1, "a NaN level is skipped");
+        CHECK(!kol::walls(G, L, N).ps.c.on && !kol::walls(G, L, -1).cr.c.on && !kol::walls(kol::Grid(), L, 7384.75).ps.c.on, "no price / no grid: none");
+        const kol::Walls u = kol::walls(G, L, 7401.0); CHECK(u.ps.c.k == 7400 && u.ps.c.ps && u.cr.c.k > 7401.0 && u.cr.c.on, "price above 7400: 7400 is the PS now, another strike the CR");
+        const kol::Walls d1 = kol::walls(G, L, 7400.5, 7350, 7400); CHECK(d1.cr.c.k == 7400 && !d1.cr.c.ps && d1.ps.c.k < 7400, "price 0.5 over the CR (inside 0.2 step): it stays the CR, never both");
+        const kol::Walls d2 = kol::walls(G, L, 7399.5, 7400, 7425); CHECK(d2.ps.c.k == 7400 && d2.cr.c.on && d2.cr.c.k != 7400, "price 0.5 under the PS: it stays the PS, never both");
+        CHECK(kol::walls(G, L, 7400.0).ps.c.k != 7400 && kol::walls(G, L, 7400.0).cr.c.k != 7400, "price exactly on a new strike: neither");
+        CHECK(kol::walls(G, L, 7392.0, 7350, N).ps.c.k == 7350 && kol::walls(G, L, 7392.0).ps.c.k == 7375, "the last pick may sit one step past the 8-step window (no flicker at its edge); a new one may not"); }
+    {   // synthetic: switching needs 10% more; one level never names both; ties; always one of each
+        kol::Grid g; for (int i = 0; i < 21; ++i) { g.k.push_back(100 + 5 * i); g.vol.push_back(0); g.put.push_back(0); g.oiP.push_back(100); g.oiC.push_back(100); }
+        g.key = 1; const double N = std::nan("");
+        CHECK(kol::walls(g, {}, 152).ps.c.k == 150 && kol::walls(g, {}, 152).cr.c.k == 155 && kol::ratioText(kol::walls(g, {}, 152).ps.c) == "1.0x", "all equal: the strikes next to price, 1.0x - always one of each");
+        g.oiP[8] = 1000; g.oiP[6] = 1050; CHECK(kol::walls(g, {}, 152, 140, N).ps.c.k == 140 && kol::walls(g, {}, 152).ps.c.k == 130, "5% more: the last pick stays; without memory the biggest");
+        g.oiP[6] = 1101; CHECK(kol::walls(g, {}, 152, 140, N).ps.c.k == 130, "over 10% more: it switches");
+        g.oiP[10] = 5000; g.oiC[11] = 5000; const kol::Walls b = kol::walls(g, { 154.0 }, 152); CHECK(b.ps.c.k == 150 && b.cr.c.k == 155 && b.cr.level == 0 && b.ps.level == -1, "one level between both walls names only the nearer one");
+        const kol::Walls b2 = kol::walls(g, { 154.0, 146.0 }, 152); CHECK(b2.cr.level == 0 && b2.ps.level == 1, "the other wall takes the next level");
+        g.oiP.assign(21, 0);
+        const kol::Walls z = kol::walls(g, {}, 152); CHECK(!z.ps.c.on && z.cr.c.on, "no puts at all: no PS, the CR stays");
+        g.oiP.assign(21, 0); g.oiP[8] = -5; CHECK(!kol::walls(g, {}, 152).ps.c.on, "a negative interest is not a wall");
+        CHECK(kol::strikeText(7350) == "7350" && kol::strikeText(5.45) == "5.45" && kol::strikeText(1.075) == "1.075" && kol::strikeText(84.5) == "84.5" && kol::strikeText(100) == "100" && kol::strikeText(N).empty(), "strike texts"); }
     {   // parser rules
         kol::Parser P; P.line("OVK|100,105,110"); P.line("OVH|36000|2026-12-21|10,20,30"); P.line("OVP|36000|2026-12-21|4,5,6");
         P.line("OVH|36300|2026-12-21|11,21,31"); P.line("OVP|36000|2026-12-21|9,9,9");
@@ -123,6 +153,26 @@ int main() {
         const std::vector<char> none = kol::chooseTwo(ys, std::vector<char>(7, 0), prio, bh, plan);
         CHECK(std::count(none.begin(), none.end(), 1) == 0, "no candidates, no line 2");
     }
+    // (2026-12-22, Rassul 14:43 "we will use spx conversion") the ES file with the SPX chain at ES prices (OVSRC): the same reading, the source named
+    {   kol::Parser P; P.line("OVSRC|SPX|1.009273|36000|2026-12-22|67.80"); P.line("OVK|100,105,110"); P.line("OVH|36000|2026-12-21|10,20,30"); P.line("OVP|36000|2026-12-21|4,5,6");
+        P.line("OVOP|36000|2026-12-21|1,2,3"); P.line("OVOC|36000|2026-12-21|4,5,6"); const kol::Grid g = P.finish(); CHECK(g.ok() && g.src == "SPX" && g.k.size() == 3, "OVSRC names the chain");
+        for (const char* bad : { "OVSRC|", "OVSRC|spx|1", "OVSRC|S", "OVSRC|SEVENLT|1" }) { kol::Parser Q; Q.line(bad); Q.line("OVK|100,105"); CHECK(Q.src.empty() && !Q.bad, "a garbled OVSRC row is ignored"); }
+        const kol::Grid s = load((std::string(FXDIR) + "/spx_es_1222.csv").c_str()); CHECK(s.ok() && s.src == "SPX" && s.k.size() == 39, "the real SPX file of 2:52 PM");
+        const kol::Walls w = kol::walls(s, { 7366.25, 7378.0 }, 7377.75); char t[96]; std::snprintf(t, sizeof t, "PS %.0f %.1fx CR %.0f %.1fx", w.ps.c.k, w.ps.c.ratio, w.cr.c.k, w.cr.c.ratio);
+        CHECK(std::string(t) == "PS 7368 3.5x CR 7378 3.0x" && w.ps.level == 0, t); }
+    {   // (2026-12-22) NQ / NDX strikes (every 10 + the 25s and 75s): near price = 8 x 10 points, not 8 x 5
+        kol::Grid g; g.key = 1; for (int k = 27000; k <= 27400; ++k) if (k % 10 == 0 || k % 25 == 0) { g.k.push_back(k); g.put.push_back(k == 27130 ? 900 : 100); g.vol.push_back(k == 27270 ? 1000 : 200); g.oiP.push_back(0); g.oiC.push_back(0); }
+        CHECK(kol::usualStep(g.k) == 10 && kol::usualStep(std::vector<double>()) == 0 && kol::usualStep({ 100, 105, 110, 116 }) == 5, "usual strike distance");
+        const kol::Walls w = kol::walls(g, {}, 27202.0); CHECK(w.ps.c.k == 27130 && std::fabs(w.ps.c.ratio - 9.0) < 1e-9 && w.cr.c.k == 27270, "NQ: PS 72 points under price, CR 68 over it"); }
+    {   // (2026-12-22, review) the zero row at the session's start (17:00 the evening before) is a baseline, never a pace
+        auto rd = [](std::initializer_list<const char*> L) { ovl::Hist H; for (const char* l : L) if (!ovl::parseLine(H, l)) H.clear(); return H; };
+        const ovl::Hist A = rd({ "OVK|7363.00,7368.00", "OVH|61200|2026-12-21|0,0", "OVP|61200|2026-12-21|0,0", "OVH|30660|2026-12-22|900,1500", "OVP|30660|2026-12-22|400,1000",
+            "OVH|30960|2026-12-22|1200,3500", "OVP|30960|2026-12-22|600,2310" });
+        const long long tE = ovl::ctKey(2026, 12, 22, 7 * 3600); const ovl::SideRead r = ovl::sideRead(A, 1, tE, true);
+        CHECK(r.ok && r.split && r.side == 2310 && r.word == 0 && r.why.find("10+ min") != std::string::npos, "8:36: all of today's puts, no pace yet");
+        const ovl::Hist B = rd({ "OVK|7363.00,7368.00", "OVH|61200|2026-12-21|0,0", "OVP|61200|2026-12-21|0,0", "OVH|30660|2026-12-22|900,1500", "OVP|30660|2026-12-22|400,1000",
+            "OVH|30960|2026-12-22|1200,3500", "OVP|30960|2026-12-22|600,2310", "OVH|31260|2026-12-22|1300,5500", "OVP|31260|2026-12-22|700,3620" });
+        CHECK(ovl::sideRead(B, 1, tE, true).pace == 1.0, "8:41: the pace of the last two 5 minutes"); }
     std::printf("%d pass, %d fail\n", pass, fail);
     return fail ? 1 : 0;
 }

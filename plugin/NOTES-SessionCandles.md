@@ -164,3 +164,9 @@ warnings as 2.13.9. t_ssn140.cpp (1.4.0) still expects Stops - superseded.
 every 5 s and only on a chart without its own column (freed at once); Price Wave reads one board entry every 40 ms at most and asks IRT to
 redraw at most 10 times a second, only while the mouse moves on the session chart. Not verified on his charts yet: installs at the next
 IRT restart.
+
+# Session Candles 1.5.1 (2026-12-22)
+Rassul 09:17 - 09:28 CT "when i am moving my mouse over a prior session high , i should see something like a cross hair or highlight on the 3 min chart ltf".
+IRT sends no event for a still mouse: a 500 ms clock posts its price again while the cursor stays in this pane (same window, within 3 px), so Price Wave
+2.15.0's line stays; it goes when the mouse leaves. Independent review: the clock stops before the state is wiped on a contract / bar-size change
+(was a leak and a use after free) - fixed and tested. Tests: t_ssn150.cpp 35, t_ssn_host.cpp 78 (ASan / UBSan).

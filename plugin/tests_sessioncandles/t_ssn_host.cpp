@@ -17,7 +17,7 @@ static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS
 static bool has(const mock::Host& h, const std::string& t) { for (const auto& d : h.draws) if (d.type == "text" && d.text == t) return true; return false; }
 static std::string get(const std::string& p) { std::ifstream f(p); std::stringstream s; s << f.rdbuf(); return s.str(); }
 int main() {
-    chk(std::string(ssn::VERSION) == "1.5.0", "SessionCandlesLogic 1.5.0");
+    chk(std::string(ssn::VERSION) == "1.5.1", "SessionCandlesLogic 1.5.1");
     const std::string root = "ssnhost_tmp"; std::filesystem::remove_all(root);
     for (const char* d : { "", "/InvestorRT", "/InvestorRT/rtx", "/InvestorRT/rtx/lsFlexLevels" }) mkdir((root + d).c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
@@ -62,7 +62,7 @@ int main() {
     // the status file
     S->statusCk = -100000; x->calc(0);
     const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/SessionCandles.status-ES-180.txt");
-    chk(st.rfind("lsSessionCandles 1.5.0", 0) == 0 && st.find("S,Wed 12/16,Asia,") != std::string::npos && st.find("lo<PDL") != std::string::npos, "status file");
+    chk(st.rfind("lsSessionCandles 1.5.1", 0) == 0 && st.find("S,Wed 12/16,Asia,") != std::string::npos && st.find("lo<PDL") != std::string::npos, "status file");
     chk(st.find("READ,4:00 PM,last 7041.00,above DH 7058.50,below DL 6948.75") != std::string::npos, "the read in the status: above DH 7058.50, below DL 6948.75");
     if (getenv("DUMP")) std::printf("%s", st.c_str());
     // (1.1.0 / 1.2.0) the liquidity at Above / Below from the Liquidity column's post (LRA_LQB_, 1.9.0: side, box low, lots, ratio, pulled, filled).

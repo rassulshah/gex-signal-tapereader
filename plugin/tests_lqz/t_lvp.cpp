@@ -27,14 +27,16 @@ int main() {
     const L0 L0s[] = { { "PFH+", 7383.75, true }, { "LonLO", 7391.0, true }, { "CR+", 7400.0, false }, { "AsiaHI", 7402.5, true }, { "PHL", 7404.5, true },
                        { "G2", 7410.0, false }, { "Open", 7412.75, true }, { "PHH", 7417.25, true }, { "ONH+", 7418.0, true } };
     std::vector<double> kp; for (const L0& x : L0s) kp.push_back(x.key ? x.px - off : std::nan(""));
-    const std::vector<kol::Chip> ch = kol::assign(G, kp, last - off);
+    const kol::Walls wa = kol::walls(G, kp, last - off);
     std::vector<lvp::Lvl> lv;
     for (size_t i = 0; i < sizeof L0s / sizeof L0s[0]; ++i) { lvp::Lvl x; x.name = L0s[i].name; x.px = L0s[i].px;
-        if (ch[i].show()) { x.chip = true; x.ps = ch[i].ps; x.chipK = ch[i].k; x.ratio = ch[i].ratio; x.voi = kol::vOverOi(ch[i]); } lv.push_back(x); }
-    lvp::In in; in.G = &G; in.off = off; in.last = last; in.L = 1000; in.R = 1250; in.top = 22; in.bot = 736; in.fs = 10; in.kf = 9; in.bh = 16; in.gridTime = "2:33 PM";
+        if (wa.ps.level == (long)i) { x.chip = true; x.chipK = wa.ps.c.k; } if (wa.cr.level == (long)i) { x.chip = true; x.chipK = wa.cr.c.k; } lv.push_back(x); }
+    lvp::In in; in.G = &G; in.off = off; in.last = last; in.L = 1000; in.R = 1250; in.top = 3; in.bot = 736; in.fs = 10; in.kf = 9; in.bh = 16; in.gridTime = "2:33 PM";
+    in.ps = wa.ps.c; in.cr = wa.cr.c; in.psName = wa.ps.level >= 0 ? L0s[wa.ps.level].name : ""; in.crName = wa.cr.level >= 0 ? L0s[wa.cr.level].name : "";
+    std::printf("  PS %s %s %s | CR %s %s %s\n", kol::strikeText(in.ps.k).c_str(), kol::ratioText(in.ps).c_str(), in.psName.c_str(), kol::strikeText(in.cr.k).c_str(), kol::ratioText(in.cr).c_str(), in.crName.c_str());
     const lvp::Out o = lvp::layout(in, lv, yOf, tw);
     CHECK(o.ok && o.why == "ok", "laid out");
-    CHECK(textAt(o, "Levels", 31) && textAt(o, "MenthorQ 2:33 PM", 48), "header: Levels + the grid time");
+    CHECK(textAt(o, "Levels", 12) && textAt(o, "MenthorQ 2:33 PM", 29), "header: Levels + the grid time");
     CHECK(o.rows == 9, "rows: the strikes 7380 .. 7420 (7425 sits on the header)");
     CHECK(o.gap == 72, "rows 72 px apart");
     // amounts: puts at / below price, calls above
@@ -47,7 +49,11 @@ int main() {
     CHECK(textAt(o, "PS", yOf(7400)) && textAt(o, "5.8x", yOf(7400) + 16, 2), "AsiaHI's PS 5.8x on 7400 (31.6k vs the median of 7375-7450), the ratio under the badge");
     CHECK(!textAt(o, "CR", yOf(7420)) && countText(o, "CR") == 0, "no CR badge (ONH's 7420 calls 1.2x the calls near price)");
     CHECK(countText(o, "V>OI") == o.voi && o.voi == 0, "V>OI only on PS / CR rows: the 7400 wall is mostly open interest (8.8k today vs 22.8k OI) - none");
-    CHECK(textAt(o, "PS AsiaHI 5.8x \xB7 8.00 pts", 64, 3) && countText(o, "CR") == 0, "header B: the strongest PS on screen, its ratio and distance; no CR line");
+    {   lvp::In b = in; b.R = b.L + 280; const lvp::Out q = lvp::layout(b, lv, yOf, tw);
+        CHECK(textAt(q, "PS AsiaHI 7400 5.8x \xB7 10.50 pts", 45, 3), "(1.1.0) the read on top names the PS: its key level, strike, ratio, distance");
+        CHECK(textAt(o, "PS AsiaHI 5.8x \xB7 10.50 pts", 45, 3), "(1.1.0) ... a line too long for the column drops the strike, never the level or the ratio");
+        b.ps.vol = b.ps.oi + 1; const lvp::Out v = lvp::layout(b, lv, yOf, tw); CHECK(v.voi == 1 && countText(v, "V>OI") == 1 && textAt(v, "V>OI", yOf(7400), 8), "V>OI on the PS row when today beats the open interest"); }
+    CHECK(textAt(o, "CR 7450 3.9x \xB7 39.50 pts", 64, 3) && textAt(o, "CR 7450 3.9x \xB7 39.50 pts", 64, 3)->col == lvp::C_CALL && countText(o, "CR") == 0, "(1.1.0) ... and the CR, although 7450 is off screen (no badge) and no key level is near it");
     {   int voiNoChip = 0; for (const lvp::Item& it : o.items) if (it.k == 1 && it.s == "V>OI") { bool chipRow = false;
             for (const lvp::Item& b : o.items) { if (b.k == 1 && (b.s == "PS" || b.s == "CR") && std::abs(b.t - it.t) <= 8) chipRow = true; }
             if (!chipRow) ++voiNoChip; }
@@ -87,8 +93,9 @@ int main() {
         t1[0].px = 7417.5; const lvp::Out q2 = lvp::layout(in, t1, yOf, tw);
         CHECK(q2.pos[0].on && q2.pos[0].y == yOf(7420), "7417.50 (calls side): 7420's 8,146 beats 7415's 6,918"); }
     // a PS strike off screen -> the nearest row
-    {   std::vector<lvp::Lvl> t1(1); t1[0].name = "Y"; t1[0].px = 7381; t1[0].chip = true; t1[0].ps = true; t1[0].chipK = 7375; t1[0].ratio = 3;
-        const lvp::Out q = lvp::layout(in, t1, yOf, tw);
+    {   std::vector<lvp::Lvl> t1(1); t1[0].name = "Y"; t1[0].px = 7381; t1[0].chip = true; t1[0].chipK = 7375;
+        lvp::In b = in; b.ps = kol::Chip(); b.ps.on = b.ps.ps = true; b.ps.k = 7375; b.ps.ratio = 3; b.psName = "Y"; b.cr.on = false; const lvp::Out q = lvp::layout(b, t1, yOf, tw);
+        CHECK(textAt(q, "PS Y 7375 3.0x \xB7 35.50 pts", 45, 3), "(1.1.0) ... but the read on top still names it");
         CHECK(q.pos[0].on && q.pos[0].y == yOf(7380) && q.ps == 0, "PS strike 7375 not on screen: the name on 7380, no PS badge drawn elsewhere"); }
     // dense rows (zoomed out): no ratio under the badge, one tag, text only on key rows, names moved instead of overlapping
     {   lvp::In d = in; auto yD = [](double p) { return (int)std::lround(30 + (7600 - p) / (7600 - 7200) * 680); };
@@ -127,7 +134,7 @@ int main() {
         for (size_t i = 0; i < lv.size(); ++i) { const lvp::Pos& p = q.pos[i]; on += p.on; if (p.on && !p.merged && std::abs(p.y - yD(lv[i].px)) > d.maxPush + 3 * 9) ++far; }
         CHECK(on == (int)lv.size() && q.hidden == 0 && far == 0, "zoomed out with the cap: every level kept, none far from its price"); }
     // (review 1.4) a grid that is not fresh: the profile stays, the dot is amber
-    {   lvp::In st = in; st.stale = true; std::vector<lvp::Lvl> nc = lv; for (lvp::Lvl& x : nc) x.chip = false; const lvp::Out q = lvp::layout(st, nc, yOf, tw);
+    {   lvp::In st = in; st.stale = true; st.ps.on = st.cr.on = false; std::vector<lvp::Lvl> nc = lv; for (lvp::Lvl& x : nc) x.chip = false; const lvp::Out q = lvp::layout(st, nc, yOf, tw);
         bool amber = false; for (const lvp::Item& it : q.items) if (it.k == 0 && it.fill == lvp::C_AMBER && it.t < 40) amber = true;
         CHECK(q.ok && amber && q.ps == 0 && q.rows == o.rows, "stale: amber dot, the rows, no PS / CR"); }
     // (review minors) no zero-width box; the ratio / tags inside the band
@@ -136,6 +143,14 @@ int main() {
     {   lvp::In b = in; b.R = b.L + 210; CHECK(lvp::layout(b, lv, yOf, tw).why == "column too narrow", "(review 1.2) a 210 px column: the old badges"); }
     CHECK(lvp::shortName("PFH/PDH/VAH/PWH", false) == "PFH+" && lvp::shortName("LonLO", true) == "LonLO+" && lvp::shortName("AsiaHI", false) == "AsiaHI", "badge names");
     CHECK(lvp::ratioText(9.95) == "10.0x" && lvp::ratioText(1.449) == "1.4x" && lvp::amountText(31645) == "31.6k" && lvp::amountText(6357) == "6,357", "texts");
+    // (1.1.0) both walls on screen: exactly one PS and one CR badge, whatever the key levels; a long name never leaves the column
+    {   lvp::In b = in; auto yW = [](double p) { return (int)std::lround(90 + (7455 - p) / 80 * 600); }; const lvp::Out q = lvp::layout(b, lv, yW, tw);
+        CHECK(q.ok && q.ps == 1 && q.cr == 1 && countText(q, "PS") == 1 && countText(q, "CR") == 1 && textAt(q, "CR", yW(7450)) && textAt(q, "PS", yW(7400)), "zoomed out to 7450: one PS, one CR");
+        const lvp::Out q0 = lvp::layout(b, std::vector<lvp::Lvl>(), yW, tw); CHECK(q0.ps == 1 && q0.cr == 1, "no key levels: still one of each");
+        b.psName = "AVERYLONGLEVELNAME+"; const lvp::Out q1 = lvp::layout(b, lv, yW, tw); int wmax = 0; for (const lvp::Item& it : q1.items) if (it.k == 1 && it.align == 0 && it.l == b.L + 6) wmax = std::max(wmax, tw(it.s, it.fs, false));
+        CHECK(wmax > 0 && wmax <= b.R - b.L - 12, "a long level name: the read line stays inside the column"); }
+    {   kol::Grid gs = G; gs.src = "SPX"; lvp::In b = in; b.G = &gs; const lvp::Out q = lvp::layout(b, lv, yOf, tw);   // (2026-12-22) the SPX chain is named in the header
+        CHECK(textAt(q, "SPX 2:33 PM", 29) && !textAt(q, "MenthorQ 2:33 PM", 29) && q.items.size() == o.items.size(), "header: SPX + the grid time"); }
     std::printf("t_lvp: %d pass, %d fail\n", pass, fail);
     return fail ? 1 : 0;
 }

@@ -1,0 +1,16 @@
+# Options Profile 2.5.0 - PS / CR = the most interest in the retracement; the Rithmic read is off (2026-12-22)
+Rassul 09:52 CT "how can this be PS .. look at the bar", 09:55 "it should be looking for the most put interest int he retracement"; 09:37 "we will stop
+using rithmic for options information and just stick with what we can get from menthorq".
+- OptLeftLogic.h 1.4.0: both badges = the most TOTAL interest (open interest + today) in the 38.2% - 100% retracement of the wave; in a down wave PS = the
+  most puts between the low and the 38.2% of the bounce, under price; no "most added" rule. The badge row's number, ratio and V>OI are the badge's own side.
+- OptionsProfile.cpp: OPF_RITHMIC 0 = no stream files read, no IRT option feed, no "OptStream off" line.
+- SPX / NDX (Rassul 14:43 CT "build it. we will use spx conversion", 14:55 "do the same thing for ndx to nq too"): in the cash session the ES file holds the SPX
+  chain at ES prices and the NQ file the NDX chain at NQ prices (lra.mq_fast 1.1.0, row OVSRC). The header names it: "SPX since 12:48 PM"; the status
+  file: ",chain SPX".
+- The ratio under PS / CR: against the typical strike NEAR price (8 strikes each side), the Levels Profile's rule, so both show the same number for the
+  same strike (SPX 7300 = ES 7368 at 2:52 PM: 3.5x on both; before 9.6x here, 3.4x there).
+- "Near price" is counted in the usual distance between strikes: NQ / NDX list every 10 points plus the 25s and 75s, so 8 steps were only 40 NQ points,
+  now 80 (ES, GC, CL: the same as before).
+- OptVolLogic.h: grids more than 30 minutes apart give no pace.
+- Tests: t_olp.cpp 99 (was 90); with -DOPF_RITHMIC=1 t_opf_host 33, t_opf240 35 (ASan / UBSan). Independent review 2026-12-22: safe to install.
+- Not verified - needs his IRT: the MSVC build, the look on his charts.

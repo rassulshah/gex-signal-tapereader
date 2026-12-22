@@ -147,6 +147,7 @@ inline int pickStrike(const Col& A, double price, double lo, double hi, bool sup
         if (x.val > bv) { bv = x.val; best = (int)i; } }
     return best;
 }
+static const double PACE_MAX_S = 1800;   // (2026-12-22, review) grids further apart than 30 min give no pace: the zero row at the session's start read "28.9x Building" at 8:36
 static const double PACE_GAP_S = 290, BUILD_PACE = 1.2, BUILD_SHARE = 0.6, FADE_PACE = 0.8;
 struct SideRead { bool ok = false, split = false; double px = 0, side = 0, total = 0, share = 0, pace = 0; int word = 0; std::string why; };   // word 1 Building, 0 Steady, -1 Fading
 // strike index i of H.k; puts = the PS side (else calls = the CR side); tExt = the Rly / Cob extreme (CT key); pace from the newest row back
@@ -161,7 +162,7 @@ inline SideRead sideRead(const Hist& H, size_t i, long long tExt, bool puts)
     auto sideAt = [&](int j) { const double pv = H.p[(size_t)j][i]; return puts ? pv : std::max(0.0, H.v[(size_t)j][i] - pv); };
     if (!has(g) || !has(a)) { r.why = "no calls / puts split"; return r; }
     r.split = true; r.side = std::max(0.0, sideAt(g) - sideAt(a)); r.share = r.total > 0 ? std::min(1.0, r.side / r.total) : 0;
-    auto back = [&](int j) { for (int q = j - 1; q >= 0; --q) if (has(q) && (double)(H.t[(size_t)j] - H.t[(size_t)q]) >= PACE_GAP_S) return q; return -1; };
+    auto back = [&](int j) { for (int q = j - 1; q >= 0; --q) if (has(q) && (double)(H.t[(size_t)j] - H.t[(size_t)q]) >= PACE_GAP_S) return (double)(H.t[(size_t)j] - H.t[(size_t)q]) <= PACE_MAX_S ? q : -1; return -1; };
     const int p1 = back(g), p0 = p1 >= 0 ? back(p1) : -1;
     if (p0 < 0) { r.word = 0; r.why = "pace needs 10+ min of grids"; return r; }
     const double r1 = std::max(0.0, sideAt(g) - sideAt(p1)) / ((double)(H.t[(size_t)g] - H.t[(size_t)p1]) / 60.0),

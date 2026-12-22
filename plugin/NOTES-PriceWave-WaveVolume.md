@@ -1491,3 +1491,22 @@ Rassul 11:33 CT "while you are doing this i want to piroritize the the walkback 
 - wavePocWalk order: 1) the WALK-BACK - the profile from the Rly / Cob / BO start to its extreme, the end moved back one candle at a time (the tool's box to that candle's high / low); the first window whose POC is 50-80% back is the POC; 2) no such window: the busiest price 50-80% back inside a highlighted block (green / blue); 3) the busiest price 50-80% back (wavePocPick). 2.13.7 had the block first.
 - GC Fri 12/18 11:33 AM Rly: 3667.8 (the block, 52% back, 28 lots) -> 3665.6 (the window to candle 2, 68% back, 41 lots = his yellow line of 12-19). Unchanged: the 3:27 PM Rly 3671.0 (the walk-back already won), HG 12/18 9:27 AM Cob 5.4310 (no window POC 50-80%: the block).
 - Tests: t_walk2125 16/0 (the 11:33 AM case now the walk-back; without the candles the block's 3667.8), t_blk2136 10/0, t_bs2110 20/0, t_done2007 31/0, t_htfbig199 39/0, t_pin2123 9/0, t_poc2100 23/0, t_tlpoc 31/0, t_tpoc172 5/0, t_wb 40/0, t_wpoc / t_wpoc171 pass, t_pbx2200 13/0, t_wp2122 12/0 (mock SDK); version strings 2.13.9 in the 6 plugins and the tests; MinGW 0 errors (warnings as 2.13.8).
+
+# Price Wave 2.15.0 - the SoT badge, and the session chart's mouse on the price chart (2026-12-22)
+Rassul 10:44 CT "implement SoT, which stands for shortening of the trhust , a badge that is displayed when a level is swept and the sot decreases and the bars
+high is above the prior thrust bars low and momentum is higher than the prior momentume low at the prior thrust"; 10:45 "the key level should also have had
+stops", "so it wasnt run before.. or this sweep is deeper"; 10:50 "Once you get the SoT remove Rly and Tgpoc and BO badges". Mockup: SoT-badge-mockup.html.
+- Thrust = lsSOT's bar (SotLogic.h): a ZigZag pivot past both of the 2 same-side pivots before it. SoT at a low (a high = the mirror), all five: 1 a shorter
+  thrust than the last one of the session on that side; 2 the thrust bar's high above the prior thrust bar's low; 3 Momentum 30 (3) above its lowest value
+  within 3 candles of the prior thrust; 4 this leg traded from above a level to below it (ONL, LonLO, AsiaLO, PDL, PFL, PWL, CWL, PhrL, S1, S2); 5 that level
+  was not run between being set and this leg, or this low is the lowest since it was set.
+- Badge: green "SoT" / the level under the low, red over a high, next to the candle; not held back by the rotation gate; live, then fixed once the pivot is
+  confirmed. The Rly, TgPoc and BO / BD of the same move are not drawn when the SoT is. Charts under 30 minutes only. Status file: SOT lines.
+- His ES 10:27 AM low = SoT ONL (1.50 past 7357.00 after 16.50); the 9:09 AM low is not (bar high 7364.25 under the 7:18 bar's low 7366.25).
+- Measured (3-minute bars Oct 1 - Dec 22, 7 markets, entry at the ZigZag turn, stop 1 tick past the pivot): day session 218 SoTs, 1R first 49%, 2R first
+  34%; other thrusts that swept a level with stops 48% / 29%. No edge of its own yet - a location mark.
+- (09:17 - 09:28 CT "i should see something like a cross hair or highlight on the 3 min chart ltf") calc comes only every ~6 s, so the session chart's
+  mouse price was mostly missed: a 200 ms clock (createTimer) looks for it; the price stands on the line; the same price = no redraw.
+- Independent review 2026-12-22: after the day session's close the session's key levels count for the SoT; badges are hidden only for a SoT really placed.
+- Tests: tests_sweepcob/t_sot2150.cpp 29, t_pw2140.cpp 27 (ASan / UBSan); the staged Price Wave suite: the same results as 2.14.0.
+- Not verified - needs his IRT: the MSVC build, the look on his charts, the mouse line between two chart windows.

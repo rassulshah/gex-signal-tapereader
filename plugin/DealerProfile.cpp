@@ -192,7 +192,7 @@ static const bool DP_LVP = true;   // (2.98.0) the Levels Profile (false = the 2
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.98.0";   // (2.98.0, Rassul 2026-12-21 16:30-17:11 CT "redesign the levels profile so it is similar to the options profile but with key levels" ... "this looks correct ... build"; mockup levels-profile-step2.html) THE LEVELS PROFILE (LevelsProfLogic.h 1.0.0): the Key Levels column 150 -> 250 px is the Options Profile mirrored - every MenthorQ strike on screen as a row (calls / puts bars, open interest dark + today bright, pointing toward price; the amount on the strike's side; PS / CR + ratio on the key levels that qualify (KeyOptLogic); V>OI only on those rows; mOI) with the key level names on their strike rows, no strike numbers (the price axis). Without a fresh MenthorQ grid the 2.97.0 badges are drawn as before.
+static const char* DP_VERSION = "2.99.0";   // (2.99.0, Rassul 2026-12-22 09:29 CT "there should be 1 put support and 1 cr and then they are mentioned in the read on top") one PS and one CR on the Levels Profile, both always in its read; was "2.98.0": (2.98.0, Rassul 2026-12-21 16:30-17:11 CT "redesign the levels profile so it is similar to the options profile but with key levels" ... "this looks correct ... build"; mockup levels-profile-step2.html) THE LEVELS PROFILE (LevelsProfLogic.h 1.0.0): the Key Levels column 150 -> 250 px is the Options Profile mirrored - every MenthorQ strike on screen as a row (calls / puts bars, open interest dark + today bright, pointing toward price; the amount on the strike's side; PS / CR + ratio on the key levels that qualify (KeyOptLogic); V>OI only on those rows; mOI) with the key level names on their strike rows, no strike numbers (the price axis). Without a fresh MenthorQ grid the 2.97.0 badges are drawn as before.
 // was static const char* DP_VERSION = "2.97.0";   // (2.97.0, Rassul 2026-12-21 14:23-14:48 CT "do you already identify put and call interest at major key levels ?" -> "show mockup" -> "just keep PS and CR" -> "are you also checking around the level" -> his pick "B: on line 2" -> "you can also have indications like V>OI, in smaller font and abreviate the amount"; mockup key-levels-psl-crl-mockup.html) KeyOptLogic 1.0.0: under a key level's badge a second line "PS 9.6x 31k V>OI" (green, put interest at a level under price) / "CR 1.6x 7.3k" (red, call interest above price) when the biggest strike within one strike step is 1.5x+ the typical strike (OI + today's volume, MenthorQ, all expiries)
 // was static const char* DP_VERSION = "2.96.0";   // (2.96.0, Rassul 2026-12-20 22:29 CT "did you reduce the size of the liqudity column yet ?" - the plan "can both be the same and be around 150 each ?  adjust the lqiudity and levels badges as needed", mockup column-widths v2) the Key Levels column 150 px (was 170); a merged row that does not fit keeps its first name(s) and says so with "+" ("ONL+" for ONL/LonLO), the price never cut
 // was static const char* DP_VERSION = "2.95.0";   // (2.95.0, Rassul 2026-12-18 08:45 CT GC "the cob says overnight low , but the levels profile doesn't show it") LevelsColumn 1.2.0: inside a merged Key Levels row the session levels come first (ON, London, Asia, prior hour, then PD, PF, weeks) - the chip cut for room is the later one (GC: ONL/LonLO 3661.0 kept, PWL 3662.3 after it)
@@ -462,7 +462,7 @@ public:
         qm::File qmF; long long qmStamp = -2, qmChecked = -1, qmMtime = 0; std::string qmMkt; int qmOnBadge = 0, qmAlone = 0, qmFar = 0, qmInactive = 0, qmNoRoom = 0;   // (2.20.0) the queue meter file
         std::vector<lvc::Order> lmtO; long long lmtStamp = -2, lmtChecked = -1; std::string lmtWhy = "not read yet"; int lvcRows = 0, lvcLiq = 0, lvcMerged = 0, lvcGex = 0, lvcChipsCut = 0; int kolShown = 0, kolPs = 0, kolCr = 0, kolVoi = 0, kolLevels = 0, kolNoRoom = 0, kolNarrow = 0; std::string kolWhy = "not run yet";
         bool lvpOn = false; int lvpRows = 0, lvpText = 0, lvpPs = 0, lvpCr = 0, lvpVoi = 0, lvpMoi = 0, lvpHidden = 0, lvpMoved = 0, lvpCut = 0, lvpGap = 0; std::string lvpWhy = "not run yet";   /* (2.98.0) the Levels Profile */
-        struct KolMem { int side = 0; bool shown = false; }; std::map<long long, KolMem> kolMem;   /* (2.97.0) the Key Levels PS / CR line; kolMem = each level's side / shown (no flicker) */ ebd::Out eb; int ebFacts = -1, ebDrawn = 0, ebBook = 0, ebAdded = 0; ebd::Par ebPar, ebSnap; bool ebParInit = false; long long ebParRead = 0, ebSnapTd = 0;   // (2.57.0) nightly params + the snapshot for the current label   /* (2.56.0) */   // (2.28.0)
+        double kolPs0 = std::nan(""), kolCr0 = std::nan(""); std::string kolKey, kolWalls;   /* (2.99.0) the last PS / CR strikes picked (no flicker), their chart symbol, the status words */ ebd::Out eb; int ebFacts = -1, ebDrawn = 0, ebBook = 0, ebAdded = 0; ebd::Par ebPar, ebSnap; bool ebParInit = false; long long ebParRead = 0, ebSnapTd = 0;   // (2.57.0) nightly params + the snapshot for the current label   /* (2.56.0) */   // (2.28.0)
         std::map<std::string, dcol::HLState> hl; int hlOn = 0, liqBlocks = 0;                   // HL hysteresis per level
         dpaudit::WriteGate gateOld, gateMkt;                                                     // (2.17.0) this chart's status writes (was one static for every chart)
         bool mstPosted = false; std::string mstSym, mstChart; long mstSpb = 0;                   // (2.17.0) the Market State entry of this chart
@@ -1131,7 +1131,7 @@ void DealerProfile::writeStatus(const char* what)
       << "WEEKLY_POC," << (offWk.have ? "off screen " + std::string(offWk.dist >= 0 ? "above" : "below") + " (column edge marker)" : std::string("on screen or none (badge)")) << " (2.39.0; the Wave POC badge of 2.38.0 removed)\n"
       << "LIQ_LAYOUT,bar room " << cs.lqBarW << " px,amount reserve " << cs.lqLotW << " px,tag lane " << cs.lqTagLane << " px (2.39.0: only while a tag is shown)\n"
       << "VOL_COLUMN,GexColLogic " << gxc::VERSION << ",reads " << cs.vxReads << ",Rly rows " << cs.vxNodes << ",session rows " << cs.vxNodesAll << ",drawn " << cs.vxDrawn << "," << cs.vxWhy << "\n"   // (2.82.0)
-      << "KEY_OPT,KeyOptLogic " << kol::VERSION << "," << cs.kolWhy << ",grid " << (kog.ok() ? std::to_string((kog.key % 86400) / 3600) + ":" + (((kog.key % 3600) / 60) < 10 ? "0" : "") + std::to_string((kog.key % 3600) / 60) : std::string("none")) << ",strikes " << kog.k.size() << ",key levels " << cs.kolLevels << ",lines PS " << cs.kolPs << " / CR " << cs.kolCr << ",V>OI " << cs.kolVoi << ",no room " << cs.kolNoRoom << ",too narrow " << cs.kolNarrow << "\n"   // (2.97.0)
+      << "KEY_OPT,KeyOptLogic " << kol::VERSION << "," << cs.kolWhy << ",grid " << (kog.ok() ? std::to_string((kog.key % 86400) / 3600) + ":" + (((kog.key % 3600) / 60) < 10 ? "0" : "") + std::to_string((kog.key % 3600) / 60) : std::string("none")) << ",strikes " << kog.k.size() << ",chain " << (kog.src.empty() ? std::string("own") : kog.src) << ",key levels " << cs.kolLevels << "," << (cs.kolWalls.empty() ? std::string("no PS / CR") : cs.kolWalls) << ",drawn PS " << cs.kolPs << " / CR " << cs.kolCr << ",V>OI " << cs.kolVoi << ",no room " << cs.kolNoRoom << ",too narrow " << cs.kolNarrow << "\n"   // (2.97.0)
       << "LEVELS_PROFILE,LevelsProfLogic " << lvp::VERSION << "," << (cs.lvpOn ? "drawn" : "off - the 2.97.0 badges") << "," << cs.lvpWhy << ",width " << cs.keysW << ",strike rows " << cs.lvpRows << " (text " << cs.lvpText << ", " << cs.lvpGap << " px apart),PS " << cs.lvpPs << " / CR " << cs.lvpCr << ",V>OI " << cs.lvpVoi << ",mOI " << cs.lvpMoi << ",names moved " << cs.lvpMoved << ",hidden " << cs.lvpHidden << ",cut " << cs.lvpCut << "\n"   // (2.98.0)
       << "OPT_VOL,OptVolLogic " << ovl::VERSION << ",strikes " << ovh.k.size() << ",grids " << ovh.v.size() << ",today bars " << cs.ovDrawnT << ",added bars " << cs.ovDrawnA << ",records " << cs.ovRecLines << " (failed " << cs.ovRecFails << ")," << cs.ovWhy << "\n"   // (2.84.0)
       << "PULLBACK_READ,PullbackReadLogic " << pbr::VERSION << ",candles measured " << cs.chgBars << ",boxes drawn " << cs.pbDrawn << ",PS / CR tags " << cs.psDrawn << ",records " << cs.pbRec << " (failed " << cs.pbRecFails << ")," << cs.pbWhy << "\n"   // (2.86.0)
@@ -2557,30 +2557,32 @@ void DealerProfile::flushLines(const Settings& S)
     // (2.97.0, Rassul 2026-12-21 14:23-14:48 CT, his pick "B: on line 2") PS / CR under a key level's badge (KeyOptLogic): the biggest put (level
     // at / under price) or call (above price) interest within one strike step of the level, vs the typical strike; MenthorQ's prices = chart - off.
     // Key and volume levels on screen only (not VWAP, not the pullback POC, not gamma-only rows - those are strikes already); a strike goes to
-    // the nearest of them. (review) No flicker: each level remembers its side (kept within 0.2 strike step of price) and whether its line showed
-    // (kept down to 1.3x) - cs.kolMem, this chart's, keyed by the level's tick and pruned to the levels on screen.
-    std::vector<kol::Chip> kch(rows.size()); std::vector<char> kOk(rows.size(), 0);
-    {   cs.kolShown = cs.kolPs = cs.kolCr = cs.kolVoi = cs.kolLevels = cs.kolNoRoom = 0;
+    // the nearest of them. (2.99.0) now ONE PS and ONE CR (below); no flicker: cs.kolPs0 / kolCr0 = this chart's last picks (kol::walls).
+    std::vector<kol::Chip> kch(rows.size()); std::vector<char> kOk(rows.size(), 0); kol::Walls kWalls; std::string kPsName, kCrName;   // (2.99.0) the one PS / CR and the levels that name them
+    {   cs.kolShown = cs.kolPs = cs.kolCr = cs.kolVoi = cs.kolLevels = cs.kolNoRoom = 0; cs.kolWalls.clear();
         const bool kfr = kol::fresh(kog.key, ctNowSec(), mqState == "signed-out");
         if (!kog.ok()) cs.kolWhy = "no grid (OVK / OVH / OVP / OVOP / OVOC rows)";
         else if (!kfr) cs.kolWhy = mqState == "signed-out" ? "MenthorQ signed out" : "grid stale (over 30 min in market hours)";
         else if (!(lastPx > 0) || !std::isfinite(off)) cs.kolWhy = "no price";
         else {
-            const double qt = tick > 0 ? tick : 0.01;
-            std::vector<double> lv(rows.size(), std::nan("")); std::vector<int> ps0(rows.size(), 0); std::vector<long long> kk(rows.size(), LLONG_MIN);
-            for (size_t r : shown) { if (r >= rows.size()) continue; bool key = false;
-                for (const lvc::Chip& C : rows[r].chips) { const bool vw = C.text.compare(0, 4, "VWAP") == 0, pb = C.text.compare(0, 2, "Pb") == 0;
-                    if ((C.fam == lvc::KEY && !vw) || (C.fam == lvc::VOLUME && !pb)) key = true; }
-                if (!key || !std::isfinite(rows[r].px)) continue;
-                lv[r] = rows[r].px - (double)off; kk[r] = std::llround(rows[r].px / qt); ++cs.kolLevels;
-                const std::map<long long, ColsState::KolMem>::const_iterator it = cs.kolMem.find(kk[r]); if (it != cs.kolMem.end()) ps0[r] = it->second.side; }
-            kch = kol::assign(kog, lv, lastPx - (double)off, &ps0);
-            std::map<long long, ColsState::KolMem> nm;
-            for (size_t r = 0; r < rows.size(); ++r) { if (kk[r] == LLONG_MIN || !kch[r].on) continue;
-                const std::map<long long, ColsState::KolMem>::const_iterator it = cs.kolMem.find(kk[r]);
-                const int sd = kch[r].ps ? 1 : -1; const bool was = it != cs.kolMem.end() && it->second.shown && it->second.side == sd;
-                kOk[r] = kch[r].keep(was) ? 1 : 0; ColsState::KolMem m; m.side = sd; m.shown = kOk[r] != 0; nm[kk[r]] = m; }
-            cs.kolMem.swap(nm);
+            // (2.99.0, Rassul 2026-12-22 09:29 CT "there should be 1 put support and 1 cr and then they are mentioned in the read on top") ONE PS and ONE
+            // CR (kol::walls): the biggest put strike below price and the biggest call strike above it near price, on screen or not; the key / volume
+            // level within a strike step of it (all of them, not only those on screen) names it
+            std::vector<double> lv(rows.size(), std::nan("")); std::vector<std::string> nmOf(rows.size());
+            for (size_t r = 0; r < rows.size(); ++r) { size_t kc = rows[r].chips.size();
+                for (size_t c = 0; c < rows[r].chips.size(); ++c) { const lvc::Chip& C = rows[r].chips[c]; const bool vw = C.text.compare(0, 4, "VWAP") == 0, pb = C.text.compare(0, 2, "Pb") == 0;
+                    if ((C.fam == lvc::KEY && !vw) || (C.fam == lvc::VOLUME && !pb)) { kc = c; break; } }
+                if (kc >= rows[r].chips.size() || !std::isfinite(rows[r].px)) continue;
+                lv[r] = rows[r].px - (double)off; nmOf[r] = lvp::shortName(rows[r].chips[kc].text, rows[r].chips.size() > 1); ++cs.kolLevels; }
+            const std::string wkey = cs.sym + "|" + mkt; if (cs.kolKey != wkey) { cs.kolKey = wkey; cs.kolPs0 = cs.kolCr0 = std::nan(""); }
+            kWalls = kol::walls(kog, lv, lastPx - (double)off, cs.kolPs0, cs.kolCr0);
+            cs.kolPs0 = kWalls.ps.c.on ? kWalls.ps.c.k : std::nan(""); cs.kolCr0 = kWalls.cr.c.on ? kWalls.cr.c.k : std::nan("");
+            for (int sd = 0; sd < 2; ++sd) { const kol::Wall& w = sd == 0 ? kWalls.ps : kWalls.cr; std::string& nm = sd == 0 ? kPsName : kCrName;
+                if (w.level < 0 || (size_t)w.level >= rows.size()) continue;
+                nm = nmOf[(size_t)w.level];
+                if (std::find(shown.begin(), shown.end(), (size_t)w.level) != shown.end()) { kch[(size_t)w.level] = w.c; kOk[(size_t)w.level] = 1; } }
+            for (int sd = 0; sd < 2; ++sd) { const kol::Wall& w = sd == 0 ? kWalls.ps : kWalls.cr;
+                cs.kolWalls += (sd ? " / CR " : "PS ") + (w.c.on ? kol::strikeText(w.c.k) + " " + kol::ratioText(w.c) + " " + (sd == 0 ? kPsName : kCrName) : std::string("none")); }
             cs.kolWhy = "ok";
         }
     }
@@ -2875,8 +2877,9 @@ void DealerProfile::flushLines(const Settings& S)
             std::vector<lvp::Lvl> lv(bgs.size());
             for (size_t i = 0; i < bgs.size(); ++i) { const BG& g = bgs[i]; if (g.r >= rows.size() || rows[g.r].chips.empty()) continue;
                 const lvc::Row& R = rows[g.r]; lvp::Lvl& x = lv[i]; x.name = lvp::shortName(R.chips.front().text, R.chips.size() > 1); x.px = R.px; x.key = R.chips.front().fam == lvc::KEY;
-                if (g.r < kOk.size() && kOk[g.r] && g.r < kch.size() && kch[g.r].on) { const kol::Chip& c = kch[g.r]; x.chip = true; x.ps = c.ps; x.chipK = c.k; x.ratio = c.ratio; x.voi = kol::vOverOi(c); } }
+                if (g.r < kOk.size() && kOk[g.r] && g.r < kch.size() && kch[g.r].on) { const kol::Chip& c = kch[g.r]; x.chip = true; x.chipK = c.k; } }
             lvp::In li; li.G = &kog; li.off = (double)off; li.last = lastPx; li.L = kL; li.R = kR; li.top = kTop0; li.bot = kBot0; li.fs = 10; li.kf = kf; li.bh = bh; li.dec = dec; li.maxPush = kPush;
+            li.ps = kWalls.ps.c; li.cr = kWalls.cr.c; li.psName = kPsName; li.crName = kCrName;   // (2.99.0) the one PS / CR, named in the read on top
             li.stale = !lfr;   // (review 1.4) a grid that is not fresh keeps the profile (amber dot, its time; no PS / CR - KeyOptLogic gave none)
             {   const long long sod = kog.key % 86400; const int hh = (int)(sod / 3600), mm = (int)((sod % 3600) / 60); char tb[16];
                 std::snprintf(tb, sizeof tb, "%d:%02d %s", (hh + 11) % 12 + 1, mm, hh < 12 ? "AM" : "PM"); li.gridTime = tb; }
@@ -3529,7 +3532,7 @@ void DealerProfile::liqZoneStep(ColsState& cs, lpf::Feed& F, const std::string& 
                     for (const gxc::Strike& k : cs.gx.strikes()) if (k.px >= lo && k.px <= hi && k.size() > gBig) { gBig = k.size(); gTop = k.px; }
                     char b[320]; std::snprintf(b, sizeof b, "%04d-%02d-%02d,%lld,%d,%.6g,%.6g,%.6g,%.0f,%.2f,%.6g,%.0f,%.6g,%lld\n", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, sod, g.dir, g.org, g.ext,
                         at->px, at->val, at->ratio, tt->px, tt->val, gTop, (((ctNowSec() % 86400) + 86400) % 86400));
-                    std::ofstream o((dpFlexDir() + "LimitProfile-OVOL-" + mkt + ".csv").c_str(), std::ios::app | std::ios::binary);
+                    std::ofstream o((dpFlexDir() + "LimitProfile-OVOL-" + mkt + (kog.src.empty() ? std::string() : "-" + kog.src) + ".csv").c_str()   /* (2026-12-22, review) SPX / NDX strikes in their own file: the nightly scoring never mixes two chains */, std::ios::app | std::ios::binary);
                     if (o) { o << b; o.flush(); } if (o) ++cs.ovRecLines; else ++cs.ovRecFails; } } } }
     if (!OVOL_ON && cs.gx.due()) cs.gx.update();   // (2.84.0) no GE / GT reads with the options-volume columns   // (2.79.0) a GE / GT read only when one is due (pullback start / confirm / a closed candle until found)
     if (VOL_ON && VOL_COL && cs.vx.due()) {   // (2.85.0) no Vol reads without the column   // (2.81.0) the Vol column: the nodes are built only when a read is due (never per draw)
@@ -3839,6 +3842,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.98.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.99.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }

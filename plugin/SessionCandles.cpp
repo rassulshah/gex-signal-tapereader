@@ -1,7 +1,11 @@
 /********************************************************************************
- *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.5.0  (2026-12-21)
- *  gex-build reads the version from this line:  p->setVersion("1.5.0")
+ *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.5.1  (2026-12-22)
+ *  gex-build reads the version from this line:  p->setVersion("1.5.1")
  *
+ *  1.5.1 (Rassul 2026-12-22 09:17-09:28 CT "on the ssession chart when i hover over a prior session candle the price level is not shown on the other
+ *  charts like the ltf", "i should see something like a cross hair or highlight on the 3 min chart ltf"): while the mouse rests in this pane a 500 ms
+ *  clock posts its price again (IRT sends no event for a still mouse), so Price Wave 2.15.0's line - which now looks 5 times a second itself -
+ *  stays until the mouse leaves.
  *  1.5.0 (Rassul 2026-12-21 18:38 CT "didnt we agree to have tha actual liquidity like the liquidity in the liqudidyt column instead of saying
  *  stops" - his 6E session window said Stops on every level: it is its own 5-min chart and has no Liquidity column; 18:40 "when i move the
  *  mouse on 3m ltf , it shows on the session chart , but not vice versa"; 18:41 "yes", mockup session-candles-1.5.0-mockup.html): the resting
@@ -159,6 +163,7 @@ struct SSNState {
     bool xhOk = false;   // (1.3.3) the price line from Price Wave's chart (LRA_XHP_) drawn on the last draw
     long long xhSeen = -1, xhPollMs = -100000;   // (1.3.4) the last LRA_XHP_ post seen by calc, when calc last looked
     std::string lqbKey, bookSrc = "this chart"; long long lqbScanMs = -100000;   // (1.5.0) another chart's Liquidity column post (its key), where the book came from, the last look-up
+    void* msWnd = nullptr; int msDx = 0, msDy = 0, pnL = 0, pnT = 0, pnR = 0, pnB = 0; int xtId = 0; bool xtOn = false, xtTried = false;   // (1.5.1) the window and the screen offset of the last mouse event, the pane; the 500 ms clock
     float xsPx = 0; long long xsMs = -100000;   // (1.5.0) the last mouse price posted for Price Wave (LRA_XHS_)
     bool live = true; int shownS = 0;                                   // (1.3.0) the view ends at the newest candle; the sessions drawn (up to the last visible candle)
     int hrDir = 0;                                                      // (1.4.0) Price Wave's hourly colour at the last read (LRA_ALN1_), 0 = none
@@ -175,6 +180,9 @@ public:
     virtual int draw(void);
     virtual int scale(int iStartBar, int iEndBar, double* dMin, double* dMax);
     virtual int mouse(RTX_EVENT* e);
+    virtual int timer(RTX_EVENT* e);   // (1.5.1)
+    static std::map<int, SSNState*>& xsTimers() { static std::map<int, SSNState*> m; return m; }
+    void xsStart(SSNState& S); void xsStop(SSNState& S);
     HostSlot<SSNState> slot_;
     void clear();
     void pump();
@@ -187,7 +195,7 @@ public:
     long long localSec(RTDATE d);
 };
 
-void SSN_CLASS::clear() { slot_.release(this); }
+void SSN_CLASS::clear() { SSNState* S = slot_.get(this, false); if (S) xsStop(*S); slot_.release(this); }   // (1.5.1) the clock stops before the state goes
 int cppExtension::init(void) { return RTX_OK; }
 int cppExtension::setup(void) { setParameterVersion(1); return RTX_OK; }
 int cppExtension::done(void) { static_cast<SSN_CLASS*>(this)->clear(); return RTX_OK; }
@@ -215,7 +223,7 @@ bool SSN_CLASS::identify(SSNState& S) {
     if (!(tick > 0)) return false;
     const long long tk = std::llround(tick * 1e9);
     if (!S.keyed || mkt != S.mkt || sym != S.sym || spb != S.spb || tk != S.tickKey) {
-        S = SSNState(); S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true; S.rth = ssn::rthOf(mkt); S.intraday = spb <= SSN_MAX_SPB;
+        xsStop(S); S = SSNState();   /* (1.5.1 review) the clock stops before its state is wiped (another symbol / bar size), then starts again */ S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true; S.rth = ssn::rthOf(mkt); S.intraday = spb <= SSN_MAX_SPB;
         const std::string d = ssnFlex();
         S.statusPath = d.empty() ? std::string() : d + SSN_SEP SSN_NAME ".status-" + mkey::norm(mkt) + "-" + std::to_string(spb) + ".txt";
     }
@@ -312,6 +320,7 @@ void SSN_CLASS::xhPoll() {
 void SSN_CLASS::pump() {
     SSNState* S = slot_.get(this, true); if (!S) return;
     if (!identify(*S)) return;
+    xsStart(*S);   // (1.5.1)
     feed(*S); const bool changed = compute(*S); liquidity(*S, changed); status(*S, ssnMs());   // a new read gets its liquidity at once
 }
 
@@ -346,6 +355,36 @@ int SSN_CLASS::scale(int iStartBar, int iEndBar, double* dMin, double* dMax) {
     return RTX_OK;
 }
 
+// (1.5.1) the window under the screen cursor and where it is; false = not known (no Windows cursor)
+#if defined(_WIN32)
+#if defined(_MSC_VER)
+#pragma comment(lib, "user32.lib")
+#endif
+static bool ssnCursor(void*& w, int& sx, int& sy) { POINT p; if (!GetCursorPos(&p)) return false; w = (void*)WindowFromPoint(p); sx = (int)p.x; sy = (int)p.y; return w != nullptr; }
+#elif defined(SSN_TEST_CURSOR)
+extern void* ssnTestWnd; extern int ssnTestX, ssnTestY;
+static bool ssnCursor(void*& w, int& sx, int& sy) { w = ssnTestWnd; sx = ssnTestX; sy = ssnTestY; return w != nullptr; }
+#else
+static bool ssnCursor(void*&, int&, int&) { return false; }
+#endif
+void SSN_CLASS::xsStart(SSNState& S) {   // once per chart state
+    if (S.xtTried || S.xtOn || !S.keyed || !S.intraday) return;
+    S.xtTried = true; int id = 6200 + (int)(((uintptr_t)&S >> 4) % 700); while (xsTimers().count(id)) ++id;
+    if (createTimer(id, 500) == RTX_OK) { S.xtId = id; S.xtOn = true; xsTimers()[id] = &S; } }
+void SSN_CLASS::xsStop(SSNState& S) { if (S.xtOn) { destroyTimer(S.xtId); S.xtOn = false; } if (S.xtId) xsTimers().erase(S.xtId); S.xtId = 0; }
+// the mouse rests in this pane (the same window under the cursor, the cursor inside the pane): its price is posted again with a new time; no redraw here
+int SSN_CLASS::timer(RTX_EVENT* e) {
+    if (!e) return RTX_FAIL;
+    const std::map<int, SSNState*>::const_iterator it = xsTimers().find(e->v.timer.id); if (it == xsTimers().end() || !it->second) return RTX_FAIL;   // not ours
+    try { SSNState& S = *it->second; const long long now = ssnMs();
+        if (!S.msWnd || S.msMs <= 0 || now - S.msMs < 400 || !(S.msPx > 0) || !std::isfinite(S.msPx)) return RTX_OK;
+        void* w = nullptr; int sx = 0, sy = 0; if (!ssnCursor(w, sx, sy)) return RTX_OK;
+        const int h = sx - S.msDx, v = sy - S.msDy;
+        if (w != S.msWnd || h < S.pnL || h > S.pnR || v < S.pnT || v > S.pnB || std::abs(h - S.msH) > 3 || std::abs(v - S.msV) > 3) { S.msWnd = nullptr; return RTX_OK; }   // it left (a later event starts again)
+        const std::string mk = ssnMk(S.mkt); if (mk.empty()) return RTX_OK;
+        char b[48]; std::snprintf(b, sizeof b, "%.10g", (double)S.msPx); bb::bbSet("LRA_XHS_" + mk, std::to_string(now) + "|" + b); S.xsPx = S.msPx; S.xsMs = now; S.msMs = now; } catch (...) {}
+    return RTX_OK; }
+
 // (1.3.0, Rassul 07:48 "i also dont see the chart highlighter and cross hairs") the mouse in this pane: the crosshair and the candle under it (a
 // redraw when it moved 2 px); the event is never used up (RTX_FAIL), so IRT's own scroll / zoom / drag keep working
 int SSN_CLASS::mouse(RTX_EVENT* e) {
@@ -353,6 +392,7 @@ int SSN_CLASS::mouse(RTX_EVENT* e) {
     SSNState* S = slot_.get(this, false); if (!S) return RTX_FAIL;
     const int h = e->v.mouse.h, v = e->v.mouse.v; const bool moved = std::abs(h - S->msH) >= 2 || std::abs(v - S->msV) >= 2 || ssnMs() - S->msMs > 1000;
     S->msH = h; S->msV = v; S->msPx = e->v.mouse.price; S->msMs = ssnMs();
+    { void* w = nullptr; int sx = 0, sy = 0; if (ssnCursor(w, sx, sy)) { S->msWnd = w; S->msDx = sx - h; S->msDy = sy - v; } else S->msWnd = nullptr; }   // (1.5.1) for the clock
     if (moved) invalidateChart(false);
     // (1.5.0, Rassul 18:40 "when i move the mouse on 3m ltf , it shows on the session chart , but not vice versa") the price under the mouse here
     // for Price Wave's price charts: LRA_XHS_<market> = "<steady ms>|<price>" (on a half-tick move after 500 ms, or a 2-tick move after 50 ms)
@@ -379,6 +419,7 @@ int SSN_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                 else if (p.k == 2) { setPen((COLOR)p.col, 1, P_SOLID); PNT a; a.h = ssnC(p.x0); a.v = ssnC(p.y0); a.setDrawPosition(); PNT b; b.h = ssnC(p.x1); b.v = ssnC(p.y1); b.drawLineTo(); ++k; } }
             return k; };
         ssn::View v; v.l = pane.left; v.t = pane.top; v.r = pane.right; v.b = pane.bottom; v.tick = S->tick; v.dec = ssn::decimalsOf(S->tick);
+        S->pnL = pane.left; S->pnT = pane.top; S->pnR = pane.right; S->pnB = pane.bottom;   // (1.5.1)
         S->paneH = std::max(60, (int)pane.bottom - (int)pane.top); S->paneW = std::max(60, (int)pane.right - (int)pane.left);
         if (!S->intraday) { std::vector<ssn::Prim> P; ssn::Prim q; q.k = 1; q.x0 = v.l + 8; q.y0 = v.t + 6; q.s = "Session Candles: add it to a 3-minute chart"; q.x1 = q.x0 + textW(q.s); q.y1 = q.y0 + 12; q.col = ssn::C_MUT; P.push_back(q);
             S->drawn = exec(P); S->place = "not intraday"; return RTX_OK; }
@@ -438,6 +479,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE | INSTRUMENT_SCALE);   // its own pane, draws itself; no settings; (1.3.0) the mouse for the crosshair (never used up); (1.3.2) the instrument's price scale: IRT's linked price line from his other charts
     p->setExtendedFlags(DRAW_IN_SCALE);                 // (1.3.1, Rassul 09:11 "i dont see the current price on the y axis") the price tags in the axis: an EXTENDED flag (1.3.0 put it in setFlags, where bit 4 is "array 4 is a signal")
     p->setDescription("LRA Session Candles v1.4.0 - its own pane under an intraday chart: one candle per session, over its own candles (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price, with the big orders resting at it and out to 0.2 ADR beyond it, measured as the Liquidity column's level rows (Light / Moderate / Heavy / Very Heavy by the biggest box's last-hour ratio), and filled / pulled lots (from the Liquidity column 1.9.0+ on the same chart). No settings.");
-    p->setVersion("1.5.0");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
+    p->setVersion("1.5.1");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
     return p;
 }

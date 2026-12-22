@@ -1,4 +1,4 @@
-// KeyOptLogic.h 1.1.0 (2026-12-21, Limit Profile 2.98.0; 1.0.0 = 2.97.0) - PS / CR on the Key Levels badges: the put interest (support) under a key
+// KeyOptLogic.h 1.2.0 (2026-12-22, Limit Profile 2.99.0; 1.1.0 = 2.98.0, 1.0.0 = 2.97.0) - PS / CR on the Key Levels badges: the put interest (support) under a key
 // level below price, the call interest (resistance) at a key level above price, from MenthorQ's open interest + today's volume.
 // Rassul 2026-12-21 14:23 CT "do you already identify put and call interest at major key levels ?", 14:26 "maybe we can call the badge
 // PS-L and CR-L .. show mockup", 14:39 "just keep PS and CR instead of PS-L ... since you will use the levels profile to show the levels
@@ -22,6 +22,11 @@
 // File rows (LRA-Dealer-<MKT>.csv, dealer_irt.py file 2.5 / 2.6): OVK|k,k,..  OVH|sod|date|vol,..  OVP|sod|date|puts,..  (one pair per
 // grid, oldest first)  OVOP|sod|date|put OI,..  OVOC|sod|date|call OI,..  (the newest grid). Strikes are MenthorQ's: the caller passes
 // level prices and the last price already minus the chart's contract offset.
+// 1.2.0 (Rassul 2026-12-22 09:29 CT "there should be 1 put support and 1 cr and then they are mentioned in the read on top"): walls() picks ONE
+//   PS (the most put interest at a strike below price) and ONE CR (the most call interest at a strike above price) within NEAR_STEPS strike
+//   steps of price, key level there or not, on screen or not. The key level nearest to that strike (within one step) names it. No minimum
+//   ratio (there is always one of each; the ratio says how strong it is). assign() (one per level) stays for the tests and the old rule.
+//   No flicker: the last pick stays until another strike has 10% more, and keeps its side within 0.2 step of price.
 // Independent review (REVIEW-297): no flicker - a level keeps its side while price is within 0.2 strike step of it (prevSide), and a
 // shown line stays until the ratio is under 1.3x (HIDE_X); the host plans the badges exactly as 2.96.0 and adds line 2 only where it
 // keeps every level 2.96.0 showed (chooseTwo: a line 2 that would drop a badge or add an edge row is not drawn). Amounts round half up.
@@ -36,7 +41,7 @@
 
 namespace kol {
 
-static const char* const VERSION = "1.1.0";   // was "1.0.0" (2.97.0: the typical strike = the whole list)
+static const char* const VERSION = "1.2.0";   // was "1.1.0" (2.98.0: one per key level), "1.0.0" (2.97.0: the typical strike = the whole list)
 static const size_t MAX_K = 200;
 static const double SHOW_X = 1.5;              // the rounded ratio that shows the line
 static const double HIDE_X = 1.3;              // (review) a shown line stays down to this rounded ratio
@@ -57,6 +62,8 @@ inline long long daysFromCivil(int y, int m, int d)   // days since 1970-01-01 (
 // the newest grid's numbers, in the OVK strike order
 struct Grid {
     std::vector<double> k, vol, put, oiP, oiC;
+    std::string src;                           // (2026-12-22, "we will use spx conversion" / "do the same thing for ndx to nq too") "SPX" / "NDX": the file's OVSRC row, the
+                                               // index chain at the future's prices; empty = the future's own chain
     long long key = 0;                         // CT time key of the newest OVH row (days * 86400 + sec of day, = ovl::ctKey)
     bool ok() const {
         const size_t n = k.size();
@@ -93,11 +100,15 @@ inline bool parseRow(const std::string& ln, size_t tagLen, long long& key, std::
 
 // feed every line of the dealer file; finish() gives the newest grid (or an empty Grid when a needed row is missing / malformed)
 struct Parser {
-    std::vector<double> k, lastV, lastP, oiP, oiC; long long lastKey = 0, pKey = -1; bool bad = false;
+    std::vector<double> k, lastV, lastP, oiP, oiC; long long lastKey = 0, pKey = -1; bool bad = false; std::string src;
     void line(const std::string& ln) {
         if (ln.compare(0, 4, "OVK|") == 0) { std::vector<double> x; if (!splitNums(ln.substr(4), x, MAX_K)) { bad = true; return; }
             for (size_t i = 1; i < x.size(); ++i) if (!(x[i] > x[i - 1])) { bad = true; return; }
             k.swap(x); lastV.clear(); lastP.clear(); oiP.clear(); oiC.clear(); lastKey = 0; pKey = -1; return; }
+        if (ln.compare(0, 6, "OVSRC|") == 0) {   // "OVSRC|SPX|ratio|sod|date|gap": 2 - 6 capital letters, anything else is ignored
+            const size_t e = std::min(ln.find('|', 6), ln.size()); src = ln.substr(6, e - 6); if (src.size() < 2 || src.size() > 6) src.clear();
+            for (char c : src) if (c < 'A' || c > 'Z') { src.clear(); break; }
+            return; }
         std::vector<double> v; long long key = 0;
         if (ln.compare(0, 4, "OVH|") == 0) { if (!parseRow(ln, 4, key, v) || v.size() != k.size()) { bad = true; return; }
             if (key >= lastKey) { lastKey = key; lastV.swap(v); lastP.clear(); pKey = -1; } return; }
@@ -110,7 +121,7 @@ struct Parser {
     }
     Grid finish() const {
         Grid g; if (bad || k.empty() || lastV.size() != k.size() || pKey != lastKey || lastP.size() != k.size() || oiP.size() != k.size() || oiC.size() != k.size()) return g;
-        g.k = k; g.vol = lastV; g.put = lastP; g.oiP = oiP; g.oiC = oiC; g.key = lastKey; return g;
+        g.k = k; g.vol = lastV; g.put = lastP; g.oiP = oiP; g.oiC = oiC; g.key = lastKey; g.src = src; return g;
     }
 };
 
@@ -178,6 +189,63 @@ inline std::vector<Chip> assign(const Grid& G, const std::vector<double>& levels
         c.oi = ps ? G.oiP[(size_t)best] : G.oiC[(size_t)best]; c.vol = ps ? G.put[(size_t)best] : std::max(0.0, G.vol[(size_t)best] - G.put[(size_t)best]);
     }
     return out;
+}
+
+// (1.2.0) the one PS and the one CR (see the header). levels = every key level's price in MenthorQ's terms, on screen or not (NaN = skip);
+// prevPs / prevCr = the strikes picked last time (NaN = none). level = the index of the key level that names the wall, -1 = none near it; one
+// level never names both.
+// (2026-12-22) the usual distance between two strikes (the median): NQ / NDX list every 10 points plus the 25s and 75s, so their SMALLEST distance is 5 and
+// "8 strike steps" was only 40 NQ points. ES / SPX, GC, CL: the same number as before.
+inline double usualStep(const std::vector<double>& k)
+{
+    std::vector<double> d; for (size_t i = 1; i < k.size(); ++i) if (k[i] > k[i - 1]) d.push_back(k[i] - k[i - 1]);
+    if (d.empty()) return 0;
+    std::sort(d.begin(), d.end()); return d[d.size() / 2];
+}
+struct Wall { Chip c; long level = -1; };
+struct Walls { Wall ps, cr; };
+static const double SWITCH_X = 1.1;            // another strike takes over only with this much more interest than the last pick
+inline Walls walls(const Grid& G, const std::vector<double>& levels, double price, double prevPs = std::nan(""), double prevCr = std::nan(""))
+{
+    Walls w;
+    if (!G.ok() || !std::isfinite(price) || !(price > 0)) return w;
+    const size_t n = G.k.size();
+    double step = 0; for (size_t i = 1; i < n; ++i) { const double d = G.k[i] - G.k[i - 1]; if (d > 0 && (step <= 0 || d < step)) step = d; }
+    if (!(step > 0)) return w;
+    const double eps = step * 1e-6, nst = usualStep(G.k);   // nst: "near price" is counted in usual strike distances
+    std::vector<double> nP, nC; std::vector<double> putI(n), callI(n); std::vector<int> side(n, 0);
+    for (size_t i = 0; i < n; ++i) {
+        putI[i] = std::max(0.0, G.oiP[i]) + std::max(0.0, G.put[i]); callI[i] = std::max(0.0, G.oiC[i]) + std::max(0.0, G.vol[i] - G.put[i]);
+        const double k = G.k[i], d = std::fabs(k - price); const bool wasPs = std::fabs(k - prevPs) <= eps, wasCr = std::fabs(k - prevCr) <= eps;
+        if (d <= NEAR_STEPS * nst + eps) { nP.push_back(putI[i]); nC.push_back(callI[i]); }
+        else if (!((wasPs || wasCr) && d <= (NEAR_STEPS + 1) * nst + eps)) continue;   // the last pick may sit one step further out
+        side[i] = k < price - eps ? 1 : k > price + eps ? -1 : 0;
+        if (d < SIDE_DEAD * step) { if (wasPs) side[i] = 1; else if (wasCr) side[i] = -1; } }
+    const double typP = median(nP), typC = median(nC);
+    auto pick = [&](int sd, double prev, double typ, Chip& c) {
+        const std::vector<double>& I = sd > 0 ? putI : callI; long b = -1, p = -1;
+        for (size_t i = 0; i < n; ++i) { if (side[i] != sd || !(I[i] > 0)) continue;
+            if (std::fabs(G.k[i] - prev) <= eps) p = (long)i;
+            if (b < 0 || I[i] > I[(size_t)b] || (!(I[i] < I[(size_t)b]) && std::fabs(G.k[i] - price) < std::fabs(G.k[(size_t)b] - price))) b = (long)i; }   // equal: the nearer to price
+        if (p >= 0 && b >= 0 && I[(size_t)b] < SWITCH_X * I[(size_t)p]) b = p;
+        if (b < 0 || !(typ > 0)) return;
+        const size_t i = (size_t)b; c.on = true; c.ps = sd > 0; c.k = G.k[i]; c.interest = I[i]; c.typical = typ; c.ratio = I[i] / typ;
+        c.oi = sd > 0 ? std::max(0.0, G.oiP[i]) : std::max(0.0, G.oiC[i]); c.vol = sd > 0 ? std::max(0.0, G.put[i]) : std::max(0.0, G.vol[i] - G.put[i]); };
+    pick(1, prevPs, typP, w.ps.c); pick(-1, prevCr, typC, w.cr.c);
+    auto nearLv = [&](const Chip& c, long skip, double& dist) -> long { long b = -1; dist = 0; if (!c.on) return -1;
+        for (size_t L = 0; L < levels.size(); ++L) { if ((long)L == skip || !std::isfinite(levels[L])) continue; const double d = std::fabs(levels[L] - c.k);
+            if (d <= step + eps && (b < 0 || d < dist - eps)) { b = (long)L; dist = d; } }
+        return b; };
+    double dP = 0, dC = 0; w.ps.level = nearLv(w.ps.c, -1, dP); w.cr.level = nearLv(w.cr.c, -1, dC);
+    if (w.ps.level >= 0 && w.ps.level == w.cr.level) { double x = 0; if (dC < dP) w.ps.level = nearLv(w.ps.c, w.cr.level, x); else w.cr.level = nearLv(w.cr.c, w.ps.level, x); }
+    return w;
+}
+inline std::string strikeText(double k)   // "7350", "5.45", "1.075"
+{
+    if (!std::isfinite(k)) return std::string();
+    char b[48]; std::snprintf(b, sizeof b, "%.5f", k); std::string s = b;
+    if (s.find('.') != std::string::npos) { while (!s.empty() && s.back() == '0') s.pop_back(); if (!s.empty() && s.back() == '.') s.pop_back(); }
+    return s;
 }
 
 // (review 1.1) line 2 never costs a level. The badges are first planned exactly as 2.96.0 (one row each); then, the biggest ratio first,
