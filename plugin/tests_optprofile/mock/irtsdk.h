@@ -56,8 +56,18 @@ enum { E_MOUSE_UP = 7, E_MOUSE_MOVE, E_MOUSE_DBL, E_MOUSE_SCROLL, E_MOUSE_HOVER 
 typedef enum CHART_OPTION { OPT_RIGHT_MARGIN, OPT_FULL_REDRAW, OPT_CROSSHAIRS, OPT_GRIDLINES, OPT_BKGND_COLOR, OPT_GRIDLINE_COLOR, OPT_SCALEAREA_WIDTH, OPT_SHOW_TIMESCALE, OPT_MARGIN_ABOVE_BAR, OPT_MARGIN_BELOW_BAR, OPT_PIXELS_PER_BAR } CHART_OPTION;
 typedef struct RTX_EVENT { int type; union { struct { short v, h, shift, control; long bar; float price; } mouse; struct { int id; void* userdata; void* futureUse; } timer; } v; } RTX_EVENT;
 namespace mock { inline std::map<int,int>& timers() { static std::map<int,int> t; return t; } inline bool& refuseTimers() { static bool r = false; return r; } }
+// (lsOptionsProfile 2.4.0) symbol properties by ticker and the .All Symbols quotepage (the real SDK: getProperty(SYMBOL_PROPERTY_ID, const char*),
+// class QUOTEPAGE) - mock::quotes()[ticker][property id], mock::allSymbols(), mock::propCalls() counts the calls
+typedef enum SYMBOL_PROPERTY_ID { SYM_ERROR, SYM_NAME, SYM_LAST, SYM_PREVCLOSE, SYM_CHANGE, SYM_VOL, SYM_OPEN, SYM_HIGH, SYM_LOW, SYM_BID, SYM_ASK, SYM_BIDSIZE = 20, SYM_ASKSIZE = 21 } SYMBOL_PROPERTY_ID;
+namespace mock { inline std::map<std::string, std::map<int, float> >& quotes() { static std::map<std::string, std::map<int, float> > q; return q; }
+                 inline std::vector<std::string>& allSymbols() { static std::vector<std::string> v; return v; }
+                 inline long& propCalls() { static long n = 0; return n; } inline long& pageReads() { static long n = 0; return n; } }
+class QUOTEPAGE { public: QUOTEPAGE(char* name = NULL) : count(0) { (void)name; ++mock::pageReads(); syms = mock::allSymbols(); count = (long)syms.size(); quotePage[0] = 0; }
+    ~QUOTEPAGE() {} char* operator[](int i) { return (i >= 0 && i < (int)syms.size()) ? &syms[(size_t)i][0] : NULL; }
+    char quotePage[40]; long count; RTX_RESULT get(char*) { return RTX_OK; } private: std::vector<std::string> syms; };
 class cppExtension {
 public:
+    typedef ::QUOTEPAGE QUOTEPAGE;   // (2.4.0 review) nested in cppExtension as in the real SDK
     enum { COURIER=2,HELVETICA=1,BOLD=1,PLAIN=0,P_SOLID=0,P_DASH=2,DRAW_OPAQUE=0,DRAW_TRANSLUCENT=3,kBarCenter=0,kBarRight=1 };
     struct MARKET_DEPTH { int maxLevels; MARKET_DEPTH(const char*):maxLevels(static_cast<int>(mock::current->depth.size())){++mock::current->depthObjects;} ~MARKET_DEPTH(){--mock::current->depthObjects;} int available(){maxLevels=static_cast<int>(mock::current->depth.size());return mock::current->depthOn?1:0;} DEPTH_LEVEL& operator[](unsigned n){return mock::current->depth.at(n);} };
     struct FONT { int id,size,style; };
@@ -133,7 +143,7 @@ public:
     const char* getRootSymbol(char* b=NULL,const char* =NULL){if(b){std::strcpy(b,mock::current->root.c_str());return b;}return mock::current->root.c_str();} const char* getSymbol(){return mock::current->symbol.c_str();}
     const char* getPeriodicityLabel(){return mock::current->period.c_str();} const char* getChartLabel(){return mock::current->chart.c_str();}
     const char* getWorkingDirectoryPath(){return mock::current->directory.c_str();}
-    float getProperty(int){return mock::current->tick;} RTDATE currentDate(){return mock::current->now;} void setExtendedFlags(unsigned long f){mock::current->xflags=f;} int getSecondsPerBar(){return mock::current->seconds;}
+    float getProperty(int){return mock::current->tick;} float getProperty(int p, const char* t){ ++mock::propCalls(); if(!t) return p == 0 ? mock::current->tick : 0.0f; const auto i = mock::quotes().find(t); if (i == mock::quotes().end()) return 0.0f; const auto j = i->second.find(p); return j == i->second.end() ? 0.0f : j->second; } RTDATE currentDate(){return mock::current->now;} void setExtendedFlags(unsigned long f){mock::current->xflags=f;} int getSecondsPerBar(){return mock::current->seconds;}
     tm* getLocaltime(RTDATE stamp,tm* t){time_t v=static_cast<time_t>(stamp);return gmtime_r(&v,t);}
     // (settings layer 1.1.0) TEXT rows
     void setStringParameter(const char*, const char*, size_t, int = 0, int = 0) { ++nparm(); }
