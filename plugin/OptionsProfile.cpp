@@ -1,5 +1,17 @@
 /********************************************************************************
- *  OptionsProfile.cpp  --  Investor/RT RTX extension  lsOptionsProfile  "Options Profile"  2.3.0  (2026-12-21)
+ *  OptionsProfile.cpp  --  Investor/RT RTX extension  lsOptionsProfile  "Options Profile"  2.4.0  (2026-12-21)
+ *  2.4.0 - THE OPTIONS FROM INVESTOR/RT, NO EXCEL (Rassul 18:37 CT "now i need you to make the options in irt work so we dont have these issues
+ *  with excel", 20:52 "yes"; OptFeedLogic.h 1.0.0): the options imported into IRT (Data -> Import Data -> Ticker Symbols, Rithmic's own
+ *  symbols "G4TZ6 P3640", Instrument Defaults Future Option + the market's exchange) are read every second from IRT (getProperty: bid, ask,
+ *  sizes, last, volume, settle) and written as the same lsFlexLevels\LRA-OptStream-<product>-<series>.csv the Excel reader wrote, so this
+ *  read and the OptStream reader's sold / bought count work unchanged. One chart per market writes it (the first Options Profile of the
+ *  market); a 1 s timer keeps it going when no ticks come. The series = the one of this market's weekly codes in IRT's .All Symbols that
+ *  expires next (looked up once a minute; at once when it expires). Status: FEED line.
+ *  REVIEW-240 (independent review 21:50 CT, all fixed before the first install): only this market's live series kept from .All Symbols (B1);
+ *  nothing written before a two-sided futures quote, volumes only after 3 writes with data (S1); a 500 ms timer and 1.5 s at most between
+ *  writes (S2); only the written strikes read every second, sizes / settle once a minute (S3); no import list = the list looked at every
+ *  5 min (S4); every native call behind a structured-exception guard + a busy flag (S5, BUILD-LESSONS #57); a series with no data skipped
+ *  (S6); the chart's words in IRT terms - "Import GC strikes" (S7); no float noise (S8); the write retried at once (S10).
  *  2.3.0 - put support on the right strike (Rassul 09:41 "go and fix", after the independent data review REVIEW-DATA.md): the contract
  *  offset uses the file's expected move (a gap under 1/4 EM is timing noise, not a contract: GC drew every strike 2.5 lower and PS on
  *  3655 instead of the 3650 put wall), the chart / board futures difference the same way (the read's key strike = the badge's strike),
@@ -72,6 +84,7 @@
 #endif
 #include "OptLeftLogic.h"
 #include "OptFlowLogic.h"   // (2.1.0) the read from the Rithmic stream
+#include "OptFeedLogic.h"   // (2.4.0) the stream written from the options imported into IRT
 #include "DealerLogic.h"
 #include "BannerBoard.h"
 #include "BoxDock.h"         // (2.0.0) the HOD / LOD table keep-out (LRA_HLT_)
@@ -87,13 +100,17 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <cstdint>
+#include <map>
+#include <new>
 #include <string>
 #include <vector>
 #if defined(_MSC_VER)
 #pragma comment(lib, "kernel32.lib")
 #endif
 
-#define OPF_VERSION "2.3.0"   // (2.3.0, 2026-12-21 09:41 CT Rassul "go and fix") put support on the right strike: offsets under 1/4 EM = 0, the read uses the badge's strike, symbol change resets
+#define OPF_VERSION "2.4.0"   // (2.4.0, 2026-12-21 20:52 CT Rassul "yes") the options read from IRT (imported symbols) and written as the stream file: no Excel
+// was #define OPF_VERSION "2.3.0"   // (2.3.0, 2026-12-21 09:41 CT Rassul "go and fix") put support on the right strike: offsets under 1/4 EM = 0, the read uses the badge's strike, symbol change resets
 // was #define OPF_VERSION "2.2.0"   // (2.2.0, 2026-12-21 07:57 CT Rassul "fix the numbers and show updated mockup") the read keeps its 3 lines with the contracts ("Puts sold 12 v 0"), a 3-print minimum, "est." on the Ready line, IV against its own noise and "quotes lagging" (OptFlowLogic 1.2.0; reader 1.4.0)
 // was #define OPF_VERSION "2.1.0"   // (2.1.0, 2026-12-20 22:54 CT Rassul "put the IV line first.. double check for memory leaks, design, code reviews and test") the read under the title from the Rithmic stream (OptFlowLogic.h 1.0.0, OptLeftLogic 1.1.0 HeadRead)
 // was #define OPF_VERSION "2.0.1"   // (2.0.1, 2026-12-20 22:31 CT Rassul "can you make the put support more transparent and you dont need to place the putsupport price range label on top of the putsupport") the zone fill is 30% of the badge colour (OptLeftLogic 1.0.1 C_ZONE_PUT / C_ZONE_CALL, still translucent; the key edge line stays full colour) and the "low - high" label above / below the zone is gone
@@ -126,6 +143,19 @@ struct OPState {
     long long streamMs = -100000, nowKey = 0; int nowYear = 0, streamFiles = 0, streamOpened = 0, flowReadFail = 0;
     // (2.1.0 review) the Event Calendar's box at the pane's top-left (LRA_ECR_): the column starts under it
     int ecBottom = 0;
+    // (2.4.0) THE FEED (OptFeedLogic.h): the options imported into IRT -> the stream file, written by the market's owner chart
+    bool feedOwner = false, feedTimerOn = false; int feedTimerId = 0; long long feedTimerFires = 0;
+    std::vector<std::string> feedSyms; std::vector<ofd::Row> feedRows; std::string feedSeries, feedFile, feedWhy = "not started", feedUTime;   // feedSyms: emptied once the rows are made (REVIEW-240 N11)
+    long long feedListMs = -100000, feedMs = -100000, feedExpiry = 0, feedWrites = 0, feedFails = 0, feedReads = 0, feedCalls = 0;
+    int feedRowsOut = 0, feedSeriesSeen = 0, feedSymbolsSeen = 0, feedPageSize = 0; double feedTookMs = 0, feedListTookMs = 0, feedMaxMs = 0;
+    long long feedGapMs = 900;   // the time between two writes: 900 ms, longer when a write takes long (10x its time, 1.5 s at most: REVIEW-240 S2 - the reader
+                                 // calls a 3 s step a gap)
+    // REVIEW-240: S5 the busy flag (BUILD-LESSONS #57), faults and the quiet period after one; N1 the timer asked once; B1 the true .All Symbols
+    // size, the cut and the expired options seen; S4 this market's import list exists; S3 sizes / settle once a minute; S6 dead series
+    bool feedTimerTried = false, feedBusy = false, feedCapped = false, feedHasList = false; long long feedBusyMs = 0, feedFaults = 0, feedOffUntil = 0;
+    long long feedPageTrue = 0, feedListFileMs = -100000, feedSlowMs = -100000, feedEmptyMs = 0, feedNoQuote = 0; int feedExpiredSeen = 0, feedDeadSeen = 0;
+    std::map<std::string, long long> feedDead;   // series -> skipped until (ms)
+    double fPrev[4] = { -1, -1, -1, -1 };   // the futures bid / ask / last / volume at the last write (a change = the futures update time)
 };
 
 class OptionsProfile : public cppExtension {
@@ -137,13 +167,19 @@ public:
     virtual int parmsUpdtBody(unsigned int) { return RTX_OK; }
     virtual int draw(void);
     HostSlot<OPState> slot_;
-    void clear() { OPState* S = slot_.get(this, false); if (S && !S->sym.empty()) { bb::bbSet(bb::key("LRA_OPW_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_PFO_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_OPC_", S->sym, S->spb, S->chart), std::string()); } slot_.release(this); }
+    void clear() { OPState* S = slot_.get(this, false); if (S) feedStop(*S); if (S && !S->sym.empty()) { bb::bbSet(bb::key("LRA_OPW_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_PFO_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_OPC_", S->sym, S->spb, S->chart), std::string()); } slot_.release(this); }
     void pump();
     void loadFile(OPState& S, long long nowMs);
     void contractOffset(OPState& S);
     void readCtx(OPState& S, long long nowMs);
     void measure(OPState& S);
     void stream(OPState& S, long long nowMs);   // (2.1.0)
+    void feedTick(OPState& S);                    // (2.4.0) the options from IRT -> the stream file (the market's owner chart)
+    void feedClaim(OPState& S);
+    void feedStop(OPState& S);
+    virtual int timer(RTX_EVENT* e);
+    static std::map<std::string, OPState*>& feedOwners() { static std::map<std::string, OPState*> m; return m; }   // market -> the chart that writes it
+    static std::map<int, OPState*>& feedTimers() { static std::map<int, OPState*> m; return m; }
     void status(OPState& S, long long nowMs);
     void text(int x, int y, const std::string& s, unsigned col, int sz, bool bold, int align)   // align 0 left, 1 right, 2 centre; y = the text's middle
     {
@@ -382,6 +418,203 @@ void OptionsProfile::stream(OPState& S, long long nowMs)
     if (S.out.ok && std::isfinite(S.out.testPx)) S.testK = ofl::nearestStrike(S.snap, S.out.testPx - S.futOff);   // (REVIEW-233 M3) any dealer strike in the window
     S.read = ofl::makeRead(S.flow, S.snap, S.keyK, S.ctx.dir, S.tExt, S.nowKey, S.sym, S.nowYear, S.snap.ok && dl::sameContract(S.sym, S.snap.und),
                            S.D.em > 0 ? (double)S.D.em : 0.0, S.futVol, &S.events, S.testK, olp::TEST_REACH_ATR * S.atr, S.out.testBadge);   // (2.3.0) the bands reach one expected move; the net's share
+    // (2.4.0, REVIEW-240 S7) the options from IRT: the chart says what to do in IRT words ("Import GC strikes"), not the Excel board's
+    S.read.status = ofd::chartStatus(S.read.status, S.snap.ok && S.snap.tag.compare(0, 4, "IRT_") == 0, S.feedOwner, S.feedHasList, !S.feedSeries.empty(), S.feedWhy,
+                                     ofd::prodOf(S.mkt));
+}
+
+// (2.4.0) THE FEED: the options imported into IRT -> lsFlexLevels\LRA-OptStream-<product>-<series>.csv (OptFeedLogic.h)
+// the local (Central) wall clock as "YYYY-MM-DD HH:MM:SS" (the stream file's W / U times)
+static std::string opfStamp()
+{
+    const std::time_t tn = std::time(nullptr); struct tm lt; std::memset(&lt, 0, sizeof lt);
+#if defined(_WIN32)
+    localtime_s(&lt, &tn);
+#else
+    localtime_r(&tn, &lt);
+#endif
+    char b[64]; std::snprintf(b, sizeof b, "%04d-%02d-%02d %02d:%02d:%02d", lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec); return b;
+}
+// the whole file at once: .tmp, then over the old one (a reader never sees half a file)
+static bool opfWriteAtomic(const std::string& path, const std::string& text)
+{
+    const std::string tmp = path + ".tmp";
+    { std::ofstream f(tmp.c_str(), std::ios::binary | std::ios::trunc); if (!f) return false; f.write(text.data(), (std::streamsize)text.size()); f.flush(); if (!f.good()) { f.close(); std::remove(tmp.c_str()); return false; } }
+#if defined(_WIN32)
+    for (int i = 0; i < 3; ++i) {   // (REVIEW-240 S10) the reader may have the file open for a moment: try again at once
+        if (::MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) return true;
+        ::SwitchToThread(); }
+    std::remove(tmp.c_str()); return false;
+#else
+    if (std::rename(tmp.c_str(), path.c_str()) != 0) { std::remove(tmp.c_str()); return false; }
+    return true;
+#endif
+}
+// (REVIEW-240 S5, BUILD-LESSONS #57) every native read of the feed behind a structured-exception guard, with no C++ object in its frame:
+// -1 = IRT faulted (the feed then stays off for a while, never re-entered in a loop)
+static int opfProps(cppExtension* x, const char* t, const int* ids, int n, float* out) {
+#if defined(_MSC_VER)
+    __try {
+#endif
+        for (int i = 0; i < n; ++i) out[i] = x->getProperty((SYMBOL_PROPERTY_ID)ids[i], t);
+        return n;
+#if defined(_MSC_VER)
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+#endif
+}
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static cppExtension::QUOTEPAGE* opfPageMake(void* buf) { return new (buf) cppExtension::QUOTEPAGE(); }   // apart: a new-expression needs unwinding (C2712)
+static int opfPageOpen(void* buf, cppExtension::QUOTEPAGE** q) {   // .All Symbols, built in the caller's buffer (no destructor in this frame)
+#if defined(_MSC_VER)
+    __try {
+#endif
+        *q = opfPageMake(buf); return (*q)->count < 0 ? 0 : 1;
+#if defined(_MSC_VER)
+    } __except (EXCEPTION_EXECUTE_HANDLER) { *q = nullptr; return -1; }
+#endif
+}
+static int opfPageAt(cppExtension::QUOTEPAGE* q, long i, char* out, int cap) {   // the i-th symbol copied out ("" = none)
+#if defined(_MSC_VER)
+    __try {
+#endif
+        out[0] = 0; const char* p = (*q)[(int)i]; if (!p) return 0;
+        int n = 0; while (n < cap - 1 && p[n]) { out[n] = p[n]; ++n; } out[n] = 0; return n;
+#if defined(_MSC_VER)
+    } __except (EXCEPTION_EXECUTE_HANDLER) { out[0] = 0; return -1; }
+#endif
+}
+static int opfPageClose(cppExtension::QUOTEPAGE* q) {
+#if defined(_MSC_VER)
+    __try {
+#endif
+        if (q) { q->~QUOTEPAGE(); }
+        return 1;
+#if defined(_MSC_VER)
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+#endif
+}
+static bool opfFileExists(const std::string& path) { std::FILE* f = std::fopen(path.c_str(), "rb"); if (!f) return false; std::fclose(f); return true; }
+
+// the first Options Profile chart of a market (a real chart: a bar size of an hour or less) writes the market's feed; its 1 s timer keeps it
+// going when the market has no ticks (IRT calls calc only for ticks)
+void OptionsProfile::feedClaim(OPState& S)
+{
+    if (S.mkt.empty() || S.sym.empty() || S.spb <= 0 || S.spb > 3600) return;
+    std::map<std::string, OPState*>& O = feedOwners();
+    const auto it = O.find(S.mkt);
+    if (it == O.end() || it->second == nullptr) { O[S.mkt] = &S; S.feedOwner = true; }
+    else S.feedOwner = it->second == &S;
+    if (S.feedOwner && !S.feedTimerOn && !S.feedTimerTried) {   // (REVIEW-240 N1) asked once: a refused timer is not asked again on every calc
+        S.feedTimerTried = true;
+        int id = 9300 + (int)(((uintptr_t)&S >> 4) % 500); while (feedTimers().count(id)) ++id;
+        if (createTimer(id, 500) == RTX_OK) { S.feedTimerId = id; S.feedTimerOn = true; feedTimers()[id] = &S; } }   // (REVIEW-240 S2) 500 ms
+}
+void OptionsProfile::feedStop(OPState& S)
+{
+    if (S.feedTimerOn) { destroyTimer(S.feedTimerId); S.feedTimerOn = false; }
+    if (S.feedTimerId) { feedTimers().erase(S.feedTimerId); }
+    S.feedTimerId = 0; S.feedTimerTried = false;
+    std::map<std::string, OPState*>& O = feedOwners();
+    for (auto it = O.begin(); it != O.end();) { if (it->second == &S) it = O.erase(it); else ++it; }
+    S.feedOwner = false;
+}
+int OptionsProfile::timer(RTX_EVENT* e)
+{
+    if (!e) return RTX_FAIL;
+    const auto it = feedTimers().find(e->v.timer.id); if (it == feedTimers().end() || !it->second) return RTX_FAIL;   // not ours
+    OPState* S = it->second; ++S->feedTimerFires;
+    const long long now = opfNowMs();
+    if (S->feedOwner && (now - S->feedMs >= S->feedGapMs || now < S->feedMs)) { try { feedTick(*S); } catch (...) { S->feedWhy = "fault in the timer (kept off this tick)"; } }   // calc did not write this second
+    return RTX_OK;
+}
+// once a second: the market's option symbols in IRT (.All Symbols, once a minute; every 20 s while none), the series expiring next, every
+// strike's values from IRT, the stream file
+void OptionsProfile::feedTick(OPState& S)
+{
+    const long long t0 = opfNowMs();
+    if (!(t0 - S.feedMs >= S.feedGapMs || t0 < S.feedMs)) return;
+    if (S.feedOffUntil > t0) return;                                       // (REVIEW-240 S5) a fault: quiet for a while
+    if (S.feedBusy && t0 - S.feedBusyMs < 30000) return;                   // (BUILD-LESSONS #57) never re-entered; a pass stuck 30 s+ is let go
+    S.feedBusy = true; S.feedBusyMs = t0;
+    struct Unbusy { OPState* s; ~Unbusy() { s->feedBusy = false; } } unbusy = { &S };
+    S.feedMs = t0;
+    auto fault = [&](const char* what) { ++S.feedFaults; S.feedOffUntil = t0 + (S.feedFaults >= 3 ? 3600000LL : 60000LL);
+        S.feedWhy = std::string("IRT faulted reading ") + what + (S.feedFaults >= 3 ? " (off for an hour)" : " (off for a minute)"); };
+    const std::string prod = ofd::prodOf(S.mkt);
+    int year = 0; const long long nk = opfNowKey(year);
+    if (S.feedExpiry > 0 && nk >= S.feedExpiry) { S.feedListMs = -100000; S.feedSeries.clear(); S.feedRows.clear(); }   // the series expired: look again now
+    if (t0 - S.feedListFileMs >= 20000 || t0 < S.feedListFileMs) {         // (REVIEW-240 S4) the reader's import list for this market
+        S.feedListFileMs = t0; S.feedHasList = opfFileExists(opfFlexDir() + "LRA-OptSymbols-" + prod + "-next.txt"); }
+    const long long every = !S.feedSeries.empty() ? 60000 : (S.feedHasList ? 20000 : 300000);   // none yet: 20 s with an import list, else 5 min
+    double listMs = 0;
+    if (t0 - S.feedListMs >= every || t0 < S.feedListMs) {
+        S.feedListMs = t0; ++S.feedReads;
+        ofd::Scan sc; long pageN = 0;
+        {   alignas(cppExtension::QUOTEPAGE) static char pageBuf[sizeof(cppExtension::QUOTEPAGE)];   // one at a time (IRT's GUI thread)
+            cppExtension::QUOTEPAGE* q = nullptr;
+            const int op = opfPageOpen(pageBuf, &q);
+            if (op < 0 || !q) { fault(".All Symbols"); return; }
+            pageN = q->count < 0 ? 0 : q->count; sc.page = pageN;
+            const long n = (long)std::min<long long>(pageN, (long long)ofd::MAX_SYMBOLS);
+            char sy[64]; bool bad = false;
+            for (long i = 0; i < n; ++i) { const int r = opfPageAt(q, i, sy, (int)sizeof sy); if (r < 0) { bad = true; break; } if (r > 0) ofd::scanAdd(sy, prod, nk, year, S.feedDead, t0, sc); }
+            if (pageN > (long)ofd::MAX_SYMBOLS) sc.capped = true;
+            if (opfPageClose(q) < 0 || bad) { fault(".All Symbols"); return; } }
+        S.feedPageTrue = pageN; S.feedPageSize = (int)std::min<long long>(pageN, (long long)ofd::MAX_SYMBOLS); S.feedCapped = sc.capped;
+        S.feedExpiredSeen = sc.expired; S.feedDeadSeen = sc.dead;
+        S.feedSyms.swap(sc.live);
+        ofd::Pick pk = ofd::pickSeries(S.feedSyms, prod, nk, year);
+        if (pk.series.empty()) pk.why = ofd::whyNone(sc);
+        if (pk.series != S.feedSeries) { S.feedSeries = pk.series; std::fill(S.fPrev, S.fPrev + 4, -1.0); S.feedEmptyMs = 0; S.feedSlowMs = -100000; }
+        S.feedExpiry = pk.expiry; S.feedWhy = pk.series.empty() ? pk.why : "ok"; S.feedSeriesSeen = pk.seriesSeen; S.feedSymbolsSeen = pk.symbolsSeen;
+        S.feedRows = pk.series.empty() ? std::vector<ofd::Row>() : ofd::rowsOf(S.feedSyms, prod, pk.series);
+        std::vector<std::string>().swap(S.feedSyms);                       // (REVIEW-240 N11) the list is not kept
+        S.feedFile = pk.series.empty() ? std::string() : ofd::fileName(prod, pk.series);
+        listMs = (double)(opfNowMs() - t0); S.feedListTookMs = listMs;
+    }
+    if (S.feedSeries.empty() || S.feedRows.empty()) return;
+    long calls = 0; float v[7];
+    ofd::Fut F; F.und = S.sym; F.exch = ofd::exchOf(prod); F.prod = prod;
+    {   static const int fid[5] = { SYM_BID, SYM_ASK, SYM_LAST, SYM_VOL, SYM_PREVCLOSE };
+        if (opfProps(this, S.sym.c_str(), fid, 5, v) < 0) { fault("the futures"); return; }
+        calls += 5;
+        auto f = [](float x) { const double d = (double)x; return std::isfinite(d) ? d : std::nan(""); };
+        F.bid = f(v[0]); F.ask = f(v[1]); F.last = f(v[2]); F.vol = f(v[3]); F.settle = f(v[4]);
+        const double now4[4] = { F.bid, F.ask, F.last, F.vol }; bool chg = S.feedUTime.empty();
+        for (int i = 0; i < 4; ++i) if (!(now4[i] == S.fPrev[i])) { chg = true; S.fPrev[i] = now4[i]; }
+        if (chg) S.feedUTime = opfStamp(); }
+    F.uTime = S.feedUTime;
+    if (!ofd::futReady(F)) { ++S.feedNoQuote; S.feedWhy = "waiting for the futures quote (" + S.sym + ")"; S.feedCalls = calls; return; }   // (REVIEW-240 S1)
+    int lo = 0, hi = -1; ofd::windowOf(S.feedRows, ofd::futMid(F), lo, hi);   // (REVIEW-240 S3) only the strikes written
+    const bool slow = t0 - S.feedSlowMs >= 60000 || t0 < S.feedSlowMs;        // sizes / settle: once a minute
+    if (slow) S.feedSlowMs = t0;
+    {   static const int fast[4] = { SYM_BID, SYM_ASK, SYM_LAST, SYM_VOL };
+        static const int all[7] = { SYM_BID, SYM_ASK, SYM_LAST, SYM_VOL, SYM_BIDSIZE, SYM_ASKSIZE, SYM_PREVCLOSE };
+        auto f = [](float x) { const double d = (double)x; return std::isfinite(d) ? d : std::nan(""); };
+        for (int i = lo; i <= hi; ++i) { ofd::Row& r = S.feedRows[(size_t)i];
+            for (ofd::Leg* L : { &r.c, &r.p }) { if (!L->on) continue;
+                const bool full = slow || !std::isfinite(L->settle);   // the first read of a leg: all seven
+                if (opfProps(this, L->sym.c_str(), full ? all : fast, full ? 7 : 4, v) < 0) { fault(L->sym.c_str()); return; }
+                calls += full ? 7 : 4;
+                L->bid = f(v[0]); L->ask = f(v[1]); L->last = f(v[2]); L->vol = f(v[3]);
+                if (full) { L->bidq = f(v[4]); L->askq = f(v[5]); L->settle = f(v[6]); }
+                L->seen = L->hasData() ? std::min(L->seen + 1, 1000000) : 0; } } }
+    S.feedCalls = calls;
+    if (ofd::windowEmpty(S.feedRows, lo, hi)) {                               // (REVIEW-240 S6) a series with no data: skipped after a minute
+        if (S.feedEmptyMs == 0) S.feedEmptyMs = t0;
+        else if (t0 - S.feedEmptyMs >= ofd::DEAD_MS && S.feedSeriesSeen > 1) {   // only when another imported series can take over
+            S.feedDead[S.feedSeries] = t0 + ofd::DEAD_FOR_MS; S.feedWhy = "series " + S.feedSeries + " has no data - trying the next";
+            S.feedSeries.clear(); S.feedRows.clear(); S.feedListMs = -100000; S.feedEmptyMs = 0; return; }
+    } else S.feedEmptyMs = 0;
+    for (auto it = S.feedDead.begin(); it != S.feedDead.end();) { if (it->second <= t0) it = S.feedDead.erase(it); else ++it; }
+    int rows = 0; const std::string text = ofd::streamText(opfStamp(), "IRT|" + S.feedSeries, F, S.feedRows, &rows);
+    S.feedRowsOut = rows;
+    if (!text.empty()) { if (opfWriteAtomic(opfFlexDir() + S.feedFile, text)) { ++S.feedWrites; S.feedWhy = "ok"; }   // (REVIEW-240 S10) the reason clears
+                         else { ++S.feedFails; S.feedWhy = "the stream file could not be written"; } }
+    S.feedTookMs = (double)(opfNowMs() - t0); S.feedMaxMs = std::max(S.feedMaxMs, S.feedTookMs);
+    S.feedGapMs = std::max(900LL, std::min(1500LL, (long long)((S.feedTookMs - listMs) * 10)));   // (REVIEW-240 S2 / N5) the writes' own time, 1.5 s at most
 }
 
 void OptionsProfile::status(OPState& S, long long nowMs)
@@ -399,6 +632,15 @@ void OptionsProfile::status(OPState& S, long long nowMs)
       << "WAVE," << S.ctx.src << ",extreme bar " << S.iExt << ",since " << (S.tExt > 0 ? olp::clock12(S.tExt) : std::string("-")) << ",ATR " << S.atr << ",price " << S.px << "\n"
       << "OUT," << olp::statusText(S.out, dec) << "\n"
       << "MQ_AGE_MIN," << S.ageMin << "\n"
+      << "FEED," << (S.feedOwner ? std::string("writing ") + (S.feedFile.empty() ? std::string("nothing") : S.feedFile)
+                    : feedOwners().count(S.mkt) ? std::string("not this chart (another ") + S.mkt + " chart writes it)"
+                                                : std::string("no writer (a ") + S.mkt + " chart of an hour or less writes it)")   // (REVIEW-240 N2)
+      << "," << S.feedWhy << ",series " << (S.feedSeries.empty() ? std::string("-") : S.feedSeries) << ",expires " << (S.feedExpiry > 0 ? ofl::hm12(S.feedExpiry % 86400) : std::string("-"))
+      << ",options of this market in IRT " << S.feedSymbolsSeen << " (series " << S.feedSeriesSeen << ", expired " << S.feedExpiredSeen << ", no data " << S.feedDeadSeen
+      << ", .All Symbols " << S.feedPageTrue << (S.feedCapped ? " CUT" : "") << "),import list " << (S.feedHasList ? "yes" : "no")   // (REVIEW-240 B1 / S4)
+      << ",faults " << S.feedFaults << ",no futures quote " << S.feedNoQuote
+      << ",strikes " << S.feedRows.size() << " (written " << S.feedRowsOut << "),writes " << S.feedWrites << ",fails " << S.feedFails << ",IRT calls " << S.feedCalls
+      << ",took " << (long long)S.feedTookMs << " ms (max " << (long long)S.feedMaxMs << ", every " << S.feedGapMs << " ms),list took " << (long long)S.feedListTookMs << " ms (" << S.feedReads << " looks),timer " << (S.feedTimerOn ? "on" : "off") << " (" << S.feedTimerFires << " fires)\n"
       << "STREAM," << OPF_VERSION << " OptFlowLogic " << ofl::VERSION << ",files " << S.streamFiles << " (opened " << S.streamOpened << ")," << (S.streamName.empty() ? std::string("none") : S.streamName)
       << (S.snap.ok ? ",series " + S.snap.series + ",board " + S.snap.und + ",strikes " + std::to_string(S.snap.rows.size()) + ",written " + std::to_string(S.nowKey - S.snap.wKey) + " s ago,futures updated "
           + std::to_string(S.snap.uKey > 0 ? S.nowKey - S.snap.uKey : -1) + " s ago,mode " + S.snap.mode : ",why " + S.snap.why)
@@ -433,6 +675,7 @@ void OptionsProfile::pump()
     const std::string symNow = sy ? sy : "";
     if (mkt != S->mkt || spb != S->spb || (!S->sym.empty() && !symNow.empty() && symNow != S->sym)) {   // (2.3.0 review) a contract change (the roll) starts over too
         if (!S->sym.empty()) for (const char* k : { "LRA_OPC_", "LRA_OPW_", "LRA_PFO_" }) bb::bbSet(bb::key(k, S->sym, S->spb, S->chart), std::string());   // the old chart's keys go (review M6: all three, as clear())
+        feedStop(*S);   // (2.4.0) the timer and the market's feed go with the old chart
         *S = OPState(); S->mkt = mkt; S->spb = spb; S->path = opfFlexDir() + "LRA-Dealer-" + mkt + ".csv"; }
     S->root = root; S->sym = sy ? sy : ""; S->chart = cl ? cl : "";
     const long long now = opfNowMs();
@@ -457,6 +700,8 @@ void OptionsProfile::pump()
         else if (S->ctx.dir != 0 && S->tExt <= 0) { S->out = olp::Out(); S->out.why = "the wave's extreme candle is not on this chart"; }
         else S->out = olp::build(S->H, S->N, S->tExt, S->off, S->ctx.dir, S->ctx.org, S->ctx.ext, S->atr, S->px, S->xClose);
     }
+    feedClaim(*S);                                   // (2.4.0) the options from IRT (the market's owner chart writes the stream file)
+    if (S->feedOwner) { try { feedTick(*S); } catch (...) { S->feedWhy = "fault (kept off this tick)"; } }
     stream(*S, now);   // (2.1.0)
     status(*S, now);
 }
@@ -474,6 +719,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         // the HOD / LOD table + strip + header (LRA_HLB_, TableWatch): nothing of ours paints over it
         const long long now = opfNowMs();
         const bool tblOn = !S->sym.empty() && S->tw.refresh(S->sym, S->spb, S->chart, now); const bdk::Box tbl = S->tw.box;
+        if (S->feedOwner && (now - S->feedMs > S->feedGapMs + 600 || now < S->feedMs)) { try { feedTick(*S); } catch (...) {} }   // (2.4.0) no ticks: the feed goes on (with the timer)
         if (now - S->streamMs > 2000 || now < S->streamMs) { try { stream(*S, now); } catch (...) {} }   // (review) no ticks = no calc: the read must not freeze on "Ready"
         S->ecBottom = 0;   // (review) the Event Calendar's box at the pane's top-left (LRA_ECR_): the column starts under it
         {   std::string v; bb::Rect r;
@@ -539,6 +785,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: the read (IV, sold / bought at PS / CR and near the money, from the Rithmic stream), open interest and today's volume per strike (puts / calls), mOI / V>OI / mG, the PS / CR badges and the zone on the chart (MenthorQ).");
-    p->setVersion("2.3.0");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("2.4.0");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }
