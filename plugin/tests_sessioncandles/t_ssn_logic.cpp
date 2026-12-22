@@ -54,7 +54,11 @@ int main() {
         ssn::View v; v.l = 0; v.t = 0; v.r = 900; v.b = 300; v.tick = 0.25; v.dec = 2; auto tw = [](const std::string& s) { return (int)s.size() * 7; };
         auto stops = [&](const std::vector<ssn::Sess>& X) { int k = 0; for (const auto& p : ssn::layout(X, v, tw)) if (p.k == 1 && p.s == "Stops") ++k; return k; };
         std::vector<ssn::Sess> E = S; E.back().done = true;
-        chk(!S.back().done && ssn::untaken(S, 3, true, 0.25) && stops(S) == 0 && stops(E) == 2, "the running Day session: no Stops (its high and low untaken) (" + std::to_string(stops(S)) + "); ended: Stops (" + std::to_string(stops(E)) + ")"); }
+        chk(!S.back().done && ssn::untaken(S, 3, true, 0.25) && stops(S) == 0 && stops(E) == 0, "the running Day session: no Stops (its high and low untaken) (" + std::to_string(stops(S)) + "); ended, no book read: no label - never Stops (1.5.0) (" + std::to_string(stops(E)) + ")");
+        // (1.5.0) with the book read: "beyond book" over / under the ended session's untaken high / low, still nothing on the running one
+        ssn::Read R; ssn::Liq L3; L3.st = 3; for (const auto& z : E) { R.sesL[ssn::sesKey(z.t1, true)] = L3; R.sesL[ssn::sesKey(z.t1, false)] = L3; }
+        auto beyond = [&](const std::vector<ssn::Sess>& X) { int k = 0; for (const auto& p : ssn::layout(X, v, tw, nullptr, &R)) if (p.k == 1 && p.s == "beyond book") ++k; return k; };
+        chk(beyond(S) < beyond(E) && beyond(E) >= 2, "(1.5.0) the book read: beyond book over / under the ended Day (" + std::to_string(beyond(S)) + " -> " + std::to_string(beyond(E)) + ")"); }
     // the after-close hour trades: it takes a level set before it (PDH 110 here)
     { std::vector<ssn::Bar> c = b; c[2].h = 111; const auto S3 = ssn::sessions(c, es, 180); const ssn::Read R3 = ssn::cobLevels(c, S3, 0.25);
       chk(R3.ok && R3.up == nullptr && R3.all[0].nm == "PDH" && R3.all[0].taken == hm(-1, 15, 30), "the after-close candle took PDH: no level above"); }

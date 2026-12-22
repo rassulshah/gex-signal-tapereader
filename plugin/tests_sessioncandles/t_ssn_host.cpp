@@ -17,7 +17,7 @@ static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS
 static bool has(const mock::Host& h, const std::string& t) { for (const auto& d : h.draws) if (d.type == "text" && d.text == t) return true; return false; }
 static std::string get(const std::string& p) { std::ifstream f(p); std::stringstream s; s << f.rdbuf(); return s.str(); }
 int main() {
-    chk(std::string(ssn::VERSION) == "1.4.0", "SessionCandlesLogic 1.4.0");
+    chk(std::string(ssn::VERSION) == "1.5.0", "SessionCandlesLogic 1.5.0");
     const std::string root = "ssnhost_tmp"; std::filesystem::remove_all(root);
     for (const char* d : { "", "/InvestorRT", "/InvestorRT/rtx", "/InvestorRT/rtx/lsFlexLevels" }) mkdir((root + d).c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
@@ -38,7 +38,7 @@ int main() {
     chk(candles == 30, "15 wicks + 15 bodies (" + std::to_string(candles) + ")");
     chk(has(es, "AL<PDL") && has(es, "LH>AH") && has(es, "DL<LL") && has(es, "DH>LH"), "Wed 12/16: AL<PDL, LH>AH, DL<LL, DH>LH");
     chk(has(es, "Wed 12/16") && has(es, "Mon 12/14") && has(es, "Asia") && has(es, "London") && has(es, "Day"), "names and the dates under the Day candles");
-    chk(has(es, "Stops") && has(es, "A") && has(es, "L") && has(es, "D"), "letters and Stops");
+    chk(!has(es, "Stops") && has(es, "A") && has(es, "L") && has(es, "D"), "letters; no Stops (1.5.0: no book = no label)");
     chk(!has(es, "ONH") && !has(es, "ONL") && !has(es, "AL<PAL"), "no ONH / ONL, no prior-day London / Asia");
     // (20:52 "i had asked for a read to be on the session chart right ?") the Cob levels read at the top centre of the pane, over the candles
     {   const mock::Draw* box = nullptr; for (const auto& d : es.draws) if (d.type == "box" && d.border == (COLOR)ssn::C_EDGE) box = &d;
@@ -62,7 +62,7 @@ int main() {
     // the status file
     S->statusCk = -100000; x->calc(0);
     const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/SessionCandles.status-ES-180.txt");
-    chk(st.rfind("lsSessionCandles 1.4.0", 0) == 0 && st.find("S,Wed 12/16,Asia,") != std::string::npos && st.find("lo<PDL") != std::string::npos, "status file");
+    chk(st.rfind("lsSessionCandles 1.5.0", 0) == 0 && st.find("S,Wed 12/16,Asia,") != std::string::npos && st.find("lo<PDL") != std::string::npos, "status file");
     chk(st.find("READ,4:00 PM,last 7041.00,above DH 7058.50,below DL 6948.75") != std::string::npos, "the read in the status: above DH 7058.50, below DL 6948.75");
     if (getenv("DUMP")) std::printf("%s", st.c_str());
     // (1.1.0 / 1.2.0) the liquidity at Above / Below from the Liquidity column's post (LRA_LQB_, 1.9.0: side, box low, lots, ratio, pulled, filled).
@@ -70,7 +70,7 @@ int main() {
     // offers 40 at 7055 (5.0x - between price and DH: not counted), 40 at 7058 (DH's box, 3.4x, 60 filled), 20 at 7060 (1.2x), 10 at 7080 (4.5x);
     // bids 30 at 7000 (between price and DL: not counted), none resting at 6940 (80 pulled)
     {   const std::string key = bb::key("LRA_LQB_", "ESH7", 180, "es3");
-        chk(S->book.why == "no Liquidity column 1.9.0+ on this chart" && !has(es, "beyond the book"), "no column: the level only (" + S->book.why + ")");
+        chk(S->book.why == "no Liquidity column 1.9.0+ on any chart of this symbol" && !has(es, "beyond the book"), "no column: the level only (" + S->book.why + ")");
         const std::string items = "0,7055,40,5.00,0,0;0,7058,40,3.40,0,60;0,7060,20,1.20,0,0;0,7080,10,4.50,0,0;1,7000,30,2.00,0,0;1,6940,0,2.50,80,0";
         bb::bbSet(key, std::to_string(ssnMs()) + "|1|6900|7110|6|" + items);
         S->bookMs = -100000; x->calc(0); es.draws.clear(); x->draw();
@@ -85,7 +85,7 @@ int main() {
         chk(off && off->color == (COLOR)ssn::C_DN && fil && fil->color == (COLOR)ssn::C_TEXT, "offers in red, filled in the text colour");
         S->statusCk = -100000; x->calc(0); const std::string st2 = get(root + "/InvestorRT/rtx/lsFlexLevels/SessionCandles.status-ES-180.txt");
         char sl[128]; std::snprintf(sl, sizeof sl, "(%lld lots %.1fx %s, pulled 10 min 0, filled 30 min 60 filled)", lots, big, ssn::sizeWord(big));
-        chk(st2.find("BOOK,live,6 boxes,ADR ") != std::string::npos && st2.find(sl) != std::string::npos && st2.find("(0 lots 0.0x none resting, pulled 10 min 80, filled 30 min 0 pulled)") != std::string::npos, std::string("status: BOOK line, the liquidity in the READ line ") + sl);
+        chk(st2.find("BOOK,live,6 boxes,from this chart,ADR ") != std::string::npos && st2.find(sl) != std::string::npos && st2.find("(0 lots 0.0x none resting, pulled 10 min 80, filled 30 min 0 pulled)") != std::string::npos, std::string("status: BOOK line, the liquidity in the READ line ") + sl);
         if (getenv("DUMP")) std::printf("%s", st2.c_str());
         // a stale post (over 15 s): nothing shown
         bb::bbSet(key, std::to_string(ssnMs() - 20000) + "|1|6900|7110|6|" + items); S->bookMs = -100000; x->calc(0); es.draws.clear(); x->draw();

@@ -133,3 +133,34 @@ the lqiuidity column profile , show mockup"; 21:20 "2. liquidity labels - yes".
 - gex-build.bat's SessionCandles line does not list AlignRead.h (only a rebuild trigger; the include compiles) - a change to AlignRead.h alone will
   not rebuild this plugin.
 - Not verified on his IRT yet: check the box and the labels after the restart (Price Wave must be on the market's 3-minute chart for the Target).
+
+## 1.5.0 (2026-12-21) + Price Wave 2.14.0 - the liquidity from the 3-minute chart, never "Stops"; the mouse price both ways
+
+**Requests:** Rassul 18:38 CT "didnt we agree to have tha actual liquidity like the liquidity in the liqudidyt column instead of saying stops"
+(his 6E session window, 5-min, said Stops on every untaken high / low); 18:40 "also regarding the crosshairs/chart highlighter, when i move the
+mouse on 3m ltf , it shows on the session chart , but not vice versa"; 18:41 "yes" (both, one build). Mockup: session-candles-1.5.0-mockup.html.
+
+**Why it said Stops:** 1.4.0 read the Liquidity column only on its own chart (LRA_LQB_<symbol>_<seconds>_<chart>); the session window is its
+own chart with no column, so every label fell back to "Stops" (status: "BOOK,no Liquidity column 1.9.0+ on this chart"). On ES (column on
+the same chart) most older session lows were beyond the book the column covers - also "Stops".
+
+**Changes:**
+- The book: this chart's own Liquidity column first; else the freshest LRA_LQB_<symbol>_* post of any other chart of the symbol (the
+  3-minute chart), found by a look at the banner board (this process's environment, GetEnvironmentStringsA) at most every 5 s and then
+  read directly while it stays fresh (15 s). Status BOOK line: "from this chart" / "from the Liquidity column of another 6EH7 chart (180 s)".
+- The label beyond an ended session's untaken high / low (ssn::beyondLabel): resting big orders = "Moderate 2.6x" / "74 bids" (as 1.4.0);
+  none = "no big bids" / "no big offers" (grey); the zone beyond what the book covers = "beyond book" (grey); no book at all = no label.
+  Never "Stops".
+- The mouse: a move on the session chart posts LRA_XHS_<market> = "<steady ms>|<price>" (half a tick after 500 ms, 2 ticks after 50 ms).
+  Price Wave 2.14.0 (3-minute, 3-hour and daily price charts) draws a thin grey line at that price across its pane while the post is under
+  1.5 s old and newer than its own mouse post; its calc redraws the chart for a new post (at most every 100 ms) and once to clear a stale line.
+
+**Tests:** tests_sessioncandles/t_ssn150.cpp 26/0 (ASan/UBSan), t_ssn_logic.cpp 26/0 and t_ssn_host.cpp 78/0 (expectations moved: no Stops,
+1.5.0, the BOOK line); tests_sweepcob/t_pw2140.cpp 16/0 (line drawn / not when the mouse is on the chart, stale, other market, garbled,
+off the pane; calc redraw cadence). MinGW real-SDK syntax: SessionCandles 0 errors 0 warnings; the six Price Wave builds 0 errors, the same
+warnings as 2.13.9. t_ssn140.cpp (1.4.0) still expects Stops - superseded.
+
+**Review (design / code / memory):** no new state that grows (two strings, a few numbers per chart); the environment copy is taken at most
+every 5 s and only on a chart without its own column (freed at once); Price Wave reads one board entry every 40 ms at most and asks IRT to
+redraw at most 10 times a second, only while the mouse moves on the session chart. Not verified on his charts yet: installs at the next
+IRT restart.

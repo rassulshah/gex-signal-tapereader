@@ -132,6 +132,7 @@ struct SWState {
     std::string rsbKey, rsbVal, srbKey, srbVal; long long rsbMs = -100000, srbMs = -100000;   // (1.54.2) the RS box / Stop Run box rectangles on the banner board (LRA_RSB_ / LRA_SRB_) so lsHodLod's Stops / Swept chips keep off them
     std::string srxKey, srxVal; long long srxMs = -100000;
     std::string srtKey, srtVal; long long srtMs = -100000;
+    long long xsSeen = -1, xsPollMs = -100000, xsInvMs = -100000; bool xsDrawn = false;   // (2.14.0) the session chart's mouse price (LRA_XHS_): the post redrawn for, the last look / redraw, a line drawn
     float xhPx = 0; long long xhMs = -100000;   // (2.7.3) the last mouse price posted (LRA_XHP_)   // (2.7.1) the SR candles on the banner board (LRA_SRT_), re-set on change or every 10 s   // (2.4.2) the SR badges' rectangles on the banner board (LRA_SRX_), re-set on change or every 10 s
     std::string cbbKey, cbbVal; long long cbbMs = -100000;   // (1.32.0) the bottom Cob box's rectangle on the banner board (LRA_CBB_), re-set on change or every 20 s
     std::map<long long, pof::FpBar> fp; std::map<long long, std::pair<std::string, std::string> > ofAt; long long ofMs = -100000; size_t ofN = 0;   // (1.47.0) footprint per closed bar (newest 3000) and the letters per bar
@@ -808,6 +809,18 @@ void SWC_CLASS::pocFill(SWState& S) {
 #endif
 }
 static long long cbxSteadyMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+// (2.14.0, Rassul 2026-12-21 18:40 CT "when i move the mouse on 3m ltf , it shows on the session chart , but not vice versa") the price under the
+// mouse on the Session Candles chart of this market (lsSessionCandles 1.5.0: LRA_XHS_<market> = "<steady ms>|<price>"); true = a readable post
+static const unsigned SWC_C_XHS = 0x006A6C6F;   // the session pane's own line colour (ssn::mix(C_TEXT, C_BACK, 0.45))
+static const long long SWC_XHS_MS = 1500;       // drawn while the post is under 1.5 s old (as the session pane draws Price Wave's)
+static bool swcXhs(const char* rs, long long& ms, float& px) {
+    ms = -1; px = 0; if (!rs || !*rs) return false;
+    std::string mk; for (const char* c = rs; *c && mk.size() < 12; ++c) if ((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9')) mk += *c;
+    std::string v; if (mk.empty() || !bb::bbGet("LRA_XHS_" + mk, v) || v.size() > 64) return false;
+    const size_t bar = v.find('|'); long long m = -1; if (bar == std::string::npos || !bb::num(v.substr(0, bar), m) || m < 0) return false;
+    char* e = nullptr; const std::string ps = v.substr(bar + 1); const double x = std::strtod(ps.c_str(), &e);
+    if (ps.empty() || !e || *e || !std::isfinite(x) || !(x > 0)) return false;
+    ms = m; px = (float)x; return true; }
 // (2.0.0, Rassul 2026-12-15 20:13 CT "signals need to consistent with the rotations ... the foundation or precondition is that the rotations are in
 // sync , then show the signals") the rotations-in-sync read, once a second: the Align row's colours (the daily / 3-hour chart's posts when under 10
 // minutes old, else this chart's own walk; the 3m = this chart's own) and the timeline every signal on this chart is judged by (aln::Tl: the closed
@@ -1221,6 +1234,17 @@ void SWC_CLASS::cobBoxDraw(SWState& S, const RCT& pane, int lastX) {
 void SWC_CLASS::pump() {
     SWState* S = slot_.get(this, true); if (!S) return;
     if (!identify(*S)) return;
+#ifdef SWC_ZIG
+    try {   // (2.14.0) the session chart's mouse price: IRT redraws this chart only for its own ticks / mouse, so calc looks (at most every 40 ms):
+            // a new post under 1.5 s old and newer than this chart's own (the mouse is on the session chart) -> one redraw at most every 100 ms;
+            // the line drawn went stale -> one redraw to clear it
+        const long long now = cbxSteadyMs();
+        if (now - S->xsPollMs >= 40 || now < S->xsPollMs) { S->xsPollMs = now;
+            char rb2[64] = { 0 }; const char* rs2 = getRootSymbol(rb2); long long xm = -1; float xp = 0;
+            const bool fresh = swcXhs(rs2, xm, xp) && now >= xm && now - xm < SWC_XHS_MS && xm > S->xhMs;
+            if (fresh && xm != S->xsSeen && (now - S->xsInvMs >= 100 || now < S->xsInvMs)) { S->xsSeen = xm; S->xsInvMs = now; invalidateChart(false); }
+            else if (!fresh && S->xsDrawn) { S->xsDrawn = false; S->xsInvMs = now; invalidateChart(false); } } } catch (...) {}
+#endif
 #if defined(SWC_HTF) && defined(SWC_ZIG)
     // (1.99.7) the 3-hour / daily chart posts its 3-MA colour at the LAST CLOSED candle (swc::lastMaState of the live view of the closed candles:
     // +1 green, -1 red, 0 grey - 17:30 "it is based on the last close"; worked out once per new closed candle) for the 3-minute charts' Align
@@ -1688,6 +1712,17 @@ int SWC_CLASS::draw(void) {
         try { cobBoxDraw(*S, pane, v.lastX); } catch (...) {}   // (1.9.0) the Cob box, drawn last (on top)
 #endif
 #endif
+#ifdef SWC_ZIG
+        // (2.14.0, Rassul 2026-12-21 18:40 CT "when i move the mouse on 3m ltf , it shows on the session chart , but not vice versa") the price under
+        // the mouse on the session chart (lsSessionCandles 1.5.0, LRA_XHS_): while the post is under 1.5 s old and newer than this chart's own mouse
+        // post (the mouse is not here), a thin grey line at that price across the pane - the session pane's own line
+        try { char rb3[64] = { 0 }; const char* rs3 = getRootSymbol(rb3); long long xm = -1; float xp = 0; const long long now = cbxSteadyMs(); bool drew = false;
+            if (swcXhs(rs3, xm, xp) && now >= xm && now - xm < SWC_XHS_MS && xm > S->xhMs) {
+                const int y = (int)getVerticalDrawPosition(xp);
+                if (y > pane.top && y < pane.bottom) { setPen((COLOR)SWC_C_XHS, 1, P_SOLID);
+                    PNT a; a.h = swcC(pane.left); a.v = swcC(y); a.setDrawPosition(); PNT b; b.h = swcC(pane.right); b.v = swcC(y); b.drawLineTo(); drew = true; } }
+            S->xsDrawn = drew; } catch (...) {}
+#endif
     } catch (...) {}
     return RTX_OK;
 }
@@ -1723,27 +1758,27 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_DAILY)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | TRACK_MOUSE);   // (2.7.3) TRACK_MOUSE: the mouse price for the session pane; (1.99.7) on the daily price chart; NO volume at price (it never asks IRT for ticks)
     p->setDescription("LRA Price Wave Daily - the 3-bar High/Low ZigZag (green up, red down, the live leg dashed) on a daily chart. Its colour (green = rotating up and the last close outside the prior candle above its high, red = rotating down and below its low, grey = against; 2.0.9) goes to the 3-minute charts' Trend row. Add to the daily price chart.");
-    p->setVersion("2.13.9");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.14.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // (1.82.0) on the 3-hour price chart; (2.7.3) the mouse price
     p->setDescription("LRA Price Wave HTF - the 3-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P on the Rlys and (1.99.0) on every wave over 3 ATR, (1.99.1) the key-level lines. Add to the price pane of a 3-hour chart.");
-    p->setVersion("2.13.9");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.14.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 3-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("2.13.9");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.14.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 3-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 3-hour chart.");
-    p->setVersion("2.13.9");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.14.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // on the price chart; (1.38.0) volume at price for the Wave POC; (2.7.3) the mouse price for the session pane
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("2.13.9");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.14.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("2.13.9");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.14.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

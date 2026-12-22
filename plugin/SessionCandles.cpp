@@ -1,7 +1,14 @@
 /********************************************************************************
- *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.4.0  (2026-12-19)
- *  gex-build reads the version from this line:  p->setVersion("1.4.0")
+ *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.5.0  (2026-12-21)
+ *  gex-build reads the version from this line:  p->setVersion("1.5.0")
  *
+ *  1.5.0 (Rassul 2026-12-21 18:38 CT "didnt we agree to have tha actual liquidity like the liquidity in the liqudidyt column instead of saying
+ *  stops" - his 6E session window said Stops on every level: it is its own 5-min chart and has no Liquidity column; 18:40 "when i move the
+ *  mouse on 3m ltf , it shows on the session chart , but not vice versa"; 18:41 "yes", mockup session-candles-1.5.0-mockup.html): the resting
+ *  orders come from the Liquidity column of ANY chart of the same symbol when this chart has none (the freshest LRA_LQB_<symbol>_* post on the
+ *  banner board, looked up at most every 5 s); a level beyond the book says "beyond book" (grey), no book at all = no label - never "Stops";
+ *  the price under the mouse here goes on the banner board, LRA_XHS_<market> = "<steady ms>|<price>", and Price Wave 2.14.0 draws it on the
+ *  3-minute / 3-hour / daily chart (the other way round from 1.3.3).
  *  1.4.0 (Rassul 2026-12-19 18:38 / 19:32 / 21:19 CT "just use target", 17:46 / 21:20 "liquidity labels - yes"): the read is one Target line - the nearest
  *  level with stops in the direction of Price Wave's hourly colour (LRA_ALN1_<MKT>), its distance and liquidity (Above / Below when the hourly is unknown
  *  or flat) - with the line / zone of that level only; each ended session's untaken high / low reads the liquidity beyond it instead of "Stops".
@@ -115,6 +122,28 @@ static bool ssnPublish(const std::string& path, const std::string& text) {
 #endif
 }
 static short ssnC(int v) { return (short)(v < -32000 ? -32000 : v > 32000 ? 32000 : v); }
+#if !defined(_WIN32)
+extern char** environ;
+#endif
+// (1.5.0) the banner board entries (name, value) whose name starts with prefix (the board is this process's environment; at most 64)
+static std::vector<std::pair<std::string, std::string> > ssnBoardWith(const std::string& prefix) {
+    std::vector<std::pair<std::string, std::string> > out;
+#if defined(_WIN32)
+    LPCH env = ::GetEnvironmentStringsA(); if (!env) return out;
+    for (const char* p = env; *p && out.size() < 64; p += std::strlen(p) + 1) {
+        if (std::strncmp(p, prefix.c_str(), prefix.size()) != 0) continue;
+        const char* eq = std::strchr(p + 1, '='); if (!eq) continue;
+        out.push_back(std::make_pair(std::string(p, (size_t)(eq - p)), std::string(eq + 1))); }
+    ::FreeEnvironmentStringsA(env);
+#else
+    for (char** e = environ; e && *e && out.size() < 64; ++e) { const char* p = *e;
+        if (std::strncmp(p, prefix.c_str(), prefix.size()) != 0) continue;
+        const char* eq = std::strchr(p + 1, '='); if (!eq) continue;
+        out.push_back(std::make_pair(std::string(p, (size_t)(eq - p)), std::string(eq + 1))); }
+#endif
+    return out; }
+// (1.5.0) the market part of the board keys LRA_XHP_ / LRA_XHS_ (the letters and digits of the market code, as 1.3.4)
+static std::string ssnMk(const std::string& mkt) { std::string mk; for (const char* c = mkt.c_str(); *c && mk.size() < 12; ++c) if ((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9')) mk += *c; return mk; }
 
 struct SSNState {
     std::string mkt, sym; int spb = 0; double tick = 0; long long tickKey = 0; bool keyed = false; ssn::Rth rth; bool intraday = false;
@@ -129,6 +158,8 @@ struct SSNState {
     int msH = -1, msV = -1; float msPx = 0; long long msMs = -100000;   // (1.3.0) the mouse in this pane (crosshair), its time
     bool xhOk = false;   // (1.3.3) the price line from Price Wave's chart (LRA_XHP_) drawn on the last draw
     long long xhSeen = -1, xhPollMs = -100000;   // (1.3.4) the last LRA_XHP_ post seen by calc, when calc last looked
+    std::string lqbKey, bookSrc = "this chart"; long long lqbScanMs = -100000;   // (1.5.0) another chart's Liquidity column post (its key), where the book came from, the last look-up
+    float xsPx = 0; long long xsMs = -100000;   // (1.5.0) the last mouse price posted for Price Wave (LRA_XHS_)
     bool live = true; int shownS = 0;                                   // (1.3.0) the view ends at the newest candle; the sessions drawn (up to the last visible candle)
     int hrDir = 0;                                                      // (1.4.0) Price Wave's hourly colour at the last read (LRA_ALN1_), 0 = none
     bool timeMode = true; int margin = 0;                               // (1.3.1) the candles on IRT's time axis (false: getVisibleBars failed - the 1.3.0 columns); the right margin in px
@@ -226,7 +257,7 @@ void SSN_CLASS::status(SSNState& S, long long now) {
     S.statusCk = now; S.fresh = false; S.statusN = S.calcN;
     const std::string head = std::string("ls" SSN_NAME " ") + ssn::VERSION + (S.intraday ? std::string() : std::string(" - needs an intraday chart (30 minutes or less)"));
     char rth[64]; std::snprintf(rth, sizeof rth, "RTH,%d:%02d-%d:%02d\n", S.rth.open / 60, S.rth.open % 60, S.rth.close / 60, S.rth.close % 60);
-    char bk[320]; std::snprintf(bk, sizeof bk, "BOOK,%s,%d boxes,ADR %.6g (liquidity counted at a level and out to 0.2 ADR = %.6g beyond it, the column's level-row ratio)\n", S.book.why.c_str(), (int)S.book.b.size(), S.adr, ssn::LIQ_ADR * S.adr);
+    char bk[480]; std::snprintf(bk, sizeof bk, "BOOK,%s,%d boxes,from %s,ADR %.6g (liquidity counted at a level and out to 0.2 ADR = %.6g beyond it, the column's level-row ratio)\n", S.book.why.c_str(), (int)S.book.b.size(), S.bookSrc.c_str(), S.adr, ssn::LIQ_ADR * S.adr);
     const std::string body = ssn::statusText(head, mkey::norm(S.mkt), S.spb, S.S, S.R, S.tick) + rth + bk + "DRAWN," + std::to_string(S.drawn) + " (sessions shown " + std::to_string(S.shown) + "; " + S.place + ")\n";
     if (body == S.statusBody) return;
     S.statusBody = body; ssnPublish(S.statusPath, body);
@@ -238,7 +269,16 @@ void SSN_CLASS::liquidity(SSNState& S, bool force) {
     S.bookMs = ms;
     { const char* sy = getSymbol(); const char* cl = getChartLabel(); std::string v;
       if (!sy || !cl || !bb::bbGet(bb::key("LRA_LQB_", sy, S.spb, cl), v)) v.clear();
-      if (!ssn::decBook(v, ms, S.book) && S.book.why == "no post") S.book.why = "no Liquidity column 1.9.0+ on this chart"; }
+      if (!v.empty()) { S.bookSrc = "this chart"; S.lqbKey.clear(); }
+      else if (sy) {   // (1.5.0) none here (his session window): the Liquidity column of another chart of this symbol (the 3-minute chart)
+          const std::string pre = ssn::bookPrefix(sy);
+          if (!S.lqbKey.empty()) { long long st = -1;   // the post found before, while it stays fresh
+              if (!(bb::bbGet(S.lqbKey, v) && (st = bb::stampOf(v)) >= 0 && ms >= st && ms - st <= ssn::BOOK_MAX_AGE_MS)) v.clear(); }
+          if (v.empty() && (ms - S.lqbScanMs >= 5000 || ms < S.lqbScanMs)) {
+              S.lqbScanMs = ms; std::string k;
+              if (ssn::pickBook(ssnBoardWith(pre), pre, k, v)) S.lqbKey = k; else { S.lqbKey.clear(); v.clear(); } }
+          S.bookSrc = v.empty() ? std::string("none") : std::string("the Liquidity column of another ") + sy + " chart (" + std::to_string(ssn::spbOfKey(S.lqbKey, pre)) + " s)"; }
+      if (!ssn::decBook(v, ms, S.book) && S.book.why == "no post") S.book.why = "no Liquidity column 1.9.0+ on any chart of this symbol"; }
     if (S.adrN != S.S.size()) { S.adr = ssn::adrOf(S.S); S.adrN = S.S.size(); }
     ssn::Read& R = S.R; R.upL = ssn::Liq(); R.dnL = ssn::Liq(); R.sesL.clear();
     if (!R.ok) return;
@@ -314,6 +354,13 @@ int SSN_CLASS::mouse(RTX_EVENT* e) {
     const int h = e->v.mouse.h, v = e->v.mouse.v; const bool moved = std::abs(h - S->msH) >= 2 || std::abs(v - S->msV) >= 2 || ssnMs() - S->msMs > 1000;
     S->msH = h; S->msV = v; S->msPx = e->v.mouse.price; S->msMs = ssnMs();
     if (moved) invalidateChart(false);
+    // (1.5.0, Rassul 18:40 "when i move the mouse on 3m ltf , it shows on the session chart , but not vice versa") the price under the mouse here
+    // for Price Wave's price charts: LRA_XHS_<market> = "<steady ms>|<price>" (on a half-tick move after 500 ms, or a 2-tick move after 50 ms)
+    try { const float px = S->msPx; const std::string mk = ssnMk(S->mkt); const long long ms = S->msMs; const double tk = S->tick > 0 ? S->tick : 0.0;
+        if (std::isfinite(px) && px > 0 && !mk.empty()) {
+            const bool same = std::fabs(px - S->xsPx) < (tk > 0 ? tk * 0.5 : 1e-9) && ms - S->xsMs < 500 && ms >= S->xsMs;
+            const bool soon = ms - S->xsMs < 50 && ms >= S->xsMs && std::fabs(px - S->xsPx) < (tk > 0 ? 2 * tk : 1e-9);
+            if (!same && !soon) { char b[48]; std::snprintf(b, sizeof b, "%.10g", (double)px); bb::bbSet("LRA_XHS_" + mk, std::to_string(ms) + "|" + b); S->xsPx = px; S->xsMs = ms; } } } catch (...) {}
     return RTX_FAIL;
 }
 
@@ -391,6 +438,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE | INSTRUMENT_SCALE);   // its own pane, draws itself; no settings; (1.3.0) the mouse for the crosshair (never used up); (1.3.2) the instrument's price scale: IRT's linked price line from his other charts
     p->setExtendedFlags(DRAW_IN_SCALE);                 // (1.3.1, Rassul 09:11 "i dont see the current price on the y axis") the price tags in the axis: an EXTENDED flag (1.3.0 put it in setFlags, where bit 4 is "array 4 is a signal")
     p->setDescription("LRA Session Candles v1.4.0 - its own pane under an intraday chart: one candle per session, over its own candles (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price, with the big orders resting at it and out to 0.2 ADR beyond it, measured as the Liquidity column's level rows (Light / Moderate / Heavy / Very Heavy by the biggest box's last-hour ratio), and filled / pulled lots (from the Liquidity column 1.9.0+ on the same chart). No settings.");
-    p->setVersion("1.4.0");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
+    p->setVersion("1.5.0");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
     return p;
 }

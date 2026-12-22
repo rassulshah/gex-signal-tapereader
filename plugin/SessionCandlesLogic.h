@@ -34,7 +34,8 @@
 #include <vector>
 
 namespace ssn {
-static const char* const VERSION = "1.4.0";   // 1.4.0 (Rassul 2026-12-19 18:38 CT "add a level to the top center indicating the next level that price is targetting", 19:32 "just use target , because that is were price is going in the direction in the current moment and is the closest right ?", 21:19 "build"; 17:46 "instead of saying stops , actually indicate the liqudity similar to the liquidity info we get from the lqiuidity column profile", 21:20 "liquidity labels - yes"): the read = one Target line (the nearest level with stops in the direction of Price Wave's hourly colour, LRA_ALN1_<MKT>) instead of Above / Below (kept when the hourly is unknown or flat); the untaken session highs / lows read their liquidity instead of "Stops"
+static const char* const VERSION = "1.5.0";   // 1.5.0 (Rassul 2026-12-21 18:38 CT "didnt we agree to have tha actual liquidity like the liquidity in the liqudidyt column instead of saying stops" - his 6E session chart said Stops everywhere: it is its own 5-min chart with no Liquidity column; 18:40 "when i move the mouse on 3m ltf , it shows on the session chart , but not vice versa"; 18:41 "yes"): the liquidity comes from the Liquidity column of ANY chart of the same symbol (the 3-min chart) when this chart has none; a level beyond the book says "beyond book" (grey); no book at all = no label (never "Stops"); the price under the mouse on this chart goes on the banner board (LRA_XHS_<market>) for Price Wave's 3-min / 3-hour / daily charts
+// was static const char* const VERSION = "1.4.0";   // 1.4.0 (Rassul 2026-12-19 18:38 CT "add a level to the top center indicating the next level that price is targetting", 19:32 "just use target , because that is were price is going in the direction in the current moment and is the closest right ?", 21:19 "build"; 17:46 "instead of saying stops , actually indicate the liqudity similar to the liquidity info we get from the lqiuidity column profile", 21:20 "liquidity labels - yes"): the read = one Target line (the nearest level with stops in the direction of Price Wave's hourly colour, LRA_ALN1_<MKT>) instead of Above / Below (kept when the hourly is unknown or flat); the untaken session highs / lows read their liquidity instead of "Stops"
 // was static const char* const VERSION = "1.3.4";   // 1.3.4 (Rassul 2026-12-18 08:12 CT "the current session shouldn't indicate stops until it ends"): no Stops on the running session; the mouse line redraws a separate session chart
 // was static const char* const VERSION = "1.3.3";   // 1.3.3 (Rassul 2026-12-18 06:40 CT "i dont see the horizontal line showing me the price on the session chart"): the price line from Price Wave's chart (LRA_XHP_)
 // was static const char* const VERSION = "1.3.2";   // 1.3.2 (Rassul 2026-12-17 10:19-10:20 CT "i see a horizontal price line on the 3hr , but i dont see this on the session charts", "go !"): the host sets INSTRUMENT_SCALE (the pane on the instrument's price scale); the logic unchanged
@@ -223,7 +224,42 @@ inline Liq liqAt(const Book& K, double px, bool above, double adr) {
         if (x.lots > 0 && x.ratio > big) { big = x.ratio; o.wall = x.lo + K.bs / 2; } }
     o.st = o.lots > 0 ? 1 : (above ? z1 > c1 : z0 < c0) ? 4 : 2;   // (review L6) 4 = none in the part of the zone the book covers
     o.ratio = big > 0 ? std::max(0.1, std::round(big * 10.0) / 10.0) : 0; return o; }   // (review L5) never 0.0x for a box with a ratio
+// (1.5.0) the Liquidity column's post from ANY chart of this symbol: the banner board key's prefix (bb::key without the bar size / chart) and
+// the freshest post among the board entries (name, value) that carry it (stamp = the value's leading "<steady ms>|"); false = none
+inline std::string bookPrefix(const std::string& sym) {
+    std::string o = "LRA_LQB_";
+    for (size_t i = 0; i < sym.size() && i < 24; ++i) { const char c = sym[i]; if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) o += c; }
+    return o + "_"; }
+inline bool pickBook(const std::vector<std::pair<std::string, std::string> >& env, const std::string& prefix, std::string& key, std::string& val) {
+    long long best = -1; key.clear(); val.clear();
+    if (prefix.size() <= 9) return false;   // "LRA_LQB__": no symbol
+    for (const auto& kv : env) {
+        if (kv.first.size() <= prefix.size() || kv.first.compare(0, prefix.size(), prefix) != 0 || kv.second.empty()) continue;
+        const size_t bar = kv.second.find('|'); if (bar == std::string::npos || bar == 0 || bar > 19) continue;
+        long long ms = 0; bool ok = true; for (size_t q = 0; q < bar; ++q) { const char c = kv.second[q]; if (c < '0' || c > '9') { ok = false; break; } ms = ms * 10 + (c - '0'); }
+        if (!ok || ms <= best) continue;
+        best = ms; key = kv.first; val = kv.second; }
+    return best >= 0; }
+// (1.5.0) the bar size in a board key ("LRA_LQB_6EH7_180_12345" -> 180; 0 = not readable)
+inline long spbOfKey(const std::string& key, const std::string& prefix) {
+    if (key.size() <= prefix.size()) { return 0; }
+    long v = 0; size_t q = prefix.size();
+    for (; q < key.size() && key[q] >= '0' && key[q] <= '9' && v < 1000000; ++q) v = v * 10 + (key[q] - '0');
+    return q < key.size() && key[q] == '_' ? v : 0; }
+// (1.5.0) the label beyond an ended session's untaken high / low, from its liquidity (nullptr = no book read): big orders resting = the size
+// word + ratio and the lots ("Moderate 2.6x" / "74 bids"; offers red over a high, bids green under a low); none resting = "no big offers" /
+// "no big bids" (grey); the zone beyond what the book covers = "beyond book" (grey); no book at all = nothing (was "Stops" until 1.4.0)
+struct LabelLine { std::string s; unsigned col = 0; bool bold = false; };
 inline const char* sizeWord(double r) { return r >= 4 ? "Very Heavy" : r >= 3 ? "Heavy" : r >= 1.5 ? "Moderate" : "Light"; }
+inline std::vector<LabelLine> beyondLabel(const Liq* lq, bool hi) {
+    std::vector<LabelLine> L; if (!lq) return L;
+    const unsigned c3 = hi ? C_DN : C_UP;
+    if (lq->st == 1) { char b1[64], b2[64];
+        if (lq->ratio > 0) { std::snprintf(b1, sizeof b1, "%s %.1fx", sizeWord(lq->ratio), lq->ratio); LabelLine x; x.s = b1; x.col = c3; x.bold = true; L.push_back(x); }
+        std::snprintf(b2, sizeof b2, "%lld %s", lq->lots, hi ? "offers" : "bids"); LabelLine y; y.s = b2; y.col = c3; y.bold = lq->ratio <= 0; L.push_back(y); }
+    else if (lq->st == 2 || lq->st == 4) { LabelLine x; x.s = hi ? "no big offers" : "no big bids"; x.col = C_MUT; L.push_back(x); }
+    else if (lq->st == 3) { LabelLine x; x.s = "beyond book"; x.col = C_MUT; L.push_back(x); }
+    return L; }
 // (1.2.0) the zone's state by the level strip's box rule (lvq): filled (big lots traded there in the last 30 min, at least as many as were
 // pulled in the last 10 min), pulled (as many lots pulled as still rest), else filled if any traded; else none. (review M2) These are the strip's
 // windows - not the column row's counts since its touch - so the text names the window: "filled 60 (30 min)", "pulled 80 (10 min)".
@@ -417,15 +453,12 @@ template <class TW> inline std::vector<Prim> layout(const std::vector<Sess>& S, 
                 // (1.4.0, Rassul 17:46 CT "instead of saying stops , actually indicate the liqudity similar to the liquidity info we get from the lqiuidity
                 // column profile", 21:20 "yes") the big orders resting beyond the level out to 0.2 ADR, the column's way (liqAt): "Moderate 2.6x" / "74 bids"
                 // (bids green under a low, offers red over a high); nothing resting = "no big bids"; no post / beyond the book / scrolled back = "Stops"
+                // (1.5.0, Rassul 18:38 "didnt we agree to have tha actual liquidity ... instead of saying stops") the label from beyondLabel: "beyond book"
+                // where the book does not reach, nothing without a book (never "Stops")
                 const Liq* lq = nullptr; if (R) { const auto it = R->sesL.find(sesKey(s.t1, hi)); if (it != R->sesL.end()) lq = &it->second; }
-                std::vector<std::pair<std::string, unsigned> > L2; std::vector<bool> bo;
-                if (lq && lq->st == 1) { char b1[64], b2[64]; const unsigned c3 = hi ? C_DN : C_UP;
-                    if (lq->ratio > 0) { std::snprintf(b1, sizeof b1, "%s %.1fx", sizeWord(lq->ratio), lq->ratio); L2.push_back(std::make_pair(std::string(b1), c3)); bo.push_back(true); }
-                    std::snprintf(b2, sizeof b2, "%lld %s", lq->lots, hi ? "offers" : "bids"); L2.push_back(std::make_pair(std::string(b2), c3)); bo.push_back(lq->ratio <= 0); }
-                else if (lq && (lq->st == 2 || lq->st == 4)) { L2.push_back(std::make_pair(std::string(hi ? "no big offers" : "no big bids"), C_MUT)); bo.push_back(false); }
-                else { L2.push_back(std::make_pair(std::string("Stops"), C_STOPS)); bo.push_back(true); }
+                const std::vector<LabelLine> L2 = beyondLabel(lq, hi);
                 const int nl = (int)L2.size();
-                for (int k = 0; k < nl; ++k) { const int yTop = hi ? edge - (n2 + nl - k) * LINE_H : edge + (n2 + k) * LINE_H; text(L2[(size_t)k].first, x, yTop, L2[(size_t)k].second, bo[(size_t)k], true, 1); } } } }
+                for (int k = 0; k < nl; ++k) { const int yTop = hi ? edge - (n2 + nl - k) * LINE_H : edge + (n2 + k) * LINE_H; text(L2[(size_t)k].s, x, yTop, L2[(size_t)k].col, L2[(size_t)k].bold, true, 1); } } } }
     // the Cob levels read: top centre over the candles in view (the band above them is kept free for it)
     Box bx; if (R && R->ok) { const int c = (std::max(v.l, gx0[0]) + std::min(v.r, gx1[(size_t)(n - 1)])) / 2; bx = readBox(*R, mkt, c, v.t + 3, v.l + 2, v.r - 2, v.dec, textW); if (!(bx.ok && bx.b <= v.b)) bx = Box(); }
     // (1.3.1) texts last, by priority (letters and the zones' words, Stops, the levels taken, the names, the dates): a text that leaves the pane,
