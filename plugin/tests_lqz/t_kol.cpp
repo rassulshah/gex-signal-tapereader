@@ -157,6 +157,7 @@ int main() {
     {   kol::Parser P; P.line("OVSRC|SPX|1.009273|36000|2026-12-22|67.80"); P.line("OVK|100,105,110"); P.line("OVH|36000|2026-12-21|10,20,30"); P.line("OVP|36000|2026-12-21|4,5,6");
         P.line("OVOP|36000|2026-12-21|1,2,3"); P.line("OVOC|36000|2026-12-21|4,5,6"); const kol::Grid g = P.finish(); CHECK(g.ok() && g.src == "SPX" && g.k.size() == 3, "OVSRC names the chain");
         for (const char* bad : { "OVSRC|", "OVSRC|spx|1", "OVSRC|S", "OVSRC|SEVENLT|1" }) { kol::Parser Q; Q.line(bad); Q.line("OVK|100,105"); CHECK(Q.src.empty() && !Q.bad, "a garbled OVSRC row is ignored"); }
+        { kol::Parser Q; Q.line("OVSRC|GC+GLD|10.970788|36000|2026-12-22|0"); Q.line("OVK|100,105"); CHECK(Q.src == "GC+GLD" && !Q.bad, "(17:00) gold: both chains added"); }
         const kol::Grid s = load((std::string(FXDIR) + "/spx_es_1222.csv").c_str()); CHECK(s.ok() && s.src == "SPX" && s.k.size() == 39, "the real SPX file of 2:52 PM");
         const kol::Walls w = kol::walls(s, { 7366.25, 7378.0 }, 7377.75); char t[96]; std::snprintf(t, sizeof t, "PS %.0f %.1fx CR %.0f %.1fx", w.ps.c.k, w.ps.c.ratio, w.cr.c.k, w.cr.c.ratio);
         CHECK(std::string(t) == "PS 7368 3.5x CR 7378 3.0x" && w.ps.level == 0, t); }

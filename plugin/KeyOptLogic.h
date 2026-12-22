@@ -105,9 +105,9 @@ struct Parser {
         if (ln.compare(0, 4, "OVK|") == 0) { std::vector<double> x; if (!splitNums(ln.substr(4), x, MAX_K)) { bad = true; return; }
             for (size_t i = 1; i < x.size(); ++i) if (!(x[i] > x[i - 1])) { bad = true; return; }
             k.swap(x); lastV.clear(); lastP.clear(); oiP.clear(); oiC.clear(); gex.clear(); gKey = -1; lastKey = 0; pKey = -1; return; }
-        if (ln.compare(0, 6, "OVSRC|") == 0) {   // "OVSRC|SPX|ratio|sod|date|gap": 2 - 6 capital letters, anything else is ignored
+        if (ln.compare(0, 6, "OVSRC|") == 0) {   // "OVSRC|SPX|ratio|sod|date|gap": 2 - 6 capital letters or '+' (2026-12-22 17:00: "GC+GLD", both chains added), anything else is ignored
             const size_t e = std::min(ln.find('|', 6), ln.size()); src = ln.substr(6, e - 6); if (src.size() < 2 || src.size() > 6) src.clear();
-            for (char c : src) if (c < 'A' || c > 'Z') { src.clear(); break; }
+            for (char c : src) if ((c < 'A' || c > 'Z') && c != '+') { src.clear(); break; }
             return; }
         std::vector<double> v; long long key = 0;
         if (ln.compare(0, 4, "OVH|") == 0) { if (!parseRow(ln, 4, key, v) || v.size() != k.size()) { bad = true; return; }

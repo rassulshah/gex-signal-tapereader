@@ -128,7 +128,7 @@ int main() {
         C(!olp::usable(k(22, 14, 59), k(23, 9, 0)) && !olp::usable(k(22, 10, 0), k(22, 10, 30)) && olp::usable(k(22, 10, 0), k(22, 10, 29)) && !olp::usable(k(22, 11, 0), k(22, 16, 0)) && !olp::usable(k(21, 14, 59), k(22, 16, 0)) && !olp::usable(0, k(22, 9, 0)), "old in the session, a morning grid after the close, yesterday's close today"); }
     C(ovl::amountText(153341) == "153k" && ovl::amountText(99949) == "99.9k" && ovl::amountText(99950) == "100k" && ovl::amountText(1250000) == "1.2M" && ovl::amountText(45941) == "45.9k" && ovl::amountText(4486) == "4,486", "SPX amounts are short");
     // the header names the index chain
-    {   C(olp::sourceName("OVSRC|SPX|1.009273|52860|2026-12-22|67.80") == "SPX" && olp::sourceName("OVSRC|NDX") == "NDX" && olp::sourceName("OVSRC|").empty() && olp::sourceName("OVSRC|spx|1").empty()
+    {   C(olp::sourceName("OVSRC|SPX|1.009273|52860|2026-12-22|67.80") == "SPX" && olp::sourceName("OVSRC|NDX") == "NDX" && olp::sourceName("OVSRC|GC+GLD|10.97|1|2026-12-22|0") == "GC+GLD" && olp::sourceName("OVSRC|").empty() && olp::sourceName("OVSRC|spx|1").empty()
           && olp::sourceName("OVSRC|TOOLONGNAME|1").empty() && olp::sourceName("SRC|SPX|1").empty(), "OVSRC row");
     }
     // bad input

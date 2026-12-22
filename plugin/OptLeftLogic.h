@@ -58,13 +58,13 @@ static const double TEST_OVER_ATR = 0.25;       // ... a strike price went past 
 static const long long SNAP_MAX_LAG_S = 15 * 60;   // the OI / GEX snapshot may lag the newest volume row by up to 15 min
 
 static const int NEAR_STEPS = 8;                // (2026-12-22) = kol::NEAR_STEPS (KeyOptLogic.h)
-// "OVSRC|SPX|1.009273|52860|2026-12-22|67.80" -> "SPX" (2 - 6 capital letters), else empty
+// "OVSRC|SPX|1.009273|52860|2026-12-22|67.80" -> "SPX" (2 - 6 capital letters or '+': "GC+GLD" = both chains added, 2026-12-22 17:00), else empty
 inline std::string sourceName(const std::string& ln)
 {
     if (ln.compare(0, 6, "OVSRC|") != 0) return std::string();
     const size_t e = std::min(ln.find('|', 6), ln.size()); const std::string s = ln.substr(6, e - 6);
     if (s.size() < 2 || s.size() > 6) return std::string();
-    for (char c : s) if (c < 'A' || c > 'Z') return std::string();
+    for (char c : s) if ((c < 'A' || c > 'Z') && c != '+') return std::string();
     return s;
 }
 // (2026-12-22, Rassul 15:46: the column went blank 30 minutes after the close) usable now? Under 30 minutes old, or MenthorQ is closed and the grid is

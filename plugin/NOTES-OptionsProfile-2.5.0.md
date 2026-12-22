@@ -20,5 +20,6 @@ using rithmic for options information and just stick with what we can get from m
 - Tags (Rassul 15:58 "V>OI seems to be on alot of levels which is not helpfull", 16:02 "for the pullback lets use mG, mV and mOI ... maybe ... a combined approach
   like mV,OI"): mV = the most traded today, mOI = the most open interest (the support side of the wave), "mV,OI" when one strike has both, mG = the most net
   gamma on the line under it. One strike each; V>OI is gone from the rows (the read still says "1.5x OI").
+- Gold (17:00 CT "do it"): the file's rows are GC's own chain + GLD's, added (lra.mq_fast 1.2.0, row OVSRC|GC+GLD); the header names it "GC+GLD since 8:48 AM".
 - Tests: t_opf_mq.cpp 5 (the shipped build with the SPX file), t_olp.cpp 111 (was 90); with -DOPF_RITHMIC=1 t_opf_host 33, t_opf240 35 (ASan / UBSan). Independent review 2026-12-22: safe to install.
 - Not verified - needs his IRT: the MSVC build, the look on his charts.

@@ -13,5 +13,6 @@ Rassul 09:28 CT "also why are there 2 put supports ?", 09:29 "there should be 1 
 - 15:46 screenshot: amounts from 100,000 up without a decimal ("153k"), and "46k" for "45.9k" beside a wide tag: no amount touches V>OI / mOI (t_lvp 62).
 - Tags (15:58 / 16:02 CT): mV and mOI on the top strike of each side (puts below price, calls above), "mV,OI" when it is the same strike, mG on the strike with
   the most net gamma on screen (the file's OVG row); V>OI is no longer drawn. Status file: ",mV n,mG n".
-- Tests: tests_lqz/t_kol.cpp 86, t_lvp.cpp 65, test_dealerprofile_2990.cpp 21 (ASan / UBSan). Independent review 2026-12-22: safe to install.
+- Gold (17:00 CT "do it"): GC's own chain + GLD's, added (lra.mq_fast 1.2.0); the header names it "GC+GLD 9:19 AM", its OVOL records go to LimitProfile-OVOL-GC-GC+GLD.csv.
+- Tests: tests_lqz/t_kol.cpp 87, t_lvp.cpp 65, test_dealerprofile_2990.cpp 21 (ASan / UBSan). Independent review 2026-12-22: safe to install.
 - Not verified - needs his IRT: the MSVC build, the look on his charts.
