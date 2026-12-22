@@ -24,7 +24,7 @@ struct Mk { const char* file; const char* prod; const char* series; long long ex
 
 int main()
 {
-    C(std::string(ofl::VERSION) == "1.4.0", "version");
+    C(std::string(ofl::VERSION) == "1.4.1", "version");
     const Mk M[] = {
         { "fx/LRA-OptStream-GC-G3MZ6.csv", "GC", "G3MZ6", K(2026, 12, 21, 12, 30), 0.10, 0.45 },
         { "fx/LRA-OptStream-CL-ML3Z6.csv", "CL", "ML3Z6", K(2026, 12, 21, 13, 30), 0.15, 0.70 },
@@ -98,6 +98,9 @@ int main()
     C(ofl::seriesExpiry("WL2Z6", "CL", 2026) == K(2026, 12, 9, 13, 30), "WL2 = Wed Dec 9");
     C(ofl::seriesExpiry("LO1F7", "CL", 2026) == K(2027, 1, 1, 13, 30), "LO1 = Fri Jan 1");
     C(ofl::seriesExpiry("JN2Z6", "NG", 2026) == K(2026, 12, 9, 13, 30), "JN2 = Wed Dec 9");
+    C(ofl::seriesExpiry("NL4Z6", "CL", 2026) == K(2026, 12, 22, 13, 30), "(1.4.1) NL4 = crude Tue Dec 22 (Rassul's board 22:37)");
+    C(ofl::seriesExpiry("IN4Z6", "NG", 2026) == K(2026, 12, 22, 13, 30), "(1.4.1) IN4 = natural gas Tue Dec 22 (Rassul's board 22:37)");
+    C(ofl::seriesExpiry("NL4Z6", "NG", 2026) == 0 && ofl::seriesExpiry("IN4Z6", "CL", 2026) == 0, "(1.4.1) each code only in its own market");
     C(ofl::seriesExpiry("SU3Z6", "6E", 2026) == K(2026, 12, 17, 9, 0), "SU3 = Thu Dec 17 9 AM");
     C(ofl::seriesExpiry("1EUF7", "6E", 2026) == K(2027, 1, 1, 9, 0), "1EU = Fri Jan 1 9 AM");
     C(ofl::seriesExpiry("OGF7", "GC", 2026) == 0, "monthly OG: unknown (not a weekly)");

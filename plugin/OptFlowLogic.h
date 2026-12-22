@@ -43,7 +43,9 @@
 
 namespace ofl {
 
-static const char* const VERSION = "1.4.0";   // (1.4.0, 2026-12-21 Rassul 10:43 "how do other platforms do it to guage fear? what to practitioners
+static const char* const VERSION = "1.4.1";   // (1.4.1, 2026-12-21 23:20 CT: the crude / natural gas TUESDAY weeklies in the expiry table - NL<n> /
+                                               // IN<n>, read off Rassul's boards 22:37 "NL4 - Crude Oil Tuesday Weekly", "IN4 - NATURAL GAS TUE WEEKLY")
+// (1.4.0, 2026-12-21 Rassul 10:43 "how do other platforms do it to guage fear? what to practitioners
 // recommend?", 10:46 "thats fine", 10:57 "ok") LINE 1 = FEAR the way the VIX / GVZ measure it: the IV LEVEL (average of the 7 strikes nearest
 // the futures, each on its out-of-the-money side - a strip that moves with price) and the SKEW (IV at the futures - 0.5% minus IV at + 0.5%:
 // downside fear), the wave's extreme against now. (as first built: green when both flat or falling, red when both rise, grey mixed; down wave
@@ -213,8 +215,8 @@ inline long long seriesExpiry(const std::string& series, const std::string& prod
     else if (prod == "HG") { sod = 12 * 3600; (void)(pat("H", "M", 1) || pat("H", "T", 2) || pat("H", "W", 3) || pat("H", "R", 4) || pat("H", "E", 5)); }
     else if (prod == "ES") { sod = 15 * 3600; (void)(pat("E", "A", 1) || pat("E", "B", 2) || pat("E", "C", 3) || pat("E", "D", 4) || pat("EW", "", 5)); }
     else if (prod == "NQ") { sod = 15 * 3600; (void)(pat("Q", "A", 1) || pat("Q", "B", 2) || pat("Q", "C", 3) || pat("Q", "D", 4) || pat("QN", "", 5)); }
-    else if (prod == "CL") { sod = 13 * 3600 + 30 * 60; (void)(pat("ML", "", 1) || pat("WL", "", 3) || pat("LO", "", 5)); }
-    else if (prod == "NG") { sod = 13 * 3600 + 30 * 60; (void)(pat("HN", "", 1) || pat("JN", "", 3) || pat("LN", "", 5)); }
+    else if (prod == "CL") { sod = 13 * 3600 + 30 * 60; (void)(pat("ML", "", 1) || pat("NL", "", 2) || pat("WL", "", 3) || pat("LO", "", 5)); }   // (1.4.1) NL = Tuesday
+    else if (prod == "NG") { sod = 13 * 3600 + 30 * 60; (void)(pat("HN", "", 1) || pat("IN", "", 2) || pat("JN", "", 3) || pat("LN", "", 5)); }   // (1.4.1) IN = Tuesday
     else if (prod == "6E") { sod = 9 * 3600; (void)(pat("MO", "", 1) || pat("TU", "", 2) || pat("WE", "", 3) || pat("SU", "", 4) || pat("", "EU", 5)); }
     else return no("market without a weekly code table");
     if (wd < 0) return no("not a weekly series this read knows (monthly or new code)");
