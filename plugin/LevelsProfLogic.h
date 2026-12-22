@@ -17,8 +17,9 @@
 //            No strike number - the price axis shows it.
 //   bars     calls above the row, puts below; dark = open interest (the bar's base), bright = traded today (the tip); one scale for the column
 //   amount   the side the strike is on: puts (green) at / below price, calls (red) above
-//   tags     V>OI on a PS / CR row when today's volume at its strike beats its open interest (new today vs older positions); mOI on the
-//            strike with the most open interest on each side (puts below price, calls above)
+//   tags     mOI on the strike with the most open interest on each side (puts below price, calls above), mV the same for today's volume, both on
+//            one strike = "mV,OI"; line 2: mG on the strike with the biggest net
+//            GEX (max gamma). (V>OI until 2026-12-22: true on nearly every strike with 0DTE volume)
 //   names    each key level sits on ONE strike row: its PS / CR strike when it has one (KeyOptLogic), else the nearest strike (a tie goes to
 //            the strike with more interest on the level's side); the PS / CR owner first, then the nearest to the strike, then the higher.
 //            Name badges never overlap: one that would is moved down (the host's tick links it to its true price).
@@ -73,7 +74,7 @@ struct In {
 struct Out {
     bool ok = false; std::string why;
     std::vector<Item> items; std::vector<Pos> pos;
-    int rows = 0, rowsText = 0, hidden = 0, moved = 0, ps = 0, cr = 0, voi = 0, moi = 0, namesCut = 0;
+    int rows = 0, rowsText = 0, hidden = 0, moved = 0, ps = 0, cr = 0, voi = 0, moi = 0, mv = 0, mg = 0, namesCut = 0;
     int bandTop = 0, bandBot = 0, upY = 0, dnY = 0; double mx = 0; int gap = 0;
 };
 
@@ -150,10 +151,13 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
     const bool oneTag = gap < 26, keyOnly = gap < 14;
     double mx = 0; for (const Row& r : rows) mx = std::max(mx, std::max(r.putI, r.callI)); o.mx = mx;
     // mOI: the most open interest on each side
-    long moiP = -1, moiC = -1;
+    long moiP = -1, moiC = -1, mvP = -1, mvC = -1;   // mvP / mvC: (2026-12-22 16:02 "lets use mG, mV and mOI") the most volume today, puts below / calls above
     for (size_t j = 0; j < rows.size(); ++j) { const Row& r = rows[j];
+        if (r.below) { if (r.putV > 0 && (mvP < 0 || r.putV > rows[(size_t)mvP].putV)) mvP = (long)j; } else if (r.callV > 0 && (mvC < 0 || r.callV > rows[(size_t)mvC].callV)) mvC = (long)j;
         if (r.below) { if (r.putOI > 0 && (moiP < 0 || r.putOI > rows[(size_t)moiP].putOI)) moiP = (long)j; }
         else if (r.callOI > 0 && (moiC < 0 || r.callOI > rows[(size_t)moiC].callOI)) moiC = (long)j; }
+    // (2026-12-22, Rassul 15:58 "we considered mG which is max gamma right ?") mG: the strike on screen with the biggest net GEX, either sign
+    long mgJ = -1; if (G.gex.size() == n) for (size_t j = 0; j < rows.size(); ++j) { const double q = std::fabs(G.gex[rows[j].i]); if (std::isfinite(q) && q > 0 && (mgJ < 0 || q > std::fabs(G.gex[rows[(size_t)mgJ].i]))) mgJ = (long)j; }
     // each level -> its strike row
     double step = 0; for (size_t i = 1; i < n; ++i) { const double d = G.k[i] - G.k[i - 1]; if (d > 0 && (step <= 0 || d < step)) step = d; }
     const double eps = step > 0 ? step * 1e-6 : 1e-9;
@@ -194,7 +198,7 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
     // the rows
     for (size_t j = 0; j < rows.size(); ++j) {
         const Row& r = rows[j]; const int y = r.y; const kol::Chip* wl = wallOf[j];
-        const bool moiRow = (long)j == moiP || (long)j == moiC, keyRow = wl || moiRow || !names[j].empty();
+        const bool moiRow = (long)j == moiP || (long)j == moiC, mvRow = (long)j == mvP || (long)j == mvC, mgRow = (long)j == mgJ, keyRow = wl || moiRow || mvRow || mgRow || !names[j].empty();
         const bool txt = !keyOnly || keyRow; ++o.rows; if (txt) ++o.rowsText;
         const double m = mx > 0 ? mx : 1.0;
         const int wcO = (int)std::lround(barW * r.callOI / m), wcV = (int)std::lround(barW * r.callV / m), wpO = (int)std::lround(barW * r.putOI / m), wpV = (int)std::lround(barW * r.putV / m);
@@ -206,7 +210,10 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
         const bool putSide = wl ? wl->ps : r.below;   // (1.1.0) a PS / CR row shows its own side's amount (it keeps its side within 0.2 step of price)
         const size_t amtAt = o.items.size(); const double amt = putSide ? r.putI : r.callI;
         add(1, amtR, y + (putSide ? 3 : -3), 0, 0, putSide ? C_PUT : C_CALL, 0, false, in.fs, 1, amountText(amt));
-        std::vector<std::string> tg; if (wl && kol::vOverOi(*wl)) { tg.push_back("V>OI"); ++o.voi; } if (moiRow) { tg.push_back("mOI"); ++o.moi; }
+        std::vector<std::string> tg; if (wl && kol::vOverOi(*wl)) ++o.voi;   // (2026-12-22) V>OI: counted for the status file, no longer drawn (true nearly everywhere)
+        if (moiRow || mvRow) tg.push_back(moiRow && mvRow ? "mV,OI" : mvRow ? "mV" : "mOI");
+        o.moi += moiRow; o.mv += mvRow;
+        if (mgRow) { tg.push_back("mG"); ++o.mg; }
         if (oneTag && tg.size() > 1) tg.resize(1);
         int tgR = 0; for (const std::string& q : tg) tgR = std::max(tgR, tagX + tw(q, in.fs, false));
         if (tgR > 0 && amt >= 10000 && tgR + 4 > amtR - tw(o.items[amtAt].s, in.fs, false)) {   // (2026-12-22) "45.9k" beside a wide tag: "46k"

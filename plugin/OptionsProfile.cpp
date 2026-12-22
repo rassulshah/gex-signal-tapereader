@@ -44,7 +44,7 @@
  *    oldest candles) for Price Wave's newest Rly / Cob / BO (or BD / bearish Cob, LRA_PBX_; an older Price Wave: LRA_PBA_):
  *      header "Options" / "since <the wave's extreme>"; a row per strike inside the wave: calls bar above (dark red = open interest, red =
  *      traded today), puts bar below (dark green = open interest, green = traded today), the support side's interest number, the tags
- *      mOI / V>OI / mG, the PS / CR badge, the strike
+ *      mV / mOI ("mV,OI" on one strike) / mG, the PS / CR badge, the strike
  *    and on the chart the ZONE (up wave: PS to PS + 0.5 ATR, green; down wave: CR - 0.5 ATR to CR, red), translucent, from the wave's
  *    extreme candle to the last candle or the first close through it, with the PS line (2 px) and the CR line (1 px) along it.
  *    Rows and the zone never paint over the HOD / LOD table (BoxDock LRA_HLT_). Data: lsFlexLevels\LRA-Dealer-<MKT>.csv (OVK / OVH / OVP +
@@ -818,7 +818,7 @@ extern "C" cppExtension* CreateExtension(void) {
     OptionsProfile* p = new OptionsProfile();
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
-    p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: the read (IV, sold / bought at PS / CR and near the money, from the Rithmic stream), open interest and today's volume per strike (puts / calls), mOI / V>OI / mG, the PS / CR badges and the zone on the chart (MenthorQ).");
+    p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: the read (IV, sold / bought at PS / CR and near the money, from the Rithmic stream), open interest and today's volume per strike (puts / calls), mV / mOI / mG, the PS / CR badges and the zone on the chart (MenthorQ).");
     p->setVersion("2.5.0");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }

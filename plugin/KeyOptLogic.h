@@ -61,7 +61,7 @@ inline long long daysFromCivil(int y, int m, int d)   // days since 1970-01-01 (
 
 // the newest grid's numbers, in the OVK strike order
 struct Grid {
-    std::vector<double> k, vol, put, oiP, oiC;
+    std::vector<double> k, vol, put, oiP, oiC, gex;   // gex: (2026-12-22, the mG tag) net GEX per strike, OVG row; empty = none in the file
     std::string src;                           // (2026-12-22, "we will use spx conversion" / "do the same thing for ndx to nq too") "SPX" / "NDX": the file's OVSRC row, the
                                                // index chain at the future's prices; empty = the future's own chain
     long long key = 0;                         // CT time key of the newest OVH row (days * 86400 + sec of day, = ovl::ctKey)
@@ -100,11 +100,11 @@ inline bool parseRow(const std::string& ln, size_t tagLen, long long& key, std::
 
 // feed every line of the dealer file; finish() gives the newest grid (or an empty Grid when a needed row is missing / malformed)
 struct Parser {
-    std::vector<double> k, lastV, lastP, oiP, oiC; long long lastKey = 0, pKey = -1; bool bad = false; std::string src;
+    std::vector<double> k, lastV, lastP, oiP, oiC; long long lastKey = 0, pKey = -1; bool bad = false; std::string src; std::vector<double> gex; long long gKey = -1;
     void line(const std::string& ln) {
         if (ln.compare(0, 4, "OVK|") == 0) { std::vector<double> x; if (!splitNums(ln.substr(4), x, MAX_K)) { bad = true; return; }
             for (size_t i = 1; i < x.size(); ++i) if (!(x[i] > x[i - 1])) { bad = true; return; }
-            k.swap(x); lastV.clear(); lastP.clear(); oiP.clear(); oiC.clear(); lastKey = 0; pKey = -1; return; }
+            k.swap(x); lastV.clear(); lastP.clear(); oiP.clear(); oiC.clear(); gex.clear(); gKey = -1; lastKey = 0; pKey = -1; return; }
         if (ln.compare(0, 6, "OVSRC|") == 0) {   // "OVSRC|SPX|ratio|sod|date|gap": 2 - 6 capital letters, anything else is ignored
             const size_t e = std::min(ln.find('|', 6), ln.size()); src = ln.substr(6, e - 6); if (src.size() < 2 || src.size() > 6) src.clear();
             for (char c : src) if (c < 'A' || c > 'Z') { src.clear(); break; }
@@ -114,6 +114,7 @@ struct Parser {
             if (key >= lastKey) { lastKey = key; lastV.swap(v); lastP.clear(); pKey = -1; } return; }
         if (ln.compare(0, 4, "OVP|") == 0) { if (!parseRow(ln, 4, key, v) || v.size() != k.size()) return;   // a bad OVP row: no puts for it
             if (key == lastKey) { lastP.swap(v); pKey = key; } return; }
+        if (ln.compare(0, 4, "OVG|") == 0) { if (parseRow(ln, 4, key, v) && v.size() == k.size()) { gex.swap(v); gKey = key; } return; }   // a bad OVG row: no mG
         const bool p = ln.compare(0, 5, "OVOP|") == 0, c = !p && ln.compare(0, 5, "OVOC|") == 0;
         if (!p && !c) return;
         if (!parseRow(ln, 5, key, v) || v.size() != k.size()) return;
@@ -121,7 +122,7 @@ struct Parser {
     }
     Grid finish() const {
         Grid g; if (bad || k.empty() || lastV.size() != k.size() || pKey != lastKey || lastP.size() != k.size() || oiP.size() != k.size() || oiC.size() != k.size()) return g;
-        g.k = k; g.vol = lastV; g.put = lastP; g.oiP = oiP; g.oiC = oiC; g.key = lastKey; g.src = src; return g;
+        g.k = k; g.vol = lastV; g.put = lastP; g.oiP = oiP; g.oiC = oiC; g.key = lastKey; g.src = src; if (gKey == lastKey) g.gex = gex; return g;
     }
 };
 

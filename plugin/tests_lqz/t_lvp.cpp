@@ -40,7 +40,7 @@ int main() {
     CHECK(o.rows == 9, "rows: the strikes 7380 .. 7420 (7425 sits on the header)");
     CHECK(o.gap == 72, "rows 72 px apart");
     // amounts: puts at / below price, calls above
-    CHECK(textAt(o, "31.6k", yOf(7400)) && textAt(o, "31.6k", yOf(7400))->col == lvp::C_PUT, "7400: puts 31.6k (OI 22,818 + today 8,827), green");
+    CHECK(textAt(o, "32k", yOf(7400)) && textAt(o, "32k", yOf(7400))->col == lvp::C_PUT, "7400: puts 31.6k (OI 22,818 + today 8,827), green, \"32k\" beside mV,OI");
     CHECK(textAt(o, "7,007", yOf(7410)) && textAt(o, "7,007", yOf(7410))->col == lvp::C_PUT, "7410 (under 7410.50): puts");
     CHECK(textAt(o, "6,918", yOf(7415)) && textAt(o, "6,918", yOf(7415))->col == lvp::C_CALL, "7415: calls 6,918, red");
     CHECK(textAt(o, "8,146", yOf(7420)), "7420: calls 8,146");
@@ -48,17 +48,20 @@ int main() {
     CHECK(o.ps == 1 && o.cr == 0, "one PS (AsiaHI), no CR: the other levels sit on ordinary strikes (1.0-1.3x near price)");
     CHECK(textAt(o, "PS", yOf(7400)) && textAt(o, "5.8x", yOf(7400) + 16, 2), "AsiaHI's PS 5.8x on 7400 (31.6k vs the median of 7375-7450), the ratio under the badge");
     CHECK(!textAt(o, "CR", yOf(7420)) && countText(o, "CR") == 0, "no CR badge (ONH's 7420 calls 1.2x the calls near price)");
-    CHECK(countText(o, "V>OI") == o.voi && o.voi == 0, "V>OI only on PS / CR rows: the 7400 wall is mostly open interest (8.8k today vs 22.8k OI) - none");
+    CHECK(countText(o, "V>OI") == 0 && o.voi == 0, "(2026-12-22 15:58) no V>OI tag");
     {   lvp::In b = in; b.R = b.L + 280; const lvp::Out q = lvp::layout(b, lv, yOf, tw);
         CHECK(textAt(q, "PS AsiaHI 7400 5.8x \xB7 10.50 pts", 45, 3), "(1.1.0) the read on top names the PS: its key level, strike, ratio, distance");
         CHECK(textAt(o, "PS AsiaHI 5.8x \xB7 10.50 pts", 45, 3), "(1.1.0) ... a line too long for the column drops the strike, never the level or the ratio");
-        b.ps.vol = b.ps.oi + 1; const lvp::Out v = lvp::layout(b, lv, yOf, tw); CHECK(v.voi == 1 && countText(v, "V>OI") == 1 && textAt(v, "V>OI", yOf(7400), 8), "V>OI on the PS row when today beats the open interest"); }
+        b.ps.vol = b.ps.oi + 1; const lvp::Out v = lvp::layout(b, lv, yOf, tw); CHECK(v.voi == 1 && countText(v, "V>OI") == 0, "today beats the open interest at the PS: counted for the status file, not drawn"); }
     CHECK(textAt(o, "CR 7450 3.9x \xB7 39.50 pts", 64, 3) && textAt(o, "CR 7450 3.9x \xB7 39.50 pts", 64, 3)->col == lvp::C_CALL && countText(o, "CR") == 0, "(1.1.0) ... and the CR, although 7450 is off screen (no badge) and no key level is near it");
-    {   int voiNoChip = 0; for (const lvp::Item& it : o.items) if (it.k == 1 && it.s == "V>OI") { bool chipRow = false;
-            for (const lvp::Item& b : o.items) { if (b.k == 1 && (b.s == "PS" || b.s == "CR") && std::abs(b.t - it.t) <= 8) chipRow = true; }
-            if (!chipRow) ++voiNoChip; }
-        CHECK(voiNoChip == 0, "no V>OI on a row without PS / CR"); }
-    CHECK(textAt(o, "mOI", yOf(7400), 8) && o.moi == 2, "mOI: 7400 (puts, 22,818 OI) and the biggest call OI above price");
+    {   int mv = 0, mo = 0, mg = 0; for (const lvp::Item& it : o.items) if (it.k == 1) { mv += it.s == "mV" || it.s == "mV,OI"; mo += it.s == "mOI" || it.s == "mV,OI"; mg += it.s == "mG"; }
+        CHECK(mv == 2 && o.mv == 2 && mo == 2 && mg == 1 && o.mg == 1, "one mV and one mOI a side (puts below, calls above), one mG");
+        kol::Grid g0 = G; g0.gex.clear(); lvp::In b = in; b.G = &g0; const lvp::Out q = lvp::layout(b, lv, yOf, tw); CHECK(q.ok && q.mg == 0 && countText(q, "mG") == 0, "no gamma row in the file: no mG"); }
+    {   kol::Grid gg = G; gg.gex.assign(gg.k.size(), 1000); size_t at = 0; for (size_t i = 0; i < gg.k.size(); ++i) if (std::fabs(gg.k[i] - 7415) < 1e-9) at = i; gg.gex[at] = -9e6; gg.gex[0] = 5e9;
+        lvp::In b = in; b.G = &gg; const lvp::Out q = lvp::layout(b, lv, yOf, tw); int mg = 0; for (const lvp::Item& it : q.items) mg += it.k == 1 && it.s == "mG";
+        CHECK(mg == 1 && q.mg == 1 && textAt(q, "mG", yOf(7415), 8), "mG: the biggest net gamma on screen, either sign (a bigger one off screen is not tagged)");
+        gg.gex.pop_back(); const lvp::Out q2 = lvp::layout(b, lv, yOf, tw); CHECK(q2.ok && q2.mg == 0, "a gamma row of the wrong length: no mG"); }
+    CHECK((textAt(o, "mOI", yOf(7400), 8) || textAt(o, "mV,OI", yOf(7400), 8)) && o.moi == 2, "mOI: 7400 (puts, 22,818 OI) and the biggest call OI above price");
     // names: the PS owner first on its row, every level on a row, no overlap, inside the names area
     std::map<std::string, lvp::Pos> P; for (size_t i = 0; i < lv.size(); ++i) P[lv[i].name] = o.pos[i];
     CHECK(P["AsiaHI"].on && P["CR+"].on && P["AsiaHI"].y == yOf(7400) && P["AsiaHI"].x < P["CR+"].x, "7400 row: AsiaHI (the PS owner) then CR+");
@@ -153,14 +156,14 @@ int main() {
         CHECK(textAt(q, "SPX 2:33 PM", 29) && !textAt(q, "MenthorQ 2:33 PM", 29) && q.items.size() == o.items.size(), "header: SPX + the grid time"); }
     {   // (2026-12-22 15:46, his screenshot: "153.3k" under "V>OI") SPX amounts never run into the tags, at his column's real text widths
         kol::Grid gs; gs.key = in.G->key; gs.src = "SPX"; const double kk[] = { 7352, 7357, 7362, 7367, 7372, 7377, 7382, 7387, 7392, 7397, 7402 };
-        for (double k : kk) { gs.k.push_back(k); gs.put.push_back(k == 7367 ? 258293 : 45941); gs.vol.push_back(k == 7367 ? 434047 : k == 7392 ? 160147 : 91882); gs.oiP.push_back(k == 7367 ? 143613 : 2693); gs.oiC.push_back(k == 7392 ? 82050 : 6519); }
+        for (double k : kk) { gs.k.push_back(k); gs.put.push_back(k == 7367 ? 258293 : 45941); gs.vol.push_back(k == 7367 ? 434047 : k == 7392 ? 160147 : 91882); gs.oiP.push_back(k == 7367 ? 143613 : 2693); gs.oiC.push_back(k == 7392 ? 82050 : 6519); gs.gex.push_back(k == 7367 ? -4.2e7 : 1e6); }
         auto tws = [](const std::string& t, int, bool) { double w = 0; for (char c : t) w += c == '.' || c == ',' ? 3.5 : c == 'I' ? 4 : c >= '0' && c <= '9' ? 7 : c == 'm' || c == 'M' ? 10 : c == 'O' ? 9 : 8; return (int)std::ceil(w); };
         auto yS = [](double p) { return (int)std::lround(90 + (7404 - p) / 56 * 620); };
         lvp::In b = in; b.G = &gs; b.off = 0; b.last = 7390; b.head.clear(); const kol::Walls w = kol::walls(gs, {}, 7390); b.ps = w.ps.c; b.cr = w.cr.c;
         const lvp::Out q = lvp::layout(b, std::vector<lvp::Lvl>(), yS, tws); int amts = 0, bad = 0; bool shortK = false;
         for (const lvp::Item& a : q.items) if (a.k == 1 && a.align == 1) { ++amts; if (a.s == "46k") shortK = true;
-            for (const lvp::Item& t : q.items) if (t.k == 1 && t.align == 0 && (t.s == "V>OI" || t.s == "mOI") && std::abs(t.t - a.t) < 14 && t.l + tws(t.s, 10, false) + 3 > a.l - tws(a.s, 10, false)) ++bad; }
-        CHECK(q.ok && amts == 11 && q.voi >= 1 && q.moi == 2 && bad == 0, "no amount touches a tag"); (void)shortK; }
+            for (const lvp::Item& t : q.items) if (t.k == 1 && t.align == 0 && (t.s == "mV" || t.s == "mV,OI" || t.s == "mOI" || t.s == "mG") && std::abs(t.t - a.t) < 14 && t.l + tws(t.s, 10, false) + 3 > a.l - tws(a.s, 10, false)) ++bad; }
+        CHECK(q.ok && amts == 11 && q.mv == 2 && q.mg == 1 && q.moi == 2 && bad == 0, "no amount touches a tag"); (void)shortK; }
     std::printf("t_lvp: %d pass, %d fail\n", pass, fail);
     return fail ? 1 : 0;
 }

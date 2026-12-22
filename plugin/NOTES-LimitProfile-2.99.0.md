@@ -11,5 +11,7 @@ Rassul 09:28 CT "also why are there 2 put supports ?", 09:29 "there should be 1 
 - Second independent review (15:15 CT): grids more than 30 minutes apart give no pace (the zero row at the session's start read "28.9x Building" at 8:36);
   the OVOL record goes to LimitProfile-OVOL-ES-SPX.csv / -NQ-NDX.csv while those chains are shown, so the nightly scoring never mixes two chains.
 - 15:46 screenshot: amounts from 100,000 up without a decimal ("153k"), and "46k" for "45.9k" beside a wide tag: no amount touches V>OI / mOI (t_lvp 62).
-- Tests: tests_lqz/t_kol.cpp 75, t_lvp.cpp 60, test_dealerprofile_2990.cpp 21 (ASan / UBSan). Independent review 2026-12-22: safe to install.
+- Tags (15:58 / 16:02 CT): mV and mOI on the top strike of each side (puts below price, calls above), "mV,OI" when it is the same strike, mG on the strike with
+  the most net gamma on screen (the file's OVG row); V>OI is no longer drawn. Status file: ",mV n,mG n".
+- Tests: tests_lqz/t_kol.cpp 86, t_lvp.cpp 65, test_dealerprofile_2990.cpp 21 (ASan / UBSan). Independent review 2026-12-22: safe to install.
 - Not verified - needs his IRT: the MSVC build, the look on his charts.

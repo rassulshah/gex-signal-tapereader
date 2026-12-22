@@ -17,5 +17,8 @@ using rithmic for options information and just stick with what we can get from m
   held 60% of the time, 50% expected - so "?"), the PS and the CR with ratio and distance, "Puts at PS +39% . 1.5x OI". Down wave: CR and calls.
 - 15:46 screenshot: the column no longer goes blank 30 minutes after the close (the closing data stays until the next session, amber dot); amounts from 100,000 up
   without a decimal ("153k") so they never run into V>OI / mOI.
-- Tests: t_opf_mq.cpp 5 (the shipped build with the SPX file), t_olp.cpp 109 (was 90); with -DOPF_RITHMIC=1 t_opf_host 33, t_opf240 35 (ASan / UBSan). Independent review 2026-12-22: safe to install.
+- Tags (Rassul 15:58 "V>OI seems to be on alot of levels which is not helpfull", 16:02 "for the pullback lets use mG, mV and mOI ... maybe ... a combined approach
+  like mV,OI"): mV = the most traded today, mOI = the most open interest (the support side of the wave), "mV,OI" when one strike has both, mG = the most net
+  gamma on the line under it. One strike each; V>OI is gone from the rows (the read still says "1.5x OI").
+- Tests: t_opf_mq.cpp 5 (the shipped build with the SPX file), t_olp.cpp 111 (was 90); with -DOPF_RITHMIC=1 t_opf_host 33, t_opf240 35 (ASan / UBSan). Independent review 2026-12-22: safe to install.
 - Not verified - needs his IRT: the MSVC build, the look on his charts.

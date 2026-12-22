@@ -9,8 +9,8 @@
 //   rows     every strike inside the wave (origin .. extreme, up to max(0.25 ATR, one strike step) past either end; 1.3.0): two bars, calls above (dark red = open interest,
 //            red = traded today), puts below (dark green = open interest, green = traded today), one scale for the whole profile; the number
 //            = the support side's interest (open interest + traded today: puts in an up wave, calls in a down wave)
-//   tags     mOI = the most open interest of the support side in the wave; V>OI = traded today on that side more than its open interest;
-//            mG = the biggest |net GEX|; at most two per row
+//   tags     mOI = the most open interest of the support side in the wave; mV = the most traded today on that side; both on one strike = "mV,OI";
+//            mG = the biggest |net GEX| (line 2). One strike each. (V>OI until 2026-12-22)
 //   badges   PS = the most put interest (OI + today) in the retracement of the move up, at / below price; CR = the most call interest in the
 //            retracement of the move down, at / above price (1.4.0: both, in up and down waves; the counter move = extreme .. its far price since)
 //   zone     up wave: PS .. PS + 0.5 ATR; down wave: CR - 0.5 ATR .. CR (the host extends it from the extreme candle to the last candle or the
@@ -105,13 +105,13 @@ inline bool parseSnapLine(Snap& N, const ovl::Hist& H, const std::string& ln)
 struct Row {
     double k = 0, px = 0;                       // strike (MenthorQ) and its chart price (contract offset applied)
     double putOI = 0, callOI = 0, putVol = 0, callVol = 0, gex = 0, putAdd = 0, callAdd = 0;
-    bool mOI = false, vOI = false, mG = false;
+    bool mOI = false, vOI = false, mG = false, mV = false;
 };
 struct Out {
     bool ok = false; std::string why = "not built";
     int dir = 0; long long tExt = 0; bool oiOk = false, baseOk = false;   // baseOk: (2026-12-22) a grid at / before the extreme exists (the "added" numbers are real)
     std::vector<Row> rows;                      // price order (low to high)
-    int ps = -1, cr = -1, oiMax = -1, gMax = -1;
+    int ps = -1, cr = -1, oiMax = -1, gMax = -1, vMax = -1;
     int test = -1;                              // (1.3.0) the CR test (up wave) / PS test (down wave) strike's row (-1: none, or not a row)
     double testPx = std::nan(""); bool testBadge = false;   // (REVIEW-233 M3) its chart price; true = it is the CR (up) / PS (down) badge
     bool zone = false; double zLo = 0, zHi = 0;
@@ -166,7 +166,7 @@ inline Out build(const ovl::Hist& H, const Snap& N, long long tExt, double off, 
         o.rows.push_back(r);
     }
     if (o.rows.empty()) { o.why = "no strikes inside the wave"; return o; }
-    double bi = 0, ba = 0, bo = 0, bg = 0;
+    double bi = 0, ba = 0, bo = 0, bg = 0, bv = 0;
     {   // (1.3.0) the typical strike: the median interest over the strikes near price (zero strikes left out) - as kol::walls / kol::median
         std::vector<double> vp, vc, sd; const double pm = price - off;
         for (size_t i = 1; i < H.k.size(); ++i) if (H.k[i] > H.k[i - 1]) sd.push_back(H.k[i] - H.k[i - 1]);
@@ -203,6 +203,7 @@ inline Out build(const ovl::Hist& H, const Snap& N, long long tExt, double off, 
             if (inC && r.px < price - 1e-9 && putInt(r) > ba) { ba = putInt(r); o.ps = (int)i; }
         }
         const double oi = dir > 0 ? r.putOI : r.callOI; if (oi > bo) { bo = oi; o.oiMax = (int)i; }
+        const double vo = dir > 0 ? r.putVol : r.callVol; if (vo > bv) { bv = vo; o.vMax = (int)i; }   // (2026-12-22) mV: the support side's most volume today
         if (std::fabs(r.gex) > bg) { bg = std::fabs(r.gex); o.gMax = (int)i; }
     }
     // (1.3.0, REVIEW-233 M3) the CR / PS test strike, in [high - 0.25 ATR, high + 1 ATR] (up wave) / [low - 1 ATR, low + 0.25 ATR] (down): the CR
@@ -224,7 +225,7 @@ inline Out build(const ovl::Hist& H, const Snap& N, long long tExt, double off, 
         r.mOI = (int)i == o.oiMax && o.oiOk;
         const bool putSide = (int)i == o.ps || (dir > 0 && (int)i != o.cr);   // (1.4.0) a badge row by its own side
         r.vOI = o.oiOk && (putSide ? r.putVol > r.putOI : r.callVol > r.callOI);
-        r.mG = (int)i == o.gMax && o.oiOk;
+        r.mG = (int)i == o.gMax && o.oiOk; r.mV = (int)i == o.vMax;
     }
     // (1.3.0, Rassul 10:18 "B") price past the last strike of the range with no candle closed past it yet: that strike stays the key level
     if ((dir > 0 ? o.ps : o.cr) < 0 && last >= 0) {
@@ -253,8 +254,10 @@ inline std::string clock12(long long key) { const long long s = ((key % 86400) +
 inline std::string strikeText(double k) { char b[24]; if (std::fabs(k - std::round(k)) < 1e-6) std::snprintf(b, sizeof b, "%.0f", k); else { std::snprintf(b, sizeof b, "%.4f", k); std::string s = b; while (!s.empty() && s.back() == '0') s.pop_back(); if (!s.empty() && s.back() == '.') s.pop_back(); return s; } return b; }
 inline std::string priceText(double v, int dec) { char b[32]; std::snprintf(b, sizeof b, "%.*f", dec < 0 ? 2 : dec, v); return b; }
 inline std::string tags(const Row& r) { std::string s; int n = 0; auto add = [&](const char* t) { if (n >= 2) return; s += (s.empty() ? "" : "\n"); s += t; ++n; };
-    if (r.mOI) add("mOI");
-    if (r.vOI) add("V>OI");
+    // (2026-12-22, Rassul 16:02 "for the pullback lets use mG, mV and mOI ... maybe ... a combined approach like mV,OI") volume + open interest share line 1
+    if (r.mV || r.mOI) add(r.mV && r.mOI ? "mV,OI" : r.mV ? "mV" : "mOI");
+    // (2026-12-22, Rassul 15:58 "V>OI seems to be on alot of levels which is not helpfull ... we considered mG") no V>OI on the rows (0DTE volume beats the
+    // open interest nearly everywhere, and it pushed mG off the PS row); the read says it for the PS / CR: "1.5x OI"
     if (r.mG) add("mG");
     return s; }
 
@@ -365,7 +368,7 @@ inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const st
     const bool oneTag = gap < 26, keyOnly = gap < 14;
     for (const auto& v : vis) {
         const Row& r = o.rows[(size_t)v.second]; const int y = v.first, i = v.second;
-        const bool keyRow = i == o.ps || i == o.cr || i == o.oiMax || i == o.gMax, txt = !keyOnly || keyRow;
+        const bool keyRow = i == o.ps || i == o.cr || i == o.oiMax || i == o.gMax || i == o.vMax, txt = !keyOnly || keyRow;
         const double mx = o.mx > 0 ? o.mx : 1;
         const int wcO = (int)std::lround(BAR_W * r.callOI / mx), wcV = (int)std::lround(BAR_W * r.callVol / mx), wpO = (int)std::lround(BAR_W * r.putOI / mx), wpV = (int)std::lround(BAR_W * r.putVol / mx);
         rect(bx, y - h - 1, bx + wcO, y - 1, C_CALL_OI); rect(bx + wcO, y - h - 1, bx + wcO + wcV, y - 1, C_CALL);
@@ -401,6 +404,7 @@ inline std::string statusText(const Out& o, int dec)
     if (std::isfinite(o.fibC)) { char b[48]; std::snprintf(b, sizeof b, ", counter move 38.2%% %.2f", o.fibC); s += b; }
     { char b[64]; std::snprintf(b, sizeof b, ", 38.2%% %.2f%s", o.fib, o.kept ? ", kept (price past it, no close past it yet)" : ""); s += b; }
     if (o.oiMax >= 0) s += ", mOI " + strikeText(o.rows[(size_t)o.oiMax].k);
+    if (o.vMax >= 0) s += ", mV " + strikeText(o.rows[(size_t)o.vMax].k);
     if (o.gMax >= 0) s += ", mG " + strikeText(o.rows[(size_t)o.gMax].k);
     if (o.zone) s += ", zone " + priceText(o.zLo, dec) + " - " + priceText(o.zHi, dec);
     return s;

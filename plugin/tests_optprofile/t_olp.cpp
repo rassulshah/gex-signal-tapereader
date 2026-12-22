@@ -81,15 +81,17 @@ int main() {
     C(R(3660).putOI == 435 && R(3660).putVol == 450 && R(3660).callOI == 204 && R(3660).callVol == 196 && olp::putInt(R(3660)) == 885, "3660: 435 + 450 = 885 puts, 204 + 196 calls");
     C(R(3670).callAdd == 28 && R(3665).callAdd == 9 && R(3665).putAdd == 22 && R(3660).putAdd == 11, "added since the top: 3670 +28 calls, 3665 +22 puts / +9 calls, 3660 +11 puts");
     C(o.ps >= 0 && o.rows[(size_t)o.ps].k == 3660 && o.cr >= 0 && o.rows[(size_t)o.cr].k == 3665, "PS 3660 (strongest put interest at / below 3663.6), CR 3665 (the most calls in the pullback's 38-100%, 319 v 279 at 3670)");
-    C(R(3660).mOI && !R(3670).mOI && R(3660).vOI && R(3655).vOI && !R(3665).vOI && !R(3670).vOI && R(3670).mG && !R(3660).mG, "mOI 3660, V>OI 3660 / 3655, mG 3670");
-    C(olp::tags(R(3660)) == "mOI\nV>OI" && olp::tags(R(3670)) == "mG" && olp::tags(R(3665)).empty(), "tags, two at most");
+    C(R(3660).mOI && !R(3670).mOI && R(3660).vOI && R(3655).vOI && !R(3665).vOI && !R(3670).vOI && R(3670).mG && !R(3660).mG, "mOI 3660, V>OI 3660 / 3655 (kept in the data), mG 3670");
+    { int a = 0, b = 0, c = 0; double mv = 0; for (const olp::Row& r : o.rows) { a += r.mOI; b += r.mG; c += r.mV; mv = std::max(mv, r.putVol); } C(a == 1 && b == 1 && c == 1 && R(3660).mV && R(3660).putVol == mv, "(2026-12-22) one mOI, one mG, one mV; mV = the most puts today (3660: 450)"); }
+    C(olp::tags(R(3660)) == "mV,OI" && olp::tags(R(3670)) == "mG" && olp::tags(R(3665)).empty(), "tags: volume and open interest on one strike share a line (16:02 \"mV,OI\"), no V>OI (15:58)");
+    { olp::Row t; t.mV = t.mG = true; olp::Row u; u.mOI = true; olp::Row w; w.mV = w.mOI = w.mG = true; C(olp::tags(t) == "mV\nmG" && olp::tags(u) == "mOI" && olp::tags(w) == "mV,OI\nmG", "tags: two lines at most, all three fit"); }
     C(o.zone && std::fabs(o.zLo - 3660) < 1e-9 && std::fabs(o.zHi - 3661.865) < 1e-6, "zone 3660.0 - 3661.9 (PS + 0.5 ATR)");
     // the zone end: the first close under 3660 after the extreme
     { const std::vector<double> cl = { 3660, 3670, 3665, 3662.3, 3663, 3659.9, 3664 };
       C(olp::zoneEnd(cl, 1, o) == 5 && olp::zoneEnd({ 3660, 3670, 3662, 3661 }, 1, o) == -1, "zone ends at the first close under it, else runs on"); }
-    // no snapshot: bars from volume only, no tags
+    // no snapshot: bars from volume only, only mV
     { const olp::Out q = olp::build(H, olp::Snap(), tExt, 0.0, +1, 3653.3, 3670.3, 3.73, 3663.6);
-      C(q.ok && !q.oiOk && q.ps >= 0 && q.rows[(size_t)q.ps].k == 3660 && olp::tags(q.rows[1]).empty(), "no OI snapshot: PS from today's puts, no tags"); }
+      C(q.ok && !q.oiOk && q.ps >= 0 && q.rows[(size_t)q.ps].k == 3660 && !hasText(olp::layout(q, [](double p) { return (int)std::lround(600 - (p - 3640) * 12); }, [](int, int, int, int) { return true; }, 1, 0, 700, 0, ""), "mOI") && olp::tags(q.rows[(size_t)q.ps]) == "mV", "no OI snapshot: PS from today's puts, only mV"); }
     // a stale snapshot (an hour older than the newest volume row) is not used
     { olp::Snap S2 = N; S2.t -= 3600; const olp::Out q = olp::build(H, S2, tExt, 0.0, +1, 3653.3, 3670.3, 3.73, 3663.6); C(q.ok && !q.oiOk, "an hour-old snapshot is not used"); }
     // the contract offset moves the prices, not the strikes
@@ -135,7 +137,7 @@ int main() {
     auto yOf = [](double p) { return (int)std::lround(600 - (p - 3640) * 12); };   // 12 px a point
     const olp::Draw d = olp::layout(o, yOf, [](int, int, int, int) { return true; }, 1, 0, 700, 0x00000000, "");
     C(d.ok && d.shown == 4 && d.l == 1 && d.r == 191, "4 rows shown in a 190 px column");
-    C(hasText(d, "Options") && hasText(d, "since 10:27 AM") && hasText(d, "885") && hasText(d, "PS") && hasText(d, "1.7x") && hasText(d, "CR") && hasText(d, "mOI") && hasText(d, "V>OI") && hasText(d, "mG") && hasText(d, "3660"), "header, number, badges, tags, strike");
+    C(hasText(d, "Options") && hasText(d, "since 10:27 AM") && hasText(d, "885") && hasText(d, "PS") && hasText(d, "1.7x") && hasText(d, "CR") && hasText(d, "mV,OI") && !hasText(d, "V>OI") && hasText(d, "mG") && hasText(d, "3660"), "header, number, badges, tags, strike");
     {   int yb = -1, yr = -1; for (const olp::Item& it : d.items) if (it.k == 1) { if (it.s == "PS") yb = it.t; if (it.s == "1.7x") yr = it.t; }
         C(yb > 0 && yr == yb + 16, "the ratio under the PS badge (10:31 \"put the ratio below the PS badge\")"); }
     {   olp::Out x = o; x.src = "SPX"; const olp::Draw ds = olp::layout(x, yOf, [](int, int, int, int) { return true; }, 1, 0, 700, 0, "");   // (2026-12-22) the index chain is named
@@ -150,8 +152,10 @@ int main() {
       int maxB = 0; for (const olp::Item& it : s2.items) if (it.k == 0) maxB = std::max(maxB, it.b); C(maxB == 22 + 36, "no data: the ground only under the header (" + std::to_string(maxB) + ")"); }
     { auto yd = [](double p) { return (int)std::lround(600 - (p - 3640) * 4); };   // 20 px between strikes: one tag
       const olp::Draw a2 = olp::layout(o, yd, [](int, int, int, int) { return true; }, 1, 0, 700, 0, "");
-      C(hasText(a2, "mOI") && !hasText(a2, "V>OI") == false, "20 px apart: one tag on 3660 (mOI), V>OI still on 3655");
-      bool two = false; for (const olp::Item& it : a2.items) if (it.k == 1 && it.s == "V>OI" && std::abs(it.t - yd(3660)) < 10) two = true; C(!two, "20 px apart: 3660 keeps mOI only");
+      C(hasText(a2, "mV,OI") && !hasText(a2, "V>OI") && hasText(a2, "mG"), "20 px apart: one line on 3660 (mV,OI), mG on 3670");
+      { olp::Out x = o; for (olp::Row& r : x.rows) if (r.k == 3660) r.mG = true; const olp::Draw a3 = olp::layout(x, yd, [](int, int, int, int) { return true; }, 1, 0, 700, 0, ""); bool two = false;
+        for (const olp::Item& it : a3.items) if (it.k == 1 && it.s == "mG" && std::abs(it.t - yd(3660)) < 10) two = true;
+        C(!two, "20 px apart: a second tag line is dropped"); }
       auto yz = [](double p) { return (int)std::lround(600 - (p - 3640) * 2); };      // 10 px apart: text only on the key rows
       const olp::Draw z2 = olp::layout(o, yz, [](int, int, int, int) { return true; }, 1, 0, 700, 0, "");
       C(!hasText(z2, "3655") && hasText(z2, "3660") && hasText(z2, "3670") && z2.shown == 4, "10 px apart: no text on 3655, bars still drawn"); }
@@ -225,7 +229,7 @@ int main() {
       const olp::Draw k2 = olp::layout(o, yOf, [](int, int t, int, int b) { return b < 400 || t > 500; }, 1, 0, 700, 0, "", 10, parts);
       bool onTable = false; for (const olp::Item& it : k2.items) if ((it.k == 0 || it.k == 2) && it.t < 500 && it.b > 400 && it.t >= 22) onTable = true;
       C(!onTable, "nothing of the column between y 400 and 500 (the table)"); }
-    C(olp::statusText(o, 1).find("PS 3660 (interest 885, 1.7x), CR 3665 (interest 319, 1.1x), counter move 38.2% 3665.17, 38.2% 3663.81, mOI 3660, mG 3670, zone 3660.0 - 3661.9") != std::string::npos, "status: " + olp::statusText(o, 1));
+    C(olp::statusText(o, 1).find("PS 3660 (interest 885, 1.7x), CR 3665 (interest 319, 1.1x), counter move 38.2% 3665.17, 38.2% 3663.81, mOI 3660, mV 3660, mG 3670, zone 3660.0 - 3661.9") != std::string::npos, "status: " + olp::statusText(o, 1));
     // (1.4.0, Rassul 2026-12-22 09:52 "how can this be PS .. look at the bar", 09:55 "it should be looking for the most put interest int he retracement")
     // the real ES grid of 9:43 AM: the drop 7389.50 -> 7357 at 9:09, the bounce to 7386.75, price 7375.75
     {   ovl::Hist E; olp::Snap NE; std::ifstream f("fx/opl_es_1222.csv"); std::string l; while (std::getline(f, l)) { ovl::parseLine(E, l); olp::parseSnapLine(NE, E, l); }

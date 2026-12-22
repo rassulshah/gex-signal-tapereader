@@ -345,8 +345,8 @@ int main(int argc, char** argv)
         const Op* ps = nullptr; const Op* cr = nullptr; for (const Op& q : O) { if (q.kind == "text" && q.text == "PS" && q.l >= kL) ps = &q; if (q.kind == "text" && q.text == "CR" && q.l >= kL) cr = &q; }
         check(ps && std::abs((ps->t + ps->b) / 2 - yOfP(7835.0f)) <= 8, "PS on the 7835 strike row (the put wall under PFL/PDL/S1)");
         check(cr && (std::abs((cr->t + cr->b) / 2 - yOfP(7880.0f)) <= 8 || std::abs((cr->t + cr->b) / 2 - yOfP(7865.0f)) <= 8), "CR on a call-wall row");
-        int voi = 0; for (const Op& q : O) if (q.kind == "text" && q.text == "V>OI" && q.l >= kL) ++voi;
-        check(voi == c.lvpVoi && voi <= c.lvpPs + c.lvpCr, "V>OI only on PS / CR rows (" + std::to_string(voi) + ")");
+        int voi = 0; for (const Op& q : O) if (q.kind == "text" && q.text == "V>OI" && q.l >= kL) ++voi;   // (2026-12-22 15:58) no longer drawn
+        check(voi == 0 && c.lvpMv >= 1 && c.lvpMoi >= 1, "mV / mOI drawn, no V>OI (" + std::to_string(voi) + ")");
         int outside = 0; std::string first; for (const Op& q : O) { if (q.kind == "line") continue; if (q.l >= kL - 1 && q.r > kR + 1 && q.l < kR + 60) { ++outside; if (first.empty()) first = q.kind + " " + q.text; } }
         check(outside == 0, "nothing of the column past its right edge (" + first + ")");
         // the name badges: the column's chips, never overlapping

@@ -461,7 +461,7 @@ public:
         lpct::Table lpT; long long lpStamp = -2, lpChecked = -1; std::string lpWhy = "not read yet", lpMkt; int lpShown = 0, lpGreen = 0, lpNoRow = 0, lpNoRoom = 0;   // (2.19.0) the level % file
         qm::File qmF; long long qmStamp = -2, qmChecked = -1, qmMtime = 0; std::string qmMkt; int qmOnBadge = 0, qmAlone = 0, qmFar = 0, qmInactive = 0, qmNoRoom = 0;   // (2.20.0) the queue meter file
         std::vector<lvc::Order> lmtO; long long lmtStamp = -2, lmtChecked = -1; std::string lmtWhy = "not read yet"; int lvcRows = 0, lvcLiq = 0, lvcMerged = 0, lvcGex = 0, lvcChipsCut = 0; int kolShown = 0, kolPs = 0, kolCr = 0, kolVoi = 0, kolLevels = 0, kolNoRoom = 0, kolNarrow = 0; std::string kolWhy = "not run yet";
-        bool lvpOn = false; int lvpRows = 0, lvpText = 0, lvpPs = 0, lvpCr = 0, lvpVoi = 0, lvpMoi = 0, lvpHidden = 0, lvpMoved = 0, lvpCut = 0, lvpGap = 0; std::string lvpWhy = "not run yet";   /* (2.98.0) the Levels Profile */
+        bool lvpOn = false; int lvpRows = 0, lvpText = 0, lvpPs = 0, lvpCr = 0, lvpVoi = 0, lvpMoi = 0, lvpMv = 0, lvpMg = 0, lvpHidden = 0, lvpMoved = 0, lvpCut = 0, lvpGap = 0; std::string lvpWhy = "not run yet";   /* (2.98.0) the Levels Profile */
         double kolPs0 = std::nan(""), kolCr0 = std::nan(""); std::string kolKey, kolWalls;   /* (2.99.0) the last PS / CR strikes picked (no flicker), their chart symbol, the status words */ ebd::Out eb; int ebFacts = -1, ebDrawn = 0, ebBook = 0, ebAdded = 0; ebd::Par ebPar, ebSnap; bool ebParInit = false; long long ebParRead = 0, ebSnapTd = 0;   // (2.57.0) nightly params + the snapshot for the current label   /* (2.56.0) */   // (2.28.0)
         std::map<std::string, dcol::HLState> hl; int hlOn = 0, liqBlocks = 0;                   // HL hysteresis per level
         dpaudit::WriteGate gateOld, gateMkt;                                                     // (2.17.0) this chart's status writes (was one static for every chart)
@@ -1132,7 +1132,7 @@ void DealerProfile::writeStatus(const char* what)
       << "LIQ_LAYOUT,bar room " << cs.lqBarW << " px,amount reserve " << cs.lqLotW << " px,tag lane " << cs.lqTagLane << " px (2.39.0: only while a tag is shown)\n"
       << "VOL_COLUMN,GexColLogic " << gxc::VERSION << ",reads " << cs.vxReads << ",Rly rows " << cs.vxNodes << ",session rows " << cs.vxNodesAll << ",drawn " << cs.vxDrawn << "," << cs.vxWhy << "\n"   // (2.82.0)
       << "KEY_OPT,KeyOptLogic " << kol::VERSION << "," << cs.kolWhy << ",grid " << (kog.ok() ? std::to_string((kog.key % 86400) / 3600) + ":" + (((kog.key % 3600) / 60) < 10 ? "0" : "") + std::to_string((kog.key % 3600) / 60) : std::string("none")) << ",strikes " << kog.k.size() << ",chain " << (kog.src.empty() ? std::string("own") : kog.src) << ",key levels " << cs.kolLevels << "," << (cs.kolWalls.empty() ? std::string("no PS / CR") : cs.kolWalls) << ",drawn PS " << cs.kolPs << " / CR " << cs.kolCr << ",V>OI " << cs.kolVoi << ",no room " << cs.kolNoRoom << ",too narrow " << cs.kolNarrow << "\n"   // (2.97.0)
-      << "LEVELS_PROFILE,LevelsProfLogic " << lvp::VERSION << "," << (cs.lvpOn ? "drawn" : "off - the 2.97.0 badges") << "," << cs.lvpWhy << ",width " << cs.keysW << ",strike rows " << cs.lvpRows << " (text " << cs.lvpText << ", " << cs.lvpGap << " px apart),PS " << cs.lvpPs << " / CR " << cs.lvpCr << ",V>OI " << cs.lvpVoi << ",mOI " << cs.lvpMoi << ",names moved " << cs.lvpMoved << ",hidden " << cs.lvpHidden << ",cut " << cs.lvpCut << "\n"   // (2.98.0)
+      << "LEVELS_PROFILE,LevelsProfLogic " << lvp::VERSION << "," << (cs.lvpOn ? "drawn" : "off - the 2.97.0 badges") << "," << cs.lvpWhy << ",width " << cs.keysW << ",strike rows " << cs.lvpRows << " (text " << cs.lvpText << ", " << cs.lvpGap << " px apart),PS " << cs.lvpPs << " / CR " << cs.lvpCr << ",V>OI " << cs.lvpVoi << ",mOI " << cs.lvpMoi << ",mV " << cs.lvpMv << ",mG " << cs.lvpMg << ",names moved " << cs.lvpMoved << ",hidden " << cs.lvpHidden << ",cut " << cs.lvpCut << "\n"   // (2.98.0)
       << "OPT_VOL,OptVolLogic " << ovl::VERSION << ",strikes " << ovh.k.size() << ",grids " << ovh.v.size() << ",today bars " << cs.ovDrawnT << ",added bars " << cs.ovDrawnA << ",records " << cs.ovRecLines << " (failed " << cs.ovRecFails << ")," << cs.ovWhy << "\n"   // (2.84.0)
       << "PULLBACK_READ,PullbackReadLogic " << pbr::VERSION << ",candles measured " << cs.chgBars << ",boxes drawn " << cs.pbDrawn << ",PS / CR tags " << cs.psDrawn << ",records " << cs.pbRec << " (failed " << cs.pbRecFails << ")," << cs.pbWhy << "\n"   // (2.86.0)
       << "LIMITS,LimitColLogic " << lmc::VERSION << ",passes " << cs.lmPasses << ",last pass " << cs.lmPassUs << " us (max " << cs.lmPassMaxUs << " us),orders " << cs.lm.orders << ",counted " << cs.lm.used << ",since Rly " << (cs.lm.addOk ? "yes" : "no (no Rly / book opened after the high)") << ",rows drawn " << cs.lmDrawnA << " / " << cs.lmDrawnT << ",MenthorQ " << mqState << "\n"   // (2.85.0)
@@ -2867,7 +2867,7 @@ void DealerProfile::flushLines(const Settings& S)
     // (their PS / CR strike when KeyOptLogic shows one, else the nearest). The rows above set the badges' place (g.on / yb / l / w), so the
     // other profiles' LRA_PFL_ rows, the level lines and the ticks to the true price work as before. No fresh grid / too narrow: the 2.97.0 plan.
     lvp::Out lvo;
-    cs.lvpOn = false; cs.lvpRows = cs.lvpText = cs.lvpPs = cs.lvpCr = cs.lvpVoi = cs.lvpMoi = cs.lvpHidden = cs.lvpMoved = cs.lvpCut = cs.lvpGap = 0;
+    cs.lvpOn = false; cs.lvpRows = cs.lvpText = cs.lvpPs = cs.lvpCr = cs.lvpVoi = cs.lvpMoi = cs.lvpMv = cs.lvpMg = cs.lvpHidden = cs.lvpMoved = cs.lvpCut = cs.lvpGap = 0;
     if (DP_LVP && DP_KEYS_RIGHT) {
         const bool lfr = kog.ok() && kol::fresh(kog.key, ctNowSec(), mqState == "signed-out");
         if (!kog.ok()) cs.lvpWhy = "no MenthorQ grid";
@@ -2889,7 +2889,7 @@ void DealerProfile::flushLines(const Settings& S)
                               [&](const std::string& t, int pt, bool bold) { return textW(t.c_str(), pt, bold); });
             cs.lvpWhy = !lfr ? std::string(mqState == "signed-out" ? "MenthorQ signed out" : "grid not fresh") + " (amber, no PS / CR) - " + lvo.why : lvo.why;
             if (lvo.ok) {
-                cs.lvpOn = true; cs.lvpRows = lvo.rows; cs.lvpText = lvo.rowsText; cs.lvpPs = lvo.ps; cs.lvpCr = lvo.cr; cs.lvpVoi = lvo.voi; cs.lvpMoi = lvo.moi;
+                cs.lvpOn = true; cs.lvpRows = lvo.rows; cs.lvpText = lvo.rowsText; cs.lvpPs = lvo.ps; cs.lvpCr = lvo.cr; cs.lvpVoi = lvo.voi; cs.lvpMoi = lvo.moi; cs.lvpMv = lvo.mv; cs.lvpMg = lvo.mg;
                 cs.lvpHidden = lvo.hidden; cs.lvpMoved = lvo.moved; cs.lvpCut = lvo.namesCut; cs.lvpGap = lvo.gap;
                 cs.kolShown = lvo.ps + lvo.cr; cs.kolPs = lvo.ps; cs.kolCr = lvo.cr; cs.kolVoi = lvo.voi;
                 int uy = lvo.upY, dy = lvo.dnY;   // the edge markers in their reserved rows (as 2.36.0 / 2.39.0)
