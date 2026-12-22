@@ -12,6 +12,8 @@
  *  writes (S2); only the written strikes read every second, sizes / settle once a minute (S3); no import list = the list looked at every
  *  5 min (S4); every native call behind a structured-exception guard + a busy flag (S5, BUILD-LESSONS #57); a series with no data skipped
  *  (S6); the chart's words in IRT terms - "Import GC strikes" (S7); no float noise (S8); the write retried at once (S10).
+ *  ON HOLD (Rassul 22:18 CT "lets hold off on this approach"): the feed is OFF unless lsFlexLevels\LRA-OptFeed-ON.txt exists - no owner, no
+ *  timer, no .All Symbols scan, no file; the chart reads the Excel boards' files exactly as 2.3.0. Status: FEED,off.
  *  2.3.0 - put support on the right strike (Rassul 09:41 "go and fix", after the independent data review REVIEW-DATA.md): the contract
  *  offset uses the file's expected move (a gap under 1/4 EM is timing noise, not a contract: GC drew every strike 2.5 lower and PS on
  *  3655 instead of the 3650 put wall), the chart / board futures difference the same way (the read's key strike = the badge's strike),
@@ -152,6 +154,7 @@ struct OPState {
                                  // calls a 3 s step a gap)
     // REVIEW-240: S5 the busy flag (BUILD-LESSONS #57), faults and the quiet period after one; N1 the timer asked once; B1 the true .All Symbols
     // size, the cut and the expired options seen; S4 this market's import list exists; S3 sizes / settle once a minute; S6 dead series
+    bool feedOn = false; long long feedOnMs = -100000;   // (ON HOLD 22:18) the feed runs only while lsFlexLevels\LRA-OptFeed-ON.txt exists (looked at every 20 s)
     bool feedTimerTried = false, feedBusy = false, feedCapped = false, feedHasList = false; long long feedBusyMs = 0, feedFaults = 0, feedOffUntil = 0;
     long long feedPageTrue = 0, feedListFileMs = -100000, feedSlowMs = -100000, feedEmptyMs = 0, feedNoQuote = 0; int feedExpiredSeen = 0, feedDeadSeen = 0;
     std::map<std::string, long long> feedDead;   // series -> skipped until (ms)
@@ -502,6 +505,9 @@ static bool opfFileExists(const std::string& path) { std::FILE* f = std::fopen(p
 void OptionsProfile::feedClaim(OPState& S)
 {
     if (S.mkt.empty() || S.sym.empty() || S.spb <= 0 || S.spb > 3600) return;
+    {   const long long now = opfNowMs();   // (ON HOLD, Rassul 22:18) off unless the switch file is there; turned off = the timer and ownership go
+        if (now - S.feedOnMs >= 20000 || now < S.feedOnMs) { S.feedOnMs = now; S.feedOn = opfFileExists(opfFlexDir() + "LRA-OptFeed-ON.txt"); }
+        if (!S.feedOn) { if (S.feedOwner || S.feedTimerOn) feedStop(S); S.feedWhy = "off (on hold - LRA-OptFeed-ON.txt turns it on)"; return; } }
     std::map<std::string, OPState*>& O = feedOwners();
     const auto it = O.find(S.mkt);
     if (it == O.end() || it->second == nullptr) { O[S.mkt] = &S; S.feedOwner = true; }
@@ -632,7 +638,7 @@ void OptionsProfile::status(OPState& S, long long nowMs)
       << "WAVE," << S.ctx.src << ",extreme bar " << S.iExt << ",since " << (S.tExt > 0 ? olp::clock12(S.tExt) : std::string("-")) << ",ATR " << S.atr << ",price " << S.px << "\n"
       << "OUT," << olp::statusText(S.out, dec) << "\n"
       << "MQ_AGE_MIN," << S.ageMin << "\n"
-      << "FEED," << (S.feedOwner ? std::string("writing ") + (S.feedFile.empty() ? std::string("nothing") : S.feedFile)
+      << "FEED," << (!S.feedOn ? std::string("off") : S.feedOwner ? std::string("writing ") + (S.feedFile.empty() ? std::string("nothing") : S.feedFile)
                     : feedOwners().count(S.mkt) ? std::string("not this chart (another ") + S.mkt + " chart writes it)"
                                                 : std::string("no writer (a ") + S.mkt + " chart of an hour or less writes it)")   // (REVIEW-240 N2)
       << "," << S.feedWhy << ",series " << (S.feedSeries.empty() ? std::string("-") : S.feedSeries) << ",expires " << (S.feedExpiry > 0 ? ofl::hm12(S.feedExpiry % 86400) : std::string("-"))

@@ -1,5 +1,12 @@
 # lsOptionsProfile 2.4.0 + OptStream reader 1.6.0 - the options from Investor/RT, no Excel (2026-12-21)
 
+**ON HOLD (Rassul 22:18 CT "lets hold off on this approach .. is there a way to make rtrader more efficient in giving the symbols in excel").**
+lsOptionsProfile 2.4.0 installs with the feed OFF: it runs only while `lsFlexLevels\LRA-OptFeed-ON.txt` exists (no owner, no timer, no .All
+Symbols read, no file otherwise - the chart reads the Excel boards' files exactly as 2.3.0; status `FEED,off`). The reader's default is the Excel
+mode again; `--irt` = the IRT files; the Excel mode writes no import list. To resume: create the switch file, start the reader with `--irt`,
+import the list. Tests: t_opf240 35/0 (off without the file, on with it, off again when it goes), t_ofd 47/0, t_opf_host 33/0, test_reader_160
+/ 150 / 140c / flow ALL PASS.
+
 Rassul 2026-12-21: 18:37 CT "now i need you to make the options in irt work so we dont have these issues with excel"; 19:10 "how can you now
 work on getting options data directly into irt instead of through excel"; 20:11 "i had to change the security type to futures option and
 update the exchange to comex . need to figure otu how to automate this"; 20:49 "i restarted irt"; 20:52 "yes" (build it, gold first);

@@ -48,6 +48,13 @@ int main()
     OPState* S = static_cast<OptionsProfile*>(x)->slot_.get(x, false);
     CHECK(S != nullptr);
     if (!S) return 1;
+    // (ON HOLD, Rassul 22:18 "lets hold off on this approach") no switch file: no owner, no timer, no .All Symbols read, no file - as 2.3.0
+    {   const long pr0 = mock::pageReads(); for (int i = 0; i < 3; ++i) { S->feedMs = -100000; S->feedListMs = -100000; cyc(x, gc); }
+        CHECK(!S->feedOn && !S->feedOwner && !S->feedTimerOn && mock::timers().empty() && mock::pageReads() == pr0 && OptionsProfile::feedOwners().empty());
+        S->statusMs = -100000; x->calc(0);
+        CHECK(get(flex + "OptionsProfile.status-GC-180-GCG7.txt").find("FEED,off,off (on hold") != std::string::npos); }
+    {   std::FILE* f = std::fopen((flex + "LRA-OptFeed-ON.txt").c_str(), "wb"); if (f) std::fclose(f); }   // turned on
+    S->feedOnMs = -100000; cyc(x, gc);
     CHECK(S->feedOwner && S->feedTimerOn && mock::timers().count(S->feedTimerId) && mock::timers()[S->feedTimerId] == 500);   // (REVIEW-240 S2) 500 ms
     CHECK(S->feedSeries.empty() && S->feedWhy == "no option of this market imported into IRT" && S->feedWrites == 0);
     CHECK(!S->feedHasList && S->read.status == "No stream - open board");   // (REVIEW-240 S4 / S7) no import list: the old words, the list looked at every 5 min
@@ -119,6 +126,11 @@ int main()
         CHECK(S->feedDead.count(s1) == 1 && S->feedSeries.empty());
         S->feedMs = -100000; cyc(x, gc);
         CHECK(S->feedSeries == s2 && S->feedDeadSeen == 2); }
+    // (ON HOLD) the switch file removed: within 20 s the timer and the writer go
+    {   std::remove((flex + "LRA-OptFeed-ON.txt").c_str()); S->feedOnMs = -100000; const long long w0 = S->feedWrites; S->feedMs = -100000; cyc(x, gc);
+        CHECK(!S->feedOn && !S->feedOwner && !S->feedTimerOn && mock::timers().empty() && S->feedWrites == w0);
+        std::FILE* f = std::fopen((flex + "LRA-OptFeed-ON.txt").c_str(), "wb"); if (f) std::fclose(f); S->feedOnMs = -100000; cyc(x, gc);
+        CHECK(S->feedOn && S->feedOwner && S->feedTimerOn); }
     // destroy: the timer and the market's writer go; a new chart may claim it
     mock::current = &g1; x->destroy();
     mock::current = &gc; x->destroy();
