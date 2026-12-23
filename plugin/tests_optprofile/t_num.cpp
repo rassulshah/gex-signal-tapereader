@@ -24,6 +24,13 @@ int main()
         const olp::Draw e = olp::layout(o, yOf, [](int, int t, int, int b) { return b <= 466 || t >= 700; }, 5, 60, 730, 0, ""); C(txt(e, "1.8x") && txt(e, "1.8x")->t == 434); }
     {   // a badge keeps its own side even when the other bar is longer
         olp::Out q = o; q.rows[4] = row(7406, 90000, 1000, 5000, 47600); q.mx = 91000; const olp::Draw d = olp::layout(q, yOf, all, 5, 60, 480, 0, ""); C(txt(d, "52.6k") && txt(d, "52.6k")->col == olp::C_CALL && !txt(d, "91.0k")); }
+    {   // (1.5.2) the zone: his CR 7396 (zone 7393.81 - 7396.00), the real 3-minute closes from the 9:21 low to 10:51
+        olp::Out z; z.dir = -1; z.zone = true; z.zLo = 7393.81; z.zHi = 7396;
+        std::vector<double> c = { 7381.5, 7384.25, 7389, 7387.75, 7391.75, 7390.25, 7388.5, 7392.25, 7393.5, 7396.5, 7393.5, 7392, 7386.75, 7385.75, 7388.25, 7391.25, 7390, 7388.75, 7389, 7387.5, 7392.75, 7392.25, 7393, 7394.25, 7397, 7395.25, 7397.5, 7396.75, 7396.75, 7395.5 };
+        C(olp::zoneEnd(c, 0, z) == -1); c.push_back(7394.25); C(olp::zoneEnd(c, 0, z) == -1);   // under it: to the last candle
+        c.push_back(7396.5); C(olp::zoneEnd(c, 0, z) == -1); c.push_back(7397); C(olp::zoneEnd(c, 0, z) == 31); c.push_back(7399); C(olp::zoneEnd(c, 0, z) == 31); c.push_back(7395); C(olp::zoneEnd(c, 0, z) == -1);   // one running candle over it: still on; two: ended at the first; back under: on again
+        z.dir = 1; C(olp::zoneEnd({ 7400, 7393, 7392, 7395 }, 0, z) == -1 && olp::zoneEnd({ 7400, 7395, 7393, 7392 }, 0, z) == 2 && olp::zoneEnd({ 7390 }, 0, z) == -1 && olp::zoneEnd({}, 0, z) == -1 && olp::zoneEnd({ 7400, 7390, NAN, 7391 }, 0, z) == 1);
+        z.zone = false; C(olp::zoneEnd(c, 0, z) == -1); }
     std::mt19937 g(7); int bad = 0, rows = 0;
     for (int t = 0; t < 4000; ++t) { olp::Out q; q.ok = q.oiOk = true; q.dir = g() % 2 ? 1 : -1; q.tExt = 36000; const int m = 3 + (int)(g() % 6);
         for (int i = 0; i < m; ++i) q.rows.push_back(row(7380 + 5 * i, g() % 90000, g() % 90000, g() % 90000, g() % 90000)); if (g() % 3) q.ps = (int)(g() % m); if (g() % 3) q.cr = (int)(g() % m); if (q.ps == q.cr) q.cr = -1;

@@ -28,7 +28,7 @@
 
 namespace olp {
 
-static const char* const VERSION = "1.5.1";   // (1.5.1, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the LONGER bar, in its colour (a PS / CR badge keeps its own side); the badge ratio goes above the badge where it does not fit below. was "1.5.0"   // (1.5.0, Rassul 2026-12-23 08:40 CT "make sure you calculate the badges correctly") the badge ratio = against the AVERAGE strike within one normal day of price (as KeyOptLogic 1.4.0; the median over 8 strike steps was 1 - 5 contracts in NQ and HG: "207x"). was "1.4.0"   // (1.4.0, 2026-12-22 Rassul 09:52 CT "how can this be PS .. look at the bar", 09:55 "review the code , it
+static const char* const VERSION = "1.5.2";   // (1.5.2, Rassul 2026-12-23 10:49 CT "the call resistance zone doesnt extend") the zone runs to the last candle while it holds: a candle that closed through it earlier no longer ends it. (1.5.1, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the LONGER bar, in its colour (a PS / CR badge keeps its own side); the badge ratio goes above the badge where it does not fit below. was "1.5.0"   // (1.5.0, Rassul 2026-12-23 08:40 CT "make sure you calculate the badges correctly") the badge ratio = against the AVERAGE strike within one normal day of price (as KeyOptLogic 1.4.0; the median over 8 strike steps was 1 - 5 contracts in NQ and HG: "207x"). was "1.4.0"   // (1.4.0, 2026-12-22 Rassul 09:52 CT "how can this be PS .. look at the bar", 09:55 "review the code , it
 // should be looking for the most put interest int he retracement") the OTHER badge (PS in a down wave, CR in an up wave) was the strike with the most
 // contracts ADDED since the extreme, however small (ES 9:52: PS 7355, 3,064 puts, +607). Now both badges follow the one rule: the most TOTAL
 // interest (OI + traded today) in the 38.2% - 100% retracement of the move it supports. PS in a down wave = the bounce from the low to its
@@ -246,14 +246,17 @@ inline Out build(const ovl::Hist& H, const Snap& N, long long tExt, double off, 
     return o;
 }
 
-// the zone's end: the first candle after the extreme that CLOSES through it (up wave: under zLo; down wave: over zHi), else -1 (to the last candle).
+// the zone's end: -1 = to the last candle. (1.5.2) It ends only while price IS through it (up wave: under zLo; down wave: over zHi): the last two closes (the last closed candle's
+// and the running one's) are beyond, and then at the first candle of that run. Was: the first close through it since the extreme - his ES chart 12-23: the CR moved to 7396
+// at 10:4x, the 9:48 candle had closed at 7396.50, so the live zone stopped an hour back.
 // closes may start at the extreme (iExt = 0) - the host passes only the candles from the extreme on
 inline int zoneEnd(const std::vector<double>& closes, int iExt, const Out& o)
 {
     if (!o.zone || iExt < 0) return -1;
-    for (int i = iExt + 1; i < (int)closes.size(); ++i) { const double c = closes[(size_t)i]; if (!std::isfinite(c)) continue;
-        if (o.dir > 0 ? c < o.zLo - 1e-9 : c > o.zHi + 1e-9) return i; }
-    return -1;
+    auto past = [&](double c) { return o.dir > 0 ? c < o.zLo - 1e-9 : c > o.zHi + 1e-9; };
+    int first = -1, run = 0;
+    for (int i = (int)closes.size() - 1; i > iExt; --i) { const double c = closes[(size_t)i]; if (!std::isfinite(c)) continue; if (!past(c)) break; first = i; ++run; }
+    return run >= 2 ? first : -1;
 }
 
 inline std::string clock12(long long key) { const long long s = ((key % 86400) + 86400) % 86400; int h = (int)(s / 3600), m = (int)(s % 3600 / 60);

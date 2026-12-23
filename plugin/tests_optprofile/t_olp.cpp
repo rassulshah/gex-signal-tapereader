@@ -88,7 +88,7 @@ int main() {
     C(o.zone && std::fabs(o.zLo - 3660) < 1e-9 && std::fabs(o.zHi - 3661.865) < 1e-6, "zone 3660.0 - 3661.9 (PS + 0.5 ATR)");
     // the zone end: the first close under 3660 after the extreme
     { const std::vector<double> cl = { 3660, 3670, 3665, 3662.3, 3663, 3659.9, 3664 };
-      C(olp::zoneEnd(cl, 1, o) == 5 && olp::zoneEnd({ 3660, 3670, 3662, 3661 }, 1, o) == -1, "zone ends at the first close under it, else runs on"); }
+      C(olp::zoneEnd(cl, 1, o) == -1 && olp::zoneEnd({ 3660, 3670, 3662, 3659.9, 3659 }, 1, o) == 3, "(1.5.2) zone runs on after a close under it that came back; ends while price is through it"); }
     // no snapshot: bars from volume only, only mV
     { const olp::Out q = olp::build(H, olp::Snap(), tExt, 0.0, +1, 3653.3, 3670.3, 3.73, 3663.6);
       C(q.ok && !q.oiOk && q.ps >= 0 && q.rows[(size_t)q.ps].k == 3660 && !hasText(olp::layout(q, [](double p) { return (int)std::lround(600 - (p - 3640) * 12); }, [](int, int, int, int) { return true; }, 1, 0, 700, 0, ""), "mOI") && olp::tags(q.rows[(size_t)q.ps]) == "mV", "no OI snapshot: PS from today's puts, only mV"); }
@@ -223,7 +223,7 @@ int main() {
       int yOpt0 = -1; for (const olp::Item& it : ec0.items) if (it.k == 1 && it.s == "Options") yOpt0 = it.t;
       C(yOpt0 == 22 + 9, "a calendar bottom above the title row changes nothing"); }
     { olp::Snap Z = N; for (double& x : Z.putOI) x = 0; for (double& x : Z.callOI) x = 0; const olp::Out q = olp::build(H, Z, tExt, 0.0, +1, 3653.3, 3670.3, 3.73, 3663.6); C(q.ok && !q.oiOk, "all-zero OI = no OI"); }
-    { const std::vector<double> sl = { 3670, 3665, 3662.3, 3663, 3659.9 }; C(olp::zoneEnd(sl, 0, o) == 4, "zone end on a slice from the extreme"); }
+    { const std::vector<double> sl = { 3670, 3665, 3662.3, 3663, 3659.9 }; C(olp::zoneEnd(sl, 0, o) == -1, "(1.5.2) the running candle alone does not end it"); }
     // the HOD / LOD table keep-out: the column's ground is cut around it (the host's rectParts)
     { auto parts = [](int l, int t, int r, int b) { std::vector<std::vector<int> > v; v.push_back(std::vector<int>{ l, t, r, 400 }); if (b > 500) v.push_back(std::vector<int>{ l, 500, r, b }); return v; };
       const olp::Draw k2 = olp::layout(o, yOf, [](int, int t, int, int b) { return b < 400 || t > 500; }, 1, 0, 700, 0, "", 10, parts);
