@@ -45,7 +45,7 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.15.2";   // 2.15.2 (Rassul 2026-12-23 08:36 CT) the RS box right next to the Options Profile, the calendar right of it (its room: LRA_ECF_); 2.15.1: 2.15.1 (Rassul 2026-12-23 08:18 CT "the sot dn needs to be compared with a consecutive sot dn in order to consder the sot badge .. because the prior sot was blue"): a SoT only when the thrust just before it was on the same side; 2.15.0 (Rassul 2026-12-22 10:44-10:45 CT "i want you to implement SoT, which stands for shortening of the trhust , a badge that is displayed when a level is swept and the sot decreases and the bars high is above the prior thrust bars low and momentum is higher than the prior momentume low at the prior thrust", "the key level should also have had stops", "so it wasnt run before.. or this sweep is deeper" - SoT-badge-mockup.html; 10:50 CT "Once you get the SoT remove Rly and Tgpoc and BO badges": the Rly, TgPoc and BO / BD badges of that same move are not drawn): the SoT badge under a low (green) / over a high (red) with the level it swept - see sotOf()
+static const char* const VERSION = "2.15.3";   // 2.15.3 (Rassul 2026-12-23 12:08 CT, his ES chart: the Rly badge sat on the calendar) a pivot's badges keep off the Event Calendar: beside the pivot when it is right above; 2.15.2 (Rassul 2026-12-23 08:36 CT) the RS box right next to the Options Profile, the calendar right of it (its room: LRA_ECF_); 2.15.1: 2.15.1 (Rassul 2026-12-23 08:18 CT "the sot dn needs to be compared with a consecutive sot dn in order to consder the sot badge .. because the prior sot was blue"): a SoT only when the thrust just before it was on the same side; 2.15.0 (Rassul 2026-12-22 10:44-10:45 CT "i want you to implement SoT, which stands for shortening of the trhust , a badge that is displayed when a level is swept and the sot decreases and the bars high is above the prior thrust bars low and momentum is higher than the prior momentume low at the prior thrust", "the key level should also have had stops", "so it wasnt run before.. or this sweep is deeper" - SoT-badge-mockup.html; 10:50 CT "Once you get the SoT remove Rly and Tgpoc and BO badges": the Rly, TgPoc and BO / BD badges of that same move are not drawn): the SoT badge under a low (green) / over a high (red) with the level it swept - see sotOf()
 // was static const char* const VERSION = "2.14.0";   // 2.14.0 (Rassul 2026-12-21 18:40 CT "when i move the mouse on 3m ltf , it shows on the session chart , but not vice versa", 18:41 "yes"): the price under the mouse on the Session Candles chart (lsSessionCandles 1.5.0, LRA_XHS_<market>) is drawn on the 3-minute / 3-hour / daily price chart as a thin grey line while the mouse is there (1.5 s)
 // was static const char* const VERSION = "2.13.9";   // 2.13.9 (Rassul 2026-12-21 11:33 CT "while you are doing this i want to piroritize the the walkback method finding the poc int he 50-80% retracement level.. do you understand"): the block profile's POC = 1) the walk-back window POC 50-80% back, 2) else the busiest price 50-80% in a highlighted block, 3) else the busiest 50-80% (2.13.7 had the block first)
 // was static const char* const VERSION = "2.13.8";   // 2.13.8 (Rassul 2026-12-20 10:15 CT [GC Wed 12/16 7:51 PM Rly] "add the retracement amount like 58% to the blue poc line befoe p and rename p to poc , show mockup", 10:17 "this is good enough" [the right-aligned label], 10:20 "y"): the blue line's label reads "<how far back>% POC <price> \xB7 <lots>" (3-hour: "<how far back>% POC <price>"), e.g. "67% POC 3690.0 \xB7 25"; placement unchanged (right end of the line)
@@ -1449,6 +1449,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
 struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; int bar = -1; bool thin = false; bool plain = false; bool ctr = false; bool sub2 = false; bool tr = false; bool sm = false; bool brk = false; };   // (2.0.8) tr = a translucent fill (the candles show through), sm = the box ratio in the small bold font (8 pt)   // (1.23.0) small = the 2nd line of a badge (B thrust, Cob level), a smaller font than the badge name   // (1.23.0) ctr = a badge text, centred in its box (x0..x1 = the box)   // (1.8.0) plain = drawn in the regular (not bold) font   // (1.7.0) thin = a 1 px line (the Rly test lines)   // (1.5.0) bar = the pivot bar a ZigZag label / badge belongs to (published so other marks keep clear), -1 = none   // k 0 fill, 1 text (bold 10), 2 line
 struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW; int textH = 14; int lastX = 100000; bool htf = false;   /* (1.80.0) a 3-hour+ chart: compact block boxes, key-level lines */
     std::vector<Prim> keep;
+    std::vector<Prim> avoid;   // (2.15.3) boxes the pivots' ratio / badge stacks keep off (the Event Calendar); a badge with no room beside it either is drawn as before, never dropped for them
     std::function<std::string(int, bool)> of;
     std::function<bool(long long, int)> gate;
     std::function<bool(long long, int)> gateC; };   // (2.0.4) the Cob gate (the daily colour alone): a Cob and everything that hangs off it; empty = gate   // (2.0.0) the rotations-in-sync gate: gate(candle END time, +1 bullish / -1 bearish) false = the signal is not drawn; empty = no gate   // (1.47.0) the host's order-flow letters of a bar for a bullish (true) / bearish turn: footprint A E T D + the nightly's K P I H B   // (1.5.0) pixel boxes other indicators already drew (SignalBoard L / Z / K): our labels and badges go past them
@@ -1796,19 +1797,27 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         // (1.5.0, Rassul 07:53 CT "use badges for Rly also ... coordinate all the badges so they dont conflict") one stack per pivot, from the
         // candle out: the ratio, then the Lvp / Pb badge(s), then the Rly badge. Each item takes the first row clear of what is already placed
         // (ours) and of the other indicators' labels (v.keep); the next item starts beyond it.
+        bool avoid = !v.avoid.empty(), onBox = false;   // onBox: an avoided box was in the way
         auto taken = [&](const Prim& f) { if (f.y0 < v.t || f.y1 > v.b || f.x0 < v.l || f.x1 > v.r) return true;
             for (const Prim& q : tx) { if (hits(f, q)) return true; }
             for (const Prim& q : badges) { if (hits(f, q)) return true; }
             for (const Prim& q : v.keep) { if (hits(f, q)) return true; }
+            if (avoid) for (const Prim& q : v.avoid) { if (hits(f, q)) { onBox = true; return true; } }
             return false; };
         const int up = w.dir > 0 ? 1 : 0; int edge = up ? p.y1 - 4 : p.y1 + 4;   // the outer edge so far
         auto place = [&](Prim& f, int gap, int hh = 0) { if (hh <= 0) hh = v.textH; for (int k = 0; k < 6; ++k) { f.y0 = up ? edge - gap - hh : edge + gap; f.y1 = f.y0 + hh;
                 if (!taken(f)) { edge = up ? f.y0 : f.y1; return true; } edge = up ? f.y0 : f.y1; gap = 2; } return false; };
+        int sideW = 0;   // (2.15.3) half the ratio's width
+        // (2.15.3) past the avoided boxes: in the stack, else right (then left) of the pivot, from the ratio's row towards the candle, else as before 2.15.3
+        auto placeA = [&](Prim& f, int gap, int hh) { const int e0 = edge; const Prim fs = f; onBox = false; if (place(f, gap, hh)) return true; if (!avoid || !onBox) return false; f = fs; if (hh <= 0) hh = v.textH; edge = e0;
+            const Prim f0 = f; const int bw = f.x1 - f.x0, base = up ? p.y1 - 4 : p.y1 + 4;
+            for (int sd = 1; sd >= -1; sd -= 2) for (int dy = 0; dy <= hh; dy += 2) { f.x0 = sd > 0 ? p.x1 + sideW + 4 : p.x1 - sideW - 4 - bw; f.x1 = f.x0 + bw; f.y0 = up ? base - hh + dy : base - dy; f.y1 = f.y0 + hh; if (!taken(f)) return true; }
+            f = f0; avoid = false; const bool ok = place(f, gap, hh); avoid = true; return ok; };
         // (2.12.0, Rassul 17:08 "the zig zags should have price not the ratio", "3-hour only") the 3-hour chart labels the pivot with its price;
         // (17:09 "you need to put the labels like tst spaced out so they do not overlay the prices") the badges then start 3 px past it
         const std::string s = E.htfMode ? pivotPx(px(w.e, w.dir > 0), E.tick) : ratioText(w.dr, true, w.dir); const int tw = v.textW(s);
         Prim t; t.k = 1; t.s = s; t.col = w.dir > 0 ? C_UP : C_DN; t.x0 = p.x1 - tw / 2; t.x1 = t.x0 + tw; t.bar = w.e;
-        if (place(t, 0)) { tx.push_back(t); if (E.htfMode) edge += up ? -3 : 3; }
+        sideW = tw / 2; if (placeA(t, 0, 0)) { tx.push_back(t); if (E.htfMode) edge += up ? -3 : 3; }
         struct Bd { std::string s; unsigned col; std::string l2; bool ofl = false; std::string l3 = std::string(); }; std::vector<Bd> bs;
         const size_t kw = (size_t)(&w - &E.W[0]);   // (1.47.0) this wave's index, for its order-flow letters
         if (w.cob) { const std::string lv2 = cobKey(w);   // (1.69.8, Rassul 09:15 "2nd line of cob should only mention the key level") no order-flow letters (were originOf)
@@ -1840,7 +1849,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             if (sotOk && d.s == "Rly") continue;
             const int hh = d.l2.empty() ? v.textH : !d.l3.empty() ? 3 * v.textH - 2 * ROW2_CUT : 2 * v.textH - ROW2_CUT;   // (1.76.0) + a 3rd line
             Prim f; f.k = 0; f.col = d.col; f.x0 = p.x1 - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = w.e;
-            if (!place(f, 3, hh)) continue;
+            if (!placeA(f, 3, hh)) continue;
             Prim g; g.k = 1; g.s = b2; g.col = 0x00000000; g.x0 = f.x0; g.x1 = f.x1; g.y0 = f.y0; g.y1 = f.y0 + v.textH; g.ctr = true;
             badges.push_back(f); tx.push_back(g);
             if (d.s == "SoT") { sotOk = true; sotDrawn.push_back(SotD{ w.s, w.e, w.dir }); }

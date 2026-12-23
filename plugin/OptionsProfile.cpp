@@ -119,7 +119,7 @@
 #ifndef OPF_RITHMIC
 #define OPF_RITHMIC 0   // (2.5.0, Rassul 2026-12-22 09:37 CT) 1 = the read from the Rithmic options stream + the IRT options feed (the tests; kept, off)
 #endif
-#define OPF_VERSION "3.1.4"   // (3.1.4, 2026-12-23 second opinion: Gemini, ChatGPT) the live trades file read in the second it was written in is read once more. (3.1.3, 2026-12-23 Rassul 10:49 CT) the zone runs to the last candle while it holds (OptLeftLogic 1.5.2). (3.1.2, 2026-12-23 Rassul 10:24 CT) the number beside a strike belongs to the longer bar (OptLeftLogic 1.5.1). (3.1.1, 2026-12-23 Rassul 10:11 CT) the read is under the Options title again (3.1.0 had it on the reinforcement column). (3.0.0, 2026-12-23 Rassul 08:53 / 08:54 / 09:09 "ok i'll go with your recommendation", options-profile-full-read.html) THE WRITING COLUMN (OptWriteLogic.h): calls and puts bought / sold at each strike since the high, from the live option trades of ES, NQ, gold and crude, and the full read on top (the answer, the key strike, the other side); the levels stay SPX / NDX. 2.9.1: the ratio and the width. (2.9.0, 2026-12-23 Rassul 07:07 / 07:13 "yes", "try databento") with the Reinforcement pane on the chart the two lines are the pane's (his live option trades; also gold), and this plugin hands it MenthorQ's Prism read (SPX / NDX) as the second opinion; without the pane as 2.8.1. was 2.8.1: (2.8.1, 2026-12-22 the full review Rassul asked for at 22:43) a file that cannot be opened for a moment no longer empties the column; nothing about the day's options after 3:00 PM; a chart switched to another symbol is cleared; a normal day's range is measured again once the candles are loaded; the study file names its chart. was "2.8.0"   // (2.8.0, 2026-12-22 Rassul 22:32 "yes" to the mockup) a down wave: "Dealers sell drops ?" / "Dealers: no help" from the ES / NQ options' own gamma (OptLiveLogic 2.1.0, the PZG row)
+#define OPF_VERSION "3.1.5"   // (3.1.5, 12:15 CT, Rassul 12:08 "check the alignment") the C / P pairs sit on the Options column's own rows, only its strikes; (3.1.4, 2026-12-23 second opinion: Gemini, ChatGPT) the live trades file read in the second it was written in is read once more. (3.1.3, 2026-12-23 Rassul 10:49 CT) the zone runs to the last candle while it holds (OptLeftLogic 1.5.2). (3.1.2, 2026-12-23 Rassul 10:24 CT) the number beside a strike belongs to the longer bar (OptLeftLogic 1.5.1). (3.1.1, 2026-12-23 Rassul 10:11 CT) the read is under the Options title again (3.1.0 had it on the reinforcement column). (3.0.0, 2026-12-23 Rassul 08:53 / 08:54 / 09:09 "ok i'll go with your recommendation", options-profile-full-read.html) THE WRITING COLUMN (OptWriteLogic.h): calls and puts bought / sold at each strike since the high, from the live option trades of ES, NQ, gold and crude, and the full read on top (the answer, the key strike, the other side); the levels stay SPX / NDX. 2.9.1: the ratio and the width. (2.9.0, 2026-12-23 Rassul 07:07 / 07:13 "yes", "try databento") with the Reinforcement pane on the chart the two lines are the pane's (his live option trades; also gold), and this plugin hands it MenthorQ's Prism read (SPX / NDX) as the second opinion; without the pane as 2.8.1. was 2.8.1: (2.8.1, 2026-12-22 the full review Rassul asked for at 22:43) a file that cannot be opened for a moment no longer empties the column; nothing about the day's options after 3:00 PM; a chart switched to another symbol is cleared; a normal day's range is measured again once the candles are loaded; the study file names its chart. was "2.8.0"   // (2.8.0, 2026-12-22 Rassul 22:32 "yes" to the mockup) a down wave: "Dealers sell drops ?" / "Dealers: no help" from the ES / NQ options' own gamma (OptLiveLogic 2.1.0, the PZG row)
 // was #define OPF_VERSION "2.7.0"   // (2.7.0, 2026-12-22 Rassul 21:06 "i think we need to come to a solution that only uses menthorQ", 21:14 "yes") the same two lines from MenthorQ alone: SPX / NDX puts sold v bought at the PS badge, calls above price (OptLiveLogic 2.0.0, the file's PZ rows from lra.mq_prism); the Databento file is no longer read
 // was #define OPF_VERSION "2.6.0"   // (2.6.0, 2026-12-22 Rassul 20:03 "go and then lets finalize the design") two lines under "Options": put writing + call buying from the live option trades (OptLiveLogic 1.0.0); the PS / CR text lines went (18:20 "it is just publicating")
 // was #define OPF_VERSION "2.5.0"   // (2.5.0, 2026-12-22 Rassul 09:55 CT "it should be looking for the most put interest int he retracement") both badges = the most total interest in the retracement (OptLeftLogic 1.4.0); 09:37 "we will stop using rithmic for options information and just stick with what we can get from menthorq": the Rithmic read and feed are off (OPF_RITHMIC 0)
@@ -896,7 +896,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         auto keep = [&](int l, int t, int r, int b) { return !(tblOn && bdk::hitsTable(tbl, l, t, r, b)); };
         auto parts = [&](int l, int t, int r, int b) { std::vector<std::vector<int> > v; bdk::Box out[4]; const int n = tblOn ? bdk::rectParts(tbl, bdk::mk(l, t, r, b), out) : 0;
             if (!tblOn) v.push_back(std::vector<int>{ l, t, r, b }); else for (int k = 0; k < n; ++k) v.push_back(std::vector<int>{ out[k].l, out[k].t, out[k].r, out[k].b }); return v; };
-        olp::HeadRead hr;
+        olp::HeadRead hr; owl::Rows wrows;
 #if !OPF_RITHMIC
         // (2.7.0) two lines (ES / NQ): are the puts at the PS badge sold, what do the calls above price do - MenthorQ's SPX / NDX rows and Prism. Without Prism:
         // only whether new puts build there. The other markets: no text, PS / CR on the profile. The dot: green = MenthorQ under 30 minutes old
@@ -906,10 +906,15 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         if (!stale && !S->sym.empty() && S->ctx.dir != 0 && S->tExt > 0) { std::string v; fromPane = bb::bbGet(bb::key("LRA_RFL_", S->sym, S->spb, S->chart), v) && rfl::decLines(v, now, S->tExt, S->ctx.dir, ra, rb); }
         S->paneOn = fromPane;
         try { writeRead(*S, now); } catch (...) { S->wOn = false; }
+        if (S->wOn && S->wr.ok && S->out.ok) {   // (3.1.5) the Options column's rows: the writing column's pairs sit on them
+            std::vector<double> rp; for (const olp::Row& r : S->out.rows) rp.push_back(r.px); const int bg0 = S->wr.key.put ? S->out.ps : S->out.cr;
+            wrows = owl::rowsOf(S->wr, rp, bg0 >= 0 && bg0 < (int)S->out.rows.size() ? S->out.rows[(size_t)bg0].px : std::numeric_limits<double>::quiet_NaN()); }
         if (S->wOn && S->wr.ok) {   // (3.0.0) the full read: the answer, a thin rule, the key strike, the other side; for a short the dealers' line stays under them
             auto col = [](int t) { return t > 0 ? olp::C_PUT : t < 0 ? olp::C_CALL : olp::C_TXT; }; const int mw = olp::colW(S->out) - 8;
             hr.lines.push_back(std::make_pair(S->wr.v, col(S->wr.tv)));
-            if (!S->wr.l1.empty()) { hr.sepAfter = 0; hr.lines.push_back(std::make_pair(firstFit(owl::shorter(S->wr.l1), 10, mw), col(S->wr.t1))); hr.lines.push_back(std::make_pair(firstFit(owl::shorter(S->wr.l2), 10, mw), olp::C_TXT)); }
+            if (!S->wr.l1.empty()) { hr.sepAfter = 0; auto badge = [&](bool put) { const int i = put ? S->out.ps : S->out.cr; return S->out.ok && i >= 0 && i < (int)S->out.rows.size() ? S->out.rows[(size_t)i].px : std::numeric_limits<double>::quiet_NaN(); };
+                const std::string l1 = owl::lineFor(S->wr, S->wr.key, S->wr.l1, wrows, badge(S->wr.key.put)), l2 = owl::lineFor(S->wr, S->wr.far, S->wr.l2, wrows, badge(S->wr.far.put));   // (3.1.5) a strike that is not the badge's is named
+                hr.lines.push_back(std::make_pair(firstFit(owl::shorter(l1), 10, mw), col(S->wr.t1))); hr.lines.push_back(std::make_pair(firstFit(owl::shorter(l2), 10, mw), olp::C_TXT)); }
             if (!stale && S->liveOn && S->live.ok && !S->live.l3.empty()) hr.lines.push_back(std::make_pair(S->live.l3, col(S->live.t3))); }
         else if (fromPane) {
             auto col = [](int t) { return t == 1 ? olp::C_PUT : t == -1 ? olp::C_CALL : t == 2 ? olp::C_AMBER : olp::C_TXT; };
@@ -946,7 +951,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             if (S->wOn && S->wr.ok && D.ok && S->out.ok && noData.empty()) {
                 if ((int)pane.right - S->wR < 320) S->wDraw = "pane too narrow";
                 else { for (const char* pre : { "LRA_RSB_", "LRA_ECR_" }) { std::string v; bb::Rect q; if (!S->sym.empty() && bb::bbGet(bb::key(pre, S->sym, S->spb, S->chart), v) && !v.empty() && bb::decBanner(v, -1, q) && q.l < S->wR && q.r > S->wL && q.t < (top + bot) / 2) S->wT = std::max(S->wT, q.b + 1); }
-                    WD = owl::column(S->wr, yOf, keep, S->wL, S->wT, bot, bg, parts, 10); S->wDraw = WD.ok ? "ok" : WD.why; } }
+                    WD = owl::column(S->wr, yOf, keep, S->wL, S->wT, bot, bg, parts, 10, wrows); S->wDraw = WD.ok ? "ok" : WD.why; } }
             if (!S->sym.empty()) { std::string v; if (WD.ok) { bb::Rect q; q.l = S->wL; q.t = S->wT; q.r = S->wR; q.b = bot; v = bb::encBanner(now, q); } bb::bbSet(bb::key("LRA_OWC_", S->sym, S->spb, S->chart), v); } }
         // the zone first (under the column): from the extreme candle to the last candle; (1.5.2) shorter only while price is through it
         if (S->out.ok && S->out.zone && !stale && S->iExt >= 0 && S->iExt < nb) {
@@ -987,6 +992,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: the read (IV, sold / bought at PS / CR and near the money, from the Rithmic stream), open interest and today's volume per strike (puts / calls), mV / mOI / mG, the PS / CR badges and the zone on the chart (MenthorQ).");
-    p->setVersion("3.1.4");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("3.1.5");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }

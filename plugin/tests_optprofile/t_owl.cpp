@@ -6,6 +6,7 @@ namespace mock { Feed feed; Host* current = nullptr; }
 #include "../OptionsProfile.cpp"
 #include <cstdio>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <sys/stat.h>
 static int fails = 0, checks = 0;
@@ -69,12 +70,30 @@ int main(int argc, char** argv)
     std::printf("  ES: %s [%s] [%s] [%s] col %s %d-%d top %d why %s\n", S->wOn ? "on" : "off", S->wr.v.c_str(), S->wr.l1.c_str(), S->wr.l2.c_str(), S->wDraw.c_str(), S->wL, S->wR, S->wT, S->wWhy.c_str());
     if (open) {
         CHECK(S->wOn && S->wr.written && S->wr.tv == 1 && S->wr.v == "Bullish: reinforced ?" && S->wr.l1 == "Puts written: Very Heavy 4.4x" && S->wr.l2 == "Calls bought: Moderate 2.3x");
-        CHECK(hasT(es, "Bullish: reinforced ?") && hasT(es, "Puts written: ") && hasT(es, "Calls bought: ") && !hasT(es, "Puts building") && hasT(es, "Since the high"));
+        CHECK(hasT(es, "Bullish: reinforced ?") && hasT(es, "7360 puts written: ") && hasT(es, "alls bought: ") && !hasT(es, "Puts building") && hasT(es, "Since the high"));
         const mock::Draw* pw = at(es, "PW 4.4x"), *cb = at(es, "CB 2.3x"); CHECK(pw && cb && pw->y > cb->y); CHECK(pw && (pw->color & 0xFFFFFF) == olp::C_PUT); CHECK(at(es, "7360") && at(es, "7380"));
         std::string v; bb::Rect q; CHECK(bb::bbGet(bb::key("LRA_OWC_", "ESH7", 180, "ES3"), v) && bb::decBanner(v, -1, q) && q.r - q.l == owl::W && q.l == S->wL && q.t == S->wT);
         bool in = true; std::vector<const mock::Draw*> tx; for (const auto& d : es.draws) if (d.type == "text" && d.x >= S->wL && d.x < S->wR) tx.push_back(&d);
         for (const auto* d : tx) if (d->x < S->wL + 3 || d->x > S->wR - 3) in = false;
         CHECK(in && tx.size() >= 16);
+        // (3.1.5, Rassul 12:08 "check the alignment") every C / P pair sits on a row of the Options column, one pair a row, no strike that column does not have
+        {   std::vector<int> ly, cy, py; std::set<int> used; for (const auto& d : es.draws) { if (d.type != "text") continue; if (d.x < S->wL && d.x > S->wL - 10 && d.text.size() == 4 && d.text[0] == '7') ly.push_back(d.y);
+                if (d.x == S->wL + 3 && d.text == "C") cy.push_back(d.y); if (d.x == S->wL + 3 && d.text == "P") py.push_back(d.y); }
+            CHECK(cy.size() == py.size() && cy.size() >= 4 && cy.size() <= ly.size());
+            for (size_t i = 0; i < cy.size() && i < py.size(); ++i) { const int m = (cy[i] + py[i]) / 2; CHECK(py[i] - cy[i] == 2 * owl::DY && std::find(ly.begin(), ly.end(), m) != ly.end() && used.insert(m).second); }
+            int lab = 0; for (const auto& d : es.draws) if (d.type == "text" && d.x >= S->wL + 90 && d.x <= S->wR && d.text.size() == 4 && d.text.substr(0, 2) == "73") ++lab; CHECK(lab == (int)cy.size());   // every pair says its strike
+            std::printf("  aligned: %d pairs on %d rows\n", (int)cy.size(), (int)ly.size()); }
+        {   // the mapping alone: SPX at every offset from the future's strikes, NDX (10 apart) under NQ's 25s, gold with the fund's strikes between
+            owl::Read r; for (int i = 0; i < 20; ++i) { owl::Strike z; z.k = 7350 + 5 * i; r.s.push_back(z); }
+            for (int bad = 0; bad < 2; ++bad) for (double off = -2.5; off <= 2.5001; off += 0.05) { std::vector<double> px; for (int i = 4; i < 12; ++i) px.push_back(std::round(7350 + 5 * i + off + 0.045 * i)); r.key.i = bad ? 7 : -1; const double bg = bad ? px[off > 0.3 ? 2 : 3] : std::numeric_limits<double>::quiet_NaN();
+                const owl::Rows w = owl::rowsOf(r, px, bg); std::set<double> u; int n = 0; for (const owl::Strike& z : r.s) { if (w.outside(z.k)) continue; const double a = w.at(z.k); ++n; CHECK(std::fabs(a - z.k) <= 4.6 && std::find(px.begin(), px.end(), a) != px.end()); u.insert(a); }
+                CHECK((int)u.size() == n && n >= 7 && n <= 8); if (bad && std::fabs(bg - 7385) <= 3.5) CHECK(w.at(7385) == bg); }
+            r.key.i = -1;
+            owl::Read nq; for (int i = 0; i < 10; ++i) { owl::Strike z; z.k = 27800 + 25 * i; nq.s.push_back(z); } std::vector<double> nd; for (int i = 0; i < 20; ++i) nd.push_back(27833.3 + 10.03 * i); const owl::Rows w = owl::rowsOf(nq, nd);
+            for (const owl::Strike& z : nq.s) if (!w.outside(z.k)) CHECK(std::fabs(w.at(z.k) - z.k) <= 6.1);
+            owl::Read g; for (int i = 0; i < 10; ++i) { owl::Strike z; z.k = 3600 + 5 * i; g.s.push_back(z); } const owl::Rows gw = owl::rowsOf(g, std::vector<double>{ 3600, 3605, 3606.2, 3610, 3615, 3617.1, 3620 }); CHECK(gw.at(3605) == 3605 && gw.at(3610) == 3610 && gw.outside(3625) && !gw.outside(3600));
+            CHECK(owl::named("Calls sold 13.1x, not new", 7450) == "7450 calls sold 13.1x, not new" && owl::named("Puts bought: Light 1.3x", 7350) == "7350 puts bought: Light 1.3x" && owl::named("Few calls traded", 7450) == "Few calls traded at 7450" && owl::ratioText(29) == "10x+" && owl::ratioText(9.94) == "9.9x");
+            CHECK(!owl::rowsOf(g, std::vector<double>()).on() && owl::Rows().at(5) == 5 && !owl::Rows().outside(5)); }
         // the RS box above it: the column starts under it, the Options column stays at the top
         { bb::Rect rs; rs.l = S->wL; rs.t = 0; rs.r = S->wL + 490; rs.b = 68; bb::bbSet(bb::key("LRA_RSB_", "ESH7", 180, "ES3"), bb::encBanner(opfNowMs() - 600000, rs)); } again(x, es); CHECK(S->wT == 69 && S->wDraw == "ok" && S->ecBottom == 0);
         for (const auto& d : es.draws) if (d.type == "box" && d.x >= S->wL && d.r <= S->wR + 1 && d.y < 69) CHECK(false);
@@ -95,7 +114,7 @@ int main(int argc, char** argv)
         std::vector<Tr> H = W; H[0].sold = 200; H[0].bought = 900; write("GC", "GCG7", H); again(x, gc); CHECK(G->wr.t1 == -1 && G->wr.l1.find("Puts bought: ") == 0 && G->wr.tv == 0);
         mock::current = &cl; cyc(x, cl); again(x, cl); OPState* C = static_cast<OptionsProfile*>(x)->slot_.get(x, false); CHECK(C && C->wOn && C->wr.written && C->wr.tv == 0);
         cyc(x, es); CHECK(S->wOn && S->wr.tv == 1);
-        std::ifstream sf((flex + "OptionsProfile.status-ES-180-ESH7.txt").c_str()); std::stringstream ss; ss << sf.rdbuf(); CHECK(ss.str().find("WRITE,1.1.1,on,ok,Bullish: reinforced ? | ") != std::string::npos);
+        std::ifstream sf((flex + "OptionsProfile.status-ES-180-ESH7.txt").c_str()); std::stringstream ss; ss << sf.rdbuf(); CHECK(ss.str().find("WRITE,1.1.2,on,ok,Bullish: reinforced ? | ") != std::string::npos);
         // the down wave is the mirror: calls sold at the key strike = bearish, red
         { const std::string pk = bb::key("LRA_PBX_", es.symbol, es.seconds, es.chart); std::string old; bb::bbGet(pk, old); const auto bars = es.bars; int hb = 0; for (int i = 0; i < 80; ++i) if (es.bars[(size_t)i].high > 7386) hb = i;
           es.bars[(size_t)hb].high = 7372; es.bars[(size_t)hb].low = 7350; es.bars[(size_t)hb - 5].high = 7392;

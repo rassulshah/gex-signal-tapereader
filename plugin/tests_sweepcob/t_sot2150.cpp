@@ -20,7 +20,7 @@ static swc::View view(const swc::Engine& E, int n) { swc::View v; v.l = 0; v.r =
     v.textW = [](const std::string& s) { return (int)s.size() * 7; }; v.lastX = 1590; v.gate = [](long long, int) { return true; }; return v; }
 static int cnt(const std::vector<swc::Prim>& P, const char* s, int bar = -1) { int n = 0; for (const swc::Prim& p : P) if (p.k == 1 && p.s == s && (bar < 0 || p.bar == bar || p.bar < 0)) ++n; return n; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.15.2", "Price Wave 2.15.2");
+    chk(std::string(swc::VERSION) == "2.15.3", "Price Wave 2.15.3");
     const std::vector<swc::Bar> B = load("es3m_1222.txt"); chk(B.size() == 3115, "fixture ES 3-minute Dec 13 5 PM - Dec 22 10:45 AM"); if (B.size() < 3000) return 1;
     const swc::Engine E = eng(B, B.size());
     // his example

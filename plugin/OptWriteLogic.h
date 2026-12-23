@@ -1,4 +1,5 @@
-// OptWriteLogic.h 1.1.1 (2026-12-23, lsOptionsProfile 3.1.1; 1.1.0 had the read on top of this column for 5 minutes, Rassul 10:11 CT "put it back below the options area because that is wehere we have room") - THE WRITING COLUMN beside the Options column: who sold and who bought the calls and the puts at each
+// OptWriteLogic.h 1.1.2 (2026-12-23 12:15 CT, lsOptionsProfile 3.1.5: Rassul 12:08 "check the alignment" - each C / P pair sits on the Options column's own row [the future's 7410 beside SPX's 7411 was 8 px lower],
+// and only the strikes that column shows; 1.1.1, lsOptionsProfile 3.1.1; 1.1.0 had the read on top of this column for 5 minutes, Rassul 10:11 CT "put it back below the options area because that is wehere we have room") - THE WRITING COLUMN beside the Options column: who sold and who bought the calls and the puts at each
 // strike since the pullback's high (a down wave: since its low), from the live option trades (his Databento plan; lra.options_live -> LRA-OptLive-<MKT>.csv),
 // and the full read on top.
 // Rassul 2026-12-23: 08:07 CT "im wonding if it is better to add another column to the options profile instead", 08:12 "we need to consider put writing , callwriting ,
@@ -16,12 +17,13 @@
 //            gold and crude (no proven help: 9 of 20 v 48%, 24 of 37 v 60%); anything else "Not reinforced"
 // SDK-free; tests_optprofile/t_owl.cpp.
 #pragma once
+#include <limits>
 #include "OptLeftLogic.h"
 #include "ReinforceLogic.h"
 
 namespace owl {
 
-static const char* const VERSION = "1.1.1";
+static const char* const VERSION = "1.1.2";
 static const int W = 128, BAR_MAX = 46, BAR_X = 21, HALF = 4, DY = 7, GAP = 30, HEAD_H = 22;   // GAP = the smallest distance between two rows
 static const unsigned C_NONE = 0x005B6470;       // traded, but no side known
 
@@ -39,12 +41,14 @@ struct Read {
 };
 
 inline std::string code(const Side& d) { return d.few || d.lead == 0 || !d.isNew ? std::string() : std::string(d.put ? "P" : "C") + (d.lead > 0 ? "W" : "B"); }
+// (1.1.2) a ratio of 10 and more is a handful of contracts against none: "10x+"
+inline std::string ratioText(double v) { return v >= 9.95 ? std::string("10x+") : rfl::xText(v); }
 inline std::string words(const Side& d)
 {
     const std::string S = d.put ? "Puts" : "Calls"; if (d.i < 0 || d.few) return "Few " + std::string(d.put ? "puts" : "calls") + " traded";
-    const double v = rfl::lead(d.x); if (d.lead == 0) return S + " even: " + rfl::xText(v);
-    if (!d.isNew) return S + (d.lead > 0 ? " sold " : " bought ") + rfl::xText(v) + ", not new";
-    return S + (d.lead > 0 ? " written: " : " bought: ") + rfl::sizeWord(v) + " " + rfl::xText(v);
+    const double v = rfl::lead(d.x); if (d.lead == 0) return S + " even: " + ratioText(v);
+    if (!d.isNew) return S + (d.lead > 0 ? " sold " : " bought ") + ratioText(v) + ", not new";
+    return S + (d.lead > 0 ? " written: " : " bought: ") + rfl::sizeWord(v) + " " + ratioText(v);
 }
 inline int sideOf(double x, int was) { return x >= (was > 0 ? rfl::KEEP_X : rfl::WRITE_X) - 1e-9 ? 1 : x <= 1 / (was < 0 ? rfl::KEEP_X : rfl::WRITE_X) + 1e-9 ? -1 : 0; }
 
@@ -90,8 +94,36 @@ inline std::vector<std::string> shorter(const std::string& t)
 
 // the column: L = its left edge, [top, bot) = its height, yOf = the chart's y of a price, keep = false on something that must stay visible, parts = the pieces of the
 // background that may be painted
+// (1.1.2) the Options column's rows (their chart prices, low to high; SPX / NDX strikes come rounded to whole points) and the row a strike belongs to. One shift for all strikes:
+// the badge (PS, a down wave CR) and the key strike side by side when they are the same level (within 0.7 of a strike distance), else the middle distance to the nearest rows.
+// No row near = the strike's own price; outside() = a strike the Options column does not reach
+struct Rows { std::vector<double> px; double g = 0, shift = 0; bool on() const { return px.size() >= 2 && g > 0; }
+    static double nearest(const std::vector<double>& v, double x) { const auto it = std::lower_bound(v.begin(), v.end(), x); if (it == v.end()) return v.back(); if (it == v.begin()) return *it; return *it - x < x - *(it - 1) ? *it : *(it - 1); }
+    bool outside(double k) const { return on() && (k + shift < px.front() - 0.4 * g || k + shift > px.back() + 0.4 * g); }
+    double at(double k) const { if (!on()) return k; const double a = nearest(px, k + shift); if (std::fabs(a - k - shift) <= 0.4 * g + 1e-6) return a; const double b = nearest(px, k); return std::fabs(b - k) <= 0.5 * g + 1e-6 ? b : k; } };
+inline Rows rowsOf(const Read& R, std::vector<double> px, double badge = std::numeric_limits<double>::quiet_NaN())
+{
+    Rows o; std::sort(px.begin(), px.end()); if (px.size() < 2 || R.s.size() < 2) return o; double g = 1e300;
+    for (size_t i = 1; i < px.size(); ++i) if (px[i] - px[i - 1] > 1e-9) g = std::min(g, px[i] - px[i - 1]);
+    for (size_t i = 1; i < R.s.size(); ++i) if (R.s[i].k - R.s[i - 1].k > 1e-9) g = std::min(g, R.s[i].k - R.s[i - 1].k);
+    if (!(g < 1e299)) return o; o.px = px; o.g = g;
+    if (std::isfinite(badge) && R.key.i >= 0 && std::fabs(badge - R.s[(size_t)R.key.i].k) <= 0.7 * g + 1e-6) { o.shift = badge - R.s[(size_t)R.key.i].k; return o; }
+    std::vector<double> d; for (const Strike& z : R.s) if (z.k >= px.front() - g / 2 && z.k <= px.back() + g / 2) d.push_back(Rows::nearest(px, z.k) - z.k);
+    if (!d.empty()) { std::sort(d.begin(), d.end()); o.shift = d[d.size() / 2]; if (std::fabs(o.shift) > 0.6 * g) o.shift = 0; } return o;
+}
+// (Rassul 12:15 "double check for all the markets and make sure it makes sense") a line about a strike that is not the PS / CR badge beside it says which one: gold's PS was 3610 (GC + GLD), its trades were read at
+// 3615, the future's own most put interest: "3615 puts bought 2.8x, not new"; the calls over a new high: "7450 calls sold ..."
+inline std::string named(const std::string& t, double k)
+{
+    if (t.compare(0, 4, "Few ") == 0) return t + " at " + olp::strikeText(k);
+    return t.compare(0, 5, "Calls") == 0 || t.compare(0, 4, "Puts") == 0 ? olp::strikeText(k) + (t[0] == 'C' ? " c" : " p") + t.substr(1) : t;
+}
+inline std::string lineFor(const Read& R, const Side& d, const std::string& t, const Rows& w, double badge)
+{
+    if (d.i < 0 || t.empty()) return t; const double k = R.s[(size_t)d.i].k; return std::isfinite(badge) && std::fabs((w.on() ? w.at(k) : k) - badge) < 1e-6 ? t : named(t, k);
+}
 inline olp::Draw column(const Read& R, const std::function<int(double)>& yOf, const std::function<bool(int, int, int, int)>& keep, int L, int top, int bot, unsigned bg,
-                        const std::function<std::vector<std::vector<int> >(int, int, int, int)>& parts, int fs = 10)
+                        const std::function<std::vector<std::vector<int> >(int, int, int, int)>& parts, int fs = 10, const Rows& rows = Rows())
 {
     olp::Draw d; d.l = L; d.r = L + W; if (!R.ok) { d.why = R.why; return d; } if (bot - top < HEAD_H + 60) { d.why = "no room under the RS box"; return d; }
     auto rect = [&](int l, int t, int r, int b, unsigned c) { if (r <= l || b <= t) return; olp::Item i; i.k = 0; i.l = l; i.t = t; i.r = r; i.b = b; i.col = i.fill = c; d.items.push_back(i); };
@@ -102,19 +134,20 @@ inline olp::Draw column(const Read& R, const std::function<int(double)>& yOf, co
         olp::Item r; r.k = 2; r.l = L; r.r = L + W - 1; r.t = r.b = top + HEAD_H - 1; r.col = olp::C_SEP; d.items.push_back(r); }
     // the rows: the key strike, the far one, then the busiest first, 30 px apart at least
     struct V { int y, i; double n; }; std::vector<V> all, on; const int y0 = top + HEAD_H + DY + HALF + 3, y1 = bot - DY - HALF - 3;
-    for (size_t i = 0; i < R.s.size(); ++i) { V q; q.y = yOf(R.s[i].k); q.i = (int)i; q.n = R.s[i].p.n + R.s[i].c.n; if (q.y < y0 || q.y > y1 || !keep(L, q.y - DY - HALF - 3, L + W, q.y + DY + HALF + 3)) { ++d.hidden; continue; }
+    for (size_t i = 0; i < R.s.size(); ++i) { V q; if (rows.outside(R.s[i].k) && (int)i != R.key.i && (int)i != R.far.i) continue; q.y = yOf(rows.at(R.s[i].k)); q.i = (int)i; q.n = R.s[i].p.n + R.s[i].c.n; if (q.y < y0 || q.y > y1 || !keep(L, q.y - DY - HALF - 3, L + W, q.y + DY + HALF + 3)) { ++d.hidden; continue; }
         const int r = q.i == R.key.i ? 2 : q.i == R.far.i ? 1 : 0; if (!r && q.n < 1) continue; if (r) q.n = 1e15 * r; all.push_back(q); }
     std::stable_sort(all.begin(), all.end(), [](const V& a, const V& b) { return a.n > b.n; });
     double mx = 0; for (const V& q : all) { bool ok = true; for (const V& o : on) if (std::abs(o.y - q.y) < GAP) ok = false; if (!ok) { ++d.hidden; continue; } on.push_back(q); mx = std::max(mx, std::max(R.s[(size_t)q.i].p.n, R.s[(size_t)q.i].c.n)); }
-    for (const V& q : on) { const Strike& s = R.s[(size_t)q.i]; ++d.shown;
+    for (const V& q : on) { const Strike& s = R.s[(size_t)q.i]; ++d.shown; bool tagged = false;
         for (int c = 0; c < 2; ++c) { const bool put = c == 1; const Flow& f = put ? s.p : s.c; const int y = q.y + (put ? DY : -DY), x = L + BAR_X;
             text(L + 3, y, put ? "P" : "C", olp::C_MUT, false, 0, fs);
             if (f.n >= 1 && mx > 0) { const int len = std::max(3, (int)std::lround(f.n / mx * BAR_MAX)); const double t = f.sold + f.bought, g = put ? f.sold : f.bought;
                 if (t < 0.5) rect(x, y - HALF, x + len, y + HALF, C_NONE); else { const int m = (int)std::lround(len * g / t); rect(x, y - HALF, x + m, y + HALF, olp::C_PUT); rect(x + m, y - HALF, x + len, y + HALF, olp::C_CALL); } }
             const Side* e = q.i == R.key.i && R.key.put == put ? &R.key : q.i == R.far.i && R.far.put == put ? &R.far : nullptr;
-            if (!e) continue;
-            if (!e->few) { const std::string cd = code(*e); const unsigned col = e == &R.key && R.t1 != 0 && !cd.empty() ? (R.t1 > 0 ? olp::C_PUT : olp::C_CALL) : olp::C_TXT; text(L + W - 3, y, (cd.empty() ? std::string() : cd + " ") + rfl::xText(rfl::lead(e->x)), col, true, 1, fs); }
+            if (!e) continue; tagged = true;
+            if (!e->few) { const std::string cd = code(*e); const unsigned col = e == &R.key && R.t1 != 0 && !cd.empty() ? (R.t1 > 0 ? olp::C_PUT : olp::C_CALL) : olp::C_TXT; text(L + W - 3, y, (cd.empty() ? std::string() : cd + " ") + ratioText(rfl::lead(e->x)), col, true, 1, fs); }
             text(L + W - 3, q.y + (put ? -DY : DY), olp::strikeText(s.k), olp::C_MUT, false, 1, fs); }   // the strike on the row's other line
+        if (!tagged) text(L + W - 3, q.y, olp::strikeText(s.k), olp::C_MUT, false, 1, fs);   // (1.1.2, Rassul 12:15 "double check for all the markets and make sure it makes sense") every pair says its strike: on NQ the Options column shows only the badges' strikes
     }
     d.ok = true; return d;
 }
