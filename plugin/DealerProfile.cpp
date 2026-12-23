@@ -192,7 +192,7 @@ static const bool DP_LVP = true;   // (2.98.0) the Levels Profile (false = the 2
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.99.1";   // (2.99.1, 2026-12-22 evening) PS / CR within half a normal day's range of price, not 8 strike steps (KeyOptLogic 1.3.0)
+static const char* DP_VERSION = "2.99.2";   // (2.99.2, 2026-12-22 review) the same contract rule as the Options Profile: in GC / ES / NQ a gap under a quarter of the expected move is timing, not a roll. was "2.99.1";   // (2.99.1, 2026-12-22 evening) PS / CR within half a normal day's range of price, not 8 strike steps (KeyOptLogic 1.3.0)
 // was "2.99.0";   // (2.99.0, Rassul 2026-12-22 09:29 CT "there should be 1 put support and 1 cr and then they are mentioned in the read on top") one PS and one CR on the Levels Profile, both always in its read; was "2.98.0": (2.98.0, Rassul 2026-12-21 16:30-17:11 CT "redesign the levels profile so it is similar to the options profile but with key levels" ... "this looks correct ... build"; mockup levels-profile-step2.html) THE LEVELS PROFILE (LevelsProfLogic.h 1.0.0): the Key Levels column 150 -> 250 px is the Options Profile mirrored - every MenthorQ strike on screen as a row (calls / puts bars, open interest dark + today bright, pointing toward price; the amount on the strike's side; PS / CR + ratio on the key levels that qualify (KeyOptLogic); V>OI only on those rows; mOI) with the key level names on their strike rows, no strike numbers (the price axis). Without a fresh MenthorQ grid the 2.97.0 badges are drawn as before.
 // was static const char* DP_VERSION = "2.97.0";   // (2.97.0, Rassul 2026-12-21 14:23-14:48 CT "do you already identify put and call interest at major key levels ?" -> "show mockup" -> "just keep PS and CR" -> "are you also checking around the level" -> his pick "B: on line 2" -> "you can also have indications like V>OI, in smaller font and abreviate the amount"; mockup key-levels-psl-crl-mockup.html) KeyOptLogic 1.0.0: under a key level's badge a second line "PS 9.6x 31k V>OI" (green, put interest at a level under price) / "CR 1.6x 7.3k" (red, call interest above price) when the biggest strike within one strike step is 1.5x+ the typical strike (OI + today's volume, MenthorQ, all expiries)
 // was static const char* DP_VERSION = "2.96.0";   // (2.96.0, Rassul 2026-12-20 22:29 CT "did you reduce the size of the liqudity column yet ?" - the plan "can both be the same and be around 150 each ?  adjust the lqiudity and levels badges as needed", mockup column-widths v2) the Key Levels column 150 px (was 170); a merged row that does not fit keeps its first name(s) and says so with "+" ("ONL+" for ONL/LonLO), the price never cut
@@ -884,7 +884,10 @@ void DealerProfile::alignContract()
     // SYMBOL uses the size rule in dl::offsetFor (a gap under a quarter of the expected move is snapshot noise, not a contract).
     if (!D.chartSym.empty() && dl::sameContract(root, D.chartSym)) return;                   // same contract (or continuous): off = 0
     float o = 0;
-    if (dl::offsetFor(c, D.px, o, D.chartSym.empty() ? D.em : 0.0f)) off = o;
+    // (2.99.2, review) with another contract's label too, where a roll spread is far bigger than the timing noise (GC ~30 v 4-6, ES ~60, NQ ~250): the Options
+    // Profile's rule since 2.3.0 - else the same strike was drawn 2.5 points apart on the two while MenthorQ's label was still the old month
+    const bool noiseRule = D.chartSym.empty() || mkt == "GC" || mkt == "ES" || mkt == "NQ";
+    if (dl::offsetFor(c, D.px, o, noiseRule ? D.em : 0.0f)) off = o;
 }
 
 short DealerProfile::yOf(float price) { PNT p; p.set(lastBar, price); return p.v; }
@@ -3843,6 +3846,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.99.1");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("2.99.2");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }

@@ -1,4 +1,4 @@
-// t_oll.cpp - OptLiveLogic.h 2.1.0: g++ -std=c++17 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I.. t_oll.cpp
+// t_oll.cpp - OptLiveLogic.h 2.1.1: g++ -std=c++17 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I.. t_oll.cpp
 #include "OptLiveLogic.h"
 #include <limits>
 static int fails = 0, n = 0;
@@ -65,6 +65,8 @@ int main()
         Mk w; w.add(at(12, 45), { 0, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0 }); w.add(at(13, 20), { 0, 2000, 0, 0, 0, 0, 0 }, { 0, 1000, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 1000, 0 }, { 0, 0, 0, 0, 0, -10, 0 });
         C(rd(w, 20, 1.5, NAN, 0, true, at(13, 22), -1, 7390, 7372).l1 == "Calls building" && rd(w, 20, 1.5, NAN, 0, true, at(13, 22), -1, 7390, 7372).l2 == "Put writing: Heavy 3.0x ?" && rd(w, 20, 1.5, NAN, 0, true, at(13, 22), -1, 7390, 7372).t2 == 1, "puts sold under price in a down wave: green"); C(rd(w, 0, 0, NAN, 0, true, at(13, 22), -1, 7390, 7372).l1 == "No new calls", "none"); }
     {   Mk m; m.src = "NDX"; m.pair(60, 32, 100, -20); C(rd(m).written && rd(m).aSide == 1, "NDX: 50 at the strike, 100 above"); m.src = "SPX"; C(!rd(m).written && rd(m).l2 == "Few calls", "SPX needs more"); }
+    {   // (2.1.1, review) after 3:00 PM the day's options are gone: a 2:59 grid says nothing at 3:01
+        Mk m; m.pair(3000, 1000, 5000, -850); oll::Feed F = m.feed(); const long long t = F.g.back().t, d = t / 86400 * 86400; F.g.back().t = d + 53940; C(oll::fresh(F, d + 54000), "3:00:00"); C(!oll::fresh(F, d + 54060), "3:01 PM"); C(!oll::fresh(F, d + 54540), "3:09 PM"); }
     {   // (2.1.0) the dealers line: a down wave, market hours, the future's own gamma at most 30 minutes old
         auto g = [](const char* row, int dir, long long now, bool was = false, bool prism = false) { Mk m; if (prism) m.pair(3000, 1000, 5000, 850); oll::Feed F = Mk::parse(m.text() + row); return oll::build(F, dir, 7390, true, 5, 2, at(12, 48), 7372, 60, 0, now, NAN, 0, was); };
         const char* s = "PZG|48000|2026-12-23|-0.4500\n"; oll::Read r = g(s, -1, at(13, 22)); C(r.ok && r.l3 == "Dealers sell drops ?" && r.t3 == -1 && r.l1 == "Calls building ?", r.l3.c_str()); C(g(s, 1, at(13, 22)).l3.empty(), "an up wave: no line");

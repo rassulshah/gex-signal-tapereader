@@ -323,7 +323,7 @@ int main(int argc, char** argv)
     { std::string d = UP; mkdir(d.c_str(), 0700); }
     for (const char* n : { "MenthorQLevels.csv", "LRA-Levels-ES.csv", "LRA-Touch-ES.csv" }) put(n, slurp(D + "/" + n));
     {   const std::string src = slurp("DealerProfile.cpp"), lp = slurp("LimitProfile.cpp"); const std::string sv = std::string("p->setVersion(\"") + DP_VERSION + "\")";
-        check(src.find(sv) != std::string::npos && lp.find(sv) != std::string::npos && std::string(dprset::PLUGIN_VERSION) == std::string(DP_VERSION) && std::string(DP_VERSION) == "2.99.1", std::string("versions agree: ") + DP_VERSION); }
+        check(src.find(sv) != std::string::npos && lp.find(sv) != std::string::npos && std::string(dprset::PLUGIN_VERSION) == std::string(DP_VERSION) && std::string(DP_VERSION) == "2.99.2", std::string("versions agree: ") + DP_VERSION); }
     dpGHoldSec() = 0; dpaudit::statusMinGapSec() = 0;
     std::vector<klv::Merged> lv;
     lv.push_back(klv::Merged{ "PWL", 7760.25, false }); lv.push_back(klv::Merged{ "PFL/PDL/S1", 7834.5, false }); lv.push_back(klv::Merged{ "PDH/R2", 7863.25, false });
@@ -393,6 +393,11 @@ int main(int argc, char** argv)
         check(cA.lvpOn && textOp(OA, "Levels"), "chart A keeps its Levels Profile after chart B drew");
         CUR = &b; X.destroy(); CUR = &a; X.destroy();
     }
+    // ---- 5. (2.99.2, review) the chart on the next month while the file still names the old one: a small gap is timing (as the Options Profile), a roll spread shifts the strikes
+    for (int roll = 0; roll < 2; ++roll) {
+        PW = 2400; dealerWithGrid("2026-10-13", 53700); Chart r = loadBars("14:57", "ESH7", "ESH7", roll ? 60.0f : 2.5f); DealerProfile X; prime(X, r, "ES", &lv);
+        drawOn(X, r, "ES 3m #R"); drawOn(X, r, "ES 3m #R"); CUR = &r; X.loadHostState(); std::printf("  roll %d: offset %.2f\n", roll, (double)X.off);
+        check(roll ? X.off > 40.0f && X.off < 80.0f : X.off == 0.0f, roll ? "a roll spread shifts the strikes" : "a 2.5 point gap does not"); X.destroy(); }
     std::printf("RESULT %d passed, %d failed\n", PASSES, FAILS);
     return FAILS ? 1 : 0;
 }

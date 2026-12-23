@@ -1,4 +1,5 @@
-// OptLiveLogic.h 2.1.0 (2026-12-22, Options Profile 2.8.0) - the lines under "Options" from MenthorQ alone: are the puts at the pullback's put support
+// OptLiveLogic.h 2.1.1 (2026-12-22, Options Profile 2.8.1; review: nothing about the day's options after they expired at 3:00 PM)
+// 2.1.0 (2026-12-22, Options Profile 2.8.0) - the lines under "Options" from MenthorQ alone: are the puts at the pullback's put support
 // SOLD, and what do the calls above price do. SPX for the ES charts, NDX for the NQ charts.
 // Rassul 2026-12-22: 21:06 CT "i think we need to come to a solution that only uses menthorQ", 21:14 "yes"; before that 18:20 "i want to identify put writing
 // and then classify its magnitude and have somehting to compare with", 18:55 "so should i just stick with two lines , 1 for put writing and 1 for pro customer
@@ -32,7 +33,7 @@
 
 namespace oll {
 
-static const char* const VERSION = "2.1.0";
+static const char* const VERSION = "2.1.1";
 static const size_t MAX_K = 200, MAX_G = 200;
 static const double NEW_PCT = 2.0, WRITE_X = 1.2, KEEP_X = 1.1, PX_TOL = 0.0002, K_TOL = 1.01, ONE_WAY_MAX = 0.9, COUNT_ERR = 0.04, SHORT_G = -0.20, SHORT_KEEP = -0.17;
 static const long long GAMMA_AGE = 30 * 60;
@@ -81,7 +82,7 @@ inline void parseLine(Feed& F, const std::string& ln)
 inline long long maxAge(const std::string& src) { return src == "NDX" ? 25 * 60 : 12 * 60; }
 inline bool fresh(const Feed& F, long long nowKey)
 {
-    if (!F.ok() || nowKey <= 0) return false;
+    if (!F.ok() || nowKey <= 0 || nowKey % 86400 > 54000) return false;   // (2.1.1, review) the day's options are gone after 3:00 PM: a 2:59 grid says nothing at 3:10
     const long long t = F.g.back().t, age = nowKey - t; if (age < -300 || nowKey / 86400 != t / 86400) return false;
     return age <= maxAge(F.src);
 }

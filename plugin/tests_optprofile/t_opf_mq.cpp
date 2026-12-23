@@ -1,4 +1,4 @@
-// t_opf_mq.cpp -- lsOptionsProfile 2.8.0 as it ships (OPF_RITHMIC 0) on the mock SDK: the ES dealer file with the SPX chain (2026-12-22 2:52 PM, times moved
+// t_opf_mq.cpp -- lsOptionsProfile 2.8.1 as it ships (OPF_RITHMIC 0) on the mock SDK: the ES dealer file with the SPX chain (2026-12-22 2:52 PM, times moved
 // to now), the read at the top from those rows, a second chart (GC, the future's own chain) on the same DLL, a file that goes away.
 // g++ -std=c++17 -DLSPERF_FAKE -fsanitize=address,undefined -Wall -Wextra -Werror -Wno-unknown-pragmas -Wno-delete-non-virtual-dtor -Imock -I.. t_opf_mq.cpp
 #include "irtsdk.h"
@@ -67,7 +67,7 @@ int main(int argc, char** argv)
     file(nk - 120, 3000, 1000, 5000, -850, "SPX", false); again(x, es, S);
     std::printf("  Prism: strike %.2f [%s] [%s] why %s range %.2f grids %zu\n", S->live.k, S->live.l1.c_str(), S->live.l2.c_str(), S->liveWhy.c_str(), S->adr, S->P.g.size());
     CHECK(S->liveOn && S->live.written && S->live.k == kb && hasT(es, "Put writing: ") && hasT(es, "2.0x ?") && hasT(es, "Call buying: ") && !hasT(es, "uts building") && hasT(es, "SPX since ") && !hasT(es, "PZ"));
-    {   std::ifstream f(flex + "OptionsProfile.status-ES-180-ESH7.txt"); std::stringstream b; b << f.rdbuf(); CHECK(b.str().find("LIVE,2.1.0,on,ok,Put writing: Moderate 2.0x ? | Call buying: Light 1.4x ?") != std::string::npos && b.str().find("Prism SPX 2 grids") != std::string::npos); }
+    {   std::ifstream f(flex + "OptionsProfile.status-ES-180-ESH7.txt"); std::stringstream b; b << f.rdbuf(); CHECK(b.str().find("LIVE,2.1.1,on,ok,Put writing: Moderate 2.0x ? | Call buying: Light 1.4x ?") != std::string::npos && b.str().find("Prism SPX 2 grids") != std::string::npos); }
     std::string logf; {   std::FILE* pp = popen(("ls " + flex + "LRA-OptReadMQ-ES-180-*.csv 2>/dev/null").c_str(), "r"); char b[300] = { 0 }; if (pp) { if (std::fgets(b, sizeof b, pp)) logf = b; pclose(pp); } while (!logf.empty() && logf.back() == '\n') logf.pop_back(); }
     auto lines = [&]() { std::ifstream f(logf); std::string l; int c = 0; while (std::getline(f, l)) ++c; return c; };
     CHECK(!logf.empty()); const int l0 = lines(); CHECK(l0 >= 1 && l0 <= 2); again(x, es, S); again(x, es, S); CHECK(lines() == l0 || lines() == l0 + 1);   // the same state is written once (the first one can wait 20 s for the file)
@@ -86,8 +86,17 @@ int main(int argc, char** argv)
         CHECK(S->ctx.dir < 0 && S->live.dir < 0); if (rth) CHECK(hasT(es, "Dealers sell drops ?")); if (out) CHECK(!hasT(es, "Dealers"));
         gam("0.1200"); again(x, es, S); if (rth) CHECK(hasT(es, "Dealers: no help") && !hasT(es, "sell drops")); if (out) CHECK(!hasT(es, "Dealers")); }
     std::remove(logf.c_str());
-    std::remove((flex + "LRA-Dealer-ES.csv").c_str()); S->checkMs = S->liveMs = -100000; cyc(x, es);
-    CHECK(S->src.empty() && S->top.ps.empty() && !hasT(es, "building") && hasT(es, "no MenthorQ options data"));
+    {   // (2.8.1, review) the file cannot be opened for a moment: the last data stays, and a good file is read again at the next check
+        const std::string src0 = S->src; const size_t n0 = S->H.t.size(); const long long l0k = S->loads; std::remove((flex + "LRA-Dealer-ES.csv").c_str()); S->checkMs = S->liveMs = -100000; cyc(x, es);
+        CHECK(!src0.empty() && S->src == src0 && S->H.t.size() == n0 && S->loads == l0k && hasT(es, "PS") && !hasT(es, "no MenthorQ options data"));
+        put(flex + "LRA-Dealer-ES.csv", ""); S->checkMs = S->liveMs = -100000; cyc(x, es); CHECK(S->src == src0 && S->loads == l0k);
+        put(flex + "LRA-Dealer-ES.csv", base); S->checkMs = S->liveMs = -100000; cyc(x, es); CHECK(S->src == "SPX" && S->loads == l0k + 1 && hasT(es, "PS")); }
+    {   // (2.8.1, review) another label: the key under the old one goes; another symbol: nothing of the old market stays; back again: all of it
+        std::string v; const std::string k0 = bb::key("LRA_OPC_", es.symbol, es.seconds, es.chart); CHECK(bb::bbGet(k0, v) && !v.empty()); const std::string lab = es.chart; es.chart = "ES9"; cyc(x, es); cyc(x, es);
+        v.clear(); bb::bbGet(k0, v); CHECK(v.empty()); const std::string k1 = bb::key("LRA_OPC_", es.symbol, es.seconds, es.chart); CHECK(bb::bbGet(k1, v) && !v.empty());
+        const std::string sy = es.symbol, ro = es.root; es.symbol = "AAPL"; es.root = "AAPL"; cyc(x, es); cyc(x, es); v.clear(); bb::bbGet(k1, v); CHECK(v.empty() && es.draws.empty() && S->mkt.empty() && S->src.empty());
+        es.root = ""; cyc(x, es); CHECK(es.draws.empty()); es.symbol = sy; es.root = ro; es.chart = lab; cyc(x, es); cyc(x, es); CHECK(S->src == "SPX" && hasT(es, "PS"));
+        es.root = ""; cyc(x, es); CHECK(S->src == "SPX"); es.root = ro; }   // a root IRT cannot name for a moment changes nothing
     for (mock::Host* h : { &gc, &es }) { mock::current = h; x->destroy(); }
     delete static_cast<OptionsProfile*>(x); std::printf("%s: %d checks, %d failed\n", fails ? "FAILED" : "ALL PASS", checks, fails); return fails ? 1 : 0;
 }
