@@ -39,7 +39,7 @@ static std::set<Sig> ref(const swc::Engine& E) {
     return o; }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.16.0", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.16.1", std::string("Price Wave ") + swc::VERSION);
     struct Fx { const char* f; const char* m; double tick; } FX[4] = { { "es3m_align_1211.txt", "ES", 0.25 }, { "eu3m_1216.txt", "EU", 0.00005 }, { "cl3m_1211_1218.txt", "CL", 0.01 }, { "hg3m_1211_1218.txt", "HG", 0.0005 } };
     for (const Fx& fx : FX) { const std::string M = std::string(fx.m) + ": ";
         std::vector<swc::Bar> B = bars(fx.f); if (B.size() > 4500) B.erase(B.begin(), B.end() - 4500); swc::Engine E; E.setMarket(fx.m, fx.tick, 180); for (const auto& b : B) E.addBar(b);
@@ -69,8 +69,8 @@ int main() {
         const int got = by["BO"] + by["BD"] + by["CBO"] + by["CBD"];
         chk(std::abs((long)(cnt(g1) - cnt(g2))) <= 2 && std::abs((long)(cnt(g1) - cnt(g3))) <= 2 && by["Rly"] > 0 && got <= want && got >= want - 4 && want > 5, M + "drawn whatever the hourly colour: " + std::to_string(got) + " of " + std::to_string(want) + " breakouts, " + std::to_string(by["Rly"]) + " Rly");
         {   v.gate = [](long long, int) { return true; }; const auto P = swc::zigLayout(E, v, nullptr, &T); int clash = 0, side = 0; std::vector<swc::Prim> X; for (const auto& p : P) if (p.k == 1) X.push_back(p);
-            for (const auto& t : X) if (t.s == "BO" || t.s == "CBO" || t.s == "BD" || t.s == "CBD") { for (const auto& q : X) if (&q != &t && q.bar != t.bar && swc::hits(t, q)) ++clash; const bool up = t.s == "BO" || t.s == "CBO"; if (up ? t.y0 < v.Y(E.B[(size_t)t.bar].l) : t.y1 > v.Y(E.B[(size_t)t.bar].h)) ++side; }
-            chk(clash == 0 && side == 0, M + "no badge on another; BO / CBO under the candle, BD / CBD over it"); }
+            for (const auto& t : X) if (t.s == "BO" || t.s == "CBO" || t.s == "BD" || t.s == "CBD") { for (const auto& q : X) if (&q != &t && q.bar != t.bar && swc::hits(t, q)) ++clash; const bool up = t.s == "BO" || t.s == "CBO"; if (up ? t.y1 > v.Y(E.B[(size_t)t.bar].h) : t.y0 < v.Y(E.B[(size_t)t.bar].l)) ++side; }
+            chk(clash == 0 && side == 0, M + "no badge on another; (14:12 CT) BO / CBO over the candle, BD / CBD under it"); }
         {   // (13:55 CT) one candle, one tag: a Rly whose pivot is its own BO / CBO candle shows the BO only
             v.gate = [](long long, int) { return true; }; const auto P = swc::zigLayout(E, v, nullptr, &T); std::set<std::pair<int, int> > bo; for (const auto& g : T.brk) bo.insert(std::make_pair(g.bar, g.dir)); int same = 0, both = 0, missed = 0, shown = 0;
             for (const auto& w : T.W) { if (!w.rly || w.cob || w.e < a || w.sot) continue; const bool b = bo.count(std::make_pair(w.e, w.dir)) > 0; same += b; bool r = false; for (const auto& p : P) if (p.k == 1 && p.s == "Rly" && std::abs((p.x0 + p.x1) / 2 - (int)v.X(w.e)) <= 2 && (w.dir > 0 ? p.y1 <= v.Y(E.B[(size_t)w.e].h) : p.y0 >= v.Y(E.B[(size_t)w.e].l))) r = true; if (b && r) ++both; if (!b) { ++shown; if (!r) ++missed; } }
