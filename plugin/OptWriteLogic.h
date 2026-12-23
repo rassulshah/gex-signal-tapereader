@@ -1,4 +1,4 @@
-// OptWriteLogic.h 1.1.2 (2026-12-23 12:15 CT, lsOptionsProfile 3.1.5: Rassul 12:08 "check the alignment" - each C / P pair sits on the Options column's own row [the future's 7410 beside SPX's 7411 was 8 px lower],
+// OptWriteLogic.h 1.1.3 (2026-12-23 12:33 CT, lsOptionsProfile 3.1.6: the bars as tall as the Options column's, 6 px); 1.1.2 (12:15 CT, lsOptionsProfile 3.1.5: Rassul 12:08 "check the alignment" - each C / P pair sits on the Options column's own row [the future's 7410 beside SPX's 7411 was 8 px lower],
 // and only the strikes that column shows; 1.1.1, lsOptionsProfile 3.1.1; 1.1.0 had the read on top of this column for 5 minutes, Rassul 10:11 CT "put it back below the options area because that is wehere we have room") - THE WRITING COLUMN beside the Options column: who sold and who bought the calls and the puts at each
 // strike since the pullback's high (a down wave: since its low), from the live option trades (his Databento plan; lra.options_live -> LRA-OptLive-<MKT>.csv),
 // and the full read on top.
@@ -23,8 +23,8 @@
 
 namespace owl {
 
-static const char* const VERSION = "1.1.2";
-static const int W = 128, BAR_MAX = 46, BAR_X = 21, HALF = 4, DY = 7, GAP = 30, HEAD_H = 22;   // GAP = the smallest distance between two rows
+static const char* const VERSION = "1.1.3";
+static const int W = 128, BAR_MAX = 46, BAR_X = 21, HALF = olp::BAR_H / 2, DY = 7, GAP = 30, HEAD_H = 22;   // GAP = the smallest distance between two rows
 static const unsigned C_NONE = 0x005B6470;       // traded, but no side known
 
 inline bool known(const std::string& mkt) { return mkt == "ES" || mkt == "NQ" || mkt == "GC" || mkt == "CL"; }
@@ -133,8 +133,8 @@ inline olp::Draw column(const Read& R, const std::function<int(double)>& yOf, co
     if (keep(L, top, L + W, top + HEAD_H)) { text(L + W / 2, top + 10, R.dir > 0 ? "Since the high" : "Since the low", olp::C_TXT, true, 2, fs + 1);
         olp::Item r; r.k = 2; r.l = L; r.r = L + W - 1; r.t = r.b = top + HEAD_H - 1; r.col = olp::C_SEP; d.items.push_back(r); }
     // the rows: the key strike, the far one, then the busiest first, 30 px apart at least
-    struct V { int y, i; double n; }; std::vector<V> all, on; const int y0 = top + HEAD_H + DY + HALF + 3, y1 = bot - DY - HALF - 3;
-    for (size_t i = 0; i < R.s.size(); ++i) { V q; if (rows.outside(R.s[i].k) && (int)i != R.key.i && (int)i != R.far.i) continue; q.y = yOf(rows.at(R.s[i].k)); q.i = (int)i; q.n = R.s[i].p.n + R.s[i].c.n; if (q.y < y0 || q.y > y1 || !keep(L, q.y - DY - HALF - 3, L + W, q.y + DY + HALF + 3)) { ++d.hidden; continue; }
+    struct V { int y, i; double n; }; std::vector<V> all, on; const int y0 = top + HEAD_H + DY + 9, y1 = bot - DY - 9;
+    for (size_t i = 0; i < R.s.size(); ++i) { V q; if (rows.outside(R.s[i].k) && (int)i != R.key.i && (int)i != R.far.i) continue; q.y = yOf(rows.at(R.s[i].k)); q.i = (int)i; q.n = R.s[i].p.n + R.s[i].c.n; if (q.y < y0 || q.y > y1 || !keep(L, q.y - DY - 8, L + W, q.y + DY + 8)) { ++d.hidden; continue; }
         const int r = q.i == R.key.i ? 2 : q.i == R.far.i ? 1 : 0; if (!r && q.n < 1) continue; if (r) q.n = 1e15 * r; all.push_back(q); }
     std::stable_sort(all.begin(), all.end(), [](const V& a, const V& b) { return a.n > b.n; });
     double mx = 0; for (const V& q : all) { bool ok = true; for (const V& o : on) if (std::abs(o.y - q.y) < GAP) ok = false; if (!ok) { ++d.hidden; continue; } on.push_back(q); mx = std::max(mx, std::max(R.s[(size_t)q.i].p.n, R.s[(size_t)q.i].c.n)); }

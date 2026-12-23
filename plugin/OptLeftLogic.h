@@ -28,7 +28,7 @@
 
 namespace olp {
 
-static const char* const VERSION = "1.5.3";   // (1.5.3, 2026-12-23 review) the closing grid also after a noon close and over a holiday (ovl::closedGrid); a candle without a close ends the zone's run. (1.5.2: 1.5.2, Rassul 2026-12-23 10:49 CT "the call resistance zone doesnt extend") the zone runs to the last candle while it holds: a candle that closed through it earlier no longer ends it. (1.5.1, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the LONGER bar, in its colour (a PS / CR badge keeps its own side); the badge ratio goes above the badge where it does not fit below. was "1.5.0"   // (1.5.0, Rassul 2026-12-23 08:40 CT "make sure you calculate the badges correctly") the badge ratio = against the AVERAGE strike within one normal day of price (as KeyOptLogic 1.4.0; the median over 8 strike steps was 1 - 5 contracts in NQ and HG: "207x"). was "1.4.0"   // (1.4.0, 2026-12-22 Rassul 09:52 CT "how can this be PS .. look at the bar", 09:55 "review the code , it
+static const char* const VERSION = "1.5.4";   // (1.5.3, 2026-12-23 review) the closing grid also after a noon close and over a holiday (ovl::closedGrid); a candle without a close ends the zone's run. (1.5.2: 1.5.2, Rassul 2026-12-23 10:49 CT "the call resistance zone doesnt extend") the zone runs to the last candle while it holds: a candle that closed through it earlier no longer ends it. (1.5.1, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the LONGER bar, in its colour (a PS / CR badge keeps its own side); the badge ratio goes above the badge where it does not fit below. was "1.5.0"   // (1.5.0, Rassul 2026-12-23 08:40 CT "make sure you calculate the badges correctly") the badge ratio = against the AVERAGE strike within one normal day of price (as KeyOptLogic 1.4.0; the median over 8 strike steps was 1 - 5 contracts in NQ and HG: "207x"). was "1.4.0"   // (1.4.0, 2026-12-22 Rassul 09:52 CT "how can this be PS .. look at the bar", 09:55 "review the code , it
 // should be looking for the most put interest int he retracement") the OTHER badge (PS in a down wave, CR in an up wave) was the strike with the most
 // contracts ADDED since the extreme, however small (ES 9:52: PS 7355, 3,064 puts, +607). Now both badges follow the one rule: the most TOTAL
 // interest (OI + traded today) in the 38.2% - 100% retracement of the move it supports. PS in a down wave = the bounce from the low to its
@@ -340,7 +340,7 @@ inline int colW(const Out& o) { return COL_W + std::max(0, std::min(24, o.strike
 inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const std::function<bool(int, int, int, int)>& keep, int L, int top, int bot, unsigned bg,
                    const std::string& noData, int fs = 10,
                    const std::function<std::vector<std::vector<int> >(int, int, int, int)>& bgParts = std::function<std::vector<std::vector<int> >(int, int, int, int)>(),
-                   const HeadRead* hr = nullptr, int t0min = 0)
+                   const HeadRead* hr = nullptr, int t0min = 0, int pairDY = 0)   // (1.5.4) pairDY > 0: the call bar this far over the row's middle and the put bar this far under it, where the rows have the room (the writing column's C / P lines)
 {
     const int W = colW(o);          // (1.5.0) a little wider for 5-digit strikes
     Draw d; d.l = L; d.r = L + W;
@@ -378,6 +378,8 @@ inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const st
         if (!keep(L, y - 14, L + W, y + 14)) { ++d.hidden; continue; } vis.push_back(std::make_pair(y, (int)i)); }   // (review) +-14: two-line tags and the badge
     int gap = 1000; for (size_t i = 1; i < vis.size(); ++i) gap = std::min(gap, std::abs(vis[i].first - vis[i - 1].first));
     const int h = std::max(2, std::min(BAR_H, gap / 2 - 1));
+    // (1.5.4, Rassul 2026-12-23 12:29 CT "are the bar heights the same ?") beside the writing column: the calls' bar on its C line, the puts' bar on its P line, the same height
+    const bool apart = pairDY > 0 && gap >= 2 * pairDY + BAR_H + 6; const int cT = apart ? -pairDY - BAR_H / 2 : -h - 1, cB = apart ? -pairDY + BAR_H - BAR_H / 2 : -1, pT = apart ? pairDY - BAR_H / 2 : 1, pB = apart ? pairDY + BAR_H - BAR_H / 2 : h + 1;
     const int bx = L + 6, numX = bx + BAR_W + 3, badgeL = L + COL_W - 60, badgeR = L + COL_W - 38, tagR = badgeL - 1, strikeR = L + W - 4;   // (1.5.0, Rassul 08:57 his NQ chart: "27781" ran into the PS badge, "1,207" into "mV,OI") the strikes get W, the rest stays put
     // (review) close rows: under 26 px apart one tag at most; under 14 px text only on the PS / CR / mOI / mG rows
     const bool oneTag = gap < 26, keyOnly = gap < 14;
@@ -386,11 +388,11 @@ inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const st
         const bool keyRow = i == o.ps || i == o.cr || i == o.oiMax || i == o.gMax || i == o.vMax, txt = !keyOnly || keyRow;
         const double mx = o.mx > 0 ? o.mx : 1;
         const int wcO = (int)std::lround(BAR_W * r.callOI / mx), wcV = (int)std::lround(BAR_W * r.callVol / mx), wpO = (int)std::lround(BAR_W * r.putOI / mx), wpV = (int)std::lround(BAR_W * r.putVol / mx);
-        rect(bx, y - h - 1, bx + wcO, y - 1, C_CALL_OI); rect(bx + wcO, y - h - 1, bx + wcO + wcV, y - 1, C_CALL);
-        rect(bx, y + 1, bx + wpO, y + h + 1, C_PUT_OI); rect(bx + wpO, y + 1, bx + wpO + wpV, y + h + 1, C_PUT);
+        rect(bx, y + cT, bx + wcO, y + cB, C_CALL_OI); rect(bx + wcO, y + cT, bx + wcO + wcV, y + cB, C_CALL);
+        rect(bx, y + pT, bx + wpO, y + pB, C_PUT_OI); rect(bx + wpO, y + pT, bx + wpO + wpV, y + pB, C_PUT);
         const bool putSide = numIsPut(o, i);   // (1.5.1) the longer bar; (1.4.0, Rassul "look at the bar") a badge's number is its own side's
         std::string tg = txt ? tags(r) : std::string(); const double amt = putSide ? putInt(r) : callInt(r);
-        if (txt) text(numX, y + (putSide ? 3 : -3), r.mV && r.mOI ? shortAmount(amt) : ovl::amountText(amt), putSide ? C_PUT : C_CALL, false, 0, fs);   // beside the wide "mV,OI": "1.2k"
+        if (txt) text(numX, y + (putSide ? 1 : -1) * (apart ? pairDY : 3), r.mV && r.mOI ? shortAmount(amt) : ovl::amountText(amt), putSide ? C_PUT : C_CALL, false, 0, fs);   // beside the wide "mV,OI": "1.2k"
         if (oneTag) { const size_t nl0 = tg.find('\n'); if (nl0 != std::string::npos) tg.erase(nl0); }
         if (!tg.empty()) { const size_t nl = tg.find('\n');
             if (nl == std::string::npos) text(tagR, y, tg, C_TXT, false, 1, fs);

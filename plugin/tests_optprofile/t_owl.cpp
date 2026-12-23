@@ -82,6 +82,10 @@ int main(int argc, char** argv)
             CHECK(cy.size() == py.size() && cy.size() >= 4 && cy.size() <= ly.size());
             for (size_t i = 0; i < cy.size() && i < py.size(); ++i) { const int m = (cy[i] + py[i]) / 2; CHECK(py[i] - cy[i] == 2 * owl::DY && std::find(ly.begin(), ly.end(), m) != ly.end() && used.insert(m).second); }
             int lab = 0; for (const auto& d : es.draws) if (d.type == "text" && d.x >= S->wL + 90 && d.x <= S->wR && d.text.size() == 4 && d.text.substr(0, 2) == "73") ++lab; CHECK(lab == (int)cy.size());   // every pair says its strike
+            {   // (3.1.6, Rassul 12:29 "are the bar heights the same ?") every bar of both columns 6 px; the Options column's call bar on a C line, its put bar on a P line
+                std::set<int> c2(cy.begin(), cy.end()), p2(py.begin(), py.end()); int nL = 0, nR = 0, on = 0; bool h6 = true; for (const auto& d : es.draws) { if (d.type != "box" || d.y < S->wT + 40) continue; const unsigned c = (unsigned)d.color & 0xFFFFFF; const bool cc = c == olp::C_CALL || c == olp::C_CALL_OI, pp = c == olp::C_PUT || c == olp::C_PUT_OI; if (!cc && !pp) continue;
+                    const bool left = d.x < 60 && d.r <= 60, right = d.x >= S->wL + owl::BAR_X && d.r <= S->wR; if (!left && !right) continue; if (d.b - d.y != olp::BAR_H) h6 = false; (left ? nL : nR)++; const int m = (d.y + d.b) / 2; if (left && (cc ? c2 : p2).count(m - 5)) ++on; }   // the mock keeps a text 5 px over its middle
+                CHECK(h6 && nL >= 8 && nR >= 8 && on >= 8); }
             std::printf("  aligned: %d pairs on %d rows\n", (int)cy.size(), (int)ly.size()); }
         {   // the mapping alone: SPX at every offset from the future's strikes, NDX (10 apart) under NQ's 25s, gold with the fund's strikes between
             owl::Read r; for (int i = 0; i < 20; ++i) { owl::Strike z; z.k = 7350 + 5 * i; r.s.push_back(z); }
@@ -114,7 +118,7 @@ int main(int argc, char** argv)
         std::vector<Tr> H = W; H[0].sold = 200; H[0].bought = 900; write("GC", "GCG7", H); again(x, gc); CHECK(G->wr.t1 == -1 && G->wr.l1.find("Puts bought: ") == 0 && G->wr.tv == 0);
         mock::current = &cl; cyc(x, cl); again(x, cl); OPState* C = static_cast<OptionsProfile*>(x)->slot_.get(x, false); CHECK(C && C->wOn && C->wr.written && C->wr.tv == 0);
         cyc(x, es); CHECK(S->wOn && S->wr.tv == 1);
-        std::ifstream sf((flex + "OptionsProfile.status-ES-180-ESH7.txt").c_str()); std::stringstream ss; ss << sf.rdbuf(); CHECK(ss.str().find("WRITE,1.1.2,on,ok,Bullish: reinforced ? | ") != std::string::npos);
+        std::ifstream sf((flex + "OptionsProfile.status-ES-180-ESH7.txt").c_str()); std::stringstream ss; ss << sf.rdbuf(); CHECK(ss.str().find("WRITE,1.1.3,on,ok,Bullish: reinforced ? | ") != std::string::npos);
         // the down wave is the mirror: calls sold at the key strike = bearish, red
         { const std::string pk = bb::key("LRA_PBX_", es.symbol, es.seconds, es.chart); std::string old; bb::bbGet(pk, old); const auto bars = es.bars; int hb = 0; for (int i = 0; i < 80; ++i) if (es.bars[(size_t)i].high > 7386) hb = i;
           es.bars[(size_t)hb].high = 7372; es.bars[(size_t)hb].low = 7350; es.bars[(size_t)hb - 5].high = 7392;
