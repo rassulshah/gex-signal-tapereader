@@ -1,4 +1,4 @@
-// t_opf_mq.cpp -- lsOptionsProfile 2.8.1 as it ships (OPF_RITHMIC 0) on the mock SDK: the ES dealer file with the SPX chain (2026-12-22 2:52 PM, times moved
+// t_opf_mq.cpp -- lsOptionsProfile 2.9.0 as it ships (OPF_RITHMIC 0) on the mock SDK: the ES dealer file with the SPX chain (2026-12-22 2:52 PM, times moved
 // to now), the read at the top from those rows, a second chart (GC, the future's own chain) on the same DLL, a file that goes away.
 // g++ -std=c++17 -DLSPERF_FAKE -fsanitize=address,undefined -Wall -Wextra -Werror -Wno-unknown-pragmas -Wno-delete-non-virtual-dtor -Imock -I.. t_opf_mq.cpp
 #include "irtsdk.h"
@@ -68,6 +68,16 @@ int main(int argc, char** argv)
     std::printf("  Prism: strike %.2f [%s] [%s] why %s range %.2f grids %zu\n", S->live.k, S->live.l1.c_str(), S->live.l2.c_str(), S->liveWhy.c_str(), S->adr, S->P.g.size());
     CHECK(S->liveOn && S->live.written && S->live.k == kb && hasT(es, "Put writing: ") && hasT(es, "2.0x ?") && hasT(es, "Call buying: ") && !hasT(es, "uts building") && hasT(es, "SPX since ") && !hasT(es, "PZ"));
     {   std::ifstream f(flex + "OptionsProfile.status-ES-180-ESH7.txt"); std::stringstream b; b << f.rdbuf(); CHECK(b.str().find("LIVE,2.1.1,on,ok,Put writing: Moderate 2.0x ? | Call buying: Light 1.4x ?") != std::string::npos && b.str().find("Prism SPX 2 grids") != std::string::npos); }
+    {   // (2.9.0) the exchange with the Reinforcement pane: this chart's Prism read goes out; the pane's two lines come in while they are fresh and about this pullback
+        const std::string kO = bb::key("LRA_OPL_", es.symbol, es.seconds, es.chart), kR = bb::key("LRA_RFL_", es.symbol, es.seconds, es.chart); std::string v; rfl::Line L;
+        std::printf("  handed over: %s\n", bb::bbGet(kO, v) ? v.c_str() : "-");
+        CHECK(bb::bbGet(kO, v) && rfl::decIndex(v, opfNowMs(), S->tExt, 1, L) && L.text.find("SPX 73") == 0 && L.text.find("put writing 2.0x ?") != std::string::npos);
+        rfl::Row r; r.tExt = S->tExt; r.dir = 1; r.k = 7370; r.x = 3.6; r.side = 1; r.isNew = true; r.few = false; r.ax = 1.05; r.aFew = false;
+        bb::bbSet(kR, rfl::encLines(opfNowMs(), r, "ES")); cyc(x, es); CHECK(S->paneOn && hasT(es, "Put writing: Heavy 3.6x ?") && hasT(es, "Calls even: 1.0x") && !hasT(es, "Call buying") && hasT(es, "SPX since "));
+        r.tExt += 180; bb::bbSet(kR, rfl::encLines(opfNowMs(), r, "ES")); cyc(x, es); CHECK(!S->paneOn && hasT(es, "2.0x ?") && !hasT(es, "3.6x"));                    // another pullback's lines
+        r.tExt -= 180; bb::bbSet(kR, rfl::encLines(opfNowMs() - 40000, r, "ES")); cyc(x, es); CHECK(!S->paneOn && hasT(es, "2.0x ?")); bb::bbSet(kR, std::string());      // the pane was removed 40 s ago
+        const std::string kG = bb::key("LRA_RFL_", gc.symbol, gc.seconds, gc.chart); mock::current = &gc; cyc(x, gc); OPState* Q = static_cast<OptionsProfile*>(x)->slot_.get(x, false); r.tExt = Q->tExt; r.side = -1; r.x = .4;
+        bb::bbSet(kG, rfl::encLines(opfNowMs(), r, "GC")); cyc(x, gc); CHECK(Q->paneOn && hasT(gc, "Put buying: ") && hasT(gc, "2.5x ?")); bb::bbSet(kG, std::string()); cyc(x, gc); CHECK(!Q->paneOn && !hasT(gc, "Put buying")); mock::current = &es; cyc(x, es); }
     std::string logf; {   std::FILE* pp = popen(("ls " + flex + "LRA-OptReadMQ-ES-180-*.csv 2>/dev/null").c_str(), "r"); char b[300] = { 0 }; if (pp) { if (std::fgets(b, sizeof b, pp)) logf = b; pclose(pp); } while (!logf.empty() && logf.back() == '\n') logf.pop_back(); }
     auto lines = [&]() { std::ifstream f(logf); std::string l; int c = 0; while (std::getline(f, l)) ++c; return c; };
     CHECK(!logf.empty()); const int l0 = lines(); CHECK(l0 >= 1 && l0 <= 2); again(x, es, S); again(x, es, S); CHECK(lines() == l0 || lines() == l0 + 1);   // the same state is written once (the first one can wait 20 s for the file)

@@ -114,8 +114,8 @@ int main()
     // [status] STREAM / FLOW / READ lines
     S->statusMs = -100000; mock::current = &gc; x->calc(0);
     {   std::string sy = gc.symbol; const std::string st = get(flex + "OptionsProfile.status-GC-180-" + sy + ".txt");
-        CHECK(st.find("VERSION,lsOptionsProfile 2.8.1,OptLeftLogic 1.4.0") == 0);
-        CHECK(st.find("STREAM,2.8.1 OptFlowLogic 1.4.1,files 9 (opened 1)," + live) != std::string::npos);
+        CHECK(st.find("VERSION,lsOptionsProfile 2.9.0,OptLeftLogic 1.4.0") == 0);
+        CHECK(st.find("STREAM,2.9.0 OptFlowLogic 1.4.1,files 9 (opened 1)," + live) != std::string::npos);
         CHECK(st.find(" | Net: ") != std::string::npos && st.find(",futures since the extreme ") != std::string::npos);   // (2.3.0) the net line, the futures volume
         CHECK(st.find("FLOW," + flowP + ",ok,read ") != std::string::npos && st.find(",T 3 (sold 7, bought 4") != std::string::npos);
         CHECK(st.find("READ,Ready \xB7 live 1s \xB7 est. | ") != std::string::npos);
