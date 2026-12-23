@@ -87,6 +87,7 @@
 #include "OptLeftLogic.h"
 #include "OptFlowLogic.h"   // (2.1.0) the read from the Rithmic stream
 #include "OptLiveLogic.h"
+#include "OptWriteLogic.h"       // (3.0.0) the writing column + the full read
 #include "ReinforceLogic.h"      // (2.9.0) the exchange with the Reinforcement pane: LRA_RFL_ (its two lines), LRA_OPL_ (Prism)   // (2.7.0) the read from MenthorQ's Prism (lra.mq_prism): put writing / call buying
 #include "OptFeedLogic.h"   // (2.4.0) the stream written from the options imported into IRT
 #include "DealerLogic.h"
@@ -106,6 +107,8 @@
 #include <fstream>
 #include <cstdint>
 #include <map>
+#include <memory>
+#include <sys/stat.h>
 #include <new>
 #include <string>
 #include <vector>
@@ -116,7 +119,7 @@
 #ifndef OPF_RITHMIC
 #define OPF_RITHMIC 0   // (2.5.0, Rassul 2026-12-22 09:37 CT) 1 = the read from the Rithmic options stream + the IRT options feed (the tests; kept, off)
 #endif
-#define OPF_VERSION "2.9.1"   // (2.9.0, 2026-12-23 Rassul 07:07 / 07:13 "yes", "try databento") with the Reinforcement pane on the chart the two lines are the pane's (his live option trades; also gold), and this plugin hands it MenthorQ's Prism read (SPX / NDX) as the second opinion; without the pane as 2.8.1. was 2.8.1: (2.8.1, 2026-12-22 the full review Rassul asked for at 22:43) a file that cannot be opened for a moment no longer empties the column; nothing about the day's options after 3:00 PM; a chart switched to another symbol is cleared; a normal day's range is measured again once the candles are loaded; the study file names its chart. was "2.8.0"   // (2.8.0, 2026-12-22 Rassul 22:32 "yes" to the mockup) a down wave: "Dealers sell drops ?" / "Dealers: no help" from the ES / NQ options' own gamma (OptLiveLogic 2.1.0, the PZG row)
+#define OPF_VERSION "3.0.0"   // (3.0.0, 2026-12-23 Rassul 08:53 / 08:54 / 09:09 "ok i'll go with your recommendation", options-profile-full-read.html) THE WRITING COLUMN (OptWriteLogic.h): calls and puts bought / sold at each strike since the high, from the live option trades of ES, NQ, gold and crude, and the full read on top (the answer, the key strike, the other side); the levels stay SPX / NDX. 2.9.1: the ratio and the width. (2.9.0, 2026-12-23 Rassul 07:07 / 07:13 "yes", "try databento") with the Reinforcement pane on the chart the two lines are the pane's (his live option trades; also gold), and this plugin hands it MenthorQ's Prism read (SPX / NDX) as the second opinion; without the pane as 2.8.1. was 2.8.1: (2.8.1, 2026-12-22 the full review Rassul asked for at 22:43) a file that cannot be opened for a moment no longer empties the column; nothing about the day's options after 3:00 PM; a chart switched to another symbol is cleared; a normal day's range is measured again once the candles are loaded; the study file names its chart. was "2.8.0"   // (2.8.0, 2026-12-22 Rassul 22:32 "yes" to the mockup) a down wave: "Dealers sell drops ?" / "Dealers: no help" from the ES / NQ options' own gamma (OptLiveLogic 2.1.0, the PZG row)
 // was #define OPF_VERSION "2.7.0"   // (2.7.0, 2026-12-22 Rassul 21:06 "i think we need to come to a solution that only uses menthorQ", 21:14 "yes") the same two lines from MenthorQ alone: SPX / NDX puts sold v bought at the PS badge, calls above price (OptLiveLogic 2.0.0, the file's PZ rows from lra.mq_prism); the Databento file is no longer read
 // was #define OPF_VERSION "2.6.0"   // (2.6.0, 2026-12-22 Rassul 20:03 "go and then lets finalize the design") two lines under "Options": put writing + call buying from the live option trades (OptLiveLogic 1.0.0); the PS / CR text lines went (18:20 "it is just publicating")
 // was #define OPF_VERSION "2.5.0"   // (2.5.0, 2026-12-22 Rassul 09:55 CT "it should be looking for the most put interest int he retracement") both badges = the most total interest in the retracement (OptLeftLogic 1.4.0); 09:37 "we will stop using rithmic for options information and just stick with what we can get from menthorq": the Rithmic read and feed are off (OPF_RITHMIC 0)
@@ -144,6 +147,8 @@ struct OPState {
     oll::Feed P; long long loads = 0;   // the dealer file's PZ rows; how often it was read
     oll::Read live; std::string liveWhy = "not read"; long long liveMs = -100000, liveLogMs = -100000; double adr = 0; bool adrEm = false; double liveK = std::nan(""); int liveSide = 0; bool liveShort = false; long long adrDay = -1, liveExt = 0; long adrBars = 0;
     std::string liveSig, liveLogSig; int liveLogN = 0; long long liveLogDay = 0; bool liveOn = false, paneOn = false;
+    // (3.0.0) the writing column: the live option trades (one copy per market for all charts), this pullback's read, its rectangle
+    std::shared_ptr<const rfl::Feed> W; owl::Read wr; owl::Mem wm; std::string wWhy = "not read", wSig, wWave, wDraw = "not drawn"; long long wMs = -100000; bool wOn = false; int wL = 0, wR = 0, wT = 0, wB = 0;
     ovl::Hist H; olp::Snap N; dl::Data D; bool ovBad = false, usable = false; int snapBad = 0; std::string src; olp::TopRead top;   // src: (2026-12-22) "SPX" / "NDX" = the index chain's rows (OVSRC)
     long nbOff = -1; long long stampOff = -3; double off = 0; bool offOk = false; std::string offWhy;
     OPCtx ctx; long nbSeen = -1; long long nbChgMs = 0;
@@ -184,7 +189,7 @@ public:
     virtual int parmsUpdtBody(unsigned int) { return RTX_OK; }
     virtual int draw(void);
     HostSlot<OPState> slot_;
-    void clear() { OPState* S = slot_.get(this, false); if (S) feedStop(*S); if (S && !S->sym.empty()) { bb::bbSet(bb::key("LRA_OPW_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_PFO_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_OPC_", S->sym, S->spb, S->chart), std::string()); } slot_.release(this); }
+    void clear() { OPState* S = slot_.get(this, false); if (S) feedStop(*S); if (S && !S->sym.empty()) { bb::bbSet(bb::key("LRA_OPW_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_PFO_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_OPC_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_OWC_", S->sym, S->spb, S->chart), std::string()); } slot_.release(this); }
     void pump();
     void loadFile(OPState& S, long long nowMs);
     void contractOffset(OPState& S);
@@ -193,6 +198,8 @@ public:
     void stream(OPState& S, long long nowMs);   // (2.1.0)
     void liveRead(OPState& S, long long nowMs);   // (2.6.0)
     void handOver(OPState& S, long long nowMs);
+    void dayRange(OPState& S, long long nk);      // (3.0.0) S.adr: a normal day's range, once a day
+    void writeRead(OPState& S, long long nowMs);   // (3.0.0) the writing column's numbers
     void liveLog(OPState& S, long long nowMs, long long nowKey);
     std::string firstFit(const std::vector<std::string>& v, int sz, int maxW)
     {
@@ -347,6 +354,54 @@ void OptionsProfile::measure(OPState& S)
 
 static long long opfNowKey(int& nowYear);   // (further down)
 static std::string opfRead(const std::string& p, size_t maxB);
+void OptionsProfile::dayRange(OPState& S, long long nk)
+{
+    const long nb = getBarCount(); const long long today = (nk + 25200) / 86400;   // the trade date turns at 5 PM
+    if (S.adrDay != today || ((S.adr <= 0 || S.adrEm) && nb > S.adrBars + 200)) {               // a normal day's range from this chart's own candles, once a day
+        S.adrDay = today; S.adrBars = nb; std::vector<oll::DayRange> D; RTARRAY hi(barHigh), lo(barLow); RTARRAYI dt(barDateTime);
+        if ((long)hi.count >= nb && (long)lo.count >= nb && (long)dt.count >= nb) for (long i = std::max(0L, nb - 12000); i < nb; ++i) { struct tm t; std::memset(&t, 0, sizeof t); getLocaltime((RTDATE)dt[i], &t);
+            oll::addBar(D, ovl::ctKey(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, (long long)t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec), (double)hi[i], (double)lo[i]); if (D.size() > 60) D.erase(D.begin()); }
+        S.adr = oll::normalRange(D, today, S.spb); S.adrEm = S.adr <= 0; if (S.adrEm) S.adr = S.D.em > 0 ? S.D.em : 0; }   // (2.8.1, review) MenthorQ's move only until the candles are loaded
+}
+// (3.0.0) the live option trades: one parsed copy per market for every chart, read again only when the file changed (looked at every 2 s). A half written or missing
+// file leaves the last good copy (its own time says how old it is)
+struct OWFeed { long long mt = -1, sz = -1, ms = -100000; std::shared_ptr<const rfl::Feed> F; std::string why = "no live options file"; long long us = 0, loads = 0; };
+static OWFeed& owFeed(const std::string& mkt, long long now)
+{
+    static std::map<std::string, OWFeed> all; OWFeed& q = all[mkt]; if (now - q.ms < 2000 && now >= q.ms) return q;
+    q.ms = now; const std::string p = opfFlexDir() + "LRA-OptLive-" + mkt + ".csv"; long long mt = 0, sz = 0;
+    {   struct stat st; if (stat(p.c_str(), &st) != 0) { if (!q.F) q.why = "no live options file"; return q; } mt = (long long)st.st_mtime; sz = (long long)st.st_size; }
+    if (mt == q.mt && sz == q.sz) return q;
+    if (sz <= 0 || sz > (long long)rfl::MAX_FILE) { if (!q.F) q.why = "live options file size"; return q; }
+    const std::string t = opfRead(p, rfl::MAX_FILE); const auto a = std::chrono::steady_clock::now(); std::shared_ptr<rfl::Feed> F = std::make_shared<rfl::Feed>(rfl::parse(t));
+    if (!F->ok) { if (!q.F) q.why = F->why; return q; }                              // half written: looked at again in 2 s
+    if (F->mkt != mkt) { if (!q.F) q.why = "the live options file is another market's"; return q; }
+    q.us = (long long)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - a).count(); q.mt = mt; q.sz = sz; q.F = F; q.why.clear(); ++q.loads; return q;
+}
+// once a second and only when the trades, the price, the wave or the minute changed
+void OptionsProfile::writeRead(OPState& S, long long nowMs)
+{
+    char ws[120]; std::snprintf(ws, sizeof ws, "%d|%.10g|%.10g|%lld", S.ctx.dir, S.ctx.org, S.ctx.ext, S.tExt);   // (review) another wave: at once, never the old one's read
+    if (S.wWave == ws && nowMs - S.wMs < 1000 && nowMs >= S.wMs) return;
+    S.wWave = ws; S.wMs = nowMs; auto none = [&](std::string w) { S.wOn = false; S.wr = owl::Read(); S.wWhy = w; S.wSig.clear(); };   // by value: the reason may be the old read's own
+    if (!owl::known(S.mkt)) { none("not in this market"); return; }
+    if (S.ctx.dir == 0 || S.tExt <= 0) { none("no Price Wave wave"); return; }
+    int yr = 0; const long long nk = opfNowKey(yr); const OWFeed& q = owFeed(S.mkt, nowMs); S.W = q.F; if (!S.W) { none(q.why); return; }
+    if (!rfl::fresh(*S.W, nk)) { none("the live options stopped " + (S.W->seen > 0 ? rfl::clock12(S.W->seen) : std::string("-"))); return; }
+    if (!dl::sameContract(S.sym, S.W->und)) { none("the live options are on " + S.W->und); return; }
+    dayRange(S, nk); const long long tEnd = (std::min(nk, S.W->seen + 60) / 60 + 1) * 60;
+    char sg[260]; std::snprintf(sg, sizeof sg, "%lld|%lld|%d|%.10g|%.10g|%lld|%.10g|%.6g|%lld", q.loads, S.W->seen, S.ctx.dir, S.ctx.org, S.ctx.ext, S.tExt, S.px, S.adr, tEnd); if (S.wOn && S.wSig == sg) return;
+    rfl::Wave w; w.dir = S.ctx.dir; w.org = S.ctx.org; w.ext = S.ctx.ext; w.tExt = S.tExt;
+    // (review) the memory (a side stays down to 1.1x) is the last closed candle's read, as measured: made once a candle, from the minutes before it closed
+    if (S.wm.tExt != w.tExt || S.wm.dir != w.dir) { S.wm = owl::Mem(); S.wm.tExt = w.tExt; S.wm.dir = w.dir; }
+    {   const long nb = getBarCount(); RTARRAY cl(barClose); RTARRAYI dt(barDateTime);
+        if (S.iExt >= 0 && (long)cl.count >= nb && (long)dt.count >= nb) for (long i = std::max((long)S.iExt + 1, nb - 61); i <= nb - 2; ++i) {   // a chart opened later walks the same candles (60 at most)
+            struct tm t; std::memset(&t, 0, sizeof t); getLocaltime((RTDATE)dt[i], &t); const long long ce = ovl::ctKey(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, (long long)t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec) / 60 * 60; const double cp = (double)cl[i];
+            if (ce > w.tExt && ce > S.wm.key_ && cp > 0 && S.W->seen >= ce) S.wm = owl::memOf(owl::build(*S.W, w, ce, cp, S.adr, S.wm), w, ce); } }
+    S.wr = owl::build(*S.W, w, tEnd, S.px, S.adr, S.wm); if (!S.wr.ok) { none(S.wr.why); return; }
+    S.wOn = true; S.wWhy = "ok"; S.wSig = sg;
+}
+
 // (2.6.0, 2.7.0) the two lines for this chart's pullback, from the dealer file's rows; at most twice a second and only when something changed
 void OptionsProfile::liveRead(OPState& S, long long nowMs)
 {
@@ -357,12 +412,7 @@ void OptionsProfile::liveRead(OPState& S, long long nowMs)
     if (!S.usable) { none("no usable MenthorQ data"); return; }
     if (S.ctx.dir == 0 || S.tExt <= 0) { none("no Price Wave wave"); return; }
     if (!S.out.ok) { none("no profile: " + S.out.why); return; }
-    const long nb = getBarCount(); const long long today = (nk + 25200) / 86400;   // the trade date turns at 5 PM
-    if (S.adrDay != today || ((S.adr <= 0 || S.adrEm) && nb > S.adrBars + 200)) {               // a normal day's range from this chart's own candles, once a day
-        S.adrDay = today; S.adrBars = nb; std::vector<oll::DayRange> D; RTARRAY hi(barHigh), lo(barLow); RTARRAYI dt(barDateTime);
-        if ((long)hi.count >= nb && (long)lo.count >= nb && (long)dt.count >= nb) for (long i = std::max(0L, nb - 12000); i < nb; ++i) { struct tm t; std::memset(&t, 0, sizeof t); getLocaltime((RTDATE)dt[i], &t);
-            oll::addBar(D, ovl::ctKey(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, (long long)t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec), (double)hi[i], (double)lo[i]); if (D.size() > 60) D.erase(D.begin()); }
-        S.adr = oll::normalRange(D, today, S.spb); S.adrEm = S.adr <= 0; if (S.adrEm) S.adr = S.D.em > 0 ? S.D.em : 0; }   // (2.8.1, review) MenthorQ's move only until the candles are loaded
+    dayRange(S, nk);
     char sg[400]; std::snprintf(sg, sizeof sg, "%s|%.6g|%lld|%lld", S.outSig.c_str(), S.adr, nk / 30, S.loads);   // everything the profile depends on (the file's stamp, price, wave) + the clock: old Prism goes by itself
     if (S.liveOn && S.liveSig == sg) { handOver(S, nowMs); return; }
     S.liveSig = sg; if (S.liveExt != S.tExt) { S.liveExt = S.tExt; S.liveK = std::nan(""); S.liveSide = 0; S.liveShort = false; }
@@ -726,7 +776,8 @@ void OptionsProfile::status(OPState& S, long long nowMs)
       << "OFFSET," << S.off << (S.offOk ? std::string() : " (refused: " + S.offWhy + ")") << "\n"
       << "WAVE," << S.ctx.src << ",extreme bar " << S.iExt << ",since " << (S.tExt > 0 ? olp::clock12(S.tExt) : std::string("-")) << ",ATR " << S.atr << ",price " << S.px << "\n"
       << "OUT," << olp::statusText(S.out, dec) << "\n"
-      << "PANE," << (S.paneOn ? "the two lines are the Reinforcement pane's" : "own lines") << "\n"
+      << "WRITE," << owl::VERSION << "," << (S.wOn ? "on" : "off") << "," << S.wWhy << "," << (S.wOn ? owl::statusText(S.wr) : std::string("-")) << ",trades " << (S.W ? S.W->state + " " + S.W->und + " " + (S.W->seen > 0 ? rfl::clock12(S.W->seen) : std::string("-")) + ", minutes " + std::to_string(S.W->m.size()) : std::string("none")) << ",column " << S.wDraw << " " << S.wL << "," << S.wT << "\n"
+      << "PANE," << (S.wOn ? "the writing column's read" : S.paneOn ? "the two lines are the Reinforcement pane's" : "own lines") << "\n"
       << "LIVE," << oll::VERSION << "," << (S.liveOn ? "on" : "off") << "," << S.liveWhy << "," << (S.live.ok ? S.live.l1 + " | " + S.live.l2 + (S.live.l3.empty() ? std::string() : " | " + S.live.l3) : std::string("-")) << ",strike " << (ofl::fin(S.live.k) ? oll::kText(S.live.k) : std::string("-")) << ",new "
           << (long long)std::llround(100 * S.live.share) << "% / " << ofl::fmt1(S.live.voi) << "x OI,sold " << ofl::fmt1(S.live.sold) << " bought " << ofl::fmt1(S.live.bought) << " contracts " << (long long)S.live.n
           << ",other side sold " << ofl::fmt1(S.live.aSold) << " bought " << ofl::fmt1(S.live.aBought) << " contracts " << (long long)S.live.an << ",Prism " << (S.P.ok() ? S.P.src + " " + std::to_string(S.P.g.size()) + " grids, " + olp::clock12(S.P.g.front().t) + " - " + olp::clock12(S.P.g.back().t) : S.P.bad ? std::string("bad rows") : std::string("none")) << ",dealer gamma " << (std::isfinite(S.P.gam) ? std::to_string((long long)std::llround(100 * S.P.gam)) + "% at " + olp::clock12(S.P.gamT) : std::string("none")) << ",normal range " << S.adr << ",logged " << S.liveLogN << "\n"
@@ -771,7 +822,7 @@ void OptionsProfile::pump()
     char rb[64] = { 0 }; const char* rs = getRootSymbol(rb); const std::string root = rs ? rs : "";
     const char* sy = getSymbol(); const char* cl = getChartLabel(); const long spb = getSecondsPerBar();
     const std::string mkt = dl::marketForRoot(root);
-    auto dropKeys = [&]() { if (!S->sym.empty()) for (const char* k : { "LRA_OPC_", "LRA_OPW_", "LRA_PFO_", "LRA_OPL_" }) bb::bbSet(bb::key(k, S->sym, S->spb, S->chart), std::string()); };
+    auto dropKeys = [&]() { if (!S->sym.empty()) for (const char* k : { "LRA_OPC_", "LRA_OPW_", "LRA_PFO_", "LRA_OPL_", "LRA_OWC_" }) bb::bbSet(bb::key(k, S->sym, S->spb, S->chart), std::string()); };
     if (mkt.empty() && !root.empty() && !S->mkt.empty()) {   // (2.8.1, review) the chart now shows a symbol outside the 7 markets: the old market's profile goes
         dropKeys(); feedStop(*S); *S = OPState(); }
     if (mkt.empty() || spb <= 0) return;
@@ -807,6 +858,7 @@ void OptionsProfile::pump()
         S->out.src = S->src;
     }
     try { liveRead(*S, now); } catch (...) { S->liveOn = false; S->liveWhy = "fault (kept off this tick)"; }   // (2.6.0)
+    try { writeRead(*S, now); } catch (...) { S->wOn = false; S->wWhy = "fault (kept off this tick)"; }   // (3.0.0)
 #if OPF_RITHMIC
     feedClaim(*S);                                   // (2.4.0) the options from IRT (the market's owner chart writes the stream file)
     if (S->feedOwner) { try { feedTick(*S); } catch (...) { S->feedWhy = "fault (kept off this tick)"; } }
@@ -851,7 +903,13 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         rfl::Line ra, rb; bool fromPane = false;   // (2.9.0) the Reinforcement pane's two lines for this same pullback
         if (!stale && !S->sym.empty() && S->ctx.dir != 0 && S->tExt > 0) { std::string v; fromPane = bb::bbGet(bb::key("LRA_RFL_", S->sym, S->spb, S->chart), v) && rfl::decLines(v, now, S->tExt, S->ctx.dir, ra, rb); }
         S->paneOn = fromPane;
-        if (fromPane) {
+        try { writeRead(*S, now); } catch (...) { S->wOn = false; }
+        if (S->wOn && S->wr.ok) {   // (3.0.0) the full read: the answer, a thin rule, the key strike, the other side; for a short the dealers' line stays under them
+            auto col = [](int t) { return t > 0 ? olp::C_PUT : t < 0 ? olp::C_CALL : olp::C_TXT; }; const int mw = olp::colW(S->out) - 8;
+            hr.lines.push_back(std::make_pair(S->wr.v, col(S->wr.tv)));
+            if (!S->wr.l1.empty()) { hr.sepAfter = 0; hr.lines.push_back(std::make_pair(firstFit(owl::shorter(S->wr.l1), 10, mw), col(S->wr.t1))); hr.lines.push_back(std::make_pair(firstFit(owl::shorter(S->wr.l2), 10, mw), olp::C_TXT)); }
+            if (!stale && S->liveOn && S->live.ok && !S->live.l3.empty()) hr.lines.push_back(std::make_pair(S->live.l3, col(S->live.t3))); }
+        else if (fromPane) {
             auto col = [](int t) { return t == 1 ? olp::C_PUT : t == -1 ? olp::C_CALL : t == 2 ? olp::C_AMBER : olp::C_TXT; };
             auto shorter = [](const std::string& t) { std::vector<std::string> o(1, t); for (const char* w : { "Very Heavy ", "Moderate ", "Heavy ", "Light " }) { const size_t i = t.find(w); if (i == std::string::npos) continue; o.push_back(t.substr(0, i) + t.substr(i + std::strlen(w))); break; } return o; };
             hr.lines.push_back(std::make_pair(firstFit(shorter(ra.text), 10, olp::colW(S->out) - 8), col(ra.tone)));
@@ -880,12 +938,20 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         // (2.3.0) the column's rectangle on the banner board (LRA_OPC_): lsHodLod 2.70.2's HOD? / LOD? marker keeps off it
         if (!S->sym.empty()) { std::string v; if (D.ok) { bb::Rect r; r.l = L; r.t = std::max(top, S->ecBottom); r.r = L + olp::colW(S->out); r.b = bot; v = bb::encBanner(now, r); }
             bb::bbSet(bb::key("LRA_OPC_", S->sym, S->spb, S->chart), v); }
+        // (3.0.0) the writing column: right of the Options column, under Price Wave's RS box (LRA_RSB_) and the calendar (LRA_ECR_) where they are above it; its rectangle
+        // on the banner board (LRA_OWC_) for the HOD / LOD chips. Not on a narrow chart
+        olp::Draw WD; { S->wL = L + olp::colW(S->out) + 1; S->wR = S->wL + owl::W; S->wT = std::max(top + olp::TITLE_H, S->ecBottom); S->wB = bot; S->wDraw = "off";
+            if (S->wOn && S->wr.ok && D.ok && S->out.ok && noData.empty()) {
+                if ((int)pane.right - S->wR < 320) S->wDraw = "pane too narrow";
+                else { for (const char* pre : { "LRA_RSB_", "LRA_ECR_" }) { std::string v; bb::Rect q; if (!S->sym.empty() && bb::bbGet(bb::key(pre, S->sym, S->spb, S->chart), v) && !v.empty() && bb::decBanner(v, -1, q) && q.l < S->wR && q.r > S->wL && q.t < (top + bot) / 2) S->wT = std::max(S->wT, q.b + 1); }
+                    WD = owl::column(S->wr, yOf, keep, S->wL, S->wT, bot, bg, parts, 10); S->wDraw = WD.ok ? "ok" : WD.why; } }
+            if (!S->sym.empty()) { std::string v; if (WD.ok) { bb::Rect q; q.l = S->wL; q.t = S->wT; q.r = S->wR; q.b = bot; v = bb::encBanner(now, q); } bb::bbSet(bb::key("LRA_OWC_", S->sym, S->spb, S->chart), v); } }
         // the zone first (under the column): from the extreme candle to the first close through it, else the last candle
         if (S->out.ok && S->out.zone && !stale && S->iExt >= 0 && S->iExt < nb) {
             std::vector<double> closes; { RTARRAY c(barClose); const long m = std::min(nb, (long)c.count); for (long i = S->iExt; i < m; ++i) closes.push_back((double)c[i]); }   // (review) from the extreme only
             const int ie0 = olp::zoneEnd(closes, 0, S->out), ie = ie0 >= 0 ? S->iExt + ie0 : -1; S->zoneEnd = ie;
             PNT a; a.set(S->iExt, (float)S->out.zHi); PNT b; b.set(ie >= 0 ? ie : (int)nb - 1, (float)S->out.zLo);
-            int xs = std::max((int)a.h, L + olp::colW(S->out) + 1), xe = std::min((int)b.h, (int)pane.right - 2);
+            int xs = std::max((int)a.h, WD.ok ? S->wR + 1 : L + olp::colW(S->out) + 1), xe = std::min((int)b.h, (int)pane.right - 2);
             const int yt = std::max((int)a.v, top + olp::TITLE_H), yb = std::min(std::max((int)b.v, (int)a.v + 2), bot);   // (review) never into the IRT title row
             const bool up = S->out.dir > 0; const unsigned zc = up ? olp::C_PUT : olp::C_CALL;
             if (xe > xs && yb > yt) {
@@ -903,7 +969,8 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                 // (2.0.1) no "low - high" price label on the zone (Rassul 22:31 "you dont need to place the putsupport price range label")
             }
         }
-        for (const olp::Item& it : D.items) {
+        std::vector<olp::Item> items = D.items; items.insert(items.end(), WD.items.begin(), WD.items.end());   // (3.0.0) the writing column with it
+        for (const olp::Item& it : items) {
             if (it.k == 0) box(it.l, it.t, it.r, it.b, it.fill, it.col, 0);
             else if (it.k == 1) text(it.l, it.t, it.maxW > 0 ? fit(it.s, it.fs, it.bold, it.maxW) : it.s, it.col, it.fs, it.bold, it.align);
             else line(it.l, it.t, it.r, it.b, it.col, 1);
@@ -918,6 +985,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: the read (IV, sold / bought at PS / CR and near the money, from the Rithmic stream), open interest and today's volume per strike (puts / calls), mV / mOI / mG, the PS / CR badges and the zone on the chart (MenthorQ).");
-    p->setVersion("2.9.1");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("3.0.0");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }
