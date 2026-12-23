@@ -40,3 +40,8 @@ REVIEW (independent, 2026-12-23): 5 real findings, 5 small ones, all fixed with 
 had labels that looked like now; a wave that flips inside a candle rewrote closed candles; two charts of a market shared a file; the 4:00 PM candle was lost; gold had no
 file before its first same-day option; strikes that did not trade yet were missing; SEEN could run ahead; the 5 PM text; a narrow pane lost its line. No crash, leak or wrong side.
 NOT VERIFIED: his IRT (pane size, fonts, axis).
+
+## 1.0.1 (2026-12-23 08:10)
+Rassul 08:02 "can you show me how the indicator will look": the pictures (reinforcement-pane.html, drawn from the pane's own drawing list on five real
+pullbacks) showed a number half on the taller bar beside it. A number is now over every bar it spans. Rule, bars, texts, record: unchanged. Test: 300
+random rows, no number on a bar or on another number (1.0.0 fails it).

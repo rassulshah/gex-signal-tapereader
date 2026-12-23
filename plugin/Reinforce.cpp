@@ -1,5 +1,5 @@
 /********************************************************************************
- *  Reinforce.cpp  --  Investor/RT RTX extension  lsReinforce  "Reinforcement"  1.0.0  (2026-12-23)
+ *  Reinforce.cpp  --  Investor/RT RTX extension  lsReinforce  "Reinforcement"  1.0.1  (2026-12-23)
  *
  *  Rassul 2026-12-23 07:05 CT "I am more interested in the correct identifidcaiton of put writing call writing, and perhaps some type of indicator
  *  showing bullish reinforcement", 07:07 "yes" to the mockup (reinforcement-mockup.html), 07:13 "try databento  also test gc".
@@ -46,7 +46,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
-static const char* RFL_VERSION = "1.0.0";
+static const char* RFL_VERSION = "1.0.1";
 static const int RFL_KEYS = 3000;                 // candles kept with their time (6 days of 3-minute candles)
 static const size_t RFL_ROWS = 4000;
 
@@ -366,7 +366,7 @@ extern "C" cppExtension* CreateExtension(void)
     LsReinforce* p = new LsReinforce();
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);   // its own pane, draws itself, no settings
-    p->setDescription("LRA Reinforcement v1.0.0 - are the options at the pullback's put support (a down wave: call resistance) being SOLD or BOUGHT, candle by candle since the high / low, from the live option trades: green bullish, red bearish, gray even; below it the calls above price / puts below it. ES, NQ and GC; needs Price Wave on the chart. No settings.");
-    p->setVersion("1.0.0");   // = RFL_VERSION (gex-build reads this literal)
+    p->setDescription("LRA Reinforcement v1.0.1 - are the options at the pullback's put support (a down wave: call resistance) being SOLD or BOUGHT, candle by candle since the high / low, from the live option trades: green bullish, red bearish, gray even; below it the calls above price / puts below it. ES, NQ and GC; needs Price Wave on the chart. No settings.");
+    p->setVersion("1.0.1");   // = RFL_VERSION (gex-build reads this literal)
     return p;
 }

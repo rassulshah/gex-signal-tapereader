@@ -1,4 +1,4 @@
-// ReinforceLogic.h 1.0.0 (2026-12-23, lsReinforce 1.0.0) - the Reinforcement pane: who SELLS and who BUYS the options at the pullback's put support
+// ReinforceLogic.h 1.0.1 (2026-12-23, lsReinforce 1.0.1: a number never on a taller bar beside it) - the Reinforcement pane: who SELLS and who BUYS the options at the pullback's put support
 // (a down wave: at its call resistance), candle by candle, from the live option trades (his Databento plan) that lra.options_live 1.1.0 writes to
 // lsFlexLevels\LRA-OptLive-<ES|NQ|GC>.csv.
 // Rassul 2026-12-23: 07:05 CT "I am more interested in the correct identifidcaiton of put writing call writing, and perhaps some type of indicator showing
@@ -31,7 +31,7 @@
 
 namespace rfl {
 
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.0.1";
 static const size_t MAX_K = 200, MAX_MIN = 1500, MAX_FILE = 8u << 20;
 static const double FIB = 0.382, NEW_SHARE = 0.02, WRITE_X = 1.2, KEEP_X = 1.1, PX_TOL = 0.0002;
 static const long long FRESH_S = 75;             // the file is rewritten at least every 20 s: older than this = the feed is down
@@ -312,13 +312,13 @@ inline std::vector<Prim> layout(const std::vector<PBar>& B, const Line& head, co
     if (ax) { const double per = CAP / f1; ax->lo = -(v.b - y1) * per; ax->hi = (y1 - v.t) * per; }
     for (int q = 0; q < 2; ++q) { const int y = q ? y2 : y1, f = q ? f2 : f1; fill(v.l, y, v.r, y, C_LINE); const int t = y - (int)std::lround(WRITE_X / CAP * f); fill(v.l, t, v.r, t, C_LINE); }
     const int hw = v.bw >= 4 ? std::max(1, (int)std::lround(v.bw * 0.42)) : 0;
-    int lab[2] = { INT_MAX, INT_MAX }; struct Lab { int x, y; std::string s; }; std::vector<Lab> labs;          // the numbers go over the bars, newest first, none on another
+    int lab[2] = { INT_MAX, INT_MAX }; struct Lab { int q, x, w; std::string s; }; std::vector<Lab> labs; struct Top { int x, y; }; std::vector<Top> tops[2];          // the numbers go over the bars, newest first, none on another
     for (size_t j = B.size(); j-- > 0;) { const Row& r = B[j].r; const int x = (int)std::lround(v.X(B[j].i)); if (x + hw < v.l || x - hw > v.r) continue;
         for (int q = 0; q < 2; ++q) { if (q ? r.aFew : r.few || !hasK(r)) continue;
             const double u = lead(q ? r.ax : r.x); const int y = q ? y2 : y1, f = q ? f2 : f1; const int hgt = std::max(2, (int)std::lround(std::min(u, CAP) / CAP * f));
-            fill(x - hw, y - hgt, x + hw, y - 1, q ? otherCol(r) : keyCol(r));
-            const std::string s = xText(u); const int w = v.W(s, true), lx = x - w / 2; if (lx + w + 3 <= lab[q] && lx >= v.l && lx + w <= v.r) { labs.push_back(Lab{ lx, y - hgt - v.textH - 1, s }); lab[q] = lx; } } }
-    for (const Lab& a : labs) text(a.x, a.y, a.s, C_WHITE, true);
+            fill(x - hw, y - hgt, x + hw, y - 1, q ? otherCol(r) : keyCol(r)); tops[q].push_back(Top{ x, y - hgt });
+            const std::string s = xText(u); const int w = v.W(s, true), lx = x - w / 2; if (lx + w + 3 <= lab[q] && lx >= v.l && lx + w <= v.r) { labs.push_back(Lab{ q, lx, w, s }); lab[q] = lx; } } }
+    for (const Lab& a : labs) { int y = INT_MAX; for (const Top& t : tops[a.q]) if (t.x + hw >= a.x - 1 && t.x - hw <= a.x + a.w) y = std::min(y, t.y); if (y != INT_MAX) text(a.x, y - v.textH - 1, a.s, C_WHITE, true); }   // (1.0.1) over every bar it spans, never on a taller neighbour
     // the labels right of the last candle (its own space), else at the left edge on a black box
     if (cur) { const bool up = cur->dir > 0; std::string a[2] = { std::string(up ? "Puts" : "Calls") + (hasK(*cur) ? " at " + kText(cur->k) : std::string()), up ? "Calls above" : "Puts below" };
         for (int q = 0; q < 2; ++q) { const Line L = q ? otherLine(*cur) : keyLine(*cur, mkt); const int w = std::max(v.W(a[q], true), v.W(L.text, false)); int x = v.lastX + 14; const int y = q ? y1 + 3 : top + 2;
