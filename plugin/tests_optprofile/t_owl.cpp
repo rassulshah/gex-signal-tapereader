@@ -69,8 +69,7 @@ int main(int argc, char** argv)
     std::printf("  ES: %s [%s] [%s] [%s] col %s %d-%d top %d why %s\n", S->wOn ? "on" : "off", S->wr.v.c_str(), S->wr.l1.c_str(), S->wr.l2.c_str(), S->wDraw.c_str(), S->wL, S->wR, S->wT, S->wWhy.c_str());
     if (open) {
         CHECK(S->wOn && S->wr.written && S->wr.tv == 1 && S->wr.v == "Bullish: reinforced ?" && S->wr.l1 == "Puts written: Very Heavy 4.4x" && S->wr.l2 == "Calls bought: Moderate 2.3x");
-        CHECK(hasT(es, "Bullish: ") && hasT(es, " Heavy ?") && hasT(es, "Puts written 4.4x") && hasT(es, "Calls bought 2.3x") && !hasT(es, "Puts building") && hasT(es, "Reinforcement") && hasT(es, "since the high") && !hasT(es, "reinforced ?"));
-        for (const auto& d : es.draws) if (d.type == "text" && (d.text.find("Puts written") == 0 || d.text.find("Bullish") == 0)) CHECK(d.x >= S->wL && d.x < S->wR);
+        CHECK(hasT(es, "Bullish: reinforced ?") && hasT(es, "Puts written: ") && hasT(es, "Calls bought: ") && !hasT(es, "Puts building") && hasT(es, "Since the high"));
         const mock::Draw* pw = at(es, "PW 4.4x"), *cb = at(es, "CB 2.3x"); CHECK(pw && cb && pw->y > cb->y); CHECK(pw && (pw->color & 0xFFFFFF) == olp::C_PUT); CHECK(at(es, "7360") && at(es, "7380"));
         std::string v; bb::Rect q; CHECK(bb::bbGet(bb::key("LRA_OWC_", "ESH7", 180, "ES3"), v) && bb::decBanner(v, -1, q) && q.r - q.l == owl::W && q.l == S->wL && q.t == S->wT);
         bool in = true; std::vector<const mock::Draw*> tx; for (const auto& d : es.draws) if (d.type == "text" && d.x >= S->wL && d.x < S->wR) tx.push_back(&d);
@@ -86,29 +85,29 @@ int main(int argc, char** argv)
         B[0].sold = 300; B[0].bought = 100; write("ES", "ESH7", B); again(x, es); CHECK(S->wr.l1 == "Puts sold 2.9x, not new" && !S->wr.written && at(es, "2.9x"));
         B[0].sold = 20; B[0].bought = 10; write("ES", "ESH7", B); again(x, es); CHECK(S->wr.l1 == "Few puts traded" && S->wr.v == "Not reinforced");
         // the feed stops / another contract / half written: MenthorQ's lines come back, no column, its rectangle is gone
-        write("ES", "ESH7", W, "down"); again(x, es); CHECK(!S->wOn && hasT(es, "Puts building ?") && !hasT(es, "Reinforcement") && !bb::bbGet(bb::key("LRA_OWC_", "ESH7", 180, "ES3"), v));
+        write("ES", "ESH7", W, "down"); again(x, es); CHECK(!S->wOn && hasT(es, "Puts building ?") && !hasT(es, "Since the high") && !bb::bbGet(bb::key("LRA_OWC_", "ESH7", 180, "ES3"), v));
         write("ES", "ESM7", W); again(x, es); CHECK(!S->wOn && S->wWhy == "the live options are on ESM7");
         write("ES", "ESH7", W); again(x, es); CHECK(S->wOn); { std::string t = live("ES", "ESH7", nk, tH, 7330, 7420, 5, 7370.5, W, false); put(flex + "LRA-OptLive-ES.csv", t.substr(0, t.size() / 2)); } again(x, es); CHECK(S->wOn && S->wr.written);
-        write("ES", "ESH7", W); es.paneRight = 560; again(x, es); CHECK(S->wDraw == "pane too narrow" && hasT(es, "Bullish: reinforced ?") && !hasT(es, "Reinforcement")); es.paneRight = 1200; again(x, es);
+        write("ES", "ESH7", W); es.paneRight = 560; again(x, es); CHECK(S->wDraw == "pane too narrow" && hasT(es, "Bullish: reinforced ?") && !hasT(es, "Since the high")); es.paneRight = 1200; again(x, es);
         // gold and crude: the same facts, no colour for writing; gold's warning is red
         write("GC", "GCG7", W); write("CL", "CLG7", W); mock::current = &gc; cyc(x, gc); again(x, gc); OPState* G = static_cast<OptionsProfile*>(x)->slot_.get(x, false); CHECK(G && G != S && G->wOn && G->wr.written && G->wr.tv == 0 && G->wr.v == "Bullish: reinforced ?" && at(gc, "PW 4.4x") && (at(gc, "PW 4.4x")->color & 0xFFFFFF) == olp::C_TXT);
         std::printf("  GC: [%s] [%s] [%s]\n", G->wr.v.c_str(), G->wr.l1.c_str(), G->wr.l2.c_str());
         std::vector<Tr> H = W; H[0].sold = 200; H[0].bought = 900; write("GC", "GCG7", H); again(x, gc); CHECK(G->wr.t1 == -1 && G->wr.l1.find("Puts bought: ") == 0 && G->wr.tv == 0);
         mock::current = &cl; cyc(x, cl); again(x, cl); OPState* C = static_cast<OptionsProfile*>(x)->slot_.get(x, false); CHECK(C && C->wOn && C->wr.written && C->wr.tv == 0);
         cyc(x, es); CHECK(S->wOn && S->wr.tv == 1);
-        std::ifstream sf((flex + "OptionsProfile.status-ES-180-ESH7.txt").c_str()); std::stringstream ss; ss << sf.rdbuf(); CHECK(ss.str().find("WRITE,1.1.0,on,ok,Bullish: reinforced ? | ") != std::string::npos);
+        std::ifstream sf((flex + "OptionsProfile.status-ES-180-ESH7.txt").c_str()); std::stringstream ss; ss << sf.rdbuf(); CHECK(ss.str().find("WRITE,1.1.1,on,ok,Bullish: reinforced ? | ") != std::string::npos);
         // the down wave is the mirror: calls sold at the key strike = bearish, red
         { const std::string pk = bb::key("LRA_PBX_", es.symbol, es.seconds, es.chart); std::string old; bb::bbGet(pk, old); const auto bars = es.bars; int hb = 0; for (int i = 0; i < 80; ++i) if (es.bars[(size_t)i].high > 7386) hb = i;
           es.bars[(size_t)hb].high = 7372; es.bars[(size_t)hb].low = 7350; es.bars[(size_t)hb - 5].high = 7392;
           bb::bbSet(pk, std::to_string(opfNowMs()) + "|-1,7392,7350," + std::to_string(es.bars[(size_t)hb].time) + ",x");
           const std::vector<Tr> D = { { 7380, false, 900, 200, false }, { 7360, true, 300, 700, false }, { 7370, true, 50, 50, false } }; write("ES", "ESH7", D); again(x, es);
           std::printf("  down: [%s] [%s] [%s] %s\n", S->wr.v.c_str(), S->wr.l1.c_str(), S->wr.l2.c_str(), S->wWhy.c_str());
-          CHECK(S->wOn && S->wr.dir == -1 && S->wr.written && S->wr.tv == -1 && S->wr.v == "Bearish: reinforced ?" && S->wr.l1 == "Calls written: Very Heavy 4.4x" && S->wr.l2 == "Puts bought: Moderate 2.3x" && hasT(es, "since the low") && hasT(es, "Calls written 4.4x"));
+          CHECK(S->wOn && S->wr.dir == -1 && S->wr.written && S->wr.tv == -1 && S->wr.v == "Bearish: reinforced ?" && S->wr.l1 == "Calls written: Very Heavy 4.4x" && S->wr.l2 == "Puts bought: Moderate 2.3x" && hasT(es, "Since the low"));
           CHECK(at(es, "CW 4.4x") && (at(es, "CW 4.4x")->color & 0xFFFFFF) == olp::C_CALL && at(es, "PB 2.3x") && (at(es, "PB 2.3x")->color & 0xFFFFFF) == olp::C_TXT);
           // (review) the extreme is the forming candle: no pullback yet, the column's title stays, nothing of the old wave
           bb::bbSet(pk, std::to_string(opfNowMs()) + "|1,7343.5,7372," + std::to_string(es.bars[79].time + 120) + ",x"); es.bars[79].time += 120; es.bars[79].high = 7372; again(x, es);
           std::printf("  forming: [%s] on %d why %s col %s\n", S->wr.v.c_str(), S->wOn ? 1 : 0, S->wWhy.c_str(), S->wDraw.c_str());
-          CHECK(S->wOn && S->wr.atExt && hasT(es, "At the high") && hasT(es, "No pullback yet") && !hasT(es, "Bearish") && !hasT(es, "CW 4.4x"));
+          CHECK(S->wOn && S->wr.atExt && hasT(es, "At the high: no pullback yet") && !hasT(es, "Bearish") && !hasT(es, "CW 4.4x"));
           es.bars = bars; bb::bbSet(pk, old); write("ES", "ESH7", W); again(x, es); CHECK(S->wOn && S->wr.written && S->wr.tv == 1); }
         // (review) 1.1x keeps a side only when the last CLOSED candle had it: 1.25x then 1.13x inside one candle = even
         { rfl::Feed F = rfl::parse(live("ES", "ESH7", nk, tH, 7330, 7420, 5, 7370.5, std::vector<Tr>(1, Tr{ 7360, true, 1130, 1000, false }), false)); rfl::Wave w; w.dir = 1; w.org = 7343.5; w.ext = 7386.75; w.tExt = tH / 60 * 60; owl::Mem m; m.tExt = w.tExt; m.dir = 1; m.kKey = 7360; m.key = 1;

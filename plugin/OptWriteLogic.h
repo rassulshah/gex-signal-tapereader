@@ -1,4 +1,4 @@
-// OptWriteLogic.h 1.1.0 (2026-12-23, lsOptionsProfile 3.1.0: Rassul 10:03 CT "werhe is the read at the top for the reinforcement column" - the read sits on top of this column) - THE WRITING COLUMN beside the Options column: who sold and who bought the calls and the puts at each
+// OptWriteLogic.h 1.1.1 (2026-12-23, lsOptionsProfile 3.1.1; 1.1.0 had the read on top of this column for 5 minutes, Rassul 10:11 CT "put it back below the options area because that is wehere we have room") - THE WRITING COLUMN beside the Options column: who sold and who bought the calls and the puts at each
 // strike since the pullback's high (a down wave: since its low), from the live option trades (his Databento plan; lra.options_live -> LRA-OptLive-<MKT>.csv),
 // and the full read on top.
 // Rassul 2026-12-23: 08:07 CT "im wonding if it is better to add another column to the options profile instead", 08:12 "we need to consider put writing , callwriting ,
@@ -21,8 +21,8 @@
 
 namespace owl {
 
-static const char* const VERSION = "1.1.0";
-static const int W = 128, BAR_MAX = 46, BAR_X = 21, HALF = 4, DY = 7, GAP = 30, HEAD_H = 100;   // GAP = the smallest distance between two rows
+static const char* const VERSION = "1.1.1";
+static const int W = 128, BAR_MAX = 46, BAR_X = 21, HALF = 4, DY = 7, GAP = 30, HEAD_H = 22;   // GAP = the smallest distance between two rows
 static const unsigned C_NONE = 0x005B6470;       // traded, but no side known
 
 inline bool known(const std::string& mkt) { return mkt == "ES" || mkt == "NQ" || mkt == "GC" || mkt == "CL"; }
@@ -88,34 +88,18 @@ inline std::vector<std::string> shorter(const std::string& t)
     { const size_t i = t.find(", not new"); if (i != std::string::npos) o.push_back(t.substr(0, i)); } return o;
 }
 
-// (1.1.0) the read on top of the column, short enough for 118 px: the answer with its size, the key strike's side, the other side's; each line with its shorter forms
-struct Top { std::vector<std::string> t; unsigned col = 0; };
-inline std::vector<Top> topLines(const Read& R)
-{
-    std::vector<Top> o; auto put = [&](std::vector<std::string> t, int tone) { Top q; q.t = t; q.col = tone > 0 ? olp::C_PUT : tone < 0 ? olp::C_CALL : olp::C_TXT; o.push_back(q); };
-    const bool up = R.dir > 0; if (R.atExt) { put({ up ? "At the high" : "At the low" }, 0); put({ "No pullback yet" }, 0); return o; }
-    if (R.written) { const std::string B = up ? "Bullish: " : "Bearish: ", z = rfl::sizeWord(rfl::lead(R.key.x)); put({ B + z + " ?", B + (z == "Very Heavy" ? "V. Heavy" : z) + " ?", B + "yes ?" }, R.tv); } else put({ "Not reinforced" }, 0);
-    auto side = [&](const Side& d, int tone) { const std::string S = d.put ? "Puts " : "Calls "; if (d.i < 0 || d.few) { put({ "Few " + std::string(d.put ? "puts" : "calls") }, 0); return; }
-        const std::string x = rfl::xText(rfl::lead(d.x)); put({ S + (d.lead == 0 ? "even " : d.lead < 0 ? "bought " : d.isNew ? "written " : "sold ") + x, S + x }, tone); };
-    side(R.key, R.t1); side(R.far, 0); return o;
-}
-
-inline bool roomFor(int top, int bot) { return bot - top >= HEAD_H + 90; }
-
 // the column: L = its left edge, [top, bot) = its height, yOf = the chart's y of a price, keep = false on something that must stay visible, parts = the pieces of the
 // background that may be painted
 inline olp::Draw column(const Read& R, const std::function<int(double)>& yOf, const std::function<bool(int, int, int, int)>& keep, int L, int top, int bot, unsigned bg,
-                        const std::function<std::vector<std::vector<int> >(int, int, int, int)>& parts, int fs = 10,
-                        const std::function<std::string(const std::vector<std::string>&, int)>& fit = std::function<std::string(const std::vector<std::string>&, int)>())
+                        const std::function<std::vector<std::vector<int> >(int, int, int, int)>& parts, int fs = 10)
 {
-    olp::Draw d; d.l = L; d.r = L + W; if (!R.ok) { d.why = R.why; return d; } if (!roomFor(top, bot)) { d.why = "no room under the RS box"; return d; }
+    olp::Draw d; d.l = L; d.r = L + W; if (!R.ok) { d.why = R.why; return d; } if (bot - top < HEAD_H + 60) { d.why = "no room under the RS box"; return d; }
     auto rect = [&](int l, int t, int r, int b, unsigned c) { if (r <= l || b <= t) return; olp::Item i; i.k = 0; i.l = l; i.t = t; i.r = r; i.b = b; i.col = i.fill = c; d.items.push_back(i); };
     auto text = [&](int x, int y, const std::string& s, unsigned c, bool bold, int al, int f) { olp::Item i; i.k = 1; i.l = x; i.t = y; i.s = s; i.col = c; i.bold = bold; i.align = al; i.fs = f; d.items.push_back(i); };
     for (const std::vector<int>& q : parts(L, top, L + W, bot)) if (q.size() == 4) rect(q[0], q[1], q[2], q[3], bg);
     for (const std::vector<int>& q : parts(L + W, top, L + W + 1, bot)) if (q.size() == 4 && q[3] > q[1]) { olp::Item s; s.k = 2; s.l = s.r = L + W; s.t = q[1]; s.b = q[3] - 1; s.col = olp::C_SEP; d.items.push_back(s); }
-    if (keep(L, top, L + W, top + HEAD_H)) { text(L + W / 2, top + 10, "Reinforcement", olp::C_TXT, true, 2, fs + 1); text(L + W / 2, top + 27, R.dir > 0 ? "since the high" : "since the low", olp::C_MUT, false, 2, fs);
-        int y = top + 46; for (const Top& q : topLines(R)) { text(L + 5, y, fit ? fit(q.t, W - 10) : q.t[0], q.col, false, 0, fs); y += 18; }
-        olp::Item r; r.k = 2; r.l = L; r.r = L + W - 1; r.t = r.b = top + HEAD_H - 4; r.col = olp::C_SEP; d.items.push_back(r); }
+    if (keep(L, top, L + W, top + HEAD_H)) { text(L + W / 2, top + 10, R.dir > 0 ? "Since the high" : "Since the low", olp::C_TXT, true, 2, fs + 1);
+        olp::Item r; r.k = 2; r.l = L; r.r = L + W - 1; r.t = r.b = top + HEAD_H - 1; r.col = olp::C_SEP; d.items.push_back(r); }
     // the rows: the key strike, the far one, then the busiest first, 30 px apart at least
     struct V { int y, i; double n; }; std::vector<V> all, on; const int y0 = top + HEAD_H + DY + HALF + 3, y1 = bot - DY - HALF - 3;
     for (size_t i = 0; i < R.s.size(); ++i) { V q; q.y = yOf(R.s[i].k); q.i = (int)i; q.n = R.s[i].p.n + R.s[i].c.n; if (q.y < y0 || q.y > y1 || !keep(L, q.y - DY - HALF - 3, L + W, q.y + DY + HALF + 3)) { ++d.hidden; continue; }
