@@ -69,7 +69,7 @@ int main() {
         const swc::Engine T = swc::liveView(E, &M.back());
         swc::View v; v.l = 0; v.t = 0; v.r = 1 << 20; v.b = 1 << 20; v.first = 0; v.last = (int)T.B.size() - 1; v.bw = 4;
         v.X = [](int j) { return 10.0 + j * 4; }; v.Y = [](double p) { return 400000.0 - p * 40; }; v.textW = [](const std::string& s) { return (int)s.size() * 7; };
-        const std::set<std::string> names = { "Cob", "Rly", "Tst", "Tbo", "Tpoc", "TLpoc", "Tor", "Pb", "Lvp", "R", "Buy", "Sell" };
+        const std::set<std::string> names = { "Cob", "Tst", "Tbo", "Tpoc", "TLpoc", "Tor", "Pb", "Lvp", "R", "Buy", "Sell" };
         auto count = [&](const swc::View& vv, std::map<std::string, int>* by = nullptr) { int c = 0; for (const swc::Prim& p : swc::zigLayout(E, vv, &M.back(), &T)) if (p.k == 1 && names.count(p.s)) { ++c; if (by) (*by)[p.s]++; } return c; };
         std::map<std::string, int> all; const int n0 = count(v, &all);
         swc::View vt = v; vt.gate = [](long long, int) { return true; }; const int n1 = count(vt);
@@ -122,7 +122,7 @@ int main() {
         const std::vector<swc::Prim> all = lines(v); swc::View vb = v; vb.gate = [](long long, int dir) { return dir > 0; }; swc::View vs = v; vs.gate = [](long long, int dir) { return dir < 0; };
         const std::vector<swc::Prim> lb = lines(vb), ls = lines(vs);
         bool sub = true; for (const swc::Prim& p : lb) if (!has(all, p)) sub = false; for (const swc::Prim& p : ls) if (!has(all, p)) sub = false;
-        chk(!all.empty() && !lb.empty() && !ls.empty() && sub && lb.size() + ls.size() == all.size(), "the test lines of the kept Rlys exactly as without the gate (a hidden counter-Rly still ends them): " + std::to_string(lb.size()) + " + " + std::to_string(ls.size()) + " = " + std::to_string(all.size()));
+        chk(!all.empty() && !lb.empty() && !ls.empty() && sub && lb.size() == all.size() && ls.size() == all.size(), "(2.16.0) the Rly test lines are the same whatever the colour: " + std::to_string(lb.size()) + ", " + std::to_string(ls.size()) + " = " + std::to_string(all.size()));
         swc::View vp = v; vp.b = 400; vp.textH = 14; vp.lastX = 1 << 20; vp.first = (int)T.B.size() - 400;
         auto tags = [&](const swc::View& vv) { int c = 0; for (const swc::Prim& p : swc::paneLayout(E, vv, &M.back(), &T)) if (p.k == 1 && (p.s.rfind("Cob", 0) == 0 || p.s == "Lvp")) ++c; return c; };
         swc::View vn = vp; vn.gate = [](long long, int) { return false; }; swc::View vy = vp; vy.gate = [](long long, int) { return true; };

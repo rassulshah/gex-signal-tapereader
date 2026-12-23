@@ -215,19 +215,17 @@ int main() {
       std::printf("Lvp badges: %ld Lvps in view, %ld boxes\n", lv, box);
       C(ok && box == 0 && lv == 0, "(1.18.0) no Lvp badge drawn"); }
     { // (1.4.0) Rly: every marked wave meets all 5 rules, both sides appear, and the blue text is drawn
-      const swc::Engine V = swc::liveView(E, nullptr); const std::vector<int> hd = swc::hourDir(V); long up = 0, dn = 0; bool ok = true;
+      const swc::Engine V = swc::liveView(E, nullptr); long up = 0, dn = 0; bool ok = true;
       for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& w = V.W[k]; if (!w.rly) continue; (w.dir > 0 ? up : dn)++;
           const swc::Wave& q = V.W[k - 2]; const swc::Bar& P = V.B[(size_t)w.e]; const swc::Bar& Q = V.B[(size_t)q.e];
-          if (hd[(size_t)w.conf] != w.dir || (w.dir > 0 ? !(P.l > Q.h) : !(P.h < Q.l))   /* 1.41.0 low above the high */) ok = false;
-          { const double sz = w.dir > 0 ? P.h - V.B[(size_t)w.s].l : V.B[(size_t)w.s].h - P.l; if (!((w.dir > 0 ? P.h - Q.h : Q.l - P.l) > 0.33 * sz)) ok = false; }   // 1.42.0 rule 6
-          for (int i = w.conf - 19; i <= w.conf; ++i) if (w.dir > 0 ? V.B[(size_t)i].h > P.h : V.B[(size_t)i].l < P.l) ok = false; }
+          if (w.dir > 0 ? !(P.h > Q.h) : !(P.l < Q.l)) ok = false; if (!swc::rlyDr(w.dr) || !swc::vwapClose(V, w)) ok = false; }   // (2.16.0) the three rules (was: the 60-minute direction and five more)
       long blue = 0; { swc::View z; z.l = 0; z.t = 0; z.r = 30000; z.b = 3000; z.bw = 6; z.last = (int)B.size() - 1; z.first = z.last - 3000;
           z.textW = [](const std::string& s2) { return (int)s2.size() * 7; }; z.textH = 14; const int f = z.first; z.X = [f](int k) { return 10.0 + (k - f) * 9.0; };
           double lo = 1e18, hi = -1e18; for (int k = z.first; k <= z.last; ++k) { lo = std::min(lo, B[(size_t)k].l); hi = std::max(hi, B[(size_t)k].h); }
           z.Y = [lo, hi](double px) { return 100.0 + (hi - px) / (hi - lo + 1e-9) * 2800.0; };
           for (const swc::Prim& p : swc::zigLayout(E, z, nullptr, &V)) if (p.k == 0 && p.col == swc::C_RLY) ++blue; }
       std::printf("Rly: %ld up, %ld down of %zu waves, %ld drawn in the last 3000 bars\n", up, dn, V.W.size(), blue);
-      C(ok && up > 20 && dn > 20 && blue > 0, "Rly: all 6 rules hold on every mark, both sides, drawn as blue badges"); }
+      C(ok && up > 20 && dn > 20 && blue > 0, "Rly: the 3 rules (2.16.0) hold on every mark, both sides, drawn as blue badges"); }
     { // (1.5.0) Pb: every Pb is one of the first 3 pullbacks after a Rly, ratio <= 0.7 printed, >= 0.38 retracement from the Rly's extreme,
       // size and volume < 0.68; a badge per Pb; and a box another indicator drew (View::keep) pushes our label out instead of covering it
       const swc::Engine V = swc::liveView(E, nullptr); long pbs = 0; bool ok = true;
@@ -333,8 +331,8 @@ int main() {
             for (const swc::Prim& q : Z3) if (q.k == 1 && q.bar == p.bar && q.sub2 && box && q.y0 >= box->y0 && q.y1 <= box->y1) { ++lines3; if (q.y0 > p.y1) vt = std::atof(q.s.c_str()); }
             const double want = swc::volThOf(V, p.bar);
             if (!box || lines3 != 2 || (want > 0 && std::fabs(vt - std::round(std::min(want, 99.9) * 10) / 10) > 0.051)) ++bad3; }
-        C(nb3 > 0 && bad3 == 0, "(1.64.0) B badge: line 3 = VolTH, inside the badge"); }
-      C(ok && lines > rlys / 2 && bs > rlys / 3 && bs <= 3 * rlys && fs == 0 /* 1.43.0 no F */ && (swc::PB_ON ? pbCob > 0 : pbCob == 0) /* 1.66.0 no Pb */, "(1.20.0) Rly test lines thin blue, B badges (box + black text) up to 3 per Rly, F once per Rly at most, Pb after Cobs, Lvp over Pb"); }
+        C(swc::RLY_B ? nb3 > 0 && bad3 == 0 : nb3 == 0, "(2.16.0) no break badge of the Rly's own (1.64.0: line 3 = VolTH)"); }
+      C(ok && lines > rlys / 2 && (swc::RLY_B ? bs > rlys / 3 && bs <= 3 * rlys : bs == 0) && fs == 0 /* 1.43.0 no F */ && (swc::PB_ON ? pbCob > 0 : pbCob == 0) /* 1.66.0 no Pb */, "(1.20.0) Rly test lines thin blue, B badges (box + black text) up to 3 per Rly, F once per Rly at most, Pb after Cobs, Lvp over Pb"); }
     { // (1.8.0) the ratio: size / the mean of the last 20 same-way waves without those above 2.5x / below 0.2x their median
       bool ok = true; long n = 0, trimmed = 0;
       for (size_t k = 0; k < E.W.size(); ++k) { std::vector<double> v; for (size_t j = k; j-- > 0 && v.size() < 20;) if (E.W[j].dir == E.W[k].dir) v.push_back(E.W[j].size);

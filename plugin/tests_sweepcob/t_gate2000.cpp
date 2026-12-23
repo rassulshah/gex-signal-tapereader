@@ -27,6 +27,7 @@ int main() {
     const std::string kD = bb::key("LRA_PWR_", "ES", 86400, std::string()), k3 = bb::key("LRA_PWR_", "ES", 10800, std::string());
     mock::Host es; es.symbol = "ESZ6"; es.root = "ES"; es.chart = "es3m"; es.seconds = 180; es.tick = 0.25f; es.barW = 6; es.priceBase = 6780.0f; mock::current = &es;
     load(es, "es3m_align_1211.txt"); es.visFrom = (int)es.bars.size() - 150; es.visTo = (int)es.bars.size() - 1; swcTestClock = (long long)es.bars.back().time + 60;
+    {   float lo = 1e9f, hi = -1e9f; for (int i = es.visFrom; i <= es.visTo; ++i) { lo = std::min(lo, es.bars[(size_t)i].low); hi = std::max(hi, es.bars[(size_t)i].high); } es.priceBase = lo - 0.3f * (hi - lo); es.ppp = (float)(es.paneBottom - es.paneTop) / (1.6f * (hi - lo)); es.xFrom = es.visFrom; }   // (2.16.0) the candles inside the pane (the fixed base left every badge off it: 0 drawn passed as "want - 2")
     SWC_CLASS* x = static_cast<SWC_CLASS*>(CreateExtension()); x->calc(0); SWState* S = x->slot_.get(x, false);
     {   bool walkIn = S && S->tlOk; if (walkIn) { for (const auto& p : S->alC.tlD) if (!(p.first < S->tl.curS - 1) || std::find(S->tl.D.begin(), S->tl.D.end(), p) != S->tl.D.end()) continue; else walkIn = false; }
         chk(walkIn && S->tl.curS == aln::sess(S->formBar.t) && !S->tl.D.empty() && S->tl.D.back().first == S->tl.curS - 1 && S->tl.D.back().second == S->alD && S->tl.H.back().first == S->tl.curK - 1,
@@ -43,7 +44,7 @@ int main() {
         std::string v; aln::Tl T; chk(bb::bbGet("LRA_ALN_ES", v) && aln::decode(v, swcSteady(), 600000, T) && T.OD == S->tl.OD && T.OH == S->tl.OH && v.size() <= 30000, "(2.0.5) and posted (lsCobSignal / the pane read them; " + std::to_string(v.size()) + " chars)");
         int eD = 0, eH = 0; aln::at(S->tl, S->formBar.t, eD, eH); eH = swc::hrAt(S->tl1, S->formBar.t);   /* (2.12.9) the second arrow: the hourly */ S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L; std::string cv;
         chk(bb::bbGet("LRA_CBX_ES", cv) && cbx::decode("ES", cv, cbxSteadyMs(), L) && L.al.d == eD && L.al.h3 == eH, "(2.0.5; 2.12.9 the hourly) the Trend row = the colours in force now (after an override)"); }
-    const std::set<std::string> names = { "Cob", "Rly", "Tst", "Tbo", "Tpoc", "TLpoc", "Tor", "Pb", "Lvp", "R", "Buy", "Sell" };
+    const std::set<std::string> names = { "Tst", "Tbo", "Tpoc", "TLpoc", "Tor", "Pb", "Lvp", "R", "Buy", "Sell" };
     auto drawn = [&](std::map<std::string, int>* by = nullptr) { es.draws.clear(); x->draw(); int c = 0; for (const auto& d : es.draws) if (d.type == "text" && names.count(d.text)) { ++c; if (by) (*by)[d.text]++; } return c; };
     // what the logic says for the visible candles: badges of signals in sync with the timeline
     auto expected = [&](int dirOnly) { const swc::Engine& T = S->vOk ? S->V : S->E; int c = 0; const int a = es.visFrom - S->off, z = es.visTo - S->off;
@@ -55,16 +56,16 @@ int main() {
         chk(S->tl.dNow == 1 && S->tl.hNow == 1, "both charts green: the timeline's current colours green");
         std::map<std::string, int> by; drawn(&by);
         // every drawn Rly / Cob in the current bucket is bullish: none of the visible waves in this session drawn bearish
-        const swc::Engine& T = S->vOk ? S->V : S->E; int bearNow = 0; for (const swc::Wave& w : T.W) if ((w.rly || w.cob) && w.e >= 0 && aln::bkey(T.B[(size_t)w.e].t) >= S->tl.curK && w.dir < 0 && aln::show(S->tl, T.B[(size_t)w.e].t, w.dir)) ++bearNow;
-        chk(bearNow == 0, "both green: no bearish Rly / Cob passes the gate in the current 3-hour candle (2.3.2: the 3-hour alone)"); }
+        (void)by; }
     {   // no timeline (e.g. a chart with too few days, before the first read): nothing drawn
         S->tlOk = false; S->tl1Ok = false; S->alMs = swcSteady() + 100000; const int n = drawn(); chk(n == 0, "no timeline: no badge (" + std::to_string(n) + ")"); S->alMs = -100000; }
     {   // everything in sync the bullish way (a test timeline): the drawn Rly / Cob = the logic's bullish ones
         x->calc(0); aln::Tl G = S->tl; G.D.clear(); G.H.clear(); G.OD.clear(); G.OH.clear(); G.curS = 0; G.curK = 0; G.dNow = 1; G.hNow = 1; S->tl = G; S->tl1 = G; S->tl1Ok = true; S->alMs = swcSteady() + 100000;
-        std::map<std::string, int> by; drawn(&by); const int want = expected(1);
-        chk(by["Rly"] + by["Cob"] <= want && by["Rly"] + by["Cob"] >= want - 2 && want > 0, "a green timeline: the bullish Rly / Cob drawn (" + std::to_string(by["Rly"] + by["Cob"]) + " of " + std::to_string(want) + ")");
-        G.dNow = -1; G.hNow = -1; S->tl = G; S->tl1 = G; S->tl1Ok = true; std::map<std::string, int> b2; drawn(&b2); const int want2 = expected(-1);
-        chk(b2["Rly"] + b2["Cob"] <= want2 && b2["Rly"] + b2["Cob"] >= want2 - 2, "(2.1.0: the stops rule leaves no bearish Rly / Cob in this view - drawn = the logic's count, was > 0) a red timeline: the bearish ones (" + std::to_string(b2["Rly"] + b2["Cob"]) + " of " + std::to_string(want2) + ")");
+        // (2.16.0, Rassul 2026-12-23 13:34 - 13:38 CT) the Rly / Cob badges are the logic's whatever the colour (a SoT takes the place of its own Rly)
+        auto rlys = [&]() { (void)drawn(); int c = 0; for (const auto& d : es.draws) if (d.type == "text" && (d.text == "Rly" || d.text == "Cob" || d.text == "Cob?")) ++c; return c; };
+        auto inView = [&]() { const swc::Engine& T = S->vOk ? S->V : S->E; int c = 0; const int a = es.visFrom - S->off, z = es.visTo - S->off; for (const swc::Wave& w : T.W) if (w.e >= a && w.e <= z && (w.cob || (w.rly && !w.sot))) ++c; return c; };
+        const int up = rlys(); G.dNow = -1; G.hNow = -1; S->tl = G; S->tl1 = G; S->tl1Ok = true; const int dn = rlys(), want = inView(); (void)expected;
+        chk(want > 0 && up == dn && up <= want && up >= want - 2, "the Rly / Cob badges: the same with a green and a red timeline (" + std::to_string(up) + ", " + std::to_string(dn) + " of the logic's " + std::to_string(want) + ")");
         // (2.0.4, Rassul 2026-12-16 08:31 "cobs require the daily to be favorable") mixed: no Rly, but the Cobs the daily's way still show
         auto expC = [&](int dir) { const swc::Engine& T = S->vOk ? S->V : S->E; int c = 0; const int a = es.visFrom - S->off, z = es.visTo - S->off;
             for (const swc::Wave& w : T.W) if (w.e >= a && w.e <= z && w.cob && w.dir == dir && aln::showD(S->tl, T.B[(size_t)w.e].t, w.dir)) ++c; return c; };

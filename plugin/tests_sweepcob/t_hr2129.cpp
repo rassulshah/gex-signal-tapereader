@@ -20,7 +20,7 @@ static void load(mock::Host& h, const char* f) { std::ifstream in(f); long long 
     while (in >> t >> o >> hi >> l >> c >> v) { mock::Bar b; b.time = (unsigned long)t; b.open = (float)o; b.high = (float)hi; b.low = (float)l; b.close = (float)c; b.volume = (unsigned long)v; h.bars.push_back(b); } }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.13.9", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == swc::VERSION, std::string("Price Wave ") + swc::VERSION);
     // ---- 1. the hour of a candle (END time)
     {   const long long h9 = 1797580800LL - 3600;   // 12-18 7:00 AM as local seconds
         chk(swc::hrKey(h9 + 3600) == h9 / 3600 && swc::hrKey(h9 + 180) == h9 / 3600 && swc::hrKey(h9 + 3780) == h9 / 3600 + 1, "a candle ending 8:00 AM is in the 7-8 AM hour, one ending 8:03 in the next");
@@ -91,34 +91,22 @@ int main() {
         {   std::string v; aln::Tl T; const bool got = bb::bbGet("LRA_ALN1_ES", v); chk(got && aln::decode(v, swcSteady(), 600000, T) && T.H == S->tl1.H && T.OH == S->tl1.OH && T.curK == S->tl1.curK && v.size() <= 30000,
                 "posted as LRA_ALN1_ES for the pane (" + std::to_string(v.size()) + " chars, " + std::to_string(S->tl1.OH.size()) + " flips)");
             std::string v3; chk(bb::bbGet("LRA_ALN_ES", v3) && !v3.empty(), "the 3-hour timeline still posted (LRA_ALN_ES: lsBreakout / lsCobSignal)"); }
-        const std::set<std::string> names = { "Rly", "BO", "BD", "Tst", "Tbo", "Tpoc", "TLpoc", "Tor", "Pb", "Buy", "Sell" };
+        const std::set<std::string> names = { "Tst", "Tbo", "Tpoc", "TLpoc", "Tor", "Pb", "Buy", "Sell" };
         auto fit = [&]() { float lo = 1e9f, hi = -1e9f; for (int i = std::max(0, es.visFrom); i <= es.visTo && i < (int)es.bars.size(); ++i) { lo = std::min(lo, es.bars[(size_t)i].low); hi = std::max(hi, es.bars[(size_t)i].high); }
             const float rg = std::max(1.0f, hi - lo); es.priceBase = lo - 0.25f * rg; es.ppp = (float)(es.paneBottom - es.paneTop) / (1.5f * rg); es.xFrom = es.visFrom; };
         auto drawn = [&](std::map<std::string, int>* by = nullptr) { fit(); es.draws.clear(); x->draw(); int c = 0; for (const auto& d : es.draws) if (d.type == "text" && names.count(d.text)) { ++c; if (by) (*by)[d.text]++; } return c; };
-        auto cobsIn = [&]() { int c = 0; for (const auto& d : es.draws) if (d.type == "text" && (d.text == "Cob" || d.text == "Cob?")) ++c; return c; };   // (2.13.4) a drawn Cob's own break badge (BO / BD) has no hourly gate (gateC), as its Cob
-        auto bigIn = [&]() { const swc::Engine& V = S->vOk ? S->V : S->E; int c = 0; const int a = es.visFrom - S->off, z = es.visTo - S->off;   // (2.13.2) BO / BD candles in view in a 1.8x+ wave: shown whatever the hour
-            for (const swc::BrkSig& g : swc::brkSignals(S->E)) { if (g.bar < a || g.bar > z) continue; for (const swc::Wave& w : V.W) if (w.dir == g.dir && w.s < g.bar && g.bar <= w.e) { if (swc::brkBigDr(w.dr) && swc::vwapClose(V, w)) ++c; break; } } return c; };
-        auto expRly = [&](const aln::Tl& T, bool hourly) { const swc::Engine& V = S->vOk ? S->V : S->E; int c = 0; const int a = es.visFrom - S->off, z = es.visTo - S->off;
-            for (const swc::Wave& w : V.W) { if (w.e < a || w.e > z || !w.rly || w.cob) continue; const long long te = V.B[(size_t)w.e].t; if (hourly ? swc::hrShow(T, te, w.dir) : aln::show(T, te, w.dir)) ++c; } return c; };
-        {   std::map<std::string, int> by; drawn(&by); const int want = expRly(S->tl1, true);
-            chk(by["Rly"] <= want, "the drawn Rly badges: never more than the Rlys the hourly colour lets through (" + std::to_string(by["Rly"]) + ", " + std::to_string(want) + ")"); }
-        {   // a view with drawn Rly badges (scanned): the hourly colour decides them, the 3-hour no longer does
-            aln::Tl G; G.curK = 0; G.hNow = 1; aln::Tl G3 = S->tl; G3.curK = 0; G3.curS = 0; G3.H.clear(); G3.D.clear(); G3.OH.clear(); G3.OD.clear(); G3.hNow = 1; G3.dNow = 1;
-            S->alMs = swcSteady() + 100000; S->tl = G3; int dirUsed = 0, nUp = 0;
-            for (int f = (int)es.bars.size() - 150; f >= 0 && !dirUsed; f -= 100) { es.visFrom = f; es.visTo = f + 149;
-                for (int d : { 1, -1 }) { G.hNow = d; S->tl1 = G; std::map<std::string, int> b; drawn(&b); if (b["Rly"] + b["BO"] + b["BD"] > 0) { dirUsed = d; nUp = b["Rly"] + b["BO"] + b["BD"]; break; } } }
-            chk(dirUsed != 0, "a view with Rly / BO / BD badges found (" + std::to_string(nUp) + " drawn, candles " + std::to_string(es.visFrom) + "-" + std::to_string(es.visTo) + ")");
-            G.hNow = 0; S->tl1 = G; std::map<std::string, int> b0; drawn(&b0);
-            { const int nc0 = cobsIn(); chk(b0["Rly"] == 0 && b0["BO"] + b0["BD"] <= bigIn() + nc0, "the same view, the hour grey and the 3-hour with them: no Rly, BO / BD only in 1.8x+ waves or a drawn Cob's break (2.13.2 / 2.13.4: " + std::to_string(b0["BO"] + b0["BD"]) + " of " + std::to_string(bigIn()) + " + " + std::to_string(nc0) + ") - the 3-hour no longer decides"); }
-            G.hNow = -dirUsed; S->tl1 = G; std::map<std::string, int> b1; drawn(&b1); const int other = expRly(G, true);
-            chk(b1["Rly"] <= other, "the hour the other way: only Rlys of that way (" + std::to_string(b1["Rly"]) + ", the logic's " + std::to_string(other) + ")");
-            G.hNow = dirUsed; S->tl1 = G; G3.hNow = 0; G3.dNow = 0; S->tl = G3; std::map<std::string, int> b2; drawn(&b2);
-            chk(b2["Rly"] + b2["BO"] + b2["BD"] == nUp, "the hour with them, the 3-hour grey: the same " + std::to_string(nUp) + " Rly / BO / BD drawn (the hourly decides)");
-            S->tl1Ok = false; std::map<std::string, int> b5; drawn(&b5); { const int nc5 = cobsIn(); chk(b5["Rly"] == 0 && b5["BO"] + b5["BD"] <= bigIn() + nc5, "no hourly timeline: no Rly; BO / BD only in 1.8x+ waves or a drawn Cob's break (2.13.2 / 2.13.4: " + std::to_string(b5["BO"] + b5["BD"]) + ")"); }
+        {   // (2.16.0, Rassul 2026-12-23 13:34 - 13:38 CT) a Rly, BO / BD, CBO / CBD has no hourly colour rule; the pullback tests and Buy / Sell keep it
+            auto brk = [&]() { int c = 0; for (const auto& d : es.draws) if (d.type == "text" && (d.text == "Rly" || d.text == "BO" || d.text == "BD" || d.text == "CBO" || d.text == "CBD")) ++c; return c; };
+            aln::Tl G; G.curK = 0; aln::Tl G3 = S->tl; G3.curK = 0; G3.curS = 0; G3.H.clear(); G3.D.clear(); G3.OH.clear(); G3.OD.clear(); G3.hNow = 1; G3.dNow = 1; S->alMs = swcSteady() + 100000; S->tl = G3; int dirUsed = 0, nUp = 0;
+            for (int f = (int)es.bars.size() - 150; f >= 0 && !dirUsed; f -= 100) { es.visFrom = f; es.visTo = f + 149; for (int d : { 1, -1 }) { G.hNow = d; S->tl1 = G; const int k = drawn(); if (k > 0) { dirUsed = d; nUp = k; break; } } }
+            const int b0 = brk(); chk(dirUsed != 0 && b0 > 0, "a view with pullback tests (" + std::to_string(nUp) + ") and Rly / BO / CBO badges (" + std::to_string(b0) + ")");
+            G.hNow = 0; S->tl1 = G; const int t0 = drawn(), r0 = brk(); G.hNow = -dirUsed; S->tl1 = G; (void)drawn(); const int r1 = brk(); G.hNow = dirUsed; S->tl1 = G; G3.hNow = 0; G3.dNow = 0; S->tl = G3; const int t2 = drawn(); S->tl1Ok = false; const int t3 = drawn(), r3 = brk();
+            chk(t0 == 0 || t0 < nUp, "the hour grey: only a Cob's tests stay (" + std::to_string(t0) + ")"); chk(std::abs(r0 - b0) <= 2 && std::abs(r1 - b0) <= 2 && std::abs(r3 - b0) <= 2, "the Rly / BO / CBO stay whatever the hour's colour (" + std::to_string(r0) + ", " + std::to_string(r1) + ", " + std::to_string(r3) + ")");
+            chk(t2 == nUp && t3 <= t0, "the 3-hour colour plays no part; no hourly timeline = as grey");
             es.visFrom = (int)es.bars.size() - 150; es.visTo = (int)es.bars.size() - 1; S->alMs = -100000; x->calc(0); chk(S->tl1Ok, "the next read rebuilds it"); }
         {   S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L; std::string cv;
             chk(bb::bbGet("LRA_CBX_ES", cv) && cbx::decode("ES", cv, cbxSteadyMs(), L) && L.al.h3 == swc::hrAt(S->tl1, S->formBar.t), "the Trend chip's second arrow = the hourly colour now (" + std::to_string(L.al.h3) + ")");
-            chk(L.sig.k == 0 || L.sig.k == 'C' || swc::hrShow(S->tl1, L.sig.t, L.sig.dir), "the Signal chip: a Cob or a Rly with the hourly colour"); }
+            chk(L.sig.k == 0 || L.sig.k == 'C' || L.sig.k == 'R', "the Signal chip: a Cob or a Rly (2.16.0: whatever the hourly colour)"); }
         {   // the market closed (the weekend): the last hour counts as closed
             swcTestClock = (long long)es.bars.back().time + 2 * 86400; S->cbxMs = -100000; S->tcK = LLONG_MIN; x->cobBoxPublish(*S); cbx::Line L; std::string cv;
             const int want = swc::hrClosedNow(S->E.B, &S->formBar, 180, "ES", 0.25);

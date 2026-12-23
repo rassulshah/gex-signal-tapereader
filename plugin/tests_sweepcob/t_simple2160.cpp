@@ -1,0 +1,98 @@
+// t_simple2160.cpp - Price Wave 2.16.0, the simple rules (Rassul 2026-12-23 13:34 CT "lets simplify the rules to something like this green bar High above the last confirmed ZigZag
+// swing high. A wick through does count. bullish breakouts require to be above vwap and vice versa / Its range is bigger than the candle before it. / One BO per swing high. / In the
+// case of a reversal from a key level , it doenst need to be above vwap and it is labeled CBO instead of BO", 13:38 "simplify for Rly also"). Replaces the BO / Rly checks of
+// t_brk2003, t_cbo2130 and t_lvl2133 (the hourly colour, the close through the swing, the 1.8x exception).
+#define SWC_ZIG 1
+#define SWC_TEST_CLOCK 1
+#include "irtsdk.h"
+namespace mock { Feed feed; Host* current = nullptr; }
+#include "../SweepCob.cpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <ctime>
+#include <fstream>
+#include <map>
+#include <set>
+#include <tuple>
+#include <sys/stat.h>
+static int np = 0, nf = 0;
+static void chk(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS" : "FAIL", m.c_str()); c ? ++np : ++nf; }
+static std::vector<swc::Bar> bars(const char* f) { std::vector<swc::Bar> B; std::ifstream in(f); swc::Bar b; while (in >> b.t >> b.o >> b.h >> b.l >> b.c >> b.v) B.push_back(b); return B; }
+typedef std::tuple<int, int, double, bool, std::string> Sig;   // bar, side, the swing, CBO, the swept level
+static std::set<Sig> set(const std::vector<swc::BrkSig>& S) { std::set<Sig> o; for (const auto& g : S) o.insert(std::make_tuple(g.bar, g.dir, g.piv, g.cbo, g.swept)); return o; }
+// straight from his words, every candle against every swing and every turn, no shortcuts
+static std::set<Sig> ref(const swc::Engine& E) {
+    std::set<Sig> o; const swc::Engine V = swc::liveView(E, nullptr); const int n = (int)E.B.size(); std::set<int> used; std::map<int, int> turn = { { 1, -1 }, { -1, -1 } };
+    for (int i = 1; i < n; ++i) { const auto& b = E.B[(size_t)i]; const auto& p = E.B[(size_t)i - 1]; const int d = b.c > b.o ? 1 : b.c < b.o ? -1 : 0; if (!d || E.cls[(size_t)i].sess != E.cls[(size_t)i - 1].sess) continue;
+        int k = -1, kc = -1; for (int j = 0; j < (int)E.W.size(); ++j) { const auto& w = E.W[(size_t)j]; if (w.live || w.dir != d || w.conf < 0 || w.conf > i - 1) continue; if (w.conf >= kc) { kc = w.conf; k = j; } }   // the last confirmed swing of that side
+        if (k < 0 || used.count(k)) continue; const auto& w = E.W[(size_t)k]; const double L = d > 0 ? E.B[(size_t)w.e].h : E.B[(size_t)w.e].l;
+        if (E.cls[(size_t)w.e].sess != E.cls[(size_t)i].sess && b.t - E.B[(size_t)w.e].t >= swc::BRK_PIV_AGE) continue;
+        const bool over = d > 0 ? b.h > L : b.l < L, bigger = b.h - b.l > p.h - p.l;
+        if (!over || !bigger) continue;
+        int org = -1; std::string lv; for (int j = k; j < (int)V.W.size(); ++j) { swc::Wave q = V.W[(size_t)j]; if (q.s < 0 || q.s >= i) continue;
+            if (q.dir != d) { if (q.e < i) continue; int lo = q.s + 1; for (int a = q.s + 1; a <= i; ++a) if (d > 0 ? E.B[(size_t)a].l < E.B[(size_t)lo].l : E.B[(size_t)a].h > E.B[(size_t)lo].h) lo = a; if (lo >= i) continue; q.dir = d; q.s = lo; q.e = i + 1; q.conf = i; }   // the leg against it had not ended yet
+            if (q.e > i) { double x = d > 0 ? -1e300 : 1e300; for (int a = q.s + 1; a <= i; ++a) { const double y = d > 0 ? E.B[(size_t)a].h : E.B[(size_t)a].l; if (d > 0 ? y > x : y < x) { x = y; q.e = a; } } }
+            q.conf = q.conf < 0 ? i : std::min(q.conf, i); q.lv = V.sweptBy(q); if (!q.lv.empty() && !swc::cobKey(q).empty()) { org = q.s; lv = swc::cobKey(q); } }
+        const bool cbo = org >= 0 && org != turn[d]; const double vw = E.VW[(size_t)i]; if (!cbo && !(vw > 0 && (d > 0 ? b.c > vw : b.c < vw))) continue;
+        used.insert(k); if (cbo) turn[d] = org; o.insert(std::make_tuple(i, d, L, cbo, cbo ? lv : std::string())); }
+    return o; }
+int main() {
+    setvbuf(stdout, NULL, _IONBF, 0);
+    chk(std::string(swc::VERSION) == "2.16.0", std::string("Price Wave ") + swc::VERSION);
+    struct Fx { const char* f; const char* m; double tick; } FX[4] = { { "es3m_align_1211.txt", "ES", 0.25 }, { "eu3m_1216.txt", "EU", 0.00005 }, { "cl3m_1211_1218.txt", "CL", 0.01 }, { "hg3m_1211_1218.txt", "HG", 0.0005 } };
+    for (const Fx& fx : FX) { const std::string M = std::string(fx.m) + ": ";
+        std::vector<swc::Bar> B = bars(fx.f); if (B.size() > 4500) B.erase(B.begin(), B.end() - 4500); swc::Engine E; E.setMarket(fx.m, fx.tick, 180); for (const auto& b : B) E.addBar(b);
+        const swc::Engine T = swc::liveView(E, nullptr); const auto R = ref(E), G = set(T.brk); int cbo = 0, wick = 0, under = 0; for (const auto& g : T.brk) { const auto& b = E.B[(size_t)g.bar]; cbo += g.cbo; wick += g.dir > 0 ? b.c <= g.piv : b.c >= g.piv; under += g.cbo && (g.dir > 0 ? b.c < E.VW[(size_t)g.bar] : b.c > E.VW[(size_t)g.bar]); }
+        chk(B.size() > 2000 && G.size() > 40 && G == R && set(swc::brkSignals(E)) == R, M + "the breakouts = his words (" + std::to_string(G.size()) + ", reference " + std::to_string(R.size()) + ")");
+        chk(cbo > 0 && wick > 0 && under > 0, M + std::to_string(cbo) + " CBO / CBD (" + std::to_string(under) + " on the other side of the VWAP), " + std::to_string(wick) + " by a wick only");
+        std::set<std::pair<int, int> > piv, org; int twice = 0, bad = 0; for (const auto& g : T.brk) { if (!piv.insert(std::make_pair(g.pivBar, g.dir)).second) ++twice; if (g.cbo && !org.insert(std::make_pair(g.org, g.dir)).second) ++twice;
+            const auto& b = E.B[(size_t)g.bar]; const double vw = E.VW[(size_t)g.bar]; if (!(g.dir > 0 ? b.c > b.o : b.c < b.o) || (!g.cbo && !(g.dir > 0 ? b.c > vw : b.c < vw)) || g.pivBar >= g.bar || g.cbo != !g.swept.empty() || !(g.th >= 0)) ++bad; }
+        chk(twice == 0 && bad == 0, M + "one per swing, one CBO per turn; green over / red under; a BO above and a BD below the VWAP; a CBO names its level");
+        {   // (review 4) an overnight breakout's level is the same before and after the 8:30 open
+            int dif = 0, on = 0; for (size_t c = 900; c < B.size(); c += 97) { swc::Engine P; P.setMarket(fx.m, fx.tick, 180); for (size_t i = 0; i < c; ++i) P.addBar(B[i]); const auto L = swc::liveView(P, nullptr).brk; for (size_t z = L.size() > 4 ? L.size() - 4 : 0; z < L.size(); ++z) { ++on; if (swc::brkLabel(P, L[z]) != swc::brkLabel(E, L[z])) ++dif; } }
+            chk(on > 50 && dif == 0, M + "the level named on a breakout never changes later (" + std::to_string(dif) + " of " + std::to_string(on) + ")"); }
+        int rep = 0, cuts = 0; for (size_t c = 900; c < B.size(); c += B.size() / 25) { ++cuts; swc::Engine P; P.setMarket(fx.m, fx.tick, 180); for (size_t i = 0; i < c; ++i) P.addBar(B[i]);
+            std::set<Sig> a = set(swc::liveView(P, nullptr).brk), f = set(swc::liveView(P, &B[c]).brk), z; for (const auto& s : G) if (std::get<0>(s) < (int)c) z.insert(s); if (a != z || f != z) ++rep; }
+        chk(rep == 0, M + "no repaint: the chart cut at " + std::to_string(cuts) + " candles shows the same ones, with the forming candle too");
+        // the Rly: three rules, nothing else
+        int nr = 0, wr = 0; for (size_t k = 2; k < T.W.size(); ++k) { const auto& w = T.W[k]; const auto& q = T.W[k - 2]; if (w.conf < swc::RLY_HI_N || w.e < 1 || q.dir != w.dir) continue; const double a = w.dir > 0 ? T.B[(size_t)w.e].h : T.B[(size_t)w.e].l, l = w.dir > 0 ? T.B[(size_t)q.e].h : T.B[(size_t)q.e].l;
+            bool vw = false; for (int i = w.s + 1; i <= std::min((int)T.B.size() - 1, w.e + 2); ++i) if (T.VW[(size_t)i] > 0 && (w.dir > 0 ? T.B[(size_t)i].c > T.VW[(size_t)i] : T.B[(size_t)i].c < T.VW[(size_t)i])) vw = true;
+            const bool want = (w.dir > 0 ? a > l : a < l) && vw && std::round(w.dr * 10 + 1e-7) >= 10; nr += w.rly; wr += want != w.rly; }
+        chk(nr > 20 && wr == 0, M + "every Rly = over the last swing, a close past the VWAP, printed ratio 1.0 or bigger (" + std::to_string(nr) + ")");
+        // the drawing: the hourly colour hides no Rly / BO / CBO; nothing over another badge
+        const int n = (int)E.B.size(), a = n - 350; swc::View v; v.l = 0; v.t = 0; v.r = 6000; v.b = 3000; v.first = a; v.last = n - 1; v.bw = 12; v.textH = 14; double lo = 1e18, hi = -1e18; for (int i = a; i < n; ++i) { lo = std::min(lo, E.B[(size_t)i].l); hi = std::max(hi, E.B[(size_t)i].h); }
+        v.X = [a](int j) { return 20.0 + (j - a) * 12.0; }; v.Y = [lo, hi](double p) { return 400.0 + (hi - p) / (hi - lo) * 2200.0; }; v.textW = [](const std::string& s) { return (int)s.size() * 7 + 2; }; v.lastX = (int)v.X(n - 1) + 6; v.gateC = [](long long, int) { return true; };
+        auto draw = [&](int col, std::map<std::string, int>* by) { v.gate = [col](long long, int d) { return d == col; }; const auto P = swc::zigLayout(E, v, nullptr, &T); std::string s; for (const auto& p : P) if (p.k == 1 && (p.s == "BO" || p.s == "BD" || p.s == "CBO" || p.s == "CBD" || p.s == "Rly")) { s += p.s + "@" + std::to_string(p.x0) + " "; if (by) (*by)[p.s]++; } return s; };
+        std::map<std::string, int> by; const std::string g1 = draw(1, &by), g2 = draw(-1, nullptr), g3 = draw(0, nullptr); auto cnt = [](const std::string& s) { return std::count(s.begin(), s.end(), '@'); };
+        int want = 0; for (const auto& g : T.brk) if (g.bar >= a) { bool sot = false; for (const auto& w : T.W) if (w.sot && w.dir == g.dir && w.s < g.bar && g.bar <= w.e) sot = true; want += !sot; }
+        const int got = by["BO"] + by["BD"] + by["CBO"] + by["CBD"];
+        chk(std::abs((long)(cnt(g1) - cnt(g2))) <= 2 && std::abs((long)(cnt(g1) - cnt(g3))) <= 2 && by["Rly"] > 0 && got <= want && got >= want - 4 && want > 5, M + "drawn whatever the hourly colour: " + std::to_string(got) + " of " + std::to_string(want) + " breakouts, " + std::to_string(by["Rly"]) + " Rly");
+        {   v.gate = [](long long, int) { return true; }; const auto P = swc::zigLayout(E, v, nullptr, &T); int clash = 0, side = 0; std::vector<swc::Prim> X; for (const auto& p : P) if (p.k == 1) X.push_back(p);
+            for (const auto& t : X) if (t.s == "BO" || t.s == "CBO" || t.s == "BD" || t.s == "CBD") { for (const auto& q : X) if (&q != &t && q.bar != t.bar && swc::hits(t, q)) ++clash; const bool up = t.s == "BO" || t.s == "CBO"; if (up ? t.y0 < v.Y(E.B[(size_t)t.bar].l) : t.y1 > v.Y(E.B[(size_t)t.bar].h)) ++side; }
+            chk(clash == 0 && side == 0, M + "no badge on another; BO / CBO under the candle, BD / CBD over it"); }
+        {   // (13:55 CT) one candle, one tag: a Rly whose pivot is its own BO / CBO candle shows the BO only
+            v.gate = [](long long, int) { return true; }; const auto P = swc::zigLayout(E, v, nullptr, &T); std::set<std::pair<int, int> > bo; for (const auto& g : T.brk) bo.insert(std::make_pair(g.bar, g.dir)); int same = 0, both = 0, missed = 0, shown = 0;
+            for (const auto& w : T.W) { if (!w.rly || w.cob || w.e < a || w.sot) continue; const bool b = bo.count(std::make_pair(w.e, w.dir)) > 0; same += b; bool r = false; for (const auto& p : P) if (p.k == 1 && p.s == "Rly" && std::abs((p.x0 + p.x1) / 2 - (int)v.X(w.e)) <= 2 && (w.dir > 0 ? p.y1 <= v.Y(E.B[(size_t)w.e].h) : p.y0 >= v.Y(E.B[(size_t)w.e].l))) r = true; if (b && r) ++both; if (!b) { ++shown; if (!r) ++missed; } }
+            chk(both == 0 && shown > 0 && missed <= 2, M + "a Rly and a BO on one candle: the BO only (" + std::to_string(same) + "), the other Rlys drawn (" + std::to_string(shown - missed) + " of " + std::to_string(shown) + ")"); }
+        v.htf = true; v.gate = [](long long, int) { return true; }; { int c = 0; for (const auto& p : swc::zigLayout(E, v, nullptr, &T)) if (p.k == 1 && (p.s == "BO" || p.s == "BD" || p.s == "CBO" || p.s == "CBD")) ++c; chk(c == 0, M + "a 3-hour chart: none"); }
+        E.reset(); chk(E.brk.empty(), M + "reset clears them"); }
+    // his examples: CL 12/18 the 9:24 high swept PDH, HG 12/18 the 9:09 low swept ONL (copper was under its VWAP)
+    auto find = [](const char* f, const char* m, double tk, long long t0, long long t1, int d) { swc::Engine E; E.setMarket(m, tk, 180); for (const auto& b : bars(f)) E.addBar(b); std::string s; for (const auto& g : swc::brkSignals(E)) { const long long t = E.B[(size_t)g.bar].t; if (t < t0 || t > t1 || g.dir != d) continue; const long long z = t % 86400; char c[64]; std::snprintf(c, sizeof c, "%lld:%02lld %s %s %s; ", z / 3600, z % 3600 / 60, g.cbo ? (d > 0 ? "CBO" : "CBD") : d > 0 ? "BO" : "BD", swc::brkLabel(E, g).c_str(), E.B[(size_t)g.bar].c < E.VW[(size_t)g.bar] ? "under VWAP" : "over VWAP"); s += c; } return s; };
+    const std::string cl = find("cl3m_1211_1218.txt", "CL", 0.01, 1797587640 - 1800, 1797587640 + 360, -1), hg = find("hg3m_1211_1218.txt", "HG", 0.0005, 1797585660 - 720, 1797585660 + 360, 1);
+    chk(cl.find("CBD PDH") != std::string::npos, "CL 12/18: the drop from the 9:24 high reads CBD PDH (" + cl + ")"); chk(hg.find("CBO ONL under VWAP") != std::string::npos, "HG 12/18: the turn at the 9:09 low reads CBO ONL though under the VWAP (" + hg + ")");
+    // small made-up cases: each rule alone
+    chk(swc::rlyDr(0.95) && swc::rlyDr(1.0) && !swc::rlyDr(0.94) && !swc::rlyDr(NAN) && !swc::rlyDr(0), "(13:53 CT) 0.95 prints 1.0: a Rly; 0.94 prints 0.9: not");
+    { swc::Engine E; E.setMarket("ES", 0.25, 180); chk(swc::brkSignals(E).empty() && swc::liveView(E, nullptr).brk.empty(), "no candles: none"); swc::Bar b; b.t = 1797585660; b.o = b.h = b.l = b.c = 100; b.v = 1; for (int i = 0; i < 40; ++i) { b.t += 180; E.addBar(b); } chk(swc::brkSignals(E).empty(), "flat candles: none"); }
+    // the host: copper's CBO on the chart with the hourly colour red
+    {   setenv("TZ", "UTC", 1); tzset(); const std::string root = "simple2160_tmp", flex = root + "/InvestorRT/rtx/lsFlexLevels"; mkdir(root.c_str(), 0755); mkdir((root + "/InvestorRT").c_str(), 0755); mkdir((root + "/InvestorRT/rtx").c_str(), 0755); mkdir(flex.c_str(), 0755); setenv("USERPROFILE", root.c_str(), 1);
+        mock::Host hg2; hg2.symbol = "HGH7"; hg2.root = "HG"; hg2.chart = "hg3m"; hg2.seconds = 180; hg2.tick = 0.0005f; hg2.barW = 8; mock::current = &hg2; for (const auto& b : bars("hg3m_1211_1218.txt")) { mock::Bar m; m.time = (unsigned long)b.t; m.open = (float)b.o; m.high = (float)b.h; m.low = (float)b.l; m.close = (float)b.c; m.volume = (unsigned long)b.v; hg2.bars.push_back(m); }
+        swcTestClock = (long long)hg2.bars.back().time + 60; SWC_CLASS* x = static_cast<SWC_CLASS*>(CreateExtension()); x->calc(0); SWState* S = x->slot_.get(x, false); if (!S) { chk(false, "state"); return 1; }
+        int j = -1; std::string want; for (const auto& g : S->V.brk) if (g.cbo && g.dir > 0 && std::llabs(S->V.B[(size_t)g.bar].t - 1797585660LL) <= 720) { j = g.bar; want = g.swept; }
+        chk(j > 0 && want == "ONL", "the chart's own live view holds it");
+        if (j > 0) { hg2.visFrom = std::max(0, j + S->off - 40); hg2.visTo = std::min((int)hg2.bars.size() - 1, j + S->off + 25); float lo = 1e9f, hi = -1e9f; for (int i = hg2.visFrom; i <= hg2.visTo; ++i) { lo = std::min(lo, hg2.bars[(size_t)i].low); hi = std::max(hi, hg2.bars[(size_t)i].high); } hg2.priceBase = lo - 0.3f * (hi - lo); hg2.ppp = (float)(hg2.paneBottom - hg2.paneTop) / (1.6f * (hi - lo)); hg2.xFrom = hg2.visFrom;
+            for (int c : { 1, -1 }) { aln::Tl G; G.curK = 0; G.hNow = c; S->tl1 = G; S->tl1Ok = true; S->alMs = swcSteady() + 100000; hg2.draws.clear(); x->draw(); const int xc = 50 + (j + S->off - hg2.xFrom) * hg2.barW; int y1 = -1, y2 = -1; for (const auto& d : hg2.draws) if (d.type == "text" && std::abs(d.x - xc) < 30) { if (d.text == "CBO") y1 = d.y; else if (d.text == "ONL") y2 = d.y; }
+                chk(y1 >= 0 && y2 > y1, std::string("drawn with the hourly colour ") + (c > 0 ? "green" : "red") + ": CBO, ONL under it"); } }
+        S->alMs = -100000; x->destroy(); delete x; }
+    std::printf("t_simple2160: %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
+}
