@@ -1,4 +1,4 @@
-// t_opf_mq.cpp -- lsOptionsProfile 2.5.0 as it ships (OPF_RITHMIC 0) on the mock SDK: the ES dealer file with the SPX chain (2026-12-22 2:52 PM, times moved
+// t_opf_mq.cpp -- lsOptionsProfile 2.6.0 as it ships (OPF_RITHMIC 0) on the mock SDK: the ES dealer file with the SPX chain (2026-12-22 2:52 PM, times moved
 // to now), the read at the top from those rows, a second chart (GC, the future's own chain) on the same DLL, a file that goes away.
 // g++ -std=c++17 -DLSPERF_FAKE -fsanitize=address,undefined -Wall -Wextra -Werror -Wno-unknown-pragmas -Wno-delete-non-virtual-dtor -Imock -I.. t_opf_mq.cpp
 #include "irtsdk.h"
@@ -49,13 +49,35 @@ int main(int argc, char** argv)
     cppExtension* x = CreateExtension(); mock::current = &es; x->setup(); x->init(); cyc(x, es); cyc(x, es);
     OPState* S = static_cast<OptionsProfile*>(x)->slot_.get(x, false); CHECK(S != nullptr); if (!S) return 1;
     std::printf("  ES: [%s] [%s] [%s] [%s] src %s age %lld usable %d why %s\n", S->top.verdict.c_str(), S->top.ps.c_str(), S->top.cr.c_str(), S->top.grow.c_str(), S->src.c_str(), (long long)S->ageMin, S->usable ? 1 : 0, S->drawWhy.c_str());
-    CHECK(S->src == "SPX" && hasT(es, "SPX since ") && hasT(es, "PS Reinforced ?") && hasT(es, "PS 7368 ") && hasT(es, "Puts at PS +") && hasT(es, "1.8x OI") && !hasT(es, "OptStream") && !hasT(es, "MenthorQ data"));
+    CHECK(S->src == "SPX" && hasT(es, "SPX since ") && hasT(es, "Puts building ?") && !hasT(es, "Reinforced") && !hasT(es, "PS 7368 ") && !hasT(es, "x OI") && !S->liveOn && S->liveWhy == "no live file" && !hasT(es, "OptStream") && !hasT(es, "MenthorQ data"));
     if (argc > 1) { std::ofstream f(argv[1]); for (const auto& d : es.draws) f << d.type << "\t" << d.x << "\t" << d.y << "\t" << d.r << "\t" << d.b << "\t" << (unsigned long)d.color << "\t" << d.width << "\t" << d.fsize << "\t" << d.fstyle << "\t" << d.text << "\n"; }
     mock::current = &gc; cyc(x, gc); cyc(x, gc); OPState* G = static_cast<OptionsProfile*>(x)->slot_.get(x, false);
-    CHECK(G && G != S && G->src.empty() && !hasT(gc, "Reinforced") && hasT(gc, "PS 7368 ") && !hasT(gc, "SPX"));
-    cyc(x, es); CHECK(S->src == "SPX" && hasT(es, "PS Reinforced ?"));
+    CHECK(G && G != S && G->src.empty() && !hasT(gc, "Reinforced") && !hasT(gc, "building") && !hasT(gc, "PS 7368 ") && hasT(gc, "PS") && !hasT(gc, "SPX") && !G->liveOn);
+    cyc(x, es); CHECK(S->src == "SPX" && hasT(es, "Puts building ?"));
+    // (2.6.0) the live file: the future's own strikes 7340 .. 7400
+    auto live = [&](const char* mkt, const char* und, const char* state, long long seen, const char* cells) {
+        std::string t = std::string("VERSION|options_live 1.0.0\nMKT|") + mkt + "\nSESS|2026-12-22\nSTATE|" + state + "\nSEEN|" + std::to_string(seen) + "\nUND|" + und + "\nPX|7370\nLEGS|1\nLK|7340,7350,7360,7370,7380,7390,7400\nLOP|5|100,900,200,500,50,10,10\nLOC|5|5,5,5,5,300,100,900\nLM|";
+        t += std::to_string(tH / 60 * 60 - 3600) + "|1:900:0:0:0:0:0:0:0\nLM|" + std::to_string(nk / 60 * 60 - 120) + "|" + cells + "\n"; long c = 0; for (char q : t) c += q == '\n'; put(flex + "LRA-OptLive-" + mkt + ".csv", t + "END|" + std::to_string(c) + "\n"); };
+    auto again = [&](cppExtension* e, mock::Host& h, OPState* q) { q->liveMs = -100000; { LiveFile& L = opfLive("ES", opfNowMs()); L.stamp = -2; L.checkMs = -100000; } q->statusMs = -100000; cyc(e, h); };
+    const char* wr = "1:300:0:900:400:0:0:200:0;4:0:900:0:0:900:2000:0:700";
+    live("ES", "ESH7", "live", nk, wr); again(x, es, S);
+    std::printf("  live: on %d [%s] [%s] why %s range %.2f\n", S->liveOn ? 1 : 0, S->live.l1.c_str(), S->live.l2.c_str(), S->liveWhy.c_str(), S->adr);
+    CHECK(S->liveOn && S->live.written && S->live.k == 7350 && hasT(es, "Put writing 7350") && hasT(es, "2.2x ?") && hasT(es, "Call buying") && !hasT(es, "Puts building ?") && !S->liveDown);
+    {   std::ifstream f(flex + "OptionsProfile.status-ES-180-ESH7.txt"); std::stringstream b; b << f.rdbuf(); CHECK(b.str().find("LIVE,1.0.0,on,ok,Put writing 7350: Moderate 2.2x ?") != std::string::npos); }
+    std::string logf; {   std::FILE* pp = popen(("ls " + flex + "LRA-OptRead-ES-180-*.csv 2>/dev/null").c_str(), "r"); char b[300] = { 0 }; if (pp) { if (std::fgets(b, sizeof b, pp)) logf = b; pclose(pp); } while (!logf.empty() && logf.back() == '\n') logf.pop_back(); }
+    auto lines = [&]() { std::ifstream f(logf); std::string l; int c = 0; while (std::getline(f, l)) ++c; return c; };
+    CHECK(!logf.empty() && lines() == 1); again(x, es, S); again(x, es, S); CHECK(lines() == 1);   // the same state is written once
+    live("ES", "ESH7", "live", nk, "1:300:0:560:490:0:0:200:0;4:0:900:0:0:900:950:0:700"); again(x, es, S); CHECK(S->live.written && hasT(es, "1.1x ?") && hasT(es, "Calls even"));   // it stays down to 1.1x
+    S->liveLogMs = -100000; live("ES", "ESH7", "live", nk, "1:300:0:500:490:0:0:200:0;4:0:900:0:0:2000:900:0:700"); again(x, es, S); CHECK(!S->live.written && hasT(es, "Puts building 7350") && hasT(es, "Call selling") && lines() == 2);
+    {   std::ofstream f((flex + "LRA-OptLive-ES.csv").c_str(), std::ios::binary | std::ios::trunc); f << "VERSION|options_live 1.0.0\nMKT|ES\nLK|73"; } again(x, es, S); CHECK(S->liveOn && hasT(es, "Puts building 7350"));   // half written: the last good one stays
+    live("ES", "ESM7", "live", nk, wr); again(x, es, S); CHECK(!S->liveOn && S->liveWhy.find("ESM7") != std::string::npos && hasT(es, "Puts building ?"));   // another contract
+    live("ES", "ESH7", "live", nk - 400, wr); again(x, es, S); CHECK(!S->liveOn && S->liveDown && hasT(es, "Puts building ?") && !hasT(es, "Put writing"));   // the feed stopped: back to MenthorQ's rows, amber dot
+    live("ES", "ESH7", "live", nk, wr); again(x, es, S); CHECK(S->liveOn);
+    {   const std::string keep = S->path; S->checkMs = -100000; S->stamp = -2; S->path = flex + "none.csv"; again(x, es, S); CHECK(hasT(es, "no MenthorQ options data") && hasT(es, "Put writing 7350")); S->path = keep; S->checkMs = -100000; S->stamp = -2; again(x, es, S); CHECK(hasT(es, "SPX since ")); }   // MenthorQ gone: the live lines stay
+    std::remove((flex + "LRA-OptLive-ES.csv").c_str()); again(x, es, S); CHECK(!S->liveOn && !S->liveDown && hasT(es, "Puts building ?"));
+    std::remove(logf.c_str());
     std::remove((flex + "LRA-Dealer-ES.csv").c_str()); S->checkMs = -100000; cyc(x, es);
-    CHECK(S->src.empty() && S->top.ps.empty() && !hasT(es, "Reinforced") && hasT(es, "no MenthorQ options data"));
+    CHECK(S->src.empty() && S->top.ps.empty() && !hasT(es, "building") && hasT(es, "no MenthorQ options data"));
     for (mock::Host* h : { &gc, &es }) { mock::current = h; x->destroy(); }
     delete static_cast<OptionsProfile*>(x); std::printf("%s: %d checks, %d failed\n", fails ? "FAILED" : "ALL PASS", checks, fails); return fails ? 1 : 0;
 }

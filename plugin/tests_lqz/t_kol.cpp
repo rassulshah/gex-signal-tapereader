@@ -76,7 +76,13 @@ int main() {
         g.oiP[10] = 5000; g.oiC[11] = 5000; const kol::Walls b = kol::walls(g, { 154.0 }, 152); CHECK(b.ps.c.k == 150 && b.cr.c.k == 155 && b.cr.level == 0 && b.ps.level == -1, "one level between both walls names only the nearer one");
         const kol::Walls b2 = kol::walls(g, { 154.0, 146.0 }, 152); CHECK(b2.cr.level == 0 && b2.ps.level == 1, "the other wall takes the next level");
         g.oiP.assign(21, 0);
-        const kol::Walls z = kol::walls(g, {}, 152); CHECK(!z.ps.c.on && z.cr.c.on, "no puts at all: no PS, the CR stays");
+        {   // (1.3.0) the reach: half a normal day's range (win), at least 2 usual steps; the typical strike stays the 8 steps round price
+            kol::Grid q; for (int j = 0; j < 41; ++j) { q.k.push_back(100 + j); q.vol.push_back(0); q.put.push_back(0); q.oiP.push_back(10); q.oiC.push_back(10); } q.key = 1; q.oiP[5] = 900; q.oiP[17] = 40; q.oiC[23] = 30; q.oiC[38] = 700;
+            const kol::Walls a = kol::walls(q, {}, 120.5), b = kol::walls(q, {}, 120.5, N, N, 5.0), c = kol::walls(q, {}, 120.5, N, N, 18.0), d = kol::walls(q, {}, 120.5, N, N, 0.3);
+            CHECK(a.ps.c.k == 117 && a.cr.c.k == 123, "no reach given: the 8 steps"); CHECK(b.ps.c.k == 117 && b.cr.c.k == 123 && std::fabs(b.ps.c.ratio - 4) < 1e-9, "5 points: the same strikes and the same ratio");
+            CHECK(c.ps.c.k == 105 && c.cr.c.k == 138 && std::fabs(c.ps.c.ratio - 90) < 1e-9, "18 points reach the far walls; the typical strike is still the near one"); CHECK(d.ps.c.k >= 118.5 && d.cr.c.k <= 122.5 && d.ps.c.on && d.cr.c.on, "never under 2 steps");
+            CHECK(kol::walls(q, {}, 120.5, 115, N, 5.0).ps.c.k == 117 && kol::walls(q, {}, 120.5, N, N, N).ps.c.k == 117, "a small last pick gives way; no number = the 8 steps"); q.oiP[15] = 39; CHECK(kol::walls(q, {}, 120.5, 115, N, 5.0).ps.c.k == 115, "the last pick may sit one step past the reach"); }
+            const kol::Walls z = kol::walls(g, {}, 152); CHECK(!z.ps.c.on && z.cr.c.on, "no puts at all: no PS, the CR stays");
         g.oiP.assign(21, 0); g.oiP[8] = -5; CHECK(!kol::walls(g, {}, 152).ps.c.on, "a negative interest is not a wall");
         CHECK(kol::strikeText(7350) == "7350" && kol::strikeText(5.45) == "5.45" && kol::strikeText(1.075) == "1.075" && kol::strikeText(84.5) == "84.5" && kol::strikeText(100) == "100" && kol::strikeText(N).empty(), "strike texts"); }
     {   // parser rules

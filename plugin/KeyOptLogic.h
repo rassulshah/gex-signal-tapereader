@@ -41,7 +41,7 @@
 
 namespace kol {
 
-static const char* const VERSION = "1.2.0";   // was "1.1.0" (2.98.0: one per key level), "1.0.0" (2.97.0: the typical strike = the whole list)
+static const char* const VERSION = "1.3.0";   // (1.3.0, 2026-12-22 evening) the one PS / CR within HALF A NORMAL DAY'S RANGE of price (the caller's win; 8 strike steps was 0.1 day in NQ and 1.2-1.8 days in HG, NG, EU: a PS price never reaches). was "1.2.0" was "1.1.0" (2.98.0: one per key level), "1.0.0" (2.97.0: the typical strike = the whole list)
 static const size_t MAX_K = 200;
 static const double SHOW_X = 1.5;              // the rounded ratio that shows the line
 static const double HIDE_X = 1.3;              // (review) a shown line stays down to this rounded ratio
@@ -203,10 +203,12 @@ inline double usualStep(const std::vector<double>& k)
     if (d.empty()) return 0;
     std::sort(d.begin(), d.end()); return d[d.size() / 2];
 }
+// (1.3.0) how far from price a PS / CR may be: win = half a normal day's range (points), at least 2 usual strike steps; no win = 8 steps as before
+inline double reachOf(double win, double usual) { return std::isfinite(win) && win > 0 ? std::max(win, 2 * usual) : NEAR_STEPS * usual; }
 struct Wall { Chip c; long level = -1; };
 struct Walls { Wall ps, cr; };
 static const double SWITCH_X = 1.1;            // another strike takes over only with this much more interest than the last pick
-inline Walls walls(const Grid& G, const std::vector<double>& levels, double price, double prevPs = std::nan(""), double prevCr = std::nan(""))
+inline Walls walls(const Grid& G, const std::vector<double>& levels, double price, double prevPs = std::nan(""), double prevCr = std::nan(""), double win = 0)
 {
     Walls w;
     if (!G.ok() || !std::isfinite(price) || !(price > 0)) return w;
@@ -214,12 +216,13 @@ inline Walls walls(const Grid& G, const std::vector<double>& levels, double pric
     double step = 0; for (size_t i = 1; i < n; ++i) { const double d = G.k[i] - G.k[i - 1]; if (d > 0 && (step <= 0 || d < step)) step = d; }
     if (!(step > 0)) return w;
     const double eps = step * 1e-6, nst = usualStep(G.k);   // nst: "near price" is counted in usual strike distances
+    const double reach = reachOf(win, nst);   // (1.3.0)
     std::vector<double> nP, nC; std::vector<double> putI(n), callI(n); std::vector<int> side(n, 0);
     for (size_t i = 0; i < n; ++i) {
         putI[i] = std::max(0.0, G.oiP[i]) + std::max(0.0, G.put[i]); callI[i] = std::max(0.0, G.oiC[i]) + std::max(0.0, G.vol[i] - G.put[i]);
         const double k = G.k[i], d = std::fabs(k - price); const bool wasPs = std::fabs(k - prevPs) <= eps, wasCr = std::fabs(k - prevCr) <= eps;
-        if (d <= NEAR_STEPS * nst + eps) { nP.push_back(putI[i]); nC.push_back(callI[i]); }
-        else if (!((wasPs || wasCr) && d <= (NEAR_STEPS + 1) * nst + eps)) continue;   // the last pick may sit one step further out
+        if (d <= NEAR_STEPS * nst + eps) { nP.push_back(putI[i]); nC.push_back(callI[i]); }   // the typical strike: always the 8 steps, as the Options Profile
+        if (!(d <= reach + eps) && !((wasPs || wasCr) && d <= reach + nst + eps)) continue;   // the last pick may sit one step further out
         side[i] = k < price - eps ? 1 : k > price + eps ? -1 : 0;
         if (d < SIDE_DEAD * step) { if (wasPs) side[i] = 1; else if (wasCr) side[i] = -1; } }
     const double typP = median(nP), typC = median(nC);
