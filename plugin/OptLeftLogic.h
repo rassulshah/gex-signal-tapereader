@@ -28,7 +28,7 @@
 
 namespace olp {
 
-static const char* const VERSION = "1.5.5";   // (1.5.5, Rassul 2026-12-23 13:19 CT "where are the rest of the strikes ?") every strike on the chart is a row (was: only those inside the wave); mOI / mV / mG and the bar scale over the strikes on screen, as the Levels Profile; the PS / CR rule is unchanged. (1.5.3, 2026-12-23 review) the closing grid also after a noon close and over a holiday (ovl::closedGrid); a candle without a close ends the zone's run. (1.5.2: 1.5.2, Rassul 2026-12-23 10:49 CT "the call resistance zone doesnt extend") the zone runs to the last candle while it holds: a candle that closed through it earlier no longer ends it. (1.5.1, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the LONGER bar, in its colour (a PS / CR badge keeps its own side); the badge ratio goes above the badge where it does not fit below. was "1.5.0"   // (1.5.0, Rassul 2026-12-23 08:40 CT "make sure you calculate the badges correctly") the badge ratio = against the AVERAGE strike within one normal day of price (as KeyOptLogic 1.4.0; the median over 8 strike steps was 1 - 5 contracts in NQ and HG: "207x"). was "1.4.0"   // (1.4.0, 2026-12-22 Rassul 09:52 CT "how can this be PS .. look at the bar", 09:55 "review the code , it
+static const char* const VERSION = "1.6.0";   // (1.6.0, Rassul 2026-12-23 14:42 CT) a PS / CR needs 1.0x; nothing in this move reaches it: the bigger move before it. (1.5.5, Rassul 2026-12-23 13:19 CT "where are the rest of the strikes ?") every strike on the chart is a row (was: only those inside the wave); mOI / mV / mG and the bar scale over the strikes on screen, as the Levels Profile; the PS / CR rule is unchanged. (1.5.3, 2026-12-23 review) the closing grid also after a noon close and over a holiday (ovl::closedGrid); a candle without a close ends the zone's run. (1.5.2: 1.5.2, Rassul 2026-12-23 10:49 CT "the call resistance zone doesnt extend") the zone runs to the last candle while it holds: a candle that closed through it earlier no longer ends it. (1.5.1, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the LONGER bar, in its colour (a PS / CR badge keeps its own side); the badge ratio goes above the badge where it does not fit below. was "1.5.0"   // (1.5.0, Rassul 2026-12-23 08:40 CT "make sure you calculate the badges correctly") the badge ratio = against the AVERAGE strike within one normal day of price (as KeyOptLogic 1.4.0; the median over 8 strike steps was 1 - 5 contracts in NQ and HG: "207x"). was "1.4.0"   // (1.4.0, 2026-12-22 Rassul 09:52 CT "how can this be PS .. look at the bar", 09:55 "review the code , it
 // should be looking for the most put interest int he retracement") the OTHER badge (PS in a down wave, CR in an up wave) was the strike with the most
 // contracts ADDED since the extreme, however small (ES 9:52: PS 7355, 3,064 puts, +607). Now both badges follow the one rule: the most TOTAL
 // interest (OI + traded today) in the 38.2% - 100% retracement of the move it supports. PS in a down wave = the bounce from the low to its
@@ -48,7 +48,8 @@ static const double PAD_ATR = 0.25;            // a strike up to 0.25 ATR past t
 static const double ZONE_ATR = 0.5;            // the zone's height
 static const double FIB = 0.382;               // (1.3.0) the key level sits at or beyond the 38.2% retracement (his pullback rule)
 static const double FIB_TOL_ATR = 0.1;         // (1.3.0) ... within 0.1 ATR of it
-static const double KEY_MIN_X = 0;             // (1.3.0) the smallest ratio to the typical strike that still makes a PS / CR (0 = none; his call)
+static const double KEY_MIN_X = 1.0;           // (1.6.0, Rassul 2026-12-23 14:42 CT "I agree that ps and cr need at least 1") the smallest ratio, as shown, that makes a PS / CR (1.3.0 - 1.5.5: none, his call then)
+static const size_t MAX_MOVES = 3;              // (1.6.0) this move, the bigger one before it, the one before that
 // (1.3.0, Rassul 2026-12-21 12:49 "when price was going to this level , it was tagging CR and i think there was call writing there", 12:55
 // "yes") the CR test (up wave) / PS test (down wave): the strike with the most call (put) interest within 1 ATR of the wave's extreme -
 // the level price is testing at the top (bottom); the flow read of its options is OptFlowLogic's test line
@@ -103,6 +104,8 @@ struct Row {
     double putOI = 0, callOI = 0, putVol = 0, callVol = 0, gex = 0, putAdd = 0, callAdd = 0;
     bool mOI = false, vOI = false, mG = false, mV = false;
 };
+// (1.6.0) a move: its start, its extreme and the counter move's far price since that extreme (NaN: none yet), chart prices
+struct Move { double org = std::nan(""), ext = std::nan(""), cx = std::nan(""); };
 struct Out {
     bool ok = false; std::string why = "not built";
     int dir = 0; long long tExt = 0; bool oiOk = false, baseOk = false;   // baseOk: (2026-12-22) a grid at / before the extreme exists (the "added" numbers are real)
@@ -120,6 +123,8 @@ struct Out {
                                                 // (2026-12-22: the median over the strikes within NEAR_STEPS steps of price - the Levels Profile's rule, so the
                                                 // same strike shows the same ratio on both; was every strike in the file: SPX 7300 read 9.6x here and 3.4x there)
     double mx = 0;                              // the bar scale: the biggest put or call interest within reach (the drawing takes the strikes on screen)
+    int psMv = -1, crMv = -1;                   // (1.6.0) the move the PS / CR was found in: 0 = this one, 1.. = a bigger one before it (moves), -1 = none
+    std::vector<Move> mv;                       // (1.6.0) those moves, [0] = this one
     double price = std::nan(""); int inWave = 0;  // (1.5.5) the last price; how many rows lie inside the wave (one strike step past either end)
 };
 inline double putInt(const Row& r) { return r.putOI + r.putVol; }
@@ -130,7 +135,7 @@ inline std::string keyRatioText(const Out& o, int i)
     if (i < 0 || (size_t)i >= o.rows.size() || (i != o.ps && i != o.cr)) return std::string();   // (1.4.0) either badge (was the key badge only)
     const bool ps = i == o.ps; const double t = ps ? o.typP : o.typC, x = ps ? putInt(o.rows[(size_t)i]) : callInt(o.rows[(size_t)i]);
     if (!(t > 0)) return std::string();
-    const double r = x / t; char b[16]; if (r >= 9.95) std::snprintf(b, sizeof b, "%.0fx", r); else std::snprintf(b, sizeof b, "%.1fx", r); return b;
+    const double r = x / t; char b[16]; if (r >= 9.95) std::snprintf(b, sizeof b, "%.0fx", r); else std::snprintf(b, sizeof b, "%.1fx", std::floor(r * 10 + 0.5 + 1e-9) / 10); return b;   // (1.6.0) rounded as the 1.0x rule rounds: 0.95 = 1.0x
 }
 // (1.5.5, Rassul 2026-12-23 13:19 CT "where are the rest of the strikes ?") the marks over a set of rows, the Levels Profile's rule: puts at / below price, calls above it
 // (no price: the wave's support side); mG = the biggest |net GEX|, either side. moi* / mv* / mg = row numbers, -1 none
@@ -157,7 +162,8 @@ inline std::string strikeText(double k) { char b[24]; if (std::fabs(k - std::rou
 inline Out build(const ovl::Hist& H, const Snap& N, long long tExt, double off, int dir, double org, double ext, double atr, double price,
                  double xClose = std::nan(""),   // (1.3.0) up wave: the lowest close of a completed candle after the extreme; down wave: the highest
                  double cx = std::nan(""),       // (1.4.0) up wave: the lowest price since the extreme; down wave: the highest (the counter move's end)
-                 double em = 0)                  // (1.5.0) a normal day (MenthorQ's expected move), 0 = unknown: 8 strike steps
+                 double em = 0,                  // (1.5.0) a normal day (MenthorQ's expected move), 0 = unknown: 8 strike steps
+                 const std::vector<Move>& more = std::vector<Move>())   // (1.6.0) the bigger moves before this one, newest first (Price Wave, LRA_PBM_): looked at when nothing inside this one reaches KEY_MIN_X
 {
     Out o;
     if (!H.ok()) { o.why = "no options volume in the dealer file"; return o; }
@@ -184,7 +190,7 @@ inline Out build(const ovl::Hist& H, const Snap& N, long long tExt, double off, 
         o.rows.push_back(r);
     }
     if (o.rows.empty()) { o.why = "no strikes in the dealer file"; return o; }
-    double bi = 0, ba = 0; std::vector<int> reach;   // reach: the rows within a normal day of price (the status line's marks)
+    std::vector<int> reach;   // reach: the rows within a normal day of price (the status line's marks)
     {   // (1.3.0) the typical strike: (1.5.0) the average interest over the strikes within a normal day of price (empty strikes left out) - as kol::walls / kol::average
         std::vector<double> vp, vc, sd; const double pm = price - off;
         for (size_t i = 1; i < H.k.size(); ++i) if (H.k[i] > H.k[i - 1]) sd.push_back(H.k[i] - H.k[i - 1]);
@@ -198,29 +204,28 @@ inline Out build(const ovl::Hist& H, const Snap& N, long long tExt, double off, 
             if (ci > 0) vc.push_back(ci); }
         auto avg = [](const std::vector<double>& v) { double s = 0; for (double q : v) s += q; return v.empty() ? 0.0 : s / (double)v.size(); };   // (1.5.0) = kol::average
         o.typP = avg(vp); o.typC = avg(vc); }
-    auto big = [&](double x, bool put) { const double t = put ? o.typP : o.typC; return KEY_MIN_X <= 0 || (t > 0 && x >= KEY_MIN_X * t); };
-    // (1.3.0) the key level's range: up wave the Rly's start .. the 38.2% retracement; down wave the 38.2% retracement .. the start
-    o.fib = dir > 0 ? ext - FIB * (ext - org) : ext + FIB * (org - ext);
-    const double tol = FIB_TOL_ATR * atr;   // a strike a hair past the 38.2% (GC 12-21: 3660 v 3659.999) still counts
-    const double kLo = dir > 0 ? org : o.fib - tol, kHi = dir > 0 ? o.fib + tol : org;
-    // (1.4.0) the other badge's range: the 38.2% - 100% retracement of the counter move (the extreme .. cx), never past the wave's extreme
-    const bool cOk = std::isfinite(cx) && (dir > 0 ? cx < ext : cx > ext);
-    const double cLo = dir > 0 ? cx + FIB * (ext - cx) - tol : ext, cHi = dir > 0 ? ext : cx - FIB * (cx - ext) + tol;
-    if (cOk) o.fibC = dir > 0 ? cx + FIB * (ext - cx) : cx - FIB * (cx - ext);
-    int last = -1;   // up wave: the lowest strike in that range (the last one price can step down to); down wave: the highest
-    for (size_t i = 0; i < o.rows.size(); ++i) {
-        const Row& r = o.rows[i];
-        const bool inK = r.px >= kLo - 1e-9 && r.px <= kHi + 1e-9, inC = cOk && r.px >= cLo - 1e-9 && r.px <= cHi + 1e-9;
-        if (dir > 0) {
-            if (inK && (last < 0 || r.px < o.rows[(size_t)last].px) && putInt(r) > 0 && big(putInt(r), true)) last = (int)i;
-            if (inK && r.px <= price + 1e-9 && putInt(r) > bi && big(putInt(r), true)) { bi = putInt(r); o.ps = (int)i; }
-            if (inC && r.px > price + 1e-9 && callInt(r) > ba) { ba = callInt(r); o.cr = (int)i; }
-        } else {
-            if (inK && (last < 0 || r.px > o.rows[(size_t)last].px) && callInt(r) > 0 && big(callInt(r), false)) last = (int)i;
-            if (inK && r.px >= price - 1e-9 && callInt(r) > bi && big(callInt(r), false)) { bi = callInt(r); o.cr = (int)i; }
-            if (inC && r.px < price - 1e-9 && putInt(r) > ba) { ba = putInt(r); o.ps = (int)i; }
-        }
-    }
+    auto big = [&](double x, bool put) { const double t = put ? o.typP : o.typC; return x > 0 && (KEY_MIN_X <= 0 || (t > 0 && std::floor(x / t * 10 + 0.5 + 1e-9) / 10 >= KEY_MIN_X - 1e-9)); };   // (1.6.0) as shown: 0.95 reads "1.0x"
+    // (1.3.0) the key level (PS in an up wave, CR in a down wave): the most interest of its side at / under price (over it) between the 38.2% retracement and the start of the move; price past
+    // the last strike of that range with no candle closed past it yet: that strike stays (Rassul 10:18 "B").  (1.4.0) the other badge: between 38.2% of the counter move and the extreme, beyond price.
+    // (1.6.0, Rassul 14:42 CT "your recommendation .go") each looked for in this move first, then in the bigger moves before it, one after the other (crude 12-23 2:24 PM: a small BO held only
+    // 81.25 at 0.2x; the move before it, 80.72 - 81.52, holds 81 at 1.5x)
+    o.fib = ext - dir * FIB * std::fabs(ext - org); const double tol = FIB_TOL_ATR * atr;   // a strike a hair past the 38.2% (GC 12-21: 3660 v 3659.999) still counts
+    if (std::isfinite(cx) && dir * (ext - cx) > 0) o.fibC = cx + dir * FIB * std::fabs(ext - cx);
+    std::vector<Move>& mv = o.mv; mv.assign(1, Move()); mv[0].org = org; mv[0].ext = ext; mv[0].cx = cx;
+    for (const Move& m : more) { if (mv.size() >= MAX_MOVES) break; if (std::isfinite(m.org) && std::isfinite(m.ext) && dir * (mv.back().org - m.org) > 0 && dir * (m.ext - m.org) > 0) mv.push_back(m); }
+    std::vector<char> nr(o.rows.size(), 0); for (int i : reach) if (i >= 0 && (size_t)i < nr.size()) nr[(size_t)i] = 1;   // a bigger move's badge: only a strike within a normal day of price, the ones its ratio is measured against
+    int &kI = dir > 0 ? o.ps : o.cr, &kM = dir > 0 ? o.psMv : o.crMv, &fI = dir > 0 ? o.cr : o.ps, &fM = dir > 0 ? o.crMv : o.psMv;
+    for (size_t m = 0; m < mv.size() && (kI < 0 || fI < 0); ++m) { const Move& q = mv[m];
+        if (kI < 0) { const double fb = q.ext - dir * FIB * std::fabs(q.ext - q.org); int last = -1; double best = 0;   // last: the strike of the range nearest to the start
+            for (size_t i = 0; i < o.rows.size(); ++i) { const Row& r = o.rows[i]; const double x = dir > 0 ? putInt(r) : callInt(r); if ((m > 0 && !nr[i]) || dir * (r.px - q.org) < -1e-9 || dir * (r.px - fb) > tol + 1e-9 || !big(x, dir > 0)) continue;
+                if (last < 0 || dir * (r.px - o.rows[(size_t)last].px) < 0) last = (int)i;
+                if (dir * (r.px - price) <= 1e-9 && x > best) { best = x; kI = (int)i; } }
+            if (kI < 0 && last >= 0 && last != fI && dir * (ext - o.rows[(size_t)last].px) >= -1e-9 && !(std::isfinite(xClose) && dir * (xClose - o.rows[(size_t)last].px) < -1e-9)) { kI = last; o.kept = true; }   // kept: price was beyond that strike in the newest move and no candle has closed past it (review: never a strike the newest move did not reach)
+            if (kI >= 0) kM = (int)m; }
+        if (fI < 0 && std::isfinite(q.cx) && dir * (q.ext - q.cx) > 0) { const double fb = q.cx + dir * FIB * std::fabs(q.ext - q.cx); double best = 0;
+            for (size_t i = 0; i < o.rows.size(); ++i) { const Row& r = o.rows[i]; const double x = dir > 0 ? callInt(r) : putInt(r); if ((int)i == kI || (m > 0 && !nr[i]) || dir * (r.px - fb) < -tol - 1e-9 || dir * (r.px - q.ext) > 1e-9 || dir * (r.px - price) <= 1e-9 || !big(x, dir < 0)) continue;
+                if (x > best) { best = x; fI = (int)i; } }
+            if (fI >= 0) fM = (int)m; } }
     const Marks nm = marksOf(o, reach); o.mx = nm.mx; o.oiMax = dir > 0 ? nm.moiP : nm.moiC; o.vMax = dir > 0 ? nm.mvP : nm.mvC; o.gMax = nm.mg;   // (1.5.5) the support side's, for the status line
     // (1.3.0, REVIEW-233 M3) the CR / PS test strike, in [high - 0.25 ATR, high + 1 ATR] (up wave) / [low - 1 ATR, low + 0.25 ATR] (down): the CR
     // (up) / PS (down) badge when it lies there - the line then names the badge he sees; else the most call (up) / put (down) interest there
@@ -242,12 +247,6 @@ inline Out build(const ovl::Hist& H, const Snap& N, long long tExt, double off, 
         const bool putSide = (int)i == o.ps || (dir > 0 && (int)i != o.cr);   // (1.4.0) a badge row by its own side
         r.vOI = o.oiOk && (putSide ? r.putVol > r.putOI : r.callVol > r.callOI);
         r.mG = nm.g((int)i) && o.oiOk; r.mV = nm.v((int)i);
-    }
-    // (1.3.0, Rassul 10:18 "B") price past the last strike of the range with no candle closed past it yet: that strike stays the key level
-    if ((dir > 0 ? o.ps : o.cr) < 0 && last >= 0) {
-        const double k = o.rows[(size_t)last].px;
-        const bool closedPast = std::isfinite(xClose) && (dir > 0 ? xClose < k - 1e-9 : xClose > k + 1e-9);
-        if (!closedPast) { (dir > 0 ? o.ps : o.cr) = last; o.kept = true; }
     }
     const int key = dir > 0 ? o.ps : o.cr;
     if (key >= 0) { const double k = o.rows[(size_t)key].px; o.zone = true; o.zLo = dir > 0 ? k : k - ZONE_ATR * atr; o.zHi = dir > 0 ? k + ZONE_ATR * atr : k; }
@@ -434,6 +433,7 @@ inline std::string statusText(const Out& o, int dec)
         const std::string rt = keyRatioText(o, i); s += (rt.empty() ? std::string() : ", " + rt) + ")"; };
     one("PS", o.ps, true); one("CR", o.cr, true);   // (1.4.0) both by total interest
     if (std::isfinite(o.fibC)) { char b[48]; std::snprintf(b, sizeof b, ", counter move 38.2%% %.2f", o.fibC); s += b; }
+    if (o.psMv > 0) s += ", PS from bigger move " + std::to_string(o.psMv); if (o.crMv > 0) s += ", CR from bigger move " + std::to_string(o.crMv);
     { char b[64]; std::snprintf(b, sizeof b, ", 38.2%% %.2f%s", o.fib, o.kept ? ", kept (price past it, no close past it yet)" : ""); s += b; }
     if (o.oiMax >= 0) s += ", mOI " + strikeText(o.rows[(size_t)o.oiMax].k);
     if (o.vMax >= 0) s += ", mV " + strikeText(o.rows[(size_t)o.vMax].k);

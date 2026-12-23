@@ -45,7 +45,7 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.16.1";   // 2.16.1 (14:12 CT "bo can be on top again") BO / CBO over the candle, BD / CBD under it; 2.16.0 (Rassul 2026-12-23 13:34 CT "lets simplify the rules", 13:38 "simplify for Rly also") BO / BD: a green candle over the last swing high (a wick counts), a bigger range than the candle before, closing above the VWAP; CBO / CBD: after a swept key level, no VWAP needed (brkSignals). Rly: a wave over the last swing high with a close above the VWAP, printed ratio 1.0 or bigger (rlyOf). No hourly colour on either; one break badge rule for all waves (the Rly's own B is off).
+static const char* const VERSION = "2.17.0";   // 2.17.0 (Rassul 2026-12-23 14:56 CT "we can have an alternative which is the hourly rotation with favorable close like we had before", 15:01 "Let's just use these rules", 15:11 the universal trigger "only when there is a pullback test that is deeper than 50 percent") Buy / Sell after a pullback deeper than 50%; a BO / BD needs the VWAP or the hourly colour; the Rly's earlier rules are back (with the 1.0x ratio); (14:42 CT) the bigger moves before the newest wave for lsOptionsProfile (LRA_PBM_), nothing drawn changes; 2.16.1 (14:12 CT "bo can be on top again") BO / CBO over the candle, BD / CBD under it; 2.16.0 (Rassul 2026-12-23 13:34 CT "lets simplify the rules", 13:38 "simplify for Rly also") BO / BD: a green candle over the last swing high (a wick counts), a bigger range than the candle before, closing above the VWAP; CBO / CBD: after a swept key level, no VWAP needed (brkSignals). Rly: a wave over the last swing high with a close above the VWAP, printed ratio 1.0 or bigger (rlyOf). No hourly colour on either; one break badge rule for all waves (the Rly's own B is off).
 // was static const char* const VERSION = "2.15.3";   // 2.15.3 (Rassul 2026-12-23 12:08 CT, his ES chart: the Rly badge sat on the calendar) a pivot's badges keep off the Event Calendar: beside the pivot when it is right above; 2.15.2 (Rassul 2026-12-23 08:36 CT) the RS box right next to the Options Profile, the calendar right of it (its room: LRA_ECF_); 2.15.1: 2.15.1 (Rassul 2026-12-23 08:18 CT "the sot dn needs to be compared with a consecutive sot dn in order to consder the sot badge .. because the prior sot was blue"): a SoT only when the thrust just before it was on the same side; 2.15.0 (Rassul 2026-12-22 10:44-10:45 CT "i want you to implement SoT, which stands for shortening of the trhust , a badge that is displayed when a level is swept and the sot decreases and the bars high is above the prior thrust bars low and momentum is higher than the prior momentume low at the prior thrust", "the key level should also have had stops", "so it wasnt run before.. or this sweep is deeper" - SoT-badge-mockup.html; 10:50 CT "Once you get the SoT remove Rly and Tgpoc and BO badges": the Rly, TgPoc and BO / BD badges of that same move are not drawn): the SoT badge under a low (green) / over a high (red) with the level it swept - see sotOf()
 // was static const char* const VERSION = "2.14.0";   // 2.14.0 (Rassul 2026-12-21 18:40 CT "when i move the mouse on 3m ltf , it shows on the session chart , but not vice versa", 18:41 "yes"): the price under the mouse on the Session Candles chart (lsSessionCandles 1.5.0, LRA_XHS_<market>) is drawn on the 3-minute / 3-hour / daily price chart as a thin grey line while the mouse is there (1.5 s)
 // was static const char* const VERSION = "2.13.9";   // 2.13.9 (Rassul 2026-12-21 11:33 CT "while you are doing this i want to piroritize the the walkback method finding the poc int he 50-80% retracement level.. do you understand"): the block profile's POC = 1) the walk-back window POC 50-80% back, 2) else the busiest price 50-80% in a highlighted block, 3) else the busiest 50-80% (2.13.7 had the block first)
@@ -221,6 +221,7 @@ static const bool COB_TEST_ON = true;   // (2.13.4, Rassul 2026-12-19 20:26 - 20
 static const bool COB_HH_ON = true;     // (2.13.1, Rassul 2026-12-19 17:17 CT "update so that cob is required to make a higher high") ON; (2.13.0, 14:46 CT) a Cob makes a higher high (bearish: a lower low) - Engine::makesHH; was OFF pending his answer (study: 3.2 -> 2.5 Cobs a week per market, Fail 14% either way)
 static const double RLY_DR = 1.0;         // (2.16.0, Rassul 2026-12-23 13:53 CT "You can just use a ratio bigger than or equal to 1") a Rly = the ratio printed on the ZigZag, 1.0 or more
 static const bool RLY_B = false;          // (2.16.0) the Rly / Cob's own break badge (breakPick): off, brkSignals marks every break; breakPick still gives the test line
+static const bool BRK_HR = true;        // (2.17.0) a BO / BD on the wrong side of the VWAP counts when the hourly colour is with it
 static const bool BRK_FLIP = false;     // (2.16.1, Rassul 2026-12-23 14:12 CT "bo can be on top again") BO / CBO over their candle, BD / CBD under it. was true: (2.13.1, Rassul 17:21 CT "put the breakdown badge above the bar and vice versa") the BD / CBD badge over its candle, the BO / CBO badge under it (2.0.3 - 2.13.0: BO over, BD under)
 static const bool COB_GATE_HR = false;  // OFF pending his answer (study: hourly rotation 21% Fail / 58% to 1.33 vs the 60-min close 14% / 71%); (2.13.0, Rassul 14:48 CT form "Hourly rotation") a Cob on a chart faster than 30 minutes is drawn when the hourly colour points its way (hrShow; 2.12.6 - 2.12.9: the 30 / 60-minute close, cobHtf)
 // was VERSION = "1.17.0";   // 1.17.0 (2026-12-02, Rassul 14:32 CT): a Pb needs the printed ratio 0.6 or less (PBR_DR, was 0.7)
@@ -325,10 +326,12 @@ struct TgKeep { int dir = 0; double px = 0, org = 0; long long te = 0;   // te (
     bool operator==(const TgKeep& o) const { return dir == o.dir && px == o.px && org == o.org && te == o.te; } bool operator!=(const TgKeep& o) const { return !(*this == o); } };
 struct Engine; inline int rotAt(const Engine& T, int i);   // (2.0.6) Engine::addBar records each closed candle's rotation with it
 struct HrCache;   // (2.13.0) the hourly colours (defined with hrKey, below)
+struct HdCache { size_t n = (size_t)-1; long long f = 0; int per = 0; Bar b; std::vector<int> d; };   // (2.17.0) hourDirs()
 // (2.16.0) a breakout candle: its bar, side, the swing it broke (bar, price), its Thrust; cbo = the first one after a turn that swept a key level (swept = that level's name, org = the turn's bar)
 struct BrkSig { int bar = -1, dir = 0, pivBar = -1; double piv = 0, th = 0; bool cbo = false; int org = -1; std::string swept; };
 struct Engine {
     std::string mkt; double tick = 0.25; int perSec = 180, openMin = 510, closeMin = 900;
+    mutable std::shared_ptr<HdCache> hdc;   // (2.17.0) the 60-minute direction per candle
     mutable std::shared_ptr<HrCache> hrc;   // (2.13.0) the hourly walk the Cob gate uses, shared by this engine's copies (the live view) so it is walked again only when a closed hour changes
     std::vector<Bar> B; std::vector<klv::Bar> K; std::vector<svl::Cls> cls; cobs::Htf H; std::vector<cobs::HSnap> hs;
     std::map<long, std::map<std::string, double> > L;   // a session's key levels, known from its first RTH bar
@@ -749,14 +752,37 @@ inline Live liveWave(const Engine& E, const Bar* form) {
 // Mirror for a DOWN wave (60-min direction down, pivot candle's HIGH below the previous down-pivot LOW, lowest low of 20, same size tests).
 static const bool RLY_ON = true;   // false = no Rly marks
 static const bool RLY_TEST = true;   // (1.7.0) the Rly test lines and the B breakout candle
-static const double RLY_TR_X = 3.0; static const int RLY_TR_N = 10, RLY_HI_N = 20;   // the 3-hour chart's
+static const double RLY_TR_X = 3.0, RLY_PAST_X = 0.33; static const int RLY_TR_N = 10, RLY_HI_N = 20;   // (2.17.0) both charts' again
 inline bool vwapClose(const Engine& T, const Wave& w);   // (1.64.0) defined with rlyBroke
+// (1.4.0, Rassul 07:36 CT "the htf is the 60 min and its direction") the 60-minute direction per bar: 60-min bars built from the chart's bars
+// (hour buckets by bar START), walked with cobs::Htf::step, the 1-bar rule (the 3-hour levels walk 3 bars since 2.0.2; this hourly read does not) (an up swing turns down on a 60-min LOW below the previous
+// 60-min bar's low, and back up on a HIGH above its high), the forming 60-min bar included - as his CI_HTFRotation's mixed-periodicity read
+inline std::vector<int> hourDir(const Engine& E) {
+    std::vector<int> out(E.B.size(), 0); std::vector<cobs::HBar> H; int d = 0, ext = 0; std::vector<std::pair<int, int> > piv;
+    const int per = E.perSec > 0 ? E.perSec : 180;
+    for (size_t i = 0; i < E.B.size(); ++i) { const Bar& b = E.B[i]; const long long k = cobs::floorDiv(b.t - per, 3600);
+        if (H.empty() || k != H.back().k) { if (!H.empty()) cobs::Htf::step(H, (int)H.size() - 1, d, ext, piv);
+            cobs::HBar n; n.k = k; n.h = b.h; n.l = b.l; n.c = b.c; H.push_back(n); }
+        else { cobs::HBar& n = H.back(); n.h = std::max(n.h, b.h); n.l = std::min(n.l, b.l); n.c = b.c; }
+        int d2 = d, e2 = ext; std::vector<std::pair<int, int> > x; cobs::Htf::step(H, (int)H.size() - 1, d2, e2, x); out[i] = d2; }
+    return out;
+}
+// (2.17.0) the same, kept in the engine while its candles do not change (the Momentum / MFI badges ask wave by wave)
+inline const std::vector<int>& hourDirs(const Engine& E) {
+    if (!E.hdc) E.hdc = std::make_shared<HdCache>(); HdCache& c = *E.hdc; static const Bar none; const Bar& b = E.B.empty() ? none : E.B.back(); const size_t n = E.B.size(); const long long f = E.B.empty() ? 0 : E.B.front().t;
+    if (c.n != n || c.f != f || c.b.t != b.t || c.b.h != b.h || c.b.l != b.l || c.b.c != b.c || c.per != E.perSec) { c.d = hourDir(E); c.n = n; c.f = f; c.b = b; c.per = E.perSec; }
+    return c.d;
+}
 // (2.13.5, Rassul 2026-12-19 21:21 CT "you can round it to 1.8 right ?") the ratio as the chart shows it (one decimal): 0.95 and up = 1.0
 inline bool rlyDr(double dr) { return std::isfinite(dr) && std::floor(dr * 10.0 + 0.5 + 1e-9) / 10.0 >= RLY_DR - 1e-9; }
-// (2.16.0, Rassul 2026-12-23 13:38 CT "simplify for Rly also") THE 3-MINUTE Rly: 1. the wave trades over the last swing high (a wick counts), 2. a candle of it closes above the
-// Session VWAP (vwapClose, the caller), 3. its printed ratio is 1.0 or bigger (13:53 CT). Mirror for a down wave. Dropped: the 60-minute direction and the hourly colour, the pivot candle's low over
-// the last high, the 20-candle high, 3x ATR, the average of both sides, a third of the wave past the last high. Measured (7 markets, Sep - Dec 23, RTH): the old eight rules 2.5 a day,
-// a new high before the start broke 67% v 68% expected from where price stood; these three 5.5 a day, 57% v 57% - neither beats chance, so the simple one.
+// (2.17.0, Rassul 2026-12-23 14:57 CT "tell me the additional conditions we had before for rly because we might need some", 15:01 "Let's just use these rules") THE 3-MINUTE Rly, mirror for a down wave:
+//   1. the 60-minute rotation is up when the wave is confirmed (hourDir)     2. the whole top candle is above the last swing high (its low over that high)
+//   3. the highest high of the 20 candles up to there                        4. the wave is at least 3x the 10-candle average true range
+//   5. its printed ratio is 1.0x or bigger (2.16.0; was: over the average of the 20 waves before it)     6. more than a third of the wave is above that swing high
+//   7. a candle of it closes above the Session VWAP (vwapClose, the caller)
+// RLY_FULL = false: 2.16.0's short list (over the last swing high, 5 and 7). Measured (7 markets, Sep - Dec 23, RTH): 2.6 a day against 6.0; after a 38% pullback a new high came before the start
+// broke 59% (n 1,090) against 52% (n 2,700) - from where price stood then 59% and 52% were to be expected: cleaner waves, no edge of their own
+static const bool RLY_FULL = true;
 inline bool rlyOf(const Engine& E, size_t k) {
     if (k < 2 || k >= E.W.size()) { return false; }
     const Wave& w = E.W[k]; const Wave& q = E.W[k - 2];
@@ -771,7 +797,14 @@ inline bool rlyOf(const Engine& E, size_t k) {
         double tr = 0; for (int i = c - RLY_TR_N + 1; i <= c; ++i) { const Bar& b = E.B[(size_t)i]; const double pc = E.B[(size_t)i - 1].c; tr += std::max(b.h, pc) - std::min(b.l, pc); } tr /= RLY_TR_N;
         const double size = w.dir > 0 ? P.h - E.B[(size_t)w.s].l : E.B[(size_t)w.s].h - P.l;
         return tr > 0 && size > RLY_TR_X * tr; }
-    return (w.dir > 0 ? P.h > Q.h : P.l < Q.l) && rlyDr(w.dr);   // (2.16.0)
+    if (!(w.dir > 0 ? P.h > Q.h : P.l < Q.l) || !rlyDr(w.dr)) return false;   // (2.16.0) over the last swing, 5
+    if (!RLY_FULL) return true;
+    const std::vector<int>& hd = hourDirs(E); if (c >= (int)hd.size() || hd[(size_t)c] != w.dir) return false;                                             // 1
+    if (w.dir > 0 ? !(P.l > Q.h) : !(P.h < Q.l)) return false;                                                                                          // 2
+    for (int i = c - RLY_HI_N + 1; i <= c; ++i) if (w.dir > 0 ? E.B[(size_t)i].h > P.h : E.B[(size_t)i].l < P.l) return false;                             // 3
+    double tr = 0; for (int i = c - RLY_TR_N + 1; i <= c; ++i) { const Bar& b = E.B[(size_t)i]; const double pc = E.B[(size_t)i - 1].c; tr += std::max(b.h, pc) - std::min(b.l, pc); } tr /= RLY_TR_N;
+    const double size = w.dir > 0 ? P.h - E.B[(size_t)w.s].l : E.B[(size_t)w.s].h - P.l; if (!(tr > 0) || size < RLY_TR_X * tr) return false;               // 4
+    return (w.dir > 0 ? P.h - Q.h : Q.l - P.l) > RLY_PAST_X * size;                                                                                     // 6
 }
 
 // (2.12.0, Rassul 2026-12-18 17:08 CT "the zig zags should have price not the ratio", 17:09 "3-hour only" [the 3-hour and the daily]) the
@@ -911,6 +944,24 @@ static const int REV_LOOK = 12, REV_N = 14; static const double REV_X = 1.2;
 // a B / broken pivot counts only for the last PIV_BACK (3) same-side pivots before the Rly - was 12
 static const bool F_ON = false;   // (1.43.0, Rassul 2026-12-05 06:24 CT "also remove the white F") no F follow-through letter
 static const int B_MAX = 1;   // (1.26.0, Rassul 23:56 CT "I think cap it at 1 bo") one B badge per Rly (was up to 3)
+// (2.16.2, Rassul 2026-12-23 14:42 CT "I agree that ps and cr need at least 1 and your recommendation .go") the bigger moves before wave k, newest first: older Rly / Cob / BO waves of
+// its side whose start lies beyond the last one's and was never closed beyond since. A move runs from that start to the farthest price since; cx = the counter move's far price since
+// that extreme (0 = none yet). For lsOptionsProfile (LRA_PBM_): when no strike of the newest move reaches 1.0x it looks in the bigger one before it, then in the one before that
+struct BigMove { double org = 0, ext = 0, cx = 0; };
+static const size_t BIG_MOVES = 2;
+inline std::vector<BigMove> biggerMoves(const Engine& E, size_t k, size_t nMax = BIG_MOVES) {
+    std::vector<BigMove> o; const int nb = (int)E.B.size(); if (k >= E.W.size() || nb < 2) return o;
+    auto orgOf = [&](const Wave& w) { return w.origin != 0 ? w.origin : (w.s >= 0 && w.s < nb ? (w.dir > 0 ? E.B[(size_t)w.s].l : E.B[(size_t)w.s].h) : 0.0); };
+    const int d = E.W[k].dir; double far = orgOf(E.W[k]); if (!d || far == 0) return o;
+    double hi = -1e300, lo = 1e300, worst = d > 0 ? 1e300 : -1e300; int at = -1, done = nb, seen = nb;   // the candles [done, nb): their extreme (hi for an up wave) and its candle; [seen, nb): the worst close
+    for (size_t j = k; j-- > 0 && o.size() < nMax;) { const Wave& w = E.W[j]; if (w.e < 0 || w.e >= nb || w.s < 0) continue;
+        while (done > w.e) { --done; const Bar& b = E.B[(size_t)done]; if (d > 0 ? b.h >= hi : b.l <= lo) { if (d > 0) hi = b.h; else lo = b.l; at = done; } }
+        while (seen > w.e + 1) { --seen; const double c = E.B[(size_t)seen].c; worst = d > 0 ? std::min(worst, c) : std::max(worst, c); }
+        const double g = orgOf(w); if (w.dir != d || !(w.rly || w.cob || w.bko) || g == 0 || d * (far - g) <= 0 || d * (worst - g) < 0) continue;
+        BigMove m; m.org = g; m.ext = d > 0 ? hi : lo; if (d * (m.ext - g) <= 0) continue;
+        for (int i = at + 1; i < nb; ++i) { const double x = d > 0 ? E.B[(size_t)i].l : E.B[(size_t)i].h; if (m.cx == 0 || (d > 0 ? x < m.cx : x > m.cx)) m.cx = x; }
+        o.push_back(m); far = g; }
+    return o; }
 inline std::vector<double> brokenPivots(const Engine& E, size_t k, size_t nMax = 3) {
     std::vector<double> lv;
     if (k >= E.W.size()) return lv;
@@ -969,6 +1020,7 @@ inline BrkTurn brkTurn(const Engine& V, size_t k, int d, int i) {
     return o; }
 inline Engine liveView(const Engine& E, const Bar* form);
 // E = the closed candles, V = their live view (its waves; none = made here)
+inline aln::Tl hrTimelineOf(const Engine& T); inline bool hrShow(const aln::Tl& T, long long tEnd, int dir);
 inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr) {
     std::vector<BrkSig> out; const int n = (int)E.B.size(); if (n < 3) return out;
     if (!V) { const Engine own = liveView(E, nullptr); return brkSignals(E, &own); }
@@ -976,7 +1028,7 @@ inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr
     for (size_t k = 0; k < E.W.size(); ++k) { const Wave& w = E.W[k]; if (!w.live && w.e >= 0 && w.e < n && w.conf >= 0 && w.conf < n) pv.push_back(Pv{ w.conf, w.e, w.dir > 0 ? 1 : -1, w.dir > 0 ? E.B[(size_t)w.e].h : E.B[(size_t)w.e].l, k }); }
     std::stable_sort(pv.begin(), pv.end(), [](const Pv& a, const Pv& b) { return a.conf < b.conf; });
     const bool ses = (int)E.cls.size() == n, vok = (int)E.VW.size() == n;
-    size_t q = 0; int lastHi = -1, lastLo = -1, usedHi = -1, usedLo = -1, turnHi = -1, turnLo = -1;   // turn*: the swept turn that already had its CBO / CBD
+    size_t q = 0; aln::Tl hr; bool hrd = false; int lastHi = -1, lastLo = -1, usedHi = -1, usedLo = -1, turnHi = -1, turnLo = -1;   // turn*: the swept turn that already had its CBO / CBD
     for (int i = 1; i < n; ++i) {
         while (q < pv.size() && pv[q].conf <= i - 1) { if (pv[q].side > 0) lastHi = (int)q; else lastLo = (int)q; ++q; }
         const Bar& b = E.B[(size_t)i]; const Bar& p = E.B[(size_t)i - 1];
@@ -987,8 +1039,10 @@ inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr
         if (ses && E.cls[(size_t)k.bar].sess != E.cls[(size_t)i].sess && b.t - E.B[(size_t)k.bar].t >= BRK_PIV_AGE) continue;
         if (!(side > 0 ? b.h > k.px : b.l < k.px)) continue;   // (review 1) his words, nothing more: the first candle that passes them all, also when a smaller candle went through the swing before it
         BrkTurn t = brkTurn(*V, k.w, side, i); int& turn = side > 0 ? turnHi : turnLo; const bool cbo = t.org >= 0 && t.org != turn;
-        const double vw = vok ? E.VW[(size_t)i] : 0.0;
-        if (!cbo && !(vw > 0 && (side > 0 ? b.c > vw : b.c < vw))) continue;   // no VWAP yet = no BO / BD
+        const double vw = vok ? E.VW[(size_t)i] : 0.0; const bool vwOk = vw > 0 && (side > 0 ? b.c > vw : b.c < vw);
+        // (2.17.0, Rassul 2026-12-23 14:56 CT "Right now the Bo requires VWAP but we can have an alternative which is the hourly rotation with favorable close like we had before") the VWAP OR
+        // the hourly colour at that candle (hrShow: the hourly rotation AND the close on the right side of the 3-candle hourly average); neither = no BO / BD
+        if (!cbo && !vwOk) { if (!BRK_HR) continue; if (!hrd) { hr = hrTimelineOf(E); hrd = true; } if (!hrShow(hr, b.t, side)) continue; }
         (side < 0 ? usedLo : usedHi) = pi; if (cbo) turn = t.org;
         BrkSig g; g.bar = i; g.dir = side; g.pivBar = k.bar; g.piv = k.px; g.th = thrustOf(E, i); g.cbo = cbo; if (cbo) { g.org = t.org; g.swept = t.lv; } out.push_back(g); }
     return out;
@@ -1312,6 +1366,9 @@ inline bool trigR(const Engine& T, int q, int d, int pv) {
     if (q < 0 || q >= (int)T.rr.rv.size() || q >= (int)T.rr.pUp.size() || q >= (int)T.rr.pDn.size() || T.rr.rAt(q) != d) return false;
     return (d > 0 ? T.rr.pUp[(size_t)q] : T.rr.pDn[(size_t)q]) == pv;
 }
+// (2.17.0, Rassul 2026-12-23 15:11 CT "Regarding the universal trigger, I want to put it in the candle also but only when there is a pullback test that is deeper than 50 percent") the
+// Buy / Sell and its dot on the 3-minute chart: the tested pullback's extreme gave back more than this share of the Rly / Cob / BO wave (0 = any test, as 2.11.0 - 2.16.1)
+static const double BS_DEEP = 0.50;
 inline void markRev(Engine& T) {
     const int n = (int)T.B.size(); for (Wave& w : T.W) w.rev = -1;
     std::set<int> usedR;
@@ -1329,6 +1386,7 @@ inline void markRev(Engine& T) {
             if (closed) break;                                          // a close past the origin: no more R for this Rly / Cob
             from = p.e;
             if (!(p.tst || p.bkt || p.toi || p.tpoc || p.tlpoc)) continue;         // no test, no R
+            if (BS_DEEP > 0 && !T.htf() && !(pullRet(T, p, r) > BS_DEEP + 1e-9)) continue;   // (2.17.0) 3-minute: only after a pullback deeper than half of the move
             const int pv = p.e; const Bar& pb = T.B[(size_t)pv];
             int nextPv = n; for (size_t wj = j + 1; wj < T.W.size(); ++wj) { const Wave& q = T.W[wj];
                 if (q.dir == p.dir && (q.tst || q.bkt || q.toi || q.tpoc || q.tlpoc) && q.e > pv) { nextPv = q.e; break; } }   // the next test pivot of the same side (this Rly's or a newer one's) owns its own R; an opposite Rly / Cob ends the look in oppRlyBy (1.87.0 review: no stop at a newer same-side Rly here)

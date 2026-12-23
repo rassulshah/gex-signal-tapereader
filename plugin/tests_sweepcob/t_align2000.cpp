@@ -122,7 +122,9 @@ int main() {
         const std::vector<swc::Prim> all = lines(v); swc::View vb = v; vb.gate = [](long long, int dir) { return dir > 0; }; swc::View vs = v; vs.gate = [](long long, int dir) { return dir < 0; };
         const std::vector<swc::Prim> lb = lines(vb), ls = lines(vs);
         bool sub = true; for (const swc::Prim& p : lb) if (!has(all, p)) sub = false; for (const swc::Prim& p : ls) if (!has(all, p)) sub = false;
-        chk(!all.empty() && !lb.empty() && !ls.empty() && sub && lb.size() == all.size() && ls.size() == all.size(), "(2.16.0) the Rly test lines are the same whatever the colour: " + std::to_string(lb.size()) + ", " + std::to_string(ls.size()) + " = " + std::to_string(all.size()));
+        // (2.17.0) with the earlier Rly rules back some Cobs are no Rly any more: a Cob's own line keeps its gate (2.0.4), a Rly's has none
+        int cu = 0, cd = 0; for (const auto& w : T.W) if (w.cob && !w.rly) (w.dir > 0 ? cu : cd)++; const int mb = (int)(all.size() - lb.size()), ms = (int)(all.size() - ls.size());
+        chk(!all.empty() && !lb.empty() && !ls.empty() && sub && mb >= 0 && ms >= 0 && mb <= cd && ms <= cu && cu + cd < (int)all.size(), "(2.16.0) a Rly's test line is the same whatever the colour: " + std::to_string(lb.size()) + ", " + std::to_string(ls.size()) + " of " + std::to_string(all.size()) + ", missing only Cobs that are no Rly (" + std::to_string(cd) + " down, " + std::to_string(cu) + " up)");
         swc::View vp = v; vp.b = 400; vp.textH = 14; vp.lastX = 1 << 20; vp.first = (int)T.B.size() - 400;
         auto tags = [&](const swc::View& vv) { int c = 0; for (const swc::Prim& p : swc::paneLayout(E, vv, &M.back(), &T)) if (p.k == 1 && (p.s.rfind("Cob", 0) == 0 || p.s == "Lvp")) ++c; return c; };
         swc::View vn = vp; vn.gate = [](long long, int) { return false; }; swc::View vy = vp; vy.gate = [](long long, int) { return true; };

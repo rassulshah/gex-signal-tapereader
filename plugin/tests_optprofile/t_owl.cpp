@@ -59,20 +59,20 @@ int main(int argc, char** argv)
 {
     setenv("TZ", "UTC", 1); tzset(); const std::string root = "opfowl_tmp"; mkdir(root.c_str(), 0755); for (const char* d : { "/InvestorRT", "/InvestorRT/rtx", "/InvestorRT/rtx/lsFlexLevels" }) mkdir((root + d).c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1); const std::string flex = root + "/InvestorRT/rtx/lsFlexLevels/"; int ny = 0; const long long nk = opfNowKey(ny); long long tH = 0;
-    for (const char* m : { "ES", "GC", "CL" }) put(flex + "LRA-Dealer-" + m + ".csv", moved("fx/spx_es_1222.csv", m, std::string(m) == "ES", tH));
-    mock::Host es, gc, cl; chart(es, "ESH7", "ES", 7343.5, 7386.75, 7370.5, tH, nk); chart(gc, "GCG7", "GC", 7343.5, 7386.75, 7370.5, tH, nk); chart(cl, "CLG7", "CL", 7343.5, 7386.75, 7370.5, tH, nk); es.paneRight = gc.paneRight = cl.paneRight = 1200;
+    for (const char* m : { "NQ", "GC", "CL" }) put(flex + "LRA-Dealer-" + m + ".csv", moved("fx/spx_es_1222.csv", m, std::string(m) == "NQ", tH));
+    mock::Host es, gc, cl; chart(es, "NQH7", "NQ", 7343.5, 7386.75, 7370.5, tH, nk); chart(gc, "GCG7", "GC", 7343.5, 7386.75, 7370.5, tH, nk); chart(cl, "CLG7", "CL", 7343.5, 7386.75, 7370.5, tH, nk); es.paneRight = gc.paneRight = cl.paneRight = 1200;
     const std::vector<Tr> W = { { 7360, true, 900, 200, false }, { 7360, true, 40, 40, true }, { 7380, false, 300, 700, false }, { 7365, true, 100, 260, false }, { 7355, true, 60, 60, false }, { 7375, false, 200, 180, false }, { 7370, false, 90, 80, false } };
     auto write = [&](const char* m, const char* und, const std::vector<Tr>& T, const char* st = "live") { put(flex + "LRA-OptLive-" + m + ".csv", live(m, und, nk, tH, 7330, 7420, 5, 7370.5, T, false, st)); };
     auto again = [&](cppExtension* q, mock::Host& h) { OPState* o = static_cast<OptionsProfile*>(q)->slot_.get(q, false); if (o) { o->wMs = -100000; o->liveMs = -100000; o->checkMs = -100000; o->statusMs = -100000; owFeed(o->mkt, 0).ms = -100000; owFeed(o->mkt, 0).mt = -1; owFeed(o->mkt, 0).ms = -100000; } cyc(q, h); };
     const long long sod = nk % 86400; const bool open = sod <= 54000 - 300 || sod > 61200;
-    write("ES", "ESH7", W); cppExtension* x = CreateExtension(); mock::current = &es; x->setup(); x->init(); cyc(x, es); again(x, es);
+    write("NQ", "NQH7", W); cppExtension* x = CreateExtension(); mock::current = &es; x->setup(); x->init(); cyc(x, es); again(x, es);
     OPState* S = static_cast<OptionsProfile*>(x)->slot_.get(x, false); CHECK(S != nullptr); if (!S) return 1;
     std::printf("  ES: %s [%s] [%s] [%s] col %s %d-%d top %d why %s\n", S->wOn ? "on" : "off", S->wr.v.c_str(), S->wr.l1.c_str(), S->wr.l2.c_str(), S->wDraw.c_str(), S->wL, S->wR, S->wT, S->wWhy.c_str());
     if (open) {
         CHECK(S->wOn && S->wr.written && S->wr.tv == 1 && S->wr.v == "Bullish: reinforced ?" && S->wr.l1 == "Puts written: Very Heavy 4.4x" && S->wr.l2 == "Calls bought: Moderate 2.3x");
-        CHECK(hasT(es, "Bullish: reinforced ?") && hasT(es, "7360 puts written: ") && hasT(es, "alls bought: ") && !hasT(es, "Puts building") && hasT(es, "Since the high"));
+        CHECK(hasT(es, "Bullish: reinforced ?") && hasT(es, "7360 puts written: ") && hasT(es, "alls bought: ") && !hasT(es, "Puts building") && hasT(es, "NQ since high"));
         const mock::Draw* pw = at(es, "PW 4.4x"), *cb = at(es, "CB 2.3x"); CHECK(pw && cb && pw->y > cb->y); CHECK(pw && (pw->color & 0xFFFFFF) == olp::C_PUT); CHECK(at(es, "7360") && at(es, "7380"));
-        std::string v; bb::Rect q; CHECK(bb::bbGet(bb::key("LRA_OWC_", "ESH7", 180, "ES3"), v) && bb::decBanner(v, -1, q) && q.r - q.l == owl::W && q.l == S->wL && q.t == S->wT);
+        std::string v; bb::Rect q; CHECK(bb::bbGet(bb::key("LRA_OWC_", "NQH7", 180, "NQ3"), v) && bb::decBanner(v, -1, q) && q.r - q.l == owl::W && q.l == S->wL && q.t == S->wT);
         bool in = true; std::vector<const mock::Draw*> tx; for (const auto& d : es.draws) if (d.type == "text" && d.x >= S->wL && d.x < S->wR) tx.push_back(&d);
         for (const auto* d : tx) if (d->x < S->wL + 3 || d->x > S->wR - 3) in = false;
         CHECK(in && tx.size() >= 16);
@@ -99,41 +99,48 @@ int main(int argc, char** argv)
             CHECK(owl::named("Calls sold 13.1x, not new", 7450) == "7450 calls sold 13.1x, not new" && owl::named("Puts bought: Light 1.3x", 7350) == "7350 puts bought: Light 1.3x" && owl::named("Few calls traded", 7450) == "Few calls traded at 7450" && owl::ratioText(29) == "10x+" && owl::ratioText(9.94) == "9.9x");
             CHECK(!owl::rowsOf(g, std::vector<double>()).on() && owl::Rows().at(5) == 5 && !owl::Rows().outside(5)); }
         // the RS box above it: the column starts under it, the Options column stays at the top
-        { bb::Rect rs; rs.l = S->wL; rs.t = 0; rs.r = S->wL + 490; rs.b = 68; bb::bbSet(bb::key("LRA_RSB_", "ESH7", 180, "ES3"), bb::encBanner(opfNowMs() - 600000, rs)); } again(x, es); CHECK(S->wT == 69 && S->wDraw == "ok" && S->ecBottom == 0);
+        { bb::Rect rs; rs.l = S->wL; rs.t = 0; rs.r = S->wL + 490; rs.b = 68; bb::bbSet(bb::key("LRA_RSB_", "NQH7", 180, "NQ3"), bb::encBanner(opfNowMs() - 600000, rs)); } again(x, es); CHECK(S->wT == 69 && S->wDraw == "ok" && S->ecBottom == 0);
         for (const auto& d : es.draws) if (d.type == "box" && d.x >= S->wL && d.r <= S->wR + 1 && d.y < 69) CHECK(false);
         if (argc > 1) { std::ofstream f(argv[1]); for (const auto& d : es.draws) f << d.type << "\t" << d.x << "\t" << d.y << "\t" << d.r << "\t" << d.b << "\t" << (unsigned long)d.color << "\t" << d.width << "\t" << d.fsize << "\t" << d.fstyle << "\t" << d.text << "\n"; }
         // bought: not reinforced, white; even; sold but old contracts
-        std::vector<Tr> B = W; B[0].sold = 200; B[0].bought = 900; write("ES", "ESH7", B); again(x, es); CHECK(!S->wr.written && S->wr.v == "Not reinforced" && S->wr.tv == 0 && S->wr.l1 == "Puts bought: Very Heavy 4.4x" && at(es, "PB 4.4x") && (at(es, "PB 4.4x")->color & 0xFFFFFF) == olp::C_TXT);
-        B[0].sold = B[0].bought = 500; write("ES", "ESH7", B); again(x, es); CHECK(S->wr.l1 == "Puts even: 1.0x" && at(es, "1.0x") && !hasT(es, "PW") && !hasT(es, "PB"));
-        B[0].sold = 300; B[0].bought = 100; write("ES", "ESH7", B); again(x, es); CHECK(S->wr.l1 == "Puts sold 2.9x, not new" && !S->wr.written && at(es, "2.9x"));
-        B[0].sold = 20; B[0].bought = 10; write("ES", "ESH7", B); again(x, es); CHECK(S->wr.l1 == "Few puts traded" && S->wr.v == "Not reinforced");
+        std::vector<Tr> B = W; B[0].sold = 200; B[0].bought = 900; write("NQ", "NQH7", B); again(x, es); CHECK(!S->wr.written && S->wr.v == "Not reinforced" && S->wr.tv == 0 && S->wr.l1 == "Puts bought: Very Heavy 4.4x" && at(es, "PB 4.4x") && (at(es, "PB 4.4x")->color & 0xFFFFFF) == olp::C_TXT);
+        B[0].sold = B[0].bought = 500; write("NQ", "NQH7", B); again(x, es); CHECK(S->wr.l1 == "Puts even: 1.0x" && at(es, "1.0x") && !hasT(es, "PW") && !hasT(es, "PB"));
+        B[0].sold = 300; B[0].bought = 100; write("NQ", "NQH7", B); again(x, es); CHECK(S->wr.l1 == "Puts sold 2.9x, not new" && !S->wr.written && at(es, "2.9x"));
+        B[0].sold = 3; B[0].bought = 2; write("NQ", "NQH7", B); again(x, es); CHECK(S->wr.l1 == "Few puts traded" && S->wr.v == "Not reinforced");
         // the feed stops / another contract / half written: MenthorQ's lines come back, no column, its rectangle is gone
-        write("ES", "ESH7", W, "down"); again(x, es); CHECK(!S->wOn && hasT(es, "Puts building ?") && !hasT(es, "Since the high") && !bb::bbGet(bb::key("LRA_OWC_", "ESH7", 180, "ES3"), v));
-        write("ES", "ESM7", W); again(x, es); CHECK(!S->wOn && S->wWhy == "the live options are on ESM7");
-        write("ES", "ESH7", W); again(x, es); CHECK(S->wOn); { std::string t = live("ES", "ESH7", nk, tH, 7330, 7420, 5, 7370.5, W, false); put(flex + "LRA-OptLive-ES.csv", t.substr(0, t.size() / 2)); } again(x, es); CHECK(S->wOn && S->wr.written);
-        write("ES", "ESH7", W); es.paneRight = 560; again(x, es); CHECK(S->wDraw == "pane too narrow" && hasT(es, "Bullish: reinforced ?") && !hasT(es, "Since the high")); es.paneRight = 1200; again(x, es);
+        write("NQ", "NQH7", W, "down"); again(x, es); CHECK(!S->wOn && hasT(es, "Puts building ?") && !hasT(es, "NQ since high") && !bb::bbGet(bb::key("LRA_OWC_", "NQH7", 180, "NQ3"), v));
+        write("NQ", "NQM7", W); again(x, es); CHECK(!S->wOn && S->wWhy == "the live options are on NQM7");
+        write("NQ", "NQH7", W); again(x, es); CHECK(S->wOn); { std::string t = live("NQ", "NQH7", nk, tH, 7330, 7420, 5, 7370.5, W, false); put(flex + "LRA-OptLive-NQ.csv", t.substr(0, t.size() / 2)); } again(x, es); CHECK(S->wOn && S->wr.written);
+        write("NQ", "NQH7", W); es.paneRight = 560; again(x, es); CHECK(S->wDraw == "pane too narrow" && hasT(es, "Bullish: reinforced ?") && !hasT(es, "NQ since high")); es.paneRight = 1200; again(x, es);
         // gold and crude: the same facts, no colour for writing; gold's warning is red
         write("GC", "GCG7", W); write("CL", "CLG7", W); mock::current = &gc; cyc(x, gc); again(x, gc); OPState* G = static_cast<OptionsProfile*>(x)->slot_.get(x, false); CHECK(G && G != S && G->wOn && G->wr.written && G->wr.tv == 0 && G->wr.v == "Bullish: reinforced ?" && at(gc, "PW 4.4x") && (at(gc, "PW 4.4x")->color & 0xFFFFFF) == olp::C_TXT);
         std::printf("  GC: [%s] [%s] [%s]\n", G->wr.v.c_str(), G->wr.l1.c_str(), G->wr.l2.c_str());
         std::vector<Tr> H = W; H[0].sold = 200; H[0].bought = 900; write("GC", "GCG7", H); again(x, gc); CHECK(G->wr.t1 == -1 && G->wr.l1.find("Puts bought: ") == 0 && G->wr.tv == 0);
         mock::current = &cl; cyc(x, cl); again(x, cl); OPState* C = static_cast<OptionsProfile*>(x)->slot_.get(x, false); CHECK(C && C->wOn && C->wr.written && C->wr.tv == 0);
         cyc(x, es); CHECK(S->wOn && S->wr.tv == 1);
-        std::ifstream sf((flex + "OptionsProfile.status-ES-180-ESH7.txt").c_str()); std::stringstream ss; ss << sf.rdbuf(); CHECK(ss.str().find("WRITE,1.1.3,on,ok,Bullish: reinforced ? | ") != std::string::npos);
+        std::ifstream sf((flex + "OptionsProfile.status-NQ-180-NQH7.txt").c_str()); std::stringstream ss; ss << sf.rdbuf(); CHECK(ss.str().find("WRITE,1.2.0,on,ok,Bullish: reinforced ? | ") != std::string::npos);
         // the down wave is the mirror: calls sold at the key strike = bearish, red
         { const std::string pk = bb::key("LRA_PBX_", es.symbol, es.seconds, es.chart); std::string old; bb::bbGet(pk, old); const auto bars = es.bars; int hb = 0; for (int i = 0; i < 80; ++i) if (es.bars[(size_t)i].high > 7386) hb = i;
           es.bars[(size_t)hb].high = 7372; es.bars[(size_t)hb].low = 7350; es.bars[(size_t)hb - 5].high = 7392;
           bb::bbSet(pk, std::to_string(opfNowMs()) + "|-1,7392,7350," + std::to_string(es.bars[(size_t)hb].time) + ",x");
-          const std::vector<Tr> D = { { 7380, false, 900, 200, false }, { 7360, true, 300, 700, false }, { 7370, true, 50, 50, false } }; write("ES", "ESH7", D); again(x, es);
+          const std::vector<Tr> D = { { 7380, false, 900, 200, false }, { 7360, true, 300, 700, false }, { 7370, true, 50, 50, false } }; write("NQ", "NQH7", D); again(x, es);
           std::printf("  down: [%s] [%s] [%s] %s\n", S->wr.v.c_str(), S->wr.l1.c_str(), S->wr.l2.c_str(), S->wWhy.c_str());
-          CHECK(S->wOn && S->wr.dir == -1 && S->wr.written && S->wr.tv == -1 && S->wr.v == "Bearish: reinforced ?" && S->wr.l1 == "Calls written: Very Heavy 4.4x" && S->wr.l2 == "Puts bought: Moderate 2.3x" && hasT(es, "Since the low"));
+          CHECK(S->wOn && S->wr.dir == -1 && S->wr.written && S->wr.tv == -1 && S->wr.v == "Bearish: reinforced ?" && S->wr.l1 == "Calls written: Very Heavy 4.4x" && S->wr.l2 == "Puts bought: Moderate 2.3x" && hasT(es, "NQ since low"));
           CHECK(at(es, "CW 4.4x") && (at(es, "CW 4.4x")->color & 0xFFFFFF) == olp::C_CALL && at(es, "PB 2.3x") && (at(es, "PB 2.3x")->color & 0xFFFFFF) == olp::C_TXT);
           // (review) the extreme is the forming candle: no pullback yet, the column's title stays, nothing of the old wave
           bb::bbSet(pk, std::to_string(opfNowMs()) + "|1,7343.5,7372," + std::to_string(es.bars[79].time + 120) + ",x"); es.bars[79].time += 120; es.bars[79].high = 7372; again(x, es);
           std::printf("  forming: [%s] on %d why %s col %s\n", S->wr.v.c_str(), S->wOn ? 1 : 0, S->wWhy.c_str(), S->wDraw.c_str());
           CHECK(S->wOn && S->wr.atExt && hasT(es, "At the high: no pullback yet") && !hasT(es, "Bearish") && !hasT(es, "CW 4.4x"));
-          es.bars = bars; bb::bbSet(pk, old); write("ES", "ESH7", W); again(x, es); CHECK(S->wOn && S->wr.written && S->wr.tv == 1); }
+          es.bars = bars; bb::bbSet(pk, old); write("NQ", "NQH7", W); again(x, es); CHECK(S->wOn && S->wr.written && S->wr.tv == 1); }
+        {   // (3.2.0, review) PS and CR from different moves: the far strike is looked for up to the extreme of ITS move, not the key badge's
+            const long long tE = ovl::ctKey(2026, 12, 18, 38700); rfl::Feed F; F.ok = F.oiOk = true; F.mkt = "NQ"; F.start = tE - 20000; F.seen = tE + 600; for (int s = 100; s <= 125; ++s) { F.k.push_back(s); F.op.push_back(s == 105 ? 900 : 50); F.oc.push_back(s == 118 ? 900 : s == 112 ? 300 : 50); }
+            rfl::Minute M; M.t = tE + 60; for (int i = 0; i < 26; ++i) { rfl::Cell c{}; c.i = i; c.v[0] = c.v[1] = 10; for (int q = 2; q < 12; ++q) c.v[q] = 60; M.c.push_back(c); } F.m.push_back(M); rfl::Wave w; w.dir = 1; w.org = 103; w.ext = 114; w.tExt = tE;
+            auto k = [](const owl::Read& r) { return r.far.i >= 0 ? r.s[(size_t)r.far.i].k : -1.0; };
+            CHECK(k(owl::build(F, w, tE + 600, 107, 30, owl::Mem(), 110.0, 120)) == 118 && k(owl::build(F, w, tE + 600, 107, 30, owl::Mem(), 110.0)) == 112);
+            w.org = 100; w.ext = 120; CHECK(k(owl::build(F, w, tE + 600, 107, 30, owl::Mem(), 107.7, 110)) >= 108 && k(owl::build(F, w, tE + 600, 107, 30, owl::Mem(), 107.7, 110)) <= 110);
+            for (size_t i = 0; i < F.k.size(); ++i) { F.oc[i] = F.k[i] == 115 ? 900 : 50; F.op[i] = F.k[i] == 102 ? 900 : F.k[i] == 108 ? 300 : 50; } w.dir = -1; w.org = 117; w.ext = 106; CHECK(k(owl::build(F, w, tE + 600, 113, 30, owl::Mem(), 110.0, 100)) == 102 && k(owl::build(F, w, tE + 600, 113, 30, owl::Mem(), 110.0)) == 108); }
         // (review) 1.1x keeps a side only when the last CLOSED candle had it: 1.25x then 1.13x inside one candle = even
-        { rfl::Feed F = rfl::parse(live("ES", "ESH7", nk, tH, 7330, 7420, 5, 7370.5, std::vector<Tr>(1, Tr{ 7360, true, 1130, 1000, false }), false)); rfl::Wave w; w.dir = 1; w.org = 7343.5; w.ext = 7386.75; w.tExt = tH / 60 * 60; owl::Mem m; m.tExt = w.tExt; m.dir = 1; m.kKey = 7360; m.key = 1;
+        { rfl::Feed F = rfl::parse(live("NQ", "NQH7", nk, tH, 7330, 7420, 5, 7370.5, std::vector<Tr>(1, Tr{ 7360, true, 1130, 1000, false }), false)); rfl::Wave w; w.dir = 1; w.org = 7343.5; w.ext = 7386.75; w.tExt = tH / 60 * 60; owl::Mem m; m.tExt = w.tExt; m.dir = 1; m.kKey = 7360; m.key = 1;
           CHECK(owl::build(F, w, nk + 60, 7370.5, 60, owl::Mem()).key.lead == 0 && owl::build(F, w, nk + 60, 7370.5, 60, m).key.lead == 1); }
         // 4,000 updates: the memory stays flat (bbSet's own Linux growth taken out by keeping the values the same)
         auto rss = []() { long a = 0, b = 0; std::FILE* f = std::fopen("/proc/self/statm", "r"); if (f) { if (std::fscanf(f, "%ld %ld", &a, &b) != 2) b = 0; std::fclose(f); } return b * 4; }; long m0 = 0; const int NN = std::getenv("SOAK") ? 20000 : 300;
