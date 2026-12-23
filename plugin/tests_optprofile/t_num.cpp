@@ -43,6 +43,6 @@ int main()
         q.typP = q.typC = 20000; for (const auto& r : q.rows) q.mx = std::max(q.mx, std::max(olp::putInt(r), olp::callInt(r)));
         auto Y = [](double p) { return 420 - (int)((p - 7380) * 8); }; const olp::Draw d = olp::layout(q, Y, all, 0, 0, 480, 0, "");
         for (int i = 0; i < m; ++i) { const double P = q.rows[i].putOI + q.rows[i].putVol, K = q.rows[i].callOI + q.rows[i].callVol; const bool put = i == q.ps || (i != q.cr && P >= K); const int y = Y(q.rows[i].px); if (y < 44) continue;
-            const olp::Item* it = at(d, y + (put ? 3 : -3), y + (put ? 3 : -3), 45, 70); ++rows; if (!it || it->s != ovl::amountText(put ? P : K) || it->col != (put ? olp::C_PUT : olp::C_CALL)) ++bad; } }
+            const olp::Item* it = at(d, y + (put ? 3 : -3), y + (put ? 3 : -3), 45, 70); ++rows; bool wide = false; for (const olp::Item& z : d.items) wide |= z.k == 1 && z.s == "mV,OI" && std::abs(z.t - y) < 8; if (!it || it->s != (wide ? olp::shortAmount(put ? P : K) : ovl::amountText(put ? P : K)) || it->col != (put ? olp::C_PUT : olp::C_CALL)) ++bad; } }
     C(bad == 0 && rows > 15000); std::printf("random rows %d, wrong %d\n%s: %d checks, %d failed\n", rows, bad, nf ? "FAILED" : "ALL PASS", n, nf); return nf;
 }
