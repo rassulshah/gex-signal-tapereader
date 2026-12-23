@@ -1,5 +1,5 @@
 /********************************************************************************
- *  Sot.cpp  --  Investor/RT RTX extension  lsSOT  "SOT" (shortening of thrust)  1.3.0  (2026-12-18 09:18 CT "update the momentum to be 30 period instead of 40 period": Momentum 30 (3-candle average, grey, 1 px); 1.2.1 2026-12-14 20:44 CT "on the sot indicator, get rid of the 80 period and go back to having 40 period in gray": Momentum 40 only, grey, 1 px; 1.2.0 2026-12-14 19:20-19:23 CT "also add 80 period momentum in red and turn the existing 40 momentum green", "make bot lines thinner", "build": Momentum 40 green + Momentum 80 red, 1 px; 1.1.0 2026-12-14 11:49-11:53 CT "add a momentum 40 period on it also in darkgray", "use 3 period smoothing", "build": Momentum 40, 3-candle simple average, a dark grey line on its own scale sharing the zero line - SotLogic.h; 1.0.2 13:02 CT "remove the ratios on top of the sot bars"; 1.0.1 12:50 CT "also for the sot line create a subtle gray 0 line")
+ *  Sot.cpp  --  Investor/RT RTX extension  lsSOT  "SOT" (shortening of thrust)  1.3.1  (2026-12-23 08:18 CT: shortening / lengthening only against a consecutive thrust; 1.3.0 2026-12-18 09:18 CT "update the momentum to be 30 period instead of 40 period": Momentum 30 (3-candle average, grey, 1 px); 1.2.1 2026-12-14 20:44 CT "on the sot indicator, get rid of the 80 period and go back to having 40 period in gray": Momentum 40 only, grey, 1 px; 1.2.0 2026-12-14 19:20-19:23 CT "also add 80 period momentum in red and turn the existing 40 momentum green", "make bot lines thinner", "build": Momentum 40 green + Momentum 80 red, 1 px; 1.1.0 2026-12-14 11:49-11:53 CT "add a momentum 40 period on it also in darkgray", "use 3 period smoothing", "build": Momentum 40, 3-candle simple average, a dark grey line on its own scale sharing the zero line - SotLogic.h; 1.0.2 13:02 CT "remove the ratios on top of the sot bars"; 1.0.1 12:50 CT "also for the sot line create a subtle gray 0 line")
  *
  *  Rassul 2026-12-13 04:43 CT "create an indicator called sot . it is the combination of 2 existing indicators" (his RTL custom indicators
  *  sot_highs_wave and sot_Lows_wave), 04:50 "i updated sot lows wave to be consistent with sot highs wave to use upto 3 waves", 04:55 "just
@@ -52,7 +52,7 @@
 #define SOT_SEP "/"
 #endif
 
-static const char* SOT_VERSION = "1.3.0";   // was 1.2.1, 1.2.0 (1.1.0, 1.0.2 before)
+static const char* SOT_VERSION = "1.3.1";   // was 1.2.1, 1.2.0 (1.1.0, 1.0.2 before)
 static const int SOT_MAX_BARS = 6000;
 
 static long long sotMs() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -284,7 +284,7 @@ extern "C" cppExtension* CreateExtension(void) {
     LsSOT* p = new LsSOT();
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);   // its own pane, draws itself; the mouse picks the candle the box is about; no settings
-    p->setDescription("LRA SOT v1.3.0 - shortening of thrust (his sot_highs_wave + sot_Lows_wave in one pane): on each 3-bar High / Low ZigZag pivot beyond both of the 2 same-side pivots before it, a bar of how far it went beyond - blue up for pivot highs, red down for pivot lows, from a subtle grey zero line; the last leg dynamic like the ZigZag; info box for the candle under the mouse (shortening / lengthening vs the last same-side thrust); a grey Momentum 40 line (3-candle average, 1 px) on its own scale sharing the zero line.");
-    p->setVersion("1.3.0");   // = SOT_VERSION (gex-build reads this literal)
+    p->setDescription("LRA SOT v1.3.1 - shortening of thrust (his sot_highs_wave + sot_Lows_wave in one pane): on each 3-bar High / Low ZigZag pivot beyond both of the 2 same-side pivots before it, a bar of how far it went beyond - blue up for pivot highs, red down for pivot lows, from a subtle grey zero line; the last leg dynamic like the ZigZag; info box for the candle under the mouse (shortening / lengthening vs the last same-side thrust); a grey Momentum 40 line (3-candle average, 1 px) on its own scale sharing the zero line.");
+    p->setVersion("1.3.1");   // = SOT_VERSION (gex-build reads this literal)
     return p;
 }

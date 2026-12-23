@@ -213,6 +213,12 @@ int main(int argc, char** argv) {
         // (6) the box
         const sot::Th* lastT = &T.back(); const std::vector<std::pair<std::string, unsigned> > b0 = sot::boxRows(B, T, -1, 0.25);
         ok(b0.size() == 2 && b0[0].first.find(lastT->side > 0 ? "Up thrust" : "Down thrust") == 0 && b0[0].first.find("SOT") == std::string::npos, f + " box: the latest thrust, no title row");
+        // (1.3.1, Rassul 2026-12-23 08:18 CT) shortening / lengthening only against a thrust just before on the same side; else "First down thrust after an up thrust"
+        { std::vector<sot::Piv> Q; const double px[] = { 10, 5, 11, 4, 12, 2, 13, 1.5, 14, 1.2 }; for (int i = 0; i < 10; ++i) { sot::Piv q; q.bar = i; q.side = i % 2 ? -1 : 1; q.px = px[i]; q.t = 1000 + i * 180; Q.push_back(q); }
+          std::vector<sot::Bar> Z(10); for (int i = 0; i < 10; ++i) Z[(size_t)i].t = 1000 + i * 180; const std::vector<sot::Th> X = sot::thrusts(Q); bool all = X.size() >= 4; for (const sot::Th& t : X) if (t.cons) all = false;
+          const std::string s2 = X.empty() ? std::string() : sot::boxRows(Z, X, -1, 0.1)[1].first; ok(all && s2 == "First down thrust after an up thrust", "(1.3.1) up and down thrusts in turn: none consecutive | " + s2);
+          std::vector<sot::Piv> D; const double pd[] = { 20, 15, 19, 14, 18, 12, 17, 11.5 }; for (int i = 0; i < 8; ++i) { sot::Piv q; q.bar = i; q.side = i % 2 ? -1 : 1; q.px = pd[i]; q.t = 1000 + i * 180; D.push_back(q); }
+          const std::vector<sot::Th> Y = sot::thrusts(D); const std::string s3 = Y.empty() ? std::string() : sot::boxRows(Z, Y, -1, 0.1)[1].first; ok(Y.size() == 2 && Y[1].cons && s3 == "Shortening: less than the last down thrust", "(1.3.1) two down thrusts in a row: shortening | " + s3); }
         ok(b0.size() == 2 && (b0[1].first.rfind("Shortening", 0) == 0 || b0[1].first.rfind("Lengthening", 0) == 0 || b0[1].first.rfind("First", 0) == 0) && b0[1].first.find('x') == std::string::npos, f + " box line 2 = the conclusion, no ratio number");
         const sot::Th& mid = T[T.size() / 2]; const std::vector<std::pair<std::string, unsigned> > b1 = sot::boxRows(B, T, mid.bar + 1, 0.25);
         const sot::Th* expect = nullptr; for (const sot::Th& t : T) if (t.bar <= mid.bar + 1) expect = &t;

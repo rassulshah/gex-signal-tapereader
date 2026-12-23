@@ -45,7 +45,7 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.15.0";   // 2.15.0 (Rassul 2026-12-22 10:44-10:45 CT "i want you to implement SoT, which stands for shortening of the trhust , a badge that is displayed when a level is swept and the sot decreases and the bars high is above the prior thrust bars low and momentum is higher than the prior momentume low at the prior thrust", "the key level should also have had stops", "so it wasnt run before.. or this sweep is deeper" - SoT-badge-mockup.html; 10:50 CT "Once you get the SoT remove Rly and Tgpoc and BO badges": the Rly, TgPoc and BO / BD badges of that same move are not drawn): the SoT badge under a low (green) / over a high (red) with the level it swept - see sotOf()
+static const char* const VERSION = "2.15.1";   // 2.15.1 (Rassul 2026-12-23 08:18 CT "the sot dn needs to be compared with a consecutive sot dn in order to consder the sot badge .. because the prior sot was blue"): a SoT only when the thrust just before it was on the same side; 2.15.0 (Rassul 2026-12-22 10:44-10:45 CT "i want you to implement SoT, which stands for shortening of the trhust , a badge that is displayed when a level is swept and the sot decreases and the bars high is above the prior thrust bars low and momentum is higher than the prior momentume low at the prior thrust", "the key level should also have had stops", "so it wasnt run before.. or this sweep is deeper" - SoT-badge-mockup.html; 10:50 CT "Once you get the SoT remove Rly and Tgpoc and BO badges": the Rly, TgPoc and BO / BD badges of that same move are not drawn): the SoT badge under a low (green) / over a high (red) with the level it swept - see sotOf()
 // was static const char* const VERSION = "2.14.0";   // 2.14.0 (Rassul 2026-12-21 18:40 CT "when i move the mouse on 3m ltf , it shows on the session chart , but not vice versa", 18:41 "yes"): the price under the mouse on the Session Candles chart (lsSessionCandles 1.5.0, LRA_XHS_<market>) is drawn on the 3-minute / 3-hour / daily price chart as a thin grey line while the mouse is there (1.5 s)
 // was static const char* const VERSION = "2.13.9";   // 2.13.9 (Rassul 2026-12-21 11:33 CT "while you are doing this i want to piroritize the the walkback method finding the poc int he 50-80% retracement level.. do you understand"): the block profile's POC = 1) the walk-back window POC 50-80% back, 2) else the busiest price 50-80% in a highlighted block, 3) else the busiest 50-80% (2.13.7 had the block first)
 // was static const char* const VERSION = "2.13.8";   // 2.13.8 (Rassul 2026-12-20 10:15 CT [GC Wed 12/16 7:51 PM Rly] "add the retracement amount like 58% to the blue poc line befoe p and rename p to poc , show mockup", 10:17 "this is good enough" [the right-aligned label], 10:20 "y"): the blue line's label reads "<how far back>% POC <price> \xB7 <lots>" (3-hour: "<how far back>% POC <price>"), e.g. "67% POC 3690.0 \xB7 25"; placement unchanged (right end of the line)
@@ -578,7 +578,8 @@ struct Engine {
     }
     // ---- (2.15.0) SoT = shortening of the thrust (Rassul 2026-12-22 10:44-10:45 CT, his ES 10:27 AM low) ----------------------------------------------
     // THRUST (exactly lsSOT's bars, SotLogic.h 1.3.0): a pivot beyond BOTH of the 2 same-side ZigZag pivots before it; its size = how far past the
-    // further of the two. The PRIOR thrust = the last one on the same side in the same session (17:00 CT start).
+    // further of the two. The PRIOR thrust = the last one on the same side in the same session (17:00 CT start). (2.15.1) It must be the thrust just
+    // before this one: an up thrust between two down thrusts (blue between two red bars of the pane) = nothing consecutive to compare, no SoT.
     // SoT at a low (a high = the mirror), all five:
     //   1 shorter    this thrust went less far than the prior one ("the sot decreases")
     //   2 overlap    this thrust bar's high is above the prior thrust bar's low
@@ -623,8 +624,10 @@ struct Engine {
         w.th = 0; w.thRef = 0; w.sot = false; w.sotLv.clear();
         const int n = (int)B.size(); if (!SOT_ON || htf() || perSec <= 0 || perSec >= 1800 || w.e < 0 || w.e >= n || w.s < 0 || w.dir == 0) return;
         const bool down = w.dir < 0; const Bar& b = B[(size_t)w.e]; const double x = down ? b.l : b.h;
-        double p[2] = { 0, 0 }; int np = 0; const Wave* pr = nullptr; const long long ses = sotSess(b.t);
-        for (size_t k = W.size(); k-- > 0;) { const Wave& q = W[k]; if (q.dir != w.dir || q.e < 0 || q.e >= n) continue;
+        double p[2] = { 0, 0 }; int np = 0; const Wave* pr = nullptr; const Wave* last = nullptr; const long long ses = sotSess(b.t);   // last = the thrust just before, either side
+        for (size_t k = W.size(); k-- > 0;) { const Wave& q = W[k]; if (q.e < 0 || q.e >= n) continue;
+            if (!last && q.th > 0) last = &q;
+            if (q.dir != w.dir) continue;
             if (np < 2) p[np++] = down ? B[(size_t)q.e].l : B[(size_t)q.e].h;
             if (!pr && q.th > 0) pr = &q;
             if (np == 2 && (pr || sotSess(B[(size_t)q.e].t) != ses)) break; }
@@ -633,6 +636,7 @@ struct Engine {
         if (!(down ? x < ref : x > ref)) return;
         w.th = std::fabs(x - ref); w.thRef = ref;
         if (!pr || sotSess(B[(size_t)pr->e].t) != ses) return;   // the first thrust of its side this session: nothing to compare
+        if (last != pr) return;                                                                                // (2.15.1) a thrust of the other side came between
         if (!(w.th < pr->th - tick * 0.5)) return;                                                             // 1
         const Bar& a = B[(size_t)pr->e];
         if (!(down ? b.h > a.l + tick * 0.5 : b.l < a.h - tick * 0.5)) return;                                  // 2

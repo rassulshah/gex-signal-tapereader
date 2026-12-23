@@ -20,7 +20,7 @@ static swc::View view(const swc::Engine& E, int n) { swc::View v; v.l = 0; v.r =
     v.textW = [](const std::string& s) { return (int)s.size() * 7; }; v.lastX = 1590; v.gate = [](long long, int) { return true; }; return v; }
 static int cnt(const std::vector<swc::Prim>& P, const char* s, int bar = -1) { int n = 0; for (const swc::Prim& p : P) if (p.k == 1 && p.s == s && (bar < 0 || p.bar == bar || p.bar < 0)) ++n; return n; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.15.0", "Price Wave 2.15.0");
+    chk(std::string(swc::VERSION) == "2.15.1", "Price Wave 2.15.1");
     const std::vector<swc::Bar> B = load("es3m_1222.txt"); chk(B.size() == 3115, "fixture ES 3-minute Dec 13 5 PM - Dec 22 10:45 AM"); if (B.size() < 3000) return 1;
     const swc::Engine E = eng(B, B.size());
     // his example
@@ -37,12 +37,18 @@ int main() {
         chk(mo == 0, "Momentum = the pane's grey line"); }
     // every SoT obeys all five rules, checked here from the bars alone
     int n = 0, bad = 0; for (size_t k = 0; k < E.W.size(); ++k) { const swc::Wave& w = E.W[k]; if (!w.sot) continue; ++n; const bool dn = w.dir < 0;
-        const swc::Wave* p = nullptr; for (size_t q = k; q-- > 0;) if (E.W[q].dir == w.dir && E.W[q].th > 0) { p = &E.W[q]; break; }
+        const swc::Wave* p = nullptr; for (size_t q = k; q-- > 0;) if (E.W[q].th > 0) { if (E.W[q].dir == w.dir) p = &E.W[q]; break; }   // (2.15.1) the thrust just before, either side
         const swc::Bar& x = E.B[(size_t)w.e]; bool ok = p && w.th < p->th && !w.sotLv.empty() && sot::sessionOf(E.B[(size_t)p->e].t) == sot::sessionOf(x.t);
         if (ok) { const swc::Bar& y = E.B[(size_t)p->e]; ok = dn ? x.h > y.l : x.l < y.h; double m = E.momAt(p->e); for (int i = p->e - 3; i <= p->e + 3; ++i) if (std::isfinite(E.momAt(i)) && i < w.e) m = dn ? std::min(m, E.momAt(i)) : std::max(m, E.momAt(i));
             ok = ok && (dn ? E.momAt(w.e) > m : E.momAt(w.e) < m); }
         if (!ok) ++bad; }
-    chk(n >= 4 && bad == 0, "all " + std::to_string(n) + " SoTs of the 7 sessions keep the rules");
+    chk(n >= 2 && bad == 0, "all " + std::to_string(n) + " SoTs of the 7 sessions keep the rules");
+    // (2.15.1, Rassul 2026-12-23 08:18 CT, his CL 8:09 AM low) an up thrust between the two down thrusts: not consecutive, no SoT
+    {   std::vector<swc::Bar> C = B; double hi = 0; int hb = -1; for (int i = c->e + 1; i < a->e; ++i) if (B[(size_t)i].h > hi) { hi = B[(size_t)i].h; hb = i; }
+        double p2 = 0; int np2 = 0; for (size_t k = E.W.size(); k-- > 0 && np2 < 2;) if (E.W[k].dir > 0 && E.W[k].e < hb) { p2 = std::max(p2, B[(size_t)E.W[k].e].h); ++np2; }
+        C[(size_t)hb].h = p2 + 1;   // the bounce goes 1 point past the two highs before it: a blue bar
+        const swc::Engine F = eng(C, C.size()); int up = 0; for (const swc::Wave& w : F.W) if (w.dir > 0 && w.th > 0 && w.e > c->e && w.e < a->e) ++up;
+        const swc::Wave* q = wv(F, at(10, 27)); chk(up == 1 && q && std::fabs(q->th - 1.5) < 1e-9 && !q->sot, "an up thrust in between: the 10:27 low keeps its thrust, no SoT"); }
     // stops: the level run before by a deeper low = no stops left. ONL 7366.25 with the low taken 2 points deeper at 9:09 -> the 10:27 low is not deeper
     {   std::vector<swc::Bar> C = B; for (swc::Bar& b : C) if (b.t == at(9, 9)) b.l = 7355.25;
         const swc::Engine F = eng(C, C.size()); const swc::Wave* q = wv(F, at(10, 27)); chk(!q || !q->sot, "10:27 not under the 9:09 low: no thrust, no SoT"); }

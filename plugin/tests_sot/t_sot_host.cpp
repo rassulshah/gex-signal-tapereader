@@ -52,7 +52,7 @@ int main(int argc, char** argv) {
         ok(S1 && std::fabs(S1->mom.back() - want) < 1e-6, "(review) a close-only change updates the live value (" + std::to_string(S1 ? S1->mom.back() : 0) + " / " + std::to_string(want) + ")");
         ok(lab.empty() || lab == "Mom 30 (3) " + sot::fmtMom(want, 0.25), "(review) the label shows it (" + lab + ")");
         setBars(H, X, N); x->calc(0); }
-    ok(st.find("VERSION,SOT 1.3.0") != std::string::npos && st.find("THRUSTS," + std::to_string(TT.size())) != std::string::npos && st.find("TH,") != std::string::npos, "status file");
+    ok(st.find("VERSION,SOT 1.3.1") != std::string::npos && st.find("THRUSTS," + std::to_string(TT.size())) != std::string::npos && st.find("TH,") != std::string::npos, "status file");
     // the box: nothing hovered = the latest thrust; a hovered candle = the latest at or before it
     auto boxLine = [&]() { for (const auto& p : H.drawn) if (p.k == 'T' && (p.text.rfind("Up thrust", 0) == 0 || p.text.rfind("Down thrust", 0) == 0)) return p.text; return std::string(); };
     const std::string live = boxLine(); ok(live.rfind(TT.back().side > 0 ? "Up thrust" : "Down thrust", 0) == 0, "box: the latest thrust (" + live + ")");

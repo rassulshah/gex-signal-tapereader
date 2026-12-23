@@ -45,7 +45,7 @@
 
 namespace sot {
 
-static const char* const VERSION = "1.3.0";   // 1.3.0 (2026-12-18 09:18 CT "update the momentum to be 30 period instead of 40 period"): Momentum 30 (3-candle smoothing, grey, 1 px)
+static const char* const VERSION = "1.3.1";   // 1.3.1 (Rassul 2026-12-23 08:18 CT "the sot dn needs to be compared with a consecutive sot dn"): the box says shortening / lengthening only when the thrust just before was on the same side; 1.3.0 (2026-12-18 09:18 CT "update the momentum to be 30 period instead of 40 period"): Momentum 30 (3-candle smoothing, grey, 1 px)
 // was static const char* const VERSION = "1.2.1";   // 1.2.1 (2026-12-14 20:44 CT "get rid of the 80 period and go back to having 40 period in gray")
 // was VERSION = "1.2.0";   // 1.2.0 (2026-12-14 19:20-19:23 CT "add 80 period momentum in red and turn the existing 40 momentum green", "make bot lines thinner", "build")
 // was VERSION = "1.1.0";   // 1.1.0 (2026-12-14 11:49-11:53 CT "add a momentum 40 period on it also in darkgray", "use 3 period smoothing", "build"): Momentum 40 (3-period simple smoothing), a dark grey line on its own scale sharing the zero line
@@ -64,7 +64,7 @@ static const int MOM80_N = 80;               // (1.2.0) the second line's interv
 
 struct Bar { long long t = 0; double o = 0, h = 0, l = 0, c = 0; };      // t = the candle's END in Central time, seconds (for the box text)
 struct Piv { int bar = 0, side = 0; double px = 0; bool live = false; long long t = 0; };   // t = its candle's time (the session) // side +1 = a pivot high, -1 = a pivot low; live = the forming leg's extreme
-struct Th { int bar = -1, side = 0; double pts = 0, ref = 0, px = 0, prev = 0; bool live = false; };   // pts signed (+ up, - down); ref = the
+struct Th { int bar = -1, side = 0; double pts = 0, ref = 0, px = 0, prev = 0; bool live = false, cons = false; };   // (1.3.1) cons = the thrust just before it (either side, this session) was on the same side; pts signed (+ up, - down); ref = the
                                                                                                         // pivot it went beyond; prev = the previous same-side |pts| (0 = none)
 
 inline bool fin(double x) { return std::isfinite(x); }
@@ -101,7 +101,7 @@ inline std::vector<Th> thrusts(const std::vector<Piv>& P) {
             if (p.side > 0 ? p.px > ref : p.px < ref) {
                 Th t; t.bar = p.bar; t.side = p.side; t.px = p.px; t.ref = ref; t.pts = p.px - ref; t.live = p.live;
                 double& last = p.side > 0 ? lastUp : lastDn; long long& ses = p.side > 0 ? sesUp : sesDn; const long long ss = sessionOf(p.t);
-                t.prev = ss == ses ? last : 0.0; last = std::fabs(t.pts); ses = ss; T.push_back(t);
+                t.prev = ss == ses ? last : 0.0; t.cons = t.prev > 0 && !T.empty() && T.back().side == p.side; last = std::fabs(t.pts); ses = ss; T.push_back(t);
             }
         }
         S.push_back(p.px);
@@ -161,7 +161,8 @@ inline std::vector<std::pair<std::string, unsigned> > boxRows(const std::vector<
     const std::string when = (t.bar >= 0 && t.bar < (int)B.size()) ? clock12(B[(size_t)t.bar].t) : std::string();
     R.push_back({ std::string(up ? "Up thrust " : "Down thrust ") + when + (t.live ? " (forming)" : "") + ": " + (up ? "+" : "-") + fmtPts(std::fabs(t.pts), tick) +
                   " (" + std::to_string(ticks) + " ticks) past " + fmtPts(t.ref, tick), up ? C_UPB : C_DNB });
-    if (t.prev > 0) { const bool sh = ratio(t) < 1.0; R.push_back({ std::string(sh ? "Shortening: less than the last " : "Lengthening: further than the last ") + (up ? "up" : "down") + " thrust", sh ? C_TXT : C_LABEL }); }
+    if (t.prev > 0 && !t.cons) R.push_back({ std::string("First ") + (up ? "up" : "down") + " thrust after " + (up ? "a down" : "an up") + " thrust", C_LABEL });   // (1.3.1)
+    else if (t.prev > 0) { const bool sh = ratio(t) < 1.0; R.push_back({ std::string(sh ? "Shortening: less than the last " : "Lengthening: further than the last ") + (up ? "up" : "down") + " thrust", sh ? C_TXT : C_LABEL }); }
     else R.push_back({ std::string("First ") + (up ? "up" : "down") + " thrust of the session", C_LABEL });
     return R;
 }
