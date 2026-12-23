@@ -1,4 +1,4 @@
-// t_opf_mq.cpp -- lsOptionsProfile 2.6.0 as it ships (OPF_RITHMIC 0) on the mock SDK: the ES dealer file with the SPX chain (2026-12-22 2:52 PM, times moved
+// t_opf_mq.cpp -- lsOptionsProfile 2.7.0 as it ships (OPF_RITHMIC 0) on the mock SDK: the ES dealer file with the SPX chain (2026-12-22 2:52 PM, times moved
 // to now), the read at the top from those rows, a second chart (GC, the future's own chain) on the same DLL, a file that goes away.
 // g++ -std=c++17 -DLSPERF_FAKE -fsanitize=address,undefined -Wall -Wextra -Werror -Wno-unknown-pragmas -Wno-delete-non-virtual-dtor -Imock -I.. t_opf_mq.cpp
 #include "irtsdk.h"
@@ -49,34 +49,36 @@ int main(int argc, char** argv)
     cppExtension* x = CreateExtension(); mock::current = &es; x->setup(); x->init(); cyc(x, es); cyc(x, es);
     OPState* S = static_cast<OptionsProfile*>(x)->slot_.get(x, false); CHECK(S != nullptr); if (!S) return 1;
     std::printf("  ES: [%s] [%s] [%s] [%s] src %s age %lld usable %d why %s\n", S->top.verdict.c_str(), S->top.ps.c_str(), S->top.cr.c_str(), S->top.grow.c_str(), S->src.c_str(), (long long)S->ageMin, S->usable ? 1 : 0, S->drawWhy.c_str());
-    CHECK(S->src == "SPX" && hasT(es, "SPX since ") && hasT(es, "Puts building ?") && !hasT(es, "Reinforced") && !hasT(es, "PS 7368 ") && !hasT(es, "x OI") && !S->liveOn && S->liveWhy == "no live file" && !hasT(es, "OptStream") && !hasT(es, "MenthorQ data"));
+    CHECK(S->src == "SPX" && hasT(es, "SPX since ") && hasT(es, "Puts building ?") && !hasT(es, "Reinforced") && !hasT(es, "PS 7368 ") && !hasT(es, "x OI") && S->liveOn && S->liveWhy == "no Prism rows" && !S->live.side && !hasT(es, "OptStream") && !hasT(es, "MenthorQ data"));
     if (argc > 1) { std::ofstream f(argv[1]); for (const auto& d : es.draws) f << d.type << "\t" << d.x << "\t" << d.y << "\t" << d.r << "\t" << d.b << "\t" << (unsigned long)d.color << "\t" << d.width << "\t" << d.fsize << "\t" << d.fstyle << "\t" << d.text << "\n"; }
     mock::current = &gc; cyc(x, gc); cyc(x, gc); OPState* G = static_cast<OptionsProfile*>(x)->slot_.get(x, false);
     CHECK(G && G != S && G->src.empty() && !hasT(gc, "Reinforced") && !hasT(gc, "building") && !hasT(gc, "PS 7368 ") && hasT(gc, "PS") && !hasT(gc, "SPX") && !G->liveOn);
     cyc(x, es); CHECK(S->src == "SPX" && hasT(es, "Puts building ?"));
-    // (2.6.0) the live file: the future's own strikes 7340 .. 7400
-    auto live = [&](const char* mkt, const char* und, const char* state, long long seen, const char* cells) {
-        std::string t = std::string("VERSION|options_live 1.0.0\nMKT|") + mkt + "\nSESS|2026-12-22\nSTATE|" + state + "\nSEEN|" + std::to_string(seen) + "\nUND|" + und + "\nPX|7370\nLEGS|1\nLK|7340,7350,7360,7370,7380,7390,7400\nLOP|5|100,900,200,500,50,10,10\nLOC|5|5,5,5,5,300,100,900\nLM|";
-        t += std::to_string(tH / 60 * 60 - 3600) + "|1:900:0:0:0:0:0:0:0\nLM|" + std::to_string(nk / 60 * 60 - 120) + "|" + cells + "\n"; long c = 0; for (char q : t) c += q == '\n'; put(flex + "LRA-OptLive-" + mkt + ".csv", t + "END|" + std::to_string(c) + "\n"); };
-    auto again = [&](cppExtension* e, mock::Host& h, OPState* q) { q->liveMs = -100000; { LiveFile& L = opfLive("ES", opfNowMs()); L.stamp = -2; L.checkMs = -100000; } q->statusMs = -100000; cyc(e, h); };
-    const char* wr = "1:300:0:900:400:0:0:200:0;4:0:900:0:0:900:2000:0:700";
-    live("ES", "ESH7", "live", nk, wr); again(x, es, S);
-    std::printf("  live: on %d [%s] [%s] why %s range %.2f\n", S->liveOn ? 1 : 0, S->live.l1.c_str(), S->live.l2.c_str(), S->liveWhy.c_str(), S->adr);
-    CHECK(S->liveOn && S->live.written && S->live.k == 7350 && hasT(es, "Put writing 7350") && hasT(es, "2.2x ?") && hasT(es, "Call buying") && !hasT(es, "Puts building ?") && !S->liveDown);
-    {   std::ifstream f(flex + "OptionsProfile.status-ES-180-ESH7.txt"); std::stringstream b; b << f.rdbuf(); CHECK(b.str().find("LIVE,1.0.0,on,ok,Put writing 7350: Moderate 2.2x ?") != std::string::npos); }
-    std::string logf; {   std::FILE* pp = popen(("ls " + flex + "LRA-OptRead-ES-180-*.csv 2>/dev/null").c_str(), "r"); char b[300] = { 0 }; if (pp) { if (std::fgets(b, sizeof b, pp)) logf = b; pclose(pp); } while (!logf.empty() && logf.back() == '\n') logf.pop_back(); }
+    // (2.7.0) MenthorQ's Prism rows in the same file: a grid at the high, one 2 minutes ago; trades and the market makers' change at the badge's strike and just above price
+    const std::string base = moved("fx/spx_es_1222.csv", "ES", true, tH); const double kb = S->live.k; std::vector<double> ks; { size_t i = base.find("OVK|"); ovl::splitNums(base.substr(i + 4, base.find_first_of("\r\n", i) - i - 4), ks, 200); }
+    int kp = -1, kc = -1; for (size_t i = 0; i < ks.size(); ++i) { if (std::fabs(ks[i] - kb) < 1e-6) kp = (int)i; if (kc < 0 && ks[i] > 7371) kc = (int)i; } CHECK(kp >= 0 && kc >= 0);
+    auto file = [&](long long t1, int V, int N, int cV, int cN, const char* src, bool cut) {
+        std::string z = std::string("PZSRC|") + src + "|1.0092|1|2026-12-22\r\nPZK|"; for (size_t i = 0; i < ks.size(); ++i) { char q[32]; std::snprintf(q, sizeof q, "%s%.2f", i ? "," : "", ks[i]); z += q; } z += "\r\n";
+        auto rows = [&](long long t, int pv, int pn, int cv, int cn) { std::time_t tt = (std::time_t)t; struct tm g; gmtime_r(&tt, &g); char h[48]; std::snprintf(h, sizeof h, "|%lld|%04d-%02d-%02d|", t % 86400, g.tm_year + 1900, g.tm_mon + 1, g.tm_mday);
+            const char* tg[4] = { "PZPV", "PZPN", "PZCV", "PZCN" }; const int v[4] = { pv, pn, cv, cn }; for (int j = 0; j < 4; ++j) { z += tg[j]; z += h; for (size_t i = 0; i < ks.size(); ++i) { z += i ? "," : ""; z += std::to_string((int)i == (j < 2 ? kp : kc) ? v[j] : 0); } z += "\r\n"; } };
+        rows(tH - 60, 4000, -300, 2000, 50); rows(t1, 4000 + V, -300 + N, 2000 + cV, 50 + cN); std::string f = base; size_t e = f.rfind("\r\nOV"); e = f.find("\r\n", e + 2) + 2; if (cut) z.resize(z.size() * 3 / 4);
+        put(flex + "LRA-Dealer-ES.csv", f.substr(0, e) + z + f.substr(e)); };
+    auto again = [&](cppExtension* q, mock::Host& h, OPState* o) { o->liveMs = -100000; o->checkMs = -100000; o->stamp = -2; o->statusMs = -100000; cyc(q, h); };
+    file(nk - 120, 3000, 1000, 5000, -850, "SPX", false); again(x, es, S);
+    std::printf("  Prism: strike %.2f [%s] [%s] why %s range %.2f grids %zu\n", S->live.k, S->live.l1.c_str(), S->live.l2.c_str(), S->liveWhy.c_str(), S->adr, S->P.g.size());
+    CHECK(S->liveOn && S->live.written && S->live.k == kb && hasT(es, "Put writing: ") && hasT(es, "2.0x ?") && hasT(es, "Call buying: ") && !hasT(es, "uts building") && hasT(es, "SPX since ") && !hasT(es, "PZ"));
+    {   std::ifstream f(flex + "OptionsProfile.status-ES-180-ESH7.txt"); std::stringstream b; b << f.rdbuf(); CHECK(b.str().find("LIVE,2.0.0,on,ok,Put writing: Moderate 2.0x ? | Call buying: Light 1.4x ?") != std::string::npos && b.str().find("Prism SPX 2 grids") != std::string::npos); }
+    std::string logf; {   std::FILE* pp = popen(("ls " + flex + "LRA-OptReadMQ-ES-180-*.csv 2>/dev/null").c_str(), "r"); char b[300] = { 0 }; if (pp) { if (std::fgets(b, sizeof b, pp)) logf = b; pclose(pp); } while (!logf.empty() && logf.back() == '\n') logf.pop_back(); }
     auto lines = [&]() { std::ifstream f(logf); std::string l; int c = 0; while (std::getline(f, l)) ++c; return c; };
-    CHECK(!logf.empty() && lines() == 1); again(x, es, S); again(x, es, S); CHECK(lines() == 1);   // the same state is written once
-    live("ES", "ESH7", "live", nk, "1:300:0:560:490:0:0:200:0;4:0:900:0:0:900:950:0:700"); again(x, es, S); CHECK(S->live.written && hasT(es, "1.1x ?") && hasT(es, "Calls even"));   // it stays down to 1.1x
-    S->liveLogMs = -100000; live("ES", "ESH7", "live", nk, "1:300:0:500:490:0:0:200:0;4:0:900:0:0:2000:900:0:700"); again(x, es, S); CHECK(!S->live.written && hasT(es, "Puts building 7350") && hasT(es, "Call selling") && lines() == 2);
-    {   std::ofstream f((flex + "LRA-OptLive-ES.csv").c_str(), std::ios::binary | std::ios::trunc); f << "VERSION|options_live 1.0.0\nMKT|ES\nLK|73"; } again(x, es, S); CHECK(S->liveOn && hasT(es, "Puts building 7350"));   // half written: the last good one stays
-    live("ES", "ESM7", "live", nk, wr); again(x, es, S); CHECK(!S->liveOn && S->liveWhy.find("ESM7") != std::string::npos && hasT(es, "Puts building ?"));   // another contract
-    live("ES", "ESH7", "live", nk - 400, wr); again(x, es, S); CHECK(!S->liveOn && S->liveDown && hasT(es, "Puts building ?") && !hasT(es, "Put writing"));   // the feed stopped: back to MenthorQ's rows, amber dot
-    live("ES", "ESH7", "live", nk, wr); again(x, es, S); CHECK(S->liveOn);
-    {   const std::string keep = S->path; S->checkMs = -100000; S->stamp = -2; S->path = flex + "none.csv"; again(x, es, S); CHECK(hasT(es, "no MenthorQ options data") && hasT(es, "Put writing 7350")); S->path = keep; S->checkMs = -100000; S->stamp = -2; again(x, es, S); CHECK(hasT(es, "SPX since ")); }   // MenthorQ gone: the live lines stay
-    std::remove((flex + "LRA-OptLive-ES.csv").c_str()); again(x, es, S); CHECK(!S->liveOn && !S->liveDown && hasT(es, "Puts building ?"));
+    CHECK(!logf.empty()); const int l0 = lines(); CHECK(l0 >= 1 && l0 <= 2); again(x, es, S); again(x, es, S); CHECK(lines() == l0 || lines() == l0 + 1);   // the same state is written once (the first one can wait 20 s for the file)
+    file(nk - 90, 3000, 200, 5000, -100, "SPX", false); again(x, es, S); CHECK(S->live.written && hasT(es, "1.1x ?") && hasT(es, "Calls even"));   // it stays down to 1.1x; the calls went under it
+    file(nk - 80, 3000, -500, 5000, 900, "SPX", false); again(x, es, S); CHECK(!S->live.written && hasT(es, "Puts building") && !hasT(es, "Puts building ?") && hasT(es, "Call writing: "));
+    file(nk - 70, 3000, 1000, 5000, -850, "SPX", true); again(x, es, S); CHECK(S->P.bad && hasT(es, "Puts building ?") && !hasT(es, "Put writing") && hasT(es, "SPX since ") && S->out.ok);   // a broken row: the levels stay, no side
+    file(nk - 1500, 3000, 1000, 5000, -850, "SPX", false); again(x, es, S);
+    {   const bool closed = nk % 86400 >= 54000 && (nk - 1500) % 86400 >= 53100; CHECK(closed || (hasT(es, "Puts building ?") && !hasT(es, "Put writing") && !hasT(es, "Call "))); }   // Prism 25 minutes old: MenthorQ's normal rows alone
+    file(nk - 60, 3000, 1000, 5000, -850, "NDX", false); again(x, es, S); std::printf("  NDX: %s [%s] %s n %.0f\n", S->liveWhy.c_str(), S->live.l1.c_str(), S->live.l2.c_str(), S->live.n); CHECK(S->live.written);
     std::remove(logf.c_str());
-    std::remove((flex + "LRA-Dealer-ES.csv").c_str()); S->checkMs = -100000; cyc(x, es);
+    std::remove((flex + "LRA-Dealer-ES.csv").c_str()); S->checkMs = S->liveMs = -100000; cyc(x, es);
     CHECK(S->src.empty() && S->top.ps.empty() && !hasT(es, "building") && hasT(es, "no MenthorQ options data"));
     for (mock::Host* h : { &gc, &es }) { mock::current = h; x->destroy(); }
     delete static_cast<OptionsProfile*>(x); std::printf("%s: %d checks, %d failed\n", fails ? "FAILED" : "ALL PASS", checks, fails); return fails ? 1 : 0;

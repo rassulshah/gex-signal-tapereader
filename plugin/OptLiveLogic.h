@@ -1,23 +1,23 @@
-// OptLiveLogic.h 1.0.0 (2026-12-22, Options Profile 2.6.0) - the read under "Options": who SELLS the puts at the pullback's put support, and what the
-// calls do, from the live option trades (his Databento plan) that lra.options_live 1.0.0 writes to lsFlexLevels\LRA-OptLive-<ES|NQ>.csv.
-// Rassul 2026-12-22: 18:20 "i want to identify put writing and then classify its magnitude and have somehting to compare with", 18:55 "so should i just stick
-// with two lines , 1 for put writing and 1 for pro customer call buying ?" (all call buying: pro customers have no history), 20:03 "go and then lets finalize
-// the design". MenthorQ gives the levels (PS / CR, SPX / NDX), this gives the side.
+// OptLiveLogic.h 2.0.0 (2026-12-22, Options Profile 2.7.0) - the two lines under "Options" from MenthorQ alone: are the puts at the pullback's put support
+// SOLD, and what do the calls above price do. SPX for the ES charts, NDX for the NQ charts.
+// Rassul 2026-12-22: 21:06 CT "i think we need to come to a solution that only uses menthorQ", 21:14 "yes"; before that 18:20 "i want to identify put writing
+// and then classify its magnitude and have somehting to compare with", 18:55 "so should i just stick with two lines , 1 for put writing and 1 for pro customer
+// call buying ?". (1.0.0, the evening's first version, read his Databento plan: the futures' own options.)
 //
-// THE RULE (as measured on 54 days of ES + NQ; up wave = buying the pullback, a down wave is the mirror: calls at the top, puts below):
-//   strike   the future's OWN strike with the most put interest (open interest + today's volume) in the pullback: at / under price, at or beyond the
-//            38.2% retracement, not past the wave's start. Its number is in the line, because it often is not the SPX / NDX PS badge's price
-//   new      the puts traded there since the high are 2%+ of the interest it had at the high AND today's volume is over its open interest
-//   written  since the high the same-day puts SOLD there (hit the bid) are 1.2x+ the puts bought (delta weighted; 1.1x keeps it), 100+ contracts (NQ 30+)
-//            the whole chain (this file's rule on lra.options_live's own rows) on 356 pullbacks: line 1 green held 62 of 96 (65%, 50% normal), new
-//            without it 100 of 172 (58%, 50% normal). The strikes beside it do not carry the read, so it is always the exact one
-//   calls    the same-day calls from price up to half a normal day's range above it: bought v sold, 200+ contracts (NQ 60+). Context, not a signal
+// THE RULE (up wave = buying the pullback; a down wave is the mirror: calls at the top, puts below)
+//   strike   the PS badge's own strike (OptLeftLogic: the most put interest in the pullback), so the line needs no number
+//   new      the puts there grew 2%+ since the high AND today's volume is over the open interest (measured, ES + NQ, 54 days: held 116 of 197 = 59%, 48% normal)
+//   writing  new, and since the high the same-day puts there were sold 1.2x+ as many as bought (1.1x keeps the line), from Prism's market makers; 1,000+ traded
+//            (NDX 50+) and a change bigger than the 4% a reading of their whole position can be off
+//   calls    the same-day calls from price up to half a normal day's range: bought v sold. Context, not a signal
 //   size     Light under 1.5x, Moderate 1.5-3x, Heavy 3-4x, Very Heavy 4x+
-// "?" stays: measured in the past, not yet live.
+//   no Prism (old, missing, started after the high, after the 3:00 PM expiry): "Puts building ?" / "No new puts" only
+// "?" stays: SPX / NDX selling has no history to measure (Prism keeps none), it is scored from 2026-12-23 on (LRA-OptRead files, data/menthorq/prism).
 //
-// The file (every 5 s): VERSION| MKT| SESS| STATE|live / closed  SEEN|<Central key of the last message>  UND|ESH7  PX|  LEGS|  LK|strikes  LOP|key|put OI
-//   LOC|key|call OI  LM|<minute's Central key>|i:pv:cv:ps:pb:cs:cb:pn:cn;..  END|<rows before it>. pv / cv = all expiries, any side; ps / pb / cs / cb =
-//   same-day puts sold / bought, calls sold / bought, delta x 10; pn / cn = their contracts. SDK-free; tests_optprofile/t_oll.cpp.
+// SOLD v BOUGHT: V = contracts traded there since the high, N = change of the market makers' net puts. A market maker who takes a put from a seller is one put
+// longer: sold = (V + N) / 2, bought = (V - N) / 2. Trades without a market maker only pull the ratio toward 1. The rows come from lra.mq_prism, in
+// LRA-Dealer-<MKT>.csv after the OV rows:  PZSRC|SPX|<ratio>|<sec>|<date>   PZK|<strikes, as OVK>   PZPV / PZPN / PZCV / PZCN|<sec>|<date>|<puts traded /
+// net puts / calls traded / net calls, "-" = not known>, one set per Prism grid. SDK-free; tests_optprofile/t_oll.cpp.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -25,159 +25,142 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
+#include "OptVolLogic.h"
 
 namespace oll {
 
-static const char* const VERSION = "1.0.0";
-static const size_t MAX_K = 200, MAX_MIN = 1500, MAX_FILE = 8u << 20;
-static const double FIB = 0.382, NEW_SHARE = 0.02, WRITE_X = 1.2, KEEP_X = 1.1, PX_TOL = 0.0002;
-static const long long FRESH_S = 75;             // the file is rewritten at least every 20 s: older than this = the feed is down
+static const char* const VERSION = "2.0.0";
+static const size_t MAX_K = 200, MAX_G = 200;
+static const double NEW_PCT = 2.0, WRITE_X = 1.2, KEEP_X = 1.1, PX_TOL = 0.0002, K_TOL = 1.01, ONE_WAY_MAX = 0.9, COUNT_ERR = 0.04;
 
-struct Cell { int i = 0; double v[8] = { 0, 0, 0, 0, 0, 0, 0, 0 }; };
-struct Minute { long long t = 0; std::vector<Cell> c; };
-struct Feed {
-    bool ok = false; std::string why = "no live file", mkt, sess, state, und; long long seen = 0, oiT = 0; double px = 0; bool legs = false, oiOk = false;
-    std::vector<double> k, op, oc; std::vector<Minute> m;
-};
+struct Grid { long long t = 0; std::vector<double> pv, pn, cv, cn; bool full() const { return !pv.empty() && !pn.empty() && !cv.empty() && !cn.empty(); } };
+struct Feed { std::string src; std::vector<double> k; std::vector<Grid> g; bool bad = false;
+    void clear() { src.clear(); k.clear(); g.clear(); bad = false; }
+    bool ok() const { return !bad && !k.empty() && !g.empty() && g.back().full(); } };
 
-inline bool toNum(const std::string& s, double& v) { char* e = nullptr; v = std::strtod(s.c_str(), &e); return !s.empty() && e && *e == 0 && std::isfinite(v); }
-inline bool toInt(const std::string& s, long long& v) { char* e = nullptr; v = std::strtoll(s.c_str(), &e, 10); return !s.empty() && e && *e == 0; }
+// "12,-,-40" -> numbers, "-" alone = not known (NaN)
 inline bool nums(const std::string& s, std::vector<double>& out)
 {
     out.clear(); size_t i = 0;
-    while (i <= s.size()) { const size_t j = std::min(s.find(',', i), s.size()); double x = 0; if (!toNum(s.substr(i, j - i), x)) return false;
+    while (i <= s.size()) { const size_t j = std::min(s.find(',', i), s.size()); const std::string t = s.substr(i, j - i); double x = std::nan("");
+        if (t != "-") { char* e = nullptr; x = std::strtod(t.c_str(), &e); if (t.empty() || !e || *e != 0 || !std::isfinite(x)) return false; }
         out.push_back(x); if (out.size() > MAX_K) return false; if (j == s.size()) break; i = j + 1; }
     return !out.empty();
 }
-// "i:8 numbers;.." into M (digits, ':' ';' and '-' only: read by hand, the file has thousands of these)
-inline bool cells(const char* p, const char* e, size_t nk, Minute& M)
+inline bool isRow(const std::string& ln) { return ln.compare(0, 2, "PZ") == 0; }
+// one PZ row into the feed; a row that does not fit marks the whole feed bad (it is then not used until the file is written again)
+inline void parseLine(Feed& F, const std::string& ln)
 {
-    while (p < e) {
-        Cell c; long long x[9]; int n = 0;
-        while (n < 9) { bool neg = false; if (p < e && *p == '-') { neg = true; ++p; } if (p >= e || *p < '0' || *p > '9') return false;
-            long long v = 0; int dg = 0; while (p < e && *p >= '0' && *p <= '9') { v = v * 10 + (*p - '0'); if (++dg > 12) return false; ++p; }
-            x[n++] = neg ? -v : v; if (n < 9) { if (p >= e || *p != ':') return false; ++p; } }
-        if (p < e) { if (*p != ';') return false; ++p; if (p == e) return false; }
-        if (x[0] < 0 || (size_t)x[0] >= nk || M.c.size() >= MAX_K) return false;
-        c.i = (int)x[0]; for (int j = 0; j < 8; ++j) { if (x[j + 1] < 0) return false; c.v[j] = (double)x[j + 1]; }
-        M.c.push_back(c);
-    }
-    return !M.c.empty();
+    if (F.bad) return;
+    auto bad = [&]() { F.bad = true; };
+    if (ln.compare(0, 6, "PZSRC|") == 0) { const size_t e = ln.find('|', 6); F.src = ln.substr(6, e == std::string::npos ? std::string::npos : e - 6); return; }
+    if (ln.compare(0, 4, "PZK|") == 0) { std::vector<double> k; if (!F.k.empty() || !ovl::splitNums(ln.substr(4), k, MAX_K)) return bad();
+        for (size_t i = 1; i < k.size(); ++i) if (!(k[i] > k[i - 1])) return bad();
+        F.k.swap(k); return; }
+    const std::string tag = ln.substr(0, 5); const int c = tag == "PZPV|" ? 0 : tag == "PZPN|" ? 1 : tag == "PZCV|" ? 2 : tag == "PZCN|" ? 3 : -1; if (c < 0) return;   // a row of a later version
+    const size_t a = ln.find('|', 5), b = a == std::string::npos ? a : ln.find('|', a + 1); if (b == std::string::npos) return bad();
+    char* e = nullptr; const std::string so = ln.substr(5, a - 5); const long long s = std::strtoll(so.c_str(), &e, 10); if (so.empty() || !e || *e != 0 || s < 0 || s >= 86400) return bad();
+    int y = 0, m = 0, d = 0; if (std::sscanf(ln.substr(a + 1, b - a - 1).c_str(), "%d-%d-%d", &y, &m, &d) != 3 || y < 2000 || m < 1 || m > 12 || d < 1 || d > 31) return bad();
+    std::vector<double> v; if (!nums(ln.substr(b + 1), v) || F.k.empty() || v.size() != F.k.size()) return bad();
+    const long long t = ovl::ctKey(y, m, d, s);
+    if (F.g.empty() || F.g.back().t != t) { if (!F.g.empty() && (t < F.g.back().t || !F.g.back().full())) return bad(); if (F.g.size() >= MAX_G) F.g.erase(F.g.begin()); F.g.push_back(Grid()); F.g.back().t = t; }
+    Grid& G = F.g.back(); std::vector<double>& x = c == 0 ? G.pv : c == 1 ? G.pn : c == 2 ? G.cv : G.cn; if (!x.empty()) return bad();
+    x.swap(v);
 }
 
-inline Feed parse(const std::string& t)
-{
-    Feed F; size_t i = 0; long long rows = 0, end = -1; auto bad = [&](const char* w) { Feed B; B.why = w; return B; };
-    while (i < t.size()) {
-        size_t j = t.find('\n', i); if (j == std::string::npos) j = t.size();
-        size_t z = j; if (z > i && t[z - 1] == '\r') --z;
-        const size_t a = std::min(t.find('|', i), z);
-        if (z > i) {
-            if (end >= 0) return bad("text after the end row");
-            const std::string tag = t.substr(i, a - i);
-            if (tag == "LM") {
-                const size_t b = t.find('|', a + 1); if (b == std::string::npos || b >= z || F.k.empty()) return bad("a broken minute row");
-                Minute M; if (!toInt(t.substr(a + 1, b - a - 1), M.t) || M.t % 60 != 0 || (!F.m.empty() && M.t <= F.m.back().t)) return bad("minute rows out of order");
-                if (!cells(t.data() + b + 1, t.data() + z, F.k.size(), M)) return bad("a broken minute row");
-                if (F.m.size() >= MAX_MIN) return bad("too many minutes");
-                F.m.push_back(std::move(M));
-            } else {
-                const std::string v = a < z ? t.substr(a + 1, z - a - 1) : std::string(); long long x = 0;
-                if (tag == "MKT") F.mkt = v; else if (tag == "SESS") F.sess = v; else if (tag == "STATE") F.state = v; else if (tag == "UND") F.und = v; else if (tag == "LEGS") F.legs = v == "1";
-                else if (tag == "SEEN") { if (!toInt(v, F.seen)) return bad("no time"); }
-                else if (tag == "PX") { if (!toNum(v, F.px)) return bad("no price"); }
-                else if (tag == "LK") { if (!nums(v, F.k)) return bad("bad strikes"); for (size_t q = 1; q < F.k.size(); ++q) if (!(F.k[q] > F.k[q - 1])) return bad("bad strikes"); }
-                else if (tag == "LOP" || tag == "LOC") { const size_t b = v.find('|'); std::vector<double> o; if (b == std::string::npos || !toInt(v.substr(0, b), x) || !nums(v.substr(b + 1), o) || o.size() != F.k.size()) return bad("bad open interest");
-                    for (double q : o) if (q < 0) return bad("bad open interest");
-                    F.oiT = x; (tag == "LOP" ? F.op : F.oc).swap(o); }
-                else if (tag == "END") { if (!toInt(v, end)) return bad("bad end row"); if (end != rows) return bad("half written"); }
-            }
-            ++rows;
-        }
-        i = j + 1;
-    }
-    if (end < 0) return bad(t.empty() ? "no live file" : "half written");
-    if (F.k.empty() || F.m.empty()) return bad("no option trades yet");
-    F.oiOk = F.op.size() == F.k.size() && F.oc.size() == F.k.size(); if (F.oiOk) { double s = 0; for (size_t q = 0; q < F.op.size(); ++q) s += F.op[q] + F.oc[q]; F.oiOk = s > 0; }
-    F.ok = true; F.why.clear(); return F;
-}
-
-// usable now? live = the feed wrote it in the last 75 s; closed = the last session's, until the next one opens (up to 3 days: a weekend)
+// how old its newest grid may be: SPX comes every minute, NDX every 10. (The day's options expire at 3:00 PM: nothing is said about them after that)
+inline long long maxAge(const std::string& src) { return src == "NDX" ? 25 * 60 : 12 * 60; }
 inline bool fresh(const Feed& F, long long nowKey)
 {
-    if (!F.ok || nowKey <= 0 || F.seen <= 0) return false;
-    const long long age = nowKey - F.seen; if (age < -300) return false;
-    if (F.state == "live") return age <= FRESH_S;
-    if (F.state != "closed" || age > 3 * 86400LL) return false;
-    const long long s = nowKey % 86400, d = nowKey / 86400; const int wd = (int)(((d % 7) + 11) % 7);   // 0 = Sunday
-    if (wd == 6 || (wd == 0 && s < 61200) || (wd == 5 && s >= 57600)) return true;                      // the weekend
-    return s >= 57600 && s < 61200 + 120 && age <= 7200;                                                  // the daily hour 4 - 5 PM
+    if (!F.ok() || nowKey <= 0) return false;
+    const long long t = F.g.back().t, age = nowKey - t; if (age < -300 || nowKey / 86400 != t / 86400) return false;
+    return age <= maxAge(F.src);
+}
+// the grid at the extreme: the one nearest to it (never the newest). A high from before the first grid: the first one, when that one came at most 25 min after the high or
+// after the 8:30 AM open. -1 = Prism started too late for this pullback
+inline int baseAt(const Feed& F, long long tExt)
+{
+    if (!F.ok() || tExt <= 0) return -1;
+    int b = -1; for (size_t i = 0; i < F.g.size() && F.g[i].t <= tExt; ++i) b = (int)i;
+    if (b >= 0) { const size_t q = (size_t)b + 1; return q + 1 < F.g.size() && F.g[q].t - tExt < tExt - F.g[(size_t)b].t ? b + 1 : b; }
+    const long long t = F.g.front().t, from = std::max(tExt, (t / 86400) * 86400 + 30600); return t - from <= 25 * 60 ? 0 : -1;
 }
 
 struct Read {
     bool ok = false; std::string why = "not built";
-    int dir = 0; double k = std::nan(""), interest = 0, share = 0, voi = 0, sold = 0, bought = 0, x = 0; double n = 0; bool isNew = false, written = false;
-    double aSold = 0, aBought = 0, ax = 0, an = 0, avol = 0, aoi = 0; int aSide = 0;   // the other side's options: aSide +1 bought, -1 sold, 0 even / too few
+    int dir = 0; double k = std::nan(""), share = 0, voi = 0, sold = 0, bought = 0, x = 0, n = 0; bool isNew = false, written = false, side = false;   // side: Prism answered for the badge's strike
+    double aSold = 0, aBought = 0, ax = 0, an = 0; int aSide = 0;   // the other side's options: aSide +1 bought, -1 sold, 0 even / too few
     std::string l1, l2; int t1 = 0, t2 = 0;      // the two lines and their tone (+1 green, -1 red, 0 white)
     std::vector<std::string> l1s, l2s;            // the same line, shorter each time (the host draws the first that fits its column)
 };
 
 inline const char* sizeWord(double x) { const double r = std::floor(x * 10 + 0.5) / 10; return r < 1.5 ? "Light" : r < 3 ? "Moderate" : r < 4 ? "Heavy" : "Very Heavy"; }
-inline std::string xText(double x) { char b[24]; const double r = std::floor(x * 10 + 0.5) / 10; std::snprintf(b, sizeof b, r >= 99.5 ? "%.0fx" : "%.1fx", r); return b; }
+inline std::string xText(double x) { char b[24]; const double r = std::floor(x * 10 + 0.5) / 10; if (r >= 10) return "10x+"; std::snprintf(b, sizeof b, "%.1fx", r); return b; }
 inline std::string kText(double k) { char b[32]; std::snprintf(b, sizeof b, std::fabs(k - std::round(k)) < 1e-6 ? "%.0f" : "%.2f", k); return b; }
 inline const char* shortWord(double x) { const double r = std::floor(x * 10 + 0.5) / 10; return r < 1.5 ? "Light" : r < 3 ? "Mod" : r < 4 ? "Heavy" : "V Heavy"; }
 inline std::vector<std::string> forms(const std::string& head, double x)
 {
     const std::string t = " " + xText(x) + " ?"; return std::vector<std::string>{ head + ": " + sizeWord(x) + t, head + ": " + shortWord(x) + t, head + ":" + t };
 }
-struct Limits { double nKey = 100, nAway = 200; };
-inline Limits limitsOf(const std::string& mkt) { Limits L; if (mkt == "NQ") { L.nKey = 30; L.nAway = 60; } return L; }
-
-// dir +1 up / -1 down, org / ext = the wave, tExt = the extreme candle's END (Central key), price, adr = a normal day's range (points);
-// wasK / wasSide = the strike whose writing line was on, and the other side's call (+1 / -1), the last time for this same pullback: both stay down to 1.1x
-inline Read build(const Feed& F, int dir, double org, double ext, long long tExt, double price, double adr, double wasK = std::nan(""), int wasSide = 0)
+struct Limits { double nKey = 1000, nAway = 2000; };
+inline Limits limitsOf(const std::string& src) { Limits L; if (src == "NDX") { L.nKey = 50; L.nAway = 100; } return L; }
+// V traded and N of them net to the market makers -> sold / bought. false = it cannot be (nearly every trade the same way: the two grids do not belong together)
+inline bool split(double V, double N, double& sold, double& bought)
 {
-    Read R; R.dir = dir;
-    if (!F.ok) { R.why = F.why; return R; }
-    if (!F.oiOk) { R.why = "no open interest"; return R; }
-    if (dir == 0 || tExt <= 0 || !std::isfinite(org) || !std::isfinite(ext) || !(price > 0) || !(dir * (ext - org) > 0)) { R.why = "no wave"; return R; }
-    if (F.m.front().t > tExt) { R.why = "the feed starts after the extreme"; return R; }   // (a high before 5 PM: last session's trades are not in the file)
-    const size_t n = F.k.size(); const Limits L = limitsOf(F.mkt); const int A = dir > 0 ? 0 : 1, B = 1 - A;   // A = the defended side (puts in an up wave)
-    std::vector<double> va(n, 0), v0(n, 0), vb(n, 0), sA(n, 0), bA(n, 0), nA(n, 0), sB(n, 0), bB(n, 0), nB(n, 0);
-    for (const Minute& M : F.m) { const bool in = M.t >= tExt;
-        for (const Cell& c : M.c) { const size_t i = (size_t)c.i; va[i] += c.v[A]; vb[i] += c.v[B]; if (!in) { v0[i] += c.v[A]; continue; }
-            sA[i] += c.v[2 + 2 * A] / 10; bA[i] += c.v[3 + 2 * A] / 10; nA[i] += c.v[6 + A]; sB[i] += c.v[2 + 2 * B] / 10; bB[i] += c.v[3 + 2 * B] / 10; nB[i] += c.v[6 + B]; } }
-    const std::vector<double>& oA = dir > 0 ? F.op : F.oc; const std::vector<double>& oB = dir > 0 ? F.oc : F.op;
-    const double f38 = ext - FIB * (ext - org); int p = -1; double best = 0;
-    for (size_t i = 0; i < n; ++i) { const double k = F.k[i]; if (dir * (k - price) > 1e-9 || dir * (k - f38) > 1e-9 || dir * (k - org) < -1e-9) continue;
-        const double q = oA[i] + va[i]; if (q > best) { best = q; p = (int)i; } }
-    const char* side = dir > 0 ? "Put" : "Call"; const char* sides = dir > 0 ? "puts" : "calls"; const char* Sides = dir > 0 ? "Puts" : "Calls";
-    R.ok = true; R.why.clear();
-    if (p < 0) R.l1 = std::string("No new ") + sides;
-    else { const size_t i = (size_t)p; R.k = F.k[i]; R.interest = best; R.share = (va[i] - v0[i]) / std::max(1.0, oA[i] + v0[i]); R.voi = va[i] / std::max(1.0, oA[i]);
-        R.sold = sA[i]; R.bought = bA[i]; R.n = nA[i]; R.x = (R.sold + 1) / (R.bought + 1); R.isNew = R.share >= NEW_SHARE && R.voi >= 1;
-        const bool was = std::isfinite(wasK) && std::fabs(wasK - R.k) < 1e-9;
-        R.written = R.isNew && R.n >= L.nKey && R.x >= (was ? KEEP_X : WRITE_X) - 1e-9;
-        if (R.written) { R.l1s = forms(std::string(side) + " writing " + kText(R.k), R.x); R.l1 = R.l1s[0]; R.t1 = dir; }
-        else if (R.isNew) R.l1 = std::string(Sides) + " building " + kText(R.k); else R.l1 = std::string("No new ") + sides; }
-    // the other side: calls above price (up wave) / puts below it (down wave), half a normal day's range
-    const double tol = PX_TOL * price, far_ = 0.5 * (adr > 0 ? adr : 0.009 * price);
-    for (size_t i = 0; i < n; ++i) { const double g = dir * (F.k[i] - price); if (g < -tol || g > far_) continue; R.aSold += sB[i]; R.aBought += bB[i]; R.an += nB[i]; R.avol += vb[i]; R.aoi += oB[i]; }
-    const char* o = dir > 0 ? "Call" : "Put"; const std::string os = std::string(o) + "s"; R.ax = (R.aBought + 1) / (R.aSold + 1);
-    if (R.an < L.nAway) R.l2 = std::string("Few ") + (dir > 0 ? "calls" : "puts");
-    else if (R.ax >= (wasSide > 0 ? KEEP_X : WRITE_X) - 1e-9) { R.aSide = 1; R.l2s = forms(std::string(o) + " buying", R.ax); R.l2 = R.l2s[0]; R.t2 = dir; }
-    else if (R.ax <= 1 / (wasSide < 0 ? KEEP_X : WRITE_X) + 1e-9) { R.aSide = -1; const double s = 1 / R.ax; R.l2s = forms(std::string(o) + (R.avol > R.aoi ? " writing" : " selling"), s); R.l2 = R.l2s[0]; R.t2 = -dir; }
-    else R.l2 = os + " even " + xText(std::floor((R.ax >= 1 ? R.ax : 1 / R.ax) * 10 + 1e-9) / 10);   // rounded down: "even 1.2x" next to "buying 1.2x" made no sense
-    if (R.l1s.empty()) R.l1s.push_back(R.l1);
-    if (R.l2s.empty()) R.l2s.push_back(R.l2);
-    return R;
+    if (!(V > 0) || std::fabs(N) > ONE_WAY_MAX * V) return false;
+    sold = (V + N) / 2; bought = (V - N) / 2; return true;
+}
+// one strike between two grids: traded V, the market makers' change N, m = the bigger of their two positions (what a reading's error grows with). puts or calls
+inline bool step(const Feed& F, size_t a, size_t z, size_t i, bool puts, double& V, double& N, double& m)
+{
+    const Grid &A = F.g[a], &Z = F.g[z]; const double n0 = puts ? A.pn[i] : A.cn[i], n1 = puts ? Z.pn[i] : Z.cn[i], v0 = puts ? A.pv[i] : A.cv[i], v1 = puts ? Z.pv[i] : Z.cv[i];
+    if (!std::isfinite(n0) || !std::isfinite(n1) || !std::isfinite(v0) || !std::isfinite(v1)) return false;
+    V = std::max(0.0, v1 - v0); N = n1 - n0; m = std::max(std::fabs(n0), std::fabs(n1)); return true;
+}
+// line 1's strike from grid a on. A strike far from price cannot be read: then from its first readable grid to its last one that is still fresh, when that
+// covers at least half of what traded there since the high
+inline bool window(const Feed& F, size_t a, size_t i, bool puts, long long nowKey, double& V, double& N, double& m)
+{
+    size_t s = a, z = F.g.size() - 1; double q = 0, w = 0, u = 0; auto known = [&](size_t j) { return step(F, j, j, i, puts, q, w, u); };
+    while (s < z && !known(s)) ++s;
+    while (z > s && !known(z)) --z;
+    if (s >= z || nowKey - F.g[z].t > maxAge(F.src) || !step(F, s, z, i, puts, V, N, m)) return false;
+    const double all = puts ? F.g.back().pv[i] - F.g[a].pv[i] : F.g.back().cv[i] - F.g[a].cv[i]; return !(all > 0) || V >= 0.5 * all;
 }
 
-// without the live feed (or in its place when it is down): only that new options build at the badge, from MenthorQ's own rows - no side
-inline void fallback(int dir, bool known, double grewPct, double voi, std::string& l1)
+// What the badge's strike says (OptLeftLogic's topRead) comes in: kBadge = its strike (NaN: none), known = its growth can be told, grew in %, voi = today's
+// volume / open interest. off = the contract offset (chart price = strike + off). adr = a normal day's range. was / wasSide = the strike whose writing line
+// was on and the calls' side, the last time for this same pullback (both stay down to 1.1x)
+inline Read build(const Feed& F, int dir, double kBadge, bool known, double grew, double voi, long long tExt, double price, double adr, double off, long long nowKey, double was = std::nan(""), int wasSide = 0)
 {
-    l1.clear(); if (!known || dir == 0) return;
-    l1 = grewPct >= 100 * NEW_SHARE && voi > 1 ? std::string(dir > 0 ? "Puts building ?" : "Calls building ?") : std::string(dir > 0 ? "No new puts" : "No new calls");
+    Read R; R.dir = dir; if (dir == 0 || tExt <= 0 || !(price > 0)) { R.why = "no wave"; return R; }
+    const std::string side = dir > 0 ? "Put" : "Call", Sides = dir > 0 ? "Puts" : "Calls", sides = dir > 0 ? "puts" : "calls", o = dir > 0 ? "Call" : "Put"; const Limits L = limitsOf(F.src);
+    const bool fr = fresh(F, nowKey); const int b = fr ? baseAt(F, tExt) : -1; const bool use = b >= 0 && b + 1 < (int)F.g.size();
+    R.why = !F.ok() ? (F.bad ? "bad Prism rows" : "no Prism rows") : !fr ? "Prism is old (" + std::to_string((nowKey - F.g.back().t) / 60) + " min)" : b < 0 ? "Prism started after the extreme" : !use ? "no Prism grid since the extreme" : "ok";
+    R.k = kBadge; R.share = grew / 100; R.voi = voi;
+    if (known && std::isfinite(kBadge)) {
+        R.isNew = grew >= NEW_PCT && voi > 1; int p = -1;
+        if (use) for (size_t i = 0; i < F.k.size(); ++i) if (std::fabs(F.k[i] - kBadge) <= K_TOL && (p < 0 || std::fabs(F.k[i] - kBadge) < std::fabs(F.k[(size_t)p] - kBadge))) p = (int)i;
+        double N = 0, m = 0; if (p >= 0 && window(F, (size_t)b, (size_t)p, dir > 0, nowKey, R.n, N, m)) { R.side = split(R.n, N, R.sold, R.bought); if (R.side) R.x = (R.sold + 1) / (R.bought + 1); }
+        const bool keep = std::isfinite(was) && std::fabs(was - kBadge) <= K_TOL;
+        R.written = R.isNew && R.side && R.n >= L.nKey && N > COUNT_ERR * m && R.x >= (keep ? KEEP_X : WRITE_X) - 1e-9;
+        if (R.written) { R.l1s = forms(side + " writing", R.x); R.l1 = R.l1s[0]; R.t1 = dir; }
+        else R.l1 = R.isNew ? Sides + (R.side ? " building" : " building ?") : "No new " + sides; }
+    if (use) {   // the other side: calls above price (up wave) / puts below it (down wave)
+        const double tol = PX_TOL * price, far_ = 0.5 * (adr > 0 ? adr : 0.009 * price); double V = 0, N = 0, m2 = 0, all = 0; int seen = 0;
+        for (size_t i = 0; i < F.k.size(); ++i) { const double g = dir * (F.k[i] + off - price); if (g < -tol || g > far_) continue;
+            all += std::max(0.0, dir > 0 ? F.g.back().cv[i] - F.g[(size_t)b].cv[i] : F.g.back().pv[i] - F.g[(size_t)b].pv[i]);
+            double v = 0, c = 0, m = 0; if (!step(F, (size_t)b, F.g.size() - 1, i, dir < 0, v, c, m)) continue; ++seen; V += v; N += c; m2 += m * m; }   // a strike that cannot be read is left out, trades and all
+        if (V < 0.7 * all) seen = 0;   // too much of it traded at strikes that cannot be read: say nothing
+        const bool sure = std::fabs(N) > COUNT_ERR * std::sqrt(m2); R.an = V;
+        if (seen > 0 && V < L.nAway) R.l2 = "Few " + std::string(dir > 0 ? "calls" : "puts");
+        else if (seen > 0 && split(V, N, R.aSold, R.aBought)) { R.ax = (R.aBought + 1) / (R.aSold + 1);
+            if (sure && R.ax >= (wasSide > 0 ? KEEP_X : WRITE_X) - 1e-9) { R.aSide = 1; R.l2s = forms(o + " buying", R.ax); R.l2 = R.l2s[0]; R.t2 = dir; }
+            else if (sure && R.ax <= 1 / (wasSide < 0 ? KEEP_X : WRITE_X) + 1e-9) { R.aSide = -1; R.l2s = forms(o + " writing", 1 / R.ax); R.l2 = R.l2s[0]; R.t2 = -dir; }
+            else { const double e = std::floor((R.ax >= 1 ? R.ax : 1 / R.ax) * 10 + 1e-9) / 10; R.l2 = o + "s even" + (e <= WRITE_X ? " " + xText(e) : std::string()); } } }   // rounded down: "even 1.2x" next to "buying 1.2x" made no sense
+    if (R.l1s.empty() && !R.l1.empty()) R.l1s.push_back(R.l1);
+    if (R.l2s.empty() && !R.l2.empty()) R.l2s.push_back(R.l2);
+    R.ok = !R.l1.empty() || !R.l2.empty(); return R;
 }
 
 // a normal day's range: the middle of the last 10 finished 8:30 AM - 3:00 PM ranges; rows newest first or last, any order inside a day. 0 = under 4 days
