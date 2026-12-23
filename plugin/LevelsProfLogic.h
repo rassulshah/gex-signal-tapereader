@@ -38,7 +38,7 @@
 
 namespace lvp {
 
-static const char* const VERSION = "1.1.0";   // was "1.0.0"
+static const char* const VERSION = "1.1.1";   // was "1.0.0"
 static const int PROF_W = 150;      // the mirrored Options Profile part (badge, tags, amount, bars) at full width
 static const int MIN_W = 220;       // narrower than this: the host keeps the 2.97.0 badge column (review 1.2: under ~215 px most names do not fit)
 static const int BAR_W = 44, BAR_H = 6, BADGE_W = 22, HEAD_H = 40;
@@ -192,7 +192,7 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
     // geometry (left to right, from price outward): names [L+4, xP-4) | badge [xP, xP+BADGE_W] | tags | amount (right-aligned) | bars <- R-6
     int profW = std::min(PROF_W, W - 4), nw = W - profW;
     if (nw < 40) { nw = std::min(40, W / 3); profW = W - nw; }
-    const int xP = in.L + nw, bL = xP, bR = xP + BADGE_W, tagX = bR + 4;
+    const int xP = in.L + nw, bL = xP, bR = xP + BADGE_W, tagX = bR + 1;   // (1.1.1) was + 4: IRT draws left text about 4 px further right
     const int barR = in.R - 6, barW = std::max(20, std::min(BAR_W, profW - (BADGE_W + 4 + 30 + 4 + 36 + 6 + 6)));
     const int amtR = barR - barW - 5;
     // the rows
@@ -216,8 +216,8 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
         if (mgRow) { tg.push_back("mG"); ++o.mg; }
         if (oneTag && tg.size() > 1) tg.resize(1);
         int tgR = 0; for (const std::string& q : tg) tgR = std::max(tgR, tagX + tw(q, in.fs, false));
-        if (tgR > 0 && amt >= 10000 && tgR + 4 > amtR - tw(o.items[amtAt].s, in.fs, false)) {   // (2026-12-22) "45.9k" beside a wide tag: "46k"
-            char b[32]; std::snprintf(b, sizeof b, amt >= 999500 ? "%.0fM" : "%.0fk", amt / (amt >= 999500 ? 1000000.0 : 1000.0)); o.items[amtAt].s = b; }
+        if (tgR > 0 && amt >= 1000 && tgR + 8 > amtR - tw(o.items[amtAt].s, in.fs, false)) {   // (2026-12-22) "45.9k" beside a wide tag: "46k"; (1.1.1, Rassul 2026-12-23 08:57 his NQ chart: "1,207" ran into "mV,OI") "1.2k"
+            char b[32]; std::snprintf(b, sizeof b, amt >= 999500 ? "%.0fM" : amt < 9950 ? "%.1fk" : "%.0fk", amt / (amt >= 999500 ? 1000000.0 : 1000.0)); o.items[amtAt].s = b; }
         if (tg.size() == 1) add(1, tagX, y, 0, 0, C_TXT, 0, false, in.fs, 0, tg[0]);
         else if (tg.size() == 2) { add(1, tagX, y - 6, 0, 0, C_TXT, 0, false, in.fs, 0, tg[0]); add(1, tagX, y + 7, 0, 0, C_TXT, 0, false, in.fs, 0, tg[1]); }
         if (wl) { const kol::Chip& c = *wl; const unsigned cc = c.ps ? C_PUT : C_CALL;

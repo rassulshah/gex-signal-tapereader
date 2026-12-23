@@ -41,7 +41,7 @@
 
 namespace kol {
 
-static const char* const VERSION = "1.3.0";   // (1.3.0, 2026-12-22 evening) the one PS / CR within HALF A NORMAL DAY'S RANGE of price (the caller's win; 8 strike steps was 0.1 day in NQ and 1.2-1.8 days in HG, NG, EU: a PS price never reaches). was "1.2.0" was "1.1.0" (2.98.0: one per key level), "1.0.0" (2.97.0: the typical strike = the whole list)
+static const char* const VERSION = "1.4.0";   // (1.4.0, Rassul 2026-12-23 08:38-08:40 CT "why is ps that , when there is more below , near onl", "yes, make sure you calculate the badges correctly") the one PS / CR within THREE QUARTERS of a normal day (was half); of two about as big (within 10%) the one at a key level; the ratio = against the AVERAGE strike within one normal day of price (the median over 8 strike steps was 1 - 5 contracts in NQ and HG, where most strikes are empty: "464x", "243x"). was "1.3.0" (1.3.0, 2026-12-22 evening) the one PS / CR within HALF A NORMAL DAY'S RANGE of price (the caller's win; 8 strike steps was 0.1 day in NQ and 1.2-1.8 days in HG, NG, EU: a PS price never reaches). was "1.2.0" was "1.1.0" (2.98.0: one per key level), "1.0.0" (2.97.0: the typical strike = the whole list)
 static const size_t MAX_K = 200;
 static const double SHOW_X = 1.5;              // the rounded ratio that shows the line
 static const double HIDE_X = 1.3;              // (review) a shown line stays down to this rounded ratio
@@ -153,6 +153,13 @@ inline double median(std::vector<double> x)
     return n % 2 ? x[n / 2] : 0.5 * (x[n / 2 - 1] + x[n / 2]);
 }
 
+// (1.4.0) the average of the strikes that have any interest
+inline double average(const std::vector<double>& x)
+{
+    double s = 0; size_t n = 0; for (double v : x) if (std::isfinite(v) && v > 0) { s += v; ++n; }
+    return n ? s / (double)n : 0;
+}
+
 // levels: each key level's price in MenthorQ's terms (NaN = not a key level / skip); price = the last price in MenthorQ's terms.
 // prevSide (optional, one per level): +1 = was PS, -1 = was CR, 0 = none; within SIDE_DEAD strike steps of price a level keeps it.
 // Returns one Chip per level (on = a strike was found; show() / keep() = draw the line).
@@ -207,6 +214,9 @@ inline double usualStep(const std::vector<double>& k)
 inline double reachOf(double win, double usual) { return std::isfinite(win) && win > 0 ? std::max(win, 2 * usual) : NEAR_STEPS * usual; }
 struct Wall { Chip c; long level = -1; };
 struct Walls { Wall ps, cr; };
+static const double REACH_DAY = 0.75;          // (1.4.0) of a normal day (MenthorQ's expected move): how far from price a PS / CR may be
+static const double LEVEL_X = 1.1;             // (1.4.0) a strike at a key level counts as if it had 10% more
+static const double LEVEL_DAY = 0.05;          // (1.4.0) "at a key level" = within one usual strike step or this part of a normal day, whichever is more
 static const double SWITCH_X = 1.1;            // another strike takes over only with this much more interest than the last pick
 inline Walls walls(const Grid& G, const std::vector<double>& levels, double price, double prevPs = std::nan(""), double prevCr = std::nan(""), double win = 0)
 {
@@ -217,28 +227,30 @@ inline Walls walls(const Grid& G, const std::vector<double>& levels, double pric
     if (!(step > 0)) return w;
     const double eps = step * 1e-6, nst = usualStep(G.k);   // nst: "near price" is counted in usual strike distances
     const double reach = reachOf(win, nst);   // (1.3.0)
+    const double day = std::isfinite(win) && win > 0 ? win / REACH_DAY : 0, typW = std::max(day, NEAR_STEPS * nst), lvD = std::max(nst, LEVEL_DAY * day);   // (1.4.0)
+    auto atLevel = [&](double k) { for (double L : levels) if (std::isfinite(L) && std::fabs(L - k) <= lvD + eps) return true; return false; };
     std::vector<double> nP, nC; std::vector<double> putI(n), callI(n); std::vector<int> side(n, 0);
     for (size_t i = 0; i < n; ++i) {
         putI[i] = std::max(0.0, G.oiP[i]) + std::max(0.0, G.put[i]); callI[i] = std::max(0.0, G.oiC[i]) + std::max(0.0, G.vol[i] - G.put[i]);
         const double k = G.k[i], d = std::fabs(k - price); const bool wasPs = std::fabs(k - prevPs) <= eps, wasCr = std::fabs(k - prevCr) <= eps;
-        if (d <= NEAR_STEPS * nst + eps) { nP.push_back(putI[i]); nC.push_back(callI[i]); }   // the typical strike: always the 8 steps, as the Options Profile
+        if (d <= typW + eps) { nP.push_back(putI[i]); nC.push_back(callI[i]); }   // (1.4.0) the strikes the ratio compares with, as the Options Profile
         if (!(d <= reach + eps) && !((wasPs || wasCr) && d <= reach + nst + eps)) continue;   // the last pick may sit one step further out
         side[i] = k < price - eps ? 1 : k > price + eps ? -1 : 0;
         if (d < SIDE_DEAD * step) { if (wasPs) side[i] = 1; else if (wasCr) side[i] = -1; } }
-    const double typP = median(nP), typC = median(nC);
+    const double typP = average(nP), typC = average(nC);
     auto pick = [&](int sd, double prev, double typ, Chip& c) {
-        const std::vector<double>& I = sd > 0 ? putI : callI; long b = -1, p = -1;
+        const std::vector<double>& I = sd > 0 ? putI : callI; long b = -1, p = -1; std::vector<double> Q(n, 0); for (size_t i = 0; i < n; ++i) if (side[i] == sd && I[i] > 0) Q[i] = I[i] * (atLevel(G.k[i]) ? LEVEL_X : 1.0);   // Q = what is compared: +10% at a key level
         for (size_t i = 0; i < n; ++i) { if (side[i] != sd || !(I[i] > 0)) continue;
             if (std::fabs(G.k[i] - prev) <= eps) p = (long)i;
-            if (b < 0 || I[i] > I[(size_t)b] || (!(I[i] < I[(size_t)b]) && std::fabs(G.k[i] - price) < std::fabs(G.k[(size_t)b] - price))) b = (long)i; }   // equal: the nearer to price
-        if (p >= 0 && b >= 0 && I[(size_t)b] < SWITCH_X * I[(size_t)p]) b = p;
+            if (b < 0 || Q[i] > Q[(size_t)b] || (!(Q[i] < Q[(size_t)b]) && std::fabs(G.k[i] - price) < std::fabs(G.k[(size_t)b] - price))) b = (long)i; }   // equal: the nearer to price
+        if (p >= 0 && b >= 0 && b != p && Q[(size_t)b] < SWITCH_X * Q[(size_t)p] && !(atLevel(G.k[(size_t)b]) && !atLevel(G.k[(size_t)p]))) b = p;   // (1.4.0) a strike at a key level takes over at once from one that is at none (back only with 1.1 x 1.1: no flicker)
         if (b < 0 || !(typ > 0)) return;
         const size_t i = (size_t)b; c.on = true; c.ps = sd > 0; c.k = G.k[i]; c.interest = I[i]; c.typical = typ; c.ratio = I[i] / typ;
         c.oi = sd > 0 ? std::max(0.0, G.oiP[i]) : std::max(0.0, G.oiC[i]); c.vol = sd > 0 ? std::max(0.0, G.put[i]) : std::max(0.0, G.vol[i] - G.put[i]); };
     pick(1, prevPs, typP, w.ps.c); pick(-1, prevCr, typC, w.cr.c);
     auto nearLv = [&](const Chip& c, long skip, double& dist) -> long { long b = -1; dist = 0; if (!c.on) return -1;
         for (size_t L = 0; L < levels.size(); ++L) { if ((long)L == skip || !std::isfinite(levels[L])) continue; const double d = std::fabs(levels[L] - c.k);
-            if (d <= step + eps && (b < 0 || d < dist - eps)) { b = (long)L; dist = d; } }
+            if (d <= lvD + eps && (b < 0 || d < dist - eps)) { b = (long)L; dist = d; } }   // (1.4.0) was one smallest step: 5 points in NQ
         return b; };
     double dP = 0, dC = 0; w.ps.level = nearLv(w.ps.c, -1, dP); w.cr.level = nearLv(w.cr.c, -1, dC);
     if (w.ps.level >= 0 && w.ps.level == w.cr.level) { double x = 0; if (dC < dP) w.ps.level = nearLv(w.ps.c, w.cr.level, x); else w.cr.level = nearLv(w.cr.c, w.ps.level, x); }

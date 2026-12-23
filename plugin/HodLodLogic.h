@@ -57,7 +57,8 @@
 namespace hl {
 
 static const bool HL_SHOW_GEX_LADDER = false;   // (2.15.3, Rassul 2026-11-02 10:25 CT "get rid of the above line") the Gex S/R strip (G4 G1 G2 | price | PS0 G3 G6) above the box
-static const char* const HL_VERSION = "2.70.3";   // (2.70.3, Rassul 2026-12-21 18:10 CT "move the nearest stop level to the center of the hod lod box"): the Level line (the "PFL stops" chip) centred on the HOD / LOD box, not at its left edge
+static const char* const HL_VERSION = "2.70.4";   // (2.70.4, Rassul 2026-12-23 08:36 CT "move the calendar to the right") the Stops / Swept chips and the HOD / LOD pills keep off the calendar's new place
+// was static const char* const HL_VERSION = "2.70.3";   // (2.70.3, Rassul 2026-12-21 18:10 CT "move the nearest stop level to the center of the hod lod box"): the Level line (the "PFL stops" chip) centred on the HOD / LOD box, not at its left edge
 // was static const char* const HL_VERSION = "2.70.2";   // (2.70.2, Rassul 2026-12-21 09:41 CT "what is this" - the HOD? / LOD? marker's "called 9:03" box sat on the Options profile's
 // header) the marker keeps off the left Options column (lsOptionsProfile 2.3.0 publishes it as LRA_OPC_): beside the candle, or no box
 // was static const char* const HL_VERSION = "2.70.1";   // (2.70.1, Rassul 2026-12-20 18:08 CT "you need to look it up ..first check online") OptProbe 1.2.0: Rithmic's own option spelling (1-3 spaces, ".COMEX" / "-COMEX" / none)

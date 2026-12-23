@@ -1,5 +1,5 @@
 /********************************************************************************
- *  EventCal.cpp  --  Investor/RT RTX extension  lsEventCal  "Event Calendar"  1.3.0  (2026-12-02; 1.3.0: back to the top-left corner, flush, its rectangle shared for the Cob box; 1.2.0 2026-11-27: top centre over the candles; 1.1.0: contract line + 0DTE line, docked top left;
+ *  EventCal.cpp  --  Investor/RT RTX extension  lsEventCal  "Event Calendar"  1.6.0  (2026-12-23 Rassul 08:36 CT "move the calendar to the right so we will have more vertical space for the options profile": right of the RS box, short words when there is less room; 2026-12-02; 1.3.0: back to the top-left corner, flush, its rectangle shared for the Cob box; 1.2.0 2026-11-27: top centre over the candles; 1.1.0: contract line + 0DTE line, docked top left;
  *  1.0.1: today only, status heartbeat)
  *
  *  Rassul 2026-11-17 18:09 CT: "the calendar at the top center of important events that are coming up for the market that im trading
@@ -189,8 +189,8 @@ int EventCal::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         std::string placeWhy = "nothing to show";
         FONT fb; fb.id = HELVETICA; fb.size = 9; fb.style = BOLD;
         FONT fn; fn.id = HELVETICA; fn.size = 9; fn.style = PLAIN;
-        const ecal::Layout L = ecal::layout(R, [this, &fb, &fn](const std::string& s, bool b) { setFont(b ? fb : fn); return (int)getTextWidth(s.c_str(), -1) + 1; }, C, X, B);
-        if (L.w > 0) {
+        const ecal::Layout L0 = ecal::layout(R, [this, &fb, &fn](const std::string& s, bool b) { setFont(b ? fb : fn); return (int)getTextWidth(s.c_str(), -1) + 1; }, C, X, B);
+        if (L0.w > 0) {
             // (1.1.0, Rassul 2026-11-26 08:31 "move the calendar to the left of the price chart ... no black space on top of it and to
             // the left of it") docked in the price pane's top-left corner: no gap on top or on the left
             RCT pane; pane.getPaneRect(false);
@@ -198,9 +198,20 @@ int EventCal::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             // last bar - never over the empty space right of price), on the pane's top edge
             // (1.3.0, Rassul 2026-12-02 11:57 CT "move the calenar to the upper left without any black space to its left") back to the
             // top-left corner: the pane's left and top edges. Its rectangle goes on the banner board (LRA_ECR_) for the Cob box beside it.
-            const int l = pane.left;
-            const int t = pane.top;
-            if (pane.right - pane.left > L.w && pane.bottom - pane.top > L.h) {
+            // (1.6.0, Rassul 2026-12-23 08:36 CT "move the calendar to the right so we will have more vertical space for the options profile and align the rs
+            // box to be right next to the options profile giving the calendar more space on the right") right of the RS box: lsSweepCobZig posts the room
+            // there (LRA_ECF_); no RS box on the chart = right of the Options Profile's column (LRA_OPC_), else the corner as before. An entry of any age
+            // counts (its plugin clears it when it goes), so the box never jumps after a quiet minute
+            auto post = [&](const char* pre) { ecal::Box4 q; std::string v; bb::Rect rc; if (bb::bbGet(bb::key(pre, S->sym, getSecondsPerBar(), S->chart), v) && !v.empty() && bb::decBanner(v, -1, rc)) { q.on = true; q.l = rc.l; q.t = rc.t; q.r = rc.r; q.b = rc.b; } return q; };
+            ecal::Box4 pb; pb.on = true; pb.l = pane.left; pb.t = pane.top; pb.r = pane.right; pb.b = pane.bottom;
+            ecal::Box4 fr = post("LRA_ECF_"), oc = post("LRA_OPC_");
+            if (fr.on && (fr.l < pb.l || fr.r > pb.r + 2 || fr.t < pb.t - 2 || fr.b > pb.b)) fr.on = false;      // another pane size: not yet redrawn
+            if (oc.on && (oc.l > pb.l + 40 || oc.r > pb.l + (pb.r - pb.l) / 2)) oc.on = false;
+            const ecal::TextW tw = [this, &fb, &fn](const std::string& s, bool b) { setFont(b ? fb : fn); return (int)getTextWidth(s.c_str(), -1) + 1; };
+            ecal::Layout Sm = ecal::compact(R, tw, C, X, B, fr.on ? fr.r - fr.l : pb.r - pb.l);
+            if (fr.on && Sm.w <= 0) Sm = ecal::compact(R, tw, C, X, B, fr.r - (oc.on ? oc.r + 1 : pb.l));   // (review) too narrow beside the RS box: sized for the row under it
+            const ecal::Place P = ecal::place(pb, fr, oc, L0.w, L0.h, Sm.w, Sm.h); const ecal::Layout& L = P.shortW ? Sm : L0; const int l = P.l, t = P.t;
+            if (P.ok) {
                 RCT bg; bg.set(ecC(l), ecC(t), ecC(l + L.w), ecC(t + L.h)); bg.draw(1, (COLOR)ecal::C_EDGE, (COLOR)ecal::C_BG, DRAW_OPAQUE, PAT_SOLID);
                 for (const ecal::Rule& u : L.rules) { RCT r; r.set(ecC(l + u.x1), ecC(t + u.y), ecC(l + u.x2), ecC(t + u.y + 1)); r.draw(0, (COLOR)u.col, (COLOR)u.col, DRAW_OPAQUE, PAT_SOLID); }
                 for (const ecal::Cell& c : L.cells) {
@@ -208,7 +219,7 @@ int EventCal::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                     RCT r; r.set(ecC(l + c.x), ecC(t + c.y), ecC(l + c.x + c.w), ecC(t + c.y + c.h));
                     r.drawText(c.text.c_str(), false, c.right);
                 }
-                placeWhy = "top left " + std::to_string(l) + "," + std::to_string(t) + " " + std::to_string(L.w) + "x" + std::to_string(L.h);
+                placeWhy = P.why + (P.shortW ? " (short) " : " ") + std::to_string(l) + "," + std::to_string(t) + " " + std::to_string(L.w) + "x" + std::to_string(L.h);
                 try { bb::Rect rc; rc.l = l; rc.t = t; rc.r = l + L.w; rc.b = t + L.h; bb::bbSet(bb::key("LRA_ECR_", S->sym, getSecondsPerBar(), S->chart), bb::encBanner(ms, rc)); } catch (...) {}
             } else placeWhy = "pane too small";
         }
@@ -222,7 +233,7 @@ extern "C" cppExtension* CreateExtension(void) {
     EventCal* p = new EventCal();
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | INSTRUMENT_SCALE | NO_UI);       // on the price pane, on the instrument's scale; no hovers, no settings
-    p->setDescription("LRA Event Calendar v1.5.0 - at the top left of the price pane: the contract to trade and its roll day (red when the chart is on the old month), today's option expiry (0DTE, amber in the last hour), the best trading windows (white, bold inside one), then today's medium / high impact scheduled events of this chart's market (the 5 PM - 5 PM CT session, at most 3) (FOMC, CPI, NFP, GDP + PCE, retail sales, EIA crude for CL, EIA gas for NG, ECB for 6E, China PMI for HG, jobless claims, PPI, ISM, API ...), under a thin rule. High impact bold; amber within the hour; red for 30 min after the release, then removed. The nightly keeps the list and drops event types that do not move the market. No settings.");
-    p->setVersion("1.5.0");   // = ecal::VERSION (gex-build reads this literal)
+    p->setDescription("LRA Event Calendar v1.6.0 - at the top of the price pane, right of the RS box: the contract to trade and its roll day (red when the chart is on the old month), today's option expiry (0DTE, amber in the last hour), the best trading windows (white, bold inside one), then today's medium / high impact scheduled events of this chart's market (the 5 PM - 5 PM CT session, at most 3) (FOMC, CPI, NFP, GDP + PCE, retail sales, EIA crude for CL, EIA gas for NG, ECB for 6E, China PMI for HG, jobless claims, PPI, ISM, API ...), under a thin rule. High impact bold; amber within the hour; red for 30 min after the release, then removed. The nightly keeps the list and drops event types that do not move the market. No settings.");
+    p->setVersion("1.6.0");   // = ecal::VERSION (gex-build reads this literal)
     return p;
 }

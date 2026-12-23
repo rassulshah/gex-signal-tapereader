@@ -43,17 +43,17 @@ int main() {
     CHECK(textAt(o, "32k", yOf(7400)) && textAt(o, "32k", yOf(7400))->col == lvp::C_PUT, "7400: puts 31.6k (OI 22,818 + today 8,827), green, \"32k\" beside mV,OI");
     CHECK(textAt(o, "7,007", yOf(7410)) && textAt(o, "7,007", yOf(7410))->col == lvp::C_PUT, "7410 (under 7410.50): puts");
     CHECK(textAt(o, "6,918", yOf(7415)) && textAt(o, "6,918", yOf(7415))->col == lvp::C_CALL, "7415: calls 6,918, red");
-    CHECK(textAt(o, "8,146", yOf(7420)), "7420: calls 8,146");
+    CHECK(textAt(o, "8.1k", yOf(7420)) && !textAt(o, "8,146", yOf(7420)), "7420: calls 8,146, short beside the wide mV,OI (1.1.1)");
     // PS / CR: every qualifying key level (his pick) vs the strikes NEAR price (KeyOptLogic 1.1.0, his 18:01 pick): only the 7400 wall
     CHECK(o.ps == 1 && o.cr == 0, "one PS (AsiaHI), no CR: the other levels sit on ordinary strikes (1.0-1.3x near price)");
-    CHECK(textAt(o, "PS", yOf(7400)) && textAt(o, "5.8x", yOf(7400) + 16, 2), "AsiaHI's PS 5.8x on 7400 (31.6k vs the median of 7375-7450), the ratio under the badge");
+    CHECK(textAt(o, "PS", yOf(7400)) && textAt(o, "5.0x", yOf(7400) + 16, 2), "AsiaHI's PS 5.0x on 7400 (31.6k v the average strike near price), the ratio under the badge");
     CHECK(!textAt(o, "CR", yOf(7420)) && countText(o, "CR") == 0, "no CR badge (ONH's 7420 calls 1.2x the calls near price)");
     CHECK(countText(o, "V>OI") == 0 && o.voi == 0, "(2026-12-22 15:58) no V>OI tag");
     {   lvp::In b = in; b.R = b.L + 280; const lvp::Out q = lvp::layout(b, lv, yOf, tw);
-        CHECK(textAt(q, "PS AsiaHI 7400 5.8x \xB7 10.50 pts", 45, 3), "(1.1.0) the read on top names the PS: its key level, strike, ratio, distance");
-        CHECK(textAt(o, "PS AsiaHI 5.8x \xB7 10.50 pts", 45, 3), "(1.1.0) ... a line too long for the column drops the strike, never the level or the ratio");
+        CHECK(textAt(q, "PS AsiaHI 7400 5.0x \xB7 10.50 pts", 45, 3), "(1.1.0) the read on top names the PS: its key level, strike, ratio, distance");
+        CHECK(textAt(o, "PS AsiaHI 5.0x \xB7 10.50 pts", 45, 3), "(1.1.0) ... a line too long for the column drops the strike, never the level or the ratio");
         b.ps.vol = b.ps.oi + 1; const lvp::Out v = lvp::layout(b, lv, yOf, tw); CHECK(v.voi == 1 && countText(v, "V>OI") == 0, "today beats the open interest at the PS: counted for the status file, not drawn"); }
-    CHECK(textAt(o, "CR 7450 3.9x \xB7 39.50 pts", 64, 3) && textAt(o, "CR 7450 3.9x \xB7 39.50 pts", 64, 3)->col == lvp::C_CALL && countText(o, "CR") == 0, "(1.1.0) ... and the CR, although 7450 is off screen (no badge) and no key level is near it");
+    CHECK(textAt(o, "CR 7450 3.0x \xB7 39.50 pts", 64, 3) && textAt(o, "CR 7450 3.0x \xB7 39.50 pts", 64, 3)->col == lvp::C_CALL && countText(o, "CR") == 0, "(1.1.0) ... and the CR, although 7450 is off screen (no badge) and no key level is near it");
     {   int mv = 0, mo = 0, mg = 0; for (const lvp::Item& it : o.items) if (it.k == 1) { mv += it.s == "mV" || it.s == "mV,OI"; mo += it.s == "mOI" || it.s == "mV,OI"; mg += it.s == "mG"; }
         CHECK(mv == 2 && o.mv == 2 && mo == 2 && mg == 1 && o.mg == 1, "one mV and one mOI a side (puts below, calls above), one mG");
         kol::Grid g0 = G; g0.gex.clear(); lvp::In b = in; b.G = &g0; const lvp::Out q = lvp::layout(b, lv, yOf, tw); CHECK(q.ok && q.mg == 0 && countText(q, "mG") == 0, "no gamma row in the file: no mG"); }

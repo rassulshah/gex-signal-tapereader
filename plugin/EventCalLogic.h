@@ -20,7 +20,8 @@
 #include <vector>
 
 namespace ecal {
-static const char* const VERSION = "1.5.0";   // (1.5.0, Rassul 2026-12-07 11:07-11:12 CT "for the best times, i also want to see the amount of daily atr they usually consume", "too long if there are two ranges, put the second range below", "build") each window on its own row with the share of the daily ATR it usually covers ("37% ATR", amber) from the nightly's WATR rows
+static const char* const VERSION = "1.6.0";   // (1.6.0, Rassul 2026-12-23 08:36 CT "move the calendar to the right so we will have more vertical space for the options profile and align the rs box to be right next to the options profile giving the calendar more space on the right") right of the RS box; shorter words when there is less room (compact)
+// was "1.5.0"   // (1.5.0, Rassul 2026-12-07 11:07-11:12 CT "for the best times, i also want to see the amount of daily atr they usually consume", "too long if there are two ranges, put the second range below", "build") each window on its own row with the share of the daily ATR it usually covers ("37% ATR", amber) from the nightly's WATR rows
 // was static const char* const VERSION = "1.4.1";   // (1.4.1, 2026-12-06 08:05 "use white font") the Best line in white, bold inside a window
 // was static const char* const VERSION = "1.4.0";   // (1.4.0, Rassul 2026-12-06 07:39-07:42 CT "indicate the most active times for trading .. I need to know when to trade the market", "make sure it doesn't overlap the SR box", "ok") a 3rd top line "Best": the market's two best windows from lsFlexLevels\LRA-ActiveTimes-<MKT>.csv (the nightly lra.active_times), green while inside one, else grey with the time to the next
 // was static const char* const VERSION = "1.3.1";   // (1.3.1, 2026-12-03) the chart state is created in calc, never in draw (memory growth fix)
@@ -341,6 +342,7 @@ static const int PAD = 4, GAP = 8, ROW_H = 13, NOTE_GAP = 5;
 struct Cell { int x = 0, y = 0, w = 0, h = 0; std::string text; unsigned long col = 0; bool bold = false; bool right = false; };
 struct Rule { int x1 = 0, x2 = 0, y = 0; unsigned long col = C_RULE; };
 struct Layout { int w = 0, h = 0; std::vector<Cell> cells; std::vector<Rule> rules; };
+typedef std::function<int(const std::string&, bool)> TextW;
 // textW(text, bold) = pixel width. Cells are relative to the box's top-left corner.
 // (1.1.0) rows: the contract line, the 0DTE line, a thin grey rule, then today's events (one shared 3-column grid)
 inline Layout layout(const std::vector<Row>& R, const std::function<int(const std::string&, bool)>& textW,
@@ -400,6 +402,56 @@ inline Layout layout(const std::vector<Row>& R, const std::function<int(const st
         y += ROW_H;
     }
     return L;
+}
+// (1.6.0) the same rows in shorter words, for the room right of the RS box: no shared columns, the count at the right edge. "ESH7 ESM7 Thu 3/11 .. 78d",
+// "0DTE 3:00 PM .. 6h 24m", "8:30-9:30 AM 40% .. now", then the events; a text that does not fit ends in "..". w 0 = not even that fits in maxW
+inline std::string fitTo(const std::string& s, int w, bool b, const std::function<int(const std::string&, bool)>& textW) {
+    if (textW(s, b) <= w) return s;
+    std::string t = s; while (!t.empty() && textW(t + "..", b) > w) t.erase(t.size() - 1);
+    while (!t.empty() && t[t.size() - 1] == ' ') t.erase(t.size() - 1);
+    return t.empty() ? std::string() : t + ".."; }
+inline Layout compact(const std::vector<Row>& R, const std::function<int(const std::string&, bool)>& textW, const ContractLine& C, const ExpiryLine& X, const BestLine& B, int maxW) {
+    Layout L; struct G { std::string a, b, c, d; unsigned long ca = 0, cb = 0, cc = 0; bool ba = true, bb = false, bc = false, ev = false; }; std::vector<G> v; static const int INDENT = 6;
+    if (C.state != CS_NONE) { G g; g.a = C.label; g.b = C.text; g.c = C.count; g.ca = C_TEXT; g.cb = g.cc = C_DIM;
+        for (const char* p : { "roll to ", "ROLL to " }) if (g.b.compare(0, 8, p) == 0) { if (C.state == CS_SOON) g.b = "ROLL " + g.b.substr(8); else g.b = g.b.substr(8); break; }
+        if (C.state == CS_OLD) { g.ca = g.cb = g.cc = C_RED; g.bb = true; } else if (C.state == CS_SOON) { g.ca = g.cb = g.cc = C_AMBER; g.bb = g.bc = true; } v.push_back(g); }
+    if (X.state != XS_NONE) { G g; g.a = "0DTE"; g.c = X.count; g.ca = C_TEXT; g.cb = g.cc = C_DIM;
+        g.b = X.state == XS_NEXT ? "next " + whenText(X.t) : hm12((int)(X.t % 1440)) + (X.kind >= 2 ? std::string(" ") + kindName(X.kind) : std::string());
+        if (X.state == XS_NEXT) g.ca = C_DIM; else if (X.state == XS_OUT) g.ca = g.cb = g.cc = C_RED; else if (X.state == XS_SOON) { g.ca = g.cb = g.cc = C_AMBER; g.bb = g.bc = true; } else if (X.big) { g.cb = C_TEXT; g.bb = true; } v.push_back(g); }
+    if (B.state != BS_NONE) { const size_t nr = B.spans.empty() ? 1 : B.spans.size(); for (size_t i = 0; i < nr; ++i) { G g; g.a = B.spans.empty() ? B.text : B.spans[i]; g.ba = g.bc = B.state == BS_IN; g.ca = g.cc = C_TEXT; g.c = i ? std::string() : B.count;
+        g.d = i < B.pcts.size() ? B.pcts[i].substr(0, B.pcts[i].find(' ')) : std::string(); v.push_back(g); } }
+    const size_t nTop = v.size();
+    for (const Row& r : R) { G g; const bool b = r.tier == 'H'; const unsigned long c = r.state == ST_OUT ? C_RED : r.state == ST_SOON ? C_AMBER : C_TEXT; g.ev = true; g.a = r.when; g.b = r.name; g.c = r.count; g.ba = g.bb = g.bc = b; g.ca = r.state == ST_LATER ? C_DIM : c; g.cb = g.cc = c;
+        const size_t q = g.a.find(' '); if (q == 3 && g.a.size() > 4) g.a = g.a.substr(4);   // the day: today's rows only
+        v.push_back(g); }
+    if (v.empty()) return L;
+    auto need = [&](const G& g) { return textW(g.a, g.ba) + (g.b.empty() ? 0 : INDENT + textW(g.b, g.bb)) + (g.d.empty() ? 0 : NOTE_GAP + textW(g.d, g.ba)) + (g.c.empty() ? 0 : GAP + textW(g.c, g.bc)); };
+    int w = 0, wMin = 0; for (const G& g : v) { w = std::max(w, need(g)); wMin = std::max(wMin, need(g) - (g.b.empty() ? 0 : textW(g.b, g.bb) - textW("Wwww..", g.bb))); }
+    if (2 * PAD + std::min(w, wMin) > maxW) return L;
+    w = std::min(w, maxW - 2 * PAD); const int RULE_H = nTop && v.size() > nTop ? 5 : 0; L.w = w + 2 * PAD; L.h = PAD / 2 + (int)v.size() * ROW_H + RULE_H + PAD / 2; int y = PAD / 2;
+    for (size_t i = 0; i < v.size(); ++i) { const G& g = v[i]; if (i == nTop && RULE_H) { Rule r; r.x1 = PAD; r.x2 = L.w - PAD; r.y = y + RULE_H / 2; L.rules.push_back(r); y += RULE_H; }
+        auto cell = [&](int x, int cw, const std::string& t, unsigned long col, bool b, bool right) { if (t.empty()) return; Cell c; c.x = x; c.y = y; c.w = cw; c.h = ROW_H; c.text = t; c.col = col; c.bold = b; c.right = right; L.cells.push_back(c); };
+        const int wa = textW(g.a, g.ba), wc = g.c.empty() ? 0 : textW(g.c, g.bc); int x = PAD; cell(x, wa, g.a, g.ca, g.ba, false); x += wa;
+        if (!g.d.empty()) { x += NOTE_GAP; const int wd = textW(g.d, g.ba); cell(x, wd, g.d, C_AMBER, g.ba, false); x += wd; }
+        if (!g.b.empty()) { x += INDENT; const int room = L.w - PAD - (wc ? GAP + wc : 0) - x; const std::string t = fitTo(g.b, room, g.bb, textW); cell(x, room, t, g.cb, g.bb, false); }
+        if (wc) cell(L.w - PAD - wc, wc, g.c, g.cc, g.bc, true);
+        y += ROW_H; }
+    return L;
+}
+// (1.6.0) where the box goes. free = the room right of the RS box up to the price area's right edge (lsSweepCobZig, LRA_ECF_), col = the Options Profile's column
+// (LRA_OPC_); either may be missing. full / small = the two layouts' sizes. Never on the RS box, never on the Options column
+struct Place { bool ok = false, shortW = false; int l = 0, t = 0; std::string why; };
+struct Box4 { bool on = false; int l = 0, t = 0, r = 0, b = 0; };
+inline Place place(const Box4& pane, const Box4& free_, const Box4& col, int fullW, int fullH, int smallW, int smallH) {
+    Place P; const int H = pane.b - pane.t;
+    auto put = [&](int l, int t, int room, const char* why) { if (room >= fullW && fullW > 0 && t + fullH < pane.b) { P.ok = true; P.shortW = false; } else if (room >= smallW && smallW > 0 && t + smallH < pane.b) { P.ok = true; P.shortW = true; } else return false; P.l = l; P.t = t; P.why = why; return true; };
+    if (H < 40) return P;
+    if (free_.on && free_.r > free_.l && put(free_.l, free_.t, free_.r - free_.l, "right of the RS box")) return P;
+    if (free_.on && free_.r > pane.l && free_.b > free_.t) { const int left = col.on ? std::max(pane.l, col.r + 1) : pane.l, w = free_.r - left >= fullW ? fullW : smallW;   // no room beside it: under it, at the price area's right edge
+        if (w > 0 && put(free_.r - w, free_.b + 1, w, "under the RS box")) return P; }
+    if (!free_.on && col.on && col.r > col.l && put(col.r + 1, pane.t, pane.r - col.r - 1, "right of the Options Profile")) return P;
+    if (!free_.on) put(pane.l, pane.t, pane.r - pane.l - 1, "top left");
+    return P;
 }
 inline std::string statusText(const std::string& mkt, const std::string& srcWhy, const std::vector<Row>& R, const std::string& placeWhy,
                               const ContractLine& C = ContractLine(), const ExpiryLine& X = ExpiryLine(), const std::string& chartSym = std::string(),

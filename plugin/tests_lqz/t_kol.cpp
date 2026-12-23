@@ -56,8 +56,8 @@ int main() {
         const kol::Grid G = load((fx + "/kol_es_1222.csv").c_str()); CHECK(G.ok(), "ES 12-22 9:28 AM grid parsed");
         const std::vector<double> L = { 7354.5, 7366.25, 7371.5, 7374.5, 7383.0, 7394.75, 7404.75, 7425.75 };   // PFL ONL PHL PhrL PDL AsiaLO LonHI AsiaHI
         const kol::Walls w = kol::walls(G, L, 7384.75);
-        CHECK(w.ps.c.on && w.ps.c.ps && w.ps.c.k == 7350 && kol::ratioText(w.ps.c) == "7.3x" && w.ps.level == 0 && w.ps.c.interest == 17264, "one PS: 7350 (17,264 puts, 7.3x), named by PFL - not 7375 (2.6x)");
-        CHECK(w.cr.c.on && !w.cr.c.ps && w.cr.c.k == 7400 && kol::ratioText(w.cr.c) == "9.4x" && w.cr.level == 6, "one CR: 7400 (9.4x), named by LonHI (AsiaLO is 5.25 away, over a step)");
+        CHECK(w.ps.c.on && w.ps.c.ps && w.ps.c.k == 7350 && kol::ratioText(w.ps.c) == "3.8x" && w.ps.level == 0 && w.ps.c.interest == 17264, "one PS: 7350 (17,264 puts, 3.8x the average strike), named by PFL - not 7375");
+        CHECK(w.cr.c.on && !w.cr.c.ps && w.cr.c.k == 7400 && kol::ratioText(w.cr.c) == "5.2x" && w.cr.level == 6, "one CR: 7400 (5.2x), named by LonHI (AsiaLO is 5.25 away, over a step)");
         CHECK(!kol::vOverOi(w.ps.c) && !kol::vOverOi(w.cr.c), "both mostly older positions");
         const kol::Walls n0 = kol::walls(G, {}, 7384.75); CHECK(n0.ps.c.k == 7350 && n0.cr.c.k == 7400 && n0.ps.level == -1 && n0.cr.level == -1, "no key levels: the walls stay, unnamed");
         const std::vector<double> bad = { N, 7354.5 }; CHECK(kol::walls(G, bad, 7384.75).ps.level == 1, "a NaN level is skipped");
@@ -79,12 +79,23 @@ int main() {
         {   // (1.3.0) the reach: half a normal day's range (win), at least 2 usual steps; the typical strike stays the 8 steps round price
             kol::Grid q; for (int j = 0; j < 41; ++j) { q.k.push_back(100 + j); q.vol.push_back(0); q.put.push_back(0); q.oiP.push_back(10); q.oiC.push_back(10); } q.key = 1; q.oiP[5] = 900; q.oiP[17] = 40; q.oiC[23] = 30; q.oiC[38] = 700;
             const kol::Walls a = kol::walls(q, {}, 120.5), b = kol::walls(q, {}, 120.5, N, N, 5.0), c = kol::walls(q, {}, 120.5, N, N, 18.0), d = kol::walls(q, {}, 120.5, N, N, 0.3);
-            CHECK(a.ps.c.k == 117 && a.cr.c.k == 123, "no reach given: the 8 steps"); CHECK(b.ps.c.k == 117 && b.cr.c.k == 123 && std::fabs(b.ps.c.ratio - 4) < 1e-9, "5 points: the same strikes and the same ratio");
-            CHECK(c.ps.c.k == 105 && c.cr.c.k == 138 && std::fabs(c.ps.c.ratio - 90) < 1e-9, "18 points reach the far walls; the typical strike is still the near one"); CHECK(d.ps.c.k >= 118.5 && d.cr.c.k <= 122.5 && d.ps.c.on && d.cr.c.on, "never under 2 steps");
+            CHECK(a.ps.c.k == 117 && a.cr.c.k == 123, "no reach given: the 8 steps"); CHECK(b.ps.c.k == 117 && b.cr.c.k == 123 && std::fabs(b.ps.c.ratio - a.ps.c.ratio) < 1e-9 && std::fabs(a.ps.c.ratio - 40.0 / (190.0 / 16)) < 1e-9, "5 points: the same strikes and the same ratio");
+            CHECK(c.ps.c.k == 105 && c.cr.c.k == 138 && std::fabs(c.ps.c.ratio - 27.744361) < 1e-5, "18 points reach the far walls; the average strike is over the whole day (24 points each way)"); CHECK(d.ps.c.k >= 118.5 && d.cr.c.k <= 122.5 && d.ps.c.on && d.cr.c.on, "never under 2 steps");
             CHECK(kol::walls(q, {}, 120.5, 115, N, 5.0).ps.c.k == 117 && kol::walls(q, {}, 120.5, N, N, N).ps.c.k == 117, "a small last pick gives way; no number = the 8 steps"); q.oiP[15] = 39; CHECK(kol::walls(q, {}, 120.5, 115, N, 5.0).ps.c.k == 115, "the last pick may sit one step past the reach"); }
             const kol::Walls z = kol::walls(g, {}, 152); CHECK(!z.ps.c.on && z.cr.c.on, "no puts at all: no PS, the CR stays");
         g.oiP.assign(21, 0); g.oiP[8] = -5; CHECK(!kol::walls(g, {}, 152).ps.c.on, "a negative interest is not a wall");
         CHECK(kol::strikeText(7350) == "7350" && kol::strikeText(5.45) == "5.45" && kol::strikeText(1.075) == "1.075" && kol::strikeText(84.5) == "84.5" && kol::strikeText(100) == "100" && kol::strikeText(N).empty(), "strike texts"); }
+    // (1.4.0, Rassul 2026-12-23 08:38 CT "why is ps that , when there is more below , near onl"): this morning's NQ: 478 puts at 27692 (77 under price), 517 at 27591 (178 under
+    // price, at the overnight low 27578). Half a day (173) never saw it, and 8% more was not enough to switch
+    {   const double N = std::nan(""); kol::Grid g; g.key = 1; for (int k = 27391; k <= 28150; k += 10) { g.k.push_back(k); g.put.push_back(0); g.vol.push_back(0); g.oiP.push_back(k == 27691 ? 478 : k == 27591 ? 517 : k % 50 == 41 ? 20 : 0); g.oiC.push_back(k == 27891 ? 400 : k % 50 == 41 ? 10 : 0); }
+        const double win = kol::REACH_DAY * 345.65; const std::vector<double> L = { 27578.0, 27850.0 };
+        const kol::Walls w = kol::walls(g, L, 27769, 27691, N, win); CHECK(w.ps.c.k == 27591 && w.ps.level == 0, "NQ: the bigger put strike at the overnight low is the PS, named by it");
+        CHECK(kol::walls(g, L, 27769, 27591, N, win).ps.c.k == 27591 && kol::walls(g, L, 27769, N, N, win).ps.c.k == 27591, "... and stays it");
+        CHECK(kol::walls(g, L, 27769, 27691, N, 0.5 * 345.65).ps.c.k == 27691, "... half a day did not reach it (2.99.2)");
+        CHECK(kol::walls(g, { 27850.0 }, 27769, 27691, N, win).ps.c.k == 27691, "... no key level there: 8% more does not switch");
+        CHECK(kol::walls(g, { 27700.0 }, 27769, 27591, N, win).ps.c.k == 27691 && kol::walls(g, { 27700.0, 27578.0 }, 27769, N, N, win).ps.c.k == 27591, "a level at the other strike: that one; at both: the bigger one");
+        CHECK(w.ps.c.ratio > 5 && w.ps.c.ratio < 12 && std::fabs(w.ps.c.typical - (478 + 517 + 20.0 * 13) / 15) < 8, "the ratio is against the average strike with interest, not against an empty one");
+        CHECK(kol::average({ 0, 0, 10, 30, N, -5 }) == 20 && kol::average({}) == 0, "average: empty, negative and missing strikes left out"); }
     {   // parser rules
         kol::Parser P; P.line("OVK|100,105,110"); P.line("OVH|36000|2026-12-21|10,20,30"); P.line("OVP|36000|2026-12-21|4,5,6");
         P.line("OVH|36300|2026-12-21|11,21,31"); P.line("OVP|36000|2026-12-21|9,9,9");
@@ -166,11 +177,11 @@ int main() {
         { kol::Parser Q; Q.line("OVSRC|GC+GLD|10.970788|36000|2026-12-22|0"); Q.line("OVK|100,105"); CHECK(Q.src == "GC+GLD" && !Q.bad, "(17:00) gold: both chains added"); }
         const kol::Grid s = load((std::string(FXDIR) + "/spx_es_1222.csv").c_str()); CHECK(s.ok() && s.src == "SPX" && s.k.size() == 39, "the real SPX file of 2:52 PM");
         const kol::Walls w = kol::walls(s, { 7366.25, 7378.0 }, 7377.75); char t[96]; std::snprintf(t, sizeof t, "PS %.0f %.1fx CR %.0f %.1fx", w.ps.c.k, w.ps.c.ratio, w.cr.c.k, w.cr.c.ratio);
-        CHECK(std::string(t) == "PS 7368 3.5x CR 7378 3.0x" && w.ps.level == 0, t); }
+        CHECK(std::string(t) == "PS 7368 3.9x CR 7378 2.0x" && w.ps.level == 0, t); }
     {   // (2026-12-22) NQ / NDX strikes (every 10 + the 25s and 75s): near price = 8 x 10 points, not 8 x 5
         kol::Grid g; g.key = 1; for (int k = 27000; k <= 27400; ++k) if (k % 10 == 0 || k % 25 == 0) { g.k.push_back(k); g.put.push_back(k == 27130 ? 900 : 100); g.vol.push_back(k == 27270 ? 1000 : 200); g.oiP.push_back(0); g.oiC.push_back(0); }
         CHECK(kol::usualStep(g.k) == 10 && kol::usualStep(std::vector<double>()) == 0 && kol::usualStep({ 100, 105, 110, 116 }) == 5, "usual strike distance");
-        const kol::Walls w = kol::walls(g, {}, 27202.0); CHECK(w.ps.c.k == 27130 && std::fabs(w.ps.c.ratio - 9.0) < 1e-9 && w.cr.c.k == 27270, "NQ: PS 72 points under price, CR 68 over it"); }
+        const kol::Walls w = kol::walls(g, {}, 27202.0); CHECK(w.ps.c.k == 27130 && std::fabs(w.ps.c.ratio - 900.0 / 140) < 1e-9 && w.cr.c.k == 27270, "NQ: PS 72 points under price, CR 68 over it"); }
     {   // (2026-12-22, review) the zero row at the session's start (17:00 the evening before) is a baseline, never a pace
         auto rd = [](std::initializer_list<const char*> L) { ovl::Hist H; for (const char* l : L) if (!ovl::parseLine(H, l)) H.clear(); return H; };
         const ovl::Hist A = rd({ "OVK|7363.00,7368.00", "OVH|61200|2026-12-21|0,0", "OVP|61200|2026-12-21|0,0", "OVH|30660|2026-12-22|900,1500", "OVP|30660|2026-12-22|400,1000",

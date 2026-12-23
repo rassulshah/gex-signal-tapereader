@@ -116,7 +116,7 @@
 #ifndef OPF_RITHMIC
 #define OPF_RITHMIC 0   // (2.5.0, Rassul 2026-12-22 09:37 CT) 1 = the read from the Rithmic options stream + the IRT options feed (the tests; kept, off)
 #endif
-#define OPF_VERSION "2.9.0"   // (2.9.0, 2026-12-23 Rassul 07:07 / 07:13 "yes", "try databento") with the Reinforcement pane on the chart the two lines are the pane's (his live option trades; also gold), and this plugin hands it MenthorQ's Prism read (SPX / NDX) as the second opinion; without the pane as 2.8.1. was 2.8.1: (2.8.1, 2026-12-22 the full review Rassul asked for at 22:43) a file that cannot be opened for a moment no longer empties the column; nothing about the day's options after 3:00 PM; a chart switched to another symbol is cleared; a normal day's range is measured again once the candles are loaded; the study file names its chart. was "2.8.0"   // (2.8.0, 2026-12-22 Rassul 22:32 "yes" to the mockup) a down wave: "Dealers sell drops ?" / "Dealers: no help" from the ES / NQ options' own gamma (OptLiveLogic 2.1.0, the PZG row)
+#define OPF_VERSION "2.9.1"   // (2.9.0, 2026-12-23 Rassul 07:07 / 07:13 "yes", "try databento") with the Reinforcement pane on the chart the two lines are the pane's (his live option trades; also gold), and this plugin hands it MenthorQ's Prism read (SPX / NDX) as the second opinion; without the pane as 2.8.1. was 2.8.1: (2.8.1, 2026-12-22 the full review Rassul asked for at 22:43) a file that cannot be opened for a moment no longer empties the column; nothing about the day's options after 3:00 PM; a chart switched to another symbol is cleared; a normal day's range is measured again once the candles are loaded; the study file names its chart. was "2.8.0"   // (2.8.0, 2026-12-22 Rassul 22:32 "yes" to the mockup) a down wave: "Dealers sell drops ?" / "Dealers: no help" from the ES / NQ options' own gamma (OptLiveLogic 2.1.0, the PZG row)
 // was #define OPF_VERSION "2.7.0"   // (2.7.0, 2026-12-22 Rassul 21:06 "i think we need to come to a solution that only uses menthorQ", 21:14 "yes") the same two lines from MenthorQ alone: SPX / NDX puts sold v bought at the PS badge, calls above price (OptLiveLogic 2.0.0, the file's PZ rows from lra.mq_prism); the Databento file is no longer read
 // was #define OPF_VERSION "2.6.0"   // (2.6.0, 2026-12-22 Rassul 20:03 "go and then lets finalize the design") two lines under "Options": put writing + call buying from the live option trades (OptLiveLogic 1.0.0); the PS / CR text lines went (18:20 "it is just publicating")
 // was #define OPF_VERSION "2.5.0"   // (2.5.0, 2026-12-22 Rassul 09:55 CT "it should be looking for the most put interest int he retracement") both badges = the most total interest in the retracement (OptLeftLogic 1.4.0); 09:37 "we will stop using rithmic for options information and just stick with what we can get from menthorq": the Rithmic read and feed are off (OPF_RITHMIC 0)
@@ -803,7 +803,7 @@ void OptionsProfile::pump()
         S->outSig = sig;
         if (!S->offOk) { S->out = olp::Out(); S->out.why = "contract offset refused: " + S->offWhy; }
         else if (S->ctx.dir != 0 && S->tExt <= 0) { S->out = olp::Out(); S->out.why = "the wave's extreme candle is not on this chart"; }
-        else S->out = olp::build(S->H, S->N, S->tExt, S->off, S->ctx.dir, S->ctx.org, S->ctx.ext, S->atr, S->px, S->xClose, S->cx);
+        else S->out = olp::build(S->H, S->N, S->tExt, S->off, S->ctx.dir, S->ctx.org, S->ctx.ext, S->atr, S->px, S->xClose, S->cx, S->D.em > 0 ? (double)S->D.em : 0.0);   // (2.9.1) + a normal day
         S->out.src = S->src;
     }
     try { liveRead(*S, now); } catch (...) { S->liveOn = false; S->liveWhy = "fault (kept off this tick)"; }   // (2.6.0)
@@ -823,7 +823,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         RCT pane; pane.getPaneRect(false);
         const long nb = getBarCount(); if (nb < 2) { S->drawWhy = "no bars"; return RTX_OK; }
         const int top = (int)pane.top, bot = (int)pane.bottom, L = (int)pane.left + 1;
-        if ((int)pane.right - L < olp::COL_W + 160) { S->drawWhy = "pane too narrow"; return RTX_OK; }
+        if ((int)pane.right - L < olp::colW(S->out) + 160) { S->drawWhy = "pane too narrow"; return RTX_OK; }
         const unsigned bg = (unsigned)getBackgroundColor();
         // the HOD / LOD table + strip + header (LRA_HLB_, TableWatch): nothing of ours paints over it
         const long long now = opfNowMs();
@@ -834,7 +834,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
 #endif
         S->ecBottom = 0;   // (review) the Event Calendar's box at the pane's top-left (LRA_ECR_): the column starts under it
         {   std::string v; bb::Rect r;
-            if (!S->sym.empty() && bb::bbGet(bb::key("LRA_ECR_", S->sym, S->spb, S->chart), v) && bb::decBanner(v, now, r) && r.l < L + olp::COL_W && r.r > L && r.t <= top + 40 && r.b < bot - 200)
+            if (!S->sym.empty() && bb::bbGet(bb::key("LRA_ECR_", S->sym, S->spb, S->chart), v) && bb::decBanner(v, now, r) && r.l < L + olp::colW(S->out) && r.r > L && r.t <= top + 40 && r.b < bot - 200)
                 S->ecBottom = r.b + 2; }
         const bool stale = !S->usable;   // (2026-12-22) was: 30+ minutes old, also after the close
         const std::string noData = S->ageMin < 0 ? std::string("no MenthorQ options data") : stale ? "MenthorQ data " + std::to_string(S->ageMin) + " min old" : std::string();
@@ -854,13 +854,13 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         if (fromPane) {
             auto col = [](int t) { return t == 1 ? olp::C_PUT : t == -1 ? olp::C_CALL : t == 2 ? olp::C_AMBER : olp::C_TXT; };
             auto shorter = [](const std::string& t) { std::vector<std::string> o(1, t); for (const char* w : { "Very Heavy ", "Moderate ", "Heavy ", "Light " }) { const size_t i = t.find(w); if (i == std::string::npos) continue; o.push_back(t.substr(0, i) + t.substr(i + std::strlen(w))); break; } return o; };
-            hr.lines.push_back(std::make_pair(firstFit(shorter(ra.text), 10, olp::COL_W - 8), col(ra.tone)));
-            if (!rb.text.empty()) hr.lines.push_back(std::make_pair(firstFit(shorter(rb.text), 10, olp::COL_W - 8), col(rb.tone)));
+            hr.lines.push_back(std::make_pair(firstFit(shorter(ra.text), 10, olp::colW(S->out) - 8), col(ra.tone)));
+            if (!rb.text.empty()) hr.lines.push_back(std::make_pair(firstFit(shorter(rb.text), 10, olp::colW(S->out) - 8), col(rb.tone)));
             if (S->liveOn && S->live.ok && !S->live.l3.empty()) hr.lines.push_back(std::make_pair(S->live.l3, col(S->live.t3))); }
         else if (!stale && S->liveOn && S->live.ok) {
             auto col = [](int t) { return t > 0 ? olp::C_PUT : t < 0 ? olp::C_CALL : olp::C_TXT; };
-            if (!S->live.l1s.empty()) hr.lines.push_back(std::make_pair(firstFit(S->live.l1s, 10, olp::COL_W - 8), col(S->live.t1)));
-            if (!S->live.l2s.empty()) hr.lines.push_back(std::make_pair(firstFit(S->live.l2s, 10, olp::COL_W - 8), col(S->live.t2)));
+            if (!S->live.l1s.empty()) hr.lines.push_back(std::make_pair(firstFit(S->live.l1s, 10, olp::colW(S->out) - 8), col(S->live.t1)));
+            if (!S->live.l2s.empty()) hr.lines.push_back(std::make_pair(firstFit(S->live.l2s, 10, olp::colW(S->out) - 8), col(S->live.t2)));
             if (!S->live.l3.empty()) hr.lines.push_back(std::make_pair(S->live.l3, col(S->live.t3))); }   // (2.8.0)
 #else
         hr.on = true;   // (2.1.0) the read: green dot + "Ready" and the lines, or an amber dot + what to fix
@@ -878,14 +878,14 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
 #endif
         const olp::Draw D = olp::layout(S->out, yOf, keep, L, top, bot, bg, noData, 10, parts, &hr, S->ecBottom);
         // (2.3.0) the column's rectangle on the banner board (LRA_OPC_): lsHodLod 2.70.2's HOD? / LOD? marker keeps off it
-        if (!S->sym.empty()) { std::string v; if (D.ok) { bb::Rect r; r.l = L; r.t = std::max(top, S->ecBottom); r.r = L + olp::COL_W; r.b = bot; v = bb::encBanner(now, r); }
+        if (!S->sym.empty()) { std::string v; if (D.ok) { bb::Rect r; r.l = L; r.t = std::max(top, S->ecBottom); r.r = L + olp::colW(S->out); r.b = bot; v = bb::encBanner(now, r); }
             bb::bbSet(bb::key("LRA_OPC_", S->sym, S->spb, S->chart), v); }
         // the zone first (under the column): from the extreme candle to the first close through it, else the last candle
         if (S->out.ok && S->out.zone && !stale && S->iExt >= 0 && S->iExt < nb) {
             std::vector<double> closes; { RTARRAY c(barClose); const long m = std::min(nb, (long)c.count); for (long i = S->iExt; i < m; ++i) closes.push_back((double)c[i]); }   // (review) from the extreme only
             const int ie0 = olp::zoneEnd(closes, 0, S->out), ie = ie0 >= 0 ? S->iExt + ie0 : -1; S->zoneEnd = ie;
             PNT a; a.set(S->iExt, (float)S->out.zHi); PNT b; b.set(ie >= 0 ? ie : (int)nb - 1, (float)S->out.zLo);
-            int xs = std::max((int)a.h, L + olp::COL_W + 1), xe = std::min((int)b.h, (int)pane.right - 2);
+            int xs = std::max((int)a.h, L + olp::colW(S->out) + 1), xe = std::min((int)b.h, (int)pane.right - 2);
             const int yt = std::max((int)a.v, top + olp::TITLE_H), yb = std::min(std::max((int)b.v, (int)a.v + 2), bot);   // (review) never into the IRT title row
             const bool up = S->out.dir > 0; const unsigned zc = up ? olp::C_PUT : olp::C_CALL;
             if (xe > xs && yb > yt) {
@@ -918,6 +918,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: the read (IV, sold / bought at PS / CR and near the money, from the Rithmic stream), open interest and today's volume per strike (puts / calls), mV / mOI / mG, the PS / CR badges and the zone on the chart (MenthorQ).");
-    p->setVersion("2.9.0");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("2.9.1");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }
