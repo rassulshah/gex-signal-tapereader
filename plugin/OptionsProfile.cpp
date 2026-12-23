@@ -119,7 +119,7 @@
 #ifndef OPF_RITHMIC
 #define OPF_RITHMIC 0   // (2.5.0, Rassul 2026-12-22 09:37 CT) 1 = the read from the Rithmic options stream + the IRT options feed (the tests; kept, off)
 #endif
-#define OPF_VERSION "3.1.3"   // (3.1.3, 2026-12-23 Rassul 10:49 CT) the zone runs to the last candle while it holds (OptLeftLogic 1.5.2). (3.1.2, 2026-12-23 Rassul 10:24 CT) the number beside a strike belongs to the longer bar (OptLeftLogic 1.5.1). (3.1.1, 2026-12-23 Rassul 10:11 CT) the read is under the Options title again (3.1.0 had it on the reinforcement column). (3.0.0, 2026-12-23 Rassul 08:53 / 08:54 / 09:09 "ok i'll go with your recommendation", options-profile-full-read.html) THE WRITING COLUMN (OptWriteLogic.h): calls and puts bought / sold at each strike since the high, from the live option trades of ES, NQ, gold and crude, and the full read on top (the answer, the key strike, the other side); the levels stay SPX / NDX. 2.9.1: the ratio and the width. (2.9.0, 2026-12-23 Rassul 07:07 / 07:13 "yes", "try databento") with the Reinforcement pane on the chart the two lines are the pane's (his live option trades; also gold), and this plugin hands it MenthorQ's Prism read (SPX / NDX) as the second opinion; without the pane as 2.8.1. was 2.8.1: (2.8.1, 2026-12-22 the full review Rassul asked for at 22:43) a file that cannot be opened for a moment no longer empties the column; nothing about the day's options after 3:00 PM; a chart switched to another symbol is cleared; a normal day's range is measured again once the candles are loaded; the study file names its chart. was "2.8.0"   // (2.8.0, 2026-12-22 Rassul 22:32 "yes" to the mockup) a down wave: "Dealers sell drops ?" / "Dealers: no help" from the ES / NQ options' own gamma (OptLiveLogic 2.1.0, the PZG row)
+#define OPF_VERSION "3.1.4"   // (3.1.4, 2026-12-23 second opinion: Gemini, ChatGPT) the live trades file read in the second it was written in is read once more. (3.1.3, 2026-12-23 Rassul 10:49 CT) the zone runs to the last candle while it holds (OptLeftLogic 1.5.2). (3.1.2, 2026-12-23 Rassul 10:24 CT) the number beside a strike belongs to the longer bar (OptLeftLogic 1.5.1). (3.1.1, 2026-12-23 Rassul 10:11 CT) the read is under the Options title again (3.1.0 had it on the reinforcement column). (3.0.0, 2026-12-23 Rassul 08:53 / 08:54 / 09:09 "ok i'll go with your recommendation", options-profile-full-read.html) THE WRITING COLUMN (OptWriteLogic.h): calls and puts bought / sold at each strike since the high, from the live option trades of ES, NQ, gold and crude, and the full read on top (the answer, the key strike, the other side); the levels stay SPX / NDX. 2.9.1: the ratio and the width. (2.9.0, 2026-12-23 Rassul 07:07 / 07:13 "yes", "try databento") with the Reinforcement pane on the chart the two lines are the pane's (his live option trades; also gold), and this plugin hands it MenthorQ's Prism read (SPX / NDX) as the second opinion; without the pane as 2.8.1. was 2.8.1: (2.8.1, 2026-12-22 the full review Rassul asked for at 22:43) a file that cannot be opened for a moment no longer empties the column; nothing about the day's options after 3:00 PM; a chart switched to another symbol is cleared; a normal day's range is measured again once the candles are loaded; the study file names its chart. was "2.8.0"   // (2.8.0, 2026-12-22 Rassul 22:32 "yes" to the mockup) a down wave: "Dealers sell drops ?" / "Dealers: no help" from the ES / NQ options' own gamma (OptLiveLogic 2.1.0, the PZG row)
 // was #define OPF_VERSION "2.7.0"   // (2.7.0, 2026-12-22 Rassul 21:06 "i think we need to come to a solution that only uses menthorQ", 21:14 "yes") the same two lines from MenthorQ alone: SPX / NDX puts sold v bought at the PS badge, calls above price (OptLiveLogic 2.0.0, the file's PZ rows from lra.mq_prism); the Databento file is no longer read
 // was #define OPF_VERSION "2.6.0"   // (2.6.0, 2026-12-22 Rassul 20:03 "go and then lets finalize the design") two lines under "Options": put writing + call buying from the live option trades (OptLiveLogic 1.0.0); the PS / CR text lines went (18:20 "it is just publicating")
 // was #define OPF_VERSION "2.5.0"   // (2.5.0, 2026-12-22 Rassul 09:55 CT "it should be looking for the most put interest int he retracement") both badges = the most total interest in the retracement (OptLeftLogic 1.4.0); 09:37 "we will stop using rithmic for options information and just stick with what we can get from menthorq": the Rithmic read and feed are off (OPF_RITHMIC 0)
@@ -365,18 +365,19 @@ void OptionsProfile::dayRange(OPState& S, long long nk)
 }
 // (3.0.0) the live option trades: one parsed copy per market for every chart, read again only when the file changed (looked at every 2 s). A half written or missing
 // file leaves the last good copy (its own time says how old it is)
-struct OWFeed { long long mt = -1, sz = -1, ms = -100000; std::shared_ptr<const rfl::Feed> F; std::string why = "no live options file"; long long us = 0, loads = 0; };
+struct OWFeed { long long mt = -1, sz = -1, ms = -100000; bool sure = false; std::shared_ptr<const rfl::Feed> F; std::string why = "no live options file"; long long us = 0, loads = 0; };
 static OWFeed& owFeed(const std::string& mkt, long long now)
 {
     static std::map<std::string, OWFeed> all; OWFeed& q = all[mkt]; if (now - q.ms < 2000 && now >= q.ms) return q;
     q.ms = now; const std::string p = opfFlexDir() + "LRA-OptLive-" + mkt + ".csv"; long long mt = 0, sz = 0;
     {   struct stat st; if (stat(p.c_str(), &st) != 0) { if (!q.F) q.why = "no live options file"; return q; } mt = (long long)st.st_mtime; sz = (long long)st.st_size; }
-    if (mt == q.mt && sz == q.sz) return q;
+    if (mt == q.mt && sz == q.sz && q.sure) return q;                                  // (3.1.4, second opinion) sure = read after the second it was written in: a rewrite in that same second has the same stamp
+    const bool sure = (long long)std::time(nullptr) > mt;
     if (sz <= 0 || sz > (long long)rfl::MAX_FILE) { if (!q.F) q.why = "live options file size"; return q; }
     const std::string t = opfRead(p, rfl::MAX_FILE); const auto a = std::chrono::steady_clock::now(); std::shared_ptr<rfl::Feed> F = std::make_shared<rfl::Feed>(rfl::parse(t));
     if (!F->ok) { if (!q.F) q.why = F->why; return q; }                              // half written: looked at again in 2 s
     if (F->mkt != mkt) { if (!q.F) q.why = "the live options file is another market's"; return q; }
-    q.us = (long long)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - a).count(); q.mt = mt; q.sz = sz; q.F = F; q.why.clear(); ++q.loads; return q;
+    q.us = (long long)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - a).count(); q.mt = mt; q.sz = sz; q.sure = sure; q.F = F; q.why.clear(); ++q.loads; return q;
 }
 // once a second and only when the trades, the price, the wave or the minute changed
 void OptionsProfile::writeRead(OPState& S, long long nowMs)
@@ -390,10 +391,10 @@ void OptionsProfile::writeRead(OPState& S, long long nowMs)
     if (!rfl::fresh(*S.W, nk)) { none("the live options stopped " + (S.W->seen > 0 ? rfl::clock12(S.W->seen) : std::string("-"))); return; }
     if (!dl::sameContract(S.sym, S.W->und)) { none("the live options are on " + S.W->und); return; }
     dayRange(S, nk); const long long tEnd = (std::min(nk, S.W->seen + 60) / 60 + 1) * 60;
-    char sg[260]; std::snprintf(sg, sizeof sg, "%lld|%lld|%d|%.10g|%.10g|%lld|%.10g|%.6g|%lld|%.10g", q.loads, S.W->seen, S.ctx.dir, S.ctx.org, S.ctx.ext, S.tExt, S.px, S.adr, tEnd, S.out.fibC); if (S.wOn && S.wSig == sg) return;
+    const double far_ = S.out.ok && std::isfinite(S.out.fibC) ? S.out.fibC - S.ctx.dir * olp::FIB_TOL_ATR * S.atr : std::nan("");   // the range of the Options column's other badge; (3.1.4) in the signature, the ATR moves it
+    char sg[260]; std::snprintf(sg, sizeof sg, "%lld|%lld|%d|%.10g|%.10g|%lld|%.10g|%.6g|%lld|%.10g", q.loads, S.W->seen, S.ctx.dir, S.ctx.org, S.ctx.ext, S.tExt, S.px, S.adr, tEnd, far_); if (S.wOn && S.wSig == sg) return;
     rfl::Wave w; w.dir = S.ctx.dir; w.org = S.ctx.org; w.ext = S.ctx.ext; w.tExt = S.tExt;
     // (review) the memory (a side stays down to 1.1x) is the last closed candle's read, as measured: made once a candle, from the minutes before it closed
-    const double far_ = S.out.ok && std::isfinite(S.out.fibC) ? S.out.fibC - w.dir * olp::FIB_TOL_ATR * S.atr : std::nan("");   // the range of the Options column's other badge
     if (S.wm.tExt != w.tExt || S.wm.dir != w.dir) { S.wm = owl::Mem(); S.wm.tExt = w.tExt; S.wm.dir = w.dir; }
     {   const long nb = getBarCount(); RTARRAY cl(barClose); RTARRAYI dt(barDateTime);
         if (S.iExt >= 0 && (long)cl.count >= nb && (long)dt.count >= nb) for (long i = std::max((long)S.iExt + 1, nb - 61); i <= nb - 2; ++i) {   // a chart opened later walks the same candles (60 at most)
@@ -986,6 +987,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: the read (IV, sold / bought at PS / CR and near the money, from the Rithmic stream), open interest and today's volume per strike (puts / calls), mV / mOI / mG, the PS / CR badges and the zone on the chart (MenthorQ).");
-    p->setVersion("3.1.3");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("3.1.4");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }

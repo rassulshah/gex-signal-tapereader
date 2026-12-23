@@ -28,7 +28,7 @@
 
 namespace olp {
 
-static const char* const VERSION = "1.5.2";   // (1.5.2, Rassul 2026-12-23 10:49 CT "the call resistance zone doesnt extend") the zone runs to the last candle while it holds: a candle that closed through it earlier no longer ends it. (1.5.1, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the LONGER bar, in its colour (a PS / CR badge keeps its own side); the badge ratio goes above the badge where it does not fit below. was "1.5.0"   // (1.5.0, Rassul 2026-12-23 08:40 CT "make sure you calculate the badges correctly") the badge ratio = against the AVERAGE strike within one normal day of price (as KeyOptLogic 1.4.0; the median over 8 strike steps was 1 - 5 contracts in NQ and HG: "207x"). was "1.4.0"   // (1.4.0, 2026-12-22 Rassul 09:52 CT "how can this be PS .. look at the bar", 09:55 "review the code , it
+static const char* const VERSION = "1.5.3";   // (1.5.3, 2026-12-23 review) the closing grid also after a noon close and over a holiday (ovl::closedGrid); a candle without a close ends the zone's run. (1.5.2: 1.5.2, Rassul 2026-12-23 10:49 CT "the call resistance zone doesnt extend") the zone runs to the last candle while it holds: a candle that closed through it earlier no longer ends it. (1.5.1, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the LONGER bar, in its colour (a PS / CR badge keeps its own side); the badge ratio goes above the badge where it does not fit below. was "1.5.0"   // (1.5.0, Rassul 2026-12-23 08:40 CT "make sure you calculate the badges correctly") the badge ratio = against the AVERAGE strike within one normal day of price (as KeyOptLogic 1.4.0; the median over 8 strike steps was 1 - 5 contracts in NQ and HG: "207x"). was "1.4.0"   // (1.4.0, 2026-12-22 Rassul 09:52 CT "how can this be PS .. look at the bar", 09:55 "review the code , it
 // should be looking for the most put interest int he retracement") the OTHER badge (PS in a down wave, CR in an up wave) was the strike with the most
 // contracts ADDED since the extreme, however small (ES 9:52: PS 7355, 3,064 puts, +607). Now both badges follow the one rule: the most TOTAL
 // interest (OI + traded today) in the 38.2% - 100% retracement of the move it supports. PS in a down wave = the bounce from the low to its
@@ -73,11 +73,7 @@ inline bool usable(long long gridKey, long long nowKey)
 {
     if (gridKey <= 0 || nowKey <= 0) return false;
     if (nowKey - gridKey < 1800) return true;                                   // (a grid a little ahead of the PC's clock counts as new)
-    const long long dN = nowKey / 86400, sN = nowKey % 86400, dG = gridKey / 86400, sG = gridKey % 86400;
-    auto wd = [](long long d) { return (int)(((d % 7) + 11) % 7); };            // 0 = Sunday (day 0 = 1970-01-01, a Thursday)
-    const bool wkNow = wd(dN) >= 1 && wd(dN) <= 5, open = wkNow && sN >= 8 * 3600 + 30 * 60 && sN < 15 * 3600 + 15 * 60;
-    long long last = dN; if (!(wkNow && sN >= 15 * 3600)) { last = dN - 1; while (wd(last) == 0 || wd(last) == 6) --last; }
-    return !open && dG == last && sG >= 13 * 3600;
+    return ovl::closedGrid(gridKey, nowKey);
 }
 struct Snap { bool ok = false; long long t = 0; std::vector<double> putOI, callOI, gex; };
 
@@ -255,7 +251,7 @@ inline int zoneEnd(const std::vector<double>& closes, int iExt, const Out& o)
     if (!o.zone || iExt < 0) return -1;
     auto past = [&](double c) { return o.dir > 0 ? c < o.zLo - 1e-9 : c > o.zHi + 1e-9; };
     int first = -1, run = 0;
-    for (int i = (int)closes.size() - 1; i > iExt; --i) { const double c = closes[(size_t)i]; if (!std::isfinite(c)) continue; if (!past(c)) break; first = i; ++run; }
+    for (int i = (int)closes.size() - 1; i > iExt; --i) { const double c = closes[(size_t)i]; if (!std::isfinite(c) || !past(c)) break; first = i; ++run; }
     return run >= 2 ? first : -1;
 }
 

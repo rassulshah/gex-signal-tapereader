@@ -124,7 +124,7 @@ int main() {
         C(std::fabs(b.typP - a.typP) < 1e-9 && olp::keyRatioText(b, b.ps) == "3.0x", "the same with a contract offset"); }
     // (2026-12-22) the closing grid stays usable while MenthorQ is closed; in the session 30 minutes is old
     {   auto k = [](int d, int h, int m) { return ovl::ctKey(2026, 12, d, h * 3600 + m * 60); };   // 22 = Tuesday, 25 = Friday, 27 = Sunday, 28 = Monday
-        C(olp::usable(k(22, 14, 59), k(22, 15, 46)) && olp::usable(k(22, 14, 59), k(22, 23, 0)) && olp::usable(k(22, 14, 59), k(23, 7, 0)) && olp::usable(k(25, 14, 59), k(27, 20, 0)) && olp::usable(k(25, 14, 59), k(28, 8, 0)), "the close: that evening, the night, the weekend");
+        C(olp::usable(k(22, 14, 59), k(22, 15, 46)) && olp::usable(k(22, 14, 59), k(22, 23, 0)) && olp::usable(k(22, 14, 59), k(23, 7, 0)) && olp::usable(k(18, 14, 59), k(20, 20, 0)) && olp::usable(k(18, 14, 59), k(21, 8, 0)), "the close: that evening, the night, the weekend");
         C(!olp::usable(k(22, 14, 59), k(23, 9, 0)) && !olp::usable(k(22, 10, 0), k(22, 10, 30)) && olp::usable(k(22, 10, 0), k(22, 10, 29)) && !olp::usable(k(22, 11, 0), k(22, 16, 0)) && !olp::usable(k(21, 14, 59), k(22, 16, 0)) && !olp::usable(0, k(22, 9, 0)), "old in the session, a morning grid after the close, yesterday's close today"); }
     C(ovl::amountText(153341) == "153k" && ovl::amountText(99949) == "99.9k" && ovl::amountText(99950) == "100k" && ovl::amountText(1250000) == "1.2M" && ovl::amountText(45941) == "45.9k" && ovl::amountText(4486) == "4,486", "SPX amounts are short");
     // the header names the index chain

@@ -31,7 +31,7 @@
 
 namespace rfl {
 
-static const char* const VERSION = "1.0.1";
+static const char* const VERSION = "1.0.2";   // (1.0.2, 2026-12-23 second opinion) a file with two strike rows or with puts' and calls' open interest of two times is refused; no read without a finite price
 static const size_t MAX_K = 200, MAX_MIN = 1500, MAX_FILE = 8u << 20;
 static const double FIB = 0.382, NEW_SHARE = 0.02, WRITE_X = 1.2, KEEP_X = 1.1, PX_TOL = 0.0002;
 static const long long FRESH_S = 75;             // the file is rewritten at least every 20 s: older than this = the feed is down
@@ -95,9 +95,10 @@ inline Feed parse(const std::string& t)
                 if (tag == "MKT") F.mkt = v; else if (tag == "SESS") F.sess = v; else if (tag == "STATE") F.state = v; else if (tag == "UND") F.und = v; else if (tag == "LEGS") F.legs = v == "1";
                 else if (tag == "SEEN") { if (!toInt(v, F.seen)) return bad("no time"); }
                 else if (tag == "PX") { if (!toNum(v, F.px)) return bad("no price"); }
-                else if (tag == "LK") { if (!nums(v, F.k)) return bad("bad strikes"); for (size_t q = 1; q < F.k.size(); ++q) if (!(F.k[q] > F.k[q - 1])) return bad("bad strikes"); }
+                else if (tag == "LK") { if (!F.k.empty()) return bad("two strike rows"); if (!nums(v, F.k)) return bad("bad strikes"); for (size_t q = 1; q < F.k.size(); ++q) if (!(F.k[q] > F.k[q - 1])) return bad("bad strikes"); }
                 else if (tag == "LOP" || tag == "LOC") { const size_t b = v.find('|'); std::vector<double> o; if (b == std::string::npos || !toInt(v.substr(0, b), x) || !nums(v.substr(b + 1), o) || o.size() != F.k.size()) return bad("bad open interest");
                     for (double q : o) if (q < 0) return bad("bad open interest");
+                    if (!(tag == "LOP" ? F.oc : F.op).empty() && x != F.oiT) return bad("open interest of two times");
                     F.oiT = x; (tag == "LOP" ? F.op : F.oc).swap(o); }
                 else if (tag == "END") { if (!toInt(v, end)) return bad("bad end row"); if (end != rows) return bad("half written"); }
             }
@@ -148,7 +149,7 @@ inline Read at(const Feed& F, const Wave& W, long long tEnd, double price, doubl
     Read R; R.dir = W.dir;
     if (!F.ok) { R.why = F.why; return R; }
     if (!F.oiOk) { R.why = "No open interest yet"; return R; }
-    if (!okWave(W) || !(price > 0) || tEnd <= W.tExt) { R.why = "no wave"; return R; }
+    if (!okWave(W) || !std::isfinite(price) || !(price > 0) || tEnd <= W.tExt) { R.why = "no wave"; return R; }
     if (W.tExt < F.start) { R.why = "This pullback began before the options session (5 PM)"; return R; }   // (last session's trades are not in the file)
     const size_t n = F.k.size(); const Mode L = force ? *force : modeOf(F.mkt);
     { const long long s = tEnd % 86400; if (!L.allExp && s > 54000 && s <= 61200) { R.why = "Today's options expired at 3:00 PM"; return R; } }   // (review) ES / NQ count the same-day options only

@@ -25,7 +25,7 @@
 
 namespace ovl {
 
-static const char* const VERSION = "1.1.0";
+static const char* const VERSION = "1.1.1";   // (1.1.1, 2026-12-23 review) closedGrid: the last session's closing grid, with the holidays and the noon closes
 static const size_t MAX_K = 200, MAX_ROWS = 400;
 
 inline long long daysFromCivil(int y, int m, int d)   // days since 1970-01-01 (Howard Hinnant's algorithm)
@@ -38,6 +38,28 @@ inline long long daysFromCivil(int y, int m, int d)   // days since 1970-01-01 (
     return era * 146097 + (long long)doe - 719468;
 }
 inline long long ctKey(int y, int mo, int d, long long sod) { return daysFromCivil(y, mo, d) * 86400LL + sod; }
+
+// (1.1.1, 2026-12-23 review; 12-24 closes at noon, 12-25 is closed: the columns would have been empty until Monday's first grid) the option market's days, 2026 - 2028 (= EventCalLogic's lists)
+inline bool holiday(long long day)
+{
+    static const int H[][3] = { {2026,1,1},{2026,1,19},{2026,2,16},{2026,4,3},{2026,5,25},{2026,6,19},{2026,7,3},{2026,9,7},{2026,11,26},{2026,12,25},
+        {2027,1,1},{2027,1,18},{2027,2,15},{2027,3,26},{2027,5,31},{2027,6,18},{2027,7,5},{2027,9,6},{2027,11,25},{2027,12,24},
+        {2028,1,17},{2028,2,21},{2028,4,14},{2028,5,29},{2028,6,19},{2028,7,4},{2028,9,4},{2028,11,23},{2028,12,25} };
+    for (const auto& h : H) if (daysFromCivil(h[0], h[1], h[2]) == day) return true;
+    return false;
+}
+inline bool earlyClose(long long day) { static const int H[][3] = { {2026,11,27},{2026,12,24},{2027,11,26},{2028,11,24} }; for (const auto& h : H) if (daysFromCivil(h[0], h[1], h[2]) == day) return true; return false; }
+inline bool tradeDay(long long day) { const int w = (int)(((day % 7) + 11) % 7); return w >= 1 && w <= 5 && !holiday(day); }   // 0 = Sunday (day 0 = 1970-01-01, a Thursday)
+inline long long closeSec(long long day) { return earlyClose(day) ? 43200 : 54000; }                                            // noon / 3:00 PM Central
+// the market is closed now and the grid is its last session's close (from two hours before that close on). Keys = ctKey
+inline bool closedGrid(long long gridKey, long long nowKey)
+{
+    if (gridKey <= 0 || nowKey <= 0) return false;
+    const long long dN = nowKey / 86400, sN = nowKey % 86400, dG = gridKey / 86400, sG = gridKey % 86400; const bool td = tradeDay(dN);
+    if (td && sN >= 30600 && sN < closeSec(dN) + 900) return false;                                                               // open: the 30-minute rule alone
+    long long last = dN; if (!(td && sN >= closeSec(dN))) { do --last; while (!tradeDay(last)); }
+    return dG == last && sG >= closeSec(last) - 7200;
+}
 
 struct Hist {
     std::vector<double> k;                 // strikes (MenthorQ's, before the contract offset)

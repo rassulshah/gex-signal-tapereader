@@ -29,8 +29,14 @@ int main()
         std::vector<double> c = { 7381.5, 7384.25, 7389, 7387.75, 7391.75, 7390.25, 7388.5, 7392.25, 7393.5, 7396.5, 7393.5, 7392, 7386.75, 7385.75, 7388.25, 7391.25, 7390, 7388.75, 7389, 7387.5, 7392.75, 7392.25, 7393, 7394.25, 7397, 7395.25, 7397.5, 7396.75, 7396.75, 7395.5 };
         C(olp::zoneEnd(c, 0, z) == -1); c.push_back(7394.25); C(olp::zoneEnd(c, 0, z) == -1);   // under it: to the last candle
         c.push_back(7396.5); C(olp::zoneEnd(c, 0, z) == -1); c.push_back(7397); C(olp::zoneEnd(c, 0, z) == 31); c.push_back(7399); C(olp::zoneEnd(c, 0, z) == 31); c.push_back(7395); C(olp::zoneEnd(c, 0, z) == -1);   // one running candle over it: still on; two: ended at the first; back under: on again
-        z.dir = 1; C(olp::zoneEnd({ 7400, 7393, 7392, 7395 }, 0, z) == -1 && olp::zoneEnd({ 7400, 7395, 7393, 7392 }, 0, z) == 2 && olp::zoneEnd({ 7390 }, 0, z) == -1 && olp::zoneEnd({}, 0, z) == -1 && olp::zoneEnd({ 7400, 7390, NAN, 7391 }, 0, z) == 1);
+        z.dir = 1; C(olp::zoneEnd({ 7400, 7393, 7392, 7395 }, 0, z) == -1 && olp::zoneEnd({ 7400, 7395, 7393, 7392 }, 0, z) == 2 && olp::zoneEnd({ 7390 }, 0, z) == -1 && olp::zoneEnd({}, 0, z) == -1 && olp::zoneEnd({ 7400, 7390, NAN, 7391 }, 0, z) == -1 && olp::zoneEnd({ 7400, 7390, 7391, NAN }, 0, z) == -1);
         z.zone = false; C(olp::zoneEnd(c, 0, z) == -1); }
+    {   // (1.5.3) the closing grid: 12-24-2026 (Thursday) closes at noon, 12-25 is closed, 12-28 is Monday
+        auto k = [](int mo, int d, int h, int m) { return ovl::ctKey(mo < 3 ? 2027 : 2026, mo, d, h * 3600 + m * 60); };
+        C(olp::usable(k(12, 23, 14, 59), k(12, 23, 20, 0)) && olp::usable(k(12, 23, 14, 59), k(12, 24, 7, 0)) && !olp::usable(k(12, 23, 14, 59), k(12, 24, 9, 1)));
+        C(olp::usable(k(12, 24, 11, 58), k(12, 24, 12, 20)) && olp::usable(k(12, 24, 11, 58), k(12, 24, 12, 31)) && olp::usable(k(12, 24, 11, 58), k(12, 24, 17, 30)) && olp::usable(k(12, 24, 11, 58), k(12, 25, 10, 0)) && olp::usable(k(12, 24, 11, 58), k(12, 27, 18, 0)) && olp::usable(k(12, 24, 11, 58), k(12, 28, 8, 29)) && !olp::usable(k(12, 24, 11, 58), k(12, 28, 8, 30)));
+        C(!olp::usable(k(12, 24, 9, 58), k(12, 25, 10, 0)) && !olp::usable(k(12, 23, 14, 59), k(12, 25, 10, 0)) && !olp::usable(k(12, 24, 11, 0), k(12, 24, 12, 10)));
+        C(olp::usable(k(12, 31, 14, 59), k(1, 1, 12, 0)) && olp::usable(k(12, 31, 14, 59), k(1, 3, 19, 0)) && olp::usable(k(12, 31, 14, 59), k(1, 4, 8, 0)) && !olp::usable(k(12, 30, 14, 59), k(1, 1, 12, 0))); }
     std::mt19937 g(7); int bad = 0, rows = 0;
     for (int t = 0; t < 4000; ++t) { olp::Out q; q.ok = q.oiOk = true; q.dir = g() % 2 ? 1 : -1; q.tExt = 36000; const int m = 3 + (int)(g() % 6);
         for (int i = 0; i < m; ++i) q.rows.push_back(row(7380 + 5 * i, g() % 90000, g() % 90000, g() % 90000, g() % 90000)); if (g() % 3) q.ps = (int)(g() % m); if (g() % 3) q.cr = (int)(g() % m); if (q.ps == q.cr) q.cr = -1;

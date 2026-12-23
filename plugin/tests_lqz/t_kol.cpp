@@ -141,6 +141,9 @@ int main() {
         CHECK(!kol::fresh(fri + 36000, mon + 28800, false), "Monday 08:00 with Friday's 10:00 grid (not the close): stale");
         CHECK(!kol::fresh(mon + 60000, mon + 51600, false), "a grid from the future: not used");
         CHECK(!kol::fresh(0, mon + 51600, false), "no grid");
+        const long long thu = kol::daysFromCivil(2026, 12, 24) * 86400LL, m2 = thu + 4 * 86400LL;   // (1.4.1) a noon close, then a holiday
+        CHECK(kol::fresh(thu + 43080, thu + 45100, false) && kol::fresh(thu + 43080, thu + 86400 + 36000, false) && kol::fresh(thu + 43080, m2 + 28800, false), "12-24's 11:58 grid: that afternoon, Christmas Day, Monday 8:00");
+        CHECK(!kol::fresh(thu + 43080, m2 + 32401, false) && !kol::fresh(thu + 32400, thu + 60000, false) && !kol::fresh(thu + 43080, thu + 60000, true), "Monday in the session / a 9:00 grid / signed out: not used");
     }
     {   // (review 1.1) line 2 never costs a level: chooseTwo with the plugin's real planner (cb::planKeys, the real push cap)
         const int bh = 16, top = 20, bot = 700, cap = cb::KEY_MAX_PUSH * (bh + 1);

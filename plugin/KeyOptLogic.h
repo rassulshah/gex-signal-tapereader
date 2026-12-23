@@ -38,10 +38,11 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
+#include "OptVolLogic.h"   // (1.4.1) closedGrid
 
 namespace kol {
 
-static const char* const VERSION = "1.4.0";   // (1.4.0, Rassul 2026-12-23 08:38-08:40 CT "why is ps that , when there is more below , near onl", "yes, make sure you calculate the badges correctly") the one PS / CR within THREE QUARTERS of a normal day (was half); of two about as big (within 10%) the one at a key level; the ratio = against the AVERAGE strike within one normal day of price (the median over 8 strike steps was 1 - 5 contracts in NQ and HG, where most strikes are empty: "464x", "243x"). was "1.3.0" (1.3.0, 2026-12-22 evening) the one PS / CR within HALF A NORMAL DAY'S RANGE of price (the caller's win; 8 strike steps was 0.1 day in NQ and 1.2-1.8 days in HG, NG, EU: a PS price never reaches). was "1.2.0" was "1.1.0" (2.98.0: one per key level), "1.0.0" (2.97.0: the typical strike = the whole list)
+static const char* const VERSION = "1.4.1";   // (1.4.1, 2026-12-23 review) fresh: the last close also after a noon close and over a holiday (ovl::closedGrid). (1.4.0, Rassul 2026-12-23 08:38-08:40 CT "why is ps that , when there is more below , near onl", "yes, make sure you calculate the badges correctly") the one PS / CR within THREE QUARTERS of a normal day (was half); of two about as big (within 10%) the one at a key level; the ratio = against the AVERAGE strike within one normal day of price (the median over 8 strike steps was 1 - 5 contracts in NQ and HG, where most strikes are empty: "464x", "243x"). was "1.3.0" (1.3.0, 2026-12-22 evening) the one PS / CR within HALF A NORMAL DAY'S RANGE of price (the caller's win; 8 strike steps was 0.1 day in NQ and 1.2-1.8 days in HG, NG, EU: a PS price never reaches). was "1.2.0" was "1.1.0" (2.98.0: one per key level), "1.0.0" (2.97.0: the typical strike = the whole list)
 static const size_t MAX_K = 200;
 static const double SHOW_X = 1.5;              // the rounded ratio that shows the line
 static const double HIDE_X = 1.3;              // (review) a shown line stays down to this rounded ratio
@@ -132,11 +133,7 @@ inline bool fresh(long long gridKey, long long nowKey, bool signedOut)
     if (signedOut || gridKey <= 0 || nowKey <= 0) return false;
     const long long ageS = nowKey - gridKey; if (ageS < -300) return false;   // a grid from the future (clock / file mix-up): not used
     if (ageS <= STALE_S) return true;
-    const long long dN = nowKey / 86400, sN = nowKey % 86400, dG = gridKey / 86400, sG = gridKey % 86400;
-    auto wd = [](long long d) { return (int)(((d % 7) + 11) % 7); };   // 0 = Sunday (day 0 = 1970-01-01, a Thursday)
-    const bool wkNow = wd(dN) >= 1 && wd(dN) <= 5, open = wkNow && sN >= 8 * 3600 + 30 * 60 && sN < 15 * 3600 + 15 * 60;
-    long long last = dN; if (!(wkNow && sN >= 15 * 3600)) { last = dN - 1; while (wd(last) == 0 || wd(last) == 6) --last; }
-    return !open && dG == last && sG >= 13 * 3600;
+    return ovl::closedGrid(gridKey, nowKey);   // (1.4.1) also after a noon close and over a holiday
 }
 
 struct Chip {
