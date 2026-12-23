@@ -106,7 +106,7 @@ int main()
         S->feedBusyMs = opfNowMs() - 31000; S->feedMs = -100000; cyc(x, gc); CHECK(S->feedWrites == w0 + 1 && !S->feedBusy); }
     // status
     {   S->statusMs = -100000; mock::current = &gc; x->calc(0); const std::string st = get(flex + "OptionsProfile.status-GC-180-GCG7.txt");
-        CHECK(st.find("VERSION,lsOptionsProfile 3.0.0") == 0 && st.find("FEED,writing " + fn + ",ok,series " + s1) != std::string::npos && st.find("timer on") != std::string::npos);
+        CHECK(st.find("VERSION,lsOptionsProfile 3.1.0") == 0 && st.find("FEED,writing " + fn + ",ok,series " + s1) != std::string::npos && st.find("timer on") != std::string::npos);
         CHECK(st.find(", every 900 ms)") != std::string::npos && S->feedGapMs == 900);   // a fast write: once a second (slow: 10x its time, 5 s at most)
         std::printf("  %s", st.substr(st.find("FEED,"), st.find('\n', st.find("FEED,")) - st.find("FEED,") + 1).c_str()); }
     // the series expires: at once the next one (s2) is looked up and written
