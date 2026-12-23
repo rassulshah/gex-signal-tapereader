@@ -1,4 +1,4 @@
-// OptLiveLogic.h 2.0.0 (2026-12-22, Options Profile 2.7.0) - the two lines under "Options" from MenthorQ alone: are the puts at the pullback's put support
+// OptLiveLogic.h 2.1.0 (2026-12-22, Options Profile 2.8.0) - the lines under "Options" from MenthorQ alone: are the puts at the pullback's put support
 // SOLD, and what do the calls above price do. SPX for the ES charts, NDX for the NQ charts.
 // Rassul 2026-12-22: 21:06 CT "i think we need to come to a solution that only uses menthorQ", 21:14 "yes"; before that 18:20 "i want to identify put writing
 // and then classify its magnitude and have somehting to compare with", 18:55 "so should i just stick with two lines , 1 for put writing and 1 for pro customer
@@ -12,6 +12,9 @@
 //   calls    the same-day calls from price up to half a normal day's range: bought v sold. Context, not a signal
 //   size     Light under 1.5x, Moderate 1.5-3x, Heavy 3-4x, Very Heavy 4x+
 //   no Prism (old, missing, started after the high, after the 3:00 PM expiry): "Puts building ?" / "No new puts" only
+//   dealers  (2.1.0, Rassul 22:28 "how can i use this ?  how can it be indicated?", 22:32 "yes") a down wave only, 8:30 AM - 3:00 PM: the ES / NQ options' own net
+//            GEX is -20% or lower of all their GEX = "Dealers sell drops ?" red (they sell as price falls: the bounce held 71 of 92, 77%, 59% normal), else
+//            "Dealers: no help" white (45 of 89, 51%, 58% normal); ES and NQ, 49 days, both halves. Up waves: not proven, no line. The row PZG|<sec>|<date>|<-0.50>
 // "?" stays: SPX / NDX selling has no history to measure (Prism keeps none), it is scored from 2026-12-23 on (LRA-OptRead files, data/menthorq/prism).
 //
 // SOLD v BOUGHT: V = contracts traded there since the high, N = change of the market makers' net puts. A market maker who takes a put from a seller is one put
@@ -29,13 +32,14 @@
 
 namespace oll {
 
-static const char* const VERSION = "2.0.0";
+static const char* const VERSION = "2.1.0";
 static const size_t MAX_K = 200, MAX_G = 200;
-static const double NEW_PCT = 2.0, WRITE_X = 1.2, KEEP_X = 1.1, PX_TOL = 0.0002, K_TOL = 1.01, ONE_WAY_MAX = 0.9, COUNT_ERR = 0.04;
+static const double NEW_PCT = 2.0, WRITE_X = 1.2, KEEP_X = 1.1, PX_TOL = 0.0002, K_TOL = 1.01, ONE_WAY_MAX = 0.9, COUNT_ERR = 0.04, SHORT_G = -0.20, SHORT_KEEP = -0.17;
+static const long long GAMMA_AGE = 30 * 60;
 
 struct Grid { long long t = 0; std::vector<double> pv, pn, cv, cn; bool full() const { return !pv.empty() && !pn.empty() && !cv.empty() && !cn.empty(); } };
-struct Feed { std::string src; std::vector<double> k; std::vector<Grid> g; bool bad = false;
-    void clear() { src.clear(); k.clear(); g.clear(); bad = false; }
+struct Feed { std::string src; std::vector<double> k; std::vector<Grid> g; bool bad = false; double gam = std::nan(""); long long gamT = 0;   // gam: the dealer gamma, on its own (a bad row beside it does not matter)
+    void clear() { src.clear(); k.clear(); g.clear(); bad = false; gam = std::nan(""); gamT = 0; }
     bool ok() const { return !bad && !k.empty() && !g.empty() && g.back().full(); } };
 
 // "12,-,-40" -> numbers, "-" alone = not known (NaN)
@@ -51,6 +55,11 @@ inline bool isRow(const std::string& ln) { return ln.compare(0, 2, "PZ") == 0; }
 // one PZ row into the feed; a row that does not fit marks the whole feed bad (it is then not used until the file is written again)
 inline void parseLine(Feed& F, const std::string& ln)
 {
+    if (ln.compare(0, 4, "PZG|") == 0) {
+        long long s = -1; int y = 0, m = 0, d = 0, used = 0; double v = 0; F.gam = std::nan(""); F.gamT = 0;
+        if (std::sscanf(ln.c_str() + 4, "%lld|%d-%d-%d|%lf%n", &s, &y, &m, &d, &v, &used) == 5 && (size_t)used + 4 == ln.size() && s >= 0 && s < 86400 && y >= 2000 && m >= 1 && m <= 12 && d >= 1 && d <= 31 && std::fabs(v) <= 1.0) {
+            F.gam = v; F.gamT = ovl::ctKey(y, m, d, s); }
+        return; }
     if (F.bad) return;
     auto bad = [&]() { F.bad = true; };
     if (ln.compare(0, 6, "PZSRC|") == 0) { const size_t e = ln.find('|', 6); F.src = ln.substr(6, e == std::string::npos ? std::string::npos : e - 6); return; }
@@ -90,7 +99,7 @@ struct Read {
     bool ok = false; std::string why = "not built";
     int dir = 0; double k = std::nan(""), share = 0, voi = 0, sold = 0, bought = 0, x = 0, n = 0; bool isNew = false, written = false, side = false;   // side: Prism answered for the badge's strike
     double aSold = 0, aBought = 0, ax = 0, an = 0; int aSide = 0;   // the other side's options: aSide +1 bought, -1 sold, 0 even / too few
-    std::string l1, l2; int t1 = 0, t2 = 0;      // the two lines and their tone (+1 green, -1 red, 0 white)
+    std::string l1, l2, l3; int t1 = 0, t2 = 0, t3 = 0;   // the lines and their tone (+1 green, -1 red, 0 white); l3 = the dealers, a down wave only
     std::vector<std::string> l1s, l2s;            // the same line, shorter each time (the host draws the first that fits its column)
 };
 
@@ -130,14 +139,16 @@ inline bool window(const Feed& F, size_t a, size_t i, bool puts, long long nowKe
 
 // What the badge's strike says (OptLeftLogic's topRead) comes in: kBadge = its strike (NaN: none), known = its growth can be told, grew in %, voi = today's
 // volume / open interest. off = the contract offset (chart price = strike + off). adr = a normal day's range. was / wasSide = the strike whose writing line
-// was on and the calls' side, the last time for this same pullback (both stay down to 1.1x)
-inline Read build(const Feed& F, int dir, double kBadge, bool known, double grew, double voi, long long tExt, double price, double adr, double off, long long nowKey, double was = std::nan(""), int wasSide = 0)
+// was on and the calls' side, the last time for this same pullback (both stay down to 1.1x); wasShort: the dealers line was red (it stays to -17%)
+inline Read build(const Feed& F, int dir, double kBadge, bool known, double grew, double voi, long long tExt, double price, double adr, double off, long long nowKey, double was = std::nan(""), int wasSide = 0, bool wasShort = false)
 {
     Read R; R.dir = dir; if (dir == 0 || tExt <= 0 || !(price > 0)) { R.why = "no wave"; return R; }
     const std::string side = dir > 0 ? "Put" : "Call", Sides = dir > 0 ? "Puts" : "Calls", sides = dir > 0 ? "puts" : "calls", o = dir > 0 ? "Call" : "Put"; const Limits L = limitsOf(F.src);
     const bool fr = fresh(F, nowKey); const int b = fr ? baseAt(F, tExt) : -1; const bool use = b >= 0 && b + 1 < (int)F.g.size();
     R.why = !F.ok() ? (F.bad ? "bad Prism rows" : "no Prism rows") : !fr ? "Prism is old (" + std::to_string((nowKey - F.g.back().t) / 60) + " min)" : b < 0 ? "Prism started after the extreme" : !use ? "no Prism grid since the extreme" : "ok";
     R.k = kBadge; R.share = grew / 100; R.voi = voi;
+    if (dir < 0 && std::isfinite(F.gam) && nowKey - F.gamT >= -300 && nowKey - F.gamT <= GAMMA_AGE && nowKey % 86400 >= 30600 && nowKey % 86400 <= 54000) {
+        if (F.gam <= (wasShort ? SHORT_KEEP : SHORT_G) + 1e-9) { R.l3 = "Dealers sell drops ?"; R.t3 = -1; } else R.l3 = "Dealers: no help"; }
     if (known && std::isfinite(kBadge)) {
         R.isNew = grew >= NEW_PCT && voi > 1; int p = -1;
         if (use) for (size_t i = 0; i < F.k.size(); ++i) if (std::fabs(F.k[i] - kBadge) <= K_TOL && (p < 0 || std::fabs(F.k[i] - kBadge) < std::fabs(F.k[(size_t)p] - kBadge))) p = (int)i;
@@ -160,7 +171,7 @@ inline Read build(const Feed& F, int dir, double kBadge, bool known, double grew
             else { const double e = std::floor((R.ax >= 1 ? R.ax : 1 / R.ax) * 10 + 1e-9) / 10; R.l2 = o + "s even" + (e <= WRITE_X ? " " + xText(e) : std::string()); } } }   // rounded down: "even 1.2x" next to "buying 1.2x" made no sense
     if (R.l1s.empty() && !R.l1.empty()) R.l1s.push_back(R.l1);
     if (R.l2s.empty() && !R.l2.empty()) R.l2s.push_back(R.l2);
-    R.ok = !R.l1.empty() || !R.l2.empty(); return R;
+    R.ok = !R.l1.empty() || !R.l2.empty() || !R.l3.empty(); return R;
 }
 
 // a normal day's range: the middle of the last 10 finished 8:30 AM - 3:00 PM ranges; rows newest first or last, any order inside a day. 0 = under 4 days

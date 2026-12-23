@@ -1,4 +1,4 @@
-// t_opf_mq.cpp -- lsOptionsProfile 2.7.0 as it ships (OPF_RITHMIC 0) on the mock SDK: the ES dealer file with the SPX chain (2026-12-22 2:52 PM, times moved
+// t_opf_mq.cpp -- lsOptionsProfile 2.8.0 as it ships (OPF_RITHMIC 0) on the mock SDK: the ES dealer file with the SPX chain (2026-12-22 2:52 PM, times moved
 // to now), the read at the top from those rows, a second chart (GC, the future's own chain) on the same DLL, a file that goes away.
 // g++ -std=c++17 -DLSPERF_FAKE -fsanitize=address,undefined -Wall -Wextra -Werror -Wno-unknown-pragmas -Wno-delete-non-virtual-dtor -Imock -I.. t_opf_mq.cpp
 #include "irtsdk.h"
@@ -67,7 +67,7 @@ int main(int argc, char** argv)
     file(nk - 120, 3000, 1000, 5000, -850, "SPX", false); again(x, es, S);
     std::printf("  Prism: strike %.2f [%s] [%s] why %s range %.2f grids %zu\n", S->live.k, S->live.l1.c_str(), S->live.l2.c_str(), S->liveWhy.c_str(), S->adr, S->P.g.size());
     CHECK(S->liveOn && S->live.written && S->live.k == kb && hasT(es, "Put writing: ") && hasT(es, "2.0x ?") && hasT(es, "Call buying: ") && !hasT(es, "uts building") && hasT(es, "SPX since ") && !hasT(es, "PZ"));
-    {   std::ifstream f(flex + "OptionsProfile.status-ES-180-ESH7.txt"); std::stringstream b; b << f.rdbuf(); CHECK(b.str().find("LIVE,2.0.0,on,ok,Put writing: Moderate 2.0x ? | Call buying: Light 1.4x ?") != std::string::npos && b.str().find("Prism SPX 2 grids") != std::string::npos); }
+    {   std::ifstream f(flex + "OptionsProfile.status-ES-180-ESH7.txt"); std::stringstream b; b << f.rdbuf(); CHECK(b.str().find("LIVE,2.1.0,on,ok,Put writing: Moderate 2.0x ? | Call buying: Light 1.4x ?") != std::string::npos && b.str().find("Prism SPX 2 grids") != std::string::npos); }
     std::string logf; {   std::FILE* pp = popen(("ls " + flex + "LRA-OptReadMQ-ES-180-*.csv 2>/dev/null").c_str(), "r"); char b[300] = { 0 }; if (pp) { if (std::fgets(b, sizeof b, pp)) logf = b; pclose(pp); } while (!logf.empty() && logf.back() == '\n') logf.pop_back(); }
     auto lines = [&]() { std::ifstream f(logf); std::string l; int c = 0; while (std::getline(f, l)) ++c; return c; };
     CHECK(!logf.empty()); const int l0 = lines(); CHECK(l0 >= 1 && l0 <= 2); again(x, es, S); again(x, es, S); CHECK(lines() == l0 || lines() == l0 + 1);   // the same state is written once (the first one can wait 20 s for the file)
@@ -77,6 +77,14 @@ int main(int argc, char** argv)
     file(nk - 1500, 3000, 1000, 5000, -850, "SPX", false); again(x, es, S);
     {   const bool closed = nk % 86400 >= 54000 && (nk - 1500) % 86400 >= 53100; CHECK(closed || (hasT(es, "Puts building ?") && !hasT(es, "Put writing") && !hasT(es, "Call "))); }   // Prism 25 minutes old: MenthorQ's normal rows alone
     file(nk - 60, 3000, 1000, 5000, -850, "NDX", false); again(x, es, S); std::printf("  NDX: %s [%s] %s n %.0f\n", S->liveWhy.c_str(), S->live.l1.c_str(), S->live.l2.c_str(), S->live.n); CHECK(S->live.written);
+    {   // (2.8.0) the dealers line: the same file with a gamma row, an up wave shows none, a down wave does in market hours (the clock is the computer's: both cases)
+        auto gam = [&](const char* v) { std::string f = base; size_t e = f.rfind("\r\nOV"); e = f.find("\r\n", e + 2) + 2; std::time_t tt = (std::time_t)(nk - 60); struct tm g; gmtime_r(&tt, &g); char h[64]; std::snprintf(h, sizeof h, "PZG|%lld|%04d-%02d-%02d|%s\r\n", (nk - 60) % 86400, g.tm_year + 1900, g.tm_mon + 1, g.tm_mday, v); put(flex + "LRA-Dealer-ES.csv", f.substr(0, e) + h + f.substr(e)); };
+        gam("-0.4500"); again(x, es, S); CHECK(S->P.gam == -0.45 && !hasT(es, "Dealers") && hasT(es, "Puts building ?") && S->live.l3.empty());
+        mock::current = &es; const int hb = std::max(6, std::min(70, 79 - (int)((nk - tH) / 180))); es.bars[(size_t)hb].high = 7372.f; es.bars[(size_t)hb].low = 7350.f; es.bars[(size_t)hb - 5].high = 7386.75f;
+        bb::bbSet(bb::key("LRA_PBX_", es.symbol, es.seconds, es.chart), std::to_string(opfNowMs()) + "|-1,7386.75,7350," + std::to_string(es.bars[(size_t)hb].time) + ",x"); again(x, es, S);
+        const long long sod = nk % 86400; const bool rth = sod >= 30600 + 60 && sod <= 54000 - 60, out = sod < 30600 - 60 || sod > 54000 + 60; std::printf("  down wave: [%s] [%s] [%s] rth %d\n", S->live.l1.c_str(), S->live.l2.c_str(), S->live.l3.c_str(), rth ? 1 : 0);
+        CHECK(S->ctx.dir < 0 && S->live.dir < 0); if (rth) CHECK(hasT(es, "Dealers sell drops ?")); if (out) CHECK(!hasT(es, "Dealers"));
+        gam("0.1200"); again(x, es, S); if (rth) CHECK(hasT(es, "Dealers: no help") && !hasT(es, "sell drops")); if (out) CHECK(!hasT(es, "Dealers")); }
     std::remove(logf.c_str());
     std::remove((flex + "LRA-Dealer-ES.csv").c_str()); S->checkMs = S->liveMs = -100000; cyc(x, es);
     CHECK(S->src.empty() && S->top.ps.empty() && !hasT(es, "building") && hasT(es, "no MenthorQ options data"));

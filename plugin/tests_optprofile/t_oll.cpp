@@ -1,4 +1,4 @@
-// t_oll.cpp - OptLiveLogic.h 2.0.0: g++ -std=c++17 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I.. t_oll.cpp
+// t_oll.cpp - OptLiveLogic.h 2.1.0: g++ -std=c++17 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I.. t_oll.cpp
 #include "OptLiveLogic.h"
 #include <limits>
 static int fails = 0, n = 0;
@@ -65,6 +65,14 @@ int main()
         Mk w; w.add(at(12, 45), { 0, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0 }); w.add(at(13, 20), { 0, 2000, 0, 0, 0, 0, 0 }, { 0, 1000, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 1000, 0 }, { 0, 0, 0, 0, 0, -10, 0 });
         C(rd(w, 20, 1.5, NAN, 0, true, at(13, 22), -1, 7390, 7372).l1 == "Calls building" && rd(w, 20, 1.5, NAN, 0, true, at(13, 22), -1, 7390, 7372).l2 == "Put writing: Heavy 3.0x ?" && rd(w, 20, 1.5, NAN, 0, true, at(13, 22), -1, 7390, 7372).t2 == 1, "puts sold under price in a down wave: green"); C(rd(w, 0, 0, NAN, 0, true, at(13, 22), -1, 7390, 7372).l1 == "No new calls", "none"); }
     {   Mk m; m.src = "NDX"; m.pair(60, 32, 100, -20); C(rd(m).written && rd(m).aSide == 1, "NDX: 50 at the strike, 100 above"); m.src = "SPX"; C(!rd(m).written && rd(m).l2 == "Few calls", "SPX needs more"); }
+    {   // (2.1.0) the dealers line: a down wave, market hours, the future's own gamma at most 30 minutes old
+        auto g = [](const char* row, int dir, long long now, bool was = false, bool prism = false) { Mk m; if (prism) m.pair(3000, 1000, 5000, 850); oll::Feed F = Mk::parse(m.text() + row); return oll::build(F, dir, 7390, true, 5, 2, at(12, 48), 7372, 60, 0, now, NAN, 0, was); };
+        const char* s = "PZG|48000|2026-12-23|-0.4500\n"; oll::Read r = g(s, -1, at(13, 22)); C(r.ok && r.l3 == "Dealers sell drops ?" && r.t3 == -1 && r.l1 == "Calls building ?", r.l3.c_str()); C(g(s, 1, at(13, 22)).l3.empty(), "an up wave: no line");
+        C(g("PZG|48000|2026-12-23|-0.2000\n", -1, at(13, 22)).t3 == -1 && g("PZG|48000|2026-12-23|-0.1999\n", -1, at(13, 22)).l3 == "Dealers: no help" && g("PZG|48000|2026-12-23|-0.1999\n", -1, at(13, 22)).t3 == 0 && g("PZG|48000|2026-12-23|0.5\n", -1, at(13, 22)).l3 == "Dealers: no help", "-20%");
+        C(g("PZG|48000|2026-12-23|-0.1700\n", -1, at(13, 22), true).t3 == -1 && g("PZG|48000|2026-12-23|-0.1600\n", -1, at(13, 22), true).t3 == 0, "it stays to -17%"); C(g(s, -1, at(13, 50)).t3 == -1 && g(s, -1, at(13, 51)).l3.empty() && g(s, -1, at(13, 22) + 86400).l3.empty(), "30 minutes old, another day");
+        C(g("PZG|30000|2026-12-23|-0.4500\n", -1, at(8, 29)).l3.empty() && g("PZG|30000|2026-12-23|-0.4500\n", -1, at(8, 30)).t3 == -1 && g("PZG|53900|2026-12-23|-0.4500\n", -1, at(15, 0)).t3 == -1 && g("PZG|53900|2026-12-23|-0.4500\n", -1, at(15, 1)).l3.empty(), "market hours");
+        C(g(s, -1, at(13, 22), false, true).l3 == "Dealers sell drops ?" && !g(s, -1, at(13, 22), false, true).l2.empty(), "with the other two"); for (const char* b : { "PZG|48000|2026-12-23|-1.2\n", "PZG|48000|2026-12-23|x\n", "PZG|48000|2026-12-23|\n", "PZG|99999|2026-12-23|-0.4\n", "PZG|48000|2026-13-23|-0.4\n", "PZG|\n", "PZG|48000|2026-12-23|-0.4,1\n", "PZG|48000|2026-12-23|nan\n" }) C(g(b, -1, at(13, 22)).l3.empty(), b);
+        oll::Feed F = Mk::parse(std::string("PZQ|\nPZK|x\n") + s); C(F.bad && F.gam == -0.45, "a bad row beside it does not matter"); F.clear(); C(!std::isfinite(F.gam) && !F.bad, "cleared"); }
     {   // broken rows are never used
         Mk m; m.pair(3000, 1000); const std::string g = m.text(); C(Mk::parse(g).ok(), "good"); size_t full = 0;
         for (size_t cut = 0; cut < g.size(); ++cut) { const oll::Feed F = Mk::parse(g.substr(0, cut)); if (F.ok() && F.g.size() == 2) ++full; } C(full <= 1, "a cut file: at most the last number is short");
