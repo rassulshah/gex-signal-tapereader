@@ -390,15 +390,16 @@ void OptionsProfile::writeRead(OPState& S, long long nowMs)
     if (!rfl::fresh(*S.W, nk)) { none("the live options stopped " + (S.W->seen > 0 ? rfl::clock12(S.W->seen) : std::string("-"))); return; }
     if (!dl::sameContract(S.sym, S.W->und)) { none("the live options are on " + S.W->und); return; }
     dayRange(S, nk); const long long tEnd = (std::min(nk, S.W->seen + 60) / 60 + 1) * 60;
-    char sg[260]; std::snprintf(sg, sizeof sg, "%lld|%lld|%d|%.10g|%.10g|%lld|%.10g|%.6g|%lld", q.loads, S.W->seen, S.ctx.dir, S.ctx.org, S.ctx.ext, S.tExt, S.px, S.adr, tEnd); if (S.wOn && S.wSig == sg) return;
+    char sg[260]; std::snprintf(sg, sizeof sg, "%lld|%lld|%d|%.10g|%.10g|%lld|%.10g|%.6g|%lld|%.10g", q.loads, S.W->seen, S.ctx.dir, S.ctx.org, S.ctx.ext, S.tExt, S.px, S.adr, tEnd, S.out.fibC); if (S.wOn && S.wSig == sg) return;
     rfl::Wave w; w.dir = S.ctx.dir; w.org = S.ctx.org; w.ext = S.ctx.ext; w.tExt = S.tExt;
     // (review) the memory (a side stays down to 1.1x) is the last closed candle's read, as measured: made once a candle, from the minutes before it closed
+    const double far_ = S.out.ok && std::isfinite(S.out.fibC) ? S.out.fibC - w.dir * olp::FIB_TOL_ATR * S.atr : std::nan("");   // the range of the Options column's other badge
     if (S.wm.tExt != w.tExt || S.wm.dir != w.dir) { S.wm = owl::Mem(); S.wm.tExt = w.tExt; S.wm.dir = w.dir; }
     {   const long nb = getBarCount(); RTARRAY cl(barClose); RTARRAYI dt(barDateTime);
         if (S.iExt >= 0 && (long)cl.count >= nb && (long)dt.count >= nb) for (long i = std::max((long)S.iExt + 1, nb - 61); i <= nb - 2; ++i) {   // a chart opened later walks the same candles (60 at most)
             struct tm t; std::memset(&t, 0, sizeof t); getLocaltime((RTDATE)dt[i], &t); const long long ce = ovl::ctKey(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, (long long)t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec) / 60 * 60; const double cp = (double)cl[i];
-            if (ce > w.tExt && ce > S.wm.key_ && cp > 0 && S.W->seen >= ce) S.wm = owl::memOf(owl::build(*S.W, w, ce, cp, S.adr, S.wm), w, ce); } }
-    S.wr = owl::build(*S.W, w, tEnd, S.px, S.adr, S.wm); if (!S.wr.ok) { none(S.wr.why); return; }
+            if (ce > w.tExt && ce > S.wm.key_ && cp > 0 && S.W->seen >= ce) S.wm = owl::memOf(owl::build(*S.W, w, ce, cp, S.adr, S.wm, far_), w, ce); } }
+    S.wr = owl::build(*S.W, w, tEnd, S.px, S.adr, S.wm, far_); if (!S.wr.ok) { none(S.wr.why); return; }
     S.wOn = true; S.wWhy = "ok"; S.wSig = sg;
 }
 

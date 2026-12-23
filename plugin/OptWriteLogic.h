@@ -8,7 +8,8 @@
 //   strikes  the future's OWN options (the writing was measured there); PS / CR on the Options column stay MenthorQ's SPX / NDX
 //   bars     C = calls: green bought, red sold; P = puts: green sold, red bought (green is always bullish). Length = contracts since the extreme, against the biggest shown
 //   key      the defended strike (up wave: the most put interest at / under price inside the pullback; down wave: calls) = ReinforceLogic's rule, measured on 54 days
-//   far      the other side's strike: the most interest from price to half a normal day beyond it
+//   far      the other side's strike, where the Options column has its CR (a down wave: PS): the most interest beyond price inside the wave, from the 38.2% of the
+//            counter move on (farFrom) to the extreme; nothing there = from price to half a normal day beyond it (the range that was tested)
 //   codes    PW / CW puts / calls written, PB / CB bought: only new contracts (2%+ of the interest at the extreme AND today's volume over the open interest) and one side
 //            1.2x+ (kept to 1.1x); else only the ratio
 //   answer   new writing at the key strike = "Bullish: reinforced ?" (a down wave "Bearish: reinforced ?"), green / red in ES and NQ (held 62 of 96, 65%, 50% normal), white in
@@ -48,7 +49,7 @@ inline std::string words(const Side& d)
 inline int sideOf(double x, int was) { return x >= (was > 0 ? rfl::KEEP_X : rfl::WRITE_X) - 1e-9 ? 1 : x <= 1 / (was < 0 ? rfl::KEEP_X : rfl::WRITE_X) + 1e-9 ? -1 : 0; }
 
 // only the minutes before tEnd (Central key, a full minute); price and adr (a normal day's range, points) at that moment
-inline Read build(const rfl::Feed& F, const rfl::Wave& Wv, long long tEnd, double price, double adr, const Mem& was)
+inline Read build(const rfl::Feed& F, const rfl::Wave& Wv, long long tEnd, double price, double adr, const Mem& was, double farFrom = std::nan(""))
 {
     Read R; R.dir = Wv.dir;
     if (Wv.tExt >= tEnd && rfl::okWave(Wv) && F.ok) { R.ok = R.atExt = true; R.why.clear(); R.v = Wv.dir > 0 ? "At the high: no pullback yet" : "At the low: no pullback yet"; return R; }   // (review) the extreme is the forming candle
@@ -63,7 +64,9 @@ inline Read build(const rfl::Feed& F, const rfl::Wave& Wv, long long tEnd, doubl
     R.ok = true; R.why.clear(); R.key.put = A == 0; R.far.put = B == 0;
     if (std::isfinite(K.k)) { for (size_t i = 0; i < n; ++i) if (std::fabs(F.k[i] - K.k) < 1e-9) R.key.i = (int)i; R.key.x = K.x; R.key.few = K.few; R.key.isNew = K.isNew; R.key.lead = K.side; }
     {   const std::vector<double>& o = B == 0 ? F.op : F.oc; const double reach = 0.5 * (adr > 0 ? adr : 0.009 * price); double best = 0;
-        for (size_t i = 0; i < n; ++i) { const double g = Wv.dir * (F.k[i] - price), q = o[i] + v[B][i]; if (g < -1e-9 || g > reach || (int)i == R.key.i) continue; if (q > best) { best = q; R.far.i = (int)i; } }
+        for (int pass = std::isfinite(farFrom) ? 0 : 1; pass < 2 && R.far.i < 0; ++pass) for (size_t i = 0; i < n; ++i) { const double g = Wv.dir * (F.k[i] - price), q = o[i] + v[B][i]; if (g < -1e-9 || (int)i == R.key.i) continue;
+            if (pass == 0 ? Wv.dir * (F.k[i] - farFrom) < -1e-9 || Wv.dir * (F.k[i] - Wv.ext) > 1e-9 : g > reach) continue;
+            if (q > best) { best = q; R.far.i = (int)i; } }
         if (R.far.i >= 0) { const size_t i = (size_t)R.far.i; const Flow& f = B == 0 ? R.s[i].p : R.s[i].c; R.far.x = (f.sold + 1) / (f.bought + 1); R.far.few = f.n < L.nKey;
             R.far.isNew = (v[B][i] - v0[B][i]) / std::max(1.0, o[i] + v0[B][i]) >= rfl::NEW_SHARE && v[B][i] >= std::max(1.0, o[i]);
             if (!R.far.few) R.far.lead = sideOf(R.far.x, same && std::isfinite(was.kFar) && std::fabs(was.kFar - F.k[i]) < 1e-9 ? was.far : 0); } }
