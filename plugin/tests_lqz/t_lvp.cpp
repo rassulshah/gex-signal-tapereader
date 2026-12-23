@@ -41,7 +41,8 @@ int main() {
     CHECK(o.gap == 72, "rows 72 px apart");
     // amounts: puts at / below price, calls above
     CHECK(textAt(o, "32k", yOf(7400)) && textAt(o, "32k", yOf(7400))->col == lvp::C_PUT, "7400: puts 31.6k (OI 22,818 + today 8,827), green, \"32k\" beside mV,OI");
-    CHECK(textAt(o, "7,007", yOf(7410)) && textAt(o, "7,007", yOf(7410))->col == lvp::C_PUT, "7410 (under 7410.50): puts");
+    {   double pI = 0, cI = 0; for (size_t q = 0; q < G.k.size(); ++q) if (std::fabs(G.k[q] - 7410) < 1e-6) { pI = G.oiP[q] + G.put[q]; cI = G.oiC[q] + G.vol[q] - G.put[q]; }
+        const std::string ct = lvp::amountText(cI); CHECK(pI < cI && !textAt(o, "7,007", yOf(7410)) && textAt(o, ct.c_str(), yOf(7410)) && textAt(o, ct.c_str(), yOf(7410))->col == lvp::C_CALL, "7410 (under 7410.50): the longer bar is the calls (1.1.2)"); }
     CHECK(textAt(o, "6,918", yOf(7415)) && textAt(o, "6,918", yOf(7415))->col == lvp::C_CALL, "7415: calls 6,918, red");
     CHECK(textAt(o, "8.1k", yOf(7420)) && !textAt(o, "8,146", yOf(7420)), "7420: calls 8,146, short beside the wide mV,OI (1.1.1)");
     // PS / CR: every qualifying key level (his pick) vs the strikes NEAR price (KeyOptLogic 1.1.0, his 18:01 pick): only the 7400 wall

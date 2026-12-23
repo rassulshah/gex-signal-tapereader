@@ -28,7 +28,7 @@
 
 namespace olp {
 
-static const char* const VERSION = "1.5.0";   // (1.5.0, Rassul 2026-12-23 08:40 CT "make sure you calculate the badges correctly") the badge ratio = against the AVERAGE strike within one normal day of price (as KeyOptLogic 1.4.0; the median over 8 strike steps was 1 - 5 contracts in NQ and HG: "207x"). was "1.4.0"   // (1.4.0, 2026-12-22 Rassul 09:52 CT "how can this be PS .. look at the bar", 09:55 "review the code , it
+static const char* const VERSION = "1.5.1";   // (1.5.1, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the LONGER bar, in its colour (a PS / CR badge keeps its own side); the badge ratio goes above the badge where it does not fit below. was "1.5.0"   // (1.5.0, Rassul 2026-12-23 08:40 CT "make sure you calculate the badges correctly") the badge ratio = against the AVERAGE strike within one normal day of price (as KeyOptLogic 1.4.0; the median over 8 strike steps was 1 - 5 contracts in NQ and HG: "207x"). was "1.4.0"   // (1.4.0, 2026-12-22 Rassul 09:52 CT "how can this be PS .. look at the bar", 09:55 "review the code , it
 // should be looking for the most put interest int he retracement") the OTHER badge (PS in a down wave, CR in an up wave) was the strike with the most
 // contracts ADDED since the extreme, however small (ES 9:52: PS 7355, 3,064 puts, +607). Now both badges follow the one rule: the most TOTAL
 // interest (OI + traded today) in the 38.2% - 100% retracement of the move it supports. PS in a down wave = the bounce from the low to its
@@ -137,6 +137,8 @@ inline std::string keyRatioText(const Out& o, int i)
 }
 // the number at the row: the support side's interest
 inline double sideInt(const Row& r, int dir) { return dir < 0 ? callInt(r) : putInt(r); }
+// (1.5.1) which bar the number beside a row belongs to: a badge its own side, any other row the longer bar (even: the wave's support side)
+inline bool numIsPut(const Out& o, int i) { if (i == o.ps) return true; if (i == o.cr) return false; const Row& r = o.rows[(size_t)i]; const double p = putInt(r), c = callInt(r); return p != c ? p > c : o.dir > 0; }
 
 inline std::string strikeText(double k) { char b[24]; if (std::fabs(k - std::round(k)) < 1e-6) std::snprintf(b, sizeof b, "%.0f", k); else { std::snprintf(b, sizeof b, "%.4f", k); std::string s = b; while (!s.empty() && s.back() == '0') s.pop_back(); if (!s.empty() && s.back() == '.') s.pop_back(); return s; } return b; }
 
@@ -387,7 +389,7 @@ inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const st
         const int wcO = (int)std::lround(BAR_W * r.callOI / mx), wcV = (int)std::lround(BAR_W * r.callVol / mx), wpO = (int)std::lround(BAR_W * r.putOI / mx), wpV = (int)std::lround(BAR_W * r.putVol / mx);
         rect(bx, y - h - 1, bx + wcO, y - 1, C_CALL_OI); rect(bx + wcO, y - h - 1, bx + wcO + wcV, y - 1, C_CALL);
         rect(bx, y + 1, bx + wpO, y + h + 1, C_PUT_OI); rect(bx + wpO, y + 1, bx + wpO + wpV, y + h + 1, C_PUT);
-        const bool putSide = i == o.ps || (o.dir > 0 && i != o.cr);   // (1.4.0, Rassul "look at the bar") a badge's number is its own side's
+        const bool putSide = numIsPut(o, i);   // (1.5.1) the longer bar; (1.4.0, Rassul "look at the bar") a badge's number is its own side's
         std::string tg = txt ? tags(r) : std::string(); const double amt = putSide ? putInt(r) : callInt(r);
         if (txt) text(numX, y + (putSide ? 3 : -3), r.mV && r.mOI ? shortAmount(amt) : ovl::amountText(amt), putSide ? C_PUT : C_CALL, false, 0, fs);   // beside the wide "mV,OI": "1.2k"
         if (oneTag) { const size_t nl0 = tg.find('\n'); if (nl0 != std::string::npos) tg.erase(nl0); }
@@ -399,7 +401,8 @@ inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const st
             // (1.3.0, Rassul 10:31 "put the ratio below the PS badge") the key badge's ratio to the typical strike, under it in its colour
             // (only when the rows are 26+ px apart, so it never sits on the next row)
             const std::string rt = keyRatioText(o, i);
-            if (!rt.empty() && !oneTag) text((badgeL + badgeR) / 2, y + 16, rt, ps ? C_PUT : C_CALL, true, 2, fs); }
+            int ry = y + 16; if (y + 24 > bot || !keep(badgeL - 4, y + 8, badgeR + 4, y + 25)) ry = gap >= 46 || o.ps < 0 || o.cr < 0 || std::abs(o.ps - o.cr) != 1 ? y - 16 : -1;   // (1.5.1) his ES chart: the HOD / LOD table cut the "1.8x" under PS
+            if (!rt.empty() && !oneTag && ry > 0) text((badgeL + badgeR) / 2, ry, rt, ps ? C_PUT : C_CALL, true, 2, fs); }
         if (txt) text(strikeR, y, strikeText(r.k), C_MUT, false, 1, fs);
         ++d.shown;
     }

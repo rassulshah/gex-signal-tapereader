@@ -38,7 +38,7 @@
 
 namespace lvp {
 
-static const char* const VERSION = "1.1.1";   // was "1.0.0"
+static const char* const VERSION = "1.1.2";   // (1.1.2, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the longer bar, in its colour, as the Options Profile (a PS / CR badge keeps its own side). was "1.1.1", was "1.0.0"
 static const int PROF_W = 150;      // the mirrored Options Profile part (badge, tags, amount, bars) at full width
 static const int MIN_W = 220;       // narrower than this: the host keeps the 2.97.0 badge column (review 1.2: under ~215 px most names do not fit)
 static const int BAR_W = 44, BAR_H = 6, BADGE_W = 22, HEAD_H = 40;
@@ -207,7 +207,7 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
         if (wpO > 0) add(0, barR - wpO, y + 1, barR, y + h + 1, C_PUT_OI, C_PUT_OI, false, in.fs, 0, "");
         if (wpV > 0) add(0, barR - wpO - wpV, y + 1, barR - wpO, y + h + 1, C_PUT, C_PUT, false, in.fs, 0, "");
         if (!txt) continue;
-        const bool putSide = wl ? wl->ps : r.below;   // (1.1.0) a PS / CR row shows its own side's amount (it keeps its side within 0.2 step of price)
+        const bool putSide = wl ? wl->ps : r.putI != r.callI ? r.putI > r.callI : r.below;   // (1.1.2) the longer bar; (1.1.0) a PS / CR row shows its own side's amount (it keeps its side within 0.2 step of price)
         const size_t amtAt = o.items.size(); const double amt = putSide ? r.putI : r.callI;
         add(1, amtR, y + (putSide ? 3 : -3), 0, 0, putSide ? C_PUT : C_CALL, 0, false, in.fs, 1, amountText(amt));
         std::vector<std::string> tg; if (wl && kol::vOverOi(*wl)) ++o.voi;   // (2026-12-22) V>OI: counted for the status file, no longer drawn (true nearly everywhere)
