@@ -13,10 +13,9 @@
 //   column   [L, R] right of the Liquidity column, left of the price axis (the Limit Profile's Key Levels slot)
 //   header   a dot (green = MenthorQ grid fresh) + "Levels" centred, "MenthorQ <grid time>" under it
 //   rows     every MenthorQ strike whose price (strike + the chart's contract offset) is inside the band: from price outward (left to right)
-//            [key level names][PS / CR badge (one of each, 1.1.0), ratio under it][tags][amount][bars <- anchored at the right edge, pointing toward price].
+//            [key level names][PS / CR badge (one of each, 1.1.0), ratio under it][tags][bars <- anchored at the right edge, pointing toward price].
 //            No strike number - the price axis shows it.
 //   bars     calls above the row, puts below; dark = open interest (the bar's base), bright = traded today (the tip); one scale for the column
-//   amount   the side the strike is on: puts (green) at / below price, calls (red) above
 //   tags     mOI on the strike with the most open interest on each side (puts below price, calls above), mV the same for today's volume, both on
 //            one strike = "mV,OI"; line 2: mG on the strike with the biggest net
 //            GEX (max gamma). (V>OI until 2026-12-22: true on nearly every strike with 0DTE volume)
@@ -38,8 +37,8 @@
 
 namespace lvp {
 
-static const char* const VERSION = "1.1.2";   // (1.1.2, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the longer bar, in its colour, as the Options Profile (a PS / CR badge keeps its own side). was "1.1.1", was "1.0.0"
-static const int PROF_W = 150;      // the mirrored Options Profile part (badge, tags, amount, bars) at full width
+static const char* const VERSION = "1.2.0";   // (1.2.0, Rassul 2026-12-23 19:06 CT "keep the tags , get rid of the amounts", 19:54 "this will be our base line") no amount: the badge and the tags sit next to the bars, the names get its room. was "1.1.2": (1.1.2, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the longer bar, in its colour, as the Options Profile (a PS / CR badge keeps its own side). was "1.1.1", was "1.0.0"
+static const int PROF_W = 123;      // the mirrored Options Profile part (badge, tags, bars) at full width (150 with the amounts, until 1.1.2)
 static const int MIN_W = 220;       // narrower than this: the host keeps the 2.97.0 badge column (review 1.2: under ~215 px most names do not fit)
 static const int BAR_W = 44, BAR_H = 6, BADGE_W = 22, HEAD_H = 40;
 static const unsigned C_PUT_OI = 0x00166534, C_PUT = 0x0022C55E, C_CALL_OI = 0x007F1D1D, C_CALL = 0x00EF4444, C_TXT = 0x00E6E8EB,
@@ -79,15 +78,6 @@ struct Out {
 };
 
 inline std::string ratioText(double r) { char b[24]; std::snprintf(b, sizeof b, "%.1fx", std::floor(r * 10.0 + 0.5) / 10.0); return b; }
-inline std::string amountText(double v)   // = ovl::amountText: "153k" from 100,000 up (SPX: 2026-12-22 15:46, "153.3k" ran into the tags), "17.8k" from 10,000, "4,486" below
-{
-    char b[32]; const long long n = (long long)std::llround(v);
-    if (n >= 999500) { std::snprintf(b, sizeof b, "%.1fM", (double)n / 1000000.0); return b; }
-    if (n >= 99950) { std::snprintf(b, sizeof b, "%.0fk", (double)n / 1000.0); return b; }
-    if (n >= 10000) { std::snprintf(b, sizeof b, "%.1fk", (double)n / 1000.0); return b; }
-    if (n >= 1000) { std::snprintf(b, sizeof b, "%lld,%03lld", n / 1000, n % 1000); return b; }
-    std::snprintf(b, sizeof b, "%lld", n < 0 ? 0 : n); return b;
-}
 // a merged name for the badge: the first name, "+" when more ("PFH/PDH/VAH/PWH" -> "PFH+"); more chips on the row add the "+" too
 inline std::string shortName(const std::string& first, bool moreChips)
 {
@@ -189,12 +179,11 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
             const double da = std::fabs(lv[a].px - kp), db = std::fabs(lv[b].px - kp);
             if (std::fabs(da - db) > 1e-9) return da < db;
             return lv[a].px > lv[b].px; }); }
-    // geometry (left to right, from price outward): names [L+4, xP-4) | badge [xP, xP+BADGE_W] | tags | amount (right-aligned) | bars <- R-6
+    // geometry (left to right, from price outward): names [L+4, xP-4) | badge [xP, xP+BADGE_W] | tags | bars <- R-6
     int profW = std::min(PROF_W, W - 4), nw = W - profW;
     if (nw < 40) { nw = std::min(40, W / 3); profW = W - nw; }
     const int xP = in.L + nw, bL = xP, bR = xP + BADGE_W, tagX = bR + 1;   // (1.1.1) was + 4: IRT draws left text about 4 px further right
-    const int barR = in.R - 6, barW = std::max(20, std::min(BAR_W, profW - (BADGE_W + 4 + 30 + 4 + 36 + 6 + 6)));
-    const int amtR = barR - barW - 5;
+    const int barR = in.R - 6, barW = std::max(20, std::min(BAR_W, profW - (BADGE_W + 4 + 40 + 6 + 6)));
     // the rows
     for (size_t j = 0; j < rows.size(); ++j) {
         const Row& r = rows[j]; const int y = r.y; const kol::Chip* wl = wallOf[j];
@@ -207,17 +196,11 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
         if (wpO > 0) add(0, barR - wpO, y + 1, barR, y + h + 1, C_PUT_OI, C_PUT_OI, false, in.fs, 0, "");
         if (wpV > 0) add(0, barR - wpO - wpV, y + 1, barR - wpO, y + h + 1, C_PUT, C_PUT, false, in.fs, 0, "");
         if (!txt) continue;
-        const bool putSide = wl ? wl->ps : r.putI != r.callI ? r.putI > r.callI : r.below;   // (1.1.2) the longer bar; (1.1.0) a PS / CR row shows its own side's amount (it keeps its side within 0.2 step of price)
-        const size_t amtAt = o.items.size(); const double amt = putSide ? r.putI : r.callI;
-        add(1, amtR, y + (putSide ? 3 : -3), 0, 0, putSide ? C_PUT : C_CALL, 0, false, in.fs, 1, amountText(amt));
         std::vector<std::string> tg; if (wl && kol::vOverOi(*wl)) ++o.voi;   // (2026-12-22) V>OI: counted for the status file, no longer drawn (true nearly everywhere)
         if (moiRow || mvRow) tg.push_back(moiRow && mvRow ? "mV,OI" : mvRow ? "mV" : "mOI");
         o.moi += moiRow; o.mv += mvRow;
         if (mgRow) { tg.push_back("mG"); ++o.mg; }
         if (oneTag && tg.size() > 1) tg.resize(1);
-        int tgR = 0; for (const std::string& q : tg) tgR = std::max(tgR, tagX + tw(q, in.fs, false));
-        if (tgR > 0 && amt >= 1000 && tgR + 8 > amtR - tw(o.items[amtAt].s, in.fs, false)) {   // (2026-12-22) "45.9k" beside a wide tag: "46k"; (1.1.1, Rassul 2026-12-23 08:57 his NQ chart: "1,207" ran into "mV,OI") "1.2k"
-            char b[32]; std::snprintf(b, sizeof b, amt >= 999500 ? "%.0fM" : amt < 9950 ? "%.1fk" : "%.0fk", amt / (amt >= 999500 ? 1000000.0 : 1000.0)); o.items[amtAt].s = b; }
         if (tg.size() == 1) add(1, tagX, y, 0, 0, C_TXT, 0, false, in.fs, 0, tg[0]);
         else if (tg.size() == 2) { add(1, tagX, y - 6, 0, 0, C_TXT, 0, false, in.fs, 0, tg[0]); add(1, tagX, y + 7, 0, 0, C_TXT, 0, false, in.fs, 0, tg[1]); }
         if (wl) { const kol::Chip& c = *wl; const unsigned cc = c.ps ? C_PUT : C_CALL;

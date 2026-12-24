@@ -39,12 +39,8 @@ int main() {
     CHECK(textAt(o, "Levels", 12) && textAt(o, "MenthorQ 2:33 PM", 29), "header: Levels + the grid time");
     CHECK(o.rows == 9, "rows: the strikes 7380 .. 7420 (7425 sits on the header)");
     CHECK(o.gap == 72, "rows 72 px apart");
-    // amounts: puts at / below price, calls above
-    CHECK(textAt(o, "32k", yOf(7400)) && textAt(o, "32k", yOf(7400))->col == lvp::C_PUT, "7400: puts 31.6k (OI 22,818 + today 8,827), green, \"32k\" beside mV,OI");
-    {   double pI = 0, cI = 0; for (size_t q = 0; q < G.k.size(); ++q) if (std::fabs(G.k[q] - 7410) < 1e-6) { pI = G.oiP[q] + G.put[q]; cI = G.oiC[q] + G.vol[q] - G.put[q]; }
-        const std::string ct = lvp::amountText(cI); CHECK(pI < cI && !textAt(o, "7,007", yOf(7410)) && textAt(o, ct.c_str(), yOf(7410)) && textAt(o, ct.c_str(), yOf(7410))->col == lvp::C_CALL, "7410 (under 7410.50): the longer bar is the calls (1.1.2)"); }
-    CHECK(textAt(o, "6,918", yOf(7415)) && textAt(o, "6,918", yOf(7415))->col == lvp::C_CALL, "7415: calls 6,918, red");
-    CHECK(textAt(o, "8.1k", yOf(7420)) && !textAt(o, "8,146", yOf(7420)), "7420: calls 8,146, short beside the wide mV,OI (1.1.1)");
+    // (1.2.0) no amounts: every row text is a tag, a badge or a ratio
+    {   int num = 0; for (const lvp::Item& it : o.items) if (it.k == 1 && it.t > 70) { bool n = !it.s.empty(); for (char c : it.s) if (!std::isdigit((unsigned char)c) && c != ',' && c != '.' && c != 'k' && c != 'M') n = false; num += n; } CHECK(num == 0, "no amount beside the bars"); }
     // PS / CR: every qualifying key level (his pick) vs the strikes NEAR price (KeyOptLogic 1.1.0, his 18:01 pick): only the 7400 wall
     CHECK(o.ps == 1 && o.cr == 0, "one PS (AsiaHI), no CR: the other levels sit on ordinary strikes (1.0-1.3x near price)");
     CHECK(textAt(o, "PS", yOf(7400)) && textAt(o, "5.0x", yOf(7400) + 16, 2), "AsiaHI's PS 5.0x on 7400 (31.6k v the average strike near price), the ratio under the badge");
@@ -71,7 +67,7 @@ int main() {
     CHECK(P["G2"].y == yOf(7410) && P["PHL"].y == yOf(7405) && P["LonLO"].y == yOf(7390) && P["ONH+"].y == yOf(7420) && P["PFH+"].y == yOf(7385), "each level on its nearest strike row (no PS / CR strike now)");
     CHECK(P["AsiaHI"].x < P["CR+"].x && P["CR+"].tickX == in.L + 4, "a key level before a gamma outline; every tick ends at the row's first badge");
     bool allOn = true, inside = true, overl = false;
-    for (size_t i = 0; i < lv.size(); ++i) { const lvp::Pos& a = o.pos[i]; if (!a.on) allOn = false; if (a.x < in.L + 4 || a.x + a.w > in.L + 100 - 4) inside = false;
+    for (size_t i = 0; i < lv.size(); ++i) { const lvp::Pos& a = o.pos[i]; if (!a.on) allOn = false; if (a.x < in.L + 4 || a.x + a.w > in.L + 127 - 4) inside = false;
         for (size_t j = i + 1; j < lv.size(); ++j) { const lvp::Pos& b = o.pos[j]; if (a.on && b.on && std::abs(a.y - b.y) < in.bh && a.x < b.x + b.w && b.x < a.x + a.w) overl = true; } }
     CHECK(allOn && inside && !overl && o.hidden == 0 && o.moved == 0, "all 9 names shown, inside the names area, none overlapping");
     // geometry: bars anchored at R - 6 pointing left, never past the amount; everything inside the column
@@ -82,7 +78,7 @@ int main() {
     CHECK(barsRight && inCol, "bars end at the right edge - 6, nothing outside the column");
     {   int sumC = 0, sumP = 0; for (const lvp::Item& it : o.items) if (it.k == 0 && it.t > 60 && std::abs(it.b - (yOf(7400) - 1)) <= 1) sumC += it.r - it.l;
         for (const lvp::Item& it : o.items) if (it.k == 0 && it.t > 60 && std::abs(it.t - (yOf(7400) + 1)) <= 1) sumP += it.r - it.l;
-        CHECK(sumP >= 41 && sumP <= 42 && sumC >= 39 && sumC <= 42, "7400: the puts bar is the full scale (31.6k), calls 30.6k a little shorter"); }
+        CHECK(sumP >= 43 && sumP <= 44 && sumC >= 41 && sumC <= 44, "7400: the puts bar is the full scale (31.6k), calls 30.6k a little shorter"); }
     {   bool okOrder = true; for (const lvp::Item& it : o.items) if (it.k == 0 && it.fill == lvp::C_CALL && it.t > 60 && it.b - it.t <= lvp::BAR_H) { bool hasOi = false;
             for (const lvp::Item& d : o.items) if (d.k == 0 && d.fill == lvp::C_CALL_OI && d.t == it.t && d.l == it.r) hasOi = true;
             if (it.r - it.l > 0 && !hasOi && it.r != in.R - 6) okOrder = false; }
@@ -131,7 +127,7 @@ int main() {
         const lvp::Out q = lvp::layout(in, many, yOf, tw); int on = 0, own = 0, plus = 0; for (const lvp::Pos& p : q.pos) { on += p.on; own += p.on && !p.merged; plus += p.plus; }
         CHECK(on == 6 && q.hidden == 0, "(review 1.1) six long names on one row: none dropped");
         CHECK(own >= 1 && own < 6 && plus == 1 && q.namesCut == 6 - own, "the ones that fit as badges, the rest merged into the last one's \"+\"");
-        int right = 0; for (const lvp::Pos& p : q.pos) if (p.on && !p.merged) right = std::max(right, p.x + p.w); CHECK(right <= in.L + 100 - 4, "the \"+\" badge stays in the names area"); }
+        int right = 0; for (const lvp::Pos& p : q.pos) if (p.on && !p.merged) right = std::max(right, p.x + p.w); CHECK(right <= in.L + 127 - 4, "the \"+\" badge stays in the names area"); }
     // (review 1.3) dense rows with a push cap: a name never sits far from its row - it joins the badge above
     {   auto yD = [](double p) { return (int)std::lround(30 + (7600 - p) / (7600 - 7200) * 680); }; lvp::In d = in; d.maxPush = 2 * (in.bh + 1);
         const lvp::Out q = lvp::layout(d, lv, yD, tw); int far = 0, on = 0;
@@ -146,7 +142,7 @@ int main() {
         CHECK(!zero && !outB, "no zero-width bar; every row text inside the band"); }
     {   lvp::In b = in; b.R = b.L + 210; CHECK(lvp::layout(b, lv, yOf, tw).why == "column too narrow", "(review 1.2) a 210 px column: the old badges"); }
     CHECK(lvp::shortName("PFH/PDH/VAH/PWH", false) == "PFH+" && lvp::shortName("LonLO", true) == "LonLO+" && lvp::shortName("AsiaHI", false) == "AsiaHI", "badge names");
-    CHECK(lvp::ratioText(9.95) == "10.0x" && lvp::ratioText(1.449) == "1.4x" && lvp::amountText(31645) == "31.6k" && lvp::amountText(6357) == "6,357", "texts");
+    CHECK(lvp::ratioText(9.95) == "10.0x" && lvp::ratioText(1.449) == "1.4x", "texts");
     // (1.1.0) both walls on screen: exactly one PS and one CR badge, whatever the key levels; a long name never leaves the column
     {   lvp::In b = in; auto yW = [](double p) { return (int)std::lround(90 + (7455 - p) / 80 * 600); }; const lvp::Out q = lvp::layout(b, lv, yW, tw);
         CHECK(q.ok && q.ps == 1 && q.cr == 1 && countText(q, "PS") == 1 && countText(q, "CR") == 1 && textAt(q, "CR", yW(7450)) && textAt(q, "PS", yW(7400)), "zoomed out to 7450: one PS, one CR");
@@ -161,10 +157,9 @@ int main() {
         auto tws = [](const std::string& t, int, bool) { double w = 0; for (char c : t) w += c == '.' || c == ',' ? 3.5 : c == 'I' ? 4 : c >= '0' && c <= '9' ? 7 : c == 'm' || c == 'M' ? 10 : c == 'O' ? 9 : 8; return (int)std::ceil(w); };
         auto yS = [](double p) { return (int)std::lround(90 + (7404 - p) / 56 * 620); };
         lvp::In b = in; b.G = &gs; b.off = 0; b.last = 7390; b.head.clear(); const kol::Walls w = kol::walls(gs, {}, 7390); b.ps = w.ps.c; b.cr = w.cr.c;
-        const lvp::Out q = lvp::layout(b, std::vector<lvp::Lvl>(), yS, tws); int amts = 0, bad = 0; bool shortK = false;
-        for (const lvp::Item& a : q.items) if (a.k == 1 && a.align == 1) { ++amts; if (a.s == "46k") shortK = true;
-            for (const lvp::Item& t : q.items) if (t.k == 1 && t.align == 0 && (t.s == "mV" || t.s == "mV,OI" || t.s == "mOI" || t.s == "mG") && std::abs(t.t - a.t) < 14 && t.l + tws(t.s, 10, false) + 3 > a.l - tws(a.s, 10, false)) ++bad; }
-        CHECK(q.ok && amts == 11 && q.mv == 2 && q.mg == 1 && q.moi == 2 && bad == 0, "no amount touches a tag"); (void)shortK; }
+        for (int W : { 224, 250, 280, 330 }) { b.R = b.L + W; const lvp::Out q = lvp::layout(b, std::vector<lvp::Lvl>(), yS, tws); int bad = 0, tags = 0, barL = b.R; for (const lvp::Item& a : q.items) if (a.k == 0 && a.t > 60 && a.b - a.t <= lvp::BAR_H) barL = std::min(barL, a.l);
+            for (const lvp::Item& a : q.items) if (a.k == 1 && a.align == 0 && (a.s == "mV" || a.s == "mV,OI" || a.s == "mOI" || a.s == "mG")) { ++tags; if (a.l + 4 + tws(a.s, 10, false) + 2 > barL) { ++bad; std::printf("  W %d tag %s l %d barL %d R %d\n", W, a.s.c_str(), a.l, barL, b.R); } }   // IRT draws left text about 4 px further right
+            CHECK(q.ok && tags >= 3 && q.mv == 2 && q.mg == 1 && q.moi == 2 && bad == 0, "no tag touches the bars"); } }
     std::printf("t_lvp: %d pass, %d fail\n", pass, fail);
     return fail ? 1 : 0;
 }

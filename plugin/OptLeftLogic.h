@@ -7,8 +7,7 @@
 // 17:35 "can you build the option profile we have so far ?" (mockup put-support-options.html, View 1).
 //   header   "Options" / "since <the wave's extreme candle, h:mm AM>"
 //   rows     every strike on the chart (1.5.5; until then only those inside the wave, one strike step past either end): two bars, calls above (dark red = open interest,
-//            red = traded today), puts below (dark green = open interest, green = traded today), one scale for the whole profile; the number
-//            = the support side's interest (open interest + traded today: puts in an up wave, calls in a down wave)
+//            red = traded today), puts below (dark green = open interest, green = traded today), one scale for the whole profile
 //   tags     (1.5.5) as the Levels Profile, over the strikes on screen: mOI = the most open interest, mV = the most traded today (puts at / below price, calls above); both on one strike = "mV,OI";
 //            mG = the biggest |net GEX| (line 2). One strike each. (V>OI until 2026-12-22)
 //   badges   PS = the most put interest (OI + today) in the retracement of the move up, at / below price; CR = the most call interest in the
@@ -28,7 +27,7 @@
 
 namespace olp {
 
-static const char* const VERSION = "1.6.0";   // (1.6.0, Rassul 2026-12-23 14:42 CT) a PS / CR needs 1.0x; nothing in this move reaches it: the bigger move before it. (1.5.5, Rassul 2026-12-23 13:19 CT "where are the rest of the strikes ?") every strike on the chart is a row (was: only those inside the wave); mOI / mV / mG and the bar scale over the strikes on screen, as the Levels Profile; the PS / CR rule is unchanged. (1.5.3, 2026-12-23 review) the closing grid also after a noon close and over a holiday (ovl::closedGrid); a candle without a close ends the zone's run. (1.5.2: 1.5.2, Rassul 2026-12-23 10:49 CT "the call resistance zone doesnt extend") the zone runs to the last candle while it holds: a candle that closed through it earlier no longer ends it. (1.5.1, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the LONGER bar, in its colour (a PS / CR badge keeps its own side); the badge ratio goes above the badge where it does not fit below. was "1.5.0"   // (1.5.0, Rassul 2026-12-23 08:40 CT "make sure you calculate the badges correctly") the badge ratio = against the AVERAGE strike within one normal day of price (as KeyOptLogic 1.4.0; the median over 8 strike steps was 1 - 5 contracts in NQ and HG: "207x"). was "1.4.0"   // (1.4.0, 2026-12-22 Rassul 09:52 CT "how can this be PS .. look at the bar", 09:55 "review the code , it
+static const char* const VERSION = "1.7.0";   // (1.7.0, Rassul 2026-12-23 19:06 CT "keep the tags , get rid of the amounts", 19:54 "this will be our base line") bars, tags, badge, strike: no number beside the bars. was "1.6.0": (1.6.0, Rassul 2026-12-23 14:42 CT) a PS / CR needs 1.0x; nothing in this move reaches it: the bigger move before it. (1.5.5, Rassul 2026-12-23 13:19 CT "where are the rest of the strikes ?") every strike on the chart is a row (was: only those inside the wave); mOI / mV / mG and the bar scale over the strikes on screen, as the Levels Profile; the PS / CR rule is unchanged. (1.5.3, 2026-12-23 review) the closing grid also after a noon close and over a holiday (ovl::closedGrid); a candle without a close ends the zone's run. (1.5.2: 1.5.2, Rassul 2026-12-23 10:49 CT "the call resistance zone doesnt extend") the zone runs to the last candle while it holds: a candle that closed through it earlier no longer ends it. (1.5.1, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the LONGER bar, in its colour (a PS / CR badge keeps its own side); the badge ratio goes above the badge where it does not fit below. was "1.5.0"   // (1.5.0, Rassul 2026-12-23 08:40 CT "make sure you calculate the badges correctly") the badge ratio = against the AVERAGE strike within one normal day of price (as KeyOptLogic 1.4.0; the median over 8 strike steps was 1 - 5 contracts in NQ and HG: "207x"). was "1.4.0"   // (1.4.0, 2026-12-22 Rassul 09:52 CT "how can this be PS .. look at the bar", 09:55 "review the code , it
 // should be looking for the most put interest int he retracement") the OTHER badge (PS in a down wave, CR in an up wave) was the strike with the most
 // contracts ADDED since the extreme, however small (ES 9:52: PS 7355, 3,064 puts, +607). Now both badges follow the one rule: the most TOTAL
 // interest (OI + traded today) in the 38.2% - 100% retracement of the move it supports. PS in a down wave = the bounce from the low to its
@@ -150,11 +149,6 @@ inline Marks marksOf(const Out& o, const std::vector<int>& idx)
         const double g = std::fabs(r.gex); if (std::isfinite(g) && g > bg) { bg = g; m.mg = i; } }
     return m;
 }
-// the number at the row: the support side's interest
-inline double sideInt(const Row& r, int dir) { return dir < 0 ? callInt(r) : putInt(r); }
-// (1.5.1) which bar the number beside a row belongs to: a badge its own side, any other row the longer bar (even: the wave's support side)
-inline bool numIsPut(const Out& o, int i) { if (i == o.ps) return true; if (i == o.cr) return false; const Row& r = o.rows[(size_t)i]; const double p = putInt(r), c = callInt(r); return p != c ? p > c : o.dir > 0; }
-
 inline std::string strikeText(double k) { char b[24]; if (std::fabs(k - std::round(k)) < 1e-6) std::snprintf(b, sizeof b, "%.0f", k); else { std::snprintf(b, sizeof b, "%.4f", k); std::string s = b; while (!s.empty() && s.back() == '0') s.pop_back(); if (!s.empty() && s.back() == '.') s.pop_back(); return s; } return b; }
 
 // H = the volume rows; N = the newest OI / GEX snapshot; tExt = the wave's extreme candle (ovl::ctKey, Central); off = chart - MenthorQ;
@@ -340,19 +334,12 @@ struct Draw { bool ok = false; int l = 0, r = 0, shown = 0, hidden = 0; std::vec
 // L = the column's left edge (the pane's left + 1); top / bot = the pane; yOf(price) = the chart's y; keep(l, t, r, b) = false when that
 // rectangle would sit on something that must stay visible (the HOD / LOD table: rows and header are skipped there); bgParts(l, t, r, b)
 // = the pieces of a fill that may be painted (the host cuts the table out; default: the whole rectangle)
-// (1.5.0) an amount beside the wide "mV,OI" tag: "427", "1.2k", "44k", "149k", "1.2M"
-inline std::string shortAmount(double v)
-{
-    const long long n = (long long)std::llround(v); char b[32]; if (n < 1000 || n >= 99950) return ovl::amountText(v);
-    if (n < 9950) std::snprintf(b, sizeof b, "%.1fk", (double)n / 1000.0); else std::snprintf(b, sizeof b, "%.0fk", (double)n / 1000.0);
-    return b;
-}
 // (1.5.0) the column's width: 190, wider when a strike's text is longer than 4 digits ("27781", "1.075")
 inline int colW(const Out& o) { return COL_W + std::max(0, std::min(24, o.strikeW > 28 ? o.strikeW - 27 : 0)); }
 inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const std::function<bool(int, int, int, int)>& keep, int L, int top, int bot, unsigned bg,
                    const std::string& noData, int fs = 10,
                    const std::function<std::vector<std::vector<int> >(int, int, int, int)>& bgParts = std::function<std::vector<std::vector<int> >(int, int, int, int)>(),
-                   const HeadRead* hr = nullptr, int t0min = 0, int pairDY = 0)   // (1.5.4) pairDY > 0: the call bar this far over the row's middle and the put bar this far under it, where the rows have the room (the writing column's C / P lines)
+                   const HeadRead* hr = nullptr, int t0min = 0)
 {
     const int W = colW(o);          // (1.5.0) a little wider for 5-digit strikes
     Draw d; d.l = L; d.r = L + W;
@@ -391,9 +378,7 @@ inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const st
     int gap = 1000; for (size_t i = 1; i < vis.size(); ++i) gap = std::min(gap, std::abs(vis[i].first - vis[i - 1].first));
     std::vector<int> seen; for (const auto& v : vis) seen.push_back(v.second); const Marks mk = marksOf(o, seen);   // (1.5.5) mOI / mV / mG and the bar scale over the strikes on screen, as the Levels Profile
     const int h = std::max(2, std::min(BAR_H, gap / 2 - 1));
-    // (1.5.4, Rassul 2026-12-23 12:29 CT "are the bar heights the same ?") beside the writing column: the calls' bar on its C line, the puts' bar on its P line, the same height
-    const bool apart = pairDY > 0 && gap >= 2 * pairDY + BAR_H + 6; const int cT = apart ? -pairDY - BAR_H / 2 : -h - 1, cB = apart ? -pairDY + BAR_H - BAR_H / 2 : -1, pT = apart ? pairDY - BAR_H / 2 : 1, pB = apart ? pairDY + BAR_H - BAR_H / 2 : h + 1;
-    const int bx = L + 6, numX = bx + BAR_W + 3, badgeL = L + COL_W - 60, badgeR = L + COL_W - 38, tagR = badgeL - 1, strikeR = L + W - 4;   // (1.5.0, Rassul 08:57 his NQ chart: "27781" ran into the PS badge, "1,207" into "mV,OI") the strikes get W, the rest stays put
+    const int bx = L + 6, badgeL = L + COL_W - 60, badgeR = L + COL_W - 38, tagR = badgeL - 1, strikeR = L + W - 4;   // (1.5.0, Rassul 08:57 his NQ chart: "27781" ran into the PS badge, "1,207" into "mV,OI") the strikes get W, the rest stays put
     // (review) close rows: under 26 px apart one tag at most; under 14 px text only on the PS / CR / mOI / mG rows
     const bool oneTag = gap < 26, keyOnly = gap < 14;
     for (const auto& v : vis) {
@@ -401,11 +386,9 @@ inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const st
         const bool keyRow = i == o.ps || i == o.cr || r.mOI || r.mG || r.mV, txt = !keyOnly || keyRow;
         const double mx = mk.mx > 0 ? mk.mx : 1;
         const int wcO = (int)std::lround(BAR_W * r.callOI / mx), wcV = (int)std::lround(BAR_W * r.callVol / mx), wpO = (int)std::lround(BAR_W * r.putOI / mx), wpV = (int)std::lround(BAR_W * r.putVol / mx);
-        rect(bx, y + cT, bx + wcO, y + cB, C_CALL_OI); rect(bx + wcO, y + cT, bx + wcO + wcV, y + cB, C_CALL);
-        rect(bx, y + pT, bx + wpO, y + pB, C_PUT_OI); rect(bx + wpO, y + pT, bx + wpO + wpV, y + pB, C_PUT);
-        const bool putSide = numIsPut(o, i);   // (1.5.1) the longer bar; (1.4.0, Rassul "look at the bar") a badge's number is its own side's
-        std::string tg = txt ? tags(r) : std::string(); const double amt = putSide ? putInt(r) : callInt(r);
-        if (txt) text(numX, y + (putSide ? 1 : -1) * (apart ? pairDY : 3), r.mV && r.mOI ? shortAmount(amt) : ovl::amountText(amt), putSide ? C_PUT : C_CALL, false, 0, fs);   // beside the wide "mV,OI": "1.2k"
+        rect(bx, y - h - 1, bx + wcO, y - 1, C_CALL_OI); rect(bx + wcO, y - h - 1, bx + wcO + wcV, y - 1, C_CALL);
+        rect(bx, y + 1, bx + wpO, y + h + 1, C_PUT_OI); rect(bx + wpO, y + 1, bx + wpO + wpV, y + h + 1, C_PUT);
+        std::string tg = txt ? tags(r) : std::string();
         if (oneTag) { const size_t nl0 = tg.find('\n'); if (nl0 != std::string::npos) tg.erase(nl0); }
         if (!tg.empty()) { const size_t nl = tg.find('\n');
             if (nl == std::string::npos) text(tagR, y, tg, C_TXT, false, 1, fs);

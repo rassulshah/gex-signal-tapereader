@@ -9,7 +9,7 @@ static int np = 0, nf = 0;
 static void C(bool ok, const std::string& m) { if (ok) np++; else { nf++; std::printf("FAIL %s\n", m.c_str()); } }
 static bool hasText(const olp::Draw& d, const std::string& s) { for (const olp::Item& it : d.items) if (it.k == 1 && it.s == s) return true; return false; }
 int main() {
-    C(std::string(olp::VERSION) == "1.6.0", "OptLeftLogic 1.6.0");
+    C(std::string(olp::VERSION) == "1.7.0", "OptLeftLogic 1.7.0");
     C(olp::C_ZONE_PUT != olp::C_PUT && olp::C_ZONE_CALL != olp::C_CALL, "zone fill fainter than the badge colours");
     // the dealer file: 3655 .. 3670 (the 1.3.0 block below adds 3650 / 3675); the grid at 10:27 (the Rly top) and 10:46
     ovl::Hist H; const char* L[] = {
@@ -164,7 +164,7 @@ int main() {
     auto yOf = [](double p) { return (int)std::lround(600 - (p - 3640) * 12); };   // 12 px a point
     const olp::Draw d = olp::layout(o, yOf, [](int, int, int, int) { return true; }, 1, 0, 700, 0x00000000, "");
     C(d.ok && d.shown == 4 && d.l == 1 && d.r == 191, "4 rows shown in a 190 px column");
-    C(hasText(d, "Options") && hasText(d, "since 10:27 AM") && hasText(d, "885") && hasText(d, "PS") && hasText(d, "1.6x") && hasText(d, "CR") && hasText(d, "mV,OI") && !hasText(d, "V>OI") && hasText(d, "mG") && hasText(d, "3660"), "header, number, badges, tags, strike");
+    C(hasText(d, "Options") && hasText(d, "since 10:27 AM") && !hasText(d, "885") && hasText(d, "PS") && hasText(d, "1.6x") && hasText(d, "CR") && hasText(d, "mV,OI") && !hasText(d, "V>OI") && hasText(d, "mG") && hasText(d, "3660"), "header, no number, badges, tags, strike");
     {   int yb = -1, yr = -1; for (const olp::Item& it : d.items) if (it.k == 1) { if (it.s == "PS") yb = it.t; if (it.s == "1.6x") yr = it.t; }
         C(yb > 0 && yr == yb + 16, "the ratio under the PS badge (10:31 \"put the ratio below the PS badge\")"); }
     {   olp::Out x = o; x.src = "SPX"; const olp::Draw ds = olp::layout(x, yOf, [](int, int, int, int) { return true; }, 1, 0, 700, 0, "");   // (2026-12-22) the index chain is named
@@ -276,8 +276,8 @@ int main() {
         C(k(at(7375.0, 7386.75), at(7375.0, 7386.75).ps) != k(at(7375.0, 7386.75), at(7375.0, 7386.75).cr), "price on a strike: never both badges on it");
         auto yE = [](double p) { return (int)std::lround(150 + (7405 - p) * 13); };
         const olp::Draw d = olp::layout(q2, yE, [](int, int, int, int) { return true; }, 1, 0, 760, 0, "", 10);
-        bool green = false, calls = false; for (const olp::Item& it : d.items) if (it.k == 1 && std::abs(it.t - yE(7375)) <= 4) { if (it.s == "6.4k") green = it.col == olp::C_PUT; if (it.s == "7,331") calls = true; }
-        C(green && !calls && hasText(d, "PS") && hasText(d, "CR") && hasText(d, "28k") && hasText(d, "5.0x"), "the PS row's number is its puts (green), the CR row's its calls");
+        bool num = false; for (const olp::Item& it : d.items) if (it.k == 1) { bool n = !it.s.empty(), k = false; for (char c : it.s) if (!std::isdigit((unsigned char)c) && c != ',' && c != '.' && c != 'k' && c != 'M') n = false; for (const olp::Row& r : q2.rows) if (olp::strikeText(r.k) == it.s) k = true; if (n && !k) num = true; }
+        C(!num && hasText(d, "PS") && hasText(d, "CR") && hasText(d, "5.0x"), "(1.7.0) no amount beside the bars: the badges, their ratios, the strikes");
 
         // the up wave after it (when Price Wave labels it): the same PS
         const olp::Out u = olp::build(E, NE, ovl::ctKey(2026, 12, 22, 9 * 3600 + 24 * 60), 0.0, +1, 7357.0, 7386.75, 6.76, 7375.75, NAN, 7371.0);
