@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.17.9";   // 2.17.9 (Rassul 2026-12-24 10:27 CT "update 3h to 4h chip , also update rly to be consistent with 4h instead") the Trend row's second arrow and the Rly's second chip = the 4-HOUR (H4_P): daily, 4-hour, 30-minute; the 3-hour timeline is still worked out and posted (LRA_ALN_) for lsCobSignal. 2.17.8 (Rassul 2026-12-24 10:18 CT "we are going to align the signals withe the dly rotation ... the starting point will be the dly rotaion chip") the 3-minute chart's SR, Cob, BO / CBO and Rly print only the daily chip's way (dailyOk); the Signal row never shows one against the chip over it (CobBoxLogic 1.21.0). 2.17.7 (Rassul 2026-12-24 09:43 CT "include CBO in the Signal ,  it says for upto 1hr", 09:44 09:46 "align it with the daily and 3h.. so the rly occurs when the daily and 3 hr are aligned so both have the up chips . then we can the signals line to include Rly also") (1) a 3-minute Rly needs the DAILY and the 3-HOUR chip its way when its wave is confirmed (was: the 60-minute rotation); (2) the RS box's Signal row: the newest of SR, CBO / CBD, Cob and Rly, for 1 hour (CobBoxLogic 1.20.0). 2.17.6 (Rassul 2026-12-24 08:57 CT "lets use the 30 min 3 bar rotation", 08:58 "basically the 3 min will instead refer to 30 min instead") the Trend row's third arrow = the 30-minute chart (ltf30): daily, 3-hour, 30-minute. 2.17.5 (08:45 CT "the 3min up is incorrect.. we have too many of those") it was the VWAP trend (built, never installed). 2.17.4 (Rassul 2026-12-24 08:28 CT "dont put the price in the badge") the 3-hour chart's key-level badges: the name without the price. 2.17.3 (Rassul 2026-12-24 08:23 CT "create a third chip forthe ltf 3m") the RS box's Trend chip: a third arrow, the 3-minute chart (CobBoxLogic 1.19.0). 2.17.2 (Rassul 2026-12-24 08:09 CT "this is missing a 6E at the top and the alignment needs to be improved") the RS box (CobBoxLogic 1.18.0): bright names, a frame for every market, text in the middle of its row, equal columns
+static const char* const VERSION = "2.18.0";   // 2.18.0 (Rassul 2026-12-24 10:59 - 11:03 CT "there needs to be a close above the dnpivot high unless the dnpivot is a green bar which closes above the prior bar high", "keep the zig zag gray untill the rotaiton is confirmed. the chip for the dly will just be \"-\""): the daily, 4-hour and 30-minute chips = the newest ZigZag leg, "-" until a close confirms it (legWalk); the daily chart's ZigZag grey until then; no flip on a 3-minute close
+// was static const char* const VERSION = "2.17.9";   // 2.17.9 (Rassul 2026-12-24 10:27 CT "update 3h to 4h chip , also update rly to be consistent with 4h instead") the Trend row's second arrow and the Rly's second chip = the 4-HOUR (H4_P): daily, 4-hour, 30-minute; the 3-hour timeline is still worked out and posted (LRA_ALN_) for lsCobSignal. 2.17.8 (Rassul 2026-12-24 10:18 CT "we are going to align the signals withe the dly rotation ... the starting point will be the dly rotaion chip") the 3-minute chart's SR, Cob, BO / CBO and Rly print only the daily chip's way (dailyOk); the Signal row never shows one against the chip over it (CobBoxLogic 1.21.0). 2.17.7 (Rassul 2026-12-24 09:43 CT "include CBO in the Signal ,  it says for upto 1hr", 09:44 09:46 "align it with the daily and 3h.. so the rly occurs when the daily and 3 hr are aligned so both have the up chips . then we can the signals line to include Rly also") (1) a 3-minute Rly needs the DAILY and the 3-HOUR chip its way when its wave is confirmed (was: the 60-minute rotation); (2) the RS box's Signal row: the newest of SR, CBO / CBD, Cob and Rly, for 1 hour (CobBoxLogic 1.20.0). 2.17.6 (Rassul 2026-12-24 08:57 CT "lets use the 30 min 3 bar rotation", 08:58 "basically the 3 min will instead refer to 30 min instead") the Trend row's third arrow = the 30-minute chart (ltf30): daily, 3-hour, 30-minute. 2.17.5 (08:45 CT "the 3min up is incorrect.. we have too many of those") it was the VWAP trend (built, never installed). 2.17.4 (Rassul 2026-12-24 08:28 CT "dont put the price in the badge") the 3-hour chart's key-level badges: the name without the price. 2.17.3 (Rassul 2026-12-24 08:23 CT "create a third chip forthe ltf 3m") the RS box's Trend chip: a third arrow, the 3-minute chart (CobBoxLogic 1.19.0). 2.17.2 (Rassul 2026-12-24 08:09 CT "this is missing a 6E at the top and the alignment needs to be improved") the RS box (CobBoxLogic 1.18.0): bright names, a frame for every market, text in the middle of its row, equal columns
 // was static const char* const VERSION = "2.17.1";   // 2.17.1 (Rassul 2026-12-23 23:01 CT "at the top we have chips for daily rotation and the hourly , update the hourly to 3h") the RS box's Trend row: the second arrow = the 3-hour colour (2.12.9 - 2.17.0: the hourly); nothing else changes
 // was static const char* const VERSION = "2.17.0";   // 2.17.0 (Rassul 2026-12-23 14:56 CT "we can have an alternative which is the hourly rotation with favorable close like we had before", 15:01 "Let's just use these rules", 15:11 the universal trigger "only when there is a pullback test that is deeper than 50 percent") Buy / Sell after a pullback deeper than 50%; a BO / BD needs the VWAP or the hourly colour; the Rly's earlier rules are back (with the 1.0x ratio); (14:42 CT) the bigger moves before the newest wave for lsOptionsProfile (LRA_PBM_), nothing drawn changes; 2.16.1 (14:12 CT "bo can be on top again") BO / CBO over the candle, BD / CBD under it; 2.16.0 (Rassul 2026-12-23 13:34 CT "lets simplify the rules", 13:38 "simplify for Rly also") BO / BD: a green candle over the last swing high (a wick counts), a bigger range than the candle before, closing above the VWAP; CBO / CBD: after a swept key level, no VWAP needed (brkSignals). Rly: a wave over the last swing high with a close above the VWAP, printed ratio 1.0 or bigger (rlyOf). No hourly colour on either; one break badge rule for all waves (the Rly's own B is off).
 // was static const char* const VERSION = "2.15.3";   // 2.15.3 (Rassul 2026-12-23 12:08 CT, his ES chart: the Rly badge sat on the calendar) a pivot's badges keep off the Event Calendar: beside the pivot when it is right above; 2.15.2 (Rassul 2026-12-23 08:36 CT) the RS box right next to the Options Profile, the calendar right of it (its room: LRA_ECF_); 2.15.1: 2.15.1 (Rassul 2026-12-23 08:18 CT "the sot dn needs to be compared with a consecutive sot dn in order to consder the sot badge .. because the prior sot was blue"): a SoT only when the thrust just before it was on the same side; 2.15.0 (Rassul 2026-12-22 10:44-10:45 CT "i want you to implement SoT, which stands for shortening of the trhust , a badge that is displayed when a level is swept and the sot decreases and the bars high is above the prior thrust bars low and momentum is higher than the prior momentume low at the prior thrust", "the key level should also have had stops", "so it wasnt run before.. or this sweep is deeper" - SoT-badge-mockup.html; 10:50 CT "Once you get the SoT remove Rly and Tgpoc and BO badges": the Rly, TgPoc and BO / BD badges of that same move are not drawn): the SoT badge under a low (green) / over a high (red) with the level it swept - see sotOf()
@@ -2686,15 +2687,99 @@ inline std::vector<Prim> ma3Layout(const Engine& T, const View& v, int formIdx =
         p.col = st > 0 ? C_UP : st < 0 ? C_DN : C_MA_GREY; out.push_back(p); }
     return out;
 }
+static const long long H4_P = 14400;   // (2.17.9) the 4-hour candles from the 5 PM session start: 5 PM, 9 PM, 1 AM, 5 AM, 9 AM, 1 PM
+inline long long hrOff(long long P) { return P == H4_P ? 3600 : 0; }
+inline long long hrKeyP(long long tEnd, long long P) { return cobs::floorDiv(tEnd - 1 - hrOff(P), P); }
+// (2.18.0, Rassul 2026-12-24 10:59 CT "for there to be an up rotation to be confirmed , there needs to be a close above the dnpivot high unless the dnpivot is a
+// green bar which closes above the prior bar high", 11:03 "so we keep the zig zag gray untill the rotaiton is confirmed.  the chip for the dly will just be "-"
+// because 2 things are required the 3 bar zigzag high low roation (which we have) + the confirmation") THE ROTATION CHIP of the daily, the 4-hour and the
+// 30-minute candles = the colour of the newest ZigZag leg:
+//   1. the leg turns: after a down leg's low a candle (the forming one too) trades above the highs of the 2 candles before it (a 3-candle high); until then the old leg counts
+//   2. it is confirmed: a candle CLOSED above the high of the pivot's candle, or the pivot's candle itself closed green above the high of the candle before it
+// up and confirmed = green, down and confirmed (the mirror) = red, turned but not confirmed = "-" (0). A new extreme of the old leg first: that leg goes on in its
+// colour. Closed candles never change; inside a candle only its high / low so far count (they never go back, so no flicker). Until 2.17.9 the chips were the 3-bar
+// reversal and the last close outside the prior candle, with a flip on a 3-minute close (rotAt / ma3State / alOverrides: still the hourly gate's and the 3-hour chart's).
+struct Zz { int d = 0, ext = 0, start = 0; };   // the 3-bar High/Low ZigZag of a candle list, as Engine::addBar walks it (t_leg2180 checks they agree)
+inline void zzStep(const std::vector<Bar>& B, const Bar& b, Zz& z) {   // B = the candles before b
+    const int j = (int)B.size(); auto at = [&](int k) -> const Bar& { return k == j ? b : B[(size_t)k]; };
+    if (j == 0) { z = Zz(); return; }
+    if (j == 1) { z.d = b.h >= B[0].h ? 1 : -1; z.ext = z.start = 0; }
+    if (z.d > 0 ? b.h > at(z.ext).h : b.l < at(z.ext).l) { z.ext = j; return; }
+    if (j < REV_BARS || j == z.ext) return;
+    double m = z.d > 0 ? B[(size_t)j - 1].l : B[(size_t)j - 1].h; for (int q = 2; q <= REV_BARS; ++q) m = z.d > 0 ? std::min(m, B[(size_t)(j - q)].l) : std::max(m, B[(size_t)(j - q)].h);
+    if (z.d > 0 ? b.l < m : b.h > m) { z.start = z.ext; z.ext = j; z.d = -z.d; } }
+// candle k traded above the highs (up) / under the lows of the 2 before it
+inline bool legTurn(const std::vector<Bar>& B, const Bar* f, int k, int dir) {
+    if (k < 2) return false; const Bar& b = k == (int)B.size() && f ? *f : B[(size_t)k]; const Bar& p = B[(size_t)k - 1]; const Bar& q = B[(size_t)k - 2];
+    return dir > 0 ? b.h > std::max(p.h, q.h) : b.l < std::min(p.l, q.l); }
+// the close that confirms a leg of direction dir from the pivot candle p, among the closed candles up to last
+inline bool legConf(const std::vector<Bar>& B, int p, int dir, int last) {
+    last = std::min(last, (int)B.size() - 1); if (p < 0 || p > last || dir == 0) return false; const Bar& q = B[(size_t)p];
+    if (p > 0 && (dir > 0 ? q.c > q.o && q.c > B[(size_t)p - 1].h : q.c < q.o && q.c < B[(size_t)p - 1].l)) return true;
+    for (int k = p + 1; k <= last; ++k) if (dir > 0 ? B[(size_t)k].c > q.h : B[(size_t)k].c < q.l) return true;
+    return false; }
+struct Leg { int p = -1, dir = 0; bool conf = false; int col() const { return conf ? dir : 0; } };   // the pivot candle it starts from
+// B = the closed candles, z = their ZigZag, f = the forming candle so far (may be null)
+inline Leg legOf(const std::vector<Bar>& B, const Zz& z0, const Bar* f) {
+    Leg L; const int nc = (int)B.size(); if (nc < 2) return L; Zz z = z0; if (f) zzStep(B, *f, z);
+    const int last = f ? nc : nc - 1; L.p = z.start; L.dir = z.d;
+    if (z.ext < last) for (int k = z.ext + 1; k <= last; ++k) if (legTurn(B, f, k, -z.d)) { L.p = z.ext; L.dir = -z.d; break; }
+    L.conf = legConf(B, L.p, L.dir, nc - 1); return L; }
+// the chip over time, from a chart's own candles: tl = the colour after each closed candle (oldest first, the warm-up left out), ov = the changes inside a
+// candle (from the 3-minute candle that made them), last = after the last closed candle, now = with the forming candle's high / low
+struct LegWalk { std::string mkt; double sum = -1, fh = 0, fl = 0; size_t n = (size_t)-1; long long f0 = 0, k0 = 0, P = 0; std::vector<std::pair<long long, int> > used;
+    std::vector<std::pair<long long, int> > tl; std::vector<aln::Ov> ov; int last = 0, now = 0, nC = 0; long long curK = 0; };
+static const int LEG_WARM = 8;
+// P = 86400 (the session days), 14400 / 1800 (hrKey); used = the colours a period really went by (aln::Hist: a daily chart's post, or before a restart), may be null
+inline void legWalk(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, long long P, const std::vector<std::pair<long long, int> >* used, LegWalk& W) {
+    double sum = 0; for (const Bar& b : B) sum += b.h + b.l + b.c; const long long ft = form ? form->t : 0; const double fh = form ? form->h : 0, fl = form ? form->l : 0;   // (review 3) the forming candle's high and low each by itself
+    static const std::vector<std::pair<long long, int> > none; const std::vector<std::pair<long long, int> >& U = used ? *used : none;
+    if (W.mkt == mkt && W.sum == sum && W.fh == fh && W.fl == fl && W.n == B.size() && W.f0 == (B.empty() ? 0 : B.front().t) && W.k0 == ft && W.P == P && W.used == U) return;
+    W = LegWalk(); W.mkt = mkt; W.sum = sum; W.fh = fh; W.fl = fl; W.n = B.size(); W.f0 = B.empty() ? 0 : B.front().t; W.k0 = ft; W.P = P; W.used = U;
+    const bool day = P == 86400; if (per <= 0 || per > P || (!day && P % per)) return;
+    auto keyOf = [&](long long t) { return day ? aln::sess(t) : hrKeyP(t, P); }; auto startOf = [&](long long k) { return day ? k * 86400 - 7 * 3600 : k * P + hrOff(P); };
+    std::vector<Bar> H; Zz z; Bar cur; bool have = false; long long kk = 0; int col = 0; Leg fix; bool fixed = false, held = false;   // held (review 1): that day was judged by the opposite colour (the daily chart holds more days than this one): it stays until the own legs say the same
+    auto colour = [&](const Bar* f) { Leg L = legOf(H, z, f); if (held) { if (L.col() != col) return col; held = false; } if (fixed && L.p == fix.p && L.dir == fix.dir) L.conf = fix.conf; return L.col(); };
+    auto close = [&]() { zzStep(H, cur, z); H.push_back(cur); };
+    auto open = [&](long long k) { fixed = held = false; col = 0; if ((int)H.size() < LEG_WARM) return; const Leg L = legOf(H, z, nullptr); col = L.col();
+        const auto it = std::lower_bound(U.begin(), U.end(), k, [](const std::pair<long long, int>& p, long long x) { return p.first < x; });
+        if (it != U.begin()) { const int u = (it - 1)->second; if (u != col) { if (u != 0 && u == -L.dir) held = true; else { fix = L; fix.conf = u != 0; fixed = true; } col = u; } } };   // that day's own close confirmed the leg (or not): so it does here
+    auto put = [&](const Bar& b, bool isForm) {
+        if (!std::isfinite(b.h) || !std::isfinite(b.l) || !std::isfinite(b.c) || !std::isfinite(b.o) || !(b.h >= b.l) || !(b.c > 0)) return;
+        const long long k = keyOf(b.t);
+        if (!have || k != kk) {
+            if (!have && b.t - per > startOf(k)) { return; }   // a first period the chart does not hold from its start: left out
+            if (have) { close(); if ((int)H.size() >= LEG_WARM) { const int c = legOf(H, z, nullptr).col(); W.tl.push_back(std::make_pair(kk, c)); } }
+            have = true; kk = k; cur = b; open(k); }
+        else { cur.h = std::max(cur.h, b.h); cur.l = std::min(cur.l, b.l); cur.c = b.c; cur.v += b.v; }
+        W.curK = kk; if ((int)H.size() < LEG_WARM) return;
+        const int c = colour(&cur); if (isForm) { W.now = c; return; }
+        if (c != col) { aln::Ov o; o.key = k; o.t = b.t; o.col = c; W.ov.push_back(o); col = c; } W.now = c; };
+    for (const Bar& b : B) put(b, false);
+    if (form) put(*form, true);
+    W.nC = (int)H.size(); W.last = W.tl.empty() ? 0 : W.tl.back().second; }
+// every candle closed (the market is closed): the colour after the last one
+inline int legClosedNow(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, long long P) {
+    std::vector<Bar> A = B; if (form) A.push_back(*form); if (A.empty()) return 0; Bar x = A.back(); x.t += P; x.o = x.h = x.l = x.c;   // one candle of the next period closes the last
+    LegWalk W; legWalk(A, &x, per, mkt, P, nullptr, W); return W.last; }
+// the daily chart's own colour after its last closed candle, and with one more candle f closed (E.d / ext / start = its ZigZag)
+inline int legLast(const Engine& E, const Bar* f = nullptr) {
+    if ((int)E.B.size() + (f ? 1 : 0) < LEG_WARM) return 0; Zz z; z.d = E.d; z.ext = E.ext; z.start = E.start; if (!f) return legOf(E.B, z, nullptr).col();
+    std::vector<Bar> B = E.B; zzStep(B, *f, z); B.push_back(*f); return legOf(B, z, nullptr).col(); }
+// a ZigZag wave drawn in its colour only once it is confirmed (T = the live view, nC = its closed candles)
+inline bool legWaveOk(const Engine& T, const Wave& w, int nC) {
+    const int n = (int)T.B.size(); if (w.s < 0 || w.e <= w.s || w.e >= n) return false; if (!legConf(T.B, w.s, w.dir, std::min(nC - 1, w.live ? n - 1 : w.conf - 1))) return false;
+    if (!w.live) return true; bool turn = false; for (int k = w.s + 1; k < n && !turn; ++k) turn = legTurn(T.B, nullptr, k, w.dir); return turn; }
 // (1.99.7, Rassul 2026-12-15 17:10 CT "I think we first need alignment with the daily and the 3 hr .. i want a basic price wave indicator with
 // zigzag and 3ma for the daily too .. similar to the 3 hr"; 17:12 his choices "ZigZag + 3-MA only (Recommended)", "Yes, a line in the RS box";
 // the mockup daily-price-wave-mockup.html v1.0; 17:22 "build") THE ZIGZAG LINES ALONE (lsPriceWaveDaily): the wave lines zigLayout draws
 // first, nothing else (no ratio, no badges) - green up, red down, the live leg dashed.
-inline std::vector<Prim> zigLines(const Engine& T, const View& v) {
+// (2.18.0, Rassul 2026-12-24 11:03 CT "so we keep the zig zag gray untill the rotaiton is confirmed") nC = the closed candles: a leg and its price stay grey until a close confirms it (legWaveOk)
+inline std::vector<Prim> zigLines(const Engine& T, const View& v, int nC) {
     std::vector<Prim> P; if (!v.X || !v.Y || T.B.size() < 2) return P;
     for (const Wave& w : T.W) {
         if (w.s < 0 || w.e < 0 || w.s >= (int)T.B.size() || w.e >= (int)T.B.size() || w.e < v.first - 1 || w.s > v.last + 1) continue;
-        Prim p; p.k = 2; p.col = w.dir > 0 ? C_UP : C_DN; p.dash = w.live;
+        Prim p; p.k = 2; p.col = !legWaveOk(T, w, nC) ? C_MA_GREY : w.dir > 0 ? C_UP : C_DN; p.dash = w.live;
         p.x0 = (int)std::lround(v.X(w.s)); p.y0 = (int)std::lround(v.Y(w.dir < 0 ? T.B[(size_t)w.s].h : T.B[(size_t)w.s].l));
         p.x1 = (int)std::lround(v.X(w.e)); p.y1 = (int)std::lround(v.Y(w.dir > 0 ? T.B[(size_t)w.e].h : T.B[(size_t)w.e].l));
         P.push_back(p); }
@@ -2703,13 +2788,13 @@ inline std::vector<Prim> zigLines(const Engine& T, const View& v) {
 // (2.0.2, Rassul 2026-12-16 05:01-05:02 CT "the zig zags should have prices ... i see it on the 3h ... but i dont see it on the dly price wave", form
 // "Same as 3-hour") lsPriceWaveDaily: each wave's ratio at its pivot (its size vs the average of the last 20 waves of its direction, "-" = a down
 // wave), placed as zigLayout places its ratio - 4 px off the pivot, over a high / under a low, the next row out when it would cover another one
-inline std::vector<Prim> zigRatios(const Engine& T, const View& v) {
+inline std::vector<Prim> zigRatios(const Engine& T, const View& v, int nC) {
     std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || T.B.size() < 2) return P;
     for (const Wave& w : T.W) {
         if (!(w.dr > 0) || w.e < 0 || w.e >= (int)T.B.size() || w.e < v.first || w.e > v.last) continue;
         const bool up = w.dir > 0; const std::string s = pivotPx(up ? T.B[(size_t)w.e].h : T.B[(size_t)w.e].l, T.tick); const int tw = v.textW(s);   // (2.12.0, Rassul 17:08 "the zig zags should have price not the ratio") the daily: the pivot's price (was the ratio)
         const int x = (int)std::lround(v.X(w.e)), y = (int)std::lround(v.Y(up ? T.B[(size_t)w.e].h : T.B[(size_t)w.e].l));
-        Prim t; t.k = 1; t.s = s; t.col = up ? C_UP : C_DN; t.x0 = x - tw / 2; t.x1 = t.x0 + tw; t.bar = w.e;
+        Prim t; t.k = 1; t.s = s; t.col = !legWaveOk(T, w, nC) ? C_MA_GREY : up ? C_UP : C_DN; t.x0 = x - tw / 2; t.x1 = t.x0 + tw; t.bar = w.e;
         const int xr = std::min(v.r, v.lastX); if (t.x1 > xr) { t.x0 = xr - tw; t.x1 = xr; }   // the newest pivot: ends at the last candle, not dropped
         int edge = up ? y - 4 : y + 4; bool ok = false;
         for (int k = 0; k < 4 && !ok; ++k) { t.y0 = up ? edge - v.textH : edge; t.y1 = t.y0 + v.textH; ok = t.y0 >= v.t && t.y1 <= v.b && t.x0 >= v.l && t.x1 <= std::min(v.r, v.lastX);
@@ -2744,7 +2829,7 @@ struct AlignOut { int d = 0, h3 = 0; int nD = 0, n3 = 0; };   // the daily / 3-h
 struct HtfC { long long key = 0; int side = 0; double lo = 0, hi = 0; };   // (2.0.9) side = its colour: +1 green (a red flip only), -1 red (a green flip only), 2 grey (either, the first close through), 0 unknown (none)
 struct AlignCache { std::string mkt; double tick = 0; long long kD = LLONG_MIN, k3 = LLONG_MIN; int sD = 0, s3 = 0;
     std::vector<std::pair<long long, int> > tlD, tlH;
-    std::vector<HtfC> cD, c3; };   // (2.0.5) every closed daily / 3-hour candle of the walk (oldest first) - alOverrides   // (2.0.0) every closed daily (session key) / 3-hour (bucket key) candle's colour at its close, oldest first (warm-up left out)
+    std::vector<HtfC> cD, c3; LegWalk wD; };   // (2.18.0) wD: the daily chip (legWalk); cD no longer filled   // (2.0.5) every closed daily / 3-hour candle of the walk (oldest first) - alOverrides   // (2.0.0) every closed daily (session key) / 3-hour (bucket key) candle's colour at its close, oldest first (warm-up left out)
 // B = the chart's closed bars (t = END, local seconds), per = its seconds per bar (180 .. 3600), form = the forming bar (may be null). The
 // daily / 3-hour bars are built from them (a leading bucket / session the chart does not hold from its start is left out: its high / low
 // would be short); the last one is forming (as on the daily / 3-hour chart: a bar is closed once a later one exists) and does not count; the
@@ -2781,7 +2866,8 @@ inline AlignOut alignOf(const std::vector<Bar>& B, const Bar* form, int per, con
             key = k; }
         return st; };
     o.nD = HD.empty() ? 0 : (int)HD.size() - 1; o.n3 = H3.empty() ? 0 : (int)H3.size() - 1;
-    { const int d = walk(HD, 86400, C.kD, C.sD, C.tlD, true, (size_t)AL_MIN_DAYS, C.cD); o.d = o.nD >= AL_MIN_DAYS ? d : 0; }   // (review L) under 8 closed days the daily walk is unreliable (wrong 15 / 366 with 5 days, 1 / 366 with 10): "-"
+    legWalk(B, form, per, mkt, 86400, nullptr, C.wD); C.tlD = C.wD.tl; o.d = C.wD.last;   // (2.18.0) the daily: the ZigZag leg and its close
+    //   // (review L) under 8 closed days the daily walk is unreliable (wrong 15 / 366 with 5 days, 1 / 366 with 10): "-"
     { const int h = walk(H3, 10800, C.k3, C.s3, C.tlH, false, 8, C.c3); o.h3 = o.n3 >= MA_N + 1 ? h : 0; }
     return o;
 }
@@ -2810,13 +2896,13 @@ inline int closedWith(const Engine& E, const Bar& f) { Engine T = E; T.addBar(f)
 inline void alignClosedNow(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, double tick, int& d, int& h3) {
     d = 0; h3 = 0; std::vector<Bar> HD, H3; alBars(B, form, per, HD, H3);
     auto all = [&](const std::vector<Bar>& H, int spb) { if (H.size() < (size_t)MA_N + 1) return 0; Engine E; E.htfMode = true; E.setMarket(mkt, tick, spb); for (const Bar& b : H) E.addBar(b); return closedMa(E); };
-    d = HD.size() >= (size_t)AL_MIN_DAYS ? all(HD, 86400) : 0; h3 = all(H3, 10800);   // the days: 8+ closed, as alignOf (review L7: all of them are closed here)
+    d = legClosedNow(B, form, per, mkt, 86400); h3 = all(H3, 10800);   // (2.18.0) the daily: legWalk   // the days: 8+ closed, as alignOf (review L7: all of them are closed here)
 }
 // (2.0.7, the 2.0.6 review L2) the 3-minute chart's override in force for the current day (day) / 3-hour candle: its colour, 0 = none
 inline int ovInForce(const aln::Tl& T, bool day) {
     const std::vector<aln::Ov>& L = day ? T.OD : T.OH; const long long k = day ? T.curS : T.curK;
-    for (const aln::Ov& o : L) if (o.key == k) return o.col;
-    return 0;
+    int c = 0; for (const aln::Ov& o : L) if (o.key == k) c = o.col;   // (2.18.0 review 5) the newest one
+    return c;
 }
 // (2.0.7) pin the segment ending on candle idx
 inline void ma3PinAt(std::vector<Prim>& MA, const View& v, int idx, int st) {
@@ -2856,8 +2942,6 @@ inline std::vector<aln::Ov> alOverrides(const std::vector<Bar>& B, const std::ve
 // CLOSED before its hour, and the same flip inside the hour (alOverrides: a 3-minute close below the low of a green hour before it = red, above the
 // high of a red one = green, the first close through either side of a grey one). Built from the chart's own candles (no post, no history file:
 // closed candles never change, so the colours never change). The daily, the 3-hour chart, lsBreakout and lsCobSignal keep the 3-hour timeline.
-static const long long H4_P = 14400;   // (2.17.9, Rassul 2026-12-24 10:27 CT "update 3h to 4h chip , also update rly to be consistent with 4h instead") the 4-hour candles from the 5 PM session start: 5 PM, 9 PM, 1 AM, 5 AM, 9 AM, 1 PM
-inline long long hrOff(long long P) { return P == H4_P ? 3600 : 0; }
 inline long long hrKey(long long tEnd, long long P = 3600) { return cobs::floorDiv(tEnd - 1 - hrOff(P), P); }   // (2.17.6) P = the candle period: 3600 the hourly gate, 1800 the Trend row's 30-minute arrow
       // the hour holding a candle that ENDS at tEnd (= h30Key(tEnd, per, 3600) for a period dividing 60 minutes)
 struct HrCache { std::string mkt; double tick = 0; long long key = LLONG_MIN; std::vector<std::pair<long long, int> > tl; std::vector<HtfC> hc; int last = 0; };
@@ -2919,7 +3003,9 @@ inline int hrClosedNow(const std::vector<Bar>& B, const Bar* form, int per, cons
     Engine E; E.htfMode = true; E.setMarket(mkt, tick, (int)P); for (const Bar& b : H) E.addBar(b); return closedMa(E); }
 // (2.17.7) the daily (and 3-hour) chips over time from an engine's own candles, as the 3-minute chart works them out (SWC_CLASS::alignRead) without the daily / 3-hour
 // charts' posts: each closed day's / 3-hour candle's colour (days: 8 closed ones first) and the flips on a close through the candle before the period
-struct DhCache { AlignCache C; size_t n = (size_t)-1; int per = 0; std::string mkt; Bar f, b; aln::Tl T; HrCache h4; aln::Tl T4; };
+struct DhCache { AlignCache C; size_t n = (size_t)-1; int per = 0; std::string mkt; Bar f, b; aln::Tl T; LegWalk h4; aln::Tl T4; };
+// a leg walk as a timeline (hrAt): H = the closed candles' colours, curK / hNow = the forming candle and the colour before it, OH = the changes inside a candle
+inline aln::Tl legTl(const LegWalk& W) { aln::Tl T; T.curK = W.curK; T.hNow = W.last; T.H = W.tl; T.OH = W.ov; return T; }
 inline DhCache& dhWalk(const Engine& E) {
     if (!E.dhc) E.dhc = std::make_shared<DhCache>(); DhCache& c = *E.dhc; static const Bar none; const Bar& f = E.B.empty() ? none : E.B.front(); const Bar& b = E.B.empty() ? none : E.B.back();
     auto eq = [](const Bar& x, const Bar& y) { return x.t == y.t && x.h == y.h && x.l == y.l && x.c == y.c; };
@@ -2927,21 +3013,16 @@ inline DhCache& dhWalk(const Engine& E) {
     c.n = E.B.size(); c.per = E.perSec; c.mkt = E.mkt; c.f = f; c.b = b; c.T = aln::Tl(); c.T4 = aln::Tl(); if (E.B.empty()) return c;
     const AlignOut a = alignOf(E.B, nullptr, E.perSec > 0 ? E.perSec : 180, E.mkt, E.tick, c.C); aln::Tl& T = c.T;
     T.curS = aln::sess(b.t); T.curK = aln::bkey(b.t); T.dNow = a.d; T.hNow = a.h3; T.D = c.C.tlD; T.H = c.C.tlH;
-    for (const aln::Ov& o : a.nD >= AL_MIN_DAYS ? alOverrides(E.B, sidesFrom(c.C.cD, T.D), true) : std::vector<aln::Ov>()) if ((o.key >= T.curS ? T.dNow : aln::before(T.D, o.key)) != o.col) T.OD.push_back(o);   // never a flip to the colour the period has
+    T.OD = c.C.wD.ov;   // (2.18.0) the daily chip's changes inside a day
     for (const aln::Ov& o : alOverrides(E.B, sidesFrom(c.C.c3, T.H), false)) if ((o.key >= T.curK ? T.hNow : aln::before(T.H, o.key)) != o.col) T.OH.push_back(o);
-    hrWalk(E.B, nullptr, E.perSec > 0 ? E.perSec : 180, E.mkt, E.tick, c.h4, H4_P); c.T4 = hrTimeline(c.h4, E.B, b.t, H4_P);   // (2.17.9) the 4-hour
+    legWalk(E.B, nullptr, E.perSec > 0 ? E.perSec : 180, E.mkt, H4_P, nullptr, c.h4); c.T4 = legTl(c.h4);   // (2.17.9) the 4-hour, (2.18.0) by the ZigZag leg and its close
     return c; }
 inline const aln::Tl& dhOf(const Engine& E) { return E.dhT ? *E.dhT : dhWalk(E).T; }
 inline const aln::Tl& h4Of(const Engine& E) { return E.h4T ? *E.h4T : dhWalk(E).T4; }
 inline void dhAt(const Engine& E, int i, int& d, int& h) { d = h = 0; if (i < 0 || i >= (int)E.B.size()) return; int h3 = 0; aln::at(dhOf(E), E.B[(size_t)i].t, d, h3); h = hrAt(h4Of(E), E.B[(size_t)i].t, H4_P); }
 // (2.17.6, Rassul 2026-12-24 08:57 CT "lets use the 30 min 3 bar rotation", 08:58 "basically the 3 min will instead refer to 30 min instead") THE TREND
-// ROW'S THIRD ARROW: the 30-minute candles' colour, closedMa on them as the daily / 3-hour arrows (the confirmed 3-bar rotation and the close rule,
-// "-" when they disagree). It changes only when a 30-minute candle closes: no flip on a 3-minute close inside one (that would turn 4 times a day, this
-// 1.6; the 3-minute rotation 16 - 507 market days Sep - Dec). Unknown until 8 are closed. allClosed = the market is closed: the last one counts too
+// ROW'S THIRD ARROW: the 30-minute candles' chip; (2.18.0) by the same rule as the daily and the 4-hour (legWalk)
 static const long long LTF_P = 1800;
-inline int ltf30(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, double tick, HrCache& C, bool allClosed = false) {
-    if (allClosed) return per > 0 && per <= LTF_P && LTF_P % per == 0 ? hrClosedNow(B, form, per, mkt, tick, LTF_P) : 0;
-    hrWalk(B, form, per, mkt, tick, C, LTF_P); return C.last; }
 // the Price Wave pane's read of the 3-minute chart's hourly post (LRA_ALN1_<MKT>, aln::encode of hrTimeline): as aln::Reader, by the hour
 struct HrReader {
     aln::Tl T; bool ever = false; std::string last;

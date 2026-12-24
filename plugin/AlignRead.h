@@ -1,4 +1,4 @@
-// AlignRead.h  --  1.5.0 (2026-12-17; 1.5.0 show() = the 3-hour alone; 1.4.0 showD = the Cob gate, ALN2 history; 1.3.0 the overrides Tl::OD / OH - see VERSION)  the ROTATIONS-IN-SYNC gate shared by Price Wave, lsBreakout and lsCobSignal (SDK-free, namespace aln)
+// AlignRead.h  --  1.6.0 (2026-12-24; 1.6.0 a period may change colour more than once, "-" too, ALN3 history; 1.5.0 show() = the 3-hour alone; 1.4.0 showD = the Cob gate, ALN2 history; 1.3.0 the overrides Tl::OD / OH - see VERSION)  the ROTATIONS-IN-SYNC gate shared by Price Wave, lsBreakout and lsCobSignal (SDK-free, namespace aln)
 // (1.2.0, Rassul 2026-12-16 08:31 CT "cobs require the daily to be favorable") showD / Reader::showD: a Cob (and what hangs off it) needs the DAILY
 // colour alone to point its way; every other signal keeps the rule below (daily AND 3-hour).
 // Rassul 2026-12-15 20:13 CT "the other thing is that signals need to consistent with the rotations, so update cob , bo , rly's etc. to show only when
@@ -26,7 +26,8 @@
 #include <vector>
 
 namespace aln {
-static const char* const VERSION = "1.5.0";   // 1.5.0 (Price Wave 2.3.2, Rassul 2026-12-17 09:31-09:32 CT "lets limit this just to the 3 hr"): show() = the 3-hour colour alone (Rly, BO / BD and their pullback tests / R); showD (the Cob gate) unchanged
+static const char* const VERSION = "1.6.0";   // 1.6.0 (Price Wave 2.18.0, Rassul 2026-12-24 10:59-11:03 CT "there needs to be a close above the dnpivot high ...", "the chip for the dly will just be \"-\""): OD / OH may hold several changes of a period (the newest one counts), a change to "-" (0) too; ALN3 history
+// was static const char* const VERSION = "1.5.0";   // 1.5.0 (Price Wave 2.3.2, Rassul 2026-12-17 09:31-09:32 CT "lets limit this just to the 3 hr"): show() = the 3-hour colour alone (Rly, BO / BD and their pullback tests / R); showD (the Cob gate) unchanged
 // was static const char* const VERSION = "1.4.0";   // 1.4.0 (Price Wave 2.0.9, Rassul 2026-12-16 15:35-15:43 CT the Cob study "yes", 16:4x "Re-test, then switch"): showD = the Cob gate - signalled 9:30 AM - 4 PM CT, the 3-hour with it, the daily not against it (61%, +0.10R on ~400 sessions vs 52%, -0.04R for all Cobs)
 // was static const char* const VERSION = "1.3.0";   // 1.3.0 (Rassul 2026-12-16 10:31-11:00 CT "the bo would need to close below the 3hr that closed above and for gold the 3 hr would need to close below the daily that closed above the 3ma", 10:34 "it could also be a 3min close below the daily bar that closed abvoe the ma too", 10:36 "i'll take your recommendation" (the candle's low / high, kept to the period's end, green or grey alike, the mirror, Cobs too), 11:00 "Yes. Build. The point is for the rotations to be in the same direction"): THE OVERRIDES - Tl::OD / OH = (period key, the END time of the first 3-minute candle that closed beyond the candle before the period, the colour it counts as from then on to the period's end); at() applies them; posted as 2 more fields
 // was static const char* const VERSION = "1.2.0";   // 1.2.0 (Rassul 2026-12-16 08:21-08:31 CT "i also want to get the cob signals right but i think the alignment has to be specifically with only the dly timefram rotation", "the moving avg for the dly should be red meaning that the last close is below the 3ma and the rotation is dn", "cobs require the daily to be favorable"): showD() / Reader::showD() = the daily colour alone (Cobs).
@@ -44,8 +45,9 @@ struct Ov { long long key = 0, t = 0; int col = 0; bool operator==(const Ov& o) 
 struct Tl { long long ms = -1, curS = 0, curK = 0; int dNow = 0, hNow = 0; std::vector<std::pair<long long, int> > D, H; std::vector<Ov> OD, OH; };   // (1.3.0) + OD / OH (ascending keys)
 // (1.3.0) the colour of period key at a candle ending at tEnd after its override (base when none, or before the flip)
 inline int ovAt(const std::vector<Ov>& L, long long key, long long tEnd, int base) {
-    const auto it = std::lower_bound(L.begin(), L.end(), key, [](const Ov& o, long long k) { return o.key < k; });
-    return (it != L.end() && it->key == key && tEnd >= it->t) ? it->col : base; }
+    auto it = std::lower_bound(L.begin(), L.end(), key, [](const Ov& o, long long k) { return o.key < k; });
+    for (; it != L.end() && it->key == key && tEnd >= it->t; ++it) base = it->col;   // (1.6.0) the newest change at or before tEnd
+    return base; }
 
 // the D / 3H colours a candle ending at tEnd was judged by: in the current session / bucket the live ones (dNow / hNow), before that the last
 // candle CLOSED before its session / bucket; nothing known = 0
@@ -91,13 +93,13 @@ inline bool list(const std::string& s, std::vector<std::pair<long long, int> >& 
         L.push_back(std::make_pair(k, (int)v)); if (L.size() > 2000) return false; p = q + 1; if (q == s.size()) break; }
     return true;
 }
-// (1.3.0) "key:t:col,..." ascending keys, col -1 / +1, at most 2000
+// (1.3.0) "key:t:col,..." ascending keys (1.6.0: then times), col -1 / 0 / +1, at most 2000
 inline bool ovList(const std::string& s, std::vector<Ov>& L) {
     L.clear(); if (s.empty()) return true; size_t p = 0;
     while (p <= s.size()) { size_t q = s.find(',', p); if (q == std::string::npos) q = s.size();
         const std::string it = s.substr(p, q - p); const size_t c1 = it.find(':'), c2 = c1 == std::string::npos ? std::string::npos : it.find(':', c1 + 1); if (c2 == std::string::npos) return false;
-        long long k = 0, t = 0, v = 0; if (!num(it.substr(0, c1), k) || !num(it.substr(c1 + 1, c2 - c1 - 1), t) || !num(it.substr(c2 + 1), v) || (v != -1 && v != 1)) return false;
-        if (!L.empty() && k <= L.back().key) return false;
+        long long k = 0, t = 0, v = 0; if (!num(it.substr(0, c1), k) || !num(it.substr(c1 + 1, c2 - c1 - 1), t) || !num(it.substr(c2 + 1), v) || !col(v)) return false;
+        if (!L.empty() && (k < L.back().key || (k == L.back().key && t <= L.back().t))) return false;   // (1.6.0) several changes of a period, by time
         Ov o; o.key = k; o.t = t; o.col = (int)v; L.push_back(o); if (L.size() > 2000) return false; p = q + 1; if (q == s.size()) break; }
     return true;
 }
@@ -139,7 +141,7 @@ struct Hist {
 // the file a chart keeps the USED colours in (the own walk's are worked out again): "ALN2 <MKT>" (1.4.0; "ALN1" = the 3-MA colours, no longer read), "D|k:v,...", "H|k:v,...", "PD|k,..." and
 // "PH|k,..." (the keys whose colour came from a post); at most 2000 each, all locked when loaded
 inline std::string histText(const std::string& mkt, const Hist& D, const Hist& H) {
-    std::string o = "ALN2 " + mkt; char b[64];   // (1.4.0 review M1) ALN2: the prior-candle colours (Price Wave 2.0.9) - an ALN1 file (3-MA colours) is not read: the history starts again
+    std::string o = "ALN3 " + mkt; char b[64];   // (1.6.0) ALN3: the daily chip of Price Wave 2.18.0 (the ZigZag leg and its close) - an older file is not read   // (1.4.0 review M1) ALN2: the prior-candle colours (Price Wave 2.0.9) - an ALN1 file (3-MA colours) is not read: the history starts again
     auto put = [&](const Hist& X, const char* tag) { o += "\n"; o += tag; size_t i = 0, skip = X.lock.size() > 2000 ? X.lock.size() - 2000 : 0;
         for (const long long k : X.lock) { if (skip) { --skip; continue; } const auto it = X.v.find(k); if (it == X.v.end()) continue; std::snprintf(b, sizeof b, "%s%lld:%d", i++ ? "," : "", k, it->second); o += b; } };
     auto keys = [&](const Hist& X, const char* tag) { o += "\n"; o += tag; size_t i = 0, skip = X.post.size() > 2000 ? X.post.size() - 2000 : 0;
@@ -160,7 +162,7 @@ inline bool keyList(const std::string& s, std::vector<long long>& K) {
 inline bool histParse(const std::string& txt, const std::string& mkt, Hist& D, Hist& H) {
     D.clear(); H.clear(); if (txt.size() > 65536) return false;
     std::vector<std::string> ln; size_t p = 0; while (p < txt.size() && ln.size() < 6) { size_t q = txt.find('\n', p); if (q == std::string::npos) q = txt.size(); std::string l = txt.substr(p, q - p); if (!l.empty() && l.back() == '\r') l.pop_back(); ln.push_back(l); p = q + 1; }
-    if (ln.size() < 5 || ln[0] != "ALN2 " + mkt || ln[1].rfind("D|", 0) != 0 || ln[2].rfind("H|", 0) != 0 || ln[3].rfind("PD|", 0) != 0 || ln[4].rfind("PH|", 0) != 0) return false;
+    if (ln.size() < 5 || ln[0] != "ALN3 " + mkt || ln[1].rfind("D|", 0) != 0 || ln[2].rfind("H|", 0) != 0 || ln[3].rfind("PD|", 0) != 0 || ln[4].rfind("PH|", 0) != 0) return false;
     std::vector<std::pair<long long, int> > a, c; std::vector<long long> pa, pc;
     if (!list(ln[1].substr(2), a) || !list(ln[2].substr(2), c) || !keyList(ln[3].substr(3), pa) || !keyList(ln[4].substr(3), pc)) return false;
     Hist d, h; for (const auto& x : a) { d.v[x.first] = x.second; d.lock.insert(x.first); } for (const auto& x : c) { h.v[x.first] = x.second; h.lock.insert(x.first); }

@@ -7,6 +7,7 @@
 #include "irtsdk.h"
 namespace mock { Feed feed; Host* current = nullptr; }
 #include "../SweepCob.cpp"
+#include "leg_ref.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -40,7 +41,7 @@ static std::set<Sig> ref(const swc::Engine& E) {
     return o; }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.17.9", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.18.0", std::string("Price Wave ") + swc::VERSION);
     struct Fx { const char* f; const char* m; double tick; } FX[4] = { { "es3m_align_1211.txt", "ES", 0.25 }, { "eu3m_1216.txt", "EU", 0.00005 }, { "cl3m_1211_1218.txt", "CL", 0.01 }, { "hg3m_1211_1218.txt", "HG", 0.0005 } };
     int nrAll = 0, nDay = 0;
     for (const Fx& fx : FX) { const std::string M = std::string(fx.m) + ": ";
@@ -63,14 +64,13 @@ int main() {
             std::set<Sig> a = set(swc::liveView(P, nullptr).brk), f = set(swc::liveView(P, &B[c]).brk), z; for (const auto& s : G) if (std::get<0>(s) < (int)c) z.insert(s); if (a != z || f != z) ++rep; }
         chk(rep == 0, M + "no repaint: the chart cut at " + std::to_string(cuts) + " candles shows the same ones, with the forming candle too");
         // the Rly: his rules, written again from his list; (2.17.9) rule 1 = the daily and the 4-hour chip its way at the candle that confirms it: here each day's / 4-hour candle built by hand, its colour
-        // (the confirmed 3-bar rotation and the last close outside the candle before) from a Price Wave engine on those candles, the flip on a 3-minute close through the candle before
+        // (2.18.0) by the independent legRef
         std::vector<int> cD(T.B.size(), 0), cH(T.B.size(), 0);
-        for (int z = 0; z < 2; ++z) { std::vector<int>& out = z ? cH : cD; auto key = [z](long long t) { if (!z) return aln::sess(t); const long long ss = aln::sess(t) * 86400 - 7 * 3600; return aln::sess(t) * 8 + (t - 1 - ss) / 14400; };   /* (2.17.9) 4-hour candles counted from 5 PM */ swc::Engine X; X.htfMode = true; X.setMarket(fx.m, fx.tick, z ? 14400 : 86400); swc::Bar cur; long long ck = LLONG_MIN; int n = 0, col = 0, flip = 0; double plo = 0, phi = 0; bool cut = false, known = false;
+        for (int z = 0; z < 2; ++z) { std::vector<int>& out = z ? cH : cD; auto key = [z](long long t) { if (!z) return aln::sess(t); const long long ss = aln::sess(t) * 86400 - 7 * 3600; return aln::sess(t) * 8 + (t - 1 - ss) / 14400; };   /* (2.17.9) 4-hour candles counted from 5 PM */ std::vector<swc::Bar> X; swc::Bar cur; long long ck = LLONG_MIN; bool cut = false;
             const long long s0 = aln::sess(T.B[0].t) * 86400 - 7 * 3600, p0 = z ? s0 + (T.B[0].t - 1 - s0) / 14400 * 14400 : s0; cut = T.B[0].t - 180 > p0; const long long k0 = key(T.B[0].t);
             for (size_t i = 0; i < T.B.size(); ++i) { const auto& b = T.B[i]; const long long k = key(b.t); if (cut && k == k0) continue;
-                if (k != ck) { if (ck != LLONG_MIN) { X.addBar(cur); ++n; col = swc::closedMa(X); known = n >= 8; plo = cur.l; phi = cur.h; } ck = k; cur = b; flip = 0; } else { cur.h = std::max(cur.h, b.h); cur.l = std::min(cur.l, b.l); cur.c = b.c; }
-                if (known && !flip) { if (col >= 0 && b.c < plo) flip = -1; else if (col <= 0 && b.c > phi) flip = 1; }
-                out[i] = !known ? 0 : flip ? flip : col; } }
+                if (k != ck) { if (ck != LLONG_MIN) X.push_back(cur); ck = k; cur = b; } else { cur.h = std::max(cur.h, b.h); cur.l = std::min(cur.l, b.l); cur.c = b.c; }
+                out[i] = legRef(X, &cur); } }   // (2.18.0) the newest ZigZag leg, "-" until a close confirms it
         int dhBad = 0, dhSeen = 0; for (size_t i = 0; i < T.B.size(); ++i) { int a = 0, h3 = 0; swc::dhAt(T, (int)i, a, h3); ++dhSeen; if (a != cD[i] || h3 != cH[i]) ++dhBad; }
         int nr = 0, wr = 0; for (size_t k = 2; k < T.W.size(); ++k) { const auto& w = T.W[k]; const auto& q = T.W[k - 2]; if (w.conf < swc::RLY_HI_N || w.e < 1 || q.dir != w.dir) continue; const double a = w.dir > 0 ? T.B[(size_t)w.e].h : T.B[(size_t)w.e].l, l = w.dir > 0 ? T.B[(size_t)q.e].h : T.B[(size_t)q.e].l;
             bool vw = false; for (int i = w.s + 1; i <= std::min((int)T.B.size() - 1, w.e + 2); ++i) if (T.VW[(size_t)i] > 0 && (w.dir > 0 ? T.B[(size_t)i].c > T.VW[(size_t)i] : T.B[(size_t)i].c < T.VW[(size_t)i])) vw = true;

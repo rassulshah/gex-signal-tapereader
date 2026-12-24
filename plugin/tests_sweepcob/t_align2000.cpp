@@ -5,6 +5,7 @@
 // one side) on ES 3-minute candles. (review) 5: aln::Hist (a period's colour frozen once used, kept over the own walk, replays and the file), histText /
 // histParse, before(); 6: the Rly test lines (every Rly / Cob still ends the line before it, M1) and the pane's Cob / Lvp tags (M4) follow the gate.
 #include "../SweepCobLogic.h"
+#include "leg_ref.h"
 #include <cstdio>
 #include <fstream>
 #include <set>
@@ -53,7 +54,8 @@ int main() {
         std::vector<swc::Bar> HD, H3; swc::alBars(W, &F, 180, HD, H3);
         auto ref = [&](const std::vector<swc::Bar>& H, int spb, bool day, size_t warm) { std::vector<std::pair<long long, int> > R; swc::Engine E; E.htfMode = true; E.setMarket("ES", 0.25, spb);
             for (size_t i = 0; i + 1 < H.size(); ++i) { E.addBar(H[i]); if (i + 1 >= warm) R.push_back({ day ? aln::sess(H[i].t) : aln::bkey(H[i].t), swc::lastMaState(swc::liveView(E, nullptr)) }); } return R; };
-        chk(C.tlD == ref(HD, 86400, true, swc::AL_MIN_DAYS) && !C.tlD.empty(), "the daily history = an independent walk (" + std::to_string(C.tlD.size()) + " days after 8 warm)");
+        std::vector<std::pair<long long, int> > RD; { std::vector<swc::Bar> X; for (size_t i = 0; i + 1 < HD.size(); ++i) { X.push_back(HD[i]); if (X.size() >= 8) RD.push_back({ aln::sess(HD[i].t), legRef(X, nullptr) }); } }
+        chk(C.tlD == RD && !C.tlD.empty(), "the daily history = an independent walk (" + std::to_string(C.tlD.size()) + " days after 8 warm)");
         chk(C.tlH == ref(H3, 10800, false, 8) && C.tlH.size() > 60, "the 3-hour history = an independent walk (" + std::to_string(C.tlH.size()) + ")");
         chk(C.tlH.back().second == a.h3 && C.tlD.back().second == a.d, "the last entries = the Align colours");
         bool asc = true; for (size_t i = 1; i < C.tlH.size(); ++i) if (C.tlH[i].first <= C.tlH[i - 1].first) asc = false; chk(asc, "ascending keys");
@@ -65,7 +67,7 @@ int main() {
         chk(same, "each 3-hour bucket = that 3-hour candle");
     }
     // ---- 4. zigLayout's gate on ES 3-minute candles
-    {   const std::vector<swc::Bar> M = load("es3m_align_1211.txt"); swc::Engine E; E.setMarket("ES", 0.25, 180); for (size_t i = 0; i + 1 < M.size(); ++i) E.addBar(M[i]);
+    {   const std::vector<swc::Bar> M = load("es3m_align_1211.txt"); swc::Engine E; E.dayGate = false; /* (2.18.0) both sides, whatever the daily chip */ E.setMarket("ES", 0.25, 180); for (size_t i = 0; i + 1 < M.size(); ++i) E.addBar(M[i]);
         const swc::Engine T = swc::liveView(E, &M.back());
         swc::View v; v.l = 0; v.t = 0; v.r = 1 << 20; v.b = 1 << 20; v.first = 0; v.last = (int)T.B.size() - 1; v.bw = 4;
         v.X = [](int j) { return 10.0 + j * 4; }; v.Y = [](double p) { return 400000.0 - p * 40; }; v.textW = [](const std::string& s) { return (int)s.size() * 7; };
@@ -105,9 +107,9 @@ int main() {
         chk(aln::histParse(txt, "ES", d2, h2) && d2.v == lockedD && h2.v.size() == 1 && h2.v[100] == 1 && d2.post == D.post && h2.post.count(100) && d2.lock.size() == d2.v.size(), "the file: the used colours and which came from a post, all locked when loaded; the walk's not kept (" + txt.substr(0, 60) + "...)");
         d2.walk({ { 13, 1 } }); chk(d2.v[13] == -1, "after a restart the walk cannot change a loaded colour");
         chk(!aln::histParse(txt, "NQ", d2, h2) && d2.v.empty(), "another market's file: rejected");
-        for (const char* g : { "", "ALN2 ES\n", "ALN2 ES\nD|1:1\nH|\n", "ALN2 ES\nD|2:1,1:1\nH|\nPD|\nPH|\n", "ALN2 ES\nD|1:5\nH|\nPD|\nPH|\n", "ALN1 ES\nD|\nH|\nPD|\nPH|\n",
-                               "ALN2 ES\nD|1:1\nH|\nPD|2\nPH|\n", "ALN2 ES\nD|1:1,2:1\nH|\nPD|2,1\nPH|\n", "ALN2 ES\nD|1:1\nH|\nPD|x\nPH|\n" }) chk(!aln::histParse(g, "ES", d2, h2), std::string("a garbled file rejected: ") + g);
-        chk(aln::histParse("ALN2 ES\r\nD|\r\nH|\r\nPD|\r\nPH|\r\n", "ES", d2, h2) && d2.v.empty(), "an empty file with CRLF: fine");
+        for (const char* g : { "", "ALN3 ES\n", "ALN3 ES\nD|1:1\nH|\n", "ALN3 ES\nD|2:1,1:1\nH|\nPD|\nPH|\n", "ALN3 ES\nD|1:5\nH|\nPD|\nPH|\n", "ALN1 ES\nD|\nH|\nPD|\nPH|\n",
+                               "ALN3 ES\nD|1:1\nH|\nPD|2\nPH|\n", "ALN3 ES\nD|1:1,2:1\nH|\nPD|2,1\nPH|\n", "ALN3 ES\nD|1:1\nH|\nPD|x\nPH|\n" }) chk(!aln::histParse(g, "ES", d2, h2), std::string("a garbled file rejected: ") + g);
+        chk(aln::histParse("ALN3 ES\r\nD|\r\nH|\r\nPD|\r\nPH|\r\n", "ES", d2, h2) && d2.v.empty(), "an empty file with CRLF: fine");
         aln::Hist big; for (int k = 0; k < 2500; ++k) big.use(k, k % 2 ? 1 : -1); big.trim(2000); chk(big.v.size() == 2000 && big.v.begin()->first == 500 && big.lock.size() == 2000 && big.vec(600).size() == 600 && big.vec(600).front().first == 1900, "at most 2000 kept, the newest; vec(n) = the newest n");
         const std::vector<std::pair<long long, int> > L = { { 5, 1 }, { 8, -1 }, { 9, 0 } };
         chk(aln::before(L, 5) == 0 && aln::before(L, 6) == 1 && aln::before(L, 8) == 1 && aln::before(L, 9) == -1 && aln::before(L, 100) == 0 && aln::before({}, 3) == 0, "before(): the last key under k; none = 0");

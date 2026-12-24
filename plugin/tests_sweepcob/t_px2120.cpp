@@ -52,7 +52,7 @@ int main() {
     {   // [4] the daily
         const std::vector<swc::Bar> B = to3h(bars("es_bars.txt")); swc::Engine E; E.htfMode = true; E.setMarket("ES", 0.25, 10800); for (const swc::Bar& b : B) E.addBar(b);
         const swc::Engine T = swc::liveView(E, nullptr); const int n = (int)T.B.size(); const swc::View v = view(T, std::max(0, n - 160), n - 1, 2400);
-        int price = 0, all = 0; for (const swc::Prim& p : swc::zigRatios(T, v)) { ++all; for (const swc::Wave& w : T.W) if (w.e == p.bar && p.s == swc::pivotPx(w.dir > 0 ? T.B[(size_t)w.e].h : T.B[(size_t)w.e].l, 0.25)) { ++price; break; } }
+        int price = 0, all = 0; for (const swc::Prim& p : swc::zigRatios(T, v, (int)T.B.size())) { ++all; for (const swc::Wave& w : T.W) if (w.e == p.bar && p.s == swc::pivotPx(w.dir > 0 ? T.B[(size_t)w.e].h : T.B[(size_t)w.e].l, 0.25)) { ++price; break; } }
         chk(all > 5 && price == all, "[4] the daily labels are the pivot prices (" + std::to_string(price) + " of " + std::to_string(all) + ")"); }
     std::printf("%s %d pass, %d fail\n", nf ? "FAILED" : "ALL PASS", np, nf);
     return nf ? 1 : 0;

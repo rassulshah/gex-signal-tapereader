@@ -6,6 +6,7 @@
 #include "irtsdk.h"
 namespace mock { Feed feed; Host* current = nullptr; }
 #include "../SweepCob.cpp"
+#include "leg_ref.h"
 #include <cstdio>
 #include <ctime>
 #include <fstream>
@@ -18,9 +19,8 @@ static int ref(const std::vector<mock::Bar>& B, size_t n, bool all) {
     for (size_t i = 0; i < n; ++i) { const long long p = ((long long)B[i].time - 1) / 1800; if (cut && p == p0) continue; auto it = H.find(p);
         if (it == H.end()) { swc::Bar b; b.t = (p + 1) * 1800; b.o = B[i].open; b.h = B[i].high; b.l = B[i].low; b.c = B[i].close; b.v = (double)B[i].volume; H[p] = b; }
         else { it->second.h = std::max(it->second.h, (double)B[i].high); it->second.l = std::min(it->second.l, (double)B[i].low); it->second.c = B[i].close; it->second.v += (double)B[i].volume; } }
-    const long long now = ((long long)B[n - 1].time - 1) / 1800; swc::Engine E; E.htfMode = true; E.setMarket("ES", 0.25, 1800); int k = 0;
-    for (const auto& h : H) if (all || h.first < now) { E.addBar(h.second); ++k; }
-    return k >= 8 || (all && k >= 4) ? swc::closedMa(E) : 0; }
+    std::vector<swc::Bar> C; for (const auto& h : H) C.push_back(h.second); if (all) return legRef(C, nullptr);
+    const swc::Bar f = C.back(); C.pop_back(); return legRef(C, &f); }   // (2.18.0) the forming candle's high / low count for the turn
 int main() {
     setenv("TZ", "UTC", 1); tzset(); const std::string root = "ltf2175_tmp", flex = root + "/InvestorRT/rtx/lsFlexLevels";
     mkdir(root.c_str(), 0755); mkdir((root + "/InvestorRT").c_str(), 0755); mkdir((root + "/InvestorRT/rtx").c_str(), 0755); mkdir(flex.c_str(), 0755); setenv("USERPROFILE", root.c_str(), 1);
@@ -33,10 +33,9 @@ int main() {
     for (size_t n = n0; n <= A.size(); ++n) { if (n > n0) es.bars.push_back(A[n - 1]); es.visTo = (int)n - 1; es.visFrom = es.visTo - 149; swcTestClock = (long long)es.bars.back().time - 60;
         int m = 9; const bool got = now(m); const int w = ref(A, n, false); if (!got || m != w) { ++bad; if (bad < 4) std::printf("  candle %zu: arrow %d, should be %d\n", n, m, w); }
         const long long k = ((long long)es.bars.back().time - 1) / 1800; if (prev != 9 && w != prev) { ++turns; if (k == pk) ++inside; } prev = w; pk = k; if (m >= -1 && m <= 1) ++cnt[m + 1]; }
-    chk(bad == 0, "the posted arrow = the last closed 30-minute candle's colour on 401 candles in a row (" + std::to_string(cnt[0]) + " red, " + std::to_string(cnt[1]) + " dash, " + std::to_string(cnt[2]) + " green)");
-    chk(turns >= 5 && inside == 0, "it changes only when a 30-minute candle closes (" + std::to_string(turns) + " changes)"); chk(cnt[0] > 20 && cnt[2] > 20, "both directions seen");
-    {   es.bars.back().close += 50; es.bars.back().high += 50; int m = 9; chk(now(m) && m == ref(A, A.size(), false), "a jump in the forming candle does not move it"); es.bars.back() = A.back(); }
+    chk(bad == 0, "the posted arrow = the 30-minute candles' newest ZigZag leg, \"-\" until confirmed, on 401 candles in a row (" + std::to_string(cnt[0]) + " red, " + std::to_string(cnt[1]) + " dash, " + std::to_string(cnt[2]) + " green)");
+    chk(turns >= 5, "it changes when a leg turns or a 30-minute close confirms it (" + std::to_string(turns) + " changes, " + std::to_string(inside) + " inside a candle)"); chk(cnt[0] > 20 && cnt[2] > 20, "both directions seen");
+    {   es.bars.back().close += 50; es.bars.back().high += 50; int m = 9; chk(now(m) && m == ref(es.bars, es.bars.size(), false), "a jump in the forming candle: the leg may turn, its close does not count yet"); es.bars.back() = A.back(); }
     {   swcTestClock = (long long)es.bars.back().time + 2 * 86400; S->tcK = LLONG_MIN; int m = 9; chk(now(m) && m == ref(A, A.size(), true), "the market closed: the last 30-minute candle counts (" + std::to_string(m) + ")"); swcTestClock = (long long)es.bars.back().time - 60; }
-    {   const std::vector<swc::Bar> none; swc::HrCache C; chk(swc::ltf30(none, nullptr, 180, "ES", 0.25, C) == 0 && swc::ltf30(none, nullptr, 180, "ES", 0.25, C, true) == 0 && swc::ltf30(S->E.B, nullptr, 3600, "ES", 0.25, C) == 0 && swc::ltf30(S->E.B, nullptr, 3600, "ES", 0.25, C, true) == 0, "no candles / a 60-minute chart: \"-\""); }
-    {   swc::HrCache C; std::vector<swc::Bar> B(S->E.B.begin(), S->E.B.begin() + 70); chk(swc::ltf30(B, nullptr, 180, "ES", 0.25, C) == 0, "fewer than 8 closed 30-minute candles: \"-\""); }
+    {   swc::LegWalk C; std::vector<swc::Bar> B(S->E.B.begin(), S->E.B.begin() + 70); swc::legWalk(B, nullptr, 180, "ES", swc::LTF_P, nullptr, C); chk(C.last == 0 && C.now == 0, "fewer than 8 closed 30-minute candles: \"-\""); }
     x->destroy(); delete x; std::printf("t_ltf2175: %d pass, %d fail\n", np, nf); return nf ? 1 : 0; }
