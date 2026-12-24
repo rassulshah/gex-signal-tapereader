@@ -45,7 +45,7 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.17.5";   // 2.17.5 (Rassul 2026-12-24 08:45 CT "the 3min up is incorrect.. it shouldn't just be based on a rotation up or down") the Trend row's 3-minute arrow = his VWAP trend (ltfTrend). 2.17.4 (Rassul 2026-12-24 08:28 CT "dont put the price in the badge") the 3-hour chart's key-level badges: the name without the price. 2.17.3 (Rassul 2026-12-24 08:23 CT "create a third chip forthe ltf 3m") the RS box's Trend chip: a third arrow, the 3-minute chart (CobBoxLogic 1.19.0). 2.17.2 (Rassul 2026-12-24 08:09 CT "this is missing a 6E at the top and the alignment needs to be improved") the RS box (CobBoxLogic 1.18.0): bright names, a frame for every market, text in the middle of its row, equal columns
+static const char* const VERSION = "2.17.6";   // 2.17.6 (Rassul 2026-12-24 08:57 CT "lets use the 30 min 3 bar rotation", 08:58 "basically the 3 min will instead refer to 30 min instead") the Trend row's third arrow = the 30-minute chart (ltf30): daily, 3-hour, 30-minute. 2.17.5 (08:45 CT "the 3min up is incorrect.. we have too many of those") it was the VWAP trend (built, never installed). 2.17.4 (Rassul 2026-12-24 08:28 CT "dont put the price in the badge") the 3-hour chart's key-level badges: the name without the price. 2.17.3 (Rassul 2026-12-24 08:23 CT "create a third chip forthe ltf 3m") the RS box's Trend chip: a third arrow, the 3-minute chart (CobBoxLogic 1.19.0). 2.17.2 (Rassul 2026-12-24 08:09 CT "this is missing a 6E at the top and the alignment needs to be improved") the RS box (CobBoxLogic 1.18.0): bright names, a frame for every market, text in the middle of its row, equal columns
 // was static const char* const VERSION = "2.17.1";   // 2.17.1 (Rassul 2026-12-23 23:01 CT "at the top we have chips for daily rotation and the hourly , update the hourly to 3h") the RS box's Trend row: the second arrow = the 3-hour colour (2.12.9 - 2.17.0: the hourly); nothing else changes
 // was static const char* const VERSION = "2.17.0";   // 2.17.0 (Rassul 2026-12-23 14:56 CT "we can have an alternative which is the hourly rotation with favorable close like we had before", 15:01 "Let's just use these rules", 15:11 the universal trigger "only when there is a pullback test that is deeper than 50 percent") Buy / Sell after a pullback deeper than 50%; a BO / BD needs the VWAP or the hourly colour; the Rly's earlier rules are back (with the 1.0x ratio); (14:42 CT) the bigger moves before the newest wave for lsOptionsProfile (LRA_PBM_), nothing drawn changes; 2.16.1 (14:12 CT "bo can be on top again") BO / CBO over the candle, BD / CBD under it; 2.16.0 (Rassul 2026-12-23 13:34 CT "lets simplify the rules", 13:38 "simplify for Rly also") BO / BD: a green candle over the last swing high (a wick counts), a bigger range than the candle before, closing above the VWAP; CBO / CBD: after a swept key level, no VWAP needed (brkSignals). Rly: a wave over the last swing high with a close above the VWAP, printed ratio 1.0 or bigger (rlyOf). No hourly colour on either; one break badge rule for all waves (the Rly's own B is off).
 // was static const char* const VERSION = "2.15.3";   // 2.15.3 (Rassul 2026-12-23 12:08 CT, his ES chart: the Rly badge sat on the calendar) a pivot's badges keep off the Event Calendar: beside the pivot when it is right above; 2.15.2 (Rassul 2026-12-23 08:36 CT) the RS box right next to the Options Profile, the calendar right of it (its room: LRA_ECF_); 2.15.1: 2.15.1 (Rassul 2026-12-23 08:18 CT "the sot dn needs to be compared with a consecutive sot dn in order to consder the sot badge .. because the prior sot was blue"): a SoT only when the thrust just before it was on the same side; 2.15.0 (Rassul 2026-12-22 10:44-10:45 CT "i want you to implement SoT, which stands for shortening of the trhust , a badge that is displayed when a level is swept and the sot decreases and the bars high is above the prior thrust bars low and momentum is higher than the prior momentume low at the prior thrust", "the key level should also have had stops", "so it wasnt run before.. or this sweep is deeper" - SoT-badge-mockup.html; 10:50 CT "Once you get the SoT remove Rly and Tgpoc and BO badges": the Rly, TgPoc and BO / BD badges of that same move are not drawn): the SoT badge under a low (green) / over a high (red) with the level it swept - see sotOf()
@@ -2741,34 +2741,6 @@ inline int closedMa(const Engine& E) {
     const int n = (int)E.B.size(); if (n < MA_N + 1) return 0; const int i = n - 1; const int wd = rotAt(E, i);   // (2.0.4) the confirmed 3-bar rotation (2.0.0 - 2.0.3: the leg the live view drew, incl. the provisional opposite leg)
     const int st = ma3State(E, i, wd); return st == -2 ? 0 : st;
 }
-// (2.17.5, Rassul 2026-12-24 08:45 CT "the 3min up is incorrect.. it shouldn't just be based on a rotation up or down becasue we have too many of
-// those.. did i use something else before ?") THE 3-MINUTE TREND = his vwapTrend (2026-10-09, VwapTrendLogic.h; 2026-11-13 "for the lower time frame
-// use vwap and its sd bands") on the closed candles of the running session (day or overnight, each with its own VWAP):
-//   +1  a high touched VWAP + 2 SD in the last 20 candles, or more than half of their closes above the VWAP with no low at / below VWAP - 1 SD
-//   -1  the mirror; both 2 SD bands touched = the later touch wins; else 0 ("-")
-// from the session's 10th candle (his 2026-10-22 change from 20; fewer than 20 = the candles there are). After the close: the day's last state.
-// 505+ market days Sep - Dec, 7 markets: 1.5 turns green <-> red a day (the 3-bar rotation: 16).
-static const int LTF_BARS = 20, LTF_MIN = 10;
-inline int ltfTrend(const Engine& E) {
-    const int n = (int)std::min(E.B.size(), E.cls.size()); if (n < LTF_MIN) return 0;
-    const auto last = E.cls[(size_t)(n - 1)]; if (last.kind == svl::NONE) return 0;
-    const int kind = last.kind == svl::POST ? (int)svl::RTH : (int)last.kind; int s = n - 1; while (s > 0 && E.cls[(size_t)(s - 1)].kind != svl::NONE && E.cls[(size_t)(s - 1)].sess == last.sess) --s;
-    struct Q { double h, l, c, vw, sd; }; Q q[LTF_BARS]; int m = 0; svl::Acc acc;   // the last 20 candles of the session with the VWAP / SD drawn on each
-    for (int i = s; i < n; ++i) { if ((int)E.cls[(size_t)i].kind != kind) continue; const Bar& b = E.B[(size_t)i];
-        if (!std::isfinite(b.h) || !std::isfinite(b.l) || !std::isfinite(b.c) || (b.h == 0 && b.l == 0 && b.c == 0)) continue;
-        acc.add((b.h + b.l + b.c) / 3.0, b.v); if (!acc.ok()) continue;
-        Q x; x.h = b.h; x.l = b.l; x.c = b.c; x.vw = acc.vw; x.sd = acc.sd(); q[m++ % LTF_BARS] = x; }
-    if (m < LTF_MIN) return 0;
-    const int k = std::min(m, LTF_BARS); int hi2 = -1, lo2 = -1, ab = 0, be = 0; bool up1 = false, dn1 = false;
-    for (int j = m - k; j < m; ++j) { const Q& x = q[j % LTF_BARS]; const bool sd = x.sd > 0 && std::isfinite(x.sd);
-        if (sd && x.h >= x.vw + 2.0 * x.sd) hi2 = j;
-        if (sd && x.l <= x.vw - 2.0 * x.sd) lo2 = j;
-        if (sd && x.h >= x.vw + x.sd) up1 = true;
-        if (sd && x.l <= x.vw - x.sd) dn1 = true;
-        if (x.c > x.vw) ++ab; else if (x.c < x.vw) ++be; }
-    if (hi2 >= 0 || lo2 >= 0) { if (hi2 != lo2) return hi2 > lo2 ? 1 : -1; const Q& x = q[hi2 % LTF_BARS]; return x.c > x.vw ? 1 : x.c < x.vw ? -1 : 0; }
-    return 2 * ab > k && !dn1 ? 1 : 2 * be > k && !up1 ? -1 : 0;
-}
 inline long long alSess(long long tEnd) { return aln::sess(tEnd); }   // (2.0.0) one definition, in AlignRead.h
 inline int alBucket(long long tEnd) { return aln::bucket(tEnd); }
 static const int AL_MIN_DAYS = 8;
@@ -2889,37 +2861,38 @@ inline std::vector<aln::Ov> alOverrides(const std::vector<Bar>& B, const std::ve
 // CLOSED before its hour, and the same flip inside the hour (alOverrides: a 3-minute close below the low of a green hour before it = red, above the
 // high of a red one = green, the first close through either side of a grey one). Built from the chart's own candles (no post, no history file:
 // closed candles never change, so the colours never change). The daily, the 3-hour chart, lsBreakout and lsCobSignal keep the 3-hour timeline.
-inline long long hrKey(long long tEnd) { return cobs::floorDiv(tEnd - 1, 3600); }   // the hour holding a candle that ENDS at tEnd (= h30Key(tEnd, per, 3600) for a period dividing 60 minutes)
+inline long long hrKey(long long tEnd, long long P = 3600) { return cobs::floorDiv(tEnd - 1, P); }   // (2.17.6) P = the candle period: 3600 the hourly gate, 1800 the Trend row's 30-minute arrow
+      // the hour holding a candle that ENDS at tEnd (= h30Key(tEnd, per, 3600) for a period dividing 60 minutes)
 struct HrCache { std::string mkt; double tick = 0; long long key = LLONG_MIN; std::vector<std::pair<long long, int> > tl; std::vector<HtfC> hc; int last = 0; };
 // the hourly candles of the chart's closed candles + the forming one (END = the hour's end; a leading hour the chart does not hold from its start
 // is left out; the last one is the forming hour and is not walked)
-inline void hrBars(const std::vector<Bar>& B, const Bar* form, int per, std::vector<Bar>& H1) {
+inline void hrBars(const std::vector<Bar>& B, const Bar* form, int per, std::vector<Bar>& H1, long long P = 3600) {
     H1.clear(); long long kk = LLONG_MIN; bool skip = false; const size_t nB = B.size() + (form ? 1 : 0);
     for (size_t i = 0; i < nB; ++i) { const Bar& b = i < B.size() ? B[i] : *form;
         if (!std::isfinite(b.h) || !std::isfinite(b.l) || !std::isfinite(b.c) || !std::isfinite(b.o) || !(b.h >= b.l) || !(b.c > 0)) continue;
-        const long long k = hrKey(b.t);
-        if (k != kk) { kk = k; skip = H1.empty() && b.t - per > k * 3600; if (!skip) { Bar x = b; x.t = (k + 1) * 3600; H1.push_back(x); } }
+        const long long k = hrKey(b.t, P);
+        if (k != kk) { kk = k; skip = H1.empty() && b.t - per > k * P; if (!skip) { Bar x = b; x.t = (k + 1) * P; H1.push_back(x); } }
         else if (!skip) { Bar& x = H1.back(); x.h = std::max(x.h, b.h); x.l = std::min(x.l, b.l); x.c = b.c; x.v += b.v; } }
 }
 // every closed hourly candle's colour (oldest first, the first 8 left out: warm-up) and its side for the flips; walked again only when they change
-inline void hrWalk(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, double tick, HrCache& C) {
-    if (per <= 0 || per > 3600 || 3600 % per) { C.tl.clear(); C.hc.clear(); C.key = LLONG_MIN; C.last = 0; return; }
+inline void hrWalk(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, double tick, HrCache& C, long long P = 3600) {
+    if (per <= 0 || per > P || P % per) { C.tl.clear(); C.hc.clear(); C.key = LLONG_MIN; C.last = 0; return; }
     if (C.mkt != mkt || C.tick != tick) { C.key = LLONG_MIN; C.mkt = mkt; C.tick = tick; }
-    std::vector<Bar> H; hrBars(B, form, per, H);
+    std::vector<Bar> H; hrBars(B, form, per, H, P);
     if (H.size() < 2) { C.tl.clear(); C.hc.clear(); C.key = LLONG_MIN; C.last = 0; return; }
     const size_t nc = H.size() - 1; double sum = 0; for (size_t i = 0; i < nc; ++i) sum += H[i].h + H[i].l + H[i].c;
     const long long k = (long long)nc * 1000003LL ^ H[0].t ^ (H[nc - 1].t << 1) ^ (long long)std::llround(sum / (tick > 0 ? tick : 1e-9));
     if (k == C.key) return;
-    Engine E; E.htfMode = true; E.setMarket(mkt, tick, 3600); C.tl.clear(); C.hc.clear(); C.last = 0;
-    for (size_t i = 0; i < nc; ++i) { E.addBar(H[i]); const int c = closedMa(E); const long long kk = hrKey(H[i].t);
+    Engine E; E.htfMode = true; E.setMarket(mkt, tick, (int)P); C.tl.clear(); C.hc.clear(); C.last = 0;
+    for (size_t i = 0; i < nc; ++i) { E.addBar(H[i]); const int c = closedMa(E); const long long kk = hrKey(H[i].t, P);
         if (i + 1 >= 8) { C.tl.push_back(std::make_pair(kk, c)); C.last = c; }
         double m = 0; HtfC q; q.key = kk; q.lo = H[i].l; q.hi = H[i].h; if (i + 1 >= 8 && ma3State(E, (int)E.B.size() - 1, 0, &m) != -2) q.side = c == 0 ? 2 : c; C.hc.push_back(q); }
     C.key = k;
 }
 // the flips inside an hour (as alOverrides for the daily / 3-hour): the first 3-minute close through the hourly candle before it
-inline std::vector<aln::Ov> hrOverrides(const std::vector<Bar>& B, const std::vector<HtfC>& C) {
+inline std::vector<aln::Ov> hrOverrides(const std::vector<Bar>& B, const std::vector<HtfC>& C, long long P = 3600) {
     std::vector<aln::Ov> out; if (C.empty()) return out; long long done = LLONG_MIN;
-    for (const Bar& b : B) { const long long k = hrKey(b.t); if (k == done) continue;
+    for (const Bar& b : B) { const long long k = hrKey(b.t, P); if (k == done) continue;
         const auto it = std::lower_bound(C.begin(), C.end(), k, [](const HtfC& c, long long x) { return c.key < x; });
         if (it == C.begin()) continue;
         const HtfC& c = *(it - 1); if (c.side == 0 || !std::isfinite(b.c)) continue;
@@ -2928,14 +2901,14 @@ inline std::vector<aln::Ov> hrOverrides(const std::vector<Bar>& B, const std::ve
     return out;
 }
 // the hourly timeline (aln::Tl: H = the closed hours' colours, curK = the forming hour, hNow = the last closed hour's colour, OH = the flips; D unused)
-inline aln::Tl hrTimeline(const HrCache& C, const std::vector<Bar>& B, long long formT) {
-    aln::Tl T; T.curK = hrKey(formT); T.hNow = C.last; T.H = C.tl; T.curS = 0; T.dNow = 0;
-    for (const aln::Ov& o : hrOverrides(B, C.hc)) {   // never a flip to the colour the hour already has (as the 3-minute chart's agrees())
+inline aln::Tl hrTimeline(const HrCache& C, const std::vector<Bar>& B, long long formT, long long P = 3600) {
+    aln::Tl T; T.curK = hrKey(formT, P); T.hNow = C.last; T.H = C.tl; T.curS = 0; T.dNow = 0;
+    for (const aln::Ov& o : hrOverrides(B, C.hc, P)) {   // never a flip to the colour the hour already has (as the 3-minute chart's agrees())
         const int b = o.key >= T.curK ? T.hNow : aln::before(T.H, o.key); if (!(b == o.col)) T.OH.push_back(o); }
     return T;
 }
 // the colour a candle ending at tEnd is judged by, and the gate (the colour points the signal's way; grey / unknown = hidden)
-inline int hrAt(const aln::Tl& T, long long tEnd) { const long long k = hrKey(tEnd); const int h = k >= T.curK ? T.hNow : aln::before(T.H, k); return aln::ovAt(T.OH, k, tEnd, h); }
+inline int hrAt(const aln::Tl& T, long long tEnd, long long P = 3600) { const long long k = hrKey(tEnd, P); const int h = k >= T.curK ? T.hNow : aln::before(T.H, k); return aln::ovAt(T.OH, k, tEnd, h); }
 inline bool hrShow(const aln::Tl& T, long long tEnd, int dir) { const int h = hrAt(T, tEnd); return h != 0 && h == dir; }
 // (2.13.0) the hourly timeline of an engine's own candles (the last one = the forming hour's), the walk kept in the engine's shared cache
 inline aln::Tl hrTimelineOf(const Engine& T) {
@@ -2944,9 +2917,17 @@ inline aln::Tl hrTimelineOf(const Engine& T) {
     const int per = T.perSec > 0 ? T.perSec : 180; hrWalk(T.B, nullptr, per, T.mkt, T.tick, *T.hrc);
     return hrTimeline(*T.hrc, T.B, T.B.back().t); }
 // the Trend chip while the market is closed: the hourly colour with the last hour closed
-inline int hrClosedNow(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, double tick) {
-    std::vector<Bar> H; hrBars(B, form, per, H); if (H.size() < (size_t)MA_N + 1) return 0;
-    Engine E; E.htfMode = true; E.setMarket(mkt, tick, 3600); for (const Bar& b : H) E.addBar(b); return closedMa(E); }
+inline int hrClosedNow(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, double tick, long long P = 3600) {
+    std::vector<Bar> H; hrBars(B, form, per, H, P); if (H.size() < (size_t)MA_N + 1) return 0;
+    Engine E; E.htfMode = true; E.setMarket(mkt, tick, (int)P); for (const Bar& b : H) E.addBar(b); return closedMa(E); }
+// (2.17.6, Rassul 2026-12-24 08:57 CT "lets use the 30 min 3 bar rotation", 08:58 "basically the 3 min will instead refer to 30 min instead") THE TREND
+// ROW'S THIRD ARROW: the 30-minute candles' colour, closedMa on them as the daily / 3-hour arrows (the confirmed 3-bar rotation and the close rule,
+// "-" when they disagree). It changes only when a 30-minute candle closes: no flip on a 3-minute close inside one (that would turn 4 times a day, this
+// 1.6; the 3-minute rotation 16 - 507 market days Sep - Dec). Unknown until 8 are closed. allClosed = the market is closed: the last one counts too
+static const long long LTF_P = 1800;
+inline int ltf30(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, double tick, HrCache& C, bool allClosed = false) {
+    if (allClosed) return per > 0 && per <= LTF_P && LTF_P % per == 0 ? hrClosedNow(B, form, per, mkt, tick, LTF_P) : 0;
+    hrWalk(B, form, per, mkt, tick, C, LTF_P); return C.last; }
 // the Price Wave pane's read of the 3-minute chart's hourly post (LRA_ALN1_<MKT>, aln::encode of hrTimeline): as aln::Reader, by the hour
 struct HrReader {
     aln::Tl T; bool ever = false; std::string last;
