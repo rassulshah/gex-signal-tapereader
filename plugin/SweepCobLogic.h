@@ -45,7 +45,7 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.17.7";   // 2.17.7 (Rassul 2026-12-24 09:43 CT "include CBO in the Signal ,  it says for upto 1hr", 09:44 09:46 "align it with the daily and 3h.. so the rly occurs when the daily and 3 hr are aligned so both have the up chips . then we can the signals line to include Rly also") (1) a 3-minute Rly needs the DAILY and the 3-HOUR chip its way when its wave is confirmed (was: the 60-minute rotation); (2) the RS box's Signal row: the newest of SR, CBO / CBD, Cob and Rly, for 1 hour (CobBoxLogic 1.20.0). 2.17.6 (Rassul 2026-12-24 08:57 CT "lets use the 30 min 3 bar rotation", 08:58 "basically the 3 min will instead refer to 30 min instead") the Trend row's third arrow = the 30-minute chart (ltf30): daily, 3-hour, 30-minute. 2.17.5 (08:45 CT "the 3min up is incorrect.. we have too many of those") it was the VWAP trend (built, never installed). 2.17.4 (Rassul 2026-12-24 08:28 CT "dont put the price in the badge") the 3-hour chart's key-level badges: the name without the price. 2.17.3 (Rassul 2026-12-24 08:23 CT "create a third chip forthe ltf 3m") the RS box's Trend chip: a third arrow, the 3-minute chart (CobBoxLogic 1.19.0). 2.17.2 (Rassul 2026-12-24 08:09 CT "this is missing a 6E at the top and the alignment needs to be improved") the RS box (CobBoxLogic 1.18.0): bright names, a frame for every market, text in the middle of its row, equal columns
+static const char* const VERSION = "2.17.9";   // 2.17.9 (Rassul 2026-12-24 10:27 CT "update 3h to 4h chip , also update rly to be consistent with 4h instead") the Trend row's second arrow and the Rly's second chip = the 4-HOUR (H4_P): daily, 4-hour, 30-minute; the 3-hour timeline is still worked out and posted (LRA_ALN_) for lsCobSignal. 2.17.8 (Rassul 2026-12-24 10:18 CT "we are going to align the signals withe the dly rotation ... the starting point will be the dly rotaion chip") the 3-minute chart's SR, Cob, BO / CBO and Rly print only the daily chip's way (dailyOk); the Signal row never shows one against the chip over it (CobBoxLogic 1.21.0). 2.17.7 (Rassul 2026-12-24 09:43 CT "include CBO in the Signal ,  it says for upto 1hr", 09:44 09:46 "align it with the daily and 3h.. so the rly occurs when the daily and 3 hr are aligned so both have the up chips . then we can the signals line to include Rly also") (1) a 3-minute Rly needs the DAILY and the 3-HOUR chip its way when its wave is confirmed (was: the 60-minute rotation); (2) the RS box's Signal row: the newest of SR, CBO / CBD, Cob and Rly, for 1 hour (CobBoxLogic 1.20.0). 2.17.6 (Rassul 2026-12-24 08:57 CT "lets use the 30 min 3 bar rotation", 08:58 "basically the 3 min will instead refer to 30 min instead") the Trend row's third arrow = the 30-minute chart (ltf30): daily, 3-hour, 30-minute. 2.17.5 (08:45 CT "the 3min up is incorrect.. we have too many of those") it was the VWAP trend (built, never installed). 2.17.4 (Rassul 2026-12-24 08:28 CT "dont put the price in the badge") the 3-hour chart's key-level badges: the name without the price. 2.17.3 (Rassul 2026-12-24 08:23 CT "create a third chip forthe ltf 3m") the RS box's Trend chip: a third arrow, the 3-minute chart (CobBoxLogic 1.19.0). 2.17.2 (Rassul 2026-12-24 08:09 CT "this is missing a 6E at the top and the alignment needs to be improved") the RS box (CobBoxLogic 1.18.0): bright names, a frame for every market, text in the middle of its row, equal columns
 // was static const char* const VERSION = "2.17.1";   // 2.17.1 (Rassul 2026-12-23 23:01 CT "at the top we have chips for daily rotation and the hourly , update the hourly to 3h") the RS box's Trend row: the second arrow = the 3-hour colour (2.12.9 - 2.17.0: the hourly); nothing else changes
 // was static const char* const VERSION = "2.17.0";   // 2.17.0 (Rassul 2026-12-23 14:56 CT "we can have an alternative which is the hourly rotation with favorable close like we had before", 15:01 "Let's just use these rules", 15:11 the universal trigger "only when there is a pullback test that is deeper than 50 percent") Buy / Sell after a pullback deeper than 50%; a BO / BD needs the VWAP or the hourly colour; the Rly's earlier rules are back (with the 1.0x ratio); (14:42 CT) the bigger moves before the newest wave for lsOptionsProfile (LRA_PBM_), nothing drawn changes; 2.16.1 (14:12 CT "bo can be on top again") BO / CBO over the candle, BD / CBD under it; 2.16.0 (Rassul 2026-12-23 13:34 CT "lets simplify the rules", 13:38 "simplify for Rly also") BO / BD: a green candle over the last swing high (a wick counts), a bigger range than the candle before, closing above the VWAP; CBO / CBD: after a swept key level, no VWAP needed (brkSignals). Rly: a wave over the last swing high with a close above the VWAP, printed ratio 1.0 or bigger (rlyOf). No hourly colour on either; one break badge rule for all waves (the Rly's own B is off).
 // was static const char* const VERSION = "2.15.3";   // 2.15.3 (Rassul 2026-12-23 12:08 CT, his ES chart: the Rly badge sat on the calendar) a pivot's badges keep off the Event Calendar: beside the pivot when it is right above; 2.15.2 (Rassul 2026-12-23 08:36 CT) the RS box right next to the Options Profile, the calendar right of it (its room: LRA_ECF_); 2.15.1: 2.15.1 (Rassul 2026-12-23 08:18 CT "the sot dn needs to be compared with a consecutive sot dn in order to consder the sot badge .. because the prior sot was blue"): a SoT only when the thrust just before it was on the same side; 2.15.0 (Rassul 2026-12-22 10:44-10:45 CT "i want you to implement SoT, which stands for shortening of the trhust , a badge that is displayed when a level is swept and the sot decreases and the bars high is above the prior thrust bars low and momentum is higher than the prior momentume low at the prior thrust", "the key level should also have had stops", "so it wasnt run before.. or this sweep is deeper" - SoT-badge-mockup.html; 10:50 CT "Once you get the SoT remove Rly and Tgpoc and BO badges": the Rly, TgPoc and BO / BD badges of that same move are not drawn): the SoT badge under a low (green) / over a high (red) with the level it swept - see sotOf()
@@ -328,12 +328,12 @@ struct TgKeep { int dir = 0; double px = 0, org = 0; long long te = 0;   // te (
     bool operator==(const TgKeep& o) const { return dir == o.dir && px == o.px && org == o.org && te == o.te; } bool operator!=(const TgKeep& o) const { return !(*this == o); } };
 struct Engine; inline int rotAt(const Engine& T, int i);   // (2.0.6) Engine::addBar records each closed candle's rotation with it
 struct HrCache;   // (2.13.0) the hourly colours (defined with hrKey, below)
-struct DhCache;   // (2.17.7) the daily / 3-hour colours worked out on an engine's own candles (dhOf, below)
+struct DhCache;   // (2.17.7) the daily / 4-hour colours worked out on an engine's own candles (dhOf, below)
 // (2.16.0) a breakout candle: its bar, side, the swing it broke (bar, price), its Thrust; cbo = the first one after a turn that swept a key level (swept = that level's name, org = the turn's bar)
 struct BrkSig { int bar = -1, dir = 0, pivBar = -1; double piv = 0, th = 0; bool cbo = false; int org = -1; std::string swept; };
 struct Engine {
     std::string mkt; double tick = 0.25; int perSec = 180, openMin = 510, closeMin = 900;
-    std::shared_ptr<const aln::Tl> dhT;   // (2.17.7) the daily / 3-hour chips over time as the chart shows them (the host sets it); empty = worked out on this engine's candles
+    std::shared_ptr<const aln::Tl> dhT, h4T;   // (2.17.7) the daily chip over time as the chart shows it, (2.17.9) the 4-hour one (hrTimeline, H4_P): the host sets them; empty = worked out on this engine's candles
     mutable std::shared_ptr<DhCache> dhc;   // (2.17.7) that walk, shared by the engine's copies (the live view)
     mutable std::shared_ptr<HrCache> hrc;   // (2.13.0) the hourly walk the Cob gate uses, shared by this engine's copies (the live view) so it is walked again only when a closed hour changes
     std::vector<Bar> B; std::vector<klv::Bar> K; std::vector<svl::Cls> cls; cobs::Htf H; std::vector<cobs::HSnap> hs;
@@ -343,6 +343,7 @@ struct Engine {
     std::vector<signed char> rotC;   // (2.0.6) rotC[i] = the confirmed 3-bar rotation when candle i CLOSED (+1 up, -1 down, 0 none) - B.size() - 1 entries (the newest candle: rotAt now)
     int rotD = 0, rotS = -1;   // (2.0.4) in a liveView() copy: the confirmed rotation (d / start, which liveView clears) - see rotAt
     double cobDr = COB_DR, lvpDr = LVP_DR; bool scan = false;
+    bool dayGate = true;      // (2.17.8) the daily chip first (dailyOk); false = the signals without it (tests of the other rules)
     bool cobHtfOn = true;   // (2.12.6) the Cob filter (cobHtfFilter) in liveView; false = every Cob drawn as before (tests of other rules)
     // (2.7.0, Rassul 2026-12-17 21:05-21:09 CT HG 7:48 PM "why isn't this a cob", "yes") overnight Cobs: an origin before the RTH open counts the session
     // key levels known at that candle (KeyLevelsLogic at that bar: PDH / PDL, PFH / PFL, PWH / PWL, CWH / CWL, AsiaHI / AsiaLO after 2:00 AM, LonHI / LonLO
@@ -394,7 +395,7 @@ struct Engine {
 
     void reset() { hrc.reset(); dhc.reset(); brk.clear(); VW.clear(); accR.reset(); accO.reset(); accW.reset(); vwWeek = -1; vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); LN.clear(); poc.clear(); lpf = LpFeed(); tlKeep.clear(); tgf = LpFeed(); tgKeep.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = noSr_ = 0; rr.resetR(); rrPrevC = NAN; rotC.clear(); csC.clear(); }
     bool setMarket(const std::string& root, double tk, int spb) {
-        const std::string m0 = mkt; reset(); mkt = cobs::mktKey(root); if (mkt != m0) dhT.reset(); tick = tk > 0 ? tk : 0.25; perSec = spb > 0 ? spb : 180;
+        const std::string m0 = mkt; reset(); mkt = cobs::mktKey(root); if (mkt != m0) { dhT.reset(); h4T.reset(); } tick = tk > 0 ? tk : 0.25; perSec = spb > 0 ? spb : 180;
         return svl::rthOf(mkt.c_str(), openMin, closeMin);
     }
     double avgPrev(int dir, size_t upto) const {   // (1.8.0, Rassul 2026-12-02 09:27 CT "remove outliers (typically caused by open and close times)") the
@@ -758,12 +759,20 @@ static const bool RLY_TEST = true;   // (1.7.0) the Rly test lines and the B bre
 static const double RLY_TR_X = 3.0, RLY_PAST_X = 0.33; static const int RLY_TR_N = 10, RLY_HI_N = 20;   // (2.17.0) both charts' again
 inline bool vwapClose(const Engine& T, const Wave& w);   // (1.64.0) defined with rlyBroke
 // (2.17.7, Rassul 2026-12-24 09:46 CT "align it with the daily and 3h.. lets do that so the rly occurs when the daily and 3 hr are aligned so both have the up chips")
-// the daily and the 3-hour chip on candle i (+1 green up, -1 red down, 0 "-" / unknown), as they stood then: the chart's own record (Engine::dhT), else worked out here (defined with alignOf)
+// the daily and the 4-HOUR chip ((2.17.9, 10:27 CT "update rly to be consistent with 4h instead"); 2.17.7 - 2.17.8: the 3-hour) on candle i (+1 green up, -1 red down, 0 "-" / unknown), as they stood then: the chart's own record (Engine::dhT / h4T), else worked out here (defined with hrTimeline)
 inline void dhAt(const Engine& E, int i, int& d, int& h);
+// (2.17.8, Rassul 2026-12-24 10:18 CT "we are going to align the signals withe the dly rotation , so the dly rotation up will be a requirement for a bullish stop run ... and Cob and CBO
+// and Rly etc. ... the starting point will be the dly rotaion chip , after that there will be two types of signals , trend reversal in the direction of the daily rotation which are cbo and
+// cob or trend continuation in the direction fo the daily rotation which will be a bullish Rly") THE DAILY COMES FIRST on the 3-minute chart: a signal of side dir on candle i needs the
+// daily chip its way at that candle ("-" / unknown = none). SR (the host), Cob (cobHtfFilter), BO / CBO (brkSignals); the Rly needs the 4-hour chip too (rlyOf).
+// Sep - Dec 23, 7 markets, day sessions, 4 average candles for against 4 against, from the candle each one is known: daily with / against: SR 68% (184) / 55% (213), CBO 55% (184) / 43%
+// (230), Cob 59% (75) / 43% (86), BO 52% (1,040) / 48% (893)
+static const bool SIG_DAILY = true;
+inline bool dailyOk(const Engine& E, int i, int dir) { if (!SIG_DAILY || !E.dayGate) return true; int d = 0, h = 0; dhAt(E, i, d, h); return d != 0 && d == dir; }
 // (2.13.5, Rassul 2026-12-19 21:21 CT "you can round it to 1.8 right ?") the ratio as the chart shows it (one decimal): 0.95 and up = 1.0
 inline bool rlyDr(double dr) { return std::isfinite(dr) && std::floor(dr * 10.0 + 0.5 + 1e-9) / 10.0 >= RLY_DR - 1e-9; }
 // (2.17.0, Rassul 2026-12-23 14:57 CT "tell me the additional conditions we had before for rly because we might need some", 15:01 "Let's just use these rules") THE 3-MINUTE Rly, mirror for a down wave:
-//   1. (2.17.7) the daily AND the 3-hour chip are up when the wave is confirmed (dhAt; 2.17.0 - 2.17.6: the 60-minute rotation, 1-bar)     2. the whole top candle is above the last swing high (its low over that high)
+//   1. (2.17.9) the daily AND the 4-hour chip are up when the wave is confirmed (dhAt; 2.17.7: the 3-hour; 2.17.0 - 2.17.6: the 60-minute rotation, 1-bar)     2. the whole top candle is above the last swing high (its low over that high)
 //   3. the highest high of the 20 candles up to there                        4. the wave is at least 3x the 10-candle average true range
 //   5. its printed ratio is 1.0x or bigger (2.16.0; was: over the average of the 20 waves before it)     6. more than a third of the wave is above that swing high
 //   7. a candle of it closes above the Session VWAP (vwapClose, the caller)
@@ -1014,7 +1023,7 @@ inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr
     struct Pv { int conf, bar, side; double px; size_t w; }; std::vector<Pv> pv;
     for (size_t k = 0; k < E.W.size(); ++k) { const Wave& w = E.W[k]; if (!w.live && w.e >= 0 && w.e < n && w.conf >= 0 && w.conf < n) pv.push_back(Pv{ w.conf, w.e, w.dir > 0 ? 1 : -1, w.dir > 0 ? E.B[(size_t)w.e].h : E.B[(size_t)w.e].l, k }); }
     std::stable_sort(pv.begin(), pv.end(), [](const Pv& a, const Pv& b) { return a.conf < b.conf; });
-    const bool ses = (int)E.cls.size() == n, vok = (int)E.VW.size() == n;
+    const bool ses = (int)E.cls.size() == n, vok = (int)E.VW.size() == n, day = !E.htf() && (E.perSec > 0 ? E.perSec : 180) < 1800;
     size_t q = 0; aln::Tl hr; bool hrd = false; int lastHi = -1, lastLo = -1, usedHi = -1, usedLo = -1, turnHi = -1, turnLo = -1;   // turn*: the swept turn that already had its CBO / CBD
     for (int i = 1; i < n; ++i) {
         while (q < pv.size() && pv[q].conf <= i - 1) { if (pv[q].side > 0) lastHi = (int)q; else lastLo = (int)q; ++q; }
@@ -1024,6 +1033,7 @@ inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr
         const int side = b.c > b.o ? 1 : -1, pi = side < 0 ? lastLo : lastHi; if (pi < 0 || (side < 0 ? usedLo : usedHi) == pi) continue;
         const Pv& k = pv[(size_t)pi];
         if (ses && E.cls[(size_t)k.bar].sess != E.cls[(size_t)i].sess && b.t - E.B[(size_t)k.bar].t >= BRK_PIV_AGE) continue;
+        if (day && !dailyOk(E, i, side)) continue;   // (2.17.8) the daily chip its way (BO / BD, CBO / CBD); a candle against it does not use up the swing
         if (!(side > 0 ? b.h > k.px : b.l < k.px)) continue;   // (review 1) his words, nothing more: the first candle that passes them all, also when a smaller candle went through the swing before it
         BrkTurn t = brkTurn(*V, k.w, side, i); int& turn = side > 0 ? turnHi : turnLo; const bool cbo = t.org >= 0 && t.org != turn;
         const double vw = vok ? E.VW[(size_t)i] : 0.0; const bool vwOk = vw > 0 && (side > 0 ? b.c > vw : b.c < vw);
@@ -1435,7 +1445,7 @@ inline void cobHtfFilter(Engine& T, int lastClosed) {
     aln::Tl hr; if (fast && COB_GATE_HR) hr = hrTimelineOf(T);   // (2.13.0) the hourly colours (the 3-minute chart's Rly / BO gate, worked out on this engine's candles)
     for (size_t k = 0; k < nW; ++k) { const Wave& w = T.W[k]; if (!w.cob) continue;
         const bool gateOk = (fast && COB_GATE_HR) ? (w.e >= 0 && w.e < (int)T.B.size() && hrShow(hr, T.B[(size_t)w.e].t, w.dir)) : cobHtf(T, w, lastClosed) == 1;   // (2.13.0) the hourly colour at the Cob's pivot (2.12.6 - 2.12.9: the 30 / 60-minute close)
-        if (!gateOk || (fast && !vwapClose(T, w))) { hid[k] = 1; any = true; } }
+        if (!gateOk || (fast && (!vwapClose(T, w) || !dailyOk(T, w.conf, w.dir)))) { hid[k] = 1; any = true; } }   // (2.17.8) + the daily chip its way when the wave was confirmed
     if (!any) return;
     const int nb = (int)T.B.size(); std::vector<char> fS(nW, 0), fH(nW, 0), lS(nW, 0), lH(nW, 0); std::vector<int> pS(nW, -1);
     for (size_t k = 0; k < nW; ++k) { const Wave& c = T.W[k]; if (!c.cob) continue; int m = 0;
@@ -2839,21 +2849,6 @@ inline std::vector<aln::Ov> alOverrides(const std::vector<Bar>& B, const std::ve
         if (dn || up) { aln::Ov o; o.key = k; o.t = b.t; o.col = dn ? -1 : 1; out.push_back(o); done = k; } }
     return out;
 }
-// (2.17.7) the daily / 3-hour chips over time from an engine's own candles, as the 3-minute chart works them out (SWC_CLASS::alignRead) without the daily / 3-hour
-// charts' posts: each closed day's / 3-hour candle's colour (days: 8 closed ones first) and the flips on a close through the candle before the period
-struct DhCache { AlignCache C; size_t n = (size_t)-1; int per = 0; std::string mkt; Bar f, b; aln::Tl T; };
-inline const aln::Tl& dhOf(const Engine& E) {
-    if (E.dhT) return *E.dhT;
-    if (!E.dhc) E.dhc = std::make_shared<DhCache>(); DhCache& c = *E.dhc; static const Bar none; const Bar& f = E.B.empty() ? none : E.B.front(); const Bar& b = E.B.empty() ? none : E.B.back();
-    auto eq = [](const Bar& x, const Bar& y) { return x.t == y.t && x.h == y.h && x.l == y.l && x.c == y.c; };
-    if (c.n == E.B.size() && c.per == E.perSec && c.mkt == E.mkt && eq(c.f, f) && eq(c.b, b)) return c.T;
-    c.n = E.B.size(); c.per = E.perSec; c.mkt = E.mkt; c.f = f; c.b = b; c.T = aln::Tl(); if (E.B.empty()) return c.T;
-    const AlignOut a = alignOf(E.B, nullptr, E.perSec > 0 ? E.perSec : 180, E.mkt, E.tick, c.C); aln::Tl& T = c.T;
-    T.curS = aln::sess(b.t); T.curK = aln::bkey(b.t); T.dNow = a.d; T.hNow = a.h3; T.D = c.C.tlD; T.H = c.C.tlH;
-    for (const aln::Ov& o : a.nD >= AL_MIN_DAYS ? alOverrides(E.B, sidesFrom(c.C.cD, T.D), true) : std::vector<aln::Ov>()) if ((o.key >= T.curS ? T.dNow : aln::before(T.D, o.key)) != o.col) T.OD.push_back(o);   // never a flip to the colour the period has
-    for (const aln::Ov& o : alOverrides(E.B, sidesFrom(c.C.c3, T.H), false)) if ((o.key >= T.curK ? T.hNow : aln::before(T.H, o.key)) != o.col) T.OH.push_back(o);
-    return c.T; }
-inline void dhAt(const Engine& E, int i, int& d, int& h) { d = h = 0; if (i < 0 || i >= (int)E.B.size()) return; aln::at(dhOf(E), E.B[(size_t)i].t, d, h); }
 // (2.12.9, Rassul 2026-12-19 13:45 CT "update the 3hr rotatin to instead be the hourly instead.") THE HOURLY GATE: on the 3-minute chart the Rly,
 // BO / BD, their pullback tests, their Buy / Sell, the break line, the TgPoc and the Tpoc / TLpoc arrows (View::gate), the Signal chip's Rly and the
 // Trend chip's second arrow use the 60-MINUTE colour where they used the 3-hour one - the same rule on hourly candles: each closed hourly candle's
@@ -2861,7 +2856,9 @@ inline void dhAt(const Engine& E, int i, int& d, int& h) { d = h = 0; if (i < 0 
 // CLOSED before its hour, and the same flip inside the hour (alOverrides: a 3-minute close below the low of a green hour before it = red, above the
 // high of a red one = green, the first close through either side of a grey one). Built from the chart's own candles (no post, no history file:
 // closed candles never change, so the colours never change). The daily, the 3-hour chart, lsBreakout and lsCobSignal keep the 3-hour timeline.
-inline long long hrKey(long long tEnd, long long P = 3600) { return cobs::floorDiv(tEnd - 1, P); }   // (2.17.6) P = the candle period: 3600 the hourly gate, 1800 the Trend row's 30-minute arrow
+static const long long H4_P = 14400;   // (2.17.9, Rassul 2026-12-24 10:27 CT "update 3h to 4h chip , also update rly to be consistent with 4h instead") the 4-hour candles from the 5 PM session start: 5 PM, 9 PM, 1 AM, 5 AM, 9 AM, 1 PM
+inline long long hrOff(long long P) { return P == H4_P ? 3600 : 0; }
+inline long long hrKey(long long tEnd, long long P = 3600) { return cobs::floorDiv(tEnd - 1 - hrOff(P), P); }   // (2.17.6) P = the candle period: 3600 the hourly gate, 1800 the Trend row's 30-minute arrow
       // the hour holding a candle that ENDS at tEnd (= h30Key(tEnd, per, 3600) for a period dividing 60 minutes)
 struct HrCache { std::string mkt; double tick = 0; long long key = LLONG_MIN; std::vector<std::pair<long long, int> > tl; std::vector<HtfC> hc; int last = 0; };
 // the hourly candles of the chart's closed candles + the forming one (END = the hour's end; a leading hour the chart does not hold from its start
@@ -2871,7 +2868,7 @@ inline void hrBars(const std::vector<Bar>& B, const Bar* form, int per, std::vec
     for (size_t i = 0; i < nB; ++i) { const Bar& b = i < B.size() ? B[i] : *form;
         if (!std::isfinite(b.h) || !std::isfinite(b.l) || !std::isfinite(b.c) || !std::isfinite(b.o) || !(b.h >= b.l) || !(b.c > 0)) continue;
         const long long k = hrKey(b.t, P);
-        if (k != kk) { kk = k; skip = H1.empty() && b.t - per > k * P; if (!skip) { Bar x = b; x.t = (k + 1) * P; H1.push_back(x); } }
+        if (k != kk) { kk = k; skip = H1.empty() && b.t - per > k * P + hrOff(P); if (!skip) { Bar x = b; x.t = (k + 1) * P + hrOff(P); H1.push_back(x); } }
         else if (!skip) { Bar& x = H1.back(); x.h = std::max(x.h, b.h); x.l = std::min(x.l, b.l); x.c = b.c; x.v += b.v; } }
 }
 // every closed hourly candle's colour (oldest first, the first 8 left out: warm-up) and its side for the flips; walked again only when they change
@@ -2920,6 +2917,23 @@ inline aln::Tl hrTimelineOf(const Engine& T) {
 inline int hrClosedNow(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, double tick, long long P = 3600) {
     std::vector<Bar> H; hrBars(B, form, per, H, P); if (H.size() < (size_t)MA_N + 1) return 0;
     Engine E; E.htfMode = true; E.setMarket(mkt, tick, (int)P); for (const Bar& b : H) E.addBar(b); return closedMa(E); }
+// (2.17.7) the daily (and 3-hour) chips over time from an engine's own candles, as the 3-minute chart works them out (SWC_CLASS::alignRead) without the daily / 3-hour
+// charts' posts: each closed day's / 3-hour candle's colour (days: 8 closed ones first) and the flips on a close through the candle before the period
+struct DhCache { AlignCache C; size_t n = (size_t)-1; int per = 0; std::string mkt; Bar f, b; aln::Tl T; HrCache h4; aln::Tl T4; };
+inline DhCache& dhWalk(const Engine& E) {
+    if (!E.dhc) E.dhc = std::make_shared<DhCache>(); DhCache& c = *E.dhc; static const Bar none; const Bar& f = E.B.empty() ? none : E.B.front(); const Bar& b = E.B.empty() ? none : E.B.back();
+    auto eq = [](const Bar& x, const Bar& y) { return x.t == y.t && x.h == y.h && x.l == y.l && x.c == y.c; };
+    if (c.n == E.B.size() && c.per == E.perSec && c.mkt == E.mkt && eq(c.f, f) && eq(c.b, b)) return c;
+    c.n = E.B.size(); c.per = E.perSec; c.mkt = E.mkt; c.f = f; c.b = b; c.T = aln::Tl(); c.T4 = aln::Tl(); if (E.B.empty()) return c;
+    const AlignOut a = alignOf(E.B, nullptr, E.perSec > 0 ? E.perSec : 180, E.mkt, E.tick, c.C); aln::Tl& T = c.T;
+    T.curS = aln::sess(b.t); T.curK = aln::bkey(b.t); T.dNow = a.d; T.hNow = a.h3; T.D = c.C.tlD; T.H = c.C.tlH;
+    for (const aln::Ov& o : a.nD >= AL_MIN_DAYS ? alOverrides(E.B, sidesFrom(c.C.cD, T.D), true) : std::vector<aln::Ov>()) if ((o.key >= T.curS ? T.dNow : aln::before(T.D, o.key)) != o.col) T.OD.push_back(o);   // never a flip to the colour the period has
+    for (const aln::Ov& o : alOverrides(E.B, sidesFrom(c.C.c3, T.H), false)) if ((o.key >= T.curK ? T.hNow : aln::before(T.H, o.key)) != o.col) T.OH.push_back(o);
+    hrWalk(E.B, nullptr, E.perSec > 0 ? E.perSec : 180, E.mkt, E.tick, c.h4, H4_P); c.T4 = hrTimeline(c.h4, E.B, b.t, H4_P);   // (2.17.9) the 4-hour
+    return c; }
+inline const aln::Tl& dhOf(const Engine& E) { return E.dhT ? *E.dhT : dhWalk(E).T; }
+inline const aln::Tl& h4Of(const Engine& E) { return E.h4T ? *E.h4T : dhWalk(E).T4; }
+inline void dhAt(const Engine& E, int i, int& d, int& h) { d = h = 0; if (i < 0 || i >= (int)E.B.size()) return; int h3 = 0; aln::at(dhOf(E), E.B[(size_t)i].t, d, h3); h = hrAt(h4Of(E), E.B[(size_t)i].t, H4_P); }
 // (2.17.6, Rassul 2026-12-24 08:57 CT "lets use the 30 min 3 bar rotation", 08:58 "basically the 3 min will instead refer to 30 min instead") THE TREND
 // ROW'S THIRD ARROW: the 30-minute candles' colour, closedMa on them as the daily / 3-hour arrows (the confirmed 3-bar rotation and the close rule,
 // "-" when they disagree). It changes only when a 30-minute candle closes: no flip on a 3-minute close inside one (that would turn 4 times a day, this
