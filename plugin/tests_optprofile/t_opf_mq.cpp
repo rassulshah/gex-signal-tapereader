@@ -70,22 +70,22 @@ int main(int argc, char** argv)
     auto again = [&](cppExtension* q, mock::Host& h, OPState* o) { o->liveMs = -100000; o->checkMs = -100000; o->stamp = -2; o->statusMs = -100000; cyc(q, h); };
     file(nk - 120, 3000, 1000, 5000, -850, "SPX", false); again(x, es, S);
     std::printf("  Prism: strike %.2f [%s] [%s] why %s range %.2f grids %zu\n", S->live.k, S->live.l1.c_str(), S->live.l2.c_str(), S->liveWhy.c_str(), S->adr, S->P.g.size());
-    CHECK(S->liveOn && S->live.written && S->live.k == kb && hasT(es, "Put writing: ") && hasT(es, "2.0x ?") && hasT(es, "Call buying: ") && !hasT(es, "uts building") && hasT(es, "SPX since ") && !hasT(es, "PZ"));
+    CHECK(S->liveOn && S->live.written && S->live.k == kb && !hasT(es, "PZ") && !hasT(es, "2.0x ?"));
     {   std::ifstream f(flex + "OptionsProfile.status-ES-180-ESH7.txt"); std::stringstream b; b << f.rdbuf(); CHECK(b.str().find("LIVE,2.1.1,on,ok,Put writing: Moderate 2.0x ? | Call buying: Light 1.4x ?") != std::string::npos && b.str().find("Prism SPX 2 grids") != std::string::npos); }
     {   // (2.9.0) the exchange with the Reinforcement pane: this chart's Prism read goes out; the pane's two lines come in while they are fresh and about this pullback
         const std::string kO = bb::key("LRA_OPL_", es.symbol, es.seconds, es.chart), kR = bb::key("LRA_RFL_", es.symbol, es.seconds, es.chart); std::string v; rfl::Line L;
         std::printf("  handed over: %s\n", bb::bbGet(kO, v) ? v.c_str() : "-");
         CHECK(bb::bbGet(kO, v) && rfl::decIndex(v, opfNowMs(), S->tExt, 1, L) && L.text.find("SPX 73") == 0 && L.text.find("put writing 2.0x ?") != std::string::npos);
         rfl::Row r; r.tExt = S->tExt; r.dir = 1; r.k = 7370; r.x = 3.6; r.side = 1; r.isNew = true; r.few = false; r.ax = 1.05; r.aFew = false;
-        bb::bbSet(kR, rfl::encLines(opfNowMs(), r, "ES")); cyc(x, es); CHECK(!hasT(es, "3.6x") && hasT(es, "2.0x ?")); bb::bbSet(kR, std::string()); }   // (3.3.0) this profile's lines are its own
+        bb::bbSet(kR, rfl::encLines(opfNowMs(), r, "ES")); cyc(x, es); CHECK(!hasT(es, "3.6x")); bb::bbSet(kR, std::string()); }   // (3.3.0) this profile's lines are its own
     std::string logf; {   std::FILE* pp = popen(("ls " + flex + "LRA-OptReadMQ-ES-180-*.csv 2>/dev/null").c_str(), "r"); char b[300] = { 0 }; if (pp) { if (std::fgets(b, sizeof b, pp)) logf = b; pclose(pp); } while (!logf.empty() && logf.back() == '\n') logf.pop_back(); }
     auto lines = [&]() { std::ifstream f(logf); std::string l; int c = 0; while (std::getline(f, l)) ++c; return c; };
     CHECK(!logf.empty()); const int l0 = lines(); CHECK(l0 >= 1 && l0 <= 2); again(x, es, S); again(x, es, S); CHECK(lines() == l0 || lines() == l0 + 1);   // the same state is written once (the first one can wait 20 s for the file)
-    file(nk - 90, 3000, 200, 5000, -100, "SPX", false); again(x, es, S); CHECK(S->live.written && hasT(es, "1.1x ?") && hasT(es, "Calls even"));   // it stays down to 1.1x; the calls went under it
-    file(nk - 80, 3000, -500, 5000, 900, "SPX", false); again(x, es, S); CHECK(!S->live.written && hasT(es, "Puts building") && !hasT(es, "Puts building ?") && hasT(es, "Call writing: "));
-    file(nk - 70, 3000, 1000, 5000, -850, "SPX", true); again(x, es, S); CHECK(S->P.bad && !hasT(es, "uts ") && !hasT(es, "Put writing") && hasT(es, "SPX since ") && S->out.ok);   // a broken row: the levels stay, no side
+    file(nk - 90, 3000, 200, 5000, -100, "SPX", false); again(x, es, S); CHECK(S->live.written && S->live.l1.find("1.1x ?") != std::string::npos && S->live.l2.find("Calls even") == 0);   // it stays down to 1.1x; the calls went under it
+    file(nk - 80, 3000, -500, 5000, 900, "SPX", false); again(x, es, S); CHECK(!S->live.written && S->live.l1 == "Puts building" && S->live.l2.find("Call writing: ") == 0);
+    file(nk - 70, 3000, 1000, 5000, -850, "SPX", true); again(x, es, S); CHECK(S->P.bad && !hasT(es, "uts ") && !hasT(es, "Put writing") && S->out.ok);   // a broken row: the levels stay, no side
     file(nk - 1500, 3000, 1000, 5000, -850, "SPX", false); again(x, es, S);
-    {   const bool closed = nk % 86400 >= 54000 && (nk - 1500) % 86400 >= 53100; CHECK(!closed && !hasT(es, "uts ") && !hasT(es, "Put writing") && !hasT(es, "Call ")); }   // Prism 25 minutes old: MenthorQ's normal rows alone
+    {   const bool closed = nk % 86400 >= 54000 && (nk - 1500) % 86400 >= 53100; CHECK(!closed && !hasT(es, "uts ") && !hasT(es, "Put writing")); }   // Prism 25 minutes old: MenthorQ's normal rows alone
     file(nk - 60, 3000, 1000, 5000, -850, "NDX", false); again(x, es, S); std::printf("  NDX: %s [%s] %s n %.0f\n", S->liveWhy.c_str(), S->live.l1.c_str(), S->live.l2.c_str(), S->live.n); CHECK(S->live.written);
     {   // (2.8.0) the dealers line: the same file with a gamma row, an up wave shows none, a down wave does in market hours (the clock is the computer's: both cases)
         auto gam = [&](const char* v) { std::string f = base; size_t e = f.rfind("\r\nOV"); e = f.find("\r\n", e + 2) + 2; std::time_t tt = (std::time_t)(nk - 60); struct tm g; gmtime_r(&tt, &g); char h[64]; std::snprintf(h, sizeof h, "PZG|%lld|%04d-%02d-%02d|%s\r\n", (nk - 60) % 86400, g.tm_year + 1900, g.tm_mon + 1, g.tm_mday, v); put(flex + "LRA-Dealer-ES.csv", f.substr(0, e) + h + f.substr(e)); };
