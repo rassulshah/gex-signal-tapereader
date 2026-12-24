@@ -28,7 +28,8 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.16.0";   // (1.16.0, Rassul 2026-12-18 08:13 CT "combine SR and Signal to one line , which will mention SR or the Cob depending on what came later.. the idea is that there is a SR first followed by a Cob") one Signal row: the newer of the market's SR and Cob
+static const char* const VERSION = "1.18.0";   // (1.18.0, Rassul 2026-12-24 08:09 CT "this is missing a 6E at the top and the alignment needs to be improved") bright names, a frame for every market, text in the middle, equal columns. was "1.16.0"
+// static const char* const VERSION = "1.16.0";   // (1.16.0, Rassul 2026-12-18 08:13 CT "combine SR and Signal to one line , which will mention SR or the Cob depending on what came later.. the idea is that there is a SR first followed by a Cob") one Signal row: the newer of the market's SR and Cob
 // was static const char* const VERSION = "1.15.0";   // (1.15.0, Rassul 2026-12-16 09:56 CT "for the arrrow heads , you just need to have arrow heads for the daily and the 3hr only") the Trend chip: the name + 2 arrow heads (D, 3H); the 3m arrow is not drawn (still in the post)
 // was static const char* const VERSION = "1.14.0";   // (1.14.0, Rassul 2026-12-16 04:46 CT "the top row will help with market selection, indicating the 2 arrows are in the same direction ... this will then serve as a gate for taking long or short trades on lower timeframes", 04:47 "yes" to dimming the markets not aligned, mockup align-dim-mockup.html; 04:51 "update the first line to say Trend instead of D 2H 3m") the Align row: a market whose D and 3H arrows do not agree is dimmed (grey name, dark arrows); the row's name "Trend"
 // was static const char* const VERSION = "1.13.0";   // (1.13.0, Rassul 2026-12-15 20:38 CT "this needs to be redone because it is way too tall, show me the mockup first", 20:5x form "A: one-line Align row", mockup align-row-mockup.html) the Align row is ONE line: the name + 3 arrow heads, "D 3H 3m" written once as the row name - the chip is as narrow as the RS chip, the 7 markets fit on one row again
@@ -322,20 +323,26 @@ inline void outline2(std::vector<Item>& it, int x, int y, int w, int h, unsigned
         it.push_back(Item{ 0, a, b, a + 1, b + hh, col, "", 0 }); it.push_back(Item{ 0, a + ww - 1, b, a + ww, b + hh, col, "", 0 }); }
 }
 // the RS box at (x0, y0), at most maxW wide: header "RS", then the chips, each 2 * lineH tall (wraps onto another chip row when narrow)
-inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW, const std::string& rsHdr, int CPAD, int GAP) {   // (1.6.1) the chip padding / gap as parameters
+// (1.18.0, Rassul 2026-12-24 08:09 CT "this is missing a 6E at the top and the alignment needs to be improved") every market's name is bright and every
+// market has a frame in the Trend row (green / red when D and 3H agree, grey when not: 6E was dark grey on black and looked missing); the text sits in the
+// middle of its row (the host draws a capital 5-6 px under the top of its rectangle: the letters ran into the frame under them); all columns are equally wide (colW)
+// when there is room for it, the arrows are as high as the letters
+static const int ROW_H = 17, SIG_H = 31, TXT_UP = 2;            // a one-line row, the two-line Signal chip, how far a text's rectangle starts above its row
+static const unsigned C_FRAME = 0x004B5563;
+inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW, const std::string& rsHdr, int CPAD, int GAP, int colW = 0, int* widest = nullptr) {   // (1.6.1) the chip padding / gap as parameters
     Layout Lo; if (rs.empty() || maxW < 80 || lineH < 8) return Lo;
     // (1.4.0) each chip row has the HTFR row (one line: the market + its 3-hour arrow) above it, chip for chip in the same columns
-    const int chipH = 2 * lineH, alH = lineH, hH = SHOW_HTFR ? lineH + 1 : 0, gH = SHOW_HTFR ? 2 : 0, hdrW = std::max(std::max(std::max(SHOW_HTFR ? textW("HTFR", false) : 0, textW(rsHdr, false)), textW("Signal", false)), std::max(textW("SR", false), textW("Trend", false))) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
+    const int chipH = SIG_H, alH = ROW_H, hH = SHOW_HTFR ? lineH + 1 : 0, gH = SHOW_HTFR ? 2 : 0, hdrW = std::max(std::max(std::max(SHOW_HTFR ? textW("HTFR", false) : 0, textW(rsHdr, false)), textW("Signal", false)), std::max(textW("SR", false), textW("Trend", false))) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
     std::vector<Item> it; it.reserve(rs.size() * 12 + 4);
     int x = xs, y = y0 + 2, right = x;
     auto headers = [&](int yy) {
         if (SHOW_HTFR) it.push_back(Item{ 2, x0 + PAD, yy, x0 + PAD + hdrW, yy + lineH, C_DIM, "HTFR", 0 });
         const int ya = yy + hH + gH, yr = ya + alH + 2;   // (1.12.0, Rassul 18:01 "put align on top of RS") the Align row first, then RS / SR / Signal
-        it.push_back(Item{ 2, x0 + PAD, ya, x0 + PAD + hdrW, ya + lineH, C_DIM, "Trend", 0 });   // (1.14.0, 04:51 "say Trend instead of D 2H 3m"; 1.13.0 one line, "D 3H 3m")
-        it.push_back(Item{ 2, x0 + PAD, yr, x0 + PAD + hdrW, yr + lineH, C_DIM, rsHdr, 0 });
+        it.push_back(Item{ 2, x0 + PAD, ya - TXT_UP, x0 + PAD + hdrW, ya - TXT_UP + lineH, C_DIM, "Trend", 0 });   // (1.14.0, 04:51 "say Trend instead of D 2H 3m"; 1.13.0 one line, "D 3H 3m")
+        it.push_back(Item{ 2, x0 + PAD, yr - TXT_UP, x0 + PAD + hdrW, yr - TXT_UP + lineH, C_DIM, rsHdr, 0 });
         // (1.16.0) one row, "Signal": the SR row (1.11.0) and the Signal row combined
-        it.push_back(Item{ 2, x0 + PAD, yr + lineH + 2 + lineH / 2, x0 + PAD + hdrW, yr + lineH + 2 + lineH / 2 + lineH, C_DIM, "Signal", 0 }); };
-    const int rsH = lineH;   // (1.10.0) the RS chip is ONE line: arrow, RS ((1.12.0) the market's name moved to the Align chip)
+        { const int ys = yr + ROW_H + 2 + (SIG_H - ROW_H) / 2 - TXT_UP; it.push_back(Item{ 2, x0 + PAD, ys, x0 + PAD + hdrW, ys + lineH, C_DIM, "Signal", 0 }); } };
+    const int rsH = ROW_H;   // (1.10.0) the RS chip is ONE line: arrow, RS ((1.12.0) the market's name moved to the Align chip)
     const int rowH = hH + gH + alH + 2 + rsH + 2 + chipH;   // (1.16.0) one Signal row (SR or Cob); was + 2 + chipH for the SR row (1.11.0)   // (1.13.0) the Align row one line   // (1.6.0) HTFR + RS + Signal; (1.11.0) + the SR row; (1.12.0) + the Align row (on top)
     const int alSw = std::max(aw + 2, textW("-", true)), alG = 2;   // (1.13.0) the Align chip: the name + 3 arrow-head slots on one line
     headers(y);
@@ -349,7 +356,8 @@ inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW,
         const int sk = c.sigKind(), sDir = sk == 2 ? c.sig.dir : sk == 1 ? c.sr.dir : 0;
         const std::string sT = sk == 2 ? c.sigTop() : sk == 1 ? c.srTop() : std::string("-"), sB = sk == 2 ? clock12(c.sig.t) : sk == 1 ? clock12(c.sr.t) : std::string();
         const int wS = std::max(textW(sT, true) + (sDir ? aw + 3 : 0), sB.empty() ? 0 : textW(sB, false));
-        const int w = std::max(std::max(std::max(w2, wH), wS), wA) + 2 * CPAD;
+        const int own = std::max(std::max(std::max(w2, wH), wS), wA) + 2 * CPAD, w = std::max(own, colW);   // (1.18.0) colW = one width for all
+        if (widest) *widest = std::max(*widest, own);
         if (x + w > x0 + maxW - PAD && x > xs) { x = xs; y += rowH + 2; }
         if (SHOW_HTFR) {   // the HTFR chip: green rotating up, red rotating down, "-" unknown
             const int hx = x + (w - wH) / 2;
@@ -368,26 +376,26 @@ inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW,
             const int ya = y + hH + gH, sx = x + (w - wA) / 2;
             const int v3[3] = { c.al.ok ? c.al.d : 0, c.al.ok ? c.al.h3 : 0, c.al.ok ? c.al.m3 : 0 };
             const bool alg = v3[0] && v3[0] == v3[1];   // (1.14.0, 04:46 / 04:47) in sync = a market to trade (its signals show); not in sync = dimmed: grey name, dark arrows
-            it.push_back(Item{ 1, sx, ya, sx + wPre, ya + lineH, alg ? C_TXT : C_DIM, c.pre, 0 });
+            it.push_back(Item{ 1, sx, ya - TXT_UP, sx + wPre, ya - TXT_UP + lineH, C_TXT, c.pre, 0 });   // (1.18.0) always bright; was C_DIM when D and 3H disagree
             for (int k = 0; k < 2; ++k) { const int cx = sx + wPre + 4 + k * (alSw + alG) + alSw / 2;   // (1.15.0) D and 3H only
-                if (v3[k]) it.push_back(Item{ 4, cx - aw / 2, ya + 3, cx - aw / 2 + aw, ya + lineH - 3, v3[k] > 0 ? UP3[alg ? 2 : 0] : DN3[alg ? 2 : 0], "", v3[k] });
-                else { const int wd = textW("-", true); it.push_back(Item{ 1, cx - wd / 2, ya, cx - wd / 2 + wd, ya + lineH, C_DIM, "-", 0 }); } }
-            if (v3[0] && v3[0] == v3[1]) outline2(it, x, ya, w, alH, v3[0] > 0 ? UP3[2] : DN3[2]);
+                if (v3[k]) it.push_back(Item{ 4, cx - aw / 2, ya + 4, cx - aw / 2 + aw, ya + ROW_H - 4, v3[k] > 0 ? UP3[alg ? 2 : 1] : DN3[alg ? 2 : 1], "", v3[k] });
+                else { const int wd = textW("-", true); it.push_back(Item{ 1, cx - wd / 2, ya - TXT_UP, cx - wd / 2 + wd, ya - TXT_UP + lineH, C_DIM, "-", 0 }); } }
+            outline2(it, x, ya, w, alH, alg ? (v3[0] > 0 ? UP3[2] : DN3[2]) : C_FRAME);
         }
         const int yc = y + hH + gH + alH + 2;   // the RS chip, under the Align chip (1.12.0; 1.13.0 one line)
         if (c.fill) it.push_back(Item{ 0, x, yc, x + w, yc + rsH, c.bg, "", 0 });
         if (c.top) outline(it, x, yc, w, rsH);
         int cx = x + (w - w2) / 2;   // (1.10.0) "NQ v #1" on one line; (1.12.0) "v +0.31" (the name is in the Align chip)
         (void)sp1;
-        if (c.dir) { it.push_back(Item{ 4, cx, yc + 3, cx + aw, yc + lineH - 3, c.fg, "", c.dir }); cx += aw + 2; }
-        it.push_back(Item{ 1, cx, yc, cx + wPost, yc + lineH, c.fg, c.post, 0 });
+        if (c.dir) { it.push_back(Item{ 4, cx, yc + 4, cx + aw, yc + ROW_H - 4, c.fg, "", c.dir }); cx += aw + 2; }
+        it.push_back(Item{ 1, cx, yc - TXT_UP, cx + wPost, yc - TXT_UP + lineH, c.fg, c.post, 0 });
         {   // (1.16.0) the Signal chip (one row): the newer of the SR and the Cob, green up / red down, its name + arrow over the time; none = "-"
             const int ys = yc + rsH + 2, wT = textW(sT, true);
             if (sDir) { it.push_back(Item{ 0, x, ys, x + w, ys + chipH, sDir > 0 ? UP3[1] : DN3[1], "", 0 });
-                const int tx = x + (w - (wT + aw + 3)) / 2; it.push_back(Item{ 1, tx, ys, tx + wT, ys + lineH, C_WHITE, sT, 0 });
-                it.push_back(Item{ 4, tx + wT + 3, ys + 3, tx + wT + 3 + aw, ys + lineH - 3, C_WHITE, "", sDir });
-                const int wB = textW(sB, false), bx = x + (w - wB) / 2; it.push_back(Item{ 2, bx, ys + lineH - 1, bx + wB, ys + chipH - 1, C_WHITE, sB, 0 }); }
-            else { const int tx = x + (w - wT) / 2; it.push_back(Item{ 1, tx, ys, tx + wT, ys + lineH, C_DIM, sT, 0 }); }
+                const int tx = x + (w - (wT + aw + 3)) / 2; it.push_back(Item{ 1, tx, ys - TXT_UP, tx + wT, ys - TXT_UP + lineH, C_WHITE, sT, 0 });
+                it.push_back(Item{ 4, tx + wT + 3, ys + 4, tx + wT + 3 + aw, ys + ROW_H - 4, C_WHITE, "", sDir });
+                const int wB = textW(sB, false), bx = x + (w - wB) / 2; it.push_back(Item{ 2, bx, ys + 14 - TXT_UP, bx + wB, ys + 14 - TXT_UP + lineH, C_WHITE, sB, 0 }); }
+            else { const int tx = x + (w - wT) / 2, ty = ys + (chipH - ROW_H) / 2 - TXT_UP; it.push_back(Item{ 1, tx, ty, tx + wT, ty + lineH, C_DIM, sT, 0 }); }   // (1.18.0) in the middle
         }
         x += w + GAP; right = std::max(right, x);
     }
@@ -398,10 +406,20 @@ inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW,
 }
 // (1.6.1, Rassul 22:12 his CL chart: with the Signal row the 7th chip wrapped onto a 2nd row - a tall box, mostly empty) tighter chips
 // (2 px padding, 2 px apart) when the normal ones would wrap; wraps only when even those do not fit
-inline Layout rsLayout(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW, const std::string& rsHdr = "RS") {
-    const Layout A = rsLayoutP(rs, x0, y0, maxW, lineH, textW, rsHdr, CPAD, GAP);
-    const int one = 2 + (SHOW_HTFR ? (lineH + 1) + 2 : 0) + lineH + 2 + lineH + 2 + 2 * lineH + 2 + 2 * lineH + 3;   // (1.13.0) the Align row one line   // a single chip row's height (1.10.0: the RS chip one line; 1.11.0: + the SR row; 1.12.0: + the Align row)
-    if (A.w == 0 || A.h <= one) return A;
+// (1.18.0) eqW: as wide as the box may be with equal columns (0 = never): all chips as wide as the widest one when they still fit on one row in it
+inline Layout rsLayout(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW, const std::string& rsHdr = "RS", int eqW = 0) {
+    int widest = 0;
+    const Layout A = rsLayoutP(rs, x0, y0, maxW, lineH, textW, rsHdr, CPAD, GAP, 0, &widest);
+    const int one = 2 + (SHOW_HTFR ? (lineH + 1) + 2 : 0) + ROW_H + 2 + ROW_H + 2 + SIG_H + 3;   // a single chip row's height: Trend, RS, Signal
+    if (A.w == 0) return A;
+    if (A.h <= one) {
+        if (eqW <= 0) return A;
+        static const int TRY[3][2] = { { CPAD, GAP }, { 3, 3 }, { 2, 3 } };   // the normal spacing first, then a little tighter
+        for (const int* q : { TRY[0], TRY[1], TRY[2] }) {
+            const Layout E = rsLayoutP(rs, x0, y0, maxW, lineH, textW, rsHdr, q[0], q[1], widest - 2 * (CPAD - q[0]));
+            if (E.w > 0 && E.h <= one && E.w <= eqW) return E; }
+        return A;
+    }
     const Layout B = rsLayoutP(rs, x0, y0, maxW, lineH, textW, rsHdr, 2, 2);
     return B.w > 0 && B.h < A.h ? B : A;
 }
