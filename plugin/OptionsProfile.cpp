@@ -87,6 +87,7 @@
 #include "OptLeftLogic.h"
 #include "OptFlowLogic.h"   // (2.1.0) the read from the Rithmic stream
 #include "OptLiveLogic.h"
+#include "OptGexLogic.h"         // (3.8.0) the GEX column: the market makers' net GEX per SPX strike
 #include "OptWriteLogic.h"       // (3.0.0) the writing column + the full read
 #include "ReinforceLogic.h"      // (2.9.0) the exchange with the Reinforcement pane: LRA_RFL_ (its two lines), LRA_OPL_ (Prism)   // (2.7.0) the read from MenthorQ's Prism (lra.mq_prism): put writing / call buying
 #include "OptFeedLogic.h"   // (2.4.0) the stream written from the options imported into IRT
@@ -119,7 +120,7 @@
 #ifndef OPF_RITHMIC
 #define OPF_RITHMIC 0   // (2.5.0, Rassul 2026-12-22 09:37 CT) 1 = the read from the Rithmic options stream + the IRT options feed (the tests; kept, off)
 #endif
-#define OPF_VERSION "3.7.0"   // (3.7.0, Rassul 2026-12-24 11:14 CT "why is there no badge for the call writing strike ?   why are there so many strikes ?", 11:20 "i 'll go withtyour recommendaiton") the 30 min | Day column: the 3 strikes a side with the most contracts, within half a normal day of price; the box = the first of them (OptWriteLogic 3.3.0)   // (3.6.0, Rassul 2026-12-23 23:45 CT "some indicator indincating that this is the most amount of writing", 23:47 "build") the Day number of the strike with the most contracts written sits in a filled box, one a side; (23:44 CT "use 20") gold and crude: 20 contracts in the 30 minutes (was 10)
+#define OPF_VERSION "3.8.0"   // (3.8.0, Rassul 2026-12-24 16:44 CT "a secone column behingd the bars that have net gex", 16:53 "lets first try only net gex", 16:55 "add the number labels") ES: a GEX column left of the profile, the market makers' net GEX per SPX strike from Prism (OptGexLogic 1.0.0; the row PZNG from lra.mq_prism 1.3.0). was "3.7.0": (3.7.0, Rassul 2026-12-24 11:14 CT "why is there no badge for the call writing strike ?   why are there so many strikes ?", 11:20 "i 'll go withtyour recommendaiton") the 30 min | Day column: the 3 strikes a side with the most contracts, within half a normal day of price; the box = the first of them (OptWriteLogic 3.3.0)   // (3.6.0, Rassul 2026-12-23 23:45 CT "some indicator indincating that this is the most amount of writing", 23:47 "build") the Day number of the strike with the most contracts written sits in a filled box, one a side; (23:44 CT "use 20") gold and crude: 20 contracts in the 30 minutes (was 10)
 // was #define OPF_VERSION "3.5.0"   // (3.5.0, Rassul 2026-12-23 22:26 CT "multiple values like last 30 m and day", 22:30 "build") the column has two numbers a strike: the last 30 minutes and the day's strongest 30 minutes. was "3.4.0": (3.4.0, Rassul 2026-12-23 21:02 CT "go with 30 min which would show the change at multiple strikes letting you know where support and resistance is in advance right without requirement structure to form") the "Last 30 min" column, one bar a strike, and both lines count the last 30 minutes; the strikes show without a wave too. (3.3.0, Rassul 2026-12-23 19:07 - 19:54 CT "this will be our base line . it is simple and effective") one column again: two lines (put writing, call buying), bars, tags, badge; no amounts, no second column, no dealers line. ES: SPX with Prism; NQ, gold, crude: MenthorQ with the live trades (Databento). (3.2.0, Rassul 2026-12-23 14:41 "The column for the es should use prism and use spx", 14:42 "I agree that ps and cr need at least 1 and your recommendation .go") the ES column = SPX from Prism, net contracts, in Prism's hours, nothing outside them (14:49); a PS / CR needs 1.0x, else the bigger move before it (Price Wave 2.16.2 LRA_PBM_). (3.1.7, 13:25 CT, Rassul 13:19 "where are the rest of the strikes ?") both columns show every strike on the chart, not only the wave's; (3.1.6, 12:33 CT, Rassul 12:29 "are the bar heights the same ?") both columns: 6 px bars, the calls' on the C line, the puts' on the P line; (3.1.5, 12:15 CT, Rassul 12:08 "check the alignment") the C / P pairs sit on the Options column's own rows, only its strikes; (3.1.4, 2026-12-23 second opinion: Gemini, ChatGPT) the live trades file read in the second it was written in is read once more. (3.1.3, 2026-12-23 Rassul 10:49 CT) the zone runs to the last candle while it holds (OptLeftLogic 1.5.2). (3.1.2, 2026-12-23 Rassul 10:24 CT) the number beside a strike belongs to the longer bar (OptLeftLogic 1.5.1). (3.1.1, 2026-12-23 Rassul 10:11 CT) the read is under the Options title again (3.1.0 had it on the reinforcement column). (3.0.0, 2026-12-23 Rassul 08:53 / 08:54 / 09:09 "ok i'll go with your recommendation", options-profile-full-read.html) THE WRITING COLUMN (OptWriteLogic.h): calls and puts bought / sold at each strike since the high, from the live option trades of ES, NQ, gold and crude, and the full read on top (the answer, the key strike, the other side); the levels stay SPX / NDX. 2.9.1: the ratio and the width. (2.9.0, 2026-12-23 Rassul 07:07 / 07:13 "yes", "try databento") with the Reinforcement pane on the chart the two lines are the pane's (his live option trades; also gold), and this plugin hands it MenthorQ's Prism read (SPX / NDX) as the second opinion; without the pane as 2.8.1. was 2.8.1: (2.8.1, 2026-12-22 the full review Rassul asked for at 22:43) a file that cannot be opened for a moment no longer empties the column; nothing about the day's options after 3:00 PM; a chart switched to another symbol is cleared; a normal day's range is measured again once the candles are loaded; the study file names its chart. was "2.8.0"   // (2.8.0, 2026-12-22 Rassul 22:32 "yes" to the mockup) a down wave: "Dealers sell drops ?" / "Dealers: no help" from the ES / NQ options' own gamma (OptLiveLogic 2.1.0, the PZG row)
 // was #define OPF_VERSION "2.7.0"   // (2.7.0, 2026-12-22 Rassul 21:06 "i think we need to come to a solution that only uses menthorQ", 21:14 "yes") the same two lines from MenthorQ alone: SPX / NDX puts sold v bought at the PS badge, calls above price (OptLiveLogic 2.0.0, the file's PZ rows from lra.mq_prism); the Databento file is no longer read
 // was #define OPF_VERSION "2.6.0"   // (2.6.0, 2026-12-22 Rassul 20:03 "go and then lets finalize the design") two lines under "Options": put writing + call buying from the live option trades (OptLiveLogic 1.0.0); the PS / CR text lines went (18:20 "it is just publicating")
@@ -145,6 +146,7 @@ struct OPState {
     std::string mkt, sym, chart, root; long spb = 0;
     std::string path; long long stamp = -2, checkMs = -100000, statusMs = -100000, clearMs = -100000;
     // (2.6.0, 2.7.0) the options read
+    ogx::Feed G; std::string gWhy = "not read"; long long gMs = -100000, gLoads = -1; bool gOn = false; std::string gDraw = "off"; int gW = 0;   // (3.8.0) the GEX column; gW = the pane's width
     oll::Feed P; long long loads = 0;   // the dealer file's PZ rows; how often it was read
     oll::Read live; std::string liveWhy = "not read"; long long liveMs = -100000, liveLogMs = -100000; double adr = 0; bool adrEm = false; double liveK = std::nan(""); int liveSide = 0; bool liveShort = false; long long adrDay = -1, liveExt = 0; long adrBars = 0;
     std::string liveSig, liveLogSig; int liveLogN = 0; long long liveLogDay = 0; bool liveOn = false;
@@ -262,7 +264,7 @@ void OptionsProfile::loadFile(OPState& S, long long nowMs)
     if (sz <= 0) return;
     std::string t((size_t)std::min<std::streamoff>(sz, (std::streamoff)(2u << 20)), '\0'); f.read(&t[0], (std::streamsize)t.size()); t.resize((size_t)f.gcount());
     if (t.empty()) return;
-    S.stamp = st; ++S.loads; S.H.clear(); S.N = olp::Snap(); S.D = dl::Data(); S.ovBad = false; S.snapBad = 0; S.src.clear(); S.srcRatio = 0; S.P.clear();
+    S.stamp = st; ++S.loads; S.H.clear(); S.N = olp::Snap(); S.D = dl::Data(); S.ovBad = false; S.snapBad = 0; S.src.clear(); S.srcRatio = 0; S.P.clear(); S.G.clear();
     size_t i = 0; std::vector<std::string> snapRows;
     while (i < t.size()) {
         size_t j = t.find('\n', i); if (j == std::string::npos) j = t.size();
@@ -270,6 +272,7 @@ void OptionsProfile::loadFile(OPState& S, long long nowMs)
         if (ln.compare(0, 4, "OVK|") == 0 || ln.compare(0, 4, "OVH|") == 0 || ln.compare(0, 4, "OVP|") == 0) { if (!S.ovBad && !ovl::parseLine(S.H, ln)) S.ovBad = true; continue; }
         if (ln.compare(0, 5, "OVOP|") == 0 || ln.compare(0, 5, "OVOC|") == 0 || ln.compare(0, 4, "OVG|") == 0) { snapRows.push_back(ln); continue; }   // (2.0.0) after the volume rows
         if (ln.compare(0, 6, "OVSRC|") == 0) { S.src = olp::sourceName(ln); S.srcRatio = owl::ratioOf(ln); continue; }
+        if (ogx::isRow(ln)) { ogx::parseLine(S.G, ln); continue; }   // (3.8.0) before the other PZ rows
         if (oll::isRow(ln)) { oll::parseLine(S.P, ln); continue; }   // (2.7.0)
         if (ln.compare(0, 4, "NODE") == 0) continue;
         dl::parseLine(S.D, ln);
@@ -800,6 +803,7 @@ void OptionsProfile::status(OPState& S, long long nowMs)
       << "WAVE," << S.ctx.src << ",extreme bar " << S.iExt << ",since " << (S.tExt > 0 ? olp::clock12(S.tExt) : std::string("-")) << ",ATR " << S.atr << ",price " << S.px << "\n"
       << "OUT," << olp::statusText(S.out, dec) << "\n"
       << "WRITE," << owl::VERSION << "," << (S.wOn ? "on" : "off") << "," << S.wWhy << "," << (S.wOn && S.wr.s.size() == S.out.rows.size() ? owl::statusText(S.wr, S.out, S.px, S.adr, S.wl, S.wDraw == "ok" ? &S.wRow : nullptr) : std::string("-")) << ",trades " << (S.W ? S.W->state + " " + S.W->und + " " + (S.W->seen > 0 ? rfl::clock12(S.W->seen) : std::string("-")) + ", minutes " + std::to_string(S.W->m.size()) : std::string("not used")) << ",column " << S.wDraw << " " << S.wL << "," << S.wT << "\n"
+      << "GEX," << ogx::VERSION << "," << (S.gOn ? "on" : S.gWhy) << "," << ogx::statusText(S.G) << ",column " << S.gDraw << ",pane " << S.gW << " px\n"
       << "LIVE," << oll::VERSION << "," << (S.liveOn ? "on" : "off") << "," << S.liveWhy << "," << (S.live.ok ? S.live.l1 + " | " + S.live.l2 + (S.live.l3.empty() ? std::string() : " | " + S.live.l3) : std::string("-")) << ",strike " << (ofl::fin(S.live.k) ? oll::kText(S.live.k) : std::string("-")) << ",new "
           << (long long)std::llround(100 * S.live.share) << "% / " << ofl::fmt1(S.live.voi) << "x OI,sold " << ofl::fmt1(S.live.sold) << " bought " << ofl::fmt1(S.live.bought) << " contracts " << (long long)S.live.n
           << ",other side sold " << ofl::fmt1(S.live.aSold) << " bought " << ofl::fmt1(S.live.aBought) << " contracts " << (long long)S.live.an << ",Prism " << (S.P.ok() ? S.P.src + " " + std::to_string(S.P.g.size()) + " grids, " + olp::clock12(S.P.g.front().t) + " - " + olp::clock12(S.P.g.back().t) : S.P.bad ? std::string("bad rows") : std::string("none")) << ",dealer gamma " << (std::isfinite(S.P.gam) ? std::to_string((long long)std::llround(100 * S.P.gam)) + "% at " + olp::clock12(S.P.gamT) : std::string("none")) << ",normal range " << S.adr << ",logged " << S.liveLogN << "\n"
@@ -895,8 +899,8 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         ++S->draws; S->shown = S->hidden = S->zoneDrawn = 0; S->zoneEnd = -1;
         RCT pane; pane.getPaneRect(false);
         const long nb = getBarCount(); if (nb < 2) { S->drawWhy = "no bars"; return RTX_OK; }
-        const int top = (int)pane.top, bot = (int)pane.bottom, L = (int)pane.left + 1;
-        if ((int)pane.right - L < olp::colW(S->out) + 160) { S->drawWhy = "pane too narrow"; return RTX_OK; }
+        const int top = (int)pane.top, bot = (int)pane.bottom, L0 = (int)pane.left + 1;
+        if ((int)pane.right - L0 < olp::colW(S->out) + 160) { S->drawWhy = "pane too narrow"; return RTX_OK; }
         const unsigned bg = (unsigned)getBackgroundColor();
         // the HOD / LOD table + strip + header (LRA_HLB_, TableWatch): nothing of ours paints over it
         const long long now = opfNowMs();
@@ -905,9 +909,14 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         if (S->feedOwner && (now - S->feedMs > S->feedGapMs + 600 || now < S->feedMs)) { try { feedTick(*S); } catch (...) {} }   // (2.4.0) no ticks: the feed goes on (with the timer)
         if (now - S->streamMs > 2000 || now < S->streamMs) { try { stream(*S, now); } catch (...) {} }   // (review) no ticks = no calc: the read must not freeze on "Ready"
 #endif
+        // (3.8.0) the GEX column at the pane's left edge (ES): the profile stands right of it while it is on
+        S->gDraw = "off"; S->gW = (int)pane.right - (int)pane.left; if (now - S->gMs > 1000 || now < S->gMs || S->gLoads != S->loads) { S->gMs = now; S->gLoads = S->loads; int yr = 0;
+            S->gWhy = S->mkt != "ES" ? std::string("ES only") : !S->usable || !S->out.ok || S->src != "SPX" || !S->offOk ? std::string("no SPX profile") : ogx::whyNot(S->G, opfNowKey(yr)); S->gOn = S->gWhy.empty(); }
+        const bool gFit = (int)pane.right - (L0 + ogx::W + 1 + olp::colW(S->out) + 1 + owl::W) >= 320, gOn = S->gOn && S->usable && S->out.ok && gFit; if (S->gOn && !gFit) S->gDraw = "pane too narrow";
+        const int L = gOn ? L0 + ogx::W + 1 : L0;
         S->ecBottom = 0;   // (review) the Event Calendar's box at the pane's top-left (LRA_ECR_): the column starts under it
         {   std::string v; bb::Rect r;
-            if (!S->sym.empty() && bb::bbGet(bb::key("LRA_ECR_", S->sym, S->spb, S->chart), v) && bb::decBanner(v, now, r) && r.l < L + olp::colW(S->out) && r.r > L && r.t <= top + 40 && r.b < bot - 200)
+            if (!S->sym.empty() && bb::bbGet(bb::key("LRA_ECR_", S->sym, S->spb, S->chart), v) && bb::decBanner(v, now, r) && r.l < L + olp::colW(S->out) && r.r > L0 && r.t <= top + 40 && r.b < bot - 200)
                 S->ecBottom = r.b + 2; }
         const bool stale = !S->usable;   // (2026-12-22) was: 30+ minutes old, also after the close
         const std::string noData = S->ageMin < 0 ? std::string("no MenthorQ options data") : stale ? "MenthorQ data " + std::to_string(S->ageMin) + " min old" : std::string();
@@ -944,7 +953,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
 #endif
         const olp::Draw D = olp::layout(S->out, yOf, keep, L, top, bot, bg, noData, 10, parts, &hr, S->ecBottom);
         // (2.3.0) the column's rectangle on the banner board (LRA_OPC_): lsHodLod 2.70.2's HOD? / LOD? marker keeps off it
-        if (!S->sym.empty()) { std::string v; if (D.ok) { bb::Rect r; r.l = L; r.t = std::max(top, S->ecBottom); r.r = L + olp::colW(S->out); r.b = bot; v = bb::encBanner(now, r); }
+        if (!S->sym.empty()) { std::string v; if (D.ok) { bb::Rect r; r.l = L0; r.t = std::max(top, S->ecBottom); r.r = L + olp::colW(S->out); r.b = bot; v = bb::encBanner(now, r); }
             bb::bbSet(bb::key("LRA_OPC_", S->sym, S->spb, S->chart), v); }
         // (3.4.0) the "Last 30 min" column: right of the Options column, under Price Wave's RS box (LRA_RSB_) and the calendar (LRA_ECR_) where they are above it; its rectangle on the banner
         // board (LRA_OWC_) for the HOD / LOD chips. Not on a narrow chart
@@ -980,7 +989,8 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                 // (2.0.1) no "low - high" price label on the zone (Rassul 22:31 "you dont need to place the putsupport price range label")
             }
         }
-        std::vector<olp::Item> items = D.items; items.insert(items.end(), WD.items.begin(), WD.items.end());
+        std::vector<olp::Item> items; if (gOn && D.ok) { const olp::Draw GD = ogx::column(S->G, S->off, yOf, keep, L0, std::max(top + olp::TITLE_H, S->ecBottom), bot, bg, parts, 10); S->gDraw = GD.ok ? "ok " + std::to_string(GD.shown) : GD.why; items = GD.items; }
+        items.insert(items.end(), D.items.begin(), D.items.end()); items.insert(items.end(), WD.items.begin(), WD.items.end());
         for (const olp::Item& it : items) {
             if (it.k == 0) box(it.l, it.t, it.r, it.b, it.fill, it.col, 0);
             else if (it.k == 1) text(it.l, it.t, it.maxW > 0 ? fit(it.s, it.fs, it.bold, it.maxW) : it.s, it.col, it.fs, it.bold, it.align);
@@ -996,6 +1006,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: the read (IV, sold / bought at PS / CR and near the money, from the Rithmic stream), open interest and today's volume per strike (puts / calls), mV / mOI / mG, the PS / CR badges and the zone on the chart (MenthorQ).");
-    p->setVersion("3.7.0");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("3.8.0");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }
