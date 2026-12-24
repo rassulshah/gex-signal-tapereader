@@ -86,12 +86,12 @@ int main() {
             L0 = cbx::lineOf("ES", S->formBar.t, S->tick, W); }
         int up0 = 0, dn0 = 0; for (const auto& c : L0.cobs) (c.dir > 0 ? up0 : dn0)++;
         chk(g1 && dn == dn0 && up == up0, "(Price Wave 2.4.0, Rassul 10:51 \"lets use this cob definition\") both green: the box lists every Cob, no rotation gate (" + std::to_string(up + dn) + " of " + std::to_string(L0.cobs.size()) + ")");
-        chk(L.sig.k == 0 || L.sig.k == 'C' || swc::hrShow(S->tl1, L.sig.t, L.sig.dir), "(2.4.0) both green: the Signal chip = a Cob (no gate) or a Rly with the hourly (2.12.9)");
+        chk(L.sig.k == 0 || L.sig.k == 'C' || L.sig.k == 'B' /* 2.17.7 */ || L.sig.k == 'R' || swc::hrShow(S->tl1, L.sig.t, L.sig.dir), "(2.4.0) both green: the Signal chip = a Cob, CBO or Rly");
         G.hNow = -1; S->tl = G; S->tl1 = G; S->tl1Ok = true; S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L2; { int u2 = 0, d2 = 0; const bool g2 = line(L2); for (const auto& c : L2.cobs) (c.dir > 0 ? u2 : d2)++;
             chk(g2 && d2 == dn0 && u2 == up0, "(2.4.0) mixed, D green 3H red: the same Cobs in the box, no rotation gate (" + std::to_string(u2 + d2) + ")");
-            chk(L2.sig.k == 0 || L2.sig.k == 'C' || swc::hrShow(S->tl1, L2.sig.t, L2.sig.dir), "(2.4.0) mixed: the Signal chip = a Cob (no gate) or a Rly with the hourly (2.12.9)"); }
+            chk(L2.sig.k == 0 || L2.sig.k == 'C' || L2.sig.k == 'B' /* 2.17.7 */ || L2.sig.k == 'R' || swc::hrShow(S->tl1, L2.sig.t, L2.sig.dir), "(2.4.0) mixed: the Signal chip = a Cob, CBO or Rly"); }
         G.dNow = 0; S->tl = G; S->tl1 = G; S->tl1Ok = true; S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L3; { const bool g3 = line(L3); int u3 = 0, d3 = 0; for (const auto& c : L3.cobs) (c.dir > 0 ? u3 : d3)++;   // (2.13.4) counted after the read (was before it: always 0)
-            chk(g3 && u3 == up0 && d3 == dn0 && (L3.sig.k == 0 || L3.sig.k == 'C' || L3.sig.dir < 0), "(2.4.0 / 2.13.4) grey daily, 3H red: the same Cobs in the box (no rotation gate), the Signal chip a Cob, bearish or none (the ES window now holds a bullish Cob?)"); }
+            chk(g3 && u3 == up0 && d3 == dn0 && (L3.sig.k == 0 || L3.sig.k == 'C' || L3.sig.k == 'B' /* 2.17.7 */ || L3.sig.k == 'R' || L3.sig.dir < 0), "(2.4.0 / 2.13.4) grey daily, 3H red: the same Cobs in the box (no rotation gate), the Signal chip a Cob, bearish or none (the ES window now holds a bullish Cob?)"); }
         chk(L2.up + L2.dn > 0 && std::fabs(L2.up - L0.up) < 1e-9 && std::fabs(L2.dn - L0.dn) < 1e-9, "the RS sums unchanged (every wave still counts)");
         S->alMs = -100000; }
     {   // (review H1 / M2) the colours used are kept in lsFlexLevels\SweepCob\align-ES.txt; a restart loads them locked

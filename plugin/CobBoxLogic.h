@@ -28,7 +28,7 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.19.0";   // (1.19.0, Rassul 2026-12-24 08:23 CT "create a third chip forthe ltf 3m. how did i do this before ?") the Trend chip has its 3-minute arrow again (as 1.12.0 - 1.14.0, 12-15 / 12-16): D, 3H, 3m. (Price Wave 2.17.6, 08:58 CT: the third arrow is the 30-MINUTE chart's, still the field m3.) The frame still says D = 3H. (1.18.0, Rassul 2026-12-24 08:09 CT "this is missing a 6E at the top and the alignment needs to be improved") bright names, a frame for every market, text in the middle, equal columns. was "1.16.0"
+static const char* const VERSION = "1.20.0";   // (1.20.0, Rassul 2026-12-24 09:43 CT "include CBO in the Signal ,  it says for upto 1hr", 09:46 "then we can the signals line to include Rly also") the Signal row = the newest of a market's SR, CBO (CBD), Cob and Rly, for 1 hour (was SR / Cob, 90 minutes). was "1.19.0": (1.19.0, Rassul 2026-12-24 08:23 CT "create a third chip forthe ltf 3m. how did i do this before ?") the Trend chip has its 3-minute arrow again (as 1.12.0 - 1.14.0, 12-15 / 12-16): D, 3H, 3m. (Price Wave 2.17.6, 08:58 CT: the third arrow is the 30-MINUTE chart's, still the field m3.) The frame still says D = 3H. (1.18.0, Rassul 2026-12-24 08:09 CT "this is missing a 6E at the top and the alignment needs to be improved") bright names, a frame for every market, text in the middle, equal columns. was "1.16.0"
 // static const char* const VERSION = "1.16.0";   // (1.16.0, Rassul 2026-12-18 08:13 CT "combine SR and Signal to one line , which will mention SR or the Cob depending on what came later.. the idea is that there is a SR first followed by a Cob") one Signal row: the newer of the market's SR and Cob
 // was static const char* const VERSION = "1.15.0";   // (1.15.0, Rassul 2026-12-16 09:56 CT "for the arrrow heads , you just need to have arrow heads for the daily and the 3hr only") the Trend chip: the name + 2 arrow heads (D, 3H); the 3m arrow is not drawn (still in the post)
 // was static const char* const VERSION = "1.14.0";   // (1.14.0, Rassul 2026-12-16 04:46 CT "the top row will help with market selection, indicating the 2 arrows are in the same direction ... this will then serve as a gate for taking long or short trades on lower timeframes", 04:47 "yes" to dimming the markets not aligned, mockup align-dim-mockup.html; 04:51 "update the first line to say Trend instead of D 2H 3m") the Align row: a market whose D and 3H arrows do not agree is dimmed (grey name, dark arrows); the row's name "Trend"
@@ -39,8 +39,8 @@ static const char* const VERSION = "1.19.0";   // (1.19.0, Rassul 2026-12-24 08:
 // was VERSION = "1.10.0";   // 1.10.0 (2026-12-10 09:26 CT Rassul "put the rank number on the same line to save vertical space"): the RS chip is one line - "NQ v #1"
 // was static const char* const VERSION = "1.9.0";   // 1.9.0 (2026-12-07 16:47-16:48 CT Rassul "isnt there a more standard easier way, how do you do it in the mq reader?", "ok.. lets use this approach .. build"): the RS = (price now - the RS session's opening price) / ADR (mean RTH range of the last 20 sessions), ranked #1 strongest up .. last; was the up-waves against the down-waves since the session start
 // was VERSION = "1.8.0";   // 1.8.0 (2026-12-07 08:18 CT Rassul "latest signal needs to be within 90 minutes , otherwise dont show signal") the Signal row shows a market's latest Rly / Cob only when its pivot ended within SIG_MAX_S (90 min) of the clock
-static const long long SIG_MAX_S = 90 * 60;
-static const long long SR_MAX_S = 90 * 60;   // (1.11.0) a stop run shows for 90 minutes after its candle (as the old SR column, srh 1.6.0)
+static const long long SIG_MAX_S = 60 * 60;   // (1.20.0) 1 hour (1.8.0 - 1.19.0: 90 minutes)
+static const long long SR_MAX_S = 60 * 60;   // (1.20.0) 1 hour, as the others   // (1.11.0) a stop run shows for 90 minutes after its candle (as the old SR column, srh 1.6.0)
 // was static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-06 19:58 CT Rassul "get rid of the first line (rotation)") the HTFR row is not drawn (SHOW_HTFR); the box is one line shorter
 static const bool SHOW_HTFR = false;
 // was static const char* const VERSION = "1.6.1";   // 1.6.1 (22:12 his CL chart: the 7th chip wrapped, a tall empty box) tighter chips before wrapping
@@ -104,7 +104,7 @@ inline std::string rsHeader(long long t) {   // "RS Asia" when every market is i
 inline bool isRth(const std::string& m, long long t) { const long long s = sessionStart(m, t); return ((s % 86400) + 86400) % 86400 != 17 * 3600; }
 
 struct Cob { int dir = 0; std::string lv; long long t = 0; };      // t = the pivot bar's END, local seconds
-struct Sig { char k = 0; int dir = 0; long long t = 0; std::string lv; };   // (1.6.0) the latest signal: k 'C' Cob / 'R' Rly / 0 none; t = the pivot bar's END
+struct Sig { char k = 0; int dir = 0; long long t = 0; std::string lv; };   // (1.6.0) the latest signal: k 'C' Cob / 'B' CBO, CBD (1.20.0; t = its candle's END) / 'R' Rly / 0 none; t = the pivot bar's END
 struct Line { std::string mkt; long long now = 0, sess = 0; double up = 0, dn = 0; double rs = 0; bool hasRs = false;   // (1.9.0) rs = (price - the RS session's open) / ADR
               std::vector<Cob> cobs; long long ms = -1; int htf = 0; Sig sig;   // (1.4.0) htf = the 3-hour rotation +1 / -1, 0 = unknown
               struct Al { bool ok = false; int d = 0, h3 = 0, m3 = 0; } al; };   // (1.12.0) the Align read: d / h3 / m3 = the daily / 3-hour / 3-minute chart's 3-MA colour at its last closed candle (+1 green, -1 red, 0 grey / unknown)
@@ -178,10 +178,17 @@ inline Line lineOf(const std::string& mkt, long long now, double tick, const std
         if (w.cob && w.tPivot > from && w.tPivot <= now) { Cob c; c.dir = w.dir; c.lv = w.lv.substr(0, w.lv.find('/')); c.t = w.tPivot; L.cobs.push_back(c); }
         if (w.cob && (w.dir == 1 || w.dir == -1) && w.tPivot <= now && w.tPivot >= L.sig.t) {   // (1.6.0) the latest signal; (1.11.0, 13:13 "the signals will only show Cob signals and not show Rly any more") Cobs only
             L.sig.k = 'C'; L.sig.dir = w.dir; L.sig.t = w.tPivot; L.sig.lv = w.lv.substr(0, w.lv.find('/')); }
+        else if (w.rly && (w.dir == 1 || w.dir == -1) && w.tPivot <= now && w.tPivot > L.sig.t) { L.sig.k = 'R'; L.sig.dir = w.dir; L.sig.t = w.tPivot; L.sig.lv.clear(); }   // (1.20.0, Rassul 2026-12-24 09:46 CT) the Rly again; a wave that is both = the Cob
     }
     if ((int)L.cobs.size() > MAX_COBS) L.cobs.erase(L.cobs.begin(), L.cobs.end() - MAX_COBS);
     return L;
 }
+
+// (1.20.0, Rassul 2026-12-24 09:43 CT "include CBO in the Signal ... whichever occured last") a breakout out of a swept key level: newer than the Cob = the line's signal.
+// The same candle as a Cob's pivot = the Cob (a wave that is both reads Cob everywhere). t = the breakout candle's END, lv = the level that was swept
+inline void addCbo(Line& L, long long t, int dir, const std::string& lv) {
+    if ((dir != 1 && dir != -1) || t <= 0 || t > L.now || (L.sig.k && (t < L.sig.t || (t == L.sig.t && L.sig.k == 'C')))) return;   // one candle: Cob, then CBO, then Rly
+    L.sig.k = 'B'; L.sig.dir = dir; L.sig.t = t; L.sig.lv = lv.substr(0, lv.find('/')); }
 
 // the environment value: "<ms>|<now>|<sess>|<up>|<dn>|<dir>,<t>,<lv>;..."
 inline std::string clean(const std::string& s) { std::string o; for (char c : s) { if (o.size() >= 12) break; if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) o += c; } return o; }
@@ -190,7 +197,7 @@ inline std::string encode(long long ms, const Line& L) {
     std::string o = b;
     for (const Cob& c : L.cobs) { char x[64]; std::snprintf(x, sizeof x, "%d,%lld,", c.dir > 0 ? 1 : -1, c.t); o += x; o += clean(c.lv); o += ';'; }
     o += L.htf > 0 ? "|1" : L.htf < 0 ? "|-1" : "|0";   // (1.4.0) the 3-hour rotation, a 7th field
-    if (L.sig.k == 'C' || L.sig.k == 'R') { char x[64]; std::snprintf(x, sizeof x, "|%c,%d,%lld,", L.sig.k, L.sig.dir > 0 ? 1 : -1, L.sig.t); o += x; o += clean(L.sig.lv); }   // (1.6.0) 8th field
+    if (L.sig.k == 'C' || L.sig.k == 'B' || L.sig.k == 'R') { char x[64]; std::snprintf(x, sizeof x, "|%c,%d,%lld,", L.sig.k, L.sig.dir > 0 ? 1 : -1, L.sig.t); o += x; o += clean(L.sig.lv); }   // (1.6.0) 8th field
     else o += "|-";
     if (L.hasRs) { char x[40]; std::snprintf(x, sizeof x, "|%.4f", L.rs); o += x; } else o += "|-";   // (1.9.0) 9th field: the RS in ADR
     auto sg = [](int v) { return v > 0 ? "1" : v < 0 ? "-1" : "0"; };
@@ -207,7 +214,7 @@ inline bool decode(const std::string& mkt, const std::string& v, long long nowMs
     if (!toLL(f[0], L.ms) || !toLL(f[1], L.now) || !toLL(f[2], L.sess) || !toD(f[3], L.up) || !toD(f[4], L.dn)) return false;
     if (nowMs >= L.ms && nowMs - L.ms > FRESH_MS) return false;
     if (f.size() >= 8 && f[7] != "-") { const std::vector<std::string> g = split(f[7], ','); long long d = 0, t = 0;
-        if (g.size() != 4 || (g[0] != "C" && g[0] != "R") || !toLL(g[1], d) || (d != 1 && d != -1) || !toLL(g[2], t) || g[3].size() > 12) return false;
+        if (g.size() != 4 || (g[0] != "C" && g[0] != "B" && g[0] != "R") || !toLL(g[1], d) || (d != 1 && d != -1) || !toLL(g[2], t) || g[3].size() > 12) return false;
         L.sig.k = g[0][0]; L.sig.dir = (int)d; L.sig.t = t; L.sig.lv = g[3]; }
     if (f.size() >= 9 && f[8] != "-") { if (f[8].empty() || f[8].size() > 24) return false; char* e = nullptr; const double x = std::strtod(f[8].c_str(), &e);
         if (!e || *e != 0 || !std::isfinite(x) || std::fabs(x) > 1000) return false;
@@ -227,8 +234,8 @@ struct SrSig { int dir = 0; long long t = 0; std::string lv; };   // (1.11.0) a 
 struct SrIn { std::string mkt; int dir = 0; long long t = 0; std::string lv; };   // (1.11.0) one market's line from the SR board (lsStopSpike LRA_SSP_ / Price Wave LRA_SRH_)
 struct RsChip { std::string pre, post; int dir = 0; unsigned bg = 0, fg = 0; bool fill = false; double score = 0; bool none = false; double r = 0; bool top = false; int htf = 0; Sig sig; SrSig sr; Line::Al al;   // (1.12.0) al = the Align read
     static std::string shortLv(const std::string& v) { std::string o, t; for (size_t i = 0; i <= v.size(); ++i) { const char ch = i < v.size() ? v[i] : '\0'; if (ch == '/' || ch == ' ' || ch == '\0') { o += t == "LonHI" ? "LHI" : t == "LonLO" ? "LLO" : t == "AsiaHI" ? "AHI" : t == "AsiaLO" ? "ALO" : t; if (ch) o += ch; t.clear(); } else t += ch; } return o; }   // (1.11.1) LHI / LLO / AHI / ALO
-    int sigKind() const { if (sig.k == 'C' && (!sr.dir || sig.t >= sr.t)) return 2; if (sr.dir) return 1; return 0; }   // (1.16.0) the Signal row: 2 = the Cob (at or after the SR), 1 = the SR (newer than the Cob, or no Cob), 0 = none
-    std::string srTop() const { return sr.dir ? (sr.lv.empty() ? std::string("SR") : "SR " + shortLv(sr.lv)) : std::string("-"); } std::string sigTop() const { return sig.k == 'C' ? (sig.lv.empty() ? std::string("Cob") : "Cob " + shortLv(sig.lv)) : sig.k == 'R' ? std::string("Rly") : std::string("-"); } std::string text() const { return pre + (dir > 0 ? " ^" : dir < 0 ? " v" : " ") + post; } };
+    int sigKind() const { if ((sig.k == 'C' || sig.k == 'B' || sig.k == 'R') && (!sr.dir || sig.t >= sr.t)) return 2; if (sr.dir) return 1; return 0; }   // (1.16.0) the Signal row: 2 = the Cob or (1.20.0) the CBO / Rly (at or after the SR), 1 = the SR (newer than the Cob, or no Cob), 0 = none
+    std::string srTop() const { return sr.dir ? (sr.lv.empty() ? std::string("SR") : "SR " + shortLv(sr.lv)) : std::string("-"); } std::string sigTop() const { return sig.k == 'C' ? (sig.lv.empty() ? std::string("Cob") : "Cob " + shortLv(sig.lv)) : sig.k == 'B' ? std::string(sig.dir > 0 ? "CBO" : "CBD") + (sig.lv.empty() ? std::string() : " " + shortLv(sig.lv)) : sig.k == 'R' ? std::string("Rly") : std::string("-"); } std::string text() const { return pre + (dir > 0 ? " ^" : dir < 0 ? " v" : " ") + post; } };
 struct CobChip { std::string pre, post; int dir = 0; unsigned bg = 0, fg = 0; long long t = 0; std::string text() const { return pre + (dir > 0 ? " ^" : " v") + post; } };   // text() = the tests' view; the box draws the arrow
 inline std::string clock12(long long t) {
     const long long d = floorDay(t); const int mn = (int)((t - d * 86400) / 60); int h = mn / 60; const int m = mn % 60; const bool pm = h >= 12; h %= 12; if (h == 0) h = 12;
@@ -237,7 +244,7 @@ inline std::string clock12(long long t) {
 // a market's line as seen at `clock` (local seconds, the PC): "–" when missing or from another session, "*" when its bars stopped
 inline RsChip rsChip(const std::string& mkt, const Line* L, long long clock) {
     RsChip c; const std::string m = label(mkt);
-    if (L && L->sig.k == 'C' && clock - L->sig.t <= SIG_MAX_S) c.sig = L->sig;   // (1.6.0) the Signal row shows whatever the session; (1.8.0) only a signal of the last 90 minutes; (1.11.0) a Cob only (an older lsSweepCob on another chart may still send an Rly)
+    if (L && L->sig.k && clock - L->sig.t <= SIG_MAX_S) c.sig = L->sig;   // (1.20.0) + the CBO and the Rly, 1 hour   // (1.6.0) the Signal row shows whatever the session; (1.8.0) only a signal of the last 90 minutes; (1.11.0) a Cob only (an older lsSweepCob on another chart may still send an Rly)
     if (L) { c.htf = L->htf; c.al = L->al; }   // (1.4.0) the 3-hour rotation shows even before the session has waves; (1.12.0) the Align read too
     if (!L || L->sess != sessionStart(mkt, clock) || rsStart(mkt, L->now) != rsStart(mkt, clock) || (!L->hasRs && !(L->up + L->dn > 0))) { c.pre = m; c.post = "-"; c.fg = C_DIM; c.none = true; c.score = -1e9; return c; }
     const bool old = clock - L->now > STALE_S;

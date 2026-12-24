@@ -31,7 +31,7 @@
 #define SWD_KIND swd::MFI
 #define SWD_NAME "MFI"
 #define SWD_CLASS LsMFI
-#define SWD_VERSION "1.10.1"   // (1.10.1, 2026-12-23) SweepDiv 1.8.1: the pullback context follows Price Wave 2.16.0's simple Rly. was "1.10.0"   // (1.10.0, Rassul 2026-12-13 03:19-03:21 CT) settings per indicator: smoothing type + period, line colour (IRT's own parameters)
+#define SWD_VERSION "1.10.2"   // (1.10.2, 2026-12-24) SweepDiv 1.8.2: the pullback context follows Price Wave 2.17.7's Rly (the daily and the 3-hour chip its way). was "1.10.1"   // (1.10.1, 2026-12-23) SweepDiv 1.8.1: the pullback context follows Price Wave 2.16.0's simple Rly. was "1.10.0"   // (1.10.0, Rassul 2026-12-13 03:19-03:21 CT) settings per indicator: smoothing type + period, line colour (IRT's own parameters)
 // was SWD_VERSION "1.9.2"   // (1.9.2, review 2026-12-07 evening) the live run walks only the last 4 sweep candles (SweepDiv run fromI; same answer, t_live)
 // was SWD_VERSION "1.9.1"   // (1.9.1, review 2026-12-07) the forming-candle marks are cleared each update again (SweepDivHost liveRec)
 // was SWD_VERSION "1.9.0"   // (1.9.0, Rassul 2026-12-05 11:33-11:40 CT "only look for pullback type divergences and color the indicator when they occur", "i dont need dots or anything else on the indicator, its purpose will be to identify divergences on different type of pullback tests", "ive been talking about MFI all this time") the line is blue, red / green only from the earlier pivot to a Pb / Tst / Tbo / Toi pivot that diverges; sweep colours and wave dots off
@@ -42,5 +42,5 @@
 static void swdStamp(cppExtension* p);
 #include "SweepDivHost.h"
 static void swdStamp(cppExtension* p) {   // gex-build reads the version from the next line
-    p->setVersion("1.10.1");
+    p->setVersion("1.10.2");
 }

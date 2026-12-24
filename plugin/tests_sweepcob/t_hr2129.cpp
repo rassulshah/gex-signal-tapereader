@@ -106,7 +106,7 @@ int main() {
             es.visFrom = (int)es.bars.size() - 150; es.visTo = (int)es.bars.size() - 1; S->alMs = -100000; x->calc(0); chk(S->tl1Ok, "the next read rebuilds it"); }
         {   S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L; std::string cv;
             chk(bb::bbGet("LRA_CBX_ES", cv) && cbx::decode("ES", cv, cbxSteadyMs(), L) && L.al.h3 == [&]() { int d3 = 0, h3 = 0; aln::at(S->tl, S->formBar.t, d3, h3); return h3; }(), "(2.17.1) the Trend chip's second arrow = the 3-hour colour now (" + std::to_string(L.al.h3) + ")");
-            chk(L.sig.k == 0 || L.sig.k == 'C' || L.sig.k == 'R', "the Signal chip: a Cob or a Rly (2.16.0: whatever the hourly colour)"); }
+            chk(L.sig.k == 0 || L.sig.k == 'C' || L.sig.k == 'B' /* 2.17.7 */ || L.sig.k == 'R', "the Signal chip: a Cob, CBO or Rly"); }
         {   // the market closed (the weekend): the last hour counts as closed
             swcTestClock = (long long)es.bars.back().time + 2 * 86400; S->cbxMs = -100000; S->tcK = LLONG_MIN; x->cobBoxPublish(*S); cbx::Line L; std::string cv;
             int wD = 0, want = 0; swc::alignClosedNow(S->E.B, &S->formBar, 180, "ES", 0.25, wD, want); const std::string kH = bb::key("LRA_PWF_", "ES", 10800, std::string()), k1 = bb::key("LRA_PWF_", "ES", 3600, std::string());

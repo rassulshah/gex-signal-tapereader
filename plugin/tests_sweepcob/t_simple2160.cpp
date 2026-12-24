@@ -39,8 +39,9 @@ static std::set<Sig> ref(const swc::Engine& E) {
     return o; }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.17.6", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.17.7", std::string("Price Wave ") + swc::VERSION);
     struct Fx { const char* f; const char* m; double tick; } FX[4] = { { "es3m_align_1211.txt", "ES", 0.25 }, { "eu3m_1216.txt", "EU", 0.00005 }, { "cl3m_1211_1218.txt", "CL", 0.01 }, { "hg3m_1211_1218.txt", "HG", 0.0005 } };
+    int nrAll = 0;
     for (const Fx& fx : FX) { const std::string M = std::string(fx.m) + ": ";
         std::vector<swc::Bar> B = bars(fx.f); if (B.size() > 4500) B.erase(B.begin(), B.end() - 4500); swc::Engine E; E.setMarket(fx.m, fx.tick, 180); for (const auto& b : B) E.addBar(b);
         const swc::Engine T = swc::liveView(E, nullptr); const auto R = ref(E), G = set(T.brk); int cbo = 0, wick = 0, under = 0; for (const auto& g : T.brk) { const auto& b = E.B[(size_t)g.bar]; cbo += g.cbo; wick += g.dir > 0 ? b.c <= g.piv : b.c >= g.piv; under += g.cbo && (g.dir > 0 ? b.c < E.VW[(size_t)g.bar] : b.c > E.VW[(size_t)g.bar]); }
@@ -56,19 +57,23 @@ int main() {
         int rep = 0, cuts = 0; for (size_t c = 900; c < B.size(); c += B.size() / 25) { ++cuts; swc::Engine P; P.setMarket(fx.m, fx.tick, 180); for (size_t i = 0; i < c; ++i) P.addBar(B[i]);
             std::set<Sig> a = set(swc::liveView(P, nullptr).brk), f = set(swc::liveView(P, &B[c]).brk), z; for (const auto& s : G) if (std::get<0>(s) < (int)c) z.insert(s); if (a != z || f != z) ++rep; }
         chk(rep == 0, M + "no repaint: the chart cut at " + std::to_string(cuts) + " candles shows the same ones, with the forming candle too");
-        // the Rly: three rules, nothing else
-        int nr = 0, wr = 0, nHr = 0, hrDiff = 0; auto T_hd = [](const swc::Engine& X, int i) { return swc::hourDirs(X)[(size_t)i]; }; for (size_t k = 2; k < T.W.size(); ++k) { const auto& w = T.W[k]; const auto& q = T.W[k - 2]; if (w.conf < swc::RLY_HI_N || w.e < 1 || q.dir != w.dir) continue; const double a = w.dir > 0 ? T.B[(size_t)w.e].h : T.B[(size_t)w.e].l, l = w.dir > 0 ? T.B[(size_t)q.e].h : T.B[(size_t)q.e].l;
+        // the Rly: his rules, written again from his list; (2.17.7) rule 1 = the daily and the 3-hour chip its way at the candle that confirms it: here each day's / 3-hour candle built by hand, its colour
+        // (the confirmed 3-bar rotation and the last close outside the candle before) from a Price Wave engine on those candles, the flip on a 3-minute close through the candle before
+        std::vector<int> cD(T.B.size(), 0), cH(T.B.size(), 0);
+        for (int z = 0; z < 2; ++z) { std::vector<int>& out = z ? cH : cD; auto key = [z](long long t) { return z ? aln::bkey(t) : aln::sess(t); }; swc::Engine X; X.htfMode = true; X.setMarket(fx.m, fx.tick, z ? 10800 : 86400); swc::Bar cur; long long ck = LLONG_MIN; int n = 0, col = 0, flip = 0; double plo = 0, phi = 0; bool cut = false, known = false;
+            const long long s0 = aln::sess(T.B[0].t) * 86400 - 7 * 3600, p0 = z ? s0 + (long long)aln::bucket(T.B[0].t) * 10800 : s0; cut = T.B[0].t - 180 > p0; const long long k0 = key(T.B[0].t);
+            for (size_t i = 0; i < T.B.size(); ++i) { const auto& b = T.B[i]; const long long k = key(b.t); if (cut && k == k0) continue;
+                if (k != ck) { if (ck != LLONG_MIN) { X.addBar(cur); ++n; col = swc::closedMa(X); known = n >= 8; plo = cur.l; phi = cur.h; } ck = k; cur = b; flip = 0; } else { cur.h = std::max(cur.h, b.h); cur.l = std::min(cur.l, b.l); cur.c = b.c; }
+                if (known && !flip) { if (col >= 0 && b.c < plo) flip = -1; else if (col <= 0 && b.c > phi) flip = 1; }
+                out[i] = !known ? 0 : flip ? flip : col; } }
+        int dhBad = 0, dhSeen = 0; for (size_t i = 0; i < T.B.size(); ++i) { int a = 0, h3 = 0; swc::dhAt(T, (int)i, a, h3); ++dhSeen; if (a != cD[i] || h3 != cH[i]) ++dhBad; }
+        int nr = 0, wr = 0; for (size_t k = 2; k < T.W.size(); ++k) { const auto& w = T.W[k]; const auto& q = T.W[k - 2]; if (w.conf < swc::RLY_HI_N || w.e < 1 || q.dir != w.dir) continue; const double a = w.dir > 0 ? T.B[(size_t)w.e].h : T.B[(size_t)w.e].l, l = w.dir > 0 ? T.B[(size_t)q.e].h : T.B[(size_t)q.e].l;
             bool vw = false; for (int i = w.s + 1; i <= std::min((int)T.B.size() - 1, w.e + 2); ++i) if (T.VW[(size_t)i] > 0 && (w.dir > 0 ? T.B[(size_t)i].c > T.VW[(size_t)i] : T.B[(size_t)i].c < T.VW[(size_t)i])) vw = true;
             bool want = (w.dir > 0 ? a > l : a < l) && vw && std::round(w.dr * 10 + 1e-7) >= 10;
-            {   // (2.17.0) the earlier rules, written again from his list: the 60-minute rotation walked by hand, the whole candle over the swing, 20-candle high, 3x ATR, a third of the wave over the swing
-                static std::map<const void*, std::vector<int> > HD; std::vector<int>& hd = HD[T.B.data()]; if (hd.size() != T.B.size()) { hd.assign(T.B.size(), 0); struct Hb { long long k; double h, l; }; std::vector<Hb> Q2; int dd = 0; size_t xt2 = 0;   // the hours so far; dd = the rotation after the closed ones, xt2 = the hour of its extreme
-                    auto turn = [&](size_t z, int& dq, size_t& xq) { if (z < 1) return; if (dq == 0) { dq = Q2[1].h >= Q2[0].h ? 1 : -1; xq = 0; } const double hi = Q2[z].h, lo = Q2[z].l; if (dq > 0 && hi > Q2[xq].h) xq = z; else if (dq < 0 && lo < Q2[xq].l) xq = z; else if (z != xq && (dq > 0 ? lo < Q2[z - 1].l : hi > Q2[z - 1].h)) { dq = -dq; xq = z; } };
-                    for (size_t i = 0; i < T.B.size(); ++i) { const auto& b = T.B[i]; const long long k = (b.t - 180) / 3600; if (Q2.empty() || Q2.back().k != k) { if (!Q2.empty()) turn(Q2.size() - 1, dd, xt2); Q2.push_back(Hb{ k, b.h, b.l }); } else { Q2.back().h = std::max(Q2.back().h, b.h); Q2.back().l = std::min(Q2.back().l, b.l); }
-                        int dq = dd; size_t xq = xt2; turn(Q2.size() - 1, dq, xq); hd[i] = dq; } }
-                const int cf = w.conf; const auto& P = T.B[(size_t)w.e]; const double Q = l, st = w.dir > 0 ? T.B[(size_t)w.s].l : T.B[(size_t)w.s].h, sz = std::fabs(a - st); if (want) { ++nHr; if (hd[(size_t)cf] != T_hd(T, cf)) ++hrDiff; }
-                if (T_hd(T, cf) != w.dir) want = false; if (w.dir > 0 ? P.l <= Q : P.h >= Q) want = false; double xt = w.dir > 0 ? -1e300 : 1e300, tr = 0; for (int i = cf - 19; i <= cf; ++i) xt = w.dir > 0 ? std::max(xt, T.B[(size_t)i].h) : std::min(xt, T.B[(size_t)i].l); if (xt != a) want = false;
-                for (int i = cf - 9; i <= cf; ++i) tr += std::max(T.B[(size_t)i].h, T.B[(size_t)i - 1].c) - std::min(T.B[(size_t)i].l, T.B[(size_t)i - 1].c); if (!(sz * 10 >= 3 * tr) || !(std::fabs(a - Q) > 0.33 * sz)) want = false; } nr += w.rly; wr += want != w.rly; }
-        chk(nr > 8 && wr == 0, M + "every Rly = his seven rules (" + std::to_string(nr) + ", " + std::to_string(wr) + " different)"); chk(hrDiff == 0 && nHr > 20, M + "the 60-minute rotation, walked by hand: " + std::to_string(hrDiff) + " of " + std::to_string(nHr) + " different");
+            const int cf = w.conf; const auto& P = T.B[(size_t)w.e]; const double Q = l, st = w.dir > 0 ? T.B[(size_t)w.s].l : T.B[(size_t)w.s].h, sz = std::fabs(a - st);
+            if (cD[(size_t)cf] != w.dir || cH[(size_t)cf] != w.dir) want = false; if (w.dir > 0 ? P.l <= Q : P.h >= Q) want = false; double xt = w.dir > 0 ? -1e300 : 1e300, tr = 0; for (int i = cf - 19; i <= cf; ++i) xt = w.dir > 0 ? std::max(xt, T.B[(size_t)i].h) : std::min(xt, T.B[(size_t)i].l); if (xt != a) want = false;
+            for (int i = cf - 9; i <= cf; ++i) tr += std::max(T.B[(size_t)i].h, T.B[(size_t)i - 1].c) - std::min(T.B[(size_t)i].l, T.B[(size_t)i - 1].c); if (!(sz * 10 >= 3 * tr) || !(std::fabs(a - Q) > 0.33 * sz)) want = false; nr += w.rly; wr += want != w.rly; }
+        nrAll += nr; chk(wr == 0, M + "every Rly = his seven rules (" + std::to_string(nr) + ", " + std::to_string(wr) + " different)"); chk(dhBad == 0, M + "the daily / 3-hour chips, worked out by hand: " + std::to_string(dhBad) + " of " + std::to_string(dhSeen) + " different");
         // the drawing: the hourly colour hides no Rly / BO / CBO; nothing over another badge
         const int n = (int)E.B.size(), a = n - 350; swc::View v; v.l = 0; v.t = 0; v.r = 6000; v.b = 3000; v.first = a; v.last = n - 1; v.bw = 12; v.textH = 14; double lo = 1e18, hi = -1e18; for (int i = a; i < n; ++i) { lo = std::min(lo, E.B[(size_t)i].l); hi = std::max(hi, E.B[(size_t)i].h); }
         v.X = [a](int j) { return 20.0 + (j - a) * 12.0; }; v.Y = [lo, hi](double p) { return 400.0 + (hi - p) / (hi - lo) * 2200.0; }; v.textW = [](const std::string& s) { return (int)s.size() * 7 + 2; }; v.lastX = (int)v.X(n - 1) + 6; v.gateC = [](long long, int) { return true; };
@@ -96,6 +101,7 @@ int main() {
     const std::string cl = find("cl3m_1211_1218.txt", "CL", 0.01, 1797587640 - 1800, 1797587640 + 360, -1), hg = find("hg3m_1211_1218.txt", "HG", 0.0005, 1797585660 - 720, 1797585660 + 360, 1);
     chk(cl.find("CBD PDH") != std::string::npos, "CL 12/18: the drop from the 9:24 high reads CBD PDH (" + cl + ")"); chk(hg.find("CBO ONL under VWAP") != std::string::npos, "HG 12/18: the turn at the 9:09 low reads CBO ONL though under the VWAP (" + hg + ")");
     // small made-up cases: each rule alone
+    chk(nrAll >= 7, "Rlys seen in the four files (the first 8 days have no daily chip yet): " + std::to_string(nrAll));
     chk(swc::rlyDr(0.95) && swc::rlyDr(1.0) && !swc::rlyDr(0.94) && !swc::rlyDr(NAN) && !swc::rlyDr(0), "(13:53 CT) 0.95 prints 1.0: a Rly; 0.94 prints 0.9: not");
     { swc::Engine E; E.setMarket("ES", 0.25, 180); chk(swc::brkSignals(E).empty() && swc::liveView(E, nullptr).brk.empty(), "no candles: none"); swc::Bar b; b.t = 1797585660; b.o = b.h = b.l = b.c = 100; b.v = 1; for (int i = 0; i < 40; ++i) { b.t += 180; E.addBar(b); } chk(swc::brkSignals(E).empty(), "flat candles: none"); }
     // the host: copper's CBO on the chart with the hourly colour red
