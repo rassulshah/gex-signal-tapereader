@@ -113,7 +113,7 @@ int main() {
         chk(aln::before(L, 5) == 0 && aln::before(L, 6) == 1 && aln::before(L, 8) == 1 && aln::before(L, 9) == -1 && aln::before(L, 100) == 0 && aln::before({}, 3) == 0, "before(): the last key under k; none = 0");
     }
     // ---- 6. (review M1 / M4) the Rly test lines and the pane's tags under the gate
-    {   const std::vector<swc::Bar> M = load("es3m_align_1211.txt"); swc::Engine E; E.stopsRule = false; E.srRule = false; /* (2.1.0) the gate mechanics on the 2.0.9 Cob set (the stops rule: t_stops2100) */ E.setMarket("ES", 0.25, 180); for (size_t i = 0; i + 1 < M.size(); ++i) E.addBar(M[i]);
+    {   const std::vector<swc::Bar> M = load("es3m_align_1211.txt"); swc::Engine E; E.dayGate = false; /* (2.17.8) */ E.stopsRule = false; E.srRule = false; /* (2.1.0) the gate mechanics on the 2.0.9 Cob set (the stops rule: t_stops2100) */ E.setMarket("ES", 0.25, 180); for (size_t i = 0; i + 1 < M.size(); ++i) E.addBar(M[i]);
         const swc::Engine T = swc::liveView(E, &M.back());
         swc::View v; v.l = 0; v.t = 0; v.r = 1 << 20; v.b = 1 << 20; v.first = 0; v.last = (int)T.B.size() - 1; v.bw = 4;
         v.X = [](int j) { return 10.0 + j * 4; }; v.Y = [](double p) { return 400000.0 - p * 40; }; v.textW = [](const std::string& s) { return (int)s.size() * 7; };
