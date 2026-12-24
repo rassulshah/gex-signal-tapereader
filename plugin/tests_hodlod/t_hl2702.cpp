@@ -10,7 +10,7 @@
 static int np = 0, nf = 0;
 static void C(bool ok, const std::string& m) { if (ok) np++; else { nf++; std::printf("FAIL %s\n", m.c_str()); } }
 int main() {
-    C(std::string(hl::HL_VERSION) == "2.70.3" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.70.2 = settings");
+    C(std::string(hl::HL_VERSION) == "2.70.5" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.70.2 = settings");
     // the 12-21 case: the 7:27 HOD candle at x 195 (just right of the 190 px column), its price near the pane's top
     const hl::Box pane = { 0, 22, 1400, 900 };
     fx2::View V; V.called = true; V.side = 2; V.price = 3665.5; V.prob = 0.76; V.proxy = 510; V.declared = 33;

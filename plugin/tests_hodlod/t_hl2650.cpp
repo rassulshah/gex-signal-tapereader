@@ -24,7 +24,7 @@ static long long T(int dayOff, int h, int m) { return 1796947200LL + (long long)
 static long long DAY(int dayOff) { return (1796947200LL + (long long)dayOff * 86400) / 86400; }
 
 int main() {
-    C(std::string(hl::HL_VERSION) == "2.70.3" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.69.1 = the settings version");   // (2.66.0) was 2.65.2   // (review 2.65.2) was 2.65.1
+    C(std::string(hl::HL_VERSION) == "2.70.5" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.69.1 = the settings version");   // (2.66.0) was 2.65.2   // (review 2.65.2) was 2.65.1
     C(std::string(hcf::VERSION) == "1.1.0" && std::string(stp::VERSION) == "1.5.0", "HodLodConfirm 1.1.0, HodLodStops 1.5.0");   // (review) was 1.4.0
 
     // ---- [1] prior-day extremes: RTH bars Mon Dec 7 .. Fri Dec 11 (3-min, 8:33 .. 15:00), day k: highs 1000 + 10k, one HOD tie, one LOD

@@ -15,7 +15,7 @@ static std::string rd(const char* p) { std::ifstream i(p, std::ios::binary); std
 static bool has(const std::string& h, const std::string& n) { return h.find(n) != std::string::npos; }
 static bool over(int al, int at, int ar, int ab, int bl, int bt, int br, int bb) { return al < br && bl < ar && at < bb && bt < ab; }
 int main() {
-    C(std::string(l5::VERSION) == "1.6.0" && std::string(hl::HL_VERSION) == "2.70.3" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "HodLodLast5 1.6.0, lsHodLod 2.69.1 = settings");
+    C(std::string(l5::VERSION) == "1.6.0" && std::string(hl::HL_VERSION) == "2.70.5" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "HodLodLast5 1.6.0, lsHodLod 2.69.1 = settings");
     auto M = [](const std::string& s, bool b) { return (int)s.size() * (b ? 7 : 6); };   // ~9 pt
     auto M10 = [](const std::string& s, bool b) { return (int)s.size() * (b ? 8 : 7); };
     // his GC panel (17:05 screenshot): 7 dated rows, newest first
