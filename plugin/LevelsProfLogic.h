@@ -37,7 +37,7 @@
 
 namespace lvp {
 
-static const char* const VERSION = "1.2.0";   // (1.2.0, Rassul 2026-12-23 19:06 CT "keep the tags , get rid of the amounts", 19:54 "this will be our base line") no amount: the badge and the tags sit next to the bars, the names get its room. was "1.1.2": (1.1.2, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the longer bar, in its colour, as the Options Profile (a PS / CR badge keeps its own side). was "1.1.1", was "1.0.0"
+static const char* const VERSION = "1.2.1";   // (1.2.1, Rassul 2026-12-24 08:21 CT) the read: resistance (CR) on top, support (PS) under it. (1.2.0, Rassul 2026-12-23 19:06 CT "keep the tags , get rid of the amounts", 19:54 "this will be our base line") no amount: the badge and the tags sit next to the bars, the names get its room. was "1.1.2": (1.1.2, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the longer bar, in its colour, as the Options Profile (a PS / CR badge keeps its own side). was "1.1.1", was "1.0.0"
 static const int PROF_W = 123;      // the mirrored Options Profile part (badge, tags, bars) at full width (150 with the amounts, until 1.1.2)
 static const int MIN_W = 220;       // narrower than this: the host keeps the 2.97.0 badge column (review 1.2: under ~215 px most names do not fit)
 static const int BAR_W = 44, BAR_H = 6, BADGE_W = 22, HEAD_H = 40;
@@ -107,7 +107,7 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
         add(1, cx, sy, 0, 0, C_MUT, 0, false, in.fs, 2, (G.src.empty() ? std::string("MenthorQ") : G.src) + " " + in.gridTime); }   // (2026-12-22) "SPX 2:41 PM" when the numbers are the SPX chain's (NQ: NDX)
     int headH = HEAD_H;
     std::vector<std::pair<std::string, unsigned> > head;
-    for (int sd = 0; sd < 2; ++sd) {   // (1.1.0) the read on top: the PS, then the CR - always, on screen or not
+    for (int sd = 1; sd >= 0; --sd) {   // the read on top, always, on screen or not: (1.2.1, Rassul 2026-12-24 08:21 CT "put the red resistnace value on top and the support below so swap ps with CR") the CR, then the PS
         const kol::Chip& c = sd == 0 ? in.ps : in.cr; if (!c.on || !std::isfinite(c.k)) continue;
         const std::string nm = sd == 0 ? in.psName : in.crName, a0 = sd == 0 ? "PS " : "CR ", rt = ratioText(c.ratio), kt = kol::strikeText(c.k);
         char d[48]; std::snprintf(d, sizeof d, " \xB7 %.*f pts", std::max(0, std::min(6, in.dec)), std::fabs(c.k + in.off - in.last));

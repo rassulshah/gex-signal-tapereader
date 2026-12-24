@@ -47,10 +47,10 @@ int main() {
     CHECK(!textAt(o, "CR", yOf(7420)) && countText(o, "CR") == 0, "no CR badge (ONH's 7420 calls 1.2x the calls near price)");
     CHECK(countText(o, "V>OI") == 0 && o.voi == 0, "(2026-12-22 15:58) no V>OI tag");
     {   lvp::In b = in; b.R = b.L + 280; const lvp::Out q = lvp::layout(b, lv, yOf, tw);
-        CHECK(textAt(q, "PS AsiaHI 7400 5.0x \xB7 10.50 pts", 45, 3), "(1.1.0) the read on top names the PS: its key level, strike, ratio, distance");
-        CHECK(textAt(o, "PS AsiaHI 5.0x \xB7 10.50 pts", 45, 3), "(1.1.0) ... a line too long for the column drops the strike, never the level or the ratio");
+        CHECK(textAt(q, "PS AsiaHI 7400 5.0x \xB7 10.50 pts", 64, 3), "(1.1.0) the read on top names the PS: its key level, strike, ratio, distance");
+        CHECK(textAt(o, "PS AsiaHI 5.0x \xB7 10.50 pts", 64, 3), "(1.1.0) ... a line too long for the column drops the strike, never the level or the ratio");
         b.ps.vol = b.ps.oi + 1; const lvp::Out v = lvp::layout(b, lv, yOf, tw); CHECK(v.voi == 1 && countText(v, "V>OI") == 0, "today beats the open interest at the PS: counted for the status file, not drawn"); }
-    CHECK(textAt(o, "CR 7450 3.0x \xB7 39.50 pts", 64, 3) && textAt(o, "CR 7450 3.0x \xB7 39.50 pts", 64, 3)->col == lvp::C_CALL && countText(o, "CR") == 0, "(1.1.0) ... and the CR, although 7450 is off screen (no badge) and no key level is near it");
+    CHECK(textAt(o, "CR 7450 3.0x \xB7 39.50 pts", 45, 3) && textAt(o, "CR 7450 3.0x \xB7 39.50 pts", 45, 3)->col == lvp::C_CALL && countText(o, "CR") == 0, "(1.1.0) ... and the CR, although 7450 is off screen (no badge) and no key level is near it; (1.2.1, 2026-12-24 08:21 CT) resistance on the first line, support under it");
     {   int mv = 0, mo = 0, mg = 0; for (const lvp::Item& it : o.items) if (it.k == 1) { mv += it.s == "mV" || it.s == "mV,OI"; mo += it.s == "mOI" || it.s == "mV,OI"; mg += it.s == "mG"; }
         CHECK(mv == 2 && o.mv == 2 && mo == 2 && mg == 1 && o.mg == 1, "one mV and one mOI a side (puts below, calls above), one mG");
         kol::Grid g0 = G; g0.gex.clear(); lvp::In b = in; b.G = &g0; const lvp::Out q = lvp::layout(b, lv, yOf, tw); CHECK(q.ok && q.mg == 0 && countText(q, "mG") == 0, "no gamma row in the file: no mG"); }
