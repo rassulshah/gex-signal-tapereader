@@ -39,7 +39,7 @@ static std::set<Sig> ref(const swc::Engine& E) {
     return o; }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.17.3", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.17.4", std::string("Price Wave ") + swc::VERSION);
     struct Fx { const char* f; const char* m; double tick; } FX[4] = { { "es3m_align_1211.txt", "ES", 0.25 }, { "eu3m_1216.txt", "EU", 0.00005 }, { "cl3m_1211_1218.txt", "CL", 0.01 }, { "hg3m_1211_1218.txt", "HG", 0.0005 } };
     for (const Fx& fx : FX) { const std::string M = std::string(fx.m) + ": ";
         std::vector<swc::Bar> B = bars(fx.f); if (B.size() > 4500) B.erase(B.begin(), B.end() - 4500); swc::Engine E; E.setMarket(fx.m, fx.tick, 180); for (const auto& b : B) E.addBar(b);
