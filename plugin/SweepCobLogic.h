@@ -45,7 +45,7 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.17.4";   // 2.17.4 (Rassul 2026-12-24 08:28 CT "dont put the price in the badge") the 3-hour chart's key-level badges: the name without the price. 2.17.3 (Rassul 2026-12-24 08:23 CT "create a third chip forthe ltf 3m") the RS box's Trend chip: a third arrow, the 3-minute chart (CobBoxLogic 1.19.0). 2.17.2 (Rassul 2026-12-24 08:09 CT "this is missing a 6E at the top and the alignment needs to be improved") the RS box (CobBoxLogic 1.18.0): bright names, a frame for every market, text in the middle of its row, equal columns
+static const char* const VERSION = "2.17.5";   // 2.17.5 (Rassul 2026-12-24 08:45 CT "the 3min up is incorrect.. it shouldn't just be based on a rotation up or down") the Trend row's 3-minute arrow = his VWAP trend (ltfTrend). 2.17.4 (Rassul 2026-12-24 08:28 CT "dont put the price in the badge") the 3-hour chart's key-level badges: the name without the price. 2.17.3 (Rassul 2026-12-24 08:23 CT "create a third chip forthe ltf 3m") the RS box's Trend chip: a third arrow, the 3-minute chart (CobBoxLogic 1.19.0). 2.17.2 (Rassul 2026-12-24 08:09 CT "this is missing a 6E at the top and the alignment needs to be improved") the RS box (CobBoxLogic 1.18.0): bright names, a frame for every market, text in the middle of its row, equal columns
 // was static const char* const VERSION = "2.17.1";   // 2.17.1 (Rassul 2026-12-23 23:01 CT "at the top we have chips for daily rotation and the hourly , update the hourly to 3h") the RS box's Trend row: the second arrow = the 3-hour colour (2.12.9 - 2.17.0: the hourly); nothing else changes
 // was static const char* const VERSION = "2.17.0";   // 2.17.0 (Rassul 2026-12-23 14:56 CT "we can have an alternative which is the hourly rotation with favorable close like we had before", 15:01 "Let's just use these rules", 15:11 the universal trigger "only when there is a pullback test that is deeper than 50 percent") Buy / Sell after a pullback deeper than 50%; a BO / BD needs the VWAP or the hourly colour; the Rly's earlier rules are back (with the 1.0x ratio); (14:42 CT) the bigger moves before the newest wave for lsOptionsProfile (LRA_PBM_), nothing drawn changes; 2.16.1 (14:12 CT "bo can be on top again") BO / CBO over the candle, BD / CBD under it; 2.16.0 (Rassul 2026-12-23 13:34 CT "lets simplify the rules", 13:38 "simplify for Rly also") BO / BD: a green candle over the last swing high (a wick counts), a bigger range than the candle before, closing above the VWAP; CBO / CBD: after a swept key level, no VWAP needed (brkSignals). Rly: a wave over the last swing high with a close above the VWAP, printed ratio 1.0 or bigger (rlyOf). No hourly colour on either; one break badge rule for all waves (the Rly's own B is off).
 // was static const char* const VERSION = "2.15.3";   // 2.15.3 (Rassul 2026-12-23 12:08 CT, his ES chart: the Rly badge sat on the calendar) a pivot's badges keep off the Event Calendar: beside the pivot when it is right above; 2.15.2 (Rassul 2026-12-23 08:36 CT) the RS box right next to the Options Profile, the calendar right of it (its room: LRA_ECF_); 2.15.1: 2.15.1 (Rassul 2026-12-23 08:18 CT "the sot dn needs to be compared with a consecutive sot dn in order to consder the sot badge .. because the prior sot was blue"): a SoT only when the thrust just before it was on the same side; 2.15.0 (Rassul 2026-12-22 10:44-10:45 CT "i want you to implement SoT, which stands for shortening of the trhust , a badge that is displayed when a level is swept and the sot decreases and the bars high is above the prior thrust bars low and momentum is higher than the prior momentume low at the prior thrust", "the key level should also have had stops", "so it wasnt run before.. or this sweep is deeper" - SoT-badge-mockup.html; 10:50 CT "Once you get the SoT remove Rly and Tgpoc and BO badges": the Rly, TgPoc and BO / BD badges of that same move are not drawn): the SoT badge under a low (green) / over a high (red) with the level it swept - see sotOf()
@@ -2740,6 +2740,34 @@ inline int lastMaState(const Engine& T) {   // +1 green, -1 red, 0 grey / none
 inline int closedMa(const Engine& E) {
     const int n = (int)E.B.size(); if (n < MA_N + 1) return 0; const int i = n - 1; const int wd = rotAt(E, i);   // (2.0.4) the confirmed 3-bar rotation (2.0.0 - 2.0.3: the leg the live view drew, incl. the provisional opposite leg)
     const int st = ma3State(E, i, wd); return st == -2 ? 0 : st;
+}
+// (2.17.5, Rassul 2026-12-24 08:45 CT "the 3min up is incorrect.. it shouldn't just be based on a rotation up or down becasue we have too many of
+// those.. did i use something else before ?") THE 3-MINUTE TREND = his vwapTrend (2026-10-09, VwapTrendLogic.h; 2026-11-13 "for the lower time frame
+// use vwap and its sd bands") on the closed candles of the running session (day or overnight, each with its own VWAP):
+//   +1  a high touched VWAP + 2 SD in the last 20 candles, or more than half of their closes above the VWAP with no low at / below VWAP - 1 SD
+//   -1  the mirror; both 2 SD bands touched = the later touch wins; else 0 ("-")
+// from the session's 10th candle (his 2026-10-22 change from 20; fewer than 20 = the candles there are). After the close: the day's last state.
+// 505+ market days Sep - Dec, 7 markets: 1.5 turns green <-> red a day (the 3-bar rotation: 16).
+static const int LTF_BARS = 20, LTF_MIN = 10;
+inline int ltfTrend(const Engine& E) {
+    const int n = (int)std::min(E.B.size(), E.cls.size()); if (n < LTF_MIN) return 0;
+    const auto last = E.cls[(size_t)(n - 1)]; if (last.kind == svl::NONE) return 0;
+    const int kind = last.kind == svl::POST ? (int)svl::RTH : (int)last.kind; int s = n - 1; while (s > 0 && E.cls[(size_t)(s - 1)].kind != svl::NONE && E.cls[(size_t)(s - 1)].sess == last.sess) --s;
+    struct Q { double h, l, c, vw, sd; }; Q q[LTF_BARS]; int m = 0; svl::Acc acc;   // the last 20 candles of the session with the VWAP / SD drawn on each
+    for (int i = s; i < n; ++i) { if ((int)E.cls[(size_t)i].kind != kind) continue; const Bar& b = E.B[(size_t)i];
+        if (!std::isfinite(b.h) || !std::isfinite(b.l) || !std::isfinite(b.c) || (b.h == 0 && b.l == 0 && b.c == 0)) continue;
+        acc.add((b.h + b.l + b.c) / 3.0, b.v); if (!acc.ok()) continue;
+        Q x; x.h = b.h; x.l = b.l; x.c = b.c; x.vw = acc.vw; x.sd = acc.sd(); q[m++ % LTF_BARS] = x; }
+    if (m < LTF_MIN) return 0;
+    const int k = std::min(m, LTF_BARS); int hi2 = -1, lo2 = -1, ab = 0, be = 0; bool up1 = false, dn1 = false;
+    for (int j = m - k; j < m; ++j) { const Q& x = q[j % LTF_BARS]; const bool sd = x.sd > 0 && std::isfinite(x.sd);
+        if (sd && x.h >= x.vw + 2.0 * x.sd) hi2 = j;
+        if (sd && x.l <= x.vw - 2.0 * x.sd) lo2 = j;
+        if (sd && x.h >= x.vw + x.sd) up1 = true;
+        if (sd && x.l <= x.vw - x.sd) dn1 = true;
+        if (x.c > x.vw) ++ab; else if (x.c < x.vw) ++be; }
+    if (hi2 >= 0 || lo2 >= 0) { if (hi2 != lo2) return hi2 > lo2 ? 1 : -1; const Q& x = q[hi2 % LTF_BARS]; return x.c > x.vw ? 1 : x.c < x.vw ? -1 : 0; }
+    return 2 * ab > k && !dn1 ? 1 : 2 * be > k && !up1 ? -1 : 0;
 }
 inline long long alSess(long long tEnd) { return aln::sess(tEnd); }   // (2.0.0) one definition, in AlignRead.h
 inline int alBucket(long long tEnd) { return aln::bucket(tEnd); }
