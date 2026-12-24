@@ -28,7 +28,7 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.18.0";   // (1.18.0, Rassul 2026-12-24 08:09 CT "this is missing a 6E at the top and the alignment needs to be improved") bright names, a frame for every market, text in the middle, equal columns. was "1.16.0"
+static const char* const VERSION = "1.19.0";   // (1.19.0, Rassul 2026-12-24 08:23 CT "create a third chip forthe ltf 3m. how did i do this before ?") the Trend chip has its 3-minute arrow again (as 1.12.0 - 1.14.0, 12-15 / 12-16): D, 3H, 3m. The frame still says D = 3H. (1.18.0, Rassul 2026-12-24 08:09 CT "this is missing a 6E at the top and the alignment needs to be improved") bright names, a frame for every market, text in the middle, equal columns. was "1.16.0"
 // static const char* const VERSION = "1.16.0";   // (1.16.0, Rassul 2026-12-18 08:13 CT "combine SR and Signal to one line , which will mention SR or the Cob depending on what came later.. the idea is that there is a SR first followed by a Cob") one Signal row: the newer of the market's SR and Cob
 // was static const char* const VERSION = "1.15.0";   // (1.15.0, Rassul 2026-12-16 09:56 CT "for the arrrow heads , you just need to have arrow heads for the daily and the 3hr only") the Trend chip: the name + 2 arrow heads (D, 3H); the 3m arrow is not drawn (still in the post)
 // was static const char* const VERSION = "1.14.0";   // (1.14.0, Rassul 2026-12-16 04:46 CT "the top row will help with market selection, indicating the 2 arrows are in the same direction ... this will then serve as a gate for taking long or short trades on lower timeframes", 04:47 "yes" to dimming the markets not aligned, mockup align-dim-mockup.html; 04:51 "update the first line to say Trend instead of D 2H 3m") the Align row: a market whose D and 3H arrows do not agree is dimmed (grey name, dark arrows); the row's name "Trend"
@@ -329,6 +329,7 @@ inline void outline2(std::vector<Item>& it, int x, int y, int w, int h, unsigned
 // when there is room for it, the arrows are as high as the letters
 static const int ROW_H = 17, SIG_H = 31, TXT_UP = 2;            // a one-line row, the two-line Signal chip, how far a text's rectangle starts above its row
 static const unsigned C_FRAME = 0x004B5563;
+static const int LTF_GAP = 5;   // (1.19.0) the 3-minute arrow stands this much apart from the daily and the 3-hour
 inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW, const std::string& rsHdr, int CPAD, int GAP, int colW = 0, int* widest = nullptr) {   // (1.6.1) the chip padding / gap as parameters
     Layout Lo; if (rs.empty() || maxW < 80 || lineH < 8) return Lo;
     // (1.4.0) each chip row has the HTFR row (one line: the market + its 3-hour arrow) above it, chip for chip in the same columns
@@ -349,7 +350,7 @@ inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW,
     for (const RsChip& c : rs) {
         const int sp1 = textW(" ", true);
         const int wPre = textW(c.pre, true), wPost = textW(c.post, true), w2 = (c.dir ? aw + 2 : 0) + wPost;   // (1.10.0) one line; (1.12.0) no name
-        const int wA = wPre + 4 + 2 * alSw + alG;   // (1.15.0) "ES" + 2 arrow heads (D, 3H; 1.13.0 - 1.14.0: + 3m)
+        const int wA = wPre + 4 + 3 * alSw + 2 * alG + LTF_GAP;   // (1.19.0) + the 3-minute arrow. was 2 * alSw + alG;   // (1.15.0) "ES" + 2 arrow heads (D, 3H; 1.13.0 - 1.14.0: + 3m)
         const int wH = SHOW_HTFR ? wPre + (c.htf ? aw + 3 : textW(" -", true)) : 0;
         // (1.16.0) the Signal chip = the newer of the SR (1.11.0) and the Cob (1.6.0): the sequence is a stop run, then the Cob from it - a Cob at
         // or after the SR shows the Cob, a newer SR shows the SR; "SR ONH" / "Cob PWH" + arrow over the time
@@ -377,7 +378,7 @@ inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW,
             const int v3[3] = { c.al.ok ? c.al.d : 0, c.al.ok ? c.al.h3 : 0, c.al.ok ? c.al.m3 : 0 };
             const bool alg = v3[0] && v3[0] == v3[1];   // (1.14.0, 04:46 / 04:47) in sync = a market to trade (its signals show); not in sync = dimmed: grey name, dark arrows
             it.push_back(Item{ 1, sx, ya - TXT_UP, sx + wPre, ya - TXT_UP + lineH, C_TXT, c.pre, 0 });   // (1.18.0) always bright; was C_DIM when D and 3H disagree
-            for (int k = 0; k < 2; ++k) { const int cx = sx + wPre + 4 + k * (alSw + alG) + alSw / 2;   // (1.15.0) D and 3H only
+            for (int k = 0; k < 3; ++k) { const int cx = sx + wPre + 4 + k * (alSw + alG) + (k == 2 ? LTF_GAP : 0) + alSw / 2;   // (1.19.0) D, 3H and, a little apart, this 3-minute chart ((1.15.0): D and 3H only)
                 if (v3[k]) it.push_back(Item{ 4, cx - aw / 2, ya + 4, cx - aw / 2 + aw, ya + ROW_H - 4, v3[k] > 0 ? UP3[alg ? 2 : 1] : DN3[alg ? 2 : 1], "", v3[k] });
                 else { const int wd = textW("-", true); it.push_back(Item{ 1, cx - wd / 2, ya - TXT_UP, cx - wd / 2 + wd, ya - TXT_UP + lineH, C_DIM, "-", 0 }); } }
             outline2(it, x, ya, w, alH, alg ? (v3[0] > 0 ? UP3[2] : DN3[2]) : C_FRAME);

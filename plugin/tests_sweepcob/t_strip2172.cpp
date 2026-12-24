@@ -2,6 +2,7 @@
 #include "../CobBoxLogic.h"
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include <random>
 using namespace cbx;
 static int all = 0, bad = 0;
@@ -26,6 +27,13 @@ int main() {
         std::vector<Item> top;   // the upper edges of the frames
         for (const Item& i : L.items) if (i.k == 0 && i.y1 - i.y0 == 1 && (i.col == UP3[2] || i.col == DN3[2] || i.col == C_FRAME)) { bool f = false; for (const Item& q : nm) f = f || (q.y0 + TXT_UP == i.y0 && i.x0 <= q.x0 && i.x1 >= q.x1); if (f) top.push_back(i); }
         chk((int)top.size() == n, "a frame round every market");
+        {   // (1.19.0) D, 3H, 3m of every market in its Trend chip, in that order, each its own colour, the 3m one a little apart
+            for (int i = 0; i < n; ++i) { const Item* fr = nullptr; for (const Item& t : top) for (const Item& q : nm) if (q.s == rs[(size_t)i].pre && t.x0 <= q.x0 && t.x1 >= q.x1 && t.y0 == q.y0 + TXT_UP) fr = &t;
+                if (!fr) continue;
+                std::vector<std::pair<int, int> > a; for (const Item& q : L.items) { if (q.x0 <= fr->x0 || q.x1 >= fr->x1 + 1) continue; if (q.k == 4 && q.y0 == fr->y0 + 4) a.push_back({ (q.x0 + q.x1) / 2, q.dir }); if (q.k == 1 && q.s == "-" && q.y0 == fr->y0 - TXT_UP) a.push_back({ (q.x0 + q.x1) / 2, 0 }); }
+                std::sort(a.begin(), a.end()); const Line::Al& w = rs[(size_t)i].al; const int v[3] = { w.ok ? w.d : 0, w.ok ? w.h3 : 0, w.ok ? w.m3 : 0 };
+                bool ok = a.size() == 3; for (int k = 0; ok && k < 3; ++k) ok = a[(size_t)k].second == v[k]; chk(ok, "three arrows: D, 3H, 3m");
+                if (ok) chk(a[2].first - a[1].first >= a[1].first - a[0].first + LTF_GAP - 2, "the 3m one apart"); } }
         for (size_t a = 0; a + 1 < top.size(); ++a) if (top[a].y0 == top[a + 1].y0) chk(top[a + 1].x0 - top[a].x1 >= 2, "the columns never touch");
         if (one && n > 1) { bool same = true; for (const Item& i : top) same = same && i.x1 - i.x0 == top[0].x1 - top[0].x0; if (same) ++eq; else { ++nat; } if (eqW > 0 && same) chk(L.w <= std::max(eqW, L.w), "eq"); }
         // the letters (10 px high, from 5-6 px under the top of their rectangle) keep 2 px or more to the edges of their chip; nothing leaves the box
