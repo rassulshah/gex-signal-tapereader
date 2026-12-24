@@ -105,12 +105,15 @@ int main() {
             chk(t2 == nUp && t3 <= t0, "the 3-hour colour plays no part; no hourly timeline = as grey");
             es.visFrom = (int)es.bars.size() - 150; es.visTo = (int)es.bars.size() - 1; S->alMs = -100000; x->calc(0); chk(S->tl1Ok, "the next read rebuilds it"); }
         {   S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L; std::string cv;
-            chk(bb::bbGet("LRA_CBX_ES", cv) && cbx::decode("ES", cv, cbxSteadyMs(), L) && L.al.h3 == swc::hrAt(S->tl1, S->formBar.t), "the Trend chip's second arrow = the hourly colour now (" + std::to_string(L.al.h3) + ")");
+            chk(bb::bbGet("LRA_CBX_ES", cv) && cbx::decode("ES", cv, cbxSteadyMs(), L) && L.al.h3 == [&]() { int d3 = 0, h3 = 0; aln::at(S->tl, S->formBar.t, d3, h3); return h3; }(), "(2.17.1) the Trend chip's second arrow = the 3-hour colour now (" + std::to_string(L.al.h3) + ")");
             chk(L.sig.k == 0 || L.sig.k == 'C' || L.sig.k == 'R', "the Signal chip: a Cob or a Rly (2.16.0: whatever the hourly colour)"); }
         {   // the market closed (the weekend): the last hour counts as closed
             swcTestClock = (long long)es.bars.back().time + 2 * 86400; S->cbxMs = -100000; S->tcK = LLONG_MIN; x->cobBoxPublish(*S); cbx::Line L; std::string cv;
-            const int want = swc::hrClosedNow(S->E.B, &S->formBar, 180, "ES", 0.25);
-            chk(bb::bbGet("LRA_CBX_ES", cv) && cbx::decode("ES", cv, cbxSteadyMs(), L) && L.al.h3 == want && S->tcH1 == want, "market closed: the Trend chip's hourly arrow with the last hour closed (" + std::to_string(want) + ")"); }
+            int wD = 0, want = 0; swc::alignClosedNow(S->E.B, &S->formBar, 180, "ES", 0.25, wD, want); const std::string kH = bb::key("LRA_PWF_", "ES", 10800, std::string()), k1 = bb::key("LRA_PWF_", "ES", 3600, std::string());
+            chk(bb::bbGet("LRA_CBX_ES", cv) && cbx::decode("ES", cv, cbxSteadyMs(), L) && L.al.h3 == want && L.al.d == wD && S->tcH == want, "(2.17.1) market closed: the Trend chip's 3-hour arrow with the last 3-hour candle closed (" + std::to_string(want) + ")");
+            // the 3-hour chart's own post counts (its last candle = this one), an hourly post never does
+            auto post = [&](const std::string& k, int c, long long te) { bb::bbSet(k, std::to_string(swcSteady()) + "|" + std::to_string(c) + "|500|" + std::to_string(te)); S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line q; std::string w; return bb::bbGet("LRA_CBX_ES", w) && cbx::decode("ES", w, cbxSteadyMs(), q) ? q.al.h3 : 9; };
+            chk(post(k1, want == 1 ? -1 : 1, S->formBar.t) == want, "an hourly chart's post does not move the arrow"); chk(post(kH, want == 1 ? -1 : 1, S->formBar.t) == (want == 1 ? -1 : 1), "the 3-hour chart's post does"); chk(post(kH, want == 1 ? -1 : 1, S->formBar.t - 86400) == want, "an older 3-hour candle's post: no"); bb::bbSet(kH, std::string()); bb::bbSet(k1, std::string()); }
         x->destroy(); delete x;
         { std::string v; chk(!bb::bbGet("LRA_ALN1_ES", v) || v.empty(), "the chart removed: its hourly post goes with it"); } }
     std::printf("t_hr2129: %d pass, %d fail\n", np, nf);

@@ -42,8 +42,8 @@ int main() {
             return j == got.size(); };
         chk(!oH.empty() && kept(oD, S->tl.OD, true) && kept(oH, S->tl.OH, false), "(2.0.5) the timeline's overrides = alOverrides less the ones its own colour already gives (" + std::to_string(S->tl.OD.size()) + " of " + std::to_string(oD.size()) + " days, " + std::to_string(S->tl.OH.size()) + " of " + std::to_string(oH.size()) + " 3-hour)");
         std::string v; aln::Tl T; chk(bb::bbGet("LRA_ALN_ES", v) && aln::decode(v, swcSteady(), 600000, T) && T.OD == S->tl.OD && T.OH == S->tl.OH && v.size() <= 30000, "(2.0.5) and posted (lsCobSignal / the pane read them; " + std::to_string(v.size()) + " chars)");
-        int eD = 0, eH = 0; aln::at(S->tl, S->formBar.t, eD, eH); eH = swc::hrAt(S->tl1, S->formBar.t);   /* (2.12.9) the second arrow: the hourly */ S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L; std::string cv;
-        chk(bb::bbGet("LRA_CBX_ES", cv) && cbx::decode("ES", cv, cbxSteadyMs(), L) && L.al.d == eD && L.al.h3 == eH, "(2.0.5; 2.12.9 the hourly) the Trend row = the colours in force now (after an override)"); }
+        int eD = 0, eH = 0; aln::at(S->tl, S->formBar.t, eD, eH); /* (2.17.1) the second arrow: the 3-hour (2.12.9: the hourly) */ S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line L; std::string cv;
+        chk(bb::bbGet("LRA_CBX_ES", cv) && cbx::decode("ES", cv, cbxSteadyMs(), L) && L.al.d == eD && L.al.h3 == eH, "(2.0.5; 2.17.1 the 3-hour) the Trend row = the colours in force now (after an override)"); }
     const std::set<std::string> names = { "Tst", "Tbo", "Tpoc", "TLpoc", "Tor", "Pb", "Lvp", "R", "Buy", "Sell" };
     auto drawn = [&](std::map<std::string, int>* by = nullptr) { es.draws.clear(); x->draw(); int c = 0; for (const auto& d : es.draws) if (d.type == "text" && names.count(d.text)) { ++c; if (by) (*by)[d.text]++; } return c; };
     // what the logic says for the visible candles: badges of signals in sync with the timeline
