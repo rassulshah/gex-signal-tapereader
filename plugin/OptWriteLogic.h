@@ -1,4 +1,4 @@
-// OptWriteLogic.h 3.4.0 (2026-12-25, lsOptionsProfile 3.12.0: the "Day" number alone, Rassul 09:25 CT "removing the 30 day column and simplifying it to just have Day column which would indicate the most writing like it does today", 09:42 "yes"; 3.3.0: only the 3 biggest strikes a side by contracts, within half a normal day of price, in both numbers; the box = the first of them; 3.2.0: a filled box round the Day number of the strike with the most contracts written, one a side; gold and crude need 20 contracts in the 30 minutes, was 10) - THE LAST 30 MINUTES AND THE DAY: at every strike, who sold and who bought the options, the "30 min | Day" column (writing only) beside the
+// OptWriteLogic.h 3.5.0 (2026-12-25, lsOptionsProfile 3.13.0: the contracts over the ratio; 3.4.0, lsOptionsProfile 3.12.0: the "Day" number alone, Rassul 09:25 CT "removing the 30 day column and simplifying it to just have Day column which would indicate the most writing like it does today", 09:42 "yes"; 3.3.0: only the 3 biggest strikes a side by contracts, within half a normal day of price, in both numbers; the box = the first of them; 3.2.0: a filled box round the Day number of the strike with the most contracts written, one a side; gold and crude need 20 contracts in the 30 minutes, was 10) - THE LAST 30 MINUTES AND THE DAY: at every strike, who sold and who bought the options, the "30 min | Day" column (writing only) beside the
 // Options column and the two lines under its title.
 // Rassul 2026-12-23: 20:12 CT "should we do it differently like based on the last hour instead of the high ?", 21:02 "go with 30 min which would show the change at multiple strikes letting you know
 // where support and resistance is in advance right without requirement structure to form , it may even help identify where the rly will stop"; 19:54 "for es , we use the spx and prism and ... for
@@ -6,9 +6,9 @@
 //   data     ES: MenthorQ's SPX rows and Prism (the market makers' net position: what they end up with, somebody sold), 8:30 AM - 3:00 PM, only while Prism answers.
 //            NQ, gold, crude: the live trades of their own options (sold at the bid / bought at the ask). Gas, copper, the euro: too few trades, no column
 //   window   the last 30 minutes (at the open: what there is, from 10 minutes on). No wave needed
-//   column   WRITING only (21:56 CT "is it better to only indicate writing for this column"), (3.4.0) one number a strike, "Day"; was two (3.1.0, 22:26 CT "multiple values like last 30 m and day", 22:30 "build"): at / under price
-//            the puts written (green), over price the calls written (red), as sold / bought. "30 min": bright = new contracts and 1.2x+; dim = a weaker lean (1.1x+) or not new. "Day": the strongest 30
-//            minutes the strike had so far (new, 1.2x+); ES since 8:30 AM, the others since their options session opened; kept by strike once shown (Mem). Nothing: bought, even, few. No bars, no codes: colour and place say which
+//   column   WRITING only (21:56 CT "is it better to only indicate writing for this column"), (3.5.0) "Day": the contracts written and under them their ratio; was two (3.1.0, 22:26 CT "multiple values like last 30 m and day", 22:30 "build"): at / under price
+//            the puts written (green), over price the calls written (red), as sold / bought. "30 min": bright = new contracts and 1.2x+; dim = a weaker lean (1.1x+) or not new. "Day": the 30 minutes
+//            with the most contracts written at the strike so far (new, 1.2x+); ES since 8:30 AM, the others since their options session opened; kept by strike once shown (Mem). Nothing: bought, even, few. No bars, no codes: colour and place say which
 //   shown    (3.3.0) the 3 strikes a side with the most contracts (sold less bought), each number by itself, on the chart and within half a normal day's range of price; the filled box = the most of the day
 //   new      2%+ of the interest it had 30 minutes ago AND today's volume over the open interest
 //   lines    1  the PS badge's strike (a down wave: the CR badge's): "Put writing: Moderate 2.0x ?", "Puts building", "No new puts"
@@ -25,11 +25,11 @@
 
 namespace owl {
 
-static const char* const VERSION = "3.4.0";   // 3.4.0 (Rassul 2026-12-25 09:25 / 09:42 CT): no "30 min" half any more, the column is the Day half (44 px). What was written in the last 30 minutes still counts for the day and for the two lines. was 3.3.0 (Rassul 2026-12-24 11:14 CT "why is there no badge for the call writing strike ?   why are there so many strikes ?" - NQ: 39 strikes, the calls' box on 28625, 305 points up and off the chart; 11:20 "i 'll go withtyour recommendaiton"): the 3 biggest a side
+static const char* const VERSION = "3.5.0";   // 3.5.0 (Rassul 2026-12-25 10:04 CT "give the number there too  put the number on top and ration below"): the contracts written over the ratio, both of the SAME 30 minutes - the ones with the most contracts; until now the ratio could be another half hour's. was 3.4.0 (Rassul 2026-12-25 09:25 / 09:42 CT): no "30 min" half any more, the column is the Day half (44 px). What was written in the last 30 minutes still counts for the day and for the two lines. was 3.3.0 (Rassul 2026-12-24 11:14 CT "why is there no badge for the call writing strike ?   why are there so many strikes ?" - NQ: 39 strikes, the calls' box on 28625, 305 points up and off the chart; 11:20 "i 'll go withtyour recommendaiton"): the 3 biggest a side
 static const int TOP_N = 3;
 static const long long WIN_S = 1800, MIN_S = 600, OLD_S = 2700;   // the window; the least there must be of it; a reading gap may stretch it to 45 minutes
 static const double DIM_X = 1.1, NEAR_PCT = 0.001;
-static const int W = 44, ROW_H = 15, HEAD_H = 22, BOX_H = 14;   // (3.4.0) the Day half of the 88 px it had
+static const int W = 44, ROW_H = 25, HEAD_H = 22, BOX_H = 13, UP = 8, DN = 5, NUDGE = 6;   // (3.4.0) the Day half of the 88 px it had; (3.5.0) two lines a strike: the number UP over the strike, the ratio DN under it (his ES chart had strikes 25 px apart); 10:06 CT "keep only the ratio highlighted": the box is behind the ratio only
 
 inline bool known(const std::string& mkt) { return mkt == "NQ" || mkt == "GC" || mkt == "CL"; }          // the live trades
 inline bool proven(const std::string& mkt) { return mkt == "ES" || mkt == "NQ"; }                        // line 1 in colour
@@ -44,30 +44,31 @@ struct Read { bool ok = false; std::string why = "not read", src; std::vector<St
 inline double leadOf(double x) { return x >= 1 ? x : x > 0 ? 1 / x : 0; }
 inline bool isNew(double inWin, double today, double oi) { return today > std::max(0.0, oi) && inWin / std::max(1.0, oi + std::max(0.0, today - inWin)) >= rfl::NEW_SHARE; }   // (second opinion) the day's volume can come a minute after the window's: never less than nothing before it
 
-struct Day { std::vector<double> p, c, np, nc; void clear(size_t n) { p.assign(n, 0); c.assign(n, 0); np.assign(n, 0); nc.assign(n, 0); } void take(size_t i, bool call, const Flow& f) { double &x = call ? c[i] : p[i], &a = call ? nc[i] : np[i]; x = std::max(x, f.x()); if (f.sold + f.bought > 0) a = std::max(a, f.n * (f.sold - f.bought) / (f.sold + f.bought)); } };   // (review) contracts: in NQ sold and bought are weighted by delta, n is not   // the strongest 30 minutes of writing so far. Prism: one per row; trades: one per live strike
+inline bool more(double a, double x, double A, double X) { return a > A + 1e-6 || (a > A - 1e-6 && x > X + 1e-9); }   // (3.5.0) more contracts; as many: the higher ratio
+struct Day { std::vector<double> p, c, np, nc; void clear(size_t n) { p.assign(n, 0); c.assign(n, 0); np.assign(n, 0); nc.assign(n, 0); } void take(size_t i, bool call, const Flow& f) { const double q = f.sold + f.bought; if (!(q > 0)) return; double &x = call ? c[i] : p[i], &a = call ? nc[i] : np[i]; const double v = f.n * (f.sold - f.bought) / q; if (more(v, f.x(), a, x)) { a = v; x = f.x(); } } };   // (review) contracts: in NQ sold and bought are weighted by delta, n is not   // the 30 minutes with the most contracts written so far and their ratio. Prism: one per row; trades: one per live strike
 // (3.5.0, review) what a strike once showed stays: kept by STRIKE (the file's strikes move with price; SPX: the index' own strike, whatever its price on the future is now) and by session (key), one memory a market for every chart
 inline double ratioOf(const std::string& ln) { const size_t a = ln.find('|', 6); const double r = a == std::string::npos ? 0 : std::strtod(ln.c_str() + a + 1, nullptr); return r > 0.97 && r < 1.05 ? r : 0; }   // "OVSRC|SPX|1.009273|..."; 0 = not there
 inline double indexStrike(double k, double ratio) { return ratio > 0 ? std::round(k / ratio / 5) * 5 : k; }   // SPX lists every 5 points; the file's prices are strike x ratio on whole points
 struct Mem { std::string key; std::vector<double> k, p, c, np, nc, op, oc; };   // p, c: the ratios; np, nc: the contracts; op, oc: the open interest the marks were judged with (NaN: not known, after a restart)
-inline bool carry(Mem& M, const std::string& key, const std::vector<double>& ks, Day& D, const std::vector<double>& op, const std::vector<double>& oc)   // D and the memory: the larger of the two, both ways; a strike whose open interest changed (a new or a corrected count) starts over from D. true = the memory changed
+inline bool carry(Mem& M, const std::string& key, const std::vector<double>& ks, Day& D, const std::vector<double>& op, const std::vector<double>& oc)   // D and the memory: the one with more contracts, both ways; a strike whose open interest changed (a new or a corrected count) starts over from D. true = the memory changed
 {
     const size_t n = ks.size(); if (D.p.size() != n || D.c.size() != n || D.np.size() != n || D.nc.size() != n || op.size() != n || oc.size() != n) return false; bool ch = false; if (M.key != key) { ch = !M.k.empty(); M = Mem(); M.key = key; }
-    auto both = [&](double& m, double& d) { if (d > m) { m = d; ch = true; } else d = m; };
+    auto both = [&](double& mx, double& mn, double& dx, double& dn) { if (more(dn, dx, mn, mx)) { mx = dx; mn = dn; ch = true; } else { dx = mx; dn = mn; } };   // (3.5.0) ratio and contracts stay together
     for (size_t i = 0; i < n; ++i) { long b = -1; for (size_t j = 0; j < M.k.size(); ++j) if (std::fabs(M.k[j] - ks[i]) < 1e-4) { b = (long)j; break; }
         if (b < 0) { if ((!(D.p[i] > 0) && !(D.c[i] > 0)) || M.k.size() >= 400) continue; b = (long)M.k.size(); M.k.push_back(ks[i]); for (std::vector<double>* v : { &M.p, &M.c, &M.np, &M.nc }) v->push_back(0); M.op.push_back(op[i]); M.oc.push_back(oc[i]); }
         const size_t q = (size_t)b; auto fresh = [&](double& was, double now, double& r, double& n) { if (!std::isfinite(now)) return; if (std::isfinite(was) && was != now && (r > 0 || n > 0)) { r = n = 0; ch = true; } was = now; };   // (second opinion) an open interest that is not known for a moment changes nothing
-        fresh(M.op[q], op[i], M.p[q], M.np[q]); fresh(M.oc[q], oc[i], M.c[q], M.nc[q]); both(M.p[q], D.p[i]); both(M.c[q], D.c[i]); both(M.np[q], D.np[i]); both(M.nc[q], D.nc[i]); }
+        fresh(M.op[q], op[i], M.p[q], M.np[q]); fresh(M.oc[q], oc[i], M.c[q], M.nc[q]); both(M.p[q], M.np[q], D.p[i], D.np[i]); both(M.c[q], M.nc[q], D.c[i], D.nc[i]); }
     return ch;
 }
 static const char MEM_ROWS[6] = "KPCNO";   // strikes, put ratios, call ratios, puts written, calls written
 inline std::string memText(const Mem& M, const std::string& mkt)   // the memory's file: a restart of IRT keeps the day
 {
-    std::string o = "DAY|3|" + mkt + "|" + M.key; char b[40]; const std::vector<double>* v[5] = { &M.k, &M.p, &M.c, &M.np, &M.nc }; for (int j = 0; j < 5; ++j) { o += std::string("\r\n") + MEM_ROWS[j] + "|"; for (size_t i = 0; i < v[j]->size(); ++i) { std::snprintf(b, sizeof b, "%s%.6f", i ? "," : "", (*v[j])[i]); o += b; } }
+    std::string o = "DAY|4|" + mkt + "|" + M.key; char b[40]; const std::vector<double>* v[5] = { &M.k, &M.p, &M.c, &M.np, &M.nc }; for (int j = 0; j < 5; ++j) { o += std::string("\r\n") + MEM_ROWS[j] + "|"; for (size_t i = 0; i < v[j]->size(); ++i) { std::snprintf(b, sizeof b, "%s%.6f", i ? "," : "", (*v[j])[i]); o += b; } }
     return o + "\r\nEND\r\n";
 }
 inline Mem memParse(const std::string& t, const std::string& mkt)   // anything that does not fit: an empty memory
 {
-    Mem M; const std::string h = "DAY|3|" + mkt + "|";   // 3: with the contracts, 20 of them in gold and crude; the marks of 3.5.0 (1) are not taken over
+    Mem M; const std::string h = "DAY|4|" + mkt + "|";   // 4: the ratio is that of the contracts' own 30 minutes; older files are not taken over
     std::vector<std::string> l; size_t i = 0; while (i < t.size() && l.size() < 8) { const size_t j = std::min(t.find("\r\n", i), t.size()); l.push_back(t.substr(i, j - i)); i = j + 2; }
     if (l.size() < 7 || l[6] != "END" || l[0].compare(0, h.size(), h) != 0) return M; std::vector<double> v[5];
     for (int j = 0; j < 5; ++j) { const std::string& q = l[(size_t)j + 1]; if (q.size() < 3 || q[0] != MEM_ROWS[j] || q[1] != '|' || !ovl::splitNums(q.substr(2), v[j], 400) || v[j].size() != v[0].size()) return M; for (double x : v[j]) if (!std::isfinite(x) || x < 0 || x > 1e9) return M; }
@@ -167,18 +168,18 @@ inline Lines linesOf(const Read& R, const olp::Out& O, double price, double adr,
 }
 
 inline double amtOf(const Flow& f) { const double q = f.sold + f.bought; return q > 0 ? f.n * (f.sold - f.bought) / q : 0; }   // contracts sold less bought (as Day::take)
-struct Mark { int lead = 0; bool strong = false, put = false, most = false; double x = 0, day = 0, amt = 0, now = 0; };   // (3.3.0) now = the contracts of the last 30 minutes
-//   a row of the column: lead 1 = written in the last 30 minutes (x), strong = new and 1.2x+; day = the strongest 30 minutes so far (0 = none); amt = the most contracts written in 30 minutes; most = more than at any other strike of its side
+struct Mark { int lead = 0; bool strong = false, put = false, most = false; double x = 0, day = 0, amt = 0, now = 0; int dy = 0; };   // (3.3.0) now = the contracts of the last 30 minutes; (3.5.0) dy = moved up / down, NUDGE at most
+//   a row of the column: lead 1 = written in the last 30 minutes (x), strong = new and 1.2x+; amt = the most contracts written in 30 minutes so far, day = the ratio of those 30 minutes (0 = none); most = more than at any other strike of its side
 inline Mark markOf(const Read& R, const olp::Out& O, size_t i, double price)
 {
     Mark m; if (i >= R.s.size() || i >= O.rows.size()) return m; m.put = O.rows[i].px <= price + 1e-9; const Flow& f = m.put ? R.s[i].p : R.s[i].c; const std::vector<double>& b = m.put ? R.bp : R.bc; if (i < b.size()) m.day = b[i]; const std::vector<double>& a = m.put ? R.ap : R.ac; if (m.day > 0 && i < a.size()) m.amt = a[i];
-    if (f.lead(DIM_X) > 0) { m.lead = 1; m.x = f.x(); m.strong = f.isNew && f.lead(rfl::WRITE_X) > 0; m.now = amtOf(f); if (m.strong) { m.day = std::max(m.day, m.x); m.amt = std::max(m.amt, m.now); } } return m;   // the day is never under what stands beside it
+    if (f.lead(DIM_X) > 0) { m.lead = 1; m.x = f.x(); m.strong = f.isNew && f.lead(rfl::WRITE_X) > 0; m.now = amtOf(f); if (m.strong && more(m.now, m.x, m.amt, m.day)) { m.day = m.x; m.amt = m.now; } } return m;
 }
 
 // (3.2.0, Rassul 2026-12-23 23:45 CT "for the day column have some indicator indincating that this is the most amount of writing", 23:47 "build") every row's mark and, a side, the strike with the most
 // contracts written today in one 30 minutes (sold less bought; the ratio alone does not tell: 16 contracts and 400 are both 10x+). Even: the strike nearer to price
 // (3.3.0, Rassul 2026-12-24 11:20 CT) shown: the TOP_N strikes a side with the most contracts, each number by itself ("30 min": the bright ones first), only strikes price can reach today
-// (within half a normal day's range); the rest are left out. The box = the first of them. (3.4.0) one number a strike
+// (within half a normal day's range); the rest are left out. The box = the first of them. (3.5.0) the contracts and under them their ratio
 inline double reachOf(double price, double adr) { return 0.5 * (adr > 0 ? adr : 0.009 * price) + oll::PX_TOL * price; }
 // (review) yOf(row) = where its row stands, -1 = off the chart or covered: only what can be drawn is picked, and nothing within ROW_H of a bigger one - so a side with anything on the chart always has its box. None = every row
 inline std::vector<Mark> marksOf(const Read& R, const olp::Out& O, double price, double adr, const std::function<int(size_t)>& yOf = nullptr)
@@ -187,12 +188,18 @@ inline std::vector<Mark> marksOf(const Read& R, const olp::Out& O, double price,
     std::vector<size_t> z[2]; std::vector<int> ys; std::vector<char> on(v.size(), 0);
     for (size_t i = 0; i < v.size(); ++i) if (v[i].day > 0 && off(i) <= reach && (!yOf || yOf(i) >= 0)) z[v[i].put ? 0 : 1].push_back(i);
     for (std::vector<size_t>& q : z) std::stable_sort(q.begin(), q.end(), [&](size_t a, size_t b) { return v[a].amt != v[b].amt ? v[a].amt > v[b].amt : off(a) < off(b); });
-    size_t at[2] = { 0, 0 }; for (int r = 0; r < TOP_N; ++r) for (int c = 0; c < 2; ++c) for (; at[c] < z[c].size(); ++at[c]) { const size_t i = z[c][at[c]]; if (yOf) { const int y = yOf(i); bool room = true; for (int q : ys) room = room && std::abs(q - y) >= ROW_H; if (!room) continue; ys.push_back(y); }
+    size_t at[2] = { 0, 0 }; for (int r = 0; r < TOP_N; ++r) for (int c = 0; c < 2; ++c) for (; at[c] < z[c].size(); ++at[c]) { const size_t i = z[c][at[c]]; if (yOf) { int y = yOf(i);
+                if (r == 0 && c == 1 && ys.size() == 1) { const int s = ROW_H - (ys[0] - y), dn = (s + 1) / 2; if (s > 0 && dn <= NUDGE) { v[i].dy = dn - s; y += dn - s; ys[0] += dn; for (size_t q = 0; q < v.size(); ++q) if (on[q]) v[q].dy = dn; } }   // (3.5.0) the two boxes on neighbouring strikes, price between them: the puts' a little down, the calls' a little up, so neither goes
+                bool room = true; for (int q : ys) room = room && std::abs(q - y) >= ROW_H; if (!room) continue; ys.push_back(y); }
             on[i] = 1; if (r == 0 && v[i].amt > 0) v[i].most = true; ++at[c]; break; }
     for (size_t i = 0; i < v.size(); ++i) if (!on[i]) v[i].day = v[i].amt = 0;
     return v;
 }
 
+inline std::string amtText(double v)   // 7  840  1,240  12.4K  124K  1.2M
+{
+    const long long q = std::max(1LL, (long long)std::llround(v)); char b[32]; if (q < 1000) std::snprintf(b, sizeof b, "%lld", q); else if (q < 10000) std::snprintf(b, sizeof b, "%lld,%03lld", q / 1000, q % 1000); else if (q < 99950) std::snprintf(b, sizeof b, "%.1fK", q / 1e3); else if (q < 999500) std::snprintf(b, sizeof b, "%.0fK", q / 1e3); else std::snprintf(b, sizeof b, "%.1fM", q / 1e6); return b;
+}
 // the column: L = its left edge, top = under the RS box / the calendar; the rows sit where the Options column has them
 inline olp::Draw column(const Read& R, const olp::Out& O, double price, double adr, const std::function<int(double)>& yOf, const std::function<bool(int, int, int, int)>& keep, int L, int top, int bot, unsigned bg,
                         const std::function<std::vector<std::vector<int> >(int, int, int, int)>& parts, int fs = 10, std::vector<int>* rows = nullptr)   // rows = where each row stands on the chart (-1 = not on it), for the status line
@@ -203,17 +210,17 @@ inline olp::Draw column(const Read& R, const olp::Out& O, double price, double a
     for (const std::vector<int>& q : parts(L, top, L + W, bot)) if (q.size() == 4) rect(q[0], q[1], q[2], q[3], bg);
     for (const std::vector<int>& q : parts(L + W, top, L + W + 1, bot)) if (q.size() == 4 && q[3] > q[1]) { olp::Item s; s.k = 2; s.l = s.r = L + W; s.t = q[1]; s.b = q[3] - 1; s.col = olp::C_SEP; d.items.push_back(s); }
     if (keep(L, top, L + W, top + HEAD_H)) { text(L + W / 2, top + 10, "Day", olp::C_TXT, true, 2, fs); olp::Item r; r.k = 2; r.l = L; r.r = L + W - 1; r.t = r.b = top + HEAD_H - 1; r.col = olp::C_SEP; d.items.push_back(r); }
-    auto at = [&](size_t i) { const int y = yOf(O.rows[i].px); return y < top + HEAD_H + 9 || y > bot - 9 || !keep(L, y - 8, L + W, y + 8) ? -1 : y; };
+    auto at = [&](size_t i) { const int y = yOf(O.rows[i].px); return y < top + HEAD_H + UP + 6 + NUDGE || y > bot - DN - 8 - NUDGE || !keep(L, y - UP - 5 - NUDGE, L + W, y + DN + 7 + NUDGE) ? -1 : y; };
     const std::vector<Mark> mk = marksOf(R, O, price, adr, at); if (rows) { rows->resize(O.rows.size()); for (size_t i = 0; i < rows->size(); ++i) (*rows)[i] = at(i); }
-    for (size_t i = 0; i < mk.size(); ++i) { const Mark& m = mk[i]; const unsigned c = m.put ? olp::C_PUT : olp::C_CALL; const int y = m.day > 0 ? at(i) : -1; if (y < 0) continue;
-        ++d.shown; if (m.most) rect(L + 3, y - BOX_H / 2, L + W - 2, y - BOX_H / 2 + BOX_H, c); text(L + W / 2, y, oll::xText(m.day), m.most ? (m.put ? olp::C_BADGE_TXT_G : olp::C_BADGE_TXT_R) : c, true, 2, fs); }
+    for (size_t i = 0; i < mk.size(); ++i) { const Mark& m = mk[i]; const unsigned c = m.put ? olp::C_PUT : olp::C_CALL; int y = m.day > 0 ? at(i) : -1; if (y < 0) continue; y += m.dy;
+        ++d.shown; text(L + W / 2, y - UP, amtText(m.amt), c, true, 2, fs); if (m.most) rect(L + 3, y + DN - BOX_H / 2, L + W - 2, y + DN - BOX_H / 2 + BOX_H, c); text(L + W / 2, y + DN, oll::xText(m.day), m.most ? (m.put ? olp::C_BADGE_TXT_G : olp::C_BADGE_TXT_R) : c, true, 2, fs); }
     d.ok = true; return d;
 }
 
 inline std::string statusText(const Read& R, const olp::Out& O, double price, double adr, const Lines& T, const std::vector<int>* rows = nullptr)   // rows: from the last drawing, so it says what the chart shows
 {
     std::string s = (T.l1.empty() ? std::string("-") : T.l1[0]) + " | " + (T.l2.empty() ? std::string("-") : T.l2[0]) + "," + olp::clock12(R.t0) + " - " + olp::clock12(R.t1);
-    std::string y, z; const bool fit = rows && rows->size() == O.rows.size(); const std::vector<Mark> mk = marksOf(R, O, price, adr, fit ? std::function<int(size_t)>([rows](size_t i) { return (*rows)[i]; }) : nullptr); for (size_t i = 0; i < R.s.size() && i < mk.size(); ++i) { const Mark& m = mk[i]; const std::string k = olp::strikeText(O.rows[i].k) + (m.put ? " PW " : " CW "); if (m.day > 0) y += " " + k + oll::xText(m.day) + ";"; if (m.most) z += " " + k + std::to_string((long long)std::llround(m.amt)) + ";"; }
+    std::string y, z; const bool fit = rows && rows->size() == O.rows.size(); const std::vector<Mark> mk = marksOf(R, O, price, adr, fit ? std::function<int(size_t)>([rows](size_t i) { return (*rows)[i]; }) : nullptr); for (size_t i = 0; i < R.s.size() && i < mk.size(); ++i) { const Mark& m = mk[i]; const std::string k = olp::strikeText(O.rows[i].k) + (m.put ? " PW " : " CW "); if (m.day > 0) y += " " + k + amtText(m.amt) + " " + oll::xText(m.day) + ";"; if (m.most) z += " " + k + std::to_string((long long)std::llround(m.amt)) + ";"; }
     return s + ",day" + (y.empty() ? " -" : y) + ",most" + (z.empty() ? " -" : z);
 }
 
