@@ -74,7 +74,7 @@ static int nCol(const mock::Host& h, const OPState& S, bool day) { int n = 0; co
 // what may stand in the two columns: no amount, nothing of the old ones, nothing right of them, no two texts of the column on each other
 static bool clean(const mock::Host& h, const OPState& S)
 {
-    std::set<std::string> ks; for (const olp::Row& r : S.out.rows) ks.insert(olp::strikeText(r.k)); const int G1 = at(h, "GEX") ? ogx::W + 1 : 0, R1 = (int)h.paneLeft + 1 + G1 + olp::colW(S.out), R2 = R1 + 1 + owl::W; std::string v; const bool col = bb::bbGet(bb::key("LRA_OWC_", h.symbol, h.seconds, h.chart), v) && !v.empty(); std::vector<int> ys, yd;
+    std::set<std::string> ks; for (const olp::Row& r : S.out.rows) ks.insert(olp::strikeText(r.k)); const int G1 = at(h, "GEX") || at(h, "MM per pt") ? ogx::W + 1 : 0, R1 = (int)h.paneLeft + 1 + G1 + olp::colW(S.out), R2 = R1 + 1 + owl::W; std::string v; const bool col = bb::bbGet(bb::key("LRA_OWC_", h.symbol, h.seconds, h.chart), v) && !v.empty(); std::vector<int> ys, yd;
     if (col != (S.wDraw == "ok")) { std::printf("  the column's box and the column disagree\n"); return false; }
     for (const auto& d : h.draws) { if (d.type != "text" || (G1 && tx(d) < (int)h.paneLeft + 1 + G1)) continue; const std::string& t = d.text; if (tx(d) > (col ? R2 : R1)) { std::printf("  right of the columns: %s\n", t.c_str()); return false; }
         if (tx(d) > R1 && t != "30 min" && t != "Day") { if (!isCode(t)) { std::printf("  in the column: %s\n", t.c_str()); return false; } std::vector<int>& yy = tx(d) > R1 + 1 + owl::MID ? yd : ys; for (int y : yy) if (y != d.y && std::abs(y - d.y) < 14) { std::printf("  two texts on each other\n"); return false; } yy.push_back(d.y); }
