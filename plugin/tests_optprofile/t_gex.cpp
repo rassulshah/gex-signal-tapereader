@@ -1,4 +1,4 @@
-// t_gex.cpp - lsOptionsProfile 3.8.1: the GEX column (OptGexLogic.h). The row's reading, the numbers against MenthorQ's panel (2026-12-24 12:14 PM CT), the drawing, and the whole plugin on a chart.
+// t_gex.cpp - lsOptionsProfile 3.9.0: the GEX column (OptGexLogic.h). The row's reading, the numbers against MenthorQ's panel (2026-12-24 12:14 PM CT), the drawing, and the whole plugin on a chart.
 // g++ -std=c++17 -DLSPERF_FAKE -fsanitize=address,undefined -Wall -Wextra -Wno-unknown-pragmas -Wno-delete-non-virtual-dtor -Imock -I.. t_gex.cpp ; run from tests_optprofile
 // the clock always stands on Wednesday 2026-12-16 (or a day beside it), at the real time of day: a normal trading day whenever this is run
 #if defined(__linux__)
@@ -25,6 +25,10 @@ int main(int argc, char** argv)
     { const std::pair<double, const char*> q[] = { { 2.9, "2.9M" }, { -0.030, "-30K" }, { -4.9, "-4.9M" }, { 9.4, "9.4M" }, { 0.404, "404K" }, { -0.025, "-25K" }, { -0.525, "-525K" }, { -23.5, "-23.5M" }, { 0.641, "641K" }, { 2.0, "2.0M" }, { -126.3, "-126M" }, { 99.96, "100M" }, { 0.9996, "1.0M" }, { 999.7, "1.0B" }, { -1240, "-1.2B" }, { 0, "0" }, { 0.0002, "0" }, { -0.0002, "0" } };
       for (const auto& p : q) { if (ogx::numText(p.first) != p.second) std::printf("  %g -> %s\n", p.first, ogx::numText(p.first).c_str()); CHECK(ogx::numText(p.first) == p.second); } }
     // ---- when it may be shown
+    // (1.2.0) the regular model's row: $ to $ millions, nothing where a strike has none, never half a map
+    { ogx::Feed F; ogx::fromSnap(F, { 3.25, 3.3, 3.35, 3.4 }, { -1098551196.0, 0.0, 499.0, 12683192.0 }, 5); CHECK(F.ok() && F.t == 5 && F.v.size() == 2 && F.v[0].first == 3.25 && std::fabs(F.v[0].second + 1098.551196) < 1e-9 && ogx::numText(F.v[0].second) == "-1.1B" && ogx::numText(F.v[1].second) == "12.7M");
+      ogx::fromSnap(F, { 1, 2 }, { 1000.0 }, 5); CHECK(!F.ok()); ogx::fromSnap(F, { 1, 2 }, { 1000.0, std::nan("") }, 5); CHECK(!F.ok()); ogx::fromSnap(F, { 1, 2 }, { 1000.0, 1000.0 }, 0); CHECK(!F.ok()); ogx::fromSnap(F, { 1, 2 }, { 0.0, 100.0 }, 5); CHECK(!F.ok()); ogx::fromSnap(F, {}, {}, 5); CHECK(!F.ok());
+      CHECK(ogx::isIndex("ES") && ogx::isIndex("NQ") && !ogx::isIndex("GC") && !ogx::isIndex("EU") && ogx::idxMaxAge("ES") == 720 && ogx::idxMaxAge("NQ") == 1500); }
     { const long long d = ovl::ctKey(2026, 12, 24, 0); ogx::Feed F; F.v.push_back(std::make_pair(7463.0, 1.0)); F.t = d + 40000; std::string w; auto st = [&](long long t, long long now) { F.t = t; return ogx::stateOf(F, now, w); };
       CHECK(st(d + 40000, d + 40720) == 2 && w == "live" && st(d + 40000, d + 40721) == 1 && w == "old 12 min" && st(d + 40000, d + 39700) == 2 && st(d + 40000, d + 39699) == 0 && st(d + 40000, 0) == 0 && ogx::stateOf(ogx::Feed(), d + 40000, w) == 0 && w == "no net GEX in the file");
       // Thursday 12-24 closes at noon; Friday is a holiday; SPX opens again Monday 8:30
@@ -67,15 +71,31 @@ int main(int argc, char** argv)
             CHECK(nb >= 8 && nt >= 8 && nb >= nt); std::printf("  bars %d numbers %d of %zu strikes\n", nb, nt, ks.size()); }
         if (argc > 1) { std::ofstream f(argv[1]); for (const auto& d : es.draws) f << d.type << "\t" << d.x << "\t" << d.y << "\t" << d.r << "\t" << d.b << "\t" << (unsigned long)d.color << "\t" << d.width << "\t" << d.fsize << "\t" << d.fstyle << "\t" << d.text << "\n"; }
         S->statusMs = -100000; cyc(x, es);
-        { std::stringstream ss; ss << std::ifstream((flex + "OptionsProfile.status-ES-180-ESH7.txt").c_str()).rdbuf(); CHECK(ss.str().find("GEX,1.1.0,on,live,") != std::string::npos && ss.str().find("lsOptionsProfile 3.8.1") != std::string::npos); }
+        { std::stringstream ss; ss << std::ifstream((flex + "OptionsProfile.status-ES-180-ESH7.txt").c_str()).rdbuf(); CHECK(ss.str().find("GEX,1.2.0,on,live,") != std::string::npos && ss.str().find("lsOptionsProfile 3.9.0") != std::string::npos); }
         // old, broken, gone, too narrow, the calendar above: back to the edge, or lower
         write(row(nk - 800)); again(x, es, S); CHECK(at(es, "GEX") && hdr() == olp::C_MUT && psx() == x0 + ogx::W + 1 && S->gWhy == "old 13 min"); write(row(nk - 60)); again(x, es, S); CHECK(hdr() == olp::C_TXT); write("PZNG|1|2026-12-24|7463:5,x\r\n"); again(x, es, S); CHECK(!at(es, "GEX") && psx() == x0 && S->out.ok); write(row(nk - 60)); again(x, es, S); CHECK(at(es, "GEX"));
         es.paneRight = L0 + ogx::W + 1 + cw + 1 + owl::W + 319; again(x, es, S); CHECK(!at(es, "GEX") && psx() == x0 && S->gDraw == "pane too narrow"); es.paneRight += 1; again(x, es, S); CHECK(at(es, "GEX") && psx() == x0 + ogx::W + 1); es.paneRight = 1200;
         { bb::Rect ec; ec.l = 0; ec.t = 0; ec.r = 200; ec.b = 120; bb::bbSet(bb::key("LRA_ECR_", "ESH7", 180, "ES3"), bb::encBanner(opfNowMs(), ec)); again(x, es, S); CHECK(at(es, "GEX") && at(es, "GEX")->y == 122 + 10 - 5 && rect().t == 122); for (const auto& d : es.draws) if (d.x < L0 + ogx::W && d.type != "line") CHECK(d.y >= 122); bb::bbSet(bb::key("LRA_ECR_", "ESH7", 180, "ES3"), std::string()); again(x, es, S); }
         // the row goes stale with nothing new in the file: the column goes dim by itself
         { const long long g0 = g_off; clockAt(11, 13); S->gMs = -100000; cyc(x, es); CHECK(at(es, "GEX") && hdr() == olp::C_MUT); g_off = g0; clockAt(11, 0); S->gMs = -100000; cyc(x, es); CHECK(hdr() == olp::C_TXT); }
-        // the same row in another market's file: nothing
-        { std::string t = moved("fx/spx_es_1222.csv", "NQ", true, tH); const size_t i = t.find("\r\n", t.rfind("\r\nOV") + 2) + 2; put(flex + "LRA-Dealer-NQ.csv", t.substr(0, i) + row(nk - 60) + t.substr(i)); mock::Host nq; chart(nq, "NQH7", "NQ", 7343.5, 7386.75, 7370.5, tH, nk); nq.paneRight = 1200; mock::current = &nq; cyc(x, nq); cyc(x, nq); OPState* N = static_cast<OptionsProfile*>(x)->slot_.get(x, false); CHECK(N && N != S && !at(nq, "GEX") && N->gWhy == "ES only"); CHECK(N->gOn == false); mock::current = &nq; x->destroy(); mock::current = &es; cyc(x, es); CHECK(at(es, "GEX")); }
+        // (3.9.0) NQ takes the same row (NDX's Prism, a reading every 10 minutes): bright up to 25 minutes, then dim
+        { std::string t = moved("fx/spx_es_1222.csv", "NQ", true, tH); const size_t i = t.find("\r\n", t.rfind("\r\nOV") + 2) + 2; auto w2 = [&](const std::string& more) { put(flex + "LRA-Dealer-NQ.csv", t.substr(0, i) + more + t.substr(i)); };
+          w2(row(nk - 1500)); mock::Host nq; chart(nq, "NQH7", "NQ", 7343.5, 7386.75, 7370.5, tH, nk); nq.paneRight = 1200; mock::current = &nq; cyc(x, nq); cyc(x, nq); OPState* N = static_cast<OptionsProfile*>(x)->slot_.get(x, false); CHECK(N && N != S); if (!N) return 1;
+          CHECK(at(nq, "GEX") && N->gOn == 2 && N->gWhy == "live" && ((unsigned)at(nq, "GEX")->color & 0xFFFFFF) == olp::C_TXT); w2(row(nk - 1560)); again(x, nq, N); CHECK(at(nq, "GEX") && N->gOn == 1 && N->gWhy == "old 26 min" && ((unsigned)at(nq, "GEX")->color & 0xFFFFFF) == olp::C_MUT);
+          w2(""); again(x, nq, N); CHECK(!at(nq, "GEX") && N->gOn == 0 && N->gWhy == "no net GEX in the file" && N->N.gex.size() == N->H.k.size());   // never the regular model in its place
+          mock::current = &nq; x->destroy(); mock::current = &es; cyc(x, es); CHECK(at(es, "GEX")); }
+        // the others: MenthorQ's regular net GEX of the volume bars' grid (OVG), the market makers' row does not count there; off with the grid
+        for (const char* mk : { "GC", "CL", "HG", "NG", "EU" }) { std::string t = moved("fx/spx_es_1222.csv", mk, true, tH); const size_t i = t.find("\r\n", t.rfind("\r\nOV") + 2) + 2; const std::string file = flex + "LRA-Dealer-" + mk + ".csv", sy = std::string(!std::strcmp(mk, "EU") ? "6E" : mk) + "H7"; put(file, t.substr(0, i) + row(nk - 60) + t.substr(i));
+          mock::Host o; chart(o, sy.c_str(), mk, 7343.5, 7386.75, 7370.5, tH, nk); o.paneRight = 1200; mock::current = &o; cyc(x, o); cyc(x, o); OPState* N = static_cast<OptionsProfile*>(x)->slot_.get(x, false); CHECK(N && N != S); if (!N) return 1;
+          std::printf("  %s (%s) gex %s, %s\n", mk, N->mkt.c_str(), N->gWhy.c_str(), ogx::statusText(N->G).c_str()); CHECK(N->mkt == mk && at(o, "GEX") && N->gOn == 2 && N->gWhy == "regular model" && N->G.t == N->N.t);
+          { int nt = 0; std::map<int, std::pair<std::string, unsigned> > want; for (size_t q = 0; q < N->N.gex.size(); ++q) { const double v = N->N.gex[q] / 1e6; if (std::fabs(v) >= 0.0005) { mock::current = &o; want[PX::y((int)o.bars.size() - 1, N->H.k[q] + N->off)] = std::make_pair(ogx::numText(v), v > 0 ? olp::C_PUT : olp::C_CALL); } }
+            for (const auto& d : o.draws) if (d.type == "text" && d.x == L0 + ogx::W - ogx::PAD_R) { CHECK(want.count(d.y + 5) && want[d.y + 5].first == d.text && ((unsigned)d.color & 0xFFFFFF) == want[d.y + 5].second); ++nt; } CHECK(nt >= 6); }
+          { std::string g = t; size_t a; while ((a = g.find("\r\nOVG|")) != std::string::npos) g.erase(a, g.find("\r\n", a + 2) - a); put(file, g); again(x, o, N); CHECK(!at(o, "GEX") && N->gWhy == "no net GEX in the file"); }
+          // (review) a net GEX row over 15 minutes behind the volume is not drawn as the current one; the width asks for the 30 min | Day column only where there is one
+          { std::string g = t; size_t a = 0; while ((a = g.find("\r\nOVG|", a)) != std::string::npos) { const size_t b = g.find('|', a + 6); const long long so = std::atoll(g.c_str() + a + 6); const std::string n = std::to_string(so - 1000); g.replace(a + 6, b - a - 6, n); a += 6; } put(file, g); again(x, o, N); CHECK(!at(o, "GEX") && N->gWhy == "no net GEX in the file"); }
+          { put(file, t); const bool two = !std::strcmp(mk, "GC") || !std::strcmp(mk, "CL"); const int need = L0 + ogx::W + 1 + olp::colW(N->out) + 1 + (two ? owl::W : 0) + 320; o.paneRight = need - 1; again(x, o, N); CHECK(!at(o, "GEX") && N->gDraw == "pane too narrow"); o.paneRight = need; again(x, o, N); CHECK(at(o, "GEX") != nullptr); }
+          mock::current = &o; x->destroy(); }
+        mock::current = &es; cyc(x, es); CHECK(at(es, "GEX"));
         mock::current = &es; x->destroy(); delete static_cast<OptionsProfile*>(x); }
     std::printf("%d checks, %d failed\n", checks, fails); return fails ? 1 : 0;
 }
