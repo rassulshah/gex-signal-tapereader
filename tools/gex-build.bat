@@ -142,6 +142,10 @@ REM (2026-12-16 20:15 CT) lsSessionCandles 1.0.0 (Rassul 17:09-20:52 CT "is ther
 call :one SessionCandles lsSessionCandles SessionCandlesLogic.h MarketKey.h HostSlot.h BannerBoard.h SettingsGuard.h PerfGuard.h SettingsHost.h SettingsSpec.h
 REM (2026-12-23 07:45 CT, Rassul 07:07 "yes" to the mockup, 07:13 "try databento  also test gc") lsReinforce 1.0.0: its own pane - are the options at put support / call resistance sold or bought, candle by candle, from lra.options_live
 call :one Reinforce lsReinforce ReinforceLogic.h DealerLogic.h BannerBoard.h PaneCursor.h HostSlot.h PerfGuard.h SettingsGuard.h SettingsHost.h SettingsSpec.h
+REM (2026-12-25 14:00 CT, Rassul 13:25 "i dont want to update the profile, can you carea a seperate pane below", 13:41 "this is good , use different shades of green") lsBullOptions 1.0.0: its own pane - puts sold at PS + puts unwound + calls bought per candle, as volume bars
+call :one BullOptions lsBullOptions BullOptionsLogic.h ReinforceLogic.h DealerLogic.h BannerBoard.h PaneCursor.h HostSlot.h PerfGuard.h SettingsGuard.h SettingsHost.h SettingsSpec.h
+REM (2026-12-25, Rassul 13:45 CT "now add another pane for calls") lsBearOptions 1.0.0 = the same source turned over: calls sold at CR + calls unwound + puts bought
+call :one BearOptions lsBearOptions BullOptions.cpp BullOptionsLogic.h ReinforceLogic.h DealerLogic.h BannerBoard.h PaneCursor.h HostSlot.h PerfGuard.h SettingsGuard.h SettingsHost.h SettingsSpec.h
 REM (2026-12-09 13:00 CT) lsOptionsProfile 1.0.0 (Rassul "lets make this part of the seperate options profile", "ok build"): Opt Vol + 30m change
 REM columns, OpRes / OpSup / OPoc, the options read; sits in the slot lsLimitProfile 2.92.0 reserves left of the Key Levels column
 rem (2026-12-20 23:50 CT, lsOptionsProfile 2.1.0 review) OptFlowLogic.h added: the options read from the Rithmic stream - a change to it alone rebuilds the plugin
@@ -474,7 +478,7 @@ REM ---- :status  one file a human (or Claude, over the bridge) can read at a gl
 > "%STATUS%" echo GEX BUILD STATUS  %DATE% %TIME%
 if defined HOLD ( >> "%STATUS%" echo INSTALL WINDOW: HELD !HOLDWHY! - no plugin installs on weekdays 6:10 AM-3:00 PM CT; new builds install the first time Investor/RT is closed after 3:00 PM ^(weekends any time^) ) else ( >> "%STATUS%" echo INSTALL WINDOW: open !HOLDWHY! - builds install when Investor/RT is closed ^(any day, any time^) )
 if defined SETFAIL ( >> "%STATUS%" echo SETTINGS CONTRACT: FAILED - nothing is built until it passes, see plugin\out\SETTINGS-CONTRACT.txt ) else if exist "%OUT%\settings-contract.ok" ( >> "%STATUS%" echo SETTINGS CONTRACT: passed )
-for %%N in (LimitProfile OptionsProfile BlockProfile LiqProfile LiquidityColumn LevelsRead JournalProbe DeltaProfile HodLod SessionVWAP WavePOC Breakout Breakout1 CobSignal IRTReader ChartView FirstExtreme BookFlow BookFlowBg Context SR StepTrend RevRead RevReadMarks ZzoCombo ZzoComboMarks VolRead RangeRead HtfSR EventCal MorrisRSI EffortRewardPane Turn Bo3h SweepCob SweepCobZig PriceWaveHTF PriceWaveDaily PriceWaveHTFPane WaveVolumeHTF MoneyFlow Momentum StopSpike StopSpikeMarks Sot SessionCandles Reinforce) do (
+for %%N in (LimitProfile OptionsProfile BlockProfile LiqProfile LiquidityColumn LevelsRead JournalProbe DeltaProfile HodLod SessionVWAP WavePOC Breakout Breakout1 CobSignal IRTReader ChartView FirstExtreme BookFlow BookFlowBg Context SR StepTrend RevRead RevReadMarks ZzoCombo ZzoComboMarks VolRead RangeRead HtfSR EventCal MorrisRSI EffortRewardPane Turn Bo3h SweepCob SweepCobZig PriceWaveHTF PriceWaveDaily PriceWaveHTFPane WaveVolumeHTF MoneyFlow Momentum StopSpike StopSpikeMarks Sot SessionCandles Reinforce BullOptions BearOptions) do (
   set B=& set I=& set P=& set RT=
   if exist "%REPO%\tools\gex-retired.txt" ( findstr /x /i /c:"%%N" "%REPO%\tools\gex-retired.txt" >nul 2>&1 && set RT=1 )
   if exist "%OUT%\%%N.built" set /p B=<"%OUT%\%%N.built"
