@@ -13,7 +13,7 @@ static int ok = 0, f = 0;
 static void C(bool c, const std::string& m) { if (c) ++ok; else { ++f; std::printf("FAIL %s\n", m.c_str()); } }
 static std::string rd(const char* p) { std::ifstream i(p, std::ios::binary); std::stringstream s; s << i.rdbuf(); return s.str(); }
 int main() {
-    C(std::string(hl::HL_VERSION) == "2.70.6" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION && std::string(srb::VERSION) == "1.1.0", "lsHodLod 2.68.0, SrBoard 1.1.0");
+    C(std::string(hl::HL_VERSION) == "2.70.7" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION && std::string(srb::VERSION) == "1.1.0", "lsHodLod 2.68.0, SrBoard 1.1.0");
     {   // (SrBoard 1.1.0, Price Wave 2.6.3, Rassul 2026-12-17 CL: the HOD pill on the SR badge - with every session's badges shown, the newest were past
         // the 16 carried) 40 badges posted, newest first: the newest (index 0 here) and the 40th all reach lsHodLod
         std::vector<srb::Rect> M; for (int k = 0; k < 40; ++k) { srb::Rect r; r.l = 1180 - 30 * k; r.t = 300; r.r = r.l + 50; r.b = 330; M.push_back(r); }

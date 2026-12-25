@@ -117,7 +117,7 @@ int main(int argc, char** argv) {
     if (argc > 3 && !std::strcmp(argv[1], "dump")) { const Box B = host(scene(std::atoi(argv[2])), 0, std::atoi(argv[3]), 125); std::printf("BOX %d %d %d %d\n", B.l, B.t, B.r, B.b);
         for (const It& i : B.v) std::printf("%d\t%d\t%d\t%d\t%d\t%06X\t%06X\t%d\t%d\t%d\t%s\n", i.k, i.l, i.t, i.r, i.b, i.col, i.fill, (int)i.bold, i.fs, i.src, i.s.c_str());
         return 0; }
-    C(std::string(hl::HL_VERSION) == "2.70.6" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.70.6 = the settings version");
+    C(std::string(hl::HL_VERSION) == "2.70.7" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.70.6 = the settings version");
     // [1] the order, on his ES chart
     { const Box B = host(scene(0), PL, PL + 1600, 600); C(order(B) == "STOPS | EXP | DAYS | TIMES", "the order: " + order(B));
       C(B.nDays == 5, "5 days"); }
