@@ -1,6 +1,7 @@
 // t_hl2690.cpp -- lsHodLod 2.69.0-2.69.1 / HodLodLast5 1.6.0 (2.69.1, 17:18 CT "you can put it over the entire chart length over the profiles": the box's room = the pane width)
 // (Rassul 2026-12-19 17:05 CT "i want the last 7 days to be in the same lod hod box but only the
 // last 5 so it doesn't increase the height of the box", hodlod-last5-in-box-mockup.html): the last 5 days as a column at the HOD / LOD box's right.
+// (2.70.6, 2026-12-24 18:32 CT "switch positions": the column stands between Exp. / Act. and the Hod / Lod Times; the order itself: t_hl2706)
 // Build: g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I.. t_hl2690.cpp -o t && ./t
 #include "../HodLodLogic.h"
 #include "../HodLodSettings.h"
@@ -15,7 +16,7 @@ static std::string rd(const char* p) { std::ifstream i(p, std::ios::binary); std
 static bool has(const std::string& h, const std::string& n) { return h.find(n) != std::string::npos; }
 static bool over(int al, int at, int ar, int ab, int bl, int bt, int br, int bb) { return al < br && bl < ar && at < bb && bt < ab; }
 int main() {
-    C(std::string(l5::VERSION) == "1.6.0" && std::string(hl::HL_VERSION) == "2.70.5" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "HodLodLast5 1.6.0, lsHodLod 2.69.1 = settings");
+    C(std::string(l5::VERSION) == "1.6.0" && std::string(hl::HL_VERSION) == "2.70.6" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "HodLodLast5 1.6.0, lsHodLod 2.69.1 = settings");
     auto M = [](const std::string& s, bool b) { return (int)s.size() * (b ? 7 : 6); };   // ~9 pt
     auto M10 = [](const std::string& s, bool b) { return (int)s.size() * (b ? 8 : 7); };
     // his GC panel (17:05 screenshot): 7 dated rows, newest first
@@ -62,9 +63,9 @@ int main() {
     const int EW = 150, EH = 100, XR = 230;
     const hsb::Draw A = hsb::layout(v, M10, 1000, 600, 0, 3000, EW, EH, false, true), B = hsb::layout(v, M10, 1000, 600, 0, 3000, EW, EH, false, true, XR);
     C(A.ok && B.ok && B.r - B.l == A.r - A.l + XR && B.b - B.t == A.b - A.t, "the box: wider by the column, the same height (" + std::to_string(A.b - A.t) + " px)");
-    { const int xe2 = B.r - XR; bool div = false, cross = false;
-      for (const hsb::Item& it : B.items) { if (it.k == 2 && it.l == xe2 && it.r == xe2) { div = true; continue; } if (it.k == 0) continue; if (it.r > xe2) cross = true; }
-      C(div && !cross, "a divider at the column; no box text / line crosses into it"); }
+    { const int xa = B.l + B.daysX - 1, xb = xa + XR; bool da = false, db = false, cross = false;   // (2.70.6) the column = daysX .. + XR - 1, a divider on each side
+      for (const hsb::Item& it : B.items) { if (it.k == 2 && it.l == it.r && (it.l == xa || it.l == xb)) { (it.l == xa ? da : db) = true; continue; } if (it.k == 0) continue; if (it.r > xa && it.l < xb) cross = true; }
+      C(B.daysX > 0 && da && db && !cross, "a divider on each side of the column; no box text / line crosses into it"); }
     C(A.items.size() + 1 == B.items.size(), "the same items + 1 divider");
     { const int need = B.r - B.l; const hsb::Draw Cc = hsb::layout(v, M10, 400, 600, 0, need - 20, EW, EH, false, true, XR);
       C(Cc.ok && Cc.r - Cc.l <= need - 20 && Cc.r - Cc.l < need, "a narrower chart: the compact box keeps the column (" + Cc.why + ")");
@@ -73,14 +74,14 @@ int main() {
     {   const std::string h = rd("../HodLod.cpp"), g = rd("../HodLodSettings.h");
         C(has(h, "HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox, extraW, stH, false, true, l5W); l5Laid = HB.ok && l5W > 0;")
           && has(h, "if (!HB.ok && l5W > 0) { HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox, extraW, stH, false, true); l5NoRoom = \"no room in the box\"; }"), "the host: the box with the column, else without it");
-        C(has(h, "const l5::Draw P5 = l5::layoutBox(S->sw.l5, meas9, HB.r - l5W + 1, HB.t, HB.b, HB.r);") && has(h, "textIn(it.l, it.r, (it.t + it.b) / 2, it.s, (COLOR)it.col, l5::FS_BOX, it.bold);")
+        C(has(h, "const l5::Draw P5 = l5::layoutBox(S->sw.l5, meas9, xD, HB.t, HB.b, xD + l5W - 1);") && has(h, "textIn(it.l, it.r, (it.t + it.b) / 2, it.s, (COLOR)it.col, l5::FS_BOX, it.bold);")
           && has(h, "auto meas9 = [&](const std::string& s2, bool bold) { return textW(s2, l5::FS_BOX, bold); };"), "the host: the column drawn inside the frame at FS_BOX, measured at FS_BOX");
         C(has(h, "const int rBox = (int)pb.r - 4;") && has(h, "else if (rBox - (int)pb.l >= 40) {") && has(h, "HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox); S->stWhy")
           && !has(h, "(int)pb.l, r, extraW") && !has(h, "(int)pb.l, r);"), "(2.69.1) the box's room = the whole pane width, every layout call");
         C(has(h, "const l5::Draw P = l5Panel ? l5::layout(S->sw.ok ? S->sw.l5 : std::vector<l5::Day>(), meas5, (int)pane.left, top5, bot5 - 2, r5, tdp)"), "the fallback panel still ends at the last bar (r5)");
         C(has(h, "const bool l5Panel = PL.showLast7 && !S->l5In;") && has(h, "const l5::Draw P = l5Panel ? l5::layout("), "the host: the separate panel only when not in the box");
         C(has(h, "if (PL.showLast7 && PL.showBox && S->sw.ok && !S->sw.l5.empty())"), "the host: the column only with Show last 5 days and the box on");
-        C(has(h, "p->setVersion(\"2.70.1\")") && has(g, "ss::boolRow(\"show_last7\", \"Show last 5 days\", true)") && has(g, "{ \"HodLod\", PLUGIN_VERSION, 9, R, K_N, 0 }"), "setVersion 2.69.1; the label; same key and parameter version 9"); }
+        C(has(h, "p->setVersion(\"2.70.6\")") && has(g, "ss::boolRow(\"show_last7\", \"Show last 5 days\", true)") && has(g, "{ \"HodLod\", PLUGIN_VERSION, 9, R, K_N, 0 }"), "setVersion 2.69.1; the label; same key and parameter version 9"); }
     std::printf("t_hl2690 (lsHodLod %s): %d passed, %d failed\n", hl::HL_VERSION, ok, f);
     return f ? 1 : 0;
 }

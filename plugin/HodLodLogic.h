@@ -57,7 +57,8 @@
 namespace hl {
 
 static const bool HL_SHOW_GEX_LADDER = false;   // (2.15.3, Rassul 2026-11-02 10:25 CT "get rid of the above line") the Gex S/R strip (G4 G1 G2 | price | PS0 G3 G6) above the box
-static const char* const HL_VERSION = "2.70.5";   // (2.70.5, Rassul 2026-12-23 09:09 CT the writing column) the chips keep off the Options Profile's new column too; (2.70.4, Rassul 2026-12-23 08:36 CT "move the calendar to the right") the Stops / Swept chips and the HOD / LOD pills keep off the calendar's new place
+static const char* const HL_VERSION = "2.70.6";   // (2.70.6, Rassul 2026-12-24 18:32 CT "switch positions", the Hod / Lod Times and the Day / Favorite sections circled) the box: Stops | Exp. / Act. | Day / Favorite | Hod / Lod Times (was Times, then Day)
+// was static const char* const HL_VERSION = "2.70.5";   // (2.70.5, Rassul 2026-12-23 09:09 CT the writing column) the chips keep off the Options Profile's new column too; (2.70.4, Rassul 2026-12-23 08:36 CT "move the calendar to the right") the Stops / Swept chips and the HOD / LOD pills keep off the calendar's new place
 // was static const char* const HL_VERSION = "2.70.3";   // (2.70.3, Rassul 2026-12-21 18:10 CT "move the nearest stop level to the center of the hod lod box"): the Level line (the "PFL stops" chip) centred on the HOD / LOD box, not at its left edge
 // was static const char* const HL_VERSION = "2.70.2";   // (2.70.2, Rassul 2026-12-21 09:41 CT "what is this" - the HOD? / LOD? marker's "called 9:03" box sat on the Options profile's
 // header) the marker keeps off the left Options column (lsOptionsProfile 2.3.0 publishes it as LRA_OPC_): beside the candle, or no box
@@ -3194,7 +3195,8 @@ inline std::map<std::string, std::string> mstTrend(const View& v)
 namespace hsb {
 static const unsigned C_BG = 0x000B0F14, C_EDGE = 0x00444444, C_SEPV = 0x003A3F47, C_HEAD = 0x009A9A9A, C_TXT = 0x00E5E7EB;
 struct Item { int k = 0; int l = 0, t = 0, r = 0, b = 0; std::string s; unsigned col = 0, fill = 0; bool bold = false; };   // k 0 box, 1 text, 2 line
-struct Draw { bool ok = false; int l = 0, t = 0, r = 0, b = 0; std::vector<Item> items; std::string text, why; };
+struct Draw { bool ok = false; int l = 0, t = 0, r = 0, b = 0; std::vector<Item> items; std::string text, why;
+    int daysX = -1; };   // (2.70.6) extraR > 0: the host's last days column starts at l + daysX (an offset: it stays right when the host moves the box) and is extraR - 1 px wide; -1 = no such column
 struct Run { std::string s; unsigned col; bool bold; };
 inline std::vector<Run> runsOf(const hl::Cell& c) {
     std::vector<Run> v;
@@ -3234,7 +3236,7 @@ inline std::vector<Run> exp2Runs(const hl::View& v) {
     return r;
 }
 // M(text, bold) = pixel width at the box font; cx = the candles' centre; bottom = the pane's bottom edge; [left, right] = the room
-inline Draw layout(const hl::View& v, const std::function<int(const std::string&, bool)>& M, int cx, int bottom, int left, int right, int extraW = 0, int minH = 0, bool compact = false, bool extraLeft = false, int extraR = 0) {   // (2.69.0) extraR: the host's column at the box's RIGHT (the last 5 days)   // (2.64.0) extraLeft: the host's column (Stops) at the box's LEFT   // (2.57.1) compact: tighter gaps, tried when the normal box does not fit (EU 11-27: 701 px wide, 684 free - no box)   // (2.57.0) extraW / minH: room for a column the host draws inside the box at its right (the Stops section), after a grey divider
+inline Draw layout(const hl::View& v, const std::function<int(const std::string&, bool)>& M, int cx, int bottom, int left, int right, int extraW = 0, int minH = 0, bool compact = false, bool extraLeft = false, int extraR = 0) {   // (2.70.6, Rassul 2026-12-24 18:32 CT "switch positions") extraR: the host's column (the last 5 days, Day / Favorite) between Exp. / Act. and the Hod / Lod Times, at D.l + D.daysX; was (2.69.0) at the box's RIGHT   // (2.64.0) extraLeft: the host's column (Stops) at the box's LEFT   // (2.57.1) compact: tighter gaps, tried when the normal box does not fit (EU 11-27: 701 px wide, 684 free - no box)   // (2.57.0) extraW / minH: room for a column the host draws inside the box at its right (the Stops section), after a grey divider
     Draw D; const int ROW = 18, PX = 6, GAP = compact ? 6 : 10, PADC = compact ? 8 : 14;   // (2.48.1, 08:58 "create some space ... in the 1st and 2nd") taller rows, 14 px each side of the 1st / 2nd columns
     const std::vector<Run> e1 = runsOf(v.E[hl::K_1ST]), e2 = exp2Runs(v), a1 = actRuns(v.A[hl::K_1ST]), a2 = actRuns(v.A[hl::K_2ND]);
     auto w = [&](const std::vector<Run>& r) { int s = 0; for (const Run& x : r) s += M(x.s, x.bold); return s; };
@@ -3309,7 +3311,7 @@ inline Draw layout(const hl::View& v, const std::function<int(const std::string&
     D.items.push_back(Item{ 0, D.l, D.t, D.r, D.b, "", C_EDGE, C_BG, false });
     auto text = [&](int x, int y, const std::string& s, unsigned col, bool bold) { const int tw2 = M(s, bold); D.items.push_back(Item{ 1, x, y, x + tw2, y + ROW, s, col, 0, bold }); return tw2; };
     auto runs = [&](int x, int y, const std::vector<Run>& r) { for (const Run& g : r) x += text(x, y, g.s, g.col, g.bold); };
-    const int y0 = D.t + 2, x0 = D.l + PX + (extraLeft && extraW > 0 ? extraW : 0), x1 = x0 + c0 + PADC, xs = x0 + leftW + PADC, xr = xs + 1 + GAP;   // (2.64.0) after the host's left column
+    const int y0 = D.t + 2, x0 = D.l + PX + (extraLeft && extraW > 0 ? extraW : 0), x1 = x0 + c0 + PADC, xs = x0 + leftW + PADC, xd = xs + (extraR > 0 ? extraR : 0), xr = xd + 1 + GAP;   // (2.70.6) xs = the divider after Exp. / Act., xd = the one before the Times (the last days between them; the same line without them)   // (2.64.0) after the host's left column
     {   // LEFT (2.64.0): Exp. (1st, 2nd) over Act. (1st, 2nd); was 1st (Exp, Act) over 2nd (Exp, Act)
         { const int he = text(x0, y0, hE, C_HEAD, false); if (!hEg.empty()) text(x0 + he, y0, hEg, C_TXT, false); }
         text(x0, y0 + ROW, "1st", C_TXT, true); runs(x1, y0 + ROW, e1);
@@ -3320,9 +3322,9 @@ inline Draw layout(const hl::View& v, const std::function<int(const std::string&
         text(x0, y3 + 2 * ROW, "2nd", C_TXT, true); runs(x1, y3 + 2 * ROW, a2);
     }
     D.items.push_back(Item{ 2, xs, D.t + 4, xs, D.b - 4, "", C_SEPV, 0, false });   // the divider between the two blocks
-    if (extraW > 0) { const int xe = extraLeft ? D.l + extraW : D.r - (extraR > 0 ? extraR : 0) - extraW; D.items.push_back(Item{ 2, xe, D.t + 4, xe, D.b - 4, "", C_SEPV, 0, false }); }
-    if (extraR > 0) { const int xe2 = D.r - extraR; D.items.push_back(Item{ 2, xe2, D.t + 4, xe2, D.b - 4, "", C_SEPV, 0, false }); }   // (2.69.0) the divider before the last 5 days
-    const int rEdge = D.r - (extraW > 0 && !extraLeft ? extraW : 0) - (extraR > 0 ? extraR : 0);   // (2.69.0) the right block ends before the host's right column(s)   // (2.57.0) the divider before the host's column; (2.64.0) after it when it is on the left
+    if (extraW > 0) { const int xe = extraLeft ? D.l + extraW : D.r - extraW; D.items.push_back(Item{ 2, xe, D.t + 4, xe, D.b - 4, "", C_SEPV, 0, false }); }
+    if (extraR > 0) { D.daysX = xs + 1 - D.l; D.items.push_back(Item{ 2, xd, D.t + 4, xd, D.b - 4, "", C_SEPV, 0, false }); }   // (2.70.6) the divider after the last 5 days; was (2.69.0) before them
+    const int rEdge = D.r - (extraW > 0 && !extraLeft ? extraW : 0);   // (2.70.6) the Times end at the box's right edge (the last 5 days are left of them)   // (2.57.0) the divider before the host's column; (2.64.0) after it when it is on the left
     auto colX = [&](int q) { int x = xr + rl; for (int z = 0; z < q; z++) x += cw[(size_t)z] + SWG; return x; };
     {   // RIGHT: extreme in by (1st / 2nd rows of "9:00 61%" cells), then the swept table on the same columns
         text(xr, y0, lab0b, C_HEAD, false);

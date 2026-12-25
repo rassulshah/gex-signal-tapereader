@@ -10,7 +10,7 @@
 static int np = 0, nf = 0;
 static void C(bool ok, const std::string& m) { if (ok) np++; else { nf++; std::printf("FAIL %s\n", m.c_str()); } }
 int main() {
-    C(std::string(hl::HL_VERSION) == "2.70.5" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.70.2 = settings");
+    C(std::string(hl::HL_VERSION) == "2.70.6" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.70.2 = settings");
     // the 12-21 case: the 7:27 HOD candle at x 195 (just right of the 190 px column), its price near the pane's top
     const hl::Box pane = { 0, 22, 1400, 900 };
     fx2::View V; V.called = true; V.side = 2; V.price = 3665.5; V.prob = 0.76; V.proxy = 510; V.declared = 33;
@@ -35,6 +35,6 @@ int main() {
     std::ifstream f("../HodLod.cpp", std::ios::binary); std::stringstream ss; ss << f.rdbuf(); const std::string h = ss.str();
     const size_t a = h.find("bb::key(\"LRA_OPC_\", osy, getSecondsPerBar(), ocl)"), m = h.find("hlfx::marker(L, S->fxView, pb, mx, yPx, M);"), r = h.find("if (opc && L.blocks.size() > nb0) L.blocks.erase(L.blocks.begin() + (long)nb0);");
     C(a != std::string::npos && m != std::string::npos && r != std::string::npos && a < m && m < r && h.find("const size_t nb0 = L.blocks.size();") < a, "host: LRA_OPC_ read before the marker, removed after");
-    C(h.find("p->setVersion(\"2.70.2\")") != std::string::npos, "setVersion 2.70.2");
+    C(h.find("p->setVersion(\"2.70.6\")") != std::string::npos, "setVersion 2.70.2");
     std::printf("t_hl2702: %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }

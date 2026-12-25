@@ -1,5 +1,8 @@
 /********************************************************************************
  *  HodLod.cpp  --  Investor/RT RTX extension  lsHodLod  (1.0.0, 2026-10-09; 1.1.8 2026-10-12: the day's first IN call ledger; 1.1.9: "called h:mm", "Range used")
+ *  2.70.6 (2026-12-24 18:32 CT "switch positions", Rassul, screenshot with the two sections circled): in the HOD / LOD box the Day / Favorite section (the
+ *         last 5 days) and the Hod / Lod Times section (with the HOD / LOD swept table) change places: Stops | Exp. / Act. | Day / Favorite | Hod / Lod Times.
+ *         Nothing inside a section changes; the box keeps its size and place; tests_hodlod/t_hl2706.cpp.
  *  2.46.1 (2026-11-25 17:00 CT, Rassul 2026-11-25 16:46-17:00 CT "high volume rejection from an attempted break of a level", both sides (LevelMarks 1.25.0)): VOB(T) WATCH = the nearest untouched major levels, any kind; TESTING "Bk / VOB(T)".
  *  2.46.0 (2026-11-25 14:29 CT, Rassul 2026-11-25 14:28-14:29 CT "relabel sweep to VOB (volume off the bottom) and VOT (Volume off the top)"): the Level line says VOB / VOT ("VOB: CWL", "VOB(T) WATCH: ...", "TESTING: ONL Bk / VOB"); the voice says "E S, V O B, C W L." (new clips lsFlexLevels\Voice\vob-<MKT>-<LV>.wav / vot-<MKT>-<LV>.wav; the old sw-*.wav clips stay).
  *  2.45.1 (2026-11-25 13:12 CT, Rassul "bearish sweeps use highs and bullish sweeps use lows"): SWEEP WATCH names only highs above price, lows below.
@@ -2605,8 +2608,8 @@ int HodLod::draw(void)
                     S->stWhy = "drawn in the box " + std::to_string(SD.l) + "," + std::to_string(SD.t) + "," + std::to_string(SD.r) + "," + std::to_string(SD.b) + " : " + SD.text;
                 } else S->stWhy = "not drawn: " + SD.why;
             } else if (!SD0.ok) S->stWhy = "not drawn: " + SD0.why;
-            if (l5Laid) {   // (2.69.0) the last 5 days at the box's right, inside its frame (after the divider hsb drew)
-                const l5::Draw P5 = l5::layoutBox(S->sw.l5, meas9, HB.r - l5W + 1, HB.t, HB.b, HB.r);
+            if (l5Laid && HB.daysX >= 0) {   // (2.70.6, 18:32 CT "switch positions") the last 5 days between Exp. / Act. and the Hod / Lod Times, between the two dividers hsb drew; was (2.69.0) at the box's right
+                const int xD = HB.l + HB.daysX; const l5::Draw P5 = l5::layoutBox(S->sw.l5, meas9, xD, HB.t, HB.b, xD + l5W - 1);
                 if (P5.ok) {
                     for (const l5::Item& it : P5.items) {
                         if (it.k == 0) { RCT rc; rc.set((short)it.l, (short)it.t, (short)it.r, (short)it.b); rc.draw(1, (COLOR)it.col, (COLOR)it.fill, DRAW_OPAQUE, PAT_SOLID); }
@@ -2984,6 +2987,6 @@ extern "C" cppExtension *CreateExtension(void)
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | INSTRUMENT_SCALE | ((HL_HOVERS || HL_PRE_HOVER) ? TRACK_MOUSE : 0));   // (2.6.0) TRACK_MOUSE for the Pre row's hover only   // (2.4.6) no TRACK_MOUSE while the hovers are off   // (2.1.0) TRACK_MOUSE: the GEX row's hover
     p->setDescription("LRA HOD / LOD: one compact table - Regime, the RTH hours and the options expiry; Expected (1st / 2nd time and their odds) and Actual (the extreme with its IN odds), a thin grey separator between the 1st and 2nd columns; the version small at the right of the top line (2.12.0: no Q-Scores, no 1ST / 2ND row, no Est row, no expiry footer). GEX: the strikes where a reaction can occur (top 3 abs GEX within 1 expected move or growing, from LRA-GexNodes-<MKT>.csv) - mouse over the row for the detail. A projection line from the 1st extreme to the target with its label on the arrowhead. The 1st Extreme model runs in the background (its call box on the candle). Use Settings > Position to place it. Reg / trend top right; Gex S/R = the 3 biggest abs-GEX strikes from the RTH open up to 1.38x the 1D Max (red) and down to 1.38x the 1D Min (green). 2.4.0: Reg = price vs the MenthorQ HVL the Dealer Profile draws; stale data reads STALE (Reg / Q / Gex row), never as live. 2.6.0: the Pre row - the pre-open MBO book (bids vs offers near price in the last N minutes before the open, the share that stayed, the opening imbalance) and an untested lean for the day's first extreme, shown from 30 min before the open to 60 min after; mouse over it for the detail.");
-    p->setVersion("2.70.5");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
+    p->setVersion("2.70.6");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
     return p;
 }

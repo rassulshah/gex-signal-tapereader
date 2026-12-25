@@ -12,9 +12,9 @@ static void C(bool ok, const std::string& m) { if (ok) np++; else { nf++; std::p
 static std::string rd(const char* p) { std::ifstream f(p, std::ios::binary); std::stringstream b; b << f.rdbuf(); return b.str(); }
 static bool has(const std::string& s, const std::string& k) { return s.find(k) != std::string::npos; }
 int main() {
-    C(std::string(hl::HL_VERSION) == "2.70.5" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.70.3 = settings");
+    C(std::string(hl::HL_VERSION) == "2.70.6" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.70.3 = settings");
     const std::string s = rd("../HodLod.cpp");
-    C(!s.empty() && has(s, "p->setVersion(\"2.70.3\")"), "setVersion 2.70.3");
+    C(!s.empty() && has(s, "p->setVersion(\"2.70.6\")"), "setVersion 2.70.3");
     C(!has(s, "int dx = HB.l - D.l;"), "no shift to the box's left edge");
     C(has(s, "D = nowl::layout(nlSegs2, meas, HB.ok ? (HB.l + HB.r) / 2 :"), "laid out on the box's centre");
     // the layout: a chip centred on the box, kept inside [l, r]
