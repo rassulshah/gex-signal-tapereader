@@ -1,11 +1,12 @@
-// OptGexLogic.h 1.0.0 (2026-12-24, lsOptionsProfile 3.8.0): the "GEX" column behind the volume bars of the ES Options Profile - the market makers' net GEX at every SPX strike.
+// OptGexLogic.h 1.1.0 (2026-12-24, lsOptionsProfile 3.8.1; 1.1.0: stays on after the close with MenthorQ's last reading, Rassul 17:46 / 17:48 CT "ok lets add this"; 1.0.0: lsOptionsProfile 3.8.0): the "GEX" column behind the volume bars of the ES Options Profile - the market makers' net GEX at every SPX strike.
 // Rassul 2026-12-24: 16:44 CT "now for spx i wnat to create a secone column behingd the bars that have net gex and net vex for the level", "use the prism mm model"; 16:46 "pointed toward price
 // whetehr it is postive value or negative"; 16:50 "1 coll"; 16:51 "make them the same height as the volume bars"; 16:53 "lets first try only net gex"; 16:55 "add the number labels".
 //   data     MenthorQ's Prism for SPX (market makers), net GEX of every expiry added up at each strike = the number in MenthorQ's own Net GEX panel (checked 2026-12-24 12:14 PM CT: 24 of 24
 //            strikes the same). lra.mq_prism writes it: PZNG|<CT sec-of-day>|<date>|<strike at the future's price>:<net GEX in $ thousands>,...   the newest answer only
 //   bars     from the left edge toward price, green = positive, red = negative, gray = none; as high as the volume bars; length against the biggest one on the chart
 //   number   as MenthorQ writes it ($: "2.9M", "-30K", "-23.5M", "-126M"), right of the bar; bold from 35% of the biggest. Strikes closer together than a line of text: the biggest first, nothing on top of each other
-//   when     ES only, 8:30 AM - 3:00 PM CT, the answer at most 12 minutes old, and only when the "30 min | Day" column still fits beside it. Otherwise no column and the profile stays at the edge
+//   when     ES only, always the newest answer, and only when the "30 min | Day" column still fits beside it. While SPX trades (holidays and noon closes known: ovl::tradeDay, closeSec) an answer over 12
+//            minutes old is drawn dim, also yesterday's before the first one of the day; closed = the last session's closing answer as MenthorQ's panel shows it, dim when it is from before the close. Over 6 days old: no column
 //   MEASURED not yet: whether a strike with a big net GEX holds is an open question (Rassul wants to see it first)
 // SDK-free; tests_optprofile/t_gex.cpp.
 #pragma once
@@ -13,9 +14,10 @@
 
 namespace ogx {
 
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";
 static const int W = 90, HEAD_H = 22, BAR_X = 6, BAR_MAX = 34, BAR_H = 6, TXT_H = 15, PAD_R = 5;
-static const long long MAX_AGE = 12 * 60;
+static const long long MAX_AGE = 12 * 60, KEEP = 6 * 86400;
+static const unsigned C_PUT_DIM = 0x00338A55, C_CALL_DIM = 0x00B04545;   // as the 30 min column's weak numbers
 static const size_t MAX_K = 200;
 static const double BOLD_SHARE = 0.35;
 
@@ -36,13 +38,15 @@ inline void parseLine(Feed& F, const std::string& ln)
     if (v.empty()) return; F.v.swap(v); F.t = ovl::ctKey(y, m, d, s);
 }
 
-// "" = it can be shown now, else why not
-inline std::string whyNot(const Feed& F, long long nowKey)
+// 2 = MenthorQ's current reading, 1 = an older one (dim), 0 = nothing to show; why = the status file's word
+inline int stateOf(const Feed& F, long long nowKey, std::string& why)
 {
-    if (!F.ok()) return "no net GEX in the file";
-    const long long sod = nowKey % 86400; if (nowKey <= 0 || sod < 30600 || sod > 54000) return "outside 8:30 AM - 3:00 PM";
-    if (nowKey / 86400 != F.t / 86400) return "net GEX of another day";
-    const long long age = nowKey - F.t; return age < -300 || age > MAX_AGE ? "net GEX is " + std::to_string(age / 60) + " min old" : std::string();
+    if (!F.ok()) { why = "no net GEX in the file"; return 0; }
+    const long long age = nowKey - F.t; if (nowKey <= 0 || age < -300 || age > KEEP) { why = "net GEX is " + std::to_string(age / 3600) + " hours old"; return 0; }
+    const long long d = nowKey / 86400, sod = nowKey % 86400; const bool td = ovl::tradeDay(d);
+    if (td && sod >= 30600 && sod <= ovl::closeSec(d)) { why = age <= MAX_AGE ? "live" : "old " + std::to_string(age / 60) + " min"; return age <= MAX_AGE ? 2 : 1; }   // SPX trades
+    long long last = d; if (!(td && sod > ovl::closeSec(d))) { do --last; while (!ovl::tradeDay(last)); }   // the last session
+    const bool ok = age <= MAX_AGE || F.t >= last * 86400 + ovl::closeSec(last); why = ok ? "last reading (closed)" : "from before the last close"; return ok ? 2 : 1;   // (review) one from before the close still has the expired options in it
 }
 
 inline std::string numText(double m)   // $ millions, written as MenthorQ's own panel: 2.9M, -30K, -23.5M, 404K, 126M, 1.2B
@@ -55,7 +59,7 @@ inline std::string numText(double m)   // $ millions, written as MenthorQ's own 
 
 // off = the contract offset of the chart (as the profile's strikes); keep / parts = the HOD / LOD table
 inline olp::Draw column(const Feed& F, double off, const std::function<int(double)>& yOf, const std::function<bool(int, int, int, int)>& keep, int L, int top, int bot, unsigned bg,
-                        const std::function<std::vector<std::vector<int> >(int, int, int, int)>& parts, int fs = 10)
+                        const std::function<std::vector<std::vector<int> >(int, int, int, int)>& parts, int fs = 10, bool dim = false)
 {
     olp::Draw d; d.l = L; d.r = L + W; if (!F.ok()) { d.why = "no net GEX"; return d; } if (bot - top < HEAD_H + 60) { d.why = "pane too short"; return d; }
     auto rect = [&](int l, int t, int r, int b, unsigned c) { if (r <= l || b <= t) return; olp::Item i; i.k = 0; i.l = l; i.t = t; i.r = r; i.b = b; i.col = i.fill = c; d.items.push_back(i); };
@@ -63,13 +67,13 @@ inline olp::Draw column(const Feed& F, double off, const std::function<int(doubl
     auto rule = [&](int l, int t, int r, int b) { olp::Item s; s.k = 2; s.l = l; s.t = t; s.r = r; s.b = b; s.col = olp::C_SEP; d.items.push_back(s); };
     for (const std::vector<int>& q : parts(L, top, L + W, bot)) if (q.size() == 4) rect(q[0], q[1], q[2], q[3], bg);
     for (const std::vector<int>& q : parts(L + W, top, L + W + 1, bot)) if (q.size() == 4 && q[3] > q[1]) rule(L + W, q[1], L + W, q[3] - 1);
-    if (keep(L, top, L + W, top + HEAD_H)) { text(L + W / 2, top + 10, "GEX", olp::C_TXT, true, 2); rule(L, top + HEAD_H - 1, L + W - 1, top + HEAD_H - 1); }
+    if (keep(L, top, L + W, top + HEAD_H)) { text(L + W / 2, top + 10, "GEX", dim ? olp::C_MUT : olp::C_TXT, true, 2); rule(L, top + HEAD_H - 1, L + W - 1, top + HEAD_H - 1); }
     struct P { int y; double v; }; std::vector<P> p; double mx = 0;
     for (const std::pair<double, double>& q : F.v) { const int y = yOf(q.first + off); if (y < top + HEAD_H + 9 || y > bot - 9 || !keep(L, y - 8, L + W, y + 8)) { ++d.hidden; continue; } p.push_back(P{ y, q.second }); mx = std::max(mx, std::fabs(q.second)); }
     std::stable_sort(p.begin(), p.end(), [](const P& a, const P& b) { return std::fabs(a.v) > std::fabs(b.v); });   // the biggest first: with no room for all, they are the ones that stay
     std::vector<int> yb, yt; auto free = [](const std::vector<int>& v, int y, int gap) { for (int q : v) if (std::abs(q - y) < gap) return false; return true; };
     for (const P& q : p) { if (!free(yb, q.y, BAR_H + 1)) { ++d.hidden; continue; } yb.push_back(q.y); ++d.shown;
-        const bool z = std::fabs(q.v) < 0.0005; const unsigned c = z ? olp::C_MUT : q.v > 0 ? olp::C_PUT : olp::C_CALL;
+        const bool z = std::fabs(q.v) < 0.0005; const unsigned c = z ? olp::C_MUT : q.v > 0 ? (dim ? C_PUT_DIM : olp::C_PUT) : dim ? C_CALL_DIM : olp::C_CALL;
         const int w = std::max(2, mx > 0 ? (int)std::lround(BAR_MAX * std::fabs(q.v) / mx) : 0); rect(L + BAR_X, q.y - BAR_H / 2, L + BAR_X + w, q.y - BAR_H / 2 + BAR_H, c);
         if (free(yt, q.y, TXT_H)) { yt.push_back(q.y); text(L + W - PAD_R, q.y, numText(q.v), c, !z && std::fabs(q.v) >= BOLD_SHARE * mx, 1); } }
     d.ok = true; return d;

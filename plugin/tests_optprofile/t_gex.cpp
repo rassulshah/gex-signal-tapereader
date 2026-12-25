@@ -1,5 +1,13 @@
-// t_gex.cpp - lsOptionsProfile 3.8.0: the GEX column (OptGexLogic.h). The row's reading, the numbers against MenthorQ's panel (2026-12-24 12:14 PM CT), the drawing, and the whole plugin on a chart.
+// t_gex.cpp - lsOptionsProfile 3.8.1: the GEX column (OptGexLogic.h). The row's reading, the numbers against MenthorQ's panel (2026-12-24 12:14 PM CT), the drawing, and the whole plugin on a chart.
 // g++ -std=c++17 -DLSPERF_FAKE -fsanitize=address,undefined -Wall -Wextra -Wno-unknown-pragmas -Wno-delete-non-virtual-dtor -Imock -I.. t_gex.cpp ; run from tests_optprofile
+// the clock always stands on Wednesday 2026-12-16 (or a day beside it), at the real time of day: a normal trading day whenever this is run
+#if defined(__linux__)
+#include <ctime>
+#include <sys/syscall.h>
+#include <unistd.h>
+extern "C" int clock_gettime(clockid_t c, struct timespec* s) noexcept { const int r = (int)syscall(SYS_clock_gettime, c, s); if (r == 0 && c == CLOCK_REALTIME) s->tv_sec = 20803LL * 86400 + s->tv_sec % 86400; return r; }
+extern "C" time_t time(time_t* t) noexcept { struct timespec s; clock_gettime(CLOCK_REALTIME, &s); if (t) *t = s.tv_sec; return s.tv_sec; }
+#endif
 #define main two_main
 #include "t_two.cpp"
 #undef main
@@ -17,13 +25,19 @@ int main(int argc, char** argv)
     { const std::pair<double, const char*> q[] = { { 2.9, "2.9M" }, { -0.030, "-30K" }, { -4.9, "-4.9M" }, { 9.4, "9.4M" }, { 0.404, "404K" }, { -0.025, "-25K" }, { -0.525, "-525K" }, { -23.5, "-23.5M" }, { 0.641, "641K" }, { 2.0, "2.0M" }, { -126.3, "-126M" }, { 99.96, "100M" }, { 0.9996, "1.0M" }, { 999.7, "1.0B" }, { -1240, "-1.2B" }, { 0, "0" }, { 0.0002, "0" }, { -0.0002, "0" } };
       for (const auto& p : q) { if (ogx::numText(p.first) != p.second) std::printf("  %g -> %s\n", p.first, ogx::numText(p.first).c_str()); CHECK(ogx::numText(p.first) == p.second); } }
     // ---- when it may be shown
-    { const long long d = ovl::ctKey(2026, 12, 24, 0); ogx::Feed F; F.v.push_back(std::make_pair(7463.0, 1.0)); F.t = d + 40000; CHECK(ogx::whyNot(F, d + 40000 + 720).empty() && !ogx::whyNot(F, d + 40000 + 721).empty() && ogx::whyNot(F, d + 40000 - 300).empty() && !ogx::whyNot(F, d + 40000 - 301).empty() && !ogx::whyNot(F, d + 86400 + 40000).empty() && !ogx::whyNot(F, 0).empty());
-      F.t = d + 53990; CHECK(ogx::whyNot(F, d + 54000).empty() && !ogx::whyNot(F, d + 54001).empty()); F.t = d + 30550; CHECK(!ogx::whyNot(F, d + 30599).empty() && ogx::whyNot(F, d + 30600).empty()); CHECK(!ogx::whyNot(ogx::Feed(), d + 40000).empty()); }
+    { const long long d = ovl::ctKey(2026, 12, 24, 0); ogx::Feed F; F.v.push_back(std::make_pair(7463.0, 1.0)); F.t = d + 40000; std::string w; auto st = [&](long long t, long long now) { F.t = t; return ogx::stateOf(F, now, w); };
+      CHECK(st(d + 40000, d + 40720) == 2 && w == "live" && st(d + 40000, d + 40721) == 1 && w == "old 12 min" && st(d + 40000, d + 39700) == 2 && st(d + 40000, d + 39699) == 0 && st(d + 40000, 0) == 0 && ogx::stateOf(ogx::Feed(), d + 40000, w) == 0 && w == "no net GEX in the file");
+      // Thursday 12-24 closes at noon; Friday is a holiday; SPX opens again Monday 8:30
+      CHECK(st(d + 44040, d + 44100) == 2 && w == "last reading (closed)" && st(d + 44040, d + 86399) == 2 && st(d + 44040, d + 86400 + 40000) == 2 && st(d + 44040, d + 3 * 86400 + 64800) == 2 && st(d + 44040, d + 4 * 86400 + 30599) == 2 && st(d + 44040, d + 4 * 86400 + 30600) == 1 && w.compare(0, 4, "old ") == 0);
+      CHECK(st(d + 43200, d + 44100) == 2 && st(d + 43199, d + 44100) == 1 && w == "from before the last close" && st(d + 43140, d + 43860) == 2 && st(d + 43140, d + 43861) == 1);   // noon / a second earlier; 11:59 AM: 12 minutes of grace
+      const long long e = d + 4 * 86400; CHECK(st(e + 31000, e + 31100) == 2 && st(e + 53990, e + 54000) == 2 && st(e + 53990, e + 54001) == 2 && w == "last reading (closed)" && st(e + 57540, e + 60000) == 2 && st(e + 57540, e + 86400 + 30599) == 2 && st(e + 57540, e + 86400 + 30600) == 1 && st(e + 45000, e + 60000) == 1);   // Monday
+      CHECK(st(e + 54000, e + 54000 + 6 * 86400) == 1 && st(e + 53990, e + 53990 + 6 * 86400) == 1 && st(e + 53990, e + 53991 + 6 * 86400) == 0); }
     // ---- the drawing alone: any spacing, any offset, a table on it: nothing outside, nothing on top of each other, the biggest never missing
     {   std::mt19937 g(7); int n = 0; for (int rep = 0; rep < 400; ++rep) { ogx::Feed F; F.t = 1; const int N = 1 + (int)(g() % 60); for (int i = 0; i < N; ++i) F.v.push_back(std::make_pair(7400.0 + 5 * i, g() % 9 == 0 ? 0.0 : ((int)(g() % 4000) - 2000) / 10.0)); const double ppp = 0.3 + (g() % 100) / 12.0, off = (int)(g() % 40) - 20; const int top = 22, bot = 700;
             auto yOf = [&](double p) { return (int)std::lround(360 - (p - 7500 - off) * ppp); }; const bool tb = g() % 3 == 0; const int ty = 100 + (int)(g() % 400); auto keep = [&](int, int t, int, int b) { return !(tb && t < ty + 80 && b > ty); };
             auto parts = [&](int l, int t, int r, int b) { std::vector<std::vector<int> > v; if (!tb || b <= ty || t >= ty + 80) v.push_back({ l, t, r, b }); else { if (t < ty) v.push_back({ l, t, r, ty }); if (b > ty + 80) v.push_back({ l, ty + 80, r, b }); } return v; };
-            const olp::Draw D = ogx::column(F, off, yOf, keep, 1, top, bot, 0, parts); CHECK(D.ok); std::vector<int> yb, yt; double mx = 0, big = 0; bool any = false;
+            const olp::Draw D = ogx::column(F, off, yOf, keep, 1, top, bot, 0, parts); CHECK(D.ok); { const olp::Draw E = ogx::column(F, off, yOf, keep, 1, top, bot, 0, parts, 10, true); CHECK(E.items.size() == D.items.size() && E.shown == D.shown); for (size_t i = 0; i < E.items.size() && i < D.items.size(); ++i) { const olp::Item &a = D.items[i], &b = E.items[i]; CHECK(a.l == b.l && a.t == b.t && a.r == b.r && a.b == b.b && a.s == b.s && b.col == (a.col == olp::C_PUT ? ogx::C_PUT_DIM : a.col == olp::C_CALL ? ogx::C_CALL_DIM : a.s == "GEX" ? olp::C_MUT : a.col)); } }   // dim = the same picture, weaker colours
+            std::vector<int> yb, yt; double mx = 0, big = 0; bool any = false;
             for (const auto& q : F.v) { const int y = yOf(q.first + off); if (y >= top + ogx::HEAD_H + 9 && y <= bot - 9 && keep(1, y - 8, 91, y + 8)) { any = true; mx = std::max(mx, std::fabs(q.second)); } }
             for (const olp::Item& i : D.items) { CHECK(i.l >= 1 && i.r <= 1 + ogx::W && i.t >= top && i.b <= bot); if (tb && i.k == 0) CHECK(i.b <= ty || i.t >= ty + 80); if (i.k == 0 && i.fill != 0) { CHECK(i.l == 7 && i.r - i.l >= 2 && i.r - i.l <= ogx::BAR_MAX && i.b - i.t == olp::BAR_H); yb.push_back(i.t); if (i.r - i.l == ogx::BAR_MAX) big = mx; } if (i.k == 1 && i.s != "GEX") { CHECK(i.align == 1 && i.l == 1 + ogx::W - ogx::PAD_R && i.fs >= 10); yt.push_back(i.t); } }
             std::sort(yb.begin(), yb.end()); std::sort(yt.begin(), yt.end()); for (size_t i = 1; i < yb.size(); ++i) CHECK(yb[i] - yb[i - 1] > olp::BAR_H); for (size_t i = 1; i < yt.size(); ++i) CHECK(yt[i] - yt[i - 1] >= ogx::TXT_H); if (any && mx > 0) CHECK(big == mx); CHECK(!any || !yt.empty()); n += (int)yt.size(); }
@@ -41,7 +55,11 @@ int main(int argc, char** argv)
         auto rect = [&]() { std::string v; bb::Rect r; r.l = r.r = -1; if (bb::bbGet(bb::key("LRA_OPC_", es.symbol, es.seconds, es.chart), v) && !v.empty()) bb::decBanner(v, -1, r); return r; }; const int L0 = (int)es.paneLeft + 1, cw = olp::colW(S->out); auto psx = [&]() { const mock::Draw* d = at(es, "PS"); return d ? tx(*d) : -1; };
         const int x0 = psx(); CHECK(x0 > 0 && !at(es, "GEX") && rect().l == L0 && rect().r == L0 + cw && S->gWhy == "no net GEX in the file"); 
         write(row(nk - 60)); again(x, es, S); std::printf("  %d:%02d gex %s, %s, column %s\n", hm.first, hm.second, S->gOn ? "on" : S->gWhy.c_str(), ogx::statusText(S->G).c_str(), S->gDraw.c_str());
-        if (!open) { CHECK(!at(es, "GEX") && psx() == x0 && rect().l == L0 && rect().r == L0 + cw && S->gWhy == "outside 8:30 AM - 3:00 PM"); mock::current = &es; x->destroy(); delete static_cast<OptionsProfile*>(x); continue; }
+        auto hdr = [&]() { return at(es, "GEX") ? (unsigned)at(es, "GEX")->color & 0xFFFFFF : 0u; };
+        if (!open) {   // (3.8.1) after the close and before the open: the last closing reading bright, an older one dim, a week old nothing
+            if (hm.first == 8) { long long q = nk / 86400 - 1; while (!ovl::tradeDay(q)) --q; write(row(q * 86400 + 36000)); again(x, es, S); CHECK(at(es, "GEX") && hdr() == olp::C_MUT && S->gOn == 1 && S->gWhy == "from before the last close"); write(row(q * 86400 + 57540)); again(x, es, S); }
+            CHECK(at(es, "GEX") && hdr() == olp::C_TXT && S->gOn == 2 && S->gWhy == "last reading (closed)" && psx() == x0 + ogx::W + 1); write(row(nk - 7 * 86400)); again(x, es, S); CHECK(!at(es, "GEX") && psx() == x0 && S->gOn == 0);
+            mock::current = &es; x->destroy(); delete static_cast<OptionsProfile*>(x); continue; }
         CHECK(at(es, "GEX") && psx() == x0 + ogx::W + 1 && rect().l == L0 && rect().r == L0 + ogx::W + 1 + cw && S->gDraw.compare(0, 3, "ok ") == 0);   // the profile right of it; one block for the others, from the pane's edge (Price Wave's RS box asks for that)
         // every bar and number at its strike, in the colour of its sign; none under the profile
         {   int nb = 0, nt = 0; std::map<int, std::pair<std::string, unsigned> > want; for (size_t i = 0; i < ks.size(); ++i) { mock::current = &es; const int qy = PX::y((int)es.bars.size() - 1, ks[i]); const double v = (i % 3 ? -1.0 : 0.7) * (double)(i + 1); want[qy] = std::make_pair(ogx::numText(v), v > 0 ? olp::C_PUT : olp::C_CALL); }
@@ -49,13 +67,13 @@ int main(int argc, char** argv)
             CHECK(nb >= 8 && nt >= 8 && nb >= nt); std::printf("  bars %d numbers %d of %zu strikes\n", nb, nt, ks.size()); }
         if (argc > 1) { std::ofstream f(argv[1]); for (const auto& d : es.draws) f << d.type << "\t" << d.x << "\t" << d.y << "\t" << d.r << "\t" << d.b << "\t" << (unsigned long)d.color << "\t" << d.width << "\t" << d.fsize << "\t" << d.fstyle << "\t" << d.text << "\n"; }
         S->statusMs = -100000; cyc(x, es);
-        { std::stringstream ss; ss << std::ifstream((flex + "OptionsProfile.status-ES-180-ESH7.txt").c_str()).rdbuf(); CHECK(ss.str().find("GEX,1.0.0,on,") != std::string::npos && ss.str().find("lsOptionsProfile 3.8.0") != std::string::npos); }
+        { std::stringstream ss; ss << std::ifstream((flex + "OptionsProfile.status-ES-180-ESH7.txt").c_str()).rdbuf(); CHECK(ss.str().find("GEX,1.1.0,on,live,") != std::string::npos && ss.str().find("lsOptionsProfile 3.8.1") != std::string::npos); }
         // old, broken, gone, too narrow, the calendar above: back to the edge, or lower
-        write(row(nk - 800)); again(x, es, S); CHECK(!at(es, "GEX") && psx() == x0 && S->gWhy.find("min old") != std::string::npos); write("PZNG|1|2026-12-24|7463:5,x\r\n"); again(x, es, S); CHECK(!at(es, "GEX") && psx() == x0 && S->out.ok); write(row(nk - 60)); again(x, es, S); CHECK(at(es, "GEX"));
+        write(row(nk - 800)); again(x, es, S); CHECK(at(es, "GEX") && hdr() == olp::C_MUT && psx() == x0 + ogx::W + 1 && S->gWhy == "old 13 min"); write(row(nk - 60)); again(x, es, S); CHECK(hdr() == olp::C_TXT); write("PZNG|1|2026-12-24|7463:5,x\r\n"); again(x, es, S); CHECK(!at(es, "GEX") && psx() == x0 && S->out.ok); write(row(nk - 60)); again(x, es, S); CHECK(at(es, "GEX"));
         es.paneRight = L0 + ogx::W + 1 + cw + 1 + owl::W + 319; again(x, es, S); CHECK(!at(es, "GEX") && psx() == x0 && S->gDraw == "pane too narrow"); es.paneRight += 1; again(x, es, S); CHECK(at(es, "GEX") && psx() == x0 + ogx::W + 1); es.paneRight = 1200;
         { bb::Rect ec; ec.l = 0; ec.t = 0; ec.r = 200; ec.b = 120; bb::bbSet(bb::key("LRA_ECR_", "ESH7", 180, "ES3"), bb::encBanner(opfNowMs(), ec)); again(x, es, S); CHECK(at(es, "GEX") && at(es, "GEX")->y == 122 + 10 - 5 && rect().t == 122); for (const auto& d : es.draws) if (d.x < L0 + ogx::W && d.type != "line") CHECK(d.y >= 122); bb::bbSet(bb::key("LRA_ECR_", "ESH7", 180, "ES3"), std::string()); again(x, es, S); }
-        // the row goes stale with nothing new in the file: the column goes by itself
-        { const long long g0 = g_off; clockAt(11, 13); S->gMs = -100000; cyc(x, es); CHECK(!at(es, "GEX") && psx() == x0); g_off = g0; clockAt(11, 0); S->gMs = -100000; cyc(x, es); CHECK(at(es, "GEX")); }
+        // the row goes stale with nothing new in the file: the column goes dim by itself
+        { const long long g0 = g_off; clockAt(11, 13); S->gMs = -100000; cyc(x, es); CHECK(at(es, "GEX") && hdr() == olp::C_MUT); g_off = g0; clockAt(11, 0); S->gMs = -100000; cyc(x, es); CHECK(hdr() == olp::C_TXT); }
         // the same row in another market's file: nothing
         { std::string t = moved("fx/spx_es_1222.csv", "NQ", true, tH); const size_t i = t.find("\r\n", t.rfind("\r\nOV") + 2) + 2; put(flex + "LRA-Dealer-NQ.csv", t.substr(0, i) + row(nk - 60) + t.substr(i)); mock::Host nq; chart(nq, "NQH7", "NQ", 7343.5, 7386.75, 7370.5, tH, nk); nq.paneRight = 1200; mock::current = &nq; cyc(x, nq); cyc(x, nq); OPState* N = static_cast<OptionsProfile*>(x)->slot_.get(x, false); CHECK(N && N != S && !at(nq, "GEX") && N->gWhy == "ES only"); CHECK(N->gOn == false); mock::current = &nq; x->destroy(); mock::current = &es; cyc(x, es); CHECK(at(es, "GEX")); }
         mock::current = &es; x->destroy(); delete static_cast<OptionsProfile*>(x); }
