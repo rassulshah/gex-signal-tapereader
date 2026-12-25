@@ -52,11 +52,11 @@ int main() {
         b.ps.vol = b.ps.oi + 1; const lvp::Out v = lvp::layout(b, lv, yOf, tw); CHECK(v.voi == 1 && countText(v, "V>OI") == 0, "today beats the open interest at the PS: counted for the status file, not drawn"); }
     CHECK(textAt(o, "CR 7450 3.0x \xB7 39.50 pts", 45, 3) && textAt(o, "CR 7450 3.0x \xB7 39.50 pts", 45, 3)->col == lvp::C_CALL && countText(o, "CR") == 0, "(1.1.0) ... and the CR, although 7450 is off screen (no badge) and no key level is near it; (1.2.1, 2026-12-24 08:21 CT) resistance on the first line, support under it");
     {   int mv = 0, mo = 0, mg = 0; for (const lvp::Item& it : o.items) if (it.k == 1) { mv += it.s == "mV" || it.s == "mV,OI"; mo += it.s == "mOI" || it.s == "mV,OI"; mg += it.s == "mG"; }
-        CHECK(mv == 2 && o.mv == 2 && mo == 2 && mg == 1 && o.mg == 1, "one mV and one mOI a side (puts below, calls above), one mG");
+        CHECK(mv == 2 && o.mv == 2 && mo == 2 && mg == 0 && o.mg == 0, "one mV and one mOI a side (puts below, calls above), (1.2.2) no mG");
         kol::Grid g0 = G; g0.gex.clear(); lvp::In b = in; b.G = &g0; const lvp::Out q = lvp::layout(b, lv, yOf, tw); CHECK(q.ok && q.mg == 0 && countText(q, "mG") == 0, "no gamma row in the file: no mG"); }
     {   kol::Grid gg = G; gg.gex.assign(gg.k.size(), 1000); size_t at = 0; for (size_t i = 0; i < gg.k.size(); ++i) if (std::fabs(gg.k[i] - 7415) < 1e-9) at = i; gg.gex[at] = -9e6; gg.gex[0] = 5e9;
         lvp::In b = in; b.G = &gg; const lvp::Out q = lvp::layout(b, lv, yOf, tw); int mg = 0; for (const lvp::Item& it : q.items) mg += it.k == 1 && it.s == "mG";
-        CHECK(mg == 1 && q.mg == 1 && textAt(q, "mG", yOf(7415), 8), "mG: the biggest net gamma on screen, either sign (a bigger one off screen is not tagged)");
+        CHECK(mg == 0 && q.mg == 0, "(1.2.2) a gamma row in the file: no mG tag");
         gg.gex.pop_back(); const lvp::Out q2 = lvp::layout(b, lv, yOf, tw); CHECK(q2.ok && q2.mg == 0, "a gamma row of the wrong length: no mG"); }
     CHECK((textAt(o, "mOI", yOf(7400), 8) || textAt(o, "mV,OI", yOf(7400), 8)) && o.moi == 2, "mOI: 7400 (puts, 22,818 OI) and the biggest call OI above price");
     // names: the PS owner first on its row, every level on a row, no overlap, inside the names area
@@ -159,7 +159,7 @@ int main() {
         lvp::In b = in; b.G = &gs; b.off = 0; b.last = 7390; b.head.clear(); const kol::Walls w = kol::walls(gs, {}, 7390); b.ps = w.ps.c; b.cr = w.cr.c;
         for (int W : { 224, 250, 280, 330 }) { b.R = b.L + W; const lvp::Out q = lvp::layout(b, std::vector<lvp::Lvl>(), yS, tws); int bad = 0, tags = 0, barL = b.R; for (const lvp::Item& a : q.items) if (a.k == 0 && a.t > 60 && a.b - a.t <= lvp::BAR_H) barL = std::min(barL, a.l);
             for (const lvp::Item& a : q.items) if (a.k == 1 && a.align == 0 && (a.s == "mV" || a.s == "mV,OI" || a.s == "mOI" || a.s == "mG")) { ++tags; if (a.l + 4 + tws(a.s, 10, false) + 2 > barL) { ++bad; std::printf("  W %d tag %s l %d barL %d R %d\n", W, a.s.c_str(), a.l, barL, b.R); } }   // IRT draws left text about 4 px further right
-            CHECK(q.ok && tags >= 3 && q.mv == 2 && q.mg == 1 && q.moi == 2 && bad == 0, "no tag touches the bars"); } }
+            CHECK(q.ok && tags >= 2 && q.mv == 2 && q.mg == 0 && q.moi == 2 && bad == 0, "no tag touches the bars"); } }
     std::printf("t_lvp: %d pass, %d fail\n", pass, fail);
     return fail ? 1 : 0;
 }

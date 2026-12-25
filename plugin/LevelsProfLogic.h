@@ -37,7 +37,7 @@
 
 namespace lvp {
 
-static const char* const VERSION = "1.2.1";   // (1.2.1, Rassul 2026-12-24 08:21 CT) the read: resistance (CR) on top, support (PS) under it. (1.2.0, Rassul 2026-12-23 19:06 CT "keep the tags , get rid of the amounts", 19:54 "this will be our base line") no amount: the badge and the tags sit next to the bars, the names get its room. was "1.1.2": (1.1.2, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the longer bar, in its colour, as the Options Profile (a PS / CR badge keeps its own side). was "1.1.1", was "1.0.0"
+static const char* const VERSION = "1.2.2";   // (1.2.2, Rassul 2026-12-25 09:24 CT "yes ,  lets just keep it simple") no mG tag, as the Options Profile (OptLeftLogic 1.9.0). (1.2.1, Rassul 2026-12-24 08:21 CT) the read: resistance (CR) on top, support (PS) under it. (1.2.0, Rassul 2026-12-23 19:06 CT "keep the tags , get rid of the amounts", 19:54 "this will be our base line") no amount: the badge and the tags sit next to the bars, the names get its room. was "1.1.2": (1.1.2, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the longer bar, in its colour, as the Options Profile (a PS / CR badge keeps its own side). was "1.1.1", was "1.0.0"
 static const int PROF_W = 123;      // the mirrored Options Profile part (badge, tags, bars) at full width (150 with the amounts, until 1.1.2)
 static const int MIN_W = 220;       // narrower than this: the host keeps the 2.97.0 badge column (review 1.2: under ~215 px most names do not fit)
 static const int BAR_W = 44, BAR_H = 6, BADGE_W = 22, HEAD_H = 40;
@@ -146,8 +146,6 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
         if (r.below) { if (r.putV > 0 && (mvP < 0 || r.putV > rows[(size_t)mvP].putV)) mvP = (long)j; } else if (r.callV > 0 && (mvC < 0 || r.callV > rows[(size_t)mvC].callV)) mvC = (long)j;
         if (r.below) { if (r.putOI > 0 && (moiP < 0 || r.putOI > rows[(size_t)moiP].putOI)) moiP = (long)j; }
         else if (r.callOI > 0 && (moiC < 0 || r.callOI > rows[(size_t)moiC].callOI)) moiC = (long)j; }
-    // (2026-12-22, Rassul 15:58 "we considered mG which is max gamma right ?") mG: the strike on screen with the biggest net GEX, either sign
-    long mgJ = -1; if (G.gex.size() == n) for (size_t j = 0; j < rows.size(); ++j) { const double q = std::fabs(G.gex[rows[j].i]); if (std::isfinite(q) && q > 0 && (mgJ < 0 || q > std::fabs(G.gex[rows[(size_t)mgJ].i]))) mgJ = (long)j; }
     // each level -> its strike row
     double step = 0; for (size_t i = 1; i < n; ++i) { const double d = G.k[i] - G.k[i - 1]; if (d > 0 && (step <= 0 || d < step)) step = d; }
     const double eps = step > 0 ? step * 1e-6 : 1e-9;
@@ -187,7 +185,7 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
     // the rows
     for (size_t j = 0; j < rows.size(); ++j) {
         const Row& r = rows[j]; const int y = r.y; const kol::Chip* wl = wallOf[j];
-        const bool moiRow = (long)j == moiP || (long)j == moiC, mvRow = (long)j == mvP || (long)j == mvC, mgRow = (long)j == mgJ, keyRow = wl || moiRow || mvRow || mgRow || !names[j].empty();
+        const bool moiRow = (long)j == moiP || (long)j == moiC, mvRow = (long)j == mvP || (long)j == mvC, keyRow = wl || moiRow || mvRow || !names[j].empty();
         const bool txt = !keyOnly || keyRow; ++o.rows; if (txt) ++o.rowsText;
         const double m = mx > 0 ? mx : 1.0;
         const int wcO = (int)std::lround(barW * r.callOI / m), wcV = (int)std::lround(barW * r.callV / m), wpO = (int)std::lround(barW * r.putOI / m), wpV = (int)std::lround(barW * r.putV / m);
@@ -199,7 +197,6 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
         std::vector<std::string> tg; if (wl && kol::vOverOi(*wl)) ++o.voi;   // (2026-12-22) V>OI: counted for the status file, no longer drawn (true nearly everywhere)
         if (moiRow || mvRow) tg.push_back(moiRow && mvRow ? "mV,OI" : mvRow ? "mV" : "mOI");
         o.moi += moiRow; o.mv += mvRow;
-        if (mgRow) { tg.push_back("mG"); ++o.mg; }
         if (oneTag && tg.size() > 1) tg.resize(1);
         if (tg.size() == 1) add(1, tagX, y, 0, 0, C_TXT, 0, false, in.fs, 0, tg[0]);
         else if (tg.size() == 2) { add(1, tagX, y - 6, 0, 0, C_TXT, 0, false, in.fs, 0, tg[0]); add(1, tagX, y + 7, 0, 0, C_TXT, 0, false, in.fs, 0, tg[1]); }

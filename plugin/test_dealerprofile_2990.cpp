@@ -323,7 +323,7 @@ int main(int argc, char** argv)
     { std::string d = UP; mkdir(d.c_str(), 0700); }
     for (const char* n : { "MenthorQLevels.csv", "LRA-Levels-ES.csv", "LRA-Touch-ES.csv" }) put(n, slurp(D + "/" + n));
     {   const std::string src = slurp("DealerProfile.cpp"), lp = slurp("LimitProfile.cpp"); const std::string sv = std::string("p->setVersion(\"") + DP_VERSION + "\")";
-        check(src.find(sv) != std::string::npos && lp.find(sv) != std::string::npos && std::string(dprset::PLUGIN_VERSION) == std::string(DP_VERSION) && std::string(DP_VERSION) == "2.99.7", std::string("versions agree: ") + DP_VERSION); }
+        check(src.find(sv) != std::string::npos && lp.find(sv) != std::string::npos && std::string(dprset::PLUGIN_VERSION) == std::string(DP_VERSION) && std::string(DP_VERSION) == "2.99.8", std::string("versions agree: ") + DP_VERSION); }
     dpGHoldSec() = 0; dpaudit::statusMinGapSec() = 0;
     std::vector<klv::Merged> lv;
     lv.push_back(klv::Merged{ "PWL", 7760.25, false }); lv.push_back(klv::Merged{ "PFL/PDL/S1", 7834.5, false }); lv.push_back(klv::Merged{ "PDH/R2", 7863.25, false });

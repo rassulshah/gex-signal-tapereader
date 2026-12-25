@@ -9,7 +9,7 @@ static int np = 0, nf = 0;
 static void C(bool ok, const std::string& m) { if (ok) np++; else { nf++; std::printf("FAIL %s\n", m.c_str()); } }
 static bool hasText(const olp::Draw& d, const std::string& s) { for (const olp::Item& it : d.items) if (it.k == 1 && it.s == s) return true; return false; }
 int main() {
-    C(std::string(olp::VERSION) == "1.8.0", "OptLeftLogic 1.8.0");
+    C(std::string(olp::VERSION) == "1.9.0", "OptLeftLogic 1.9.0");
     C(olp::C_ZONE_PUT != olp::C_PUT && olp::C_ZONE_CALL != olp::C_CALL, "zone fill fainter than the badge colours");
     // the dealer file: 3655 .. 3670 (the 1.3.0 block below adds 3650 / 3675); the grid at 10:27 (the Rly top) and 10:46
     ovl::Hist H; const char* L[] = {
@@ -92,8 +92,8 @@ int main() {
     C(o.ps >= 0 && o.rows[(size_t)o.ps].k == 3660 && o.cr >= 0 && o.rows[(size_t)o.cr].k == 3665, "PS 3660 (strongest put interest at / below 3663.6), CR 3665 (the most calls in the pullback's 38-100%, 319 v 279 at 3670)");
     C(R(3660).mOI && !R(3670).mOI && R(3660).vOI && R(3655).vOI && !R(3665).vOI && !R(3670).vOI && R(3670).mG && !R(3660).mG, "mOI 3660, V>OI 3660 / 3655 (kept in the data), mG 3670");
     { int a = 0, b = 0, c = 0; double mv = 0; for (const olp::Row& r : o.rows) { a += r.mOI; b += r.mG; c += r.mV; mv = std::max(mv, r.putVol); } C(a == 2 && b == 1 && c == 2 && R(3660).mV && R(3660).putVol == mv && R(3665).mOI && R(3670).mV, "(1.5.5) as the Levels Profile: puts at / below price 3663.6 (mOI, mV 3660), calls above it (mOI 3665: 246, mV 3670: 160), one mG"); }
-    C(olp::tags(R(3660)) == "mV,OI" && olp::tags(R(3670)) == "mV\nmG" && olp::tags(R(3665)) == "mOI" && olp::tags(R(3655)).empty(), "tags: volume and open interest on one strike share a line (16:02 \"mV,OI\"), no V>OI (15:58)");
-    { olp::Row t; t.mV = t.mG = true; olp::Row u; u.mOI = true; olp::Row w; w.mV = w.mOI = w.mG = true; C(olp::tags(t) == "mV\nmG" && olp::tags(u) == "mOI" && olp::tags(w) == "mV,OI\nmG", "tags: two lines at most, all three fit"); }
+    C(olp::tags(R(3660)) == "mV,OI" && olp::tags(R(3670)) == "mV" && olp::tags(R(3665)) == "mOI" && olp::tags(R(3655)).empty(), "tags: volume and open interest on one strike share a line (16:02 \"mV,OI\"), no V>OI (15:58)");
+    { olp::Row t; t.mV = t.mG = true; olp::Row u; u.mOI = true; olp::Row w; w.mV = w.mOI = w.mG = true; C(olp::tags(t) == "mV" && olp::tags(u) == "mOI" && olp::tags(w) == "mV,OI", "(1.9.0) no mG tag, one line"); }
     C(o.zone && std::fabs(o.zLo - 3660) < 1e-9 && std::fabs(o.zHi - 3661.865) < 1e-6, "zone 3660.0 - 3661.9 (PS + 0.5 ATR)");
     // the zone end: the first close under 3660 after the extreme
     { const std::vector<double> cl = { 3660, 3670, 3665, 3662.3, 3663, 3659.9, 3664 };
@@ -121,11 +121,11 @@ int main() {
         auto yo = [](double p) { return (int)std::lround(700 - (p - 7395) * 11); }; auto ka = [](int, int, int, int) { return true; };
         const olp::Draw d = olp::layout(q, yo, ka, 1, 0, 740, 0, ""); C(d.shown == 9 && d.hidden == 0, "all 9 on the chart");
         auto at = [&](const olp::Draw& D, double k0, const char* s0) { for (const olp::Item& it : D.items) if (it.k == 1 && it.s == s0 && std::abs(it.t - yo(k0 + 1)) < 10) return true; return false; };
-        C(at(d, 7415, "mV,OI") && at(d, 7415, "mG") && at(d, 7435, "mOI") && at(d, 7430, "mV") == false && at(d, 7425, "mV"), "7415 mV,OI + mG; calls above price: mV 7425, mOI 7435");
+        C(at(d, 7415, "mV,OI") && !at(d, 7415, "mG") && at(d, 7435, "mOI") && at(d, 7430, "mV") == false && at(d, 7425, "mV"), "7415 mV,OI, no mG (1.9.0); calls above price: mV 7425, mOI 7435");
         int wide = 0; for (const olp::Item& it : d.items) if (it.k == 0 && it.col == olp::C_PUT) wide = std::max(wide, it.r - 7); C(wide == olp::BAR_W, "the 7415 puts bar fills the scale (" + std::to_string(wide) + ")");
         auto y2 = [](double p) { return (int)std::lround(700 - (p - 7418) * 20); };   // zoomed in: 7420 .. 7440 only
         const olp::Draw z = olp::layout(q, y2, ka, 1, 0, 740, 0, ""); int w2 = 0; for (const olp::Item& it : z.items) if (it.k == 0 && it.r <= 7 + olp::BAR_W + 2 && it.b - it.t <= olp::BAR_H && (it.col == olp::C_CALL || it.col == olp::C_PUT)) w2 = std::max(w2, it.r - 7);
-        C(z.shown == 5 && z.hidden == 4 && w2 == olp::BAR_W && hasText(z, "mG"), "zoomed in: the marks and the scale follow the strikes on screen (" + std::to_string(w2) + ")");
+        C(z.shown == 5 && z.hidden == 4 && w2 == olp::BAR_W && !hasText(z, "mG"), "zoomed in: the marks and the scale follow the strikes on screen (" + std::to_string(w2) + ")");
         olp::Out n = q; n.price = NAN; const olp::Marks m = olp::marksOf(n, { 0, 1, 2, 99, -1 }); C(m.moiP < 0 && m.moiC == 0 && m.mvC == 2 && m.mg == 2, "no price: the wave's side; row numbers out of range are left out");
         const olp::Marks e = olp::marksOf(q, {}); C(e.mx == 0 && !e.oi(-1) && !e.v(-1) && !e.g(-1), "no rows: no marks"); }
     // (1.3.0) a down wave: CR = the most call interest between the 38.2% retracement (up from the low) and the start, at / above price;
@@ -167,7 +167,7 @@ int main() {
     auto yOf = [](double p) { return (int)std::lround(600 - (p - 3640) * 12); };   // 12 px a point
     const olp::Draw d = olp::layout(o, yOf, [](int, int, int, int) { return true; }, 1, 0, 700, 0x00000000, "");
     C(d.ok && d.shown == 4 && d.l == 1 && d.r == 191, "4 rows shown in a 190 px column");
-    C(hasText(d, "Options") && hasText(d, "since 10:27 AM") && !hasText(d, "885") && hasText(d, "PS") && hasText(d, "1.6x") && hasText(d, "CR") && hasText(d, "mV,OI") && !hasText(d, "V>OI") && hasText(d, "mG") && hasText(d, "3660"), "header, no number, badges, tags, strike");
+    C(hasText(d, "Options") && hasText(d, "since 10:27 AM") && !hasText(d, "885") && hasText(d, "PS") && hasText(d, "1.6x") && hasText(d, "CR") && hasText(d, "mV,OI") && !hasText(d, "V>OI") && !hasText(d, "mG") && hasText(d, "3660"), "header, no number, badges, tags, strike");
     {   int yb = -1, yr = -1; for (const olp::Item& it : d.items) if (it.k == 1) { if (it.s == "PS") yb = it.t; if (it.s == "1.6x") yr = it.t; }
         C(yb > 0 && yr == yb + 16, "the ratio under the PS badge (10:31 \"put the ratio below the PS badge\")"); }
     {   olp::Out x = o; x.src = "SPX"; const olp::Draw ds = olp::layout(x, yOf, [](int, int, int, int) { return true; }, 1, 0, 700, 0, "");   // (2026-12-22) the index chain is named
