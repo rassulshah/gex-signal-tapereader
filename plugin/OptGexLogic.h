@@ -1,6 +1,9 @@
-// OptGexLogic.h 1.3.0 (2026-12-25, lsOptionsProfile 3.10.0: ES / NQ in contracts of the future; 1.2.0, 2026-12-24, lsOptionsProfile 3.9.0: every market has the column; 1.1.0, lsOptionsProfile 3.8.1: stays on after the close with MenthorQ's last reading, Rassul 17:46 / 17:48 CT "ok lets add this"; 1.0.0: lsOptionsProfile 3.8.0): the "GEX" column behind the volume bars of the ES Options Profile - the market makers' net GEX at every SPX strike.
+// OptGexLogic.h 1.3.1 (2026-12-25, lsOptionsProfile 3.10.1: per 5 points on ES, 10 on NQ; 1.3.0, lsOptionsProfile 3.10.0: ES / NQ in contracts of the future; 1.2.0, 2026-12-24, lsOptionsProfile 3.9.0: every market has the column; 1.1.0, lsOptionsProfile 3.8.1: stays on after the close with MenthorQ's last reading, Rassul 17:46 / 17:48 CT "ok lets add this"; 1.0.0: lsOptionsProfile 3.8.0): the "GEX" column behind the volume bars of the ES Options Profile - the market makers' net GEX at every SPX strike.
 // Rassul 2026-12-24: 16:44 CT "now for spx i wnat to create a secone column behingd the bars that have net gex and net vex for the level", "use the prism mm model"; 16:46 "pointed toward price
 // whetehr it is postive value or negative"; 16:50 "1 coll"; 16:51 "make them the same height as the volume bars"; 16:53 "lets first try only net gex"; 16:55 "add the number labels".
+//   1.3.1    Rassul 2026-12-25 08:11 CT "i think yes, but can you double check with chatgpt and gemini" (per 5 points on ES, 10 on NQ = one strike to the next, instead of per point): the same number x 5 (x 10).
+//            ChatGPT: per 5; Gemini: per 1 (gamma changes near expiry). Measured by repricing 18 SPX readings of 12-22 .. 12-24: strikes within 5 points of price are 0-10% off, 5-10 points 3-25% (40% in
+//            the last 30 minutes); further away the strike's own amount is bigger (1.2-4x past 15 points) and the number grows as price comes closer
 //   1.3.0    Rassul 2026-12-25 07:36 CT "in the gex column, can you determine the amount the mm will have to hedge instead. for example , on the positive gamma , can you indicate the amount of
 //            contracts the market maker will have to buy at that price", 07:48 "just goto this strike version", 07:53 "shouldn't we be consistent with menthorq": ES and NQ show MenthorQ's own number
 //            of the strike as contracts of the future for a 1-point move: net GEX $ / (50 ES, 20 NQ x price). MenthorQ's GEX is $ of delta per 1.00 of the index, one future is 50 (20) x price $
@@ -26,7 +29,7 @@
 
 namespace ogx {
 
-static const char* const VERSION = "1.3.0";
+static const char* const VERSION = "1.3.1";
 static const int W = 90, HEAD_H = 22, BAR_X = 6, BAR_MAX = 34, BAR_H = 6, TXT_H = 15, PAD_R = 5;
 static const long long MAX_AGE = 12 * 60, MAX_AGE_NQ = 25 * 60, KEEP = 6 * 86400;
 static const unsigned C_PUT_DIM = 0x00338A55, C_CALL_DIM = 0x00B04545;   // as the 30 min column's weak numbers
@@ -83,12 +86,14 @@ inline std::string numText(double m)   // $ millions, written as MenthorQ's own 
 
 // (1.3.0) ES / NQ: dollars of delta in one future per 1.00 of its price; 0 = the market keeps its GEX in dollars
 inline double pointValue(const std::string& mkt) { return mkt == "ES" ? 50 : mkt == "NQ" ? 20 : 0; }
-// the feed ($ millions of net GEX) as contracts per point the market makers trade when price gets to the strike, + = buy; empty = no price
+// (1.3.1) the move the contracts are for: one strike to the next
+inline int movePts(const std::string& mkt) { return mkt == "ES" ? 5 : mkt == "NQ" ? 10 : 1; }
+// the feed ($ millions of net GEX) as contracts per pts points the market makers trade when price gets to the strike, + = buy; empty = no price
 inline double sidePrice(double was, double px, const std::string& mkt) { return std::isfinite(was) && was > 0 && std::fabs(px - was) <= (mkt == "NQ" ? 4.0 : 1.0) ? was : px; }   // (review) the price the sides are taken from
-inline Feed contractsOf(const Feed& G, double off, double price, double mult, double side = 0)
+inline Feed contractsOf(const Feed& G, double off, double price, double mult, double side = 0, int pts = 1)
 {   if (!(side > 0)) side = price;
-    Feed F; if (!G.ok() || !std::isfinite(price) || price <= 0 || !(mult > 0)) return F; F = G;
-    for (std::pair<double, double>& q : F.v) { const double n = q.second * 1e6 / (mult * price); q.second = q.first + off > side ? -n : n; }
+    Feed F; if (!G.ok() || !std::isfinite(price) || price <= 0 || !(mult > 0) || pts < 1) return F; F = G;
+    for (std::pair<double, double>& q : F.v) { const double n = q.second * 1e6 * pts / (mult * price); q.second = q.first + off > side ? -n : n; }
     return F;
 }
 inline std::string contractsText(double v)   // +336  -4  0  +1,250  +12.5K
@@ -101,7 +106,7 @@ inline std::string contractsText(double v)   // +336  -4  0  +1,250  +12.5K
 
 // off = the contract offset of the chart (as the profile's strikes); keep / parts = the HOD / LOD table
 inline olp::Draw column(const Feed& F, double off, const std::function<int(double)>& yOf, const std::function<bool(int, int, int, int)>& keep, int L, int top, int bot, unsigned bg,
-                        const std::function<std::vector<std::vector<int> >(int, int, int, int)>& parts, int fs = 10, bool dim = false, bool con = false)   // (1.3.0) con = the feed is contractsOf()
+                        const std::function<std::vector<std::vector<int> >(int, int, int, int)>& parts, int fs = 10, bool dim = false, int con = 0)   // (1.3.1) con = the feed is contractsOf() this many points, 0 = dollars
 {
     const double zero = con ? 0.5 : 0.0005; olp::Draw d; d.l = L; d.r = L + W; if (!F.ok()) { d.why = "no net GEX"; return d; } if (bot - top < HEAD_H + 60) { d.why = "pane too short"; return d; }
     auto rect = [&](int l, int t, int r, int b, unsigned c) { if (r <= l || b <= t) return; olp::Item i; i.k = 0; i.l = l; i.t = t; i.r = r; i.b = b; i.col = i.fill = c; d.items.push_back(i); };
@@ -109,7 +114,7 @@ inline olp::Draw column(const Feed& F, double off, const std::function<int(doubl
     auto rule = [&](int l, int t, int r, int b) { olp::Item s; s.k = 2; s.l = l; s.t = t; s.r = r; s.b = b; s.col = olp::C_SEP; d.items.push_back(s); };
     for (const std::vector<int>& q : parts(L, top, L + W, bot)) if (q.size() == 4) rect(q[0], q[1], q[2], q[3], bg);
     for (const std::vector<int>& q : parts(L + W, top, L + W + 1, bot)) if (q.size() == 4 && q[3] > q[1]) rule(L + W, q[1], L + W, q[3] - 1);
-    if (keep(L, top, L + W, top + HEAD_H)) { text(L + W / 2, top + 10, con ? "MM per pt" : "GEX", dim ? olp::C_MUT : olp::C_TXT, true, 2); rule(L, top + HEAD_H - 1, L + W - 1, top + HEAD_H - 1); }
+    if (keep(L, top, L + W, top + HEAD_H)) { text(L + W / 2, top + 10, con ? "MM " + std::to_string(con) + " pts" : std::string("GEX"), dim ? olp::C_MUT : olp::C_TXT, true, 2); rule(L, top + HEAD_H - 1, L + W - 1, top + HEAD_H - 1); }
     struct P { int y; double v; }; std::vector<P> p; double mx = 0;
     for (const std::pair<double, double>& q : F.v) { const int y = yOf(q.first + off); if (y < top + HEAD_H + 9 || y > bot - 9 || !keep(L, y - 8, L + W, y + 8)) { ++d.hidden; continue; } p.push_back(P{ y, q.second }); mx = std::max(mx, std::fabs(q.second)); }
     std::stable_sort(p.begin(), p.end(), [](const P& a, const P& b) { return std::fabs(a.v) > std::fabs(b.v); });   // the biggest first: with no room for all, they are the ones that stay
