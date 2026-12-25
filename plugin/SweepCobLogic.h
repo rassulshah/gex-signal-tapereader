@@ -45,7 +45,7 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.21.1";   // 2.21.1 (20:50 CT "lets turn it back for BO and CBO", picked "Undo tonight's rule 5") the first breakout after a sweep without the daily chip is not drawn again. 2.21.0 (Rassul 2026-12-24 20:16 CT "yes" to fixing the 4-hour key levels before the restart) a higher time frame chart takes ONH / ONL, LonHI / LonLO, AsiaHI / AsiaLO, PDH / PDL from the 3-minute chart of the same contract (KeyLvPost.h: LRA_KLV_<SYMBOL>, kept in SweepCob\\keylv-<SYMBOL>.txt) instead of from its own candles; a day the 3-minute chart never saw shows none of them; an overnight pivot names no level that was still being made. (20:23 CT "modify rule 5 to include It's the first breakout after that sweep") the first breakout after a key level sweep is a BO / BD when the daily chip is not its way (it was not drawn). Before:
+static const char* const VERSION = "2.21.2";   // 2.21.2 (21:02 CT "i want to turn it back where CBO requires the Daily otherwise its just a BO") the 2.21.0 rule again: the first breakout after a sweep without the daily chip is a BO / BD. 2.21.1 (20:50 CT "lets turn it back for BO and CBO", picked "Undo tonight's rule 5") the first breakout after a sweep without the daily chip is not drawn again. 2.21.0 (Rassul 2026-12-24 20:16 CT "yes" to fixing the 4-hour key levels before the restart) a higher time frame chart takes ONH / ONL, LonHI / LonLO, AsiaHI / AsiaLO, PDH / PDL from the 3-minute chart of the same contract (KeyLvPost.h: LRA_KLV_<SYMBOL>, kept in SweepCob\\keylv-<SYMBOL>.txt) instead of from its own candles; a day the 3-minute chart never saw shows none of them; an overnight pivot names no level that was still being made. (20:23 CT "modify rule 5 to include It's the first breakout after that sweep") the first breakout after a key level sweep is a BO / BD when the daily chip is not its way (it was not drawn). Before:
 // was static const char* const VERSION = "2.20.0";   // 2.20.0 (Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") the 3-hour frame is 4 hours everywhere (aln::HTF_P): lsPriceWaveHTF on a 240-minute chart shows its pullback tests and posts its P / LPoc to the 3-minute chart ("4H P"), the timeline for lsCobSignal; R1 / R2 / S1 / S2 from 4-hour candles; the Buy / Sell / R after a test closes past its candle's own volume POC again (RangeRLogic 1.5.0, 19:32 CT "a close above the bars poc")
 // was static const char* const VERSION = "2.19.1";   // 2.19.1 (Rassul 2026-12-24 18:46 / 18:48 CT "we have rules for BO and BD that are differnt right", "yes.. take it off Boand BD"): a BO / BD goes by its own rules alone (the swing, the range, the VWAP or the hourly colour), the daily chip only for CBO / CBD, Cob, SR, Rly; 18:49 "remove stop runs from the signals, we will only have cob CBO and Rly there" (CobBoxLogic 1.23.0)
 // was static const char* const VERSION = "2.19.0";   // 2.19.0 (Rassul 2026-12-24 17:06 CT "change the sort from rs to trend") the strip at the top: 3 green chips left, 3 red chips right (CobBoxLogic 1.22.0)
@@ -1020,8 +1020,8 @@ static const long long BRK_PIV_AGE = 6 * 3600;   // a pivot from the previous se
 // level , it doenst need to be above vwap and it is labeled CBO instead of BO", 13:35 "go")
 //   BO  = a closed GREEN candle that trades over the last confirmed swing high (a wick counts), with a bigger range than the
 //         candle before, closing above the Session VWAP; one per swing high (the first candle that passes). BD = the mirror (red, the swing low, under the VWAP).
-//         (2.17.0) instead of the VWAP: the hourly rotation its way
-//   CBO / CBD = that first break after a swept key level (brkTurn, the Cob's level rule) with the daily chip its way (no VWAP / hourly); without the daily it is not drawn. The next break of that move is a BO / BD.
+//         (2.17.0, 2.21.2) instead of the VWAP: the hourly rotation its way, or the first break after a turn that swept a key level
+//   CBO / CBD = that first break after a swept key level (brkTurn, the Cob's level rule) with the daily chip its way; without the daily it is a BO / BD. The next break of that move is a BO / BD.
 // Judged only with what was known at that candle's close.
 inline std::string cobKey(const Wave& w);
 struct BrkTurn { int org = -1; std::string lv; };
@@ -1056,15 +1056,15 @@ inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr
         const Pv& k = pv[(size_t)pi];
         if (ses && E.cls[(size_t)k.bar].sess != E.cls[(size_t)i].sess && b.t - E.B[(size_t)k.bar].t >= BRK_PIV_AGE) continue;
         if (!(side > 0 ? b.h > k.px : b.l < k.px)) continue;   // (review 1) his words, nothing more: the first candle that passes them all, also when a smaller candle went through the swing before it
-        BrkTurn t = brkTurn(*V, k.w, side, i); int& turn = side > 0 ? turnHi : turnLo; const bool cbo = t.org >= 0 && t.org != turn;
+        BrkTurn t = brkTurn(*V, k.w, side, i); int& turn = side > 0 ? turnHi : turnLo; const bool first = t.org >= 0 && t.org != turn, cbo = first && (!day || dailyOk(E, i, side));   // first = the first break after a turn that swept a key level
         const double vw = vok ? E.VW[(size_t)i] : 0.0; const bool vwOk = vw > 0 && (side > 0 ? b.c > vw : b.c < vw);
         // (2.17.0, Rassul 2026-12-23 14:56 CT "Right now the Bo requires VWAP but we can have an alternative which is the hourly rotation with favorable close like we had before") the VWAP OR
         // the hourly colour at that candle (hrShow: the hourly rotation AND the close on the right side of the 3-candle hourly average); neither = no BO / BD
         // (2.19.1, Rassul 2026-12-24 18:48 CT "take it off Boand BD"; 2.17.8 - 2.19.0: all four) only a CBO / CBD needs the daily chip its way; one against it is not drawn but is that turn's first break all the same, so the next one is a BO / BD, exactly the BO / BD there would be without the chip
-        // (2.21.1, 20:50 CT "lets turn it back for BO and CBO") as in 2.19.1; 2.21.0 (20:23 CT, never on a chart) drew it as a BO / BD: 97 of 227 (43%) against 51% for the others
-        if (cbo && day && !dailyOk(E, i, side)) { (side < 0 ? usedLo : usedHi) = pi; turn = t.org; continue; }
-        if (!cbo && !vwOk) { if (!BRK_HR) continue; if (!hrd) { hr = hrTimelineOf(E); hrd = true; } if (!hrShow(hr, b.t, side)) continue; }
-        (side < 0 ? usedLo : usedHi) = pi; if (cbo) turn = t.org;
+        // (2.21.2, Rassul 2026-12-24 21:02 CT "i want to turn it back where CBO requires the Daily otherwise its just a BO"; 20:23 CT "modify rule 5 to include It's the first breakout after that sweep"): the first break after
+        // a sweep is a CBO / CBD with the daily chip its way, else a BO / BD (rule 5 = the VWAP, or the hourly, or that). 2.19.1 - 2.20.0, 2.21.1: without the daily chip it was not drawn
+        if (!first && !vwOk) { if (!BRK_HR) continue; if (!hrd) { hr = hrTimelineOf(E); hrd = true; } if (!hrShow(hr, b.t, side)) continue; }
+        (side < 0 ? usedLo : usedHi) = pi; if (first) turn = t.org;
         BrkSig g; g.bar = i; g.dir = side; g.pivBar = k.bar; g.piv = k.px; g.th = thrustOf(E, i); g.cbo = cbo; if (cbo) { g.org = t.org; g.swept = t.lv; } out.push_back(g); }
     return out;
 }

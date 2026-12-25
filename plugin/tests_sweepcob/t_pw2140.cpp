@@ -19,9 +19,9 @@ static int xhsLines(const mock::Host& h, int y) { int n = 0; for (size_t i = 1; 
     if (a.type == "move" && b.type == "line" && b.pen == (COLOR)SWC_C_XHS && a.y == y && b.y == y && a.x <= h.paneLeft + 1 && b.x >= h.paneRight - 1) ++n; } return n; }
 static std::string rd(const char* p) { std::ifstream f(p, std::ios::binary); std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); return s; }
 int main() {
-    chk(std::string(swc::VERSION) == "2.21.1", "Price Wave 2.21.1");
-    {   const std::string src = rd("../SweepCob.cpp"); size_t n = 0, p = 0; while ((p = src.find("p->setVersion(\"2.21.1\")", p)) != std::string::npos) { ++n; ++p; }
-        chk(n == 6, "the six builds say 2.21.1 (" + std::to_string(n) + ")"); }
+    chk(std::string(swc::VERSION) == "2.21.2", "Price Wave 2.21.2");
+    {   const std::string src = rd("../SweepCob.cpp"); size_t n = 0, p = 0; while ((p = src.find("p->setVersion(\"2.21.2\")", p)) != std::string::npos) { ++n; ++p; }
+        chk(n == 6, "the six builds say 2.21.2 (" + std::to_string(n) + ")"); }
     const std::string root = "pw2140_tmp"; mkdir(root.c_str(), 0755); mkdir((root + "/InvestorRT").c_str(), 0755); mkdir((root + "/InvestorRT/rtx").c_str(), 0755); mkdir((root + "/InvestorRT/rtx/lsFlexLevels").c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
     mock::Host es; es.symbol = "ESH7"; es.root = "ES"; es.chart = "es3"; es.seconds = 180; es.tick = 0.25f; es.barW = 3; mock::current = &es;

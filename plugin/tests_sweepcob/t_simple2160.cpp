@@ -35,20 +35,20 @@ static std::set<Sig> ref(const swc::Engine& E) {
             if (q.dir != d) { if (q.e < i) continue; int lo = q.s + 1; for (int a = q.s + 1; a <= i; ++a) if (d > 0 ? E.B[(size_t)a].l < E.B[(size_t)lo].l : E.B[(size_t)a].h > E.B[(size_t)lo].h) lo = a; if (lo >= i) continue; q.dir = d; q.s = lo; q.e = i + 1; q.conf = i; }   // the leg against it had not ended yet
             if (q.e > i) { double x = d > 0 ? -1e300 : 1e300; for (int a = q.s + 1; a <= i; ++a) { const double y = d > 0 ? E.B[(size_t)a].h : E.B[(size_t)a].l; if (d > 0 ? y > x : y < x) { x = y; q.e = a; } } }
             q.conf = q.conf < 0 ? i : std::min(q.conf, i); q.lv = V.sweptBy(q); if (!q.lv.empty() && !swc::cobKey(q).empty()) { org = q.s; lv = swc::cobKey(q); } }
-        const bool cbo = org >= 0 && org != turn[d]; if (cbo && E.dayGate) { int dy = 0, h3 = 0; swc::dhAt(E, i, dy, h3); if (dy != d) { used.insert(k); turn[d] = org; continue; } }   // (2.19.1, 18:48 CT "take it off Boand BD") the daily chip its way: a CBO / CBD only
-        const double vw = E.VW[(size_t)i]; if (!cbo && !(vw > 0 && (d > 0 ? b.c > vw : b.c < vw)) && !swc::hrShow(HR, b.t, d)) continue;   // (2.17.0) the VWAP or the hourly colour
-        used.insert(k); if (cbo) turn[d] = org; o.insert(std::make_tuple(i, d, L, cbo, cbo ? lv : std::string())); }
+        const bool first = org >= 0 && org != turn[d]; bool cbo = first; if (first && E.dayGate) { int dy = 0, h3 = 0; swc::dhAt(E, i, dy, h3); cbo = dy == d; }   // (2.19.1, 18:48 CT "take it off Boand BD") the daily chip its way: a CBO / CBD only; (2.21.0, 20:23 CT "modify rule 5 to include It's the first breakout after that sweep") without it: a BO / BD
+        const double vw = E.VW[(size_t)i]; if (!first && !(vw > 0 && (d > 0 ? b.c > vw : b.c < vw)) && !swc::hrShow(HR, b.t, d)) continue;   // (2.17.0) the VWAP or the hourly colour
+        used.insert(k); if (first) turn[d] = org; o.insert(std::make_tuple(i, d, L, cbo, cbo ? lv : std::string())); }
     return o; }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.21.1", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.21.2", std::string("Price Wave ") + swc::VERSION);
     struct Fx { const char* f; const char* m; double tick; } FX[4] = { { "es3m_align_1211.txt", "ES", 0.25 }, { "eu3m_1216.txt", "EU", 0.00005 }, { "cl3m_1211_1218.txt", "CL", 0.01 }, { "hg3m_1211_1218.txt", "HG", 0.0005 } };
     int nrAll = 0, nDay = 0;
     for (const Fx& fx : FX) { const std::string M = std::string(fx.m) + ": ";
         std::vector<swc::Bar> B = bars(fx.f); if (B.size() > 4500) B.erase(B.begin(), B.end() - 4500); swc::Engine E; E.setMarket(fx.m, fx.tick, 180); for (const auto& b : B) E.addBar(b);
         {   // (2.17.9, Rassul 2026-12-24 10:18 CT "the starting point will be the dly rotaion chip") with the daily first: the same rules, only the candles with the daily chip their way
             const swc::Engine Q = swc::liveView(E, nullptr); const auto R1 = ref(E), G1 = set(Q.brk); int against = 0; int boAg = 0; std::set<std::pair<int, int> > bG, bN; for (const auto& g : Q.brk) { int a = 0, h3 = 0; swc::dhAt(E, g.bar, a, h3); if (g.cbo) against += a != g.dir; else { boAg += a != g.dir; bG.insert(std::make_pair(g.bar, g.dir)); } }
-            { swc::Engine N = E; N.dayGate = false; int cN = 0, cG = 0; for (const auto& g : swc::liveView(N, nullptr).brk) { if (g.cbo) ++cN; else bN.insert(std::make_pair(g.bar, g.dir)); } for (const auto& g : Q.brk) cG += g.cbo; chk(bG == bN && boAg > 0 && cG <= cN, M + "(2.19.1) the BO / BD are the same with and without the daily chip (" + std::to_string(bG.size()) + ", " + std::to_string(boAg) + " of them not with it); CBO / CBD " + std::to_string(cG) + " of " + std::to_string(cN)); }
+            { swc::Engine N = E; N.dayGate = false; int cN = 0, cG = 0; for (const auto& g : swc::liveView(N, nullptr).brk) { int a = 0, h3 = 0; swc::dhAt(E, g.bar, a, h3); if (g.cbo) ++cN; if (!g.cbo || a != g.dir) bN.insert(std::make_pair(g.bar, g.dir)); } for (const auto& g : Q.brk) cG += g.cbo; chk(bG == bN && boAg > 0 && cG <= cN, M + "(2.21.0) the BO / BD = those without the daily chip + the first breakouts after a sweep it is not with (" + std::to_string(bG.size()) + ", " + std::to_string(boAg) + " of them not with it); CBO / CBD " + std::to_string(cG) + " of " + std::to_string(cN)); }
              for (const auto& w : Q.W) if (w.cob) { int a = 0, h3 = 0; swc::dhAt(E, w.conf, a, h3); against += a != w.dir; }
             nDay += (int)G1.size(); chk(G1 == R1 && against == 0, M + "with the daily chip for the CBO: " + std::to_string(G1.size()) + " breakouts = his words, " + std::to_string(against) + " CBO / Cob against it"); }
         E.dayGate = false;   // the rest: the other rules on their own (the files hold about 10 days, the first 8 have no daily chip yet)
