@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.20.0";   // 2.20.0 (Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") the 3-hour frame is 4 hours everywhere (aln::HTF_P): lsPriceWaveHTF on a 240-minute chart shows its pullback tests and posts its P / LPoc to the 3-minute chart ("4H P"), the timeline for lsCobSignal; R1 / R2 / S1 / S2 from 4-hour candles; the Buy / Sell / R after a test closes past its candle's own volume POC again (RangeRLogic 1.5.0, 19:32 CT "a close above the bars poc")
+static const char* const VERSION = "2.21.0";   // 2.21.0 (Rassul 2026-12-24 20:16 CT "yes" to fixing the 4-hour key levels before the restart) a higher time frame chart takes ONH / ONL, LonHI / LonLO, AsiaHI / AsiaLO, PDH / PDL from the 3-minute chart of the same contract (KeyLvPost.h: LRA_KLV_<SYMBOL>, kept in SweepCob\\keylv-<SYMBOL>.txt) instead of from its own candles; a day the 3-minute chart never saw shows none of them; an overnight pivot names no level that was still being made. (20:23 CT "modify rule 5 to include It's the first breakout after that sweep") the first breakout after a key level sweep is a BO / BD when the daily chip is not its way (it was not drawn). Before:
+// was static const char* const VERSION = "2.20.0";   // 2.20.0 (Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") the 3-hour frame is 4 hours everywhere (aln::HTF_P): lsPriceWaveHTF on a 240-minute chart shows its pullback tests and posts its P / LPoc to the 3-minute chart ("4H P"), the timeline for lsCobSignal; R1 / R2 / S1 / S2 from 4-hour candles; the Buy / Sell / R after a test closes past its candle's own volume POC again (RangeRLogic 1.5.0, 19:32 CT "a close above the bars poc")
 // was static const char* const VERSION = "2.19.1";   // 2.19.1 (Rassul 2026-12-24 18:46 / 18:48 CT "we have rules for BO and BD that are differnt right", "yes.. take it off Boand BD"): a BO / BD goes by its own rules alone (the swing, the range, the VWAP or the hourly colour), the daily chip only for CBO / CBD, Cob, SR, Rly; 18:49 "remove stop runs from the signals, we will only have cob CBO and Rly there" (CobBoxLogic 1.23.0)
 // was static const char* const VERSION = "2.19.0";   // 2.19.0 (Rassul 2026-12-24 17:06 CT "change the sort from rs to trend") the strip at the top: 3 green chips left, 3 red chips right (CobBoxLogic 1.22.0)
 // was static const char* const VERSION = "2.18.0";   // 2.18.0 (Rassul 2026-12-24 10:59 - 11:03 CT "there needs to be a close above the dnpivot high unless the dnpivot is a green bar which closes above the prior bar high", "keep the zig zag gray untill the rotaiton is confirmed. the chip for the dly will just be \"-\""): the daily, 4-hour and 30-minute chips = the newest ZigZag leg, "-" until a close confirms it (legWalk); the daily chart's ZigZag grey until then; no flip on a 3-minute close
@@ -347,6 +348,20 @@ struct Engine {
     std::vector<signed char> rotC;   // (2.0.6) rotC[i] = the confirmed 3-bar rotation when candle i CLOSED (+1 up, -1 down, 0 none) - B.size() - 1 entries (the newest candle: rotAt now)
     int rotD = 0, rotS = -1;   // (2.0.4) in a liveView() copy: the confirmed rotation (d / start, which liveView clears) - see rotAt
     double cobDr = COB_DR, lvpDr = LVP_DR; bool scan = false;
+    // (2.21.0, Rassul 2026-12-24 20:16 CT "yes" to fixing the 4-hour key levels) a higher time frame chart's candles are too big for the levels of a part of a session (PDH right on 57 of 239
+    // sessions on 4 hours): the 3-minute chart's own values (the host reads its post / file, KeyLvPost.h; kept across reset()); a session it does not know shows none of them on a chart
+    // over 1 hour, a 30 / 60-minute chart keeps its own. Null = as before (the other indicators, the tests)
+    std::shared_ptr<const std::map<long, std::map<std::string, double> > > L3;
+    static bool sesLv(const std::string& n) { return n == "ONH" || n == "ONL" || n == "LonHI" || n == "LonLO" || n == "AsiaHI" || n == "AsiaLO" || n == "PDH" || n == "PDL"; }
+    void fix3(long sess, std::map<std::string, double>& m) const {
+        const auto it = L3->find(sess); if (it == L3->end() && perSec <= 3600) return;
+        if (perSec > 3600) for (auto k = m.begin(); k != m.end();) if (sesLv(k->first)) k = m.erase(k); else ++k;   // (review 4) a 30 / 60-minute chart keeps its own where the 3-minute chart knows only some
+        if (it != L3->end()) for (const auto& kv : it->second) if (sesLv(kv.first)) m[kv.first] = kv.second; }
+    // (2.21.0) the part of the session that makes the level is over before candle i ends: a trade past the level is then one after it (all before is in the level itself)
+    bool lvOver(const std::string& n, int i) const {
+        const bool on = n == "ONH" || n == "ONL", lon = n == "LonHI" || n == "LonLO", as = n == "AsiaHI" || n == "AsiaLO"; if (!on && !lon && !as) return true;
+        if (i < 0 || i >= (int)cls.size()) return true; const svl::Cls& q = cls[(size_t)i]; if (q.startSec >= 17 * 3600) return false;
+        return q.startSec + perSec > (on ? openMin * 60 : lon ? std::min(openMin, 450) * 60 : 2 * 3600); }
     bool dayGate = true;      // (2.17.8) the daily chip first (dailyOk); false = the signals without it (tests of the other rules)
     bool cobHtfOn = true;   // (2.12.6) the Cob filter (cobHtfFilter) in liveView; false = every Cob drawn as before (tests of other rules)
     // (2.7.0, Rassul 2026-12-17 21:05-21:09 CT HG 7:48 PM "why isn't this a cob", "yes") overnight Cobs: an origin before the RTH open counts the session
@@ -466,6 +481,7 @@ struct Engine {
         std::string out;
         for (int q = 0; q < 7; ++q) { const char* nm = low ? LO[q] : HI[q]; const std::map<std::string, double>::const_iterator v = it->second.find(nm);
             if (v == it->second.end() || !std::isfinite(v->second)) continue; const double x = v->second;
+            if (htf() && !lvOver(nm, e)) continue;   // (2.21.0) as rlyBroke (1.69.6): a level still being made
             const bool beyond = low ? b.l < x - eps : b.h > x + eps, back = low ? (b.c > x || c2 > x) : (b.c < x || c2 < x);
             if (beyond && back) { if (!out.empty()) out += "/"; out += nm; } }
         return out;
@@ -710,6 +726,7 @@ struct Engine {
             std::map<std::string, double>& m = L[c.sess];
             const std::vector<klv::Level> lv = klv::compute(K, perSec, openMin, closeMin, tick);
             for (const klv::Level& x : lv) m[x.code] = x.price;
+            if (htf() && L3) fix3(c.sess, m);   // (2.21.0)
             while (L.size() > 40) L.erase(L.begin());
         }
         const int j = (int)B.size() - 1;
@@ -1003,8 +1020,9 @@ static const long long BRK_PIV_AGE = 6 * 3600;   // a pivot from the previous se
 // level , it doenst need to be above vwap and it is labeled CBO instead of BO", 13:35 "go")
 //   BO  = a closed GREEN candle that trades over the last confirmed swing high (a wick counts), with a bigger range than the
 //         candle before, closing above the Session VWAP; one per swing high (the first candle that passes). BD = the mirror (red, the swing low, under the VWAP).
-//   CBO / CBD = the same candle without the VWAP rule: the first one after a turn that swept a key level (brkTurn, the Cob's level rule). The next break of that move is a BO / BD again.
-// Judged only with what was known at that candle's close. No hourly colour and no wave size (2.12.9 - 2.15.3: the hourly, or a 1.8x wave with a close past the VWAP).
+//         (2.17.0, 2.21.0) instead of the VWAP: the hourly rotation its way, or the first break after a turn that swept a key level
+//   CBO / CBD = that first break after a swept key level (brkTurn, the Cob's level rule) with the daily chip its way; without the daily it is a BO / BD. The next break of that move is a BO / BD.
+// Judged only with what was known at that candle's close.
 inline std::string cobKey(const Wave& w);
 struct BrkTurn { int org = -1; std::string lv; };
 // the latest turn of side d, from the one that made the broken swing (wave k of V, ending at that swing) up to candle i, whose origin swept a key level; the wave holding candle i is cut there
@@ -1038,14 +1056,15 @@ inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr
         const Pv& k = pv[(size_t)pi];
         if (ses && E.cls[(size_t)k.bar].sess != E.cls[(size_t)i].sess && b.t - E.B[(size_t)k.bar].t >= BRK_PIV_AGE) continue;
         if (!(side > 0 ? b.h > k.px : b.l < k.px)) continue;   // (review 1) his words, nothing more: the first candle that passes them all, also when a smaller candle went through the swing before it
-        BrkTurn t = brkTurn(*V, k.w, side, i); int& turn = side > 0 ? turnHi : turnLo; const bool cbo = t.org >= 0 && t.org != turn;
+        BrkTurn t = brkTurn(*V, k.w, side, i); int& turn = side > 0 ? turnHi : turnLo; const bool first = t.org >= 0 && t.org != turn, cbo = first && (!day || dailyOk(E, i, side));   // first = the first break after a turn that swept a key level
         const double vw = vok ? E.VW[(size_t)i] : 0.0; const bool vwOk = vw > 0 && (side > 0 ? b.c > vw : b.c < vw);
         // (2.17.0, Rassul 2026-12-23 14:56 CT "Right now the Bo requires VWAP but we can have an alternative which is the hourly rotation with favorable close like we had before") the VWAP OR
         // the hourly colour at that candle (hrShow: the hourly rotation AND the close on the right side of the 3-candle hourly average); neither = no BO / BD
         // (2.19.1, Rassul 2026-12-24 18:48 CT "take it off Boand BD"; 2.17.8 - 2.19.0: all four) only a CBO / CBD needs the daily chip its way; one against it is not drawn but is that turn's first break all the same, so the next one is a BO / BD, exactly the BO / BD there would be without the chip
-        if (cbo && day && !dailyOk(E, i, side)) { (side < 0 ? usedLo : usedHi) = pi; turn = t.org; continue; }
-        if (!cbo && !vwOk) { if (!BRK_HR) continue; if (!hrd) { hr = hrTimelineOf(E); hrd = true; } if (!hrShow(hr, b.t, side)) continue; }
-        (side < 0 ? usedLo : usedHi) = pi; if (cbo) turn = t.org;
+        // (2.21.0, Rassul 2026-12-24 20:23 CT "modify rule 5 to include It's the first breakout after that sweep"): the first break after a sweep is a CBO / CBD with the daily chip its way, else
+        // a BO / BD (rule 5 = the VWAP, or the hourly, or that); 2.19.1 - 2.20.0: without the daily chip it was not drawn at all
+        if (!first && !vwOk) { if (!BRK_HR) continue; if (!hrd) { hr = hrTimelineOf(E); hrd = true; } if (!hrShow(hr, b.t, side)) continue; }
+        (side < 0 ? usedLo : usedHi) = pi; if (first) turn = t.org;
         BrkSig g; g.bar = i; g.dir = side; g.pivBar = k.bar; g.piv = k.px; g.th = thrustOf(E, i); g.cbo = cbo; if (cbo) { g.org = t.org; g.swept = t.lv; } out.push_back(g); }
     return out;
 }
@@ -1777,7 +1796,7 @@ inline std::string rlyBroke(const Engine& E, size_t k) {
         // (1.69.6) a level of a part of the session still running is not swept / broken in that part: ONH / ONL / LonHI / LonLO only by a candle
         // after the overnight session, AsiaHI / AsiaLO only by one from 2:00 CT on (London or later)
         const bool onLv = c.first == "ONH" || c.first == "ONL" || c.first == "LonHI" || c.first == "LonLO", asLv = c.first == "AsiaHI" || c.first == "AsiaLO";
-        auto barOk = [&](int i) { if (!onLv && !asLv) return true; if ((int)E.cls.size() != n) return true; const svl::Cls& q = E.cls[(size_t)i];
+        auto barOk = [&](int i) { if (!onLv && !asLv) return true; if ((int)E.cls.size() != n) return true; if (E.htf()) return E.lvOver(c.first, i); const svl::Cls& q = E.cls[(size_t)i];
             if (q.kind != svl::ON) return true; return asLv && q.startSec >= 2 * 3600 && q.startSec < 17 * 3600; };
         bool closed = false; for (int i = w.s + 1; i <= w.e; ++i) if (barOk(i) && (d > 0 ? E.B[(size_t)i].c > v + eps : E.B[(size_t)i].c < v - eps)) { closed = true; break; }
         const int rk = brokeRank(c.first);
@@ -3089,7 +3108,7 @@ inline std::vector<Prim> keyLevelLayout(const Engine& E, const View& v, double t
         for (const char* nm0 : NM) { const auto it = kv.second.find(nm0); if (it == kv.second.end() || !std::isfinite(it->second)) continue;
             const std::string nm = nm0; const double x = it->second; const int f = fam(nm); const bool hi = nm.back() == 'H' || nm.back() == 'I';
             int s0 = a;
-            if (f == 2) { s0 = -1; for (int i = a; i <= z; ++i) { const long long st = (E.B[(size_t)i].t - E.perSec) % 86400; if (st >= 2 * 3600 && st < 17 * 3600) { s0 = i; break; } } }
+            if (f == 2) { s0 = -1; for (int i = a; i <= z; ++i) { const long long en = E.B[(size_t)i].t % 86400, st = (E.B[(size_t)i].t - E.perSec) % 86400; if (en > 2 * 3600 && st < 17 * 3600) { s0 = i; break; } } }   // (2.21.0) the candle over 2:00 AM too (was: from 2:00 AM on)
             if (f <= 1) { s0 = -1; for (int i = a; i <= z; ++i) { const long long en = E.B[(size_t)i].t % 86400; if (en > om && en < 17 * 3600) { s0 = i; break; } } }
             if (s0 < 0) continue;
             int sw = -1; for (int i = s0; i <= z; ++i) if (hi ? E.B[(size_t)i].h > x + tick * 0.25 : E.B[(size_t)i].l < x - tick * 0.25) { sw = i; break; }

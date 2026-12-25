@@ -34,6 +34,7 @@
 #include "SweepCobLogic.h"
 #include "SignalBoard.h"    // (1.5.0) sb::readAll L / Z / K (keep clear), sb::publish S (our labels as drawn)
 #include "ColumnBoard.h"    // (1.36.0) cb::Peers / layout: the price area's right edge (the Cob / RS boxes stay left of the Limit Profile columns)
+#include "KeyLvPost.h"      // (2.21.0) the 3-minute chart's session levels for the higher time frame charts
 #include "BannerBoard.h"    // (1.9.0) bb::bbSet / bbGet: the Cob box lines (LRA_CBX_<MKT>) and the calendar's rectangle (LRA_ECR_)
 #include "CobBoxLogic.h"    // (1.9.0) the Cob box: every market's session relative strength + today's Cobs (tests_sweepcob/t_cbx.cpp)
 #include "HodLodSweeps.h"   // (1.52.0) hsw::parseKeys: today's levels from the Limit Profile's LRA-KeyLevels-<MKT>.csv
@@ -55,6 +56,9 @@ static const bool SWC_SR_BADGE = false;   // (1.57.0) the old-rule SR badge on t
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
 #include <string>
 #include <vector>
 #if defined(_WIN32)
@@ -98,6 +102,7 @@ static const bool SWC_SR_BADGE = false;   // (1.57.0) the old-rule SR badge on t
 struct SWState;
 static void swcAlnFinal(SWState& S);   // (2.0.0 second review L3) the last write of the used colours + the post / writer claim released
 struct SWState {
+    klp::Map klv; std::string klvIn; bool klvFile = false, klvDirty = false, refeed = false; long long klvMs = -100000, klvTry = -100000, klvLd = -1; size_t klvN = 0; long klvS = 0; long long klvGen = -1;   // (2.21.0) the session levels posted / read (KeyLvPost.h)
     std::string mkt, sym; int spb = 0; double tick = 0; long long tickKey = 0; bool keyed = false, known = false;
     swc::Engine E; std::vector<RTDATE> raw; int off = 0;
     bool haveForm = false; swc::Bar formBar;
@@ -240,6 +245,7 @@ bool SWC_CLASS::identify(SWState& S) {
     if (!S.keyed || mkt != S.mkt || sym != S.sym || spb != S.spb || tk != S.tickKey) {
         swcAlnFinal(S);   // (second review L3) the old market's used colours written, its post and writer claim released
         S.tlOk = false; S.E.dhT.reset(); S.tl1Ok = false; S.tl1 = aln::Tl(); S.hrC = swc::HrCache(); S.h30C = swc::LegWalk(); S.h4C = swc::LegWalk(); S.dayC = swc::LegWalk(); S.tl4 = aln::Tl(); S.E.h4T.reset(); S.m3St = 0; S.alnR1 = swc::HrReader(); S.alMs = -100000; S.hisD.clear(); S.hisH.clear(); S.hisLoaded = false; S.hisDirty = false; S.hisDv.clear(); S.alnR = aln::Reader(); S.stH.clear(); S.hdS = LLONG_MIN; S.ovH.clear(); S.ovDv.clear(); S.ovK = LLONG_MIN;   // (2.0.0 review L1) no timeline of the old market / bar size
+        S.klv.clear(); S.klvIn.clear(); S.klvFile = false; S.klvDirty = false; S.klvMs = -100000; S.klvLd = -1; S.klvTry = -100000; S.klvGen = -1; S.refeed = false; S.E.L3.reset();   // (2.21.0) another contract: its own levels
         S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true; S.htlPost.clear(); S.htlPostSym.clear(); S.dl.clear(); S.dlTry.clear(); S.dt.clear(); S.h30poc.clear(); S.h30try.clear();   /* (1.99.4) another contract / bar size: its deltas; (2.12.6) its 30-minute POCs */ S.recArmMs = swcSteady(); S.testLoaded = false; S.tlKeep.clear(); S.keepHave.clear(); S.tlKeepPath.clear(); S.lpcSeen = false;
         ++S.gen; S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(mkt, tick, spb); S.raw.clear(); S.off = 0; S.haveForm = false; S.lastStatus.clear(); S.vOk = false; S.recW = 0; S.recLoaded = false;
         S.fp.clear(); S.ofAt.clear(); S.ofN = 0; S.ofMs = -100000; S.book = pof::Book(); S.bookSize = -1; S.bookMs = -100000;
@@ -267,6 +273,55 @@ void SWC_CLASS::tuneRead(SWState& S) {
         ++S.gen; S.E.cobDr = cob; S.E.lvpDr = lvp; S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); S.off = 0; S.lastStatus.clear(); S.recArmMs = swcSteady(); S.vForce = true; }   // (1.94.2 review) + the live view rebuilt with the new thresholds
 }
 
+// (2.21.0) the session levels between the charts of one contract (KeyLvPost.h): the 3-minute chart posts and keeps them, a higher time frame chart reads them
+#if !defined(SWC_DAILY) && (defined(SWC_HTF) || defined(SWC_ZIG))
+static inline std::string swcKlvPath(const std::string& sym) { const std::string flex = swcFlex(), c = klp::clean(sym); return flex.empty() || c.empty() ? std::string() : flex + SWC_SEP "SweepCob" SWC_SEP "keylv-" + c + ".txt"; }
+// 1 = read, 0 = no file, -1 = there but it cannot be opened now (try again; never write over it), -2 = garbled
+static inline int swcKlvLoad(const std::string& sym, klp::Map& M) {
+    M.clear(); const std::string p = swcKlvPath(sym); if (p.empty()) return -1; std::ifstream f(p.c_str(), std::ios::binary);
+#if defined(_WIN32)
+    if (!f) { if (::GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES) return -1; const DWORD e = ::GetLastError(); return e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? 0 : -1; }
+#else
+    if (!f) { struct stat st; return ::stat(p.c_str(), &st) == 0 ? -1 : 0; }
+#endif
+    std::string t; char b[4096]; while (f && t.size() <= 65536) { f.read(b, sizeof b); t.append(b, (size_t)f.gcount()); } if (f.bad()) return -1;
+    return t.size() <= 65536 && klp::fileParse(t, sym, M) ? 1 : -2; }
+#endif
+#if defined(SWC_HTF) && !defined(SWC_DAILY)
+static void swcKlvRead(SWState& S) {
+    if (S.sym.empty() || S.spb < 1800 || S.spb > 14400) { S.E.L3.reset(); return; }
+    const long long ms = swcSteady(); if (S.E.L3 && ms - S.klvMs < 1000 && ms >= S.klvMs) return; S.klvMs = ms; bool ch = false;
+    if (!S.klvFile) { klp::Map F; const int r = swcKlvLoad(S.sym, F); S.klvFile = r != -1; if (r == 1) { klp::merge(F, S.klv); ch = klp::merge(S.klv, F); } }   // once: the days kept (this chart can be drawn before the 3-minute one after a restart)
+    std::string v; if (bb::bbGet(bb::key("LRA_KLV_", S.sym, 0, std::string()), v) && v != S.klvIn) { S.klvIn = v; klp::Map M; if (klp::decode(v, M) && klp::merge(S.klv, M)) ch = true; }
+    if (ch || !S.E.L3) { bool walk = false; for (const auto& s : S.E.L) { const auto a = S.klv.find(s.first); const bool h0 = S.E.L3 && S.E.L3->count(s.first), h1 = a != S.klv.end(); walk = walk || !S.E.L3 || h0 != h1 || (h1 && S.E.L3->at(s.first) != a->second); }
+        S.E.L3 = std::make_shared<const klp::Map>(S.klv); S.vForce = true; if (walk && !S.raw.empty()) S.refeed = true; } }   // (review 5) walked again only when a day already on the chart changed (not for today's at the open)
+#endif
+#if defined(SWC_ZIG) && !defined(SWC_HTF)
+static void swcKlvPost(SWState& S) {
+    if (S.spb != 180 || S.sym.empty() || S.E.L.empty()) return;
+    const long long ms = swcSteady(); const long last = S.E.L.rbegin()->first;
+    const bool nu = S.klvGen != S.gen || S.klvN != S.E.L.size() || S.klvS != last;   // new levels (a new day session, a replay)
+    bool post = nu;
+    if (!S.klvFile && (S.klvLd < 0 || ms - S.klvLd >= 30000 || ms < S.klvLd)) { S.klvLd = ms; klp::Map F; const int r = swcKlvLoad(S.sym, F);   // (review 2) a file that cannot be opened now is never written over: tried again every 30 s
+        if (r != -1) S.klvFile = true; if (r == 1) { klp::merge(F, S.klv); if (F != S.klv) { S.klv.swap(F); post = true; } } if (r == -2) { const std::string p = swcKlvPath(S.sym); std::remove((p + ".bad").c_str()); std::rename(p.c_str(), (p + ".bad").c_str()); } }
+    if (nu) { S.klvGen = S.gen; S.klvN = S.E.L.size(); S.klvS = last; klp::Map P = klp::pick(S.E.L);
+        // (review 1) a history that starts a few candles after 5 PM (KeyLevelsLogic takes 15 minutes as the open): that session's overnight high / low can miss them - not posted
+        for (const auto& c0 : S.E.cls) if (c0.kind != svl::NONE) { if (c0.startSec != 17 * 3600) { const auto q = P.find(c0.sess); if (q != P.end()) { q->second.erase("ONH"); q->second.erase("ONL"); } } break; }
+        if (klp::merge(S.klv, P)) S.klvDirty = true; }
+    if (post) bb::bbSet(bb::key("LRA_KLV_", S.sym, 0, std::string()), klp::encode(S.klv));   // left in place when this chart closes: a finished session's levels never change
+    if (S.klvFile && S.klvDirty && (ms - S.klvTry >= 30000 || ms < S.klvTry)) { S.klvTry = ms; const std::string hp = swcKlvPath(S.sym); if (hp.empty()) return;
+        char tag[32]; std::snprintf(tag, sizeof tag, ".tmp%llx", (unsigned long long)(uintptr_t)&S); const std::string tmp = hp + tag; bool ok = false;
+#if defined(_WIN32)
+        ::CreateDirectoryA((swcFlex() + SWC_SEP "SweepCob").c_str(), nullptr);
+#endif
+        { std::ofstream f(tmp.c_str(), std::ios::binary | std::ios::trunc); if (f) { f << klp::fileText(S.sym, S.klv); f.flush(); ok = f.good(); } }
+#if defined(_WIN32)
+        if (ok && !::MoveFileExA(tmp.c_str(), hp.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) { ok = false; std::remove(tmp.c_str()); }
+#else
+        if (ok && std::rename(tmp.c_str(), hp.c_str()) != 0) { ok = false; std::remove(tmp.c_str()); }
+#endif
+        if (ok) S.klvDirty = false; else ++S.hisFails; } }
+#endif
 // closed bars in order, each once; a changed history, or more than MAX_BARS fed, = a replay of the newest KEEP_BARS
 static void swcCpocHook(SWState& S, int closed);   // (2.10.0) below, after the volume-at-price readers
 void SWC_CLASS::feed(SWState& S) {
@@ -280,6 +335,7 @@ void SWC_CLASS::feed(SWState& S) {
     if (fed > 0) { const int lastIdx = S.off + fed - 1;
         if (lastIdx >= closed || (RTDATE)times[lastIdx] != S.raw.back() || (RTDATE)times[S.off] != S.raw.front()) replay = true; }
     if (fed >= swc::MAX_BARS) replay = true;
+    if (S.refeed) { S.refeed = false; replay = true; }   // (2.21.0) new session levels: the candles walked again with them
     if (replay) { ++S.gen; S.dl.clear(); S.dlTry.clear(); S.h30poc.clear(); S.h30try.clear(); S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(S.mkt, S.tick, S.spb); S.raw.clear(); S.recArmMs = swcSteady(); S.vForce = true; }   // (1.94.2 review) the live view is rebuilt from the new bars (a replay can keep the bar count and the forming candle)
     if (S.raw.empty()) S.off = std::max(0, closed - swc::KEEP_BARS);
     auto bar = [&](int i, swc::Bar& b) {
@@ -1326,7 +1382,13 @@ void SWC_CLASS::pump() {
     return;
 #else
     try { tuneRead(*S); } catch (...) { }
+#if defined(SWC_HTF)
+    try { swcKlvRead(*S); } catch (...) {}   // (2.21.0)
+#endif
     feed(*S);
+#if defined(SWC_ZIG) && !defined(SWC_HTF)
+    try { swcKlvPost(*S); } catch (...) {}   // (2.21.0)
+#endif
     try { live(*S); } catch (...) { S->vOk = false; }
 #endif
 #if defined(SWC_HTF) && defined(SWC_ZIG) && !defined(SWC_DAILY)
@@ -1821,27 +1883,27 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_DAILY)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | TRACK_MOUSE);   // (2.7.3) TRACK_MOUSE: the mouse price for the session pane; (1.99.7) on the daily price chart; NO volume at price (it never asks IRT for ticks)
     p->setDescription("LRA Price Wave Daily - the 3-bar High/Low ZigZag (green up, red down, grey until a daily close confirms the new leg: above the high of the pivot day, or the pivot day itself closed green above the high before it; the mirror down; the live leg dashed) on a daily chart. The same colour goes to the 3-minute charts' Trend row (grey = -). (2.18.0) Add to the daily price chart.");
-    p->setVersion("2.20.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.21.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // (1.82.0) on the 3-hour price chart; (2.7.3) the mouse price
     p->setDescription("LRA Price Wave HTF - the 4-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P on the Rlys and (1.99.0) on every wave over 3 ATR, (1.99.1) the key-level lines. Add to the price pane of a 240-minute chart.");
-    p->setVersion("2.20.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.21.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 4-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 240-minute chart.");
-    p->setVersion("2.20.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.21.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 4-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 240-minute chart.");
-    p->setVersion("2.20.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.21.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // on the price chart; (1.38.0) volume at price for the Wave POC; (2.7.3) the mouse price for the session pane
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves). Add to the price pane.");
-    p->setVersion("2.20.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.21.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("2.20.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.21.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
