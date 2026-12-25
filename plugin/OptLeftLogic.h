@@ -27,7 +27,7 @@
 
 namespace olp {
 
-static const char* const VERSION = "1.9.0";   // (1.9.0, Rassul 2026-12-25 09:24 CT "yes ,  lets just keep it simple") no mG tag: PS / CR are open interest + volume, gamma found no better strikes (ES + NQ, 61 days: 48% v 47%). was "1.8.0": (1.8.0, Rassul 2026-12-23 21:02 CT "without requirement structure to form") no wave yet: the strikes, their bars and tags without a PS / CR; HeadRead.sub = the grey line. was "1.7.0": (1.7.0, Rassul 2026-12-23 19:06 CT "keep the tags , get rid of the amounts", 19:54 "this will be our base line") bars, tags, badge, strike: no number beside the bars. was "1.6.0": (1.6.0, Rassul 2026-12-23 14:42 CT) a PS / CR needs 1.0x; nothing in this move reaches it: the bigger move before it. (1.5.5, Rassul 2026-12-23 13:19 CT "where are the rest of the strikes ?") every strike on the chart is a row (was: only those inside the wave); mOI / mV / mG and the bar scale over the strikes on screen, as the Levels Profile; the PS / CR rule is unchanged. (1.5.3, 2026-12-23 review) the closing grid also after a noon close and over a holiday (ovl::closedGrid); a candle without a close ends the zone's run. (1.5.2: 1.5.2, Rassul 2026-12-23 10:49 CT "the call resistance zone doesnt extend") the zone runs to the last candle while it holds: a candle that closed through it earlier no longer ends it. (1.5.1, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the LONGER bar, in its colour (a PS / CR badge keeps its own side); the badge ratio goes above the badge where it does not fit below. was "1.5.0"   // (1.5.0, Rassul 2026-12-23 08:40 CT "make sure you calculate the badges correctly") the badge ratio = against the AVERAGE strike within one normal day of price (as KeyOptLogic 1.4.0; the median over 8 strike steps was 1 - 5 contracts in NQ and HG: "207x"). was "1.4.0"   // (1.4.0, 2026-12-22 Rassul 09:52 CT "how can this be PS .. look at the bar", 09:55 "review the code , it
+static const char* const VERSION = "1.10.0";   // (1.10.0, Rassul 2026-12-25 10:34 CT "i also think the read at the top can be removed", 10:35 "keep it simple") HeadRead.titleOnly: "Options" and its dot over a rule, nothing under it, the strikes start 14 px higher. was "1.9.0": (1.9.0, Rassul 2026-12-25 09:24 CT "yes ,  lets just keep it simple") no mG tag: PS / CR are open interest + volume, gamma found no better strikes (ES + NQ, 61 days: 48% v 47%). was "1.8.0": (1.8.0, Rassul 2026-12-23 21:02 CT "without requirement structure to form") no wave yet: the strikes, their bars and tags without a PS / CR; HeadRead.sub = the grey line. was "1.7.0": (1.7.0, Rassul 2026-12-23 19:06 CT "keep the tags , get rid of the amounts", 19:54 "this will be our base line") bars, tags, badge, strike: no number beside the bars. was "1.6.0": (1.6.0, Rassul 2026-12-23 14:42 CT) a PS / CR needs 1.0x; nothing in this move reaches it: the bigger move before it. (1.5.5, Rassul 2026-12-23 13:19 CT "where are the rest of the strikes ?") every strike on the chart is a row (was: only those inside the wave); mOI / mV / mG and the bar scale over the strikes on screen, as the Levels Profile; the PS / CR rule is unchanged. (1.5.3, 2026-12-23 review) the closing grid also after a noon close and over a holiday (ovl::closedGrid); a candle without a close ends the zone's run. (1.5.2: 1.5.2, Rassul 2026-12-23 10:49 CT "the call resistance zone doesnt extend") the zone runs to the last candle while it holds: a candle that closed through it earlier no longer ends it. (1.5.1, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the LONGER bar, in its colour (a PS / CR badge keeps its own side); the badge ratio goes above the badge where it does not fit below. was "1.5.0"   // (1.5.0, Rassul 2026-12-23 08:40 CT "make sure you calculate the badges correctly") the badge ratio = against the AVERAGE strike within one normal day of price (as KeyOptLogic 1.4.0; the median over 8 strike steps was 1 - 5 contracts in NQ and HG: "207x"). was "1.4.0"   // (1.4.0, 2026-12-22 Rassul 09:52 CT "how can this be PS .. look at the bar", 09:55 "review the code , it
 // should be looking for the most put interest int he retracement") the OTHER badge (PS in a down wave, CR in an up wave) was the strike with the most
 // contracts ADDED since the extreme, however small (ES 9:52: PS 7355, 3,064 puts, +607). Now both badges follow the one rule: the most TOTAL
 // interest (OI + traded today) in the 38.2% - 100% retracement of the move it supports. PS in a down wave = the bounce from the low to its
@@ -284,9 +284,10 @@ static const unsigned C_PUT_OI = 0x00166534, C_PUT = 0x0022C55E, C_CALL_OI = 0x0
 // of the "Options" title; the status text is drawn only when it is not ready (showStatus: what to fix), the lines move up
 // (1.3.0, Rassul 11:56 "move PS writing likely under PS Reinforced and put a slight gray seperator below between it and IV line") sepAfter = a
 // thin grey rule after that line (the verdict block above, the three measures below)
-struct HeadRead { bool on = false, showStatus = true; unsigned dot = 0, statusCol = 0; std::string status, sub; std::vector<std::pair<std::string, unsigned> > lines; int sepAfter = -1; };
+struct HeadRead { bool on = false, showStatus = true, titleOnly = false; unsigned dot = 0, statusCol = 0; std::string status, sub; std::vector<std::pair<std::string, unsigned> > lines; int sepAfter = -1; };
 static const int SEP_H = 7;                     // (1.3.0) the separator's extra height
 static const int READ_LH = 18;                  // (1.1.0) one read line
+static const int HEAD_ALL = 36, HEAD_TITLE = 22;   // the header: the title and the line under it; (1.10.0) the title alone, as high as the Day column's
 // (1.3.0, Rassul 11:45-11:56: put writing = puts SOLD with today's volume above the open interest at the strike) the line under the verdict:
 // up wave "PS writing likely \xB7 vol 1.6x OI ?" (green) when the key strike's put volume today is over its open interest and the puts line
 // (lineTone) is green, else "PS vol 0.1x OI \xB7 no writing ?" (grey); down wave "CR ..." with the calls (writing likely = red). Empty: no key strike.
@@ -348,7 +349,8 @@ inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const st
     const int rh = readH(hr);       // (1.1.0) the read block's height (0 = none)
     if (bot - t0 < 80 + rh) { d.why = "pane too short"; return d; }
     const bool full = o.ok && noData.empty();   // (review) no data / nothing built: only the header's ground, never a tall empty panel
-    const int gb = full ? bot : t0 + 36 + rh;
+    const bool only = full && hr && hr->on && hr->titleOnly; const int hh = only ? HEAD_TITLE : HEAD_ALL;   // (1.10.0) without data the line still says why
+    const int gb = full ? bot : t0 + hh + rh;
     {   std::vector<std::vector<int> > P; if (bgParts) P = bgParts(L, t0, L + W, gb); else P.push_back(std::vector<int>{ L, t0, L + W, gb });
         for (const std::vector<int>& q : P) { if (q.size() != 4 || q[2] <= q[0] || q[3] <= q[1]) continue; Item bgI; bgI.k = 0; bgI.l = q[0]; bgI.t = q[1]; bgI.r = q[2]; bgI.b = q[3]; bgI.col = bg; bgI.fill = bg; d.items.push_back(bgI); }
         if (full) { std::vector<std::vector<int> > S2; if (bgParts) S2 = bgParts(L + W, t0, L + W + 1, bot); else S2.push_back(std::vector<int>{ L + W, t0, L + W + 1, bot });
@@ -356,22 +358,23 @@ inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const st
     auto text = [&](int x, int y, const std::string& s, unsigned c, bool bold, int al, int f, int mw = 0) { Item it; it.k = 1; it.l = x; it.t = y; it.s = s; it.col = c; it.bold = bold; it.align = al; it.fs = f; it.maxW = mw; d.items.push_back(it); };
     auto rect = [&](int l, int t, int r, int b, unsigned c) { if (r <= l || b <= t) return; Item it; it.k = 0; it.l = l; it.t = t; it.r = r; it.b = b; it.col = c; it.fill = c; d.items.push_back(it); };
     const int cx = L + W / 2;
-    const bool hdr = keep(L, t0, L + W, t0 + 36 + rh);   // (review) the header (and the read) never paint on the HOD / LOD table
+    const bool hdr = keep(L, t0, L + W, t0 + hh + rh);   // (review) the header (and the read) never paint on the HOD / LOD table
     if (hdr) text(cx, t0 + 9, "Options", C_TXT, true, 2, fs + 1);
     if (hdr && hr && hr->on) rect(cx - TITLE_HALF_W - 13, t0 + 5, cx - TITLE_HALF_W - 5, t0 + 13, hr->dot);   // (1.3.0) the ready dot next to the title
     // (1.1.0) the read: the status line (a dot + text) and the lines, under "since ..."; a thin rule under them
     auto readBlock = [&]() {
         if (!hdr || rh == 0) return;
-        int y = t0 + 36 + READ_LH / 2 - READ_LH;
+        int y = t0 + hh + READ_LH / 2 - READ_LH;
         if (hr->showStatus) { y += READ_LH; text(L + 6, y, hr->status, hr->statusCol, true, 0, fs, W - 8); }   // (1.3.0) only what to fix
         for (size_t i = 0; i < hr->lines.size(); ++i) { y += READ_LH; text(L + 6, y, hr->lines[i].first, hr->lines[i].second, false, 0, fs, W - 8);
             if ((int)i == hr->sepAfter && i + 1 < hr->lines.size()) {   // (1.3.0) the thin grey rule between the verdict block and the measures
                 Item sp; sp.k = 2; sp.l = L + 6; sp.r = L + W - 8; sp.t = sp.b = y + READ_LH / 2 + SEP_H / 2; sp.col = C_SEP; d.items.push_back(sp); y += SEP_H; } }   // (1.2.0) regular weight: "Calls bought 9.9x+ · Building ?" fits
-        Item rule; rule.k = 2; rule.l = L; rule.t = t0 + 36 + rh - 3; rule.r = L + W - 1; rule.b = rule.t; rule.col = C_SEP; d.items.push_back(rule); };
+        Item rule; rule.k = 2; rule.l = L; rule.t = t0 + hh + rh - 3; rule.r = L + W - 1; rule.b = rule.t; rule.col = C_SEP; d.items.push_back(rule); };
     if (!full) { if (hdr) text(cx, t0 + 26, noData.empty() ? o.why : noData, C_MUT, false, 2, fs); readBlock(); d.ok = true; return d; }
-    if (hdr) text(cx, t0 + 26, hr && !hr->sub.empty() ? hr->sub : (o.src.empty() ? std::string() : o.src + " ") + (o.dir == 0 ? std::string("no wave yet") : "since " + clock12(o.tExt)), C_MUT, false, 2, fs);   // "SPX since 10:24 AM"
+    if (hdr && only) { Item r1; r1.k = 2; r1.l = L; r1.r = L + W - 1; r1.t = r1.b = t0 + HEAD_TITLE - 1; r1.col = C_SEP; d.items.push_back(r1); }
+    else if (hdr) text(cx, t0 + 26, hr && !hr->sub.empty() ? hr->sub : (o.src.empty() ? std::string() : o.src + " ") + (o.dir == 0 ? std::string("no wave yet") : "since " + clock12(o.tExt)), C_MUT, false, 2, fs);   // "SPX since 10:24 AM"
     readBlock();
-    const int rowTop = t0 + 44 + rh, rowBot = bot - 6;
+    const int rowTop = t0 + hh + 8 + rh, rowBot = bot - 6;
     // the visible rows and their spacing
     std::vector<std::pair<int, int> > vis;
     for (size_t i = 0; i < o.rows.size(); ++i) { const int y = yOf(o.rows[i].px); if (y < rowTop || y > rowBot) { ++d.hidden; continue; }

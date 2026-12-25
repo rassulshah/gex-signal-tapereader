@@ -9,7 +9,7 @@ static int np = 0, nf = 0;
 static void C(bool ok, const std::string& m) { if (ok) np++; else { nf++; std::printf("FAIL %s\n", m.c_str()); } }
 static bool hasText(const olp::Draw& d, const std::string& s) { for (const olp::Item& it : d.items) if (it.k == 1 && it.s == s) return true; return false; }
 int main() {
-    C(std::string(olp::VERSION) == "1.9.0", "OptLeftLogic 1.9.0");
+    C(std::string(olp::VERSION) == "1.10.0", "OptLeftLogic 1.10.0");
     C(olp::C_ZONE_PUT != olp::C_PUT && olp::C_ZONE_CALL != olp::C_CALL, "zone fill fainter than the badge colours");
     // the dealer file: 3655 .. 3670 (the 1.3.0 block below adds 3650 / 3675); the grid at 10:27 (the Rly top) and 10:46
     ovl::Hist H; const char* L[] = {
@@ -160,6 +160,11 @@ int main() {
     }
     // bad input
     C(!olp::build(ovl::Hist(), N, tExt, 0, 1, 1, 2, 1, 1).ok && olp::build(H, N, 0, 0, 1, 3653.3, 3670.3, 3.73, 3663.6).ok && !olp::build(H, N, tExt, 0, 1, 3653.3, 3670.3, 3.73, std::nan("")).ok && !olp::build(H, N, tExt, 0, 1, 3653.3, 3670.3, 0, 3663.6).ok, "no data / no price / no ATR: nothing");
+    {   // (1.10.0) the title alone: nothing under it, a rule as high as the Day column's, the rows 14 px higher; without data the reason stays
+        olp::HeadRead h1; h1.on = h1.titleOnly = true; h1.showStatus = false; h1.dot = olp::C_PUT; auto y1 = [](double p) { return (int)std::lround(330 - (p - 3640) * 6); }; auto all = [](int, int, int, int) { return true; };
+        const olp::Draw a = olp::layout(o, y1, all, 1, 0, 700, 0, "", 10, std::function<std::vector<std::vector<int> >(int, int, int, int)>(), &h1), b = olp::layout(o, y1, all, 1, 0, 700, 0, "", 10, std::function<std::vector<std::vector<int> >(int, int, int, int)>(), nullptr), n = olp::layout(o, y1, all, 1, 0, 700, 0, "MenthorQ data 35 min old", 10, std::function<std::vector<std::vector<int> >(int, int, int, int)>(), &h1);
+        int rule = 0, low = 0, dot = 0; for (const olp::Item& q : a.items) { rule += q.k == 2 && q.t == q.b && q.t == olp::TITLE_H + olp::HEAD_TITLE - 1; low += q.k == 1 && q.s != "Options" && q.t < olp::TITLE_H + olp::HEAD_TITLE + 8; dot += q.k == 0 && q.col == olp::C_PUT && q.t == olp::TITLE_H + 5; }
+        C(a.ok && hasText(a, "Options") && !hasText(a, "since 10:27 AM") && rule == 1 && low == 0 && dot == 1 && a.shown >= b.shown && hasText(b, "since 10:27 AM"), "the title alone"); C(n.shown == 0 && hasText(n, "MenthorQ data 35 min old"), "old data: the reason stays"); }
     {   // (1.8.0) no wave yet: every strike, its bars and tags, no PS / CR, no zone
         const olp::Out w = olp::build(H, N, 0, 0, 0, 0, 0, 0, 3663.6), v = olp::build(H, N, tExt, 0, 1, 3653.3, 3670.3, 3.73, 3663.6); C(w.ok && w.dir == 0 && w.ps < 0 && w.cr < 0 && !w.zone && w.rows.size() == v.rows.size() && w.rows[1].putVol == v.rows[1].putVol && w.rows[1].callOI == v.rows[1].callOI && w.mx > 0, "no wave: the rows alone");
         const olp::Draw d = olp::layout(w, [](double p) { return (int)std::lround(600 - (p - 3640) * 12); }, [](int, int, int, int) { return true; }, 1, 0, 700, 0, ""); C(d.ok && hasText(d, "no wave yet") && !hasText(d, "PS") && !hasText(d, "CR") && hasText(d, "3660") && d.shown > 3, "no wave: drawn, no badge"); C(olp::statusText(w, 1).find("no wave, strikes ") == 0 && olp::topRead(w, true, 3663.6, 1).ps.empty(), "no wave: the status line"); }

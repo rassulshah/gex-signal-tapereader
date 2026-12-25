@@ -53,7 +53,7 @@ int main(int argc, char** argv)
     cppExtension* x = CreateExtension(); mock::current = &es; x->setup(); x->init(); cyc(x, es); cyc(x, es);
     OPState* S = static_cast<OptionsProfile*>(x)->slot_.get(x, false); CHECK(S != nullptr); if (!S) return 1;
     std::printf("  ES: [%s] [%s] [%s] [%s] src %s age %lld usable %d why %s\n", S->top.verdict.c_str(), S->top.ps.c_str(), S->top.cr.c_str(), S->top.grow.c_str(), S->src.c_str(), (long long)S->ageMin, S->usable ? 1 : 0, S->drawWhy.c_str());
-    CHECK(S->src == "SPX" && hasT(es, "SPX since ") && !hasT(es, "uts ") && !hasT(es, "Reinforced") && !hasT(es, "PS 7368 ") && !hasT(es, "x OI") && S->liveOn && S->liveWhy == "no Prism rows" && !S->live.side && !hasT(es, "OptStream") && !hasT(es, "MenthorQ data"));
+    CHECK(S->src == "SPX" && !hasT(es, "since ") && hasT(es, "Options") && !hasT(es, "uts ") && !hasT(es, "Reinforced") && !hasT(es, "PS 7368 ") && !hasT(es, "x OI") && S->liveOn && S->liveWhy == "no Prism rows" && !S->live.side && !hasT(es, "OptStream") && !hasT(es, "MenthorQ data"));
     if (argc > 1) { std::ofstream f(argv[1]); for (const auto& d : es.draws) f << d.type << "\t" << d.x << "\t" << d.y << "\t" << d.r << "\t" << d.b << "\t" << (unsigned long)d.color << "\t" << d.width << "\t" << d.fsize << "\t" << d.fstyle << "\t" << d.text << "\n"; }
     mock::current = &gc; cyc(x, gc); cyc(x, gc); OPState* G = static_cast<OptionsProfile*>(x)->slot_.get(x, false);
     CHECK(G && G != S && G->src.empty() && !hasT(gc, "Reinforced") && !hasT(gc, "building") && !hasT(gc, "PS 7368 ") && hasT(gc, "PS") && !hasT(gc, "SPX") && !G->liveOn);
