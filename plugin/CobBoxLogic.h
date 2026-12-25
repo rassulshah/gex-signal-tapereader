@@ -28,7 +28,7 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.22.0";   // (1.22.0, Rassul 2026-12-24 17:06 CT "change the sort from rs to trend , meaning the 3 green chips on the left and 3 red chips on the right , so the sort is based on trend confluence") the markets stand by their three trend chips, trendKey(); the RS row keeps its rank and shade
+static const char* const VERSION = "1.23.0";   // (1.23.0, Rassul 2026-12-24 18:49 CT "remove stop runs from the signals, we will only have cob CBO and Rly there") no SR on the Signal row (SIG_SR). was "1.22.0": (1.22.0, Rassul 2026-12-24 17:06 CT "change the sort from rs to trend , meaning the 3 green chips on the left and 3 red chips on the right , so the sort is based on trend confluence") the markets stand by their three trend chips, trendKey(); the RS row keeps its rank and shade
 // was static const char* const VERSION = "1.21.0";   // (1.21.0, Rassul 2026-12-24 10:18 CT "the starting point will be the dly rotaion chip") the Signal row shows only a signal the way of its market's daily chip ("-" = none). was "1.20.0": (1.20.0, Rassul 2026-12-24 09:43 CT "include CBO in the Signal ,  it says for upto 1hr", 09:46 "then we can the signals line to include Rly also") the Signal row = the newest of a market's SR, CBO (CBD), Cob and Rly, for 1 hour (was SR / Cob, 90 minutes). was "1.19.0": (1.19.0, Rassul 2026-12-24 08:23 CT "create a third chip forthe ltf 3m. how did i do this before ?") the Trend chip has its 3-minute arrow again (as 1.12.0 - 1.14.0, 12-15 / 12-16): D, 3H, 3m. (Price Wave 2.17.6, 08:58 CT: the third arrow is the 30-MINUTE chart's, still the field m3.) (2.17.9, 10:27 CT: the second arrow is the 4-HOUR's, still the field h3; the frame says D = 4H.) The frame still says D = 3H. (1.18.0, Rassul 2026-12-24 08:09 CT "this is missing a 6E at the top and the alignment needs to be improved") bright names, a frame for every market, text in the middle, equal columns. was "1.16.0"
 // static const char* const VERSION = "1.16.0";   // (1.16.0, Rassul 2026-12-18 08:13 CT "combine SR and Signal to one line , which will mention SR or the Cob depending on what came later.. the idea is that there is a SR first followed by a Cob") one Signal row: the newer of the market's SR and Cob
 // was static const char* const VERSION = "1.15.0";   // (1.15.0, Rassul 2026-12-16 09:56 CT "for the arrrow heads , you just need to have arrow heads for the daily and the 3hr only") the Trend chip: the name + 2 arrow heads (D, 3H); the 3m arrow is not drawn (still in the post)
@@ -41,6 +41,7 @@ static const char* const VERSION = "1.22.0";   // (1.22.0, Rassul 2026-12-24 17:
 // was static const char* const VERSION = "1.9.0";   // 1.9.0 (2026-12-07 16:47-16:48 CT Rassul "isnt there a more standard easier way, how do you do it in the mq reader?", "ok.. lets use this approach .. build"): the RS = (price now - the RS session's opening price) / ADR (mean RTH range of the last 20 sessions), ranked #1 strongest up .. last; was the up-waves against the down-waves since the session start
 // was VERSION = "1.8.0";   // 1.8.0 (2026-12-07 08:18 CT Rassul "latest signal needs to be within 90 minutes , otherwise dont show signal") the Signal row shows a market's latest Rly / Cob only when its pivot ended within SIG_MAX_S (90 min) of the clock
 static const long long SIG_MAX_S = 60 * 60;   // (1.20.0) 1 hour (1.8.0 - 1.19.0: 90 minutes)
+static bool SIG_SR = false;   // (1.23.0) the stop runs on the Signal row; true = as 1.11.0 - 1.22.0 (the tests of that rule)
 static const long long SR_MAX_S = 60 * 60;   // (1.20.0) 1 hour, as the others   // (1.11.0) a stop run shows for 90 minutes after its candle (as the old SR column, srh 1.6.0)
 // was static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-06 19:58 CT Rassul "get rid of the first line (rotation)") the HTFR row is not drawn (SHOW_HTFR); the box is one line shorter
 static const bool SHOW_HTFR = false;
@@ -286,7 +287,7 @@ inline std::vector<RsChip> rsLine(const std::vector<Line>& lines, long long cloc
 // (1.11.0) the SR row: each chip's market gets its latest stop run when its candle ended within SR_MAX_S of the clock (a few minutes ahead =
 // another PC clock, allowed); several lines for one market = the newest
 inline void attachSR(std::vector<RsChip>& rs, const std::vector<SrIn>& in, long long clock) {
-    for (RsChip& c : rs) { c.sr = SrSig();
+    for (RsChip& c : rs) { c.sr = SrSig(); if (!SIG_SR) continue;   // (1.23.0)
         for (const SrIn& s : in) { if (label(s.mkt) != c.pre || (s.dir != 1 && s.dir != -1) || s.t <= 0 || clock - s.t > SR_MAX_S || s.t - clock > 300 || !withDaily(c, s.dir)) continue;   // (1.21.0) + the daily chip
             if (!c.sr.dir || s.t > c.sr.t) { c.sr.dir = s.dir; c.sr.t = s.t; c.sr.lv = s.lv.substr(0, 12); } } }
 }
