@@ -1,4 +1,4 @@
-// RangeRLogic.h 1.4.0 (2026-12-21 04:42 CT: THE UNIVERSAL TRIGGER = a green candle closing above the prior candle's high, at the pivot - no expansion, no POC; 1.3.0 2026-12-18 18:42 CT: contraction no longer required; 1.2.0 11:39 CT: 6 CLOSE PAST THE CANDLE POC; 1.1.0 the universal trigger - contraction may be a smaller candle; 1.0.0 2026-12-12) - THE RANGE READ R, one copy shared by lsRangeRead / lsVolRead (VolRangeLogic 1.27.3+) and Price Wave
+// RangeRLogic.h 1.5.0 (2026-12-24 19:32 CT: the close past the candle's own POC is required again; 1.4.0 2026-12-21 04:42 CT: THE UNIVERSAL TRIGGER = a green candle closing above the prior candle's high, at the pivot - no expansion, no POC; 1.3.0 2026-12-18 18:42 CT: contraction no longer required; 1.2.0 11:39 CT: 6 CLOSE PAST THE CANDLE POC; 1.1.0 the universal trigger - contraction may be a smaller candle; 1.0.0 2026-12-12) - THE RANGE READ R, one copy shared by lsRangeRead / lsVolRead (VolRangeLogic 1.27.3+) and Price Wave
 // (SweepCobLogic 1.92.0+). SDK-free. Tests: tests_volrange/t_vr1270.cpp (the Range pane) and tests_sweepcob/t_rr192.cpp (Price Wave).
 //
 // Rassul 2026-12-12 17:18 CT "require Price Waves R to have Range reads R" (17:2x: the blue dot with it, 3-minute charts only): Price Wave works
@@ -11,9 +11,11 @@
 // (1.4.0, Rassul 2026-12-21 04:42 CT "update universal trigger to green bar , close above high and vice versa"): the trigger is now
 //   3 COLOUR + 5 STRONG CLOSE at the 4 PIVOT - a green candle that closes above the prior candle's high (red: closes below the prior candle's
 //   low), within 4 candles of the pivot, its low back under the pivot candle's high and within 1 x ATR 8 of the pivot low (as before - without
-//   the pivot every green candle closing above the prior high would fire). 1 EXPANSION and 6 CLOSE PAST THE CANDLE POC are switched off
-//   (EXPANSION_ON / POC_ON below) in every use: Price Wave's R / Buy / Sell after its tests, the Range pane R, lsBreakout's PB Rev, lsCobSignal's
-//   Mub / Mdb. The text below describes the switches' old rules.
+//   the pivot every green candle closing above the prior high would fire). 1 EXPANSION is switched off (EXPANSION_ON below) in every use; the text
+//   below describes its old rule. (6 CLOSE PAST THE CANDLE POC was off too, 1.4.0 only.)
+// (1.5.0, Rassul 2026-12-24 19:32 CT "update R on the range to also include the condition of a close above the bars poc for bullish and vice
+// versa."): 6 CLOSE PAST THE CANDLE POC is on again (POC_ON below) in every use: Price Wave's R / Buy / Sell after its tests, the Range pane R,
+//   lsBreakout's PB Rev, lsCobSignal's Mub / Mdb / Rev. The trigger = 3 COLOUR + 5 STRONG CLOSE + 6 CLOSE PAST THE CANDLE POC at the 4 PIVOT.
 // THE RULE (decided at the candle's close, never repainted):
 //   ATR 3 / ATR 8 = the exponential average of the true range (alpha 2 / (n + 1), seeded with the first true range), in whole ticks;
 //   1 EXPANSION:   the candle's range (whole ticks) bigger than the candle before's and above ATR 3, ATR 3 above ATR 8;
@@ -40,9 +42,10 @@
 
 namespace rgr {
 
-static const char* const VERSION = "1.4.0";   // 1.4.0 (Rassul 2026-12-21 04:42 CT "update universal trigger to green bar , close above high and vice versa"): the trigger = colour + close past the prior candle's high / low at the pivot; EXPANSION and the CANDLE-POC close are off (EXPANSION_ON / POC_ON = false)
+static const char* const VERSION = "1.5.0";   // 1.5.0 (Rassul 2026-12-24 19:32 CT "update R on the range to also include the condition of a close above the bars poc for bullish and vice versa."): the CANDLE-POC close is on again (POC_ON = true) - green closes at least one tick above the candle's own volume POC, red at least one tick below; not known = skipped; EXPANSION stays off
 static const bool EXPANSION_ON = false;   // (1.4.0) condition 1: the candle bigger than the one before and than ATR 3, ATR 3 over ATR 8 - off
-static const bool POC_ON = false;         // (1.4.0) condition 6: the close past the candle's own volume POC - off (the POC is then never asked)
+static const bool POC_ON = true;          // (1.5.0) condition 6: the close past the candle's own volume POC - on (asked only for a candle that passed the others)   // was false (1.4.0)
+// was static const char* const VERSION = "1.4.0";   // 1.4.0 (Rassul 2026-12-21 04:42 CT "update universal trigger to green bar , close above high and vice versa"): the trigger = colour + close past the prior candle's high / low at the pivot; EXPANSION and the CANDLE-POC close are off (EXPANSION_ON / POC_ON = false)
 // was static const char* const VERSION = "1.3.0";   // 1.3.0 (Rassul 2026-12-18 18:33 CT "remove the condition that the bar before the buy bar is smaller than the bar before it.. do you understand"): 18:42 "no , i am saying that contraction is not required"): CONTRACTION (condition 2) is removed - no ATR 3 / ATR 8 test on the candle before and no smaller-candle test (1.1.0); the trigger = expansion, colour, pivot, strong close, close past the candle POC - in every use of the universal trigger (Price Wave Buy / Sell, Range pane R, lsBreakout PB Rev, Cob Signal Mub / Mdb / Rev)
 // was static const char* const VERSION = "1.2.0";   // 1.2.0 (Rassul 2026-12-18 11:39 CT, 12:1x answers): 6 CLOSE PAST THE CANDLE POC (green above it, red below it, by a tick or more; not known = skipped)
 // was static const char* const VERSION = "1.1.0";   // 1.1.0 (Rassul 2026-12-18 09:55-10:01 CT, range-r-contraction mockup): CONTRACTION may also be the candle before being smaller than the one before it; "we will use this as a universal trigger"
@@ -72,13 +75,13 @@ inline double ticksOf(double h, double l, double tick) { const double r = h - l;
 template <class Acc> auto accPoc(const Acc& a, int i, int) -> decltype(a.poc(i)) { return a.poc(i); }
 template <class Acc> double accPoc(const Acc&, int, long) { return NAN; }
 inline bool closePastPoc(double c, double poc, int d, double tick) {
-    if (!POC_ON) return true;   // (1.4.0) off
+    if (!POC_ON) return true;   // (1.4.0) the switch: on again since 1.5.0
     if (!std::isfinite(poc) || !(poc > 0) || !std::isfinite(c)) return true;   // not known: skipped (Rassul 12:1x "Skip the POC check")
     if (!(tick > 0)) return d > 0 ? c > poc : c < poc;
     const long long ct = std::llround(c / tick), pt = std::llround(poc / tick);   // whole ticks (IRT's POC is a float: 4143.4 = 4143.3999...)
     return d > 0 ? ct > pt : ct < pt;
 }
-template <class Acc> bool pocOk(const Acc& a, int i, int d, double tick) { return !POC_ON || closePastPoc(a.c(i), accPoc(a, i, 0), d, tick); }   // (1.4.0) off: the POC is not even asked
+template <class Acc> bool pocOk(const Acc& a, int i, int d, double tick) { return !POC_ON || closePastPoc(a.c(i), accPoc(a, i, 0), d, tick); }   // (1.4.0) switched off the POC is not even asked
 template <class Acc> bool rangeTest(const State& s, const Acc& a, int i) {
     if (i < 1 || i >= a.size() || i >= (int)s.A3.size() || i >= (int)s.A8.size() || a.dead(i) || a.dead(i - 1)) return false;
     const size_t k = (size_t)i;

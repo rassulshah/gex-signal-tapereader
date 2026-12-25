@@ -25,7 +25,7 @@ int main() {
     mkdir(root.c_str(), 0755); mkdir((root + "/InvestorRT").c_str(), 0755); mkdir((root + "/InvestorRT/rtx").c_str(), 0755); mkdir(flex.c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
     std::remove((flex + "/SweepCob/align-ES.txt").c_str()); std::remove((flex + "/SweepCob/align-NQ.txt").c_str());   // (2.0.0) no file of an earlier run
-    const std::string kD = bb::key("LRA_PWR_", "ES", 86400, std::string()), k3 = bb::key("LRA_PWR_", "ES", 10800, std::string());
+    const std::string kD = bb::key("LRA_PWR_", "ES", 86400, std::string()), k3 = bb::key("LRA_PWR_", "ES", (int)aln::HTF_P, std::string());   // (2.20.0) the 4-hour chart's
     mock::Host es; es.symbol = "ESZ6"; es.root = "ES"; es.chart = "es3m"; es.seconds = 180; es.tick = 0.25f; es.barW = 6; es.priceBase = 6780.0f; mock::current = &es;
     load(es, "es3m_align_1211.txt"); es.visFrom = (int)es.bars.size() - 150; es.visTo = (int)es.bars.size() - 1; swcTestClock = (long long)es.bars.back().time + 60;
     {   float lo = 1e9f, hi = -1e9f; for (int i = es.visFrom; i <= es.visTo; ++i) { lo = std::min(lo, es.bars[(size_t)i].low); hi = std::max(hi, es.bars[(size_t)i].high); } es.priceBase = lo - 0.3f * (hi - lo); es.ppp = (float)(es.paneBottom - es.paneTop) / (1.6f * (hi - lo)); es.xFrom = es.visFrom; }   // (2.16.0) the candles inside the pane (the fixed base left every badge off it: 0 drawn passed as "want - 2")
@@ -110,7 +110,7 @@ int main() {
         // (second review M1) a 3-hour post whose last candle is not the one before this chart's 3-hour candle is not used
         {   long long prevK = 0; for (size_t i = S->E.B.size(); i-- > 0;) if (aln::bkey(S->E.B[i].t) < ck) { prevK = aln::bkey(S->E.B[i].t); break; }
             long long tRight = 0; for (size_t i = S->E.B.size(); i-- > 0;) if (aln::bkey(S->E.B[i].t) < ck) { tRight = S->E.B[i].t; break; }   // the 3-hour candle just before this one
-            const long long tWrong = S->formBar.t + 3 * 3600;   // a poster a candle ahead
+            const long long tWrong = S->formBar.t + 4 * 3600;   // a poster a candle ahead
             const int own = swc::alignOf(S->E.B, &S->formBar, S->spb, S->E.mkt, S->tick, S->alC).h3, other = own == 1 ? -1 : 1;
             bb::bbSet(k3, std::to_string(swcSteady()) + "|" + std::to_string(other) + "|86|" + std::to_string(tWrong)); S->alMs = -100000; x->calc(0);
             chk(S->al3 == own, "a 3-hour post a candle ahead of this chart: not used (the own walk's " + std::to_string(own) + ")");

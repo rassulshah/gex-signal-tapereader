@@ -49,7 +49,8 @@
 #else
 #define B3_SEP "/"
 #endif
-static const char* B3_VERSION = "1.1.0";   // (1.1.0, 2026-11-23 23:06 CT "include sp and ut"): + SP / UT (b3h 1.1.0); at most 2 marks a side of a candle
+static const char* B3_VERSION = "1.2.0";   // (1.2.0, Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") the 240-minute chart too
+// was static const char* B3_VERSION = "1.1.0";   // (1.1.0, 2026-11-23 23:06 CT "include sp and ut"): + SP / UT (b3h 1.1.0); at most 2 marks a side of a candle
 // was static const char* B3_VERSION = "1.0.0";   // = b3h::VERSION = the setVersion literal
 static const unsigned long B3_UP = 0x0022C55E, B3_DN = 0x00EF4444;   // green bullish / red bearish
 static const int B3_FONT = 7, B3_GAP = 3;                            // lsBreakout's letter size and gap
@@ -119,7 +120,7 @@ bool Bo3h::identify(B3State& S) {
 // the chart's own candles (every bar of a 180-minute chart is a 3-hour bar; the last one is forming) through b3h::run. Recomputed only
 // when a bar was added, the history changed or the forming candle moved. Marks keep the candle's high / low so draw reads no bars.
 void Bo3h::feed(B3State& S) {
-    if (S.spb != b3h::PERIOD) { S.marks.clear(); S.n = -1; S.cnt[0] = S.cnt[1] = S.cnt[2] = S.cnt[3] = S.cnt[4] = S.cnt[5] = 0; return; }
+    if (!b3h::onChart(S.spb)) { S.marks.clear(); S.n = -1; S.cnt[0] = S.cnt[1] = S.cnt[2] = S.cnt[3] = S.cnt[4] = S.cnt[5] = 0; return; }
     const long n = getBarCount(); if (n < 4) { S.marks.clear(); S.n = n; return; }
     RTARRAYI times(barDateTime); RTARRAY hi(barHigh), lo(barLow), cl(barClose);
     if ((long)times.count < n || (long)hi.count < n || (long)lo.count < n || (long)cl.count < n) return;
@@ -142,8 +143,8 @@ void Bo3h::status(B3State& S, long long now) {
     if (S.statusPath.empty()) return;
     if (S.statusMs >= 0 && now - S.statusMs < 1000) return;
     const std::string body = std::string("VERSION,") + B3_VERSION + "\nMARKET," + mkey::norm(S.mkt) + "," + S.sym + "," + std::to_string(S.spb) + "\n" +
-        (S.spb == b3h::PERIOD ? "H3,b3h " + std::string(b3h::VERSION) + ",BO " + std::to_string(S.cnt[0]) + ",BD " + std::to_string(S.cnt[1]) + ",Tst " + std::to_string(S.cnt[2]) + ",live " + std::to_string(S.cnt[3]) + ",SP " + std::to_string(S.cnt[4]) + ",UT " + std::to_string(S.cnt[5]) + ",bars " + std::to_string(S.n) + ",drawn " + std::to_string(S.drawn)
-                                : std::string("H3,off: this is not a 180-minute chart (nothing is drawn)")) + "\n";
+        (b3h::onChart(S.spb) ? "H3,b3h " + std::string(b3h::VERSION) + ",BO " + std::to_string(S.cnt[0]) + ",BD " + std::to_string(S.cnt[1]) + ",Tst " + std::to_string(S.cnt[2]) + ",live " + std::to_string(S.cnt[3]) + ",SP " + std::to_string(S.cnt[4]) + ",UT " + std::to_string(S.cnt[5]) + ",bars " + std::to_string(S.n) + ",drawn " + std::to_string(S.drawn)
+                                : std::string("H3,off: this is not a 240- or 180-minute chart (nothing is drawn)")) + "\n";
     if (body == S.statusBody && S.statusMs >= 0 && now - S.statusMs < 30000) return;
     S.statusMs = now; S.statusBody = body;
     b3Publish(S.statusPath, body);
@@ -161,7 +162,7 @@ void Bo3h::pump() {
 int Bo3h::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
     B3State* S = slot_.get(this, false);
     if (!S || !S->keyed) return RTX_OK;
-    S->drawn = 0; if (S->marks.empty() || S->spb != b3h::PERIOD) return RTX_OK;   // draw never reads bars
+    S->drawn = 0; if (S->marks.empty() || !b3h::onChart(S->spb)) return RTX_OK;   // draw never reads bars
     try {
         const long n = getBarCount(); if (n < 4 || n < S->n) return RTX_OK;
         RCT pane, scale; pane.getPaneRect(false); scale.getScaleRect();
@@ -206,7 +207,7 @@ extern "C" cppExtension* CreateExtension(void) {
     Bo3h* p = new Bo3h();
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | INSTRUMENT_SCALE | NO_UI);       // on the price pane, on the instrument's scale; no hovers, no settings
-    p->setDescription("3h BO v1.0.0 - on the price pane of a 180-minute chart, letters only: BO (green, above) / BD (red, below) when a candle closes beyond a ZigZag pivot with a range bigger than the candle before; Tst when the pullback overlaps the BO candle and comes within 1/3 ATR of the broken pivot (live on the running leg, final once the pivot is confirmed).");
-    p->setVersion("1.1.0");   // = B3_VERSION (gex-build reads this literal)
+    p->setDescription("3h BO v1.2.0 - on the price pane of a 240-minute (or 180-minute) chart, letters only: BO (green, above) / BD (red, below) when a candle closes beyond a ZigZag pivot with a range bigger than the candle before; Tst when the pullback overlaps the BO candle and comes within 1/3 ATR of the broken pivot (live on the running leg, final once the pivot is confirmed).");
+    p->setVersion("1.2.0");   // = B3_VERSION (gex-build reads this literal)
     return p;
 }

@@ -5,7 +5,7 @@
 
 namespace hlset {
 
-static const char* const PLUGIN_VERSION = "2.70.6";   // (2.70.6) = HL_VERSION, no settings change
+static const char* const PLUGIN_VERSION = "2.70.7";   // (2.70.6) = HL_VERSION, no settings change
 // was static const char* const PLUGIN_VERSION = "2.70.5";   // (2.70.3) = HL_VERSION, no settings change
 // was static const char* const PLUGIN_VERSION = "2.70.2";   // (2.70.2) = HL_VERSION, no settings change
 // was static const char* const PLUGIN_VERSION = "2.70.1";   // (2.70.1) = HL_VERSION, no settings change

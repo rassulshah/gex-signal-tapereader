@@ -18,9 +18,10 @@
 #include <vector>
 
 namespace hsr {
-static const char* const VERSION = "1.1.0";   // = the lsHtfSR setVersion literal   // (1.1.0, Rassul 2026-12-16 04:53 CT "I also want R1 R2 and S1 and S2 lines drawn , similar to the way they are now , but using 3bar instead of 1 bar", "update the sp and ut to be based on 3 bar instead"; form: the 3-hour spring / upthrust, "Replace with 3-bar", "Go, mockup first" - sr3-mockup.html) the 3-BAR High / Low ZigZag of the 3-hour bars (Walk::step3, = cobs::Htf 1.19.0)
+static const char* const VERSION = "1.2.0";   // (1.2.0, Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") R1 R2 S1 S2 from 4-HOUR bars (was 3-hour)
+// was static const char* const VERSION = "1.1.0";   // = the lsHtfSR setVersion literal   // (1.1.0, Rassul 2026-12-16 04:53 CT "I also want R1 R2 and S1 and S2 lines drawn , similar to the way they are now , but using 3bar instead of 1 bar", "update the sp and ut to be based on 3 bar instead"; form: the 3-hour spring / upthrust, "Replace with 3-bar", "Go, mockup first" - sr3-mockup.html) the 3-BAR High / Low ZigZag of the 3-hour bars (Walk::step3, = cobs::Htf 1.19.0)
 // was static const char* const VERSION = "1.0.2";   // = the lsHtfSR setVersion literal   // (1.0.2, Rassul 2026-11-22 19:41 CT "the R1 R2 and S1 and S2 levels should be colored. R should be red and S should be green", 20:22 "A" on now-line-mockup.html picture 2) R1 / R2 red, S1 / S2 green (line and name); rsSide / rsColour for the Limit Profile   // was "1.0.1"
-static const int SECS = 10800;
+static const int SECS = 14400, OFF = 3600;   // (1.2.0) 4-hour bars from 5 PM; 17:00 = 3600 s past a 4-hour boundary (was 10800 / 7200)
 inline long long floorDiv(long long a, long long b) { long long q = a / b; if ((a % b != 0) && ((a < 0) != (b < 0))) --q; return q; }
 struct Bar { long long t = 0; double h = 0, l = 0, c = 0; };   // t = the bar END, local wall-clock seconds (any epoch that starts on a local midnight)
 struct HBar { long long k = 0; double h = 0, l = 0, c = 0; };
@@ -55,7 +56,7 @@ struct Walk {
         if (!periodOk(perSec) || !std::isfinite(b.h) || !std::isfinite(b.l) || !std::isfinite(b.c)) return o;
         // 17:00 = 7200 s past a 3-hour boundary of the day. (review) On a 3-hour chart every chart bar IS a 3-hour bar - also the short
         // last one of the session (14:00 - 16:00), which a clock bucket would merge into the bar before it.
-        const long long k = perSec == SECS ? (HB.empty() ? 0 : HB.back().k + 1) : floorDiv(b.t - perSec - 7200, SECS);
+        const long long k = perSec == SECS ? (HB.empty() ? 0 : HB.back().k + 1) : floorDiv(b.t - perSec - OFF, SECS);
         if (HB.empty() || k != HB.back().k) {
             if (!HB.empty()) stepZ(HB, (int)HB.size() - 1, d, ext, piv);       // the bar that just completed joins the walk
             HBar n; n.k = k; n.h = b.h; n.l = b.l; n.c = b.c; HB.push_back(n);
@@ -143,7 +144,7 @@ template <class M> inline int addTo(std::vector<M>& V, const std::vector<Lv>& L,
 inline std::string statusText(const Snap& s, double tick, int bars, int perSec)
 {
     char b[400]; auto rt = [&](double x) { return std::isfinite(x) ? (tick > 0 ? std::round(x / tick) * tick : x) : 0.0; };
-    std::snprintf(b, sizeof b, "HTFSR,%s,3-hour bars from 17:00 CT (forming bar counts) 3-bar High/Low ZigZag,period %d,3-hour bars %d,R1 %.10g %s,R2 %.10g %s,S1 %.10g %s,S2 %.10g %s,swing %s %.10g",
+    std::snprintf(b, sizeof b, "HTFSR,%s,4-hour bars from 17:00 CT (forming bar counts) 3-bar High/Low ZigZag,period %d,4-hour bars %d,R1 %.10g %s,R2 %.10g %s,S1 %.10g %s,S2 %.10g %s,swing %s %.10g",
                   VERSION, perSec, bars, rt(s.r1), s.r1ok ? "standing" : "broken", rt(s.r2), s.r2ok ? "standing" : "broken", rt(s.s1), s.s1ok ? "standing" : "broken", rt(s.s2), s.s2ok ? "standing" : "broken",
                   s.dir > 0 ? "up" : s.dir < 0 ? "down" : "-", rt(s.ext));
     return b;

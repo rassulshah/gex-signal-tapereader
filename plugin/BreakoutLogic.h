@@ -132,7 +132,8 @@ namespace bko {
 static const bool SHOW_PB_VARIANTS = false;   // (1.27.5, Rassul 2026-11-18 19:55 CT "PB has a lot of variations, lets get rid of them for now and just keep PB": Pboc / PbocT / PbT / Pdoc all draw as "Pb"; their decisions and records are unchanged
 static const bool SHOW_RLY_PBOC = false;   // (1.25.0, Rassul 2026-11-13 14:24-14:25 CT "right now the pb signal works with rly, but it needs a bo", "dont show pboc, because pboc requires a pb") a pullback label needs a BO / BD: the no-BO Rly Pboc / PbocT is no longer drawn (still judged + recorded, BPO| lines)
 static const bool SHOW_PDOC = false;   // (1.17.0) Pdoc removed from the chart (decided + recorded as before)
-static const char* const VERSION = "1.30.0";   // (1.30.0, Rassul 2026-12-18 11:39 CT "for bullish , price needs to close above the poc of the candle and vice versa for bearish", 12:1x "Skip the POC check" when not loaded): the trigger Rev's 6th condition - the close at least a tick past the candle's own volume POC (revPocOk, from the volume at price the host already reads; none = skipped)
+static const char* const VERSION = "1.31.0";   // (1.31.0) the trigger's candle-POC check is on again (RangeRLogic 1.5.0), the POC of a candle read once and kept (revPoc)
+// was static const char* const VERSION = "1.30.0";   // (1.30.0, Rassul 2026-12-18 11:39 CT "for bullish , price needs to close above the poc of the candle and vice versa for bearish", 12:1x "Skip the POC check" when not loaded): the trigger Rev's 6th condition - the close at least a tick past the candle's own volume POC (revPocOk, from the volume at price the host already reads; none = skipped)
 // was static const char* const VERSION = "1.29.0";   // (1.29.0, Rassul 2026-12-18 10:01 CT "we will use this as a universal trigger. you can update the R after the pullback tests and anywhere we use a trgger to use this trigger.", 10:5x "Use the trigger" for the PB Rev): the Rev after a Pb (and the Rly Pboc thrust BRO) = THE UNIVERSAL TRIGGER (RangeRLogic.h): 1 EXPANSION (range bigger than the candle before and than ATR 3, ATR 3 above ATR 8), 2 CONTRACTION (the candle before: ATR 3 under ATR 8, or smaller than the candle before it), 3 COLOUR, 4 PIVOT (the Pb pivot bar or one of the 3 after it, low under the pivot bar's high and within 1 x ATR 8 of its low; bear mirror), 5 STRONG CLOSE (above the prior bar's high; bear below its low). Replaces the 0.8 / 1.2 x ATR(13) thrust; BKO_REV_TRIG 0 = the old rule (older tests only)
 // was static const char* const VERSION = "1.28.0";   // (1.28.0, Rassul 2026-11-19 10:50 CT "ok build" on level-marks-bo-mockup.html): (1) a fired BO / BD with a Reversal Read Bk of the same direction on its candle or the next one is NOT drawn - the Bk with its level carries it (lsRevRead's letters file RevRead\\wy-<MKT>-<secs>.txt; no file / torn = drawn as before); (2) the Rly gets its level on a 2nd line (LevelMarks.h levelNear: a level inside the wave-extreme candle or within 2 ticks of its extreme, session > PD > PF > volume > weekly > hours, short names). Decisions, records, Pb / Rev unchanged
 // was static const char* const VERSION = "1.27.5";   // (1.27.5, Rassul 2026-11-18 19:55 CT "get rid of the stop and targets for rev signals": the Rev Stop / T1 / T2 lines are no longer drawn; "PB has a lot of variations ... just keep PB": every pullback label is "Pb"; decisions, records and facts unchanged)
@@ -272,13 +273,22 @@ struct Engine {
     // of the candle and vice versa for bearish", 12:1x "Skip the POC check" when not loaded) the trigger's 6th condition for the Rev: the candle's volume
     // POC from IRT's volume at price (vapAt rows: the biggest row; a tie = the one nearest the far side - bull the highest, bear the lowest), the close at
     // least one tick past it (rgr::closePastPoc); no rows = skipped
-    bool revPocOk(int j, int d, double c) const {
-        if (!rgr::POC_ON) return true;   // (RangeRLogic 1.4.0, Rassul 2026-12-21 "update universal trigger to green bar , close above high") the POC check is off: no volume at price read
-        if (!vapAt || !(tick > 0)) return true;
-        std::vector<wpc::VRow> rows; if (vapAt(j, rows) <= 0 || rows.empty()) return true;
-        long long best = -1, pt = 0; bool have = false;
-        for (const wpc::VRow& r : rows) { if (r.vol <= 0) continue; if (!have || r.vol > best || (r.vol == best && (d > 0 ? r.tick > pt : r.tick < pt))) { best = r.vol; pt = r.tick; have = true; } }
-        return !have || rgr::closePastPoc(c, (double)pt * tick, d, tick);
+    // (RangeRLogic 1.5.0, 2026-12-24: the check is on again) revPass looks at every waiting pullback again on each closed candle, so the POC is read ONCE per
+    // candle and kept (revPoc; NAN = not loaded when first asked): a candle refused by its POC is not read again and can never turn into a late Rev
+    // when IRT drops that volume at price or a read faults. Candles older than the last 2000 (1-hour and slower: 120) are not asked, as in the other three uses.
+    std::map<long long, double> revPoc;        // candle time -> its volume POC as first read
+    bool revPocOk(int j, int d, double c) {
+        if (!rgr::POC_ON) return true;   // the switch (off in RangeRLogic 1.4.0): no volume at price read
+        if (!(tick > 0) || j < 0 || j >= (int)bars.size()) return true;
+        auto it = revPoc.find(bars[(size_t)j].t);
+        if (it == revPoc.end()) {
+            double poc = NAN; std::vector<wpc::VRow> rows;
+            if (vapAt && j >= (int)bars.size() - 1 - (spb >= 3600 ? 120 : 2000) && vapAt(j, rows) > 0) {
+                long long best = -1, pt = 0; bool have = false;
+                for (const wpc::VRow& r : rows) { if (r.vol <= 0) continue; if (!have || r.vol > best || (r.vol == best && (d > 0 ? r.tick > pt : r.tick < pt))) { best = r.vol; pt = r.tick; have = true; } }
+                if (have) poc = (double)pt * tick; }
+            it = revPoc.insert(std::make_pair(bars[(size_t)j].t, poc)).first; }
+        return rgr::closePastPoc(c, it->second, d, tick);
     }
     bool revTrig = BKO_REV_TRIG != 0;          // (1.29.0) the Rev = THE UNIVERSAL TRIGGER (expansion after contraction, colour, pivot, strong close); false (tests only) = the 1.27.4 thrust rule
     bool refine1 = BKO_ONE_BAR != 0;           // (1.6.1) lsBreakout1: the 3-bar build's refinements (follow-through tie, carry across 17:00 CT) also at zzRev 1
@@ -927,6 +937,7 @@ struct Engine {
     void revPass() {
         revProv.clear();
         const int n = (int)bars.size(); if (n < 3 || (pb.empty() && pbProv.empty() && rpb.empty())) return;
+        revPoc.erase(revPoc.begin(), revPoc.lower_bound(bars.front().t));   // candles that left the window
         std::vector<double> A13((size_t)n, NAN); { double y = 0; bool have = false;   // (1.9.1) the 13-bar Wilder ATR (pbPass's rule, period 13)
             for (int k = 1; k < n; ++k) { const In& b = bars[(size_t)k]; const In& a = bars[(size_t)k - 1];
                 if (!b.ok || !a.ok || !std::isfinite(b.h) || !std::isfinite(b.l) || !std::isfinite(a.c)) { A13[(size_t)k] = have ? y : NAN; continue; }

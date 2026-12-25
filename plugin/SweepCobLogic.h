@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.19.1";   // 2.19.1 (Rassul 2026-12-24 18:46 / 18:48 CT "we have rules for BO and BD that are differnt right", "yes.. take it off Boand BD"): a BO / BD goes by its own rules alone (the swing, the range, the VWAP or the hourly colour), the daily chip only for CBO / CBD, Cob, SR, Rly; 18:49 "remove stop runs from the signals, we will only have cob CBO and Rly there" (CobBoxLogic 1.23.0)
+static const char* const VERSION = "2.20.0";   // 2.20.0 (Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") the 3-hour frame is 4 hours everywhere (aln::HTF_P): lsPriceWaveHTF on a 240-minute chart shows its pullback tests and posts its P / LPoc to the 3-minute chart ("4H P"), the timeline for lsCobSignal; R1 / R2 / S1 / S2 from 4-hour candles; the Buy / Sell / R after a test closes past its candle's own volume POC again (RangeRLogic 1.5.0, 19:32 CT "a close above the bars poc")
+// was static const char* const VERSION = "2.19.1";   // 2.19.1 (Rassul 2026-12-24 18:46 / 18:48 CT "we have rules for BO and BD that are differnt right", "yes.. take it off Boand BD"): a BO / BD goes by its own rules alone (the swing, the range, the VWAP or the hourly colour), the daily chip only for CBO / CBD, Cob, SR, Rly; 18:49 "remove stop runs from the signals, we will only have cob CBO and Rly there" (CobBoxLogic 1.23.0)
 // was static const char* const VERSION = "2.19.0";   // 2.19.0 (Rassul 2026-12-24 17:06 CT "change the sort from rs to trend") the strip at the top: 3 green chips left, 3 red chips right (CobBoxLogic 1.22.0)
 // was static const char* const VERSION = "2.18.0";   // 2.18.0 (Rassul 2026-12-24 10:59 - 11:03 CT "there needs to be a close above the dnpivot high unless the dnpivot is a green bar which closes above the prior bar high", "keep the zig zag gray untill the rotaiton is confirmed. the chip for the dly will just be \"-\""): the daily, 4-hour and 30-minute chips = the newest ZigZag leg, "-" until a close confirms it (legWalk); the daily chart's ZigZag grey until then; no flip on a 3-minute close
 // was static const char* const VERSION = "2.17.9";   // 2.17.9 (Rassul 2026-12-24 10:27 CT "update 3h to 4h chip , also update rly to be consistent with 4h instead") the Trend row's second arrow and the Rly's second chip = the 4-HOUR (H4_P): daily, 4-hour, 30-minute; the 3-hour timeline is still worked out and posted (LRA_ALN_) for lsCobSignal. 2.17.8 (Rassul 2026-12-24 10:18 CT "we are going to align the signals withe the dly rotation ... the starting point will be the dly rotaion chip") the 3-minute chart's SR, Cob, BO / CBO and Rly print only the daily chip's way (dailyOk); the Signal row never shows one against the chip over it (CobBoxLogic 1.21.0). 2.17.7 (Rassul 2026-12-24 09:43 CT "include CBO in the Signal ,  it says for upto 1hr", 09:44 09:46 "align it with the daily and 3h.. so the rly occurs when the daily and 3 hr are aligned so both have the up chips . then we can the signals line to include Rly also") (1) a 3-minute Rly needs the DAILY and the 3-HOUR chip its way when its wave is confirmed (was: the 60-minute rotation); (2) the RS box's Signal row: the newest of SR, CBO / CBD, Cob and Rly, for 1 hour (CobBoxLogic 1.20.0). 2.17.6 (Rassul 2026-12-24 08:57 CT "lets use the 30 min 3 bar rotation", 08:58 "basically the 3 min will instead refer to 30 min instead") the Trend row's third arrow = the 30-minute chart (ltf30): daily, 3-hour, 30-minute. 2.17.5 (08:45 CT "the 3min up is incorrect.. we have too many of those") it was the VWAP trend (built, never installed). 2.17.4 (Rassul 2026-12-24 08:28 CT "dont put the price in the badge") the 3-hour chart's key-level badges: the name without the price. 2.17.3 (Rassul 2026-12-24 08:23 CT "create a third chip forthe ltf 3m") the RS box's Trend chip: a third arrow, the 3-minute chart (CobBoxLogic 1.19.0). 2.17.2 (Rassul 2026-12-24 08:09 CT "this is missing a 6E at the top and the alignment needs to be improved") the RS box (CobBoxLogic 1.18.0): bright names, a frame for every market, text in the middle of its row, equal columns
@@ -705,7 +706,7 @@ struct Engine {
                 accW.add(tp, b.v); vw = accW.ok() ? accW.vw : 0; }
             VW.push_back(vw);
         }
-        if (c.kind == svl::RTH && !L.count(c.sess)) {
+        if ((c.kind == svl::RTH || (htf() && c.kind == svl::POST)) && !L.count(c.sess)) {   // (2.20.0 review) a 4-hour gold / copper candle is never inside RTH (5 - 9 AM starts before the open, 9 AM - 1 PM ends after 12:30): the first candle past the open
             std::map<std::string, double>& m = L[c.sess];
             const std::vector<klv::Level> lv = klv::compute(K, perSec, openMin, closeMin, tick);
             for (const klv::Level& x : lv) m[x.code] = x.price;
@@ -2288,7 +2289,7 @@ inline std::string encHtl(long long ms, const HtfLv& h)
 inline bool decHtl(const std::string& s, long long nowMs, long long maxAgeMs, HtfLv& out, std::string& why)
 {
     out = HtfLv(); why.clear();
-    if (s.empty()) { why = "no 3-hour Price Wave"; return false; }
+    if (s.empty()) { why = "no 4-hour Price Wave"; return false; }
     if (s.size() > 400) { why = "too long"; return false; }
     std::vector<std::string> f; size_t a = 0; for (;;) { const size_t c = s.find('|', a); f.push_back(s.substr(a, c == std::string::npos ? std::string::npos : c - a)); if (c == std::string::npos || f.size() > 11) break; a = c + 1; }
     if (f.size() != 10) { why = "fields"; return false; }
@@ -2296,7 +2297,7 @@ inline bool decHtl(const std::string& s, long long nowMs, long long maxAgeMs, Ht
     auto inum = [](const std::string& x, long long& v) { if (x.empty() || x.size() > 20) return false; char* e = nullptr; v = std::strtoll(x.c_str(), &e, 10); return e && *e == '\0'; };
     HtfLv h; long long ms = -1, d = 0, act = 0;
     if (!inum(f[0], ms) || ms < 0) { why = "stamp"; return false; }
-    if (nowMs >= 0 && (nowMs < ms || nowMs - ms > maxAgeMs)) { why = "stale (no 3-hour chart drawing)"; return false; }
+    if (nowMs >= 0 && (nowMs < ms || nowMs - ms > maxAgeMs)) { why = "stale (no 4-hour chart drawing)"; return false; }
     if (!inum(f[1], d) || (d != 1 && d != -1)) { why = "direction"; return false; }
     if (!num(f[2], h.org) || !num(f[3], h.ext) || !(h.org > 0) || !(h.ext > 0) || (d > 0 ? !(h.ext > h.org) : !(h.ext < h.org))) { why = "prices"; return false; }
     if (!num(f[4], h.P) || !num(f[5], h.lpoc) || !num(f[6], h.bLo) || !num(f[7], h.bHi) || !num(f[8], h.atr) || h.P < 0 || h.lpoc < 0 || h.bLo < 0 || h.bHi < h.bLo || h.atr < 0) { why = "levels"; return false; }
@@ -2311,7 +2312,7 @@ inline bool decHtl(const std::string& s, long long nowMs, long long maxAgeMs, Ht
 inline std::string htfLvText(const char* nm, double px, double lastC, double atr, double tick, bool at)
 {
     const double d = px - lastC; char b[64];
-    std::string t = std::string("3H ") + nm + " " + wpPrice(px, tick);
+    std::string t = std::string("4H ") + nm + " " + wpPrice(px, tick);
     if (at) return t + " \xB7 AT";
     std::snprintf(b, sizeof b, " \xB7 %s%s", d >= 0 ? "+" : "-", wpPrice(std::fabs(d), tick).c_str()); t += b;
     if (atr > 0) { std::snprintf(b, sizeof b, " \xB7 %.2f ATR", std::fabs(d) / atr); t += b; }
@@ -2359,7 +2360,7 @@ inline HtfLvDraw htfLvLayout(const HtfLv& h, const View& v, double lastC, double
         if (q.dash && at) {   // AT: the dashed line thicker = two 1 px dashed lines
             for (int d = 0; d < 2; ++d) { Prim ln; ln.k = 2; ln.x0 = xl; ln.x1 = xr; ln.y0 = ln.y1 = std::min(v.b, y + d); ln.col = C_HTFLV; ln.dash = true; ln.thin = true; o.p.push_back(ln); } }
         else { Prim ln; ln.k = 2; ln.x0 = xl; ln.x1 = xr; ln.y0 = ln.y1 = y; ln.col = C_HTFLV; ln.dash = q.dash; ln.thin = !at; o.p.push_back(ln); }
-        const std::string full = htfLvText(q.nm, q.px, lastC, h.atr, tick, at), shrt = std::string("3H ") + q.nm + (at ? " AT" : "");
+        const std::string full = htfLvText(q.nm, q.px, lastC, h.atr, tick, at), shrt = std::string("4H ") + q.nm + (at ? " AT" : "");
         bool done = false;
         for (const std::string& t : { full, shrt }) { const int w = tw(t), x0 = xr + 6; if (x0 + w > R) continue;   // right of the last candle
             const int yy = freeNear(y - th / 2); if (yy == INT_MIN || !clearOf(x0, yy, x0 + w, yy + th)) continue;
@@ -2432,7 +2433,7 @@ inline std::vector<DtMark> deltaMarks(const Engine& D, const std::map<long long,
             piv.insert(w.e); DtMark m; if (dtTrigger(D, dl, w.e, w.dir < 0, nClosed, m)) { m.h3 = true; out.push_back(m); } } }
     return out;
 }
-inline std::string dtText(const DtMark& m) { if (!(m.x > 0)) return m.h3 ? std::string("3H") : std::string(); char b[24]; std::snprintf(b, sizeof b, "%s%.1fx", m.h3 ? "3H " : "", std::min(99.9, m.x)); return b; }   // (review L2) no earlier delta: no ratio
+inline std::string dtText(const DtMark& m) { if (!(m.x > 0)) return m.h3 ? std::string("4H") : std::string(); char b[24]; std::snprintf(b, sizeof b, "%s%.1fx", m.h3 ? "4H " : "", std::min(99.9, m.x)); return b; }   // (review L2) no earlier delta: no ratio
 // the arrow (a 6-px filled triangle) under the trigger candle's low (bullish) / over its high (bearish) with its ratio beside it, placed as ONE unit
 // (review S2): below / above every badge already at that candle (ours: Z, the 3-hour labels - review S1 - pass them in Z; the other indicators':
 // v.keep); the ratio right of the arrow, or left of it when it would pass labR (the price area's right edge: the other indicators' columns);
@@ -2846,15 +2847,16 @@ inline void alBars(const std::vector<Bar>& B, const Bar* form, int per, std::vec
     for (size_t i = 0; i < nB; ++i) {
         const Bar& b = i < B.size() ? B[i] : *form;
         if (!std::isfinite(b.h) || !std::isfinite(b.l) || !std::isfinite(b.c) || !std::isfinite(b.o) || !(b.h >= b.l) || !(b.c > 0)) continue;
-        const long long s = alSess(b.t), st = s * 86400 - 7 * 3600; const int k = alBucket(b.t); const long long key3 = s * 8 + k;
+        const long long s = alSess(b.t), st = s * 86400 - 7 * 3600; const int k = alBucket(b.t); const long long key3 = s * aln::HTF_N + k;
         if (s != sD) { sD = s; skipD = HD.empty() && b.t - per > st; if (!skipD) put(HD, b, st + 23 * 3600, true); }
         else if (!skipD) put(HD, b, 0, false);
-        if (key3 != s3) { s3 = key3; const long long b0 = st + (long long)k * 10800; skip3 = H3.empty() && b.t - per > b0; if (!skip3) put(H3, b, k < 7 ? b0 + 10800 : st + 23 * 3600, true); }
+        if (key3 != s3) { s3 = key3; const long long b0 = st + (long long)k * aln::HTF_P; skip3 = H3.empty() && b.t - per > b0; if (!skip3) put(H3, b, k < aln::HTF_N - 1 ? b0 + aln::HTF_P : st + 23 * 3600, true); }   // (2.20.0) 4 hours
         else if (!skip3) put(H3, b, 0, false);
     }
 }
 inline AlignOut alignOf(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, double tick, AlignCache& C) {
-    AlignOut o; if (per <= 0 || per > 10800 || 10800 % per || (B.empty() && !form)) return o;   // (2.0.0) a 3-hour chart too (its daily candles)
+    const bool fits = per > 0 && per <= aln::HTF_P && aln::HTF_P % per == 0; AlignOut o; if (!(fits || per == 10800) || (B.empty() && !form)) return o;   // (2.20.0) the 4-hour chart; a 3-hour chart: its days only
+    //   // (2.0.0) a 3-hour chart too (its daily candles)
     if (C.mkt != mkt || C.tick != tick) { C.kD = C.k3 = LLONG_MIN; C.mkt = mkt; C.tick = tick; }   // another market: walk again
     std::vector<Bar> HD, H3; alBars(B, form, per, HD, H3);
     // (2.0.0) the walk keeps every closed candle's colour (closedMa: O(1) a candle) - the history the signals are judged by; the first warm candles
@@ -2871,7 +2873,8 @@ inline AlignOut alignOf(const std::vector<Bar>& B, const Bar* form, int per, con
     o.nD = HD.empty() ? 0 : (int)HD.size() - 1; o.n3 = H3.empty() ? 0 : (int)H3.size() - 1;
     legWalk(B, form, per, mkt, 86400, nullptr, C.wD); C.tlD = C.wD.tl; o.d = C.wD.last;   // (2.18.0) the daily: the ZigZag leg and its close
     //   // (review L) under 8 closed days the daily walk is unreliable (wrong 15 / 366 with 5 days, 1 / 366 with 10): "-"
-    { const int h = walk(H3, 10800, C.k3, C.s3, C.tlH, false, 8, C.c3); o.h3 = o.n3 >= MA_N + 1 ? h : 0; }
+    if (!fits) { C.tlH.clear(); C.c3.clear(); C.k3 = LLONG_MIN; o.n3 = 0; return o; }
+    { const int h = walk(H3, (int)aln::HTF_P, C.k3, C.s3, C.tlH, false, 8, C.c3); o.h3 = o.n3 >= MA_N + 1 ? h : 0; }
     return o;
 }
 // (2.0.7, Rassul 2026-12-16 14:10 CT "ok.. build": the 2.0.6 review M1) the CME futures here are closed 4 - 5 PM CT Monday - Thursday and Friday 4 PM -
@@ -2899,7 +2902,7 @@ inline int closedWith(const Engine& E, const Bar& f) { Engine T = E; T.addBar(f)
 inline void alignClosedNow(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, double tick, int& d, int& h3) {
     d = 0; h3 = 0; std::vector<Bar> HD, H3; alBars(B, form, per, HD, H3);
     auto all = [&](const std::vector<Bar>& H, int spb) { if (H.size() < (size_t)MA_N + 1) return 0; Engine E; E.htfMode = true; E.setMarket(mkt, tick, spb); for (const Bar& b : H) E.addBar(b); return closedMa(E); };
-    d = legClosedNow(B, form, per, mkt, 86400); h3 = all(H3, 10800);   // (2.18.0) the daily: legWalk   // the days: 8+ closed, as alignOf (review L7: all of them are closed here)
+    d = legClosedNow(B, form, per, mkt, 86400); h3 = all(H3, (int)aln::HTF_P);   // (2.18.0) the daily: legWalk   // the days: 8+ closed, as alignOf (review L7: all of them are closed here)
 }
 // (2.0.7, the 2.0.6 review L2) the 3-minute chart's override in force for the current day (day) / 3-hour candle: its colour, 0 = none
 inline int ovInForce(const aln::Tl& T, bool day) {

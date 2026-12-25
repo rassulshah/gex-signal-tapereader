@@ -1,5 +1,5 @@
 // test_cobsignal_htf.cpp - lsCobSignal 1.7.0: the 3-hour S / R sweep (cobs::Htf, checkWaveHtf, htfLayout). Logic only (SDK-free).
-//   g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I.. test_cobsignal_htf.cpp -o tf && ./tf cobsignal_es.csv
+//   g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I.. test_cobsignal_htf.cpp -o tf && ./tf cobsignal_es.csv   (1.24.0: this ES file has no drawn CoB on the 4-hour levels - 4 checks need one; NQ Sep - Dec 2026 from data/irt/bars gives them)
 #include "CobSignalLogic.h"
 #include <fstream>
 #include <iostream>
@@ -8,7 +8,7 @@ static int passed = 0, failed = 0;
 #define CHECK(c, t) do { if (c) ++passed; else { ++failed; std::cerr << "FAIL: " << t << " (line " << __LINE__ << ")\n"; } } while (0)
 static bool eq(double a, double b) { return std::fabs(a - b) < 1e-9; }
 // one 3-min bar per 3-hour bucket is enough to drive the 3-hour walk: bucket n starts at 17:00 + 3 h * n (local secs, day 20000 = a weekday is not needed here)
-static cobs::Bar hb(int n, double h, double l, double c) { cobs::Bar b; b.t = 20000LL * 86400 + 17 * 3600 + (long long)n * 10800 + 180; b.o = c; b.h = h; b.l = l; b.c = c; b.v = 1; return b; }
+static cobs::Bar hb(int n, double h, double l, double c) { cobs::Bar b; b.t = 20000LL * 86400 + 17 * 3600 + (long long)n * 14400 + 180; b.o = c; b.h = h; b.l = l; b.c = c; b.v = 1; return b; }
 int main(int argc, char** argv) {
     {   // (1.19.0, Rassul 2026-12-16 04:53 CT "using 3bar instead of 1 bar") the 3-BAR walk: up to 104 (bar 1); bars 2 / 3 dip without taking out the
         // lows of the 3 bars before them (the 1-bar walk turned on bar 2); bar 4 does -> pivot high 104; down to 92 (bar 5); bar 7 takes out the highs
@@ -33,7 +33,7 @@ int main(int argc, char** argv) {
         CHECK(eq(s.s1, 92) && !s.s1ok, "a completed 3-hour close under S1 breaks it (" << s.s1 << ")");
         // a bar with a new low keeps the down swing even with a higher high than the bar before
         s = H.add(hb(12, 99, 88, 98), 180); CHECK(s.dir == -1 && eq(s.ext, 88), "a new low keeps the down swing (no split inside the bar)");
-        cobs::Htf N; CHECK(!std::isfinite(N.add(hb(0, 1, 0, 1), 10800).r1) && N.HB.empty(), "no 3-hour levels on a 3-hour (or longer) chart");
+        cobs::Htf N; CHECK(!std::isfinite(N.add(hb(0, 1, 0, 1), 14400).r1) && N.HB.empty(), "no 4-hour levels on a 4-hour (or longer) chart");
         cobs::Htf M; CHECK(M.add(hb(0, 1, 0, 1), 420).dir == 0 && M.HB.empty(), "nor on a bar size that does not divide 3 hours");
     }
     if (argc < 2) { std::cerr << "fixture path needed\n"; return 2; }
@@ -107,7 +107,7 @@ int main(int argc, char** argv) {
         CHECK(badge, "(1.10.0) every Rev is a badge posted with flag 7 (one Rev per candle with lsRevReadMarks)");
         { int cb = 0; bool ok = true; for (const cobs::Prim& p : cobs::layout(E, v)) if (p.text.rfind("Cob", 0) == 0) { ++cb; ok = ok && p.badge && !p.text2.empty() && std::isdigit((unsigned char)p.text2[0]); } CHECK(cb > 0 && ok, "(1.10.0) every Cob is a badge with its ZZO count on line 2 (" << cb << ")"); }
         const std::string st = cobs::statusText(E, "ESZ6", 180, "x"); CHECK(st.find("\nREV_RULES,1.8.0") != std::string::npos && st.find("\nREVS," + std::to_string(n) + "\n") != std::string::npos, "status: Rev rule + count"); }
-    {   const std::string st = cobs::statusText(E, "ESZ6", 180, "x"); CHECK(st.rfind(std::string("VERSION,") + cobs::VERSION + "\n", 0) == 0 /* (1.11.1) version-agnostic: was pinned to "VERSION,1.11.0" and failed on the bump */ && st.find("\nHTF_RULES,1.19.0 3-hour bars from 17:00 CT (forming bar counts); 3-bar High/Low ZigZag;") != std::string::npos && st.find("\nHTF,R1=") != std::string::npos, "status: version + 3-hour rules + levels"); }
+    {   const std::string st = cobs::statusText(E, "ESZ6", 180, "x"); CHECK(st.rfind(std::string("VERSION,") + cobs::VERSION + "\n", 0) == 0 /* (1.11.1) version-agnostic: was pinned to "VERSION,1.11.0" and failed on the bump */ && st.find("\nHTF_RULES,1.24.0 4-hour bars from 17:00 CT (forming bar counts); 3-bar High/Low ZigZag;") != std::string::npos && st.find("\nHTF,R1=") != std::string::npos, "status: version + 3-hour rules + levels"); }
     {   // (1.8.1, independent review) every drawn CoB starts its pullback look exactly once (revOn); finished looks are pruned without a second
         // walk: no (bar, CoB) has two Rev marks; the 3-hour lines never draw a broken level
         std::map<std::pair<long long, long long>, int> seen; int dup = 0; for (const cobs::RevMark& r : E.revs) if (++seen[std::make_pair(r.t, r.cobT)] > 1) ++dup;

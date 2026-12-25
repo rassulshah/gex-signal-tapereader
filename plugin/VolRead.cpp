@@ -60,7 +60,8 @@
 #define VR_MODE vrr::VOL
 #endif
 
-static const char* VR_VERSION = "1.31.0";   // (1.31.0, Rassul 2026-12-18 11:39 CT "for bullish , price needs to close above the poc of the candle and vice versa for bearish", 12:1x "Read it themselves", "Skip the POC check") VolRangeLogic 1.30.0 / RangeRLogic 1.2.0: the Range pane's R also closes past the candle's own volume POC; lsRangeRead reads IRT's volume at price (VAP_REQUIRED) for that, only for candidates in the last 2000 3-minute / 120 3-hour candles
+static const char* VR_VERSION = "1.32.0";   // (1.32.0, Rassul 2026-12-24 19:32 CT "update R on the range to also include the condition of a close above the bars poc for bullish and vice versa") RangeRLogic 1.5.0: the R closes past its candle's own volume POC again; HtfSr 1.2.0: 4-hour R1 / R2 / S1 / S2
+// was static const char* VR_VERSION = "1.31.0";   // (1.31.0, Rassul 2026-12-18 11:39 CT "for bullish , price needs to close above the poc of the candle and vice versa for bearish", 12:1x "Read it themselves", "Skip the POC check") VolRangeLogic 1.30.0 / RangeRLogic 1.2.0: the Range pane's R also closes past the candle's own volume POC; lsRangeRead reads IRT's volume at price (VAP_REQUIRED) for that, only for candidates in the last 2000 3-minute / 120 3-hour candles
 // was static const char* VR_VERSION = "1.30.0";   // (1.30.0, Rassul 2026-12-18 09:55-10:01 CT "we will use this as a universal trigger") the Range pane's R = RangeRLogic 1.1.0: 1 expansion or 2 contraction (ATR 3 under ATR 8 on the candle before, or that candle smaller than the one before it), 3 colour, 4 pivot, 5 strong close
 // was static const char* VR_VERSION = "1.29.0";   // (1.29.0, Rassul 2026-12-17 21:52-22:00 CT "only color 99+ bars", "build") VolRangeLogic 1.28.0: the Volume pane colours only the stop-run bar of each ZigZag pivot (the pivot or the 2 candles before it, BVMax 99+) and Price Wave's SR / SRc candles (LRA_SRT_, 22:02 "color the stop run bars too"), in the candle's colour, the BVMax on it; the rest grey
 // was static const char* VR_VERSION = "1.28.4";   // (1.28.4, Rassul 2026-12-12 18:18 CT "on the range , remove the breakout B , we will only look for R reversals") VolRangeLogic 1.27.4: no B bars
@@ -445,6 +446,6 @@ extern "C" cppExtension* CreateExtension(void) {
 #else
     p->setDescription("LRA Volume Read v1.4.0 - (1.4.0: the read right of the last candle - verdict, candle, two behaviour lines and the numbers, for the candle under the mouse; it looks inside the candle through the Book Flow record) its own pane: each bar's volume in grey; a marked bar is green (bullish) or red (bearish) with one short code: CB = the Cob bar near the origin, SR = the stop-run bar into the Cob origin, Bk / Sw = the break / sweep candles the price chart marks, Ct = a counter bar bigger than every bar since the Cob origin, Cx = climactic volume, exactly on the candles the price chart marks Cx; no code: the biggest in 50 or more bars. BVMax over every closed bar that is the biggest in 20 or more bars, and a read box that follows the mouse. Decided at the close of each bar, never repainted. No settings.");
 #endif
-    p->setVersion("1.31.0");   // = VR_VERSION (gex-build reads this literal)
+    p->setVersion("1.32.0");   // = VR_VERSION (gex-build reads this literal)
     return p;
 }

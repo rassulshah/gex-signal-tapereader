@@ -67,7 +67,7 @@ int main(int argc, char** argv) {
         R.read(&post, 5000LL + 300LL * 86400000LL); CHECK(R.ever && R.show(tA, 1), "a 300-day-old post still read (closed periods never change)");
         aln::Tl M = T; M.hNow = -1; const std::string pm = aln::encode(M); R.read(&pm, 9000); CHECK(!R.show(tA, 1) && R.show(tA, -1), "(AlignRead 1.5.0: show() = the 3-hour alone, Rassul 2026-12-17 09:31) D green, 3H red: the bearish one only");
         aln::Tl G = T; G.dNow = 0; const std::string pg = aln::encode(G); R.read(&pg, 9000); CHECK(R.show(tA, 1) && !R.show(tA, -1), "(AlignRead 1.5.0) a grey daily, 3H green: the bullish one (the daily is not asked)");
-        aln::Tl Q = T; Q.curS = aln::sess(tA) + 1; Q.curK = Q.curS * 8 + 2; Q.dNow = -1; Q.hNow = -1; Q.D = { { aln::sess(tA) - 1, 1 } }; Q.H = { { aln::bkey(tA) - 1, 1 } };
+        aln::Tl Q = T; Q.curS = aln::sess(tA) + 1; Q.curK = Q.curS * aln::HTF_N + 2; Q.dNow = -1; Q.hNow = -1; Q.D = { { aln::sess(tA) - 1, 1 } }; Q.H = { { aln::bkey(tA) - 1, 1 } };
         const std::string pq = aln::encode(Q); R.read(&pq, 9000);
         CHECK(R.show(tA, 1) && !R.show(tA, -1), "the next day red: this earlier candle still judged by the colours of its own time (green)");
         aln::Reader R2; R2.read(&pq, 1000); CHECK(!R2.ever && R2.show(tA, -1), "a post from a later clock (another process): not read");

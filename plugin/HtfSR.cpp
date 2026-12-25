@@ -46,7 +46,8 @@
 #else
 #define HS_SEP "/"
 #endif
-static const char* HS_VERSION = "1.1.0";   // (1.1.0) the 3-bar ZigZag of the 3-hour bars
+static const char* HS_VERSION = "1.2.0";   // (1.2.0, Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") HtfSr 1.2.0: 4-hour bars
+// was static const char* HS_VERSION = "1.1.0";   // (1.1.0) the 3-bar ZigZag of the 3-hour bars
 // was static const char* HS_VERSION = "1.0.2";   // = hsr::VERSION = the setVersion literal
 static const int HS_MAX_BARS = 40000;
 
@@ -149,7 +150,7 @@ void HtfSR::status(HSState& S, long long now) {
     if (S.statusMs >= 0 && now - S.statusMs < 1000) return;
     const hsr::Snap last = S.haveForm ? S.form : S.hs.empty() ? hsr::Snap() : S.hs.back();
     const std::string body = std::string("lsHtfSR ") + HS_VERSION + "\nMARKET," + mkey::norm(S.mkt) + "," + S.sym + "," + std::to_string(S.spb) + "\n" +
-        (hsr::periodOk(S.spb) ? hsr::statusText(last, S.tick, (int)S.W.HB.size(), S.spb) : std::string("HTFSR,off: the chart's bars do not divide 3 hours")) + "\nBARS," + std::to_string(S.hs.size()) + "\n";
+        (hsr::periodOk(S.spb) ? hsr::statusText(last, S.tick, (int)S.W.HB.size(), S.spb) : std::string("HTFSR,off: the chart's bars do not divide 4 hours")) + "\nBARS," + std::to_string(S.hs.size()) + "\n";
     if (body == S.statusBody) { S.statusMs = now; return; }                // unchanged: no write
     if (S.statusMs >= 0 && now - S.statusMs < 30000 && !S.statusBody.empty() && S.statusBody.size() == body.size()) return;   // the live swing price alone: at most every 30 s
     S.statusMs = now; S.statusBody = body;
@@ -194,7 +195,7 @@ extern "C" cppExtension* CreateExtension(void) {
     HtfSR* p = new HtfSR();
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | INSTRUMENT_SCALE | NO_UI);       // on the price pane, on the instrument's scale; no hovers, no settings
-    p->setDescription("LRA 3-Hour S / R v1.1.0 - on the price pane of a chart of 3 hours or less: the standing 3-hour R1 / R2 (red) / S1 / S2 (green) as lines across the chart, named at the right, at where they stand now (3-hour bars from 5:00 PM CT built from the chart's bars; his 3-bar High / Low ZigZag (a 3-hour bar beyond the 3 before it turns the swing); R1 = the last pivot high, R2 = the higher of the last two, S1 / S2 the mirror; a level a completed 3-hour bar closed beyond is dropped). The same levels lsCobSignal sweeps and the Limit Profile lists - use it on charts without lsCobSignal. No settings.");
-    p->setVersion("1.1.0");   // = HS_VERSION (gex-build reads this literal)
+    p->setDescription("LRA 4-Hour S / R v1.2.0 - on the price pane of a chart of 4 hours or less: the standing 4-hour R1 / R2 (red) / S1 / S2 (green) as lines across the chart, named at the right, at where they stand now (4-hour bars from 5:00 PM CT built from the chart's bars; his 3-bar High / Low ZigZag (a 4-hour bar beyond the 3 before it turns the swing); R1 = the last pivot high, R2 = the higher of the last two, S1 / S2 the mirror; a level a completed 3-hour bar closed beyond is dropped). The same levels lsCobSignal sweeps and the Limit Profile lists - use it on charts without lsCobSignal. No settings.");
+    p->setVersion("1.2.0");   // = HS_VERSION (gex-build reads this literal)
     return p;
 }

@@ -16,7 +16,7 @@ static swc::Engine load(const char* f, const char* m, double tick, int spb, bool
 }
 static double rT(const swc::Engine& T, int i) { return rgr::ticksOf(T.B[(size_t)i].h, T.B[(size_t)i].l, T.tick); }
 int main() {
-    chk(std::string(swc::VERSION) == "2.13.9" && std::string(rgr::VERSION) == "1.4.0" && !rgr::EXPANSION_ON, "Price Wave 2.13.8, RangeRLogic 1.4.0 (no expansion)");   // (RangeRLogic 1.4.0, Rassul 2026-12-21 04:42 CT "update universal trigger to green bar , close above high and vice versa": no expansion, no POC)
+    chk(std::string(rgr::VERSION) == "1.5.0" && !rgr::EXPANSION_ON, std::string("RangeRLogic 1.5.0 (no expansion; no POC in these fixtures = that check skipped), Price Wave ") + swc::VERSION);   // (RangeRLogic 1.5.0, Rassul 2026-12-24 19:32 CT "update R on the range to also include the condition of a close above the bars poc for bullish and vice versa.") was 1.4.0
     struct Fx { const char* f; const char* m; double tick; int spb; } fx[] = { { "es_bars.txt", "ES", 0.25, 180 }, { "es_1211_chart_bars.txt", "ES", 0.25, 180 },
         { "hg_1211_chart_bars.txt", "HG", 0.0005, 180 }, { "htf_es3h_1215.txt", "ES", 0.25, 10800 } };
     int totG = 0, totO = 0, notThrust = 0, notP = 0;

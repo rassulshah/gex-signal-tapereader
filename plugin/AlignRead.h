@@ -12,7 +12,7 @@
 //   LRA_ALN_<MKT> = "<ms>|<curS>|<curK>|<dNow>|<hNow>|<s:v,s:v,...>|<k:v,k:v,...>"
 //     curS / curK = the session / 3-hour bucket of the forming candle; dNow / hNow = the D / 3H colours there (the Align row's);
 //     then the closed daily candles (session key : colour) and the closed 3-hour candles (bucket key : colour), oldest first.
-// A session key = the CT day a 17:00-16:00 session ends on (local seconds / 86400 after +7 h); a bucket key = session * 8 + 0..7 (17-20, 20-23, 23-2,
+// A session key = the CT day a 17:00-16:00 session ends on (local seconds / 86400 after +7 h); a bucket key = session * 6 + 0..5 since 1.7.0 (no gap at the session roll; was session * 8 + 0..7: 17-20, 20-23, 23-2,
 // 2-5, 5-8, 8-11, 11-14, 14-16 = his 3-hour chart's candles). Times are local seconds (bar END times).
 #ifndef ALIGN_READ_H
 #define ALIGN_READ_H
@@ -26,7 +26,8 @@
 #include <vector>
 
 namespace aln {
-static const char* const VERSION = "1.6.0";   // 1.6.0 (Price Wave 2.18.0, Rassul 2026-12-24 10:59-11:03 CT "there needs to be a close above the dnpivot high ...", "the chip for the dly will just be \"-\""): OD / OH may hold several changes of a period (the newest one counts), a change to "-" (0) too; ALN3 history
+static const char* const VERSION = "1.7.0";   // 1.7.0 (Price Wave 2.20.0, Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h"): the H timeline (its colours, keys and overrides) = 4-HOUR candles from the 5 PM session start (HTF_P); was 3 hours; ALN4 history
+// was static const char* const VERSION = "1.6.0";   // 1.6.0 (Price Wave 2.18.0, Rassul 2026-12-24 10:59-11:03 CT "there needs to be a close above the dnpivot high ...", "the chip for the dly will just be \"-\""): OD / OH may hold several changes of a period (the newest one counts), a change to "-" (0) too; ALN3 history
 // was static const char* const VERSION = "1.5.0";   // 1.5.0 (Price Wave 2.3.2, Rassul 2026-12-17 09:31-09:32 CT "lets limit this just to the 3 hr"): show() = the 3-hour colour alone (Rly, BO / BD and their pullback tests / R); showD (the Cob gate) unchanged
 // was static const char* const VERSION = "1.4.0";   // 1.4.0 (Price Wave 2.0.9, Rassul 2026-12-16 15:35-15:43 CT the Cob study "yes", 16:4x "Re-test, then switch"): showD = the Cob gate - signalled 9:30 AM - 4 PM CT, the 3-hour with it, the daily not against it (61%, +0.10R on ~400 sessions vs 52%, -0.04R for all Cobs)
 // was static const char* const VERSION = "1.3.0";   // 1.3.0 (Rassul 2026-12-16 10:31-11:00 CT "the bo would need to close below the 3hr that closed above and for gold the 3 hr would need to close below the daily that closed above the 3ma", 10:34 "it could also be a 3min close below the daily bar that closed abvoe the ma too", 10:36 "i'll take your recommendation" (the candle's low / high, kept to the period's end, green or grey alike, the mirror, Cobs too), 11:00 "Yes. Build. The point is for the rotations to be in the same direction"): THE OVERRIDES - Tl::OD / OH = (period key, the END time of the first 3-minute candle that closed beyond the candle before the period, the colour it counts as from then on to the period's end); at() applies them; posted as 2 more fields
@@ -36,8 +37,9 @@ static const char* const VERSION = "1.6.0";   // 1.6.0 (Price Wave 2.18.0, Rassu
 // stays in force; candles newer than it = unknown; decoded only when it changed), at() by binary search
 // was static const char* const VERSION = "1.0.0";
 inline long long sess(long long tEnd) { const long long a = tEnd - 1 + 7 * 3600; long long k = a / 86400; if (a < 0 && a % 86400) --k; return k; }
-inline int bucket(long long tEnd) { const long long s0 = sess(tEnd) * 86400 - 7 * 3600, k = (tEnd - 1 - s0) / 10800; return (int)(k < 0 ? 0 : k > 7 ? 7 : k); }
-inline long long bkey(long long tEnd) { return sess(tEnd) * 8 + bucket(tEnd); }
+static const long long HTF_P = 14400; static const int HTF_N = 6;   // (1.7.0) the higher time frame: 5 PM, 9 PM, 1 AM, 5 AM, 9 AM, 1 PM (was 10800 / 8)
+inline int bucket(long long tEnd) { const long long s0 = sess(tEnd) * 86400 - 7 * 3600, k = (tEnd - 1 - s0) / HTF_P; return (int)(k < 0 ? 0 : k > HTF_N - 1 ? HTF_N - 1 : k); }
+inline long long bkey(long long tEnd) { return sess(tEnd) * HTF_N + bucket(tEnd); }
 
 // (1.3.0) an override: from the candle that ENDS at t on, period key (a session / a 3-hour bucket) counts as col (the candle before it closed above
 // its 3-MA and a 3-minute close went below its low = -1; closed below and a close above its high = +1); kept to the period's end
@@ -57,7 +59,7 @@ inline int before(const std::vector<std::pair<long long, int> >& L, long long k)
     return it == L.begin() ? 0 : (it - 1)->second;
 }
 inline void at(const Tl& T, long long tEnd, int& d, int& h) {
-    const long long s = sess(tEnd), k = s * 8 + bucket(tEnd);
+    const long long s = sess(tEnd), k = s * HTF_N + bucket(tEnd);
     d = s >= T.curS ? T.dNow : before(T.D, s);
     h = k >= T.curK ? T.hNow : before(T.H, k);
     d = ovAt(T.OD, s, tEnd, d); h = ovAt(T.OH, k, tEnd, h);   // (1.3.0) a 3-minute close through the candle before this period
@@ -141,7 +143,7 @@ struct Hist {
 // the file a chart keeps the USED colours in (the own walk's are worked out again): "ALN2 <MKT>" (1.4.0; "ALN1" = the 3-MA colours, no longer read), "D|k:v,...", "H|k:v,...", "PD|k,..." and
 // "PH|k,..." (the keys whose colour came from a post); at most 2000 each, all locked when loaded
 inline std::string histText(const std::string& mkt, const Hist& D, const Hist& H) {
-    std::string o = "ALN3 " + mkt; char b[64];   // (1.6.0) ALN3: the daily chip of Price Wave 2.18.0 (the ZigZag leg and its close) - an older file is not read   // (1.4.0 review M1) ALN2: the prior-candle colours (Price Wave 2.0.9) - an ALN1 file (3-MA colours) is not read: the history starts again
+    std::string o = "ALN4 " + mkt; char b[64];   // (1.7.0) ALN4: 4-hour keys   // (1.6.0) ALN3: the daily chip of Price Wave 2.18.0 (the ZigZag leg and its close) - an older file is not read   // (1.4.0 review M1) ALN2: the prior-candle colours (Price Wave 2.0.9) - an ALN1 file (3-MA colours) is not read: the history starts again
     auto put = [&](const Hist& X, const char* tag) { o += "\n"; o += tag; size_t i = 0, skip = X.lock.size() > 2000 ? X.lock.size() - 2000 : 0;
         for (const long long k : X.lock) { if (skip) { --skip; continue; } const auto it = X.v.find(k); if (it == X.v.end()) continue; std::snprintf(b, sizeof b, "%s%lld:%d", i++ ? "," : "", k, it->second); o += b; } };
     auto keys = [&](const Hist& X, const char* tag) { o += "\n"; o += tag; size_t i = 0, skip = X.post.size() > 2000 ? X.post.size() - 2000 : 0;
@@ -162,7 +164,7 @@ inline bool keyList(const std::string& s, std::vector<long long>& K) {
 inline bool histParse(const std::string& txt, const std::string& mkt, Hist& D, Hist& H) {
     D.clear(); H.clear(); if (txt.size() > 65536) return false;
     std::vector<std::string> ln; size_t p = 0; while (p < txt.size() && ln.size() < 6) { size_t q = txt.find('\n', p); if (q == std::string::npos) q = txt.size(); std::string l = txt.substr(p, q - p); if (!l.empty() && l.back() == '\r') l.pop_back(); ln.push_back(l); p = q + 1; }
-    if (ln.size() < 5 || ln[0] != "ALN3 " + mkt || ln[1].rfind("D|", 0) != 0 || ln[2].rfind("H|", 0) != 0 || ln[3].rfind("PD|", 0) != 0 || ln[4].rfind("PH|", 0) != 0) return false;
+    if (ln.size() < 5 || ln[0] != "ALN4 " + mkt || ln[1].rfind("D|", 0) != 0 || ln[2].rfind("H|", 0) != 0 || ln[3].rfind("PD|", 0) != 0 || ln[4].rfind("PH|", 0) != 0) return false;
     std::vector<std::pair<long long, int> > a, c; std::vector<long long> pa, pc;
     if (!list(ln[1].substr(2), a) || !list(ln[2].substr(2), c) || !keyList(ln[3].substr(3), pa) || !keyList(ln[4].substr(3), pc)) return false;
     Hist d, h; for (const auto& x : a) { d.v[x.first] = x.second; d.lock.insert(x.first); } for (const auto& x : c) { h.v[x.first] = x.second; h.lock.insert(x.first); }

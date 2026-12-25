@@ -28,7 +28,8 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.23.0";   // (1.23.0, Rassul 2026-12-24 18:49 CT "remove stop runs from the signals, we will only have cob CBO and Rly there") no SR on the Signal row (SIG_SR). was "1.22.0": (1.22.0, Rassul 2026-12-24 17:06 CT "change the sort from rs to trend , meaning the 3 green chips on the left and 3 red chips on the right , so the sort is based on trend confluence") the markets stand by their three trend chips, trendKey(); the RS row keeps its rank and shade
+static const char* const VERSION = "1.24.0";   // (1.24.0) the hidden HTF rotation: 4-hour candles
+// was static const char* const VERSION = "1.23.0";   // (1.23.0, Rassul 2026-12-24 18:49 CT "remove stop runs from the signals, we will only have cob CBO and Rly there") no SR on the Signal row (SIG_SR). was "1.22.0": (1.22.0, Rassul 2026-12-24 17:06 CT "change the sort from rs to trend , meaning the 3 green chips on the left and 3 red chips on the right , so the sort is based on trend confluence") the markets stand by their three trend chips, trendKey(); the RS row keeps its rank and shade
 // was static const char* const VERSION = "1.21.0";   // (1.21.0, Rassul 2026-12-24 10:18 CT "the starting point will be the dly rotaion chip") the Signal row shows only a signal the way of its market's daily chip ("-" = none). was "1.20.0": (1.20.0, Rassul 2026-12-24 09:43 CT "include CBO in the Signal ,  it says for upto 1hr", 09:46 "then we can the signals line to include Rly also") the Signal row = the newest of a market's SR, CBO (CBD), Cob and Rly, for 1 hour (was SR / Cob, 90 minutes). was "1.19.0": (1.19.0, Rassul 2026-12-24 08:23 CT "create a third chip forthe ltf 3m. how did i do this before ?") the Trend chip has its 3-minute arrow again (as 1.12.0 - 1.14.0, 12-15 / 12-16): D, 3H, 3m. (Price Wave 2.17.6, 08:58 CT: the third arrow is the 30-MINUTE chart's, still the field m3.) (2.17.9, 10:27 CT: the second arrow is the 4-HOUR's, still the field h3; the frame says D = 4H.) The frame still says D = 3H. (1.18.0, Rassul 2026-12-24 08:09 CT "this is missing a 6E at the top and the alignment needs to be improved") bright names, a frame for every market, text in the middle, equal columns. was "1.16.0"
 // static const char* const VERSION = "1.16.0";   // (1.16.0, Rassul 2026-12-18 08:13 CT "combine SR and Signal to one line , which will mention SR or the Cob depending on what came later.. the idea is that there is a SR first followed by a Cob") one Signal row: the newer of the market's SR and Cob
 // was static const char* const VERSION = "1.15.0";   // (1.15.0, Rassul 2026-12-16 09:56 CT "for the arrrow heads , you just need to have arrow heads for the daily and the 3hr only") the Trend chip: the name + 2 arrow heads (D, 3H); the 3m arrow is not drawn (still in the post)
@@ -115,7 +116,7 @@ struct Line { std::string mkt; long long now = 0, sess = 0; double up = 0, dn = 
 // ZigZag on them (a bar making both a new extreme and a break keeps the extreme). Hidden (SHOW_HTFR false); still the 1-bar walk - the
 // 3-hour levels (trade_def.htf_levels, the Cob's 3-hour S1 / S2 / R1 / R2) walk 3 bars since 2026-12-16. B = bars with .t (END, local seconds) .h .l; per = seconds per bar. Returns +1 up, -1 down, 0 unknown.
 template <class BarT> inline int htfDir(const std::vector<BarT>& B, long long per) {
-    static const long long HTF = 10800;
+    static const long long HTF = 14400;   // (1.24.0) 4 hours (was 3)
     if (per <= 0 || per >= HTF || HTF % per || B.size() < 2) return 0;
     struct HB { long long k; double h, l; };
     std::vector<HB> hb; hb.reserve(B.size() * (size_t)per / (size_t)HTF + 2);
@@ -129,7 +130,7 @@ template <class BarT> inline int htfDir(const std::vector<BarT>& B, long long pe
     };
     for (const BarT& x : B) {
         if (!std::isfinite(x.h) || !std::isfinite(x.l) || !(x.h >= x.l)) continue;
-        const long long a = x.t - per - 7200; long long k = a / HTF; if (a < 0 && a % HTF) --k;   // 5 PM CT = 7200 s past a 3-hour boundary
+        const long long a = x.t - per - 3600; long long k = a / HTF; if (a < 0 && a % HTF) --k;   // 5 PM CT = 7200 s past a 3-hour boundary
         if (hb.empty() || k != hb.back().k) { if (!hb.empty()) step((int)hb.size() - 1, d0, e0); hb.push_back(HB{ k, x.h, x.l }); }
         else { HB& b = hb.back(); b.h = std::max(b.h, x.h); b.l = std::min(b.l, x.l); }
     }

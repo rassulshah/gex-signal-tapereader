@@ -23,9 +23,12 @@
 //           NO 38.2% minimum and NO follow-through candle. Drawn LIVE: the low of the leg still running counts as a pivot while it
 //           lasts (live = true: it can move or vanish); final once a closed candle confirms the pivot.
 namespace b3h {
-static const char* const VERSION = "1.1.0";   // (1.1.0, Rassul 2026-11-23 23:06 CT "update the bo on the htf that we did to include sp and ut .  the code can be found in these two indicators" - his IRT signals sot_mom_div_up_basic (UT) / sot_mom_div_dn_basic (SP), 23:10 "go"): + SP / UT, see spUt() below
+static const char* const VERSION = "1.2.0";   // (1.2.0, Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") on the 240-minute chart too (PERIOD), the rules unchanged
+// was static const char* const VERSION = "1.1.0";   // (1.1.0, Rassul 2026-11-23 23:06 CT "update the bo on the htf that we did to include sp and ut .  the code can be found in these two indicators" - his IRT signals sot_mom_div_up_basic (UT) / sot_mom_div_dn_basic (SP), 23:10 "go"): + SP / UT, see spUt() below
 // was static const char* const VERSION = "1.0.0";
-static const int PERIOD = 10800, ATR_LEN = 14, TST_MAX = 2, MAX_BARS = 1500;
+static const int PERIOD = 14400, PERIOD3 = 10800;   // (1.2.0, Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") the 240-minute chart, and the 180-minute one as before: every chart bar is one candle of the rules
+inline bool onChart(int spb) { return spb == PERIOD || spb == PERIOD3; }
+static const int ATR_LEN = 14, TST_MAX = 2, MAX_BARS = 1500;
 static const double ATR_FRAC = 1.0 / 3.0;
 struct Bar { double h = 0, l = 0, c = 0; };
 struct Mark { int bar = 0; char code = 0; int dir = 0; bool live = false; double lv = 0; };   // code 'B' = BO / BD, 'T' = Tst, (1.1.0) 'S' = SP (dir +1), 'U' = UT (dir -1); dir +1 bullish; lv = the broken / tested pivot's price

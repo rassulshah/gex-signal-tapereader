@@ -20,16 +20,16 @@ int main() {
         for (size_t i = 0; i < lim; ++i) { E.addBar(B[i]); const int a = swc::closedMa(E), b = swc::lastMaState(swc::liveView(E, nullptr)); ++n; if (a != b) ++bad; g += a > 0; r += a < 0; }
         chk(bad == 0 && g > 3 && r > 3, std::string(d.f) + ": closedMa = lastMaState(liveView) on every candle (" + std::to_string(n) + ", " + std::to_string(bad) + " differ; green " + std::to_string(g) + " red " + std::to_string(r) + ")"); }
     // ---- 2. aln: the timeline
-    {   aln::Tl T; T.ms = 5000; T.curS = 20802; T.curK = 20802 * 8 + 5; T.dNow = -1; T.hNow = -1;
-        T.D = { { 20798, 1 }, { 20799, 0 }, { 20800, -1 }, { 20801, 0 } }; T.H = { { 20802 * 8 + 2, 1 }, { 20802 * 8 + 3, -1 }, { 20802 * 8 + 4, -1 } };
+    {   aln::Tl T; T.ms = 5000; T.curS = 20802; T.curK = 20802 * aln::HTF_N + 4; T.dNow = -1; T.hNow = -1;
+        T.D = { { 20798, 1 }, { 20799, 0 }, { 20800, -1 }, { 20801, 0 } }; T.H = { { 20802 * aln::HTF_N + 1, 1 }, { 20802 * aln::HTF_N + 2, -1 }, { 20802 * aln::HTF_N + 3, -1 } };
         const std::string v = aln::encode(T); aln::Tl R;
         chk(aln::decode(v, 5100, 600000, R) && R.curS == T.curS && R.curK == T.curK && R.dNow == -1 && R.hNow == -1 && R.D == T.D && R.H == T.H, "encode / decode (" + v + ")");
         chk(!aln::decode(v, 4999, 600000, R) && !aln::decode(v, 700000, 600000, R), "another clock / older than 10 minutes: ignored");
         for (const char* g : { "", "x|1|2|0|0||", "5|1|2|0|2||", "5|1|2|0|0|3:1,2:1|", "5|1|2|0|0|3:7|", "5|1|2|0|0|3|", "5|1|2|0|0||7:1|8" }) chk(!aln::decode(g, 5000, 600000, R), std::string("garbled '") + g + "': rejected");
         chk(aln::decode("5|1|2|0|0||", 5000, 600000, R) && R.D.empty(), "empty histories: fine");
         // the session / bucket of a candle (bar END times, CT seconds): Dec 15 10:03 AM = the Dec 15 session, bucket 5 (8-11)
-        const long long t1003 = 20802LL * 86400 + 10 * 3600 + 180; chk(aln::sess(t1003) == 20802 && aln::bucket(t1003) == 5, "Dec 15 10:03 AM: session Dec 15, the 8-11 AM bucket");
-        const long long t1700 = 20801LL * 86400 + 17 * 3600 + 180; chk(aln::sess(t1700) == 20802 && aln::bucket(t1700) == 0, "Dec 14 5:03 PM: the Dec 15 session, the 5-8 PM bucket");
+        const long long t1003 = 20802LL * 86400 + 10 * 3600 + 180; chk(aln::sess(t1003) == 20802 && aln::bucket(t1003) == 4, "Dec 15 10:03 AM: session Dec 15, the 9 AM-1 PM bucket");
+        const long long t1700 = 20801LL * 86400 + 17 * 3600 + 180; chk(aln::sess(t1700) == 20802 && aln::bucket(t1700) == 0, "Dec 14 5:03 PM: the Dec 15 session, the 5-9 PM bucket");
         int d = 9, h = 9;
         aln::at(T, t1003, d, h); chk(d == -1 && h == -1, "the current session / bucket: the live colours (red / red)");
         const long long t0703 = 20802LL * 86400 + 7 * 3600 + 180;   // bucket 4 (5-8 AM): 3H = the last closed before it = bucket 3 (red)
@@ -40,7 +40,7 @@ int main() {
         aln::at(T, tY, d, h); chk(d == -1 && h == 0, "yesterday: D = the day before it (red); 3H older than the history = unknown");
         const long long tOld = 20798LL * 86400 + 10 * 3600; aln::at(T, tOld, d, h); chk(d == 0, "a day older than the history: unknown");
         // the rule
-        aln::Tl G; G.curS = 100; G.curK = 800;
+        aln::Tl G; G.curS = 100; G.curK = 100 * aln::HTF_N;
         auto sh = [&](int dd, int hh, int dir) { G.dNow = dd; G.hNow = hh; return aln::show(G, 100LL * 86400 + 10 * 3600, dir); };
         chk(sh(1, 1, 1) && !sh(1, 1, -1), "both green: bullish shown, bearish hidden");
         chk(sh(-1, -1, -1) && !sh(-1, -1, 1), "both red: bearish shown, bullish hidden");
@@ -56,15 +56,16 @@ int main() {
             for (size_t i = 0; i + 1 < H.size(); ++i) { E.addBar(H[i]); if (i + 1 >= warm) R.push_back({ day ? aln::sess(H[i].t) : aln::bkey(H[i].t), swc::lastMaState(swc::liveView(E, nullptr)) }); } return R; };
         std::vector<std::pair<long long, int> > RD; { std::vector<swc::Bar> X; for (size_t i = 0; i + 1 < HD.size(); ++i) { X.push_back(HD[i]); if (X.size() >= 8) RD.push_back({ aln::sess(HD[i].t), legRef(X, nullptr) }); } }
         chk(C.tlD == RD && !C.tlD.empty(), "the daily history = an independent walk (" + std::to_string(C.tlD.size()) + " days after 8 warm)");
-        chk(C.tlH == ref(H3, 10800, false, 8) && C.tlH.size() > 60, "the 3-hour history = an independent walk (" + std::to_string(C.tlH.size()) + ")");
+        chk(C.tlH == ref(H3, 14400, false, 8) && C.tlH.size() > 40, "the 3-hour history = an independent walk (" + std::to_string(C.tlH.size()) + ")");
         chk(C.tlH.back().second == a.h3 && C.tlD.back().second == a.d, "the last entries = the Align colours");
         bool asc = true; for (size_t i = 1; i < C.tlH.size(); ++i) if (C.tlH[i].first <= C.tlH[i - 1].first) asc = false; chk(asc, "ascending keys");
         // a 3-hour chart (per 10800): its candles are the buckets, its days built from them
-        const std::vector<swc::Bar> H = load("htf_es3h_1215.txt"); swc::AlignCache C3; const swc::Bar F3 = H.back(); const std::vector<swc::Bar> W3(H.begin(), H.end() - 1);
-        const swc::AlignOut b = swc::alignOf(W3, &F3, 10800, "ES", 0.25, C3); std::vector<swc::Bar> hd, h3; swc::alBars(W3, &F3, 10800, hd, h3);
+        const std::vector<swc::Bar> H = load("htf_es4h_1211.txt"); swc::AlignCache C3; const swc::Bar F3 = H.back(); const std::vector<swc::Bar> W3(H.begin(), H.end() - 1);
+        const swc::AlignOut b = swc::alignOf(W3, &F3, 14400, "ES", 0.25, C3); std::vector<swc::Bar> hd, h3; swc::alBars(W3, &F3, 14400, hd, h3);
         chk(h3.size() + 0 >= H.size() - 1 && b.n3 == (int)h3.size() - 1 && hd.size() >= 9, "a 3-hour chart: its candles are the 3-hour bars (" + std::to_string(h3.size()) + "), " + std::to_string(hd.size()) + " days");
-        bool same = true; for (size_t i = 0; i + 1 < h3.size(); ++i) { const auto it = std::find_if(H.begin(), H.end(), [&](const swc::Bar& x) { return x.t == h3[i].t; }); if (it == H.end() || it->h != h3[i].h || it->l != h3[i].l || it->c != h3[i].c) same = false; }
-        chk(same, "each 3-hour bucket = that 3-hour candle");
+        bool same = true; for (size_t i = 0; i + 1 < h3.size(); ++i) { const auto it = std::find_if(H.begin(), H.end(), [&](const swc::Bar& x) { return x.t == h3[i].t || (x.t % 86400 == 16 * 3600 && h3[i].t % 86400 == 16 * 3600 && x.t / 86400 == h3[i].t / 86400); }); if (it == H.end() || it->h != h3[i].h || it->l != h3[i].l || it->c != h3[i].c) same = false; }
+        chk(same, "each 4-hour bucket = that 4-hour candle");
+        { const std::vector<swc::Bar> H1 = load("htf_es3h_1215.txt"); swc::AlignCache C1; const swc::Bar F1 = H1.back(); const std::vector<swc::Bar> W1(H1.begin(), H1.end() - 1); const swc::AlignOut z = swc::alignOf(W1, &F1, 10800, "ES", 0.25, C1); chk(!C1.tlD.empty() && C1.tlH.empty() && z.h3 == 0, "(2.20.0) a 3-hour chart: its days, no 4-hour colours"); }
     }
     // ---- 4. zigLayout's gate on ES 3-minute candles
     {   const std::vector<swc::Bar> M = load("es3m_align_1211.txt"); swc::Engine E; E.dayGate = false; /* (2.18.0) both sides, whatever the daily chip */ E.setMarket("ES", 0.25, 180); for (size_t i = 0; i + 1 < M.size(); ++i) E.addBar(M[i]);
@@ -107,9 +108,9 @@ int main() {
         chk(aln::histParse(txt, "ES", d2, h2) && d2.v == lockedD && h2.v.size() == 1 && h2.v[100] == 1 && d2.post == D.post && h2.post.count(100) && d2.lock.size() == d2.v.size(), "the file: the used colours and which came from a post, all locked when loaded; the walk's not kept (" + txt.substr(0, 60) + "...)");
         d2.walk({ { 13, 1 } }); chk(d2.v[13] == -1, "after a restart the walk cannot change a loaded colour");
         chk(!aln::histParse(txt, "NQ", d2, h2) && d2.v.empty(), "another market's file: rejected");
-        for (const char* g : { "", "ALN3 ES\n", "ALN3 ES\nD|1:1\nH|\n", "ALN3 ES\nD|2:1,1:1\nH|\nPD|\nPH|\n", "ALN3 ES\nD|1:5\nH|\nPD|\nPH|\n", "ALN1 ES\nD|\nH|\nPD|\nPH|\n",
-                               "ALN3 ES\nD|1:1\nH|\nPD|2\nPH|\n", "ALN3 ES\nD|1:1,2:1\nH|\nPD|2,1\nPH|\n", "ALN3 ES\nD|1:1\nH|\nPD|x\nPH|\n" }) chk(!aln::histParse(g, "ES", d2, h2), std::string("a garbled file rejected: ") + g);
-        chk(aln::histParse("ALN3 ES\r\nD|\r\nH|\r\nPD|\r\nPH|\r\n", "ES", d2, h2) && d2.v.empty(), "an empty file with CRLF: fine");
+        for (const char* g : { "", "ALN4 ES\n", "ALN4 ES\nD|1:1\nH|\n", "ALN4 ES\nD|2:1,1:1\nH|\nPD|\nPH|\n", "ALN4 ES\nD|1:5\nH|\nPD|\nPH|\n", "ALN1 ES\nD|\nH|\nPD|\nPH|\n",
+                               "ALN4 ES\nD|1:1\nH|\nPD|2\nPH|\n", "ALN4 ES\nD|1:1,2:1\nH|\nPD|2,1\nPH|\n", "ALN4 ES\nD|1:1\nH|\nPD|x\nPH|\n" }) chk(!aln::histParse(g, "ES", d2, h2), std::string("a garbled file rejected: ") + g);
+        chk(aln::histParse("ALN4 ES\r\nD|\r\nH|\r\nPD|\r\nPH|\r\n", "ES", d2, h2) && d2.v.empty(), "an empty file with CRLF: fine");
         aln::Hist big; for (int k = 0; k < 2500; ++k) big.use(k, k % 2 ? 1 : -1); big.trim(2000); chk(big.v.size() == 2000 && big.v.begin()->first == 500 && big.lock.size() == 2000 && big.vec(600).size() == 600 && big.vec(600).front().first == 1900, "at most 2000 kept, the newest; vec(n) = the newest n");
         const std::vector<std::pair<long long, int> > L = { { 5, 1 }, { 8, -1 }, { 9, 0 } };
         chk(aln::before(L, 5) == 0 && aln::before(L, 6) == 1 && aln::before(L, 8) == 1 && aln::before(L, 9) == -1 && aln::before(L, 100) == 0 && aln::before({}, 3) == 0, "before(): the last key under k; none = 0");

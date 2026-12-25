@@ -64,8 +64,8 @@ int main() {
     for (size_t a = 0; a < C.size(); ++a) for (size_t b = a + 1; b < C.size(); ++b) CHECK(C[a].x1 <= C[b].x0 || C[b].x1 <= C[a].x0 || C[a].y1 <= C[b].y0 || C[b].y1 <= C[a].y0, "no overlap " + C[a].text + " / " + C[b].text + " " + std::to_string(C[a].x0) + "," + std::to_string(C[a].y0) + " " + std::to_string(C[b].x0) + "," + std::to_string(C[b].y0));
     CHECK(got.count("2026-11-22 20:00 BO") && got.count("2026-11-23 05:00 Tst") && got.count("2026-11-23 08:00 BO") && got.count("2026-11-23 20:00 Tst live"), "his picture: BO, Tst, BO, live Tst");
     const std::string st = slurp(home + "/InvestorRT/rtx/lsFlexLevels/Bo3h.status-GC-10800.txt");
-    CHECK(st.find("H3,b3h 1.1.0,BO 11,BD 17,Tst 10,live 1,SP 13,UT 9,bars 233") != std::string::npos, "status line H3");
-    CHECK(std::string(B3_VERSION) == "1.1.0" && std::string(b3h::VERSION) == "1.1.0" && st.find("VERSION,1.1.0\n") == 0, "version");
+    CHECK(st.find("H3,b3h 1.2.0,BO 11,BD 17,Tst 10,live 1,SP 13,UT 9,bars 233") != std::string::npos, "status line H3");
+    CHECK(std::string(B3_VERSION) == "1.2.0" && std::string(b3h::VERSION) == "1.2.0" && st.find("VERSION,1.2.0\n") == 0, "version");
     // ---- 2. bar by bar (a live chart), then a restart: the same letters; a final letter never moves ----
     mock::Host H2; mock::current = &H2; Bo3h* y = static_cast<Bo3h*>(CreateExtension()); y->init(); y->setup();
     std::map<std::string, int> finalAt; int moved = 0;
@@ -83,10 +83,13 @@ int main() {
     // ---- 3. a 3-minute chart still draws nothing; two charts on one DLL ----
     mock::Host H3; mock::current = &H3; chart(H3, R, N, 180); Bo3h* q = static_cast<Bo3h*>(CreateExtension()); q->init(); q->setup(); pass(*q);
     CHECK(H3.drawn.empty(), "3-minute chart: nothing drawn (" + std::to_string(H3.drawn.size()) + ")");
-    CHECK(slurp(home + "/InvestorRT/rtx/lsFlexLevels/Bo3h.status-GC-180.txt").find("H3,off: this is not a 180-minute chart") != std::string::npos, "3-minute chart: the status says off");
+    CHECK(slurp(home + "/InvestorRT/rtx/lsFlexLevels/Bo3h.status-GC-180.txt").find("H3,off: this is not a 240- or 180-minute chart") != std::string::npos, "3-minute chart: the status says off");
     mock::current = &H; pass(*x); CHECK(coloured(H).size() == C.size(), "the 180-minute chart keeps its letters next to another chart");
     mock::current = &H3; pass(*q); CHECK(H3.drawn.empty(), "the 3-minute chart still empty");
     // ---- 4. a narrow view: letters only inside the pane ----
+    // (1.2.0) the 240-minute chart: the same candles give the same letters, its own status file
+    { mock::Host H4; mock::current = &H4; chart(H4, R, N, 14400); Bo3h* z = static_cast<Bo3h*>(CreateExtension()); z->init(); z->setup(); pass(*z); mock::current = &H; chart(H, R, N); pass(*x); CHECK(!coloured(H).empty() && coloured(H4).size() == coloured(H).size(), "240-minute chart: the letters are drawn"); mock::current = &H4;
+      CHECK(slurp(home + "/InvestorRT/rtx/lsFlexLevels/Bo3h.status-GC-14400.txt").find("H3,b3h 1.2.0,BO ") != std::string::npos, "240-minute chart: the status"); z->destroy(); delete z; mock::current = &H; }
     mock::current = &H; chart(H, R, N, 10800, 12); pass(*x); for (const auto& p : coloured(H)) CHECK(p.x0 >= H.paneL && p.x1 <= H.paneR, "inside the pane");
     mock::current = &H; x->done(); x->destroy(); delete x; mock::current = &H2; z->done(); z->destroy(); delete z; delete y; mock::current = &H3; q->done(); q->destroy(); delete q;
     std::cout << passed << " passed, " << failed << " failed\n"; return failed ? 1 : 0;

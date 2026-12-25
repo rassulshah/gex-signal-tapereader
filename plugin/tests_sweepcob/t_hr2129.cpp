@@ -109,7 +109,7 @@ int main() {
             chk(L.sig.k == 0 || L.sig.k == 'C' || L.sig.k == 'B' /* 2.17.7 */ || L.sig.k == 'R', "the Signal chip: a Cob, CBO or Rly"); }
         {   // the market closed (the weekend): the last hour counts as closed
             swcTestClock = (long long)es.bars.back().time + 2 * 86400; S->cbxMs = -100000; S->tcK = LLONG_MIN; x->cobBoxPublish(*S); cbx::Line L; std::string cv;
-            int wD = 0, want = 0; swc::alignClosedNow(S->E.B, &S->formBar, 180, "ES", 0.25, wD, want); want = swc::hrClosedNow(S->E.B, &S->formBar, 180, "ES", 0.25, swc::H4_P); const std::string kH = bb::key("LRA_PWF_", "ES", 10800, std::string()), k1 = bb::key("LRA_PWF_", "ES", 3600, std::string());
+            int wD = 0, want = 0; swc::alignClosedNow(S->E.B, &S->formBar, 180, "ES", 0.25, wD, want); want = swc::hrClosedNow(S->E.B, &S->formBar, 180, "ES", 0.25, swc::H4_P); const std::string kH = bb::key("LRA_PWF_", "ES", (int)aln::HTF_P, std::string()), k1 = bb::key("LRA_PWF_", "ES", 3600, std::string());
             chk(bb::bbGet("LRA_CBX_ES", cv) && cbx::decode("ES", cv, cbxSteadyMs(), L) && L.al.h3 == want && L.al.d == wD && S->tc4 == want, "(2.17.9) market closed: the Trend chip's 4-hour arrow with the last 4-hour candle closed (" + std::to_string(want) + ")");
             // the 3-hour chart's own post counts (its last candle = this one), an hourly post never does
             auto post = [&](const std::string& k, int c, long long te) { bb::bbSet(k, std::to_string(swcSteady()) + "|" + std::to_string(c) + "|500|" + std::to_string(te)); S->cbxMs = -100000; x->cobBoxPublish(*S); cbx::Line q; std::string w; return bb::bbGet("LRA_CBX_ES", w) && cbx::decode("ES", w, cbxSteadyMs(), q) ? q.al.h3 : 9; };

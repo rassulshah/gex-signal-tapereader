@@ -18,31 +18,31 @@ int main(int argc, char** argv)
         std::printf("%s bars %ld differences %ld | %s\n", argv[a], n, diff, hsr::statusText(last, 0.25, (int)W.HB.size(), 180).c_str());
         CHECK(n > 1000); CHECK(diff == 0);
     }
-    // 2. a hand-made walk: 3-hour bars fed as 3-hour bars (a 180-min chart) - (1.1.0) the 3-BAR walk: a swing turns only when a bar takes out the
+    // 2. a hand-made walk: (1.2.0) 4-hour bars fed as 4-hour bars (a 240-min chart) - (1.1.0) the 3-BAR walk: a swing turns only when a bar takes out the
     //    lows / highs of the 3 bars before it
-    {   hsr::Walk W; long long t = 86400LL * 100 + 20 * 3600;   // a bar ending 20:00 = the 17-20 bar
+    {   hsr::Walk W; long long t = 86400LL * 100 + 21 * 3600;   // a bar ending 21:00 = the 17-21 bar
         struct R { double h, l, c; }; const R r[] = { {100,95,99}, {104,98,103}, {103,97,98}, {102,96,97}, {101,94,95}, {99,92,93}, {98,93,97}, {103,95,102}, {105,100,104} };
-        hsr::Snap s; for (const R& x : r) { hsr::Bar b; b.t = t; b.h = x.h; b.l = x.l; b.c = x.c; s = W.add(b, 10800); t += 10800; }
+        hsr::Snap s; for (const R& x : r) { hsr::Bar b; b.t = t; b.h = x.h; b.l = x.l; b.c = x.c; s = W.add(b, 14400); t += 14400; }
         // up to 104 (bar 1); bars 2 / 3 do not take out the 3 lows before them; bar 4 does -> pivot high 104; down to 92 (bar 5); bar 7 takes out the 3 highs -> pivot low 92; bar 8 (forming) 105
         CHECK(W.piv.size() == 2); CHECK(s.r1 == 104); CHECK(s.r2 == 104); CHECK(s.s1 == 92); CHECK(s.s2 == 92); CHECK(s.dir == 1); CHECK(s.ext == 105);
         CHECK(s.r1ok && s.s1ok);
         CHECK((int)W.HB.size() == 9);
         auto v = hsr::standing(s, 0.25); CHECK(v.size() == 2); CHECK(v[0].name == "R1" && v[0].px == 104 && v[0].side == 1); CHECK(v[1].name == "S1" && v[1].px == 92 && v[1].side == -1);
-        CHECK(hsr::statusText(s, 0.25, 9, 10800).find("3-bar High/Low ZigZag") != std::string::npos);
+        CHECK(hsr::statusText(s, 0.25, 9, 14400).find("3-bar High/Low ZigZag") != std::string::npos);
         // a completed bar closing above R1 breaks it once a later bar exists
-        hsr::Bar b; b.t = t; b.h = 106; b.l = 103; b.c = 105.5; s = W.add(b, 10800); t += 10800;
-        b.t = t; b.h = 106.5; b.l = 104; b.c = 104.5; s = W.add(b, 10800);
+        hsr::Bar b; b.t = t; b.h = 106; b.l = 103; b.c = 105.5; s = W.add(b, 14400); t += 14400;
+        b.t = t; b.h = 106.5; b.l = 104; b.c = 104.5; s = W.add(b, 14400);
         std::printf("after break: r1 %.2f ok %d r2 %.2f ok %d s1 %.2f ok %d\n", s.r1, s.r1ok, s.r2, s.r2ok, s.s1, s.s1ok);
         CHECK(!(s.r1 == 104 && s.r1ok)); CHECK(s.s1 == 92 && s.s1ok);
     }
-    // 2b. (review) a 3-hour chart: the short last bar of the session (14:00 - 16:00, stamped 16:00) is its own bar, never merged into 11 - 14
+    // 2b. (review) a 4-hour chart: the short last bar of the session (13:00 - 16:00, stamped 16:00) is its own bar, never merged into 9 - 13
     {   hsr::Walk W; hsr::Bar b; const long long day = 86400LL * 200;
-        b.t = day + 14 * 3600; b.h = 10; b.l = 5; b.c = 9; W.add(b, 10800); b.t = day + 16 * 3600; b.h = 12; b.l = 8; b.c = 11; W.add(b, 10800); b.t = day + 20 * 3600; b.h = 13; b.l = 9; b.c = 12; W.add(b, 10800);
+        b.t = day + 13 * 3600; b.h = 10; b.l = 5; b.c = 9; W.add(b, 14400); b.t = day + 16 * 3600; b.h = 12; b.l = 8; b.c = 11; W.add(b, 14400); b.t = day + 21 * 3600; b.h = 13; b.l = 9; b.c = 12; W.add(b, 14400);
         CHECK(W.HB.size() == 3); CHECK(W.HB[0].h == 10 && W.HB[1].h == 12 && W.HB[2].h == 13);
-        hsr::Walk V; b.t = day + 14 * 3600 - 180; b.h = 10; b.l = 5; b.c = 9; V.add(b, 180); b.t = day + 14 * 3600; b.h = 11; b.l = 6; b.c = 9; V.add(b, 180); b.t = day + 14 * 3600 + 180; b.h = 12; b.l = 7; b.c = 9; V.add(b, 180);
-        CHECK(V.HB.size() == 2 && V.HB[0].h == 11 && V.HB[1].h == 12); }   // 3-min bars: 13:57-14:00 ends the 11-14 bar, 14:00-14:03 starts the next
+        hsr::Walk V; b.t = day + 13 * 3600 - 180; b.h = 10; b.l = 5; b.c = 9; V.add(b, 180); b.t = day + 13 * 3600; b.h = 11; b.l = 6; b.c = 9; V.add(b, 180); b.t = day + 13 * 3600 + 180; b.h = 12; b.l = 7; b.c = 9; V.add(b, 180);
+        CHECK(V.HB.size() == 2 && V.HB[0].h == 11 && V.HB[1].h == 12); }   // 3-min bars: 12:57-13:00 ends the 9-13 bar, 13:00-13:03 starts the next
     // 3. periods
-    CHECK(hsr::periodOk(180)); CHECK(hsr::periodOk(3600)); CHECK(hsr::periodOk(10800)); CHECK(!hsr::periodOk(14400)); CHECK(!hsr::periodOk(0)); CHECK(!hsr::periodOk(420));
+    CHECK(hsr::periodOk(180)); CHECK(hsr::periodOk(3600)); CHECK(hsr::periodOk(14400)); CHECK(!hsr::periodOk(10800)); CHECK(!hsr::periodOk(28800)); CHECK(!hsr::periodOk(0)); CHECK(!hsr::periodOk(420));
     {   hsr::Walk W; hsr::Bar b; b.t = 1000; b.h = NAN; b.l = 1; b.c = 1; hsr::Snap s = W.add(b, 180); CHECK(s.dir == 0 && W.HB.empty()); }
     // 4. standing: broken levels dropped, R2 on R1's price dropped, rounded to the tick
     {   hsr::Snap s; s.r1 = 7649.75; s.r1ok = true; s.r2 = 7649.75; s.r2ok = true; s.s1 = 7598.5; s.s1ok = false; s.s2 = 7572.0000001; s.s2ok = true;

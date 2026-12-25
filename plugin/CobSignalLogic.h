@@ -52,7 +52,8 @@
 
 namespace cobs {
 
-static const char* const VERSION = "1.23.0";   // (1.23.0, Rassul 2026-12-18 14:30 CT "rev - yes"): the CoB pullback Rev = THE UNIVERSAL TRIGGER on the pullback's pivot candle (revTrigOk: expansion after contraction, colour, the pivot candle or the 3 after it within 1 x ATR 8, strong close, close past the candle's own volume POC); replaces the 1.16.0 blue-dot candle; the pullback volume rule (<= 0.5x of the wave), up to 3 Revs per CoB and the Pb / Lvp drawing gate stay; COBS_REV_TRIG 0 = the old rule
+static const char* const VERSION = "1.24.0";   // (1.24.0, Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h"): the levels R1 / R2 / S1 / S2 from 4-HOUR bars (HTF_SECS, HTF_OFF; was 3-hour), so the Cobs that sweep them too
+// was static const char* const VERSION = "1.23.0";   // (1.23.0, Rassul 2026-12-18 14:30 CT "rev - yes"): the CoB pullback Rev = THE UNIVERSAL TRIGGER on the pullback's pivot candle (revTrigOk: expansion after contraction, colour, the pivot candle or the 3 after it within 1 x ATR 8, strong close, close past the candle's own volume POC); replaces the 1.16.0 blue-dot candle; the pullback volume rule (<= 0.5x of the wave), up to 3 Revs per CoB and the Pb / Lvp drawing gate stay; COBS_REV_TRIG 0 = the old rule
 // was static const char* const VERSION = "1.22.0";   // (1.22.0, Rassul 2026-12-18 11:39 CT "i want to add 1 more thing about the universal trigger .. for bullish , price needs to close above the poc of the candle and vice versa for bearish", 12:1x "Skip the POC check" when not loaded, "Read it themselves"): the Mub / Mdb also closes at least a tick past the candle's own volume POC (Engine::cpocAt; lsCobSignal reads IRT's volume at price for that candle)
 // was static const char* const VERSION = "1.21.0";   // (1.21.0, Rassul 2026-12-18 10:01 CT "we will use this as a universal trigger ... anywhere we use a trgger to use this trigger", 10:5x "Use the trigger" for the Mub / Mdb): the Mub / Mdb after an Lvp = THE UNIVERSAL TRIGGER on the Lvp pivot (RangeRLogic.h): 1 EXPANSION (range bigger than the candle before and than ATR 3, ATR 3 above ATR 8), 2 CONTRACTION (the candle before: ATR 3 under ATR 8, or smaller than the candle before it), 3 COLOUR, 4 PIVOT (the Lvp pivot bar or one of the 3 after it, low under the pivot candle's high and within 1 x ATR 8 of its low; bear mirror), 5 STRONG CLOSE (above the prior candle's high; bear below its low); none in those 4 candles = no Mub / Mdb for that Lvp. Replaces Thrust and PIC 1.20+ (the strength line keeps the thrust); COBS_MDB_TRIG 0 = the 1.14.0 rule (tests)
 // was static const char* const VERSION = "1.20.0";   // (1.20.0, Rassul 2026-12-16 18:58-19:26 CT "update the cob code also to only use levels that have stops", "that includes the indicators and and badges", "also the signals at the top..", "yes" to adding the current week high / low): a swept level counts for a CoB only while it still had its STOPS - no candle traded a tick through it from the moment it was set up to the start of the push into the CoB origin (stopsLeft / keyFormT); + CWH / CWL in the key-level sweep
@@ -266,7 +267,7 @@ inline std::string lvpLine(const LvpMark& m) {
 //   R1 = the last confirmed pivot high, R2 = the higher of the last two;  S1 = the last confirmed pivot low, S2 = the lower of the last two.
 //   standing = no COMPLETED 3-hour bar since that pivot has closed beyond the level (a closed break is a break, not a spring / upthrust).
 //   Each chart bar keeps the four values as they stood at its close: decided once, never repainted.
-static const int HTF_SECS = 10800;
+static const int HTF_SECS = 14400, HTF_OFF = 3600;   // (1.29.0, Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") 4-hour bars; 17:00 = 3600 s past a 4-hour boundary of the day (was 10800 / 7200)
 static const int HTF_TO_MIN = 11 * 60;           // (1.7.1) the CoB window = the session start (5:00 PM CT) to 11:00 AM CT: origin and confirming bar both inside it
 inline bool htfInWindow(int startMin, int endMin) { return startMin >= 17 * 60 || endMin <= HTF_TO_MIN; }   // bar start at / after 17:00 (the evening) or bar end by 11:00
 struct HBar { long long k = 0; double h = 0, l = 0, c = 0; };
@@ -326,7 +327,7 @@ struct Htf {
     }
     HSnap add(const Bar& b, int perSec) {
         HSnap o; if (perSec <= 0 || perSec >= HTF_SECS || HTF_SECS % perSec != 0) return o;
-        const long long k = floorDiv(b.t - perSec - 7200, HTF_SECS);          // 17:00 = 7200 s past a 3-hour boundary of the day
+        const long long k = floorDiv(b.t - perSec - HTF_OFF, HTF_SECS);          // 17:00 = 7200 s past a 3-hour boundary of the day
         if (HB.empty() || k != HB.back().k) {
             if (!HB.empty()) step3(HB, (int)HB.size() - 1, d, ext, piv);       // the bar that just completed joins the walk
             HBar n; n.k = k; n.h = b.h; n.l = b.l; n.c = b.c; HB.push_back(n);
@@ -340,7 +341,7 @@ struct Htf {
         for (size_t q = extra.size(); q-- > 0;) take(extra[q]);
         for (size_t q = piv.size(); q-- > 0 && (nh < 2 || nl < 2);) take(piv[q]);
         auto stand = [&](int pb, double L, int sd) { for (int q = pb + 1; q < last; ++q) if (sd > 0 ? HB[(size_t)q].c > L : HB[(size_t)q].c < L) return false; return true; };
-        auto endT = [&](int i) { return HB[(size_t)i].k * HTF_SECS + 7200 + HTF_SECS; };   // (1.20.0) the 3-hour bar's END (its bucket starts at k x 3 h + 7200 s)
+        auto endT = [&](int i) { return HB[(size_t)i].k * HTF_SECS + HTF_OFF + HTF_SECS; };   // (1.20.0) the 3-hour bar's END (its bucket starts at k x 3 h + 7200 s)
         if (nh >= 1) { o.r1 = HB[(size_t)hi[0]].h; o.r1ok = stand(hi[0], o.r1, 1); o.r1t = endT(hi[0]); int b2 = hi[0]; if (nh >= 2 && HB[(size_t)hi[1]].h > o.r1) b2 = hi[1]; o.r2 = HB[(size_t)b2].h; o.r2ok = stand(b2, o.r2, 1); o.r2t = endT(b2); }
         if (nl >= 1) { o.s1 = HB[(size_t)lo[0]].l; o.s1ok = stand(lo[0], o.s1, -1); o.s1t = endT(lo[0]); int b2 = lo[0]; if (nl >= 2 && HB[(size_t)lo[1]].l < o.s1) b2 = lo[1]; o.s2 = HB[(size_t)b2].l; o.s2ok = stand(b2, o.s2, -1); o.s2t = endT(b2); }
         return o;
@@ -986,7 +987,7 @@ inline std::vector<Prim> htfLayout(const Engine& E, const View& v)
 }
 inline std::string htfStatus(const Engine& E)
 {
-    std::string o = "HTF_RULES,1.19.0 3-hour bars from 17:00 CT (forming bar counts); 3-bar High/Low ZigZag; R1 = last pivot high, R2 = higher of the last 2; S1 = last pivot low, S2 = lower of the last 2; standing = no completed 3-hour bar closed beyond; the CoB origin = the 3-hour swing's extreme beyond a standing level, the wave back through it; window = the 5:00 PM session start to 11:00 AM CT\n";
+    std::string o = "HTF_RULES,1.24.0 4-hour bars from 17:00 CT (forming bar counts); 3-bar High/Low ZigZag; R1 = last pivot high, R2 = higher of the last 2; S1 = last pivot low, S2 = lower of the last 2; standing = no completed 4-hour bar closed beyond; the CoB origin = the 3-hour swing's extreme beyond a standing level, the wave back through it; window = the 5:00 PM session start to 11:00 AM CT\n";
     if (!E.hs.empty()) { const HSnap& h = E.hs.back(); char b[200]; std::snprintf(b, sizeof b, "HTF,R1=%.6g%s,R2=%.6g%s,S1=%.6g%s,S2=%.6g%s,swing %s\n", h.r1, h.r1ok ? "" : " broken", h.r2, h.r2ok ? "" : " broken", h.s1, h.s1ok ? "" : " broken", h.s2, h.s2ok ? "" : " broken", h.dir > 0 ? "up" : h.dir < 0 ? "down" : "-"); o += b;
         const double tk = E.tick > 0 ? E.tick : 1; auto rt = [tk](double v) { return std::isfinite(v) ? std::round(v / tk) * tk : v; };
         std::snprintf(b, sizeof b, "HTFNOW,%.10g,%d,%.10g,%d,%.10g,%d,%.10g,%d,%d,%.10g\n", rt(h.r1), h.r1ok ? 1 : 0, rt(h.r2), h.r2ok ? 1 : 0, rt(h.s1), h.s1ok ? 1 : 0, rt(h.s2), h.s2ok ? 1 : 0, h.dir, rt(h.ext)); o += b; }   // r1,ok,r2,ok,s1,ok,s2,ok,swing,swing extreme (for the MQ Reader)
@@ -1011,7 +1012,7 @@ inline std::string statusText(const Engine& E, const std::string& sym, int spb, 
 {
     std::string o = std::string("VERSION,") + VERSION + "\nMARKET," + E.mkt + "\nSYMBOL," + sym + "\nBAR_SECONDS," + std::to_string(spb) +
                      "\nRTH," + std::to_string(E.openMin) + "-" + std::to_string(E.closeMin) + "\nBARS," + std::to_string(E.B.size()) + "\nLEGS," + std::to_string(E.legs.size()) +
-                     "\nRULES,completed 3-bar ZigZag wave; sweep of the 3-hour S1/S2 (bull) or R1/R2 (bear) OR of a named key level (RTH; 1.9.0); dratio >= 1.9 (20 waves); >= 3 bars; room 0.1 ADR; from the 5:00 PM session start to 11:00 AM CT; drawn with ZZO count >= 10\n";
+                     "\nRULES,completed 3-bar ZigZag wave; sweep of the 4-hour S1/S2 (bull) or R1/R2 (bear) OR of a named key level (RTH; 1.9.0); dratio >= 1.9 (20 waves); >= 3 bars; room 0.1 ADR; from the 5:00 PM session start to 11:00 AM CT; drawn with ZZO count >= 10\n";
     {   int tracked = 0; for (const Mark& m : E.marks) if (m.zDone && m.zOk) ++tracked;   // (1.12.0) COBS = the tracked CoBs (ZZO 10+)
         o += "RECORD," + rec + "\nCOBS," + std::to_string(tracked) + "\n"; }
     {   int ok = 0, no = 0, wait = 0; for (const Mark& m : E.marks) { if (!m.zDone) ++wait; else if (m.zOk) ++ok; else ++no; }   // (1.4.0)

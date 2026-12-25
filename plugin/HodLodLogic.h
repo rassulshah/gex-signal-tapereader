@@ -57,7 +57,8 @@
 namespace hl {
 
 static const bool HL_SHOW_GEX_LADDER = false;   // (2.15.3, Rassul 2026-11-02 10:25 CT "get rid of the above line") the Gex S/R strip (G4 G1 G2 | price | PS0 G3 G6) above the box
-static const char* const HL_VERSION = "2.70.6";   // (2.70.6, Rassul 2026-12-24 18:32 CT "switch positions", the Hod / Lod Times and the Day / Favorite sections circled) the box: Stops | Exp. / Act. | Day / Favorite | Hod / Lod Times (was Times, then Day)
+static const char* const HL_VERSION = "2.70.7";   // (2.70.7, Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") HtfSr 1.2.0: R1 R2 S1 S2 from 4-hour candles
+// was static const char* const HL_VERSION = "2.70.6";   // (2.70.6, Rassul 2026-12-24 18:32 CT "switch positions", the Hod / Lod Times and the Day / Favorite sections circled) the box: Stops | Exp. / Act. | Day / Favorite | Hod / Lod Times (was Times, then Day)
 // was static const char* const HL_VERSION = "2.70.5";   // (2.70.5, Rassul 2026-12-23 09:09 CT the writing column) the chips keep off the Options Profile's new column too; (2.70.4, Rassul 2026-12-23 08:36 CT "move the calendar to the right") the Stops / Swept chips and the HOD / LOD pills keep off the calendar's new place
 // was static const char* const HL_VERSION = "2.70.3";   // (2.70.3, Rassul 2026-12-21 18:10 CT "move the nearest stop level to the center of the hod lod box"): the Level line (the "PFL stops" chip) centred on the HOD / LOD box, not at its left edge
 // was static const char* const HL_VERSION = "2.70.2";   // (2.70.2, Rassul 2026-12-21 09:41 CT "what is this" - the HOD? / LOD? marker's "called 9:03" box sat on the Options profile's
@@ -1691,8 +1692,8 @@ inline std::string trendFull(int lvl)
 }
 // (2.5.0) the card's shades: the header band, the spot cell, the row dividers, the regime pill's fills (tints of his green / red - no new colour)
 // (2.40.0) the TODAY PLAN sections: strip titles and the Reader's state chips (mockup hodlod-box-plan-mockup.html: NEAR #9a3412 / #fde68a)
-static const char* const PLAN_T[2] = { "BUY AT \xB7 3-HOUR SUPPORT", "SELL AT \xB7 3-HOUR RESISTANCE" };
-static const char* const PLAN_T3[2] = { "BUY AT \xB7 3H SUPPORT", "SELL AT \xB7 3H RESISTANCE" };   // (2.40.0) the tightest form only
+static const char* const PLAN_T[2] = { "BUY AT \xB7 4-HOUR SUPPORT", "SELL AT \xB7 4-HOUR RESISTANCE" };
+static const char* const PLAN_T3[2] = { "BUY AT \xB7 4H SUPPORT", "SELL AT \xB7 4H RESISTANCE" };   // (2.40.0) the tightest form only
 static const int PLAN_GAP = 12;
 static const unsigned C_NEAR_F = 0x009A3412, C_NEAR_T = 0x00FDE68A, C_SPRING_F = 0x0014532D, C_SPRING_T = 0x00BBF7D0, C_UPTH_F = 0x007F1D1D, C_UPTH_T = 0x00FECACA;
 static const unsigned C_STRIP = 0x0016233A, C_ROWALT = 0x00101D2C, C_BAR_R = 0x00992B2B, C_BAR_G = 0x00166534, C_BAR_RD = 0x003A1F1F, C_BAR_GD = 0x00173322;   // (2.14.0) panel strips, alternate rows, % bars (0x00RRGGBB as C_GREEN)

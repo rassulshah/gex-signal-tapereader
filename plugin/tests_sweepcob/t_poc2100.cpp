@@ -33,7 +33,7 @@ static swc::WavePoc wp(int dir, const std::vector<std::pair<double, double> >& r
 static double ret(const swc::WavePoc& P, double px) { return (P.ext - px) / (P.ext - P.org); }
 
 int main() {
-    chk(std::string(swc::VERSION) == "2.13.9" && std::string(rgr::VERSION) == "1.4.0" && !rgr::POC_ON, "Price Wave 2.13.8, RangeRLogic 1.4.0 (the POC check off)");   // (RangeRLogic 1.4.0, Rassul 2026-12-21 04:42 CT "update universal trigger to green bar , close above high and vice versa": no expansion, no POC)
+    chk(std::string(rgr::VERSION) == "1.5.0" && rgr::POC_ON, std::string("RangeRLogic 1.5.0 (the POC check on), Price Wave ") + swc::VERSION);   // (RangeRLogic 1.5.0, Rassul 2026-12-24 19:32 CT "update R on the range to also include the condition of a close above the bars poc for bullish and vice versa.") was 1.4.0, off
     // (A) the 6th condition
     struct Fx { const char* f; double tick; int spb; } fx[] = { { "es_bars.txt", 0.25, 180 }, { "htf_es3h_1215.txt", 0.25, 10800 } };
     for (const Fx& x : fx) {
@@ -43,16 +43,17 @@ int main() {
         std::printf("%sR green / red: no reader %d / %d, not loaded %d / %d, POC = high %d / %d, POC = low %d / %d, POC = middle %d / %d; reader asked %lld times\n", tag.c_str(),
             count(E0, 1), count(E0, -1), count(EN, 1), count(EN, -1), count(EH, 1), count(EH, -1), count(EL, 1), count(EL, -1), count(EM, 1), count(EM, -1), cN);
         chk(E0.rr.rv == EN.rr.rv && count(E0, 1) > 0 && count(E0, -1) > 0, tag + "POC not loaded = the check skipped (the same R's as with no reader)");
-        // (1.4.0) the POC no longer counts
-        chk(EH.rr.rv == E0.rr.rv && EL.rr.rv == E0.rr.rv, tag + "POC at the candle high / low: the same R's (1.4.0: no POC check)");
+        // (1.5.0) the POC counts again (1.4.0: the same R's wherever the POC was)
+        chk(count(EH, 1) == 0 && sameSide(EH, E0, -1), tag + "POC at the candle high: no green R, the red R's as before");
+        chk(count(EL, -1) == 0 && sameSide(EL, E0, 1), tag + "POC at the candle low: no red R, the green R's as before");
         bool past = true; int fewer = 0; for (size_t i = 0; i < EM.rr.rv.size(); ++i) { const int r = EM.rr.rv[i]; if (!r) continue; const swc::Bar& b = B[i];
             const long long ct = std::llround(b.c / x.tick), pt = std::llround(std::round((b.h + b.l) / 2 / x.tick)); if (!(r > 0 ? ct > pt : ct < pt)) past = false; }
         for (size_t i = 0; i < E0.rr.rv.size(); ++i) if (E0.rr.rv[i] && EM.rr.rv[i] != E0.rr.rv[i]) ++fewer;
-        (void)past; chk(EM.rr.rv == E0.rr.rv && fewer == 0, tag + "POC in the middle: the same R's (1.4.0)");
-        chk(cN == 0 && cH == 0 && cL == 0 && cM == 0, tag + "the POC is never asked (1.4.0)");
+        chk(past, tag + "POC in the middle: every R closes past it (" + std::to_string(fewer) + " candles lose their R)");
+        chk(cN == count(EN, 1) + count(EN, -1) && cH >= count(E0, 1) && cL >= count(E0, -1) && cM >= count(EM, 1) + count(EM, -1), tag + "the POC is asked only for a candle that passed the other rules, once (" + std::to_string(cN) + ")");
         // the R after the tests and the delta arrow read the same R (trigR): with the POC at the high no green R after a test
-        const swc::Engine V = swc::liveView(EH, nullptr), V0 = swc::liveView(E0, nullptr); int gV = 0, g0 = 0; for (const swc::Wave& w : V.W) if (w.rev >= 0) ++gV; for (const swc::Wave& w : V0.W) if (w.rev >= 0) ++g0;
-        chk(gV == g0, tag + "the R after a test reads the same trigger (1.4.0: POC at the high changes nothing) (" + std::to_string(gV) + ")");
+        const swc::Engine V = swc::liveView(EH, nullptr), V0 = swc::liveView(E0, nullptr); int gV = 0, g0 = 0; for (const swc::Wave& w : V.W) if (w.rev >= 0 && w.dir < 0) ++gV; for (const swc::Wave& w : V0.W) if (w.rev >= 0 && w.dir < 0) ++g0;   // a Buy = the R after a down pullback
+        chk(gV == 0, tag + "the Buy after a test reads the same trigger: POC at the high = none (" + std::to_string(g0) + " without a POC)");
     }
     // (B) P's 80% rule (bull wave 100 -> 112, 12 boxes of 1.0; the 50% = 106)
     {   std::vector<std::pair<double, double> > R; for (double p = 100; p < 112; p += 0.25) R.push_back(std::make_pair(p, 10.0));
