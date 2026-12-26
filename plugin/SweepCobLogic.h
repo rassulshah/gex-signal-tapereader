@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.25.0";   // 2.25.0 (Rassul 2026-12-26 12:08 - 12:28 CT "i want to change the liqudity rule.  i want it to match the poc rule", "there was a breakdown wave , a vpoc line , and a lpoc line", "yes and cbo waves too", "yes like that", "look for lpocs 50% to origin", "so 95% is in range and vald"; mockup lpoc_line_fit): on the 3-minute chart every wave with a block profile (Rly, Cob, BO / BD, CBO / CBD) gets its LPoc line too - purple, from the wave to the first candle that reaches it, as the POC line; the LPoc comes from the Liquidity column (LRA_LWL_)
+static const char* const VERSION = "2.26.0";   // 2.26.0 (Rassul 2026-12-26 13:21 CT "now i want you to put a dot on bars that qualify for the trigger"): a dot in the middle of every candle that qualifies for the trigger (RangeRLogic: the same bars the Range pane colours) - green = buy, red = sell, a thin white ring
+// was static const char* const VERSION = "2.25.0";   // 2.25.0 (Rassul 2026-12-26 12:08 - 12:28 CT "i want to change the liqudity rule.  i want it to match the poc rule", "there was a breakdown wave , a vpoc line , and a lpoc line", "yes and cbo waves too", "yes like that", "look for lpocs 50% to origin", "so 95% is in range and vald"; mockup lpoc_line_fit): on the 3-minute chart every wave with a block profile (Rly, Cob, BO / BD, CBO / CBD) gets its LPoc line too - purple, from the wave to the first candle that reaches it, as the POC line; the LPoc comes from the Liquidity column (LRA_LWL_)
 // was static const char* const VERSION = "2.24.0";   // 2.24.0 (Rassul 2026-12-26 12:13 CT "remove any painted trigger code, remove the blue dot or any dot code", "we have our trigger already so we dont need any other trigger"): the painted trigger candle, the trigger dot, the Buy / Sell badge and the blue square at the end of the test line are out, code and all; the breaks, tests, waves and records are the same
 // was static const char* const VERSION = "2.23.2";   // 2.23.2 (Rassul 2026-12-26 11:19 - 11:20 CT) RangeRLogic 1.8.0: on the 3-minute price chart a candle whose POC is not loaded is not the trigger (as in the Range pane)
 // was static const char* const VERSION = "2.23.1";   // 2.23.1 (Rassul 2026-12-26 11:00 CT "add another rule that the low has to be below 1 atr from the dnpivot low and vice versa") RangeRLogic 1.7.0: the trigger candle within 1 x ATR 8 of its pivot
@@ -1420,7 +1421,7 @@ inline bool trigPivot(const Engine& T, int q, int d, int pv) { const std::vector
 // (2.17.0, Rassul 2026-12-23 15:11 CT "Regarding the universal trigger, I want to put it in the candle also but only when there is a pullback test that is deeper than 50 percent") the
 // Buy / Sell and its dot on the 3-minute chart: the tested pullback's extreme gave back more than this share of the Rly / Cob / BO wave (0 = any test, as 2.11.0 - 2.16.1)
 static const double BS_DEEP = 0.50;
-// (2.24.0, Rassul 2026-12-26 12:13 CT) the price chart draws no trigger: no Buy / Sell badge, no dot, no painted candle - the trigger is the Range pane's green / red bar; Wave::rev is
+// (2.24.0, Rassul 2026-12-26 12:13 CT; (2.26.0) the dot is back, on every trigger candle) the price chart draws no Buy / Sell badge and no painted candle - the trigger is the Range pane's green / red bar; Wave::rev is
 // only written to the test records for the nightly
 inline void markRev(Engine& T) {
     const int n = (int)T.B.size(); for (Wave& w : T.W) w.rev = -1;
@@ -2102,6 +2103,13 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             Prim g2 = g1; g2.s = l2; g2.col = 0x00FFFFFF; g2.plain = true; g2.sub2 = true; g2.y0 = f.y0 + rowH; g2.y1 = f.y1;   // (1.75.0) line 2 white
             bLetters.push_back(g1); bLetters.push_back(g2); }
         bBoxes.insert(bBoxes.end(), stp.begin(), stp.end()); }
+    // (2.26.0) THE TRIGGER DOT (Rassul 2026-12-26 13:21 CT "now i want you to put a dot on bars that qualify for the trigger"): every closed candle the Range pane colours - Engine::rr, the same rule and
+    // the same code (one a pivot; its POC not loaded = none) - whether or not its pullback tested a level. Under the badges and the texts.
+    if (!v.htf && E.rrGate && E.rr.ds) for (int i = std::max(0, v.first); i <= v.last && i < (int)E0.B.size() && i < (int)E.B.size(); ++i) { const int d = E.rr.rAt(i); if (!d) continue;
+        const Bar& b = E.B[(size_t)i]; const int xm = (int)std::lround(v.X(i)), ym = (int)std::lround(v.Y((b.h + b.l) / 2.0)), r = std::max(2, std::min(4, v.bw / 3));
+        if (xm - r - 1 < v.l || xm + r + 1 > v.r || ym - r - 1 < v.t || ym + r + 1 > v.b) continue;
+        Prim o; o.k = 5; o.bar = i; o.col = 0x00FFFFFF; o.x0 = xm - r - 1; o.x1 = xm + r + 1; o.y0 = ym - r - 1; o.y1 = ym + r + 1; P.push_back(o);
+        o.col = d > 0 ? C_UP : C_DN; o.x0 = xm - r; o.x1 = xm + r; o.y0 = ym - r; o.y1 = ym + r; P.push_back(o); }
     P.insert(P.end(), badges.begin(), badges.end());
     P.insert(P.end(), tx.begin(), tx.end());
     P.insert(P.end(), bBoxes.begin(), bBoxes.end());   // (1.20.0) the B badge boxes, under their text
@@ -2713,7 +2721,7 @@ inline std::string lpText(const WavePoc& P, double tick) {   // "95% LPoc 7499.0
 inline std::vector<Prim> lpocLayoutAll(const std::map<long long, WavePoc>& all, const View& v, double tick, const std::vector<Prim>& drawn)
 {
     std::vector<Prim> out, block; if (v.htf || !v.X || !v.Y || !(tick > 0)) return out;
-    for (const Prim& q : drawn) { if (q.k == 2 && q.col == 0x0022D3EE && q.y0 == q.y1) { Prim b = q; b.y0 -= 1; b.y1 += 2; block.push_back(b); } if (q.k == 1 || (q.k == 0 && !q.tr)) block.push_back(q); }   // every text and badge already placed (not the see-through boxes)
+    for (const Prim& q : drawn) { if (q.k == 2 && q.col == 0x0022D3EE && q.y0 == q.y1) { Prim b = q; b.y0 -= 1; b.y1 += 2; block.push_back(b); } if (q.k == 1 || q.k == 5 || (q.k == 0 && !q.tr)) block.push_back(q); }   // every text and badge already placed (not the see-through boxes)
     for (auto it = all.rbegin(); it != all.rend(); ++it) { const WavePoc& P = it->second; if (!(P.lpPx > 0) || P.s < v.first - 400 || P.s < 0) continue;   // the newest wave's label first
         const int sx = (int)std::lround(v.X(P.s) - v.bw * 0.45); int x0 = sx + 1;
         if (P.ok) { int tw = 0; const std::vector<WaveBox> B = waveBoxes(P); for (const WaveBox& b : B) tw = std::max(tw, v.textW ? v.textW(wbText(b, true)) : (int)wbText(b, true).size() * 7); if (!B.empty()) x0 = sx + wbColW(tw) + 1; }   // = wavePocLayout's column
