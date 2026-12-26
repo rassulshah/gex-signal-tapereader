@@ -1,8 +1,15 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.14.0  (2026-12-21)
-// gex-build reads the version from this line:  p->setVersion("1.14.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.15.0  (2026-12-26)
+// gex-build reads the version from this line:  p->setVersion("1.15.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.15.0 (2026-12-26 Rassul 12:08 CT "i want to change the liqudity rule.  i want it to match the poc rule", 12:25 "there was a breakdown wave , a
+//          vpoc line , and a lpoc line", 12:26 "yes and cbo waves too", 12:27 "yes like that", "look for lpocs 50% to origin", 12:28 "so 95% is in
+//          range and vald"; mockup lpoc_line_fit): on the 3-minute chart the LPoc = the price with the most big orders resting deeper than the 50%
+//          retracement up to the wave's origin (was: the first highlighted box's busiest price with the 80% rule) - in the header, the TLpoc
+//          history and the event lines. For every wave Price Wave 2.25.0+ profiles (Rly, Cob, BO / BD, CBO / CBD; LRA_LWV_) it answers with the
+//          LPoc at each closed candle after the extreme (LRA_LWL_); Price Wave draws the lines, so the column's own LPoc line is no longer drawn there.
+//          Orders of the last 7 days: its own day files, then the nightly's full order data. The 4-hour chart and the TgPoc are unchanged.
 //   1.14.0 (2026-12-21 Rassul 16:31 CT "make the lqiudity profile 25%smaller and this options key levels profile bigger 25%", 17:11 "build"):
 //          the column asks the Limit Profile for 112 px (was 150; it accepts 90..240) - the Levels Profile (Limit Profile 2.98.0) takes 250 px
 //          right of it. The bars keep W - 70 (42 px); a row's "lots \xB7 time" is fitted to it (lcFit) as before. Nothing else changes.
@@ -93,5 +100,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.14.0"   // was "1.13.0"   // was "1.12.0"
+#define LQC_HOST_VERSION "1.15.0"   // was "1.14.0"   // was "1.13.0"   // was "1.12.0"
 #include "LiqProfile.cpp"

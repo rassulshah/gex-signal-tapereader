@@ -128,6 +128,7 @@ struct SWState {
                                                                                         // lpcSeen = a live LRA_LPC_ reached this chart this session (only then are keeps applied)
     std::string tgcWhy = "not read yet"; long long tgcMs = -100000; bool tgcSeen = false;   // (1.93.0) the Liquidity column's TgPoc record (LRA_TGC_) last read; tgcSeen = a live one reached this chart this session
     std::map<long long, swc::TgKeep> tgKeep; std::set<long long> tgHave; std::string tgKeepPath; long long tgArmMs = 0;   // tgArmMs (review): the TgPoc feed arrived - no hit is kept in the first 10 s after it   // (1.93.0) the reached TgPocs (no repaint; reloaded from the tests file's TGP lines), the TGP lines written
+    long long lwMs = -100000; size_t lwN = (size_t)-1;   // (2.25.0) the LPoc of each profiled wave, from the Liquidity column
     std::map<long long, swc::WavePoc> wpAll; size_t wpAllN = (size_t)-1; long long wpTryMs = 0;   // (1.99.0) wpTryMs: the last retry of a profile whose volume at price was not loaded   // (1.69.0) the block profile of every Rly / Cob since the last RTH open (swc::blockWaves), by origin candle time
     swc::WavePoc wp; size_t wpBars = 0;   // (1.38.0) the Wave POC of the latest Rly / Cob (rebuilt in calc when that wave changes, retried each new bar while its volume at price is missing)
     std::map<long long, std::pair<long long, long long> > srhBS;   // (1.52.0) closed bar t -> its buy / sell volume (IRT volume at price), newest 2000
@@ -195,6 +196,7 @@ public:
     void srhPublish(SWState& S, long long ms);
     void wavePoc(SWState& S);
     void wavePocAll(SWState& S);
+    void lwStep(SWState& S);   // (2.25.0)
     void pocFill(SWState& S);
     void lpcRead(SWState& S);   // (1.90.0)
     void recTests(SWState& S);   // (1.90.0)
@@ -668,6 +670,21 @@ void SWC_CLASS::wavePocAll(SWState& S) {
         P.rows.reserve(acc.size()); for (const auto& q : acc) P.rows.push_back(std::make_pair((double)q.first * S.tick, q.second));
         swc::wavePocWalk(P, pb, S.tick); P.endBar = swc::wavePocEnd(D, P, &P.endWhy); keep[ts] = P; }   // (2.12.5) his walk-back P
     S.wpAll.swap(keep); S.wpAllN = D.B.size(); if (retried) S.wpTryMs = nowMs;
+#else
+    (void)S;
+#endif
+}
+// (2.25.0) THE LPOC LINES' exchange with the Liquidity column (the 3-minute chart only), at most once a second, from calc and from draw (a quiet chart):
+// the profiled waves go out (LRA_LWV_), each wave's LPoc history comes back (LRA_LWL_), then every line's price and end are worked out again
+void SWC_CLASS::lwStep(SWState& S) {
+#if defined(SWC_ZIG) && !defined(SWC_HTF) && !defined(SWC_DAILY)
+    if (S.spb != 180 || S.sym.empty()) return;
+    const long long ms = swcSteady(); if (ms - S.lwMs < 1000 && ms >= S.lwMs && S.lwN == S.wpAllN) return; S.lwMs = ms; S.lwN = S.wpAllN;
+    const char* cl = getChartLabel(); const std::string ch = cl ? cl : ""; bb::bbSet(bb::key("LRA_LWV_", S.sym, S.spb, ch), swc::encLw(ms, S.wpAll));
+    std::string v; if (!bb::bbGet(bb::key("LRA_LWL_", S.sym, S.spb, ch), v)) v.clear();
+    swc::LwMap M; std::string why; if (!swc::decLw(v, ms, 600000, M, why)) M.clear();
+    const swc::Engine& D = S.vOk ? S.V : S.E; const std::vector<double> atr = swc::wilderAtr(D, swc::WP_ATR_N);
+    for (auto& q : S.wpAll) swc::waveLp(D, q.second, M, atr);
 #else
     (void)S;
 #endif
@@ -1420,6 +1437,7 @@ void SWC_CLASS::pump() {
 #endif
     try { wavePoc(*S); } catch (...) { S->wp = swc::WavePoc(); S->wp.why = "fault"; }
     try { wavePocAll(*S); } catch (...) { S->wpAll.clear(); }
+    try { lwStep(*S); } catch (...) { for (auto& q : S->wpAll) q.second.lpPx = 0; }   // (2.25.0)
     try { pocFill(*S); } catch (...) {}
     try { lpcRead(*S); } catch (...) { S->E.lpf = swc::LpFeed(); }
     try { tlKeepSync(*S); } catch (...) { S->tlKeep.clear(); S->E.tlKeep.clear(); }
@@ -1583,8 +1601,10 @@ int SWC_CLASS::draw(void) {
                     swc::Prim k; k.k = 0; k.x0 = b.x0 - 1; k.y0 = b.y0 - 1; k.x1 = b.x1 + 1; k.y1 = b.y1 + 1; v.keep.push_back(k); } } } catch (...) { srBox.clear(); }
 #endif
         const std::vector<swc::Prim> Z = swc::zigLayout(S->E, v, S->haveForm ? &S->formBar : nullptr, S->vOk ? &S->V : nullptr);   // (1.99.0) laid out first (still drawn last): the 3-hour profiles keep clear of its badges
+        try { lwStep(*S); } catch (...) {}   // (2.25.0) a quiet chart: from draw too
         if (S->wpAll.empty()) { const std::vector<swc::Prim> Q = swc::wavePocLayout(S->wp, v, S->tick); P.insert(P.end(), Q.begin(), Q.end()); }
-        else { const std::vector<swc::Prim> Q = swc::wavePocLayoutAll(S->wpAll, v, S->tick, Z); P.insert(P.end(), Q.begin(), Q.end()); }   // (1.99.0) 3-hour: no column / P label over another or over a badge; other charts as before
+        else { const std::vector<swc::Prim> Q = swc::wavePocLayoutAll(S->wpAll, v, S->tick, Z); P.insert(P.end(), Q.begin(), Q.end());
+            std::vector<swc::Prim> all = P; all.insert(all.end(), Z.begin(), Z.end()); const std::vector<swc::Prim> Lq = swc::lpocLayoutAll(S->wpAll, v, S->tick, all); P.insert(P.end(), Lq.begin(), Lq.end()); }   // (1.99.0) 3-hour: no column / P label over another or over a badge; other charts as before
 #if defined(SWC_HTF)
         if (S->vOk) { std::vector<swc::Prim> MA0; swcFormPin(*S, MA0, v); }   // (2.0.9, Rassul 16:31 "remove the moving average lines") no MA line on the 3-hour chart; the finished candle's post stays
 #endif
@@ -1873,27 +1893,27 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_DAILY)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | TRACK_MOUSE);   // (2.7.3) TRACK_MOUSE: the mouse price for the session pane; (1.99.7) on the daily price chart; NO volume at price (it never asks IRT for ticks)
     p->setDescription("LRA Price Wave Daily - the 3-bar High/Low ZigZag (green up, red down, grey until a daily close confirms the new leg: above the high of the pivot day, or the pivot day itself closed green above the high before it; the mirror down; the live leg dashed) on a daily chart. The same colour goes to the 3-minute charts' Trend row (grey = -). (2.18.0) Add to the daily price chart.");
-    p->setVersion("2.24.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.25.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // (1.82.0) on the 3-hour price chart; (2.7.3) the mouse price
     p->setDescription("LRA Price Wave HTF - the 4-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P on the Rlys and (1.99.0) on every wave over 3 ATR, (1.99.1) the key-level lines. Add to the price pane of a 240-minute chart.");
-    p->setVersion("2.24.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.25.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 4-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 240-minute chart.");
-    p->setVersion("2.24.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.25.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 4-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 240-minute chart.");
-    p->setVersion("2.24.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.25.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // on the price chart; (1.38.0) volume at price for the Wave POC; (2.7.3) the mouse price for the session pane
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves of the same session, after the close the last 10). Add to the price pane.");
-    p->setVersion("2.24.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.25.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("2.24.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.25.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.24.0";   // 2.24.0 (Rassul 2026-12-26 12:13 CT "remove any painted trigger code, remove the blue dot or any dot code", "we have our trigger already so we dont need any other trigger"): the painted trigger candle, the trigger dot, the Buy / Sell badge and the blue square at the end of the test line are out, code and all; the breaks, tests, waves and records are the same
+static const char* const VERSION = "2.25.0";   // 2.25.0 (Rassul 2026-12-26 12:08 - 12:28 CT "i want to change the liqudity rule.  i want it to match the poc rule", "there was a breakdown wave , a vpoc line , and a lpoc line", "yes and cbo waves too", "yes like that", "look for lpocs 50% to origin", "so 95% is in range and vald"; mockup lpoc_line_fit): on the 3-minute chart every wave with a block profile (Rly, Cob, BO / BD, CBO / CBD) gets its LPoc line too - purple, from the wave to the first candle that reaches it, as the POC line; the LPoc comes from the Liquidity column (LRA_LWL_)
+// was static const char* const VERSION = "2.24.0";   // 2.24.0 (Rassul 2026-12-26 12:13 CT "remove any painted trigger code, remove the blue dot or any dot code", "we have our trigger already so we dont need any other trigger"): the painted trigger candle, the trigger dot, the Buy / Sell badge and the blue square at the end of the test line are out, code and all; the breaks, tests, waves and records are the same
 // was static const char* const VERSION = "2.23.2";   // 2.23.2 (Rassul 2026-12-26 11:19 - 11:20 CT) RangeRLogic 1.8.0: on the 3-minute price chart a candle whose POC is not loaded is not the trigger (as in the Range pane)
 // was static const char* const VERSION = "2.23.1";   // 2.23.1 (Rassul 2026-12-26 11:00 CT "add another rule that the low has to be below 1 atr from the dnpivot low and vice versa") RangeRLogic 1.7.0: the trigger candle within 1 x ATR 8 of its pivot
 // was static const char* const VERSION = "2.23.0";   // 2.23.0 (Rassul 2026-12-26 10:00 CT "we will color a range bar green when it has a badge on price and volume and its low is below a dnpivot high and close above its poc or red when its vice versa", 10:03 "also only 1 green bar per pivot", 10:04 "the green bar is the buy trigger and the red bar is the sell trigger"): RangeRLogic 1.6.0 - the Buy / Sell after a pullback test is the Range pane's coloured bar of that pivot (any candle until the next pivot, not only the first 4; the pullback still has to be deeper than half of the move on the 3-minute chart); the clean-sweep rule for a CBO / CBD (09:49) is in the code but OFF (SWEEP_CLEAN); 10:19 "i dont want to see buy or sell badges on the chart", 10:22 "however you can color the bar after a pb test badge", "by bar, i mean candle": no Buy / Sell badges and no dots, that candle is painted bright green / red from its close on
@@ -2163,7 +2164,8 @@ static const double WP_DEEP = 0.80;   // (2.10.0) the 80% rule: a P deeper than 
 static const double WP_RET = 0.5;   /* (1.40.0) the profile and P: from the origin to the 50% retracement (was 0.382) */ static const int WP_MIN_W = 40, WP_MAX_W = 90, WP_ROW_PX = 3;
 struct WavePoc { bool ok = false; long long ts = 0, te = 0; int s = -1, e = -1, dir = 0, endBar = -1, endWhy = 0;   /* (1.39.0) endWhy 1 touched P +- 0.2 ATR, 2 closed through, 3 one hour */ double org = 0, ext = 0, r38 = 0, pocPx = 0, pocVol = 0, maxVol = 0;
                  std::vector<std::pair<double, double> > rows; std::string why = "no Rly / Cob yet";
-                 double poc0 = NAN; };   // (2.10.0) P before the 80% rule moved it (NAN = not moved)
+                 double poc0 = NAN;   // (2.10.0) P before the 80% rule moved it (NAN = not moved)
+                 double lpPx = 0; long long lpLots = 0; int lpEnd = -1, lpWhy = 0; };   // (2.25.0) the LPoc line: its price (0 = none), lots, the candle it ends at (-1 = still open), why (as endWhy)
 static const int WB_N = 12; static const double WB_TOP = 1.5, WB_JUMP = 1.75;   // (1.70.2, Rassul 2026-12-08 11:18 CT "lets go with 1.75"; 11:16 1.8) was 1.9
 struct WaveBox { double lo = 0, hi = 0, vol = 0, x = 0, jx = 0; int kind = 0; };   // kind 0 plain, 1 high volume (>= WB_TOP x the average), 2 volume jump (>= WB_JUMP x the origin-side box)
 inline std::vector<WaveBox> waveBoxes(const WavePoc& P, int n = WB_N)
@@ -2283,6 +2285,37 @@ inline int wavePocEnd(const Engine& D, const WavePoc& P, int* why = nullptr)
         if (!D.htf() && b.t - t0 >= WP_MAX_S) { if (why) *why = 3; return (int)j; } }   // (1.80.0) 3-hour: no 1-hour cap
     return -1;
 }
+// (2.25.0) THE LPOC LINE OF EVERY WAVE (Rassul 2026-12-26 12:08 - 12:28 CT "i want to change the liqudity rule.  i want it to match the poc rule", "there was a breakdown wave , a vpoc line , and a lpoc line", "yes and cbo waves too", "yes like that", "look for lpocs 50% to origin", "so 95% is in range and vald"; mockup lpoc_line_fit). The Liquidity column has the orders: it gets the
+// profiled waves (LRA_LWV_, encLw) and answers with each wave's LPoc at every closed candle after its extreme (LRA_LWL_, decLw): the price with
+// the most big orders resting deeper than the 50% retracement up to the origin. The line's rule = the POC line's (wavePocEnd): it ends at the
+// first candle that comes within 0.2 ATR(13) of the LPoc OF THE CANDLE BEFORE (what stood there as price came), at that price; none in 1 hour =
+// it ends there; until then it follows the LPoc. Orders gone (no LPoc any more) = no line.
+struct LwPt { long long t = 0; double px = 0; long long lots = 0; };
+typedef std::map<std::pair<long long, long long>, std::vector<LwPt> > LwMap;   // (origin candle end, extreme candle end) -> the LPoc's changes
+inline std::string encLw(long long ms, const std::map<long long, WavePoc>& all) {
+    std::string o = std::to_string(ms) + "|"; bool first = true; int n = 0; for (auto it = all.rbegin(); it != all.rend() && n < 60; ++it) { const WavePoc& P = it->second; if (P.dir == 0 || P.te <= P.ts || !(P.org > 0) || !(P.ext > 0)) continue;
+        char b[140]; std::snprintf(b, sizeof b, "%s%lld,%lld,%d,%.10g,%.10g", first ? "" : ";", P.ts, P.te, P.dir > 0 ? 1 : -1, P.org, P.ext); o += b; first = false; ++n; } return o; }
+inline bool decLw(const std::string& s, long long nowMs, long long maxAgeMs, LwMap& out, std::string& why) {
+    out.clear(); why.clear(); if (s.empty()) { why = "no Liquidity column 1.15.0+ on this chart"; return false; } if (s.size() > 32000) { why = "too long"; return false; }
+    const auto inum = [](const std::string& x, long long& v) { if (x.empty() || x.size() > 20) return false; char* e = nullptr; v = std::strtoll(x.c_str(), &e, 10); return e && *e == '\0'; };
+    const auto num = [](const std::string& x, double& v) { if (x.empty() || x.size() > 32) return false; char* e = nullptr; v = std::strtod(x.c_str(), &e); return e && *e == '\0' && std::isfinite(v); };
+    const size_t bar = s.find('|'); long long ms = -1; if (bar == std::string::npos || !inum(s.substr(0, bar), ms) || ms < 0) { why = "stamp"; return false; }
+    if (nowMs < ms || nowMs - ms > maxAgeMs) { why = "stale (no Liquidity column drawing)"; return false; }
+    size_t a = bar + 1; while (a < s.size()) { size_t e = s.find(';', a); if (e == std::string::npos) e = s.size(); const std::string it = s.substr(a, e - a); a = e + 1; if (it.empty()) continue;
+        const size_t c = it.find(','), d = it.find(':'); long long ts = 0, te = 0; if (c == std::string::npos || d == std::string::npos || d < c || !inum(it.substr(0, c), ts) || !inum(it.substr(c + 1, d - c - 1), te) || te <= ts) { out.clear(); why = "wave"; return false; }
+        std::vector<LwPt>& H = out[std::make_pair(ts, te)]; H.clear(); size_t b = d + 1; while (b < it.size()) { size_t f = it.find('/', b); if (f == std::string::npos) f = it.size(); const std::string q = it.substr(b, f - b); b = f + 1;
+            const size_t g = q.find('='), x = q.find('x'); LwPt p; if (g == std::string::npos || x == std::string::npos || x < g || !inum(q.substr(0, g), p.t) || !num(q.substr(g + 1, x - g - 1), p.px) || p.px < 0 || !inum(q.substr(x + 1), p.lots) || p.lots < 0 || (!H.empty() && p.t <= H.back().t)) { out.clear(); why = "history"; return false; }
+            H.push_back(p); if (H.size() > 200) { out.clear(); why = "history too long"; return false; } } }
+    return true; }
+inline LwPt lwAt(const std::vector<LwPt>& H, long long t) { LwPt v; for (const LwPt& q : H) { if (q.t > t) break; v = q; } return v; }
+inline void waveLp(const Engine& D, WavePoc& P, const LwMap& M, const std::vector<double>& atr) {
+    P.lpPx = 0; P.lpLots = 0; P.lpEnd = -1; P.lpWhy = 0; if (P.e < 0 || P.e >= (int)D.B.size() || D.htf()) return;
+    const auto it = M.find(std::make_pair(P.ts, P.te)); if (it == M.end() || it->second.empty()) return; const std::vector<LwPt>& H = it->second;
+    const long long t0 = D.B[(size_t)P.e].t; const auto set = [&P](const LwPt& q) { P.lpPx = q.px; P.lpLots = q.lots; };
+    for (size_t j = (size_t)P.e + 1; j < D.B.size(); ++j) { const Bar& b = D.B[j]; const double a = j - 1 < atr.size() ? atr[j - 1] : 0; const LwPt L = lwAt(H, D.B[j - 1].t);   // what rested there as the candle before closed
+        if (L.px > 0 && (P.dir > 0 ? b.l <= L.px + WP_TOUCH_ATR * a : b.h >= L.px - WP_TOUCH_ATR * a)) { set(L); P.lpEnd = (int)j; P.lpWhy = 1; return; }
+        if (b.t - t0 >= WP_MAX_S) { set(lwAt(H, b.t)); P.lpEnd = (int)j; P.lpWhy = 3; return; } }
+    set(lwAt(H, D.B.back().t)); }
 // (1.39.0) LRA_WPC_ for the Limit Profile: "<dir>,<P>,<38.2%>,<ended 0/1>,<wave start>,<wave end>" (prices; the times = the candles' END, local seconds)
 inline std::string wpcText(const WavePoc& P)
 {
@@ -2621,6 +2654,7 @@ inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double t
     if (xe > x0) { Prim l; l.k = 2; l.x0 = x0; l.x1 = xe; l.y0 = l.y1 = yp; l.col = CY; out.push_back(l); }
     { const std::string s = v.htf ? wpPocText(P, tick) : wpPocText(P, tick) + " \xB7 " + wpVol(P.pocVol); const int w = v.textW ? v.textW(s) : (int)s.size() * 7;   // (1.82.0) 3-hour: the price only
       Prim t; t.k = 1; t.plain = true; t.s = s; t.x1 = std::max(xe, x0 + w + 2); t.x0 = t.x1 - w - 2; t.y1 = yp - 2; t.y0 = t.y1 - v.textH; t.col = CY;
+      if (!v.htf && P.lpPx > 0) { const int yl = (int)std::lround(v.Y(P.lpPx)); if (yl <= yp - 3 && yl >= t.y0 - 1) { t.y0 = yp + 2; t.y1 = t.y0 + v.textH; } }   // (2.25.0) the wave's LPoc line just over the POC line: the POC label goes under its line
       if (block) {   // (1.99.0) 3-hour: the first place clear of the other columns / badges / labels - over the line's end, under it, further back along
           // the line (over, under), the price alone along the line, left of the column; none clear: where it was
           Prim own; own.x0 = sx; own.x1 = bxR; own.y0 = -1000000; own.y1 = 1000000;   // its own column (any height)
@@ -2667,6 +2701,33 @@ inline std::vector<Prim> wavePocLayoutAll(const std::map<long long, WavePoc>& al
         const std::vector<Prim> Q = wavePocLayout(*L[i], v, tick, capR[i], lineCap, &block);
         for (const Prim& q : Q) if (q.k == 1 && q.col == 0x0022D3EE) placed.push_back(q);   // its POC label ("67% POC 3690.0 \xB7 25", 3-hour price only)
         out.insert(out.end(), Q.begin(), Q.end()); }
+    return out;
+}
+inline std::string lpText(const WavePoc& P, double tick) {   // "95% LPoc 7499.00 \xB7 200"
+    const double span = P.ext - P.org; std::string pct; if (std::fabs(span) > 0) pct = std::to_string((long long)std::lround((P.ext - P.lpPx) / span * 100.0)) + "% ";
+    char b[32]; if (P.lpLots >= 1000) std::snprintf(b, sizeof b, "%.1fk", (double)P.lpLots / 1000.0); else std::snprintf(b, sizeof b, "%lld", P.lpLots);
+    return pct + "LPoc " + wpPrice(P.lpPx, tick) + (P.lpLots > 0 ? std::string(" \xB7 ") + b : std::string()); }
+// (2.25.0) the LPoc lines (3-minute chart): each from its wave's column to its end, 2 px purple, the label at its right end over the line like the POC's; a
+// label moves under the line, back along it or a little past its end rather than cover a POC label, another LPoc label or a badge (avoid), and is left out when no place is
+// clear; an LPoc at the POC's own price is drawn 3 px under it so both lines are seen; no POC line runs through a label
+inline std::vector<Prim> lpocLayoutAll(const std::map<long long, WavePoc>& all, const View& v, double tick, const std::vector<Prim>& drawn)
+{
+    std::vector<Prim> out, block; if (v.htf || !v.X || !v.Y || !(tick > 0)) return out;
+    for (const Prim& q : drawn) { if (q.k == 2 && q.col == 0x0022D3EE && q.y0 == q.y1) { Prim b = q; b.y0 -= 1; b.y1 += 2; block.push_back(b); } if (q.k == 1 || (q.k == 0 && !q.tr)) block.push_back(q); }   // every text and badge already placed (not the see-through boxes)
+    for (auto it = all.rbegin(); it != all.rend(); ++it) { const WavePoc& P = it->second; if (!(P.lpPx > 0) || P.s < v.first - 400 || P.s < 0) continue;   // the newest wave's label first
+        const int sx = (int)std::lround(v.X(P.s) - v.bw * 0.45); int x0 = sx + 1;
+        if (P.ok) { int tw = 0; const std::vector<WaveBox> B = waveBoxes(P); for (const WaveBox& b : B) tw = std::max(tw, v.textW ? v.textW(wbText(b, true)) : (int)wbText(b, true).size() * 7); if (!B.empty()) x0 = sx + wbColW(tw) + 1; }   // = wavePocLayout's column
+        int y = (int)std::lround(v.Y(P.lpPx)); const int xe = P.lpEnd >= 0 ? (int)std::lround(v.X(P.lpEnd)) : v.lastX;
+        if (P.ok && std::abs(y - (int)std::lround(v.Y(P.pocPx))) < 3) y = (int)std::lround(v.Y(P.pocPx)) + 3;
+        if (y < v.t || y > v.b || xe < v.l || x0 > v.r) continue;
+        if (xe > x0) { Prim l; l.k = 2; l.x0 = x0; l.x1 = xe; l.y0 = l.y1 = y; l.col = C_TLPOC; out.push_back(l); }
+        const std::string s = lpText(P, tick); const int w = v.textW ? v.textW(s) : (int)s.size() * 7;
+        Prim t; t.k = 1; t.plain = true; t.s = s; t.col = C_TLPOC; const auto place = [&](int x1, bool under) { t.x1 = x1; t.x0 = x1 - w - 2; t.y0 = under ? y + 2 : y - 2 - v.textH; t.y1 = t.y0 + v.textH; };
+        const auto clear = [&]() { if (t.y0 < v.t || t.y1 > v.b) return false; for (const Prim& q : block) if (primHit(t, q)) return false; return true; };
+        const int xr = std::max(xe, x0 + w + 2); bool ok = false;
+        for (int x1 = xr; !ok && (x1 == xr || x1 - w - 2 >= x0); x1 -= 8) { place(x1, false); ok = clear(); if (!ok) { place(x1, true); ok = clear(); } }
+        for (int x1 = xr + 8; !ok && x1 <= std::min(v.lastX, xr + w + 60); x1 += 8) { place(x1, false); ok = clear(); if (!ok) { place(x1, true); ok = clear(); } }   // a short line: past its end
+        if (ok) { out.push_back(t); block.push_back(t); } }
     return out;
 }
 // (1.99.1, Rassul 2026-12-14 21:52 CT "also add a 3period ma , the idea is that if the close is above the 3 period ma in an uprotation , the

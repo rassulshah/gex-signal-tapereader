@@ -27,12 +27,14 @@
 #include <cstdio>
 #include <map>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace lqn {
 
-static const char* const VERSION = "1.4.0";   // 1.4.0 (Rassul 2026-12-18 08:17 CT "i want to make the liquidy profile filtered more so it is more actionable, it should only display pullback target (1.68)  and level liqudiity , but this looks noisy", 08:24 "the broken lqiudity and pulled liquidity , bascially liquidity that is no longer in play is what is also creating noise"; liquidity-in-play mockup v1.0): inPlay() - the column draws a row only while big orders still rest in it
+static const char* const VERSION = "1.5.0";   // 1.5.0 (Rassul 2026-12-26 12:08 - 12:28 CT "i want to change the liqudity rule.  i want it to match the poc rule", "there was a breakdown wave , a vpoc line , and a lpoc line", "yes and cbo waves too", "yes like that", "look for lpocs 50% to origin", "so 95% is in range and vald"; mockup lpoc_line_fit): the LPoc = the price with the most big orders RESTING at that close, deeper than the 50% retracement up to the origin (lpocAt); its history for every wave Price Wave profiles (LpWaves, LRA_LWV_ -> LRA_LWL_)
+// was static const char* const VERSION = "1.4.0";   // 1.4.0 (Rassul 2026-12-18 08:17 CT "i want to make the liquidy profile filtered more so it is more actionable, it should only display pullback target (1.68)  and level liqudiity , but this looks noisy", 08:24 "the broken lqiudity and pulled liquidity , bascially liquidity that is no longer in play is what is also creating noise"; liquidity-in-play mockup v1.0): inPlay() - the column draws a row only while big orders still rest in it
 // was static const char* const VERSION = "1.3.0";   // 1.3.0 (Rassul 2026-12-15 08:19-08:59 CT "i want to see other liquidity levels , perhaps in a lighter shade", "build out the htf liquidity on the ltf which should be blue", "show mockup", "Yes build"; liquidity-layers-mockup v1.0): two more layers - REGULAR rows (every other big-order cluster: regularRows) and the 3-HOUR column's rows on the 3-minute column (H3Row, encH3 / decH3 / h3Of, LRA_HTR_)
 // was static const char* const VERSION = "1.2.2";   // 1.2.2 (2026-12-15, lsLiquidityColumn 1.5.0, review): restIn on the 3-hour chart counts an order as resting after the box rest (Tracker::restAllBox, 5 min), as its boxes; the 3-minute chart unchanged
 // was static const char* const VERSION = "1.2.1";   // 1.2.1 (Rassul 2026-12-13 21:15 CT "how come no liquidity" - HG read "8 gone 8:59 PM": 8:59 PM was the IRT
@@ -275,6 +277,62 @@ inline std::string encLp(long long ms, const LpHist& H, double tolAtr) {
     for (size_t i = 0; i < H.h.size(); ++i) { if (i) o += ';'; o += std::to_string(H.h[i].first) + ":" + lqc::num(H.h[i].second); }
     return o;
 }
+
+// ---- (1.5.0) THE LPOC RULE AND THE LPOC OF EVERY WAVE ----------------------------------------------------------------------------------
+// The LPoc at time t of a wave (origin -> extreme): among the big orders resting at t on the pullback side (an up wave's bids, a down wave's
+// offers) that rested their minimum at their price, the PRICE with the most lots, deeper than the 50% retracement (exactly the 50% does not
+// count, as the volume POC) up to and with the origin (100%) - no 80% limit; equal lots = nearer the 50%. An order that left before t does not
+// count (12-12 "hide liquidity whose orders left before price arrived").
+struct Lp1 { double px = 0; long long lots = 0; };   // px 0 = none
+struct LpPick {   // sums the lots per price, then picks
+    int dir; double org, ext, tick; std::map<long long, long long> at;
+    LpPick(int d, double o, double e, double tk) : dir(d), org(o), ext(e), tick(tk) {}
+    double ret(double px) const { return (ext - px) / (ext - org); }   // 0 at the extreme, 1 at the origin
+    void add(double px, long long size) { if (!(tick > 0) || ext == org || !std::isfinite(px) || size <= 0) return; const long long q = std::llround(px / tick), E = std::llround(ext / tick), O = std::llround(org / tick), back = E > O ? E - q : q - E, all = E > O ? E - O : O - E;   // in ticks: the feed's prices are floats (80.9999982 is 81.00)
+        if (2 * back > all && back <= all) at[q] += size; }
+    Lp1 pick() const { Lp1 b; double br = 0; for (const auto& q : at) { const double px = (double)q.first * tick, r = ret(px); if (q.second > b.lots || (q.second == b.lots && b.lots > 0 && r < br)) { b.lots = q.second; b.px = px; br = r; } } return b; }
+};
+// segs = closed pieces sorted by t1; live = the orders open now (may be null: a history only)
+inline Lp1 lpocAt(const std::vector<lqp::Seg>& segs, const std::unordered_map<long long, lqp::Open>* live, const lqp::Tracker& T, int dir, double org, double ext, double tick, long long t) {
+    LpPick P(dir, org, ext, tick); const int side = dir > 0 ? 1 : 0;
+    const auto rest = [&T](long long since) { return T.restAllBox ? T.restFor(since) : T.minRest; };
+    for (auto it = std::upper_bound(segs.begin(), segs.end(), t, [](long long w, const lqp::Seg& s) { return w < s.t1; }); it != segs.end(); ++it)
+        if (it->side == side && it->t0 <= t && it->since + rest(it->since) <= t) P.add(it->px, it->size);
+    if (live) for (const auto& kv : *live) { const lqp::Open& o = kv.second; if (o.side == side && o.conf && !o.remnant && o.t0 <= t && o.since + rest(o.since) <= t) P.add(o.px, o.size); }
+    return P.pick();
+}
+// the waves Price Wave draws a profile for (LRA_LWV_ "<ms>|<origin candle end>,<extreme candle end>,<dir>,<origin>,<extreme>;...", swc::encLw)
+struct LpPt { long long t = 0; double px = 0; long long lots = 0; };   // the LPoc from the candle ending at t on (px 0 = none / not recorded)
+struct LpWave { long long ts = 0, te = 0, upto = 0; int dir = 0; double org = 0, ext = 0; bool done = false; std::vector<LpPt> h; };
+static const size_t LW_MAX = 60, LW_PTS = 60; static const long long LW_LOOK_S = 3600 + 600;   // waves kept, changes a wave, how long after the extreme (the POC line ends within 1 hour)
+inline bool decWaves(const std::string& s, long long nowMs, long long maxAgeMs, std::vector<LpWave>& out) {
+    out.clear(); if (s.empty() || s.size() > 20000) return false;
+    const auto inum = [](const std::string& x, long long& v) { if (x.empty() || x.size() > 20) return false; char* e = nullptr; v = std::strtoll(x.c_str(), &e, 10); return e && *e == '\0'; };
+    const auto num = [](const std::string& x, double& v) { if (x.empty() || x.size() > 32) return false; char* e = nullptr; v = std::strtod(x.c_str(), &e); return e && *e == '\0' && std::isfinite(v); };
+    const size_t bar = s.find('|'); long long ms = -1; if (bar == std::string::npos || !inum(s.substr(0, bar), ms) || ms < 0 || nowMs < ms || nowMs - ms > maxAgeMs) return false;
+    size_t a = bar + 1; while (a < s.size()) { size_t e = s.find(';', a); if (e == std::string::npos) e = s.size(); const std::string it = s.substr(a, e - a); a = e + 1; if (it.empty()) continue;
+        std::vector<std::string> f; size_t b = 0; for (;;) { const size_t c = it.find(',', b); f.push_back(it.substr(b, c == std::string::npos ? std::string::npos : c - b)); if (c == std::string::npos || f.size() > 5) break; b = c + 1; }
+        LpWave w; long long d = 0; if (f.size() != 5 || !inum(f[0], w.ts) || !inum(f[1], w.te) || !inum(f[2], d) || (d != 1 && d != -1) || !num(f[3], w.org) || !num(f[4], w.ext) || w.ts <= 0 || w.te <= w.ts || !(w.org > 0) || !(w.ext > 0) || (d > 0 ? !(w.ext > w.org) : !(w.ext < w.org))) { out.clear(); return false; }
+        w.dir = (int)d; w.upto = 0; out.push_back(w); if (out.size() >= LW_MAX) break; }
+    return true;
+}
+inline bool sameLw(const LpWave& a, const LpWave& b) { return a.ts == b.ts && a.te == b.te && a.dir == b.dir && a.org == b.org && a.ext == b.ext; }
+// the new list, the known waves keep what they have
+inline void mergeWaves(std::vector<LpWave>& have, const std::vector<LpWave>& now) { std::vector<LpWave> o = now; for (LpWave& w : o) for (const LpWave& q : have) if (sameLw(w, q)) { w = q; break; } have.swap(o); }
+inline void lwAdd(LpWave& w, long long t, Lp1 v) {
+    if (!(v.px > 0)) { v.px = 0; v.lots = 0; }   // none, or no order record of that candle
+    w.upto = t; if (w.h.empty() ? !(v.px > 0) : w.h.back().px == v.px && w.h.back().lots == v.lots) return;
+    if (w.h.size() >= LW_PTS) w.h.erase(w.h.begin());
+    LpPt q; q.t = t; q.px = v.px; q.lots = v.lots; w.h.push_back(q); }
+// "<ms>|<origin candle end>,<extreme candle end>:<candle end>=<LPoc>x<lots>/...;..." (a wave without any LPoc is left out)
+inline std::string encLines(long long ms, const std::vector<LpWave>& W) {
+    std::string o = std::to_string(ms) + "|"; bool first = true;
+    for (size_t i = 0; i < W.size(); ++i) { const LpWave& w = W[i]; if (w.h.empty()) continue; std::string x = std::to_string(w.ts) + "," + std::to_string(w.te) + ":";
+        for (size_t j = 0; j < w.h.size(); ++j) { if (j) x += '/'; x += std::to_string(w.h[j].t) + "=" + lqc::num(w.h[j].px) + "x" + std::to_string(w.h[j].lots); }
+        if (o.size() + x.size() + 1 > 28000) break;   // the newest first: the oldest waves go when it is full
+        if (!first) o += ';';
+        o += x; first = false; }
+    return o; }
 
 // ---- the column's params (LRA-LiqColumn-<MKT>.csv from the nightly): VERSION|1, MARKET|<m>, TLPOC_ATR|0.15 (0.05..0.50) ----------------
 // (1.2.0) the NORMAL box (peak lots) per session, pullback and target: NORM_PB / NORM_PB_ASIA / NORM_PB_LON / NORM_TG / NORM_TG_ASIA /

@@ -1,0 +1,40 @@
+// t_lpl2250.cpp - Price Wave 2.25.0 (host, mock SDK; Rassul 2026-12-26 12:08 - 12:28 CT): the 3-minute price chart posts its profiled waves (LRA_LWV_), reads the
+// Liquidity column's answer (LRA_LWL_) and draws each wave's LPoc line in purple from the wave to the first candle within 0.2 ATR(13) of what rested there.
+// The answer here is made up (an LPoc in the pullback half of every wave); every line and end is checked again from the candles.
+//   g++ -std=c++17 -w -DLSPERF_FAKE -DHB_FAKE -I../tests_liqprofile/mock -I.. t_lpl2250.cpp -o x && ./x   (from tests_sweepcob)
+#define SWC_ZIG 1
+#define SWC_TEST_CLOCK 1
+#include "irtsdk.h"
+namespace mock { Feed feed; Host* current = nullptr; }
+#include "../SweepCob.cpp"
+#include <cstdio>
+#include <fstream>
+#include <sys/stat.h>
+static int np = 0, nf = 0; static void C(bool c, const std::string& m) { std::printf("%s %s\n", c ? "PASS" : "FAIL", m.c_str()); c ? ++np : ++nf; }
+static void one(const char* file, const char* sym, const char* rt, double tk, int cutN, int tot[5]) {
+    setenv("TZ", "UTC", 1); tzset(); const std::string root = "lpl_tmp"; for (const char* d : { "", "/InvestorRT", "/InvestorRT/rtx", "/InvestorRT/rtx/lsFlexLevels", "/InvestorRT/rtx/lsFlexLevels/SweepCob" }) mkdir((root + d).c_str(), 0755); setenv("USERPROFILE", root.c_str(), 1);
+    mock::Host h; h.symbol = sym; h.root = rt; h.chart = "c3m"; h.seconds = 180; h.tick = (float)tk; const std::string nm = std::string(rt) + " -" + std::to_string(cutN) + ": "; h.barW = 22; h.ppb = 22; mock::current = &h; h.paneRight = 9000; h.paneBottom = 1400; h.scaleLeft = 8900;
+    {   std::ifstream in(file); long long t; double o, hi, l, c, v; while (in >> t >> o >> hi >> l >> c >> v) { mock::Bar b; b.time = (unsigned long)t; b.open = (float)o; b.high = (float)hi; b.low = (float)l; b.close = (float)c; b.volume = (unsigned long)v; const long q = std::max(1L, (long)v); for (int i = 0; i < 4; ++i) b.rows.push_back(mock::Price((float)(l + std::floor((hi - l) * i / 3.0 / tk) * tk), q / 8, q / 8, q / 4 + i)); h.bars.push_back(b); } h.bars.resize(h.bars.size() - (size_t)cutN); }
+    const int n = (int)h.bars.size(); h.visFrom = n - 400; h.visTo = n - 1; h.xFrom = h.visFrom; { float lo = 1e9f, hi = 0; for (int i = h.visFrom; i < n; ++i) { lo = std::min(lo, h.bars[i].low); hi = std::max(hi, h.bars[i].high); } h.priceBase = lo - (hi - lo) * 0.02f; h.ppp = 1300.0f / ((hi - lo) * 1.06f); } swcTestClock = (long long)h.bars.back().time + 60;
+    SWC_CLASS* x = static_cast<SWC_CLASS*>(CreateExtension()); for (int i = 0; i < 30; ++i) x->calc(0); SWState* S = x->slot_.get(x, false); C(S && !S->wpAll.empty(), std::to_string(S ? S->wpAll.size() : 0) + " profiled waves"); if (!S || S->wpAll.empty()) return;
+    const std::string kq = bb::key("LRA_LWV_", h.symbol, 180, h.chart), ka = bb::key("LRA_LWL_", h.symbol, 180, h.chart); std::string v; C(bb::bbGet(kq, v) && std::count(v.begin(), v.end(), ';') + 1 == (long)S->wpAll.size(), "the waves are posted for the Liquidity column"); C(v.size() < 6000, std::to_string(v.size()) + " characters");
+    int dirs[2] = { 0, 0 }, none = 0; for (auto& q : S->wpAll) { ++dirs[q.second.dir > 0]; if (q.second.lpPx == 0) ++none; } tot[0] += dirs[0]; tot[1] += dirs[1]; C(none == (int)S->wpAll.size(), "no answer yet = no line");
+    const auto lines = [&](std::vector<mock::Draw>& L, int& texts) { h.draws.clear(); x->draw(); L.clear(); texts = 0; for (size_t i = 0; i + 1 < h.draws.size(); ++i) { if (h.draws[i].type == "move" && h.draws[i + 1].type == "line" && h.draws[i + 1].pen == swc::C_TLPOC && h.draws[i].y == h.draws[i + 1].y) { mock::Draw d = h.draws[i]; d.r = h.draws[i + 1].x; d.penW = h.draws[i + 1].penW; L.push_back(d); } } for (const auto& d : h.draws) if (d.type == "text" && d.text.find("LPoc") != std::string::npos) ++texts; };
+    std::vector<mock::Draw> L; int texts = 0; lines(L, texts); C(L.empty() && texts == 0, "nothing drawn without the column");
+    // the answer: a price 60 - 100% back of each wave, moving once after 4 candles, every third wave without orders
+    const swc::Engine& D = S->vOk ? S->V : S->E; const std::vector<double> atr = swc::wilderAtr(D, swc::WP_ATR_N); std::string a = std::to_string(swcSteady()) + "|"; int k = 0; std::map<long long, std::vector<swc::LwPt> > H;
+    for (const auto& q : S->wpAll) { const swc::WavePoc& P = q.second; ++k; if (k % 3 == 0) continue; const double span = P.ext - P.org, p1 = std::round((P.ext - span * (0.6 + 0.1 * (k % 5))) / tk) * tk, p2 = std::round((P.ext - span * 0.55) / tk) * tk; std::vector<swc::LwPt> hh; swc::LwPt e; e.t = P.te; e.px = p1; e.lots = 40 + k; hh.push_back(e); e.t = P.te + 4 * 180; e.px = p2; e.lots = 1500; hh.push_back(e); H[P.ts] = hh;
+        if (a.back() != '|') a += ';'; a += std::to_string(P.ts) + "," + std::to_string(P.te) + ":"; for (size_t i = 0; i < 2; ++i) { char b[80]; std::snprintf(b, sizeof b, "%s%lld=%.10gx%lld", i ? "/" : "", hh[i].t, hh[i].px, hh[i].lots); a += b; } }
+    bb::bbSet(ka, a); S->lwMs = -100000; x->calc(0); int bad = 0, on = 0, touched = 0, hour = 0, open = 0;
+    for (const auto& q : S->wpAll) { const swc::WavePoc& P = q.second; const auto it = H.find(q.first); if (it == H.end()) { if (P.lpPx != 0) ++bad; continue; } ++on; double px = it->second[0].px; int end = -1, why = 0;
+        for (int j = P.e + 1; j < (int)D.B.size() && end < 0; ++j) { const double L0 = D.B[j - 1].t >= it->second[1].t ? it->second[1].px : it->second[0].px, z = 0.2 * atr[j - 1]; if (P.dir > 0 ? D.B[j].l <= L0 + z : D.B[j].h >= L0 - z) { end = j; px = L0; why = 1; } else if (D.B[j].t - P.te >= 3600) { end = j; px = D.B[j].t >= it->second[1].t ? it->second[1].px : it->second[0].px; why = 3; } }
+        if (end < 0) px = D.B.back().t >= it->second[1].t ? it->second[1].px : it->second[0].px; why == 1 ? ++touched : why == 3 ? ++hour : ++open; if (std::fabs(P.lpPx - px) > tk * 0.01 || P.lpEnd != end || P.lpWhy != why) ++bad; }
+    tot[2] += touched; tot[3] += hour; tot[4] += open; C(bad == 0, "each line's price and end by hand: " + std::to_string(on) + " waves, " + std::to_string(touched) + " reached, " + std::to_string(hour) + " after 1 hour, " + std::to_string(open) + " open, " + std::to_string(bad) + " wrong");
+    lines(L, texts); int want = 0; for (const auto& q : S->wpAll) if (q.second.lpPx > 0 && q.second.s + S->off >= h.visFrom) ++want; C((int)L.size() == want, std::to_string(L.size()) + " purple lines on the chart for " + std::to_string(want) + " waves in view, " + std::to_string(texts) + " labels"); C(texts <= (int)L.size(), "labels only with a line");
+    {   int over = 0; std::vector<mock::Draw> T; for (const auto& d : h.draws) if (d.type == "text" && (d.text.find("POC") != std::string::npos || d.text.find("LPoc") != std::string::npos)) T.push_back(d); for (size_t i = 0; i < T.size(); ++i) for (size_t j = i + 1; j < T.size(); ++j) if ((T[i].text.find("LPoc") != std::string::npos || T[j].text.find("LPoc") != std::string::npos) && T[i].r > T[i].x && T[j].r > T[j].x && T[i].x < T[j].r && T[j].x < T[i].r && std::abs(T[i].y - T[j].y) < 12) ++over; C(over == 0, "no LPoc label over a POC label or another LPoc label (" + std::to_string(T.size()) + ")"); }
+    {   int odd = 0; for (const auto& d : L) if (d.r <= d.x) { ++odd; if (odd == 1) std::printf("   pen %d x %d..%d\n", d.penW, d.x, d.r); } C(odd == 0, "every line runs left to right"); }
+    bb::bbSet(ka, std::string("garbage")); S->lwMs = -100000; x->calc(0); lines(L, texts); C(L.empty() && texts == 0, "an unreadable answer: no lines, the rest as before");
+    x->destroy(); delete x; }
+int main() { int t[5] = { 0, 0, 0, 0, 0 }; for (int c : { 0, 40, 460, 940, 1420 }) { one("es3m_1224.txt", "ESH7", "ES", 0.25, c, t); one("cl3m_1224.txt", "CLG7", "CL", 0.01, c, t); }
+    C(t[0] > 5 && t[1] > 5 && t[2] > 8, std::to_string(t[0]) + " down and " + std::to_string(t[1]) + " up waves in all; lines reached " + std::to_string(t[2]) + ", ended after 1 hour " + std::to_string(t[3]) + ", open " + std::to_string(t[4]));
+    std::printf("%s %d pass, %d fail\n", nf ? "FAILED" : "ALL PASS", np, nf); return nf ? 1 : 0; }

@@ -50,7 +50,7 @@ int main() {
     bb::Rect R; R.l = 1400; R.r = 1610; R.t = es.paneTop; R.b = es.paneBottom; bb::bbSet(K("LRA_LCR_", es), bb::encBanner(1, R));   // a 210 px slot
     cyc(x, es);
     LQState* S = static_cast<LQState*>(es.data);
-    CHECK(S && S->colOk && S->view.shown[3] && S->view.shown[5] && S->view.lpoc == 103.5);
+    CHECK(S && S->colOk && S->view.shown[3] && S->view.shown[5] && S->view.lpoc == 105.5);   // (1.15.0) 30 lots each at 103.50, 105.25 and 105.50: the one nearest the 50% (106)
     // ---- DURING: price in the 105-106 box (touched at 4.0x, no close beyond it yet)
     const lqn::Row* p5 = row(S, lqn::PB, 105);
     CHECK(p5 && p5->during && !p5->st && p5->ratio >= 1.5 && p5->filled == 10 && p5->pulled == 0 && p5->rest.lots == 60);
@@ -74,7 +74,7 @@ int main() {
     {   std::string v; CHECK(bb::bbGet(K("LRA_LPC_", es), v));
         const std::vector<std::string> f = lqc::split(v, '|', 8);
         CHECK(f.size() == 6 && f[1] == "1" && f[2] == "100" && f[3] == "112" && f[4] == lqc::num(lqn::TLPOC_ATR_DEF));
-        CHECK(f.size() == 6 && f[5].rfind(std::to_string(es.bars[51].time) + ":", 0) == 0 && f[5].size() > 6 && f[5].substr(f[5].size() - 6) == ":103.5");   // from candle 51 (its value depends on the clock: 105.25 or none), 103.50 by candle 52
+        CHECK(f.size() == 6 && f[5].rfind(std::to_string(es.bars[51].time) + ":", 0) == 0 && f[5].size() > 6 && f[5].substr(f[5].size() - 7) == ":105.25");   // from candle 51 (its value depends on the clock: 105.25 or none), 103.50 by candle 52
         CHECK(S && S->lph.upto == (long long)es.bars[52].time); }   // the closed candles: not the newest (forming) one
     // ---- AFTER: the next close back above the box, a new 30-lot bid in it -> A, the frozen ratio, "new"
     es.bars[53].high = 107.5f; es.bars[53].close = 107;   // candle 53 closed back above the box, candle 54 forming
@@ -105,12 +105,12 @@ int main() {
     const std::string ev = root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn/ES-ESZ26-180-" + lqYmd((long long)now) + "-events.csv";
     {   const std::string f = get(ev);
         CHECK(f.find("TR,P,1,105,106," + lqc::num(r5) + ",A,10,0," + std::to_string(es.bars[52].time) + "," + std::to_string(es.bars[53].time) + ",,1,100,112\n") != std::string::npos);
-        CHECK(f.find(",103.5,1,100,112\n") != std::string::npos && f.find("LP," + std::to_string(es.bars[51].time) + ",") != std::string::npos);
+        CHECK(f.find(",105.25,1,100,112\n") != std::string::npos && f.find("LP," + std::to_string(es.bars[51].time) + ",") != std::string::npos);
         CHECK(S && S->evWriter && S->evLines >= 2); }
     S->statusMs = -100000; mock::current = &es; x->calc(0);
     {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-180.txt");
         CHECK(st.find("COLUMN_ROWS,pullback 2,target 2,level 1,being tested 0") != std::string::npos);
-        CHECK(st.find("COLUMN_LPOC_HISTORY,") != std::string::npos && st.find(" 103.50,TLpoc allowance 0.14999999999999999 ATR (no params file (default))") != std::string::npos && st.find("COLUMN_EVENTS,") != std::string::npos && st.find("(writer)") != std::string::npos); }
+        CHECK(st.find("COLUMN_LPOC_HISTORY,") != std::string::npos && st.find(" 105.50,TLpoc allowance 0.14999999999999999 ATR (no params file (default))") != std::string::npos && st.find("COLUMN_EVENTS,") != std::string::npos && st.find("(writer)") != std::string::npos); }
     // ---- a restart: the same events are not written again
     auto trs = [](const std::string& f) { size_t n = 0, p = 0; while ((p = f.find("TR,", p)) != std::string::npos) { ++n; p += 3; } return n; };
     const size_t before = trs(get(ev));

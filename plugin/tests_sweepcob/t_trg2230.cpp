@@ -11,7 +11,7 @@ static std::string hm(long long t) { char b[24]; std::snprintf(b, sizeof b, "%d:
 // the wave a pullback belongs to, a BO / BD wave too (as t_simple2160): the first Rly / Cob the other way, or the last BO / BD wave before it
 static int parentOf(const swc::Engine& T, size_t j) { int k = -1; for (size_t i = j; i-- > 0;) { const auto& q = T.W[i]; if (!(q.rly || q.cob || q.bko)) continue; if (q.dir != T.W[j].dir) k = (int)i; if (q.dir != T.W[j].dir || !q.bko) break; } return k; }
 int main() {
-    C(std::string(swc::VERSION) == "2.24.0" && std::string(rgr::VERSION) == "1.8.0", std::string("Price Wave 2.23.0, RangeRLogic 1.6.0; the clean-sweep rule ") + (swc::SWEEP_CLEAN ? "ON (test build)" : "off"));
+    C(std::string(swc::VERSION) == "2.25.0" && std::string(rgr::VERSION) == "1.8.0", std::string("Price Wave 2.23.0, RangeRLogic 1.6.0; the clean-sweep rule ") + (swc::SWEEP_CLEAN ? "ON (test build)" : "off"));
     const long long D24 = 1798070400;   // Dec 24, 2026 (chart time)
     struct M { const char* f; const char* m; double tk; }; for (const M& q : { M{ "cl3m_1224.txt", "CL", 0.01 }, M{ "es3m_1224.txt", "ES", 0.25 } }) {
         swc::Engine E; E.setMarket(q.m, q.tk, 180); std::ifstream f(q.f); double t, o, h, l, c, v; std::vector<std::string> stay; std::map<long long, int> buys; int gone = 0, k = 0;
