@@ -28,7 +28,8 @@
 
 namespace vrr {
 
-static const char* const VERSION = "1.31.0";   // (1.31.0, Rassul 2026-12-25 "get rid of the two atr lines", 2026-12-26 08:53 CT "did you remove the two atr lines from the range , the blue and white lines"): the Range pane no longer draws the ATR 3 / ATR 8 lines and their two values; the bars, their colours and the R are unchanged
+static const char* const VERSION = "1.32.0";   // (1.32.0, Rassul 2026-12-26 09:06 CT "on the vol indicator, create a strip on top that indicates the vol increalse vo/vo.1  with one decimal like 1.2", 09:07 "add as strop on top of range that takes the current range and divides it by the atr  also", 09:19 "make the font smaller", 09:20 / 09:21 "badge it if it is 1.2 or more" (both), volume_range_strips_both_fit.html): the strip on top of both panes
+// was static const char* const VERSION = "1.31.0";   // (1.31.0, Rassul 2026-12-25 "get rid of the two atr lines", 2026-12-26 08:53 CT "did you remove the two atr lines from the range , the blue and white lines"): the Range pane no longer draws the ATR 3 / ATR 8 lines and their two values; the bars, their colours and the R are unchanged
 // was static const char* const VERSION = "1.30.0";   // (1.30.0, Rassul 2026-12-18 11:39 CT "i want to add 1 more thing about the universal trigger .. for bullish , price needs to close above the poc of the candle and vice versa for bearish", 12:1x "Skip the POC check" when not loaded, "Read it themselves"): the Range pane's R = RangeRLogic 1.2.0 - green R also closes at least a tick above the candle's own volume POC, red R below it; Engine::cpocAt (lsRangeRead reads IRT's candle POC, the last 2000 3-minute / 120 3-hour candles; not loaded = skipped)
 // was static const char* const VERSION = "1.29.0";   // (1.29.0, Rassul 2026-12-18 09:55-10:01 CT "the trigger looks for expansion after contraction from a pivot and confirms with a strong close", "we will use this as a universal trigger") no change here: the Range pane's R is RangeRLogic 1.1.0 (contraction may be a smaller candle before)
 // was static const char* const VERSION = "1.28.0";   // (1.28.0, Rassul 2026-12-17 21:52-22:00 CT "i want the volume bars to only be colored when ther is a pivot or within 2 bars and meets the volume thresholds and only then have the BV max number", "i am trying to color the stop run bar", "only color 99+ bars", stop-run-volume-bars-mockup.html, "build"): the Volume pane colours only the stop-run bar of each ZigZag pivot (the pivot candle or one of the 2 before it, BVMax 99+, the biggest volume) and (22:02 "color the stop run bars too") Price Wave's SR / SRc candles (LRA_SRT_), in the candle's colour (22:06 "the color should match the bar color"), its BVMax on it; every other bar grey, no number, no letter. The Range pane is unchanged
@@ -354,6 +355,16 @@ struct Engine : rgr::State {   // (1.27.3) the R state (A3, A8, pUp, pDn, rv, th
         a3 = A3.back() + 2.0 / (EA_FAST + 1) * (tr - A3.back()); a8 = A8.back() + 2.0 / (EA_SLOW + 1) * (tr - A8.back());
         return std::isfinite(a3) && std::isfinite(a8);
     }
+    // (1.32.0) the strip's number of bar i (closed, or the forming bar = index n with its candle): the Volume pane = its volume / the volume of the bar before; the Range pane = its
+    // range / ATR 8 as it stood on the bar before (a big bar does not shrink its own number). NAN = none (no bar before, a dead candle, the ATR's first 8 candles)
+    double stripAt(int i, const Bar* form) const {
+        const int n = (int)V.size(); if (i < 1 || i > n || (i == n && !form) || deadBar(i - 1)) return NAN;
+        const bool f = i == n; if (f ? (form->h == 0 && form->l == 0 && form->c == 0) : deadBar(i)) return NAN;
+        double a = NAN, b = NAN;
+        if (mode == VOL) { a = f ? valueOf(*form) : V[(size_t)i]; b = V[(size_t)(i - 1)]; }
+        else { const int k = i - 1; if (eaN <= 0 || eaFirst < 0 || k - eaFirst < EA_SLOW - 1 || k >= (int)A8.size()) return NAN; a = f ? valueOf(*form) : V[(size_t)i]; b = A8[(size_t)k]; }   // both in whole ticks
+        return std::isfinite(a) && std::isfinite(b) && a >= 0 && b > 0 ? a / b : NAN;
+    }
     // (1.27.0) at the close of the bar just added: the ATRs, the ZigZag, the latest pivots and the R (1.27.3: RangeRLogic.h)
     void rbAdd(bool dead, double tr) { srvAdd(dead); if (mode != RANGE) return; rgr::add(*this, Acc{ *this }, tick, dead, tr); }   // (1.27.3) RangeRLogic.h - the Volume pane keeps none of it; (1.28.0) its stop-run bars
     // (1.28.0) the Volume pane's stop-run bars: Price Wave's 3-bar High / Low ZigZag over the live candles (as rgr::add); when a pivot is confirmed (the
@@ -447,9 +458,10 @@ struct View { int readX = -1;   /* (1.3.1) the x just right of the last candle w
     // rallies and make it a red dot", "go") the Price Wave's Rly / Cob list from lsSweepCobZig (pivot time, side, the time a close went through its
     // origin - 0 = still valid; chart time); rlcGate on = a dot shows only while the latest Rly / Cob before it is its side and still valid
     bool rlcGate = false; std::vector<std::array<long long, 3> > rlc;
+    std::function<int(const std::string&, int)> stripW;   // (1.32.0) the width of a bold text at that many points
     std::map<long long, int> rev;   // (1.22.0) the Price Wave Rev candles: chart time -> side (+1 bullish, -1 bearish)
 };
-struct Prim { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string text; bool fill = false, bold = false, oval = false, line = false; };   // (1.27.0) line = a 2 px line from (x0, y0) to (x1, y1)   // (1.19.0) oval = a filled dot in [x0, x1] x [y0, y1] (fill is set too)
+struct Prim { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string text; bool fill = false, bold = false, oval = false, line = false; int fs = 0; };   // (1.32.0) fs = the text's size in points, 0 = the pane's own 9   // (1.27.0) line = a 2 px line from (x0, y0) to (x1, y1)   // (1.19.0) oval = a filled dot in [x0, x1] x [y0, y1] (fill is set too)
 static const unsigned C_GREY = 0x006B6B6B, C_TD = 0x0022D3EE;
 static const unsigned C_TD_DN = 0x00EF4444;
 static const bool DOT_ONLY_REV = true;   // (1.22.0, Rassul 2026-12-04 07:26 CT "the dot should only be displayed after a tst or a pb") the dot = the Price Wave Rev candle (the first dot candle after a Pb / Tst), never a free-standing thrust dot   // (1.20.0) the bearish thrust dot: red
@@ -461,6 +473,10 @@ inline bool dotAfterRly(long long t, int d, const std::vector<std::array<long lo
 }   // (1.19.0) C_TD = the thrust dot's cyan
 static const unsigned C_UP = 0x0022C55E, C_DN = 0x00EF4444, C_TXT = 0x00FFFFFF, C_BOXBG = 0x000D0D0D, C_BOXLN = 0x00888888;   // 0x00RRGGBB
 static const int BOX_W = 92, BOX_PAD = 3;
+// (1.32.0) the strip: one number a bar with one decimal, a box in the candle's colour from STRIP_BOX up (as printed), white from 1.0, grey under it
+static const int STRIP_H = 14; static const double STRIP_BOX = 1.2; static const unsigned C_STRIP_LO = 0x007A8494, C_STRIP_ON = 0x00000000;
+inline double stripPrinted(double r) { return r < 9.95 ? std::floor(r * 10 + 0.5) / 10 : std::min(99.0, std::floor(r + 0.5)); }
+inline std::string stripText(double r) { char b[16]; const double q = stripPrinted(r); std::snprintf(b, sizeof b, q < 9.95 ? "%.1f" : "%.0f", q); return b; }
 static const unsigned C_LABEL = 0x0094A3B8, C_GOLD = 0x00F0C040;   // (1.9.0) the numbers column: grey labels, a Max of 10+ in gold
 
 // E = the closed bars; form / haveForm = the forming bar (drawn as a bar, never numbered); v.first / v.last = visible bar indexes
@@ -497,12 +513,12 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
     std::vector<Prim> P; const int n = (int)E.V.size(), W = v.r - v.l, H = v.b - v.t; if (W < 40 || H < 12 || !v.X) return P;
     const bool box = W >= BOX_W + 60; const bool right = box && v.readX >= 0 && v.readX + BOX_W + 2 <= v.r;   // (1.3.1, Rassul 2026-11-16 10:58 CT "move others reads to the right") right of the last candle when there is room
     const int bxL = right ? v.readX : v.r - 2 - BOX_W, bx1 = bxL + BOX_W; const bool lbox = box && !right;   /* (1.18.1, Rassul 2026-11-27 11:49 CT "the box should always be on the right") no room right of the last candle: the box sits at the RIGHT edge of the pane and the bars under it are not drawn (was the left edge) */
-    const int th = std::max(8, v.textH), top = v.t + (E.hlOn ? 2 : 1) * th + 2;          // room for the number (and, 1.3.0, the code) over the tallest bar
+    const int th = std::max(8, v.textH), sh = H >= STRIP_H + 2 * th + 22 ? STRIP_H : 0, vt = v.t + sh, top = vt + (E.hlOn ? 2 : 1) * th + 2;          // (1.32.0) under the strip; room for the number (and, 1.3.0, the code) over the tallest bar
     const double fv = form ? E.valueOf(*form) : 0.0;
     const int a = std::max(0, v.first), z = std::min(n - 1 + (form ? 1 : 0), v.last);
     auto valAt = [&](int i) { return i < n ? E.V[(size_t)i] : fv; };
-    double mx = 0; for (int i = a; i <= z; ++i) { if (lbox && v.X(i) + v.bw / 2.0 > bxL - 1) continue; mx = std::max(mx, valAt(i)); }
     const int hw = std::max(1, (int)(v.bw * 0.8) / 2);
+    double mx = 0; for (int i = a; i <= z; ++i) { if (lbox && (int)std::lround(v.X(i)) + hw > bxL - 1) continue; mx = std::max(mx, valAt(i)); }   // (1.32.0 review) the same bars as drawn below: none can stand out of the pane
     std::vector<Prim> DT, TX;   // (1.27.0) the dots and the texts of the bars, drawn after the ATR lines (bars - lines - dots - texts)
     if (mx > 0 && v.b - top >= 4) for (int i = a; i <= z; ++i) {
         const double x = v.X(i); const int x0 = (int)std::lround(x) - hw, x1 = (int)std::lround(x) + hw; if (x0 < v.l || x1 > v.r || (lbox && x1 > bxL - 1)) continue;
@@ -527,12 +543,12 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         auto put = [&](const std::string& s, unsigned c, bool bold) {
             const int w = v.textW ? v.textW(s) : (int)s.size() * 6;
             Prim t; t.text = s; t.col = c; t.bold = bold; t.x0 = (int)std::lround(x - w / 2.0); t.x1 = t.x0 + w; t.y1 = yTop; t.y0 = t.y1 - th;
-            if (t.y0 < v.t) { t.y0 = v.t; t.y1 = v.t + th; }
+            if (t.y0 < vt) { t.y0 = vt; t.y1 = vt + th; }
             bool ok = t.x0 >= v.l && t.x1 <= (lbox ? bxL - 1 : v.r);
             for (int up = 0; ok && up < 3; ++up) {                                       // never over another text: one row up (twice at most), else not drawn
                 bool clash = false; for (const std::vector<Prim>* V2 : { &P, &TX }) { for (const Prim& q : *V2) if (!q.fill && !q.line && q.x0 < t.x1 + 2 && t.x0 < q.x1 + 2 && q.y0 < t.y1 && t.y0 < q.y1) { clash = true; break; } if (clash) break; }
                 if (!clash) break;
-                if (up == 2 || t.y0 - th < v.t) { ok = false; break; }
+                if (up == 2 || t.y0 - th < vt) { ok = false; break; }
                 t.y0 -= th; t.y1 -= th;
             }
             if (ok) { (E.mode == RANGE ? TX : P).push_back(t); yTop = t.y0; }   // (review) the Volume pane draws in the order it always did (texts between the bars)
@@ -544,6 +560,22 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         if (mk.code >= MK_P && !(rR && rB)) put(mk.code == MK_SW ? (mk.dir > 0 ? "VOB" : "VOT") : mkText(mk.code), mkCol, true);   // (1.27.0) at most 2 letters: none when the bar has R and B   /* (1.16.0, Rassul 2026-11-25 14:28-14:29 CT "relabel sweep to VOB (volume off the bottom) and VOT (Volume off the top)") was "Sw" */                                          // (1.3.0) the ONE code of a marked bar, in its colour
     }
     P.insert(P.end(), DT.begin(), DT.end()); P.insert(P.end(), TX.begin(), TX.end());
+    if (sh && z >= a) {   // (1.32.0) the strip: 8 points when every number fits over its bar, else 7, else only the boxed ones (the bigger of two that would touch)
+        auto wOf = [&](const std::string& q, int fs) { return v.stripW ? v.stripW(q, fs) : (int)q.size() * (fs - 2); };
+        const double pitch = z > a ? (v.X(z) - v.X(a)) / (z - a) : v.bw; const int w8 = wOf("0.0", 8), w7 = wOf("0.0", 7);
+        const int fs = pitch >= w8 + 2 ? 8 : 7, w3 = fs == 8 ? w8 : w7, w2 = wOf("00", fs); const bool all = pitch >= w8 + 2 || pitch >= w7 + 2;
+        struct Cell { int i, l, r, x0, x1; double q; std::string s; }; std::vector<Cell> C;
+        for (int i = a; i <= z; ++i) { const double r = E.stripAt(i, form); if (!std::isfinite(r)) continue; Cell c; c.i = i; c.q = stripPrinted(r); if (!all && c.q < STRIP_BOX - 1e-9) continue; c.s = stripText(r);
+            const double x = v.X(i); const int w = c.s.size() == 3 ? w3 : w2, bw = all ? std::max(w, (int)pitch - 1) : w + 2; c.l = (int)std::lround(x - bw / 2.0); c.r = c.l + bw - 1; c.x0 = c.l + (bw - w) / 2; c.x1 = c.x0 + w;   // a pixel at least between two boxes
+            if (c.l < v.l || c.r > v.r || c.x1 > v.r || (lbox && c.r > bxL - 1)) continue;
+            C.push_back(c); }
+        std::vector<char> on(C.size(), 1);
+        if (!all) { std::vector<size_t> o(C.size()); for (size_t k = 0; k < o.size(); ++k) o[k] = k; std::stable_sort(o.begin(), o.end(), [&](size_t p, size_t q) { return C[p].q > C[q].q; }); std::fill(on.begin(), on.end(), 0);
+            for (size_t k : o) { bool ok = true; for (size_t j = k; ok && j-- > 0 && C[j].r >= C[k].l - 1;) if (on[j]) ok = false; for (size_t j = k + 1; ok && j < C.size() && C[j].l <= C[k].r + 1; ++j) if (on[j]) ok = false; on[k] = ok; } }
+        for (size_t k = 0; k < C.size(); ++k) { if (!on[k]) continue; const Cell& c = C[k]; const bool bx = c.q >= STRIP_BOX - 1e-9, g = c.i < n ? E.G[(size_t)c.i] != 0 : form->c >= form->o;
+            if (bx) { Prim f; f.fill = true; f.x0 = c.l; f.x1 = c.r; f.y0 = v.t + 1; f.y1 = v.t + STRIP_H - 2; f.col = g ? C_UP : C_DN; P.push_back(f); }
+            Prim t; t.text = c.s; t.fs = fs; t.bold = bx; t.col = bx ? C_STRIP_ON : c.q >= 1.0 - 1e-9 ? C_TXT : C_STRIP_LO; t.x0 = c.x0; t.x1 = c.x1; t.y0 = v.t + 1; t.y1 = v.t + STRIP_H - 1; P.push_back(t); }
+    }
     bool newRead = false;
     if (v.readX >= 0 && n > 0 && (int)E.Oo.size() == n && (int)E.Vol.size() == n) {
         // (1.4.0, Rassul 2026-11-17 06:54-07:02 CT; mockups RLzNyNZo4rDHuJA2vKwdfY / NdxMKEmswYJHTCjYKW57bi) THE READ, right of the last candle, no frame: four
@@ -660,6 +692,8 @@ inline std::string statusText(const Engine& E, const std::string& mkt, const std
         "\nRULES,count of bars in a row before the bar with a smaller value (all bars / same colour); Max = the larger; cap 99+; number on closed bars with Max >= " + std::to_string(SHOW_MIN) + "; box = the last closed bar\n";
     const int n = (int)E.V.size(); int big = 0; for (const Stat& s : E.S) if (s.mx() >= SHOW_MIN) ++big;
     o += "NUMBERED," + std::to_string(big) + "\n";
+    { int bx = 0, all = 0; for (int i = std::max(1, n - 100); i < n; ++i) { const double r = E.stripAt(i, nullptr); if (!std::isfinite(r)) continue; ++all; if (stripPrinted(r) >= STRIP_BOX - 1e-9) ++bx; } const double r = E.stripAt(n - 1, nullptr);
+      o += std::string("STRIP,") + (vol ? "volume / the bar before's" : "range / ATR 8 of the bar before") + ",box from 1.2,last closed bar " + (std::isfinite(r) ? stripText(r) : std::string("-")) + ",boxed " + std::to_string(bx) + " of the last " + std::to_string(all) + "\n"; }
     if (E.hlOn) { int cnt[MK_CB + 1] = { 0 }; std::string last; int shown = 0;
         for (int i = n - 1; i >= 0; --i) { const Mk m = E.markOf(i); if (!m.code) continue; ++cnt[m.code]; if (m.code >= MK_P && shown < 8) { ++shown; last = "MARK," + std::to_string(E.T[(size_t)i]) + "," + std::to_string(i < (int)E.LT.size() ? E.LT[(size_t)i] : 0) + "," + mkText(m.code) + "," + (m.dir > 0 ? "G" : "R") + "\n" + last; } }
         o += "MARKS,1.3.0,CB " + std::to_string(cnt[MK_CB]) + ",SR " + std::to_string(cnt[MK_SR]) + ",Bk " + std::to_string(cnt[MK_BK]) + ",Sw " + std::to_string(cnt[MK_SW]) + ",Rev " + std::to_string(cnt[MK_REV]) + ",Ct " + std::to_string(cnt[MK_CT]) + ",P " + std::to_string(cnt[MK_P]) +
