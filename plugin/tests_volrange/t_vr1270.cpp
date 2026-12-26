@@ -82,7 +82,7 @@ int main() {
     const std::vector<vrr::Prim> P = vrr::layout(E2, v2, &form, -1);
     int grey = 0, up = 0, dn = 0, l8 = 0, wrongCol = 0; bool inside = true, clash = false;
     for (int i = v2.first; i < n2; ++i) { const int d = E2.rbDir(i); const int x = (int)std::lround(v2.X(i));
-        for (const vrr::Prim& q : P) if (q.fill && !q.oval && q.y1 == v2.b && q.x0 <= x && x <= q.x1) { const unsigned want = d > 0 ? vrr::C_UP : d < 0 ? vrr::C_DN : vrr::C_GREY; if (q.col != want) ++wrongCol; if (q.col == vrr::C_GREY) ++grey; else if (q.col == vrr::C_UP) ++up; else ++dn; } }
+        for (const vrr::Prim& q : P) if (q.fill && !false && q.y1 == v2.b && q.x0 <= x && x <= q.x1) { const unsigned want = d > 0 ? vrr::C_UP : d < 0 ? vrr::C_DN : vrr::C_GREY; if (q.col != want) ++wrongCol; if (q.col == vrr::C_GREY) ++grey; else if (q.col == vrr::C_UP) ++up; else ++dn; } }
     for (size_t a = 0; a < P.size(); ++a) { const vrr::Prim& p = P[a]; if (std::min(p.x0, p.x1) < v2.l || std::max(p.x0, p.x1) > v2.r || std::min(p.y0, p.y1) < v2.t || std::max(p.y0, p.y1) > v2.b + 1) inside = false;
         if (p.line) { ++l8; continue; }   // (1.31.0) no ATR lines any more
         if (p.fill) continue;
@@ -104,7 +104,7 @@ int main() {
       for (const vrr::Prim& q : Q) { if (q.text.rfind("ATR", 0) == 0) lab = true; if (q.text == "Thrust") thr = true; if (std::max(q.x0, q.x1) > w.r) in2 = false; }
       C(!lab && thr && in2, "narrow: no values, the read and its numbers as before"); }
     // the forming bar: grey, no letter
-    { const int x = (int)std::lround(v2.X(n2)); bool grey2 = false, letter = false; for (const vrr::Prim& q : P) { if (q.fill && !q.oval && q.x0 <= x && x <= q.x1 && q.y1 == v2.b) grey2 = q.col == vrr::C_GREY; if (!q.fill && !q.line && (q.text == "R" || q.text == "B") && std::abs((q.x0 + q.x1) / 2 - x) <= 3) letter = true; }
+    { const int x = (int)std::lround(v2.X(n2)); bool grey2 = false, letter = false; for (const vrr::Prim& q : P) { if (q.fill && !false && q.x0 <= x && x <= q.x1 && q.y1 == v2.b) grey2 = q.col == vrr::C_GREY; if (!q.fill && !q.line && (q.text == "R" || q.text == "B") && std::abs((q.x0 + q.x1) / 2 - x) <= 3) letter = true; }
       C(grey2 && !letter, "the forming bar: grey, no letter (decided at the close)"); }
     // the Volume pane: no lines, no R / B, no values
     { vrr::Engine V = build(B, vrr::VOL, B.size() - 1); addBo(V, B); const std::vector<vrr::Prim> Q = vrr::layout(V, v2, &form, -1); bool none = true;
@@ -157,6 +157,6 @@ int main() {
     // reset clears everything
     { vrr::Engine Z = E; Z.reset(); C(Z.A3.empty() && Z.A8.empty() && Z.rv.empty() && Z.pUp.empty() && Z.zx.empty() && Z.zd == 0 && Z.eaN == 0 && Z.eaFirst == -1 && Z.rUp == -1, "reset clears the ATRs, the ZigZag and the R"); }
     // status
-    { const std::string s = vrr::statusText(E, "ES", "ESZ6", 180); C(s.find("\nRB,1.27.4 ") != std::string::npos && s.find("\nRBW,") != std::string::npos && s.find("VERSION,1.35.0") == 0, "status: VERSION 1.31.0 (RangeRLogic 1.2.0), the RB line and the last R / B bars"); }
+    { const std::string s = vrr::statusText(E, "ES", "ESZ6", 180); C(s.find("\nRB,1.27.4 ") != std::string::npos && s.find("\nRBW,") != std::string::npos && s.find("VERSION,1.36.0") == 0, "status: VERSION 1.31.0 (RangeRLogic 1.2.0), the RB line and the last R / B bars"); }
     std::printf("%s %d pass, %d fail\n", nf ? "FAILED" : "ALL PASS", np, nf); return nf ? 1 : 0;
 }

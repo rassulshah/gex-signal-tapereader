@@ -1628,25 +1628,12 @@ int SWC_CLASS::draw(void) {
                 const swc::Wave& q = D.W[k - 2]; if (q.dir != w.dir || q.e < 0 || q.e >= w.e) continue;
                 pw += std::to_string((long long)S->raw[(size_t)q.e]) + "," + std::to_string((long long)S->raw[(size_t)w.e]) + (w.dir > 0 ? ",1;" : ",-1;"); ++cnt; }
             bb::bbSet(bb::key("LRA_PBW_", bsym, getSecondsPerBar(), bchart), pw); } catch (...) {}
-        // (1.15.0, Rassul 2026-12-02 14:15 CT "the blue dot only shows after bullish rallies or cob's and vice versa") our Rly / Cob list for lsRangeRead's
-        // thrust dot: "<ms>|<pivot chart time>,<side>,<chart time of the first close through its origin, 0 = none>;..." (the live view, newest 60)
-        try { std::string rv = std::to_string(bms) + "|"; int cnt = 0; const int nr = (int)S->raw.size();
-            for (size_t k = D.W.size(); k-- > 0 && cnt < 60;) { const swc::Wave& w = D.W[k]; if (!(w.rly || w.cob) || w.e < 0 || w.e >= nr) continue;
-                long long br = 0; for (int q = w.e + 1; q < nr && q < (int)D.B.size(); ++q) if (w.dir > 0 ? D.B[(size_t)q].c < w.origin : D.B[(size_t)q].c > w.origin) { br = (long long)S->raw[(size_t)q]; break; }
-                rv += std::to_string((long long)S->raw[(size_t)w.e]) + (w.dir > 0 ? ",1," : ",-1,") + std::to_string(br) + ";"; ++cnt; }
-            bb::bbSet(bb::key("LRA_RLC_", bsym, getSecondsPerBar(), bchart), rv); } catch (...) {}
         // (1.36.0, Rassul 2026-12-04 12:01-12:04 CT "place a dot on the highest point of the mfi in the rly or cob wave", "for bearish find the highest,
         // for bullish the lowest") our Rly / Cob waves for lsMFI: "<ms>|<start chart time>,<extreme chart time>,<side>;..." (the live view, newest 60)
         try { std::string wv = std::to_string(bms) + "|"; int cnt = 0; const int nr = (int)S->raw.size();
             for (size_t k = D.W.size(); k-- > 0 && cnt < 60;) { const swc::Wave& w = D.W[k]; if (!(w.rly || w.cob) || w.s < 0 || w.e < 0 || w.s >= nr || w.e >= nr) continue;
                 wv += std::to_string((long long)S->raw[(size_t)w.s]) + "," + std::to_string((long long)S->raw[(size_t)w.e]) + (w.dir > 0 ? ",1;" : ",-1;"); ++cnt; }
             bb::bbSet(bb::key("LRA_RLW_", bsym, getSecondsPerBar(), bchart), wv); } catch (...) {}
-        // (1.29.0, Rassul 2026-12-04 07:24 CT "you should also be looking for the dots right after a wave is a pb or a tst") our Rev candles for
-        // lsRangeRead's thrust dot: "<ms>|<chart time of the R candle>,<side>;..." (the live view, newest 60)
-        try { std::string rr = std::to_string(bms) + "|"; int cnt = 0; const int nr = (int)S->raw.size();
-            for (size_t k = D.W.size(); k-- > 0 && cnt < 60;) { const swc::Wave& w = D.W[k]; if (w.rev < 0 || w.rev >= nr) continue;
-                rr += std::to_string((long long)S->raw[(size_t)w.rev]) + (w.dir > 0 ? ",-1;" : ",1;"); ++cnt; }
-            bb::bbSet(bb::key("LRA_REV_", bsym, getSecondsPerBar(), bchart), rr); } catch (...) {}
 #endif
         // (1.99.2, Rassul 2026-12-15 06:06-07:10 CT "build" the Liquidity Profile for the 3-hour chart) posted by Price Wave HTF too: on a
         // 3-hour chart the latest Rly / Cob or wave over 3 ATR (swc::bigWave), for lsLiquidityColumn on that chart (the key holds the bar size)
@@ -1753,9 +1740,6 @@ int SWC_CLASS::draw(void) {
                 if (x1 < x0 || y1 < y0) continue;
                 setPen((COLOR)p.col, 1, P_SOLID);   // the pen in the fill's colour: no outline
                 RCT r; r.set(swcC(x0), swcC(y0), swcC(x1 + 1), swcC(y1 + 1)); r.draw(0, (COLOR)p.col, (COLOR)p.col, p.tr ? DRAW_TRANSLUCENT : DRAW_OPAQUE, PAT_SOLID);   // (2.0.8) the Rly / Cob boxes translucent
-            } else if (p.k == 5) {   // (1.31.0) the thrust dot in the R candle
-                if (p.x0 < L || p.x1 > R || p.y0 < T || p.y1 > Bt) continue;
-                setPen((COLOR)p.col, 1, P_SOLID); CBRUSH bb((COLOR)p.col, PAT_SOLID); bb.set(); RCT o; o.set(swcC(p.x0), swcC(p.y0), swcC(p.x1 + 1), swcC(p.y1 + 1)); o.drawOval(DRAW_OPAQUE);
             } else if (p.k == 2) {
 #ifdef SWC_ZIG
                 setPen((COLOR)p.col, p.thin ? 1 : 2, p.dash ? P_DASH : P_SOLID);   // (1.7.0) the Rly test lines are 1 px
@@ -1889,27 +1873,27 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_DAILY)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | TRACK_MOUSE);   // (2.7.3) TRACK_MOUSE: the mouse price for the session pane; (1.99.7) on the daily price chart; NO volume at price (it never asks IRT for ticks)
     p->setDescription("LRA Price Wave Daily - the 3-bar High/Low ZigZag (green up, red down, grey until a daily close confirms the new leg: above the high of the pivot day, or the pivot day itself closed green above the high before it; the mirror down; the live leg dashed) on a daily chart. The same colour goes to the 3-minute charts' Trend row (grey = -). (2.18.0) Add to the daily price chart.");
-    p->setVersion("2.23.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.24.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // (1.82.0) on the 3-hour price chart; (2.7.3) the mouse price
     p->setDescription("LRA Price Wave HTF - the 4-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P on the Rlys and (1.99.0) on every wave over 3 ATR, (1.99.1) the key-level lines. Add to the price pane of a 240-minute chart.");
-    p->setVersion("2.23.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.24.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 4-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 240-minute chart.");
-    p->setVersion("2.23.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.24.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 4-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 240-minute chart.");
-    p->setVersion("2.23.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.24.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // on the price chart; (1.38.0) volume at price for the Wave POC; (2.7.3) the mouse price for the session pane
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves of the same session, after the close the last 10). Add to the price pane.");
-    p->setVersion("2.23.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.24.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("2.23.2");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.24.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

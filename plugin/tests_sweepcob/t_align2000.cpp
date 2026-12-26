@@ -4,10 +4,7 @@
 // at / show; alignOf's per-candle histories (tlD / tlH) = an independent walk; a 3-hour chart's own days (per 10800); zigLayout's gate (all / none /
 // one side) on ES 3-minute candles. (review) 5: aln::Hist (a period's colour frozen once used, kept over the own walk, replays and the file), histText /
 // histParse, before(); 6: the Rly test lines (every Rly / Cob still ends the line before it, M1) and the pane's Cob / Lvp tags (M4) follow the gate.
-// (2026-12-26, Price Wave 2.23.0) the Buy / Sell badges are no longer drawn; this file still tests how they were
-#ifndef SWC_BS_BADGE
-#define SWC_BS_BADGE 1
-#endif
+// (2026-12-26, Price Wave 2.24.0) no Buy / Sell badge, dot or painted candle in the code any more
 #include "../SweepCobLogic.h"
 #include "leg_ref.h"
 #include <cstdio>

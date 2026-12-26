@@ -3,10 +3,7 @@
 //      versa for bearish"; 12:1x "Skip the POC check" when the candle's volume at price is not loaded: the trigger's 6th condition.
 //  (B) 11:42 / 12:1x "i want the same rule for poc , basically if the lpoc or poc is more than 80, move it higher , but still below 50": P's 80% rule.
 // Fixtures: his ES 3-minute bars (23,880 candles) and the 3-hour ES chart; synthetic wave profiles for (B).
-// (2026-12-26, Price Wave 2.23.0) the Buy / Sell badges are no longer drawn; this file still tests how they were
-#ifndef SWC_BS_BADGE
-#define SWC_BS_BADGE 1
-#endif
+// (2026-12-26, Price Wave 2.24.0) no Buy / Sell badge, dot or painted candle in the code any more
 #include "../SweepCobLogic.h"
 #include <cstdio>
 #include <fstream>

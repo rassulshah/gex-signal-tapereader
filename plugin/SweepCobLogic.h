@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.23.2";   // 2.23.2 (Rassul 2026-12-26 11:19 - 11:20 CT) RangeRLogic 1.8.0: on the 3-minute price chart a candle whose POC is not loaded is not the trigger (as in the Range pane)
+static const char* const VERSION = "2.24.0";   // 2.24.0 (Rassul 2026-12-26 12:13 CT "remove any painted trigger code, remove the blue dot or any dot code", "we have our trigger already so we dont need any other trigger"): the painted trigger candle, the trigger dot, the Buy / Sell badge and the blue square at the end of the test line are out, code and all; the breaks, tests, waves and records are the same
+// was static const char* const VERSION = "2.23.2";   // 2.23.2 (Rassul 2026-12-26 11:19 - 11:20 CT) RangeRLogic 1.8.0: on the 3-minute price chart a candle whose POC is not loaded is not the trigger (as in the Range pane)
 // was static const char* const VERSION = "2.23.1";   // 2.23.1 (Rassul 2026-12-26 11:00 CT "add another rule that the low has to be below 1 atr from the dnpivot low and vice versa") RangeRLogic 1.7.0: the trigger candle within 1 x ATR 8 of its pivot
 // was static const char* const VERSION = "2.23.0";   // 2.23.0 (Rassul 2026-12-26 10:00 CT "we will color a range bar green when it has a badge on price and volume and its low is below a dnpivot high and close above its poc or red when its vice versa", 10:03 "also only 1 green bar per pivot", 10:04 "the green bar is the buy trigger and the red bar is the sell trigger"): RangeRLogic 1.6.0 - the Buy / Sell after a pullback test is the Range pane's coloured bar of that pivot (any candle until the next pivot, not only the first 4; the pullback still has to be deeper than half of the move on the 3-minute chart); the clean-sweep rule for a CBO / CBD (09:49) is in the code but OFF (SWEEP_CLEAN); 10:19 "i dont want to see buy or sell badges on the chart", 10:22 "however you can color the bar after a pb test badge", "by bar, i mean candle": no Buy / Sell badges and no dots, that candle is painted bright green / red from its close on
 // was static const char* const VERSION = "2.22.0";   // 2.22.0 (Rassul 2026-12-25 20:35 CT "can we use ratios that are based on waves from the same session because if it using 20 consecutive waves it will use smaller overnight waves which will make the am waves look very big with large ratios", 20:42 "ok") a wave's price ratio and volume ratio = the wave / the mean of the last 20 same-way waves of its own SESSION (Asia, London, the day session, after the close - zzd::sesPart; the days before included), so the Cob's 1.8x, the Rly's 1.0x and the tests go by it too; the 4-hour and daily charts keep the last 20 waves. (20:42 "i also want to go back to CBO not requiring the daily rotation and it would be displayed instead of BO") the first breakout after a key level sweep is a CBO / CBD whatever the daily chip says, on the chart and on the Signal row (CobBoxLogic 1.25.0); a Cob, a Rly and a stop run still need the daily
@@ -1418,12 +1419,8 @@ inline bool trigPivot(const Engine& T, int q, int d, int pv) { const std::vector
 // (2.17.0, Rassul 2026-12-23 15:11 CT "Regarding the universal trigger, I want to put it in the candle also but only when there is a pullback test that is deeper than 50 percent") the
 // Buy / Sell and its dot on the 3-minute chart: the tested pullback's extreme gave back more than this share of the Rly / Cob / BO wave (0 = any test, as 2.11.0 - 2.16.1)
 static const double BS_DEEP = 0.50;
-// (2.23.0, Rassul 2026-12-26 10:19 CT "i dont want to see buy or sell badges on the chart") the Buy / Sell badges are not drawn on any chart (the trigger = the Range pane's green / red bar); -DSWC_BS_BADGE=1: tests of the old badges
-#ifndef SWC_BS_BADGE
-#define SWC_BS_BADGE 0
-#endif
-static const bool BS_BADGE = SWC_BS_BADGE != 0;
-static const bool TRIG_CANDLE = !BS_BADGE;   // (2.23.0, 10:22 CT) the trigger candle painted green / red in place of the badge and of the dot
+// (2.24.0, Rassul 2026-12-26 12:13 CT) the price chart draws no trigger: no Buy / Sell badge, no dot, no painted candle - the trigger is the Range pane's green / red bar; Wave::rev is
+// only written to the test records for the nightly
 inline void markRev(Engine& T) {
     const int n = (int)T.B.size(); for (Wave& w : T.W) w.rev = -1;
     std::set<int> usedR;
@@ -1952,36 +1949,6 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                   /* (1.75.0, Rassul 2026-12-08 13:20 CT "i cant see the black font, use black for the 1st line and then white for the 2nd lines for all badges") line 1 black, line 2 white */   /* (1.69.9, Rassul 09:28 "and also make it white color") the Cob's level in white */ tx.push_back(g2);   // (1.47.0) black letters; (1.54.0, Rassul 16:33 "the second line for Rly cant be seen, so make it white") white on the blue Rly
                 if (d.ofl) { Prim ln; ln.k = 2; ln.thin = true; ln.col = 0x00000000; ln.x0 = f.x0 + 2; ln.x1 = f.x1 - 2; ln.y0 = ln.y1 = f.y0 + v.textH - 1; badges.push_back(ln); } } }   // the faint line under the name
     }
-    // (1.13.0) the Rev badge on its candle: green over a bullish Rev candle, red under a bearish one, past what is already placed
-    std::vector<Prim> dots;   // (1.31.0) the thrust dot in the middle of each R candle, drawn last (over the candle)
-    for (const Wave& w : E.W) { if (w.rev < 0 || w.rev < v.first || w.rev > v.last || w.rev >= (int)E.B.size()) continue;   // (2.12.9, t_hr2129 ASan) w.rev < 0: no R (a view scrolled before the engine's first candle has v.first < 0)
-        if (v.gate) { const int par = (w.bkoT != 0 || !v.gateC) ? -1 : pullParent(E, (size_t)(&w - &E.W[0])); const bool parCob = par >= 0 && E.W[(size_t)par].cob && E.W[(size_t)par].e >= 0 && E.W[(size_t)par].e < (int)E.B.size();   /* (2.12.9, t_hr2129 ASan) as above */   // (2.0.4) the R after a Cob's pullback: the daily alone
-            const auto& g = (parCob && v.gateC) ? v.gateC : v.gate;
-            const long long tg = parCob ? E.B[(size_t)E.W[(size_t)par].e].t : E.B[(size_t)w.rev].t;   // (2.0.9 review H2) the R of a Cob's pullback: judged at its Cob
-            if (!g(tg, -w.dir)) continue; }   // (2.16.0) a BO / BD has no gate of its own   // (2.0.0); (2.0.3) a BO / BD's R: that BO / BD in sync too
-        const int d = -w.dir; const Bar& b = E.B[(size_t)w.rev]; const std::string s2 = d > 0 ? "Buy" : "Sell";   // (2.11.0, Rassul 2026-12-18 15:01-15:06 CT "If it is there put a compact buy badge on top of the candle", "Same with sell", "Yes" to buy-sell-badge-mockup.html) was "R"
-        if (TRIG_CANDLE) {   // (2.23.0, 10:22 CT "however you can color the bar after a pb test badge", "by bar, i mean candle") the trigger candle after a pullback test, painted over: bright green (buy) / red (sell), wick and body, from its close on (as the Range bar)
-            if (w.rev >= (int)E0.B.size()) continue;   // still forming
-            const int xm = (int)std::lround(v.X(w.rev)), hw = v.bw < 3 ? 0 : std::max(1, (v.bw - 3) / 2), yh = (int)std::lround(v.Y(b.h)), yl = (int)std::lround(v.Y(b.l)), ya = (int)std::lround(v.Y(std::max(b.o, b.c))), yb = std::max(ya + 1, (int)std::lround(v.Y(std::min(b.o, b.c))));
-            Prim o; o.k = 0; o.col = d > 0 ? C_UP : C_DN; o.bar = w.rev; o.x0 = o.x1 = xm; if (v.bw >= 9) o.x1 = xm + 1; o.y0 = yh; o.y1 = std::max(yh, yl); dots.push_back(o);
-            o.x0 = xm - hw; o.x1 = xm + hw + (v.bw >= 9 ? 1 : 0); o.y0 = ya; o.y1 = yb; dots.push_back(o); }
-        else {   const int xm = (int)std::lround(v.X(w.rev)), ym = (int)std::lround(v.Y((b.h + b.l) / 2.0)), rr = std::max(2, std::min(4, v.bw / 2));
-            if (ym - rr >= v.t && ym + rr <= v.b && xm - rr >= v.l && xm + rr <= v.r) {
-                if (d < 0) { Prim o; o.k = 5; o.col = 0x00FFFFFF; o.x0 = xm - rr - 1; o.x1 = xm + rr + 1; o.y0 = ym - rr - 1; o.y1 = ym + rr + 1; o.bar = w.rev; dots.push_back(o); }   // a white ring: the red dot reads on a red candle
-                Prim o; o.k = 5; o.col = d > 0 ? 0x0022D3EE : C_DN; o.x0 = xm - rr; o.x1 = xm + rr; o.y0 = ym - rr; o.y1 = ym + rr; o.bar = w.rev; dots.push_back(o); } }   // (1.23.0, Rassul 23:23 CT "shorten the Rev to just R") was "Rev"
-        if (!BS_BADGE) continue;   // (2.23.0) the dot in the candle only
-        const int bw2 = v.textW(s2) + BADGE_PAD;
-        Prim f; f.k = 0; f.col = d > 0 ? C_UP : C_DN; const int xc = (int)std::lround(v.X(w.rev)); f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = w.rev;
-        int edge = d > 0 ? (int)std::lround(v.Y(b.h)) - 3 : (int)std::lround(v.Y(b.l)) + 3; bool ok = false;
-        for (int k = 0; k < 8 && !ok; ++k) { f.y0 = d > 0 ? edge - v.textH : edge; f.y1 = f.y0 + v.textH;
-            bool hit = f.y0 < v.t || f.y1 > v.b || f.x0 < v.l || f.x1 > v.r;
-            if (!hit) for (const Prim& q : tx) if (hits(f, q)) { hit = true; break; }
-            if (!hit) for (const Prim& q : badges) if (hits(f, q)) { hit = true; break; }
-            if (!hit) for (const Prim& q : v.keep) if (hits(f, q)) { hit = true; break; }
-            if (!hit) ok = true; else edge = d > 0 ? f.y0 - 2 : f.y1 + 2; }
-        if (!ok) continue;
-        Prim g; g.k = 1; g.s = s2; g.col = 0x00FFFFFF; g.x0 = f.x0; g.x1 = f.x1; g.y0 = f.y0; g.y1 = f.y1; g.bar = w.rev; g.ctr = true;
-        badges.push_back(f); tx.push_back(g); }
     // (1.93.0) the TgPoc badge on the candle that reached the column's TgPoc: violet, "TgPoc" (black) / the extension (white), over the candle after
     // an up Rly / Cob (under it after a down one), past what is already placed
     for (const Wave& w : E.W) { if (w.tgp < 0 || w.tgp < v.first || w.tgp > v.last || w.tgp >= (int)E.B.size()) continue;
@@ -2020,16 +1987,14 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             double lvl = 0; int bk = breakOf(E, rl[a], lvl);   // (1.33.0) the break line = the highest broken pivot with a break candle (breakPick), else the 1.27.0 line
             if (bk < 0) { lvl = up ? E.B[(size_t)q.e].h : E.B[(size_t)q.e].l; bk = q.e; }
             const double org = r.origin;
-            const int stop = a + 1 < rl.size() ? E.W[rl[a + 1]].e : n - 1; int end = n - 1; bool tested = false;
+            const int stop = a + 1 < rl.size() ? E.W[rl[a + 1]].e : n - 1; int end = n - 1;
             for (int i = r.e + 1; i < n; ++i) { if (i > stop) { end = stop; break; }
                 const Bar& b = E.B[(size_t)i];
                 if (up ? b.l < org : b.h > org) { end = i; break; }
-                if (up ? b.l <= lvl : b.h >= lvl) { end = i; tested = true; break; } }
+                if (up ? b.l <= lvl : b.h >= lvl) { end = i; break; } }
             if (end >= v.first && bk <= v.last) {   // (1.26.0, Rassul 23:58 CT "this blue line makes no sense") the line starts at the break candle, not at the old pivot (it ran through the candles in between)
                 Prim ln; ln.k = 2; ln.thin = true; ln.col = C_RLY; ln.x0 = (int)std::lround(v.X(std::max(bk, v.first - 1))); ln.x1 = (int)std::lround(v.X(std::min(end, v.last + 1)));
-                ln.y0 = ln.y1 = (int)std::lround(v.Y(lvl)); if (ln.y0 >= v.t && ln.y0 <= v.b && ln.x1 > ln.x0) P.push_back(ln);
-                if (tested && end >= v.first && end <= v.last) { Prim d; d.k = 0; d.col = C_RLY; const int xc = (int)std::lround(v.X(end));
-                    d.x0 = xc - 3; d.x1 = xc + 3; d.y0 = ln.y0 - 3; d.y1 = ln.y0 + 3; P.push_back(d); } }
+                ln.y0 = ln.y1 = (int)std::lround(v.Y(lvl)); if (ln.y0 >= v.t && ln.y0 <= v.b && ln.x1 > ln.x0) P.push_back(ln); }   // (2.24.0) no square where it was tested
             // (1.20.0, Rassul 2026-12-02 15:40-15:45 CT "if there are multiple breaks because of multiple pivots , label them multiple times upto a
             // max of 3 times", "use a badge ... instead of a white B", "just use the thrust value to make it more compact") the pivots the Rly broke:
             // earlier same-side pivots still standing past the Rly's origin, each beyond the one before it (a higher high / lower low), nearest
@@ -2123,7 +2088,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             const int rowH = v.textH, hh = 2 * v.textH - ROW2_CUT, bw2 = std::max(v.textW("Stp"), v.textW(l2)) + 2, xc = (int)std::lround(v.X(o));
             Prim f; f.k = 0; f.col = C_STP; f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = o;
             auto clear = [&](const Prim& q0) { if (q0.y0 < v.t || q0.y1 > v.b || q0.x0 < v.l || q0.x1 > v.r) return false;
-                for (const std::vector<Prim>* L : { &tx, &badges, &bBoxes, &bLetters, &dots, &stp }) for (const Prim& q : *L) if (hits(q0, q)) return false;
+                for (const std::vector<Prim>* L : { &tx, &badges, &bBoxes, &bLetters, &stp }) for (const Prim& q : *L) if (hits(q0, q)) return false;
                 for (const Prim& q : v.keep) { if (hits(q0, q)) return false; }
                 return true; };
             bool ok = false;
@@ -2136,12 +2101,10 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             Prim g2 = g1; g2.s = l2; g2.col = 0x00FFFFFF; g2.plain = true; g2.sub2 = true; g2.y0 = f.y0 + rowH; g2.y1 = f.y1;   // (1.75.0) line 2 white
             bLetters.push_back(g1); bLetters.push_back(g2); }
         bBoxes.insert(bBoxes.end(), stp.begin(), stp.end()); }
-    if (TRIG_CANDLE) { P.insert(P.end(), dots.begin(), dots.end()); dots.clear(); }   // (2.23.0 review) the painted candle under every badge and number
     P.insert(P.end(), badges.begin(), badges.end());
     P.insert(P.end(), tx.begin(), tx.end());
     P.insert(P.end(), bBoxes.begin(), bBoxes.end());   // (1.20.0) the B badge boxes, under their text
     P.insert(P.end(), bLetters.begin(), bLetters.end());
-    P.insert(P.end(), dots.begin(), dots.end());   // (1.31.0)
     return P;
 }
 

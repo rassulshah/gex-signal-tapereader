@@ -28,7 +28,8 @@
 
 namespace vrr {
 
-static const char* const VERSION = "1.35.0";   // (1.35.0, Rassul 2026-12-26 11:19 - 11:20 CT) RangeRLogic 1.8.0: a bar whose POC is not loaded is not coloured
+static const char* const VERSION = "1.36.0";   // 1.36.0 (Rassul 2026-12-26 12:13 CT "remove any painted trigger code, remove the blue dot or any dot code", "we have our trigger already so we dont need any other trigger"): no dot on a bar any more, code and all (the Rly / Cob gate, the Price Wave Rev list, the thrust dots of the price chart's file)
+// was static const char* const VERSION = "1.35.0";   // (1.35.0, Rassul 2026-12-26 11:19 - 11:20 CT) RangeRLogic 1.8.0: a bar whose POC is not loaded is not coloured
 // was static const char* const VERSION = "1.34.0";   // (1.34.0, Rassul 2026-12-26 11:00 CT) RangeRLogic 1.7.0: a coloured bar is within 1 x ATR 8 of its pivot
 // was static const char* const VERSION = "1.33.1";   // (1.33.1, Rassul 2026-12-26 10:54 CT "fix the badges", his gold screenshot): the strip's numbers and the counts over the bars are drawn centred (Prim::ctr) - IRT puts a gap of about 4 px before a text that is not, so the numbers slid right and were cut by their box - and the strip's numbers 1 px higher, in the middle of the box
 // was static const char* const VERSION = "1.33.0";   // (1.33.0, Rassul 2026-12-26 10:00 CT "instead of coloring a bar with an R , we will color a range bar green when it has a badge on price and volume and its low is below a dnpivot high and close above its poc or red when its vice versa", 10:02 "the bar indicates demand (or supply )coming from a pullback", 10:03 "also only 1 green bar per pivot", range_bar_new_color_fit.html): RangeRLogic 1.6.0; no R letter; a coloured bar's read says "Demand / Supply on the pullback"
@@ -193,13 +194,13 @@ inline void parseCk(const std::string& text, std::vector<CobIt>& out) {
 // Sw / Bk / Cx on a candle; should a file ever carry two, a Bk / Sw is never replaced by a Cx. Returns the number of Bk / Sw lines (as before); Cx lines are not counted in it.
 // (1.11.0) + "t|AR|dir||0|st": the price chart's AR candles go to *ar (candle -> +1 green / -1 red) when it is given - kept apart from out because an AR may share its
 // candle with a Bk / Sw / Cx; not counted either.
-inline int parseWy(const std::string& text, std::map<long long, Mk>& out, std::map<long long, int>* ar = nullptr, std::map<long long, int>* td = nullptr) {   // (1.19.0) td = the thrust dots
+inline int parseWy(const std::string& text, std::map<long long, Mk>& out, std::map<long long, int>* ar = nullptr) {
     if (text.compare(0, 5, "WY|1|") != 0) return -1;
     int n = 0;
     hlLines(text, [&](const std::string& l) {
         const std::vector<std::string> f = hlSplit(l, '|', 4); long long t = 0, d = 0;
         if (f.size() >= 2 && (f[1] == "Sw" || f[1] == "AR")) return;   // (1.17.0) VOB / VOT and AR: replaced by the BI
-        if (f.size() >= 3 && f[1] == "TD") { long long t2 = 0, d2 = 0; if (td && hlNum(f[0], t2) && t2 > 0 && hlNum(f[2], d2) && (d2 == 1 || d2 == -1)) (*td)[t2] = (int)d2; return; }   // (1.19.0) the thrust dot
+        if (f.size() >= 2 && f[1] == "TD") return;   // (1.36.0) a thrust dot line of an old file: not used
         const bool cx = f.size() >= 2 && f[1] == "Cx", isAr = f.size() >= 2 && f[1] == "BI";   // (1.17.0) the BI takes the AR's slot
         if (f.size() < 3 || (f[1] != "Bk" && f[1] != "Sw" && !cx && !isAr) || !hlNum(f[0], t) || t <= 0 || !hlNum(f[2], d) || (d != 1 && d != -1)) return;
         if (isAr) { if (ar) (*ar)[t] = (int)d; return; }
@@ -252,8 +253,6 @@ struct Engine : rgr::State {   // (1.27.3) the R state (A3, A8, pUp, pDn, rv, th
     std::map<long long, Mk> wy; int wyLines = -1;                                                         // (1.8.0) the price chart's Bk / Sw by chart time (-1 = no file); (1.10.0) and its Cx (MK_P)
     int cxAt(int i) const { if (!CX_FROM_WY || mode != VOL || i < 0 || i >= (int)T.size()) return 0; const auto w = wy.find(T[(size_t)i]); return w != wy.end() && w->second.code == MK_P ? w->second.dir : 0; }   // (1.10.0) the price chart's Cx on closed bar i: +1 at a pivot low, -1 at a pivot high, 0 none (always 0 in the Range pane)
     int wyCx() const { int k = 0; for (const auto& kv : wy) if (kv.second.code == MK_P) ++k; return k; }
-    std::map<long long, int> wyTd;   // (1.19.0) the price chart's thrust dots by chart time
-    int tdAt(int i) const { if (i < 0 || i >= (int)T.size()) return 0; const auto w = wyTd.find(T[(size_t)i]); return w != wyTd.end() ? w->second : 0; }
     // (1.27.3) A3, A8, eaN, eaFirst, pUp, pDn, rv, zx, zd, zStart, zExt, rUp, rDn: in rgr::State
     std::map<long long, int> wyAr;                                                                        // (1.11.0) the price chart's AR candles by chart time: +1 green / -1 red
     int arAt(int i) const { if (i < 0 || i >= (int)T.size()) return 0; const auto w = wyAr.find(T[(size_t)i]); return w != wyAr.end() ? w->second : 0; }   // (1.11.0) the AR on closed bar i - the Range pane only (BRMax 10+ made it)
@@ -460,23 +459,10 @@ struct Engine : rgr::State {   // (1.27.3) the R state (A3, A8, pUp, pDn, rv, th
 
 // ---- the drawing (SDK-free)
 struct View { int readX = -1;   /* (1.3.1) the x just right of the last candle when it is on screen: the read box goes there; -1 = the left edge */ int l = 0, t = 0, r = 800, b = 100, first = 0, last = 0, bw = 6, textH = 11; std::function<double(int)> X; std::function<int(const std::string&)> textW;
-    // (1.20.0, Rassul 2026-12-02 14:15 CT "update so the blue dot only shows after bullish rallies or cob's and vice versa for bearish cobs and bearish
-    // rallies and make it a red dot", "go") the Price Wave's Rly / Cob list from lsSweepCobZig (pivot time, side, the time a close went through its
-    // origin - 0 = still valid; chart time); rlcGate on = a dot shows only while the latest Rly / Cob before it is its side and still valid
-    bool rlcGate = false; std::vector<std::array<long long, 3> > rlc;
     std::function<int(const std::string&, int)> stripW;   // (1.32.0) the width of a bold text at that many points
-    std::map<long long, int> rev;   // (1.22.0) the Price Wave Rev candles: chart time -> side (+1 bullish, -1 bearish)
 };
-struct Prim { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string text; bool fill = false, bold = false, oval = false, line = false; int fs = 0; bool ctr = false; };   // (1.33.1) ctr = drawn centred on x0 .. x1   // (1.32.0) fs = the text's size in points, 0 = the pane's own 9   // (1.27.0) line = a 2 px line from (x0, y0) to (x1, y1)   // (1.19.0) oval = a filled dot in [x0, x1] x [y0, y1] (fill is set too)
-static const unsigned C_GREY = 0x006B6B6B, C_TD = 0x0022D3EE;
-static const unsigned C_TD_DN = 0x00EF4444;
-static const bool DOT_ONLY_REV = true;   // (1.22.0, Rassul 2026-12-04 07:26 CT "the dot should only be displayed after a tst or a pb") the dot = the Price Wave Rev candle (the first dot candle after a Pb / Tst), never a free-standing thrust dot   // (1.20.0) the bearish thrust dot: red
-// (1.20.0) a dot at chart time t on side d shows while the latest Rly / Cob pivot at or before t is side d and no close has gone through its origin yet
-inline bool dotAfterRly(long long t, int d, const std::vector<std::array<long long, 3> >& rlc) {
-    const std::array<long long, 3>* last = nullptr;
-    for (const std::array<long long, 3>& r : rlc) if (r[0] <= t && (!last || r[0] >= (*last)[0])) last = &r;
-    return last && (*last)[1] == d && ((*last)[2] == 0 || t < (*last)[2]);
-}   // (1.19.0) C_TD = the thrust dot's cyan
+struct Prim { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string text; bool fill = false, bold = false, line = false; int fs = 0; bool ctr = false; };   // (1.33.1) ctr = drawn centred on x0 .. x1   // (1.32.0) fs = the text's size in points, 0 = the pane's own 9   // (1.27.0) line = a 2 px line from (x0, y0) to (x1, y1)   // (1.19.0) oval = a filled dot in [x0, x1] x [y0, y1] (fill is set too)
+static const unsigned C_GREY = 0x006B6B6B;
 static const unsigned C_UP = 0x0022C55E, C_DN = 0x00EF4444, C_TXT = 0x00FFFFFF, C_BOXBG = 0x000D0D0D, C_BOXLN = 0x00888888;   // 0x00RRGGBB
 static const int BOX_W = 92, BOX_PAD = 3;
 // (1.32.0) the strip: one number a bar with one decimal, a box in the candle's colour from STRIP_BOX up (as printed), white from 1.0, grey under it
@@ -525,7 +511,7 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
     auto valAt = [&](int i) { return i < n ? E.V[(size_t)i] : fv; };
     const int hw = std::max(1, (int)(v.bw * 0.8) / 2);
     double mx = 0; for (int i = a; i <= z; ++i) { if (lbox && (int)std::lround(v.X(i)) + hw > bxL - 1) continue; mx = std::max(mx, valAt(i)); }   // (1.32.0 review) the same bars as drawn below: none can stand out of the pane
-    std::vector<Prim> DT, TX;   // (1.27.0) the dots and the texts of the bars, drawn after the ATR lines (bars - lines - dots - texts)
+    std::vector<Prim> TX;   // (1.27.0) the texts of the bars, drawn after the bars
     if (mx > 0 && v.b - top >= 4) for (int i = a; i <= z; ++i) {
         const double x = v.X(i); const int x0 = (int)std::lround(x) - hw, x1 = (int)std::lround(x) + hw; if (x0 < v.l || x1 > v.r || (lbox && x1 > bxL - 1)) continue;
         const double val = valAt(i); if (!(val > 0)) continue;
@@ -539,12 +525,6 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         if (E.mode == RANGE) { col = C_GREY; if (i < n) { rR = E.rAt(i); rB = E.bAt(i); } if (rR) col = rR > 0 ? C_UP : C_DN; else if (rB) col = rB > 0 ? C_UP : C_DN; }
         // was (1.26.0): if (E.mode == RANGE) col = g ? C_UP : C_DN;   // every Range pane bar in its candle's colour
         Prim f; f.fill = true; f.x0 = x0; f.x1 = x1; f.y0 = y; f.y1 = v.b; f.col = col; P.push_back(f);
-        int dotD = 0;   // (1.22.0) the thrust dot (gated by the Rly / Cob) or a Price Wave Rev candle
-        if (E.mode == RANGE && i < n && DOT_ONLY_REV) { const auto rv = v.rev.find(E.T[(size_t)i]); if (rv != v.rev.end()) dotD = rv->second; }   // (1.22.0, Rassul 07:26 CT "the dot should only be displayed after a tst or a pb"): the Price Wave Rev candle only
-        else if (E.mode == RANGE && i < n) { const int td = E.tdAt(i); if (td && (!v.rlcGate || dotAfterRly(E.T[(size_t)i], td, v.rlc))) dotD = td; }
-        if (dotD) { const int rr = std::max(2, std::min(4, hw + 1)), xm = (int)std::lround(x), ym = (y + v.b) / 2;
-            if (dotD < 0) { Prim w; w.fill = true; w.oval = true; w.x0 = xm - rr - 1; w.x1 = xm + rr + 1; w.y0 = ym - rr - 1; w.y1 = ym + rr + 1; w.col = 0x00FFFFFF; DT.push_back(w); }   // (1.20.0) a white ring: the red dot reads on a red bar   // (1.19.0, Rassul 12:39 CT "put the cyan dot in the range bar") the thrust dot in the middle of the bar
-            Prim d; d.fill = true; d.oval = true; d.x0 = xm - rr; d.x1 = xm + rr; d.y0 = ym - rr; d.y1 = ym + rr; d.col = dotD > 0 ? C_TD : C_TD_DN; DT.push_back(d); }   // (1.20.0) bearish = red
         int yTop = y - 1;                                                                // texts stack upward from the bar's top
         auto put = [&](const std::string& s, unsigned c, bool bold) {
             const int w = v.textW ? v.textW(s) : (int)s.size() * 6;
@@ -565,7 +545,7 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         else if (i < n && E.S[(size_t)i].mx() >= ((mk.code == MK_BK || mk.code == MK_SW || mk.code == MK_AR) ? SHOW_MIN_LV : SHOW_MIN)) put(fm(E.S[(size_t)i].mx()), C_TXT, false);          // closed bars only: decided once; (1.8.0) a Bk / Sw bar from 10 up
         if (mk.code >= MK_P && !(rR && rB && !E.ds)) put(mk.code == MK_SW ? (mk.dir > 0 ? "VOB" : "VOT") : mkText(mk.code), mkCol, true);   // (1.27.0) at most 2 letters: none when the bar has R and B   /* (1.16.0, Rassul 2026-11-25 14:28-14:29 CT "relabel sweep to VOB (volume off the bottom) and VOT (Volume off the top)") was "Sw" */                                          // (1.3.0) the ONE code of a marked bar, in its colour
     }
-    P.insert(P.end(), DT.begin(), DT.end()); P.insert(P.end(), TX.begin(), TX.end());
+    P.insert(P.end(), TX.begin(), TX.end());
     if (sh && z >= a) {   // (1.32.0) the strip: 8 points when every number fits over its bar, else 7, else only the boxed ones (the bigger of two that would touch)
         auto wOf = [&](const std::string& q, int fs) { return v.stripW ? v.stripW(q, fs) : (int)q.size() * (fs - 2); };
         const double pitch = z > a ? (v.X(z) - v.X(a)) / (z - a) : v.bw; const int w8 = wOf("0.0", 8), w7 = wOf("0.0", 7);

@@ -15,7 +15,7 @@ static long long T(int d, int h, int m) { return 1797465600LL + (long long)(d - 
 static vrr::Engine build(const std::vector<vrr::Bar>& B, int mode, double tick, const char* mkt) { vrr::Engine E; E.mode = mode; E.tick = tick; E.spb = 180; E.mkt = mkt; E.hlOn = true; for (const vrr::Bar& b : B) E.addBar(b, b.t); return E; }
 static std::string srvList(const vrr::Engine& E, long long from, long long to) { std::string g; for (int i = 0; i < (int)E.T.size(); ++i) if (E.T[(size_t)i] >= from && E.T[(size_t)i] <= to && E.svAt(i)) g += hm(E.T[(size_t)i]) + (E.svAt(i) < 0 ? "L " : "H "); return g; }
 int main() {
-    C(std::string(vrr::VERSION) == "1.35.0" && vrr::SRV_BACK == 2 && vrr::SRV_MIN == 99, "VolRangeLogic 1.28.0: the pivot or the 2 before it, BVMax 99+");
+    C(std::string(vrr::VERSION) == "1.36.0" && vrr::SRV_BACK == 2 && vrr::SRV_MIN == 99, "VolRangeLogic 1.28.0: the pivot or the 2 before it, BVMax 99+");
     {   // NQ Tue Dec 15 5:00 - 9:30 AM: 7:12 (1,196 lots, BV 99) = the stop run into the 7:15 high; 7:33 (2,621) into the 7:39 low; 8:42 (11,225) the low; 6:03 (BVMax 68) and 8:03 (9) not
         const std::vector<vrr::Bar> B = load("nq_1215.txt"); const vrr::Engine E = build(B, vrr::VOL, 0.25, "NQ");
         const std::string g = srvList(E, T(15, 5, 0), T(15, 9, 30)); std::printf("  NQ 12/15: %s\n", g.c_str());
@@ -29,7 +29,7 @@ int main() {
         const std::vector<vrr::Prim> P = vrr::layout(E, v, nullptr, -1);
         int col = 0, grey = 0, sr = 0, nums = 0, other = 0, match = 0; for (int i = a; i <= v.last; ++i) if (E.svAt(i)) ++sr;
         for (const vrr::Prim& p : P) { if (p.fs) continue;   /* (1.32.0) the strip on top: t_vr1320 */
-            if (p.fill && !p.oval && p.y1 == v.b) { if (p.col == vrr::C_GREY) ++grey; else { ++col;
+            if (p.fill && !false && p.y1 == v.b) { if (p.col == vrr::C_GREY) ++grey; else { ++col;
                     const int i = a + (int)std::lround(((p.x0 + p.x1) / 2.0 - 10.0) / 9.0); if (i >= 0 && i < (int)E.G.size() && p.col == (E.G[(size_t)i] ? vrr::C_UP : vrr::C_DN)) ++match; } }
             if (!p.fill && !p.line && !p.text.empty() && p.x1 < v.r - vrr::BOX_W - 6) { if (p.text == "99+") ++nums; else if (p.text.size() <= 4) { ++other; std::printf("  other text [%s] x %d y %d\n", p.text.c_str(), p.x0, p.y0); } } }
         std::printf("  layout: coloured %d, grey %d, stop-run bars %d, 99+ %d, other short texts %d\n", col, grey, sr, nums, other);
@@ -56,9 +56,9 @@ int main() {
             vrr::View v; v.l = 0; v.t = 0; v.r = 3000; v.b = 300; v.bw = 8; v.textH = 12; v.first = k - 20; v.last = k + 20; const int a = k - 20;
             v.X = [a](int i) { return 10.0 + (i - a) * 9.0; }; v.textW = [](const std::string& s) { return (int)s.size() * 7; };
             const std::vector<vrr::Prim> P = vrr::layout(E2, v, nullptr, -1); const int xk = (int)std::lround(v.X(k)); bool colored = false, num = false;
-            for (const vrr::Prim& p : P) { if (p.fill && !p.oval && p.y1 == v.b && p.x0 <= xk && xk <= p.x1 && p.col == (E2.G[(size_t)k] ? vrr::C_UP : vrr::C_DN)) colored = true; if (!p.fill && p.text == "92" && p.x0 <= xk && xk <= p.x1) num = true; }
+            for (const vrr::Prim& p : P) { if (p.fill && !false && p.y1 == v.b && p.x0 <= xk && xk <= p.x1 && p.col == (E2.G[(size_t)k] ? vrr::C_UP : vrr::C_DN)) colored = true; if (!p.fill && p.text == "92" && p.x0 <= xk && xk <= p.x1) num = true; }
             C(colored && num, "the SR candle's bar coloured (its candle's colour) with 92 on it");
-            const std::vector<vrr::Prim> P0 = vrr::layout(E, v, nullptr, -1); bool grey = false; for (const vrr::Prim& p : P0) if (p.fill && !p.oval && p.y1 == v.b && p.x0 <= xk && xk <= p.x1 && p.col == vrr::C_GREY) grey = true;
+            const std::vector<vrr::Prim> P0 = vrr::layout(E, v, nullptr, -1); bool grey = false; for (const vrr::Prim& p : P0) if (p.fill && !false && p.y1 == v.b && p.x0 <= xk && xk <= p.x1 && p.col == vrr::C_GREY) grey = true;
             C(grey, "without Price Wave's list: grey"); }
         const std::string st = vrr::statusText(E, "HG", "HGH7", 180); C(st.find("\nSTOPRUN_BARS,1.28.0 ") != std::string::npos && st.find("\nSRVB,") != std::string::npos, "status: STOPRUN_BARS and the last bars"); }
     std::printf("%s %d pass, %d fail\n", fails ? "FAILED" : "ALL PASS", passes, fails);

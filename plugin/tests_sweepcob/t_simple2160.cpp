@@ -4,10 +4,7 @@
 // t_brk2003, t_cbo2130 and t_lvl2133 (the hourly colour, the close through the swing, the 1.8x exception).
 #define SWC_ZIG 1
 #define SWC_TEST_CLOCK 1
-// (2026-12-26, Price Wave 2.23.0) the Buy / Sell badges are no longer drawn; this file still tests how they were
-#ifndef SWC_BS_BADGE
-#define SWC_BS_BADGE 1
-#endif
+// (2026-12-26, Price Wave 2.24.0) no Buy / Sell badge, dot or painted candle in the code any more
 #include "irtsdk.h"
 namespace mock { Feed feed; Host* current = nullptr; }
 #include "../SweepCob.cpp"
@@ -45,7 +42,7 @@ static std::set<Sig> ref(const swc::Engine& E) {
     return o; }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.23.2", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.24.0", std::string("Price Wave ") + swc::VERSION);
     struct Fx { const char* f; const char* m; double tick; } FX[4] = { { "es3m_align_1211.txt", "ES", 0.25 }, { "eu3m_1216.txt", "EU", 0.00005 }, { "cl3m_1211_1218.txt", "CL", 0.01 }, { "hg3m_1211_1218.txt", "HG", 0.0005 } };
     int nrAll = 0, nDay = 0;
     for (const Fx& fx : FX) { const std::string M = std::string(fx.m) + ": ";

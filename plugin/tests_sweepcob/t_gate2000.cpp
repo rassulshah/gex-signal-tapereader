@@ -3,10 +3,7 @@
 // bearish only, no timeline = none; ES research 3-minute candles Nov 24 - Dec 11.
 #define SWC_ZIG 1
 #define SWC_TEST_CLOCK 1
-// (2026-12-26, Price Wave 2.23.0) the Buy / Sell badges are no longer drawn; this file still tests how they were
-#ifndef SWC_BS_BADGE
-#define SWC_BS_BADGE 1
-#endif
+// (2026-12-26, Price Wave 2.24.0) no Buy / Sell badge, dot or painted candle in the code any more
 #include "irtsdk.h"
 namespace mock { Feed feed; Host* current = nullptr; }
 #include "../SweepCob.cpp"

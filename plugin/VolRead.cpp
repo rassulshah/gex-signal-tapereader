@@ -25,7 +25,7 @@
 #include "BsRead.h"            // (1.15.0) lsRevRead's buy / sell verdicts file (parseBsv)
 #include "PaneCursor.h"          // (1.2.0) is the mouse inside THIS pane right now (IRT sends no event when it leaves)
 #include "MarketKey.h"
-#include "BannerBoard.h"        // (1.21.0) bb::bbGet: the Price Wave's Rly / Cob list (LRA_RLC_, from lsSweepCobZig)
+#include "BannerBoard.h"        // bb::bbGet: the Price Wave's stop-run candles (LRA_SRT_, from lsSweepCobZig)
 #include "HostSlot.h"
 #ifndef LSPERF_PLUGIN   // (2026-11-18 memory hunt) the IRT performance guard: time and memory of every calc / draw (Perf\perf- / permem-<plugin>)
 #if defined(VR_RANGE)
@@ -60,7 +60,8 @@
 #define VR_MODE vrr::VOL
 #endif
 
-static const char* VR_VERSION = "1.37.0";   // (1.37.0, Rassul 2026-12-26 11:19 - 11:20 CT) VolRangeLogic 1.35.0 / RangeRLogic 1.8.0: only a bar that closes past its own POC is coloured - no POC, no colour
+static const char* VR_VERSION = "1.38.0";   // (1.38.0, Rassul 2026-12-26 12:13 CT "remove the blue dot or any dot code", "we have our trigger already so we dont need any other trigger") VolRangeLogic 1.36.0: no dot on a bar, the code is out
+// was static const char* VR_VERSION = "1.37.0";   // (1.37.0, Rassul 2026-12-26 11:19 - 11:20 CT) VolRangeLogic 1.35.0 / RangeRLogic 1.8.0: only a bar that closes past its own POC is coloured - no POC, no colour
 // was static const char* VR_VERSION = "1.36.0";   // (1.36.0, Rassul 2026-12-26 11:00 CT) VolRangeLogic 1.34.0 / RangeRLogic 1.7.0: the trigger within 1 x ATR 8 of its pivot
 // was static const char* VR_VERSION = "1.35.1";   // (1.35.1, Rassul 2026-12-26 10:54 CT "fix the badges") VolRangeLogic 1.33.1: the numbers centred in their boxes and over their bars
 // was static const char* VR_VERSION = "1.35.0";   // (1.35.0, Rassul 2026-12-26 10:00 - 10:04 CT) VolRangeLogic 1.33.0 / RangeRLogic 1.6.0: the Range bars are coloured by demand / supply on a pullback (one per pivot), the Buy / Sell trigger, in place of the R
@@ -104,7 +105,7 @@ struct VRState {
     std::string mkt, sym; int spb = 0; double tick = 0; long long tickKey = 0; bool keyed = false;
     vrr::Engine E; std::vector<RTDATE> raw; int off = 0;
     vrr::Bar form; bool haveForm = false;
-    std::string statusPath, statusBody; long long statusMs = -1, statusCk = -1; int drawn = 0; std::string diag;   // (1.22.1) diag = RLC / DOT lines for the status file   // statusCk (1.1.1) = when the text was last built
+    std::string statusPath, statusBody; long long statusMs = -1, statusCk = -1; int drawn = 0;    // statusCk (1.1.1) = when the text was last built
     int hov = -1, hovX = -1; pc::Tracker cur;   // (1.5.1) hovX = the mouse x in the pane
                         // (1.2.0) the chart bar under the mouse (-1 = not in this pane) and where the pane sits on the screen
     long long hlMs = -1; std::string hlSig;            // (1.1.0) when the signal files were last looked at / their stamps
@@ -245,7 +246,7 @@ static void vrMarks(VRState& S, long long now) {
     if (!cobs.empty()) S.E.setCobs(cobs);
     {   // (1.8.0) torn-safe: the file is replaced whole by lsRevRead (tmp + rename); a read that does not parse keeps the last good marks; no file = no Bk / Sw
         struct stat st; if (stat(fw.c_str(), &st) != 0) { S.E.wy.clear(); S.E.wyAr.clear(); S.E.wyLines = -1; }
-        else if (st.st_size <= 512 * 1024 && vrSlurp(fw, 512 * 1024, txt)) { std::map<long long, vrr::Mk> w; std::map<long long, int> ar, td; const int k = vrr::parseWy(txt, w, &ar, &td); if (k >= 0) { S.E.wy.swap(w); S.E.wyAr.swap(ar); S.E.wyTd.swap(td); S.E.wyLines = k; } }   // (1.11.0) + the AR candles
+        else if (st.st_size <= 512 * 1024 && vrSlurp(fw, 512 * 1024, txt)) { std::map<long long, vrr::Mk> w; std::map<long long, int> ar; const int k = vrr::parseWy(txt, w, &ar); if (k >= 0) { S.E.wy.swap(w); S.E.wyAr.swap(ar); S.E.wyLines = k; } }   // (1.11.0) + the AR candles
     }
 }
 
@@ -317,7 +318,7 @@ void VolRead::status(VRState& S, long long now) {
     if (S.statusPath.empty()) return;
     if (S.statusCk >= 0 && now - S.statusCk < 1000) return;                 // (1.1.1) the text is built at most once a second (was: on every calc between writes)
     S.statusCk = now;
-    const std::string body = vrr::statusText(S.E, mkey::norm(S.mkt), S.sym, S.spb) + "HOST," + VR_VERSION + "\nDRAWN," + std::to_string(S.drawn) + "\n" + S.diag;
+    const std::string body = vrr::statusText(S.E, mkey::norm(S.mkt), S.sym, S.spb) + "HOST," + VR_VERSION + "\nDRAWN," + std::to_string(S.drawn) + "\n";
     if (body == S.statusBody) { S.statusMs = now; return; }                // unchanged: no write
     S.statusMs = now; S.statusBody = body;
     vrPublish(S.statusPath, body);
@@ -380,27 +381,6 @@ int VolRead::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         v.readX = (int)v.X((ve >= (int)n - 1 ? (int)n - 1 : std::max(0, ve)) - off) + v.bw / 2 + 18;   // (1.3.1) the read box right of the last candle; (1.18.1, 11:49 CT "the box should always be on the right") scrolled back: right of the last VISIBLE candle
         int pick = S->hov >= 0 ? S->hov - S->off : -1;                     // the bar under the mouse as an engine index (the forming bar = the bar count)
         if (S->hov == (int)n - 1 && v.readX >= 0 && S->hovX > v.readX - 16) pick = -1;   // (1.5.1, Rassul 2026-11-17 09:32 CT screenshot) the mouse in the empty space right of the last candle = the last CLOSED candle, not the one just starting
-        {   // (1.21.0, Rassul 2026-12-02 14:15 CT "update so the blue dot only shows after bullish rallies or cob's and vice versa ... make it a red dot")
-            v.rlcGate = true;   // no Price Wave on this chart = no dots
-            const char* sy = getSymbol(); const char* chl = getChartLabel(); std::string val;
-            const long long ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-            if (sy && chl && bb::bbGet(bb::key("LRA_RLC_", sy, getSecondsPerBar(), chl), val) && val.size() < 16000) {
-                const size_t bar = val.find('|'); long long st = -1;
-                if (bar != std::string::npos && bb::num(val.substr(0, bar), st) && ms >= st && ms - st <= bb::FRESH_MS) {
-                    size_t a = bar + 1;
-                    while (a < val.size()) { size_t e = val.find(';', a); if (e == std::string::npos) e = val.size();
-                        const std::vector<std::string> f = bb::split(val.substr(a, e - a), ',', 3); long long t = 0, d = 0, br = 0;
-                        if (f.size() == 3 && bb::num(f[0], t) && bb::num(f[1], d) && bb::num(f[2], br) && (d == 1 || d == -1)) v.rlc.push_back(std::array<long long, 3>{ { t, d, br } });
-                        a = e + 1; } } }
-            val.clear();   // (1.23.0) the Rev candles: "<ms>|<chart time>,<side>;..." from lsSweepCobZig 1.29.0
-            if (sy && chl && bb::bbGet(bb::key("LRA_REV_", sy, getSecondsPerBar(), chl), val) && val.size() < 16000) {
-                const size_t bar = val.find('|'); long long st = -1;
-                if (bar != std::string::npos && bb::num(val.substr(0, bar), st) && ms >= st && ms - st <= bb::FRESH_MS) {
-                    size_t a = bar + 1;
-                    while (a < val.size() && v.rev.size() < 200) { size_t e = val.find(';', a); if (e == std::string::npos) e = val.size();
-                        const std::vector<std::string> f = bb::split(val.substr(a, e - a), ',', 2); long long t = 0, d = 0;
-                        if (f.size() == 2 && bb::num(f[0], t) && bb::num(f[1], d) && (d == 1 || d == -1)) v.rev[t] = (int)d;
-                        a = e + 1; } } } }
         if (S->E.mode == vrr::VOL) {   // (1.29.0, Rassul 2026-12-17 22:02 CT "color the stop run bars too") Price Wave's SR / SRc candles: "<ms>|<local seconds>,<side>;..." (lsSweepCobZig 2.7.1)
             std::map<long long, int> m; const char* sy = getSymbol(); const char* chl = getChartLabel(); std::string val;
             const long long ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -413,13 +393,6 @@ int VolRead::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                         if (f.size() == 2 && bb::num(f[0], t) && bb::num(f[1], d) && (d == 1 || d == -1)) m[t] = (int)d;
                         a = e + 1; } } }
             S->E.srB.swap(m); }
-        {   // (1.22.1) what the dot gate saw: the Rly / Cob list (newest 5) and the last 12 thrust dots, shown or hidden
-            std::string dg = "RLC," + std::to_string(v.rlc.size()) + (v.rlc.empty() ? ",none (no fresh LRA_RLC_ from lsSweepCobZig on this chart)" : "") + "\n";
-            for (size_t q = v.rlc.size() > 5 ? v.rlc.size() - 5 : 0; q < v.rlc.size(); ++q) dg += "RLCW," + std::to_string(v.rlc[q][0]) + "," + std::to_string(v.rlc[q][1]) + "," + std::to_string(v.rlc[q][2]) + "\n";
-            const int nE = (int)S->E.T.size(); int cnt = 0; std::string dl;
-            for (int i = nE - 1; i >= 0 && i >= nE - 400 && cnt < 12; --i) { const int d = S->E.tdAt(i); if (!d) continue; ++cnt;
-                dl = "DOT," + std::to_string(S->E.T[(size_t)i]) + "," + std::to_string(d) + "," + (vrr::dotAfterRly(S->E.T[(size_t)i], d, v.rlc) ? "shown" : "hidden") + "\n" + dl; }
-            S->diag = dg + "REV," + std::to_string(v.rev.size()) + (v.rev.empty() ? ",none (no fresh LRA_REV_ from lsSweepCobZig 1.29.0: no dots)" : "") + "\n" + dl; }
         const std::vector<vrr::Prim> P = vrr::layout(S->E, v, S->haveForm ? &S->form : nullptr, pick);
         S->drawn = (int)P.size();
         const int L = pane.left, T = pane.top, R = pane.right, Bt = pane.bottom;
@@ -429,9 +402,6 @@ int VolRead::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                 setPen((COLOR)p.col, 2, P_SOLID);
                 PNT a; a.h = vrC(p.x0); a.v = vrC(p.y0); a.setDrawPosition();
                 PNT b; b.h = vrC(p.x1); b.v = vrC(p.y1); b.drawLineTo();
-            } else if (p.oval) {   // (1.19.0) the thrust dot
-                if (p.x0 < L || p.x1 > R || p.y0 < T || p.y1 > Bt) continue;
-                setPen((COLOR)p.col, 1, P_SOLID); CBRUSH bb((COLOR)p.col, PAT_SOLID); bb.set(); RCT o; o.set(vrC(p.x0), vrC(p.y0), vrC(p.x1 + 1), vrC(p.y1 + 1)); o.drawOval(DRAW_OPAQUE);
             } else if (p.fill) {
                 const int x0 = std::max(L, std::min(p.x0, p.x1)), x1 = std::min(R, std::max(p.x0, p.x1)), y0 = std::max(T, std::min(p.y0, p.y1)), y1 = std::min(Bt, std::max(p.y0, p.y1));
                 if (x1 < x0 || y1 < y0) continue;
@@ -457,10 +427,10 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);
 #endif   // (1.2.0) + the mouse picks the bar the read box is about                                    // its own pane, draws itself; no hovers, no settings
 #ifdef VR_RANGE
-    p->setDescription("LRA Range Read v1.37.0 - its own pane: each bar's range (high - low) in grey; the strip on top = the range / ATR 8 of the bar before, boxed from 1.2. A green bar = demand on a pullback = the buy trigger: both strips (volume and range) boxed, a green candle, its low under the high of the latest down pivot candle and less than 1 ATR 8 above its low, its close above its own volume POC (not loaded: not coloured); red = the mirror = the sell trigger; at most one a pivot, decided at the candle's close. BRMax over closed bars that are the biggest in 20 or more bars; a read and box that follow the mouse. No settings.");
+    p->setDescription("LRA Range Read v1.38.0 - its own pane: each bar's range (high - low) in grey; the strip on top = the range / ATR 8 of the bar before, boxed from 1.2. A green bar = demand on a pullback = the buy trigger: both strips (volume and range) boxed, a green candle, its low under the high of the latest down pivot candle and less than 1 ATR 8 above its low, its close above its own volume POC (not loaded: not coloured); red = the mirror = the sell trigger; at most one a pivot, decided at the candle's close. BRMax over closed bars that are the biggest in 20 or more bars; a read and box that follow the mouse. No settings.");
 #else
     p->setDescription("LRA Volume Read v1.4.0 - (1.4.0: the read right of the last candle - verdict, candle, two behaviour lines and the numbers, for the candle under the mouse; it looks inside the candle through the Book Flow record) its own pane: each bar's volume in grey, the strip on top = its volume / the bar before's, boxed from 1.2; a marked bar is green (bullish) or red (bearish) with one short code: CB = the Cob bar near the origin, SR = the stop-run bar into the Cob origin, Bk / Sw = the break / sweep candles the price chart marks, Ct = a counter bar bigger than every bar since the Cob origin, Cx = climactic volume, exactly on the candles the price chart marks Cx; no code: the biggest in 50 or more bars. BVMax over every closed bar that is the biggest in 20 or more bars, and a read box that follows the mouse. Decided at the close of each bar, never repainted. No settings.");
 #endif
-    p->setVersion("1.37.0");   // = VR_VERSION (gex-build reads this literal)
+    p->setVersion("1.38.0");   // = VR_VERSION (gex-build reads this literal)
     return p;
 }

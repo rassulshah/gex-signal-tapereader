@@ -4,10 +4,7 @@
 #define SWC_ZIG 1
 #define SWC_HTF 1
 #define SWC_TEST_CLOCK 1
-// (2026-12-26, Price Wave 2.23.0) the Buy / Sell badges are no longer drawn; this file still tests how they were
-#ifndef SWC_BS_BADGE
-#define SWC_BS_BADGE 1
-#endif
+// (2026-12-26, Price Wave 2.24.0) no Buy / Sell badge, dot or painted candle in the code any more
 #include "irtsdk.h"
 namespace mock { Feed feed; Host* current = nullptr; }
 #include "../SweepCob.cpp"
@@ -33,7 +30,7 @@ int main() {
         SWC_CLASS* x = static_cast<SWC_CLASS*>(CreateExtension()); x->calc(0); burn(1.2); x->calc(0); burn(1.2); x->calc(0); es.draws.clear(); x->draw(); SWState* S = x->slot_.get(x, false); chk(S && S->tlOk, std::to_string(per) + ": the chart's own colours are known (the tests' gate)");
         const long long t0 = (long long)es.bars[es.bars.size() - 5].time; std::string pa; bb::bbGet(bb::key("LRA_PBA_", "NQH7", per, es.chart), pa); const std::vector<std::string> pf = bb::split(pa.substr(pa.find('|') == std::string::npos ? 0 : pa.find('|') + 1), ',', 12); chk(pf.size() >= 4, "the chart has a wave: " + pa);
         const double wo = pf.size() > 2 ? std::atof(pf[1].c_str()) : 0, we = pf.size() > 2 ? std::atof(pf[2].c_str()) : 0, lp = std::round((wo + we) * 2) / 4; bb::bbSet(bb::key("LRA_LPC_", "NQH7", per, es.chart), std::to_string(swcSteady()) + "|" + (pf.empty() ? "1" : pf[0]) + "|" + pf[1] + "|" + pf[2] + "|0.15|" + std::to_string(t0) + ":" + std::to_string(lp)); burn(1.2); x->calc(0); es.draws.clear(); x->draw();
-        std::map<std::string, int> w; for (const auto& d : es.draws) if (d.type == "text") ++w[d.text]; int n = 0; for (const char* q : { "Tst", "Tbo", "Tpoc", "Buy", "Sell", "TLpoc", "Toi" }) n += w.count(q) ? w[q] : 0; (per == 14400 ? tests4 : tests3) = n; for (const auto& q : w) if (q.second > 0 && q.first.size() < 9 && q.first.find_first_of("0123456789") == std::string::npos) std::printf("%s x%d  ", q.first.c_str(), q.second); std::printf("(%d)\n", per);
+        std::map<std::string, int> w; for (const auto& d : es.draws) if (d.type == "text") ++w[d.text]; int n = 0; { const swc::Engine LV = swc::liveView(S->E, nullptr); for (const swc::Wave& q : LV.W) if (q.tst || q.bkt || q.tpoc || q.tlpoc || q.toi) ++n; }   /* (2.24.0) from the engine: only the Buy / Sell badges were on this view */ (per == 14400 ? tests4 : tests3) = n; for (const auto& q : w) if (q.second > 0 && q.first.size() < 9 && q.first.find_first_of("0123456789") == std::string::npos) std::printf("%s x%d  ", q.first.c_str(), q.second); std::printf("(%d)\n", per);
         std::string v; bb::bbGet(key, v); swc::HtfLv h; std::string why; const bool got = swc::decHtl(v, swcSteady(), 900000, h, why);
         if (per == 14400) { chk(got && (h.P > 0 || h.lpoc == lp) && h.atr > 0, "the 4-hour chart posts its levels to the 3-minute chart: " + v); const long long ms1 = h.ms; burn(5.6); x->calc(0); std::string v2; bb::bbGet(key, v2); swc::HtfLv h2; chk(swc::decHtl(v2, swcSteady(), 900000, h2, why) && h2.ms >= ms1 + 5000, "re-stamped without a draw");
             std::string p; bb::bbGet(kw, p); int st = 9; chk(swc::decPwr(p, swcSteady(), 600000, st) && st >= -1 && st <= 1, "its colour is posted: " + p); chk(swc::htfLvText("P", lp, lp + 5, h.atr, 0.25, false).find("4H P ") == 0, "the label: " + swc::htfLvText("P", lp, lp + 5, h.atr, 0.25, false)); }
