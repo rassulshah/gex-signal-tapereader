@@ -76,23 +76,18 @@ int main() {
     vrr::Engine E2 = build(B, vrr::RANGE, B.size() - 1); addBo(E2, B); const int n2 = (int)E2.V.size();
     vrr::View v2 = v; v2.first = n2 - 100; v2.last = n2; const int g0 = v2.first; v2.X = [g0](int j) { return 6.0 + (j - g0) * 10.0; }; v2.readX = (int)v2.X(n2) + 4 + 18;
     const std::vector<vrr::Prim> P = vrr::layout(E2, v2, &form, -1);
-    int grey = 0, up = 0, dn = 0, l8 = 0, l3 = 0, l3d = 0, wrongCol = 0; bool inside = true, clash = false;
+    int grey = 0, up = 0, dn = 0, l8 = 0, wrongCol = 0; bool inside = true, clash = false;
     for (int i = v2.first; i < n2; ++i) { const int d = E2.rbDir(i); const int x = (int)std::lround(v2.X(i));
         for (const vrr::Prim& q : P) if (q.fill && !q.oval && q.y1 == v2.b && q.x0 <= x && x <= q.x1) { const unsigned want = d > 0 ? vrr::C_UP : d < 0 ? vrr::C_DN : vrr::C_GREY; if (q.col != want) ++wrongCol; if (q.col == vrr::C_GREY) ++grey; else if (q.col == vrr::C_UP) ++up; else ++dn; } }
     for (size_t a = 0; a < P.size(); ++a) { const vrr::Prim& p = P[a]; if (std::min(p.x0, p.x1) < v2.l || std::max(p.x0, p.x1) > v2.r || std::min(p.y0, p.y1) < v2.t || std::max(p.y0, p.y1) > v2.b + 1) inside = false;
-        if (p.line) { if (p.col == vrr::C_A8) ++l8; else if (p.col == vrr::C_A3) ++l3; else if (p.col == vrr::C_A3_DN) ++l3d; continue; }
+        if (p.line) { ++l8; continue; }   // (1.31.0) no ATR lines any more
         if (p.fill) continue;
         for (size_t b = a + 1; b < P.size(); ++b) { const vrr::Prim& q = P[b]; if (q.fill || q.line) continue; if (p.x0 < q.x1 && q.x0 < p.x1 && p.y0 < q.y1 && q.y0 < p.y1) clash = true; } }
     C(wrongCol == 0 && grey > 80 && up + dn >= 3, "bars grey unless R / B, then green / red (" + std::to_string(grey) + " grey, " + std::to_string(up) + " green, " + std::to_string(dn) + " red)");
-    C(l8 >= 99 && l3 + l3d >= 99 && l3 > 0 && l3d > 0, "ATR 8 white and ATR 3 cyan / dark grey lines across the bars and the forming bar (" + std::to_string(l8) + ", " + std::to_string(l3) + " + " + std::to_string(l3d) + ")");
-    { bool ok = true; int prev = -1; for (const vrr::Prim& q : P) if (q.line && q.col != vrr::C_A8) { const int i = (int)std::lround((q.x1 - 6.0) / 10.0) + g0; double a3 = 0, a8 = 0; if (!E2.lineAt(i, &form, a3, a8) || (q.col == vrr::C_A3_DN) != (a3 < a8)) ok = false; (void)prev; }
-      C(ok, "ATR 3 dark grey exactly where it is below ATR 8"); }
+    C(l8 == 0, "no ATR 3 / ATR 8 line on the pane (" + std::to_string(l8) + ")");
     C(inside && !clash, "everything inside the pane, no two texts overlap");
-    const vrr::Prim* t3 = nullptr; const vrr::Prim* t8 = nullptr; int readX0 = 1 << 30;
-    for (const vrr::Prim& q : P) { if (q.text.rfind("ATR3 ", 0) == 0) t3 = &q; if (q.text.rfind("ATR8 ", 0) == 0) t8 = &q; if (!q.fill && !q.line && (q.text == "Thrust" || q.text.find("PM") != std::string::npos || q.text.find("AM") != std::string::npos) && q.x0 > (int)v2.X(n2)) readX0 = std::min(readX0, q.x0); }
-    { char w3[48], w8[48]; double a3 = 0, a8 = 0; E2.lineAt(n2, &form, a3, a8); std::snprintf(w3, sizeof w3, "ATR3 %.2f", a3 * 0.25); std::snprintf(w8, sizeof w8, "ATR8 %.2f", a8 * 0.25);
-      C(t3 && t8 && t3->text == w3 && t8->text == w8 && t8->col == vrr::C_A8 && (t3->col == (a3 < a8 ? vrr::C_A3_LBL_DN : vrr::C_A3)), std::string("the values at the lines' right end: ") + w3 + " / " + w8); }
-    C(t3 && t8 && t3->x0 > (int)v2.X(n2) && readX0 > std::max(t3->x1, t8->x1) && !(t3->y0 < t8->y1 && t8->y0 < t3->y1), "the values right of the last candle, apart; the read right of them (read x " + std::to_string(readX0) + ")");
+    { bool atr = false; int readX0 = 1 << 30; for (const vrr::Prim& q : P) { if (q.text.find("ATR") != std::string::npos) atr = true; if (!q.fill && !q.line && (q.text == "Thrust" || q.text.find("PM") != std::string::npos || q.text.find("AM") != std::string::npos) && q.x0 > (int)v2.X(n2)) readX0 = std::min(readX0, q.x0); }
+      C(!atr && readX0 >= v2.readX && readX0 <= v2.readX + 4, "no ATR value on the pane; the read back at its own place right of the last candle (x " + std::to_string(readX0) + ", " + std::to_string(v2.readX) + ")"); }
     { bool thr = false, pic = false; for (const vrr::Prim& q : P) { if (q.text == "Thrust") thr = true; if (q.text == "PIC") pic = true; } C(thr && pic, "the info box as today: Thrust, PIC"); }
     // the letters: R right over the bar, B over R (10:18)
     { const int k = idx(E2, at(B, 10, 18)); const int x = (int)std::lround(v2.X(k)); const vrr::Prim* r = nullptr; const vrr::Prim* b = nullptr;
@@ -158,6 +153,6 @@ int main() {
     // reset clears everything
     { vrr::Engine Z = E; Z.reset(); C(Z.A3.empty() && Z.A8.empty() && Z.rv.empty() && Z.pUp.empty() && Z.zx.empty() && Z.zd == 0 && Z.eaN == 0 && Z.eaFirst == -1 && Z.rUp == -1, "reset clears the ATRs, the ZigZag and the R"); }
     // status
-    { const std::string s = vrr::statusText(E, "ES", "ESZ6", 180); C(s.find("\nRB,1.27.4 ") != std::string::npos && s.find("\nRBW,") != std::string::npos && s.find("VERSION,1.30.0") == 0, "status: VERSION 1.30.0 (RangeRLogic 1.2.0), the RB line and the last R / B bars"); }
+    { const std::string s = vrr::statusText(E, "ES", "ESZ6", 180); C(s.find("\nRB,1.27.4 ") != std::string::npos && s.find("\nRBW,") != std::string::npos && s.find("VERSION,1.31.0") == 0, "status: VERSION 1.31.0 (RangeRLogic 1.2.0), the RB line and the last R / B bars"); }
     std::printf("%s %d pass, %d fail\n", nf ? "FAILED" : "ALL PASS", np, nf); return nf ? 1 : 0;
 }

@@ -28,7 +28,8 @@
 
 namespace vrr {
 
-static const char* const VERSION = "1.30.0";   // (1.30.0, Rassul 2026-12-18 11:39 CT "i want to add 1 more thing about the universal trigger .. for bullish , price needs to close above the poc of the candle and vice versa for bearish", 12:1x "Skip the POC check" when not loaded, "Read it themselves"): the Range pane's R = RangeRLogic 1.2.0 - green R also closes at least a tick above the candle's own volume POC, red R below it; Engine::cpocAt (lsRangeRead reads IRT's candle POC, the last 2000 3-minute / 120 3-hour candles; not loaded = skipped)
+static const char* const VERSION = "1.31.0";   // (1.31.0, Rassul 2026-12-25 "get rid of the two atr lines", 2026-12-26 08:53 CT "did you remove the two atr lines from the range , the blue and white lines"): the Range pane no longer draws the ATR 3 / ATR 8 lines and their two values; the bars, their colours and the R are unchanged
+// was static const char* const VERSION = "1.30.0";   // (1.30.0, Rassul 2026-12-18 11:39 CT "i want to add 1 more thing about the universal trigger .. for bullish , price needs to close above the poc of the candle and vice versa for bearish", 12:1x "Skip the POC check" when not loaded, "Read it themselves"): the Range pane's R = RangeRLogic 1.2.0 - green R also closes at least a tick above the candle's own volume POC, red R below it; Engine::cpocAt (lsRangeRead reads IRT's candle POC, the last 2000 3-minute / 120 3-hour candles; not loaded = skipped)
 // was static const char* const VERSION = "1.29.0";   // (1.29.0, Rassul 2026-12-18 09:55-10:01 CT "the trigger looks for expansion after contraction from a pivot and confirms with a strong close", "we will use this as a universal trigger") no change here: the Range pane's R is RangeRLogic 1.1.0 (contraction may be a smaller candle before)
 // was static const char* const VERSION = "1.28.0";   // (1.28.0, Rassul 2026-12-17 21:52-22:00 CT "i want the volume bars to only be colored when ther is a pivot or within 2 bars and meets the volume thresholds and only then have the BV max number", "i am trying to color the stop run bar", "only color 99+ bars", stop-run-volume-bars-mockup.html, "build"): the Volume pane colours only the stop-run bar of each ZigZag pivot (the pivot candle or one of the 2 before it, BVMax 99+, the biggest volume) and (22:02 "color the stop run bars too") Price Wave's SR / SRc candles (LRA_SRT_), in the candle's colour (22:06 "the color should match the bar color"), its BVMax on it; every other bar grey, no number, no letter. The Range pane is unchanged
 // was static const char* const VERSION = "1.27.4";   // (1.27.4, Rassul 2026-12-12 18:18 CT "on the range , remove the breakout B , we will only look for R reversals"): B_ON false - no B bar (colour or letter); only the R
@@ -87,7 +88,6 @@ enum HlKind { HL_BO = 1, HL_PBREV = 2, HL_COBREV = 3 };
 static const int EA_FAST = rgr::EA_FAST, EA_SLOW = rgr::EA_SLOW, ZZ_REV = rgr::ZZ_REV, SCAN_B = 1000;   // the ATR lengths; the ZigZag's 3 bars (swc REV_BARS) - (1.27.3) from RangeRLogic.h; bars looked back for an earlier B of the same pivot
 static const bool B_ON = false;   // (1.27.4) the B bars (lsBreakout's BO / BD with the range test): off - "we will only look for R reversals"
 static const int R_MAX_BARS = rgr::R_MAX_BARS; static const double R_MAX_ATR = rgr::R_MAX_ATR;   // (1.27.2) an R: within 4 candles INCLUDING the pivot candle = at most 3 after it (1.27.1 allowed 4 after); its low within 1 x ATR 8 (on the R candle) of the pivot low (red: its high within 1 x ATR 8 of the pivot high)
-static const unsigned C_A3 = 0x0022D3EE, C_A3_DN = 0x004A4F5A, C_A8 = 0x00FFFFFF, C_A3_LBL_DN = 0x009CA3AF;   // ATR 3 cyan / dark grey while below ATR 8; ATR 8 white; (review) the ATR 3 value in light grey while below ATR 8 (dark grey text was unreadable)
 struct Hl { int dir = 0, kind = 0; };
 inline std::vector<std::string> hlSplit(const std::string& l, char sep, size_t maxN) {
     std::vector<std::string> f; size_t p = 0;
@@ -501,8 +501,7 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
     const double fv = form ? E.valueOf(*form) : 0.0;
     const int a = std::max(0, v.first), z = std::min(n - 1 + (form ? 1 : 0), v.last);
     auto valAt = [&](int i) { return i < n ? E.V[(size_t)i] : fv; };
-    double mx = 0; for (int i = a; i <= z; ++i) { if (lbox && v.X(i) + v.bw / 2.0 > bxL - 1) continue; mx = std::max(mx, valAt(i));
-        double a3 = 0, a8 = 0; if (E.mode == RANGE && E.lineAt(i, form, a3, a8)) mx = std::max(mx, std::max(a3, a8)); }   // (1.27.0) the ATR lines fit the pane too
+    double mx = 0; for (int i = a; i <= z; ++i) { if (lbox && v.X(i) + v.bw / 2.0 > bxL - 1) continue; mx = std::max(mx, valAt(i)); }
     const int hw = std::max(1, (int)(v.bw * 0.8) / 2);
     std::vector<Prim> DT, TX;   // (1.27.0) the dots and the texts of the bars, drawn after the ATR lines (bars - lines - dots - texts)
     if (mx > 0 && v.b - top >= 4) for (int i = a; i <= z; ++i) {
@@ -543,22 +542,6 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         if (E.mode == VOL) { if (srv) put(fm(E.S[(size_t)i].mx()), C_TXT, false); }   // (1.28.0) the number on the stop-run bar only
         else if (i < n && E.S[(size_t)i].mx() >= ((mk.code == MK_BK || mk.code == MK_SW || mk.code == MK_AR) ? SHOW_MIN_LV : SHOW_MIN)) put(fm(E.S[(size_t)i].mx()), C_TXT, false);          // closed bars only: decided once; (1.8.0) a Bk / Sw bar from 10 up
         if (mk.code >= MK_P && !(rR && rB)) put(mk.code == MK_SW ? (mk.dir > 0 ? "VOB" : "VOT") : mkText(mk.code), mkCol, true);   // (1.27.0) at most 2 letters: none when the bar has R and B   /* (1.16.0, Rassul 2026-11-25 14:28-14:29 CT "relabel sweep to VOB (volume off the bottom) and VOT (Volume off the top)") was "Sw" */                                          // (1.3.0) the ONE code of a marked bar, in its colour
-    }
-    // (1.27.0) ATR 8 (white) then ATR 3 (cyan; dark grey where it is below ATR 8) over the bars; their ends for the labels
-    int lnX = -1; double ln3 = 0, ln8 = 0; unsigned ln3c = C_A3;
-    if (E.mode == RANGE && mx > 0 && v.b - top >= 4) {
-        auto yOf = [&](double val) { return v.b - std::max(1, (int)std::lround(std::max(0.0, std::min(val, mx)) / mx * (v.b - top))); };
-        std::vector<Prim> L3;   // (review) every ATR 8 segment first, then every ATR 3 segment over them
-        auto seg = [&](int xa, int ya, int xb, int yb, unsigned c) { Prim q; q.line = true; q.x0 = xa; q.y0 = ya; q.x1 = xb; q.y1 = yb; q.col = c; (c == C_A8 ? P : L3).push_back(q); };
-        bool have = false; int px = 0; double p3 = 0, p8 = 0;
-        for (int i = a; i <= z; ++i) {
-            double a3 = 0, a8 = 0; const int xi = (int)std::lround(v.X(i));
-            if (!E.lineAt(i, form, a3, a8) || xi - hw < v.l || xi + hw > v.r || (lbox && xi + hw > bxL - 1)) { have = false; continue; }
-            const unsigned c3 = a3 < a8 ? C_A3_DN : C_A3;
-            if (have) { seg(px, yOf(p8), xi, yOf(a8), C_A8); seg(px, yOf(p3), xi, yOf(a3), c3); }
-            have = true; px = xi; p3 = a3; p8 = a8; lnX = xi; ln3 = a3; ln8 = a8; ln3c = c3;
-        }
-        P.insert(P.end(), L3.begin(), L3.end());
     }
     P.insert(P.end(), DT.begin(), DT.end()); P.insert(P.end(), TX.begin(), TX.end());
     bool newRead = false;
@@ -609,29 +592,6 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
             int wk = 0, wa2 = 0, wb2 = 0; for (const vrd::Row& r : o.rows) { wk = std::max(wk, tw(r.lab)); wa2 = std::max(wa2, tw(r.a)); wb2 = std::max(wb2, tw(r.b)); }
             const int dataW = o.rows.empty() ? 0 : wk + 12 + wa2 + 14 + wb2;
             int x0 = v.readX; spt::Cols cl = spt::cols(v.r - x0 - 4, dataW, headW);
-            // (1.27.0) the ATR 3 / ATR 8 values right of the lines' ends; the read moves right to make room - only while it keeps both its columns
-            if (E.mode == RANGE && lnX >= 0 && cl.dataOn && fit >= 1) {
-                const int dec = vrd::decOf(E.tick); char b3[48], b8[48];
-                std::snprintf(b3, sizeof b3, "ATR3 %.*f", dec, ln3 * (E.tick > 0 ? E.tick : 1.0)); std::snprintf(b8, sizeof b8, "ATR8 %.*f", dec, ln8 * (E.tick > 0 ? E.tick : 1.0));
-                const int w3 = tw(b3), w8 = tw(b8);
-                std::string tpl = "ATR3 " + std::string((size_t)std::max(2, (int)std::to_string((long long)(std::max(ln3, ln8) * (E.tick > 0 ? E.tick : 1.0))).size()), '0') + (dec > 0 ? "." + std::string((size_t)dec, '0') : std::string());
-                const int lw0 = std::max(std::max(w3, w8), tw(tpl));   // (review) the room from a fixed template: the read does not jitter as the live value changes digits
-                int lx = lnX + hw + 4;   // clear of the last bar's own letters / number
-                for (const Prim& q : P) if (!q.text.empty() && q.x1 + 3 > lx && q.x0 < lx + lw0 && q.x0 <= lnX + hw) lx = q.x1 + 3;
-                const int need = std::max(0, lx + lw0 + 8 - x0);
-                const spt::Cols c2 = spt::cols(v.r - (x0 + need) - 4, dataW, headW);
-                if (c2.dataOn && lx >= v.l && lx + lw0 <= v.r) {
-                    x0 += need; cl = c2;
-                    auto yOfL = [&](double val) { return v.b - std::max(1, (int)std::lround(std::max(0.0, std::min(val, mx)) / mx * (v.b - top))); };
-                    int y3 = yOfL(ln3) - th / 2, y8 = yOfL(ln8) - th / 2;
-                    int* hi = y3 <= y8 ? &y3 : &y8; int* lo = y3 <= y8 ? &y8 : &y3;   // the upper label / the lower one, at least a row apart
-                    if (*lo - *hi < th + 1) *lo = *hi + th + 1;
-                    if (*lo + th > v.b) { *lo = v.b - th; *hi = std::min(*hi, *lo - th - 1); }
-                    if (*hi < v.t) { *hi = v.t; *lo = std::max(*lo, *hi + th + 1); }
-                    if (*lo + th <= v.b && *hi >= v.t) {
-                        Prim t8; t8.text = b8; t8.col = C_A8; t8.bold = true; t8.x0 = lx; t8.x1 = lx + w8; t8.y0 = y8; t8.y1 = y8 + th; P.push_back(t8);
-                        Prim t3; t3.text = b3; t3.col = ln3c == C_A3_DN ? C_A3_LBL_DN : ln3c; t3.bold = true; t3.x0 = lx; t3.x1 = lx + w3; t3.y0 = y3; t3.y1 = y3 + th; P.push_back(t3); } }
-            }
             if (fit >= 1 && cl.leftW > 0) {
                 newRead = true;
                 auto put2 = [&](const std::string& t, int xx2, int y, unsigned col, bool bold) { if (t.empty()) return 0; Prim q; q.bold = bold; q.text = t; q.col = col; q.x0 = xx2; q.x1 = xx2 + tw(t); q.y0 = y; q.y1 = y + rh; P.push_back(q); return tw(t); };
