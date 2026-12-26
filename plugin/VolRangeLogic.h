@@ -28,7 +28,8 @@
 
 namespace vrr {
 
-static const char* const VERSION = "1.32.0";   // (1.32.0, Rassul 2026-12-26 09:06 CT "on the vol indicator, create a strip on top that indicates the vol increalse vo/vo.1  with one decimal like 1.2", 09:07 "add as strop on top of range that takes the current range and divides it by the atr  also", 09:19 "make the font smaller", 09:20 / 09:21 "badge it if it is 1.2 or more" (both), volume_range_strips_both_fit.html): the strip on top of both panes
+static const char* const VERSION = "1.33.0";   // (1.33.0, Rassul 2026-12-26 10:00 CT "instead of coloring a bar with an R , we will color a range bar green when it has a badge on price and volume and its low is below a dnpivot high and close above its poc or red when its vice versa", 10:02 "the bar indicates demand (or supply )coming from a pullback", 10:03 "also only 1 green bar per pivot", range_bar_new_color_fit.html): RangeRLogic 1.6.0; no R letter; a coloured bar's read says "Demand / Supply on the pullback"
+// was static const char* const VERSION = "1.32.0";   // (1.32.0, Rassul 2026-12-26 09:06 CT "on the vol indicator, create a strip on top that indicates the vol increalse vo/vo.1  with one decimal like 1.2", 09:07 "add as strop on top of range that takes the current range and divides it by the atr  also", 09:19 "make the font smaller", 09:20 / 09:21 "badge it if it is 1.2 or more" (both), volume_range_strips_both_fit.html): the strip on top of both panes
 // was static const char* const VERSION = "1.31.0";   // (1.31.0, Rassul 2026-12-25 "get rid of the two atr lines", 2026-12-26 08:53 CT "did you remove the two atr lines from the range , the blue and white lines"): the Range pane no longer draws the ATR 3 / ATR 8 lines and their two values; the bars, their colours and the R are unchanged
 // was static const char* const VERSION = "1.30.0";   // (1.30.0, Rassul 2026-12-18 11:39 CT "i want to add 1 more thing about the universal trigger .. for bullish , price needs to close above the poc of the candle and vice versa for bearish", 12:1x "Skip the POC check" when not loaded, "Read it themselves"): the Range pane's R = RangeRLogic 1.2.0 - green R also closes at least a tick above the candle's own volume POC, red R below it; Engine::cpocAt (lsRangeRead reads IRT's candle POC, the last 2000 3-minute / 120 3-hour candles; not loaded = skipped)
 // was static const char* const VERSION = "1.29.0";   // (1.29.0, Rassul 2026-12-18 09:55-10:01 CT "the trigger looks for expansion after contraction from a pivot and confirms with a strong close", "we will use this as a universal trigger") no change here: the Range pane's R is RangeRLogic 1.1.0 (contraction may be a smaller candle before)
@@ -323,6 +324,7 @@ struct Engine : rgr::State {   // (1.27.3) the R state (A3, A8, pUp, pDn, rv, th
     // (1.27.0) the range test of closed bar i: its range bigger than the bar before's and above ATR 3; ATR 3 above ATR 8 after being below it on the bar before
     struct Acc { const Engine& E; int size() const { return (int)E.V.size(); } double v(int i) const { return E.V[(size_t)i]; } double h(int i) const { return E.Hh[(size_t)i]; }   // (1.27.3) the bars as RangeRLogic.h reads them
         double l(int i) const { return E.Ll[(size_t)i]; } double o(int i) const { return E.Oo[(size_t)i]; } double c(int i) const { return E.Cc[(size_t)i]; } bool dead(int i) const { return E.deadBar(i); }
+        double vol(int i) const { return E.Vol[(size_t)i]; }   // (1.33.0) the trigger's volume ratio
         double poc(int i) const { return E.cpocAt ? E.cpocAt(i) : NAN; } };   // (1.30.0) the trigger's 6th condition: the candle's volume POC (NAN = not loaded = skipped)
     std::function<double(int)> cpocAt;   // (1.30.0) the host's reader of candle i's volume POC (lsRangeRead: IRT's volume at price), kept across reset
     bool rangeTest(int i) const { return rgr::rangeTest(*this, Acc{ *this }, i); }   // (1.27.3) RangeRLogic.h; rAt (the R decided at the bar's close) is rgr::State's
@@ -474,8 +476,8 @@ inline bool dotAfterRly(long long t, int d, const std::vector<std::array<long lo
 static const unsigned C_UP = 0x0022C55E, C_DN = 0x00EF4444, C_TXT = 0x00FFFFFF, C_BOXBG = 0x000D0D0D, C_BOXLN = 0x00888888;   // 0x00RRGGBB
 static const int BOX_W = 92, BOX_PAD = 3;
 // (1.32.0) the strip: one number a bar with one decimal, a box in the candle's colour from STRIP_BOX up (as printed), white from 1.0, grey under it
-static const int STRIP_H = 14; static const double STRIP_BOX = 1.2; static const unsigned C_STRIP_LO = 0x007A8494, C_STRIP_ON = 0x00000000;
-inline double stripPrinted(double r) { return r < 9.95 ? std::floor(r * 10 + 0.5) / 10 : std::min(99.0, std::floor(r + 0.5)); }
+static const int STRIP_H = 14; static const double STRIP_BOX = rgr::BOX_X; static const unsigned C_STRIP_LO = 0x007A8494, C_STRIP_ON = 0x00000000;
+inline double stripPrinted(double r) { return rgr::printed(r); }   // (1.33.0) RangeRLogic.h: the trigger reads the same printed number
 inline std::string stripText(double r) { char b[16]; const double q = stripPrinted(r); std::snprintf(b, sizeof b, q < 9.95 ? "%.1f" : "%.0f", q); return b; }
 static const unsigned C_LABEL = 0x0094A3B8, C_GOLD = 0x00F0C040;   // (1.9.0) the numbers column: grey labels, a Max of 10+ in gold
 
@@ -553,11 +555,11 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
             }
             if (ok) { (E.mode == RANGE ? TX : P).push_back(t); yTop = t.y0; }   // (review) the Volume pane draws in the order it always did (texts between the bars)
         };
-        if (rR) put("R", rR > 0 ? C_UP : C_DN, true);   // (1.27.0) the letters right over the bar: R, then B on top
+        if (rR && !E.ds) put("R", rR > 0 ? C_UP : C_DN, true);   // (1.33.0) no letter any more: the colour says it   // (1.27.0) the letters right over the bar: R, then B on top
         if (rB) put("B", rB > 0 ? C_UP : C_DN, true);
         if (E.mode == VOL) { if (srv) put(fm(E.S[(size_t)i].mx()), C_TXT, false); }   // (1.28.0) the number on the stop-run bar only
         else if (i < n && E.S[(size_t)i].mx() >= ((mk.code == MK_BK || mk.code == MK_SW || mk.code == MK_AR) ? SHOW_MIN_LV : SHOW_MIN)) put(fm(E.S[(size_t)i].mx()), C_TXT, false);          // closed bars only: decided once; (1.8.0) a Bk / Sw bar from 10 up
-        if (mk.code >= MK_P && !(rR && rB)) put(mk.code == MK_SW ? (mk.dir > 0 ? "VOB" : "VOT") : mkText(mk.code), mkCol, true);   // (1.27.0) at most 2 letters: none when the bar has R and B   /* (1.16.0, Rassul 2026-11-25 14:28-14:29 CT "relabel sweep to VOB (volume off the bottom) and VOT (Volume off the top)") was "Sw" */                                          // (1.3.0) the ONE code of a marked bar, in its colour
+        if (mk.code >= MK_P && !(rR && rB && !E.ds)) put(mk.code == MK_SW ? (mk.dir > 0 ? "VOB" : "VOT") : mkText(mk.code), mkCol, true);   // (1.27.0) at most 2 letters: none when the bar has R and B   /* (1.16.0, Rassul 2026-11-25 14:28-14:29 CT "relabel sweep to VOB (volume off the bottom) and VOT (Volume off the top)") was "Sw" */                                          // (1.3.0) the ONE code of a marked bar, in its colour
     }
     P.insert(P.end(), DT.begin(), DT.end()); P.insert(P.end(), TX.begin(), TX.end());
     if (sh && z >= a) {   // (1.32.0) the strip: 8 points when every number fits over its bar, else 7, else only the boxed ones (the bigger of two that would touch)
@@ -599,6 +601,9 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
             if (x.tvOk && x.tv.kind == 1) for (int j = at - 1; j >= 0 && j >= at - 12; --j) { const auto tj = E.tv.find(E.T[(size_t)j]); if (tj != E.tv.end() && tj->second.kind == 1 && tj->second.end == x.tv.end) { x.again = true; break; } }
             { std::vector<const tvr::Row*> rows; for (int j = at; j >= 0 && j >= at - 30; --j) { const auto tj = E.tv.find(E.T[(size_t)j]); rows.push_back(tj == E.tv.end() ? nullptr : &tj->second); if (!rows.back()) break; } vrd::leadOf(rows, x); } }
         vrd::Out o = (!onForm && E.deadBar(at)) ? vrd::Out() : (E.mode == VOL ? vrd::volPlain(x, vrd::volumeRead(x)) : vrd::toPlain(vrd::rangeRead(x), true));   // (1.12.0) the Volume read: how much / orders / icebergs, no verdict (VRRead 1.3.0)
+        if (o.ok && !onForm && E.mode == RANGE && E.ds) { const int ds = E.rAt(at);   // (1.33.0, 10:02 CT "the bar indicates demand (or supply )coming from a pullback") a coloured bar's read says so; the sentence on its shape stays
+            if (ds) { if (o.verdict == -ds) o.ex.clear();   /* (review) a sentence for the other side ("Buyers rejected the new low." under a red bar) is left out */ o.verdict = ds; o.head = ds > 0 ? "Demand on the pullback" : "Supply on the pullback"; const std::string w = ds > 0 ? "Watch: holds above this candle's low -> buyers stay in control." : "Watch: stays under this candle's high -> sellers stay in control.";
+                if (o.ex.size() >= 2) o.ex.back() = w; else o.ex.push_back(w); } }
         // (1.9.0, Rassul 2026-11-19 18:31-18:35 CT "those info boxes for the range and vol are missing. add them back", "ok but color so it looks nice. build")
         // the numbers next to the read again, in his 11-14 order - Max on top, the consecutive count, green, red; the other colour's row shows "-"
         if (o.ok) { const std::string pr = E.mode == VOL ? "BV" : "BR"; const bool dead = !onForm && E.deadBar(at);
@@ -712,7 +717,11 @@ inline std::string statusText(const Engine& E, const std::string& mkt, const std
             if ((r || q) && shown < 6) { ++shown; lastRb = "RBW," + std::to_string(E.T[(size_t)i]) + "," + std::to_string(i < (int)E.LT.size() ? E.LT[(size_t)i] : 0) + "," + (r ? "R" : "") + (q ? "B" : "") + "," + ((r ? r : q) > 0 ? "G" : "R") + "\n" + lastRb; } }
         char z[512]; std::snprintf(z, sizeof z, "RB,1.27.4 grey bars; R only (no B since 1.27.4) after the range test (range > the bar before's and > ATR 3; ATR 3 just crossed above ATR 8); R within 4 candles (the pivot included) and 1 ATR 8 of its pivot and closing past the prior candle's high / low,R green %d,R red %d,B green %d,B red %d,ATR3 %.2f,ATR8 %.2f ticks,ZigZag %s\n",
             rg, rr, bg, br, E.A3.empty() ? 0.0 : E.A3.back(), E.A8.empty() ? 0.0 : E.A8.back(), E.zd > 0 ? "up-leg" : E.zd < 0 ? "down-leg" : "none");
-        o += z; o += lastRb; }
+        if (!E.ds) { o += z; o += lastRb; }
+        else { std::string ld; int sh = 0; const Engine::Acc ac{ E };   // (1.33.0) the coloured bars = the trigger
+            for (int i = n - 1; i >= 1 && sh < 6; --i) { const int d = E.rAt(i); if (!d) continue; ++sh; const int pv = d > 0 ? E.pUp[(size_t)i] : E.pDn[(size_t)i];
+                std::snprintf(b, sizeof b, "DSW,%lld,%lld,%s,vol %.1f,range %.1f,pivot %lld\n", E.T[(size_t)i], i < (int)E.LT.size() ? E.LT[(size_t)i] : 0LL, d > 0 ? "G" : "R", stripPrinted(rgr::volRatio(ac, i)), stripPrinted(rgr::rangeRatio(E, ac, i)), pv >= 0 ? E.T[(size_t)pv] : 0LL); ld = b + ld; }
+            o += "DS,RangeRLogic " + std::string(rgr::VERSION) + " the coloured bars = demand / supply on a pullback = the Buy / Sell trigger: both strips boxed (1.2+); the candle's colour; low under the last down pivot candle's high; close above its own POC (not loaded = skipped); the first of its pivot; red = the mirror,green " + std::to_string(rg) + ",red " + std::to_string(rr) + "\n" + ld; } }
     for (int i = std::max(0, n - 5); i < n; ++i) { const Stat& s = E.S[(size_t)i]; std::snprintf(b, sizeof b, "LAST,%lld,%s,%.10g,%sMax=%s,%s=%s,%s%s=%s\n", E.T[(size_t)i], s.green ? "G" : "R", E.V[(size_t)i], pre.c_str(), fm(s.mx()).c_str(), pre.c_str(), fm(s.all).c_str(), pre.c_str(), s.green ? "G" : "R", fm(s.same).c_str()); o += b; }
     return o;
 }

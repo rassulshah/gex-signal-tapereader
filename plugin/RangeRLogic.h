@@ -1,5 +1,16 @@
-// RangeRLogic.h 1.5.0 (2026-12-24 19:32 CT: the close past the candle's own POC is required again; 1.4.0 2026-12-21 04:42 CT: THE UNIVERSAL TRIGGER = a green candle closing above the prior candle's high, at the pivot - no expansion, no POC; 1.3.0 2026-12-18 18:42 CT: contraction no longer required; 1.2.0 11:39 CT: 6 CLOSE PAST THE CANDLE POC; 1.1.0 the universal trigger - contraction may be a smaller candle; 1.0.0 2026-12-12) - THE RANGE READ R, one copy shared by lsRangeRead / lsVolRead (VolRangeLogic 1.27.3+) and Price Wave
+// RangeRLogic.h 1.6.0 (2026-12-26 10:00 CT: THE TRIGGER = DEMAND / SUPPLY ON A PULLBACK, see right below; 1.5.0 2026-12-24 19:32 CT: the close past the candle's own POC is required again; 1.4.0 2026-12-21 04:42 CT: THE UNIVERSAL TRIGGER = a green candle closing above the prior candle's high, at the pivot - no expansion, no POC; 1.3.0 2026-12-18 18:42 CT: contraction no longer required; 1.2.0 11:39 CT: 6 CLOSE PAST THE CANDLE POC; 1.1.0 the universal trigger - contraction may be a smaller candle; 1.0.0 2026-12-12) - THE RANGE READ R, one copy shared by lsRangeRead / lsVolRead (VolRangeLogic 1.27.3+) and Price Wave
 // (SweepCobLogic 1.92.0+). SDK-free. Tests: tests_volrange/t_vr1270.cpp (the Range pane) and tests_sweepcob/t_rr192.cpp (Price Wave).
+//
+// (1.6.0, Rassul 2026-12-26 10:00 CT "instead of coloring a bar with an R , we will color a range bar green when it has a badge on price and volume and
+// its low is below a dnpivot high and close above its poc or red when its vice versa", 10:02 "the bar indicates demand (or supply )coming from a
+// pullback", 10:03 "also only 1 green bar per pivot", 10:04 "the green bar is the buy trigger and the red bar is the sell trigger"). THE TRIGGER NOW:
+//   GREEN / BUY: both strips have their box - the candle's volume at least 1.2 x the candle before's and its range at least 1.2 x ATR 8 (as it stood on the
+//                candle before), each as printed with one decimal; a green candle; its low under the high of the latest DOWN pivot candle; its close at least
+//                one tick above its own volume POC (not loaded = that check is skipped); the first such candle of that pivot.
+//   RED / SELL:  the mirror (red, high over the low of the latest UP pivot candle, close under its POC).
+//   Gone with it: the close past the prior candle, the 4 candles and the 1 x ATR 8 from the pivot. Decided at the candle's close, never repainted. Used by the Range
+//   pane's colours and Price Wave's Buy / Sell (State::rv); lsBreakout's and lsCobSignal's recorded Revs keep the 1.5.0 checks (they do not read rv).
+//   State::ds = false (tests) keeps the 1.5.0 rule described below.
 //
 // Rassul 2026-12-12 17:18 CT "require Price Waves R to have Range reads R" (17:2x: the blue dot with it, 3-minute charts only): Price Wave works
 // out the Range Read R itself with this code, so its R / blue dot needs a Range Read R on the same candle, same colour, even with no Range pane.
@@ -42,7 +53,13 @@
 
 namespace rgr {
 
-static const char* const VERSION = "1.5.0";   // 1.5.0 (Rassul 2026-12-24 19:32 CT "update R on the range to also include the condition of a close above the bars poc for bullish and vice versa."): the CANDLE-POC close is on again (POC_ON = true) - green closes at least one tick above the candle's own volume POC, red at least one tick below; not known = skipped; EXPANSION stays off
+static const char* const VERSION = "1.6.0";   // 1.6.0 (Rassul 2026-12-26 10:00 - 10:04 CT, range_bar_new_color_fit.html): the trigger = demand / supply on a pullback (the head of this file)
+#ifndef RGR_DS
+#define RGR_DS true
+#endif
+static const bool DS_ON = RGR_DS;         // (1.6.0) the new trigger; -DRGR_DS=false (tests of the 1.5.0 rule only)
+static const double BOX_X = 1.2;          // (1.6.0) a strip's box from here up, on the number as printed (one decimal)
+// was static const char* const VERSION = "1.5.0";   // 1.5.0 (Rassul 2026-12-24 19:32 CT "update R on the range to also include the condition of a close above the bars poc for bullish and vice versa."): the CANDLE-POC close is on again (POC_ON = true) - green closes at least one tick above the candle's own volume POC, red at least one tick below; not known = skipped; EXPANSION stays off
 static const bool EXPANSION_ON = false;   // (1.4.0) condition 1: the candle bigger than the one before and than ATR 3, ATR 3 over ATR 8 - off
 static const bool POC_ON = true;          // (1.5.0) condition 6: the close past the candle's own volume POC - on (asked only for a candle that passed the others)   // was false (1.4.0)
 // was static const char* const VERSION = "1.4.0";   // 1.4.0 (Rassul 2026-12-21 04:42 CT "update universal trigger to green bar , close above high and vice versa"): the trigger = colour + close past the prior candle's high / low at the pivot; EXPANSION and the CANDLE-POC close are off (EXPANSION_ON / POC_ON = false)
@@ -54,6 +71,7 @@ static const int EA_FAST = 3, EA_SLOW = 8, ZZ_REV = 3;   // the ATR lengths; the
 static const int R_MAX_BARS = 3; static const double R_MAX_ATR = 1.0;   // an R within 4 candles counting the pivot, within 1 x ATR 8 of the pivot low / high
 
 struct State {
+    bool ds = DS_ON;   // (1.6.0) kept across resetR; false (tests only) = the 1.5.0 rule
     std::vector<double> A3, A8; int eaN = 0, eaFirst = -1;    // per candle; a dead candle keeps the value before; eaN = live candles fed, eaFirst = the first one
     std::vector<int> pUp, pDn; std::vector<signed char> rv;   // per candle at its close: the latest down / up pivot (index, -1 none); the R (+1 / -1 / 0)
     std::vector<int> zx; int zd = 0, zStart = 0, zExt = 0, rUp = -1, rDn = -1;   // the ZigZag over the live candles (zx = their indexes); the pivot of the last green / red R
@@ -82,6 +100,19 @@ inline bool closePastPoc(double c, double poc, int d, double tick) {
     return d > 0 ? ct > pt : ct < pt;
 }
 template <class Acc> bool pocOk(const Acc& a, int i, int d, double tick) { return !POC_ON || closePastPoc(a.c(i), accPoc(a, i, 0), d, tick); }   // (1.4.0) switched off the POC is not even asked
+// (1.6.0) the two strips' numbers of candle i: its volume / the volume of the candle before; its range / ATR 8 as it stood on the candle before. NAN = none
+inline double printed(double r) { return r < 9.95 ? std::floor(r * 10 + 0.5) / 10 : std::min(99.0, std::floor(r + 0.5)); }
+inline bool boxed(double r) { return std::isfinite(r) && printed(r) >= BOX_X - 1e-9; }
+template <class Acc> auto accVol(const Acc& a, int i, int) -> decltype(a.vol(i)) { return a.vol(i); }
+template <class Acc> double accVol(const Acc&, int, long) { return NAN; }   // a host without volume: no trigger
+template <class Acc> double volRatio(const Acc& a, int i) {
+    if (i < 1 || i >= a.size() || a.dead(i) || a.dead(i - 1)) return NAN;
+    const double v = accVol(a, i, 0), b = accVol(a, i - 1, 0); return std::isfinite(v) && std::isfinite(b) && v >= 0 && b > 0 ? v / b : NAN;
+}
+template <class Acc> double rangeRatio(const State& s, const Acc& a, int i) {
+    const int k = i - 1; if (i < 1 || i >= a.size() || a.dead(i) || a.dead(k) || s.eaN <= 0 || s.eaFirst < 0 || k - s.eaFirst < EA_SLOW - 1 || k >= (int)s.A8.size()) return NAN;
+    const double v = a.v(i), b = s.A8[(size_t)k]; return std::isfinite(v) && std::isfinite(b) && v >= 0 && b > 0 ? v / b : NAN;   // both in whole ticks
+}
 template <class Acc> bool rangeTest(const State& s, const Acc& a, int i) {
     if (i < 1 || i >= a.size() || i >= (int)s.A3.size() || i >= (int)s.A8.size() || a.dead(i) || a.dead(i - 1)) return false;
     const size_t k = (size_t)i;
@@ -114,6 +145,10 @@ template <class Acc> void add(State& s, const Acc& a, double tick, bool dead, do
     int pu = -1, pd = -1; if (s.zd != 0) { pu = s.zx[(size_t)(s.zd > 0 ? s.zStart : s.zExt)]; pd = s.zx[(size_t)(s.zd < 0 ? s.zStart : s.zExt)]; }
     s.pUp.push_back(pu); s.pDn.push_back(pd);
     int r = 0;
+    if (s.ds) {   // (1.6.0) demand / supply on a pullback
+        const int d = a.c(i) > a.o(i) ? 1 : a.c(i) < a.o(i) ? -1 : 0, p = d > 0 ? pu : pd; int& used = d > 0 ? s.rUp : s.rDn;
+        if (d && p >= 0 && p != used && (d > 0 ? a.l(i) < a.h(p) : a.h(i) > a.l(p)) && boxed(rangeRatio(s, a, i)) && boxed(volRatio(a, i)) && pocOk(a, i, d, tick)) { r = d; used = p; }
+        s.rv.push_back((signed char)r); return; }
     if (rangeTest(s, a, i)) { const size_t k = (size_t)i;
         const double a8 = R_MAX_ATR * (tick > 0 ? s.A8[k] * tick : s.A8[k]) + 1e-9;   // 1 x ATR 8 on this candle, in price
         if (a.c(i) > a.o(i) && pu >= 0 && pu != s.rUp && a.l(i) < a.h(pu) && i - pu <= R_MAX_BARS && a.l(i) - a.l(pu) <= a8 && a.c(i) > a.h(i - 1) && pocOk(a, i, 1, tick)) { r = 1; s.rUp = pu; }

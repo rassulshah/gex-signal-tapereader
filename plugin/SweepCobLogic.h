@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.22.0";   // 2.22.0 (Rassul 2026-12-25 20:35 CT "can we use ratios that are based on waves from the same session because if it using 20 consecutive waves it will use smaller overnight waves which will make the am waves look very big with large ratios", 20:42 "ok") a wave's price ratio and volume ratio = the wave / the mean of the last 20 same-way waves of its own SESSION (Asia, London, the day session, after the close - zzd::sesPart; the days before included), so the Cob's 1.8x, the Rly's 1.0x and the tests go by it too; the 4-hour and daily charts keep the last 20 waves. (20:42 "i also want to go back to CBO not requiring the daily rotation and it would be displayed instead of BO") the first breakout after a key level sweep is a CBO / CBD whatever the daily chip says, on the chart and on the Signal row (CobBoxLogic 1.25.0); a Cob, a Rly and a stop run still need the daily
+static const char* const VERSION = "2.23.0";   // 2.23.0 (Rassul 2026-12-26 10:00 CT "we will color a range bar green when it has a badge on price and volume and its low is below a dnpivot high and close above its poc or red when its vice versa", 10:03 "also only 1 green bar per pivot", 10:04 "the green bar is the buy trigger and the red bar is the sell trigger"): RangeRLogic 1.6.0 - the Buy / Sell after a pullback test is the Range pane's coloured bar of that pivot (any candle until the next pivot, not only the first 4; the pullback still has to be deeper than half of the move on the 3-minute chart); the clean-sweep rule for a CBO / CBD (09:49) is in the code but OFF (SWEEP_CLEAN); 10:19 "i dont want to see buy or sell badges on the chart", 10:22 "however you can color the bar after a pb test badge", "by bar, i mean candle": no Buy / Sell badges and no dots, that candle is painted bright green / red from its close on
+// was static const char* const VERSION = "2.22.0";   // 2.22.0 (Rassul 2026-12-25 20:35 CT "can we use ratios that are based on waves from the same session because if it using 20 consecutive waves it will use smaller overnight waves which will make the am waves look very big with large ratios", 20:42 "ok") a wave's price ratio and volume ratio = the wave / the mean of the last 20 same-way waves of its own SESSION (Asia, London, the day session, after the close - zzd::sesPart; the days before included), so the Cob's 1.8x, the Rly's 1.0x and the tests go by it too; the 4-hour and daily charts keep the last 20 waves. (20:42 "i also want to go back to CBO not requiring the daily rotation and it would be displayed instead of BO") the first breakout after a key level sweep is a CBO / CBD whatever the daily chip says, on the chart and on the Signal row (CobBoxLogic 1.25.0); a Cob, a Rly and a stop run still need the daily
 // was static const char* const VERSION = "2.21.2";   // 2.21.2 (21:02 CT "i want to turn it back where CBO requires the Daily otherwise its just a BO") the 2.21.0 rule again: the first breakout after a sweep without the daily chip is a BO / BD. 2.21.1 (20:50 CT "lets turn it back for BO and CBO", picked "Undo tonight's rule 5") the first breakout after a sweep without the daily chip is not drawn again. 2.21.0 (Rassul 2026-12-24 20:16 CT "yes" to fixing the 4-hour key levels before the restart) a higher time frame chart takes ONH / ONL, LonHI / LonLO, AsiaHI / AsiaLO, PDH / PDL from the 3-minute chart of the same contract (KeyLvPost.h: LRA_KLV_<SYMBOL>, kept in SweepCob\\keylv-<SYMBOL>.txt) instead of from its own candles; a day the 3-minute chart never saw shows none of them; an overnight pivot names no level that was still being made. (20:23 CT "modify rule 5 to include It's the first breakout after that sweep") the first breakout after a key level sweep is a BO / BD when the daily chip is not its way (it was not drawn). Before:
 // was static const char* const VERSION = "2.20.0";   // 2.20.0 (Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") the 3-hour frame is 4 hours everywhere (aln::HTF_P): lsPriceWaveHTF on a 240-minute chart shows its pullback tests and posts its P / LPoc to the 3-minute chart ("4H P"), the timeline for lsCobSignal; R1 / R2 / S1 / S2 from 4-hour candles; the Buy / Sell / R after a test closes past its candle's own volume POC again (RangeRLogic 1.5.0, 19:32 CT "a close above the bars poc")
 // was static const char* const VERSION = "2.19.1";   // 2.19.1 (Rassul 2026-12-24 18:46 / 18:48 CT "we have rules for BO and BD that are differnt right", "yes.. take it off Boand BD"): a BO / BD goes by its own rules alone (the swing, the range, the VWAP or the hourly colour), the daily chip only for CBO / CBD, Cob, SR, Rly; 18:49 "remove stop runs from the signals, we will only have cob CBO and Rly there" (CobBoxLogic 1.23.0)
@@ -281,6 +282,7 @@ struct RAcc { const std::vector<Bar>& B; double tick;   // (1.92.0) the bars as 
     int size() const { return (int)B.size(); } double v(int i) const { return rgr::ticksOf(B[(size_t)i].h, B[(size_t)i].l, tick); }
     double h(int i) const { return B[(size_t)i].h; } double l(int i) const { return B[(size_t)i].l; } double o(int i) const { return B[(size_t)i].o; } double c(int i) const { return B[(size_t)i].c; }
     bool dead(int i) const { return B[(size_t)i].h == 0 && B[(size_t)i].l == 0 && B[(size_t)i].c == 0; }
+    double vol(int i) const { return B[(size_t)i].v; }   // (2.23.0) the trigger's volume ratio
     const std::function<double(int)>* pf = nullptr;   // (2.10.0) the candle's volume POC (the host's reader; NAN = not known): the trigger's 6th condition
     double poc(int i) const { return pf && *pf ? (*pf)(i) : NAN; } };
 struct Wave {
@@ -432,7 +434,7 @@ struct Engine {
         if (n < AVG_MIN) { s = 0; n = 0; for (double x : v) { s += x; ++n; } }
         return n > 0 && s > 0 ? s / n : 0;
     }
-    std::string sweptBy(const Wave& w) const {
+    std::string sweptBy(const Wave& w, int leg = -1) const {   // leg >= 0: a level counts only when nothing traded through it before that candle (the start of the last leg into the origin)
         const int p0 = w.s, p1 = w.e, j = w.conf; if (p0 < 0 || p1 <= p0 || j >= (int)B.size() || hs.size() != B.size()) return std::string();
         const int side = w.dir; const double eps = tick * 0.25;
         const double e0 = side > 0 ? B[(size_t)p0].l : B[(size_t)p0].h, e1 = side > 0 ? B[(size_t)p1].h : B[(size_t)p1].l, c1 = B[(size_t)p1].c;
@@ -451,7 +453,7 @@ struct Engine {
         int ps = -1;
         if (stopsRule) { int a = p0 - 1; while (a >= 0 && !(side > 0 ? B[(size_t)a].l < e0 - eps : B[(size_t)a].h > e0 + eps)) --a;
             ps = std::max(0, a + 1); double hb = side > 0 ? B[(size_t)ps].h : B[(size_t)ps].l;
-            for (int k = ps; k < p0; ++k) { const double x = side > 0 ? B[(size_t)k].h : B[(size_t)k].l; if (side > 0 ? x > hb : x < hb) { hb = x; ps = k; } } }
+            for (int k = ps; k < p0; ++k) { const double x = side > 0 ? B[(size_t)k].h : B[(size_t)k].l; if (side > 0 ? x > hb : x < hb) { hb = x; ps = k; } } if (leg >= 0) ps = leg; }
         if (side > 0) { if (!(h.dir >= 0 || e0 > h.ext + eps)) {      // the origin is the low of the 3-hour down swing
                 if (h.s1ok && through(h.s1) && cobs::stopsLeft(B, h.s1, 1, h.s1t, ps, tick)) add("S1");
                 if (h.s2ok && std::fabs(h.s2 - h.s1) > eps && through(h.s2) && cobs::stopsLeft(B, h.s2, 1, h.s2t, ps, tick)) add("S2"); } }
@@ -1032,15 +1034,23 @@ static const long long BRK_PIV_AGE = 6 * 3600;   // a pivot from the previous se
 inline std::string cobKey(const Wave& w);
 struct BrkTurn { int org = -1; std::string lv; };
 // the latest turn of side d, from the one that made the broken swing (wave k of V, ending at that swing) up to candle i, whose origin swept a key level; the wave holding candle i is cut there
+// (2.23.0) A CLEAN SWEEP (off, see SWEEP_CLEAN): a turn counts for the CBO / CBD only when (1) nothing had traded through the level before the last leg into that turn (the start of that leg on; a level formed
+// later counts from there) and (2) no candle after the turn, up to the break, went past the turn's extreme (then that sweep failed; an earlier one counts as long as its own extreme still stands)
+// OFF until he decides (2026-12-26): it takes away copper's Dec 18 9:21 CBO ONL, the example he approved on Dec 23 (the 9:09 low is the second time through ONL), as it does crude's Dec 24 10:09
+#ifndef SWC_SWEEP_CLEAN
+#define SWC_SWEEP_CLEAN 0
+#endif
+static const bool SWEEP_CLEAN = SWC_SWEEP_CLEAN != 0;
 inline BrkTurn brkTurn(const Engine& V, size_t k, int d, int i) {
     BrkTurn o; if (i < 1 || i >= (int)V.B.size()) return o;
-    for (size_t j = k; j < V.W.size() && V.W[j].s < i; ++j) { Wave q = V.W[j]; if (q.s < 0) continue;
+    for (size_t j = k; j < V.W.size() && V.W[j].s < i; ++j) { Wave q = V.W[j]; if (q.s < 0) continue; const int leg = q.dir != d ? q.s : j > 0 ? V.W[j - 1].s : -1;
         if (q.dir != d) { if (q.e < i) continue;   // (review 2) the leg against d still ran at candle i (it went on to a new extreme later): its extreme as it stood then is the turn
             int x = q.s + 1; for (int y = q.s + 2; y <= i; ++y) if (d > 0 ? V.B[(size_t)y].l < V.B[(size_t)x].l : V.B[(size_t)y].h > V.B[(size_t)x].h) x = y;
             if (x >= i) continue; q.dir = d; q.s = x; q.e = i + 1; q.conf = i; q.lv.clear(); }
         if (q.e > i) { q.e = q.s + 1; for (int x = q.s + 2; x <= i; ++x) if (d > 0 ? V.B[(size_t)x].h > V.B[(size_t)q.e].h : V.B[(size_t)x].l < V.B[(size_t)q.e].l) q.e = x; }
         if (q.conf < 0 || q.conf > i) q.conf = i;
-        q.lv = V.sweptBy(q); if (q.lv.empty()) continue; const std::string nm = cobKey(q); if (!nm.empty()) { o.org = q.s; o.lv = nm; } }
+        if (SWEEP_CLEAN) { bool past = false; for (int x = q.s + 1; x <= i && !past; ++x) past = d > 0 ? V.B[(size_t)x].l < V.B[(size_t)q.s].l : V.B[(size_t)x].h > V.B[(size_t)q.s].h; if (past) continue; }   // the sweep's extreme was taken out: that sweep failed; (review) an earlier turn whose own extreme still stands keeps its place
+        q.lv = V.sweptBy(q, SWEEP_CLEAN ? leg : -1); if (q.lv.empty()) continue; const std::string nm = cobKey(q); if (!nm.empty()) { o.org = q.s; o.lv = nm; } }
     return o; }
 inline Engine liveView(const Engine& E, const Bar* form);
 // E = the closed candles, V = their live view (its waves; none = made here)
@@ -1401,9 +1411,17 @@ inline bool trigR(const Engine& T, int q, int d, int pv) {
     if (q < 0 || q >= (int)T.rr.rv.size() || q >= (int)T.rr.pUp.size() || q >= (int)T.rr.pDn.size() || T.rr.rAt(q) != d) return false;
     return (d > 0 ? T.rr.pUp[(size_t)q] : T.rr.pDn[(size_t)q]) == pv;
 }
+// (2.23.0) candle q still has pv as its latest pivot on side d (the trigger has no 4-candle limit any more: a test pivot's look ends when a newer pivot takes over)
+inline bool trigPivot(const Engine& T, int q, int d, int pv) { const std::vector<int>& P = d > 0 ? T.rr.pUp : T.rr.pDn; return q >= 0 && q < (int)P.size() && P[(size_t)q] == pv; }
 // (2.17.0, Rassul 2026-12-23 15:11 CT "Regarding the universal trigger, I want to put it in the candle also but only when there is a pullback test that is deeper than 50 percent") the
 // Buy / Sell and its dot on the 3-minute chart: the tested pullback's extreme gave back more than this share of the Rly / Cob / BO wave (0 = any test, as 2.11.0 - 2.16.1)
 static const double BS_DEEP = 0.50;
+// (2.23.0, Rassul 2026-12-26 10:19 CT "i dont want to see buy or sell badges on the chart") the Buy / Sell badges are not drawn on any chart (the trigger = the Range pane's green / red bar); -DSWC_BS_BADGE=1: tests of the old badges
+#ifndef SWC_BS_BADGE
+#define SWC_BS_BADGE 0
+#endif
+static const bool BS_BADGE = SWC_BS_BADGE != 0;
+static const bool TRIG_CANDLE = !BS_BADGE;   // (2.23.0, 10:22 CT) the trigger candle painted green / red in place of the badge and of the dot
 inline void markRev(Engine& T) {
     const int n = (int)T.B.size(); for (Wave& w : T.W) w.rev = -1;
     std::set<int> usedR;
@@ -1425,7 +1443,9 @@ inline void markRev(Engine& T) {
             const int pv = p.e; const Bar& pb = T.B[(size_t)pv];
             int nextPv = n; for (size_t wj = j + 1; wj < T.W.size(); ++wj) { const Wave& q = T.W[wj];
                 if (q.dir == p.dir && (q.tst || q.bkt || q.toi || q.tpoc || q.tlpoc) && q.e > pv) { nextPv = q.e; break; } }   // the next test pivot of the same side (this Rly's or a newer one's) owns its own R; an opposite Rly / Cob ends the look in oppRlyBy (1.87.0 review: no stop at a newer same-side Rly here)
-            for (int q = pv; q < n && q <= pv + REV_LOOK && q < nextPv && (r.cut < 0 || q <= r.cut); ++q) { const Bar& b = T.B[(size_t)q];   // (1.91.0 review) not past the limit
+            const bool ds = T.rrGate && T.rr.ds;   // (2.23.0)
+            for (int q = pv; q < n && (ds || q <= pv + REV_LOOK) && q < nextPv && (r.cut < 0 || q <= r.cut); ++q) { const Bar& b = T.B[(size_t)q];   // (1.91.0 review) not past the limit
+                if (ds && q > pv && !trigPivot(T, q, d, pv)) break;     // (2.23.0) a newer pivot
                 if (q > pv && (up ? b.l < pb.l : b.h > pb.h)) break;    // traded past the pivot: the pullback went on
                 if (q > pv && (up ? b.c < org : b.c > org)) break;      // closed past the origin
                 if (oppRlyBy(T, d, pv, q)) break;
@@ -1938,10 +1958,16 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             const long long tg = parCob ? E.B[(size_t)E.W[(size_t)par].e].t : E.B[(size_t)w.rev].t;   // (2.0.9 review H2) the R of a Cob's pullback: judged at its Cob
             if (!g(tg, -w.dir)) continue; }   // (2.16.0) a BO / BD has no gate of its own   // (2.0.0); (2.0.3) a BO / BD's R: that BO / BD in sync too
         const int d = -w.dir; const Bar& b = E.B[(size_t)w.rev]; const std::string s2 = d > 0 ? "Buy" : "Sell";   // (2.11.0, Rassul 2026-12-18 15:01-15:06 CT "If it is there put a compact buy badge on top of the candle", "Same with sell", "Yes" to buy-sell-badge-mockup.html) was "R"
-        {   const int xm = (int)std::lround(v.X(w.rev)), ym = (int)std::lround(v.Y((b.h + b.l) / 2.0)), rr = std::max(2, std::min(4, v.bw / 2));
+        if (TRIG_CANDLE) {   // (2.23.0, 10:22 CT "however you can color the bar after a pb test badge", "by bar, i mean candle") the trigger candle after a pullback test, painted over: bright green (buy) / red (sell), wick and body, from its close on (as the Range bar)
+            if (w.rev >= (int)E0.B.size()) continue;   // still forming
+            const int xm = (int)std::lround(v.X(w.rev)), hw = v.bw < 3 ? 0 : std::max(1, (v.bw - 3) / 2), yh = (int)std::lround(v.Y(b.h)), yl = (int)std::lround(v.Y(b.l)), ya = (int)std::lround(v.Y(std::max(b.o, b.c))), yb = std::max(ya + 1, (int)std::lround(v.Y(std::min(b.o, b.c))));
+            Prim o; o.k = 0; o.col = d > 0 ? C_UP : C_DN; o.bar = w.rev; o.x0 = o.x1 = xm; if (v.bw >= 9) o.x1 = xm + 1; o.y0 = yh; o.y1 = std::max(yh, yl); dots.push_back(o);
+            o.x0 = xm - hw; o.x1 = xm + hw + (v.bw >= 9 ? 1 : 0); o.y0 = ya; o.y1 = yb; dots.push_back(o); }
+        else {   const int xm = (int)std::lround(v.X(w.rev)), ym = (int)std::lround(v.Y((b.h + b.l) / 2.0)), rr = std::max(2, std::min(4, v.bw / 2));
             if (ym - rr >= v.t && ym + rr <= v.b && xm - rr >= v.l && xm + rr <= v.r) {
                 if (d < 0) { Prim o; o.k = 5; o.col = 0x00FFFFFF; o.x0 = xm - rr - 1; o.x1 = xm + rr + 1; o.y0 = ym - rr - 1; o.y1 = ym + rr + 1; o.bar = w.rev; dots.push_back(o); }   // a white ring: the red dot reads on a red candle
                 Prim o; o.k = 5; o.col = d > 0 ? 0x0022D3EE : C_DN; o.x0 = xm - rr; o.x1 = xm + rr; o.y0 = ym - rr; o.y1 = ym + rr; o.bar = w.rev; dots.push_back(o); } }   // (1.23.0, Rassul 23:23 CT "shorten the Rev to just R") was "Rev"
+        if (!BS_BADGE) continue;   // (2.23.0) the dot in the candle only
         const int bw2 = v.textW(s2) + BADGE_PAD;
         Prim f; f.k = 0; f.col = d > 0 ? C_UP : C_DN; const int xc = (int)std::lround(v.X(w.rev)); f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = w.rev;
         int edge = d > 0 ? (int)std::lround(v.Y(b.h)) - 3 : (int)std::lround(v.Y(b.l)) + 3; bool ok = false;
@@ -2108,6 +2134,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             Prim g2 = g1; g2.s = l2; g2.col = 0x00FFFFFF; g2.plain = true; g2.sub2 = true; g2.y0 = f.y0 + rowH; g2.y1 = f.y1;   // (1.75.0) line 2 white
             bLetters.push_back(g1); bLetters.push_back(g2); }
         bBoxes.insert(bBoxes.end(), stp.begin(), stp.end()); }
+    if (TRIG_CANDLE) { P.insert(P.end(), dots.begin(), dots.end()); dots.clear(); }   // (2.23.0 review) the painted candle under every badge and number
     P.insert(P.end(), badges.begin(), badges.end());
     P.insert(P.end(), tx.begin(), tx.end());
     P.insert(P.end(), bBoxes.begin(), bBoxes.end());   // (1.20.0) the B badge boxes, under their text
@@ -2434,7 +2461,9 @@ struct DtMark { int i = -1, j = -1, dir = 0; long long pt = 0, tt = 0; double d 
 inline bool dtTrigger(const Engine& D, const std::map<long long, double>& dl, int i, bool bull, int nClosed, DtMark& m) {
     if (i < 0 || i >= nClosed || nClosed > (int)D.B.size()) return false;
     const Bar& pv = D.B[(size_t)i];
-    for (int j = i; j <= i + DT_LOOK && j < nClosed; ++j) {
+    const bool ds = D.rrGate && D.rr.ds;   // (2.23.0) no 4-candle limit: until a newer pivot
+    for (int j = i; (ds || j <= i + DT_LOOK) && j < nClosed; ++j) {
+        if (ds && j > i && !trigPivot(D, j, bull ? 1 : -1, i)) return false;
         const Bar& b = D.B[(size_t)j];
         if (j > i && (bull ? b.l < pv.l : b.h > pv.h)) return false;   // the pivot extreme taken out first
         // (2.9.0, Rassul 2026-12-18 10:5x CT "Trigger only" for the delta arrow - "we will use this as a universal trigger ... anywhere we use a trgger")
