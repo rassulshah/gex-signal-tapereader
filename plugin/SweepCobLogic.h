@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.26.0";   // 2.26.0 (Rassul 2026-12-26 13:21 CT "now i want you to put a dot on bars that qualify for the trigger"): a dot in the middle of every candle that qualifies for the trigger (RangeRLogic: the same bars the Range pane colours) - green = buy, red = sell, a thin white ring
+static const char* const VERSION = "2.27.0";   // 2.27.0 (Rassul 2026-12-26 13:30 - 13:31 CT "the barpoc is being showin on the rs block at the top", "it is also being shows over the net gext and the options profile sections"): the 3-minute price chart draws each candle's own POC itself (a white dash, as his IRT indicator MaxPriceVol) - only on the candles, never over the RS box, the Options Profile's columns, the calendar or the HOD / LOD table; scrolled back, no line runs into the columns on the right
+// was static const char* const VERSION = "2.26.0";   // 2.26.0 (Rassul 2026-12-26 13:21 CT "now i want you to put a dot on bars that qualify for the trigger"): a dot in the middle of every candle that qualifies for the trigger (RangeRLogic: the same bars the Range pane colours) - green = buy, red = sell, a thin white ring
 // was static const char* const VERSION = "2.25.0";   // 2.25.0 (Rassul 2026-12-26 12:08 - 12:28 CT "i want to change the liqudity rule.  i want it to match the poc rule", "there was a breakdown wave , a vpoc line , and a lpoc line", "yes and cbo waves too", "yes like that", "look for lpocs 50% to origin", "so 95% is in range and vald"; mockup lpoc_line_fit): on the 3-minute chart every wave with a block profile (Rly, Cob, BO / BD, CBO / CBD) gets its LPoc line too - purple, from the wave to the first candle that reaches it, as the POC line; the LPoc comes from the Liquidity column (LRA_LWL_)
 // was static const char* const VERSION = "2.24.0";   // 2.24.0 (Rassul 2026-12-26 12:13 CT "remove any painted trigger code, remove the blue dot or any dot code", "we have our trigger already so we dont need any other trigger"): the painted trigger candle, the trigger dot, the Buy / Sell badge and the blue square at the end of the test line are out, code and all; the breaks, tests, waves and records are the same
 // was static const char* const VERSION = "2.23.2";   // 2.23.2 (Rassul 2026-12-26 11:19 - 11:20 CT) RangeRLogic 1.8.0: on the 3-minute price chart a candle whose POC is not loaded is not the trigger (as in the Range pane)
@@ -2300,9 +2301,12 @@ inline int wavePocEnd(const Engine& D, const WavePoc& P, int* why = nullptr)
 // it ends there; until then it follows the LPoc. Orders gone (no LPoc any more) = no line.
 struct LwPt { long long t = 0; double px = 0; long long lots = 0; };
 typedef std::map<std::pair<long long, long long>, std::vector<LwPt> > LwMap;   // (origin candle end, extreme candle end) -> the LPoc's changes
-inline std::string encLw(long long ms, const std::map<long long, WavePoc>& all) {
-    std::string o = std::to_string(ms) + "|"; bool first = true; int n = 0; for (auto it = all.rbegin(); it != all.rend() && n < 60; ++it) { const WavePoc& P = it->second; if (P.dir == 0 || P.te <= P.ts || !(P.org > 0) || !(P.ext > 0)) continue;
+typedef std::vector<const WavePoc*> WpList;   // the newest first
+inline WpList wpList(const std::map<long long, WavePoc>& all) { WpList L; for (auto it = all.rbegin(); it != all.rend(); ++it) L.push_back(&it->second); return L; }
+inline std::string encLw(long long ms, const WpList& all) {
+    std::string o = std::to_string(ms) + "|"; bool first = true; int n = 0; for (const WavePoc* q : all) { if (n >= 60) break; const WavePoc& P = *q; if (P.dir == 0 || P.te <= P.ts || !(P.org > 0) || !(P.ext > 0)) continue;
         char b[140]; std::snprintf(b, sizeof b, "%s%lld,%lld,%d,%.10g,%.10g", first ? "" : ";", P.ts, P.te, P.dir > 0 ? 1 : -1, P.org, P.ext); o += b; first = false; ++n; } return o; }
+inline std::string encLw(long long ms, const std::map<long long, WavePoc>& all) { return encLw(ms, wpList(all)); }
 inline bool decLw(const std::string& s, long long nowMs, long long maxAgeMs, LwMap& out, std::string& why) {
     out.clear(); why.clear(); if (s.empty()) { why = "no Liquidity column 1.15.0+ on this chart"; return false; } if (s.size() > 32000) { why = "too long"; return false; }
     const auto inum = [](const std::string& x, long long& v) { if (x.empty() || x.size() > 20) return false; char* e = nullptr; v = std::strtoll(x.c_str(), &e, 10); return e && *e == '\0'; };
@@ -2718,11 +2722,11 @@ inline std::string lpText(const WavePoc& P, double tick) {   // "95% LPoc 7499.0
 // (2.25.0) the LPoc lines (3-minute chart): each from its wave's column to its end, 2 px purple, the label at its right end over the line like the POC's; a
 // label moves under the line, back along it or a little past its end rather than cover a POC label, another LPoc label or a badge (avoid), and is left out when no place is
 // clear; an LPoc at the POC's own price is drawn 3 px under it so both lines are seen; no POC line runs through a label
-inline std::vector<Prim> lpocLayoutAll(const std::map<long long, WavePoc>& all, const View& v, double tick, const std::vector<Prim>& drawn)
+inline std::vector<Prim> lpocLayoutAll(const WpList& all, const View& v, double tick, const std::vector<Prim>& drawn)
 {
     std::vector<Prim> out, block; if (v.htf || !v.X || !v.Y || !(tick > 0)) return out;
     for (const Prim& q : drawn) { if (q.k == 2 && q.col == 0x0022D3EE && q.y0 == q.y1) { Prim b = q; b.y0 -= 1; b.y1 += 2; block.push_back(b); } if (q.k == 1 || q.k == 5 || (q.k == 0 && !q.tr)) block.push_back(q); }   // every text and badge already placed (not the see-through boxes)
-    for (auto it = all.rbegin(); it != all.rend(); ++it) { const WavePoc& P = it->second; if (!(P.lpPx > 0) || P.s < v.first - 400 || P.s < 0) continue;   // the newest wave's label first
+    for (const WavePoc* pp : all) { const WavePoc& P = *pp; if (!(P.lpPx > 0) || P.s < v.first - 400 || P.s < 0) continue;   // the newest wave's label first
         const int sx = (int)std::lround(v.X(P.s) - v.bw * 0.45); int x0 = sx + 1;
         if (P.ok) { int tw = 0; const std::vector<WaveBox> B = waveBoxes(P); for (const WaveBox& b : B) tw = std::max(tw, v.textW ? v.textW(wbText(b, true)) : (int)wbText(b, true).size() * 7); if (!B.empty()) x0 = sx + wbColW(tw) + 1; }   // = wavePocLayout's column
         int y = (int)std::lround(v.Y(P.lpPx)); const int xe = P.lpEnd >= 0 ? (int)std::lround(v.X(P.lpEnd)) : v.lastX;
@@ -2737,6 +2741,32 @@ inline std::vector<Prim> lpocLayoutAll(const std::map<long long, WavePoc>& all, 
         for (int x1 = xr + 8; !ok && x1 <= std::min(v.lastX, xr + w + 60); x1 += 8) { place(x1, false); ok = clear(); if (!ok) { place(x1, true); ok = clear(); } }   // a short line: past its end
         if (ok) { out.push_back(t); block.push_back(t); } }
     return out;
+}
+inline std::vector<Prim> lpocLayoutAll(const std::map<long long, WavePoc>& all, const View& v, double tick, const std::vector<Prim>& drawn) { return lpocLayoutAll(wpList(all), v, tick, drawn); }
+// (2.27.0) THE BAR POC (Rassul 2026-12-26 13:30 - 13:31 CT "the barpoc is being showin on the rs block at the top", "it is also being shows over the net gext and the options profile sections"): a white 1 px dash as wide as
+// the candle spacing at each visible candle's volume POC. bp = the closed candles' POCs by engine index (<= 0 = not known), form = the forming candle's. The parts
+// inside a rectangle of `off` (the other indicators' boxes) or left of xl (the Options Profile's columns) are left out.
+inline std::vector<Prim> barPocLayout(const View& v, const std::vector<float>& bp, double form, int xl, const std::vector<Prim>& off)
+{
+    std::vector<Prim> out; if (!v.X || !v.Y) return out; const int n = (int)bp.size();
+    for (int j = std::max(0, v.first); j <= v.last && j <= n; ++j) { const double px = j < n ? (double)bp[(size_t)j] : form; if (!(px > 0)) continue;
+        const int xm = (int)std::lround(v.X(j)), y = (int)std::lround(v.Y(px)), h = std::max(1, v.bw / 2); if (y < v.t || y > v.b) continue;
+        std::vector<std::pair<int, int> > seg(1, std::make_pair(std::max(std::max(v.l, xl), xm - h), std::min(v.r, xm + h)));
+        for (const Prim& q : off) { if (y < q.y0 || y > q.y1) continue; std::vector<std::pair<int, int> > s2;
+            for (const auto& g : seg) { if (q.x1 < g.first || q.x0 > g.second) { s2.push_back(g); continue; } if (g.first < q.x0) s2.push_back(std::make_pair(g.first, q.x0 - 1)); if (g.second > q.x1) s2.push_back(std::make_pair(q.x1 + 1, g.second)); } seg.swap(s2); }
+        for (const auto& g : seg) if (g.second > g.first) { Prim l; l.k = 2; l.thin = true; l.col = 0x00FFFFFF; l.x0 = g.first; l.x1 = g.second; l.y0 = l.y1 = y; l.bar = j; out.push_back(l); } }
+    return out;
+}
+// (2.27.0) a line cut to [xl, xr]; false = nothing left of it (scrolled back, the ZigZag's leg to a candle off the screen ran over the columns on the right)
+inline bool clipX(Prim& p, int xl, int xr)
+{
+    if (p.k != 2) return true;
+    if (p.x0 > p.x1) { std::swap(p.x0, p.x1); std::swap(p.y0, p.y1); }
+    if (p.x1 < xl || p.x0 > xr) return false;
+    const double dx = p.x1 - p.x0, dy = p.y1 - p.y0; const int x0 = p.x0, y0 = p.y0;
+    if (p.x0 < xl) { p.y0 = (int)std::lround(y0 + dy * (xl - x0) / dx); p.x0 = xl; }
+    if (p.x1 > xr) { p.y1 = (int)std::lround(y0 + dy * (xr - x0) / dx); p.x1 = xr; }
+    return true;
 }
 // (1.99.1, Rassul 2026-12-14 21:52 CT "also add a 3period ma , the idea is that if the close is above the 3 period ma in an uprotation , the
 // immedicate trend is up and vice versa"; 21:58 his choices: the 3-hour chart, a coloured line, a simple MA of 3 closes; the mockup
