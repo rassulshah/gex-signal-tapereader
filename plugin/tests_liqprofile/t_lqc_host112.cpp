@@ -53,7 +53,7 @@ int main() {
     // the profile: boxes 0 and 3 shown, the LPoc = 100.25 (the first highlighted box from the origin, its busiest price)
     CHECK(S && S->colOk && S->col.dir == 1 && S->view.shown[0] && S->view.shown[3] && S->view.nShown == 2 && S->view.lpoc == 103.5 && S->view.lbox == 3 && !std::isfinite(S->view.lpoc0));
     // what is drawn: the column in the slot, two violet bars, the ratios, the header, the LPoc line from bar 50 to the slot; nothing on the candles
-    CHECK(hasText(es, "< Liquidity") && hasText(es, "Up " + lqc::hm12((long long)t2)) && hasText(es, "LPoc 103.50") && hasText(es, "TgPoc 114.00"));   // (1.3.0) the TgPoc under the LPoc (one line does not fit this 130 px slot)
+    CHECK(hasText(es, "< Liquidity") && hasText(es, "Up " + lqc::hm12((long long)t2)) && hasText(es, "LPoc 103.50") && !hasText(es, "TgPoc 114.00"));   // (1.17.0) no TgPoc in the 3-minute header   // (1.3.0) the TgPoc under the LPoc (one line does not fit this 130 px slot)
     CHECK(S && S->tgNow.px == 114.0 && S->tgNow.box == 2 && S->tgNow.alt == 113.25 && S->tgNow.altBox == 1 && count(es, "line", LC_LPOC) == 0);   // (1.3.0) the highest-ratio target box's busiest price; alt = the first shown box
     CHECK(S && hasText(es, lqp::ratioText(S->view.ratio[0])) && hasText(es, lqp::ratioText(S->view.ratio[3])));
     CHECK(count(es, "box", LC_VIOLET) == 4);   // (1.3.0 test) 2 pullback + 2 target boxes
@@ -62,19 +62,19 @@ int main() {
             if (d.type == "box" && (d.x < 1500 || d.r > 1612)) inside = false;
             if (d.type == "text") { const int tx = d.width == 1 ? (d.x + d.r) / 2 : d.x; if (tx < 1500 || tx > 1612) inside = false; }
             if (d.type == "line" && d.pen == LC_LPOC) line = i > 0 && es.draws[i - 1].x == 50 + 50 * es.barW && d.x == 1499; }
-        CHECK(inside && line); }
+        CHECK(inside && !line); }   // (1.17.0) no line of its own any more
     {   int nl = 0; for (size_t i = 1; i < es.draws.size(); ++i) { const mock::Draw& d = es.draws[i]; if (d.type == "line" && d.pen == LC_LPOC && es.draws[i - 1].x == 50 + 50 * es.barW && d.x == 1499) ++nl; }
-        CHECK(nl == 1); }   // (1.15.0) the TgPoc line only: Price Wave draws the LPoc lines
+        CHECK(nl == 0); }   // (1.17.0) Price Wave draws the LPoc lines and the targets T1 / T2 (1.15.0: the TgPoc line only)
     {   std::string v; CHECK(bb::bbGet(K("LRA_TGC_", es), v) && v.find("|1|100|112|") != std::string::npos && v.find(":114") != std::string::npos);   // (1.3.0) the TgPoc history for Price Wave
         swc::LpFeed F; std::string why; CHECK(swc::decLp(v, -1, 0, F, why) && F.dir == 1 && F.org == 100 && F.ext == 112 && !F.h.empty() && F.h.back().second == 114.0); }
     // the status file (written by calc every 30 s: forced now)
     S->statusMs = -100000; mock::current = &es; x->calc(0);
     {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-180.txt");
-        CHECK(st.find("LiquidityColumn 1.16.0 (engine LiqProfile 1.15.0)") == 0 && st.find("COLUMN,Limit Profile slot 1500-1612") != std::string::npos);
+        CHECK(st.find("LiquidityColumn 1.17.0 (engine LiqProfile 1.15.0)") == 0 && st.find("COLUMN,Limit Profile slot 1500-1612") != std::string::npos);
         CHECK(st.find("box size = peak lots,normal box none yet (zone average)") != std::string::npos && st.find("s at a price,in a box (peak lots) after 30 s,") != std::string::npos);   // (1.4.0)
         CHECK(st.find(",peak lots 30 0 0 40 0 0 0 0,divisor 8.75 (zone average)") != std::string::npos);   // (1.4.0) 30 + 40 of 8 boxes
         CHECK(st.find("COLUMN_LPOC,103.50 box 3 (the most big orders resting 50% to the origin:") != std::string::npos && st.find("(another chart writes it)") != std::string::npos);
-        CHECK(st.find("\nCOLUMN_TGPOC,114.00 box 2,alt (first shown box) 113.25 box 1,line drawn,history ") != std::string::npos); }   // (1.3.0)
+        CHECK(st.find("\nCOLUMN_TGPOC,114.00 box 2,alt (first shown box) 113.25 box 1,line drawn by Price Wave (every wave's T1 / T2),history ") != std::string::npos); }   // (1.3.0)
     // the foreign writer stopped (its lock 21 s old): a running reader does NOT take over (its file lines would double or lose the writer's open
     // orders - review); the column started afresh (IRT restart / re-added) takes it and writes
     bb::bbSet(lqLockKey(day), "LiqProfile:0x1|" + std::to_string(lqMs() - 21000));
