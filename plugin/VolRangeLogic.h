@@ -28,7 +28,8 @@
 
 namespace vrr {
 
-static const char* const VERSION = "1.33.0";   // (1.33.0, Rassul 2026-12-26 10:00 CT "instead of coloring a bar with an R , we will color a range bar green when it has a badge on price and volume and its low is below a dnpivot high and close above its poc or red when its vice versa", 10:02 "the bar indicates demand (or supply )coming from a pullback", 10:03 "also only 1 green bar per pivot", range_bar_new_color_fit.html): RangeRLogic 1.6.0; no R letter; a coloured bar's read says "Demand / Supply on the pullback"
+static const char* const VERSION = "1.33.1";   // (1.33.1, Rassul 2026-12-26 10:54 CT "fix the badges", his gold screenshot): the strip's numbers and the counts over the bars are drawn centred (Prim::ctr) - IRT puts a gap of about 4 px before a text that is not, so the numbers slid right and were cut by their box - and the strip's numbers 1 px higher, in the middle of the box
+// was static const char* const VERSION = "1.33.0";   // (1.33.0, Rassul 2026-12-26 10:00 CT "instead of coloring a bar with an R , we will color a range bar green when it has a badge on price and volume and its low is below a dnpivot high and close above its poc or red when its vice versa", 10:02 "the bar indicates demand (or supply )coming from a pullback", 10:03 "also only 1 green bar per pivot", range_bar_new_color_fit.html): RangeRLogic 1.6.0; no R letter; a coloured bar's read says "Demand / Supply on the pullback"
 // was static const char* const VERSION = "1.32.0";   // (1.32.0, Rassul 2026-12-26 09:06 CT "on the vol indicator, create a strip on top that indicates the vol increalse vo/vo.1  with one decimal like 1.2", 09:07 "add as strop on top of range that takes the current range and divides it by the atr  also", 09:19 "make the font smaller", 09:20 / 09:21 "badge it if it is 1.2 or more" (both), volume_range_strips_both_fit.html): the strip on top of both panes
 // was static const char* const VERSION = "1.31.0";   // (1.31.0, Rassul 2026-12-25 "get rid of the two atr lines", 2026-12-26 08:53 CT "did you remove the two atr lines from the range , the blue and white lines"): the Range pane no longer draws the ATR 3 / ATR 8 lines and their two values; the bars, their colours and the R are unchanged
 // was static const char* const VERSION = "1.30.0";   // (1.30.0, Rassul 2026-12-18 11:39 CT "i want to add 1 more thing about the universal trigger .. for bullish , price needs to close above the poc of the candle and vice versa for bearish", 12:1x "Skip the POC check" when not loaded, "Read it themselves"): the Range pane's R = RangeRLogic 1.2.0 - green R also closes at least a tick above the candle's own volume POC, red R below it; Engine::cpocAt (lsRangeRead reads IRT's candle POC, the last 2000 3-minute / 120 3-hour candles; not loaded = skipped)
@@ -463,7 +464,7 @@ struct View { int readX = -1;   /* (1.3.1) the x just right of the last candle w
     std::function<int(const std::string&, int)> stripW;   // (1.32.0) the width of a bold text at that many points
     std::map<long long, int> rev;   // (1.22.0) the Price Wave Rev candles: chart time -> side (+1 bullish, -1 bearish)
 };
-struct Prim { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string text; bool fill = false, bold = false, oval = false, line = false; int fs = 0; };   // (1.32.0) fs = the text's size in points, 0 = the pane's own 9   // (1.27.0) line = a 2 px line from (x0, y0) to (x1, y1)   // (1.19.0) oval = a filled dot in [x0, x1] x [y0, y1] (fill is set too)
+struct Prim { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string text; bool fill = false, bold = false, oval = false, line = false; int fs = 0; bool ctr = false; };   // (1.33.1) ctr = drawn centred on x0 .. x1   // (1.32.0) fs = the text's size in points, 0 = the pane's own 9   // (1.27.0) line = a 2 px line from (x0, y0) to (x1, y1)   // (1.19.0) oval = a filled dot in [x0, x1] x [y0, y1] (fill is set too)
 static const unsigned C_GREY = 0x006B6B6B, C_TD = 0x0022D3EE;
 static const unsigned C_TD_DN = 0x00EF4444;
 static const bool DOT_ONLY_REV = true;   // (1.22.0, Rassul 2026-12-04 07:26 CT "the dot should only be displayed after a tst or a pb") the dot = the Price Wave Rev candle (the first dot candle after a Pb / Tst), never a free-standing thrust dot   // (1.20.0) the bearish thrust dot: red
@@ -544,7 +545,7 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         int yTop = y - 1;                                                                // texts stack upward from the bar's top
         auto put = [&](const std::string& s, unsigned c, bool bold) {
             const int w = v.textW ? v.textW(s) : (int)s.size() * 6;
-            Prim t; t.text = s; t.col = c; t.bold = bold; t.x0 = (int)std::lround(x - w / 2.0); t.x1 = t.x0 + w; t.y1 = yTop; t.y0 = t.y1 - th;
+            Prim t; t.text = s; t.col = c; t.bold = bold; t.ctr = true; t.x0 = (int)std::lround(x - w / 2.0); t.x1 = t.x0 + w; t.y1 = yTop; t.y0 = t.y1 - th;
             if (t.y0 < vt) { t.y0 = vt; t.y1 = vt + th; }
             bool ok = t.x0 >= v.l && t.x1 <= (lbox ? bxL - 1 : v.r);
             for (int up = 0; ok && up < 3; ++up) {                                       // never over another text: one row up (twice at most), else not drawn
@@ -576,7 +577,7 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
             for (size_t k : o) { bool ok = true; for (size_t j = k; ok && j-- > 0 && C[j].r >= C[k].l - 1;) if (on[j]) ok = false; for (size_t j = k + 1; ok && j < C.size() && C[j].l <= C[k].r + 1; ++j) if (on[j]) ok = false; on[k] = ok; } }
         for (size_t k = 0; k < C.size(); ++k) { if (!on[k]) continue; const Cell& c = C[k]; const bool bx = c.q >= STRIP_BOX - 1e-9, g = c.i < n ? E.G[(size_t)c.i] != 0 : form->c >= form->o;
             if (bx) { Prim f; f.fill = true; f.x0 = c.l; f.x1 = c.r; f.y0 = v.t + 1; f.y1 = v.t + STRIP_H - 2; f.col = g ? C_UP : C_DN; P.push_back(f); }
-            Prim t; t.text = c.s; t.fs = fs; t.bold = bx; t.col = bx ? C_STRIP_ON : c.q >= 1.0 - 1e-9 ? C_TXT : C_STRIP_LO; t.x0 = c.x0; t.x1 = c.x1; t.y0 = v.t + 1; t.y1 = v.t + STRIP_H - 1; P.push_back(t); }
+            Prim t; t.text = c.s; t.fs = fs; t.ctr = true; t.bold = bx; t.col = bx ? C_STRIP_ON : c.q >= 1.0 - 1e-9 ? C_TXT : C_STRIP_LO; t.x0 = c.x0; t.x1 = c.x1; t.y0 = v.t; t.y1 = v.t + STRIP_H - 1;   /* (1.33.1) IRT draws the 8 px digits from 3 px under the top of the rectangle (measured): 2 px over and under them in the 12 px box */ P.push_back(t); }
     }
     bool newRead = false;
     if (v.readX >= 0 && n > 0 && (int)E.Oo.size() == n && (int)E.Vol.size() == n) {

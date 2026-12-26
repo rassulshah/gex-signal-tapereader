@@ -60,7 +60,8 @@
 #define VR_MODE vrr::VOL
 #endif
 
-static const char* VR_VERSION = "1.35.0";   // (1.35.0, Rassul 2026-12-26 10:00 - 10:04 CT) VolRangeLogic 1.33.0 / RangeRLogic 1.6.0: the Range bars are coloured by demand / supply on a pullback (one per pivot), the Buy / Sell trigger, in place of the R
+static const char* VR_VERSION = "1.35.1";   // (1.35.1, Rassul 2026-12-26 10:54 CT "fix the badges") VolRangeLogic 1.33.1: the numbers centred in their boxes and over their bars
+// was static const char* VR_VERSION = "1.35.0";   // (1.35.0, Rassul 2026-12-26 10:00 - 10:04 CT) VolRangeLogic 1.33.0 / RangeRLogic 1.6.0: the Range bars are coloured by demand / supply on a pullback (one per pivot), the Buy / Sell trigger, in place of the R
 // was static const char* VR_VERSION = "1.34.0";   // (1.34.0, Rassul 2026-12-26 09:06 - 09:21 CT) VolRangeLogic 1.32.0: the strip on top of both panes (volume / the bar before's; range / ATR 8), boxed from 1.2
 // was static const char* VR_VERSION = "1.33.0";   // (1.33.0, Rassul 2026-12-26 08:53 CT) VolRangeLogic 1.31.0: no ATR 3 / ATR 8 lines and values on the Range pane
 // was static const char* VR_VERSION = "1.32.0";   // (1.32.0, Rassul 2026-12-24 19:32 CT "update R on the range to also include the condition of a close above the bars poc for bullish and vice versa") RangeRLogic 1.5.0: the R closes past its candle's own volume POC again; HtfSr 1.2.0: 4-hour R1 / R2 / S1 / S2
@@ -431,6 +432,7 @@ int VolRead::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                 if (p.y0 < T || p.y1 > Bt || p.x0 < L || p.x1 > R) continue;
                 if (p.fs) { FONT f; f.id = HELVETICA; f.size = (short)p.fs; f.style = p.bold ? BOLD : PLAIN; setFont(f); } else setFont(p.bold ? fb : fp);   // (1.32.0) the strip's own size
                 setTextColor((COLOR)p.col);
+                if (p.ctr) { RCT q; q.set(vrC(p.x0 - 4), vrC(p.y0), vrC(p.x1 + 4), vrC(p.y1)); q.drawText(p.text.c_str(), true, false); continue; }   // (1.35.1) centred: no left gap, room on both sides so nothing is cut
                 RCT r; r.set(vrC(p.x0), vrC(p.y0), vrC(p.x1 + 2), vrC(p.y1)); r.drawText(p.text.c_str(), false, false);
             }
         }
@@ -447,10 +449,10 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);
 #endif   // (1.2.0) + the mouse picks the bar the read box is about                                    // its own pane, draws itself; no hovers, no settings
 #ifdef VR_RANGE
-    p->setDescription("LRA Range Read v1.35.0 - its own pane: each bar's range (high - low) in grey; the strip on top = the range / ATR 8 of the bar before, boxed from 1.2. A green bar = demand on a pullback = the buy trigger: both strips (volume and range) boxed, a green candle, its low under the high of the latest down pivot candle, its close above its own volume POC; red = the mirror = the sell trigger; at most one a pivot, decided at the candle's close. BRMax over closed bars that are the biggest in 20 or more bars; a read and box that follow the mouse. No settings.");
+    p->setDescription("LRA Range Read v1.35.1 - its own pane: each bar's range (high - low) in grey; the strip on top = the range / ATR 8 of the bar before, boxed from 1.2. A green bar = demand on a pullback = the buy trigger: both strips (volume and range) boxed, a green candle, its low under the high of the latest down pivot candle, its close above its own volume POC; red = the mirror = the sell trigger; at most one a pivot, decided at the candle's close. BRMax over closed bars that are the biggest in 20 or more bars; a read and box that follow the mouse. No settings.");
 #else
     p->setDescription("LRA Volume Read v1.4.0 - (1.4.0: the read right of the last candle - verdict, candle, two behaviour lines and the numbers, for the candle under the mouse; it looks inside the candle through the Book Flow record) its own pane: each bar's volume in grey, the strip on top = its volume / the bar before's, boxed from 1.2; a marked bar is green (bullish) or red (bearish) with one short code: CB = the Cob bar near the origin, SR = the stop-run bar into the Cob origin, Bk / Sw = the break / sweep candles the price chart marks, Ct = a counter bar bigger than every bar since the Cob origin, Cx = climactic volume, exactly on the candles the price chart marks Cx; no code: the biggest in 50 or more bars. BVMax over every closed bar that is the biggest in 20 or more bars, and a read box that follows the mouse. Decided at the close of each bar, never repainted. No settings.");
 #endif
-    p->setVersion("1.35.0");   // = VR_VERSION (gex-build reads this literal)
+    p->setVersion("1.35.1");   // = VR_VERSION (gex-build reads this literal)
     return p;
 }

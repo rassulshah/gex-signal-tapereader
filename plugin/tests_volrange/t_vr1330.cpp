@@ -41,7 +41,7 @@ template <class F> static std::vector<Hand> byHand(const std::vector<vrr::Bar>& 
         used.insert({ d, p }); Hand h; h.side = d; h.piv = p; h.vol = vr; h.rng = rr; R[(size_t)i] = h; }
     return R; }
 int main() {
-    C(std::string(rgr::VERSION) == "1.6.0" && rgr::DS_ON && std::string(vrr::VERSION) == "1.33.0" && std::string(swc::VERSION) == "2.23.0", "RangeRLogic 1.6.0, VolRangeLogic 1.33.0, SweepCobLogic 2.23.0");
+    C(std::string(rgr::VERSION) == "1.6.0" && rgr::DS_ON && std::string(vrr::VERSION) == "1.33.1" && std::string(swc::VERSION) == "2.23.0", "RangeRLogic 1.6.0, VolRangeLogic 1.33.0, SweepCobLogic 2.23.0");
     for (const char* f : { "es_1211.txt", "hg_1211.txt", "nq_1215.txt", "hg_1217eve.txt" }) { const std::vector<vrr::Bar> B = load(f); const std::string nm = f; const double tick = f[0] == 'h' ? 0.0005 : 0.25; const int n = (int)B.size();
         const std::string mk = f[0] == 'h' ? "HG" : f[0] == 'n' ? "NQ" : "ES";
         for (int md = 0; md < 3; ++md) {   // 0 = no POC loaded, 1 = a POC on every candle, 2 = on two of three
