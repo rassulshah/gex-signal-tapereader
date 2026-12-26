@@ -60,7 +60,8 @@
 #define VR_MODE vrr::VOL
 #endif
 
-static const char* VR_VERSION = "1.35.1";   // (1.35.1, Rassul 2026-12-26 10:54 CT "fix the badges") VolRangeLogic 1.33.1: the numbers centred in their boxes and over their bars
+static const char* VR_VERSION = "1.36.0";   // (1.36.0, Rassul 2026-12-26 11:00 CT) VolRangeLogic 1.34.0 / RangeRLogic 1.7.0: the trigger within 1 x ATR 8 of its pivot
+// was static const char* VR_VERSION = "1.35.1";   // (1.35.1, Rassul 2026-12-26 10:54 CT "fix the badges") VolRangeLogic 1.33.1: the numbers centred in their boxes and over their bars
 // was static const char* VR_VERSION = "1.35.0";   // (1.35.0, Rassul 2026-12-26 10:00 - 10:04 CT) VolRangeLogic 1.33.0 / RangeRLogic 1.6.0: the Range bars are coloured by demand / supply on a pullback (one per pivot), the Buy / Sell trigger, in place of the R
 // was static const char* VR_VERSION = "1.34.0";   // (1.34.0, Rassul 2026-12-26 09:06 - 09:21 CT) VolRangeLogic 1.32.0: the strip on top of both panes (volume / the bar before's; range / ATR 8), boxed from 1.2
 // was static const char* VR_VERSION = "1.33.0";   // (1.33.0, Rassul 2026-12-26 08:53 CT) VolRangeLogic 1.31.0: no ATR 3 / ATR 8 lines and values on the Range pane
@@ -449,10 +450,10 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);
 #endif   // (1.2.0) + the mouse picks the bar the read box is about                                    // its own pane, draws itself; no hovers, no settings
 #ifdef VR_RANGE
-    p->setDescription("LRA Range Read v1.35.1 - its own pane: each bar's range (high - low) in grey; the strip on top = the range / ATR 8 of the bar before, boxed from 1.2. A green bar = demand on a pullback = the buy trigger: both strips (volume and range) boxed, a green candle, its low under the high of the latest down pivot candle, its close above its own volume POC; red = the mirror = the sell trigger; at most one a pivot, decided at the candle's close. BRMax over closed bars that are the biggest in 20 or more bars; a read and box that follow the mouse. No settings.");
+    p->setDescription("LRA Range Read v1.36.0 - its own pane: each bar's range (high - low) in grey; the strip on top = the range / ATR 8 of the bar before, boxed from 1.2. A green bar = demand on a pullback = the buy trigger: both strips (volume and range) boxed, a green candle, its low under the high of the latest down pivot candle and less than 1 ATR 8 above its low, its close above its own volume POC; red = the mirror = the sell trigger; at most one a pivot, decided at the candle's close. BRMax over closed bars that are the biggest in 20 or more bars; a read and box that follow the mouse. No settings.");
 #else
     p->setDescription("LRA Volume Read v1.4.0 - (1.4.0: the read right of the last candle - verdict, candle, two behaviour lines and the numbers, for the candle under the mouse; it looks inside the candle through the Book Flow record) its own pane: each bar's volume in grey, the strip on top = its volume / the bar before's, boxed from 1.2; a marked bar is green (bullish) or red (bearish) with one short code: CB = the Cob bar near the origin, SR = the stop-run bar into the Cob origin, Bk / Sw = the break / sweep candles the price chart marks, Ct = a counter bar bigger than every bar since the Cob origin, Cx = climactic volume, exactly on the candles the price chart marks Cx; no code: the biggest in 50 or more bars. BVMax over every closed bar that is the biggest in 20 or more bars, and a read box that follows the mouse. Decided at the close of each bar, never repainted. No settings.");
 #endif
-    p->setVersion("1.35.1");   // = VR_VERSION (gex-build reads this literal)
+    p->setVersion("1.36.0");   // = VR_VERSION (gex-build reads this literal)
     return p;
 }

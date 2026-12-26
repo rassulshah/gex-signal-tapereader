@@ -7,7 +7,7 @@
 #undef main
 static int wid(const std::string& s, int pt) { double w = 0; for (char ch : s) w += ch == '.' ? 0.278 : 0.556; return (int)std::ceil(w * pt * 96 / 72.0); }
 int main() {
-    np = nf = 0; C(std::string(vrr::VERSION) == "1.33.1", "VolRangeLogic 1.33.1");
+    np = nf = 0; C(std::string(vrr::VERSION) == "1.34.0", "VolRangeLogic 1.34.0");
     for (const char* f : { "es_1211.txt", "hg_1211.txt", "nq_1215.txt" }) { const std::vector<vrr::Bar> B = load(f); const double tick = f[0] == 'h' ? 0.0005 : 0.25; const std::string nm = f; C(B.size() > 200, nm + ": " + std::to_string(B.size()) + " candles");
         for (int md = 0; md < 2; ++md) { vrr::Engine E; E.mode = md ? vrr::VOL : vrr::RANGE; E.tick = tick; E.spb = 180; E.mkt = "ES"; E.hlOn = true; int n = 0, off = 0, live = 0, loff = 0; double a8 = NAN, pc = NAN; int fed = 0; std::vector<double> hand;
             for (size_t i = 0; i < B.size(); ++i) { const vrr::Bar& b = B[i]; double want = NAN; const double rt = (double)std::llround((b.h - b.l) / tick);
