@@ -114,8 +114,24 @@ inline bool toTicks(double px, double tick, long long& out) {
 }
 inline long long floorDiv(long long a, long long b) { long long q = a / b; if ((a % b != 0) && ((a < 0) != (b < 0))) --q; return q; }
 
-struct Bar { long long t = 0, h = 0, l = 0, dlt = 0; bool vap = false; long long seg = 0; long long vol = 0; long long xh = 0, xl = 0; bool xok = false; };   // (Combo) xh / xl = VAP volume at the bar's top / bottom 2 ticks   // (1.2.0) vol = the bar's volume   // t = bar END (local secs), prices in ticks
-struct Wave { int s = 0, e = 0, dir = 0; long long dlt = 0, seg = 0; bool hasR = false; double med = 0; bool live = false;
+// (2026-12-25, Rassul 20:35 CT "can we use ratios that are based on waves from the same session because if it using 20 consecutive waves it will use smaller overnight waves
+// which will make the am waves look very big with large ratios", 20:42 "ok") THE SESSION A WAVE BELONGS TO, shared by Price Wave (SweepCobLogic.h avgPrev / volRatios) and Wave
+// Volume (Engine::base20): 0 = Asia (5:00 PM - 2:00 AM CT), 1 = London (2:00 AM - the market's own open), 2 = the day session, 3 = after its close. The candle its
+// pivot is on decides; a wave that started in the day session and tops after the close is a day wave (review). A wave's ratio = the wave / the mean of the last 20
+// same-way waves of ITS session (the days before included; 5+ needed); after the close the last 10: there are under 2 a day, and 20 would reach past the candles a
+// restart loads, so a finished wave's ratio would change with it (review). Candles of 30 minutes
+// and up have no sessions (0): the 4-hour and daily charts keep the last 20 waves.
+static const int SES_MAX_SEC = 1800;
+inline int sesPart(const svl::Cls& c, int perSec) {
+    if (perSec <= 0 || perSec >= SES_MAX_SEC) return 0;
+    if (c.kind == svl::RTH) return 2;
+    if (c.kind == svl::POST) return 3;
+    return c.startSec >= 17 * 3600 || c.startSec < 2 * 3600 ? 0 : 1; }
+inline int wavePart(int origin, int pivot) { return pivot == 3 && origin == 2 ? 2 : pivot; }   // the sessions of the wave's origin and pivot candles -> the wave's
+inline int sesWaves(int part) { return part == 3 ? 10 : 20; }
+
+struct Bar { long long t = 0, h = 0, l = 0, dlt = 0; bool vap = false; long long seg = 0; int part = 0; long long vol = 0; long long xh = 0, xl = 0; bool xok = false; };   // (Combo) xh / xl = VAP volume at the bar's top / bottom 2 ticks   // (1.2.0) vol = the bar's volume   // t = bar END (local secs), prices in ticks
+struct Wave { int s = 0, e = 0, dir = 0, part = 0; long long dlt = 0, seg = 0; bool hasR = false; double med = 0; bool live = false;
               long long ext = 0, size = 0; int ab = 0;
               long long vol = 0; bool hasV = false; double medV = 0; bool cmx = false, cob = false, st = false;
               bool hasS = false; double medS = 0; int sw = 0, swLv = 0, cobTag = 0;
@@ -162,6 +178,7 @@ inline bool zzoParamsBuilt() {
 
 struct Engine {
     int openMin = 510, closeMin = 900, per = 180;
+    int pOpen = 510, pClose = 900;   // (2026-12-25, review) the market's own day session for sesPart (QGC / QCL / QHG too), as Price Wave; openMin / closeMin stay the chart root's (segOf: lsCobSignal's locked count)
     // (1.3.1) this market's thresholds (setMarket: ZzoParams.h row, else the 1.3.0 numbers)
     double abEffort = AB_EFFORT, abBack = AB_BACK, cmxVol = CMX_VOL, swDelta = SW_DELTA, swVol = SW_VOL, swSize = SW_SIZE;
     bool base20 = false;   // (2026-12-02) true = the 20-wave, any-session, outlier-trimmed mean baseline (lsZzoCombo's pane); false = the 5-wave same-session median (lsCobSignal's locked ZZO count, the research model)
@@ -239,6 +256,7 @@ struct Engine {
         // what his pane has always shown: the chart's own root decides it (QGC / QHG / QCL / NGX6 = no RTH hours, as before); m only
         // picks the market params. The CoB indicator feeds its copy of this engine the same root, so its count = the pane's count.
         svl::rthOf(root.c_str(), openMin, closeMin);
+        pOpen = 510; pClose = 900; svl::rthOf(mkey::norm(root).c_str(), pOpen, pClose);
         return true;
     }
     long long segOf(long long tEnd) const {   // overnight / RTH / after the close of one session = one history
@@ -246,14 +264,15 @@ struct Engine {
         const svl::Cls c = svl::classify((long)days, sec, per, openMin, closeMin);
         return (long long)c.sess * 4 + c.kind;
     }
+    int partOf(long long tEnd) const { const long long days = floorDiv(tEnd, 86400); return sesPart(svl::classify((long)days, (int)(tEnd - days * 86400), per, pOpen, pClose), per); }   // (2026-12-25) the session of a candle by its end
     static int kindOf(long long seg) { return (int)(((seg % 4) + 4) % 4); }
     // the median of f() over the last HIST completed waves with this direction and segment among W[0 .. nW); (1.3.0) an RTH segment
     // with fewer than MIN_HIST of its own fills in from the most recent same-way waves of earlier RTH segments
-    template <class F> bool baseOf(int dir, long long seg, size_t nW, F f, double& med) const {
+    template <class F> bool baseOf(int dir, long long seg, size_t nW, F f, double& med, int part) const {
         std::vector<long long> v;
         if (base20) {   // (2026-12-02, Rassul 09:27 CT "use 20 instead like the price wave and remove outliers") the last 20 waves of this direction,
-                        // any session (as Price Wave), outliers out (trimmedMean)
-            for (size_t k = nW; k-- > 0 && (int)v.size() < BASE20_N;) { const Wave& w = W[k]; if (w.dir == dir) v.push_back(f(w)); }
+                        // of the same session (2026-12-25; was any session), as Price Wave
+            for (size_t k = nW; k-- > 0 && (int)v.size() < sesWaves(part);) { const Wave& w = W[k]; if (w.dir == dir && w.part == part) v.push_back(f(w)); }
             if ((int)v.size() < BASE20_MIN) return false;
             return trimmedMean(v, med) && med > 0; }
         for (size_t k = nW; k-- > 0 && (int)v.size() < HIST;) { const Wave& w = W[k]; if (w.dir == dir && w.seg == seg) v.push_back(f(w)); }
@@ -262,17 +281,17 @@ struct Engine {
         if ((int)v.size() < MIN_HIST) return false;
         return medianOf(v, med) && med > 0;
     }
-    bool baseFor(int dir, long long seg, size_t nW, double& med) const { return baseOf(dir, seg, nW, [](const Wave& w) { return w.dlt < 0 ? -w.dlt : w.dlt; }, med); }
-    bool baseVol(int dir, long long seg, size_t nW, double& med) const { return baseOf(dir, seg, nW, [](const Wave& w) { return w.vol; }, med); }   // (1.2.0)
-    bool baseSize(int dir, long long seg, size_t nW, double& med) const { return baseOf(dir, seg, nW, [](const Wave& w) { return w.size; }, med); }   // (1.3.0)
-    Wave make(const std::vector<Bar>& bars, int s, int e, int dir, size_t nW, bool live) const {
+    bool baseFor(int dir, long long seg, size_t nW, double& med, int part) const { return baseOf(dir, seg, nW, [](const Wave& w) { return w.dlt < 0 ? -w.dlt : w.dlt; }, med, part); }
+    bool baseVol(int dir, long long seg, size_t nW, double& med, int part) const { return baseOf(dir, seg, nW, [](const Wave& w) { return w.vol; }, med, part); }   // (1.2.0)
+    bool baseSize(int dir, long long seg, size_t nW, double& med, int part) const { return baseOf(dir, seg, nW, [](const Wave& w) { return w.size; }, med, part); }   // (1.3.0)
+    Wave make(const std::vector<Bar>& bars, int s, int e, int dir, size_t nW, bool live, int pv = -1) const {   // (2026-12-25) pv = the candle of its extreme when that is not e (the live counter wave): its session, as Price Wave
         Wave w; w.s = s; w.e = e; w.dir = dir; w.live = live;
         for (int i = s; i <= e; ++i) { w.dlt += bars[(size_t)i].dlt; w.vol += bars[(size_t)i].vol; }
-        w.seg = bars[(size_t)e].seg; w.hasR = baseFor(dir, w.seg, nW, w.med); w.hasV = baseVol(dir, w.seg, nW, w.medV);
+        w.seg = bars[(size_t)e].seg; w.part = wavePart(bars[(size_t)(s > 0 ? s - 1 : 0)].part, bars[(size_t)(pv >= s && pv <= e ? pv : e)].part); w.hasR = baseFor(dir, w.seg, nW, w.med, w.part); w.hasV = baseVol(dir, w.seg, nW, w.medV, w.part);
         const int p0 = s > 0 ? s - 1 : 0;   // the previous pivot (the first wave starts at its own first bar)
         w.ext = dir > 0 ? bars[(size_t)e].h : bars[(size_t)e].l;
         w.size = dir > 0 ? bars[(size_t)e].h - bars[(size_t)p0].l : bars[(size_t)p0].h - bars[(size_t)e].l;
-        w.hasS = baseSize(dir, w.seg, nW, w.medS);
+        w.hasS = baseSize(dir, w.seg, nW, w.medS, w.part);
         // (Combo) count back over the earlier waves of this colour (all session parts) until a bigger one; capped
         // (2.1.0) by the volume RATIO (the ramp height drawn), same colour only, skipping waves with no normal; stop at the first >= one
         countBack(W, nW, w);
@@ -299,7 +318,7 @@ struct Engine {
         return false;
     }
     void addBar(Bar b) {
-        b.seg = segOf(b.t); if (!b.vap) ++noVap;
+        b.seg = segOf(b.t); b.part = partOf(b.t); if (!b.vap) ++noVap;
         B.push_back(b); const int j = (int)B.size() - 1;
         int s = 0, e = 0, d = 0;
         if (step(B, Z, j, s, e, d, revBars)) { Wave w = make(B, s, e, d, W.size(), false); w.ab = absorb(w, W.size()); volTags(w, W.size()); cobAfterSweep(w, W.size()); sweeps(w); W.push_back(w); }
@@ -362,7 +381,7 @@ struct Engine {
         std::vector<Wave> out; for (const Wave& w : W) if (w.s >= 0) out.push_back(w);
         if (B.empty()) return out;
         if (form) {
-            std::vector<Bar> b2 = B; Bar f = *form; f.seg = segOf(f.t); b2.push_back(f);
+            std::vector<Bar> b2 = B; Bar f = *form; f.seg = segOf(f.t); f.part = partOf(f.t); b2.push_back(f);
             Walk z = Z; int s = 0, e = 0, d = 0; const int j = (int)b2.size() - 1;
             Engine tmp; tmp.W = W; tmp.segFill = segFill; tmp.base20 = base20;   // (3.3.2) the live waves use the same normal rule
             if (step(b2, z, j, s, e, d, revBars)) { Wave w = tmp.make(b2, s, e, d, tmp.W.size(), true); out.push_back(w); tmp.W.push_back(w); }
@@ -383,7 +402,8 @@ struct Engine {
         if (LIVE_SPLIT && revBars > 1 && z.ext >= ls && z.ext < j) {
             const Wave a = M.make(b, ls, z.ext, z.dirn, M.W.size(), true); out.push_back(a);
             Engine tmp = M; tmp.W.push_back(a);                                      // the provisional wave is judged after the live one
-            out.push_back(tmp.make(b, z.ext + 1, j, -z.dirn, tmp.W.size(), true));
+            int x = z.ext + 1; for (int i = z.ext + 2; i <= j; ++i) if (z.dirn > 0 ? b[(size_t)i].l < b[(size_t)x].l : b[(size_t)i].h > b[(size_t)x].h) x = i;
+            out.push_back(tmp.make(b, z.ext + 1, j, -z.dirn, tmp.W.size(), true, x));
             return;
         }
         out.push_back(M.make(b, ls, j, z.dirn, M.W.size(), true));

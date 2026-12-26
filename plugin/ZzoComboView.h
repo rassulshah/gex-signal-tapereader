@@ -121,7 +121,7 @@ inline ComboScene layoutCombo(const Engine& E, const std::vector<Wave>& waves, l
         {   // (3.4.0, Rassul 2026-11-30 06:21 CT "draw the wave as a histogram like the sweep cob", 07:15 "the intensity should be reflected in
             // the color like it is ofr the price waves and everythign should be live changes") ONE flat block per wave, as tall as the wave's
             // volume so far; bright at wvs::BRIGHT_VX (2.0x) and over, dim under it - the wave in progress by the same rule
-            (void)col; const bool bright = Vr >= wvs::BRIGHT_VX - 1e-9;
+            (void)col; const bool bright = std::floor(Vr * 10 + 0.5) / 10 >= wvs::BRIGHT_VX - 1e-9;   /* (3.8.0) as printed */
             Prim p; p.k = Prim::FILL; p.x0 = std::max(v.l, ci(v.X(std::max(w.s, v.first)) - half)); p.x1 = std::min(v.r, std::max(p.x0, ci(v.X(std::min(w.e, v.last)) + half) - 1));
             p.y0 = std::min(yPeak, bot - 1); p.y1 = bot - 1; p.col = up ? (bright ? C.up : 0x14532DUL) : (bright ? C.down : 0x7F1D1DUL);
             if (p.x1 >= p.x0) { S.p.push_back(p); ++S.cols; }
@@ -135,7 +135,7 @@ inline ComboScene layoutCombo(const Engine& E, const std::vector<Wave>& waves, l
                 const double wid = v.X(std::min(w.e, v.last)) - v.X(std::max(w.s, v.first)) + 2.0 * half;
                 if (keyW || tw + 2 <= wid) {
                     int x0 = ci(xm - tw / 2.0); x0 = std::max(v.l + 1, std::min(x0, v.r - 1 - tw));
-                    Prim p; p.k = Prim::TEXT; p.x0 = x0; p.x1 = x0 + tw; p.y1 = std::max(yPeak - 1, top + TH); p.y0 = p.y1 - TH; p.col = keyW ? white : 0x9CA3AFUL; p.text = t;
+                    Prim p; p.k = Prim::TEXT; p.x0 = x0; p.x1 = x0 + tw; p.y1 = std::max(yPeak - 1, top + TH); p.y0 = p.y1 - TH; p.col = std::floor(Vr * 10 + 0.5) / 10 >= wvs::BRIGHT_VX - 1e-9 ? white : 0x9CA3AFUL; p.text = t;
                     bool clash = false; for (const Prim& q : rlab) if (p.x0 <= q.x1 + 2 && q.x0 <= p.x1 + 2 && p.y0 < q.y1 && q.y0 < p.y1) { clash = true; break; }
                     if (!clash) { over.push_back(p); rlab.push_back(p); ++S.ratios; rp = p; hasRp = true; } }
             }
@@ -288,7 +288,7 @@ inline std::string comboStatus(const Engine& E, const std::string& mkt, int spb,
     std::string s = std::string("lsZzoCombo ") + zcf::COMBO_VERSION + " (engine " + VERSION + ")\nMARKET," + mkt + "," + std::to_string(spb) +
         "\nZIGZAG," + std::to_string(E.revBars) + "-bar reversal, High/Low (IRT ZIGZAG Min Price Change = " + std::to_string(E.revBars) + " bars)" +
         "\nSHOW_AB," + (E.showAb ? "on" : "off - logged only until the nightly proves it here") +
-        "\nRULES,volume ramp per wave = the lots since the pivot (3.0.2: the height is the volume itself); the label = that volume vs the median of the last 5 same-way waves; ratio + count on 2.0x+ waves (count = its volume ratio beats the last N waves of its colour in a row, cap 50; weak logged, not drawn); Ab = absorption rule + pivot extreme 2 ticks >= 4% of the bar, shown with effort / result\n" +
+        "\nRULES,volume ramp per wave = the lots since the pivot (3.0.2: the height is the volume itself); the label = that volume vs the mean of the last 20 same-way waves of the same session (3.8.0: Asia / London / day / after the close); ratio + count on 2.0x+ waves (count = its volume ratio beats the last N waves of its colour in a row, cap 50; weak logged, not drawn); Ab = absorption rule + pivot extreme 2 ticks >= 4% of the bar, shown with effort / result\n" +
         "BARS," + std::to_string(E.B.size()) + ",no VAP " + std::to_string(E.noVap) + ",VAP " + vap + "\n";
     int n = 0;
     for (size_t k = E.W.size(); k-- > 0 && n < 30; ++n) {

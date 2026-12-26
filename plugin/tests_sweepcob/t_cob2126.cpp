@@ -18,20 +18,20 @@ static swc::Bar bar(const R& r) { swc::Bar b; b.t = r.t; b.o = r.o; b.h = r.h; b
 static int waveAt(const swc::Engine& D, long long te) { for (size_t k = 0; k < D.W.size(); ++k) { const swc::Wave& w = D.W[k]; if (w.e >= 0 && w.e < (int)D.B.size() && D.B[(size_t)w.e].t == te) return (int)k; } return -1; }
 // a view of the first `upto` candles closed + the next one forming
 static swc::Engine viewAt(const std::vector<R>& X, long long lastClosedT) {
-    swc::Engine E; E.dayGate = false; E.cobHH = false; /* (2.13.1) the 60-min checks on the 2.13.0 Cob set */ E.setMarket("GC", 0.1, 180); size_t i = 0; for (; i < X.size() && X[i].t <= lastClosedT; ++i) E.addBar(bar(X[i]));
+    swc::Engine E; E.dayGate = false; E.sesAvg = false; /* (2.22.0) 4 days of candles: the 20-wave average */ E.cobHH = false; /* (2.13.1) the 60-min checks on the 2.13.0 Cob set */ E.setMarket("GC", 0.1, 180); size_t i = 0; for (; i < X.size() && X[i].t <= lastClosedT; ++i) E.addBar(bar(X[i]));
     if (i < X.size()) { const swc::Bar f = bar(X[i]); return swc::liveView(E, &f); } return swc::liveView(E, nullptr); }
 static void rows(mock::Bar& b, const R& r) {   // volume at price over the candle's range + the candle's volume again at its close (a clear POC)
     const int n = std::max(1, (int)std::lround((r.h - r.l) / 0.1) + 1); const long each = std::max(1L, (long)std::lround(r.v / n));
     for (int i = 0; i < n; ++i) { const float px = (float)(r.l + i * 0.1); const long add = std::llround((r.l + i * 0.1) / 0.1) == std::llround(r.c / 0.1) ? (long)r.v : 0; b.rows.push_back(mock::Price(px, (each + add) / 2, each + add - (each + add) / 2, each + add)); } }
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0); setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.13.9", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.22.0", std::string("Price Wave ") + swc::VERSION);
     const std::vector<R> X = load(); chk(X.size() == 1840, "fixture " + std::to_string(X.size()) + " candles");
     const long long t1218 = 1797580080, t1217 = 1797499260;   // the Cob candles (END): 12-18 7:48 AM, 12-17 9:21 AM
-    {   swc::Engine H; H.dayGate = false; H.setMarket("GC", 0.1, 180); for (const R& r : X) H.addBar(bar(r)); const int kh = waveAt(H, t1218);
+    {   swc::Engine H; H.dayGate = false; H.sesAvg = false; /* (2.22.0) 4 days of candles: the 20-wave average */ H.setMarket("GC", 0.1, 180); for (const R& r : X) H.addBar(bar(r)); const int kh = waveAt(H, t1218);
         chk(swc::COB_HH_ON && H.cobHH && kh >= 0 && !H.W[(size_t)kh].cob, "(2.13.1, 17:17 \"update so that cob is required to make a higher high\") the 12-18 7:48 AM wave is no Cob with the higher high on"); }
     // ---- 1. the whole fixture: his 12-18 Cob hidden (30-min 7:30-8:00 and 60-min 7:00-8:00 both red), 12-17 9:21 drawn
-    {   swc::Engine E; E.dayGate = false; E.cobHH = false; /* (2.13.1) the 60-min checks on the 2.13.0 Cob set */ E.setMarket("GC", 0.1, 180); for (const R& r : X) E.addBar(bar(r));
+    {   swc::Engine E; E.dayGate = false; E.sesAvg = false; /* (2.22.0) 4 days of candles: the 20-wave average */ E.cobHH = false; /* (2.13.1) the 60-min checks on the 2.13.0 Cob set */ E.setMarket("GC", 0.1, 180); for (const R& r : X) E.addBar(bar(r));
         const int ke = waveAt(E, t1218), k2 = waveAt(E, t1217); chk(ke >= 0 && E.W[(size_t)ke].cob && k2 >= 0 && E.W[(size_t)k2].cob, "the engine finds both Cobs (12-18 7:48 ONL, 12-17 9:21)");
         const swc::Engine V = swc::liveView(E, nullptr); const int kv = waveAt(V, t1218), k2v = waveAt(V, t1217);
         chk(kv >= 0 && !V.W[(size_t)kv].cob && V.W[(size_t)kv].cobHid, "12-18 7:48 AM Cob ONL: hidden (the 60-min 7:00-8:00 closed red)");
@@ -65,7 +65,7 @@ int main() {
         const swc::Engine e = viewAt(X, 1797580800);   // closed to 8:00: 30 and 60-min red
         const int ke2 = waveAt(e, t1218); chk(ke2 >= 0 && !e.W[(size_t)ke2].cob && e.W[(size_t)ke2].cobHid, "at 8:00 AM (the hour closed red): hidden for good"); }
     // ---- 3. cobHtf by hand: 30 red / 60 green, flat, bearish, slow charts
-    {   swc::Engine T; T.dayGate = false; T.cobHH = false; /* (2.13.1) the 60-min checks on the 2.13.0 Cob set */ T.setMarket("GC", 0.1, 180); const long long t700 = 1797577200;   // 12-18 7:00 AM
+    {   swc::Engine T; T.dayGate = false; T.sesAvg = false; /* (2.22.0) 4 days of candles: the 20-wave average */ T.cobHH = false; /* (2.13.1) the 60-min checks on the 2.13.0 Cob set */ T.setMarket("GC", 0.1, 180); const long long t700 = 1797577200;   // 12-18 7:00 AM
         auto mk = [&](double o30a, double c30a, double o30b, double c30b) { T.B.clear();   // 7:00-7:30 then 7:30-8:00, each 10 candles, then 8:03
             for (int i = 1; i <= 21; ++i) { swc::Bar b; b.t = t700 + 180 * i; const bool first = i <= 10; const int j = first ? i : i - 10;
                 const double o = first ? o30a : o30b, c = first ? c30a : c30b; b.o = j == 1 ? o : 100; b.c = j == 10 ? c : 100; b.h = 110; b.l = 90; b.v = 10; T.B.push_back(b); } };
@@ -85,7 +85,7 @@ int main() {
         T.perSec = 1800; chk(swc::cobHtf(T, w, 19) == 1, "a 30-minute chart: no filter");
         T.perSec = 10800; T.htfMode = true; chk(swc::cobHtf(T, w, 19) == 1, "the 3-hour chart: no filter"); }
     // ---- 4. h30Layout
-    {   swc::Engine D; D.dayGate = false; D.cobHH = false; /* (2.13.1) the 60-min checks on the 2.13.0 Cob set */ D.setMarket("GC", 0.1, 180); for (size_t i = 0; i < 400; ++i) D.addBar(bar(X[i]));
+    {   swc::Engine D; D.dayGate = false; D.sesAvg = false; /* (2.22.0) 4 days of candles: the 20-wave average */ D.cobHH = false; /* (2.13.1) the 60-min checks on the 2.13.0 Cob set */ D.setMarket("GC", 0.1, 180); for (size_t i = 0; i < 400; ++i) D.addBar(bar(X[i]));
         swc::View v; v.first = 100; v.last = 140; v.bw = 8; v.l = 0; v.r = 5000; v.t = 0; v.b = 2000;
         v.X = [](int j) { return 10.0 * j + 5; }; v.Y = [](double px) { return (3800.0 - px) * 10.0; };
         std::map<long long, double> poc; const long long k0 = swc::h30Key(D.B[100].t, 180); poc[k0] = D.B[100].c; poc[k0 + 1] = 99999;   // the 2nd out of its range
@@ -120,7 +120,7 @@ int main() {
         int i0 = -1; for (size_t i = 0; i < gc.bars.size(); ++i) if ((long long)gc.bars[i].time == 1797573780) i0 = (int)i;   // 12-18 6:03 AM
         gc.visFrom = i0; gc.visTo = i0 + 79; gc.xFrom = i0;   // 6:03 - 10:00 AM
         swcTestClock = 1797622500;
-        SWC_CLASS* x = static_cast<SWC_CLASS*>(CreateExtension()); x->calc(0); SWState* S = x->slot_.get(x, false); if (S) { S->E.dayGate = false; S->vForce = true; x->calc(0); }   // (2.17.8)
+        SWC_CLASS* x = static_cast<SWC_CLASS*>(CreateExtension()); x->calc(0); SWState* S = x->slot_.get(x, false); if (S) { S->E.dayGate = false; S->E.sesAvg = false; if (!S->raw.empty()) S->raw.front() = 0; /* fed again with it */ /* (2.22.0) 4 days of candles: the 20-wave average */ S->vForce = true; x->calc(0); }   // (2.17.8)
        
         if (!S) { chk(false, "state"); x->destroy(); delete x; break; }
         if (!on) { gc.draws.clear(); x->draw(); int h = 0; for (const mock::Draw& d : gc.draws) if (d.type == "box" && d.r - d.x > 3 * gc.barW && (d.color == (COLOR)swc::C_H30_UP || d.color == (COLOR)swc::C_H30_DN || d.color == (COLOR)swc::C_H30_POC)) ++h;   /* (2.12.9) the wide boxes only: other marks share the dim colours */

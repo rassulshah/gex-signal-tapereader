@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.21.2";   // 2.21.2 (21:02 CT "i want to turn it back where CBO requires the Daily otherwise its just a BO") the 2.21.0 rule again: the first breakout after a sweep without the daily chip is a BO / BD. 2.21.1 (20:50 CT "lets turn it back for BO and CBO", picked "Undo tonight's rule 5") the first breakout after a sweep without the daily chip is not drawn again. 2.21.0 (Rassul 2026-12-24 20:16 CT "yes" to fixing the 4-hour key levels before the restart) a higher time frame chart takes ONH / ONL, LonHI / LonLO, AsiaHI / AsiaLO, PDH / PDL from the 3-minute chart of the same contract (KeyLvPost.h: LRA_KLV_<SYMBOL>, kept in SweepCob\\keylv-<SYMBOL>.txt) instead of from its own candles; a day the 3-minute chart never saw shows none of them; an overnight pivot names no level that was still being made. (20:23 CT "modify rule 5 to include It's the first breakout after that sweep") the first breakout after a key level sweep is a BO / BD when the daily chip is not its way (it was not drawn). Before:
+static const char* const VERSION = "2.22.0";   // 2.22.0 (Rassul 2026-12-25 20:35 CT "can we use ratios that are based on waves from the same session because if it using 20 consecutive waves it will use smaller overnight waves which will make the am waves look very big with large ratios", 20:42 "ok") a wave's price ratio and volume ratio = the wave / the mean of the last 20 same-way waves of its own SESSION (Asia, London, the day session, after the close - zzd::sesPart; the days before included), so the Cob's 1.8x, the Rly's 1.0x and the tests go by it too; the 4-hour and daily charts keep the last 20 waves. (20:42 "i also want to go back to CBO not requiring the daily rotation and it would be displayed instead of BO") the first breakout after a key level sweep is a CBO / CBD whatever the daily chip says, on the chart and on the Signal row (CobBoxLogic 1.25.0); a Cob, a Rly and a stop run still need the daily
+// was static const char* const VERSION = "2.21.2";   // 2.21.2 (21:02 CT "i want to turn it back where CBO requires the Daily otherwise its just a BO") the 2.21.0 rule again: the first breakout after a sweep without the daily chip is a BO / BD. 2.21.1 (20:50 CT "lets turn it back for BO and CBO", picked "Undo tonight's rule 5") the first breakout after a sweep without the daily chip is not drawn again. 2.21.0 (Rassul 2026-12-24 20:16 CT "yes" to fixing the 4-hour key levels before the restart) a higher time frame chart takes ONH / ONL, LonHI / LonLO, AsiaHI / AsiaLO, PDH / PDL from the 3-minute chart of the same contract (KeyLvPost.h: LRA_KLV_<SYMBOL>, kept in SweepCob\\keylv-<SYMBOL>.txt) instead of from its own candles; a day the 3-minute chart never saw shows none of them; an overnight pivot names no level that was still being made. (20:23 CT "modify rule 5 to include It's the first breakout after that sweep") the first breakout after a key level sweep is a BO / BD when the daily chip is not its way (it was not drawn). Before:
 // was static const char* const VERSION = "2.20.0";   // 2.20.0 (Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") the 3-hour frame is 4 hours everywhere (aln::HTF_P): lsPriceWaveHTF on a 240-minute chart shows its pullback tests and posts its P / LPoc to the 3-minute chart ("4H P"), the timeline for lsCobSignal; R1 / R2 / S1 / S2 from 4-hour candles; the Buy / Sell / R after a test closes past its candle's own volume POC again (RangeRLogic 1.5.0, 19:32 CT "a close above the bars poc")
 // was static const char* const VERSION = "2.19.1";   // 2.19.1 (Rassul 2026-12-24 18:46 / 18:48 CT "we have rules for BO and BD that are differnt right", "yes.. take it off Boand BD"): a BO / BD goes by its own rules alone (the swing, the range, the VWAP or the hourly colour), the daily chip only for CBO / CBD, Cob, SR, Rly; 18:49 "remove stop runs from the signals, we will only have cob CBO and Rly there" (CobBoxLogic 1.23.0)
 // was static const char* const VERSION = "2.19.0";   // 2.19.0 (Rassul 2026-12-24 17:06 CT "change the sort from rs to trend") the strip at the top: 3 green chips left, 3 red chips right (CobBoxLogic 1.22.0)
@@ -362,6 +363,7 @@ struct Engine {
         const bool on = n == "ONH" || n == "ONL", lon = n == "LonHI" || n == "LonLO", as = n == "AsiaHI" || n == "AsiaLO"; if (!on && !lon && !as) return true;
         if (i < 0 || i >= (int)cls.size()) return true; const svl::Cls& q = cls[(size_t)i]; if (q.startSec >= 17 * 3600) return false;
         return q.startSec + perSec > (on ? openMin * 60 : lon ? std::min(openMin, 450) * 60 : 2 * 3600); }
+    bool sesAvg = true;       // (2.22.0) the wave ratios against waves of the same session; false = any session, the 2.21.2 average (tests of the other rules on short files); kept across reset
     bool dayGate = true;      // (2.17.8) the daily chip first (dailyOk); false = the signals without it (tests of the other rules)
     bool cobHtfOn = true;   // (2.12.6) the Cob filter (cobHtfFilter) in liveView; false = every Cob drawn as before (tests of other rules)
     // (2.7.0, Rassul 2026-12-17 21:05-21:09 CT HG 7:48 PM "why isn't this a cob", "yes") overnight Cobs: an origin before the RTH open counts the session
@@ -417,9 +419,13 @@ struct Engine {
         const std::string m0 = mkt; reset(); mkt = cobs::mktKey(root); if (mkt != m0) { dhT.reset(); h4T.reset(); } tick = tk > 0 ? tk : 0.25; perSec = spb > 0 ? spb : 180;
         return svl::rthOf(mkt.c_str(), openMin, closeMin);
     }
-    double avgPrev(int dir, size_t upto) const {   // (1.8.0, Rassul 2026-12-02 09:27 CT "remove outliers (typically caused by open and close times)") the
+    int partAt(long long tEnd) const { if (!sesAvg) return 0; const long long dd = tEnd >= 0 ? tEnd / 86400 : -((86399 - tEnd) / 86400); return zzd::sesPart(svl::classify((long)dd, (int)(tEnd - dd * 86400), perSec, openMin, closeMin), perSec); }   // (2.22.0) the session of a candle by its end (the forming one too); 0 on 30-minute candles and up
+    int partOf(int bar) const { return bar < 0 || bar >= (int)B.size() ? -1 : partAt(B[(size_t)bar].t); }   // -1 = no such candle: matches nothing
+    int partW(const Wave& w) const { return zzd::wavePart(partOf(w.s), partOf(w.e)); }   // a wave's session
+    double avgPrev(int dir, size_t upto, int part) const {   // (2.22.0) part = the wave's session: only the waves of that session count
+          // (1.8.0, Rassul 2026-12-02 09:27 CT "remove outliers (typically caused by open and close times)") the
         // mean of the last AVG_N same-way waves without those above OUT_HI x / below OUT_LO x their median (all of them if fewer than AVG_MIN stay)
-        std::vector<double> v; for (size_t k = upto; k-- > 0 && (int)v.size() < AVG_N;) if (W[k].dir == dir) v.push_back(W[k].size);
+        std::vector<double> v; const int N = sesAvg ? zzd::sesWaves(part) : AVG_N; for (size_t k = upto; k-- > 0 && (int)v.size() < N;) if (W[k].dir == dir && partW(W[k]) == part) v.push_back(W[k].size);
         if ((int)v.size() < AVG_MIN) return 0;
         std::vector<double> o = v; std::sort(o.begin(), o.end()); const double md = o.size() % 2 ? o[o.size() / 2] : 0.5 * (o[o.size() / 2 - 1] + o[o.size() / 2]);
         double s = 0; int n = 0; for (double x : v) if (!DROP_OUT || (x <= OUT_HI * md && x >= OUT_LO * md)) { s += x; ++n; }
@@ -678,7 +684,7 @@ struct Engine {
     void done(Wave w) {   // a wave was confirmed: its ratio, the Cob test, then the open pullback looks
         w.size = w.dir > 0 ? B[(size_t)w.e].h - B[(size_t)w.s].l : B[(size_t)w.s].h - B[(size_t)w.e].l;
         w.origin = w.dir > 0 ? B[(size_t)w.s].l : B[(size_t)w.s].h;
-        const double a = avgPrev(w.dir, W.size()); w.dr = a > 0 ? w.size / a : 0;
+        const double a = avgPrev(w.dir, W.size(), partW(w)); w.dr = a > 0 ? w.size / a : 0;
         const int me = (int)W.size();
         for (size_t q = 0; q < looks.size();) {
             Look& k = looks[q]; const Wave& cw = W[(size_t)k.cob];
@@ -761,7 +767,7 @@ inline Live liveWave(const Engine& E, const Bar* form) {
     if (form && (E.d > 0 ? form->h > L.ext : form->l < L.ext)) { L.ext = E.d > 0 ? form->h : form->l; L.e = n; }
     if (L.e <= L.s) return L;
     L.size = E.d > 0 ? L.ext - E.B[(size_t)L.s].l : E.B[(size_t)L.s].h - L.ext;
-    const double a = E.avgPrev(E.d, E.W.size()); L.dr = a > 0 && L.size > 0 ? L.size / a : 0; L.ok = L.size > 0;
+    const double a = E.avgPrev(E.d, E.W.size(), zzd::wavePart(E.partOf(L.s), L.e < n ? E.partOf(L.e) : E.partAt(form->t))); L.dr = a > 0 && L.size > 0 ? L.size / a : 0; L.ok = L.size > 0;
     return L;
 }
 
@@ -785,7 +791,7 @@ inline void dhAt(const Engine& E, int i, int& d, int& h);
 // (2.17.8, Rassul 2026-12-24 10:18 CT "we are going to align the signals withe the dly rotation , so the dly rotation up will be a requirement for a bullish stop run ... and Cob and CBO
 // and Rly etc. ... the starting point will be the dly rotaion chip , after that there will be two types of signals , trend reversal in the direction of the daily rotation which are cbo and
 // cob or trend continuation in the direction fo the daily rotation which will be a bullish Rly") THE DAILY COMES FIRST on the 3-minute chart: a signal of side dir on candle i needs the
-// daily chip its way at that candle ("-" / unknown = none). SR (the host), Cob (cobHtfFilter), BO / CBO (brkSignals); the Rly needs the 4-hour chip too (rlyOf).
+// daily chip its way at that candle ("-" / unknown = none). SR (the host), Cob (cobHtfFilter); not the BO / BD (2.19.1), not the CBO / CBD (2.22.0); the Rly needs the 4-hour chip too (rlyOf).
 // Sep - Dec 23, 7 markets, day sessions, 4 average candles for against 4 against, from the candle each one is known: daily with / against: SR 68% (184) / 55% (213), CBO 55% (184) / 43%
 // (230), Cob 59% (75) / 43% (86), BO 52% (1,040) / 48% (893)
 static const bool SIG_DAILY = true;
@@ -1021,7 +1027,7 @@ static const long long BRK_PIV_AGE = 6 * 3600;   // a pivot from the previous se
 //   BO  = a closed GREEN candle that trades over the last confirmed swing high (a wick counts), with a bigger range than the
 //         candle before, closing above the Session VWAP; one per swing high (the first candle that passes). BD = the mirror (red, the swing low, under the VWAP).
 //         (2.17.0, 2.21.2) instead of the VWAP: the hourly rotation its way, or the first break after a turn that swept a key level
-//   CBO / CBD = that first break after a swept key level (brkTurn, the Cob's level rule) with the daily chip its way; without the daily it is a BO / BD. The next break of that move is a BO / BD.
+//   CBO / CBD = that first break after a swept key level (brkTurn, the Cob's level rule), whatever the daily chip says (2.22.0; 2.17.8 - 2.21.2 with the daily its way). The next break of that move is a BO / BD.
 // Judged only with what was known at that candle's close.
 inline std::string cobKey(const Wave& w);
 struct BrkTurn { int org = -1; std::string lv; };
@@ -1045,7 +1051,7 @@ inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr
     struct Pv { int conf, bar, side; double px; size_t w; }; std::vector<Pv> pv;
     for (size_t k = 0; k < E.W.size(); ++k) { const Wave& w = E.W[k]; if (!w.live && w.e >= 0 && w.e < n && w.conf >= 0 && w.conf < n) pv.push_back(Pv{ w.conf, w.e, w.dir > 0 ? 1 : -1, w.dir > 0 ? E.B[(size_t)w.e].h : E.B[(size_t)w.e].l, k }); }
     std::stable_sort(pv.begin(), pv.end(), [](const Pv& a, const Pv& b) { return a.conf < b.conf; });
-    const bool ses = (int)E.cls.size() == n, vok = (int)E.VW.size() == n, day = !E.htf() && (E.perSec > 0 ? E.perSec : 180) < 1800;
+    const bool ses = (int)E.cls.size() == n, vok = (int)E.VW.size() == n;
     size_t q = 0; aln::Tl hr; bool hrd = false; int lastHi = -1, lastLo = -1, usedHi = -1, usedLo = -1, turnHi = -1, turnLo = -1;   // turn*: the swept turn that already had its CBO / CBD
     for (int i = 1; i < n; ++i) {
         while (q < pv.size() && pv[q].conf <= i - 1) { if (pv[q].side > 0) lastHi = (int)q; else lastLo = (int)q; ++q; }
@@ -1056,11 +1062,12 @@ inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr
         const Pv& k = pv[(size_t)pi];
         if (ses && E.cls[(size_t)k.bar].sess != E.cls[(size_t)i].sess && b.t - E.B[(size_t)k.bar].t >= BRK_PIV_AGE) continue;
         if (!(side > 0 ? b.h > k.px : b.l < k.px)) continue;   // (review 1) his words, nothing more: the first candle that passes them all, also when a smaller candle went through the swing before it
-        BrkTurn t = brkTurn(*V, k.w, side, i); int& turn = side > 0 ? turnHi : turnLo; const bool first = t.org >= 0 && t.org != turn, cbo = first && (!day || dailyOk(E, i, side));   // first = the first break after a turn that swept a key level
+        BrkTurn t = brkTurn(*V, k.w, side, i); int& turn = side > 0 ? turnHi : turnLo; const bool first = t.org >= 0 && t.org != turn, cbo = first;   // first = the first break after a turn that swept a key level = a CBO / CBD, whatever the daily chip says (2.22.0)
         const double vw = vok ? E.VW[(size_t)i] : 0.0; const bool vwOk = vw > 0 && (side > 0 ? b.c > vw : b.c < vw);
         // (2.17.0, Rassul 2026-12-23 14:56 CT "Right now the Bo requires VWAP but we can have an alternative which is the hourly rotation with favorable close like we had before") the VWAP OR
         // the hourly colour at that candle (hrShow: the hourly rotation AND the close on the right side of the 3-candle hourly average); neither = no BO / BD
         // (2.19.1, Rassul 2026-12-24 18:48 CT "take it off Boand BD"; 2.17.8 - 2.19.0: all four) only a CBO / CBD needs the daily chip its way; one against it is not drawn but is that turn's first break all the same, so the next one is a BO / BD, exactly the BO / BD there would be without the chip
+        // (2.22.0, Rassul 2026-12-25 20:42 CT "i also want to go back to CBO not requiring the daily rotation and it would be displayed instead of BO") that first break is always the CBO / CBD. was:
         // (2.21.2, Rassul 2026-12-24 21:02 CT "i want to turn it back where CBO requires the Daily otherwise its just a BO"; 20:23 CT "modify rule 5 to include It's the first breakout after that sweep"): the first break after
         // a sweep is a CBO / CBD with the daily chip its way, else a BO / BD (rule 5 = the VWAP, or the hourly, or that). 2.19.1 - 2.20.0, 2.21.1: without the daily chip it was not drawn
         if (!first && !vwOk) { if (!BRK_HR) continue; if (!hrd) { hr = hrTimelineOf(E); hrd = true; } if (!hrShow(hr, b.t, side)) continue; }
@@ -1303,15 +1310,22 @@ static const int PULL_WAVES = 4;
 #endif
 static const bool TOR_PAST_DR_FREE = SWC_TOR_PAST_DR_FREE != 0;
 inline std::vector<double> volRatios(const Engine& T) {
-    const size_t nW = T.W.size(); std::vector<double> vol(nW, 0.0), v(nW, 0.0);
+    const size_t nW = T.W.size(); std::vector<double> vol(nW, 0.0), v(nW, 0.0); std::vector<int> part(nW, -1);   // (2.22.0) the waves of the same session only, as Wave::dr
+    for (size_t k = 0; k < nW; ++k) part[k] = T.partW(T.W[k]);
     for (size_t k = 0; k < nW; ++k) vol[k] = waveVol(T, T.W[k]);
     if (nW > 0 && T.W[nW - 1].live && T.W[nW - 1].s >= 0) {   // (review) the forming wave counts every candle to the newest, as the Wave Volume pane's live wave
         double v = 0; for (int i = T.W[nW - 1].s + 1; i < (int)T.B.size(); ++i) v += T.B[(size_t)i].v; vol[nW - 1] = v; }
     for (size_t k = 0; k < nW; ++k) { double s = 0; int c = 0;
-        for (size_t j = k; j-- > 0 && c < AVG_N;) if (T.W[j].dir == T.W[k].dir) { s += vol[j]; ++c; }
+        const int N = T.sesAvg ? zzd::sesWaves(part[k]) : AVG_N; for (size_t j = k; j-- > 0 && c < N;) if (T.W[j].dir == T.W[k].dir && part[j] == part[k]) { s += vol[j]; ++c; }
         v[k] = c >= AVG_MIN && s > 0 ? vol[k] / (s / c) : 0.0; }
     return v; }
 inline double printedRatio(double x) { return std::atof(ratioText(x, false, 1).c_str()); }   // as the panes print it (one decimal)
+// (2.22.0, review) wave j against the waves of r's session, distance and volume: "bigger than the Rly / Cob" compares like with like when the pullback pivots in another session
+inline double sameBaseD(const Engine& T, size_t j, const Wave& r) { const Wave& p = T.W[j]; const double b = T.partW(p) == T.partW(r) ? 0 : T.avgPrev(p.dir, j, T.partW(r)); return b > 0 ? p.size / b : p.dr; }
+inline double sameBaseV(const Engine& T, size_t j, const Wave& r, double own) { const Wave& p = T.W[j]; const int part = T.partW(r); if (T.partW(p) == part) return own; const int N = zzd::sesWaves(part); double s = 0; int c = 0;
+    for (size_t q = j; q-- > 0 && c < N;) if (T.W[q].dir == p.dir && T.partW(T.W[q]) == part) { s += waveVol(T, T.W[q]); ++c; }
+    double pv = waveVol(T, p); if (p.live && j + 1 == T.W.size()) for (int i = p.e + 1; i < (int)T.B.size(); ++i) pv += T.B[(size_t)i].v;   // the forming wave counts to the newest candle, as volRatios
+    return c >= AVG_MIN && s > 0 ? pv / (s / c) : own; }
 // the first wave index after Rly / Cob k that is no longer one of its pullbacks (T.W.size() = the look is still open)
 inline size_t pullEnd(const Engine& T, size_t k, const std::vector<double>& vr) {
     if (k >= T.W.size()) return T.W.size();
@@ -1330,8 +1344,8 @@ inline size_t pullEnd(const Engine& T, size_t k, const std::vector<double>& vr) 
                 // pivot) ends the look here, no test; only a wick past it: this wave may still be a Tor and the look ends at the next pullback wave
                 for (int q = r.e; q <= p.e && q < (int)T.B.size(); ++q) if (r.dir > 0 ? T.B[(size_t)q].c < org : T.B[(size_t)q].c > org) return j;
                 atOrg = orgWave = true; } }
-        if (!(orgWave && TOR_PAST_DR_FREE) && r.dr > 0 && p.dr > 0 && printedRatio(p.dr) > printedRatio(r.dr) + 1e-9) return j;   // more distance than the Rly / Cob
-        if (!T.htf() && k < vr.size() && j < vr.size() && vr[k] > 0 && vr[j] > 0 && printedRatio(vr[j]) > printedRatio(vr[k]) + 1e-9) return j;   // more volume
+        if (!(orgWave && TOR_PAST_DR_FREE) && r.dr > 0 && p.dr > 0 && printedRatio(sameBaseD(T, j, r)) > printedRatio(r.dr) + 1e-9) return j;   // more distance than the Rly / Cob
+        if (!T.htf() && k < vr.size() && j < vr.size() && vr[k] > 0 && vr[j] > 0 && printedRatio(sameBaseV(T, j, r, vr[j])) > printedRatio(vr[k]) + 1e-9) return j;   // more volume
         ++cnt; }
     return T.W.size(); }
 inline void markLimit(Engine& T) {
@@ -1622,7 +1636,7 @@ inline Story story(const Engine& E, const Bar* form) {
         q.close = lastC; q.live = true; q.t = lw.e < n ? E.B[(size_t)lw.e].t : (form ? form->t : E.B.back().t); S.w.push_back(q); }
     else if (!S.w.empty()) S.w.back().close = lastC;   // no wave in progress: the newest close judges the last one
     if (S.w.empty()) return S;
-    S.unit = E.avgPrev(S.w.back().dir, nW);
+    S.unit = E.avgPrev(S.w.back().dir, nW, S.w.back().live ? zzd::wavePart(E.partOf(lw.s), E.partAt(S.w.back().t)) : E.partW(E.W[nW - 1]));   // (2.22.0) the newest wave's session
     if (!E.cls.empty() && E.cls.back().kind == svl::RTH) { const std::map<long, std::map<std::string, double> >::const_iterator it = E.L.find(E.cls.back().sess);
         if (it != E.L.end()) for (const std::pair<const std::string, double>& x : it->second) if (std::isfinite(x.second) && x.second > 0) { wvs::Lv l; l.name = x.first; l.px = x.second; S.lv.push_back(l); } }
     std::vector<wvs::W> tw; for (const wvs::PW& q : S.w) { wvs::W x; x.dir = q.dir; x.x = E.tick > 0 ? std::fabs(q.ext - q.origin) / E.tick : 0.0; tw.push_back(x); }   // the Trend is on the distance itself, in ticks
@@ -1672,7 +1686,7 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* f
         const int a = std::max(w.s + 1, v.first), b2 = std::min(tail ? (int)D.B.size() - 1 : w.e, v.last); if (b2 < a) continue;
         int x0 = (int)std::lround(v.X(a)) - v.bw / 2, x1 = (int)std::lround(v.X(b2)) + (v.bw - 1) / 2;
         x0 = std::max(x0, v.l); x1 = std::min(x1, right - 1); if (x1 < x0) continue;
-        const bool up = w.dir > 0, hot = w.cob || w.lvp, big = w.dr >= E.cobDr - 1e-9;
+        const bool up = w.dir > 0, hot = w.cob || w.lvp, big = printedRatio(w.dr) >= E.cobDr - 1e-9;   // (2.22.0) as printed: a block that reads 1.8x is bright
         Prim p; p.k = 0; p.x0 = x0; p.x1 = x1; p.y0 = yOf(w.dr); p.y1 = bot;
         p.col = up ? (hot ? C_UP : big ? C_UP_MID : C_UP_DIM) : (hot ? C_DN : big ? C_DN_MID : C_DN_DIM);
         P.push_back(p); Blk k; k.w = &w; k.x0 = x0; k.x1 = x1; k.y = p.y0; blk.push_back(k);
@@ -1680,7 +1694,7 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* f
     int lvX = -1, lvY = 0;   // (1.0.5) the wave in progress: last pivot + 1 .. the newest bar on the chart
     if (lw.ok && lw.dr > 0) { const int a0 = std::max(lw.s + 1, v.first), b0 = std::min((int)D.B.size(), v.last);
         if (b0 >= a0) { int x0 = std::max((int)std::lround(v.X(a0)) - v.bw / 2, v.l), x1 = std::min((int)std::lround(v.X(b0)) + (v.bw - 1) / 2, right - 1);
-            if (x1 >= x0) { Prim p; p.k = 0; p.x0 = x0; p.x1 = x1; p.y0 = yOf(lw.dr); p.y1 = bot; const bool big = lw.dr >= E.cobDr - 1e-9;
+            if (x1 >= x0) { Prim p; p.k = 0; p.x0 = x0; p.x1 = x1; p.y0 = yOf(lw.dr); p.y1 = bot; const bool big = printedRatio(lw.dr) >= E.cobDr - 1e-9;
                 p.col = lw.dir > 0 ? (big ? C_UP_MID : C_UP_DIM) : (big ? C_DN_MID : C_DN_DIM); P.push_back(p); lvX = (x0 + x1) / 2; lvY = p.y0; } } }
     {   // (1.69.2, Rassul 2026-12-08 05:14 CT "remove that lower line that is just above the bars") no Cob ratio line any more
       if (LVP_ON || PB_ON) { Prim c; c.k = 2; c.x0 = v.l; c.x1 = right - 1; c.y0 = c.y1 = yOf(LVP_ON ? E.lvpDr : PBR_DR); c.col = C_GREY; P.push_back(c); } }   // (1.66.0) no Pb: no Pb ratio line
@@ -1693,7 +1707,7 @@ inline std::vector<Prim> paneLayout(const Engine& E, const View& v, const Bar* f
             if (!v.gate || gC(tc, -w.dir)) text(xc, k.y - 2 * v.textH - 1, "Lvp", C_TXT, true); }
         else if (w.fail) text(xc, k.y - 2 * v.textH - 1, "Fail", C_GREY, true); }
     for (int pass = 0; pass < 2; ++pass) for (const Blk& k : blk) { const Wave& w = *k.w;   // (1.0.4) every wave; the ones that matter first
-        const bool key = w.cob || w.lvp || w.fail || w.pbOf >= 0 || w.dr >= E.cobDr - 1e-9;
+        const bool key = w.cob || w.lvp || w.fail || w.pbOf >= 0 || printedRatio(w.dr) >= E.cobDr - 1e-9;
         if (key == (pass == 0)) text((k.x0 + k.x1) / 2, k.y - v.textH - 1, ratioText(w.dr, false, w.dir), key ? C_TXT : C_HEAD, true); }
     if (lvX >= 0) text(lvX, lvY - v.textH - 1, ratioText(lw.dr, false, lw.dir), C_TXT, true);
     P.insert(P.end(), tx.begin(), tx.end());
@@ -2139,7 +2153,7 @@ inline bool tune(const std::vector<std::string>& L, const std::string& market, d
 
 inline std::string statusText(const Engine& E, const std::string& sym) {
     std::string s = std::string("lsSweepCob ") + VERSION + "\nVERSION," + VERSION + "\nMARKET," + E.mkt + "\nSYMBOL," + sym + "\nSECONDS_PER_BAR," + std::to_string(E.perSec) +
-        "\nRULES,ZigZag High/Low 3 bars; ratio = wave / average of the previous 20 same-direction waves (5+); Cob = a swept level (S1 S2 R1 R2 or a session key level, the pivot back beyond it - 1.89.0 as lsCobSignal, no close needed), ratio >= 1.8 and the origin at the 50-bar extreme (its low under the high of the 50-bar-low bar; mirror); Lvp = a pullback (first 3) that holds the Cob origin with ratio <= 0.7; Fail = a pullback through the origin" +
+        "\nRULES,ZigZag High/Low 3 bars; ratio = wave / average of the previous 20 same-direction waves of the same session (5+; 2.22.0); Cob = a swept level (S1 S2 R1 R2 or a session key level, the pivot back beyond it - 1.89.0 as lsCobSignal, no close needed), ratio >= 1.8 and the origin at the 50-bar extreme (its low under the high of the 50-bar-low bar; mirror); Lvp = a pullback (first 3) that holds the Cob origin with ratio <= 0.7; Fail = a pullback through the origin" +
         "\nCOB_DR," + ratioText(E.cobDr, false, 1) + "\nLVP_DR," + ratioText(E.lvpDr, false, 1) + "\nBARS," + std::to_string(E.B.size()) + "\nWAVES," + std::to_string(E.W.size()) + "\nCOBS," + std::to_string(E.cobs_) + "\nCOB_NO_SR," + std::to_string(E.noSr_) + "\nLVPS," + std::to_string(E.lvps_) + "\nFAILS," + std::to_string(E.fails_) + "\nSWEEPS_NOT_AT_EXTREME," + std::to_string(E.offExt_) + "\n";
     int n = 0;
     for (size_t k = E.W.size(); k-- > 0 && n < 40;) { const Wave& w = E.W[k]; if (!w.cob && !w.lvp && !w.fail) continue; ++n;

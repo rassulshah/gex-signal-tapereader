@@ -174,7 +174,7 @@ int main() {
           const int f = v.first; v.X = [f](int k) { return 64.0 + (k - f) * 9.0; }; v.lastX = (int)v.X(v.last) + 5;
           const std::vector<swc::Prim> P0 = swc::paneLayout(F, v, nullptr), P1 = swc::paneLayout(F, v, &fb);
           long f0 = 0, f1 = 0, rightmost = 0; for (const swc::Prim& p : P0) if (p.k == 0) ++f0; for (const swc::Prim& p : P1) if (p.k == 0) { ++f1; rightmost = std::max(rightmost, (long)p.x1); if ((p.x1 > v.lastX && p.x0 < v.lastX) || p.y0 < v.t) ok = false; }
-          if (a.dr > 0) { ++shown; if (f1 < 1 || rightmost < (long)v.X(v.last) - 1) ok = false; }   // the live block reaches the newest bar
+          if (a.dr > 0 && swc::liveView(F, &fb).W.back().dr > 0) { ++shown;   /* (2.22.0) no block while its session has under 5 such waves (the file's first days) */ if (f1 < 1 || rightmost < (long)v.X(v.last) - 1) ok = false; }   // the live block reaches the newest bar
           (void)f0; }   // (1.3.0) a forming bar may split the live tail: the counts differ
       const size_t nW = F.W.size(); const std::vector<swc::Wave> before = F.W; swc::Bar fb = B[3000]; (void)swc::liveWave(F, &fb);
       bool same2 = F.W.size() == nW; for (size_t k = 0; same2 && k < nW; ++k) same2 = same(before[k], F.W[k]);
@@ -335,7 +335,7 @@ int main() {
       C(ok && lines > rlys / 2 && (swc::RLY_B ? bs > rlys / 3 && bs <= 3 * rlys : bs == 0) && fs == 0 /* 1.43.0 no F */ && (swc::PB_ON ? pbCob > 0 : pbCob == 0) /* 1.66.0 no Pb */, "(1.20.0) Rly test lines thin blue, B badges (box + black text) up to 3 per Rly, F once per Rly at most, Pb after Cobs, Lvp over Pb"); }
     { // (1.8.0) the ratio: size / the mean of the last 20 same-way waves without those above 2.5x / below 0.2x their median
       bool ok = true; long n = 0, trimmed = 0;
-      for (size_t k = 0; k < E.W.size(); ++k) { std::vector<double> v; for (size_t j = k; j-- > 0 && v.size() < 20;) if (E.W[j].dir == E.W[k].dir) v.push_back(E.W[j].size);
+      for (size_t k = 0; k < E.W.size(); ++k) { std::vector<double> v; for (size_t j = k; j-- > 0 && v.size() < (E.partW(E.W[k]) == 3 ? 10u : 20u);) if (E.W[j].dir == E.W[k].dir && E.partW(E.W[j]) == E.partW(E.W[k])) v.push_back(E.W[j].size);   /* (2.22.0) the same session */
           if (v.size() < 5) { continue; }
           std::vector<double> o = v; std::sort(o.begin(), o.end()); const double md = o.size() % 2 ? o[o.size() / 2] : 0.5 * (o[o.size() / 2 - 1] + o[o.size() / 2]);
           double s2 = 0, all = 0; int m = 0; for (double x : v) { all += x; if (x <= 2.5 * md && x >= 0.2 * md) { s2 += x; ++m; } } const double avg = swc::DROP_OUT ? (m >= 5 ? s2 / m : all / v.size()) : all / v.size();   // (1.11.0) every wave kept
