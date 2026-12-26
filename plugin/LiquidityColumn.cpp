@@ -1,8 +1,11 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.16.0  (2026-12-26)
-// gex-build reads the version from this line:  p->setVersion("1.16.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.17.0  (2026-12-26)
+// gex-build reads the version from this line:  p->setVersion("1.17.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.17.0 (Rassul 2026-12-26 14:52 CT "now lets also add the target liquidity also", 14:59 "two target liquidity 1 should be nearby and the other shoudl be up to 1.68", 15:02 "make the tgt liquidity blue and on the left , where the lie nsarts it can say T1  and for the second trarget it can say T2"):
+//          with each wave's LPoc also its two targets (LRA_LW1_ / LRA_LW2_, a drawn profile's LRA_LT1_ / LRA_LT2_); the column's own thin TgPoc line is no longer
+//          drawn on the 3-minute chart (Price Wave draws T1 / T2), its header has no TgPoc there (15:22 "yes remove it").
 //   1.16.0 (2026-12-26 Rassul 13:29 CT "i also want you to update the block profile tool  to also show the lpoc as well"): the profiles he draws with the
 //          Block Profile tool get their LPoc too (their list LRA_LWT_, the answer LRA_LWU_), the same rule. Status COLUMN_TOOL_LINES.
 //   1.15.0 (2026-12-26 Rassul 12:08 CT "i want to change the liqudity rule.  i want it to match the poc rule", 12:25 "there was a breakdown wave , a
@@ -102,5 +105,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.16.0"   // was "1.15.0"   // was "1.14.0"   // was "1.13.0"   // was "1.12.0"
+#define LQC_HOST_VERSION "1.17.0"   // was "1.16.0"   // was "1.15.0"   // was "1.14.0"   // was "1.13.0"   // was "1.12.0"
 #include "LiqProfile.cpp"

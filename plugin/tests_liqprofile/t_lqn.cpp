@@ -154,7 +154,7 @@ int main() {
         const std::vector<lqn::Row> o = lqn::oneRowPerBox({a, b, c, d});
         CHECK(o.size() == 2 && o[0].during && o[0].lo == 101 && o[1].tag == "ONL" && o[1].lo == 100); }   // (review) one row per box: tested > live > trace
     {   // (1.4.0, Rassul 2026-12-18 08:17 / 08:24 CT) inPlay: big orders resting now, and not B / P / ?
-        CHECK(std::string(lqn::VERSION) == "1.5.0");
+        CHECK(std::string(lqn::VERSION) == "1.6.0");
         lqn::Row r; r.rest.lots = 20; CHECK(lqn::inPlay(r));                              // live, "20 \xB7 7:59 PM"
         r.during = true; CHECK(lqn::inPlay(r));                                            // being tested, lots left
         r.rest.lots = 0; CHECK(!lqn::inPlay(r));                                           // "32F 24P \xB7 0 left"

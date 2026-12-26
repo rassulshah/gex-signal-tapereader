@@ -288,7 +288,7 @@ public:
         bb::bbSet(bb::key("LRA_PFQ_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_LPC_", S.boardSym, S.boardSpb, S.boardChart), std::string());   // (1.7.0)
         bb::bbSet(bb::key("LRA_TGC_", S.boardSym, S.boardSpb, S.boardChart), std::string());   // (1.8.0)
         bb::bbSet(bb::key("LRA_LQB_", S.boardSym, S.boardSpb, S.boardChart), std::string());   // (1.13.0)
-        for (const char* k : { "LRA_LWL_", "LRA_LWU_" }) bb::bbSet(bb::key(k, S.boardSym, S.boardSpb, S.boardChart), std::string());   // (1.16.0 review) the LPoc answers go with the column
+        for (const char* k : { "LRA_LWL_", "LRA_LWU_", "LRA_LW1_", "LRA_LW2_", "LRA_LT1_", "LRA_LT2_" }) bb::bbSet(bb::key(k, S.boardSym, S.boardSpb, S.boardChart), std::string());   // (1.16.0 review) the LPoc answers go with the column
         if (!S.h3PostSym.empty()) { bb::bbSet(bb::key("LRA_HTR_", S.h3PostSym, 0, std::string()), std::string()); S.h3PostSym.clear(); S.h3Post.clear(); }   // (1.11.0 review S2) a removed 3-hour column's rows go at once
 #else
         bb::bbSet(bb::key("LRA_LVW_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_PFQ_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_PFP_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_LCD_", S.boardSym, S.boardSpb, S.boardChart), std::string());
@@ -329,7 +329,7 @@ public:
     void columnRows(LQState& S, long long now);   // (1.7.0)
     void h3Board(LQState& S);   // (1.11.0) the 3-hour rows: posted by a 3-hour column, read by a 3-minute one
     void lpHistory(LQState& S);
-    void lwHistory(LQState& S); void waveLines(LQState& S); void lineSet(LQState& S, const char* in, const char* out, std::vector<lqn::LpWave>& W0, std::string& note, const char* who, bool& late); lqn::Lp1 lpAt1(const LQState& S, int dir, double org, double ext, long long t) const;   // (LiquidityColumn 1.15.0)
+    void lwHistory(LQState& S); void waveLines(LQState& S); void lineSet(LQState& S, const char* in, const char* const out[3], std::vector<lqn::LpWave>& W0, std::string& note, const char* who, bool& late); lqn::Lp1 lpAt1(const LQState& S, int dir, double org, double ext, long long t) const; lqn::Lp3 lpAt3(const LQState& S, int dir, double org, double ext, long long t) const;   // (LiquidityColumn 1.15.0)
     void loadColParams(LQState& S);
     void loadOpt(LQState& S);         // (1.12.0) the dealer file for PS / CR
     void optOffset(LQState& S);       // (1.12.0) its contract offset
@@ -1240,6 +1240,12 @@ lqn::Lp1 LiqProfile::lpAt1(const LQState& S, int dir, double org, double ext, lo
     if (on(S.heart)) return lqn::lpocAt(S.trk.segs, &S.trk.live, S.trk, dir, org, ext, S.tick, t);
     if (on(S.hHeart)) return lqn::lpocAt(S.hSegs, nullptr, S.trk, dir, org, ext, S.tick, t);
     lqn::Lp1 none; none.px = -1; return none; }
+// (LiquidityColumn 1.17.0) the same with the two targets (lqn::linesAt)
+lqn::Lp3 LiqProfile::lpAt3(const LQState& S, int dir, double org, double ext, long long t) const {
+    const auto on = [t](const std::set<long long>& H) { const auto it = H.lower_bound(t / 60 - 3); return it != H.end() && *it <= t / 60; };
+    if (on(S.heart)) return lqn::linesAt(S.trk.segs, &S.trk.live, S.trk, dir, org, ext, S.tick, t);
+    if (on(S.hHeart)) return lqn::linesAt(S.hSegs, nullptr, S.trk, dir, org, ext, S.tick, t);
+    return lqn::Lp3(); }
 // the 7 days' order records the tracker did not load (it loads today and yesterday): this chart's own files, then the nightly's full order data for
 // the minutes still missing - pieces and coverage only, kept apart from the tracker (nothing else on the column changes)
 void LiqProfile::lwHistory(LQState& S) {
@@ -1261,22 +1267,23 @@ void LiqProfile::waveLines(LQState& S) {
     if (S.spb != 180 || S.sym.empty() || S.B.size() < 2) return;
     const long long ms = lqMs(); if (ms - S.lwMs < 1000 && ms >= S.lwMs) return; S.lwMs = ms;
     bool late = false;
-    lineSet(S, "LRA_LWT_", "LRA_LWU_", S.lwT, S.lwWhyT, "Block Profile 1.3.0+", late);   // (1.16.0) the few profiles he drew, first
-    lineSet(S, "LRA_LWV_", "LRA_LWL_", S.lw, S.lwWhy, "Price Wave 2.25.0+", late);
+    static const char* const OT[3] = { "LRA_LWU_", "LRA_LT1_", "LRA_LT2_" }, * const OW[3] = { "LRA_LWL_", "LRA_LW1_", "LRA_LW2_" };   // (1.17.0) the LPoc, T1, T2
+    lineSet(S, "LRA_LWT_", OT, S.lwT, S.lwWhyT, "Block Profile 1.3.0+", late);   // (1.16.0) the few profiles he drew, first
+    lineSet(S, "LRA_LWV_", OW, S.lw, S.lwWhy, "Price Wave 2.25.0+", late);
 }
 // one list of waves (`in`) answered (`out`)
-void LiqProfile::lineSet(LQState& S, const char* in, const char* out, std::vector<lqn::LpWave>& W0, std::string& note, const char* who, bool& late) {
+void LiqProfile::lineSet(LQState& S, const char* in, const char* const out[3], std::vector<lqn::LpWave>& W0, std::string& note, const char* who, bool& late) {
     const long long ms = lqMs(); std::string v; if (!bb::bbGet(bb::key(in, S.sym, S.spb, S.chart), v)) v.clear();
-    std::vector<lqn::LpWave> W; if (!lqn::decWaves(v, ms, 600000, W)) { note = v.empty() ? std::string("no ") + who + " on this chart" : std::string("the list is old or unreadable"); if (v.empty()) W0.clear(); bb::bbSet(bb::key(out, S.sym, S.spb, S.chart), std::string()); return; }
+    std::vector<lqn::LpWave> W; if (!lqn::decWaves(v, ms, 600000, W)) { note = v.empty() ? std::string("no ") + who + " on this chart" : std::string("the list is old or unreadable"); if (v.empty()) W0.clear(); for (int k = 0; k < 3; ++k) bb::bbSet(bb::key(out[k], S.sym, S.spb, S.chart), std::string()); return; }
     note = "live"; if (!W.empty()) lwHistory(S);
     lqn::mergeWaves(W0, W); S.trk.sortSegs();
     const long long lastClosed = std::min(S.B[S.B.size() - 2].t, chartNow(S)); const auto t0c = std::chrono::steady_clock::now();
     for (lqn::LpWave& w : W0) { if (w.done || late) continue;   // the newest wave is first in the list
         auto it = std::lower_bound(S.B.begin(), S.B.end(), std::max(w.te, w.upto + 1), [](const lqp::Bar& b, long long t) { return b.t < t; });
         for (; it != S.B.end() && it->t <= lastClosed; ++it) { if (it->t > w.te + lqn::LW_LOOK_S) { w.done = true; break; }
-            lqn::lwAdd(w, it->t, lpAt1(S, w.dir, w.org, w.ext, it->t));
+            lqn::lwAdd(w, it->t, lpAt3(S, w.dir, w.org, w.ext, it->t));
             if (std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0c).count() > 15) { late = true; break; } } }
-    bb::bbSet(bb::key(out, S.sym, S.spb, S.chart), lqn::encLines(ms, W0));
+    for (int k = 0; k < 3; ++k) bb::bbSet(bb::key(out[k], S.sym, S.spb, S.chart), lqn::encLines(ms, W0, k));
 }
 // the event lines for the nightly: every decided row (once) and the LPoc changes; one writer per file in this IRT (board lock), every 5 s
 void LiqProfile::events(LQState& S, long long now) {
@@ -1363,7 +1370,7 @@ void LiqProfile::drawColumn(LQState& S) {
         const lqc::Col& c = S.col; const lqc::View& w = S.view; const int dec = lqc::decimalsOf(S.tick);
         lcText(L + W / 2, y2, lcFit(std::string(c.dir > 0 ? "Up " : "Down ") + lqc::hm12(c.t2) + (c.frozen ? " broken" : ""), zf, false, W - 6), LC_MUT, zf, false, 2);
         {   // (1.8.0) "LPoc 5.5725 \xB7 TgPoc 5.6115" on one line when it fits the column, else the TgPoc on its own line under it
-            const std::string lp = std::isfinite(w.lpoc) ? "LPoc " + lqc::priceText(w.lpoc, dec) : std::string(), tg = std::isfinite(S.tgNow.px) ? "TgPoc " + lqc::priceText(S.tgNow.px, dec) : std::string();
+            const std::string lp = std::isfinite(w.lpoc) ? "LPoc " + lqc::priceText(w.lpoc, dec) : std::string(), tg = std::isfinite(S.tgNow.px) && S.spb != 180 ? "TgPoc " + lqc::priceText(S.tgNow.px, dec) : std::string();   // (1.17.0, Rassul 2026-12-26 15:22 CT "yes remove it") the 3-minute chart: T1 / T2 are the targets
             const std::string one = lp + (!lp.empty() && !tg.empty() ? std::string(" \xB7 ") : std::string()) + tg;
             if (!one.empty() && lcTextW(one, zf, true) <= W - 6) lcText(L + W / 2, y3, one, LC_LPOC, zf, true, 2);
             else if (!one.empty()) { if (!lp.empty()) lcText(L + W / 2, y3, lcFit(lp, zf, true, W - 6), LC_LPOC, zf, true, 2);
@@ -1540,7 +1547,8 @@ void LiqProfile::drawColumn(LQState& S) {
         if (xe - xs > 1) { lcSeg(xs, yl, xe, yl, LC_LPOC, width); drawn = true; } else why = "no room left of the columns"; };
     if (haveL && S.spb != 180) line(w.lpoc, 2, S.lpocDrawn, S.lpocWhy);   // (1.15.0) the 3-minute chart: Price Wave draws every wave's LPoc line
     else if (haveL) S.lpocWhy = "drawn by Price Wave (every wave's own line)";
-    if (haveG) line(S.tgNow.px, 1, S.tgDrawn, S.tgWhy);   // (review) the TgPoc line thin (the mockup), the LPoc line 2 px
+    if (haveG && S.spb != 180) line(S.tgNow.px, 1, S.tgDrawn, S.tgWhy); else if (haveG) S.tgWhy = "drawn by Price Wave (every wave's T1 / T2)";   // (1.17.0)
+    // was    if (haveG) line(S.tgNow.px, 1, S.tgDrawn, S.tgWhy);   // (review) the TgPoc line thin (the mockup), the LPoc line 2 px
 }
 std::string LiqProfile::columnStatus(const LQState& S) const {
     std::string o = "COLUMN," + S.colPlace + "\n";
