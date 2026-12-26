@@ -36,7 +36,7 @@ static void market(const std::string& m, double tk, const char* bars, const char
     C(lines > 20 && wrong == 0 && hit == 0 && off == 0, std::to_string(pos) + " views: " + std::to_string(lines) + " lines, " + std::to_string(tl) + " T labels, " + std::to_string(pl) + " price labels, " + std::to_string(hit) + " over something"); C(tl * 100 >= lines * 97 && pl * 100 >= lines * 85, "almost every line has its T and its price");
 }
 int main() {
-    C(std::string(lqn::VERSION) == "1.6.0" && std::string(swc::VERSION) == "2.28.0", "versions"); market("ES", 0.25, "es_bars_1224.txt", "es_liq_1224.csv"); market("CL", 0.01, "cl_bars_1224.txt", "cl_liq_1224.csv");
+    C(std::string(lqn::VERSION) == "1.7.0" && std::string(swc::VERSION) == "2.28.0", "versions"); market("ES", 0.25, "es_bars_1224.txt", "es_liq_1224.csv"); market("CL", 0.01, "cl_bars_1224.txt", "cl_liq_1224.csv");
     {   lqn::TgPick2 G(100, 110, 0.5); G.add(110, 9); G.add(110.5, 5); G.add(112.5, 5); G.add(113, 7); G.add(116.5, 7); G.add(117, 90); G.add(99, 50); C(G.pick(0).px == 110.5 && G.pick(0).lots == 5 && G.pick(1).px == 113 && G.pick(1).lots == 7, "the extreme itself does not count, equal lots = nearer, 1.27 and 1.68 are the borders"); lqn::TgPick2 d(110, 100, 0.5); d.add(99.5, 3); d.add(94, 8); d.add(101, 99); C(d.pick(0).px == 99.5 && d.pick(1).px == 94, "a down wave: below the low"); lqn::TgPick2 z(5, 5, 0.5); z.add(5.5, 3); lqn::TgPick2 y(5, 6, 0); y.add(6.5, 3); C(z.pick(0).lots == 0 && y.pick(0).lots == 0, "no wave, no tick: nothing"); }
     std::printf("%s %d pass, %d fail\n", nf ? "FAILED" : "ALL PASS", np, nf); return nf ? 1 : 0;
 }

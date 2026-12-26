@@ -79,7 +79,7 @@ int main() {
     const std::string root = "lqlayers_tmp"; std::filesystem::remove_all(root); mkdir(root.c_str(), 0755);
     for (const char* d : { "/InvestorRT", "/InvestorRT/rtx", "/InvestorRT/rtx/lsFlexLevels", "/InvestorRT/rtx/lsFlexLevels/LiqProfile", "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn" }) mkdir((root + d).c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
-    mock::Host es; es.symbol = "ESZ26"; es.root = "ES"; es.chart = "es3"; es.seconds = 180; es.tick = 0.25f;   // the pane shows 80 .. 130 (y = 1000 - (px - 80) x 20)
+    mock::Host es; es.symbol = "ESZ26"; es.root = "ES"; es.chart = "es3"; es.seconds = 120; es.tick = 0.25f;   // the pane shows 80 .. 130 (y = 1000 - (px - 80) x 20)
     const unsigned long now = (unsigned long)lqNowLocal(); const unsigned long t0 = (now / 180) * 180 - 180 * 55;
     for (int i = 0; i < 54; ++i) { mock::Bar b; b.time = t0 + (unsigned long)(i + 1) * 180; b.open = 107; b.high = 108; b.low = 106.5; b.close = 107; es.bars.push_back(b); }
     es.bars[40].low = 100; es.bars[50].high = 112;
@@ -113,9 +113,9 @@ int main() {
     if (getenv("DUMP")) for (const mock::Draw& d : es.draws) std::printf("%s x%d y%d r%d b%d col%06x pen%06x %s\n", d.type.c_str(), d.x, d.y, d.r, d.b, (unsigned)d.color, (unsigned)d.pen, d.text.c_str());
     // the status line
     S->statusMs = -100000; mock::current = &es; x->calc(0);
-    {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-180.txt");
+    {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-120.txt");
         CHECK(st.find("COLUMN_LAYERS,3-hour rows off on the 3-minute chart (1.12.0),regular 0 kept (drawn 0, no room 0)") != std::string::npos);
-        CHECK(st.find("LiquidityColumn 1.17.0 (engine LiqProfile 1.15.0)") == 0); }
+        CHECK(st.find("LiquidityColumn 1.18.0 (engine LiqProfile 1.15.0)") == 0); }
     // (1.13.0) the resting big orders per box for Session Candles (LRA_LQB_): bids 30 at 103-104, bids 50 at 98-99, offers 35 at 124-125
     {   S->boardMs = -100000; cyc(x, es); std::string v; const bool got = bb::bbGet(K("LRA_LQB_", es), v);
         CHECK(got && v.find("1,103,30") != std::string::npos);
@@ -124,7 +124,7 @@ int main() {
         // bid boxes rested the same time, 30 and 50 lots -> 0.75x / 1.25x of their side's average box; the offers alone on their side -> 1.00x
         if (getenv("DUMP")) std::printf("LQB %s\n", v.c_str());
         CHECK(got && v.find("1,103,30,0.7500,0,0") != std::string::npos && v.find("1,98,50,1.2500,0,0") != std::string::npos && v.find("0,124,35,1.0000,0,0") != std::string::npos);
-        const std::string st = (S->statusMs = -100000, mock::current = &es, x->calc(0), get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-180.txt"));
+        const std::string st = (S->statusMs = -100000, mock::current = &es, x->calc(0), get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-120.txt"));
         CHECK(st.find("COLUMN_BOOK_POST,") != std::string::npos && st.find(" boxes for Session Candles (LRA_LQB_)") != std::string::npos); }
     // (1.12.0) Price Wave 2.2.0's LRA_PBX_ (the newest Rly / Cob or BO / BD wave) is read before LRA_PBA_
     bb::bbSet(K("LRA_PBX_", es), std::to_string(lqMs()) + "|1,100,112," + std::to_string(t2) + ",1"); bb::bbSet(K("LRA_PBA_", es), std::string()); S->toolMs = -100000; wait(1100); cyc(x, es); cyc(x, es);

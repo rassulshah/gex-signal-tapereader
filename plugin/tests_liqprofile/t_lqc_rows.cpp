@@ -28,7 +28,7 @@ int main() {
     const std::string root = "lqrows_tmp"; std::filesystem::remove_all(root); mkdir(root.c_str(), 0755);   // a clean start (a leftover event file failed the re-run)
     for (const char* d : { "/InvestorRT", "/InvestorRT/rtx", "/InvestorRT/rtx/lsFlexLevels", "/InvestorRT/rtx/lsFlexLevels/LiqProfile", "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn" }) mkdir((root + d).c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
-    mock::Host es; es.symbol = "ESZ26"; es.root = "ES"; es.chart = "es3"; es.seconds = 180; es.tick = 0.25f;
+    mock::Host es; es.symbol = "ESZ26"; es.root = "ES"; es.chart = "es3"; es.seconds = 120; es.tick = 0.25f;
     const unsigned long now = (unsigned long)lqNowLocal(); const unsigned long t0 = (now / 180) * 180 - 180 * 55;   // bar 53 = the newest (forming) candle, ending 3 min before the last 3-min mark
     for (int i = 0; i < 54; ++i) { mock::Bar b; b.time = t0 + (unsigned long)(i + 1) * 180; b.open = 107; b.high = 108; b.low = 106.5; b.close = 107; es.bars.push_back(b); }
     es.bars[40].low = 100; es.bars[50].high = 112;
@@ -102,13 +102,13 @@ int main() {
         S->rows = keep; mock::current = &es; es.draws.clear(); x->draw(); CHECK(S->colGone == base); }
     // ---- the event file: TR for the A, LP for the history; the status lines
     wait(5100); cyc(x, es);
-    const std::string ev = root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn/ES-ESZ26-180-" + lqYmd((long long)now) + "-events.csv";
+    const std::string ev = root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn/ES-ESZ26-120-" + lqYmd((long long)now) + "-events.csv";
     {   const std::string f = get(ev);
         CHECK(f.find("TR,P,1,105,106," + lqc::num(r5) + ",A,10,0," + std::to_string(es.bars[52].time) + "," + std::to_string(es.bars[53].time) + ",,1,100,112\n") != std::string::npos);
         CHECK(f.find(",105.25,1,100,112\n") != std::string::npos && f.find("LP," + std::to_string(es.bars[51].time) + ",") != std::string::npos);
         CHECK(S && S->evWriter && S->evLines >= 2); }
     S->statusMs = -100000; mock::current = &es; x->calc(0);
-    {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-180.txt");
+    {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-120.txt");
         CHECK(st.find("COLUMN_ROWS,pullback 2,target 2,level 1,being tested 0") != std::string::npos);
         CHECK(st.find("COLUMN_LPOC_HISTORY,") != std::string::npos && st.find(" 105.50,TLpoc allowance 0.14999999999999999 ATR (no params file (default))") != std::string::npos && st.find("COLUMN_EVENTS,") != std::string::npos && st.find("(writer)") != std::string::npos); }
     // ---- a restart: the same events are not written again

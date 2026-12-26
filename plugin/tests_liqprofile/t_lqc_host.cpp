@@ -25,7 +25,7 @@ int main() {
     const std::string root = "lqcol_tmp"; mkdir(root.c_str(), 0755);
     for (const char* d : { "/InvestorRT", "/InvestorRT/rtx", "/InvestorRT/rtx/lsFlexLevels", "/InvestorRT/rtx/lsFlexLevels/LiqProfile" }) mkdir((root + d).c_str(), 0755);
     setenv("USERPROFILE", root.c_str(), 1);
-    mock::Host es; es.symbol = "ESZ26"; es.root = "ES"; es.chart = "es3"; es.seconds = 180; es.tick = 0.25f;
+    mock::Host es; es.symbol = "ESZ26"; es.root = "ES"; es.chart = "es3"; es.seconds = 120; es.tick = 0.25f;
     const unsigned long now = (unsigned long)lqNowLocal(); const unsigned long t0 = (now / 180) * 180 - 180 * 55;   // bar 50 ends ~15 min ago
     for (int i = 0; i < 60; ++i) { mock::Bar b; b.time = t0 + (unsigned long)(i + 1) * 180; b.open = 107; b.high = 108; b.low = 106; b.close = 107; es.bars.push_back(b); }
     es.bars[40].low = 100; es.bars[50].high = 112;   // the Rly: 100 (bar 40) -> 112 (bar 50); the pullback above 106 (no box 0..5 reached)
@@ -40,7 +40,7 @@ int main() {
     for (unsigned long t = t2 + 90, id = 100; t < now; t += 30, ++id) { mock::feed.push(0, 0, 110.0f, 1, t, (int)id); mock::feed.push(2, 0, 110.0f, 1, t, (int)id); }   // small offers every 30 s: the feed is alive (no dark gap)
     const long long nEv = (long long)mock::feed.ev.size();
     // a foreign writer lock on today's file (another chart's Liq Profile): this column must not append
-    const std::string day = root + "/InvestorRT/rtx/lsFlexLevels/LiqProfile/ES-ESZ26-180-" + lqYmd((long long)now) + ".csv";
+    const std::string day = root + "/InvestorRT/rtx/lsFlexLevels/LiqProfile/ES-ESZ26-120-" + lqYmd((long long)now) + ".csv";
     bb::bbSet(lqLockKey(day), "LiqProfile:0x1|" + std::to_string(lqMs()));
     mock::current = &es; cppExtension* x = CreateExtension(); x->setup(); x->init();
     bb::Rect R; R.l = 1500; R.r = 1630; R.t = es.paneTop; R.b = es.paneBottom; bb::bbSet(K("LRA_LCR_", es), bb::encBanner(1, R));   // the Limit Profile's slot
@@ -53,7 +53,7 @@ int main() {
     // the profile: boxes 0 and 3 shown, the LPoc = 100.25 (the first highlighted box from the origin, its busiest price)
     CHECK(S && S->colOk && S->col.dir == 1 && S->view.shown[0] && S->view.shown[3] && S->view.nShown == 2 && S->view.lpoc == 103.5 && S->view.lbox == 3 && !std::isfinite(S->view.lpoc0));
     // what is drawn: the column in the slot, two violet bars, the ratios, the header, the LPoc line from bar 50 to the slot; nothing on the candles
-    CHECK(hasText(es, "< Liquidity") && hasText(es, "Up " + lqc::hm12((long long)t2)) && hasText(es, "LPoc 103.50") && !hasText(es, "TgPoc 114.00"));   // (1.17.0) no TgPoc in the 3-minute header   // (1.3.0) the TgPoc under the LPoc (one line does not fit this 130 px slot)
+    CHECK(hasText(es, "< Liquidity") && hasText(es, "Up " + lqc::hm12((long long)t2)) && hasText(es, "LPoc 103.50") && hasText(es, "TgPoc 114.00"));   // (1.17.0) (1.18.0) this test on a 2-minute chart: the 3-minute one draws nothing of its own   // (1.3.0) the TgPoc under the LPoc (one line does not fit this 130 px slot)
     CHECK(S && S->tgNow.px == 114.0 && S->tgNow.box == 2 && S->tgNow.alt == 113.25 && S->tgNow.altBox == 1 && count(es, "line", LC_LPOC) == 0);   // (1.3.0) the highest-ratio target box's busiest price; alt = the first shown box
     CHECK(S && hasText(es, lqp::ratioText(S->view.ratio[0])) && hasText(es, lqp::ratioText(S->view.ratio[3])));
     CHECK(count(es, "box", LC_VIOLET) == 4);   // (1.3.0 test) 2 pullback + 2 target boxes
@@ -62,19 +62,19 @@ int main() {
             if (d.type == "box" && (d.x < 1500 || d.r > 1630)) inside = false;
             if (d.type == "text") { const int tx = d.width == 1 ? (d.x + d.r) / 2 : d.x; if (tx < 1500 || tx > 1630) inside = false; }
             if (d.type == "line" && d.pen == LC_LPOC) line = i > 0 && es.draws[i - 1].x == 50 + 50 * es.barW && d.x == 1499; }
-        CHECK(inside && !line); }   // (1.17.0) no line of its own any more
+        CHECK(inside && line); }
     {   int nl = 0; for (size_t i = 1; i < es.draws.size(); ++i) { const mock::Draw& d = es.draws[i]; if (d.type == "line" && d.pen == LC_LPOC && es.draws[i - 1].x == 50 + 50 * es.barW && d.x == 1499) ++nl; }
-        CHECK(nl == 0); }   // (1.17.0) Price Wave draws the LPoc lines and the targets T1 / T2 (1.15.0: the TgPoc line only)
+        CHECK(nl == 2); }   // (1.17.0) Price Wave draws the LPoc lines and the targets T1 / T2 (1.15.0: the TgPoc line only)
     {   std::string v; CHECK(bb::bbGet(K("LRA_TGC_", es), v) && v.find("|1|100|112|") != std::string::npos && v.find(":114") != std::string::npos);   // (1.3.0) the TgPoc history for Price Wave
         swc::LpFeed F; std::string why; CHECK(swc::decLp(v, -1, 0, F, why) && F.dir == 1 && F.org == 100 && F.ext == 112 && !F.h.empty() && F.h.back().second == 114.0); }
     // the status file (written by calc every 30 s: forced now)
     S->statusMs = -100000; mock::current = &es; x->calc(0);
-    {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-180.txt");
-        CHECK(st.find("LiquidityColumn 1.17.0 (engine LiqProfile 1.15.0)") == 0 && st.find("COLUMN,Limit Profile slot 1500-1630") != std::string::npos);
+    {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-120.txt");
+        CHECK(st.find("LiquidityColumn 1.18.0 (engine LiqProfile 1.15.0)") == 0 && st.find("COLUMN,Limit Profile slot 1500-1630") != std::string::npos);
         CHECK(st.find("box size = peak lots,normal box none yet (zone average)") != std::string::npos && st.find("s at a price,in a box (peak lots) after 30 s,") != std::string::npos);   // (1.4.0)
         CHECK(st.find(",peak lots 30 0 0 40 0 0 0 0,divisor 8.75 (zone average)") != std::string::npos);   // (1.4.0) 30 + 40 of 8 boxes
         CHECK(st.find("COLUMN_LPOC,103.50 box 3 (the most big orders resting 50% to the origin:") != std::string::npos && st.find("(another chart writes it)") != std::string::npos);
-        CHECK(st.find("\nCOLUMN_TGPOC,114.00 box 2,alt (first shown box) 113.25 box 1,line drawn by Price Wave (every wave's T1 / T2),history ") != std::string::npos); }   // (1.3.0)
+        CHECK(st.find("\nCOLUMN_TGPOC,114.00 box 2,alt (first shown box) 113.25 box 1,line drawn,history ") != std::string::npos); }   // (1.3.0)
     // the foreign writer stopped (its lock 21 s old): a running reader does NOT take over (its file lines would double or lose the writer's open
     // orders - review); the column started afresh (IRT restart / re-added) takes it and writes
     bb::bbSet(lqLockKey(day), "LiqProfile:0x1|" + std::to_string(lqMs() - 21000));
@@ -96,7 +96,7 @@ int main() {
         S->sym = "ESH27"; es.symbol = "ESH27"; S->profMs = -100000; cyc(x, es); S = static_cast<LQState*>(es.data);
         CHECK(S && S->trk.normPb == 50 && S->trk.normPbAsia == 50 && S->tolAtr == 0.20);
         es.symbol = "ESZ26"; cyc(x, es); S = static_cast<LQState*>(es.data); CHECK(S && S->trk.normPb == 50); }
-    {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-180.txt");
+    {   const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/LiquidityColumn.status-ES-ESZ26-120.txt");
         CHECK(st.find(",divisor 50 (normal 50)") != std::string::npos && st.find("normal box 50 lots (nightly),normals in file 3") != std::string::npos); }   // (the restarted column has no pieces of its own here)
     remove((root + "/InvestorRT/rtx/lsFlexLevels/LRA-LiqColumn-ES.csv").c_str()); S->colParamMs = -100000; cyc(x, es); CHECK(S->trk.normPb == 0 && S->tolAtr == lqn::TLPOC_ATR_DEF);
     // no slot (no Limit Profile): nothing drawn at all

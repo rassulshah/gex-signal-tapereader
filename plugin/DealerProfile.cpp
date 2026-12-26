@@ -178,6 +178,7 @@ static const double PS_PAD_ATR = 0.25;   // (2.90.0) PS / CR: strikes up to 0.25
 static const bool LMT_COLS = false;   // (2.89.0, Rassul 2026-12-07 15:08 CT "for now , i want to remove the limits column and the lmt change column , keep the options columns for now") the two limit columns hidden (still computed: the PBR records and the Limits read)
 static const bool OPT_COLS = false;   // (2.91.0, Rassul 2026-12-08 12:33 CT "remove the options column for now .") the Opt since / Opt Vol columns are not drawn and take no width; their math and the nightly PBR record still run (muted)
 static int g_lvW = 0;    // (2.93.0, 2026-12-10 Rassul "lets move it to the center between the keylevels and the options profile") the Liquidity Profile's level strip width (LRA_LVW_), 0 = none
+static int g_lqIn = 0;   // (3.0.0) the liquidity bars' room in the Levels column: lvp::LIQ_W while lsLiquidityColumn 1.18.0+ posts LRA_LQR_ on this chart, else 0
 static int g_lcW = 0;    // (2.94.0, 2026-12-11 19:08 CT Rassul "go" - the Liquidity Profile column in "its own slot left of Opt Vol") lsLiquidityColumn's width (LRA_LCW_), 0 = none
 static int g_optW = 0;   // (2.92.0, Rassul 2026-12-09 12:58 CT "next to the key levels but to their left") this chart's lsOptionsProfile width (LRA_OPW_), set in columns() each draw; 0 = none
 static int gexColW() { if (OVOL_ON && !LMT_COLS && !OPT_COLS) return g_lcW + g_optW + g_lvW;   // (2.94.0) + the Liquidity Profile column
@@ -192,7 +193,7 @@ static const bool DP_LVP = true;   // (2.98.0) the Levels Profile (false = the 2
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "2.99.8";   // (2.99.8, Rassul 2026-12-25 09:24 CT "lets just keep it simple") no mG tag on the Levels Profile (LevelsProfLogic 1.2.2). (2.99.7, Rassul 2026-12-24 08:21 CT "swap ps with CR") the Levels read: CR on top, PS under it (LevelsProfLogic 1.2.1). (2.99.6, Rassul 2026-12-23 19:06 CT) the Levels Profile without the amounts (LevelsProfLogic 1.2.0). (2.99.5, 2026-12-23 review) the closing levels stay after a noon close and over a holiday (KeyOptLogic 1.4.1). (2.99.4, 2026-12-23 Rassul 10:24 CT) the number beside a strike belongs to the longer bar (LevelsProfLogic 1.1.2). (2.99.2, 2026-12-22 review) the same contract rule as the Options Profile: in GC / ES / NQ a gap under a quarter of the expected move is timing, not a roll. was "2.99.1";   // (2.99.1, 2026-12-22 evening) PS / CR within half a normal day's range of price, not 8 strike steps (KeyOptLogic 1.3.0)
+static const char* DP_VERSION = "3.0.0";   // (3.0.0, Rassul 2026-12-26 15:23 CT "i also want to merge the lquidity profile with the options levels profile looking for significant liqudity around levels .  so it would just show the liquidity to the left of the bars that are already there", 15:33 "yes, go", 15:34 "you can put the liquidity ratio in the liquidity bar also") the Levels Profile shows the big orders resting around each level left of its option bars (LevelsProfLogic 1.3.0; from lsLiquidityColumn 1.18.0's LRA_LQR_), 104 px wider; the Liquidity column takes no room of its own on the 3-minute chart any more. was "2.99.8":   // (2.99.8, Rassul 2026-12-25 09:24 CT "lets just keep it simple") no mG tag on the Levels Profile (LevelsProfLogic 1.2.2). (2.99.7, Rassul 2026-12-24 08:21 CT "swap ps with CR") the Levels read: CR on top, PS under it (LevelsProfLogic 1.2.1). (2.99.6, Rassul 2026-12-23 19:06 CT) the Levels Profile without the amounts (LevelsProfLogic 1.2.0). (2.99.5, 2026-12-23 review) the closing levels stay after a noon close and over a holiday (KeyOptLogic 1.4.1). (2.99.4, 2026-12-23 Rassul 10:24 CT) the number beside a strike belongs to the longer bar (LevelsProfLogic 1.1.2). (2.99.2, 2026-12-22 review) the same contract rule as the Options Profile: in GC / ES / NQ a gap under a quarter of the expected move is timing, not a roll. was "2.99.1";   // (2.99.1, 2026-12-22 evening) PS / CR within half a normal day's range of price, not 8 strike steps (KeyOptLogic 1.3.0)
 // was "2.99.0";   // (2.99.0, Rassul 2026-12-22 09:29 CT "there should be 1 put support and 1 cr and then they are mentioned in the read on top") one PS and one CR on the Levels Profile, both always in its read; was "2.98.0": (2.98.0, Rassul 2026-12-21 16:30-17:11 CT "redesign the levels profile so it is similar to the options profile but with key levels" ... "this looks correct ... build"; mockup levels-profile-step2.html) THE LEVELS PROFILE (LevelsProfLogic.h 1.0.0): the Key Levels column 150 -> 250 px is the Options Profile mirrored - every MenthorQ strike on screen as a row (calls / puts bars, open interest dark + today bright, pointing toward price; the amount on the strike's side; PS / CR + ratio on the key levels that qualify (KeyOptLogic); V>OI only on those rows; mOI) with the key level names on their strike rows, no strike numbers (the price axis). Without a fresh MenthorQ grid the 2.97.0 badges are drawn as before.
 // was static const char* DP_VERSION = "2.97.0";   // (2.97.0, Rassul 2026-12-21 14:23-14:48 CT "do you already identify put and call interest at major key levels ?" -> "show mockup" -> "just keep PS and CR" -> "are you also checking around the level" -> his pick "B: on line 2" -> "you can also have indications like V>OI, in smaller font and abreviate the amount"; mockup key-levels-psl-crl-mockup.html) KeyOptLogic 1.0.0: under a key level's badge a second line "PS 9.6x 31k V>OI" (green, put interest at a level under price) / "CR 1.6x 7.3k" (red, call interest above price) when the biggest strike within one strike step is 1.5x+ the typical strike (OI + today's volume, MenthorQ, all expiries)
 // was static const char* DP_VERSION = "2.96.0";   // (2.96.0, Rassul 2026-12-20 22:29 CT "did you reduce the size of the liqudity column yet ?" - the plan "can both be the same and be around 150 each ?  adjust the lqiudity and levels badges as needed", mockup column-widths v2) the Key Levels column 150 px (was 170); a merged row that does not fit keeps its first name(s) and says so with "+" ("ONL+" for ONL/LonLO), the price never cut
@@ -455,6 +456,7 @@ public:
         int xlines = 0, xlinesVwap = 0, xlinesHtf = 0, xlinesRs = 0; std::string htfLine; int htfAdded = 0;   // (2.66.0) the 3-hour S / R: rows without their own dim line, the status line, levels added / joined   // (2.53.0) dim level lines drawn / VWAP rows skipped
         long acN = -1; long long acLastT = -1, acStamp = -2; int acClock = -99999, acIdx = -1; long long acScans = 0; std::string acPath;   // (2.64.0) alignContract: the candle at the dealer file's minute, looked for once per candle / file
         int keysOut = 0, keysCapped = 0, keysBot = 0, keysEdgeRow = 0; std::string keysEdgeUp, keysEdgeDn;   // (2.52.3) the band plan
+        lvp::Rest rest; bool lvpNoGrid = false; int lvpLiq = 0, lvpLiqHid = 0, lvpLiqOwn = 0; double lvpLiqNorm = 0; long long lvpLiqMax = 0;   // (3.0.0)
         int keysW = 0, keysL = 0, keysTop = 0, keysMoved = 0, keysOddsCut = 0, keysRankChips = 0, keysNameCut = 0; bool keysDocked = false, keysPosted = false; std::string keysSym, keysChart; long keysSpb = 0;   // (2.33.0) the Key Levels column
         long long firstMs = -1;
         dcol::LiqLevels liqL; long long liqLStamp = -2, liqLChecked = -1; std::string liqLWhy;   // (11:39 CT) the per-level liquidity file
@@ -1136,6 +1138,7 @@ void DealerProfile::writeStatus(const char* what)
       << "LIQ_LAYOUT,bar room " << cs.lqBarW << " px,amount reserve " << cs.lqLotW << " px,tag lane " << cs.lqTagLane << " px (2.39.0: only while a tag is shown)\n"
       << "VOL_COLUMN,GexColLogic " << gxc::VERSION << ",reads " << cs.vxReads << ",Rly rows " << cs.vxNodes << ",session rows " << cs.vxNodesAll << ",drawn " << cs.vxDrawn << "," << cs.vxWhy << "\n"   // (2.82.0)
       << "KEY_OPT,KeyOptLogic " << kol::VERSION << "," << cs.kolWhy << ",grid " << (kog.ok() ? std::to_string((kog.key % 86400) / 3600) + ":" + (((kog.key % 3600) / 60) < 10 ? "0" : "") + std::to_string((kog.key % 3600) / 60) : std::string("none")) << ",strikes " << kog.k.size() << ",chain " << (kog.src.empty() ? std::string("own") : kog.src) << ",key levels " << cs.kolLevels << "," << (cs.kolWalls.empty() ? std::string("no PS / CR") : cs.kolWalls) << ",drawn PS " << cs.kolPs << " / CR " << cs.kolCr << ",V>OI " << cs.kolVoi << ",no room " << cs.kolNoRoom << ",too narrow " << cs.kolNarrow << "\n"   // (2.97.0)
+      << "LEVELS_LIQUIDITY," << cs.rest.why << ",prices " << cs.rest.at.size() << ",ATR " << cs.rest.atr << ",normal level " << cs.lvpLiqNorm << " lots,bars " << cs.lvpLiq << " (at no level " << cs.lvpLiqOwn << ", no room " << cs.lvpLiqHid << "),biggest " << cs.lvpLiqMax << "\n"   // (3.0.0)
       << "LEVELS_PROFILE,LevelsProfLogic " << lvp::VERSION << "," << (cs.lvpOn ? "drawn" : "off - the 2.97.0 badges") << "," << cs.lvpWhy << ",width " << cs.keysW << ",strike rows " << cs.lvpRows << " (text " << cs.lvpText << ", " << cs.lvpGap << " px apart),PS " << cs.lvpPs << " / CR " << cs.lvpCr << ",V>OI " << cs.lvpVoi << ",mOI " << cs.lvpMoi << ",mV " << cs.lvpMv << ",mG " << cs.lvpMg << ",names moved " << cs.lvpMoved << ",hidden " << cs.lvpHidden << ",cut " << cs.lvpCut << "\n"   // (2.98.0)
       << "OPT_VOL,OptVolLogic " << ovl::VERSION << ",strikes " << ovh.k.size() << ",grids " << ovh.v.size() << ",today bars " << cs.ovDrawnT << ",added bars " << cs.ovDrawnA << ",records " << cs.ovRecLines << " (failed " << cs.ovRecFails << ")," << cs.ovWhy << "\n"   // (2.84.0)
       << "PULLBACK_READ,PullbackReadLogic " << pbr::VERSION << ",candles measured " << cs.chgBars << ",boxes drawn " << cs.pbDrawn << ",PS / CR tags " << cs.psDrawn << ",records " << cs.pbRec << " (failed " << cs.pbRecFails << ")," << cs.pbWhy << "\n"   // (2.86.0)
@@ -2871,10 +2874,10 @@ void DealerProfile::flushLines(const Settings& S)
     // (their PS / CR strike when KeyOptLogic shows one, else the nearest). The rows above set the badges' place (g.on / yb / l / w), so the
     // other profiles' LRA_PFL_ rows, the level lines and the ticks to the true price work as before. No fresh grid / too narrow: the 2.97.0 plan.
     lvp::Out lvo;
-    cs.lvpOn = false; cs.lvpRows = cs.lvpText = cs.lvpPs = cs.lvpCr = cs.lvpVoi = cs.lvpMoi = cs.lvpMv = cs.lvpMg = cs.lvpHidden = cs.lvpMoved = cs.lvpCut = cs.lvpGap = 0;
+    cs.lvpOn = false; cs.lvpRows = cs.lvpText = cs.lvpPs = cs.lvpCr = cs.lvpVoi = cs.lvpMoi = cs.lvpMv = cs.lvpMg = cs.lvpHidden = cs.lvpMoved = cs.lvpCut = cs.lvpGap = 0; cs.lvpLiq = cs.lvpLiqHid = cs.lvpLiqOwn = 0; cs.lvpLiqNorm = 0; cs.lvpLiqMax = 0;
     if (DP_LVP && DP_KEYS_RIGHT) {
         const bool lfr = kog.ok() && kol::fresh(kog.key, ctNowSec(), mqState == "signed-out");
-        if (!kog.ok()) cs.lvpWhy = "no MenthorQ grid";
+        cs.lvpNoGrid = !kog.ok(); if (!kog.ok()) cs.lvpWhy = "no MenthorQ grid";
         else if (!(lastPx > 0) || !std::isfinite((double)off)) cs.lvpWhy = "no price";
         else if (kW < lvp::MIN_W) cs.lvpWhy = "column too narrow";
         else {
@@ -2889,12 +2892,13 @@ void DealerProfile::flushLines(const Settings& S)
                 std::snprintf(tb, sizeof tb, "%d:%02d %s", (hh + 11) % 12 + 1, mm, hh < 12 ? "AM" : "PM"); li.gridTime = tb; }
             const bool wkUp = offWk.have && offWk.dist >= 0, wkDn = offWk.have && offWk.dist < 0;
             li.upRows = (offUp.have ? 1 : 0) + (wkUp ? 1 : 0); li.dnRows = (offDn.have ? 1 : 0) + (wkDn ? 1 : 0);
+            li.rest = &cs.rest;   // (3.0.0)
             lvo = lvp::layout(li, lv, [&](double px) { PNT pp; pp.set((int)nb - 1, (float)px); return (int)pp.v; },
                               [&](const std::string& t, int pt, bool bold) { return textW(t.c_str(), pt, bold); });
             cs.lvpWhy = !lfr ? std::string(mqState == "signed-out" ? "MenthorQ signed out" : "grid not fresh") + " (amber, no PS / CR) - " + lvo.why : lvo.why;
             if (lvo.ok) {
                 cs.lvpOn = true; cs.lvpRows = lvo.rows; cs.lvpText = lvo.rowsText; cs.lvpPs = lvo.ps; cs.lvpCr = lvo.cr; cs.lvpVoi = lvo.voi; cs.lvpMoi = lvo.moi; cs.lvpMv = lvo.mv; cs.lvpMg = lvo.mg;
-                cs.lvpHidden = lvo.hidden; cs.lvpMoved = lvo.moved; cs.lvpCut = lvo.namesCut; cs.lvpGap = lvo.gap;
+                cs.lvpHidden = lvo.hidden; cs.lvpMoved = lvo.moved; cs.lvpCut = lvo.namesCut; cs.lvpGap = lvo.gap; cs.lvpLiq = lvo.liq; cs.lvpLiqHid = lvo.liqHid; cs.lvpLiqOwn = lvo.liqOwn; cs.lvpLiqNorm = lvo.liqNorm; cs.lvpLiqMax = lvo.liqMax;
                 cs.kolShown = lvo.ps + lvo.cr; cs.kolPs = lvo.ps; cs.kolCr = lvo.cr; cs.kolVoi = lvo.voi;
                 int uy = lvo.upY, dy = lvo.dnY;   // the edge markers in their reserved rows (as 2.36.0 / 2.39.0)
                 if (offUp.have) { offLine(offUp, uy, true); cs.keysEdgeUp = offUp.name; ++cs.keysEdgeRow; uy += bh + 2; }
@@ -3714,7 +3718,7 @@ short DealerProfile::rightEdge(const RCT& pane)
 // detail that used to sit in the wide label (price, odds "33%  /  50%", liquidity, STALE / age) is in the badge's hover.
 // (2.14.0) the Levels column is at least 124 px so "LonHI+ 7755.75 476" fits (the setting can make it wider, never narrower than that)
 // (2.40.0) DP_LINES: + the Key Levels column (it sits inside the published Levels width, left of the Liquidity column)
-static int lvlW(const Settings& c) { if (DP_LINES) return std::min(cb::range(cb::LEVELS).hi, (DP_KEYS_RIGHT ? (DP_LIQ_COL ? DP_KEYS_RW + DP_LQ_RW : DP_KEYS_RW + (LQZ_ON && LQZ_COL ? LQZ_W : 0) + (GEX_ON ? gexColW() : 0) + (VOL_ON && VOL_COL ? VOL_W : 0)) : DP_LQ_W)); if (DP_LVC) return std::min(cb::range(cb::LEVELS).hi, DP_LVC_W); return std::min(cb::range(cb::LEVELS).hi, std::max(c.levelsW, 150) + (c.levelPct ? DP_PCT_W : 0)); }   // (2.19.0) + the % block   // (2.14.1) 150: an NQ 5-digit price + the HL block
+static int lvlW(const Settings& c) { if (DP_LINES) return std::min(cb::range(cb::LEVELS).hi, (DP_KEYS_RIGHT ? (DP_LIQ_COL ? DP_KEYS_RW + DP_LQ_RW : DP_KEYS_RW + g_lqIn + (LQZ_ON && LQZ_COL ? LQZ_W : 0) + (GEX_ON ? gexColW() : 0) + (VOL_ON && VOL_COL ? VOL_W : 0)) : DP_LQ_W)); if (DP_LVC) return std::min(cb::range(cb::LEVELS).hi, DP_LVC_W); return std::min(cb::range(cb::LEVELS).hi, std::max(c.levelsW, 150) + (c.levelPct ? DP_PCT_W : 0)); }   // (2.19.0) + the % block   // (2.14.1) 150: an NQ 5-digit price + the HL block
 void DealerProfile::flushLabels(const Settings& S)
 {
     flushLines(S);   // (2.29.0) the level lines + the Key Levels / Liquidity columns; (2.40.0 cleanup) the pre-2.29 badge / column paths were removed
@@ -3738,6 +3742,8 @@ void DealerProfile::columns(const RCT& pane, short axisR, bool hasDealer)
     {   g_lcW = 0; std::string lc;   // (2.94.0) lsLiquidityColumn on this chart: "<ms>|<width>", re-posted every second; any age (it clears its entry when removed)
         if (!cs.sym.empty() && bb::bbGet(bb::key("LRA_LCW_", cs.sym, cs.spb, cs.chart), lc)) { const size_t b = lc.find('|'); long long ms = -1, w = 0;
             if (b != std::string::npos && bb::num(lc.substr(0, b), ms) && bb::num(lc.substr(b + 1), w) && now >= ms && now - ms <= 86400000LL && w >= 90 && w <= 240) g_lcW = (int)w; } }
+    {   std::string q; if (cs.sym.empty() || !bb::bbGet(bb::key("LRA_LQR_", cs.sym, cs.spb, cs.chart), q)) q.clear();   // (3.0.0) the big orders resting, from lsLiquidityColumn
+        cs.rest = lvp::decRest(q, now, 86400000LL); g_lqIn = DP_LVP && cs.rest.on && !cs.lvpNoGrid ? lvp::LIQ_W : 0; }   // any age, as LRA_LCW_ (a quiet chart; the column clears it when removed); no MenthorQ grid = no Levels Profile, no room asked
     {   g_lvW = 0; std::string lv;   // (2.93.0) the Liquidity Profile's level strip: "<ms>|<width>", re-posted every second, fresh 10 s
         if (!cs.sym.empty() && bb::bbGet(bb::key("LRA_LVW_", cs.sym, cs.spb, cs.chart), lv)) { const size_t b = lv.find('|'); long long ms = -1, w = 0;
             if (b != std::string::npos && bb::num(lv.substr(0, b), ms) && bb::num(lv.substr(b + 1), w) && now >= ms && now - ms <= 86400000LL && w >= 60 && w <= 160) g_lvW = (int)w; } }   /* (review) any age, like the Options Profile: lsLiqProfile clears its entry when removed */
@@ -3751,6 +3757,9 @@ void DealerProfile::columns(const RCT& pane, short axisR, bool hasDealer)
     if (g_lcW > 0 && cs.lay.ok) {   // (2.94.0 review) a squeezed chart: the Liquidity Profile column is dropped BEFORE the width is published (flushLines would
         const int lqz = (LQZ_ON && LQZ_COL && DP_KEYS_RIGHT && !DP_LIQ_COL) ? LQZ_W : 0;   // drop it anyway - its 130 px must not shrink the price area for nothing)
         if (cs.lay.levels.w() < lqz + gexColW() + 120) { g_lcW = 0; in.levelsW = lvlW(cfg); cs.lay = cb::layout(in); } }
+    if (g_lqIn > 0 && cs.lay.ok) {   // (3.0.0 review) a squeezed chart: no room for the bars = the 104 px are not taken from the price area
+        const int lqz = (LQZ_ON && LQZ_COL && DP_KEYS_RIGHT && !DP_LIQ_COL) ? LQZ_W : 0;
+        if (cs.lay.levels.w() - lqz - gexColW() < lvp::MIN_W + lvp::LIQ_W) { g_lqIn = 0; in.levelsW = lvlW(cfg); cs.lay = cb::layout(in); } }
     cb::publish(cb::LEVELS, cs.sym, cs.spb, cs.chart, now, lvlW(cfg));
     if (hasDealer) cb::publish(cb::DEALER, cs.sym, cs.spb, cs.chart, now, cfg.width);
     else cb::clear(cb::DEALER, cs.sym, cs.spb, cs.chart);          // an hourly (levels-only) chart has no Dealer column
@@ -3846,6 +3855,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("2.99.8");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("3.0.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }

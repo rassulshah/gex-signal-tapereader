@@ -1,8 +1,11 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.17.0  (2026-12-26)
-// gex-build reads the version from this line:  p->setVersion("1.17.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.18.0  (2026-12-26)
+// gex-build reads the version from this line:  p->setVersion("1.18.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.18.0 (Rassul 2026-12-26 15:23 CT "i also want to merge the lquidity profile with the options levels profile looking for significant liqudity around levels .  so it would just show the liquidity to the left of the bars that are already there", 15:33 "yes, go", 15:34 "you can put the liquidity ratio in the liquidity bar also"):
+//          on the 3-minute chart it draws nothing and takes no room: the big orders resting go to the Limit Profile's Levels column (LRA_LQR_), which shows them
+//          left of its option bars. It stays on the chart: it reads the orders for that and for Price Wave's LPoc / T1 / T2 lines. Status COLUMN_REST_POST.
 //   1.17.0 (Rassul 2026-12-26 14:52 CT "now lets also add the target liquidity also", 14:59 "two target liquidity 1 should be nearby and the other shoudl be up to 1.68", 15:02 "make the tgt liquidity blue and on the left , where the lie nsarts it can say T1  and for the second trarget it can say T2"):
 //          with each wave's LPoc also its two targets (LRA_LW1_ / LRA_LW2_, a drawn profile's LRA_LT1_ / LRA_LT2_); the column's own thin TgPoc line is no longer
 //          drawn on the 3-minute chart (Price Wave draws T1 / T2), its header has no TgPoc there (15:22 "yes remove it").
@@ -105,5 +108,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.17.0"   // was "1.16.0"   // was "1.15.0"   // was "1.14.0"   // was "1.13.0"   // was "1.12.0"
+#define LQC_HOST_VERSION "1.18.0"   // was "1.17.0"   // was "1.16.0"   // was "1.15.0"   // was "1.14.0"   // was "1.13.0"   // was "1.12.0"
 #include "LiqProfile.cpp"

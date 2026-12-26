@@ -33,7 +33,8 @@
 
 namespace lqn {
 
-static const char* const VERSION = "1.6.0";   // 1.6.0 (Rassul 2026-12-26 14:52 CT "now lets also add the target liquidity also", 14:59 "two target liquidity 1 should be nearby and the other shoudl be up to 1.68", 15:02 "make the tgt liquidity blue and on the left , where the lie nsarts it can say T1  and for the second trarget it can say T2"): the two TARGETS of every wave (linesAt), see TgPick
+static const char* const VERSION = "1.7.0";   // 1.7.0 (Rassul 2026-12-26 15:23 CT "i also want to merge the lquidity profile with the options levels profile looking for significant liqudity around levels .  so it would just show the liquidity to the left of the bars that are already there", 15:33 "yes, go", 15:34 "you can put the liquidity ratio in the liquidity bar also"): restingAt / encRest - the big orders resting, by price, for the Levels column (LRA_LQR_)
+// was static const char* const VERSION = "1.6.0";   // 1.6.0 (Rassul 2026-12-26 14:52 CT "now lets also add the target liquidity also", 14:59 "two target liquidity 1 should be nearby and the other shoudl be up to 1.68", 15:02 "make the tgt liquidity blue and on the left , where the lie nsarts it can say T1  and for the second trarget it can say T2"): the two TARGETS of every wave (linesAt), see TgPick
 // was static const char* const VERSION = "1.5.0";   // 1.5.0 (Rassul 2026-12-26 12:08 - 12:28 CT "i want to change the liqudity rule.  i want it to match the poc rule", "there was a breakdown wave , a vpoc line , and a lpoc line", "yes and cbo waves too", "yes like that", "look for lpocs 50% to origin", "so 95% is in range and vald"; mockup lpoc_line_fit): the LPoc = the price with the most big orders RESTING at that close, deeper than the 50% retracement up to the origin (lpocAt); its history for every wave Price Wave profiles (LpWaves, LRA_LWV_ -> LRA_LWL_)
 // was static const char* const VERSION = "1.4.0";   // 1.4.0 (Rassul 2026-12-18 08:17 CT "i want to make the liquidy profile filtered more so it is more actionable, it should only display pullback target (1.68)  and level liqudiity , but this looks noisy", 08:24 "the broken lqiudity and pulled liquidity , bascially liquidity that is no longer in play is what is also creating noise"; liquidity-in-play mockup v1.0): inPlay() - the column draws a row only while big orders still rest in it
 // was static const char* const VERSION = "1.3.0";   // 1.3.0 (Rassul 2026-12-15 08:19-08:59 CT "i want to see other liquidity levels , perhaps in a lighter shade", "build out the htf liquidity on the ltf which should be blue", "show mockup", "Yes build"; liquidity-layers-mockup v1.0): two more layers - REGULAR rows (every other big-order cluster: regularRows) and the 3-HOUR column's rows on the 3-minute column (H3Row, encH3 / decH3 / h3Of, LRA_HTR_)
@@ -322,6 +323,25 @@ inline Lp3 linesAt(const std::vector<lqp::Seg>& segs, const std::unordered_map<l
     if (live) for (const auto& kv : *live) { const lqp::Open& o = kv.second; if (o.conf && !o.remnant && o.t0 <= t && o.since + rest(o.since) <= t) { if (o.side == side) P.add(o.px, o.size); else G.add(o.px, o.size); } }
     Lp3 r; r.v[0] = P.pick(); r.v[1] = G.pick(0); r.v[2] = G.pick(1); return r;
 }
+// (1.7.0) every big order resting at t (rested its minimum), both sides: price (in ticks), since when at that price (the orders of one price and minute together), lots
+struct RestO { long long q = 0, since = 0, lots = 0; };
+inline std::vector<RestO> restingAt(const std::vector<lqp::Seg>& segs, const std::unordered_map<long long, lqp::Open>* live, const lqp::Tracker& T, double tick, long long t) {
+    std::vector<RestO> out; if (!(tick > 0)) return out; std::map<std::pair<long long, long long>, RestO> at;
+    const auto rest = [&T](long long since) { return T.restAllBox ? T.restFor(since) : T.minRest; };
+    const auto add = [&](double px, long long since, long long size) { if (!std::isfinite(px) || !(px / tick < 1e12) || !(px / tick > -1e12) || size <= 0) return; const long long q = std::llround(px / tick); RestO& r = at[std::make_pair(q, since / 60)]; if (r.lots == 0 || since < r.since) r.since = since; r.q = q; r.lots += size; };
+    for (auto it = std::upper_bound(segs.begin(), segs.end(), t, [](long long w, const lqp::Seg& s) { return w < s.t1; }); it != segs.end(); ++it)
+        if (it->t0 <= t && it->since + rest(it->since) <= t) add(it->px, it->since, it->size);
+    if (live) for (const auto& kv : *live) { const lqp::Open& o = kv.second; if (o.conf && !o.remnant && o.t0 <= t && o.since + rest(o.since) <= t) add(o.px, o.since, o.size); }
+    for (const auto& kv : at) out.push_back(kv.second);
+    return out;
+}
+// LRA_LQR_ "<ms>|<as of, local seconds>|<the smallest big order, lots>|<ATR(13)>|<price>=<lots>@<since>,..." - at most 400 entries, the nearest to `last` first (lvp::decRest reads it)
+inline std::string encRest(long long ms, long long asof, long long big, double atr, std::vector<RestO> v, double tick, double last) {
+    char b[96]; std::snprintf(b, sizeof b, "%lld|%lld|%lld|%.6g|", ms, asof, big, std::isfinite(atr) && atr > 0 ? atr : 0.0); std::string o = b;
+    const long long c = tick > 0 && std::isfinite(last) ? std::llround(last / tick) : 0;
+    std::stable_sort(v.begin(), v.end(), [c](const RestO& x, const RestO& y) { return std::llabs(x.q - c) < std::llabs(y.q - c); });
+    for (size_t i = 0; i < v.size() && i < 400; ++i) { std::snprintf(b, sizeof b, "%s%.10g=%lld@%lld", i ? "," : "", (double)v[i].q * tick, v[i].lots, v[i].since); o += b; }
+    return o; }
 // the waves Price Wave draws a profile for (LRA_LWV_ "<ms>|<origin candle end>,<extreme candle end>,<dir>,<origin>,<extreme>;...", swc::encLw)
 struct LpPt { long long t = 0; double px = 0; long long lots = 0; };   // the LPoc from the candle ending at t on (px 0 = none / not recorded)
 struct LpWave { long long ts = 0, te = 0, upto = 0; int dir = 0; double org = 0, ext = 0; bool done = false; std::vector<LpPt> h, g[2]; };   // (1.6.0) g = T1, T2
