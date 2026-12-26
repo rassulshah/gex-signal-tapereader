@@ -1,4 +1,4 @@
-// RangeRLogic.h 1.7.0 (2026-12-26 11:00 CT: + the 1 ATR from the pivot; 1.6.0 10:00 CT: THE TRIGGER = DEMAND / SUPPLY ON A PULLBACK, see right below; 1.5.0 2026-12-24 19:32 CT: the close past the candle's own POC is required again; 1.4.0 2026-12-21 04:42 CT: THE UNIVERSAL TRIGGER = a green candle closing above the prior candle's high, at the pivot - no expansion, no POC; 1.3.0 2026-12-18 18:42 CT: contraction no longer required; 1.2.0 11:39 CT: 6 CLOSE PAST THE CANDLE POC; 1.1.0 the universal trigger - contraction may be a smaller candle; 1.0.0 2026-12-12) - THE RANGE READ R, one copy shared by lsRangeRead / lsVolRead (VolRangeLogic 1.27.3+) and Price Wave
+// RangeRLogic.h 1.8.0 (2026-12-26 11:19 CT: no colour without the POC on a 3-minute chart; 1.7.0 11:00 CT: + the 1 ATR from the pivot; 1.6.0 10:00 CT: THE TRIGGER = DEMAND / SUPPLY ON A PULLBACK, see right below; 1.5.0 2026-12-24 19:32 CT: the close past the candle's own POC is required again; 1.4.0 2026-12-21 04:42 CT: THE UNIVERSAL TRIGGER = a green candle closing above the prior candle's high, at the pivot - no expansion, no POC; 1.3.0 2026-12-18 18:42 CT: contraction no longer required; 1.2.0 11:39 CT: 6 CLOSE PAST THE CANDLE POC; 1.1.0 the universal trigger - contraction may be a smaller candle; 1.0.0 2026-12-12) - THE RANGE READ R, one copy shared by lsRangeRead / lsVolRead (VolRangeLogic 1.27.3+) and Price Wave
 // (SweepCobLogic 1.92.0+). SDK-free. Tests: tests_volrange/t_vr1270.cpp (the Range pane) and tests_sweepcob/t_rr192.cpp (Price Wave).
 //
 // (1.6.0, Rassul 2026-12-26 10:00 CT "instead of coloring a bar with an R , we will color a range bar green when it has a badge on price and volume and
@@ -9,6 +9,9 @@
 //                one tick above its own volume POC (not loaded = that check is skipped); the first such candle of that pivot.
 //                (1.7.0, Rassul 11:00 CT "add another rule that the low has to be below 1 atr from the dnpivot low and vice versa") + its low less than 1 x ATR 8 above
 //                that pivot's low (the ATR 8 of the Range strip: as it stood on the candle before). RED: its high less than 1 x ATR 8 under the up pivot's high.
+//                (1.8.0, Rassul 11:19 CT "Only color the bar in the range if it closes above for green bars and vice versa", 11:20 "No closing above its poc") State::pocMust (the
+//                Range pane, Price Wave's 3-minute price chart): a candle whose POC is not loaded is NOT the trigger any more (it was let through); it is asked for again
+//                (rePoc) while its volume at price may still arrive, and becomes the trigger then unless its pivot already has one.
 //   RED / SELL:  the mirror (red, high over the low of the latest UP pivot candle, close under its POC).
 //   Gone with it: the close past the prior candle and the 4 candles from the pivot. Decided at the candle's close, never repainted. Used by the Range
 //   pane's colours and Price Wave's Buy / Sell (State::rv); lsBreakout's and lsCobSignal's recorded Revs keep the 1.5.0 checks (they do not read rv).
@@ -55,7 +58,8 @@
 
 namespace rgr {
 
-static const char* const VERSION = "1.7.0";   // 1.7.0 (Rassul 2026-12-26 11:00 CT "add another rule that the low has to be below 1 atr from the dnpivot low and vice versa"): the trigger's low less than 1 x ATR 8 above the down pivot's low (red: its high less than 1 x ATR 8 under the up pivot's high)
+static const char* const VERSION = "1.8.0";   // 1.8.0 (Rassul 2026-12-26 11:19 CT "Only color the bar in the range if it closes above for green bars and vice versa", 11:20 "No closing above its poc"): pocMust - no POC, no trigger
+// was static const char* const VERSION = "1.7.0";   // 1.7.0 (Rassul 2026-12-26 11:00 CT "add another rule that the low has to be below 1 atr from the dnpivot low and vice versa"): the trigger's low less than 1 x ATR 8 above the down pivot's low (red: its high less than 1 x ATR 8 under the up pivot's high)
 static const double DS_ATR = 1.0;         // (1.7.0) in ATR 8 as it stood on the candle before (the Range strip's); 0 = no limit
 // was static const char* const VERSION = "1.6.0";   // 1.6.0 (Rassul 2026-12-26 10:00 - 10:04 CT, range_bar_new_color_fit.html): the trigger = demand / supply on a pullback (the head of this file)
 #ifndef RGR_DS
@@ -74,12 +78,15 @@ static const bool POC_ON = true;          // (1.5.0) condition 6: the close past
 static const int EA_FAST = 3, EA_SLOW = 8, ZZ_REV = 3;   // the ATR lengths; the ZigZag's 3 bars (swc REV_BARS)
 static const int R_MAX_BARS = 3; static const double R_MAX_ATR = 1.0;   // an R within 4 candles counting the pivot, within 1 x ATR 8 of the pivot low / high
 
+static const int PEND_TRIES = 60;   // (1.8.0) how often a missing POC is asked for again (the hosts: every 5 s = 5 minutes)
 struct State {
     bool ds = DS_ON;   // (1.6.0) kept across resetR; false (tests only) = the 1.5.0 rule
+    bool pocMust = false;   // (1.8.0) kept across resetR: a candle whose POC is not known is not the trigger (the host sets it where it reads the POC of every candle that can be shown)
+    struct Pend { int i, d, p, t = 0; Pend(int i_ = 0, int d_ = 0, int p_ = 0) : i(i_), d(d_), p(p_) {} }; std::vector<Pend> pend;   // (1.8.0) the candles that pass everything but have no POC yet
     std::vector<double> A3, A8; int eaN = 0, eaFirst = -1;    // per candle; a dead candle keeps the value before; eaN = live candles fed, eaFirst = the first one
     std::vector<int> pUp, pDn; std::vector<signed char> rv;   // per candle at its close: the latest down / up pivot (index, -1 none); the R (+1 / -1 / 0)
     std::vector<int> zx; int zd = 0, zStart = 0, zExt = 0, rUp = -1, rDn = -1;   // the ZigZag over the live candles (zx = their indexes); the pivot of the last green / red R
-    void resetR() { A3.clear(); A8.clear(); eaN = 0; eaFirst = -1; pUp.clear(); pDn.clear(); rv.clear(); zx.clear(); zd = 0; zStart = 0; zExt = 0; rUp = -1; rDn = -1; }
+    void resetR() { A3.clear(); A8.clear(); eaN = 0; eaFirst = -1; pUp.clear(); pDn.clear(); rv.clear(); zx.clear(); zd = 0; zStart = 0; zExt = 0; rUp = -1; rDn = -1; pend.clear(); }
     int rAt(int i) const { return i >= 0 && i < (int)rv.size() ? rv[(size_t)i] : 0; }
 };
 
@@ -158,13 +165,31 @@ template <class Acc> void add(State& s, const Acc& a, double tick, bool dead, do
     int r = 0;
     if (s.ds) {   // (1.6.0) demand / supply on a pullback
         const int d = a.c(i) > a.o(i) ? 1 : a.c(i) < a.o(i) ? -1 : 0, p = d > 0 ? pu : pd; int& used = d > 0 ? s.rUp : s.rDn;
-        if (d && p >= 0 && p != used && (d > 0 ? a.l(i) < a.h(p) : a.h(i) > a.l(p)) && boxed(rangeRatio(s, a, i)) && boxed(volRatio(a, i)) && nearPivot(s, a, i, p, d, tick) && pocOk(a, i, d, tick)) { r = d; used = p; }
+        if (d && p >= 0 && p != used && (d > 0 ? a.l(i) < a.h(p) : a.h(i) > a.l(p)) && boxed(rangeRatio(s, a, i)) && boxed(volRatio(a, i)) && nearPivot(s, a, i, p, d, tick)) {
+            const double q = POC_ON ? accPoc(a, i, 0) : NAN;   // (1.8.0) asked once, last
+            if (POC_ON && s.pocMust && !(std::isfinite(q) && q > 0)) s.pend.push_back(State::Pend(i, d, p));
+            else if (closePastPoc(a.c(i), q, d, tick)) { r = d; used = p; } }
         s.rv.push_back((signed char)r); return; }
     if (rangeTest(s, a, i)) { const size_t k = (size_t)i;
         const double a8 = R_MAX_ATR * (tick > 0 ? s.A8[k] * tick : s.A8[k]) + 1e-9;   // 1 x ATR 8 on this candle, in price
         if (a.c(i) > a.o(i) && pu >= 0 && pu != s.rUp && a.l(i) < a.h(pu) && i - pu <= R_MAX_BARS && a.l(i) - a.l(pu) <= a8 && a.c(i) > a.h(i - 1) && pocOk(a, i, 1, tick)) { r = 1; s.rUp = pu; }
         else if (a.c(i) < a.o(i) && pd >= 0 && pd != s.rDn && a.h(i) > a.l(pd) && i - pd <= R_MAX_BARS && a.h(pd) - a.h(i) <= a8 && a.c(i) < a.l(i - 1) && pocOk(a, i, -1, tick)) { r = -1; s.rDn = pd; } }
     s.rv.push_back((signed char)r);
+}
+
+// (1.8.0) asks again for the POC of the candles that had none; one that is known now and right becomes the trigger of its pivot, unless a later candle of that pivot already is (a decided
+// candle never changes). Candles before index lo are given up. Returns true when a candle was added
+template <class Acc> bool rePoc(State& s, const Acc& a, double tick, int lo) {
+    bool any = false; size_t w = 0;
+    for (size_t k = 0; k < s.pend.size(); ++k) { State::Pend e = s.pend[k]; if (e.i < lo || e.i >= a.size() || e.i >= (int)s.rv.size()) continue;
+        const double q = accPoc(a, e.i, 0); if (!(std::isfinite(q) && q > 0)) { if (++e.t < PEND_TRIES) s.pend[w++] = e; continue; }   // (review) given up after PEND_TRIES
+        if (!closePastPoc(a.c(e.i), q, e.d, tick)) continue;
+        const std::vector<int>& pv = e.d > 0 ? s.pUp : s.pDn; bool taken = false; const int n = (int)std::min(s.rv.size(), pv.size());
+        for (int j = e.i; j >= 0 && pv[(size_t)j] == e.p && !taken; --j) taken = s.rv[(size_t)j] == e.d;
+        for (int j = e.i + 1; j < n && pv[(size_t)j] == e.p && !taken; ++j) taken = s.rv[(size_t)j] == e.d;
+        if (taken) continue;
+        s.rv[(size_t)e.i] = (signed char)e.d; if (!pv.empty() && pv.back() == e.p) (e.d > 0 ? s.rUp : s.rDn) = e.p; any = true; }
+    s.pend.resize(w); return any;
 }
 
 }  // namespace rgr

@@ -19,7 +19,7 @@ static std::vector<vrr::Bar> load(const std::string& p) {   // t o h l c v (spac
     return B; }
 struct Hand { int side = 0, piv = -1; double vol = 0, rng = 0; };
 // the whole rule by hand; poc(i) NAN = not loaded
-template <class F> static std::vector<Hand> byHand(const std::vector<vrr::Bar>& B, double tick, F poc, int* far = nullptr) {
+template <class F> static std::vector<Hand> byHand(const std::vector<vrr::Bar>& B, double tick, F poc, int* far = nullptr, bool must = false) {
     const int n = (int)B.size(); std::vector<Hand> R((size_t)n); std::vector<int> x; int leg = 0, st = 0, ex = 0; double a8 = 0, pc = NAN; int fed = 0; std::set<std::pair<int, int> > used;
     auto dead = [&](int i) { return B[(size_t)i].h == 0 && B[(size_t)i].l == 0 && B[(size_t)i].c == 0; };
     auto one = [](double r) { return std::floor(r * 10 + 0.5) / 10; };
@@ -38,28 +38,29 @@ template <class F> static std::vector<Hand> byHand(const std::vector<vrr::Bar>& 
         if (d > 0 ? !(b.l < B[(size_t)p].h) : !(b.h > B[(size_t)p].l)) continue;
         { const double away = d > 0 ? b.l - B[(size_t)p].l : B[(size_t)p].h - b.h; if (!((double)std::llround(away / tick) < before - 1e-9)) { if (far) ++*far; continue; } }   // (1.7.0, 11:00 CT) less than 1 ATR 8 from the pivot's low / high
         if (used.count({ d, p })) continue;
-        const double q = poc(i); if (std::isfinite(q) && !(d > 0 ? std::llround(b.c / tick) > std::llround(q / tick) : std::llround(b.c / tick) < std::llround(q / tick))) continue;
+        const double q = poc(i); if (must && !std::isfinite(q)) continue;   // (1.8.0) no POC, no colour
+        if (std::isfinite(q) && !(d > 0 ? std::llround(b.c / tick) > std::llround(q / tick) : std::llround(b.c / tick) < std::llround(q / tick))) continue;
         used.insert({ d, p }); Hand h; h.side = d; h.piv = p; h.vol = vr; h.rng = rr; R[(size_t)i] = h; }
     return R; }
 int main() {
-    C(std::string(rgr::VERSION) == "1.7.0" && rgr::DS_ON && std::string(vrr::VERSION) == "1.34.0" && std::string(swc::VERSION) == "2.23.1", "RangeRLogic 1.7.0, VolRangeLogic 1.33.0, SweepCobLogic 2.23.1");
+    C(std::string(rgr::VERSION) == "1.8.0" && rgr::DS_ON && std::string(vrr::VERSION) == "1.35.0" && std::string(swc::VERSION) == "2.23.2", "RangeRLogic 1.8.0, VolRangeLogic 1.35.0, SweepCobLogic 2.23.2");
     for (const char* f : { "es_1211.txt", "hg_1211.txt", "nq_1215.txt", "hg_1217eve.txt" }) { const std::vector<vrr::Bar> B = load(f); const std::string nm = f; const double tick = f[0] == 'h' ? 0.0005 : 0.25; const int n = (int)B.size();
         const std::string mk = f[0] == 'h' ? "HG" : f[0] == 'n' ? "NQ" : "ES";
-        for (int md = 0; md < 3; ++md) {   // 0 = no POC loaded, 1 = a POC on every candle, 2 = on two of three
+        for (int mm = 0; mm < 5; ++mm) { const int md = mm < 3 ? mm : mm - 2; const bool must = mm >= 3;   // 0 = no POC loaded, 1 = a POC on every candle, 2 = on two of three; 3, 4 = 1, 2 as on his charts: no POC, no colour (1.8.0)
             auto poc = [&](int i) -> double { if (md == 0 || i < 0 || i >= n || (md == 2 && i % 3 == 0)) return NAN; const vrr::Bar& b = B[(size_t)i]; return b.l + tick * std::floor((b.h - b.l) / tick * ((i * 7) % 11) / 10.0); };
             vrr::Engine E; E.mode = vrr::RANGE; E.tick = tick; E.spb = 180; E.mkt = mk; E.hlOn = true; int asked = 0, wasted = 0; E.cpocAt = [&](int i) { ++asked; return poc(i); };
             swc::Engine W; W.setMarket(mk, tick, 180); W.cpocAt = [&](int i) { return poc(i); };
-            int far = 0; const std::vector<Hand> H = byHand(B, tick, poc, &far); std::vector<int> first; bool moved = false; int nPass = 0;
+            int far = 0; const std::vector<Hand> H = byHand(B, tick, poc, &far, must); E.pocMust = must; W.rr.pocMust = must; std::vector<int> first; bool moved = false; int nPass = 0;
             for (int i = 0; i < n; ++i) { const int a0 = asked; E.addBar(B[(size_t)i], B[(size_t)i].t); swc::Bar w; w.t = B[(size_t)i].t; w.o = B[(size_t)i].o; w.h = B[(size_t)i].h; w.l = B[(size_t)i].l; w.c = B[(size_t)i].c; w.v = B[(size_t)i].v; W.addBar(w);
                 first.push_back(E.rAt(i)); if (asked > a0 + 1) ++wasted; if (asked > a0) ++nPass; if (i % 40 == 0) for (int q = 0; q <= i; ++q) if (E.rAt(q) != first[(size_t)q]) moved = true; }
             int g = 0, r = 0, off = 0, offW = 0, offP = 0; std::map<std::pair<int, int>, int> per; for (int i = 0; i < n; ++i) { const int e = E.rAt(i); if (e > 0) ++g; else if (e < 0) ++r; if (e != H[(size_t)i].side) ++off; if (W.rr.rAt(i) != e) ++offW;
                 if (e) { ++per[{ e, H[(size_t)i].piv }]; if ((e > 0 ? E.pUp : E.pDn)[(size_t)i] != H[(size_t)i].piv) ++offP; } }
             bool one = true; for (const auto& q : per) if (q.second != 1) one = false;
-            C(n > 200 && g + r > 5 && off == 0 && offP == 0, nm + (md == 0 ? " (no POC)" : md == 1 ? " (POC)" : " (POC on 2 of 3)") + ": " + std::to_string(g) + " green, " + std::to_string(r) + " red, the same as by hand on every candle (" + std::to_string(off) + " off); " + std::to_string(far) + " more were 1 ATR or further from the pivot");
+            C(n > 200 && g + r > (must ? 1 : 5) && off == 0 && offP == 0, nm + (md == 0 ? " (no POC)" : md == 1 ? " (POC)" : " (POC on 2 of 3)") + (must ? " (must)" : "") + ": " + std::to_string(g) + " green, " + std::to_string(r) + " red, the same as by hand on every candle (" + std::to_string(off) + " off); " + std::to_string(far) + " more were 1 ATR or further from the pivot");
             C(offW == 0, nm + ": Price Wave decides the same candles (" + std::to_string(offW) + " off)");
             C(one && !moved, nm + ": one green a down pivot, one red an up pivot; no decided candle ever changed");
             C(wasted == 0 && (md != 1 || nPass < n / 5), nm + ": the POC is asked at most once a candle, only for a candle that passed the rest (" + std::to_string(nPass) + " of " + std::to_string(n) + ")");
-            if (md == 1) {   // the drawing: colours, no letter, the forming bar grey; the read
+            if (mm == 1) {   // the drawing: colours, no letter, the forming bar grey; the read
                 int wrong = 0, letters = 0, views = 0, bars = 0, form = 0; for (int z = 60; z <= n; z += 23) { vrr::View v; v.l = 0; v.t = 0; v.r = 1400; v.b = 130; v.bw = 15; v.textH = 11; v.first = z - 60; v.last = z - 1; const int g0 = v.first; v.X = [=](int j) { return 10.0 + (j - g0) * 16.0; };
                     v.readX = (int)v.X(v.last) + 26; v.textW = [](const std::string& s) { return (int)s.size() * 6; }; v.stripW = [](const std::string& s, int pt) { return (int)std::ceil(s.size() * pt * 0.7); }; ++views; const std::vector<vrr::Prim> P = vrr::layout(E, v, nullptr, -1);
                     for (int j = v.first; j <= v.last; ++j) for (const vrr::Prim& q : P) if (q.fill && !q.oval && q.y1 == v.b && q.x0 <= v.X(j) && q.x1 >= v.X(j)) { ++bars; const int e = E.rAt(j); if (q.col != (e > 0 ? vrr::C_UP : e < 0 ? vrr::C_DN : vrr::C_GREY)) ++wrong; break; }
@@ -71,7 +72,15 @@ int main() {
                     bool dem = false, sup = false, nothing = false; for (const vrr::Prim& q : vrr::layout(E, v, nullptr, i)) { if (q.text.find("Demand on the pullback") != std::string::npos) dem = q.col == vrr::C_UP; if (q.text.find("Supply on the pullback") != std::string::npos) sup = q.col == vrr::C_DN; if (q.text.find("Nothing to act on") != std::string::npos) nothing = true; }
                     const int e = E.rAt(i); if (e) ++rd; if (dem != (e > 0) || sup != (e < 0) || (e && nothing)) ++bad; }
                 C(rd > 3 && bad == 0, nm + ": the read of a coloured bar says Demand / Supply on the pullback, of no other bar (" + std::to_string(rd) + " read, " + std::to_string(bad) + " wrong)");
-                const std::string s = vrr::statusText(E, mk, mk + "Z6", 180); C(s.find("\nDS,RangeRLogic 1.7.0 ") != std::string::npos && s.find(",green " + std::to_string(g) + ",red " + std::to_string(r) + "\n") != std::string::npos && s.find("\nDSW,") != std::string::npos && s.find("\nRB,") == std::string::npos, nm + ": the status line"); } } }
+                const std::string s = vrr::statusText(E, mk, mk + "Z6", 180); C(s.find("\nDS,RangeRLogic 1.8.0 ") != std::string::npos && s.find(",green " + std::to_string(g) + ",red " + std::to_string(r) + "\n") != std::string::npos && s.find("\nDSW,") != std::string::npos && s.find("\nRB,") == std::string::npos, nm + ": the status line"); } } }
+    // (1.8.0) the POCs that load late: with none at first nothing is coloured; when they arrive and are asked again the bars are the very ones of a chart that had them from the start
+    for (const char* f : { "es_1211.txt", "nq_1215.txt", "hg_1217eve.txt" }) { const std::vector<vrr::Bar> B = load(f); const double tick = f[0] == 'h' ? 0.0005 : 0.25; const int n = (int)B.size(); bool have = false; int asked = 0;
+        auto poc = [&](int i) -> double { const vrr::Bar& b = B[(size_t)i]; return b.l + tick * std::floor((b.h - b.l) / tick * ((i * 7) % 11) / 10.0); };
+        vrr::Engine E, G; for (vrr::Engine* q : { &E, &G }) { q->mode = vrr::RANGE; q->tick = tick; q->spb = 180; q->mkt = "ES"; q->pocMust = true; } E.cpocAt = [&](int i) { ++asked; return have ? poc(i) : NAN; }; G.cpocAt = poc; for (const vrr::Bar& b : B) { E.addBar(b, b.t); G.addBar(b, b.t); }
+        int c0 = 0, c1 = 0, cg = 0, off = 0, two = 0; for (int i = 0; i < n; ++i) c0 += E.rAt(i) != 0; const size_t wait = E.pend.size(); const bool a0 = E.rePoc(0); const size_t still = E.pend.size(); have = true; const bool a1 = E.rePoc(0); std::map<std::pair<int, int>, int> per;
+        for (int i = 0; i < n; ++i) { const int e = E.rAt(i); c1 += e != 0; cg += G.rAt(i) != 0; if (e != G.rAt(i)) ++off; if (e && ++per[{ e, (e > 0 ? E.pUp : E.pDn)[(size_t)i] }] > 1) ++two; }
+        C(c0 == 0 && wait > 5 && !a0 && still == wait && a1 && E.pend.empty() && c1 == cg && off == 0 && two == 0 && asked <= 3 * (int)wait, std::string(f) + ": POCs loaded late: 0 coloured without them (" + std::to_string(wait) + " waiting), " + std::to_string(c1) + " once they are there, the same bars as with them from the start (" + std::to_string(off) + " off), one a pivot");
+        vrr::Engine K; K.mode = vrr::RANGE; K.tick = tick; K.spb = 180; K.mkt = "ES"; K.pocMust = true; K.cpocAt = [](int) { return NAN; }; for (const vrr::Bar& b : B) K.addBar(b, b.t); K.rePoc(n - 50); bool old = false; for (const auto& e : K.pend) if (e.i < n - 50) old = true; C(!old, std::string(f) + ": candles out of reach are given up"); for (int z = 0; z < 70; ++z) K.rePoc(0); C(K.pend.empty(), std::string(f) + ": a POC that never loads is not asked for more than 60 times"); }
     // made-up candles: each condition alone
     {   auto run = [](double c, double l, double vol, double h, double poc, double o) { vrr::Engine E; E.mode = vrr::RANGE; E.tick = 0.25; E.spb = 180; E.mkt = "ES"; E.cpocAt = [=](int) { return poc; }; long long t = 0; auto add = [&](double o_, double h_, double l_, double c_, double v_) { vrr::Bar b; b.t = t += 180; b.o = o_; b.h = h_; b.l = l_; b.c = c_; b.v = v_; E.addBar(b, b.t); };
             for (int i = 0; i < 12; ++i) { const double p = 100 - i; add(p, p + 0.5, p - 1.5, p - 1, 100); }   // a down-leg, 2.00 a candle; the last low 87.5 (candle 11: high 89.5)

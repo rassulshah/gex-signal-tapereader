@@ -28,7 +28,8 @@
 
 namespace vrr {
 
-static const char* const VERSION = "1.34.0";   // (1.34.0, Rassul 2026-12-26 11:00 CT) RangeRLogic 1.7.0: a coloured bar is within 1 x ATR 8 of its pivot
+static const char* const VERSION = "1.35.0";   // (1.35.0, Rassul 2026-12-26 11:19 - 11:20 CT) RangeRLogic 1.8.0: a bar whose POC is not loaded is not coloured
+// was static const char* const VERSION = "1.34.0";   // (1.34.0, Rassul 2026-12-26 11:00 CT) RangeRLogic 1.7.0: a coloured bar is within 1 x ATR 8 of its pivot
 // was static const char* const VERSION = "1.33.1";   // (1.33.1, Rassul 2026-12-26 10:54 CT "fix the badges", his gold screenshot): the strip's numbers and the counts over the bars are drawn centred (Prim::ctr) - IRT puts a gap of about 4 px before a text that is not, so the numbers slid right and were cut by their box - and the strip's numbers 1 px higher, in the middle of the box
 // was static const char* const VERSION = "1.33.0";   // (1.33.0, Rassul 2026-12-26 10:00 CT "instead of coloring a bar with an R , we will color a range bar green when it has a badge on price and volume and its low is below a dnpivot high and close above its poc or red when its vice versa", 10:02 "the bar indicates demand (or supply )coming from a pullback", 10:03 "also only 1 green bar per pivot", range_bar_new_color_fit.html): RangeRLogic 1.6.0; no R letter; a coloured bar's read says "Demand / Supply on the pullback"
 // was static const char* const VERSION = "1.32.0";   // (1.32.0, Rassul 2026-12-26 09:06 CT "on the vol indicator, create a strip on top that indicates the vol increalse vo/vo.1  with one decimal like 1.2", 09:07 "add as strop on top of range that takes the current range and divides it by the atr  also", 09:19 "make the font smaller", 09:20 / 09:21 "badge it if it is 1.2 or more" (both), volume_range_strips_both_fit.html): the strip on top of both panes
@@ -369,6 +370,7 @@ struct Engine : rgr::State {   // (1.27.3) the R state (A3, A8, pUp, pDn, rv, th
         else { const int k = i - 1; if (eaN <= 0 || eaFirst < 0 || k - eaFirst < EA_SLOW - 1 || k >= (int)A8.size()) return NAN; a = f ? valueOf(*form) : V[(size_t)i]; b = A8[(size_t)k]; }   // both in whole ticks
         return std::isfinite(a) && std::isfinite(b) && a >= 0 && b > 0 ? a / b : NAN;
     }
+    bool rePoc(int lo) { return mode == RANGE && !pend.empty() && rgr::rePoc(*this, Acc{ *this }, tick, lo); }   // (1.35.0) the POCs that were not loaded, asked again
     // (1.27.0) at the close of the bar just added: the ATRs, the ZigZag, the latest pivots and the R (1.27.3: RangeRLogic.h)
     void rbAdd(bool dead, double tr) { srvAdd(dead); if (mode != RANGE) return; rgr::add(*this, Acc{ *this }, tick, dead, tr); }   // (1.27.3) RangeRLogic.h - the Volume pane keeps none of it; (1.28.0) its stop-run bars
     // (1.28.0) the Volume pane's stop-run bars: Price Wave's 3-bar High / Low ZigZag over the live candles (as rgr::add); when a pivot is confirmed (the
@@ -723,7 +725,7 @@ inline std::string statusText(const Engine& E, const std::string& mkt, const std
         else { std::string ld; int sh = 0; const Engine::Acc ac{ E };   // (1.33.0) the coloured bars = the trigger
             for (int i = n - 1; i >= 1 && sh < 6; --i) { const int d = E.rAt(i); if (!d) continue; ++sh; const int pv = d > 0 ? E.pUp[(size_t)i] : E.pDn[(size_t)i];
                 std::snprintf(b, sizeof b, "DSW,%lld,%lld,%s,vol %.1f,range %.1f,pivot %lld\n", E.T[(size_t)i], i < (int)E.LT.size() ? E.LT[(size_t)i] : 0LL, d > 0 ? "G" : "R", stripPrinted(rgr::volRatio(ac, i)), stripPrinted(rgr::rangeRatio(E, ac, i)), pv >= 0 ? E.T[(size_t)pv] : 0LL); ld = b + ld; }
-            o += "DS,RangeRLogic " + std::string(rgr::VERSION) + " the coloured bars = demand / supply on a pullback = the Buy / Sell trigger: both strips boxed (1.2+); the candle's colour; low under the last down pivot candle's high and less than 1 ATR 8 above its low; close above its own POC (not loaded = skipped); the first of its pivot; red = the mirror,green " + std::to_string(rg) + ",red " + std::to_string(rr) + "\n" + ld; } }
+            o += "DS,RangeRLogic " + std::string(rgr::VERSION) + " the coloured bars = demand / supply on a pullback = the Buy / Sell trigger: both strips boxed (1.2+); the candle's colour; low under the last down pivot candle's high and less than 1 ATR 8 above its low; close above its own POC (" + std::string(E.pocMust ? "not loaded = not coloured, " + std::to_string(E.pend.size()) + " waiting for it" : "not loaded = skipped") + "); the first of its pivot; red = the mirror,green " + std::to_string(rg) + ",red " + std::to_string(rr) + "\n" + ld; } }
     for (int i = std::max(0, n - 5); i < n; ++i) { const Stat& s = E.S[(size_t)i]; std::snprintf(b, sizeof b, "LAST,%lld,%s,%.10g,%sMax=%s,%s=%s,%s%s=%s\n", E.T[(size_t)i], s.green ? "G" : "R", E.V[(size_t)i], pre.c_str(), fm(s.mx()).c_str(), pre.c_str(), fm(s.all).c_str(), pre.c_str(), s.green ? "G" : "R", fm(s.same).c_str()); o += b; }
     return o;
 }

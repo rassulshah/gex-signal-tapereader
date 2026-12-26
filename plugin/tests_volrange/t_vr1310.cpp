@@ -43,7 +43,7 @@ static std::vector<int> rs(const vrr::Engine& E) { std::vector<int> r; for (size
 static std::string txt(const std::vector<int>& r) { std::string s; for (int x : r) s += std::to_string(x) + " "; return s.empty() ? "none" : s; }
 
 int main() {
-    C(std::string(rgr::VERSION) == "1.7.0" && rgr::POC_ON && !rgr::EXPANSION_ON, "RangeRLogic 1.5.0: the POC check on, no expansion");
+    C(std::string(rgr::VERSION) == "1.8.0" && rgr::POC_ON && !rgr::EXPANSION_ON, "RangeRLogic 1.5.0: the POC check on, no expansion");
     // the check itself (whole ticks; IRT's POC is a float)
     C(rgr::closePastPoc(100.25, 100, 1, T) && !rgr::closePastPoc(100, 100, 1, T) && !rgr::closePastPoc(99.75, 100, 1, T) && rgr::closePastPoc(99.75, 100, -1, T) && !rgr::closePastPoc(100, 100, -1, T) && !rgr::closePastPoc(100.25, 100, -1, T)
         && rgr::closePastPoc(100, NAN, 1, T) && rgr::closePastPoc(100, NAN, -1, T) && rgr::closePastPoc(4143.4, (float)4143.3, 1, 0.1) && !rgr::closePastPoc(4143.4, (float)4143.4, 1, 0.1) && !rgr::closePastPoc(4143.4, (float)4143.4, -1, 0.1),

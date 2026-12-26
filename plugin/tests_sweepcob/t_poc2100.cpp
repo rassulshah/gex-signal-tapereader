@@ -37,7 +37,7 @@ static swc::WavePoc wp(int dir, const std::vector<std::pair<double, double> >& r
 static double ret(const swc::WavePoc& P, double px) { return (P.ext - px) / (P.ext - P.org); }
 
 int main() {
-    chk(std::string(rgr::VERSION) == "1.7.0" && rgr::POC_ON, std::string("RangeRLogic 1.5.0 (the POC check on), Price Wave ") + swc::VERSION);   // (RangeRLogic 1.5.0, Rassul 2026-12-24 19:32 CT "update R on the range to also include the condition of a close above the bars poc for bullish and vice versa.") was 1.4.0, off
+    chk(std::string(rgr::VERSION) == "1.8.0" && rgr::POC_ON, std::string("RangeRLogic 1.5.0 (the POC check on), Price Wave ") + swc::VERSION);   // (RangeRLogic 1.5.0, Rassul 2026-12-24 19:32 CT "update R on the range to also include the condition of a close above the bars poc for bullish and vice versa.") was 1.4.0, off
     // (A) the 6th condition
     struct Fx { const char* f; double tick; int spb; } fx[] = { { "es_bars.txt", 0.25, 180 }, { "htf_es3h_1215.txt", 0.25, 10800 } };
     for (const Fx& x : fx) {
