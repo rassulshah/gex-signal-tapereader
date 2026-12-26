@@ -1254,14 +1254,22 @@ lqn::Lp3 LiqProfile::lpAt3(const LQState& S, int dir, double org, double ext, lo
 void LiqProfile::lwHistory(LQState& S) {
     if (S.hLoaded || S.dayDir.empty()) return;
     S.hLoaded = true; const long long now = chartNow(S); const std::string base = S.dayDir + LQP_SEP + S.root + "-" + S.symKey + "-";
-    std::set<long long> cov(S.heart.begin(), S.heart.end());
+    std::set<long long> cov(S.heart.begin(), S.heart.end()), got;
     const auto take = [&](const std::string& path) { std::string txt; if (lqStamp(path) < 0 || !lqRead(path, txt, 32u * 1024 * 1024)) return;
         ++S.hFiles; std::vector<lqp::Seg> cut; std::set<long long> add; size_t i = 0;
         while (i < txt.size()) { size_t e = txt.find('\n', i); if (e == std::string::npos) e = txt.size(); std::string l = txt.substr(i, e - i); i = e + 1; if (!l.empty() && l.back() == '\r') l.pop_back(); if (l.empty()) continue;
             lqp::Seg s; lqp::Fill f; long long h = 0, oid = 0, saved = 0; int k = 0; lqp::Open op; lqp::Gone gn; if (!lqp::parseLine(l, s, f, h, k, &oid, &op, &saved, &gn)) continue;
             if (k == 3) add.insert(lqp::minuteOf(h)); else if (k == 1) { cut.clear(); lqp::clipSeg(s, cov, cut); S.hSegs.insert(S.hSegs.end(), cut.begin(), cut.end()); } }
-        S.hHeart.insert(add.begin(), add.end()); cov.insert(add.begin(), add.end()); };
-    for (int src = 0; src < 2; ++src) for (int d = 7; d >= 0; --d) take(base + (src ? std::string("mbo-") : std::to_string(S.spb) + "-") + lqYmd(now - (long long)d * 86400) + ".csv");
+        got.insert(add.begin(), add.end()); };
+    // (1.18.1 review) an order's piece is in the file of the day it ENDS: the chart's own files do not cut each other (an order resting past midnight lost the evening before).
+    // The nightly's files only fill what the chart's own files miss: a heartbeat counts for its minute and for the next 3 quiet ones, as where the orders of a candle are read (else a quiet minute had both copies)
+    for (int src = 0; src < 2; ++src) {
+        for (int d = 7; d >= 0; --d) take(base + (src ? std::string("mbo-") : std::to_string(S.spb) + "-") + lqYmd(now - (long long)d * 86400) + ".csv");
+        S.hHeart.insert(got.begin(), got.end()); if (src) break;
+        got.insert(S.heart.begin(), S.heart.end()); cov.insert(got.begin(), got.end());
+        std::set<long long> quiet; for (const long long m : got) for (int k = 1; k <= 3; ++k) if (!got.count(m + k)) quiet.insert(m + k);   // covered only while one of its own orders still runs through that minute (not after IRT was closed)
+        const auto runs = [&](long long t0, long long t1) { for (auto it = quiet.lower_bound(lqp::minuteOf(t0)); it != quiet.end() && *it * 60 < t1; it = quiet.erase(it)) cov.insert(*it); };
+        for (const lqp::Seg& g : S.hSegs) runs(g.t0, g.t1); for (const lqp::Seg& g : S.trk.segs) runs(g.t0, g.t1); for (const auto& kv : S.trk.live) runs(kv.second.t0, now); got.clear(); }
     std::stable_sort(S.hSegs.begin(), S.hSegs.end(), [](const lqp::Seg& a, const lqp::Seg& b) { return a.t1 < b.t1; });
 }
 // once a second (calc and draw), the 3-minute chart: the waves Price Wave profiles, each one's LPoc at every closed candle from its extreme on (at
@@ -1277,13 +1285,14 @@ void LiqProfile::waveLines(LQState& S) {
 // one list of waves (`in`) answered (`out`)
 void LiqProfile::lineSet(LQState& S, const char* in, const char* const out[3], std::vector<lqn::LpWave>& W0, std::string& note, const char* who, bool& late) {
     const long long ms = lqMs(); std::string v; if (!bb::bbGet(bb::key(in, S.sym, S.spb, S.chart), v)) v.clear();
-    std::vector<lqn::LpWave> W; if (!lqn::decWaves(v, ms, 600000, W)) { note = v.empty() ? std::string("no ") + who + " on this chart" : std::string("the list is old or unreadable"); if (v.empty()) W0.clear(); for (int k = 0; k < 3; ++k) bb::bbSet(bb::key(out[k], S.sym, S.spb, S.chart), std::string()); return; }
+    std::vector<lqn::LpWave> W; if (!lqn::decWaves(v, ms, 86400000LL, W)) { note = v.empty() ? std::string("no ") + who + " on this chart" : std::string("the list is old or unreadable"); if (v.empty()) W0.clear(); for (int k = 0; k < 3; ++k) bb::bbSet(bb::key(out[k], S.sym, S.spb, S.chart), std::string()); return; }
     note = "live"; if (!W.empty()) lwHistory(S);
     lqn::mergeWaves(W0, W); S.trk.sortSegs();
     const long long lastClosed = std::min(S.B[S.B.size() - 2].t, chartNow(S)); const auto t0c = std::chrono::steady_clock::now();
     for (lqn::LpWave& w : W0) { if (w.done || late) continue;   // the newest wave is first in the list
         auto it = std::lower_bound(S.B.begin(), S.B.end(), std::max(w.te, w.upto + 1), [](const lqp::Bar& b, long long t) { return b.t < t; });
         for (; it != S.B.end() && it->t <= lastClosed; ++it) { if (it->t > w.te + lqn::LW_LOOK_S) { w.done = true; break; }
+            if (S.capNow && S.lastEvT < it->t) break;   // (1.18.1 review) the order feed is behind this candle's close: next second
             lqn::lwAdd(w, it->t, lpAt3(S, w.dir, w.org, w.ext, it->t));
             if (std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0c).count() > 15) { late = true; break; } } }
     for (int k = 0; k < 3; ++k) bb::bbSet(bb::key(out[k], S.sym, S.spb, S.chart), lqn::encLines(ms, W0, k));

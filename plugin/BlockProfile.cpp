@@ -56,7 +56,8 @@
 #define BPT_SEP "/"
 #endif
 
-#define BPT_VERSION "1.4.0"   // (1.4.0) (Rassul 2026-12-26 14:52 CT "now lets also add the target liquidity also", 14:59 "two target liquidity 1 should be nearby and the other shoudl be up to 1.68", 15:02 "make the tgt liquidity blue and on the left , where the lie nsarts it can say T1  and for the second trarget it can say T2"): each drawn profile's target lines T1 / T2 too
+#define BPT_VERSION "1.4.1"   // (1.4.1, the review Rassul asked for 2026-12-26 16:23 CT) lines and labels end at the last candle on the screen when scrolled back, and start right of the Options Profile's columns
+// was #define BPT_VERSION "1.4.0"   // (1.4.0) (Rassul 2026-12-26 14:52 CT "now lets also add the target liquidity also", 14:59 "two target liquidity 1 should be nearby and the other shoudl be up to 1.68", 15:02 "make the tgt liquidity blue and on the left , where the lie nsarts it can say T1  and for the second trarget it can say T2"): each drawn profile's target lines T1 / T2 too
 // was #define BPT_VERSION "1.3.0"   // (1.3.0, Rassul 2026-12-26 13:29 CT "i also want you to update the block profile tool  to also show the lpoc as well") on a 3-minute chart each drawn profile's LPoc line, purple: the price with the most big orders resting, past the 50% up to point 1; it ends at the first candle that reaches it, as the POC line
 // was #define BPT_VERSION "1.2.3"   // (1.2.3, 2026-12-09 10:12 CT: the dragged handle takes the candle under the mouse x - IRT keeps the press candle on mouse-up)
 // was BPT_VERSION "1.2.2"   // (1.2.2, 19:16 CT Rassul "can you select and modify an endpoint .. im trying to modify but i cant": IRT sends no drag event, so a press on a handle grabs it, it follows the mouse and lands on the release); (1.2.1) (1.2.1, 19:05 CT) 3-hour+: only the latest drawing is kept (bpt::oneOnly); (1.2.0) (1.2.0, 2026-12-08 17:08 CT) an overlapping new drawing replaces the old one (bpt::overlaps); on a 3-hour+ chart the boxes show the ratio only, P the price only, and P's line has no 1-hour cap (swc View.htf / Engine.htfMode); (1.1.4, 2026-12-08 12:45 CT) P from the first highlighted box from the origin (SweepCobLogic 1.71.0 wavePocPick); (1.0.2, 06:36 CT Rassul "i drew it here but its not being displayed": IRT sends the drawn line as type 0) = bpt::VERSION = the setVersion literal (1.0.1, 2026-12-08 06:10 CT review "double check its design, do code review and check for memory leaks, errors")
@@ -317,10 +318,10 @@ void BlockProfile::lpStep(BPState& S) {
     if (L.empty()) { bb::bbSet(kq, std::string()); return; }
     bb::bbSet(kq, swc::encLw(ms, L));
     std::string v, why; if (!bb::bbGet(bb::key("LRA_LWU_", S.sym, S.spb, S.chart), v)) v.clear();
-    swc::LwMap M; if (!swc::decLw(v, ms, 600000, M, why)) M.clear();
+    swc::LwMap M; if (!swc::decLw(v, ms, 86400000LL, M, why)) M.clear();
     const std::vector<double> atr = swc::wilderAtr(S.D, swc::WP_ATR_N);
     for (size_t k = 0; k < S.cache.size(); ++k) { swc::WavePoc& P = S.cache[k].P; swc::WavePoc& q = Q[k]; if (q.te <= 0) { P.lpPx = P.tg[0].px = P.tg[1].px = 0; continue; } swc::waveLp(S.D, q, M, atr); P.lpPx = q.lpPx; P.lpLots = q.lpLots; P.lpEnd = q.lpEnd; P.lpWhy = q.lpWhy; }
-    for (int g = 0; g < 2; ++g) { if (!bb::bbGet(bb::key(g ? "LRA_LT2_" : "LRA_LT1_", S.sym, S.spb, S.chart), v)) v.clear(); if (!swc::decLw(v, ms, 600000, M, why)) M.clear();   // (1.4.0) T1, T2
+    for (int g = 0; g < 2; ++g) { if (!bb::bbGet(bb::key(g ? "LRA_LT2_" : "LRA_LT1_", S.sym, S.spb, S.chart), v)) v.clear(); if (!swc::decLw(v, ms, 86400000LL, M, why)) M.clear();   // (1.4.0) T1, T2
         for (size_t k = 0; k < S.cache.size(); ++k) if (Q[k].te > 0) { swc::waveTg(S.D, Q[k], M, atr, g); S.cache[k].P.tg[g] = Q[k].tg[g]; } }
 }
 
@@ -450,8 +451,12 @@ int BlockProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         S->hand.assign(S->tools.size(), bpt::Hand());
         try { lpStep(*S); } catch (...) {}   // (1.3.0) a quiet chart: from draw too
         std::vector<swc::Prim> placed;   // (1.3.0) every profile's texts and POC lines: the LPoc labels keep clear of them
+        int xl = -32000; if (S->spb == 180) for (const char* k : { "LRA_OPC_", "LRA_OWC_" }) { std::string q; bb::Rect o; if (bb::bbGet(bb::key(k, S->sym, S->spb, S->chart), q) && !q.empty() && bb::decBanner(q, -1, o) && o.r > o.l && o.b > o.t && o.l <= std::max(xl, L) + 40) xl = std::max(xl, o.r + 1); }   // right of the Options Profile's columns
+        const int xr = ve < (int)n - 1 ? std::min(R, (int)std::lround(v.X(ve)) + v.bw / 2 + 1) : R;   // (1.4.1 review) scrolled back: up to the last candle on the screen, as Price Wave
         const auto paint = [&](const std::vector<swc::Prim>& P) {
-                for (const swc::Prim& p : P) {
+                for (swc::Prim p : P) {
+                    if (p.k == 2 && !p.thin && p.y0 == p.y1 && !swc::clipX(p, xl, 32000)) continue; if (p.k == 1 && p.x0 < xl && (p.s.find("POC") != std::string::npos || p.s.find("Poc") != std::string::npos)) continue;   // the POC / LPoc lines and labels: never under those columns
+                    if (xr < R && (p.k == 2 ? !swc::clipX(p, -32000, xr) : std::min(p.x0, p.x1) >= xr || (p.k == 1 && std::max(p.x0, p.x1) > xr))) continue;
                     if (p.k == 0) { const int x0 = std::max(L, std::min(p.x0, p.x1)), x1 = std::min(R, std::max(p.x0, p.x1)), y0 = std::max(T, std::min(p.y0, p.y1)), y1 = std::min(Bt, std::max(p.y0, p.y1));
                         if (x1 < x0 || y1 < y0) continue; setPen((COLOR)p.col, 1, P_SOLID);
                         RCT r; r.set(bptC(x0), bptC(y0), bptC(x1 + 1), bptC(y1 + 1)); r.draw(0, (COLOR)p.col, (COLOR)p.col, DRAW_OPAQUE, PAT_SOLID); }
@@ -481,8 +486,7 @@ int BlockProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         swc::WpList LL; for (size_t k = S->tools.size(); k-- > 0;) if (k < S->cache.size() && S->cache[k].P.ok && S->cache[k].P.lpPx > 0 && bpt::sameTool(S->cache[k].t, S->tools[k])) LL.push_back(&S->cache[k].P);
         if (!LL.empty()) { const std::vector<swc::Prim> Lq = swc::lpocLayoutAll(LL, v, S->tick, placed); paint(Lq); placed.insert(placed.end(), Lq.begin(), Lq.end()); }
         LL.clear(); for (size_t k = S->tools.size(); k-- > 0;) if (k < S->cache.size() && S->cache[k].P.ok && (S->cache[k].P.tg[0].px > 0 || S->cache[k].P.tg[1].px > 0) && bpt::sameTool(S->cache[k].t, S->tools[k])) LL.push_back(&S->cache[k].P);
-        if (!LL.empty()) { int xl = -32000; for (const char* k : { "LRA_OPC_", "LRA_OWC_" }) { std::string q; bb::Rect o; if (bb::bbGet(bb::key(k, S->sym, S->spb, S->chart), q) && !q.empty() && bb::decBanner(q, -1, o) && o.r > o.l && o.b > o.t && o.l <= std::max(xl, L) + 40) xl = std::max(xl, o.r + 1); }   // right of the Options Profile's columns
-            paint(swc::tgtLayoutAll(LL, v, S->tick, placed, xl)); }   // (1.4.0) the targets
+        if (!LL.empty()) paint(swc::tgtLayoutAll(LL, v, S->tick, placed, xl));   // (1.4.0) the targets
     } catch (...) {}
     return RTX_OK;
 }
@@ -492,6 +496,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE | DRAWING_TOOL);
     p->setDescription("LRA Block Profile - a drawing tool: drag from point 1 to point 2; 12 boxes of the volume traded between the two prices, green / red at 1.5x+ the average box, cyan at a 1.9x+ jump, P with its line, and on a 3-minute chart the LPoc (the most big orders resting past the 50%) with its purple line and the targets T1 / T2 (the most big orders resting past point 2, up to 1.27 and 1.68 of the move) in blue. Drag a handle to move a point, Shift+click a handle to delete. Add once to the price pane.");
-    p->setVersion("1.4.0");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
+    p->setVersion("1.4.1");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
     return p;
 }

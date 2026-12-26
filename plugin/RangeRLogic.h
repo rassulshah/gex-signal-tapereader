@@ -53,12 +53,14 @@
 // optionally (1.2.0) poc(i) = the candle's volume POC price (NAN = not known; asked only for a candle that passed 1 - 5).
 #pragma once
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <vector>
 
 namespace rgr {
 
-static const char* const VERSION = "1.8.0";   // 1.8.0 (Rassul 2026-12-26 11:19 CT "Only color the bar in the range if it closes above for green bars and vice versa", 11:20 "No closing above its poc"): pocMust - no POC, no trigger
+static const char* const VERSION = "1.8.1";   // 1.8.1 (2026-12-26, the review Rassul asked for at 16:23 CT): a candle waits while an earlier candle of the same pivot still waits for its POC (both hosts then pick the same one, whatever order the POCs load in); rePoc stops at a time limit
+// was static const char* const VERSION = "1.8.0";   // 1.8.0 (Rassul 2026-12-26 11:19 CT "Only color the bar in the range if it closes above for green bars and vice versa", 11:20 "No closing above its poc"): pocMust - no POC, no trigger
 // was static const char* const VERSION = "1.7.0";   // 1.7.0 (Rassul 2026-12-26 11:00 CT "add another rule that the low has to be below 1 atr from the dnpivot low and vice versa"): the trigger's low less than 1 x ATR 8 above the down pivot's low (red: its high less than 1 x ATR 8 under the up pivot's high)
 static const double DS_ATR = 1.0;         // (1.7.0) in ATR 8 as it stood on the candle before (the Range strip's); 0 = no limit
 // was static const char* const VERSION = "1.6.0";   // 1.6.0 (Rassul 2026-12-26 10:00 - 10:04 CT, range_bar_new_color_fit.html): the trigger = demand / supply on a pullback (the head of this file)
@@ -167,7 +169,8 @@ template <class Acc> void add(State& s, const Acc& a, double tick, bool dead, do
         const int d = a.c(i) > a.o(i) ? 1 : a.c(i) < a.o(i) ? -1 : 0, p = d > 0 ? pu : pd; int& used = d > 0 ? s.rUp : s.rDn;
         if (d && p >= 0 && p != used && (d > 0 ? a.l(i) < a.h(p) : a.h(i) > a.l(p)) && boxed(rangeRatio(s, a, i)) && boxed(volRatio(a, i)) && nearPivot(s, a, i, p, d, tick)) {
             const double q = POC_ON ? accPoc(a, i, 0) : NAN;   // (1.8.0) asked once, last
-            if (POC_ON && s.pocMust && !(std::isfinite(q) && q > 0)) s.pend.push_back(State::Pend(i, d, p));
+            bool w8 = false; for (const State::Pend& z : s.pend) if (z.p == p && z.d == d) w8 = true;   // (1.8.1) an earlier candle of this pivot still waits: this one after it
+            if (POC_ON && s.pocMust && (w8 || !(std::isfinite(q) && q > 0))) s.pend.push_back(State::Pend(i, d, p));
             else if (closePastPoc(a.c(i), q, d, tick)) { r = d; used = p; } }
         s.rv.push_back((signed char)r); return; }
     if (rangeTest(s, a, i)) { const size_t k = (size_t)i;
@@ -179,9 +182,11 @@ template <class Acc> void add(State& s, const Acc& a, double tick, bool dead, do
 
 // (1.8.0) asks again for the POC of the candles that had none; one that is known now and right becomes the trigger of its pivot, unless a later candle of that pivot already is (a decided
 // candle never changes). Candles before index lo are given up. Returns true when a candle was added
-template <class Acc> bool rePoc(State& s, const Acc& a, double tick, int lo) {
-    bool any = false; size_t w = 0;
+template <class Acc> bool rePoc(State& s, const Acc& a, double tick, int lo, int maxMs = 30) {   // (1.8.1) maxMs: the rest on the next pass
+    const auto t0 = std::chrono::steady_clock::now();
+    bool any = false; size_t w = 0, next = (size_t)-1;
     for (size_t k = 0; k < s.pend.size(); ++k) { State::Pend e = s.pend[k]; if (e.i < lo || e.i >= a.size() || e.i >= (int)s.rv.size()) continue;
+        {   bool w8 = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count() >= maxMs; if (w8 && next == (size_t)-1) next = w; for (size_t j = 0; j < s.pend.size() && !w8; ++j) if (j < w || j > k) w8 = s.pend[j].p == e.p && s.pend[j].d == e.d && s.pend[j].i < e.i; if (w8) { s.pend[w++] = e; continue; } }   // (1.8.1) after the earlier ones of its pivot
         const double q = accPoc(a, e.i, 0); if (!(std::isfinite(q) && q > 0)) { if (++e.t < PEND_TRIES) s.pend[w++] = e; continue; }   // (review) given up after PEND_TRIES
         if (!closePastPoc(a.c(e.i), q, e.d, tick)) continue;
         const std::vector<int>& pv = e.d > 0 ? s.pUp : s.pDn; bool taken = false; const int n = (int)std::min(s.rv.size(), pv.size());
@@ -189,7 +194,7 @@ template <class Acc> bool rePoc(State& s, const Acc& a, double tick, int lo) {
         for (int j = e.i + 1; j < n && pv[(size_t)j] == e.p && !taken; ++j) taken = s.rv[(size_t)j] == e.d;
         if (taken) continue;
         s.rv[(size_t)e.i] = (signed char)e.d; if (!pv.empty() && pv.back() == e.p) (e.d > 0 ? s.rUp : s.rDn) = e.p; any = true; }
-    s.pend.resize(w); return any;
+    s.pend.resize(w); if (next != (size_t)-1 && next < w) std::rotate(s.pend.begin(), s.pend.begin() + (long)next, s.pend.end()); return any;
 }
 
 }  // namespace rgr

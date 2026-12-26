@@ -43,7 +43,8 @@
 
 namespace lvp {
 
-static const char* const VERSION = "1.3.1";   // (1.3.1, Rassul 2026-12-26 16:21 CT "its too noisey .  just keep it simple  with the ratio  and the amount") the liquidity bar reads "17x-874" - no time; narrower. was "1.3.0": (1.3.0, Rassul 2026-12-26 15:23 CT "i also want to merge the lquidity profile with the options levels profile looking for significant liqudity around levels .  so it would just show the liquidity to the left of the bars that are already there", 15:33 "yes, go", 15:34 "you can put the liquidity ratio in the liquidity bar also") THE LIQUIDITY BAR: the big orders resting within half an ATR of a level, purple, left of its option bars; inside it "17x-1h50m-874" (16:01 "put a dash like 17x-1h50m-874"): the ratio in whole numbers, how long at least half of the lots have rested, the lots (15:42 "put the number and the ratio inside", 15:58 "include the time in the the bar so make the font smaller", "round the liqudiity to an integer"). Big orders too far from every level get a bar of their own at their price (15:58 "any significant liqudity that stands out , show it because many times it may exceed a level"). was "1.2.2":   // (1.2.2, Rassul 2026-12-25 09:24 CT "yes ,  lets just keep it simple") no mG tag, as the Options Profile (OptLeftLogic 1.9.0). (1.2.1, Rassul 2026-12-24 08:21 CT) the read: resistance (CR) on top, support (PS) under it. (1.2.0, Rassul 2026-12-23 19:06 CT "keep the tags , get rid of the amounts", 19:54 "this will be our base line") no amount: the badge and the tags sit next to the bars, the names get its room. was "1.1.2": (1.1.2, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the longer bar, in its colour, as the Options Profile (a PS / CR badge keeps its own side). was "1.1.1", was "1.0.0"
+static const char* const VERSION = "1.3.2";   // 1.3.2 (2026-12-26, the review Rassul asked for at 16:23 CT): with fewer than 3 strikes that have big orders the normal level is one big order (a big one was its own yardstick and never showed); why there are no bars
+// was static const char* const VERSION = "1.3.1";   // (1.3.1, Rassul 2026-12-26 16:21 CT "its too noisey .  just keep it simple  with the ratio  and the amount") the liquidity bar reads "17x-874" - no time; narrower. was "1.3.0": (1.3.0, Rassul 2026-12-26 15:23 CT "i also want to merge the lquidity profile with the options levels profile looking for significant liqudity around levels .  so it would just show the liquidity to the left of the bars that are already there", 15:33 "yes, go", 15:34 "you can put the liquidity ratio in the liquidity bar also") THE LIQUIDITY BAR: the big orders resting within half an ATR of a level, purple, left of its option bars; inside it "17x-1h50m-874" (16:01 "put a dash like 17x-1h50m-874"): the ratio in whole numbers, how long at least half of the lots have rested, the lots (15:42 "put the number and the ratio inside", 15:58 "include the time in the the bar so make the font smaller", "round the liqudiity to an integer"). Big orders too far from every level get a bar of their own at their price (15:58 "any significant liqudity that stands out , show it because many times it may exceed a level"). was "1.2.2":   // (1.2.2, Rassul 2026-12-25 09:24 CT "yes ,  lets just keep it simple") no mG tag, as the Options Profile (OptLeftLogic 1.9.0). (1.2.1, Rassul 2026-12-24 08:21 CT) the read: resistance (CR) on top, support (PS) under it. (1.2.0, Rassul 2026-12-23 19:06 CT "keep the tags , get rid of the amounts", 19:54 "this will be our base line") no amount: the badge and the tags sit next to the bars, the names get its room. was "1.1.2": (1.1.2, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the longer bar, in its colour, as the Options Profile (a PS / CR badge keeps its own side). was "1.1.1", was "1.0.0"
 static const int PROF_W = 123;      // the mirrored Options Profile part (badge, tags, bars) at full width (150 with the amounts, until 1.1.2)
 static const int MIN_W = 220;       // narrower than this: the host keeps the 2.97.0 badge column (review 1.2: under ~215 px most names do not fit)
 static const int BAR_W = 44, BAR_H = 6, BADGE_W = 22, HEAD_H = 40;
@@ -99,6 +100,7 @@ struct Out {
     std::vector<Item> items; std::vector<Pos> pos;
     int rows = 0, rowsText = 0, hidden = 0, moved = 0, ps = 0, cr = 0, voi = 0, moi = 0, mv = 0, mg = 0, namesCut = 0;
     int bandTop = 0, bandBot = 0, upY = 0, dnY = 0; double mx = 0; int gap = 0;
+    std::string liqWhy;   // (1.3.2) why no liquidity bar can be drawn
     int liq = 0, liqHid = 0, liqOwn = 0; double liqNorm = 0; long long liqMax = 0;   // (1.3.0) liquidity bars drawn, texts / bars left out for room, bars away from every level, the normal level, the biggest on screen
 };
 
@@ -213,7 +215,7 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
             for (size_t L = 0; L < lv.size(); ++L) { if (rowOf[L] < 0 || !std::isfinite(lv[L].px) || std::fabs(G.k[rows[(size_t)rowOf[L]].i] + in.off - lv[L].px) > std::max(step, nearK[L]) + eps) continue; const double d = std::fabs(lv[L].px - q.px); if (d < bd - eps) { bd = d; bi = (long)rows[(size_t)rowOf[L]].i; } }
             if (bi >= 0 && bd <= reach) lots[(size_t)bi] += q.n; else lone.push_back(q); }
         std::vector<long long> v; for (const long long x : lots) if (x > 0) v.push_back(x);
-        if (!v.empty()) { std::sort(v.begin(), v.end()); norm = v.size() % 2 ? (double)v[v.size() / 2] : 0.5 * (double)(v[v.size() / 2 - 1] + v[v.size() / 2]); }
+        if (v.size() >= 3) { std::sort(v.begin(), v.end()); norm = v.size() % 2 ? (double)v[v.size() / 2] : 0.5 * (double)(v[v.size() / 2 - 1] + v[v.size() / 2]); }
         norm = std::max(norm, (double)std::max(1LL, in.rest->big)); }
     struct Bar { int y = 0; long long n = 0; bool own = false; }; std::vector<Bar> liqB; o.liqNorm = norm;
     if (norm > 0) for (const Row& r : rows) if ((double)lots[r.i] >= LIQ_X * norm) { Bar b; b.y = r.y; b.n = lots[r.i]; liqB.push_back(b); }
@@ -227,7 +229,7 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
             liqB.push_back(b); } }
     for (const Bar& b : liqB) o.liqMax = std::max(o.liqMax, b.n);
     // geometry (left to right, from price outward): names [L+4, xP-4) | badge [xP, xP+BADGE_W] | tags | bars <- R-6
-    const int liqW = liqOn && W >= MIN_W + LIQ_W ? LIQ_W : 0;   // (1.3.0) no room = the column as before
+    const int liqW = liqOn && W >= MIN_W + LIQ_W ? LIQ_W : 0; if (liqOn && !liqW) o.liqWhy = "the column is too narrow for the bars";   // (1.3.0) no room = the column as before
     int profW = std::min(PROF_W + liqW, W - 4), nw = W - profW;
     if (nw < 40) { nw = std::min(40, W / 3); profW = W - nw; }
     const int xP = in.L + nw, bL = xP, bR = xP + BADGE_W, tagX = bR + 1;   // (1.1.1) was + 4: IRT draws left text about 4 px further right

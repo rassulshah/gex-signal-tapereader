@@ -70,7 +70,7 @@ struct Chart { std::string root, sym; int spb = 180; void* user = nullptr;
                std::vector<unsigned long> dt; std::vector<float> o, h, l, c; std::vector<unsigned long> v; };
 static Chart* CUR = nullptr;
 static float PTOP = 7935.0f, PBOT = 7795.0f; static const int PH = 820;
-static short yOfP(float p) { return (short)std::lround((PTOP - p) * PH / (PTOP - PBOT)); }
+static short yOfP(float p) { return (short)std::max(-32000L, std::min(32000L, std::lround((PTOP - p) * PH / (PTOP - PBOT)))); }
 static float pOfY(int y) { return PTOP - (float)y * (PTOP - PBOT) / PH; }
 static const int X0 = 200, PPB = 5;
 static RTDATE NOW = 0;
@@ -323,7 +323,7 @@ int main(int argc, char** argv)
     { std::string d = UP; mkdir(d.c_str(), 0700); }
     for (const char* n : { "MenthorQLevels.csv", "LRA-Levels-ES.csv", "LRA-Touch-ES.csv" }) put(n, slurp(D + "/" + n));
     {   const std::string src = slurp("DealerProfile.cpp"), lp = slurp("LimitProfile.cpp"); const std::string sv = std::string("p->setVersion(\"") + DP_VERSION + "\")";
-        check(src.find(sv) != std::string::npos && lp.find(sv) != std::string::npos && std::string(dprset::PLUGIN_VERSION) == std::string(DP_VERSION) && std::string(DP_VERSION) == "3.0.1", std::string("versions agree: ") + DP_VERSION); }
+        check(src.find(sv) != std::string::npos && lp.find(sv) != std::string::npos && std::string(dprset::PLUGIN_VERSION) == std::string(DP_VERSION) && std::string(DP_VERSION) == "3.0.2", std::string("versions agree: ") + DP_VERSION); }
     dpGHoldSec() = 0; dpaudit::statusMinGapSec() = 0;
     std::vector<klv::Merged> lv;
     lv.push_back(klv::Merged{ "PWL", 7760.25, false }); lv.push_back(klv::Merged{ "PFL/PDL/S1", 7834.5, false }); lv.push_back(klv::Merged{ "PDH/R2", 7863.25, false });
@@ -410,6 +410,12 @@ int main(int argc, char** argv)
         bb::bbSet(k, std::to_string(dpNowMs()) + "|1792000000|25|4|7862.4=900@1791999700,7835.25=50@1791990000,7840=50@1791990000"); drawOn(X, q, MOCK_CHART); O = drawOn(X, q, MOCK_CHART); check(textOp(O, "18x-900"), "orders 2.4 points from a strike but at a key level: on that level's row");
         PW = 700; postW("LRA_OPW_", q, 0); drawOn(X, q, MOCK_CHART); drawOn(X, q, MOCK_CHART); { const DealerProfile::ColsState n = colsOf(X, q); std::printf("  narrow pane: column %d\n", n.keysW); check(n.keysW <= 250 || n.keysW >= lvp::MIN_W + lvp::LIQ_W, "a narrow chart: the 76 px only when the bars fit"); } PW = 2400; drawOn(X, q, MOCK_CHART);
         dealerFile(true); CUR = &q; X.loadHostState(); X.loadedPath.clear(); X.saveHostState(); for (int z = 0; z < 3; ++z) drawOn(X, q, MOCK_CHART); check(colsOf(X, q).keysW == 250, "no MenthorQ grid: no room asked (" + std::to_string(colsOf(X, q).keysW) + ")"); dealerWithGrid("2026-10-13", 53700); CUR = &q; X.loadHostState(); X.loadedPath.clear(); X.saveHostState(); for (int z = 0; z < 3; ++z) drawOn(X, q, MOCK_CHART); check(colsOf(X, q).keysW == 250 + lvp::LIQ_W, "the grid back: the room too");
+        {   // (3.0.2 review) zoomed in between two strikes: the older badges and no room asked; one big order alone shows
+            const float pt = PTOP, pb2 = PBOT; bb::bbSet(k, std::to_string(dpNowMs()) + "|1792000000|25|4|7880=900@1791999700"); drawOn(X, q, MOCK_CHART); O = drawOn(X, q, MOCK_CHART); check(textOp(O, "36x-900"), "900 lots at the only strike with orders: 36x-900 (the normal level = one big order)");
+            const float k0 = 5.0f * std::floor(q.c.back() / 5.0f); std::printf("  last price %.2f\n", q.c.back()); PTOP = k0 + 4.6f; PBOT = k0 + 0.4f; for (int z = 0; z < 3; ++z) drawOn(X, q, MOCK_CHART); check(colsOf(X, q).keysW == 250 && !colsOf(X, q).lvpOn, "no strike on screen: no room asked (" + std::to_string(colsOf(X, q).keysW) + ", " + colsOf(X, q).lvpWhy + ")"); check(statusLine("LEVELS_LIQUIDITY").find("no bars: no strike on screen") != std::string::npos, "the status says why: " + statusLine("LEVELS_LIQUIDITY"));
+            PTOP = 7861.0f; PBOT = 7838.0f; bb::bbSet(k, std::to_string(dpNowMs()) + "|1792000000|25|4|7850=900@1791999700"); for (int z = 0; z < 3; ++z) O = drawOn(X, q, MOCK_CHART); { const DealerProfile::ColsState n = colsOf(X, q); int nm = 0; for (const Op& p : O) if (p.kind == "text" && (p.text.rfind("PD", 0) == 0 || p.text.rfind("PF", 0) == 0 || p.text.rfind("PW", 0) == 0) && p.l >= n.keysL) ++nm; std::printf("  no level on screen: rows %d, level names in the column %d\n", n.lvpRows, nm); check(n.lvpOn && n.lvpRows >= 3 && textOp(O, "Levels") && textOp(O, "36x-900"), "no key level on screen: the strikes and the liquidity are drawn (was an empty column)"); }
+            dealerFile(true); CUR = &q; X.loadHostState(); X.loadedPath.clear(); X.saveHostState(); for (int z = 0; z < 3; ++z) drawOn(X, q, MOCK_CHART); check(colsOf(X, q).keysW == 250 && !colsOf(X, q).lvpOn && statusLine("LEVELS_LIQUIDITY").find("no bars: no MenthorQ grid") != std::string::npos, "no level on screen and no grid: no room, the status says so: " + statusLine("LEVELS_LIQUIDITY")); dealerWithGrid("2026-10-13", 53700); CUR = &q; X.loadHostState(); X.loadedPath.clear(); X.saveHostState();
+            PTOP = pt; PBOT = pb2; for (int z = 0; z < 3; ++z) drawOn(X, q, MOCK_CHART); check(colsOf(X, q).keysW == 250 + lvp::LIQ_W && colsOf(X, q).lvpOn, "back: the profile and the room"); }
         bb::bbSet(k, std::string("junk")); drawOn(X, q, MOCK_CHART); O = drawOn(X, q, MOCK_CHART); int left2 = 0; for (const Op& p : O) if (p.kind == "box" && p.col == (int)lvp::C_LIQ) ++left2; check(left2 == 0 && colsOf(X, q).lvpOn, "an unreadable record: no bar, the column stays");
         bb::bbSet(k, std::string()); drawOn(X, q, MOCK_CHART); O = drawOn(X, q, MOCK_CHART); check(O.size() == O0.size() && colsOf(X, q).keysW == 250, "the Liquidity column gone: the column as before"); CUR = &q; X.destroy(); }
     std::printf("RESULT %d passed, %d failed\n", PASSES, FAILS);
