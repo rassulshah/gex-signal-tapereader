@@ -4,6 +4,10 @@
 // t_brk2003, t_cbo2130 and t_lvl2133 (the hourly colour, the close through the swing, the 1.8x exception).
 #define SWC_ZIG 1
 #define SWC_TEST_CLOCK 1
+// (2026-12-26, Price Wave 2.23.0) the Buy / Sell badges are no longer drawn; this file still tests how they were
+#ifndef SWC_BS_BADGE
+#define SWC_BS_BADGE 1
+#endif
 #include "irtsdk.h"
 namespace mock { Feed feed; Host* current = nullptr; }
 #include "../SweepCob.cpp"
@@ -41,7 +45,7 @@ static std::set<Sig> ref(const swc::Engine& E) {
     return o; }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.22.0", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.23.0", std::string("Price Wave ") + swc::VERSION);
     struct Fx { const char* f; const char* m; double tick; } FX[4] = { { "es3m_align_1211.txt", "ES", 0.25 }, { "eu3m_1216.txt", "EU", 0.00005 }, { "cl3m_1211_1218.txt", "CL", 0.01 }, { "hg3m_1211_1218.txt", "HG", 0.0005 } };
     int nrAll = 0, nDay = 0;
     for (const Fx& fx : FX) { const std::string M = std::string(fx.m) + ": ";
@@ -100,8 +104,8 @@ int main() {
         {   // (2.17.0, 15:11 CT) Buy / Sell only after a tested pullback deeper than 50% of its Rly / Cob / BO wave
             int nb = 0, bad = 0, tests = 0, shallow = 0, noGreen = 0; for (size_t j = 1; j < T.W.size(); ++j) { const auto& p = T.W[j]; const bool ts = p.tst || p.bkt || p.toi || p.tpoc || p.tlpoc; int k = -1; for (size_t i = j; i-- > 0;) { const auto& q = T.W[i]; if (!(q.rly || q.cob || q.bko)) continue; if (q.dir != p.dir) k = (int)i; if (q.dir != p.dir || !q.bko) break; } if (k < 0) continue; const auto& r = T.W[(size_t)k];
                 const double X = r.dir > 0 ? T.B[(size_t)r.e].h : T.B[(size_t)r.e].l, O = r.dir > 0 ? T.B[(size_t)r.s].l : T.B[(size_t)r.s].h, Y = r.dir > 0 ? T.B[(size_t)p.e].l : T.B[(size_t)p.e].h, back = (X - Y) / (X - O); if (ts) { ++tests; shallow += back <= 0.5; }
-                if (p.rev < 0) continue; ++nb; if (!ts || !(back > 0.5)) ++bad; const auto& b = T.B[(size_t)p.rev]; const auto& q = T.B[(size_t)p.rev - 1]; if (r.dir > 0 ? !(b.c > b.o && b.c > q.h) : !(b.c < b.o && b.c < q.l)) ++noGreen; }
-            chk(nb > 3 && bad == 0 && noGreen == 0 && shallow > 0, M + std::to_string(nb) + " Buy / Sell, all after a test deeper than 50% on a candle closing past the one before it (" + std::to_string(shallow) + " of " + std::to_string(tests) + " tests were shallower: none; " + std::to_string(bad) + " wrong, " + std::to_string(noGreen) + " no close past)"); }
+                if (p.rev < 0) continue; ++nb; if (!ts || !(back > 0.5)) ++bad; const auto& b = T.B[(size_t)p.rev]; const auto& q = T.B[(size_t)p.rev - 1]; if (r.dir > 0 ? !(b.c > b.o) : !(b.c < b.o)) ++noGreen; else if (!(b.v >= 1.14 * q.v)) ++noGreen;   /* (2.23.0) the coloured Range bar: t_trg2230 */ }
+            chk(nb > 3 && bad == 0 && noGreen == 0 && shallow > 0, M + std::to_string(nb) + " Buy / Sell, all after a test deeper than 50% on a candle of its colour with more volume than the one before (" + std::to_string(shallow) + " of " + std::to_string(tests) + " tests were shallower: none; " + std::to_string(bad) + " wrong, " + std::to_string(noGreen) + " not)"); }
         E.reset(); chk(E.brk.empty(), M + "reset clears them"); }
     // his examples: CL 12/18 the 9:24 high swept PDH, HG 12/18 the 9:09 low swept ONL (copper was under its VWAP)
     auto find = [](const char* f, const char* m, double tk, long long t0, long long t1, int d) { swc::Engine E; E.dayGate = false; E.setMarket(m, tk, 180); for (const auto& b : bars(f)) E.addBar(b); std::string s; for (const auto& g : swc::brkSignals(E)) { const long long t = E.B[(size_t)g.bar].t; if (t < t0 || t > t1 || g.dir != d) continue; const long long z = t % 86400; char c[64]; std::snprintf(c, sizeof c, "%lld:%02lld %s %s %s; ", z / 3600, z % 3600 / 60, g.cbo ? (d > 0 ? "CBO" : "CBD") : d > 0 ? "BO" : "BD", swc::brkLabel(E, g).c_str(), E.B[(size_t)g.bar].c < E.VW[(size_t)g.bar] ? "under VWAP" : "over VWAP"); s += c; } return s; };

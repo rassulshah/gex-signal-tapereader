@@ -4,6 +4,10 @@
 #define SWC_ZIG 1
 #define SWC_HTF 1
 #define SWC_TEST_CLOCK 1
+// (2026-12-26, Price Wave 2.23.0) the Buy / Sell badges are no longer drawn; this file still tests how they were
+#ifndef SWC_BS_BADGE
+#define SWC_BS_BADGE 1
+#endif
 #include "irtsdk.h"
 namespace mock { Feed feed; Host* current = nullptr; }
 #include "../SweepCob.cpp"

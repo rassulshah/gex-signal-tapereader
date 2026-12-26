@@ -4,6 +4,10 @@
 // candle refused by its POC does not use up the pivot. Then on real candles (ES / HG Dec 11): the Range pane and Price Wave decide the same R's from the
 // same POCs, every R closes past its POC, each candle's POC is asked at most once per engine, and an R decided without a POC stays when the POC loads later.
 // Build: g++ -std=c++17 -w -I.. t_vr1310.cpp -o t && ./t   (run from tests_volrange)
+// (2026-12-26, RangeRLogic 1.6.0) this file tests the 1.5.0 R; the rule in use now (demand / supply on a pullback) is tested by t_vr1330.cpp
+#ifndef RGR_DS
+#define RGR_DS false
+#endif
 #include "../VolRangeLogic.h"
 #include "../SweepCobLogic.h"
 #include <cstdio>
@@ -39,7 +43,7 @@ static std::vector<int> rs(const vrr::Engine& E) { std::vector<int> r; for (size
 static std::string txt(const std::vector<int>& r) { std::string s; for (int x : r) s += std::to_string(x) + " "; return s.empty() ? "none" : s; }
 
 int main() {
-    C(std::string(rgr::VERSION) == "1.5.0" && rgr::POC_ON && !rgr::EXPANSION_ON, "RangeRLogic 1.5.0: the POC check on, no expansion");
+    C(std::string(rgr::VERSION) == "1.6.0" && rgr::POC_ON && !rgr::EXPANSION_ON, "RangeRLogic 1.5.0: the POC check on, no expansion");
     // the check itself (whole ticks; IRT's POC is a float)
     C(rgr::closePastPoc(100.25, 100, 1, T) && !rgr::closePastPoc(100, 100, 1, T) && !rgr::closePastPoc(99.75, 100, 1, T) && rgr::closePastPoc(99.75, 100, -1, T) && !rgr::closePastPoc(100, 100, -1, T) && !rgr::closePastPoc(100.25, 100, -1, T)
         && rgr::closePastPoc(100, NAN, 1, T) && rgr::closePastPoc(100, NAN, -1, T) && rgr::closePastPoc(4143.4, (float)4143.3, 1, 0.1) && !rgr::closePastPoc(4143.4, (float)4143.4, 1, 0.1) && !rgr::closePastPoc(4143.4, (float)4143.4, -1, 0.1),

@@ -2,6 +2,10 @@
 // the Range pane bars grey again; ATR 3 / ATR 8 (exponential ATRs) as lines with their values; R / B bars green / red after the range test,
 // at most one R and one B per pivot; the Volume pane unchanged. Fixture: ES (ESZ6) 3-min, Dec 11 2026 01:03-15:57 CT from his chart (es_1211.txt).
 // Build: g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I.. -I<plugin> t_vr1270.cpp -o t && ./t
+// (2026-12-26, RangeRLogic 1.6.0) this file tests the 1.5.0 R; the rule in use now (demand / supply on a pullback) is tested by t_vr1330.cpp
+#ifndef RGR_DS
+#define RGR_DS false
+#endif
 #include "../VolRangeLogic.h"
 #include <cstdio>
 #include <fstream>
@@ -153,6 +157,6 @@ int main() {
     // reset clears everything
     { vrr::Engine Z = E; Z.reset(); C(Z.A3.empty() && Z.A8.empty() && Z.rv.empty() && Z.pUp.empty() && Z.zx.empty() && Z.zd == 0 && Z.eaN == 0 && Z.eaFirst == -1 && Z.rUp == -1, "reset clears the ATRs, the ZigZag and the R"); }
     // status
-    { const std::string s = vrr::statusText(E, "ES", "ESZ6", 180); C(s.find("\nRB,1.27.4 ") != std::string::npos && s.find("\nRBW,") != std::string::npos && s.find("VERSION,1.32.0") == 0, "status: VERSION 1.31.0 (RangeRLogic 1.2.0), the RB line and the last R / B bars"); }
+    { const std::string s = vrr::statusText(E, "ES", "ESZ6", 180); C(s.find("\nRB,1.27.4 ") != std::string::npos && s.find("\nRBW,") != std::string::npos && s.find("VERSION,1.33.0") == 0, "status: VERSION 1.31.0 (RangeRLogic 1.2.0), the RB line and the last R / B bars"); }
     std::printf("%s %d pass, %d fail\n", nf ? "FAILED" : "ALL PASS", np, nf); return nf ? 1 : 0;
 }

@@ -3,6 +3,10 @@
 //      versa for bearish"; 12:1x "Skip the POC check" when the candle's volume at price is not loaded: the trigger's 6th condition.
 //  (B) 11:42 / 12:1x "i want the same rule for poc , basically if the lpoc or poc is more than 80, move it higher , but still below 50": P's 80% rule.
 // Fixtures: his ES 3-minute bars (23,880 candles) and the 3-hour ES chart; synthetic wave profiles for (B).
+// (2026-12-26, Price Wave 2.23.0) the Buy / Sell badges are no longer drawn; this file still tests how they were
+#ifndef SWC_BS_BADGE
+#define SWC_BS_BADGE 1
+#endif
 #include "../SweepCobLogic.h"
 #include <cstdio>
 #include <fstream>
@@ -33,7 +37,7 @@ static swc::WavePoc wp(int dir, const std::vector<std::pair<double, double> >& r
 static double ret(const swc::WavePoc& P, double px) { return (P.ext - px) / (P.ext - P.org); }
 
 int main() {
-    chk(std::string(rgr::VERSION) == "1.5.0" && rgr::POC_ON, std::string("RangeRLogic 1.5.0 (the POC check on), Price Wave ") + swc::VERSION);   // (RangeRLogic 1.5.0, Rassul 2026-12-24 19:32 CT "update R on the range to also include the condition of a close above the bars poc for bullish and vice versa.") was 1.4.0, off
+    chk(std::string(rgr::VERSION) == "1.6.0" && rgr::POC_ON, std::string("RangeRLogic 1.5.0 (the POC check on), Price Wave ") + swc::VERSION);   // (RangeRLogic 1.5.0, Rassul 2026-12-24 19:32 CT "update R on the range to also include the condition of a close above the bars poc for bullish and vice versa.") was 1.4.0, off
     // (A) the 6th condition
     struct Fx { const char* f; double tick; int spb; } fx[] = { { "es_bars.txt", 0.25, 180 }, { "htf_es3h_1215.txt", 0.25, 10800 } };
     for (const Fx& x : fx) {

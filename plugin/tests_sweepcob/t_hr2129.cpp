@@ -3,6 +3,10 @@
 // LRA_ALN1_<MKT>; the background candles draw no POC line. Logic on GC 3-minute (Dec 15-18) vs IRT's own 60-minute candles; host on ES 3-minute.
 #define SWC_ZIG 1
 #define SWC_TEST_CLOCK 1
+// (2026-12-26, Price Wave 2.23.0) the Buy / Sell badges are no longer drawn; this file still tests how they were
+#ifndef SWC_BS_BADGE
+#define SWC_BS_BADGE 1
+#endif
 #include "irtsdk.h"
 namespace mock { Feed feed; Host* current = nullptr; }
 #include "../SweepCob.cpp"

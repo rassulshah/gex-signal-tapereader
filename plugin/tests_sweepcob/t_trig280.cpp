@@ -2,6 +2,10 @@
 // and condition 2 contraction. condition 3 is color . condition 4 is pivot", "call 5 strong close. so basically the trigger looks for expansion after
 // contraction from a pivot and confirms with a strong close", "we will use this as a universal trigger. you can update the R after the pullback tests").
 // Fixtures: his ES 3-minute bars (23,880 candles), ES / HG Dec 11 chart bars, his ES 3-hour chart Dec 1 - 15.
+// (2026-12-26, RangeRLogic 1.6.0) this file tests the 1.5.0 trigger; the one in use now is tested by t_trg2230.cpp and tests_volrange/t_vr1330.cpp
+#ifndef RGR_DS
+#define RGR_DS false
+#endif
 #include "../SweepCobLogic.h"
 #include <cstdio>
 #include <fstream>
@@ -16,7 +20,7 @@ static swc::Engine load(const char* f, const char* m, double tick, int spb, bool
 }
 static double rT(const swc::Engine& T, int i) { return rgr::ticksOf(T.B[(size_t)i].h, T.B[(size_t)i].l, T.tick); }
 int main() {
-    chk(std::string(rgr::VERSION) == "1.5.0" && !rgr::EXPANSION_ON, std::string("RangeRLogic 1.5.0 (no expansion; no POC in these fixtures = that check skipped), Price Wave ") + swc::VERSION);   // (RangeRLogic 1.5.0, Rassul 2026-12-24 19:32 CT "update R on the range to also include the condition of a close above the bars poc for bullish and vice versa.") was 1.4.0
+    chk(std::string(rgr::VERSION) == "1.6.0" && !rgr::EXPANSION_ON, std::string("RangeRLogic 1.5.0 (no expansion; no POC in these fixtures = that check skipped), Price Wave ") + swc::VERSION);   // (RangeRLogic 1.5.0, Rassul 2026-12-24 19:32 CT "update R on the range to also include the condition of a close above the bars poc for bullish and vice versa.") was 1.4.0
     struct Fx { const char* f; const char* m; double tick; int spb; } fx[] = { { "es_bars.txt", "ES", 0.25, 180 }, { "es_1211_chart_bars.txt", "ES", 0.25, 180 },
         { "hg_1211_chart_bars.txt", "HG", 0.0005, 180 }, { "htf_es3h_1215.txt", "ES", 0.25, 10800 } };
     int totG = 0, totO = 0, notThrust = 0, notP = 0;
