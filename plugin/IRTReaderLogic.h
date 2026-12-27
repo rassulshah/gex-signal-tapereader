@@ -172,6 +172,9 @@ static const char* const DEPTH_VERSION = "0.8.0";
 // price on a side are ignored on that side; the prices present must be on the tick grid, bids strictly falling and asks strictly
 // rising with the level, and the best bid under the best ask. (10-14 08:26:06 ES: level 1 bid 7814.00 below level 5 bid 7825.50 -
 // a book read while IRT rebuilt it.) why = the first problem found.
+// (0.8.9, 2026-12-27) IRT gives prices as 4-byte numbers: 1.0744 in the euro is 0.00104 of a tick off its grid and 3625.7 in gold 0.0012, so at 0.001 their whole
+// books were refused ("bid off the tick grid"); 0.02 of a tick lets every market's real price through
+static const double GRID_TOL = 0.02;
 inline bool domValid(const std::vector<double>& v, double tick, std::string& why)
 {
     why.clear();
@@ -184,13 +187,13 @@ inline bool domValid(const std::vector<double>& v, double tick, std::string& why
         if (bs < 0 || as < 0) { why = "negative size"; return false; }
         const int lvl = (int)(i / 4);
         if (b > 0 && bs > 0) {
-            long long t = 0; if (!toTicks(b, tick, t) || std::fabs(b / tick - (double)t) > 1e-3) { why = "bid off the tick grid at level " + std::to_string(lvl); return false; }
+            long long t = 0; if (!toTicks(b, tick, t) || std::fabs(b / tick - (double)t) > GRID_TOL) { why = "bid off the tick grid at level " + std::to_string(lvl); return false; }
             if (nb && t >= lastBid) { why = "bids out of order at level " + std::to_string(lvl); return false; }
             if (!nb) bestBid = t;
             lastBid = t; ++nb;
         }
         if (a > 0 && as > 0) {
-            long long t = 0; if (!toTicks(a, tick, t) || std::fabs(a / tick - (double)t) > 1e-3) { why = "ask off the tick grid at level " + std::to_string(lvl); return false; }
+            long long t = 0; if (!toTicks(a, tick, t) || std::fabs(a / tick - (double)t) > GRID_TOL) { why = "ask off the tick grid at level " + std::to_string(lvl); return false; }
             if (na && t <= lastAsk) { why = "asks out of order at level " + std::to_string(lvl); return false; }
             if (!na) bestAsk = t;
             lastAsk = t; ++na;

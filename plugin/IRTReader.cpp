@@ -142,7 +142,8 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 
-static const char* IR_VERSION = "0.8.8";   // (0.8.8, review round 2) a guard this run could not remove (locked by antivirus / OneDrive) is not read back as a stop for the rest of the run
+static const char* IR_VERSION = "0.8.9";   // (0.8.9, 2026-12-27) the opening book of the euro and gold is no longer refused (IRTReaderLogic.h GRID_TOL)
+// prior: "0.8.8";   // (0.8.8, review round 2) a guard this run could not remove (locked by antivirus / OneDrive) is not read back as a stop for the rest of the run
 // prior: "0.8.7";   // (0.8.7, 2026-12-10 independent review of 0.8.6) the order-feed open reads the crash guard too and the try count is kept for the whole IRT run - in 0.8.6 a feed open that stopped IRT was written "tries 1" every launch and never blocked; the 12 h reset never happens 8:30 AM - 3:00 PM CT on weekdays; a guard that cannot be removed is traced
 // prior: "0.8.6";   // (0.8.6, 2026-12-10) the depth crash guard retries once (a second stop in a row blocks, 12 h resets) - GC / HG / 6E recorded no order book Dec 3-10 behind a guard IRT left when it was closed during the open
 // prior: "0.8.5";   // (0.8.4, 2026-10-24) (2026-10-24 crash fix) IRT fast-fails (0xC0000409 in investorRT.exe) when a MARKET_DEPTH is deleted - adding an indicator to a chart restarts its indicators -> done() -> the next calc deleted the parked book. A MARKET_DEPTH is NEVER deleted any more (a few hundred bytes leaked per symbol / bar-size change).
