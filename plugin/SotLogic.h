@@ -45,7 +45,7 @@
 
 namespace sot {
 
-static const char* const VERSION = "1.3.1";   // 1.3.1 (Rassul 2026-12-23 08:18 CT "the sot dn needs to be compared with a consecutive sot dn"): the box says shortening / lengthening only when the thrust just before was on the same side; 1.3.0 (2026-12-18 09:18 CT "update the momentum to be 30 period instead of 40 period"): Momentum 30 (3-candle smoothing, grey, 1 px)
+static const char* const VERSION = "1.4.0";   // 1.4.0 (Rassul 2026-12-27 05:38 CT "update the momentum to be [g]reen when above 0 and red to be below 0 in the sot pane"): the Momentum line and its number are green over the zero line, red under it (cut where it crosses); 1.3.1 (Rassul 2026-12-23 08:18 CT "the sot dn needs to be compared with a consecutive sot dn"): the box says shortening / lengthening only when the thrust just before was on the same side; 1.3.0 (2026-12-18 09:18 CT "update the momentum to be 30 period instead of 40 period"): Momentum 30 (3-candle smoothing, grey, 1 px)
 // was static const char* const VERSION = "1.2.1";   // 1.2.1 (2026-12-14 20:44 CT "get rid of the 80 period and go back to having 40 period in gray")
 // was VERSION = "1.2.0";   // 1.2.0 (2026-12-14 19:20-19:23 CT "add 80 period momentum in red and turn the existing 40 momentum green", "make bot lines thinner", "build")
 // was VERSION = "1.1.0";   // 1.1.0 (2026-12-14 11:49-11:53 CT "add a momentum 40 period on it also in darkgray", "use 3 period smoothing", "build"): Momentum 40 (3-period simple smoothing), a dark grey line on its own scale sharing the zero line
@@ -58,6 +58,7 @@ static const unsigned C_UPB = 0x003D8BFF, C_DNB = 0x00E04848;   // his RTL: Up b
 static const unsigned C_TXT = 0x00FFFFFF, C_LABEL = 0x0094A3B8, C_BOXBG = 0x000D0D0D, C_BOXLN = 0x00888888;
 static const unsigned C_ZERO = 0x00404040;   // (1.0.1) the subtle grey zero line
 static const unsigned C_MOM = 0x00808080;    // (1.2.1) Momentum 40: dark grey again (1.2.0: green 0x0026C35A)
+static const unsigned C_MOMUP = 0x0022C55E, C_MOMDN = 0x00EF4444;   // (1.4.0) over / under zero; exactly on it = C_MOM
 static const unsigned C_MOM80 = 0x00E04848;  // (1.2.0) Momentum 80: red - (1.2.1) not drawn: the host passes no Momentum 80
 static const int MOM_N = 30, MOM_SMOOTH = 3, MOM_W = 1;   // (1.3.0, Rassul 2026-12-18 09:18 CT "update the momentum to be 30 period instead of 40 period") interval 30 (1.1.0 - 1.2.1: 40), a 3-candle simple average; (1.2.0) 1 px lines (were 2 px)
 static const int MOM80_N = 80;               // (1.2.0) the second line's interval
@@ -194,7 +195,12 @@ inline std::vector<Prim> layout(const std::vector<Bar>& B, const std::vector<Th>
         // (review) one point per candle; candles that fall in the same pixel column (zoomed out) become one vertical stroke from the end nearer
         // the line's previous point to the other: at most 2 segments per pixel column however many candles it holds
         int px = 0, py = 0; bool have = false;
-        auto seg = [&](int x1, int y1) { if (have && (x1 != px || y1 != py)) { Prim sg; sg.line = true; sg.x0 = px; sg.y0 = py; sg.x1 = x1; sg.y1 = y1; sg.col = L.col; sg.w = MOM_W; P.push_back(sg); } px = x1; py = y1; have = true; };
+        const bool sign = L.m == mom;   // (1.4.0) this line by the side of zero it is on; a stroke that crosses zero is cut there
+        auto put = [&](int xa, int ya, int xb, int yb) { if (xa == xb && ya == yb) return; const int lo = std::min(ya, yb), hi = std::max(ya, yb); Prim sg; sg.line = true; sg.x0 = xa; sg.y0 = ya; sg.x1 = xb; sg.y1 = yb; sg.col = !sign ? L.col : lo < y0 ? C_MOMUP : hi > y0 ? C_MOMDN : C_MOM; sg.w = MOM_W; P.push_back(sg); };
+        auto seg = [&](int x1, int y1) { if (have && (x1 != px || y1 != py)) {
+                if (sign && ((py < y0 && y1 > y0) || (py > y0 && y1 < y0))) { const int xm = px + (int)std::lround((double)(y0 - py) * (x1 - px) / (y1 - py)); put(px, py, xm, y0); put(xm, y0, x1, y1); }
+                else put(px, py, x1, y1); }
+            px = x1; py = y1; have = true; };
         int colX = INT_MIN, cMin = 0, cMax = 0;
         auto flush = [&]() { if (colX == INT_MIN) return;
             if (have && std::abs(py - cMax) < std::abs(py - cMin)) { seg(colX, cMax); seg(colX, cMin); } else { seg(colX, cMin); seg(colX, cMax); }
@@ -232,7 +238,7 @@ inline std::vector<Prim> layout(const std::vector<Bar>& B, const std::vector<Th>
     // segment, not the box - tried above the line over the label's width, below it, the top / bottom edge of the pane, then the left corners.
     // (1.2.0) one label per line in its colour (Momentum 40 first), each also clear of the other label
     for (int li = 1; li >= 0; --li) { const MomL& L = ML[li]; if (L.last < 0) continue;
-        Prim lb; lb.text = "Mom " + std::to_string(L.n) + " (" + std::to_string(MOM_SMOOTH) + ") " + fmtMom(L.val, tick); lb.col = L.col; lb.bold = false;
+        Prim lb; lb.text = "Mom " + std::to_string(L.n) + " (" + std::to_string(MOM_SMOOTH) + ") " + fmtMom(L.val, tick); lb.col = L.m != mom ? L.col : L.val > 0 ? C_MOMUP : L.val < 0 ? C_MOMDN : C_MOM; lb.bold = false;
         const int tw = v.textW ? v.textW(lb.text) : (int)lb.text.size() * 6, th = v.textH, lx = (int)std::lround(v.X(L.last));
         auto clear = [&](int x0, int y0) {
             const int x1 = x0 + tw, y1 = y0 + th;
@@ -268,7 +274,7 @@ inline std::string statusText(const std::string& host, const std::string& mkt, c
         "\nBARS," + std::to_string(B.size()) + "\nPIVOTS," + std::to_string(P.size()) + "\nTHRUSTS," + std::to_string(T.size()) +
         "\nRULE,a 3-bar High / Low ZigZag pivot beyond both of the 2 same-side pivots before it (= his sot_highs_wave + sot_Lows_wave); dynamic last leg\n";
     if (mom) { double last = std::nan(""); for (size_t i = mom->size(); i-- > 0;) if (fin((*mom)[i])) { last = (*mom)[i]; break; }
-        s += "MOM,close - close " + std::to_string(MOM_N) + " candles back, " + std::to_string(MOM_SMOOTH) + "-candle simple average, grey," + (fin(last) ? fmtMom(last, tick) : std::string("not enough candles")) + "\n"; }
+        s += "MOM,close - close " + std::to_string(MOM_N) + " candles back, " + std::to_string(MOM_SMOOTH) + "-candle simple average, green over 0 / red under it," + (fin(last) ? fmtMom(last, tick) : std::string("not enough candles")) + "\n"; }
     if (mom80) { double last = std::nan(""); for (size_t i = mom80->size(); i-- > 0;) if (fin((*mom80)[i])) { last = (*mom80)[i]; break; }   // (1.2.0)
         s += "MOM80,close - close " + std::to_string(MOM80_N) + " candles back, " + std::to_string(MOM_SMOOTH) + "-candle simple average, red," + (fin(last) ? fmtMom(last, tick) : std::string("not enough candles")) + "\n"; }
     for (size_t i = T.size() > 10 ? T.size() - 10 : 0; i < T.size(); ++i) { const Th& t = T[i];
