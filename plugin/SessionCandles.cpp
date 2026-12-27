@@ -1,6 +1,6 @@
 /********************************************************************************
  *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.7.0  (2026-12-27)
- *  gex-build reads the version from this line:  p->setVersion("1.7.0")
+ *  gex-build reads the version from this line:  p->setVersion("1.7.1")
  *
  *  1.7.0 (Rassul 2026-12-27 11:52-12:43 CT, mockup crude_liquidity_amount_on_top.html): THE LIQUIDITY LINES - the big stacks of resting orders near today's
  *  key levels as purple lines across the session's candles, all from the prior day's end, the level's name touching the start and the lots on top of the
@@ -466,8 +466,8 @@ int SSN_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         S->liqWhy = !S->timeMode ? std::string("no time axis") : lln::whyNot(S->liq.f, S->sym, S->all.empty() ? 0 : S->all.back().t, S->nowT = localSec(currentDate()));
         if (S->liqWhy.empty()) {
             li.pane = lln::Rect{ pane.left, pane.top, pane.right, pane.bottom }; li.Y = ch.Y; li.W = textW; li.th = ssn::TEXT_H + 1;
-            auto barX = [this, S, vb0, vb1, ppb](long long t) { size_t lo = 0, hi = S->all.size(); while (lo < hi) { const size_t k = (lo + hi) / 2; if (S->all[k].t < t) lo = k + 1; else hi = k; }
-                const long long i = (long long)S->off + (long long)std::min(lo, S->all.size() - 1), c = std::max<long long>(vb0, std::min<long long>(vb1, i)); PNT q; q.set((int)c, 0.0f, kBarCenter); return (int)std::max(-30000LL, std::min(30000LL, (long long)q.h + (i - c) * ppb)); };
+            auto barX = [this, S, vb0, vb1, ppb, pane](long long t) { size_t lo = 0, hi = S->all.size(); while (lo < hi) { const size_t k = (lo + hi) / 2; if (S->all[k].t < t) lo = k + 1; else hi = k; }
+                const long long i = (long long)S->off + (long long)std::min(lo, S->all.size() - 1), c = std::max<long long>(vb0, std::min<long long>(vb1, i)); PNT q; q.set((int)c, 0.0f, kBarCenter); return (int)std::max(-30000LL, std::min(30000LL, lln::outOfView((long long)q.h + (i - c) * ppb, i, vb0, vb1, pane.left, pane.right))); };
             const long long tF = S->all.front().t; li.X0 = [S, barX, ppb, tF](const lln::Line& q) { return q.t0 < tF ? -30000 : q.t0 >= S->all.back().t ? barX(q.t0) + ppb - ppb / 2 : barX(q.t0 + 1) - ppb / 2; };   // the first candle after the close
             li.X1 = [S, &ch, barX, pane](const lln::Line& q) { if (q.end == 1) for (const ssn::Sess& s : S->S) if (q.t1 > s.t0 && q.t1 <= s.t1 + S->spb) { int a = 0, b = 0; return ch.XS(s, a, b) ? ssn::midOf(a, b, pane.left, pane.right) : barX(q.t1); }
                 return barX(q.t1) + (q.end ? 0 : q.t1 + 2 * S->spb < S->all.back().t ? 0 : 10); };
@@ -516,6 +516,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE | INSTRUMENT_SCALE);   // its own pane, draws itself; no settings; (1.3.0) the mouse for the crosshair (never used up); (1.3.2) the instrument's price scale: IRT's linked price line from his other charts
     p->setExtendedFlags(DRAW_IN_SCALE);                 // (1.3.1, Rassul 09:11 "i dont see the current price on the y axis") the price tags in the axis: an EXTENDED flag (1.3.0 put it in setFlags, where bit 4 is "array 4 is a signal")
     p->setDescription("LRA Session Candles v1.4.0 - its own pane under an intraday chart: one candle per session, over its own candles (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price, with the big orders resting at it and out to 0.2 ADR beyond it, measured as the Liquidity column's level rows (Light / Moderate / Heavy / Very Heavy by the biggest box's last-hour ratio), and filled / pulled lots (from the Liquidity column 1.9.0+ on the same chart). No settings.");
-    p->setVersion("1.7.0");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
+    p->setVersion("1.7.1");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
     return p;
 }

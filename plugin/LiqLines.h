@@ -97,6 +97,10 @@ inline std::string whyNot(const File& f, const std::string& sym, long long lastT
 struct Rect { int l = 0, t = 0, r = 0, b = 0; };
 inline bool hit(const Rect& a, const Rect& b) { return a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b; }
 struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; };   // 0 a filled box, 1 bold text (top left), 2 a line, 3 an oval
+// (Session Candles 1.7.1 / 3h BO 1.3.1, Rassul 2026-12-27 17:49 CT "when i move the chart , sometimes i get all of these levels") the place of a candle that is out of view is counted on in bar
+// widths from the first / last candle in view; with empty hours on the axis (a holiday, the weekend) those have no candles of their own, so the count fell
+// short and lines of sessions left of the view were drawn on the empty hours. A candle out of view is never placed inside the pane
+inline long long outOfView(long long x, long long bar, long long first, long long last, int paneL, int paneR) { return bar < first ? std::min(x, (long long)paneL - 1) : bar > last ? std::max(x, (long long)paneR + 1) : x; }
 // the chart: pane, x of the start (off = the start is left of the pane; X0 = each line its own), a line's end x, price -> y, the text width, the candles
 struct In { Rect pane; int x0 = 0; bool off = false; std::function<int(double)> Y; std::function<int(const Line&)> X0, X1; std::function<int(const std::string&)> W; int th = 13; };
 struct Row { Line q; int y = 0, xa = 0, xb = 0; bool out = false; };   // a line on the pane: from xa to xb

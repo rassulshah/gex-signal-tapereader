@@ -56,7 +56,8 @@
 #else
 #define B3_SEP "/"
 #endif
-static const char* B3_VERSION = "1.3.0";   // (1.3.0, Rassul 2026-12-27 12:19 CT "this looks good") + the liquidity lines (LiqLines.h)
+static const char* B3_VERSION = "1.3.1";   // (1.3.1, 2026-12-27) a line of a candle out of view is never drawn on empty hours (LiqLines.h outOfView)
+// was static const char* B3_VERSION = "1.3.0";   // (1.3.0, Rassul 2026-12-27 12:19 CT "this looks good") + the liquidity lines (LiqLines.h)
 // was static const char* B3_VERSION = "1.2.0";   // (1.2.0, Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") the 240-minute chart too
 // was static const char* B3_VERSION = "1.1.0";   // (1.1.0, 2026-11-23 23:06 CT "include sp and ut"): + SP / UT (b3h 1.1.0); at most 2 marks a side of a candle
 // was static const char* B3_VERSION = "1.0.0";   // = b3h::VERSION = the setVersion literal
@@ -215,7 +216,7 @@ int Bo3h::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                 else if (p.k == 1) { setFont(fl); setTextColor((COLOR)p.col); r.set(b3C(p.x0), b3C(p.y0), b3C(p.x1 + 2), b3C(p.y1)); r.drawText(p.s.c_str(), false, false); }
                 else if (p.k == 2) { setPen((COLOR)p.col, 1, P_SOLID); PNT a; a.h = b3C(p.x0); a.v = b3C(p.y0); a.setDrawPosition(); PNT b; b.h = b3C(p.x1); b.v = b3C(p.y1); b.drawLineTo(); }
                 else { setPen((COLOR)p.col, 1, P_SOLID); CBRUSH br((COLOR)p.col, PAT_SOLID); br.set(); r.drawOval(DRAW_OPAQUE); } } };
-        auto barX = [&](int bar) { const int c = std::max(vs, std::min(ve, bar)); PNT q; q.set(c, 0.0f, kBarCenter); return (int)std::max(-30000LL, std::min(30000LL, (long long)q.h + (long long)(bar - c) * ppb)); };
+        auto barX = [&](int bar) { const int c = std::max(vs, std::min(ve, bar)); PNT q; q.set(c, 0.0f, kBarCenter); return (int)std::max(-30000LL, std::min(30000LL, lln::outOfView((long long)q.h + (long long)(bar - c) * ppb, bar, vs, ve, pane.left, axisR))); };
         if (S->liqWhy.empty()) {
             li.pane = lln::Rect{ pane.left, pane.top, axisR, pane.bottom }; li.Y = [this](double p) { return (int)getVerticalDrawPosition((float)p); }; li.off = true;
             li.W = [&](const std::string& t) { setFont(fl); return (int)getTextWidth(t.c_str(), -1); };
@@ -262,6 +263,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | INSTRUMENT_SCALE | NO_UI);       // on the price pane, on the instrument's scale; no hovers, no settings
     p->setDescription("3h BO v1.3.0 - on the price pane of a 240-minute (or 180-minute) chart, letters only: BO (green, above) / BD (red, below) when a candle closes beyond a ZigZag pivot with a range bigger than the candle before; Tst when the pullback overlaps the BO candle and comes within 1/3 ATR of the broken pivot (live on the running leg, final once the pivot is confirmed).");
-    p->setVersion("1.3.0");   // = B3_VERSION (gex-build reads this literal)
+    p->setVersion("1.3.1");   // = B3_VERSION (gex-build reads this literal)
     return p;
 }
