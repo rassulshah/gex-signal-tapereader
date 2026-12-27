@@ -43,7 +43,8 @@
 
 namespace lvp {
 
-static const char* const VERSION = "1.4.0";   // 1.4.0 (2026-12-26, Rassul 19:19 CT "need to make this less wider , if there is more than 1 indication like mv and oi , just put it on top of each other instead of next to each other.  have upto two badges max like open and phrh ontop of each other instead of next to each other, then you can bring the bades closer to the right") mV over OI, at most two level names per strike and one over the other, the liquidity bar under its strike's bars (was: 76 px of its own left of them), the column 194 px (was 326)
+static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-27, Rassul 15:13 CT "did you make sure that the levels are also in the options levels profile too ?", 15:16 "fix"): the bars come from every order of the exchange (Rest::one), the same orders and lots as the session chart's lines (Rest::O::line, always shown)
+// was static const char* const VERSION = "1.4.0";   // 1.4.0 (2026-12-26, Rassul 19:19 CT "need to make this less wider , if there is more than 1 indication like mv and oi , just put it on top of each other instead of next to each other.  have upto two badges max like open and phrh ontop of each other instead of next to each other, then you can bring the bades closer to the right") mV over OI, at most two level names per strike and one over the other, the liquidity bar under its strike's bars (was: 76 px of its own left of them), the column 194 px (was 326)
 // was static const char* const VERSION = "1.3.2";   // 1.3.2 (2026-12-26, the review Rassul asked for at 16:23 CT): with fewer than 3 strikes that have big orders the normal level is one big order (a big one was its own yardstick and never showed); why there are no bars
 // was static const char* const VERSION = "1.3.1";   // (1.3.1, Rassul 2026-12-26 16:21 CT "its too noisey .  just keep it simple  with the ratio  and the amount") the liquidity bar reads "17x-874" - no time; narrower. was "1.3.0": (1.3.0, Rassul 2026-12-26 15:23 CT "i also want to merge the lquidity profile with the options levels profile looking for significant liqudity around levels .  so it would just show the liquidity to the left of the bars that are already there", 15:33 "yes, go", 15:34 "you can put the liquidity ratio in the liquidity bar also") THE LIQUIDITY BAR: the big orders resting within half an ATR of a level, purple, left of its option bars; inside it "17x-1h50m-874" (16:01 "put a dash like 17x-1h50m-874"): the ratio in whole numbers, how long at least half of the lots have rested, the lots (15:42 "put the number and the ratio inside", 15:58 "include the time in the the bar so make the font smaller", "round the liqudiity to an integer"). Big orders too far from every level get a bar of their own at their price (15:58 "any significant liqudity that stands out , show it because many times it may exceed a level"). was "1.2.2":   // (1.2.2, Rassul 2026-12-25 09:24 CT "yes ,  lets just keep it simple") no mG tag, as the Options Profile (OptLeftLogic 1.9.0). (1.2.1, Rassul 2026-12-24 08:21 CT) the read: resistance (CR) on top, support (PS) under it. (1.2.0, Rassul 2026-12-23 19:06 CT "keep the tags , get rid of the amounts", 19:54 "this will be our base line") no amount: the badge and the tags sit next to the bars, the names get its room. was "1.1.2": (1.1.2, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the longer bar, in its colour, as the Options Profile (a PS / CR badge keeps its own side). was "1.1.1", was "1.0.0"
 static const int NAME_W = 54;       // (1.4.0) the names' room: one name wide ("AsiaHI+"), two stacked   // was PROF_W = 123: the part right of the names, which took all the rest (up to 3 names side by side)
@@ -56,7 +57,8 @@ static const unsigned C_PUT_OI = 0x00166534, C_PUT = 0x0022C55E, C_CALL_OI = 0x0
 static const int LIQ_W = 0 /* (1.4.0) no room of its own any more; was 76 */, LIQ_BAR = 64, LIQ_BH = 14, LIQ_FS = 9; static const double LIQ_X = 2.0, LIQ_ATR = 0.5;   // (1.3.0) the room for the bar and its gaps; the longest bar; its height and text size
 static const unsigned C_LIQ = 0x00A78BFA, C_LIQ_TXT = 0x00140F26;
 // (1.3.0) the Liquidity column's record LRA_LQR_ (lqn::encRest): on = the entry is there (the column is on this chart), t = as of (0 = no order record), at = price, lots
-struct Rest { bool on = false; long long ms = 0, t = 0, big = 0; double atr = 0; struct O { double px = 0; long long n = 0, since = 0; }; std::vector<O> at; std::string why = "no Liquidity column"; };
+struct Rest { bool on = false, one = false; long long ms = 0, t = 0, big = 0; double atr = 0; struct O { double px = 0; long long n = 0, since = 0; bool line = false; };   // (1.5.0) one: every entry = all the orders resting at one price (the exchange's book), a level shows its biggest price, not a sum; line: a line of the session chart stands on it
+    std::vector<O> at; std::string why = "no Liquidity column"; };
 inline Rest decRest(const std::string& s, long long nowMs, long long maxAgeMs)
 {
     Rest r; if (s.empty()) return r;
@@ -77,6 +79,11 @@ struct Lvl {                        // one shown key-level row of the host (alre
     double chipK = std::nan("");    // that strike (MenthorQ's terms)
     bool key = true;                // a key level (filled chip) - placed before the gamma / volume outlines on a shared row
 };
+// (1.5.0) which names a strike with more than two of them shows: the day / week / overnight / Asia / London levels, then the last session's VPoc and LPoc, then Open and the prior hour, then the volume ones
+inline int classOf(const Lvl& v) { std::string n = v.name.substr(0, v.name.find('/')); while (!n.empty() && n.back() == '+') n.pop_back();
+    if (n == "VPoc" || n == "LPoc") return 1;
+    if (!v.key) return 3;
+    return n == "Open" || n == "PhrH" || n == "PhrL" || n == "PHH" || n == "PHL" ? 2 : 0; }
 struct Item { int k = 0; int l = 0, t = 0, r = 0, b = 0; unsigned col = 0, fill = 0; bool bold = false; int fs = 10; int align = 0; std::string s; };   // k: 0 fill, 1 text (align 0 left / 1 right / 2 centre, l,t = anchor, t = middle), 2 line
 // a level's name badge: left x, middle y, width. merged = its name is inside another badge's "+" (the host draws no chip for it but keeps
 // its line, tick and record); plus = this badge ends with "+" (more levels on its row); tickX = where the tick from its true price ends
@@ -203,14 +210,16 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
     for (size_t j = 0; j < rows.size(); ++j) { if (in.ps.on && std::fabs(G.k[rows[j].i] - in.ps.k) <= eps) wallOf[j] = &in.ps; else if (in.cr.on && std::fabs(G.k[rows[j].i] - in.cr.k) <= eps) wallOf[j] = &in.cr; }
     for (size_t j = 0; j < rows.size(); ++j) {
         const double kp = G.k[rows[j].i] + in.off; const long ow = chipOf[j];
+        bool ses = false; for (const size_t L : names[j]) if (classOf(lv[L]) == 1) ses = true;
+        const auto cls = [&](size_t L) { const int c = classOf(lv[L]); return c == 2 && !ses ? 0 : c; };   // Open and the prior hour step back only for a VPoc / LPoc on the same strike
         std::stable_sort(names[j].begin(), names[j].end(), [&](size_t a, size_t b) {
             if ((long)a == ow || (long)b == ow) return (long)a == ow && (long)b != ow;
-            if (lv[a].key != lv[b].key) return lv[a].key;   // (review 1.1) the key levels before the gamma / volume outlines
+            { const int ca = cls(a), cb = cls(b); if (ca != cb) return ca < cb; }   // (1.5.0) was: if (lv[a].key != lv[b].key) return lv[a].key; (review 1.1) the key levels before the gamma / volume outlines
             const double da = std::fabs(lv[a].px - kp), db = std::fabs(lv[b].px - kp);
             if (std::fabs(da - db) > 1e-9) return da < db;
             return lv[a].px > lv[b].px; }); }
     // (1.3.0) the liquidity of every strike of the grid (on screen or not: the normal level does not change with the zoom)
-    std::vector<long long> lots(n, 0); std::vector<Rest::O> lone; double norm = 0; const bool liqOn = in.rest && in.rest->on;
+    std::vector<long long> lots(n, 0); std::vector<char> ln(n, 0); std::vector<Rest::O> lone, top(n); double norm = 0; const bool liqOn = in.rest && in.rest->on;
     if (liqOn && in.rest->t > 0 && in.rest->atr > 0) {
         const double reach = LIQ_ATR * in.rest->atr + eps;
         std::vector<double> nearK(lv.size(), 1e300); for (size_t L = 0; L < lv.size(); ++L) for (const double k : G.k) nearK[L] = std::min(nearK[L], std::fabs(k + in.off - lv[L].px));   // (review) a level whose own strike has no row (under the header) sits on a far row: its orders do not go there
@@ -218,18 +227,23 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
             const double m = q.px - in.off; long bi = -1; double bd = 1e300;
             {   const size_t hi = (size_t)(std::lower_bound(G.k.begin(), G.k.end(), m) - G.k.begin()); for (size_t c = hi > 0 ? hi - 1 : 0; c <= hi && c < n; ++c) { const double d = std::fabs(G.k[c] - m); if (d < bd - eps) { bd = d; bi = (long)c; } } }
             for (size_t L = 0; L < lv.size(); ++L) { if (rowOf[L] < 0 || !std::isfinite(lv[L].px) || std::fabs(G.k[rows[(size_t)rowOf[L]].i] + in.off - lv[L].px) > std::max(step, nearK[L]) + eps) continue; const double d = std::fabs(lv[L].px - q.px); if (d < bd - eps) { bd = d; bi = (long)rows[(size_t)rowOf[L]].i; } }
-            if (bi >= 0 && bd <= reach) lots[(size_t)bi] += q.n; else lone.push_back(q); }
+            if (!(bi >= 0 && bd <= reach)) lone.push_back(q);
+            else if (!in.rest->one) lots[(size_t)bi] += q.n;
+            else if (q.line == (ln[(size_t)bi] != 0) ? q.n > lots[(size_t)bi] : q.line) {
+                if (ln[(size_t)bi]) lone.push_back(top[(size_t)bi]);   // two of the session chart's lines at one level: the smaller one keeps a bar at its own price
+                lots[(size_t)bi] = q.n; ln[(size_t)bi] = q.line; top[(size_t)bi] = q; }
+            else if (q.line) lone.push_back(q); }   // (1.5.0) the price with the most; the session chart's line before any other
         std::vector<long long> v; for (const long long x : lots) if (x > 0) v.push_back(x);
         if (v.size() >= 3) { std::sort(v.begin(), v.end()); norm = v.size() % 2 ? (double)v[v.size() / 2] : 0.5 * (double)(v[v.size() / 2 - 1] + v[v.size() / 2]); }
         norm = std::max(norm, (double)std::max(1LL, in.rest->big)); }
-    struct Bar { int y = 0; long long n = 0; bool own = false; }; std::vector<Bar> liqB; o.liqNorm = norm;
-    if (norm > 0) for (const Row& r : rows) if ((double)lots[r.i] >= LIQ_X * norm) { Bar b; b.y = r.y; b.n = lots[r.i]; liqB.push_back(b); }
+    struct Bar { int y = 0; long long n = 0; bool own = false, line = false; }; std::vector<Bar> liqB; o.liqNorm = norm;
+    if (norm > 0) for (const Row& r : rows) if ((double)lots[r.i] >= LIQ_X * norm || (ln[r.i] && lots[r.i] > 0)) { Bar b; b.y = r.y; b.n = lots[r.i]; b.line = ln[r.i] != 0; liqB.push_back(b); }
     if (norm > 0) {   // (1.3.0) the orders near no level: the price with the most first, what rests within a quarter ATR of it with it
-        std::map<double, long long> at; for (const Rest::O& q : lone) at[q.px] += q.n; const double near4 = 0.25 * in.rest->atr + eps;
-        while (!at.empty()) { double px = 0; long long top = 0; for (const auto& q : at) if (q.second > top) { top = q.second; px = q.first; }
-            Bar b; b.own = true; for (const Rest::O& q : lone) if (at.count(q.px) && std::fabs(q.px - px) <= near4) b.n += q.n;
-            for (auto it = at.begin(); it != at.end();) { if (std::fabs(it->first - px) <= near4) it = at.erase(it); else ++it; }
-            if ((double)b.n < LIQ_X * norm) continue;
+        std::map<double, long long> at; std::map<double, char> sl; for (const Rest::O& q : lone) { at[q.px] += q.n; if (q.line) sl[q.px] = 1; } const double near4 = 0.25 * in.rest->atr + eps;
+        while (!at.empty()) { double px = 0; long long top = 0; bool tl = false; for (const auto& q : at) { const bool z = sl.count(q.first) != 0; if (z == tl ? q.second > top : z) { top = q.second; px = q.first; tl = z; } }
+            Bar b; b.own = true; b.line = tl && in.rest->one; if (in.rest->one) b.n = top; else for (const Rest::O& q : lone) if (at.count(q.px) && std::fabs(q.px - px) <= near4) b.n += q.n;
+            for (auto it = at.begin(); it != at.end();) { if (it->first == px || (std::fabs(it->first - px) <= near4 && !(in.rest->one && sl.count(it->first)))) it = at.erase(it); else ++it; }   // (1.5.0) another line of the session chart keeps its own
+            if ((double)b.n < LIQ_X * norm && !tl) continue;
             b.y = yOf(px); if (b.y - LIQ_BH / 2 < o.bandTop || b.y + LIQ_BH / 2 > o.bandBot) continue;
             liqB.push_back(b); } }
     for (const Bar& b : liqB) o.liqMax = std::max(o.liqMax, b.n);
@@ -267,14 +281,14 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
     // (1.3.0) the liquidity bars, the biggest first: (1.4.0) under the option bars of its strike, from the same right edge, the text inside; one away from every level at its
     // own price. Rows too close, or a bar already there: left of its row's option bars, with the text when it fits there, else a thin one
     if (o.liqMax > 0) {
-        std::stable_sort(liqB.begin(), liqB.end(), [](const Bar& a, const Bar& b) { return a.n > b.n; });
+        std::stable_sort(liqB.begin(), liqB.end(), [](const Bar& a, const Bar& b) { return a.line != b.line ? a.line : a.n > b.n; });   // (1.5.0) the session chart's lines first
         struct Box4 { int l, t, r, b; }; std::vector<Box4> put; for (size_t j = 0; j < rows.size(); ++j) put.push_back(Box4{ barR - optW[j], rows[j].y - h - 1, barR, rows[j].y + h + 1 });
         const auto clear = [&](const Box4& q) { if (q.t < o.bandTop || q.b > o.bandBot) return false; for (const Box4& u : put) if (q.l < u.r && u.l < q.r && q.t < u.b && u.t < q.b) return false; return true; };
         for (const Bar& b : liqB) {
-            const std::string rt = std::to_string((long long)std::llround((double)b.n / norm)) + "x-" + (b.n >= 10000 ? std::to_string((b.n + 500) / 1000) + "k" : std::to_string(b.n));
+            const std::string rt = ((double)b.n >= LIQ_X * norm ? std::to_string((long long)std::llround((double)b.n / norm)) + "x-" : std::string()) + (b.n >= 10000 ? std::to_string((b.n + 500) / 1000) + "k" : std::to_string(b.n));
             const int room = barR - (tagX + TAG_W), need = tw(rt, LIQ_FS, true) + 6, w = std::min(room, std::min(std::max((int)std::lround((double)LIQ_BAR * (double)b.n / (double)o.liqMax), need), std::max(LIQ_BAR, need)));
             const int bh2 = b.own ? LIQ_BH : std::max(12, std::min(LIQ_BH, gap - 2 * h - 4));   // between its strike's option bars and the next strike's
-            const int t0 = b.own ? b.y - LIQ_BH / 2 : b.y + h + 3; Box4 q{ barR - w, t0, barR, t0 + bh2 }; bool ok = need <= room && clear(q); if (!ok && need <= room && b.own) for (int s = 1; s <= 8 && !ok; ++s) for (int g : { -s, s }) { q.t = t0 + g; q.b = q.t + LIQ_BH; if (clear(q)) { ok = true; break; } }
+            const int t0 = b.own ? b.y - LIQ_BH / 2 : b.y + h + 3; Box4 q{ barR - w, t0, barR, t0 + bh2 }; bool ok = need <= room && clear(q); if (!ok && need <= room && b.own) for (int s = 1; s <= (b.line ? 2 * LIQ_BH : 8) && !ok; ++s) for (int g : { -s, s }) { q.t = t0 + g; q.b = q.t + LIQ_BH; if (clear(q)) { ok = true; break; } }
             if (ok) { add(0, q.l, q.t, q.r, q.b, C_LIQ, C_LIQ, false, in.fs, 0, ""); add(1, q.l + w / 2, (q.t + q.b) / 2, 0, 0, C_LIQ_TXT, 0, true, LIQ_FS, 2, rt); ++o.liq; o.liqOwn += b.own; put.push_back(q); continue; }
             int own = 0; for (size_t j = 0; j < rows.size(); ++j) if (rows[j].y == b.y) own = optW[j];
             const int xe = barR - own - 3, x0 = tagX + TAG_W; if (gap >= LIQ_BH + 1 && xe - need >= x0) { const int w3 = std::min(w, xe - x0); q = Box4{ xe - w3, b.y - LIQ_BH / 2, xe, b.y - LIQ_BH / 2 + LIQ_BH };

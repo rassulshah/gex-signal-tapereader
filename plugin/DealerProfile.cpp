@@ -132,6 +132,8 @@ static void* dpCursorWindow() { return NULL; }
 #include "GexColLogic.h"         // (2.79.0) the GEX column: net GEX per strike + GE1 / GE2 / GT1 / GT2 (SDK-free, tested: tests_lqz/t_gxc.cpp)
 #include "LiqZoneLogic.h"       // (2.73.0) the ENT / EXIT liquidity zones (SDK-free, tested: tests_lqz/t_lqz.cpp)
 #include "NewsWindow.h"         // (2.75.0) the release window for the ENT / EXIT zones (shared, SDK-free)
+#include "BookRows.h"           // (3.2.0) the exchange's resting orders and the last session's VPoc / LPoc from the bridge (SDK-free, tests_lqz/t_bookrows.cpp)
+#include "SessTimes.h"          // (3.2.0) Asia / London by the session chart's times, for the levels shown (SDK-free, tests_lqz/t_sesstimes.cpp)
 #include "LevelLiq.h"           // (2.68.0) what the liquidity on a level line did (BUILDING / LEAVING / X / H / P), SDK-free, tested
 #include "EntryBadge.h"         // (2.56.0) the ENT / EXIT / 1/2 liquidity tags on the Key Levels / Liquidity rows (lsBreakout fact kind E)
 #include "LevelsColumn.h"       // (2.28.0) the combined LEVELS + LIQUIDITY column (rows, order, liquidity, rank; SDK-free, tested)
@@ -193,7 +195,8 @@ static const bool DP_LVP = true;   // (2.98.0) the Levels Profile (false = the 2
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "3.1.0";   // (3.1.0, Rassul 2026-12-26 19:19 CT "need to make this less wider", 19:23 "why do multiple levels have the smae tags lik mV OI ?", 19:26 "go") LevelsProfLogic 1.4.0: the Levels column 194 px (was 326), two names at most over each other, mV over OI and only on the real biggest strikes, the liquidity bar under the option bars; the chart's right margin follows (pixels)
+static const char* DP_VERSION = "3.2.0";   // (3.2.0, Rassul 2026-12-27 15:13 CT "did you make sure that the levels are also in the options levels profile too ?", 15:16 "fix and look online for confirmaing session times", mockup levels_profile_matched.html) the last finished session's VPoc (cyan) and LPoc (purple) as badges, the liquidity bars from the exchange's own orders = the session chart's (BookRows.h, the bridge's LRA-BookRows file; IRT's orders when it is not there), Asia and London by the session chart's times (SessTimes.h, shown only)
+// was static const char* DP_VERSION = "3.1.0";   // (3.1.0, Rassul 2026-12-26 19:19 CT "need to make this less wider", 19:23 "why do multiple levels have the smae tags lik mV OI ?", 19:26 "go") LevelsProfLogic 1.4.0: the Levels column 194 px (was 326), two names at most over each other, mV over OI and only on the real biggest strikes, the liquidity bar under the option bars; the chart's right margin follows (pixels)
 // was DP_VERSION = "3.0.2";   // (3.0.2, the review Rassul asked for 2026-12-26 16:23 CT) LevelsProfLogic 1.3.2: a big order shows with only one or two strikes that have orders; no strike on screen = the 76 px go back to the price area
 // was static const char* DP_VERSION = "3.0.1";   // (3.0.1, Rassul 2026-12-26 16:21 CT "just keep it simple  with the ratio  and the amount") the liquidity bars read "17x-874", no time (LevelsProfLogic 1.3.1); 76 px instead of 104. was "3.0.0":   // (3.0.0, Rassul 2026-12-26 15:23 CT "i also want to merge the lquidity profile with the options levels profile looking for significant liqudity around levels .  so it would just show the liquidity to the left of the bars that are already there", 15:33 "yes, go", 15:34 "you can put the liquidity ratio in the liquidity bar also") the Levels Profile shows the big orders resting around each level left of its option bars (LevelsProfLogic 1.3.0; from lsLiquidityColumn 1.18.0's LRA_LQR_), 104 px wider; the Liquidity column takes no room of its own on the 3-minute chart any more. was "2.99.8":   // (2.99.8, Rassul 2026-12-25 09:24 CT "lets just keep it simple") no mG tag on the Levels Profile (LevelsProfLogic 1.2.2). (2.99.7, Rassul 2026-12-24 08:21 CT "swap ps with CR") the Levels read: CR on top, PS under it (LevelsProfLogic 1.2.1). (2.99.6, Rassul 2026-12-23 19:06 CT) the Levels Profile without the amounts (LevelsProfLogic 1.2.0). (2.99.5, 2026-12-23 review) the closing levels stay after a noon close and over a holiday (KeyOptLogic 1.4.1). (2.99.4, 2026-12-23 Rassul 10:24 CT) the number beside a strike belongs to the longer bar (LevelsProfLogic 1.1.2). (2.99.2, 2026-12-22 review) the same contract rule as the Options Profile: in GC / ES / NQ a gap under a quarter of the expected move is timing, not a roll. was "2.99.1";   // (2.99.1, 2026-12-22 evening) PS / CR within half a normal day's range of price, not 8 strike steps (KeyOptLogic 1.3.0)
 // was "2.99.0";   // (2.99.0, Rassul 2026-12-22 09:29 CT "there should be 1 put support and 1 cr and then they are mentioned in the read on top") one PS and one CR on the Levels Profile, both always in its read; was "2.98.0": (2.98.0, Rassul 2026-12-21 16:30-17:11 CT "redesign the levels profile so it is similar to the options profile but with key levels" ... "this looks correct ... build"; mockup levels-profile-step2.html) THE LEVELS PROFILE (LevelsProfLogic.h 1.0.0): the Key Levels column 150 -> 250 px is the Options Profile mirrored - every MenthorQ strike on screen as a row (calls / puts bars, open interest dark + today bright, pointing toward price; the amount on the strike's side; PS / CR + ratio on the key levels that qualify (KeyOptLogic); V>OI only on those rows; mOI) with the key level names on their strike rows, no strike numbers (the price axis). Without a fresh MenthorQ grid the 2.97.0 badges are drawn as before.
@@ -334,7 +337,7 @@ static std::string dpKeepLevel(const std::string& nm)
     std::string out, t; char sep = '/';
     for (size_t i = 0; i <= nm.size(); ++i) { const char c = i < nm.size() ? nm[i] : '/';
         if (c == '/' || c == '\xB7') { if (!t.empty()) { std::string u; for (char x : t) u += (char)std::toupper((unsigned char)x);
-                const bool drop = llt::kindOf(t) == llt::GAMMA || (llt::kindOf(t) == llt::VOLUME && u != "DPOC" && u != "VAH" && u != "VAL")
+                const bool drop = llt::kindOf(t) == llt::GAMMA || (llt::kindOf(t) == llt::VOLUME && u != "DPOC" && u != "VAH" && u != "VAL" && u != "VPOC" && u != "LPOC")   // (3.2.0) the last session's
                     || u.compare(0, 4, "VWAP") == 0;   // (14:12 CT "keep it": PhrH / PhrL - the pre-open hour, fixed for the day - stay as full key levels)   // (14:01 CT "remove the vwap badge , since i have it drawn on the chart")   // (13:57 CT "keep certain levels faded like asia and open. dpoc") Asia / DPoc stay, faded
                 if (!drop) { if (!out.empty()) out += sep; out += t; } }
             t.clear(); if (i < nm.size()) sep = c; }
@@ -348,6 +351,7 @@ static bool dpFaint(const std::string& nm)
     std::string u; for (char x : nm) if (std::isalnum((unsigned char)x)) u += (char)std::toupper((unsigned char)x);
     return /* (2.72.0, 10:41 CT "also draw the line for asia high and low") Asia no longer faint */ u == "OPEN" || u == "DPOC" || u == "VAH" || u == "VAL";   // (14:07 CT "keep vah val also but fade them and they dont get a level drawn")
 }
+static bool dpSessPoc(const std::string& nm) { return nm == "VPoc" || nm == "LPoc"; }   // (3.2.0) the last finished session's: its own bright badge, no line across the chart (the session chart draws it)
 static bool dpRowFaint(const lvc::Row& R) { if (R.chips.empty()) return false; for (const lvc::Chip& C : R.chips) if (!dpFaint(C.text)) return false; return true; }
 static const float DP_FAINT_FADE = 0.55f;
 struct PIdx { int market, width, labels, banner, legend, snap, whisk, fadefar, font, clock, keyPill, keyNode, keyHow, inds, levelsW, badgeFont, liqBadge, levelPct; };
@@ -458,6 +462,7 @@ public:
         int xlines = 0, xlinesVwap = 0, xlinesHtf = 0, xlinesRs = 0; std::string htfLine; int htfAdded = 0;   // (2.66.0) the 3-hour S / R: rows without their own dim line, the status line, levels added / joined   // (2.53.0) dim level lines drawn / VWAP rows skipped
         long acN = -1; long long acLastT = -1, acStamp = -2; int acClock = -99999, acIdx = -1; long long acScans = 0; std::string acPath;   // (2.64.0) alignContract: the candle at the dealer file's minute, looked for once per candle / file
         int keysOut = 0, keysCapped = 0, keysBot = 0, keysEdgeRow = 0; std::string keysEdgeUp, keysEdgeDn;   // (2.52.3) the band plan
+        brw::Reader book; bool bookOn = false; std::string bookWhy;   // (3.2.0) the exchange's orders
         lvp::Rest rest; std::string lvpLiqWhy; bool lvpNoGrid = false; int lvpLiq = 0, lvpLiqHid = 0, lvpLiqOwn = 0; double lvpLiqNorm = 0; long long lvpLiqMax = 0;   // (3.0.0)
         int keysW = 0, keysL = 0, keysTop = 0, keysMoved = 0, keysOddsCut = 0, keysRankChips = 0, keysNameCut = 0; bool keysDocked = false, keysPosted = false; std::string keysSym, keysChart; long keysSpb = 0;   // (2.33.0) the Key Levels column
         long long firstMs = -1;
@@ -1140,7 +1145,7 @@ void DealerProfile::writeStatus(const char* what)
       << "LIQ_LAYOUT,bar room " << cs.lqBarW << " px,amount reserve " << cs.lqLotW << " px,tag lane " << cs.lqTagLane << " px (2.39.0: only while a tag is shown)\n"
       << "VOL_COLUMN,GexColLogic " << gxc::VERSION << ",reads " << cs.vxReads << ",Rly rows " << cs.vxNodes << ",session rows " << cs.vxNodesAll << ",drawn " << cs.vxDrawn << "," << cs.vxWhy << "\n"   // (2.82.0)
       << "KEY_OPT,KeyOptLogic " << kol::VERSION << "," << cs.kolWhy << ",grid " << (kog.ok() ? std::to_string((kog.key % 86400) / 3600) + ":" + (((kog.key % 3600) / 60) < 10 ? "0" : "") + std::to_string((kog.key % 3600) / 60) : std::string("none")) << ",strikes " << kog.k.size() << ",chain " << (kog.src.empty() ? std::string("own") : kog.src) << ",key levels " << cs.kolLevels << "," << (cs.kolWalls.empty() ? std::string("no PS / CR") : cs.kolWalls) << ",drawn PS " << cs.kolPs << " / CR " << cs.kolCr << ",V>OI " << cs.kolVoi << ",no room " << cs.kolNoRoom << ",too narrow " << cs.kolNarrow << "\n"   // (2.97.0)
-      << "LEVELS_LIQUIDITY," << cs.rest.why << ",prices " << cs.rest.at.size() << ",ATR " << cs.rest.atr << ",normal level " << cs.lvpLiqNorm << " lots,bars " << cs.lvpLiq << " (at no level " << cs.lvpLiqOwn << ", no room " << cs.lvpLiqHid << "),biggest " << cs.lvpLiqMax << (cs.lvpLiqWhy.empty() || !cs.rest.on ? std::string() : ",no bars: " + cs.lvpLiqWhy) << "\n"   // (3.0.0)
+      << "LEVELS_LIQUIDITY," << (cs.bookOn ? "exchange (BookRows " : "IRT (exchange " + (cs.bookWhy.empty() ? std::string("?") : cs.bookWhy) + "; BookRows ") << brw::VERSION << ")," << cs.rest.why << ",prices " << cs.rest.at.size() << ",ATR " << cs.rest.atr << ",normal level " << cs.lvpLiqNorm << " lots,bars " << cs.lvpLiq << " (at no level " << cs.lvpLiqOwn << ", no room " << cs.lvpLiqHid << "),biggest " << cs.lvpLiqMax << (cs.lvpLiqWhy.empty() || !cs.rest.on ? std::string() : ",no bars: " + cs.lvpLiqWhy) << "\n"   // (3.0.0)
       << "LEVELS_PROFILE,LevelsProfLogic " << lvp::VERSION << "," << (cs.lvpOn ? "drawn" : "off - the 2.97.0 badges") << "," << cs.lvpWhy << ",width " << cs.keysW << ",strike rows " << cs.lvpRows << " (text " << cs.lvpText << ", " << cs.lvpGap << " px apart),PS " << cs.lvpPs << " / CR " << cs.lvpCr << ",V>OI " << cs.lvpVoi << ",mOI " << cs.lvpMoi << ",mV " << cs.lvpMv << ",mG " << cs.lvpMg << ",names moved " << cs.lvpMoved << ",hidden " << cs.lvpHidden << ",cut " << cs.lvpCut << "\n"   // (2.98.0)
       << "OPT_VOL,OptVolLogic " << ovl::VERSION << ",strikes " << ovh.k.size() << ",grids " << ovh.v.size() << ",today bars " << cs.ovDrawnT << ",added bars " << cs.ovDrawnA << ",records " << cs.ovRecLines << " (failed " << cs.ovRecFails << ")," << cs.ovWhy << "\n"   // (2.84.0)
       << "PULLBACK_READ,PullbackReadLogic " << pbr::VERSION << ",candles measured " << cs.chgBars << ",boxes drawn " << cs.pbDrawn << ",PS / CR tags " << cs.psDrawn << ",records " << cs.pbRec << " (failed " << cs.pbRecFails << ")," << cs.pbWhy << "\n"   // (2.86.0)
@@ -1752,6 +1757,7 @@ const std::vector<klv::Merged>& DealerProfile::nativeLevels(const std::string& m
             }
         }
     }
+    K.v = stm::apply(K.v, B, per, o, cl, tk);   // (3.2.0) shown: Asia and London by the session chart's times; the files above keep theirs
     {   // (2.34.0, after the hourly-chart export: the shared LRA-KeyLevels file keeps its own codes) Rassul 12:50 CT "1 vwap level which is the latest") the ONE VWAP: the latest session's VWAP at the last bar (SessionVWAPLogic - the
         // same math as lsSessionVWAP: RTH while / after RTH, else the overnight VWAP), on the tick grid; never its +-1 / +-2 SD bands
         const double vw = dpLatestVwap(B, per, o, cl);
@@ -1827,6 +1833,7 @@ void DealerProfile::drawKeyLevels(const Settings& S)
     std::vector<klv::Merged> Lw = nativeLevels(mkt);
     // (2.39.0, Rassul 13:02 CT) NO Wave POC badge: the "WPOC" he asked for in this column is the WEEKLY POC (WPoc, computed here) - the 2.38.0
     // badge from lsWavePOC's fact W was a misunderstanding; lsWavePOC 1.4.2 draws its own right-edge tags again
+    if (cs.bookOn && !Lw.empty()) for (const brw::Sess& q : cs.book.f.ses) Lw.push_back(klv::Merged{ q.nm, q.px, false });   // (3.2.0) the last finished session's VPoc and LPoc
     const std::vector<klv::Merged>& L = Lw;
     if (L.empty()) return;
     RCT pane; pane.getPaneRect(false);
@@ -1850,7 +1857,7 @@ void DealerProfile::drawKeyLevels(const Settings& S)
         PNT pp; pp.set((int)(nb - 1), (float)q.price); short y = pp.v;
         if (y <= pane.top || y >= pane.bottom) {   // (2.28.0) the nearest level off screen above / below
             if (lastC > 0 && q.name == "WPoc") { offWk.have = true; offWk.name = "Weekly POC"; offWk.px = q.price; offWk.dist = q.price - lastC; continue; }   // (2.39.0) its own marker, never folded into the nearest-level one
-            if (DP_LVC && lastC > 0) { OffLvl& o = q.price > lastC ? offUp : offDn; const double d = q.price - lastC;
+            if (DP_LVC && lastC > 0 && !dpSessPoc(q.name)) { OffLvl& o = q.price > lastC ? offUp : offDn; const double d = q.price - lastC;
                 if (!o.have || std::fabs(d) < std::fabs(o.dist)) { o.have = true; o.name = dcol::compactName(klv::displayName(q.name)); o.px = q.price; o.dist = d; } }
             continue;
         }
@@ -2470,7 +2477,7 @@ void DealerProfile::flushLines(const Settings& S)
                 for (long k = std::max(0L, nAll - 400); k + 1 < nAll; ++k) {   // closed bars only
                     ebd::Bar b; { struct tm tt; std::memset(&tt, 0, sizeof tt); b.t = getLocaltime((RTDATE)dt[(int)k], &tt) ? dpCivilSec(tt) : 0; } b.h = h[(int)k]; b.l = l[(int)k]; b.c = c[(int)k];
                     if (b.t > 0 && std::isfinite(b.h) && std::isfinite(b.l) && std::isfinite(b.c)) B.push_back(b); } }
-            std::vector<ebd::Lvl> V; for (const PendLbl& P : pend) if (std::isfinite(P.px) && P.px > 0) V.push_back(ebd::Lvl{ P.px, dcol::compactName(klv::displayName(P.name0)), P.src != 0 });
+            std::vector<ebd::Lvl> V; for (const PendLbl& P : pend) if (std::isfinite(P.px) && P.px > 0 && !dpSessPoc(P.name0)) V.push_back(ebd::Lvl{ P.px, dcol::compactName(klv::displayName(P.name0)), P.src != 0 });
             std::vector<ebd::Book> K; { std::vector<sb::Fact> G; if (sb::readFacts('G', cs.sym, cs.spb, cs.chart, nowE, G, false))
                 for (const sb::Fact& g : G) if (g.code >= 1 && g.code <= 6 && g.val > 0 && (g.side == 1 || g.side == -1)) K.push_back(ebd::Book{ g.lo, (long long)g.val, g.side > 0 }); }
             std::map<long long, int> Dm; { std::vector<sb::Fact> DF; if (sb::readFacts('D', cs.sym, cs.spb, cs.chart, nowE, DF, true)) for (const sb::Fact& d : DF) Dm[d.bar] = d.code; }
@@ -2517,7 +2524,7 @@ void DealerProfile::flushLines(const Settings& S)
         }
         lvc::In x; x.px = P.px; x.name = dcol::compactName(klv::displayName(P.name0)); x.src = P.src;
         {   const std::string kept = dpKeepLevel(x.name); if (kept.empty()) { ++cs.keysFiltered; continue; } x.name = kept; }   // (2.70.0) no volume / Asia / prior-hour levels
-        x.col = (unsigned long)P.col; x.pick = P.pick; x.stale = P.stale; x.idx = i; in.push_back(x);
+        x.col = (unsigned long)P.col; x.pick = P.pick; x.stale = P.stale; x.idx = i; x.own = dpSessPoc(x.name); in.push_back(x);
     }
     for (size_t ti = 0; ti < cs.eb.tags.size(); ++ti) {   // (2.56.0) a key-row tag: its level row in the column (added while the tag lives)
         const ebd::Tag& T = cs.eb.tags[ti]; if (T.book || !std::isfinite(T.px) || !(tick > 0)) continue;
@@ -2580,7 +2587,7 @@ void DealerProfile::flushLines(const Settings& S)
             std::vector<double> lv(rows.size(), std::nan("")); std::vector<std::string> nmOf(rows.size());
             for (size_t r = 0; r < rows.size(); ++r) { size_t kc = rows[r].chips.size();
                 for (size_t c = 0; c < rows[r].chips.size(); ++c) { const lvc::Chip& C = rows[r].chips[c]; const bool vw = C.text.compare(0, 4, "VWAP") == 0, pb = C.text.compare(0, 2, "Pb") == 0;
-                    if ((C.fam == lvc::KEY && !vw) || (C.fam == lvc::VOLUME && !pb)) { kc = c; break; } }
+                    if ((C.fam == lvc::KEY && !vw) || (C.fam == lvc::VOLUME && !pb && !dpSessPoc(C.text))) { kc = c; break; } }   // (3.2.0) the VPoc / LPoc never name or move the PS / CR
                 if (kc >= rows[r].chips.size() || !std::isfinite(rows[r].px)) continue;
                 lv[r] = rows[r].px - (double)off; nmOf[r] = lvp::shortName(rows[r].chips[kc].text, rows[r].chips.size() > 1); ++cs.kolLevels; }
             const std::string wkey = cs.sym + "|" + mkt; if (cs.kolKey != wkey) { cs.kolKey = wkey; cs.kolPs0 = cs.kolCr0 = std::nan(""); }
@@ -2615,7 +2622,7 @@ void DealerProfile::flushLines(const Settings& S)
                 F.drain(nowF, tick);
                 {   bool rth = false; struct tm t; memset(&t, 0, sizeof(t)); if (getLocaltime(currentDate(), &t)) { const int m = t.tm_hour * 60 + t.tm_min; rth = m >= 8 * 60 + 30 && m < 15 * 60 + 15; }
                     F.levelTicks.clear(); F.levelDirs.clear(); F.levelNames.clear();   // (2.65.0) the levels whose resting size is always shown: key + volume levels, CR0, PS0; (2.65.1) a high: up to 1 ATR above it, a low: down to 1 ATR below it
-                    for (const lvc::In& x : in) { if (!(x.px > 0) || !dpLevelLiqName(x.name, x.src)) continue; const long long tk = (long long)std::llround(x.px / tick); const int dir = dpLevelLiqDir(x.name); bool have = false;
+                    for (const lvc::In& x : in) { if (!(x.px > 0) || dpSessPoc(x.name) || !dpLevelLiqName(x.name, x.src)) continue; const long long tk = (long long)std::llround(x.px / tick); const int dir = dpLevelLiqDir(x.name); bool have = false;
                         for (size_t q = 0; q < F.levelTicks.size(); ++q) { if (F.levelTicks[q] == tk && F.levelDirs[q] == dir) have = true; }
                         if (!have && F.levelTicks.size() < 64) { F.levelTicks.push_back(tk); F.levelDirs.push_back(dir); F.levelNames.push_back(x.name); } }
                     if (F.lastEventMs >= 0) F.evaluate(nowF, tick, dpFlexDir(), rth); }
@@ -2671,7 +2678,7 @@ void DealerProfile::flushLines(const Settings& S)
                         const std::map<long long, std::string>::const_iterator rn = cs.lf->rowNames.find((long long)std::llround(topq[k].px / tick) * 2 + (topq[k].bid ? 0 : 1)); if (rn == cs.lf->rowNames.end()) continue;
                         topq[k].names = rn->second; nd[k] = 0; for (const lvc::In& x : in) { if (x.name == rn->second && x.px > 0) topq[k].lvPx = x.px; } }
                     if (a1 > 0) {
-                        for (const lvc::In& x : in) { if (lpk::kindOf(x.name) == lpk::NONE || !(x.px > 0)) continue;
+                        for (const lvc::In& x : in) { if (lpk::kindOf(x.name) == lpk::NONE || !(x.px > 0) || dpSessPoc(x.name)) continue;
                             { bool own = false; for (const TopQ& q : topq) { if (q.extra && q.names == x.name) own = true; }
                               if (own) continue; }   // (2.65.0) this level has its own row
                             size_t best = topq.size();
@@ -2741,7 +2748,7 @@ void DealerProfile::flushLines(const Settings& S)
                     }
                 }
                 std::vector<lpk::Node> nn; for (const t10::Out& o : st) { lpk::Node x; x.px = o.px; x.lots = o.lots; x.bid = o.bid; x.rank = o.rank; nn.push_back(x); }
-                std::vector<lpk::Level> lv; for (const lvc::In& x : in) { lpk::Level L; L.px = x.px; L.name = x.name; L.kind = lpk::kindOf(x.name); if (L.kind != lpk::NONE) lv.push_back(L); }
+                std::vector<lpk::Level> lv; for (const lvc::In& x : in) { if (dpSessPoc(x.name)) continue; lpk::Level L; L.px = x.px; L.name = x.name; L.kind = lpk::kindOf(x.name); if (L.kind != lpk::NONE) lv.push_back(L); }
                 const std::vector<lpk::Pick> pk = lpk::pick(nn, lv, atr3);
                 cs.qBoard = (int)tin.size(); cs.qOff = 0; cs.qQuoting = 0; cs.qKingOff = 0; cs.qMovedMarks = 0; cs.bNodes = (int)tin.size(); cs.bExtras = 0; cs.bTop = 0; cs.bKing = 0;
                 for (const t10::Out& o : st) if (o.rank == 1) cs.bKing = o.lots;
@@ -2821,6 +2828,7 @@ void DealerProfile::flushLines(const Settings& S)
     auto lower = [](std::string a) { for (char& c : a) c = (char)std::tolower((unsigned char)c); return a; };
     auto chipCol = [&](const lvc::Chip& C, const PendLbl& P, bool& solid) -> COLOR {
         const std::string lt = lower(C.text);
+        if (dpSessPoc(C.text)) { solid = true; return (COLOR)(C.text == "VPoc" ? lln::C_VPOC : lln::C_LINE); }   // (3.2.0) the session chart's colours
         if (lt.find("wpoc") != std::string::npos) { solid = true; return C_CYANB; }   // (14:41 "wpoc should be bright")
         if (lt.find("dpoc") != std::string::npos) { solid = false; return C_CYAN; }   // (14:41 "dpoc should be cyan")
         if (C.fam == lvc::KEY) { solid = true; return fade(P.col, P.stale ? 0.45f : 0.0f); }
@@ -2950,7 +2958,7 @@ void DealerProfile::flushLines(const Settings& S)
     if (!cs.sym.empty()) {   // (2.93.0) the shown key badges for the other profiles (LRA_PFL_): name, true price, badge row; re-stamped every 2 s, on change at once
         std::vector<pfb::Level> pl;
         for (const BG& g : bgs) { if (!g.on || g.r >= rows.size() || rows[g.r].chips.empty() || pl.size() >= pfb::MAX_ITEMS) continue;
-            const lvc::Row& R = rows[g.r]; if (!std::isfinite(R.px)) continue;
+            const lvc::Row& R = rows[g.r]; if (!std::isfinite(R.px) || dpSessPoc(R.chips.front().text)) continue;
             std::string nm = R.chips.front().text; const size_t sp = nm.find(' '); if (sp != std::string::npos) nm = nm.substr(0, sp);
             pfb::Level q; q.name = nm; q.px = R.px; q.y = g.yb; pl.push_back(q); }
         const long long nm2 = dpNowMs(); std::string body; for (const pfb::Level& q : pl) body += q.name + "@" + pfb::num(q.px) + "@" + std::to_string(q.y) + ";";
@@ -2963,7 +2971,7 @@ void DealerProfile::flushLines(const Settings& S)
         const int x0 = (int)pane.left + 1, x1 = ((g_lcW > 0 || g_optW > 0 || g_lvW > 0) && gexW > 0 && !OPT_COLS) ? colAll.l + volW + lqzW - 1 : kL - 1; bool segInit = false; int segV0 = 0, segV1 = -1, segHw = 3; std::map<int, long long> segEnd;   // (2.64.0) the visible range, half a candle's width, the end times looked up this draw (was 2.60.0: every visible candle)
         for (const BG& g : bgs) {
             if (!g.on || x1 <= x0) continue;
-            if (g.faint) { ++cs.xlinesVwap; continue; }   // (2.70.0) a faint level (Asia / Open / DPoc) draws no line
+            if (g.faint || (g.r < rows.size() && !rows[g.r].chips.empty() && dpSessPoc(rows[g.r].chips.front().text))) { ++cs.xlinesVwap; continue; }   // (2.70.0) a faint level (Asia / Open / DPoc) draws no line
             const lvc::Row& R = rows[g.r]; bool onlyVw = !R.chips.empty(); for (const lvc::Chip& C : R.chips) if (C.text.compare(0, 4, "VWAP") != 0) onlyVw = false;
             if (onlyVw) { ++cs.xlinesVwap; continue; }
             bool onlyHt = !R.chips.empty(); int rs = 0; for (const lvc::Chip& C : R.chips) { std::string nm = C.text; for (char& ch : nm) if (ch == '\xB7') ch = '/'; if (!hsr::onlyHtf(nm)) onlyHt = false; if (!rs) rs = hsr::rsSide(nm); }   // (2.69.1) rs: the row carries R1 / R2 (+1) or S1 / S2 (-1)   // (2.66.0) a row that is only R1 / R2 / S1 / S2: lsCobSignal draws that line - no second one here (the liquidity stretches below still draw)
@@ -3131,7 +3139,7 @@ void DealerProfile::flushLines(const Settings& S)
     // for the MenthorQ Reader's liquidity section. Written once a minute, or on a change (at most every 5 s); atomic; small (<= ~20 rows).
     {   std::vector<DpLiqRow> lr;
         dpLiqMedians(cs.lpMedB, cs.lpMedA, cs.lpMedMs, mkt, cs.spb, dpNowMs());
-        for (const BG& g : bgs) { if (!g.on) continue; const lvc::Row& R = rows[g.r]; DpLiqRow x; x.px = R.px;
+        for (const BG& g : bgs) { if (!g.on || (g.r < rows.size() && !rows[g.r].chips.empty() && dpSessPoc(rows[g.r].chips.front().text))) continue; const lvc::Row& R = rows[g.r]; DpLiqRow x; x.px = R.px;
             for (size_t ci = 0; ci < R.chips.size(); ++ci) x.names += (ci ? "/" : "") + R.chips[ci].text;
             const int qi = (cs.qFromBoard && g.r < rowQ.size()) ? rowQ[g.r] : -1;
             if (qi >= 0 && (size_t)qi < topq.size()) { const TopQ& q = topq[(size_t)qi]; x.side = q.bid ? 1 : -1; x.lots = q.lots; x.rank = cs.rkHide ? 0 : q.rank; x.king = q.rank == 1 && cs.kOn && !cs.rkHide;   /* (2.52.2) */
@@ -3416,7 +3424,7 @@ void DealerProfile::postLevels(const std::vector<lvc::Row>& rows, const std::vec
     (void)rows; (void)shown; (void)in;
     std::vector<sb::Fact> v;
     for (size_t i = 0; i < pend.size() && v.size() < 190; ++i) {
-        const PendLbl& P = pend[i]; if (!std::isfinite(P.px)) continue;
+        const PendLbl& P = pend[i]; if (!std::isfinite(P.px) || dpSessPoc(P.name0)) continue;
         sb::Fact f; f.bar = (long long)time(nullptr); f.lo = f.hi = P.px; f.side = P.px < lastPx ? 1 : -1; f.val = 0;
         f.code = P.src == 0 ? 1 : 1000 + P.src; f.state = 1; f.proven = 1; v.push_back(f);
     }
@@ -3746,7 +3754,10 @@ void DealerProfile::columns(const RCT& pane, short axisR, bool hasDealer)
         if (!cs.sym.empty() && bb::bbGet(bb::key("LRA_LCW_", cs.sym, cs.spb, cs.chart), lc)) { const size_t b = lc.find('|'); long long ms = -1, w = 0;
             if (b != std::string::npos && bb::num(lc.substr(0, b), ms) && bb::num(lc.substr(b + 1), w) && now >= ms && now - ms <= 86400000LL && w >= 90 && w <= 240) g_lcW = (int)w; } }
     {   std::string q; if (cs.sym.empty() || !bb::bbGet(bb::key("LRA_LQR_", cs.sym, cs.spb, cs.chart), q)) q.clear();   // (3.0.0) the big orders resting, from lsLiquidityColumn
-        cs.rest = lvp::decRest(q, now, 86400000LL); g_lqIn = DP_LVP && cs.rest.on && !cs.lvpNoGrid ? lvp::LIQ_W : 0; }   // any age, as LRA_LCW_ (a quiet chart; the column clears it when removed); no MenthorQ grid = no Levels Profile, no room asked
+        cs.rest = lvp::decRest(q, now, 86400000LL);
+        cs.bookOn = false; if (mkt.empty()) cs.bookWhy = "no market"; else { cs.book.poll(dpFlexDir() + "LRA-BookRows-" + mkt + ".csv", mkt, now); cs.bookWhy = brw::whyNot(cs.book.f, cs.sym, ctNowSec()); cs.bookOn = cs.bookWhy.empty(); }   // (3.2.0)
+        if (cs.bookOn) { double a3 = cs.rest.atr > 0 ? cs.rest.atr : atr14() * (cs.spb > 0 && cs.spb != 180 ? std::sqrt(180.0 / (double)cs.spb) : 1.0); if (!(a3 > 0) || !std::isfinite(a3)) a3 = 0; cs.rest = brw::rest(cs.book.f, now, a3); }   // the same orders as the session chart's lines; without the file IRT's own, as before
+        g_lqIn = DP_LVP && cs.rest.on && !cs.lvpNoGrid ? lvp::LIQ_W : 0; }   // any age, as LRA_LCW_ (a quiet chart; the column clears it when removed); no MenthorQ grid = no Levels Profile, no room asked
     {   g_lvW = 0; std::string lv;   // (2.93.0) the Liquidity Profile's level strip: "<ms>|<width>", re-posted every second, fresh 10 s
         if (!cs.sym.empty() && bb::bbGet(bb::key("LRA_LVW_", cs.sym, cs.spb, cs.chart), lv)) { const size_t b = lv.find('|'); long long ms = -1, w = 0;
             if (b != std::string::npos && bb::num(lv.substr(0, b), ms) && bb::num(lv.substr(b + 1), w) && now >= ms && now - ms <= 86400000LL && w >= 60 && w <= 160) g_lvW = (int)w; } }   /* (review) any age, like the Options Profile: lsLiqProfile clears its entry when removed */
@@ -3866,6 +3877,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("3.1.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("3.2.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }

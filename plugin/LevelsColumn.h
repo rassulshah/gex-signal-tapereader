@@ -32,6 +32,7 @@ static const long long LMT_STALE_S = 20;  // the order file older than this = no
 struct In {                 // one level as the Dealer Profile found it (chart prices)
     double px = 0; std::string name; int src = 0;   // src 0 = key / volume levels (chart), 1 = MenthorQ, 2 = big unnamed gamma strike
     unsigned long col = 0; bool pick = false, stale = false;
+    bool own = false;       // (2026-12-27) its own row always: the last session's VPoc / LPoc never hide behind another name's "+"
     size_t idx = 0;         // back to the caller's own record (its odds, hover, ...)
 };
 struct Chip { int fam = KEY; std::string text; unsigned long col = 0; size_t member = 0; };
@@ -87,11 +88,11 @@ inline std::vector<Row> group(const std::vector<In>& in, double tick, double atr
     std::vector<size_t> ord; for (size_t i = 0; i < in.size(); ++i) if (std::isfinite(in[i].px) && in[i].px > 0 && !in[i].name.empty()) ord.push_back(i);
     std::stable_sort(ord.begin(), ord.end(), [&](size_t a, size_t b) { return in[a].px > in[b].px; });
     const double tol = mergeTol(tick, atr) + (tick > 0 ? tick * 1e-6 : 1e-9);
-    std::vector<Row> rows;
+    std::vector<Row> rows; long lastRow = -1;   // the newest row others may join (never an own one)
     for (size_t k = 0; k < ord.size(); ++k) {
         const size_t i = ord[k];
-        if (!rows.empty() && std::fabs(in[rows.back().members.front()].px - in[i].px) <= tol) rows.back().members.push_back(i);
-        else { Row r; r.members.push_back(i); rows.push_back(r); }
+        if (!in[i].own && lastRow >= 0 && std::fabs(in[rows[(size_t)lastRow].members.front()].px - in[i].px) <= tol) rows[(size_t)lastRow].members.push_back(i);
+        else { Row r; r.members.push_back(i); rows.push_back(r); if (!in[i].own) lastRow = (long)rows.size() - 1; }
     }
     for (size_t r = 0; r < rows.size(); ++r) {
         Row& R = rows[r];
