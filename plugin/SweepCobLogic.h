@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.30.0";   // 2.30.0 (2026-12-26, Rassul 19:01 CT with a gold chart "its messed up"): the words of the POC / LPoc / T1 / T2 lines never on a candle, a wave line, a badge or a block profile (clearWords); no clear place = the line alone
+static const char* const VERSION = "2.31.0";   // 2.31.0 (2026-12-26, Rassul 20:31 CT with a crude chart "the cbo wave has a poc but no lpoc"): an LPoc whose orders were pulled keeps its line up to the candle that saw them gone (before, the whole line went), and no LPoc comes after price passed the wave's origin (20:39 CT "where is this purple line coming from ?")
+// was: 2.30.0 (2026-12-26, Rassul 19:01 CT with a gold chart "its messed up"): the words of the POC / LPoc / T1 / T2 lines never on a candle, a wave line, a badge or a block profile (clearWords); no clear place = the line alone
 // was static const char* const VERSION = "2.29.0";   // 2.29.0 (2026-12-26, the review Rassul asked for at 16:23 CT): RangeRLogic 1.8.1, the late POCs from draw too, the POC / LPoc lines never over the Options Profile's columns
 // was static const char* const VERSION = "2.28.0";   // 2.28.0 (Rassul 2026-12-26 14:52 CT "now lets also add the target liquidity also", 14:59 "two target liquidity 1 should be nearby and the other shoudl be up to 1.68", 15:02 "make the tgt liquidity blue and on the left , where the lie nsarts it can say T1  and for the second trarget it can say T2"): each profiled wave's two TARGET lines, blue: T1 = the price with the most big orders resting past the wave's end up to its 1.27 extension, T2 past that up to the 1.68
 // was static const char* const VERSION = "2.27.0";   // 2.27.0 (Rassul 2026-12-26 13:30 - 13:31 CT "the barpoc is being showin on the rs block at the top", "it is also being shows over the net gext and the options profile sections"): the 3-minute price chart draws each candle's own POC itself (a white dash, as his IRT indicator MaxPriceVol) - only on the candles, never over the RS box, the Options Profile's columns, the calendar or the HOD / LOD table; scrolled back, no line runs into the columns on the right
@@ -2326,14 +2327,25 @@ inline bool decLw(const std::string& s, long long nowMs, long long maxAgeMs, LwM
             H.push_back(p); if (H.size() > 200) { out.clear(); why = "history too long"; return false; } } }
     return true; }
 inline LwPt lwAt(const std::vector<LwPt>& H, long long t) { LwPt v; for (const LwPt& q : H) { if (q.t > t) break; v = q; } return v; }
+// (2.31.0, Rassul 2026-12-26 with two crude pictures) 20:31 CT "the cbo wave has a poc but no lpoc" (9:00-9:39: 20 lots at 80.70 rested 9:25 to 9:50, then were pulled, nothing else rested in that
+// half, so the whole line went): when nothing rests there any more, the last price that held the LPoc for LP_STAY candle closes or more after the wave ended keeps its line, up to the candle that
+// saw it gone (why 4). 20:39 CT "where is this purple line coming from ?" (the 9:57-10:06 down wave, passed at 10:18, got 25 lots placed at 10:29): the look ends when a candle trades past the
+// wave's origin - no order placed later belongs to that wave
+static const int LP_STAY = 3;
 inline void waveLp(const Engine& D, WavePoc& P, const LwMap& M, const std::vector<double>& atr) {
     P.lpPx = 0; P.lpLots = 0; P.lpEnd = -1; P.lpWhy = 0; if (P.e < 0 || P.e >= (int)D.B.size() || D.htf()) return;
     const auto it = M.find(std::make_pair(P.ts, P.te)); if (it == M.end() || it->second.empty()) return; const std::vector<LwPt>& H = it->second;
     const long long t0 = D.B[(size_t)P.e].t; const auto set = [&P](const LwPt& q) { P.lpPx = q.px; P.lpLots = q.lots; };
-    for (size_t j = (size_t)P.e + 1; j < D.B.size(); ++j) { const Bar& b = D.B[j]; const double a = j - 1 < atr.size() ? atr[j - 1] : 0; const LwPt L = lwAt(H, D.B[j - 1].t);   // what rested there as the candle before closed
-        if (L.px > 0 && (P.dir > 0 ? b.l <= L.px + WP_TOUCH_ATR * a : b.h >= L.px - WP_TOUCH_ATR * a)) { set(L); P.lpEnd = (int)j; P.lpWhy = 1; return; }
-        if (b.t - t0 >= WP_MAX_S) { set(lwAt(H, b.t)); P.lpEnd = (int)j; P.lpWhy = 3; return; } }
-    set(lwAt(H, D.B.back().t)); }
+    LwPt run, kept; int held = 0, keptEnd = -1;   // the price now and for how many closes; the last one that stayed, and the candle that saw it gone
+    const auto see = [&](int j) { const LwPt v = lwAt(H, D.B[(size_t)j].t); if (v.px > 0 && v.px == run.px) { ++held; run = v; return; } if (run.px > 0 && held >= LP_STAY) { kept = run; keptEnd = j; } run = v; held = v.px > 0 ? 1 : 0; };
+    const auto stay = [&]() { if (keptEnd < 0) return; set(kept); P.lpEnd = keptEnd; P.lpWhy = 4; };
+    see(P.e);
+    for (int j = P.e + 1; j < (int)D.B.size(); ++j) { const Bar& b = D.B[(size_t)j]; const double a = (size_t)j - 1 < atr.size() ? atr[(size_t)j - 1] : 0; const LwPt L = run;   // what rested there as the candle before closed
+        if (L.px > 0 && (P.dir > 0 ? b.l <= L.px + WP_TOUCH_ATR * a : b.h >= L.px - WP_TOUCH_ATR * a)) { set(L); P.lpEnd = j; P.lpWhy = 1; return; }
+        if (P.dir > 0 ? b.l < P.org : b.h > P.org) { stay(); return; }
+        see(j);
+        if (b.t - t0 >= WP_MAX_S) { if (run.px > 0) { set(run); P.lpEnd = j; P.lpWhy = 3; } else stay(); return; } }
+    if (run.px > 0) set(run); else stay(); }
 // (2.28.0) the target lines T1 (k 0) / T2 (k 1): the LPoc line's rule on the other side - it ends at the first later candle that comes within 0.2 ATR(13) of the
 // target of the candle BEFORE, or 1 hour after the wave; until then it follows the target
 inline void waveTg(const Engine& D, WavePoc& P, const LwMap& M, const std::vector<double>& atr, int k) {

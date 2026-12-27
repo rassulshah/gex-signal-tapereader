@@ -56,7 +56,7 @@
 #define BPT_SEP "/"
 #endif
 
-#define BPT_VERSION "1.4.1"   // (1.4.1, the review Rassul asked for 2026-12-26 16:23 CT) lines and labels end at the last candle on the screen when scrolled back, and start right of the Options Profile's columns
+#define BPT_VERSION "1.4.2"   // (1.4.2, Rassul 2026-12-26 20:31 CT) SweepCobLogic 2.31.0: an LPoc whose orders were pulled keeps its line up to that candle, none comes after price passed the origin; (1.4.1, the review Rassul asked for 2026-12-26 16:23 CT) lines and labels end at the last candle on the screen when scrolled back, and start right of the Options Profile's columns
 // was #define BPT_VERSION "1.4.0"   // (1.4.0) (Rassul 2026-12-26 14:52 CT "now lets also add the target liquidity also", 14:59 "two target liquidity 1 should be nearby and the other shoudl be up to 1.68", 15:02 "make the tgt liquidity blue and on the left , where the lie nsarts it can say T1  and for the second trarget it can say T2"): each drawn profile's target lines T1 / T2 too
 // was #define BPT_VERSION "1.3.0"   // (1.3.0, Rassul 2026-12-26 13:29 CT "i also want you to update the block profile tool  to also show the lpoc as well") on a 3-minute chart each drawn profile's LPoc line, purple: the price with the most big orders resting, past the 50% up to point 1; it ends at the first candle that reaches it, as the POC line
 // was #define BPT_VERSION "1.2.3"   // (1.2.3, 2026-12-09 10:12 CT: the dragged handle takes the candle under the mouse x - IRT keeps the press candle on mouse-up)
@@ -496,6 +496,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE | DRAWING_TOOL);
     p->setDescription("LRA Block Profile - a drawing tool: drag from point 1 to point 2; 12 boxes of the volume traded between the two prices, green / red at 1.5x+ the average box, cyan at a 1.9x+ jump, P with its line, and on a 3-minute chart the LPoc (the most big orders resting past the 50%) with its purple line and the targets T1 / T2 (the most big orders resting past point 2, up to 1.27 and 1.68 of the move) in blue. Drag a handle to move a point, Shift+click a handle to delete. Add once to the price pane.");
-    p->setVersion("1.4.1");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
+    p->setVersion("1.4.2");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
     return p;
 }
