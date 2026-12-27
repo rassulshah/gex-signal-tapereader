@@ -5,7 +5,7 @@
 // maybe closed so can you just pull it instead", 12:40 "starting the purple liquidity based on the prior day , so they all have a ssymentrical starting
 // point", 12:43 "connect the name right next to the purpole line and put the amount on top of the purpole line" (mockup crude_liquidity_amount_on_top.html).
 // WHO WORKS THEM OUT: the bridge (analytics\lra\liq_lines.py has the rule) from every order of the exchange feed, IRT open or not; it writes
-//   lsFlexLevels\LRA-LiqLines-<MKT>.csv  "LLN1|<market>|<contract>|<session start>|<data to>|<state>|<zone>" then "L|<1 bid / 0 offer>|<price>|<lots>|<name>|
+//   lsFlexLevels\LRA-RestLines-<MKT>.csv  "LLN1|<market>|<contract>|<session start>|<data to>|<state>|<zone>" then "L|<1 bid / 0 offer>|<price>|<lots>|<name>|
 //   <from>|<to>|<rest / swept / pulled>" a line, "END|<lines>" (a file without its END is not used). Times: Central seconds (days x 86400 + second of day).
 // THE SESSION CHART (13:21 "2 target liquidity and i pullback liqudity", 13:24 "adabpted o the the session bars", 13:28 "look for liqudity above the completed session and instead of saying T1
 //   actaully mention the level name", 13:31 "2 external liquidty above and below the prior sessions in the two ranges and then look for the vpoc and lpo inside", 13:35 "at or deepter than 50%

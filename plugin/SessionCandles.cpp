@@ -5,7 +5,7 @@
  *  1.7.0 (Rassul 2026-12-27 11:52-12:43 CT, mockup crude_liquidity_amount_on_top.html): THE LIQUIDITY LINES - the big stacks of resting orders near today's
  *  key levels as purple lines across the session's candles, all from the prior day's end, the level's name touching the start and the lots on top of the
  *  line ("ALO", "39"); swept = a white dot on the candle that reached it, pulled = an X, still resting = to the last candle. Worked out by the bridge from the
- *  exchange's orders (analytics\lra\liq_lines.py -> lsFlexLevels\LRA-LiqLines-<MKT>.csv, LiqLines.h), so IRT need not be open overnight. While they are drawn
+ *  exchange's orders (analytics\lra\liq_lines.py -> lsFlexLevels\LRA-RestLines-<MKT>.csv, LiqLines.h), so IRT need not be open overnight. While they are drawn
  *  the old liquidity words and zones (1.1.0-1.5.0) are not. The margin code of 1.6.0 is gone.
  *
  *  1.6.0 (Rassul 2026-12-26 12:02 CT "why is there so much black space between the candle and the end of the chart ?", 18:40 "go with empty space"): in a

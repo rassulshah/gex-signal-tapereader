@@ -14,7 +14,7 @@
  *  crude_liquidity_amount_on_top.html): THE LIQUIDITY LINES on the 240- / 180-minute chart - the big stacks of resting orders near today's key levels as purple
  *  lines across the session, all from the prior day's end, the level's name touching the start and the lots on top of the line; swept = a white dot on the
  *  candle that reached it, pulled = an X, still resting = to the last candle. Worked out by the bridge from the exchange's orders (analytics\lra\liq_lines.py ->
- *  lsFlexLevels\LRA-LiqLines-<MKT>.csv, LiqLines.h); drawn under the letters. The BO / BD / Tst / SP / UT letters are as in 1.2.0.
+ *  lsFlexLevels\LRA-RestLines-<MKT>.csv, LiqLines.h); drawn under the letters. The BO / BD / Tst / SP / UT letters are as in 1.2.0.
  *  FILE   lsFlexLevels\Bo3h.status-<MKT>-<spb>.txt   version, counts, drawn, the lines
  ********************************************************************************/
 #ifndef NOMINMAX
@@ -185,7 +185,7 @@ void Bo3h::pump() {
     if (!identify(*S)) return;
     try { feed(*S); } catch (...) { S->marks.clear(); S->n = -1; }
     if (b3h::onChart(S->spb)) { try {   // (1.3.0)
-        const std::string d = b3Flex(); const bool ch = !d.empty() && S->liq.poll(d + B3_SEP "LRA-LiqLines-" + mkey::norm(S->mkt) + ".csv", mkey::norm(S->mkt), b3Ms());
+        const std::string d = b3Flex(); const bool ch = !d.empty() && S->liq.poll(d + B3_SEP "LRA-RestLines-" + mkey::norm(S->mkt) + ".csv", mkey::norm(S->mkt), b3Ms());
         candles(*S); if (ch) invalidateChart(false); } catch (...) { S->last.clear(); } }
     status(*S, b3Ms());
 }
