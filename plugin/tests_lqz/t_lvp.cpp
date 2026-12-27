@@ -48,26 +48,30 @@ int main() {
     CHECK(countText(o, "V>OI") == 0 && o.voi == 0, "(2026-12-22 15:58) no V>OI tag");
     {   lvp::In b = in; b.R = b.L + 280; const lvp::Out q = lvp::layout(b, lv, yOf, tw);
         CHECK(textAt(q, "PS AsiaHI 7400 5.0x \xB7 10.50 pts", 64, 3), "(1.1.0) the read on top names the PS: its key level, strike, ratio, distance");
-        CHECK(textAt(o, "PS AsiaHI 5.0x \xB7 10.50 pts", 64, 3), "(1.1.0) ... a line too long for the column drops the strike, never the level or the ratio");
+        CHECK(textAt(o, "PS AsiaHI 7400 5.0x \xB7 10.50 pts", 64, 3) || textAt(o, "PS AsiaHI 7400 5.0x \xB7 10.50", 64, 3), "(1.4.0) a line too long for the column loses \"pts\" first");
+        { lvp::In c = in; c.R = c.L + 194; const lvp::Out z = lvp::layout(c, lv, yOf, tw); bool out = false; for (const lvp::Item& it : z.items) if (it.k == 1 && it.t < 70 && it.align == 0 && it.l + tw(it.s, it.fs, it.bold) > c.R - 5) out = true; CHECK(z.ok && !out && z.ps == 1, "(1.4.0) 194 px: every line of the read on top inside the column"); }
         b.ps.vol = b.ps.oi + 1; const lvp::Out v = lvp::layout(b, lv, yOf, tw); CHECK(v.voi == 1 && countText(v, "V>OI") == 0, "today beats the open interest at the PS: counted for the status file, not drawn"); }
     CHECK(textAt(o, "CR 7450 3.0x \xB7 39.50 pts", 45, 3) && textAt(o, "CR 7450 3.0x \xB7 39.50 pts", 45, 3)->col == lvp::C_CALL && countText(o, "CR") == 0, "(1.1.0) ... and the CR, although 7450 is off screen (no badge) and no key level is near it; (1.2.1, 2026-12-24 08:21 CT) resistance on the first line, support under it");
     {   int mv = 0, mo = 0, mg = 0; for (const lvp::Item& it : o.items) if (it.k == 1) { mv += it.s == "mV" || it.s == "mV,OI"; mo += it.s == "mOI" || it.s == "mV,OI"; mg += it.s == "mG"; }
-        CHECK(mv == 2 && o.mv == 2 && mo == 2 && mg == 0 && o.mg == 0, "one mV and one mOI a side (puts below, calls above), (1.2.2) no mG");
+        int wv = 0, wo = 0; { long a[4] = { -1, -1, -1, -1 }; const double lm = in.last - in.off; for (size_t i = 0; i < G.k.size(); ++i) { const bool b = G.k[i] <= lm; const double v = b ? G.put[i] : G.vol[i] - G.put[i], u = b ? G.oiP[i] : G.oiC[i]; long &p = a[b ? 0 : 1], &q = a[b ? 2 : 3];
+            const auto V = [&](long z) { return b ? G.put[(size_t)z] : G.vol[(size_t)z] - G.put[(size_t)z]; }; const auto U = [&](long z) { return b ? G.oiP[(size_t)z] : G.oiC[(size_t)z]; }; if (v > 0 && (p < 0 || v > V(p))) p = (long)i; if (u > 0 && (q < 0 || u > U(q))) q = (long)i; }
+            const auto vis = [&](long z) { if (z < 0) return 0; const int y = yOf(G.k[(size_t)z] + in.off); return y - 14 >= o.bandTop && y + 22 <= o.bandBot ? 1 : 0; }; wv = vis(a[0]) + vis(a[1]); wo = vis(a[2]) + vis(a[3]); std::printf("  the biggest of the whole grid: volume %g / %g, open interest %g / %g; on screen %d and %d\n", G.k[(size_t)a[0]], G.k[(size_t)a[1]], G.k[(size_t)a[2]], G.k[(size_t)a[3]], wv, wo); }
+        CHECK(o.mv == wv && o.moi == wo && mg == 0 && o.mg == 0 && countText(o, "mV,OI") == 0, "(1.4.0) mV / mOI only on the biggest strikes of the whole grid, and only when they are on the screen"); (void)mv; (void)mo;
         kol::Grid g0 = G; g0.gex.clear(); lvp::In b = in; b.G = &g0; const lvp::Out q = lvp::layout(b, lv, yOf, tw); CHECK(q.ok && q.mg == 0 && countText(q, "mG") == 0, "no gamma row in the file: no mG"); }
     {   kol::Grid gg = G; gg.gex.assign(gg.k.size(), 1000); size_t at = 0; for (size_t i = 0; i < gg.k.size(); ++i) if (std::fabs(gg.k[i] - 7415) < 1e-9) at = i; gg.gex[at] = -9e6; gg.gex[0] = 5e9;
         lvp::In b = in; b.G = &gg; const lvp::Out q = lvp::layout(b, lv, yOf, tw); int mg = 0; for (const lvp::Item& it : q.items) mg += it.k == 1 && it.s == "mG";
         CHECK(mg == 0 && q.mg == 0, "(1.2.2) a gamma row in the file: no mG tag");
         gg.gex.pop_back(); const lvp::Out q2 = lvp::layout(b, lv, yOf, tw); CHECK(q2.ok && q2.mg == 0, "a gamma row of the wrong length: no mG"); }
-    CHECK((textAt(o, "mOI", yOf(7400), 8) || textAt(o, "mV,OI", yOf(7400), 8)) && o.moi == 2, "mOI: 7400 (puts, 22,818 OI) and the biggest call OI above price");
+    { kol::Grid c = G; size_t a = 0; for (size_t i = 0; i < c.k.size(); ++i) if (std::fabs(c.k[i] - 7400) < 1e-9) a = i; c.put[a] = c.oiP[a] = 1e7; c.vol[a] = 1.2e7; lvp::In b = in; b.G = &c; const lvp::Out q = lvp::layout(b, lv, yOf, tw); CHECK(textAt(q, "mV", yOf(7400) - 6) && textAt(q, "OI", yOf(7400) + 7) && textAt(q, "mV", yOf(7400) - 6)->l == textAt(q, "OI", yOf(7400) + 7)->l, "(1.4.0) both on one strike: mV over OI"); }
     // names: the PS owner first on its row, every level on a row, no overlap, inside the names area
     std::map<std::string, lvp::Pos> P; for (size_t i = 0; i < lv.size(); ++i) P[lv[i].name] = o.pos[i];
-    CHECK(P["AsiaHI"].on && P["CR+"].on && P["AsiaHI"].y == yOf(7400) && P["AsiaHI"].x < P["CR+"].x, "7400 row: AsiaHI (the PS owner) then CR+");
-    CHECK(P["PHH"].on && P["Open"].on && P["Open"].y == yOf(7415) && P["PHH"].y == yOf(7415), "7415 row: Open and PHH (both 2.25 from it)");
-    CHECK(P["PHH"].x < P["Open"].x, "no owner: equally near, the higher first");
+    CHECK(P["AsiaHI"].on && P["CR+"].on && P["AsiaHI"].x == P["CR+"].x && std::abs(P["AsiaHI"].y - P["CR+"].y) == in.bh && P["AsiaHI"].y + P["CR+"].y == 2 * yOf(7400), "(1.4.0) 7400 row: AsiaHI and CR+, one over the other");
+    CHECK(P["PHH"].on && P["Open"].on && P["PHH"].y == yOf(7415) - in.bh / 2 && P["Open"].y == yOf(7415) + in.bh / 2, "(1.4.0) 7415 row: PHH over Open (the higher price on top)");
+    CHECK(P["PHH"].x == P["Open"].x, "at the same left edge");
     CHECK(P["G2"].y == yOf(7410) && P["PHL"].y == yOf(7405) && P["LonLO"].y == yOf(7390) && P["ONH+"].y == yOf(7420) && P["PFH+"].y == yOf(7385), "each level on its nearest strike row (no PS / CR strike now)");
-    CHECK(P["AsiaHI"].x < P["CR+"].x && P["CR+"].tickX == in.L + 4, "a key level before a gamma outline; every tick ends at the row's first badge");
+    CHECK(P["AsiaHI"].tickX == in.L + 4 && P["CR+"].tickX == in.L + 4, "a key level before a gamma outline; every tick ends at the row's first badge");
     bool allOn = true, inside = true, overl = false;
-    for (size_t i = 0; i < lv.size(); ++i) { const lvp::Pos& a = o.pos[i]; if (!a.on) allOn = false; if (a.x < in.L + 4 || a.x + a.w > in.L + 127 - 4) inside = false;
+    for (size_t i = 0; i < lv.size(); ++i) { const lvp::Pos& a = o.pos[i]; if (!a.on) allOn = false; if (a.x < in.L + 4 || a.x + a.w > in.L + 4 + lvp::NAME_W) inside = false;
         for (size_t j = i + 1; j < lv.size(); ++j) { const lvp::Pos& b = o.pos[j]; if (a.on && b.on && std::abs(a.y - b.y) < in.bh && a.x < b.x + b.w && b.x < a.x + a.w) overl = true; } }
     CHECK(allOn && inside && !overl && o.hidden == 0 && o.moved == 0, "all 9 names shown, inside the names area, none overlapping");
     // geometry: bars anchored at R - 6 pointing left, never past the amount; everything inside the column
@@ -78,7 +82,7 @@ int main() {
     CHECK(barsRight && inCol, "bars end at the right edge - 6, nothing outside the column");
     {   int sumC = 0, sumP = 0; for (const lvp::Item& it : o.items) if (it.k == 0 && it.t > 60 && std::abs(it.b - (yOf(7400) - 1)) <= 1) sumC += it.r - it.l;
         for (const lvp::Item& it : o.items) if (it.k == 0 && it.t > 60 && std::abs(it.t - (yOf(7400) + 1)) <= 1) sumP += it.r - it.l;
-        CHECK(sumP >= 43 && sumP <= 44 && sumC >= 41 && sumC <= 44, "7400: the puts bar is the full scale (31.6k), calls 30.6k a little shorter"); }
+        CHECK(sumP >= lvp::BAR_W - 1 && sumP <= lvp::BAR_W && sumC >= lvp::BAR_W - 4 && sumC <= lvp::BAR_W, "7400: the puts bar is the full scale (31.6k), calls 30.6k a little shorter"); }
     {   bool okOrder = true; for (const lvp::Item& it : o.items) if (it.k == 0 && it.fill == lvp::C_CALL && it.t > 60 && it.b - it.t <= lvp::BAR_H) { bool hasOi = false;
             for (const lvp::Item& d : o.items) if (d.k == 0 && d.fill == lvp::C_CALL_OI && d.t == it.t && d.l == it.r) hasOi = true;
             if (it.r - it.l > 0 && !hasOi && it.r != in.R - 6) okOrder = false; }
@@ -103,8 +107,8 @@ int main() {
         CHECK(q.ok && q.gap < 14, "zoomed out: rows under 14 px apart");
         CHECK(countText(q, "10.0x") == 0 && q.rowsText < q.rows, "no ratio under the badge; plain rows lose their text");
         bool ov = false; for (size_t i = 0; i < l2.size(); ++i) for (size_t j = i + 1; j < l2.size(); ++j) { const lvp::Pos& a = q.pos[i]; const lvp::Pos& b = q.pos[j];
-            if (a.on && b.on && std::abs(a.y - b.y) < d.bh && a.x < b.x + b.w && b.x < a.x + a.w) ov = true; }
-        CHECK(!ov && q.moved > 0, "the name badges stack (moved) and never overlap"); }
+            if (a.on && b.on && !a.merged && !b.merged && std::abs(a.y - b.y) < d.bh && a.x < b.x + b.w && b.x < a.x + a.w) ov = true; }
+        { int on = 0; for (size_t i = 0; i < l2.size(); ++i) on += q.pos[i].on; std::printf("  zoomed out: %d of %d names on or in a +, hidden %d\n", on, (int)l2.size(), q.hidden); for (size_t i = 0; i < l2.size(); ++i) if (!q.pos[i].on) std::printf("   off: %s %.2f\n", l2[i].name.c_str(), l2[i].px); CHECK(!ov && on == (int)l2.size(), "(1.4.0) no name overlaps, every level drawn or in a \"+\""); } }
     // edge-marker rows reserve the band
     {   lvp::In e = in; e.upRows = 1; e.dnRows = 1; const lvp::Out q = lvp::layout(e, lv, yOf, tw);
         CHECK(q.bandTop == o.bandTop + 18 && q.bandBot == in.bot - 18 && q.upY < q.bandTop && q.dnY > q.bandBot, "one marker row each side, under the header lines"); }
@@ -140,7 +144,7 @@ int main() {
     // (review minors) no zero-width box; the ratio / tags inside the band
     {   bool zero = false, outB = false; for (const lvp::Item& it : o.items) { if (it.k == 0 && it.t > 60 && it.r <= it.l) zero = true; if (it.k == 1 && it.t > o.bandTop - 10 && (it.t + 7 > o.bandBot || it.t - 7 < o.bandTop)) outB = true; }
         CHECK(!zero && !outB, "no zero-width bar; every row text inside the band"); }
-    {   lvp::In b = in; b.R = b.L + 210; CHECK(lvp::layout(b, lv, yOf, tw).why == "column too narrow", "(review 1.2) a 210 px column: the old badges"); }
+    {   lvp::In b = in; b.R = b.L + 159; CHECK(lvp::layout(b, lv, yOf, tw).why == "column too narrow", "a 159 px column: the old badges"); }
     CHECK(lvp::shortName("PFH/PDH/VAH/PWH", false) == "PFH+" && lvp::shortName("LonLO", true) == "LonLO+" && lvp::shortName("AsiaHI", false) == "AsiaHI", "badge names");
     CHECK(lvp::ratioText(9.95) == "10.0x" && lvp::ratioText(1.449) == "1.4x", "texts");
     // (1.1.0) both walls on screen: exactly one PS and one CR badge, whatever the key levels; a long name never leaves the column
@@ -157,9 +161,9 @@ int main() {
         auto tws = [](const std::string& t, int, bool) { double w = 0; for (char c : t) w += c == '.' || c == ',' ? 3.5 : c == 'I' ? 4 : c >= '0' && c <= '9' ? 7 : c == 'm' || c == 'M' ? 10 : c == 'O' ? 9 : 8; return (int)std::ceil(w); };
         auto yS = [](double p) { return (int)std::lround(90 + (7404 - p) / 56 * 620); };
         lvp::In b = in; b.G = &gs; b.off = 0; b.last = 7390; b.head.clear(); const kol::Walls w = kol::walls(gs, {}, 7390); b.ps = w.ps.c; b.cr = w.cr.c;
-        for (int W : { 224, 250, 280, 330 }) { b.R = b.L + W; const lvp::Out q = lvp::layout(b, std::vector<lvp::Lvl>(), yS, tws); int bad = 0, tags = 0, barL = b.R; for (const lvp::Item& a : q.items) if (a.k == 0 && a.t > 60 && a.b - a.t <= lvp::BAR_H) barL = std::min(barL, a.l);
-            for (const lvp::Item& a : q.items) if (a.k == 1 && a.align == 0 && (a.s == "mV" || a.s == "mV,OI" || a.s == "mOI" || a.s == "mG")) { ++tags; if (a.l + 4 + tws(a.s, 10, false) + 2 > barL) { ++bad; std::printf("  W %d tag %s l %d barL %d R %d\n", W, a.s.c_str(), a.l, barL, b.R); } }   // IRT draws left text about 4 px further right
-            CHECK(q.ok && tags >= 2 && q.mv == 2 && q.mg == 0 && q.moi == 2 && bad == 0, "no tag touches the bars"); } }
+        for (int W : { 194, 224, 250, 330 }) { b.R = b.L + W; const lvp::Out q = lvp::layout(b, std::vector<lvp::Lvl>(), yS, tws); int bad = 0, tags = 0, barL = b.R; for (const lvp::Item& a : q.items) if (a.k == 0 && a.t > 60 && a.b - a.t <= lvp::BAR_H) barL = std::min(barL, a.l);
+            for (const lvp::Item& a : q.items) if (a.k == 1 && a.align == 0 && (a.s == "mV" || a.s == "mV,OI" || a.s == "OI" || a.s == "mOI" || a.s == "mG")) { ++tags; if (a.l + 4 + tws(a.s, 10, false) + 2 > barL) { ++bad; std::printf("  W %d tag %s l %d barL %d R %d\n", W, a.s.c_str(), a.l, barL, b.R); } }   // IRT draws left text about 4 px further right
+            CHECK(q.ok && tags == 2 && q.mv == 1 && q.mg == 0 && q.moi == 1 && bad == 0, "no tag touches the bars"); } }
     std::printf("t_lvp: %d pass, %d fail\n", pass, fail);
     return fail ? 1 : 0;
 }

@@ -74,7 +74,7 @@ inline ComboScene layoutCombo(const Engine& E, const std::vector<Wave>& waves, l
     const unsigned long upLive = 0x15803D, downLive = 0xB91C1C, white = 0xFFFFFF;
     const int TH = v.textH, H = v.b - v.t;
     const int top = v.t + TH + 4, bot = v.b - 2;
-    const bool showRatio = H >= 70, showCount = H >= 50;
+    const bool showRatio = H >= 50, showCount = H >= 50;   // (3.8.1, Rassul 2026-12-26 19:01 CT "its messed up", the gold chart: a 66 px pane had no ratios) was 70 for the ratio; its row is kept free above the tallest block
     const int nB = (int)E.B.size();
     const double half = std::max(0.5, v.bw * 0.5);
     auto volAt = [&](int i) { return i < nB ? (double)E.B[(size_t)i].vol : (double)formVol; };   // the forming bar = index nB
@@ -137,7 +137,7 @@ inline ComboScene layoutCombo(const Engine& E, const std::vector<Wave>& waves, l
                     int x0 = ci(xm - tw / 2.0); x0 = std::max(v.l + 1, std::min(x0, v.r - 1 - tw));
                     Prim p; p.k = Prim::TEXT; p.x0 = x0; p.x1 = x0 + tw; p.y1 = std::max(yPeak - 1, top + TH); p.y0 = p.y1 - TH; p.col = std::floor(Vr * 10 + 0.5) / 10 >= wvs::BRIGHT_VX - 1e-9 ? white : 0x9CA3AFUL; p.text = t;
                     bool clash = false; for (const Prim& q : rlab) if (p.x0 <= q.x1 + 2 && q.x0 <= p.x1 + 2 && p.y0 < q.y1 && q.y0 < p.y1) { clash = true; break; }
-                    if (!clash) { over.push_back(p); rlab.push_back(p); ++S.ratios; rp = p; hasRp = true; } }
+                    if (!clash) { rlab.push_back(p); rp = p; hasRp = true; } }   // (3.8.1) drawn at the end, where no count or tag stands
             }
             if (keyW && w.e <= v.last && showCount && w.cnt > 0) {
                 // (2.1.1, Rassul 2026-11-03) the count INSIDE the wave: centred on the wave's second-to-last bar, just below that bar's top,
@@ -151,7 +151,7 @@ inline ComboScene layoutCombo(const Engine& E, const std::vector<Wave>& waves, l
                 p.y0 = yK + COUNT_PAD; p.y1 = p.y0 + TH;
                 if (p.y1 > bot - 1) {   // too short: just above the bar's top
                     inside = false; p.y1 = yK - 1; p.y0 = p.y1 - TH;
-                    if (hasRp && p.x0 <= rp.x1 + 1 && rp.x0 <= p.x1 + 1 && p.y0 <= rp.y1 && rp.y0 <= p.y1) { p.y1 = rp.y0 - 1; p.y0 = p.y1 - TH; }   // above the ratio label
+                    if (hasRp && p.x0 <= rp.x1 + 1 && rp.x0 <= p.x1 + 1 && p.y0 <= rp.y1 && rp.y0 <= p.y1) { if (rp.y0 - 1 - TH >= top) { p.y1 = rp.y0 - 1; p.y0 = p.y1 - TH; } }   // above the ratio label; (3.8.1) no room there = in its place (the ratio goes)
                     if (p.y0 < top) ok = false;
                 }
                 if (ok) {
@@ -199,6 +199,8 @@ inline ComboScene layoutCombo(const Engine& E, const std::vector<Wave>& waves, l
             ++lvl;
         }
     }
+    {   std::vector<Prim> rs; for (const Prim& r : rlab) { bool hit = false; for (const Prim& q : over) if (r.x0 < q.x1 && q.x0 < r.x1 && r.y0 < q.y1 && q.y0 < r.y1) { hit = true; break; } if (!hit) rs.push_back(r); }   // (3.8.1 review) a count or a Cob / Lvp tag keeps its place, the ratio under it is left out
+        S.ratios = (int)rs.size(); S.p.insert(S.p.end(), rs.begin(), rs.end()); }
     S.p.insert(S.p.end(), over.begin(), over.end());
     bool boxed = false;
     if (xon) {   // (3.1.0, Rassul 2026-11-17 06:07-07:02 CT; mockup claude.ai/artifact/3GEqJ61mb24wNyuSvNz2JM) THE WAVE READ, right of the last candle, no frame and

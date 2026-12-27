@@ -1,6 +1,9 @@
-// OptGexLogic.h 1.4.0 (2026-12-26, lsOptionsProfile 3.16.0: as MenthorQ's Net GEX page; 1.3.1, 2026-12-25, lsOptionsProfile 3.10.1: per 5 points on ES, 10 on NQ; 1.3.0, lsOptionsProfile 3.10.0: ES / NQ in contracts of the future; 1.2.0, 2026-12-24, lsOptionsProfile 3.9.0: every market has the column; 1.1.0, lsOptionsProfile 3.8.1: stays on after the close with MenthorQ's last reading, Rassul 17:46 / 17:48 CT "ok lets add this"; 1.0.0: lsOptionsProfile 3.8.0): the "GEX" column behind the volume bars of the ES Options Profile - the market makers' net GEX at every SPX strike.
+// OptGexLogic.h 1.5.0 (2026-12-26, lsOptionsProfile 3.17.0: every bar starts at the left and points to price; 1.4.0, lsOptionsProfile 3.16.0: as MenthorQ's Net GEX page; 1.3.1, 2026-12-25, lsOptionsProfile 3.10.1: per 5 points on ES, 10 on NQ; 1.3.0, lsOptionsProfile 3.10.0: ES / NQ in contracts of the future; 1.2.0, 2026-12-24, lsOptionsProfile 3.9.0: every market has the column; 1.1.0, lsOptionsProfile 3.8.1: stays on after the close with MenthorQ's last reading, Rassul 17:46 / 17:48 CT "ok lets add this"; 1.0.0: lsOptionsProfile 3.8.0): the "GEX" column behind the volume bars of the ES Options Profile - the market makers' net GEX at every SPX strike.
 // Rassul 2026-12-24: 16:44 CT "now for spx i wnat to create a secone column behingd the bars that have net gex and net vex for the level", "use the prism mm model"; 16:46 "pointed toward price
 // whetehr it is postive value or negative"; 16:50 "1 coll"; 16:51 "make them the same height as the volume bars"; 16:53 "lets first try only net gex"; 16:55 "add the number labels".
+//   1.5.0    + mG (19:29 / 19:33 CT): in the middle of the bar of the strike with the biggest net GEX of all
+//            Rassul 2026-12-26 19:08 CT "why are there two column under netgex", 19:12 "both positive and negative gamma should be facing price": no zero line in the middle any more, every bar starts at the
+//            column's left edge and points right, to price: green = positive, red = negative, the amount after the bar. The column is 88 px wide (was 142)
 //   1.4.0    Rassul 2026-12-26 08:49 CT "for the gamma profile , i want to see the gamma like in menthorq": MenthorQ's own dollars on every market and its picture (Options > Exposure > Net GEX): a zero line in the middle,
 //            positive = green to the right, negative = red to the left, the amount at the end of the bar, "Net GEX" on top. The contracts of 1.3.x are no longer drawn (contractsOf stays, tested)
 //   1.3.1    Rassul 2026-12-25 08:11 CT "i think yes, but can you double check with chatgpt and gemini" (per 5 points on ES, 10 on NQ = one strike to the next, instead of per point): the same number x 5 (x 10).
@@ -20,7 +23,7 @@
 //            why Prism where it exists: the regular model assumes the dealers' side; at 55% of the SPX strikes near price (16 readings) and 45% of NQ's (13) its colour was the market makers' real one
 //   data     MenthorQ's Prism for SPX (market makers), net GEX of every expiry added up at each strike = the number in MenthorQ's own Net GEX panel (checked 2026-12-24 12:14 PM CT: 24 of 24
 //            strikes the same). lra.mq_prism writes it: PZNG|<CT sec-of-day>|<date>|<strike at the future's price>:<net GEX in $ thousands>,...   the newest answer only
-//   bars     (1.4.0) from the zero line in the middle: green to the right = positive, red to the left = negative, a gray tick = none; as high as the volume bars; length against the biggest one on the chart
+//   bars     (1.5.0) from the left edge to the right, toward price: green = positive, red = negative, a gray tick = none; as high as the volume bars; length against the biggest one on the chart
 //   number   as MenthorQ writes it ($: "2.9M", "-30K", "-23.5M", "-126M"), at the end of the bar (1.4.0); bold from 35% of the biggest. Strikes closer together than a line of text: the biggest first, nothing on top of each other
 //   when     ES (as 1.1.0): always the newest answer, and only when the "30 min | Day" column still fits beside it. While SPX trades (holidays and noon closes known: ovl::tradeDay, closeSec) an answer over 12
 //            minutes old is drawn dim, also yesterday's before the first one of the day; closed = the last session's closing answer as MenthorQ's panel shows it, dim when it is from before the close. Over 6 days old: no column
@@ -31,8 +34,9 @@
 
 namespace ogx {
 
-static const char* const VERSION = "1.4.0";
-static const int W = 142, HEAD_H = 22, ZERO_X = 71, BAR_MAX = 25, BAR_H = 6, TXT_H = 15, TXT_GAP = 3;   // (1.4.0) half a side = the longest bar, the gap and "-23.5M" in bold 10 pt (7 px a letter)
+static const char* const VERSION = "1.5.0";
+static const int W = 88, HEAD_H = 22, ZERO_X = 3, BAR_MAX = 38, BAR_H = 6, TXT_H = 15, TXT_GAP = 3;   // (1.5.0) W = the edge (ZERO_X), the longest bar, the gap and "-23.5M" in bold 10 pt (7 px a letter); was 142, 71, 25: two sides
+static const int MG_H = 13, MG_FS = 8;   // (1.5.0) the bar of the strike with the biggest net GEX of all is taller, "mG" in its middle
 static const long long MAX_AGE = 12 * 60, MAX_AGE_NQ = 25 * 60, KEEP = 6 * 86400;
 static const unsigned C_PUT_DIM = 0x00338A55, C_CALL_DIM = 0x00B04545;   // as the 30 min column's weak numbers
 static const size_t MAX_K = 200;
@@ -118,16 +122,20 @@ inline olp::Draw column(const Feed& F, double off, const std::function<int(doubl
     for (const std::vector<int>& q : parts(L, top, L + W, bot)) if (q.size() == 4) rect(q[0], q[1], q[2], q[3], bg);
     for (const std::vector<int>& q : parts(L + W, top, L + W + 1, bot)) if (q.size() == 4 && q[3] > q[1]) rule(L + W, q[1], L + W, q[3] - 1);
     if (keep(L, top, L + W, top + HEAD_H)) { text(L + W / 2, top + 10, "Net GEX", dim ? olp::C_MUT : olp::C_TXT, true, 2); rule(L, top + HEAD_H - 1, L + W - 1, top + HEAD_H - 1); }
-    for (const std::vector<int>& q : parts(zx, top + HEAD_H, zx + 1, bot)) if (q.size() == 4 && q[3] > q[1]) rule(zx, q[1], zx, q[3] - 1);   // zero
     struct P { int y; double v; }; std::vector<P> p; double mx = 0;
     for (const std::pair<double, double>& q : F.v) { const int y = yOf(q.first + off); if (y < top + HEAD_H + 9 || y > bot - 9 || !keep(L, y - 8, L + W, y + 8)) { ++d.hidden; continue; } p.push_back(P{ y, q.second }); mx = std::max(mx, std::fabs(q.second)); }
     std::stable_sort(p.begin(), p.end(), [](const P& a, const P& b) { return std::fabs(a.v) > std::fabs(b.v); });   // the biggest first: with no room for all, they are the ones that stay
+    // (1.5.0, Rassul 2026-12-26 19:29 CT "move the mg to the gamma profile instead", 19:33 "you can put mG in the middle of the gamma bar") mG = the strike with the biggest net GEX, + or -, of ALL
+    // strikes: when it is on the screen its bar (the longest one) is taller and carries "mG"; rows too close for that = the plain bar
+    double bv = 0; int by = 0, near = 1000; for (const std::pair<double, double>& q : F.v) if (std::fabs(q.second) > std::fabs(bv)) { bv = q.second; by = yOf(q.first + off); } for (const P& q : p) if (q.y != by) near = std::min(near, std::abs(q.y - by));
     std::vector<int> yb, yt; auto free = [](const std::vector<int>& v, int y, int gap) { for (int q : v) if (std::abs(q - y) < gap) return false; return true; };
     for (const P& q : p) { if (!free(yb, q.y, BAR_H + 1)) { ++d.hidden; continue; } yb.push_back(q.y); ++d.shown;
         const bool z = std::fabs(q.v) < 0.0005, up = z || q.v > 0; const unsigned c = z ? olp::C_MUT : up ? (dim ? C_PUT_DIM : olp::C_PUT) : dim ? C_CALL_DIM : olp::C_CALL;
         const int w = std::max(2, mx > 0 ? (int)std::lround(BAR_MAX * std::fabs(q.v) / mx) : 0), t = q.y - BAR_H / 2;
-        if (up) rect(zx + 1, t, zx + 1 + w, t + BAR_H, c); else rect(zx - w, t, zx, t + BAR_H, c);
-        if (free(yt, q.y, TXT_H)) { yt.push_back(q.y); text(up ? zx + 1 + w + TXT_GAP : zx - w - TXT_GAP, q.y, numText(q.v), c, !z && std::fabs(q.v) >= BOLD_SHARE * mx, up ? 0 : 1); } }
+        if (q.y == by && q.v == bv && std::fabs(bv) >= 0.0005 && near >= MG_H / 2 + BAR_H / 2 + 2) { const int t2 = q.y - MG_H / 2; rect(zx, t2, zx + w, t2 + MG_H, c); d.mg = true;
+            olp::Item i; i.k = 1; i.l = zx + w / 2; i.t = q.y; i.s = "mG"; i.col = up ? olp::C_BADGE_TXT_G : olp::C_BADGE_TXT_R; i.bold = true; i.align = 2; i.fs = MG_FS; d.items.push_back(i); }
+        else rect(zx, t, zx + w, t + BAR_H, c);
+        if (free(yt, q.y, TXT_H)) { yt.push_back(q.y); text(zx + w + TXT_GAP, q.y, numText(q.v), c, !z && std::fabs(q.v) >= BOLD_SHARE * mx, 0); } }
     d.ok = true; return d;
 }
 

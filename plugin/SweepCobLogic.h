@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.29.0";   // 2.29.0 (2026-12-26, the review Rassul asked for at 16:23 CT): RangeRLogic 1.8.1, the late POCs from draw too, the POC / LPoc lines never over the Options Profile's columns
+static const char* const VERSION = "2.30.0";   // 2.30.0 (2026-12-26, Rassul 19:01 CT with a gold chart "its messed up"): the words of the POC / LPoc / T1 / T2 lines never on a candle, a wave line, a badge or a block profile (clearWords); no clear place = the line alone
+// was static const char* const VERSION = "2.29.0";   // 2.29.0 (2026-12-26, the review Rassul asked for at 16:23 CT): RangeRLogic 1.8.1, the late POCs from draw too, the POC / LPoc lines never over the Options Profile's columns
 // was static const char* const VERSION = "2.28.0";   // 2.28.0 (Rassul 2026-12-26 14:52 CT "now lets also add the target liquidity also", 14:59 "two target liquidity 1 should be nearby and the other shoudl be up to 1.68", 15:02 "make the tgt liquidity blue and on the left , where the lie nsarts it can say T1  and for the second trarget it can say T2"): each profiled wave's two TARGET lines, blue: T1 = the price with the most big orders resting past the wave's end up to its 1.27 extension, T2 past that up to the 1.68
 // was static const char* const VERSION = "2.27.0";   // 2.27.0 (Rassul 2026-12-26 13:30 - 13:31 CT "the barpoc is being showin on the rs block at the top", "it is also being shows over the net gext and the options profile sections"): the 3-minute price chart draws each candle's own POC itself (a white dash, as his IRT indicator MaxPriceVol) - only on the candles, never over the RS box, the Options Profile's columns, the calendar or the HOD / LOD table; scrolled back, no line runs into the columns on the right
 // was static const char* const VERSION = "2.26.0";   // 2.26.0 (Rassul 2026-12-26 13:21 CT "now i want you to put a dot on bars that qualify for the trigger"): a dot in the middle of every candle that qualifies for the trigger (RangeRLogic: the same bars the Range pane colours) - green = buy, red = sell, a thin white ring
@@ -2730,6 +2731,7 @@ inline std::vector<Prim> wavePocLayoutAll(const std::map<long long, WavePoc>& al
         out.insert(out.end(), Q.begin(), Q.end()); }
     return out;
 }
+static const int STUB_PX = 40;   // (2.30.0) a line that began left of the screen and ends within this many px of the left edge: no words
 inline std::string lpText(const WavePoc& P, double tick) {   // "95% LPoc 7499.00 \xB7 200"
     const double span = P.ext - P.org; std::string pct; if (std::fabs(span) > 0) pct = std::to_string((long long)std::lround((P.ext - P.lpPx) / span * 100.0)) + "% ";
     char b[32]; if (P.lpLots >= 1000) std::snprintf(b, sizeof b, "%.1fk", (double)P.lpLots / 1000.0); else std::snprintf(b, sizeof b, "%lld", P.lpLots);
@@ -2772,7 +2774,7 @@ inline std::vector<Prim> tgtLayoutAll(const WpList& all, const View& v, double t
     struct Ln { const WavePoc* P; int k, x0, x1, y; }; std::vector<Ln> L; const int xf = std::max(xl, (int)std::lround(v.X(v.first) - v.bw * 0.5));   // the left edge of the candles on the screen
     for (const WavePoc* pp : all) for (int k = 0; k < 2; ++k) { const WavePoc::Tg& g = pp->tg[k]; if (!(g.px > 0) || pp->e < 0 || pp->e < v.first - 400 || pp->e > v.last) continue;
         Ln n; n.P = pp; n.k = k; n.x0 = (int)std::lround(v.X(pp->e)); n.x1 = g.end >= 0 ? (int)std::lround(v.X(g.end)) : v.lastX; n.y = (int)std::lround(v.Y(g.px));
-        if (n.y < v.t || n.y > v.b || n.x1 <= std::max(n.x0, xf) || n.x1 < v.l || n.x0 > v.r) continue;
+        if (n.y < v.t || n.y > v.b || n.x1 <= std::max(n.x0, xf) || n.x1 < v.l || n.x0 > v.r) continue; if (n.x0 < xf && n.x1 < xf + STUB_PX) continue;   // (2.30.0) only the last few px of a line that began left of the screen: nothing (his gold chart: a 6 px stub with its words)
         n.x0 = std::max(n.x0, xf); L.push_back(n); Prim l; l.k = 2; l.x0 = n.x0; l.x1 = n.x1; l.y0 = l.y1 = n.y; l.col = C_TGT; out.push_back(l); l.y0 -= 1; l.y1 += 1; block.push_back(l); }
     for (const Ln& n : L) {   // the lines are all known: no label on another one's line
         const auto put = [&](const std::string& s, int x0, int y0, int w) {   // w = its width, measured once
@@ -2787,6 +2789,48 @@ inline std::vector<Prim> tgtLayoutAll(const WpList& all, const View& v, double t
     return out;
 }
 inline std::vector<Prim> tgtLayoutAll(const std::map<long long, WavePoc>& all, const View& v, double tick, const std::vector<Prim>& drawn, int xl = -32000) { return tgtLayoutAll(wpList(all), v, tick, drawn, xl); }
+// (2.30.0, Rassul 2026-12-26 19:01 CT, a gold chart with five of them over the candles: "its messed up") THE WORDS OF THE POC / LPOC / T1 / T2 LINES of the 3-minute chart, after
+// everything is laid out. V = the lines and their words as laid out, obs = what no word may cover (candleBoxes, the wave lines, badges, the other indicators' boxes). The words of the
+// newest line are placed first: where they are when that is clear, else along their line from its right end back (over, then under), else from its end on (10 px off at most); none clear =
+// the line stays without words. xl = the left end of the price area, xr = its right end.
+inline std::vector<Prim> candleBoxes(const View& v, const std::vector<Bar>& B, const Bar* form = nullptr)
+{
+    std::vector<Prim> o; if (!v.X || !v.Y) return o; const int n = (int)B.size(), h = std::max(1, v.bw / 2);
+    for (int j = std::max(0, v.first); j <= v.last && j <= n; ++j) { if (j == n && !form) break; const Bar& b = j < n ? B[(size_t)j] : *form; if (!(b.h >= b.l) || !(b.l > 0)) continue;
+        Prim q; q.k = 0; const int x = (int)std::lround(v.X(j)); q.x0 = x - h; q.x1 = x + h; q.y0 = (int)std::lround(v.Y(b.h)) - 1; q.y1 = (int)std::lround(v.Y(b.l)) + 1; o.push_back(q); }
+    return o;
+}
+inline void lineBoxes(const Prim& l, std::vector<Prim>& o)   // a slanted line as small boxes
+{
+    const int dx = std::abs(l.x1 - l.x0), dy = std::abs(l.y1 - l.y0), n = std::min(400, std::max(1, std::max(dx, dy) / 6)); 
+    for (int i = 0; i < n; ++i) { const double a = (double)i / n, c = (double)(i + 1) / n; const int xa = (int)std::lround(l.x0 + (l.x1 - l.x0) * a), xb = (int)std::lround(l.x0 + (l.x1 - l.x0) * c), ya = (int)std::lround(l.y0 + (l.y1 - l.y0) * a), yb = (int)std::lround(l.y0 + (l.y1 - l.y0) * c);
+        Prim q; q.k = 0; q.x0 = std::min(xa, xb) - 1; q.x1 = std::max(xa, xb) + 1; q.y0 = std::min(ya, yb) - 1; q.y1 = std::max(ya, yb) + 1; o.push_back(q); }
+}
+inline bool lineWord(const Prim& p) { return p.k == 1 && p.plain && (p.col == 0x0022D3EE || p.col == C_TLPOC || p.col == C_TGT) && p.s.size() > 2; }   // not the short "T1" / "T2"
+inline void clearWords(std::vector<Prim>& V, const View& v, const std::vector<Prim>& obs, int xl, int xr, bool strict = false)   // strict = nothing right of xr (scrolled back)
+{
+    std::vector<Prim> block = obs; struct W { Prim t; int l; }; std::vector<W> L; std::vector<Prim> o; const auto level = [](const Prim& p) { return p.k == 2 && !p.thin && p.y0 == p.y1; };
+    for (const Prim& p : V) { if (lineWord(p)) continue;
+        if (level(p)) { Prim b = p; b.y0 -= 1; b.y1 += 1; block.push_back(b); } else if (p.k == 0 || p.k == 1 || p.k == 5) block.push_back(p);
+        else if (p.k == 2 && p.x0 == p.x1 && std::abs(p.y1 - p.y0) > 1) { Prim b = p; b.k = 0; b.y0 = std::min(p.y0, p.y1) - 1; b.y1 = std::max(p.y0, p.y1) + 1; b.x0 = p.x0 - 1; b.x1 = p.x0 + 1;   // (review) a profile's upright edge: the whole column, a row without a fill has only thin edges
+            for (const Prim& q : V) if (q.k == 2 && q.thin && q.y0 == q.y1 && q.x0 == p.x0 && q.y0 >= b.y0 && q.y0 <= b.y1) b.x1 = std::max(b.x1, q.x1 + 1); block.push_back(b); } }
+    for (size_t i = 0; i < V.size(); ++i) { const Prim& p = V[i]; if (!lineWord(p)) { o.push_back(p); continue; }
+        W w; w.t = p; w.l = -1; if (i > 0 && level(V[i - 1]) && V[i - 1].col == p.col && (V[i - 1].y0 == p.y1 + 2 || V[i - 1].y0 == p.y0 - 2) && V[i - 1].x0 <= p.x1 && p.x0 <= V[i - 1].x1 + 80) w.l = (int)i - 1;   // (review) laid out line, then its words
+        if (w.l < 0) { double best = 1e300, px = 0; const size_t c = p.s.find(" \xB7 "), b = p.s.rfind(' ', c == std::string::npos || c == 0 ? std::string::npos : c - 1); if (b != std::string::npos) px = std::strtod(p.s.c_str() + b + 1, nullptr); const double yp = px > 0 && v.Y ? v.Y(px) : -1e9;   // the price in its words: the line at that price first
+            for (size_t j = 0; j < V.size(); ++j) { const Prim& q = V[j]; if (!(level(q) && q.col == p.col && (q.y0 == p.y1 + 2 || q.y0 == p.y0 - 2) && q.x0 <= p.x1 && p.x0 <= q.x1 + 80)) continue; const double d = (std::fabs(q.y0 - yp) <= 4 ? 0 : 100000.0) + std::abs(q.x1 - p.x1); if (d < best) { best = d; w.l = (int)j; } } }
+        L.push_back(w); }
+    std::stable_sort(L.begin(), L.end(), [&](const W& a, const W& b) { const int xa = a.l >= 0 ? V[(size_t)a.l].x0 : a.t.x0, xb = b.l >= 0 ? V[(size_t)b.l].x0 : b.t.x0; return xa > xb; });
+    for (const W& w : L) { Prim t = w.t; const int wd = t.x1 - t.x0, h = t.y1 - t.y0;
+        const auto clear = [&]() { if (t.y0 < v.t || t.y1 > v.b || t.x0 < xl || t.x1 > (strict ? xr : std::max(xr, w.t.x1))) return false; for (const Prim& q : block) if (primHit(t, q)) return false; return true; };
+        if (w.l >= 0 && V[(size_t)w.l].x0 <= xl && V[(size_t)w.l].x1 < xl + STUB_PX) continue;   // a stub at the left edge: no words
+        bool ok = clear();
+        if (!ok && w.l >= 0) { const Prim& q = V[(size_t)w.l]; const int x0 = std::max(q.x0, xl);
+            const auto put = [&](int x1, bool under) { t.x1 = x1; t.x0 = x1 - wd; t.y0 = under ? q.y0 + 2 : q.y0 - 2 - h; t.y1 = t.y0 + h; return clear(); };
+            for (int x1 = q.x1; !ok && x1 - wd >= x0; x1 -= 6) ok = put(x1, false) || put(x1, true);
+            for (int x1 = std::max(q.x1, x0 + wd) + 6; !ok && x1 <= std::min(xr, q.x1 + wd + 10); x1 += 6) ok = put(x1, false) || put(x1, true); }
+        if (ok) { o.push_back(t); block.push_back(t); } }
+    V.swap(o);
+}
 // (2.27.0) THE BAR POC (Rassul 2026-12-26 13:30 - 13:31 CT "the barpoc is being showin on the rs block at the top", "it is also being shows over the net gext and the options profile sections"): a white 1 px dash as wide as
 // the candle spacing at each visible candle's volume POC. bp = the closed candles' POCs by engine index (<= 0 = not known), form = the forming candle's. The parts
 // inside a rectangle of `off` (the other indicators' boxes) or left of xl (the Options Profile's columns) are left out.

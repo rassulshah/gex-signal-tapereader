@@ -16,12 +16,12 @@
 //            [key level names][PS / CR badge (one of each, 1.1.0), ratio under it][tags][bars <- anchored at the right edge, pointing toward price].
 //            No strike number - the price axis shows it.
 //   bars     calls above the row, puts below; dark = open interest (the bar's base), bright = traded today (the tip); one scale for the column
-//   tags     mOI on the strike with the most open interest on each side (puts below price, calls above), mV the same for today's volume, both on
-//            one strike = "mV,OI"; line 2: mG on the strike with the biggest net
+//   tags     (1.4.0: of every strike of the grid) mOI on the strike with the most open interest on each side (puts below price, calls above), mV the same for today's volume, both on
+//            one strike = mV over OI; line 2: mG on the strike with the biggest net
 //            GEX (max gamma). (V>OI until 2026-12-22: true on nearly every strike with 0DTE volume)
 //   names    each key level sits on ONE strike row: its PS / CR strike when it has one (KeyOptLogic), else the nearest strike (a tie goes to
 //            the strike with more interest on the level's side); the PS / CR owner first, then the nearest to the strike, then the higher.
-//            Name badges never overlap: one that would is moved down (the host's tick links it to its true price).
+//            Name badges never overlap: one that would is moved down (the host's tick links it to its true price). (1.4.0) at most two per strike, one over the other.
 //   fallback the host keeps the 2.97.0 badge column when this returns !ok: no grid, no price, a column under MIN_W, no room, or no strike
 //            on screen (zoomed in between two strikes)
 //   density  as the Options Profile: rows under 26 px apart = no ratio under the badge and one tag; under 14 px = text only on rows that
@@ -43,15 +43,17 @@
 
 namespace lvp {
 
-static const char* const VERSION = "1.3.2";   // 1.3.2 (2026-12-26, the review Rassul asked for at 16:23 CT): with fewer than 3 strikes that have big orders the normal level is one big order (a big one was its own yardstick and never showed); why there are no bars
+static const char* const VERSION = "1.4.0";   // 1.4.0 (2026-12-26, Rassul 19:19 CT "need to make this less wider , if there is more than 1 indication like mv and oi , just put it on top of each other instead of next to each other.  have upto two badges max like open and phrh ontop of each other instead of next to each other, then you can bring the bades closer to the right") mV over OI, at most two level names per strike and one over the other, the liquidity bar under its strike's bars (was: 76 px of its own left of them), the column 194 px (was 326)
+// was static const char* const VERSION = "1.3.2";   // 1.3.2 (2026-12-26, the review Rassul asked for at 16:23 CT): with fewer than 3 strikes that have big orders the normal level is one big order (a big one was its own yardstick and never showed); why there are no bars
 // was static const char* const VERSION = "1.3.1";   // (1.3.1, Rassul 2026-12-26 16:21 CT "its too noisey .  just keep it simple  with the ratio  and the amount") the liquidity bar reads "17x-874" - no time; narrower. was "1.3.0": (1.3.0, Rassul 2026-12-26 15:23 CT "i also want to merge the lquidity profile with the options levels profile looking for significant liqudity around levels .  so it would just show the liquidity to the left of the bars that are already there", 15:33 "yes, go", 15:34 "you can put the liquidity ratio in the liquidity bar also") THE LIQUIDITY BAR: the big orders resting within half an ATR of a level, purple, left of its option bars; inside it "17x-1h50m-874" (16:01 "put a dash like 17x-1h50m-874"): the ratio in whole numbers, how long at least half of the lots have rested, the lots (15:42 "put the number and the ratio inside", 15:58 "include the time in the the bar so make the font smaller", "round the liqudiity to an integer"). Big orders too far from every level get a bar of their own at their price (15:58 "any significant liqudity that stands out , show it because many times it may exceed a level"). was "1.2.2":   // (1.2.2, Rassul 2026-12-25 09:24 CT "yes ,  lets just keep it simple") no mG tag, as the Options Profile (OptLeftLogic 1.9.0). (1.2.1, Rassul 2026-12-24 08:21 CT) the read: resistance (CR) on top, support (PS) under it. (1.2.0, Rassul 2026-12-23 19:06 CT "keep the tags , get rid of the amounts", 19:54 "this will be our base line") no amount: the badge and the tags sit next to the bars, the names get its room. was "1.1.2": (1.1.2, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the longer bar, in its colour, as the Options Profile (a PS / CR badge keeps its own side). was "1.1.1", was "1.0.0"
-static const int PROF_W = 123;      // the mirrored Options Profile part (badge, tags, bars) at full width (150 with the amounts, until 1.1.2)
-static const int MIN_W = 220;       // narrower than this: the host keeps the 2.97.0 badge column (review 1.2: under ~215 px most names do not fit)
-static const int BAR_W = 44, BAR_H = 6, BADGE_W = 22, HEAD_H = 40;
+static const int NAME_W = 54;       // (1.4.0) the names' room: one name wide ("AsiaHI+"), two stacked   // was PROF_W = 123: the part right of the names, which took all the rest (up to 3 names side by side)
+static const int TAG_W = 27;        // (1.4.0) the tags' room ("mOI", or mV over OI)
+static const int MIN_W = 160;       // narrower than this: the host keeps the 2.97.0 badge column   // was 220
+static const int BAR_W = 60, BAR_H = 6, BADGE_W = 22, HEAD_H = 40;
 static const unsigned C_PUT_OI = 0x00166534, C_PUT = 0x0022C55E, C_CALL_OI = 0x007F1D1D, C_CALL = 0x00EF4444, C_TXT = 0x00E6E8EB,
                       C_MUT = 0x009AA3AD, C_AMBER = 0x00EAB308, C_BADGE_TXT_G = 0x00101A10, C_BADGE_TXT_R = 0x001A0B0B;
 
-static const int LIQ_W = 76, LIQ_BAR = 64, LIQ_BH = 14, LIQ_FS = 9; static const double LIQ_X = 2.0, LIQ_ATR = 0.5;   // (1.3.0) the room for the bar and its gaps; the longest bar; its height and text size
+static const int LIQ_W = 0 /* (1.4.0) no room of its own any more; was 76 */, LIQ_BAR = 64, LIQ_BH = 14, LIQ_FS = 9; static const double LIQ_X = 2.0, LIQ_ATR = 0.5;   // (1.3.0) the room for the bar and its gaps; the longest bar; its height and text size
 static const unsigned C_LIQ = 0x00A78BFA, C_LIQ_TXT = 0x00140F26;
 // (1.3.0) the Liquidity column's record LRA_LQR_ (lqn::encRest): on = the entry is there (the column is on this chart), t = as of (0 = no order record), at = price, lots
 struct Rest { bool on = false; long long ms = 0, t = 0, big = 0; double atr = 0; struct O { double px = 0; long long n = 0, since = 0; }; std::vector<O> at; std::string why = "no Liquidity column"; };
@@ -139,6 +141,7 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
         const std::string nm = sd == 0 ? in.psName : in.crName, a0 = sd == 0 ? "PS " : "CR ", rt = ratioText(c.ratio), kt = kol::strikeText(c.k);
         char d[48]; std::snprintf(d, sizeof d, " \xB7 %.*f pts", std::max(0, std::min(6, in.dec)), std::fabs(c.k + in.off - in.last));
         std::string t = a0 + (nm.empty() ? std::string() : nm + " ") + kt + " " + rt + d;
+        if (tw(t, in.fs, false) > W - 12) { std::string e = d; const size_t z = e.find(" pts"); if (z != std::string::npos) e.erase(z); t = a0 + (nm.empty() ? std::string() : nm + " ") + kt + " " + rt + e; }   // (1.4.0) too long: without "pts"
         if (tw(t, in.fs, false) > W - 12) t = a0 + (nm.empty() ? kt : nm) + " " + rt + d;   // too long: the name without the strike
         if (tw(t, in.fs, false) > W - 12) t = a0 + kt + " " + rt;
         head.push_back(std::make_pair(t, sd == 0 ? C_PUT : C_CALL)); }
@@ -169,10 +172,12 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
     double mx = 0; for (const Row& r : rows) mx = std::max(mx, std::max(r.putI, r.callI)); o.mx = mx;
     // mOI: the most open interest on each side
     long moiP = -1, moiC = -1, mvP = -1, mvC = -1;   // mvP / mvC: (2026-12-22 16:02 "lets use mG, mV and mOI") the most volume today, puts below / calls above
-    for (size_t j = 0; j < rows.size(); ++j) { const Row& r = rows[j];
-        if (r.below) { if (r.putV > 0 && (mvP < 0 || r.putV > rows[(size_t)mvP].putV)) mvP = (long)j; } else if (r.callV > 0 && (mvC < 0 || r.callV > rows[(size_t)mvC].callV)) mvC = (long)j;
-        if (r.below) { if (r.putOI > 0 && (moiP < 0 || r.putOI > rows[(size_t)moiP].putOI)) moiP = (long)j; }
-        else if (r.callOI > 0 && (moiC < 0 || r.callOI > rows[(size_t)moiC].callOI)) moiC = (long)j; }
+    {   // (1.4.0, Rassul 2026-12-26 19:23 CT "why do multiple levels have the smae tags lik mV OI ?", 19:29 "only have two indication , for mv and oi and move the mg to the gamma profile instead") ONE mV and ONE OI:
+        // the strike of the WHOLE grid with the most volume today and the one with the most open interest (calls + puts); a tag only when that strike is on the screen. Was: the biggest of the rows on
+        // screen on each side of price - with one row over price that row always had both. (moiP / mvP hold them, moiC / mvC stay -1)
+        long gO = -1, gV = -1; const auto oi = [&](size_t i) { return std::max(0.0, G.oiP[i]) + std::max(0.0, G.oiC[i]); }; const auto vo = [&](size_t i) { return std::max(0.0, G.vol[i]); };
+        for (size_t i = 0; i < n; ++i) { if (vo(i) > 0 && (gV < 0 || vo(i) > vo((size_t)gV))) gV = (long)i; if (oi(i) > 0 && (gO < 0 || oi(i) > oi((size_t)gO))) gO = (long)i; }
+        for (size_t j = 0; j < rows.size(); ++j) { if ((long)rows[j].i == gO) moiP = (long)j; if ((long)rows[j].i == gV) mvP = (long)j; } }
     // each level -> its strike row
     double step = 0; for (size_t i = 1; i < n; ++i) { const double d = G.k[i] - G.k[i - 1]; if (d > 0 && (step <= 0 || d < step)) step = d; }
     const double eps = step > 0 ? step * 1e-6 : 1e-9;
@@ -229,11 +234,10 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
             liqB.push_back(b); } }
     for (const Bar& b : liqB) o.liqMax = std::max(o.liqMax, b.n);
     // geometry (left to right, from price outward): names [L+4, xP-4) | badge [xP, xP+BADGE_W] | tags | bars <- R-6
-    const int liqW = liqOn && W >= MIN_W + LIQ_W ? LIQ_W : 0; if (liqOn && !liqW) o.liqWhy = "the column is too narrow for the bars";   // (1.3.0) no room = the column as before
-    int profW = std::min(PROF_W + liqW, W - 4), nw = W - profW;
-    if (nw < 40) { nw = std::min(40, W / 3); profW = W - nw; }
-    const int xP = in.L + nw, bL = xP, bR = xP + BADGE_W, tagX = bR + 1;   // (1.1.1) was + 4: IRT draws left text about 4 px further right
-    const int barR = in.R - 6, barW = std::max(20, std::min(BAR_W, profW - liqW - (BADGE_W + 4 + 40 + 6 + 6)));
+    // (1.4.0) the liquidity bar has no room of its own: it goes under its strike's bars
+    const int xP = in.L + 4 + NAME_W + 2, bL = xP, bR = xP + BADGE_W, tagX = bR + 1;   // (1.4.0) the names' room is fixed   // (1.1.1) was + 4: IRT draws left text about 4 px further right
+    const int barR = in.R - 6, barW = std::max(20, std::min(BAR_W, barR - (tagX + TAG_W) - 4));
+    std::vector<int> optW(rows.size(), 0);   // (1.4.0) how far each row's option bars reach
     // the rows
     for (size_t j = 0; j < rows.size(); ++j) {
         const Row& r = rows[j]; const int y = r.y; const kol::Chip* wl = wallOf[j];
@@ -241,16 +245,18 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
         const bool txt = !keyOnly || keyRow; ++o.rows; if (txt) ++o.rowsText;
         const double m = mx > 0 ? mx : 1.0;
         const int wcO = (int)std::lround(barW * r.callOI / m), wcV = (int)std::lround(barW * r.callV / m), wpO = (int)std::lround(barW * r.putOI / m), wpV = (int)std::lround(barW * r.putV / m);
+        optW[j] = std::max(wcO + wcV, wpO + wpV);
         if (wcO > 0) add(0, barR - wcO, y - h - 1, barR, y - 1, C_CALL_OI, C_CALL_OI, false, in.fs, 0, "");   // (review minor) no zero-width boxes
         if (wcV > 0) add(0, barR - wcO - wcV, y - h - 1, barR - wcO, y - 1, C_CALL, C_CALL, false, in.fs, 0, "");
         if (wpO > 0) add(0, barR - wpO, y + 1, barR, y + h + 1, C_PUT_OI, C_PUT_OI, false, in.fs, 0, "");
         if (wpV > 0) add(0, barR - wpO - wpV, y + 1, barR - wpO, y + h + 1, C_PUT, C_PUT, false, in.fs, 0, "");
         if (!txt) continue;
         std::vector<std::string> tg; if (wl && kol::vOverOi(*wl)) ++o.voi;   // (2026-12-22) V>OI: counted for the status file, no longer drawn (true nearly everywhere)
-        if (moiRow || mvRow) tg.push_back(moiRow && mvRow ? "mV,OI" : mvRow ? "mV" : "mOI");
+        if (moiRow && mvRow) { tg.push_back("mV"); tg.push_back("OI"); } else if (moiRow || mvRow) tg.push_back(mvRow ? "mV" : "OI");   // (1.4.0) one over the other; was "mV,OI", "mOI"
         o.moi += moiRow; o.mv += mvRow;
-        if (oneTag && tg.size() > 1) tg.resize(1);
-        if (tg.size() == 1) add(1, tagX, y, 0, 0, C_TXT, 0, false, in.fs, 0, tg[0]);
+        if (oneTag && tg.size() > 1) for (size_t q = 0; q < rows.size(); ++q) if (q != j && std::abs(rows[q].y - y) < 27 && ((long)q == moiP || (long)q == moiC || (long)q == mvP || (long)q == mvC)) { tg.resize(1); break; }   // (1.4.0) close rows: two only where no other tag is near
+        int ty2 = y; if (tg.size() == 1 && moiP >= 0 && mvP >= 0 && moiP != mvP) { const int oy = rows[(size_t)(moiRow ? mvP : moiP)].y, dd = std::abs(oy - y); if (dd < 13) ty2 += (y < oy ? -1 : 1) * ((13 - dd) / 2 + 1); }   // (review) mV and OI on neighbours of a tight grid: a little apart
+        if (tg.size() == 1) add(1, tagX, ty2, 0, 0, C_TXT, 0, false, in.fs, 0, tg[0]);
         else if (tg.size() == 2) { add(1, tagX, y - 6, 0, 0, C_TXT, 0, false, in.fs, 0, tg[0]); add(1, tagX, y + 7, 0, 0, C_TXT, 0, false, in.fs, 0, tg[1]); }
         if (wl) { const kol::Chip& c = *wl; const unsigned cc = c.ps ? C_PUT : C_CALL;
             add(0, bL, y - 8, bR, y + 7, cc, cc, false, in.fs, 0, "");
@@ -258,17 +264,24 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
             if (!oneTag) add(1, (bL + bR) / 2, y + 16, 0, 0, cc, 0, true, in.fs, 2, ratioText(c.ratio));
             if (c.ps) ++o.ps; else ++o.cr; }
     }
-    // (1.3.0) the liquidity bars, the biggest first: a text only where no bigger one is within a row's height
-    if (liqW > 0 && o.liqMax > 0) {
+    // (1.3.0) the liquidity bars, the biggest first: (1.4.0) under the option bars of its strike, from the same right edge, the text inside; one away from every level at its
+    // own price. Rows too close, or a bar already there: left of its row's option bars, with the text when it fits there, else a thin one
+    if (o.liqMax > 0) {
         std::stable_sort(liqB.begin(), liqB.end(), [](const Bar& a, const Bar& b) { return a.n > b.n; });
-        const int xe = barR - barW - 8, bhR = std::max(4, std::min(LIQ_BH, gap - 2)); std::vector<Bar> put;
-        for (const Bar& b : liqB) { const int bh2 = b.own ? LIQ_BH : bhR;
-            bool room = bh2 >= 12, hit = false; for (const Bar& u : put) { if (std::abs(u.y - b.y) < LIQ_BH) room = false; if ((u.own || b.own) && std::abs(u.y - b.y) < LIQ_BH) hit = true; }
-            if (hit) { ++o.liqHid; continue; }   // a bar of its own never over another one
+        struct Box4 { int l, t, r, b; }; std::vector<Box4> put; for (size_t j = 0; j < rows.size(); ++j) put.push_back(Box4{ barR - optW[j], rows[j].y - h - 1, barR, rows[j].y + h + 1 });
+        const auto clear = [&](const Box4& q) { if (q.t < o.bandTop || q.b > o.bandBot) return false; for (const Box4& u : put) if (q.l < u.r && u.l < q.r && q.t < u.b && u.t < q.b) return false; return true; };
+        for (const Bar& b : liqB) {
             const std::string rt = std::to_string((long long)std::llround((double)b.n / norm)) + "x-" + (b.n >= 10000 ? std::to_string((b.n + 500) / 1000) + "k" : std::to_string(b.n));
-            const int need = tw(rt, LIQ_FS, true) + 6; int w = std::max(4, (int)std::lround((double)LIQ_BAR * (double)b.n / (double)o.liqMax)); if (room) w = std::min(std::max(w, need), std::max(LIQ_BAR, need));
-            add(0, xe - w, b.y - bh2 / 2, xe, b.y - bh2 / 2 + bh2, C_LIQ, C_LIQ, false, in.fs, 0, ""); ++o.liq; o.liqOwn += b.own; put.push_back(b);
-            if (room) add(1, xe - w / 2, b.y, 0, 0, C_LIQ_TXT, 0, true, LIQ_FS, 2, rt); else ++o.liqHid; } }
+            const int room = barR - (tagX + TAG_W), need = tw(rt, LIQ_FS, true) + 6, w = std::min(room, std::min(std::max((int)std::lround((double)LIQ_BAR * (double)b.n / (double)o.liqMax), need), std::max(LIQ_BAR, need)));
+            const int bh2 = b.own ? LIQ_BH : std::max(12, std::min(LIQ_BH, gap - 2 * h - 4));   // between its strike's option bars and the next strike's
+            const int t0 = b.own ? b.y - LIQ_BH / 2 : b.y + h + 3; Box4 q{ barR - w, t0, barR, t0 + bh2 }; bool ok = need <= room && clear(q); if (!ok && need <= room && b.own) for (int s = 1; s <= 8 && !ok; ++s) for (int g : { -s, s }) { q.t = t0 + g; q.b = q.t + LIQ_BH; if (clear(q)) { ok = true; break; } }
+            if (ok) { add(0, q.l, q.t, q.r, q.b, C_LIQ, C_LIQ, false, in.fs, 0, ""); add(1, q.l + w / 2, (q.t + q.b) / 2, 0, 0, C_LIQ_TXT, 0, true, LIQ_FS, 2, rt); ++o.liq; o.liqOwn += b.own; put.push_back(q); continue; }
+            int own = 0; for (size_t j = 0; j < rows.size(); ++j) if (rows[j].y == b.y) own = optW[j];
+            const int xe = barR - own - 3, x0 = tagX + TAG_W; if (gap >= LIQ_BH + 1 && xe - need >= x0) { const int w3 = std::min(w, xe - x0); q = Box4{ xe - w3, b.y - LIQ_BH / 2, xe, b.y - LIQ_BH / 2 + LIQ_BH };
+                if (clear(q)) { add(0, q.l, q.t, q.r, q.b, C_LIQ, C_LIQ, false, in.fs, 0, ""); add(1, q.l + w3 / 2, b.y, 0, 0, C_LIQ_TXT, 0, true, LIQ_FS, 2, rt); ++o.liq; o.liqOwn += b.own; put.push_back(q); continue; } }
+            const int w2 = std::max(3, std::min(xe - x0, (int)std::lround(24.0 * (double)b.n / (double)o.liqMax))); q = Box4{ xe - w2, b.y - 3, xe, b.y + 3 };
+            if (xe - w2 >= x0 && clear(q)) { add(0, q.l, q.t, q.r, q.b, C_LIQ, C_LIQ, false, in.fs, 0, ""); ++o.liq; o.liqOwn += b.own; put.push_back(q); }
+            ++o.liqHid; } }
     // the names: on their row, never overlapping, NEVER dropped (review 1.1): a name that does not fit goes into the last badge's "+" (as
     // "ONL+" in 2.96.0) - its line, tick and record stay; a row that would move more than maxPush below itself (review 1.3) or past the band
     // joins the badge above it the same way
@@ -277,21 +290,22 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
         Pos& d = o.pos[(size_t)into]; if (!d.plus) { d.plus = true; if (lv[(size_t)into].name.empty() || lv[(size_t)into].name.back() != '+') d.w += plusW; }
         if (d.x + d.w > nR) { d.w = std::max(0, nR - d.x); }
         ++o.namesCut; };
+    // (1.4.0) at most two names per strike, one over the other (the higher price on top); more = the second one's "+". No room for two = one, "+"
     for (size_t j = 0; j < rows.size(); ++j) {
         if (names[j].empty()) continue;
-        int t = rows[j].y - in.bh / 2; bool mv = false;
+        const int y = rows[j].y; int nextY = 1000000; for (size_t q = j + 1; q < rows.size(); ++q) if (!names[q].empty()) { nextY = rows[q].y; break; }
+        if (names[j].size() > 1 && y - in.bh >= o.bandTop && y + in.bh <= o.bandBot && y - in.bh >= prevB + 1 && nextY - y >= in.bh + in.bh / 2 + 1) {
+            const size_t a = names[j][0], b = names[j][1];
+            const size_t first = lv[a].px >= lv[b].px ? a : b, second = first == a ? b : a;
+            for (int z = 0; z < 2; ++z) { const size_t L = z ? second : first; Pos& p = o.pos[L]; p.on = true; p.x = nL; p.y = z ? y + in.bh / 2 : y - in.bh / 2; p.w = std::min(tw(lv[L].name, in.kf, true) + 8, nR - nL); p.row = (int)j; p.tickX = nL; }
+            for (size_t q = 2; q < names[j].size(); ++q) mergeInto(names[j][q], (long)second);
+            lastL = (long)second; prevB = y + in.bh; continue; }
+        int t = y - in.bh / 2; bool mv = false;
         if (t < prevB + 1) { t = prevB + 1; mv = true; }
-        if (lastL >= 0 && (t + in.bh > o.bandBot || t - (rows[j].y - in.bh / 2) > in.maxPush)) { for (size_t L : names[j]) mergeInto(L, lastL); continue; }
+        if (lastL >= 0 && (t + in.bh > o.bandBot || t - (y - in.bh / 2) > in.maxPush)) { for (size_t L : names[j]) mergeInto(L, lastL); continue; }
         if (t + in.bh > o.bandBot) { for (size_t L : names[j]) { (void)L; ++o.hidden; } continue; }   // the first row cannot fit at all
-        std::vector<int> w(names[j].size()); for (size_t q = 0; q < names[j].size(); ++q) w[q] = tw(lv[names[j][q]].name, in.kf, true) + 8;
-        size_t k = 0; int x = nL;   // how many fit whole; with any left over, the last one kept needs room for its "+"
-        while (k < w.size() && x + w[k] <= nR) { x += w[k] + 3; ++k; }
-        if (k < w.size()) { while (k > 1) { int e = nL; for (size_t q = 0; q < k; ++q) e += w[q] + (q + 1 < k ? 3 : 0); if (e + plusW <= nR) break; --k; } if (k == 0) k = 1; }
-        x = nL;
-        for (size_t q = 0; q < names[j].size(); ++q) { const size_t L = names[j][q];
-            if (q < k) { Pos& p = o.pos[L]; p.on = true; p.x = x; p.y = t + in.bh / 2; p.w = std::min(w[q], nR - x); p.row = (int)j; p.moved = mv; p.tickX = nL; if (mv) ++o.moved; x += w[q] + 3; lastL = (long)L; }
-            else mergeInto(L, (long)names[j][k - 1]); }
-        if (k < names[j].size()) { Pos& d = o.pos[names[j][k - 1]]; if (d.x + d.w > nR) d.w = nR - d.x; }
+        const size_t L = names[j][0]; Pos& p = o.pos[L]; p.on = true; p.x = nL; p.y = t + in.bh / 2; p.w = std::min(tw(lv[L].name, in.kf, true) + 8, nR - nL); p.row = (int)j; p.moved = mv; p.tickX = nL; if (mv) ++o.moved; lastL = (long)L;
+        for (size_t q = 1; q < names[j].size(); ++q) mergeInto(names[j][q], (long)L);
         prevB = t + in.bh;
     }
     o.ok = true; o.why = "ok";

@@ -9,7 +9,7 @@ static int np = 0, nf = 0;
 static void C(bool ok, const std::string& m) { if (ok) np++; else { nf++; std::printf("FAIL %s\n", m.c_str()); } }
 static bool hasText(const olp::Draw& d, const std::string& s) { for (const olp::Item& it : d.items) if (it.k == 1 && it.s == s) return true; return false; }
 int main() {
-    C(std::string(olp::VERSION) == "1.10.0", "OptLeftLogic 1.10.0");
+    C(std::string(olp::VERSION) == "1.11.0", "OptLeftLogic 1.11.0");
     C(olp::C_ZONE_PUT != olp::C_PUT && olp::C_ZONE_CALL != olp::C_CALL, "zone fill fainter than the badge colours");
     // the dealer file: 3655 .. 3670 (the 1.3.0 block below adds 3650 / 3675); the grid at 10:27 (the Rly top) and 10:46
     ovl::Hist H; const char* L[] = {
@@ -92,8 +92,8 @@ int main() {
     C(o.ps >= 0 && o.rows[(size_t)o.ps].k == 3660 && o.cr >= 0 && o.rows[(size_t)o.cr].k == 3665, "PS 3660 (strongest put interest at / below 3663.6), CR 3665 (the most calls in the pullback's 38-100%, 319 v 279 at 3670)");
     C(R(3660).mOI && !R(3670).mOI && R(3660).vOI && R(3655).vOI && !R(3665).vOI && !R(3670).vOI && R(3670).mG && !R(3660).mG, "mOI 3660, V>OI 3660 / 3655 (kept in the data), mG 3670");
     { int a = 0, b = 0, c = 0; double mv = 0; for (const olp::Row& r : o.rows) { a += r.mOI; b += r.mG; c += r.mV; mv = std::max(mv, r.putVol); } C(a == 2 && b == 1 && c == 2 && R(3660).mV && R(3660).putVol == mv && R(3665).mOI && R(3670).mV, "(1.5.5) as the Levels Profile: puts at / below price 3663.6 (mOI, mV 3660), calls above it (mOI 3665: 246, mV 3670: 160), one mG"); }
-    C(olp::tags(R(3660)) == "mV,OI" && olp::tags(R(3670)) == "mV" && olp::tags(R(3665)) == "mOI" && olp::tags(R(3655)).empty(), "tags: volume and open interest on one strike share a line (16:02 \"mV,OI\"), no V>OI (15:58)");
-    { olp::Row t; t.mV = t.mG = true; olp::Row u; u.mOI = true; olp::Row w; w.mV = w.mOI = w.mG = true; C(olp::tags(t) == "mV" && olp::tags(u) == "mOI" && olp::tags(w) == "mV,OI", "(1.9.0) no mG tag, one line"); }
+    C(olp::tags(R(3660)) == "mV,OI" && olp::tags(R(3670)) == "mV" && olp::tags(R(3665)) == "OI" && olp::tags(R(3655)).empty(), "tags: volume and open interest on one strike share a line (16:02 \"mV,OI\"), no V>OI (15:58)");
+    { olp::Row t; t.mV = t.mG = true; olp::Row u; u.mOI = true; olp::Row w; w.mV = w.mOI = w.mG = true; C(olp::tags(t) == "mV" && olp::tags(u) == "OI" && olp::tags(w) == "mV,OI", "(1.9.0) no mG tag, one line"); }
     C(o.zone && std::fabs(o.zLo - 3660) < 1e-9 && std::fabs(o.zHi - 3661.865) < 1e-6, "zone 3660.0 - 3661.9 (PS + 0.5 ATR)");
     // the zone end: the first close under 3660 after the extreme
     { const std::vector<double> cl = { 3660, 3670, 3665, 3662.3, 3663, 3659.9, 3664 };
@@ -121,7 +121,7 @@ int main() {
         auto yo = [](double p) { return (int)std::lround(700 - (p - 7395) * 11); }; auto ka = [](int, int, int, int) { return true; };
         const olp::Draw d = olp::layout(q, yo, ka, 1, 0, 740, 0, ""); C(d.shown == 9 && d.hidden == 0, "all 9 on the chart");
         auto at = [&](const olp::Draw& D, double k0, const char* s0) { for (const olp::Item& it : D.items) if (it.k == 1 && it.s == s0 && std::abs(it.t - yo(k0 + 1)) < 10) return true; return false; };
-        C(at(d, 7415, "mV,OI") && !at(d, 7415, "mG") && at(d, 7435, "mOI") && at(d, 7430, "mV") == false && at(d, 7425, "mV"), "7415 mV,OI, no mG (1.9.0); calls above price: mV 7425, mOI 7435");
+        C(at(d, 7415, "mV,OI") && !at(d, 7415, "mG") && [&]() { int m = 0, oi = 0; for (const olp::Item& it : d.items) if (it.k == 1) { m += it.s == "mV" || it.s == "mV,OI"; oi += it.s == "OI" || it.s == "mV,OI"; } return m == 1 && oi == 1; }(), "(1.11.0) one mV and one OI in all: both on 7415");
         int wide = 0; for (const olp::Item& it : d.items) if (it.k == 0 && it.col == olp::C_PUT) wide = std::max(wide, it.r - 7); C(wide == olp::BAR_W, "the 7415 puts bar fills the scale (" + std::to_string(wide) + ")");
         auto y2 = [](double p) { return (int)std::lround(700 - (p - 7418) * 20); };   // zoomed in: 7420 .. 7440 only
         const olp::Draw z = olp::layout(q, y2, ka, 1, 0, 740, 0, ""); int w2 = 0; for (const olp::Item& it : z.items) if (it.k == 0 && it.r <= 7 + olp::BAR_W + 2 && it.b - it.t <= olp::BAR_H && (it.col == olp::C_CALL || it.col == olp::C_PUT)) w2 = std::max(w2, it.r - 7);
@@ -187,13 +187,13 @@ int main() {
       int maxB = 0; for (const olp::Item& it : s2.items) if (it.k == 0) maxB = std::max(maxB, it.b); C(maxB == 22 + 36, "no data: the ground only under the header (" + std::to_string(maxB) + ")"); }
     { auto yd = [](double p) { return (int)std::lround(600 - (p - 3640) * 4); };   // 20 px between strikes: one tag
       const olp::Draw a2 = olp::layout(o, yd, [](int, int, int, int) { return true; }, 1, 0, 700, 0, "");
-      C(hasText(a2, "mV,OI") && !hasText(a2, "V>OI") && hasText(a2, "mV") && hasText(a2, "mOI") && !hasText(a2, "mG"), "20 px apart: one line a row: 3660 mV,OI, 3665 mOI, 3670 mV (its mG has no room, as on the Levels Profile)");
+      C((hasText(a2, "mV,OI") || (hasText(a2, "mV") && hasText(a2, "OI"))) && !hasText(a2, "V>OI") && !hasText(a2, "mOI") && !hasText(a2, "mG"), "20 px apart: one line a row, one mV and one OI");
       { olp::Out x = o; for (olp::Row& r : x.rows) if (r.k == 3660) r.mG = true; const olp::Draw a3 = olp::layout(x, yd, [](int, int, int, int) { return true; }, 1, 0, 700, 0, ""); bool two = false;
         for (const olp::Item& it : a3.items) if (it.k == 1 && it.s == "mG" && std::abs(it.t - yd(3660)) < 10) two = true;
         C(!two, "20 px apart: a second tag line is dropped"); }
       auto yz = [](double p) { return (int)std::lround(600 - (p - 3640) * 2); };      // 10 px apart: text only on the key rows
       const olp::Draw z2 = olp::layout(o, yz, [](int, int, int, int) { return true; }, 1, 0, 700, 0, "");
-      C(!hasText(z2, "3655") && hasText(z2, "3660") && hasText(z2, "3670") && z2.shown == 4, "10 px apart: no text on 3655, bars still drawn"); }
+      C(!hasText(z2, "3655") && hasText(z2, "3660") && z2.shown == 4, "10 px apart: no text on 3655, bars still drawn"); }
     // (1.1.0) the read under the title: status + 3 lines, rows start under it, nothing over the IRT title row; with MenthorQ stale the
     // read still shows under the "why" line
     { olp::HeadRead hr; hr.on = true; hr.dot = olp::C_PUT; hr.statusCol = olp::C_PUT; hr.status = "Ready \xB7 live 1s";

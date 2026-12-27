@@ -186,14 +186,15 @@ static int gexColW() { if (OVOL_ON && !LMT_COLS && !OPT_COLS) return g_lcW + g_o
 static const bool LQZ_ON = true; static const int LQZ_W = 58;
 static const bool VOL_ON = true; static const int VOL_W = 58;   // (2.81.0) the Vol column (cyan badges) left of the Liq strip and its width, px   // (2.73.0) the Liq strip (ENT / EXIT zones) and its width, px, left of the Key Levels column
 static const bool DP_LIQ_COL = false;      // (2.71.0) the Liquidity column on the right: hidden (Rassul 2026-11-25)
-static const int DP_KEYS_RW = 250, DP_LQ_RW = 170;   // (2.98.0, Rassul 2026-12-21 16:31 CT "make the lqiudity profile 25%smaller and this options key levels profile bigger 25%", 16:46 "you can make the levels profile bigger if you need space") the Levels Profile 150 -> 250 (lsLiquidityColumn 150 -> 112)
+static const int DP_KEYS_RW = 194, DP_LQ_RW = 170;   // (3.1.0, Rassul 2026-12-26 19:19 CT "need to make this less wider") was 250:   // (2.98.0, Rassul 2026-12-21 16:31 CT "make the lqiudity profile 25%smaller and this options key levels profile bigger 25%", 16:46 "you can make the levels profile bigger if you need space") the Levels Profile 150 -> 250 (lsLiquidityColumn 150 -> 112)
 static const bool DP_LVP = true;   // (2.98.0) the Levels Profile (false = the 2.97.0 badge column)
 // was static const int DP_KEYS_RW = 150, DP_LQ_RW = 170;   // (2.96.0, Rassul 2026-12-20 "can both be the same and be around 150 each ?", mockup column-widths v2) the Key Levels column 170 -> 150 (DP_LQ_RW: the hidden right Liquidity column, unused)
 // was DP_KEYS_RW = 170, DP_LQ_RW = 170;   // (2.42.0, Rassul 2026-11-02 10:27-10:30 CT "the liquidity column is taking up too much space, reduce it by 25% ... make them the same size") 200 + 230 -> 170 + 170 = 340   // was 200, 230:   // (2.40.0) right mode: Key Levels 200 px + Liquidity 230 px (bars + "465  52%  VAH") = one published Levels width of 430 (<= 460)
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "3.0.2";   // (3.0.2, the review Rassul asked for 2026-12-26 16:23 CT) LevelsProfLogic 1.3.2: a big order shows with only one or two strikes that have orders; no strike on screen = the 76 px go back to the price area
+static const char* DP_VERSION = "3.1.0";   // (3.1.0, Rassul 2026-12-26 19:19 CT "need to make this less wider", 19:23 "why do multiple levels have the smae tags lik mV OI ?", 19:26 "go") LevelsProfLogic 1.4.0: the Levels column 194 px (was 326), two names at most over each other, mV over OI and only on the real biggest strikes, the liquidity bar under the option bars; the chart's right margin follows (pixels)
+// was DP_VERSION = "3.0.2";   // (3.0.2, the review Rassul asked for 2026-12-26 16:23 CT) LevelsProfLogic 1.3.2: a big order shows with only one or two strikes that have orders; no strike on screen = the 76 px go back to the price area
 // was static const char* DP_VERSION = "3.0.1";   // (3.0.1, Rassul 2026-12-26 16:21 CT "just keep it simple  with the ratio  and the amount") the liquidity bars read "17x-874", no time (LevelsProfLogic 1.3.1); 76 px instead of 104. was "3.0.0":   // (3.0.0, Rassul 2026-12-26 15:23 CT "i also want to merge the lquidity profile with the options levels profile looking for significant liqudity around levels .  so it would just show the liquidity to the left of the bars that are already there", 15:33 "yes, go", 15:34 "you can put the liquidity ratio in the liquidity bar also") the Levels Profile shows the big orders resting around each level left of its option bars (LevelsProfLogic 1.3.0; from lsLiquidityColumn 1.18.0's LRA_LQR_), 104 px wider; the Liquidity column takes no room of its own on the 3-minute chart any more. was "2.99.8":   // (2.99.8, Rassul 2026-12-25 09:24 CT "lets just keep it simple") no mG tag on the Levels Profile (LevelsProfLogic 1.2.2). (2.99.7, Rassul 2026-12-24 08:21 CT "swap ps with CR") the Levels read: CR on top, PS under it (LevelsProfLogic 1.2.1). (2.99.6, Rassul 2026-12-23 19:06 CT) the Levels Profile without the amounts (LevelsProfLogic 1.2.0). (2.99.5, 2026-12-23 review) the closing levels stay after a noon close and over a holiday (KeyOptLogic 1.4.1). (2.99.4, 2026-12-23 Rassul 10:24 CT) the number beside a strike belongs to the longer bar (LevelsProfLogic 1.1.2). (2.99.2, 2026-12-22 review) the same contract rule as the Options Profile: in GC / ES / NQ a gap under a quarter of the expected move is timing, not a roll. was "2.99.1";   // (2.99.1, 2026-12-22 evening) PS / CR within half a normal day's range of price, not 8 strike steps (KeyOptLogic 1.3.0)
 // was "2.99.0";   // (2.99.0, Rassul 2026-12-22 09:29 CT "there should be 1 put support and 1 cr and then they are mentioned in the read on top") one PS and one CR on the Levels Profile, both always in its read; was "2.98.0": (2.98.0, Rassul 2026-12-21 16:30-17:11 CT "redesign the levels profile so it is similar to the options profile but with key levels" ... "this looks correct ... build"; mockup levels-profile-step2.html) THE LEVELS PROFILE (LevelsProfLogic.h 1.0.0): the Key Levels column 150 -> 250 px is the Options Profile mirrored - every MenthorQ strike on screen as a row (calls / puts bars, open interest dark + today bright, pointing toward price; the amount on the strike's side; PS / CR + ratio on the key levels that qualify (KeyOptLogic); V>OI only on those rows; mOI) with the key level names on their strike rows, no strike numbers (the price axis). Without a fresh MenthorQ grid the 2.97.0 badges are drawn as before.
 // was static const char* DP_VERSION = "2.97.0";   // (2.97.0, Rassul 2026-12-21 14:23-14:48 CT "do you already identify put and call interest at major key levels ?" -> "show mockup" -> "just keep PS and CR" -> "are you also checking around the level" -> his pick "B: on line 2" -> "you can also have indications like V>OI, in smaller font and abreviate the amount"; mockup key-levels-psl-crl-mockup.html) KeyOptLogic 1.0.0: under a key level's badge a second line "PS 9.6x 31k V>OI" (green, put interest at a level under price) / "CR 1.6x 7.3k" (red, call interest above price) when the biggest strike within one strike step is 1.5x+ the typical strike (OI + today's volume, MenthorQ, all expiries)
@@ -441,7 +442,7 @@ public:
     struct ColsState {
         cb::Peers peers; cb::UnitProbe probe; cb::MarginCtl mctl; cb::Layout lay;
         std::string sym, chart; long spb = 0; bool published = false;
-        int needPx = 0, ppb = 0, marginRead = -1, marginAsked = -1, setOk = 0, setFail = 0, gapSeen = -1;
+        int needPx = 0, ppb = 0, marginRead = -1, marginAsked = -1, setOk = 0, setFail = 0, gapSeen = -1; int marginNeed = -1; long long marginFailMs = -1;   // (3.1.0) the need it was asked for; the last refusal
         int badgesShown = 0, badgesDropped = 0, nodeTexts = 0, nodeTextsHidden = 0, nodesTiny = 0;
         double vwapPx = 0; int vwapBadges = 0, keysFiltered = 0, ttHeldClipped = 0, zeroDte = 0, lqGapMax = 0, heldNamed = 0, rankByName = 0, rankHeld = 0, gradeHeld = 0, heldSkipped = 0;   // (2.34.0)
         long long liqLastMs = -1, lpMedMs = -1; std::string liqLastBody, liqWhy = "not yet"; int liqWrites = 0, liqRows = 0; double lpMedB = 0, lpMedA = 0;   // (2.36.0) <MKT>-liqlevels.csv
@@ -3780,17 +3781,25 @@ void DealerProfile::columns(const RCT& pane, short axisR, bool hasDealer)
 }
 // (2.11.0) the chart's right margin = gap + Levels + Delta + Dealer, in IRT's unit (cb::marginValue), set only here: calc / preCalc /
 // Apply (the SDK: "available in parmsApply and pre calc calls"). Grows at once, shrinks after 60 s; nothing before the first draw.
+// (3.1.0) the SDK's own note: "value in pixels" - and the gold chart read 380 with a measured gap of 378 while OPT_PIXELS_PER_BAR gave nothing, so
+// nothing was ever asked. Pixels now unless the chart shows bars. Asked ONCE for each need (a margin set by hand stays until the columns change or the
+// chart is opened again), DP_MARGIN_MORE px over the need: the gap between the last candle and the column as his charts have it. Before the first draw
+// (a chart opened on a shut market has no later calc) a 3-minute chart asks for the Levels column's width.
+static const int DP_MARGIN_MORE = 36;
 void DealerProfile::applyMargin()
 {
-    if (cs.firstMs < 0 || cs.needPx <= 0) return;                  // no layout yet (the settings window's copy, before the first draw)
-    int ppb = 0;
-    if (getChartOption(OPT_PIXELS_PER_BAR, &ppb) != RTX_OK || ppb <= 0) ppb = cs.ppb;
-    if (cs.probe.units == cb::BARS && ppb <= 0) return;             // the bar width is unknown: never guess a margin
+    int need = cs.firstMs >= 0 ? cs.needPx : 0; const bool guess = need <= 0;
+    if (guess) { if (cs.firstMs >= 0 || !(DP_LINES && DP_KEYS_RIGHT) || getSecondsPerBar() != 180) return; need = DP_KEYS_RW + cb::GAP_PX; }   // (review) this chart's own column alone: lvlW() holds the widths of the chart drawn last
     int cur = -1; if (getChartOption(OPT_RIGHT_MARGIN, &cur) != RTX_OK) cur = cs.marginRead;
-    const int v = cs.mctl.want(cs.needPx, ppb, cs.probe.units, cur, nowMsC());
-    if (v < 0) return;
+    const bool bars = cs.probe.units == cb::BARS && cs.probe.voteBars >= 2;
+    int ppb = 0; if (getChartOption(OPT_PIXELS_PER_BAR, &ppb) != RTX_OK || ppb <= 0) ppb = cs.ppb;
+    if (bars && ppb <= 0) return;
+    const long long nowM = nowMsC(); const int px = (guess ? need : cs.mctl.stab.step(need, nowM)) + DP_MARGIN_MORE;   // (review) a guess never waits out the 60 s a smaller need takes
+    if (px == cs.marginNeed || (cs.marginFailMs >= 0 && nowM >= cs.marginFailMs && nowM - cs.marginFailMs < 10000)) return;   // refused: again after 10 s
+    const int v = cb::marginValue(px, ppb, bars ? cb::BARS : cb::PIXELS);
+    if (cur >= 0 && std::abs(cur - v) <= (bars ? 0 : 4)) { cs.marginNeed = px; return; }   // it is there already
     cs.marginAsked = v;
-    if (setChartOption(OPT_RIGHT_MARGIN, v) == RTX_OK) ++cs.setOk; else ++cs.setFail;
+    if (setChartOption(OPT_RIGHT_MARGIN, v) == RTX_OK) { ++cs.setOk; cs.marginNeed = px; cs.marginFailMs = -1; } else { ++cs.setFail; cs.marginFailMs = nowM; }
 }
 void DealerProfile::unpublishCols()
 {
@@ -3857,6 +3866,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("3.0.2");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("3.1.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }
