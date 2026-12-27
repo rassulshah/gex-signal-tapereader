@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.31.0";   // 2.31.0 (2026-12-26, Rassul 20:31 CT with a crude chart "the cbo wave has a poc but no lpoc"): an LPoc whose orders were pulled keeps its line up to the candle that saw them gone (before, the whole line went), and no LPoc comes after price passed the wave's origin (20:39 CT "where is this purple line coming from ?")
+static const char* const VERSION = "2.32.0";   // 2.32.0 (Rassul 2026-12-27 05:11 CT "when CBO  or CBD badges are not with trend make them dimmer or gray"): the CBO / CBD badge is grey when the daily chip was not its way at that candle (dailyOk; "-" = grey too)
+// was: 2.31.0 (2026-12-26, Rassul 20:31 CT with a crude chart "the cbo wave has a poc but no lpoc"): an LPoc whose orders were pulled keeps its line up to the candle that saw them gone (before, the whole line went), and no LPoc comes after price passed the wave's origin (20:39 CT "where is this purple line coming from ?")
 // was: 2.30.0 (2026-12-26, Rassul 19:01 CT with a gold chart "its messed up"): the words of the POC / LPoc / T1 / T2 lines never on a candle, a wave line, a badge or a block profile (clearWords); no clear place = the line alone
 // was static const char* const VERSION = "2.29.0";   // 2.29.0 (2026-12-26, the review Rassul asked for at 16:23 CT): RangeRLogic 1.8.1, the late POCs from draw too, the POC / LPoc lines never over the Options Profile's columns
 // was static const char* const VERSION = "2.28.0";   // 2.28.0 (Rassul 2026-12-26 14:52 CT "now lets also add the target liquidity also", 14:59 "two target liquidity 1 should be nearby and the other shoudl be up to 1.68", 15:02 "make the tgt liquidity blue and on the left , where the lie nsarts it can say T1  and for the second trarget it can say T2"): each profiled wave's two TARGET lines, blue: T1 = the price with the most big orders resting past the wave's end up to its 1.27 extension, T2 past that up to the 1.68
@@ -2069,7 +2070,8 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             // (2.13.2, Rassul 18:34 CT) line 2 = the level it broke (brkLevel: a key level, else "Swing"), line 3 = its Thrust (was line 2)
             const std::string l3 = g.th > 0 ? std::string(tb) : std::string("-"), l2 = brkLabel(E0, g);
             const int bw2 = std::max(v.textW(l1), std::max(v.textW(l2), v.textW(l3))) + BADGE_PAD, xc = (int)std::lround(v.X(i)), bh = 3 * v.textH - 2 * ROW2_CUT;
-            const Bar& b = E0.B[(size_t)i]; Prim f; f.k = 0; f.col = up ? C_UP : C_DN; f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = i;
+            const Bar& b = E0.B[(size_t)i]; Prim f; f.k = 0; f.col = g.cbo && !dailyOk(E0, i, g.dir) ? C_GREY : up ? C_UP : C_DN;   // (2.32.0) a CBO / CBD against the daily chip: grey
+            f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = i;
             const bool above = BRK_FLIP ? !up : up;   // (2.13.1) BD / CBD over the candle, BO / CBO under it
             int edge = above ? (int)std::lround(v.Y(b.h)) - 3 : (int)std::lround(v.Y(b.l)) + 3; bool ok = false;
             for (int tries = 0; tries < 8 && !ok; ++tries) { f.y0 = above ? edge - bh : edge; f.y1 = f.y0 + bh;
