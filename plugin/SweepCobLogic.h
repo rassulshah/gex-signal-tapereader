@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.34.0";   // 2.34.0 (Rassul 2026-12-27 05:48 CT "below the rs box , dynamically a warning line", 05:54 "yes") the warning line (WarnLine.h) on the 3-minute price chart; nothing changed in this file
+static const char* const VERSION = "2.35.0";   // 2.35.0 (Rassul 2026-12-27 10:04 CT, crude Dec 23 evening "i see a lot of breakdown waves but no purple lines") blockWaves: the BO / BD waves of the last 5 sessions keep their POC and LPoc lines (they went when the next RTH session opened; only Rlys / Cobs stayed)
+// was static const char* const VERSION = "2.34.0";   // 2.34.0 (Rassul 2026-12-27 05:48 CT "below the rs box , dynamically a warning line", 05:54 "yes") the warning line (WarnLine.h) on the 3-minute price chart; nothing changed in this file
 // was static const char* const VERSION = "2.33.0";   // 2.33.0 (Rassul 2026-12-27 05:43 CT "add a rule for the cbo for there to be a close above the breakout level in the same wave ... the cbo has to close above or there needs to be a green bar that closes above in the same wave"): CBO_CLOSE
 // was: 2.32.0 (Rassul 2026-12-27 05:11 CT "when CBO  or CBD badges are not with trend make them dimmer or gray"): the CBO / CBD badge is grey when the daily chip was not its way at that candle (dailyOk; "-" = grey too)
 // was: 2.31.0 (2026-12-26, Rassul 20:31 CT with a crude chart "the cbo wave has a poc but no lpoc"): an LPoc whose orders were pulled keeps its line up to the candle that saw them gone (before, the whole line went), and no LPoc comes after price passed the wave's origin (20:39 CT "where is this purple line coming from ?")
@@ -2322,7 +2323,7 @@ typedef std::map<std::pair<long long, long long>, std::vector<LwPt> > LwMap;   /
 typedef std::vector<const WavePoc*> WpList;   // the newest first
 inline WpList wpList(const std::map<long long, WavePoc>& all) { WpList L; for (auto it = all.rbegin(); it != all.rend(); ++it) L.push_back(&it->second); return L; }
 inline std::string encLw(long long ms, const WpList& all) {
-    std::string o = std::to_string(ms) + "|"; bool first = true; int n = 0; for (const WavePoc* q : all) { if (n >= 60) break; const WavePoc& P = *q; if (P.dir == 0 || P.te <= P.ts || !(P.org > 0) || !(P.ext > 0)) continue;
+    std::string o = std::to_string(ms) + "|"; bool first = true; int n = 0; for (const WavePoc* q : all) { if (n >= 160) break; const WavePoc& P = *q; if (P.dir == 0 || P.te <= P.ts || !(P.org > 0) || !(P.ext > 0)) continue;
         char b[140]; std::snprintf(b, sizeof b, "%s%lld,%lld,%d,%.10g,%.10g", first ? "" : ";", P.ts, P.te, P.dir > 0 ? 1 : -1, P.org, P.ext); o += b; first = false; ++n; } return o; }
 inline std::string encLw(long long ms, const std::map<long long, WavePoc>& all) { return encLw(ms, wpList(all)); }
 inline bool decLw(const std::string& s, long long nowMs, long long maxAgeMs, LwMap& out, std::string& why) {
@@ -2606,7 +2607,7 @@ static const unsigned C_WB_CY = 0x0022D3EE;
 static const int WB_MAXW = 12;
 // (2.13.6, Rassul 2026-12-19 21:36 CT "why do these cobs dont have block profiles" [6E Thu 12/17 on Saturday], 22:25 "yes") the 3-minute chart: the waves
 // of the last BLOCK_DAYS RTH sessions, the newest WB_MAXW_LTF (the 3-hour keeps WB_MAXW, any day); the volume at price is still read WP_BUDGET_BARS a pass
-static const int BLOCK_DAYS = 5, WB_MAXW_LTF = 40;
+static const int BLOCK_DAYS = 5, WB_MAXW_LTF = 150;   // (2.35.0, Rassul 2026-12-27 10:09 CT "try to back fille the blue and purple lines", "for all markets") was 40: ES, NQ, crude and gold have about 115 (142 at most) such waves in 5 sessions
 // (2.12.2, Rassul 2026-12-18 19:35 CT "why doesn't this have the profile") the volume at price read per update for the block profiles (and the P of the
 // Tpoc): up to this many candles (at least one wave) - was 4 waves an update, which after a restart on a closed market (one update) left every
 // Rly / Cob / BO wave after the day's 4th without its profile
@@ -2654,6 +2655,12 @@ inline std::vector<int> blockWaves(const Engine& D, int cap = -1)
     if (more && cut > 0) { const long long cut5 = blockCutoff(D, BLOCK_DAYS);   // (2.13.6) the earlier days' Rlys / Cobs (0 = fewer days in the history: all of it)
         for (int k = (int)D.W.size() - 1; k >= 0 && (int)out.size() < WB_MAXW_LTF; --k) { const Wave& w = D.W[(size_t)k];
             if (!isMain(w) || w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size() || D.B[(size_t)w.s].t > cut) continue;
+            if (D.B[(size_t)w.s].t <= cut5) break;
+            out.push_back(k); }
+        // (2.35.0, Rassul 2026-12-27 10:04 CT, crude Dec 23 evening "i see a lot of breakdown waves but no purple lines") the earlier BO / BD waves too, newest first, in the slots
+        // the Rlys / Cobs leave free: before, a BO / BD wave lost its POC and its LPoc line when the next RTH session opened
+        for (int k = (int)D.W.size() - 1; k >= 0 && (int)out.size() < WB_MAXW_LTF; --k) { const Wave& w = D.W[(size_t)k];
+            if (isMain(w) || !w.bko || w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size() || D.B[(size_t)w.s].t > cut) continue;
             if (D.B[(size_t)w.s].t <= cut5) break;
             out.push_back(k); } }
     std::sort(out.begin(), out.end()); return out;
@@ -2728,7 +2735,9 @@ inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double t
 inline std::vector<Prim> wavePocLayoutAll(const std::map<long long, WavePoc>& all, const View& v, double tick, const std::vector<Prim>& avoid)
 {
     std::vector<Prim> out;
-    if (!v.htf || !v.X || !v.Y) { for (const auto& q : all) { const std::vector<Prim> Q = wavePocLayout(q.second, v, tick); out.insert(out.end(), Q.begin(), Q.end()); } return out; }
+    // (2.35.0) 3-minute: a wave off the screen (its column and its line) gives nothing - with 5 sessions of waves most are
+    const auto off = [&v](const WavePoc& P) { if (!v.X || P.s < 0) return false; const double x0 = v.X(P.s), x1 = P.endBar >= 0 ? v.X(P.endBar) : v.lastX; return x0 - v.bw - 4 > v.r || std::max(x1, x0 + 300.0) < v.l; };
+    if (!v.htf || !v.X || !v.Y) { for (const auto& q : all) { if (off(q.second)) continue; const std::vector<Prim> Q = wavePocLayout(q.second, v, tick); out.insert(out.end(), Q.begin(), Q.end()); } return out; }
     std::vector<const WavePoc*> L; for (const auto& q : all) if (q.second.ok && q.second.s >= v.first - 400) L.push_back(&q.second);
     std::stable_sort(L.begin(), L.end(), [](const WavePoc* a, const WavePoc* b) { return a->s < b->s; });
     const size_t n = L.size(); std::vector<int> sx(n); std::vector<double> lo(n), hi(n);

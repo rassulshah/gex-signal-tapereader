@@ -1249,7 +1249,7 @@ lqn::Lp3 LiqProfile::lpAt3(const LQState& S, int dir, double org, double ext, lo
     if (on(S.heart)) return lqn::linesAt(S.trk.segs, &S.trk.live, S.trk, dir, org, ext, S.tick, t);
     if (on(S.hHeart)) return lqn::linesAt(S.hSegs, nullptr, S.trk, dir, org, ext, S.tick, t);
     return lqn::Lp3(); }
-// the 7 days' order records the tracker did not load (it loads today and yesterday): this chart's own files, then the nightly's full order data for
+// the last 11 days' (1.18.2; was 8) order records the tracker did not load (it loads today and yesterday): this chart's own files, then the nightly's full order data for
 // the minutes still missing - pieces and coverage only, kept apart from the tracker (nothing else on the column changes)
 void LiqProfile::lwHistory(LQState& S) {
     if (S.hLoaded || S.dayDir.empty()) return;
@@ -1264,7 +1264,7 @@ void LiqProfile::lwHistory(LQState& S) {
     // (1.18.1 review) an order's piece is in the file of the day it ENDS: the chart's own files do not cut each other (an order resting past midnight lost the evening before).
     // The nightly's files only fill what the chart's own files miss: a heartbeat counts for its minute and for the next 3 quiet ones, as where the orders of a candle are read (else a quiet minute had both copies)
     for (int src = 0; src < 2; ++src) {
-        for (int d = 7; d >= 0; --d) take(base + (src ? std::string("mbo-") : std::to_string(S.spb) + "-") + lqYmd(now - (long long)d * 86400) + ".csv");
+        for (int d = 10; d >= 0; --d) take(base + (src ? std::string("mbo-") : std::to_string(S.spb) + "-") + lqYmd(now - (long long)d * 86400) + ".csv");
         S.hHeart.insert(got.begin(), got.end()); if (src) break;
         got.insert(S.heart.begin(), S.heart.end()); cov.insert(got.begin(), got.end());
         std::set<long long> quiet; for (const long long m : got) for (int k = 1; k <= 3; ++k) if (!got.count(m + k)) quiet.insert(m + k);   // covered only while one of its own orders still runs through that minute (not after IRT was closed)
