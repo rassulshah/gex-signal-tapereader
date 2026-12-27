@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.32.0";   // 2.32.0 (Rassul 2026-12-27 05:11 CT "when CBO  or CBD badges are not with trend make them dimmer or gray"): the CBO / CBD badge is grey when the daily chip was not its way at that candle (dailyOk; "-" = grey too)
+static const char* const VERSION = "2.33.0";   // 2.33.0 (Rassul 2026-12-27 05:43 CT "add a rule for the cbo for there to be a close above the breakout level in the same wave ... the cbo has to close above or there needs to be a green bar that closes above in the same wave"): CBO_CLOSE
+// was: 2.32.0 (Rassul 2026-12-27 05:11 CT "when CBO  or CBD badges are not with trend make them dimmer or gray"): the CBO / CBD badge is grey when the daily chip was not its way at that candle (dailyOk; "-" = grey too)
 // was: 2.31.0 (2026-12-26, Rassul 20:31 CT with a crude chart "the cbo wave has a poc but no lpoc"): an LPoc whose orders were pulled keeps its line up to the candle that saw them gone (before, the whole line went), and no LPoc comes after price passed the wave's origin (20:39 CT "where is this purple line coming from ?")
 // was: 2.30.0 (2026-12-26, Rassul 19:01 CT with a gold chart "its messed up"): the words of the POC / LPoc / T1 / T2 lines never on a candle, a wave line, a badge or a block profile (clearWords); no clear place = the line alone
 // was static const char* const VERSION = "2.29.0";   // 2.29.0 (2026-12-26, the review Rassul asked for at 16:23 CT): RangeRLogic 1.8.1, the late POCs from draw too, the POC / LPoc lines never over the Options Profile's columns
@@ -349,7 +350,7 @@ struct Engine; inline int rotAt(const Engine& T, int i);   // (2.0.6) Engine::ad
 struct HrCache;   // (2.13.0) the hourly colours (defined with hrKey, below)
 struct DhCache;   // (2.17.7) the daily / 4-hour colours worked out on an engine's own candles (dhOf, below)
 // (2.16.0) a breakout candle: its bar, side, the swing it broke (bar, price), its Thrust; cbo = the first one after a turn that swept a key level (swept = that level's name, org = the turn's bar)
-struct BrkSig { int bar = -1, dir = 0, pivBar = -1; double piv = 0, th = 0; bool cbo = false; int org = -1; std::string swept; };
+struct BrkSig { int bar = -1, dir = 0, pivBar = -1, ok = -1;   /* (2.33.0) ok = the candle whose close made it a CBO / CBD (bar itself, or a later one of the wave) */ double piv = 0, th = 0; bool cbo = false; int org = -1; std::string swept; };
 struct Engine {
     std::string mkt; double tick = 0.25; int perSec = 180, openMin = 510, closeMin = 900;
     std::shared_ptr<const aln::Tl> dhT, h4T;   // (2.17.7) the daily chip over time as the chart shows it, (2.17.9) the 4-hour one (hrTimeline, H4_P): the host sets them; empty = worked out on this engine's candles
@@ -1040,7 +1041,7 @@ static const long long BRK_PIV_AGE = 6 * 3600;   // a pivot from the previous se
 //   BO  = a closed GREEN candle that trades over the last confirmed swing high (a wick counts), with a bigger range than the
 //         candle before, closing above the Session VWAP; one per swing high (the first candle that passes). BD = the mirror (red, the swing low, under the VWAP).
 //         (2.17.0, 2.21.2) instead of the VWAP: the hourly rotation its way, or the first break after a turn that swept a key level
-//   CBO / CBD = that first break after a swept key level (brkTurn, the Cob's level rule), whatever the daily chip says (2.22.0; 2.17.8 - 2.21.2 with the daily its way). The next break of that move is a BO / BD.
+//   CBO / CBD = that first break after a swept key level (brkTurn, the Cob's level rule), whatever the daily chip says (2.22.0; 2.17.8 - 2.21.2 with the daily its way), with a close past the swing in the same wave (2.33.0). The next break of that move is a BO / BD.
 // Judged only with what was known at that candle's close.
 inline std::string cobKey(const Wave& w);
 struct BrkTurn { int org = -1; std::string lv; };
@@ -1066,6 +1067,10 @@ inline BrkTurn brkTurn(const Engine& V, size_t k, int d, int i) {
 inline Engine liveView(const Engine& E, const Bar* form);
 // E = the closed candles, V = their live view (its waves; none = made here)
 inline aln::Tl hrTimelineOf(const Engine& T); inline bool hrShow(const aln::Tl& T, long long tEnd, int dir);
+// (2.33.0, Rassul 2026-12-27 05:43 CT) a CBO / CBD needs a CLOSE past the swing it broke: its own candle's, or a later candle of its colour (green for a CBO) in the same wave = before the candle that
+// confirmed that wave's end. Until then, or never: no CBO - a BO / BD when that rule passes (its wick counts), else nothing - and the turn still waits for its CBO: the next break that closes past its swing.
+// Aug / Oct - Dec 24, ES NQ CL GC (529): 71% closed past it themselves, 17% later in the wave, 12% never. The odds did not differ (4 candles' range for before against: 48% of 335, 39% of 79, 43% of 58)
+static const bool CBO_CLOSE = true;
 inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr) {
     std::vector<BrkSig> out; const int n = (int)E.B.size(); if (n < 3) return out;
     if (!V) { const Engine own = liveView(E, nullptr); return brkSignals(E, &own); }
@@ -1083,7 +1088,7 @@ inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr
         const Pv& k = pv[(size_t)pi];
         if (ses && E.cls[(size_t)k.bar].sess != E.cls[(size_t)i].sess && b.t - E.B[(size_t)k.bar].t >= BRK_PIV_AGE) continue;
         if (!(side > 0 ? b.h > k.px : b.l < k.px)) continue;   // (review 1) his words, nothing more: the first candle that passes them all, also when a smaller candle went through the swing before it
-        BrkTurn t = brkTurn(*V, k.w, side, i); int& turn = side > 0 ? turnHi : turnLo; const bool first = t.org >= 0 && t.org != turn, cbo = first;   // first = the first break after a turn that swept a key level = a CBO / CBD, whatever the daily chip says (2.22.0)
+        BrkTurn t = brkTurn(*V, k.w, side, i); int& turn = side > 0 ? turnHi : turnLo; const bool first = t.org >= 0 && t.org != turn;   // first = the first break after a turn that swept a key level = a CBO / CBD, whatever the daily chip says (2.22.0)
         const double vw = vok ? E.VW[(size_t)i] : 0.0; const bool vwOk = vw > 0 && (side > 0 ? b.c > vw : b.c < vw);
         // (2.17.0, Rassul 2026-12-23 14:56 CT "Right now the Bo requires VWAP but we can have an alternative which is the hourly rotation with favorable close like we had before") the VWAP OR
         // the hourly colour at that candle (hrShow: the hourly rotation AND the close on the right side of the 3-candle hourly average); neither = no BO / BD
@@ -1091,9 +1096,12 @@ inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr
         // (2.22.0, Rassul 2026-12-25 20:42 CT "i also want to go back to CBO not requiring the daily rotation and it would be displayed instead of BO") that first break is always the CBO / CBD. was:
         // (2.21.2, Rassul 2026-12-24 21:02 CT "i want to turn it back where CBO requires the Daily otherwise its just a BO"; 20:23 CT "modify rule 5 to include It's the first breakout after that sweep"): the first break after
         // a sweep is a CBO / CBD with the daily chip its way, else a BO / BD (rule 5 = the VWAP, or the hourly, or that). 2.19.1 - 2.20.0, 2.21.1: without the daily chip it was not drawn
-        if (!first && !vwOk) { if (!BRK_HR) continue; if (!hrd) { hr = hrTimelineOf(E); hrd = true; } if (!hrShow(hr, b.t, side)) continue; }
-        (side < 0 ? usedLo : usedHi) = pi; if (first) turn = t.org;
-        BrkSig g; g.bar = i; g.dir = side; g.pivBar = k.bar; g.piv = k.px; g.th = thrustOf(E, i); g.cbo = cbo; if (cbo) { g.org = t.org; g.swept = t.lv; } out.push_back(g); }
+        int okBar = i; if (first && CBO_CLOSE && !(side > 0 ? b.c > k.px : b.c < k.px)) { okBar = -1; int end = n; for (size_t z = q; z < pv.size(); ++z) if (pv[z].side == side && pv[z].conf > i) { end = pv[z].conf; break; }
+            for (int j = i + 1; j < end; ++j) { const Bar& c = E.B[(size_t)j]; if (side > 0 ? c.c > c.o && c.c > k.px : c.c < c.o && c.c < k.px) { okBar = j; break; } } }
+        const bool cbo = first && okBar >= 0;   // (2.33.0)
+        if (!cbo && !vwOk) { if (!BRK_HR) continue; if (!hrd) { hr = hrTimelineOf(E); hrd = true; } if (!hrShow(hr, b.t, side)) continue; }
+        (side < 0 ? usedLo : usedHi) = pi; if (cbo) turn = t.org;
+        BrkSig g; g.bar = i; g.dir = side; g.pivBar = k.bar; g.piv = k.px; g.th = thrustOf(E, i); g.cbo = cbo; if (cbo) { g.org = t.org; g.swept = t.lv; g.ok = okBar; } out.push_back(g); }
     return out;
 }
 // (2.0.3, Rassul 06:58 CT "this is good , now add the other pullback tests and update the mockup") a BO / BD wave = the wave holding the first
