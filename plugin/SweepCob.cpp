@@ -37,6 +37,9 @@
 #include "KeyLvPost.h"      // (2.21.0) the 3-minute chart's session levels for the higher time frame charts
 #include "BannerBoard.h"    // (1.9.0) bb::bbSet / bbGet: the Cob box lines (LRA_CBX_<MKT>) and the calendar's rectangle (LRA_ECR_)
 #include "CobBoxLogic.h"    // (1.9.0) the Cob box: every market's session relative strength + today's Cobs (tests_sweepcob/t_cbx.cpp)
+#if defined(SWC_ZIG) && !defined(SWC_HTF)
+#include "WarnLine.h"       // (2.34.0) wln: the warning line under the RS box - reports, the close, sudden news (tests_sweepcob/t_warn2340.cpp); EventCalLogic.h
+#endif
 #include "HodLodSweeps.h"   // (1.52.0) hsw::parseKeys: today's levels from the Limit Profile's LRA-KeyLevels-<MKT>.csv
 static const bool SWC_SR_BADGE = false;   // (1.57.0) the old-rule SR badge on the price candles is not drawn (Rassul 2026-12-06 19:42 CT)
 #include "SpikeMarks.h"      // (1.60.0) spm::Reader / marks: the Stop Spike SR / SRc / c badges from lsStopSpike's journal (tests_sweepcob/t_spm.cpp)
@@ -140,6 +143,10 @@ struct SWState {
     std::vector<std::pair<std::string, double> > srhKeys; long long srhKeyMs = -100000; srh::Par srhPar; long long srhParMs = -100000; std::string srhWhy = "not read yet";
     std::string rsbKey, rsbVal, srbKey, srbVal, ecfKey, ecfVal; long long rsbMs = -100000, srbMs = -100000, ecfMs = -100000;   // (1.54.2) the RS box / Stop Run box rectangles on the banner board (LRA_RSB_ / LRA_SRB_) so lsHodLod's Stops / Swept chips keep off them
     std::string srxKey, srxVal; long long srxMs = -100000;
+#if defined(SWC_ZIG) && !defined(SWC_HTF)
+    // (2.34.0) the warning line: the calendar file, this market's LRA-Warn file (each read again only when it changed, looked at every 15 s) and the lines of this second
+    ecal::File wlnCal; wln::Feed wlnF; std::string wlnMkt, wlnInfo; long long wlnMs = -100000, wlnClock = -1, wlnMt[2] = { -1, -1 }, wlnSz[2] = { -1, -1 }; std::vector<wln::Line> wlnL;
+#endif
     std::string srtKey, srtVal; long long srtMs = -100000;
     float xsPx = 0; int xtId = 0; bool xtOn = false, xtTried = false; long long xtFires = 0;   // (2.15.0) the session chart's mouse price this chart was last redrawn for (0 = none); the 200 ms clock that looks for the session chart's mouse (calc comes only every few seconds)
     long long xsPollMs = -100000, xsInvMs = -100000; bool xsDrawn = false;   // (2.14.0) the session chart's mouse price (LRA_XHS_): the post redrawn for, the last look / redraw, a line drawn
@@ -212,6 +219,9 @@ public:
     void h30Fill(SWState& S);   // (2.12.6)
     void orderFlow(SWState& S);
     void cobBoxDraw(SWState& S, const RCT& pane, int lastX);
+#if defined(SWC_ZIG) && !defined(SWC_HTF)
+    void warnLines(SWState& S, long long clock, long long ms);   // (2.34.0)
+#endif
     long long localSec(RTDATE d);
 };
 
@@ -386,6 +396,7 @@ void SWC_CLASS::status(SWState& S) {
     const std::string text = swc::statusText(S.E, S.sym) + "TUNE," + (S.tuneOn ? "nightly file" : "defaults (" + S.tuneWhy + ")") + "\nSTATUS_WRITE_FAILS," + std::to_string(S.statusFails) + "\n"
         + "TLPOC,Liquidity column LPoc " + (S.E.lpf.dir ? std::to_string(S.E.lpf.h.size()) + " changes, origin " + std::to_string(S.E.lpf.org) + ", allowance " + std::to_string(S.E.lpf.tolAtr) + " ATR" : S.lpcWhy) + ",TLpoc badges " + std::to_string(ntl) + ",kept " + std::to_string(S.tlKeep.size()) + ",tests file fails " + std::to_string(S.testFails) + "\n"   // (1.90.0)
         + "SR_BADGES," + [&]() { std::string v; return bb::bbGet(std::string("LRA_BSR_") + S.E.mkt + "_" + std::to_string(S.spb), v) ? v : std::string("no price-chart line yet (Price Wave on the price chart publishes it)"); }() + "\n"
+        + "WARN_LINE," + [&]() { std::string v; return bb::bbGet(std::string("LRA_WLN_") + S.E.mkt + "_" + std::to_string(S.spb), v) ? v : std::string("no RS box yet (Price Wave on the price chart draws it)"); }() + "\n"   // (2.34.0)
         + "HTF_LEVELS,4-hour P / LPoc " + (S.htl.ok ? "P " + std::to_string(S.htl.P) + " LPoc " + std::to_string(S.htl.lpoc) + " ATR " + std::to_string(S.htl.atr) : S.htlWhy) + "\n"   // (1.99.3)
         + "TGPOC,Liquidity column TgPoc " + (S.E.tgf.dir ? std::to_string(S.E.tgf.h.size()) + " changes, origin " + std::to_string(S.E.tgf.org) : S.tgcWhy) + ",TgPoc badges " + std::to_string(ntg) + ",kept " + std::to_string(S.tgKeep.size()) + "\n";   // (1.93.0)
     S.statusMs = now; if (text == S.lastStatus) return;
@@ -1274,6 +1285,34 @@ void SWC_CLASS::srhPublish(SWState& S, long long ms) {
 }
 // (1.32.0) two boxes: the RS box top left of the price pane, right after the Event Calendar (its rectangle from the board) or at the
 // pane's left edge; the Cob box at the bottom centre of the candles. Never right of the last bar; chips wrap onto more lines
+#if defined(SWC_ZIG) && !defined(SWC_HTF)
+// (2.34.0, Rassul 2026-12-27 05:48 CT "below the rs box , dynamically a warning line ... 30m before any major report ... as well as 30 min before market close",
+// warning_line.html, 05:54 "yes") WarnLine.h: S.wlnL = the lines at `clock` (at most once a second). Files: at most 256 KB, only this market's rows are kept
+void SWC_CLASS::warnLines(SWState& S, long long clock, long long ms) {
+    const std::string& mkt = S.E.mkt; if (mkt.empty()) { S.wlnL.clear(); return; }
+    if (mkt != S.wlnMkt) { S.wlnMkt = mkt; S.wlnCal = ecal::File(); S.wlnF = wln::Feed(); S.wlnL.clear(); S.wlnMs = S.wlnClock = -100000; S.wlnMt[0] = S.wlnMt[1] = S.wlnSz[0] = S.wlnSz[1] = -1; }
+    if (clock == S.wlnClock) return;
+    if (ms - S.wlnMs >= 15000 || ms < S.wlnMs) { S.wlnMs = ms;
+        const std::string flex = swcFlex();
+        for (int k = 0; k < 2 && !flex.empty(); ++k) {
+            const std::string p = flex + SWC_SEP + (k ? "LRA-Warn-" + mkt + ".csv" : std::string("LRA-Calendar-ALL.csv")); long long mt = -1, sz = -1;
+            if (!spm::stat2(p, mt, sz)) { if (S.wlnMt[k] != -1 || S.wlnSz[k] != -1) { S.wlnMt[k] = S.wlnSz[k] = -1; if (k) S.wlnF = wln::Feed(); else S.wlnCal = ecal::File(); } continue; }
+            if ((mt == S.wlnMt[k] && sz == S.wlnSz[k]) || sz <= 0 || sz > 256 * 1024) continue;
+            std::ifstream f(p.c_str(), std::ios::binary); if (!f) continue;   // being replaced: the next look
+            const std::string t((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); S.wlnMt[k] = mt; S.wlnSz[k] = sz;
+            if (k) S.wlnF = wln::parse(t, mkt);
+            else { ecal::File F = ecal::parse(t); F.ev.erase(std::remove_if(F.ev.begin(), F.ev.end(), [&](const ecal::Ev& e) { return e.mkt != mkt; }), F.ev.end()); S.wlnCal = F; } } }
+    S.wlnClock = clock;
+    std::vector<wln::Rng> B;
+    if (!S.wlnF.heads.empty() && S.spb > 0 && S.spb <= 300) { const size_t n = S.E.B.size(), a = n > 8000 ? n - 8000 : 0; B.reserve(n - a + 1);   // the days before too: the same clock time
+        for (size_t i = a; i < n; ++i) { wln::Rng r; r.t = S.E.B[i].t; r.r = S.E.B[i].h - S.E.B[i].l; r.v = S.E.B[i].v; B.push_back(r); }
+        if (S.haveForm && (B.empty() || S.formBar.t > B.back().t)) { wln::Rng r; r.t = S.formBar.t; r.r = S.formBar.h - S.formBar.l; r.v = S.formBar.v; B.push_back(r); } }
+    std::string why; const std::vector<ecal::Ev> cal = ecal::source(S.wlnCal, mkt, clock / 60, &why);
+    S.wlnL = wln::lines(mkt, clock, cal, S.wlnF, B, S.spb);
+    std::string info = std::string("WarnLine ") + wln::VERSION + ",calendar " + why + ",LRA-Warn " + S.wlnF.why + ",now"; for (const wln::Line& l : S.wlnL) info += " [" + l.text + "]"; if (S.wlnL.empty()) info += " none";
+    if (info != S.wlnInfo) { S.wlnInfo = info; bb::bbSet(std::string("LRA_WLN_") + mkt + "_" + std::to_string(S.spb), bb::clean(info + ",since " + wln::hm(clock), 380)); }
+}
+#endif
 static const bool CBX_COB_BOX = false;   // (1.69.3) the bottom Cob box off
 void SWC_CLASS::cobBoxDraw(SWState& S, const RCT& pane, int lastX) {
 #ifdef SWC_ZIG
@@ -1344,8 +1383,15 @@ void SWC_CLASS::cobBoxDraw(SWState& S, const RCT& pane, int lastX) {
         if (sy && cl && bb::bbGet(bb::key("LRA_OPC_", sy, getSecondsPerBar(), cl), v) && !v.empty() && bb::decBanner(v, -1, r) && r.l >= pane.left - 2 && r.l <= pane.left + 40 && r.r > r.l) x0 = r.r + 1;   // (review) also when little room is left: then no box, never one on the column
         const int maxW = lastX - x0 - 2;
         if (maxW >= 120) { const cbx::Layout Lo = cbx::rsLayout(rs, x0, y0, maxW, lineH, tw, cbx::rsHeader(clock), roomR - 2 - x0 - 165);   /* (2.17.2) equal columns only while the calendar keeps its 165 px */ bool rsOk = false; if (Lo.w > 0 && y0 + Lo.h <= pane.bottom) { paint(Lo); rsOk = true; }
-            pubRect("LRA_RSB_", S.rsbKey, S.rsbVal, S.rsbMs, rsOk, Lo.l, Lo.t, Lo.l + Lo.w, Lo.t + Lo.h);
-            pubRect("LRA_ECF_", S.ecfKey, S.ecfVal, S.ecfMs, rsOk, Lo.l + Lo.w + 1, Lo.t, std::max(Lo.l + Lo.w + 2, roomR - 2), Lo.t + Lo.h); }   // (2.15.2) the calendar's room; (review) posted also when it is empty: the calendar then goes under this box, never on it
+            int rsB = Lo.t + Lo.h;   // (2.34.0) the box with its warning line(s): one rectangle on the board, so everything that keeps off the box keeps off them too
+#ifndef SWC_HTF
+            if (rsOk) try { warnLines(S, clock, ms); cbx::Layout Lw;
+                for (const wln::Row& w : wln::layout(S.wlnL, Lo.l, rsB, Lo.w, pane.bottom, [&](const std::string& s) { return tw(s, true); })) {
+                    Lw.items.push_back(cbx::Item{ 0, w.x0, w.y0, w.x1, w.y1, wln::C_WARN, "", 0 }); Lw.items.push_back(cbx::Item{ 1, w.tx, w.ty - 1, w.x1 - 2, w.ty - 1 + lineH, cbx::C_BLACK, w.text, 0 }); rsB = w.y1; }
+                if (!Lw.items.empty()) paint(Lw); } catch (...) {}
+#endif
+            pubRect("LRA_RSB_", S.rsbKey, S.rsbVal, S.rsbMs, rsOk, Lo.l, Lo.t, Lo.l + Lo.w, rsB);
+            pubRect("LRA_ECF_", S.ecfKey, S.ecfVal, S.ecfMs, rsOk, Lo.l + Lo.w + 1, Lo.t, std::max(Lo.l + Lo.w + 2, roomR - 2), rsB); }   // (2.34.0 review) its bottom = the box with the warning line: a calendar without room beside it goes under both   // (2.15.2) the calendar's room; (review) posted also when it is empty: the calendar then goes under this box, never on it
         else { pubRect("LRA_RSB_", S.rsbKey, S.rsbVal, S.rsbMs, false, 0, 0, 0, 0); pubRect("LRA_ECF_", S.ecfKey, S.ecfVal, S.ecfMs, false, 0, 0, 0, 0); }
     }
     const int srRight = pane.left;   // (1.94.0) the SR column on the left is gone - its row is in the RS box; its board rectangle is cleared
@@ -1959,27 +2005,27 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_DAILY)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | TRACK_MOUSE);   // (2.7.3) TRACK_MOUSE: the mouse price for the session pane; (1.99.7) on the daily price chart; NO volume at price (it never asks IRT for ticks)
     p->setDescription("LRA Price Wave Daily - the 3-bar High/Low ZigZag (green up, red down, grey until a daily close confirms the new leg: above the high of the pivot day, or the pivot day itself closed green above the high before it; the mirror down; the live leg dashed) on a daily chart. The same colour goes to the 3-minute charts' Trend row (grey = -). (2.18.0) Add to the daily price chart.");
-    p->setVersion("2.33.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.34.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // (1.82.0) on the 3-hour price chart; (2.7.3) the mouse price
     p->setDescription("LRA Price Wave HTF - the 4-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P on the Rlys and (1.99.0) on every wave over 3 ATR, (1.99.1) the key-level lines. Add to the price pane of a 240-minute chart.");
-    p->setVersion("2.33.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.34.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 4-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 240-minute chart.");
-    p->setVersion("2.33.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.34.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 4-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 240-minute chart.");
-    p->setVersion("2.33.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.34.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // on the price chart; (1.38.0) volume at price for the Wave POC; (2.7.3) the mouse price for the session pane
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves of the same session, after the close the last 10). Add to the price pane.");
-    p->setVersion("2.33.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.34.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("2.33.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.34.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

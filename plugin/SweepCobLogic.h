@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.33.0";   // 2.33.0 (Rassul 2026-12-27 05:43 CT "add a rule for the cbo for there to be a close above the breakout level in the same wave ... the cbo has to close above or there needs to be a green bar that closes above in the same wave"): CBO_CLOSE
+static const char* const VERSION = "2.34.0";   // 2.34.0 (Rassul 2026-12-27 05:48 CT "below the rs box , dynamically a warning line", 05:54 "yes") the warning line (WarnLine.h) on the 3-minute price chart; nothing changed in this file
+// was static const char* const VERSION = "2.33.0";   // 2.33.0 (Rassul 2026-12-27 05:43 CT "add a rule for the cbo for there to be a close above the breakout level in the same wave ... the cbo has to close above or there needs to be a green bar that closes above in the same wave"): CBO_CLOSE
 // was: 2.32.0 (Rassul 2026-12-27 05:11 CT "when CBO  or CBD badges are not with trend make them dimmer or gray"): the CBO / CBD badge is grey when the daily chip was not its way at that candle (dailyOk; "-" = grey too)
 // was: 2.31.0 (2026-12-26, Rassul 20:31 CT with a crude chart "the cbo wave has a poc but no lpoc"): an LPoc whose orders were pulled keeps its line up to the candle that saw them gone (before, the whole line went), and no LPoc comes after price passed the wave's origin (20:39 CT "where is this purple line coming from ?")
 // was: 2.30.0 (2026-12-26, Rassul 19:01 CT with a gold chart "its messed up"): the words of the POC / LPoc / T1 / T2 lines never on a candle, a wave line, a badge or a block profile (clearWords); no clear place = the line alone

@@ -20,7 +20,8 @@
 #include <vector>
 
 namespace ecal {
-static const char* const VERSION = "1.6.0";   // (1.6.0, Rassul 2026-12-23 08:36 CT "move the calendar to the right so we will have more vertical space for the options profile and align the rs box to be right next to the options profile giving the calendar more space on the right") right of the RS box; shorter words when there is less room (compact)
+static const char* const VERSION = "1.6.1";   // (1.6.1, 2026-12-27, with the warning line) the built-in list: 2027 complete, ISM on Jan 5 (was Jan 4), the March ECB an hour later
+// was "1.6.0";   // (1.6.0, Rassul 2026-12-23 08:36 CT "move the calendar to the right so we will have more vertical space for the options profile and align the rs box to be right next to the options profile giving the calendar more space on the right") right of the RS box; shorter words when there is less room (compact)
 // was "1.5.0"   // (1.5.0, Rassul 2026-12-07 11:07-11:12 CT "for the best times, i also want to see the amount of daily atr they usually consume", "too long if there are two ranges, put the second range below", "build") each window on its own row with the share of the daily ATR it usually covers ("37% ATR", amber) from the nightly's WATR rows
 // was static const char* const VERSION = "1.4.1";   // (1.4.1, 2026-12-06 08:05 "use white font") the Best line in white, bold inside a window
 // was static const char* const VERSION = "1.4.0";   // (1.4.0, Rassul 2026-12-06 07:39-07:42 CT "indicate the most active times for trading .. I need to know when to trade the market", "make sure it doesn't overlap the SR box", "ok") a 3rd top line "Best": the market's two best windows from lsFlexLevels\LRA-ActiveTimes-<MKT>.csv (the nightly lra.active_times), green while inside one, else grey with the time to the next
@@ -94,10 +95,49 @@ inline const std::vector<Fixed>& fixedList() {
         {2026,12,1,9,0,"ISM Mfg",'M',"ALL"}, {2026,12,4,7,30,"NFP",'H',"ALL"}, {2026,12,9,13,0,"FOMC",'H',"ALL"}, {2026,12,10,7,30,"CPI",'H',"ALL"},
         {2026,12,15,7,30,"PPI",'M',"ALL"}, {2026,12,16,7,30,"Retail Sales",'H',"ALL"}, {2026,12,17,7,15,"ECB",'H',"EU"}, {2026,12,17,7,45,"ECB Presser",'M',"EU"},
         {2026,12,23,7,30,"GDP + PCE",'H',"ALL"}, {2026,12,30,13,0,"FOMC Minutes",'H',"ALL"}, {2026,12,30,19,30,"China PMI",'M',"HG"},
-        {2027,1,4,9,0,"ISM Mfg",'M',"ALL"}, {2027,1,15,7,30,"Retail Sales",'H',"ALL"}, {2027,1,21,11,0,"EIA Crude",'H',"CL"},
-        {2027,1,27,13,0,"FOMC",'H',"ALL"}, {2027,2,4,7,15,"ECB",'H',"EU"}, {2027,2,4,7,45,"ECB Presser",'M',"EU"},
-        {2027,2,17,7,30,"Retail Sales",'H',"ALL"}, {2027,3,16,7,30,"Retail Sales",'H',"ALL"}, {2027,3,17,13,0,"FOMC",'H',"ALL"},
-        {2027,3,18,7,15,"ECB",'H',"EU"}, {2027,3,18,7,45,"ECB Presser",'M',"EU"},
+        // (1.6.1) 2027 from the agencies' own schedules (2026-12-27): BLS, BEA, Census, Fed, ISM, ECB, EIA holiday weeks; China PMI = the last day of the month
+        {2027,1,5,9,0,"ISM Mfg",'M',"ALL"}, {2027,1,8,7,30,"NFP",'H',"ALL"}, {2027,1,13,7,30,"CPI",'H',"ALL"}, {2027,1,14,7,30,"PPI",'M',"ALL"},
+        {2027,1,15,7,30,"Retail Sales",'H',"ALL"}, {2027,1,20,15,30,"API Crude",'M',"CL"}, {2027,1,21,11,0,"EIA Crude",'H',"CL"},
+        {2027,1,27,13,0,"FOMC",'H',"ALL"}, {2027,1,28,7,30,"GDP + PCE",'H',"ALL"}, {2027,1,30,19,30,"China PMI",'M',"HG"},
+        {2027,2,1,9,0,"ISM Mfg",'M',"ALL"}, {2027,2,4,7,15,"ECB",'H',"EU"}, {2027,2,4,7,45,"ECB Presser",'M',"EU"}, {2027,2,5,7,30,"NFP",'H',"ALL"},
+        {2027,2,11,7,30,"CPI",'H',"ALL"}, {2027,2,12,7,30,"PPI",'M',"ALL"}, {2027,2,17,7,30,"Retail Sales",'H',"ALL"},
+        {2027,2,17,13,0,"FOMC Minutes",'H',"ALL"}, {2027,2,17,15,30,"API Crude",'M',"CL"}, {2027,2,18,11,0,"EIA Crude",'H',"CL"},
+        {2027,2,25,7,30,"GDP + PCE",'H',"ALL"}, {2027,2,27,19,30,"China PMI",'M',"HG"}, {2027,3,1,9,0,"ISM Mfg",'M',"ALL"},
+        {2027,3,5,7,30,"NFP",'H',"ALL"}, {2027,3,10,7,30,"CPI",'H',"ALL"}, {2027,3,12,7,30,"PPI",'M',"ALL"},
+        {2027,3,16,7,30,"Retail Sales",'H',"ALL"}, {2027,3,17,13,0,"FOMC",'H',"ALL"}, {2027,3,18,8,15,"ECB",'H',"EU"},
+        {2027,3,18,8,45,"ECB Presser",'M',"EU"}, {2027,3,30,20,30,"China PMI",'M',"HG"}, {2027,3,31,7,30,"GDP + PCE",'H',"ALL"},
+        {2027,4,1,9,0,"ISM Mfg",'M',"ALL"}, {2027,4,2,7,30,"NFP",'H',"ALL"}, {2027,4,7,13,0,"FOMC Minutes",'H',"ALL"},
+        {2027,4,13,7,30,"CPI",'H',"ALL"}, {2027,4,14,7,30,"PPI",'M',"ALL"}, {2027,4,16,7,30,"Retail Sales",'H',"ALL"},
+        {2027,4,28,13,0,"FOMC",'H',"ALL"}, {2027,4,29,7,15,"ECB",'H',"EU"}, {2027,4,29,7,30,"GDP + PCE",'H',"ALL"},
+        {2027,4,29,7,45,"ECB Presser",'M',"EU"}, {2027,4,29,20,30,"China PMI",'M',"HG"}, {2027,5,3,9,0,"ISM Mfg",'M',"ALL"},
+        {2027,5,7,7,30,"NFP",'H',"ALL"}, {2027,5,12,7,30,"CPI",'H',"ALL"}, {2027,5,13,7,30,"PPI",'M',"ALL"},
+        {2027,5,14,7,30,"Retail Sales",'H',"ALL"}, {2027,5,19,13,0,"FOMC Minutes",'H',"ALL"}, {2027,5,27,7,30,"GDP + PCE",'H',"ALL"},
+        {2027,5,30,20,30,"China PMI",'M',"HG"}, {2027,6,1,9,0,"ISM Mfg",'M',"ALL"}, {2027,6,2,15,30,"API Crude",'M',"CL"},
+        {2027,6,3,11,0,"EIA Crude",'H',"CL"}, {2027,6,4,7,30,"NFP",'H',"ALL"}, {2027,6,6,6,0,"OPEC+",'H',"CL"}, {2027,6,9,13,0,"FOMC",'H',"ALL"},
+        {2027,6,10,7,15,"ECB",'H',"EU"}, {2027,6,10,7,30,"CPI",'H',"ALL"}, {2027,6,10,7,45,"ECB Presser",'M',"EU"}, {2027,6,11,7,30,"PPI",'M',"ALL"},
+        {2027,6,16,7,30,"Retail Sales",'H',"ALL"}, {2027,6,25,7,30,"GDP + PCE",'H',"ALL"}, {2027,6,29,20,30,"China PMI",'M',"HG"},
+        {2027,6,30,13,0,"FOMC Minutes",'H',"ALL"}, {2027,7,1,9,0,"ISM Mfg",'M',"ALL"}, {2027,7,2,7,30,"NFP",'H',"ALL"},
+        {2027,7,7,15,30,"API Crude",'M',"CL"}, {2027,7,8,11,0,"EIA Crude",'H',"CL"}, {2027,7,14,7,30,"CPI",'H',"ALL"},
+        {2027,7,15,7,30,"PPI",'M',"ALL"}, {2027,7,16,7,30,"Retail Sales",'H',"ALL"}, {2027,7,22,7,15,"ECB",'H',"EU"},
+        {2027,7,22,7,45,"ECB Presser",'M',"EU"}, {2027,7,28,13,0,"FOMC",'H',"ALL"}, {2027,7,29,7,30,"GDP + PCE",'H',"ALL"},
+        {2027,7,30,20,30,"China PMI",'M',"HG"}, {2027,8,2,9,0,"ISM Mfg",'M',"ALL"}, {2027,8,6,7,30,"NFP",'H',"ALL"}, {2027,8,10,7,30,"PPI",'M',"ALL"},
+        {2027,8,11,7,30,"CPI",'H',"ALL"}, {2027,8,16,7,30,"Retail Sales",'H',"ALL"}, {2027,8,18,13,0,"FOMC Minutes",'H',"ALL"},
+        {2027,8,25,7,30,"GDP + PCE",'H',"ALL"}, {2027,8,30,20,30,"China PMI",'M',"HG"}, {2027,9,1,9,0,"ISM Mfg",'M',"ALL"},
+        {2027,9,3,7,30,"NFP",'H',"ALL"}, {2027,9,8,15,30,"API Crude",'M',"CL"}, {2027,9,9,7,15,"ECB",'H',"EU"},
+        {2027,9,9,7,45,"ECB Presser",'M',"EU"}, {2027,9,9,11,0,"EIA Crude",'H',"CL"}, {2027,9,10,7,30,"PPI",'M',"ALL"},
+        {2027,9,14,7,30,"CPI",'H',"ALL"}, {2027,9,15,13,0,"FOMC",'H',"ALL"}, {2027,9,16,7,30,"Retail Sales",'H',"ALL"},
+        {2027,9,29,20,30,"China PMI",'M',"HG"}, {2027,9,30,7,30,"GDP + PCE",'H',"ALL"}, {2027,10,1,9,0,"ISM Mfg",'M',"ALL"},
+        {2027,10,6,13,0,"FOMC Minutes",'H',"ALL"}, {2027,10,8,7,30,"NFP",'H',"ALL"}, {2027,10,13,15,30,"API Crude",'M',"CL"},
+        {2027,10,14,7,30,"CPI",'H',"ALL"}, {2027,10,14,11,0,"EIA Crude",'H',"CL"}, {2027,10,15,7,30,"PPI",'M',"ALL"},
+        {2027,10,15,7,30,"Retail Sales",'H',"ALL"}, {2027,10,28,7,15,"ECB",'H',"EU"}, {2027,10,28,7,30,"GDP + PCE",'H',"ALL"},
+        {2027,10,28,7,45,"ECB Presser",'M',"EU"}, {2027,10,30,20,30,"China PMI",'M',"HG"}, {2027,11,1,9,0,"ISM Mfg",'M',"ALL"},
+        {2027,11,5,7,30,"NFP",'H',"ALL"}, {2027,11,10,7,30,"CPI",'H',"ALL"}, {2027,11,10,7,30,"Jobless Claims",'M',"ALL"},
+        {2027,11,10,11,0,"EIA Gas",'H',"NG"}, {2027,11,12,7,30,"PPI",'M',"ALL"}, {2027,11,16,7,30,"Retail Sales",'H',"ALL"},
+        {2027,11,17,13,0,"FOMC",'H',"ALL"}, {2027,11,24,7,30,"GDP + PCE",'H',"ALL"}, {2027,11,24,7,30,"Jobless Claims",'M',"ALL"},
+        {2027,11,24,11,0,"EIA Gas",'H',"NG"}, {2027,11,29,19,30,"China PMI",'M',"HG"}, {2027,12,1,9,0,"ISM Mfg",'M',"ALL"},
+        {2027,12,3,7,30,"NFP",'H',"ALL"}, {2027,12,8,13,0,"FOMC Minutes",'H',"ALL"}, {2027,12,10,7,30,"CPI",'H',"ALL"},
+        {2027,12,15,7,30,"PPI",'M',"ALL"}, {2027,12,15,7,30,"Retail Sales",'H',"ALL"}, {2027,12,16,7,15,"ECB",'H',"EU"},
+        {2027,12,16,7,45,"ECB Presser",'M',"EU"}, {2027,12,22,7,30,"GDP + PCE",'H',"ALL"}, {2027,12,30,19,30,"China PMI",'M',"HG"},
     };
     return L;
 }
