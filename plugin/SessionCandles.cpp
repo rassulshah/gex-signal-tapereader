@@ -1,6 +1,10 @@
 /********************************************************************************
- *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.5.1  (2026-12-22)
- *  gex-build reads the version from this line:  p->setVersion("1.5.1")
+ *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.6.0  (2026-12-26)
+ *  gex-build reads the version from this line:  p->setVersion("1.6.0")
+ *
+ *  1.6.0 (Rassul 2026-12-26 12:02 CT "why is there so much black space between the candle and the end of the chart ?", 18:40 "go with empty space"): in a
+ *  window with "session" in its name and no column of ours the chart's right margin is set to what is needed: 40 px, or the zones and their words.
+ *  Set once each time the need changes, so a margin he changes by hand stays.
  *
  *  1.5.1 (Rassul 2026-12-22 09:17-09:28 CT "on the ssession chart when i hover over a prior session candle the price level is not shown on the other
  *  charts like the ltf", "i should see something like a cross hair or highlight on the 3 min chart ltf"): while the mouse rests in this pane a 500 ms
@@ -167,6 +171,7 @@ struct SSNState {
     float xsPx = 0; long long xsMs = -100000;   // (1.5.0) the last mouse price posted for Price Wave (LRA_XHS_)
     bool live = true; int shownS = 0;                                   // (1.3.0) the view ends at the newest candle; the sessions drawn (up to the last visible candle)
     int hrDir = 0;                                                      // (1.4.0) Price Wave's hourly colour at the last read (LRA_ALN1_), 0 = none
+    ssn::Margin mneed; int mSet = -1, mRead = -1, mOk = 0, mFail = 0; std::string mWhy = "not asked yet";   // (1.6.0) the right margin: what is needed, the value set last, what the chart said, why not
     bool timeMode = true; int margin = 0;                               // (1.3.1) the candles on IRT's time axis (false: getVisibleBars failed - the 1.3.0 columns); the right margin in px
 };
 
@@ -178,6 +183,8 @@ public:
     virtual int parmsApplyBody(void) { return RTX_OK; }
     virtual int parmsUpdtBody(unsigned int) { return RTX_OK; }
     virtual int draw(void);
+    virtual int preCalc(void) { try { applyMargin(); } catch (...) {} return RTX_OK; }   // (1.6.0) the SDK: setChartOption in parmsApply / pre-calc calls
+    void applyMargin();
     virtual int scale(int iStartBar, int iEndBar, double* dMin, double* dMax);
     virtual int mouse(RTX_EVENT* e);
     virtual int timer(RTX_EVENT* e);   // (1.5.1)
@@ -266,7 +273,7 @@ void SSN_CLASS::status(SSNState& S, long long now) {
     const std::string head = std::string("ls" SSN_NAME " ") + ssn::VERSION + (S.intraday ? std::string() : std::string(" - needs an intraday chart (30 minutes or less)"));
     char rth[64]; std::snprintf(rth, sizeof rth, "RTH,%d:%02d-%d:%02d\n", S.rth.open / 60, S.rth.open % 60, S.rth.close / 60, S.rth.close % 60);
     char bk[480]; std::snprintf(bk, sizeof bk, "BOOK,%s,%d boxes,from %s,ADR %.6g (liquidity counted at a level and out to 0.2 ADR = %.6g beyond it, the column's level-row ratio)\n", S.book.why.c_str(), (int)S.book.b.size(), S.bookSrc.c_str(), S.adr, ssn::LIQ_ADR * S.adr);
-    const std::string body = ssn::statusText(head, mkey::norm(S.mkt), S.spb, S.S, S.R, S.tick) + rth + bk + "DRAWN," + std::to_string(S.drawn) + " (sessions shown " + std::to_string(S.shown) + "; " + S.place + ")\n";
+    const std::string body = ssn::statusText(head, mkey::norm(S.mkt), S.spb, S.S, S.R, S.tick) + rth + bk + "DRAWN," + std::to_string(S.drawn) + " (sessions shown " + std::to_string(S.shown) + "; " + S.place + ")\nMARGIN,needs " + std::to_string(S.mneed.want) + " px,chart had " + std::to_string(S.mRead) + ",set " + std::to_string(S.mSet) + " (ok " + std::to_string(S.mOk) + ", refused " + std::to_string(S.mFail) + "),"  + S.mWhy + "\n";
     if (body == S.statusBody) return;
     S.statusBody = body; ssnPublish(S.statusPath, body);
 }
@@ -315,6 +322,19 @@ void SSN_CLASS::xhPoll() {
     if (!mk.empty() && bb::bbGet("LRA_XHP_" + mk, xv) && xv.size() < 64) { const size_t bar = xv.find('|'); if (bar == std::string::npos || !bb::num(xv.substr(0, bar), xm)) xm = -1; }
     if (xm >= 0 && xm != S->xhSeen) { S->xhSeen = xm; if (now >= xm && now - xm < 1500) invalidateChart(false); return; }
     if (S->xhOk && (xm < 0 || now - xm >= 1500)) invalidateChart(false);
+}
+
+// (1.6.0) the empty space right of the last candle (the chart's right margin): only in his session windows, never where one of our columns is on the chart
+// (the Limit Profile, the Liquidity column, ...: they need that space)
+void SSN_CLASS::applyMargin() {
+    SSNState* S = slot_.get(this, true); if (!S || !identify(*S)) return;
+    const char* cl = getChartLabel(); const std::string lab = cl ? cl : "";
+    if (!ssn::sessionWindow(lab)) { S->mWhy = "not a session window (its name has no \"session\")"; return; }
+    for (const char* k : { "LRA_COLL_", "LRA_COLK_", "LRA_COLT_", "LRA_COLB_", "LRA_COLD_" }) { std::string v; if (bb::bbGet(bb::key(k, S->sym, S->spb, lab), v) && !v.empty()) { S->mWhy = "another column uses the space"; return; } }
+    int cur = -1; if (getChartOption(OPT_RIGHT_MARGIN, &cur) == RTX_OK) S->mRead = cur;
+    const int w = S->mneed.want; if (w == S->mSet) { S->mWhy = "set"; return; }   // once per need: a margin he changes by hand stays
+    if (cur == w) { S->mSet = w; S->mWhy = "already"; return; }
+    if (setChartOption(OPT_RIGHT_MARGIN, w) == RTX_OK) { S->mSet = w; ++S->mOk; S->mWhy = "set"; } else { ++S->mFail; S->mWhy = "refused by IRT"; }
 }
 
 void SSN_CLASS::pump() {
@@ -441,6 +461,9 @@ int SSN_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             xa = (int)std::max(-30000LL, std::min(30000LL, l)); xb = (int)std::max(-30000LL, std::min(30000LL, r)); return true; };
         if (S->timeMode && !S->all.empty()) { PNT e; e.set(vb1, 0.0f, kBarCenter); S->margin = (int)pane.right - ((int)e.h + ppb / 2); } else S->margin = 0;
         ssn::Read R = S->R; R.adr = S->adr;
+        if (S->timeMode && live) { int ww = 0; for (int side = 0; side < 2; ++side) { const ssn::Lvl* lv = side == 0 ? R.up : R.dn; const ssn::Liq& L = side == 0 ? R.upL : R.dnL; if (!lv || (R.dir > 0 ? side != 0 : R.dir < 0 ? side != 1 : false) || L.st == 0 || L.st == 3 || !(L.cov1 > L.cov0)) continue;
+                std::string l1, l2; ssn::zoneWords(L, side == 0, l1, l2); ww = std::max(ww, std::max(textW(l1), l2.empty() ? 0 : textW(l2))); }
+            S->mneed.need(ssn::marginFor(ww), ssnMs()); }   // (1.6.0) set by the next pre-calc
         int shown = 0; ssn::Box bx; const std::vector<ssn::Prim> P = ssn::layout(VS, v, textW, &shown, live ? &R : nullptr, mkey::norm(S->mkt), &bx, &ch);
         S->drawn = exec(P); S->shown = shown;
         // (1.3.0, Rassul 07:48 "there should be price indicated on the axis like on any regular chart") the last price on the axis (in the newest
@@ -479,6 +502,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE | INSTRUMENT_SCALE);   // its own pane, draws itself; no settings; (1.3.0) the mouse for the crosshair (never used up); (1.3.2) the instrument's price scale: IRT's linked price line from his other charts
     p->setExtendedFlags(DRAW_IN_SCALE);                 // (1.3.1, Rassul 09:11 "i dont see the current price on the y axis") the price tags in the axis: an EXTENDED flag (1.3.0 put it in setFlags, where bit 4 is "array 4 is a signal")
     p->setDescription("LRA Session Candles v1.4.0 - its own pane under an intraday chart: one candle per session, over its own candles (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price, with the big orders resting at it and out to 0.2 ADR beyond it, measured as the Liquidity column's level rows (Light / Moderate / Heavy / Very Heavy by the biggest box's last-hour ratio), and filled / pulled lots (from the Liquidity column 1.9.0+ on the same chart). No settings.");
-    p->setVersion("1.5.1");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
+    p->setVersion("1.6.0");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
     return p;
 }

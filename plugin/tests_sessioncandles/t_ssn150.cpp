@@ -22,8 +22,8 @@ static int count(const mock::Host& h, const std::string& t) { int c = 0; for (co
 static std::string get(const std::string& p) { std::ifstream f(p); std::stringstream s; s << f.rdbuf(); return s.str(); }
 static std::string hourly(int h, long long ms) { aln::Tl T; T.ms = ms; T.curS = 20803; T.curK = 20803LL * 8 + 3; T.dNow = h; T.hNow = h; T.H.push_back(std::make_pair(T.curK - 1, h)); return aln::encode(T); }
 int main() {
-    chk(std::string(ssn::VERSION) == "1.5.1", "SessionCandlesLogic 1.5.1");
-    {   const std::string src = get("../SessionCandles.cpp"); chk(src.find("p->setVersion(\"1.5.1\")") != std::string::npos, "setVersion 1.5.1"); }
+    chk(std::string(ssn::VERSION) == "1.6.0", "SessionCandlesLogic 1.6.0");
+    {   const std::string src = get("../SessionCandles.cpp"); chk(src.find("p->setVersion(\"1.6.0\")") != std::string::npos, "setVersion 1.6.0"); }
     // ---- pure helpers
     chk(ssn::bookPrefix("6EH7") == "LRA_LQB_6EH7_" && ssn::bookPrefix("ES H7!") == "LRA_LQB_ESH7_", "bookPrefix = bb::key without the bar size / chart");
     chk(bb::key("LRA_LQB_", "6EH7", 180, "x").rfind(ssn::bookPrefix("6EH7"), 0) == 0, "the prefix matches bb::key");
@@ -55,7 +55,7 @@ int main() {
     bb::bbSet("LRA_ALN1_ES", hourly(1, ssnMs())); redraw();
     chk(count(es, "Stops") == 0 && !has(es, "beyond book") && !has(es, "no big bids"), "no Liquidity column anywhere: no labels, never Stops");
     {   S->statusCk = -100000; x->calc(0); const std::string st = get(root + "/InvestorRT/rtx/lsFlexLevels/SessionCandles.status-ES-180.txt");
-        chk(st.find("BOOK,no Liquidity column 1.9.0+ on any chart of this symbol") != std::string::npos && st.find("lsSessionCandles 1.5.1") == 0, "status: no column on any chart"); }
+        chk(st.find("BOOK,no Liquidity column 1.9.0+ on any chart of this symbol") != std::string::npos && st.find("lsSessionCandles 1.6.0") == 0, "status: no column on any chart"); }
     const std::string other = bb::key("LRA_LQB_", "ESH7", 180, "es3main");
     const std::string items = "0,7055,40,5.00,0,0;0,7058,40,3.40,0,60;0,7060,20,1.20,0,0;0,7080,10,4.50,0,0;1,7000,30,2.00,0,0;1,6940,0,2.50,80,0";
     bb::bbSet(bb::key("LRA_LQB_", "NQH7", 180, "nq3"), std::to_string(ssnMs()) + "|1|20000|21000|0|");   // another symbol: never read

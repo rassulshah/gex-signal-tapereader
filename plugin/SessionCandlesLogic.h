@@ -26,6 +26,7 @@
 // COB LEVELS (the read): the nearest level that still has its stops above and below the last price - the prior day's PDH / PDL and today's
 // finished sessions' highs / lows (AH AL LH LL DH DL); a level counts as taken once any candle after its session traded a tick past it.
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -34,7 +35,8 @@
 #include <vector>
 
 namespace ssn {
-static const char* const VERSION = "1.5.1";   // 1.5.1 (Rassul 2026-12-22 09:28 CT "when i am moving my mouse over a prior session high , i should see something like a cross hair or highlight on the 3 min chart ltf"): the mouse resting in this pane keeps its price posted (a 500 ms clock), so the line on the price chart stays
+static const char* const VERSION = "1.6.0";   // 1.6.0 (Rassul 2026-12-26 "why is there so much black space between the candle and the end of the chart ?", 18:40 CT "go with empty space"): in his session windows the chart's right margin is only as wide as needed - 40 px, or the liquidity zones and their words while there are any
+// was static const char* const VERSION = "1.5.1";   // 1.5.1 (Rassul 2026-12-22 09:28 CT "when i am moving my mouse over a prior session high , i should see something like a cross hair or highlight on the 3 min chart ltf"): the mouse resting in this pane keeps its price posted (a 500 ms clock), so the line on the price chart stays
 // was static const char* const VERSION = "1.5.0";   // 1.5.0 (Rassul 2026-12-21 18:38 CT "didnt we agree to have tha actual liquidity like the liquidity in the liqudidyt column instead of saying stops" - his 6E session chart said Stops everywhere: it is its own 5-min chart with no Liquidity column; 18:40 "when i move the mouse on 3m ltf , it shows on the session chart , but not vice versa"; 18:41 "yes"): the liquidity comes from the Liquidity column of ANY chart of the same symbol (the 3-min chart) when this chart has none; a level beyond the book says "beyond book" (grey); no book at all = no label (never "Stops"); the price under the mouse on this chart goes on the banner board (LRA_XHS_<market>) for Price Wave's 3-min / 3-hour / daily charts
 // was static const char* const VERSION = "1.4.0";   // 1.4.0 (Rassul 2026-12-19 18:38 CT "add a level to the top center indicating the next level that price is targetting", 19:32 "just use target , because that is were price is going in the direction in the current moment and is the closest right ?", 21:19 "build"; 17:46 "instead of saying stops , actually indicate the liqudity similar to the liquidity info we get from the lqiuidity column profile", 21:20 "liquidity labels - yes"): the read = one Target line (the nearest level with stops in the direction of Price Wave's hourly colour, LRA_ALN1_<MKT>) instead of Above / Below (kept when the hourly is unknown or flat); the untaken session highs / lows read their liquidity instead of "Stops"
 // was static const char* const VERSION = "1.3.4";   // 1.3.4 (Rassul 2026-12-18 08:12 CT "the current session shouldn't indicate stops until it ends"): no Stops on the running session; the mouse line redraws a separate session chart
@@ -347,6 +349,15 @@ template <class TW> inline Box readBox(const Read& R, const std::string& mkt, in
     { int x = o.l + 10 + kw + textW(b); for (const Piece& q : pb) { t(q.s, x, o.t + 4 + 2 * (LINE_H + 3), q.col, true); x += textW(q.s); } }
     return o; }
 
+// (1.6.0) a zone's words (moved out of layout: the host measures them for the margin)
+inline void zoneWords(const Liq& L, bool above, std::string& l1, std::string& l2) {
+    l1.clear(); l2.clear();
+    if (L.st == 1) { char b[96]; if (L.ratio > 0) std::snprintf(b, sizeof b, "%s %lld %s %.1fx?", sizeWord(L.ratio), L.lots, above ? "offers" : "bids", L.ratio); else std::snprintf(b, sizeof b, "%lld %s", L.lots, above ? "offers" : "bids"); l1 = b; }
+    else l1 = std::string(above ? "no big offers" : "no big bids") + (L.st == 4 ? " to the book's edge" : "");
+    { const int ls = liqState(L); if (ls) { char b[64]; std::snprintf(b, sizeof b, "%s %lld (%s)", ls == 2 ? "filled" : "pulled", ls == 2 ? L.filled : L.pulled, ls == 2 ? "30 min" : "10 min"); l2 = b; } }
+}
+
+
 // (review L2) the first session drawn in a pane this wide: the last DAYS trading days, fewer when the pane is too narrow for 40 px a candle
 inline int shownFrom(const std::vector<Sess>& S, int paneW) {
     int from = firstShown(S); const int fit = std::max(1, (paneW - 64 - 16) / 40);
@@ -416,9 +427,7 @@ template <class TW> inline std::vector<Prim> layout(const std::vector<Sess>& S, 
             { const unsigned oc = mix(sc, C_BACK, 0.55); auto ln = [&](int x0, int y0, int x1, int y1) { Prim q; q.k = 2; q.x0 = x0; q.y0 = y0; q.x1 = x1; q.y1 = y1; q.col = oc; P.push_back(q); };
               ln(zx0, top, zx1, top); ln(zx0, bot, zx1, bot); ln(zx0, top, zx0, bot); ln(zx1, top, zx1, bot); }
             if (L.st == 1 && L.wall > 0) { const int yw = Y(L.wall); if (yw > top && yw < bot) { Prim q; q.k = 0; q.x0 = zx0 + 1; q.x1 = zx1 - 1; q.y0 = yw - 1; q.y1 = yw + 1; q.col = sc; P.push_back(q); } }
-            std::string l1; if (L.st == 1) { char b[96]; if (L.ratio > 0) std::snprintf(b, sizeof b, "%s %lld %s %.1fx?", sizeWord(L.ratio), L.lots, above ? "offers" : "bids", L.ratio); else std::snprintf(b, sizeof b, "%lld %s", L.lots, above ? "offers" : "bids"); l1 = b; }
-            else l1 = std::string(above ? "no big offers" : "no big bids") + (L.st == 4 ? " to the book's edge" : "");
-            std::string l2; { const int ls = liqState(L); if (ls) { char b[64]; std::snprintf(b, sizeof b, "%s %lld (%s)", ls == 2 ? "filled" : "pulled", ls == 2 ? L.filled : L.pulled, ls == 2 ? "30 min" : "10 min"); l2 = b; } }
+            std::string l1, l2; zoneWords(L, above, l1, l2);
             const int ty1 = above ? y - 2 - (l2.empty() ? 1 : 2) * LINE_H : y + 3, ty2 = ty1 + LINE_H;
             { Prim q; q.k = 1; q.x0 = zx0 + 6; q.y0 = ty1; q.x1 = q.x0 + textW(l1); q.y1 = ty1 + TEXT_H; q.col = L.st == 1 ? sc : C_MUT; q.s = l1; q.bold = true; q.pri = 0; T.push_back(q); }
             if (!l2.empty()) { Prim q; q.k = 1; q.x0 = zx0 + 6; q.y0 = ty2; q.x1 = q.x0 + textW(l2); q.y1 = ty2 + TEXT_H; q.col = C_TEXT; q.s = l2; q.bold = true; q.pri = 0; T.push_back(q); } }
@@ -461,7 +470,7 @@ template <class TW> inline std::vector<Prim> layout(const std::vector<Sess>& S, 
                 const int nl = (int)L2.size();
                 for (int k = 0; k < nl; ++k) { const int yTop = hi ? edge - (n2 + nl - k) * LINE_H : edge + (n2 + k) * LINE_H; text(L2[(size_t)k].s, x, yTop, L2[(size_t)k].col, L2[(size_t)k].bold, true, 1); } } } }
     // the Cob levels read: top centre over the candles in view (the band above them is kept free for it)
-    Box bx; if (R && R->ok) { const int c = (std::max(v.l, gx0[0]) + std::min(v.r, gx1[(size_t)(n - 1)])) / 2; bx = readBox(*R, mkt, c, v.t + 3, v.l + 2, v.r - 2, v.dec, textW); if (!(bx.ok && bx.b <= v.b)) bx = Box(); }
+    Box bx; if (R && R->ok) { const int c = (std::max(v.l, gx0[0]) + std::min(v.r, gx1[(size_t)(n - 1)])) / 2; bx = readBox(*R, mkt, c, v.t + 3, v.l + 2, v.r - 2, v.dec, textW); if (!(bx.ok && bx.b <= v.b)) { Read S0 = *R; S0.upL = S0.dnL = Liq(); bx = readBox(S0, mkt, c, v.t + 3, v.l + 2, v.r - 2, v.dec, textW); }   /* (1.6.0) a narrow window: the levels without the liquidity words (the zone has them) - was no box at all */ if (!(bx.ok && bx.b <= v.b)) bx = Box(); }
     // (1.3.1) texts last, by priority (letters and the zones' words, Stops, the levels taken, the names, the dates): a text that leaves the pane,
     // or would sit over a text already placed, over another candle or under the read box, is not drawn (zoomed out: the dates go first)
     std::stable_sort(T.begin(), T.end(), [](const Prim& a, const Prim& b) { return a.pri < b.pri; });
@@ -477,6 +486,14 @@ template <class TW> inline std::vector<Prim> layout(const std::vector<Sess>& S, 
         P.push_back(q); }
     if (bx.ok) { P.insert(P.end(), bx.P.begin(), bx.P.end()); if (boxOut) *boxOut = bx; }
     return P; }
+
+// (1.6.0) the space right of the last candle: BARE px without zones; with a zone: from the candle to the zone (14), its words (6 left, 8 right), the 6 px to
+// the axis, at least the 130 the zones need; in steps of 20 so a changing number does not move the candles
+static const int MARGIN_BARE = 40, MARGIN_ZONE = 130, MARGIN_MAX = 300; static const long long MARGIN_SHRINK_MS = 60000;
+inline bool sessionWindow(const std::string& label) { std::string u; for (char c : label) u += (char)std::tolower((unsigned char)c); return u.find("session") != std::string::npos; }   // "Session CL", "session NQ": his own windows for these candles
+inline int marginFor(int wordsW) { if (wordsW <= 0) return MARGIN_BARE; const int w = std::max(MARGIN_ZONE, wordsW + 14 + 6 + 8 + 6); return std::min(MARGIN_MAX, (w + 19) / 20 * 20); }
+struct Margin { int want = MARGIN_BARE, low = -1; long long lowMs = 0;   // grows at once, shrinks after a minute of needing less
+    void need(int px, long long ms) { if (px >= want) { want = px; low = -1; return; } if (low != px) { low = px; lowMs = ms; return; } if (ms >= lowMs && ms - lowMs >= MARGIN_SHRINK_MS) { want = px; low = -1; } } };
 
 // the status text (the host adds its own lines)
 inline std::string statusText(const std::string& head, const std::string& mkt, int spb, const std::vector<Sess>& S, const Read& R, double tick) {
