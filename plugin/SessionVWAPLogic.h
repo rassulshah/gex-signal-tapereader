@@ -8,7 +8,7 @@
 //   overnight (O/N)  17:00 (Globex reopen) -> the market's RTH open. A bar starting at or after 17:00 belongs to the NEXT
 //                    day's session (Sunday 17:00 -> Monday); after midnight it belongs to that day.
 //   RTH              bar START >= open and bar END <= close (lra.markets): ES / NQ 08:30-15:00, CL / NG 08:00-13:30,
-//                    GC / HG 07:20-12:30, 6E 07:20-14:00. Mon-Fri only.
+//                    GC 07:20-12:30, HG 07:10-12:00, 6E 07:20-14:00. Mon-Fri only.
 //   after the close  until 17:00 the RTH lines stay FROZEN at their final value (no new O/N session until the reopen).
 // THE MATH (both sessions): typical price (H + L + C) / 3 weighted by volume from the session's first traded bar;
 // SD = sqrt(sum v (tp - VWAP)^2 / sum v) by weighted Welford (no cancellation on large volumes); bands VWAP +-1 / +-2 SD.
@@ -47,7 +47,7 @@ inline bool rthOf(const char* m, int& openMin, int& closeMin)
     // GC / HG / 6E open 07:20. A 3-min chart's bars (07:18-07:21, 07:21-07:24) give the same first bar as lra.markets'
     // 07:21 start; a 1-min chart now also keeps the 07:20 bar.
     if (is("GC")) { openMin = 7 * 60 + 20; closeMin = 12 * 60 + 30; return true; }
-    if (is("HG")) { openMin = 7 * 60 + 10; closeMin = 12 * 60 + 30; return true; }   // (2026-11-01 level audit) HG RTH opens 07:10 CT - Rassul's locked rule 2026-10-18 (lra.markets); was 07:20
+    if (is("HG")) { openMin = 7 * 60 + 10; closeMin = 12 * 60; return true; }   // (2026-12-27, Rassul 16:31 CT "yes fix for copper": its day ends at 12:00 noon CT, CME's settlement; was 12:30)   // (2026-11-01 level audit) HG RTH opens 07:10 CT - Rassul's locked rule 2026-10-18 (lra.markets); was 07:20
     if (is("EU"))             { openMin = 7 * 60 + 20; closeMin = 14 * 60; return true; }
     return false;
 }

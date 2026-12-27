@@ -159,7 +159,8 @@ struct Open { int side = 0; double px = 0; long long size = 0; long long since =
 inline int rthOpenMin(const std::string& m) {
     if (m == "ES" || m == "NQ") return 510;
     if (m == "CL" || m == "NG") return 480;
-    if (m == "GC" || m == "HG") return 440;
+    if (m == "HG") return 430;   // (2026-12-27, Rassul 16:39 CT "its 7:10 to 12:00 pm") copper: was 7:20
+    if (m == "GC") return 440;
     if (m == "EU") return 420;
     return 510;
 }

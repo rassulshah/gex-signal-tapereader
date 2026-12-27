@@ -5,7 +5,7 @@
 // Windows (Central time, the PC's clock):
 //   - tier-1 US data: CPI / NFP 7:30 AM, -5 / +15 min, all markets; FOMC 1:00 PM, -5 / +30 min (the 1:30 presser inside), all markets
 //   - EIA crude inventories Wed 9:30 AM, -5 / +30 min, CL;  EIA natural gas storage Thu 9:30 AM, -5 / +30 min, NG
-//   - daily settlement, -5 / +5 min: CL / NG 1:30 PM, GC 12:30 PM, HG 1:00 PM, ES / NQ 3:00 PM, EU (6E) 2:00 PM
+//   - daily settlement, -5 / +5 min: CL / NG 1:30 PM, GC 12:30 PM, HG 12:00 PM, ES / NQ 3:00 PM, EU (6E) 2:00 PM
 //   Dates: the research calendar (analytics\lra\data\events_2025_2026.csv, verified BLS / Fed dates) compiled in below, plus any
 //   "EVENT,<yyyy-mm-dd>,<HH:MM>,<CODE>,<ALL|ES|NQ|...>" rows in lsFlexLevels\LRA-News-ALL.csv (VERSION / MARKET,ALL first; the
 //   nightly can extend the calendar past 2026 without a rebuild).
@@ -47,7 +47,7 @@ inline std::string hm12(int minOfDay) { int h = minOfDay / 60, m = minOfDay % 60
 inline int settleMin(const std::string& mkt) {
     if (mkt == "CL" || mkt == "NG") return 13 * 60 + 30;
     if (mkt == "GC") return 12 * 60 + 30;
-    if (mkt == "HG") return 13 * 60;
+    if (mkt == "HG") return 12 * 60;   // (2026-12-27) CME settles copper at 12:00 noon CT; was 1:00 PM
     if (mkt == "ES" || mkt == "NQ") return 15 * 60;
     if (mkt == "EU") return 14 * 60;
     return -1;

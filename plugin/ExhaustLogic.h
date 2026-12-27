@@ -56,7 +56,7 @@ inline ZoneCfg zoneCfg(const std::string& m0) {
     if (m == "ES")      { z.k = 0.30; z.lo = 4; z.hi = 6;  z.rthFrom = 8 * 60 + 30; z.rthTo = 15 * 60; }
     else if (m == "NQ") { z.k = 0.11; z.lo = 8; z.hi = 12; z.rthFrom = 8 * 60 + 30; z.rthTo = 15 * 60; }
     else if (m == "GC") { z.k = 0.25; z.lo = 8; z.hi = 15; z.rthFrom = 7 * 60 + 21; z.rthTo = 12 * 60 + 30; }
-    else if (m == "HG") { z.k = 0.30; z.lo = 2; z.hi = 5;  z.rthFrom = 7 * 60 + 10; z.rthTo = 12 * 60 + 30; }
+    else if (m == "HG") { z.k = 0.30; z.lo = 2; z.hi = 5;  z.rthFrom = 7 * 60 + 10; z.rthTo = 12 * 60; }
     else if (m == "CL") { z.k = 0.25; z.lo = 4; z.hi = 8;  z.rthFrom = 8 * 60;      z.rthTo = 13 * 60 + 30; }
     else if (m == "NG") { z.k = 0.30; z.lo = 2; z.hi = 4;  z.rthFrom = 8 * 60;      z.rthTo = 13 * 60 + 30; }
     else if (m == "EU") { z.k = 0.40; z.lo = 2; z.hi = 3;  z.rthFrom = 7 * 60 + 21; z.rthTo = 14 * 60; }

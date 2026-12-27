@@ -69,7 +69,7 @@ static const unsigned C_UP = 0x0016A34A, C_DN = 0x00DC2626, C_UPD = 0x0014532D, 
 // the HOD / LOD stats' RTH window (lra.hodlod_levels RTH, minutes after midnight CT)
 inline void rth(const std::string& m, int& o, int& c) {
     if (m == "ES" || m == "NQ") { o = 510; c = 900; } else if (m == "CL" || m == "NG") { o = 480; c = 810; }
-    else if (m == "GC") { o = 440; c = 750; } else if (m == "HG") { o = 430; c = 750; } else if (m == "EU" || m == "6E") { o = 440; c = 840; }
+    else if (m == "GC") { o = 440; c = 750; } else if (m == "HG") { o = 430; c = 720; } else if (m == "EU" || m == "6E") { o = 440; c = 840; }
     else { o = 510; c = 900; }
 }
 inline std::string label(const std::string& m) { return m == "EU" ? "6E" : m; }

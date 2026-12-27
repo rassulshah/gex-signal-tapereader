@@ -9,7 +9,7 @@ namespace srp {
 struct Mkt { const char* name; int rthOpen, rthClose, recBars, drawRev; double burstX; };
 inline const Mkt& forMarket(const std::string& m) {
     static const Mkt T[] = {
-        { "GC", 440, 750,  8, 1, 2.0 }, { "HG", 430, 750,  6, 1, 2.0 }, { "CL", 480, 810, 11, 0, 2.0 }, { "ES", 510, 900, 6, 0, 2.0 },
+        { "GC", 440, 750,  8, 1, 2.0 }, { "HG", 430, 720,  6, 1, 2.0 }, { "CL", 480, 810, 11, 0, 2.0 }, { "ES", 510, 900, 6, 0, 2.0 },
         { "NQ", 510, 900,  7, 0, 2.0 }, { "NG", 480, 810,  8, 0, 2.0 }, { "EU", 440, 840,  8, 0, 2.0 }, { "",   510, 900, 6, 0, 2.0 } };
     for (int i = 0; i < 7; ++i) if (m == T[i].name) return T[i];
     return T[7];

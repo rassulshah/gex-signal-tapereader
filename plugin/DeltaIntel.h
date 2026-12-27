@@ -90,7 +90,8 @@ struct Rth { int open = 510, close = 900; };
 inline Rth rthOf(const std::string& m) {
     Rth r;
     if (m == "CL" || m == "NG") { r.open = 480; r.close = 810; }
-    else if (m == "GC" || m == "HG") { r.open = 440; r.close = 750; }
+    else if (m == "HG") { r.open = 430; r.close = 720; }   // (2026-12-27, Rassul 16:31 CT "yes fix for copper", 16:39 "its 7:10 to 12:00 pm"): copper's day is 7:10 AM to 12:00 noon CT everywhere; was 7:20 to 12:30
+    else if (m == "GC") { r.open = 440; r.close = 750; }
     else if (m == "EU") { r.open = 440; r.close = 840; }
     return r;
 }

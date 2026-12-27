@@ -224,7 +224,8 @@ inline bool rthWindow(const std::string& m, int& first, int& last)
 {
     if (m == "ES" || m == "NQ") { first = 8 * 60 + 33; last = 15 * 60; return true; }
     if (m == "CL" || m == "NG") { first = 8 * 60 + 3; last = 13 * 60 + 30; return true; }
-    if (m == "GC" || m == "HG") { first = 7 * 60 + 24; last = 12 * 60 + 30; return true; }
+    if (m == "HG") { first = 7 * 60 + 13; last = 12 * 60; return true; }   // (2026-12-27, Rassul 16:31 CT "yes fix for copper", 16:39 "its 7:10 to 12:00 pm"): copper's day is 7:10 AM to 12:00 noon CT everywhere; was 7:20 to 12:30
+    if (m == "GC") { first = 7 * 60 + 24; last = 12 * 60 + 30; return true; }
     if (m == "EU") { first = 7 * 60 + 24; last = 14 * 60; return true; }
     return false;
 }

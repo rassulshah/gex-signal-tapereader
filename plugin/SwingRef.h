@@ -41,7 +41,8 @@ enum Kind { SWING = 0, KEY = 1, MQ = 2, VP = 3 };   // VP = a volume-profile lev
 inline bool rthOf(const std::string& m, int& openMin, int& closeMin) {
     if (m == "ES" || m == "NQ") { openMin = 8 * 60 + 30; closeMin = 15 * 60; return true; }
     if (m == "CL" || m == "NG") { openMin = 8 * 60; closeMin = 13 * 60 + 30; return true; }
-    if (m == "GC" || m == "HG") { openMin = 7 * 60 + 20; closeMin = 12 * 60 + 30; return true; }
+    if (m == "HG") { openMin = 7 * 60 + 10; closeMin = 12 * 60; return true; }   // (2026-12-27, Rassul 16:31 CT "yes fix for copper", 16:39 "its 7:10 to 12:00 pm"): copper's day is 7:10 AM to 12:00 noon CT everywhere; was 7:20 to 12:30
+    if (m == "GC") { openMin = 7 * 60 + 20; closeMin = 12 * 60 + 30; return true; }
     if (m == "EU" || m == "6E") { openMin = 7 * 60 + 20; closeMin = 14 * 60; return true; }
     return false;
 }

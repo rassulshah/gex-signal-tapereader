@@ -32,7 +32,7 @@ static const MarketCfg MKTS[7] = {
     { "CL", 480, 810, 0.01,    123 },
     { "NG", 480, 810, 0.001,   117 },
     { "GC", 440, 750, 0.1,     105 },
-    { "HG", 440, 750, 0.0005,  108 },
+    { "HG", 430, 720, 0.0005,  108 },   // (2026-12-27, Rassul 16:31 CT "yes fix for copper", 16:39 "its 7:10 to 12:00 pm"): copper's day is 7:10 AM to 12:00 noon CT everywhere; was 7:20 to 12:30
     { "EU", 440, 840, 0.00005, 117 },
 };
 inline int mktIndex(const std::string& m) { for (int i = 0; i < 7; i++) if (m == MKTS[i].code) return i; return -1; }

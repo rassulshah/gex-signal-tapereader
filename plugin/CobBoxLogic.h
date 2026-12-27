@@ -149,7 +149,8 @@ static const int ADR_N = 20, ADR_MIN = 5;
 inline int closeMin(const std::string& m) {
     if (m == "ES" || m == "NQ") return 15 * 60;
     if (m == "CL" || m == "NG") return 13 * 60 + 30;
-    if (m == "GC" || m == "HG") return 12 * 60 + 30;
+    if (m == "HG") return 12 * 60;   // (2026-12-27, Rassul 16:31 CT "yes fix for copper": its day ends at 12:00 noon CT, CME's settlement; was 12:30)
+    if (m == "GC") return 12 * 60 + 30;
     if (m == "EU" || m == "6E") return 14 * 60;
     return 15 * 60;
 }

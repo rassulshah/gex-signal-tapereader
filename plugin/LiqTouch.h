@@ -181,7 +181,7 @@ inline void rthOf(const std::string& m, int& a, int& b) {
     a = 8 * 60 + 30; b = 15 * 60;
     if (m == "CL" || m == "NG") { a = 8 * 60; b = 13 * 60 + 30; }
     else if (m == "GC") { a = 7 * 60 + 20; b = 12 * 60 + 30; }
-    else if (m == "HG") { a = 7 * 60 + 20; b = 12 * 60; }
+    else if (m == "HG") { a = 7 * 60 + 10; b = 12 * 60; }   // (2026-12-27, Rassul 16:39 CT "its 7:10 to 12:00 pm") copper: was 7:20
     else if (m == "EU" || m == "6E") { a = 7 * 60 + 20; b = 14 * 60; }
 }
 inline int rthIdx(const std::string& m, long long ctMs) {

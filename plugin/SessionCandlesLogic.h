@@ -18,7 +18,7 @@
 //   Asia   = candles ending after 5:00 PM and up to 2:00 AM
 //   London = candles ending after 2:00 AM and up to the market's RTH open
 //   Day    = candles ending after the RTH open and up to the RTH close (ES / NQ 8:30 - 3:00, CL / NG 8:00 - 1:30, GC 7:20 - 12:30,
-//            HG 7:10 - 12:30, 6E 7:20 - 2:00); the candles after the close (to 4:00 PM) belong to no session
+//            HG 7:10 - 12:00, 6E 7:20 - 2:00); the candles after the close (to 4:00 PM) belong to no session
 // PENETRATIONS: a session whose high went a tick past an earlier session's high: "DH>LH" above it (lows: "DL<LL" below it), looking back one full
 // day (the 3 sessions before it); from the prior day only its Day session counts, named PDH / PDL; a high an earlier session between them already
 // took is not named again (its stops are gone); at most 2, nearest first - the second on the line under the first, without the prefix.
@@ -62,7 +62,7 @@ inline Rth rthOf(const std::string& root) {
     Rth r;
     if (m == "CL" || m == "MCL" || m == "NG") { r.open = 480; r.close = 810; }
     else if (m == "GC" || m == "MGC" || m == "SI" || m == "O") { r.open = 440; r.close = 750; }
-    else if (m == "HG") { r.open = 430; r.close = 750; }
+    else if (m == "HG") { r.open = 430; r.close = 720; }   // (2026-12-27, Rassul 16:31 CT "yes fix for copper": its day ends at 12:00 noon CT, CME's settlement; was 12:30)
     else if (m == "EU" || m == "6E" || m == "E7" || m == "M6E") { r.open = 440; r.close = 840; }
     return r;
 }

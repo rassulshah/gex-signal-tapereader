@@ -263,7 +263,7 @@ static std::vector<long long> rvReleases(const std::string& flex, const std::str
     if (t1 > t0) { const long long d0 = (t0 - OFF) / 86400 - 1, d1 = (t1 - OFF) / 86400 + 1; for (const ecal::Ev& e : ecal::builtIn(mkt, d0, d1)) add(e); }
     std::sort(out.begin(), out.end()); out.erase(std::unique(out.begin(), out.end()), out.end()); return out; }
 inline void rthOf(const std::string& m, int& o, int& c) {
-    if (m == "ES" || m == "NQ") { o = 510; c = 900; } else if (m == "CL" || m == "NG") { o = 480; c = 870; } else if (m == "GC") { o = 440; c = 810; } else if (m == "HG") { o = 440; c = 780; } else { o = 440; c = 840; }
+    if (m == "ES" || m == "NQ") { o = 510; c = 900; } else if (m == "CL" || m == "NG") { o = 480; c = 870; } else if (m == "GC") { o = 440; c = 810; } else if (m == "HG") { o = 430; c = 720; } else { o = 440; c = 840; }
 }
 inline std::string recDir(const std::string& flex) { return flex.empty() ? std::string() : flex + "\\RevRead"; }
 inline std::string recPath(const std::string& flex, const std::string& mkt, int spb, const std::string& session) {

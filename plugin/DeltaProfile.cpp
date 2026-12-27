@@ -2919,7 +2919,7 @@ void DeltaProfile::combine(ChartState& s, const std::vector<const Latch*>& confi
     if (cnt < 30 || times.count < cnt || op.count < cnt || hi.count < cnt || lo.count < cnt || cl.count < cnt || vo.count < cnt) return;
     int f0 = 450, f1 = 900;   // the market's RTH in Central minutes (the research windows)
     if (s.market == "ES" || s.market == "NQ") { f0 = 510; f1 = 900; } else if (s.market == "CL" || s.market == "NG") { f0 = 480; f1 = 810; }
-    else if (s.market == "GC") { f0 = 440; f1 = 810; } else if (s.market == "HG") { f0 = 430; f1 = 780; } else if (s.market == "EU") { f0 = 440; f1 = 840; }
+    else if (s.market == "GC") { f0 = 440; f1 = 810; } else if (s.market == "HG") { f0 = 430; f1 = 720; } else if (s.market == "EU") { f0 = 440; f1 = 840; }
     const double tick = s.tick > 0 ? s.tick : 0.25;
     std::vector<sb::Fact> lv, pr;
     const bool haveV = sb::readFacts('V', s.colSym, s.colSpb, s.chartKey, nowMs, lv, false);
@@ -3067,7 +3067,7 @@ const ChartState::TierRec* DeltaProfile::tierOf(ChartState& s, const Latch& L, R
         // late: the last RTH hour or the post-close evening (to 17:00 CT), the candle's START minute
         int f0 = 450, f1 = 900;
         if (s.market == "ES" || s.market == "NQ") { f0 = 510; f1 = 900; } else if (s.market == "CL" || s.market == "NG") { f0 = 480; f1 = 810; }
-        else if (s.market == "GC") { f0 = 440; f1 = 810; } else if (s.market == "HG") { f0 = 430; f1 = 780; } else if (s.market == "EU") { f0 = 440; f1 = 840; }
+        else if (s.market == "GC") { f0 = 440; f1 = 810; } else if (s.market == "HG") { f0 = 430; f1 = 720; } else if (s.market == "EU") { f0 = 440; f1 = 840; }
         const long long st = bar - getSecondsPerBar(); const int m = (int)(((st % 86400) + 86400) % 86400 / 60);
         const bool rth = m >= f0 && m < f1, late = (rth && m >= f1 - s.tierParams.lateFrom) || (!rth && m >= f1 && m < 17 * 60);
         // the node read from the ladder of the A's own candle

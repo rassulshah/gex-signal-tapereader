@@ -159,13 +159,13 @@ static const Mkt MKTS[7] = {
     { "NQ", 510, 900, 20.0,     2 },
     { "CL", 480, 810, 1000.0,   2 },
     { "GC", 440, 750, 100.0,    1 },
-    { "HG", 440, 750, 25000.0,  4 },     // 07:20 per the studies + the read model (07:10 matched the platform's day only 57-61%)
+    { "HG", 430, 720, 25000.0,  4 },   // (2026-12-27, Rassul 16:31 CT "yes fix for copper", 16:39 "its 7:10 to 12:00 pm"): copper's day is 7:10 AM to 12:00 noon CT everywhere; was 7:20 to 12:30
     { "NG", 480, 810, 10000.0,  3 },
     { "EU", 440, 840, 125000.0, 5 },
 };
 inline int mktIndex(const std::string& m) { for (int i = 0; i < 7; i++) if (m == MKTS[i].code) return i; return -1; }
-// (2.17.8) where London ends: min(07:30, the RTH open of SessionVWAPLogic.h svl::rthOf - the open KeyLevelsLogic / the LRA use; HG 07:10 there,
-// MKTS above keeps 07:20 for the read model). ES / NQ / CL / NG 07:30, GC / EU 07:20, HG 07:10. test_hodlod_2178.cpp checks it against svl.
+// (2.17.8) where London ends: min(07:30, the RTH open of SessionVWAPLogic.h svl::rthOf - the open KeyLevelsLogic / the LRA use; HG 07:10
+// here and there since 2026-12-27). ES / NQ / CL / NG 07:30, GC / EU 07:20, HG 07:10. test_hodlod_2178.cpp checks it against svl.
 inline int lonOpenMin(int mi)
 {
     static const int RTH_OPEN[7] = { 510, 510, 480, 440, 430, 480, 440 };   // ES NQ CL GC HG NG EU (svl::rthOf)
