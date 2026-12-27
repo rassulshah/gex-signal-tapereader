@@ -28,7 +28,8 @@
 
 namespace vrr {
 
-static const char* const VERSION = "1.36.0";   // 1.36.0 (Rassul 2026-12-26 12:13 CT "remove any painted trigger code, remove the blue dot or any dot code", "we have our trigger already so we dont need any other trigger"): no dot on a bar any more, code and all (the Rly / Cob gate, the Price Wave Rev list, the thrust dots of the price chart's file)
+static const char* const VERSION = "1.37.0";   // 1.37.0 (Rassul 2026-12-27 10:23 CT "the strips are on top but i want to move them to the bottom") the strip along the bottom of the Volume and the Range pane, the bars stand on it
+// was static const char* const VERSION = "1.36.0";   // 1.36.0 (Rassul 2026-12-26 12:13 CT "remove any painted trigger code, remove the blue dot or any dot code", "we have our trigger already so we dont need any other trigger"): no dot on a bar any more, code and all (the Rly / Cob gate, the Price Wave Rev list, the thrust dots of the price chart's file)
 // was static const char* const VERSION = "1.35.0";   // (1.35.0, Rassul 2026-12-26 11:19 - 11:20 CT) RangeRLogic 1.8.0: a bar whose POC is not loaded is not coloured
 // was static const char* const VERSION = "1.34.0";   // (1.34.0, Rassul 2026-12-26 11:00 CT) RangeRLogic 1.7.0: a coloured bar is within 1 x ATR 8 of its pivot
 // was static const char* const VERSION = "1.33.1";   // (1.33.1, Rassul 2026-12-26 10:54 CT "fix the badges", his gold screenshot): the strip's numbers and the counts over the bars are drawn centred (Prim::ctr) - IRT puts a gap of about 4 px before a text that is not, so the numbers slid right and were cut by their box - and the strip's numbers 1 px higher, in the middle of the box
@@ -505,18 +506,18 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
     std::vector<Prim> P; const int n = (int)E.V.size(), W = v.r - v.l, H = v.b - v.t; if (W < 40 || H < 12 || !v.X) return P;
     const bool box = W >= BOX_W + 60; const bool right = box && v.readX >= 0 && v.readX + BOX_W + 2 <= v.r;   // (1.3.1, Rassul 2026-11-16 10:58 CT "move others reads to the right") right of the last candle when there is room
     const int bxL = right ? v.readX : v.r - 2 - BOX_W, bx1 = bxL + BOX_W; const bool lbox = box && !right;   /* (1.18.1, Rassul 2026-11-27 11:49 CT "the box should always be on the right") no room right of the last candle: the box sits at the RIGHT edge of the pane and the bars under it are not drawn (was the left edge) */
-    const int th = std::max(8, v.textH), sh = H >= STRIP_H + 2 * th + 22 ? STRIP_H : 0, vt = v.t + sh, top = vt + (E.hlOn ? 2 : 1) * th + 2;          // (1.32.0) under the strip; room for the number (and, 1.3.0, the code) over the tallest bar
+    const int th = std::max(8, v.textH), sh = H >= STRIP_H + 2 * th + 22 ? STRIP_H : 0, vt = v.t, bb = v.b - sh, top = vt + (E.hlOn ? 2 : 1) * th + 2;          // (1.37.0) the strip at the bottom: the bars stand on it (bb); room for the number (and, 1.3.0, the code) over the tallest bar
     const double fv = form ? E.valueOf(*form) : 0.0;
     const int a = std::max(0, v.first), z = std::min(n - 1 + (form ? 1 : 0), v.last);
     auto valAt = [&](int i) { return i < n ? E.V[(size_t)i] : fv; };
     const int hw = std::max(1, (int)(v.bw * 0.8) / 2);
     double mx = 0; for (int i = a; i <= z; ++i) { if (lbox && (int)std::lround(v.X(i)) + hw > bxL - 1) continue; mx = std::max(mx, valAt(i)); }   // (1.32.0 review) the same bars as drawn below: none can stand out of the pane
     std::vector<Prim> TX;   // (1.27.0) the texts of the bars, drawn after the bars
-    if (mx > 0 && v.b - top >= 4) for (int i = a; i <= z; ++i) {
+    if (mx > 0 && bb - top >= 4) for (int i = a; i <= z; ++i) {
         const double x = v.X(i); const int x0 = (int)std::lround(x) - hw, x1 = (int)std::lround(x) + hw; if (x0 < v.l || x1 > v.r || (lbox && x1 > bxL - 1)) continue;
         const double val = valAt(i); if (!(val > 0)) continue;
         const bool g = i < n ? E.G[(size_t)i] != 0 : (form->c >= form->o);
-        const int y = v.b - std::max(1, (int)std::lround(val / mx * (v.b - top)));
+        const int y = bb - std::max(1, (int)std::lround(val / mx * (bb - top)));
         unsigned col = g ? C_UP : C_DN;
         Mk mk; if (E.hlOn) { if (i < n) mk = E.markOf(i); if (!SHOW_BK && mk.code == MK_BK) mk = Mk(); if (!SHOW_CX && mk.code == MK_P) mk = Mk(); if (E.mode == VOL && mk.code && !(i < n && E.S[(size_t)i].mx() >= VOL_HL_MIN)) mk = Mk(); col = mk.code ? (g ? C_UP : C_DN) : C_GREY; }   // (1.3.0) grey unless a marked bar; (1.3.3) a marked bar takes its CANDLE's colour (green up, red down), not the mark's direction
         int srv = 0; if (E.mode == VOL) { mk = Mk(); srv = i < n ? (E.svAt(i) ? E.svAt(i) : E.srbAt(i)) : 0; col = srv ? (g ? C_UP : C_DN) : C_GREY; }   // (1.28.0) the Volume pane: the stop-run bars only (22:06 "the color should match the bar color": the candle's colour), no letters
@@ -524,7 +525,7 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         int rR = 0, rB = 0;   // (1.27.0) the Range pane: grey, unless an R (decided at the close) or a B bar
         if (E.mode == RANGE) { col = C_GREY; if (i < n) { rR = E.rAt(i); rB = E.bAt(i); } if (rR) col = rR > 0 ? C_UP : C_DN; else if (rB) col = rB > 0 ? C_UP : C_DN; }
         // was (1.26.0): if (E.mode == RANGE) col = g ? C_UP : C_DN;   // every Range pane bar in its candle's colour
-        Prim f; f.fill = true; f.x0 = x0; f.x1 = x1; f.y0 = y; f.y1 = v.b; f.col = col; P.push_back(f);
+        Prim f; f.fill = true; f.x0 = x0; f.x1 = x1; f.y0 = y; f.y1 = bb; f.col = col; P.push_back(f);
         int yTop = y - 1;                                                                // texts stack upward from the bar's top
         auto put = [&](const std::string& s, unsigned c, bool bold) {
             const int w = v.textW ? v.textW(s) : (int)s.size() * 6;
@@ -546,7 +547,7 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         if (mk.code >= MK_P && !(rR && rB && !E.ds)) put(mk.code == MK_SW ? (mk.dir > 0 ? "VOB" : "VOT") : mkText(mk.code), mkCol, true);   // (1.27.0) at most 2 letters: none when the bar has R and B   /* (1.16.0, Rassul 2026-11-25 14:28-14:29 CT "relabel sweep to VOB (volume off the bottom) and VOT (Volume off the top)") was "Sw" */                                          // (1.3.0) the ONE code of a marked bar, in its colour
     }
     P.insert(P.end(), TX.begin(), TX.end());
-    if (sh && z >= a) {   // (1.32.0) the strip: 8 points when every number fits over its bar, else 7, else only the boxed ones (the bigger of two that would touch)
+    if (sh && z >= a) { const int st = bb;   // (1.37.0) its top   // (1.32.0) the strip: 8 points when every number fits over its bar, else 7, else only the boxed ones (the bigger of two that would touch)
         auto wOf = [&](const std::string& q, int fs) { return v.stripW ? v.stripW(q, fs) : (int)q.size() * (fs - 2); };
         const double pitch = z > a ? (v.X(z) - v.X(a)) / (z - a) : v.bw; const int w8 = wOf("0.0", 8), w7 = wOf("0.0", 7);
         const int fs = pitch >= w8 + 2 ? 8 : 7, w3 = fs == 8 ? w8 : w7, w2 = wOf("00", fs); const bool all = pitch >= w8 + 2 || pitch >= w7 + 2;
@@ -559,8 +560,8 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         if (!all) { std::vector<size_t> o(C.size()); for (size_t k = 0; k < o.size(); ++k) o[k] = k; std::stable_sort(o.begin(), o.end(), [&](size_t p, size_t q) { return C[p].q > C[q].q; }); std::fill(on.begin(), on.end(), 0);
             for (size_t k : o) { bool ok = true; for (size_t j = k; ok && j-- > 0 && C[j].r >= C[k].l - 1;) if (on[j]) ok = false; for (size_t j = k + 1; ok && j < C.size() && C[j].l <= C[k].r + 1; ++j) if (on[j]) ok = false; on[k] = ok; } }
         for (size_t k = 0; k < C.size(); ++k) { if (!on[k]) continue; const Cell& c = C[k]; const bool bx = c.q >= STRIP_BOX - 1e-9, g = c.i < n ? E.G[(size_t)c.i] != 0 : form->c >= form->o;
-            if (bx) { Prim f; f.fill = true; f.x0 = c.l; f.x1 = c.r; f.y0 = v.t + 1; f.y1 = v.t + STRIP_H - 2; f.col = g ? C_UP : C_DN; P.push_back(f); }
-            Prim t; t.text = c.s; t.fs = fs; t.ctr = true; t.bold = bx; t.col = bx ? C_STRIP_ON : c.q >= 1.0 - 1e-9 ? C_TXT : C_STRIP_LO; t.x0 = c.x0; t.x1 = c.x1; t.y0 = v.t; t.y1 = v.t + STRIP_H - 1;   /* (1.33.1) IRT draws the 8 px digits from 3 px under the top of the rectangle (measured): 2 px over and under them in the 12 px box */ P.push_back(t); }
+            if (bx) { Prim f; f.fill = true; f.x0 = c.l; f.x1 = c.r; f.y0 = st + 1; f.y1 = st + STRIP_H - 2; f.col = g ? C_UP : C_DN; P.push_back(f); }
+            Prim t; t.text = c.s; t.fs = fs; t.ctr = true; t.bold = bx; t.col = bx ? C_STRIP_ON : c.q >= 1.0 - 1e-9 ? C_TXT : C_STRIP_LO; t.x0 = c.x0; t.x1 = c.x1; t.y0 = st; t.y1 = st + STRIP_H - 1;   /* (1.33.1) IRT draws the 8 px digits from 3 px under the top of the rectangle (measured): 2 px over and under them in the 12 px box */ P.push_back(t); }
     }
     bool newRead = false;
     if (v.readX >= 0 && n > 0 && (int)E.Oo.size() == n && (int)E.Vol.size() == n) {
