@@ -10,7 +10,12 @@
  *  pullback overlaps the BO candle and comes within 1/3 ATR(14) of the broken pivot (Bo3hLogic.h b3h has every rule). The Tst is LIVE on
  *  the leg still running and final once the pivot is confirmed; a BO / BD is decided on closed candles only. On any other chart period it
  *  draws nothing. Computed natively from the chart's own candles; no settings, no hovers, no other text. lsBreakout is not touched.
- *  FILE   lsFlexLevels\Bo3h.status-<MKT>-<spb>.txt   version, counts, drawn
+ *  1.3.0 (Rassul 2026-12-27 11:52-12:43 CT "I want to see liquidity like that, going acrosss", "this looks good , its more focused", mockup
+ *  crude_liquidity_amount_on_top.html): THE LIQUIDITY LINES on the 240- / 180-minute chart - the big stacks of resting orders near today's key levels as purple
+ *  lines across the session, all from the prior day's end, the level's name touching the start and the lots on top of the line; swept = a white dot on the
+ *  candle that reached it, pulled = an X, still resting = to the last candle. Worked out by the bridge from the exchange's orders (analytics\lra\liq_lines.py ->
+ *  lsFlexLevels\LRA-LiqLines-<MKT>.csv, LiqLines.h); drawn under the letters. The BO / BD / Tst / SP / UT letters are as in 1.2.0.
+ *  FILE   lsFlexLevels\Bo3h.status-<MKT>-<spb>.txt   version, counts, drawn, the lines
  ********************************************************************************/
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -26,6 +31,7 @@
 #undef near
 #endif
 #include "Bo3hLogic.h"
+#include "LiqLines.h"        // (1.3.0)
 #include "MarketKey.h"
 #include "HostSlot.h"
 #ifndef LSPERF_PLUGIN
@@ -39,6 +45,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <map>
 #include <string>
@@ -49,7 +56,8 @@
 #else
 #define B3_SEP "/"
 #endif
-static const char* B3_VERSION = "1.2.0";   // (1.2.0, Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") the 240-minute chart too
+static const char* B3_VERSION = "1.3.0";   // (1.3.0, Rassul 2026-12-27 12:19 CT "this looks good") + the liquidity lines (LiqLines.h)
+// was static const char* B3_VERSION = "1.2.0";   // (1.2.0, Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") the 240-minute chart too
 // was static const char* B3_VERSION = "1.1.0";   // (1.1.0, 2026-11-23 23:06 CT "include sp and ut"): + SP / UT (b3h 1.1.0); at most 2 marks a side of a candle
 // was static const char* B3_VERSION = "1.0.0";   // = b3h::VERSION = the setVersion literal
 static const unsigned long B3_UP = 0x0022C55E, B3_DN = 0x00EF4444;   // green bullish / red bearish
@@ -76,6 +84,9 @@ struct B3State {
     struct M { int bar = 0; char code = 0; int dir = 0; bool live = false; double h = 0, l = 0; };
     std::vector<M> marks; long n = -1; long long t0 = 0; double k[3] = { 0, 0, 0 }; int cnt[6] = { 0, 0, 0, 0, 0, 0 }; int drawn = 0;   // cnt: BO, BD, Tst, live Tst, (1.1.0) SP, UT
     std::string statusPath, statusBody; long long statusMs = -1;
+    // (1.3.0) the liquidity lines: the bridge's file, this chart's last candles (t = the candle's end, Central seconds), what is on the pane
+    struct C { int bar = 0; long long t = 0; double o = 0, h = 0, l = 0, c = 0; };
+    lln::Reader liq; std::vector<C> last; long lastN = -1; long long lastD = 0; lln::Plan liqPlan; std::string liqWhy = "not read yet";
 };
 
 class Bo3h : public cppExtension {
@@ -92,6 +103,8 @@ public:
     bool identify(B3State& S);
     void feed(B3State& S);
     void status(B3State& S, long long now);
+    long long localSec(RTDATE d);              // (1.3.0)
+    void candles(B3State& S);                  // (1.3.0) the last candles, for the lines
 };
 
 int cppExtension::init(void) { return RTX_OK; }
@@ -110,6 +123,7 @@ bool Bo3h::identify(B3State& S) {
     const long long tk = std::llround(tick * 1e9);
     if (!S.keyed || mkt != S.mkt || sym != S.sym || spb != S.spb || tk != S.tickKey) {
         S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true;
+        S.last.clear(); S.liqPlan = lln::Plan(); S.liqWhy = "not read yet"; S.liq = lln::Reader();
         S.marks.clear(); S.n = -1; S.t0 = 0; S.cnt[0] = S.cnt[1] = S.cnt[2] = S.cnt[3] = S.cnt[4] = S.cnt[5] = 0; S.drawn = 0;
         const std::string d = b3Flex();
         S.statusPath = d.empty() ? std::string() : d + B3_SEP "Bo3h.status-" + mkey::norm(mkt) + "-" + std::to_string(spb) + ".txt";
@@ -139,12 +153,28 @@ void Bo3h::feed(B3State& S) {
     S.n = n; S.t0 = (long long)times[0]; S.k[0] = kh; S.k[1] = kl; S.k[2] = kc;
 }
 
+long long Bo3h::localSec(RTDATE d) {          // the chart's local wall clock (Central) in seconds - as lsSessionCandles
+    struct tm t; std::memset(&t, 0, sizeof t);
+    if (!getLocaltime(d, &t) || t.tm_mon < 0 || t.tm_mon > 11 || t.tm_mday < 1 || t.tm_mday > 31) return 0;
+    long long y = t.tm_year + 1900; const unsigned m = (unsigned)t.tm_mon + 1, dd = (unsigned)t.tm_mday;
+    y -= m <= 2; const long long era = (y >= 0 ? y : y - 399) / 400; const unsigned yoe = (unsigned)(y - era * 400);
+    const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + dd - 1; const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return (era * 146097 + (long long)doe - 719468) * 86400 + t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec; }
+void Bo3h::candles(B3State& S) {
+    const long n = getBarCount(); if (n < 1) { S.last.clear(); return; }
+    RTARRAYI times(barDateTime); RTARRAY op(barOpen), hi(barHigh), lo(barLow), cl(barClose);
+    if (S.lastN == n && !S.last.empty() && (long)times.count >= n && (long)hi.count >= n && (long)lo.count >= n && (long)cl.count >= n && S.lastD == (long long)times[(int)n - 1]) {   // the same candles: only the last one moves
+        B3State::C& c = S.last.back(); if (c.bar == (int)n - 1) { c.h = hi[(int)n - 1]; c.l = lo[(int)n - 1]; c.c = cl[(int)n - 1]; return; } }
+    if ((long)times.count < n || (long)op.count < n || (long)hi.count < n || (long)lo.count < n || (long)cl.count < n) { S.last.clear(); return; }
+    std::vector<B3State::C> L; for (int i = std::max(0, (int)n - 60); i < (int)n; ++i) { B3State::C c; c.bar = i; c.t = localSec((RTDATE)times[i]); c.o = op[i]; c.h = hi[i]; c.l = lo[i]; c.c = cl[i]; if (c.t > 0) L.push_back(c); }
+    S.last.swap(L); S.lastN = n; S.lastD = (long long)times[(int)n - 1]; }
+
 void Bo3h::status(B3State& S, long long now) {
     if (S.statusPath.empty()) return;
     if (S.statusMs >= 0 && now - S.statusMs < 1000) return;
     const std::string body = std::string("VERSION,") + B3_VERSION + "\nMARKET," + mkey::norm(S.mkt) + "," + S.sym + "," + std::to_string(S.spb) + "\n" +
         (b3h::onChart(S.spb) ? "H3,b3h " + std::string(b3h::VERSION) + ",BO " + std::to_string(S.cnt[0]) + ",BD " + std::to_string(S.cnt[1]) + ",Tst " + std::to_string(S.cnt[2]) + ",live " + std::to_string(S.cnt[3]) + ",SP " + std::to_string(S.cnt[4]) + ",UT " + std::to_string(S.cnt[5]) + ",bars " + std::to_string(S.n) + ",drawn " + std::to_string(S.drawn)
-                                : std::string("H3,off: this is not a 240- or 180-minute chart (nothing is drawn)")) + "\n";
+                                : std::string("H3,off: this is not a 240- or 180-minute chart (nothing is drawn)")) + "\n" + lln::statusText(S.liq, S.liqWhy, S.liqPlan);
     if (body == S.statusBody && S.statusMs >= 0 && now - S.statusMs < 30000) return;
     S.statusMs = now; S.statusBody = body;
     b3Publish(S.statusPath, body);
@@ -154,6 +184,9 @@ void Bo3h::pump() {
     B3State* S = slot_.get(this, true); if (!S) return;
     if (!identify(*S)) return;
     try { feed(*S); } catch (...) { S->marks.clear(); S->n = -1; }
+    if (b3h::onChart(S->spb)) { try {   // (1.3.0)
+        const std::string d = b3Flex(); const bool ch = !d.empty() && S->liq.poll(d + B3_SEP "LRA-LiqLines-" + mkey::norm(S->mkt) + ".csv", mkey::norm(S->mkt), b3Ms());
+        candles(*S); if (ch) invalidateChart(false); } catch (...) { S->last.clear(); } }
     status(*S, b3Ms());
 }
 
@@ -162,7 +195,8 @@ void Bo3h::pump() {
 int Bo3h::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
     B3State* S = slot_.get(this, false);
     if (!S || !S->keyed) return RTX_OK;
-    S->drawn = 0; if (S->marks.empty() || !b3h::onChart(S->spb)) return RTX_OK;   // draw never reads bars
+    S->drawn = 0; S->liqPlan = lln::Plan(); if (!b3h::onChart(S->spb)) return RTX_OK;   // draw never reads bars
+    S->liqWhy = lln::whyNot(S->liq.f, S->sym, S->last.empty() ? 0 : S->last.back().t, localSec(currentDate())); if (S->marks.empty() && !S->liqWhy.empty()) return RTX_OK;
     try {
         const long n = getBarCount(); if (n < 4 || n < S->n) return RTX_OK;
         RCT pane, scale; pane.getPaneRect(false); scale.getScaleRect();
@@ -174,6 +208,24 @@ int Bo3h::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         FONT f0; f0.id = HELVETICA; f0.size = B3_FONT; f0.style = BOLD; setFont(f0);
         int ll = 0, la = 0, ld = 0; getFontMetrics(&ll, &la, &ld);
         const int lh = std::max((int)f0.size + 5, la + ld), lift = std::max(1, (ll + ld + 1) / 2);
+        // (1.3.0) the liquidity lines, under the letters: the start = the left edge of the session's first candle, a swept line ends on the candle that swept it
+        const int ppb = std::max(1, (int)getPixelsPerBar()); lln::In li; std::vector<lln::Rect> busy; FONT fl; fl.id = HELVETICA; fl.size = 10; fl.style = BOLD;
+        auto prims = [&](const std::vector<lln::Prim>& V) { for (const lln::Prim& p : V) { RCT r; r.set(b3C(p.x0), b3C(p.y0), b3C(p.x1 + 1), b3C(p.y1 + 1));
+                if (p.k == 0) r.draw(0, (COLOR)p.col, (COLOR)p.col, DRAW_OPAQUE, PAT_SOLID);
+                else if (p.k == 1) { setFont(fl); setTextColor((COLOR)p.col); r.set(b3C(p.x0), b3C(p.y0), b3C(p.x1 + 2), b3C(p.y1)); r.drawText(p.s.c_str(), false, false); }
+                else if (p.k == 2) { setPen((COLOR)p.col, 1, P_SOLID); PNT a; a.h = b3C(p.x0); a.v = b3C(p.y0); a.setDrawPosition(); PNT b; b.h = b3C(p.x1); b.v = b3C(p.y1); b.drawLineTo(); }
+                else { setPen((COLOR)p.col, 1, P_SOLID); CBRUSH br((COLOR)p.col, PAT_SOLID); br.set(); r.drawOval(DRAW_OPAQUE); } } };
+        auto barX = [&](int bar) { const int c = std::max(vs, std::min(ve, bar)); PNT q; q.set(c, 0.0f, kBarCenter); return (int)std::max(-30000LL, std::min(30000LL, (long long)q.h + (long long)(bar - c) * ppb)); };
+        if (S->liqWhy.empty()) {
+            li.pane = lln::Rect{ pane.left, pane.top, axisR, pane.bottom }; li.Y = [this](double p) { return (int)getVerticalDrawPosition((float)p); }; li.off = true;
+            li.W = [&](const std::string& t) { setFont(fl); return (int)getTextWidth(t.c_str(), -1); };
+            for (const B3State::C& c : S->last) if (c.t > S->liq.f.day) { li.off = c.bar < vs; li.x0 = barX(c.bar) - ppb / 2; break; }
+            li.X1 = [&](const lln::Line& q) { for (const B3State::C& c : S->last) if (c.t >= q.t1) { const int x = barX(c.bar); if (q.end == 1) return x;
+                        const double f = 1.0 - std::min(1.0, (double)(c.t - q.t1) / (double)S->spb); return x - ppb / 2 + (int)std::lround(f * ppb) + (q.end ? 0 : 4); }
+                return barX(S->last.back().bar) + ppb / 2 + (q.end ? 0 : 4); };
+            S->liqPlan = lln::plan(S->liq.f.L, li); prims(lln::lines(S->liqPlan)); setFont(f0);
+            for (const B3State::C& c : S->last) { if (c.bar < vs || c.bar > ve) continue; const int x = barX(c.bar), w = std::max(1, ppb * 2 / 5), a = li.Y(c.h), b = li.Y(c.l), o1 = li.Y(c.o), c1 = li.Y(c.c);
+                busy.push_back(lln::Rect{ x - 1, std::min(a, b), x + 2, std::max(a, b) + 1 }); busy.push_back(lln::Rect{ x - w, std::min(o1, c1), x + w + 1, std::max(o1, c1) + 1 }); } }
         std::map<std::pair<int, int>, int> rows;   // (bar, above) -> marks already there
         struct RCTi { int l, t, r, b; }; std::vector<RCTi> boxes;   // (1.1.0) the letters drawn so far
         for (const B3State::M& m : S->marks) {
@@ -197,8 +249,10 @@ int Bo3h::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                 RCT q; q.set(b3C(l + dx), b3C(t - lift + dy), b3C(r + dx), b3C(b - lift + dy)); q.drawText(tx, true, false); }
             setTextColor((COLOR)(m.dir > 0 ? B3_UP : B3_DN));
             RCT q; q.set(b3C(l), b3C(t - lift), b3C(r), b3C(b - lift)); q.drawText(tx, true, false);
+            busy.push_back(lln::Rect{ l, t - lift, r, b - lift });
             ++S->drawn;
         }
+        if (!S->liqPlan.rows.empty()) prims(lln::names(S->liqPlan, li, busy));   // (1.3.0) the lines' names and lots, clear of the candles and the letters
     } catch (...) {}
     return RTX_OK;
 }
@@ -207,7 +261,7 @@ extern "C" cppExtension* CreateExtension(void) {
     Bo3h* p = new Bo3h();
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | INSTRUMENT_SCALE | NO_UI);       // on the price pane, on the instrument's scale; no hovers, no settings
-    p->setDescription("3h BO v1.2.0 - on the price pane of a 240-minute (or 180-minute) chart, letters only: BO (green, above) / BD (red, below) when a candle closes beyond a ZigZag pivot with a range bigger than the candle before; Tst when the pullback overlaps the BO candle and comes within 1/3 ATR of the broken pivot (live on the running leg, final once the pivot is confirmed).");
-    p->setVersion("1.2.0");   // = B3_VERSION (gex-build reads this literal)
+    p->setDescription("3h BO v1.3.0 - on the price pane of a 240-minute (or 180-minute) chart, letters only: BO (green, above) / BD (red, below) when a candle closes beyond a ZigZag pivot with a range bigger than the candle before; Tst when the pullback overlaps the BO candle and comes within 1/3 ATR of the broken pivot (live on the running leg, final once the pivot is confirmed).");
+    p->setVersion("1.3.0");   // = B3_VERSION (gex-build reads this literal)
     return p;
 }

@@ -140,7 +140,7 @@ call :one LevelsRead lsLevelsRead LevelsReadLogic.h ProfileBoard.h BannerBoard.h
 REM (2026-12-13) lsSOT 1.0.0 (Rassul 04:43-04:55 CT "create an indicator called sot . it is the combination of 2 existing indicators", "just build me the indicator"): its own pane - his sot_highs_wave + sot_Lows_wave
 call :one Sot lsSOT SotLogic.h PaneCursor.h MarketKey.h HostSlot.h SettingsGuard.h PerfGuard.h SettingsHost.h SettingsSpec.h
 REM (2026-12-16 20:15 CT) lsSessionCandles 1.0.0 (Rassul 17:09-20:52 CT "is there such a thing as a session chart", "go", "i had asked for a read to be on the session chart right ?"): its own pane - one candle per Asia / London / Day session, the last 5 days, penetrations, Stops, the Cob levels read at the top
-call :one SessionCandles lsSessionCandles SessionCandlesLogic.h MarketKey.h HostSlot.h BannerBoard.h SettingsGuard.h PerfGuard.h SettingsHost.h SettingsSpec.h
+call :one SessionCandles lsSessionCandles SessionCandlesLogic.h LiqLines.h MarketKey.h HostSlot.h BannerBoard.h SettingsGuard.h PerfGuard.h SettingsHost.h SettingsSpec.h
 REM (2026-12-23 07:45 CT, Rassul 07:07 "yes" to the mockup, 07:13 "try databento  also test gc") lsReinforce 1.0.0: its own pane - are the options at put support / call resistance sold or bought, candle by candle, from lra.options_live
 call :one Reinforce lsReinforce ReinforceLogic.h DealerLogic.h BannerBoard.h PaneCursor.h HostSlot.h PerfGuard.h SettingsGuard.h SettingsHost.h SettingsSpec.h
 REM (2026-12-25 14:00 CT, Rassul 13:25 "i dont want to update the profile, can you carea a seperate pane below", 13:41 "this is good , use different shades of green") lsBullOptions 1.0.0: its own pane - puts sold at PS + puts unwound + calls bought per candle, as volume bars
@@ -255,8 +255,9 @@ call :one RangeRead lsRangeRead VolRead.cpp VolRangeLogic.h RangeRLogic.h HtfSr.
 REM (2026-11-15) lsHtfSR 1.0.0 (Rassul 20:33 CT "did you build any indicator for s1 s2 r1 and r2 for the hourly", 20:55 "just build them"): the standing 3-hour R1 / R2 / S1 / S2
 REM   as stepped lines on the price pane (HtfSr.h, shared with lsLimitProfile 2.66.0). No settings.
 call :one HtfSR lsHtfSR HtfSr.h MarketKey.h HostSlot.h SettingsGuard.h SettingsHost.h SettingsSpec.h PerfGuard.h
+REM (2026-12-27) LiqLines.h: the liquidity lines on lsSessionCandles 1.7.0 and ls3hBO 1.3.0 (Rassul 11:52-12:45 CT "I want to see liquidity like that, going acrosss"); worked out by analytics\lra\liq_lines.py
 REM (2026-11-23) ls3hBO 1.0.0 "3h BO" (Rassul 20:17 CT "rename the bo indicator to  3h BO", 20:20 "dont mess up the 3min bo indicator", 20:25 "1"): its own indicator - BO / BD / Tst on a 180-minute chart (Bo3h.cpp, Bo3hLogic.h); lsBreakout is not touched
-call :one Bo3h ls3hBO Bo3hLogic.h MarketKey.h HostSlot.h SettingsGuard.h SettingsHost.h SettingsSpec.h PerfGuard.h
+call :one Bo3h ls3hBO Bo3hLogic.h LiqLines.h MarketKey.h HostSlot.h SettingsGuard.h SettingsHost.h SettingsSpec.h PerfGuard.h
 REM (2026-11-17) lsEventCal 1.0.0 (Rassul 18:09 CT "the calendar at the top center of important events that are coming up for the market that im trading", 18:22 "only market moving events medium and high impact", 18:25 "build"):
 REM   the next 3 medium / high impact events of the chart's market, top centre beside the HOD / LOD table; input lsFlexLevels\LRA-Calendar-ALL.csv (nightly lra.event_calendar).
 call :one EventCal lsEventCal EventCalLogic.h BoxDock.h BannerBoard.h MarketKey.h HostSlot.h SettingsGuard.h SettingsHost.h SettingsSpec.h PerfGuard.h
