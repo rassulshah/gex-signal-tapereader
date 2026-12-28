@@ -33,7 +33,8 @@
 
 namespace lqn {
 
-static const char* const VERSION = "1.7.1";   // 1.7.1 (2026-12-27, Rassul "try to back fille the blue and purple lines", "for all markets") LW_MAX 160
+static const char* const VERSION = "1.8.0";   // 1.8.0 (Rassul 2026-12-27 19:28 CT "as part of the overnight process we should sharpen and calibrate and improve", 19:34 "make sure that you get the liquidity right"): LPOC_MIN, the fewest lots at one price an LPoc needs, from the nightly (lra.liq_expert); none = every big order, as before
+// was static const char* const VERSION = "1.7.1";   // 1.7.1 (2026-12-27, Rassul "try to back fille the blue and purple lines", "for all markets") LW_MAX 160
 // was static const char* const VERSION = "1.7.0";   // 1.7.0 (Rassul 2026-12-26 15:23 CT "i also want to merge the lquidity profile with the options levels profile looking for significant liqudity around levels .  so it would just show the liquidity to the left of the bars that are already there", 15:33 "yes, go", 15:34 "you can put the liquidity ratio in the liquidity bar also"): restingAt / encRest - the big orders resting, by price, for the Levels column (LRA_LQR_)
 // was static const char* const VERSION = "1.6.0";   // 1.6.0 (Rassul 2026-12-26 14:52 CT "now lets also add the target liquidity also", 14:59 "two target liquidity 1 should be nearby and the other shoudl be up to 1.68", 15:02 "make the tgt liquidity blue and on the left , where the lie nsarts it can say T1  and for the second trarget it can say T2"): the two TARGETS of every wave (linesAt), see TgPick
 // was static const char* const VERSION = "1.5.0";   // 1.5.0 (Rassul 2026-12-26 12:08 - 12:28 CT "i want to change the liqudity rule.  i want it to match the poc rule", "there was a breakdown wave , a vpoc line , and a lpoc line", "yes and cbo waves too", "yes like that", "look for lpocs 50% to origin", "so 95% is in range and vald"; mockup lpoc_line_fit): the LPoc = the price with the most big orders RESTING at that close, deeper than the 50% retracement up to the origin (lpocAt); its history for every wave Price Wave profiles (LpWaves, LRA_LWV_ -> LRA_LWL_)
@@ -293,7 +294,7 @@ struct LpPick {   // sums the lots per price, then picks
     double ret(double px) const { return (ext - px) / (ext - org); }   // 0 at the extreme, 1 at the origin
     void add(double px, long long size) { if (!(tick > 0) || ext == org || !std::isfinite(px) || size <= 0) return; const long long q = std::llround(px / tick), E = std::llround(ext / tick), O = std::llround(org / tick), back = E > O ? E - q : q - E, all = E > O ? E - O : O - E;   // in ticks: the feed's prices are floats (80.9999982 is 81.00)
         if (2 * back > all && back <= all) at[q] += size; }
-    Lp1 pick() const { Lp1 b; double br = 0; for (const auto& q : at) { const double px = (double)q.first * tick, r = ret(px); if (q.second > b.lots || (q.second == b.lots && b.lots > 0 && r < br)) { b.lots = q.second; b.px = px; br = r; } } return b; }
+    Lp1 pick(long long least = 0) const { Lp1 b; double br = 0; for (const auto& q : at) { if (q.second < least) continue; const double px = (double)q.first * tick, r = ret(px); if (q.second > b.lots || (q.second == b.lots && b.lots > 0 && r < br)) { b.lots = q.second; b.px = px; br = r; } } return b; }
 };
 // segs = closed pieces sorted by t1; live = the orders open now (may be null: a history only)
 inline Lp1 lpocAt(const std::vector<lqp::Seg>& segs, const std::unordered_map<long long, lqp::Open>* live, const lqp::Tracker& T, int dir, double org, double ext, double tick, long long t) {
@@ -302,7 +303,7 @@ inline Lp1 lpocAt(const std::vector<lqp::Seg>& segs, const std::unordered_map<lo
     for (auto it = std::upper_bound(segs.begin(), segs.end(), t, [](long long w, const lqp::Seg& s) { return w < s.t1; }); it != segs.end(); ++it)
         if (it->side == side && it->t0 <= t && it->since + rest(it->since) <= t) P.add(it->px, it->size);
     if (live) for (const auto& kv : *live) { const lqp::Open& o = kv.second; if (o.side == side && o.conf && !o.remnant && o.t0 <= t && o.since + rest(o.since) <= t) P.add(o.px, o.size); }
-    return P.pick();
+    return P.pick(T.lpMin);
 }
 // (1.6.0) THE TARGETS (Rassul 2026-12-26 14:52 CT "now lets also add the target liquidity also", 14:59 "two target liquidity 1 should be nearby and the other shoudl be up to 1.68", 15:02 "make the tgt liquidity blue and on the left , where the lie nsarts it can say T1  and for the second trarget it can say T2"): among the big
 // orders resting at t PAST the wave's extreme (an up wave's offers above it, a down wave's bids below it; rested their minimum), the price with the most
@@ -322,7 +323,7 @@ inline Lp3 linesAt(const std::vector<lqp::Seg>& segs, const std::unordered_map<l
     for (auto it = std::upper_bound(segs.begin(), segs.end(), t, [](long long w, const lqp::Seg& s) { return w < s.t1; }); it != segs.end(); ++it)
         if (it->t0 <= t && it->since + rest(it->since) <= t) { if (it->side == side) P.add(it->px, it->size); else G.add(it->px, it->size); }
     if (live) for (const auto& kv : *live) { const lqp::Open& o = kv.second; if (o.conf && !o.remnant && o.t0 <= t && o.since + rest(o.since) <= t) { if (o.side == side) P.add(o.px, o.size); else G.add(o.px, o.size); } }
-    Lp3 r; r.v[0] = P.pick(); r.v[1] = G.pick(0); r.v[2] = G.pick(1); return r;
+    Lp3 r; r.v[0] = P.pick(T.lpMin); r.v[1] = G.pick(0); r.v[2] = G.pick(1); return r;
 }
 // (1.7.0) every big order resting at t (rested its minimum), both sides: price (in ticks), since when at that price (the orders of one price and minute together), lots
 struct RestO { long long q = 0, since = 0, lots = 0; };
@@ -383,6 +384,7 @@ inline std::string encLines(long long ms, const std::vector<LpWave>& W, int whic
 // NORM_TG_LON (1..100000 lots), and the rest an order needs to count in a box: MIN_BOX_S / _ASIA / _LON (5..600 s) - all lra.liqcol_score's;
 // a bad value is left out, never the whole file; 0 = not in the file
 struct Norms { double pb = 0, pbAsia = 0, pbLon = 0, tg = 0, tgAsia = 0, tgLon = 0; int n = 0;
+               long long lpMin = 0;   // (1.8.0) LPOC_MIN (2..5000 lots; 0 = not in the file)
                long long boxS = 0, boxSAsia = 0, boxSLon = 0; };   // + MIN_BOX_S / MIN_BOX_S_ASIA / MIN_BOX_S_LON (5..600 s; 0 = not in the file: 30 s)
 inline bool parseParams(const std::string& txt, const std::string& mkt, double& tolAtr, std::string& why, Norms* norms = nullptr) {
     tolAtr = TLPOC_ATR_DEF; why.clear(); bool ver = false, m = false; double t = TLPOC_ATR_DEF; int n = 0; Norms N;
@@ -399,6 +401,7 @@ inline bool parseParams(const std::string& txt, const std::string& mkt, double& 
         else if (k == "TLPOC_ATR") { double x = 0; if (!lqc::numD(v, x) || x < 0.05 || x > 0.50) { why = "TLPOC_ATR " + v; return false; } t = x; }
         else if (k == "MIN_BOX_S" || k == "MIN_BOX_S_ASIA" || k == "MIN_BOX_S_LON") { long long x = 0;
             if (lqc::numL(v, x) && x >= 5 && x <= 600) (k == "MIN_BOX_S" ? N.boxS : k == "MIN_BOX_S_ASIA" ? N.boxSAsia : N.boxSLon) = x; }
+        else if (k == "LPOC_MIN") { long long x = 0; if (lqc::numL(v, x) && x >= 2 && x <= 5000) N.lpMin = x; }
         else for (int j = 0; j < 6; ++j) if (k == NK[j]) { double x = 0; if (lqc::numD(v, x) && x >= 1 && x <= 100000) {
             double* d[6] = { &N.pb, &N.pbAsia, &N.pbLon, &N.tg, &N.tgAsia, &N.tgLon }; *d[j] = x; ++N.n; } break; }
     }

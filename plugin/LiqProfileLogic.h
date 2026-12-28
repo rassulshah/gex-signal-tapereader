@@ -35,7 +35,8 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.16.0";   // 1.16.0 (Rassul 2026-12-27 18:01-18:05 CT "a lot of these charts will show the poc on the 3m but not the lpoc", "yes read it") THE OPENING BOOK: IRT names an order only when it is placed,
+static const char* const VERSION = "1.17.0";   // 1.17.0 (Rassul 2026-12-27 19:28 CT "sharpen and calibrate"): Tracker::lpMin, the fewest lots an LPoc needs
+// was static const char* const VERSION = "1.16.0";   // 1.16.0 (Rassul 2026-12-27 18:01-18:05 CT "a lot of these charts will show the poc on the 3m but not the lpoc", "yes read it") THE OPENING BOOK: IRT names an order only when it is placed,
 //   changed or cancelled, so what rested before IRT opened was never seen. lsIRTReader 0.9.0 hands over the first whole ladder (the lots at every price): 1) an order saved at the unload and not heard of yet is CONFIRMED when the ladder still
 //   holds its lots there (gone when it does not), 2) what is left at a price - at least a big order and bookRule's x times the side's typical price (per market) - is kept as one STACK resting there. Cancels / fills / moves of orders never seen by name take their
 //   lots off it; it ends under 3/4 of its rule, or traded through
@@ -197,6 +198,7 @@ public:
         if (!bySession()) return big;
         long long m = bigDay; if (bigAsia > 0) m = std::min(m, bigAsia); if (bigLon > 0) m = std::min(m, bigLon); return m;
     }
+    long long lpMin = 0;   // (1.17.0) the fewest lots at one price an LPoc needs (LPOC_MIN of the nightly; 0 = every big order)
     long long boxS = MIN_BOX_S, boxSAsia = 0, boxSLon = 0;   // (1.9.0) the rest an order needs to count in a box, by session; 0 = boxS
     long long boxSAt(long long t) const {   // (review H3) a session without its own key = the default, never the day session's value
         const long long mn = (((t % 86400) + 86400) % 86400) / 60;

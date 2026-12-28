@@ -1,8 +1,10 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.19.0  (2026-12-27)
-// gex-build reads the version from this line:  p->setVersion("1.19.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.20.0  (2026-12-27)
+// gex-build reads the version from this line:  p->setVersion("1.20.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.20.0 (2026-12-27 19:28 CT, Rassul "as part of the overnight process we should sharpen and calibrate and improve", 19:34 "make sure that you get the liquidity right")
+//          LPOC_MIN|<lots> in LRA-LiqColumn-<MKT>.csv: the fewest lots at one price an LPoc needs, tuned overnight (lra.liq_expert). Status COLUMN_LPOC_HISTORY.
 //   1.19.0 (2026-12-27 18:01-18:05 CT, Rassul "a lot of these charts will show the poc on the 3m but not the lpoc", "yes read it") the orders placed
 //          before IRT opened: the first whole ladder (lsIRTReader 0.9.0 on a chart of this market) confirms the orders saved at the unload and keeps the big
 //          stacks no one saw arrive, so the LPoc / T1 / T2 / rows start right after a restart. LiqProfile.cpp / LiqProfileLogic.h 1.16.0; status OPEN_BOOK.
@@ -113,5 +115,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.19.0"   // was "1.18.2"   // was "1.18.1"   // was "1.17.0"   // was "1.16.0"   // was "1.15.0"   // was "1.14.0"   // was "1.13.0"   // was "1.12.0"
+#define LQC_HOST_VERSION "1.20.0"   // was "1.19.0"   // was "1.18.2"   // was "1.18.1"   // was "1.17.0"   // was "1.16.0"   // was "1.15.0"   // was "1.14.0"   // was "1.13.0"   // was "1.12.0"
 #include "LiqProfile.cpp"

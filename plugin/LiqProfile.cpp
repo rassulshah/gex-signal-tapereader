@@ -84,7 +84,8 @@
 #endif
 
 #define LQP_T135 1796900220LL   // 2026-12-10 10:57 CT (local s): 1.3.5, the only version that booked traded-through orders as fills, was built after this
-#define LQP_VERSION "1.16.0"   // (1.16.0, Rassul 2026-12-27 18:05 CT "yes read it"): THE OPENING BOOK (LiqProfileLogic.h 1.16.0) - the orders placed before IRT opened, from lsIRTReader 0.9.0's first ladder (LRA_BK1_); status OPEN_BOOK
+#define LQP_VERSION "1.17.0"   // (1.17.0, Rassul 2026-12-27 19:28 CT "sharpen and calibrate"): LPOC_MIN of LRA-LiqColumn-<MKT>.csv
+// was #define LQP_VERSION "1.16.0"   // (1.16.0, Rassul 2026-12-27 18:05 CT "yes read it"): THE OPENING BOOK (LiqProfileLogic.h 1.16.0) - the orders placed before IRT opened, from lsIRTReader 0.9.0's first ladder (LRA_BK1_); status OPEN_BOOK
 // was #define LQP_VERSION "1.15.0"   // (1.15.0, Rassul 2026-12-17 05:41-06:04 CT "it can have a low below the origin but has to close above it", "so a low is allowed but not a close", "go"): the pullback / target rows end at a CLOSE past the wave's origin (LiqProfileLogic.h 1.15.0), with Price Wave 2.3.0's Tor
 // was #define LQP_VERSION "1.14.0"   // (1.14.0, Rassul 2026-12-17 05:16 CT "are you looking for iqudity the way you look for it now for levels liquidity" -> "Column's way + 0.2 ADR"): LRA_LQB_ items add the level rows' ratio / pulled / filled per box (lvq 1.3.0 Result.all) for lsSessionCandles 1.2.0
 // was #define LQP_VERSION "1.13.0"   // (1.13.0, Rassul 2026-12-16 21:41-21:47 CT "arent you going to indicate the liquidity around those levels", "when yo umention the liqudition , describe its amount , so i know if its alot or a little", "ok.. build", "are you giving .2 ADR allowance for liquidity so it is not exactly at the level"): the 3-minute column posts its big orders resting now, per level-strip box within the strip's span (LRA_LQB_), for Session Candles' Cob levels read
@@ -1137,6 +1138,7 @@ void LiqProfile::loadColParams(LQState& S) {
     auto setNorms = [&](const lqn::Norms& x) { S.trk.normPb = x.pb; S.trk.normPbAsia = x.pbAsia; S.trk.normPbLon = x.pbLon;   // (1.9.0) the normal boxes (none = the zone average alone)
         S.trk.normTg = x.tg; S.trk.normTgAsia = x.tgAsia; S.trk.normTgLon = x.tgLon; S.normN = x.n;
         S.trk.boxS = x.boxS > 0 ? x.boxS : lqp::MIN_BOX_S; S.trk.boxSAsia = x.boxSAsia; S.trk.boxSLon = x.boxSLon;   // (1.9.0) the rest an order needs to count in a box
+        const long long lm = S.spb >= lqp::HTF_SPB ? 0 : x.lpMin; if (lm != S.trk.lpMin) { S.trk.lpMin = lm; S.lw.clear(); S.lwT.clear(); S.lwMs = -100000; }   // (1.17.0) measured on 3-minute waves; a new value: every wave's line again, by one rule
         if (S.spb >= lqp::HTF_SPB) { S.trk.boxS = S.trk.boxSAsia = S.trk.boxSLon = lqp::HTF_BOX_S; S.trk.restAllBox = true;   // (1.10.0) 3-hour: 5 min at its price, every session;
             S.trk.normPb = S.trk.normPbAsia = S.trk.normPbLon = S.trk.normTg = S.trk.normTgAsia = S.trk.normTgLon = 0; S.normN = 0; } };   // the 3-minute normals do not apply (the zone's own average)
     if (st < 0 || !lqRead(p, txt, 8 * 1024)) { S.tolAtr = t; setNorms(lqn::Norms()); S.colParamWhy = "no params file (default)"; return; }
@@ -1636,7 +1638,7 @@ std::string LiqProfile::columnStatus(const LQState& S) const {
         o += "\nCOLUMN_TGPOC," + (std::isfinite(S.tgNow.px) ? lqc::priceText(S.tgNow.px, dec) + " box " + std::to_string(S.tgNow.box) : std::string("none")) + ",alt (first shown box) "
            + (std::isfinite(S.tgNow.alt) ? lqc::priceText(S.tgNow.alt, dec) + " box " + std::to_string(S.tgNow.altBox) : std::string("none")) + ",line " + (S.tgDrawn ? std::string("drawn") : S.tgWhy)
            + ",history " + std::to_string(S.tgh.h.size()) + " changes" + (S.tgh.h.empty() ? std::string() : ",latest " + lqc::hm12(S.tgh.h.back().first) + " " + lqc::priceText(S.tgh.h.back().second, dec)); }
-    o += "\nCOLUMN_LPOC_HISTORY," + std::to_string(S.lph.h.size()) + " changes" + (S.lph.h.empty() ? std::string() : ",latest " + lqc::hm12(S.lph.h.back().first) + " " + lqc::priceText(S.lph.h.back().second, lqc::decimalsOf(S.tick))) + ",TLpoc allowance " + lqc::num(S.tolAtr) + " ATR (" + S.colParamWhy + ")\n";
+    o += "\nCOLUMN_LPOC_HISTORY," + std::to_string(S.lph.h.size()) + " changes" + (S.lph.h.empty() ? std::string() : ",latest " + lqc::hm12(S.lph.h.back().first) + " " + lqc::priceText(S.lph.h.back().second, lqc::decimalsOf(S.tick))) + ",TLpoc allowance " + lqc::num(S.tolAtr) + " ATR (" + S.colParamWhy + ")" + (S.trk.lpMin > 0 ? ",LPoc needs " + std::to_string(S.trk.lpMin) + " lots at a price" : std::string()) + "\n";
     if (S.spb < lqp::HTF_SPB) { int nl = 0; for (const lqn::LpWave& q : S.lw) if (!q.h.empty()) ++nl; const int dec = lqc::decimalsOf(S.tick);   // (1.15.0)
         if (S.spb == 180) o += "COLUMN_REST_POST," + (S.restN < 0 ? std::string("no order record of the last candle") : std::to_string(S.restN) + " big orders or groups resting at " + lqc::hm12(S.restT)) + "\n";   // (1.18.0)
         o += "COLUMN_TOOL_LINES," + S.lwWhyT + ",drawn profiles " + std::to_string(S.lwT.size()) + "\n";   // (1.16.0)
@@ -1675,7 +1677,7 @@ extern "C" cppExtension* CreateExtension(void) {
 #else
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.16.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.17.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
