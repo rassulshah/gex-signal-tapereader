@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.35.0";   // 2.35.0 (Rassul 2026-12-27 10:04 CT, crude Dec 23 evening "i see a lot of breakdown waves but no purple lines") blockWaves: the BO / BD waves of the last 5 sessions keep their POC and LPoc lines (they went when the next RTH session opened; only Rlys / Cobs stayed)
+static const char* const VERSION = "2.36.0";   // 2.36.0 (Rassul 2026-12-27 21:32 CT "then lets add above a mid range close"): the trigger dot - RangeRLogic 1.9.0, the close past the middle of the candle
+// was static const char* const VERSION = "2.35.0";   // 2.35.0 (Rassul 2026-12-27 10:04 CT, crude Dec 23 evening "i see a lot of breakdown waves but no purple lines") blockWaves: the BO / BD waves of the last 5 sessions keep their POC and LPoc lines (they went when the next RTH session opened; only Rlys / Cobs stayed)
 // was static const char* const VERSION = "2.34.0";   // 2.34.0 (Rassul 2026-12-27 05:48 CT "below the rs box , dynamically a warning line", 05:54 "yes") the warning line (WarnLine.h) on the 3-minute price chart; nothing changed in this file
 // was static const char* const VERSION = "2.33.0";   // 2.33.0 (Rassul 2026-12-27 05:43 CT "add a rule for the cbo for there to be a close above the breakout level in the same wave ... the cbo has to close above or there needs to be a green bar that closes above in the same wave"): CBO_CLOSE
 // was: 2.32.0 (Rassul 2026-12-27 05:11 CT "when CBO  or CBD badges are not with trend make them dimmer or gray"): the CBO / CBD badge is grey when the daily chip was not its way at that candle (dailyOk; "-" = grey too)

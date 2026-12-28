@@ -1,4 +1,4 @@
-// RangeRLogic.h 1.8.0 (2026-12-26 11:19 CT: no colour without the POC on a 3-minute chart; 1.7.0 11:00 CT: + the 1 ATR from the pivot; 1.6.0 10:00 CT: THE TRIGGER = DEMAND / SUPPLY ON A PULLBACK, see right below; 1.5.0 2026-12-24 19:32 CT: the close past the candle's own POC is required again; 1.4.0 2026-12-21 04:42 CT: THE UNIVERSAL TRIGGER = a green candle closing above the prior candle's high, at the pivot - no expansion, no POC; 1.3.0 2026-12-18 18:42 CT: contraction no longer required; 1.2.0 11:39 CT: 6 CLOSE PAST THE CANDLE POC; 1.1.0 the universal trigger - contraction may be a smaller candle; 1.0.0 2026-12-12) - THE RANGE READ R, one copy shared by lsRangeRead / lsVolRead (VolRangeLogic 1.27.3+) and Price Wave
+// RangeRLogic.h 1.9.0 (2026-12-27 21:32 CT: + the close past the middle of the candle; 1.8.0 2026-12-26 11:19 CT: no colour without the POC on a 3-minute chart; 1.7.0 11:00 CT: + the 1 ATR from the pivot; 1.6.0 10:00 CT: THE TRIGGER = DEMAND / SUPPLY ON A PULLBACK, see right below; 1.5.0 2026-12-24 19:32 CT: the close past the candle's own POC is required again; 1.4.0 2026-12-21 04:42 CT: THE UNIVERSAL TRIGGER = a green candle closing above the prior candle's high, at the pivot - no expansion, no POC; 1.3.0 2026-12-18 18:42 CT: contraction no longer required; 1.2.0 11:39 CT: 6 CLOSE PAST THE CANDLE POC; 1.1.0 the universal trigger - contraction may be a smaller candle; 1.0.0 2026-12-12) - THE RANGE READ R, one copy shared by lsRangeRead / lsVolRead (VolRangeLogic 1.27.3+) and Price Wave
 // (SweepCobLogic 1.92.0+). SDK-free. Tests: tests_volrange/t_vr1270.cpp (the Range pane) and tests_sweepcob/t_rr192.cpp (Price Wave).
 //
 // (1.6.0, Rassul 2026-12-26 10:00 CT "instead of coloring a bar with an R , we will color a range bar green when it has a badge on price and volume and
@@ -12,6 +12,8 @@
 //                (1.8.0, Rassul 11:19 CT "Only color the bar in the range if it closes above for green bars and vice versa", 11:20 "No closing above its poc") State::pocMust (the
 //                Range pane, Price Wave's 3-minute price chart): a candle whose POC is not loaded is NOT the trigger any more (it was let through); it is asked for again
 //                (rePoc) while its volume at price may still arrive, and becomes the trigger then unless its pivot already has one.
+//                (1.9.0, Rassul 2026-12-27 21:32 CT "then lets add above a mid range close", on gold's green dot of 8:45 PM that closed in the bottom third) + its close above the
+//                middle of its range (exactly the middle = no). RED: its close below the middle.
 //   RED / SELL:  the mirror (red, high over the low of the latest UP pivot candle, close under its POC).
 //   Gone with it: the close past the prior candle and the 4 candles from the pivot. Decided at the candle's close, never repainted. Used by the Range
 //   pane's colours and Price Wave's Buy / Sell (State::rv); lsBreakout's and lsCobSignal's recorded Revs keep the 1.5.0 checks (they do not read rv).
@@ -59,7 +61,8 @@
 
 namespace rgr {
 
-static const char* const VERSION = "1.8.1";   // 1.8.1 (2026-12-26, the review Rassul asked for at 16:23 CT): a candle waits while an earlier candle of the same pivot still waits for its POC (both hosts then pick the same one, whatever order the POCs load in); rePoc stops at a time limit
+static const char* const VERSION = "1.9.0";   // 1.9.0 (Rassul 2026-12-27 21:32 CT "then lets add above a mid range close"): demand / supply - the close past the middle of the candle's range
+// was static const char* const VERSION = "1.8.1";   // 1.8.1 (2026-12-26, the review Rassul asked for at 16:23 CT): a candle waits while an earlier candle of the same pivot still waits for its POC (both hosts then pick the same one, whatever order the POCs load in); rePoc stops at a time limit
 // was static const char* const VERSION = "1.8.0";   // 1.8.0 (Rassul 2026-12-26 11:19 CT "Only color the bar in the range if it closes above for green bars and vice versa", 11:20 "No closing above its poc"): pocMust - no POC, no trigger
 // was static const char* const VERSION = "1.7.0";   // 1.7.0 (Rassul 2026-12-26 11:00 CT "add another rule that the low has to be below 1 atr from the dnpivot low and vice versa"): the trigger's low less than 1 x ATR 8 above the down pivot's low (red: its high less than 1 x ATR 8 under the up pivot's high)
 static const double DS_ATR = 1.0;         // (1.7.0) in ATR 8 as it stood on the candle before (the Range strip's); 0 = no limit
@@ -113,6 +116,12 @@ inline bool closePastPoc(double c, double poc, int d, double tick) {
     return d > 0 ? ct > pt : ct < pt;
 }
 template <class Acc> bool pocOk(const Acc& a, int i, int d, double tick) { return !POC_ON || closePastPoc(a.c(i), accPoc(a, i, 0), d, tick); }   // (1.4.0) switched off the POC is not even asked
+// (1.9.0) green: the close above the middle of the candle's high and low, red: below it (whole ticks; exactly the middle = no)
+inline bool pastMid(double h, double l, double c, int d, double tick) {
+    if (!std::isfinite(h) || !std::isfinite(l) || !std::isfinite(c)) return false;
+    if (!(tick > 0)) return d > 0 ? 2 * c > h + l : 2 * c < h + l;
+    const long long c2 = 2 * std::llround(c / tick), m2 = std::llround(h / tick) + std::llround(l / tick); return d > 0 ? c2 > m2 : c2 < m2;
+}
 // (1.6.0) the two strips' numbers of candle i: its volume / the volume of the candle before; its range / ATR 8 as it stood on the candle before. NAN = none
 inline double printed(double r) { return r < 9.95 ? std::floor(r * 10 + 0.5) / 10 : std::min(99.0, std::floor(r + 0.5)); }
 inline bool boxed(double r) { return std::isfinite(r) && printed(r) >= BOX_X - 1e-9; }
@@ -167,7 +176,7 @@ template <class Acc> void add(State& s, const Acc& a, double tick, bool dead, do
     int r = 0;
     if (s.ds) {   // (1.6.0) demand / supply on a pullback
         const int d = a.c(i) > a.o(i) ? 1 : a.c(i) < a.o(i) ? -1 : 0, p = d > 0 ? pu : pd; int& used = d > 0 ? s.rUp : s.rDn;
-        if (d && p >= 0 && p != used && (d > 0 ? a.l(i) < a.h(p) : a.h(i) > a.l(p)) && boxed(rangeRatio(s, a, i)) && boxed(volRatio(a, i)) && nearPivot(s, a, i, p, d, tick)) {
+        if (d && p >= 0 && p != used && (d > 0 ? a.l(i) < a.h(p) : a.h(i) > a.l(p)) && boxed(rangeRatio(s, a, i)) && boxed(volRatio(a, i)) && nearPivot(s, a, i, p, d, tick) && pastMid(a.h(i), a.l(i), a.c(i), d, tick)) {   // (1.9.0) pastMid
             const double q = POC_ON ? accPoc(a, i, 0) : NAN;   // (1.8.0) asked once, last
             bool w8 = false; for (const State::Pend& z : s.pend) if (z.p == p && z.d == d) w8 = true;   // (1.8.1) an earlier candle of this pivot still waits: this one after it
             if (POC_ON && s.pocMust && (w8 || !(std::isfinite(q) && q > 0))) s.pend.push_back(State::Pend(i, d, p));

@@ -28,7 +28,8 @@
 
 namespace vrr {
 
-static const char* const VERSION = "1.37.0";   // 1.37.0 (Rassul 2026-12-27 10:23 CT "the strips are on top but i want to move them to the bottom") the strip along the bottom of the Volume and the Range pane, the bars stand on it
+static const char* const VERSION = "1.38.0";   // 1.38.0 (Rassul 2026-12-27 21:32 CT "then lets add above a mid range close"): RangeRLogic 1.9.0 - a coloured bar closes past the middle of its candle; (21:35 CT "update from VolTh to VolInc and Thrust to the ratio we use , so both reflect the strips at the bottom of their pane") the box's first row = the strip's own number: VolInc = volume / the candle before's, Thrust = range / ATR 8 of the candle before
+// was static const char* const VERSION = "1.37.0";   // 1.37.0 (Rassul 2026-12-27 10:23 CT "the strips are on top but i want to move them to the bottom") the strip along the bottom of the Volume and the Range pane, the bars stand on it
 // was static const char* const VERSION = "1.36.0";   // 1.36.0 (Rassul 2026-12-26 12:13 CT "remove any painted trigger code, remove the blue dot or any dot code", "we have our trigger already so we dont need any other trigger"): no dot on a bar any more, code and all (the Rly / Cob gate, the Price Wave Rev list, the thrust dots of the price chart's file)
 // was static const char* const VERSION = "1.35.0";   // (1.35.0, Rassul 2026-12-26 11:19 - 11:20 CT) RangeRLogic 1.8.0: a bar whose POC is not loaded is not coloured
 // was static const char* const VERSION = "1.34.0";   // (1.34.0, Rassul 2026-12-26 11:00 CT) RangeRLogic 1.7.0: a coloured bar is within 1 x ATR 8 of its pivot
@@ -484,7 +485,7 @@ static const unsigned C_LABEL = 0x0094A3B8, C_GOLD = 0x00F0C040;   // (1.9.0) th
 //   Change = |volume - prior volume| / the average |volume - prior volume| of the 14 candles before k
 // Dead (empty) candles are skipped; fewer than 14 usable candles before k = "-". Text "1.72x" (2 decimals).
 static const int TH_N = 14;
-struct ThStat { double a = NAN, b = NAN; };   // Range: a = Thrust, b = PIC; Volume: a = VolTH, b = Change
+struct ThStat { double a = NAN, b = NAN; };   // Range: a = Thrust, b = PIC; Volume: a = VolTH, b = Change   (1.38.0: a is no longer shown - the box prints stripRow)
 inline ThStat thStat(const Engine& E, int k, const Bar* f) {
     ThStat o; const int n = (int)E.Cc.size(); if (k < 0 || k > n || (k == n && !f) || (int)E.Vol.size() != n) return o;
     const double h = k == n ? f->h : E.Hh[(size_t)k], l = k == n ? f->l : E.Ll[(size_t)k], c = k == n ? f->c : E.Cc[(size_t)k], vo = k == n ? f->v : E.Vol[(size_t)k];
@@ -500,6 +501,9 @@ inline ThStat thStat(const Engine& E, int k, const Bar* f) {
     else { if (tr > 0) o.a = (h - l) / tr; if (dc > 0) o.b = std::fabs(c - pcK) / dc; }
     return o;
 }
+// (1.38.0, Rassul 2026-12-27 21:35 CT "update from VolTh to VolInc and Thrust to the ratio we use , so both reflect the strips at the bottom of their pane") the box's first
+// row: the strip's number of that candle, printed as the strip prints it (k == n: the forming candle f)
+inline std::string stripRow(const Engine& E, int k, const Bar* f) { const double r = E.stripAt(k, f); return std::isfinite(r) ? stripText(r) + "x" : std::string("-"); }
 inline std::string thText(double x) { if (!std::isfinite(x) || x < 0) return "-"; char b[24]; std::snprintf(b, sizeof b, "%.2fx", std::min(x, 999.99)); return b; }
 inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form, int pick = -1)
 {
@@ -594,10 +598,11 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         if (o.ok) { const std::string pr = E.mode == VOL ? "BV" : "BR"; const bool dead = !onForm && E.deadBar(at);
             auto row = [](const std::string& l, const std::string& a, int c) { vrd::Row r; r.lab = l; r.a = a; r.ca = c; return r; };
             o.rows.clear();
-            {   const ThStat ts = dead ? ThStat() : thStat(E, onForm ? n : at, onForm ? form : nullptr);   // (1.18.0) Thrust + PIC / VolTH + Change on top, gold
+            {   const ThStat ts = dead ? ThStat() : thStat(E, onForm ? n : at, onForm ? form : nullptr);   // (1.18.0) Thrust + PIC / VolInc + Change on top, gold
                 const bool vm = E.mode == VOL;
                 // two rows (a "PIC 2.62x" cell beside Thrust made the numbers column too wide for a ~300 px read - it vanished at 284 px)
-                o.rows.push_back(row(vm ? "VolTH" : "Thrust", thText(ts.a), std::isfinite(ts.a) ? 3 : 2));
+                const std::string sr = dead ? std::string("-") : stripRow(E, onForm ? n : at, onForm ? form : nullptr);   // (1.38.0) was thText(ts.a) = / the average of 14
+                o.rows.push_back(row(vm ? "VolInc" : "Thrust", sr, sr != "-" ? 3 : 2));
                 o.rows.push_back(row(vm ? "Change" : "PIC", thText(ts.b), std::isfinite(ts.b) ? 3 : 2)); }
             o.rows.push_back(row(pr + "Max", dead ? "-" : fm(s.mx()), dead ? 2 : (s.mx() >= SHOW_MIN_LV ? 3 : 0)));
             o.rows.push_back(row(pr, dead ? "-" : fm(s.all), dead ? 2 : 0));
@@ -662,7 +667,7 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         const bool have = onForm || at >= 0; const Stat s = onForm ? E.forming(*form) : at >= 0 ? E.S[(size_t)at] : Stat();
         struct Row { std::string k, val; unsigned col; };
         const ThStat ts = have ? thStat(E, onForm ? n : at, onForm ? form : nullptr) : ThStat();   // (1.18.0)
-        const Row R[6] = { { vol ? "VolTH" : "Thrust", thText(ts.a), C_GOLD }, { vol ? "Change" : "PIC", thText(ts.b), C_GOLD },
+        const Row R[6] = { { vol ? "VolInc" : "Thrust", have ? stripRow(E, onForm ? n : at, onForm ? form : nullptr) : std::string("-"), C_GOLD }, { vol ? "Change" : "PIC", thText(ts.b), C_GOLD },
                            { pre + "Max", have ? fm(s.mx()) : "-", s.green ? C_UP : C_DN }, { pre, have ? fm(s.all) : "-", C_TXT },
                            { pre + "G", have && s.green ? fm(s.same) : "-", C_UP }, { pre + "R", have && !s.green ? fm(s.same) : "-", C_DN } };
         auto tw = [&](const std::string& q) { return v.textW ? v.textW(q) : (int)q.size() * 6; };
@@ -706,7 +711,7 @@ inline std::string statusText(const Engine& E, const std::string& mkt, const std
         else { std::string ld; int sh = 0; const Engine::Acc ac{ E };   // (1.33.0) the coloured bars = the trigger
             for (int i = n - 1; i >= 1 && sh < 6; --i) { const int d = E.rAt(i); if (!d) continue; ++sh; const int pv = d > 0 ? E.pUp[(size_t)i] : E.pDn[(size_t)i];
                 std::snprintf(b, sizeof b, "DSW,%lld,%lld,%s,vol %.1f,range %.1f,pivot %lld\n", E.T[(size_t)i], i < (int)E.LT.size() ? E.LT[(size_t)i] : 0LL, d > 0 ? "G" : "R", stripPrinted(rgr::volRatio(ac, i)), stripPrinted(rgr::rangeRatio(E, ac, i)), pv >= 0 ? E.T[(size_t)pv] : 0LL); ld = b + ld; }
-            o += "DS,RangeRLogic " + std::string(rgr::VERSION) + " the coloured bars = demand / supply on a pullback = the Buy / Sell trigger: both strips boxed (1.2+); the candle's colour; low under the last down pivot candle's high and less than 1 ATR 8 above its low; close above its own POC (" + std::string(E.pocMust ? "not loaded = not coloured, " + std::to_string(E.pend.size()) + " waiting for it" : "not loaded = skipped") + "); the first of its pivot; red = the mirror,green " + std::to_string(rg) + ",red " + std::to_string(rr) + "\n" + ld; } }
+            o += "DS,RangeRLogic " + std::string(rgr::VERSION) + " the coloured bars = demand / supply on a pullback = the Buy / Sell trigger: both strips boxed (1.2+); the candle's colour; low under the last down pivot candle's high and less than 1 ATR 8 above its low; close above the middle of the candle; close above its own POC (" + std::string(E.pocMust ? "not loaded = not coloured, " + std::to_string(E.pend.size()) + " waiting for it" : "not loaded = skipped") + "); the first of its pivot; red = the mirror,green " + std::to_string(rg) + ",red " + std::to_string(rr) + "\n" + ld; } }
     for (int i = std::max(0, n - 5); i < n; ++i) { const Stat& s = E.S[(size_t)i]; std::snprintf(b, sizeof b, "LAST,%lld,%s,%.10g,%sMax=%s,%s=%s,%s%s=%s\n", E.T[(size_t)i], s.green ? "G" : "R", E.V[(size_t)i], pre.c_str(), fm(s.mx()).c_str(), pre.c_str(), fm(s.all).c_str(), pre.c_str(), s.green ? "G" : "R", fm(s.same).c_str()); o += b; }
     return o;
 }
