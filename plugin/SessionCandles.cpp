@@ -1,7 +1,10 @@
 /********************************************************************************
  *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.7.0  (2026-12-27)
- *  gex-build reads the version from this line:  p->setVersion("1.9.0")
+ *  gex-build reads the version from this line:  p->setVersion("2.0.0")
  *
+ *  2.0.0 (Rassul 2026-12-28 13:25 CT "how is the bar still red on the session .. something is off"): the Day candle is drawn on to 4:00 PM CT on every
+ *  market (it stopped at the end of the day session: copper 12:00); 13:29 "dont show the poc and other levels for the current session until it ends":
+ *  the running Day's DPoc / LPoc come when its candle has ended.
  *  1.9.0 (Rassul 2026-12-28 11:42 CT "lets simplify the session charts, remove the liquidity targets", 12:00 "yes"): no Target box at the top, no orange
  *  Target line, no lots at the session highs / lows; the candles use the room the box had. The bridge's lines: APoc / LnPoc / DPoc and the LPoc only.
  *  1.7.0 (Rassul 2026-12-27 11:52-12:43 CT, mockup crude_liquidity_amount_on_top.html): THE LIQUIDITY LINES - the big stacks of resting orders near today's
@@ -350,7 +353,7 @@ static size_t ssnUpTo(const SSNState& S, long long endBar, bool& live) {
 // (1.3.1) a session's first and last candle as chart indexes (S.all: chart index = off + i, the forming candle last)
 static bool ssnBarsOf(const SSNState& S, const ssn::Sess& s, long long& b0, long long& b1) {
     auto lb = [&](long long t) { size_t lo = 0, hi = S.all.size(); while (lo < hi) { const size_t m = (lo + hi) / 2; if (S.all[m].t < t) lo = m + 1; else hi = m; } return lo; };
-    const size_t i0 = lb(s.t0 + S.spb), e = lb(s.t1 + 1); if (e == 0 || i0 >= e) return false;
+    const size_t i0 = lb(s.t0 + S.spb), e = lb(ssn::drawnEnd(s) + 1); if (e == 0 || i0 >= e) return false;
     b0 = (long long)S.off + (long long)i0; b1 = (long long)S.off + (long long)e - 1; return true; }
 // (1.3.1) the sessions (of the first m) with a candle between chart indexes a and b: the axis fits them
 static std::vector<ssn::Sess> ssnInView(const SSNState& S, size_t m, long long a, long long b) {
@@ -359,8 +362,8 @@ static std::vector<ssn::Sess> ssnInView(const SSNState& S, size_t m, long long a
 // (1.7.0) the liquidity lines near these sessions (within 40% of their range beyond it) get room on the axis too, as if a candle reached them
 static std::vector<ssn::Sess> ssnWithLines(const SSNState& S, std::vector<ssn::Sess> V) {
     if (V.empty() || !S.timeMode || !S.live || !lln::whyNot(S.liq.f, S.sym, S.all.empty() ? 0 : S.all.back().t, S.nowT).empty()) return V;
-    ssn::Sess f = V.back(); double lo = 1e300, hi = -1e300; for (const ssn::Sess& s : V) { lo = std::min(lo, s.l); hi = std::max(hi, s.h); }
-    const double sp = 0.4 * (hi - lo); f.l = lo; f.h = hi; const long long ta = V.front().t0, tb = V.back().t1; for (const lln::Line& q : S.liq.f.L) if (q.t1 > ta && q.t0 <= tb && q.px >= lo - sp && q.px <= hi + sp) { f.l = std::min(f.l, q.px); f.h = std::max(f.h, q.px); }
+    ssn::Sess f = V.back(); double lo = 1e300, hi = -1e300; for (const ssn::Sess& s : V) { lo = std::min(lo, ssn::drawnL(s)); hi = std::max(hi, ssn::drawnH(s)); }
+    const double sp = 0.4 * (hi - lo); f.l = lo; f.h = hi; const long long ta = V.front().t0, tb = ssn::drawnEnd(V.back()); for (const lln::Line& q : S.liq.f.L) if (!ssn::ownOfRunning(S.S, S.rth, q.t0, S.nowT) && q.t1 > ta && q.t0 <= tb && q.px >= lo - sp && q.px <= hi + sp) { f.l = std::min(f.l, q.px); f.h = std::max(f.h, q.px); }
     V.push_back(f); return V; }
 // the pane's own price axis: the shown sessions' range with room for the labels (1.3.0: the candles follow the axis IRT draws, so a scroll or a
 // drag of the axis moves them)
@@ -470,10 +473,11 @@ int SSN_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             li.pane = lln::Rect{ pane.left, pane.top, pane.right, pane.bottom }; li.Y = ch.Y; li.W = textW; li.th = ssn::TEXT_H + 1;
             auto barX = [this, S, vb0, vb1, ppb, pane](long long t) { size_t lo = 0, hi = S->all.size(); while (lo < hi) { const size_t k = (lo + hi) / 2; if (S->all[k].t < t) lo = k + 1; else hi = k; }
                 const long long i = (long long)S->off + (long long)std::min(lo, S->all.size() - 1), c = std::max<long long>(vb0, std::min<long long>(vb1, i)); PNT q; q.set((int)c, 0.0f, kBarCenter); return (int)std::max(-30000LL, std::min(30000LL, lln::outOfView((long long)q.h + (i - c) * ppb, i, vb0, vb1, pane.left, pane.right))); };
-            const long long tF = S->all.front().t; li.X0 = [S, barX, ppb, tF](const lln::Line& q) { return q.t0 < tF ? -30000 : q.t0 >= S->all.back().t ? barX(q.t0) + ppb - ppb / 2 : barX(q.t0 + 1) - ppb / 2; };   // the first candle after the close
-            li.X1 = [S, &ch, barX, pane](const lln::Line& q) { if (q.end == 1) for (const ssn::Sess& s : S->S) if (q.t1 > s.t0 && q.t1 <= s.t1 + S->spb) { int a = 0, b = 0; return ch.XS(s, a, b) ? ssn::midOf(a, b, pane.left, pane.right) : barX(q.t1); }
+            const long long tF = S->all.front().t; li.X0 = [S, barX, ppb, tF](const lln::Line& q) { const long long t0 = ssn::lineStart(S->S, q.t0); return t0 < tF ? -30000 : t0 >= S->all.back().t ? barX(t0) + ppb - ppb / 2 : barX(t0 + 1) - ppb / 2; };   // the first candle after the close
+            li.X1 = [S, &ch, barX, pane](const lln::Line& q) { if (q.end == 1) for (const ssn::Sess& s : S->S) if (q.t1 > s.t0 && q.t1 <= ssn::drawnEnd(s) + S->spb) { int a = 0, b = 0; return ch.XS(s, a, b) ? ssn::midOf(a, b, pane.left, pane.right) : barX(q.t1); }
                 return barX(q.t1) + (q.end ? 0 : q.t1 + 2 * S->spb < S->all.back().t ? 0 : 10); };
-            S->liqPlan = lln::plan(S->liq.f.L, li);
+            std::vector<lln::Line> LL; for (const lln::Line& q : S->liq.f.L) { if (ssn::ownOfRunning(S->S, S->rth, q.t0, S->nowT)) continue; const long long t0 = ssn::lineStart(S->S, q.t0); if (t0 == q.t0 || !q.end || q.t1 > t0) LL.push_back(q); }   // (2.0.0) a Day's own line that ended inside its longer candle: not drawn
+            S->liqPlan = lln::plan(LL, li);
             for (const lln::Prim& q : lln::lines(S->liqPlan)) { ssn::Prim o; o.k = q.k == 3 ? 4 : q.k; o.x0 = q.x0; o.y0 = q.y0; o.x1 = q.x1; o.y1 = q.y1; o.col = q.col; ch.under.push_back(o); }
             for (const lln::Rect& q : lln::rects(S->liqPlan)) ch.keep.push_back(ssn::Area{ q.l, q.t, q.r, q.b });
             ch.liq = !S->liqPlan.rows.empty(); ch.kept = &kept; }   // the old liquidity words go only while a line is there
@@ -518,6 +522,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE | INSTRUMENT_SCALE);   // its own pane, draws itself; no settings; (1.3.0) the mouse for the crosshair (never used up); (1.3.2) the instrument's price scale: IRT's linked price line from his other charts
     p->setExtendedFlags(DRAW_IN_SCALE);                 // (1.3.1, Rassul 09:11 "i dont see the current price on the y axis") the price tags in the axis: an EXTENDED flag (1.3.0 put it in setFlags, where bit 4 is "array 4 is a signal")
     p->setDescription("LRA Session Candles v1.4.0 - its own pane under an intraday chart: one candle per session, over its own candles (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price, with the big orders resting at it and out to 0.2 ADR beyond it, measured as the Liquidity column's level rows (Light / Moderate / Heavy / Very Heavy by the biggest box's last-hour ratio), and filled / pulled lots (from the Liquidity column 1.9.0+ on the same chart). No settings.");
-    p->setVersion("1.9.0");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
+    p->setVersion("2.0.0");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
     return p;
 }

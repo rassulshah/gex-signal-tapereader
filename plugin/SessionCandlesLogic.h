@@ -38,8 +38,15 @@ namespace ssn {
 #ifndef SSN_READ
 #define SSN_READ 0      // the tests of 1.0.0 - 1.8.0 set 1
 #endif
+#ifndef SSN_AFTER
+#define SSN_AFTER 1     // the tests of 1.0.0 - 1.9.0 set 0
+#endif
+static const bool AFTER_ON = SSN_AFTER != 0;   // (2.0.0) the Day candle goes on to 4:00 PM CT
 static const bool READ_ON = SSN_READ != 0;   // (1.9.0) the Target box at the top, its orange line and zone, the lots at the session highs / lows
-static const char* const VERSION = "1.9.0";   // 1.9.0 (Rassul 2026-12-28 11:42 CT "lets simplify the session charts, remove the liquidity targets", 12:00 "yes" to the Target box and its orange line): no read box, no Target line, no lots
+static const char* const VERSION = "2.0.0";   // 2.0.0 (Rassul 2026-12-28 13:25 CT, copper "how is the bar still red on the session .. something is off"): the Day candle stopped at the end of the day session (copper 12:00, gold
+//   12:30, crude 1:30, 6E 2:00, ES / NQ 3:00) and kept that close: now it is DRAWN on to 4:00 PM (close, colour, wick, width) on every market. The day session itself is unchanged (the labels, DH / DL / PDH / PDL,
+//   HOD / LOD). A day's own POC lines (13:29 "dont show the poc and other levels for the current session until it ends") come when that candle has ended and start right of it; one already ended inside it is not drawn
+// was static const char* const VERSION = "1.9.0";   // 1.9.0 (Rassul 2026-12-28 11:42 CT "lets simplify the session charts, remove the liquidity targets", 12:00 "yes" to the Target box and its orange line): no read box, no Target line, no lots
 // at the highs / lows, and no room kept above the candles for the box; the last price's line stays (READ_ON)
 // was static const char* const VERSION = "1.8.0";   // 1.8.0 (Rassul 2026-12-27 18:14 CT, Nasdaq "this aisa low swept more nthan pdl": 28,053.50 went under PDL 28,185.25, Thursday's London low 28,143.25 and Asia low 28,057.75) ASIA looks at all
 //   three sessions of the day before: its label names PDL / LLO / ALO (PDH / LHI / AHI), up to 3 lines, and while it is the newest session they are Cob levels too. London and the Day are unchanged (from the day before only PDH / PDL)
@@ -87,6 +94,7 @@ inline int kindOf(long long t, const Rth& r) {
 inline int weekdayOf(long day) { const long w = (long)floorDiv((long long)day + 4, 7); return (int)((day + 4) - w * 7); }   // 0 = Sunday (1970-01-01 = Thursday)
 
 struct Sess { int kind = -1; long day = 0; long long t0 = 0, t1 = 0; double o = 0, h = 0, l = 0, c = 0; int n = 0; bool done = false;
+    double xc = 0; long long xt = 0;   // (2.0.0) the last close and the end of those candles, a Day session only (0 = none)
     double xh = -1e300, xl = 1e300; };   // (review M2) xh / xl: the high / low of the candles after it that belong to no session (the hour after the close)
 
 // the sessions in order; a candle that is not finite / not positive is skipped; done = a later candle (of any kind) exists
@@ -95,13 +103,25 @@ inline std::vector<Sess> sessions(const std::vector<Bar>& B, const Rth& r, int s
     for (size_t i = 0; i < B.size(); ++i) { const Bar& b = B[i];
         if (!std::isfinite(b.h) || !std::isfinite(b.l) || !std::isfinite(b.o) || !std::isfinite(b.c) || !(b.h > 0) || !(b.l > 0) || b.h < b.l) continue;
         if (!S.empty()) S.back().done = true;   // provisionally: undone again below when this candle extends it
-        const int k = kindOf(b.t, r); if (k < 0) { if (!S.empty()) { S.back().xh = std::max(S.back().xh, b.h); S.back().xl = std::min(S.back().xl, b.l); } continue; }
+        const int k = kindOf(b.t, r); if (k < 0) { if (!S.empty()) { S.back().xh = std::max(S.back().xh, b.h); S.back().xl = std::min(S.back().xl, b.l); if (S.back().kind == DAY && S.back().day == dayOf(b.t)) { S.back().xc = b.c; S.back().xt = b.t; } } continue; }
         const long d = dayOf(b.t);
         if (!S.empty() && S.back().kind == k && S.back().day == d) { Sess& s = S.back(); s.h = std::max(s.h, b.h); s.l = std::min(s.l, b.l); s.c = b.c; s.t1 = b.t; ++s.n; s.done = false; continue; }
         Sess s; s.kind = k; s.day = d; s.t0 = b.t - spb; s.t1 = b.t; s.o = b.o; s.h = b.h; s.l = b.l; s.c = b.c; s.n = 1; S.push_back(s); }
     if (!S.empty() && !B.empty() && B.back().t > S.back().t1) S.back().done = true;
     return S;
 }
+// (2.0.0) the candle as drawn: a Day goes on to 4:00 PM
+inline bool longer(const Sess& s) { return AFTER_ON && s.kind == DAY && s.xt > s.t1 && s.xc > 0; }
+inline double drawnC(const Sess& s) { return longer(s) ? s.xc : s.c; }
+inline double drawnH(const Sess& s) { return longer(s) ? std::max(s.h, s.xh) : s.h; }
+inline double drawnL(const Sess& s) { return longer(s) ? std::min(s.l, s.xl) : s.l; }
+inline long long drawnEnd(const Sess& s) { return longer(s) ? s.xt : s.t1; }
+// a line that starts at a Day's end (its own POC) starts where the drawn candle ends
+inline long long lineStart(const std::vector<Sess>& S, long long t) { for (const Sess& s : S) if (longer(s) && t >= s.t1 && t < s.xt) return s.xt; return t; }
+// (2.0.0, Rassul 13:29 CT, gold "dont show the poc and other levels for the current session until it ends") the POC lines of the running Day: from 4:00 PM on (or once a later session trades)
+inline bool ownOfRunning(const std::vector<Sess>& S, const Rth& r, long long t0, long long now) {   // its own lines start at the day session's end (London's at its open, which can lie inside its first candle)
+    if (!AFTER_ON || S.empty()) return false; const Sess& s = S.back(); const long long d = floorDiv(s.t1 - 1, 86400) * 86400; if (s.kind != DAY || t0 < d + r.close * 60LL) return false;
+    return drawnEnd(s) < d + 16 * 3600 && now < d + 16 * 3600; }
 inline const char* kindName(int k) { return k == ASIA ? "Asia" : k == LONDON ? "London" : "Day"; }
 inline const char* letter(int k) { return k == ASIA ? "A" : k == LONDON ? "L" : "D"; }
 inline std::string code(const Sess& s, bool hi) { return std::string(letter(s.kind)) + (hi ? "H" : "L"); }
@@ -383,7 +403,7 @@ static const int PAD_TOP = 4 * LINE_H + 10, PAD_BOT = 4 * LINE_H + 2 * LINE_H + 
 inline Range rangeOf(const std::vector<Sess>& S, int from, int paneH, bool withRead = true) {
     const int padTop = PAD_TOP + (READ_ON && withRead ? READ_PAD : 0);
     if (paneH < padTop + PAD_BOT + 120) paneH = padTop + PAD_BOT + 240;   // (1.3.0) a pane not measured yet (or tiny): never a range many times the candles
-    Range g; double lo = 1e300, hi = -1e300; for (size_t i = (size_t)std::max(0, from); i < S.size(); ++i) { lo = std::min(lo, S[i].l); hi = std::max(hi, S[i].h); }
+    Range g; double lo = 1e300, hi = -1e300; for (size_t i = (size_t)std::max(0, from); i < S.size(); ++i) { lo = std::min(lo, drawnL(S[i])); hi = std::max(hi, drawnH(S[i])); }
     if (!(hi >= lo) || !std::isfinite(lo) || !std::isfinite(hi)) return g;
     const double inner = (double)std::max(20, paneH - padTop - PAD_BOT), span = std::max(hi - lo, 1e-9), per = span / inner;
     g.lo = lo - PAD_BOT * per; g.hi = hi + padTop * per; g.ok = true; return g; }
@@ -450,17 +470,17 @@ template <class TW> inline std::vector<Prim> layout(const std::vector<Sess>& S, 
             const int ty1 = above ? y - 2 - (l2.empty() ? 1 : 2) * LINE_H : y + 3, ty2 = ty1 + LINE_H;
             { Prim q; q.k = 1; q.x0 = zx0 + 6; q.y0 = ty1; q.x1 = q.x0 + textW(l1); q.y1 = ty1 + TEXT_H; q.col = L.st == 1 ? sc : C_MUT; q.s = l1; q.bold = true; q.pri = 0; T.push_back(q); }
             if (!l2.empty()) { Prim q; q.k = 1; q.x0 = zx0 + 6; q.y0 = ty2; q.x1 = q.x0 + textW(l2); q.y1 = ty2 + TEXT_H; q.col = C_TEXT; q.s = l2; q.bold = true; q.pri = 0; T.push_back(q); } }
-        { const Sess& s = S.back(); const int y = Y(R->last); if (y >= v.t && y <= v.b) { Prim q; q.k = 2; q.x0 = br[(size_t)(n - 1)] + 2; q.x1 = v.r; q.y0 = q.y1 = y; q.col = mix(s.c >= s.o ? C_UP : C_DN, C_BACK, 0.55); if (q.x1 > q.x0) P.push_back(q); } } }
+        { const Sess& s = S.back(); const int y = Y(R->last); if (y >= v.t && y <= v.b) { Prim q; q.k = 2; q.x0 = br[(size_t)(n - 1)] + 2; q.x1 = v.r; q.y0 = q.y1 = y; q.col = mix(drawnC(s) >= s.o ? C_UP : C_DN, C_BACK, 0.55); if (q.x1 > q.x0) P.push_back(q); } } }
     // the price labels (no grid): 5 round steps - (1.3.0) not with IRT's axis
     if (!ax) { const double span = g.hi - g.lo; double st = std::pow(10.0, std::floor(std::log10(span / 5))); for (double m : { 1.0, 2.0, 2.5, 5.0, 10.0 }) if (span / (st * m) <= 6) { st *= m; break; }
       for (double p = std::ceil(g.lo / st) * st; p <= g.hi; p += st) { const int y = Y(p); if (y < v.t + 6 || y > v.b - 6) continue;
           Prim q; q.k = 1; q.x0 = v.l + 4; q.y0 = y - TEXT_H / 2; q.x1 = v.l + padL - 6; q.y1 = q.y0 + TEXT_H; q.col = C_MUT; q.s = px(p, v.dec <= 2 ? 0 : v.dec - 1); if (st < 1) q.s = px(p, v.dec); q.pri = 0; P.push_back(q); } }
     auto text = [&](const std::string& s, int x, int yTop, unsigned col, bool bold, bool centre, int pri) { const int w = textW(s); Prim q; q.k = 1; q.x0 = centre ? x - w / 2 : x; q.y0 = yTop; q.x1 = q.x0 + w; q.y1 = yTop + TEXT_H; q.col = col; q.s = s; q.bold = bold; q.pri = pri; T.push_back(q); return w; };
     std::vector<Prim> O;   // (1.3.1) the candles' bodies and wicks: no text over them (but a letter inside its own body)
-    for (int j = 0; j < n; ++j) { const int i = idx[(size_t)j]; const Sess& s = S[(size_t)i]; const bool up = s.c >= s.o; const unsigned col = up ? C_UP : C_DN; const int x = cx[(size_t)j], bw = br[(size_t)j] - bl[(size_t)j];
+    for (int j = 0; j < n; ++j) { const int i = idx[(size_t)j]; const Sess& s = S[(size_t)i]; const bool up = drawnC(s) >= s.o; const unsigned col = up ? C_UP : C_DN; const int x = cx[(size_t)j], bw = br[(size_t)j] - bl[(size_t)j];
         // wick and body
-        { Prim q; q.k = 0; q.x0 = x - 1; q.x1 = x + 1; q.y0 = Y(s.h); q.y1 = Y(s.l); q.col = col; P.push_back(q); O.push_back(q); }
-        const int yo = Y(s.o), yc = Y(s.c); int bt = std::min(yo, yc), bb2 = std::max(yo, yc); if (bb2 - bt < 2) bb2 = bt + 2;
+        { Prim q; q.k = 0; q.x0 = x - 1; q.x1 = x + 1; q.y0 = Y(drawnH(s)); q.y1 = Y(drawnL(s)); q.col = col; P.push_back(q); O.push_back(q); }
+        const int yo = Y(s.o), yc = Y(drawnC(s)); int bt = std::min(yo, yc), bb2 = std::max(yo, yc); if (bb2 - bt < 2) bb2 = bt + 2;
         { Prim q; q.k = 0; q.x0 = bl[(size_t)j]; q.x1 = br[(size_t)j]; q.y0 = bt; q.y1 = bb2; q.col = col; P.push_back(q); O.push_back(q); }
         // its letter: white inside the body when it fits, else beside it in the candle's colour
         if (bb2 - bt >= 15 && bw >= 12) { text(letter(s.kind), x, (bt + bb2) / 2 - TEXT_H / 2, C_WHITE, true, true, 0); T.back().back = false; }   // white on the body, no backing
@@ -472,7 +492,7 @@ template <class TW> inline std::vector<Prim> layout(const std::vector<Sess>& S, 
         const Pen pn = pens(S, i, v.tick);
         for (int side = 0; side < 2; ++side) { const bool hi = side == 0; const std::vector<int>& L = hi ? pn.hi : pn.lo; const std::vector<std::string> lines = penLines(S, i, L, hi);
             const int n2 = (int)lines.size(); const unsigned c2 = hi ? C_UP : C_DN;
-            const int edge = hi ? Y(s.h) - 3 : Y(s.l) + 3;   // the first text row's edge next to the candle
+            const int edge = hi ? Y(drawnH(s)) - 3 : Y(drawnL(s)) + 3;   // the first text row's edge next to the candle
             int left = 0;
             if (n2) { const std::string pre = penPrefix(S, i, hi); const int w0 = textW(lines[0]); left = x - w0 / 2; const int pw = textW(pre);
                 for (int k = 0; k < n2; ++k) { const int yTop = hi ? edge - (n2 - k) * LINE_H : edge + k * LINE_H;   // above: line 1 on top, line 2 next to the candle
@@ -521,7 +541,7 @@ inline std::string statusText(const std::string& head, const std::string& mkt, i
         std::string ph, pl; for (int k : p.hi) ph += (ph.empty() ? "" : "+") + penName(S, (int)i, k, true); for (int k : p.lo) pl += (pl.empty() ? "" : "+") + penName(S, (int)i, k, false);
         char pr[160]; std::snprintf(pr, sizeof pr, "%.*f,%.*f,%.*f,%.*f", dec, s.o, dec, s.h, dec, s.l, dec, s.c);
         o += std::string("S,") + dayLabel(s.day) + "," + kindName(s.kind) + "," + pr + ",hi>" + (ph.empty() ? "-" : ph) + ",lo<" + (pl.empty() ? "-" : pl)
-             + (untaken(S, (int)i, true, tick) ? ",H stops" : "") + (untaken(S, (int)i, false, tick) ? ",L stops" : "") + (s.done ? "" : ",running") + "\n"; }
+             + (untaken(S, (int)i, true, tick) ? ",H stops" : "") + (untaken(S, (int)i, false, tick) ? ",L stops" : "") + (s.done ? "" : ",running") + (longer(s) ? ",drawn to " + hm12(drawnEnd(s)) + " " + px(drawnC(s), dec) : std::string()) + "\n"; }
     auto pl = [dec](double v) { char b2[48]; std::snprintf(b2, sizeof b2, "%.*f", dec, v); return std::string(b2); };
     auto lq = [](const Liq& L) { char b[128]; const int ls = liqState(L); const char* sw = ls == 2 ? " filled" : ls == 1 ? " pulled" : "";
         if (L.st == 1 || ((L.st == 2 || L.st == 4) && ls)) std::snprintf(b, sizeof b, " (%lld lots %.1fx %s, pulled 10 min %lld, filled 30 min %lld%s)", L.lots, L.ratio, L.st == 1 ? (L.ratio > 0 ? sizeWord(L.ratio) : "no ratio yet") : L.st == 4 ? "none resting to the book's edge" : "none resting", L.pulled, L.filled, sw);
