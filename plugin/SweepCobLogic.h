@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.46.0";   // 2.46.0 (Rassul 2026-12-28 12:15 CT "lets limit to 2 signals in the signal line - cbo and rly"): the Signal row shows no Cob (CobBoxLogic 1.29.0); the chart's badges are unchanged
+static const char* const VERSION = "2.47.0";   // 2.47.0 (Rassul 2026-12-28 13:55 / 13:58 CT): a CBO / CBD after every new low / high past a key level, not only the first one (SWEEP_ONCE false); 14:03 "would only count if it was a completed close": the chips' dash only by a finished candle's close (NEG_LIVE false)
+// was static const char* const VERSION = "2.46.0";   // 2.46.0 (Rassul 2026-12-28 12:15 CT "lets limit to 2 signals in the signal line - cbo and rly"): the Signal row shows no Cob (CobBoxLogic 1.29.0); the chart's badges are unchanged
 // was static const char* const VERSION = "2.45.0";   // 2.45.0 (Rassul 2026-12-28 11:12 CT "lets go back to the chips ,  the up chip cannot have a close below a prior bar low  even if the rotation is up so in this case it can be a gray dash
 // until it is reinstated with a close above a prior bar high"): the daily, 4-hour and hourly chip = the ZigZag's direction, "-" while the newest close outside the candle before it (since the ZigZag's pivot) is against it (CHIP_NEG, legNeg)
 // was static const char* const VERSION = "2.44.0";   // 2.44.0 (Rassul 2026-12-28 11:06 CT "doesn't it already ?", on whether a BO / BD goes by the hourly chip): the hourly rotation of a BO / BD = the third chip (ltfAt) on that candle
@@ -371,6 +372,10 @@ struct HrCache;   // (2.13.0) the hourly colours (defined with hrKey, below)
 struct DhCache;   // (2.17.7) the daily / 4-hour colours worked out on an engine's own candles (dhOf, below)
 // (2.16.0) a breakout candle: its bar, side, the swing it broke (bar, price), its Thrust; cbo = the first one after a turn that swept a key level (swept = that level's name, org = the turn's bar)
 struct BrkSig { int bar = -1, dir = 0, pivBar = -1, ok = -1;   /* (2.33.0) ok = the candle whose close made it a CBO / CBD (bar itself, or a later one of the wave) */ double piv = 0, th = 0; bool cbo = false; int org = -1; std::string swept; };
+// (2.47.0) when a level was made: London's at 7:30 or at the day session's open when that is earlier (copper 7:10, gold and 6E 7:20: its candles stop there, KeyLevelsLogic.h). cobs::keyFormT says 7:30, so a low
+// between that open and 7:30 did not count as one under LonLO (copper Dec 14: 5.3500 at 7:21, the 8:33 low 5.3545 is not deeper)
+template <class BarT> inline long long keyForm(const std::string& nm, long sess, int openMin, const std::vector<BarT>& B, const std::vector<svl::Cls>& cls, int p0) {
+    const long long t = cobs::keyFormT(nm, sess, openMin, B, cls, p0); return nm == "LonLO" || nm == "LonHI" ? std::min(t, (long long)sess * 86400 + openMin * 60LL) : t; }
 struct Engine {
     std::string mkt; double tick = 0.25; int perSec = 180, openMin = 510, closeMin = 900;
     std::shared_ptr<const aln::Tl> dhT, h4T, m3T;   // (2.42.0) m3T = the 30-minute one;   (2.17.7) the daily chip over time as the chart shows it, (2.17.9) the 4-hour one (hrTimeline, H4_P): the host sets them; empty = worked out on this engine's candles
@@ -502,7 +507,7 @@ struct Engine {
                 static const char* const HI[] = { "ONH", "PDH", "PFH", "LonHI", "PWH", "AsiaHI", "PHH", "CWH" };
                 for (int q = 0; q < 8; ++q) { const char* nm = side > 0 ? LO[q] : HI[q]; const std::map<std::string, double>::const_iterator v = lvs.find(nm);
                     if (v != lvs.end() && std::isfinite(v->second) && through(v->second)
-                        && cobs::stopsLeft(B, v->second, side, cobs::keyFormT(nm, c.sess, openMin, B, cls, p0), ps, tick)) add(nm); }
+                        && cobs::stopsLeft(B, v->second, side, keyForm(nm, c.sess, openMin, B, cls, p0), ps, tick)) add(nm); }
             }
         }
         return out;
@@ -681,7 +686,7 @@ struct Engine {
             static const char* const LO[] = { "ONL", "LonLO", "AsiaLO", "PDL", "PFL", "PWL", "CWL", "PHL" };
             static const char* const HI[] = { "ONH", "LonHI", "AsiaHI", "PDH", "PFH", "PWH", "CWH", "PHH" };
             for (int q = 0; q < 8; ++q) { const char* nm = down ? LO[q] : HI[q]; const std::map<std::string, double>::const_iterator v = lv->find(nm);
-                if (v != lv->end() && crossed(v->second) && stops(v->second, cobs::keyFormT(nm, cls[(size_t)e].sess, openMin, B, cls, e))) add(nm); } }
+                if (v != lv->end() && crossed(v->second) && stops(v->second, keyForm(nm, cls[(size_t)e].sess, openMin, B, cls, e))) add(nm); } }
         const cobs::HSnap& h = hs[(size_t)e];
         if (down) { if (h.s1ok && crossed(h.s1) && stops(h.s1, h.s1t)) add("S1");
                     if (h.s2ok && std::fabs(h.s2 - h.s1) > eps && crossed(h.s2) && stops(h.s2, h.s2t)) add("S2"); }
@@ -1074,7 +1079,14 @@ struct BrkTurn { int org = -1; std::string lv; };
 #ifndef SWC_SWEEP_CLEAN
 #define SWC_SWEEP_CLEAN 1
 #endif
-static const bool SWEEP_CLEAN = SWC_SWEEP_CLEAN != 0;
+static const bool SWEEP_CLEAN = SWC_SWEEP_CLEAN != 0;   // since 2.47.0 only (2): the turn's extreme still stands
+// (2.47.0, Rassul 2026-12-28 13:55 CT, copper's 9:09 low under LonLO "the 3min looks like a fresh sweep ... it went lower than prior lows below london low right ?", 13:58 "ok do it") EVERY NEW LOW UNDER A KEY LEVEL IS A FRESH
+// SWEEP (new high over one: CBD): the Cob's stops rule (sweptBy without the leg), as he had it on 2026-12-26 "you need stops so the push should go lower?". 2.39.0 - 2.46.0: a level counted once ((1) above). The euro's 7:00 AM
+// CBO AsiaLO of that rule stays away by the daily chip ("-"). With the daily its way, six markets, since mid Oct / Nov: after the first sweep 44 of 67 made 1R first, after a later, lower push 30 of 44
+#ifndef SWC_SWEEP_ONCE
+#define SWC_SWEEP_ONCE 0
+#endif
+static const bool SWEEP_ONCE = SWC_SWEEP_ONCE != 0;
 // (2.41.0, Rassul 2026-12-28 09:20 CT "the CBO and CBD should not be prhh or prhl", 09:21 "it should be either a key level like session overnight daily weekly etc.") the levels whose sweep makes a CBO / CBD: Asia, London,
 // overnight, the prior day, the prior full session, last week and this week. Not the prior hour (PHL / PHH) nor the 3-hour swings (S1 S2 R1 R2): those turns leave a BO / BD. The Cob keeps its own list
 #ifndef SWC_CBO_KEY
@@ -1094,7 +1106,7 @@ inline BrkTurn brkTurn(const Engine& V, size_t k, int d, int i) {
         if (q.e > i) { q.e = q.s + 1; for (int x = q.s + 2; x <= i; ++x) if (d > 0 ? V.B[(size_t)x].h > V.B[(size_t)q.e].h : V.B[(size_t)x].l < V.B[(size_t)q.e].l) q.e = x; }
         if (q.conf < 0 || q.conf > i) q.conf = i;
         if (SWEEP_CLEAN) { bool past = false; for (int x = q.s + 1; x <= i && !past; ++x) past = d > 0 ? V.B[(size_t)x].l < V.B[(size_t)q.s].l : V.B[(size_t)x].h > V.B[(size_t)q.s].h; if (past) continue; }   // the sweep's extreme was taken out: that sweep failed; (review) an earlier turn whose own extreme still stands keeps its place
-        q.lv = cboLevels(V.sweptBy(q, SWEEP_CLEAN ? leg : -1)); if (q.lv.empty()) continue; const std::string nm = cobKey(q); if (!nm.empty()) { o.org = q.s; o.lv = nm; } }
+        q.lv = cboLevels(V.sweptBy(q, SWEEP_CLEAN && SWEEP_ONCE ? leg : -1)); if (q.lv.empty()) continue; const std::string nm = cobKey(q); if (!nm.empty()) { o.org = q.s; o.lv = nm; } }
     return o; }
 inline Engine liveView(const Engine& E, const Bar* form);
 // E = the closed candles, V = their live view (its waves; none = made here)
@@ -1622,6 +1634,12 @@ static const bool SHOW_STP = false;    // (1.96.0, Rassul 2026-12-14 10:37 CT "r
 #ifndef SWC_CHIP_NEG
 #define SWC_CHIP_NEG 1
 #endif
+// (2.47.0, Rassul 2026-12-28 14:03 CT "the close below a prior day would only count if it was a completed close because today we can dip below the low of the prior day only to bounce above it") only a FINISHED candle's close makes or
+// ends the dash, on all three chips; the running candle's price does not (until 2.46.0 its last closed 3-minute close did). Its high / low still move the ZigZag itself
+#ifndef SWC_NEG_LIVE
+#define SWC_NEG_LIVE 0
+#endif
+static const bool NEG_LIVE = SWC_NEG_LIVE != 0;
 static const bool CHIP_NEG = SWC_CHIP_NEG != 0;   // (2.45.0, Rassul 2026-12-28 11:12 CT) an up chip with a close under the prior candle's low = "-" until a close over the prior candle's high; down = the mirror; all three chips
 static const bool CHIP_ZZ = SWC_CHIP_ZZ != 0;   // (2.41.0, Rassul 2026-12-28 09:15 CT "no other rules,  either the zigzag is up or dn") a chip = the ZigZag's direction, the forming candle's high / low in it; the rules at legOf are not used
 static const unsigned C_MA_GREY = 0x009CA3AF;
@@ -3040,7 +3058,7 @@ inline bool legNeg(const std::vector<Bar>& B, const Bar* f, int p, int dir) {
 static const bool LEG_NEG = true;   // (2.38.0) the daily: the rule 3 above
 inline Leg legOf(const std::vector<Bar>& B, const Zz& z0, const Bar* f, bool day) {
     Leg L; const int nc = (int)B.size(); if (nc < 2) return L; Zz z = z0; if (f) zzStep(B, *f, z);
-    if (CHIP_ZZ) { L.p = z.start; L.dir = z.d; L.conf = true; L.neg = CHIP_NEG && legNeg(B, f, L.p, L.dir); return L; }   // (2.41.0); (2.45.0) + the close through the candle before, from the candle after the pivot on
+    if (CHIP_ZZ) { L.p = z.start; L.dir = z.d; L.conf = true; L.neg = CHIP_NEG && legNeg(B, NEG_LIVE ? f : nullptr, L.p, L.dir); return L; }   // (2.41.0); (2.45.0) + the close through the candle before, from the candle after the pivot on
     const int last = f ? nc : nc - 1; L.p = z.start; L.dir = z.d;
     if (z.ext < last) for (int k = z.ext + 1; k <= last; ++k) if (legTurn(B, f, k, -z.d)) { L.p = z.ext; L.dir = -z.d; break; }
     L.conf = legConf(B, L.p, L.dir, nc - 1);
@@ -3064,7 +3082,7 @@ inline void legWalk(const std::vector<Bar>& B, const Bar* form, int per, const s
     auto keyOf = [&](long long t) { return day ? aln::sess(t) : hrKeyP(t, P); }; auto startOf = [&](long long k) { return day ? k * 86400 - 7 * 3600 : k * P + hrOff(P); };
     std::vector<Bar> H; Zz z; Bar cur; bool have = false; long long kk = 0; double lc = 0; int col = 0; Leg fix; int fixU = 0; bool fixed = false, held = false;   // held (review 1): that day was judged by the opposite colour (the daily chart holds more days than this one): it stays until the own legs say the same
     auto colour = [&](const Bar* f) { Leg L = legOf(H, z, f, day); if (held) { if (L.col() != col) return col; held = false; } if (fixed && L.p == fix.p && L.dir == fix.dir) {
-            if (CHIP_ZZ) { if (!(f && !H.empty() && (f->c > H.back().h || f->c < H.back().l))) return fixU; }   // (2.45.0) the colour that day was judged by, until a close outside the candle before decides again
+            if (CHIP_ZZ) { if (!(NEG_LIVE && f && !H.empty() && (f->c > H.back().h || f->c < H.back().l))) return fixU; }   // (2.45.0) the colour that day was judged by, until a close outside the candle before decides again
             else L.conf = fix.conf; }
         return L.col(); };
     auto close = [&]() { zzStep(H, cur, z); H.push_back(cur); };
