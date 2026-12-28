@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.43.0";   // 2.43.0 (Rassul 2026-12-28 10:30 CT "the third chip should be hourly"): the Trend row's third chip = the hourly candles' ZigZag (LTF_P 3600, was the 30-minute); the Rly
+static const char* const VERSION = "2.44.0";   // 2.44.0 (Rassul 2026-12-28 11:06 CT "doesn't it already ?", on whether a BO / BD goes by the hourly chip): the hourly rotation of a BO / BD = the third chip (ltfAt) on that candle
+// was static const char* const VERSION = "2.43.0";   // 2.43.0 (Rassul 2026-12-28 10:30 CT "the third chip should be hourly"): the Trend row's third chip = the hourly candles' ZigZag (LTF_P 3600, was the 30-minute); the Rly
 // goes by the same chip: daily, 4-hour and hourly
 // was static const char* const VERSION = "2.42.0";   // 2.42.0 (Rassul 2026-12-28 09:32 CT "basicaly the rly signal needs all the chips to be up or dn"): the 3-minute Rly needs the daily, the 4-hour AND the 30-minute chip
 // its way at the candle that confirms it (rlyOf, ltfAt); the Signal row the same (CobBoxLogic 1.28.0). 09:46 / 09:48 CT: a BO / BD needs the VWAP, the hourly rotation OR a sweep (BRK_SWEEP), not the daily chip
@@ -1106,7 +1107,7 @@ inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr
     for (size_t k = 0; k < E.W.size(); ++k) { const Wave& w = E.W[k]; if (!w.live && w.e >= 0 && w.e < n && w.conf >= 0 && w.conf < n) pv.push_back(Pv{ w.conf, w.e, w.dir > 0 ? 1 : -1, w.dir > 0 ? E.B[(size_t)w.e].h : E.B[(size_t)w.e].l, k }); }
     std::stable_sort(pv.begin(), pv.end(), [](const Pv& a, const Pv& b) { return a.conf < b.conf; });
     const bool ses = (int)E.cls.size() == n, vok = (int)E.VW.size() == n;
-    size_t q = 0; aln::Tl hr; bool hrd = false; int lastHi = -1, lastLo = -1, usedHi = -1, usedLo = -1, turnHi = -1, turnLo = -1;   // turn*: the swept turn that already had its CBO / CBD
+    size_t q = 0; int lastHi = -1, lastLo = -1, usedHi = -1, usedLo = -1, turnHi = -1, turnLo = -1;   // turn*: the swept turn that already had its CBO / CBD
     for (int i = 1; i < n; ++i) {
         while (q < pv.size() && pv[q].conf <= i - 1) { if (pv[q].side > 0) lastHi = (int)q; else lastLo = (int)q; ++q; }
         const Bar& b = E.B[(size_t)i]; const Bar& p = E.B[(size_t)i - 1];
@@ -1130,7 +1131,7 @@ inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr
         // (2.39.0, Rassul 2026-12-28 07:52 CT "we are going to completely align with the daily rotation.  this means that the signals will be Rly and Cbo and Cob when they are with the daily rotation . this
         // means cbo reuqires daily rotation to also be up") a CBO / CBD needs the daily chip its way as it stood at that candle; without it ("-" too) it is a BO / BD when that rule passes, else nothing, and the turn has had its break
         const bool cbo = swept && dailyOk(E, i, side); if (swept && !cbo) turn = t.org;
-        if (!cbo && !vwOk && !(BRK_SWEEP && first)) { if (!BRK_HR) continue; if (!hrd) { hr = hrTimelineOf(E); hrd = true; } if (!hrShow(hr, b.t, side)) continue; }
+        if (!cbo && !vwOk && !(BRK_SWEEP && first)) { if (!BRK_HR || ltfAt(E, i) != side) continue; }   // (2.44.0) the hourly chip; was the hourly gate (hrTimelineOf, hrShow: the 3-bar rotation and the close against its 3-candle average)
         (side < 0 ? usedLo : usedHi) = pi; if (cbo) turn = t.org;
         BrkSig g; g.bar = i; g.dir = side; g.pivBar = k.bar; g.piv = k.px; g.th = thrustOf(E, i); g.cbo = cbo; if (cbo) { g.org = t.org; g.swept = t.lv; g.ok = okBar; } out.push_back(g); }
     return out;
