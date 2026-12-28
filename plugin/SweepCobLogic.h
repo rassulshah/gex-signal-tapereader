@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.38.0";   // 2.38.0 (Rassul 2026-12-28 07:36 CT, copper's daily candle circled: "the clos below the prior bar low  negatest the rotation up on the chip"): the daily chip - a confirmed up rotation is "-" from a close under the prior day's low (today: a 3-minute close) until a close over the prior day's high; down = the mirror; the 4-hour and 30-minute chips unchanged
+static const char* const VERSION = "2.39.0";   // 2.39.0 (Rassul 2026-12-28 07:50 / 07:52 CT "cbo of aisa low is no longer valid because asia low stops were taken by london", "we are going to completely align with the daily rotation ... cbo reuqires daily rotation to also be up"): a CBO / CBD needs the daily chip its way (as the Rly and the Cob) and a level nobody had traded through before the last push into that turn (SWEEP_CLEAN)
+// was static const char* const VERSION = "2.38.0";   // 2.38.0 (Rassul 2026-12-28 07:36 CT, copper's daily candle circled: "the clos below the prior bar low  negatest the rotation up on the chip"): the daily chip - a confirmed up rotation is "-" from a close under the prior day's low (today: a 3-minute close) until a close over the prior day's high; down = the mirror; the 4-hour and 30-minute chips unchanged
 // was static const char* const VERSION = "2.37.0";   // 2.37.0 (Rassul 2026-12-27 21:53 CT "lets now add the buy and sell badges,  if the demand bar closes above vwap , show buy , if it is below vwap , show sell"; 22:38 "lets keep it simple for now.  i'll just try it the way it currently is"): Buy over a green trigger candle that closed above the Session VWAP, Sell under a red one that closed below it (bsSide); no sweep filter
 // was static const char* const VERSION = "2.36.0";   // 2.36.0 (Rassul 2026-12-27 21:32 CT "then lets add above a mid range close"): the trigger dot - RangeRLogic 1.9.0, the close past the middle of the candle
 // was static const char* const VERSION = "2.35.0";   // 2.35.0 (Rassul 2026-12-27 10:04 CT, crude Dec 23 evening "i see a lot of breakdown waves but no purple lines") blockWaves: the BO / BD waves of the last 5 sessions keep their POC and LPoc lines (they went when the next RTH session opened; only Rlys / Cobs stayed)
@@ -1051,11 +1052,12 @@ static const long long BRK_PIV_AGE = 6 * 3600;   // a pivot from the previous se
 inline std::string cobKey(const Wave& w);
 struct BrkTurn { int org = -1; std::string lv; };
 // the latest turn of side d, from the one that made the broken swing (wave k of V, ending at that swing) up to candle i, whose origin swept a key level; the wave holding candle i is cut there
-// (2.23.0) A CLEAN SWEEP (off, see SWEEP_CLEAN): a turn counts for the CBO / CBD only when (1) nothing had traded through the level before the last leg into that turn (the start of that leg on; a level formed
+// (2.23.0) A CLEAN SWEEP (see SWEEP_CLEAN): a turn counts for the CBO / CBD only when (1) nothing had traded through the level before the last leg into that turn (the start of that leg on; a level formed
 // later counts from there) and (2) no candle after the turn, up to the break, went past the turn's extreme (then that sweep failed; an earlier one counts as long as its own extreme still stands)
-// OFF until he decides (2026-12-26): it takes away copper's Dec 18 9:21 CBO ONL, the example he approved on Dec 23 (the 9:09 low is the second time through ONL), as it does crude's Dec 24 10:09
+// ON since 2.39.0 (Rassul 2026-12-28 07:50 CT, the euro's 7:00 AM CBO AsiaLO: "cbo of aisa low is no longer valid because asia low stops were taken by london": London had traded through it at 2:54 AM). It was off from
+// 2026-12-26: it takes away copper's Dec 18 9:21 CBO ONL (the 9:09 low is the second push through ONL; the first one's CBO, 7:45, stays) and crude's Dec 24 10:09. First pushes 52% of 87, later ones 44% of 52 (1R, mid Sept - Dec 24)
 #ifndef SWC_SWEEP_CLEAN
-#define SWC_SWEEP_CLEAN 0
+#define SWC_SWEEP_CLEAN 1
 #endif
 static const bool SWEEP_CLEAN = SWC_SWEEP_CLEAN != 0;
 inline BrkTurn brkTurn(const Engine& V, size_t k, int d, int i) {
@@ -1103,7 +1105,10 @@ inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr
         // a sweep is a CBO / CBD with the daily chip its way, else a BO / BD (rule 5 = the VWAP, or the hourly, or that). 2.19.1 - 2.20.0, 2.21.1: without the daily chip it was not drawn
         int okBar = i; if (first && CBO_CLOSE && !(side > 0 ? b.c > k.px : b.c < k.px)) { okBar = -1; int end = n; for (size_t z = q; z < pv.size(); ++z) if (pv[z].side == side && pv[z].conf > i) { end = pv[z].conf; break; }
             for (int j = i + 1; j < end; ++j) { const Bar& c = E.B[(size_t)j]; if (side > 0 ? c.c > c.o && c.c > k.px : c.c < c.o && c.c < k.px) { okBar = j; break; } } }
-        const bool cbo = first && okBar >= 0;   // (2.33.0)
+        const bool swept = first && okBar >= 0;   // (2.33.0) the first break after the turn, closed past its swing
+        // (2.39.0, Rassul 2026-12-28 07:52 CT "we are going to completely align with the daily rotation.  this means that the signals will be Rly and Cbo and Cob when they are with the daily rotation . this
+        // means cbo reuqires daily rotation to also be up") a CBO / CBD needs the daily chip its way as it stood at that candle; without it ("-" too) it is a BO / BD when that rule passes, else nothing, and the turn has had its break
+        const bool cbo = swept && dailyOk(E, i, side); if (swept && !cbo) turn = t.org;
         if (!cbo && !vwOk) { if (!BRK_HR) continue; if (!hrd) { hr = hrTimelineOf(E); hrd = true; } if (!hrShow(hr, b.t, side)) continue; }
         (side < 0 ? usedLo : usedHi) = pi; if (cbo) turn = t.org;
         BrkSig g; g.bar = i; g.dir = side; g.pivBar = k.bar; g.piv = k.px; g.th = thrustOf(E, i); g.cbo = cbo; if (cbo) { g.org = t.org; g.swept = t.lv; g.ok = okBar; } out.push_back(g); }

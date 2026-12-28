@@ -35,23 +35,28 @@ static std::set<Sig> ref(const swc::Engine& E) {
         int org = -1; std::string lv; for (int j = k; j < (int)V.W.size(); ++j) { swc::Wave q = V.W[(size_t)j]; if (q.s < 0 || q.s >= i) continue;
             if (q.dir != d) { if (q.e < i) continue; int lo = q.s + 1; for (int a = q.s + 1; a <= i; ++a) if (d > 0 ? E.B[(size_t)a].l < E.B[(size_t)lo].l : E.B[(size_t)a].h > E.B[(size_t)lo].h) lo = a; if (lo >= i) continue; q.dir = d; q.s = lo; q.e = i + 1; q.conf = i; }   // the leg against it had not ended yet
             if (q.e > i) { double x = d > 0 ? -1e300 : 1e300; for (int a = q.s + 1; a <= i; ++a) { const double y = d > 0 ? E.B[(size_t)a].h : E.B[(size_t)a].l; if (d > 0 ? y > x : y < x) { x = y; q.e = a; } } }
-            q.conf = q.conf < 0 ? i : std::min(q.conf, i); q.lv = V.sweptBy(q); if (!q.lv.empty() && !swc::cobKey(q).empty()) { org = q.s; lv = swc::cobKey(q); } }
+            q.conf = q.conf < 0 ? i : std::min(q.conf, i); const swc::Wave& q0 = V.W[(size_t)j]; const int leg = q0.dir != d ? q0.s : j > 0 ? V.W[(size_t)j - 1].s : -1;   // (2.39.0) the leg into this turn
+            bool fail = false; for (int a = q.s + 1; a <= i; ++a) if (d > 0 ? E.B[(size_t)a].l < E.B[(size_t)q.s].l : E.B[(size_t)a].h > E.B[(size_t)q.s].h) fail = true; if (fail) continue; q.lv = V.sweptBy(q, leg); if (!q.lv.empty() && !swc::cobKey(q).empty()) { org = q.s; lv = swc::cobKey(q); } }
         const bool first = org >= 0 && org != turn[d]; int stop = n; for (const auto& z : E.W) if (!z.live && z.dir == d && z.conf > i) stop = std::min(stop, z.conf);   // (2.37.0, Rassul 2026-12-27 05:43 CT) "the cbo has to close above or there needs to be a green bar that closes above in the same wave"
         bool closed = d * (b.c - L) > 0; for (int a = i + 1; a < stop && !closed; ++a) closed = d * (E.B[(size_t)a].c - L) > 0 && d * (E.B[(size_t)a].c - E.B[(size_t)a].o) > 0;
-        const bool cbo = first && closed;   // (2.22.0, Rassul 2026-12-25 20:42 CT) the first breakout after a sweep = a CBO / CBD whatever the daily says. was: (2.19.1, 18:48 CT "take it off Boand BD") the daily chip its way: a CBO / CBD only; (2.21.0, 20:23 CT "modify rule 5 to include It's the first breakout after that sweep") without it: a BO / BD
+        int dd = 0, dh = 0; swc::dhAt(E, i, dd, dh); const bool cbo = first && closed && (!E.dayGate || dd == d); const int tOrg = org;   // (2.39.0, Rassul 2026-12-28 07:52 CT) the daily chip its way; was: (2.22.0, Rassul 2026-12-25 20:42 CT) the first breakout after a sweep = a CBO / CBD whatever the daily says. was: (2.19.1, 18:48 CT "take it off Boand BD") the daily chip its way: a CBO / CBD only; (2.21.0, 20:23 CT "modify rule 5 to include It's the first breakout after that sweep") without it: a BO / BD
+        if (first && closed) turn[d] = org;   // that turn has had its break, CBO or not
         const double vw = E.VW[(size_t)i]; if (!cbo && !(vw > 0 && (d > 0 ? b.c > vw : b.c < vw)) && !swc::hrShow(HR, b.t, d)) continue;   // (2.17.0) the VWAP or the hourly colour
-        used.insert(k); if (cbo) turn[d] = org; o.insert(std::make_tuple(i, d, L, cbo, cbo ? lv : std::string())); }
+        used.insert(k); if (cbo) turn[d] = org; (void)tOrg; o.insert(std::make_tuple(i, d, L, cbo, cbo ? lv : std::string())); }
     return o; }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.38.0", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.39.0", std::string("Price Wave ") + swc::VERSION);
     struct Fx { const char* f; const char* m; double tick; } FX[4] = { { "es3m_align_1211.txt", "ES", 0.25 }, { "eu3m_1216.txt", "EU", 0.00005 }, { "cl3m_1211_1218.txt", "CL", 0.01 }, { "hg3m_1211_1218.txt", "HG", 0.0005 } };
     int nrAll = 0, nDay = 0;
     for (const Fx& fx : FX) { const std::string M = std::string(fx.m) + ": ";
         std::vector<swc::Bar> B = bars(fx.f); if (B.size() > 4500) B.erase(B.begin(), B.end() - 4500); swc::Engine E; E.setMarket(fx.m, fx.tick, 180); for (const auto& b : B) E.addBar(b);
         {   // (2.17.9, Rassul 2026-12-24 10:18 CT "the starting point will be the dly rotaion chip") with the daily first: the same rules, only the candles with the daily chip their way
             const swc::Engine Q = swc::liveView(E, nullptr); const auto R1 = ref(E), G1 = set(Q.brk); int against = 0; int boAg = 0; std::set<std::pair<int, int> > bG, bN; for (const auto& g : Q.brk) { int a = 0, h3 = 0; swc::dhAt(E, g.bar, a, h3); if (g.cbo) against += a != g.dir; else { boAg += a != g.dir; bG.insert(std::make_pair(g.bar, g.dir)); } }
-            { swc::Engine N = E; N.dayGate = false; int cN = 0, cG = 0; for (const auto& g : swc::liveView(N, nullptr).brk) { int a = 0, h3 = 0; swc::dhAt(E, g.bar, a, h3); if (g.cbo) ++cN; if (!g.cbo) bN.insert(std::make_pair(g.bar, g.dir)); } for (const auto& g : Q.brk) cG += g.cbo; chk(bG == bN && boAg > 0 && cG == cN && against > 0, M + "(2.22.0) the daily chip changes no BO / BD and no CBO / CBD (" + std::to_string(bG.size()) + ", " + std::to_string(boAg) + " of them not with it); CBO / CBD " + std::to_string(cG) + " of " + std::to_string(cN)); }
+            {   // (2.39.0) a CBO / CBD only with the daily chip; one without it is a BO / BD (its own rule) or nothing; every other BO / BD the same
+                swc::Engine N = E; N.dayGate = false; int cN = 0, cG = 0, lost = 0; std::set<std::pair<int, int> > cS; for (const auto& g : swc::liveView(N, nullptr).brk) { if (g.cbo) { ++cN; cS.insert(std::make_pair(g.bar, g.dir)); } else bN.insert(std::make_pair(g.bar, g.dir)); }
+                for (const auto& g : Q.brk) cG += g.cbo; for (const auto& x : bN) lost += !bG.count(x); int odd = 0; for (const auto& x : bG) odd += !bN.count(x) && !cS.count(x);
+                chk(against == 0 && cG <= cN && boAg > 0 && odd <= 3 && lost <= 3, M + "(2.39.0) no CBO / CBD against the daily chip: " + std::to_string(cG) + " of " + std::to_string(cN) + "; BO / BD " + std::to_string(bG.size()) + " (" + std::to_string(boAg) + " not with it), " + std::to_string(odd) + " new, " + std::to_string(lost) + " gone"); }
             against = 0; for (const auto& w : Q.W) if (w.cob) { int a = 0, h3 = 0; swc::dhAt(E, w.conf, a, h3); against += a != w.dir; }
             nDay += (int)G1.size(); chk(G1 == R1 && against == 0, M + "with the daily chip: " + std::to_string(G1.size()) + " breakouts = his words, " + std::to_string(against) + " Cobs against it"); }
         E.dayGate = false;   // the rest: the other rules on their own (the files hold about 10 days, the first 8 have no daily chip yet)
@@ -108,8 +113,8 @@ int main() {
         E.reset(); chk(E.brk.empty(), M + "reset clears them"); }
     // his examples: CL 12/18 the 9:24 high swept PDH, HG 12/18 the 9:09 low swept ONL (copper was under its VWAP)
     auto find = [](const char* f, const char* m, double tk, long long t0, long long t1, int d) { swc::Engine E; E.dayGate = false; E.setMarket(m, tk, 180); for (const auto& b : bars(f)) E.addBar(b); std::string s; for (const auto& g : swc::brkSignals(E)) { const long long t = E.B[(size_t)g.bar].t; if (t < t0 || t > t1 || g.dir != d) continue; const long long z = t % 86400; char c[64]; std::snprintf(c, sizeof c, "%lld:%02lld %s %s %s; ", z / 3600, z % 3600 / 60, g.cbo ? (d > 0 ? "CBO" : "CBD") : d > 0 ? "BO" : "BD", swc::brkLabel(E, g).c_str(), E.B[(size_t)g.bar].c < E.VW[(size_t)g.bar] ? "under VWAP" : "over VWAP"); s += c; } return s; };
-    const std::string cl = find("cl3m_1211_1218.txt", "CL", 0.01, 1797587640 - 1800, 1797587640 + 360, -1), hg = find("hg3m_1211_1218.txt", "HG", 0.0005, 1797585660 - 720, 1797585660 + 360, 1);
-    chk(cl.find("CBD PDH") != std::string::npos, "CL 12/18: the drop from the 9:24 high reads CBD PDH (" + cl + ")"); chk(hg.find("CBO ONL under VWAP") != std::string::npos, "HG 12/18: the turn at the 9:09 low reads CBO ONL though under the VWAP (" + hg + ")");
+    const std::string cl = find("cl3m_1211_1218.txt", "CL", 0.01, 1797587640 - 1800, 1797587640 + 360, -1), hg = find("hg3m_1211_1218.txt", "HG", 0.0005, 1797579900 - 720, 1797579900 + 5760 + 360, 1);
+    chk(cl.find("CBD PDH") != std::string::npos, "CL 12/18: the drop from the 9:24 high reads CBD PDH (" + cl + ")"); chk(hg.find("7:45 CBO ONL") != std::string::npos && hg.find("9:21 CBO") == std::string::npos, "HG 12/18: the first push through ONL (7:36) reads CBO ONL at 7:45, the second one (9:09) does not (" + hg + ")");
     // small made-up cases: each rule alone
     chk(nDay > 20, "breakouts with the daily first in the four files: " + std::to_string(nDay));
     chk(nrAll >= 4, "Rlys seen in the four files (the first 8 days have no daily chip yet): " + std::to_string(nrAll));
@@ -120,7 +125,7 @@ int main() {
         mock::Host hg2; hg2.symbol = "HGH7"; hg2.root = "HG"; hg2.chart = "hg3m"; hg2.seconds = 180; hg2.tick = 0.0005f; hg2.barW = 8; mock::current = &hg2; for (const auto& b : bars("hg3m_1211_1218.txt")) { mock::Bar m; m.time = (unsigned long)b.t; m.open = (float)b.o; m.high = (float)b.h; m.low = (float)b.l; m.close = (float)b.c; m.volume = (unsigned long)b.v; hg2.bars.push_back(m); }
         swcTestClock = (long long)hg2.bars.back().time + 60; SWC_CLASS* x = static_cast<SWC_CLASS*>(CreateExtension()); x->calc(0); SWState* S = x->slot_.get(x, false); if (!S) { chk(false, "state"); return 1; }
         S->E.dayGate = false; S->vForce = true; x->calc(0);   // (2.17.9) the file has no daily chip yet
-        int j = -1; std::string want; for (const auto& g : S->V.brk) if (g.cbo && g.dir > 0 && std::llabs(S->V.B[(size_t)g.bar].t - 1797585660LL) <= 720) { j = g.bar; want = g.swept; }
+        int j = -1; std::string want; for (const auto& g : S->V.brk) if (g.cbo && g.dir > 0 && std::llabs(S->V.B[(size_t)g.bar].t - 1797579900LL) <= 720) { j = g.bar; want = g.swept; }
         chk(j > 0 && want == "ONL", "the chart's own live view holds it");
         if (j > 0) { hg2.visFrom = std::max(0, j + S->off - 40); hg2.visTo = std::min((int)hg2.bars.size() - 1, j + S->off + 25); float lo = 1e9f, hi = -1e9f; for (int i = hg2.visFrom; i <= hg2.visTo; ++i) { lo = std::min(lo, hg2.bars[(size_t)i].low); hi = std::max(hi, hg2.bars[(size_t)i].high); } hg2.priceBase = lo - 0.3f * (hi - lo); hg2.ppp = (float)(hg2.paneBottom - hg2.paneTop) / (1.6f * (hi - lo)); hg2.xFrom = hg2.visFrom;
             for (int c : { 1, -1 }) { aln::Tl G; G.curK = 0; G.hNow = c; S->tl1 = G; S->tl1Ok = true; S->alMs = swcSteady() + 100000; hg2.draws.clear(); x->draw(); const int xc = 50 + (j + S->off - hg2.xFrom) * hg2.barW; int y1 = -1, y2 = -1; for (const auto& d : hg2.draws) if (d.type == "text" && std::abs(d.x - xc) < 30) { if (d.text == "CBO") y1 = d.y; else if (d.text == "ONL") y2 = d.y; }
