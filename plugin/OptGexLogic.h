@@ -26,7 +26,7 @@
 //   bars     (1.5.0) from the left edge to the right, toward price: green = positive, red = negative, a gray tick = none; as high as the volume bars; length against the biggest one on the chart
 //   number   as MenthorQ writes it ($: "2.9M", "-30K", "-23.5M", "-126M"), at the end of the bar (1.4.0); bold from 35% of the biggest. Strikes closer together than a line of text: the biggest first, nothing on top of each other
 //   when     ES (as 1.1.0): always the newest answer, and only when the "30 min | Day" column still fits beside it. While SPX trades (holidays and noon closes known: ovl::tradeDay, closeSec) an answer over 12
-//            minutes old is drawn dim, also yesterday's before the first one of the day; closed = the last session's closing answer as MenthorQ's panel shows it, dim when it is from before the close. Over 6 days old: no column
+//            minutes old is drawn dim; (1.6.0) an earlier day's is not drawn from 8:30 AM on, only the title stands (was: dim); closed = the last session's closing answer as MenthorQ's panel shows it, dim when it is from before the close. Over 6 days old: no column
 //   MEASURED not yet: whether a strike with a big net GEX holds is an open question (Rassul wants to see it first)
 // SDK-free; tests_optprofile/t_gex.cpp.
 #pragma once
@@ -34,7 +34,7 @@
 
 namespace ogx {
 
-static const char* const VERSION = "1.5.0";
+static const char* const VERSION = "1.6.0";   // (1.6.0, Rassul 2026-12-28 08:43 / 08:51 CT "are you getign the net gex and options from spx", "ok..") from 8:30 AM an earlier day's net GEX is not drawn (state 3: the column with its title only) until the day's first reading; was "1.5.0"
 static const int W = 88, HEAD_H = 22, ZERO_X = 3, BAR_MAX = 38, BAR_H = 6, TXT_H = 15, TXT_GAP = 3;   // (1.5.0) W = the edge (ZERO_X), the longest bar, the gap and "-23.5M" in bold 10 pt (7 px a letter); was 142, 71, 25: two sides
 static const int MG_H = 13, MG_FS = 8;   // (1.5.0) the bar of the strike with the biggest net GEX of all is taller, "mG" in its middle
 static const long long MAX_AGE = 12 * 60, MAX_AGE_NQ = 25 * 60, KEEP = 6 * 86400;
@@ -71,12 +71,13 @@ inline void fromSnap(Feed& F, const std::vector<double>& k, const std::vector<do
     if (v.empty()) return; F.v.swap(v); F.t = t;
 }
 
-// 2 = MenthorQ's current reading, 1 = an older one (dim), 0 = nothing to show; why = the status file's word
+// 2 = MenthorQ's current reading, 1 = an older one (dim), 3 = (1.6.0) SPX trades and the reading is an earlier day's: the empty column, 0 = nothing to show; why = the status file's word
 inline int stateOf(const Feed& F, long long nowKey, std::string& why, long long maxAge = MAX_AGE)
 {
     if (!F.ok()) { why = "no net GEX in the file"; return 0; }
     const long long age = nowKey - F.t; if (nowKey <= 0 || age < -300 || age > KEEP) { why = "net GEX is " + std::to_string(age / 3600) + " hours old"; return 0; }
     const long long d = nowKey / 86400, sod = nowKey % 86400; const bool td = ovl::tradeDay(d);
+    if (td && sod >= 30600 && sod <= ovl::closeSec(d) && F.t / 86400 < d) { why = "waiting for the first reading of the day"; return 3; }   // (1.6.0)
     if (td && sod >= 30600 && sod <= ovl::closeSec(d)) { why = age <= maxAge ? "live" : "old " + std::to_string(age / 60) + " min"; return age <= maxAge ? 2 : 1; }   // SPX trades
     long long last = d; if (!(td && sod > ovl::closeSec(d))) { do --last; while (!ovl::tradeDay(last)); }   // the last session
     const bool ok = age <= maxAge || F.t >= last * 86400 + ovl::closeSec(last); why = ok ? "last reading (closed)" : "from before the last close"; return ok ? 2 : 1;   // (review) one from before the close still has the expired options in it
@@ -112,7 +113,7 @@ inline std::string contractsText(double v)   // +336  -4  0  +1,250  +12.5K
 
 // off = the contract offset of the chart (as the profile's strikes); keep / parts = the HOD / LOD table; F = MenthorQ's net GEX in $ millions
 inline olp::Draw column(const Feed& F, double off, const std::function<int(double)>& yOf, const std::function<bool(int, int, int, int)>& keep, int L, int top, int bot, unsigned bg,
-                        const std::function<std::vector<std::vector<int> >(int, int, int, int)>& parts, int fs = 10, bool dim = false)
+                        const std::function<std::vector<std::vector<int> >(int, int, int, int)>& parts, int fs = 10, bool dim = false, bool empty = false)
 {
     olp::Draw d; d.l = L; d.r = L + W; if (!F.ok()) { d.why = "no net GEX"; return d; } if (bot - top < HEAD_H + 60) { d.why = "pane too short"; return d; }
     const int zx = L + ZERO_X;
@@ -122,6 +123,7 @@ inline olp::Draw column(const Feed& F, double off, const std::function<int(doubl
     for (const std::vector<int>& q : parts(L, top, L + W, bot)) if (q.size() == 4) rect(q[0], q[1], q[2], q[3], bg);
     for (const std::vector<int>& q : parts(L + W, top, L + W + 1, bot)) if (q.size() == 4 && q[3] > q[1]) rule(L + W, q[1], L + W, q[3] - 1);
     if (keep(L, top, L + W, top + HEAD_H)) { text(L + W / 2, top + 10, "Net GEX", dim ? olp::C_MUT : olp::C_TXT, true, 2); rule(L, top + HEAD_H - 1, L + W - 1, top + HEAD_H - 1); }
+    if (empty) { d.ok = true; return d; }   // (1.6.0) the day's first reading is not here yet
     struct P { int y; double v; }; std::vector<P> p; double mx = 0;
     for (const std::pair<double, double>& q : F.v) { const int y = yOf(q.first + off); if (y < top + HEAD_H + 9 || y > bot - 9 || !keep(L, y - 8, L + W, y + 8)) { ++d.hidden; continue; } p.push_back(P{ y, q.second }); mx = std::max(mx, std::fabs(q.second)); }
     std::stable_sort(p.begin(), p.end(), [](const P& a, const P& b) { return std::fabs(a.v) > std::fabs(b.v); });   // the biggest first: with no room for all, they are the ones that stay

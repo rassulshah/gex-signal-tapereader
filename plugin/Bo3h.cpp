@@ -56,7 +56,8 @@
 #else
 #define B3_SEP "/"
 #endif
-static const char* B3_VERSION = "1.3.1";   // (1.3.1, 2026-12-27) a line of a candle out of view is never drawn on empty hours (LiqLines.h outOfView)
+static const char* B3_VERSION = "1.4.0";   // (1.4.0, Rassul 2026-12-28 08:56 CT "get rid of the purple lines on the chart , its too noisy on the 3h/4h") the liquidity lines are off (B3_LIQ_LINES); the session chart keeps its own. was "1.3.1": (1.3.1, 2026-12-27) a line of a candle out of view is never drawn on empty hours (LiqLines.h outOfView)
+static const bool B3_LIQ_LINES = false;   // (1.4.0) true = 1.3.x: the lines with their names and lots
 // was static const char* B3_VERSION = "1.3.0";   // (1.3.0, Rassul 2026-12-27 12:19 CT "this looks good") + the liquidity lines (LiqLines.h)
 // was static const char* B3_VERSION = "1.2.0";   // (1.2.0, Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") the 240-minute chart too
 // was static const char* B3_VERSION = "1.1.0";   // (1.1.0, 2026-11-23 23:06 CT "include sp and ut"): + SP / UT (b3h 1.1.0); at most 2 marks a side of a candle
@@ -186,7 +187,7 @@ void Bo3h::pump() {
     if (!identify(*S)) return;
     try { feed(*S); } catch (...) { S->marks.clear(); S->n = -1; }
     if (b3h::onChart(S->spb)) { try {   // (1.3.0)
-        const std::string d = b3Flex(); const bool ch = !d.empty() && S->liq.poll(d + B3_SEP "LRA-RestLines-" + mkey::norm(S->mkt) + ".csv", mkey::norm(S->mkt), b3Ms());
+        const std::string d = b3Flex(); const bool ch = B3_LIQ_LINES && !d.empty() && S->liq.poll(d + B3_SEP "LRA-RestLines-" + mkey::norm(S->mkt) + ".csv", mkey::norm(S->mkt), b3Ms());
         candles(*S); if (ch) invalidateChart(false); } catch (...) { S->last.clear(); } }
     status(*S, b3Ms());
 }
@@ -197,7 +198,7 @@ int Bo3h::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
     B3State* S = slot_.get(this, false);
     if (!S || !S->keyed) return RTX_OK;
     S->drawn = 0; S->liqPlan = lln::Plan(); if (!b3h::onChart(S->spb)) return RTX_OK;   // draw never reads bars
-    S->liqWhy = lln::whyNot(S->liq.f, S->sym, S->last.empty() ? 0 : S->last.back().t, localSec(currentDate())); if (S->marks.empty() && !S->liqWhy.empty()) return RTX_OK;
+    S->liqWhy = !B3_LIQ_LINES ? std::string("off") : lln::whyNot(S->liq.f, S->sym, S->last.empty() ? 0 : S->last.back().t, localSec(currentDate())); if (S->marks.empty() && !S->liqWhy.empty()) return RTX_OK;
     try {
         const long n = getBarCount(); if (n < 4 || n < S->n) return RTX_OK;
         RCT pane, scale; pane.getPaneRect(false); scale.getScaleRect();
@@ -263,6 +264,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | INSTRUMENT_SCALE | NO_UI);       // on the price pane, on the instrument's scale; no hovers, no settings
     p->setDescription("3h BO v1.3.0 - on the price pane of a 240-minute (or 180-minute) chart, letters only: BO (green, above) / BD (red, below) when a candle closes beyond a ZigZag pivot with a range bigger than the candle before; Tst when the pullback overlaps the BO candle and comes within 1/3 ATR of the broken pivot (live on the running leg, final once the pivot is confirmed).");
-    p->setVersion("1.3.1");   // = B3_VERSION (gex-build reads this literal)
+    p->setVersion("1.4.0");   // = B3_VERSION (gex-build reads this literal)
     return p;
 }
