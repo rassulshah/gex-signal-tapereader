@@ -28,7 +28,9 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.27.0";   // (1.27.0, Rassul 2026-12-28 07:52 CT "we are going to completely align with the daily rotation") the Signal row: a CBO / CBD too only while its market's daily chip points its way
+static const char* const VERSION = "1.28.0";   // (1.28.0, Rassul 2026-12-28 09:32 CT "basicaly the rly signal needs all the chips to be up or dn") the Signal row: a Rly only while all three chips point its way
+// (withAll); the Cob and the CBO / CBD with the daily chip as before (09:44 "lets update the signal line so it also supports Cob  because cob is in line with the the daily chip")
+// was static const char* const VERSION = "1.27.0";   // (1.27.0, Rassul 2026-12-28 07:52 CT "we are going to completely align with the daily rotation") the Signal row: a CBO / CBD too only while its market's daily chip points its way
 // was static const char* const VERSION = "1.26.0";   // (1.26.0, Rassul 2026-12-27 05:11 CT "when CBO  or CBD badges are not with trend make them dimmer or gray") the Signal chip of a CBO / CBD against its market's daily chip is grey; (1.25.0, Rassul 2026-12-25 20:42 CT "go back to CBO not requiring the daily rotation") the Signal row shows a CBO / CBD whatever its market's daily chip says; a Cob and a Rly still only its way
 // was static const char* const VERSION = "1.24.0";   // (1.24.0) the hidden HTF rotation: 4-hour candles
 // was static const char* const VERSION = "1.23.0";   // (1.23.0, Rassul 2026-12-24 18:49 CT "remove stop runs from the signals, we will only have cob CBO and Rly there") no SR on the Signal row (SIG_SR). was "1.22.0": (1.22.0, Rassul 2026-12-24 17:06 CT "change the sort from rs to trend , meaning the 3 green chips on the left and 3 red chips on the right , so the sort is based on trend confluence") the markets stand by their three trend chips, trendKey(); the RS row keeps its rank and shade
@@ -249,11 +251,12 @@ inline std::string clock12(long long t) {
 }
 // (1.21.0) the daily chip first: a signal shows only the way it points now (no chip / "-" = no signal)
 inline bool withDaily(const RsChip& c, int dir) { return c.al.ok && c.al.d != 0 && c.al.d == dir; }
+inline bool withAll(const RsChip& c, int dir) { return withDaily(c, dir) && c.al.h3 == dir && c.al.m3 == dir; }   // (1.28.0) the three arrows of the Trend row
 // a market's line as seen at `clock` (local seconds, the PC): "–" when missing or from another session, "*" when its bars stopped
 inline RsChip rsChip(const std::string& mkt, const Line* L, long long clock) {
     RsChip c; const std::string m = label(mkt);
     if (L && L->sig.k && clock - L->sig.t <= SIG_MAX_S) c.sig = L->sig;   // (1.20.0) + the CBO and the Rly, 1 hour   // (1.6.0) the Signal row shows whatever the session; (1.8.0) only a signal of the last 90 minutes; (1.11.0) a Cob only (an older lsSweepCob on another chart may still send an Rly)
-    if (L) { c.htf = L->htf; c.al = L->al; if (c.sig.k && !withDaily(c, c.sig.dir)) c.sig = Sig(); }   // (1.27.0) every signal only while the daily chip points its way (1.25.0 - 1.26.0: not the CBO / CBD)
+    if (L) { c.htf = L->htf; c.al = L->al; if (c.sig.k && (!withDaily(c, c.sig.dir) || (c.sig.k == 'R' && !withAll(c, c.sig.dir)))) c.sig = Sig(); }   // (1.27.0) every signal only while the daily chip points its way (1.25.0 - 1.26.0: not the CBO / CBD)
       // (1.4.0) the 3-hour rotation shows even before the session has waves; (1.12.0) the Align read too
     if (!L || L->sess != sessionStart(mkt, clock) || rsStart(mkt, L->now) != rsStart(mkt, clock) || (!L->hasRs && !(L->up + L->dn > 0))) { c.pre = m; c.post = "-"; c.fg = C_DIM; c.none = true; c.score = -1e9; return c; }
     const bool old = clock - L->now > STALE_S;
