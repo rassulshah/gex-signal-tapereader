@@ -84,7 +84,8 @@
 #endif
 
 #define LQP_T135 1796900220LL   // 2026-12-10 10:57 CT (local s): 1.3.5, the only version that booked traded-through orders as fills, was built after this
-#define LQP_VERSION "1.15.0"   // (1.15.0, Rassul 2026-12-17 05:41-06:04 CT "it can have a low below the origin but has to close above it", "so a low is allowed but not a close", "go"): the pullback / target rows end at a CLOSE past the wave's origin (LiqProfileLogic.h 1.15.0), with Price Wave 2.3.0's Tor
+#define LQP_VERSION "1.16.0"   // (1.16.0, Rassul 2026-12-27 18:05 CT "yes read it"): THE OPENING BOOK (LiqProfileLogic.h 1.16.0) - the orders placed before IRT opened, from lsIRTReader 0.9.0's first ladder (LRA_BK1_); status OPEN_BOOK
+// was #define LQP_VERSION "1.15.0"   // (1.15.0, Rassul 2026-12-17 05:41-06:04 CT "it can have a low below the origin but has to close above it", "so a low is allowed but not a close", "go"): the pullback / target rows end at a CLOSE past the wave's origin (LiqProfileLogic.h 1.15.0), with Price Wave 2.3.0's Tor
 // was #define LQP_VERSION "1.14.0"   // (1.14.0, Rassul 2026-12-17 05:16 CT "are you looking for iqudity the way you look for it now for levels liquidity" -> "Column's way + 0.2 ADR"): LRA_LQB_ items add the level rows' ratio / pulled / filled per box (lvq 1.3.0 Result.all) for lsSessionCandles 1.2.0
 // was #define LQP_VERSION "1.13.0"   // (1.13.0, Rassul 2026-12-16 21:41-21:47 CT "arent you going to indicate the liquidity around those levels", "when yo umention the liqudition , describe its amount , so i know if its alot or a little", "ok.. build", "are you giving .2 ADR allowance for liquidity so it is not exactly at the level"): the 3-minute column posts its big orders resting now, per level-strip box within the strip's span (LRA_LQB_), for Session Candles' Cob levels read
 // was #define LQP_VERSION "1.12.0"   // (1.12.0, Rassul 2026-12-16 18:12 CT "its getting really messy again when it comes to liquidity , lets go back to pullback , target (updto 1.68) and levels liquidity. on the ltf ... this time we can include waves that have breakouts even if they are not completed rly, so i know where to enter and exit , and we can have poc for breakout waves also", 20:15 "go"; mockup ltf-liquidity v1): the 3-MINUTE column follows Price Wave's newest Rly / Cob OR BO / BD wave (LRA_PBX_, Price Wave 2.2.0+; else LRA_PBA_) and draws only the pullback, target and level rows - the regular rows and the 3-hour rows are off on the 3-minute chart (the 3-hour chart's column unchanged)
@@ -227,6 +228,7 @@ struct LQState {
     // (1.11.0) the REGULAR rows (3-minute) and the 3-HOUR rows: read on a 3-minute chart (LRA_HTR_), posted by the 3-hour column
     std::vector<lqn::Row> reg; int regDrawn = 0, regHidden = 0;
     lqn::H3 h3; std::string h3Why = "not read yet"; long long h3Ms = -100000; int h3Drawn = 0, h3Arrows = 0, h3Skipped = 0;
+    std::string bookWhy = "waiting"; long long bookMs = -100000, bookFrom = 0, bkT = 0, bkRaw = 0; std::vector<lqp::BookLv> bkL;   // (1.16.0) the opening book: when its 15 minutes began, the ladder waiting for its place among the orders
     int bookBoxes = -1;   // (1.13.0) the boxes posted on LRA_LQB_ (-1 = nothing posted)
     std::string h3Post; long long h3PostMs = -100000; std::string h3PostSym; size_t h3PostRows = 0; long long h3RowsAt = -2; bool h3ColOk = false;
 #if LQP_COLUMN
@@ -315,6 +317,7 @@ public:
     void reopenAll(LQState& S, const LQOpens& o, long long now);
     void openFeed(LQState& S);
     void drainFeed(LQState& S);
+    void readBook(LQState& S, long long now, long long ms); void useBook(LQState& S);   // (1.16.0)
     void flush(LQState& S, bool force);
     void unload(LQState& S);
     void release(LQState& S) { if (S.writer) lqDropLock(S.dayPath, (const void*)&S); S.writer = false; if (S.evWriter) lqDropLock(S.evPath, (const void*)&S); S.evWriter = false; }
@@ -401,6 +404,7 @@ bool LiqProfile::identify(LQState& S) {
         S.htfMboSegs = S.htf3mSegs = 0; S.htfMboFiles = S.htf3mFiles = 0; S.htfNote = "-"; S.needPx = 0;   // (1.10.0)
         S.reg.clear(); S.h3 = lqn::H3(); S.h3Why = "not read yet"; S.h3Ms = -100000; S.h3Post.clear(); S.h3PostSym.clear(); S.h3PostMs = -100000; S.h3PostRows = 0;   // (1.11.0)
         S.mprobe = cb::UnitProbe(); S.mprobe.units = cb::PIXELS; S.mctl = cb::MarginCtl(); S.mppb = 0; S.mRead = S.mGap = S.mAsked = -1; S.mPeerWhy.clear();   // (1.10.0 review H3) OPT_RIGHT_MARGIN is in pixels (the SDK; live: read 414 = gap 414)
+        S.bookFrom = 0; S.bookWhy = "waiting"; S.bookMs = -100000; S.bkT = S.bkRaw = 0; S.bkL.clear();   // (1.16.0, review 4) the new Tracker needs the book again
         S.trk = lqp::Tracker(); S.trk.big = lqp::bigLotsFor(S.mkt); S.trk.openMin = lqp::rthOpenMin(S.mkt); S.heart.clear(); S.lastHeart = 0; S.capNow = false; S.buf.clear(); S.paramStamp = -2; S.paramMs = -100000;
         S.colParamStamp = -2; S.colParamMs = -100000;   // (1.9.0 review H2) the new Tracker has no normals / box rest: read the column file again
         S.lvP = lvq::Params(); S.lvP.boxTicks = lvq::boxTicksFor(S.mkt); S.lvStamp = -2; S.lvMs = -100000; S.lvM = lvq::Memory(); S.lvR = lvq::Result(); S.lvLevels.clear(); S.slotOk = false;   // (1.2.0)
@@ -575,12 +579,33 @@ static int lqSafeNext(cppExtension::DEPTH_BY_ORDER* d) {
     try { return d->getNext() == RTX_OK ? 1 : 0; } catch (...) { return -1; }
 #endif
 }
+// (1.16.0) the opening book (LRA_BK1_, lsIRTReader 0.9.0+ on any chart of this market): taken once, in the first 15 minutes of the order feed, when it is of
+// this contract and not older than 2 minutes before the feed's first event
+void LiqProfile::readBook(LQState& S, long long now, long long ms) {
+    if (S.trk.bookT > 0 || S.bkT > 0 || S.bookFrom <= 0 || !S.tzSet || S.sym.empty() || !(S.tick > 0)) return;
+    if (now - S.bookFrom > 900) { if (S.bookWhy == "waiting") S.bookWhy = "none came (it needs lsIRTReader 0.9.0+ on a chart of this market)"; return; }
+    if (ms - S.bookMs < 1000 && ms >= S.bookMs) return; S.bookMs = ms;
+    std::string v; if (!bb::bbGet("LRA_BK1_" + mkey::norm(S.mkt.empty() ? S.root : S.mkt), v) || v.empty()) return;
+    long long raw = 0; double tk = 0; std::string sym; std::vector<lqp::BookLv> L;
+    if (!lqp::parseBook(v, raw, tk, sym, L)) { S.bookWhy = "unreadable"; return; }
+    if (sym != S.sym) { S.bookWhy = "of another contract (" + sym + ")"; return; }
+    if (std::fabs(tk - S.tick) > S.tick * 1e-3) { S.bookWhy = "of another tick size"; return; }
+    if (raw == S.bkRaw) return;                                          // tried before
+    const long long t = localSec((RTDATE)raw); if (t <= 0 || t < S.lastEvT - 2 || t > now + 120) { S.bookWhy = "an older one (" + lqHm(t) + ")"; return; }   // (review 2) orders after it are read already: the next one
+    S.bkRaw = raw; S.bkT = t; S.bkL.swap(L);
+}
+// (1.16.0, review 2) the ladder takes its place among the orders: after the ones up to its own second, before the later ones
+void LiqProfile::useBook(LQState& S) {
+    S.trk.openingBook(S.bkT, S.bkL, S.tick, lqp::bookRule(S.mkt)); S.bkT = 0; std::vector<lqp::BookLv>().swap(S.bkL);
+    S.bookWhy = S.trk.bookT > 0 ? "read" : S.trk.bookRef > 0 ? "refused " + std::to_string(S.trk.bookRef) + "x: the big orders known by name are not in it" : "not a whole ladder yet";
+}
 // every order event into the big-order tracker (<= 5,000 events / ~8 ms per call, the rest next call)
 void LiqProfile::drainFeed(LQState& S) {
     openFeed(S);
     if (!S.dbo || S.dboDead) return;
     const long long t0 = lqMs(); int n = 0; bool cap = false;
     long long maxStamp = 0;
+    readBook(S, chartNow(S), t0);   // (1.16.0) once per feed (and after every feed gap): what rested before IRT opened
     try {
         while (true) {
             if (n >= 5000) { cap = true; break; }
@@ -595,12 +620,14 @@ void LiqProfile::drainFeed(LQState& S) {
             lqp::Ev e; e.action = o.action <= 3 ? (int)o.action : 99; e.side = o.buySell == 1 ? 1 : o.buySell == 0 ? 0 : -1;
             const double px = (double)o.price; e.px = (std::isfinite(px) && S.tick > 0) ? (double)std::llround(px / S.tick) * S.tick : px;   // snap to the tick grid (float prices)
             e.size = (long long)o.size; e.id = (long long)o.orderID;
+            { const double pp = (double)o.previousPrice; e.from = (std::isfinite(pp) && pp > 0 && S.tick > 0) ? (double)std::llround(pp / S.tick) * S.tick : 0; }   // (1.16.0) a moved order's old price
             e.t = S.tzSet ? lqp::eventTime(ts, chartNow(S), S.lastEvT) : std::max(S.lastEvT, ts > 0 ? ts : chartNow(S));
             // (1.4.0, review M3) a gap on the EXCHANGE clock = the feed was dark (a hidden chart's queued events are not a gap): what rested is
             // kept unconfirmed, and the dark minutes are not covered (no letter is made up over them)
-            if (S.lastEvT > 0 && e.t - S.lastEvT > lqp::GAP_S) { S.trk.suspendAll(S.lastEvT, e.t); ++S.gaps; }
+            if (S.lastEvT > 0 && e.t - S.lastEvT > lqp::GAP_S) { S.trk.suspendAll(S.lastEvT, e.t); ++S.gaps; S.bookFrom = e.t; S.bookWhy = "waiting"; }
             S.lastEvT = e.t;
             { const long long m = e.t / 60; if (m != S.lastHeart) { S.lastHeart = m; S.heart.insert(m); char b[32]; std::snprintf(b, sizeof b, "H|%lld", m * 60); S.buf.push_back(b); } }   // (1.4.0) coverage = minutes with an order event
+            if (S.bkT > 0 && e.t > S.bkT) useBook(S);
             S.trk.onEvent(e);
         }
     } catch (...) { S.dboDead = true; }
@@ -609,8 +636,9 @@ void LiqProfile::drainFeed(LQState& S) {
     // the chart clock vs the PC clock (whole half hours): set from the newest stamps, so an IRT time zone other than Windows' still lines up
     if (n > 0 && maxStamp > 0) { const long long d = maxStamp - lqNowLocal(); const long long off = (long long)std::llround((double)d / 1800.0) * 1800;
         if (off >= -14 * 3600 && off <= 14 * 3600) { S.tzOff = off; S.tzSet = true; } }
-    if (n > 0) { S.lastEventMs = t0; if (S.firstEvent == 0) S.firstEvent = S.lastEvT; }
+    if (n > 0) { S.lastEventMs = t0; if (S.firstEvent == 0) S.firstEvent = S.lastEvT; if (S.bookFrom == 0) S.bookFrom = S.lastEvT; }
     const long long now = chartNow(S);
+    if (S.bkT > 0 && !cap && !S.dboDead) useBook(S);
     // (review #3) the forming candle traded through a tracked order's price: it cannot still be resting there - (1.4.0) it is ENDED, never booked
     // as filled (the exchange replay: 1.3.5 invented 2.4x the real fills); an order placed inside the candle counts only past the candle's range
     // when it was first seen; never while events are still unread
@@ -887,6 +915,8 @@ void LiqProfile::status(LQState& S) {
          + ",pieces " + std::to_string(S.trk.segs.size()) + " (loaded " + std::to_string(S.loadedSegs) + ", bad lines " + std::to_string(S.loadedBad) + ", reopened " + std::to_string(S.reopened) + "),fills " + std::to_string(S.trk.fills.size())
          + ",ended traded-through " + std::to_string(S.trk.through) + " (" + std::to_string(S.trk.throughLots) + " lots, not counted filled; unconfirmed " + std::to_string(S.trk.unconfThrough) + ")" + ",feed dark gaps " + std::to_string(S.gaps) + " (suspends " + std::to_string(S.trk.suspends) + ")" + ",late after traded-through: fills " + std::to_string(S.trk.lateFills) + " dels " + std::to_string(S.trk.lateDels) + ",1.3.5 invented fills dropped at load " + std::to_string(S.droppedInvented) + ",pulls " + std::to_string(S.trk.pulls.size()) + ",stale " + std::to_string(S.trk.stale) + ",evicted " + std::to_string(S.trk.evicted)
          + ",bad events " + std::to_string(S.trk.bad) + ",write fails " + std::to_string(S.writeFails) + "\n";
+    o += "OPEN_BOOK," + S.bookWhy + (S.trk.bookT > 0 ? " " + lqHm(S.trk.bookT) + "," + std::to_string(S.trk.bookLevels) + " prices,typical bid " + std::to_string((long long)S.trk.bookTyp[1]) + " / offer " + std::to_string((long long)S.trk.bookTyp[0]) + " lots,stacks kept " + std::to_string(S.trk.bookStacks) + " now " + std::to_string(S.trk.stacksNow())
+         + " (ended " + std::to_string(S.trk.stackEnds) + "),saved orders still there " + std::to_string(S.trk.bookConf) + " / gone " + std::to_string(S.trk.bookGone) : std::string()) + "\n";   // (1.16.0)
     o += "FILE," + S.dayPath + (S.writer ? " (writer)" : " (another chart writes it)") + "\n";
     o += "TOOLS," + std::to_string(S.drawn.size()) + " drawn (" + S.toolPath + "),Price Wave: " + S.pwNote + (S.pwIdx >= 0 ? " = TOOL " + std::to_string(S.pwIdx + 1) : std::string()) + "\n";
     for (size_t k = 0; k < S.prof.size() && k < S.tools.size(); ++k) { const lqp::Profile& P = S.prof[k]; const bpt::Tool& t = S.tools[k];
@@ -1645,7 +1675,7 @@ extern "C" cppExtension* CreateExtension(void) {
 #else
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.15.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.16.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

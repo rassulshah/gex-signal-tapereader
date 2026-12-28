@@ -204,6 +204,44 @@ inline bool domValid(const std::vector<double>& v, double tick, std::string& why
     return true;
 }
 
+// (0.9.0) IRT keeps each price of the ladder in a slot; once the best price has moved the slots are no longer in price order and domValid refuses the ladder for the
+// rest of the run (gold 2026-12-27: not one whole ladder from 5:43 PM, "asks out of order at level 1"). The prices and lots are still there: put in price order, a
+// price given twice with different lots left out, prices on the wrong side of the last known best bid / ask left out. Refused when more than 1 in 10 has to go or
+// under 20 are left on a side. `out` = the same form as `v`, and passes domValid. Used for the opening book only, never recorded as a DOM snapshot
+inline bool domSorted(const std::vector<double>& v, double tick, double bid, double ask, std::vector<double>& out, std::string& why)
+{
+    out.clear(); why.clear();
+    if (v.size() % 4 != 0 || !std::isfinite(tick) || tick <= 0) { why = "no ladder"; return false; }
+    long long bb = 0, ba = 0; const bool known = std::isfinite(bid) && std::isfinite(ask) && bid > 0 && ask > bid && toTicks(bid, tick, bb) && toTicks(ask, tick, ba) && ba > bb;
+    std::map<long long, double> M[2]; std::set<long long> twice[2]; int n[2] = { 0, 0 }, gone[2] = { 0, 0 };
+    for (size_t i = 0; i + 3 < v.size(); i += 4) for (int s = 0; s < 2; ++s) {
+        const double p = v[i + (size_t)s * 2], z = v[i + (size_t)s * 2 + 1];
+        if (!std::isfinite(p) || !std::isfinite(z) || z < 0) { why = "garbage"; return false; }
+        if (!(p > 0) || !(z > 0)) continue;
+        ++n[s]; long long t = 0; if (!toTicks(p, tick, t) || std::fabs(p / tick - (double)t) > GRID_TOL) { ++gone[s]; continue; }
+        if (known && (s == 0 ? t >= ba : t <= bb)) { ++gone[s]; continue; }
+        std::map<long long, double>::iterator q = M[s].find(t); if (q == M[s].end()) M[s][t] = z; else if (q->second != z) twice[s].insert(t); }
+    for (int s = 0; s < 2; ++s) { for (std::set<long long>::iterator q = twice[s].begin(); q != twice[s].end(); ++q) { M[s].erase(*q); ++gone[s]; }
+        if (M[s].size() < 20 || gone[s] * 10 > n[s]) { why = std::string(s ? "asks" : "bids") + ": " + std::to_string(M[s].size()) + " prices, " + std::to_string(gone[s]) + " left out"; return false; } }
+    if (M[0].rbegin()->first >= M[1].begin()->first) { why = "crossed"; return false; }
+    std::map<long long, double>::reverse_iterator b = M[0].rbegin(); std::map<long long, double>::iterator a = M[1].begin();
+    while (b != M[0].rend() || a != M[1].end()) {
+        if (b != M[0].rend()) { out.push_back((double)b->first * tick); out.push_back(b->second); ++b; } else { out.push_back(0); out.push_back(0); }
+        if (a != M[1].end()) { out.push_back((double)a->first * tick); out.push_back(a->second); ++a; } else { out.push_back(0); out.push_back(0); } }
+    return true;
+}
+
+// (0.9.0) the ladder for the board (LRA_BK1_<MKT>, read by lqp::parseBook): "1|<IRT time>|<tick>|<contract>|<bid>:<lots>,...|<offer>:<lots>,..."
+inline std::string bookPost(long long raw, double tick, const std::string& sym, const std::vector<double>& v)
+{
+    char b[96]; snprintf(b, sizeof(b), "1|%lld|%.10g|", raw, tick);
+    std::string o = b, bids, asks; for (char c : sym) if (c != '|') o += c;
+    for (size_t i = 0; i + 3 < v.size(); i += 4) {
+        if (v[i] > 0 && v[i + 1] >= 1) { snprintf(b, sizeof(b), "%.10g:%.0f", v[i], v[i + 1]); if (!bids.empty()) bids += ','; bids += b; }
+        if (v[i + 2] > 0 && v[i + 3] >= 1) { snprintf(b, sizeof(b), "%.10g:%.0f", v[i + 2], v[i + 3]); if (!asks.empty()) asks += ','; asks += b; } }
+    return o + "|" + bids + "|" + asks;
+}
+
 // hour file name of a CT hour: dom_09.csv / dbo_09.csv
 inline std::string hourFile(const char* kind, int hh) { char b[32]; snprintf(b, sizeof(b), "%s_%02d.csv", kind, hh < 0 ? 0 : hh > 23 ? 23 : hh); return b; }
 

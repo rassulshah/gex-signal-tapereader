@@ -1,6 +1,6 @@
 /********************************************************************************
  *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.7.0  (2026-12-27)
- *  gex-build reads the version from this line:  p->setVersion("1.7.1")
+ *  gex-build reads the version from this line:  p->setVersion("1.8.0")
  *
  *  1.7.0 (Rassul 2026-12-27 11:52-12:43 CT, mockup crude_liquidity_amount_on_top.html): THE LIQUIDITY LINES - the big stacks of resting orders near today's
  *  key levels as purple lines across the session's candles, all from the prior day's end, the level's name touching the start and the lots on top of the
@@ -516,6 +516,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE | INSTRUMENT_SCALE);   // its own pane, draws itself; no settings; (1.3.0) the mouse for the crosshair (never used up); (1.3.2) the instrument's price scale: IRT's linked price line from his other charts
     p->setExtendedFlags(DRAW_IN_SCALE);                 // (1.3.1, Rassul 09:11 "i dont see the current price on the y axis") the price tags in the axis: an EXTENDED flag (1.3.0 put it in setFlags, where bit 4 is "array 4 is a signal")
     p->setDescription("LRA Session Candles v1.4.0 - its own pane under an intraday chart: one candle per session, over its own candles (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price, with the big orders resting at it and out to 0.2 ADR beyond it, measured as the Liquidity column's level rows (Light / Moderate / Heavy / Very Heavy by the biggest box's last-hour ratio), and filled / pulled lots (from the Liquidity column 1.9.0+ on the same chart). No settings.");
-    p->setVersion("1.7.1");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
+    p->setVersion("1.8.0");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
     return p;
 }

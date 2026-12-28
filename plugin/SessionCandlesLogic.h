@@ -20,7 +20,7 @@
 //   Day    = candles ending after the RTH open and up to the RTH close (ES / NQ 8:30 - 3:00, CL / NG 8:00 - 1:30, GC 7:20 - 12:30,
 //            HG 7:10 - 12:00, 6E 7:20 - 2:00); the candles after the close (to 4:00 PM) belong to no session
 // PENETRATIONS: a session whose high went a tick past an earlier session's high: "DH>LH" above it (lows: "DL<LL" below it), looking back one full
-// day (the 3 sessions before it); from the prior day only its Day session counts, named PDH / PDL; a high an earlier session between them already
+// day (the 3 sessions before it); from the prior day only its Day session counts, named PDH / PDL (1.8.0: for Asia its London and Asia too, named LHI / LLO / AHI / ALO, at most 3); a high an earlier session between them already
 // took is not named again (its stops are gone); at most 2, nearest first - the second on the line under the first, without the prefix.
 // STOPS: a session's high / low that no later session has traded a tick past yet.
 // COB LEVELS (the read): the nearest level that still has its stops above and below the last price - the prior day's PDH / PDL and today's
@@ -35,7 +35,9 @@
 #include <vector>
 
 namespace ssn {
-static const char* const VERSION = "1.7.1";   // 1.7.1 (Rassul 2026-12-27 17:49 CT "when i move the chart , sometimes i get all of these levels"): lines of sessions left of the view are no longer drawn on empty hours (LiqLines.h outOfView)
+static const char* const VERSION = "1.8.0";   // 1.8.0 (Rassul 2026-12-27 18:14 CT, Nasdaq "this aisa low swept more nthan pdl": 28,053.50 went under PDL 28,185.25, Thursday's London low 28,143.25 and Asia low 28,057.75) ASIA looks at all
+//   three sessions of the day before: its label names PDL / LLO / ALO (PDH / LHI / AHI), up to 3 lines, and while it is the newest session they are Cob levels too. London and the Day are unchanged (from the day before only PDH / PDL)
+// was static const char* const VERSION = "1.7.1";   // 1.7.1 (Rassul 2026-12-27 17:49 CT "when i move the chart , sometimes i get all of these levels"): lines of sessions left of the view are no longer drawn on empty hours (LiqLines.h outOfView)
 // was static const char* const VERSION = "1.7.0";   // 1.7.0 (Rassul 2026-12-27 11:53 CT "The session charts should show it like that too to make it obvious liquidity at Asia low", 12:19 "this looks good", 12:43 the name touches the line, the amount on top): the liquidity lines (LiqLines.h, worked out by the bridge) across today's candles, under the texts; with them the old liquidity words / zones are not drawn (they said the same); the right-margin code of 1.6.0 is gone (IRT refuses it, he sets 250 by hand)
 // was static const char* const VERSION = "1.6.0";   // 1.6.0 (Rassul 2026-12-26 "why is there so much black space between the candle and the end of the chart ?", 18:40 CT "go with empty space"): in his session windows the chart's right margin is only as wide as needed - 40 px, or the liquidity zones and their words while there are any
 // was static const char* const VERSION = "1.5.1";   // 1.5.1 (Rassul 2026-12-22 09:28 CT "when i am moving my mouse over a prior session high , i should see something like a cross hair or highlight on the 3 min chart ltf"): the mouse resting in this pane keeps its price posted (a 500 ms clock), so the line on the price chart stays
@@ -101,21 +103,22 @@ inline std::string code(const Sess& s, bool hi) { return std::string(letter(s.ki
 struct Pen { std::vector<int> hi, lo; };   // indexes into the sessions, nearest first, at most 2 each
 inline Pen pens(const std::vector<Sess>& S, int i, double tick) {
     Pen o; if (i < 0 || i >= (int)S.size()) return o;
-    const Sess& s = S[(size_t)i]; const double e = tick * 0.5;
+    const Sess& s = S[(size_t)i]; const double e = tick * 0.5; const size_t most = s.kind == ASIA ? 3 : 2;   // (1.8.0)
     for (int k = i - 1; k >= 0 && k >= i - 3; --k) { const Sess& p = S[(size_t)k];
-        if (p.day < s.day && p.kind != DAY) continue;        // from the prior day only its Day session (PDH / PDL)
+        if (p.day < s.day && p.kind != DAY && s.kind != ASIA) continue;        // from the prior day only its Day session (PDH / PDL); (1.8.0) Asia: all three
         if (p.day < s.day - 4) break;                         // a gap in the data: never further back than a weekend
         bool midH = false, midL = false; for (int q = k + 1; q < i; ++q) { if (S[(size_t)q].h >= p.h + tick - e) midH = true; if (S[(size_t)q].l <= p.l - tick + e) midL = true; }
         for (int q = k; q < i; ++q) { if (S[(size_t)q].xh >= p.h + tick - e) midH = true; if (S[(size_t)q].xl <= p.l - tick + e) midL = true; }   // (review M2) the hour after a close too
-        if (o.hi.size() < 2 && s.h >= p.h + tick - e && !midH) o.hi.push_back(k);
-        if (o.lo.size() < 2 && s.l <= p.l - tick + e && !midL) o.lo.push_back(k); }
+        if (o.hi.size() < most && s.h >= p.h + tick - e && !midH) o.hi.push_back(k);
+        if (o.lo.size() < most && s.l <= p.l - tick + e && !midL) o.lo.push_back(k); }
     return o; }
-inline std::string penName(const std::vector<Sess>& S, int i, int k, bool hi) { return S[(size_t)k].day < S[(size_t)i].day ? std::string(hi ? "PDH" : "PDL") : code(S[(size_t)k], hi); }
+inline std::string priorName(const Sess& p, bool hi) { return p.kind == DAY ? std::string(hi ? "PDH" : "PDL") : std::string(letter(p.kind)) + (hi ? "HI" : "LO"); }   // (1.8.0) a session of the day before
+inline std::string penName(const std::vector<Sess>& S, int i, int k, bool hi) { return S[(size_t)k].day < S[(size_t)i].day ? priorName(S[(size_t)k], hi) : code(S[(size_t)k], hi); }
 // the two text lines: "DH>LH" and (second level) "AH" - empty when none
 inline std::vector<std::string> penLines(const std::vector<Sess>& S, int i, const std::vector<int>& L, bool hi) {
     std::vector<std::string> o; if (L.empty()) return o;
     o.push_back(code(S[(size_t)i], hi) + (hi ? ">" : "<") + penName(S, i, L[0], hi));
-    if (L.size() > 1) o.push_back(penName(S, i, L[1], hi));
+    for (size_t k = 1; k < L.size(); ++k) o.push_back(penName(S, i, L[k], hi));
     return o; }
 inline std::string penPrefix(const std::vector<Sess>& S, int i, bool hi) { return code(S[(size_t)i], hi) + (hi ? ">" : "<"); }
 // no later session traded a tick past it
@@ -145,6 +148,9 @@ inline Read cobLevels(const std::vector<Bar>& B, const std::vector<Sess>& S, dou
     int pd = -1; for (int i = (int)S.size() - 1; i >= 0; --i) if (S[(size_t)i].kind == DAY && S[(size_t)i].day < cur) { pd = i; break; }
     auto add = [&](const std::string& nm, double px, bool hi, long long from) { Lvl v; v.nm = nm; v.px = px; v.hi = hi; v.from = from; R.all.push_back(v); };
     if (pd >= 0) { add("PDH", S[(size_t)pd].h, true, S[(size_t)pd].t1); add("PDL", S[(size_t)pd].l, false, S[(size_t)pd].t1); }
+    if (S.back().kind == ASIA) {   // (1.8.0) in Asia the day before's London and Asia too: the newest day before this one, also when it had no Day session (Good Friday)
+        long pv = -1; for (int i = (int)S.size() - 1; i >= 0 && pv < 0; --i) if (S[(size_t)i].day < cur) pv = S[(size_t)i].day;
+        for (const Sess& p : S) if (pv >= 0 && p.day == pv && (p.kind == LONDON || p.kind == ASIA)) { add(priorName(p, true), p.h, true, p.t1); add(priorName(p, false), p.l, false, p.t1); } }
     for (const Sess& s : S) if (s.day == cur && s.done) { add(code(s, true), s.h, true, s.t1); add(code(s, false), s.l, false, s.t1); }
     for (Lvl& v : R.all) for (const Bar& b : B) { if (b.t <= v.from) continue; if (!(b.h > 0) || !(b.l > 0) || !std::isfinite(b.h) || !std::isfinite(b.l)) continue;
         if (v.hi ? b.h >= v.px + tick - e : b.l <= v.px - tick + e) { v.taken = b.t; break; } }

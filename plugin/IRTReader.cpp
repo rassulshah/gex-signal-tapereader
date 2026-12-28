@@ -121,6 +121,7 @@
 #endif
 #include "DealerLogic.h"
 #include "IRTReaderLogic.h"
+#include "BannerBoard.h"      // (0.9.0) the opening book for the Liquidity column
 #include "ArrivalStamp.h"     // (0.8.2) arrival-time stamps for dbo_HH.csv
 #include "HostSlot.h"
 #include <fstream>
@@ -142,7 +143,9 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 
-static const char* IR_VERSION = "0.8.9";   // (0.8.9, 2026-12-27) the opening book of the euro and gold is no longer refused (IRTReaderLogic.h GRID_TOL)
+static const char* IR_VERSION = "0.9.0";   // (0.9.0, Rassul 2026-12-27 18:05 CT "yes read it") THE OPENING BOOK: every whole ladder it reads (the first seconds after IRT opens) also goes to the board, LRA_BK1_<MKT>
+//   ("1|<IRT time>|<tick>|<contract>|<bid>:<lots>,...|<offer>:<lots>,..."), so lsLiquidityColumn 1.19.0 knows the orders that were placed before IRT opened. A ladder whose slots are out of price order is put in order first (domSorted). 3 refused ones a run are kept raw in dom_bad.csv.
+// was static const char* IR_VERSION = "0.8.9";   // (0.8.9, 2026-12-27) the opening book of the euro and gold is no longer refused (IRTReaderLogic.h GRID_TOL)
 // prior: "0.8.8";   // (0.8.8, review round 2) a guard this run could not remove (locked by antivirus / OneDrive) is not read back as a stop for the rest of the run
 // prior: "0.8.7";   // (0.8.7, 2026-12-10 independent review of 0.8.6) the order-feed open reads the crash guard too and the try count is kept for the whole IRT run - in 0.8.6 a feed open that stopped IRT was written "tries 1" every launch and never blocked; the 12 h reset never happens 8:30 AM - 3:00 PM CT on weekdays; a guard that cannot be removed is traced
 // prior: "0.8.6";   // (0.8.6, 2026-12-10) the depth crash guard retries once (a second stop in a row blocks, 12 h resets) - GC / HG / 6E recorded no order book Dec 3-10 behind a guard IRT left when it was closed during the open
@@ -249,7 +252,8 @@ struct DepthState {
     int guardTries = 1;                                   // (0.8.7) the crash-guard try count in force this IRT run (book and feed)
     bool guardStuck = false;                              // (0.8.7) the guard could not be removed (locked): no more guard steps this run
     bool avail = false; int maxLevels = 0; long long availMs = -1;
-    unsigned long long domHash = 0; long long domSec = -1, snaps = 0, bad = 0, domFaults = 0, levelsLast = 0; std::string badWhy, lastSnap;
+    unsigned long long domHash = 0; long long domSec = -1, snaps = 0, bad = 0, domFaults = 0, levelsLast = 0; int badKept = 0; long long badMs = -1, sortMs = -1, sorted = 0; double evBid = 0, evAsk = 0; std::string sortWhy;   // (0.9.0)
+    std::string badWhy, lastSnap;
     bool clockDomOff = false, clockDboOff = false;
     long long dboEvents = 0, dboClock = 0, dboChart = 0, dboFaults = 0, dboNotWritten = 0, dboCaps = 0;
     bool dboSkip = false; long long skipCheckMs = -1; std::string skipWhy;
@@ -1250,8 +1254,18 @@ void IRTReader::domRead(DepthState& D, bool chart)
     const unsigned long long h = irl::bookHash(v);
     if (h == D.domHash) return;
     std::string why;
-    if (!irl::domValid(v, D.tick, why)) { D.bad++; D.badWhy = why; return; }   // a book being rebuilt / garbage: never written
+    const bool okBook = irl::domValid(v, D.tick, why);
+    bool keepBad = false;
+    if (!okBook) { D.bad++; D.badWhy = why;                            // never written as a snapshot. (0.9.0) at most every 2 s: put in price order for the board; 3 raw ones a run go to dom_bad.csv (the first, 1 and 10 minutes on)
+        if (D.sortMs < 0 || now < D.sortMs || now - D.sortMs >= 2000) { D.sortMs = now; std::vector<double> w; std::string y;
+            if (irl::domSorted(v, D.tick, D.evBid, D.evAsk, w, y)) { D.sorted++; try { bb::bbSet("LRA_BK1_" + D.mkt, irl::bookPost(sec, D.tick, D.sym, w)); } catch (...) {} } else D.sortWhy = y; }
+        keepBad = D.badKept < 3 && (D.badMs < 0 || now - D.badMs >= (D.badKept == 1 ? 60000 : 540000));
+        if (!keepBad) return; }
     if (!tsOf(D, (unsigned long long)cd)) return;
+    if (!okBook) { D.badKept++; D.badMs = now; const struct tm& bt = D.tsTm; const std::string ts = irl::stamp(bt.tm_year + 1900, bt.tm_mon + 1, bt.tm_mday, bt.tm_hour, bt.tm_min, bt.tm_sec); std::string rows; char bl[200];
+        for (int k = 0; k < n; ++k) { snprintf(bl, sizeof(bl), "%s|%d|%.10g|%.0f|%.10g|%.0f|%s\n", ts.c_str(), k, v[(size_t)k * 4], v[(size_t)k * 4 + 1], v[(size_t)k * 4 + 2], v[(size_t)k * 4 + 3], k ? "" : why.c_str()); rows += bl; }
+        depthAdd(D, D.folder + "\\" + D.tsSess + "\\" + D.mkt + "\\dom_bad.csv", "time|level|bid|bid_size|ask|ask_size|why", rows); return; }
+    try { bb::bbSet("LRA_BK1_" + D.mkt, irl::bookPost((long long)cd, D.tick, D.sym, v)); } catch (...) {}   // (0.9.0)
     const struct tm& t = D.tsTm;
     const std::string ts = irl::stamp(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec);
     std::string rows; rows.reserve((size_t)n * 48); char line[200]; long long lv = 0;
@@ -1308,6 +1322,7 @@ void IRTReader::dboRead(DepthState& D, bool chart, long long now)
         if (D.dboSkip) { D.dboNotWritten++; continue; }
         if (!tsOf(D, (unsigned long long)o.timestamp)) { D.dropped++; continue; }
         if (!std::isfinite(o.price) || !std::isfinite(o.previousPrice) || !std::isfinite(o.bid) || !std::isfinite(o.ask)) { D.dropped++; continue; }
+        if (o.bid > 0 && o.ask > o.bid) { D.evBid = o.bid; D.evAsk = o.ask; }   // (0.9.0) the best prices as of the last order
         // (0.8.2) arrival time: a row stamped before the latest time already written takes that time (and its hour file)
         int aY = D.tsTm.tm_year + 1900, aMo = D.tsTm.tm_mon + 1, aD = D.tsTm.tm_mday, aH = D.tsTm.tm_hour, aMi = D.tsTm.tm_min, aS = D.tsTm.tm_sec;
         std::string aSess = D.tsSess, aHH = D.tsHH;
@@ -1354,7 +1369,7 @@ void IRTReader::depthStatus(DepthState& D, long long now, bool force)
       << "\nCLOCK," << (D.timerOn ? "on" : D.timerTried ? "refused by IRT (chart calls only)" : "not started") << "," << IR_CLOCK_MS << " ms,ticks " << D.ticks
       << "\nDOM," << (D.mdBlocked ? "blocked" : D.mdDead ? "stopped (fault)" : !D.md ? "not opened" : D.avail ? "available" : "NOT available")
       << ",levels " << D.maxLevels << ",snapshots " << D.snaps << ",last " << (D.lastSnap.empty() ? "none yet" : D.lastSnap) << " (" << D.levelsLast << " levels)"
-      << ",bad " << D.bad << (D.bad ? " (last: " + D.badWhy + ")" : std::string()) << ",clock " << (D.clockDomOff ? "off (fault)" : "on") << ",faults " << D.domFaults
+      << ",bad " << D.bad << (D.bad ? " (last: " + D.badWhy + ")" : std::string()) << ",put in price order " << D.sorted << (D.sortWhy.empty() ? std::string() : " (last refused: " + D.sortWhy + ")") << ",clock " << (D.clockDomOff ? "off (fault)" : "on") << ",faults " << D.domFaults
       << ",rows " << D.rowsDom << ",file " << (D.lastDomFile.empty() ? "none yet" : D.lastDomFile)
       << "\nDBO," << (D.dboCqg ? "unsupported on CQG" : D.dboBlocked ? "blocked" : D.dboDead ? "stopped (fault)" : !D.dbo ? (D.dboSkip ? "not opened - " + D.skipWhy : std::string("not opened")) : D.dboSkip ? "read, not written - " + D.skipWhy : std::string("recording"))
       << ",events " << D.dboEvents << " (clock " << D.dboClock << " / chart " << D.dboChart << "),rows " << D.rowsDbo << ",not_written " << D.dboNotWritten
