@@ -36,13 +36,15 @@ static std::set<Sig> ref(const swc::Engine& E) {
             if (q.dir != d) { if (q.e < i) continue; int lo = q.s + 1; for (int a = q.s + 1; a <= i; ++a) if (d > 0 ? E.B[(size_t)a].l < E.B[(size_t)lo].l : E.B[(size_t)a].h > E.B[(size_t)lo].h) lo = a; if (lo >= i) continue; q.dir = d; q.s = lo; q.e = i + 1; q.conf = i; }   // the leg against it had not ended yet
             if (q.e > i) { double x = d > 0 ? -1e300 : 1e300; for (int a = q.s + 1; a <= i; ++a) { const double y = d > 0 ? E.B[(size_t)a].h : E.B[(size_t)a].l; if (d > 0 ? y > x : y < x) { x = y; q.e = a; } } }
             q.conf = q.conf < 0 ? i : std::min(q.conf, i); q.lv = V.sweptBy(q); if (!q.lv.empty() && !swc::cobKey(q).empty()) { org = q.s; lv = swc::cobKey(q); } }
-        const bool first = org >= 0 && org != turn[d]; const bool cbo = first;   // (2.22.0, Rassul 2026-12-25 20:42 CT) the first breakout after a sweep = a CBO / CBD whatever the daily says. was: (2.19.1, 18:48 CT "take it off Boand BD") the daily chip its way: a CBO / CBD only; (2.21.0, 20:23 CT "modify rule 5 to include It's the first breakout after that sweep") without it: a BO / BD
-        const double vw = E.VW[(size_t)i]; if (!first && !(vw > 0 && (d > 0 ? b.c > vw : b.c < vw)) && !swc::hrShow(HR, b.t, d)) continue;   // (2.17.0) the VWAP or the hourly colour
-        used.insert(k); if (first) turn[d] = org; o.insert(std::make_tuple(i, d, L, cbo, cbo ? lv : std::string())); }
+        const bool first = org >= 0 && org != turn[d]; int stop = n; for (const auto& z : E.W) if (!z.live && z.dir == d && z.conf > i) stop = std::min(stop, z.conf);   // (2.37.0, Rassul 2026-12-27 05:43 CT) "the cbo has to close above or there needs to be a green bar that closes above in the same wave"
+        bool closed = d * (b.c - L) > 0; for (int a = i + 1; a < stop && !closed; ++a) closed = d * (E.B[(size_t)a].c - L) > 0 && d * (E.B[(size_t)a].c - E.B[(size_t)a].o) > 0;
+        const bool cbo = first && closed;   // (2.22.0, Rassul 2026-12-25 20:42 CT) the first breakout after a sweep = a CBO / CBD whatever the daily says. was: (2.19.1, 18:48 CT "take it off Boand BD") the daily chip its way: a CBO / CBD only; (2.21.0, 20:23 CT "modify rule 5 to include It's the first breakout after that sweep") without it: a BO / BD
+        const double vw = E.VW[(size_t)i]; if (!cbo && !(vw > 0 && (d > 0 ? b.c > vw : b.c < vw)) && !swc::hrShow(HR, b.t, d)) continue;   // (2.17.0) the VWAP or the hourly colour
+        used.insert(k); if (cbo) turn[d] = org; o.insert(std::make_tuple(i, d, L, cbo, cbo ? lv : std::string())); }
     return o; }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.30.0", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.38.0", std::string("Price Wave ") + swc::VERSION);
     struct Fx { const char* f; const char* m; double tick; } FX[4] = { { "es3m_align_1211.txt", "ES", 0.25 }, { "eu3m_1216.txt", "EU", 0.00005 }, { "cl3m_1211_1218.txt", "CL", 0.01 }, { "hg3m_1211_1218.txt", "HG", 0.0005 } };
     int nrAll = 0, nDay = 0;
     for (const Fx& fx : FX) { const std::string M = std::string(fx.m) + ": ";
@@ -73,7 +75,7 @@ int main() {
             const long long s0 = aln::sess(T.B[0].t) * 86400 - 7 * 3600, p0 = z ? s0 + (T.B[0].t - 1 - s0) / 14400 * 14400 : s0; cut = T.B[0].t - 180 > p0; const long long k0 = key(T.B[0].t);
             for (size_t i = 0; i < T.B.size(); ++i) { const auto& b = T.B[i]; const long long k = key(b.t); if (cut && k == k0) continue;
                 if (k != ck) { if (ck != LLONG_MIN) X.push_back(cur); ck = k; cur = b; } else { cur.h = std::max(cur.h, b.h); cur.l = std::min(cur.l, b.l); cur.c = b.c; }
-                out[i] = legRef(X, &cur); } }   // (2.18.0) the newest ZigZag leg, "-" until a close confirms it
+                out[i] = legRef(X, &cur, z == 0); } }   // (2.18.0) the newest ZigZag leg, "-" until a close confirms it
         int dhBad = 0, dhSeen = 0; for (size_t i = 0; i < T.B.size(); ++i) { int a = 0, h3 = 0; swc::dhAt(T, (int)i, a, h3); ++dhSeen; if (a != cD[i] || h3 != cH[i]) ++dhBad; }
         int nr = 0, wr = 0; for (size_t k = 2; k < T.W.size(); ++k) { const auto& w = T.W[k]; const auto& q = T.W[k - 2]; if (w.conf < swc::RLY_HI_N || w.e < 1 || q.dir != w.dir) continue; const double a = w.dir > 0 ? T.B[(size_t)w.e].h : T.B[(size_t)w.e].l, l = w.dir > 0 ? T.B[(size_t)q.e].h : T.B[(size_t)q.e].l;
             bool vw = false; for (int i = w.s + 1; i <= std::min((int)T.B.size() - 1, w.e + 2); ++i) if (T.VW[(size_t)i] > 0 && (w.dir > 0 ? T.B[(size_t)i].c > T.VW[(size_t)i] : T.B[(size_t)i].c < T.VW[(size_t)i])) vw = true;

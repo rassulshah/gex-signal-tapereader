@@ -19,8 +19,8 @@ static int ref(const std::vector<mock::Bar>& B, size_t n, bool all) {
     for (size_t i = 0; i < n; ++i) { const long long p = ((long long)B[i].time - 1) / 1800; if (cut && p == p0) continue; auto it = H.find(p);
         if (it == H.end()) { swc::Bar b; b.t = (p + 1) * 1800; b.o = B[i].open; b.h = B[i].high; b.l = B[i].low; b.c = B[i].close; b.v = (double)B[i].volume; H[p] = b; }
         else { it->second.h = std::max(it->second.h, (double)B[i].high); it->second.l = std::min(it->second.l, (double)B[i].low); it->second.c = B[i].close; it->second.v += (double)B[i].volume; } }
-    std::vector<swc::Bar> C; for (const auto& h : H) C.push_back(h.second); if (all) return legRef(C, nullptr);
-    const swc::Bar f = C.back(); C.pop_back(); return legRef(C, &f); }   // (2.18.0) the forming candle's high / low count for the turn
+    std::vector<swc::Bar> C; for (const auto& h : H) C.push_back(h.second); if (all) return legRef(C, nullptr, false);
+    const swc::Bar f = C.back(); C.pop_back(); return legRef(C, &f, false); }   // (2.18.0) the forming candle's high / low count for the turn
 int main() {
     setenv("TZ", "UTC", 1); tzset(); const std::string root = "ltf2175_tmp", flex = root + "/InvestorRT/rtx/lsFlexLevels";
     mkdir(root.c_str(), 0755); mkdir((root + "/InvestorRT").c_str(), 0755); mkdir((root + "/InvestorRT/rtx").c_str(), 0755); mkdir(flex.c_str(), 0755); setenv("USERPROFILE", root.c_str(), 1);
