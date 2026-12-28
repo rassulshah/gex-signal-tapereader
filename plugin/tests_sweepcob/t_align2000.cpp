@@ -4,7 +4,6 @@
 // at / show; alignOf's per-candle histories (tlD / tlH) = an independent walk; a 3-hour chart's own days (per 10800); zigLayout's gate (all / none /
 // one side) on ES 3-minute candles. (review) 5: aln::Hist (a period's colour frozen once used, kept over the own walk, replays and the file), histText /
 // histParse, before(); 6: the Rly test lines (every Rly / Cob still ends the line before it, M1) and the pane's Cob / Lvp tags (M4) follow the gate.
-// (2026-12-26, Price Wave 2.24.0) no Buy / Sell badge, dot or painted candle in the code any more
 #include "../SweepCobLogic.h"
 #include "leg_ref.h"
 #include <cstdio>
@@ -109,9 +108,9 @@ int main() {
         chk(aln::histParse(txt, "ES", d2, h2) && d2.v == lockedD && h2.v.size() == 1 && h2.v[100] == 1 && d2.post == D.post && h2.post.count(100) && d2.lock.size() == d2.v.size(), "the file: the used colours and which came from a post, all locked when loaded; the walk's not kept (" + txt.substr(0, 60) + "...)");
         d2.walk({ { 13, 1 } }); chk(d2.v[13] == -1, "after a restart the walk cannot change a loaded colour");
         chk(!aln::histParse(txt, "NQ", d2, h2) && d2.v.empty(), "another market's file: rejected");
-        for (const char* g : { "", "ALN4 ES\n", "ALN4 ES\nD|1:1\nH|\n", "ALN4 ES\nD|2:1,1:1\nH|\nPD|\nPH|\n", "ALN4 ES\nD|1:5\nH|\nPD|\nPH|\n", "ALN1 ES\nD|\nH|\nPD|\nPH|\n",
-                               "ALN4 ES\nD|1:1\nH|\nPD|2\nPH|\n", "ALN4 ES\nD|1:1,2:1\nH|\nPD|2,1\nPH|\n", "ALN4 ES\nD|1:1\nH|\nPD|x\nPH|\n" }) chk(!aln::histParse(g, "ES", d2, h2), std::string("a garbled file rejected: ") + g);
-        chk(aln::histParse("ALN4 ES\r\nD|\r\nH|\r\nPD|\r\nPH|\r\n", "ES", d2, h2) && d2.v.empty(), "an empty file with CRLF: fine");
+        for (const char* g : { "", "ALN5 ES\n", "ALN5 ES\nD|1:1\nH|\n", "ALN5 ES\nD|2:1,1:1\nH|\nPD|\nPH|\n", "ALN5 ES\nD|1:5\nH|\nPD|\nPH|\n", "ALN1 ES\nD|\nH|\nPD|\nPH|\n",
+                               "ALN5 ES\nD|1:1\nH|\nPD|2\nPH|\n", "ALN5 ES\nD|1:1,2:1\nH|\nPD|2,1\nPH|\n", "ALN5 ES\nD|1:1\nH|\nPD|x\nPH|\n" }) chk(!aln::histParse(g, "ES", d2, h2), std::string("a garbled file rejected: ") + g);
+        chk(aln::histParse("ALN5 ES\r\nD|\r\nH|\r\nPD|\r\nPH|\r\n", "ES", d2, h2) && d2.v.empty(), "an empty file with CRLF: fine");
         aln::Hist big; for (int k = 0; k < 2500; ++k) big.use(k, k % 2 ? 1 : -1); big.trim(2000); chk(big.v.size() == 2000 && big.v.begin()->first == 500 && big.lock.size() == 2000 && big.vec(600).size() == 600 && big.vec(600).front().first == 1900, "at most 2000 kept, the newest; vec(n) = the newest n");
         const std::vector<std::pair<long long, int> > L = { { 5, 1 }, { 8, -1 }, { 9, 0 } };
         chk(aln::before(L, 5) == 0 && aln::before(L, 6) == 1 && aln::before(L, 8) == 1 && aln::before(L, 9) == -1 && aln::before(L, 100) == 0 && aln::before({}, 3) == 0, "before(): the last key under k; none = 0");

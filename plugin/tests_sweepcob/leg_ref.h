@@ -12,6 +12,9 @@ static int legRef(const std::vector<swc::Bar>& H, const swc::Bar* f, bool day = 
         else { if (A[j].l < A[x].l) x = j; else if (j >= 3 && A[j].h > std::max({ A[j - 1].h, A[j - 2].h, A[j - 3].h })) { s = x; x = j; d = 1; } } }
     int p = s, dir = d;
     for (int k = x + 1; k < n; ++k) if (k >= 2 && (d < 0 ? A[k].h > std::max(A[k - 1].h, A[k - 2].h) : A[k].l < std::min(A[k - 1].l, A[k - 2].l))) { p = x; dir = -d; break; }
+    // (2.40.0) the daily: a 2-day turn that is not confirmed changes nothing while the chart's own ZigZag goes on and its leg was confirmed
+    auto conf = [&](int q, int e) { if (q >= nc) return false; if (q > 0 && (e > 0 ? A[q].c > A[q].o && A[q].c > A[q - 1].h : A[q].c < A[q].o && A[q].c < A[q - 1].l)) return true; for (int k = q + 1; k < nc; ++k) if (e > 0 ? A[k].c > A[q].h : A[k].c < A[q].l) return true; return false; };
+    if (day && dir != d && !conf(p, dir) && conf(s, d)) { p = s; dir = d; }
     if (p >= nc) return 0; bool ok = false;
     if (p > 0) ok = dir > 0 ? A[p].c > A[p].o && A[p].c > A[p - 1].h : A[p].c < A[p].o && A[p].c < A[p - 1].l;
     for (int k = p + 1; k < nc; ++k) if (dir > 0 ? A[k].c > A[p].h : A[k].c < A[p].l) ok = true;

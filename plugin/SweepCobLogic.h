@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.39.0";   // 2.39.0 (Rassul 2026-12-28 07:50 / 07:52 CT "cbo of aisa low is no longer valid because asia low stops were taken by london", "we are going to completely align with the daily rotation ... cbo reuqires daily rotation to also be up"): a CBO / CBD needs the daily chip its way (as the Rly and the Cob) and a level nobody had traded through before the last push into that turn (SWEEP_CLEAN)
+static const char* const VERSION = "2.40.0";   // 2.40.0 (Rassul 2026-12-28 08:07 / 08:09 CT "so its zig zag up ,  there was a close above the dn pivot high  and as the zig zag is continuing up, there is no close below a prior bar low ...", "why is dec 22 and 23 down ?"): the daily chip stays up while the ZigZag is up and no day closes under the prior day's low (a low under the 2 days before no longer makes it "-"); down = the mirror
+// was static const char* const VERSION = "2.39.0";   // 2.39.0 (Rassul 2026-12-28 07:50 / 07:52 CT "cbo of aisa low is no longer valid because asia low stops were taken by london", "we are going to completely align with the daily rotation ... cbo reuqires daily rotation to also be up"): a CBO / CBD needs the daily chip its way (as the Rly and the Cob) and a level nobody had traded through before the last push into that turn (SWEEP_CLEAN)
 // was static const char* const VERSION = "2.38.0";   // 2.38.0 (Rassul 2026-12-28 07:36 CT, copper's daily candle circled: "the clos below the prior bar low  negatest the rotation up on the chip"): the daily chip - a confirmed up rotation is "-" from a close under the prior day's low (today: a 3-minute close) until a close over the prior day's high; down = the mirror; the 4-hour and 30-minute chips unchanged
 // was static const char* const VERSION = "2.37.0";   // 2.37.0 (Rassul 2026-12-27 21:53 CT "lets now add the buy and sell badges,  if the demand bar closes above vwap , show buy , if it is below vwap , show sell"; 22:38 "lets keep it simple for now.  i'll just try it the way it currently is"): Buy over a green trigger candle that closed above the Session VWAP, Sell under a red one that closed below it (bsSide); no sweep filter
 // was static const char* const VERSION = "2.36.0";   // 2.36.0 (Rassul 2026-12-27 21:32 CT "then lets add above a mid range close"): the trigger dot - RangeRLogic 1.9.0, the close past the middle of the candle
@@ -3006,7 +3007,12 @@ inline Leg legOf(const std::vector<Bar>& B, const Zz& z0, const Bar* f, bool day
     Leg L; const int nc = (int)B.size(); if (nc < 2) return L; Zz z = z0; if (f) zzStep(B, *f, z);
     const int last = f ? nc : nc - 1; L.p = z.start; L.dir = z.d;
     if (z.ext < last) for (int k = z.ext + 1; k <= last; ++k) if (legTurn(B, f, k, -z.d)) { L.p = z.ext; L.dir = -z.d; break; }
-    L.conf = legConf(B, L.p, L.dir, nc - 1); L.neg = LEG_NEG && day && legNeg(B, f, L.p, L.dir); return L; }
+    L.conf = legConf(B, L.p, L.dir, nc - 1);
+    // (2.40.0, Rassul 2026-12-28 08:07 CT "so its zig zag up ,  there was a close above the dn pivot high  and as the zig zag is continuing up, there is no close below a prior bar low  and if there is you would then again
+    // need a close above the prior bar  high , zig zag up"; 08:09 "why is dec 22 and 23 down ?") THE DAILY: a day under the lows of the 2 days before it is not a turn yet: while the ZigZag itself still goes the confirmed
+    // way and the other way is not confirmed, that rotation stands (only a close through the prior day negates it). was: "-" from that day on
+    if (LEG_NEG && day && !L.conf && L.dir == -z.d && legConf(B, z.start, z.d, nc - 1)) { L.p = z.start; L.dir = z.d; L.conf = true; }
+    L.neg = LEG_NEG && day && legNeg(B, f, L.p, L.dir); return L; }
 // the chip over time, from a chart's own candles: tl = the colour after each closed candle (oldest first, the warm-up left out), ov = the changes inside a
 // candle (from the 3-minute candle that made them), last = after the last closed candle, now = with the forming candle's high / low
 struct LegWalk { std::string mkt; double sum = -1, fh = 0, fl = 0; size_t n = (size_t)-1; long long f0 = 0, k0 = 0, P = 0; std::vector<std::pair<long long, int> > used;
