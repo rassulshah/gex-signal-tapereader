@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.47.0";   // 2.47.0 (Rassul 2026-12-28 13:55 / 13:58 CT): a CBO / CBD after every new low / high past a key level, not only the first one (SWEEP_ONCE false); 14:03 "would only count if it was a completed close": the chips' dash only by a finished candle's close (NEG_LIVE false)
+static const char* const VERSION = "2.48.0";   // 2.48.0 (Rassul 2026-12-28 14:57 CT "yes"): sweeps count for a CBO / CBD until 4:00 PM on every market, not only to the day session's end (SWEEP_TO4)
+// was static const char* const VERSION = "2.47.0";   // 2.47.0 (Rassul 2026-12-28 13:55 / 13:58 CT): a CBO / CBD after every new low / high past a key level, not only the first one (SWEEP_ONCE false); 14:03 "would only count if it was a completed close": the chips' dash only by a finished candle's close (NEG_LIVE false)
 // was static const char* const VERSION = "2.46.0";   // 2.46.0 (Rassul 2026-12-28 12:15 CT "lets limit to 2 signals in the signal line - cbo and rly"): the Signal row shows no Cob (CobBoxLogic 1.29.0); the chart's badges are unchanged
 // was static const char* const VERSION = "2.45.0";   // 2.45.0 (Rassul 2026-12-28 11:12 CT "lets go back to the chips ,  the up chip cannot have a close below a prior bar low  even if the rotation is up so in this case it can be a gray dash
 // until it is reinstated with a close above a prior bar high"): the daily, 4-hour and hourly chip = the ZigZag's direction, "-" while the newest close outside the candle before it (since the ZigZag's pivot) is against it (CHIP_NEG, legNeg)
@@ -471,7 +472,8 @@ struct Engine {
         if (n < AVG_MIN) { s = 0; n = 0; for (double x : v) { s += x; ++n; } }
         return n > 0 && s > 0 ? s / n : 0;
     }
-    std::string sweptBy(const Wave& w, int leg = -1) const {   // leg >= 0: a level counts only when nothing traded through it before that candle (the start of the last leg into the origin)
+    std::string sweptBy(const Wave& w, int leg = -1, bool to4 = false) const {   // to4 (2.48.0): the hours after the day session's end too, with the day's levels
+        //   // leg >= 0: a level counts only when nothing traded through it before that candle (the start of the last leg into the origin)
         const int p0 = w.s, p1 = w.e, j = w.conf; if (p0 < 0 || p1 <= p0 || j >= (int)B.size() || hs.size() != B.size()) return std::string();
         const int side = w.dir; const double eps = tick * 0.25;
         const double e0 = side > 0 ? B[(size_t)p0].l : B[(size_t)p0].h, e1 = side > 0 ? B[(size_t)p1].h : B[(size_t)p1].l, c1 = B[(size_t)p1].c;
@@ -501,6 +503,7 @@ struct Engine {
         const std::map<std::string, double>* lvm = nullptr;
         if (c.kind == svl::RTH && c0.kind == svl::RTH && c.sess == c0.sess) lvm = lvAt(j);
         else if (onOk() && c0.kind == svl::ON && (c.kind == svl::ON || c.kind == svl::RTH) && c.sess == c0.sess) lvm = lvAt(p0);   // (2.7.0) an overnight origin
+        else if (to4 && c.kind == svl::POST && (c0.kind == svl::RTH || c0.kind == svl::POST) && c.sess == c0.sess) { const std::map<long, std::map<std::string, double> >::const_iterator it = L.find(c.sess); if (it != L.end()) lvm = &it->second; }
         {
             if (lvm) { const std::map<std::string, double>& lvs = *lvm;
                 static const char* const LO[] = { "ONL", "PDL", "PFL", "LonLO", "PWL", "AsiaLO", "PHL", "CWL" };   // (2.1.0) + this week's high / low (Rassul 19:26 "yes")
@@ -1087,6 +1090,12 @@ static const bool SWEEP_CLEAN = SWC_SWEEP_CLEAN != 0;   // since 2.47.0 only (2)
 #define SWC_SWEEP_ONCE 0
 #endif
 static const bool SWEEP_ONCE = SWC_SWEEP_ONCE != 0;
+// (2.48.0, Rassul 2026-12-28 14:57 CT "yes" to "count sweeps until 4:00 PM on every market", gold's 1:21 PM BO) the CBO / CBD after the day session's end (gold 12:30, copper 12:00, crude 1:30, 6E 2:00, ES / NQ 3:00) too, as the
+// session chart's Day candle. Until 2.47.0 a turn there had no key levels: never a CBO. The Cob is unchanged (the day session and the night)
+#ifndef SWC_SWEEP_TO4
+#define SWC_SWEEP_TO4 1
+#endif
+static const bool SWEEP_TO4 = SWC_SWEEP_TO4 != 0;
 // (2.41.0, Rassul 2026-12-28 09:20 CT "the CBO and CBD should not be prhh or prhl", 09:21 "it should be either a key level like session overnight daily weekly etc.") the levels whose sweep makes a CBO / CBD: Asia, London,
 // overnight, the prior day, the prior full session, last week and this week. Not the prior hour (PHL / PHH) nor the 3-hour swings (S1 S2 R1 R2): those turns leave a BO / BD. The Cob keeps its own list
 #ifndef SWC_CBO_KEY
@@ -1106,7 +1115,7 @@ inline BrkTurn brkTurn(const Engine& V, size_t k, int d, int i) {
         if (q.e > i) { q.e = q.s + 1; for (int x = q.s + 2; x <= i; ++x) if (d > 0 ? V.B[(size_t)x].h > V.B[(size_t)q.e].h : V.B[(size_t)x].l < V.B[(size_t)q.e].l) q.e = x; }
         if (q.conf < 0 || q.conf > i) q.conf = i;
         if (SWEEP_CLEAN) { bool past = false; for (int x = q.s + 1; x <= i && !past; ++x) past = d > 0 ? V.B[(size_t)x].l < V.B[(size_t)q.s].l : V.B[(size_t)x].h > V.B[(size_t)q.s].h; if (past) continue; }   // the sweep's extreme was taken out: that sweep failed; (review) an earlier turn whose own extreme still stands keeps its place
-        q.lv = cboLevels(V.sweptBy(q, SWEEP_CLEAN && SWEEP_ONCE ? leg : -1)); if (q.lv.empty()) continue; const std::string nm = cobKey(q); if (!nm.empty()) { o.org = q.s; o.lv = nm; } }
+        q.lv = cboLevels(V.sweptBy(q, SWEEP_CLEAN && SWEEP_ONCE ? leg : -1, SWEEP_TO4)); if (q.lv.empty()) continue; const std::string nm = cobKey(q); if (!nm.empty()) { o.org = q.s; o.lv = nm; } }
     return o; }
 inline Engine liveView(const Engine& E, const Bar* form);
 // E = the closed candles, V = their live view (its waves; none = made here)
