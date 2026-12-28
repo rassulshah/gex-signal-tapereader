@@ -45,7 +45,9 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.44.0";   // 2.44.0 (Rassul 2026-12-28 11:06 CT "doesn't it already ?", on whether a BO / BD goes by the hourly chip): the hourly rotation of a BO / BD = the third chip (ltfAt) on that candle
+static const char* const VERSION = "2.45.0";   // 2.45.0 (Rassul 2026-12-28 11:12 CT "lets go back to the chips ,  the up chip cannot have a close below a prior bar low  even if the rotation is up so in this case it can be a gray dash
+// until it is reinstated with a close above a prior bar high"): the daily, 4-hour and hourly chip = the ZigZag's direction, "-" while the newest close outside the candle before it (since the ZigZag's pivot) is against it (CHIP_NEG, legNeg)
+// was static const char* const VERSION = "2.44.0";   // 2.44.0 (Rassul 2026-12-28 11:06 CT "doesn't it already ?", on whether a BO / BD goes by the hourly chip): the hourly rotation of a BO / BD = the third chip (ltfAt) on that candle
 // was static const char* const VERSION = "2.43.0";   // 2.43.0 (Rassul 2026-12-28 10:30 CT "the third chip should be hourly"): the Trend row's third chip = the hourly candles' ZigZag (LTF_P 3600, was the 30-minute); the Rly
 // goes by the same chip: daily, 4-hour and hourly
 // was static const char* const VERSION = "2.42.0";   // 2.42.0 (Rassul 2026-12-28 09:32 CT "basicaly the rly signal needs all the chips to be up or dn"): the 3-minute Rly needs the daily, the 4-hour AND the 30-minute chip
@@ -1616,6 +1618,10 @@ static const bool SHOW_STP = false;    // (1.96.0, Rassul 2026-12-14 10:37 CT "r
 #ifndef SWC_CHIP_ZZ
 #define SWC_CHIP_ZZ 1      // t_leg2180.cpp sets 0: it tests the rules of 2.18.0 - 2.40.0
 #endif
+#ifndef SWC_CHIP_NEG
+#define SWC_CHIP_NEG 1
+#endif
+static const bool CHIP_NEG = SWC_CHIP_NEG != 0;   // (2.45.0, Rassul 2026-12-28 11:12 CT) an up chip with a close under the prior candle's low = "-" until a close over the prior candle's high; down = the mirror; all three chips
 static const bool CHIP_ZZ = SWC_CHIP_ZZ != 0;   // (2.41.0, Rassul 2026-12-28 09:15 CT "no other rules,  either the zigzag is up or dn") a chip = the ZigZag's direction, the forming candle's high / low in it; the rules at legOf are not used
 static const unsigned C_MA_GREY = 0x009CA3AF;
 static const unsigned C_RLY = 0x003B82F6;   // (1.4.0) the Rly blue (as his HHRly mark)
@@ -3027,13 +3033,13 @@ inline bool legConf(const std::vector<Bar>& B, int p, int dir, int last) { retur
 struct Leg { int p = -1, dir = 0; bool conf = false, neg = false; int col() const { return conf && !neg ? dir : 0; } };   // the pivot candle it starts from
 inline bool legNeg(const std::vector<Bar>& B, const Bar* f, int p, int dir) {
     if (dir == 0 || B.empty()) return false; const int nc = (int)B.size(), k0 = legConfAt(B, p, dir, nc - 1); bool neg = false;
-    for (int k = std::max(1, k0 >= 0 ? k0 : p + 1); k < nc + (f ? 1 : 0); ++k) { const double c = k < nc ? B[(size_t)k].c : f->c; const Bar& q = B[(size_t)k - 1]; if (c < q.l) neg = dir > 0; else if (c > q.h) neg = dir < 0; }
+    for (int k = std::max(1, k0 >= 0 && !CHIP_ZZ ? k0 : p + 1); k < nc + (f ? 1 : 0); ++k) { const double c = k < nc ? B[(size_t)k].c : f->c; const Bar& q = B[(size_t)k - 1]; if (c < q.l) neg = dir > 0; else if (c > q.h) neg = dir < 0; }
     return neg; }
 // B = the closed candles, z = their ZigZag, f = the forming candle so far (may be null)
 static const bool LEG_NEG = true;   // (2.38.0) the daily: the rule 3 above
 inline Leg legOf(const std::vector<Bar>& B, const Zz& z0, const Bar* f, bool day) {
     Leg L; const int nc = (int)B.size(); if (nc < 2) return L; Zz z = z0; if (f) zzStep(B, *f, z);
-    if (CHIP_ZZ) { L.p = z.start; L.dir = z.d; L.conf = true; return L; }   // (2.41.0)
+    if (CHIP_ZZ) { L.p = z.start; L.dir = z.d; L.conf = true; L.neg = CHIP_NEG && legNeg(B, f, L.p, L.dir); return L; }   // (2.41.0); (2.45.0) + the close through the candle before, from the candle after the pivot on
     const int last = f ? nc : nc - 1; L.p = z.start; L.dir = z.d;
     if (z.ext < last) for (int k = z.ext + 1; k <= last; ++k) if (legTurn(B, f, k, -z.d)) { L.p = z.ext; L.dir = -z.d; break; }
     L.conf = legConf(B, L.p, L.dir, nc - 1);
@@ -3055,12 +3061,15 @@ inline void legWalk(const std::vector<Bar>& B, const Bar* form, int per, const s
     W = LegWalk(); W.mkt = mkt; W.sum = sum; W.fh = fh; W.fl = fl; W.n = B.size(); W.f0 = B.empty() ? 0 : B.front().t; W.k0 = ft; W.P = P; W.used = U;
     const bool day = P == 86400; if (per <= 0 || per > P || (!day && P % per)) return;
     auto keyOf = [&](long long t) { return day ? aln::sess(t) : hrKeyP(t, P); }; auto startOf = [&](long long k) { return day ? k * 86400 - 7 * 3600 : k * P + hrOff(P); };
-    std::vector<Bar> H; Zz z; Bar cur; bool have = false; long long kk = 0; double lc = 0; int col = 0; Leg fix; bool fixed = false, held = false;   // held (review 1): that day was judged by the opposite colour (the daily chart holds more days than this one): it stays until the own legs say the same
-    auto colour = [&](const Bar* f) { Leg L = legOf(H, z, f, day); if (held) { if (L.col() != col) return col; held = false; } if (fixed && L.p == fix.p && L.dir == fix.dir) L.conf = fix.conf; return L.col(); };
+    std::vector<Bar> H; Zz z; Bar cur; bool have = false; long long kk = 0; double lc = 0; int col = 0; Leg fix; int fixU = 0; bool fixed = false, held = false;   // held (review 1): that day was judged by the opposite colour (the daily chart holds more days than this one): it stays until the own legs say the same
+    auto colour = [&](const Bar* f) { Leg L = legOf(H, z, f, day); if (held) { if (L.col() != col) return col; held = false; } if (fixed && L.p == fix.p && L.dir == fix.dir) {
+            if (CHIP_ZZ) { if (!(f && !H.empty() && (f->c > H.back().h || f->c < H.back().l))) return fixU; }   // (2.45.0) the colour that day was judged by, until a close outside the candle before decides again
+            else L.conf = fix.conf; }
+        return L.col(); };
     auto close = [&]() { zzStep(H, cur, z); H.push_back(cur); };
     auto open = [&](long long k) { fixed = held = false; col = 0; if ((int)H.size() < LEG_WARM) return; const Leg L = legOf(H, z, nullptr, day); col = L.col();
         const auto it = std::lower_bound(U.begin(), U.end(), k, [](const std::pair<long long, int>& p, long long x) { return p.first < x; });
-        if (it != U.begin()) { const int u = (it - 1)->second; if (u != col) { if (u != 0 && u == -L.dir) held = true; else { fix = L; fix.conf = u != 0; fixed = true; } col = u; } } };   // that day's own close confirmed the leg (or not): so it does here
+        if (it != U.begin()) { const int u = (it - 1)->second; if (u != col) { if (u != 0 && u == -L.dir) held = true; else { fix = L; fix.conf = u != 0; fixU = u; fixed = true; } col = u; } } };   // that day's own close confirmed the leg (or not): so it does here
     auto put = [&](const Bar& b, bool isForm) {
         if (!std::isfinite(b.h) || !std::isfinite(b.l) || !std::isfinite(b.c) || !std::isfinite(b.o) || !(b.h >= b.l) || !(b.c > 0)) return;
         const long long k = keyOf(b.t);
