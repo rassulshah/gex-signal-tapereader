@@ -10,6 +10,7 @@ static int legRef(const std::vector<swc::Bar>& H, const swc::Bar* f, bool day = 
     for (int j = 1; j < n; ++j) { if (j == 1) { d = A[1].h >= A[0].h ? 1 : -1; x = s = 0; }
         if (d > 0) { if (A[j].h > A[x].h) x = j; else if (j >= 3 && A[j].l < std::min({ A[j - 1].l, A[j - 2].l, A[j - 3].l })) { s = x; x = j; d = -1; } }
         else { if (A[j].l < A[x].l) x = j; else if (j >= 3 && A[j].h > std::max({ A[j - 1].h, A[j - 2].h, A[j - 3].h })) { s = x; x = j; d = 1; } } }
+    if (SWC_CHIP_ZZ) return d;   // (2.41.0, Rassul 2026-12-28 09:15 CT "either the zigzag is up or dn")
     int p = s, dir = d;
     for (int k = x + 1; k < n; ++k) if (k >= 2 && (d < 0 ? A[k].h > std::max(A[k - 1].h, A[k - 2].h) : A[k].l < std::min(A[k - 1].l, A[k - 2].l))) { p = x; dir = -d; break; }
     // (2.40.0) the daily: a 2-day turn that is not confirmed changes nothing while the chart's own ZigZag goes on and its leg was confirmed

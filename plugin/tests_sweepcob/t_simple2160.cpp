@@ -16,6 +16,7 @@ namespace mock { Feed feed; Host* current = nullptr; }
 #include <fstream>
 #include <map>
 #include <set>
+#include <sstream>
 #include <tuple>
 #include <sys/stat.h>
 static int np = 0, nf = 0;
@@ -36,7 +37,7 @@ static std::set<Sig> ref(const swc::Engine& E) {
             if (q.dir != d) { if (q.e < i) continue; int lo = q.s + 1; for (int a = q.s + 1; a <= i; ++a) if (d > 0 ? E.B[(size_t)a].l < E.B[(size_t)lo].l : E.B[(size_t)a].h > E.B[(size_t)lo].h) lo = a; if (lo >= i) continue; q.dir = d; q.s = lo; q.e = i + 1; q.conf = i; }   // the leg against it had not ended yet
             if (q.e > i) { double x = d > 0 ? -1e300 : 1e300; for (int a = q.s + 1; a <= i; ++a) { const double y = d > 0 ? E.B[(size_t)a].h : E.B[(size_t)a].l; if (d > 0 ? y > x : y < x) { x = y; q.e = a; } } }
             q.conf = q.conf < 0 ? i : std::min(q.conf, i); const swc::Wave& q0 = V.W[(size_t)j]; const int leg = q0.dir != d ? q0.s : j > 0 ? V.W[(size_t)j - 1].s : -1;   // (2.39.0) the leg into this turn
-            bool fail = false; for (int a = q.s + 1; a <= i; ++a) if (d > 0 ? E.B[(size_t)a].l < E.B[(size_t)q.s].l : E.B[(size_t)a].h > E.B[(size_t)q.s].h) fail = true; if (fail) continue; q.lv = V.sweptBy(q, leg); if (!q.lv.empty() && !swc::cobKey(q).empty()) { org = q.s; lv = swc::cobKey(q); } }
+            bool fail = false; for (int a = q.s + 1; a <= i; ++a) if (d > 0 ? E.B[(size_t)a].l < E.B[(size_t)q.s].l : E.B[(size_t)a].h > E.B[(size_t)q.s].h) fail = true; if (fail) continue; { std::stringstream ss(V.sweptBy(q, leg)); std::string t, o2; while (std::getline(ss, t, '/')) if (t != "PHL" && t != "PHH" && t.size() != 2) o2 += (o2.empty() ? "" : "/") + t; q.lv = o2; }   /* (2.41.0, 09:20 CT "should not be prhh or prhl", "a key level like session overnight daily weekly") nor S1 S2 R1 R2 */ if (!q.lv.empty() && !swc::cobKey(q).empty()) { org = q.s; lv = swc::cobKey(q); } }
         const bool first = org >= 0 && org != turn[d]; int stop = n; for (const auto& z : E.W) if (!z.live && z.dir == d && z.conf > i) stop = std::min(stop, z.conf);   // (2.37.0, Rassul 2026-12-27 05:43 CT) "the cbo has to close above or there needs to be a green bar that closes above in the same wave"
         bool closed = d * (b.c - L) > 0; for (int a = i + 1; a < stop && !closed; ++a) closed = d * (E.B[(size_t)a].c - L) > 0 && d * (E.B[(size_t)a].c - E.B[(size_t)a].o) > 0;
         int dd = 0, dh = 0; swc::dhAt(E, i, dd, dh); const bool cbo = first && closed && (!E.dayGate || dd == d); const int tOrg = org;   // (2.39.0, Rassul 2026-12-28 07:52 CT) the daily chip its way; was: (2.22.0, Rassul 2026-12-25 20:42 CT) the first breakout after a sweep = a CBO / CBD whatever the daily says. was: (2.19.1, 18:48 CT "take it off Boand BD") the daily chip its way: a CBO / CBD only; (2.21.0, 20:23 CT "modify rule 5 to include It's the first breakout after that sweep") without it: a BO / BD
@@ -46,7 +47,7 @@ static std::set<Sig> ref(const swc::Engine& E) {
     return o; }
 int main() {
     setvbuf(stdout, NULL, _IONBF, 0);
-    chk(std::string(swc::VERSION) == "2.40.0", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.41.0", std::string("Price Wave ") + swc::VERSION);
     struct Fx { const char* f; const char* m; double tick; } FX[4] = { { "es3m_align_1211.txt", "ES", 0.25 }, { "eu3m_1216.txt", "EU", 0.00005 }, { "cl3m_1211_1218.txt", "CL", 0.01 }, { "hg3m_1211_1218.txt", "HG", 0.0005 } };
     int nrAll = 0, nDay = 0;
     for (const Fx& fx : FX) { const std::string M = std::string(fx.m) + ": ";

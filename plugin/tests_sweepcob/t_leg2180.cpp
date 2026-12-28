@@ -1,4 +1,5 @@
 // t_leg2180: the rotation chips of 2.18.0 (legWalk): the newest ZigZag leg, "-" until a close confirms it
+#define SWC_CHIP_ZZ 0   // (2.41.0) the rules of 2.18.0 - 2.40.0, no longer on the chart (t_zz2410.cpp tests the chips now)
 #include "SweepCobLogic.h"
 #include "CobBoxLogic.h"
 #include <cstdio>

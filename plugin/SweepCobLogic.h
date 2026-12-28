@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.40.0";   // 2.40.0 (Rassul 2026-12-28 08:07 / 08:09 CT "so its zig zag up ,  there was a close above the dn pivot high  and as the zig zag is continuing up, there is no close below a prior bar low ...", "why is dec 22 and 23 down ?"): the daily chip stays up while the ZigZag is up and no day closes under the prior day's low (a low under the 2 days before no longer makes it "-"); down = the mirror
+static const char* const VERSION = "2.41.0";   // 2.41.0 (Rassul 2026-12-28 09:13 / 09:15 CT "lets simplify the chips.  just look at the rotation to see if it is up or dn", "no other rules,  either the zigzag is up or dn"): the daily, 4-hour and 30-minute chip = the way that chart's ZigZag line goes, nothing else (CHIP_ZZ, legOf): no confirming close, no close through the prior candle, no 2-candle turn, no "-". The daily / 4-hour charts' ZigZag lines keep their colour from the start (legWaveOk). AlignRead 1.9.0 (ALN6). And 09:20 / 09:21 CT "the CBO and CBD should not be prhh or prhl", "it should be either a key level like session overnight daily weekly etc.": a CBO / CBD needs a swept Asia, London, overnight, prior day, prior full session or weekly level (cboLevels)
+// was static const char* const VERSION = "2.40.0";   // 2.40.0 (Rassul 2026-12-28 08:07 / 08:09 CT "so its zig zag up ,  there was a close above the dn pivot high  and as the zig zag is continuing up, there is no close below a prior bar low ...", "why is dec 22 and 23 down ?"): the daily chip stays up while the ZigZag is up and no day closes under the prior day's low (a low under the 2 days before no longer makes it "-"); down = the mirror
 // was static const char* const VERSION = "2.39.0";   // 2.39.0 (Rassul 2026-12-28 07:50 / 07:52 CT "cbo of aisa low is no longer valid because asia low stops were taken by london", "we are going to completely align with the daily rotation ... cbo reuqires daily rotation to also be up"): a CBO / CBD needs the daily chip its way (as the Rly and the Cob) and a level nobody had traded through before the last push into that turn (SWEEP_CLEAN)
 // was static const char* const VERSION = "2.38.0";   // 2.38.0 (Rassul 2026-12-28 07:36 CT, copper's daily candle circled: "the clos below the prior bar low  negatest the rotation up on the chip"): the daily chip - a confirmed up rotation is "-" from a close under the prior day's low (today: a 3-minute close) until a close over the prior day's high; down = the mirror; the 4-hour and 30-minute chips unchanged
 // was static const char* const VERSION = "2.37.0";   // 2.37.0 (Rassul 2026-12-27 21:53 CT "lets now add the buy and sell badges,  if the demand bar closes above vwap , show buy , if it is below vwap , show sell"; 22:38 "lets keep it simple for now.  i'll just try it the way it currently is"): Buy over a green trigger candle that closed above the Session VWAP, Sell under a red one that closed below it (bsSide); no sweep filter
@@ -365,7 +366,7 @@ struct Engine {
     mutable std::shared_ptr<HrCache> hrc;   // (2.13.0) the hourly walk the Cob gate uses, shared by this engine's copies (the live view) so it is walked again only when a closed hour changes
     std::vector<Bar> B; std::vector<klv::Bar> K; std::vector<svl::Cls> cls; cobs::Htf H; std::vector<cobs::HSnap> hs;
     std::map<long, std::map<std::string, double> > L;   // a session's key levels, known from its first RTH bar
-    int d = 0, ext = 0, start = 0; std::vector<Wave> W;
+    int d = 0, ext = 0, start = 0, zzD = 0; std::vector<Wave> W;   // (2.41.0) zzD: liveView only - the way the ZigZag goes with the forming candle (d is 0 there)
     std::vector<signed char> csC;   // (2.0.9) csC[i] = the close vs the prior candle, latched: +1 once a close above the prior high, -1 below the prior low, an inside close keeps it (B.size() entries)
     std::vector<signed char> rotC;   // (2.0.6) rotC[i] = the confirmed 3-bar rotation when candle i CLOSED (+1 up, -1 down, 0 none) - B.size() - 1 entries (the newest candle: rotAt now)
     int rotD = 0, rotS = -1;   // (2.0.4) in a liveView() copy: the confirmed rotation (d / start, which liveView clears) - see rotAt
@@ -1061,6 +1062,16 @@ struct BrkTurn { int org = -1; std::string lv; };
 #define SWC_SWEEP_CLEAN 1
 #endif
 static const bool SWEEP_CLEAN = SWC_SWEEP_CLEAN != 0;
+// (2.41.0, Rassul 2026-12-28 09:20 CT "the CBO and CBD should not be prhh or prhl", 09:21 "it should be either a key level like session overnight daily weekly etc.") the levels whose sweep makes a CBO / CBD: Asia, London,
+// overnight, the prior day, the prior full session, last week and this week. Not the prior hour (PHL / PHH) nor the 3-hour swings (S1 S2 R1 R2): those turns leave a BO / BD. The Cob keeps its own list
+#ifndef SWC_CBO_KEY
+#define SWC_CBO_KEY 1
+#endif
+static const bool CBO_KEY = SWC_CBO_KEY != 0;
+inline std::string cboLevels(const std::string& lv) {
+    static const char* const K[] = { "ONL", "PDL", "PFL", "LonLO", "PWL", "AsiaLO", "CWL", "ONH", "PDH", "PFH", "LonHI", "PWH", "AsiaHI", "CWH" }; if (!CBO_KEY) return lv;
+    std::string o; for (size_t a = 0; a <= lv.size();) { size_t b = lv.find('/', a); if (b == std::string::npos) b = lv.size(); const std::string t = lv.substr(a, b - a); a = b + 1; for (const char* k : K) if (t == k) { o += (o.empty() ? "" : "/") + t; break; } }
+    return o; }
 inline BrkTurn brkTurn(const Engine& V, size_t k, int d, int i) {
     BrkTurn o; if (i < 1 || i >= (int)V.B.size()) return o;
     for (size_t j = k; j < V.W.size() && V.W[j].s < i; ++j) { Wave q = V.W[j]; if (q.s < 0) continue; const int leg = q.dir != d ? q.s : j > 0 ? V.W[j - 1].s : -1;
@@ -1070,7 +1081,7 @@ inline BrkTurn brkTurn(const Engine& V, size_t k, int d, int i) {
         if (q.e > i) { q.e = q.s + 1; for (int x = q.s + 2; x <= i; ++x) if (d > 0 ? V.B[(size_t)x].h > V.B[(size_t)q.e].h : V.B[(size_t)x].l < V.B[(size_t)q.e].l) q.e = x; }
         if (q.conf < 0 || q.conf > i) q.conf = i;
         if (SWEEP_CLEAN) { bool past = false; for (int x = q.s + 1; x <= i && !past; ++x) past = d > 0 ? V.B[(size_t)x].l < V.B[(size_t)q.s].l : V.B[(size_t)x].h > V.B[(size_t)q.s].h; if (past) continue; }   // the sweep's extreme was taken out: that sweep failed; (review) an earlier turn whose own extreme still stands keeps its place
-        q.lv = V.sweptBy(q, SWEEP_CLEAN ? leg : -1); if (q.lv.empty()) continue; const std::string nm = cobKey(q); if (!nm.empty()) { o.org = q.s; o.lv = nm; } }
+        q.lv = cboLevels(V.sweptBy(q, SWEEP_CLEAN ? leg : -1)); if (q.lv.empty()) continue; const std::string nm = cobKey(q); if (!nm.empty()) { o.org = q.s; o.lv = nm; } }
     return o; }
 inline Engine liveView(const Engine& E, const Bar* form);
 // E = the closed candles, V = their live view (its waves; none = made here)
@@ -1548,6 +1559,7 @@ inline void cobHtfFilter(Engine& T, int lastClosed) {
 inline Engine liveView(const Engine& E, const Bar* form) {
     Engine T = E; const size_t nW = E.W.size();
     if (form) T.addBar(*form);
+    T.zzD = T.d != 0 ? T.d : E.zzD;   // (2.41.0) a view of a view keeps it
     const int n = (int)T.B.size();
     if (T.d != 0 && T.start >= 0 && T.ext > T.start && T.ext < n) {
         const int d = T.d, s = T.start, x = T.ext;
@@ -1591,6 +1603,11 @@ struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; s
     std::function<bool(long long, int)> gateC; };   // (2.0.4) the Cob gate (the daily colour alone): a Cob and everything that hangs off it; empty = gate   // (2.0.0) the rotations-in-sync gate: gate(candle END time, +1 bullish / -1 bearish) false = the signal is not drawn; empty = no gate   // (1.47.0) the host's order-flow letters of a bar for a bullish (true) / bearish turn: footprint A E T D + the nightly's K P I H B   // (1.5.0) pixel boxes other indicators already drew (SignalBoard L / Z / K): our labels and badges go past them
 static const unsigned C_STP = 0x00FACC15;   // (1.44.0) the Stp badge yellow
 static const bool SHOW_STP = false;    // (1.96.0, Rassul 2026-12-14 10:37 CT "remove these stp badges") the Stp badge at the Rly / Cob origin is not drawn
+#ifndef SWC_CHIP_ZZ
+#define SWC_CHIP_ZZ 1      // t_leg2180.cpp sets 0: it tests the rules of 2.18.0 - 2.40.0
+#endif
+static const bool CHIP_ZZ = SWC_CHIP_ZZ != 0;   // (2.41.0, Rassul 2026-12-28 09:15 CT "no other rules,  either the zigzag is up or dn") a chip = the ZigZag's direction, the forming candle's high / low in it; the rules at legOf are not used
+static const unsigned C_MA_GREY = 0x009CA3AF;
 static const unsigned C_RLY = 0x003B82F6;   // (1.4.0) the Rly blue (as his HHRly mark)
 static const unsigned C_TGT = 0x004A8CFF;   // (2.28.0) the target lines' blue
 static const unsigned C_TLPOC = 0x00A78BFA;   // (1.90.0) the TLpoc purple (the Liquidity column's LPoc violet)
@@ -1908,7 +1925,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
     auto px = [&](int i, bool hi) { return hi ? E.B[(size_t)i].h : E.B[(size_t)i].l; };
     for (const Wave& w : E.W) {
         if (w.e < v.first - 1 || w.s > v.last + 1) continue;
-        Prim p; p.k = 2; p.col = w.dir > 0 ? C_UP : C_DN; p.dash = w.live;
+        Prim p; p.k = 2; p.col = CHIP_ZZ && E.htf() && w.live && w.dir != E.zzD ? C_MA_GREY : w.dir > 0 ? C_UP : C_DN; p.dash = w.live;   // (2.41.0) the 3h / 4h chart as the daily: gray until the ZigZag turns, so its coloured line and the 4-hour chip agree
         p.x0 = (int)std::lround(v.X(w.s)); p.y0 = (int)std::lround(v.Y(px(w.s, w.dir < 0)));
         p.x1 = (int)std::lround(v.X(w.e)); p.y1 = (int)std::lround(v.Y(px(w.e, w.dir > 0)));
         P.push_back(p);
@@ -2918,7 +2935,7 @@ inline bool clipX(Prim& p, int xl, int xr)
 // wave is down and it closed below (down), grey = the close is against its wave (the wave is stalling) or no wave yet. (2.0.4) The wave = the
 // confirmed 3-bar rotation (rotAt) - the provisional opposite leg the ZigZag draws does not count. (2.0.6) Each candle keeps the colour it had AT ITS
 // CLOSE (Engine::rotC): a later confirmed reversal no longer recolours the candles after its pivot; a close within half a tick of the MA counts with the wave.
-static const int MA_N = 3; static const unsigned C_MA_GREY = 0x009CA3AF;
+static const int MA_N = 3;
 // (2.0.6, Rassul 13:27 CT "and this should be green": CL Mon 12/14 2 AM closed 77.73, the MA 77.733) +1 above / -1 below / 0 = within half a tick
 // (the MA of 3 closes moves in thirds of a tick: a close a third of a tick under it is AT it)
 inline int maSide(double c, double m, double tick) { const double h = 0.5 * (tick > 0 ? tick : 0.25); return c > m + h ? 1 : c < m - h ? -1 : 0; }
@@ -3005,6 +3022,7 @@ inline bool legNeg(const std::vector<Bar>& B, const Bar* f, int p, int dir) {
 static const bool LEG_NEG = true;   // (2.38.0) the daily: the rule 3 above
 inline Leg legOf(const std::vector<Bar>& B, const Zz& z0, const Bar* f, bool day) {
     Leg L; const int nc = (int)B.size(); if (nc < 2) return L; Zz z = z0; if (f) zzStep(B, *f, z);
+    if (CHIP_ZZ) { L.p = z.start; L.dir = z.d; L.conf = true; return L; }   // (2.41.0)
     const int last = f ? nc : nc - 1; L.p = z.start; L.dir = z.d;
     if (z.ext < last) for (int k = z.ext + 1; k <= last; ++k) if (legTurn(B, f, k, -z.d)) { L.p = z.ext; L.dir = -z.d; break; }
     L.conf = legConf(B, L.p, L.dir, nc - 1);
@@ -3057,7 +3075,7 @@ inline int legLast(const Engine& E, const Bar* f = nullptr) {
     std::vector<Bar> B = E.B; zzStep(B, *f, z); B.push_back(*f); return legOf(B, z, nullptr, E.perSec >= 86400).col(); }
 // a ZigZag wave drawn in its colour only once it is confirmed (T = the live view, nC = its closed candles)
 inline bool legWaveOk(const Engine& T, const Wave& w, int nC) {
-    const int n = (int)T.B.size(); if (w.s < 0 || w.e <= w.s || w.e >= n) return false; if (!legConf(T.B, w.s, w.dir, std::min(nC - 1, w.live ? n - 1 : w.conf - 1))) return false;
+    const int n = (int)T.B.size(); if (w.s < 0 || w.e <= w.s || w.e >= n) return false; if (CHIP_ZZ) return !(w.live && w.dir != T.zzD);   /* (2.41.0) the newest coloured line goes the chip's way; the counter move after it is gray until the ZigZag turns */ if (!legConf(T.B, w.s, w.dir, std::min(nC - 1, w.live ? n - 1 : w.conf - 1))) return false;
     if (!w.live) return true; bool turn = false; for (int k = w.s + 1; k < n && !turn; ++k) turn = legTurn(T.B, nullptr, k, w.dir); return turn; }
 // (1.99.7, Rassul 2026-12-15 17:10 CT "I think we first need alignment with the daily and the 3 hr .. i want a basic price wave indicator with
 // zigzag and 3ma for the daily too .. similar to the 3 hr"; 17:12 his choices "ZigZag + 3-MA only (Recommended)", "Yes, a line in the RS box";

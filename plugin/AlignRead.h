@@ -26,7 +26,8 @@
 #include <vector>
 
 namespace aln {
-static const char* const VERSION = "1.8.0";   // 1.8.0 (Price Wave 2.40.0, Rassul 2026-12-28 07:36 / 08:07 CT) the daily chip's rule changed: ALN5 history, the kept colours start again
+static const char* const VERSION = "1.9.0";   // 1.9.0 (Price Wave 2.41.0, Rassul 2026-12-28 09:15 CT "either the zigzag is up or dn") the chips' rule changed: ALN6 history, the kept colours start again
+// was static const char* const VERSION = "1.8.0";   // 1.8.0 (Price Wave 2.40.0, Rassul 2026-12-28 07:36 / 08:07 CT) the daily chip's rule changed: ALN5 history, the kept colours start again
 // was static const char* const VERSION = "1.7.0";   // 1.7.0 (Price Wave 2.20.0, Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h"): the H timeline (its colours, keys and overrides) = 4-HOUR candles from the 5 PM session start (HTF_P); was 3 hours; ALN4 history
 // was static const char* const VERSION = "1.6.0";   // 1.6.0 (Price Wave 2.18.0, Rassul 2026-12-24 10:59-11:03 CT "there needs to be a close above the dnpivot high ...", "the chip for the dly will just be \"-\""): OD / OH may hold several changes of a period (the newest one counts), a change to "-" (0) too; ALN3 history
 // was static const char* const VERSION = "1.5.0";   // 1.5.0 (Price Wave 2.3.2, Rassul 2026-12-17 09:31-09:32 CT "lets limit this just to the 3 hr"): show() = the 3-hour colour alone (Rly, BO / BD and their pullback tests / R); showD (the Cob gate) unchanged
@@ -144,7 +145,7 @@ struct Hist {
 // the file a chart keeps the USED colours in (the own walk's are worked out again): "ALN2 <MKT>" (1.4.0; "ALN1" = the 3-MA colours, no longer read), "D|k:v,...", "H|k:v,...", "PD|k,..." and
 // "PH|k,..." (the keys whose colour came from a post); at most 2000 each, all locked when loaded
 inline std::string histText(const std::string& mkt, const Hist& D, const Hist& H) {
-    std::string o = "ALN5 " + mkt;   /* (1.8.0) ALN5: the daily rule of Price Wave 2.38.0 - 2.40.0 - an older file is not read */ char b[64];   // (1.7.0) ALN4: 4-hour keys   // (1.6.0) ALN3: the daily chip of Price Wave 2.18.0 (the ZigZag leg and its close) - an older file is not read   // (1.4.0 review M1) ALN2: the prior-candle colours (Price Wave 2.0.9) - an ALN1 file (3-MA colours) is not read: the history starts again
+    std::string o = "ALN6 " + mkt;   /* (1.9.0) ALN6: the ZigZag alone, Price Wave 2.41.0; (1.8.0) ALN5: the daily rule of Price Wave 2.38.0 - 2.40.0 - an older file is not read */ char b[64];   // (1.7.0) ALN4: 4-hour keys   // (1.6.0) ALN3: the daily chip of Price Wave 2.18.0 (the ZigZag leg and its close) - an older file is not read   // (1.4.0 review M1) ALN2: the prior-candle colours (Price Wave 2.0.9) - an ALN1 file (3-MA colours) is not read: the history starts again
     auto put = [&](const Hist& X, const char* tag) { o += "\n"; o += tag; size_t i = 0, skip = X.lock.size() > 2000 ? X.lock.size() - 2000 : 0;
         for (const long long k : X.lock) { if (skip) { --skip; continue; } const auto it = X.v.find(k); if (it == X.v.end()) continue; std::snprintf(b, sizeof b, "%s%lld:%d", i++ ? "," : "", k, it->second); o += b; } };
     auto keys = [&](const Hist& X, const char* tag) { o += "\n"; o += tag; size_t i = 0, skip = X.post.size() > 2000 ? X.post.size() - 2000 : 0;
@@ -165,7 +166,7 @@ inline bool keyList(const std::string& s, std::vector<long long>& K) {
 inline bool histParse(const std::string& txt, const std::string& mkt, Hist& D, Hist& H) {
     D.clear(); H.clear(); if (txt.size() > 65536) return false;
     std::vector<std::string> ln; size_t p = 0; while (p < txt.size() && ln.size() < 6) { size_t q = txt.find('\n', p); if (q == std::string::npos) q = txt.size(); std::string l = txt.substr(p, q - p); if (!l.empty() && l.back() == '\r') l.pop_back(); ln.push_back(l); p = q + 1; }
-    if (ln.size() < 5 || ln[0] != "ALN5 " + mkt || ln[1].rfind("D|", 0) != 0 || ln[2].rfind("H|", 0) != 0 || ln[3].rfind("PD|", 0) != 0 || ln[4].rfind("PH|", 0) != 0) return false;
+    if (ln.size() < 5 || ln[0] != "ALN6 " + mkt || ln[1].rfind("D|", 0) != 0 || ln[2].rfind("H|", 0) != 0 || ln[3].rfind("PD|", 0) != 0 || ln[4].rfind("PH|", 0) != 0) return false;
     std::vector<std::pair<long long, int> > a, c; std::vector<long long> pa, pc;
     if (!list(ln[1].substr(2), a) || !list(ln[2].substr(2), c) || !keyList(ln[3].substr(3), pa) || !keyList(ln[4].substr(3), pc)) return false;
     Hist d, h; for (const auto& x : a) { d.v[x.first] = x.second; d.lock.insert(x.first); } for (const auto& x : c) { h.v[x.first] = x.second; h.lock.insert(x.first); }
