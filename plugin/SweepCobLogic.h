@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.36.0";   // 2.36.0 (Rassul 2026-12-27 21:32 CT "then lets add above a mid range close"): the trigger dot - RangeRLogic 1.9.0, the close past the middle of the candle
+static const char* const VERSION = "2.37.0";   // 2.37.0 (Rassul 2026-12-27 21:53 CT "lets now add the buy and sell badges,  if the demand bar closes above vwap , show buy , if it is below vwap , show sell"; 22:38 "lets keep it simple for now.  i'll just try it the way it currently is"): Buy over a green trigger candle that closed above the Session VWAP, Sell under a red one that closed below it (bsSide); no sweep filter
+// was static const char* const VERSION = "2.36.0";   // 2.36.0 (Rassul 2026-12-27 21:32 CT "then lets add above a mid range close"): the trigger dot - RangeRLogic 1.9.0, the close past the middle of the candle
 // was static const char* const VERSION = "2.35.0";   // 2.35.0 (Rassul 2026-12-27 10:04 CT, crude Dec 23 evening "i see a lot of breakdown waves but no purple lines") blockWaves: the BO / BD waves of the last 5 sessions keep their POC and LPoc lines (they went when the next RTH session opened; only Rlys / Cobs stayed)
 // was static const char* const VERSION = "2.34.0";   // 2.34.0 (Rassul 2026-12-27 05:48 CT "below the rs box , dynamically a warning line", 05:54 "yes") the warning line (WarnLine.h) on the 3-minute price chart; nothing changed in this file
 // was static const char* const VERSION = "2.33.0";   // 2.33.0 (Rassul 2026-12-27 05:43 CT "add a rule for the cbo for there to be a close above the breakout level in the same wave ... the cbo has to close above or there needs to be a green bar that closes above in the same wave"): CBO_CLOSE
@@ -1889,6 +1890,8 @@ inline std::string brkLevel(const Engine& E, const BrkSig& g) {
 }
 // the badge's line 2: a CBO / CBD names the key level swept at the turn, a BO / BD the level it broke (brkLevel), else "Swing" (2.13.3 - 2.15.3: the swept level first on every BO / BD)
 inline std::string brkLabel(const Engine& E0, const BrkSig& g) { return g.cbo && !g.swept.empty() ? g.swept : brkLevel(E0, g); }
+// (2.37.0) +1 Buy / -1 Sell / 0: candle i is a trigger (Engine::rr) and closed on its side of the Session VWAP as it stood at that close (0 = no VWAP yet)
+inline int bsSide(const Engine& E, int i) { const int d = E.rr.rAt(i); if (!d || i < 0 || i >= (int)E.B.size() || i >= (int)E.VW.size()) return 0; const double w = E.VW[(size_t)i], c = E.B[(size_t)i].c; return w > 0 && (d > 0 ? c > w : c < w) ? d : 0; }
 inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* form, const Engine* view = nullptr) {
     std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || E0.B.size() < 2) return P;
     Engine own; if (!view) { own = liveView(E0, form); view = &own; } const Engine& E = *view;   // (1.3.0) the live view: a provisional leg is dashed and repaints
@@ -2097,6 +2100,18 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             Prim g1; g1.k = 1; g1.s = l1; g1.col = 0x00000000; g1.x0 = f.x0; g1.x1 = f.x1; g1.ctr = true; g1.y0 = f.y0; g1.y1 = f.y0 + v.textH; g1.bar = i; bLetters.push_back(g1);
             Prim g2; g2.k = 1; g2.s = l2; g2.col = 0x00FFFFFF; g2.plain = true; g2.sub2 = true; g2.x0 = f.x0; g2.x1 = f.x1; g2.ctr = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y0 + 2 * v.textH - ROW2_CUT; g2.bar = i; bLetters.push_back(g2);
             Prim g3 = g2; g3.s = l3; g3.y0 = g2.y1; g3.y1 = f.y1; bLetters.push_back(g3); } }   // (2.13.2) line 3: the Thrust
+    // (2.37.0) THE BUY / SELL BADGE (Rassul 2026-12-27 21:53 CT "lets now add the buy and sell badges,  if the demand bar closes above vwap , show buy , if it is below vwap , show sell"): a trigger
+    // dot's candle that closed on its side of the Session VWAP - green over it = "Buy" over the candle, red under it = "Sell" under it; pushed out until clear of every other mark. The dot stays.
+    if (!v.htf && E.rrGate && E.rr.ds) for (int i = std::max(0, v.first); i <= v.last && i < (int)E0.B.size() && i < (int)E.B.size(); ++i) { const int d = bsSide(E, i); if (!d) continue;
+        const Bar& b = E.B[(size_t)i]; const std::string l = d > 0 ? "Buy" : "Sell"; const int bw2 = v.textW(l) + BADGE_PAD, xc = (int)std::lround(v.X(i)), bh = v.textH; Prim f; f.k = 0; f.col = d > 0 ? C_UP : C_DN; f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = i;
+        int y = d > 0 ? (int)std::lround(v.Y(b.h)) - 3 - bh : (int)std::lround(v.Y(b.l)) + 3; bool ok = false;
+        for (int tries = 0; tries < 60 && !ok; ++tries, y += d > 0 ? -3 : 3) { f.y0 = y; f.y1 = y + bh; if (f.y0 < v.t || f.y1 > v.b || f.x0 < v.l || f.x1 > std::min(v.r, v.lastX + bw2 / 2)) break;
+            Prim q0 = f; q0.y0 -= 2; q0.y1 += 2; bool hit = false;   // 2 px of air to the next mark
+            for (const std::vector<Prim>* L : std::initializer_list<const std::vector<Prim>*>{ &tx, &badges, &bBoxes, &v.keep }) { if (hit) break; for (const Prim& q : *L) if (hits(q0, q)) { hit = true; break; } }
+            for (int z = std::max(0, i - 6); !hit && z <= i + 6 && z < (int)E.B.size(); ++z) { if (z == i || v.X(z) + v.bw / 2 < f.x0 || v.X(z) - v.bw / 2 > f.x1) continue; if (v.Y(E.B[(size_t)z].h) <= f.y1 && v.Y(E.B[(size_t)z].l) >= f.y0) hit = true; }   // not over a neighbour's candle
+            if (!hit) ok = true; }
+        if (!ok) continue;
+        bBoxes.push_back(f); Prim g; g.k = 1; g.s = l; g.col = 0x00000000; g.x0 = f.x0; g.x1 = f.x1; g.ctr = true; g.y0 = f.y0; g.y1 = f.y1; g.bar = i; bLetters.push_back(g); }
     // (1.44.0) the Stp badge: the latest Rly / Cob of each side, at its origin (the other end of the wave from the Rly badge), "Stp" over the
     // stop = 1 tick past the origin; compact (two small rows, tight box); pushed away from the origin until clear of every other mark
     // (1.96.0, Rassul 2026-12-14 10:37 CT "remove these stp badges") not drawn: SHOW_STP false
