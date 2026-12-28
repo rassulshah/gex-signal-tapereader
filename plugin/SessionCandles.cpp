@@ -1,7 +1,9 @@
 /********************************************************************************
  *  SessionCandles.cpp  --  Investor/RT RTX extension  lsSessionCandles  "Session Candles"  1.7.0  (2026-12-27)
- *  gex-build reads the version from this line:  p->setVersion("1.8.0")
+ *  gex-build reads the version from this line:  p->setVersion("1.9.0")
  *
+ *  1.9.0 (Rassul 2026-12-28 11:42 CT "lets simplify the session charts, remove the liquidity targets", 12:00 "yes"): no Target box at the top, no orange
+ *  Target line, no lots at the session highs / lows; the candles use the room the box had. The bridge's lines: APoc / LnPoc / DPoc and the LPoc only.
  *  1.7.0 (Rassul 2026-12-27 11:52-12:43 CT, mockup crude_liquidity_amount_on_top.html): THE LIQUIDITY LINES - the big stacks of resting orders near today's
  *  key levels as purple lines across the session's candles, all from the prior day's end, the level's name touching the start and the lots on top of the
  *  line ("ALO", "39"); swept = a white dot on the candle that reached it, pulled = an X, still resting = to the last candle. Worked out by the bridge from the
@@ -505,7 +507,7 @@ int SSN_CLASS::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
               if (S->xhOk) { const int y = (int)getVerticalDrawPosition((float)xp);
                   if (y > pane.top && y < pane.bottom) { setPen((COLOR)ssn::mix(ssn::C_TEXT, ssn::C_BACK, 0.45), 1, P_SOLID);
                       PNT a; a.h = ssnC(pane.left); a.v = ssnC(y); a.setDrawPosition(); PNT b; b.h = ssnC(pane.right); b.v = ssnC(y); b.drawLineTo();
-                      tag(xp, 0x00475569); } } } } S->place = P.empty() ? std::string("pane too small / no sessions") : std::string("own pane, ") + (S->timeMode ? "time axis, right margin " + std::to_string(S->margin) + " px" : std::string("columns (no visible candles from IRT)")) + (bx.ok ? ", read top centre " + std::to_string(bx.l) + "-" + std::to_string(bx.r) : std::string(", no read (") + (S->R.ok ? "no room" : S->R.why) + ")");
+                      tag(xp, 0x00475569); } } } } S->place = P.empty() ? std::string("pane too small / no sessions") : std::string("own pane, ") + (S->timeMode ? "time axis, right margin " + std::to_string(S->margin) + " px" : std::string("columns (no visible candles from IRT)")) + (!ssn::READ_ON ? std::string(", no read box (1.9.0)") : bx.ok ? ", read top centre " + std::to_string(bx.l) + "-" + std::to_string(bx.r) : std::string(", no read (") + (S->R.ok ? "no room" : S->R.why) + ")");
     } catch (...) {}
     return RTX_OK;
 }
@@ -516,6 +518,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE | INSTRUMENT_SCALE);   // its own pane, draws itself; no settings; (1.3.0) the mouse for the crosshair (never used up); (1.3.2) the instrument's price scale: IRT's linked price line from his other charts
     p->setExtendedFlags(DRAW_IN_SCALE);                 // (1.3.1, Rassul 09:11 "i dont see the current price on the y axis") the price tags in the axis: an EXTENDED flag (1.3.0 put it in setFlags, where bit 4 is "array 4 is a signal")
     p->setDescription("LRA Session Candles v1.4.0 - its own pane under an intraday chart: one candle per session, over its own candles (Asia 5 PM - 2 AM, London 2 AM - the RTH open, Day the RTH), the last 5 trading days; A / L / D inside, the name and the Day's date under it; above a candle the earlier sessions whose high it went past (DH>LH, a second one under it), below it the lows (DL<LL); from the prior day only PDH / PDL; Stops = a high / low no later session has taken yet; at its top centre the Cob levels read: the nearest level that still has its stops above and below price, with the big orders resting at it and out to 0.2 ADR beyond it, measured as the Liquidity column's level rows (Light / Moderate / Heavy / Very Heavy by the biggest box's last-hour ratio), and filled / pulled lots (from the Liquidity column 1.9.0+ on the same chart). No settings.");
-    p->setVersion("1.8.0");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
+    p->setVersion("1.9.0");   // = ssn::VERSION (gex-build reads SessionCandles.cpp's line 2)
     return p;
 }

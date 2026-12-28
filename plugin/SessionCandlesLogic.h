@@ -35,7 +35,13 @@
 #include <vector>
 
 namespace ssn {
-static const char* const VERSION = "1.8.0";   // 1.8.0 (Rassul 2026-12-27 18:14 CT, Nasdaq "this aisa low swept more nthan pdl": 28,053.50 went under PDL 28,185.25, Thursday's London low 28,143.25 and Asia low 28,057.75) ASIA looks at all
+#ifndef SSN_READ
+#define SSN_READ 0      // the tests of 1.0.0 - 1.8.0 set 1
+#endif
+static const bool READ_ON = SSN_READ != 0;   // (1.9.0) the Target box at the top, its orange line and zone, the lots at the session highs / lows
+static const char* const VERSION = "1.9.0";   // 1.9.0 (Rassul 2026-12-28 11:42 CT "lets simplify the session charts, remove the liquidity targets", 12:00 "yes" to the Target box and its orange line): no read box, no Target line, no lots
+// at the highs / lows, and no room kept above the candles for the box; the last price's line stays (READ_ON)
+// was static const char* const VERSION = "1.8.0";   // 1.8.0 (Rassul 2026-12-27 18:14 CT, Nasdaq "this aisa low swept more nthan pdl": 28,053.50 went under PDL 28,185.25, Thursday's London low 28,143.25 and Asia low 28,057.75) ASIA looks at all
 //   three sessions of the day before: its label names PDL / LLO / ALO (PDH / LHI / AHI), up to 3 lines, and while it is the newest session they are Cob levels too. London and the Day are unchanged (from the day before only PDH / PDL)
 // was static const char* const VERSION = "1.7.1";   // 1.7.1 (Rassul 2026-12-27 17:49 CT "when i move the chart , sometimes i get all of these levels"): lines of sessions left of the view are no longer drawn on empty hours (LiqLines.h outOfView)
 // was static const char* const VERSION = "1.7.0";   // 1.7.0 (Rassul 2026-12-27 11:53 CT "The session charts should show it like that too to make it obvious liquidity at Asia low", 12:19 "this looks good", 12:43 the name touches the line, the amount on top): the liquidity lines (LiqLines.h, worked out by the bridge) across today's candles, under the texts; with them the old liquidity words / zones are not drawn (they said the same); the right-margin code of 1.6.0 is gone (IRT refuses it, he sets 250 by hand)
@@ -375,7 +381,7 @@ inline int shownFrom(const std::vector<Sess>& S, int paneW) {
 struct Range { double lo = 0, hi = 0; bool ok = false; };
 static const int PAD_TOP = 4 * LINE_H + 10, PAD_BOT = 4 * LINE_H + 2 * LINE_H + 14,   /* (1.4.0) + a line: the liquidity takes 2 where Stops took 1 */ READ_H = 3 * (LINE_H + 3) + 8, READ_PAD = READ_H + 8;   // READ_PAD: the read box above the candles
 inline Range rangeOf(const std::vector<Sess>& S, int from, int paneH, bool withRead = true) {
-    const int padTop = PAD_TOP + (withRead ? READ_PAD : 0);
+    const int padTop = PAD_TOP + (READ_ON && withRead ? READ_PAD : 0);
     if (paneH < padTop + PAD_BOT + 120) paneH = padTop + PAD_BOT + 240;   // (1.3.0) a pane not measured yet (or tiny): never a range many times the candles
     Range g; double lo = 1e300, hi = -1e300; for (size_t i = (size_t)std::max(0, from); i < S.size(); ++i) { lo = std::min(lo, S[i].l); hi = std::max(hi, S[i].h); }
     if (!(hi >= lo) || !std::isfinite(lo) || !std::isfinite(hi)) return g;
@@ -424,7 +430,7 @@ template <class TW> inline std::vector<Prim> layout(const std::vector<Sess>& S, 
     // (1.3.1) on the time axis the zones go in the chart's right margin (right of the last candle): they need 110 px of it
     if (ax && R && R->ok) {
         const int zx0 = gx1[(size_t)(n - 1)] + (tx ? 10 : 14), zx1 = v.r - 6; const bool room = ch->zones && !ch->liq && zx1 - zx0 >= 110;
-        for (int side = 0; side < 2; ++side) { const Lvl* lv = side == 0 ? R->up : R->dn; if (!lv) continue;
+        if (READ_ON) for (int side = 0; side < 2; ++side) { const Lvl* lv = side == 0 ? R->up : R->dn; if (!lv) continue;
             if (R->dir > 0 ? side != 0 : R->dir < 0 ? side != 1 : false) continue;   /* (1.4.0) with a Target: its line and zone only */
             const Liq& L = side == 0 ? R->upL : R->dnL; const bool above = side == 0;
             int src = -1; for (int j = 0; j < n; ++j) if (S[(size_t)idx[(size_t)j]].t1 == lv->from) { src = j; break; }
@@ -478,13 +484,13 @@ template <class TW> inline std::vector<Prim> layout(const std::vector<Sess>& S, 
                 // (bids green under a low, offers red over a high); nothing resting = "no big bids"; no post / beyond the book / scrolled back = "Stops"
                 // (1.5.0, Rassul 18:38 "didnt we agree to have tha actual liquidity ... instead of saying stops") the label from beyondLabel: "beyond book"
                 // where the book does not reach, nothing without a book (never "Stops")
-                const Liq* lq = nullptr; if (R && !(ch && ch->liq)) { const auto it = R->sesL.find(sesKey(s.t1, hi)); if (it != R->sesL.end()) lq = &it->second; }
+                const Liq* lq = nullptr; if (READ_ON && R && !(ch && ch->liq)) { const auto it = R->sesL.find(sesKey(s.t1, hi)); if (it != R->sesL.end()) lq = &it->second; }
                 const std::vector<LabelLine> L2 = beyondLabel(lq, hi);
                 const int nl = (int)L2.size();
                 for (int k = 0; k < nl; ++k) { const int yTop = hi ? edge - (n2 + nl - k) * LINE_H : edge + (n2 + k) * LINE_H; text(L2[(size_t)k].s, x, yTop, L2[(size_t)k].col, L2[(size_t)k].bold, true, 1); } } } }
     if (ch) P.insert(P.end(), ch->under.begin(), ch->under.end());   // (1.7.0) the liquidity lines: over the candles, under the texts and the read box
     // the Cob levels read: top centre over the candles in view (the band above them is kept free for it)
-    Box bx; if (R && R->ok) { const int c = (std::max(v.l, gx0[0]) + std::min(v.r, gx1[(size_t)(n - 1)])) / 2; bx = readBox(*R, mkt, c, v.t + 3, v.l + 2, v.r - 2, v.dec, textW); if (!(bx.ok && bx.b <= v.b)) { Read S0 = *R; S0.upL = S0.dnL = Liq(); bx = readBox(S0, mkt, c, v.t + 3, v.l + 2, v.r - 2, v.dec, textW); }   /* (1.6.0) a narrow window: the levels without the liquidity words (the zone has them) - was no box at all */ if (!(bx.ok && bx.b <= v.b)) bx = Box(); }
+    Box bx; if (READ_ON && R && R->ok) { const int c = (std::max(v.l, gx0[0]) + std::min(v.r, gx1[(size_t)(n - 1)])) / 2; bx = readBox(*R, mkt, c, v.t + 3, v.l + 2, v.r - 2, v.dec, textW); if (!(bx.ok && bx.b <= v.b)) { Read S0 = *R; S0.upL = S0.dnL = Liq(); bx = readBox(S0, mkt, c, v.t + 3, v.l + 2, v.r - 2, v.dec, textW); }   /* (1.6.0) a narrow window: the levels without the liquidity words (the zone has them) - was no box at all */ if (!(bx.ok && bx.b <= v.b)) bx = Box(); }
     // (1.3.1) texts last, by priority (letters and the zones' words, Stops, the levels taken, the names, the dates): a text that leaves the pane,
     // or would sit over a text already placed, over another candle or under the read box, is not drawn (zoomed out: the dates go first)
     std::stable_sort(T.begin(), T.end(), [](const Prim& a, const Prim& b) { return a.pri < b.pri; });
