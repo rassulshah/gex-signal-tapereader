@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.48.0";   // 2.48.0 (Rassul 2026-12-28 14:57 CT "yes"): sweeps count for a CBO / CBD until 4:00 PM on every market, not only to the day session's end (SWEEP_TO4)
+static const char* const VERSION = "2.49.0";   // 2.49.0 (Rassul 2026-12-28 15:59 CT "update the block profile only when the distance ration is 1 or more"): blockDr
+// was static const char* const VERSION = "2.48.0";   // 2.48.0 (Rassul 2026-12-28 14:57 CT "yes"): sweeps count for a CBO / CBD until 4:00 PM on every market, not only to the day session's end (SWEEP_TO4)
 // was static const char* const VERSION = "2.47.0";   // 2.47.0 (Rassul 2026-12-28 13:55 / 13:58 CT): a CBO / CBD after every new low / high past a key level, not only the first one (SWEEP_ONCE false); 14:03 "would only count if it was a completed close": the chips' dash only by a finished candle's close (NEG_LIVE false)
 // was static const char* const VERSION = "2.46.0";   // 2.46.0 (Rassul 2026-12-28 12:15 CT "lets limit to 2 signals in the signal line - cbo and rly"): the Signal row shows no Cob (CobBoxLogic 1.29.0); the chart's badges are unchanged
 // was static const char* const VERSION = "2.45.0";   // 2.45.0 (Rassul 2026-12-28 11:12 CT "lets go back to the chips ,  the up chip cannot have a close below a prior bar low  even if the rotation is up so in this case it can be a gray dash
@@ -2717,6 +2718,12 @@ inline bool bigWave(const Engine& D, size_t k) {
     const double size = w.dir > 0 ? D.B[(size_t)w.e].h - D.B[(size_t)w.s].l : D.B[(size_t)w.s].h - D.B[(size_t)w.e].l;
     return std::isfinite(tr) && tr > 0 && std::isfinite(size) && size > RLY_TR_X * tr;
 }
+// (2.49.0, Rassul 2026-12-28 15:59 CT "update the block profile only when the distance ration is 1 or more") a wave gets its block profile (and the POC / LPoc / T1 / T2 lines that belong to it) only at a distance ratio of 1.0 or more, as printed on
+// the ZigZag; a wave under it leaves the profiles there are. A forming wave gets it once it reaches 1.0. Every chart. The Rly (1.0x+) and the Cob (1.8x+) on the 3-minute chart have it by their own rules: this is for the BO / BD waves
+#ifndef SWC_WB_DR
+#define SWC_WB_DR 1
+#endif
+inline bool blockDr(const Wave& w) { return !SWC_WB_DR || (std::isfinite(w.dr) && std::round(w.dr * 10 + 1e-7) >= 10); }
 inline std::vector<int> blockWaves(const Engine& D, int cap = -1)
 {   // wave indices, oldest first: the newest 12 Rlys / Cobs (3-minute: since the last RTH open; 3-hour: any day) and (1.99.0, 3-hour) the waves
     // over 3 ATR (bigWave) in the slots the Rlys / Cobs leave free - a big wave never pushes a Rly / Cob's profile out
@@ -2730,7 +2737,7 @@ inline std::vector<int> blockWaves(const Engine& D, int cap = -1)
     // (2.2.0 review M1) the BO / BD waves take only the slots the Rlys / Cobs leave free (as the 3-hour big waves) - they never push a Rly / Cob out
     const bool ltf = !D.htf(); auto isMain = [](const Wave& w) { return w.rly || w.cob; };
     for (int k = (int)D.W.size() - 1; k >= 0 && (int)cand.size() < cap * 4; --k) { const Wave& w = D.W[(size_t)k];
-        if (!(isMain(w) || (ltf && w.bko) || bigWave(D, (size_t)k)) || w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size()) continue;   // (1.99.0) 3-hour: + every wave over 3 ATR   // (1.69.1, Rassul 20:21 "start drawing as soon at the rly starts to qualify") the forming / provisional wave too (was: not live)
+        if (!(isMain(w) || (ltf && w.bko) || bigWave(D, (size_t)k)) || !blockDr(w) || w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size()) continue;   // (1.99.0) 3-hour: + every wave over 3 ATR   // (1.69.1, Rassul 20:21 "start drawing as soon at the rly starts to qualify") the forming / provisional wave too (was: not live)
         if (D.B[(size_t)w.s].t <= cut) break;
         cand.push_back(k); }
     int nR = 0; for (int k : cand) if (isMain(D.W[(size_t)k])) ++nR;
@@ -2738,13 +2745,13 @@ inline std::vector<int> blockWaves(const Engine& D, int cap = -1)
     for (int k : cand) { const Wave& w = D.W[(size_t)k]; if (isMain(w)) { if (tR < cap) { out.push_back(k); ++tR; } } else if (tB < bigSlots) { out.push_back(k); ++tB; } }
     if (more && cut > 0) { const long long cut5 = blockCutoff(D, BLOCK_DAYS);   // (2.13.6) the earlier days' Rlys / Cobs (0 = fewer days in the history: all of it)
         for (int k = (int)D.W.size() - 1; k >= 0 && (int)out.size() < WB_MAXW_LTF; --k) { const Wave& w = D.W[(size_t)k];
-            if (!isMain(w) || w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size() || D.B[(size_t)w.s].t > cut) continue;
+            if (!isMain(w) || !blockDr(w) || w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size() || D.B[(size_t)w.s].t > cut) continue;
             if (D.B[(size_t)w.s].t <= cut5) break;
             out.push_back(k); }
         // (2.35.0, Rassul 2026-12-27 10:04 CT, crude Dec 23 evening "i see a lot of breakdown waves but no purple lines") the earlier BO / BD waves too, newest first, in the slots
         // the Rlys / Cobs leave free: before, a BO / BD wave lost its POC and its LPoc line when the next RTH session opened
         for (int k = (int)D.W.size() - 1; k >= 0 && (int)out.size() < WB_MAXW_LTF; --k) { const Wave& w = D.W[(size_t)k];
-            if (isMain(w) || !w.bko || w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size() || D.B[(size_t)w.s].t > cut) continue;
+            if (isMain(w) || !w.bko || !blockDr(w) || w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size() || D.B[(size_t)w.s].t > cut) continue;
             if (D.B[(size_t)w.s].t <= cut5) break;
             out.push_back(k); } }
     std::sort(out.begin(), out.end()); return out;
