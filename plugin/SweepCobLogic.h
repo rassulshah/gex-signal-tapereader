@@ -45,8 +45,10 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.42.0";   // 2.42.0 (Rassul 2026-12-28 09:32 CT "basicaly the rly signal needs all the chips to be up or dn"): the 3-minute Rly needs the daily, the 4-hour AND the 30-minute chip
-// its way at the candle that confirms it (rlyOf, m30At); the Signal row the same (CobBoxLogic 1.28.0). 09:46 / 09:48 CT: a BO / BD needs the VWAP, the hourly rotation OR a sweep (BRK_SWEEP), not the daily chip
+static const char* const VERSION = "2.43.0";   // 2.43.0 (Rassul 2026-12-28 10:30 CT "the third chip should be hourly"): the Trend row's third chip = the hourly candles' ZigZag (LTF_P 3600, was the 30-minute); the Rly
+// goes by the same chip: daily, 4-hour and hourly
+// was static const char* const VERSION = "2.42.0";   // 2.42.0 (Rassul 2026-12-28 09:32 CT "basicaly the rly signal needs all the chips to be up or dn"): the 3-minute Rly needs the daily, the 4-hour AND the 30-minute chip
+// its way at the candle that confirms it (rlyOf, ltfAt); the Signal row the same (CobBoxLogic 1.28.0). 09:46 / 09:48 CT: a BO / BD needs the VWAP, the hourly rotation OR a sweep (BRK_SWEEP), not the daily chip
 // was static const char* const VERSION = "2.41.0";   // 2.41.0 (Rassul 2026-12-28 09:13 / 09:15 CT "lets simplify the chips.  just look at the rotation to see if it is up or dn", "no other rules,  either the zigzag is up or dn"): the daily, 4-hour and 30-minute chip = the way that chart's ZigZag line goes, nothing else (CHIP_ZZ, legOf): no confirming close, no close through the prior candle, no 2-candle turn, no "-". The daily / 4-hour charts' ZigZag lines keep their colour from the start (legWaveOk). AlignRead 1.9.0 (ALN6). And 09:20 / 09:21 CT "the CBO and CBD should not be prhh or prhl", "it should be either a key level like session overnight daily weekly etc.": a CBO / CBD needs a swept Asia, London, overnight, prior day, prior full session or weekly level (cboLevels)
 // was static const char* const VERSION = "2.40.0";   // 2.40.0 (Rassul 2026-12-28 08:07 / 08:09 CT "so its zig zag up ,  there was a close above the dn pivot high  and as the zig zag is continuing up, there is no close below a prior bar low ...", "why is dec 22 and 23 down ?"): the daily chip stays up while the ZigZag is up and no day closes under the prior day's low (a low under the 2 days before no longer makes it "-"); down = the mirror
 // was static const char* const VERSION = "2.39.0";   // 2.39.0 (Rassul 2026-12-28 07:50 / 07:52 CT "cbo of aisa low is no longer valid because asia low stops were taken by london", "we are going to completely align with the daily rotation ... cbo reuqires daily rotation to also be up"): a CBO / CBD needs the daily chip its way (as the Rly and the Cob) and a level nobody had traded through before the last push into that turn (SWEEP_CLEAN)
@@ -816,7 +818,7 @@ inline bool vwapClose(const Engine& T, const Wave& w);   // (1.64.0) defined wit
 // (2.17.7, Rassul 2026-12-24 09:46 CT "align it with the daily and 3h.. lets do that so the rly occurs when the daily and 3 hr are aligned so both have the up chips")
 // the daily and the 4-HOUR chip ((2.17.9, 10:27 CT "update rly to be consistent with 4h instead"); 2.17.7 - 2.17.8: the 3-hour) on candle i (+1 green up, -1 red down, 0 "-" / unknown), as they stood then: the chart's own record (Engine::dhT / h4T), else worked out here (defined with hrTimeline)
 inline void dhAt(const Engine& E, int i, int& d, int& h);
-inline int m30At(const Engine& E, int i);   // (2.42.0) the 30-minute chip (the Trend row's third arrow) on candle i
+inline int ltfAt(const Engine& E, int i);   // (2.42.0) the Trend row's third chip (2.43.0: hourly) on candle i
 // (2.17.8, Rassul 2026-12-24 10:18 CT "we are going to align the signals withe the dly rotation , so the dly rotation up will be a requirement for a bullish stop run ... and Cob and CBO
 // and Rly etc. ... the starting point will be the dly rotaion chip , after that there will be two types of signals , trend reversal in the direction of the daily rotation which are cbo and
 // cob or trend continuation in the direction fo the daily rotation which will be a bullish Rly") THE DAILY COMES FIRST on the 3-minute chart: a signal of side dir on candle i needs the
@@ -828,7 +830,7 @@ inline bool dailyOk(const Engine& E, int i, int dir) { if (!SIG_DAILY || !E.dayG
 // (2.13.5, Rassul 2026-12-19 21:21 CT "you can round it to 1.8 right ?") the ratio as the chart shows it (one decimal): 0.95 and up = 1.0
 inline bool rlyDr(double dr) { return std::isfinite(dr) && std::floor(dr * 10.0 + 0.5 + 1e-9) / 10.0 >= RLY_DR - 1e-9; }
 // (2.17.0, Rassul 2026-12-23 14:57 CT "tell me the additional conditions we had before for rly because we might need some", 15:01 "Let's just use these rules") THE 3-MINUTE Rly, mirror for a down wave:
-//   1. (2.42.0) the daily, the 4-hour AND the 30-minute chip are up when the wave is confirmed (dhAt, m30At; 2.17.9: the first two; 2.17.7: the 3-hour; 2.17.0 - 2.17.6: the 60-minute rotation, 1-bar)     2. the whole top candle is above the last swing high (its low over that high)
+//   1. (2.42.0, 2.43.0) the daily, the 4-hour AND the hourly chip are up when the wave is confirmed (dhAt, ltfAt; 2.17.9: the first two; 2.17.7: the 3-hour; 2.17.0 - 2.17.6: the 60-minute rotation, 1-bar)     2. the whole top candle is above the last swing high (its low over that high)
 //   3. the highest high of the 20 candles up to there                        4. the wave is at least 3x the 10-candle average true range
 //   5. its printed ratio is 1.0x or bigger (2.16.0; was: over the average of the 20 waves before it)     6. more than a third of the wave is above that swing high
 //   7. a candle of it closes above the Session VWAP (vwapClose, the caller)
@@ -856,7 +858,7 @@ inline bool rlyOf(const Engine& E, size_t k) {
     double tr = 0; for (int i = c - RLY_TR_N + 1; i <= c; ++i) { const Bar& b = E.B[(size_t)i]; const double pc = E.B[(size_t)i - 1].c; tr += std::max(b.h, pc) - std::min(b.l, pc); } tr /= RLY_TR_N;
     const double size = w.dir > 0 ? P.h - E.B[(size_t)w.s].l : E.B[(size_t)w.s].h - P.l; if (!(tr > 0) || size < RLY_TR_X * tr) return false;               // 4
     if (!((w.dir > 0 ? P.h - Q.h : Q.l - P.l) > RLY_PAST_X * size)) return false;                                                                       // 6
-    int dD = 0, dH = 0; dhAt(E, c, dD, dH); return dD == w.dir && dH == w.dir && m30At(E, c) == w.dir;   // (2.42.0) + the 30-minute                                                                          // 1
+    int dD = 0, dH = 0; dhAt(E, c, dD, dH); return dD == w.dir && dH == w.dir && ltfAt(E, c) == w.dir;   // (2.42.0) + the third chip, (2.43.0) the hourly                                                                          // 1
 }
 
 // (2.12.0, Rassul 2026-12-18 17:08 CT "the zig zags should have price not the ratio", 17:09 "3-hour only" [the 3-hour and the daily]) the
@@ -2984,6 +2986,7 @@ inline std::vector<Prim> ma3Layout(const Engine& T, const View& v, int formIdx =
         p.col = st > 0 ? C_UP : st < 0 ? C_DN : C_MA_GREY; out.push_back(p); }
     return out;
 }
+static const long long LTF_P = 3600;    // (2.43.0, Rassul 2026-12-28 10:30 CT "the third chip should be hourly") the Trend row's third chip; 2.17.6 - 2.42.0: 1800
 static const long long H4_P = 14400;   // (2.17.9) the 4-hour candles from the 5 PM session start: 5 PM, 9 PM, 1 AM, 5 AM, 9 AM, 1 PM
 inline long long hrOff(long long P) { return P == H4_P ? 3600 : 0; }
 inline long long hrKeyP(long long tEnd, long long P) { return cobs::floorDiv(tEnd - 1 - hrOff(P), P); }
@@ -3336,17 +3339,16 @@ inline DhCache& dhWalk(const Engine& E) {
 inline const aln::Tl& dhOf(const Engine& E) { return E.dhT ? *E.dhT : dhWalk(E).T; }
 inline const aln::Tl& h4Of(const Engine& E) { return E.h4T ? *E.h4T : dhWalk(E).T4; }
 inline void dhAt(const Engine& E, int i, int& d, int& h) { d = h = 0; if (i < 0 || i >= (int)E.B.size()) return; int h3 = 0; aln::at(dhOf(E), E.B[(size_t)i].t, d, h3); h = hrAt(h4Of(E), E.B[(size_t)i].t, H4_P); }
-// (2.42.0) the 30-minute chip over time, as the Trend row's third arrow (LTF_P): the host's own record (m3T), else worked out on this engine's candles
+// (2.42.0) the third chip over time ((2.43.0) hourly), as the Trend row's third arrow (LTF_P): the host's own record (m3T), else worked out on this engine's candles
 inline const aln::Tl& m3Of(const Engine& E) { if (E.m3T) return *E.m3T;
     if (!E.dhc) E.dhc = std::make_shared<DhCache>(); DhCache& c = *E.dhc; static const Bar none; const Bar& f = E.B.empty() ? none : E.B.front(); const Bar& b = E.B.empty() ? none : E.B.back();
     auto eq = [](const Bar& x, const Bar& y) { return x.t == y.t && x.h == y.h && x.l == y.l && x.c == y.c; };
     if (c.n3 == E.B.size() && c.per3 == E.perSec && c.mkt3 == E.mkt && eq(c.f3, f) && eq(c.b3, b)) return c.T30;
     c.n3 = E.B.size(); c.per3 = E.perSec; c.mkt3 = E.mkt; c.f3 = f; c.b3 = b; c.T30 = aln::Tl(); if (E.B.empty()) return c.T30;
-    legWalk(E.B, nullptr, E.perSec > 0 ? E.perSec : 180, E.mkt, 1800, nullptr, c.m3); c.T30 = legTl(c.m3); return c.T30; }
-inline int m30At(const Engine& E, int i) { return i < 0 || i >= (int)E.B.size() ? 0 : hrAt(m3Of(E), E.B[(size_t)i].t, 1800); }
+    legWalk(E.B, nullptr, E.perSec > 0 ? E.perSec : 180, E.mkt, LTF_P, nullptr, c.m3); c.T30 = legTl(c.m3); return c.T30; }
+inline int ltfAt(const Engine& E, int i) { return i < 0 || i >= (int)E.B.size() ? 0 : hrAt(m3Of(E), E.B[(size_t)i].t, LTF_P); }
 // (2.17.6, Rassul 2026-12-24 08:57 CT "lets use the 30 min 3 bar rotation", 08:58 "basically the 3 min will instead refer to 30 min instead") THE TREND
-// ROW'S THIRD ARROW: the 30-minute candles' chip; (2.18.0) by the same rule as the daily and the 4-hour (legWalk)
-static const long long LTF_P = 1800;
+// ROW'S THIRD ARROW: the 30-minute candles' chip ((2.43.0) the hourly candles', LTF_P); (2.18.0) by the same rule as the daily and the 4-hour (legWalk)
 // the Price Wave pane's read of the 3-minute chart's hourly post (LRA_ALN1_<MKT>, aln::encode of hrTimeline): as aln::Reader, by the hour
 struct HrReader {
     aln::Tl T; bool ever = false; std::string last;

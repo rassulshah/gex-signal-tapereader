@@ -274,7 +274,7 @@ inline RsChip rsChip(const std::string& mkt, const Line* L, long long clock) {
     else { std::snprintf(b, sizeof b, "%.1fx", r); const int lvl = r < 1.5 ? 1 : r < 2.0 ? 2 : 3; c.fill = true; c.bg = up ? RS_UP[lvl] : RS_DN[lvl]; c.fg = lvl == 3 ? C_BLACK : C_WHITE; }
     c.pre = m; c.dir = up ? 1 : -1; c.post = std::string(b) + (old ? "*" : ""); return c;
 }
-// (1.22.0) the order: green chips less red chips (3 green first, 3 red last), then the daily chip, the 4-hour, the 30-minute; "-" = 0
+// (1.22.0) the order: green chips less red chips (3 green first, 3 red last), then the daily chip, the 4-hour, the hourly (1.28.0 and before: the 30-minute); "-" = 0
 inline int trendKey(const RsChip& c) { auto g = [](int v) { return v > 0 ? 1 : v < 0 ? -1 : 0; }; const int d = c.al.ok ? g(c.al.d) : 0, h = c.al.ok ? g(c.al.h3) : 0, m = c.al.ok ? g(c.al.m3) : 0; return 100 * (d + h + m) + 9 * d + 3 * h + m; }
 inline std::vector<RsChip> rsLine(const std::vector<Line>& lines, long long clock) {
     std::vector<RsChip> o;
