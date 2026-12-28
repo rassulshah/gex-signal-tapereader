@@ -11,7 +11,7 @@ typedef std::vector<swc::Bar> V;
 static swc::Bar B(double o, double h, double l, double c, long long t = 0) { swc::Bar b; b.o = o; b.h = h; b.l = l; b.c = c; b.t = t; b.v = 1; return b; }
 #include "leg_ref.h"
 static int ref(const V& H, const swc::Bar* f) { return legRef(H, f); }
-static int now(const V& H, const swc::Bar* f) { swc::Zz z; V A; for (const auto& b : H) { swc::zzStep(A, b, z); A.push_back(b); } return A.size() < 8 ? 0 : swc::legOf(A, z, f).col(); }
+static int now(const V& H, const swc::Bar* f) { swc::Zz z; V A; for (const auto& b : H) { swc::zzStep(A, b, z); A.push_back(b); } return A.size() < 8 ? 0 : swc::legOf(A, z, f, true).col(); }
 static V load(const char* f) { V o; std::ifstream in(f); std::string l; while (std::getline(in, l)) { for (char& c : l) if (c == ',') c = ' '; std::istringstream s(l); swc::Bar b; if (s >> b.t >> b.o >> b.h >> b.l >> b.c) { s >> b.v; o.push_back(b); } } return o; }
 int main(int argc, char** argv) {
     // ---- 1. his gold example, the daily candles of Dec 9 - 24 2026
@@ -22,11 +22,15 @@ int main(int argc, char** argv) {
     const V r = { B(3704.9,3763.1,3662.3,3753.4), B(3756.3,3770.5,3675.8,3686.5), B(3687.4,3748.2,3673.3,3724.9), B(3725,3727.2,3632.7,3676.5), B(3675.7,3739.1,3671,3714.2), B(3717.5,3731.8,3644.2,3675.1), B(3677.9,3708,3628.8,3634.6), B(3635.6,3646.4,3583.9,3615.8), B(3616.1,3642.2,3581.6,3641.4) };
     for (const auto& b : r) G.push_back(b);
     chk(now(G, nullptr) == -1, "Dec 23 closed: the down leg to 3581.6 = red");
-    { swc::Bar f = B(3642.9, 3646.0, 3621.4, 3645); chk(now(G, &f) == -1, "Dec 24 up to 3646.0: not over the highs of the last 2 days (3646.4) yet = still red"); f.h = 3677.6; chk(now(G, &f) == 0, "Dec 24 up to 3677.6: turned, not confirmed = \"-\"");
+    { swc::Bar f = B(3642.9, 3646.0, 3621.4, 3640); chk(now(G, &f) == -1, "Dec 24 up to 3646.0: not over the highs of the last 2 days (3646.4) yet = still red"); f.c = 3645; chk(now(G, &f) == 0, "(2.38.0) it trades over Dec 23's high 3642.2 on a 3-minute close: the down rotation is negated = \"-\""); f.h = 3677.6; chk(now(G, &f) == 0, "Dec 24 up to 3677.6: turned, not confirmed = \"-\"");
       f.c = 3650; chk(now(G, &f) == 0, "a price over 3642.2 inside the day is not a close: \"-\""); V X = G; X.push_back(f); chk(now(X, nullptr) == 1, "a daily close at 3650.0, over the dnpivot day's high 3642.2 = green");
       f.c = 3642.2; X.back() = f; chk(now(X, nullptr) == 0, "a close at 3642.2 exactly is not above it: \"-\""); f.l = 3580; chk(now(G, &f) == -1, "a new low (3580.0) the same day: the down leg goes on = red"); }
     { V X = G; X.back().c = 3646.5; swc::Bar f = B(3647, 3677.6, 3640, 3660); chk(now(X, &f) == 1, "the exception: a green dnpivot day closed over the high before it (3646.4) = confirmed as soon as it turns"); X.back().o = 3650; chk(now(X, &f) == 0, "the same close but a red candle: no exception"); }
     { V M; for (const auto& b : G) M.push_back(B(8000 - b.o, 8000 - b.l, 8000 - b.h, 8000 - b.c)); swc::Bar f = B(8000 - 3642.9, 8000 - 3621.4, 8000 - 3677.6, 8000 - 3650); chk(now(M, nullptr) == 1 && now(M, &f) == 0, "the mirror: green, then \"-\""); M.push_back(f); chk(now(M, nullptr) == -1, "the mirror: a close under the uppivot day's low = red"); }
+    // ---- 1b. (2.38.0) copper, Dec 28 2026: up, today closes (3-minute) under Thursday's low, not under Wednesday's: not a turn, but negated
+    { V C; for (int i = 0; i < 6; ++i) C.push_back(B(5.60 - .05 * i, 5.62 - .05 * i, 5.52 - .05 * i, 5.54 - .05 * i)); C.push_back(B(5.30, 5.42, 5.2455, 5.33)); C.push_back(B(5.33, 5.50, 5.32, 5.48)); C.push_back(B(5.48, 5.51, 5.415, 5.49)); C.push_back(B(5.49, 5.52, 5.485, 5.51));
+      chk(now(C, nullptr) == 1, "copper: up and confirmed = green"); swc::Bar f = B(5.55, 5.5925, 5.46, 5.4645); chk(now(C, &f) == 0, "a close under the day before's low (5.485): \"-\""); f.c = 5.486; chk(now(C, &f) == 1, "back inside that day's range: green again"); f.c = 5.485; chk(now(C, &f) == 1, "exactly at the low is not under it");
+      f.c = 5.4645; V X = C; X.push_back(f); chk(now(X, nullptr) == 0, "the day closed there: \"-\""); swc::Bar g = B(5.47, 5.50, 5.465, 5.49); chk(now(X, &g) == 0, "the next day inside it: still \"-\""); X.push_back(g); swc::Bar h = B(5.49, 5.51, 5.48, 5.505); chk(now(X, &h) == 1, "a close over the high of the day before (5.50): green again"); }
     // ---- 2. random candles: the rule = the independent one, the engine's own ZigZag = zzStep
     { std::mt19937 g(7); std::normal_distribution<double> N(0, 1); long diff = 0, n = 0, zd = 0, c3[3] = { 0, 0, 0 };
       for (int r2 = 0; r2 < 40; ++r2) { V H; swc::Engine E; E.htfMode = true; E.setMarket("ES", 0.25, 86400); swc::Zz z; V A; double p = 5000;
@@ -41,7 +45,7 @@ int main(int argc, char** argv) {
         auto key = [&](long long t) { return P == 86400 ? aln::sess(t) : swc::hrKey(t, P); }; auto at = [&](long long t) { const long long k = key(t); return aln::ovAt(T.OH, k, t, k >= T.curK ? T.hNow : aln::before(T.H, k)); };
         V H; swc::Bar c; long long kk = -1; bool have = false; long diff = 0, n = 0, dash = 0; const long long st0 = P == 86400 ? -7 * 3600 : swc::hrOff(P);
         for (const auto& b : M) { const long long k = key(b.t); if (!have && b.t - 180 > k * P + st0) continue; if (!have || k != kk) { if (have) H.push_back(c); have = true; kk = k; c = b; } else { c.h = std::max(c.h, b.h); c.l = std::min(c.l, b.l); c.c = b.c; }
-            const int a = at(b.t), q = ref(H, &c); if (H.size() < 8) { if (a != 0) ++diff; continue; } ++n; dash += q == 0; if (a != q) ++diff; }
+            const int a = at(b.t), q = legRef(H, &c, P == 86400); if (H.size() < 8) { if (a != 0) ++diff; continue; } ++n; dash += q == 0; if (a != q) ++diff; }
         chk(diff == 0 && n > 100, nm + ": the chip at all " + std::to_string(n) + " candles = the independent one (" + std::to_string(diff) + " differ; \"-\" " + std::to_string(100 * dash / std::max(1L, n)) + "%)");
         long rep = 0; for (size_t cut = M.size() / 2; cut < M.size(); cut += 97) { const V S(M.begin(), M.begin() + (long)cut); swc::LegWalk X; const swc::Bar fb = M[cut]; swc::legWalk(S, &fb, 180, "ES", P, nullptr, X); const aln::Tl Y = swc::legTl(X); auto ay = [&](long long t) { const long long k = key(t); return aln::ovAt(Y.OH, k, t, k >= Y.curK ? Y.hNow : aln::before(Y.H, k)); };
             for (size_t i = 0; i < cut; i += 7) if (ay(M[i].t) != at(M[i].t)) ++rep; }

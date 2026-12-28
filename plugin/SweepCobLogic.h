@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.37.0";   // 2.37.0 (Rassul 2026-12-27 21:53 CT "lets now add the buy and sell badges,  if the demand bar closes above vwap , show buy , if it is below vwap , show sell"; 22:38 "lets keep it simple for now.  i'll just try it the way it currently is"): Buy over a green trigger candle that closed above the Session VWAP, Sell under a red one that closed below it (bsSide); no sweep filter
+static const char* const VERSION = "2.38.0";   // 2.38.0 (Rassul 2026-12-28 07:36 CT, copper's daily candle circled: "the clos below the prior bar low  negatest the rotation up on the chip"): the daily chip - a confirmed up rotation is "-" from a close under the prior day's low (today: a 3-minute close) until a close over the prior day's high; down = the mirror; the 4-hour and 30-minute chips unchanged
+// was static const char* const VERSION = "2.37.0";   // 2.37.0 (Rassul 2026-12-27 21:53 CT "lets now add the buy and sell badges,  if the demand bar closes above vwap , show buy , if it is below vwap , show sell"; 22:38 "lets keep it simple for now.  i'll just try it the way it currently is"): Buy over a green trigger candle that closed above the Session VWAP, Sell under a red one that closed below it (bsSide); no sweep filter
 // was static const char* const VERSION = "2.36.0";   // 2.36.0 (Rassul 2026-12-27 21:32 CT "then lets add above a mid range close"): the trigger dot - RangeRLogic 1.9.0, the close past the middle of the candle
 // was static const char* const VERSION = "2.35.0";   // 2.35.0 (Rassul 2026-12-27 10:04 CT, crude Dec 23 evening "i see a lot of breakdown waves but no purple lines") blockWaves: the BO / BD waves of the last 5 sessions keep their POC and LPoc lines (they went when the next RTH session opened; only Rlys / Cobs stayed)
 // was static const char* const VERSION = "2.34.0";   // 2.34.0 (Rassul 2026-12-27 05:48 CT "below the rs box , dynamically a warning line", 05:54 "yes") the warning line (WarnLine.h) on the 3-minute price chart; nothing changed in this file
@@ -2979,18 +2980,28 @@ inline bool legTurn(const std::vector<Bar>& B, const Bar* f, int k, int dir) {
     if (k < 2) return false; const Bar& b = k == (int)B.size() && f ? *f : B[(size_t)k]; const Bar& p = B[(size_t)k - 1]; const Bar& q = B[(size_t)k - 2];
     return dir > 0 ? b.h > std::max(p.h, q.h) : b.l < std::min(p.l, q.l); }
 // the close that confirms a leg of direction dir from the pivot candle p, among the closed candles up to last
-inline bool legConf(const std::vector<Bar>& B, int p, int dir, int last) {
-    last = std::min(last, (int)B.size() - 1); if (p < 0 || p > last || dir == 0) return false; const Bar& q = B[(size_t)p];
-    if (p > 0 && (dir > 0 ? q.c > q.o && q.c > B[(size_t)p - 1].h : q.c < q.o && q.c < B[(size_t)p - 1].l)) return true;
-    for (int k = p + 1; k <= last; ++k) if (dir > 0 ? B[(size_t)k].c > q.h : B[(size_t)k].c < q.l) return true;
-    return false; }
-struct Leg { int p = -1, dir = 0; bool conf = false; int col() const { return conf ? dir : 0; } };   // the pivot candle it starts from
+inline int legConfAt(const std::vector<Bar>& B, int p, int dir, int last) {   // that candle, -1 = none yet
+    last = std::min(last, (int)B.size() - 1); if (p < 0 || p > last || dir == 0) return -1; const Bar& q = B[(size_t)p];
+    if (p > 0 && (dir > 0 ? q.c > q.o && q.c > B[(size_t)p - 1].h : q.c < q.o && q.c < B[(size_t)p - 1].l)) return p;
+    for (int k = p + 1; k <= last; ++k) if (dir > 0 ? B[(size_t)k].c > q.h : B[(size_t)k].c < q.l) return k;
+    return -1; }
+inline bool legConf(const std::vector<Bar>& B, int p, int dir, int last) { return legConfAt(B, p, dir, last) >= 0; }
+// (2.38.0, Rassul 2026-12-28 07:36 CT on copper's daily candle "the clos below the prior bar low  negatest the rotation up on the chip") 3. a confirmed up leg
+// is negated ("-") by a close under the prior candle's low and is back with a close over the prior candle's high (a close inside it changes nothing); down = the
+// mirror. The forming candle: its last closed 3-minute candle's close counts, until its own close decides. was: the colour stayed until the leg turned
+// THE DAILY CHIP ONLY (LEG_NEG, the one he pointed at): mid Oct - Dec 24, ES GC CL NQ, on the 4-hour and 30-minute too it took away 45 more of 347 "all three agree" badges that had done as well as the rest
+struct Leg { int p = -1, dir = 0; bool conf = false, neg = false; int col() const { return conf && !neg ? dir : 0; } };   // the pivot candle it starts from
+inline bool legNeg(const std::vector<Bar>& B, const Bar* f, int p, int dir) {
+    if (dir == 0 || B.empty()) return false; const int nc = (int)B.size(), k0 = legConfAt(B, p, dir, nc - 1); bool neg = false;
+    for (int k = std::max(1, k0 >= 0 ? k0 : p + 1); k < nc + (f ? 1 : 0); ++k) { const double c = k < nc ? B[(size_t)k].c : f->c; const Bar& q = B[(size_t)k - 1]; if (c < q.l) neg = dir > 0; else if (c > q.h) neg = dir < 0; }
+    return neg; }
 // B = the closed candles, z = their ZigZag, f = the forming candle so far (may be null)
-inline Leg legOf(const std::vector<Bar>& B, const Zz& z0, const Bar* f) {
+static const bool LEG_NEG = true;   // (2.38.0) the daily: the rule 3 above
+inline Leg legOf(const std::vector<Bar>& B, const Zz& z0, const Bar* f, bool day) {
     Leg L; const int nc = (int)B.size(); if (nc < 2) return L; Zz z = z0; if (f) zzStep(B, *f, z);
     const int last = f ? nc : nc - 1; L.p = z.start; L.dir = z.d;
     if (z.ext < last) for (int k = z.ext + 1; k <= last; ++k) if (legTurn(B, f, k, -z.d)) { L.p = z.ext; L.dir = -z.d; break; }
-    L.conf = legConf(B, L.p, L.dir, nc - 1); return L; }
+    L.conf = legConf(B, L.p, L.dir, nc - 1); L.neg = LEG_NEG && day && legNeg(B, f, L.p, L.dir); return L; }
 // the chip over time, from a chart's own candles: tl = the colour after each closed candle (oldest first, the warm-up left out), ov = the changes inside a
 // candle (from the 3-minute candle that made them), last = after the last closed candle, now = with the forming candle's high / low
 struct LegWalk { std::string mkt; double sum = -1, fh = 0, fl = 0; size_t n = (size_t)-1; long long f0 = 0, k0 = 0, P = 0; std::vector<std::pair<long long, int> > used;
@@ -3004,10 +3015,10 @@ inline void legWalk(const std::vector<Bar>& B, const Bar* form, int per, const s
     W = LegWalk(); W.mkt = mkt; W.sum = sum; W.fh = fh; W.fl = fl; W.n = B.size(); W.f0 = B.empty() ? 0 : B.front().t; W.k0 = ft; W.P = P; W.used = U;
     const bool day = P == 86400; if (per <= 0 || per > P || (!day && P % per)) return;
     auto keyOf = [&](long long t) { return day ? aln::sess(t) : hrKeyP(t, P); }; auto startOf = [&](long long k) { return day ? k * 86400 - 7 * 3600 : k * P + hrOff(P); };
-    std::vector<Bar> H; Zz z; Bar cur; bool have = false; long long kk = 0; int col = 0; Leg fix; bool fixed = false, held = false;   // held (review 1): that day was judged by the opposite colour (the daily chart holds more days than this one): it stays until the own legs say the same
-    auto colour = [&](const Bar* f) { Leg L = legOf(H, z, f); if (held) { if (L.col() != col) return col; held = false; } if (fixed && L.p == fix.p && L.dir == fix.dir) L.conf = fix.conf; return L.col(); };
+    std::vector<Bar> H; Zz z; Bar cur; bool have = false; long long kk = 0; double lc = 0; int col = 0; Leg fix; bool fixed = false, held = false;   // held (review 1): that day was judged by the opposite colour (the daily chart holds more days than this one): it stays until the own legs say the same
+    auto colour = [&](const Bar* f) { Leg L = legOf(H, z, f, day); if (held) { if (L.col() != col) return col; held = false; } if (fixed && L.p == fix.p && L.dir == fix.dir) L.conf = fix.conf; return L.col(); };
     auto close = [&]() { zzStep(H, cur, z); H.push_back(cur); };
-    auto open = [&](long long k) { fixed = held = false; col = 0; if ((int)H.size() < LEG_WARM) return; const Leg L = legOf(H, z, nullptr); col = L.col();
+    auto open = [&](long long k) { fixed = held = false; col = 0; if ((int)H.size() < LEG_WARM) return; const Leg L = legOf(H, z, nullptr, day); col = L.col();
         const auto it = std::lower_bound(U.begin(), U.end(), k, [](const std::pair<long long, int>& p, long long x) { return p.first < x; });
         if (it != U.begin()) { const int u = (it - 1)->second; if (u != col) { if (u != 0 && u == -L.dir) held = true; else { fix = L; fix.conf = u != 0; fixed = true; } col = u; } } };   // that day's own close confirmed the leg (or not): so it does here
     auto put = [&](const Bar& b, bool isForm) {
@@ -3015,11 +3026,12 @@ inline void legWalk(const std::vector<Bar>& B, const Bar* form, int per, const s
         const long long k = keyOf(b.t);
         if (!have || k != kk) {
             if (!have && b.t - per > startOf(k)) { return; }   // a first period the chart does not hold from its start: left out
-            if (have) { close(); if ((int)H.size() >= LEG_WARM) { const int c = legOf(H, z, nullptr).col(); W.tl.push_back(std::make_pair(kk, c)); } }
-            have = true; kk = k; cur = b; open(k); }
+            if (have) { close(); if ((int)H.size() >= LEG_WARM) { const int c = legOf(H, z, nullptr, day).col(); W.tl.push_back(std::make_pair(kk, c)); } }
+            have = true; kk = k; cur = b; lc = H.empty() ? b.c : H.back().c; open(k); }
         else { cur.h = std::max(cur.h, b.h); cur.l = std::min(cur.l, b.l); cur.c = b.c; cur.v += b.v; }
         W.curK = kk; if ((int)H.size() < LEG_WARM) return;
-        const int c = colour(&cur); if (isForm) { W.now = c; return; }
+        if (!isForm) lc = b.c; Bar x = cur; x.c = lc;   // (2.38.0) the last CLOSED 3-minute candle's close (none yet in this period = the last period's: no change)
+        const int c = colour(&x); if (isForm) { W.now = c; return; }
         if (c != col) { aln::Ov o; o.key = k; o.t = b.t; o.col = c; W.ov.push_back(o); col = c; } W.now = c; };
     for (const Bar& b : B) put(b, false);
     if (form) put(*form, true);
@@ -3030,8 +3042,8 @@ inline int legClosedNow(const std::vector<Bar>& B, const Bar* form, int per, con
     LegWalk W; legWalk(A, &x, per, mkt, P, nullptr, W); return W.last; }
 // the daily chart's own colour after its last closed candle, and with one more candle f closed (E.d / ext / start = its ZigZag)
 inline int legLast(const Engine& E, const Bar* f = nullptr) {
-    if ((int)E.B.size() + (f ? 1 : 0) < LEG_WARM) return 0; Zz z; z.d = E.d; z.ext = E.ext; z.start = E.start; if (!f) return legOf(E.B, z, nullptr).col();
-    std::vector<Bar> B = E.B; zzStep(B, *f, z); B.push_back(*f); return legOf(B, z, nullptr).col(); }
+    if ((int)E.B.size() + (f ? 1 : 0) < LEG_WARM) return 0; Zz z; z.d = E.d; z.ext = E.ext; z.start = E.start; if (!f) return legOf(E.B, z, nullptr, E.perSec >= 86400).col();
+    std::vector<Bar> B = E.B; zzStep(B, *f, z); B.push_back(*f); return legOf(B, z, nullptr, E.perSec >= 86400).col(); }
 // a ZigZag wave drawn in its colour only once it is confirmed (T = the live view, nC = its closed candles)
 inline bool legWaveOk(const Engine& T, const Wave& w, int nC) {
     const int n = (int)T.B.size(); if (w.s < 0 || w.e <= w.s || w.e >= n) return false; if (!legConf(T.B, w.s, w.dir, std::min(nC - 1, w.live ? n - 1 : w.conf - 1))) return false;
