@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.45.0";   // 2.45.0 (Rassul 2026-12-28 11:12 CT "lets go back to the chips ,  the up chip cannot have a close below a prior bar low  even if the rotation is up so in this case it can be a gray dash
+static const char* const VERSION = "2.46.0";   // 2.46.0 (Rassul 2026-12-28 12:15 CT "lets limit to 2 signals in the signal line - cbo and rly"): the Signal row shows no Cob (CobBoxLogic 1.29.0); the chart's badges are unchanged
+// was static const char* const VERSION = "2.45.0";   // 2.45.0 (Rassul 2026-12-28 11:12 CT "lets go back to the chips ,  the up chip cannot have a close below a prior bar low  even if the rotation is up so in this case it can be a gray dash
 // until it is reinstated with a close above a prior bar high"): the daily, 4-hour and hourly chip = the ZigZag's direction, "-" while the newest close outside the candle before it (since the ZigZag's pivot) is against it (CHIP_NEG, legNeg)
 // was static const char* const VERSION = "2.44.0";   // 2.44.0 (Rassul 2026-12-28 11:06 CT "doesn't it already ?", on whether a BO / BD goes by the hourly chip): the hourly rotation of a BO / BD = the third chip (ltfAt) on that candle
 // was static const char* const VERSION = "2.43.0";   // 2.43.0 (Rassul 2026-12-28 10:30 CT "the third chip should be hourly"): the Trend row's third chip = the hourly candles' ZigZag (LTF_P 3600, was the 30-minute); the Rly

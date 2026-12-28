@@ -28,7 +28,8 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.28.0";   // (1.28.0, Rassul 2026-12-28 09:32 CT "basicaly the rly signal needs all the chips to be up or dn") the Signal row: a Rly only while all three chips point its way
+static const char* const VERSION = "1.29.0";   // (1.29.0, Rassul 2026-12-28 12:15 CT "lets limit to 2 signals in the signal line - cbo and rly") the Signal row: no Cob (SIG_COB false; a wave that is a Cob and a Rly reads Rly)
+// was static const char* const VERSION = "1.28.0";   // (1.28.0, Rassul 2026-12-28 09:32 CT "basicaly the rly signal needs all the chips to be up or dn") the Signal row: a Rly only while all three chips point its way
 // (withAll); the Cob and the CBO / CBD with the daily chip as before (09:44 "lets update the signal line so it also supports Cob  because cob is in line with the the daily chip")
 // was static const char* const VERSION = "1.27.0";   // (1.27.0, Rassul 2026-12-28 07:52 CT "we are going to completely align with the daily rotation") the Signal row: a CBO / CBD too only while its market's daily chip points its way
 // was static const char* const VERSION = "1.26.0";   // (1.26.0, Rassul 2026-12-27 05:11 CT "when CBO  or CBD badges are not with trend make them dimmer or gray") the Signal chip of a CBO / CBD against its market's daily chip is grey; (1.25.0, Rassul 2026-12-25 20:42 CT "go back to CBO not requiring the daily rotation") the Signal row shows a CBO / CBD whatever its market's daily chip says; a Cob and a Rly still only its way
@@ -46,6 +47,7 @@ static const char* const VERSION = "1.28.0";   // (1.28.0, Rassul 2026-12-28 09:
 // was static const char* const VERSION = "1.9.0";   // 1.9.0 (2026-12-07 16:47-16:48 CT Rassul "isnt there a more standard easier way, how do you do it in the mq reader?", "ok.. lets use this approach .. build"): the RS = (price now - the RS session's opening price) / ADR (mean RTH range of the last 20 sessions), ranked #1 strongest up .. last; was the up-waves against the down-waves since the session start
 // was VERSION = "1.8.0";   // 1.8.0 (2026-12-07 08:18 CT Rassul "latest signal needs to be within 90 minutes , otherwise dont show signal") the Signal row shows a market's latest Rly / Cob only when its pivot ended within SIG_MAX_S (90 min) of the clock
 static const long long SIG_MAX_S = 60 * 60;   // (1.20.0) 1 hour (1.8.0 - 1.19.0: 90 minutes)
+static bool SIG_COB = false;  // (1.29.0) the Cobs on the Signal row; true = 1.6.0 - 1.28.0 (the tests of that rule)
 static bool SIG_SR = false;   // (1.23.0) the stop runs on the Signal row; true = as 1.11.0 - 1.22.0 (the tests of that rule)
 static const long long SR_MAX_S = 60 * 60;   // (1.20.0) 1 hour, as the others   // (1.11.0) a stop run shows for 90 minutes after its candle (as the old SR column, srh 1.6.0)
 // was static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-06 19:58 CT Rassul "get rid of the first line (rotation)") the HTFR row is not drawn (SHOW_HTFR); the box is one line shorter
@@ -184,7 +186,7 @@ inline Line lineOf(const std::string& mkt, long long now, double tick, const std
     for (const WaveIn& w : W) {
         if (w.tStart > rs0 && tick > 0 && std::isfinite(w.size) && w.size > 0) (w.dir > 0 ? L.up : L.dn) += w.size / tick;
         if (w.cob && w.tPivot > from && w.tPivot <= now) { Cob c; c.dir = w.dir; c.lv = w.lv.substr(0, w.lv.find('/')); c.t = w.tPivot; L.cobs.push_back(c); }
-        if (w.cob && (w.dir == 1 || w.dir == -1) && w.tPivot <= now && w.tPivot >= L.sig.t) {   // (1.6.0) the latest signal; (1.11.0, 13:13 "the signals will only show Cob signals and not show Rly any more") Cobs only
+        if (SIG_COB && w.cob && (w.dir == 1 || w.dir == -1) && w.tPivot <= now && w.tPivot >= L.sig.t) {   // (1.6.0) the latest signal; (1.11.0, 13:13 "the signals will only show Cob signals and not show Rly any more") Cobs only
             L.sig.k = 'C'; L.sig.dir = w.dir; L.sig.t = w.tPivot; L.sig.lv = w.lv.substr(0, w.lv.find('/')); }
         else if (w.rly && (w.dir == 1 || w.dir == -1) && w.tPivot <= now && w.tPivot > L.sig.t) { L.sig.k = 'R'; L.sig.dir = w.dir; L.sig.t = w.tPivot; L.sig.lv.clear(); }   // (1.20.0, Rassul 2026-12-24 09:46 CT) the Rly again; a wave that is both = the Cob
     }
@@ -256,7 +258,7 @@ inline bool withAll(const RsChip& c, int dir) { return withDaily(c, dir) && c.al
 inline RsChip rsChip(const std::string& mkt, const Line* L, long long clock) {
     RsChip c; const std::string m = label(mkt);
     if (L && L->sig.k && clock - L->sig.t <= SIG_MAX_S) c.sig = L->sig;   // (1.20.0) + the CBO and the Rly, 1 hour   // (1.6.0) the Signal row shows whatever the session; (1.8.0) only a signal of the last 90 minutes; (1.11.0) a Cob only (an older lsSweepCob on another chart may still send an Rly)
-    if (L) { c.htf = L->htf; c.al = L->al; if (c.sig.k && (!withDaily(c, c.sig.dir) || (c.sig.k == 'R' && !withAll(c, c.sig.dir)))) c.sig = Sig(); }   // (1.27.0) every signal only while the daily chip points its way (1.25.0 - 1.26.0: not the CBO / CBD)
+    if (L) { c.htf = L->htf; c.al = L->al; if (c.sig.k && (!withDaily(c, c.sig.dir) || (c.sig.k == 'R' && !withAll(c, c.sig.dir)) || (c.sig.k == 'C' && !SIG_COB))) c.sig = Sig(); }   // (1.27.0) every signal only while the daily chip points its way (1.25.0 - 1.26.0: not the CBO / CBD)
       // (1.4.0) the 3-hour rotation shows even before the session has waves; (1.12.0) the Align read too
     if (!L || L->sess != sessionStart(mkt, clock) || rsStart(mkt, L->now) != rsStart(mkt, clock) || (!L->hasRs && !(L->up + L->dn > 0))) { c.pre = m; c.post = "-"; c.fg = C_DIM; c.none = true; c.score = -1e9; return c; }
     const bool old = clock - L->now > STALE_S;
