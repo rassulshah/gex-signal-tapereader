@@ -25,7 +25,8 @@
 
 namespace owl {
 
-static const char* const VERSION = "3.5.0";   // 3.5.0 (Rassul 2026-12-25 10:04 CT "give the number there too  put the number on top and ration below"): the contracts written over the ratio, both of the SAME 30 minutes - the ones with the most contracts; until now the ratio could be another half hour's. was 3.4.0 (Rassul 2026-12-25 09:25 / 09:42 CT): no "30 min" half any more, the column is the Day half (44 px). What was written in the last 30 minutes still counts for the day and for the two lines. was 3.3.0 (Rassul 2026-12-24 11:14 CT "why is there no badge for the call writing strike ?   why are there so many strikes ?" - NQ: 39 strikes, the calls' box on 28625, 305 points up and off the chart; 11:20 "i 'll go withtyour recommendaiton"): the 3 biggest a side
+static const char* const VERSION = "3.6.0";   // 3.6.0 (Rassul 2026-12-29 09:15 CT "instead of having the day column , lets have a signal column instead", 09:39 "yes buyild"): decSig, sigList, signalColumn
+// was static const char* const VERSION = "3.5.0";   // 3.5.0 (Rassul 2026-12-25 10:04 CT "give the number there too  put the number on top and ration below"): the contracts written over the ratio, both of the SAME 30 minutes - the ones with the most contracts; until now the ratio could be another half hour's. was 3.4.0 (Rassul 2026-12-25 09:25 / 09:42 CT): no "30 min" half any more, the column is the Day half (44 px). What was written in the last 30 minutes still counts for the day and for the two lines. was 3.3.0 (Rassul 2026-12-24 11:14 CT "why is there no badge for the call writing strike ?   why are there so many strikes ?" - NQ: 39 strikes, the calls' box on 28625, 305 points up and off the chart; 11:20 "i 'll go withtyour recommendaiton"): the 3 biggest a side
 static const int TOP_N = 3;
 static const long long WIN_S = 1800, MIN_S = 600, OLD_S = 2700;   // the window; the least there must be of it; a reading gap may stretch it to 45 minutes
 static const double DIM_X = 1.1, NEAR_PCT = 0.001;
@@ -214,6 +215,37 @@ inline olp::Draw column(const Read& R, const olp::Out& O, double price, double a
     const std::vector<Mark> mk = marksOf(R, O, price, adr, at); if (rows) { rows->resize(O.rows.size()); for (size_t i = 0; i < rows->size(); ++i) (*rows)[i] = at(i); }
     for (size_t i = 0; i < mk.size(); ++i) { const Mark& m = mk[i]; const unsigned c = m.put ? olp::C_PUT : olp::C_CALL; int y = m.day > 0 ? at(i) : -1; if (y < 0) continue; y += m.dy;
         ++d.shown; text(L + W / 2, y - UP, amtText(m.amt), c, true, 2, fs); if (m.most) rect(L + 3, y + DN - BOX_H / 2, L + W - 2, y + DN - BOX_H / 2 + BOX_H, c); text(L + W / 2, y + DN, oll::xText(m.day), m.most ? (m.put ? olp::C_BADGE_TXT_G : olp::C_BADGE_TXT_R) : c, true, 2, fs); }
+    d.ok = true; return d;
+}
+
+// (3.6.0) THE SIGNAL COLUMN, in the Day column's place: the newest Buy / Sell of every market (Rassul 2026-12-29 09:49 CT "the signals mockup will be for all markets so it needs to mention the name of the market"),
+// the newest on top, each from its candle's close for 15 minutes at most; a market's newer one takes the place of its older one
+// LRA_BSA_<MKT> (Price Wave's 3-minute charts): "<ms>|<1 / -1>|<Vpoc | LPoc | CR | PS>|<close>|<END time>|<ms it goes>"; LRA_BSG_ of the chart: the same or "<ms>|0". on = the text is Price Wave's
+struct Sig { bool on = false; int d = 0; std::string nm; double px = 0; long long t = 0, end = 0; std::string mkt; };
+inline Sig decSig(const std::string& s, long long nowMs) {
+    Sig g; if (s.empty() || s.size() > 200) return g; std::vector<std::string> x; size_t p = 0; for (;;) { const size_t q = s.find('|', p); x.push_back(s.substr(p, q == std::string::npos ? std::string::npos : q - p)); if (q == std::string::npos || x.size() > 7) break; p = q + 1; }
+    const auto num = [](const std::string& v, long long& o) { char* e = nullptr; o = std::strtoll(v.c_str(), &e, 10); return !v.empty() && e && !*e; };
+    long long ms = 0, d = 0; if (x.size() < 2 || !num(x[0], ms) || ms > nowMs || !num(x[1], d)) return g; g.on = true; if (x.size() != 6 || (d != 1 && d != -1)) return g;
+    long long t = 0, end = 0; char* e = nullptr; const double c = std::strtod(x[3].c_str(), &e); if (x[3].empty() || !e || *e || !std::isfinite(c) || !(c > 0) || !num(x[4], t) || !num(x[5], end) || x[2].empty() || x[2].size() > 6 || nowMs >= end) return g;
+    g.d = (int)d; g.nm = x[2]; g.px = c; g.t = t; g.end = end; return g; }
+static const char* const SIG_MKTS[7] = { "ES", "NQ", "CL", "GC", "HG", "EU", "NG" };
+static const int SIG_W = 56, SIG_H = 30, SIG_GAP = 4;   // the column; a badge: "NQ Sell" in black, its level in white, as under the candle
+// get(market) = its LRA_BSA_ text; the ones that still show, newest first
+template <class G> std::vector<Sig> sigList(G get, long long nowMs) {
+    std::vector<Sig> v; for (const char* m : SIG_MKTS) { Sig g = decSig(get(std::string(m)), nowMs); if (!g.d) continue; g.mkt = m; v.push_back(g); }
+    std::stable_sort(v.begin(), v.end(), [](const Sig& a, const Sig& b) { return a.t > b.t; }); return v; }
+inline std::string sigText(const Sig& g) { return (g.mkt == "EU" ? std::string("6E") : g.mkt) + (g.d > 0 ? " Buy" : " Sell"); }
+inline olp::Draw signalColumn(const std::vector<Sig>& v, const std::function<bool(int, int, int, int)>& keep, int L, int top, int bot, unsigned bg, const std::function<std::vector<std::vector<int> >(int, int, int, int)>& parts, int fs = 10)
+{
+    const int W2 = SIG_W; olp::Draw d; d.l = L; d.r = L + W2; if (bot - top < HEAD_H + 60) { d.why = "no room under the RS box"; return d; }
+    auto rect = [&](int l, int t, int r, int b, unsigned c) { if (r <= l || b <= t) return; olp::Item i; i.k = 0; i.l = l; i.t = t; i.r = r; i.b = b; i.col = i.fill = c; d.items.push_back(i); };
+    auto text = [&](int x, int y, const std::string& s, unsigned c, bool bold, int f) { olp::Item i; i.k = 1; i.l = x; i.t = y; i.s = s; i.col = c; i.bold = bold; i.align = 2; i.fs = f; d.items.push_back(i); };
+    for (const std::vector<int>& q : parts(L, top, L + W2, bot)) if (q.size() == 4) rect(q[0], q[1], q[2], q[3], bg);
+    for (const std::vector<int>& q : parts(L + W2, top, L + W2 + 1, bot)) if (q.size() == 4 && q[3] > q[1]) { olp::Item s; s.k = 2; s.l = s.r = L + W2; s.t = q[1]; s.b = q[3] - 1; s.col = olp::C_SEP; d.items.push_back(s); }
+    if (keep(L, top, L + W2, top + HEAD_H)) { text(L + W2 / 2, top + 10, "Signal", olp::C_TXT, true, fs); olp::Item r; r.k = 2; r.l = L; r.r = L + W2 - 1; r.t = r.b = top + HEAD_H - 1; r.col = olp::C_SEP; d.items.push_back(r); }
+    int y = top + HEAD_H + 3; for (const Sig& g : v) { while (y + SIG_H + 2 <= bot && !keep(L, y - 2, L + W2, y + SIG_H + 2)) y += 2;   // off the HOD / LOD table
+        if (y + SIG_H + 2 > bot) { ++d.hidden; continue; }   // no room: the oldest ones
+        ++d.shown; rect(L + 3, y, L + W2 - 2, y + SIG_H, g.d > 0 ? olp::C_PUT : olp::C_CALL); text(L + W2 / 2 + 1, y + 8, sigText(g), 0x00000000, true, fs); text(L + W2 / 2 + 1, y + 21, g.nm, 0x00FFFFFF, false, fs); y += SIG_H + SIG_GAP; }
     d.ok = true; return d;
 }
 

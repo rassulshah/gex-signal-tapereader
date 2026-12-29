@@ -43,7 +43,8 @@
 
 namespace lvp {
 
-static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-27, Rassul 15:13 CT "did you make sure that the levels are also in the options levels profile too ?", 15:16 "fix"): the bars come from every order of the exchange (Rest::one), the same orders and lots as the session chart's lines (Rest::O::line, always shown)
+static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-29, Rassul 09:38 CT "i want some band for this put support or call resistant level", 09:39 "yes buyild"): In.band = the PS / CR band behind the rows
+// was static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-27, Rassul 15:13 CT "did you make sure that the levels are also in the options levels profile too ?", 15:16 "fix"): the bars come from every order of the exchange (Rest::one), the same orders and lots as the session chart's lines (Rest::O::line, always shown)
 // was static const char* const VERSION = "1.4.0";   // 1.4.0 (2026-12-26, Rassul 19:19 CT "need to make this less wider , if there is more than 1 indication like mv and oi , just put it on top of each other instead of next to each other.  have upto two badges max like open and phrh ontop of each other instead of next to each other, then you can bring the bades closer to the right") mV over OI, at most two level names per strike and one over the other, the liquidity bar under its strike's bars (was: 76 px of its own left of them), the column 194 px (was 326)
 // was static const char* const VERSION = "1.3.2";   // 1.3.2 (2026-12-26, the review Rassul asked for at 16:23 CT): with fewer than 3 strikes that have big orders the normal level is one big order (a big one was its own yardstick and never showed); why there are no bars
 // was static const char* const VERSION = "1.3.1";   // (1.3.1, Rassul 2026-12-26 16:21 CT "its too noisey .  just keep it simple  with the ratio  and the amount") the liquidity bar reads "17x-874" - no time; narrower. was "1.3.0": (1.3.0, Rassul 2026-12-26 15:23 CT "i also want to merge the lquidity profile with the options levels profile looking for significant liqudity around levels .  so it would just show the liquidity to the left of the bars that are already there", 15:33 "yes, go", 15:34 "you can put the liquidity ratio in the liquidity bar also") THE LIQUIDITY BAR: the big orders resting within half an ATR of a level, purple, left of its option bars; inside it "17x-1h50m-874" (16:01 "put a dash like 17x-1h50m-874"): the ratio in whole numbers, how long at least half of the lots have rested, the lots (15:42 "put the number and the ratio inside", 15:58 "include the time in the the bar so make the font smaller", "round the liqudiity to an integer"). Big orders too far from every level get a bar of their own at their price (15:58 "any significant liqudity that stands out , show it because many times it may exceed a level"). was "1.2.2":   // (1.2.2, Rassul 2026-12-25 09:24 CT "yes ,  lets just keep it simple") no mG tag, as the Options Profile (OptLeftLogic 1.9.0). (1.2.1, Rassul 2026-12-24 08:21 CT) the read: resistance (CR) on top, support (PS) under it. (1.2.0, Rassul 2026-12-23 19:06 CT "keep the tags , get rid of the amounts", 19:54 "this will be our base line") no amount: the badge and the tags sit next to the bars, the names get its room. was "1.1.2": (1.1.2, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the longer bar, in its colour, as the Options Profile (a PS / CR badge keeps its own side). was "1.1.1", was "1.0.0"
@@ -84,6 +85,7 @@ inline int classOf(const Lvl& v) { std::string n = v.name.substr(0, v.name.find(
     if (n == "VPoc" || n == "LPoc") return 1;
     if (!v.key) return 3;
     return n == "Open" || n == "PhrH" || n == "PhrL" || n == "PHH" || n == "PHL" ? 2 : 0; }
+// (1.6.0) k = 3: a translucent fill (fill), under everything of the rows
 struct Item { int k = 0; int l = 0, t = 0, r = 0, b = 0; unsigned col = 0, fill = 0; bool bold = false; int fs = 10; int align = 0; std::string s; };   // k: 0 fill, 1 text (align 0 left / 1 right / 2 centre, l,t = anchor, t = middle), 2 line
 // a level's name badge: left x, middle y, width. merged = its name is inside another badge's "+" (the host draws no chip for it but keeps
 // its line, tick and record); plus = this badge ends with "+" (more levels on its row); tickX = where the tick from its true price ends
@@ -102,6 +104,7 @@ struct In {
     bool stale = false;             // (review 1.4) the grid is not fresh: the profile stays, the dot is amber (no PS / CR - the host passes none)
     int dec = 2;                    // price decimals (the distance text)
     const Rest* rest = nullptr;     // (1.3.0) the big orders resting (null / not on: no liquidity room)
+    double band = 0;                // (1.6.0) the PS / CR band: this much price above the PS strike / below the CR strike (0 = no band)
     int maxPush = 1000000;          // (review 1.3) a name moved further than this from its row is merged into the badge above it ("+")
 };
 struct Out {
@@ -110,6 +113,7 @@ struct Out {
     int rows = 0, rowsText = 0, hidden = 0, moved = 0, ps = 0, cr = 0, voi = 0, moi = 0, mv = 0, mg = 0, namesCut = 0;
     int bandTop = 0, bandBot = 0, upY = 0, dnY = 0; double mx = 0; int gap = 0;
     std::string liqWhy;   // (1.3.2) why no liquidity bar can be drawn
+    int bands = 0;   // (1.6.0) PS / CR bands drawn
     int liq = 0, liqHid = 0, liqOwn = 0; double liqNorm = 0; long long liqMax = 0;   // (1.3.0) liquidity bars drawn, texts / bars left out for room, bars away from every level, the normal level, the biggest on screen
 };
 
@@ -121,6 +125,14 @@ inline std::string shortName(const std::string& first, bool moreChips)
     if (sl != std::string::npos) return t.substr(0, sl) + "+";
     return moreChips ? t + "+" : t;
 }
+
+// (1.6.0) the band of a PS (strike .. strike + pts) or a CR (strike - pts .. strike) between two pixel rows: its top, bottom and the strike's row; false = none of it is there
+static const unsigned C_ZONE_PUT = 0x000A3B1C, C_ZONE_CALL = 0x00481414;   // 30% of the badge colours, as the Options Profile's zone (translucent)
+static const double BAND_ATR = 0.5;   // half a normal candle (ATR 13)
+template <class Y> bool bandY(double k, double pts, bool ps, Y yOf, int lo, int hi, int& t, int& b, int& ys) {
+    if (!(k > 0) || !(pts > 0) || !std::isfinite(k) || !std::isfinite(pts)) return false;
+    ys = yOf(k); const int yf = yOf(ps ? k + pts : k - pts); t = std::min(ys, yf); b = std::max(ys, yf); if (b - t < 3) { if (ps) t = b - 3; else b = t + 3; }   // never thinner than 3 px
+    t = std::max(t, lo); b = std::min(b, hi); return b > t; }
 
 // yOf(chart price) -> pixel; tw(text, pt, bold) -> pixels
 template <class Y, class TW>
@@ -170,6 +182,11 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
         Row r; r.i = i; r.y = y; r.putOI = std::max(0.0, G.oiP[i]); r.putV = std::max(0.0, G.put[i]); r.callOI = std::max(0.0, G.oiC[i]);
         r.callV = std::max(0.0, G.vol[i] - G.put[i]); r.putI = r.putOI + r.putV; r.callI = r.callOI + r.callV; r.below = G.k[i] <= lastM; rows.push_back(r);
     }
+    if (in.band > 0 && std::isfinite(in.band)) for (int sd = 0; sd < 2; ++sd) {   // (1.6.0) the band goes on through the column to its right edge, the strike's own line brighter; the rows stand on it
+        const kol::Chip& c = sd == 0 ? in.ps : in.cr; if (!c.show() || !std::isfinite(c.k)) continue;   // 1.5x or more, the badge may show less
+        int t = 0, b = 0, ys = 0; if (!bandY(c.k + in.off, in.band, sd == 0, yOf, o.bandTop, o.bandBot, t, b, ys)) continue;
+        const int bx = in.L + 4 + NAME_W + 2 + BADGE_W + 1; add(3, in.L + 1, t, in.R, b, 0, sd == 0 ? C_ZONE_PUT : C_ZONE_CALL, false, in.fs, 0, ""); ++o.bands;
+        if (ys >= o.bandTop && ys <= o.bandBot) { add(2, in.L + 1, ys, bx - 2, ys, sd == 0 ? C_PUT : C_CALL, 0, false, in.fs, 0, ""); add(2, bx + TAG_W, ys, in.R, ys, sd == 0 ? C_PUT : C_CALL, 0, false, in.fs, 0, ""); } }   // not through the mV / OI tags
     std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.y < b.y; });   // top first
     if (rows.empty()) { o.why = "no strike on screen"; o.items.clear(); return o; }   // (zoomed in between two strikes) the host keeps the 2.97.0 badges
     int gap = 1000; for (size_t i = 1; i < rows.size(); ++i) gap = std::min(gap, std::abs(rows[i].y - rows[i - 1].y));

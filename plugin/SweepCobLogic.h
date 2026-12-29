@@ -45,7 +45,9 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.53.0";   // 2.53.0 (Rassul 2026-12-29 09:07 CT) the strip's "Signal" row says "Setup" (CobBoxLogic 1.30.0)
+static const char* const VERSION = "2.54.0";   // 2.54.0 (Rassul 2026-12-29 09:15 CT "lets have a signal column instead that indicates Buy and Sell signals ... stay for a max of 15m", 09:49 "for all markets so it needs to mention the name of the market", 09:38 "i want some band for this put support or call resistant level", 09:39 "yes buyild"):
+//   the newest Buy / Sell is posted for the Options Profile's Signal column (encSig, LRA_BSA_<MKT>), the last swing low / high for the Limit Profile's PS / CR band (LRA_SWG_); a Buy / Sell's PS / CR is the zone that band shows (LRA_PCB_)
+// was static const char* const VERSION = "2.53.0";   // 2.53.0 (Rassul 2026-12-29 09:07 CT) the strip's "Signal" row says "Setup" (CobBoxLogic 1.30.0)
 // was static const char* const VERSION = "2.52.0";   // 2.52.0 (Rassul 2026-12-29 08:54 CT "this bar never swept vpoc", 08:55 "did the pivot sweep the vpoc ?"): a Vpoc / LPoc counts only when the swing really traded past it (no "near enough") and its line was still on the chart
 // was static const char* const VERSION = "2.51.0";   // 2.51.0 (Rassul 2026-12-29 07:39 CT "no , it needs to be above vwap  for bullish and then needs vpoc lpoc cr or ps"): VWAP is the side only (bsSide), no longer a level
 // was static const char* const VERSION = "2.50.0";   // 2.50.0 (Rassul 2026-12-29 05:08 CT "i agree that location matters , we should require at least 1 level , either lpoc, vpoc, cr/ps zone with 1.5 or more  or vwap"; 05:09 "lets build this but have Vpoc instead of POC"): a Buy / Sell badge needs a level its swing reached (bsLevel) and names it on line 2
@@ -2491,6 +2493,13 @@ inline bool decOpz(const std::string& s, long long nowMs, long long maxAgeMs, Bs
     if (x.size() != 4 || x[0].empty()) return false; char* e = nullptr; const long long ms = std::strtoll(x[0].c_str(), &e, 10); if (!e || *e || ms < 0 || nowMs < ms || nowMs - ms > maxAgeMs) return false;
     double v[3]; for (int k = 0; k < 3; ++k) { if (x[(size_t)k + 1].empty()) return false; e = nullptr; v[k] = std::strtod(x[(size_t)k + 1].c_str(), &e); if (!e || *e || !std::isfinite(v[k]) || v[k] < 0) return false; }
     z.cr = v[0]; z.ps = v[1]; z.atr = v[2]; return true; }
+// (2.54.0) LRA_BSG_, the Signal column's badge: "<ms>|<1 / -1>|<Vpoc | LPoc | CR | PS>|<the signal candle's close>|<its END time>|<ms it goes, 15 minutes after that END>"; "<ms>|0" = none now
+static const long long SIG_SHOW_S = 15 * 60;
+inline std::string encSig(long long ms, int d, const std::string& nm, double c, long long t, long long msEnd) { char b[160]; if (!d || nm.empty() || ms >= msEnd) std::snprintf(b, sizeof b, "%lld|0", ms); else std::snprintf(b, sizeof b, "%lld|%d|%s|%.10g|%lld|%lld", ms, d > 0 ? 1 : -1, nm.c_str(), c, t, msEnd); return b; }
+inline long long sigLive(const std::string& s, long long ms) { long long m = 0, t = 0, e = 0; int d = 0; char nm[8] = { 0 }; double c = 0; return std::sscanf(s.c_str(), "%lld|%d|%7[^|]|%lf|%lld|%lld", &m, &d, nm, &c, &t, &e) == 6 && ms < e ? t : 0; }   // the END time of the signal a post still shows; 0 = none
+// the newest Buy / Sell with a level that is decided (done: its candle has closed) and closed less than 15 minutes ago (now, local seconds); false = none
+template <class F> bool newestSig(const std::map<long long, std::pair<int, std::string> >& M, long long now, long long& t, int& d, std::string& nm, F done) {
+    for (auto it = M.rbegin(); it != M.rend(); ++it) { if (it->first > now || it->second.second.empty() || !it->second.first || !done(it->first)) continue; if (now - it->first >= SIG_SHOW_S) return false; t = it->first; d = it->second.first; nm = it->second.second; return true; } return false; }
 // the record of the decided ones, so a badge never changes after a restart: "<candle END, local seconds>,<1 / -1>,<Vpoc | LPoc | CR | PS | ->,<close>"; the first line of a candle counts
 typedef std::map<long long, std::pair<int, std::string> > BsRec;
 inline std::string bsLine(long long t, int d, const std::string& nm, double c) { char b[96]; std::snprintf(b, sizeof b, "%lld,%d,%s,%.10g\n", t, d > 0 ? 1 : -1, nm.empty() ? "-" : nm.c_str(), c); return b; }

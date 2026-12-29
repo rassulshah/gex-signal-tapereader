@@ -132,6 +132,7 @@ struct SWState {
     std::string tgcWhy = "not read yet"; long long tgcMs = -100000; bool tgcSeen = false;   // (1.93.0) the Liquidity column's TgPoc record (LRA_TGC_) last read; tgcSeen = a live one reached this chart this session
     std::map<long long, swc::TgKeep> tgKeep; std::set<long long> tgHave; std::string tgKeepPath; long long tgArmMs = 0;   // tgArmMs (review): the TgPoc feed arrived - no hit is kept in the first 10 s after it   // (1.93.0) the reached TgPocs (no repaint; reloaded from the tests file's TGP lines), the TGP lines written
     std::vector<float> bp; long long bpT0 = 0, bpGen = -1, bpMs = -100000, bpRetryMs = -100000; int bpLow = -1; double bpForm = 0; std::vector<std::pair<int, int> > bpMiss;   // (2.27.0) each closed candle's POC by engine index (0 none), the oldest one read, the forming candle's, the ones to ask again (index, tries)
+    std::string bsgKey, swgKey; size_t swgN = 0; double swgAtr = 0; long long bsgT = 0, bsgEnd = 0;   // (2.54.0) the Signal column's and the band's posts
     std::vector<swc::BsZ> bsZ; std::map<long long, std::pair<int, std::string> > bsNm; swc::BsRec bsRec; std::string bsPath; long long bsMs = -100000, bsSeenT = 0, bsSeenMs = 0; size_t bsN = (size_t)-1; int bsFails = 0;   // (2.50.0) the CR / PS zones read, each trigger's level, the record and its file
     std::string lwKey;   // (2.29.0) its wave list on the board: goes with the indicator
     long long lwMs = -100000; size_t lwN = (size_t)-1;   // (2.25.0) the LPoc of each profiled wave, from the Liquidity column
@@ -190,7 +191,7 @@ public:
     virtual int draw(void);
     virtual int mouse(RTX_EVENT* e);   // (2.7.3) the price under the mouse, for the session pane
     HostSlot<SWState> slot_;
-    void clear() { SWState* S = slot_.get(this, false); if (S) { xhsStop(*S); for (std::string* k : { &S->rsbKey, &S->srbKey, &S->cbbKey, &S->ecfKey, &S->lwKey }) if (!k->empty()) bb::bbSet(*k, std::string()); } slot_.release(this); }   // (2.15.0) the clock stops before the state goes; (2.15.2) its boxes leave the banner board
+    void clear() { SWState* S = slot_.get(this, false); if (S) { xhsStop(*S); for (std::string* k : { &S->rsbKey, &S->srbKey, &S->cbbKey, &S->ecfKey, &S->lwKey, &S->bsgKey, &S->swgKey }) if (!k->empty()) bb::bbSet(*k, std::string()); } slot_.release(this); }   // (2.15.0) the clock stops before the state goes; (2.15.2) its boxes leave the banner board
     virtual int timer(RTX_EVENT* e);   // (2.15.0)
     static std::map<int, SWState*>& xhsTimers() { static std::map<int, SWState*> m; return m; }
     void xhsStart(SWState& S); void xhsStop(SWState& S); void xhsPoll(SWState& S);
@@ -267,7 +268,7 @@ bool SWC_CLASS::identify(SWState& S) {
         S.klv.clear(); S.klvIn.clear(); S.klvFile = false; S.klvDirty = false; S.klvMs = -100000; S.klvLd = -1; S.klvTry = -100000; S.klvGen = -1; S.refeed = false; S.E.L3.reset();   // (2.21.0) another contract: its own levels
         S.mkt = mkt; S.sym = sym; S.spb = spb; S.tick = tick; S.tickKey = tk; S.keyed = true; S.htlPost.clear(); S.htlPostSym.clear(); S.dl.clear(); S.dlTry.clear(); S.dt.clear(); S.h30poc.clear(); S.h30try.clear();   /* (1.99.4) another contract / bar size: its deltas; (2.12.6) its 30-minute POCs */ S.recArmMs = swcSteady(); S.testLoaded = false; S.tlKeep.clear(); S.keepHave.clear(); S.tlKeepPath.clear(); S.lpcSeen = false;
         ++S.gen; S.E.htfMode = SWC_HTF_ON; S.known = S.E.setMarket(mkt, tick, spb); S.raw.clear(); S.off = 0; S.haveForm = false; S.lastStatus.clear(); S.vOk = false; S.recW = 0; S.recLoaded = false;
-        S.bsZ.clear(); S.bsNm.clear(); S.bsRec.clear(); S.bsPath.clear(); S.bsMs = -100000; S.bsSeenT = 0; S.bsN = (size_t)-1;   // (2.50.0)
+        S.bsZ.clear(); S.bsNm.clear(); S.bsRec.clear(); S.bsPath.clear(); S.bsMs = -100000; S.bsSeenT = 0; S.bsN = (size_t)-1; S.bsgT = S.bsgEnd = 0; S.swgN = 0; S.swgAtr = 0;   // (2.50.0; 2.54.0)
         S.wpAll.clear(); S.wpAllN = (size_t)-1; S.wp = swc::WavePoc();   // (2.28.0 review) the old contract's profiles: its candles can have the same times
         S.fp.clear(); S.ofAt.clear(); S.ofN = 0; S.ofMs = -100000; S.book = pof::Book(); S.bookSize = -1; S.bookMs = -100000;
         S.srhBS.clear(); S.srhKeys.clear(); S.srhKeyMs = -100000; S.srhPar = srh::Par(); S.srhParMs = -100000; S.srhRun = srh::Run(); S.ssm.reset(); S.bsrM.clear(); S.bsrPrevM.clear(); S.bsrPast.clear(); S.bsrOn = false; S.bsrN = (size_t)-1; S.bsrLastT = 0; S.bsrKeyMs = LLONG_MIN; S.bsrSS = LLONG_MIN; S.bsrInfo.clear();   // (1.54.1 review) another market / contract / bar size: no candle volumes, levels or stop run carried over (the volume cache is keyed by bar time, which overlaps)
@@ -762,29 +763,34 @@ void SWC_CLASS::lpcRead(SWState& S) {
 #endif
 }
 // (2.50.0, Rassul 2026-12-29 05:08 / 05:09 CT) the level of each Buy / Sell (swc::bsLevel), once a second and on each new candle: the CR / PS of the chart's Options Profile (LRA_OPZ_) are kept with the candle they stood on;
-// a trigger decided live goes to lsFlexLevels\SweepCob\<MKT>-<contract>-<spb>-buysell.csv 5 s after its close (at the latest when the next candle closed, if a block profile's volume was not loaded yet) and is never
+// a trigger decided live goes to lsFlexLevels\SweepCob\<MKT>-<contract>-<spb>-signals.csv 5 s after its close (at the latest when the next candle closed, if a block profile's volume was not loaded yet) and is never
 // worked out again: no badge changes later or after a restart. Triggers from before the oldest block profile and not in that file: none (their levels are not known)
 static long long swcClockLocal();
 static std::string swcBsPath(const SWState& S) {
     const std::string flex = swcFlex(); if (flex.empty() || S.E.mkt.empty() || S.spb <= 0) return ""; std::string k; for (char c : S.sym) if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) k += c;
-    return flex + SWC_SEP "SweepCob" SWC_SEP + S.E.mkt + "-" + (k.empty() ? std::string("X") : k) + "-" + std::to_string(S.spb) + "-buysell.csv"; }
+    return flex + SWC_SEP "SweepCob" SWC_SEP + S.E.mkt + "-" + (k.empty() ? std::string("X") : k) + "-" + std::to_string(S.spb) + "-signals.csv"; }   // (2.54.0) was "-buysell.csv": decided too early and by 2.50 / 2.51's Vpoc rule; of that file only the PS / CR ones are taken (what the zones were cannot be worked out again)
+static void swcBsLoad1(const std::string& path, swc::BsRec& R) {
+    std::ifstream f(path.c_str(), std::ios::binary); if (!f) return; f.seekg(0, std::ios::end); const long long n = (long long)f.tellg(); if (n <= 0) return; const long long cap = 262144; f.seekg(n > cap ? n - cap : 0, std::ios::beg);
+    std::string t((size_t)std::min(n, cap), '\0'); f.read(&t[0], (std::streamsize)t.size()); t.resize((size_t)f.gcount()); if (n > cap) { const size_t q = t.find('\n'); t.erase(0, q == std::string::npos ? t.size() : q + 1); } swc::bsParse(t, R); }
 static void swcBsLoad(SWState& S) {
-    std::ifstream f(S.bsPath.c_str(), std::ios::binary); if (!f) return; f.seekg(0, std::ios::end); const long long n = (long long)f.tellg(); if (n <= 0) return; const long long cap = 262144; f.seekg(n > cap ? n - cap : 0, std::ios::beg);
-    std::string t((size_t)std::min(n, cap), '\0'); f.read(&t[0], (std::streamsize)t.size()); t.resize((size_t)f.gcount()); if (n > cap) { const size_t q = t.find('\n'); t.erase(0, q == std::string::npos ? t.size() : q + 1); } swc::bsParse(t, S.bsRec); }
+    swcBsLoad1(S.bsPath, S.bsRec); const std::string e = "-signals.csv"; if (S.bsPath.size() <= e.size()) return; swc::BsRec o; swcBsLoad1(S.bsPath.substr(0, S.bsPath.size() - e.size()) + "-buysell.csv", o);
+    for (const auto& q : o) if (q.second.second == "PS" || q.second.second == "CR") S.bsRec.insert(q); }
 void SWC_CLASS::bsStep(SWState& S) {
 #if defined(SWC_ZIG) && !defined(SWC_HTF) && !defined(SWC_DAILY)
     if (S.sym.empty() || S.E.B.size() < 3) return; const swc::Engine& D = S.vOk ? S.V : S.E; const int n = (int)D.B.size(); if (n < 3) return;
     const long long ms = swcSteady(); if (ms - S.bsMs < 1000 && ms >= S.bsMs && S.bsN == D.B.size()) return; S.bsMs = ms; S.bsN = D.B.size();
     const long long tL = D.B[(size_t)n - 1].t; if (tL != S.bsSeenT) { S.bsSeenT = tL; S.bsSeenMs = ms; }
     const std::string path = swcBsPath(S); if (path != S.bsPath) { S.bsPath = path; S.bsRec.clear(); if (!path.empty()) swcBsLoad(S); }
-    {   const char* cl = getChartLabel(); std::string v; swc::BsZ z; if (bb::bbGet(bb::key("LRA_OPZ_", S.sym, S.spb, cl ? cl : ""), v) && swc::decOpz(v, ms, 600000LL, z) && (z.cr > 0 || z.ps > 0)) { z.t = tL;
+    {   const char* cl = getChartLabel(); std::string v; swc::BsZ z; // (2.54.0) the zone the chart shows first: the Limit Profile's band (LRA_PCB_, same text; there with 0 = none at 1.5x); without that panel the Options Profile's
+            const std::string ch = cl ? cl : ""; const bool pcb = bb::bbGet(bb::key("LRA_PCB_", S.sym, S.spb, ch), v) && swc::decOpz(v, ms, 600000LL, z);
+            if ((pcb || (bb::bbGet(bb::key("LRA_OPZ_", S.sym, S.spb, ch), v) && swc::decOpz(v, ms, 600000LL, z))) && (z.cr > 0 || z.ps > 0)) { z.t = tL;
             if (S.bsZ.empty() || S.bsZ.back().t != z.t || S.bsZ.back().cr != z.cr || S.bsZ.back().ps != z.ps) S.bsZ.push_back(z); if (S.bsZ.size() > 600) S.bsZ.erase(S.bsZ.begin(), S.bsZ.begin() + 200); } }
     const long long t0 = std::min(S.wpAll.empty() ? tL : S.wpAll.begin()->first, tL - 6 * 3600), now = swcClockLocal(); const std::vector<double> atr = swc::wilderAtr(D, swc::WP_ATR_N);
     std::map<long long, std::pair<int, std::string> > out;
     for (int i = n - 1; i >= 0; --i) { const int d = swc::bsSide(D, i); if (!d) continue; const long long t = D.B[(size_t)i].t; const auto r = S.bsRec.find(t);
         if (r != S.bsRec.end() && r->second.first == d) { out[t] = r->second; continue; }
         if (t < t0) continue; bool pend = false; std::string nm = swc::bsLevel(D, i, S.wpAll, atr, S.bsZ, &pend);
-        const bool live = i >= n - 2 && now - t < 900 && now - t > -300, sure = i < n - 1 || (!pend && ms - S.bsSeenMs >= 5000);
+        const bool live = i >= n - 2 && now - t < 900 && now - t > -300, sure = i < n - 1 || (now - t >= 5 && !pend && ms - S.bsSeenMs >= 5000);   // (2.54.0) now - t: 5 s after the close; the live view's last candle is the running one - its first 5 seconds decided the badge (gold 9:24 AM, 2026-12-29: "no level" written at 9:21:56)
         if (live && sure && r == S.bsRec.end() && !S.bsPath.empty()) { swcBsLoad(S); const auto q = S.bsRec.find(t);   // another chart of this market may have written it
             if (q != S.bsRec.end()) { if (q->second.first == d) nm = q->second.second; }
             else {
@@ -794,6 +800,11 @@ void SWC_CLASS::bsStep(SWState& S) {
                 S.bsRec[t] = std::make_pair(d, nm); std::ofstream f(S.bsPath.c_str(), std::ios::binary | std::ios::app); if (f) { f << swc::bsLine(t, d, nm, D.B[(size_t)i].c); f.flush(); } if (!f.good()) ++S.bsFails; } }
         out[t] = std::make_pair(d, nm); }
     S.bsNm.swap(out);
+    {   const char* cl = getChartLabel(); const std::string kq = bb::key("LRA_BSG_", S.sym, S.spb, cl ? cl : ""); if (!S.bsgKey.empty() && S.bsgKey != kq) bb::bbSet(S.bsgKey, std::string()); S.bsgKey = kq;   // (2.54.0) the Signal column
+        long long t = 0; int d = 0; std::string nm; double c = 0; const bool on = swc::newestSig(S.bsNm, now, t, d, nm, [&](long long q) { return q < tL || S.bsRec.count(q) != 0; }); if (on) for (int i = n - 1; i >= 0 && D.B[(size_t)i].t >= t; --i) if (D.B[(size_t)i].t == t) c = D.B[(size_t)i].c;
+        if (on && t != S.bsgT) { S.bsgT = t; S.bsgEnd = ms + (t + swc::SIG_SHOW_S - now) * 1000; }
+const std::string out1 = swc::encSig(ms, on && c > 0 ? d : 0, nm, c, t, S.bsgEnd); bb::bbSet(kq, out1);
+        if (on && c > 0 && S.spb == 180) { const std::string ka = "LRA_BSA_" + S.E.mkt; std::string old; if (!bb::bbGet(ka, old) || swc::sigLive(old, ms) <= t) bb::bbSet(ka, out1); } }   // every chart's column reads it; it goes by its own time
     {   int lv = 0; for (const auto& q : S.bsNm) if (!q.second.second.empty()) ++lv; const swc::BsZ* z = S.bsZ.empty() ? nullptr : &S.bsZ.back(); char b[240];   // the status file's line (the 3-minute pane writes it)
         std::snprintf(b, sizeof b, "%d of %d with a level,decided %d,CR %.10g PS %.10g (%d reads),last %s,file fails %d", lv, (int)S.bsNm.size(), (int)S.bsRec.size(), z && z->t == tL ? z->cr : 0.0, z && z->t == tL ? z->ps : 0.0, (int)S.bsZ.size(), S.bsNm.empty() ? "-" : (S.bsNm.rbegin()->second.first > 0 ? std::string("Buy ") : std::string("Sell ")).append(S.bsNm.rbegin()->second.second.empty() ? "no level" : S.bsNm.rbegin()->second.second).c_str(), S.bsFails);
         bb::bbSet("LRA_BSL_" + S.E.mkt + "_" + std::to_string(S.spb), b); }
@@ -1850,6 +1861,14 @@ int SWC_CLASS::draw(void) {
                 break; } };
             const std::string head = pa; encPick(pick, pa);
             bb::bbSet(bb::key("LRA_PBA_", bsym, getSecondsPerBar(), bchart), pa);
+#if defined(SWC_ZIG) && !defined(SWC_HTF) && !defined(SWC_DAILY)
+            // (2.54.0) the ZigZag's last swing low and high (chart times; the running wave's own end so far counts) and the ATR 13 of the last closed candle, for the Limit Profile's PS / CR band: "<ms>|<low>|<high>|<ATR>"
+            {   const std::string kq = bb::key("LRA_SWG_", bsym, getSecondsPerBar(), bchart); if (!S->swgKey.empty() && S->swgKey != kq) bb::bbSet(S->swgKey, std::string()); S->swgKey = kq; std::string sv;
+                if (!D.W.empty()) { const swc::Wave& w = D.W.back(); RTARRAYI dq(barDateTime); const auto rt = [&](int i) { return i >= 0 && i < (int)S->raw.size() ? (long long)S->raw[(size_t)i] : i >= 0 && i < (int)D.B.size() && (long)S->off + i < (long)dq.count ? (long long)dq[(int)(S->off + i)] : 0LL; };   // the running candle is not in raw
+                    if (rt(w.s) > 0 && rt(w.e) > 0) { if (S->swgN != D.B.size()) { S->swgN = D.B.size(); const std::vector<double> q = swc::wilderAtr(D, swc::WP_ATR_N); S->swgAtr = q.size() >= 2 ? q[q.size() - 2] : 0; }
+                        char t[120]; std::snprintf(t, sizeof t, "%lld|%lld|%lld|%.10g", bms, rt(w.dir > 0 ? w.s : w.e), rt(w.dir > 0 ? w.e : w.s), S->swgAtr); sv = t; } }
+                bb::bbSet(kq, sv); }
+#endif
             // (2.2.0, Rassul 2026-12-16 18:12 CT "lets go back to pullback , target (updto 1.68) and levels liquidity. on the ltf ... this time we can
             // include waves that have breakouts even if they are not completed rly, so i know where to enter and exit , and we can have poc for
             // breakout waves also", 20:15 "go") 3-minute charts: LRA_PBX_ (same fields) = the newest Rly / Cob OR BO / BD wave (w.bko) - read by
@@ -2053,27 +2072,27 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_DAILY)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | TRACK_MOUSE);   // (2.7.3) TRACK_MOUSE: the mouse price for the session pane; (1.99.7) on the daily price chart; NO volume at price (it never asks IRT for ticks)
     p->setDescription("LRA Price Wave Daily - the 3-bar High/Low ZigZag (green up, red down, grey until a daily close confirms the new leg: above the high of the pivot day, or the pivot day itself closed green above the high before it; the mirror down; the live leg dashed) on a daily chart. The same colour goes to the 3-minute charts' Trend row (grey = -). (2.18.0) Add to the daily price chart.");
-    p->setVersion("2.53.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.54.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // (1.82.0) on the 3-hour price chart; (2.7.3) the mouse price
     p->setDescription("LRA Price Wave HTF - the 4-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P on the Rlys and (1.99.0) on every wave over 3 ATR, (1.99.1) the key-level lines. Add to the price pane of a 240-minute chart.");
-    p->setVersion("2.53.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.54.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 4-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 240-minute chart.");
-    p->setVersion("2.53.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.54.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 4-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 240-minute chart.");
-    p->setVersion("2.53.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.54.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // on the price chart; (1.38.0) volume at price for the Wave POC; (2.7.3) the mouse price for the session pane
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves of the same session, after the close the last 10). Add to the price pane.");
-    p->setVersion("2.53.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.54.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("2.53.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.54.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

@@ -195,7 +195,10 @@ static const bool DP_LVP = true;   // (2.98.0) the Levels Profile (false = the 2
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "3.2.0";   // (3.2.0, Rassul 2026-12-27 15:13 CT "did you make sure that the levels are also in the options levels profile too ?", 15:16 "fix and look online for confirmaing session times", mockup levels_profile_matched.html) the last finished session's VPoc (cyan) and LPoc (purple) as badges, the liquidity bars from the exchange's own orders = the session chart's (BookRows.h, the bridge's LRA-BookRows file; IRT's orders when it is not there), Asia and London by the session chart's times (SessTimes.h, shown only)
+static const char* DP_VERSION = "3.3.0";   // (3.3.0, Rassul 2026-12-29 09:38 CT "i want some band for this put support or call resistant level", mockup ps_cr_band, 09:39 "yes buyild") THE PS / CR BAND: from Price Wave's
+//   last swing low (PS) / high (CR) candle (LRA_SWG_) across the chart and through this column, half a normal candle deep on the side price comes from, only for the one PS / CR shown (1.5x or more). Posted as
+//   LRA_PCB_ ("<ms>|<CR>|<PS>|<ATR>") so Price Wave's Buy / Sell uses the zone that is drawn; lsOptionsProfile 3.21.0 leaves its own one-sided zone out while it is there. LevelsProfLogic 1.6.0
+// was static const char* DP_VERSION = "3.2.0";   // (3.2.0, Rassul 2026-12-27 15:13 CT "did you make sure that the levels are also in the options levels profile too ?", 15:16 "fix and look online for confirmaing session times", mockup levels_profile_matched.html) the last finished session's VPoc (cyan) and LPoc (purple) as badges, the liquidity bars from the exchange's own orders = the session chart's (BookRows.h, the bridge's LRA-BookRows file; IRT's orders when it is not there), Asia and London by the session chart's times (SessTimes.h, shown only)
 // was static const char* DP_VERSION = "3.1.0";   // (3.1.0, Rassul 2026-12-26 19:19 CT "need to make this less wider", 19:23 "why do multiple levels have the smae tags lik mV OI ?", 19:26 "go") LevelsProfLogic 1.4.0: the Levels column 194 px (was 326), two names at most over each other, mV over OI and only on the real biggest strikes, the liquidity bar under the option bars; the chart's right margin follows (pixels)
 // was DP_VERSION = "3.0.2";   // (3.0.2, the review Rassul asked for 2026-12-26 16:23 CT) LevelsProfLogic 1.3.2: a big order shows with only one or two strikes that have orders; no strike on screen = the 76 px go back to the price area
 // was static const char* DP_VERSION = "3.0.1";   // (3.0.1, Rassul 2026-12-26 16:21 CT "just keep it simple  with the ratio  and the amount") the liquidity bars read "17x-874", no time (LevelsProfLogic 1.3.1); 76 px instead of 104. was "3.0.0":   // (3.0.0, Rassul 2026-12-26 15:23 CT "i also want to merge the lquidity profile with the options levels profile looking for significant liqudity around levels .  so it would just show the liquidity to the left of the bars that are already there", 15:33 "yes, go", 15:34 "you can put the liquidity ratio in the liquidity bar also") the Levels Profile shows the big orders resting around each level left of its option bars (LevelsProfLogic 1.3.0; from lsLiquidityColumn 1.18.0's LRA_LQR_), 104 px wider; the Liquidity column takes no room of its own on the 3-minute chart any more. was "2.99.8":   // (2.99.8, Rassul 2026-12-25 09:24 CT "lets just keep it simple") no mG tag on the Levels Profile (LevelsProfLogic 1.2.2). (2.99.7, Rassul 2026-12-24 08:21 CT "swap ps with CR") the Levels read: CR on top, PS under it (LevelsProfLogic 1.2.1). (2.99.6, Rassul 2026-12-23 19:06 CT) the Levels Profile without the amounts (LevelsProfLogic 1.2.0). (2.99.5, 2026-12-23 review) the closing levels stay after a noon close and over a holiday (KeyOptLogic 1.4.1). (2.99.4, 2026-12-23 Rassul 10:24 CT) the number beside a strike belongs to the longer bar (LevelsProfLogic 1.1.2). (2.99.2, 2026-12-22 review) the same contract rule as the Options Profile: in GC / ES / NQ a gap under a quarter of the expected move is timing, not a roll. was "2.99.1";   // (2.99.1, 2026-12-22 evening) PS / CR within half a normal day's range of price, not 8 strike steps (KeyOptLogic 1.3.0)
@@ -260,6 +263,7 @@ static const bool DP_PCT_HOVERS = false;   // (2.50.1) (Rassul 2026-11-02 15:22-
 static const int  DP_PCT_W = 92;           // (2.19.0) px the % block adds to the Levels column ("100%  /  100%" bold 9 pt + pads)
 static const bool DP_LINES = true;    // (2.29.0, Rassul 14:35-14:58 CT) LEVEL LINES across the chart, one badge centred on each line
                                        // (chips, price, odds, liquidity rank at the end), the Levels column becomes the LIQUIDITY column
+static const bool DP_PSCR_BAND = true;     // (3.3.0) the PS / CR band
 static const bool DP_XLINES = true;        // (2.53.0) dim level lines across the price area (key, volume, CR0 / PS0)
 static const float DP_XLINE_FADE = 0.70f;
 static const float DP_XLINE_KEY_FADE = 0.45f; static const int DP_XLINE_KEY_W = 2;   // (2.69.0, his "B") key levels: 55% of the colour, 2 px  // (2.53.0, Proposal A) 30% of the level colour over the dark ground, 1 px solid
@@ -463,6 +467,7 @@ public:
         long acN = -1; long long acLastT = -1, acStamp = -2; int acClock = -99999, acIdx = -1; long long acScans = 0; std::string acPath;   // (2.64.0) alignContract: the candle at the dealer file's minute, looked for once per candle / file
         int keysOut = 0, keysCapped = 0, keysBot = 0, keysEdgeRow = 0; std::string keysEdgeUp, keysEdgeDn;   // (2.52.3) the band plan
         brw::Reader book; bool bookOn = false; std::string bookWhy;   // (3.2.0) the exchange's orders
+        std::string pcbLast, bandText; long long pcbMs = -100000; int bandsDrawn = 0;   // (3.3.0) the PS / CR band: its post, the status text, pieces drawn on the chart
         lvp::Rest rest; std::string lvpLiqWhy; bool lvpNoGrid = false; int lvpLiq = 0, lvpLiqHid = 0, lvpLiqOwn = 0; double lvpLiqNorm = 0; long long lvpLiqMax = 0;   // (3.0.0)
         int keysW = 0, keysL = 0, keysTop = 0, keysMoved = 0, keysOddsCut = 0, keysRankChips = 0, keysNameCut = 0; bool keysDocked = false, keysPosted = false; std::string keysSym, keysChart; long keysSpb = 0;   // (2.33.0) the Key Levels column
         long long firstMs = -1;
@@ -580,6 +585,7 @@ public:
     void writeStatus(const char* what);
     short yOf(float price);
     void box(short l, short t, short r, short b, COLOR c);
+    void glass(int l, int t, int r, int b, COLOR c);   // (3.3.0)
     bool muteDraw = false;   // (2.71.0) set (MuteGuard) only while the hidden Liquidity column is "drawn": its math / facts run, nothing is painted
     struct MuteGuard { bool& f; bool old; MuteGuard(bool& x, bool on) : f(x), old(x) { f = on; } ~MuteGuard() { f = old; } };
     void dashRect(short l, short t, short r, short b, COLOR c);
@@ -901,6 +907,7 @@ void DealerProfile::alignContract()
 
 short DealerProfile::yOf(float price) { PNT p; p.set(lastBar, price); return p.v; }
 void DealerProfile::box(short l, short t, short r, short b, COLOR c) { if (muteDraw) return; RCT rc; rc.set(l, t, r, b); rc.draw(0, c, c, DRAW_OPAQUE, PAT_SOLID); }
+void DealerProfile::glass(int l, int t, int r, int b, COLOR c) { if (muteDraw || r <= l || b <= t) return; RCT rc; rc.set((short)l, (short)t, (short)r, (short)b); rc.draw(0, c, c, DRAW_TRANSLUCENT, PAT_SOLID); }   // (3.3.0) what is under it shows through
 void DealerProfile::line(short x1, short y1, short x2, short y2, COLOR c, int w)
 {
     if (muteDraw) return;
@@ -1146,6 +1153,7 @@ void DealerProfile::writeStatus(const char* what)
       << "VOL_COLUMN,GexColLogic " << gxc::VERSION << ",reads " << cs.vxReads << ",Rly rows " << cs.vxNodes << ",session rows " << cs.vxNodesAll << ",drawn " << cs.vxDrawn << "," << cs.vxWhy << "\n"   // (2.82.0)
       << "KEY_OPT,KeyOptLogic " << kol::VERSION << "," << cs.kolWhy << ",grid " << (kog.ok() ? std::to_string((kog.key % 86400) / 3600) + ":" + (((kog.key % 3600) / 60) < 10 ? "0" : "") + std::to_string((kog.key % 3600) / 60) : std::string("none")) << ",strikes " << kog.k.size() << ",chain " << (kog.src.empty() ? std::string("own") : kog.src) << ",key levels " << cs.kolLevels << "," << (cs.kolWalls.empty() ? std::string("no PS / CR") : cs.kolWalls) << ",drawn PS " << cs.kolPs << " / CR " << cs.kolCr << ",V>OI " << cs.kolVoi << ",no room " << cs.kolNoRoom << ",too narrow " << cs.kolNarrow << "\n"   // (2.97.0)
       << "LEVELS_LIQUIDITY," << (cs.bookOn ? "exchange (BookRows " : "IRT (exchange " + (cs.bookWhy.empty() ? std::string("?") : cs.bookWhy) + "; BookRows ") << brw::VERSION << ")," << cs.rest.why << ",prices " << cs.rest.at.size() << ",ATR " << cs.rest.atr << ",normal level " << cs.lvpLiqNorm << " lots,bars " << cs.lvpLiq << " (at no level " << cs.lvpLiqOwn << ", no room " << cs.lvpLiqHid << "),biggest " << cs.lvpLiqMax << (cs.lvpLiqWhy.empty() || !cs.rest.on ? std::string() : ",no bars: " + cs.lvpLiqWhy) << "\n"   // (3.0.0)
+      << "PSCR_BAND," << (cs.bandText.empty() ? std::string("none") : cs.bandText) << "\n"   // (3.3.0)
       << "LEVELS_PROFILE,LevelsProfLogic " << lvp::VERSION << "," << (cs.lvpOn ? "drawn" : "off - the 2.97.0 badges") << "," << cs.lvpWhy << ",width " << cs.keysW << ",strike rows " << cs.lvpRows << " (text " << cs.lvpText << ", " << cs.lvpGap << " px apart),PS " << cs.lvpPs << " / CR " << cs.lvpCr << ",V>OI " << cs.lvpVoi << ",mOI " << cs.lvpMoi << ",mV " << cs.lvpMv << ",mG " << cs.lvpMg << ",names moved " << cs.lvpMoved << ",hidden " << cs.lvpHidden << ",cut " << cs.lvpCut << "\n"   // (2.98.0)
       << "OPT_VOL,OptVolLogic " << ovl::VERSION << ",strikes " << ovh.k.size() << ",grids " << ovh.v.size() << ",today bars " << cs.ovDrawnT << ",added bars " << cs.ovDrawnA << ",records " << cs.ovRecLines << " (failed " << cs.ovRecFails << ")," << cs.ovWhy << "\n"   // (2.84.0)
       << "PULLBACK_READ,PullbackReadLogic " << pbr::VERSION << ",candles measured " << cs.chgBars << ",boxes drawn " << cs.pbDrawn << ",PS / CR tags " << cs.psDrawn << ",records " << cs.pbRec << " (failed " << cs.pbRecFails << ")," << cs.pbWhy << "\n"   // (2.86.0)
@@ -2116,7 +2124,7 @@ void DealerProfile::flushLines(const Settings& S)
 {
     cs.badgesShown = cs.badgesDropped = 0; cs.lvcRows = cs.lvcLiq = cs.lvcMerged = cs.lvcChipsCut = 0; cs.qMovedMarks = 0;
     const bp::Box& colAll = cs.lay.levels;
-    if (colAll.w() <= 0 || !cs.lay.ok) { cs.badgesDropped = (int)pend.size(); pend.clear(); return; }
+    if (colAll.w() <= 0 || !cs.lay.ok) { cs.badgesDropped = (int)pend.size(); pend.clear(); if (!cs.pcbLast.empty()) { bb::bbSet(bb::key("LRA_PCB_", cs.sym, cs.spb, cs.chart), std::string()); cs.pcbLast.clear(); } return; }
     // (2.40.0, Rassul 2026-11-01 "move the levels to the right side before the liquidity profile") the published Levels width holds BOTH: the Key
     // Levels column [colAll.l, colAll.l + kWr] then the Liquidity column [.., colAll.r]; a squeezed chart shrinks both in proportion
     const int lqzW = (LQZ_ON && LQZ_COL && DP_KEYS_RIGHT && !DP_LIQ_COL && colAll.w() >= LQZ_W + 120) ? LQZ_W : 0;   // (2.73.0) the Liq strip at the left of the published width
@@ -2883,6 +2891,14 @@ void DealerProfile::flushLines(const Settings& S)
     // grid the column is the Options Profile mirrored (LevelsProfLogic): every strike on screen a row, the key levels named on their strike row
     // (their PS / CR strike when KeyOptLogic shows one, else the nearest). The rows above set the badges' place (g.on / yb / l / w), so the
     // other profiles' LRA_PFL_ rows, the level lines and the ticks to the true price work as before. No fresh grid / too narrow: the 2.97.0 plan.
+    // (3.3.0) the PS / CR band: how deep (half of Price Wave's ATR 13, else this chart's ATR 14) and from which candles (its last swing low / high)
+    double bandPts = 0; long bandLo = -1, bandHi = -1; const bool bandOk = DP_PSCR_BAND && DP_KEYS_RIGHT && DP_LVP && !cs.sym.empty() && kog.ok() && kol::fresh(kog.key, ctNowSec(), mqState == "signed-out") && lastPx > 0 && std::isfinite((double)off);
+    if (bandOk) { double a = 0; std::string v; long long tl = 0, th = 0, ms = 0; const long long nm = dpNowMs(); char tail = 0;
+        if (bb::bbGet(bb::key("LRA_SWG_", cs.sym, cs.spb, cs.chart), v) && v.size() < 160 && std::sscanf(v.c_str(), "%lld|%lld|%lld|%lf%c", &ms, &tl, &th, &a, &tail) == 4 && ms <= nm) {
+            RTARRAYI bt(barDateTime); const long n = std::min<long>(nb, (long)bt.count); for (long i = n - 1, stop = std::max(0L, n - 2000); i >= stop && (bandLo < 0 || bandHi < 0); --i) { if (bandLo < 0 && (long long)bt[i] == tl) bandLo = i; if (bandHi < 0 && (long long)bt[i] == th) bandHi = i; } }
+        if (!(a > 0) || !std::isfinite(a)) a = atr14(); bandPts = a > 0 && std::isfinite(a) ? lvp::BAND_ATR * a : 0; }
+    {   std::string body; const long long nm = dpNowMs(); if (bandPts > 0) { char b[96]; std::snprintf(b, sizeof b, "|%.10g|%.10g|%.10g", kWalls.cr.c.show() ? kWalls.cr.c.k + (double)off : 0.0, kWalls.ps.c.show() ? kWalls.ps.c.k + (double)off : 0.0, bandPts / lvp::BAND_ATR); body = b; }
+        if (!cs.sym.empty() && (body != cs.pcbLast || (!body.empty() && (nm - cs.pcbMs >= 1000 || nm < cs.pcbMs)))) { bb::bbSet(bb::key("LRA_PCB_", cs.sym, cs.spb, cs.chart), body.empty() ? std::string() : std::to_string(nm) + body); cs.pcbLast = body; cs.pcbMs = nm; } }
     lvp::Out lvo;
     cs.lvpOn = false; cs.lvpRows = cs.lvpText = cs.lvpPs = cs.lvpCr = cs.lvpVoi = cs.lvpMoi = cs.lvpMv = cs.lvpMg = cs.lvpHidden = cs.lvpMoved = cs.lvpCut = cs.lvpGap = 0; cs.lvpLiq = cs.lvpLiqHid = cs.lvpLiqOwn = 0; cs.lvpLiqNorm = 0; cs.lvpLiqMax = 0; cs.lvpLiqWhy.clear();
     if (DP_LVP && DP_KEYS_RIGHT) {
@@ -2903,6 +2919,7 @@ void DealerProfile::flushLines(const Settings& S)
             const bool wkUp = offWk.have && offWk.dist >= 0, wkDn = offWk.have && offWk.dist < 0;
             li.upRows = (offUp.have ? 1 : 0) + (wkUp ? 1 : 0); li.dnRows = (offDn.have ? 1 : 0) + (wkDn ? 1 : 0);
             li.rest = &cs.rest;   // (3.0.0)
+            li.band = bandPts;   // (3.3.0)
             lvo = lvp::layout(li, lv, [&](double px) { PNT pp; pp.set((int)nb - 1, (float)px); return (int)pp.v; },
                               [&](const std::string& t, int pt, bool bold) { return textW(t.c_str(), pt, bold); });
             cs.lvpWhy = !lfr ? std::string(mqState == "signed-out" ? "MenthorQ signed out" : "grid not fresh") + " (amber, no PS / CR) - " + lvo.why : lvo.why;
@@ -2967,6 +2984,21 @@ void DealerProfile::flushLines(const Settings& S)
     // = a 1 px solid line across the price area at its TRUE price, its colour faded to ~30%; it stops at the Key Levels column (the badge tick
     // continues it) and is cut where the HOD/LOD table covers that row. Drawn before the badges.
     cs.gSegDrawn = 0; cs.xlines = 0; cs.xlinesVwap = 0; cs.xlinesHtf = 0; cs.xlinesRs = 0; cs.llMarksDrawn = 0; cs.llEndsDrawn = 0;   // (2.68.0)   // (2.64.0) per draw: a counter that grew on every repaint rewrote the status files on every repaint
+    cs.bandsDrawn = 0; cs.bandText.clear();
+    if (bandPts > 0) {   // (3.3.0) the band on the chart: under the level lines and this indicator's marks; cut around the HOD / LOD table, the strip, the calendar and the options columns
+        const int bx1 = ((g_lcW > 0 || g_optW > 0 || g_lvW > 0) && gexW > 0 && !OPT_COLS) ? colAll.l + volW + lqzW : kL;
+        std::vector<bdk::Box> offB; if (hbOn) offB.push_back(hb);
+        for (const char* k : { "LRA_RSB_", "LRA_ECR_", "LRA_OPC_", "LRA_OWC_" }) { std::string v; bb::Rect r; if (bb::bbGet(bb::key(k, cs.sym, cs.spb, cs.chart), v) && !v.empty() && bb::decBanner(v, -1, r) && r.r > r.l && r.b > r.t) offB.push_back(bdk::mk(r.l, r.t, r.r, r.b)); }
+        for (int sd = 0; sd < 2; ++sd) { const bool ps = sd == 0; const kol::Chip& c = ps ? kWalls.ps.c : kWalls.cr.c; cs.bandText += ps ? "PS " : " / CR "; if (!c.show()) {   // 1.5x or more
+                cs.bandText += "none"; continue; }
+            const double px = c.k + (double)off; char tb[96]; std::snprintf(tb, sizeof tb, "%.*f to %.*f from %s", dec, ps ? px : px - bandPts, dec, ps ? px + bandPts : px, (ps ? bandLo : bandHi) >= 0 ? "the last swing" : "the last candle"); cs.bandText += tb;
+            int t = 0, b = 0, ys = 0; if (!lvp::bandY(px, bandPts, ps, [&](double q) { PNT pp; pp.set((int)nb - 1, (float)q); return (int)pp.v; }, kTop0, (int)pane.bottom - 1, t, b, ys)) continue;
+            PNT p0; p0.set((int)((ps ? bandLo : bandHi) >= 0 ? (ps ? bandLo : bandHi) : nb - 1), (float)px); const int bx0 = std::max((int)p0.h, (int)pane.left + 1); if (bx1 - bx0 < 4) continue;
+            std::vector<bdk::Box> q(1, bdk::mk(bx0, t, bx1, b)); for (const bdk::Box& o : offB) { std::vector<bdk::Box> q2; for (const bdk::Box& a : q) { bdk::Box out[4]; const int n = bdk::rectParts(o, a, out); for (int z = 0; z < n; ++z) q2.push_back(out[z]); } q.swap(q2); }
+            for (const bdk::Box& a : q) { glass(a.l, a.t, a.r, a.b, (COLOR)(ps ? lvp::C_ZONE_PUT : lvp::C_ZONE_CALL)); ++cs.bandsDrawn; }
+            if (ys < kTop0 || ys >= (int)pane.bottom) continue;
+            std::vector<std::pair<int, int> > sg(1, std::make_pair(bx0, bx1)); for (const bdk::Box& o : offB) { std::vector<std::pair<int, int> > s2; for (const auto& a : sg) { int h[2][2]; const int n = bdk::hParts(o, a.first, a.second, ys, h); for (int z = 0; z < n; ++z) if (h[z][1] > h[z][0]) s2.push_back(std::make_pair(h[z][0], h[z][1])); } sg.swap(s2); }
+            for (const auto& a : sg) line((short)a.first, (short)ys, (short)a.second, (short)ys, (COLOR)(ps ? lvp::C_PUT : lvp::C_CALL), 1); } }
     if (DP_XLINES && DP_KEYS_RIGHT) {
         const int x0 = (int)pane.left + 1, x1 = ((g_lcW > 0 || g_optW > 0 || g_lvW > 0) && gexW > 0 && !OPT_COLS) ? colAll.l + volW + lqzW - 1 : kL - 1; bool segInit = false; int segV0 = 0, segV1 = -1, segHw = 3; std::map<int, long long> segEnd;   // (2.64.0) the visible range, half a candle's width, the end times looked up this draw (was 2.60.0: every visible candle)
         for (const BG& g : bgs) {
@@ -3031,6 +3063,7 @@ void DealerProfile::flushLines(const Settings& S)
         for (const lvp::Item& it : lvo.items) {
             if (it.k == 0) box((short)it.l, (short)it.t, (short)it.r, (short)it.b, (COLOR)it.fill);
             else if (it.k == 2) line((short)it.l, (short)it.t, (short)it.r, (short)it.b, (COLOR)it.col, 1);
+            else if (it.k == 3) glass(it.l, it.t, it.r, it.b, (COLOR)it.fill);   // (3.3.0) the PS / CR band
             else if (it.align == 1) textRJ((short)it.l, (short)it.t, it.s.c_str(), (COLOR)it.col, it.fs, it.bold);
             else if (it.align == 2) textC((short)it.l, (short)it.t, it.s.c_str(), (COLOR)it.col, it.fs, it.bold);
             else textLJ((short)it.l, (short)it.t, it.s.c_str(), (COLOR)it.col, it.fs, it.bold);
@@ -3817,6 +3850,7 @@ void DealerProfile::unpublishCols()
     if (!cs.published) return;
     cb::clear(cb::DEALER, cs.sym, cs.spb, cs.chart); cb::clear(cb::LEVELS, cs.sym, cs.spb, cs.chart);
     if (cs.keysPosted) { cb::clearKeys(cs.keysSym, cs.keysSpb, cs.keysChart); cs.keysPosted = false; }   // (2.33.0)
+    if (!cs.pcbLast.empty()) { bb::bbSet(bb::key("LRA_PCB_", cs.sym, cs.spb, cs.chart), std::string()); cs.pcbLast.clear(); }   // (3.3.0) the PS / CR zone goes with the panel
     if (!cs.oprLast.empty()) { bb::bbSet(bb::key("LRA_OPR_", cs.sym, cs.spb, cs.chart), std::string()); cs.oprLast.clear(); }
     if (!cs.lvrLast.empty()) { bb::bbSet(bb::key("LRA_LVR_", cs.sym, cs.spb, cs.chart), std::string()); cs.lvrLast.clear(); }
     if (!cs.lcrLast.empty()) { bb::bbSet(bb::key("LRA_LCR_", cs.sym, cs.spb, cs.chart), std::string()); cs.lcrLast.clear(); }   /* (2.94.0) the Liquidity Profile column's slot too */   /* (2.93.0) the level strip's slot and the badges go with the Limit Profile */
@@ -3877,6 +3911,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("3.2.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("3.3.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }
