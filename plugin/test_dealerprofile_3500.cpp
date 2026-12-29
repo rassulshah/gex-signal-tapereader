@@ -326,7 +326,7 @@ int main(int argc, char** argv)
 {
     (void)&dump; (void)&badgeFile; (void)&isPct; (void)&inBox; (void)&hasText; (void)&keyedES; (void)&badgeOf; (void)&c24; (void)&longLineAt; (void)&strays; (void)&badgeOverlaps; (void)&liqFile; (void)&reloadLiq; (void)&mbo; (void)&settingsRow; (void)&slotOf; (void)&statusLine; (void)&glassOf; (void)&swgPost; (void)&pcb; (void)&dealerWithGrid; (void)&loadBars;
     setenv("TZ", "UTC", 1); tzset(); char tmpl[] = "/tmp/dp3500XXXXXX"; char* dir = mkdtemp(tmpl); if (!dir) return 2; UP = std::string(dir) + "/u"; setenv("USERPROFILE", UP.c_str(), 1); mkdir(UP.c_str(), 0700);
-    {   const std::string src = slurp("DealerProfile.cpp"), lp = slurp("LimitProfile.cpp"), sv = std::string("p->setVersion(\"") + DP_VERSION + "\")"; check(src.find(sv) != std::string::npos && lp.find(sv) != std::string::npos && std::string(dprset::PLUGIN_VERSION) == DP_VERSION && std::string(DP_VERSION) == "3.5.0", "3.5.0 everywhere"); }
+    {   const std::string src = slurp("DealerProfile.cpp"), lp = slurp("LimitProfile.cpp"), sv = std::string("p->setVersion(\"") + DP_VERSION + "\")"; check(src.find(sv) != std::string::npos && lp.find(sv) != std::string::npos && std::string(dprset::PLUGIN_VERSION) == DP_VERSION && std::string(DP_VERSION) == "3.5.1", "3.5.1 everywhere"); }
     dpGHoldSec() = 0; dpaudit::statusMinGapSec() = 0; const long long D29 = 1798502400; const float UPX = 400;   // the test's pane shows 7800 - 7930: today's prices + 400
     std::vector<klv::Merged> lv; lv.push_back(klv::Merged{ "PDH", 7885.5, false }); lv.push_back(klv::Merged{ "ONL", 7867.0, false }); lv.push_back(klv::Merged{ "PDL", 7841.0, false }); lv.push_back(klv::Merged{ "DPoc", 7881.0, false });
     // his ES candles of Dec 29 up to 9:36 AM

@@ -1,4 +1,4 @@
-// t_sesspocs.cpp - SessPocs.h 1.0.0: the prior session's POC / LPoc of the session chart's file (sess_es_1229.csv = his ES file of 2026-12-29 3:47 PM, sess_nq_1228.csv = NQ, closed since Dec 24)
+// t_sesspocs.cpp - SessPocs.h 1.0.1: the prior session's POC / LPoc of the session chart's file (sess_es_1229.csv = his ES file of 2026-12-29 3:47 PM, sess_nq_1228.csv = NQ, closed since Dec 24)
 // g++ -std=c++17 -fsanitize=address,undefined -I.. t_sesspocs.cpp
 #include "SessPocs.h"
 #include <cstdio>
@@ -29,6 +29,17 @@ int main() {
         const auto each = [&](const std::function<void(long long, double, double)>& g) { for (const C& c : K) g(c.t, c.l, c.h); }; double px = 0; ck(spc::swept(B, -1, .25, 7472.5, 180, each, px) == "LnPoc" && px == 7478, "Sell at 8:48: LnPoc"); ck(spc::swept(B, -1, .25, 7478.5, 180, each, px).empty(), "a close above it: no"); ck(spc::swept(B, 1, .25, 7479, 180, each, px) == "LnPoc", "Buy: went under it, closed over it");
         const std::vector<C> K2 = { { D29 + 30600, 7467.75, 7481 } }; ck(spc::swept(B, -1, .25, 7469.25, 180, [&](const std::function<void(long long, double, double)>& g) { for (const C& c : K2) g(c.t, c.l, c.h); }, px) == "APoc" && px == 7471, "the candle that ends with London at 8:30: Asia's POC, not yet London's"); 
         const std::vector<C> K3 = { { D29 + 31140, 7474, 7480 } }; ck(spc::swept(B, -1, .25, 7475, 180, [&](const std::function<void(long long, double, double)>& g) { for (const C& c : K3) g(c.t, c.l, c.h); }, px) == "LnPoc", "touched to the tick is not past it: 7480 itself no, 7478 yes"); }
+    // (1.0.1) NQ at 5:24 PM on Dec 29: its recorder was just put back, its last session with orders is Dec 24's -> not the prior session's; the other markets' files of that minute: the Day's POC of Dec 29
+    { const lln::File g = lln::parse(rd("sess_nq_1229.csv"), "NQ", true); ck(g.ok && g.state == "live" && spc::whyNot(g, "NQH7", D29 + 62700).empty(), "NQ's live file"); const auto B = spc::all(g); ck(spc::now(B).empty(), "NQ: Dec 24's 28270 is not DyPoc on Dec 29");
+      const spc::Pk* z = get(B, "DyPoc", 1798114500); ck(z && z->px == 28270 && z->t1 == 1798416000 + 14400 && !z->on, "it stood to Monday Dec 28, 4:00 AM (Dec 25 has no session)"); double px = 0;
+      const auto hit = [&](long long t) { return spc::swept(B, -1, .25, 28260, 180, [&](const std::function<void(long long, double, double)>& h) { h(t, 28250, 28275); }, px); }; ck(hit(1798416000 + 3600) == "DyPoc" && hit(1798416000 + 14400 + 180).empty() && hit(D29 + 34200).empty(), "a Sell can use it that Sunday night, not two days later"); }
+    for (const auto& w : { std::make_pair("CL", 80.08), std::make_pair("GC", 3587.0), std::make_pair("HG", 5.48) }) { const auto M = spc::now(spc::all(lln::parse(rd((std::string("sess_") + w.first + "_1229.csv").c_str()), w.first, true))); ck(M.size() == 1 && M[0].nm == "DyPoc" && std::fabs(M[0].px - w.second) < 1e-9, std::string(w.first) + ": DyPoc of Dec 29 stands"); }
+    { const long long day = 86400, h = 3600; const auto U = [](long long t) { return spc::until(t); };   // D29 is a Tuesday
+      ck(U(D29 + 2 * h) == D29 + 10 * h && U(D29 + 8 * h + 1800) == D29 + 16 * h && U(D29 + 7 * h + 600) == D29 + 16 * h && U(D29 + 15 * h) == D29 + day + 4 * h && U(D29 + 13 * h + 1800) == D29 + day + 4 * h, "Asia to 10 AM, London to 4 PM, the Day to 4 AM");
+      ck(U(D29 - 11 * day + 15 * h) == D29 - 8 * day + 4 * h, "Friday Dec 18: to Monday 4 AM"); ck(U(D29 + 2 * day + 15 * h) == D29 + 6 * day + 4 * h, "Thursday Dec 31: over New Year's Day to Monday Jan 4");
+      const long long gf = 1806019200;   // 2027-03-26, Good Friday
+      ck(spc::shut(gf / day) && !spc::shut(gf / day - 1) && !spc::shut(gf / day + 3) && spc::shut(1775174400 / day) && spc::shut(D29 / day - 4) && spc::shut(D29 / day + 3) && !spc::shut(D29 / day), "Good Friday 2027 and 2026, Christmas, New Year"); ck(U(gf - day + 15 * h) == gf + 3 * day + 4 * h, "the Thursday before Good Friday: to Monday"); }
+    { std::string r = "L|0|7471|1331|APoc|1798509600|1798548000|rest|V\nL|1|7467|78|LPoc|1798509600|1798548000|rest|P\n"; const auto M = spc::now(spc::all(lln::parse(made("live", D29 + 45600, r, 2), "ES", true))); ck(M.empty(), "no recorder through London: Asia's lines do not stand at 12:40 PM"); }
     // garbage never crashes
     std::mt19937 g(7); for (int i = 0; i < 20000; ++i) { std::string t = es; const int n = 1 + (int)(g() % 6); for (int k = 0; k < n; ++k) t[g() % t.size()] = (char)(g() % 96 + 32); const auto B = spc::all(lln::parse(t, "ES", true)); const auto M = spc::now(B); if (M.size() > 2) ck(false, "fuzz"); } ck(true, "fuzz");
     std::printf(F ? "FAILED: %d pass, %d fail\n" : "ALL PASS: %d pass, %d fail\n", P, F); return F ? 1 : 0; }
