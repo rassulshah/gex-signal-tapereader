@@ -43,7 +43,7 @@
 
 namespace lvp {
 
-static const char* const VERSION = "1.6.2";   // 1.6.2 (2026-12-29, Rassul 12:05 CT "for the CR and PS coming from the options levels profile, only have the shaded region gcoming from the right,without all the writing"): the band without its line
+static const char* const VERSION = "1.6.3";   // 1.6.3 (2026-12-29, Rassul 13:42 CT on his NQ chart "i dont see ratios for some of the PS and CR") the ratio is always at the badge, tight rows too: under it, over it when the other badge or a tag stands there; 1.6.2 (2026-12-29, Rassul 12:05 CT "for the CR and PS coming from the options levels profile, only have the shaded region gcoming from the right,without all the writing"): the band without its line
 // was static const char* const VERSION = "1.6.1";   // 1.6.1 (2026-12-29, Rassul 11:28 CT "use ATR instead so i know how many atr the support and resistance is from price", the "7.0 pts" circled): In.atr - the read on top says "1.6 ATR"
 // was static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-29, Rassul 09:38 CT "i want some band for this put support or call resistant level", 09:39 "yes buyild"): In.band = the PS / CR band behind the rows
 // was static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-27, Rassul 15:13 CT "did you make sure that the levels are also in the options levels profile too ?", 15:16 "fix"): the bars come from every order of the exchange (Rest::one), the same orders and lots as the session chart's lines (Rest::O::line, always shown)
@@ -295,7 +295,10 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
         if (wl) { const kol::Chip& c = *wl; const unsigned cc = c.ps ? C_PUT : C_CALL;
             add(0, bL, y - 8, bR, y + 7, cc, cc, false, in.fs, 0, "");
             add(1, (bL + bR) / 2, y, 0, 0, c.ps ? C_BADGE_TXT_G : C_BADGE_TXT_R, 0, true, in.fs, 2, c.ps ? "PS" : "CR");
-            if (!oneTag) add(1, (bL + bR) / 2, y + 16, 0, 0, cc, 0, true, in.fs, 2, ratioText(c.ratio));
+            {   // (1.6.3) was: only when every row of the grid stood 26 px apart
+                int cost[2] = { 0, 0 }; for (int q = 0; q < 2; ++q) { const int ry = y + (q ? -16 : 16); if (ry - 8 < o.bandTop || ry + 8 > o.bandBot) cost[q] += 4;
+                    for (size_t u = 0; u < rows.size(); ++u) { if (u == j) continue; const int d = std::abs(rows[u].y - ry); if (wallOf[u] && d < 15) cost[q] += 8; if (d < 13 && ((long)u == moiP || (long)u == moiC || (long)u == mvP || (long)u == mvC)) cost[q] += 1; if (d < 13 && !names[u].empty()) cost[q] += 1; } }
+                const int q = cost[1] < cost[0] ? 1 : 0; add(1, (bL + bR) / 2, y + (q ? -16 : 16), 0, 0, cc, 0, true, in.fs, 2, ratioText(c.ratio)); }
             if (c.ps) ++o.ps; else ++o.cr; }
     }
     // (1.3.0) the liquidity bars, the biggest first: (1.4.0) under the option bars of its strike, from the same right edge, the text inside; one away from every level at its

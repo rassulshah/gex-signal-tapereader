@@ -120,7 +120,7 @@
 #ifndef OPF_RITHMIC
 #define OPF_RITHMIC 0   // (2.5.0, Rassul 2026-12-22 09:37 CT) 1 = the read from the Rithmic options stream + the IRT options feed (the tests; kept, off)
 #endif
-#define OPF_VERSION "3.23.1"   // (3.23.1, 2026-12-29, the independent reviews Rassul asked for 13:06 CT) no flicker of a strike's side while price sits on it; NQ: the ratios, dots and strike numbers row by row
+#define OPF_VERSION "3.23.2"   // (3.23.2, 2026-12-29 13:42 CT) the PS / CR ratio is always there (OptLeftLogic 1.13.2); (3.23.1, 2026-12-29, the independent reviews Rassul asked for 13:06 CT) no flicker of a strike's side while price sits on it; NQ: the ratios, dots and strike numbers row by row
 // was #define OPF_VERSION "3.23.0"   // (3.23.0, Rassul 2026-12-29 13:02 CT "ok but it thinkj a ratio would also help") the Net GEX column (OptGexLogic 1.7.0): "GEX" + the total of the strikes near price in the title; a strike of 2.0x the average or more has its ratio under its amount
 // was #define OPF_VERSION "3.22.0"   // (3.22.0, Rassul 2026-12-29 12:19 - 12:49 CT, mockup big_strike_selling) every strike has the ratio the PS / CR badges have (its puts at / under price, its calls over it, against the average strike of that side): gray, bold green / red from 2.0x; a dot where options are sold (the Day column's strikes, OptWriteLogic 3.7.0): green = puts, red = calls
 // was #define OPF_VERSION "3.21.1"   // (3.21.1, 2026-12-29, the review) a chart too narrow for the columns: their rectangles leave the board; a Signal badge goes on time without a price change
@@ -1044,6 +1044,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: the read (IV, sold / bought at PS / CR and near the money, from the Rithmic stream), open interest and today's volume per strike (puts / calls), mV / mOI, the PS / CR badges and the zone on the chart, the gamma column (ES: SPX Prism, NQ: NDX Prism, others: net GEX) (MenthorQ).");
-    p->setVersion("3.23.1");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("3.23.2");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }
