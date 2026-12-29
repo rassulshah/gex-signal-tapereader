@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.51.0";   // 2.51.0 (Rassul 2026-12-29 07:39 CT "no , it needs to be above vwap  for bullish and then needs vpoc lpoc cr or ps"): VWAP is the side only (bsSide), no longer a level
+static const char* const VERSION = "2.52.0";   // 2.52.0 (Rassul 2026-12-29 08:54 CT "this bar never swept vpoc", 08:55 "did the pivot sweep the vpoc ?"): a Vpoc / LPoc counts only when the swing really traded past it (no "near enough") and its line was still on the chart
+// was static const char* const VERSION = "2.51.0";   // 2.51.0 (Rassul 2026-12-29 07:39 CT "no , it needs to be above vwap  for bullish and then needs vpoc lpoc cr or ps"): VWAP is the side only (bsSide), no longer a level
 // was static const char* const VERSION = "2.50.0";   // 2.50.0 (Rassul 2026-12-29 05:08 CT "i agree that location matters , we should require at least 1 level , either lpoc, vpoc, cr/ps zone with 1.5 or more  or vwap"; 05:09 "lets build this but have Vpoc instead of POC"): a Buy / Sell badge needs a level its swing reached (bsLevel) and names it on line 2
 // was static const char* const VERSION = "2.49.0";   // 2.49.0 (Rassul 2026-12-28 15:59 CT "update the block profile only when the distance ration is 1 or more"): blockDr
 // was static const char* const VERSION = "2.48.0";   // 2.48.0 (Rassul 2026-12-28 14:57 CT "yes"): sweeps count for a CBO / CBD until 4:00 PM on every market, not only to the day session's end (SWEEP_TO4)
@@ -2460,8 +2461,9 @@ inline void waveTg(const Engine& D, WavePoc& P, const LwMap& M, const std::vecto
     set(lwAt(H, D.B.back().t)); }
 // (2.50.0) THE LEVEL OF A BUY / SELL (Rassul 2026-12-29 05:08 CT "we should require at least 1 level , either lpoc, vpoc, cr/ps zone with 1.5 or more  or vwap"): the swing before the trigger (the candles after the pivot before it,
 // up to and with the trigger candle) reached one of these, and the trigger candle closed back on the trade's side of it:
-//   Vpoc  the block profile's POC (P) of a wave in the trade's direction, within 0.2 ATR(13), up to 1 hour after that wave (= its line)
-//   LPoc  that wave's LPoc line, touched for the first time in this swing (lpWhy 1)
+//   Vpoc  the block profile's POC (P) of a wave in the trade's direction: a candle of the swing traded past it, at least a tick, and its line was still running when the swing began (endBar in the swing). (2.52.0) before
+//         that 0.2 ATR short of it was enough, and a P price had gone through long ago counted again: GC Dec 29 8:24 AM Sell, pivot 3605.8, Vpoc 3606.8 never reached, the P of the 6:51-7:09 wave named
+//   LPoc  that wave's LPoc line, the same way (lpEnd in the swing, traded past)
 //   CR    (Sell) the options chart's call resistance zone, 1.5x or more: the strike and 0.5 ATR under it;  PS (Buy) the put support zone: the strike and 0.5 ATR over it - as posted while the swing's candles formed (BsZ)
 // The close over (Buy) / under (Sell) the Session VWAP is asked before that (bsSide); touching the VWAP is not a level (2.51.0).
 // The badge names the furthest one reached. "" = none.
@@ -2476,9 +2478,9 @@ inline std::string bsLevel(const Engine& D, int i, const std::map<long long, Wav
     for (auto it = W.rbegin(); it != W.rend(); ++it) { const WavePoc& P = it->second; if (P.dir != d || P.e < 0 || P.e > pv || P.te > ti || ti - P.te > BS_WAVE_S) continue;
         if (!P.ok) { if (pend && ti - P.te <= WP_MAX_S) *pend = true; continue; }
         const int j0 = std::max(a, P.e) + 1;
-        if (P.pocPx > 0 && (c - P.pocPx) * d > 1e-9) for (int j = j0; j <= i && D.B[(size_t)j].t - P.te <= WP_MAX_S; ++j) { const double r = (size_t)j - 1 < atr.size() ? atr[(size_t)j - 1] : 0;
-            if (r > 0 && (X(j) - P.pocPx) * d <= WP_TOUCH_ATR * r + 1e-9) { take(P.pocPx, "Vpoc"); break; } }
-        if (P.lpPx > 0 && P.lpWhy == 1 && P.lpEnd >= j0 && P.lpEnd <= i && (c - P.lpPx) * d > 1e-9) take(P.lpPx, "LPoc"); }
+        const auto past = [&](double px) { for (int j = j0; j <= i; ++j) if ((X(j) - px) * d <= -0.5 * D.tick) return true; return false; };   // a tick or more past the line
+        if (P.pocPx > 0 && (P.endWhy == 1 || P.endWhy == 2) && P.endBar >= j0 && P.endBar <= i && D.B[(size_t)P.endBar].t - P.te <= WP_MAX_S && (c - P.pocPx) * d > 1e-9 && past(P.pocPx)) take(P.pocPx, "Vpoc");
+        if (P.lpPx > 0 && P.lpWhy == 1 && P.lpEnd >= j0 && P.lpEnd <= i && D.B[(size_t)P.lpEnd].t - P.te <= WP_MAX_S && (c - P.lpPx) * d > 1e-9 && past(P.lpPx)) take(P.lpPx, "LPoc"); }
     double x = X(a + 1); for (int j = a + 2; j <= i; ++j) x = d > 0 ? std::min(x, X(j)) : std::max(x, X(j));
     for (const BsZ& z : Z) { if (z.t < D.B[(size_t)a].t || z.t >= ti) continue; const double k = d > 0 ? z.ps : z.cr; if (k > 0 && z.atr > 0 && (c - k) * d > 1e-9 && (x - (k + d * BS_ZONE_ATR * z.atr)) * d <= 1e-9) take(k, d > 0 ? "PS" : "CR"); }
     return nm; }

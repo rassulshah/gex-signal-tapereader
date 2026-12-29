@@ -57,7 +57,8 @@
 namespace hl {
 
 static const bool HL_SHOW_GEX_LADDER = false;   // (2.15.3, Rassul 2026-11-02 10:25 CT "get rid of the above line") the Gex S/R strip (G4 G1 G2 | price | PS0 G3 G6) above the box
-static const char* const HL_VERSION = "2.70.7";   // (2.70.7, Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") HtfSr 1.2.0: R1 R2 S1 S2 from 4-hour candles
+static const char* const HL_VERSION = "2.70.8";   // (2.70.8, Rassul 2026-12-29 08:56 CT "switch the positions for hod/lod times and swept") the right block: the HOD / LOD swept table on top, the Hod / Lod Times under it
+// was static const char* const HL_VERSION = "2.70.7";   // (2.70.7, Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") HtfSr 1.2.0: R1 R2 S1 S2 from 4-hour candles
 // was static const char* const HL_VERSION = "2.70.6";   // (2.70.6, Rassul 2026-12-24 18:32 CT "switch positions", the Hod / Lod Times and the Day / Favorite sections circled) the box: Stops | Exp. / Act. | Day / Favorite | Hod / Lod Times (was Times, then Day)
 // was static const char* const HL_VERSION = "2.70.5";   // (2.70.5, Rassul 2026-12-23 09:09 CT the writing column) the chips keep off the Options Profile's new column too; (2.70.4, Rassul 2026-12-23 08:36 CT "move the calendar to the right") the Stops / Swept chips and the HOD / LOD pills keep off the calendar's new place
 // was static const char* const HL_VERSION = "2.70.3";   // (2.70.3, Rassul 2026-12-21 18:10 CT "move the nearest stop level to the center of the hod lod box"): the Level line (the "PFL stops" chip) centred on the HOD / LOD box, not at its left edge
@@ -3327,18 +3328,19 @@ inline Draw layout(const hl::View& v, const std::function<int(const std::string&
     if (extraR > 0) { D.daysX = xs + 1 - D.l; D.items.push_back(Item{ 2, xd, D.t + 4, xd, D.b - 4, "", C_SEPV, 0, false }); }   // (2.70.6) the divider after the last 5 days; was (2.69.0) before them
     const int rEdge = D.r - (extraW > 0 && !extraLeft ? extraW : 0);   // (2.70.6) the Times end at the box's right edge (the last 5 days are left of them)   // (2.57.0) the divider before the host's column; (2.64.0) after it when it is on the left
     auto colX = [&](int q) { int x = xr + rl; for (int z = 0; z < q; z++) x += cw[(size_t)z] + SWG; return x; };
-    {   // RIGHT: extreme in by (1st / 2nd rows of "9:00 61%" cells), then the swept table on the same columns
-        text(xr, y0, lab0b, C_HEAD, false);
-        if (!avgT.empty()) { int xa = xr + (rightW - M(avgT, true)) / 2; const int xmin = xr + M(lab0b, false) + 16; if (xa < xmin) xa = xmin; text(xa, y0, avgT, C_TXT, true); }   // (2.59.0) centred on the line
+    {   // RIGHT: the swept table, then (2.70.8; was above it) extreme in by (1st / 2nd rows of "9:00 61%" cells) on the same columns
+        const int yT = y0 + (nSw ? (nSw + 1) * ROW + RULE : 0);   // the Times' heading
+        text(xr, yT, lab0b, C_HEAD, false);
+        if (!avgT.empty()) { int xa = xr + (rightW - M(avgT, true)) / 2; const int xmin = xr + M(lab0b, false) + 16; if (xa < xmin) xa = xmin; text(xa, yT, avgT, C_TXT, true); }   // (2.59.0) centred on the line
         for (int r = 0; r < 2; r++) {
             const std::vector<std::string>& T = r == 0 ? t1 : t2; const std::vector<std::string>& P = r == 0 ? p1 : p2; if (T.empty()) continue;
-            const int y = y0 + (r + 1) * ROW; text(xr, y, r == 0 ? la1 : la2, C_TXT, true);
+            const int y = yT + (r + 1) * ROW; text(xr, y, r == 0 ? la1 : la2, C_TXT, true);
             for (size_t q = 0; q < T.size() && (int)q < NCOL; q++) { const int cwid = M(T[q], false) + TG + M(P[q], true); int x = colX((int)q) + (cw[q] - cwid) / 2;
                 x += text(x, y, T[q], C_HEAD, false) + TG; text(x, y, P[q], C_TXT, true); }
         }
         if (nSw) {
-            const int yr = y0 + 3 * ROW + RULE / 2; D.items.push_back(Item{ 2, xr, yr, rEdge - PX, yr, "", C_SEPV, 0, false });
-            const int yh = y0 + 3 * ROW + RULE;
+            const int yr = y0 + (nSw + 1) * ROW + RULE / 2; D.items.push_back(Item{ 2, xr, yr, rEdge - PX, yr, "", C_SEPV, 0, false });
+            const int yh = y0;
             for (size_t q = 0; q < swCols.size(); q++) { const int hw = M(swCols[q], false); text(colX((int)q) + (cw[q] - hw) / 2, yh, swCols[q], C_HEAD, false); }
             int row = 1;
             for (int k = 0; k < 2; k++) { const std::vector<hl::SwCell>& cs = *swV[k]; if (cs.empty()) continue;
