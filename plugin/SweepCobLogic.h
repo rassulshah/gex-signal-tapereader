@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.49.0";   // 2.49.0 (Rassul 2026-12-28 15:59 CT "update the block profile only when the distance ration is 1 or more"): blockDr
+static const char* const VERSION = "2.50.0";   // 2.50.0 (Rassul 2026-12-29 05:08 CT "i agree that location matters , we should require at least 1 level , either lpoc, vpoc, cr/ps zone with 1.5 or more  or vwap"; 05:09 "lets build this but have Vpoc instead of POC"): a Buy / Sell badge needs a level its swing reached (bsLevel) and names it on line 2
+// was static const char* const VERSION = "2.49.0";   // 2.49.0 (Rassul 2026-12-28 15:59 CT "update the block profile only when the distance ration is 1 or more"): blockDr
 // was static const char* const VERSION = "2.48.0";   // 2.48.0 (Rassul 2026-12-28 14:57 CT "yes"): sweeps count for a CBO / CBD until 4:00 PM on every market, not only to the day session's end (SWEEP_TO4)
 // was static const char* const VERSION = "2.47.0";   // 2.47.0 (Rassul 2026-12-28 13:55 / 13:58 CT): a CBO / CBD after every new low / high past a key level, not only the first one (SWEEP_ONCE false); 14:03 "would only count if it was a completed close": the chips' dash only by a finished candle's close (NEG_LIVE false)
 // was static const char* const VERSION = "2.46.0";   // 2.46.0 (Rassul 2026-12-28 12:15 CT "lets limit to 2 signals in the signal line - cbo and rly"): the Signal row shows no Cob (CobBoxLogic 1.29.0); the chart's badges are unchanged
@@ -1635,6 +1636,7 @@ struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; s
     std::vector<Prim> avoid;   // (2.15.3) boxes the pivots' ratio / badge stacks keep off (the Event Calendar); a badge with no room beside it either is drawn as before, never dropped for them
     std::function<std::string(int, bool)> of;
     std::function<bool(long long, int)> gate;
+    std::function<std::string(long long, int)> bsLv;   // (2.50.0) the level a Buy / Sell badge came off (trigger candle END time, +1 / -1): "" = none, no badge; not set = the badge without a level (2.37.0)
     std::function<bool(long long, int)> gateC; };   // (2.0.4) the Cob gate (the daily colour alone): a Cob and everything that hangs off it; empty = gate   // (2.0.0) the rotations-in-sync gate: gate(candle END time, +1 bullish / -1 bearish) false = the signal is not drawn; empty = no gate   // (1.47.0) the host's order-flow letters of a bar for a bullish (true) / bearish turn: footprint A E T D + the nightly's K P I H B   // (1.5.0) pixel boxes other indicators already drew (SignalBoard L / Z / K): our labels and badges go past them
 static const unsigned C_STP = 0x00FACC15;   // (1.44.0) the Stp badge yellow
 static const bool SHOW_STP = false;    // (1.96.0, Rassul 2026-12-14 10:37 CT "remove these stp badges") the Stp badge at the Rly / Cob origin is not drawn
@@ -2172,7 +2174,8 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
     // (2.37.0) THE BUY / SELL BADGE (Rassul 2026-12-27 21:53 CT "lets now add the buy and sell badges,  if the demand bar closes above vwap , show buy , if it is below vwap , show sell"): a trigger
     // dot's candle that closed on its side of the Session VWAP - green over it = "Buy" over the candle, red under it = "Sell" under it; pushed out until clear of every other mark. The dot stays.
     if (!v.htf && E.rrGate && E.rr.ds) for (int i = std::max(0, v.first); i <= v.last && i < (int)E0.B.size() && i < (int)E.B.size(); ++i) { const int d = bsSide(E, i); if (!d) continue;
-        const Bar& b = E.B[(size_t)i]; const std::string l = d > 0 ? "Buy" : "Sell"; const int bw2 = v.textW(l) + BADGE_PAD, xc = (int)std::lround(v.X(i)), bh = v.textH; Prim f; f.k = 0; f.col = d > 0 ? C_UP : C_DN; f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = i;
+        std::string ln; if (v.bsLv) { ln = v.bsLv(E.B[(size_t)i].t, d); if (ln.empty()) continue; }   // (2.50.0) no level = no badge (the dot stays); line 2 = the level
+        const Bar& b = E.B[(size_t)i]; const std::string l = d > 0 ? "Buy" : "Sell"; const int bw2 = std::max(v.textW(l), ln.empty() ? 0 : v.textW(ln)) + BADGE_PAD, xc = (int)std::lround(v.X(i)), bh = ln.empty() ? v.textH : 2 * v.textH - ROW2_CUT; Prim f; f.k = 0; f.col = d > 0 ? C_UP : C_DN; f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = i;
         int y = d > 0 ? (int)std::lround(v.Y(b.h)) - 3 - bh : (int)std::lround(v.Y(b.l)) + 3; bool ok = false;
         for (int tries = 0; tries < 60 && !ok; ++tries, y += d > 0 ? -3 : 3) { f.y0 = y; f.y1 = y + bh; if (f.y0 < v.t || f.y1 > v.b || f.x0 < v.l || f.x1 > std::min(v.r, v.lastX + bw2 / 2)) break;
             Prim q0 = f; q0.y0 -= 2; q0.y1 += 2; bool hit = false;   // 2 px of air to the next mark
@@ -2180,7 +2183,8 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
             for (int z = std::max(0, i - 6); !hit && z <= i + 6 && z < (int)E.B.size(); ++z) { if (z == i || v.X(z) + v.bw / 2 < f.x0 || v.X(z) - v.bw / 2 > f.x1) continue; if (v.Y(E.B[(size_t)z].h) <= f.y1 && v.Y(E.B[(size_t)z].l) >= f.y0) hit = true; }   // not over a neighbour's candle
             if (!hit) ok = true; }
         if (!ok) continue;
-        bBoxes.push_back(f); Prim g; g.k = 1; g.s = l; g.col = 0x00000000; g.x0 = f.x0; g.x1 = f.x1; g.ctr = true; g.y0 = f.y0; g.y1 = f.y1; g.bar = i; bLetters.push_back(g); }
+        bBoxes.push_back(f); Prim g; g.k = 1; g.s = l; g.col = 0x00000000; g.x0 = f.x0; g.x1 = f.x1; g.ctr = true; g.y0 = f.y0; g.y1 = f.y0 + v.textH; g.bar = i; bLetters.push_back(g);
+        if (!ln.empty()) { Prim g2 = g; g2.s = ln; g2.col = 0x00FFFFFF; g2.plain = true; g2.sub2 = true; g2.y0 = g.y1; g2.y1 = f.y1; bLetters.push_back(g2); } }
     // (1.44.0) the Stp badge: the latest Rly / Cob of each side, at its origin (the other end of the wave from the Rly badge), "Stp" over the
     // stop = 1 tick past the origin; compact (two small rows, tight box); pushed away from the origin until clear of every other mark
     // (1.96.0, Rassul 2026-12-14 10:37 CT "remove these stp badges") not drawn: SHOW_STP false
@@ -2453,6 +2457,45 @@ inline void waveTg(const Engine& D, WavePoc& P, const LwMap& M, const std::vecto
         if (L.px > 0 && (P.dir > 0 ? b.h >= L.px - WP_TOUCH_ATR * a : b.l <= L.px + WP_TOUCH_ATR * a)) { set(L); g.end = (int)j; g.why = 1; return; }
         if (b.t - t0 >= WP_MAX_S) { set(lwAt(H, b.t)); g.end = (int)j; g.why = 3; return; } }
     set(lwAt(H, D.B.back().t)); }
+// (2.50.0) THE LEVEL OF A BUY / SELL (Rassul 2026-12-29 05:08 CT "we should require at least 1 level , either lpoc, vpoc, cr/ps zone with 1.5 or more  or vwap"): the swing before the trigger (the candles after the pivot before it,
+// up to and with the trigger candle) reached one of these, and the trigger candle closed back on the trade's side of it:
+//   Vpoc  the block profile's POC (P) of a wave in the trade's direction, within 0.2 ATR(13), up to 1 hour after that wave (= its line)
+//   LPoc  that wave's LPoc line, touched for the first time in this swing (lpWhy 1)
+//   CR    (Sell) the options chart's call resistance zone, 1.5x or more: the strike and 0.5 ATR under it;  PS (Buy) the put support zone: the strike and 0.5 ATR over it - as posted while the swing's candles formed (BsZ)
+//   VWAP  the Session VWAP, traded through by one of the swing's candles of the same session
+// The badge names the furthest Vpoc / LPoc / CR / PS reached; VWAP only when it was the only one. "" = none.
+struct BsZ { long long t = 0; double cr = 0, ps = 0, atr = 0; };   // t: the END time of the last closed candle when it was read; cr / ps 0 = none
+static const double BS_ZONE_ATR = 0.5; static const long long BS_WAVE_S = 3 * 3600;
+inline std::string bsLevel(const Engine& D, int i, const std::map<long long, WavePoc>& W, const std::vector<double>& atr, const std::vector<BsZ>& Z, bool* pend = nullptr) {
+    if (pend) *pend = false; const int d = bsSide(D, i); if (!d || (size_t)i >= D.rr.pUp.size() || (size_t)i >= D.rr.pDn.size()) return std::string();
+    const std::vector<int>& own = d > 0 ? D.rr.pUp : D.rr.pDn; const std::vector<int>& oth = d > 0 ? D.rr.pDn : D.rr.pUp;   // pUp: the newest DOWN pivot, pDn: the newest UP pivot (RangeRLogic)
+    const int pv = own[(size_t)i]; if (pv < 0 || pv > i) return std::string(); int a = oth[(size_t)pv]; if (a < 0 || a >= pv) a = std::max(0, pv - 3); if (a >= i) return std::string();
+    const auto X = [&](int j) { return d > 0 ? D.B[(size_t)j].l : D.B[(size_t)j].h; }; const double c = D.B[(size_t)i].c; const long long ti = D.B[(size_t)i].t;
+    std::string nm; double best = 0; const auto take = [&](double px, const char* s) { if (nm.empty() || (px - best) * d < -1e-9) { nm = s; best = px; } };   // the furthest: the lowest for a Buy, the highest for a Sell
+    for (auto it = W.rbegin(); it != W.rend(); ++it) { const WavePoc& P = it->second; if (P.dir != d || P.e < 0 || P.e > pv || P.te > ti || ti - P.te > BS_WAVE_S) continue;
+        if (!P.ok) { if (pend && ti - P.te <= WP_MAX_S) *pend = true; continue; }
+        const int j0 = std::max(a, P.e) + 1;
+        if (P.pocPx > 0 && (c - P.pocPx) * d > 1e-9) for (int j = j0; j <= i && D.B[(size_t)j].t - P.te <= WP_MAX_S; ++j) { const double r = (size_t)j - 1 < atr.size() ? atr[(size_t)j - 1] : 0;
+            if (r > 0 && (X(j) - P.pocPx) * d <= WP_TOUCH_ATR * r + 1e-9) { take(P.pocPx, "Vpoc"); break; } }
+        if (P.lpPx > 0 && P.lpWhy == 1 && P.lpEnd >= j0 && P.lpEnd <= i && (c - P.lpPx) * d > 1e-9) take(P.lpPx, "LPoc"); }
+    double x = X(a + 1); for (int j = a + 2; j <= i; ++j) x = d > 0 ? std::min(x, X(j)) : std::max(x, X(j));
+    for (const BsZ& z : Z) { if (z.t < D.B[(size_t)a].t || z.t >= ti) continue; const double k = d > 0 ? z.ps : z.cr; if (k > 0 && z.atr > 0 && (c - k) * d > 1e-9 && (x - (k + d * BS_ZONE_ATR * z.atr)) * d <= 1e-9) take(k, d > 0 ? "PS" : "CR"); }
+    if (nm.empty()) for (int j = a + 1; j <= i; ++j) { const double w = (size_t)j < D.VW.size() ? D.VW[(size_t)j] : 0; if (w > 0 && aln::sess(D.B[(size_t)j].t) == aln::sess(ti) && (X(j) - w) * d <= 1e-9) return "VWAP"; }
+    return nm; }
+// LRA_OPZ_ from the Options Profile of the same chart: "<ms>|<CR>|<PS>|<ATR>" (prices on this chart, 0 = none at 1.5x)
+inline bool decOpz(const std::string& s, long long nowMs, long long maxAgeMs, BsZ& z) {
+    z = BsZ(); if (s.empty() || s.size() > 160) return false; std::vector<std::string> x; size_t p = 0; for (;;) { const size_t q = s.find('|', p); x.push_back(s.substr(p, q == std::string::npos ? std::string::npos : q - p)); if (q == std::string::npos || x.size() > 4) break; p = q + 1; }
+    if (x.size() != 4 || x[0].empty()) return false; char* e = nullptr; const long long ms = std::strtoll(x[0].c_str(), &e, 10); if (!e || *e || ms < 0 || nowMs < ms || nowMs - ms > maxAgeMs) return false;
+    double v[3]; for (int k = 0; k < 3; ++k) { if (x[(size_t)k + 1].empty()) return false; e = nullptr; v[k] = std::strtod(x[(size_t)k + 1].c_str(), &e); if (!e || *e || !std::isfinite(v[k]) || v[k] < 0) return false; }
+    z.cr = v[0]; z.ps = v[1]; z.atr = v[2]; return true; }
+// the record of the decided ones, so a badge never changes after a restart: "<candle END, local seconds>,<1 / -1>,<Vpoc | LPoc | CR | PS | VWAP | ->,<close>"; the first line of a candle counts
+typedef std::map<long long, std::pair<int, std::string> > BsRec;
+inline std::string bsLine(long long t, int d, const std::string& nm, double c) { char b[96]; std::snprintf(b, sizeof b, "%lld,%d,%s,%.10g\n", t, d > 0 ? 1 : -1, nm.empty() ? "-" : nm.c_str(), c); return b; }
+inline void bsParse(const std::string& txt, BsRec& R) {
+    size_t p = 0; while (p < txt.size()) { size_t q = txt.find('\n', p); if (q == std::string::npos) break; const std::string l = txt.substr(p, q - p); p = q + 1;   // a line without its end: still being written
+        const size_t a = l.find(','), b = a == std::string::npos ? a : l.find(',', a + 1), c = b == std::string::npos ? b : l.find(',', b + 1); if (c == std::string::npos) continue;
+        char* e = nullptr; const std::string t0 = l.substr(0, a), d0 = l.substr(a + 1, b - a - 1), n0 = l.substr(b + 1, c - b - 1); const long long t = std::strtoll(t0.c_str(), &e, 10); if (t0.empty() || !e || *e || t <= 0 || (d0 != "1" && d0 != "-1")) continue;
+        if (n0 != "Vpoc" && n0 != "LPoc" && n0 != "CR" && n0 != "PS" && n0 != "VWAP" && n0 != "-") continue; R.emplace(t, std::make_pair(d0 == "1" ? 1 : -1, n0 == "-" ? std::string() : n0)); } }
 // (1.39.0) LRA_WPC_ for the Limit Profile: "<dir>,<P>,<38.2%>,<ended 0/1>,<wave start>,<wave end>" (prices; the times = the candles' END, local seconds)
 inline std::string wpcText(const WavePoc& P)
 {

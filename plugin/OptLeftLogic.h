@@ -253,6 +253,10 @@ inline Out build(const ovl::Hist& H, const Snap& N, long long tExt, double off, 
     return o;
 }
 
+// (OptionsProfile 3.19.0) LRA_OPZ_ for Price Wave's Buy / Sell: "<ms>|<CR>|<PS>|<ATR>", the two badges' prices (each 1.5x or more, KEY_MIN_X; 0 = none); "" = nothing to say
+inline std::string encOpz(long long ms, const Out& o, double atr) {
+    if (!o.ok || !(atr > 0) || !std::isfinite(atr)) return std::string(); const auto px = [&](int k) { return k >= 0 && (size_t)k < o.rows.size() && std::isfinite(o.rows[(size_t)k].px) && o.rows[(size_t)k].px > 0 ? o.rows[(size_t)k].px : 0.0; };
+    const double c = px(o.cr), p = px(o.ps); if (!(c > 0) && !(p > 0)) return std::string(); char b[128]; std::snprintf(b, sizeof b, "%lld|%.10g|%.10g|%.10g", ms, c, p, atr); return b; }
 // the zone's end: -1 = to the last candle. (1.5.2) It ends only while price IS through it (up wave: under zLo; down wave: over zHi): the last two closes (the last closed candle's
 // and the running one's) are beyond, and then at the first candle of that run. Was: the first close through it since the extreme - his ES chart 12-23: the CR moved to 7396
 // at 10:4x, the 9:48 candle had closed at 7396.50, so the live zone stopped an hour back.
