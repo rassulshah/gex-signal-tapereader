@@ -43,7 +43,8 @@
 
 namespace lvp {
 
-static const char* const VERSION = "1.6.3";   // 1.6.3 (2026-12-29, Rassul 13:42 CT on his NQ chart "i dont see ratios for some of the PS and CR") the ratio is always at the badge, tight rows too: under it, over it when the other badge or a tag stands there; 1.6.2 (2026-12-29, Rassul 12:05 CT "for the CR and PS coming from the options levels profile, only have the shaded region gcoming from the right,without all the writing"): the band without its line
+static const char* const VERSION = "1.6.4";   // 1.6.4 (2026-12-29 15:47 CT): the prior session's POC / LPoc by the session's name
+// was static const char* const VERSION = "1.6.3";   // 1.6.3 (2026-12-29, Rassul 13:42 CT on his NQ chart "i dont see ratios for some of the PS and CR") the ratio is always at the badge, tight rows too: under it, over it when the other badge or a tag stands there; 1.6.2 (2026-12-29, Rassul 12:05 CT "for the CR and PS coming from the options levels profile, only have the shaded region gcoming from the right,without all the writing"): the band without its line
 // was static const char* const VERSION = "1.6.1";   // 1.6.1 (2026-12-29, Rassul 11:28 CT "use ATR instead so i know how many atr the support and resistance is from price", the "7.0 pts" circled): In.atr - the read on top says "1.6 ATR"
 // was static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-29, Rassul 09:38 CT "i want some band for this put support or call resistant level", 09:39 "yes buyild"): In.band = the PS / CR band behind the rows
 // was static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-27, Rassul 15:13 CT "did you make sure that the levels are also in the options levels profile too ?", 15:16 "fix"): the bars come from every order of the exchange (Rest::one), the same orders and lots as the session chart's lines (Rest::O::line, always shown)
@@ -84,7 +85,7 @@ struct Lvl {                        // one shown key-level row of the host (alre
 };
 // (1.5.0) which names a strike with more than two of them shows: the day / week / overnight / Asia / London levels, then the last session's VPoc and LPoc, then Open and the prior hour, then the volume ones
 inline int classOf(const Lvl& v) { std::string n = v.name.substr(0, v.name.find('/')); while (!n.empty() && n.back() == '+') n.pop_back();
-    if (n == "VPoc" || n == "LPoc") return 1;
+    if (n == "VPoc" || n == "LPoc" || n == "APoc" || n == "ALPoc" || n == "LnPoc" || n == "LnLPoc" || n == "DyPoc" || n == "DyLPoc") return 1;   // (1.6.4) + the session's name in them (SessPocs.h)
     if (!v.key) return 3;
     return n == "Open" || n == "PhrH" || n == "PhrL" || n == "PHH" || n == "PHL" ? 2 : 0; }
 // (1.6.0) k = 3: a translucent fill (fill), under everything of the rows

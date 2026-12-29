@@ -41,11 +41,13 @@
 #include "WaveStory.h"        // (1.2.0) the read right of the last candle: Trend + one event line (break / level / shortening)
 #include "PullOfLogic.h"       // (1.47.0) the order-flow letters
 #include "CobSignalLogic.h"   // cobs::Htf / HSnap (3-hour S / R), klv::compute (key levels), svl::classify (sessions)
+#include "SessPocs.h"          // (2.58.0) the prior session's POC / LPoc
 #include "AlignRead.h"        // (2.0.0) the rotations-in-sync gate (aln), shared with lsBreakout / lsCobSignal
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.57.0";   // 2.57.0 (Rassul 2026-12-29 15:44 CT, his 4-hour ES chart: "add the bar poc for each candle so i dont need a seperat indicator"): the bar POC (2.27.0: a white 1 px dash as wide as the candle spacing) on lsPriceWaveHTF too
+static const char* const VERSION = "2.58.0";   // 2.58.0 (Rassul 2026-12-29 15:47 - 15:48 CT "add a line for the piror session and ensure it is in the levels also .  for example , the day session went to London poc and then reversed", "also add the LPoc for the prior session"): the prior session's POC and LPoc (SessPocs.h, the session chart's file) are levels of a Buy / Sell: LnPoc, LnLPoc ...; 16:05 CT "for there to be a sell signals , the last signal should have been a  BD not a BO": a Sell needs a BD / CBD as the last breakout, a Buy a BO / CBO (lastBrk)
+// was static const char* const VERSION = "2.57.0";   // 2.57.0 (Rassul 2026-12-29 15:44 CT, his 4-hour ES chart: "add the bar poc for each candle so i dont need a seperat indicator"): the bar POC (2.27.0: a white 1 px dash as wide as the candle spacing) on lsPriceWaveHTF too
 // was static const char* const VERSION = "2.56.0";   // 2.56.0 (Rassul 2026-12-29 11:50 - 12:05 CT): a Buy / Sell counts the PULLBACK's PS / CR (the Options Profile, LRA_OPZ_) and the DAY's (the Limit Profile's band, LRA_PCB_); 2.54.0 / 2.55.0 (never installed) took only the day's
 // was static const char* const VERSION = "2.55.0";   // 2.55.0 (Rassul 2026-12-29 10:15 CT "add another requirement that the buy or sell needs to be within 3 bars of the pivot"): RangeRLogic 1.10.0; + the independent review he asked for at 10:08 (a Buy / Sell is no longer written as "no level" too early: BsClock, bsStep)
 // was static const char* const VERSION = "2.54.0";   // 2.54.0 (Rassul 2026-12-29 09:15 CT "lets have a signal column instead that indicates Buy and Sell signals ... stay for a max of 15m", 09:49 "for all markets so it needs to mention the name of the market", 09:38 "i want some band for this put support or call resistant level", 09:39 "yes buyild"):
@@ -2472,12 +2474,22 @@ inline void waveTg(const Engine& D, WavePoc& P, const LwMap& M, const std::vecto
 //   LPoc  that wave's LPoc line, the same way (lpEnd in the swing, traded past)
 //   CR    (Sell) the options chart's call resistance zone, 1.5x or more: the strike and 0.5 ATR under it;  PS (Buy) the put support zone: the strike and 0.5 ATR over it - as posted while the swing's candles formed (BsZ)
 // The close over (Buy) / under (Sell) the Session VWAP is asked before that (bsSide); touching the VWAP is not a level (2.51.0).
+//   LnPoc  (2.58.0) the prior session's POC / LPoc (SessPocs.h: APoc, LnPoc, DyPoc, ALPoc, LnLPoc, DyLPoc): traded past, at least a tick, by a candle of the swing while its line stood
 // The badge names the furthest one reached. "" = none.
 struct BsZ { long long t = 0; double cr = 0, ps = 0, atr = 0; int src = 0; };   // src (2.56.0): 0 = the pullback's (Options Profile), 1 = the day's (Limit Profile)   // t: the END time of the last closed candle when it was read; cr / ps 0 = none
 static const double BS_ZONE_ATR = 0.5; static const long long BS_WAVE_S = 3 * 3600;
-inline std::string bsLevel(const Engine& D, int i, const std::map<long long, WavePoc>& W, const std::vector<double>& atr, const std::vector<BsZ>& Z, bool* pend = nullptr) {
+// (2.58.0, Rassul 2026-12-29 16:05 CT "for there to be a sell signals , the last signal should have been a  BD not a BO") THE LAST BREAKOUT: a Sell needs the newest BO / CBO / BD / CBD at or before its candle to be a
+// BD / CBD, a Buy a BO / CBO (Rly does not count). A CBO / CBD counts from the candle whose close made it one. 0 = none yet. Past signals (ES CL GC NQ, Sep 4 - Dec 28, 2,414 without a level check): 19% had it against them;
+// ES CL GC Buys against it reached 1R first 36% (123) v 47% (549), Sells 52% (142) v 54% (478)
+#ifndef SWC_BS_BRK
+#define SWC_BS_BRK 1      // 0 = without this rule
+#endif
+static const long long BS_SESS_T = 1798563600;   // Dec 29 2026, 5:00 PM: a signal recorded without a level before it was decided without the prior session's POC / LPoc
+inline int lastBrk(const Engine& D, int i) { int k = -1, d = 0; for (const BrkSig& g : D.brk) { const int at = g.cbo ? std::max(g.bar, g.ok) : g.bar; if (at >= 0 && at <= i && at >= k) { k = at; d = g.dir; } } return d; }
+inline std::string bsLevel(const Engine& D, int i, const std::map<long long, WavePoc>& W, const std::vector<double>& atr, const std::vector<BsZ>& Z, bool* pend = nullptr, const std::vector<spc::Pk>* sp = nullptr) {
     if (pend) *pend = false; const int d = bsSide(D, i); if (!d || (size_t)i >= D.rr.pUp.size() || (size_t)i >= D.rr.pDn.size()) return std::string();
     const std::vector<int>& own = d > 0 ? D.rr.pUp : D.rr.pDn; const std::vector<int>& oth = d > 0 ? D.rr.pDn : D.rr.pUp;   // pUp: the newest DOWN pivot, pDn: the newest UP pivot (RangeRLogic)
+    if (SWC_BS_BRK && !D.brk.empty() && lastBrk(D, i) != d) { if (pend && i == (int)D.B.size() - 1) *pend = true; return std::string(); }   // (review) D.brk knows closed candles only: whether the newest candle is itself the BD / BO shows when the next one opens - wait, never write "-" before that. (2.58.0) the last breakout went the other way
     const int pv = own[(size_t)i]; if (pv < 0 || pv > i) return std::string(); int a = oth[(size_t)pv]; if (a < 0 || a >= pv) a = std::max(0, pv - 3); if (a >= i) return std::string();
     const auto X = [&](int j) { return d > 0 ? D.B[(size_t)j].l : D.B[(size_t)j].h; }; const double c = D.B[(size_t)i].c; const long long ti = D.B[(size_t)i].t;
     std::string nm; double best = 0; const auto take = [&](double px, const char* s) { if (nm.empty() || (px - best) * d < -1e-9) { nm = s; best = px; } };   // the furthest: the lowest for a Buy, the highest for a Sell
@@ -2489,6 +2501,7 @@ inline std::string bsLevel(const Engine& D, int i, const std::map<long long, Wav
         if (P.lpPx > 0 && P.lpWhy == 1 && P.lpEnd >= j0 && P.lpEnd <= i && D.B[(size_t)P.lpEnd].t - P.te <= WP_MAX_S && (c - P.lpPx) * d > 1e-9 && past(P.lpPx)) take(P.lpPx, "LPoc"); }
     double x = X(a + 1); for (int j = a + 2; j <= i; ++j) x = d > 0 ? std::min(x, X(j)) : std::max(x, X(j));
     for (const BsZ& z : Z) { if (z.t < D.B[(size_t)a].t || z.t >= ti) continue; const double k = d > 0 ? z.ps : z.cr; if (k > 0 && z.atr > 0 && (c - k) * d > 1e-9 && (x - (k + d * BS_ZONE_ATR * z.atr)) * d <= 1e-9) take(k, d > 0 ? "PS" : "CR"); }
+    if (sp && !sp->empty()) { double px = 0; const std::string s = spc::swept(*sp, d, D.tick, c, D.perSec > 0 ? D.perSec : 180, [&](const std::function<void(long long, double, double)>& f) { for (int j = a + 1; j <= i; ++j) f(D.B[(size_t)j].t, D.B[(size_t)j].l, D.B[(size_t)j].h); }, px); if (!s.empty()) take(px, s.c_str()); }   // (2.58.0) the prior session's
     return nm; }
 // LRA_OPZ_ from the Options Profile of the same chart: "<ms>|<CR>|<PS>|<ATR>" (prices on this chart, 0 = none at 1.5x)
 inline bool decOpz(const std::string& s, long long nowMs, long long maxAgeMs, BsZ& z) {
@@ -2514,7 +2527,7 @@ inline void bsParse(const std::string& txt, BsRec& R) {
     size_t p = 0; while (p < txt.size()) { size_t q = txt.find('\n', p); if (q == std::string::npos) break; const std::string l = txt.substr(p, q - p); p = q + 1;   // a line without its end: still being written
         const size_t a = l.find(','), b = a == std::string::npos ? a : l.find(',', a + 1), c = b == std::string::npos ? b : l.find(',', b + 1); if (c == std::string::npos) continue;
         char* e = nullptr; const std::string t0 = l.substr(0, a), d0 = l.substr(a + 1, b - a - 1), n0 = l.substr(b + 1, c - b - 1); const long long t = std::strtoll(t0.c_str(), &e, 10); if (t0.empty() || !e || *e || t <= 0 || (d0 != "1" && d0 != "-1")) continue;
-        if (n0 != "Vpoc" && n0 != "LPoc" && n0 != "CR" && n0 != "PS" && n0 != "-") continue; R.emplace(t, std::make_pair(d0 == "1" ? 1 : -1, n0 == "-" ? std::string() : n0)); } }
+        if (n0 != "Vpoc" && n0 != "LPoc" && n0 != "CR" && n0 != "PS" && n0 != "-" && !spc::isName(n0)) continue; R.emplace(t, std::make_pair(d0 == "1" ? 1 : -1, n0 == "-" ? std::string() : n0)); } }
 // (1.39.0) LRA_WPC_ for the Limit Profile: "<dir>,<P>,<38.2%>,<ended 0/1>,<wave start>,<wave end>" (prices; the times = the candles' END, local seconds)
 inline std::string wpcText(const WavePoc& P)
 {
