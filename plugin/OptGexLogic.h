@@ -34,8 +34,10 @@
 
 namespace ogx {
 
-static const char* const VERSION = "1.6.0";   // (1.6.0, Rassul 2026-12-28 08:43 / 08:51 CT "are you getign the net gex and options from spx", "ok..") from 8:30 AM an earlier day's net GEX is not drawn (state 3: the column with its title only) until the day's first reading; was "1.5.0"
+static const char* const VERSION = "1.7.0";   // (1.7.0, Rassul 2026-12-29 12:49 CT "review the netGex as well . because the size of the gamma is very important", 13:02 "ok but it thinkj a ratio would also help", mockups net_gex_total, net_gex_ratio) the title: "GEX" and the total of the strikes near price; from BIG_X a strike's size against the average strike under its amount
+// was static const char* const VERSION = "1.6.0";   // (1.6.0, Rassul 2026-12-28 08:43 / 08:51 CT "are you getign the net gex and options from spx", "ok..") from 8:30 AM an earlier day's net GEX is not drawn (state 3: the column with its title only) until the day's first reading; was "1.5.0"
 static const int W = 88, HEAD_H = 22, ZERO_X = 3, BAR_MAX = 38, BAR_H = 6, TXT_H = 15, TXT_GAP = 3;   // (1.5.0) W = the edge (ZERO_X), the longest bar, the gap and "-23.5M" in bold 10 pt (7 px a letter); was 142, 71, 25: two sides
+static const int TITLE_X = 33, RATIO_DY = 15;   // (1.7.0) "GEX" ends at TITLE_X, its total begins 4 px on; the ratio stands RATIO_DY under the amount
 static const int MG_H = 13, MG_FS = 8;   // (1.5.0) the bar of the strike with the biggest net GEX of all is taller, "mG" in its middle
 static const long long MAX_AGE = 12 * 60, MAX_AGE_NQ = 25 * 60, KEEP = 6 * 86400;
 static const unsigned C_PUT_DIM = 0x00338A55, C_CALL_DIM = 0x00B04545;   // as the 30 min column's weak numbers
@@ -83,6 +85,18 @@ inline int stateOf(const Feed& F, long long nowKey, std::string& why, long long 
     const bool ok = age <= maxAge || F.t >= last * 86400 + ovl::closeSec(last); why = ok ? "last reading (closed)" : "from before the last close"; return ok ? 2 : 1;   // (review) one from before the close still has the expired options in it
 }
 
+// (1.7.0) near price = within 0.4 of a normal day (em, MenthorQ's expected move; not known: 0.35% of price), two strike steps at least. Net = the sum, + or -; n = how many strikes
+static const double NEAR_EM = 0.4, NEAR_PCT = 0.0035, BIG_X = olp::BIG_X;
+struct Near { bool ok = false; double net = 0, avg = 0; int n = 0; };   // avg = the average strike's |net GEX| within a normal day of price (8 strike steps at least), as the Options column's average strike
+inline Near nearOf(const Feed& F, double off, double price, double em)
+{
+    Near r; if (!F.ok() || !(price > 0) || !std::isfinite(price) || !std::isfinite(off)) return r; std::vector<double> d; for (size_t i = 1; i < F.v.size(); ++i) d.push_back(F.v[i].first - F.v[i - 1].first);
+    std::sort(d.begin(), d.end()); const double step = d.empty() ? 0 : d[d.size() / 2]; if (!(em > 0) || !std::isfinite(em)) em = NEAR_PCT / NEAR_EM * price;
+    const double a = std::max(NEAR_EM * em, 2 * step) + step * 1e-6, b = std::max(em, olp::NEAR_STEPS * step) + step * 1e-6; double s = 0; int m = 0;
+    for (const std::pair<double, double>& q : F.v) { const double x = std::fabs(q.first + off - price); if (x <= a) { r.net += q.second; ++r.n; } if (x <= b && std::fabs(q.second) >= 0.0005) { s += std::fabs(q.second); ++m; } }
+    r.avg = m > 0 ? s / m : 0; r.ok = r.n > 0; return r;
+}
+
 inline std::string numText(double m)   // $ millions, written as MenthorQ's own panel: 2.9M, -30K, -23.5M, 404K, 126M, 1.2B
 {
     char b[32]; const double a = std::fabs(m); if (a < 0.0005) return "0";
@@ -113,7 +127,7 @@ inline std::string contractsText(double v)   // +336  -4  0  +1,250  +12.5K
 
 // off = the contract offset of the chart (as the profile's strikes); keep / parts = the HOD / LOD table; F = MenthorQ's net GEX in $ millions
 inline olp::Draw column(const Feed& F, double off, const std::function<int(double)>& yOf, const std::function<bool(int, int, int, int)>& keep, int L, int top, int bot, unsigned bg,
-                        const std::function<std::vector<std::vector<int> >(int, int, int, int)>& parts, int fs = 10, bool dim = false, bool empty = false)
+                        const std::function<std::vector<std::vector<int> >(int, int, int, int)>& parts, int fs = 10, bool dim = false, bool empty = false, const Near* nr = nullptr)
 {
     olp::Draw d; d.l = L; d.r = L + W; if (!F.ok()) { d.why = "no net GEX"; return d; } if (bot - top < HEAD_H + 60) { d.why = "pane too short"; return d; }
     const int zx = L + ZERO_X;
@@ -122,9 +136,10 @@ inline olp::Draw column(const Feed& F, double off, const std::function<int(doubl
     auto rule = [&](int l, int t, int r, int b) { olp::Item s; s.k = 2; s.l = l; s.t = t; s.r = r; s.b = b; s.col = olp::C_SEP; d.items.push_back(s); };
     for (const std::vector<int>& q : parts(L, top, L + W, bot)) if (q.size() == 4) rect(q[0], q[1], q[2], q[3], bg);
     for (const std::vector<int>& q : parts(L + W, top, L + W + 1, bot)) if (q.size() == 4 && q[3] > q[1]) rule(L + W, q[1], L + W, q[3] - 1);
-    if (keep(L, top, L + W, top + HEAD_H)) { text(L + W / 2, top + 10, "Net GEX", dim ? olp::C_MUT : olp::C_TXT, true, 2); rule(L, top + HEAD_H - 1, L + W - 1, top + HEAD_H - 1); }
+    if (keep(L, top, L + W, top + HEAD_H)) { if (nr && nr->ok && !empty) { const bool z = std::fabs(nr->net) < 0.0005; text(L + TITLE_X, top + 10, "GEX", dim ? olp::C_MUT : olp::C_TXT, true, 1); text(L + TITLE_X + 4, top + 10, numText(nr->net), z ? olp::C_MUT : nr->net > 0 ? (dim ? C_PUT_DIM : olp::C_PUT) : dim ? C_CALL_DIM : olp::C_CALL, true, 0); d.total = true; }   // (1.7.0)
+        else text(L + W / 2, top + 10, "Net GEX", dim ? olp::C_MUT : olp::C_TXT, true, 2); rule(L, top + HEAD_H - 1, L + W - 1, top + HEAD_H - 1); }
     if (empty) { d.ok = true; return d; }   // (1.6.0) the day's first reading is not here yet
-    struct P { int y; double v; }; std::vector<P> p; double mx = 0;
+    struct P { int y; double v; }; std::vector<P> p, on; double mx = 0;
     for (const std::pair<double, double>& q : F.v) { const int y = yOf(q.first + off); if (y < top + HEAD_H + 9 || y > bot - 9 || !keep(L, y - 8, L + W, y + 8)) { ++d.hidden; continue; } p.push_back(P{ y, q.second }); mx = std::max(mx, std::fabs(q.second)); }
     std::stable_sort(p.begin(), p.end(), [](const P& a, const P& b) { return std::fabs(a.v) > std::fabs(b.v); });   // the biggest first: with no room for all, they are the ones that stay
     // (1.5.0, Rassul 2026-12-26 19:29 CT "move the mg to the gamma profile instead", 19:33 "you can put mG in the middle of the gamma bar") mG = the strike with the biggest net GEX, + or -, of ALL
@@ -137,14 +152,17 @@ inline olp::Draw column(const Feed& F, double off, const std::function<int(doubl
         if (q.y == by && q.v == bv && std::fabs(bv) >= 0.0005 && near >= MG_H / 2 + BAR_H / 2 + 2) { const int t2 = q.y - MG_H / 2; rect(zx, t2, zx + w, t2 + MG_H, c); d.mg = true;
             olp::Item i; i.k = 1; i.l = zx + w / 2; i.t = q.y; i.s = "mG"; i.col = up ? olp::C_BADGE_TXT_G : olp::C_BADGE_TXT_R; i.bold = true; i.align = 2; i.fs = MG_FS; d.items.push_back(i); }
         else rect(zx, t, zx + w, t + BAR_H, c);
-        if (free(yt, q.y, TXT_H)) { yt.push_back(q.y); text(zx + w + TXT_GAP, q.y, numText(q.v), c, !z && std::fabs(q.v) >= BOLD_SHARE * mx, 0); } }
+        if (free(yt, q.y, TXT_H)) { yt.push_back(q.y); text(zx + w + TXT_GAP, q.y, numText(q.v), c, !z && std::fabs(q.v) >= BOLD_SHARE * mx, 0); on.push_back(q); } }
+    // (1.7.0) the size against the average strike, under the amount, from 2.0x: only where it stands clear of every other row's bar and amount
+    if (nr && nr->ok && nr->avg > 0) for (const P& q : on) { const double x = std::fabs(q.v) / nr->avg; if (std::floor(x * 10 + 0.5 + 1e-9) / 10 < BIG_X - 1e-9) continue; const int y = q.y + RATIO_DY; bool room = y + 8 <= bot && keep(L, y - 7, L + W, y + 8);
+        for (const P& o : p) if (o.y != q.y && std::abs(o.y - y) < TXT_H) room = false; if (!room) continue; const int w = std::max(2, mx > 0 ? (int)std::lround(BAR_MAX * std::fabs(q.v) / mx) : 0); text(zx + w + TXT_GAP, y, olp::sizeText(x), dim ? olp::C_MUT : olp::C_TXT, true, 0); ++d.dots; }   // white (Rassul 13:05 CT "mybe make the ratio white so it sticks out")
     d.ok = true; return d;
 }
 
-inline std::string statusText(const Feed& F, bool con = false)   // the time and the three biggest
+inline std::string statusText(const Feed& F, bool con = false, const Near* nr = nullptr)   // the time and the three biggest; (1.7.0) the total near price, the ratios
 {
     if (!F.ok()) return "-"; std::vector<std::pair<double, double> > v = F.v; std::stable_sort(v.begin(), v.end(), [](const std::pair<double, double>& a, const std::pair<double, double>& b) { return std::fabs(a.second) > std::fabs(b.second); });
-    std::string s = olp::clock12(F.t) + ",strikes " + std::to_string(F.v.size()); for (size_t i = 0; i < v.size() && i < 3; ++i) s += "," + olp::strikeText(v[i].first) + " " + (con ? contractsText(v[i].second) : numText(v[i].second)); return s;
+    std::string s = olp::clock12(F.t) + ",strikes " + std::to_string(F.v.size()); for (size_t i = 0; i < v.size() && i < 3; ++i) s += "," + olp::strikeText(v[i].first) + " " + (con ? contractsText(v[i].second) : numText(v[i].second)) + (nr && nr->ok && nr->avg > 0 ? " " + olp::sizeText(std::fabs(v[i].second) / nr->avg) : std::string()); if (nr && nr->ok) s += ",near price " + numText(nr->net) + " (" + std::to_string(nr->n) + " strikes),average strike " + numText(nr->avg); return s;
 }
 
 }   // namespace ogx

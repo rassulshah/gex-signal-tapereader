@@ -120,7 +120,8 @@
 #ifndef OPF_RITHMIC
 #define OPF_RITHMIC 0   // (2.5.0, Rassul 2026-12-22 09:37 CT) 1 = the read from the Rithmic options stream + the IRT options feed (the tests; kept, off)
 #endif
-#define OPF_VERSION "3.22.0"   // (3.22.0, Rassul 2026-12-29 12:19 - 12:49 CT, mockup big_strike_selling) every strike has the ratio the PS / CR badges have (its puts at / under price, its calls over it, against the average strike of that side): gray, bold green / red from 2.0x; a dot where options are sold (the Day column's strikes, OptWriteLogic 3.7.0): green = puts, red = calls
+#define OPF_VERSION "3.23.0"   // (3.23.0, Rassul 2026-12-29 13:02 CT "ok but it thinkj a ratio would also help") the Net GEX column (OptGexLogic 1.7.0): "GEX" + the total of the strikes near price in the title; a strike of 2.0x the average or more has its ratio under its amount
+// was #define OPF_VERSION "3.22.0"   // (3.22.0, Rassul 2026-12-29 12:19 - 12:49 CT, mockup big_strike_selling) every strike has the ratio the PS / CR badges have (its puts at / under price, its calls over it, against the average strike of that side): gray, bold green / red from 2.0x; a dot where options are sold (the Day column's strikes, OptWriteLogic 3.7.0): green = puts, red = calls
 // was #define OPF_VERSION "3.21.1"   // (3.21.1, 2026-12-29, the review) a chart too narrow for the columns: their rectangles leave the board; a Signal badge goes on time without a price change
 // was #define OPF_VERSION "3.21.0"   // (3.21.0, Rassul 2026-12-29 09:15 CT "instead of having the day column , lets have a signal column instead  that indicates Buy and Sell signals ... stay for a max of 15m", 09:39 "yes buyild") THE SIGNAL COLUMN (owl::signalColumn, Price Wave 2.54.0's LRA_BSG_) in the Day column's place;
 //   the one-sided PS / CR zone is left out while the Limit Profile 3.3.0 draws its band (LRA_PCB_)
@@ -152,7 +153,7 @@ struct OPState {
     std::string mkt, sym, chart, root; long spb = 0;
     std::string path; long long stamp = -2, checkMs = -100000, statusMs = -100000, clearMs = -100000;
     // (2.6.0, 2.7.0) the options read
-    ogx::Feed G; std::string gWhy = "not read"; long long gMs = -100000, gLoads = -1; int gOn = 0; std::string gDraw = "off"; int gW = 0;   // (3.8.0) the GEX column; gW = the pane's width
+    ogx::Feed G; std::string gWhy = "not read"; long long gMs = -100000, gLoads = -1; int gOn = 0; std::string gDraw = "off"; int gW = 0; ogx::Near gNear;   // (3.8.0) the GEX column; gW = the pane's width
     oll::Feed P; long long loads = 0;   // the dealer file's PZ rows; how often it was read
     oll::Read live; std::string liveWhy = "not read"; long long liveMs = -100000, liveLogMs = -100000; double adr = 0; bool adrEm = false; double liveK = std::nan(""); int liveSide = 0; bool liveShort = false; long long adrDay = -1, liveExt = 0; long adrBars = 0;
     std::string liveSig, liveLogSig; int liveLogN = 0; long long liveLogDay = 0; bool liveOn = false;
@@ -816,7 +817,7 @@ void OptionsProfile::status(OPState& S, long long nowMs)
       << "OUT," << olp::statusText(S.out, dec) << "\n"
       << "SIGNAL_COLUMN," << (S.sig.on ? S.wDraw : std::string("no Price Wave on the chart")) << "," << [&]() { std::string v; for (const owl::Sig& g : S.sigs) v += (v.empty() ? "" : " / ") + owl::sigText(g) + " " + g.nm; return v.empty() ? std::string("-") : v; }() << "\n"   // (3.21.0)
       << "WRITE," << owl::VERSION << "," << (S.wOn ? "on" : "off") << "," << S.wWhy << "," << (S.wOn && S.wr.s.size() == S.out.rows.size() ? owl::statusText(S.wr, S.out, S.px, S.adr, S.wl, S.wDraw == "ok" ? &S.wRow : nullptr) : std::string("-")) << ",trades " << (S.W ? S.W->state + " " + S.W->und + " " + (S.W->seen > 0 ? rfl::clock12(S.W->seen) : std::string("-")) + ", minutes " + std::to_string(S.W->m.size()) : std::string("not used")) << ",column " << S.wDraw << " " << S.wL << "," << S.wT << "\n"
-      << "GEX," << ogx::VERSION << "," << (S.gOn ? "on" : "off") << "," << S.gWhy << "," << ogx::statusText(S.G) << ",column " << S.gDraw << ",pane " << S.gW << " px\n"
+      << "GEX," << ogx::VERSION << "," << (S.gOn ? "on" : "off") << "," << S.gWhy << "," << ogx::statusText(S.G, false, &S.gNear) << ",column " << S.gDraw << ",pane " << S.gW << " px\n"
       << "LIVE," << oll::VERSION << "," << (S.liveOn ? "on" : "off") << "," << S.liveWhy << "," << (S.live.ok ? S.live.l1 + " | " + S.live.l2 + (S.live.l3.empty() ? std::string() : " | " + S.live.l3) : std::string("-")) << ",strike " << (ofl::fin(S.live.k) ? oll::kText(S.live.k) : std::string("-")) << ",new "
           << (long long)std::llround(100 * S.live.share) << "% / " << ofl::fmt1(S.live.voi) << "x OI,sold " << ofl::fmt1(S.live.sold) << " bought " << ofl::fmt1(S.live.bought) << " contracts " << (long long)S.live.n
           << ",other side sold " << ofl::fmt1(S.live.aSold) << " bought " << ofl::fmt1(S.live.aBought) << " contracts " << (long long)S.live.an << ",Prism " << (S.P.ok() ? S.P.src + " " + std::to_string(S.P.g.size()) + " grids, " + olp::clock12(S.P.g.front().t) + " - " + olp::clock12(S.P.g.back().t) : S.P.bad ? std::string("bad rows") : std::string("none")) << ",dealer gamma " << (std::isfinite(S.P.gam) ? std::to_string((long long)std::llround(100 * S.P.gam)) + "% at " + olp::clock12(S.P.gamT) : std::string("none")) << ",normal range " << S.adr << ",logged " << S.liveLogN << "\n"
@@ -1022,7 +1023,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         }
         // (3.17.1) the strip between the pane's top and the column heads belongs to the columns too: no badge, box or candle shows over them (IRT's own title row is above the pane)
         if (D.ok && noData.empty() && S->ecBottom <= top) for (const std::vector<int>& q : parts((int)pane.left, top, WD.ok && S->wT > top + olp::TITLE_H ? S->wL : colR, top + olp::TITLE_H))   /* (review) never over the RS / calendar box above the Day column */ if (q.size() == 4 && q[2] > q[0] && q[3] > q[1]) box(q[0], q[1], q[2], q[3], bg, bg, 0);
-        std::vector<olp::Item> items; if (gOn && D.ok) { const olp::Draw GD = ogx::column(S->G, S->off, yOf, keep, L0, std::max(top + olp::TITLE_H, S->ecBottom), bot, bg, parts, 10, S->gOn == 1 || S->gOn == 3, S->gOn == 3);   /* (3.16.0) MenthorQ's own dollars, bars both ways from zero */ S->gDraw = GD.ok ? "ok " + std::to_string(GD.shown) : GD.why; items = GD.items; }
+        std::vector<olp::Item> items; if (gOn && D.ok) { S->gNear = ogx::nearOf(S->G, S->off, S->px, S->D.em > 0 ? (double)S->D.em : 0.0); const olp::Draw GD = ogx::column(S->G, S->off, yOf, keep, L0, std::max(top + olp::TITLE_H, S->ecBottom), bot, bg, parts, 10, S->gOn == 1 || S->gOn == 3, S->gOn == 3, &S->gNear);   /* (3.16.0) MenthorQ's own dollars, bars both ways from zero */ S->gDraw = GD.ok ? "ok " + std::to_string(GD.shown) : GD.why; items = GD.items; }
         items.insert(items.end(), D.items.begin(), D.items.end()); items.insert(items.end(), WD.items.begin(), WD.items.end());
         for (const olp::Item& it : items) {
             if (it.k == 0) box(it.l, it.t, it.r, it.b, it.fill, it.col, 0);
@@ -1040,6 +1041,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: the read (IV, sold / bought at PS / CR and near the money, from the Rithmic stream), open interest and today's volume per strike (puts / calls), mV / mOI, the PS / CR badges and the zone on the chart, the gamma column (ES: SPX Prism, NQ: NDX Prism, others: net GEX) (MenthorQ).");
-    p->setVersion("3.22.0");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("3.23.0");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }

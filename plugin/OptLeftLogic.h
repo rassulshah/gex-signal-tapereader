@@ -349,7 +349,7 @@ inline int readH(const HeadRead* hr) { return hr && hr->on && (hr->showStatus ||
 static const int TITLE_HALF_W = 30;             // (1.3.0) about half the width of "Options" (11 pt bold): the dot goes just left of it
 static const unsigned C_AMBER = 0x00EAB308;
 struct Item { int k = 0; int l = 0, t = 0, r = 0, b = 0; std::string s; unsigned col = 0, fill = 0; bool bold = false; int fs = 10; int align = 0; int maxW = 0; };   // (1.2.0) maxW > 0: the host trims a text wider than this (px)   // k 0 rect, 1 text (align 0 left, 1 right, 2 centre), 2 line, 3 (1.13.0) a filled circle in l, t, r, b
-struct Draw { bool ok = false, mg = false; int l = 0, r = 0, shown = 0, hidden = 0, dots = 0; std::vector<Item> items; std::string why; };
+struct Draw { bool ok = false, mg = false, total = false; int l = 0, r = 0, shown = 0, hidden = 0, dots = 0; std::vector<Item> items; std::string why; };
 // L = the column's left edge (the pane's left + 1); top / bot = the pane; yOf(price) = the chart's y; keep(l, t, r, b) = false when that
 // rectangle would sit on something that must stay visible (the HOD / LOD table: rows and header are skipped there); bgParts(l, t, r, b)
 // = the pieces of a fill that may be painted (the host cuts the table out; default: the whole rectangle)
