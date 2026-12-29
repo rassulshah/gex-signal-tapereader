@@ -143,7 +143,8 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 
-static const char* IR_VERSION = "0.9.0";   // (0.9.0, Rassul 2026-12-27 18:05 CT "yes read it") THE OPENING BOOK: every whole ladder it reads (the first seconds after IRT opens) also goes to the board, LRA_BK1_<MKT>
+static const char* IR_VERSION = "0.9.1";   // (0.9.1, Rassul 2026-12-29 13:12-13:16 CT, the LPoc study): the ladder on the board says which of its prices are not known (LRA_BK2_<MKT>), so lsLiquidityColumn 1.21.0 can hold its orders against it once a minute
+// prior: "0.9.0";   // (0.9.0, Rassul 2026-12-27 18:05 CT "yes read it") THE OPENING BOOK: every whole ladder it reads (the first seconds after IRT opens) also goes to the board, LRA_BK1_<MKT>
 //   ("1|<IRT time>|<tick>|<contract>|<bid>:<lots>,...|<offer>:<lots>,..."), so lsLiquidityColumn 1.19.0 knows the orders that were placed before IRT opened. A ladder whose slots are out of price order is put in order first (domSorted). 3 refused ones a run are kept raw in dom_bad.csv.
 // was static const char* IR_VERSION = "0.8.9";   // (0.8.9, 2026-12-27) the opening book of the euro and gold is no longer refused (IRTReaderLogic.h GRID_TOL)
 // prior: "0.8.8";   // (0.8.8, review round 2) a guard this run could not remove (locked by antivirus / OneDrive) is not read back as a stop for the rest of the run
@@ -1257,15 +1258,15 @@ void IRTReader::domRead(DepthState& D, bool chart)
     const bool okBook = irl::domValid(v, D.tick, why);
     bool keepBad = false;
     if (!okBook) { D.bad++; D.badWhy = why;                            // never written as a snapshot. (0.9.0) at most every 2 s: put in price order for the board; 3 raw ones a run go to dom_bad.csv (the first, 1 and 10 minutes on)
-        if (D.sortMs < 0 || now < D.sortMs || now - D.sortMs >= 2000) { D.sortMs = now; std::vector<double> w; std::string y;
-            if (irl::domSorted(v, D.tick, D.evBid, D.evAsk, w, y)) { D.sorted++; try { bb::bbSet("LRA_BK1_" + D.mkt, irl::bookPost(sec, D.tick, D.sym, w)); } catch (...) {} } else D.sortWhy = y; }
+        if (D.sortMs < 0 || now < D.sortMs || now - D.sortMs >= 2000) { D.sortMs = now; std::vector<double> w; std::string y, lf;
+            if (irl::domSorted(v, D.tick, D.evBid, D.evAsk, w, y, &lf)) { D.sorted++; try { bb::bbSet("LRA_BK2_" + D.mkt, irl::bookGone(sec, lf)); bb::bbSet("LRA_BK1_" + D.mkt, irl::bookPost(sec, D.tick, D.sym, w)); } catch (...) {} } else D.sortWhy = y; }
         keepBad = D.badKept < 3 && (D.badMs < 0 || now - D.badMs >= (D.badKept == 1 ? 60000 : 540000));
         if (!keepBad) return; }
     if (!tsOf(D, (unsigned long long)cd)) return;
     if (!okBook) { D.badKept++; D.badMs = now; const struct tm& bt = D.tsTm; const std::string ts = irl::stamp(bt.tm_year + 1900, bt.tm_mon + 1, bt.tm_mday, bt.tm_hour, bt.tm_min, bt.tm_sec); std::string rows; char bl[200];
         for (int k = 0; k < n; ++k) { snprintf(bl, sizeof(bl), "%s|%d|%.10g|%.0f|%.10g|%.0f|%s\n", ts.c_str(), k, v[(size_t)k * 4], v[(size_t)k * 4 + 1], v[(size_t)k * 4 + 2], v[(size_t)k * 4 + 3], k ? "" : why.c_str()); rows += bl; }
         depthAdd(D, D.folder + "\\" + D.tsSess + "\\" + D.mkt + "\\dom_bad.csv", "time|level|bid|bid_size|ask|ask_size|why", rows); return; }
-    try { bb::bbSet("LRA_BK1_" + D.mkt, irl::bookPost((long long)cd, D.tick, D.sym, v)); } catch (...) {}   // (0.9.0)
+    try { bb::bbSet("LRA_BK2_" + D.mkt, irl::bookGone((long long)cd, std::string())); bb::bbSet("LRA_BK1_" + D.mkt, irl::bookPost((long long)cd, D.tick, D.sym, v)); } catch (...) {}   // (0.9.0; 0.9.1 + the prices not known: none)
     const struct tm& t = D.tsTm;
     const std::string ts = irl::stamp(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec);
     std::string rows; rows.reserve((size_t)n * 48); char line[200]; long long lv = 0;

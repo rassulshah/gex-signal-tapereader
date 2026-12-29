@@ -1,8 +1,12 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.20.0  (2026-12-27)
-// gex-build reads the version from this line:  p->setVersion("1.20.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.21.0  (2026-12-29)
+// gex-build reads the version from this line:  p->setVersion("1.21.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.21.0 (2026-12-29 13:12-13:16 CT, Rassul "review why there were waves that had a vpoc but no lpoc and also see how to analyze lpoc better", "you can also check if the lpoc is growing or lessenting"; the LPoc study)
+//          1) the big orders are held against the ladder (every 15 s near price, once a minute everywhere): an order IRT's feed forgot to cancel ends - Nasdaq Dec 24: 42% of the big orders near price were really there. Nasdaq gets its ladder
+//          (no lsIRTReader on that chart): the column reads it itself. 2) an order re-priced 3+ times in 30 minutes walks along with price: no LPoc / T1 / T2. Records L| and W|; status LADDER, WALKING, FEED_READS. LiqProfile.cpp / LiqProfileLogic.h
+//          1.18.0, LiqColumnNodes.h 1.9.0, lsIRTReader 0.9.1.
 //   1.20.0 (2026-12-27 19:28 CT, Rassul "as part of the overnight process we should sharpen and calibrate and improve", 19:34 "make sure that you get the liquidity right")
 //          LPOC_MIN|<lots> in LRA-LiqColumn-<MKT>.csv: the fewest lots at one price an LPoc needs, tuned overnight (lra.liq_expert). Status COLUMN_LPOC_HISTORY.
 //   1.19.0 (2026-12-27 18:01-18:05 CT, Rassul "a lot of these charts will show the poc on the 3m but not the lpoc", "yes read it") the orders placed
@@ -115,5 +119,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.20.0"   // was "1.19.0"   // was "1.18.2"   // was "1.18.1"   // was "1.17.0"   // was "1.16.0"   // was "1.15.0"   // was "1.14.0"   // was "1.13.0"   // was "1.12.0"
+#define LQC_HOST_VERSION "1.21.0"   // was "1.20.0"   // was "1.19.0"   // was "1.18.2"   // was "1.18.1"   // was "1.17.0"   // was "1.16.0"   // was "1.15.0"   // was "1.14.0"   // was "1.13.0"   // was "1.12.0"
 #include "LiqProfile.cpp"

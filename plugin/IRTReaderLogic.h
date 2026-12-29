@@ -208,20 +208,22 @@ inline bool domValid(const std::vector<double>& v, double tick, std::string& why
 // rest of the run (gold 2026-12-27: not one whole ladder from 5:43 PM, "asks out of order at level 1"). The prices and lots are still there: put in price order, a
 // price given twice with different lots left out, prices on the wrong side of the last known best bid / ask left out. Refused when more than 1 in 10 has to go or
 // under 20 are left on a side. `out` = the same form as `v`, and passes domValid. Used for the opening book only, never recorded as a DOM snapshot
-inline bool domSorted(const std::vector<double>& v, double tick, double bid, double ask, std::vector<double>& out, std::string& why)
+// (0.9.1) left (optional): the prices left out because they came twice with different lots - "b<price>,a<price>" - so a reader of the ladder knows that nothing is known there (not: nothing rests there)
+inline bool domSorted(const std::vector<double>& v, double tick, double bid, double ask, std::vector<double>& out, std::string& why, std::string* left = nullptr)
 {
-    out.clear(); why.clear();
+    out.clear(); why.clear(); if (left) left->clear();
     if (v.size() % 4 != 0 || !std::isfinite(tick) || tick <= 0) { why = "no ladder"; return false; }
     long long bb = 0, ba = 0; const bool known = std::isfinite(bid) && std::isfinite(ask) && bid > 0 && ask > bid && toTicks(bid, tick, bb) && toTicks(ask, tick, ba) && ba > bb;
-    std::map<long long, double> M[2]; std::set<long long> twice[2]; int n[2] = { 0, 0 }, gone[2] = { 0, 0 };
+    std::map<long long, double> M[2]; std::set<long long> twice[2], wrong[2]; int n[2] = { 0, 0 }, gone[2] = { 0, 0 };
     for (size_t i = 0; i + 3 < v.size(); i += 4) for (int s = 0; s < 2; ++s) {
         const double p = v[i + (size_t)s * 2], z = v[i + (size_t)s * 2 + 1];
         if (!std::isfinite(p) || !std::isfinite(z) || z < 0) { why = "garbage"; return false; }
         if (!(p > 0) || !(z > 0)) continue;
         ++n[s]; long long t = 0; if (!toTicks(p, tick, t) || std::fabs(p / tick - (double)t) > GRID_TOL) { ++gone[s]; continue; }
-        if (known && (s == 0 ? t >= ba : t <= bb)) { ++gone[s]; continue; }
+        if (known && (s == 0 ? t >= ba : t <= bb)) { ++gone[s]; wrong[s].insert(t); continue; }
         std::map<long long, double>::iterator q = M[s].find(t); if (q == M[s].end()) M[s][t] = z; else if (q->second != z) twice[s].insert(t); }
-    for (int s = 0; s < 2; ++s) { for (std::set<long long>::iterator q = twice[s].begin(); q != twice[s].end(); ++q) { M[s].erase(*q); ++gone[s]; }
+    for (int s = 0; s < 2; ++s) { for (std::set<long long>::iterator q = twice[s].begin(); q != twice[s].end(); ++q) { M[s].erase(*q); ++gone[s]; if (left && left->size() < 8000) { char b[40]; snprintf(b, sizeof(b), "%s%c%.10g", left->empty() ? "" : ",", s ? 'a' : 'b', (double)*q * tick); *left += b; } }
+        if (left) for (std::set<long long>::iterator q = wrong[s].begin(); q != wrong[s].end() && left->size() < 8000; ++q) { char b[40]; snprintf(b, sizeof(b), "%s%c%.10g", left->empty() ? "" : ",", s ? 'a' : 'b', (double)*q * tick); *left += b; }
         if (M[s].size() < 20 || gone[s] * 10 > n[s]) { why = std::string(s ? "asks" : "bids") + ": " + std::to_string(M[s].size()) + " prices, " + std::to_string(gone[s]) + " left out"; return false; } }
     if (M[0].rbegin()->first >= M[1].begin()->first) { why = "crossed"; return false; }
     std::map<long long, double>::reverse_iterator b = M[0].rbegin(); std::map<long long, double>::iterator a = M[1].begin();
@@ -241,6 +243,9 @@ inline std::string bookPost(long long raw, double tick, const std::string& sym, 
         if (v[i + 2] > 0 && v[i + 3] >= 1) { snprintf(b, sizeof(b), "%.10g:%.0f", v[i + 2], v[i + 3]); if (!asks.empty()) asks += ','; asks += b; } }
     return o + "|" + bids + "|" + asks;
 }
+
+// (0.9.1) the companion of the ladder (LRA_BK2_<MKT>): "<the ladder's IRT time>|<the prices whose lots are not known>" (domSorted's left; empty = every price of the ladder is known). Read by lqp::parseGone
+inline std::string bookGone(long long raw, const std::string& left) { return std::to_string(raw) + "|" + left; }
 
 // hour file name of a CT hour: dom_09.csv / dbo_09.csv
 inline std::string hourFile(const char* kind, int hh) { char b[32]; snprintf(b, sizeof(b), "%s_%02d.csv", kind, hh < 0 ? 0 : hh > 23 ? 23 : hh); return b; }

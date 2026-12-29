@@ -35,7 +35,12 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.17.0";   // 1.17.0 (Rassul 2026-12-27 19:28 CT "sharpen and calibrate"): Tracker::lpMin, the fewest lots an LPoc needs
+static const char* const VERSION = "1.18.0";   // 1.18.0 (Rassul 2026-12-29 13:12-13:16 CT "review why there were waves that had a vpoc but no lpoc and also see how to analyze lpoc better", "you can also check if the lpoc is growing or lessenting"; the LPoc study of that day):
+//   1) THE LADDER CHECK (ladderCheck): IRT's order feed loses events when the market is fast (Nasdaq Dec 24: 4 of 10 orders were taken as resting long after they had been cancelled or moved, 42% of the big orders shown near price were
+//   really there). Every 15 s near price, once a minute everywhere, the lots counted at a price are held against the ladder: under 0.8x in two looks in a row = the orders that cannot be there end (first the ones bigger than all the ladder
+//   shows there, then the oldest), at the time of the first of the two looks. Record "L|t|side|price|lots|since": not a cancel, not a fill. Never on a ladder that is old, short, frozen, off the market or without the newest orders.
+//   2) A WALKING ORDER - re-priced 3 times or more in the last 30 minutes (gold Dec 29: one 11-lot offer, 158 prices in 4 hours) - counts for no LPoc / T1 / T2; it stays in the boxes and every total. Record "W|since|side|price|until"
+// was static const char* const VERSION = "1.17.0";   // 1.17.0 (Rassul 2026-12-27 19:28 CT "sharpen and calibrate"): Tracker::lpMin, the fewest lots an LPoc needs
 // was static const char* const VERSION = "1.16.0";   // 1.16.0 (Rassul 2026-12-27 18:01-18:05 CT "a lot of these charts will show the poc on the 3m but not the lpoc", "yes read it") THE OPENING BOOK: IRT names an order only when it is placed,
 //   changed or cancelled, so what rested before IRT opened was never seen. lsIRTReader 0.9.0 hands over the first whole ladder (the lots at every price): 1) an order saved at the unload and not heard of yet is CONFIRMED when the ladder still
 //   holds its lots there (gone when it does not), 2) what is left at a price - at least a big order and bookRule's x times the side's typical price (per market) - is kept as one STACK resting there. Cancels / fills / moves of orders never seen by name take their
@@ -129,7 +134,16 @@ inline BookRule bookRule(const std::string& m) {
 static const double BOOK_KEEP = 0.75;   // it ends when it is under this share of its rule
 //   // side 1 bid, 0 offer; t local sec
 // a piece of a big order's life at ONE price and ONE size: t0..t1, the order resting at that price since `since` (counts from since + 30 s)
-struct Seg { long long t0 = 0, t1 = 0, since = 0; int side = 0; double px = 0; long long size = 0; };
+struct Seg { long long t0 = 0, t1 = 0, since = 0; int side = 0; double px = 0; long long size = 0; long long walk = 0; };   // (1.18.0) walk = until when it counts as a walking order (0 = it is none)
+static const long long WALK_S = 1800; static const int WALK_N = 3;   // (1.18.0) re-priced this often in so many seconds = it walks along with price
+// (1.18.0) the ladder check's numbers
+static const long long LAD_NEAR_S = 15, LAD_ALL_S = 60, LAD_OLD_S = 10; static const double LAD_NEED = 0.8, LAD_NEAR = 0.0025; static const size_t LAD_KEEP = 4096;
+#ifndef LQP_LAD_MIN
+#define LQP_LAD_MIN 150   // prices a side a ladder needs (IRT gives 192; NQ 2026-10-11 5:05 PM: 79 / 90 = still being built up); the tests build with 20
+#endif
+static const size_t LAD_MIN = LQP_LAD_MIN;
+struct LadStat {   // what it did (the status line)
+    long long looks = 0, refused = 0, ended = 0, lots = 0, wrong = 0, back = 0, stacksCut = 0, lastT = 0; size_t prices = 0; int seen = 0, there = 0; long long sumSeen = 0, sumThere = 0; bool off = false; std::string why; };
 struct Fill { long long t = 0; int side = 0; double px = 0; long long lots = 0; double to = NAN; };
 // (1.10.0, Rassul 2026-12-15 06:06-07:10 CT "build" the Liquidity Profile for the 3-hour chart; mockup htf-liquidity-mockup.html) THE 3-HOUR
 // HISTORY: a 3-hour wave spans days, and IRT records the order feed only while a chart is open. On a 3-hour+ chart the engine also reads, for the
@@ -165,7 +179,10 @@ struct Open { int side = 0; double px = 0; long long size = 0; long long since =
               bool remnant = false;                                          // (1.4.0) it WAS big and is now under big: followed for its fills / pulls only
               long long bT = 0; double bLo = 0, bHi = 0;                   // (1.4.0) the traded-through baseline: the candle (end) and its range when first checked
               bool stack = false; long long cut = 0, cutF = 0, cutQ = 0;               // (1.16.0) the lots of a price from the opening book, not one order; cut / cutF / cutQ = the lots gone / filled / followed by name from now on, since its last piece
-              long long thruT = 0; };                                      // (1.4.0) first seen traded through (ended THRU_GRACE_S later if no FILL / DEL came)
+              long long thruT = 0;                                         // (1.4.0) first seen traded through (ended THRU_GRACE_S later if no FILL / DEL came)
+              long long mv[WALK_N] = { 0, 0, 0 }; long long walkRec = 0;   // (1.18.0) its last three re-prices (the newest last); walkRec = the `since` its W line was written for
+              void moved(long long t) { for (int i = 1; i < WALK_N; ++i) mv[i - 1] = mv[i]; mv[WALK_N - 1] = t; }
+              long long walk() const { return mv[0] > 0 && mv[WALK_N - 1] - mv[0] < WALK_S ? mv[0] + WALK_S : 0; } };   // until when it counts as walking
 
 // ---- the big-order tracker ------------------------------------------------------------------------------------------------------------
 // Only orders of >= big lots are kept. A NEW / MOD to >= big opens one; a size change or a FILL closes the current PIECE (the lots x time
@@ -236,6 +253,7 @@ public:
             if (nb > big) for (auto& kv : live) { Open& o = kv.second; if (!o.remnant && o.size < nb) { piece(o, e.t); o.remnant = true; } }
             big = nb; }
         auto it = live.find(e.id);
+        if (it == live.end() && !ladEnded.empty() && ladHeard(e)) return;   // (1.18.0) an order the ladder check ended speaks after all
         if (it == live.end() && !ended.empty()) { auto en = ended.find(e.id); if (en != ended.end() && onEnded(e, en)) return; }   // (1.4.0 review M1) a late FILL / DEL / MOD
         if (it == live.end() && !stackAt.empty() && !stackLate(e) && e.action != NEW) stackEvent(e);   // (1.16.0) an order never seen by name: its lots leave the opening book's stack
         if (it != live.end() && !it->second.conf) { it->second.conf = true; it->second.t0 = std::max(it->second.t0, e.t); if (!stackAt.empty()) stackTake(it->second.side, it->second.px, it->second.size, e.t, 0); it = live.find(e.id); }   // (1.4.0) a reloaded order heard of again
@@ -255,7 +273,7 @@ public:
                 if (e.px != o.px || e.size < big) { endMark(o, e.t, made); o.rT = 0; }   // (1.9.1) it left this price / stopped counting
                 if (e.px != o.px) {   // a new price: the old price's lots are pulled from there (a re-price inside its own box is not a pull - 1.2.0 review)
                     if (!o.remnant && e.t - o.since >= minRest && (!(pullBox > 0) || std::floor(e.px / pullBox + 1e-9) != std::floor(o.px / pullBox + 1e-9))) addPull(e.t, o.side, o.px, o.size, e.px);   // (1.4.0 review H1) only an order that rested there
-                    o.since = e.t; o.thruT = 0; o.bT = 0; }
+                    o.since = e.t; o.thruT = 0; o.bT = 0; o.moved(e.t); }
                 else if (e.size < o.size && !o.remnant && e.t - o.since >= minRest) addPull(e.t, o.side, o.px, o.size - e.size);   // (1.4.0) cut at the same price: the lots taken off
                 if (e.size < big) {   // (1.4.0) under big: followed (not counted as resting) until it ends
                     if (e.px != o.px || e.size == 0) { live.erase(it); break; }
@@ -291,7 +309,7 @@ public:
         if (z[0].size() < 10 || z[1].size() < 10) return 0;   // not a whole ladder yet
         // the ladder must hold the big orders already known by name, else it is not this moment's book: not used, the next one is tried
         {   std::map<std::pair<int, long long>, long long> K; int n = 0, no = 0;
-            for (const auto& kv : live) { const Open& o = kv.second; if (o.conf && !o.stack && !o.remnant) K[std::make_pair(o.side, std::llround(o.px / tick))] += o.size; }
+            for (const auto& kv : live) { const Open& o = kv.second; if (o.conf && !o.stack && !o.remnant && o.since >= t - 90) K[std::make_pair(o.side, std::llround(o.px / tick))] += o.size; }   // (1.18.0) only the ones just heard of: an older one may be gone without a word (Nasdaq)
             for (const auto& q : K) { const int s = q.first.first; if ((s != 0 && s != 1) || q.first.second <= lo[s] || q.first.second >= hi[s]) continue; ++n; auto r = R.find(q.first); if (r == R.end() || r->second < q.second) ++no; }
             if (n >= 3 && no * 10 > n * 3) { ++bookRef; return 0; } }
         bookConf = bookGone = bookStacks = stackEnds = bookRef = 0;
@@ -346,6 +364,72 @@ public:
         if (end) { stackAt.erase(a); live.erase(it); ++stackEnds; return; }
         o.size = rest; o.t0 = t; o.cut = o.cutF = o.cutQ = 0;
     }
+    // (1.18.0) THE LADDER CHECK. L = the ladder at local time t (IRT's market depth), `gone` = its prices whose lots are not known (null = the poster does not say: then a price that is
+    // missing says nothing), last = the last traded price, close = only the prices within LAD_NEAR of it. Everything read from the feed up to t must be in already. Returns the orders ended, -1 = this ladder was not used (lad.why)
+    struct LadLow { long long t = 0, last = 0; int n = 0; }; std::map<std::pair<int, long long>, LadLow> ladLow; LadStat lad; std::map<long long, std::pair<Open, long long> > ladEnded;
+    std::set<std::pair<int, long long> > ladSeen; unsigned long long ladHash = 0; long long ladHashEv = 0;
+    int ladderCheck(long long t, const std::vector<BookLv>& L, const std::set<std::pair<int, long long> >* gone, double tick, double last, bool close) {
+        const auto no = [&](const char* w) { ++lad.refused; lad.why = w; return -1; };
+        if (lad.off) return -1;
+        if (!(tick > 0) || t <= 0 || !(last > 0) || t <= lad.lastT) return no("no new ladder");
+        std::map<std::pair<int, long long>, long long> R; size_t n[2] = { 0, 0 }; long long lo[2] = { 0, 0 }, hi[2] = { 0, 0 }; unsigned long long h = 1469598103934665603ULL;
+        for (const BookLv& b : L) { if ((b.side != 0 && b.side != 1) || !std::isfinite(b.px) || !(b.px > 0) || b.lots <= 0) continue; const long long k = std::llround(b.px / tick); const int s = b.side;
+            if (!n[s]) lo[s] = hi[s] = k; else { lo[s] = std::min(lo[s], k); hi[s] = std::max(hi[s], k); } ++n[s]; R[std::make_pair(s, k)] += b.lots;
+            for (const unsigned long long x : { (unsigned long long)k * 2 + (unsigned long long)s, (unsigned long long)b.lots }) { h ^= x; h *= 1099511628211ULL; } }
+        if (n[0] < LAD_MIN || n[1] < LAD_MIN) return no("a short ladder");
+        const long long q = std::llround(last / tick), tol = std::max(8LL, (long long)(0.0005 * (double)q));
+        if (hi[1] >= lo[0] || q > lo[0] + tol || q < hi[1] - tol) return no("not at the market");
+        if (h == ladHash && events - ladHashEv >= 50) return no("it does not move");
+        if (h != ladHash) { ladHash = h; ladHashEv = events; }
+        if (ladSeen.size() > 20000) ladSeen.clear(); for (const auto& r : R) ladSeen.insert(r.first);
+        const auto shown = [&](int s, long long k, bool& known) -> long long { auto r = R.find(std::make_pair(s, k)); known = true; if (r != R.end()) return r->second;
+            if (!gone || gone->count(std::make_pair(s, k)) || !ladSeen.count(std::make_pair(s, k))) known = false;
+            return 0; };
+        const auto inside = [&](int s, long long k) { return s == 0 ? k < hi[0] : k > lo[1]; };   // the ladder's last price may be cut
+        // the newest orders must be in it (they were just heard of): else it is not this moment's book
+        {   int a = 0, in = 0; for (const auto& kv : live) { const Open& o = kv.second; if (!o.conf || o.stack || o.remnant || o.since > t - 3 || o.since < t - 90) continue; const long long k = std::llround(o.px / tick); if (!inside(o.side, k)) continue;
+                bool kn; const long long z = shown(o.side, k, kn); if (!kn) continue; ++a; in += z >= o.size; }
+            if (a >= 3 && in * 2 < a) return no("the newest orders are not in it"); }
+        struct Sum { long long lots = 0, young = 0; }; std::map<std::pair<int, long long>, Sum> C;
+        for (const auto& kv : live) { const Open& o = kv.second; if (!o.conf || o.remnant || o.size <= 0) continue; const long long k = std::llround(o.px / tick); if (!inside(o.side, k)) continue;
+            if (close && std::fabs((double)(k - q)) > LAD_NEAR * (double)q) continue;
+            Sum& c = C[std::make_pair(o.side, k)]; c.lots += o.size - o.cut; if (o.t0 > t - 2) ++c.young; }
+        ++lad.looks; lad.lastT = t; lad.prices = n[0] + n[1]; lad.seen = lad.there = 0; int done = 0; std::set<std::pair<int, long long> > low;
+        for (const auto& c : C) { if (c.second.young) { low.insert(c.first); continue; }           // just changed: next time
+            bool kn; const long long z = shown(c.first.first, c.first.second, kn); if (!kn) { low.insert(c.first); continue; }
+            ++lad.seen; const bool fits = (double)z >= LAD_NEED * (double)c.second.lots; lad.there += fits; if (fits) { ladLow.erase(c.first); continue; }
+            LadLow& w = ladLow[c.first]; low.insert(c.first); if (w.n && t - w.last > 5 * LAD_ALL_S) w.n = 0; if (!w.n) { w.t = w.last = t; w.n = 1; continue; }
+            if (t - w.last < 10) continue;
+            w.last = t; if (++w.n < 2) continue;
+            done += ladEnd(c.first.first, (double)c.first.second * tick, c.first.second, tick, z, w.t, t); ladLow.erase(c.first); }
+        for (auto it = ladLow.begin(); it != ladLow.end();) { if (!C.count(it->first) && (!close || t - it->second.last > 2 * LAD_ALL_S)) it = ladLow.erase(it); else ++it; }   // nothing counted there any more
+        lad.sumSeen += lad.seen; lad.sumThere += lad.there; lad.why = "used"; return done; }
+    // the orders that cannot be at this price any more, `z` = the lots the ladder shows there, t0 = the first look that missed them
+    int ladEnd(int side, double px, long long k, double tick, long long z, long long t0, long long t) {
+        std::vector<std::pair<long long, long long> > V; long long sum = 0;                                   // (since, id)
+        for (const auto& kv : live) { const Open& o = kv.second; if (o.side != side || !o.conf || o.remnant || std::llround(o.px / tick) != k) continue; sum += o.size - o.cut; V.push_back(std::make_pair(o.since, kv.first)); }
+        std::sort(V.begin(), V.end()); int n = 0;
+        for (int pass = 0; pass < 2; ++pass) for (const auto& v : V) {
+            if ((double)z >= LAD_NEED * (double)sum) return n;
+            auto it = live.find(v.second); if (it == live.end()) continue; Open& o = it->second; const long long lots = o.size - o.cut; if (!o.stack && o.t0 > t0) continue; if (pass == 0 && lots <= z) continue;   // first the ones bigger than all that is there
+            if (o.stack) { ++lad.stacksCut; if (lots > z) { sum -= lots; const long long id = it->first; stackTake(side, px, lots - std::max(0LL, z), t0 > o.t0 ? t0 : t, 0); auto i2 = live.find(id); if (i2 != live.end()) sum += i2->second.size - i2->second.cut; else ++n; } continue; }
+            const long long te = std::max(t0, o.t0); endMark(o, te, pieceR(o, te)); out.push_back(ladLine(o, te)); sum -= lots; ++n; ++lad.ended; lad.lots += lots;
+            if (ladEnded.size() >= LAD_KEEP) { auto old = ladEnded.begin(); for (auto j = ladEnded.begin(); j != ladEnded.end(); ++j) if (j->second.second < old->second.second) old = j; ladEnded.erase(old); }
+            ladEnded[it->first] = std::make_pair(o, t); live.erase(it); }
+        return n; }
+    // an event of an order the check ended: at the same price = it was there after all (counted as wrong; it goes on, its fill / cancel is booked). Moved from elsewhere = the check was right. More than 1 in 10 wrong: the check stops for this run
+    bool ladHeard(const Ev& e) {
+        auto x = ladEnded.find(e.id); if (x == ladEnded.end()) return false; Open o = x->second.first; const long long te = x->second.second; ladEnded.erase(x);
+        if (e.action == NEW || e.t - te > 6 * 3600 || (e.side >= 0 && e.side <= 1 && e.side != o.side)) return false;   // the number used again
+        const double from = e.action == MOD && e.from > 0 ? e.from : e.px; ++lad.back; if (from != o.px) return false;
+        if (e.action == DEL && e.size > 0 && (double)e.size < LAD_NEED * (double)o.size) { if (e.t - o.since >= minRest) addPull(e.t, o.side, o.px, e.size); return true; }   // far smaller than we took it for: the check was right
+        ++lad.wrong; if (lad.wrong >= 10 && lad.wrong * 4 > lad.ended) { lad.off = true; lad.why = "switched off: more than 1 in 4 were wrong"; }
+        if (e.action == FILL) { const long long lots = std::min(o.size, e.size); if (lots > 0) { Fill f; f.t = e.t; f.side = o.side; f.px = o.px; f.lots = lots; addFill(f, true); }
+            if (o.size - lots >= big && live.size() < LIVE_CAP) { o.size -= lots; o.t0 = e.t; live[e.id] = o; } return true; }
+        if (e.action == DEL) { if (e.t - o.since >= minRest) addPull(e.t, o.side, o.px, o.size); return true; }
+        if (e.px != o.px) { if (e.t - o.since >= minRest) addPull(e.t, o.side, o.px, o.size, e.px); return false; }   // it moves away now: followed from its new price
+        if (e.size >= big && live.size() < LIVE_CAP) { o.size = e.size; o.t0 = e.t; o.thruT = o.bT = 0; live[e.id] = o; } return true; }
+    size_t walkers(long long t) const { size_t n = 0; for (const auto& kv : live) if (kv.second.conf && !kv.second.remnant && kv.second.walk() > t) ++n; return n; }
     size_t stacksNow() const { size_t n = 0; for (const auto& a : stackAt) if (live.count(a.second)) ++n; return n; }
     // (review #3) a bid price traded below (an offer above) cannot still be resting: its DEL / FILL was missed - END it there, booking NOTHING.
     // (1.4.0, the Dec 8 exchange replay: booking these as fills (1.3.5) invented 2.4x the real fill lots and turned real P's into B's; IRT
@@ -395,7 +479,7 @@ public:
     // UNCONFIRMED - an order the exchange speaks of again goes on from that event; one never heard of in UNCONF_S is dropped (its DEL was lost)
     void suspendAll(long long t, long long now) {
         for (auto it = live.begin(); it != live.end();) { if (it->second.stack) { if (!it->second.remnant && it->second.conf) piece(it->second, t); it = live.erase(it); } else ++it; }   // (1.16.0, review 4) the stacks end with it: the next ladder is an opening book again
-        stackAt.clear(); late.clear(); filled.clear(); bookT = 0;
+        stackAt.clear(); late.clear(); filled.clear(); bookT = 0; ladLow.clear(); ladSeen.clear();
         for (auto& kv : live) { Open& o = kv.second; if (!o.remnant && o.conf) piece(o, t); if (o.conf) o.seenT = t; o.conf = false; o.rT = now; o.t0 = std::max(o.t0, t); } ++suspends; }
     // (1.4.0) a quiet big order is NOT dropped any more (a bid resting untouched since Asia is real); only a reloaded order never heard of again
     void dropStale(long long now) {
@@ -405,6 +489,7 @@ public:
     void openLines(long long now, std::vector<std::string>& o) const {
         for (const auto& kv : live) { const Open& x = kv.second; if (x.remnant || !x.conf || x.stack) continue; char b[200];   // (1.16.0) a stack is not an order: the next opening book finds it again
               // (review L1) an order never heard of again is not carried to the next load
+            if (x.walk() > now) o.push_back(walkLine(x));   // (1.18.0)
             std::snprintf(b, sizeof b, "O|%lld|%lld|%lld|%lld|%d|%.10g|%lld", kv.first, now, x.since, x.t0, x.side, x.px, x.size); o.push_back(b); }
     }
     // the pieces of the open orders up to `now` (an unload): recorded so the time they rested is kept
@@ -432,6 +517,8 @@ public:
     double pullBox = 0;   // (1.2.0 review) the level strip's box size (price); 0 = every re-price counts
     void addPull(long long t, int side, double px, long long lots, double to = NAN, bool rec = true) { if (pulls.size() >= PULL_CAP) pulls.erase(pulls.begin(), pulls.begin() + (std::ptrdiff_t)(PULL_CAP / 4)); Fill f; f.t = t; f.side = side; f.px = px; f.lots = lots; f.to = to; pulls.push_back(f); if (rec) out.push_back(pullLine(f)); }   // (1.4.0) in the day file too (Q|)
     void sortSegs() { if (!sorted) { std::stable_sort(segs.begin(), segs.end(), [](const Seg& a, const Seg& b) { return a.t1 < b.t1; }); sorted = true; } }
+    static std::string walkLine(const Open& o) { char b[128]; std::snprintf(b, sizeof b, "W|%lld|%d|%.10g|%lld", o.since, o.side, o.px, o.walk()); return b; }   // (1.18.0) before the first piece / the saved order it belongs to; an older version skips it
+    static std::string ladLine(const Open& o, long long t) { char b[160]; std::snprintf(b, sizeof b, "L|%lld|%d|%.10g|%lld|%lld", t, o.side, o.px, o.size, o.since); return b; }
     static std::string segLine(const Seg& s) { char b[180]; std::snprintf(b, sizeof b, "S|%lld|%lld|%d|%.10g|%lld|%lld", s.t0, s.t1, s.side, s.px, s.size, s.since); return b; }
     static std::string fillLine(const Fill& f) { char b[128]; std::snprintf(b, sizeof b, "F|%lld|%d|%.10g|%lld", f.t, f.side, f.px, f.lots); return b; }
     static std::string pullLine(const Fill& f) { char b[160]; if (std::isfinite(f.to)) std::snprintf(b, sizeof b, "Q|%lld|%d|%.10g|%lld|%.10g", f.t, f.side, f.px, f.lots, f.to); else std::snprintf(b, sizeof b, "Q|%lld|%d|%.10g|%lld|-", f.t, f.side, f.px, f.lots); return b; }
@@ -443,11 +530,13 @@ private:
         Open o; o.side = side; o.px = px; o.size = size; o.since = since; o.t0 = t0; live[id] = o; ++opened;
     }
     // (1.9.1 re-check) a piece made = it rested again: from then on it is a normal order (no Gone marks for it)
-    bool pieceR(Open& o, long long t) { const bool m = piece(o, t); if (m) { o.rT = 0; o.seenT = 0; } return m; }
+    bool pieceR(Open& o, long long t) { const bool m = piece(o, t); if (m) { o.rT = 0; o.seenT = 0; if (o.walk() > o.t0) o.walkRec = o.since; } return m; }
     bool piece(const Open& o, long long t) {   // (1.9.1) true = a piece was made
         if (!o.conf || o.remnant) return false;                             // (1.4.0) a reloaded order not heard of again / a followed remainder
         if (t <= o.t0 || t - o.since < minRest) { ++dropShort; return false; }   // never reached the rest time at this price by t: nothing counts
-        Seg s; s.t0 = o.t0; s.t1 = t; s.since = o.since; s.side = o.side; s.px = o.px; s.size = o.size; addSeg(s, true); return true;
+        Seg s; s.t0 = o.t0; s.t1 = t; s.since = o.since; s.side = o.side; s.px = o.px; s.size = o.size; s.walk = o.walk() > o.t0 ? o.walk() : 0;   // (1.18.0)
+        if (s.walk && o.walkRec != o.since) { out.push_back(walkLine(o)); }
+        addSeg(s, true); return true;
     }
 };
 
@@ -468,13 +557,25 @@ inline bool parseBook(const std::string& v, long long& raw, double& tick, std::s
             L.push_back(b); if (L.size() > 1000) return false; p = *q ? q + 1 : q; } }
     return !L.empty();
 }
+// (1.18.0) the prices of that ladder whose lots are not known (LRA_BK2_<MKT>, lsIRTReader 0.9.1+): "<IRT time>|b<price>,a<price>,..."; false = not this ladder's / unreadable
+inline bool parseGone(const std::string& v, long long raw, double tick, std::set<std::pair<int, long long> >& out) {
+    out.clear(); char* e = nullptr; if (v.empty() || !(tick > 0) || std::strtoll(v.c_str(), &e, 10) != raw || !e || *e != '|') return false;
+    const char* p = e + 1; while (*p) { const int s = *p == 'b' ? 1 : *p == 'a' ? 0 : -1; if (s < 0) return false; char* q = nullptr; const double x = std::strtod(p + 1, &q); if (q == p + 1 || (*q != ',' && *q != 0) || !std::isfinite(x) || !(x > 0)) return false;
+        out.insert(std::make_pair(s, std::llround(x / tick))); if (out.size() > 1000) return false; p = *q ? q + 1 : q; }
+    return true; }
 inline bool parseLine(const std::string& l, Seg& s, Fill& f, long long& h, int& kind, long long* oid = nullptr, Open* op = nullptr, long long* saved = nullptr,
                       Gone* gn = nullptr) {
     kind = 0; if (l.size() < 3 || l[1] != '|') return false;
+    if (l[0] == 'L') { kind = 9; return true; }   // (1.18.0) an order the ladder check ended: its piece is in the S line before it
     if (l[0] == 'V') { kind = 6; return true; }   // (1.4.0) "V|<version>|<t>": the version that wrote the lines after it
     const char* p = l.c_str() + 2; char* q = nullptr;
     auto num = [&](long long& v, bool last) { v = std::strtoll(p, &q, 10); if (q == p || (last ? *q != 0 : *q != '|')) return false; p = q + 1; return true; };
     auto dbl = [&](double& v, bool last) { v = std::strtod(p, &q); if (q == p || (last ? *q != 0 : *q != '|')) return false; p = q + 1; return true; };
+    if (l[0] == 'W') {   // (1.18.0) "W|since|side|price|until": the order at this price since then walks along with price
+        long long side = 0; if (!num(s.since, false) || !num(side, false) || !dbl(s.px, false) || !num(s.walk, true)) return false;
+        s.side = (int)side; if (s.since <= 0 || (s.side != 0 && s.side != 1) || !std::isfinite(s.px) || !(s.px > 0) || s.walk <= s.since - WALK_S || s.walk > s.since + WALK_S) return false;
+        kind = 8; return true;
+    }
     if (l[0] == 'S') {
         long long side = 0;
         if (!num(s.t0, false) || !num(s.t1, false) || !num(side, false) || !dbl(s.px, false)) return false;

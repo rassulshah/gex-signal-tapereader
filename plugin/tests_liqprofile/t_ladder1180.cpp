@@ -1,0 +1,65 @@
+// LiqProfileLogic.h 1.18.0 / LiqColumnNodes.h 1.9.0 / IRTReaderLogic.h (lsIRTReader 0.9.1): the ladder check and the walking orders
+// g++ -std=c++17 -fsanitize=address,undefined -I.. t_ladder1180.cpp
+#ifndef LQP_LAD_MIN
+#define LQP_LAD_MIN 20
+#endif
+#include "LiqProfileLogic.h"
+#include "LiqColumnLogic.h"
+#include "LiqColumnNodes.h"
+#include "IRTReaderLogic.h"
+#include <cstdio>
+#include <random>
+using namespace lqp;
+static int P = 0, F = 0; static void ck(bool c, const char* n) { if (c) ++P; else { ++F; std::printf("FAIL %s\n", n); } }
+static const long long T0 = 86400LL * 20800 + 10 * 3600;   // 10:00 AM: the day session
+typedef std::set<std::pair<int, long long> > GSet;
+struct W { Tracker T; long long t = T0; double tick = 1; std::map<std::pair<int, long long>, long long> book; GSet none; int flip = 0;
+    W() { T.big = T.bigDay = 10; T.bigAsia = T.bigLon = 6; T.openMin = 510; for (int i = 1; i <= 60; ++i) { book[{ 1, 1000 - i }] = 2; book[{ 0, 1000 + i }] = 2; } }
+    void ev(int a, int s, double px, long long z, long long id, double from = 0) { Ev e; e.action = a; e.side = s; e.px = px; e.size = z; e.id = id; e.t = t; e.from = from; T.onEvent(e); }
+    std::vector<BookLv> L() const { std::vector<BookLv> v; for (const auto& q : book) if (q.second > 0) { BookLv b; b.side = q.first.first; b.px = (double)q.first.second; b.lots = q.second; v.push_back(b); } return v; }
+    int look(bool close = false, bool known = true, double last = 1000) { book[{ 1, 990 }] = 2 + (flip ^= 1); return T.ladderCheck(t, L(), known ? &none : nullptr, tick, last, close); } };   // the book lives: one price changes
+int main() {
+  { W w; w.ev(NEW, 0, 1010, 25, 1); w.book[{ 0, 1010 }] = 27; w.t += 60; ck(w.look() == 0 && w.T.lad.seen == 1 && w.T.lad.there == 1, "an order that is there stays");
+    w.book[{ 0, 1010 }] = 2; w.t += 60; const long long t1 = w.t; ck(w.look() == 0 && w.T.live.size() == 1, "missing once: nothing yet"); w.t += 60; w.T.out.clear(); ck(w.look() == 1 && w.T.live.empty(), "missing twice in a row: ended");
+    ck(w.T.segs.size() == 1 && w.T.segs[0].t1 == t1 && w.T.segs[0].size == 25, "its piece ends at the first look that missed it"); ck(w.T.pulls.empty() && w.T.fills.empty(), "neither pulled nor filled");
+    bool l = false; for (const auto& x : w.T.out) if (x == "L|" + std::to_string(t1) + "|0|1010|25|" + std::to_string(T0)) l = true; ck(l, "the reason is in the record: L|t|side|price|lots|since");
+    w.t += 30; w.ev(DEL, 0, 1010, 25, 1); ck(w.T.lad.back == 1 && w.T.lad.wrong == 1 && w.T.pulls.size() == 1, "its cancel at that price comes after all: counted as wrong, the pull is booked"); }
+  { W w; w.ev(NEW, 0, 1010, 25, 1); w.t += 60; w.look(); w.t += 60; w.book[{ 0, 1010 }] = 30; w.look(); w.t += 60; w.book[{ 0, 1010 }] = 2; ck(w.look() == 0, "back in between: it starts over"); w.t += 5; ck(w.look() == 0 && w.T.live.size() == 1, "two looks 5 s apart are one"); w.t += 15; ck(w.look() == 1, "then ended"); }
+  { W w; w.ev(NEW, 1, 990, 20, 1); w.t += 300; w.ev(NEW, 1, 990, 12, 2); w.t += 60; for (int i = 0; i < 3; ++i) { w.book[{ 1, 990 }] = 13; w.t += 60; w.T.ladderCheck(w.t, w.L(), &w.none, 1, 1000, false); w.book[{ 1, 980 }] = 3 + i; }
+    ck(w.T.live.size() == 1 && w.T.live.count(2) == 1, "13 lots there: the 20 cannot be, the 12 can (the bigger one goes, not simply the oldest)"); }
+  { W w; for (int i = 0; i < 3; ++i) { w.ev(NEW, 1, 985, 10, 10 + i); w.t += 100; } for (int i = 0; i < 3; ++i) { w.book[{ 1, 985 }] = 21; w.t += 60; w.look(); } ck(w.T.live.size() == 2 && !w.T.live.count(10), "three of 10, 21 there: the oldest goes, until it fits"); }
+  { W w; w.ev(NEW, 0, 1010, 25, 1); w.book[{ 0, 1010 }] = 30; w.t += 60; w.look(); w.book.erase({ 0, 1010 }); for (int i = 0; i < 3; ++i) { w.t += 60; w.look(false, false); } ck(w.T.live.size() == 1, "a price the ladder does not give, and the poster does not say why: nothing"); for (int i = 0; i < 2; ++i) { w.t += 60; w.look(); } ck(w.T.live.empty(), "known to be empty: ended"); }
+  { W w; w.ev(NEW, 0, 1010, 25, 1); w.book.erase({ 0, 1010 }); w.none.insert({ 0, 1010 }); for (int i = 0; i < 4; ++i) { w.t += 60; w.look(); } ck(w.T.live.size() == 1, "a price left out as unknown: nothing"); }
+  { W w; w.ev(NEW, 0, 1100, 25, 1); w.ev(NEW, 1, 900, 25, 2); w.ev(NEW, 0, 1060, 25, 3); for (int i = 0; i < 5; ++i) { w.t += 60; w.look(); } ck(w.T.live.size() == 3, "past the ladder's depth, and at its last price: nothing"); }
+  { W w; w.book[{ 0, 1010 }] = 30; w.ev(NEW, 0, 1010, 25, 1); auto all = w.book; for (int i = 11; i <= 60; ++i) w.book.erase({ 0, 1000 + i }); w.t += 60; ck(w.look() == -1 && w.T.lad.why == "a short ladder", "a short ladder is not used"); w.book = all;
+    ck(w.look(false, true, 1100) == -1 && w.T.lad.why == "not at the market", "a ladder away from the last price is not used"); w.book[{ 1, 1005 }] = 4; ck(w.look() == -1, "a crossed one neither"); w.book = all; ck(w.look() == 0, "the good one is"); ck(w.look() == -1 && w.T.lad.why == "no new ladder", "the same second again: not used");
+    const auto L = w.L(); w.t += 60; w.T.ladderCheck(w.t, L, &w.none, 1, 1000, false); for (int i = 0; i < 60; ++i) w.ev(NEW, 0, 1005, 1, 1000 + i); w.t += 60; ck(w.T.ladderCheck(w.t, L, &w.none, 1, 1000, false) == -1 && w.T.lad.why == "it does not move", "60 orders later the very same ladder: frozen, not used"); ck(w.T.live.count(1) == 1, "and nothing ended"); }
+  { W w; w.t += 1000; for (int i = 0; i < 4; ++i) w.ev(NEW, 0, 1011 + i, 15, 20 + i); w.t += 30; ck(w.look() == -1 && w.T.lad.why == "the newest orders are not in it", "a ladder without the newest orders is an old one: not used"); for (int i = 0; i < 4; ++i) w.book[{ 0, 1011 + i }] = 17; ck(w.look() == 0, "with them it is"); }
+  { W w; w.ev(NEW, 0, 1010, 25, 1); w.t += 60; w.look(); w.t += 60; w.ev(MOD, 0, 1010, 30, 1, 1010); ck(w.look() == 0 && w.T.live.size() == 1, "changed this very second: looked at next time"); w.t += 60; w.look(); ck(w.T.live.empty() || w.T.live.size() == 1, "-"); }
+  { W w; w.ev(NEW, 0, 1002, 25, 1); w.ev(NEW, 0, 1040, 25, 2); for (int i = 0; i < 2; ++i) { w.t += 15; w.look(true); } ck(!w.T.live.count(1) && w.T.live.count(2), "every 15 s only near price (0.25%)"); for (int i = 0; i < 2; ++i) { w.t += 60; w.look(false); } ck(w.T.live.empty(), "the far one once a minute"); }
+  { W w; for (int i = 0; i < 60; ++i) w.ev(NEW, 0, 1001 + i % 50, 12, 100 + i); for (int i = 0; i < 2; ++i) { w.t += 200; w.look(); } const long long n = w.T.lad.ended; ck(n >= 50, "many ended"); for (int i = 0; i < 60; ++i) w.ev(DEL, 0, 1001 + i % 50, 12, 100 + i); ck(w.T.lad.off, "most of them speak again at their price: the check switches itself off"); w.ev(NEW, 0, 1010, 25, 1); for (int i = 0; i < 3; ++i) { w.t += 60; ck(w.look() == -1, "off"); } ck(w.T.live.size() == 1, "off = as before"); }
+  { W w; w.ev(NEW, 0, 1010, 25, 1); for (int i = 0; i < 2; ++i) { w.t += 60; w.look(); } w.t += 10; w.ev(MOD, 0, 1020, 25, 1, 1015); ck(w.T.lad.wrong == 0 && w.T.lad.back == 1 && w.T.live.count(1) && w.T.live[1].px == 1020 && w.T.live[1].since == w.t, "it moves from ANOTHER price: the check was right, followed from its new one");
+    W v; v.ev(NEW, 0, 1010, 25, 1); for (int i = 0; i < 2; ++i) { v.t += 60; v.look(); } v.t += 10; v.ev(MOD, 0, 1010, 20, 1, 1010); ck(v.T.live.count(1) && v.T.live[1].since == T0 && v.T.lad.wrong == 1, "changed at its price: it goes on with its own age"); }
+  { W w; w.ev(NEW, 0, 1010, 25, 1); w.book.erase({ 0, 1010 }); for (int i = 0; i < 6; ++i) { w.t += 60; w.look(); } ck(w.T.live.size() == 1, "review 1: a price no ladder has shown yet says nothing (a ladder still being built up)"); }
+  { W w; w.ev(NEW, 0, 1001, 25, 1); w.book.erase({ 0, 1001 }); w.none.insert({ 0, 1001 }); for (int i = 0; i < 4; ++i) { w.t += 60; w.look(); } ck(w.T.live.size() == 1, "review 2: the best offer left out as unknown: nothing"); }
+  { W w; w.ev(NEW, 0, 1010, 25, 1); w.t += 60; w.look(); w.t += 55; w.book[{ 0, 1010 }] = 2; w.look(); w.t += 5; w.ev(NEW, 0, 1010, 25, 2); w.t += 55; w.look(); ck(w.T.live.count(2) == 1, "review 3: an order that came after the first miss is not ended by the second"); }
+  { W w; w.ev(NEW, 0, 1010, 25, 1); w.book[{ 0, 1010 }] = 30; w.t += 60; w.look(); w.book[{ 0, 1010 }] = 2; w.t += 60; w.look(); w.t += 3600; ck(w.look() == 0 && w.T.live.size() == 1, "review 6: two misses an hour apart are not two in a row"); w.t += 60; ck(w.look() == 1, "the next one is"); }
+  {   // the stack of the opening book
+    W w; w.book[{ 1, 980 }] = 100; w.T.openingBook(w.t, w.L(), 1, bookRule("CL")); ck(w.T.live.size() == 1, "a stack"); w.book[{ 1, 980 }] = 60; for (int i = 0; i < 2; ++i) { w.t += 60; w.look(); } long long z = 0; for (auto& k : w.T.live) z += k.second.size - k.second.cut; ck(z == 60 && w.T.lad.stacksCut == 1, "a stack is cut down to what the ladder shows"); w.book[{ 1, 980 }] = 1; for (int i = 0; i < 2; ++i) { w.t += 60; w.look(); } ck(w.T.live.empty() && w.T.stacksNow() == 0, "and ends"); }
+  {   // walking orders
+    Tracker T; T.big = 10; const auto ev = [&](int a, double px, long long t, double from) { Ev e; e.action = a; e.side = 0; e.px = px; e.size = 11; e.id = 7; e.t = t; e.from = from; T.onEvent(e); };
+    ev(NEW, 1010, T0, 0); for (int i = 1; i <= 2; ++i) ev(MOD, 1010 - i, T0 + i * 40, 1011 - i); ck(T.live[7].walk() == 0, "re-priced twice: not walking"); const auto lp = [&](long long t) { return lqn::lpocAt(T.segs, &T.live, T, -1, 1012, 990, 1, t); };
+    ck(lp(T0 + 120).px == 1008, "it is the LPoc"); ev(MOD, 1007, T0 + 130, 1008); ck(T.live[7].walk() == T0 + 40 + WALK_S && T.walkers(T0 + 170) == 1, "three times in 30 minutes: walking"); ck(!(lp(T0 + 170).px > 0), "no LPoc"); ck(lp(T0 + 120).px == 1008, "what was the LPoc then stays (no repaint)");
+    ck(!(lqn::linesAt(T.segs, &T.live, T, -1, 1012, 990, 1, T0 + 170).v[0].px > 0) && !(lqn::linesAt(T.segs, &T.live, T, 1, 990, 1005, 1, T0 + 170).v[1].px > 0), "no T1 either"); ck(lqn::restingAt(T.segs, &T.live, T, 1, T0 + 170).size() == 1, "it still counts as resting");
+    ck(lp(T0 + 40 + WALK_S).px == 1007, "30 minutes at one price: it counts again"); T.sortSegs(); T.out.clear(); ev(MOD, 1006, T0 + 200, 1007); ck(T.out.size() >= 2 && T.out[0] == "W|" + std::to_string(T0 + 130) + "|0|1007|" + std::to_string(T0 + 40 + WALK_S) && T.out[1][0] == 'S', "the record: W before its piece"); ck(T.segs.back().walk == T0 + 40 + WALK_S && !(lp(T0 + 190).px > 0), "and in the pieces");
+    std::vector<std::string> o; T.openLines(T0 + 210, o); ck(o.size() == 2 && o[0][0] == 'W' && o[1][0] == 'O', "saved with the open orders");
+    Seg s; Fill f; long long h; int k; ck(parseLine(o[0], s, f, h, k) && k == 8 && s.since == T0 + 200 && s.walk == T0 + 80 + WALK_S && s.px == 1006, "read back"); ck(!parseLine("W|5|0|10|x", s, f, h, k) && !parseLine("W|5|2|10|6", s, f, h, k) && !parseLine("W|5|0|10|99999", s, f, h, k), "bad ones refused"); ck(parseLine("L|5|0|10|20|3", s, f, h, k) && k == 9, "an L line is known"); }
+  {   // the board: prices left out are said
+    std::vector<double> v; for (int i = 0; i < 30; ++i) { v.push_back(99.75 - .25 * i); v.push_back(5); v.push_back(100 + .25 * i); v.push_back(5); } v[4 * 3 + 2] = 100; v[4 * 3 + 3] = 9;   // offers: 100.00 twice with other lots
+    std::vector<double> o; std::string w, left; ck(irl::domSorted(v, .25, 0, 0, o, w, &left) && left == "a100", "the price given twice is named"); GSet g; ck(parseGone(irl::bookGone(77, left), 77, .25, g) && g.size() == 1 && g.count({ 0, 400 }), "and read"); ck(!parseGone(irl::bookGone(77, left), 78, .25, g), "of another ladder: not used"); ck(parseGone("77|", 77, .25, g) && g.empty(), "none = every price known");
+    for (const char* b : { "", "77", "77|x5", "77|b", "77|b5,,", "x|b5" }) ck(!parseGone(b, 77, .25, g), b); }
+  {   // memory and garbage: 700,000 random events and looks
+    std::mt19937_64 r(5); W w; w.tick = 1; for (int i = 0; i < 700000; ++i) { if (i % 50 == 0) ++w.t; const int sd = (int)(r() % 2), wr = r() % 50 == 0; const double px = (sd == 0) != wr ? 1001 + (double)(r() % 62) : 999 - (double)(r() % 62); w.ev((int)(r() % 4), sd, px, (long long)(r() % 40), (long long)(r() % 12000), px + (double)(r() % 3) - 1); w.T.out.clear();
+        if (i % 700 == 0) { w.book[{ (int)(r() % 2), 0 }] = 0; for (int k = 0; k < 5; ++k) { const int q = 1 + (int)(r() % 60); w.book[{ 1, 1000 - q }] = r() % 10 < 7 ? 90000 : 1; w.book[{ 0, 1000 + q }] = r() % 10 < 7 ? 90000 : 1; } w.T.ladderCheck(w.t, w.L(), r() % 3 ? &w.none : nullptr, 1, 1000, r() % 2 == 0); w.T.lad.off = false; } }
+    ck(w.T.live.size() <= LIVE_CAP && w.T.ladEnded.size() <= LAD_KEEP && w.T.ladLow.size() < 300 && w.T.segs.size() <= SEG_CAP && w.T.lad.looks > 900 && w.T.lad.ended > 100, "bounded"); std::printf("soak: looks %lld (not used %lld, last %s), ended %lld, heard again %lld, live %zu, remembered %zu\n", w.T.lad.looks, w.T.lad.refused, w.T.lad.why.c_str(), w.T.lad.ended, w.T.lad.back, w.T.live.size(), w.T.ladEnded.size()); }
+  std::printf("%s: %d pass, %d fail\n", F ? "FAILED" : "ALL PASS", P, F); return F ? 1 : 0; }

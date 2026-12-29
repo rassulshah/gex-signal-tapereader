@@ -56,6 +56,10 @@
 #endif
 #include "LiqColumnNodes.h"  // (1.7.0) the column's rows (pullback / target / level), their text, the LPoc history, params and event lines
 #include "HostSlot.h"
+#include "IRTReaderLogic.h"   // (1.18.0) irl::domValid / domSorted / bookPost: the ladder of a market without lsIRTReader
+#ifndef LQP_CLOCK
+#define LQP_CLOCK 0   // (1.18.0) 1 = the order feed is read by a 250 ms clock too (off::Conn's path, OrderFlowFeed.h 1.4.0)
+#endif
 #if LQP_COLUMN
 #define LSPERF_PLUGIN "LiquidityColumn"
 #else
@@ -84,7 +88,9 @@
 #endif
 
 #define LQP_T135 1796900220LL   // 2026-12-10 10:57 CT (local s): 1.3.5, the only version that booked traded-through orders as fills, was built after this
-#define LQP_VERSION "1.17.0"   // (1.17.0, Rassul 2026-12-27 19:28 CT "sharpen and calibrate"): LPOC_MIN of LRA-LiqColumn-<MKT>.csv
+#define LQP_VERSION "1.18.0"   // (1.18.0, Rassul 2026-12-29 13:12-13:16 CT, the LPoc study: "review why there were waves that had a vpoc but no lpoc and also see how to analyze lpoc better"): 1) THE LADDER CHECK - every 15 s near price, once a minute everywhere, the big orders counted at a price are held against the ladder (LRA_BK1_, lsIRTReader); what cannot be there any more ends (LiqProfileLogic.h 1.18.0). A market without a reader (Nasdaq: OPEN_BOOK "none came") reads its own ladder: one MARKET_DEPTH, opened from calc behind a guard file after 2 minutes without one, never deleted. 2) an order that walks along with price is no LPoc / T1 / T2. Status LADDER, WALKING, FEED_READS
+//   ROOT CAUSE of the wrong orders: IRT keeps only the last few thousand order events; this plugin reads them only when the chart draws (Nasdaq Dec 29: 3.6 of about 9 million seen). LQP_CLOCK 1 reads them 4x a second as lsPullStats / lsIRTReader do - built and tested, OFF until Rassul says so
+// was #define LQP_VERSION "1.17.0"   // (1.17.0, Rassul 2026-12-27 19:28 CT "sharpen and calibrate"): LPOC_MIN of LRA-LiqColumn-<MKT>.csv
 // was #define LQP_VERSION "1.16.0"   // (1.16.0, Rassul 2026-12-27 18:05 CT "yes read it"): THE OPENING BOOK (LiqProfileLogic.h 1.16.0) - the orders placed before IRT opened, from lsIRTReader 0.9.0's first ladder (LRA_BK1_); status OPEN_BOOK
 // was #define LQP_VERSION "1.15.0"   // (1.15.0, Rassul 2026-12-17 05:41-06:04 CT "it can have a low below the origin but has to close above it", "so a low is allowed but not a close", "go"): the pullback / target rows end at a CLOSE past the wave's origin (LiqProfileLogic.h 1.15.0), with Price Wave 2.3.0's Tor
 // was #define LQP_VERSION "1.14.0"   // (1.14.0, Rassul 2026-12-17 05:16 CT "are you looking for iqudity the way you look for it now for levels liquidity" -> "Column's way + 0.2 ADR"): LRA_LQB_ items add the level rows' ratio / pulled / filled per box (lvq 1.3.0 Result.all) for lsSessionCandles 1.2.0
@@ -191,7 +197,7 @@ static std::string lqHm(long long localSec) { const long long s = ((localSec % 8
 
 // (1.9.1 review LOW) the open orders saved in the day files loaded at a key: read from every file first, taken back once after (a second
 // restart within 30 min across midnight: the first reload's V line is in the NEW day's file, so yesterday's O lines need it too)
-struct LQOpens { std::map<long long, std::pair<long long, lqp::Open> > opens; long long lastLoad = 0; };
+struct LQOpens { std::map<long long, std::pair<long long, lqp::Open> > opens; long long lastLoad = 0; std::map<std::pair<long long, long long>, long long> walk; };   // (1.18.0) walk: the W lines
 struct LQState {
     bool keyed = false; std::string root, mkt; int spb = 0; double tick = 0; long long tickKey = 0; std::string sym, symKey;
     std::string toolPath; long long toolStamp = -2, toolMs = -100000; std::vector<bpt::Tool> tools;
@@ -230,6 +236,11 @@ struct LQState {
     std::vector<lqn::Row> reg; int regDrawn = 0, regHidden = 0;
     lqn::H3 h3; std::string h3Why = "not read yet"; long long h3Ms = -100000; int h3Drawn = 0, h3Arrows = 0, h3Skipped = 0;
     std::string bookWhy = "waiting"; long long bookMs = -100000, bookFrom = 0, bkT = 0, bkRaw = 0; std::vector<lqp::BookLv> bkL;   // (1.16.0) the opening book: when its 15 minutes began, the ladder waiting for its place among the orders
+    // (1.18.0) the ladder check, the market's own ladder, how the feed is read
+    long long ladTryMs = -100000, ladMs = -100000, ladAllMs = -100000, ladRaw = 0, ladUs = 0, ladLate = 0; std::string ladWhy = "waiting for a ladder"; double evBid = 0, evAsk = 0;
+    cppExtension::MARKET_DEPTH* md = nullptr; bool mdDead = false, mdMine = false; std::string mdGuard; long long mdMs = -100000, noLadMs = -1, mdRaw = 0, mdPosts = 0; std::string mdNote = "not needed";   // md: never deleted (IRT stops when a MARKET_DEPTH is deleted, lsIRTReader 0.8.4)
+    int readMax = 0; long long readMs = -1, readGap = 0, readSum = 0, reads = 0;
+    std::vector<DEPTH_ORDER> cq; size_t cqHead = 0, cqPeak = 0; int clockId = 0; bool clockOff = false, clockTried = false; long long clockEv = 0, clockDrop = 0, clockTicks = 0;   // LQP_CLOCK
     int bookBoxes = -1;   // (1.13.0) the boxes posted on LRA_LQB_ (-1 = nothing posted)
     std::string h3Post; long long h3PostMs = -100000; std::string h3PostSym; size_t h3PostRows = 0; long long h3RowsAt = -2; bool h3ColOk = false;
 #if LQP_COLUMN
@@ -243,6 +254,7 @@ struct LQState {
     cb::Peers mpeers; std::string mPeerWhy;   // (1.10.0 review M2) another indicator's right-side column on this chart (Limit Profile levels / dealer, Delta Profile ...): it owns the margin
     ~LQState() { delete dbo; }
 };
+static std::map<int, LQState*>& lqClocks() { static std::map<int, LQState*> m; return m; }   // (1.18.0) LQP_CLOCK
 
 // (review #8) one writer per day file in this IRT: a second chart of the same contract and bar size keeps its own memory but does not append.
 // (1.6.1) across DLLs too (lsLiqProfile and lsLiquidityColumn read the same files): a board lock "LRA_LQDW_<hash of the path>" = "<owner>|<ms>",
@@ -273,6 +285,11 @@ public:
     virtual int parmsApplyBody(void) { return RTX_OK; }
     virtual int parmsUpdtBody(unsigned int) { return RTX_OK; }
     virtual int draw(void);
+#if LQP_CLOCK
+    virtual int timer(RTX_EVENT* e) { if (!e) return RTX_FAIL; auto it = lqClocks().find(e->v.timer.id); if (it == lqClocks().end()) return RTX_FAIL; try { clockRead(*it->second); } catch (...) { it->second->clockOff = true; } return RTX_OK; }
+    void clockRead(LQState& S); void clockStart(LQState& S);
+#endif
+    void clockStop(LQState& S) { if (S.clockId) { lqClocks().erase(S.clockId); destroyTimer(S.clockId); S.clockId = 0; } S.clockTried = S.clockOff = false; std::vector<DEPTH_ORDER>().swap(S.cq); S.cqHead = 0; }
     // (1.10.0 second review H3b) the SDK: setChartOption is "available in parmsApply and pre calc calls" - the 3-hour column's margin is set here
     // (as the Limit Profile / Delta Profile do), and still tried from calc
     virtual int preCalc(void) {
@@ -284,7 +301,7 @@ public:
 #endif
     }
     HostSlot<LQState> slot_;
-    void clear() { LQState* S = slot_.get(this, false); if (S) { unload(*S); release(*S); clearBoard(*S); } slot_.release(this); }
+    void clear() { LQState* S = slot_.get(this, false); if (S) { clockStop(*S); dropLadder(*S); unload(*S); release(*S); clearBoard(*S); } slot_.release(this); }
     void clearBoard(LQState& S) { if (S.boardSym.empty()) return;
 #if LQP_COLUMN   // (1.6.1) the column's own entries only (a Liq Profile on the same chart keeps its strip; it re-posts LRA_PFP_ within 2 s)
         bb::bbSet(bb::key("LRA_LCW_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_PFP_", S.boardSym, S.boardSpb, S.boardChart), std::string());
@@ -319,6 +336,8 @@ public:
     void openFeed(LQState& S);
     void drainFeed(LQState& S);
     void readBook(LQState& S, long long now, long long ms); void useBook(LQState& S);   // (1.16.0)
+    void ladder(LQState& S, long long now, long long t0, bool cap); void ownLadder(LQState& S, long long ms); void dropLadder(LQState& S);   // (1.18.0)
+    std::string ladKey(const LQState& S, const char* k) const { return k + mkey::norm(S.mkt.empty() ? S.root : S.mkt); }
     void flush(LQState& S, bool force);
     void unload(LQState& S);
     void release(LQState& S) { if (S.writer) lqDropLock(S.dayPath, (const void*)&S); S.writer = false; if (S.evWriter) lqDropLock(S.evPath, (const void*)&S); S.evWriter = false; }
@@ -401,6 +420,8 @@ bool LiqProfile::identify(LQState& S) {
         S.dayDir = fx.empty() ? std::string() : fx + LQP_SEP "LiqProfile";
         S.latch.clear(); S.latchDay.clear(); S.latchSeq = 0;   // (1.3.2) another contract / bar size: its traces go
         S.tools.clear(); S.lcdOk = false; S.colOk = false; S.kPub = -1; S.toolStamp = -2; S.toolMs = -100000; S.n = 0; S.B.clear(); S.T.clear(); S.prof.clear(); S.profMs = -100000;
+        if (feedChange) { clockStop(S); dropLadder(S); S.evBid = S.evAsk = 0; S.readMax = 0; S.readGap = S.readSum = S.reads = 0; S.readMs = -1; }
+        S.ladMs = S.ladAllMs = -100000; S.ladRaw = 0; S.ladWhy = "waiting for a ladder";   // (1.18.0) the new Tracker starts its looks over
         if (feedChange) { delete S.dbo; S.dbo = nullptr; S.dboDead = false; S.blocked = false; S.attempt = 0; S.lastEventMs = -1; S.firstEvent = 0; S.tzSet = false; S.tzOff = 0; S.lastEvT = 0; }
         S.htfMboSegs = S.htf3mSegs = 0; S.htfMboFiles = S.htf3mFiles = 0; S.htfNote = "-"; S.needPx = 0;   // (1.10.0)
         S.reg.clear(); S.h3 = lqn::H3(); S.h3Why = "not read yet"; S.h3Ms = -100000; S.h3Post.clear(); S.h3PostSym.clear(); S.h3PostMs = -100000; S.h3PostRows = 0;   // (1.11.0)
@@ -438,6 +459,8 @@ void LiqProfile::readDay(LQState& S, const std::string& p, LQOpens& O) {
     std::string txt; if (!lqRead(p, txt, 32u * 1024 * 1024)) return;
     auto& opens = O.opens;          // id -> (saved, order): the last save of each order
     long long& lastLoad = O.lastLoad;   // (1.9.1) the time of the last V line (a load that wrote something)
+    std::map<std::pair<long long, long long>, long long> wk;   // (1.18.0) the walking orders of the file: (since, side + 2 x the price in ticks) -> until
+    const auto wkey = [&S](long long since, int side, double px) { return std::make_pair(since, std::llround(px / S.tick) * 2 + side); };
     lqp::Seg prev; bool prevSeg = false, v140 = false;   // (1.4.0 review M3) the line before: 1.3.5's invented traded-through fill = its S line, then an F of the same order
     size_t i = 0; while (i < txt.size()) { size_t e = txt.find('\n', i); if (e == std::string::npos) e = txt.size(); std::string l = txt.substr(i, e - i); i = e + 1;
         if (!l.empty() && l.back() == '\r') l.pop_back();
@@ -445,6 +468,9 @@ void LiqProfile::readDay(LQState& S, const std::string& p, LQOpens& O) {
         lqp::Seg s; lqp::Fill f; long long h = 0, oid = 0, saved = 0; int k = 0; lqp::Open op; lqp::Gone gn;
         if (!lqp::parseLine(l, s, f, h, k, &oid, &op, &saved, &gn)) { ++S.loadedBad; continue; }
         if (k == 7) { S.trk.addGone(gn, false); prevSeg = false; continue; }   // (1.9.1) a reloaded order's recorded end
+        if (k == 9) { prevSeg = false; continue; }                             // (1.18.0) ended by the ladder check
+        if (k == 8) { wk[wkey(s.since, s.side, s.px)] = s.walk; O.walk[wkey(s.since, s.side, s.px)] = s.walk; continue; }
+        if (k == 1 && !wk.empty()) { const auto w = wk.find(wkey(s.since, s.side, s.px)); if (w != wk.end() && w->second > s.t0) s.walk = w->second; }
         if (k == 6) { v140 = true; prevSeg = false; const size_t b = l.rfind('|'); const long long vt = b == std::string::npos ? 0 : std::atoll(l.c_str() + b + 1); if (vt > lastLoad) lastLoad = vt; continue; }
         if (k == 2 && !v140 && f.t >= LQP_T135 && prevSeg && prev.t1 == f.t && prev.side == f.side && prev.px == f.px && prev.size == f.lots) { ++S.droppedInvented; prevSeg = false; continue; }   // (a real FILL writes F, then S)
         prevSeg = k == 1; if (k == 1) prev = s;
@@ -461,7 +487,9 @@ void LiqProfile::reopenAll(LQState& S, const LQOpens& O, long long now) {
         // (5 s slack: a session that wrote nothing before its unload writes its V line in the same flush, its clock read a moment later)
         if (now - kv.second.first > lqp::REOPEN_S || now < kv.second.first || kv.second.first < lastLoad - 5) {   // too old to take back: unseen since that unload
             lqp::Open o = kv.second.second; o.seenT = kv.second.first; S.trk.unseenMark(o); continue; }
-        lqp::Open o = kv.second.second; o.t0 = now; S.trk.reopen(kv.first, o, now, kv.second.first); ++S.reopened; }   // (1.4.0) unconfirmed until the exchange speaks of it
+        lqp::Open o = kv.second.second; o.t0 = now;
+        const auto w = O.walk.find(std::make_pair(o.since, std::llround(o.px / S.tick) * 2 + o.side)); if (w != O.walk.end() && w->second > now) { o.mv[0] = w->second - lqp::WALK_S; for (int i = 1; i < lqp::WALK_N; ++i) o.mv[i] = std::max(o.mv[0], o.since); o.walkRec = o.since; }   // (1.18.0)
+        S.trk.reopen(kv.first, o, now, kv.second.first); ++S.reopened; }   // (1.4.0) unconfirmed until the exchange speaks of it
 }
 
 // (1.10.0, Rassul 2026-12-15 06:06-07:10 CT "build" the Liquidity Profile for the 3-hour chart) another source's day file: its pieces cut to
@@ -470,13 +498,15 @@ void LiqProfile::reopenAll(LQState& S, const LQOpens& O, long long now) {
 void LiqProfile::readOther(LQState& S, const std::string& p, const std::set<long long>& cov, std::set<long long>& add, long long& segs) {
     if (p.empty()) return;
     std::string txt; if (!lqRead(p, txt, 32u * 1024 * 1024)) return;
-    std::vector<lqp::Seg> cut;
+    std::vector<lqp::Seg> cut; std::map<std::pair<long long, long long>, long long> wk;
     size_t i = 0; while (i < txt.size()) { size_t e = txt.find('\n', i); if (e == std::string::npos) e = txt.size(); std::string l = txt.substr(i, e - i); i = e + 1;
         if (!l.empty() && l.back() == '\r') l.pop_back();
         if (l.empty()) continue;
         lqp::Seg s; lqp::Fill f; long long h = 0, oid = 0, saved = 0; int k = 0; lqp::Open op; lqp::Gone gn;
         if (!lqp::parseLine(l, s, f, h, k, &oid, &op, &saved, &gn)) { ++S.loadedBad; continue; }
         if (k == 3) { add.insert(lqp::minuteOf(h)); continue; }
+        if (k == 8) { wk[std::make_pair(s.since, std::llround(s.px / S.tick) * 2 + s.side)] = s.walk; continue; }   // (1.18.0)
+        if (k == 1 && !wk.empty()) { const auto w = wk.find(std::make_pair(s.since, std::llround(s.px / S.tick) * 2 + s.side)); if (w != wk.end() && w->second > s.t0) s.walk = w->second; }
         if (k == 1) { if (s.t1 - s.since < lqp::HTF_BOX_S) continue; cut.clear(); lqp::clipSeg(s, cov, cut);
             for (const lqp::Seg& x : cut) { S.trk.addSeg(x, false); ++segs; } continue; }
         if (k == 2) { if (!cov.count(lqp::minuteOf(f.t))) S.trk.addFill(f, false); continue; }
@@ -600,20 +630,112 @@ void LiqProfile::useBook(LQState& S) {
     S.trk.openingBook(S.bkT, S.bkL, S.tick, lqp::bookRule(S.mkt)); S.bkT = 0; std::vector<lqp::BookLv>().swap(S.bkL);
     S.bookWhy = S.trk.bookT > 0 ? "read" : S.trk.bookRef > 0 ? "refused " + std::to_string(S.trk.bookRef) + "x: the big orders known by name are not in it" : "not a whole ladder yet";
 }
+// ---- (1.18.0) THE LADDER ---------------------------------------------------------------------------------------------------------------
+static int lqSafeAvail(cppExtension::MARKET_DEPTH* d, int* maxLv) {   // no object with a destructor in these frames (MSVC C2712)
+#if defined(_MSC_VER)
+    __try { const int a = d->available() ? 1 : 0; *maxLv = d->maxLevels; return a; } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+#else
+    try { const int a = d->available() ? 1 : 0; *maxLv = d->maxLevels; return a; } catch (...) { return -1; }
+#endif
+}
+static int lqSafeLevel(cppExtension::MARKET_DEPTH* d, unsigned k, DEPTH_LEVEL* out) {
+#if defined(_MSC_VER)
+    __try { *out = (*d)[k]; return 1; } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+#else
+    try { *out = (*d)[k]; return 1; } catch (...) { return -1; }
+#endif
+}
+static const long long LAD_WAIT_MS = 120000, LAD_READ_MS = 5000, LAD_LOCK_MS = 20000;
+// this chart stops posting the market's ladder; the MARKET_DEPTH itself is left alone, never deleted
+void LiqProfile::dropLadder(LQState& S) {
+    if (S.mdMine && !S.mkt.empty()) { const std::string k = ladKey(S, "LRA_BKO_"); std::string v; if (bb::bbGet(k, v) && v.rfind('|') != std::string::npos && v.substr(0, v.rfind('|')) == lqOwnerTag((const void*)&S)) bb::bbSet(k, std::string()); }
+    S.md = nullptr; S.mdMine = S.mdDead = false; S.mdMs = -100000; S.noLadMs = -1; S.mdRaw = 0; S.mdNote = "not needed"; }
+// no lsIRTReader posts this market's ladder (Nasdaq): one chart opens the book itself - from calc only, behind a guard file, one MARKET_DEPTH kept for good - and posts it as the reader does
+void LiqProfile::ownLadder(LQState& S, long long ms) {
+    if (S.mdDead || S.dayDir.empty()) return;
+    if (ms - S.mdMs < LAD_READ_MS && ms >= S.mdMs) return; S.mdMs = ms;
+    if (!S.mdGuard.empty() && (std::remove(S.mdGuard.c_str()) == 0 || lqStamp(S.mdGuard) < 0)) S.mdGuard.clear();   // it was locked when the book opened
+    std::string v; long long raw = 0; if (bb::bbGet(ladKey(S, "LRA_BK1_"), v) && v.compare(0, 2, "1|") == 0) raw = std::strtoll(v.c_str() + 2, nullptr, 10);
+    const long long t = raw > 0 ? localSec((RTDATE)raw) : 0; const bool others = raw > 0 && raw != S.mdRaw && t > 0 && std::llabs(chartNow(S) - t) <= 30 && v.find("|" + S.sym + "|") != std::string::npos;
+    if (others) { S.noLadMs = -1; if (S.md) S.mdNote = "a reader posts it"; return; }
+    if (S.noLadMs < 0) S.noLadMs = ms;
+    if (!S.md && (ms - S.noLadMs < LAD_WAIT_MS || ms - S.lastEventMs > 30000)) return;   // (review) only while orders come in: a closed market needs none
+    {   const std::string k = ladKey(S, "LRA_BKO_"), tag = lqOwnerTag((const void*)&S); std::string w; long long at = -1;   // one chart a market
+        if (bb::bbGet(k, w) && w.rfind('|') != std::string::npos && w.substr(0, w.rfind('|')) != tag && bb::num(w.substr(w.rfind('|') + 1), at) && ms >= at && ms - at <= LAD_LOCK_MS) { S.mdNote = "another chart reads it"; return; }
+        bb::bbSet(k, tag + "|" + std::to_string(ms)); S.mdMine = true; }
+    if (!S.md) {
+        const std::string guard = S.dayDir + LQP_SEP "_opening-ladder-" + S.mkt + ".txt"; const long long st = lqStamp(guard);
+        struct stat gs; const bool old = st >= 0 && stat(guard.c_str(), &gs) == 0 && std::time(nullptr) - gs.st_mtime > 12 * 3600;   // one stop of IRT does not end it for good: tried again on another day
+        if (st >= 0 && !old) { S.mdDead = true; S.mdNote = "not opened: Investor/RT closed while opening it (delete LiqProfile\\_opening-ladder-" + S.mkt + ".txt to try again)"; return; }
+        lqMkdir(lqFlex()); lqMkdir(S.dayDir); { std::ofstream g(guard.c_str(), std::ios::trunc); g << "opening MARKET_DEPTH " << S.sym << "\n"; }
+        try { S.md = new (std::nothrow) MARKET_DEPTH(S.sym.c_str()); } catch (...) { S.mdDead = true; }
+        if (std::remove(guard.c_str()) != 0) S.mdGuard = guard; if (!S.md) { S.mdDead = true; S.mdNote = "fault opening it"; return; } S.mdNote = "opened"; return; }   // read from the next pass on
+    int ml = 0; const int a = lqSafeAvail(S.md, &ml); if (a < 0) { S.mdDead = true; S.mdNote = "fault: stopped for this run"; return; } if (!a || ml <= 0) { S.mdNote = "IRT gives none yet"; return; }
+    std::vector<double> d; d.reserve((size_t)std::min(ml, 200) * 4);
+    for (int k = 0; k < ml && k < 200; ++k) { DEPTH_LEVEL L; std::memset(&L, 0, sizeof L); if (lqSafeLevel(S.md, (unsigned)k, &L) < 0) { S.mdDead = true; S.mdNote = "fault: stopped for this run"; return; } d.push_back(L.bid); d.push_back(L.bidsize); d.push_back(L.ask); d.push_back(L.asksize); }
+    const long long cd = (long long)currentDate(); if (cd <= 0 || cd == S.mdRaw) return;
+    std::string why, left; std::vector<double> w; const bool whole = irl::domValid(d, S.tick, why); if (!whole && !irl::domSorted(d, S.tick, S.evBid, S.evAsk, w, why, &left)) { S.mdNote = "not usable: " + why; return; }
+    bb::bbSet(ladKey(S, "LRA_BK2_"), irl::bookGone(cd, left)); bb::bbSet(ladKey(S, "LRA_BK1_"), irl::bookPost(cd, S.tick, S.sym, whole ? d : w)); S.mdRaw = cd; ++S.mdPosts; S.mdNote = "read by this chart";
+}
+// every 15 s near price, once a minute everywhere: the big orders counted at each price against the ladder (lqp::Tracker::ladderCheck). Only when every order event up to now is in, never in a call that already took over 6 ms (put off 15 s at most)
+void LiqProfile::ladder(LQState& S, long long now, long long t0, bool cap) {
+    if (cap || S.dboDead || !S.tzSet || S.sym.empty() || !(S.tick > 0) || S.B.empty() || S.lastEventMs < 0) return;
+    const long long ms = lqMs(); const bool slow = ms - t0 > 6;
+    if (!slow) ownLadder(S, ms);
+    if (S.trk.lad.off) { S.ladWhy = S.trk.lad.why; return; }
+    if (ms - S.ladMs < lqp::LAD_NEAR_S * 1000 && ms >= S.ladMs) return;
+    if (ms - S.ladTryMs < 1000 && ms >= S.ladTryMs) return; S.ladTryMs = ms;
+    if (S.trk.bookT <= 0 && S.bookFrom > 0 && now - S.bookFrom <= 900) return;                       // the opening book first
+    if (slow && ms - S.ladMs < 2 * lqp::LAD_NEAR_S * 1000) { ++S.ladLate; return; }
+    const auto c0 = std::chrono::steady_clock::now();
+    std::string v, g; if (!bb::bbGet(ladKey(S, "LRA_BK1_"), v) || v.empty()) { S.ladWhy = "none on the board"; return; }
+    long long raw = 0; double tk = 0; std::string sym; std::vector<lqp::BookLv> L; if (!lqp::parseBook(v, raw, tk, sym, L)) { S.ladWhy = "unreadable"; return; }
+    if (raw == S.ladRaw) { S.ladWhy = "no new one"; return; }
+    if (sym != S.sym || std::fabs(tk - S.tick) > S.tick * 1e-3) { S.ladWhy = "of another contract (" + sym + ")"; return; }
+    const long long t = localSec((RTDATE)raw); if (t <= 0 || t > now + 5 || now - t > lqp::LAD_OLD_S) { S.ladWhy = "an old one (" + lqHm(t) + ")"; return; }
+    std::set<std::pair<int, long long> > gone; const bool known = bb::bbGet(ladKey(S, "LRA_BK2_"), g) && lqp::parseGone(g, raw, S.tick, gone);
+    const bool all = ms - S.ladAllMs >= lqp::LAD_ALL_S * 1000 || ms < S.ladAllMs;
+    S.ladRaw = raw; const int r = S.trk.ladderCheck(t, L, known ? &gone : nullptr, S.tick, S.B.back().c, !all);
+    if (r >= 0) { S.ladMs = ms; if (all) S.ladAllMs = ms; if (r > 0) S.profMs = -100000; }        // ended ones leave the rows at once
+    S.ladWhy = S.trk.lad.why; S.ladUs = std::max(S.ladUs, (long long)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - c0).count());
+}
+#if LQP_CLOCK
+// (1.18.0) the 250 ms clock: only a feed opened with the chart's symbol, only after the chart's own read got events; it reads into a queue, the chart's calc takes it from there
+void LiqProfile::clockStart(LQState& S) {
+    if (S.clockTried || S.lastEventMs < 0 || S.attempt != 1 || !S.dbo || S.sym.empty()) return; S.clockTried = true;
+    int id = 61000 + (int)(((unsigned long long)(size_t)&S >> 4) % 900000); while (lqClocks().count(id)) ++id;
+    if (createTimer(id, 250) == RTX_OK) { S.clockId = id; lqClocks()[id] = &S; } }
+void LiqProfile::clockRead(LQState& S) {
+    if (S.clockOff || S.dboDead || !S.dbo) return; const long long t0 = lqMs(); ++S.clockTicks;
+    for (int n = 0; n < 50000; ++n) { if ((n & 1023) == 1023 && lqMs() - t0 > 20) break;
+        const int r = lqSafeNext(S.dbo); if (r < 0) { S.clockOff = true; break; } if (r == 0) break; ++S.clockEv;
+        if (S.cq.size() - S.cqHead < 400000) S.cq.push_back(S.dbo->dbo); else ++S.clockDrop; }
+    S.cqPeak = std::max(S.cqPeak, S.cq.size() - S.cqHead); }
+#endif
 // every order event into the big-order tracker (<= 5,000 events / ~8 ms per call, the rest next call)
 void LiqProfile::drainFeed(LQState& S) {
     openFeed(S);
     if (!S.dbo || S.dboDead) return;
     const long long t0 = lqMs(); int n = 0; bool cap = false;
+    if (S.readMs >= 0 && t0 > S.readMs) S.readGap = std::max(S.readGap, t0 - S.readMs); S.readMs = t0;   // (1.18.0) the longest pause between two reads
     long long maxStamp = 0;
     readBook(S, chartNow(S), t0);   // (1.16.0) once per feed (and after every feed gap): what rested before IRT opened
     try {
         while (true) {
+#if LQP_CLOCK
+            if (n >= 40000 || ((n & 511) == 511 && lqMs() - t0 > 25)) { cap = true; break; }
+            const bool fromQ = S.cqHead < S.cq.size();   // (1.18.0) what the clock read comes first, in order
+            if (!fromQ) { const int r = lqSafeNext(S.dbo); if (r < 0) { S.dboDead = true; break; } if (r == 0) break; }
+            ++n; ++S.dboEvents;
+            const DEPTH_ORDER o = fromQ ? S.cq[S.cqHead++] : S.dbo->dbo;
+#else
             if (n >= 5000) { cap = true; break; }
             if ((n & 511) == 511 && lqMs() - t0 > 8) { cap = true; break; }
             { const int r = lqSafeNext(S.dbo); if (r < 0) { S.dboDead = true; break; } if (r == 0) break; }
             ++n; ++S.dboEvents;
             const DEPTH_ORDER& o = S.dbo->dbo;
+#endif
+            if (o.bid > 0 && o.ask > o.bid) { S.evBid = o.bid; S.evAsk = o.ask; }   // (1.18.0) the best prices as of the last order (the own ladder's order)
             // (review #4 / #5) IRT's stamp on the bars' own clock (converted once per distinct stamp), checked against the chart-time estimate
             const double tsRaw = (double)o.timestamp; long long ts = 0;
             if (tsRaw == S.lastTsRaw) ts = S.lastTsSec; else { ts = localSec(o.timestamp); S.lastTsRaw = tsRaw; S.lastTsSec = ts; }
@@ -634,6 +756,11 @@ void LiqProfile::drainFeed(LQState& S) {
     } catch (...) { S.dboDead = true; }
     if (cap) ++S.backlog;
     S.capNow = cap;
+    if (n > 0) { S.readMax = std::max(S.readMax, n); S.readSum += n; ++S.reads; }
+#if LQP_CLOCK
+    if (S.cqHead >= S.cq.size()) { S.cq.clear(); S.cqHead = 0; } else if (S.cqHead > 65536) { S.cq.erase(S.cq.begin(), S.cq.begin() + (std::ptrdiff_t)S.cqHead); S.cqHead = 0; }
+    clockStart(S);
+#endif
     // the chart clock vs the PC clock (whole half hours): set from the newest stamps, so an IRT time zone other than Windows' still lines up
     if (n > 0 && maxStamp > 0) { const long long d = maxStamp - lqNowLocal(); const long long off = (long long)std::llround((double)d / 1800.0) * 1800;
         if (off >= -14 * 3600 && off <= 14 * 3600) { S.tzOff = off; S.tzSet = true; } }
@@ -646,6 +773,7 @@ void LiqProfile::drainFeed(LQState& S) {
     if (!S.B.empty() && S.tick > 0) { const size_t nb = S.B.size(); const long long be = S.B[nb - 1].t, bs = nb > 1 ? S.B[nb - 2].t : be - (S.spb > 0 ? S.spb : 180);
         S.trk.tradedThrough(be, bs, S.B.back().l + S.tick * 0.5, S.B.back().h - S.tick * 0.5, now, cap); }
     if (t0 - S.staleMs > 60000 || t0 < S.staleMs) { S.staleMs = t0; S.trk.dropStale(now); }
+    try { ladder(S, now, t0, cap); } catch (...) { S.ladWhy = S.trk.lad.why = "fault"; S.trk.lad.off = true; }   // (1.18.0)
     for (std::string& l : S.trk.out) S.buf.push_back(l);
     S.trk.out.clear();
     if (S.heart.size() > 20000) S.heart.erase(S.heart.begin());
@@ -918,6 +1046,13 @@ void LiqProfile::status(LQState& S) {
          + ",bad events " + std::to_string(S.trk.bad) + ",write fails " + std::to_string(S.writeFails) + "\n";
     o += "OPEN_BOOK," + S.bookWhy + (S.trk.bookT > 0 ? " " + lqHm(S.trk.bookT) + "," + std::to_string(S.trk.bookLevels) + " prices,typical bid " + std::to_string((long long)S.trk.bookTyp[1]) + " / offer " + std::to_string((long long)S.trk.bookTyp[0]) + " lots,stacks kept " + std::to_string(S.trk.bookStacks) + " now " + std::to_string(S.trk.stacksNow())
          + " (ended " + std::to_string(S.trk.stackEnds) + "),saved orders still there " + std::to_string(S.trk.bookConf) + " / gone " + std::to_string(S.trk.bookGone) : std::string()) + "\n";   // (1.16.0)
+    {   const lqp::LadStat& q = S.trk.lad; char b[640];   // (1.18.0)
+        std::snprintf(b, sizeof b, "LADDER,%s,looks %lld (not used %lld),last %s %d prices,really there %d of %d now,%d%% of %lld since the start,ended %lld orders (%lld lots) + %lld stacks cut,heard of again %lld (wrong %lld),slowest %lld us,put off %lld,own book: ", S.ladWhy.c_str(), q.looks, q.refused, q.lastT > 0 ? lqHm(q.lastT).c_str() : "-", (int)q.prices, q.there, q.seen,
+            q.sumSeen > 0 ? (int)std::llround(100.0 * (double)q.sumThere / (double)q.sumSeen) : 0, q.sumSeen, q.ended, q.lots, q.stacksCut, q.back, q.wrong, S.ladUs, S.ladLate);
+        o += b + S.mdNote + (S.mdPosts > 0 ? " (" + std::to_string(S.mdPosts) + " posts)" : std::string()) + "\n";
+        std::snprintf(b, sizeof b, "WALKING,%d orders re-priced 3+ times in 30 minutes: no LPoc / T1 / T2\nFEED_READS,%lld reads,most in one read %d,average %lld,longest pause %.1f s,clock %s\n", (int)S.trk.walkers(chartNow(S)), S.reads, S.readMax, S.reads > 0 ? S.readSum / S.reads : 0, (double)S.readGap / 1000.0,
+            LQP_CLOCK ? (S.clockId ? (std::to_string(S.clockTicks) + " ticks, " + std::to_string(S.clockEv) + " events, most waiting " + std::to_string(S.cqPeak) + ", dropped " + std::to_string(S.clockDrop) + (S.clockOff ? ", stopped after a fault" : "")).c_str() : "waiting") : "off");
+        o += b; }
     o += "FILE," + S.dayPath + (S.writer ? " (writer)" : " (another chart writes it)") + "\n";
     o += "TOOLS," + std::to_string(S.drawn.size()) + " drawn (" + S.toolPath + "),Price Wave: " + S.pwNote + (S.pwIdx >= 0 ? " = TOOL " + std::to_string(S.pwIdx + 1) : std::string()) + "\n";
     for (size_t k = 0; k < S.prof.size() && k < S.tools.size(); ++k) { const lqp::Profile& P = S.prof[k]; const bpt::Tool& t = S.tools[k];
@@ -1677,7 +1812,7 @@ extern "C" cppExtension* CreateExtension(void) {
 #else
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.17.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.18.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
 #endif
     return p;
 }
