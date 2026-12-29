@@ -27,7 +27,8 @@
 
 namespace olp {
 
-static const char* const VERSION = "1.13.0";   // (1.13.0, Rassul 2026-12-29 12:19 CT "im thinking of having the put interest ratio for every strike", 12:22 "we should keep it consistednt with today", 12:23 "im more interested in whether it is a big strike that can provide support and resistance", 12:49 "ok", mockup big_strike_selling) the badges' ratio at EVERY strike: puts at / under price, calls over it, against the average strike of that side; gray, from BIG_X in the side's colour; a dot where options are sold (OptWriteLogic)
+static const char* const VERSION = "1.13.1";   // (1.13.1, 2026-12-29, the independent review Rassul asked for 13:06 CT) see putSide and layout: no flicker at a strike, the text row by row
+// was static const char* const VERSION = "1.13.0";   // (1.13.0, Rassul 2026-12-29 12:19 CT "im thinking of having the put interest ratio for every strike", 12:22 "we should keep it consistednt with today", 12:23 "im more interested in whether it is a big strike that can provide support and resistance", 12:49 "ok", mockup big_strike_selling) the badges' ratio at EVERY strike: puts at / under price, calls over it, against the average strike of that side; gray, from BIG_X in the side's colour; a dot where options are sold (OptWriteLogic)
 // was static const char* const VERSION = "1.12.0";   // (1.12.0, Rassul 2026-12-28 08:51 CT "PS needs to be significant , more than 1", his NQ picture: PS 27970 with 151 puts, 1.2x) a PS / CR needs 1.5x the typical strike (KEY_MIN_X). was "1.11.0": (1.11.0, Rassul 2026-12-26 19:23 / 19:29 CT) one mV and one OI: the biggest strike of the whole grid, not of those on screen; mG is in the Net GEX column (OptGexLogic 1.5.0)
 // was VERSION = "1.10.0";   // (1.10.0, Rassul 2026-12-25 10:34 CT "i also think the read at the top can be removed", 10:35 "keep it simple") HeadRead.titleOnly: "Options" and its dot over a rule, nothing under it, the strikes start 14 px higher. was "1.9.0": (1.9.0, Rassul 2026-12-25 09:24 CT "yes ,  lets just keep it simple") no mG tag: PS / CR are open interest + volume, gamma found no better strikes (ES + NQ, 61 days: 48% v 47%). was "1.8.0": (1.8.0, Rassul 2026-12-23 21:02 CT "without requirement structure to form") no wave yet: the strikes, their bars and tags without a PS / CR; HeadRead.sub = the grey line. was "1.7.0": (1.7.0, Rassul 2026-12-23 19:06 CT "keep the tags , get rid of the amounts", 19:54 "this will be our base line") bars, tags, badge, strike: no number beside the bars. was "1.6.0": (1.6.0, Rassul 2026-12-23 14:42 CT) a PS / CR needs 1.0x; nothing in this move reaches it: the bigger move before it. (1.5.5, Rassul 2026-12-23 13:19 CT "where are the rest of the strikes ?") every strike on the chart is a row (was: only those inside the wave); mOI / mV / mG and the bar scale over the strikes on screen, as the Levels Profile; the PS / CR rule is unchanged. (1.5.3, 2026-12-23 review) the closing grid also after a noon close and over a holiday (ovl::closedGrid); a candle without a close ends the zone's run. (1.5.2: 1.5.2, Rassul 2026-12-23 10:49 CT "the call resistance zone doesnt extend") the zone runs to the last candle while it holds: a candle that closed through it earlier no longer ends it. (1.5.1, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the LONGER bar, in its colour (a PS / CR badge keeps its own side); the badge ratio goes above the badge where it does not fit below. was "1.5.0"   // (1.5.0, Rassul 2026-12-23 08:40 CT "make sure you calculate the badges correctly") the badge ratio = against the AVERAGE strike within one normal day of price (as KeyOptLogic 1.4.0; the median over 8 strike steps was 1 - 5 contracts in NQ and HG: "207x"). was "1.4.0"   // (1.4.0, 2026-12-22 Rassul 09:52 CT "how can this be PS .. look at the bar", 09:55 "review the code , it
 // should be looking for the most put interest int he retracement") the OTHER badge (PS in a down wave, CR in an up wave) was the strike with the most
@@ -129,15 +130,19 @@ struct Out {
     double mx = 0;                              // the bar scale: the biggest put or call interest within reach (the drawing takes the strikes on screen)
     int psMv = -1, crMv = -1;                   // (1.6.0) the move the PS / CR was found in: 0 = this one, 1.. = a bigger one before it (moves), -1 = none
     std::vector<Move> mv;                       // (1.6.0) those moves, [0] = this one
+    double close1 = std::nan(""), step = 0;     // (1.13.1) the last completed candle's close (the host fills it), the usual strike step
     double price = std::nan(""); int inWave = 0;  // (1.5.5) the last price; how many rows lie inside the wave (one strike step past either end)
 };
 inline double putInt(const Row& r) { return r.putOI + r.putVol; }
 inline double callInt(const Row& r) { return r.callOI + r.callVol; }
 // (1.3.0) the key badge's ratio to the typical strike: "1.5x", "12x"; empty when there is no typical strike
+static const double SIDE_STEP = 0.25;           // (1.13.1, the review: 7451 went 1.0x calls / 2.5x puts with every tick across it) price within a quarter of a strike step of a strike: its side by the last completed candle's close
 static const double BIG_X = 2.0;                // (1.13.0) a strike's ratio in bold colour (Gemini, ChatGPT: 1.5x marks too many)
 // (1.13.0) a strike's size as the badges count it: its puts (put = true) or calls against the average strike of that side; 0 = not known. As printed
 inline double sizeOf(const Out& o, int i, bool put) { if (i < 0 || (size_t)i >= o.rows.size()) return 0; const double t = put ? o.typP : o.typC, x = put ? putInt(o.rows[(size_t)i]) : callInt(o.rows[(size_t)i]); return t > 0 && std::isfinite(x) && x >= 0 ? x / t : 0; }
-inline bool putSide(const Out& o, int i) { return i >= 0 && (size_t)i < o.rows.size() && (i == o.ps || (i != o.cr && (std::isfinite(o.price) ? o.rows[(size_t)i].px <= o.price + 1e-9 : o.dir > 0))); }   // a badge by its own side, any other strike as marksOf: puts at / under price, calls over it
+inline bool putSide(const Out& o, int i) {
+    if (i < 0 || (size_t)i >= o.rows.size()) return false; if (i == o.ps || i == o.cr) return i == o.ps; if (!std::isfinite(o.price)) return o.dir > 0;
+    const double x = o.rows[(size_t)i].px, c = std::fabs(x - o.price) <= SIDE_STEP * o.step + 1e-9 && std::isfinite(o.close1) && o.close1 > 0 ? o.close1 : o.price; return x <= c + 1e-9; }   // a badge by its own side, any other strike as marksOf: puts at / under price, calls over it
 inline std::string sizeText(double r);
 inline std::string keyRatioText(const Out& o, int i)
 {
@@ -201,7 +206,7 @@ inline Out build(const ovl::Hist& H, const Snap& N, long long tExt, double off, 
     {   // (1.3.0) the typical strike: (1.5.0) the average interest over the strikes within a normal day of price (empty strikes left out) - as kol::walls / kol::average
         std::vector<double> vp, vc, sd; const double pm = price - off;
         for (size_t i = 1; i < H.k.size(); ++i) if (H.k[i] > H.k[i - 1]) sd.push_back(H.k[i] - H.k[i - 1]);
-        std::sort(sd.begin(), sd.end()); const double nst = sd.empty() ? step : sd[sd.size() / 2];   // = kol::usualStep (NQ / NDX: 10, not the 5 between 27420 and 27425)
+        std::sort(sd.begin(), sd.end()); const double nst = sd.empty() ? step : sd[sd.size() / 2]; o.step = nst;   // = kol::usualStep (NQ / NDX: 10, not the 5 between 27420 and 27425)
         for (size_t i = 0; i < H.k.size(); ++i) {
             if (std::fabs(H.k[i] - pm) > std::max(std::isfinite(em) && em > 0 ? em : 0.0, NEAR_STEPS * nst) + step * 1e-6) continue;
             reach.push_back((int)i);   // rows = the file's strikes, in order
@@ -403,22 +408,28 @@ inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const st
     const int bx = L + 6, badgeL = L + COL_W - 60, badgeR = L + COL_W - 38, strikeR = L + W - 4;   // (1.5.0, Rassul 08:57 his NQ chart: "27781" ran into the PS badge, "1,207" into "mV,OI") the strikes get W, the rest stays put
     // (review) close rows: under 26 px apart one tag at most; under 14 px text only on the PS / CR / mOI / mG rows
     const bool oneTag = gap < 26, keyOnly = gap < 14;
+    // (1.13.1, the review) row by row: with one pair of strikes close together (NQ: 5 points apart every 25) every other row lost its text. The key rows first, then a row with a dot, then any row 14 px clear of all of these
+    std::vector<char> T(o.rows.size(), 1), one(o.rows.size(), 1);   // T: the row has its text; one: no other row's text within 14 px (its ratio and dot have room)
+    if (keyOnly) { std::vector<int> ty; const auto room = [&](int y) { for (int q : ty) if (std::abs(q - y) < 14) return false; return true; }; const auto key = [&](int i) { return i == o.ps || i == o.cr || (o.oiOk && mk.oi(i)) || mk.v(i); };
+        for (const auto& v : vis) { T[(size_t)v.second] = key(v.second); if (key(v.second)) ty.push_back(v.first); }
+        for (int pass = 0; pass < 2; ++pass) for (const auto& v : vis) if (!T[(size_t)v.second] && (pass || (dots && dots->size() == o.rows.size() && (*dots)[(size_t)v.second])) && room(v.first)) { T[(size_t)v.second] = 1; ty.push_back(v.first); }
+        for (const auto& v : vis) { int n = 0; for (int q : ty) n += std::abs(q - v.first) < 14; one[(size_t)v.second] = n < 2; } }
     // (1.13.0) where the badges and the ratio under them stand: no other strike's ratio on them (first, so the rows know)
-    int kry[2] = { -1, -1 }, kby[2] = { -1000, -1000 }; for (const auto& v : vis) if (v.second == o.ps || v.second == o.cr) { const int q = v.second == o.ps ? 0 : 1, y = v.first; kby[q] = y;
+    int kry[2] = { -1, -1 }, kby[2] = { -1000, -1000 }; for (const auto& v : vis) if (v.second == o.ps || v.second == o.cr) { const int q = v.second == o.ps ? 0 : 1, y = v.first; kby[q] = y; int nb = 1000; for (const auto& w : vis) if (w.second != v.second) nb = std::min(nb, std::abs(w.first - y));   // (1.13.1) its own neighbours (was: the closest two strikes of the whole screen)
         int ry = y + 16; if (y + 24 > bot || !keep(badgeL - 4, y + 8, badgeR + 4, y + 25)) ry = gap >= 46 || o.ps < 0 || o.cr < 0 || std::abs(o.ps - o.cr) != 1 ? y - 16 : -1;   // (1.5.1) his ES chart: the HOD / LOD table cut the "1.8x" under PS
-        if (!oneTag && ry > 0 && !keyRatioText(o, v.second).empty()) kry[q] = ry; }
+        if (nb >= 26 && ry > 0 && !keyRatioText(o, v.second).empty()) kry[q] = ry; }
     for (const auto& v : vis) {
         const int y = v.first, i = v.second; Row r = o.rows[(size_t)i]; r.mOI = o.oiOk && mk.oi(i); r.mG = false; r.mV = mk.v(i);
-        const bool keyRow = i == o.ps || i == o.cr || r.mOI || r.mV, txt = !keyOnly || keyRow;
+        const bool keyRow = i == o.ps || i == o.cr || r.mOI || r.mV, txt = T[(size_t)i] != 0;
         const double mx = mk.mx > 0 ? mk.mx : 1;
         const int wcO = (int)std::lround(BAR_W * r.callOI / mx), wcV = (int)std::lround(BAR_W * r.callVol / mx), wpO = (int)std::lround(BAR_W * r.putOI / mx), wpV = (int)std::lround(BAR_W * r.putVol / mx);
         rect(bx, y - h - 1, bx + wcO, y - 1, C_CALL_OI); rect(bx + wcO, y - h - 1, bx + wcO + wcV, y - 1, C_CALL);
         rect(bx, y + 1, bx + wpO, y + h + 1, C_PUT_OI); rect(bx + wpO, y + 1, bx + wpO + wpV, y + h + 1, C_PUT);
         std::string tg = txt ? tags(r) : std::string();
         if (oneTag) { const size_t nl0 = tg.find('\n'); if (nl0 != std::string::npos) tg.erase(nl0); }
-        const bool bdg = i == o.ps || i == o.cr, pside = putSide(o, i); const double sz = bdg || !txt ? 0 : sizeOf(o, i, pside); bool szOn = sz > 0; for (int q = 0; q < 2; ++q) if ((kry[q] >= 0 && std::abs(y - kry[q]) < 14) || std::abs(y - kby[q]) < 15) szOn = szOn && bdg;
+        const bool bdg = i == o.ps || i == o.cr, pside = putSide(o, i); const double sz = bdg || !txt || !one[(size_t)i] ? 0 : sizeOf(o, i, pside); bool szOn = sz > 0; for (int q = 0; q < 2; ++q) if ((kry[q] >= 0 && std::abs(y - kry[q]) < 14) || std::abs(y - kby[q]) < 15) szOn = szOn && bdg;
         const std::string szT = szOn ? sizeText(sz) : std::string(); const bool szBig = szOn && std::floor(sz * 10 + 0.5 + 1e-9) / 10 >= BIG_X - 1e-9; if (szOn) text(badgeR, y, szT, szBig ? (pside ? C_PUT : C_CALL) : C_MUT, szBig, 1, fs);   // (1.13.0)
-        const int dot = dots && dots->size() == o.rows.size() && txt ? (*dots)[(size_t)i] : 0, dx = bdg ? badgeL - 9 : badgeR - RATIO_W - 7; if (dot) { Item c; c.k = 3; c.l = dx - DOT_R; c.r = dx + DOT_R + 1; c.t = y - DOT_R; c.b = y + DOT_R + 1; c.col = c.fill = dot > 0 ? C_PUT : C_CALL; d.items.push_back(c); ++d.dots; }
+        const int dot = dots && dots->size() == o.rows.size() && txt && one[(size_t)i] ? (*dots)[(size_t)i] : 0, dx = bdg ? badgeL - 9 : badgeR - RATIO_W - 7; if (dot) { Item c; c.k = 3; c.l = dx - DOT_R; c.r = dx + DOT_R + 1; c.t = y - DOT_R; c.b = y + DOT_R + 1; c.col = c.fill = dot > 0 ? C_PUT : C_CALL; d.items.push_back(c); ++d.dots; }
         const int tagR = dot ? dx - DOT_R - 4 : szOn ? badgeR - RATIO_W - 3 : badgeL - 1;   // the tags stand left of them
         if (!tg.empty()) { const size_t nl = tg.find('\n');
             int ty2 = y; if (mk.moiP >= 0 && mk.mvP >= 0 && mk.moiP != mk.mvP) { const int oy = yOf(o.rows[(size_t)(i == mk.moiP ? mk.mvP : mk.moiP)].px), dd = std::abs(oy - y); if (dd < 13) ty2 += (y < oy ? -1 : 1) * ((13 - dd) / 2 + 1); }   // (1.11.0 review) mV and OI on neighbours of a tight grid: a little apart
@@ -429,7 +440,7 @@ inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const st
             // (1.3.0, Rassul 10:31 "put the ratio below the PS badge") the key badge's ratio to the typical strike, under it in its colour
             // (only when the rows are 26+ px apart, so it never sits on the next row)
             const std::string rt = keyRatioText(o, i); const int ry = kry[ps ? 0 : 1];
-            if (!rt.empty() && !oneTag && ry > 0) text((badgeL + badgeR) / 2, ry, rt, ps ? C_PUT : C_CALL, true, 2, fs); }
+            if (!rt.empty() && ry > 0) text((badgeL + badgeR) / 2, ry, rt, ps ? C_PUT : C_CALL, true, 2, fs); }
         if (txt) text(strikeR, y, strikeText(r.k), C_MUT, false, 1, fs);
         ++d.shown;
     }

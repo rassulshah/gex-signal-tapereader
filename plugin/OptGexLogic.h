@@ -34,7 +34,8 @@
 
 namespace ogx {
 
-static const char* const VERSION = "1.7.0";   // (1.7.0, Rassul 2026-12-29 12:49 CT "review the netGex as well . because the size of the gamma is very important", 13:02 "ok but it thinkj a ratio would also help", mockups net_gex_total, net_gex_ratio) the title: "GEX" and the total of the strikes near price; from BIG_X a strike's size against the average strike under its amount
+static const char* const VERSION = "1.7.1";   // (1.7.1, 2026-12-29, the independent review Rassul asked for 13:06 CT) the total without jumps, room for the ratios
+// was static const char* const VERSION = "1.7.0";   // (1.7.0, Rassul 2026-12-29 12:49 CT "review the netGex as well . because the size of the gamma is very important", 13:02 "ok but it thinkj a ratio would also help", mockups net_gex_total, net_gex_ratio) the title: "GEX" and the total of the strikes near price; from BIG_X a strike's size against the average strike under its amount
 // was static const char* const VERSION = "1.6.0";   // (1.6.0, Rassul 2026-12-28 08:43 / 08:51 CT "are you getign the net gex and options from spx", "ok..") from 8:30 AM an earlier day's net GEX is not drawn (state 3: the column with its title only) until the day's first reading; was "1.5.0"
 static const int W = 88, HEAD_H = 22, ZERO_X = 3, BAR_MAX = 38, BAR_H = 6, TXT_H = 15, TXT_GAP = 3;   // (1.5.0) W = the edge (ZERO_X), the longest bar, the gap and "-23.5M" in bold 10 pt (7 px a letter); was 142, 71, 25: two sides
 static const int TITLE_X = 33, RATIO_DY = 15;   // (1.7.0) "GEX" ends at TITLE_X, its total begins 4 px on; the ratio stands RATIO_DY under the amount
@@ -93,7 +94,8 @@ inline Near nearOf(const Feed& F, double off, double price, double em)
     Near r; if (!F.ok() || !(price > 0) || !std::isfinite(price) || !std::isfinite(off)) return r; std::vector<double> d; for (size_t i = 1; i < F.v.size(); ++i) d.push_back(F.v[i].first - F.v[i - 1].first);
     std::sort(d.begin(), d.end()); const double step = d.empty() ? 0 : d[d.size() / 2]; if (!(em > 0) || !std::isfinite(em)) em = NEAR_PCT / NEAR_EM * price;
     const double a = std::max(NEAR_EM * em, 2 * step) + step * 1e-6, b = std::max(em, olp::NEAR_STEPS * step) + step * 1e-6; double s = 0; int m = 0;
-    for (const std::pair<double, double>& q : F.v) { const double x = std::fabs(q.first + off - price); if (x <= a) { r.net += q.second; ++r.n; } if (x <= b && std::fabs(q.second) >= 0.0005) { s += std::fabs(q.second); ++m; } }
+    for (const std::pair<double, double>& q : F.v) { const double x = std::fabs(q.first + off - price), w = step > 0 ? std::max(0.0, std::min(1.0, (a + step / 2 - x) / step)) : x <= a ? 1.0 : 0.0; if (w > 0) { r.net += w * q.second; ++r.n; }   // (1.7.1, the review: at the edge one tick moved the total by a whole strike, up to $60M) the strike at the edge counts in part, so the total moves smoothly
+        if (x <= b && std::fabs(q.second) >= 0.0005) { s += std::fabs(q.second); ++m; } }
     r.avg = m > 0 ? s / m : 0; r.ok = r.n > 0; return r;
 }
 
@@ -145,17 +147,20 @@ inline olp::Draw column(const Feed& F, double off, const std::function<int(doubl
     // (1.5.0, Rassul 2026-12-26 19:29 CT "move the mg to the gamma profile instead", 19:33 "you can put mG in the middle of the gamma bar") mG = the strike with the biggest net GEX, + or -, of ALL
     // strikes: when it is on the screen its bar (the longest one) is taller and carries "mG"; rows too close for that = the plain bar
     double bv = 0; int by = 0, near = 1000; for (const std::pair<double, double>& q : F.v) if (std::fabs(q.second) > std::fabs(bv)) { bv = q.second; by = yOf(q.first + off); } for (const P& q : p) if (q.y != by) near = std::min(near, std::abs(q.y - by));
-    std::vector<int> yb, yt; auto free = [](const std::vector<int>& v, int y, int gap) { for (int q : v) if (std::abs(q - y) < gap) return false; return true; };
-    for (const P& q : p) { if (!free(yb, q.y, BAR_H + 1)) { ++d.hidden; continue; } yb.push_back(q.y); ++d.shown;
+    std::vector<int> yb, yt; auto free = [](const std::vector<int>& v, int y, int gap) { for (int q : v) if (std::abs(q - y) < gap) return false; return true; }; auto wOf = [&](double v) { return std::max(2, mx > 0 ? (int)std::lround(BAR_MAX * std::fabs(v) / mx) : 0); };
+    for (const P& q : p) { if (!free(yb, q.y, BAR_H + 1)) { ++d.hidden; continue; } yb.push_back(q.y); on.push_back(q); ++d.shown;
         const bool z = std::fabs(q.v) < 0.0005, up = z || q.v > 0; const unsigned c = z ? olp::C_MUT : up ? (dim ? C_PUT_DIM : olp::C_PUT) : dim ? C_CALL_DIM : olp::C_CALL;
-        const int w = std::max(2, mx > 0 ? (int)std::lround(BAR_MAX * std::fabs(q.v) / mx) : 0), t = q.y - BAR_H / 2;
+        const int w = wOf(q.v), t = q.y - BAR_H / 2;
         if (q.y == by && q.v == bv && std::fabs(bv) >= 0.0005 && near >= MG_H / 2 + BAR_H / 2 + 2) { const int t2 = q.y - MG_H / 2; rect(zx, t2, zx + w, t2 + MG_H, c); d.mg = true;
             olp::Item i; i.k = 1; i.l = zx + w / 2; i.t = q.y; i.s = "mG"; i.col = up ? olp::C_BADGE_TXT_G : olp::C_BADGE_TXT_R; i.bold = true; i.align = 2; i.fs = MG_FS; d.items.push_back(i); }
-        else rect(zx, t, zx + w, t + BAR_H, c);
-        if (free(yt, q.y, TXT_H)) { yt.push_back(q.y); text(zx + w + TXT_GAP, q.y, numText(q.v), c, !z && std::fabs(q.v) >= BOLD_SHARE * mx, 0); on.push_back(q); } }
-    // (1.7.0) the size against the average strike, under the amount, from 2.0x: only where it stands clear of every other row's bar and amount
-    if (nr && nr->ok && nr->avg > 0) for (const P& q : on) { const double x = std::fabs(q.v) / nr->avg; if (std::floor(x * 10 + 0.5 + 1e-9) / 10 < BIG_X - 1e-9) continue; const int y = q.y + RATIO_DY; bool room = y + 8 <= bot && keep(L, y - 7, L + W, y + 8);
-        for (const P& o : p) if (o.y != q.y && std::abs(o.y - y) < TXT_H) room = false; if (!room) continue; const int w = std::max(2, mx > 0 ? (int)std::lround(BAR_MAX * std::fabs(q.v) / mx) : 0); text(zx + w + TXT_GAP, y, olp::sizeText(x), dim ? olp::C_MUT : olp::C_TXT, true, 0); ++d.dots; }   // white (Rassul 13:05 CT "mybe make the ratio white so it sticks out")
+        else rect(zx, t, zx + w, t + BAR_H, c); }
+    // the amounts and, from 2.0x, the ratios (1.7.0; 1.7.1, the review: zoomed out and on NQ the ratios had no room): the big strikes' amounts first, then their ratios in white under them, then the other strikes' amounts where there is room
+    const double avg = nr && nr->ok ? nr->avg : 0; auto big = [&](const P& q) { return avg > 0 && std::floor(std::fabs(q.v) / avg * 10 + 0.5 + 1e-9) / 10 >= BIG_X - 1e-9; };
+    auto amount = [&](const P& q) { if (!free(yt, q.y, TXT_H)) return false; yt.push_back(q.y); const bool z = std::fabs(q.v) < 0.0005; text(zx + wOf(q.v) + TXT_GAP, q.y, numText(q.v), z ? olp::C_MUT : q.v > 0 ? (dim ? C_PUT_DIM : olp::C_PUT) : dim ? C_CALL_DIM : olp::C_CALL, !z && std::fabs(q.v) >= BOLD_SHARE * mx, 0); return true; };
+    std::vector<P> rt; for (const P& q : on) if (big(q) && amount(q)) rt.push_back(q);
+    for (const P& q : rt) { const int y = q.y + RATIO_DY, w = wOf(q.v); bool room = y + 8 <= bot && keep(L, y - 7, L + W, y + 8) && free(yt, y, 13); for (const P& o : on) if (o.y != q.y && std::abs(o.y - y) < MG_H / 2 + 7 && wOf(o.v) > w) room = false;   // a longer bar would run into it
+        if (!room) continue; yt.push_back(y); text(zx + w + TXT_GAP, y, olp::sizeText(std::fabs(q.v) / avg), dim ? olp::C_MUT : olp::C_TXT, true, 0); ++d.dots; }   // white (Rassul 13:05 CT "mybe make the ratio white so it sticks out")
+    for (const P& q : on) if (!big(q)) amount(q);
     d.ok = true; return d;
 }
 

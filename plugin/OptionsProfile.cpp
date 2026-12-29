@@ -120,7 +120,8 @@
 #ifndef OPF_RITHMIC
 #define OPF_RITHMIC 0   // (2.5.0, Rassul 2026-12-22 09:37 CT) 1 = the read from the Rithmic options stream + the IRT options feed (the tests; kept, off)
 #endif
-#define OPF_VERSION "3.23.0"   // (3.23.0, Rassul 2026-12-29 13:02 CT "ok but it thinkj a ratio would also help") the Net GEX column (OptGexLogic 1.7.0): "GEX" + the total of the strikes near price in the title; a strike of 2.0x the average or more has its ratio under its amount
+#define OPF_VERSION "3.23.1"   // (3.23.1, 2026-12-29, the independent reviews Rassul asked for 13:06 CT) no flicker of a strike's side while price sits on it; NQ: the ratios, dots and strike numbers row by row
+// was #define OPF_VERSION "3.23.0"   // (3.23.0, Rassul 2026-12-29 13:02 CT "ok but it thinkj a ratio would also help") the Net GEX column (OptGexLogic 1.7.0): "GEX" + the total of the strikes near price in the title; a strike of 2.0x the average or more has its ratio under its amount
 // was #define OPF_VERSION "3.22.0"   // (3.22.0, Rassul 2026-12-29 12:19 - 12:49 CT, mockup big_strike_selling) every strike has the ratio the PS / CR badges have (its puts at / under price, its calls over it, against the average strike of that side): gray, bold green / red from 2.0x; a dot where options are sold (the Day column's strikes, OptWriteLogic 3.7.0): green = puts, red = calls
 // was #define OPF_VERSION "3.21.1"   // (3.21.1, 2026-12-29, the review) a chart too narrow for the columns: their rectangles leave the board; a Signal badge goes on time without a price change
 // was #define OPF_VERSION "3.21.0"   // (3.21.0, Rassul 2026-12-29 09:15 CT "instead of having the day column , lets have a signal column instead  that indicates Buy and Sell signals ... stay for a max of 15m", 09:39 "yes buyild") THE SIGNAL COLUMN (owl::signalColumn, Price Wave 2.54.0's LRA_BSG_) in the Day column's place;
@@ -159,7 +160,7 @@ struct OPState {
     std::string liveSig, liveLogSig; int liveLogN = 0; long long liveLogDay = 0; bool liveOn = false;
     // (3.0.0) the writing column: the live option trades (one copy per market for all charts), this pullback's read, its rectangle
     owl::Sig sig; long long sigInv = -100000; std::vector<owl::Sig> sigs;   // (3.21.0) this chart's Price Wave post; every market's newest signal
-    std::vector<int> dots; std::shared_ptr<const rfl::Feed> W; owl::Read wr; owl::Lines wl; std::vector<int> wRow; owl::Day wd; std::string wdKey; std::string wWhy = "not read", wSig, wDraw = "off"; long long wMs = -100000; bool wOn = false; int wL = 0, wT = 0;
+    std::vector<int> dots; double pc1 = 0; std::shared_ptr<const rfl::Feed> W; owl::Read wr; owl::Lines wl; std::vector<int> wRow; owl::Day wd; std::string wdKey; std::string wWhy = "not read", wSig, wDraw = "off"; long long wMs = -100000; bool wOn = false; int wL = 0, wT = 0;
     ovl::Hist H; olp::Snap N; dl::Data D; bool ovBad = false, usable = false; int snapBad = 0; std::string src; double srcRatio = 0; olp::TopRead top;   // src: (2026-12-22) "SPX" / "NDX" = the index chain's rows (OVSRC)
     long nbOff = -1; long long stampOff = -3; double off = 0; bool offOk = false; std::string offWhy;
     OPCtx ctx; long nbSeen = -1; long long nbChgMs = 0, ctxMs = -100000; std::string ctxPost;
@@ -200,7 +201,7 @@ public:
     virtual int parmsUpdtBody(unsigned int) { return RTX_OK; }
     virtual int draw(void);
     HostSlot<OPState> slot_;
-    void clear() { OPState* S = slot_.get(this, false); if (S) feedStop(*S); if (S && !S->sym.empty()) { bb::bbSet(bb::key("LRA_OPW_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_PFO_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_OPC_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_OWC_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_OPZ_", S->sym, S->spb, S->chart), std::string()); } slot_.release(this); }
+    void clear() { OPState* S = slot_.get(this, false); if (S) feedStop(*S); if (S && !S->sym.empty()) { bb::bbSet(bb::key("LRA_OPW_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_PFO_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_OPC_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_OWC_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_OPZ_", S->sym, S->spb, S->chart), std::string()); bb::bbSet(bb::key("LRA_OPL_", S->sym, S->spb, S->chart), std::string()); } slot_.release(this); }
     void pump();
     void loadFile(OPState& S, long long nowMs);
     void contractOffset(OPState& S);
@@ -349,7 +350,7 @@ void OptionsProfile::measure(OPState& S)
     const long n = getBarCount(); if (n < 15) return;
     RTARRAY hi(barHigh), lo(barLow), cl(barClose); RTARRAYI dt(barDateTime);
     if ((long)cl.count < n || (long)hi.count < n || (long)lo.count < n || (long)dt.count < n) return;
-    S.px = (double)cl[n - 1]; S.futVol = -1; S.xClose = std::nan(""); S.cx = std::nan("");
+    S.px = (double)cl[n - 1]; S.pc1 = n > 1 ? (double)cl[n - 2] : S.px; S.futVol = -1; S.xClose = std::nan(""); S.cx = std::nan("");
     const long a0 = std::max(1L, n - 300); double atr = 0; int k = 0;
     for (long i = a0; i < n; ++i) { const double tr = std::max((double)hi[i], (double)cl[i - 1]) - std::min((double)lo[i], (double)cl[i - 1]);
         if (!std::isfinite(tr)) continue;
@@ -817,6 +818,7 @@ void OptionsProfile::status(OPState& S, long long nowMs)
       << "OUT," << olp::statusText(S.out, dec) << "\n"
       << "SIGNAL_COLUMN," << (S.sig.on ? S.wDraw : std::string("no Price Wave on the chart")) << "," << [&]() { std::string v; for (const owl::Sig& g : S.sigs) v += (v.empty() ? "" : " / ") + owl::sigText(g) + " " + g.nm; return v.empty() ? std::string("-") : v; }() << "\n"   // (3.21.0)
       << "WRITE," << owl::VERSION << "," << (S.wOn ? "on" : "off") << "," << S.wWhy << "," << (S.wOn && S.wr.s.size() == S.out.rows.size() ? owl::statusText(S.wr, S.out, S.px, S.adr, S.wl, S.wDraw == "ok" ? &S.wRow : nullptr) : std::string("-")) << ",trades " << (S.W ? S.W->state + " " + S.W->und + " " + (S.W->seen > 0 ? rfl::clock12(S.W->seen) : std::string("-")) + ", minutes " + std::to_string(S.W->m.size()) : std::string("not used")) << ",column " << S.wDraw << " " << S.wL << "," << S.wT << "\n"
+      << [&]() { S.gNear = ogx::nearOf(S.G, S.off, S.px, S.D.em > 0 ? (double)S.D.em : 0.0); return ""; }()   // (3.23.1) of the reading this line shows
       << "GEX," << ogx::VERSION << "," << (S.gOn ? "on" : "off") << "," << S.gWhy << "," << ogx::statusText(S.G, false, &S.gNear) << ",column " << S.gDraw << ",pane " << S.gW << " px\n"
       << "LIVE," << oll::VERSION << "," << (S.liveOn ? "on" : "off") << "," << S.liveWhy << "," << (S.live.ok ? S.live.l1 + " | " + S.live.l2 + (S.live.l3.empty() ? std::string() : " | " + S.live.l3) : std::string("-")) << ",strike " << (ofl::fin(S.live.k) ? oll::kText(S.live.k) : std::string("-")) << ",new "
           << (long long)std::llround(100 * S.live.share) << "% / " << ofl::fmt1(S.live.voi) << "x OI,sold " << ofl::fmt1(S.live.sold) << " bought " << ofl::fmt1(S.live.bought) << " contracts " << (long long)S.live.n
@@ -884,7 +886,8 @@ void OptionsProfile::pump()
         dropKeys();   // the old chart's keys go (review M6: all three, as clear())
         feedStop(*S);   // (2.4.0) the timer and the market's feed go with the old chart
         *S = OPState(); S->mkt = mkt; S->spb = spb; S->path = opfFlexDir() + "LRA-Dealer-" + mkt + ".csv"; }
-    if (!S->chart.empty() && S->chart != (cl ? cl : "")) dropKeys();   // (2.8.1, review) the chart got another label: its key under the old one goes
+    if ((!S->chart.empty() && S->chart != (cl ? cl : "")) || (!S->sym.empty() && (!sy || !*sy))) dropKeys();   // (3.23.1) and when the symbol is gone for a moment
+      // (2.8.1, review) the chart got another label: its key under the old one goes
     S->root = root; S->sym = sy ? sy : ""; S->chart = cl ? cl : "";
     const long long now = opfNowMs();
     if (!S->sym.empty() && (now - S->clearMs >= 10000 || now < S->clearMs)) {   // (2.0.0) the old right-side slot stays cleared (1.x asked the Limit Profile for room)
@@ -918,7 +921,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
     OPState* S = slot_.get(this, false);
     if (!S || S->mkt.empty()) return RTX_OK;
     try {
-        ++S->draws; S->shown = S->hidden = S->zoneDrawn = 0; S->zoneEnd = -1;
+        ++S->draws; S->shown = S->hidden = S->zoneDrawn = 0; S->zoneEnd = -1; S->dots.clear();
         RCT pane; pane.getPaneRect(false);
         const auto offBoard = [&]() { if (!S->sym.empty()) for (const char* k : { "LRA_OPC_", "LRA_OWC_", "LRA_OPZ_" }) bb::bbSet(bb::key(k, S->sym, S->spb, S->chart), std::string()); };   // (3.21.1) nothing drawn: nobody keeps off it
         const long nb = getBarCount(); if (nb < 2) { S->drawWhy = "no bars"; offBoard(); return RTX_OK; }
@@ -977,7 +980,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             if (!S->read.test.text.empty()) hr.lines.push_back(std::make_pair(S->read.test.text, col(S->read.test.tone))); }
         else { hr.dot = olp::C_AMBER; hr.statusCol = olp::C_TXT; hr.status = S->read.status.empty() ? std::string("No stream - open the board") : S->read.status; }
 #endif
-        std::vector<int> dots;
+        std::vector<int> dots; S->out.close1 = S->pc1;   // (3.23.1) a strike at price keeps the side of the last completed candle
 #if !OPF_RITHMIC
         if (OPF_DOTS && rOn) dots = owl::dotsOf(S->wr, S->out, S->px, S->adr);   // (3.22.0)
 #endif
@@ -1041,6 +1044,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: the read (IV, sold / bought at PS / CR and near the money, from the Rithmic stream), open interest and today's volume per strike (puts / calls), mV / mOI, the PS / CR badges and the zone on the chart, the gamma column (ES: SPX Prism, NQ: NDX Prism, others: net GEX) (MenthorQ).");
-    p->setVersion("3.23.0");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("3.23.1");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }

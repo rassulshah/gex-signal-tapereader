@@ -25,7 +25,8 @@
 
 namespace owl {
 
-static const char* const VERSION = "3.7.0";   // 3.7.0 (Rassul 2026-12-29 12:49 CT "ok", mockup big_strike_selling): dotsOf - the Day column's strikes as dots in the Options column
+static const char* const VERSION = "3.7.1";   // 3.7.1 (the review) a dot has the side of the strike's ratio
+// was static const char* const VERSION = "3.7.0";   // 3.7.0 (Rassul 2026-12-29 12:49 CT "ok", mockup big_strike_selling): dotsOf - the Day column's strikes as dots in the Options column
 // was static const char* const VERSION = "3.6.0";   // 3.6.0 (Rassul 2026-12-29 09:15 CT "instead of having the day column , lets have a signal column instead", 09:39 "yes buyild"): decSig, sigList, signalColumn
 // was static const char* const VERSION = "3.5.0";   // 3.5.0 (Rassul 2026-12-25 10:04 CT "give the number there too  put the number on top and ration below"): the contracts written over the ratio, both of the SAME 30 minutes - the ones with the most contracts; until now the ratio could be another half hour's. was 3.4.0 (Rassul 2026-12-25 09:25 / 09:42 CT): no "30 min" half any more, the column is the Day half (44 px). What was written in the last 30 minutes still counts for the day and for the two lines. was 3.3.0 (Rassul 2026-12-24 11:14 CT "why is there no badge for the call writing strike ?   why are there so many strikes ?" - NQ: 39 strikes, the calls' box on 28625, 305 points up and off the chart; 11:20 "i 'll go withtyour recommendaiton"): the 3 biggest a side
 static const int TOP_N = 3;
@@ -172,9 +173,9 @@ inline Lines linesOf(const Read& R, const olp::Out& O, double price, double adr,
 inline double amtOf(const Flow& f) { const double q = f.sold + f.bought; return q > 0 ? f.n * (f.sold - f.bought) / q : 0; }   // contracts sold less bought (as Day::take)
 struct Mark { int lead = 0; bool strong = false, put = false, most = false; double x = 0, day = 0, amt = 0, now = 0; int dy = 0; };   // (3.3.0) now = the contracts of the last 30 minutes; (3.5.0) dy = moved up / down, NUDGE at most
 //   a row of the column: lead 1 = written in the last 30 minutes (x), strong = new and 1.2x+; amt = the most contracts written in 30 minutes so far, day = the ratio of those 30 minutes (0 = none); most = more than at any other strike of its side
-inline Mark markOf(const Read& R, const olp::Out& O, size_t i, double price)
+inline Mark markOf(const Read& R, const olp::Out& O, size_t i, double price, bool own = false)   // (3.7.1) own: the side the strike's ratio has (olp::putSide)
 {
-    Mark m; if (i >= R.s.size() || i >= O.rows.size()) return m; m.put = O.rows[i].px <= price + 1e-9; const Flow& f = m.put ? R.s[i].p : R.s[i].c; const std::vector<double>& b = m.put ? R.bp : R.bc; if (i < b.size()) m.day = b[i]; const std::vector<double>& a = m.put ? R.ap : R.ac; if (m.day > 0 && i < a.size()) m.amt = a[i];
+    Mark m; if (i >= R.s.size() || i >= O.rows.size()) return m; m.put = own ? olp::putSide(O, (int)i) : O.rows[i].px <= price + 1e-9; const Flow& f = m.put ? R.s[i].p : R.s[i].c; const std::vector<double>& b = m.put ? R.bp : R.bc; if (i < b.size()) m.day = b[i]; const std::vector<double>& a = m.put ? R.ap : R.ac; if (m.day > 0 && i < a.size()) m.amt = a[i];
     if (f.lead(DIM_X) > 0) { m.lead = 1; m.x = f.x(); m.strong = f.isNew && f.lead(rfl::WRITE_X) > 0; m.now = amtOf(f); if (m.strong && more(m.now, m.x, m.amt, m.day)) { m.day = m.x; m.amt = m.now; } } return m;
 }
 
@@ -184,9 +185,9 @@ inline Mark markOf(const Read& R, const olp::Out& O, size_t i, double price)
 // (within half a normal day's range); the rest are left out. The box = the first of them. (3.5.0) the contracts and under them their ratio
 inline double reachOf(double price, double adr) { return 0.5 * (adr > 0 ? adr : 0.009 * price) + oll::PX_TOL * price; }
 // (review) yOf(row) = where its row stands, -1 = off the chart or covered: only what can be drawn is picked, and nothing within ROW_H of a bigger one - so a side with anything on the chart always has its box. None = every row
-inline std::vector<Mark> marksOf(const Read& R, const olp::Out& O, double price, double adr, const std::function<int(size_t)>& yOf = nullptr)
+inline std::vector<Mark> marksOf(const Read& R, const olp::Out& O, double price, double adr, const std::function<int(size_t)>& yOf = nullptr, bool own = false)
 {
-    std::vector<Mark> v(O.rows.size()); const double reach = reachOf(price, adr); auto off = [&](size_t i) { return std::fabs(O.rows[i].px - price); }; for (size_t i = 0; i < v.size(); ++i) v[i] = markOf(R, O, i, price);
+    std::vector<Mark> v(O.rows.size()); const double reach = reachOf(price, adr); auto off = [&](size_t i) { return std::fabs(O.rows[i].px - price); }; for (size_t i = 0; i < v.size(); ++i) v[i] = markOf(R, O, i, price, own);
     std::vector<size_t> z[2]; std::vector<int> ys; std::vector<char> on(v.size(), 0);
     for (size_t i = 0; i < v.size(); ++i) if (v[i].day > 0 && off(i) <= reach && (!yOf || yOf(i) >= 0)) z[v[i].put ? 0 : 1].push_back(i);
     for (std::vector<size_t>& q : z) std::stable_sort(q.begin(), q.end(), [&](size_t a, size_t b) { return v[a].amt != v[b].amt ? v[a].amt > v[b].amt : off(a) < off(b); });
@@ -202,7 +203,7 @@ inline std::vector<Mark> marksOf(const Read& R, const olp::Out& O, double price,
 // are not being bought back in the last 30 minutes. +1 = puts sold at / under price (possible support), -1 = calls sold over price (possible resistance)
 inline std::vector<int> dotsOf(const Read& R, const olp::Out& O, double price, double adr)
 {
-    std::vector<int> v; if (!R.ok || !O.ok || R.s.size() != O.rows.size() || !(price > 0)) return v; v.assign(O.rows.size(), 0); const std::vector<Mark> m = marksOf(R, O, price, adr);
+    std::vector<int> v; if (!R.ok || !O.ok || R.s.size() != O.rows.size() || !(price > 0)) return v; v.assign(O.rows.size(), 0); const std::vector<Mark> m = marksOf(R, O, price, adr, nullptr, true);
     for (size_t i = 0; i < m.size(); ++i) if (m[i].day > 0 && (m[i].put ? R.s[i].p : R.s[i].c).lead(rfl::WRITE_X) >= 0) v[i] = m[i].put ? 1 : -1;
     return v;
 }
