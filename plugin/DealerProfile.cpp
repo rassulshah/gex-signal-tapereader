@@ -195,7 +195,8 @@ static const bool DP_LVP = true;   // (2.98.0) the Levels Profile (false = the 2
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "3.3.1";   // (3.3.1, 2026-12-29, the independent review Rassul asked for 10:08 CT) the PS / CR and its band stay while price sweeps them (KeyOptLogic 1.5.0); the band only on 3-minute charts and right on a scrolled chart; its post goes with the chart's name; the read on top: the PS / CR's distance in ATR (11:28 CT)
+static const char* DP_VERSION = "3.4.0";   // (3.4.0, Rassul 2026-12-29 12:05 CT "for the CR and PS coming from the options levels profile, only have the shaded region gcoming from the right,without all the writing", mockup zones_no_writing; 12:07 "the pullback zone doesn't need to extend to the right , only the options levels profile CR and PS") the day's PS / CR zone is only its shading, on to the right through this panel; the pullback's (the Options Profile's badges) is drawn here too, with a line at its strike, up to the last candle
+// was static const char* DP_VERSION = "3.3.1";   // (3.3.1, 2026-12-29, the independent review Rassul asked for 10:08 CT) the PS / CR and its band stay while price sweeps them (KeyOptLogic 1.5.0); the band only on 3-minute charts and right on a scrolled chart; its post goes with the chart's name; the read on top: the PS / CR's distance in ATR (11:28 CT)
 // was static const char* DP_VERSION = "3.3.0";   // (3.3.0, Rassul 2026-12-29 09:38 CT "i want some band for this put support or call resistant level", mockup ps_cr_band, 09:39 "yes buyild") THE PS / CR BAND: from Price Wave's
 //   last swing low (PS) / high (CR) candle (LRA_SWG_) across the chart and through this column, half a normal candle deep on the side price comes from, only for the one PS / CR shown (1.5x or more). Posted as
 //   LRA_PCB_ ("<ms>|<CR>|<PS>|<ATR>") so Price Wave's Buy / Sell uses the zone that is drawn; lsOptionsProfile 3.21.0 leaves its own one-sided zone out while it is there. LevelsProfLogic 1.6.0
@@ -2894,13 +2895,17 @@ void DealerProfile::flushLines(const Settings& S)
     // grid the column is the Options Profile mirrored (LevelsProfLogic): every strike on screen a row, the key levels named on their strike row
     // (their PS / CR strike when KeyOptLogic shows one, else the nearest). The rows above set the badges' place (g.on / yb / l / w), so the
     // other profiles' LRA_PFL_ rows, the level lines and the ticks to the true price work as before. No fresh grid / too narrow: the 2.97.0 plan.
-    // (3.3.0) the PS / CR band: how deep (half of Price Wave's ATR 13, else this chart's ATR 14) and from which candles (its last swing low / high)
-    double bandPts = 0; long bandLo = -1, bandHi = -1; const bool bandOk = DP_PSCR_BAND && cs.spb == 180 && DP_KEYS_RIGHT && DP_LVP && !cs.sym.empty() && kog.ok() && kol::fresh(kog.key, ctNowSec(), mqState == "signed-out") && lastPx > 0 && std::isfinite((double)off);
-    if (bandOk) { double a = 0; std::string v; long long tl = 0, th = 0, ms = 0; const long long nm = dpNowMs(); char tail = 0;
+    // (3.3.0, 3.4.0) THE PS / CR ZONES: the pullback's (the Options Profile's badges, LRA_OPZ_) and the day's (this panel's, 1.5x or more), half of Price Wave's ATR 13 deep (else this chart's ATR 14), from its last swing low / high
+    double bandPts = 0; long bandLo = -1, bandHi = -1; std::vector<lvp::Zone> zones, dayZones, pull; const bool zOk = DP_PSCR_BAND && cs.spb == 180 && DP_KEYS_RIGHT && DP_LVP && !cs.sym.empty() && lastPx > 0, dayOk = zOk && kog.ok() && kol::fresh(kog.key, ctNowSec(), mqState == "signed-out") && std::isfinite((double)off);
+    if (zOk) { double a = 0; std::string v; long long tl = 0, th = 0, ms = 0; const long long nm = dpNowMs(); char tail = 0;
         if (bb::bbGet(bb::key("LRA_SWG_", cs.sym, cs.spb, cs.chart), v) && v.size() < 160 && std::sscanf(v.c_str(), "%lld|%lld|%lld|%lf%c", &ms, &tl, &th, &a, &tail) == 4 && ms <= nm) {
             RTARRAYI bt(barDateTime); const long n = std::min<long>(nb, (long)bt.count); for (long i = n - 1, stop = std::max(0L, n - 2000); i >= stop && (bandLo < 0 || bandHi < 0); --i) { if (bandLo < 0 && (long long)bt[i] == tl) bandLo = i; if (bandHi < 0 && (long long)bt[i] == th) bandHi = i; } }
-        if (!(a > 0) || !std::isfinite(a)) a = atr14(); bandPts = a > 0 && std::isfinite(a) ? lvp::BAND_ATR * a : 0; }
-    {   std::string body; const long long nm = dpNowMs(); if (bandPts > 0) { char b[96]; std::snprintf(b, sizeof b, "|%.10g|%.10g|%.10g", kWalls.cr.c.show() ? kWalls.cr.c.k + (double)off : 0.0, kWalls.ps.c.show() ? kWalls.ps.c.k + (double)off : 0.0, bandPts / lvp::BAND_ATR); body = b; }
+        if (!(a > 0) || !std::isfinite(a)) a = atr14(); bandPts = a > 0 && std::isfinite(a) ? lvp::BAND_ATR * a : 0;
+        double pc = 0, pp = 0, pa = 0; tail = 0; v.clear(); if (dayOk && bandPts > 0 && bb::bbGet(bb::key("LRA_OPZ_", cs.sym, cs.spb, cs.chart), v) && v.size() < 160 && std::sscanf(v.c_str(), "%lld|%lf|%lf|%lf%c", &ms, &pc, &pp, &pa, &tail) == 4 && ms <= nm && nm - ms <= 600000LL && std::isfinite(pc) && std::isfinite(pp)) {
+            const double pz = pa > 0 && std::isfinite(pa) ? lvp::BAND_ATR * pa : bandPts; if (pp > 0) pull.push_back(lvp::Zone(pp, pz, true, true)); if (pc > 0) pull.push_back(lvp::Zone(pc, pz, false, true)); }   // as deep as the Buy / Sell rule takes it (the ATR in the post)
+        if (dayOk && bandPts > 0) for (int sd = 0; sd < 2; ++sd) { const kol::Chip& c = sd == 0 ? kWalls.ps.c : kWalls.cr.c; if (c.show()) zones.push_back(lvp::Zone(c.k + (double)off, bandPts, sd == 0, false)); }
+        dayZones = zones; for (const lvp::Zone& q : pull) { bool dup = false; for (const lvp::Zone& z : dayZones) if (z.ps == q.ps && std::fabs(z.k - q.k) < 1e-6 * q.k) dup = true; if (!dup) zones.push_back(q); } }   // the same strike in both: one zone, the day's
+    {   std::string body; const long long nm = dpNowMs(); if (dayOk && bandPts > 0) { char b[96]; std::snprintf(b, sizeof b, "|%.10g|%.10g|%.10g", kWalls.cr.c.show() ? kWalls.cr.c.k + (double)off : 0.0, kWalls.ps.c.show() ? kWalls.ps.c.k + (double)off : 0.0, bandPts / lvp::BAND_ATR); body = b; }
         const std::string kq = bb::key("LRA_PCB_", cs.sym, cs.spb, cs.chart); if (cs.pcbKey != kq) { if (!cs.pcbLast.empty()) bb::bbSet(cs.pcbKey, std::string()); cs.pcbLast.clear(); cs.pcbKey = kq; }   // another symbol / chart name: the old post goes
         if (!cs.sym.empty() && (body != cs.pcbLast || (!body.empty() && (nm - cs.pcbMs >= 1000 || nm < cs.pcbMs)))) { bb::bbSet(kq, body.empty() ? std::string() : std::to_string(nm) + body); cs.pcbLast = body; cs.pcbMs = nm; } }
     lvp::Out lvo;
@@ -2923,7 +2928,7 @@ void DealerProfile::flushLines(const Settings& S)
             const bool wkUp = offWk.have && offWk.dist >= 0, wkDn = offWk.have && offWk.dist < 0;
             li.upRows = (offUp.have ? 1 : 0) + (wkUp ? 1 : 0); li.dnRows = (offDn.have ? 1 : 0) + (wkDn ? 1 : 0);
             li.rest = &cs.rest;   // (3.0.0)
-            li.band = bandPts;   // (3.3.0)
+            li.zones = dayZones;   // (3.3.0, 3.4.0) only the day's go through the panel
             li.atr = bandPts > 0 ? bandPts / lvp::BAND_ATR : atr14();   // (3.3.1, Rassul 11:28 CT "use ATR instead so i know how many atr the support and resistance is from price") the band's ATR 13; without it the chart's own
             lvo = lvp::layout(li, lv, [&](double px) { PNT pp; pp.set((int)nb - 1, (float)px); return (int)pp.v; },
                               [&](const std::string& t, int pt, bool bold) { return textW(t.c_str(), pt, bold); });
@@ -2990,22 +2995,21 @@ void DealerProfile::flushLines(const Settings& S)
     // continues it) and is cut where the HOD/LOD table covers that row. Drawn before the badges.
     cs.gSegDrawn = 0; cs.xlines = 0; cs.xlinesVwap = 0; cs.xlinesHtf = 0; cs.xlinesRs = 0; cs.llMarksDrawn = 0; cs.llEndsDrawn = 0;   // (2.68.0)   // (2.64.0) per draw: a counter that grew on every repaint rewrote the status files on every repaint
     cs.bandsDrawn = 0; cs.bandText.clear();
-    if (bandPts > 0) {   // (3.3.0) the band on the chart: under the level lines and this indicator's marks; cut around the HOD / LOD table, the strip, the calendar and the options columns
+    if (!zones.empty()) {   // (3.3.0) the zones on the chart: under the level lines and this indicator's marks; cut around the HOD / LOD table, the strip, the calendar and the options columns; the day's on to the panel (which has its own part)
         const int bx1 = ((g_lcW > 0 || g_optW > 0 || g_lvW > 0) && gexW > 0 && !OPT_COLS) ? colAll.l + volW + lqzW : kL;
         int vb0 = 0, vb1 = 0; if (getVisibleBars(&vb0, &vb1) != RTX_OK || vb1 < vb0) { vb0 = 0; vb1 = (int)nb - 1; }   // (3.3.1) a candle off the screen has no usable x
         std::vector<bdk::Box> offB; if (hbOn) offB.push_back(hb);
         for (const char* k : { "LRA_RSB_", "LRA_ECR_", "LRA_OPC_", "LRA_OWC_" }) { std::string v; bb::Rect r; if (bb::bbGet(bb::key(k, cs.sym, cs.spb, cs.chart), v) && !v.empty() && bb::decBanner(v, -1, r) && r.r > r.l && r.b > r.t) offB.push_back(bdk::mk(r.l, r.t, r.r, r.b)); }
-        for (int sd = 0; sd < 2; ++sd) { const bool ps = sd == 0; const kol::Chip& c = ps ? kWalls.ps.c : kWalls.cr.c; cs.bandText += ps ? "PS " : " / CR "; if (!c.show()) {   // 1.5x or more
-                cs.bandText += "none"; continue; }
-            const double px = c.k + (double)off; char tb[96]; std::snprintf(tb, sizeof tb, "%.*f to %.*f from %s", dec, ps ? px : px - bandPts, dec, ps ? px + bandPts : px, (ps ? bandLo : bandHi) >= 0 ? "the last swing" : "the last candle"); cs.bandText += tb;
-            int t = 0, b = 0, ys = 0; if (!lvp::bandY(px, bandPts, ps, [&](double q) { PNT pp; pp.set((int)nb - 1, (float)q); return (int)pp.v; }, kTop0, (int)pane.bottom - 1, t, b, ys)) continue;
-            const int sw = (int)((ps ? bandLo : bandHi) >= 0 ? (ps ? bandLo : bandHi) : nb - 1); if (sw > vb1) continue;   // scrolled back to before that candle
-            int bx0 = (int)pane.left + 1; if (sw >= vb0) { PNT p0; p0.set(sw, (float)px); bx0 = std::max((int)p0.h, bx0); } if (bx1 - bx0 < 4) continue;
-            std::vector<bdk::Box> q(1, bdk::mk(bx0, t, bx1, b)); for (const bdk::Box& o : offB) { std::vector<bdk::Box> q2; for (const bdk::Box& a : q) { bdk::Box out[4]; const int n = bdk::rectParts(o, a, out); for (int z = 0; z < n; ++z) q2.push_back(out[z]); } q.swap(q2); }
-            for (const bdk::Box& a : q) { glass(a.l, a.t, a.r, a.b, (COLOR)(ps ? lvp::C_ZONE_PUT : lvp::C_ZONE_CALL)); ++cs.bandsDrawn; }
-            if (ys < kTop0 || ys >= (int)pane.bottom) continue;
-            std::vector<std::pair<int, int> > sg(1, std::make_pair(bx0, bx1)); for (const bdk::Box& o : offB) { std::vector<std::pair<int, int> > s2; for (const auto& a : sg) { int h[2][2]; const int n = bdk::hParts(o, a.first, a.second, ys, h); for (int z = 0; z < n; ++z) if (h[z][1] > h[z][0]) s2.push_back(std::make_pair(h[z][0], h[z][1])); } sg.swap(s2); }
-            for (const auto& a : sg) line((short)a.first, (short)ys, (short)a.second, (short)ys, (COLOR)(ps ? lvp::C_PUT : lvp::C_CALL), 1); } }
+        for (const lvp::Zone& z : zones) { const long s0 = z.ps ? bandLo : bandHi; char tb[96]; std::snprintf(tb, sizeof tb, "%s%s %s %.*f to %.*f from %s", cs.bandText.empty() ? "" : " / ", z.pull ? "pullback" : "day", z.ps ? "PS" : "CR", dec, z.ps ? z.k : z.k - z.pts, dec, z.ps ? z.k + z.pts : z.k, s0 >= 0 ? "the last swing" : "the last candle"); cs.bandText += tb;
+            int t = 0, b = 0, ys = 0; if (!lvp::bandY(z.k, z.pts, z.ps, [&](double q) { PNT pp; pp.set((int)nb - 1, (float)q); return (int)pp.v; }, kTop0, (int)pane.bottom - 1, t, b, ys)) continue;
+            const int sw = (int)(s0 >= 0 ? s0 : nb - 1); if (sw > vb1) continue;   // scrolled back to before that candle
+            int bx0 = (int)pane.left + 1; if (sw >= vb0) { PNT p0; p0.set(sw, (float)z.k); bx0 = std::max((int)p0.h, bx0); }
+            int bxe = bx1; if (z.pull && (int)nb - 1 <= vb1) { PNT p1; p1.set((int)nb - 1, (float)z.k); bxe = std::min(bx1, (int)p1.h); } if (bxe - bx0 < 4) continue;   // (12:07 CT "the pullback zone doesn't need to extend to the right , only the options levels profile CR and PS") the pullback's ends at the last candle
+            std::vector<bdk::Box> q(1, bdk::mk(bx0, t, bxe, b)); for (const bdk::Box& o : offB) { std::vector<bdk::Box> q2; for (const bdk::Box& a : q) { bdk::Box out[4]; const int n = bdk::rectParts(o, a, out); for (int k = 0; k < n; ++k) q2.push_back(out[k]); } q.swap(q2); }
+            for (const bdk::Box& a : q) { glass(a.l, a.t, a.r, a.b, (COLOR)(z.ps ? lvp::C_ZONE_PUT : lvp::C_ZONE_CALL)); ++cs.bandsDrawn; }
+            if (!z.pull || ys < kTop0 || ys >= (int)pane.bottom) continue;   // (3.4.0, 12:05 CT) the day's: only the shading; the pullback's: a line at its strike
+            std::vector<std::pair<int, int> > sg(1, std::make_pair(bx0, bxe)); for (const bdk::Box& o : offB) { std::vector<std::pair<int, int> > s2; for (const auto& a : sg) { int h[2][2]; const int n = bdk::hParts(o, a.first, a.second, ys, h); for (int k = 0; k < n; ++k) if (h[k][1] > h[k][0]) s2.push_back(std::make_pair(h[k][0], h[k][1])); } sg.swap(s2); }
+            for (const auto& a : sg) line((short)a.first, (short)ys, (short)a.second, (short)ys, (COLOR)(z.ps ? lvp::C_PUT : lvp::C_CALL), 1); } }
     if (DP_XLINES && DP_KEYS_RIGHT) {
         const int x0 = (int)pane.left + 1, x1 = ((g_lcW > 0 || g_optW > 0 || g_lvW > 0) && gexW > 0 && !OPT_COLS) ? colAll.l + volW + lqzW - 1 : kL - 1; bool segInit = false; int segV0 = 0, segV1 = -1, segHw = 3; std::map<int, long long> segEnd;   // (2.64.0) the visible range, half a candle's width, the end times looked up this draw (was 2.60.0: every visible candle)
         for (const BG& g : bgs) {
@@ -3918,6 +3922,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("3.3.1");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("3.4.0");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }
