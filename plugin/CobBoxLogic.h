@@ -28,7 +28,8 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.29.0";   // (1.29.0, Rassul 2026-12-28 12:15 CT "lets limit to 2 signals in the signal line - cbo and rly") the Signal row: no Cob (SIG_COB false; a wave that is a Cob and a Rly reads Rly)
+static const char* const VERSION = "1.30.0";   // (1.30.0, Rassul 2026-12-29 09:07 CT "update the signal line to say Setup instead") the row's label
+// was static const char* const VERSION = "1.29.0";   // (1.29.0, Rassul 2026-12-28 12:15 CT "lets limit to 2 signals in the signal line - cbo and rly") the Signal row: no Cob (SIG_COB false; a wave that is a Cob and a Rly reads Rly)
 // was static const char* const VERSION = "1.28.0";   // (1.28.0, Rassul 2026-12-28 09:32 CT "basicaly the rly signal needs all the chips to be up or dn") the Signal row: a Rly only while all three chips point its way
 // (withAll); the Cob and the CBO / CBD with the daily chip as before (09:44 "lets update the signal line so it also supports Cob  because cob is in line with the the daily chip")
 // was static const char* const VERSION = "1.27.0";   // (1.27.0, Rassul 2026-12-28 07:52 CT "we are going to completely align with the daily rotation") the Signal row: a CBO / CBD too only while its market's daily chip points its way
@@ -357,7 +358,7 @@ static const int LTF_GAP = 5;   // (1.19.0) the 3-minute arrow stands this much 
 inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW, const std::string& rsHdr, int CPAD, int GAP, int colW = 0, int* widest = nullptr) {   // (1.6.1) the chip padding / gap as parameters
     Layout Lo; if (rs.empty() || maxW < 80 || lineH < 8) return Lo;
     // (1.4.0) each chip row has the HTFR row (one line: the market + its 3-hour arrow) above it, chip for chip in the same columns
-    const int chipH = SIG_H, alH = ROW_H, hH = SHOW_HTFR ? lineH + 1 : 0, gH = SHOW_HTFR ? 2 : 0, hdrW = std::max(std::max(std::max(SHOW_HTFR ? textW("HTFR", false) : 0, textW(rsHdr, false)), textW("Signal", false)), std::max(textW("SR", false), textW("Trend", false))) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
+    const int chipH = SIG_H, alH = ROW_H, hH = SHOW_HTFR ? lineH + 1 : 0, gH = SHOW_HTFR ? 2 : 0, hdrW = std::max(std::max(std::max(SHOW_HTFR ? textW("HTFR", false) : 0, textW(rsHdr, false)), textW("Setup", false)), std::max(textW("SR", false), textW("Trend", false))) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
     std::vector<Item> it; it.reserve(rs.size() * 12 + 4);
     int x = xs, y = y0 + 2, right = x;
     auto headers = [&](int yy) {
@@ -366,7 +367,7 @@ inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW,
         it.push_back(Item{ 2, x0 + PAD, ya - TXT_UP, x0 + PAD + hdrW, ya - TXT_UP + lineH, C_DIM, "Trend", 0 });   // (1.14.0, 04:51 "say Trend instead of D 2H 3m"; 1.13.0 one line, "D 3H 3m")
         it.push_back(Item{ 2, x0 + PAD, yr - TXT_UP, x0 + PAD + hdrW, yr - TXT_UP + lineH, C_DIM, rsHdr, 0 });
         // (1.16.0) one row, "Signal": the SR row (1.11.0) and the Signal row combined
-        { const int ys = yr + ROW_H + 2 + (SIG_H - ROW_H) / 2 - TXT_UP; it.push_back(Item{ 2, x0 + PAD, ys, x0 + PAD + hdrW, ys + lineH, C_DIM, "Signal", 0 }); } };
+        { const int ys = yr + ROW_H + 2 + (SIG_H - ROW_H) / 2 - TXT_UP; it.push_back(Item{ 2, x0 + PAD, ys, x0 + PAD + hdrW, ys + lineH, C_DIM, "Setup", 0 }); } };
     const int rsH = ROW_H;   // (1.10.0) the RS chip is ONE line: arrow, RS ((1.12.0) the market's name moved to the Align chip)
     const int rowH = hH + gH + alH + 2 + rsH + 2 + chipH;   // (1.16.0) one Signal row (SR or Cob); was + 2 + chipH for the SR row (1.11.0)   // (1.13.0) the Align row one line   // (1.6.0) HTFR + RS + Signal; (1.11.0) + the SR row; (1.12.0) + the Align row (on top)
     const int alSw = std::max(aw + 2, textW("-", true)), alG = 2;   // (1.13.0) the Align chip: the name + 3 arrow-head slots on one line

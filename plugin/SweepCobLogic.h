@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.52.0";   // 2.52.0 (Rassul 2026-12-29 08:54 CT "this bar never swept vpoc", 08:55 "did the pivot sweep the vpoc ?"): a Vpoc / LPoc counts only when the swing really traded past it (no "near enough") and its line was still on the chart
+static const char* const VERSION = "2.53.0";   // 2.53.0 (Rassul 2026-12-29 09:07 CT) the strip's "Signal" row says "Setup" (CobBoxLogic 1.30.0)
+// was static const char* const VERSION = "2.52.0";   // 2.52.0 (Rassul 2026-12-29 08:54 CT "this bar never swept vpoc", 08:55 "did the pivot sweep the vpoc ?"): a Vpoc / LPoc counts only when the swing really traded past it (no "near enough") and its line was still on the chart
 // was static const char* const VERSION = "2.51.0";   // 2.51.0 (Rassul 2026-12-29 07:39 CT "no , it needs to be above vwap  for bullish and then needs vpoc lpoc cr or ps"): VWAP is the side only (bsSide), no longer a level
 // was static const char* const VERSION = "2.50.0";   // 2.50.0 (Rassul 2026-12-29 05:08 CT "i agree that location matters , we should require at least 1 level , either lpoc, vpoc, cr/ps zone with 1.5 or more  or vwap"; 05:09 "lets build this but have Vpoc instead of POC"): a Buy / Sell badge needs a level its swing reached (bsLevel) and names it on line 2
 // was static const char* const VERSION = "2.49.0";   // 2.49.0 (Rassul 2026-12-28 15:59 CT "update the block profile only when the distance ration is 1 or more"): blockDr
