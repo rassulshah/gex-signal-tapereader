@@ -120,7 +120,8 @@
 #ifndef OPF_RITHMIC
 #define OPF_RITHMIC 0   // (2.5.0, Rassul 2026-12-22 09:37 CT) 1 = the read from the Rithmic options stream + the IRT options feed (the tests; kept, off)
 #endif
-#define OPF_VERSION "3.21.0"   // (3.21.0, Rassul 2026-12-29 09:15 CT "instead of having the day column , lets have a signal column instead  that indicates Buy and Sell signals ... stay for a max of 15m", 09:39 "yes buyild") THE SIGNAL COLUMN (owl::signalColumn, Price Wave 2.54.0's LRA_BSG_) in the Day column's place;
+#define OPF_VERSION "3.21.1"   // (3.21.1, 2026-12-29, the review) a chart too narrow for the columns: their rectangles leave the board; a Signal badge goes on time without a price change
+// was #define OPF_VERSION "3.21.0"   // (3.21.0, Rassul 2026-12-29 09:15 CT "instead of having the day column , lets have a signal column instead  that indicates Buy and Sell signals ... stay for a max of 15m", 09:39 "yes buyild") THE SIGNAL COLUMN (owl::signalColumn, Price Wave 2.54.0's LRA_BSG_) in the Day column's place;
 //   the one-sided PS / CR zone is left out while the Limit Profile 3.3.0 draws its band (LRA_PCB_)
 // was "3.20.0"   // (3.20.0, Rassul 2026-12-29 09:07 CT "remove the Day column") SHOW_DAY 0: the column and what is worked out for it are off; the chart starts where it stood
 // was "3.19.0"   // (3.19.0, Rassul 2026-12-29 05:08 CT) the CR / PS prices (1.5x or more) go to Price Wave for the Buy / Sell badges (LRA_OPZ_)
@@ -155,7 +156,7 @@ struct OPState {
     oll::Read live; std::string liveWhy = "not read"; long long liveMs = -100000, liveLogMs = -100000; double adr = 0; bool adrEm = false; double liveK = std::nan(""); int liveSide = 0; bool liveShort = false; long long adrDay = -1, liveExt = 0; long adrBars = 0;
     std::string liveSig, liveLogSig; int liveLogN = 0; long long liveLogDay = 0; bool liveOn = false;
     // (3.0.0) the writing column: the live option trades (one copy per market for all charts), this pullback's read, its rectangle
-    owl::Sig sig; std::vector<owl::Sig> sigs;   // (3.21.0) this chart's Price Wave post; every market's newest signal
+    owl::Sig sig; long long sigInv = -100000; std::vector<owl::Sig> sigs;   // (3.21.0) this chart's Price Wave post; every market's newest signal
     std::shared_ptr<const rfl::Feed> W; owl::Read wr; owl::Lines wl; std::vector<int> wRow; owl::Day wd; std::string wdKey; std::string wWhy = "not read", wSig, wDraw = "off"; long long wMs = -100000; bool wOn = false; int wL = 0, wT = 0;
     ovl::Hist H; olp::Snap N; dl::Data D; bool ovBad = false, usable = false; int snapBad = 0; std::string src; double srcRatio = 0; olp::TopRead top;   // src: (2026-12-22) "SPX" / "NDX" = the index chain's rows (OVSRC)
     long nbOff = -1; long long stampOff = -3; double off = 0; bool offOk = false; std::string offWhy;
@@ -901,6 +902,7 @@ void OptionsProfile::pump()
     if (S->feedOwner) { try { feedTick(*S); } catch (...) { S->feedWhy = "fault (kept off this tick)"; } }
     stream(*S, now);   // (2.1.0)
 #endif
+    if (S->sig.on) for (const owl::Sig& g : S->sigs) if (now >= g.end && (now - S->sigInv >= 2000 || now < S->sigInv)) { S->sigInv = now; invalidateChart(false); break; }   // (3.21.1) a badge whose 15 minutes are over: painted away
     status(*S, now);
 }
 
@@ -910,14 +912,15 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
     try {
         ++S->draws; S->shown = S->hidden = S->zoneDrawn = 0; S->zoneEnd = -1;
         RCT pane; pane.getPaneRect(false);
-        const long nb = getBarCount(); if (nb < 2) { S->drawWhy = "no bars"; return RTX_OK; }
+        const auto offBoard = [&]() { if (!S->sym.empty()) for (const char* k : { "LRA_OPC_", "LRA_OWC_", "LRA_OPZ_" }) bb::bbSet(bb::key(k, S->sym, S->spb, S->chart), std::string()); };   // (3.21.1) nothing drawn: nobody keeps off it
+        const long nb = getBarCount(); if (nb < 2) { S->drawWhy = "no bars"; offBoard(); return RTX_OK; }
         const int top = (int)pane.top, bot = (int)pane.bottom, L0 = (int)pane.left + 1;
         // (3.17.1) without ticks calc does not come, and Price Wave may post its wave after our last calc: the wave is read again here (once a second)
         // (at once when its post changed: the next paint may be far off)
         if (!S->sym.empty()) { const long long t = opfNowMs(); std::string v; if (!bb::bbGet(bb::key("LRA_PBX_", S->sym, S->spb, S->chart), v) || v.empty()) { v.clear(); bb::bbGet(bb::key("LRA_PBA_", S->sym, S->spb, S->chart), v); }
             if (S->ctx.dir != 0) { const size_t b = v.find('|'); v.erase(0, b == std::string::npos ? 0 : b + 1); }   // with a wave its stamp does not matter
             if (v != S->ctxPost || t - S->ctxMs >= 1000 || t < S->ctxMs) { S->ctxPost = v; S->ctxMs = t; const std::string was = S->outSig; readCtx(*S, t); measure(*S); rebuild(*S); if (was != S->outSig) S->streamMs = -100000; } }
-        if ((int)pane.right - L0 < olp::colW(S->out) + 160) { S->drawWhy = "pane too narrow"; return RTX_OK; }
+        if ((int)pane.right - L0 < olp::colW(S->out) + 160) { S->drawWhy = "pane too narrow"; offBoard(); return RTX_OK; }
         const unsigned bg = (unsigned)getBackgroundColor();
         // the HOD / LOD table + strip + header (LRA_HLB_, TableWatch): nothing of ours paints over it
         const long long now = opfNowMs();
@@ -1025,6 +1028,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: the read (IV, sold / bought at PS / CR and near the money, from the Rithmic stream), open interest and today's volume per strike (puts / calls), mV / mOI, the PS / CR badges and the zone on the chart, the gamma column (ES: SPX Prism, NQ: NDX Prism, others: net GEX) (MenthorQ).");
-    p->setVersion("3.21.0");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("3.21.1");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }

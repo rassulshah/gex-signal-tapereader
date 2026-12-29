@@ -1,4 +1,4 @@
-// RangeRLogic.h 1.9.0 (2026-12-27 21:32 CT: + the close past the middle of the candle; 1.8.0 2026-12-26 11:19 CT: no colour without the POC on a 3-minute chart; 1.7.0 11:00 CT: + the 1 ATR from the pivot; 1.6.0 10:00 CT: THE TRIGGER = DEMAND / SUPPLY ON A PULLBACK, see right below; 1.5.0 2026-12-24 19:32 CT: the close past the candle's own POC is required again; 1.4.0 2026-12-21 04:42 CT: THE UNIVERSAL TRIGGER = a green candle closing above the prior candle's high, at the pivot - no expansion, no POC; 1.3.0 2026-12-18 18:42 CT: contraction no longer required; 1.2.0 11:39 CT: 6 CLOSE PAST THE CANDLE POC; 1.1.0 the universal trigger - contraction may be a smaller candle; 1.0.0 2026-12-12) - THE RANGE READ R, one copy shared by lsRangeRead / lsVolRead (VolRangeLogic 1.27.3+) and Price Wave
+// RangeRLogic.h 1.10.0 (2026-12-29 10:15 CT: + within 3 candles of the pivot; 1.9.0 2026-12-27 21:32 CT: + the close past the middle of the candle; 1.8.0 2026-12-26 11:19 CT: no colour without the POC on a 3-minute chart; 1.7.0 11:00 CT: + the 1 ATR from the pivot; 1.6.0 10:00 CT: THE TRIGGER = DEMAND / SUPPLY ON A PULLBACK, see right below; 1.5.0 2026-12-24 19:32 CT: the close past the candle's own POC is required again; 1.4.0 2026-12-21 04:42 CT: THE UNIVERSAL TRIGGER = a green candle closing above the prior candle's high, at the pivot - no expansion, no POC; 1.3.0 2026-12-18 18:42 CT: contraction no longer required; 1.2.0 11:39 CT: 6 CLOSE PAST THE CANDLE POC; 1.1.0 the universal trigger - contraction may be a smaller candle; 1.0.0 2026-12-12) - THE RANGE READ R, one copy shared by lsRangeRead / lsVolRead (VolRangeLogic 1.27.3+) and Price Wave
 // (SweepCobLogic 1.92.0+). SDK-free. Tests: tests_volrange/t_vr1270.cpp (the Range pane) and tests_sweepcob/t_rr192.cpp (Price Wave).
 //
 // (1.6.0, Rassul 2026-12-26 10:00 CT "instead of coloring a bar with an R , we will color a range bar green when it has a badge on price and volume and
@@ -14,8 +14,9 @@
 //                (rePoc) while its volume at price may still arrive, and becomes the trigger then unless its pivot already has one.
 //                (1.9.0, Rassul 2026-12-27 21:32 CT "then lets add above a mid range close", on gold's green dot of 8:45 PM that closed in the bottom third) + its close above the
 //                middle of its range (exactly the middle = no). RED: its close below the middle.
+//                (1.10.0, Rassul 2026-12-29 10:15 CT "add another requirement that the buy or sell needs to be within 3 bars of the pivot") + the pivot candle itself or one of the 3 after it.
 //   RED / SELL:  the mirror (red, high over the low of the latest UP pivot candle, close under its POC).
-//   Gone with it: the close past the prior candle and the 4 candles from the pivot. Decided at the candle's close, never repainted. Used by the Range
+//   Gone with it: the close past the prior candle (and until 1.10.0 the 4 candles from the pivot). Decided at the candle's close, never repainted. Used by the Range
 //   pane's colours and Price Wave's Buy / Sell (State::rv); lsBreakout's and lsCobSignal's recorded Revs keep the 1.5.0 checks (they do not read rv).
 //   State::ds = false (tests) keeps the 1.5.0 rule described below.
 //
@@ -61,10 +62,15 @@
 
 namespace rgr {
 
-static const char* const VERSION = "1.9.0";   // 1.9.0 (Rassul 2026-12-27 21:32 CT "then lets add above a mid range close"): demand / supply - the close past the middle of the candle's range
+static const char* const VERSION = "1.10.0";   // 1.10.0 (Rassul 2026-12-29 10:15 CT "add another requirement that the buy or sell needs to be within 3 bars of the pivot"): DS_BARS
+// was static const char* const VERSION = "1.9.0";   // 1.9.0 (Rassul 2026-12-27 21:32 CT "then lets add above a mid range close"): demand / supply - the close past the middle of the candle's range
 // was static const char* const VERSION = "1.8.1";   // 1.8.1 (2026-12-26, the review Rassul asked for at 16:23 CT): a candle waits while an earlier candle of the same pivot still waits for its POC (both hosts then pick the same one, whatever order the POCs load in); rePoc stops at a time limit
 // was static const char* const VERSION = "1.8.0";   // 1.8.0 (Rassul 2026-12-26 11:19 CT "Only color the bar in the range if it closes above for green bars and vice versa", 11:20 "No closing above its poc"): pocMust - no POC, no trigger
 // was static const char* const VERSION = "1.7.0";   // 1.7.0 (Rassul 2026-12-26 11:00 CT "add another rule that the low has to be below 1 atr from the dnpivot low and vice versa"): the trigger's low less than 1 x ATR 8 above the down pivot's low (red: its high less than 1 x ATR 8 under the up pivot's high)
+#ifndef RGR_DS_BARS
+#define RGR_DS_BARS 3
+#endif
+static const int DS_BARS = RGR_DS_BARS;   // (1.10.0) the trigger at most this many candles after its pivot candle (0 = the pivot candle itself)
 static const double DS_ATR = 1.0;         // (1.7.0) in ATR 8 as it stood on the candle before (the Range strip's); 0 = no limit
 // was static const char* const VERSION = "1.6.0";   // 1.6.0 (Rassul 2026-12-26 10:00 - 10:04 CT, range_bar_new_color_fit.html): the trigger = demand / supply on a pullback (the head of this file)
 #ifndef RGR_DS
@@ -148,6 +154,7 @@ template <class Acc> bool rangeTest(const State& s, const Acc& a, int i) {
 
 // (1.7.0) candle i's low is less than DS_ATR x ATR 8 above the low of the down pivot p (d = 1); its high less than that under the high of the up pivot p (d = -1); ATR 8 of the candle before
 template <class Acc> bool nearPivot(const State& s, const Acc& a, int i, int p, int d, double tick) {
+    if (i - p > DS_BARS) return false;   // (1.10.0)
     if (!(DS_ATR > 0)) return true;
     if (i < 1 || p < 0 || i - 1 >= (int)s.A8.size()) return false;
     const double x = d > 0 ? a.l(i) - a.l(p) : a.h(p) - a.h(i); return (tick > 0 ? (double)std::llround(x / tick) : x) < DS_ATR * s.A8[(size_t)i - 1] - 1e-9;   // both in whole ticks

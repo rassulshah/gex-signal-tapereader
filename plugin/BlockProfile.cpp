@@ -58,7 +58,8 @@
 #define BPT_SEP "/"
 #endif
 
-#define BPT_VERSION "1.6.0"   // (1.6.0, Rassul 2026-12-28 18:01 CT "the handleing of the endpoints as i move and drag them for the bpoc needs to be better"): the 17:59 log: IRT sends the mouse moves while the button is down (187 in one drag, the profile rebuilt 102 times) but paints nothing (0 - 1 draws) and runs no timer (0) until it is up. Now the profile under the mouse is drawn by the tool's own see-through window over the chart: it takes the press itself, so IRT never enters that state, and it repaints at every step
+#define BPT_VERSION "1.6.1"   // (1.6.1, 2026-12-29, the independent review Rassul asked for 10:08 CT) the 13 px round a point really take the mouse (Windows lets a press through where a layered window is fully see-through); a move is kept when the chart closes with the button down
+// was #define BPT_VERSION "1.6.0"   // (1.6.0, Rassul 2026-12-28 18:01 CT "the handleing of the endpoints as i move and drag them for the bpoc needs to be better"): the 17:59 log: IRT sends the mouse moves while the button is down (187 in one drag, the profile rebuilt 102 times) but paints nothing (0 - 1 draws) and runs no timer (0) until it is up. Now the profile under the mouse is drawn by the tool's own see-through window over the chart: it takes the press itself, so IRT never enters that state, and it repaints at every step
 // was #define BPT_VERSION "1.5.0"   // (1.5.0, Rassul 2026-12-28 16:46 CT "the block profile waits for you to release the mouse button when adjusting it instead of changing as you select and start moving the point ... it should work like the manual profile that irt has and adjust and give the new display as i am dragging"): while a handle is held the boxes and the POC are rebuilt at every candle / tick the mouse reaches (IRT's mouse moves, a 30 ms timer and every redraw, whichever comes)
 // was #define BPT_VERSION "1.4.2"   // (1.4.2, Rassul 2026-12-26 20:31 CT) SweepCobLogic 2.31.0: an LPoc whose orders were pulled keeps its line up to that candle, none comes after price passed the origin; (1.4.1, the review Rassul asked for 2026-12-26 16:23 CT) lines and labels end at the last candle on the screen when scrolled back, and start right of the Options Profile's columns
 // was #define BPT_VERSION "1.4.0"   // (1.4.0) (Rassul 2026-12-26 14:52 CT "now lets also add the target liquidity also", 14:59 "two target liquidity 1 should be nearby and the other shoudl be up to 1.68", 15:02 "make the tgt liquidity blue and on the left , where the lie nsarts it can say T1  and for the second trarget it can say T2"): each drawn profile's target lines T1 / T2 too
@@ -177,7 +178,7 @@ public:
     virtual int mouse(RTX_EVENT* ev);
     virtual int timer(RTX_EVENT* ev);   // (1.5.0)
     HostSlot<BPState> slot_;
-    void clear() { BPState* S = slot_.get(this, false); if (S) { S->win.close(); dragTimer(*S, false); } if (S && !S->lwKey.empty()) { try { bb::bbSet(S->lwKey, std::string()); } catch (...) {} S->lwKey.clear(); } slot_.release(this); }   // (1.3.0) its list goes with it
+    void clear() { BPState* S = slot_.get(this, false); if (S) { S->win.close(); dragTimer(*S, false); if (S->drag && S->moved) { try { save(*S); } catch (...) {} } } if (S && !S->lwKey.empty()) { try { bb::bbSet(S->lwKey, std::string()); } catch (...) {} S->lwKey.clear(); } slot_.release(this); }   // (1.3.0) its list goes with it
     void pump();
     bool identify(BPState& S);
     void feed(BPState& S);
@@ -584,7 +585,7 @@ int BpWin::textW(const std::string& s, int px) {
 }
 void BpWin::paint(const std::vector<swc::Prim>& P, const std::vector<OvMark>& M, int L, int T, int R, int B, unsigned bg, int px) {
     if (!on || !w) return; int x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = -(1 << 30); const auto add = [&](int a, int b, int c, int d) { x0 = std::min(x0, std::min(a, c)); y0 = std::min(y0, std::min(b, d)); x1 = std::max(x1, std::max(a, c)); y1 = std::max(y1, std::max(b, d)); };
-    for (const swc::Prim& p : P) add(p.x0, p.y0, p.x1, p.y1); for (const OvMark& m : M) add(m.x - m.r - 1, m.y - m.r - 1, m.x + m.r + 1, m.y + m.r + 1);
+    for (const swc::Prim& p : P) add(p.x0, p.y0, p.x1, p.y1); for (const OvMark& m : M) add(m.x - NEAR_OUT, m.y - NEAR_OUT, m.x + NEAR_OUT, m.y + NEAR_OUT);   // (1.6.1) + the room that takes the mouse
     x0 = std::max(L, x0 - 2); y0 = std::max(T, y0 - 2); x1 = std::min(R, x1 + 3); y1 = std::min(B, y1 + 3); if (x1 <= x0 || y1 <= y0) { ShowWindow(w, SW_HIDE); return; }
     const int W = x1 - x0, H = y1 - y0; HDC sc = GetDC(NULL); if (!sc) return;
     if (!dc) dc = CreateCompatibleDC(sc);
@@ -602,7 +603,8 @@ void BpWin::paint(const std::vector<swc::Prim>& P, const std::vector<OvMark>& M,
     for (const OvMark& m : M) { HBRUSH b = CreateSolidBrush(bptRef(m.hot ? 0x0022D3EE : 0x00FFFFFF)); HPEN n = CreatePen(PS_SOLID, 1, RGB(1, 1, 1)); HGDIOBJ o1 = SelectObject(dc, b), o2 = SelectObject(dc, n); Rectangle(dc, m.x - m.r, m.y - m.r, m.x + m.r + 1, m.y + m.r + 1); SelectObject(dc, o1); SelectObject(dc, o2); DeleteObject(b); DeleteObject(n); }
     SelectObject(dc, of); SetViewportOrgEx(dc, 0, 0, NULL); GdiFlush();
     POINT d; d.x = ox + x0; d.y = oy + y0; SIZE z; z.cx = W; z.cy = H; POINT s0; s0.x = s0.y = 0; 
-    if (bits) { const unsigned kv = (bg & 0x00FFFFFFu) ^ 1u; for (int y = 0; y < H; ++y) { unsigned* q = bits + (size_t)y * cw; for (int x = 0; x < W; ++x) { const unsigned c = q[x] & 0x00FFFFFFu; q[x] = c == kv ? 0u : (c | 0xFF000000u); } } }   // what nothing was drawn on is see-through, the rest solid
+    if (bits) { const unsigned kv = (bg & 0x00FFFFFFu) ^ 1u; for (int y = 0; y < H; ++y) { unsigned* q = bits + (size_t)y * cw; for (int x = 0; x < W; ++x) { const unsigned c = q[x] & 0x00FFFFFFu; q[x] = c == kv ? 0u : (c | 0xFF000000u); } }   // what nothing was drawn on is see-through, the rest solid
+        for (const OvMark& m : M) for (int y = std::max(0, m.y - y0 - NEAR_OUT); y <= std::min(H - 1, m.y - y0 + NEAR_OUT); ++y) { unsigned* q = bits + (size_t)y * cw; for (int x = std::max(0, m.x - x0 - NEAR_OUT); x <= std::min(W - 1, m.x - x0 + NEAR_OUT); ++x) if (!q[x]) q[x] = 0x01000000u; } }   // (1.6.1) round each point: 1 of 255, not to be seen, but the press comes to this window
     BLENDFUNCTION bf; bf.BlendOp = AC_SRC_OVER; bf.BlendFlags = 0; bf.SourceConstantAlpha = 255; bf.AlphaFormat = AC_SRC_ALPHA; UpdateLayeredWindow(w, sc, &d, &z, dc, &s0, 0, &bf, ULW_ALPHA); ReleaseDC(NULL, sc);
     const HWND top = GetWindow(w, GW_OWNER), pv = top ? GetWindow(top, GW_HWNDPREV) : NULL; const bool vis = IsWindowVisible(w) != 0;   // shown just over IRT's window, not over other programs'
 #if defined(BPT_TEST_RAISE)
@@ -786,6 +788,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE | DRAWING_TOOL);
     p->setDescription("LRA Block Profile - a drawing tool: drag from point 1 to point 2; 12 boxes of the volume traded between the two prices, green / red at 1.5x+ the average box, cyan at a 1.9x+ jump, P with its line, and on a 3-minute chart the LPoc (the most big orders resting past the 50%) with its purple line and the targets T1 / T2 (the most big orders resting past point 2, up to 1.27 and 1.68 of the move) in blue. Drag a handle to move a point, Shift+click a handle to delete. Add once to the price pane.");
-    p->setVersion("1.6.0");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
+    p->setVersion("1.6.1");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
     return p;
 }

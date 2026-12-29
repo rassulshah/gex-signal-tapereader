@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.54.0";   // 2.54.0 (Rassul 2026-12-29 09:15 CT "lets have a signal column instead that indicates Buy and Sell signals ... stay for a max of 15m", 09:49 "for all markets so it needs to mention the name of the market", 09:38 "i want some band for this put support or call resistant level", 09:39 "yes buyild"):
+static const char* const VERSION = "2.55.0";   // 2.55.0 (Rassul 2026-12-29 10:15 CT "add another requirement that the buy or sell needs to be within 3 bars of the pivot"): RangeRLogic 1.10.0; + the independent review he asked for at 10:08 (a Buy / Sell is no longer written as "no level" too early: BsClock, bsStep)
+// was static const char* const VERSION = "2.54.0";   // 2.54.0 (Rassul 2026-12-29 09:15 CT "lets have a signal column instead that indicates Buy and Sell signals ... stay for a max of 15m", 09:49 "for all markets so it needs to mention the name of the market", 09:38 "i want some band for this put support or call resistant level", 09:39 "yes buyild"):
 //   the newest Buy / Sell is posted for the Options Profile's Signal column (encSig, LRA_BSA_<MKT>), the last swing low / high for the Limit Profile's PS / CR band (LRA_SWG_); a Buy / Sell's PS / CR is the zone that band shows (LRA_PCB_)
 // was static const char* const VERSION = "2.53.0";   // 2.53.0 (Rassul 2026-12-29 09:07 CT) the strip's "Signal" row says "Setup" (CobBoxLogic 1.30.0)
 // was static const char* const VERSION = "2.52.0";   // 2.52.0 (Rassul 2026-12-29 08:54 CT "this bar never swept vpoc", 08:55 "did the pivot sweep the vpoc ?"): a Vpoc / LPoc counts only when the swing really traded past it (no "near enough") and its line was still on the chart
@@ -2493,6 +2494,10 @@ inline bool decOpz(const std::string& s, long long nowMs, long long maxAgeMs, Bs
     if (x.size() != 4 || x[0].empty()) return false; char* e = nullptr; const long long ms = std::strtoll(x[0].c_str(), &e, 10); if (!e || *e || ms < 0 || nowMs < ms || nowMs - ms > maxAgeMs) return false;
     double v[3]; for (int k = 0; k < 3; ++k) { if (x[(size_t)k + 1].empty()) return false; e = nullptr; v[k] = std::strtod(x[(size_t)k + 1].c_str(), &e); if (!e || *e || !std::isfinite(v[k]) || v[k] < 0) return false; }
     z.cr = v[0]; z.ps = v[1]; z.atr = v[2]; return true; }
+// (2.55.0, the review of 2026-12-29) the PC's clock against the candles: how late (seconds) each new candle was first seen after its start, the least of the last 20 = how far the clock (or the feed) is off.
+// Until one candle was seen to open: not known (ok() false) - then a signal waits for the next candle
+struct BsClock { std::vector<long long> q; bool ok() const { return !q.empty(); } long long off() const { long long m = 0; for (size_t i = 0; i < q.size(); ++i) m = i ? std::min(m, q[i]) : q[i]; return m; }
+    void opened(long long local, long long start) { const long long d = local - start; if (d < -170 || d > 170) return; q.push_back(d); if (q.size() > 20) q.erase(q.begin()); } };
 // (2.54.0) LRA_BSG_, the Signal column's badge: "<ms>|<1 / -1>|<Vpoc | LPoc | CR | PS>|<the signal candle's close>|<its END time>|<ms it goes, 15 minutes after that END>"; "<ms>|0" = none now
 static const long long SIG_SHOW_S = 15 * 60;
 inline std::string encSig(long long ms, int d, const std::string& nm, double c, long long t, long long msEnd) { char b[160]; if (!d || nm.empty() || ms >= msEnd) std::snprintf(b, sizeof b, "%lld|0", ms); else std::snprintf(b, sizeof b, "%lld|%d|%s|%.10g|%lld|%lld", ms, d > 0 ? 1 : -1, nm.c_str(), c, t, msEnd); return b; }

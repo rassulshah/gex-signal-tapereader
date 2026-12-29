@@ -43,7 +43,8 @@
 
 namespace lvp {
 
-static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-29, Rassul 09:38 CT "i want some band for this put support or call resistant level", 09:39 "yes buyild"): In.band = the PS / CR band behind the rows
+static const char* const VERSION = "1.6.1";   // 1.6.1 (2026-12-29, Rassul 11:28 CT "use ATR instead so i know how many atr the support and resistance is from price", the "7.0 pts" circled): In.atr - the read on top says "1.6 ATR"
+// was static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-29, Rassul 09:38 CT "i want some band for this put support or call resistant level", 09:39 "yes buyild"): In.band = the PS / CR band behind the rows
 // was static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-27, Rassul 15:13 CT "did you make sure that the levels are also in the options levels profile too ?", 15:16 "fix"): the bars come from every order of the exchange (Rest::one), the same orders and lots as the session chart's lines (Rest::O::line, always shown)
 // was static const char* const VERSION = "1.4.0";   // 1.4.0 (2026-12-26, Rassul 19:19 CT "need to make this less wider , if there is more than 1 indication like mv and oi , just put it on top of each other instead of next to each other.  have upto two badges max like open and phrh ontop of each other instead of next to each other, then you can bring the bades closer to the right") mV over OI, at most two level names per strike and one over the other, the liquidity bar under its strike's bars (was: 76 px of its own left of them), the column 194 px (was 326)
 // was static const char* const VERSION = "1.3.2";   // 1.3.2 (2026-12-26, the review Rassul asked for at 16:23 CT): with fewer than 3 strikes that have big orders the normal level is one big order (a big one was its own yardstick and never showed); why there are no bars
@@ -104,6 +105,7 @@ struct In {
     bool stale = false;             // (review 1.4) the grid is not fresh: the profile stays, the dot is amber (no PS / CR - the host passes none)
     int dec = 2;                    // price decimals (the distance text)
     const Rest* rest = nullptr;     // (1.3.0) the big orders resting (null / not on: no liquidity room)
+    double atr = 0;                 // (1.6.1) the 3-minute ATR in points: the distance of the PS / CR in the read on top (0 = not known: in points)
     double band = 0;                // (1.6.0) the PS / CR band: this much price above the PS strike / below the CR strike (0 = no band)
     int maxPush = 1000000;          // (review 1.3) a name moved further than this from its row is merged into the badge above it ("+")
 };
@@ -158,9 +160,10 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
     for (int sd = 1; sd >= 0; --sd) {   // the read on top, always, on screen or not: (1.2.1, Rassul 2026-12-24 08:21 CT "put the red resistnace value on top and the support below so swap ps with CR") the CR, then the PS
         const kol::Chip& c = sd == 0 ? in.ps : in.cr; if (!c.on || !std::isfinite(c.k)) continue;
         const std::string nm = sd == 0 ? in.psName : in.crName, a0 = sd == 0 ? "PS " : "CR ", rt = ratioText(c.ratio), kt = kol::strikeText(c.k);
-        char d[48]; std::snprintf(d, sizeof d, " \xB7 %.*f pts", std::max(0, std::min(6, in.dec)), std::fabs(c.k + in.off - in.last));
+        char d[48]; const double ds = std::fabs(c.k + in.off - in.last); const bool at = in.atr > 0 && std::isfinite(in.atr);
+        if (at) std::snprintf(d, sizeof d, " \xB7 %.1f ATR", ds / in.atr); else std::snprintf(d, sizeof d, " \xB7 %.*f pts", std::max(0, std::min(6, in.dec)), ds);   // (1.6.1) was always in points
         std::string t = a0 + (nm.empty() ? std::string() : nm + " ") + kt + " " + rt + d;
-        if (tw(t, in.fs, false) > W - 12) { std::string e = d; const size_t z = e.find(" pts"); if (z != std::string::npos) e.erase(z); t = a0 + (nm.empty() ? std::string() : nm + " ") + kt + " " + rt + e; }   // (1.4.0) too long: without "pts"
+        if (tw(t, in.fs, false) > W - 12 && !at) { std::string e = d; const size_t z = e.find(" pts"); if (z != std::string::npos) e.erase(z); t = a0 + (nm.empty() ? std::string() : nm + " ") + kt + " " + rt + e; }   // (1.4.0) too long: without "pts"
         if (tw(t, in.fs, false) > W - 12) t = a0 + (nm.empty() ? kt : nm) + " " + rt + d;   // too long: the name without the strike
         if (tw(t, in.fs, false) > W - 12) t = a0 + kt + " " + rt;
         head.push_back(std::make_pair(t, sd == 0 ? C_PUT : C_CALL)); }
