@@ -25,7 +25,8 @@
 
 namespace owl {
 
-static const char* const VERSION = "3.6.0";   // 3.6.0 (Rassul 2026-12-29 09:15 CT "instead of having the day column , lets have a signal column instead", 09:39 "yes buyild"): decSig, sigList, signalColumn
+static const char* const VERSION = "3.7.0";   // 3.7.0 (Rassul 2026-12-29 12:49 CT "ok", mockup big_strike_selling): dotsOf - the Day column's strikes as dots in the Options column
+// was static const char* const VERSION = "3.6.0";   // 3.6.0 (Rassul 2026-12-29 09:15 CT "instead of having the day column , lets have a signal column instead", 09:39 "yes buyild"): decSig, sigList, signalColumn
 // was static const char* const VERSION = "3.5.0";   // 3.5.0 (Rassul 2026-12-25 10:04 CT "give the number there too  put the number on top and ration below"): the contracts written over the ratio, both of the SAME 30 minutes - the ones with the most contracts; until now the ratio could be another half hour's. was 3.4.0 (Rassul 2026-12-25 09:25 / 09:42 CT): no "30 min" half any more, the column is the Day half (44 px). What was written in the last 30 minutes still counts for the day and for the two lines. was 3.3.0 (Rassul 2026-12-24 11:14 CT "why is there no badge for the call writing strike ?   why are there so many strikes ?" - NQ: 39 strikes, the calls' box on 28625, 305 points up and off the chart; 11:20 "i 'll go withtyour recommendaiton"): the 3 biggest a side
 static const int TOP_N = 3;
 static const long long WIN_S = 1800, MIN_S = 600, OLD_S = 2700;   // the window; the least there must be of it; a reading gap may stretch it to 45 minutes
@@ -197,6 +198,14 @@ inline std::vector<Mark> marksOf(const Read& R, const olp::Out& O, double price,
     return v;
 }
 
+// (3.7.0) the dots beside the strikes' ratios: the Day column's picks (the 3 strikes a side with the most contracts written in 30 minutes today: new, 1.2x+ sold over bought, within half a normal day of price) that
+// are not being bought back in the last 30 minutes. +1 = puts sold at / under price (possible support), -1 = calls sold over price (possible resistance)
+inline std::vector<int> dotsOf(const Read& R, const olp::Out& O, double price, double adr)
+{
+    std::vector<int> v; if (!R.ok || !O.ok || R.s.size() != O.rows.size() || !(price > 0)) return v; v.assign(O.rows.size(), 0); const std::vector<Mark> m = marksOf(R, O, price, adr);
+    for (size_t i = 0; i < m.size(); ++i) if (m[i].day > 0 && (m[i].put ? R.s[i].p : R.s[i].c).lead(rfl::WRITE_X) >= 0) v[i] = m[i].put ? 1 : -1;
+    return v;
+}
 inline std::string amtText(double v)   // 7  840  1,240  12.4K  124K  1.2M
 {
     const long long q = std::max(1LL, (long long)std::llround(v)); char b[32]; if (q < 1000) std::snprintf(b, sizeof b, "%lld", q); else if (q < 10000) std::snprintf(b, sizeof b, "%lld,%03lld", q / 1000, q % 1000); else if (q < 99950) std::snprintf(b, sizeof b, "%.1fK", q / 1e3); else if (q < 999500) std::snprintf(b, sizeof b, "%.0fK", q / 1e3); else std::snprintf(b, sizeof b, "%.1fM", q / 1e6); return b;

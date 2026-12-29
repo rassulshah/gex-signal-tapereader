@@ -27,7 +27,8 @@
 
 namespace olp {
 
-static const char* const VERSION = "1.12.0";   // (1.12.0, Rassul 2026-12-28 08:51 CT "PS needs to be significant , more than 1", his NQ picture: PS 27970 with 151 puts, 1.2x) a PS / CR needs 1.5x the typical strike (KEY_MIN_X). was "1.11.0": (1.11.0, Rassul 2026-12-26 19:23 / 19:29 CT) one mV and one OI: the biggest strike of the whole grid, not of those on screen; mG is in the Net GEX column (OptGexLogic 1.5.0)
+static const char* const VERSION = "1.13.0";   // (1.13.0, Rassul 2026-12-29 12:19 CT "im thinking of having the put interest ratio for every strike", 12:22 "we should keep it consistednt with today", 12:23 "im more interested in whether it is a big strike that can provide support and resistance", 12:49 "ok", mockup big_strike_selling) the badges' ratio at EVERY strike: puts at / under price, calls over it, against the average strike of that side; gray, from BIG_X in the side's colour; a dot where options are sold (OptWriteLogic)
+// was static const char* const VERSION = "1.12.0";   // (1.12.0, Rassul 2026-12-28 08:51 CT "PS needs to be significant , more than 1", his NQ picture: PS 27970 with 151 puts, 1.2x) a PS / CR needs 1.5x the typical strike (KEY_MIN_X). was "1.11.0": (1.11.0, Rassul 2026-12-26 19:23 / 19:29 CT) one mV and one OI: the biggest strike of the whole grid, not of those on screen; mG is in the Net GEX column (OptGexLogic 1.5.0)
 // was VERSION = "1.10.0";   // (1.10.0, Rassul 2026-12-25 10:34 CT "i also think the read at the top can be removed", 10:35 "keep it simple") HeadRead.titleOnly: "Options" and its dot over a rule, nothing under it, the strikes start 14 px higher. was "1.9.0": (1.9.0, Rassul 2026-12-25 09:24 CT "yes ,  lets just keep it simple") no mG tag: PS / CR are open interest + volume, gamma found no better strikes (ES + NQ, 61 days: 48% v 47%). was "1.8.0": (1.8.0, Rassul 2026-12-23 21:02 CT "without requirement structure to form") no wave yet: the strikes, their bars and tags without a PS / CR; HeadRead.sub = the grey line. was "1.7.0": (1.7.0, Rassul 2026-12-23 19:06 CT "keep the tags , get rid of the amounts", 19:54 "this will be our base line") bars, tags, badge, strike: no number beside the bars. was "1.6.0": (1.6.0, Rassul 2026-12-23 14:42 CT) a PS / CR needs 1.0x; nothing in this move reaches it: the bigger move before it. (1.5.5, Rassul 2026-12-23 13:19 CT "where are the rest of the strikes ?") every strike on the chart is a row (was: only those inside the wave); mOI / mV / mG and the bar scale over the strikes on screen, as the Levels Profile; the PS / CR rule is unchanged. (1.5.3, 2026-12-23 review) the closing grid also after a noon close and over a holiday (ovl::closedGrid); a candle without a close ends the zone's run. (1.5.2: 1.5.2, Rassul 2026-12-23 10:49 CT "the call resistance zone doesnt extend") the zone runs to the last candle while it holds: a candle that closed through it earlier no longer ends it. (1.5.1, Rassul 2026-12-23 10:24 CT, his ES chart, 7391: a red "62.7k" beside a longer green bar) the number = the LONGER bar, in its colour (a PS / CR badge keeps its own side); the badge ratio goes above the badge where it does not fit below. was "1.5.0"   // (1.5.0, Rassul 2026-12-23 08:40 CT "make sure you calculate the badges correctly") the badge ratio = against the AVERAGE strike within one normal day of price (as KeyOptLogic 1.4.0; the median over 8 strike steps was 1 - 5 contracts in NQ and HG: "207x"). was "1.4.0"   // (1.4.0, 2026-12-22 Rassul 09:52 CT "how can this be PS .. look at the bar", 09:55 "review the code , it
 // should be looking for the most put interest int he retracement") the OTHER badge (PS in a down wave, CR in an up wave) was the strike with the most
 // contracts ADDED since the extreme, however small (ES 9:52: PS 7355, 3,064 puts, +607). Now both badges follow the one rule: the most TOTAL
@@ -133,12 +134,20 @@ struct Out {
 inline double putInt(const Row& r) { return r.putOI + r.putVol; }
 inline double callInt(const Row& r) { return r.callOI + r.callVol; }
 // (1.3.0) the key badge's ratio to the typical strike: "1.5x", "12x"; empty when there is no typical strike
+static const double BIG_X = 2.0;                // (1.13.0) a strike's ratio in bold colour (Gemini, ChatGPT: 1.5x marks too many)
+// (1.13.0) a strike's size as the badges count it: its puts (put = true) or calls against the average strike of that side; 0 = not known. As printed
+inline double sizeOf(const Out& o, int i, bool put) { if (i < 0 || (size_t)i >= o.rows.size()) return 0; const double t = put ? o.typP : o.typC, x = put ? putInt(o.rows[(size_t)i]) : callInt(o.rows[(size_t)i]); return t > 0 && std::isfinite(x) && x >= 0 ? x / t : 0; }
+inline bool putSide(const Out& o, int i) { return i >= 0 && (size_t)i < o.rows.size() && (i == o.ps || (i != o.cr && (std::isfinite(o.price) ? o.rows[(size_t)i].px <= o.price + 1e-9 : o.dir > 0))); }   // a badge by its own side, any other strike as marksOf: puts at / under price, calls over it
+inline std::string sizeText(double r);
 inline std::string keyRatioText(const Out& o, int i)
 {
     if (i < 0 || (size_t)i >= o.rows.size() || (i != o.ps && i != o.cr)) return std::string();   // (1.4.0) either badge (was the key badge only)
     const bool ps = i == o.ps; const double t = ps ? o.typP : o.typC, x = ps ? putInt(o.rows[(size_t)i]) : callInt(o.rows[(size_t)i]);
-    if (!(t > 0)) return std::string();
-    const double r = x / t; char b[16]; if (r >= 9.95) std::snprintf(b, sizeof b, "%.0fx", r); else std::snprintf(b, sizeof b, "%.1fx", std::floor(r * 10 + 0.5 + 1e-9) / 10); return b;   // (1.6.0) rounded as the 1.0x rule rounds: 0.95 = 1.0x
+    if (!(t > 0)) return std::string(); return sizeText(x / t);
+}
+inline std::string sizeText(double r)
+{
+    char b[16]; if (r >= 9.95) std::snprintf(b, sizeof b, "%.0fx", r); else std::snprintf(b, sizeof b, "%.1fx", std::floor(r * 10 + 0.5 + 1e-9) / 10); return b;   // (1.6.0) rounded as the 1.0x rule rounds: 0.95 = 1.0x
 }
 // (1.5.5, Rassul 2026-12-23 13:19 CT "where are the rest of the strikes ?") the marks over a set of rows, the Levels Profile's rule: puts at / below price, calls above it
 // (no price: the wave's support side); mG = the biggest |net GEX|, either side. moi* / mv* / mg = row numbers, -1 none
@@ -282,7 +291,7 @@ inline std::string tags(const Row& r) { std::string s; int n = 0; auto add = [&]
     return s; }
 
 // ---- the column's drawing (SDK-free) ------------------------------------------------------------------------------------------------
-static const int COL_W = 190, TITLE_H = 22, BAR_W = 44, BAR_H = 6;
+static const int COL_W = 190, TITLE_H = 22, BAR_W = 44, BAR_H = 6, RATIO_W = 28, DOT_R = 4;   // (1.13.0) RATIO_W: "5.6x" in bold 10 pt; DOT_R: the dot, 9 px wide
 static const unsigned C_ZONE_PUT = 0x000A3B1C, C_ZONE_CALL = 0x00481414;   // (1.0.1) the zone fill (translucent): 30% of C_PUT / C_CALL, so the candles show through
 static const unsigned C_PUT_OI = 0x00166534, C_PUT = 0x0022C55E, C_CALL_OI = 0x007F1D1D, C_CALL = 0x00EF4444, C_TXT = 0x00E6E8EB, C_MUT = 0x009AA3AD,
                       C_SEP = 0x003A4350, C_BADGE_TXT_G = 0x00101A10, C_BADGE_TXT_R = 0x001A0B0B;
@@ -339,8 +348,8 @@ inline int readH(const HeadRead* hr) { return hr && hr->on && (hr->showStatus ||
                                                 + (hr->sepAfter >= 0 && hr->sepAfter + 1 < (int)hr->lines.size() ? SEP_H : 0) : 0; }
 static const int TITLE_HALF_W = 30;             // (1.3.0) about half the width of "Options" (11 pt bold): the dot goes just left of it
 static const unsigned C_AMBER = 0x00EAB308;
-struct Item { int k = 0; int l = 0, t = 0, r = 0, b = 0; std::string s; unsigned col = 0, fill = 0; bool bold = false; int fs = 10; int align = 0; int maxW = 0; };   // (1.2.0) maxW > 0: the host trims a text wider than this (px)   // k 0 rect, 1 text (align 0 left, 1 right, 2 centre), 2 line
-struct Draw { bool ok = false, mg = false; int l = 0, r = 0, shown = 0, hidden = 0; std::vector<Item> items; std::string why; };
+struct Item { int k = 0; int l = 0, t = 0, r = 0, b = 0; std::string s; unsigned col = 0, fill = 0; bool bold = false; int fs = 10; int align = 0; int maxW = 0; };   // (1.2.0) maxW > 0: the host trims a text wider than this (px)   // k 0 rect, 1 text (align 0 left, 1 right, 2 centre), 2 line, 3 (1.13.0) a filled circle in l, t, r, b
+struct Draw { bool ok = false, mg = false; int l = 0, r = 0, shown = 0, hidden = 0, dots = 0; std::vector<Item> items; std::string why; };
 // L = the column's left edge (the pane's left + 1); top / bot = the pane; yOf(price) = the chart's y; keep(l, t, r, b) = false when that
 // rectangle would sit on something that must stay visible (the HOD / LOD table: rows and header are skipped there); bgParts(l, t, r, b)
 // = the pieces of a fill that may be painted (the host cuts the table out; default: the whole rectangle)
@@ -349,7 +358,7 @@ inline int colW(const Out& o) { return COL_W + std::max(0, std::min(24, o.strike
 inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const std::function<bool(int, int, int, int)>& keep, int L, int top, int bot, unsigned bg,
                    const std::string& noData, int fs = 10,
                    const std::function<std::vector<std::vector<int> >(int, int, int, int)>& bgParts = std::function<std::vector<std::vector<int> >(int, int, int, int)>(),
-                   const HeadRead* hr = nullptr, int t0min = 0)
+                   const HeadRead* hr = nullptr, int t0min = 0, const std::vector<int>* dots = nullptr)   // (1.13.0) dots, one per row: +1 puts sold (green), -1 calls sold (red), 0 none
 {
     const int W = colW(o);          // (1.5.0) a little wider for 5-digit strikes
     Draw d; d.l = L; d.r = L + W;
@@ -391,9 +400,13 @@ inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const st
     std::vector<int> seen; for (const auto& v : vis) seen.push_back(v.second); Marks mk = marksOf(o, seen);   // (1.5.5) the bar scale over the strikes on screen, as the Levels Profile
     mk.moiP = mk.moiC = mk.mvP = mk.mvC = -1; { double bo = 0, bv = 0; for (size_t i = 0; i < o.rows.size(); ++i) { const Row& r = o.rows[i]; if (r.putOI + r.callOI > bo) { bo = r.putOI + r.callOI; mk.moiP = (int)i; } if (r.putVol + r.callVol > bv) { bv = r.putVol + r.callVol; mk.mvP = (int)i; } } }   // (1.11.0, Rassul 2026-12-26 19:23 CT "why do multiple levels have the smae tags lik mV OI ?", 19:29 "only have two indication , for mv and oi and move the mg to the gamma profile instead") ONE mV and ONE OI: the strike of the whole grid with the most volume / open interest (calls + puts), tagged when it is on the screen. was: the biggest of the strikes on screen, a side each
     const int h = std::max(2, std::min(BAR_H, gap / 2 - 1));
-    const int bx = L + 6, badgeL = L + COL_W - 60, badgeR = L + COL_W - 38, tagR = badgeL - 1, strikeR = L + W - 4;   // (1.5.0, Rassul 08:57 his NQ chart: "27781" ran into the PS badge, "1,207" into "mV,OI") the strikes get W, the rest stays put
+    const int bx = L + 6, badgeL = L + COL_W - 60, badgeR = L + COL_W - 38, strikeR = L + W - 4;   // (1.5.0, Rassul 08:57 his NQ chart: "27781" ran into the PS badge, "1,207" into "mV,OI") the strikes get W, the rest stays put
     // (review) close rows: under 26 px apart one tag at most; under 14 px text only on the PS / CR / mOI / mG rows
     const bool oneTag = gap < 26, keyOnly = gap < 14;
+    // (1.13.0) where the badges and the ratio under them stand: no other strike's ratio on them (first, so the rows know)
+    int kry[2] = { -1, -1 }, kby[2] = { -1000, -1000 }; for (const auto& v : vis) if (v.second == o.ps || v.second == o.cr) { const int q = v.second == o.ps ? 0 : 1, y = v.first; kby[q] = y;
+        int ry = y + 16; if (y + 24 > bot || !keep(badgeL - 4, y + 8, badgeR + 4, y + 25)) ry = gap >= 46 || o.ps < 0 || o.cr < 0 || std::abs(o.ps - o.cr) != 1 ? y - 16 : -1;   // (1.5.1) his ES chart: the HOD / LOD table cut the "1.8x" under PS
+        if (!oneTag && ry > 0 && !keyRatioText(o, v.second).empty()) kry[q] = ry; }
     for (const auto& v : vis) {
         const int y = v.first, i = v.second; Row r = o.rows[(size_t)i]; r.mOI = o.oiOk && mk.oi(i); r.mG = false; r.mV = mk.v(i);
         const bool keyRow = i == o.ps || i == o.cr || r.mOI || r.mV, txt = !keyOnly || keyRow;
@@ -403,6 +416,10 @@ inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const st
         rect(bx, y + 1, bx + wpO, y + h + 1, C_PUT_OI); rect(bx + wpO, y + 1, bx + wpO + wpV, y + h + 1, C_PUT);
         std::string tg = txt ? tags(r) : std::string();
         if (oneTag) { const size_t nl0 = tg.find('\n'); if (nl0 != std::string::npos) tg.erase(nl0); }
+        const bool bdg = i == o.ps || i == o.cr, pside = putSide(o, i); const double sz = bdg || !txt ? 0 : sizeOf(o, i, pside); bool szOn = sz > 0; for (int q = 0; q < 2; ++q) if ((kry[q] >= 0 && std::abs(y - kry[q]) < 14) || std::abs(y - kby[q]) < 15) szOn = szOn && bdg;
+        const std::string szT = szOn ? sizeText(sz) : std::string(); const bool szBig = szOn && std::floor(sz * 10 + 0.5 + 1e-9) / 10 >= BIG_X - 1e-9; if (szOn) text(badgeR, y, szT, szBig ? (pside ? C_PUT : C_CALL) : C_MUT, szBig, 1, fs);   // (1.13.0)
+        const int dot = dots && dots->size() == o.rows.size() && txt ? (*dots)[(size_t)i] : 0, dx = bdg ? badgeL - 9 : badgeR - RATIO_W - 7; if (dot) { Item c; c.k = 3; c.l = dx - DOT_R; c.r = dx + DOT_R + 1; c.t = y - DOT_R; c.b = y + DOT_R + 1; c.col = c.fill = dot > 0 ? C_PUT : C_CALL; d.items.push_back(c); ++d.dots; }
+        const int tagR = dot ? dx - DOT_R - 4 : szOn ? badgeR - RATIO_W - 3 : badgeL - 1;   // the tags stand left of them
         if (!tg.empty()) { const size_t nl = tg.find('\n');
             int ty2 = y; if (mk.moiP >= 0 && mk.mvP >= 0 && mk.moiP != mk.mvP) { const int oy = yOf(o.rows[(size_t)(i == mk.moiP ? mk.mvP : mk.moiP)].px), dd = std::abs(oy - y); if (dd < 13) ty2 += (y < oy ? -1 : 1) * ((13 - dd) / 2 + 1); }   // (1.11.0 review) mV and OI on neighbours of a tight grid: a little apart
             if (nl == std::string::npos) text(tagR, ty2, tg, C_TXT, false, 1, fs);
@@ -411,8 +428,7 @@ inline Draw layout(const Out& o, const std::function<int(double)>& yOf, const st
             text((badgeL + badgeR) / 2, y, ps ? "PS" : "CR", ps ? C_BADGE_TXT_G : C_BADGE_TXT_R, true, 2, fs);
             // (1.3.0, Rassul 10:31 "put the ratio below the PS badge") the key badge's ratio to the typical strike, under it in its colour
             // (only when the rows are 26+ px apart, so it never sits on the next row)
-            const std::string rt = keyRatioText(o, i);
-            int ry = y + 16; if (y + 24 > bot || !keep(badgeL - 4, y + 8, badgeR + 4, y + 25)) ry = gap >= 46 || o.ps < 0 || o.cr < 0 || std::abs(o.ps - o.cr) != 1 ? y - 16 : -1;   // (1.5.1) his ES chart: the HOD / LOD table cut the "1.8x" under PS
+            const std::string rt = keyRatioText(o, i); const int ry = kry[ps ? 0 : 1];
             if (!rt.empty() && !oneTag && ry > 0) text((badgeL + badgeR) / 2, ry, rt, ps ? C_PUT : C_CALL, true, 2, fs); }
         if (txt) text(strikeR, y, strikeText(r.k), C_MUT, false, 1, fs);
         ++d.shown;

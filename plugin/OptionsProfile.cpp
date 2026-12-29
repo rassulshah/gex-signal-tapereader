@@ -120,7 +120,8 @@
 #ifndef OPF_RITHMIC
 #define OPF_RITHMIC 0   // (2.5.0, Rassul 2026-12-22 09:37 CT) 1 = the read from the Rithmic options stream + the IRT options feed (the tests; kept, off)
 #endif
-#define OPF_VERSION "3.21.1"   // (3.21.1, 2026-12-29, the review) a chart too narrow for the columns: their rectangles leave the board; a Signal badge goes on time without a price change
+#define OPF_VERSION "3.22.0"   // (3.22.0, Rassul 2026-12-29 12:19 - 12:49 CT, mockup big_strike_selling) every strike has the ratio the PS / CR badges have (its puts at / under price, its calls over it, against the average strike of that side): gray, bold green / red from 2.0x; a dot where options are sold (the Day column's strikes, OptWriteLogic 3.7.0): green = puts, red = calls
+// was #define OPF_VERSION "3.21.1"   // (3.21.1, 2026-12-29, the review) a chart too narrow for the columns: their rectangles leave the board; a Signal badge goes on time without a price change
 // was #define OPF_VERSION "3.21.0"   // (3.21.0, Rassul 2026-12-29 09:15 CT "instead of having the day column , lets have a signal column instead  that indicates Buy and Sell signals ... stay for a max of 15m", 09:39 "yes buyild") THE SIGNAL COLUMN (owl::signalColumn, Price Wave 2.54.0's LRA_BSG_) in the Day column's place;
 //   the one-sided PS / CR zone is left out while the Limit Profile 3.3.0 draws its band (LRA_PCB_)
 // was "3.20.0"   // (3.20.0, Rassul 2026-12-29 09:07 CT "remove the Day column") SHOW_DAY 0: the column and what is worked out for it are off; the chart starts where it stood
@@ -157,7 +158,7 @@ struct OPState {
     std::string liveSig, liveLogSig; int liveLogN = 0; long long liveLogDay = 0; bool liveOn = false;
     // (3.0.0) the writing column: the live option trades (one copy per market for all charts), this pullback's read, its rectangle
     owl::Sig sig; long long sigInv = -100000; std::vector<owl::Sig> sigs;   // (3.21.0) this chart's Price Wave post; every market's newest signal
-    std::shared_ptr<const rfl::Feed> W; owl::Read wr; owl::Lines wl; std::vector<int> wRow; owl::Day wd; std::string wdKey; std::string wWhy = "not read", wSig, wDraw = "off"; long long wMs = -100000; bool wOn = false; int wL = 0, wT = 0;
+    std::vector<int> dots; std::shared_ptr<const rfl::Feed> W; owl::Read wr; owl::Lines wl; std::vector<int> wRow; owl::Day wd; std::string wdKey; std::string wWhy = "not read", wSig, wDraw = "off"; long long wMs = -100000; bool wOn = false; int wL = 0, wT = 0;
     ovl::Hist H; olp::Snap N; dl::Data D; bool ovBad = false, usable = false; int snapBad = 0; std::string src; double srcRatio = 0; olp::TopRead top;   // src: (2026-12-22) "SPX" / "NDX" = the index chain's rows (OVSRC)
     long nbOff = -1; long long stampOff = -3; double off = 0; bool offOk = false; std::string offWhy;
     OPCtx ctx; long nbSeen = -1; long long nbChgMs = 0, ctxMs = -100000; std::string ctxPost;
@@ -241,6 +242,8 @@ public:
         while (t.size() > 4 && w(t + "..") > maxW) t.pop_back();
         return t + "..";
     }
+    void oval(int l, int t, int r, int b, unsigned fill)   // (3.22.0) a filled circle
+    { setPen((COLOR)fill, 1, P_SOLID); CBRUSH q((COLOR)fill, PAT_SOLID); q.set(); RCT o; o.set((short)l, (short)t, (short)r, (short)b); o.drawOval(DRAW_OPAQUE); }
     void box(int l, int t, int r, int b, unsigned fill, unsigned edge, int w, bool translucent = false)
     { if (r <= l || b <= t) return; RCT rc; rc.set((short)l, (short)t, (short)r, (short)b); rc.draw((short)w, (COLOR)edge, (COLOR)fill, translucent ? DRAW_TRANSLUCENT : DRAW_OPAQUE, PAT_SOLID); }
     void line(int x1, int y1, int x2, int y2, unsigned col, int w)
@@ -405,12 +408,15 @@ static void owMemSave(const std::string& mkt, long long now)   // at most every 
 #ifndef OPF_SHOW_DAY
 #define OPF_SHOW_DAY 0   // (3.20.0) 1 = the Day column of 3.4.0 - 3.19.0 (its tests build with it)
 #endif
+#ifndef OPF_DOTS
+#define OPF_DOTS 1       // (3.22.0) a dot at the strikes where options are sold
+#endif
 // (3.4.0) the last 30 minutes at every strike: ES from MenthorQ's Prism (the dealer file's PZ rows), NQ, gold, crude from the live trades; once a second and only when something changed
 void OptionsProfile::writeRead(OPState& S, long long nowMs)
 {
     if (nowMs - S.wMs < 1000 && nowMs >= S.wMs && S.wSig.find(S.outSig) != std::string::npos) return;   // another file, price or wave: at once
     S.wMs = nowMs; owMemSave(S.mkt, nowMs); auto none = [&](std::string w) { S.wOn = false; S.wr = owl::Read(); S.wl = owl::Lines(); S.wWhy = w; S.wSig.clear(); };
-    if (!OPF_SHOW_DAY) { S.W.reset(); none("the Day column is off"); return; }   // (3.20.0)
+    if (!OPF_SHOW_DAY && !OPF_DOTS) { S.W.reset(); none("the Day column is off"); return; }   // (3.20.0; 3.22.0: read again for the dots)
     const bool es = S.mkt == "ES"; if (!es) { if (!owl::known(S.mkt)) { S.W.reset(); none("too few option trades in this market"); return; } } else S.W.reset();
     if (!S.usable || !S.out.ok) { none("no profile"); return; }
     int yr = 0; const long long nk = opfNowKey(yr); dayRange(S, nk); std::string sg = S.outSig; char b[120];
@@ -845,6 +851,7 @@ void OptionsProfile::status(OPState& S, long long nowMs)
       << ",IV strikes " << S.read.fearK << ",flat bands " << (ofl::fin(S.read.bandL) ? ofl::fmt1(100 * S.read.bandL) : std::string("-")) << " / " << (ofl::fin(S.read.bandS) ? ofl::fmt1(100 * S.read.bandS) : std::string("-"))
       << ",release in the window " << (S.read.relAt > 0 ? ofl::hm12(S.read.relAt) : std::string("none")) << ",expected move " << S.D.em << ",futures since the extreme " << (long long)S.futVol << ",releases " << S.events.size()
       << ",calendar box bottom " << S.ecBottom << "\n"
+      << "SIZES,big from " << olp::BIG_X << "x,average puts " << (long long)S.out.typP << " calls " << (long long)S.out.typC << "," << [&]() { std::string v; for (size_t i = 0; i < S.out.rows.size(); ++i) { const bool ps = olp::putSide(S.out, (int)i); const double r = olp::sizeOf(S.out, (int)i, ps); const int d = i < S.dots.size() ? S.dots[i] : 0; if (std::floor(r * 10 + .5 + 1e-9) / 10 < olp::BIG_X - 1e-9 && !d) continue; v += (v.empty() ? "" : " / ") + olp::strikeText(S.out.rows[i].k) + (ps ? " puts " : " calls ") + olp::sizeText(r) + (d > 0 ? " puts sold" : d < 0 ? " calls sold" : ""); } return v.empty() ? std::string("-") : v; }() << "\n"   // (3.22.0)
       << "DRAWN," << S.drawWhy << ",rows " << S.shown << ",hidden " << S.hidden << ",zone " << S.zoneDrawn << (S.zoneEnd >= 0 ? ",zone ended at bar " + std::to_string(S.zoneEnd) : std::string()) << ",draws " << S.draws << ",slots made " << hostSlotMade() << "\n";
     f.close(); std::remove(p.c_str()); std::rename(tmp.c_str(), p.c_str());
 }
@@ -969,7 +976,11 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
             if (!S->read.test.text.empty()) hr.lines.push_back(std::make_pair(S->read.test.text, col(S->read.test.tone))); }
         else { hr.dot = olp::C_AMBER; hr.statusCol = olp::C_TXT; hr.status = S->read.status.empty() ? std::string("No stream - open the board") : S->read.status; }
 #endif
-        const olp::Draw D = olp::layout(S->out, yOf, keep, L, top, bot, bg, noData, 10, parts, &hr, S->ecBottom);
+        std::vector<int> dots;
+#if !OPF_RITHMIC
+        if (OPF_DOTS && rOn) dots = owl::dotsOf(S->wr, S->out, S->px, S->adr);   // (3.22.0)
+#endif
+        const olp::Draw D = olp::layout(S->out, yOf, keep, L, top, bot, bg, noData, 10, parts, &hr, S->ecBottom, &dots); S->dots = dots;
         if (!S->sym.empty()) bb::bbSet(bb::key("LRA_OPZ_", S->sym, S->spb, S->chart), stale ? std::string() : olp::encOpz(now, S->out, S->atr));   // (3.19.0)
         // (2.3.0) the column's rectangle on the banner board (LRA_OPC_): lsHodLod 2.70.2's HOD? / LOD? marker keeps off it
         if (!S->sym.empty()) { std::string v; if (D.ok) { bb::Rect r; r.l = L0; r.t = std::max(top, S->ecBottom); r.r = L + olp::colW(S->out); r.b = bot; v = bb::encBanner(now, r); }
@@ -978,7 +989,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         // board (LRA_OWC_) for the HOD / LOD chips. Not on a narrow chart
         const int cW = S->sig.on ? owl::SIG_W : owl::W; olp::Draw WD; S->wDraw = "off"; S->wL = L + olp::colW(S->out) + 1; S->wT = std::max(top + olp::TITLE_H, S->ecBottom);
 #if !OPF_RITHMIC
-        if ((S->sig.on || (rOn && noData.empty())) && D.ok) {
+        if ((S->sig.on || (OPF_SHOW_DAY && rOn && noData.empty())) && D.ok) {
             if ((int)pane.right - (S->wL + cW) < 320) S->wDraw = "pane too narrow";
             else { for (const char* pre : { "LRA_RSB_", "LRA_ECR_" }) { std::string v; bb::Rect q; if (!S->sym.empty() && bb::bbGet(bb::key(pre, S->sym, S->spb, S->chart), v) && !v.empty() && bb::decBanner(v, -1, q) && q.l < S->wL + cW && q.r > S->wL && q.t < (top + bot) / 2) S->wT = std::max(S->wT, q.b + 1); }
                 WD = S->sig.on ? owl::signalColumn(S->sigs, keep, S->wL, S->wT, bot, bg, parts, 10) : owl::column(S->wr, S->out, S->px, S->adr, yOf, keep, S->wL, S->wT, bot, bg, parts, 10, &S->wRow); S->wDraw = WD.ok ? "ok" : WD.why; } }
@@ -1016,6 +1027,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         for (const olp::Item& it : items) {
             if (it.k == 0) box(it.l, it.t, it.r, it.b, it.fill, it.col, 0);
             else if (it.k == 1) text(it.l, it.t, it.maxW > 0 ? fit(it.s, it.fs, it.bold, it.maxW) : it.s, it.col, it.fs, it.bold, it.align);
+            else if (it.k == 3) oval(it.l, it.t, it.r, it.b, it.fill);   // (3.22.0)
             else line(it.l, it.t, it.r, it.b, it.col, 1);
         }
         S->shown = D.shown; S->hidden = D.hidden; S->drawWhy = D.ok ? (noData.empty() ? std::string("ok") : noData) : D.why;
@@ -1028,6 +1040,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: the read (IV, sold / bought at PS / CR and near the money, from the Rithmic stream), open interest and today's volume per strike (puts / calls), mV / mOI, the PS / CR badges and the zone on the chart, the gamma column (ES: SPX Prism, NQ: NDX Prism, others: net GEX) (MenthorQ).");
-    p->setVersion("3.21.1");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("3.22.0");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }
