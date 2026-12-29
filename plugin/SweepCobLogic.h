@@ -45,7 +45,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.56.0";   // 2.56.0 (Rassul 2026-12-29 11:50 - 12:05 CT): a Buy / Sell counts the PULLBACK's PS / CR (the Options Profile, LRA_OPZ_) and the DAY's (the Limit Profile's band, LRA_PCB_); 2.54.0 / 2.55.0 (never installed) took only the day's
+static const char* const VERSION = "2.57.0";   // 2.57.0 (Rassul 2026-12-29 15:44 CT, his 4-hour ES chart: "add the bar poc for each candle so i dont need a seperat indicator"): the bar POC (2.27.0: a white 1 px dash as wide as the candle spacing) on lsPriceWaveHTF too
+// was static const char* const VERSION = "2.56.0";   // 2.56.0 (Rassul 2026-12-29 11:50 - 12:05 CT): a Buy / Sell counts the PULLBACK's PS / CR (the Options Profile, LRA_OPZ_) and the DAY's (the Limit Profile's band, LRA_PCB_); 2.54.0 / 2.55.0 (never installed) took only the day's
 // was static const char* const VERSION = "2.55.0";   // 2.55.0 (Rassul 2026-12-29 10:15 CT "add another requirement that the buy or sell needs to be within 3 bars of the pivot"): RangeRLogic 1.10.0; + the independent review he asked for at 10:08 (a Buy / Sell is no longer written as "no level" too early: BsClock, bsStep)
 // was static const char* const VERSION = "2.54.0";   // 2.54.0 (Rassul 2026-12-29 09:15 CT "lets have a signal column instead that indicates Buy and Sell signals ... stay for a max of 15m", 09:49 "for all markets so it needs to mention the name of the market", 09:38 "i want some band for this put support or call resistant level", 09:39 "yes buyild"):
 //   the newest Buy / Sell is posted for the Options Profile's Signal column (encSig, LRA_BSA_<MKT>), the last swing low / high for the Limit Profile's PS / CR band (LRA_SWG_); a Buy / Sell's PS / CR is the zone that band shows (LRA_PCB_)
