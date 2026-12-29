@@ -50,6 +50,7 @@
 #include <sys/stat.h>
 #if defined(_MSC_VER)
 #pragma comment(lib, "user32.lib")
+#pragma comment(lib, "gdi32.lib")   // (1.6.0) the tool's own window
 #endif
 #if defined(_WIN32)
 #define BPT_SEP "\\"
@@ -57,7 +58,8 @@
 #define BPT_SEP "/"
 #endif
 
-#define BPT_VERSION "1.5.0"   // (1.5.0, Rassul 2026-12-28 16:46 CT "the block profile waits for you to release the mouse button when adjusting it instead of changing as you select and start moving the point ... it should work like the manual profile that irt has and adjust and give the new display as i am dragging"): while a handle is held the boxes and the POC are rebuilt at every candle / tick the mouse reaches (IRT's mouse moves, a 30 ms timer and every redraw, whichever comes)
+#define BPT_VERSION "1.6.0"   // (1.6.0, Rassul 2026-12-28 18:01 CT "the handleing of the endpoints as i move and drag them for the bpoc needs to be better"): the 17:59 log: IRT sends the mouse moves while the button is down (187 in one drag, the profile rebuilt 102 times) but paints nothing (0 - 1 draws) and runs no timer (0) until it is up. Now the profile under the mouse is drawn by the tool's own see-through window over the chart: it takes the press itself, so IRT never enters that state, and it repaints at every step
+// was #define BPT_VERSION "1.5.0"   // (1.5.0, Rassul 2026-12-28 16:46 CT "the block profile waits for you to release the mouse button when adjusting it instead of changing as you select and start moving the point ... it should work like the manual profile that irt has and adjust and give the new display as i am dragging"): while a handle is held the boxes and the POC are rebuilt at every candle / tick the mouse reaches (IRT's mouse moves, a 30 ms timer and every redraw, whichever comes)
 // was #define BPT_VERSION "1.4.2"   // (1.4.2, Rassul 2026-12-26 20:31 CT) SweepCobLogic 2.31.0: an LPoc whose orders were pulled keeps its line up to that candle, none comes after price passed the origin; (1.4.1, the review Rassul asked for 2026-12-26 16:23 CT) lines and labels end at the last candle on the screen when scrolled back, and start right of the Options Profile's columns
 // was #define BPT_VERSION "1.4.0"   // (1.4.0) (Rassul 2026-12-26 14:52 CT "now lets also add the target liquidity also", 14:59 "two target liquidity 1 should be nearby and the other shoudl be up to 1.68", 15:02 "make the tgt liquidity blue and on the left , where the lie nsarts it can say T1  and for the second trarget it can say T2"): each drawn profile's target lines T1 / T2 too
 // was #define BPT_VERSION "1.3.0"   // (1.3.0, Rassul 2026-12-26 13:29 CT "i also want you to update the block profile tool  to also show the lpoc as well") on a 3-minute chart each drawn profile's LPoc line, purple: the price with the most big orders resting, past the 50% up to point 1; it ends at the first candle that reaches it, as the POC line
@@ -65,7 +67,8 @@
 // was BPT_VERSION "1.2.2"   // (1.2.2, 19:16 CT Rassul "can you select and modify an endpoint .. im trying to modify but i cant": IRT sends no drag event, so a press on a handle grabs it, it follows the mouse and lands on the release); (1.2.1) (1.2.1, 19:05 CT) 3-hour+: only the latest drawing is kept (bpt::oneOnly); (1.2.0) (1.2.0, 2026-12-08 17:08 CT) an overlapping new drawing replaces the old one (bpt::overlaps); on a 3-hour+ chart the boxes show the ratio only, P the price only, and P's line has no 1-hour cap (swc View.htf / Engine.htfMode); (1.1.4, 2026-12-08 12:45 CT) P from the first highlighted box from the origin (SweepCobLogic 1.71.0 wavePocPick); (1.0.2, 06:36 CT Rassul "i drew it here but its not being displayed": IRT sends the drawn line as type 0) = bpt::VERSION = the setVersion literal (1.0.1, 2026-12-08 06:10 CT review "double check its design, do code review and check for memory leaks, errors")
 #define BPT_NAME "BlockProfile"
 #define BPT_RIGHT 2   // the SDK's kRightClick (E_MOUSE_CLICK flags)
-static const int DRAG_MS = 30;         // (1.5.0) while a handle is held: the mouse is looked at this often
+static const int NEAR_IN = 16, NEAR_OUT = 13;   // (1.6.0) the mouse this close to a point = its profile goes to the tool's own window; that window takes the mouse this close to a point
+static const int DRAG_MS = 50;         // (1.5.0) while a handle is held: the mouse is looked at this often
 static const long long DRAG_LP_MS = 400;   // (1.5.0) the LPoc / T1 / T2 of a moving profile are asked for when the mouse rests this long
 static const size_t VAP_KEEP = 3000;   // candles kept in the volume-at-price cache
 
@@ -119,6 +122,26 @@ static bool bptWrite(const std::string& path, const std::string& text) {   // .t
     return true;
 }
 
+// (1.6.0) THE TOOL'S OWN WINDOW: a see-through window over the chart, as big as what it shows, never activated; it takes the mouse only near a point (WM_NCHITTEST) - everything else falls through to IRT.
+// Win32 only (its own bitmap, nothing of IRT's is written); no SDK call is ever made from its messages. Elsewhere (the Linux tests) a stand-in that keeps what would be shown.
+struct BPState;
+struct OvMark { int x = 0, y = 0, r = 4; bool hot = false; };
+struct BpWin {
+    bool on = false; int ox = 0, oy = 0;   // the chart pane's drawing origin on the screen
+#if defined(_WIN32) && !defined(BPT_TEST_MOUSE)
+    HWND w = NULL, chart = NULL; HINSTANCE inst = NULL; char cls[64]; bool reg = false; HDC dc = NULL; HBITMAP bmp = NULL, old = NULL; unsigned* bits = NULL; int cw = 0, ch = 0; HFONT fB = NULL, fP = NULL; int fpx = 0;
+#else
+    std::vector<swc::Prim> P; std::vector<OvMark> M; long paints = 0; static bool& allow() { static bool a = false; return a; }
+#endif
+    BpWin() {}
+    ~BpWin() { close(); }
+    bool open(BPState* S, int ox_, int oy_);
+    void paint(const std::vector<swc::Prim>& P, const std::vector<OvMark>& M, int L, int T, int R, int B, unsigned bg, int fontPx);
+    int textW(const std::string& s, int fontPx);
+    bool chartVisible() const; bool cursorOnIt() const; void hold(bool on_); void hide(); void close();
+private:
+    BpWin(const BpWin&); BpWin& operator=(const BpWin&);
+};
 struct BPCache { bpt::Tool t; long n = -1; long long ms = 0; bool failed = false; swc::WavePoc P; int i1 = -1, i2 = -1; };
 struct BPState {
     bool keyed = false; std::string mkt; int spb = 0; double tick = 0; long long tickKey = 0;
@@ -137,6 +160,9 @@ struct BPState {
     bool offOk = false; int offX = 0, offY = 0; int tmId = 0; bool tmOn = false; long long movedMs = -100000;
     long long liveT = 0; std::vector<std::pair<double, double> > liveVap; long nMove = 0, nTimer = 0, nDraw = 0, nBuild = 0; double msBuild = 0;
     int logged = 0;
+    // (1.6.0) the tool's own window: which profile it shows (IRT's draw leaves that one out), the chart's picture of the last draw, the press
+    BpWin win; class BlockProfile* self = nullptr; int hov = -1; bool own = false, moved = false, ovClose = false, wantUnhover = false, wantRedraw = false; int gdx = 0, gdy = 0, prX = 0, prY = 0; long drawN = 0, ovDraw = 0; long long lastDrawMs = 0, ovCloseMs = 0, wantMs = 0;
+    struct Vw { int l = 0, t = 0, r = 0, b = 0, first = 0, last = 0, bw = 8, lastX = 0, xl = -32000, xr = 32000; bool htf = false, ok = false; } vw; unsigned bg = 0; int fontPx = 0; std::vector<swc::Prim> othersPlaced;
     std::string chart; long long lwMs = -100000; std::string lwKey;   // (1.3.0) the exchange with the Liquidity column
 };
 
@@ -151,7 +177,7 @@ public:
     virtual int mouse(RTX_EVENT* ev);
     virtual int timer(RTX_EVENT* ev);   // (1.5.0)
     HostSlot<BPState> slot_;
-    void clear() { BPState* S = slot_.get(this, false); if (S) dragTimer(*S, false); if (S && !S->lwKey.empty()) { try { bb::bbSet(S->lwKey, std::string()); } catch (...) {} S->lwKey.clear(); } slot_.release(this); }   // (1.3.0) its list goes with it
+    void clear() { BPState* S = slot_.get(this, false); if (S) { S->win.close(); dragTimer(*S, false); } if (S && !S->lwKey.empty()) { try { bb::bbSet(S->lwKey, std::string()); } catch (...) {} S->lwKey.clear(); } slot_.release(this); }   // (1.3.0) its list goes with it
     void pump();
     bool identify(BPState& S);
     void feed(BPState& S);
@@ -160,6 +186,9 @@ public:
     void profiles(BPState& S, bool canRead = true);   // (1.5.0) canRead = false: from the timer / draw - only candles whose volume is already in the cache
     bool readVap(BPState& S, RTARRAYP& vap, int j, std::vector<std::pair<double, double> >& one);
     void dragStart(BPState& S); void dragTimer(BPState& S, bool on); bool follow(BPState& S, bool canRead); bool moveTo(BPState& S, int h, int v, bool canRead);
+    // (1.6.0) the tool's own window
+    bool hover(BPState& S, int k); void unhover(BPState& S); void ovDrop(BPState& S); void ovRender(BPState& S); void ovWatch(BPState& S); void ovSane(BPState& S);
+    int ovNear(const BPState& S, int x, int y, int rad) const; bool ovDown(BPState& S, int x, int y, bool shift); void ovMove(BPState& S, int x, int y); void ovUp(BPState& S); void logLine(BPState& S, const std::string& what);
     static std::map<int, BPState*>& timers() { static std::map<int, BPState*> m; return m; }
     long long localSec(RTDATE d);
     int barAtX(const BPState& S, int x) const;
@@ -215,7 +244,8 @@ void BlockProfile::load(BPState& S, bool force) {
     const long long now = bptMs(); if (!force && now - S.stampMs < 2000 && now >= S.stampMs) return; S.stampMs = now;
     if (S.drag) return;   // never under the hand
     const long long st = bptStamp(S.path); if (st == S.stamp) return; S.stamp = st;
-    std::string txt; if (st < 0 || !bptRead(S.path, txt)) { if (force) S.tools.clear(); return; }
+    std::string txt; if (st < 0 || !bptRead(S.path, txt)) { if (force) { ovDrop(S); S.tools.clear(); } return; }
+    ovDrop(S);   // (1.6.0) another list of profiles
     const std::vector<bpt::Tool> raw = bpt::parse(txt);
     S.tools = bpt::dedupe(raw, (long long)std::max(60, S.spb)); S.cache.clear();   // (1.0.3) repeats on the same candles merged (the latest kept)
     if (S.spb >= 10800) bpt::oneOnly(S.tools);   // (1.2.1) 3-hour+: the latest drawing only
@@ -354,7 +384,8 @@ void BlockProfile::pump() {
     BPState* S = slot_.get(this, true); if (!S) return;
     if (!identify(*S)) return;
     feed(*S); load(*S, false);
-    if (S->drag && !bptLeftDown()) endDrag(*S, true);   // the button went up where IRT sent us nothing
+    if (S->drag && !S->own && !bptLeftDown()) endDrag(*S, true);   // the button went up where IRT sent us nothing
+    S->self = this; ovSane(*S); dragTimer(*S, !S->tools.empty()); if (S->wantUnhover) unhover(*S);   // (1.6.0) the timer runs while there is a profile
     profiles(*S);
     try { lpStep(*S); } catch (...) {}   // (1.3.0)
 }
@@ -378,7 +409,7 @@ void BlockProfile::logEvent(BPState& S, const RTX_EVENT* ev, int h, int v, const
     std::fclose(f);
 }
 void BlockProfile::endDrag(BPState& S, bool keep, bool redraw) {
-    if (!S.drag) return; S.drag = false; dragTimer(S, false); S.liveT = 0; S.liveVap.clear(); S.lwMs = -100000;   // (1.5.0) the final LPoc / T1 / T2 at once
+    if (!S.drag) return; S.drag = false; S.own = false; S.lwMs = -100000;   // (1.5.0) the final LPoc / T1 / T2 at once
     if (!keep && S.dk >= 0 && S.dk < (int)S.tools.size()) S.tools[(size_t)S.dk] = S.dOrig;
     save(S); if (redraw) invalidateChart(false);
 }
@@ -394,7 +425,6 @@ void BlockProfile::dragStart(BPState& S) {   // at the press: the volume of ever
         if (readVap(S, vap, nB - 1, one)) { S.liveVap = one; S.liveT = S.T[(size_t)nB - 1]; }
         for (int j = std::min(hi, nB - 2); j >= lo; --j) { const long long tj = S.T[(size_t)j]; if (S.vapAt.count(tj)) continue; if (bptMs() - t0 > 150) break;
             if (!readVap(S, vap, j, one)) continue; if (S.vapAt.size() >= VAP_KEEP) S.vapAt.erase(S.vapAt.begin()); S.vapAt[tj] = one; } } catch (...) {}
-    dragTimer(S, true);
 }
 void BlockProfile::dragTimer(BPState& S, bool on) {
     if (on) { if (S.tmOn) return; int id = 7400 + (int)(((uintptr_t)&S >> 4) % 700); while (timers().count(id)) ++id;
@@ -420,13 +450,181 @@ int BlockProfile::timer(RTX_EVENT* ev) {
     if (!ev) return RTX_FAIL;
     const std::map<int, BPState*>::const_iterator it = timers().find(ev->v.timer.id); if (it == timers().end() || !it->second) return RTX_FAIL;   // not ours
     try { BPState& S = *it->second; ++S.nTimer;
-        if (!S.drag) { dragTimer(S, false); return RTX_OK; }
-        if (!bptLeftDown()) { invalidateChart(false); return RTX_OK; }   // let go: IRT's mouse-up, else the next calc / draw, lands it
-        const bool m = follow(S, false); const long long ms = bptMs();
+        if (S.tools.empty()) { dragTimer(S, false); return RTX_OK; }
+        if (S.wantUnhover) unhover(S); ovWatch(S);
+        if (S.wantRedraw) { S.wantRedraw = false; invalidateChart(false); return RTX_OK; }
+        if (!S.drag && S.hov < 0) return RTX_OK;
+        if (S.drag && !S.own && !bptLeftDown()) { invalidateChart(false); return RTX_OK; }   // let go: IRT's mouse-up, else the next calc / draw, lands it
+        const bool m = S.drag && !S.own && follow(S, false); if (m) ovRender(S); const long long ms = bptMs();
         if (m || (S.movedMs > 0 && ms - S.movedMs > DRAG_LP_MS && ms - S.lwMs > DRAG_LP_MS && ms - S.movedMs < 5000)) { invalidateChart(false); }   // resting: the LPoc / T1 / T2 come with the draw
     } catch (...) {}
     return RTX_OK;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+// (1.6.0) THE TOOL'S OWN WINDOW. The mouse comes near a point -> that profile is shown by this window (same boxes, lines, words) and IRT's next draw leaves it out -> the press lands on this window -> every move
+// rebuilds the profile and repaints this window -> let go: saved. The mouse leaves -> IRT's draw shows the profile again, then the window goes. Its messages never call the SDK: what needs IRT (a redraw) is left as a
+// flag for the next IRT call (the 50 ms timer, a mouse event, calc, draw).
+int BlockProfile::ovNear(const BPState& S, int x, int y, int rad) const {
+    int best = -1; long long bd = (long long)rad * rad + 1;
+    for (size_t k = 0; k < S.hand.size() && k < S.tools.size(); ++k) { if (!S.hand[k].ok) continue; const bpt::Handle* H[3] = { &S.hand[k].a, &S.hand[k].b, &S.hand[k].m };
+        for (int w = 0; w < 3; ++w) { const long long dx = H[w]->x - x, dy = H[w]->y - y, d = dx * dx + dy * dy; if (d < bd || (d == bd && (int)k == S.hov)) { bd = d; best = (int)k; } } }
+    return best;
+}
+bool BlockProfile::hover(BPState& S, int k) {   // from IRT's mouse call only (it reads volume at price)
+    if (k < 0 || k >= (int)S.tools.size() || !S.vw.ok || !S.offOk || S.T.empty()) return false;
+    S.dI1 = bpt::barAtOrBefore(S.T, S.tools[(size_t)k].t1); S.dI2 = bpt::barAtOrBefore(S.T, S.tools[(size_t)k].t2); if (S.dI1 < 0 || S.dI2 < 0) return false;
+    if (!S.drag) dragStart(S);
+    S.self = this; if (!S.win.on && !S.win.open(&S, S.offX, S.offY)) return false;
+    S.hov = k; S.ovClose = false; S.wantUnhover = false; ovRender(S); invalidateChart(false); return true;
+}
+void BlockProfile::unhover(BPState& S) {
+    S.wantUnhover = false; if (S.drag) return; S.hov = -1; if (S.win.on) { S.ovClose = true; S.ovDraw = S.drawN; S.ovCloseMs = bptMs(); } invalidateChart(false);
+}
+void BlockProfile::ovDrop(BPState& S) { S.hov = -1; S.wantUnhover = false; S.ovClose = false; S.own = false; S.drag = false; S.win.close(); }
+void BlockProfile::ovSane(BPState& S) {   // a point held by a window that is not there any more: it stays where it is
+    if (S.drag && S.own && (!S.win.on || S.hov < 0)) { S.drag = false; S.own = false; S.win.hold(false); S.wantRedraw = true; S.lwMs = -100000; if (S.moved) save(S); }
+}
+void BlockProfile::ovWatch(BPState& S) {   // the window goes when IRT shows the profile again, the chart is gone or the mouse is elsewhere
+    ovSane(S); if (!S.win.on) return; const long long ms = bptMs(); if (S.drag) S.ovClose = false;
+    if (!S.win.chartVisible()) { if (S.drag && S.own) ovUp(S); S.hov = -1; S.wantUnhover = false; S.ovClose = false; S.win.close(); return; }
+    if (S.ovClose) { if ((S.drawN > S.ovDraw && ms - S.lastDrawMs >= 30) || ms - S.ovCloseMs > 1500) { S.ovClose = false; S.win.close(); } return; }
+    if (S.drag) { if (S.own && !bptLeftDown()) ovUp(S); return; }   // its button-up got lost
+    if (S.hov < 0) { S.win.close(); return; }
+    int sx = 0, sy = 0; const bool ok = pc::cursorPos(sx, sy) && S.win.cursorOnIt() && ovNear(S, sx - S.win.ox, sy - S.win.oy, NEAR_IN + 2) == S.hov;
+    if (ok) { S.wantUnhover = false; return; }
+    if (!S.wantUnhover) { S.wantUnhover = true; S.wantMs = ms; } else if (ms - S.wantMs > 1500) { S.wantUnhover = false; S.hov = -1; S.win.close(); }   // IRT never came back to us: the next draw shows it
+}
+// what the window shows: the layout of draw(), with the last draw's candles and price scale (no SDK call)
+void BlockProfile::ovRender(BPState& S) {
+    if (!S.win.on || S.hov < 0 || S.hov >= (int)S.tools.size() || !S.vw.ok || S.xs.empty() || !S.ymap) return;
+    const BPState::Vw& q = S.vw; swc::View v; v.l = q.l; v.t = q.t; v.r = q.r; v.b = q.b; v.first = q.first; v.last = q.last; v.bw = q.bw; v.htf = q.htf; v.lastX = q.lastX; v.textH = 14;
+    const int px = S.fontPx > 0 ? S.fontPx : 13; const double step = S.xs.size() > 1 ? (double)(S.xs.back() - S.xs.front()) / (double)(S.xs.size() - 1) : (double)q.bw;
+    v.X = [&S, step](int j) { const int i = j - S.first, n = (int)S.xs.size(); return i < 0 ? S.xs.front() + i * step : i >= n ? S.xs.back() + (i - n + 1) * step : (double)S.xs[(size_t)i]; };
+    v.Y = [&S](double p) { return S.y0 + (p - S.q0) * (S.y1 - S.y0) / (S.q1 - S.q0); };
+    v.textW = [&S, px](const std::string& s) { return S.win.textW(s, px); };
+    const size_t k = (size_t)S.hov; const bpt::Tool& t = S.tools[k]; const int i1 = bpt::barAtOrBefore(S.T, t.t1), i2 = bpt::barAtOrBefore(S.T, t.t2); if (i1 < 0 || i2 < 0) return;
+    std::vector<swc::Prim> P, out;
+    if (k < S.cache.size() && S.cache[k].P.ok && (bpt::sameTool(S.cache[k].t, t) || S.drag)) { swc::WavePoc& W = S.cache[k].P; P = swc::wavePocLayout(W, v, S.tick);
+        if (W.lpPx > 0 || W.tg[0].px > 0 || W.tg[1].px > 0) { std::vector<swc::Prim> placed = S.othersPlaced; placed.insert(placed.end(), P.begin(), P.end()); swc::WpList L(1, &W);
+            if (W.lpPx > 0) { const std::vector<swc::Prim> a = swc::lpocLayoutAll(L, v, S.tick, placed); P.insert(P.end(), a.begin(), a.end()); placed.insert(placed.end(), a.begin(), a.end()); }
+            if (W.tg[0].px > 0 || W.tg[1].px > 0) { const std::vector<swc::Prim> a = swc::tgtLayoutAll(L, v, S.tick, placed, q.xl); P.insert(P.end(), a.begin(), a.end()); } } }
+    const int R = q.r, xr = q.xr, xl = q.xl;
+    for (swc::Prim p : P) {   // = draw()'s own limits
+        if (p.k == 2 && !p.thin && p.y0 == p.y1 && !swc::clipX(p, xl, 32000)) continue; if (p.k == 1 && p.x0 < xl && (p.s.find("POC") != std::string::npos || p.s.find("Poc") != std::string::npos)) continue;
+        if (xr < R && (p.k == 2 ? !swc::clipX(p, -32000, xr) : std::min(p.x0, p.x1) >= xr || (p.k == 1 && std::max(p.x0, p.x1) > xr))) continue;
+        if (p.k == 1 && (p.y0 < q.t || p.y1 > q.b || p.x0 < q.l || p.x1 > q.r)) continue; out.push_back(p); }
+    const int ax = (int)std::lround(v.X(i1)), ay = (int)std::lround(v.Y(t.p1)), bx = (int)std::lround(v.X(i2)), by = (int)std::lround(v.Y(t.p2)); const auto in = [&](int x, int y) { return x >= q.l && x <= q.r && y >= q.t && y <= q.b; };
+    if (in(ax, ay) || in(bx, by)) { swc::Prim l; l.k = 2; l.thin = true; l.dash = true; l.x0 = ax; l.y0 = ay; l.x1 = bx; l.y1 = by; l.col = 0x00E5E7EB; out.push_back(l); }
+    std::vector<OvMark> M; const int mx = (ax + bx) / 2, my = (ay + by) / 2; for (int w = 3; w >= 1; --w) { OvMark m; m.x = w == 1 ? ax : w == 2 ? bx : mx; m.y = w == 1 ? ay : w == 2 ? by : my; m.r = w == 3 ? 4 : 5; m.hot = S.drag && S.dw == w; if (m.hot) ++m.r; if (in(m.x, m.y)) M.push_back(m); }
+    if (S.hov < (int)S.hand.size()) { bpt::Hand& h = S.hand[k]; h.ok = true; h.a.x = ax; h.a.y = ay; h.b.x = bx; h.b.y = by; h.m.x = mx; h.m.y = my; }   // the points where they are now
+    S.win.paint(out, M, q.l, q.t, q.r, q.b, S.bg, px);
+}
+// the press on this window at the pane point (x, y): Shift = delete, else hold the point; false = not on a point
+bool BlockProfile::ovDown(BPState& S, int x, int y, bool shift) {
+    if (S.hov < 0 || S.hov >= (int)S.hand.size() || S.hov >= (int)S.tools.size() || S.drag || S.T.empty()) return false;
+    std::vector<bpt::Hand> H(1, S.hand[(size_t)S.hov]); const bpt::Handle* hs[3] = { &H[0].a, &H[0].b, &H[0].m }; int w = 0; long long bd = (long long)NEAR_IN * NEAR_IN + 1;
+    for (int i = 0; i < 3; ++i) { const long long dx = hs[i]->x - x, dy = hs[i]->y - y, d = dx * dx + dy * dy; if (d < bd) { bd = d; w = i + 1; } } if (!w || !H[0].ok) return false;
+    const size_t k = (size_t)S.hov;
+    if (shift) { logLine(S, "delete (own window)"); if (S.cache.size() == S.tools.size()) S.cache.erase(S.cache.begin() + k); else S.cache.clear(); S.tools.erase(S.tools.begin() + k); save(S); S.hov = -1; S.hand.clear(); S.ovClose = false; S.wantRedraw = true; S.win.hide(); return true; }
+    S.dOrig = S.tools[k]; S.dk = (int)k; S.dw = w; S.dI1 = bpt::barAtOrBefore(S.T, S.dOrig.t1); S.dI2 = bpt::barAtOrBefore(S.T, S.dOrig.t2);
+    S.gdx = x - hs[w - 1]->x; S.gdy = y - hs[w - 1]->y; S.prX = x; S.prY = y; S.moved = false; S.dBar0 = barAtX(S, hs[w - 1]->x); S.dPx0 = priceAtY(S, hs[w - 1]->y);   // the point stays where it is under the mouse: no jump at the press
+    S.nMove = S.nDraw = S.nTimer = S.nBuild = 0; S.msBuild = 0; S.ovDraw = S.drawN; S.drag = true; S.own = true; S.wantUnhover = false; S.ovClose = false; S.win.hold(true); ovRender(S); return true;
+}
+void BlockProfile::ovMove(BPState& S, int x, int y) {
+    if (!S.drag || !S.own) return; ++S.nMove; if (!S.moved && std::abs(x - S.prX) <= 1 && std::abs(y - S.prY) <= 1) return; S.moved = true;
+    if (moveTo(S, x - S.gdx, y - S.gdy, false)) { S.wantRedraw = false; ovRender(S); }
+}
+void BlockProfile::ovUp(BPState& S) {
+    if (!S.drag || !S.own) { S.win.hold(false); return; }
+    { char u[200]; std::snprintf(u, sizeof u, "drop (own window) point %d: moves %ld rebuilt %ld, longest %.1f ms, IRT draws %ld timer %ld", S.dw, S.nMove, S.nBuild, S.msBuild, S.drawN - S.ovDraw, S.nTimer); logLine(S, u); }
+    S.drag = false; S.own = false; S.win.hold(false); S.lwMs = -100000; S.wantRedraw = true;
+    if (S.spb >= 10800 && S.dk >= 0 && S.dk < (int)S.tools.size() && S.tools.size() > 1) { const bpt::Tool keep = S.tools[(size_t)S.dk]; S.tools.assign(1, keep); if (S.dk < (int)S.cache.size()) { const BPCache c = S.cache[(size_t)S.dk]; S.cache.assign(1, c); } else S.cache.clear(); if (S.dk < (int)S.hand.size()) { const bpt::Hand h = S.hand[(size_t)S.dk]; S.hand.assign(1, h); } S.hov = 0; S.dk = 0; }   // 3-hour+: the one tool
+    if (S.moved) save(S); ovRender(S);
+}
+void BlockProfile::logLine(BPState& S, const std::string& what) {
+    if (S.logged >= 400) return; ++S.logged; const std::string d = bptDir(); if (d.empty()) return; bptMkdir(d); FILE* f = std::fopen((d + BPT_SEP "events.txt").c_str(), "ab"); if (!f) return;
+    const time_t now = std::time(nullptr); char tb[32]; std::strftime(tb, sizeof tb, "%Y-%m-%d %H:%M:%S", std::localtime(&now)); std::fprintf(f, "%s %s %s\r\n", tb, S.mkt.c_str(), what.c_str()); std::fclose(f);
+}
+
+#if defined(_WIN32) && !defined(BPT_TEST_MOUSE)
+static COLORREF bptRef(unsigned c) { return RGB((c >> 16) & 255, (c >> 8) & 255, c & 255); }   // IRT's COLOR is 0xRRGGBB
+static LRESULT CALLBACK bptWndProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
+    BPState* S = (BPState*)GetWindowLongPtrA(w, GWLP_USERDATA); BlockProfile* B = S ? S->self : NULL; if (!S || !B || S->win.w != w) return DefWindowProcA(w, m, wp, lp);
+    try {
+        POINT c; c.x = c.y = 0; GetCursorPos(&c); const int x = (int)c.x - S->win.ox, y = (int)c.y - S->win.oy;
+        switch (m) {
+        case WM_NCHITTEST: if (S->drag) return HTCLIENT; if ((GetAsyncKeyState(VK_RBUTTON) & 0x8000) || (GetAsyncKeyState(VK_MBUTTON) & 0x8000)) return HTTRANSPARENT; return S->hov >= 0 && !S->ovClose && B->ovNear(*S, x, y, NEAR_OUT) == S->hov ? HTCLIENT : HTTRANSPARENT;
+        case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+        case WM_SETCURSOR: SetCursor(LoadCursorA(NULL, (LPCSTR)(S->drag ? IDC_SIZEALL : IDC_HAND))); return TRUE;
+        case WM_LBUTTONDOWN: B->ovDown(*S, x, y, (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0); return 0;
+        case WM_MOUSEMOVE: if (S->drag && !(wp & MK_LBUTTON) && !bptLeftDown()) B->ovUp(*S); else B->ovMove(*S, x, y); return 0;
+        case WM_LBUTTONUP: B->ovMove(*S, x, y); B->ovUp(*S); return 0;
+        case WM_CAPTURECHANGED: case WM_CANCELMODE: if (S->drag && S->own) B->ovUp(*S); return 0;
+        case WM_TIMER: B->ovWatch(*S); return 0;
+        case WM_ERASEBKGND: return 1;
+        case WM_NCDESTROY: S->win.w = NULL; S->win.on = false; S->hov = -1; S->drag = false; S->own = false; SetWindowLongPtrA(w, GWLP_USERDATA, 0); break;   // IRT's window went and took it along
+        default: break; }
+    } catch (...) {}
+    return DefWindowProcA(w, m, wp, lp);
+}
+bool BpWin::open(BPState* S, int ox_, int oy_) {
+    if (on) return true; POINT c; if (!GetCursorPos(&c)) return false; HWND h = WindowFromPoint(c); if (!h || GetWindowThreadProcessId(h, NULL) != GetCurrentThreadId()) return false;   // the mouse passes through to windows of the same thread only
+    POINT o; o.x = o.y = 0; if (!ClientToScreen(h, &o)) return false; ox = std::abs(ox_ - (int)o.x) <= 3 ? (int)o.x : ox_; oy = std::abs(oy_ - (int)o.y) <= 3 ? (int)o.y : oy_;   // IRT's mouse coordinates start at the window's corner; the event and the cursor can be a pixel apart
+    if (reg) { UnregisterClassA(cls, inst); reg = false; } static unsigned serial = 0; std::snprintf(cls, sizeof cls, "LraBlockProfile_%p_%u", (void*)this, ++serial); inst = NULL;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)(void*)&bptWndProc, &inst);
+    WNDCLASSA k; std::memset(&k, 0, sizeof k); k.lpfnWndProc = bptWndProc; k.hInstance = inst; k.lpszClassName = cls; if (!RegisterClassA(&k)) return false; reg = true;
+    chart = h; w = CreateWindowExA(WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, cls, "", WS_POPUP, ox, oy, 1, 1, GetAncestor(h, GA_ROOT), NULL, inst, NULL);
+    if (!w) { UnregisterClassA(cls, inst); reg = false; chart = NULL; return false; }
+    SetWindowLongPtrA(w, GWLP_USERDATA, (LONG_PTR)S); SetTimer(w, 1, 40, NULL); on = true; return true;
+}
+int BpWin::textW(const std::string& s, int px) {
+    HDC d = GetDC(NULL); if (!d) return (int)s.size() * 7; HFONT f = CreateFontA(-px, 0, 0, 0, FW_BOLD, 0, 0, 0, ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, "Arial"); HGDIOBJ o = SelectObject(d, f);
+    SIZE z; z.cx = z.cy = 0; GetTextExtentPoint32A(d, s.c_str(), (int)s.size(), &z); SelectObject(d, o); DeleteObject(f); ReleaseDC(NULL, d); return (int)z.cx;
+}
+void BpWin::paint(const std::vector<swc::Prim>& P, const std::vector<OvMark>& M, int L, int T, int R, int B, unsigned bg, int px) {
+    if (!on || !w) return; int x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = -(1 << 30); const auto add = [&](int a, int b, int c, int d) { x0 = std::min(x0, std::min(a, c)); y0 = std::min(y0, std::min(b, d)); x1 = std::max(x1, std::max(a, c)); y1 = std::max(y1, std::max(b, d)); };
+    for (const swc::Prim& p : P) add(p.x0, p.y0, p.x1, p.y1); for (const OvMark& m : M) add(m.x - m.r - 1, m.y - m.r - 1, m.x + m.r + 1, m.y + m.r + 1);
+    x0 = std::max(L, x0 - 2); y0 = std::max(T, y0 - 2); x1 = std::min(R, x1 + 3); y1 = std::min(B, y1 + 3); if (x1 <= x0 || y1 <= y0) { ShowWindow(w, SW_HIDE); return; }
+    const int W = x1 - x0, H = y1 - y0; HDC sc = GetDC(NULL); if (!sc) return;
+    if (!dc) dc = CreateCompatibleDC(sc);
+    if (W > cw || H > ch) { if (bmp) { SelectObject(dc, old); DeleteObject(bmp); bmp = NULL; } cw = std::max(cw, W + 64); ch = std::max(ch, H + 64); BITMAPINFO bi; std::memset(&bi, 0, sizeof bi); bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER); bi.bmiHeader.biWidth = cw; bi.bmiHeader.biHeight = -ch; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+        void* bv = NULL; bmp = CreateDIBSection(sc, &bi, DIB_RGB_COLORS, &bv, NULL, 0); bits = (unsigned*)bv; if (!bmp) { cw = ch = 0; ReleaseDC(NULL, sc); return; } old = (HBITMAP)SelectObject(dc, bmp); }
+    if (px != fpx || !fB) { if (fB) DeleteObject(fB); if (fP) DeleteObject(fP); fpx = px; fB = CreateFontA(-px, 0, 0, 0, FW_BOLD, 0, 0, 0, ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, "Arial"); fP = CreateFontA(-px, 0, 0, 0, FW_NORMAL, 0, 0, 0, ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, "Arial"); }
+    const COLORREF key = bptRef((bg & 0x00FFFFFFu) ^ 1u);   // see-through = the chart's ground one step off: the letters' soft edges blend into the chart
+    SetViewportOrgEx(dc, 0, 0, NULL); { RECT r; r.left = 0; r.top = 0; r.right = W; r.bottom = H; HBRUSH b = CreateSolidBrush(key); FillRect(dc, &r, b); DeleteObject(b); }
+    SetViewportOrgEx(dc, -x0, -y0, NULL); SetBkMode(dc, TRANSPARENT); const HGDIOBJ of = SelectObject(dc, fP);
+    const auto line = [&](int a, int b, int c, int d, unsigned col, int wd, bool dash) { HPEN n = CreatePen(dash ? PS_DASH : PS_SOLID, dash ? 1 : wd, bptRef(col)); HGDIOBJ o = SelectObject(dc, n); MoveToEx(dc, a, b, NULL); LineTo(dc, c, d); SelectObject(dc, o); DeleteObject(n); };
+    for (const swc::Prim& p : P) {
+        if (p.k == 0) { RECT r; r.left = std::max(L, std::min(p.x0, p.x1)); r.right = std::min(R, std::max(p.x0, p.x1)) + 1; r.top = std::max(T, std::min(p.y0, p.y1)); r.bottom = std::min(B, std::max(p.y0, p.y1)) + 1; if (r.right > r.left && r.bottom > r.top) { HBRUSH b = CreateSolidBrush(bptRef(p.col)); FillRect(dc, &r, b); DeleteObject(b); } }
+        else if (p.k == 2) line(p.x0, p.y0, p.x1, p.y1, p.col, p.thin ? 1 : 2, p.dash);
+        else if (p.k == 1) { SelectObject(dc, p.plain ? fP : fB); SetTextColor(dc, bptRef(p.col)); RECT r; r.left = p.x0; r.top = p.y0; r.right = p.x1 + 1; r.bottom = p.y1; DrawTextA(dc, p.s.c_str(), (int)p.s.size(), &r, DT_SINGLELINE | DT_VCENTER | DT_NOCLIP | DT_NOPREFIX | (p.ctr ? DT_CENTER : DT_LEFT)); } }
+    for (const OvMark& m : M) { HBRUSH b = CreateSolidBrush(bptRef(m.hot ? 0x0022D3EE : 0x00FFFFFF)); HPEN n = CreatePen(PS_SOLID, 1, RGB(1, 1, 1)); HGDIOBJ o1 = SelectObject(dc, b), o2 = SelectObject(dc, n); Rectangle(dc, m.x - m.r, m.y - m.r, m.x + m.r + 1, m.y + m.r + 1); SelectObject(dc, o1); SelectObject(dc, o2); DeleteObject(b); DeleteObject(n); }
+    SelectObject(dc, of); SetViewportOrgEx(dc, 0, 0, NULL); GdiFlush();
+    POINT d; d.x = ox + x0; d.y = oy + y0; SIZE z; z.cx = W; z.cy = H; POINT s0; s0.x = s0.y = 0; 
+    if (bits) { const unsigned kv = (bg & 0x00FFFFFFu) ^ 1u; for (int y = 0; y < H; ++y) { unsigned* q = bits + (size_t)y * cw; for (int x = 0; x < W; ++x) { const unsigned c = q[x] & 0x00FFFFFFu; q[x] = c == kv ? 0u : (c | 0xFF000000u); } } }   // what nothing was drawn on is see-through, the rest solid
+    BLENDFUNCTION bf; bf.BlendOp = AC_SRC_OVER; bf.BlendFlags = 0; bf.SourceConstantAlpha = 255; bf.AlphaFormat = AC_SRC_ALPHA; UpdateLayeredWindow(w, sc, &d, &z, dc, &s0, 0, &bf, ULW_ALPHA); ReleaseDC(NULL, sc);
+    const HWND top = GetWindow(w, GW_OWNER), pv = top ? GetWindow(top, GW_HWNDPREV) : NULL; const bool vis = IsWindowVisible(w) != 0;   // shown just over IRT's window, not over other programs'
+#if defined(BPT_TEST_RAISE)
+    (void)pv; (void)vis; SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);   // the test's screen loses the order of owned windows
+#else
+    if (!vis || pv != w) SetWindowPos(w, pv && pv != w ? pv : HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+#endif
+}
+bool BpWin::chartVisible() const { return chart && IsWindow(chart) && IsWindowVisible(chart); }
+bool BpWin::cursorOnIt() const { POINT c; if (!GetCursorPos(&c)) return false; const HWND h = WindowFromPoint(c); return h == w || h == chart; }
+void BpWin::hold(bool h) { if (!w) return; if (h) SetCapture(w); else if (GetCapture() == w) ReleaseCapture(); }
+void BpWin::hide() { if (w) ShowWindow(w, SW_HIDE); }
+void BpWin::close() {
+    on = false; const HWND h = w; w = NULL; chart = NULL; if (h) { SetWindowLongPtrA(h, GWLP_USERDATA, 0); KillTimer(h, 1); DestroyWindow(h); } if (reg) { UnregisterClassA(cls, inst); reg = false; }
+    if (bmp) { SelectObject(dc, old); DeleteObject(bmp); bmp = NULL; bits = NULL; } if (dc) { DeleteDC(dc); dc = NULL; } if (fB) { DeleteObject(fB); fB = NULL; } if (fP) { DeleteObject(fP); fP = NULL; } cw = ch = fpx = 0;
+}
+#else
+bool BpWin::open(BPState*, int ox_, int oy_) { if (!allow()) return false; ox = ox_; oy = oy_; on = true; return true; }
+int BpWin::textW(const std::string& s, int) { return (int)s.size() * 6; }
+void BpWin::paint(const std::vector<swc::Prim>& P_, const std::vector<OvMark>& M_, int, int, int, int, unsigned, int) { P = P_; M = M_; ++paints; }
+bool BpWin::chartVisible() const { return true; } bool BpWin::cursorOnIt() const { return true; } void BpWin::hold(bool) {} void BpWin::hide() {} void BpWin::close() { on = false; P.clear(); M.clear(); }
+#endif
 
 int BlockProfile::mouse(RTX_EVENT* ev) {
     if (!ev) return RTX_FAIL;
@@ -445,7 +643,7 @@ int BlockProfile::mouse(RTX_EVENT* ev) {
             if (okPt(a) && okPt(b) && a.iBarNumber != b.iBarNumber) {
                 bpt::Tool t; t.t1 = S->T[(size_t)a.iBarNumber]; t.t2 = S->T[(size_t)b.iBarNumber]; t.p1 = snap(a.price); t.p2 = snap(b.price); anchor(t);
                 if (std::fabs(t.p2 - t.p1) >= S->tick * 2) {
-                    bpt::addTool(S->tools, t, (long long)std::max(60, S->spb));   // (1.0.3)
+                    ovDrop(*S); bpt::addTool(S->tools, t, (long long)std::max(60, S->spb));   // (1.0.3)
                     if (S->spb >= 10800) bpt::oneOnly(S->tools);   // (1.2.1) 3-hour+: a new drawing replaces the old one
                     S->cache.clear(); save(*S); profiles(*S); invalidateChart(false); }
             }
@@ -460,8 +658,14 @@ int BlockProfile::mouse(RTX_EVENT* ev) {
             logEvent(*S, ev, x, y, "drag");
             const bpt::Tool o = S->tools[(size_t)g.k]; const int i1 = bpt::barAtOrBefore(S->T, o.t1), i2 = bpt::barAtOrBefore(S->T, o.t2);
             bpt::Tool t = bpt::dragged(o, g.w, S->T, i1, i2, a.iBarNumber, a.price, b.iBarNumber, b.price, S->tick); anchor(t);
-            if (t.t1 != t.t2 && std::fabs(t.p2 - t.p1) >= S->tick * 2) { S->tools[(size_t)g.k] = t; S->cache.clear(); save(*S); profiles(*S); invalidateChart(false); }
+            if (t.t1 != t.t2 && std::fabs(t.p2 - t.p1) >= S->tick * 2) { ovDrop(*S); S->tools[(size_t)g.k] = t; S->cache.clear(); save(*S); profiles(*S); invalidateChart(false); }
             return RTX_OK;
+        }
+        // (1.6.0) near a point, no button: its profile goes to the tool's own window, which takes the press; away from it: back to IRT's picture
+        if ((ev->type == E_MOUSE_MOVE || ev->type == E_MOUSE_HOVER) && !S->drag) {
+            const int k = ovNear(*S, ev->v.mouse.h, ev->v.mouse.v, NEAR_IN);
+            if (k >= 0 && !bptLeftDown()) { if (k != S->hov) hover(*S, k); } else if (k < 0 && S->hov >= 0) unhover(*S);
+            ovWatch(*S); return RTX_FAIL;   // IRT's too
         }
         // 3. a press on a handle: Shift = delete the tool; else (1.2.2) GRAB it - IRT sends no drag of its own (one E_DRAG_DROP in the whole
         //    log, 07:45), so the move is ours: the handle follows the mouse (E_MOUSE_MOVE) and lands where the button goes up (E_MOUSE_UP)
@@ -473,14 +677,14 @@ int BlockProfile::mouse(RTX_EVENT* ev) {
             if (g.k < 0 || g.k >= (int)S->tools.size()) return RTX_FAIL;
             if (bptShift() || ev->v.drawtool.shift) {
                 logEvent(*S, ev, x, y, "delete"); endDrag(*S, false, false);
-                S->tools.erase(S->tools.begin() + g.k); S->cache.clear(); save(*S); invalidateChart(false); return RTX_OK; }
+                ovDrop(*S); S->tools.erase(S->tools.begin() + g.k); S->cache.clear(); save(*S); invalidateChart(false); return RTX_OK; }
             if (ev->v.drawtool.sFlags & BPT_RIGHT) return RTX_OK;   // (1.5.0) the right button never grabs
             logEvent(*S, ev, x, y, "grab");
             S->drag = true; S->dk = g.k; S->dw = g.w; S->dBar0 = p.iBarNumber; S->dPx0 = p.price; S->dOrig = S->tools[(size_t)g.k];
             S->dI1 = bpt::barAtOrBefore(S->T, S->dOrig.t1); S->dI2 = bpt::barAtOrBefore(S->T, S->dOrig.t2);
             {   int sx = 0, sy = 0; const int slack = 12 + (S->xs.size() > 1 ? std::abs(S->xs[1] - S->xs[0]) : 0);   // (1.5.0) no move seen yet, or the chart window moved since: the pressed point gives the offset
                 if (pc::cursorPos(sx, sy) && (!S->offOk || std::abs(sx - S->offX - x) > slack || std::abs(sy - S->offY - y) > slack)) { S->offX = sx - x; S->offY = sy - y; S->offOk = true; } }
-            dragStart(*S);
+            dragStart(*S); if (S->hov != g.k) hover(*S, g.k); S->own = false;   // (1.6.0) IRT had the press (no move came before it): the moves are IRT's, the picture is ours
             return RTX_OK;   // ours: IRT does not pan the chart for it
         }
         // 4. (1.2.2) while a handle is held: follow the mouse; let go: the tool lands there (saved, profile rebuilt)
@@ -490,14 +694,14 @@ int BlockProfile::mouse(RTX_EVENT* ev) {
             //  mouse x against the candles of the last draw; IRT's bar only when the x map is missing)
             long bar = barAtX(*S, (int)ev->v.mouse.h); if (bar < 0) bar = ev->v.mouse.bar;
             const double px = (double)ev->v.mouse.price;   // the price follows the mouse correctly (log)
-            if (S->dk < 0 || S->dk >= (int)S->tools.size()) { S->drag = false; dragTimer(*S, false); return RTX_FAIL; }
-            if (ev->type == E_MOUSE_MOVE) { ++S->nMove; if (moveTo(*S, ev->v.mouse.h, ev->v.mouse.v, true)) invalidateChart(false); return RTX_OK; }   // (1.5.0) the profile with it, not only the point
+            if (S->dk < 0 || S->dk >= (int)S->tools.size()) { S->drag = false; return RTX_FAIL; }
+            if (ev->type == E_MOUSE_MOVE) { ++S->nMove; if (moveTo(*S, ev->v.mouse.h, ev->v.mouse.v, true)) { ovRender(*S); invalidateChart(false); } return RTX_OK; }   // (1.5.0) the profile with it, not only the point
             if (bar >= 0 && bar < n && std::isfinite(px) && px > 0) {
                 bpt::Tool t = bpt::dragged(S->dOrig, S->dw, S->T, S->dI1, S->dI2, S->dBar0, S->dPx0, (int)bar, px, S->tick); anchor(t);
                 if (t.t1 != t.t2 && std::fabs(t.p2 - t.p1) >= S->tick * 2) S->tools[(size_t)S->dk] = t; }
             if (ev->type == E_MOUSE_UP) { { char u[160]; std::snprintf(u, sizeof u, "drop (moves %ld timer %ld draws %ld rebuilt %ld, longest %.1f ms)", S->nMove, S->nTimer, S->nDraw, S->nBuild, S->msBuild); logEvent(*S, ev, ev->v.mouse.h, ev->v.mouse.v, u); }
                 if (S->spb >= 10800) { const bpt::Tool keep = S->tools[(size_t)S->dk]; S->tools.assign(1, keep); }   // 3-hour+: the one tool
-                S->cache.clear(); endDrag(*S, true, false); profiles(*S); }
+                S->cache.clear(); endDrag(*S, true, false); profiles(*S); if (S->hov >= (int)S->tools.size()) S->hov = S->tools.empty() ? -1 : 0; ovRender(*S); }
             invalidateChart(false); return RTX_OK;
         }
     } catch (...) {}
@@ -508,7 +712,8 @@ int BlockProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
     BPState* S = slot_.get(this, false);
     if (!S || !S->keyed || S->T.size() < 3) return RTX_OK;   // draw never reads bars
     try {
-        if (S->drag && !bptLeftDown()) endDrag(*S, true, false);   // (1.0.1) no invalidate from inside draw
+        if (S->drag && !S->own && !bptLeftDown()) endDrag(*S, true, false);   // (1.0.1) no invalidate from inside draw
+        ++S->drawN; ovSane(*S); if (S->wantUnhover && !S->drag) { S->wantUnhover = false; S->hov = -1; S->ovClose = S->win.on; S->ovDraw = S->drawN - 1; S->ovCloseMs = bptMs(); }   // (1.6.0) this draw shows it again
         if (S->drag) ++S->nDraw;
         const long n = getBarCount(); if (n < 3) return RTX_OK;
         int vs = 0, ve = (int)n - 1; if (getVisibleBars(&vs, &ve) != RTX_OK) { vs = 0; ve = (int)n - 1; }
@@ -527,12 +732,14 @@ int BlockProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         S->first = vs; S->xs.clear(); for (int j = vs; j <= ve && j < (int)n; ++j) S->xs.push_back((int)std::lround(v.X(j)));
         { const double c = S->D.B.empty() ? 0 : S->D.B.back().c; S->q0 = c; S->q1 = c + 200 * S->tick; S->y0 = v.Y(S->q0); S->y1 = v.Y(S->q1); S->ymap = S->y1 != S->y0 && c > 0; }
         const int L = pane.left, T = pane.top, R = pane.right, Bt = pane.bottom;
-        if (S->drag) follow(*S, false);   // (1.5.0) this redraw shows the point under the mouse now
+        if (S->drag && !S->own) follow(*S, false);   // (1.5.0) this redraw shows the point under the mouse now
         S->hand.assign(S->tools.size(), bpt::Hand());
         try { lpStep(*S); } catch (...) {}   // (1.3.0) a quiet chart: from draw too
         std::vector<swc::Prim> placed;   // (1.3.0) every profile's texts and POC lines: the LPoc labels keep clear of them
         int xl = -32000; if (S->spb == 180) for (const char* k : { "LRA_OPC_", "LRA_OWC_" }) { std::string q; bb::Rect o; if (bb::bbGet(bb::key(k, S->sym, S->spb, S->chart), q) && !q.empty() && bb::decBanner(q, -1, o) && o.r > o.l && o.b > o.t && o.l <= std::max(xl, L) + 40) xl = std::max(xl, o.r + 1); }   // right of the Options Profile's columns
         const int xr = ve < (int)n - 1 ? std::min(R, (int)std::lround(v.X(ve)) + v.bw / 2 + 1) : R;   // (1.4.1 review) scrolled back: up to the last candle on the screen, as Price Wave
+        S->vw.l = L; S->vw.t = T; S->vw.r = R; S->vw.b = Bt; S->vw.first = vs; S->vw.last = ve; S->vw.bw = v.bw; S->vw.lastX = v.lastX; S->vw.xl = xl; S->vw.xr = xr; S->vw.htf = v.htf; S->vw.ok = true; S->bg = (unsigned)getBackgroundColor();   // (1.6.0) for the tool's own window
+        if (S->fontPx <= 0 && S->win.on) { setFont(fb); const std::string s = "0123456789% POC 3610.25 x"; const int w0 = (int)getTextWidth(s.c_str(), -1); int bd = 1 << 30; for (int px = 9; px <= 26; ++px) { const int d = std::abs(S->win.textW(s, px) - w0); if (d < bd) { bd = d; S->fontPx = px; } } }   // its letters as wide as IRT's
         const auto paint = [&](const std::vector<swc::Prim>& P) {
                 for (swc::Prim p : P) {
                     if (p.k == 2 && !p.thin && p.y0 == p.y1 && !swc::clipX(p, xl, 32000)) continue; if (p.k == 1 && p.x0 < xl && (p.s.find("POC") != std::string::npos || p.s.find("Poc") != std::string::npos)) continue;   // the POC / LPoc lines and labels: never under those columns
@@ -553,20 +760,23 @@ int BlockProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                 if (tx > L && tx + 60 < R && ty > T && ty + 14 < Bt) { setFont(fp); setTextColor((COLOR)0x009CA3AF); RCT r; r.set(bptC(tx), bptC(ty), bptC(tx + 60), bptC(ty + 14)); r.drawText("no VAP", false, false); } }
             if (k < S->cache.size() && S->cache[k].P.ok && (bpt::sameTool(S->cache[k].t, t) || (S->drag && (int)k == S->dk))) {   // (1.5.0) held and its candles still loading: the last one stays
                 const std::vector<swc::Prim> P = swc::wavePocLayout(S->cache[k].P, v, S->tick);
-                paint(P); placed.insert(placed.end(), P.begin(), P.end()); }
+                if (!((int)k == S->hov && S->win.on)) paint(P); placed.insert(placed.end(), P.begin(), P.end()); }
             // the tool's line and its three handles (white): point 1, point 2, the middle
+            const bool ours = (int)k == S->hov && S->win.on;   // (1.6.0) shown by the tool's own window
             const int ax = (int)std::lround(v.X(i1)), ay = (int)std::lround(v.Y(t.p1)), bx = (int)std::lround(v.X(i2)), by = (int)std::lround(v.Y(t.p2));
             auto in = [&](int x, int y) { return x >= L && x <= R && y >= T && y <= Bt; };   // (1.0.1 review) never paint over another pane
             if (!in(ax, ay) && !in(bx, by)) continue;
-            setPen((COLOR)0x00E5E7EB, 1, P_DASH); { PNT a; a.h = bptC(ax); a.v = bptC(ay); a.setDrawPosition(); PNT b; b.h = bptC(bx); b.v = bptC(by); b.drawLineTo(); }
+            if (!ours) { setPen((COLOR)0x00E5E7EB, 1, P_DASH); { PNT a; a.h = bptC(ax); a.v = bptC(ay); a.setDrawPosition(); PNT b; b.h = bptC(bx); b.v = bptC(by); b.drawLineTo(); }
             auto box = [&](int x, int y, int r) { setPen((COLOR)0x00000000, 1, P_SOLID); RCT q; q.set(bptC(x - r), bptC(y - r), bptC(x + r + 1), bptC(y + r + 1)); q.draw(0, (COLOR)0x00000000, (COLOR)0x00FFFFFF, DRAW_OPAQUE, PAT_SOLID); };
-            if (in(ax, ay)) box(ax, ay, 4); if (in(bx, by)) box(bx, by, 4); if (in((ax + bx) / 2, (ay + by) / 2)) box((ax + bx) / 2, (ay + by) / 2, 3);
+            if (in(ax, ay)) box(ax, ay, 4); if (in(bx, by)) box(bx, by, 4); if (in((ax + bx) / 2, (ay + by) / 2)) box((ax + bx) / 2, (ay + by) / 2, 3); }
             bpt::Hand& hd = S->hand[k]; hd.ok = true; hd.a.x = ax; hd.a.y = ay; hd.b.x = bx; hd.b.y = by; hd.m.x = (ax + bx) / 2; hd.m.y = (ay + by) / 2; }
         // (1.3.0) the LPoc lines, over the profiles
-        swc::WpList LL; for (size_t k = S->tools.size(); k-- > 0;) if (k < S->cache.size() && S->cache[k].P.ok && S->cache[k].P.lpPx > 0 && bpt::sameTool(S->cache[k].t, S->tools[k])) LL.push_back(&S->cache[k].P);
+        S->othersPlaced = placed; const int skip = S->win.on ? S->hov : -1;   // (1.6.0)
+        swc::WpList LL; for (size_t k = S->tools.size(); k-- > 0;) if ((int)k != skip && k < S->cache.size() && S->cache[k].P.ok && S->cache[k].P.lpPx > 0 && bpt::sameTool(S->cache[k].t, S->tools[k])) LL.push_back(&S->cache[k].P);
         if (!LL.empty()) { const std::vector<swc::Prim> Lq = swc::lpocLayoutAll(LL, v, S->tick, placed); paint(Lq); placed.insert(placed.end(), Lq.begin(), Lq.end()); }
-        LL.clear(); for (size_t k = S->tools.size(); k-- > 0;) if (k < S->cache.size() && S->cache[k].P.ok && (S->cache[k].P.tg[0].px > 0 || S->cache[k].P.tg[1].px > 0) && bpt::sameTool(S->cache[k].t, S->tools[k])) LL.push_back(&S->cache[k].P);
+        LL.clear(); for (size_t k = S->tools.size(); k-- > 0;) if ((int)k != skip && k < S->cache.size() && S->cache[k].P.ok && (S->cache[k].P.tg[0].px > 0 || S->cache[k].P.tg[1].px > 0) && bpt::sameTool(S->cache[k].t, S->tools[k])) LL.push_back(&S->cache[k].P);
         if (!LL.empty()) paint(swc::tgtLayoutAll(LL, v, S->tick, placed, xl));   // (1.4.0) the targets
+        S->lastDrawMs = bptMs(); if (S->win.on && S->hov >= 0) ovRender(*S);   // (1.6.0) the chart moved or a new reading: its picture with it
     } catch (...) {}
     return RTX_OK;
 }
@@ -576,6 +786,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE | DRAWING_TOOL);
     p->setDescription("LRA Block Profile - a drawing tool: drag from point 1 to point 2; 12 boxes of the volume traded between the two prices, green / red at 1.5x+ the average box, cyan at a 1.9x+ jump, P with its line, and on a 3-minute chart the LPoc (the most big orders resting past the 50%) with its purple line and the targets T1 / T2 (the most big orders resting past point 2, up to 1.27 and 1.68 of the move) in blue. Drag a handle to move a point, Shift+click a handle to delete. Add once to the price pane.");
-    p->setVersion("1.5.0");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
+    p->setVersion("1.6.0");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
     return p;
 }

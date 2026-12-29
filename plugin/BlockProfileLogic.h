@@ -21,7 +21,8 @@
 
 namespace bpt {
 
-static const char* const VERSION = "1.5.0";   // 1.5.0 (Rassul 2026-12-28 16:46 CT): host only - the profile is rebuilt while a point is moved
+static const char* const VERSION = "1.6.0";   // 1.6.0 (Rassul 2026-12-28 18:01 CT): host only - the point under the mouse is held by the tool's own window
+// was VERSION = "1.5.0";   // 1.5.0 (Rassul 2026-12-28 16:46 CT): host only - the profile is rebuilt while a point is moved
 // was VERSION = "1.4.2";   // 1.2.3 (2026-12-09 10:12 CT): host only - a dragged handle takes the candle under the mouse x
 // was VERSION = "1.2.2";   // 1.2.2 (19:16 CT): host only - handles grabbed on the press, moved with the mouse, dropped on the release.
 // was VERSION = "1.2.1";   // 1.2.1 (2026-12-08 19:05 CT, Rassul "it drew multiple", 3-hour ES screenshot: the profiles of 12-04 and earlier and their P lines 7409 / 7330 / 6942.25 still on the chart): on a 3-hour+ chart only the LATEST drawing is kept (oneOnly); the 3-minute chart unchanged.
