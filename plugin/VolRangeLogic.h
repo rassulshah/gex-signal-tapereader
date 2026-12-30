@@ -28,7 +28,8 @@
 
 namespace vrr {
 
-static const char* const VERSION = "1.38.0";   // 1.38.0 (Rassul 2026-12-27 21:32 CT "then lets add above a mid range close"): RangeRLogic 1.9.0 - a coloured bar closes past the middle of its candle; (21:35 CT "update from VolTh to VolInc and Thrust to the ratio we use , so both reflect the strips at the bottom of their pane") the box's first row = the strip's own number: VolInc = volume / the candle before's, Thrust = range / ATR 8 of the candle before
+static const char* const VERSION = "1.39.0";   // 1.39.0 (Rassul 2026-12-30 07:32 CT "only color the strip values for range and volume that are pivot related so i can see which ones may be creating the reversal", 07:34 "if it is a green bar, it needs to have its low below the high of dnpivot"): Engine::stripPivot; every other number is grey
+// was static const char* const VERSION = "1.38.0";   // 1.38.0 (Rassul 2026-12-27 21:32 CT "then lets add above a mid range close"): RangeRLogic 1.9.0 - a coloured bar closes past the middle of its candle; (21:35 CT "update from VolTh to VolInc and Thrust to the ratio we use , so both reflect the strips at the bottom of their pane") the box's first row = the strip's own number: VolInc = volume / the candle before's, Thrust = range / ATR 8 of the candle before
 // was static const char* const VERSION = "1.37.0";   // 1.37.0 (Rassul 2026-12-27 10:23 CT "the strips are on top but i want to move them to the bottom") the strip along the bottom of the Volume and the Range pane, the bars stand on it
 // was static const char* const VERSION = "1.36.0";   // 1.36.0 (Rassul 2026-12-26 12:13 CT "remove any painted trigger code, remove the blue dot or any dot code", "we have our trigger already so we dont need any other trigger"): no dot on a bar any more, code and all (the Rly / Cob gate, the Price Wave Rev list, the thrust dots of the price chart's file)
 // was static const char* const VERSION = "1.35.0";   // (1.35.0, Rassul 2026-12-26 11:19 - 11:20 CT) RangeRLogic 1.8.0: a bar whose POC is not loaded is not coloured
@@ -260,7 +261,7 @@ struct Engine : rgr::State {   // (1.27.3) the R state (A3, A8, pUp, pDn, rv, th
     int arAt(int i) const { if (i < 0 || i >= (int)T.size()) return 0; const auto w = wyAr.find(T[(size_t)i]); return w != wyAr.end() ? w->second : 0; }   // (1.11.0) the AR on closed bar i - the Range pane only (BRMax 10+ made it)
     void reset() { Oo.clear(); Vol.clear(); V.clear(); G.clear(); T.clear(); S.clear(); PR.clear(); ATR.clear(); LT.clear(); prevC = NAN; trSum = 0;
         Hh.clear(); Ll.clear(); Cc.clear(); lvC.clear(); lvD.clear(); htf.clear(); hw.reset(); hsn = hsr::Snap(); lvDone = 0; lvLast.clear(); cbAt.clear(); srAt.clear(); ctAt.clear(); cobN = -1;
-        resetR(); sv.clear(); svp.clear(); svx.clear(); svd = 0; svS = 0; svE = 0; svN = 0; }   // (1.27.3); (1.28.0) the stop-run bars   // (1.27.0)
+        resetR(); pvU.clear(); pvD.clear(); sv.clear(); svp.clear(); svx.clear(); svd = 0; svS = 0; svE = 0; svN = 0; }   // (1.27.3); (1.28.0) the stop-run bars   // (1.27.0)
     bool deadBar(int i) const { return Hh[(size_t)i] == 0 && Ll[(size_t)i] == 0 && Cc[(size_t)i] == 0; }
     // (1.10.0) the pane's own ZigZag pivot rule (zigStep, 1.3.0: a confirmed pivot bar, or the bar before, biggest in 20+ of all bars OR of its own colour) is gone:
     // Cx comes from the price chart's file (cxAt), whose rule is the biggest volume of ALL the 20 candles before (LevelMarks.h)
@@ -390,7 +391,25 @@ struct Engine : rgr::State {   // (1.27.3) the R state (A3, A8, pUp, pDn, rv, th
         for (int k = std::max(0, p - SRV_BACK); k <= p; ++k) { if (deadBar(k) || sv[(size_t)k] || (k != p && svp[(size_t)k] == -side) || S[(size_t)k].mx() < SRV_MIN) continue;
             if (best < 0 || Vol[(size_t)k] >= Vol[(size_t)best]) best = k; }
         if (best >= 0) { sv[(size_t)best] = (signed char)side; ++svN; } }
+    // (1.39.0) the Volume pane's latest down / up pivot candle as it stood at each candle's close (-1 none), from the ZigZag below: the same as the Range pane's pUp / pDn (RangeRLogic.h)
+    std::vector<int> pvU, pvD;
     void srvAdd(bool dead) {
+        if (mode == VOL) { pvU.push_back(pvU.empty() ? -1 : pvU.back()); pvD.push_back(pvD.empty() ? -1 : pvD.back()); }   // a dead candle keeps the pivots before it
+        srvStep(dead);
+        if (mode == VOL && !dead && svd != 0) { pvU.back() = svx[(size_t)(svd > 0 ? svS : svE)]; pvD.back() = svx[(size_t)(svd < 0 ? svS : svE)]; } }
+    // (1.39.0) IS CANDLE i PIVOT RELATED (i == n: the forming candle f)? A green candle whose low is under the high of the latest DOWN pivot candle, a red candle whose high is over the low of the latest UP
+    // pivot candle - the pivot as it stood at the candle's close (never repainted), the candle itself when it is the pivot. +1 / -1 = the box's colour, 0 = no box (also a candle that closes where it opened)
+    int stripPivot(int i, const Bar* f) const {
+        const int n = (int)V.size(); const bool fm = i == n; if (i < 0 || i > n || (fm && !f) || (!fm && deadBar(i))) return 0;
+        const double o = fm ? f->o : Oo[(size_t)i], c = fm ? f->c : Cc[(size_t)i], h = fm ? f->h : Hh[(size_t)i], l = fm ? f->l : Ll[(size_t)i]; const int d = c > o ? 1 : c < o ? -1 : 0; if (!d) return 0;
+        if (fm) {   // the forming candle that turns the leg as it stands (3-bar rule) is itself the pivot, as it will be at its close
+            const std::vector<int>& X = mode == VOL ? svx : zx; const int z = mode == VOL ? svd : zd, e = mode == VOL ? svE : zExt, J = (int)X.size();
+            if (z == d && J >= rgr::ZZ_REV && e >= 0 && e < J && !(d > 0 ? h > Hh[(size_t)X[(size_t)e]] : l < Ll[(size_t)X[(size_t)e]])) { bool t = true;
+                for (int q = 1; q <= rgr::ZZ_REV && t; ++q) { const size_t y = (size_t)X[(size_t)(J - q)]; t = d > 0 ? l < Ll[y] : h > Hh[y]; } if (t) return d; } }
+        const std::vector<int>& P = mode == VOL ? (d > 0 ? pvU : pvD) : (d > 0 ? pUp : pDn); const size_t k = (size_t)(fm ? n - 1 : i); if (k >= P.size()) return 0;
+        const int p = P[k]; if (p < 0 || p >= n) return 0;
+        return (d > 0 ? l < Hh[(size_t)p] : h > Ll[(size_t)p]) ? d : 0; }
+    void srvStep(bool dead) {
         sv.push_back(0); svp.push_back(0); if (mode != VOL || dead) return;
         const int i = (int)V.size() - 1; svx.push_back(i); const int j = (int)svx.size() - 1;
         auto H = [&](int k) { return Hh[(size_t)svx[(size_t)k]]; }; auto L = [&](int k) { return Ll[(size_t)svx[(size_t)k]]; };
@@ -467,7 +486,7 @@ struct Prim { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string 
 static const unsigned C_GREY = 0x006B6B6B;
 static const unsigned C_UP = 0x0022C55E, C_DN = 0x00EF4444, C_TXT = 0x00FFFFFF, C_BOXBG = 0x000D0D0D, C_BOXLN = 0x00888888;   // 0x00RRGGBB
 static const int BOX_W = 92, BOX_PAD = 3;
-// (1.32.0) the strip: one number a bar with one decimal, a box in the candle's colour from STRIP_BOX up (as printed), white from 1.0, grey under it
+// (1.32.0) the strip: one number a bar with one decimal, a box in the candle's colour from STRIP_BOX up (as printed); (1.39.0) the box only on a pivot related candle, every other number grey (was: white from 1.0, grey under it)
 static const int STRIP_H = 14; static const double STRIP_BOX = rgr::BOX_X; static const unsigned C_STRIP_LO = 0x007A8494, C_STRIP_ON = 0x00000000;
 inline double stripPrinted(double r) { return rgr::printed(r); }   // (1.33.0) RangeRLogic.h: the trigger reads the same printed number
 inline std::string stripText(double r) { char b[16]; const double q = stripPrinted(r); std::snprintf(b, sizeof b, q < 9.95 ? "%.1f" : "%.0f", q); return b; }
@@ -555,17 +574,17 @@ inline std::vector<Prim> layout(const Engine& E, const View& v, const Bar* form,
         auto wOf = [&](const std::string& q, int fs) { return v.stripW ? v.stripW(q, fs) : (int)q.size() * (fs - 2); };
         const double pitch = z > a ? (v.X(z) - v.X(a)) / (z - a) : v.bw; const int w8 = wOf("0.0", 8), w7 = wOf("0.0", 7);
         const int fs = pitch >= w8 + 2 ? 8 : 7, w3 = fs == 8 ? w8 : w7, w2 = wOf("00", fs); const bool all = pitch >= w8 + 2 || pitch >= w7 + 2;
-        struct Cell { int i, l, r, x0, x1; double q; std::string s; }; std::vector<Cell> C;
-        for (int i = a; i <= z; ++i) { const double r = E.stripAt(i, form); if (!std::isfinite(r)) continue; Cell c; c.i = i; c.q = stripPrinted(r); if (!all && c.q < STRIP_BOX - 1e-9) continue; c.s = stripText(r);
+        struct Cell { int i, l, r, x0, x1; double q; int bx; std::string s; }; std::vector<Cell> C;
+        for (int i = a; i <= z; ++i) { const double r = E.stripAt(i, form); if (!std::isfinite(r)) continue; Cell c; c.i = i; c.q = stripPrinted(r); c.bx = c.q >= STRIP_BOX - 1e-9 ? E.stripPivot(i, form) : 0; if (!all && !c.bx) continue; c.s = stripText(r);
             const double x = v.X(i); const int w = c.s.size() == 3 ? w3 : w2, bw = all ? std::max(w, (int)pitch - 1) : w + 2; c.l = (int)std::lround(x - bw / 2.0); c.r = c.l + bw - 1; c.x0 = c.l + (bw - w) / 2; c.x1 = c.x0 + w;   // a pixel at least between two boxes
             if (c.l < v.l || c.r > v.r || c.x1 > v.r || (lbox && c.r > bxL - 1)) continue;
             C.push_back(c); }
         std::vector<char> on(C.size(), 1);
         if (!all) { std::vector<size_t> o(C.size()); for (size_t k = 0; k < o.size(); ++k) o[k] = k; std::stable_sort(o.begin(), o.end(), [&](size_t p, size_t q) { return C[p].q > C[q].q; }); std::fill(on.begin(), on.end(), 0);
             for (size_t k : o) { bool ok = true; for (size_t j = k; ok && j-- > 0 && C[j].r >= C[k].l - 1;) if (on[j]) ok = false; for (size_t j = k + 1; ok && j < C.size() && C[j].l <= C[k].r + 1; ++j) if (on[j]) ok = false; on[k] = ok; } }
-        for (size_t k = 0; k < C.size(); ++k) { if (!on[k]) continue; const Cell& c = C[k]; const bool bx = c.q >= STRIP_BOX - 1e-9, g = c.i < n ? E.G[(size_t)c.i] != 0 : form->c >= form->o;
+        for (size_t k = 0; k < C.size(); ++k) { if (!on[k]) continue; const Cell& c = C[k]; const bool bx = c.bx != 0, g = c.bx > 0;   // (1.39.0) a box only on a pivot related candle
             if (bx) { Prim f; f.fill = true; f.x0 = c.l; f.x1 = c.r; f.y0 = st + 1; f.y1 = st + STRIP_H - 2; f.col = g ? C_UP : C_DN; P.push_back(f); }
-            Prim t; t.text = c.s; t.fs = fs; t.ctr = true; t.bold = bx; t.col = bx ? C_STRIP_ON : c.q >= 1.0 - 1e-9 ? C_TXT : C_STRIP_LO; t.x0 = c.x0; t.x1 = c.x1; t.y0 = st; t.y1 = st + STRIP_H - 1;   /* (1.33.1) IRT draws the 8 px digits from 3 px under the top of the rectangle (measured): 2 px over and under them in the 12 px box */ P.push_back(t); }
+            Prim t; t.text = c.s; t.fs = fs; t.ctr = true; t.bold = bx; t.col = bx ? C_STRIP_ON : C_STRIP_LO; t.x0 = c.x0; t.x1 = c.x1; t.y0 = st; t.y1 = st + STRIP_H - 1;   /* (1.33.1) IRT draws the 8 px digits from 3 px under the top of the rectangle (measured): 2 px over and under them in the 12 px box */ P.push_back(t); }
     }
     bool newRead = false;
     if (v.readX >= 0 && n > 0 && (int)E.Oo.size() == n && (int)E.Vol.size() == n) {
@@ -687,8 +706,8 @@ inline std::string statusText(const Engine& E, const std::string& mkt, const std
         "\nRULES,count of bars in a row before the bar with a smaller value (all bars / same colour); Max = the larger; cap 99+; number on closed bars with Max >= " + std::to_string(SHOW_MIN) + "; box = the last closed bar\n";
     const int n = (int)E.V.size(); int big = 0; for (const Stat& s : E.S) if (s.mx() >= SHOW_MIN) ++big;
     o += "NUMBERED," + std::to_string(big) + "\n";
-    { int bx = 0, all = 0; for (int i = std::max(1, n - 100); i < n; ++i) { const double r = E.stripAt(i, nullptr); if (!std::isfinite(r)) continue; ++all; if (stripPrinted(r) >= STRIP_BOX - 1e-9) ++bx; } const double r = E.stripAt(n - 1, nullptr);
-      o += std::string("STRIP,") + (vol ? "volume / the bar before's" : "range / ATR 8 of the bar before") + ",box from 1.2,last closed bar " + (std::isfinite(r) ? stripText(r) : std::string("-")) + ",boxed " + std::to_string(bx) + " of the last " + std::to_string(all) + "\n"; }
+    { int bx = 0, big12 = 0, all = 0; for (int i = std::max(1, n - 100); i < n; ++i) { const double r = E.stripAt(i, nullptr); if (!std::isfinite(r)) continue; ++all; if (stripPrinted(r) >= STRIP_BOX - 1e-9) { ++big12; if (E.stripPivot(i, nullptr)) ++bx; } } const double r = E.stripAt(n - 1, nullptr);
+      o += std::string("STRIP,") + (vol ? "volume / the bar before's" : "range / ATR 8 of the bar before") + ",box from 1.2 on a pivot related candle (1.39.0),last closed bar " + (std::isfinite(r) ? stripText(r) : std::string("-")) + ",boxed " + std::to_string(bx) + " (1.2+ " + std::to_string(big12) + ") of the last " + std::to_string(all) + "\n"; }
     if (E.hlOn) { int cnt[MK_CB + 1] = { 0 }; std::string last; int shown = 0;
         for (int i = n - 1; i >= 0; --i) { const Mk m = E.markOf(i); if (!m.code) continue; ++cnt[m.code]; if (m.code >= MK_P && shown < 8) { ++shown; last = "MARK," + std::to_string(E.T[(size_t)i]) + "," + std::to_string(i < (int)E.LT.size() ? E.LT[(size_t)i] : 0) + "," + mkText(m.code) + "," + (m.dir > 0 ? "G" : "R") + "\n" + last; } }
         o += "MARKS,1.3.0,CB " + std::to_string(cnt[MK_CB]) + ",SR " + std::to_string(cnt[MK_SR]) + ",Bk " + std::to_string(cnt[MK_BK]) + ",Sw " + std::to_string(cnt[MK_SW]) + ",Rev " + std::to_string(cnt[MK_REV]) + ",Ct " + std::to_string(cnt[MK_CT]) + ",P " + std::to_string(cnt[MK_P]) +
