@@ -120,7 +120,7 @@
 #ifndef OPF_RITHMIC
 #define OPF_RITHMIC 0   // (2.5.0, Rassul 2026-12-22 09:37 CT) 1 = the read from the Rithmic options stream + the IRT options feed (the tests; kept, off)
 #endif
-#define OPF_VERSION "3.23.2"   // (3.23.2, 2026-12-29 13:42 CT) the PS / CR ratio is always there (OptLeftLogic 1.13.2); (3.23.1, 2026-12-29, the independent reviews Rassul asked for 13:06 CT) no flicker of a strike's side while price sits on it; NQ: the ratios, dots and strike numbers row by row
+#define OPF_VERSION "3.24.0"   // (3.24.0, Rassul 2026-12-29 19:44 CT "should this be CR") OptLeftLogic 1.14.0: a strike changes sides only when a candle closes through it, as the Levels panel; was "3.23.2" (3.23.2, 2026-12-29 13:42 CT) the PS / CR ratio is always there (OptLeftLogic 1.13.2); (3.23.1, 2026-12-29, the independent reviews Rassul asked for 13:06 CT) no flicker of a strike's side while price sits on it; NQ: the ratios, dots and strike numbers row by row
 // was #define OPF_VERSION "3.23.0"   // (3.23.0, Rassul 2026-12-29 13:02 CT "ok but it thinkj a ratio would also help") the Net GEX column (OptGexLogic 1.7.0): "GEX" + the total of the strikes near price in the title; a strike of 2.0x the average or more has its ratio under its amount
 // was #define OPF_VERSION "3.22.0"   // (3.22.0, Rassul 2026-12-29 12:19 - 12:49 CT, mockup big_strike_selling) every strike has the ratio the PS / CR badges have (its puts at / under price, its calls over it, against the average strike of that side): gray, bold green / red from 2.0x; a dot where options are sold (the Day column's strikes, OptWriteLogic 3.7.0): green = puts, red = calls
 // was #define OPF_VERSION "3.21.1"   // (3.21.1, 2026-12-29, the review) a chart too narrow for the columns: their rectangles leave the board; a Signal badge goes on time without a price change
@@ -862,11 +862,11 @@ void OptionsProfile::status(OPState& S, long long nowMs)
 // (3.17.1) the numbers behind the bars, the badges and the zone, from the wave / price / grid now in S (only when one of them changed)
 void OptionsProfile::rebuild(OPState& S)
 {
-    char sig[256]; std::snprintf(sig, sizeof sig, "%lld|%lld|%.10g|%d|%.10g|%.10g|%lld|%.10g|%d|%.10g|%.10g|%.10g", S.stamp, S.H.ok() ? S.H.t.back() : 0LL, S.px, S.ctx.dir, S.ctx.org, S.ctx.ext, S.tExt, S.off, S.offOk ? 1 : 0, S.atr, S.xClose, S.cx);
+    char sig[256]; std::snprintf(sig, sizeof sig, "%lld|%lld|%.10g|%d|%.10g|%.10g|%lld|%.10g|%d|%.10g|%.10g|%.10g|%.10g", S.stamp, S.H.ok() ? S.H.t.back() : 0LL, S.px, S.ctx.dir, S.ctx.org, S.ctx.ext, S.tExt, S.off, S.offOk ? 1 : 0, S.atr, S.xClose, S.cx, S.pc1);
     if (sig + S.ctx.moreTxt != S.outSig) {
         S.outSig = sig + S.ctx.moreTxt;
         if (!S.offOk) { S.out = olp::Out(); S.out.why = "contract offset refused: " + S.offWhy; }
-                else S.out = olp::build(S.H, S.N, S.tExt, S.off, S.ctx.dir, S.ctx.org, S.ctx.ext, S.atr, S.px, S.xClose, S.cx, S.D.em > 0 ? (double)S.D.em : 0.0, S.ctx.more);   // (2.9.1) + a normal day, (3.2.0) + the bigger moves
+                else S.out = olp::build(S.H, S.N, S.tExt, S.off, S.ctx.dir, S.ctx.org, S.ctx.ext, S.atr, S.px, S.xClose, S.cx, S.D.em > 0 ? (double)S.D.em : 0.0, S.ctx.more, S.pc1);   // (2.9.1) + a normal day, (3.2.0) + the bigger moves
         S.out.src = S.src;
     }
 }
@@ -1044,6 +1044,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: the read (IV, sold / bought at PS / CR and near the money, from the Rithmic stream), open interest and today's volume per strike (puts / calls), mV / mOI, the PS / CR badges and the zone on the chart, the gamma column (ES: SPX Prism, NQ: NDX Prism, others: net GEX) (MenthorQ).");
-    p->setVersion("3.23.2");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("3.24.0");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }

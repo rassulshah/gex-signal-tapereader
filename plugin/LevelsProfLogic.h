@@ -43,7 +43,7 @@
 
 namespace lvp {
 
-static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-29, Rassul 18:25 CT on his gold chart "add the ratio to the levels also"): the strike's ratio beside every level, where the PS / CR has its badge - the same number as the Options Profile's: puts at / under price, calls over it, against the average strike; bold in its colour from 2.0x, else grey
+static const char* const VERSION = "1.7.1";   // 1.7.1 (2026-12-29, Rassul 19:44 CT "should this be CR"): the ratio beside a level changes sides with the PS / CR - when a candle closes through its strike (kol::sideWin). was "1.7.0";   // 1.7.0 (2026-12-29, Rassul 18:25 CT on his gold chart "add the ratio to the levels also"): the strike's ratio beside every level, where the PS / CR has its badge - the same number as the Options Profile's: puts at / under price, calls over it, against the average strike; bold in its colour from 2.0x, else grey
 // was static const char* const VERSION = "1.6.4";   // 1.6.4 (2026-12-29 15:47 CT): the prior session's POC / LPoc by the session's name
 // was static const char* const VERSION = "1.6.3";   // 1.6.3 (2026-12-29, Rassul 13:42 CT on his NQ chart "i dont see ratios for some of the PS and CR") the ratio is always at the badge, tight rows too: under it, over it when the other badge or a tag stands there; 1.6.2 (2026-12-29, Rassul 12:05 CT "for the CR and PS coming from the options levels profile, only have the shaded region gcoming from the right,without all the writing"): the band without its line
 // was static const char* const VERSION = "1.6.1";   // 1.6.1 (2026-12-29, Rassul 11:28 CT "use ATR instead so i know how many atr the support and resistance is from price", the "7.0 pts" circled): In.atr - the read on top says "1.6 ATR"
@@ -313,7 +313,7 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
         std::vector<size_t> q; for (size_t j = 0; j < rows.size(); ++j) if (!wallOf[j] && !names[j].empty()) q.push_back(j);
         std::stable_sort(q.begin(), q.end(), [&](size_t a, size_t b) { return std::fabs(G.k[rows[a].i] - lastM) < std::fabs(G.k[rows[b].i] - lastM); });
         const double us = kol::usualStep(G.k);
-        for (const size_t j : q) { const Row& r = rows[j]; const double k = G.k[r.i], c = std::fabs(k - lastM) <= SIDE_STEP * us + 1e-9 && std::isfinite(in.close1) && in.close1 > 0 ? in.close1 - in.off : lastM;
+        for (const size_t j : q) { const Row& r = rows[j]; const double k = G.k[r.i], c = std::fabs(k - lastM) <= std::max(SIDE_STEP * us, kol::sideWin(us, in.atr)) + 1e-9 && std::isfinite(in.close1) && in.close1 > 0 ? in.close1 - in.off : lastM;
             const bool put = k <= c + 1e-9; const double typ = put ? in.typP : in.typC, x = put ? r.putI : r.callI; if (!(typ > 0) || !std::isfinite(x)) continue;
             bool ok = true; for (const std::pair<int, int>& u : badgeY) if (r.y - 6 < u.second && u.first < r.y + 6) ok = false;   // 13 px between two lines of 10 pt
             if (!ok) { ++o.lvRhid; continue; }
