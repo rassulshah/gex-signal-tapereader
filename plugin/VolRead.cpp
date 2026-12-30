@@ -60,7 +60,8 @@
 #define VR_MODE vrr::VOL
 #endif
 
-static const char* VR_VERSION = "1.43.0";   // (1.43.0, Rassul 2026-12-30 07:32 CT "only color the strip values for range and volume that are pivot related") VolRangeLogic 1.39.0
+static const char* VR_VERSION = "1.44.0";   // (1.44.0, Rassul 2026-12-30 10:53 CT "the volume and range strip , we are highlighting only the reversals but lets also highlight the breaks") VolRangeLogic 1.40.0
+// was static const char* VR_VERSION = "1.43.0";   // (1.43.0, Rassul 2026-12-30 07:32 CT "only color the strip values for range and volume that are pivot related") VolRangeLogic 1.39.0
 // was static const char* VR_VERSION = "1.42.0";   // (1.42.0, Rassul 2026-12-29 10:15 CT "add another requirement that the buy or sell needs to be within 3 bars of the pivot") RangeRLogic 1.10.0: a coloured range bar at most 3 candles after its pivot candle
 // was static const char* VR_VERSION = "1.41.0";   // (1.41.0, Rassul 2026-12-27 21:32 CT "then lets add above a mid range close"; 21:35 "update from VolTh to VolInc and Thrust to the ratio we use") VolRangeLogic 1.38.0, RangeRLogic 1.9.0
 // was static const char* VR_VERSION = "1.40.0";   // (1.40.0, Rassul 2026-12-27 10:23 CT "the strips are on top but i want to move them to the bottom") VolRangeLogic 1.37.0
@@ -399,10 +400,11 @@ int VolRead::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         v.readX = (int)v.X((ve >= (int)n - 1 ? (int)n - 1 : std::max(0, ve)) - off) + v.bw / 2 + 18;   // (1.3.1) the read box right of the last candle; (1.18.1, 11:49 CT "the box should always be on the right") scrolled back: right of the last VISIBLE candle
         int pick = S->hov >= 0 ? S->hov - S->off : -1;                     // the bar under the mouse as an engine index (the forming bar = the bar count)
         if (S->hov == (int)n - 1 && v.readX >= 0 && S->hovX > v.readX - 16) pick = -1;   // (1.5.1, Rassul 2026-11-17 09:32 CT screenshot) the mouse in the empty space right of the last candle = the last CLOSED candle, not the one just starting
-        if (S->E.mode == vrr::VOL) {   // (1.29.0, Rassul 2026-12-17 22:02 CT "color the stop run bars too") Price Wave's SR / SRc candles: "<ms>|<local seconds>,<side>;..." (lsSweepCobZig 2.7.1)
+        // (1.29.0, Rassul 2026-12-17 22:02 CT "color the stop run bars too") Price Wave's SR / SRc candles, LRA_SRT_; (1.44.0) its break candles, LRA_BRT_: "<ms>|<local seconds>,<side>;..." (lsSweepCobZig 2.7.1 / 2.62.0)
+        const auto marks = [this](const char* prefix, std::map<long long, int>& into) {
             std::map<long long, int> m; const char* sy = getSymbol(); const char* chl = getChartLabel(); std::string val;
             const long long ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-            if (sy && chl && bb::bbGet(bb::key("LRA_SRT_", sy, getSecondsPerBar(), chl), val) && val.size() < 16000) {
+            if (sy && chl && bb::bbGet(bb::key(prefix, sy, getSecondsPerBar(), chl), val) && val.size() < 16000) {
                 const size_t bar = val.find('|'); long long st = -1;
                 if (bar != std::string::npos && bb::num(val.substr(0, bar), st) && ms >= st && ms - st <= bb::FRESH_MS) {
                     size_t a = bar + 1;
@@ -410,7 +412,9 @@ int VolRead::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
                         const std::vector<std::string> f = bb::split(val.substr(a, e - a), ',', 2); long long t = 0, d = 0;
                         if (f.size() == 2 && bb::num(f[0], t) && bb::num(f[1], d) && (d == 1 || d == -1)) m[t] = (int)d;
                         a = e + 1; } } }
-            S->E.srB.swap(m); }
+            into.swap(m); };
+        if (S->E.mode == vrr::VOL) marks("LRA_SRT_", S->E.srB);
+        marks("LRA_BRT_", S->E.brB);
         const std::vector<vrr::Prim> P = vrr::layout(S->E, v, S->haveForm ? &S->form : nullptr, pick);
         S->drawn = (int)P.size();
         const int L = pane.left, T = pane.top, R = pane.right, Bt = pane.bottom;
@@ -445,10 +449,10 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setFlags(POST_DRAWING | NO_UI | TRACK_MOUSE);
 #endif   // (1.2.0) + the mouse picks the bar the read box is about                                    // its own pane, draws itself; no hovers, no settings
 #ifdef VR_RANGE
-    p->setDescription("LRA Range Read v1.43.0 - its own pane: each bar's range (high - low) in grey; the strip along the bottom = the range / ATR 8 of the bar before, boxed from 1.2 on a candle at a pivot (green: its low under the high of the latest down pivot candle; red: its high over the low of the latest up pivot candle). A green bar = demand on a pullback = the buy trigger: both strips (volume and range) boxed, a green candle, its low under the high of the latest down pivot candle and less than 1 ATR 8 above its low, its close above its own volume POC (not loaded: not coloured); red = the mirror = the sell trigger; at most one a pivot, decided at the candle's close. BRMax over closed bars that are the biggest in 20 or more bars; a read and box that follow the mouse. No settings.");
+    p->setDescription("LRA Range Read v1.44.0 - its own pane: each bar's range (high - low) in grey; the strip along the bottom = the range / ATR 8 of the bar before, boxed from 1.2 on a break candle (Price Wave's BO / BD) and on a candle at a pivot (green: its low under the high of the latest down pivot candle; red: its high over the low of the latest up pivot candle). A green bar = demand on a pullback = the buy trigger: both strips (volume and range) boxed, a green candle, its low under the high of the latest down pivot candle and less than 1 ATR 8 above its low, its close above its own volume POC (not loaded: not coloured); red = the mirror = the sell trigger; at most one a pivot, decided at the candle's close. BRMax over closed bars that are the biggest in 20 or more bars; a read and box that follow the mouse. No settings.");
 #else
-    p->setDescription("LRA Volume Read v1.4.0 - (1.4.0: the read right of the last candle - verdict, candle, two behaviour lines and the numbers, for the candle under the mouse; it looks inside the candle through the Book Flow record) its own pane: each bar's volume in grey, the strip along the bottom = its volume / the bar before's, boxed from 1.2 on a candle at a pivot; a marked bar is green (bullish) or red (bearish) with one short code: CB = the Cob bar near the origin, SR = the stop-run bar into the Cob origin, Bk / Sw = the break / sweep candles the price chart marks, Ct = a counter bar bigger than every bar since the Cob origin, Cx = climactic volume, exactly on the candles the price chart marks Cx; no code: the biggest in 50 or more bars. BVMax over every closed bar that is the biggest in 20 or more bars, and a read box that follows the mouse. Decided at the close of each bar, never repainted. No settings.");
+    p->setDescription("LRA Volume Read v1.4.0 - (1.4.0: the read right of the last candle - verdict, candle, two behaviour lines and the numbers, for the candle under the mouse; it looks inside the candle through the Book Flow record) its own pane: each bar's volume in grey, the strip along the bottom = its volume / the bar before's, boxed from 1.2 on a break candle and on a candle at a pivot; a marked bar is green (bullish) or red (bearish) with one short code: CB = the Cob bar near the origin, SR = the stop-run bar into the Cob origin, Bk / Sw = the break / sweep candles the price chart marks, Ct = a counter bar bigger than every bar since the Cob origin, Cx = climactic volume, exactly on the candles the price chart marks Cx; no code: the biggest in 50 or more bars. BVMax over every closed bar that is the biggest in 20 or more bars, and a read box that follows the mouse. Decided at the close of each bar, never repainted. No settings.");
 #endif
-    p->setVersion("1.43.0");   // = VR_VERSION (gex-build reads this literal)
+    p->setVersion("1.44.0");   // = VR_VERSION (gex-build reads this literal)
     return p;
 }

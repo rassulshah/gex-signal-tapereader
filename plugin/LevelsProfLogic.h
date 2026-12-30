@@ -10,7 +10,7 @@
 // (mockup levels-profile-step2.html); his picks 17:20: PS / CR on every qualifying level (the 2.97.0 rule; one of each since 1.1.0) and V>OI only on
 // the PS / CR rows.
 // 1.1.0 (Rassul 2026-12-22 09:29 CT "there should be 1 put support and 1 cr and then they are mentioned in the read on top"): the host passes the
-// one PS and the one CR (kol::walls); each gets its badge on its strike row when that is on screen, and both are ALWAYS named in the read on
+// one PS and the one CR (kol::walls); each gets its badge on its strike row when that is on screen, and both (1.5x or more, else none) are named in the read on
 // top: "PS PFL 7350 7.3x - 34.8 pts" (its key level when one is within a strike step, the strike, the ratio, the distance of the strike).
 //   column   [L, R] right of the Liquidity column, left of the price axis (the Limit Profile's Key Levels slot)
 //   header   a dot (green = MenthorQ grid fresh) + "Levels" centred, "MenthorQ <grid time>" under it

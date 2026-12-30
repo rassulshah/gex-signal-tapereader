@@ -150,6 +150,7 @@ struct SWState {
     ecal::File wlnCal; wln::Feed wlnF; std::string wlnMkt, wlnInfo; long long wlnMs = -100000, wlnClock = -1, wlnMt[2] = { -1, -1 }, wlnSz[2] = { -1, -1 }; std::vector<wln::Line> wlnL;
 #endif
     std::string srtKey, srtVal; long long srtMs = -100000;
+    std::string brtKey, brtVal; long long brtMs = -100000;   // (2.62.0) LRA_BRT_
     float xsPx = 0; int xtId = 0; bool xtOn = false, xtTried = false; long long xtFires = 0;   // (2.15.0) the session chart's mouse price this chart was last redrawn for (0 = none); the 200 ms clock that looks for the session chart's mouse (calc comes only every few seconds)
     long long xsPollMs = -100000, xsInvMs = -100000; bool xsDrawn = false;   // (2.14.0) the session chart's mouse price (LRA_XHS_): the post redrawn for, the last look / redraw, a line drawn
     float xhPx = 0; long long xhMs = -100000;   // (2.7.3) the last mouse price posted (LRA_XHP_)   // (2.7.1) the SR candles on the banner board (LRA_SRT_), re-set on change or every 10 s   // (2.4.2) the SR badges' rectangles on the banner board (LRA_SRX_), re-set on change or every 10 s
@@ -191,7 +192,7 @@ public:
     virtual int draw(void);
     virtual int mouse(RTX_EVENT* e);   // (2.7.3) the price under the mouse, for the session pane
     HostSlot<SWState> slot_;
-    void clear() { SWState* S = slot_.get(this, false); if (S) { xhsStop(*S); for (std::string* k : { &S->rsbKey, &S->srbKey, &S->cbbKey, &S->ecfKey, &S->lwKey, &S->bsgKey, &S->swgKey }) if (!k->empty()) bb::bbSet(*k, std::string()); } slot_.release(this); }   // (2.15.0) the clock stops before the state goes; (2.15.2) its boxes leave the banner board
+    void clear() { SWState* S = slot_.get(this, false); if (S) { xhsStop(*S); for (std::string* k : { &S->rsbKey, &S->srbKey, &S->cbbKey, &S->ecfKey, &S->lwKey, &S->bsgKey, &S->swgKey, &S->srxKey, &S->srtKey, &S->brtKey }) if (!k->empty()) bb::bbSet(*k, std::string()); } slot_.release(this); }   // (2.15.0) the clock stops before the state goes; (2.15.2) its boxes leave the banner board
     virtual int timer(RTX_EVENT* e);   // (2.15.0)
     static std::map<int, SWState*>& xhsTimers() { static std::map<int, SWState*> m; return m; }
     void xhsStart(SWState& S); void xhsStop(SWState& S); void xhsPoll(SWState& S);
@@ -2042,6 +2043,13 @@ int SWC_CLASS::draw(void) {
                 if (key != S->srtKey && !S->srtKey.empty()) bb::bbSet(S->srtKey, std::string());
                 if (key != S->srtKey || val != S->srtVal || (!val.empty() && (ms3 - S->srtMs >= 10000 || ms3 < S->srtMs))) {
                     bb::bbSet(key, val.empty() ? std::string() : std::to_string(ms3) + "|" + val); S->srtKey = key; S->srtVal = val; S->srtMs = ms3; } } } catch (...) {}
+        try {   // (2.62.0, Rassul 2026-12-30 10:53 CT "the volume and range strip , we are highlighting only the reversals but lets also highlight the breaks") the break candles for lsVolRead / lsRangeRead: "<steady ms>|<local seconds>,<1 up / -1 down>;...", re-set on change or every 10 s
+            const char* sy4 = getSymbol(); const char* cl4 = getChartLabel();
+            if (sy4 && cl4) {
+                const long long ms4 = cbxSteadyMs(); const std::string val = swc::brkPost(S->vOk ? S->V : S->E), key = bb::key("LRA_BRT_", sy4, getSecondsPerBar(), cl4);
+                if (key != S->brtKey && !S->brtKey.empty()) bb::bbSet(S->brtKey, std::string());
+                if (key != S->brtKey || val != S->brtVal || (!val.empty() && (ms4 - S->brtMs >= 10000 || ms4 < S->brtMs))) {
+                    bb::bbSet(key, val.empty() ? std::string() : std::to_string(ms4) + "|" + val); S->brtKey = key; S->brtVal = val; S->brtMs = ms4; } } } catch (...) {}
         try { cobBoxDraw(*S, pane, v.lastX); } catch (...) {}   // (1.9.0) the Cob box, drawn last (on top)
 #endif
 #endif
@@ -2098,27 +2106,27 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_DAILY)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | TRACK_MOUSE);   // (2.7.3) TRACK_MOUSE: the mouse price for the session pane; (1.99.7) on the daily price chart; NO volume at price (it never asks IRT for ticks)
     p->setDescription("LRA Price Wave Daily - the 3-bar High/Low ZigZag (green up, red down, grey until a daily close confirms the new leg: above the high of the pivot day, or the pivot day itself closed green above the high before it; the mirror down; the live leg dashed) on a daily chart. The same colour goes to the 3-minute charts' Trend row (grey = -). (2.18.0) Add to the daily price chart.");
-    p->setVersion("2.61.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.62.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // (1.82.0) on the 3-hour price chart; (2.7.3) the mouse price
     p->setDescription("LRA Price Wave HTF - the 4-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P on the Rlys and (1.99.0) on every wave over 3 ATR, (1.99.1) the key-level lines. Add to the price pane of a 240-minute chart.");
-    p->setVersion("2.61.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.62.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 4-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 240-minute chart.");
-    p->setVersion("2.61.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.62.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 4-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 240-minute chart.");
-    p->setVersion("2.61.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.62.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // on the price chart; (1.38.0) volume at price for the Wave POC; (2.7.3) the mouse price for the session pane
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves of the same session, after the close the last 10). Add to the price pane.");
-    p->setVersion("2.61.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.62.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("2.61.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.62.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

@@ -26,8 +26,8 @@
 // level prices and the last price already minus the chart's contract offset.
 // 1.2.0 (Rassul 2026-12-22 09:29 CT "there should be 1 put support and 1 cr and then they are mentioned in the read on top"): walls() picks ONE
 //   PS (the most put interest at a strike below price) and ONE CR (the most call interest at a strike above price) within NEAR_STEPS strike
-//   steps of price, key level there or not, on screen or not. The key level nearest to that strike (within one step) names it. No minimum
-//   ratio (there is always one of each; the ratio says how strong it is). assign() (one per level) stays for the tests and the old rule.
+//   steps of price, key level there or not, on screen or not. The key level nearest to that strike (within one step) names it. (1.7.0: 1.5x or more, else none; beyond a normal day at half its size.)
+//   assign() (one per level) stays for the tests and the old rule.
 //   No flicker: the last pick stays until another strike has 10% more, and keeps its side within 0.2 step of price.
 // Independent review (REVIEW-297): no flicker - a level keeps its side while price is within 0.2 strike step of it (prevSide), and a
 // shown line stays until the ratio is under 1.3x (HIDE_X); the host plans the badges exactly as 2.96.0 and adds line 2 only where it
@@ -44,7 +44,8 @@
 
 namespace kol {
 
-static const char* const VERSION = "1.6.3";   // 1.6.3 (Rassul 2026-12-29 19:58 CT on gold 3560, "the left was right  because you cannot have ps so close to the top , so it was cr"; 20:01 "so you are using the exsitin g logic on the left"): endSide; 1.6.2 (never installed) is out. 1.6.1 (2026-12-29, Rassul 19:02 CT on his gold chart, 3560: "1 says cr the other says PS , should that also be CR?"): a PS / CR price went through is gone at the FIRST close beyond it (was: the second), as the Options Profile and the level ratios see the strike. 1.6.0 (2026-12-29, Rassul 18:25 CT "add the ratio to the levels also"): Walls.typP / typC - the average strike the PS / CR ratio compares with, for the other levels. 1.5.0 (2026-12-29, the review): holdPs / holdCr - the PS / CR stays while price sweeps it
+static const char* const VERSION = "1.7.0";   // 1.7.0 (Rassul 2026-12-30 10:54 CT on ES 7408, "i dont think you are marketing put support right.. see options levels profile": PS 7384 with 67k puts, 1.1x, was marked and 7359 with 213k, 3.3x, was not - 50 points away, 4 past the 46 it looked): the one PS / CR within a WHOLE normal day (was three quarters); up to one and a half a strike that is twice as big as the biggest within the day, or alone; and never under 1.5x as printed (was: no minimum, "there is always one of each")
+// was static const char* const VERSION = "1.6.3";   // 1.6.3 (Rassul 2026-12-29 19:58 CT on gold 3560, "the left was right  because you cannot have ps so close to the top , so it was cr"; 20:01 "so you are using the exsitin g logic on the left"): endSide; 1.6.2 (never installed) is out. 1.6.1 (2026-12-29, Rassul 19:02 CT on his gold chart, 3560: "1 says cr the other says PS , should that also be CR?"): a PS / CR price went through is gone at the FIRST close beyond it (was: the second), as the Options Profile and the level ratios see the strike. 1.6.0 (2026-12-29, Rassul 18:25 CT "add the ratio to the levels also"): Walls.typP / typC - the average strike the PS / CR ratio compares with, for the other levels. 1.5.0 (2026-12-29, the review): holdPs / holdCr - the PS / CR stays while price sweeps it
 // was static const char* const VERSION = "1.4.1";   // (1.4.1, 2026-12-23 review) fresh: the last close also after a noon close and over a holiday (ovl::closedGrid). (1.4.0, Rassul 2026-12-23 08:38-08:40 CT "why is ps that , when there is more below , near onl", "yes, make sure you calculate the badges correctly") the one PS / CR within THREE QUARTERS of a normal day (was half); of two about as big (within 10%) the one at a key level; the ratio = against the AVERAGE strike within one normal day of price (the median over 8 strike steps was 1 - 5 contracts in NQ and HG, where most strikes are empty: "464x", "243x"). was "1.3.0" (1.3.0, 2026-12-22 evening) the one PS / CR within HALF A NORMAL DAY'S RANGE of price (the caller's win; 8 strike steps was 0.1 day in NQ and 1.2-1.8 days in HG, NG, EU: a PS price never reaches). was "1.2.0" was "1.1.0" (2.98.0: one per key level), "1.0.0" (2.97.0: the typical strike = the whole list)
 static const size_t MAX_K = 200;
 static const double SHOW_X = 1.5;              // the rounded ratio that shows the line
@@ -226,7 +227,10 @@ inline int endSide(double x, double atr, double top, double bot) {
     const double u = top - x, d = x - bot, w = END_ATR * atr - 1e-9; return u < d && u < w ? -1 : d < u && d < w ? 1 : 0; }
 struct Wall { Chip c; long level = -1; };
 struct Walls { Wall ps, cr; double typP = 0, typC = 0; };   // (1.6.0) typP / typC: the average strike's puts / calls near price (0 = not known)
-static const double REACH_DAY = 0.75;          // (1.4.0) of a normal day (MenthorQ's expected move): how far from price a PS / CR may be
+static const double REACH_DAY = 1.0;           // (1.7.0; 1.4.0: 0.75) of a normal day (MenthorQ's expected move): how far from price a PS / CR may be
+static const double REACH_FAR = 1.5, FAR_W = 0.5;   // (1.7.0) up to this many times as far a strike counts too, at half its size: it has to be twice as big as the biggest one within the day (or alone)
+static const double NEW_X = 1.6;               // (1.7.0, the review) a new PS / CR from 1.6x on, the last one stays down to SHOW_X (1.5x): the average moves with every strike that comes near, so one line would blink
+inline double round1(double r) { return std::floor(r * 10.0 + 0.5) / 10.0; }   // as printed
 static const double LEVEL_X = 1.1;             // (1.4.0) a strike at a key level counts as if it had 10% more
 static const double LEVEL_DAY = 0.05;          // (1.4.0) "at a key level" = within one usual strike step or this part of a normal day, whichever is more
 static const double SWITCH_X = 1.1;            // another strike takes over only with this much more interest than the last pick
@@ -238,15 +242,15 @@ inline Walls walls(const Grid& G, const std::vector<double>& levels, double pric
     double step = 0; for (size_t i = 1; i < n; ++i) { const double d = G.k[i] - G.k[i - 1]; if (d > 0 && (step <= 0 || d < step)) step = d; }
     if (!(step > 0)) return w;
     const double eps = step * 1e-6, nst = usualStep(G.k);   // nst: "near price" is counted in usual strike distances
-    const double reach = reachOf(win, nst);   // (1.3.0)
+    const double reach = reachOf(win, nst), wide = reach * REACH_FAR;   // (1.3.0)
     const double day = std::isfinite(win) && win > 0 ? win / REACH_DAY : 0, typW = std::max(day, NEAR_STEPS * nst), lvD = std::max(nst, LEVEL_DAY * day);   // (1.4.0)
     auto atLevel = [&](double k) { for (double L : levels) if (std::isfinite(L) && std::fabs(L - k) <= lvD + eps) return true; return false; };
     std::vector<double> nP, nC; std::vector<double> putI(n), callI(n); std::vector<int> side(n, 0);
+    for (size_t i = 0; i < n; ++i) { putI[i] = std::max(0.0, G.oiP[i]) + std::max(0.0, G.put[i]); callI[i] = std::max(0.0, G.oiC[i]) + std::max(0.0, G.vol[i] - G.put[i]);
+        if (std::fabs(G.k[i] - price) <= typW + eps) { nP.push_back(putI[i]); nC.push_back(callI[i]); } }   // (1.4.0) the strikes the ratio compares with, as the Options Profile
     for (size_t i = 0; i < n; ++i) {
-        putI[i] = std::max(0.0, G.oiP[i]) + std::max(0.0, G.put[i]); callI[i] = std::max(0.0, G.oiC[i]) + std::max(0.0, G.vol[i] - G.put[i]);
         const double k = G.k[i], d = std::fabs(k - price); const bool wasPs = std::fabs(k - prevPs) <= eps, wasCr = std::fabs(k - prevCr) <= eps;
-        if (d <= typW + eps) { nP.push_back(putI[i]); nC.push_back(callI[i]); }   // (1.4.0) the strikes the ratio compares with, as the Options Profile
-        if (!(d <= reach + eps) && !((wasPs || wasCr) && d <= reach + nst + eps)) continue;   // the last pick may sit one step further out
+        if (!(d <= wide + eps) && !((wasPs || wasCr) && d <= wide + nst + eps)) continue;   // the last pick may sit one step further out
         side[i] = k < price - eps ? 1 : k > price + eps ? -1 : 0;
         if (std::isfinite(close1) && close1 > 0 && d <= ON_STEP * nst + eps) side[i] = k <= close1 + eps ? 1 : -1;   // (1.6.1) on the strike: the last close
         else if (wasPs && d < std::max(SIDE_DEAD * step, holdPs)) side[i] = 1; else if (wasCr && d < std::max(SIDE_DEAD * step, holdCr)) side[i] = -1;
@@ -254,7 +258,9 @@ inline Walls walls(const Grid& G, const std::vector<double>& levels, double pric
         if (std::fabs(k - leftCr) <= 0.25 * step) side[i] = -1; else if (std::fabs(k - leftPs) <= 0.25 * step) side[i] = 1; }   // (1.6.3) the Options column's own CR / PS: never the other thing here
     const double typP = average(nP), typC = average(nC); w.typP = typP; w.typC = typC;
     auto pick = [&](int sd, double prev, double typ, Chip& c) {
-        const std::vector<double>& I = sd > 0 ? putI : callI; long b = -1, p = -1; std::vector<double> Q(n, 0); for (size_t i = 0; i < n; ++i) if (side[i] == sd && I[i] > 0) Q[i] = I[i] * (atLevel(G.k[i]) ? LEVEL_X : 1.0);   // Q = what is compared: +10% at a key level
+        const std::vector<double>& I = sd > 0 ? putI : callI; long b = -1, p = -1; std::vector<double> Q(n, 0); for (size_t i = 0; i < n; ++i) if (side[i] == sd && I[i] > 0) { const double k = G.k[i], d = std::fabs(k - price); const bool was = std::fabs(k - prev) <= eps;
+            if (typ > 0 && round1(I[i] / typ) < (was ? SHOW_X : NEW_X) - 1e-9) { side[i] = 0; continue; }   // (1.7.0) too small: no PS / CR
+            Q[i] = I[i] * (atLevel(k) ? LEVEL_X : 1.0) * (d <= reach + (was ? nst : 0) + eps ? 1.0 : FAR_W); }   // Q = what is compared: +10% at a key level, (1.7.0) half beyond a normal day
         for (size_t i = 0; i < n; ++i) { if (side[i] != sd || !(I[i] > 0)) continue;
             if (std::fabs(G.k[i] - prev) <= eps) p = (long)i;
             if (b < 0 || Q[i] > Q[(size_t)b] || (!(Q[i] < Q[(size_t)b]) && std::fabs(G.k[i] - price) < std::fabs(G.k[(size_t)b] - price))) b = (long)i; }   // equal: the nearer to price
