@@ -25,7 +25,7 @@ enum fARRAY { fOut1, fOut2, fOut3, fOut4, fOut5, fOut6, fOut7, fOut8, fOut9, fOu
 enum iARRAY { barVolume, barDateTime };
 enum BAR_POSITION { kBarCenter };
 enum FONT_ID { HELVETICA };
-enum FONT_STYLE { BOLD };
+enum FONT_STYLE { BOLD, PLAIN };
 
 static const short kParmAppendSameLine = 1;
 namespace mock {
@@ -35,7 +35,9 @@ namespace mock {
 struct Param { int type = 0; bool b = false; COLOR c = 0; int list = 0, listCount = 0; std::string name; };   // type 1 bool, 2 colour, 3 list
 inline std::vector<Param> declared;                    // C++17 inline: one list for every test TU
 struct Line { COLOR c; short w; int b0 = 0, b1 = 0; float p0 = 0, p1 = 0; int h0 = 0, v0 = 0, h1 = 0, v1 = 0; };   // (SessionVWAP 1.8.5) + pixel ends   // pen + (bar, price) ends, for the render check
+struct Text { std::string s; int l = 0, t = 0, r = 0, b = 0; };   // (SessionVWAP 1.13.0) every drawText
 struct Host {
+    std::vector<Text> texts; int paneR = 0, paneB = 0;
     bool dialog = false;
     std::vector<Param> val;                                   // this chart's saved values (empty = the declared defaults)
     std::vector<Line> lines;                                  // every drawLineTo, with the pen in force
@@ -109,10 +111,11 @@ public:
 class RCT {
 public:
     short top = 0, left = 0, bottom = 600, right = 800;
-    void getPaneRect(RTBOOL = false) {}
+    void getPaneRect(RTBOOL = false) { if (mock::current && mock::current->paneR > 0) { right = (short)mock::current->paneR; bottom = (short)mock::current->paneB; } }
+    void getScaleRect() { left = right = 0; }   // (SessionVWAP 1.13.0) no scale: the pane's right edge
     void set(short l, short t, short r, short b) { left = l; top = t; right = r; bottom = b; }
     void draw(short = 0, COLOR = 0, COLOR = 0, int = DRAW_OPAQUE, BRUSH_STYLE = PAT_SOLID) {}
-    void drawText(const char*, RTBOOL = true, RTBOOL = false) {}
+    void drawText(const char* s, RTBOOL = true, RTBOOL = false) { if (mock::current && s) { mock::Text t; t.s = s; t.l = left; t.t = top; t.r = right; t.b = bottom; mock::current->texts.push_back(t); } }
 };
 
 class cppExtension {

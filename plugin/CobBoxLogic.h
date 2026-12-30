@@ -28,7 +28,8 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.30.0";   // (1.30.0, Rassul 2026-12-29 09:07 CT "update the signal line to say Setup instead") the row's label
+static const char* const VERSION = "1.31.0";   // (1.31.0, Rassul 2026-12-29 18:39 CT "add a square chip under the arrows that indicate if the the candlefor each chip is currently green on red", 18:44 "build", mockup candle_squares_mockup.html) under each arrow of the Trend row a square: that time frame's candle right now (daily, 4-hour, hourly) - green over its open, red under it, grey on it
+// was static const char* const VERSION = "1.30.0";   // (1.30.0, Rassul 2026-12-29 09:07 CT "update the signal line to say Setup instead") the row's label
 // was static const char* const VERSION = "1.29.0";   // (1.29.0, Rassul 2026-12-28 12:15 CT "lets limit to 2 signals in the signal line - cbo and rly") the Signal row: no Cob (SIG_COB false; a wave that is a Cob and a Rly reads Rly)
 // was static const char* const VERSION = "1.28.0";   // (1.28.0, Rassul 2026-12-28 09:32 CT "basicaly the rly signal needs all the chips to be up or dn") the Signal row: a Rly only while all three chips point its way
 // (withAll); the Cob and the CBO / CBD with the daily chip as before (09:44 "lets update the signal line so it also supports Cob  because cob is in line with the the daily chip")
@@ -117,7 +118,8 @@ struct Cob { int dir = 0; std::string lv; long long t = 0; };      // t = the pi
 struct Sig { char k = 0; int dir = 0; long long t = 0; std::string lv; };   // (1.6.0) the latest signal: k 'C' Cob / 'B' CBO, CBD (1.20.0; t = its candle's END) / 'R' Rly / 0 none; t = the pivot bar's END
 struct Line { std::string mkt; long long now = 0, sess = 0; double up = 0, dn = 0; double rs = 0; bool hasRs = false;   // (1.9.0) rs = (price - the RS session's open) / ADR
               std::vector<Cob> cobs; long long ms = -1; int htf = 0; Sig sig;   // (1.4.0) htf = the 3-hour rotation +1 / -1, 0 = unknown
-              struct Al { bool ok = false; int d = 0, h3 = 0, m3 = 0; } al; };   // (1.12.0) the Align read: d / h3 / m3 = the daily / 3-hour / 3-minute chart's 3-MA colour at its last closed candle (+1 green, -1 red, 0 grey / unknown)
+              struct Al { bool ok = false; int d = 0, h3 = 0, m3 = 0; bool cOk = false; int c[3] = { 0, 0, 0 }; } al; };   // (1.31.0) c = the daily / 4-hour / hourly candle now: +1 over its open, -1 under it, 0 on it
+                // (1.12.0) the Align read: d / h3 / m3 = the daily / 3-hour / 3-minute chart's 3-MA colour at its last closed candle (+1 green, -1 red, 0 grey / unknown)
 
 // (1.4.0) the 3-hour rotation: 3-hour bars from 5 PM CT built from the chart's own bars (the forming one counts), his 1-bar High / Low
 // ZigZag on them (a bar making both a new extreme and a break keeps the extreme). Hidden (SHOW_HTFR false); still the 1-bar walk - the
@@ -213,14 +215,22 @@ inline std::string encode(long long ms, const Line& L) {
     if (L.hasRs) { char x[40]; std::snprintf(x, sizeof x, "|%.4f", L.rs); o += x; } else o += "|-";   // (1.9.0) 9th field: the RS in ADR
     auto sg = [](int v) { return v > 0 ? "1" : v < 0 ? "-1" : "0"; };
     if (L.al.ok) { o += "|"; o += sg(L.al.d); o += ","; o += sg(L.al.h3); o += ","; o += sg(L.al.m3); } else o += "|-";   // (1.12.0) 10th field: the Align read d,h3,m3
+    if (L.al.cOk) { o += "|"; o += sg(L.al.c[0]); o += ","; o += sg(L.al.c[1]); o += ","; o += sg(L.al.c[2]); } else o += "|-";   // (1.31.0) 11th field: the three candles now
     return o;
 }
+// (1.31.0) a time frame's candle right now: its open = the open of the first bar whose period key is the newest bar's; keys[i] / opens[i] of the closed
+// bars (oldest first), then the forming bar. +1 over the open, -1 under it, 0 on it (to a tenth of a tick: float prices)
+template <class KeyOf> inline int candleNow(const std::vector<long long>& T, const std::vector<double>& O, long long formT, double formO, double last, double tick, KeyOf keyOf) {
+    const long long k = keyOf(formT); double op = formO;
+    for (size_t i = std::min(T.size(), O.size()); i-- > 0;) { if (keyOf(T[i]) != k) break; if (std::isfinite(O[i]) && O[i] > 0) op = O[i]; }
+    if (!std::isfinite(op) || !(op > 0) || !std::isfinite(last) || !(last > 0)) return 0;
+    const double d = last - op, e = tick > 0 ? tick * 0.1 : 1e-9; return d > e ? 1 : d < -e ? -1 : 0; }
 inline bool toLL(const std::string& s, long long& v) { if (s.empty() || s.size() > 20) return false; char* e = nullptr; v = std::strtoll(s.c_str(), &e, 10); return e && *e == 0; }
 inline bool toD(const std::string& s, double& v) { if (s.empty() || s.size() > 24) return false; char* e = nullptr; v = std::strtod(s.c_str(), &e); return e && *e == 0 && std::isfinite(v) && v >= 0 && v < 1e9; }
 inline std::vector<std::string> split(const std::string& s, char d) { std::vector<std::string> f; size_t a = 0; for (;;) { const size_t c = s.find(d, a); if (c == std::string::npos) { f.push_back(s.substr(a)); break; } f.push_back(s.substr(a, c - a)); a = c + 1; } return f; }
 inline bool decode(const std::string& mkt, const std::string& v, long long nowMs, Line& L) {
     if (v.size() > 4000) return false;
-    const std::vector<std::string> f = split(v, '|'); if (f.size() < 6 || f.size() > 10) return false;   // (1.12.0) 10 = + the Align read   // (1.9.0) 9 = + the RS in ADR   // (1.4.0) 7 = + the 3-hour rotation; (1.6.0) 8 = + the latest signal
+    const std::vector<std::string> f = split(v, '|'); if (f.size() < 6 || f.size() > 11) return false;   // (1.31.0) 11 = + the candles   // (1.12.0) 10 = + the Align read   // (1.9.0) 9 = + the RS in ADR   // (1.4.0) 7 = + the 3-hour rotation; (1.6.0) 8 = + the latest signal
     L = Line(); L.mkt = mkt;
     if (!toLL(f[0], L.ms) || !toLL(f[1], L.now) || !toLL(f[2], L.sess) || !toD(f[3], L.up) || !toD(f[4], L.dn)) return false;
     if (nowMs >= L.ms && nowMs - L.ms > FRESH_MS) return false;
@@ -230,9 +240,12 @@ inline bool decode(const std::string& mkt, const std::string& v, long long nowMs
     if (f.size() >= 9 && f[8] != "-") { if (f[8].empty() || f[8].size() > 24) return false; char* e = nullptr; const double x = std::strtod(f[8].c_str(), &e);
         if (!e || *e != 0 || !std::isfinite(x) || std::fabs(x) > 1000) return false;
         L.rs = x; L.hasRs = true; }
-    if (f.size() == 10 && f[9] != "-") { const std::vector<std::string> g = split(f[9], ','); if (g.size() != 3) return false; int a[3] = { 0, 0, 0 };
-        for (int i = 0; i < 3; ++i) { if (g[(size_t)i] == "1") a[i] = 1; else if (g[(size_t)i] == "-1") a[i] = -1; else if (g[(size_t)i] != "0") return false; }
+    auto three = [&](const std::string& q, int* a) { const std::vector<std::string> g = split(q, ','); if (g.size() != 3) return false;
+        for (int i = 0; i < 3; ++i) { if (g[(size_t)i] == "1") a[i] = 1; else if (g[(size_t)i] == "-1") a[i] = -1; else if (g[(size_t)i] == "0") a[i] = 0; else return false; }
+        return true; };
+    if (f.size() >= 10 && f[9] != "-") { int a[3] = { 0, 0, 0 }; if (!three(f[9], a)) return false;
         L.al.ok = true; L.al.d = a[0]; L.al.h3 = a[1]; L.al.m3 = a[2]; }
+    if (f.size() == 11 && f[10] != "-") { if (!three(f[10], L.al.c)) return false; L.al.cOk = true; }   // (1.31.0)
     if (f.size() >= 7) { if (f[6] == "1") L.htf = 1; else if (f[6] == "-1") L.htf = -1; else if (f[6] == "0") L.htf = 0; else return false; }
     if (!f[5].empty()) for (const std::string& c : split(f[5], ';')) { if (c.empty()) continue; const std::vector<std::string> g = split(c, ',');
         long long d = 0, t = 0; if (g.size() != 3 || !toLL(g[0], d) || !toLL(g[1], t) || (d != 1 && d != -1)) return false;
@@ -354,17 +367,18 @@ inline void outline2(std::vector<Item>& it, int x, int y, int w, int h, unsigned
 // when there is room for it, the arrows are as high as the letters
 static const int ROW_H = 17, SIG_H = 31, TXT_UP = 2;            // a one-line row, the two-line Signal chip, how far a text's rectangle starts above its row
 static const unsigned C_FRAME = 0x004B5563;
+static const int SQ_H = 9, SQ_W = 8;   // (1.31.0) the squares under the arrows: 8 x 8, the Trend row that much taller
 static const int LTF_GAP = 5;   // (1.19.0) the 3-minute arrow stands this much apart from the daily and the 3-hour
 inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW, const std::string& rsHdr, int CPAD, int GAP, int colW = 0, int* widest = nullptr) {   // (1.6.1) the chip padding / gap as parameters
     Layout Lo; if (rs.empty() || maxW < 80 || lineH < 8) return Lo;
     // (1.4.0) each chip row has the HTFR row (one line: the market + its 3-hour arrow) above it, chip for chip in the same columns
-    const int chipH = SIG_H, alH = ROW_H, hH = SHOW_HTFR ? lineH + 1 : 0, gH = SHOW_HTFR ? 2 : 0, hdrW = std::max(std::max(std::max(SHOW_HTFR ? textW("HTFR", false) : 0, textW(rsHdr, false)), textW("Setup", false)), std::max(textW("SR", false), textW("Trend", false))) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
+    const int chipH = SIG_H, alH = ROW_H + SQ_H, hH = SHOW_HTFR ? lineH + 1 : 0, gH = SHOW_HTFR ? 2 : 0, hdrW = std::max(std::max(std::max(SHOW_HTFR ? textW("HTFR", false) : 0, textW(rsHdr, false)), textW("Setup", false)), std::max(textW("SR", false), textW("Trend", false))) + 6, xs = x0 + PAD + hdrW, aw = std::max(6, lineH / 2);
     std::vector<Item> it; it.reserve(rs.size() * 12 + 4);
     int x = xs, y = y0 + 2, right = x;
     auto headers = [&](int yy) {
         if (SHOW_HTFR) it.push_back(Item{ 2, x0 + PAD, yy, x0 + PAD + hdrW, yy + lineH, C_DIM, "HTFR", 0 });
         const int ya = yy + hH + gH, yr = ya + alH + 2;   // (1.12.0, Rassul 18:01 "put align on top of RS") the Align row first, then RS / SR / Signal
-        it.push_back(Item{ 2, x0 + PAD, ya - TXT_UP, x0 + PAD + hdrW, ya - TXT_UP + lineH, C_DIM, "Trend", 0 });   // (1.14.0, 04:51 "say Trend instead of D 2H 3m"; 1.13.0 one line, "D 3H 3m")
+        it.push_back(Item{ 2, x0 + PAD, ya - TXT_UP + SQ_H / 2, x0 + PAD + hdrW, ya - TXT_UP + SQ_H / 2 + lineH, C_DIM, "Trend", 0 });   // (1.14.0, 04:51 "say Trend instead of D 2H 3m"; 1.13.0 one line, "D 3H 3m")
         it.push_back(Item{ 2, x0 + PAD, yr - TXT_UP, x0 + PAD + hdrW, yr - TXT_UP + lineH, C_DIM, rsHdr, 0 });
         // (1.16.0) one row, "Signal": the SR row (1.11.0) and the Signal row combined
         { const int ys = yr + ROW_H + 2 + (SIG_H - ROW_H) / 2 - TXT_UP; it.push_back(Item{ 2, x0 + PAD, ys, x0 + PAD + hdrW, ys + lineH, C_DIM, "Setup", 0 }); } };
@@ -402,10 +416,11 @@ inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW,
             const int ya = y + hH + gH, sx = x + (w - wA) / 2;
             const int v3[3] = { c.al.ok ? c.al.d : 0, c.al.ok ? c.al.h3 : 0, c.al.ok ? c.al.m3 : 0 };
             const bool alg = v3[0] && v3[0] == v3[1];   // (1.14.0, 04:46 / 04:47) in sync = a market to trade (its signals show); not in sync = dimmed: grey name, dark arrows
-            it.push_back(Item{ 1, sx, ya - TXT_UP, sx + wPre, ya - TXT_UP + lineH, C_TXT, c.pre, 0 });   // (1.18.0) always bright; was C_DIM when D and 3H disagree
+            it.push_back(Item{ 1, sx, ya - TXT_UP + SQ_H / 2, sx + wPre, ya - TXT_UP + SQ_H / 2 + lineH, C_TXT, c.pre, 0 });   // (1.18.0) always bright; was C_DIM when D and 3H disagree
             for (int k = 0; k < 3; ++k) { const int cx = sx + wPre + 4 + k * (alSw + alG) + (k == 2 ? LTF_GAP : 0) + alSw / 2;   // (1.19.0) D, 3H and, a little apart, this 3-minute chart ((1.15.0): D and 3H only)
                 if (v3[k]) it.push_back(Item{ 4, cx - aw / 2, ya + 4, cx - aw / 2 + aw, ya + ROW_H - 4, v3[k] > 0 ? UP3[alg ? 2 : 1] : DN3[alg ? 2 : 1], "", v3[k] });
-                else { const int wd = textW("-", true); it.push_back(Item{ 1, cx - wd / 2, ya - TXT_UP, cx - wd / 2 + wd, ya - TXT_UP + lineH, C_DIM, "-", 0 }); } }
+                else { const int wd = textW("-", true); it.push_back(Item{ 1, cx - wd / 2, ya - TXT_UP, cx - wd / 2 + wd, ya - TXT_UP + lineH, C_DIM, "-", 0 }); }
+                if (c.al.cOk) { const int q = c.al.c[k], sl = cx - SQ_W / 2, st = ya + ROW_H - 2; it.push_back(Item{ 0, sl, st, sl + SQ_W, st + SQ_W, q > 0 ? UP3[2] : q < 0 ? DN3[2] : C_DIM, "", 0 }); } }   // (1.31.0)
             outline2(it, x, ya, w, alH, alg ? (v3[0] > 0 ? UP3[2] : DN3[2]) : C_FRAME);
         }
         const int yc = y + hH + gH + alH + 2;   // the RS chip, under the Align chip (1.12.0; 1.13.0 one line)
@@ -436,7 +451,7 @@ inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW,
 inline Layout rsLayout(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW, const std::string& rsHdr = "RS", int eqW = 0) {
     int widest = 0;
     const Layout A = rsLayoutP(rs, x0, y0, maxW, lineH, textW, rsHdr, CPAD, GAP, 0, &widest);
-    const int one = 2 + (SHOW_HTFR ? (lineH + 1) + 2 : 0) + ROW_H + 2 + ROW_H + 2 + SIG_H + 3;   // a single chip row's height: Trend, RS, Signal
+    const int one = 2 + (SHOW_HTFR ? (lineH + 1) + 2 : 0) + ROW_H + SQ_H + 2 + ROW_H + 2 + SIG_H + 3;   // a single chip row's height: Trend, RS, Signal
     if (A.w == 0) return A;
     if (A.h <= one) {
         if (eqW <= 0) return A;

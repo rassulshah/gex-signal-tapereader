@@ -49,7 +49,7 @@ static int at2(const Drawn& m, unsigned long c, int w) { Drawn::const_iterator i
 int main()
 {
     (void)&segments;
-    CHECK(std::string(SV_VERSION) == "1.12.0" && std::string(svset::PLUGIN_VERSION) == "1.12.0" && SV_BAND15 && SV_BAND15_X == 2.0f, "1.12.0: the bands at 2 SD, the settings table version matches");
+    CHECK(std::string(SV_VERSION) == "1.13.0" && std::string(svset::PLUGIN_VERSION) == "1.13.0" && SV_BAND15 && SV_BAND15_X == 2.0f, "1.12.0: the bands at 2 SD, the settings table version matches");
     CHECK((unsigned long)SV_BAND_UP == 0x0022C55Eul && (unsigned long)SV_BAND_DN == 0x00EF4444ul, "1.12.0: the upper band green, the lower red");
     SessionVWAP x; mock::Host H; H.root = "ES"; mock::current = &H;
     CHECK(x.setup() == RTX_OK, "setup");
@@ -59,6 +59,7 @@ int main()
     const int n = (int)H.f[(int)barClose].size(); int vw = 0, up = 0, dn = 0, other = 0, bad = 0;
     std::map<unsigned long, int> cols;
     for (const mock::Line& L : H.lines) {
+        if (((unsigned long)L.c & 0xFFFFFFul) == 0xFFFFFFul) continue;   // (1.13.0) the rolling 50 VWAP: test_sessionvwap_1130.cpp
         ++cols[(unsigned long)L.c];
         if (L.b0 < 0 || L.b1 >= n || L.b0 >= L.b1) { ++other; continue; }
         bool hit = false;
