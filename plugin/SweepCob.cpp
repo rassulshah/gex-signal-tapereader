@@ -112,7 +112,7 @@ struct SWState {
     std::string lastStatus; long long statusMs = -100000; long long statusFails = 0;
     long long tuneMs = -100000; std::string tuneWhy = "not read yet"; bool tuneOn = false;   // (1.1.0) the nightly's tuned thresholds in force
     std::set<long long> recHave; bool recLoaded = false; size_t recW = 0; std::string recPath;   // (1.6.0) the Cob record (keys = t)
-    std::vector<long long> rsT; std::vector<double> rsO; double rsAdr = 0; size_t rsN = (size_t)-1;   // (1.68.0) the RS inputs (bar ends / opens) and the ADR, rebuilt once per new bar
+    std::vector<long long> rsT; std::vector<double> rsO; double rsAdr = 0; size_t rsN = (size_t)-1; long long rsGen = -1;   // (2.59.0 review) rsGen: another market / a replay with as many candles is read again   // (1.68.0) the RS inputs (bar ends / opens) and the ADR, rebuilt once per new bar
     long long cbxMs = -100000;   // (1.9.0) the last publish of this market's Cob box line
     cb::Peers peers;   // (1.36.0) the other plugins' right-side columns on this chart
     std::map<long long, long long> pocTe;   // (1.69.1) the extreme candle each Engine::poc entry was built for (a provisional wave can move)
@@ -1160,7 +1160,7 @@ void SWC_CLASS::cobBoxPublish(SWState& S) {
     cbx::Line L = cbx::lineOf(S.E.mkt, S.formBar.t, S.tick, W);
     for (const swc::BrkSig& g : D.brk) if (g.cbo && g.bar >= 0 && g.bar < (int)S.E.B.size()) cbx::addCbo(L, S.E.B[(size_t)g.bar].t, g.dir, g.swept);   // (2.17.7, Rassul 2026-12-24 09:43 CT "include CBO in the Signal") the CBO / CBD candles the chart marks (closed candles only)
     {   // (1.68.0, CobBoxLogic 1.9.0) the RS = (price - the RS session's opening price) / ADR; the bar arrays and the ADR refreshed once per new bar
-        if (S.rsN != S.E.B.size()) { S.rsT.clear(); S.rsO.clear(); std::vector<double> H, Lo; H.reserve(S.E.B.size()); Lo.reserve(S.E.B.size());
+        if (S.rsN != S.E.B.size() || S.rsGen != S.gen || (!S.rsT.empty() && S.rsT.back() != S.E.B.back().t)) { S.rsGen = S.gen; S.rsT.clear(); S.rsO.clear(); std::vector<double> H, Lo; H.reserve(S.E.B.size()); Lo.reserve(S.E.B.size());
             for (const swc::Bar& b : S.E.B) { S.rsT.push_back(b.t); S.rsO.push_back(b.o); H.push_back(b.h); Lo.push_back(b.l); }
             S.rsAdr = cbx::adrOf(S.E.mkt, S.rsT, H, Lo, S.formBar.t); S.rsN = S.E.B.size(); }
         double rs = 0;
@@ -1403,7 +1403,9 @@ void SWC_CLASS::cobBoxDraw(SWState& S, const RCT& pane, int lastX) {
     const unsigned doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + dd - 1; const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     const long long clock = (era * 146097 + (long long)doe - 719468) * 86400 + lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec;   // the PC's clock (Central), local seconds
     std::vector<cbx::Line> lines;
-    for (const char* m : cbx::ORDER) { std::string v; cbx::Line L; if (bb::bbGet(std::string("LRA_CBX_") + m, v) && cbx::decode(m, v, ms, L)) lines.push_back(L); }
+    for (const char* m : cbx::ORDER) { std::string v; cbx::Line L; if (bb::bbGet(std::string("LRA_CBX_") + m, v) && cbx::decode(m, v, ms, L)) {
+        if (const long long pc = swcClockLocal()) if (pc - L.now > cbx::STALE_S && !swc::mktClosed(pc)) L.al.cOk = false;   // (2.59.0 review) that market's chart has had no candle for 15 minutes (its RS says "*"): no squares - they say what its candles are NOW
+        lines.push_back(L); } }
     std::vector<cbx::RsChip> rs = cbx::rsLine(lines, clock);
     {   // (1.94.0, Rassul 2026-12-13 12:50-14:06 CT, sr-row-hodlod-mockup.html) the SR row in the RS box: every market's latest stop run from the board
         // - lsStopSpike's confirmed runs (LRA_SSP_) first, Price Wave's own rule (LRA_SRH_) only for a market with no Stop Spike pane - as the old

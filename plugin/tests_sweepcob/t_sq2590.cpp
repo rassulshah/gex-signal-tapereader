@@ -56,6 +56,19 @@ int main() {
     chk(tot > 300 && bad == 0, "every square = the real candle (" + std::to_string(tot) + " moments, " + std::to_string(bad) + " wrong)");
     chk(pos > 100 && neg > 100, "both colours seen"); chk(diff > tot / 10, "the square is not the arrow again");
     chk(drawn == tot, "drawn at every moment (" + std::to_string(drawn) + " of " + std::to_string(tot) + ")"); chk(wrongDraw == 0, "drawn in the board's colours (" + std::to_string(wrongDraw) + " not)"); chk(overlap == 0, "no two squares overlap");
+    {   // (review) one chart switched from crude to the euro with as many candles: the euro's own opens at once; and a market whose chart stopped: no squares
+        const std::vector<Raw> A = load("sq2590_CL.txt"), E = load("sq2590_EU.txt"); int wrong = 0, seen = 0, rsBad = 0; for (int n : { 1400, 1555, 1702, 1901, 2100, 2333 }) {
+            mock::Host h; h.chart = "sw"; h.seconds = 180; h.barW = 6; mock::current = &h; h.paneBottom = 700; h.paneRight = 1500; SWC_CLASS* x = static_cast<SWC_CLASS*>(CreateExtension()); x->setup(); x->init();
+            for (int leg = 0; leg < 2; ++leg) { const std::vector<Raw>& R = leg ? E : A; h.symbol = leg ? "6EH7" : "CLG7"; h.root = leg ? "6E" : "CL"; h.tick = leg ? 0.00005f : 0.01f; h.bars.clear();
+                for (int i = 0; i <= n; ++i) { mock::Bar b; b.time = (unsigned long)R[(size_t)i].t; b.open = (float)R[(size_t)i].o; b.high = (float)R[(size_t)i].h; b.low = (float)R[(size_t)i].l; b.close = (float)R[(size_t)i].c; b.volume = (unsigned long)R[(size_t)i].v; h.bars.push_back(b); }
+                h.visFrom = n - 100; h.visTo = n; h.xFrom = h.visFrom; h.priceBase = (float)(R[(size_t)n].c * .99); h.ppp = (float)(700 / (R[(size_t)n].c * .02)); swcTestClock = R[(size_t)n].t - 30; SWState* S = x->slot_.get(x, true); if (S) S->cbxMs = -100000;
+                x->calc(0); h.draws.clear(); x->draw(); if (!leg) continue; std::string v; cbx::Line L; ++seen;
+                if (!bb::bbGet("LRA_CBX_EU", v) || !cbx::decode("EU", v, swcSteady(), L) || !L.al.cOk) { ++wrong; continue; } for (int k = 0; k < 3; ++k) wrong += refC(E, n, k) != L.al.c[k]; rsBad += L.hasRs && std::fabs(L.rs) > 5; }
+            auto squares = [&] { h.draws.clear(); x->draw(); int q = 0; for (const auto& d : h.draws) q += d.type == "box" && d.r - d.x == cbx::SQ_W && d.b - d.y == cbx::SQ_W; return q; };
+            for (const char* mk : cbx::ORDER) if (std::string(mk) != "EU") bb::bbSet(std::string("LRA_CBX_") + mk, std::string());
+            const int q0 = squares(); swcTestClock = E[(size_t)n].t + 16 * 60; const int q1 = squares(); if (!swc::mktClosed(swcTestClock) && !swc::mktClosed(E[(size_t)n].t)) { if (q0 != 3 || q1 != 0) { ++wrong; std::printf("  n %d: %d squares, 16 minutes later %d\n", n, q0, q1); } }
+            x->destroy(); delete x; }
+        chk(seen == 6 && wrong == 0 && rsBad == 0, "a chart switched to another market with as many candles: its own candles at once; a stopped chart: no squares (" + std::to_string(wrong) + " wrong)"); }
     {   // the layout: seven markets, the squares centred under their arrows, inside the chip's frame, off the name and the RS chip
         const cbx::TextW tw = [](const std::string& s, bool b) { return (int)s.size() * (b ? 8 : 7) + 1; }; std::vector<cbx::Line> Ls; int i = 0;
         for (const char* mk : cbx::ORDER) { cbx::Line L; L.mkt = mk; L.now = 1000000; L.sess = 990000; L.up = 10 + i; L.dn = 5; L.al.ok = true; L.al.d = i % 3 - 1; L.al.h3 = (i + 1) % 3 - 1; L.al.m3 = (i + 2) % 3 - 1; L.al.cOk = i != 3; L.al.c[0] = 1; L.al.c[1] = -1; L.al.c[2] = 0; Ls.push_back(L); ++i; }
