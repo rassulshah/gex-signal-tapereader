@@ -58,7 +58,7 @@
 #define BPT_SEP "/"
 #endif
 
-#define BPT_VERSION "1.6.1"   // (1.6.1, 2026-12-29, the independent review Rassul asked for 10:08 CT) the 13 px round a point really take the mouse (Windows lets a press through where a layered window is fully see-through); a move is kept when the chart closes with the button down
+#define BPT_VERSION "1.6.2"   // (1.6.2, Rassul 2026-12-29 19:13 CT "i see the vpoc but no lpoc", 19:47 "its still not displayed", 19:49 "go", 19:51 "bascially when you show the vpoc , show the lpoc") the drawn profiles' LPoc as Price Wave 2.60.0's: live, and the most smaller orders when there is no big one // (1.6.1, 2026-12-29, the independent review Rassul asked for 10:08 CT) the 13 px round a point really take the mouse (Windows lets a press through where a layered window is fully see-through); a move is kept when the chart closes with the button down
 // was #define BPT_VERSION "1.6.0"   // (1.6.0, Rassul 2026-12-28 18:01 CT "the handleing of the endpoints as i move and drag them for the bpoc needs to be better"): the 17:59 log: IRT sends the mouse moves while the button is down (187 in one drag, the profile rebuilt 102 times) but paints nothing (0 - 1 draws) and runs no timer (0) until it is up. Now the profile under the mouse is drawn by the tool's own see-through window over the chart: it takes the press itself, so IRT never enters that state, and it repaints at every step
 // was #define BPT_VERSION "1.5.0"   // (1.5.0, Rassul 2026-12-28 16:46 CT "the block profile waits for you to release the mouse button when adjusting it instead of changing as you select and start moving the point ... it should work like the manual profile that irt has and adjust and give the new display as i am dragging"): while a handle is held the boxes and the POC are rebuilt at every candle / tick the mouse reaches (IRT's mouse moves, a 30 ms timer and every redraw, whichever comes)
 // was #define BPT_VERSION "1.4.2"   // (1.4.2, Rassul 2026-12-26 20:31 CT) SweepCobLogic 2.31.0: an LPoc whose orders were pulled keeps its line up to that candle, none comes after price passed the origin; (1.4.1, the review Rassul asked for 2026-12-26 16:23 CT) lines and labels end at the last candle on the screen when scrolled back, and start right of the Options Profile's columns
@@ -376,7 +376,7 @@ void BlockProfile::lpStep(BPState& S) {
     std::string v, why; if (!bb::bbGet(bb::key("LRA_LWU_", S.sym, S.spb, S.chart), v)) v.clear();
     swc::LwMap M; if (!swc::decLw(v, ms, 86400000LL, M, why)) M.clear();
     const std::vector<double> atr = swc::wilderAtr(S.D, swc::WP_ATR_N);
-    for (size_t k = 0; k < S.cache.size(); ++k) { swc::WavePoc& P = S.cache[k].P; swc::WavePoc& q = Q[k]; if (q.te <= 0) { P.lpPx = P.tg[0].px = P.tg[1].px = 0; continue; } swc::waveLp(S.D, q, M, atr); P.lpPx = q.lpPx; P.lpLots = q.lpLots; P.lpEnd = q.lpEnd; P.lpWhy = q.lpWhy; }
+    for (size_t k = 0; k < S.cache.size(); ++k) { swc::WavePoc& P = S.cache[k].P; swc::WavePoc& q = Q[k]; if (q.te <= 0) { P.lpPx = P.tg[0].px = P.tg[1].px = 0; continue; } swc::waveLp(S.D, q, M, atr); P.lpPx = q.lpPx; P.lpLots = q.lpLots; P.lpEnd = q.lpEnd; P.lpWhy = q.lpWhy; P.lpWeak = q.lpWeak; }
     for (int g = 0; g < 2; ++g) { if (!bb::bbGet(bb::key(g ? "LRA_LT2_" : "LRA_LT1_", S.sym, S.spb, S.chart), v)) v.clear(); if (!swc::decLw(v, ms, 86400000LL, M, why)) M.clear();   // (1.4.0) T1, T2
         for (size_t k = 0; k < S.cache.size(); ++k) if (Q[k].te > 0) { swc::waveTg(S.D, Q[k], M, atr, g); S.cache[k].P.tg[g] = Q[k].tg[g]; } }
 }
@@ -788,6 +788,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE | DRAWING_TOOL);
     p->setDescription("LRA Block Profile - a drawing tool: drag from point 1 to point 2; 12 boxes of the volume traded between the two prices, green / red at 1.5x+ the average box, cyan at a 1.9x+ jump, P with its line, and on a 3-minute chart the LPoc (the most big orders resting past the 50%) with its purple line and the targets T1 / T2 (the most big orders resting past point 2, up to 1.27 and 1.68 of the move) in blue. Drag a handle to move a point, Shift+click a handle to delete. Add once to the price pane.");
-    p->setVersion("1.6.1");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
+    p->setVersion("1.6.2");   // = BPT_VERSION = bpt::VERSION (gex-build reads this literal)
     return p;
 }

@@ -88,7 +88,7 @@
 #endif
 
 #define LQP_T135 1796900220LL   // 2026-12-10 10:57 CT (local s): 1.3.5, the only version that booked traded-through orders as fills, was built after this
-#define LQP_VERSION "1.18.0"   // (1.18.0, Rassul 2026-12-29 13:12-13:16 CT, the LPoc study: "review why there were waves that had a vpoc but no lpoc and also see how to analyze lpoc better"): 1) THE LADDER CHECK - every 15 s near price, once a minute everywhere, the big orders counted at a price are held against the ladder (LRA_BK1_, lsIRTReader); what cannot be there any more ends (LiqProfileLogic.h 1.18.0). A market without a reader (Nasdaq: OPEN_BOOK "none came") reads its own ladder: one MARKET_DEPTH, opened from calc behind a guard file after 2 minutes without one, never deleted. 2) an order that walks along with price is no LPoc / T1 / T2. Status LADDER, WALKING, FEED_READS
+#define LQP_VERSION "1.19.0"   // (1.19.0, Rassul 2026-12-29 19:13 CT "i see the vpoc but no lpoc", 19:47 "its still not displayed", 19:49 "go", 19:51 "bascially when you show the vpoc , show the lpoc") the column's smaller orders and live lines (LiquidityColumn 1.22.0); the Liquidity Profile itself unchanged. was "1.18.0" // (1.18.0, Rassul 2026-12-29 13:12-13:16 CT, the LPoc study: "review why there were waves that had a vpoc but no lpoc and also see how to analyze lpoc better"): 1) THE LADDER CHECK - every 15 s near price, once a minute everywhere, the big orders counted at a price are held against the ladder (LRA_BK1_, lsIRTReader); what cannot be there any more ends (LiqProfileLogic.h 1.18.0). A market without a reader (Nasdaq: OPEN_BOOK "none came") reads its own ladder: one MARKET_DEPTH, opened from calc behind a guard file after 2 minutes without one, never deleted. 2) an order that walks along with price is no LPoc / T1 / T2. Status LADDER, WALKING, FEED_READS
 //   ROOT CAUSE of the wrong orders: IRT keeps only the last few thousand order events; this plugin reads them only when the chart draws (Nasdaq Dec 29: 3.6 of about 9 million seen). LQP_CLOCK 1 reads them 4x a second as lsPullStats / lsIRTReader do - built and tested, OFF until Rassul says so
 // was #define LQP_VERSION "1.17.0"   // (1.17.0, Rassul 2026-12-27 19:28 CT "sharpen and calibrate"): LPOC_MIN of LRA-LiqColumn-<MKT>.csv
 // was #define LQP_VERSION "1.16.0"   // (1.16.0, Rassul 2026-12-27 18:05 CT "yes read it"): THE OPENING BOOK (LiqProfileLogic.h 1.16.0) - the orders placed before IRT opened, from lsIRTReader 0.9.0's first ladder (LRA_BK1_); status OPEN_BOOK
@@ -204,6 +204,8 @@ struct LQState {
     std::vector<bpt::Tool> drawn; int pwIdx = -1; std::string pwNote = "not read yet";   // (1.2.1) his Block Profile drawings + Price Wave's latest Rly / Cob (tools[pwIdx])
     std::vector<lqp::Bar> B; std::vector<long long> T; long n = 0; RTDATE lastRaw = 0; double lastC = 0;
     lqp::Tracker trk; std::set<long long> heart; long long lastHeart = 0;
+    // (LiquidityColumn 1.22.0) the SMALLER orders, for the LPoc of a wave without a big one only (the 3-minute column): a second tracker on the same feed, in memory. smFrom = since when it runs; before that the lines' record (lwRec)
+    lqp::Tracker sm; bool smOn = false, recWriter = false, recDirty = false; long long smFrom = 0, recMs = -100000, recFails = 0; std::string recPath; std::map<std::pair<long long, long long>, lqn::LpWave> lwRec; size_t smSeen = 0, bigSeen = 0;
     std::string dayDir, dayPath, dayYmd; bool writer = false; std::vector<std::string> buf; long long flushMs = 0; long long writeFails = 0, loadedSegs = 0, loadedBad = 0, reopened = 0, droppedInvented = 0; std::string vPath;
     std::string paramWhy = "no params file (defaults)"; long long paramMs = -100000, paramStamp = -2;
     cppExtension::DEPTH_BY_ORDER* dbo = nullptr; bool dboDead = false, blocked = false; int attempt = 0; long long dboEvents = 0, backlog = 0, lastEventMs = -1, firstEvent = 0, gaps = 0;
@@ -264,12 +266,12 @@ static const long long LQ_LOCK_MS = 20000;
 static std::string lqLockKey(const std::string& path) { unsigned long long h = 1469598103934665603ULL; for (unsigned char c : path) { h ^= c; h *= 1099511628211ULL; }
     char b[48]; std::snprintf(b, sizeof b, "LRA_LQDW_%016llx", h); return b; }
 static std::string lqOwnerTag(const void* me) { char b[64]; std::snprintf(b, sizeof b, "%s:%p", LQP_NAME, me); return b; }
-static bool lqTakeLock(const std::string& path, const void* me, long long ms) {   // true = this chart writes the file (taken or refreshed)
+static bool lqTakeLock(const std::string& path, const void* me, long long ms, long long life = LQ_LOCK_MS) {   // true = this chart writes the file (taken or refreshed)
     if (path.empty()) return false;
     const std::string k = lqLockKey(path), tag = lqOwnerTag(me); std::string v;
     if (bb::bbGet(k, v) && !v.empty()) { const size_t b = v.rfind('|'); long long at = -1;
         const bool parsed = b != std::string::npos && bb::num(v.substr(b + 1), at);
-        if (parsed && v.substr(0, b) != tag && ms >= at && ms - at <= LQ_LOCK_MS) return false; }   // another chart's fresh lock
+        if (parsed && v.substr(0, b) != tag && ms >= at && ms - at <= life) return false; }   // another chart's fresh lock
     bb::bbSet(k, tag + "|" + std::to_string(ms)); return true;
 }
 static void lqDropLock(const std::string& path, const void* me) {
@@ -332,7 +334,7 @@ public:
     void readOther(LQState& S, const std::string& path, const std::set<long long>& cov, std::set<long long>& add, long long& segs);   // (1.10.0)
     void htfHistory(LQState& S, long long now);   // (1.10.0)
     void applyMargin(LQState& S);   // (1.10.0)
-    void reopenAll(LQState& S, const LQOpens& o, long long now);
+    void reopenAll(LQState& S, const LQOpens& o, long long now); void reopenAll(LQState& S, lqp::Tracker& T, const LQOpens& O, long long now, long long& n);
     void openFeed(LQState& S);
     void drainFeed(LQState& S);
     void readBook(LQState& S, long long now, long long ms); void useBook(LQState& S);   // (1.16.0)
@@ -340,7 +342,8 @@ public:
     std::string ladKey(const LQState& S, const char* k) const { return k + mkey::norm(S.mkt.empty() ? S.root : S.mkt); }
     void flush(LQState& S, bool force);
     void unload(LQState& S);
-    void release(LQState& S) { if (S.writer) lqDropLock(S.dayPath, (const void*)&S); S.writer = false; if (S.evWriter) lqDropLock(S.evPath, (const void*)&S); S.evWriter = false; }
+    void smSizes(LQState& S); void recLoad(LQState& S, long long now); void recSave(LQState& S, long long now, bool unload);   // (LiquidityColumn 1.22.0)
+    void release(LQState& S) { if (S.recWriter) lqDropLock(S.recPath, (const void*)&S); S.recWriter = false; if (S.writer) lqDropLock(S.dayPath, (const void*)&S); S.writer = false; if (S.evWriter) lqDropLock(S.evPath, (const void*)&S); S.evWriter = false; }
     void profiles(LQState& S, long long now);
     void status(LQState& S);
     void render(LQState& S, bool back);
@@ -353,7 +356,7 @@ public:
     void columnRows(LQState& S, long long now);   // (1.7.0)
     void h3Board(LQState& S);   // (1.11.0) the 3-hour rows: posted by a 3-hour column, read by a 3-minute one
     void lpHistory(LQState& S);
-    void lwHistory(LQState& S); void waveLines(LQState& S); void lineSet(LQState& S, const char* in, const char* const out[3], std::vector<lqn::LpWave>& W0, std::string& note, const char* who, bool& late); lqn::Lp1 lpAt1(const LQState& S, int dir, double org, double ext, long long t) const; lqn::Lp3 lpAt3(const LQState& S, int dir, double org, double ext, long long t) const;   // (LiquidityColumn 1.15.0)
+    void lwHistory(LQState& S); void waveLines(LQState& S); void lineSet(LQState& S, const char* in, const char* const out[3], std::vector<lqn::LpWave>& W0, std::string& note, const char* who, bool& late); lqn::Lp1 lpAt1(const LQState& S, int dir, double org, double ext, long long t) const; bool lpHit(const LQState& S, const lqn::LpWave& w, long long from, long long to, bool bigOnly, lqn::LpPt& q) const; void lpHitNow(const LQState& S, lqn::LpWave& w, long long from, long long to) const; lqn::Lp3 lpAt3(const LQState& S, const lqn::LpWave& w, long long t) const; const lqn::LpWave* recOf(const LQState& S, const lqn::LpWave& w) const;   // (LiquidityColumn 1.15.0)
     void loadColParams(LQState& S);
     void loadOpt(LQState& S);         // (1.12.0) the dealer file for PS / CR
     void optOffset(LQState& S);       // (1.12.0) its contract offset
@@ -396,8 +399,33 @@ void LiqProfile::unload(LQState& S) {
     for (std::string& l : S.trk.out) S.buf.push_back(l);
     S.trk.out.clear();
     S.trk.openLines(now, S.buf);
+    if (S.smOn) { try { recSave(S, now, true); } catch (...) { ++S.recFails; } }
     flush(S, true);
 }
+// (LiquidityColumn 1.22.0) THE SMALLER ORDERS (Rassul 2026-12-29 19:51 CT "bascially when you show the vpoc , show the lpoc"): a third of the big size, 2 lots at least. Measured on Dec 29's orders, waves with an LPoc at their extreme: ES 7 of 13 with
+// the big orders alone -> 13 of 13, ES evening 10 of 16 -> 16, gold 3 of 5 -> 5, gold evening 3 of 17 -> 16, crude 2 of 8 -> 8, copper 10 of 15 -> 15 (NQ and the euro had one everywhere)
+// In the thin evening markets (gold, crude, copper, gas: big = 6 lots or fewer) every order counts: gold 17 of 17 at the extreme, 86 of 98 at the closes after it (2 lots and more: 16 and 70), copper 18 of 18 and 86 of 114 (8 and 39)
+static long long lqSmall(long long big, const std::string& m) { return big <= 0 ? 0 : big <= 2 || (big <= 6 && (m == "GC" || m == "CL" || m == "HG" || m == "NG")) ? 1 : std::max(2LL, (big + 1) / 3); }
+void LiqProfile::smSizes(LQState& S) { S.sm.minRest = S.trk.minRest; S.sm.openMin = S.trk.openMin; S.sm.bigDay = lqSmall(S.trk.bigDay, S.mkt); S.sm.bigAsia = lqSmall(S.trk.bigAsia, S.mkt); S.sm.bigLon = lqSmall(S.trk.bigLon, S.mkt); S.sm.big = lqSmall(S.trk.big, S.mkt); }
+// the lines' record: read once at a load (6 days), written whole at most once a minute and at an unload, by one chart a contract; at an unload also the smaller orders still open (taken back within 30 minutes, unconfirmed, as the big ones)
+void LiqProfile::recLoad(LQState& S, long long now) {
+    S.lwRec.clear(); S.recWriter = S.recDirty = false; S.recMs = -100000; S.smFrom = now; S.recPath = S.dayDir.empty() ? std::string() : S.dayDir + LQP_SEP + S.root + "-" + S.symKey + "-" + std::to_string(S.spb) + "-lines.txt";
+    std::string txt; if (S.recPath.empty()) return; if (lqStamp(S.recPath) < 0 || !lqRead(S.recPath, txt, 8u * 1024 * 1024)) { const std::string t = S.recPath + ".tmp"; if (lqStamp(t) < 0 || !lqRead(t, txt, 8u * 1024 * 1024)) return; }   // (review) stopped between the two steps of a save
+    LQOpens O; size_t i = 0;
+    while (i < txt.size()) { size_t e = txt.find('\n', i); if (e == std::string::npos) break; std::string l = txt.substr(i, e - i); i = e + 1; if (!l.empty() && l.back() == '\r') l.pop_back(); if (l.empty()) continue;   // a line without its end: cut
+        if (l[0] == 'L') { lqn::LpWave w; if (lqn::parseRec(l, w) && w.te <= now + 300 && w.te >= now - 6 * 86400) S.lwRec[std::make_pair(w.ts, w.te)] = w; continue; }
+        lqp::Seg s; lqp::Fill f; long long h = 0, oid = 0, saved = 0; int k = 0; lqp::Open op; lqp::Gone gn; if (!lqp::parseLine(l, s, f, h, k, &oid, &op, &saved, &gn)) continue;
+        if (k == 8) O.walk[std::make_pair(s.since, std::llround(s.px / S.tick) * 2 + s.side)] = s.walk; else if (k == 4) O.opens[oid] = std::make_pair(saved, op); }
+    long long n = 0; reopenAll(S, S.sm, O, now, n); S.sm.gones.clear(); }
+void LiqProfile::recSave(LQState& S, long long now, bool unload) {
+    if (!S.smOn || S.recPath.empty()) return; const long long ms = lqMs(); if (!unload && ((ms - S.recMs < 60000 && ms >= S.recMs) || !S.recDirty)) return; S.recMs = ms;
+    if (!(S.recWriter = lqTakeLock(S.recPath, (const void*)&S, ms, 150000))) return; S.recDirty = false;   // another chart of this contract writes it
+    for (const std::vector<lqn::LpWave>* V : { &S.lw, &S.lwT }) for (const lqn::LpWave& w : *V) { if (w.upto < w.te) continue; const auto k = std::make_pair(w.ts, w.te); const auto o = S.lwRec.find(k); if (o != S.lwRec.end() && lqn::sameLw(o->second, w) && o->second.upto > w.upto) continue; S.lwRec[k] = w; }   // (review) never a shorter one over a longer: an unload while the lines still catch up
+    std::string all; for (auto it = S.lwRec.begin(); it != S.lwRec.end();) { if (it->first.second < now - 6 * 86400) { it = S.lwRec.erase(it); continue; } all += lqn::recLine(it->second); all += "\r\n"; ++it; }
+    if (unload) { std::vector<std::string> o; S.sm.closeOpenPieces(now); S.sm.openLines(now, o); for (const std::string& l : o) { all += l; all += "\r\n"; } }
+    lqMkdir(lqFlex()); lqMkdir(S.dayDir); const std::string tmp = S.recPath + ".tmp"; FILE* f = std::fopen(tmp.c_str(), "wb"); if (!f) { ++S.recFails; return; }
+    const bool ok = std::fwrite(all.data(), 1, all.size(), f) == all.size() && std::fflush(f) == 0; std::fclose(f); if (!ok) { ++S.recFails; std::remove(tmp.c_str()); return; }
+    std::remove(S.recPath.c_str()); if (std::rename(tmp.c_str(), S.recPath.c_str()) != 0) ++S.recFails; }
 
 bool LiqProfile::identify(LQState& S) {
     char rb[64] = { 0 }; const char* rs = getRootSymbol(rb); std::string root = rs ? rs : "";
@@ -427,16 +455,17 @@ bool LiqProfile::identify(LQState& S) {
         S.reg.clear(); S.h3 = lqn::H3(); S.h3Why = "not read yet"; S.h3Ms = -100000; S.h3Post.clear(); S.h3PostSym.clear(); S.h3PostMs = -100000; S.h3PostRows = 0;   // (1.11.0)
         S.mprobe = cb::UnitProbe(); S.mprobe.units = cb::PIXELS; S.mctl = cb::MarginCtl(); S.mppb = 0; S.mRead = S.mGap = S.mAsked = -1; S.mPeerWhy.clear();   // (1.10.0 review H3) OPT_RIGHT_MARGIN is in pixels (the SDK; live: read 414 = gap 414)
         S.bookFrom = 0; S.bookWhy = "waiting"; S.bookMs = -100000; S.bkT = S.bkRaw = 0; S.bkL.clear();   // (1.16.0, review 4) the new Tracker needs the book again
-        S.trk = lqp::Tracker(); S.trk.big = lqp::bigLotsFor(S.mkt); S.trk.openMin = lqp::rthOpenMin(S.mkt); S.heart.clear(); S.lastHeart = 0; S.capNow = false; S.buf.clear(); S.paramStamp = -2; S.paramMs = -100000;
+        S.sm = lqp::Tracker(); S.smOn = LQP_COLUMN != 0 && spb == 180; S.smSeen = S.bigSeen = 0; S.lwRec.clear(); S.trk = lqp::Tracker(); S.trk.big = lqp::bigLotsFor(S.mkt); S.trk.openMin = lqp::rthOpenMin(S.mkt); S.heart.clear(); S.lastHeart = 0; S.capNow = false; S.buf.clear(); S.paramStamp = -2; S.paramMs = -100000;
         S.colParamStamp = -2; S.colParamMs = -100000;   // (1.9.0 review H2) the new Tracker has no normals / box rest: read the column file again
         S.lvP = lvq::Params(); S.lvP.boxTicks = lvq::boxTicksFor(S.mkt); S.lvStamp = -2; S.lvMs = -100000; S.lvM = lvq::Memory(); S.lvR = lvq::Result(); S.lvLevels.clear(); S.slotOk = false;   // (1.2.0)
         S.lwT.clear(); S.lwWhyT = "not read yet"; S.lw.clear(); S.lwMs = S.lwPostMs = -100000; S.lwWhy = "not read yet"; S.hSegs.clear(); S.hHeart.clear(); S.hLoaded = false; S.hFiles = 0;   // (LiquidityColumn 1.15.0)
-        loadParams(S);
+        loadParams(S); smSizes(S);
         const long long now = chartNow(S);
         const int days = spb >= 10800 ? 7 : 2;   // (review #8) a 3-hour+ window spans days
         { LQOpens ops; for (int d = days - 1; d >= 0; --d) readDay(S, dayFile(S, now - (long long)d * 86400), ops); reopenAll(S, ops, now); }   // (1.9.1) every file first
         if (spb >= lqp::HTF_SPB) htfHistory(S, now);   // (1.10.0) the minutes its own files miss: the nightly's full order data, then the 3-minute recording
         S.trk.sortSegs();
+        if (S.smOn) recLoad(S, now);
         S.dayYmd = lqYmd(now); S.dayPath = dayFile(S, now);
         S.writer = lqTakeLock(S.dayPath, (const void*)&S, lqMs());
     }
@@ -451,7 +480,7 @@ void LiqProfile::loadParams(LQState& S) {
     long long big = lqp::bigLotsFor(S.mkt), mr = lqp::MIN_REST_S, ba = 0, bl = 0;
     if (lqp::parseParams(txt, S.mkt, big, mr, S.paramWhy, &ba, &bl)) {
         S.trk.big = big; S.trk.minRest = mr; S.trk.openMin = lqp::rthOpenMin(S.mkt);
-        S.trk.bigDay = (ba > 0 || bl > 0) ? big : 0; S.trk.bigAsia = ba; S.trk.bigLon = bl; }   // (1.5.0) the session sizes (none = the day size all day, as before)
+        S.trk.bigDay = (ba > 0 || bl > 0) ? big : 0; S.trk.bigAsia = ba; S.trk.bigLon = bl; smSizes(S); }   // (1.5.0) the session sizes (none = the day size all day, as before)
 }
 
 void LiqProfile::readDay(LQState& S, const std::string& p, LQOpens& O) {
@@ -480,16 +509,17 @@ void LiqProfile::readDay(LQState& S, const std::string& p, LQOpens& O) {
 }
 // orders still resting at the unload, saved <= 30 min ago: tracked again (their time until the unload is already in the pieces; the gap
 // while unloaded is not counted). Older saves are dropped - the order may be long gone.
-void LiqProfile::reopenAll(LQState& S, const LQOpens& O, long long now) {
+void LiqProfile::reopenAll(LQState& S, const LQOpens& O, long long now) { reopenAll(S, S.trk, O, now, S.reopened); }
+void LiqProfile::reopenAll(LQState& S, lqp::Tracker& T, const LQOpens& O, long long now, long long& n) {
     const long long lastLoad = O.lastLoad;
     for (const auto& kv : O.opens) {
         // (1.9.1 re-check) only the LAST unload's orders: one saved before the last load (V line) and not saved again ended in that session
         // (5 s slack: a session that wrote nothing before its unload writes its V line in the same flush, its clock read a moment later)
         if (now - kv.second.first > lqp::REOPEN_S || now < kv.second.first || kv.second.first < lastLoad - 5) {   // too old to take back: unseen since that unload
-            lqp::Open o = kv.second.second; o.seenT = kv.second.first; S.trk.unseenMark(o); continue; }
+            lqp::Open o = kv.second.second; o.seenT = kv.second.first; T.unseenMark(o); continue; }
         lqp::Open o = kv.second.second; o.t0 = now;
         const auto w = O.walk.find(std::make_pair(o.since, std::llround(o.px / S.tick) * 2 + o.side)); if (w != O.walk.end() && w->second > now) { o.mv[0] = w->second - lqp::WALK_S; for (int i = 1; i < lqp::WALK_N; ++i) o.mv[i] = std::max(o.mv[0], o.since); o.walkRec = o.since; }   // (1.18.0)
-        S.trk.reopen(kv.first, o, now, kv.second.first); ++S.reopened; }   // (1.4.0) unconfirmed until the exchange speaks of it
+        T.reopen(kv.first, o, now, kv.second.first); ++n; }   // (1.4.0) unconfirmed until the exchange speaks of it
 }
 
 // (1.10.0, Rassul 2026-12-15 06:06-07:10 CT "build" the Liquidity Profile for the 3-hour chart) another source's day file: its pieces cut to
@@ -613,7 +643,7 @@ static int lqSafeNext(cppExtension::DEPTH_BY_ORDER* d) {
 // (1.16.0) the opening book (LRA_BK1_, lsIRTReader 0.9.0+ on any chart of this market): taken once, in the first 15 minutes of the order feed, when it is of
 // this contract and not older than 2 minutes before the feed's first event
 void LiqProfile::readBook(LQState& S, long long now, long long ms) {
-    if (S.trk.bookT > 0 || S.bkT > 0 || S.bookFrom <= 0 || !S.tzSet || S.sym.empty() || !(S.tick > 0)) return;
+    if ((S.trk.bookT > 0 && (!S.smOn || S.sm.bookT > 0)) || S.bkT > 0 || S.bookFrom <= 0 || !S.tzSet || S.sym.empty() || !(S.tick > 0)) return;
     if (now - S.bookFrom > 900) { if (S.bookWhy == "waiting") S.bookWhy = "none came (it needs lsIRTReader 0.9.0+ on a chart of this market)"; return; }
     if (ms - S.bookMs < 1000 && ms >= S.bookMs) return; S.bookMs = ms;
     std::string v; if (!bb::bbGet("LRA_BK1_" + mkey::norm(S.mkt.empty() ? S.root : S.mkt), v) || v.empty()) return;
@@ -627,7 +657,7 @@ void LiqProfile::readBook(LQState& S, long long now, long long ms) {
 }
 // (1.16.0, review 2) the ladder takes its place among the orders: after the ones up to its own second, before the later ones
 void LiqProfile::useBook(LQState& S) {
-    S.trk.openingBook(S.bkT, S.bkL, S.tick, lqp::bookRule(S.mkt)); S.bkT = 0; std::vector<lqp::BookLv>().swap(S.bkL);
+    S.trk.openingBook(S.bkT, S.bkL, S.tick, lqp::bookRule(S.mkt)); if (S.smOn) S.sm.openingBook(S.bkT, S.bkL, S.tick, lqp::bookRule(S.mkt)); S.bkT = 0; std::vector<lqp::BookLv>().swap(S.bkL);
     S.bookWhy = S.trk.bookT > 0 ? "read" : S.trk.bookRef > 0 ? "refused " + std::to_string(S.trk.bookRef) + "x: the big orders known by name are not in it" : "not a whole ladder yet";
 }
 // ---- (1.18.0) THE LADDER ---------------------------------------------------------------------------------------------------------------
@@ -697,6 +727,7 @@ void LiqProfile::ladder(LQState& S, long long now, long long t0, bool cap) {
     const bool all = ms - S.ladAllMs >= lqp::LAD_ALL_S * 1000 || ms < S.ladAllMs;
     S.ladRaw = raw; const int r = S.trk.ladderCheck(t, L, known ? &gone : nullptr, S.tick, S.B.back().c, !all);
     if (r >= 0) { S.ladMs = ms; if (all) S.ladAllMs = ms; if (r > 0) S.profMs = -100000; }        // ended ones leave the rows at once
+    if (S.smOn) S.sm.ladderCheck(t, L, known ? &gone : nullptr, S.tick, S.B.back().c, !all);
     S.ladWhy = S.trk.lad.why; S.ladUs = std::max(S.ladUs, (long long)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - c0).count());
 }
 #if LQP_CLOCK
@@ -747,11 +778,12 @@ void LiqProfile::drainFeed(LQState& S) {
             e.t = S.tzSet ? lqp::eventTime(ts, chartNow(S), S.lastEvT) : std::max(S.lastEvT, ts > 0 ? ts : chartNow(S));
             // (1.4.0, review M3) a gap on the EXCHANGE clock = the feed was dark (a hidden chart's queued events are not a gap): what rested is
             // kept unconfirmed, and the dark minutes are not covered (no letter is made up over them)
-            if (S.lastEvT > 0 && e.t - S.lastEvT > lqp::GAP_S) { S.trk.suspendAll(S.lastEvT, e.t); ++S.gaps; S.bookFrom = e.t; S.bookWhy = "waiting"; }
+            if (S.lastEvT > 0 && e.t - S.lastEvT > lqp::GAP_S) { S.trk.suspendAll(S.lastEvT, e.t); if (S.smOn) S.sm.suspendAll(S.lastEvT, e.t); ++S.gaps; S.bookFrom = e.t; S.bookWhy = "waiting"; }
             S.lastEvT = e.t;
             { const long long m = e.t / 60; if (m != S.lastHeart) { S.lastHeart = m; S.heart.insert(m); char b[32]; std::snprintf(b, sizeof b, "H|%lld", m * 60); S.buf.push_back(b); } }   // (1.4.0) coverage = minutes with an order event
             if (S.bkT > 0 && e.t > S.bkT) useBook(S);
             S.trk.onEvent(e);
+            if (S.smOn) S.sm.onEvent(e);
         }
     } catch (...) { S.dboDead = true; }
     if (cap) ++S.backlog;
@@ -771,8 +803,10 @@ void LiqProfile::drainFeed(LQState& S) {
     // as filled (the exchange replay: 1.3.5 invented 2.4x the real fills); an order placed inside the candle counts only past the candle's range
     // when it was first seen; never while events are still unread
     if (!S.B.empty() && S.tick > 0) { const size_t nb = S.B.size(); const long long be = S.B[nb - 1].t, bs = nb > 1 ? S.B[nb - 2].t : be - (S.spb > 0 ? S.spb : 180);
-        S.trk.tradedThrough(be, bs, S.B.back().l + S.tick * 0.5, S.B.back().h - S.tick * 0.5, now, cap); }
-    if (t0 - S.staleMs > 60000 || t0 < S.staleMs) { S.staleMs = t0; S.trk.dropStale(now); }
+        S.trk.tradedThrough(be, bs, S.B.back().l + S.tick * 0.5, S.B.back().h - S.tick * 0.5, now, cap);
+        if (S.smOn) S.sm.tradedThrough(be, bs, S.B.back().l + S.tick * 0.5, S.B.back().h - S.tick * 0.5, now, cap); }
+    if (t0 - S.staleMs > 60000 || t0 < S.staleMs) { S.staleMs = t0; S.trk.dropStale(now); if (S.smOn) S.sm.dropStale(now); }
+    if (S.smOn) { S.sm.pulls.clear(); S.sm.gones.clear(); S.sm.out.clear(); }   // not used for the smaller orders
     try { ladder(S, now, t0, cap); } catch (...) { S.ladWhy = S.trk.lad.why = "fault"; S.trk.lad.off = true; }   // (1.18.0)
     for (std::string& l : S.trk.out) S.buf.push_back(l);
     S.trk.out.clear();
@@ -1411,11 +1445,36 @@ lqn::Lp1 LiqProfile::lpAt1(const LQState& S, int dir, double org, double ext, lo
     if (on(S.hHeart)) return lqn::lpocAt(S.hSegs, nullptr, S.trk, dir, org, ext, S.tick, t);
     lqn::Lp1 none; none.px = -1; return none; }
 // (LiquidityColumn 1.17.0) the same with the two targets (lqn::linesAt)
-lqn::Lp3 LiqProfile::lpAt3(const LQState& S, int dir, double org, double ext, long long t) const {
+lqn::Lp3 LiqProfile::lpAt3(const LQState& S, const lqn::LpWave& w, long long t) const {
+    const int dir = w.dir; const double org = w.org, ext = w.ext;
     const auto on = [t](const std::set<long long>& H) { const auto it = H.lower_bound(t / 60 - 3); return it != H.end() && *it <= t / 60; };
-    if (on(S.heart)) return lqn::linesAt(S.trk.segs, &S.trk.live, S.trk, dir, org, ext, S.tick, t);
-    if (on(S.hHeart)) return lqn::linesAt(S.hSegs, nullptr, S.trk, dir, org, ext, S.tick, t);
-    return lqn::Lp3(); }
+    lqn::Lp3 r; const bool a = on(S.heart); if (!a && !on(S.hHeart)) return r;
+    r = a ? lqn::linesAt(S.trk.segs, &S.trk.live, S.trk, dir, org, ext, S.tick, t) : lqn::linesAt(S.hSegs, nullptr, S.trk, dir, org, ext, S.tick, t);
+    if (r.v[0].px > 0 || !S.smOn) return r;   // (1.22.0) no big order: the price with the most smaller ones; before this load: as recorded
+    if (t >= S.smFrom) { r.v[0] = lqn::lpocAt(S.sm.segs, &S.sm.live, S.sm, dir, org, ext, S.tick, t); r.v[0].weak = r.v[0].px > 0; }
+    else if (const lqn::LpWave* q = recOf(S, w)) if (t <= q->upto) { const lqn::LpPt v = lqn::recAt(*q, t); r.v[0].px = std::llround(v.px / S.tick) * S.tick; r.v[0].lots = v.lots; r.v[0].weak = v.weak; }   // on the tick grid again (the text has 10 digits)
+    return r; }
+const lqn::LpWave* LiqProfile::recOf(const LQState& S, const lqn::LpWave& w) const { const auto it = S.lwRec.find(std::make_pair(w.ts, w.te)); return it != S.lwRec.end() && lqn::sameLw(it->second, w) ? &it->second : nullptr; }
+// (LiquidityColumn 1.22.0) the first fill from `from` on, before `to`, of an order at the wave's LPoc of the second before
+bool LiqProfile::lpHit(const LQState& S, const lqn::LpWave& w, long long from, long long to, bool bigOnly, lqn::LpPt& q) const {
+    const lqn::LpPick Z(w.dir, w.org, w.ext, S.tick); const int side = w.dir > 0 ? 1 : 0; bool any = false; int n = 0;
+    if (from < S.smFrom) if (const lqn::LpWave* r = recOf(S, w)) if (to <= r->upto) { for (const lqn::LpPt& z : r->h) if (z.t > from && z.t < to && z.px > 0 && !(bigOnly && z.weak)) { q = z; q.px = std::llround(z.px / S.tick) * S.tick; return true; } return false; }   // a candle before this load: as recorded
+    for (const std::vector<lqp::Fill>* V : { &S.trk.fills, &S.sm.fills }) { long long pt = -1; double pp = 0;
+        for (auto it = std::lower_bound(V->begin(), V->end(), from, [](const lqp::Fill& f, long long t) { return f.t < t; }); it != V->end() && it->t < to && (!any || it->t < q.t); ++it) {
+            if (it->side != side || (it->t == pt && it->px == pp) || !Z.in(it->px)) continue; pt = it->t; pp = it->px; if (++n > 200) return any;
+            const lqn::Lp1 L = lpAt3(S, w, it->t - 1).v[0]; if (!(L.px > 0) || (bigOnly && L.weak) || std::llround(L.px / S.tick) != std::llround(it->px / S.tick)) continue;
+            q.t = it->t; q.px = L.px; q.lots = L.lots; q.weak = L.weak; any = true; break; } }
+    return any; }
+// (review) the same for the forming candle, called every second: only the fills that came since (the feed's order), so a fast candle costs no more than its fills; kept: the first hit and the first of a big order
+void LiqProfile::lpHitNow(const LQState& S, lqn::LpWave& w, long long from, long long to) const {
+    const std::vector<lqp::Fill>* const V[2] = { &S.trk.fills, &S.sm.fills }; const int side = w.dir > 0 ? 1 : 0; const lqn::LpPick Z(w.dir, w.org, w.ext, S.tick);
+    if (w.fEnd != to) { w.fEnd = to; w.fT = -1; w.fPx = 0; w.fHit.clear(); for (int k = 0; k < 2; ++k) w.fN[k] = (size_t)(std::lower_bound(V[k]->begin(), V[k]->end(), from, [](const lqp::Fill& f, long long t) { return f.t < t; }) - V[k]->begin()); }
+    int n = 0; for (int k = 0; k < 2; ++k) { if (w.fN[k] > V[k]->size()) w.fN[k] = V[k]->size();   // the oldest quarter was dropped
+        for (; w.fN[k] < V[k]->size() && n < 60; ++w.fN[k]) { const lqp::Fill& f = (*V[k])[w.fN[k]]; if (f.t < from || f.t >= to || f.side != side || (f.t == w.fT && f.px == w.fPx) || !Z.in(f.px)) continue; w.fT = f.t; w.fPx = f.px;
+            bool big = false; for (const lqn::LpPt& z : w.fHit) big = big || !z.weak; if (big) continue; ++n;
+            const lqn::Lp1 L = lpAt3(S, w, f.t - 1).v[0]; if (!(L.px > 0) || (L.weak && !w.fHit.empty()) || std::llround(L.px / S.tick) != std::llround(f.px / S.tick)) continue;
+            lqn::LpPt q; q.t = f.t; q.px = L.px; q.lots = L.lots; q.weak = L.weak; w.fHit.push_back(q); } }
+    std::stable_sort(w.fHit.begin(), w.fHit.end(), [](const lqn::LpPt& a, const lqn::LpPt& b) { return a.t < b.t; }); }
 // the last 11 days' (1.18.2; was 8) order records the tracker did not load (it loads today and yesterday): this chart's own files, then the nightly's full order data for
 // the minutes still missing - pieces and coverage only, kept apart from the tracker (nothing else on the column changes)
 void LiqProfile::lwHistory(LQState& S) {
@@ -1448,20 +1507,34 @@ void LiqProfile::waveLines(LQState& S) {
     static const char* const OT[3] = { "LRA_LWU_", "LRA_LT1_", "LRA_LT2_" }, * const OW[3] = { "LRA_LWL_", "LRA_LW1_", "LRA_LW2_" };   // (1.17.0) the LPoc, T1, T2
     lineSet(S, "LRA_LWT_", OT, S.lwT, S.lwWhyT, "Block Profile 1.3.0+", late);   // (1.16.0) the few profiles he drew, first
     lineSet(S, "LRA_LWV_", OW, S.lw, S.lwWhy, "Price Wave 2.25.0+", late);
+    if (!late) recSave(S, chartNow(S), false);   // (1.22.0)
 }
 // one list of waves (`in`) answered (`out`)
 void LiqProfile::lineSet(LQState& S, const char* in, const char* const out[3], std::vector<lqn::LpWave>& W0, std::string& note, const char* who, bool& late) {
     const long long ms = lqMs(); std::string v; if (!bb::bbGet(bb::key(in, S.sym, S.spb, S.chart), v)) v.clear();
     std::vector<lqn::LpWave> W; if (!lqn::decWaves(v, ms, 86400000LL, W)) { note = v.empty() ? std::string("no ") + who + " on this chart" : std::string("the list is old or unreadable"); if (v.empty()) W0.clear(); for (int k = 0; k < 3; ++k) bb::bbSet(bb::key(out[k], S.sym, S.spb, S.chart), std::string()); return; }
     note = "live"; if (!W.empty()) lwHistory(S);
-    lqn::mergeWaves(W0, W); S.trk.sortSegs();
+    lqn::mergeWaves(W0, W); S.trk.sortSegs(); if (S.smOn) S.sm.sortSegs();
+    const auto order = [](std::vector<lqp::Fill>& V, size_t& seen) { const auto byT = [](const lqp::Fill& a, const lqp::Fill& b) { return a.t < b.t; }; if (V.size() == seen) return; if (!std::is_sorted(V.begin() + (std::ptrdiff_t)(V.size() > seen && seen > 0 ? seen - 1 : 0), V.end(), byT)) std::stable_sort(V.begin(), V.end(), byT); seen = V.size(); };
+    order(S.trk.fills, S.bigSeen); order(S.sm.fills, S.smSeen);   // only the new ones are looked at
     const long long lastClosed = std::min(S.B[S.B.size() - 2].t, chartNow(S)); const auto t0c = std::chrono::steady_clock::now();
+    const lqp::Bar& F = S.B.back(); const long long prev = S.B[S.B.size() - 2].t, tn = std::min(chartNow(S), F.t); bool slow = false;   // the forming candle
     for (lqn::LpWave& w : W0) { if (w.done || late) continue;   // the newest wave is first in the list
+        const auto hit = [&](long long f0, long long f1, bool bigOnly, lqn::LpPt& q) { return lpHit(S, w, f0, f1, bigOnly, q); };
         auto it = std::lower_bound(S.B.begin(), S.B.end(), std::max(w.te, w.upto + 1), [](const lqp::Bar& b, long long t) { return b.t < t; });
         for (; it != S.B.end() && it->t <= lastClosed; ++it) { if (it->t > w.te + lqn::LW_LOOK_S) { w.done = true; break; }
             if (S.capNow && S.lastEvT < it->t) break;   // (1.18.1 review) the order feed is behind this candle's close: next second
-            lqn::lwAdd(w, it->t, lpAt3(S, w.dir, w.org, w.ext, it->t));
-            if (std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0c).count() > 15) { late = true; break; } } }
+            if (it->t > w.te && it != S.B.begin()) lqn::lwBar(w, (it - 1)->t, it->t, it->l, it->h, true, hit);   // (1.22.0)
+            if (w.over[0] && w.over[1] && w.over[2]) { w.upto = it->t; S.recDirty = true; continue; }   // all three lines have ended: nothing to look up
+            lqn::lwAdd(w, it->t, lpAt3(S, w, it->t)); S.recDirty = true; for (int k = 0; k < 3; ++k) w.tail[k].clear();   // that candle is closed now
+            if (std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0c).count() > 15) { late = true; break; } }
+        if (w.done || w.te > F.t || F.t > w.te + lqn::LW_LOOK_S || (w.over[0] && w.over[1] && w.over[2])) { for (int k = 0; k < 3; ++k) w.tail[k].clear(); continue; }
+        // (1.22.0) LIVE: what the forming candle adds, worked out again every second; over the time budget: the older waves keep what they had a second ago (encLines leaves out what is not newer than the closed candles)
+        if (late || slow || tn <= 0 || (w.upto < prev && w.te <= prev)) continue;
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0c).count() > 15) { slow = true; continue; }
+        for (int k = 0; k < 3; ++k) w.tail[k].clear(); w.wkNow = w.wk;
+        if (F.t > w.te) { lpHitNow(S, w, prev, F.t); lqn::lwBar(w, prev, F.t, F.l, F.h, false, [&](long long, long long, bool bigOnly, lqn::LpPt& q) { for (const lqn::LpPt& z : w.fHit) if (!(bigOnly && z.weak)) { q = z; return true; } return false; }); }
+        lqn::lwTail(w, F.t, lpAt3(S, w, tn)); }
     for (int k = 0; k < 3; ++k) bb::bbSet(bb::key(out[k], S.sym, S.spb, S.chart), lqn::encLines(ms, W0, k));
 }
 // the event lines for the nightly: every decided row (once) and the LPoc changes; one writer per file in this IRT (board lock), every 5 s
@@ -1748,6 +1821,7 @@ std::string LiqProfile::columnStatus(const LQState& S) const {
     else if (S.spb < lqp::HTF_SPB) o += "COLUMN_LAYERS,3-hour rows " + (S.h3.ok ? std::to_string(S.h3.r.size()) + " (" + S.h3Why + "; drawn " + std::to_string(S.h3Drawn) + ", arrows " + std::to_string(S.h3Arrows) + ", skipped " + std::to_string(S.h3Skipped) + ")" : S.h3Why)
         + ",regular " + std::to_string(S.reg.size()) + " kept (drawn " + std::to_string(S.regDrawn) + ", no room " + std::to_string(S.regHidden) + ")\n"   // (1.11.0)
         + "COLUMN_BOOK_POST," + (S.bookBoxes < 0 ? std::string("nothing (no order feed)") : std::to_string(S.bookBoxes) + " boxes for Session Candles (LRA_LQB_)") + "\n";   // (1.13.0)
+    if (S.smOn) o += "COLUMN_SMALL,>= " + std::to_string(S.sm.big) + " lots now,resting " + std::to_string(S.sm.live.size()) + ",pieces " + std::to_string(S.sm.segs.size()) + ",fills " + std::to_string(S.sm.fills.size()) + ",lines recorded " + std::to_string(S.lwRec.size()) + (S.recWriter ? " (writer)" : "") + ",write fails " + std::to_string(S.recFails) + "\n";   // (1.22.0)
     if (S.spb >= lqp::HTF_SPB) {   // (1.10.0) the 3-hour chart: its history sources, its box rest and its own space
         o += "COLUMN_HTF,history " + S.htfNote + ",box rest " + std::to_string(S.trk.boxS) + " s,own space asked " + std::to_string(S.needPx) + " px (margin read "
            + std::to_string(S.mRead) + ", set " + std::to_string(S.mAsked) + ", unit " + (S.mprobe.units == cb::PIXELS ? std::string("px") : std::string("bars")) + ", ok " + std::to_string(S.mSetOk)
@@ -1774,11 +1848,11 @@ std::string LiqProfile::columnStatus(const LQState& S) const {
            + (std::isfinite(S.tgNow.alt) ? lqc::priceText(S.tgNow.alt, dec) + " box " + std::to_string(S.tgNow.altBox) : std::string("none")) + ",line " + (S.tgDrawn ? std::string("drawn") : S.tgWhy)
            + ",history " + std::to_string(S.tgh.h.size()) + " changes" + (S.tgh.h.empty() ? std::string() : ",latest " + lqc::hm12(S.tgh.h.back().first) + " " + lqc::priceText(S.tgh.h.back().second, dec)); }
     o += "\nCOLUMN_LPOC_HISTORY," + std::to_string(S.lph.h.size()) + " changes" + (S.lph.h.empty() ? std::string() : ",latest " + lqc::hm12(S.lph.h.back().first) + " " + lqc::priceText(S.lph.h.back().second, lqc::decimalsOf(S.tick))) + ",TLpoc allowance " + lqc::num(S.tolAtr) + " ATR (" + S.colParamWhy + ")" + (S.trk.lpMin > 0 ? ",LPoc needs " + std::to_string(S.trk.lpMin) + " lots at a price" : std::string()) + "\n";
-    if (S.spb < lqp::HTF_SPB) { int nl = 0; for (const lqn::LpWave& q : S.lw) if (!q.h.empty()) ++nl; const int dec = lqc::decimalsOf(S.tick);   // (1.15.0)
+    if (S.spb < lqp::HTF_SPB) { int nl = 0; for (const lqn::LpWave& q : S.lw) if (!q.h.empty() || !q.tail[0].empty()) ++nl; const int dec = lqc::decimalsOf(S.tick);   // (1.15.0)
         if (S.spb == 180) o += "COLUMN_REST_POST," + (S.restN < 0 ? std::string("no order record of the last candle") : std::to_string(S.restN) + " big orders or groups resting at " + lqc::hm12(S.restT)) + "\n";   // (1.18.0)
         o += "COLUMN_TOOL_LINES," + S.lwWhyT + ",drawn profiles " + std::to_string(S.lwT.size()) + "\n";   // (1.16.0)
         o += "COLUMN_WAVE_LINES," + S.lwWhy + ",waves " + std::to_string(S.lw.size()) + ",with an LPoc " + std::to_string(nl) + ",older day files " + std::to_string(S.hFiles) + " (" + std::to_string(S.hSegs.size()) + " pieces)";
-        int k = 0; for (const lqn::LpWave& q : S.lw) if (k < 6) { ++k; o += " | " + lqc::hm12(q.ts) + " " + (q.dir > 0 ? "up " : "down ") + lqc::priceText(q.org, dec) + " -> " + lqc::priceText(q.ext, dec) + ":"; if (q.h.empty()) o += " none"; for (size_t z = q.h.size() > 4 ? q.h.size() - 4 : 0; z < q.h.size(); ++z) o += " " + lqc::hm12(q.h[z].t) + " " + (q.h[z].px > 0 ? lqc::priceText(q.h[z].px, dec) + " x" + std::to_string(q.h[z].lots) : std::string("-")); }
+        int k = 0; for (const lqn::LpWave& q : S.lw) if (k < 6) { ++k; o += " | " + lqc::hm12(q.ts) + " " + (q.dir > 0 ? "up " : "down ") + lqc::priceText(q.org, dec) + " -> " + lqc::priceText(q.ext, dec) + ":"; if (q.h.empty() && q.tail[0].empty()) o += " none"; const auto pt = [&](const lqn::LpPt& z) { o += " " + lqc::hm12(z.t) + " " + (z.px > 0 ? lqc::priceText(z.px, dec) + " x" + std::to_string(z.lots) + (z.weak ? "w" : "") : std::string("-")); }; for (size_t z = q.h.size() > 4 ? q.h.size() - 4 : 0; z < q.h.size(); ++z) pt(q.h[z]); if (!q.tail[0].empty()) o += " now"; for (const lqn::LpPt& z : q.tail[0]) pt(z); }
         o += "\n"; }
     o += "COLUMN_EVENTS," + S.evPath + (S.evWriter ? " (writer)" : " (another chart writes it)") + ",lines " + std::to_string(S.evLines) + ",write fails " + std::to_string(S.evFails) + "\n";
     return o;
@@ -1812,7 +1886,7 @@ extern "C" cppExtension* CreateExtension(void) {
 #else
     p->setFlags(PRE_DRAWING | POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Liquidity Profile - for every Block Profile drawing: the big resting orders on the defending side during the pullback (bids for a Rly, offers for a Cob), per box as a ratio, boxes at 1.5x+ from the origin to the 38.2% retracement, the LPoc box outlined gold, a grey line under the Rly high to the origin. Order-by-order data, recorded while the indicator is on the chart.");
-    p->setVersion("1.18.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
+    p->setVersion("1.19.0");   // = LQP_VERSION = lqp::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

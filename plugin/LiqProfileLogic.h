@@ -35,7 +35,7 @@
 
 namespace lqp {
 
-static const char* const VERSION = "1.18.0";   // 1.18.0 (Rassul 2026-12-29 13:12-13:16 CT "review why there were waves that had a vpoc but no lpoc and also see how to analyze lpoc better", "you can also check if the lpoc is growing or lessenting"; the LPoc study of that day):
+static const char* const VERSION = "1.19.0";   // 1.19.0: host only (LiquidityColumn 1.22.0). 1.18.0 (Rassul 2026-12-29 13:12-13:16 CT "review why there were waves that had a vpoc but no lpoc and also see how to analyze lpoc better", "you can also check if the lpoc is growing or lessenting"; the LPoc study of that day):
 //   1) THE LADDER CHECK (ladderCheck): IRT's order feed loses events when the market is fast (Nasdaq Dec 24: 4 of 10 orders were taken as resting long after they had been cancelled or moved, 42% of the big orders shown near price were
 //   really there). Every 15 s near price, once a minute everywhere, the lots counted at a price are held against the ladder: under 0.8x in two looks in a row = the orders that cannot be there end (first the ones bigger than all the ladder
 //   shows there, then the oldest), at the time of the first of the two looks. Record "L|t|side|price|lots|since": not a cancel, not a fill. Never on a ladder that is old, short, frozen, off the market or without the newest orders.

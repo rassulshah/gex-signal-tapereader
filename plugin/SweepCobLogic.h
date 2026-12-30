@@ -46,7 +46,7 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.59.0";   // 2.59.0 (Rassul 2026-12-29 18:39 CT "add a square chip under the arrows that indicate if the the candlefor each chip is currently green on red") CobBoxLogic 1.31.0: the daily / 4-hour / hourly candle now under each arrow of the Trend row. 2.58.1 (2026-12-29 17:28 CT, NQ after days without a recorder) SessPocs.h 1.0.1: a prior session's POC stands no longer than the session after it can last. 2.58.0 (Rassul 2026-12-29 15:47 - 15:48 CT "add a line for the piror session and ensure it is in the levels also .  for example , the day session went to London poc and then reversed", "also add the LPoc for the prior session"): the prior session's POC and LPoc (SessPocs.h, the session chart's file) are levels of a Buy / Sell: LnPoc, LnLPoc ...; 16:05 CT "for there to be a sell signals , the last signal should have been a  BD not a BO": a Sell needs a BD / CBD as the last breakout, a Buy a BO / CBO (lastBrk)
+static const char* const VERSION = "2.60.0";   // 2.60.0 (Rassul 2026-12-29 19:13 CT "i see the vpoc but no lpoc", 19:47 "its still not displayed", 19:49 "go", 19:51 "bascially when you show the vpoc , show the lpoc"): the LPoc lines live (LiquidityColumn 1.22.0): in the forming candle too, a line ends in the candle that hit an order placed after the last close (LwPt inside a candle), and a wave without a big order shows the most smaller ones (weak: a line, never the level of a Buy / Sell). 2.59.0 (Rassul 2026-12-29 18:39 CT "add a square chip under the arrows that indicate if the the candlefor each chip is currently green on red") CobBoxLogic 1.31.0: the daily / 4-hour / hourly candle now under each arrow of the Trend row. 2.58.1 (2026-12-29 17:28 CT, NQ after days without a recorder) SessPocs.h 1.0.1: a prior session's POC stands no longer than the session after it can last. 2.58.0 (Rassul 2026-12-29 15:47 - 15:48 CT "add a line for the piror session and ensure it is in the levels also .  for example , the day session went to London poc and then reversed", "also add the LPoc for the prior session"): the prior session's POC and LPoc (SessPocs.h, the session chart's file) are levels of a Buy / Sell: LnPoc, LnLPoc ...; 16:05 CT "for there to be a sell signals , the last signal should have been a  BD not a BO": a Sell needs a BD / CBD as the last breakout, a Buy a BO / CBO (lastBrk)
 // was static const char* const VERSION = "2.57.0";   // 2.57.0 (Rassul 2026-12-29 15:44 CT, his 4-hour ES chart: "add the bar poc for each candle so i dont need a seperat indicator"): the bar POC (2.27.0: a white 1 px dash as wide as the candle spacing) on lsPriceWaveHTF too
 // was static const char* const VERSION = "2.56.0";   // 2.56.0 (Rassul 2026-12-29 11:50 - 12:05 CT): a Buy / Sell counts the PULLBACK's PS / CR (the Options Profile, LRA_OPZ_) and the DAY's (the Limit Profile's band, LRA_PCB_); 2.54.0 / 2.55.0 (never installed) took only the day's
 // was static const char* const VERSION = "2.55.0";   // 2.55.0 (Rassul 2026-12-29 10:15 CT "add another requirement that the buy or sell needs to be within 3 bars of the pivot"): RangeRLogic 1.10.0; + the independent review he asked for at 10:08 (a Buy / Sell is no longer written as "no level" too early: BsClock, bsStep)
@@ -2291,7 +2291,7 @@ static const double WP_RET = 0.5;   /* (1.40.0) the profile and P: from the orig
 struct WavePoc { bool ok = false; long long ts = 0, te = 0; int s = -1, e = -1, dir = 0, endBar = -1, endWhy = 0;   /* (1.39.0) endWhy 1 touched P +- 0.2 ATR, 2 closed through, 3 one hour */ double org = 0, ext = 0, r38 = 0, pocPx = 0, pocVol = 0, maxVol = 0;
                  std::vector<std::pair<double, double> > rows; std::string why = "no Rly / Cob yet";
                  double poc0 = NAN;   // (2.10.0) P before the 80% rule moved it (NAN = not moved)
-                 double lpPx = 0; long long lpLots = 0; int lpEnd = -1, lpWhy = 0;
+                 double lpPx = 0; long long lpLots = 0; int lpEnd = -1, lpWhy = 0; bool lpWeak = false;   // (2.60.0) weak = smaller orders, no big one
                  struct Tg { double px = 0; long long lots = 0; int end = -1, why = 0; }; Tg tg[2]; };   // (2.28.0) T1, T2: as the LPoc line's   // (2.25.0) the LPoc line: its price (0 = none), lots, the candle it ends at (-1 = still open), why (as endWhy)
 static const int WB_N = 12; static const double WB_TOP = 1.5, WB_JUMP = 1.75;   // (1.70.2, Rassul 2026-12-08 11:18 CT "lets go with 1.75"; 11:16 1.8) was 1.9
 struct WaveBox { double lo = 0, hi = 0, vol = 0, x = 0, jx = 0; int kind = 0; };   // kind 0 plain, 1 high volume (>= WB_TOP x the average), 2 volume jump (>= WB_JUMP x the origin-side box)
@@ -2417,7 +2417,7 @@ inline int wavePocEnd(const Engine& D, const WavePoc& P, int* why = nullptr)
 // the most big orders resting deeper than the 50% retracement up to the origin. The line's rule = the POC line's (wavePocEnd): it ends at the
 // first candle that comes within 0.2 ATR(13) of the LPoc OF THE CANDLE BEFORE (what stood there as price came), at that price; none in 1 hour =
 // it ends there; until then it follows the LPoc. Orders gone (no LPoc any more) = no line.
-struct LwPt { long long t = 0; double px = 0; long long lots = 0; };
+struct LwPt { long long t = 0; double px = 0; long long lots = 0; bool weak = false; };   // (2.60.0) weak: "x5w"; t inside a candle (not a candle's end) = the LPoc was hit there
 typedef std::map<std::pair<long long, long long>, std::vector<LwPt> > LwMap;   // (origin candle end, extreme candle end) -> the LPoc's changes
 typedef std::vector<const WavePoc*> WpList;   // the newest first
 inline WpList wpList(const std::map<long long, WavePoc>& all) { WpList L; for (auto it = all.rbegin(); it != all.rend(); ++it) L.push_back(&it->second); return L; }
@@ -2434,7 +2434,7 @@ inline bool decLw(const std::string& s, long long nowMs, long long maxAgeMs, LwM
     size_t a = bar + 1; while (a < s.size()) { size_t e = s.find(';', a); if (e == std::string::npos) e = s.size(); const std::string it = s.substr(a, e - a); a = e + 1; if (it.empty()) continue;
         const size_t c = it.find(','), d = it.find(':'); long long ts = 0, te = 0; if (c == std::string::npos || d == std::string::npos || d < c || !inum(it.substr(0, c), ts) || !inum(it.substr(c + 1, d - c - 1), te) || te <= ts) { out.clear(); why = "wave"; return false; }
         std::vector<LwPt>& H = out[std::make_pair(ts, te)]; H.clear(); size_t b = d + 1; while (b < it.size()) { size_t f = it.find('/', b); if (f == std::string::npos) f = it.size(); const std::string q = it.substr(b, f - b); b = f + 1;
-            const size_t g = q.find('='), x = q.find('x'); LwPt p; if (g == std::string::npos || x == std::string::npos || x < g || !inum(q.substr(0, g), p.t) || !num(q.substr(g + 1, x - g - 1), p.px) || p.px < 0 || !inum(q.substr(x + 1), p.lots) || p.lots < 0 || (!H.empty() && p.t <= H.back().t)) { out.clear(); why = "history"; return false; }
+            const size_t g = q.find('='), x = q.find('x'); LwPt p; p.weak = q.size() > 1 && q.back() == 'w'; if (g == std::string::npos || x == std::string::npos || x < g || !inum(q.substr(0, g), p.t) || !num(q.substr(g + 1, x - g - 1), p.px) || p.px < 0 || !inum(q.substr(x + 1, q.size() - x - 1 - (p.weak ? 1 : 0)), p.lots) || p.lots < 0 || (!H.empty() && p.t <= H.back().t)) { out.clear(); why = "history"; return false; }
             H.push_back(p); if (H.size() > 200) { out.clear(); why = "history too long"; return false; } } }
     return true; }
 inline LwPt lwAt(const std::vector<LwPt>& H, long long t) { LwPt v; for (const LwPt& q : H) { if (q.t > t) break; v = q; } return v; }
@@ -2443,16 +2443,25 @@ inline LwPt lwAt(const std::vector<LwPt>& H, long long t) { LwPt v; for (const L
 // saw it gone (why 4). 20:39 CT "where is this purple line coming from ?" (the 9:57-10:06 down wave, passed at 10:18, got 25 lots placed at 10:29): the look ends when a candle trades past the
 // wave's origin - no order placed later belongs to that wave
 static const int LP_STAY = 3;
+inline void waveLp1(const Engine& D, WavePoc& P, const std::vector<LwPt>& H, const std::vector<double>& atr);
+// (2.60.0) the big orders first (as before); no line from them: the smaller ones (weak) too. So a big order that comes after a small one was hit still gets its line, and a Buy / Sell its level
 inline void waveLp(const Engine& D, WavePoc& P, const LwMap& M, const std::vector<double>& atr) {
-    P.lpPx = 0; P.lpLots = 0; P.lpEnd = -1; P.lpWhy = 0; if (P.e < 0 || P.e >= (int)D.B.size() || D.htf()) return;
+    P.lpPx = 0; P.lpLots = 0; P.lpEnd = -1; P.lpWhy = 0; P.lpWeak = false; if (P.e < 0 || P.e >= (int)D.B.size() || D.htf()) return;
     const auto it = M.find(std::make_pair(P.ts, P.te)); if (it == M.end() || it->second.empty()) return; const std::vector<LwPt>& H = it->second;
-    const long long t0 = D.B[(size_t)P.e].t; const auto set = [&P](const LwPt& q) { P.lpPx = q.px; P.lpLots = q.lots; };
+    bool any = false, big = false; for (const LwPt& q : H) { any = any || q.weak; big = big || (q.px > 0 && !q.weak); }
+    if (!any) { waveLp1(D, P, H, atr); return; }
+    if (big) { std::vector<LwPt> G = H; for (LwPt& q : G) if (q.weak) { q.px = 0; q.lots = 0; q.weak = false; } waveLp1(D, P, G, atr); if (P.lpPx > 0) return; }
+    waveLp1(D, P, H, atr); }
+inline void waveLp1(const Engine& D, WavePoc& P, const std::vector<LwPt>& H, const std::vector<double>& atr) {
+    P.lpPx = 0; P.lpLots = 0; P.lpEnd = -1; P.lpWhy = 0; P.lpWeak = false;
+    const long long t0 = D.B[(size_t)P.e].t; const auto set = [&P](const LwPt& q) { P.lpPx = q.px; P.lpLots = q.lots; P.lpWeak = q.weak; };
     LwPt run, kept; int held = 0, keptEnd = -1;   // the price now and for how many closes; the last one that stayed, and the candle that saw it gone
     const auto see = [&](int j) { const LwPt v = lwAt(H, D.B[(size_t)j].t); if (v.px > 0 && v.px == run.px) { ++held; run = v; return; } if (run.px > 0 && held >= LP_STAY) { kept = run; keptEnd = j; } run = v; held = v.px > 0 ? 1 : 0; };
     const auto stay = [&]() { if (keptEnd < 0) return; set(kept); P.lpEnd = keptEnd; P.lpWhy = 4; };
     see(P.e);
     for (int j = P.e + 1; j < (int)D.B.size(); ++j) { const Bar& b = D.B[(size_t)j]; const double a = (size_t)j - 1 < atr.size() ? atr[(size_t)j - 1] : 0; const LwPt L = run;   // what rested there as the candle before closed
         if (L.px > 0 && (P.dir > 0 ? b.l <= L.px + WP_TOUCH_ATR * a : b.h >= L.px - WP_TOUCH_ATR * a)) { set(L); P.lpEnd = j; P.lpWhy = 1; return; }
+        for (const LwPt& q : H) { if (q.t >= b.t) break; if (q.t > D.B[(size_t)j - 1].t && q.px > 0) { set(q); P.lpEnd = j; P.lpWhy = 1; return; } }   // (2.60.0) came after the last close and was hit in this candle
         if (P.dir > 0 ? b.l < P.org : b.h > P.org) { stay(); return; }
         see(j);
         if (b.t - t0 >= WP_MAX_S) { if (run.px > 0) { set(run); P.lpEnd = j; P.lpWhy = 3; } else stay(); return; } }
@@ -2498,7 +2507,7 @@ inline std::string bsLevel(const Engine& D, int i, const std::map<long long, Wav
         const int j0 = std::max(a, P.e) + 1;
         const auto past = [&](double px) { for (int j = j0; j <= i; ++j) if ((X(j) - px) * d <= -0.5 * D.tick) return true; return false; };   // a tick or more past the line
         if (P.pocPx > 0 && (P.endWhy == 1 || P.endWhy == 2) && P.endBar >= j0 && P.endBar <= i && D.B[(size_t)P.endBar].t - P.te <= WP_MAX_S && (c - P.pocPx) * d > 1e-9 && past(P.pocPx)) take(P.pocPx, "Vpoc");
-        if (P.lpPx > 0 && P.lpWhy == 1 && P.lpEnd >= j0 && P.lpEnd <= i && D.B[(size_t)P.lpEnd].t - P.te <= WP_MAX_S && (c - P.lpPx) * d > 1e-9 && past(P.lpPx)) take(P.lpPx, "LPoc"); }
+        if (P.lpPx > 0 && !P.lpWeak && P.lpWhy == 1 && P.lpEnd >= j0 && P.lpEnd <= i && D.B[(size_t)P.lpEnd].t - P.te <= WP_MAX_S && (c - P.lpPx) * d > 1e-9 && past(P.lpPx)) take(P.lpPx, "LPoc"); }
     double x = X(a + 1); for (int j = a + 2; j <= i; ++j) x = d > 0 ? std::min(x, X(j)) : std::max(x, X(j));
     for (const BsZ& z : Z) { if (z.t < D.B[(size_t)a].t || z.t >= ti) continue; const double k = d > 0 ? z.ps : z.cr; if (k > 0 && z.atr > 0 && (c - k) * d > 1e-9 && (x - (k + d * BS_ZONE_ATR * z.atr)) * d <= 1e-9) take(k, d > 0 ? "PS" : "CR"); }
     if (sp && !sp->empty()) { double px = 0; const std::string s = spc::swept(*sp, d, D.tick, c, D.perSec > 0 ? D.perSec : 180, [&](const std::function<void(long long, double, double)>& f) { for (int j = a + 1; j <= i; ++j) f(D.B[(size_t)j].t, D.B[(size_t)j].l, D.B[(size_t)j].h); }, px); if (!s.empty()) take(px, s.c_str()); }   // (2.58.0) the prior session's

@@ -1,3 +1,5 @@
+// PURPOSE (Rassul 2026-12-29 20:30 CT, keep it in mind whenever this is worked on, sharpened or improved): the options profile on the RIGHT finds the MAJOR CR and PS in the book, near levels, that can cause a trend reversal.
+// Judge every change by that: does it name the strike big enough, and near enough to a key level, to turn the trend? The local CR / PS of a wave is the left profile's job (OptLeftLogic.h).
 // LevelsProfLogic.h 1.3.0 (2026-12-26: + the liquidity bars) - 1.1.0 (2026-12-22, Limit Profile 2.99.0; 1.0.0 = 2026-12-21, 2.98.0; with the independent review REVIEW-298 fixes and his 18:01 picks) - THE LEVELS PROFILE: the Key Levels column redrawn as the Options Profile
 // mirrored, with the key levels on it.
 // Rassul 2026-12-21 16:30 CT "i want to redesign the levels profile so it is similar to the options profile but with key levels", 16:31 "make
@@ -43,7 +45,7 @@
 
 namespace lvp {
 
-static const char* const VERSION = "1.7.1";   // 1.7.1 (2026-12-29, Rassul 19:44 CT "should this be CR"): the ratio beside a level changes sides with the PS / CR - when a candle closes through its strike (kol::sideWin). was "1.7.0";   // 1.7.0 (2026-12-29, Rassul 18:25 CT on his gold chart "add the ratio to the levels also"): the strike's ratio beside every level, where the PS / CR has its badge - the same number as the Options Profile's: puts at / under price, calls over it, against the average strike; bold in its colour from 2.0x, else grey
+static const char* const VERSION = "1.7.2";   // 1.7.2 (2026-12-29 19:58 CT, Rassul "you cannot have ps so close to the top , so it was cr"): the ratio beside a level close to the top of the last hour is its calls', close to the bottom its puts' (kol::endSide). 1.7.0 (2026-12-29, Rassul 18:25 CT on his gold chart "add the ratio to the levels also"): the strike's ratio beside every level, where the PS / CR has its badge - the same number as the Options Profile's: puts at / under price, calls over it, against the average strike; bold in its colour from 2.0x, else grey
 // was static const char* const VERSION = "1.6.4";   // 1.6.4 (2026-12-29 15:47 CT): the prior session's POC / LPoc by the session's name
 // was static const char* const VERSION = "1.6.3";   // 1.6.3 (2026-12-29, Rassul 13:42 CT on his NQ chart "i dont see ratios for some of the PS and CR") the ratio is always at the badge, tight rows too: under it, over it when the other badge or a tag stands there; 1.6.2 (2026-12-29, Rassul 12:05 CT "for the CR and PS coming from the options levels profile, only have the shaded region gcoming from the right,without all the writing"): the band without its line
 // was static const char* const VERSION = "1.6.1";   // 1.6.1 (2026-12-29, Rassul 11:28 CT "use ATR instead so i know how many atr the support and resistance is from price", the "7.0 pts" circled): In.atr - the read on top says "1.6 ATR"
@@ -112,6 +114,7 @@ struct In {
     const Rest* rest = nullptr;     // (1.3.0) the big orders resting (null / not on: no liquidity room)
     double typP = 0, typC = 0;      // (1.7.0) the average strike's puts / calls near price (kol::walls; 0 = no ratios at the levels)
     double close1 = std::nan("");   // (1.7.0) the last completed candle's close: decides the side while price stands on a strike
+    double hTop = std::nan(""), hBot = std::nan(""), leftPs = std::nan(""), leftCr = std::nan(""), endAtr = 0;   // (1.7.2) endAtr: the ATR kol::walls used; leftPs / leftCr = the Options column's PS / CR; the last hour's high / low (chart prices)
     double atr = 0;                 // (1.6.1) the 3-minute ATR in points: the distance of the PS / CR in the read on top (0 = not known: in points)
     std::vector<Zone> zones;        // (1.6.0; 1.6.2: a list) the PS / CR zones that go through the column (the day's)
     int maxPush = 1000000;          // (review 1.3) a name moved further than this from its row is merged into the badge above it ("+")
@@ -313,8 +316,8 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
         std::vector<size_t> q; for (size_t j = 0; j < rows.size(); ++j) if (!wallOf[j] && !names[j].empty()) q.push_back(j);
         std::stable_sort(q.begin(), q.end(), [&](size_t a, size_t b) { return std::fabs(G.k[rows[a].i] - lastM) < std::fabs(G.k[rows[b].i] - lastM); });
         const double us = kol::usualStep(G.k);
-        for (const size_t j : q) { const Row& r = rows[j]; const double k = G.k[r.i], c = std::fabs(k - lastM) <= std::max(SIDE_STEP * us, kol::sideWin(us, in.atr)) + 1e-9 && std::isfinite(in.close1) && in.close1 > 0 ? in.close1 - in.off : lastM;
-            const bool put = k <= c + 1e-9; const double typ = put ? in.typP : in.typC, x = put ? r.putI : r.callI; if (!(typ > 0) || !std::isfinite(x)) continue;
+        for (const size_t j : q) { const Row& r = rows[j]; const double k = G.k[r.i], c = std::fabs(k - lastM) <= SIDE_STEP * us + 1e-9 && std::isfinite(in.close1) && in.close1 > 0 ? in.close1 - in.off : lastM;
+            const double sq = 0.25 * us; const int es = std::fabs(k + in.off - in.leftCr) <= sq ? -1 : std::fabs(k + in.off - in.leftPs) <= sq ? 1 : kol::endSide(k, in.endAtr, in.hTop - in.off, in.hBot - in.off); const bool put = es ? es > 0 : k <= c + 1e-9; const double typ = put ? in.typP : in.typC, x = put ? r.putI : r.callI; if (!(typ > 0) || !std::isfinite(x)) continue;
             bool ok = true; for (const std::pair<int, int>& u : badgeY) if (r.y - 6 < u.second && u.first < r.y + 6) ok = false;   // 13 px between two lines of 10 pt
             if (!ok) { ++o.lvRhid; continue; }
             const std::string t = sizeText(x / typ); const bool big = std::floor(x / typ * 10 + 0.5 + 1e-9) / 10 >= BIG_X - 1e-9;

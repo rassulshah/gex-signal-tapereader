@@ -1,3 +1,5 @@
+// PURPOSE (Rassul 2026-12-29 20:30 CT, keep it in mind whenever this is worked on, sharpened or improved): the options profile on the RIGHT finds the MAJOR CR and PS in the book, near levels, that can cause a trend reversal.
+// Judge every change by that: does it name the strike big enough, and near enough to a key level, to turn the trend? The local CR / PS of a wave is the left profile's job (OptLeftLogic.h).
 // KeyOptLogic.h 1.2.0 (2026-12-22, Limit Profile 2.99.0; 1.1.0 = 2.98.0, 1.0.0 = 2.97.0) - PS / CR on the Key Levels badges: the put interest (support) under a key
 // level below price, the call interest (resistance) at a key level above price, from MenthorQ's open interest + today's volume.
 // Rassul 2026-12-21 14:23 CT "do you already identify put and call interest at major key levels ?", 14:26 "maybe we can call the badge
@@ -42,7 +44,7 @@
 
 namespace kol {
 
-static const char* const VERSION = "1.6.2";   // 1.6.2 (2026-12-29, Rassul 19:44 CT "should this be CR", gold 3560 again): ONE rule on both sides of the chart (olp 1.14.0, lvp 1.7.1): a strike changes sides only when a candle closes through it; price more than CLOSE_ATR past it = at once. 1.6.1 (2026-12-29, Rassul 19:02 CT on his gold chart, 3560: "1 says cr the other says PS , should that also be CR?"): a PS / CR price went through is gone at the FIRST close beyond it (was: the second), as the Options Profile and the level ratios see the strike. 1.6.0 (2026-12-29, Rassul 18:25 CT "add the ratio to the levels also"): Walls.typP / typC - the average strike the PS / CR ratio compares with, for the other levels. 1.5.0 (2026-12-29, the review): holdPs / holdCr - the PS / CR stays while price sweeps it
+static const char* const VERSION = "1.6.3";   // 1.6.3 (Rassul 2026-12-29 19:58 CT on gold 3560, "the left was right  because you cannot have ps so close to the top , so it was cr"; 20:01 "so you are using the exsitin g logic on the left"): endSide; 1.6.2 (never installed) is out. 1.6.1 (2026-12-29, Rassul 19:02 CT on his gold chart, 3560: "1 says cr the other says PS , should that also be CR?"): a PS / CR price went through is gone at the FIRST close beyond it (was: the second), as the Options Profile and the level ratios see the strike. 1.6.0 (2026-12-29, Rassul 18:25 CT "add the ratio to the levels also"): Walls.typP / typC - the average strike the PS / CR ratio compares with, for the other levels. 1.5.0 (2026-12-29, the review): holdPs / holdCr - the PS / CR stays while price sweeps it
 // was static const char* const VERSION = "1.4.1";   // (1.4.1, 2026-12-23 review) fresh: the last close also after a noon close and over a holiday (ovl::closedGrid). (1.4.0, Rassul 2026-12-23 08:38-08:40 CT "why is ps that , when there is more below , near onl", "yes, make sure you calculate the badges correctly") the one PS / CR within THREE QUARTERS of a normal day (was half); of two about as big (within 10%) the one at a key level; the ratio = against the AVERAGE strike within one normal day of price (the median over 8 strike steps was 1 - 5 contracts in NQ and HG, where most strikes are empty: "464x", "243x"). was "1.3.0" (1.3.0, 2026-12-22 evening) the one PS / CR within HALF A NORMAL DAY'S RANGE of price (the caller's win; 8 strike steps was 0.1 day in NQ and 1.2-1.8 days in HG, NG, EU: a PS price never reaches). was "1.2.0" was "1.1.0" (2.98.0: one per key level), "1.0.0" (2.97.0: the typical strike = the whole list)
 static const size_t MAX_K = 200;
 static const double SHOW_X = 1.5;              // the rounded ratio that shows the line
@@ -210,17 +212,25 @@ inline double usualStep(const std::vector<double>& k)
 }
 // (1.3.0) how far from price a PS / CR may be: win = half a normal day's range (points), at least 2 usual strike steps; no win = 8 steps as before
 inline double reachOf(double win, double usual) { return std::isfinite(win) && win > 0 ? std::max(win, 2 * usual) : NEAR_STEPS * usual; }
-// (1.6.2) which side a strike is on: the last completed candle's close decides (puts at / under it, calls over it) while price is within CLOSE_ATR of the strike - price sweeping it inside a
-// candle changes nothing; farther away, or without a close, price itself. 1.5.0 - 1.6.1: only the last PS / CR was held
-static const double CLOSE_ATR = 2.0, ON_STEP = 0.25;
-inline double sideWin(double usual, double atr) { return std::max(ON_STEP * usual, std::isfinite(atr) && atr > 0 ? CLOSE_ATR * atr : 0.0); }
+// (1.5.0) how long a PS / CR stays while price is through it: until a candle closes beyond it (c1 = the last completed candle's close; (1.6.1) 1.5.0 - 1.6.0: two), never with price more
+// than HOLD_ATR away - price sweeping it inside a candle does not take it away. Was: gone 0.2 of a strike step past it (1 point on ES) - just when price swept it
+static const double HOLD_ATR = 2.0, ON_STEP = 0.25;
+inline double holdOf(double k, bool ps, double c1, double atr) { if (!std::isfinite(k) || !std::isfinite(c1) || !(atr > 0) || !std::isfinite(atr)) return 0; const bool gone = ps ? c1 < k : c1 > k; return gone ? 0 : HOLD_ATR * atr; }
+// (1.6.3, Rassul 2026-12-29 19:58 CT on gold 3560, "the left was right  because you cannot have ps so close to the top , so it was cr"; 20:01 "so you are using the exsitin g logic on the left") NO PS CLOSE TO THE TOP, NO CR CLOSE TO THE BOTTOM. The left column takes a PS only from the
+// part of the up wave under its 38.2% retracement (olp::build); here the day's strikes have no wave: a strike less than END_ATR under the highest price of the last hour (END_BARS candles and the running
+// one), and nearer to that high than to the low, is never a PS - it is a CR while price is under it, neither one while price is over it. The mirror at the low. Gold 7:44 PM: 3560 v the 3563.8 high = 0.9 ATR.
+// -1 = close to the top, 1 = close to the bottom, 0 = neither
+static const double END_ATR = 1.5; static const int END_BARS = 20;
+inline int endSide(double x, double atr, double top, double bot) {
+    if (!std::isfinite(atr) || !(atr > 0) || !std::isfinite(top) || !std::isfinite(bot) || !(top > bot)) return 0;
+    const double u = top - x, d = x - bot, w = END_ATR * atr - 1e-9; return u < d && u < w ? -1 : d < u && d < w ? 1 : 0; }
 struct Wall { Chip c; long level = -1; };
 struct Walls { Wall ps, cr; double typP = 0, typC = 0; };   // (1.6.0) typP / typC: the average strike's puts / calls near price (0 = not known)
 static const double REACH_DAY = 0.75;          // (1.4.0) of a normal day (MenthorQ's expected move): how far from price a PS / CR may be
 static const double LEVEL_X = 1.1;             // (1.4.0) a strike at a key level counts as if it had 10% more
 static const double LEVEL_DAY = 0.05;          // (1.4.0) "at a key level" = within one usual strike step or this part of a normal day, whichever is more
 static const double SWITCH_X = 1.1;            // another strike takes over only with this much more interest than the last pick
-inline Walls walls(const Grid& G, const std::vector<double>& levels, double price, double prevPs = std::nan(""), double prevCr = std::nan(""), double win = 0, double close1 = std::nan(""), double atr = 0)   // (1.6.2) close1 = the last completed candle's close, atr = the 3-minute ATR: sideWin
+inline Walls walls(const Grid& G, const std::vector<double>& levels, double price, double prevPs = std::nan(""), double prevCr = std::nan(""), double win = 0, double holdPs = 0, double holdCr = 0, double close1 = std::nan(""), double atr = 0, double top = std::nan(""), double bot = std::nan(""), double leftPs = std::nan(""), double leftCr = std::nan(""))   // (1.6.3) leftPs / leftCr = the Options column's PS / CR (LRA_OPZ_); atr, the last hour's high / low: endSide; (1.5.0) how far price may be past the last PS / CR while it stays one; (1.6.1) close1 = the last completed candle's close: while price stands on a strike it decides its side (as olp::SIDE_STEP)
 {
     Walls w;
     if (!G.ok() || !std::isfinite(price) || !(price > 0)) return w;
@@ -238,8 +248,10 @@ inline Walls walls(const Grid& G, const std::vector<double>& levels, double pric
         if (d <= typW + eps) { nP.push_back(putI[i]); nC.push_back(callI[i]); }   // (1.4.0) the strikes the ratio compares with, as the Options Profile
         if (!(d <= reach + eps) && !((wasPs || wasCr) && d <= reach + nst + eps)) continue;   // the last pick may sit one step further out
         side[i] = k < price - eps ? 1 : k > price + eps ? -1 : 0;
-        if (std::isfinite(close1) && close1 > 0 && d <= sideWin(nst, atr) + eps) side[i] = k <= close1 + eps ? 1 : -1;   // (1.6.2) the last close
-        else if (wasPs && d < SIDE_DEAD * step) side[i] = 1; else if (wasCr && d < SIDE_DEAD * step) side[i] = -1; }
+        if (std::isfinite(close1) && close1 > 0 && d <= ON_STEP * nst + eps) side[i] = k <= close1 + eps ? 1 : -1;   // (1.6.1) on the strike: the last close
+        else if (wasPs && d < std::max(SIDE_DEAD * step, holdPs)) side[i] = 1; else if (wasCr && d < std::max(SIDE_DEAD * step, holdCr)) side[i] = -1;
+        const int es = endSide(k, atr, top, bot); if (es < 0 && side[i] > 0) side[i] = k > price + eps ? -1 : 0; else if (es > 0 && side[i] < 0) side[i] = k < price - eps ? 1 : 0;   // (1.6.3) no PS close to the top, no CR close to the bottom
+        if (std::fabs(k - leftCr) <= 0.25 * step) side[i] = -1; else if (std::fabs(k - leftPs) <= 0.25 * step) side[i] = 1; }   // (1.6.3) the Options column's own CR / PS: never the other thing here
     const double typP = average(nP), typC = average(nC); w.typP = typP; w.typC = typC;
     auto pick = [&](int sd, double prev, double typ, Chip& c) {
         const std::vector<double>& I = sd > 0 ? putI : callI; long b = -1, p = -1; std::vector<double> Q(n, 0); for (size_t i = 0; i < n; ++i) if (side[i] == sd && I[i] > 0) Q[i] = I[i] * (atLevel(G.k[i]) ? LEVEL_X : 1.0);   // Q = what is compared: +10% at a key level

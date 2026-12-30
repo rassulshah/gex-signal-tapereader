@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -33,7 +34,7 @@
 
 namespace lqn {
 
-static const char* const VERSION = "1.9.0";   // 1.9.0 (Rassul 2026-12-29 13:12-13:16 CT, the LPoc study): an order that walks along with price (re-priced 3+ times in the last 30 minutes, lqp 1.18.0) is no LPoc, T1 or T2 (lpocAt, linesAt); it still counts in the rows and as resting
+static const char* const VERSION = "1.10.0";   // 1.10.0 (Rassul 2026-12-29 19:13 CT "i see the vpoc but no lpoc", 19:47 "its still not displayed", 19:49 "go", 19:51 "bascially when you show the vpoc , show the lpoc"): lwBar / lwTail, Lp1.weak. 1.9.0 (Rassul 2026-12-29 13:12-13:16 CT, the LPoc study): an order that walks along with price (re-priced 3+ times in the last 30 minutes, lqp 1.18.0) is no LPoc, T1 or T2 (lpocAt, linesAt); it still counts in the rows and as resting
 // was static const char* const VERSION = "1.8.0";   // 1.8.0 (Rassul 2026-12-27 19:28 CT "as part of the overnight process we should sharpen and calibrate and improve", 19:34 "make sure that you get the liquidity right"): LPOC_MIN, the fewest lots at one price an LPoc needs, from the nightly (lra.liq_expert); none = every big order, as before
 // was static const char* const VERSION = "1.7.1";   // 1.7.1 (2026-12-27, Rassul "try to back fille the blue and purple lines", "for all markets") LW_MAX 160
 // was static const char* const VERSION = "1.7.0";   // 1.7.0 (Rassul 2026-12-26 15:23 CT "i also want to merge the lquidity profile with the options levels profile looking for significant liqudity around levels .  so it would just show the liquidity to the left of the bars that are already there", 15:33 "yes, go", 15:34 "you can put the liquidity ratio in the liquidity bar also"): restingAt / encRest - the big orders resting, by price, for the Levels column (LRA_LQR_)
@@ -288,13 +289,14 @@ inline std::string encLp(long long ms, const LpHist& H, double tolAtr) {
 // offers) that rested their minimum at their price, the PRICE with the most lots, deeper than the 50% retracement (exactly the 50% does not
 // count, as the volume POC) up to and with the origin (100%) - no 80% limit; equal lots = nearer the 50%. An order that left before t does not
 // count (12-12 "hide liquidity whose orders left before price arrived").
-struct Lp1 { double px = 0; long long lots = 0; };   // px 0 = none
+struct Lp1 { double px = 0; long long lots = 0; bool weak = false; };   // px 0 = none; (1.10.0) weak = no big order there, the most smaller ones
 struct LpPick {   // sums the lots per price, then picks
     int dir; double org, ext, tick; std::map<long long, long long> at;
     LpPick(int d, double o, double e, double tk) : dir(d), org(o), ext(e), tick(tk) {}
     double ret(double px) const { return (ext - px) / (ext - org); }   // 0 at the extreme, 1 at the origin
-    void add(double px, long long size) { if (!(tick > 0) || ext == org || !std::isfinite(px) || size <= 0) return; const long long q = std::llround(px / tick), E = std::llround(ext / tick), O = std::llround(org / tick), back = E > O ? E - q : q - E, all = E > O ? E - O : O - E;   // in ticks: the feed's prices are floats (80.9999982 is 81.00)
-        if (2 * back > all && back <= all) at[q] += size; }
+    bool in(double px) const { if (!(tick > 0) || ext == org || !std::isfinite(px)) return false; const long long q = std::llround(px / tick), E = std::llround(ext / tick), O = std::llround(org / tick), back = E > O ? E - q : q - E, all = E > O ? E - O : O - E;   // in ticks: the feed's prices are floats (80.9999982 is 81.00)
+        return 2 * back > all && back <= all; }
+    void add(double px, long long size) { if (size > 0 && in(px)) at[std::llround(px / tick)] += size; }
     Lp1 pick(long long least = 0) const { Lp1 b; double br = 0; for (const auto& q : at) { if (q.second < least) continue; const double px = (double)q.first * tick, r = ret(px); if (q.second > b.lots || (q.second == b.lots && b.lots > 0 && r < br)) { b.lots = q.second; b.px = px; br = r; } } return b; }
 };
 // segs = closed pieces sorted by t1; live = the orders open now (may be null: a history only)
@@ -346,8 +348,11 @@ inline std::string encRest(long long ms, long long asof, long long big, double a
     for (size_t i = 0; i < v.size() && i < 400; ++i) { std::snprintf(b, sizeof b, "%s%.10g=%lld@%lld", i ? "," : "", (double)v[i].q * tick, v[i].lots, v[i].since); o += b; }
     return o; }
 // the waves Price Wave draws a profile for (LRA_LWV_ "<ms>|<origin candle end>,<extreme candle end>,<dir>,<origin>,<extreme>;...", swc::encLw)
-struct LpPt { long long t = 0; double px = 0; long long lots = 0; };   // the LPoc from the candle ending at t on (px 0 = none / not recorded)
-struct LpWave { long long ts = 0, te = 0, upto = 0; int dir = 0; double org = 0, ext = 0; bool done = false; std::vector<LpPt> h, g[2]; };   // (1.6.0) g = T1, T2
+struct LpPt { long long t = 0; double px = 0; long long lots = 0; bool weak = false; };   // the LPoc from the candle ending at t on (px 0 = none / not recorded)
+struct LpWave { long long ts = 0, te = 0, upto = 0; int dir = 0; double org = 0, ext = 0; bool done = false; std::vector<LpPt> h, g[2];   // (1.6.0) g = T1, T2
+                bool over[3] = { false, false, false }, wk = false, wkNow = false; std::vector<LpPt> tail[3];
+                long long fEnd = 0, fT = 0; double fPx = 0; size_t fN[2] = { 0, 0 }; std::vector<LpPt> fHit; };   // (review) the forming candle (its end): the fills looked at so far, the hits found - each fill is looked at once; wk: the line of the smaller orders has ended (kept: big ones only from then on), wkNow: in the forming candle
+                //   // (1.10.0) over: that line has ended for sure (LPoc, T1, T2), nothing more is kept; tail: what the forming candle adds now (never kept)
 static const size_t LW_MAX = 160, LW_PTS = 60;   /* (1.7.1, 2026-12-27) was 60: Price Wave 2.35.0 sends the waves of 5 sessions */ static const long long LW_LOOK_S = 3600 + 600;   // waves kept, changes a wave, how long after the extreme (the POC line ends within 1 hour)
 inline bool decWaves(const std::string& s, long long nowMs, long long maxAgeMs, std::vector<LpWave>& out) {
     out.clear(); if (s.empty() || s.size() > 20000) return false;
@@ -365,20 +370,52 @@ inline bool sameLw(const LpWave& a, const LpWave& b) { return a.ts == b.ts && a.
 inline void mergeWaves(std::vector<LpWave>& have, const std::vector<LpWave>& now) { std::vector<LpWave> o = now; for (LpWave& w : o) for (const LpWave& q : have) if (sameLw(w, q)) { w = q; break; } have.swap(o); }
 inline void lwPut(std::vector<LpPt>& h, long long t, Lp1 v) {
     if (!(v.px > 0)) { v.px = 0; v.lots = 0; }   // none, or no order record of that candle
-    if (h.empty() ? !(v.px > 0) : h.back().px == v.px && h.back().lots == v.lots) return;
+    if (!(v.px > 0)) v.weak = false;
+    if (h.empty() ? !(v.px > 0) : h.back().px == v.px && h.back().lots == v.lots && h.back().weak == v.weak) return;
     if (h.size() >= LW_PTS) h.erase(h.begin());
-    LpPt q; q.t = t; q.px = v.px; q.lots = v.lots; h.push_back(q); }
+    LpPt q; q.t = t; q.px = v.px; q.lots = v.lots; q.weak = v.weak; h.push_back(q); }
 inline void lwAdd(LpWave& w, long long t, const Lp1& v) { lwPut(w.h, t, v); w.upto = t; }
-inline void lwAdd(LpWave& w, long long t, const Lp3& v) { lwPut(w.h, t, v.v[0]); lwPut(w.g[0], t, v.v[1]); lwPut(w.g[1], t, v.v[2]); w.upto = t; }
+inline void lwAdd(LpWave& w, long long t, const Lp3& v) { Lp1 a = v.v[0]; if (a.weak && w.wk) a = Lp1(); if (!w.over[0]) lwPut(w.h, t, a); for (int k = 0; k < 2; ++k) if (!w.over[k + 1]) lwPut(w.g[k], t, v.v[k + 1]); w.upto = t; }
+// (1.10.0, Rassul 2026-12-29 19:13 - 19:51 CT "i see the vpoc but no lpoc", "its still not displayed", "go", "bascially when you show the vpoc , show the lpoc") THE LINES LIVE. One candle (from, to] after the wave's extreme candle, lo / hi =
+// its range so far. 1) A line whose price of the candle before was traded has ended: nothing more is kept (Price Wave's own test is wider, so it never needs more). 2) The LPoc hit INSIDE the candle: `hit(from, to, wk, H)` = the first fill of
+// an order at the LPoc of the second before; its price is kept with a time inside the candle (from < t < to), so Price Wave ends the line there - before, an order that came and was hit between two closes was never seen. 3) Past the origin = over.
+// `keep` true = the candle has closed (kept in h / g); false = the forming candle: written to `tail` only
+// 4) The smaller orders' LPoc (weak) hit = only ITS line has ended: a big order that comes later still gets the wave's line (Price Wave looks at the big ones first), so from then on only big ones are kept
+template <class F> void lwBar(LpWave& w, long long from, long long to, double lo, double hi, bool keep, F hit) {
+    const bool up = w.dir > 0; bool ov[3] = { w.over[0], w.over[1], w.over[2] }, wk = w.wk; const auto last = [](const std::vector<LpPt>& h) { return h.empty() ? 0.0 : h.back().px; };
+    if (!ov[0]) { const double L = last(w.h); if (L > 0 && (up ? lo <= L : hi >= L)) (w.h.back().weak ? wk : ov[0]) = true;
+        for (int n = 0; n < 2 && !ov[0]; ++n) { LpPt q; if (!hit(from, to, wk, q) || !(q.px > 0) || (q.weak && wk)) break;   // twice: a big one after a smaller one, both in this candle
+            const std::vector<LpPt>& T = keep ? w.h : w.tail[0]; if (!T.empty() && T.back().t > from) q.t = std::max(q.t, T.back().t + 1); q.t = std::max(q.t, from + 1); if (q.t >= to) break;
+            if (keep) { if (w.h.size() >= LW_PTS) w.h.erase(w.h.begin()); w.h.push_back(q); } else w.tail[0].push_back(q); (q.weak ? wk : ov[0]) = true; }
+        const double e = 1e-7 * std::max(1.0, std::fabs(w.org)); if (up ? lo < w.org - e : hi > w.org + e) ov[0] = true; }   // (review) the origin came as text: a candle exactly at it is not past it
+    for (int k = 0; k < 2; ++k) if (!ov[k + 1]) { const double G = last(w.g[k]); if (G > 0 && (up ? hi >= G : lo <= G)) ov[k + 1] = true; }
+    w.wkNow = wk; if (keep) { w.wk = wk; for (int k = 0; k < 3; ++k) w.over[k] = ov[k]; return; }
+    for (int k = 0; k < 3; ++k) if (ov[k]) { LpPt z; w.tail[k].push_back(z); } }   // the forming candle ended it: a mark (t 0) = no live value
+inline void lwTail(LpWave& w, long long t, const Lp3& v) { for (int k = 0; k < 3; ++k) { std::vector<LpPt>& q = w.tail[k]; if (w.over[k]) { q.clear(); continue; } if (!q.empty() && q.back().t == 0) { q.pop_back(); continue; }
+        const std::vector<LpPt>& h = k == 0 ? w.h : w.g[k - 1]; Lp1 a = v.v[k]; if (!(a.px > 0) || (a.weak && w.wkNow)) a = Lp1(); LpPt z; z.t = t; z.px = a.px; z.lots = a.lots; z.weak = a.weak; const LpPt* const b = !q.empty() ? &q.back() : h.empty() ? nullptr : &h.back();
+        if (b ? b->px == z.px && b->lots == z.lots && b->weak == z.weak : !(z.px > 0)) continue; q.push_back(z); } }
 // "<ms>|<origin candle end>,<extreme candle end>:<candle end>=<LPoc>x<lots>/...;..." (a wave without any LPoc is left out)
 inline std::string encLines(long long ms, const std::vector<LpWave>& W, int which = 0) {   // (1.6.0) which: 0 the LPoc, 1 T1, 2 T2
     std::string o = std::to_string(ms) + "|"; bool first = true;
-    for (size_t i = 0; i < W.size(); ++i) { const LpWave& w = W[i]; const std::vector<LpPt>& h = which == 0 ? w.h : w.g[which == 1 ? 0 : 1]; if (h.empty()) continue; std::string x = std::to_string(w.ts) + "," + std::to_string(w.te) + ":";
-        for (size_t j = 0; j < h.size(); ++j) { if (j) x += '/'; char pb[32]; std::snprintf(pb, sizeof pb, "%.10g", h[j].px); x += std::to_string(h[j].t) + "=" + pb + "x" + std::to_string(h[j].lots); }
+    for (size_t i = 0; i < W.size(); ++i) { const LpWave& w = W[i]; const std::vector<LpPt>& h = which == 0 ? w.h : w.g[which == 1 ? 0 : 1]; const std::vector<LpPt>& u = w.tail[which]; if (h.empty() && u.empty()) continue; std::string x = std::to_string(w.ts) + "," + std::to_string(w.te) + ":";
+        bool none = true; for (size_t j = 0; j < h.size() + u.size(); ++j) { const LpPt& q = j < h.size() ? h[j] : u[j - h.size()]; if (j >= h.size() && !h.empty() && q.t <= h.back().t) continue; if (!none) x += '/'; none = false; char pb[32]; std::snprintf(pb, sizeof pb, "%.10g", q.px); x += std::to_string(q.t) + "=" + pb + "x" + std::to_string(q.lots) + (q.weak ? "w" : ""); }   // (1.10.0) + the forming candle's; "w" = smaller orders
         if (o.size() + x.size() + 1 > 28000) break;   // the newest first: the oldest waves go when it is full
         if (!first) o += ';';
         o += x; first = false; }
     return o; }
+
+// (1.10.0) THE RECORD OF THE LINES (LiqProfile\\<root>-<contract>-180-lines.txt, the whole file at most once a minute): what each wave's LPoc was at its closed candles - after a restart the smaller orders of before are not known any more
+// "L|<ts>|<te>|<dir>|<origin>|<extreme>|<upto>|<t>=<px>x<lots>[w]/..."
+inline std::string recLine(const LpWave& w) { char b[200]; std::snprintf(b, sizeof b, "L|%lld|%lld|%d|%.10g|%.10g|%lld|", w.ts, w.te, w.dir, w.org, w.ext, w.upto); std::string o = b;
+    for (size_t j = 0; j < w.h.size(); ++j) { std::snprintf(b, sizeof b, "%s%lld=%.10gx%lld%s", j ? "/" : "", w.h[j].t, w.h[j].px, w.h[j].lots, w.h[j].weak ? "w" : ""); o += b; } return o; }
+inline bool parseRec(const std::string& l, LpWave& w) {
+    w = LpWave(); int n = 0; if (l.size() < 12 || l.size() > 6000 || std::sscanf(l.c_str(), "L|%lld|%lld|%d|%lf|%lf|%lld|%n", &w.ts, &w.te, &w.dir, &w.org, &w.ext, &w.upto, &n) != 6 || n <= 0) return false;
+    if (w.ts <= 0 || w.te <= w.ts || (w.dir != 1 && w.dir != -1) || !std::isfinite(w.org) || !std::isfinite(w.ext) || !(w.org > 0) || !(w.ext > 0) || (w.dir > 0 ? !(w.ext > w.org) : !(w.ext < w.org)) || w.upto < w.te || w.upto > w.te + 86400) return false;
+    const char* c = l.c_str() + n; while (*c) { LpPt q; char* e = nullptr; q.t = std::strtoll(c, &e, 10); if (e == c || *e != '=') return false; c = e + 1; const char* const x = std::strchr(c, 'x'); if (!x || x == c || x - c > 30) return false; const std::string pt(c, (size_t)(x - c)); q.px = std::strtod(pt.c_str(), &e); if (!e || *e) return false; c = x + 1;   /* by itself: strtod reads "0x0" as one number */  q.lots = std::strtoll(c, &e, 10); if (e == c) return false; c = e;
+        if (*c == 'w') { q.weak = true; ++c; } if (*c == '/') { ++c; if (!*c) return false; } else if (*c) return false;
+        if (!std::isfinite(q.px) || q.px < 0 || q.lots < 0 || q.t < w.te || q.t > w.upto || (!w.h.empty() && q.t <= w.h.back().t) || w.h.size() >= LW_PTS) return false; w.h.push_back(q); }
+    return true; }
+inline LpPt recAt(const LpWave& w, long long t) { LpPt v; for (const LpPt& q : w.h) { if (q.t > t) break; v = q; } return v; }
 
 // ---- the column's params (LRA-LiqColumn-<MKT>.csv from the nightly): VERSION|1, MARKET|<m>, TLPOC_ATR|0.15 (0.05..0.50) ----------------
 // (1.2.0) the NORMAL box (peak lots) per session, pullback and target: NORM_PB / NORM_PB_ASIA / NORM_PB_LON / NORM_TG / NORM_TG_ASIA /

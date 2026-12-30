@@ -21,7 +21,7 @@
 
 namespace bpt {
 
-static const char* const VERSION = "1.6.1";   // 1.6.0 (Rassul 2026-12-28 18:01 CT): host only - the point under the mouse is held by the tool's own window
+static const char* const VERSION = "1.6.2";   // 1.6.2: host only (the LPoc live). 1.6.0 (Rassul 2026-12-28 18:01 CT): host only - the point under the mouse is held by the tool's own window
 // was VERSION = "1.5.0";   // 1.5.0 (Rassul 2026-12-28 16:46 CT): host only - the profile is rebuilt while a point is moved
 // was VERSION = "1.4.2";   // 1.2.3 (2026-12-09 10:12 CT): host only - a dragged handle takes the candle under the mouse x
 // was VERSION = "1.2.2";   // 1.2.2 (19:16 CT): host only - handles grabbed on the press, moved with the mouse, dropped on the release.
