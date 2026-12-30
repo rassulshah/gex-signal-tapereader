@@ -14,7 +14,7 @@
 //   header   a dot (green = MenthorQ grid fresh) + "Levels" centred, "MenthorQ <grid time>" under it
 //   rows     every MenthorQ strike whose price (strike + the chart's contract offset) is inside the band: from price outward (left to right)
 //            [key level names][PS / CR badge (one of each, 1.1.0), ratio under it][tags][bars <- anchored at the right edge, pointing toward price].
-//            No strike number - the price axis shows it.
+//            No strike number - the price axis shows it. (1.7.0) a level that is not the PS / CR: its strike's ratio stands where their badge would
 //   bars     calls above the row, puts below; dark = open interest (the bar's base), bright = traded today (the tip); one scale for the column
 //   tags     (1.4.0: of every strike of the grid) mOI on the strike with the most open interest on each side (puts below price, calls above), mV the same for today's volume, both on
 //            one strike = mV over OI; line 2: mG on the strike with the biggest net
@@ -43,7 +43,8 @@
 
 namespace lvp {
 
-static const char* const VERSION = "1.6.4";   // 1.6.4 (2026-12-29 15:47 CT): the prior session's POC / LPoc by the session's name
+static const char* const VERSION = "1.7.0";   // 1.7.0 (2026-12-29, Rassul 18:25 CT on his gold chart "add the ratio to the levels also"): the strike's ratio beside every level, where the PS / CR has its badge - the same number as the Options Profile's: puts at / under price, calls over it, against the average strike; bold in its colour from 2.0x, else grey
+// was static const char* const VERSION = "1.6.4";   // 1.6.4 (2026-12-29 15:47 CT): the prior session's POC / LPoc by the session's name
 // was static const char* const VERSION = "1.6.3";   // 1.6.3 (2026-12-29, Rassul 13:42 CT on his NQ chart "i dont see ratios for some of the PS and CR") the ratio is always at the badge, tight rows too: under it, over it when the other badge or a tag stands there; 1.6.2 (2026-12-29, Rassul 12:05 CT "for the CR and PS coming from the options levels profile, only have the shaded region gcoming from the right,without all the writing"): the band without its line
 // was static const char* const VERSION = "1.6.1";   // 1.6.1 (2026-12-29, Rassul 11:28 CT "use ATR instead so i know how many atr the support and resistance is from price", the "7.0 pts" circled): In.atr - the read on top says "1.6 ATR"
 // was static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-29, Rassul 09:38 CT "i want some band for this put support or call resistant level", 09:39 "yes buyild"): In.band = the PS / CR band behind the rows
@@ -109,6 +110,8 @@ struct In {
     bool stale = false;             // (review 1.4) the grid is not fresh: the profile stays, the dot is amber (no PS / CR - the host passes none)
     int dec = 2;                    // price decimals (the distance text)
     const Rest* rest = nullptr;     // (1.3.0) the big orders resting (null / not on: no liquidity room)
+    double typP = 0, typC = 0;      // (1.7.0) the average strike's puts / calls near price (kol::walls; 0 = no ratios at the levels)
+    double close1 = std::nan("");   // (1.7.0) the last completed candle's close: decides the side while price stands on a strike
     double atr = 0;                 // (1.6.1) the 3-minute ATR in points: the distance of the PS / CR in the read on top (0 = not known: in points)
     std::vector<Zone> zones;        // (1.6.0; 1.6.2: a list) the PS / CR zones that go through the column (the day's)
     int maxPush = 1000000;          // (review 1.3) a name moved further than this from its row is merged into the badge above it ("+")
@@ -120,9 +123,12 @@ struct Out {
     int bandTop = 0, bandBot = 0, upY = 0, dnY = 0; double mx = 0; int gap = 0;
     std::string liqWhy;   // (1.3.2) why no liquidity bar can be drawn
     int bands = 0;   // (1.6.0) PS / CR bands drawn
+    int lvR = 0, lvRhid = 0;   // (1.7.0) ratios drawn at the levels, left out for room
     int liq = 0, liqHid = 0, liqOwn = 0; double liqNorm = 0; long long liqMax = 0;   // (1.3.0) liquidity bars drawn, texts / bars left out for room, bars away from every level, the normal level, the biggest on screen
 };
 
+static const double BIG_X = 2.0, SIDE_STEP = 0.25;   // (1.7.0) as the Options Profile (OptLeftLogic.h)
+inline std::string sizeText(double r) { char b[16]; if (r >= 9.95) std::snprintf(b, sizeof b, "%.0fx", r); else std::snprintf(b, sizeof b, "%.1fx", std::floor(r * 10 + 0.5 + 1e-9) / 10); return b; }
 inline std::string ratioText(double r) { char b[24]; std::snprintf(b, sizeof b, "%.1fx", std::floor(r * 10.0 + 0.5) / 10.0); return b; }
 // a merged name for the badge: the first name, "+" when more ("PFH/PDH/VAH/PWH" -> "PFH+"); more chips on the row add the "+" too
 inline std::string shortName(const std::string& first, bool moreChips)
@@ -273,6 +279,7 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
     const int xP = in.L + 4 + NAME_W + 2, bL = xP, bR = xP + BADGE_W, tagX = bR + 1;   // (1.4.0) the names' room is fixed   // (1.1.1) was + 4: IRT draws left text about 4 px further right
     const int barR = in.R - 6, barW = std::max(20, std::min(BAR_W, barR - (tagX + TAG_W) - 4));
     std::vector<int> optW(rows.size(), 0);   // (1.4.0) how far each row's option bars reach
+    std::vector<std::pair<int, int> > badgeY;   // (1.7.0) top / bottom of what stands in the badge column
     // the rows
     for (size_t j = 0; j < rows.size(); ++j) {
         const Row& r = rows[j]; const int y = r.y; const kol::Chip* wl = wallOf[j];
@@ -299,9 +306,19 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
             {   // (1.6.3) was: only when every row of the grid stood 26 px apart
                 int cost[2] = { 0, 0 }; for (int q = 0; q < 2; ++q) { const int ry = y + (q ? -16 : 16); if (ry - 8 < o.bandTop || ry + 8 > o.bandBot) cost[q] += 4;
                     for (size_t u = 0; u < rows.size(); ++u) { if (u == j) continue; const int d = std::abs(rows[u].y - ry); if (wallOf[u] && d < 15) cost[q] += 8; if (d < 13 && ((long)u == moiP || (long)u == moiC || (long)u == mvP || (long)u == mvC)) cost[q] += 1; if (d < 13 && !names[u].empty()) cost[q] += 1; } }
-                const int q = cost[1] < cost[0] ? 1 : 0; add(1, (bL + bR) / 2, y + (q ? -16 : 16), 0, 0, cc, 0, true, in.fs, 2, ratioText(c.ratio)); }
+                const int q = cost[1] < cost[0] ? 1 : 0; add(1, (bL + bR) / 2, y + (q ? -16 : 16), 0, 0, cc, 0, true, in.fs, 2, ratioText(c.ratio)); badgeY.push_back(std::make_pair(y - 8, y + 7)); badgeY.push_back(std::make_pair(y + (q ? -23 : 9), y + (q ? -9 : 23))); }
             if (c.ps) ++o.ps; else ++o.cr; }
     }
+    if (in.typP > 0 || in.typC > 0) {   // (1.7.0) every other level's ratio on its strike's row, in the badge column; no room (tight rows): the one nearer to price stays
+        std::vector<size_t> q; for (size_t j = 0; j < rows.size(); ++j) if (!wallOf[j] && !names[j].empty()) q.push_back(j);
+        std::stable_sort(q.begin(), q.end(), [&](size_t a, size_t b) { return std::fabs(G.k[rows[a].i] - lastM) < std::fabs(G.k[rows[b].i] - lastM); });
+        const double us = kol::usualStep(G.k);
+        for (const size_t j : q) { const Row& r = rows[j]; const double k = G.k[r.i], c = std::fabs(k - lastM) <= SIDE_STEP * us + 1e-9 && std::isfinite(in.close1) && in.close1 > 0 ? in.close1 - in.off : lastM;
+            const bool put = k <= c + 1e-9; const double typ = put ? in.typP : in.typC, x = put ? r.putI : r.callI; if (!(typ > 0) || !std::isfinite(x)) continue;
+            bool ok = true; for (const std::pair<int, int>& u : badgeY) if (r.y - 6 < u.second && u.first < r.y + 6) ok = false;   // 13 px between two lines of 10 pt
+            if (!ok) { ++o.lvRhid; continue; }
+            const std::string t = sizeText(x / typ); const bool big = std::floor(x / typ * 10 + 0.5 + 1e-9) / 10 >= BIG_X - 1e-9;
+            add(1, (bL + bR) / 2, r.y, 0, 0, big ? (put ? C_PUT : C_CALL) : C_MUT, 0, big, in.fs, 2, t); badgeY.push_back(std::make_pair(r.y - 7, r.y + 7)); ++o.lvR; } }
     // (1.3.0) the liquidity bars, the biggest first: (1.4.0) under the option bars of its strike, from the same right edge, the text inside; one away from every level at its
     // own price. Rows too close, or a bar already there: left of its row's option bars, with the text when it fits there, else a thin one
     if (o.liqMax > 0) {

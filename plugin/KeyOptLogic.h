@@ -42,7 +42,7 @@
 
 namespace kol {
 
-static const char* const VERSION = "1.5.0";   // 1.5.0 (2026-12-29, the review): holdPs / holdCr - the PS / CR stays while price sweeps it
+static const char* const VERSION = "1.6.0";   // 1.6.0 (2026-12-29, Rassul 18:25 CT "add the ratio to the levels also"): Walls.typP / typC - the average strike the PS / CR ratio compares with, for the other levels. 1.5.0 (2026-12-29, the review): holdPs / holdCr - the PS / CR stays while price sweeps it
 // was static const char* const VERSION = "1.4.1";   // (1.4.1, 2026-12-23 review) fresh: the last close also after a noon close and over a holiday (ovl::closedGrid). (1.4.0, Rassul 2026-12-23 08:38-08:40 CT "why is ps that , when there is more below , near onl", "yes, make sure you calculate the badges correctly") the one PS / CR within THREE QUARTERS of a normal day (was half); of two about as big (within 10%) the one at a key level; the ratio = against the AVERAGE strike within one normal day of price (the median over 8 strike steps was 1 - 5 contracts in NQ and HG, where most strikes are empty: "464x", "243x"). was "1.3.0" (1.3.0, 2026-12-22 evening) the one PS / CR within HALF A NORMAL DAY'S RANGE of price (the caller's win; 8 strike steps was 0.1 day in NQ and 1.2-1.8 days in HG, NG, EU: a PS price never reaches). was "1.2.0" was "1.1.0" (2.98.0: one per key level), "1.0.0" (2.97.0: the typical strike = the whole list)
 static const size_t MAX_K = 200;
 static const double SHOW_X = 1.5;              // the rounded ratio that shows the line
@@ -215,7 +215,7 @@ inline double reachOf(double win, double usual) { return std::isfinite(win) && w
 static const double HOLD_ATR = 2.0;
 inline double holdOf(double k, bool ps, double c1, double c2, double atr) { if (!std::isfinite(k) || !(atr > 0) || !std::isfinite(atr)) return 0; const bool gone = ps ? c1 < k && c2 < k : c1 > k && c2 > k; return gone ? 0 : HOLD_ATR * atr; }
 struct Wall { Chip c; long level = -1; };
-struct Walls { Wall ps, cr; };
+struct Walls { Wall ps, cr; double typP = 0, typC = 0; };   // (1.6.0) typP / typC: the average strike's puts / calls near price (0 = not known)
 static const double REACH_DAY = 0.75;          // (1.4.0) of a normal day (MenthorQ's expected move): how far from price a PS / CR may be
 static const double LEVEL_X = 1.1;             // (1.4.0) a strike at a key level counts as if it had 10% more
 static const double LEVEL_DAY = 0.05;          // (1.4.0) "at a key level" = within one usual strike step or this part of a normal day, whichever is more
@@ -239,7 +239,7 @@ inline Walls walls(const Grid& G, const std::vector<double>& levels, double pric
         if (!(d <= reach + eps) && !((wasPs || wasCr) && d <= reach + nst + eps)) continue;   // the last pick may sit one step further out
         side[i] = k < price - eps ? 1 : k > price + eps ? -1 : 0;
         if (wasPs && d < std::max(SIDE_DEAD * step, holdPs)) side[i] = 1; else if (wasCr && d < std::max(SIDE_DEAD * step, holdCr)) side[i] = -1; }
-    const double typP = average(nP), typC = average(nC);
+    const double typP = average(nP), typC = average(nC); w.typP = typP; w.typC = typC;
     auto pick = [&](int sd, double prev, double typ, Chip& c) {
         const std::vector<double>& I = sd > 0 ? putI : callI; long b = -1, p = -1; std::vector<double> Q(n, 0); for (size_t i = 0; i < n; ++i) if (side[i] == sd && I[i] > 0) Q[i] = I[i] * (atLevel(G.k[i]) ? LEVEL_X : 1.0);   // Q = what is compared: +10% at a key level
         for (size_t i = 0; i < n; ++i) { if (side[i] != sd || !(I[i] > 0)) continue;
