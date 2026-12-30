@@ -34,7 +34,7 @@
 
 namespace lqn {
 
-static const char* const VERSION = "1.12.0";   // 1.12.0 (Rassul 2026-12-30 08:49 CT on the reviewers' four suggestions, mockup liquidity_profile_recommendations.html: "1. ok  but keep it small  3. ok", 08:50 "actually 4. is fine , its just a little strip"): a green strip at the left of a bar of bids, red of offers; the liquidity profile's arrow (orders grown / pulled in the last 15 minutes), a giant bar no longer than twice the next one; was "1.11.0"   // 1.11.0 (Rassul 2026-12-30 07:29 - 07:52 CT "can you show me a liquidty profile that is filtered" ... "the idea is to filter out all the very small retail orders", "ok this looks good"): THE PROFILE (ordersAt, profBars)
+static const char* const VERSION = "1.12.1";   // 1.12.1 (Rassul 2026-12-30 09:35 CT "but remember that it is filtered , it is not just the most lots on the screen right"): the cyan LPoc bar counts only the filtered big orders, never the smaller ones that refilled a bar; the wave rule is out (09:30 "No because I already have lpoc which does the same thing"); was "1.12.0"   // 1.12.0 (Rassul 2026-12-30 08:49 CT on the reviewers' four suggestions, mockup liquidity_profile_recommendations.html: "1. ok  but keep it small  3. ok", 08:50 "actually 4. is fine , its just a little strip"): a green strip at the left of a bar of bids, red of offers; the liquidity profile's arrow (orders grown / pulled in the last 15 minutes), a giant bar no longer than twice the next one; was "1.11.0"   // 1.11.0 (Rassul 2026-12-30 07:29 - 07:52 CT "can you show me a liquidty profile that is filtered" ... "the idea is to filter out all the very small retail orders", "ok this looks good"): THE PROFILE (ordersAt, profBars)
 // was static const char* const VERSION = "1.10.0";   // 1.10.0 (Rassul 2026-12-29 19:13 CT "i see the vpoc but no lpoc", 19:47 "its still not displayed", 19:49 "go", 19:51 "bascially when you show the vpoc , show the lpoc"): lwBar / lwTail, Lp1.weak. 1.9.0 (Rassul 2026-12-29 13:12-13:16 CT, the LPoc study): an order that walks along with price (re-priced 3+ times in the last 30 minutes, lqp 1.18.0) is no LPoc, T1 or T2 (lpocAt, linesAt); it still counts in the rows and as resting
 // was static const char* const VERSION = "1.8.0";   // 1.8.0 (Rassul 2026-12-27 19:28 CT "as part of the overnight process we should sharpen and calibrate and improve", 19:34 "make sure that you get the liquidity right"): LPOC_MIN, the fewest lots at one price an LPoc needs, from the nightly (lra.liq_expert); none = every big order, as before
 // was static const char* const VERSION = "1.7.1";   // 1.7.1 (2026-12-27, Rassul "try to back fille the blue and purple lines", "for all markets") LW_MAX 160
@@ -572,7 +572,7 @@ inline std::string h3Arrow(const H3Row& r, bool up, int dec) {
 //   ARROW   (1.12.0) small, after the lots: up = the zone's big orders are 1.2x or more what they were 15 minutes ago (or new), down = 0.8x or less. Not a signal: the study found no difference between pulled and kept orders.
 //   LETTER  (1.12.0) H held, R refilled, F filled, P pulled when price came (class Touches above), in the arrow's place; F and P = an empty grey outline with the lots that were there, 15 minutes.
 //   CAP     (1.12.0) the longest bar is drawn at most twice as long as the second (its left end pointed); its lots and ratio stay the real ones.
-//   LPOC    the bar with the most lots = cyan (equal: the one with the larger single order, then the one nearer to price); every other bar purple.
+//   LPOC    the bar with the most lots of those filtered big orders (never the smaller ones that refilled a bar) = cyan (equal: the one with the larger single order, then the one nearer to price); every other bar purple.
 struct OneO { long long q = 0, since = 0, lots = 0; int side = 0; };
 inline std::vector<OneO> ordersAt(const std::vector<lqp::Seg>& segs, const std::unordered_map<long long, lqp::Open>* live, const lqp::Tracker& T, double tick, long long t, long long least = 0, long long walkT = 0) {   // segs sorted by their end (sortSegs), as restingAt; least: this smallest size, not the session's at t; walkT: a look back - an open order walks or not as seen then
     std::vector<OneO> out; if (!(tick > 0)) return out; const long long big = std::max(1LL, least > 0 ? least : (long long)T.bigAt(t));
@@ -637,27 +637,27 @@ static const double PF_JOIN = 0.7, PF_SPAN = 1.0, PF_SPAN2 = 2.0, PF_NEAR = 1.0;
 static const int PF_WANT_MORE = 76;   // px over the Levels column's usual right margin that show the lots, the ratio and the level names (about 120 px of room)
 static const int PF_MIN_ROOM = 56, PF_MAX_W = 190, PF_PAD = 6, PF_HALF = 8;   // px: the room it needs, the longest bar + ratio, the text's margins, half a bar's height
 struct PfLv { std::string name; double px = 0; };
-struct PfBar { long long lo = 0, hi = 0, lots = 0, one = 0; int side = 0; double ratio = 0; int x0 = 0, xs = 0, x1 = 0, y0 = 0, y1 = 0; bool poc = false, cap = false, ghost = false; int grow = 0; char let = 0; std::string amt, rat, name; };   // ghost = the empty outline of filled / pulled orders, let = its letter (0 = none)
+struct PfBar { long long lo = 0, hi = 0, lots = 0, one = 0, big = 0; int side = 0; double ratio = 0; int x0 = 0, xs = 0, x1 = 0, y0 = 0, y1 = 0; bool poc = false, cap = false, ghost = false; int grow = 0; char let = 0; std::string amt, rat, name; };   // ghost = the empty outline of filled / pulled orders, let = its letter (0 = none), big = the lots of the filtered big orders alone (what the LPoc counts)
 struct TouchV { int side = 0; long long q = 0, lots0 = 0, soft = 0; char let = 'H'; };   // soft = R: the lots resting there that are not in the orders of the profile (the smaller ones that refilled it), up to the lots that were there before
 // what the profile shows of the touches: the letter of each; an R only while half of its lots or more still rest there
 inline std::vector<TouchV> touchView(const Touches& T, const std::vector<OneO>& o) { std::vector<TouchV> r; for (const Touch& t : T.v) { if ((!t.hit && !t.gone()) || t.lots0 < T.least) continue; TouchV v; v.side = t.side; v.q = t.q; v.lots0 = t.lots0; v.let = t.let; long long big = 0; for (const OneO& x : o) if (x.side == t.side && x.q == t.q) big += x.lots;
         if (t.gone() && big > 0) continue; if (t.let == 'R') { v.soft = std::max(0LL, std::min(t.rest(), t.lots0) - big); if (2 * (v.soft + big) < t.lots0) continue; } else if (!t.gone() && (big <= 0 || (t.left && 2 * t.rest() < t.lots0))) continue; r.push_back(v); } return r; }
-struct PfIn { std::vector<OneO> o, was; std::vector<TouchV> tc; bool back = false; long long cmp = 0; int wdir = 0; double org = 0, ext = 0;   // (1.12.0) was = the orders 15 minutes ago (back = known, cmp = the smallest size compared, in lots); the wave being pulled back in (wdir 0 = none)
+struct PfIn { std::vector<OneO> o, was; std::vector<TouchV> tc; bool back = false; long long cmp = 0;   // (1.12.0) was = the orders 15 minutes ago (back = known, cmp = the smallest size compared, in lots)
               std::vector<PfLv> lv; double tick = 0, atr = 0, norm = 0, last = 0; int L = 0, R = 0, top = 0, bot = 0; };
-struct PfOut { std::vector<PfBar> b; int orders = 0, off = 0, hidden = 0, named = 0, nameCut = 0, amtCut = 0, up = 0, dn = 0, ghosts = 0, letters = 0; bool wave = false; std::string why; };
+struct PfOut { std::vector<PfBar> b; int orders = 0, off = 0, hidden = 0, named = 0, nameCut = 0, amtCut = 0, up = 0, dn = 0, ghosts = 0, letters = 0; std::string why; };
 inline std::string pfRatio(double r) { char b[24]; std::snprintf(b, sizeof b, r < 9.95 ? "%.1fx" : "%.0fx", std::min(r, 999.0)); return b; }
 // Y(price) = its pixel row (down = bigger), W(text) = its width in pixels, bold
 template <class FY, class FW> PfOut profBars(const PfIn& in, FY Y, FW W) {
     PfOut O; const int room = std::min(in.R - in.L, PF_MAX_W); if (room < PF_MIN_ROOM || !(in.tick > 0) || in.bot - in.top < 4 * PF_HALF) { O.why = "no room (" + std::to_string(in.R - in.L) + " px)"; return O; }
     std::map<std::pair<int, long long>, PfBar> at;   // a side's price
     for (const OneO& x : in.o) { const int y = Y((double)x.q * in.tick); if (y < in.top + PF_HALF || y > in.bot - PF_HALF) { ++O.off; continue; }
-        PfBar& b = at[std::make_pair(x.side, x.q)]; b.lo = b.hi = x.q; b.side = x.side; b.lots = std::min(b.lots + x.lots, 1000000000LL); b.one = std::max(b.one, x.lots); ++O.orders; }
+        PfBar& b = at[std::make_pair(x.side, x.q)]; b.lo = b.hi = x.q; b.side = x.side; b.lots = std::min(b.lots + x.lots, 1000000000LL); b.big = b.lots; b.one = std::max(b.one, x.lots); ++O.orders; }
     for (const TouchV& x : in.tc) { if (x.let != 'R' || x.soft <= 0) continue; const int y = Y((double)x.q * in.tick); if (y < in.top + PF_HALF || y > in.bot - PF_HALF) continue; PfBar& b = at[std::make_pair(x.side, x.q)]; b.lo = b.hi = x.q; b.side = x.side; b.lots = std::min(b.lots + x.soft, 1000000000LL); }   // refilled: what rests there now
     bool out = false; for (const TouchV& x : in.tc) if (x.let == 'F' || x.let == 'P') { const int y = Y((double)x.q * in.tick); if (y >= in.top + PF_HALF && y <= in.bot - PF_HALF) out = true; }
     if (at.empty() && !out) { O.why = O.off ? "none on the screen" : "none"; return O; }
     std::vector<PfBar> v; v.reserve(at.size()); for (const auto& kv : at) v.push_back(kv.second);
     std::sort(v.begin(), v.end(), [](const PfBar& a, const PfBar& b) { return a.side != b.side ? a.side < b.side : a.hi > b.hi; });   // each side on its own, the highest price first
-    const double A = in.atr > 0 && std::isfinite(in.atr) ? in.atr / in.tick : 0; const auto join = [](PfBar& a, const PfBar& b) { a.lo = std::min(a.lo, b.lo); a.hi = std::max(a.hi, b.hi); a.lots = std::min(a.lots + b.lots, 1000000000LL); a.one = std::max(a.one, b.one); };
+    const double A = in.atr > 0 && std::isfinite(in.atr) ? in.atr / in.tick : 0; const auto join = [](PfBar& a, const PfBar& b) { a.lo = std::min(a.lo, b.lo); a.hi = std::max(a.hi, b.hi); a.lots = std::min(a.lots + b.lots, 1000000000LL); a.big = std::min(a.big + b.big, 1000000000LL); a.one = std::max(a.one, b.one); };
     std::vector<PfBar>& B = O.b;
     for (const PfBar& q : v) { if (!B.empty() && B.back().side == q.side && (double)(B.back().lo - q.hi) <= PF_JOIN * A && (double)(B.back().hi - q.lo) <= PF_SPAN * A) join(B.back(), q); else B.push_back(q); }
     std::stable_sort(B.begin(), B.end(), [](const PfBar& a, const PfBar& b) { return a.hi > b.hi; });
@@ -666,15 +666,11 @@ template <class FY, class FW> PfOut profBars(const PfIn& in, FY Y, FW W) {
     for (size_t i = 1; i < B.size();) {   // touching on the screen: joined when they are close in price, else the bigger one stays
         if (B[i].y0 > B[i - 1].y1 + 1) { ++i; continue; }
         if (B[i].side == B[i - 1].side && (double)(B[i - 1].hi - B[i].lo) <= PF_SPAN2 * A) { join(B[i - 1], B[i]); place(B[i - 1]); B.erase(B.begin() + (long)i); }
-        else { ++O.hidden; const bool up = B[i - 1].lots > B[i].lots || (B[i - 1].lots == B[i].lots && B[i - 1].one >= B[i].one); B.erase(B.begin() + (long)(up ? i : i - 1)); }
+        else { ++O.hidden; const bool up = B[i - 1].big != B[i].big ? B[i - 1].big > B[i].big : B[i - 1].one >= B[i].one; B.erase(B.begin() + (long)(up ? i : i - 1)); }
         if (i > 1) --i; }
     size_t poc = 0; long long mx = 0; const double lastQ = in.last / in.tick; const auto dist = [&](const PfBar& b) { return lastQ > (double)b.hi ? lastQ - (double)b.hi : lastQ < (double)b.lo ? (double)b.lo - lastQ : 0.0; };
-    for (size_t i = 0; i < B.size(); ++i) { const PfBar &a = B[i], &b = B[poc]; mx = std::max(mx, a.lots); if (i && (a.lots != b.lots ? a.lots > b.lots : a.one != b.one ? a.one > b.one : dist(a) < dist(b))) poc = i; }
-    if (in.wdir != 0 && in.org > 0 && in.ext > 0 && std::isfinite(in.org) && std::isfinite(in.ext)) {   // (1.12.0) the most lots on the pullback's side inside the wave (an up wave's bids, a down wave's offers), as the LPoc line; none there: the biggest of the screen
-        const double a = std::min(in.org, in.ext) / in.tick - 1e-6, b = std::max(in.org, in.ext) / in.tick + 1e-6; const int sd = in.wdir > 0 ? 1 : 0; size_t k = B.size();
-        for (size_t i = 0; i < B.size(); ++i) { if (B[i].side != sd || (double)B[i].hi < a || (double)B[i].lo > b) continue; if (k == B.size() || (B[i].lots != B[k].lots ? B[i].lots > B[k].lots : B[i].one != B[k].one ? B[i].one > B[k].one : dist(B[i]) < dist(B[k]))) k = i; }
-        if (k < B.size()) { poc = k; O.wave = true; } }
-    if (!B.empty()) B[poc].poc = true;
+    for (size_t i = 0; i < B.size(); ++i) { const PfBar &a = B[i], &b = B[poc]; mx = std::max(mx, a.lots); if (i && (a.big != b.big ? a.big > b.big : a.one != b.one ? a.one > b.one : dist(a) < dist(b))) poc = i; }
+    if (!B.empty() && B[poc].big > 0) B[poc].poc = true;
     if (in.back) {   // (1.12.0) every order, then and now, belongs to its nearest bar of its side, at most a third of an ATR away (it may have stood just beside it)
         const long long m = (long long)std::floor(PF_JOIN * A / 2); std::vector<long long> nw(B.size(), 0), ol(B.size(), 0);
         const auto give = [&](const std::vector<OneO>& V, std::vector<long long>& to) { for (const OneO& x : V) { if (x.lots < in.cmp) continue; size_t k = B.size(); long long d = m + 1;

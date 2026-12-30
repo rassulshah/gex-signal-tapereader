@@ -1,8 +1,9 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.24.0  (2026-12-30)
-// gex-build reads the version from this line:  p->setVersion("1.24.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.24.1  (2026-12-30)
+// gex-build reads the version from this line:  p->setVersion("1.24.1")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.24.1 (Rassul 2026-12-30 09:35 CT "but remember that it is filtered , it is not just the most lots on the screen right"): the cyan LPoc bar = the most lots of the filtered big orders; smaller orders that refilled a bar never count for it.
 //   1.24.0 (Rassul 2026-12-30 08:49 CT on the reviewers' suggestions, mockup liquidity_profile_recommendations.html: "1. ok  but keep it small  3. ok", 08:50 "actually 4. is fine , its just a little strip"): a thin strip at the left of each bar (green bids, red offers), a small arrow after the lots (the zone's big
 //          orders grew to 1.2x or fell to 0.8x of 15 minutes ago) and a cap: the longest bar at most twice the second one, pointed at its left end. LiqColumnNodes 1.12.0.
 //          08:54 "hold refill or filled - how to handle these scenarios" (mockup held_refilled_filled_pulled.html), 08:59 "ok.  lets do this but we need time limits", 09:02 "F and P , keep for 15 min": a letter when price comes to the
@@ -132,5 +133,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.24.0"   // was "1.23.0"   // was "1.22.0"   // was "1.21.0"   // was "1.20.0"   // was "1.19.0"   // was "1.18.2"   // was "1.18.1"   // was "1.17.0"   // was "1.16.0"   // was "1.15.0"   // was "1.14.0"   // was "1.13.0"   // was "1.12.0"
+#define LQC_HOST_VERSION "1.24.1"   // was "1.24.0"   // was "1.23.0"   // was "1.22.0"   // was "1.21.0"   // was "1.20.0"   // was "1.19.0"   // was "1.18.2"   // was "1.18.1"   // was "1.17.0"   // was "1.16.0"   // was "1.15.0"   // was "1.14.0"   // was "1.13.0"   // was "1.12.0"
 #include "LiqProfile.cpp"
