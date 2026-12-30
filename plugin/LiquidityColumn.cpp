@@ -1,8 +1,12 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.22.0  (2026-12-29)
-// gex-build reads the version from this line:  p->setVersion("1.22.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.23.0  (2026-12-30)
+// gex-build reads the version from this line:  p->setVersion("1.23.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.23.0 (Rassul 2026-12-30 07:29 CT "can you show me a liquidty profile that is filtered", 07:45 "the idea is to filter out all the very small retail orders", 07:52 "ok this looks good ... then build", mockup
+//          liquidity_profile_session_minimum.html): THE LIQUIDITY PROFILE on the 3-minute chart, between the last candle and the Levels column: the single big orders resting now (the session's minimum size and more), one bar
+//          per price zone - solid = the largest single order, shaded = the others, the lots inside, the ratio outside, the key level / PS / CR within 1 ATR in its colour, the LPoc bar cyan. LiqColumnNodes 1.11.0.
+//          It needs room there (the chart's Right Margin); the status line COLUMN_PROFILE says how much it has.
 //   1.22.0 (Rassul 2026-12-29 19:13 CT "i see the vpoc but no lpoc", 19:47 "its still not displayed", 19:49 "go", 19:51 "bascially when you show the vpoc , show the lpoc"): every wave's LPoc / T1 / T2 LIVE: the forming candle's
 //          value, worked out every second; an LPoc hit inside a candle ends its line there (an order that came after the last close and was hit before the next was never seen: ES 34 of 70, gold 20 of 59
 //          in a day); a wave without a big order shows the price with the most SMALLER ones (a third of the big size, 2 lots at least; every order in a thin evening market); the lines are recorded (LiqProfile\...-lines.txt), so a restart does not change them. Status COLUMN_SMALL.
@@ -122,5 +126,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.22.0"   // was "1.21.0"   // was "1.20.0"   // was "1.19.0"   // was "1.18.2"   // was "1.18.1"   // was "1.17.0"   // was "1.16.0"   // was "1.15.0"   // was "1.14.0"   // was "1.13.0"   // was "1.12.0"
+#define LQC_HOST_VERSION "1.23.0"   // was "1.22.0"   // was "1.21.0"   // was "1.20.0"   // was "1.19.0"   // was "1.18.2"   // was "1.18.1"   // was "1.17.0"   // was "1.16.0"   // was "1.15.0"   // was "1.14.0"   // was "1.13.0"   // was "1.12.0"
 #include "LiqProfile.cpp"

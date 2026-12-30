@@ -34,7 +34,8 @@
 
 namespace lqn {
 
-static const char* const VERSION = "1.10.0";   // 1.10.0 (Rassul 2026-12-29 19:13 CT "i see the vpoc but no lpoc", 19:47 "its still not displayed", 19:49 "go", 19:51 "bascially when you show the vpoc , show the lpoc"): lwBar / lwTail, Lp1.weak. 1.9.0 (Rassul 2026-12-29 13:12-13:16 CT, the LPoc study): an order that walks along with price (re-priced 3+ times in the last 30 minutes, lqp 1.18.0) is no LPoc, T1 or T2 (lpocAt, linesAt); it still counts in the rows and as resting
+static const char* const VERSION = "1.11.0";   // 1.11.0 (Rassul 2026-12-30 07:29 - 07:52 CT "can you show me a liquidty profile that is filtered" ... "the idea is to filter out all the very small retail orders", "ok this looks good"): THE PROFILE (ordersAt, profBars)
+// was static const char* const VERSION = "1.10.0";   // 1.10.0 (Rassul 2026-12-29 19:13 CT "i see the vpoc but no lpoc", 19:47 "its still not displayed", 19:49 "go", 19:51 "bascially when you show the vpoc , show the lpoc"): lwBar / lwTail, Lp1.weak. 1.9.0 (Rassul 2026-12-29 13:12-13:16 CT, the LPoc study): an order that walks along with price (re-priced 3+ times in the last 30 minutes, lqp 1.18.0) is no LPoc, T1 or T2 (lpocAt, linesAt); it still counts in the rows and as resting
 // was static const char* const VERSION = "1.8.0";   // 1.8.0 (Rassul 2026-12-27 19:28 CT "as part of the overnight process we should sharpen and calibrate and improve", 19:34 "make sure that you get the liquidity right"): LPOC_MIN, the fewest lots at one price an LPoc needs, from the nightly (lra.liq_expert); none = every big order, as before
 // was static const char* const VERSION = "1.7.1";   // 1.7.1 (2026-12-27, Rassul "try to back fille the blue and purple lines", "for all markets") LW_MAX 160
 // was static const char* const VERSION = "1.7.0";   // 1.7.0 (Rassul 2026-12-26 15:23 CT "i also want to merge the lquidity profile with the options levels profile looking for significant liqudity around levels .  so it would just show the liquidity to the left of the bars that are already there", 15:33 "yes, go", 15:34 "you can put the liquidity ratio in the liquidity bar also"): restingAt / encRest - the big orders resting, by price, for the Levels column (LRA_LQR_)
@@ -558,5 +559,68 @@ inline std::string h3Label(const H3Row& r) {
 inline std::string h3Arrow(const H3Row& r, bool up, int dec) {
     return std::string(up ? "^ " : "v ") + h3Label(r) + " \xB7 " + lots(r.lots) + " \xB7 " + lqc::priceText(up ? r.lo : r.hi, dec);
 }
+// ---- (1.11.0) THE LIQUIDITY PROFILE of the 3-minute chart ------------------------------------------------------------------------------------
+// Rassul 2026-12-30 07:29 CT "can you show me a liquidty profile that is filtered", 07:42 "i want to filter out the very small orders", 07:44 "the liquidity would be the session minimum or more. also add the shaded that
+// shows the largest single order", 07:45 "the idea is to filter out all the very small retail orders", 07:46 "only show the ratio on the outside and the amount inside", 07:48 "if there is a level near it add it to right
+// justify", 07:49 "color the levels tesxt", "left justify the amounts", "the levels should be on the inside of the bar", 07:50 "the lqiudiity doenst have to be exactly at the level , it can be around the level", 07:51
+// "color the liquidity cyan that is the lpoc of the lqiufiidy profile", 07:52 "ok this looks good" (mockup liquidity_profile_session_minimum.html).
+//   ORDERS  every single order resting now of the session's minimum size or more (Tracker::big: ES 10 lots in Asia and London, 25 in the day), rested its minimum (30 s) at its price; not the opening book's sums per price
+//           (they are many small orders), not an order the exchange has not confirmed since a restart or a gap, not one that walks along with the price (as the LPoc line). Prices of one side up to PF_JOIN ATR apart are one bar, at most PF_SPAN ATR high; bars that would touch on the screen are joined up to PF_SPAN2 ATR, else the bigger one stays.
+//   BAR     length = its lots against the biggest bar on the screen, never shorter than its text; solid = the largest single order, shaded = the others; the lots inside at the left, outside left the ratio to the normal box.
+//   LEVEL   the nearest key level, volume level, PS or CR up to 1 ATR (13) above or below the bar: its name in its own colour inside at the right; a level names one bar, its nearest.
+//   LPOC    the bar with the most lots = cyan (equal: the one with the larger single order, then the one nearer to price); every other bar purple.
+struct OneO { long long q = 0, since = 0, lots = 0; int side = 0; };
+inline std::vector<OneO> ordersAt(const std::vector<lqp::Seg>& segs, const std::unordered_map<long long, lqp::Open>* live, const lqp::Tracker& T, double tick, long long t) {   // segs sorted by their end (sortSegs), as restingAt
+    std::vector<OneO> out; if (!(tick > 0)) return out; const long long big = std::max(1LL, T.bigAt(t));
+    const auto add = [&](double px, long long since, long long lots, int side) { if (!std::isfinite(px) || !(std::fabs(px / tick) < 1e12) || lots < big || since <= 0 || t - since < T.minRest || (side != 0 && side != 1)) return;
+        OneO o; o.q = std::llround(px / tick); o.since = since; o.lots = std::min(lots, 100000000LL); o.side = side; out.push_back(o); };
+    for (auto it = std::upper_bound(segs.begin(), segs.end(), t, [](long long w, const lqp::Seg& s) { return w < s.t1; }); it != segs.end(); ++it) if (it->t0 <= t && it->walk <= t) add(it->px, it->since, it->size, it->side);
+    if (live) for (const auto& kv : *live) { const lqp::Open& o = kv.second; if (o.conf && !o.stack && !o.remnant && o.t0 <= t && o.walk() <= t) add(o.px, o.since, o.size, o.side); }
+    return out; }
+static const double PF_JOIN = 0.7, PF_SPAN = 1.0, PF_SPAN2 = 2.0, PF_NEAR = 1.0;
+static const int PF_WANT_MORE = 76;   // px over the Levels column's usual right margin that show the lots, the ratio and the level names (about 120 px of room)
+static const int PF_MIN_ROOM = 56, PF_MAX_W = 190, PF_PAD = 6, PF_HALF = 8;   // px: the room it needs, the longest bar + ratio, the text's margins, half a bar's height
+struct PfLv { std::string name; double px = 0; };
+struct PfBar { long long lo = 0, hi = 0, lots = 0, one = 0; int side = 0; double ratio = 0; int x0 = 0, xs = 0, x1 = 0, y0 = 0, y1 = 0; bool poc = false; std::string amt, rat, name; };
+struct PfIn { std::vector<OneO> o; std::vector<PfLv> lv; double tick = 0, atr = 0, norm = 0, last = 0; int L = 0, R = 0, top = 0, bot = 0; };
+struct PfOut { std::vector<PfBar> b; int orders = 0, off = 0, hidden = 0, named = 0, nameCut = 0, amtCut = 0; std::string why; };
+inline std::string pfRatio(double r) { char b[24]; std::snprintf(b, sizeof b, r < 9.95 ? "%.1fx" : "%.0fx", std::min(r, 999.0)); return b; }
+// Y(price) = its pixel row (down = bigger), W(text) = its width in pixels, bold
+template <class FY, class FW> PfOut profBars(const PfIn& in, FY Y, FW W) {
+    PfOut O; const int room = std::min(in.R - in.L, PF_MAX_W); if (room < PF_MIN_ROOM || !(in.tick > 0) || in.bot - in.top < 4 * PF_HALF) { O.why = "no room (" + std::to_string(in.R - in.L) + " px)"; return O; }
+    std::map<std::pair<int, long long>, PfBar> at;   // a side's price
+    for (const OneO& x : in.o) { const int y = Y((double)x.q * in.tick); if (y < in.top + PF_HALF || y > in.bot - PF_HALF) { ++O.off; continue; }
+        PfBar& b = at[std::make_pair(x.side, x.q)]; b.lo = b.hi = x.q; b.side = x.side; b.lots = std::min(b.lots + x.lots, 1000000000LL); b.one = std::max(b.one, x.lots); ++O.orders; }
+    if (at.empty()) { O.why = O.off ? "none on the screen" : "none"; return O; }
+    std::vector<PfBar> v; v.reserve(at.size()); for (const auto& kv : at) v.push_back(kv.second);
+    std::sort(v.begin(), v.end(), [](const PfBar& a, const PfBar& b) { return a.side != b.side ? a.side < b.side : a.hi > b.hi; });   // each side on its own, the highest price first
+    const double A = in.atr > 0 && std::isfinite(in.atr) ? in.atr / in.tick : 0; const auto join = [](PfBar& a, const PfBar& b) { a.lo = std::min(a.lo, b.lo); a.hi = std::max(a.hi, b.hi); a.lots = std::min(a.lots + b.lots, 1000000000LL); a.one = std::max(a.one, b.one); };
+    std::vector<PfBar>& B = O.b;
+    for (const PfBar& q : v) { if (!B.empty() && B.back().side == q.side && (double)(B.back().lo - q.hi) <= PF_JOIN * A && (double)(B.back().hi - q.lo) <= PF_SPAN * A) join(B.back(), q); else B.push_back(q); }
+    std::stable_sort(B.begin(), B.end(), [](const PfBar& a, const PfBar& b) { return a.hi > b.hi; });
+    const auto place = [&](PfBar& b) { b.y0 = Y((double)b.hi * in.tick) - PF_HALF; b.y1 = Y((double)b.lo * in.tick) + PF_HALF; if (b.y1 < b.y0) std::swap(b.y0, b.y1); };
+    for (PfBar& b : B) place(b);
+    for (size_t i = 1; i < B.size();) {   // touching on the screen: joined when they are close in price, else the bigger one stays
+        if (B[i].y0 > B[i - 1].y1 + 1) { ++i; continue; }
+        if (B[i].side == B[i - 1].side && (double)(B[i - 1].hi - B[i].lo) <= PF_SPAN2 * A) { join(B[i - 1], B[i]); place(B[i - 1]); B.erase(B.begin() + (long)i); }
+        else { ++O.hidden; const bool up = B[i - 1].lots > B[i].lots || (B[i - 1].lots == B[i].lots && B[i - 1].one >= B[i].one); B.erase(B.begin() + (long)(up ? i : i - 1)); }
+        if (i > 1) --i; }
+    size_t poc = 0; long long mx = 0; const double lastQ = in.last / in.tick; const auto dist = [&](const PfBar& b) { return lastQ > (double)b.hi ? lastQ - (double)b.hi : lastQ < (double)b.lo ? (double)b.lo - lastQ : 0.0; };
+    for (size_t i = 0; i < B.size(); ++i) { const PfBar &a = B[i], &b = B[poc]; mx = std::max(mx, a.lots); if (i && (a.lots != b.lots ? a.lots > b.lots : a.one != b.one ? a.one > b.one : dist(a) < dist(b))) poc = i; }
+    B[poc].poc = true;
+    if (A > 0) { std::vector<double> nd(B.size(), 1e300);   // each level to its nearest bar (equal: the bigger), each bar the nearest of its levels (equal: the one first in the list)
+        for (const PfLv& l : in.lv) { if (l.name.empty() || !std::isfinite(l.px) || !(l.px > 0)) continue; const double q = l.px / in.tick; size_t k = B.size(); double d = PF_NEAR * A + 1e-6;
+            for (size_t i = 0; i < B.size(); ++i) { const double e = q > (double)B[i].hi ? q - (double)B[i].hi : q < (double)B[i].lo ? (double)B[i].lo - q : 0.0; if (e < d - 1e-9 || (k < B.size() && std::fabs(e - d) <= 1e-9 && B[i].lots > B[k].lots) || (k == B.size() && e <= d)) { d = e; k = i; } }
+            if (k < B.size() && d < nd[k] - 1e-9) { nd[k] = d; B[k].name = l.name; } } }
+    int rw = 0; const double nrm = in.norm > 0 && std::isfinite(in.norm) ? in.norm : 0;
+    for (PfBar& b : B) { b.amt = std::to_string(b.lots); if (nrm > 0) { b.ratio = (double)b.lots / nrm; b.rat = pfRatio(b.ratio); rw = std::max(rw, W(b.rat) + PF_PAD); } }
+    int wm = 0; for (const PfBar& b : B) wm = std::max(wm, W(b.amt)); if (room - rw < wm + 2 * PF_PAD) { for (PfBar& b : B) b.rat.clear(); rw = 0; }   // tight: the ratio goes before the lots
+    const int bw = room - rw;
+    for (PfBar& b : B) { const int wa = W(b.amt), wn = b.name.empty() ? 0 : W(b.name); int need = wa + 2 * PF_PAD + (wn ? wn + PF_PAD : 0);
+        if (need > bw && wn) { b.name.clear(); ++O.nameCut; need = wa + 2 * PF_PAD; }
+        if (need > bw) { b.amt.clear(); ++O.amtCut; need = 4; }
+        if (!b.name.empty()) ++O.named;
+        const int w = std::max(need, (int)std::lround((double)b.lots / (double)mx * bw)); b.x1 = in.R; b.x0 = in.R - w; b.xs = b.one >= b.lots ? b.x0 : in.R - std::max(2, (int)std::lround((double)b.one / (double)b.lots * w)); }
+    O.why = "drawn"; return O; }
 
 }   // namespace lqn

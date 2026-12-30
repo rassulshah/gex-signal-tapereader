@@ -228,7 +228,7 @@ struct LQState {
     std::vector<lqn::Row> rows; lqn::LvMem lvMem; lqn::LpHist lph; double tolAtr = lqn::TLPOC_ATR_DEF; int normN = 0; std::string colParamWhy = "not read yet"; long long colParamMs = -100000, colParamStamp = -2;
     std::string evPath; long long evRowsAt = -1; std::set<std::string> evHave; std::string evBuf; long long evFails = 0, evLines = 0, evMs = -100000; bool evWriter = false; int rowsP = 0, rowsT = 0, rowsL = 0, rowsDuring = 0; long long rowsAt = -1; std::vector<std::pair<long long, double> > lpNew;
     // (LiquidityColumn 1.15.0) the LPoc of every wave Price Wave profiles: the waves (LRA_LWV_), the order history of the days the tracker did not load
-    long long lpLots = 0; int restN = -1; long long restT = 0;   /* (1.18.0) LRA_LQR_ */ std::vector<lqn::LpWave> lw, lwT; long long lwMs = -100000, lwPostMs = -100000; std::string lwWhy = "not read yet", lwWhyT = "not read yet";   /* (1.16.0) lwT = the block profile tool's */ std::vector<lqp::Seg> hSegs; std::set<long long> hHeart; bool hLoaded = false; int hFiles = 0;
+    lqn::PfOut pf; std::string pfWhy = "not drawn yet", pfPost; int pfRoom = -1; long long pfMs = -100000, pfAskMs = -1;   /* (LiquidityColumn 1.23.0) the liquidity profile */ long long lpLots = 0; int restN = -1; long long restT = 0;   /* (1.18.0) LRA_LQR_ */ std::vector<lqn::LpWave> lw, lwT; long long lwMs = -100000, lwPostMs = -100000; std::string lwWhy = "not read yet", lwWhyT = "not read yet";   /* (1.16.0) lwT = the block profile tool's */ std::vector<lqp::Seg> hSegs; std::set<long long> hHeart; bool hLoaded = false; int hFiles = 0;
     bool histReady = false; bool tgFz = false; double tgFzPx = 0, tgFzAlt = 0;   // (1.8.0 review) the LPoc / TgPoc histories caught up with the closed candles (only then published); the TgPoc once its targets froze (reused, no rebuild)
     lqn::LpHist tgh; double tgAlt = -1; lqp::TgPick tgNow; std::vector<std::pair<long long, std::pair<double, double> > > tgNew; bool tgDrawn = false; std::string tgWhy = "-";   // (1.8.0) the TgPoc history (LRA_TGC_), its alt pick, the current pick, the new history lines
     // (1.10.0) the 3-hour chart: what its history came from, and its own space on the right (no Limit Profile there)
@@ -310,7 +310,8 @@ public:
         bb::bbSet(bb::key("LRA_PFQ_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_LPC_", S.boardSym, S.boardSpb, S.boardChart), std::string());   // (1.7.0)
         bb::bbSet(bb::key("LRA_TGC_", S.boardSym, S.boardSpb, S.boardChart), std::string());   // (1.8.0)
         bb::bbSet(bb::key("LRA_LQB_", S.boardSym, S.boardSpb, S.boardChart), std::string());   // (1.13.0)
-        for (const char* k : { "LRA_LQR_", "LRA_LWL_", "LRA_LWU_", "LRA_LW1_", "LRA_LW2_", "LRA_LT1_", "LRA_LT2_" }) bb::bbSet(bb::key(k, S.boardSym, S.boardSpb, S.boardChart), std::string());   // (1.16.0 review) the LPoc answers go with the column
+        for (const char* k : { "LRA_LQF_", "LRA_LQM_", "LRA_LQR_", "LRA_LWL_", "LRA_LWU_", "LRA_LW1_", "LRA_LW2_", "LRA_LT1_", "LRA_LT2_" }) bb::bbSet(bb::key(k, S.boardSym, S.boardSpb, S.boardChart), std::string());   // (1.16.0 review) the LPoc answers go with the column
+        S.pfAskMs = -1; S.pfMs = -100000;   // (1.23.0) asked again at once for the next symbol
         if (!S.h3PostSym.empty()) { bb::bbSet(bb::key("LRA_HTR_", S.h3PostSym, 0, std::string()), std::string()); S.h3PostSym.clear(); S.h3Post.clear(); }   // (1.11.0 review S2) a removed 3-hour column's rows go at once
 #else
         bb::bbSet(bb::key("LRA_LVW_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_PFQ_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_PFP_", S.boardSym, S.boardSpb, S.boardChart), std::string()); bb::bbSet(bb::key("LRA_LCD_", S.boardSym, S.boardSpb, S.boardChart), std::string());
@@ -373,6 +374,7 @@ public:
         while (!t.empty() && lcTextW(t, sz, bold) > avail) { cut = true; const size_t k = t.rfind(' '); if (k == std::string::npos || k == 0) t.pop_back(); else t.erase(k); }
         while (cut && !t.empty() && (t.back() == ' ' || t.back() == '\xB7')) t.pop_back();   // (1.11.0 review S1) no hanging separator
         return t; }
+    void drawProfile(LQState& S);   // (LiquidityColumn 1.23.0) the liquidity profile of the 3-minute chart
     void lcBox(int l, int t, int r, int b, COLOR fill) { RCT rc; rc.set(lqC(l), lqC(t), lqC(r), lqC(b)); setPen(fill, 1, P_SOLID); rc.draw(0, fill, fill, DRAW_OPAQUE, PAT_SOLID); }
     void lcSeg(int x1, int y1, int x2, int y2, COLOR col, int w) { setPen(col, (short)w, P_SOLID); PNT a; a.h = lqC(x1); a.v = lqC(y1); a.setDrawPosition(); PNT b; b.h = lqC(x2); b.v = lqC(y2); b.drawLineTo(); }
 #endif
@@ -1593,9 +1595,54 @@ void LiqProfile::restPost(LQState& S, long long ms) {
     S.restN = a || b ? (int)at.size() : -1; S.restT = t;
     bb::bbSet(k, lqn::encRest(ms, a || b ? t : 0, S.trk.big, n ? sum / (double)n : 0.0, at, S.tick, S.B.back().c));
 }
+// (LiquidityColumn 1.23.0, Rassul 2026-12-30 07:29 - 07:52 CT, mockup liquidity_profile_session_minimum.html) THE LIQUIDITY PROFILE (lqn::profBars): between the last candle and the Levels column, the bars at the
+// column pointing toward price. It only uses the free room there (the chart's Right Margin): under 56 px nothing is drawn, and with the last candle off the screen nothing either. The rows it takes go to
+// LRA_LQF_ "<ms>|<left>|<right>|<left>,<top>,<bottom>;..." (a bar with its ratio) so the Session VWAP's "VWAP 50" label and the Limit Profile's lines keep off them; LRA_LQM_ "<ms>|<px>" asks the Limit Profile for that much more right margin
+static COLOR lqLvCol(const std::string& n) {   // the key levels' own colours (lsLimitProfile klColor), light enough for the dark bars
+    const std::string f = n.substr(0, 2);
+    if (n == "PS") return 0x004ADE80; if (n == "CR") return 0x00F87171;
+    if (f == "PF") return 0x002DD4BF; if (f == "PD") return 0x00FFB020; if (f == "PW" || f == "CW") return 0x0093C5FD; if (f == "ON" || f == "Ph") return 0x00D1D5DB;
+    if (f == "Lo") return 0x00FCD34D; if (f == "As" || f == "AH" || f == "AL") return 0x00D8C7FF; if (f == "DP") return 0x0067E8F9; if (f == "WP") return 0x00E8D5B0; if (f == "VA" || f == "R1" || f == "R2") return 0x00FCA5A5; if (f == "S1" || f == "S2") return 0x0086EFAC;
+    return 0x00E6E8EC; }
+void LiqProfile::drawProfile(LQState& S) {
+    S.pf = lqn::PfOut(); S.pfRoom = -1; const long long ms = lqMs(); std::string post;
+    const std::string key = S.sym.empty() ? std::string() : bb::key("LRA_LQF_", S.sym, S.spb, S.chart);
+    const auto done = [&](const std::string& why) { S.pfWhy = why; if (key.empty() || (post == S.pfPost && ms - S.pfMs < 1000 && ms >= S.pfMs)) return; S.pfPost = post; S.pfMs = ms; bb::bbSet(key, post.empty() ? post : std::to_string(ms) + "|" + post); };
+    if (!key.empty() && !S.blocked && !S.dboDead && (S.pfAskMs < 0 || ms - S.pfAskMs >= 60000 || ms < S.pfAskMs)) { S.pfAskMs = ms; bb::bbSet(bb::key("LRA_LQM_", S.sym, S.spb, S.chart), std::to_string(ms) + "|" + std::to_string(lqn::PF_WANT_MORE)); }
+    if (S.B.size() < 14 || !(S.tick > 0)) { done("no candles yet"); return; }
+    const long nb = getBarCount(); int vs = 0, ve = -1; if (nb < 2 || getVisibleBars(&vs, &ve) != RTX_OK || ve != (int)nb - 1) { done("the last candle is off the screen"); return; }
+    RCT pane; pane.getPaneRect(false); RCT scale; scale.getScaleRect(); int axisR = (int)pane.right; if (scale.left > pane.left && scale.left < pane.right && scale.right >= scale.left) axisR = scale.left - 2;
+    S.mpeers.step(S.sym, S.spb, S.chart, ms, 0u);
+    cb::In in; in.paneL = pane.left; in.paneT = pane.top; in.paneB = pane.bottom; in.axisR = axisR; in.levels = S.mpeers.on[cb::LEVELS]; in.levelsW = S.mpeers.w[cb::LEVELS]; in.delta = S.mpeers.on[cb::DELTA]; in.deltaW = S.mpeers.w[cb::DELTA];
+    in.dealer = S.mpeers.on[cb::DEALER]; in.dealerW = S.mpeers.w[cb::DEALER]; in.big = S.mpeers.on[cb::BIG]; in.bigW = S.mpeers.w[cb::BIG];
+    const cb::Layout Lc = cb::layout(in); int right = axisR; if (Lc.ok && Lc.margin > 0) right = Lc.priceRight + cb::GAP_PX;   // the left edge of the Levels column
+    PNT pe; pe.set((int)nb - 1, 0.0f, kBarRight);
+    lqn::PfIn I; I.L = (int)pe.h + 8; I.R = right - 4; I.top = (int)pane.top + 2; I.bot = (int)pane.bottom - 2; I.tick = S.tick; I.last = S.B.back().c; S.pfRoom = I.R - I.L;
+    {   std::string v; bb::Rect r; const int l = std::max(I.L, I.R - lqn::PF_MAX_W);   // the calendar box at the top (lsEventCal's LRA_ECR_, as Price Wave reads it): the bars start under it
+        if (bb::bbGet(bb::key("LRA_ECR_", S.sym, S.spb, S.chart), v) && !v.empty() && bb::decBanner(v, -1, r) && r.r > l && r.l < I.R && r.b > I.top && r.b < (I.top + I.bot) / 2) I.top = r.b + 2; }
+    const long long t = std::min(chartNow(S), S.B.back().t); { double sum = 0; int n = 0; for (size_t i = S.B.size() - 1; i > 0 && n < 13; --i, ++n) { const lqp::Bar& b = S.B[i]; const double pc = S.B[i - 1].c; sum += std::max(b.h - b.l, std::max(std::fabs(b.h - pc), std::fabs(b.l - pc))); } I.atr = n ? sum / n : 0; }
+    const auto on = [t](const std::set<long long>& H) { const auto it = H.lower_bound(t / 60 - 3); return it != H.end() && *it <= t / 60; }; const bool a = on(S.heart); if (!a) lwHistory(S);   // a shut market after a restart: the day's files, as the Levels column's bars (restPost)
+    if (!a && !on(S.hHeart)) { done(S.blocked ? "MBO not opened" : S.dboDead ? "MBO feed fault" : "no order record of the last candle"); return; }
+    if (a) { S.trk.sortSegs(); I.o = lqn::ordersAt(S.trk.segs, &S.trk.live, S.trk, S.tick, t); } else I.o = lqn::ordersAt(S.hSegs, nullptr, S.trk, S.tick, t); I.norm = S.trk.normAt(t, false);
+    for (const char* k : { "LRA_PCB_", "LRA_OPZ_" }) {   // first in the list (a bar at both shows them): the day's PS / CR (the Limit Profile's), then the pullback's (the Options Profile's): "<ms>|<CR>|<PS>|<ATR>", up to 2 hours old as the Limit Profile reads it
+        std::string v; long long pm = 0; double cr = 0, ps = 0, a = 0; char tail = 0; if (!bb::bbGet(bb::key(k, S.sym, S.spb, S.chart), v) || v.size() >= 160 || std::sscanf(v.c_str(), "%lld|%lf|%lf|%lf%c", &pm, &cr, &ps, &a, &tail) != 4 || pm > ms || ms - pm > 7200000LL) continue;
+        for (int w = 0; w < 2; ++w) { const double q = w ? cr : ps; if (!std::isfinite(q) || !(q > 0)) continue; lqn::PfLv l; l.name = w ? "CR" : "PS"; l.px = q; I.lv.push_back(l); } }
+    for (const pfb::Level& x : S.lvLevels) { if (x.name.empty() || x.name.compare(0, 4, "VWAP") == 0) continue; lqn::PfLv l; l.name = x.name; l.px = x.px; I.lv.push_back(l); }
+    S.pf = lqn::profBars(I, [this](double px) { return (int)getVerticalDrawPosition((float)px); }, [this](const std::string& x) { return lcTextW(x, 10, true); });
+    static const COLOR P1 = 0x006B21A8, P2 = 0x002E1248, P3 = 0x00A855F7, C1 = 0x000E7490, C2 = 0x00062A36, C3 = 0x0022D3EE, WH = 0x00FFFFFF;
+    int lm = I.R; for (const lqn::PfBar& b : S.pf.b) { const COLOR f1 = b.poc ? C1 : P1, f2 = b.poc ? C2 : P2, f3 = b.poc ? C3 : P3; const int yc = (b.y0 + b.y1) / 2;
+        if (b.xs > b.x0) lcBox(b.x0, b.y0, b.xs, b.y1, f2); lcBox(b.xs, b.y0, b.x1, b.y1, f1);
+        lcSeg(b.x0, b.y0, b.x1, b.y0, f3, 1); lcSeg(b.x0, b.y1, b.x1, b.y1, f3, 1); lcSeg(b.x0, b.y0, b.x0, b.y1, f3, 1); lcSeg(b.x1, b.y0, b.x1, b.y1, f3, 1);
+        if (!b.amt.empty()) lcText(b.x0 + lqn::PF_PAD, yc, b.amt, WH, 10, true, 0);
+        if (!b.name.empty()) lcText(b.x1 - lqn::PF_PAD, yc, b.name, lqLvCol(b.name), 10, true, 1);
+        if (!b.rat.empty()) lcText(b.x0 - lqn::PF_PAD, yc, b.rat, WH, 10, true, 1);
+        if (post.size() < 4000) { const int l = b.x0 - (b.rat.empty() ? 0 : lqn::PF_PAD + lcTextW(b.rat, 10, true)); lm = std::min(lm, l); char q[64]; std::snprintf(q, sizeof q, "%s%d,%d,%d", post.empty() ? "" : ";", l, b.y0, b.y1); post += q; } }
+    if (!post.empty()) post = std::to_string(lm) + "|" + std::to_string(I.R) + "|" + post;
+    done(S.pf.why);
+}
 void LiqProfile::drawColumn(LQState& S) {
     S.colBoxes = 0; S.colSkipped = 0; S.colGone = 0; S.h3Drawn = S.h3Arrows = S.h3Skipped = S.regDrawn = S.regHidden = 0; S.lpocDrawn = false; S.lpocWhy = "-"; S.tgDrawn = false; S.tgWhy = std::isfinite(S.tgNow.px) ? "-" : "none";
-    if (S.spb == 180) { S.needPx = 0; S.colPlace = "in the Levels column (Limit Profile 3.0.0+)"; S.lpocWhy = S.tgWhy = "drawn by Price Wave"; return; }   // (1.18.0) nothing of its own on the 3-minute chart
+    if (S.spb == 180) { S.needPx = 0; S.colPlace = "in the Levels column (Limit Profile 3.0.0+)"; S.lpocWhy = S.tgWhy = "drawn by Price Wave"; drawProfile(S); return; }   // (1.18.0) no column of its own on the 3-minute chart; (1.23.0) the liquidity profile
     RCT pane; pane.getPaneRect(false);
     const int top = (int)pane.top, bot = (int)pane.bottom;
     bb::Rect R; std::string v;
@@ -1821,6 +1868,8 @@ std::string LiqProfile::columnStatus(const LQState& S) const {
     else if (S.spb < lqp::HTF_SPB) o += "COLUMN_LAYERS,3-hour rows " + (S.h3.ok ? std::to_string(S.h3.r.size()) + " (" + S.h3Why + "; drawn " + std::to_string(S.h3Drawn) + ", arrows " + std::to_string(S.h3Arrows) + ", skipped " + std::to_string(S.h3Skipped) + ")" : S.h3Why)
         + ",regular " + std::to_string(S.reg.size()) + " kept (drawn " + std::to_string(S.regDrawn) + ", no room " + std::to_string(S.regHidden) + ")\n"   // (1.11.0)
         + "COLUMN_BOOK_POST," + (S.bookBoxes < 0 ? std::string("nothing (no order feed)") : std::to_string(S.bookBoxes) + " boxes for Session Candles (LRA_LQB_)") + "\n";   // (1.13.0)
+    if (S.spb == 180) { const int dec = lqc::decimalsOf(S.tick); o += "COLUMN_PROFILE," + S.pfWhy + ",room " + std::to_string(S.pfRoom) + " px,smallest order " + std::to_string(S.trk.big) + " lots,normal " + lqc::num(S.trk.normAt(S.restT > 0 ? S.restT : 0, false)) + ",orders " + std::to_string(S.pf.orders) + " (off the screen " + std::to_string(S.pf.off) + "),bars " + std::to_string(S.pf.b.size())
+              + ",hidden " + std::to_string(S.pf.hidden) + ",names " + std::to_string(S.pf.named) + " (no room " + std::to_string(S.pf.nameCut) + ")"; for (const lqn::PfBar& b : S.pf.b) o += " | " + lqc::priceText((double)b.lo * S.tick, dec) + (b.hi != b.lo ? "-" + lqc::priceText((double)b.hi * S.tick, dec) : std::string()) + " " + (b.rat.empty() ? std::string("-") : b.rat) + " " + std::to_string(b.lots) + " (one " + std::to_string(b.one) + ")" + (b.name.empty() ? std::string() : " " + b.name) + (b.poc ? " LPoc" : ""); o += "\n"; }   // (1.23.0)
     if (S.smOn) o += "COLUMN_SMALL,>= " + std::to_string(S.sm.big) + " lots now,resting " + std::to_string(S.sm.live.size()) + ",pieces " + std::to_string(S.sm.segs.size()) + ",fills " + std::to_string(S.sm.fills.size()) + ",lines recorded " + std::to_string(S.lwRec.size()) + (S.recWriter ? " (writer)" : "") + ",write fails " + std::to_string(S.recFails) + "\n";   // (1.22.0)
     if (S.spb >= lqp::HTF_SPB) {   // (1.10.0) the 3-hour chart: its history sources, its box rest and its own space
         o += "COLUMN_HTF,history " + S.htfNote + ",box rest " + std::to_string(S.trk.boxS) + " s,own space asked " + std::to_string(S.needPx) + " px (margin read "
