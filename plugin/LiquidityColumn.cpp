@@ -1,8 +1,14 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.23.0  (2026-12-30)
-// gex-build reads the version from this line:  p->setVersion("1.23.0")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.24.0  (2026-12-30)
+// gex-build reads the version from this line:  p->setVersion("1.24.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.24.0 (Rassul 2026-12-30 08:49 CT on the reviewers' suggestions, mockup liquidity_profile_recommendations.html: "1. ok  but keep it small  3. ok", 08:50 "actually 4. is fine , its just a little strip"): a thin strip at the left of each bar (green bids, red offers), a small arrow after the lots (the zone's big
+//          orders grew to 1.2x or fell to 0.8x of 15 minutes ago) and a cap: the longest bar at most twice the second one, pointed at its left end. LiqColumnNodes 1.12.0.
+//          08:54 "hold refill or filled - how to handle these scenarios" (mockup held_refilled_filled_pulled.html), 08:59 "ok.  lets do this but we need time limits", 09:02 "F and P , keep for 15 min": a letter when price comes to the
+//          orders - H held, R refilled, F filled, P pulled; F and P as an empty outline for 15 minutes, H and R for 3 candles after price has left. LiqColumnNodes' class Touches; status "letters / outlines".
+//          09:06 "no , this is too low for NQ", 09:08 "ok.. update the rest of the markets too": the profile's smallest order (day / Asia / London): Nasdaq 10 / 5 / 5, copper 8 / 3 / 3, the euro 40 / 30 / 25 lots; ES, crude and gold as
+//          they were; the lines keep theirs.
 //   1.23.0 (Rassul 2026-12-30 07:29 CT "can you show me a liquidty profile that is filtered", 07:45 "the idea is to filter out all the very small retail orders", 07:52 "ok this looks good ... then build", mockup
 //          liquidity_profile_session_minimum.html): THE LIQUIDITY PROFILE on the 3-minute chart, between the last candle and the Levels column: the single big orders resting now (the session's minimum size and more), one bar
 //          per price zone - solid = the largest single order, shaded = the others, the lots inside, the ratio outside, the key level / PS / CR within 1 ATR in its colour, the LPoc bar cyan. LiqColumnNodes 1.11.0.
@@ -126,5 +132,5 @@
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
 // ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.23.0"   // was "1.22.0"   // was "1.21.0"   // was "1.20.0"   // was "1.19.0"   // was "1.18.2"   // was "1.18.1"   // was "1.17.0"   // was "1.16.0"   // was "1.15.0"   // was "1.14.0"   // was "1.13.0"   // was "1.12.0"
+#define LQC_HOST_VERSION "1.24.0"   // was "1.23.0"   // was "1.22.0"   // was "1.21.0"   // was "1.20.0"   // was "1.19.0"   // was "1.18.2"   // was "1.18.1"   // was "1.17.0"   // was "1.16.0"   // was "1.15.0"   // was "1.14.0"   // was "1.13.0"   // was "1.12.0"
 #include "LiqProfile.cpp"

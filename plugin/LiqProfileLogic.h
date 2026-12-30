@@ -134,7 +134,7 @@ inline BookRule bookRule(const std::string& m) {
 static const double BOOK_KEEP = 0.75;   // it ends when it is under this share of its rule
 //   // side 1 bid, 0 offer; t local sec
 // a piece of a big order's life at ONE price and ONE size: t0..t1, the order resting at that price since `since` (counts from since + 30 s)
-struct Seg { long long t0 = 0, t1 = 0, since = 0; int side = 0; double px = 0; long long size = 0; long long walk = 0; };   // (1.18.0) walk = until when it counts as a walking order (0 = it is none)
+struct Seg { long long t0 = 0, t1 = 0, since = 0; int side = 0; double px = 0; long long size = 0; long long walk = 0; bool stack = false; };   // stack = the lots of a price from the opening book, not one order (in memory only; LiqColumnNodes 1.12.0)   // (1.18.0) walk = until when it counts as a walking order (0 = it is none)
 static const long long WALK_S = 1800; static const int WALK_N = 3;   // (1.18.0) re-priced this often in so many seconds = it walks along with price
 // (1.18.0) the ladder check's numbers
 static const long long LAD_NEAR_S = 15, LAD_ALL_S = 60, LAD_OLD_S = 10; static const double LAD_NEED = 0.8, LAD_NEAR = 0.0025; static const size_t LAD_KEEP = 4096;
@@ -534,7 +534,7 @@ private:
     bool piece(const Open& o, long long t) {   // (1.9.1) true = a piece was made
         if (!o.conf || o.remnant) return false;                             // (1.4.0) a reloaded order not heard of again / a followed remainder
         if (t <= o.t0 || t - o.since < minRest) { ++dropShort; return false; }   // never reached the rest time at this price by t: nothing counts
-        Seg s; s.t0 = o.t0; s.t1 = t; s.since = o.since; s.side = o.side; s.px = o.px; s.size = o.size; s.walk = o.walk() > o.t0 ? o.walk() : 0;   // (1.18.0)
+        Seg s; s.t0 = o.t0; s.t1 = t; s.since = o.since; s.side = o.side; s.px = o.px; s.size = o.size; s.walk = o.walk() > o.t0 ? o.walk() : 0; s.stack = o.stack;   // (1.18.0)
         if (s.walk && o.walkRec != o.since) { out.push_back(walkLine(o)); }
         addSeg(s, true); return true;
     }
