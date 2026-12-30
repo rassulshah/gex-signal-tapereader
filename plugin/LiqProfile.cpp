@@ -228,6 +228,7 @@ struct LQState {
     std::vector<lqn::Row> rows; lqn::LvMem lvMem; lqn::LpHist lph; double tolAtr = lqn::TLPOC_ATR_DEF; int normN = 0; std::string colParamWhy = "not read yet"; long long colParamMs = -100000, colParamStamp = -2;
     std::string evPath; long long evRowsAt = -1; std::set<std::string> evHave; std::string evBuf; long long evFails = 0, evLines = 0, evMs = -100000; bool evWriter = false; int rowsP = 0, rowsT = 0, rowsL = 0, rowsDuring = 0; long long rowsAt = -1; std::vector<std::pair<long long, double> > lpNew;
     // (LiquidityColumn 1.15.0) the LPoc of every wave Price Wave profiles: the waves (LRA_LWV_), the order history of the days the tracker did not load
+    bool pfOn = false, pfSet = false; std::string pfParm = "not read yet";   // (LiquidityColumn 1.25.0) the box "Show liquidity profile"
     lqn::Touches tc; long long pfLeast = 0; double tcPx = NAN, tcLo = NAN, tcHi = NAN, tcAtr = 0; long long tcMs = -100000;   /* (LiquidityColumn 1.24.0) the touches */ lqn::PfOut pf; std::string pfWhy = "not drawn yet", pfPost; int pfRoom = -1; long long pfMs = -100000, pfAskMs = -1;   /* (LiquidityColumn 1.23.0) the liquidity profile */ long long lpLots = 0; int restN = -1; long long restT = 0;   /* (1.18.0) LRA_LQR_ */ std::vector<lqn::LpWave> lw, lwT; long long lwMs = -100000, lwPostMs = -100000; std::string lwWhy = "not read yet", lwWhyT = "not read yet";   /* (1.16.0) lwT = the block profile tool's */ std::vector<lqp::Seg> hSegs; std::set<long long> hHeart; bool hLoaded = false; int hFiles = 0;
     bool histReady = false; bool tgFz = false; double tgFzPx = 0, tgFzAlt = 0;   // (1.8.0 review) the LPoc / TgPoc histories caught up with the closed candles (only then published); the TgPoc once its targets froze (reused, no rebuild)
     lqn::LpHist tgh; double tgAlt = -1; lqp::TgPick tgNow; std::vector<std::pair<long long, std::pair<double, double> > > tgNew; bool tgDrawn = false; std::string tgWhy = "-";   // (1.8.0) the TgPoc history (LRA_TGC_), its alt pick, the current pick, the new history lines
@@ -374,6 +375,7 @@ public:
         while (!t.empty() && lcTextW(t, sz, bold) > avail) { cut = true; const size_t k = t.rfind(' '); if (k == std::string::npos || k == 0) t.pop_back(); else t.erase(k); }
         while (cut && !t.empty() && (t.back() == ' ' || t.back() == '\xB7')) t.pop_back();   // (1.11.0 review S1) no hanging separator
         return t; }
+    virtual int parmsInit(unsigned int iVersion); void profileParm(LQState& S);   // (LiquidityColumn 1.25.0) the box "Show liquidity profile"
     void touchStep(LQState& S, bool draw); void drawProfile(LQState& S);   // (LiquidityColumn 1.23.0) the liquidity profile of the 3-minute chart
     void lcBox(int l, int t, int r, int b, COLOR fill) { RCT rc; rc.set(lqC(l), lqC(t), lqC(r), lqC(b)); setPen(fill, 1, P_SOLID); rc.draw(0, fill, fill, DRAW_OPAQUE, PAT_SOLID); }
     void lcSeg(int x1, int y1, int x2, int y2, COLOR col, int w) { setPen(col, (short)w, P_SOLID); PNT a; a.h = lqC(x1); a.v = lqC(y1); a.setDrawPosition(); PNT b; b.h = lqC(x2); b.v = lqC(y2); b.drawLineTo(); }
@@ -382,7 +384,21 @@ public:
 };
 
 int cppExtension::init(void) { return RTX_OK; }
+#if LQP_COLUMN
+// (LiquidityColumn 1.25.0, Rassul 2026-12-30 10:42 CT "we will make it optional and not displayed by default for now") the one setting: IRT shows the box, keeps it with this indicator on this chart and hands it over with
+// getParameters (as lsWavePOC); nothing is saved here. Not readable = off. parmsInit: a chart that had the indicator before the box existed (parameter version 1) gets it unticked
+struct LqParms { RTBOOL profile; };
+static const char* const LQ_PARMS = "B";
+int cppExtension::setup(void) { setParameterVersion(2); setParameterDialogHeight(1); setBoolParameter("Show liquidity profile", (RTBOOL)0); return RTX_OK; }
+int LiqProfile::parmsInit(unsigned int iVersion) { if (iVersion >= 2) return RTX_OK; LqParms p; std::memset(&p, 0, sizeof p); return saveParameters(&p, sizeof p, LQ_PARMS) == RTX_OK ? RTX_OK : RTX_FAIL; }
+void LiqProfile::profileParm(LQState& S) {
+    LqParms p; std::memset(&p, 0, sizeof p); const bool ok = getParameters(&p, sizeof p, LQ_PARMS, "0") == RTX_OK && (p.profile == 0 || p.profile == 1), on = ok && p.profile == 1; S.pfParm = !ok ? "not readable" : on ? "ticked" : "not ticked";
+    if (on == S.pfOn && S.pfSet) return;
+    S.pfOn = on; S.pfSet = true; S.tc.clear(); S.tcPx = S.tcLo = S.tcHi = NAN; S.pfAskMs = -1; S.pfMs = -100000; S.pfPost.clear();   // the touches start when it is shown
+    if (!on && !S.sym.empty()) for (const char* k : { "LRA_LQF_", "LRA_LQM_" }) bb::bbSet(bb::key(k, S.sym, S.spb, S.chart), std::string()); }   // the rows it kept clear and the margin it asked for go with it
+#else
 int cppExtension::setup(void) { setParameterVersion(1); return RTX_OK; }
+#endif
 int cppExtension::done(void) { LiqProfile* me = static_cast<LiqProfile*>(this); try { me->clear(); } catch (...) {} return RTX_OK; }
 int cppExtension::destroy(void) { LiqProfile* me = static_cast<LiqProfile*>(this); try { me->clear(); } catch (...) {} return RTX_OK; }
 int cppExtension::calc(int) { LSPERF_SCOPE(LSPERF_PLUGIN, "calc"); LiqProfile* me = static_cast<LiqProfile*>(this); try { me->pump(); } catch (...) {} return RTX_OK; }
@@ -785,7 +801,7 @@ void LiqProfile::drainFeed(LQState& S) {
             { const long long m = e.t / 60; if (m != S.lastHeart) { S.lastHeart = m; S.heart.insert(m); char b[32]; std::snprintf(b, sizeof b, "H|%lld", m * 60); S.buf.push_back(b); } }   // (1.4.0) coverage = minutes with an order event
             if (S.bkT > 0 && e.t > S.bkT) useBook(S);
 #if LQP_COLUMN
-            if (S.spb == 180) { S.tc.onEvent(e, S.trk, S.tick, S.tcPx, S.tcAtr); if (e.action == lqp::FILL && std::isfinite(e.px) && e.px > 0) { S.tcPx = e.px; S.tcLo = std::isfinite(S.tcLo) ? std::min(S.tcLo, e.px) : e.px; S.tcHi = std::isfinite(S.tcHi) ? std::max(S.tcHi, e.px) : e.px; } }   // (1.24.0) before the tracker takes it
+            if (S.spb == 180 && S.pfOn) { S.tc.onEvent(e, S.trk, S.tick, S.tcPx, S.tcAtr); if (e.action == lqp::FILL && std::isfinite(e.px) && e.px > 0) { S.tcPx = e.px; S.tcLo = std::isfinite(S.tcLo) ? std::min(S.tcLo, e.px) : e.px; S.tcHi = std::isfinite(S.tcHi) ? std::max(S.tcHi, e.px) : e.px; } }   // (1.24.0) before the tracker takes it
 #endif
             S.trk.onEvent(e);
             if (S.smOn) S.sm.onEvent(e);
@@ -794,6 +810,7 @@ void LiqProfile::drainFeed(LQState& S) {
     if (cap) ++S.backlog;
     S.capNow = cap;
 #if LQP_COLUMN
+    if (S.spb == 180) profileParm(S);   // (1.25.0)
     if (n > 0) touchStep(S, false);   // (1.24.0)
 #endif
     if (n > 0) { S.readMax = std::max(S.readMax, n); S.readSum += n; ++S.reads; }
@@ -1612,6 +1629,7 @@ static COLOR lqLvCol(const std::string& n) {   // the key levels' own colours (l
     return 0x00E6E8EC; }
 // (1.24.0) the touches, every quarter of a second (calc and draw): how far price traded since the last pass
 void LiqProfile::touchStep(LQState& S, bool draw) {
+    if (!S.pfOn) return;   // (1.25.0)
     if (S.spb == 180 && S.tzSet) S.tc.least = lqn::profLeast(S.mkt, S.trk, std::max(S.lastEvT, chartNow(S)));
     const long long ms = lqMs(); if (S.spb != 180 || S.capNow || !S.tzSet || (!draw && ms - S.tcMs < 250 && ms >= S.tcMs)) return; S.tcMs = ms;
     if (std::isfinite(S.tcPx)) { S.tc.step(S.trk, S.tick, S.tcPx, std::isfinite(S.tcLo) ? S.tcLo : S.tcPx, std::isfinite(S.tcHi) ? S.tcHi : S.tcPx, S.tcAtr, std::max(S.lastEvT, chartNow(S))); S.tcLo = S.tcHi = S.tcPx; } }
@@ -1661,7 +1679,7 @@ void LiqProfile::drawProfile(LQState& S) {
 }
 void LiqProfile::drawColumn(LQState& S) {
     S.colBoxes = 0; S.colSkipped = 0; S.colGone = 0; S.h3Drawn = S.h3Arrows = S.h3Skipped = S.regDrawn = S.regHidden = 0; S.lpocDrawn = false; S.lpocWhy = "-"; S.tgDrawn = false; S.tgWhy = std::isfinite(S.tgNow.px) ? "-" : "none";
-    if (S.spb == 180) { S.needPx = 0; S.colPlace = "in the Levels column (Limit Profile 3.0.0+)"; S.lpocWhy = S.tgWhy = "drawn by Price Wave"; drawProfile(S); return; }   // (1.18.0) no column of its own on the 3-minute chart; (1.23.0) the liquidity profile
+    if (S.spb == 180) { S.needPx = 0; S.colPlace = "in the Levels column (Limit Profile 3.0.0+)"; S.lpocWhy = S.tgWhy = "drawn by Price Wave"; profileParm(S); if (S.pfOn) drawProfile(S); else { S.pf = lqn::PfOut(); S.pfRoom = -1; S.pfWhy = "off (Show liquidity profile: " + S.pfParm + ")"; } return; }   // (1.18.0) no column of its own on the 3-minute chart; (1.23.0) the liquidity profile
     RCT pane; pane.getPaneRect(false);
     const int top = (int)pane.top, bot = (int)pane.bottom;
     bb::Rect R; std::string v;

@@ -1,8 +1,10 @@
-// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.24.1  (2026-12-30)
-// gex-build reads the version from this line:  p->setVersion("1.24.1")
+// LiquidityColumn.cpp  --  Investor/RT RTX extension  lsLiquidityColumn  "Liquidity Profile (column)"  1.25.0  (2026-12-30)
+// gex-build reads the version from this line:  p->setVersion("1.25.0")
 //
 // = LiqProfile.cpp + LQP_COLUMN (as lsSweepCobZig = SweepCob.cpp + SWC_ZIG). Rassul 2026-12-11 20:35 CT "right now i am only keeping the key
 // levels and the liquidity column", 20:38 "i have removed liq profile and am using liquidity column seperately independently", 20:41 "go".
+//   1.25.0 (Rassul 2026-12-30 10:42 CT "we will make it optional and not displayed by default for now.  right now we have liquidity already round key levels in the options levels profile as well as pullback and target lquidity"):
+//          the liquidity profile is a setting, "Show liquidity profile", not ticked by default. Off: nothing is drawn, no rows are kept clear and no extra right margin is asked for; the lines and the Levels column are the same.
 //   1.24.1 (Rassul 2026-12-30 09:35 CT "but remember that it is filtered , it is not just the most lots on the screen right"): the cyan LPoc bar = the most lots of the filtered big orders; smaller orders that refilled a bar never count for it.
 //   1.24.0 (Rassul 2026-12-30 08:49 CT on the reviewers' suggestions, mockup liquidity_profile_recommendations.html: "1. ok  but keep it small  3. ok", 08:50 "actually 4. is fine , its just a little strip"): a thin strip at the left of each bar (green bids, red offers), a small arrow after the lots (the zone's big
 //          orders grew to 1.2x or fell to 0.8x of 15 minutes ago) and a cap: the longest bar at most twice the second one, pointed at its left end. LiqColumnNodes 1.12.0.
@@ -131,7 +133,7 @@
 //          candles, no level strip. It also publishes the wave for the Levels Read (LRA_PFP_). Crash guard: LiqProfile\_opening-col-*.txt.
 //          Status: lsFlexLevels\LiquidityColumn.status-<root>-<spb>.txt.
 //   1.0.0 (2026-12-11 19:08 "go", installed 20:20): a reader of lsLiqProfile's record (needed the Liq Profile on the chart) - replaced.
-// ADD it to the PRICE pane of a chart with the Limit Profile. No settings. Never touches orders.
+// ADD it to the PRICE pane of a chart with the Limit Profile. One setting: "Show liquidity profile" (off). Never touches orders.
 #define LQP_COLUMN 1
-#define LQC_HOST_VERSION "1.24.1"   // was "1.24.0"   // was "1.23.0"   // was "1.22.0"   // was "1.21.0"   // was "1.20.0"   // was "1.19.0"   // was "1.18.2"   // was "1.18.1"   // was "1.17.0"   // was "1.16.0"   // was "1.15.0"   // was "1.14.0"   // was "1.13.0"   // was "1.12.0"
+#define LQC_HOST_VERSION "1.25.0"   // was "1.24.1"   // was "1.24.0"   // was "1.23.0"   // was "1.22.0"   // was "1.21.0"   // was "1.20.0"   // was "1.19.0"   // was "1.18.2"   // was "1.18.1"   // was "1.17.0"   // was "1.16.0"   // was "1.15.0"   // was "1.14.0"   // was "1.13.0"   // was "1.12.0"
 #include "LiqProfile.cpp"
