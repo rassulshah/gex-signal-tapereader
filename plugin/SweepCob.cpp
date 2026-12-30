@@ -1963,6 +1963,9 @@ int SWC_CLASS::draw(void) {
                 if (x1 < x0 || y1 < y0) continue;
                 setPen((COLOR)p.col, 1, P_SOLID);   // the pen in the fill's colour: no outline
                 RCT r; r.set(swcC(x0), swcC(y0), swcC(x1 + 1), swcC(y1 + 1)); r.draw(0, (COLOR)p.col, (COLOR)p.col, p.tr ? DRAW_TRANSLUCENT : DRAW_OPAQUE, PAT_SOLID);   // (2.0.8) the Rly / Cob boxes translucent
+            } else if (p.k == 6) {   // (2.63.0) the break square
+                if (p.x0 < L || p.x1 > R || p.y0 < T || p.y1 > Bt) continue;
+                setPen((COLOR)p.col, 1, P_SOLID); RCT o; o.set(swcC(p.x0), swcC(p.y0), swcC(p.x1 + 1), swcC(p.y1 + 1)); o.draw(0, (COLOR)p.col, (COLOR)p.col, DRAW_OPAQUE, PAT_SOLID);
             } else if (p.k == 5) {   // (2.26.0) the trigger dot
                 if (p.x0 < L || p.x1 > R || p.y0 < T || p.y1 > Bt) continue;
                 setPen((COLOR)p.col, 1, P_SOLID); CBRUSH bb((COLOR)p.col, PAT_SOLID); bb.set(); RCT o; o.set(swcC(p.x0), swcC(p.y0), swcC(p.x1 + 1), swcC(p.y1 + 1)); o.drawOval(DRAW_OPAQUE);
@@ -2106,27 +2109,27 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_DAILY)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | TRACK_MOUSE);   // (2.7.3) TRACK_MOUSE: the mouse price for the session pane; (1.99.7) on the daily price chart; NO volume at price (it never asks IRT for ticks)
     p->setDescription("LRA Price Wave Daily - the 3-bar High/Low ZigZag (green up, red down, grey until a daily close confirms the new leg: above the high of the pivot day, or the pivot day itself closed green above the high before it; the mirror down; the live leg dashed) on a daily chart. The same colour goes to the 3-minute charts' Trend row (grey = -). (2.18.0) Add to the daily price chart.");
-    p->setVersion("2.62.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.63.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // (1.82.0) on the 3-hour price chart; (2.7.3) the mouse price
     p->setDescription("LRA Price Wave HTF - the 4-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P on the Rlys and (1.99.0) on every wave over 3 ATR, (1.99.1) the key-level lines. Add to the price pane of a 240-minute chart.");
-    p->setVersion("2.62.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.63.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 4-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 240-minute chart.");
-    p->setVersion("2.62.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.63.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 4-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 240-minute chart.");
-    p->setVersion("2.62.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.63.0");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // on the price chart; (1.38.0) volume at price for the Wave POC; (2.7.3) the mouse price for the session pane
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves of the same session, after the close the last 10). Add to the price pane.");
-    p->setVersion("2.62.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.63.0");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("2.62.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.63.0");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

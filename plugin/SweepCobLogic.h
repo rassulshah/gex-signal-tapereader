@@ -46,7 +46,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.62.0";   // 2.62.0 (Rassul 2026-12-30 10:53 CT "the volume and range strip , we are highlighting only the reversals but lets also highlight the breaks"): the break candles (every BO / BD / CBO / CBD the engine finds) go to the Volume and the Range pane (brkPost, LRA_BRT_). Nothing drawn here changes
+static const char* const VERSION = "2.63.0";   // 2.63.0 (Rassul 2026-12-30 11:04 CT "for breakouts that close above vwap and breakdowns that close below vwap , have a square , similar to the circle that we have for reversals"): the break square, brkSq
+// was static const char* const VERSION = "2.62.0";   // 2.62.0 (Rassul 2026-12-30 10:53 CT "the volume and range strip , we are highlighting only the reversals but lets also highlight the breaks"): the break candles (every BO / BD / CBO / CBD the engine finds) go to the Volume and the Range pane (brkPost, LRA_BRT_). Nothing drawn here changes
 // was static const char* const VERSION = "2.61.0";   // 2.61.0 (Rassul 2026-12-30 10:14 CT "update that it shows the green circle only on close above session vwap"): the trigger dot - green only when its candle closed over the Session VWAP, red only when it closed under it (bsSide, the Buy / Sell badge's own check). The trigger itself, the Range pane's coloured bars and the badges are the same
 // was static const char* const VERSION = "2.60.0";   // 2.60.0 (Rassul 2026-12-29 19:13 CT "i see the vpoc but no lpoc", 19:47 "its still not displayed", 19:49 "go", 19:51 "bascially when you show the vpoc , show the lpoc"): the LPoc lines live (LiquidityColumn 1.22.0): in the forming candle too, a line ends in the candle that hit an order placed after the last close (LwPt inside a candle), and a wave without a big order shows the most smaller ones (weak: a line, never the level of a Buy / Sell). 2.59.0 (Rassul 2026-12-29 18:39 CT "add a square chip under the arrows that indicate if the the candlefor each chip is currently green on red") CobBoxLogic 1.31.0: the daily / 4-hour / hourly candle now under each arrow of the Trend row. 2.58.1 (2026-12-29 17:28 CT, NQ after days without a recorder) SessPocs.h 1.0.1: a prior session's POC stands no longer than the session after it can last. 2.58.0 (Rassul 2026-12-29 15:47 - 15:48 CT "add a line for the piror session and ensure it is in the levels also .  for example , the day session went to London poc and then reversed", "also add the LPoc for the prior session"): the prior session's POC and LPoc (SessPocs.h, the session chart's file) are levels of a Buy / Sell: LnPoc, LnLPoc ...; 16:05 CT "for there to be a sell signals , the last signal should have been a  BD not a BO": a Sell needs a BD / CBD as the last breakout, a Buy a BO / CBO (lastBrk)
 // was static const char* const VERSION = "2.57.0";   // 2.57.0 (Rassul 2026-12-29 15:44 CT, his 4-hour ES chart: "add the bar poc for each candle so i dont need a seperat indicator"): the bar POC (2.27.0: a white 1 px dash as wide as the candle spacing) on lsPriceWaveHTF too
@@ -1978,6 +1979,12 @@ inline std::string brkLevel(const Engine& E, const BrkSig& g) {
 // the badge's line 2: a CBO / CBD names the key level swept at the turn, a BO / BD the level it broke (brkLevel), else "Swing" (2.13.3 - 2.15.3: the swept level first on every BO / BD)
 inline std::string brkLabel(const Engine& E0, const BrkSig& g) { return g.cbo && !g.swept.empty() ? g.swept : brkLevel(E0, g); }
 // (2.37.0) +1 Buy / -1 Sell / 0: candle i is a trigger (Engine::rr) and closed on its side of the Session VWAP as it stood at that close (0 = no VWAP yet)
+// (2.63.0) the break square: a break candle (BO / BD, CBO / CBD) that closed on its side of the Session VWAP: +1 / -1, 0 = none. SQ_BOTH: only when both strips have their box (volume and range 1.2 or more), the circle's own test
+static const bool SQ_BOTH = true;
+inline int brkSq(const Engine& E, const BrkSig& g) {
+    const int i = g.bar, d = g.dir; if (!d || i < 1 || i >= (int)E.B.size() || i >= (int)E.VW.size()) return 0; const double w = E.VW[(size_t)i], c = E.B[(size_t)i].c; if (!(w > 0) || !(d > 0 ? c > w : c < w)) return 0;
+    if (SQ_BOTH) { const RAcc a{ E.B, E.tick }; if (!rgr::boxed(rgr::volRatio(a, i)) || !rgr::boxed(rgr::rangeRatio(E.rr, a, i))) return 0; }
+    return d; }
 inline int bsSide(const Engine& E, int i) { const int d = E.rr.rAt(i); if (!d || i < 0 || i >= (int)E.B.size() || i >= (int)E.VW.size()) return 0; const double w = E.VW[(size_t)i], c = E.B[(size_t)i].c; return w > 0 && (d > 0 ? c > w : c < w) ? d : 0; }
 inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* form, const Engine* view = nullptr) {
     std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || E0.B.size() < 2) return P;
@@ -2234,6 +2241,12 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         if (xm - r - 1 < v.l || xm + r + 1 > v.r || ym - r - 1 < v.t || ym + r + 1 > v.b) continue;
         Prim o; o.k = 5; o.bar = i; o.col = 0x00FFFFFF; o.x0 = xm - r - 1; o.x1 = xm + r + 1; o.y0 = ym - r - 1; o.y1 = ym + r + 1; P.push_back(o);
         o.col = d > 0 ? C_UP : C_DN; o.x0 = xm - r; o.x1 = xm + r; o.y0 = ym - r; o.y1 = ym + r; P.push_back(o); }
+    // (2.63.0) THE BREAK SQUARE (Rassul 2026-12-30 11:04 CT "for breakouts that close above vwap and breakdowns that close below vwap , have a square , similar to the circle that we have for reversals"): the circle's size and white edge, in the middle of the candle; right under the circle when the candle has both
+    if (!v.htf && E.rrGate && E.rr.ds) { int last = -1; for (size_t q = E.brk.size(); q-- > 0;) { const BrkSig& g = E.brk[q]; const int i = g.bar; if (i > v.last || i >= (int)E0.B.size() || i >= (int)E.B.size() || i == last) continue; if (i < std::max(0, v.first)) break; const int d = brkSq(E, g); if (!d) continue; last = i;
+        const Bar& b = E.B[(size_t)i]; const int xm = (int)std::lround(v.X(i)), r = std::max(2, std::min(4, v.bw / 3)); int ym = (int)std::lround(v.Y((b.h + b.l) / 2.0)); if (bsSide(E, i)) ym += 2 * r + 3;
+        if (xm - r - 1 < v.l || xm + r + 1 > v.r || ym - r - 1 < v.t || ym + r + 1 > v.b) continue;
+        Prim o; o.k = 6; o.bar = i; o.col = 0x00FFFFFF; o.x0 = xm - r - 1; o.x1 = xm + r + 1; o.y0 = ym - r - 1; o.y1 = ym + r + 1; P.push_back(o);
+        o.col = d > 0 ? C_UP : C_DN; o.x0 = xm - r; o.x1 = xm + r; o.y0 = ym - r; o.y1 = ym + r; P.push_back(o); } }
     P.insert(P.end(), badges.begin(), badges.end());
     P.insert(P.end(), tx.begin(), tx.end());
     P.insert(P.end(), bBoxes.begin(), bBoxes.end());   // (1.20.0) the B badge boxes, under their text
@@ -2955,7 +2968,7 @@ inline std::string lpText(const WavePoc& P, double tick) {   // "95% LPoc 7499.0
 inline std::vector<Prim> lpocLayoutAll(const WpList& all, const View& v, double tick, const std::vector<Prim>& drawn)
 {
     std::vector<Prim> out, block; if (v.htf || !v.X || !v.Y || !(tick > 0)) return out;
-    for (const Prim& q : drawn) { if (q.k == 2 && q.col == 0x0022D3EE && q.y0 == q.y1) { Prim b = q; b.y0 -= 1; b.y1 += 2; block.push_back(b); } if (q.k == 1 || q.k == 5 || (q.k == 0 && !q.tr)) block.push_back(q); }   // every text and badge already placed (not the see-through boxes)
+    for (const Prim& q : drawn) { if (q.k == 2 && q.col == 0x0022D3EE && q.y0 == q.y1) { Prim b = q; b.y0 -= 1; b.y1 += 2; block.push_back(b); } if (q.k == 1 || q.k == 5 || q.k == 6 || (q.k == 0 && !q.tr)) block.push_back(q); }   // every text and badge already placed (not the see-through boxes)
     for (const WavePoc* pp : all) { const WavePoc& P = *pp; if (!(P.lpPx > 0) || P.s < v.first - 400 || P.s < 0) continue;   // the newest wave's label first
         const int sx = (int)std::lround(v.X(P.s) - v.bw * 0.45); int x0 = sx + 1;
         if (P.ok) { int tw = 0; const std::vector<WaveBox> B = waveBoxes(P); for (const WaveBox& b : B) tw = std::max(tw, v.textW ? v.textW(wbText(b, true)) : (int)wbText(b, true).size() * 7); if (!B.empty()) x0 = sx + wbColW(tw) + 1; }   // = wavePocLayout's column
@@ -2983,7 +2996,7 @@ inline std::string tgText(const WavePoc& P, int k, double tick) {
 inline std::vector<Prim> tgtLayoutAll(const WpList& all, const View& v, double tick, const std::vector<Prim>& drawn, int xl = -32000)   // xl = the right edge of the columns on the left
 {
     std::vector<Prim> out, block; if (v.htf || !v.X || !v.Y || !(tick > 0)) return out;
-    for (const Prim& q : drawn) { if (q.k == 2 && q.y0 == q.y1 && !q.thin) { Prim b = q; b.y0 -= 1; b.y1 += 1; block.push_back(b); } if (q.k == 1 || q.k == 5 || (q.k == 0 && !q.tr)) block.push_back(q); }
+    for (const Prim& q : drawn) { if (q.k == 2 && q.y0 == q.y1 && !q.thin) { Prim b = q; b.y0 -= 1; b.y1 += 1; block.push_back(b); } if (q.k == 1 || q.k == 5 || q.k == 6 || (q.k == 0 && !q.tr)) block.push_back(q); }
     struct Ln { const WavePoc* P; int k, x0, x1, y; }; std::vector<Ln> L; const int xf = std::max(xl, (int)std::lround(v.X(v.first) - v.bw * 0.5));   // the left edge of the candles on the screen
     for (const WavePoc* pp : all) for (int k = 0; k < 2; ++k) { const WavePoc::Tg& g = pp->tg[k]; if (!(g.px > 0) || pp->e < 0 || pp->e < v.first - 400 || pp->e > v.last) continue;
         Ln n; n.P = pp; n.k = k; n.x0 = (int)std::lround(v.X(pp->e)); n.x1 = g.end >= 0 ? (int)std::lround(v.X(g.end)) : v.lastX; n.y = (int)std::lround(v.Y(g.px));
@@ -3024,7 +3037,7 @@ inline void clearWords(std::vector<Prim>& V, const View& v, const std::vector<Pr
 {
     std::vector<Prim> block = obs; struct W { Prim t; int l; }; std::vector<W> L; std::vector<Prim> o; const auto level = [](const Prim& p) { return p.k == 2 && !p.thin && p.y0 == p.y1; };
     for (const Prim& p : V) { if (lineWord(p)) continue;
-        if (level(p)) { Prim b = p; b.y0 -= 1; b.y1 += 1; block.push_back(b); } else if (p.k == 0 || p.k == 1 || p.k == 5) block.push_back(p);
+        if (level(p)) { Prim b = p; b.y0 -= 1; b.y1 += 1; block.push_back(b); } else if (p.k == 0 || p.k == 1 || p.k == 5 || p.k == 6) block.push_back(p);
         else if (p.k == 2 && p.x0 == p.x1 && std::abs(p.y1 - p.y0) > 1) { Prim b = p; b.k = 0; b.y0 = std::min(p.y0, p.y1) - 1; b.y1 = std::max(p.y0, p.y1) + 1; b.x0 = p.x0 - 1; b.x1 = p.x0 + 1;   // (review) a profile's upright edge: the whole column, a row without a fill has only thin edges
             for (const Prim& q : V) if (q.k == 2 && q.thin && q.y0 == q.y1 && q.x0 == p.x0 && q.y0 >= b.y0 && q.y0 <= b.y1) b.x1 = std::max(b.x1, q.x1 + 1); block.push_back(b); } }
     for (size_t i = 0; i < V.size(); ++i) { const Prim& p = V[i]; if (!lineWord(p)) { o.push_back(p); continue; }
