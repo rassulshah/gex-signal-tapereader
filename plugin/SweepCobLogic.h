@@ -46,7 +46,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.65.1";   // 2.65.1 (Rassul 2026-12-30 19:50 CT "i did but i dont see the candles"): the background candles' settings are read with getParameters (the chart's copy has blank controls), on and hourly by default
+static const char* const VERSION = "2.66.0";   // 2.66.0 (Rassul 2026-12-30 21:13 CT "allow touch to count", on the ES Buy trigger of 9:09 PM whose low was exactly the LPoc 7387.00): a swing that TOUCHES the Vpoc / LPoc / the prior session's POC or LPoc to the tick counts as having reached it (was: a tick past it)
+// was static const char* const VERSION = "2.65.1";   // 2.65.1 (Rassul 2026-12-30 19:50 CT "i did but i dont see the candles"): the background candles' settings are read with getParameters (the chart's copy has blank controls), on and hourly by default
 // was static const char* const VERSION = "2.65.0";   // 2.65.0 (Rassul 2026-12-30 17:46 - 17:55 CT "do you remember the background i had asked for to have a multi hour candle", "yes hourly default which should match the hourly candles on an hourly chart", "in the hourly candle have the hourly poc for it also", "make the white line more subtle and make the candle background less noticable", mockup "Hourly candle POC mockup v4.html"): the background candles darker, their POC back as a thin grey line (each runs on through the next candle, 18:10 "extend the prior bar poc for the current bar"), a 4-hour choice
 // was static const char* const VERSION = "2.64.0";   // 2.64.0 (Rassul 2026-12-30 15:27 CT "add the square on the BO badges if they meet rule 4 about Its volume is at least 1.2x the candle before it"): the break square on every BO / BD / CBO / CBD badge whose candle has 1.2 times the volume of the candle before; no VWAP, no range rule any more
 // was static const char* const VERSION = "2.63.0";   // 2.63.0 (Rassul 2026-12-30 11:04 CT "for breakouts that close above vwap and breakdowns that close below vwap , have a square , similar to the circle that we have for reversals"): the break square, brkSq
@@ -2521,12 +2522,13 @@ inline void waveTg(const Engine& D, WavePoc& P, const LwMap& M, const std::vecto
     set(lwAt(H, D.B.back().t)); }
 // (2.50.0) THE LEVEL OF A BUY / SELL (Rassul 2026-12-29 05:08 CT "we should require at least 1 level , either lpoc, vpoc, cr/ps zone with 1.5 or more  or vwap"): the swing before the trigger (the candles after the pivot before it,
 // up to and with the trigger candle) reached one of these, and the trigger candle closed back on the trade's side of it:
-//   Vpoc  the block profile's POC (P) of a wave in the trade's direction: a candle of the swing traded past it, at least a tick, and its line was still running when the swing began (endBar in the swing). (2.52.0) before
+//   Vpoc  the block profile's POC (P) of a wave in the trade's direction: a candle of the swing touched it or traded past it ((2.66.0) Rassul 2026-12-30 21:13 CT "allow touch to count"; 2.52.0 - 2.65.1: at least a tick past it), and its line was still running when the swing began (endBar in the swing). (2.52.0) before
 //         that 0.2 ATR short of it was enough, and a P price had gone through long ago counted again: GC Dec 29 8:24 AM Sell, pivot 3605.8, Vpoc 3606.8 never reached, the P of the 6:51-7:09 wave named
-//   LPoc  that wave's LPoc line, the same way (lpEnd in the swing, traded past)
+//   LPoc  that wave's LPoc line, the same way (lpEnd in the swing, touched or traded past)
 //   CR    (Sell) the options chart's call resistance zone, 1.5x or more: the strike and 0.5 ATR under it;  PS (Buy) the put support zone: the strike and 0.5 ATR over it - as posted while the swing's candles formed (BsZ)
 // The close over (Buy) / under (Sell) the Session VWAP is asked before that (bsSide); touching the VWAP is not a level (2.51.0).
-//   LnPoc  (2.58.0) the prior session's POC / LPoc (SessPocs.h: APoc, LnPoc, DyPoc, ALPoc, LnLPoc, DyLPoc): traded past, at least a tick, by a candle of the swing while its line stood
+//   LnPoc  (2.58.0) the prior session's POC / LPoc (SessPocs.h: APoc, LnPoc, DyPoc, ALPoc, LnLPoc, DyLPoc): touched or traded past by a candle of the swing while its line stood
+// (2.66.0 review) back = the close at least one tick on the trade's side: a close exactly on the level is not (off 0.25 ticks the float close let about half of those through).
 // The badge names the furthest one reached. "" = none.
 struct BsZ { long long t = 0; double cr = 0, ps = 0, atr = 0; int src = 0; };   // src (2.56.0): 0 = the pullback's (Options Profile), 1 = the day's (Limit Profile)   // t: the END time of the last closed candle when it was read; cr / ps 0 = none
 static const double BS_ZONE_ATR = 0.5; static const long long BS_WAVE_S = 3 * 3600;
@@ -2536,7 +2538,10 @@ static const double BS_ZONE_ATR = 0.5; static const long long BS_WAVE_S = 3 * 36
 #ifndef SWC_BS_BRK
 #define SWC_BS_BRK 1      // 0 = without this rule
 #endif
-static const long long BS_SESS_T = 1798563600;   // Dec 29 2026, 5:00 PM: a signal recorded without a level before it was decided without the prior session's POC / LPoc
+// (2.66.0) 1 = an LPoc of smaller orders only (drawn when a wave has no big one) is a level of a Buy / Sell too; 0 = big orders only (2.60.0)
+#ifndef SWC_BS_SMALL
+#define SWC_BS_SMALL 0
+#endif
 inline int lastBrk(const Engine& D, int i) { int k = -1, d = 0; for (const BrkSig& g : D.brk) { const int at = g.cbo ? std::max(g.bar, g.ok) : g.bar; if (at >= 0 && at <= i && at >= k) { k = at; d = g.dir; } } return d; }
 inline std::string bsLevel(const Engine& D, int i, const std::map<long long, WavePoc>& W, const std::vector<double>& atr, const std::vector<BsZ>& Z, bool* pend = nullptr, const std::vector<spc::Pk>* sp = nullptr) {
     if (pend) *pend = false; const int d = bsSide(D, i); if (!d || (size_t)i >= D.rr.pUp.size() || (size_t)i >= D.rr.pDn.size()) return std::string();
@@ -2548,9 +2553,9 @@ inline std::string bsLevel(const Engine& D, int i, const std::map<long long, Wav
     for (auto it = W.rbegin(); it != W.rend(); ++it) { const WavePoc& P = it->second; if (P.dir != d || P.e < 0 || P.e > pv || P.te > ti || ti - P.te > BS_WAVE_S) continue;
         if (!P.ok) { if (pend && ti - P.te <= WP_MAX_S) *pend = true; continue; }
         const int j0 = std::max(a, P.e) + 1;
-        const auto past = [&](double px) { for (int j = j0; j <= i; ++j) if ((X(j) - px) * d <= -0.5 * D.tick) return true; return false; };   // a tick or more past the line
-        if (P.pocPx > 0 && (P.endWhy == 1 || P.endWhy == 2) && P.endBar >= j0 && P.endBar <= i && D.B[(size_t)P.endBar].t - P.te <= WP_MAX_S && (c - P.pocPx) * d > 1e-9 && past(P.pocPx)) take(P.pocPx, "Vpoc");
-        if (P.lpPx > 0 && !P.lpWeak && P.lpWhy == 1 && P.lpEnd >= j0 && P.lpEnd <= i && D.B[(size_t)P.lpEnd].t - P.te <= WP_MAX_S && (c - P.lpPx) * d > 1e-9 && past(P.lpPx)) take(P.lpPx, "LPoc"); }
+        const auto past = [&](double px) { for (int j = j0; j <= i; ++j) if ((X(j) - px) * d <= 0.5 * D.tick) return true; return false; };   // (2.66.0) at the line or past it; was: a tick or more past it
+        if (P.pocPx > 0 && (P.endWhy == 1 || P.endWhy == 2) && P.endBar >= j0 && P.endBar <= i && D.B[(size_t)P.endBar].t - P.te <= WP_MAX_S && (c - P.pocPx) * d > 0.5 * D.tick && past(P.pocPx)) take(P.pocPx, "Vpoc");
+        if (P.lpPx > 0 && (!P.lpWeak || SWC_BS_SMALL) && P.lpWhy == 1 && P.lpEnd >= j0 && P.lpEnd <= i && D.B[(size_t)P.lpEnd].t - P.te <= WP_MAX_S && (c - P.lpPx) * d > 0.5 * D.tick && past(P.lpPx)) take(P.lpPx, "LPoc"); }
     double x = X(a + 1); for (int j = a + 2; j <= i; ++j) x = d > 0 ? std::min(x, X(j)) : std::max(x, X(j));
     for (const BsZ& z : Z) { if (z.t < D.B[(size_t)a].t || z.t >= ti) continue; const double k = d > 0 ? z.ps : z.cr; if (k > 0 && z.atr > 0 && (c - k) * d > 1e-9 && (x - (k + d * BS_ZONE_ATR * z.atr)) * d <= 1e-9) take(k, d > 0 ? "PS" : "CR"); }
     if (sp && !sp->empty()) { double px = 0; const std::string s = spc::swept(*sp, d, D.tick, c, D.perSec > 0 ? D.perSec : 180, [&](const std::function<void(long long, double, double)>& f) { for (int j = a + 1; j <= i; ++j) f(D.B[(size_t)j].t, D.B[(size_t)j].l, D.B[(size_t)j].h); }, px); if (!s.empty()) take(px, s.c_str()); }   // (2.58.0) the prior session's
@@ -2574,12 +2579,12 @@ template <class F> bool newestSig(const std::map<long long, std::pair<int, std::
     for (auto it = M.rbegin(); it != M.rend(); ++it) { if (it->first > now || it->second.second.empty() || !it->second.first || !done(it->first)) continue; if (now - it->first >= SIG_SHOW_S) return false; t = it->first; d = it->second.first; nm = it->second.second; return true; } return false; }
 // the record of the decided ones, so a badge never changes after a restart: "<candle END, local seconds>,<1 / -1>,<Vpoc | LPoc | CR | PS | ->,<close>"; the first line of a candle counts
 typedef std::map<long long, std::pair<int, std::string> > BsRec;
-inline std::string bsLine(long long t, int d, const std::string& nm, double c) { char b[96]; std::snprintf(b, sizeof b, "%lld,%d,%s,%.10g\n", t, d > 0 ? 1 : -1, nm.empty() ? "-" : nm.c_str(), c); return b; }
+inline std::string bsLine(long long t, int d, const std::string& nm, double c) { char b[96]; std::snprintf(b, sizeof b, "%lld,%d,%s,%.10g\n", t, d > 0 ? 1 : -1, nm.empty() ? "-" : nm.c_str(), c); std::string o = b; if (nm.empty()) o.insert(o.size() - 1, ",2"); return o; }   // (2.66.0) ",2" = no level by the touch rule; one without it was decided by the rule before
 inline void bsParse(const std::string& txt, BsRec& R) {
     size_t p = 0; while (p < txt.size()) { size_t q = txt.find('\n', p); if (q == std::string::npos) break; const std::string l = txt.substr(p, q - p); p = q + 1;   // a line without its end: still being written
         const size_t a = l.find(','), b = a == std::string::npos ? a : l.find(',', a + 1), c = b == std::string::npos ? b : l.find(',', b + 1); if (c == std::string::npos) continue;
         char* e = nullptr; const std::string t0 = l.substr(0, a), d0 = l.substr(a + 1, b - a - 1), n0 = l.substr(b + 1, c - b - 1); const long long t = std::strtoll(t0.c_str(), &e, 10); if (t0.empty() || !e || *e || t <= 0 || (d0 != "1" && d0 != "-1")) continue;
-        if (n0 != "Vpoc" && n0 != "LPoc" && n0 != "CR" && n0 != "PS" && n0 != "-" && !spc::isName(n0)) continue; R.emplace(t, std::make_pair(d0 == "1" ? 1 : -1, n0 == "-" ? std::string() : n0)); } }
+        if (n0 != "Vpoc" && n0 != "LPoc" && n0 != "CR" && n0 != "PS" && n0 != "-" && !spc::isName(n0)) continue; R.emplace(t, std::make_pair(d0 == "1" ? 1 : -1, n0 == "-" && l.size() > c + 2 && l.compare(l.size() - 2, 2, ",2") == 0 ? std::string() : n0)); } }   // "-" = no level by the rule before 2.66.0: worked out again (SweepCob.cpp bsStep)
 // (1.39.0) LRA_WPC_ for the Limit Profile: "<dir>,<P>,<38.2%>,<ended 0/1>,<wave start>,<wave end>" (prices; the times = the candles' END, local seconds)
 inline std::string wpcText(const WavePoc& P)
 {

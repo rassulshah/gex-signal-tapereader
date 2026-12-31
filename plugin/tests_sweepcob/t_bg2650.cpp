@@ -21,7 +21,7 @@ static std::vector<Bg> read(const std::vector<swc::Prim>& P) { std::vector<Bg> o
 static long long swcMsForTest() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0); setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.65.1", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.66.0", std::string("Price Wave ") + swc::VERSION);
     std::vector<R> B; { std::ifstream in("es3m_1230_vap.txt"); std::string ln; while (std::getline(in, ln)) { std::istringstream s(ln); R r; int n = 0; if (!(s >> r.t >> r.o >> r.h >> r.l >> r.c >> r.v >> n)) continue; double p, v; for (int i = 0; i < n && s >> p >> v; ++i) r.vap.push_back(std::make_pair(p, v)); B.push_back(r); } }
     std::map<std::pair<long long, long long>, X> E; { std::ifstream in("es_bg_expect_1230.txt"); long long P, t; X x; while (in >> P >> t >> x.o >> x.h >> x.l >> x.c >> x.poc) E[std::make_pair(P, t)] = x; }
     chk(B.size() == 460 && E.size() == 75, "the fixtures");

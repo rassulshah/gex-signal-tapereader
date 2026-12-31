@@ -1,4 +1,4 @@
-// SessPocs.h 1.0.1 (2026-12-29) - the prior session's POC and LPoc for the 3-minute chart: their lines, their badges in the Levels panel (lsLimitProfile 3.5.0) and as levels of a Buy / Sell (Price Wave 2.58.0).
+// SessPocs.h 1.0.2 (2026-12-30: a touch counts in swept(); 1.0.1 2026-12-29) - the prior session's POC and LPoc for the 3-minute chart: their lines, their badges in the Levels panel (lsLimitProfile 3.5.0) and as levels of a Buy / Sell (Price Wave 2.58.0).
 // Rassul 2026-12-29 CT, 15:47 "add a line for the piror session and ensure it is in the levels also .  for example , the day session went to London poc and then reversed", 15:48 "also add the LPoc for the
 // prior session" (mockup prior_session_poc_mockup.html).
 // THE SOURCE is the session chart's own file (LRA-SessLines-<MKT>.csv, LiqLines.h), so both charts show the same prices: a V line = a finished session's POC, a P line = its LPoc.
@@ -13,7 +13,7 @@
 
 namespace spc {
 
-static const char* const VERSION = "1.0.1";   // was "1.0.0"
+static const char* const VERSION = "1.0.2";   // was "1.0.1"
 static const long long LATE_S = 900, NOW_S = 180;
 struct Pk { std::string nm; double px = 0; long long lots = 0, t0 = 0, t1 = 0; bool poc = false, on = false, taken = false; };   // t0 / t1: from / to (0 = still running); on = the last finished session's, standing now; taken: the LPoc's orders were traded
 
@@ -57,11 +57,12 @@ inline std::string whyNot(const lln::File& f, const std::string& sym, long long 
     return nowCt - f.to > LATE_S ? "the orders stopped " + std::to_string((nowCt - f.to) / 60) + " min ago" : std::string(); }
 // the ones standing now: at most a POC and an LPoc (the newest)
 inline std::vector<Pk> now(const std::vector<Pk>& A) { std::vector<Pk> o; for (int k = 0; k < 2; ++k) for (size_t i = A.size(); i-- > 0;) if (A[i].on && A[i].poc == (k == 0)) { o.push_back(A[i]); break; } return o; }
-// a Buy (d +1) / Sell (-1) whose swing (candles with an END in (ta, tb]) went at least a tick past one of them - its low under it / its high over it - and closed back: the furthest one's name and price.
+// a Buy (d +1) / Sell (-1) whose swing (candles with an END in (ta, tb]) touched one of them or went past it - its low at / under it, its high at / over it ((1.0.2) Rassul 2026-12-30 21:13 CT "allow touch to count"; was: at least a tick past it) - and closed back: the furthest one's name and price.
 // The candle must have run while the line stood; an LPoc in the very candle that took it counts
 template <class X> inline std::string swept(const std::vector<Pk>& A, int d, double tick, double close, long long per, X each, double& px) {
-    std::string nm; px = 0; for (const Pk& p : A) { if (!((close - p.px) * d > 1e-9)) continue; bool hit = false;
-        each([&](long long t, double lo, double hi) { if (t > p.t0 && (p.t1 == 0 || t <= p.t1 || (p.taken && t - per < p.t1)) && ((d > 0 ? lo : hi) - p.px) * d <= -0.5 * tick) hit = true; });
+    std::string nm; px = 0; for (const Pk& p : A) { if (!((close - p.px) * d > 0.5 * tick)) continue;   // a tick or more back: exactly on it is not
+         bool hit = false;
+        each([&](long long t, double lo, double hi) { if (t > p.t0 && (p.t1 == 0 || t <= p.t1 || (p.taken && t - per < p.t1)) && ((d > 0 ? lo : hi) - p.px) * d <= 0.5 * tick) hit = true; });
         if (hit && (nm.empty() || (p.px - px) * d < -1e-9)) { nm = p.nm; px = p.px; } }
     return nm; }
 
