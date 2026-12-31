@@ -64,7 +64,7 @@ inline Days ofChart(const std::vector<hcf::Bar>& B, long long per, int open, int
         if (st >= day * 86400) { long long& z = lastOf[day]; z = (std::max)(z, b.absEnd); if (st >= endOf(day, DAY, open, close)) after = true; }
         for (int k = 0; k < 3; ++k) { const long long s0 = startOf(day, k, open); if (st < s0 || b.absEnd > endOf(day, k, open, close)) continue; if (s0 < first) break;
             const bool h1 = b.absEnd <= s0 + 3600; std::map<long long, Acc>::iterator q = M.find(key(day, k));
-            if (q == M.end()) q = M.insert(std::make_pair(key(day, k), Acc{ b.h, b.l, b.h, b.l, st, st, 0, 0, s0, 0, false })).first;
+            if (q == M.end()) q = M.insert(std::make_pair(key(day, k), Acc{ b.h, b.l, b.h, b.l, st, st, st - s0, 0, s0, 0, false })).first;
             Acc& a = q->second; a.h = (std::max)(a.h, b.h); a.l = (std::min)(a.l, b.l); a.gap = (std::max)(a.gap, st - a.z); a.z = b.absEnd; ++a.n;
             if (h1) { a.h1 = a.any ? (std::max)(a.h1, b.h) : b.h; a.l1 = a.any ? (std::min)(a.l1, b.l) : b.l; a.any = true; a.gap1 = (std::max)(a.gap1, st - a.z1); a.z1 = b.absEnd; }
             break; }

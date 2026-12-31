@@ -1968,7 +1968,8 @@ int SWC_CLASS::draw(void) {
             for (int q = 0; q < 2; ++q) { std::string z0; swc::BsZ z; if (bsym.empty() || !bb::bbGet(bb::key(q ? "LRA_PCB_" : "LRA_OPZ_", bsym, getSecondsPerBar(), bchart), z0) || !swc::decOpz(z0, bms, 7200000LL, z)) continue;   // the pullback's PS / CR, the day's: as the Limit Profile draws them (DealerProfile.cpp, lvp::bandY)
                 const double pts = lvp_BAND * (z.atr > 0 ? z.atr : S->swgAtr); if (!(pts > 0) || !std::isfinite(pts)) continue;
                 for (int s = 0; s < 2; ++s) { const double k = s ? z.cr : z.ps; if (!(k > 0)) continue; const int iS = s ? iHi : iLo, ys = (int)getVerticalDrawPosition((float)k), yf = (int)getVerticalDrawPosition((float)(s ? k - pts : k + pts)); int t = std::min(ys, yf), b = std::max(ys, yf); if (b - t < 3) { if (s) b = t + 3; else t = b - 3; }
-                    const auto xOf = [&](int j) { PNT p0; p0.set((long)(j + off), (float)k); return (int)p0.h; }; add(xOf(iS >= 0 ? iS : q ? nD - 1 : std::max(0, nD - 21)), t, q ? R : xOf(nD - 1), b); } }
+                    const auto xOf = [&](int j) { PNT p0; p0.set((long)(j + off), (float)k); return (int)p0.h; }; const int sw = iS >= 0 ? iS : q ? nD - 1 : std::max(0, nD - 21); if (sw + off > ve) continue;   // (review) a candle off the screen has no usable x: scrolled back to before the zone = none; its start off the left edge = from the edge; its last candle off the right one = to the edge
+                    add(sw + off >= vs ? xOf(sw) : L, t, q || nD - 1 + off > ve ? R : xOf(nD - 1), b); } }
             const std::vector<swc::Prim> C = swc::h30Cut(H30, offR2, zn, std::max(L, xLeft), std::min(R, xRight)); P.insert(P.begin(), C.begin(), C.end()); } catch (...) {}
 #endif
 #ifdef SWC_ZIG
