@@ -1,0 +1,238 @@
+# LRA dealer indicators v2.4 - lra/dealer_irt.py; lsDealerProfile + lsDealerRead read this file
+VERSION|2.4
+ASOF|33585|2026-12-31
+MARKET|EU
+SYMBOL|EU6H27
+PRICE|1.0604|0.00474
+BOOKASOF|33000|2026-12-31
+BOOK|-221.8|FUEL|short
+SRC|EU|1|futures|09:10
+NODE|1.0475|0.0|0.0|0.0|-0.0|-5355|1|0.0|183.7|0|-6111386|0
+NODE|1.0500|0.0|0.0|0.0|-50.6|-4491|1|0.0|154.1|0|-14159069885|0
+NODE|1.0525|0.0|0.0|0.0|-12.1|-3529|1|0.0|121.1|0|-3371196271|0
+NODE|1.0550|-43.7|-43.9|-43.6|-41.0|-2477|0|1.5|85.0|0|-11477850066|0
+NODE|1.0575|-19.7|-19.9|-19.6|-18.7|-1355|0|0.7|46.5|0|-5241360376|0
+NODE|1.0600|-60.4|-60.5|-60.4|-60.3|-187|0|2.1|6.4|1|-16855126986|0
+NODE|1.0625|-20.6|-20.7|-20.5|-20.1|983|0|0.7|33.7|0|-5611556847|0
+NODE|1.0650|-59.5|-59.7|-59.4|-57.5|2133|0|2.0|73.2|0|-16076399073|0
+NODE|1.0675|-26.5|-26.6|-26.4|-24.1|3227|1|0.9|110.7|0|-6751188215|0
+NODE|1.0700|0.0|0.0|0.0|-39.8|4243|1|0.0|145.6|0|-11123665124|0
+NODE|1.0725|0.0|0.0|0.0|-5.7|5169|1|0.0|177.3|0|-1586577677|0
+NODEX|1.0475|6111386|9|-5355|-701124145
+NODEX|1.0500|14180513598|6|-4491|-589473825
+NODEX|1.0525|3371196271|9|-3529|-464299651
+NODEX|1.0550|11477850066|6|-2477|-326706184
+NODEX|1.0575|5249437788|-23|-1355|-179072588
+NODEX|1.0600|17498259597|0|-187|-24837139
+NODEX|1.0625|7113906054|-61|983|130561300
+NODEX|1.0650|19692140611|-25|2133|283967973
+NODEX|1.0675|11237385010|-21|3227|430557076
+NODEX|1.0700|31555809882|-17|4243|567494977
+NODEX|1.0725|4361290114|-25|5169|693013433
+OVK|1.0550,1.0575,1.0600,1.0625,1.0650,1.0675
+OVH|12000|2026-12-31|3,10,223,18,28,5
+OVP|12000|2026-12-31|3,10,21,7,11,0
+OVH|12300|2026-12-31|3,10,223,18,28,5
+OVP|12300|2026-12-31|3,10,21,7,11,0
+OVH|12600|2026-12-31|3,10,223,18,28,5
+OVP|12600|2026-12-31|3,10,21,7,11,0
+OVH|12900|2026-12-31|3,10,223,18,28,5
+OVP|12900|2026-12-31|3,10,21,7,11,0
+OVH|13200|2026-12-31|3,10,223,18,28,5
+OVP|13200|2026-12-31|3,10,21,7,11,0
+OVH|13500|2026-12-31|8,10,223,18,28,5
+OVP|13500|2026-12-31|8,10,21,7,11,0
+OVH|13800|2026-12-31|8,10,223,18,28,5
+OVP|13800|2026-12-31|8,10,21,7,11,0
+OVH|14100|2026-12-31|8,10,223,18,28,5
+OVP|14100|2026-12-31|8,10,21,7,11,0
+OVH|14400|2026-12-31|9,10,223,18,28,5
+OVP|14400|2026-12-31|9,10,21,7,11,0
+OVH|14700|2026-12-31|9,10,223,18,28,5
+OVP|14700|2026-12-31|9,10,21,7,11,0
+OVH|15000|2026-12-31|9,10,223,18,28,5
+OVP|15000|2026-12-31|9,10,21,7,11,0
+OVH|15300|2026-12-31|9,10,223,18,28,5
+OVP|15300|2026-12-31|9,10,21,7,11,0
+OVH|15600|2026-12-31|9,10,223,18,28,5
+OVP|15600|2026-12-31|9,10,21,7,11,0
+OVH|15900|2026-12-31|9,10,224,26,28,5
+OVP|15900|2026-12-31|9,10,22,7,11,0
+OVH|16200|2026-12-31|9,10,224,57,29,5
+OVP|16200|2026-12-31|9,10,22,38,11,0
+OVH|16500|2026-12-31|9,10,224,57,30,5
+OVP|16500|2026-12-31|9,10,22,38,11,0
+OVH|16800|2026-12-31|9,10,225,57,30,5
+OVP|16800|2026-12-31|9,10,22,38,11,0
+OVH|17100|2026-12-31|9,10,225,57,30,5
+OVP|17100|2026-12-31|9,10,22,38,11,0
+OVH|17400|2026-12-31|33,10,225,57,30,5
+OVP|17400|2026-12-31|9,10,22,38,11,0
+OVH|17700|2026-12-31|33,10,225,57,30,5
+OVP|17700|2026-12-31|9,10,22,38,11,0
+OVH|18000|2026-12-31|33,10,225,57,30,5
+OVP|18000|2026-12-31|9,10,22,38,11,0
+OVH|18300|2026-12-31|33,10,225,57,30,5
+OVP|18300|2026-12-31|9,10,22,38,11,0
+OVH|18600|2026-12-31|33,10,225,57,30,5
+OVP|18600|2026-12-31|9,10,22,38,11,0
+OVH|18900|2026-12-31|33,10,225,57,30,5
+OVP|18900|2026-12-31|9,10,22,38,11,0
+OVH|19200|2026-12-31|33,10,225,57,30,5
+OVP|19200|2026-12-31|9,10,22,38,11,0
+OVH|19500|2026-12-31|33,10,225,57,30,5
+OVP|19500|2026-12-31|9,10,22,38,11,0
+OVH|19800|2026-12-31|33,10,225,57,30,5
+OVP|19800|2026-12-31|9,10,22,38,11,0
+OVH|20100|2026-12-31|33,10,225,57,30,5
+OVP|20100|2026-12-31|9,10,22,38,11,0
+OVH|20400|2026-12-31|33,10,225,57,30,5
+OVP|20400|2026-12-31|9,10,22,38,11,0
+OVH|20700|2026-12-31|33,10,225,57,30,5
+OVP|20700|2026-12-31|9,10,22,38,11,0
+OVH|21000|2026-12-31|33,10,225,57,30,5
+OVP|21000|2026-12-31|9,10,22,38,11,0
+OVH|21300|2026-12-31|58,10,225,67,30,5
+OVP|21300|2026-12-31|34,10,22,38,11,0
+OVH|21600|2026-12-31|58,10,225,67,30,5
+OVP|21600|2026-12-31|34,10,22,38,11,0
+OVH|21900|2026-12-31|58,10,225,67,52,55
+OVP|21900|2026-12-31|34,10,22,38,11,0
+OVH|22200|2026-12-31|58,10,225,67,52,85
+OVP|22200|2026-12-31|34,10,22,38,11,0
+OVH|22500|2026-12-31|58,10,225,67,52,90
+OVP|22500|2026-12-31|34,10,22,38,11,0
+OVH|22800|2026-12-31|58,10,225,67,52,90
+OVP|22800|2026-12-31|34,10,22,38,11,0
+OVH|23100|2026-12-31|58,10,225,67,52,90
+OVP|23100|2026-12-31|34,10,22,38,11,0
+OVH|23400|2026-12-31|58,10,225,67,52,90
+OVP|23400|2026-12-31|34,10,22,38,11,0
+OVH|24000|2026-12-31|58,10,225,67,52,90
+OVP|24000|2026-12-31|34,10,22,38,11,0
+OVH|24300|2026-12-31|58,10,225,67,52,90
+OVP|24300|2026-12-31|34,10,22,38,11,0
+OVH|24600|2026-12-31|58,10,225,67,52,90
+OVP|24600|2026-12-31|34,10,22,38,11,0
+OVH|24900|2026-12-31|58,10,233,67,52,95
+OVP|24900|2026-12-31|34,10,30,38,11,0
+OVH|25200|2026-12-31|58,10,233,67,52,95
+OVP|25200|2026-12-31|34,10,30,38,11,0
+OVH|25500|2026-12-31|58,10,233,67,52,95
+OVP|25500|2026-12-31|34,10,30,38,11,0
+OVH|25800|2026-12-31|58,10,233,67,52,95
+OVP|25800|2026-12-31|34,10,30,38,11,0
+OVH|26100|2026-12-31|61,10,233,67,52,105
+OVP|26100|2026-12-31|35,10,30,38,11,0
+OVH|26700|2026-12-31|62,10,233,68,52,105
+OVP|26700|2026-12-31|36,10,30,38,11,0
+OVH|27000|2026-12-31|62,10,233,68,52,108
+OVP|27000|2026-12-31|36,10,30,38,11,0
+OVH|27600|2026-12-31|62,10,242,68,53,108
+OVP|27600|2026-12-31|36,10,39,38,11,0
+OVH|28200|2026-12-31|62,10,242,69,53,108
+OVP|28200|2026-12-31|36,10,39,38,11,0
+OVH|28500|2026-12-31|62,10,266,69,53,108
+OVP|28500|2026-12-31|36,10,63,38,11,0
+OVH|29100|2026-12-31|62,10,266,92,53,108
+OVP|29100|2026-12-31|36,10,63,38,11,0
+OVH|29700|2026-12-31|62,10,266,102,56,108
+OVP|29700|2026-12-31|36,10,63,38,11,0
+OVH|30000|2026-12-31|62,10,266,107,56,108
+OVP|30000|2026-12-31|36,10,63,38,11,0
+OVH|30300|2026-12-31|62,10,266,107,56,108
+OVP|30300|2026-12-31|36,10,63,38,11,0
+OVH|31200|2026-12-31|162,10,824,114,81,117
+OVP|31200|2026-12-31|136,10,621,38,11,0
+OVH|31500|2026-12-31|168,10,824,114,81,117
+OVP|31500|2026-12-31|142,10,621,38,11,0
+OVH|31800|2026-12-31|169,10,825,114,81,118
+OVP|31800|2026-12-31|143,10,622,38,11,0
+OVH|32100|2026-12-31|169,10,825,114,95,119
+OVP|32100|2026-12-31|143,10,622,38,11,1
+OVH|32400|2026-12-31|168,5,253,122,93,118
+OVP|32400|2026-12-31|142,5,50,38,11,0
+OVH|32700|2026-12-31|168,5,258,125,93,118
+OVP|32700|2026-12-31|142,5,54,38,11,0
+OVH|33000|2026-12-31|168,5,266,134,93,120
+OVP|33000|2026-12-31|142,5,60,38,11,0
+OVH|33300|2026-12-31|176,11,310,139,120,154
+OVP|33300|2026-12-31|150,11,82,38,11,0
+OVH|33600|2026-12-31|228,73,376,142,127,157
+OVP|33600|2026-12-31|202,73,134,38,11,0
+OVH|33900|2026-12-31|228,81,382,164,127,158
+OVP|33900|2026-12-31|202,81,139,38,11,0
+OVOP|33900|2026-12-31|3256,1072,4958,1586,5425,2398
+OVOC|33900|2026-12-31|0,1,90,207,767,501
+OVG|33900|2026-12-31|-12190917769,-5618940676,-17894592435,-5287616358,-15236078898,-6385202005
+LEVEL|AL+PS|1.0603|5|09:19 - 1.0604 - 0.01 EM above - LONG on|S
+NAMES|AL 1.0603|PS 0D / PS 1.0600|Support
+WALLHDR|No Wall||N
+NOWALL|1.0600 is FUEL (-60 per 0.0005 pts) - it holds only if dealers cover (see FUEL)
+XROW|CHARM|0.0|BUY 0|wait|time alone makes dealers buy 0 in 30 min
+XROW|TAPE|-16.2|0.7x vol|wait|last 15 min: no side in control, volume 0.7x normal
+ADEAL|Short gamma, so a drop to 1.0603 forces them to sell 23, because the 4,958 puts they're short at 1.0600 gain delta as price falls. Price is down 0.0004 pts in the last hour and dealers bought 649 in 15 min - they are leaning against it.
+AMAG|None - today's options expired at 09:00, so nothing pins price.
+ANOW|Short gamma, so a drop to 1.0603 forces them to sell 23, because the 4,958 puts they're short at 1.0600 gain delta as price falls. Price is down 0.0004 pts in the last hour and dealers bought 649 in 15 min - they are leaning against it. Magnet: None - today's options expired at 09:00, so nothing pins price.|09:19
+ABIAS|WEAK - its 0DTE hedges expired at 09:00|Y
+ASCN|A BOUNCE at 1.0603|LONG|likely 16%|G|a poke into 1.0603 forces dealers to sell 23|their selling ends at 1.0603 - go long when a reversal bar or wave turns it back over|why: 5.0k puts open at 1.0600 that dealers are short - every point lower makes them sell more, until price stops there
+ASCN|B SQUEEZE to 1.0650|WAIT > SHORT|least likely 13%|L|a break of 1.0608 forces dealers to buy into it - 2,133 by 1.0650|their buying ends at 1.0650 and they start selling back - go short on the turn, not on the way up|why: 5.4k puts open at 1.0650 that dealers are short - every point higher makes them buy more, until price stops there
+ASCN|C BREAK below 1.0603|SHORT|most likely 21%|N|no strike below within 1 EM where dealers lean against a break - it can run|short only after a retest of 1.0603 holds|
+KEYLVL|AL 1.0603 + PS 0D / PS 1.0600 support
+CHK|1|SweepKL|wait|waiting
+CHK|2|Gamma fuel|ok|-6%
+CHK|3|Trigger|wait|CoB or RBar
+STOPTGT|STOP sweep low|TGT no strong wall within 1 EM
+TAG|1.0600|KEY -12%|A
+VERDICT2|MIXED|LONG|0|1|0|0
+VOTE|DEALERS|neutral|1 of 2
+DLINE|GAMMA|bad|fuel 2.07% - back: sell 0.8%
+DLINE|NET|ok|buy 4.0%
+VOTE|NEXT|ok|PS0 1.0625 fuel
+BOOKCHK|UNCLEAR|
+PLAN|TRIGGER|wait|wait CoB / RBar
+PLAN|STOP|bad|1.0596 est
+PLAN|TARGET|ok|1.0625 PS0 fuel 3.0R est
+SUMMARY|Euro: mixed long (0 of 1 votes). It is at a key level AL 1.0603 + PS 0D / PS 1.0600. If price goes back to the level dealers must sell 23 futures (works against the stop); the level is a gamma fuel. Over the next 15 minutes the dealers net buy 4.0% (with the trade). The next strike of size is PS0 1.0625 (fuel) - toward the target. Trigger: wait CoB / RBar. Stop 1.0596 est. Target 1.0625 PS0 fuel 3.0R est.
+FUELHDR|FUEL for AL 1.0603 + PS 0D / PS 1.0600 Support|2/3 PRIMED|G
+FUELROW|COVER|94.0|19% vol|ok|dealers bought 649 fut in 15 min
+FUELROW|GAMMA|12.7|-6%|ok|short gamma shrinking - dealers closing it
+FUELROW|VANNA|-0.0|IV +0.0|watch|IV barely moving - needs to keep falling
+TRADE|STOP|1.0596 est|W
+TRADE|TARGET|1.0625 PS0 fuel 3.0R est|W
+TRADE|R:R|3.0 est|W
+TRADE|ENTRY|1.0604|W
+TRADE|RECORD|no trigger + no wall + COVER on: 7/24 29%|R
+FLAG|NEWS none|G
+FLAG|DATA 10m|G
+DO|Hold the long. Target 1.0629. Exit if a LEVEL check turns red or COVER drops below 5%
+TRIG|SWEEP|Trapped|0||fuel
+TRIG|TRIGGER|RevBar|0||no edge (re-test)
+TRIG|TRIGGER|RevVol|0||no edge
+TRIG|TRIGGER|RevWave|0||no edge (re-test)
+BOOKLINE|WHOLE BOOK short gamma -222 per 0.0005 pts = FUEL - dealers SELL 23 fut on the way
+GSTR|09:15|1.0613|8.03|-758847.5|-772533.2|-741379.7|-693923.8|-837459.3|-759388.8|-759932.4
+STAGE|3|L|1.0603|1.0599|08:30
+STG|1|1 APPROACH|08:10 -> 08:30 - what dealers will be forced to do at the level
+SR|1|09:15|Speed|S|+3%|Fuel:A|Gamma -748213.0/pt at 1.0620 (push start) -> -770131.9 at the level (+3%): each point closer forces dealers to trade WITH the push - more to buy back on a turn
+SR|1|08:40|Fuel|S|-494|Fuel:A|Dealers SOLD 494 futures 08:05-08:40 = 10.2% of 4,853 traded - stored fuel: bought back if price turns
+SR|1|08:25|Zone|S|short g|Context:B|Put zone 1.0600-1.0600: 1.0600 G1 5,131 puts (-22.8B, 100%) - MenthorQ net GEX -22.8B
+SR|1|08:40|IV in|B|+0.00|Watch:N|Front IV 8.03 -> 8.03% (+0.00 vs noise +-0.00); vanna +0, charm +2 futures
+SR|1|08:33|Tape|N|0.8x v|Light:N|At the level: 6 bars within 0.15 EM traded 3,467v (0.8x their normal) on 1.0x normal range - light - nobody defending yet
+STG|2|2 TURN STARTS|extreme 1.0599 (08:30 bar) + 12 min - why it turned
+SSUM|2|WHY IT TURNED: Ext, Dem.
+SR|2|08:36|Dem|B|1.3x v|Live:G,Medium:Y|Demand bar: 08:33 green +0.00035 on 615v (1.3x normal), range 0.00065 (2.2x), closed 62% up its range
+SR|2|08:33|Ext|B|2.5x v|Live:G,Tape:B|Extreme bar 08:30 red -0.00015 on 1,160v (2.5x normal), range 0.0005 (1.7x), closed 70% up its range
+SR|2|08:33|Exh|N|+0.0005|Tape:B,No:N|No exhaustion: after the 08:12 bar's drop (0.0004 pts close to close on 1415v) the bars before the extreme traded 08:15 756v (normal 456) - 08:18 273v (normal 456) - 08:21 200v (normal 456) - 08:24 770v (normal 456) - 08:27 308v (normal 456); the last push in the 08:30 bar (1160v) got 0.0005 pts fur
+STG|3|3 TURN CONTINUES|the first 15 min after it - is the buying still coming
+SSUM|3|CONTINUES ON: nothing confirmed yet.
+SR|3|08:48|Dem|N|4.0x|Mixed:N|Since the extreme: green bars 2,190v (avg body 0.00) vs red bars 550v (avg body 0.00) - balanced
+TURN|L|LONG at AL+PS 1.06035 - low 08:30 - short gamma - T1 1.0610 - T2 1.0622 - bars 08:24-08:39|08:24|08:36
+RD|{b:Read:} {r:sellers swept AL+PS} to {p:1.05995} and {r:were absorbed}, then a {g:green} bar closed back above {p:1.06035} (08:33) - the long trigger. Dealers are short gamma: they {g:buy into a rally}, so the turn can run. Target {p:1.0610}, then {p:1.0622}. {b:Flip:} a 3-min close back below {p:1.05995} (the sweep low = your stop) hands it to {r:sellers}.
+RDX|L|1.05995|1.06035
+TR|1|08:27|Demand|||08:24 took 1.7x vol and closed off its low - selling absorbed before the low; the 08:30 low bar traded 2.5x vol on 1.7x range, closed near its high - buyers absorbed it.|F|D
+TR|2|08:33|Trapped|||Broke the 07:30 low 1.06055 to 1.05995; the 08:30 bar closed back above at 1.06080 - sellers trapped.|F|D
+SIG|2026-12-31 08:33:00|Tr|B|0|The breakdown under 1.06055 (the 07:30 low) failed: price reached 1.05995 and the 08:30 bar closed back above at 1.06080 - the sellers who broke it were trapped.
+LIVE|OK|IRT|
+MQSTATE|ok
+LEARN|1
