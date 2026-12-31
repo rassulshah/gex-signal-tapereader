@@ -21,7 +21,7 @@ static std::vector<Bg> read(const std::vector<swc::Prim>& P) { std::vector<Bg> o
 static long long swcMsForTest() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0); setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.66.0", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.66.1", std::string("Price Wave ") + swc::VERSION);
     std::vector<R> B; { std::ifstream in("es3m_1230_vap.txt"); std::string ln; while (std::getline(in, ln)) { std::istringstream s(ln); R r; int n = 0; if (!(s >> r.t >> r.o >> r.h >> r.l >> r.c >> r.v >> n)) continue; double p, v; for (int i = 0; i < n && s >> p >> v; ++i) r.vap.push_back(std::make_pair(p, v)); B.push_back(r); } }
     std::map<std::pair<long long, long long>, X> E; { std::ifstream in("es_bg_expect_1230.txt"); long long P, t; X x; while (in >> P >> t >> x.o >> x.h >> x.l >> x.c >> x.poc) E[std::make_pair(P, t)] = x; }
     chk(B.size() == 460 && E.size() == 75, "the fixtures");
@@ -44,7 +44,7 @@ int main() {
         { std::map<long long, double> no; const std::vector<Bg> S3 = read(swc::h30Layout(D, v, no, P)); bool none = S3.size() == G.size(); for (const Bg& g : S3) if (!g.poc.empty()) none = false; chk(none, "no POC known: the candles alone"); } }
     {   // the 4-hour candles start at 5 PM, 9 PM, 1 AM, 5 AM, 9 AM, 1 PM, as an IRT 4-hour chart's
         std::set<int> h; for (size_t i = 1; i < B.size(); ++i) if (swc::h30Key(B[i].t, 180, 14400) != swc::h30Key(B[i - 1].t, 180, 14400)) h.insert((int)(((B[i].t - 180) % 86400) / 3600)); chk(h == std::set<int>({ 21, 1, 5, 9, 13 }), "4-hour starts"); bool same = true; for (const R& r : B) for (long long P : { 1800LL, 3600LL, 14400LL }) if (swc::h30Key(r.t, 180, P) != swc::hrKey(r.t, P)) same = false; chk(same, "the same candles as the Trend chips'"); }
-    chk(swc::C_H30_UP == 0x00092013 && swc::C_H30_DN == 0x002B0E0F && swc::C_H30_WICK == 0x003E4248 && swc::C_H30_POC == 0x00888D94, "the colours of the mockup");
+    chk(swc::C_H30_UP == 0x000E311E && swc::C_H30_DN == 0x00401518 && swc::C_H30_WICK == 0x00555A62 && swc::C_H30_POC == 0x00888D94, "the colours he asked for (2.66.1)");
     {   // (review) a POC on the candle's own high or low, its price a float: the line is there
         swc::Engine G; G.setMarket("CL", 0.01, 180); int miss = 0, all = 0; for (int i = 0; i < 400; ++i) { swc::Bar b; b.t = 1798578000LL + 180 * (i + 1); const float hi = 78.0f + 0.01f * (i % 97) + 0.03f, lo = 78.0f + 0.01f * (i % 97); b.o = lo; b.c = hi; b.h = hi; b.l = lo; b.v = 10; G.addBar(b); }
         swc::View v; v.first = 0; v.last = 399; v.bw = 8; v.X = [](int j) { return 8.0 * j + 4; }; v.Y = [](double px) { return (90.0 - px) * 100.0; }; std::map<long long, double> poc; for (int i = 0; i < 400; i += 20) { double h = 0; for (int j = i; j < i + 20; ++j) h = std::max(h, G.B[(size_t)j].h); poc[swc::h30Key(G.B[(size_t)i].t, 180, 3600)] = std::llround(h / 0.01) * 0.01; } const std::vector<Bg> Q = read(swc::h30Layout(G, v, poc, 3600)); for (const Bg& g : Q) { ++all; if (g.poc.empty()) ++miss; } chk(all == 20 && miss == 0, "a POC at the hour's high: " + std::to_string(miss) + " of " + std::to_string(all) + " without a line"); }
