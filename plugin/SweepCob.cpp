@@ -605,7 +605,7 @@ void SWC_CLASS::h30Fill(SWState& S) {
         const long long k = swc::h30Key(S.E.B[(size_t)i].t, per, S.h30Per); int a = i; while (a > 0 && swc::h30Key(S.E.B[(size_t)a - 1].t, per, S.h30Per) == k) --a;
         const int cnt = i - a + 1; ++buckets;
         std::pair<int, int>& tr = S.h30try[k]; if (tr.first != cnt) tr = std::make_pair(cnt, 0);
-        if (tr.second < 0 || tr.second >= 3) { i = a - 1; continue; }   // read with this many candles (-1) / given up for this candle count
+        if (tr.second < 0 || tr.second >= 30) { i = a - 1; continue; }   /* (2.68.0 review) was 3: given up 10 s after a start, before the ticks of the older days were loaded - those candles had no POC until the next reload; now 2.5 minutes, as barPocFill's 30 */   // read with this many candles (-1) / given up for this candle count
         {   if (reads >= SWC_H30_READS) break;
             std::map<long long, double> acc; bool ok = true; double hi = S.E.B[(size_t)a].h, lo = S.E.B[(size_t)a].l;
             for (int j = a; j <= i && ok; ++j) { ++reads; hi = std::max(hi, S.E.B[(size_t)j].h); lo = std::min(lo, S.E.B[(size_t)j].l);

@@ -2964,6 +2964,7 @@ void DealerProfile::flushLines(const Settings& S)
             if (!lvo.ok) { offUp = up0; offDn = dn0; upBestY = ub0; dnBestY = db0; }   // (review) the older badges come instead: they plan their own markers
             else for (int sd = 1; sd <= 2; ++sd) { OffLvl& o = sd == 1 ? offUp : offDn; std::vector<size_t> q; for (size_t i = 0; i < bgs.size(); ++i) if (lvo.edge[i] == sd && bgs[i].r < rows.size() && !rows[bgs[i].r].chips.empty() && rows[bgs[i].r].px != o.px) q.push_back(i);
                 std::stable_sort(q.begin(), q.end(), [&](size_t x, size_t y) { return sd == 1 ? bgs[x].y > bgs[y].y : bgs[x].y < bgs[y].y; });
+                if (!q.empty()) for (const lvc::Row& R : rows) if (R.px == o.px && !R.chips.empty()) { o.name = lvp::shortName(R.chips.front().text, R.chips.size() > 1); break; }   // (review) the first name keeps its "+" too
                 for (const size_t i : q) { const lvc::Row& R = rows[bgs[i].r]; o.also.push_back(std::make_pair(lvp::shortName(R.chips.front().text, R.chips.size() > 1), R.px)); } }
             cs.lvpWhy = !lfr ? std::string(mqState == "signed-out" ? "MenthorQ signed out" : "grid not fresh") + " (amber, no PS / CR) - " + lvo.why : lvo.why;
             cs.lvpLiqWhy = lvo.liqWhy; if (!lvo.ok && lvo.why == "no strike on screen") { cs.lvpNoGrid = true; cs.lvpLiqWhy = lvo.why; }   // (3.0.2) the older badges are drawn: no room asked for the bars
