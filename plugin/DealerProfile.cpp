@@ -196,7 +196,7 @@ static const bool DP_LVP = true;   // (2.98.0) the Levels Profile (false = the 2
 static const int DP_TOPN = 3; static const double DP_REACH_ATR = 3.0; static const int DP_FAKE_MOVES = 2;   // (2.32.0, Rassul 11:27 CT) the KING + the next 2 = TOP 3 real orders, only within 3 ATR (3-min) of price
 // was (2.31.2) DP_TOPN = 5;   // (2.31.2) "real" = rested 30 s+ (Top10Stable) and re-priced under 2 times in 5 min (king persistence study: re-quoting 2+ = pulled 39% vs 8%)
    // (2.31.2) Rassul 10:03 "top 5 means 5 nodes" - the rows shown (both sides together)
-static const char* DP_VERSION = "3.7.1";   // (3.7.1, Rassul 2026-12-30 10:54 CT "i dont think you are marketing put support right.. see options levels profile") KeyOptLogic 1.7.0: the day's PS / CR within a whole normal day of price, 1.5x or more
+static const char* DP_VERSION = "3.7.2";   // (3.7.2, Rassul 2026-12-31 08:32 CT "the levels should not move from their actual place") LevelsProfLogic 1.8.0: every level badge at its own price. (3.7.1, Rassul 2026-12-30 10:54 CT "i dont think you are marketing put support right.. see options levels profile") KeyOptLogic 1.7.0: the day's PS / CR within a whole normal day of price, 1.5x or more
 // was static const char* DP_VERSION = "3.7.0";   // (3.7.0, Rassul 2026-12-30 07:52 CT "ok this looks good ... then build", 08:00 "liquidity profile on the left of the options profile") room for the Liquidity Column's liquidity profile left of this panel: the lines and the PS / CR shading stop at its bars (LRA_LQF_), the right margin asked for is that much wider (LRA_LQM_)
 // was static const char* DP_VERSION = "3.6.3";   // (3.6.3, Rassul 2026-12-29 19:58 CT on gold 3560, "the left was right  because you cannot have ps so close to the top , so it was cr"; 20:01 "so you are using the exsitin g logic on the left") KeyOptLogic 1.6.3, LevelsProfLogic 1.7.2: no PS close to the top of the last hour, no CR close to the bottom, as the Options column; 3.6.2 was never installed. (3.6.1, 2026-12-29, Rassul 19:02 CT "1 says cr the other says PS , should that also be CR?") KeyOptLogic 1.6.1: a PS / CR goes with the first close beyond it // was "3.6.0";   // (3.6.0, 2026-12-29, Rassul 18:25 CT "add the ratio to the levels also") LevelsProfLogic 1.7.0, KeyOptLogic 1.6.0: every level of the Levels panel shows its strike's ratio, as the PS / CR. (3.5.1, 2026-12-29 17:28 CT) SessPocs.h 1.0.1: an old session's POC (a market not recorded for days) is not the prior session's. (3.5.0, 2026-12-29 15:47 - 15:48 CT "add a line for the piror session and ensure it is in the levels also", "also add the LPoc for the prior session") the prior session's POC / LPoc: named by the session (LnPoc, LnLPoc ...), the POC stays after price came to it, their lines from the session's start (SessPocs.h)
 // was static const char* DP_VERSION = "3.4.1";   // (3.4.1, 2026-12-29 13:42 CT) the PS / CR ratio is always at the badge (LevelsProfLogic 1.6.3); (3.4.0, Rassul 2026-12-29 12:05 CT "for the CR and PS coming from the options levels profile, only have the shaded region gcoming from the right,without all the writing", mockup zones_no_writing; 12:07 "the pullback zone doesn't need to extend to the right , only the options levels profile CR and PS") the day's PS / CR zone is only its shading, on to the right through this panel; the pullback's (the Options Profile's badges) is drawn here too, with a line at its strike, up to the last candle
@@ -545,7 +545,7 @@ public:
     long long ctNowSec();                                                             // (2.32.0) Central wall-clock seconds now (fr::ctAbs)         // (2.29.0) level lines + centred badges + the liquidity column        // (2.28.0) the combined Levels + Liquidity column
     void loadLmt();                              // (2.28.0) lsFlexLevels\LRA-LmtLevels-<MKT>-<spb>.txt (lsLiquidityProfile 0.60.0)
     double atr14();                              // (2.28.0) the chart's 14-candle ATR (the row merge tolerance)
-    struct OffLvl { bool have = false; std::string name; double px = 0, dist = 0; };
+    struct OffLvl { bool have = false; std::string name; double px = 0, dist = 0; std::vector<std::pair<std::string, double> > also; };   // (3.7.2) also: the other levels behind the panel's header, the nearest first
     OffLvl offUp, offDn; double lastPxLv = 0;  // (2.28.0) the nearest level above / below the screen, this draw
     OffLvl offWk;   // (2.39.0) the WEEKLY POC off screen: always its own marker "Weekly POC 7,690.00  (-42.0)" at the column's top / bottom edge
     short rightEdge(const RCT& pane);
@@ -2485,6 +2485,10 @@ void DealerProfile::flushLines(const Settings& S)
         if (!o.have) return;
         std::string t = std::string(up ? "^ " : "v ") + lvc::offText(o.name, dpaudit::priceText(mkt, o.px), o.dist, dec);
         if (textW(t.c_str(), sf, false) > kW - 8) t = std::string(up ? "^ " : "v ") + o.name + " " + dpaudit::priceText(mkt, o.px);
+        if (!o.also.empty()) {   // (3.7.2, review) more than one level behind the header: all of them, with the prices when they fit, else the names, else as many as fit and "+"
+            const std::string a = up ? "^ " : "v ", sep = " \xB7 ", n0 = lvp::shortName(o.name, false); const int room = kW - 8; std::string w = a + n0 + " " + dpaudit::priceText(mkt, o.px), m = a + n0; for (const auto& q : o.also) { w += sep + q.first + " " + dpaudit::priceText(mkt, q.second); m += sep + q.first; }
+            t = w; if (textW(t.c_str(), sf, false) > room) t = m;
+            for (size_t k = o.also.size(); k > 0 && textW(t.c_str(), sf, false) > room; --k) { t = a + n0; for (size_t i = 0; i + 1 < k; ++i) t += sep + o.also[i].first; t += "+"; } }
         textLJ((short)(kL + 4), (short)yc, t.c_str(), C_GREYC, sf, false);
     };
     // the levels: key / volume only (gamma off)
@@ -2940,18 +2944,27 @@ void DealerProfile::flushLines(const Settings& S)
             for (size_t i = 0; i < bgs.size(); ++i) { const BG& g = bgs[i]; if (g.r >= rows.size() || rows[g.r].chips.empty()) continue;
                 const lvc::Row& R = rows[g.r]; lvp::Lvl& x = lv[i]; x.name = lvp::shortName(R.chips.front().text, R.chips.size() > 1); x.px = R.px; x.key = R.chips.front().fam == lvc::KEY;
                 if (g.r < kOk.size() && kOk[g.r] && g.r < kch.size() && kch[g.r].on) { const kol::Chip& c = kch[g.r]; x.chip = true; x.chipK = c.k; } }
-            lvp::In li; li.G = &kog; li.off = (double)off; li.last = lastPx; li.L = kL; li.R = kR; li.top = kTop0; li.bot = kBot0; li.fs = 10; li.kf = kf; li.bh = bh; li.dec = dec; li.maxPush = kPush;
+            lvp::In li; li.G = &kog; li.off = (double)off; li.last = lastPx; li.L = kL; li.R = kR; li.top = kTop0; li.bot = kBot0; li.fs = 10; li.kf = kf; li.bh = bh; li.dec = dec;
             li.ps = kWalls.ps.c; li.cr = kWalls.cr.c; li.psName = kPsName; li.crName = kCrName; if (lfr) { li.typP = kWalls.typP; li.typC = kWalls.typC; } li.close1 = kClose1; li.hTop = kTop; li.hBot = kBot; li.endAtr = atr14(); li.leftPs = kLeftPs; li.leftCr = kLeftCr;   /* (3.6.0) the ratio at every level */   // (2.99.0) the one PS / CR, named in the read on top
             li.stale = !lfr;   // (review 1.4) a grid that is not fresh keeps the profile (amber dot, its time; no PS / CR - KeyOptLogic gave none)
             {   const long long sod = kog.key % 86400; const int hh = (int)(sod / 3600), mm = (int)((sod % 3600) / 60); char tb[16];
                 std::snprintf(tb, sizeof tb, "%d:%02d %s", (hh + 11) % 12 + 1, mm, hh < 12 ? "AM" : "PM"); li.gridTime = tb; }
             const bool wkUp = offWk.have && offWk.dist >= 0, wkDn = offWk.have && offWk.dist < 0;
-            li.upRows = (offUp.have ? 1 : 0) + (wkUp ? 1 : 0); li.dnRows = (offDn.have ? 1 : 0) + (wkDn ? 1 : 0);
             li.rest = &cs.rest;   // (3.0.0)
             li.zones = dayZones;   // (3.3.0, 3.4.0) only the day's go through the panel
             li.atr = bandPts > 0 ? bandPts / lvp::BAND_ATR : atr14();   // (3.3.1, Rassul 11:28 CT "use ATR instead so i know how many atr the support and resistance is from price") the band's ATR 13; without it the chart's own
-            lvo = lvp::layout(li, lv, [&](double px) { PNT pp; pp.set((int)nb - 1, (float)px); return (int)pp.v; },
-                              [&](const std::string& t, int pt, bool bold) { return textW(t.c_str(), pt, bold); });
+            const OffLvl up0 = offUp, dn0 = offDn; const int ub0 = upBestY, db0 = dnBestY;
+            for (int pass = 0; pass < 4; ++pass) {   // (3.7.2) a level whose own price is behind the header goes to the edge marker; its row can put one more behind
+                li.upRows = (offUp.have ? 1 : 0) + (wkUp ? 1 : 0); li.dnRows = (offDn.have ? 1 : 0) + (wkDn ? 1 : 0);
+                lvo = lvp::layout(li, lv, [&](double px) { PNT pp; pp.set((int)nb - 1, (float)px); return (int)pp.v; },
+                                  [&](const std::string& t, int pt, bool bold) { return textW(t.c_str(), pt, bold); });
+                if (!lvo.ok || !lvo.edges) break;
+                const bool u0 = offUp.have, d0 = offDn.have; for (size_t i = 0; i < bgs.size(); ++i) if (lvo.edge[i] && bgs[i].r < rows.size()) rowOff(bgs[i].r, lvo.edge[i] == 1, bgs[i].y);
+                if (offUp.have == u0 && offDn.have == d0) break; }
+            if (!lvo.ok) { offUp = up0; offDn = dn0; upBestY = ub0; dnBestY = db0; }   // (review) the older badges come instead: they plan their own markers
+            else for (int sd = 1; sd <= 2; ++sd) { OffLvl& o = sd == 1 ? offUp : offDn; std::vector<size_t> q; for (size_t i = 0; i < bgs.size(); ++i) if (lvo.edge[i] == sd && bgs[i].r < rows.size() && !rows[bgs[i].r].chips.empty() && rows[bgs[i].r].px != o.px) q.push_back(i);
+                std::stable_sort(q.begin(), q.end(), [&](size_t x, size_t y) { return sd == 1 ? bgs[x].y > bgs[y].y : bgs[x].y < bgs[y].y; });
+                for (const size_t i : q) { const lvc::Row& R = rows[bgs[i].r]; o.also.push_back(std::make_pair(lvp::shortName(R.chips.front().text, R.chips.size() > 1), R.px)); } }
             cs.lvpWhy = !lfr ? std::string(mqState == "signed-out" ? "MenthorQ signed out" : "grid not fresh") + " (amber, no PS / CR) - " + lvo.why : lvo.why;
             cs.lvpLiqWhy = lvo.liqWhy; if (!lvo.ok && lvo.why == "no strike on screen") { cs.lvpNoGrid = true; cs.lvpLiqWhy = lvo.why; }   // (3.0.2) the older badges are drawn: no room asked for the bars
             if (lvo.ok) {
@@ -2967,6 +2980,7 @@ void DealerProfile::flushLines(const Settings& S)
                 cs.keysTop = lvo.bandTop; cs.keysBot = lvo.bandBot;
                 for (size_t i = 0; i < bgs.size(); ++i) { BG& g = bgs[i]; const lvp::Pos& q = lvo.pos[i]; g.on = q.on; g.two = false; g.tx = q.tickX; g.mg = q.merged; g.pl = q.plus;
                     if (q.on) { g.yb = q.y; g.l = q.x; g.w = q.w; if (!q.merged) placed.push_back(bp::mk(q.x, q.y - bh / 2 - 1, q.x + q.w, q.y + bh / 2 + 1)); if (q.moved || std::abs(q.y - g.y) > 1) ++cs.keysMoved; }
+                    else if (lvo.edge[i]) { g.on = g.mg = true; g.yb = g.y; g.l = g.tx = kL + 1; g.w = 0; }   // (3.7.2) behind the header: its line on the chart stays, no badge and no tick
                     else ++cs.badgesDropped; }
             }
         }
@@ -3966,6 +3980,6 @@ extern "C" cppExtension *CreateExtension(void)
 #else
     p->setDescription("LRA Dealer Profile: what dealers must trade at each strike. The guide is below the settings.");
 #endif
-    p->setVersion("3.7.1");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
+    p->setVersion("3.7.2");   // = DP_VERSION (gex-build reads this literal; test_dealerprofile_2110 checks they match)
     return p;
 }

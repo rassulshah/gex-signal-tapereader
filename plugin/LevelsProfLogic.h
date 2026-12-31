@@ -21,11 +21,9 @@
 //   tags     (1.4.0: of every strike of the grid) mOI on the strike with the most open interest on each side (puts below price, calls above), mV the same for today's volume, both on
 //            one strike = mV over OI; line 2: mG on the strike with the biggest net
 //            GEX (max gamma). (V>OI until 2026-12-22: true on nearly every strike with 0DTE volume)
-//   names    each key level sits on ONE strike row: its PS / CR strike when it has one (KeyOptLogic), else the nearest strike (a tie goes to
-//            the strike with more interest on the level's side); the PS / CR owner first, then the nearest to the strike, then the higher.
-//            Name badges never overlap: one that would is moved down (the host's tick links it to its true price). (1.4.0) at most two per strike, one over the other.
-//   fallback the host keeps the 2.97.0 badge column when this returns !ok: no grid, no price, a column under MIN_W, no room, or no strike
-//            on screen (zoomed in between two strikes)
+//   names    (1.8.0) each key level at its OWN price (was: on the nearest strike's row). Two at one price stand one over the other, half a badge up and down at most; more = the "+" of the nearest badge.
+//            One behind the header or the edge markers: named by the host's edge marker. Its strike's ratio stays on the strike's row
+//   fallback the host keeps the 2.97.0 badge column when this returns !ok: no grid, no price, a column under MIN_W, no room. (1.8.0) no strike on the screen (zoomed in between two) = the panel with the levels and no bars
 //   density  as the Options Profile: rows under 26 px apart = no ratio under the badge and one tag; under 14 px = text only on rows that
 //            carry a level, a PS / CR or mOI
 //   liquidity (1.3.0) Rest (LRA_LQR_, the Liquidity column's record): each big order resting goes to its nearest level - a strike or a key level at its true price -
@@ -45,7 +43,8 @@
 
 namespace lvp {
 
-static const char* const VERSION = "1.7.2";   // 1.7.2 (2026-12-29 19:58 CT, Rassul "you cannot have ps so close to the top , so it was cr"): the ratio beside a level close to the top of the last hour is its calls', close to the bottom its puts' (kol::endSide). 1.7.0 (2026-12-29, Rassul 18:25 CT on his gold chart "add the ratio to the levels also"): the strike's ratio beside every level, where the PS / CR has its badge - the same number as the Options Profile's: puts at / under price, calls over it, against the average strike; bold in its colour from 2.0x, else grey
+static const char* const VERSION = "1.8.0";   // 1.8.0 (2026-12-31, Rassul 08:32 CT, LonHI circled on his copper chart, "the levels should not move from their actual place"): every level name at its own price; behind the header = the edge marker names it
+// was static const char* const VERSION = "1.7.2";   // 1.7.2 (2026-12-29 19:58 CT, Rassul "you cannot have ps so close to the top , so it was cr"): the ratio beside a level close to the top of the last hour is its calls', close to the bottom its puts' (kol::endSide). 1.7.0 (2026-12-29, Rassul 18:25 CT on his gold chart "add the ratio to the levels also"): the strike's ratio beside every level, where the PS / CR has its badge - the same number as the Options Profile's: puts at / under price, calls over it, against the average strike; bold in its colour from 2.0x, else grey
 // was static const char* const VERSION = "1.6.4";   // 1.6.4 (2026-12-29 15:47 CT): the prior session's POC / LPoc by the session's name
 // was static const char* const VERSION = "1.6.3";   // 1.6.3 (2026-12-29, Rassul 13:42 CT on his NQ chart "i dont see ratios for some of the PS and CR") the ratio is always at the badge, tight rows too: under it, over it when the other badge or a tag stands there; 1.6.2 (2026-12-29, Rassul 12:05 CT "for the CR and PS coming from the options levels profile, only have the shaded region gcoming from the right,without all the writing"): the band without its line
 // was static const char* const VERSION = "1.6.1";   // 1.6.1 (2026-12-29, Rassul 11:28 CT "use ATR instead so i know how many atr the support and resistance is from price", the "7.0 pts" circled): In.atr - the read on top says "1.6 ATR"
@@ -117,11 +116,10 @@ struct In {
     double hTop = std::nan(""), hBot = std::nan(""), leftPs = std::nan(""), leftCr = std::nan(""), endAtr = 0;   // (1.7.2) endAtr: the ATR kol::walls used; leftPs / leftCr = the Options column's PS / CR; the last hour's high / low (chart prices)
     double atr = 0;                 // (1.6.1) the 3-minute ATR in points: the distance of the PS / CR in the read on top (0 = not known: in points)
     std::vector<Zone> zones;        // (1.6.0; 1.6.2: a list) the PS / CR zones that go through the column (the day's)
-    int maxPush = 1000000;          // (review 1.3) a name moved further than this from its row is merged into the badge above it ("+")
 };
 struct Out {
     bool ok = false; std::string why;
-    std::vector<Item> items; std::vector<Pos> pos;
+    std::vector<Item> items; std::vector<Pos> pos; std::vector<char> edge; int edges = 0;   // (1.8.0) edge: a level whose own price is behind the header / the edge markers (1 above, 2 below): no badge, the host's edge marker names it
     int rows = 0, rowsText = 0, hidden = 0, moved = 0, ps = 0, cr = 0, voi = 0, moi = 0, mv = 0, mg = 0, namesCut = 0;
     int bandTop = 0, bandBot = 0, upY = 0, dnY = 0; double mx = 0; int gap = 0;
     std::string liqWhy;   // (1.3.2) why no liquidity bar can be drawn
@@ -201,7 +199,7 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
     for (const Zone& z : in.zones) {   // (1.6.0) the zones go on through the column to its right edge; the rows stand on them. (1.6.2) only the shading: no line at the strike
         int t = 0, b = 0, ys = 0; if (bandY(z.k, z.pts, z.ps, yOf, o.bandTop, o.bandBot, t, b, ys)) { add(3, in.L + 1, t, in.R, b, 0, z.ps ? C_ZONE_PUT : C_ZONE_CALL, false, in.fs, 0, ""); ++o.bands; } }
     std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.y < b.y; });   // top first
-    if (rows.empty()) { o.why = "no strike on screen"; o.items.clear(); return o; }   // (zoomed in between two strikes) the host keeps the 2.97.0 badges
+    // (1.8.0) zoomed in between two strikes: the panel stays, with the levels at their prices and no bars. Was: "no strike on screen", the host's 2.97.0 badges, which push one another away from their lines
     int gap = 1000; for (size_t i = 1; i < rows.size(); ++i) gap = std::min(gap, std::abs(rows[i].y - rows[i - 1].y));
     o.gap = gap;
     const int h = std::max(2, std::min(BAR_H, gap / 2 - 1));
@@ -218,9 +216,11 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
     // each level -> its strike row
     double step = 0; for (size_t i = 1; i < n; ++i) { const double d = G.k[i] - G.k[i - 1]; if (d > 0 && (step <= 0 || d < step)) step = d; }
     const double eps = step > 0 ? step * 1e-6 : 1e-9;
-    std::vector<long> rowOf(lv.size(), -1);
+    std::vector<long> rowOf(lv.size(), -1);   // (1.8.0) the strike whose ratio and orders a level takes; its name stands at its own price (lvY)
+    static const int NOY = -2147483647; std::vector<int> lvY(lv.size(), NOY); o.edge.assign(lv.size(), 0);
     for (size_t L = 0; L < lv.size(); ++L) {
         const Lvl& x = lv[L]; if (!std::isfinite(x.px)) continue;
+        lvY[L] = yOf(x.px); if (lvY[L] < o.bandTop || lvY[L] > o.bandBot) { o.edge[L] = lvY[L] < o.bandTop ? 1 : 2; ++o.edges; continue; }
         long best = -1;
         if (x.chip && std::isfinite(x.chipK)) for (size_t j = 0; j < rows.size(); ++j) if (std::fabs(G.k[rows[j].i] - x.chipK) <= eps) { best = (long)j; break; }
         if (best < 0) {
@@ -229,25 +229,13 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
                 if (best < 0) { best = (long)j; continue; }
                 const double d = std::fabs(G.k[rows[j].i] - m), db = std::fabs(G.k[rows[(size_t)best].i] - m);
                 const double ij = ps ? rows[j].putI : rows[j].callI, ib = ps ? rows[(size_t)best].putI : rows[(size_t)best].callI;
-                if (d < db - eps || (std::fabs(d - db) <= eps && ij > ib)) best = (long)j; } }
+                if (d < db - eps || (std::fabs(d - db) <= eps && ij > ib)) best = (long)j; }
+            if (best >= 0) { double nk = 1e300; for (const double k : G.k) nk = std::min(nk, std::fabs(k - m)); const double hs = 0.5 * kol::usualStep(G.k) + eps; if (std::fabs(G.k[rows[(size_t)best].i] - m) > nk + eps || m > G.k.back() + hs || m < G.k.front() - hs) best = -1; } }   // (1.8.0) its own strike has no row (under the header) or the grid ends before it: no other strike's ratio beside it
         rowOf[L] = best;
     }
-    // per row: the PS / CR (its owner) and the names in order
-    std::vector<long> chipOf(rows.size(), -1); std::vector<std::vector<size_t> > names(rows.size());
-    for (size_t L = 0; L < lv.size(); ++L) { if (rowOf[L] < 0) continue; const size_t j = (size_t)rowOf[L]; names[j].push_back(L);
-        if (lv[L].chip && chipOf[j] < 0 && std::isfinite(lv[L].chipK) && std::fabs(G.k[rows[j].i] - lv[L].chipK) <= eps) chipOf[j] = (long)L; }
+    std::vector<std::vector<size_t> > names(rows.size()); for (size_t L = 0; L < lv.size(); ++L) if (rowOf[L] >= 0) names[(size_t)rowOf[L]].push_back(L);   // the levels at each strike
     std::vector<const kol::Chip*> wallOf(rows.size(), nullptr);   // (1.1.0) the PS / CR strike's row
     for (size_t j = 0; j < rows.size(); ++j) { if (in.ps.on && std::fabs(G.k[rows[j].i] - in.ps.k) <= eps) wallOf[j] = &in.ps; else if (in.cr.on && std::fabs(G.k[rows[j].i] - in.cr.k) <= eps) wallOf[j] = &in.cr; }
-    for (size_t j = 0; j < rows.size(); ++j) {
-        const double kp = G.k[rows[j].i] + in.off; const long ow = chipOf[j];
-        bool ses = false; for (const size_t L : names[j]) if (classOf(lv[L]) == 1) ses = true;
-        const auto cls = [&](size_t L) { const int c = classOf(lv[L]); return c == 2 && !ses ? 0 : c; };   // Open and the prior hour step back only for a VPoc / LPoc on the same strike
-        std::stable_sort(names[j].begin(), names[j].end(), [&](size_t a, size_t b) {
-            if ((long)a == ow || (long)b == ow) return (long)a == ow && (long)b != ow;
-            { const int ca = cls(a), cb = cls(b); if (ca != cb) return ca < cb; }   // (1.5.0) was: if (lv[a].key != lv[b].key) return lv[a].key; (review 1.1) the key levels before the gamma / volume outlines
-            const double da = std::fabs(lv[a].px - kp), db = std::fabs(lv[b].px - kp);
-            if (std::fabs(da - db) > 1e-9) return da < db;
-            return lv[a].px > lv[b].px; }); }
     // (1.3.0) the liquidity of every strike of the grid (on screen or not: the normal level does not change with the zoom)
     std::vector<long long> lots(n, 0); std::vector<char> ln(n, 0); std::vector<Rest::O> lone, top(n); double norm = 0; const bool liqOn = in.rest && in.rest->on;
     if (liqOn && in.rest->t > 0 && in.rest->atr > 0) {
@@ -340,32 +328,32 @@ Out layout(const In& in, const std::vector<Lvl>& lv, Y yOf, TW tw)
             const int w2 = std::max(3, std::min(xe - x0, (int)std::lround(24.0 * (double)b.n / (double)o.liqMax))); q = Box4{ xe - w2, b.y - 3, xe, b.y + 3 };
             if (xe - w2 >= x0 && clear(q)) { add(0, q.l, q.t, q.r, q.b, C_LIQ, C_LIQ, false, in.fs, 0, ""); ++o.liq; o.liqOwn += b.own; put.push_back(q); }
             ++o.liqHid; } }
-    // the names: on their row, never overlapping, NEVER dropped (review 1.1): a name that does not fit goes into the last badge's "+" (as
-    // "ONL+" in 2.96.0) - its line, tick and record stay; a row that would move more than maxPush below itself (review 1.3) or past the band
-    // joins the badge above it the same way
-    const int nL = in.L + 4, nR = xP - 4, plusW = tw("+", in.kf, true); int prevB = -1000000; long lastL = -1;
-    auto mergeInto = [&](size_t L, long into) { const Pos& q = o.pos[(size_t)into]; Pos& p = o.pos[L]; p = q; p.merged = true; p.plus = false; p.moved = true;
-        Pos& d = o.pos[(size_t)into]; if (!d.plus) { d.plus = true; if (lv[(size_t)into].name.empty() || lv[(size_t)into].name.back() != '+') d.w += plusW; }
-        if (d.x + d.w > nR) { d.w = std::max(0, nR - d.x); }
-        ++o.namesCut; };
-    // (1.4.0) at most two names per strike, one over the other (the higher price on top); more = the second one's "+". No room for two = one, "+"
-    for (size_t j = 0; j < rows.size(); ++j) {
-        if (names[j].empty()) continue;
-        const int y = rows[j].y; int nextY = 1000000; for (size_t q = j + 1; q < rows.size(); ++q) if (!names[q].empty()) { nextY = rows[q].y; break; }
-        if (names[j].size() > 1 && y - in.bh >= o.bandTop && y + in.bh <= o.bandBot && y - in.bh >= prevB + 1 && nextY - y >= in.bh + in.bh / 2 + 1) {
-            const size_t a = names[j][0], b = names[j][1];
-            const size_t first = lv[a].px >= lv[b].px ? a : b, second = first == a ? b : a;
-            for (int z = 0; z < 2; ++z) { const size_t L = z ? second : first; Pos& p = o.pos[L]; p.on = true; p.x = nL; p.y = z ? y + in.bh / 2 : y - in.bh / 2; p.w = std::min(tw(lv[L].name, in.kf, true) + 8, nR - nL); p.row = (int)j; p.tickX = nL; }
-            for (size_t q = 2; q < names[j].size(); ++q) mergeInto(names[j][q], (long)second);
-            lastL = (long)second; prevB = y + in.bh; continue; }
-        int t = y - in.bh / 2; bool mv = false;
-        if (t < prevB + 1) { t = prevB + 1; mv = true; }
-        if (lastL >= 0 && (t + in.bh > o.bandBot || t - (y - in.bh / 2) > in.maxPush)) { for (size_t L : names[j]) mergeInto(L, lastL); continue; }
-        if (t + in.bh > o.bandBot) { for (size_t L : names[j]) { (void)L; ++o.hidden; } continue; }   // the first row cannot fit at all
-        const size_t L = names[j][0]; Pos& p = o.pos[L]; p.on = true; p.x = nL; p.y = t + in.bh / 2; p.w = std::min(tw(lv[L].name, in.kf, true) + 8, nR - nL); p.row = (int)j; p.moved = mv; p.tickX = nL; if (mv) ++o.moved; lastL = (long)L;
-        for (size_t q = 1; q < names[j].size(); ++q) mergeInto(names[j][q], (long)L);
-        prevB = t + in.bh;
-    }
+    // (1.8.0, Rassul 2026-12-31 08:32 CT on his copper chart "the levels should not move from their actual place") THE NAMES: each at its own price, not on a strike's row. A badge shifts by half its height at most, so it
+    // always stands on its own line: two at one price stand one over the other (his 12-26 rule). One with no such room goes into the "+" of the nearest badge: which one stays = the one that names the PS / CR, its class
+    // (classOf), the nearer to price, the higher. One behind the header or an edge marker (in.edge) has no badge here: the host names it at the edge
+    const int nL = in.L + 4, nR = xP - 4, plusW = tw("+", in.kf, true), D = (in.bh + 1) / 2;
+    std::vector<size_t> ord; for (size_t L = 0; L < lv.size(); ++L) if (lvY[L] != NOY) { if (o.edge[L]) continue; ord.push_back(L); }
+    std::vector<int> cl(lv.size(), 0); for (const size_t L : ord) { cl[L] = classOf(lv[L]); if (cl[L] == 2) { cl[L] = 0; for (const size_t q : ord) if (classOf(lv[q]) == 1 && std::abs(lvY[q] - lvY[L]) < 2 * in.bh) cl[L] = 2; } }   // Open and the prior hour step back only for a VPoc / LPoc next to them
+    std::stable_sort(ord.begin(), ord.end(), [&](size_t a, size_t b) { if (lv[a].chip != lv[b].chip) return lv[a].chip; if (cl[a] != cl[b]) return cl[a] < cl[b];
+        const double da = std::fabs(lv[a].px - in.last), db = std::fabs(lv[b].px - in.last); if (std::fabs(da - db) > 1e-9) return da < db; return lv[a].px > lv[b].px; });
+    std::vector<size_t> kept, out; std::vector<int> lo, hi;
+    const auto fits = [&](const std::vector<size_t>& v) { const int n2 = (int)v.size(); lo.assign(v.size(), 0); hi.assign(v.size(), 0);
+        for (int q = 0; q < n2; ++q) { lo[q] = std::max(lvY[v[q]] - D, o.bandTop + in.bh / 2); if (q) lo[q] = std::max(lo[q], lo[q - 1] + in.bh); }
+        for (int q = n2 - 1; q >= 0; --q) { hi[q] = std::min(lvY[v[q]] + D, o.bandBot - in.bh / 2); if (q + 1 < n2) hi[q] = std::min(hi[q], hi[q + 1] - in.bh); if (hi[q] < lo[q]) return false; }
+        return true; };
+    for (const size_t L : ord) { std::vector<size_t> v = kept; size_t at = 0; while (at < v.size() && (lvY[v[at]] < lvY[L] || (lvY[v[at]] == lvY[L] && lv[v[at]].px >= lv[L].px))) ++at; v.insert(v.begin() + (long)at, L); if (fits(v)) kept.swap(v); else out.push_back(L); }
+    if (fits(kept) && !kept.empty()) {   // as near to their prices as they can stand together (least squares), inside their limits
+        std::vector<std::pair<double, int> > bl; for (size_t q = 0; q < kept.size(); ++q) { bl.push_back(std::make_pair((double)(lvY[kept[q]] - (int)q * in.bh), 1));
+            while (bl.size() > 1 && bl[bl.size() - 2].first > bl.back().first) { const std::pair<double, int> z = bl.back(); bl.pop_back(); std::pair<double, int>& y = bl.back(); y.first = (y.first * y.second + z.first * z.second) / (y.second + z.second); y.second += z.second; } }
+        size_t q = 0; for (const std::pair<double, int>& b : bl) for (int c = 0; c < b.second; ++c, ++q) { const size_t L = kept[q]; Pos& p = o.pos[L]; p.on = true; p.x = nL; p.tickX = nL; p.y = std::max(lo[q], std::min(hi[q], (int)std::lround(b.first) + (int)q * in.bh));
+            p.w = std::min(tw(lv[L].name, in.kf, true) + 12, nR - nL);   // (1.8.0) was + 8: IRT draws the text about 4 px further right, "LonHI" stood on the badge's edge
+            p.row = (int)rowOf[L]; p.moved = std::abs(p.y - lvY[L]) > 1; o.moved += p.moved; } }
+    for (const size_t L : out) { long into = -1; for (const size_t q : kept) if (into < 0 || std::abs(o.pos[q].y - lvY[L]) < std::abs(o.pos[(size_t)into].y - lvY[L])) into = (long)q;
+        if (into < 0) { ++o.hidden; continue; }
+        Pos& d = o.pos[(size_t)into]; Pos& p = o.pos[L]; p = d; p.merged = true; p.plus = false; p.moved = true; p.row = (int)rowOf[L];
+        if (!d.plus) { d.plus = true; if (lv[(size_t)into].name.empty() || lv[(size_t)into].name.back() != '+') d.w += plusW; }
+        if (d.x + d.w > nR) d.w = std::max(0, nR - d.x);
+        ++o.namesCut; }
     o.ok = true; o.why = "ok";
     return o;
 }
