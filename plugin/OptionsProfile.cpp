@@ -122,7 +122,8 @@
 #ifndef OPF_RITHMIC
 #define OPF_RITHMIC 0   // (2.5.0, Rassul 2026-12-22 09:37 CT) 1 = the read from the Rithmic options stream + the IRT options feed (the tests; kept, off)
 #endif
-#define OPF_VERSION "3.25.0"   // (3.25.0, Rassul 2026-12-29 19:58 CT on gold 3560, "the left was right  because you cannot have ps so close to the top , so it was cr"; 20:01 "so you are using the exsitin g logic on the left") OptLeftLogic 1.15.0 = the logic of 3.23.2 again; 3.24.0 was never installed // (3.23.2, 2026-12-29 13:42 CT) the PS / CR ratio is always there (OptLeftLogic 1.13.2); (3.23.1, 2026-12-29, the independent reviews Rassul asked for 13:06 CT) no flicker of a strike's side while price sits on it; NQ: the ratios, dots and strike numbers row by row
+#define OPF_VERSION "3.26.0"   // (3.26.0, Rassul 2026-12-31 06:58 CT "also remove the signal column") no Signal column (OPF_SIGCOL 0; 1 = 3.21.0 - 3.25.0, its tests build with it); the Buy / Sell badges on the candles stay
+// was #define OPF_VERSION "3.25.0"   // (3.25.0, Rassul 2026-12-29 19:58 CT on gold 3560, "the left was right  because you cannot have ps so close to the top , so it was cr"; 20:01 "so you are using the exsitin g logic on the left") OptLeftLogic 1.15.0 = the logic of 3.23.2 again; 3.24.0 was never installed // (3.23.2, 2026-12-29 13:42 CT) the PS / CR ratio is always there (OptLeftLogic 1.13.2); (3.23.1, 2026-12-29, the independent reviews Rassul asked for 13:06 CT) no flicker of a strike's side while price sits on it; NQ: the ratios, dots and strike numbers row by row
 // was #define OPF_VERSION "3.23.0"   // (3.23.0, Rassul 2026-12-29 13:02 CT "ok but it thinkj a ratio would also help") the Net GEX column (OptGexLogic 1.7.0): "GEX" + the total of the strikes near price in the title; a strike of 2.0x the average or more has its ratio under its amount
 // was #define OPF_VERSION "3.22.0"   // (3.22.0, Rassul 2026-12-29 12:19 - 12:49 CT, mockup big_strike_selling) every strike has the ratio the PS / CR badges have (its puts at / under price, its calls over it, against the average strike of that side): gray, bold green / red from 2.0x; a dot where options are sold (the Day column's strikes, OptWriteLogic 3.7.0): green = puts, red = calls
 // was #define OPF_VERSION "3.21.1"   // (3.21.1, 2026-12-29, the review) a chart too narrow for the columns: their rectangles leave the board; a Signal badge goes on time without a price change
@@ -409,6 +410,9 @@ static void owMemSave(const std::string& mkt, long long now)   // at most every 
 {
     const auto it = owMemAll().find(mkt); if (it == owMemAll().end() || !it->second.dirty || (now - it->second.ms < 20000 && now >= it->second.ms)) return; it->second.ms = now; if (opfWriteAtomic(owMemPath(mkt), owl::memText(it->second.m, mkt))) it->second.dirty = false;
 }
+#ifndef OPF_SIGCOL
+#define OPF_SIGCOL 0   // (3.26.0) 1 = the Signal column of 3.21.0 - 3.25.0
+#endif
 #ifndef OPF_SHOW_DAY
 #define OPF_SHOW_DAY 0   // (3.20.0) 1 = the Day column of 3.4.0 - 3.19.0 (its tests build with it)
 #endif
@@ -818,7 +822,7 @@ void OptionsProfile::status(OPState& S, long long nowMs)
       << "OFFSET," << S.off << (S.offOk ? std::string() : " (refused: " + S.offWhy + ")") << "\n"
       << "WAVE," << S.ctx.src << ",extreme bar " << S.iExt << ",since " << (S.tExt > 0 ? olp::clock12(S.tExt) : std::string("-")) << ",ATR " << S.atr << ",price " << S.px << "\n"
       << "OUT," << olp::statusText(S.out, dec) << "\n"
-      << "SIGNAL_COLUMN," << (S.sig.on ? S.wDraw : std::string("no Price Wave on the chart")) << "," << [&]() { std::string v; for (const owl::Sig& g : S.sigs) v += (v.empty() ? "" : " / ") + owl::sigText(g) + " " + g.nm; return v.empty() ? std::string("-") : v; }() << "\n"   // (3.21.0)
+      << "SIGNAL_COLUMN," << (S.sig.on ? S.wDraw : std::string(OPF_SIGCOL ? "no Price Wave on the chart" : "off (removed)")) << "," << [&]() { std::string v; for (const owl::Sig& g : S.sigs) v += (v.empty() ? "" : " / ") + owl::sigText(g) + " " + g.nm; return v.empty() ? std::string("-") : v; }() << "\n"   // (3.21.0)
       << "WRITE," << owl::VERSION << "," << (S.wOn ? "on" : "off") << "," << S.wWhy << "," << (S.wOn && S.wr.s.size() == S.out.rows.size() ? owl::statusText(S.wr, S.out, S.px, S.adr, S.wl, S.wDraw == "ok" ? &S.wRow : nullptr) : std::string("-")) << ",trades " << (S.W ? S.W->state + " " + S.W->und + " " + (S.W->seen > 0 ? rfl::clock12(S.W->seen) : std::string("-")) + ", minutes " + std::to_string(S.W->m.size()) : std::string("not used")) << ",column " << S.wDraw << " " << S.wL << "," << S.wT << "\n"
       << [&]() { S.gNear = ogx::nearOf(S.G, S.off, S.px, S.D.em > 0 ? (double)S.D.em : 0.0); return ""; }()   // (3.23.1) of the reading this line shows
       << "GEX," << ogx::VERSION << "," << (S.gOn ? "on" : "off") << "," << S.gWhy << "," << ogx::statusText(S.G, false, &S.gNear) << ",column " << S.gDraw << ",pane " << S.gW << " px\n"
@@ -942,7 +946,7 @@ int OptionsProfile::draw(void) { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
         if (S->feedOwner && (now - S->feedMs > S->feedGapMs + 600 || now < S->feedMs)) { try { feedTick(*S); } catch (...) {} }   // (2.4.0) no ticks: the feed goes on (with the timer)
         if (now - S->streamMs > 2000 || now < S->streamMs) { try { stream(*S, now); } catch (...) {} }   // (review) no ticks = no calc: the read must not freeze on "Ready"
 #endif
-        {   std::string v; S->sig = !S->sym.empty() && bb::bbGet(bb::key("LRA_BSG_", S->sym, S->spb, S->chart), v) ? owl::decSig(v, now) : owl::Sig(); S->sigs.clear();   // (3.21.0) Price Wave is on this chart = the column stands
+        {   std::string v; S->sig = OPF_SIGCOL && !S->sym.empty() && bb::bbGet(bb::key("LRA_BSG_", S->sym, S->spb, S->chart), v) ? owl::decSig(v, now) : owl::Sig(); S->sigs.clear();   // (3.21.0) Price Wave is on this chart = the column stands
             if (S->sig.on) S->sigs = owl::sigList([](const std::string& m) { std::string q; return bb::bbGet("LRA_BSA_" + m, q) ? q : std::string(); }, now); }   // the newest Buy / Sell of every market
         // (3.8.0) the GEX column at the pane's left edge (ES; 3.9.0 every market): the profile stands right of it while it is on
         S->gDraw = "off"; S->gW = (int)pane.right - (int)pane.left; if (now - S->gMs > 1000 || now < S->gMs || S->gLoads != S->loads) { S->gMs = now; S->gLoads = S->loads; int yr = 0;
@@ -1046,6 +1050,6 @@ extern "C" cppExtension* CreateExtension(void) {
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE);
     p->setDescription("LRA Options Profile - at the price pane's left edge for Price Wave's newest Rly / Cob / BO: the read (IV, sold / bought at PS / CR and near the money, from the Rithmic stream), open interest and today's volume per strike (puts / calls), mV / mOI, the PS / CR badges and the zone on the chart, the gamma column (ES: SPX Prism, NQ: NDX Prism, others: net GEX) (MenthorQ).");
-    p->setVersion("3.25.0");   // = OPF_VERSION (gex-build reads this literal)
+    p->setVersion("3.26.0");   // = OPF_VERSION (gex-build reads this literal)
     return p;
 }
