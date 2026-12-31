@@ -58,12 +58,12 @@ int main(int argc, char** argv)
     CHECK(!hasT(es, "Signal") && !rectOf("LRA_OWC_", es, r)); const size_t glass0 = [&]() { size_t n = 0; for (const auto& d : es.draws) n += d.type == "box" && ((unsigned long)d.color & 0xFFFFFF) == olp::C_ZONE_PUT; return n; }();
     // 2. Price Wave is on the chart, nothing on: the column with its title only
     const std::string kb = bb::key("LRA_BSG_", es.symbol, es.seconds, es.chart); long long now = opfNowMs(); bb::bbSet(kb, std::to_string(now - 5) + "|0"); cyc(x, es);
-    CHECK(hasT(es, "Signal") && !hasT(es, "Buy") && !hasT(es, "Sell") && rectOf("LRA_OWC_", es, r) && r.r - r.l == owl::SIG_W && rectOf("LRA_OPC_", es, op) && r.l == op.r + 1);
+    if (OPF_SIGCOL) CHECK(hasT(es, "Signal") && !hasT(es, "Buy") && !hasT(es, "Sell") && rectOf("LRA_OWC_", es, r) && r.r - r.l == owl::SIG_W && rectOf("LRA_OPC_", es, op) && r.l == op.r + 1);
     // 3. signals in four markets, one of them over
     now = opfNowMs(); bb::bbSet("LRA_BSA_CL", sig(now, 1, "PS", 5000, 600000)); bb::bbSet("LRA_BSA_ES", sig(now, -1, "Vpoc", 4000, 500000)); bb::bbSet("LRA_BSA_EU", sig(now, 1, "LPoc", 6000, 700000)); bb::bbSet("LRA_BSA_GC", sig(now, -1, "CR", 7000, -1)); cyc(x, es);
 #if !OPF_SIGCOL
-    {   bb::Rect q; const auto opt = [&]() { int x0 = -1; for (const auto& d : es.draws) if (d.type == "text" && d.text == "Options") x0 = d.x; return x0; }; const int a = opt(); CHECK(a >= 0 && !hasT(es, "Signal") && !hasT(es, "CL Buy") && !hasT(es, "ES Sell") && !rectOf("LRA_OWC_", es, q));
-        bb::bbSet(kb, std::string()); cyc(x, es); CHECK(opt() == a && !hasT(es, "Signal")); std::printf("t_sig3210 as shipped: %d checks, %d failed\n", checks, fails); return fails ? 1 : 0; }
+    {   bb::Rect q; const auto opt = [&]() { int x0 = -1; for (const auto& d : es.draws) if (d.type == "text" && d.text == "Options") x0 = d.x; return x0; }; const int a = opt(); CHECK(a != -1 && !hasT(es, "Signal") && !hasT(es, "CL Buy") && !hasT(es, "ES Sell") && !rectOf("LRA_OWC_", es, q));
+        bb::bbSet(kb, std::string()); cyc(x, es); CHECK(opt() == a && !hasT(es, "Signal")); for (mock::Host* h : { &es }) { mock::current = h; x->destroy(); } delete static_cast<OptionsProfile*>(x); std::printf("t_sig3210 as shipped: %d checks, %d failed\n", checks, fails); return fails ? 1 : 0; }
 #endif
     std::map<std::string, const mock::Draw*> at; for (const auto& d : es.draws) if (d.type == "text") at[d.text] = &d; CHECK(at.count("CL Buy") && at.count("ES Sell") && at.count("6E Buy") && !at.count("GC Sell") && S->sigs.size() == 3);
     if (at.count("CL Buy") && at.count("ES Sell") && at.count("6E Buy")) CHECK(at["6E Buy"]->y < at["CL Buy"]->y && at["CL Buy"]->y < at["ES Sell"]->y && ((unsigned long)at["CL Buy"]->color & 0xFFFFFF) == 0);
