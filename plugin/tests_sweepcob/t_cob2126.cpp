@@ -25,7 +25,7 @@ static void rows(mock::Bar& b, const R& r) {   // volume at price over the candl
     for (int i = 0; i < n; ++i) { const float px = (float)(r.l + i * 0.1); const long add = std::llround((r.l + i * 0.1) / 0.1) == std::llround(r.c / 0.1) ? (long)r.v : 0; b.rows.push_back(mock::Price(px, (each + add) / 2, each + add - (each + add) / 2, each + add)); } }
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0); setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.59.0", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.65.0", std::string("Price Wave ") + swc::VERSION);
     const std::vector<R> X = load(); chk(X.size() == 1840, "fixture " + std::to_string(X.size()) + " candles");
     const long long t1218 = 1797580080, t1217 = 1797499260;   // the Cob candles (END): 12-18 7:48 AM, 12-17 9:21 AM
     {   swc::Engine H; H.dayGate = false; H.sesAvg = false; /* (2.22.0) 4 days of candles: the 20-wave average */ H.setMarket("GC", 0.1, 180); for (const R& r : X) H.addBar(bar(r)); const int kh = waveAt(H, t1218);
@@ -92,7 +92,7 @@ int main() {
         const std::vector<swc::Prim> P = swc::h30Layout(D, v, poc);
         int buckets = 0; for (int i = 100; i <= 140; ++i) if (i == 100 || swc::h30Key(D.B[(size_t)i].t, 180) != swc::h30Key(D.B[(size_t)i - 1].t, 180)) ++buckets;
         int body = 0, wick = 0, pl = 0; bool tr = true; for (const swc::Prim& p : P) { tr = tr && p.k == 0 && (p.col == swc::C_H30_POC ? !p.tr : p.tr); if (p.col == swc::C_H30_UP || p.col == swc::C_H30_DN) ++body; if (p.col == swc::C_H30_WICK) ++wick; if (p.col == swc::C_H30_POC) ++pl; }
-        chk(body == buckets && wick >= buckets && wick <= 2 * buckets && pl == 0 && tr, "(2.12.9 \"get rid of the poc line\": none) every 30-min bucket on screen: a body and its wicks, translucent, no POC line (" + std::to_string(buckets) + " buckets, " + std::to_string(wick) + " wicks); one POC line (the other's POC outside its range)");
+        chk(body == buckets && wick >= buckets && wick <= 2 * buckets && pl >= 1 && tr, "(2.65.0: the POC line is back) every 30-min bucket on screen: a body and its wicks, translucent (" + std::to_string(buckets) + " buckets, " + std::to_string(wick) + " wicks); one POC line (the other's POC outside its range)");
         // (09:51) the wicks never cross the body: each wick is above its body's top or below its bottom, at the body's middle
         bool clean = true; const swc::Prim* lastB = nullptr; int hiW = 0, loW = 0;
         for (const swc::Prim& p : P) { if (p.col == swc::C_H30_UP || p.col == swc::C_H30_DN) { lastB = &p; continue; }
@@ -125,7 +125,7 @@ int main() {
         if (!S) { chk(false, "state"); x->destroy(); delete x; break; }
         if (!on) { gc.draws.clear(); x->draw(); int h = 0; for (const mock::Draw& d : gc.draws) if (d.type == "box" && d.r - d.x > 3 * gc.barW && (d.color == (COLOR)swc::C_H30_UP || d.color == (COLOR)swc::C_H30_DN || d.color == (COLOR)swc::C_H30_POC)) ++h;   /* (2.12.9) the wide boxes only: other marks share the dim colours */
             chk(h == 0 && S->h30poc.empty(), "setting off: no 30-min candles drawn, no volume at price read for them"); x->destroy(); delete x; break; }
-        chk(S->h30poc.empty(), "(2.12.9) no POC line: calc reads no volume at price for the background candles");
+        
         for (int pass = 0; pass < 40; ++pass) { S->h30Ms = -100000; x->h30Fill(*S); }   // (h30Fill itself still checked, for the day the line comes back)
         if (on == 2) {   // (2.12.7, Rassul 11:11 CT "having an hourly option for the 3 min chart backgrond instead of 30 min") the 60-minute candles
             chk(S->h30Per == 3600 && (int)S->h30poc.size() == 48, "Candle period 60-min: 48 hourly buckets (2 days) with a POC (" + std::to_string(S->h30poc.size()) + ")");
@@ -134,7 +134,7 @@ int main() {
             double best = -1, bp = 0; const double mid = (hi + lo) / 2; for (const auto& q : acc) { const double px = q.first * 0.1; if (q.second > best || (q.second == best && std::fabs(px - mid) < std::fabs(bp - mid))) { best = q.second; bp = px; } }
             const auto it = S->h30poc.find(swc::h30Key(1797580800, 180, 3600)); chk(it != S->h30poc.end() && std::fabs(it->second - bp) < 1e-3, "7:00-8:00 AM POC " + (it != S->h30poc.end() ? std::to_string(it->second) : std::string("none")) + " = by hand " + std::to_string(bp));
             gc.draws.clear(); x->draw(); int b60 = 0, p60 = 0; for (const mock::Draw& d : gc.draws) if (d.type == "box" && d.r - d.x > 3 * gc.barW) { if (d.color == (COLOR)swc::C_H30_UP || d.color == (COLOR)swc::C_H30_DN) ++b60; if (d.color == (COLOR)swc::C_H30_POC) ++p60; }
-            chk(b60 == 4 && p60 == 0, "6:00-10:00 AM: 4 hourly bodies, no POC line (2.12.9) (" + std::to_string(b60) + ", " + std::to_string(p60) + ")");
+            chk(b60 == 4 && p60 >= 4, "6:00-10:00 AM: 4 hourly bodies, their POC lines (2.65.0) (" + std::to_string(b60) + ", " + std::to_string(p60) + ")");
             x->destroy(); delete x; continue; }
         chk((int)S->h30poc.size() == 96, "96 buckets (2 days) have a POC (" + std::to_string(S->h30poc.size()) + ")");
         // the 7:30-8:00 bucket's POC by hand
@@ -144,7 +144,7 @@ int main() {
           const auto it = S->h30poc.find(swc::h30Key(1797580800, 180)); chk(it != S->h30poc.end() && std::fabs(it->second - bp) < 1e-3, "7:30-8:00 POC " + (it != S->h30poc.end() ? std::to_string(it->second) : std::string("none")) + " = by hand " + std::to_string(bp)); }
         gc.draws.clear(); x->draw();
         int up = 0, dn = 0, pl = 0; for (const mock::Draw& d : gc.draws) if (d.type == "box" && d.r - d.x > 3 * gc.barW) { if (d.color == (COLOR)swc::C_H30_UP) ++up; if (d.color == (COLOR)swc::C_H30_DN) ++dn; if (d.color == (COLOR)swc::C_H30_POC) ++pl; }
-        chk(up + dn == 8 && pl == 0, "6:00-10:00 AM on screen: 8 bodies (" + std::to_string(up) + " green, " + std::to_string(dn) + " red), no POC line (2.12.9) (" + std::to_string(pl) + ")");
+        chk(up + dn == 8 && pl >= 4, "6:00-10:00 AM on screen: 8 bodies (" + std::to_string(up) + " green, " + std::to_string(dn) + " red), their POC lines (2.65.0) (" + std::to_string(pl) + ")");
         size_t firstBox = gc.draws.size(); for (size_t q = 0; q < gc.draws.size(); ++q) if (gc.draws[q].type == "box" && gc.draws[q].r - gc.draws[q].x > 3 * gc.barW && (gc.draws[q].color == (COLOR)swc::C_H30_UP || gc.draws[q].color == (COLOR)swc::C_H30_DN)) { firstBox = q; break; }
         size_t firstText = gc.draws.size(); for (size_t q = 0; q < gc.draws.size(); ++q) if (gc.draws[q].type == "text") { firstText = q; break; }
         chk(firstBox < firstText, "drawn under the badges (before any text)");

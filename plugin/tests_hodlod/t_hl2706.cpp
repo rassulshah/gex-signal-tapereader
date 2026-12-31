@@ -117,7 +117,7 @@ int main(int argc, char** argv) {
     if (argc > 3 && !std::strcmp(argv[1], "dump")) { const Box B = host(scene(std::atoi(argv[2])), 0, std::atoi(argv[3]), 125); std::printf("BOX %d %d %d %d\n", B.l, B.t, B.r, B.b);
         for (const It& i : B.v) std::printf("%d\t%d\t%d\t%d\t%d\t%06X\t%06X\t%d\t%d\t%d\t%s\n", i.k, i.l, i.t, i.r, i.b, i.col, i.fill, (int)i.bold, i.fs, i.src, i.s.c_str());
         return 0; }
-    C(std::string(hl::HL_VERSION) == "2.70.8" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.70.6 = the settings version");
+    C(std::string(hl::HL_VERSION) == "2.71.0" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "lsHodLod 2.70.6 = the settings version");
     // [1] the order, on his ES chart
     { const Box B = host(scene(0), PL, PL + 1600, 600); C(order(B) == "STOPS | EXP | DAYS | TIMES", "the order: " + order(B));
       C(B.nDays == 5, "5 days"); }
@@ -151,11 +151,11 @@ int main(int argc, char** argv) {
       C(a.r - a.l == n.r - n.l + 220, "wider by the column"); }
     // [5] the host
     { const std::string h = rd("../HodLod.cpp"), g = rd("../HodLodSettings.h");
-      C(has(h, "const int xD = HB.l + HB.daysX; const l5::Draw P5 = l5::layoutBox(S->sw.l5, meas9, xD, HB.t, HB.b, xD + l5W - 1);") && !has(h, "HB.r - l5W + 1"), "the host draws the column at daysX");
-      C(has(h, "HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox, extraW, stH, false, true, l5W); l5Laid = HB.ok && l5W > 0;")
+      C(has(h, "const int xD = HB.l + HB.daysX + (adLaid ? adW + 1 : 0); const l5::Draw P5 = l5::layoutBox(S->sw.l5, meas9, xD, HB.t, HB.b, xD + l5W - 1);") && !has(h, "HB.r - l5W + 1"), "the host draws the column at daysX");
+      C(has(h, "if (!adLaid) HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox, extraW, stH, false, true, l5W);") && has(h, "l5Laid = HB.ok && l5W > 0;")
         && has(h, "if (!HB.ok && l5W > 0) { HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox, extraW, stH, false, true); l5NoRoom = \"no room in the box\"; }")
         && has(h, "if (!HB.ok && extraW > 0) { HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox);"), "what leaves a narrow box first is as before: the last days (to the panel), then the Stops column");
-      C(has(h, "p->setVersion(\"2.70.6\")") && has(g, "PLUGIN_VERSION = \"2.70.6\""), "setVersion 2.70.6"); }
+      C(has(h, "p->setVersion(\"2.71.0\")") && has(g, "PLUGIN_VERSION = \"2.71.0\""), "setVersion 2.71.0"); }
     std::printf("t_hl2706 (lsHodLod %s): %d passed, %d failed\n", hl::HL_VERSION, ok, f);
     return f ? 1 : 0;
 }

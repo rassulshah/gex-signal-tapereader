@@ -251,6 +251,7 @@
 #include "HodLodGex.h"             // (2.1.0) the GEX line: LRA-GexNodes-<MKT>.csv parse / pick / hover text (SDK-free)
 #include "HodLodRange.h"          // (2.19.0) the Range Day pill (SDK-free)
 #include "HodLodStops.h"
+#include "HodLodAdr.h"            // (2.71.0) the ADR section (SDK-free)
 #include "SrBoard.h"   // (2.68.0) srb::dec: Price Wave's SR badge rectangles (LRA_SRX_) - the chips and the HOD / LOD pills keep off them
 #include "HodLodSweeps.h"         // (2.13.0) the HOD / LOD sweep sections (SDK-free)
 static const bool HL_FEED_ROW = false;   // (2.13.0) the "Feed ?" row is not drawn
@@ -470,7 +471,7 @@ struct HLState {
     rbx::Out rbox; std::string rbWhy = "not run"; nl::Cache rbLv; std::string rbVol, rbSig; long long rbVolStamp = -2, rbSigStamp = -2; std::string rbSigPath; int rbLevels = 0, rbMq = 0, rbSigs = 0;
     // (2.21.0) the HOD / LOD CONFIRM badges: what to draw (chart bar indices), the record's keys, counters for the status line
     struct CfDraw { bool hod; int ext, conf; double px; };
-    std::vector<CfDraw> cfDraw; std::set<std::string> cfKeys; bool cfKeysLoaded = false; long long cfStamp = -2; std::string cfPath, cfWhy = "not run";
+    std::vector<CfDraw> cfDraw; std::set<std::string> cfKeys; bool cfKeysLoaded = false; long long cfStamp = -2; std::string cfPath, cfWhy = "not run"; hadr::Days adrAll; std::string adrFile = "not run", adrWhy = "not drawn"; int adrWrites = 0, adrFails = 0;   /* (2.71.0) the ADR section: the kept days + the chart's own */
     long long cfLogs = 0, cfFails = 0, cfFromRec = 0; int cfDrawn = 0, cfNoPill = 0;
     struct PdDraw { bool hod; int idx; double px; };   // (2.65.0) the PRIOR-DAY HOD / LOD badges: chart bar index + the extreme price
     std::vector<PdDraw> pdDraw; std::string pdWhy = "PRIORDAY,not run"; int pdDrawn = 0, pdNoPill = 0, pdOff = 0;
@@ -1256,6 +1257,17 @@ void HodLod::recompute(HLState& S, long n)
         S.cfWhy = std::string("CONFIRM,") + hcf::VERSION + ",rule close " + std::to_string(hcf::K).substr(0, 4) + " ADR back + held " + std::to_string(hcf::HOLD_SEC / 60) + " min,bars " + std::to_string(CB.size())
                 + ",sessions " + std::to_string(SS.size()) + ",last " + (L2 ? hcf::ymd(L2->day) : std::string("-")) + " adr " + ad + (L2 && !L2->why.empty() ? " (" + L2->why + ")" : std::string())
                 + ",today " + (today.empty() ? std::string("none") : today) + ",record " + std::to_string(rec.size()) + " (+" + std::to_string(logged) + " now, fails " + std::to_string(S.cfFails) + ")";
+        {   // (2.71.0) the ADR section's sessions (Asia, London, Day): the kept ones (lsFlexLevels\HodLod\DayRange-<MKT>.csv) + the chart's own; a finished one that is new or different is kept
+            try {
+            const hadr::Days C = hadr::ofChart(CB, per, K.open, K.close, tick); hadr::Days keep; std::string why; bool unread = false; const std::string p = flexPath("HodLod\\DayRange-" + S.mkt + ".csv");
+            const auto load = [&](const std::string& f, const char* name) { std::string txt; long long st = -1; if (f.empty() || !hlSmallRead(f, 64 * 1024, txt, st)) { if (st >= 0) unread = true; why = st < 0 ? "no file yet" : "file not read"; return false; }
+                if (!hadr::parse(txt, S.mkt, K.open, K.close, keep)) { why = "file of other session hours: started again"; return false; } why = std::string(name) + " " + std::to_string(keep.size()) + " sessions"; return true; };
+            if (!load(p, "file") && !unread && !p.empty()) { const std::string w0 = why; if (!load(p + ".bak", "the file before it,")) { why = w0; unread = false; } }   // (review) a crash between the two renames of a write leaves only the .bak: never start again beside it
+            if (hadr::merge(keep, C, hlNowCt(), K.open, K.close, tick) && !p.empty() && !unread && per <= 900) { hl::FileOps F; if (hl::writeAtomic(F, p, hadr::text(keep, S.mkt, K.open, K.close, K.dec + 1))) S.adrWrites++; else S.adrFails++; }   // a file that is there but cannot be read is never written over
+            for (const auto& q : C) hadr::over(keep, q, tick);
+            S.adrAll.swap(keep); S.adrFile = why + ",chart " + std::to_string(C.size()) + ",together " + std::to_string(S.adrAll.size());
+            } catch (...) { S.adrAll.clear(); S.adrFile = "fault"; }   // (review) the section alone: the rest of the box stays
+        }
     }
     S.firstPass = false;
 }
@@ -2571,6 +2583,10 @@ int HodLod::draw(void)
         int l5W = 0; S->l5NoRoom.clear(); std::string& l5NoRoom = S->l5NoRoom;
         if (PL.showLast7 && PL.showBox && S->sw.ok && !S->sw.l5.empty()) { const l5::Draw L0 = l5::layoutBox(S->sw.l5, meas9, 0, 0, 1000, 0); if (L0.ok) l5W = L0.r - L0.l + 1; else l5NoRoom = L0.why; }
         bool l5Laid = false;
+        // (2.71.0, Rassul 2026-12-30 17:29 CT "before the lod hod analysis i want a section that indicates ADR statistics", "ADR section mockup v4.html") the ADR section: the first part of the room between
+        // Exp. / Act. and the Hod / Lod Times, its own divider, then the last 5 days. No room for both = the box without it (as 2.70.8)
+        const double adPv = S->mi >= 0 ? hl::MKTS[S->mi].pv : NAN; const hadr::View AV = S->mi >= 0 ? hadr::compute(S->adrAll, hlNowCt(), hl::MKTS[S->mi].open, hl::MKTS[S->mi].close) : hadr::View();
+        int adW = AV.ok ? hadr::width(AV, adPv, meas) : 0; bool adLaid = false; S->adrWhy = AV.ok ? "not drawn: no room" : "not drawn: no session known yet";
         // (2.69.1, Rassul 2026-12-19 17:18 CT "build updated hod lod box and you can put it over the entire chart length over the profiles") the box's
         // room = the whole pane width (past the last bar, over the profiles on the right), not up to the last bar (2.48.0 - 2.69.0); still flush left
         const int rBox = (int)pb.r - 4;
@@ -2578,7 +2594,12 @@ int HodLod::draw(void)
         else if (rBox - (int)pb.l >= 40) {
             // (2.64.0, Rassul 12:51 "show me the hod lod box that use to be at the bottom center", 13:32 "move the stops column before the 1st column") centred on the
             // candles again (docked bottom-left 2.54.1 - 2.63.0), the Stops column at its LEFT
-            HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox, extraW, stH, false, true, l5W); l5Laid = HB.ok && l5W > 0;
+            if (adW > 0) {   // (2.71.0) with it the box can reach the profiles on the right: then with the tighter gaps when that makes it narrower
+                HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox, extraW, stH, false, true, adW + 1 + l5W); adLaid = HB.ok;
+                if (HB.ok && HB.r - HB.l > r - (int)pb.l) { const hsb::Draw H2 = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox, extraW, stH, true, true, adW + 1 + l5W); if (H2.ok && H2.r - H2.l < HB.r - HB.l) HB = H2; }
+            }
+            if (!adLaid) HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox, extraW, stH, false, true, l5W);
+            l5Laid = HB.ok && l5W > 0;
             if (!HB.ok && l5W > 0) { HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox, extraW, stH, false, true); l5NoRoom = "no room in the box"; }   // (2.69.0) the panel instead
             colLaid = HB.ok && extraW > 0;
             if (!HB.ok && extraW > 0) { HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox); S->stWhy = "not drawn: no room for the column"; }
@@ -2608,8 +2629,14 @@ int HodLod::draw(void)
                     S->stWhy = "drawn in the box " + std::to_string(SD.l) + "," + std::to_string(SD.t) + "," + std::to_string(SD.r) + "," + std::to_string(SD.b) + " : " + SD.text;
                 } else S->stWhy = "not drawn: " + SD.why;
             } else if (!SD0.ok) S->stWhy = "not drawn: " + SD0.why;
+            if (adLaid && HB.daysX >= 0) {   // (2.71.0) the ADR section, then the divider to the last 5 days
+                const int xA = HB.l + HB.daysX; hadr::Look LK; LK.txt = hsb::C_TXT; LK.head = hsb::C_HEAD; LK.gold = l5::C_AMBER; LK.sep = hsb::C_SEPV; const hadr::Draw AD = hadr::layout(AV, adPv, meas, xA, HB.t, HB.b, adW, LK);
+                for (const hadr::Item& it : AD.items) { if (it.k == 1) textIn(it.l, it.r, (it.t + it.b) / 2, it.s, (COLOR)it.col, 10, it.bold); else line(it.l, it.t, it.r, it.b, (COLOR)it.col, 1); }
+                if (l5W > 0) line(xA + adW, HB.t + 4, xA + adW, HB.b - 4, (COLOR)hsb::C_SEPV, 1);
+                S->adrWhy = !AD.ok ? std::string("not drawn: the box is too low") : "in the box " + std::to_string(AD.l) + "," + std::to_string(AD.t) + "," + std::to_string(AD.r) + "," + std::to_string(AD.b) + " sessions " + std::to_string(AV.n10) + "/" + std::to_string(AV.n50) + " : " + AD.text;
+            }
             if (l5Laid && HB.daysX >= 0) {   // (2.70.6, 18:32 CT "switch positions") the last 5 days between Exp. / Act. and the Hod / Lod Times, between the two dividers hsb drew; was (2.69.0) at the box's right
-                const int xD = HB.l + HB.daysX; const l5::Draw P5 = l5::layoutBox(S->sw.l5, meas9, xD, HB.t, HB.b, xD + l5W - 1);
+                const int xD = HB.l + HB.daysX + (adLaid ? adW + 1 : 0); const l5::Draw P5 = l5::layoutBox(S->sw.l5, meas9, xD, HB.t, HB.b, xD + l5W - 1);
                 if (P5.ok) {
                     for (const l5::Item& it : P5.items) {
                         if (it.k == 0) { RCT rc; rc.set((short)it.l, (short)it.t, (short)it.r, (short)it.b); rc.draw(1, (COLOR)it.col, (COLOR)it.fill, DRAW_OPAQUE, PAT_SOLID); }
@@ -2619,7 +2646,7 @@ int HodLod::draw(void)
                     S->l5In = true;
                     S->l5Why = "in the box " + std::to_string(P5.l) + "," + std::to_string(P5.t) + "," + std::to_string(P5.r) + "," + std::to_string(P5.b) + " days " + std::to_string(P5.shown) + " : " + P5.text;
                 } else l5NoRoom = P5.why; }
-        } else { if (!HB.why.empty()) S->hbWhy = "not drawn: " + HB.why; HB.ok = false; S->stWhy = PL.showBox ? "not drawn: no HOD / LOD box" : "off (Show HOD / LOD box unchecked; the chips stay)"; }
+        } else { if (!HB.why.empty()) S->hbWhy = "not drawn: " + HB.why; HB.ok = false; S->adrWhy = "not drawn: no HOD / LOD box"; S->stWhy = PL.showBox ? "not drawn: no HOD / LOD box" : "off (Show HOD / LOD box unchecked; the chips stay)"; }
         S->hbBoxOk = HB.ok; S->hbBoxT = HB.t; S->hbBox = hl::Box{ HB.l, HB.t, HB.r, HB.b };
         const int anchorB = HB.ok ? HB.t : botY;   // (2.61.0) on the Cob box when there is one   // the Level line's bottom edge ON the box's top edge (no gap); no box = the pane's bottom
         const int cx = cxC;
@@ -2803,6 +2830,7 @@ int HodLod::draw(void)
     S->placeLine += "COB_BOX," + S->cbbWhy + "\n";   // (2.61.0)
     S->placeLine += "STOPS," + std::string(stp::VERSION) + "," + S->stWhy + "\n";
     S->placeLine += "LAST5," + std::string(l5::VERSION) + "," + S->calWhy + "," + S->l5Why + "\n";
+    S->placeLine += "ADR," + std::string(hadr::VERSION) + "," + S->adrFile + ",writes " + std::to_string(S->adrWrites) + ",fails " + std::to_string(S->adrFails) + "," + S->adrWhy + "\n";   // (2.71.0)
     S->placeLine += "HODLOD_BOX,2.57.3," + S->hbWhy + "\n";
     S->placeLine += std::string("DISPLAY,") + hl::HL_VERSION + ",level line + HOD / LOD box (2.48.0)"
                   + (hl::HL_BOX_DRAW ? std::string(",box drawn") : boxLaid ? ",box NOT drawn - laid out at " + std::to_string(boxAt.l) + " " + std::to_string(boxAt.t) + " " + std::to_string(boxAt.r) + " " + std::to_string(boxAt.b) : std::string(",box NOT drawn - no spot"))
@@ -2987,6 +3015,6 @@ extern "C" cppExtension *CreateExtension(void)
     p->setArrayCount(1);
     p->setFlags(POST_DRAWING | FRONT_DRAWING | OVERLAY | INSTRUMENT_SCALE | ((HL_HOVERS || HL_PRE_HOVER) ? TRACK_MOUSE : 0));   // (2.6.0) TRACK_MOUSE for the Pre row's hover only   // (2.4.6) no TRACK_MOUSE while the hovers are off   // (2.1.0) TRACK_MOUSE: the GEX row's hover
     p->setDescription("LRA HOD / LOD: one compact table - Regime, the RTH hours and the options expiry; Expected (1st / 2nd time and their odds) and Actual (the extreme with its IN odds), a thin grey separator between the 1st and 2nd columns; the version small at the right of the top line (2.12.0: no Q-Scores, no 1ST / 2ND row, no Est row, no expiry footer). GEX: the strikes where a reaction can occur (top 3 abs GEX within 1 expected move or growing, from LRA-GexNodes-<MKT>.csv) - mouse over the row for the detail. A projection line from the 1st extreme to the target with its label on the arrowhead. The 1st Extreme model runs in the background (its call box on the candle). Use Settings > Position to place it. Reg / trend top right; Gex S/R = the 3 biggest abs-GEX strikes from the RTH open up to 1.38x the 1D Max (red) and down to 1.38x the 1D Min (green). 2.4.0: Reg = price vs the MenthorQ HVL the Dealer Profile draws; stale data reads STALE (Reg / Q / Gex row), never as live. 2.6.0: the Pre row - the pre-open MBO book (bids vs offers near price in the last N minutes before the open, the share that stayed, the opening imbalance) and an untested lean for the day's first extreme, shown from 30 min before the open to 60 min after; mouse over it for the detail.");
-    p->setVersion("2.70.8");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
+    p->setVersion("2.71.0");   // = hl::HL_VERSION = hlset::PLUGIN_VERSION (gex-build reads this literal; t_hl240 checks they match)
     return p;
 }

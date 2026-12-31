@@ -57,7 +57,8 @@
 namespace hl {
 
 static const bool HL_SHOW_GEX_LADDER = false;   // (2.15.3, Rassul 2026-11-02 10:25 CT "get rid of the above line") the Gex S/R strip (G4 G1 G2 | price | PS0 G3 G6) above the box
-static const char* const HL_VERSION = "2.70.8";   // (2.70.8, Rassul 2026-12-29 08:56 CT "switch the positions for hod/lod times and swept") the right block: the HOD / LOD swept table on top, the Hod / Lod Times under it
+static const char* const HL_VERSION = "2.71.0";   // (2.71.0, Rassul 2026-12-30 17:29 CT "before the lod hod analysis i want a section that indicates ADR statistics", 17:40 "build") the ADR section (HodLodAdr.h 1.0.0) between Exp. / Act. and the last 5 days
+// was static const char* const HL_VERSION = "2.70.8";   // (2.70.8, Rassul 2026-12-29 08:56 CT "switch the positions for hod/lod times and swept") the right block: the HOD / LOD swept table on top, the Hod / Lod Times under it
 // was static const char* const HL_VERSION = "2.70.7";   // (2.70.7, Rassul 2026-12-24 19:14 CT "we changed 3 hour to 4 hr charts instead", 19:29 "yes move to 4h") HtfSr 1.2.0: R1 R2 S1 S2 from 4-hour candles
 // was static const char* const HL_VERSION = "2.70.6";   // (2.70.6, Rassul 2026-12-24 18:32 CT "switch positions", the Hod / Lod Times and the Day / Favorite sections circled) the box: Stops | Exp. / Act. | Day / Favorite | Hod / Lod Times (was Times, then Day)
 // was static const char* const HL_VERSION = "2.70.5";   // (2.70.5, Rassul 2026-12-23 09:09 CT the writing column) the chips keep off the Options Profile's new column too; (2.70.4, Rassul 2026-12-23 08:36 CT "move the calendar to the right") the Stops / Swept chips and the HOD / LOD pills keep off the calendar's new place

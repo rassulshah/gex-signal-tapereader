@@ -3,7 +3,6 @@
 // LRA_ALN1_<MKT>; the background candles draw no POC line. Logic on GC 3-minute (Dec 15-18) vs IRT's own 60-minute candles; host on ES 3-minute.
 #define SWC_ZIG 1
 #define SWC_TEST_CLOCK 1
-// (2026-12-26, Price Wave 2.24.0) no Buy / Sell badge, dot or painted candle in the code any more
 #include "irtsdk.h"
 namespace mock { Feed feed; Host* current = nullptr; }
 #include "../SweepCob.cpp"
@@ -76,7 +75,7 @@ int main() {
         swc::View v; v.first = 100; v.last = 300; v.bw = 4; v.X = [](int i) { return 10.0 + 5.0 * (i - 100); }; v.Y = [](double p) { return 2000.0 - 0.5 * p; };
         std::map<long long, double> poc; for (int i = 100; i <= 300; ++i) poc[swc::h30Key(D.B[(size_t)i].t, 180, 3600)] = D.B[(size_t)i].c;
         const std::vector<swc::Prim> P = swc::h30Layout(D, v, poc, 3600); int pl = 0, body = 0; for (const swc::Prim& p : P) { if (p.col == swc::C_H30_POC) ++pl; if (p.col == swc::C_H30_UP || p.col == swc::C_H30_DN) ++body; }
-        chk(!swc::H30_POC_ON && pl == 0 && body >= 10, "(13:50 \"get rid of the poc line\") the hourly candles drawn (" + std::to_string(body) + " bodies), no POC line"); }
+        chk(swc::H30_POC_ON && pl >= 10 && body >= 10, "(2.65.0: the POC line is back) the hourly candles drawn (" + std::to_string(body) + " bodies)"); }
     // ---- 5. the host: an ES 3-minute chart
     {   setenv("TZ", "UTC", 1); tzset();
         const std::string root = "hr2129_tmp", flex = root + "/InvestorRT/rtx/lsFlexLevels";

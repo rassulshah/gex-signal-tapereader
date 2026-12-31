@@ -16,7 +16,7 @@ static std::string rd(const char* p) { std::ifstream i(p, std::ios::binary); std
 static bool has(const std::string& h, const std::string& n) { return h.find(n) != std::string::npos; }
 static bool over(int al, int at, int ar, int ab, int bl, int bt, int br, int bb) { return al < br && bl < ar && at < bb && bt < ab; }
 int main() {
-    C(std::string(l5::VERSION) == "1.6.0" && std::string(hl::HL_VERSION) == "2.70.8" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "HodLodLast5 1.6.0, lsHodLod 2.69.1 = settings");
+    C(std::string(l5::VERSION) == "1.6.0" && std::string(hl::HL_VERSION) == "2.71.0" && std::string(hlset::PLUGIN_VERSION) == hl::HL_VERSION, "HodLodLast5 1.6.0, lsHodLod 2.69.1 = settings");
     auto M = [](const std::string& s, bool b) { return (int)s.size() * (b ? 7 : 6); };   // ~9 pt
     auto M10 = [](const std::string& s, bool b) { return (int)s.size() * (b ? 8 : 7); };
     // his GC panel (17:05 screenshot): 7 dated rows, newest first
@@ -72,7 +72,7 @@ int main() {
       const hsb::Draw N = hsb::layout(v, M10, 400, 600, 0, 500, EW, EH, false, true, XR); C(!N.ok, "no room at all: no box with the column (the host lays it out without)"); }
     // 4. the host
     {   const std::string h = rd("../HodLod.cpp"), g = rd("../HodLodSettings.h");
-        C(has(h, "HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox, extraW, stH, false, true, l5W); l5Laid = HB.ok && l5W > 0;")
+        C(has(h, "if (!adLaid) HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox, extraW, stH, false, true, l5W);") && has(h, "l5Laid = HB.ok && l5W > 0;")
           && has(h, "if (!HB.ok && l5W > 0) { HB = hsb::layout(S->view, meas, cxC, botY, (int)pb.l, rBox, extraW, stH, false, true); l5NoRoom = \"no room in the box\"; }"), "the host: the box with the column, else without it");
         C(has(h, "const l5::Draw P5 = l5::layoutBox(S->sw.l5, meas9, xD, HB.t, HB.b, xD + l5W - 1);") && has(h, "textIn(it.l, it.r, (it.t + it.b) / 2, it.s, (COLOR)it.col, l5::FS_BOX, it.bold);")
           && has(h, "auto meas9 = [&](const std::string& s2, bool bold) { return textW(s2, l5::FS_BOX, bold); };"), "the host: the column drawn inside the frame at FS_BOX, measured at FS_BOX");
