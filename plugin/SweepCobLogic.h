@@ -46,7 +46,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.66.1";   // 2.66.1 (Rassul 2026-12-30 21:48 CT "the candle background is not visible .. make the background slightly more visible"): the background candles about half as bright again (C_H30_UP / DN / WICK)
+static const char* const VERSION = "2.66.2";   // 2.66.2 (Rassul 2026-12-31 05:40 CT "i cant see the poc in the candle. make it white and dont extend it"): the background candle's POC line white, inside its own candle only; 05:54 "the current style with glowing edges", "make the [wick] more prominant": the body (open to close) with an edge that glows into it, the wick 3 px and light; the 3-minute candles in their own colours over it
+// was static const char* const VERSION = "2.66.1";   // 2.66.1 (Rassul 2026-12-30 21:48 CT "the candle background is not visible .. make the background slightly more visible"): the background candles about half as bright again (C_H30_UP / DN / WICK)
 // was static const char* const VERSION = "2.66.0";   // 2.66.0 (Rassul 2026-12-30 21:13 CT "allow touch to count", on the ES Buy trigger of 9:09 PM whose low was exactly the LPoc 7387.00): a swing that TOUCHES the Vpoc / LPoc / the prior session's POC or LPoc to the tick counts as having reached it (was: a tick past it)
 // was static const char* const VERSION = "2.65.1";   // 2.65.1 (Rassul 2026-12-30 19:50 CT "i did but i dont see the candles"): the background candles' settings are read with getParameters (the chart's copy has blank controls), on and hourly by default
 // was static const char* const VERSION = "2.65.0";   // 2.65.0 (Rassul 2026-12-30 17:46 - 17:55 CT "do you remember the background i had asked for to have a multi hour candle", "yes hourly default which should match the hourly candles on an hourly chart", "in the hourly candle have the hourly poc for it also", "make the white line more subtle and make the candle background less noticable", mockup "Hourly candle POC mockup v4.html"): the background candles darker, their POC back as a thin grey line (each runs on through the next candle, 18:10 "extend the prior bar poc for the current bar"), a 4-hour choice
@@ -1687,11 +1688,18 @@ static const unsigned C_UP = 0x0022C55E, C_UP_MID = 0x0015803D, C_UP_DIM = 0x001
 // translucent body (open..close: the dim green up / dim red down; at least 1 px), a translucent white 2 px wick at its middle (the high to the body, the body to the low - never through it), and a 1 px
 // white line (solid, 09:52) at its POC = the price with the most volume in its candles (poc[bucket], summed by the host from IRT's volume at price; none
 // yet = no line). The forming bucket is drawn as it stands. Charts faster than 30 minutes that divide it only (not the 3-hour / daily).
-static const unsigned C_H30_UP = 0x000E311E, C_H30_DN = 0x00401518, C_H30_WICK = 0x00555A62, C_H30_POC = 0x00888D94;   // (2.66.1, 21:48 "slightly more visible") were 0x092013, 0x2B0E0F, 0x3E4248   // (2.65.0, 17:55 "make the white line more subtle and make the candle background less noticable") about a third of the brightness; were C_UP_DIM, C_DN_DIM, 0x00FFFFFF, 0x00FFFEFE   // (09:44 "make the wich white") the wick white (translucent); (09:52 "make the poc of the candle whichte") the POC line solid white (0xFFFEFE: told apart from the wick in the draw list)
+static const unsigned C_H30_UP = 0x000E311E, C_H30_DN = 0x00401518, C_H30_WICK = 0x00C9CED6, C_H30_POC = 0x00FFFEFE;   // (2.66.2, 12-31 05:40 "make it white") was 0x888D94   // (2.66.1, 21:48 "slightly more visible") were 0x092013, 0x2B0E0F, 0x3E4248   // (2.65.0, 17:55 "make the white line more subtle and make the candle background less noticable") about a third of the brightness; were C_UP_DIM, C_DN_DIM, 0x00FFFFFF, 0x00FFFEFE   // (09:44 "make the wich white") the wick white (translucent); (09:52 "make the poc of the candle whichte") the POC line solid white (0xFFFEFE: told apart from the wick in the draw list)
 inline long long hrOff(long long P);   // below: the 4-hour candles start at 5 PM, 9 PM, 1 AM ... (3600 past a multiple of 4 hours); 30 and 60 minutes on the clock (0)
 inline long long h30Key(long long t, int per, long long P = COB_HTF_A) { return cobs::floorDiv(t - per - hrOff(P), P); }   // (2.12.7) P = the candle period (30 or 60 minutes; (2.65.0) or 4 hours)
 inline bool h30Chart(const Engine& D, long long P = COB_HTF_A) { const int per = D.perSec > 0 ? D.perSec : 180; return !D.htf() && per < P && P % per == 0; }
 // (2.12.7, Rassul 2026-12-19 11:11 CT "having an hourly option for the 3 min chart backgrond instead of 30 min") P = 1800 (30-min) or 3600 (60-min)
+// (2.66.2, Rassul 2026-12-31 05:54 CT, of 14 mockups: "the current style i have with glowing edges", "the current style but make the [wick] more prominant") the body's edge and the glow from it into the body: rings of `n` px, each a share of the edge's colour
+static const unsigned C_H30_EUP = 0x002FBF6B, C_H30_EDN = 0x00E05252;
+struct H30Ring { int n, pct; }; static const H30Ring H30_RING[6] = { { 1, 100 }, { 2, 46 }, { 2, 33 }, { 2, 21 }, { 2, 12 }, { 2, 5 } };
+inline unsigned h30Mix(unsigned a, unsigned b, int pct) { unsigned o = 0; for (int s = 0; s <= 16; s += 8) { const int x = (int)((a >> s) & 255), y = (int)((b >> s) & 255); o |= (unsigned)((x * (100 - pct) + y * pct + 50) / 100) << s; } return o; }
+inline bool h30Is(unsigned col) { if (col == C_H30_UP || col == C_H30_DN) return true; for (const H30Ring& r : H30_RING) if (col == h30Mix(C_H30_UP, C_H30_EUP, r.pct) || col == h30Mix(C_H30_DN, C_H30_EDN, r.pct)) return true; return false; }   // a body's colour (tests)
+inline int h30Half(int bw) { return bw >= 6 ? 2 : bw >= 4 ? 1 : 0; }   // half of IRT's candle body: 5 px at 6 to 30 px a candle (measured on his charts)
+static const bool H30_POC_RUN = false;   // (2.66.2, Rassul 2026-12-31 05:40 CT "dont extend it") true = a candle's POC runs on through the candle after it (2.65.0 - 2.66.1)
 static const bool H30_POC_ON = true;   // (2.65.0, Rassul 2026-12-30 17:52 CT "in the hourly candle have the hourly poc for it also") drawn again; was false: (2.12.9, Rassul 2026-12-19 13:50 CT "get rid of the poc line") the background candles' POC line is not drawn (and its volume at price not read)
 inline std::vector<Prim> h30Layout(const Engine& D, const View& v, const std::map<long long, double>& poc, long long P = COB_HTF_A) {
     std::vector<Prim> out; const int n = (int)D.B.size(), per = D.perSec > 0 ? D.perSec : 180;
@@ -1700,7 +1708,7 @@ inline std::vector<Prim> h30Layout(const Engine& D, const View& v, const std::ma
     int a = f; while (a > 0 && h30Key(D.B[(size_t)a - 1].t, per, P) == h30Key(D.B[(size_t)a].t, per, P)) --a;   // the first bucket from its first candle
     const double tol = D.tick > 0 ? D.tick / 2 : 1e-9; double bh = 1e18, bl = 0;   // the high / low of the candle before (the first one on the screen: not asked)
     // (2.65.0) a POC line over the candles i .. z: IRT draws the plugin over the candles, so it leaves out the body (a wick: its pixel) of every candle it meets and lies behind them (their own POC dashes are drawn over it)
-    const auto line = [&](double px, int i, int z, int xs, int x1) { const int y = (int)std::lround(v.Y(px)), hb = v.bw >= 12 ? 3 : std::max(1, v.bw / 4);
+    const auto line = [&](double px, int i, int z, int xs, int x1) { const int y = (int)std::lround(v.Y(px)), hb = v.bw >= 12 ? 3 : std::max(1, h30Half(v.bw));
         const auto seg = [&](int xa, int xb) { if (xb < xa) return; Prim pl; pl.k = 0; pl.tr = false; pl.col = C_H30_POC; pl.x0 = xa; pl.x1 = xb; pl.y0 = pl.y1 = y; out.push_back(pl); };
         for (int j = i; j <= z; ++j) { const Bar& b = D.B[(size_t)j]; if (!std::isfinite(b.o) || !std::isfinite(b.c)) continue; if (!(b.h >= b.l) || y < (int)std::lround(v.Y(b.h)) || y > (int)std::lround(v.Y(b.l))) continue;
             const int yt = (int)std::lround(v.Y(std::max(b.o, b.c))), yb = (int)std::lround(v.Y(std::min(b.o, b.c))), hw = y >= yt && y <= yb ? hb : 0, xm2 = (int)std::lround(v.X(j)); seg(xs, xm2 - hw - 1); xs = std::max(xs, xm2 + hw + 1); }   // (review) a wick: its own pixel
@@ -1713,17 +1721,25 @@ inline std::vector<Prim> h30Layout(const Engine& D, const View& v, const std::ma
             const int x0 = (int)std::lround(v.X(i)) - v.bw / 2 + 1, x1 = (int)std::lround(v.X(z)) + (v.bw - 1) / 2 - 1;
             if (x1 > x0) {
                 const bool up = c >= o; const int xm = (x0 + x1) / 2;
-                Prim bd; bd.k = 0; bd.tr = true; bd.col = up ? C_H30_UP : C_H30_DN; bd.x0 = x0; bd.x1 = x1;
-                bd.y0 = (int)std::lround(v.Y(std::max(o, c))); bd.y1 = std::max(bd.y0, (int)std::lround(v.Y(std::min(o, c)))); out.push_back(bd);
+                const size_t f0 = out.size(); const auto put = [&](int ax, int ay, int bx, int by, unsigned col) { if (bx < ax || by < ay) return; Prim q; q.k = 0; q.tr = true; q.col = col; q.x0 = ax; q.x1 = bx; q.y0 = ay; q.y1 = by; out.push_back(q); };
+                const int y0 = (int)std::lround(v.Y(std::max(o, c))), y1 = std::max(y0 + 2, (int)std::lround(v.Y(std::min(o, c)))); const unsigned cb0 = up ? C_H30_UP : C_H30_DN, ce = up ? C_H30_EUP : C_H30_EDN;   // (2.66.2) at least 3 px: an hour that closes at its open is its two edges
+                int a0 = 0; bool full = false;   // the rings from the edge in: no pixel twice (IRT's see-through box is an XOR)
+                for (const H30Ring& r : H30_RING) { const int m = r.n, cl = h30Mix(cb0, ce, r.pct), xa = x0 + a0, xb = x1 - a0, ya = y0 + a0, yb = y1 - a0; if (xb < xa || yb < ya) { full = true; break; }
+                    if (yb - ya + 1 <= 2 * m || xb - xa + 1 <= 2 * m) { put(xa, ya, xb, yb, (unsigned)cl); full = true; break; }
+                    put(xa, ya, xb, ya + m - 1, (unsigned)cl); put(xa, yb - m + 1, xb, yb, (unsigned)cl); put(xa, ya + m, xa + m - 1, yb - m, (unsigned)cl); put(xb - m + 1, ya + m, xb, yb - m, (unsigned)cl); a0 += m; }
+                if (!full) put(x0 + a0, y0 + a0, x1 - a0, y1 - a0, cb0);
                 // (09:51 "why is the wick through the candle ?") the wicks stop at the body: the high down to its top, its bottom down to the low
-                const int yh = (int)std::lround(v.Y(h)), yl = (int)std::lround(v.Y(lo));
-                if (yh < bd.y0) { Prim wk; wk.k = 0; wk.tr = true; wk.col = C_H30_WICK; wk.x0 = xm; wk.x1 = xm + 1; wk.y0 = yh; wk.y1 = bd.y0 - 1; out.push_back(wk); }
-                if (yl > bd.y1) { Prim wk; wk.k = 0; wk.tr = true; wk.col = C_H30_WICK; wk.x0 = xm; wk.x1 = xm + 1; wk.y0 = bd.y1 + 1; wk.y1 = yl; out.push_back(wk); }
+                put(xm - 1, (int)std::lround(v.Y(h)), xm + 1, y0 - 1, C_H30_WICK); put(xm - 1, y1 + 1, xm + 1, (int)std::lround(v.Y(lo)), C_H30_WICK);
+                // (2.66.2) every 3-minute candle on the screen painted once more with what lies on it: the second XOR gives the candle its own colour back
+                {   const size_t f1 = out.size(); const int hb = h30Half(v.bw);
+                    for (int j = std::max(i, f); j <= std::min(z, l); ++j) { const Bar& b = D.B[(size_t)j]; if (!std::isfinite(b.o) || !std::isfinite(b.c) || !(b.h >= b.l)) continue; const int cx = (int)std::lround(v.X(j)), ct = (int)std::lround(v.Y(std::max(b.o, b.c))), cb = (int)std::lround(v.Y(std::min(b.o, b.c))), ch = (int)std::lround(v.Y(b.h)), cl = (int)std::lround(v.Y(b.l));
+                        const int R3[3][4] = { { cx - hb, ct, cx + hb, cb }, { cx, ch, cx, ct - 1 }, { cx, cb + 1, cx, cl } };
+                        for (const auto& r : R3) for (size_t q = f0; q < f1; ++q) { Prim c2 = out[q]; c2.x0 = std::max(c2.x0, r[0]); c2.y0 = std::max(c2.y0, r[1]); c2.x1 = std::min(c2.x1, r[2]); c2.y1 = std::min(c2.y1, r[3]); if (c2.x1 < c2.x0 || c2.y1 < c2.y0) continue; c2.bar = j; out.push_back(c2); } } }
                 const auto it = poc.find(k);
                 if (H30_POC_ON && it != poc.end() && std::isfinite(it->second) && it->second >= lo - tol && it->second <= h + tol) {   // (review) half a tick: IRT's candle prices are floats
-                    line(it->second, i, z, x0, x1); }
+                    line(it->second, i, z, x0 + 1, x1 - 1); }   // (2.66.2) between the edges
                 // (2.65.0, 18:10 "extend the prior bar poc for the current bar", 18:26 "in the first mockup it isnt extending the line") every candle's POC runs on through the candle after it
-                if (H30_POC_ON && i > 0) { const auto ip = poc.find(h30Key(D.B[(size_t)i - 1].t, per, P));
+                if (H30_POC_ON && H30_POC_RUN && i > 0) { const auto ip = poc.find(h30Key(D.B[(size_t)i - 1].t, per, P));
                     if (ip != poc.end() && std::isfinite(ip->second) && ip->second >= bl - tol && ip->second <= bh + tol) line(ip->second, i, z, x0 - 2, x1); } } }
         bh = h; bl = lo; i = z + 1; }
     return out;

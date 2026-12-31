@@ -74,7 +74,7 @@ int main() {
     {   swc::Engine D; D.setMarket("GC", 0.1, 180); for (const swc::Bar& b : G3) D.B.push_back(b);
         swc::View v; v.first = 100; v.last = 300; v.bw = 4; v.X = [](int i) { return 10.0 + 5.0 * (i - 100); }; v.Y = [](double p) { return 2000.0 - 0.5 * p; };
         std::map<long long, double> poc; for (int i = 100; i <= 300; ++i) poc[swc::h30Key(D.B[(size_t)i].t, 180, 3600)] = D.B[(size_t)i].c;
-        const std::vector<swc::Prim> P = swc::h30Layout(D, v, poc, 3600); int pl = 0, body = 0; for (const swc::Prim& p : P) { if (p.col == swc::C_H30_POC) ++pl; if (p.col == swc::C_H30_UP || p.col == swc::C_H30_DN) ++body; }
+        const std::vector<swc::Prim> P = swc::h30Layout(D, v, poc, 3600); int pl = 0, body = 0; for (const swc::Prim& p : P) { if (p.col == swc::C_H30_POC) ++pl; if (p.bar < 0 && swc::h30Is(p.col)) ++body; }
         chk(swc::H30_POC_ON && pl >= 10 && body >= 10, "(2.65.0: the POC line is back) the hourly candles drawn (" + std::to_string(body) + " bodies)"); }
     // ---- 5. the host: an ES 3-minute chart
     {   setenv("TZ", "UTC", 1); tzset();
