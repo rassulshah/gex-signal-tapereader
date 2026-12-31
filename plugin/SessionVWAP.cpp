@@ -106,7 +106,6 @@ inline bool clipLeft(int& x1, int& y1, int& x2, int& y2, int keepX)
 #include <string>
 #include <vector>
 #include <map>
-#include <deque>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -120,7 +119,8 @@ inline bool clipLeft(int& x1, int& y1, int& x2, int& y2, int keepX)
 static const COLOR SV_BAND_UP = (COLOR)0x0022C55E, SV_BAND_DN = (COLOR)0x00EF4444;   // (1.12.0) the upper band green, the lower band red (his green / red)
 static const bool SV_BAND15 = true; static const float SV_BAND15_X = 2.0f;   // (1.11.3, 2026-12-07 Rassul 13:02 CT "lets update to 2 sd") the 2 SD bands   // was 1.0f (1.11.2, Rassul 19:59 CT "use 1 sd") the 1 SD bands (1.11.1: 1.33, 1.11.0: 1.5)
 static const bool SV_SHOW_BADGES = false;   // (1.4.1) Rassul 18:07: VWAP odds off the chart for now
-static const char* SV_VERSION = "1.15.0";       // (1.15.0, Rassul 2026-12-30 08:55 CT "also there is text that says vwap 50,  remove it") the white line stays, its name is gone
+static const char* SV_VERSION = "1.16.0";       // (1.16.0, Rassul 2026-12-31 11:25 CT "lets also remove the 50 period vwap .. the chart is very noisey") the rolling 50 VWAP is gone (not drawn, not calculated); everything else as 1.15.0
+// was static const char* SV_VERSION = "1.15.0";       // (1.15.0, Rassul 2026-12-30 08:55 CT "also there is text that says vwap 50,  remove it") the white line stays, its name is gone
 // was static const char* SV_VERSION = "1.14.0";       // (1.14.0, Rassul 2026-12-30 07:52 CT "ok this looks good ... then build") the "VWAP 50" label moves up or down when a bar of the liquidity profile (lsLiquidityColumn 1.23.0, LRA_LQF_) is where it stands
 // was static const char* SV_VERSION = "1.13.0";       // (1.13.0, Rassul 2026-12-29 17:30 CT "show the rolling 50 vwap", 18:44 "build", mockup vwap_50_mockup.html) + the VWAP of the last 50 candles on the 3-minute charts: white, 2 px, "VWAP 50" right of the last candle
 // was "1.12.0";       // (1.12.0, Rassul 2026-12-18 09:18 CT "update the lower band to be red and the upper vwap band to be green", 10:5x "Build it") the 2 SD band above VWAP green, below red
@@ -133,21 +133,6 @@ static const char* SV_VERSION = "1.15.0";       // (1.15.0, Rassul 2026-12-30 08
 static const COLOR C_VWAP = (COLOR)svs::D_VWAP;   // (1.2.0) Rassul's own settings 22:37 - VWAP magenta (the outputs' nominal pen)
 static const COLOR C_DARK = 0x000B0F19;
 static const char* CODES[5] = { "VWAP", "VWAP+1", "VWAP-1", "VWAP+2", "VWAP-2" };
-
-// (1.13.0) THE ROLLING 50 VWAP: each candle's (high + low + close) / 3 weighted by its volume over the last ROLL_N candles, no reset at a session. out[i - from]
-// for from <= i <= to, 0 = none (fewer than ROLL_N candles before it, no volume). H / L / C / V = anything with [int]
-static const int ROLL_N = 50; static const COLOR C_ROLL = (COLOR)0x00FFFFFF;
-template <class F, class I> static void rollVwap(F& H, F& L, F& C, I& V, int from, int to, std::vector<float>& out)
-{
-    out.assign(to >= from && from >= 0 ? (size_t)(to - from + 1) : 0, 0.0f); if (out.empty()) return;
-    std::deque<std::pair<double, double> > w; double pv = 0, vv = 0;
-    for (int i = std::max(0, from - ROLL_N + 1); i <= to; ++i) {
-        const double p = ((double)H[i] + (double)L[i] + (double)C[i]) / 3.0; double v = (double)V[i]; if (!std::isfinite(p) || !(p > 0) || !std::isfinite(v) || v < 0) v = 0;
-        const std::pair<double, double> x(v > 0 ? p * v : 0.0, v); w.push_back(x); pv += x.first; vv += x.second;
-        if ((int)w.size() > ROLL_N) { pv -= w.front().first; vv -= w.front().second; w.pop_front(); }
-        if (i >= from && i >= ROLL_N - 1 && vv > 0.5 && pv > 0) out[(size_t)(i - from)] = (float)(pv / vv);
-    }
-}
 
 // Status and odds are consumed asynchronously.  Keep different contracts and
 // periods separate, and publish a complete replacement rather than exposing a
@@ -224,7 +209,6 @@ struct SVState {
     int trPer = 0;
     vtl::Trend tr;
     // (1.5.0) this chart's line style, from SessionVWAP.settings-<MKT>.txt (re-read when its stamp changes, checked once a second)
-    double v50 = 0;   // (1.13.0) the rolling 50 VWAP at the newest candle (status)
     svs::Style style;
     std::string styleMkt;
     long long styleStamp = -2, styleCheckMs = -1;
@@ -258,7 +242,6 @@ public:
     HostSlot<SVState> slot_;
     void clearState();
     void drawLines(long n, const svs::Style& st, int per = 0, int openMin = -1, int closeMin = -1, int keepX = -32768);   // (1.8.5) keepX: the left keep-out
-    void drawRoll(long n, SVState& S);   // (1.13.0) the rolling 50 VWAP
     void postMst(long n, SVState& S, const std::string& market, int openMin, int closeMin);   // (1.6.0) SRC VWAP
     // Volatility is cached per chart/bar; distance updates each draw.
     bool forecast(const TPLaw& L, long n, const std::string& market, SVState& S);
@@ -818,25 +801,6 @@ void SessionVWAP::drawLines(long n, const svs::Style& st, int per, int openMin, 
     }
 }
 
-// (1.13.0, Rassul 2026-12-29 "show the rolling 50 vwap", "build") the white line on the 3-minute charts; (1.15.0, 2026-12-30 08:55 CT "also there is text that says
-// vwap 50,  remove it") no name on the chart
-void SessionVWAP::drawRoll(long n, SVState& S)
-{
-    S.v50 = 0; if (getSecondsPerBar() != 180 || S.per != 180 || n < ROLL_N) return;
-    int a = 0, b = (int)n - 1;
-    if (getVisibleBars(&a, &b) != RTX_OK || a < 0 || b >= (int)n || a > b) { a = std::max(0, (int)n - 400); b = (int)n - 1; }
-    if (a > 0) a--;
-    RTARRAY hi(barHigh), lo(barLow), cl(barClose); RTARRAYI vo(barVolume);
-    std::vector<float> R; rollVwap(hi, lo, cl, vo, a, b, R); if (R.empty()) return;
-    setPen(C_ROLL, 2, P_SOLID);
-    for (int i = a + 1; i <= b; ++i) { const float y0 = R[(size_t)(i - 1 - a)], y1 = R[(size_t)(i - a)]; if (!(y0 > 0) || !(y1 > 0)) continue;
-        PNT p0; p0.set(i - 1, y0, kBarCenter); PNT p1; p1.set(i, y1, kBarCenter);
-        if (p0.h >= S.leftKeepX && p1.h >= S.leftKeepX) { ko::linePts(p0, p1); continue; }
-        int x1 = p0.h, q1 = p0.v, x2 = p1.h, q2 = p1.v; if (svk::clipLeft(x1, q1, x2, q2, S.leftKeepX)) ko::line(x1, q1, x2, q2); }
-    if (b != (int)n - 1 || !(R.back() > 0)) return;
-    S.v50 = R.back();
-}
-
 int SessionVWAP::draw(void)
 { LSPERF_SCOPE(LSPERF_PLUGIN, "draw");
     long n = getBarCount(); if (n < 2) return RTX_OK;
@@ -864,7 +828,6 @@ int SessionVWAP::draw(void)
         S->leftKeepX = cb::leftKeep(sy ? sy : "", getSecondsPerBar(), cl ? cl : "", (int)kp.left, nowMs);
     }
     drawLines(n, st, S->per > 0 ? S->per : 180, openMin, closeMin, S->leftKeepX);       // the lines first, whatever the session; (1.8.0) + the pivot VWAP
-    drawRoll(n, *S);                                                      // (1.13.0) the VWAP of the last 50 candles (3-minute charts)
     postMst(n, *S, market, openMin, closeMin);                            // (1.6.0) the Market State (behind the scenes)
     RTARRAYI dtk(barDateTime);
     int last = (int)n - 1;
@@ -1086,7 +1049,7 @@ void SessionVWAP::writeStatus(const char* what, int nRth, const std::string& mar
     bool changed = !S || S->statusWhat != what || S->statusNRth != nRth || S->statusMkt != market || S->statusParms != parms + "|" + styleTxt + "|" + std::to_string(S->leftKeepX);   // (1.8.5) + the left keep-out
     if (S && !changed && now_ - S->lastStatusWrite < 30) return;
     std::ostringstream text;
-    text << "VERSION," << SV_VERSION << "\nMARKET," << market << "\nRTH_BARS," << nRth << "\nON_BARS," << nOn << "\nSTATE," << what << "\nPARMS," << parms << "\nSTYLE," << styleTxt << "\nLEFT_KEEP," << (S ? S->leftKeepX : -32768) << " (ColumnBoard " << cb::VERSION << ")\nVWAP50," << (S ? S->v50 : 0.0) << "\n";   // (1.8.1) native = IRT's own per-indicator set
+    text << "VERSION," << SV_VERSION << "\nMARKET," << market << "\nRTH_BARS," << nRth << "\nON_BARS," << nOn << "\nSTATE," << what << "\nPARMS," << parms << "\nSTYLE," << styleTxt << "\nLEFT_KEEP," << (S ? S->leftKeepX : -32768) << " (ColumnBoard " << cb::VERSION << ")\n";   // (1.8.1) native = IRT's own per-indicator set
     if (!svPublishText(svRecordPath(this, up, market, S ? S->per : 180, "status.txt"), text.str())) return;
     if (S) { S->lastStatusWrite = now_; S->statusWhat = what; S->statusNRth = nRth; S->statusMkt = market; S->statusParms = parms + "|" + styleTxt + "|" + std::to_string(S->leftKeepX); }
 }
@@ -1097,6 +1060,6 @@ extern "C" cppExtension *CreateExtension(void)
     p->setArrayCount(11);
     p->setFlags(POST_DRAWING | OVERLAY | INSTRUMENT_SCALE | NO_UI);   // (1.10.0) no options
     p->setDescription("LRA Session VWAP v1.14.0: the white VWAP of the last 50 candles (3-minute charts), the session VWAP as one magenta line (RTH in the day session, the overnight VWAP overnight) with one green band above and one red band below at 2 standard deviations. No settings.");
-    p->setVersion("1.15.0");   // = SV_VERSION (gex-build reads this literal; test_sessionvwap_settings checks they match)
+    p->setVersion("1.16.0");   // = SV_VERSION (gex-build reads this literal; test_sessionvwap_settings checks they match)
     return p;
 }
