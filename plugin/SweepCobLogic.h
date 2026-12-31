@@ -46,7 +46,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.66.2";   // 2.66.2 (Rassul 2026-12-31 05:40 CT "i cant see the poc in the candle. make it white and dont extend it"): the background candle's POC line white, inside its own candle only; 05:54 "the current style with glowing edges", "make the [wick] more prominant": the body (open to close) with an edge that glows into it, the wick 3 px and light; the 3-minute candles in their own colours over it
+static const char* const VERSION = "2.67.0";   // 2.67.0 (Rassul 2026-12-31 06:20 CT "I want to define markedown - it is the alignment of the the daily and the 4 hr. in the directionof the daily rottion and current candle", 06:21 "the 4 hour shows an up gray rotation that is unconfirmed and has red candles  so i ti sstill bearish", 06:27 "now lets align it with the hourly as well, look for the same rotaiton and last hourly candle close is red and its close is below session vwap", 06:40 "when markets are in markdown , you will add MD to the RS Line  before the up or dn chip", 06:42 "you can split tha tchip in half"): phaseOf / lastHour, "MD" / "MU" on the RS line (CobBoxLogic 1.32.0)
+// was static const char* const VERSION = "2.66.2";   // 2.66.2 (Rassul 2026-12-31 05:40 CT "i cant see the poc in the candle. make it white and dont extend it"): the background candle's POC line white, inside its own candle only; 05:54 "the current style with glowing edges", "make the [wick] more prominant": the body (open to close) with an edge that glows into it, the wick 3 px and light; the 3-minute candles in their own colours over it
 // was static const char* const VERSION = "2.66.1";   // 2.66.1 (Rassul 2026-12-30 21:48 CT "the candle background is not visible .. make the background slightly more visible"): the background candles about half as bright again (C_H30_UP / DN / WICK)
 // was static const char* const VERSION = "2.66.0";   // 2.66.0 (Rassul 2026-12-30 21:13 CT "allow touch to count", on the ES Buy trigger of 9:09 PM whose low was exactly the LPoc 7387.00): a swing that TOUCHES the Vpoc / LPoc / the prior session's POC or LPoc to the tick counts as having reached it (was: a tick past it)
 // was static const char* const VERSION = "2.65.1";   // 2.65.1 (Rassul 2026-12-30 19:50 CT "i did but i dont see the candles"): the background candles' settings are read with getParameters (the chart's copy has blank controls), on and hourly by default
@@ -3235,7 +3236,7 @@ inline Leg legOf(const std::vector<Bar>& B, const Zz& z0, const Bar* f, bool day
 // the chip over time, from a chart's own candles: tl = the colour after each closed candle (oldest first, the warm-up left out), ov = the changes inside a
 // candle (from the 3-minute candle that made them), last = after the last closed candle, now = with the forming candle's high / low
 struct LegWalk { std::string mkt; double sum = -1, fh = 0, fl = 0; size_t n = (size_t)-1; long long f0 = 0, k0 = 0, P = 0; std::vector<std::pair<long long, int> > used;
-    std::vector<std::pair<long long, int> > tl; std::vector<aln::Ov> ov; int last = 0, now = 0, nC = 0; long long curK = 0; };
+    std::vector<std::pair<long long, int> > tl; std::vector<aln::Ov> ov; int last = 0, now = 0, nC = 0; long long curK = 0; int dir = 0; };   // (2.67.0) dir = the ZigZag's direction with the forming candle so far, also while the chip is "-" (0 = under LEG_WARM candles)
 static const int LEG_WARM = 8;
 // P = 86400 (the session days), 14400 / 1800 (hrKey); used = the colours a period really went by (aln::Hist: a daily chart's post, or before a restart), may be null
 inline void legWalk(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, long long P, const std::vector<std::pair<long long, int> >* used, LegWalk& W) {
@@ -3268,11 +3269,27 @@ inline void legWalk(const std::vector<Bar>& B, const Bar* form, int per, const s
         if (c != col) { aln::Ov o; o.key = k; o.t = b.t; o.col = c; W.ov.push_back(o); col = c; } W.now = c; };
     for (const Bar& b : B) put(b, false);
     if (form) put(*form, true);
-    W.nC = (int)H.size(); W.last = W.tl.empty() ? 0 : W.tl.back().second; }
+    W.nC = (int)H.size(); W.last = W.tl.empty() ? 0 : W.tl.back().second; if (have && W.nC >= LEG_WARM) W.dir = legOf(H, z, &cur, day).dir; }   // (2.67.0)
 // every candle closed (the market is closed): the colour after the last one
 inline int legClosedNow(const std::vector<Bar>& B, const Bar* form, int per, const std::string& mkt, long long P) {
     std::vector<Bar> A = B; if (form) A.push_back(*form); if (A.empty()) return 0; Bar x = A.back(); x.t += P; x.o = x.h = x.l = x.c;   // one candle of the next period closes the last
     LegWalk W; legWalk(A, &x, per, mkt, P, nullptr, W); return W.last; }
+// (2.67.0, Rassul 2026-12-31 06:20 / 06:21 / 06:27 CT) MARKDOWN = the daily and the 4-hour rotation down and their candle now red, the hourly rotation down and
+// its last CLOSED candle red with its close below the Session VWAP; MARKUP = the mirror. A rotation = the ZigZag's direction (a gray, unconfirmed leg does
+// not end it, nor does a "-" chip). May 2025 - Dec 29 2026, six markets, every hourly close: a new session low / high followed 81% of 6,704 with all of it, 57% of
+// 3,512 with the daily and the 4-hour only (a read of direction: a quarter ADR further before a quarter back was 51%).
+struct HourC { int col = 0, side = 0; long long key = 0; double o = 0, c = 0, vw = 0; };   // col: +1 green / -1 red; side: its close over (+1) / under (-1) the Session VWAP at that close; 0 = none / on it
+// the last candle of period LTF_P before the hour curKey in the session of ft (B / VW = the 3-minute candles and the Session VWAP at each one's close)
+inline HourC lastHour(const std::vector<Bar>& B, const std::vector<double>& VW, long long curKey, long long ft, double tick) {
+    HourC r; if (VW.size() != B.size()) return r; const double e = tick > 0 ? tick * 0.1 : 1e-9; int i = (int)B.size() - 1;
+    while (i >= 0 && hrKeyP(B[(size_t)i].t, LTF_P) >= curKey) --i;
+    if (i < 0 || aln::sess(B[(size_t)i].t) != aln::sess(ft) || hrKeyP(B[(size_t)i].t, LTF_P) != curKey - 1) return r;   // the session's first hour: none closed yet; (review 2) a gap: not an hour from long ago
+    r.key = hrKeyP(B[(size_t)i].t, LTF_P); r.c = B[(size_t)i].c; r.vw = VW[(size_t)i];
+    for (int k = i; k >= 0 && hrKeyP(B[(size_t)k].t, LTF_P) == r.key; --k) r.o = B[(size_t)k].o;
+    if (!std::isfinite(r.o) || !std::isfinite(r.c) || !(r.o > 0) || !(r.c > 0)) return HourC();
+    r.col = r.c > r.o + e ? 1 : r.c < r.o - e ? -1 : 0; if (std::isfinite(r.vw) && r.vw > 0) r.side = r.c > r.vw ? 1 : r.c < r.vw ? -1 : 0; return r; }
+// rD / r4 / r1 = the rotations, cD / c4 = the daily and the 4-hour candle now
+inline int phaseOf(int rD, int cD, int r4, int c4, int r1, const HourC& h) { const int d = rD > 0 ? 1 : rD < 0 ? -1 : 0; return d && cD == d && r4 == d && c4 == d && r1 == d && h.col == d && h.side == d ? d : 0; }
 // the daily chart's own colour after its last closed candle, and with one more candle f closed (E.d / ext / start = its ZigZag)
 inline int legLast(const Engine& E, const Bar* f = nullptr) {
     if ((int)E.B.size() + (f ? 1 : 0) < LEG_WARM) return 0; Zz z; z.d = E.d; z.ext = E.ext; z.start = E.start; if (!f) return legOf(E.B, z, nullptr, E.perSec >= 86400).col();

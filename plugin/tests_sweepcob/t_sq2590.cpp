@@ -22,7 +22,7 @@ static int refC(const std::vector<Raw>& R, int n, int k) { const long long s = s
     const float a = (float)R[(size_t)n].c, b = (float)op; return a > b ? 1 : a < b ? -1 : 0; }
 int main() {
     setenv("TZ", "UTC", 1); tzset(); const std::string root = "sq2590_tmp"; for (const char* d : { "", "/InvestorRT", "/InvestorRT/rtx", "/InvestorRT/rtx/lsFlexLevels" }) mkdir((root + d).c_str(), 0755); setenv("USERPROFILE", root.c_str(), 1);
-    chk(std::string(cbx::VERSION) == "1.31.0", std::string("CobBoxLogic ") + cbx::VERSION);
+    chk(std::string(cbx::VERSION) == "1.32.0", std::string("CobBoxLogic ") + cbx::VERSION);
     {   // the shared value: round trip, the old 10-field value still read, bad candles refused
         cbx::Line L; L.mkt = "ES"; L.now = 1000000; L.sess = 990000; L.up = 10; L.dn = 5; L.al.ok = true; L.al.d = 1; L.al.h3 = -1; L.al.m3 = 0; int ok = 0, n = 0;
         for (int a = -1; a <= 1; ++a) for (int b = -1; b <= 1; ++b) for (int c = -1; c <= 1; ++c) { cbx::Line q = L, D; q.al.cOk = true; q.al.c[0] = a; q.al.c[1] = b; q.al.c[2] = c; ++n;
