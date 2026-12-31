@@ -1,11 +1,12 @@
-// WarnLine.h 1.0.0 (2026-12-27) - the warning line under Price Wave's RS box: the SDK-free rules and layout (tests_sweepcob/t_warn2340.cpp).
+// WarnLine.h 1.1.0 (2026-12-31; 1.0.0 2026-12-27) - the warning line under Price Wave's RS box: the SDK-free rules and layout (tests_sweepcob/t_warn2340.cpp).
 // Rassul 2026-12-27 05:48 CT: "below the rs box , dynamically a warning line. this line would warn me 30m before any major report or relase or high impact
 // news item that could move this market as well as 30 min before market close ... if there are holiday hours today and the market closes early , it
 // should warn me 30 min before that or if there is fomc or crude inventories etc.. this warning line is particular to the market. Also if there is any
 // high impact news event , add it here"; mockup warning_line.html, 05:54 "yes".
 //   Reports   the calendar box's list (LRA-Calendar-ALL.csv; EventCalLogic.h source(): the built-in list when the file is old) + Forex Factory's
 //             high-impact events of the week (EV rows of LRA-Warn-<MKT>.csv, written by the bridge) when the calendar has nothing at that minute.
-//             Shown from 30 minutes before until the release: "EIA Crude 9:30 AM - 18m".
+//             Shown from 30 minutes before the release: "EIA Crude 9:30 AM - 18m", and (1.1.0, Rassul 2026-12-31 07:31 CT "the warning line about jobless claims dissappeared , it should
+//             stay at least 10 min after the event", 07:33 "infact lets update to 15 min , so all important news stays for atleast 15 min after the event") until 15 minutes after it: "EIA Crude 9:30 AM - out now", "- out 3m ago".
 //   Close     the exchange's close of this market on that day (closeOf: 4:00 PM, the holidays' early closes): "Market closes 12:45 PM (holiday) - 27m".
 //   News      a headline that passed the news filter for this market (HEAD rows) counts only when price AND volume jump with it: a candle of the 9 minutes
 //             from the headline has 2.5x the normal range - normal = the larger of the 20 candles before it and the same clock time on the days before (so
@@ -13,7 +14,7 @@
 //             story: the first still under 30 minutes old). Not within 10 minutes after / 9 minutes before a report (that jump is the report's).
 //             (Oct 6 - Dec 23 2026, 8 AM - 3 PM, 609 filtered headlines on ES, NQ, crude, gold: 33 pass, 19 would by chance; crude 15 against 8, gold 16
 //             against 8, ES and NQ 1 each. The plain 2.0x of 20 candles: 122 against 78.)
-//   At most two lines: the next scheduled one, then the news (or the next scheduled one after it). Nothing = no line.
+//   At most two lines: the next scheduled one, then the news (or the next scheduled one after it); (1.1.0) a report that is out stands over them, it takes no place from them. Nothing = no line.
 // Times: local (Central) seconds since 1970, as Price Wave's bars and its clock.
 #pragma once
 #include "EventCalLogic.h"
@@ -25,8 +26,9 @@
 #include <vector>
 
 namespace wln {
-static const char* const VERSION = "1.0.0";
+static const char* const VERSION = "1.1.0";
 static const int BEFORE_S = 30 * 60, NEWS_S = 30 * 60;          // his 30 minutes
+static const int AFTER_S = 15 * 60, MAX_OUT = 2;                // (1.1.0) his 15 minutes after a report; at most so many release times that are out (the newest)
 static const int JUMP_S = 9 * 60, JUMP_N = 20, JUMP_MIN = 10;   // the headline's candles; the candles before it (at least 10 on the chart)
 static const double JUMP_X = 2.5, VOL_X = 2.5;
 static const int CLOCK_DAYS = 14, CLOCK_MIN = 9;                // the same clock time: up to 14 days back, at least 9 candles
@@ -98,6 +100,7 @@ inline Jump jumpOf(const std::vector<Rng>& B, long long t, int spb) {
 // ---- the lines ------------------------------------------------------------------------------------------------------------------
 inline std::string hm(long long t) { const long long s = ((t % 86400) + 86400) % 86400; return ecal::hm12((int)(s / 60)); }
 inline std::string left(long long t, long long clock) { return std::to_string((t - clock + 59) / 60) + "m"; }
+inline std::string ago(long long t, long long clock) { const long long m = (clock - t) / 60; return m <= 0 ? std::string("out now") : "out " + std::to_string(m) + "m ago"; }
 struct Line { std::string text; bool news = false; };
 // the same report under two names ("Jobless Claims" / "Unemployment Claims", "ISM Mfg" / "ISM Manufacturing PMI")
 inline int keyOf(const std::string& s) { std::string l; for (char c : s) l += (char)(c >= 'A' && c <= 'Z' ? c + 32 : c);
@@ -109,14 +112,14 @@ inline std::vector<Line> lines(const std::string& mkt, long long clock, const st
     struct G { long long t; int kind; std::string text; };      // kind 0 = reports, 1 = the close
     std::map<long long, std::vector<std::string> > at; std::map<long long, bool> high;   // by time; high = the calendar has a high-impact report there
     std::vector<long long> rel;
-    auto due = [&](const ecal::Ev& e) { if (e.mkt != mkt) return false; const long long t = e.t * 60; rel.push_back(t); return t > clock && t - clock <= BEFORE_S; };
+    auto due = [&](const ecal::Ev& e) { if (e.mkt != mkt) return false; const long long t = e.t * 60; rel.push_back(t); return t > clock ? t - clock <= BEFORE_S : clock - t <= AFTER_S; };
     for (const ecal::Ev& e : cal) if (due(e)) { std::vector<std::string>& v = at[e.t * 60]; if (std::find(v.begin(), v.end(), e.name) == v.end()) v.push_back(e.name); if (e.tier == 'H') high[e.t * 60] = true; }
     std::map<long long, size_t> ff;                             // Forex Factory (all high impact): only where the calendar has no high-impact report, before its medium ones, never twice
     for (const ecal::Ev& e : F.ev) if (due(e) && !high.count(e.t * 60)) { std::vector<std::string>& v = at[e.t * 60]; bool same = false; const int k = keyOf(e.name);
         for (const std::string& n : v) if (n == e.name || (k && keyOf(n) == k)) same = true;
         if (!same) { size_t& n = ff[e.t * 60]; v.insert(v.begin() + (long)n, e.name); ++n; } }
-    std::vector<G> g;
-    for (const auto& q : at) { std::string s; for (size_t k = 0; k < q.second.size() && k < (size_t)MAX_NAMES; ++k) s += (k ? " + " : "") + q.second[k]; g.push_back(G{ q.first, 0, s + " " + hm(q.first) + " - " + left(q.first, clock) }); }
+    std::vector<G> g; std::vector<std::string> out;            // out = the reports that are out, oldest first
+    for (const auto& q : at) { std::string s; for (size_t k = 0; k < q.second.size() && k < (size_t)MAX_NAMES; ++k) s += (k ? " + " : "") + q.second[k]; if (q.first <= clock) { out.push_back(s + " " + hm(q.first) + " - " + ago(q.first, clock)); continue; } g.push_back(G{ q.first, 0, s + " " + hm(q.first) + " - " + left(q.first, clock) }); }
     const long long day = clock / 86400; const Close C = closeOf(mkt, day);
     if (C.min >= 0) { const long long t = day * 86400 + C.min * 60; if (t > clock && t - clock <= BEFORE_S) g.push_back(G{ t, 1, "Market closes " + hm(t) + (C.holiday ? " (holiday)" : "") + " - " + left(t, clock) }); }
     std::stable_sort(g.begin(), g.end(), [](const G& a, const G& b) { return a.t < b.t || (a.t == b.t && a.kind < b.kind); });
@@ -129,9 +132,11 @@ inline std::vector<Line> lines(const std::string& mkt, long long clock, const st
         const auto it = st.find(h.story); if (it == st.end() || h.t < it->second.t) st[h.story] = h;
     }
     const Head* n = nullptr; for (const auto& q : st) if (!n || q.second.t > n->t) n = &q.second;
+    for (size_t k = out.size() > (size_t)MAX_OUT ? out.size() - MAX_OUT : 0; k < out.size(); ++k) O.push_back(Line{ out[k], false });
+    const int cap = (int)O.size() + MAX_LINES;
     if (!g.empty()) O.push_back(Line{ g[0].text, false });
     if (n) O.push_back(Line{ "News " + hm(n->t) + " - " + n->text, true });
-    for (size_t k = 1; k < g.size() && (int)O.size() < MAX_LINES; ++k) O.push_back(Line{ g[k].text, false });
+    for (size_t k = 1; k < g.size() && (int)O.size() < cap; ++k) O.push_back(Line{ g[k].text, false });
     return O;
 }
 // ---- the layout: full-width amber rows right under the RS box -----------------------------------------------------------------------
