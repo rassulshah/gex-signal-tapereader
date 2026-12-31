@@ -580,9 +580,9 @@ int SWC_CLASS::parmsInit(unsigned int iVersion) { if (iVersion >= 2) return RTX_
 #endif
 void SWC_CLASS::bgParm(SWState& S) {
 #if defined(SWC_ZIG) && !defined(SWC_HTF)
-    SwcBgParms p; std::memset(&p, 0, sizeof p); const bool ok = getParameters(&p, sizeof p, "BS", "1,1") == RTX_OK && (p.on == 0 || p.on == 1) && p.per >= 0 && p.per <= 2;
-    S.h30On = ok ? p.on == 1 : true; const long long hp = !ok || p.per == 1 ? 3600 : p.per == 2 ? swc::H4_P : 1800; S.bgWhy = ok ? "settings read" : "settings not readable: on, hourly";
-    if (hp != S.h30Per) { S.h30Per = hp; S.h30poc.clear(); S.h30try.clear(); S.h30acc.clear(); S.h30accK = LLONG_MIN; }
+    SwcBgParms p; std::memset(&p, 0, sizeof p); const bool ok = getParameters(&p, sizeof p, "BS", "1,1") == RTX_OK, okB = ok && (p.on == 0 || p.on == 1), okL = ok && p.per >= 0 && p.per <= 2;   // (review) each on its own: a bad period never puts an unticked box back on
+    S.h30On = okB ? p.on == 1 : true; const long long hp = !okL || p.per == 1 ? 3600 : p.per == 2 ? swc::H4_P : 1800; S.bgWhy = okB && okL ? "settings read" : okB ? "period not readable (hourly)" : okL ? "box not readable (on)" : "settings not readable (on hourly)";
+    if (hp != S.h30Per) { S.h30Per = hp; S.h30poc.clear(); S.h30try.clear(); S.h30acc.clear(); S.h30accK = LLONG_MIN; S.h30Ms = -100000; }   // (review) filled again at once
 #else
     (void)S;
 #endif
@@ -1720,7 +1720,7 @@ int SWC_CLASS::draw(void) {
         std::vector<swc::Prim> P = swc::keyLevelLayout(D, v, S->tick);   // (1.80.0) the key-level lines first (under everything), 3-hour+ charts only
         try { barPocFill(*S); } catch (...) {}   // (2.27.0 review) a quiet or shut market: the history is read from draw too
 #ifndef SWC_HTF
-        if (swc::H30_POC_ON) try { h30Fill(*S); } catch (...) { S->h30poc.clear(); S->h30try.clear(); S->h30acc.clear(); S->h30accK = LLONG_MIN; }   // (2.65.0 review) the background candles' POCs too: IRT calls calc once on a shut market; at most once a second
+        if (swc::H30_POC_ON) try { bgParm(*S); h30Fill(*S); } catch (...) { S->h30poc.clear(); S->h30try.clear(); S->h30acc.clear(); S->h30accK = LLONG_MIN; }   // (2.65.0 review) the background candles' POCs too: IRT calls calc once on a shut market; at most once a second
 #endif
 #if defined(SWC_HTF) && defined(SWC_ZIG)
         try { const std::vector<swc::Prim> BP = swc::barPocLayout(v, S->bp, S->bpForm, v.l, v.avoid); P.insert(P.begin(), BP.begin(), BP.end()); } catch (...) {}   // (2.57.0, Rassul 2026-12-29 15:44 CT) each candle's POC on the 4-hour chart, under everything

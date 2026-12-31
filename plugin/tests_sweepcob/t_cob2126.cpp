@@ -115,7 +115,7 @@ int main() {
     setenv("USERPROFILE", root.c_str(), 1);
     for (int on = 2; on >= 0; --on) {   // 2 = on with the 60-minute period (2.12.7), 1 = on (30-minute), 0 = off
         mock::Host gc; gc.symbol = "QGCG7"; gc.root = "GC"; gc.chart = on ? "gc3m" : "gc3m_off"; gc.seconds = 180; gc.tick = 0.1f; gc.barW = 8; gc.priceBase = 3600.0f; gc.ppp = 10.0f; mock::current = &gc;
-        gc.boxes[0] = on ? 1 : 0; gc.lists[1] = on == 2 ? 1 : 0;   // (2.65.1) 0 = 30-min: the default is hourly
+        gc.bgOn = on ? 1 : 0; gc.bgPer = on == 2 ? 1 : 0;   // (2.65.1) 0 = 30-min: the default is hourly
         for (const R& r : X) { mock::Bar b; b.time = (unsigned long)r.t; b.open = (float)r.o; b.high = (float)r.h; b.low = (float)r.l; b.close = (float)r.c; b.volume = (unsigned long)r.v; rows(b, r); gc.bars.push_back(b); }
         int i0 = -1; for (size_t i = 0; i < gc.bars.size(); ++i) if ((long long)gc.bars[i].time == 1797573780) i0 = (int)i;   // 12-18 6:03 AM
         gc.visFrom = i0; gc.visTo = i0 + 79; gc.xFrom = i0;   // 6:03 - 10:00 AM
