@@ -1695,7 +1695,7 @@ inline bool h30Chart(const Engine& D, long long P = COB_HTF_A) { const int per =
 // (2.12.7, Rassul 2026-12-19 11:11 CT "having an hourly option for the 3 min chart backgrond instead of 30 min") P = 1800 (30-min) or 3600 (60-min)
 // (2.66.2, Rassul 2026-12-31 05:54 CT, of 14 mockups: "the current style i have with glowing edges", "the current style but make the [wick] more prominant") the body's edge and the glow from it into the body: rings of `n` px, each a share of the edge's colour
 static const unsigned C_H30_EUP = 0x002FBF6B, C_H30_EDN = 0x00E05252;
-struct H30Ring { int n, pct; }; static const H30Ring H30_RING[6] = { { 1, 100 }, { 2, 46 }, { 2, 33 }, { 2, 21 }, { 2, 12 }, { 2, 5 } };
+struct H30Ring { int n, pct; }; static const H30Ring H30_RING[6] = { { 2, 100 }, { 2, 46 }, { 2, 33 }, { 2, 21 }, { 2, 12 }, { 2, 5 } };
 inline unsigned h30Mix(unsigned a, unsigned b, int pct) { unsigned o = 0; for (int s = 0; s <= 16; s += 8) { const int x = (int)((a >> s) & 255), y = (int)((b >> s) & 255); o |= (unsigned)((x * (100 - pct) + y * pct + 50) / 100) << s; } return o; }
 inline bool h30Is(unsigned col) { if (col == C_H30_UP || col == C_H30_DN) return true; for (const H30Ring& r : H30_RING) if (col == h30Mix(C_H30_UP, C_H30_EUP, r.pct) || col == h30Mix(C_H30_DN, C_H30_EDN, r.pct)) return true; return false; }   // a body's colour (tests)
 inline int h30Half(int bw) { return bw >= 6 ? 2 : bw >= 4 ? 1 : 0; }   // half of IRT's candle body: 5 px at 6 to 30 px a candle (measured on his charts)
@@ -1709,7 +1709,7 @@ inline std::vector<Prim> h30Layout(const Engine& D, const View& v, const std::ma
     const double tol = D.tick > 0 ? D.tick / 2 : 1e-9; double bh = 1e18, bl = 0;   // the high / low of the candle before (the first one on the screen: not asked)
     // (2.65.0) a POC line over the candles i .. z: IRT draws the plugin over the candles, so it leaves out the body (a wick: its pixel) of every candle it meets and lies behind them (their own POC dashes are drawn over it)
     const auto line = [&](double px, int i, int z, int xs, int x1) { const int y = (int)std::lround(v.Y(px)), hb = v.bw >= 12 ? 3 : std::max(1, h30Half(v.bw));
-        const auto seg = [&](int xa, int xb) { if (xb < xa) return; Prim pl; pl.k = 0; pl.tr = false; pl.col = C_H30_POC; pl.x0 = xa; pl.x1 = xb; pl.y0 = pl.y1 = y; out.push_back(pl); };
+        const auto seg = [&](int xa, int xb) { xb = std::min(xb, x1); if (xb < xa) return; Prim pl; pl.k = 0; pl.tr = false; pl.col = C_H30_POC; pl.x0 = xa; pl.x1 = xb; pl.y0 = pl.y1 = y; out.push_back(pl); };
         for (int j = i; j <= z; ++j) { const Bar& b = D.B[(size_t)j]; if (!std::isfinite(b.o) || !std::isfinite(b.c)) continue; if (!(b.h >= b.l) || y < (int)std::lround(v.Y(b.h)) || y > (int)std::lround(v.Y(b.l))) continue;
             const int yt = (int)std::lround(v.Y(std::max(b.o, b.c))), yb = (int)std::lround(v.Y(std::min(b.o, b.c))), hw = y >= yt && y <= yb ? hb : 0, xm2 = (int)std::lround(v.X(j)); seg(xs, xm2 - hw - 1); xs = std::max(xs, xm2 + hw + 1); }   // (review) a wick: its own pixel
         seg(xs, x1); };
@@ -1723,9 +1723,9 @@ inline std::vector<Prim> h30Layout(const Engine& D, const View& v, const std::ma
                 const bool up = c >= o; const int xm = (x0 + x1) / 2;
                 const size_t f0 = out.size(); const auto put = [&](int ax, int ay, int bx, int by, unsigned col) { if (bx < ax || by < ay) return; Prim q; q.k = 0; q.tr = true; q.col = col; q.x0 = ax; q.x1 = bx; q.y0 = ay; q.y1 = by; out.push_back(q); };
                 const int y0 = (int)std::lround(v.Y(std::max(o, c))), y1 = std::max(y0 + 2, (int)std::lround(v.Y(std::min(o, c)))); const unsigned cb0 = up ? C_H30_UP : C_H30_DN, ce = up ? C_H30_EUP : C_H30_EDN;   // (2.66.2) at least 3 px: an hour that closes at its open is its two edges
-                int a0 = 0; bool full = false;   // the rings from the edge in: no pixel twice (IRT's see-through box is an XOR)
+                int a0 = 0; bool full = false;   // the rings from the edge in: no pixel twice (IRT's see-through box is an XOR) and none 1 px thin (review: a 1 px XOR box could be its own outline twice = nothing)
                 for (const H30Ring& r : H30_RING) { const int m = r.n, cl = h30Mix(cb0, ce, r.pct), xa = x0 + a0, xb = x1 - a0, ya = y0 + a0, yb = y1 - a0; if (xb < xa || yb < ya) { full = true; break; }
-                    if (yb - ya + 1 <= 2 * m || xb - xa + 1 <= 2 * m) { put(xa, ya, xb, yb, (unsigned)cl); full = true; break; }
+                    if (yb - ya + 1 <= 2 * m + 1 || xb - xa + 1 <= 2 * m + 1) { put(xa, ya, xb, yb, (unsigned)cl); full = true; break; }
                     put(xa, ya, xb, ya + m - 1, (unsigned)cl); put(xa, yb - m + 1, xb, yb, (unsigned)cl); put(xa, ya + m, xa + m - 1, yb - m, (unsigned)cl); put(xb - m + 1, ya + m, xb, yb - m, (unsigned)cl); a0 += m; }
                 if (!full) put(x0 + a0, y0 + a0, x1 - a0, y1 - a0, cb0);
                 // (09:51 "why is the wick through the candle ?") the wicks stop at the body: the high down to its top, its bottom down to the low
@@ -1737,7 +1737,7 @@ inline std::vector<Prim> h30Layout(const Engine& D, const View& v, const std::ma
                         for (const auto& r : R3) for (size_t q = f0; q < f1; ++q) { Prim c2 = out[q]; c2.x0 = std::max(c2.x0, r[0]); c2.y0 = std::max(c2.y0, r[1]); c2.x1 = std::min(c2.x1, r[2]); c2.y1 = std::min(c2.y1, r[3]); if (c2.x1 < c2.x0 || c2.y1 < c2.y0) continue; c2.bar = j; out.push_back(c2); } } }
                 const auto it = poc.find(k);
                 if (H30_POC_ON && it != poc.end() && std::isfinite(it->second) && it->second >= lo - tol && it->second <= h + tol) {   // (review) half a tick: IRT's candle prices are floats
-                    line(it->second, i, z, x0 + 1, x1 - 1); }   // (2.66.2) between the edges
+                    line(it->second, i, z, x0 + 2, x1 - 2); }   // (2.66.2) between the edges
                 // (2.65.0, 18:10 "extend the prior bar poc for the current bar", 18:26 "in the first mockup it isnt extending the line") every candle's POC runs on through the candle after it
                 if (H30_POC_ON && H30_POC_RUN && i > 0) { const auto ip = poc.find(h30Key(D.B[(size_t)i - 1].t, per, P));
                     if (ip != poc.end() && std::isfinite(ip->second) && ip->second >= bl - tol && ip->second <= bh + tol) line(ip->second, i, z, x0 - 2, x1); } } }
