@@ -1725,6 +1725,18 @@ inline std::vector<Prim> h30Layout(const Engine& D, const View& v, const std::ma
         bh = h; bl = lo; i = z + 1; }
     return out;
 }
+// (2.65.0, Rassul 2026-12-30 18:33 CT "make sure this shading doesn't conflickt with the other shading from the options etc.") IRT mixes two see-through fills into a third colour (put support's green over a red hour
+// = olive), so the background candles leave out what others shade: `zones` (the PS / CR zones, the 4-hour LPoc band, the block profile's highlighted boxes) from the bodies and wicks, `boxes` (the options columns, the HOD / LOD
+// box, the RS box, the calendar) from everything; nothing left of xl or right of xr. Pixels inclusive
+inline std::vector<Prim> h30Cut(const std::vector<Prim>& V, const std::vector<Prim>& boxes, const std::vector<Prim>& zones, int xl, int xr) {
+    std::vector<Prim> out, a, b; const auto take = [&](const Prim& z) { if (z.x1 < z.x0 || z.y1 < z.y0) return; b.clear();
+        for (const Prim& p : a) { if (p.x1 < z.x0 || p.x0 > z.x1 || p.y1 < z.y0 || p.y0 > z.y1) { b.push_back(p); continue; }
+            Prim q = p; if (p.y0 < z.y0) { q.y1 = z.y0 - 1; b.push_back(q); } q = p; if (p.y1 > z.y1) { q.y0 = z.y1 + 1; b.push_back(q); }
+            q = p; q.y0 = std::max(p.y0, z.y0); q.y1 = std::min(p.y1, z.y1); Prim s = q; if (p.x0 < z.x0) { s.x1 = z.x0 - 1; b.push_back(s); } s = q; if (p.x1 > z.x1) { s.x0 = z.x1 + 1; b.push_back(s); } }
+        a.swap(b); };
+    for (const Prim& p : V) { Prim q = p; q.x0 = std::max(p.x0, xl); q.x1 = std::min(p.x1, xr); if (q.x1 < q.x0) continue; a.assign(1, q); for (const Prim& z : boxes) take(z); if (p.col != C_H30_POC) for (const Prim& z : zones) take(z); out.insert(out.end(), a.begin(), a.end()); }
+    return out;
+}
 
 inline int brokeRank(const std::string& n);   // (1.69.8) defined with rlyBroke
 inline int brokeSide(const std::string& n);

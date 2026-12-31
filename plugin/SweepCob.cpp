@@ -563,6 +563,7 @@ void SWC_CLASS::deltaFill(SWState& S) {
 // whose candles' volume at price is not loaded is tried 3 times per candle count, then left without a line. Older buckets are dropped.
 #if defined(SWC_ZIG) && !defined(SWC_HTF)
 static const int SWC_H30_BUCKETS = 96, SWC_H30_READS = 60;
+static const double lvp_BAND = 0.5;   // (2.65.0) the PS / CR zones' depth in ATR = lvp::BAND_ATR (LevelsProfLogic.h)
 #endif
 void SWC_CLASS::h30Fill(SWState& S) {
 #if defined(SWC_ZIG) && !defined(SWC_HTF)
@@ -1712,7 +1713,7 @@ int SWC_CLASS::draw(void) {
             offR2 = offR; const std::vector<swc::Prim> BP = swc::barPocLayout(v, S->bp, S->bpForm, xLeft, offR); P.insert(P.begin(), BP.begin(), BP.end()); } catch (...) {}
 #endif
 #ifndef SWC_HTF
-        if (isBoxChecked(0) != 0) { try { const std::vector<swc::Prim> H30 = swc::h30Layout(D, v, S->h30poc, S->h30Per); P.insert(P.begin(), H30.begin(), H30.end()); } catch (...) {} }   // (2.12.6) the 30-minute candles under everything
+        std::vector<swc::Prim> H30; if (isBoxChecked(0) != 0) { try { H30 = swc::h30Layout(D, v, S->h30poc, S->h30Per); } catch (...) { H30.clear(); } }   // (2.12.6) the background candles under everything: (2.65.0) put in at the end, cut around the other shading
 #endif
         swc::HtfLvDraw hlv; int hlvR = -1; (void)hlvR;   // (1.99.3) the 3-hour P / LPoc on the 3-minute chart: under everything but the band (drawn first, translucent); (1.99.4) its label bound
 #ifndef SWC_HTF
@@ -1958,6 +1959,18 @@ int SWC_CLASS::draw(void) {
 #endif
 #endif
         const int L = pane.left, T = pane.top, R = pane.right, Bt = pane.bottom;
+#if defined(SWC_ZIG) && !defined(SWC_HTF) && !defined(SWC_DAILY)
+        if (!H30.empty()) try {   // (2.65.0) see swc::h30Cut
+            std::vector<swc::Prim> zn; const auto add = [&zn](int x0, int y0, int x1, int y1) { if (x1 < x0 || y1 < y0) return; swc::Prim q; q.k = 0; q.x0 = x0; q.y0 = y0; q.x1 = x1; q.y1 = y1; zn.push_back(q); };
+            for (const swc::Prim& q : P) if (q.k == 0 && q.tr) add(std::min(q.x0, q.x1), std::min(q.y0, q.y1), std::max(q.x0, q.x1), std::max(q.y0, q.y1));
+            if (hlv.bandY1 > hlv.bandY0 && hlv.bandX1 > hlv.bandX0) add(hlv.bandX0, hlv.bandY0, hlv.bandX1, hlv.bandY1);
+            const int nD = (int)D.B.size(); int iLo = -1, iHi = -1; { size_t kw = D.W.size(); while (kw > 0 && D.W[kw - 1].live) --kw; if (kw > 0) { const swc::Wave& w = D.W[kw - 1]; iLo = w.dir > 0 ? w.s : w.e; iHi = w.dir > 0 ? w.e : w.s; } }   // the zones start at the last confirmed swing low / high (LRA_SWG_)
+            for (int q = 0; q < 2; ++q) { std::string z0; swc::BsZ z; if (bsym.empty() || !bb::bbGet(bb::key(q ? "LRA_PCB_" : "LRA_OPZ_", bsym, getSecondsPerBar(), bchart), z0) || !swc::decOpz(z0, bms, 7200000LL, z)) continue;   // the pullback's PS / CR, the day's: as the Limit Profile draws them (DealerProfile.cpp, lvp::bandY)
+                const double pts = lvp_BAND * (z.atr > 0 ? z.atr : S->swgAtr); if (!(pts > 0) || !std::isfinite(pts)) continue;
+                for (int s = 0; s < 2; ++s) { const double k = s ? z.cr : z.ps; if (!(k > 0)) continue; const int iS = s ? iHi : iLo, ys = (int)getVerticalDrawPosition((float)k), yf = (int)getVerticalDrawPosition((float)(s ? k - pts : k + pts)); int t = std::min(ys, yf), b = std::max(ys, yf); if (b - t < 3) { if (s) b = t + 3; else t = b - 3; }
+                    const auto xOf = [&](int j) { PNT p0; p0.set((long)(j + off), (float)k); return (int)p0.h; }; add(xOf(iS >= 0 ? iS : q ? nD - 1 : std::max(0, nD - 21)), t, q ? R : xOf(nD - 1), b); } }
+            const std::vector<swc::Prim> C = swc::h30Cut(H30, offR2, zn, std::max(L, xLeft), std::min(R, xRight)); P.insert(P.begin(), C.begin(), C.end()); } catch (...) {}
+#endif
 #ifdef SWC_ZIG
         if (hlv.bandY1 > hlv.bandY0 && hlv.bandX1 > hlv.bandX0) {   // (1.99.3) the 3-hour LPoc box: a faint band, translucent (the candles show through)
             setPen((COLOR)swc::C_HTFLV_BAND, 1, P_SOLID); RCT r; r.set(swcC(std::max(L, hlv.bandX0)), swcC(std::max(T, hlv.bandY0)), swcC(std::min(R, hlv.bandX1)), swcC(std::min(Bt, hlv.bandY1)));

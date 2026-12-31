@@ -134,7 +134,7 @@ int main() {
             double best = -1, bp = 0; const double mid = (hi + lo) / 2; for (const auto& q : acc) { const double px = q.first * 0.1; if (q.second > best || (q.second == best && std::fabs(px - mid) < std::fabs(bp - mid))) { best = q.second; bp = px; } }
             const auto it = S->h30poc.find(swc::h30Key(1797580800, 180, 3600)); chk(it != S->h30poc.end() && std::fabs(it->second - bp) < 1e-3, "7:00-8:00 AM POC " + (it != S->h30poc.end() ? std::to_string(it->second) : std::string("none")) + " = by hand " + std::to_string(bp));
             gc.draws.clear(); x->draw(); int b60 = 0, p60 = 0; for (const mock::Draw& d : gc.draws) if (d.type == "box" && d.r - d.x > 3 * gc.barW) { if (d.color == (COLOR)swc::C_H30_UP || d.color == (COLOR)swc::C_H30_DN) ++b60; if (d.color == (COLOR)swc::C_H30_POC) ++p60; }
-            chk(b60 == 4 && p60 >= 4, "6:00-10:00 AM: 4 hourly bodies, their POC lines (2.65.0) (" + std::to_string(b60) + ", " + std::to_string(p60) + ")");
+            chk(b60 >= 4 && p60 >= 4, "6:00-10:00 AM: 4 hourly bodies (in pieces around the block profile's boxes), their POC lines (2.65.0) (" + std::to_string(b60) + ", " + std::to_string(p60) + ")");
             x->destroy(); delete x; continue; }
         chk((int)S->h30poc.size() == 96, "96 buckets (2 days) have a POC (" + std::to_string(S->h30poc.size()) + ")");
         // the 7:30-8:00 bucket's POC by hand
@@ -144,7 +144,7 @@ int main() {
           const auto it = S->h30poc.find(swc::h30Key(1797580800, 180)); chk(it != S->h30poc.end() && std::fabs(it->second - bp) < 1e-3, "7:30-8:00 POC " + (it != S->h30poc.end() ? std::to_string(it->second) : std::string("none")) + " = by hand " + std::to_string(bp)); }
         gc.draws.clear(); x->draw();
         int up = 0, dn = 0, pl = 0; for (const mock::Draw& d : gc.draws) if (d.type == "box" && d.r - d.x > 3 * gc.barW) { if (d.color == (COLOR)swc::C_H30_UP) ++up; if (d.color == (COLOR)swc::C_H30_DN) ++dn; if (d.color == (COLOR)swc::C_H30_POC) ++pl; }
-        chk(up + dn == 8 && pl >= 4, "6:00-10:00 AM on screen: 8 bodies (" + std::to_string(up) + " green, " + std::to_string(dn) + " red), their POC lines (2.65.0) (" + std::to_string(pl) + ")");
+        chk(up + dn >= 8 && pl >= 4, "6:00-10:00 AM on screen: 8 bodies (in pieces around the block profile's boxes: " + std::to_string(up) + " green, " + std::to_string(dn) + " red), their POC lines (2.65.0) (" + std::to_string(pl) + ")");
         size_t firstBox = gc.draws.size(); for (size_t q = 0; q < gc.draws.size(); ++q) if (gc.draws[q].type == "box" && gc.draws[q].r - gc.draws[q].x > 3 * gc.barW && (gc.draws[q].color == (COLOR)swc::C_H30_UP || gc.draws[q].color == (COLOR)swc::C_H30_DN)) { firstBox = q; break; }
         size_t firstText = gc.draws.size(); for (size_t q = 0; q < gc.draws.size(); ++q) if (gc.draws[q].type == "text") { firstText = q; break; }
         chk(firstBox < firstText, "drawn under the badges (before any text)");

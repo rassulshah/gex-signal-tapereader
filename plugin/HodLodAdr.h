@@ -5,7 +5,7 @@
 // have ADR 50", 17:40 "bring the values more to the left", "build" (mockup "ADR section mockup v4.html"), 17:45 "can you adapt to different sessions too , for example if i am in asia or london etc.":
 //      Day ADR    $ a contract     the session of the clock: Asia 5:00 PM - 2:00 AM, London 2:00 AM - the day session's open, Day from there to 5:00 PM (his session chart's times)
 //      Today      $5,075 107%      its range so far ("So far" in Asia / London), and how much of ADR 10 that is (gold from 100%)
-//      1st hour   0.4x Quiet       its first hour's range / the average one of those 10 sessions (Big from 1.2x, Quiet up to 0.8x; no word until the hour is over)
+//      1st hour   0.4x Quiet       its first hour's range / the average one of those 10 sessions (Big from 1.2x, Quiet up to 0.8x; "so far" until the hour is over)
 //      ---------
 //      ADR 10     $4,731           the average range of the last 10 such sessions before it (Asia against Asia, London against London)
 //      ADR 50     $5,378           ... of the last 50
@@ -37,6 +37,7 @@ static const int KEEP = 130, N1 = 10, N2 = 50, N2_MIN = 40, SPAN = 100;
 static const double FULL = 0.9, HI = 1.10, LO = 0.90, FH_BIG = 1.2, FH_QUIET = 0.8;
 static const unsigned C_TXT = 0x00ECEEF0, C_HEAD = 0x0096999E, C_GOLD = 0x00F59E0B, C_SEP = 0x003A4048;   // the host's own colours are passed in (Look); these are the tests' defaults
 enum Kind { ASIA = 0, LONDON = 1, DAY = 2 };
+static const char* const HEADS[3] = { "Asia ADR", "Lon ADR", "Day ADR" };                    // (review) the column is as wide as the widest of them in every session: the box does not move at 2 AM and at the open
 static const int T_ASIA = 17 * 60, T_LON = 2 * 60, EARLY = 895;                              // 5:00 PM, 2:00 AM; 2:55 PM
 
 struct Ses { double r = 0, f = 0; int min = 0; bool half = false, sure = true; };            // the range, the first hour's range (price; 0 = not known), the session's minutes on the chart, an early close (sure = the chart can tell)
@@ -70,7 +71,7 @@ inline Days ofChart(const std::vector<hcf::Bar>& B, long long per, int open, int
     }
     for (std::map<long long, Acc>::iterator q = M.begin(); q != M.end(); ++q) { Acc& a = q->second; const long long day = dayOfKey(q->first), s0 = startOf(day, kindOfKey(q->first), open); Ses d; d.r = (double)(a.h - a.l) * tick;
         if (a.z > s0 + 3600) a.gap1 = (std::max)(a.gap1, s0 + 3600 - a.z1);                                            // the end of the first hour, once there is a candle after it
-        d.f = a.any && a.gap1 <= HOLE_1H * 60 ? (double)(a.h1 - a.l1) * tick : 0; d.min = (int)((a.gap > HOLE * 60 ? a.n * per : a.z - a.a) / 60);
+        d.f = a.any && a.gap1 <= HOLE_1H * 60 ? (double)(a.h1 - a.l1) * tick : 0; d.min = (int)((a.z - a.a) / 60); if (a.gap > HOLE * 60) d.min = (std::min)((int)(a.n * per / 60), (int)(FULL * minutes(kindOfKey(q->first), open, close)) - 1);   // a hole: never whole
         if (kindOfKey(q->first) == DAY && newest > day * 86400 + T_ASIA * 60LL) { const bool late = hcf::modOf(lastOf[day]) >= EARLY; d.half = after && !late; d.sure = after || late; }
         else d.sure = kindOfKey(q->first) != DAY;
         o[q->first] = d; }
@@ -141,7 +142,7 @@ inline std::string dayName(long long day)
 inline View compute(const Days& all, long long now, int open, int close)
 {
     View v; if (all.empty()) return v;
-    static const char* const H[3] = { "Asia ADR", "London ADR", "Day ADR" };
+    
     const int mod = hcf::modOf(now); v.kind = mod >= T_ASIA || mod < T_LON ? ASIA : mod < open ? LONDON : DAY; v.day = hcf::tradeDayOf(now + 1); bool last = false;
     if (!weekdayDay(v.day)) last = true;                                                                              // from Friday 5:00 PM to Sunday 5:00 PM
     else { v.today = true; v.has = all.count(key(v.day, v.kind)) > 0; if (!v.has && v.kind == DAY && mod >= open + 10) last = true; }          // a holiday
@@ -149,7 +150,7 @@ inline View compute(const Days& all, long long now, int open, int close)
         for (Days::const_iterator q = all.upper_bound(key(td, DAY)); q != all.begin();) { --q; if (kindOfKey(q->first) == DAY) { v.has = true; v.day = dayOfKey(q->first); v.name = dayName(v.day); break; } }
         if (!v.has) return v; }
     else if (v.kind != DAY) v.name = "So far";
-    v.head = H[v.kind]; double s1 = 0, s2 = 0, sf = 0; int nf = 0;
+    v.head = HEADS[v.kind]; double s1 = 0, s2 = 0, sf = 0; int nf = 0;
     for (long long d = v.day - 1; v.day - d <= SPAN && v.n50 < N2; --d) { const Days::const_iterator q = all.find(key(d, v.kind)); if (q == all.end() || !full(q->second, v.kind, open, close)) continue;
         if (v.n10 < N1) { s1 += q->second.r; ++v.n10; if (q->second.f > 0) { sf += q->second.f; ++nf; } }
         s2 += q->second.r; ++v.n50; }
@@ -176,7 +177,7 @@ inline std::vector<Row> rows(const View& v, double pv, const Look& K)
     std::vector<Row> o; const std::vector<Seg> none(1, Seg{ "-", K.head, false }); char b[32];
     Row a; a.name = v.name; if (v.has && std::isfinite(v.r)) { a.v.push_back(Seg{ money(v.r * pv), K.txt, true }); if (std::isfinite(v.used)) { const long long p = std::llround(v.used * 100); a.v.push_back(Seg{ " " + std::to_string(p) + "%", p >= 100 ? K.gold : K.head, true }); } } else a.v = none; o.push_back(a);
     a = Row(); a.name = "1st hour"; if (v.has && std::isfinite(v.fh)) { const double x = p1(v.fh); const bool big = x >= FH_BIG - 1e-9, qt = x <= FH_QUIET + 1e-9; const unsigned c = !v.hourDone ? K.head : big ? K.gold : qt ? K.head : K.txt;
-        std::snprintf(b, sizeof b, "%.1fx", x); a.v.push_back(Seg{ b, c, true }); if (v.hourDone) a.v.push_back(Seg{ big ? " Big" : qt ? " Quiet" : " Normal", c, false }); } else a.v = none; o.push_back(a);
+        std::snprintf(b, sizeof b, "%.1fx", x); a.v.push_back(Seg{ b, c, true }); a.v.push_back(Seg{ !v.hourDone ? " so far" : big ? " Big" : qt ? " Quiet" : " Normal", c, false }); } else a.v = none; o.push_back(a);
     a = Row(); a.name = "ADR 10"; if (std::isfinite(v.a10)) a.v.push_back(Seg{ money(v.a10 * pv), K.txt, true }); else a.v = none; o.push_back(a);
     a = Row(); a.name = "ADR 50"; if (std::isfinite(v.a50)) a.v.push_back(Seg{ money(v.a50 * pv), K.txt, true }); else a.v = none; o.push_back(a);
     a = Row(); a.name = "10 / 50"; if (std::isfinite(v.q)) { const double x = p2(v.q); const bool hi = x >= HI - 1e-9, lo = x < LO - 1e-9; const unsigned c = hi ? K.gold : lo ? K.head : K.txt;
@@ -186,15 +187,15 @@ inline std::vector<Row> rows(const View& v, double pv, const Look& K)
 static const int PX = 8, GAP = 9, ROW = 18, RULE = 5;
 inline int width(const View& v, double pv, const std::function<int(const std::string&, bool)>& M)
 {
-    int a = (std::max)(M("1st hour", false), M("ADR 50", false)), b = (std::max)(M("$ a contract", false), M("$0,000", true) + M(" 100%", true));      // at least as wide as a usual day's numbers: it does not jump
-    a = (std::max)(a, M(v.head, false)); for (const Row& r : rows(v, pv, Look())) { a = (std::max)(a, M(r.name, false)); int w = 0; for (const Seg& g : r.v) w += M(g.s, g.bold); b = (std::max)(b, w); }
+    int a = (std::max)(M("1st hour", false), M("ADR 50", false)), b = (std::max)((std::max)(M("$ a contract", false), M("$0,000", true) + M(" 100%", true)), M("0.00x", true) + M(" Normal", false));      // at least as wide as a usual day's numbers: it does not jump
+    for (const char* const h : HEADS) a = (std::max)(a, M(h, false)); for (const Row& r : rows(v, pv, Look())) { a = (std::max)(a, M(r.name, false)); int w = 0; for (const Seg& g : r.v) w += M(g.s, g.bold); b = (std::max)(b, w); }
     return PX + a + GAP + b + PX;
 }
 // left = right after the box's divider, top / bottom = the box's; w = width() of the same view
 inline Draw layout(const View& v, double pv, const std::function<int(const std::string&, bool)>& M, int left, int top, int bottom, int w, const Look& K)
 {
     Draw D; const std::vector<Row> R = rows(v, pv, K); if (bottom - top < 6 * ROW + RULE + 2) return D;
-    int a = (std::max)(M("1st hour", false), M("ADR 50", false)); a = (std::max)(a, M(v.head, false)); for (const Row& r : R) a = (std::max)(a, M(r.name, false));
+    int a = (std::max)(M("1st hour", false), M("ADR 50", false)); for (const char* const h : HEADS) a = (std::max)(a, M(h, false)); for (const Row& r : R) a = (std::max)(a, M(r.name, false));
     const int x = left + PX, xv = x + a + GAP, y0 = top + 2; auto put = [&](int xx, int y, const std::string& s, unsigned c, bool bd) { const int m = M(s, bd); D.items.push_back(Item{ 1, xx, y, xx + m, y + ROW, s, c, bd }); return m; };
     put(x, y0, v.head, K.head, false); put(xv, y0, "$ a contract", K.head, false);
     for (size_t i = 0; i < R.size(); ++i) { const int y = y0 + (int)(i + 1) * ROW + (i >= 2 ? RULE : 0); put(x, y, R[i].name, K.head, false); int q = xv; for (const Seg& g : R[i].v) q += put(q, y, g.s, g.col, g.bold); }
