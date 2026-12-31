@@ -46,7 +46,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.70.0";   // 2.70.0 (Rassul 2026-12-31 14:27 CT "there is an easier version of Rly that i want you to show", 14:28 "you can use a different Rly badge by making it italic"): THE EASIER Rly, 3-minute chart, the name in italic (rlyEasyOf, Wave::rlyE). It has a block profile, POC and LPoc (14:37 "anytime you have a rly , pfrofile it"), but no test, target or chip, and is no level of a Buy / Sell; the Rly as before, its badge first (14:36)
+static const char* const VERSION = "2.70.1";   // 2.70.1 (Rassul 2026-12-31 17:46 CT "poc and lpoc are always part of the bpoc and thbpoc should be displayed for the rly"): every block profile is the same: the POC / LPoc of the added ones (an easier Rly, a wave of 2.9 ATR) are levels of a Buy / Sell like the others; no T1 / T2. A profile whose volume was not there at the start is loaded in a shut market too (from draw), and all of them fit one update (WP_BUDGET_BARS)
+// was static const char* const VERSION = "2.70.0";   // 2.70.0 (Rassul 2026-12-31 14:27 CT "there is an easier version of Rly that i want you to show", 14:28 "you can use a different Rly badge by making it italic"): THE EASIER Rly, 3-minute chart, the name in italic (rlyEasyOf, Wave::rlyE). It has a block profile, POC and LPoc (14:37 "anytime you have a rly , pfrofile it"), but no test, target or chip; the Rly as before, its badge first (14:36)
 // was static const char* const VERSION = "2.69.0";   // 2.69.0 (Rassul 2026-12-31 11:44 CT "we should show the block profiel and poc and lpoc on this wave , so we will use a rule where if it is 2.9 or more or distance ratio is 1 or more like it is  now, display the block profile"): the 3-minute chart: every wave of 2.9 average candles or more has its block profile, POC and LPoc too (blockWaves), beside the Rly / Cob / BO / BD waves of 1.0x or more as before (these no longer lose it after the 12th of the session). The added ones have no T1 / T2 and are no level of a Buy / Sell (WavePoc::extra)
 // was static const char* const VERSION = "2.68.0";   // 2.68.0 (Rassul 2026-12-31 08:28 CT "add the candle background now to the 4hr htf chart using daily candles as the background"): lsPriceWaveHTF draws the daily candles (5 PM to 5 PM) behind its 4-hour candles, as the hourly ones on the 3-minute chart
 // was static const char* const VERSION = "2.67.1";   // 2.67.1 (Rassul 2026-12-31 07:31 CT "the warning line about jobless claims dissappeared , it should stay at least 10 min after the event", 07:33 "infact lets update to 15 min") WarnLine 1.1.0: a report stays on the warning line 15 minutes after its release
@@ -2612,7 +2613,7 @@ inline std::string bsLevel(const Engine& D, int i, const std::map<long long, Wav
     const int pv = own[(size_t)i]; if (pv < 0 || pv > i) return std::string(); int a = oth[(size_t)pv]; if (a < 0 || a >= pv) a = std::max(0, pv - 3); if (a >= i) return std::string();
     const auto X = [&](int j) { return d > 0 ? D.B[(size_t)j].l : D.B[(size_t)j].h; }; const double c = D.B[(size_t)i].c; const long long ti = D.B[(size_t)i].t;
     std::string nm; double best = 0; const auto take = [&](double px, const char* s) { if (nm.empty() || (px - best) * d < -1e-9) { nm = s; best = px; } };   // the furthest: the lowest for a Buy, the highest for a Sell
-    for (auto it = W.rbegin(); it != W.rend(); ++it) { const WavePoc& P = it->second; if (P.extra || P.dir != d || P.e < 0 || P.e > pv || P.te > ti || ti - P.te > BS_WAVE_S) continue;
+    for (auto it = W.rbegin(); it != W.rend(); ++it) { const WavePoc& P = it->second; if (P.dir != d || P.e < 0 || P.e > pv || P.te > ti || ti - P.te > BS_WAVE_S) continue;
         if (!P.ok) { if (pend && ti - P.te <= WP_MAX_S) *pend = true; continue; }
         const int j0 = std::max(a, P.e) + 1;
         const auto past = [&](double px) { for (int j = j0; j <= i; ++j) if ((X(j) - px) * d <= 0.5 * D.tick) return true; return false; };   // (2.66.0) at the line or past it; was: a tick or more past it
@@ -2890,7 +2891,7 @@ static const int BLOCK_DAYS = 5, WB_MAXW_LTF = 150;   // (2.35.0, Rassul 2026-12
 // (2.12.2, Rassul 2026-12-18 19:35 CT "why doesn't this have the profile") the volume at price read per update for the block profiles (and the P of the
 // Tpoc): up to this many candles (at least one wave) - was 4 waves an update, which after a restart on a closed market (one update) left every
 // Rly / Cob / BO wave after the day's 4th without its profile
-static const int WP_BUDGET_BARS = 1500;
+static const int WP_BUDGET_BARS = 2500;   /* (2.70.1) was 1500: 150 waves are up to about 1,430 candles; all of them in the one update a shut market gives */
 inline long long blockCutoff(const Engine& D, int days = 1)
 {   // the END time of the candle before the first candle of the days-th most recent RTH session (1 = the most recent); 0 = no RTH candle in the
     // history, or (2.13.6) fewer than days RTH sessions in it (then every wave counts)
