@@ -15,7 +15,7 @@ static int np = 0, nf = 0; static void chk(bool c, const std::string& m) { if (c
 struct Day { long long k; int n; double o, h, l, c, poc; };
 int main() {
     setenv("TZ", "UTC", 1); tzset(); const std::string root = "day2680_tmp"; for (const char* d : { "", "/InvestorRT", "/InvestorRT/rtx", "/InvestorRT/rtx/lsFlexLevels", "/InvestorRT/rtx/lsFlexLevels/SweepCob" }) mkdir((root + d).c_str(), 0755); setenv("USERPROFILE", root.c_str(), 1);
-    chk(std::string(swc::VERSION) == "2.69.0", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.70.0", std::string("Price Wave ") + swc::VERSION);
     std::vector<mock::Bar> R; { std::ifstream in("bp2570_ES4h.txt"); std::string l; while (std::getline(in, l)) { std::istringstream s(l); mock::Bar b; long long t; int n; double o, h, w, c; long v; s >> t >> o >> h >> w >> c >> v >> n; b.time = (unsigned long)t; b.open = (float)o; b.high = (float)h; b.low = (float)w; b.close = (float)c; b.volume = (unsigned long)v;
         for (int i = 0; i < n; ++i) { double p; long q; s >> p >> q; b.rows.push_back(mock::Price((float)p, q / 2, q - q / 2, q)); } R.push_back(b); } }
     std::vector<Day> E; { std::ifstream in("day2680_ES_ex.txt"); Day d; while (in >> d.k >> d.n >> d.o >> d.h >> d.l >> d.c >> d.poc) E.push_back(d); } chk(R.size() == 35 && E.size() == 6, "the fixtures: " + std::to_string(R.size()) + " candles, " + std::to_string(E.size()) + " days");

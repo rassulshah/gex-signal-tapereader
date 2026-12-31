@@ -46,7 +46,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.69.0";   // 2.69.0 (Rassul 2026-12-31 11:44 CT "we should show the block profiel and poc and lpoc on this wave , so we will use a rule where if it is 2.9 or more or distance ratio is 1 or more like it is  now, display the block profile"): the 3-minute chart: every wave of 2.9 average candles or more has its block profile, POC and LPoc too (blockWaves), beside the Rly / Cob / BO / BD waves of 1.0x or more as before (these no longer lose it after the 12th of the session). The added ones have no T1 / T2 and are no level of a Buy / Sell (WavePoc::extra)
+static const char* const VERSION = "2.70.0";   // 2.70.0 (Rassul 2026-12-31 14:27 CT "there is an easier version of Rly that i want you to show", 14:28 "you can use a different Rly badge by making it italic"): THE EASIER Rly, 3-minute chart, the name in italic (rlyEasyOf, Wave::rlyE). It has a block profile, POC and LPoc (14:37 "anytime you have a rly , pfrofile it"), but no test, target or chip, and is no level of a Buy / Sell; the Rly as before, its badge first (14:36)
+// was static const char* const VERSION = "2.69.0";   // 2.69.0 (Rassul 2026-12-31 11:44 CT "we should show the block profiel and poc and lpoc on this wave , so we will use a rule where if it is 2.9 or more or distance ratio is 1 or more like it is  now, display the block profile"): the 3-minute chart: every wave of 2.9 average candles or more has its block profile, POC and LPoc too (blockWaves), beside the Rly / Cob / BO / BD waves of 1.0x or more as before (these no longer lose it after the 12th of the session). The added ones have no T1 / T2 and are no level of a Buy / Sell (WavePoc::extra)
 // was static const char* const VERSION = "2.68.0";   // 2.68.0 (Rassul 2026-12-31 08:28 CT "add the candle background now to the 4hr htf chart using daily candles as the background"): lsPriceWaveHTF draws the daily candles (5 PM to 5 PM) behind its 4-hour candles, as the hourly ones on the 3-minute chart
 // was static const char* const VERSION = "2.67.1";   // 2.67.1 (Rassul 2026-12-31 07:31 CT "the warning line about jobless claims dissappeared , it should stay at least 10 min after the event", 07:33 "infact lets update to 15 min") WarnLine 1.1.0: a report stays on the warning line 15 minutes after its release
 // was static const char* const VERSION = "2.67.0";   // 2.67.0 (Rassul 2026-12-31 06:20 CT "I want to define markedown - it is the alignment of the the daily and the 4 hr. in the directionof the daily rottion and current candle", 06:21 "the 4 hour shows an up gray rotation that is unconfirmed and has red candles  so i ti sstill bearish", 06:27 "now lets align it with the hourly as well, look for the same rotaiton and last hourly candle close is red and its close is below session vwap", 06:40 "when markets are in markdown , you will add MD to the RS Line  before the up or dn chip", 06:42 "you can split tha tchip in half"): phaseOf / lastHour, "MD" / "MU" on the RS line (CobBoxLogic 1.32.0)
@@ -361,6 +362,7 @@ struct Wave {
     bool bkt = false;   // (1.34.0) a pullback wave whose pivot trades back below the breakout candle's high (bear: above its low) - sets up an R like a Pb / Tst
     double th = 0, thRef = 0;                  // (2.15.0) the thrust of this wave's pivot (lsSOT's: how far it went past both of the 2 same-side pivots before it, in points; 0 = none) and the pivot price it went past
     bool sot = false; std::string sotLv;       // (2.15.0) SoT: a shorter thrust that swept a level which still had stops - see sotOf(); sotLv = the level its badge names
+    bool rlyE = false;                         // (2.70.0) the easier Rly (rlyEasyOf), only where there is no Rly / Cob: an italic badge
     bool rly = false;                          // (1.4.0) Rly: a rally wave over the last swing high (under the last low) - see rlyOf()
     bool tst = false;                          // (1.27.0) Tst: a pullback that tested the Rly / Cob wave's break line - see markTst()
     bool cbo = false;   // (2.13.0, Rassul 2026-12-19 14:48 CT "we will call the breakout that is coming from the sweep a CBO") a BO / BD wave whose origin swept a key level nobody had swept yet (sweptBy, the Cob's level rule; no ratio): its breakout candle reads CBO / CBD
@@ -897,6 +899,29 @@ inline bool rlyOf(const Engine& E, size_t k) {
     if (!((w.dir > 0 ? P.h - Q.h : Q.l - P.l) > RLY_PAST_X * size)) return false;                                                                       // 6
     int dD = 0, dH = 0; dhAt(E, c, dD, dH); return dD == w.dir && dH == w.dir && ltfAt(E, c) == w.dir;   // (2.42.0) + the third chip, (2.43.0) the hourly                                                                          // 1
 }
+
+// (2.70.0, Rassul 2026-12-31 14:27 CT with ES 1:00 - 1:09 PM, up 15 points, ratio 1.1, no Rly: its daily, 4-hour and hourly chips were down) THE EASIER Rly of the 3-minute chart, mirror for a down wave:
+//   1. "The hourly rotation is up": a) the hour of the Rly's high has traded above the high of the hour before it, b) that hour is green at the close of the candle of the high (its close over the hour's open)
+//   2. "The wave is more than 2.5 ATR" (waveAtrX, the 10-candle range), a) its printed ratio is 1.0x or more, b) at least 3 green candles in a row in the wave, or (more than 3 ATR and a printed ratio above 1.2)
+//   3. "The High is above the last swing high"     5. "It makes the highest high of 20 candles"
+// The hour by the candles' END time, as IRT's hourly chart; the hour before = the one before it that has candles (over the break and the weekend: the last one).
+static const bool RLYE_ON = true; static const double RLYE_TR_X = 2.5, RLYE_TR_X2 = 3.0, RLYE_DR2 = 1.2; static const int RLYE_ROW = 3;
+inline double waveAtrX(const Engine& D, size_t k);   // defined with blockWaves
+inline double shownDr(double dr) { return std::isfinite(dr) ? std::floor(dr * 10.0 + 0.5 + 1e-9) / 10.0 : 0; }   // the ratio as the chart prints it
+inline bool rlyHour(const Engine& E, int e, int dir) {   // 1.
+    if (e < 1 || e >= (int)E.B.size()) return false; const auto hr = [&](int i) { return (E.B[(size_t)i].t - 1) / 3600; };
+    const long long h = hr(e); int i = e; double ext = dir > 0 ? -1e300 : 1e300; for (; i >= 0 && hr(i) == h; --i) ext = dir > 0 ? std::max(ext, E.B[(size_t)i].h) : std::min(ext, E.B[(size_t)i].l);
+    if (i < 0) return false; const double op = E.B[(size_t)i + 1].o; const long long h0 = hr(i); double was = dir > 0 ? -1e300 : 1e300; for (; i >= 0 && hr(i) == h0; --i) was = dir > 0 ? std::max(was, E.B[(size_t)i].h) : std::min(was, E.B[(size_t)i].l);
+    const double c = E.B[(size_t)e].c; return dir > 0 ? ext > was && c > op : ext < was && c < op; }
+inline bool rlyEasyOf(const Engine& E, size_t k) {
+    if (E.htf() || k < 2 || k >= E.W.size()) return false; const Wave& w = E.W[k]; const Wave& q = E.W[k - 2]; const int n = (int)E.B.size(), c = w.conf;
+    if (w.dir == 0 || q.dir != w.dir || c < RLY_HI_N || c >= n || w.s < 0 || w.e <= w.s || w.e >= n || w.e > c || q.e < 0 || q.e >= n) return false;
+    const Bar& P = E.B[(size_t)w.e]; const Bar& Q = E.B[(size_t)q.e]; const double dr = shownDr(w.dr);
+    if (!(w.dir > 0 ? P.h > Q.h : P.l < Q.l) || !(dr >= 1.0 - 1e-9)) return false;                                                            // 3, 2a
+    for (int i = c - RLY_HI_N + 1; i <= c; ++i) if (w.dir > 0 ? E.B[(size_t)i].h > P.h : E.B[(size_t)i].l < P.l) return false;             // 5
+    const double x = waveAtrX(E, k); if (!(x > RLYE_TR_X)) return false;                                                                      // 2
+    if (!(x > RLYE_TR_X2 && dr > RLYE_DR2 + 1e-9)) { int row = 0, most = 0; for (int i = w.s; i <= w.e; ++i) { const Bar& b = E.B[(size_t)i]; row = (w.dir > 0 ? b.c > b.o : b.c < b.o) ? row + 1 : 0; most = std::max(most, row); } if (most < RLYE_ROW) return false; }   // 2b
+    return rlyHour(E, w.e, w.dir); }                                                                                                          // 1
 
 // (2.12.0, Rassul 2026-12-18 17:08 CT "the zig zags should have price not the ratio", 17:09 "3-hour only" [the 3-hour and the daily]) the
 // pivot's PRICE in the market's own decimals (the tick's: GC 0.1 -> 1, ES 0.25 -> 2, 6E 0.00005 -> 5)
@@ -1635,7 +1660,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
     }
     for (size_t k = nW; k < T.W.size(); ++k) T.W[k].live = true;
     cobHtfFilter(T, form ? (int)T.B.size() - 2 : (int)T.B.size() - 1);   // (2.12.6) the Cob filter: before the Rly / tests pass
-    if (RLY_ON) { for (Wave& w0 : T.W) w0.ret = -1; for (size_t k = 0; k < T.W.size(); ++k) T.W[k].rly = rlyOf(T, k) && vwapClose(T, T.W[k]);
+    if (RLY_ON) { for (Wave& w0 : T.W) w0.ret = -1; for (size_t k = 0; k < T.W.size(); ++k) { T.W[k].rly = rlyOf(T, k) && vwapClose(T, T.W[k]); T.W[k].rlyE = RLYE_ON && !T.W[k].rly && !T.W[k].cob && rlyEasyOf(T, k); }   // (2.70.0) + the easier one
         auto marks = [&T]() { markPb(T); markTst(T); markBkt(T); markTpoc(T); markTLpoc(T); markTgPoc(T); markToi(T); markLimit(T); markDeeper(T); markRev(T); };
         for (Wave& w0 : T.W) { w0.bko = false; w0.cbo = false; w0.bkoBar = -1; w0.bkoLvl = 0; w0.bkoT = 0; }
         marks();   // (1.13.0) the Rly / Cob tests
@@ -1657,7 +1682,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
 }
 
 // ---- drawing: SDK-free primitives ------------------------------------------------------------------------------------------------------------
-struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; int bar = -1; bool thin = false; bool plain = false; bool ctr = false; bool sub2 = false; bool tr = false; bool sm = false; bool brk = false; bool ex = false; /* (2.69.0) of a wave that is here by its size only: its words get their place last (clearWords) */ };   // (2.0.8) tr = a translucent fill (the candles show through), sm = the box ratio in the small bold font (8 pt)   // (1.23.0) small = the 2nd line of a badge (B thrust, Cob level), a smaller font than the badge name   // (1.23.0) ctr = a badge text, centred in its box (x0..x1 = the box)   // (1.8.0) plain = drawn in the regular (not bold) font   // (1.7.0) thin = a 1 px line (the Rly test lines)   // (1.5.0) bar = the pivot bar a ZigZag label / badge belongs to (published so other marks keep clear), -1 = none   // k 0 fill, 1 text (bold 10), 2 line
+struct Prim { int k = 0; int x0 = 0, y0 = 0, x1 = 0, y1 = 0; unsigned col = 0; std::string s; bool dash = false; int bar = -1; bool thin = false; bool plain = false; bool ctr = false; bool sub2 = false; bool tr = false; bool sm = false; bool brk = false; bool it = false; /* (2.70.0) bold italic */ bool ex = false; /* (2.69.0) of a wave that is here by its size only: its words get their place last (clearWords) */ };   // (2.0.8) tr = a translucent fill (the candles show through), sm = the box ratio in the small bold font (8 pt)   // (1.23.0) small = the 2nd line of a badge (B thrust, Cob level), a smaller font than the badge name   // (1.23.0) ctr = a badge text, centred in its box (x0..x1 = the box)   // (1.8.0) plain = drawn in the regular (not bold) font   // (1.7.0) thin = a 1 px line (the Rly test lines)   // (1.5.0) bar = the pivot bar a ZigZag label / badge belongs to (published so other marks keep clear), -1 = none   // k 0 fill, 1 text (bold 10), 2 line
 struct View { int l = 0, t = 0, r = 800, b = 150, first = 0, last = 0, bw = 8; std::function<double(int)> X; std::function<double(double)> Y; std::function<int(const std::string&)> textW; int textH = 14; int lastX = 100000; bool htf = false;   /* (1.80.0) a 3-hour+ chart: compact block boxes, key-level lines */
     std::vector<Prim> keep;
     std::vector<Prim> avoid;   // (2.15.3) boxes the pivots' ratio / badge stacks keep off (the Event Calendar); a badge with no room beside it either is drawn as before, never dropped for them
@@ -1964,6 +1989,14 @@ inline int brokeSide(const std::string& n) {
     if (!n.empty() && n.back() == 'L') return -1;
     return 0;
 }
+inline std::string rlyBroke(const Engine& E, size_t k);
+// (2.70.0, Rassul 2026-12-31 14:36 CT "similar the the original rly badge , mention the level") the easier Rly's second line: the level as the Rly's; none = the prior hour's high / low the wave traded past (rule 1a: a wick
+// counts for this badge), else the last swing it went past (rule 3), as a BO / BD names it
+inline std::string rlyEasyLv(const Engine& E, size_t k) {
+    const std::string s = rlyBroke(E, k); if (!s.empty() || k >= E.W.size()) return s; const Wave& w = E.W[k]; if (w.s < 0 || w.e <= w.s || w.e >= (int)E.B.size() || w.dir == 0) return s;
+    const auto hr = [&](int i) { return (E.B[(size_t)i].t - 1) / 3600; }; int i = w.e; for (const long long h = hr(i); i >= 0 && hr(i) == h; --i) {} if (i < 0) return "Swing";
+    double was = w.dir > 0 ? -1e300 : 1e300; for (const long long h = hr(i); i >= 0 && hr(i) == h; --i) was = w.dir > 0 ? std::max(was, E.B[(size_t)i].h) : std::min(was, E.B[(size_t)i].l);
+    const Bar& a = E.B[(size_t)w.s]; const Bar& b = E.B[(size_t)w.e]; return w.dir > 0 ? (a.l < was && b.h > was ? "PhrH" : "Swing") : (a.h > was && b.l < was ? "PhrL" : "Swing"); }
 inline std::string rlyBroke(const Engine& E, size_t k) {
     if (k >= E.W.size()) return std::string();
     const Wave& w = E.W[k]; const int n = (int)E.B.size(); if (w.s < 0 || w.e <= w.s || w.e >= n) return std::string();
@@ -2036,7 +2069,7 @@ inline int bsSide(const Engine& E, int i) { const int d = E.rr.rAt(i); if (!d ||
 inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* form, const Engine* view = nullptr) {
     std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || E0.B.size() < 2) return P;
     Engine own; if (!view) { own = liveView(E0, form); view = &own; } const Engine& E = *view;   // (1.3.0) the live view: a provisional leg is dashed and repaints
-    struct SotD { int s, e, dir; }; std::vector<SotD> sotDrawn;   // (review) the SoT badges really placed: a badge gives way only to one that shows
+    struct SotD { int s, e, dir; }; std::vector<SotD> sotDrawn; struct Ez { size_t k; int edge, x; }; std::vector<Ez> easy;   /* (2.70.0) */   // (review) the SoT badges really placed: a badge gives way only to one that shows
     auto sotHides = [&sotDrawn](int bar, int dir) { for (const SotD& w : sotDrawn) if (w.dir == dir && w.s < bar && bar <= w.e) return true; return false; };   // (2.15.0, Rassul 2026-12-22 10:50 CT "Once you get the SoT remove Rly and Tgpoc and BO badges") a TgPoc / BO / BD of the move that ended in a SoT
     std::vector<Prim> tx, badges, bLetters, bBoxes;   // (1.3.0) badges = the Lvp boxes (fills), drawn under their text; (1.7.0) bLetters = the B in the candle
     auto px = [&](int i, bool hi) { return hi ? E.B[(size_t)i].h : E.B[(size_t)i].l; };
@@ -2090,7 +2123,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         if (tlpocShown(w) && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "TLpoc", C_TLPOC, pl2, true, pl3 });   // (2.11.0) only when deeper than the Tpoc (was: under a Tpoc on one line)   // (1.90.0) purple; under a Tpoc on one line (the Tpoc carries the level / retracement)
         if (w.toi && !w.tpoc && !w.tlpoc && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tor", w.dir > 0 ? C_DN : C_UP, pl2, true, pl3 });   // (1.48.0)   // (1.43.0) test of the break bar, when no Pb / Tst   // (1.27.0) the test of the break line, the Pb's colour   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
         // (2.16.0, Rassul 2026-12-23 13:55 CT "if there is a rly and a Bo on the same bae just use the Bo tag") the Rly's pivot candle is a BO / CBO of its side: that tag alone (3-minute chart, where it is drawn)
-        bool boHere = false; if (w.rly && BRK_ON && !v.htf && v.gate) for (const BrkSig& g : E.brk) if (g.bar == w.e && g.dir == w.dir && g.bar < (int)E0.B.size()) { boHere = true; break; }
+        bool boHere = false; if ((w.rly || w.rlyE) && BRK_ON && !v.htf && v.gate) for (const BrkSig& g : E.brk) if (g.bar == w.e && g.dir == w.dir && g.bar < (int)E0.B.size()) { boHere = true; break; }
         if (w.rly && !w.cob && !boHere) bs.push_back(Bd{ "Rly", C_RLY, rlyBroke(E, kw), true });
         if (v.gate) {   // (2.0.0) only the badges in sync with the rotations: Cob / Rly point the wave's way, the pullback badges the other way
             const auto& gC = v.gateC ? v.gateC : v.gate;   // (2.0.4) a Cob, its Lvp and the tests of a Cob's pullbacks: the daily alone
@@ -2112,6 +2145,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                 if (!d.l3.empty()) { Prim g3 = g2; g3.s = d.l3; g3.y0 = g2.y1; g3.y1 = f.y1; tx.push_back(g3); }   // (1.76.0) line 3 white
                   /* (1.75.0, Rassul 2026-12-08 13:20 CT "i cant see the black font, use black for the 1st line and then white for the 2nd lines for all badges") line 1 black, line 2 white */   /* (1.69.9, Rassul 09:28 "and also make it white color") the Cob's level in white */ tx.push_back(g2);   // (1.47.0) black letters; (1.54.0, Rassul 16:33 "the second line for Rly cant be seen, so make it white") white on the blue Rly
                 if (d.ofl) { Prim ln; ln.k = 2; ln.thin = true; ln.col = 0x00000000; ln.x0 = f.x0 + 2; ln.x1 = f.x1 - 2; ln.y0 = ln.y1 = f.y0 + v.textH - 1; badges.push_back(ln); } } }   // the faint line under the name
+        if (w.rlyE && !w.rly && !w.cob && !boHere && !sotOk) { Ez e; e.k = kw; e.edge = edge; e.x = p.x1; easy.push_back(e); }   // (2.70.0) an easier Rly: its place after all the others
     }
     // (1.93.0) the TgPoc badge on the candle that reached the column's TgPoc: violet, "TgPoc" (black) / the extension (white), over the candle after
     // an up Rly / Cob (under it after a down one), past what is already placed
@@ -2294,6 +2328,12 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         if (xm - r - 1 < v.l || xm + r + 1 > v.r || ym - r - 1 < v.t || ym + r + 1 > v.b) continue;
         Prim o; o.k = 6; o.bar = i; o.col = 0x00FFFFFF; o.x0 = xm - r - 1; o.x1 = xm + r + 1; o.y0 = ym - r - 1; o.y1 = ym + r + 1; P.push_back(o);
         o.col = d > 0 ? C_UP : C_DN; o.x0 = xm - r; o.x1 = xm + r; o.y0 = ym - r; o.y1 = ym + r; P.push_back(o); } }
+    // (2.70.0, 14:36 CT "when the original rly badge and this badge conflict show the originial rly badge") the easier Rlys, italic, newest first: after every other badge and letter of the chart (these do not move for one), past what is on their pivot already, only where there is room
+    for (size_t z = easy.size(); z-- > 0;) { const Ez& e = easy[z]; const Wave& w = E.W[e.k]; const bool up = w.dir > 0; const std::string l2 = rlyEasyLv(E, e.k); const int bw = std::max(v.textW("Rly"), l2.empty() ? 0 : v.textW(l2)) + BADGE_PAD, hh = l2.empty() ? v.textH : 2 * v.textH - ROW2_CUT;
+        Prim f; f.k = 0; f.col = C_RLY; f.x0 = e.x - bw / 2; f.x1 = f.x0 + bw; f.bar = w.e; int edge = e.edge, gap = 3; bool ok = false;
+        for (int t = 0; t < 6 && !ok; ++t) { f.y0 = up ? edge - gap - hh : edge + gap; f.y1 = f.y0 + hh; ok = f.y0 >= v.t && f.y1 <= v.b && f.x0 >= v.l && f.x1 <= v.r; const auto free = [&](const std::vector<Prim>& Q) { for (const Prim& q : Q) if (hits(f, q)) return false; return true; }; ok = ok && free(tx) && free(badges) && free(bBoxes) && free(bLetters) && free(v.keep) && free(v.avoid); edge = up ? f.y0 : f.y1; gap = 2; }
+        if (!ok) continue; Prim g; g.k = 1; g.s = "Rly"; g.it = true; g.ctr = true; g.x0 = f.x0; g.x1 = f.x1; g.y0 = f.y0; g.y1 = f.y0 + v.textH; bBoxes.push_back(f); bLetters.push_back(g);
+        if (!l2.empty()) { g.s = l2; g.it = false; g.sub2 = true; g.col = 0x00FFFFFF; g.y0 = f.y0 + v.textH; g.y1 = f.y1; bLetters.push_back(g); Prim ln; ln.k = 2; ln.thin = true; ln.x0 = f.x0 + 2; ln.x1 = f.x1 - 2; ln.y0 = ln.y1 = f.y0 + v.textH - 1; bBoxes.push_back(ln); } }
     P.insert(P.end(), badges.begin(), badges.end());
     P.insert(P.end(), tx.begin(), tx.end());
     P.insert(P.end(), bBoxes.begin(), bBoxes.end());   // (1.20.0) the B badge boxes, under their text
@@ -2354,7 +2394,7 @@ inline std::string statusText(const Engine& E, const std::string& sym) {
 // until a candle closes through it; a newer Rly / Cob replaces it. The host fills rows from IRT's volume at price (calc only); the layout is drawn from this.
 static const double WP_DEEP = 0.80;   // (2.10.0) the 80% rule: a P deeper than this retracement moves to the next highlighted box (as the LPoc)
 static const double WP_RET = 0.5;   /* (1.40.0) the profile and P: from the origin to the 50% retracement (was 0.382) */ static const int WP_MIN_W = 40, WP_MAX_W = 90, WP_ROW_PX = 3;
-struct WavePoc { bool ok = false, extra = false;   /* (2.69.0) extra: here by its size only (blockWaves), not a Rly / Cob / BO / BD wave of 1.0x+ */ long long ts = 0, te = 0; int s = -1, e = -1, dir = 0, endBar = -1, endWhy = 0;   /* (1.39.0) endWhy 1 touched P +- 0.2 ATR, 2 closed through, 3 one hour */ double org = 0, ext = 0, r38 = 0, pocPx = 0, pocVol = 0, maxVol = 0;
+struct WavePoc { bool ok = false, extra = false;   /* (2.69.0) extra: here by its size or as an easier Rly (blockWaves), not a Rly / Cob / BO / BD wave of 1.0x+ */ long long ts = 0, te = 0; int s = -1, e = -1, dir = 0, endBar = -1, endWhy = 0;   /* (1.39.0) endWhy 1 touched P +- 0.2 ATR, 2 closed through, 3 one hour */ double org = 0, ext = 0, r38 = 0, pocPx = 0, pocVol = 0, maxVol = 0;
                  std::vector<std::pair<double, double> > rows; std::string why = "no Rly / Cob yet";
                  double poc0 = NAN;   // (2.10.0) P before the 80% rule moved it (NAN = not moved)
                  double lpPx = 0; long long lpLots = 0; int lpEnd = -1, lpWhy = 0; bool lpWeak = false;   // (2.60.0) weak = smaller orders, no big one
@@ -2879,7 +2919,7 @@ inline bool bigWave(const Engine& D, size_t k) {
 #endif
 inline bool blockDr(const Wave& w) { return !SWC_WB_DR || (std::isfinite(w.dr) && std::round(w.dr * 10 + 1e-7) >= 10); }
 // (2.69.0, Rassul 2026-12-31 11:44 CT [ES 3-minute, the 11:03 - 11:21 AM down wave: 16.75 points = 2.9 average candles, ratio 0.9, no profile] "if it is 2.9 or more or distance ratio is 1 or more like it is  now, display the block profile")
-// THE 3-MINUTE CHART'S RULE (every chart of lsSweepCobZig): a wave has its block profile, POC and LPoc when it is a Rly / Cob / BO / BD wave with a printed ratio of 1.0x or more (blockBreak, "like it is now") or its size is WB_ATR_X (2.9) x the 10-candle average true range or more.
+// THE 3-MINUTE CHART'S RULE (every chart of lsSweepCobZig): a wave has its block profile, POC and LPoc when it is a Rly / Cob / BO / BD wave with a printed ratio of 1.0x or more (blockBreak, "like it is now") or an easier Rly (rlyE), or its size is WB_ATR_X (2.9) x the 10-candle average true range or more.
 // (Every wave of 1.0x+, a break or not, would add the small bounces: ES Dec 30, 8:30 AM - 1 PM, 12 profiles instead of 7.)
 // The range is the least one from the wave's extreme candle to the candle that confirmed it, so a profile that is there at the extreme does not go away while the turn is confirmed. A wave that still runs: the newest candle does not count
 // (its range starts at 0, so the average dropped and a profile came and went as each candle opened); when it IS the extreme it counts at least as an average candle.
@@ -2900,11 +2940,11 @@ inline std::vector<int> blockWaves(const Engine& D, int cap = -1)
     // (2.2.0, Rassul 2026-12-16 18:12 CT "include waves that have breakouts even if they are not completed rly ... and we can have poc for breakout
     // waves also", 20:15 "go") 3-minute: a BO / BD wave (w.bko) gets its block profile and P like a Rly / Cob
     // (2.13.6, 2.35.0) the default on the 3-minute chart: the last BLOCK_DAYS sessions, up to WB_MAXW_LTF in all (an explicit cap: the last session only, as before)
-    if (cap < 0 && !D.htf()) {   // (2.69.0) the 3-minute chart: the waves of the last BLOCK_DAYS sessions, newest first, WB_MAXW_LTF in all: the Rlys / Cobs, then the BO / BD waves, then the others (blockSize) in the slots left - these never push one of the first out
+    if (cap < 0 && !D.htf()) {   // (2.69.0) the 3-minute chart: the waves of the last BLOCK_DAYS sessions, newest first, WB_MAXW_LTF in all: the Rlys / Cobs, then the BO / BD waves, then the easier Rlys ((2.70.0, 14:37 CT) "anytime you have a rly , pfrofile it"), then the others (blockSize) in the slots left - a later group never pushes one of an earlier one out
         std::vector<int> o; const long long c5 = blockCutoff(D, BLOCK_DAYS);
-        for (int pass = 0; pass < 3; ++pass) for (int k = (int)D.W.size() - 1; k >= 0 && (int)o.size() < WB_MAXW_LTF; --k) { const Wave& w = D.W[(size_t)k]; if (w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size()) continue;
+        for (int pass = 0; pass < 4; ++pass) for (int k = (int)D.W.size() - 1; k >= 0 && (int)o.size() < WB_MAXW_LTF; --k) { const Wave& w = D.W[(size_t)k]; if (w.s < 0 || w.e <= w.s || w.e >= (int)D.B.size()) continue;
             if (D.B[(size_t)w.s].t <= c5) break;
-            const int of = !blockBreak(w) ? 2 : w.rly || w.cob ? 0 : 1; if (of == pass && (of < 2 || blockSize(D, (size_t)k))) o.push_back(k); }
+            const int of = !blockBreak(w) ? (w.rlyE ? 2 : 3) : w.rly || w.cob ? 0 : 1; if (of == pass && (of < 3 || blockSize(D, (size_t)k))) o.push_back(k); }
         std::sort(o.begin(), o.end()); return o; }
     if (cap < 0) cap = WB_MAXW;
     std::vector<int> cand, out; const long long cut = D.htf() ? 0 : blockCutoff(D);   // (1.80.0) 3-hour: any day

@@ -1,0 +1,39 @@
+// t_ez2700.cpp - Price Wave 2.70.0 (Rassul 2026-12-31 14:27 CT "there is an easier version of Rly that i want you to show", "making it italic"): real 3-minute candles of six markets (to Dec 31 2:30 PM, ez2700_<MKT>.txt),
+// candle by candle over the last day and a half, the rules worked out here on their own (hour candles built first). Usage: t_ez2700 (from tests_sweepcob)
+#include "../SweepCobLogic.h"
+#include <chrono>
+#include <cstdio>
+#include <set>
+static int np = 0, nf = 0; static void chk(bool c, const std::string& m) { if (c) { ++np; std::printf("PASS %s\n", m.c_str()); } else { ++nf; std::printf("FAIL %s\n", m.c_str()); } }
+static std::vector<swc::Bar> load(const std::string& f) { std::vector<swc::Bar> B; swc::Bar b; FILE* h = std::fopen(f.c_str(), "r"); if (!h) return B; while (std::fscanf(h, "%lld %lf %lf %lf %lf %lf", &b.t, &b.o, &b.h, &b.l, &b.c, &b.v) == 6) B.push_back(b); std::fclose(h); return B; }
+static double printed(double d) { char u[24]; std::snprintf(u, sizeof u, "%.1f", d + 1e-7); return std::atof(u); }
+struct Hr { long long k; double o, h, l; };
+static bool rule(const swc::Engine& V, size_t k) { const swc::Wave& w = V.W[k]; if (k < 2 || w.conf < 20) return false; const swc::Wave& q = V.W[k - 2]; const double s = w.dir; const auto hi = [&](int i) { return s > 0 ? V.B[i].h : -V.B[i].l; };
+    if (!(hi(w.e) > hi(q.e)) || printed(w.dr) < 1.0) return false; for (int i = w.conf - 19; i <= w.conf; ++i) if (hi(i) > hi(w.e)) return false;
+    const double x = swc::waveAtrX(V, k); if (x <= 2.5) return false; std::string g; for (int i = w.s; i <= w.e; ++i) g += (V.B[i].c - V.B[i].o) * s > 0 ? 'g' : '.'; if (g.find("ggg") == std::string::npos && !(x > 3 && printed(w.dr) > 1.2001)) return false;
+    std::vector<Hr> H; for (int i = std::max(0, w.e - 60); i <= w.e; ++i) { const swc::Bar& b = V.B[i]; const long long k3 = (b.t + 3599) / 3600; if (H.empty() || H.back().k != k3) H.push_back(Hr{ k3, b.o, b.h, b.l }); H.back().h = std::max(H.back().h, b.h); H.back().l = std::min(H.back().l, b.l); }
+    if (H.size() < 2) return false; const Hr& a = H[H.size() - 1]; const Hr& p = H[H.size() - 2]; const double c = V.B[w.e].c; return s > 0 ? a.h > p.h && c > a.o : a.l < p.l && c < a.o; }
+int main() {
+    const struct { const char* m; double tick; } M[] = { { "ES", 0.25 }, { "NQ", 0.25 }, { "CL", 0.01 }, { "GC", 0.1 }, { "HG", 0.0005 }, { "EU", 0.00005 } };
+    for (const auto& q : M) { const std::vector<swc::Bar> B = load(std::string("ez2700_") + q.m + ".txt"); chk(B.size() >= 2300, std::string(q.m) + ": candles"); if (B.size() < 1000) continue; swc::Engine E; E.setMarket(q.m, q.tick, 180); long bad = 0, both = 0, upd = 0, up = 0, dn = 0, gone = 0; std::set<long long> fin;
+        for (size_t i = 0; i < B.size(); ++i) { E.addBar(B[i]); if (i + 700 < B.size()) continue; ++upd; const swc::Engine V = swc::liveView(E, nullptr); std::set<long long> now;
+            for (size_t k = 0; k < V.W.size(); ++k) { const swc::Wave& w = V.W[k]; if (V.B[w.s].t < B[B.size() - 900].t) continue; const bool want = !w.rly && !w.cob && rule(V, k); if (want != w.rlyE) ++bad; if (w.rlyE && (w.rly || w.cob)) ++both; if (w.rlyE && !w.live) now.insert(V.B[w.e].t); if (i + 1 == B.size() && w.rlyE) (w.dir > 0 ? up : dn)++; }
+            for (long long t : fin) if (!now.count(t)) ++gone; fin.swap(now); }
+        chk(!bad && !both && up > 0 && dn > 0 && !gone, std::string(q.m) + ": " + std::to_string(upd) + " candles, " + std::to_string(up) + " up / " + std::to_string(dn) + " down | not as the rule " + std::to_string(bad) + ", beside a Rly / Cob " + std::to_string(both) + ", gone after its turn was confirmed " + std::to_string(gone)); }
+    const std::vector<swc::Bar> B = load("ez2700_ES.txt"); swc::Engine E; E.setMarket("ES", 0.25, 180); for (const swc::Bar& b : B) E.addBar(b); const swc::Engine V = swc::liveView(E, nullptr); const auto at = [&](long long s, long long e) -> const swc::Wave* { for (const swc::Wave& w : V.W) if (V.B[w.s].t == s && V.B[w.e].t == e) return &w; return nullptr; };
+    const long long d = 1798675200; const auto hm = [&](int h, int m) { return d + h * 3600LL + m * 60; };
+    const swc::Wave* a = at(hm(13, 0), hm(13, 9)); chk(a && a->rlyE && !a->rly && std::fabs(a->size - 15) < 1e-9, "ES Dec 31 1:00 - 1:09 PM, up 15 points: the easier Rly, no Rly");
+    const swc::Wave* b = at(hm(9, 57), hm(10, 33)); chk(b && b->rly && !b->rlyE, "ES 9:57 - 10:33 AM: the Rly as before"); const swc::Wave* c = at(hm(11, 3), hm(11, 21)); chk(c && !c->rly && !c->rlyE, "ES 11:03 - 11:21 AM (ratio 0.9): neither");
+    {   const std::vector<int> K = swc::blockWaves(V); chk(a && std::count(K.begin(), K.end(), (int)(a - &V.W[0])) == 1 && swc::waveAtrX(V, (size_t)(a - &V.W[0])) < 2.9, "it has a block profile (under 2.9 ATR)"); }
+    chk(a && swc::rlyEasyLv(V, (size_t)(a - &V.W[0])) == "PhrH", "its level: PhrH (7302.50 traded past the 12:00 hour's 7300.75, closed at 7300.50)");
+    {   // the badge: the same blue box, its name in italic, a level under it; the old chart: every other item stays where it was, the easier Rlys give way
+        long un = 0, moved = 0, nolv = 0, hit = 0, ital = 0, plain = 0, noroom = 0; std::set<std::string> lv; for (const auto& q : M) { const std::vector<swc::Bar> C = load(std::string("ez2700_") + q.m + ".txt"); swc::Engine F; F.setMarket(q.m, q.tick, 180);
+            for (size_t i = 0; i < C.size(); ++i) { F.addBar(C[i]); if (i + 700 < C.size() || i % 23) continue; const swc::Engine U = swc::liveView(F, nullptr); swc::Engine O = U; for (swc::Wave& w : O.W) w.rlyE = false;   // O = without the easier Rlys
+                const int n = (int)U.B.size(), first = n - 110; double lo = 1e9, hi = -1e9; for (int k = first; k < n; ++k) { lo = std::min(lo, U.B[k].l); hi = std::max(hi, U.B[k].h); }
+                swc::View v; v.l = 0; v.t = 0; v.r = 1300; v.b = 900; v.first = first; v.last = n - 1; v.bw = 10; v.X = [=](int k) { return 20.0 + (k - first) * 10; }; v.Y = [=](double p) { return 820 - (p - lo) / (hi - lo) * 740; }; v.lastX = (int)v.X(n - 1); v.textW = [](const std::string& s) { return (int)s.size() * 7; }; v.textH = 15; v.gate = [](long long, int) { return true; };
+                const std::vector<swc::Prim> P = swc::zigLayout(F, v, nullptr, &U), Q = swc::zigLayout(F, v, nullptr, &O); const auto key = [](const swc::Prim& p) { char u[160]; std::snprintf(u, sizeof u, "%d %d %d %d %d %u %s", p.k, p.x0, p.y0, p.x1, p.y1, p.col, p.s.c_str()); return std::string(u); };
+                std::multiset<std::string> A; for (const swc::Prim& p : P) A.insert(key(p)); for (const swc::Prim& p : Q) { const auto it = A.find(key(p)); if (it == A.end()) { if (p.k == 1 && (p.s == "Rly" || p.s == "Cob")) ++moved; else ++un; } else A.erase(it); } int here = 0;
+                for (const swc::Prim& p : P) if (p.k == 1 && p.s == "Rly") { (p.it ? ital : plain)++; if (!p.it) continue; ++here; std::string l2; for (const swc::Prim& r : P) if (r.k == 1 && r.sub2 && r.x0 == p.x0 && r.y0 == p.y1) l2 = r.s; if (l2.empty()) ++nolv; else lv.insert(l2); for (const swc::Prim& r : Q) if ((r.k == 0 || r.k == 1) && r.s != "B" && r.x0 < p.x1 && p.x0 < r.x1 && r.y0 < p.y1 && p.y0 < r.y1) ++hit; }
+                int want = 0; for (const swc::Wave& w : U.W) if (w.rlyE && w.e >= first && w.dr > 0) ++want; noroom += want - here; } }
+        std::string L; for (const std::string& x : lv) L += x + " "; chk(ital > 200 && plain > 20 && !moved && !un && !nolv && !hit, "badges: " + std::to_string(ital) + " italic, " + std::to_string(plain) + " Rly; a Rly / Cob moved or gone " + std::to_string(moved) + ", over another item " + std::to_string(hit) + ", without a level " + std::to_string(nolv) + ", no room or a BO on the candle " + std::to_string(noroom) + ", other items that moved " + std::to_string(un) + " | levels " + L); }
+    std::printf("%d pass, %d fail\n", np, nf); return nf ? 1 : 0; }

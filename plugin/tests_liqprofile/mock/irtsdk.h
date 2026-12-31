@@ -62,7 +62,7 @@ typedef struct RTX_EVENT { int type; union { struct { short v, h, shift, control
 namespace mock { inline std::map<int,int>& timers() { static std::map<int,int> t; return t; } inline bool& refuseTimers() { static bool r = false; return r; } }
 class cppExtension {
 public:
-    enum { COURIER=2,HELVETICA=1,BOLD=1,PLAIN=0,P_SOLID=0,P_DASH=2,DRAW_OPAQUE=0,DRAW_TRANSLUCENT=3,kBarCenter=0,kBarRight=1 };
+    enum { COURIER=2,HELVETICA=1,BOLD=1,PLAIN=0,ITALIC=2,BOLD_ITALIC=3,P_SOLID=0,P_DASH=2,DRAW_OPAQUE=0,DRAW_TRANSLUCENT=3,kBarCenter=0,kBarRight=1 };
     struct MARKET_DEPTH { int maxLevels; MARKET_DEPTH(const char*):maxLevels(static_cast<int>(mock::current->depth.size())){++mock::current->depthObjects;} ~MARKET_DEPTH(){--mock::current->depthObjects;} int available(){maxLevels=static_cast<int>(mock::current->depth.size());return mock::current->depthOn?1:0;} DEPTH_LEVEL& operator[](unsigned n){return mock::current->depth.at(n);} };
     struct FONT { int id,size,style; };
     class DEPTH_BY_ORDER {
