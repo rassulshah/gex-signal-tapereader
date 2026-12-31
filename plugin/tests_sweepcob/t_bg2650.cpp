@@ -21,7 +21,7 @@ static std::vector<Bg> read(const std::vector<swc::Prim>& P) { std::vector<Bg> o
 static long long swcMsForTest() { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0); setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.65.0", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.65.1", std::string("Price Wave ") + swc::VERSION);
     std::vector<R> B; { std::ifstream in("es3m_1230_vap.txt"); std::string ln; while (std::getline(in, ln)) { std::istringstream s(ln); R r; int n = 0; if (!(s >> r.t >> r.o >> r.h >> r.l >> r.c >> r.v >> n)) continue; double p, v; for (int i = 0; i < n && s >> p >> v; ++i) r.vap.push_back(std::make_pair(p, v)); B.push_back(r); } }
     std::map<std::pair<long long, long long>, X> E; { std::ifstream in("es_bg_expect_1230.txt"); long long P, t; X x; while (in >> P >> t >> x.o >> x.h >> x.l >> x.c >> x.poc) E[std::make_pair(P, t)] = x; }
     chk(B.size() == 460 && E.size() == 75, "the fixtures");
@@ -78,6 +78,11 @@ int main() {
             for (const char* k : { "LRA_OPC_", "LRA_RSB_", "LRA_HLB_" }) bb::bbSet(key(k), std::string()); }
         {   // (review) a shut market: one calc, then only draws
             SWC_CLASS* y = static_cast<SWC_CLASS*>(CreateExtension()); mock::Host h2 = h; h2.chart = h.chart + "b"; h2.data = nullptr; h2.draws.clear(); /* its own state */ mock::current = &h2; y->calc(0); SWState* T = y->slot_.get(y, false); for (int i = 0; T && i < 30; ++i) { T->h30Ms = -100000; y->draw(); } std::set<long long> K; for (size_t i = 0; i < h2.bars.size(); ++i) K.insert(swc::h30Key(B[i].t, 180, P)); chk(T && T->h30poc.size() == K.size(), "a shut market: every POC from the draws alone (" + std::to_string(T ? T->h30poc.size() : 0) + " of " + std::to_string(K.size()) + ")"); y->destroy(); delete y; mock::current = &h; }
+        {   // (2.65.1) the settings as the live IRT gives them: the chart's own controls are blank, the kept values come from getParameters; a change is taken by the next draw; not readable = on, hourly
+            const auto n = [&]() { h.draws.clear(); x->draw(); int k = 0; for (const mock::Draw& d : h.draws) if (d.type == "box" && (d.color == (COLOR)swc::C_H30_UP || d.color == (COLOR)swc::C_H30_DN)) ++k; return k; };
+            chk(n() > 0, "on: drawn"); h.boxes[0] = 0; chk(n() == 0 && !S->h30On, "unticked: gone with the next draw"); h.boxes[0] = 1; chk(n() > 0, "ticked: back with the next draw"); h.nativeRefuse = true; S->h30Ms = -100000; chk(n() > 0 && S->h30On && S->h30Per == 3600, "not readable: on, hourly"); h.nativeRefuse = false; h.lists[1] = 7; n(); chk(S->h30On && S->h30Per == 3600, "a list index that does not exist: on, hourly"); h.lists[1] = per; n(); chk(S->h30Per == P, "the chosen period again"); for (int i = 0; i < 30; ++i) { S->h30Ms = -100000; x->calc(0); } }
+        {   // (2.65.1) a chart saved before 2.65.1 with the box unticked: on and hourly once, then his own choice stays
+            h.boxes[0] = 0; h.lists[1] = 0; chk(x->parmsInit(1) == RTX_OK && h.boxes[0] == 1 && h.lists[1] == 1, "an older set: on, hourly"); h.boxes[0] = 0; h.lists[1] = 2; chk(x->parmsInit(2) == RTX_OK && h.boxes[0] == 0 && h.lists[1] == 2, "a set of this version is left alone"); h.boxes[0] = 1; h.lists[1] = per; }
         // the period changed on the open chart, then off
         h.lists[1] = per == 1 ? 2 : 1; const long long P2 = per == 1 ? 14400 : 3600; for (int i = 0; i < 12; ++i) { S->h30Ms = -100000; x->calc(0); } bool k2 = S->h30Per == P2 && !S->h30poc.empty(); for (const auto& q : S->h30poc) if (q.first < swc::h30Key(B[0].t, 180, P2) || q.first > swc::h30Key(B[N + 44].t, 180, P2)) k2 = false; chk(k2, "the other period: only its own candles");
         x->destroy(); delete x; }

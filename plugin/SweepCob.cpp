@@ -123,7 +123,7 @@ struct SWState {
     int vapFloor = 0; long long cpocReads = 0, cpocMiss = 0;   // (2.10.0) the oldest chart candle whose POC may be read (the reach); candle POC reads / misses (the trigger's 6th condition)
     std::map<long long, double> dl; std::vector<swc::DtMark> dt; long long dtVapMiss = 0;   // (1.99.4) each closed candle's delta (buy - sell volume, IRT's volume at price) by its end time; the delta arrows
     std::map<long long, int> dlTry; long long dlMs = -100000; bool dlFailed = false;
-    std::map<long long, double> h30poc; std::map<long long, std::pair<int, int> > h30try; std::map<long long, double> h30acc; long long h30accK = LLONG_MIN; int h30accN = 0; double h30accH = 0, h30accL = 0;   /* (2.65.0) the running candle's volume at price from its closed candles (its key, how many, their high / low) */ long long h30Ms = -100000; bool h30Failed = false, h30On = true; long long h30Per = 3600;   /* (2.12.8) default 60-min */   // (2.12.6) the 30-minute candles: each bucket's POC by bucket, (candles read, failed tries) per bucket, the last fill, the setting   // (1.99.4 review S4) failed reads per candle (given up after 10), the last fill, whether it had failures
+    std::map<long long, double> h30poc; std::map<long long, std::pair<int, int> > h30try; std::map<long long, double> h30acc; long long h30accK = LLONG_MIN; int h30accN = 0; double h30accH = 0, h30accL = 0;   /* (2.65.0) the running candle's volume at price from its closed candles (its key, how many, their high / low) */ long long h30Ms = -100000; bool h30Failed = false, h30On = true; long long h30Per = 3600; std::string bgWhy = "settings not read yet";   /* (2.12.8) default 60-min */   // (2.12.6) the 30-minute candles: each bucket's POC by bucket, (candles read, failed tries) per bucket, the last fill, the setting   // (1.99.4 review S4) failed reads per candle (given up after 10), the last fill, whether it had failures
     std::string lpcVal, lpcWhy = "not read yet"; long long lpcMs = -100000;   // (1.90.0) the Liquidity column's LPoc record (LRA_LPC_) last read
     std::set<long long> testHave, lpcHave; bool testLoaded = false; std::string testPath; long long testFails = 0, testFailMs = -100000;   // (1.90.0) the decided tests written (lsSweepCobZig)
     std::map<long long, std::pair<int, double> > tlKeep; std::set<long long> keepHave; std::string tlKeepPath; long long recArmMs = 0; bool lpcSeen = false;   // (1.90.0 review) the decided TLpocs (no repaint; reloaded from the tests file) and the
@@ -221,6 +221,10 @@ public:
     void htlRead(SWState& S);   // (1.99.3)
     void deltaFill(SWState& S);   // (1.99.4)
     void h30Fill(SWState& S);   // (2.12.6)
+    void bgParm(SWState& S);   // (2.65.1)
+#if defined(SWC_ZIG) && !defined(SWC_HTF)
+    virtual int parmsInit(unsigned int iVersion);   // (2.65.1)
+#endif
     void orderFlow(SWState& S);
     void cobBoxDraw(SWState& S, const RCT& pane, int lastX);
 #if defined(SWC_ZIG) && !defined(SWC_HTF)
@@ -231,10 +235,12 @@ public:
 
 int cppExtension::init(void) { return RTX_OK; }
 int cppExtension::setup(void) {
-    setParameterVersion(1);
 #if defined(SWC_ZIG) && !defined(SWC_HTF)
+    setParameterVersion(2);   // (2.65.1) 1 -> 2: parmsInit puts every chart saved before on "on, hourly" once
     setBoolParameter("Background candles", true);   // (2.12.8: was "30-min candles")   // (2.12.6, Rassul 2026-12-19 09:36 CT) parameter 0: the 30-minute candles behind the 3-minute ones (the first parameter: appended, no version bump)
     setListParameter("Candle period", 1, "30-min;60-min;4-hour", 0, kParmAppendSameLine);   // (2.65.0) + 4-hour   // (2.12.8, Rassul 13:29 "ok.. lets use it") default 60-min (index 1)   // (2.12.7, Rassul 11:11 CT "having an hourly option for the 3 min chart backgrond instead of 30 min") parameter 1 (appended): 30 or 60-minute candles
+#else
+    setParameterVersion(1);
 #endif
     return RTX_OK; }
 int cppExtension::done(void) { static_cast<SWC_CLASS*>(this)->clear(); return RTX_OK; }
@@ -565,6 +571,22 @@ void SWC_CLASS::deltaFill(SWState& S) {
 static const int SWC_H30_BUCKETS = 96, SWC_H30_READS = 60;
 static const double lvp_BAND = 0.5;   // (2.65.0) the PS / CR zones' depth in ATR = lvp::BAND_ATR (LevelsProfLogic.h)
 #endif
+// (2.65.1, Rassul 2026-12-30 19:50 CT "i did but i dont see the candles") the two settings of the background candles. IRT hands the chart's copy every control blank (isBoxChecked / getListIndex are real only in the settings
+// window: BUILD-LESSONS 42 / 44), so 2.12.6 - 2.65.0 read "off, 30-min" on every chart whatever was ticked. IRT keeps the values with the indicator and gives them with getParameters (as lsSessionVWAP): B = the box, S = the list's
+// index. Not readable, or a chart saved before the settings existed: on, hourly
+struct SwcBgParms { RTBOOL on; short per; };
+#if defined(SWC_ZIG) && !defined(SWC_HTF)
+int SWC_CLASS::parmsInit(unsigned int iVersion) { if (iVersion >= 2) return RTX_OK; SwcBgParms p; std::memset(&p, 0, sizeof p); p.on = 1; p.per = 1; return saveParameters(&p, sizeof p, "BS") == RTX_OK ? RTX_OK : RTX_FAIL; }   // (as LiquidityColumn 1.25.0)
+#endif
+void SWC_CLASS::bgParm(SWState& S) {
+#if defined(SWC_ZIG) && !defined(SWC_HTF)
+    SwcBgParms p; std::memset(&p, 0, sizeof p); const bool ok = getParameters(&p, sizeof p, "BS", "1,1") == RTX_OK && (p.on == 0 || p.on == 1) && p.per >= 0 && p.per <= 2;
+    S.h30On = ok ? p.on == 1 : true; const long long hp = !ok || p.per == 1 ? 3600 : p.per == 2 ? swc::H4_P : 1800; S.bgWhy = ok ? "settings read" : "settings not readable: on, hourly";
+    if (hp != S.h30Per) { S.h30Per = hp; S.h30poc.clear(); S.h30try.clear(); S.h30acc.clear(); S.h30accK = LLONG_MIN; }
+#else
+    (void)S;
+#endif
+}
 void SWC_CLASS::h30Fill(SWState& S) {
 #if defined(SWC_ZIG) && !defined(SWC_HTF)
     if (!S.h30On) return;
@@ -1620,7 +1642,7 @@ void SWC_CLASS::pump() {
 #ifdef SWC_ZIG
     try { deltaFill(*S); const swc::Engine& D = S->vOk ? S->V : S->E; S->dt = swc::deltaMarks(D, S->dl, &S->htl, (int)S->E.B.size()); } catch (...) { S->dt.clear(); }   // (1.99.4) the delta arrows
 #ifndef SWC_HTF
-    try { S->h30On = isBoxChecked(0) != 0; const int hx = getListIndex(1); const long long hp = hx == 2 ? swc::H4_P : hx == 0 ? 1800 : 3600; if (hp != S->h30Per) { S->h30Per = hp; S->h30poc.clear(); S->h30try.clear(); S->h30acc.clear(); S->h30accK = LLONG_MIN; } if (swc::H30_POC_ON) h30Fill(*S); if (S->spb == 180) bb::bbSet(std::string("LRA_BGC_") + S->E.mkt + "_180", std::string(S->h30On ? "on," : "off,") + std::to_string(S->h30Per / 60) + "-min,POC of " + std::to_string(S->h30poc.size())); } catch (...) { S->h30poc.clear(); S->h30try.clear(); S->h30acc.clear(); S->h30accK = LLONG_MIN; }   // (2.12.6) the 30-minute candles' POCs
+    try { bgParm(*S); if (swc::H30_POC_ON) h30Fill(*S); if (S->spb == 180) bb::bbSet(std::string("LRA_BGC_") + S->E.mkt + "_180", std::string(S->h30On ? "on," : "off,") + std::to_string(S->h30Per / 60) + "-min,POC of " + std::to_string(S->h30poc.size()) + "," + S->bgWhy); } catch (...) { S->h30poc.clear(); S->h30try.clear(); S->h30acc.clear(); S->h30accK = LLONG_MIN; }   // (2.12.6) the 30-minute candles' POCs
 #endif
 #endif
 #if defined(SWC_HTF) && defined(SWC_ZIG)
@@ -1713,7 +1735,7 @@ int SWC_CLASS::draw(void) {
             offR2 = offR; const std::vector<swc::Prim> BP = swc::barPocLayout(v, S->bp, S->bpForm, xLeft, offR); P.insert(P.begin(), BP.begin(), BP.end()); } catch (...) {}
 #endif
 #ifndef SWC_HTF
-        std::vector<swc::Prim> H30; if (isBoxChecked(0) != 0) { try { H30 = swc::h30Layout(D, v, S->h30poc, S->h30Per); } catch (...) { H30.clear(); } }   // (2.12.6) the background candles under everything: (2.65.0) put in at the end, cut around the other shading
+        std::vector<swc::Prim> H30; bgParm(*S); if (S->h30On) { try { H30 = swc::h30Layout(D, v, S->h30poc, S->h30Per); } catch (...) { H30.clear(); } }   // (2.12.6) the background candles under everything: (2.65.0) put in at the end, cut around the other shading
 #endif
         swc::HtfLvDraw hlv; int hlvR = -1; (void)hlvR;   // (1.99.3) the 3-hour P / LPoc on the 3-minute chart: under everything but the band (drawn first, translucent); (1.99.4) its label bound
 #ifndef SWC_HTF
@@ -2132,27 +2154,27 @@ extern "C" cppExtension* CreateExtension(void) {
 #if defined(SWC_DAILY)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | TRACK_MOUSE);   // (2.7.3) TRACK_MOUSE: the mouse price for the session pane; (1.99.7) on the daily price chart; NO volume at price (it never asks IRT for ticks)
     p->setDescription("LRA Price Wave Daily - the 3-bar High/Low ZigZag (green up, red down, grey until a daily close confirms the new leg: above the high of the pivot day, or the pivot day itself closed green above the high before it; the mirror down; the live leg dashed) on a daily chart. The same colour goes to the 3-minute charts' Trend row (grey = -). (2.18.0) Add to the daily price chart.");
-    p->setVersion("2.65.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.65.1");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG) && defined(SWC_HTF)   // (1.85.0, Rassul 2026-12-10 21:34 CT "yes": was "#if defined(SWC_HTF)", which also caught the two HTF pane builds, so they got the price-chart flags and description)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // (1.82.0) on the 3-hour price chart; (2.7.3) the mouse price
     p->setDescription("LRA Price Wave HTF - the 4-hour Rly (weekly VWAP close, close beyond the prior same-way pivot, 20-candle extreme, > 3 ATR), Tst / Tbo / Tpoc / Toi with the swept key level and R, compact block profiles + P on the Rlys and (1.99.0) on every wave over 3 ATR, (1.99.1) the key-level lines. Add to the price pane of a 240-minute chart.");
-    p->setVersion("2.65.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.65.1");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF) && defined(SWC_HTF_VOL)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Wave Volume HTF - one block per 4-hour ZigZag wave: its volume against the previous 20 same-way waves (bright at 1.5x+). No read. Add in its own pane under a 240-minute chart.");
-    p->setVersion("2.65.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.65.1");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_HTF)
     p->setFlags(POST_DRAWING | NO_UI);   // (1.83.0) its own pane under the 3-hour chart
     p->setDescription("LRA Price Wave HTF pane - one block per 4-hour ZigZag wave: its distance ratio against the previous 20 same-way waves (bright at 1.5+). No read. Add in its own pane under a 240-minute chart.");
-    p->setVersion("2.65.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.65.1");   // = swc::VERSION (gex-build reads this literal)
 #elif defined(SWC_ZIG)
     p->setFlags(POST_DRAWING | OVERLAY | NO_UI | INSTRUMENT_SCALE | VAP_REQUIRED | TRACK_MOUSE);   // on the price chart; (1.38.0) volume at price for the Wave POC; (2.7.3) the mouse price for the session pane
     p->setDescription("LRA Sweep Cob ZigZag v1.26.0 - the Cob box (all markets: session strength + today's Cobs), live (repaints), Cob / Lvp / Pb / Rly badges, Rly test lines, B - the 3-bar High/Low ZigZag in the wave's colour with the distance ratio at every pivot (wave / average of the last 20 same-direction waves of the same session, after the close the last 10). Add to the price pane.");
-    p->setVersion("2.65.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.65.1");   // = swc::VERSION (gex-build reads this literal)
 #else
     p->setFlags(POST_DRAWING | NO_UI);                                 // its own pane, draws itself
     p->setDescription("LRA Sweep Cob v1.26.0 - live (repaints) - one block per completed ZigZag wave (distance ratio); Cob = a swept level + 1.8x; Lvp = a 0.7x pullback that holds the Cob's origin. Add to its own pane.");
-    p->setVersion("2.65.0");   // = swc::VERSION (gex-build reads this literal)
+    p->setVersion("2.65.1");   // = swc::VERSION (gex-build reads this literal)
 #endif
     return p;
 }

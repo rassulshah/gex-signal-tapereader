@@ -25,7 +25,7 @@ static void rows(mock::Bar& b, const R& r) {   // volume at price over the candl
     for (int i = 0; i < n; ++i) { const float px = (float)(r.l + i * 0.1); const long add = std::llround((r.l + i * 0.1) / 0.1) == std::llround(r.c / 0.1) ? (long)r.v : 0; b.rows.push_back(mock::Price(px, (each + add) / 2, each + add - (each + add) / 2, each + add)); } }
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0); setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.65.0", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.65.1", std::string("Price Wave ") + swc::VERSION);
     const std::vector<R> X = load(); chk(X.size() == 1840, "fixture " + std::to_string(X.size()) + " candles");
     const long long t1218 = 1797580080, t1217 = 1797499260;   // the Cob candles (END): 12-18 7:48 AM, 12-17 9:21 AM
     {   swc::Engine H; H.dayGate = false; H.sesAvg = false; /* (2.22.0) 4 days of candles: the 20-wave average */ H.setMarket("GC", 0.1, 180); for (const R& r : X) H.addBar(bar(r)); const int kh = waveAt(H, t1218);
@@ -115,7 +115,7 @@ int main() {
     setenv("USERPROFILE", root.c_str(), 1);
     for (int on = 2; on >= 0; --on) {   // 2 = on with the 60-minute period (2.12.7), 1 = on (30-minute), 0 = off
         mock::Host gc; gc.symbol = "QGCG7"; gc.root = "GC"; gc.chart = on ? "gc3m" : "gc3m_off"; gc.seconds = 180; gc.tick = 0.1f; gc.barW = 8; gc.priceBase = 3600.0f; gc.ppp = 10.0f; mock::current = &gc;
-        gc.boxes[0] = on ? 1 : 0; if (on == 2) gc.lists[1] = 1;
+        gc.boxes[0] = on ? 1 : 0; gc.lists[1] = on == 2 ? 1 : 0;   // (2.65.1) 0 = 30-min: the default is hourly
         for (const R& r : X) { mock::Bar b; b.time = (unsigned long)r.t; b.open = (float)r.o; b.high = (float)r.h; b.low = (float)r.l; b.close = (float)r.c; b.volume = (unsigned long)r.v; rows(b, r); gc.bars.push_back(b); }
         int i0 = -1; for (size_t i = 0; i < gc.bars.size(); ++i) if ((long long)gc.bars[i].time == 1797573780) i0 = (int)i;   // 12-18 6:03 AM
         gc.visFrom = i0; gc.visTo = i0 + 79; gc.xFrom = i0;   // 6:03 - 10:00 AM
