@@ -1,5 +1,7 @@
 // t_brkpost2620.cpp - Price Wave 2.74.0 (Rassul 2027-01-01 13:56 CT, GC Dec 31 "the bar on the left is part of a dnwave": a break candle is in a wave of its side), 2.73.0 (the BO / BD by the hourly candle's colour), 2.72.0 (2.62.0): the break candles for the strips (brkPost): every BO / BD and (2.72.0) every other candle that breaks the last swing, the newest first, each once.
 // The swings are checked with a 3-bar High / Low ZigZag of the test's own. Real candles: brkpost_EU.txt (to Dec 31, 4:00 PM) and ez2700_*.txt. Times = the candle's END, as on his chart.
+// (2.77.0) this test is about the rules before the hourly candle was asked of every BO / BD and Buy / Sell (t_rb2770 tests that one): it is off here
+#define SWC_HOUR_ALIGN 0
 #include "../SweepCobLogic.h"
 #include <cstdio>
 #include <fstream>

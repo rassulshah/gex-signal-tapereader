@@ -1,4 +1,6 @@
 // t_brk2580.cpp - Price Wave 2.58.0 (Rassul 2026-12-29 16:05 CT "for there to be a sell signals , the last signal should have been a  BD not a BO"; 15:47 the prior session's POC / LPoc as levels): real ES and GC candles Dec 22 - 29
+// (2.77.0) this test is about the rules before the hourly candle was asked of every BO / BD and Buy / Sell (t_rb2770 tests that one): it is off here
+#define SWC_HOUR_ALIGN 0
 #include "SweepCobLogic.h"
 #include <cstdio>
 #include <fstream>
