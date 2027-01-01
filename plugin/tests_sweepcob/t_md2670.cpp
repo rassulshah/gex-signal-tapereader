@@ -15,7 +15,7 @@ struct Raw { long long t; double o, h, l, c, v; };
 static std::vector<Raw> load(const std::string& f) { std::vector<Raw> R; std::ifstream in(f.c_str()); Raw r; while (in >> r.t >> r.o >> r.h >> r.l >> r.c >> r.v) R.push_back(r); return R; }
 int main() {
     setenv("TZ", "UTC", 1); tzset(); const std::string root = "md2670_tmp"; for (const char* d : { "", "/InvestorRT", "/InvestorRT/rtx", "/InvestorRT/rtx/lsFlexLevels" }) mkdir((root + d).c_str(), 0755); setenv("USERPROFILE", root.c_str(), 1);
-    chk(std::string(swc::VERSION) == "2.72.0" && std::string(cbx::VERSION) == "1.32.0", std::string("versions ") + swc::VERSION + " / " + cbx::VERSION);
+    chk(std::string(swc::VERSION) == "2.73.0" && std::string(cbx::VERSION) == "1.32.0", std::string("versions ") + swc::VERSION + " / " + cbx::VERSION);
     {   // the shared value
         cbx::Line L; L.mkt = "ES"; L.now = 1000000; L.sess = 990000; L.up = 10; L.dn = 5; L.al.ok = L.al.cOk = true; const std::string e0 = cbx::encode(5, L); cbx::Line D; int ok = 0;
         for (int p = -1; p <= 1; ++p) { cbx::Line q = L; q.al.ph = p; ok += cbx::decode("ES", cbx::encode(5, q), 5, D) && D.al.ph == p && D.al.cOk; } chk(ok == 3, "-1 / 0 / +1 survive the board");

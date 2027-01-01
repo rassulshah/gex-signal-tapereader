@@ -46,7 +46,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.72.0";   // 2.72.0 (Rassul 2027-01-01 09:56 CT, 6E's 3:36 PM candle of Dec 31 "why isnt the volume strip ratio green for this bar", 09:59 "this is the pivot", the 3:21 PM swing high it went through): every candle that breaks the last swing counts as a break for the Volume and the Range strips (swingBreaks, brkPost), also without the VWAP / the hourly chip its way. The BO / BD badges are unchanged
+static const char* const VERSION = "2.73.0";   // 2.73.0 (Rassul 2027-01-01 10:13 CT "so lets do this vwap or chip up or green hourly candle"): a BO / BD on the wrong side of the VWAP with the hourly chip not its way counts too when the HOURLY CANDLE is its colour at that close (hrCandle = the candle behind the 3-minute candles); the sweep as before. About 97% of all swing breaks are a BO / BD now (was 80%). The Buy / Sell rule "the last signal should have been a BD" (2.58.0) sees the added ones too
+// was static const char* const VERSION = "2.72.0";   // 2.72.0 (Rassul 2027-01-01 09:56 CT, 6E's 3:36 PM candle of Dec 31 "why isnt the volume strip ratio green for this bar", 09:59 "this is the pivot", the 3:21 PM swing high it went through): every candle that breaks the last swing counts as a break for the Volume and the Range strips (swingBreaks, brkPost), also without the VWAP / the hourly chip its way. The BO / BD badges are unchanged
 // was static const char* const VERSION = "2.71.0";   // 2.71.0 (Rassul 2026-12-31 20:13 CT "when both rly and bo is true on the same bar , create a combined badge instead of having 2 badges"): a Rly whose high is the BO candle = one badge: the BO / BD / CBO / CBD badge with the Rly's blue box as the left part of its first line (in italic for the easier Rly), the level and the Thrust under them as before. Was: the BO / BD alone
 // was static const char* const VERSION = "2.70.1";   // 2.70.1 (Rassul 2026-12-31 17:46 CT "poc and lpoc are always part of the bpoc and thbpoc should be displayed for the rly"): every block profile is the same: the POC / LPoc of the added ones (an easier Rly, a wave of 2.9 ATR) are levels of a Buy / Sell like the others; no T1 / T2. A profile whose volume was not there at the start is loaded in a shut market too (from draw), and all of them fit one update (WP_BUDGET_BARS)
 // was static const char* const VERSION = "2.70.0";   // 2.70.0 (Rassul 2026-12-31 14:27 CT "there is an easier version of Rly that i want you to show", 14:28 "you can use a different Rly badge by making it italic"): THE EASIER Rly, 3-minute chart, the name in italic (rlyEasyOf, Wave::rlyE). It has a block profile, POC and LPoc (14:37 "anytime you have a rly , pfrofile it"), but no test, target or chip; the Rly as before, its badge first (14:36)
@@ -485,7 +486,7 @@ struct Engine {
     std::map<long long, TgKeep> tgKeep;   // (1.93.0) the reached TgPocs (candle end -> the wave), kept across replays and restarts (the host's tests file, TGP lines)
     std::map<long long, double> poc;   // (1.67.0) the Wave POC (P) of each Rly / Cob, by its origin candle's time (the host fills it from IRT's volume at price); 0 = none
 
-    void reset() { hrc.reset(); dhc.reset(); brk.clear(); VW.clear(); accR.reset(); accO.reset(); accW.reset(); vwWeek = -1; vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); LN.clear(); poc.clear(); lpf = LpFeed(); tlKeep.clear(); tgf = LpFeed(); tgKeep.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = noSr_ = 0; rr.resetR(); rrPrevC = NAN; rotC.clear(); csC.clear(); }
+    void reset() { hrc.reset(); dhc.reset(); brk.clear(); brkSw.clear(); VW.clear(); accR.reset(); accO.reset(); accW.reset(); vwWeek = -1; vwSess = -1; rthLast = 0; B.clear(); K.clear(); cls.clear(); H.reset(); hs.clear(); L.clear(); LN.clear(); poc.clear(); lpf = LpFeed(); tlKeep.clear(); tgf = LpFeed(); tgKeep.clear(); d = 0; ext = 0; start = 0; W.clear(); looks.clear(); X.clear(); XR.clear(); offExt_ = 0; cobs_ = lvps_ = fails_ = noSr_ = 0; rr.resetR(); rrPrevC = NAN; rotC.clear(); csC.clear(); }
     bool setMarket(const std::string& root, double tk, int spb) {
         const std::string m0 = mkt; reset(); mkt = cobs::mktKey(root); if (mkt != m0) { dhT.reset(); h4T.reset(); m3T.reset(); } tick = tk > 0 ? tk : 0.25; perSec = spb > 0 ? spb : 180;
         return svl::rthOf(mkt.c_str(), openMin, closeMin);
@@ -1178,6 +1179,12 @@ inline aln::Tl hrTimelineOf(const Engine& T); inline bool hrShow(const aln::Tl& 
 // confirmed that wave's end. Until then, or never: no CBO - a BO / BD when that rule passes (its wick counts), else nothing - and the turn still waits for its CBO: the next break that closes past its swing.
 // Aug / Oct - Dec 24, ES NQ CL GC (529): 71% closed past it themselves, 17% later in the wave, 12% never. The odds did not differ (4 candles' range for before against: 48% of 335, 39% of 79, 43% of 58)
 static const bool CBO_CLOSE = true;
+// (2.73.0, Rassul 2027-01-01 10:13 CT "vwap or chip up or green hourly candle") the colour of the hourly candle as it stood at candle i's close: +1 green (also where it opened, as the candle drawn behind the chart), -1 red, 0 unknown
+#ifndef SWC_BRK_HRC
+#define SWC_BRK_HRC 1
+#endif
+static const bool BRK_HRC = SWC_BRK_HRC != 0;
+inline int hrCandle(const Engine& E, int i);   // defined with h30Key
 inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr) {
     std::vector<BrkSig> out; const int n = (int)E.B.size(); if (n < 3) return out;
     if (!V) { const Engine own = liveView(E, nullptr); return brkSignals(E, &own); }
@@ -1209,7 +1216,7 @@ inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr
         // (2.39.0, Rassul 2026-12-28 07:52 CT "we are going to completely align with the daily rotation.  this means that the signals will be Rly and Cbo and Cob when they are with the daily rotation . this
         // means cbo reuqires daily rotation to also be up") a CBO / CBD needs the daily chip its way as it stood at that candle; without it ("-" too) it is a BO / BD when that rule passes, else nothing, and the turn has had its break
         const bool cbo = swept && dailyOk(E, i, side); if (swept && !cbo) turn = t.org;
-        if (!cbo && !vwOk && !(BRK_SWEEP && first)) { if (!BRK_HR || ltfAt(E, i) != side) continue; }   // (2.44.0) the hourly chip; was the hourly gate (hrTimelineOf, hrShow: the 3-bar rotation and the close against its 3-candle average)
+        if (!cbo && !vwOk && !(BRK_SWEEP && first) && !(BRK_HRC && hrCandle(E, i) == side)) { if (!BRK_HR || ltfAt(E, i) != side) continue; }   // (2.44.0) the hourly chip; was the hourly gate (hrTimelineOf, hrShow: the 3-bar rotation and the close against its 3-candle average)
         (side < 0 ? usedLo : usedHi) = pi; if (cbo) turn = t.org;
         BrkSig g; g.bar = i; g.dir = side; g.pivBar = k.bar; g.piv = k.px; g.th = thrustOf(E, i); g.cbo = cbo; if (cbo) { g.org = t.org; g.swept = t.lv; g.ok = okBar; } out.push_back(g); }
     return out;
@@ -1743,6 +1750,10 @@ static const unsigned C_H30_UP = 0x000E311E, C_H30_DN = 0x00401518, C_H30_WICK =
 inline long long hrOff(long long P);   // below: the 4-hour candles start at 5 PM, 9 PM, 1 AM ... (3600 past a multiple of 4 hours); 30 and 60 minutes on the clock (0)
 static const long long DAY_P = 86400;   // (2.68.0) the daily candles behind the 4-hour chart: a day = the session from 5 PM (a candle belongs to the session it starts in; IRT stamps a candle's end, the last one of a day 4 PM)
 inline long long h30Key(long long t, int per, long long P = COB_HTF_A) { return cobs::floorDiv(t - per - (P == DAY_P ? 17 * 3600 : hrOff(P)), P); }   // (2.12.7) P = the candle period (30 or 60 minutes; (2.65.0) or 4 hours)
+inline int hrCandle(const Engine& E, int i) {
+    const int n = (int)E.B.size(), per = E.perSec > 0 ? E.perSec : 180; if (i < 0 || i >= n || per >= COB_HTF_B) return 0;
+    const long long k = h30Key(E.B[(size_t)i].t, per, COB_HTF_B); int a = i; while (a > 0 && h30Key(E.B[(size_t)a - 1].t, per, COB_HTF_B) == k) --a;
+    const double o = E.B[(size_t)a].o, c = E.B[(size_t)i].c; if (!std::isfinite(o) || !std::isfinite(c)) return 0; return c >= o ? 1 : -1; }
 inline bool h30Chart(const Engine& D, long long P = COB_HTF_A) { const int per = D.perSec > 0 ? D.perSec : 180; return D.htf() ? P == DAY_P && per >= 10800 && per < P && P % per == 0 : per < P && P % per == 0; }   // (2.68.0) the HTF chart (3- or 4-hour candles): the daily ones only
 // (2.12.7, Rassul 2026-12-19 11:11 CT "having an hourly option for the 3 min chart backgrond instead of 30 min") P = 1800 (30-min) or 3600 (60-min)
 // (2.66.2, Rassul 2026-12-31 05:54 CT, of 14 mockups: "the current style i have with glowing edges", "the current style but make the [wick] more prominant") the body's edge and the glow from it into the body: rings of `n` px, each a share of the edge's colour
