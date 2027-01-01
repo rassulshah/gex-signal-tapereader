@@ -46,7 +46,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.71.0";   // 2.71.0 (Rassul 2026-12-31 20:13 CT "when both rly and bo is true on the same bar , create a combined badge instead of having 2 badges"): a Rly whose high is the BO candle = one badge: the BO / BD / CBO / CBD badge with the Rly's blue box as the left part of its first line (in italic for the easier Rly), the level and the Thrust under them as before. Was: the BO / BD alone
+static const char* const VERSION = "2.72.0";   // 2.72.0 (Rassul 2027-01-01 09:56 CT, 6E's 3:36 PM candle of Dec 31 "why isnt the volume strip ratio green for this bar", 09:59 "this is the pivot", the 3:21 PM swing high it went through): every candle that breaks the last swing counts as a break for the Volume and the Range strips (swingBreaks, brkPost), also without the VWAP / the hourly chip its way. The BO / BD badges are unchanged
+// was static const char* const VERSION = "2.71.0";   // 2.71.0 (Rassul 2026-12-31 20:13 CT "when both rly and bo is true on the same bar , create a combined badge instead of having 2 badges"): a Rly whose high is the BO candle = one badge: the BO / BD / CBO / CBD badge with the Rly's blue box as the left part of its first line (in italic for the easier Rly), the level and the Thrust under them as before. Was: the BO / BD alone
 // was static const char* const VERSION = "2.70.1";   // 2.70.1 (Rassul 2026-12-31 17:46 CT "poc and lpoc are always part of the bpoc and thbpoc should be displayed for the rly"): every block profile is the same: the POC / LPoc of the added ones (an easier Rly, a wave of 2.9 ATR) are levels of a Buy / Sell like the others; no T1 / T2. A profile whose volume was not there at the start is loaded in a shut market too (from draw), and all of them fit one update (WP_BUDGET_BARS)
 // was static const char* const VERSION = "2.70.0";   // 2.70.0 (Rassul 2026-12-31 14:27 CT "there is an easier version of Rly that i want you to show", 14:28 "you can use a different Rly badge by making it italic"): THE EASIER Rly, 3-minute chart, the name in italic (rlyEasyOf, Wave::rlyE). It has a block profile, POC and LPoc (14:37 "anytime you have a rly , pfrofile it"), but no test, target or chip; the Rly as before, its badge first (14:36)
 // was static const char* const VERSION = "2.69.0";   // 2.69.0 (Rassul 2026-12-31 11:44 CT "we should show the block profiel and poc and lpoc on this wave , so we will use a rule where if it is 2.9 or more or distance ratio is 1 or more like it is  now, display the block profile"): the 3-minute chart: every wave of 2.9 average candles or more has its block profile, POC and LPoc too (blockWaves), beside the Rly / Cob / BO / BD waves of 1.0x or more as before (these no longer lose it after the 12th of the session). The added ones have no T1 / T2 and are no level of a Buy / Sell (WavePoc::extra)
@@ -470,6 +471,7 @@ struct Engine {
     // (1.64.0, Rassul 2026-12-07 10:51-10:52 CT "a rly high must close above the session vwap and vice versa") the Session VWAP at each bar's
     // close, as lsSessionVWAP draws it: RTH bars = the RTH VWAP from the open, overnight bars = the O/N VWAP from 17:00, after the close = the
     // RTH VWAP frozen; typical price (h + l + c) / 3 x volume (svl::Acc). 0 = none yet
+    std::vector<std::pair<int, int> > brkSw;   // (2.72.0) every break of the last swing (candle, side), for the strips: swingBreaks
     std::vector<BrkSig> brk;   // (2.16.0) the live view's breakout candles (liveView -> markBko), so the drawing does not look for them again
     std::vector<double> VW; svl::Acc accR, accO; long vwSess = -1; double rthLast = 0;
     svl::Acc accW; long vwWeek = -1;   // (1.80.0) the WEEKLY VWAP on a 3-hour+ chart (from Sunday 5 PM CT)
@@ -1212,19 +1214,37 @@ inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr
         BrkSig g; g.bar = i; g.dir = side; g.pivBar = k.bar; g.piv = k.px; g.th = thrustOf(E, i); g.cbo = cbo; if (cbo) { g.org = t.org; g.swept = t.lv; g.ok = okBar; } out.push_back(g); }
     return out;
 }
+// (2.72.0, Rassul 2027-01-01 09:59 CT "this is the pivot") EVERY BREAK OF THE LAST SWING, for the strips: brkSignals' candle - closed, green, over the last confirmed swing high (a wick counts), a bigger range than the
+// candle before; one per swing (mirror: red, the swing low) - whatever the VWAP, the hourly chip and the swept levels say. Closed candles and confirmed swings only: never repainted
+inline std::vector<std::pair<int, int> > swingBreaks(const Engine& E) {
+    std::vector<std::pair<int, int> > out; const int n = (int)E.B.size(); if (n < 3) return out;
+    struct Pv { int conf, bar, side; double px; }; std::vector<Pv> pv;
+    for (const Wave& w : E.W) if (!w.live && w.e >= 0 && w.e < n && w.conf >= 0 && w.conf < n) pv.push_back(Pv{ w.conf, w.e, w.dir > 0 ? 1 : -1, w.dir > 0 ? E.B[(size_t)w.e].h : E.B[(size_t)w.e].l });
+    std::stable_sort(pv.begin(), pv.end(), [](const Pv& a, const Pv& b) { return a.conf < b.conf; });
+    const bool ses = (int)E.cls.size() == n; size_t q = 0; int lastHi = -1, lastLo = -1, usedHi = -1, usedLo = -1;
+    for (int i = 1; i < n; ++i) {
+        while (q < pv.size() && pv[q].conf <= i - 1) { if (pv[q].side > 0) lastHi = (int)q; else lastLo = (int)q; ++q; }
+        const Bar& b = E.B[(size_t)i]; const Bar& p = E.B[(size_t)i - 1]; if (ses && E.cls[(size_t)i].sess != E.cls[(size_t)i - 1].sess) continue;
+        if (!(b.h - b.l > p.h - p.l) || b.c == b.o) continue;
+        const int side = b.c > b.o ? 1 : -1, pi = side < 0 ? lastLo : lastHi; int& used = side < 0 ? usedLo : usedHi; if (pi < 0 || used == pi) continue;
+        const Pv& k = pv[(size_t)pi]; if (ses && E.cls[(size_t)k.bar].sess != E.cls[(size_t)i].sess && b.t - E.B[(size_t)k.bar].t >= BRK_PIV_AGE) continue;
+        if (!(side > 0 ? b.h > k.px : b.l < k.px)) continue;
+        used = pi; out.push_back(std::make_pair(i, side)); }
+    return out; }
 // (2.0.3, Rassul 06:58 CT "this is good , now add the other pullback tests and update the mockup") a BO / BD wave = the wave holding the first
 // breakout candle of brkSignals (on the closed candles E0), when it is not a Rly / Cob: its pullbacks get the Tst / Tbo / Tor tests and the R as
 // a Rly's do, its break line = the swing it closed through, its break candle = the BO / BD candle (3-minute chart only). Returns true when any.
 inline bool markBko(Engine& T, const Engine& E0) {
     for (Wave& w : T.W) { w.bko = false; w.cbo = false; w.bkoBar = -1; w.bkoLvl = 0; w.bkoT = 0; }
     if (!BRK_ON || T.htf()) return false;
-    bool any = false; T.brk = brkSignals(E0, &T);
+    bool any = false; T.brk = brkSignals(E0, &T); T.brkSw = swingBreaks(E0);
     for (const BrkSig& g : T.brk) for (Wave& w : T.W) { if (w.dir != g.dir || !(w.s < g.bar && g.bar <= w.e)) continue;
         if (!w.rly && !w.cob && !w.bko) { w.bko = true; w.bkoBar = g.bar; w.bkoLvl = g.piv; w.cbo = g.cbo; any = true; } break; }   // (2.16.0) cbo: its breakout candle is a CBO / CBD
     return any; }
 // (2.62.0) the break candles for the Volume / Range pane's strips: "<local seconds>,<1 up / -1 down>;..." the newest first, at most 300 (a BO / BD the chart leaves out because a Rly / Cob badge stands there counts too)
 inline std::string brkPost(const Engine& D) {
-    std::string o; int k = 0; for (size_t q = D.brk.size(); q-- > 0 && k < 300;) { const BrkSig& g = D.brk[q]; if (g.bar < 0 || g.bar >= (int)D.B.size() || !g.dir) continue; o += std::to_string(D.B[(size_t)g.bar].t) + (g.dir > 0 ? ",1;" : ",-1;"); ++k; }
+    std::map<int, int> m; for (const std::pair<int, int>& g : D.brkSw) m[g.first] = g.second; for (const BrkSig& g : D.brk) if (g.dir) m[g.bar] = g.dir;   // (2.72.0) + every break of the last swing
+    std::string o; int k = 0; for (auto g = m.rbegin(); g != m.rend() && k < 300; ++g) { if (g->first < 0 || g->first >= (int)D.B.size()) continue; o += std::to_string(D.B[(size_t)g->first].t) + (g->second > 0 ? ",1;" : ",-1;"); ++k; }
     return o; }
 inline bool revCandle(const Engine& T, int k, int pv, int d) {
     if (k < REV_N + 1 || k >= (int)T.B.size() || pv < 0) return false;
@@ -1669,7 +1689,7 @@ inline Engine liveView(const Engine& E, const Bar* form) {
         // (2.0.3) the BO / BD waves' tests: a 2nd pass on a COPY with them as parents; only what the 2nd pass adds comes back - the tests of the
         // pullbacks the 1st pass left untested (+ their R / retracement, and bkoT = the breakout candle they test) and the BO / BD parents' marks
         // and limit cut. Everything the 1st pass decided (Rly / Cob tests, R, cut, TLpoc candidates, TgPoc) stays exactly as it was (review M2).
-        {   Engine T2 = T; const bool bk = markBko(T2, E); T.brk = T2.brk; if (bk) {
+        {   Engine T2 = T; const bool bk = markBko(T2, E); T.brk = T2.brk; T.brkSw = T2.brkSw; if (bk) {
                 std::swap(T, T2); for (Wave& w0 : T.W) w0.ret = -1; marks(); std::swap(T, T2);   // T2 = the 2nd pass
                 for (size_t j = 0; j < T.W.size() && j < T2.W.size(); ++j) { Wave& w = T.W[j]; const Wave& q = T2.W[j];
                     if (q.bko) { w.bko = true; w.cbo = q.cbo; w.bkoBar = q.bkoBar; w.bkoLvl = q.bkoLvl; w.cut = q.cut; }   // (2.13.0) + cbo
