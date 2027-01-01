@@ -117,9 +117,10 @@ inline bool clipLeft(int& x1, int& y1, int& x2, int& y2, int keepX)
 #include <atomic>
 
 static const COLOR SV_BAND_UP = (COLOR)0x0022C55E, SV_BAND_DN = (COLOR)0x00EF4444;   // (1.12.0) the upper band green, the lower band red (his green / red)
-static const bool SV_BAND15 = true; static const float SV_BAND15_X = 2.0f;   // (1.11.3, 2026-12-07 Rassul 13:02 CT "lets update to 2 sd") the 2 SD bands   // was 1.0f (1.11.2, Rassul 19:59 CT "use 1 sd") the 1 SD bands (1.11.1: 1.33, 1.11.0: 1.5)
+static const bool SV_BAND15 = false; /* (1.17.0, Rassul 2027-01-01 13:46 CT "remove the upper and lower bands of the vwap") not drawn; was true */ static const float SV_BAND15_X = 2.0f;   // (1.11.3, 2026-12-07 Rassul 13:02 CT "lets update to 2 sd") the 2 SD bands   // was 1.0f (1.11.2, Rassul 19:59 CT "use 1 sd") the 1 SD bands (1.11.1: 1.33, 1.11.0: 1.5)
 static const bool SV_SHOW_BADGES = false;   // (1.4.1) Rassul 18:07: VWAP odds off the chart for now
-static const char* SV_VERSION = "1.16.0";       // (1.16.0, Rassul 2026-12-31 11:25 CT "lets also remove the 50 period vwap .. the chart is very noisey") the rolling 50 VWAP is gone (not drawn, not calculated); everything else as 1.15.0
+static const char* SV_VERSION = "1.17.0";       // (1.17.0, Rassul 2027-01-01 13:46 CT "remove the upper and lower bands of the vwap") only the magenta VWAP line; the SD values are still calculated, as before
+// was static const char* SV_VERSION = "1.16.0";       // (1.16.0, Rassul 2026-12-31 11:25 CT "lets also remove the 50 period vwap .. the chart is very noisey") the rolling 50 VWAP is gone (not drawn, not calculated); everything else as 1.15.0
 // was static const char* SV_VERSION = "1.15.0";       // (1.15.0, Rassul 2026-12-30 08:55 CT "also there is text that says vwap 50,  remove it") the white line stays, its name is gone
 // was static const char* SV_VERSION = "1.14.0";       // (1.14.0, Rassul 2026-12-30 07:52 CT "ok this looks good ... then build") the "VWAP 50" label moves up or down when a bar of the liquidity profile (lsLiquidityColumn 1.23.0, LRA_LQF_) is where it stands
 // was static const char* SV_VERSION = "1.13.0";       // (1.13.0, Rassul 2026-12-29 17:30 CT "show the rolling 50 vwap", 18:44 "build", mockup vwap_50_mockup.html) + the VWAP of the last 50 candles on the 3-minute charts: white, 2 px, "VWAP 50" right of the last candle
@@ -1059,7 +1060,7 @@ extern "C" cppExtension *CreateExtension(void)
     SessionVWAP *p = new SessionVWAP();
     p->setArrayCount(11);
     p->setFlags(POST_DRAWING | OVERLAY | INSTRUMENT_SCALE | NO_UI);   // (1.10.0) no options
-    p->setDescription("LRA Session VWAP v1.14.0: the white VWAP of the last 50 candles (3-minute charts), the session VWAP as one magenta line (RTH in the day session, the overnight VWAP overnight) with one green band above and one red band below at 2 standard deviations. No settings.");
-    p->setVersion("1.16.0");   // = SV_VERSION (gex-build reads this literal; test_sessionvwap_settings checks they match)
+    p->setDescription("LRA Session VWAP v1.17.0: the session VWAP as one magenta line (RTH in the day session, the overnight VWAP overnight). No bands. No settings.");
+    p->setVersion("1.17.0");   // = SV_VERSION (gex-build reads this literal; test_sessionvwap_settings checks they match)
     return p;
 }

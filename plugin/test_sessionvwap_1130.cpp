@@ -21,7 +21,7 @@ static void go(SessionVWAP& x, mock::Host& H) { mock::current = &H; H.lines.clea
 int main()
 {
     setenv("TZ", "UTC", 1); tzset(); mkdir("sv1130_tmp", 0755); for (const char* d : { "/InvestorRT", "/InvestorRT/rtx", "/InvestorRT/rtx/lsFlexLevels" }) mkdir((std::string("sv1130_tmp") + d).c_str(), 0755); setenv("USERPROFILE", "sv1130_tmp", 1);
-    CHECK(std::string(SV_VERSION) == "1.16.0" && std::string(svset::PLUGIN_VERSION) == "1.16.0", "version 1.16.0, the settings table's too");
+    CHECK(std::string(SV_VERSION) == "1.17.0" && std::string(svset::PLUGIN_VERSION) == "1.17.0", "version 1.17.0, the settings table's too");
     for (const char* mk : { "CL", "6E" }) {
         const std::vector<Raw> R = load(mk[0] == 'C' ? "tests_sweepcob/sq2590_CL.txt" : "tests_sweepcob/sq2590_EU.txt"); if (R.size() < 3000) { CHECK(false, "candles " << mk); continue; }
         SessionVWAP x; mock::Host H; H.root = mk; mock::current = &H; x.setup();
@@ -31,5 +31,5 @@ int main()
         std::FILE* f = std::fopen((std::string("sv_lines_") + mk + ".txt").c_str(), "w"); H.spb = 180; put(H, R, 1500); x.fill(0); go(x, H); if (f) { for (const mock::Line& l : H.lines) if (!white(l)) std::fprintf(f, "%06lX %d %d %.6f %d %.6f\n", (unsigned long)l.c & 0xFFFFFFul, l.w, l.b0, l.p0, l.b1, l.p1); for (const mock::Text& t : H.texts) std::fprintf(f, "T %s\n", t.s.c_str()); std::fclose(f); }
         const auto t0 = std::chrono::steady_clock::now(); for (int i = 0; i < 300; ++i) go(x, H); std::cerr << "  a whole draw " << std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 300 << " us\n";
         mock::current = &H; x.destroy(); }
-    std::cerr << "SessionVWAP 1.16.0: " << passed << " passed, " << failed << " failed\n"; return failed ? 1 : 0;
+    std::cerr << "SessionVWAP 1.17.0: " << passed << " passed, " << failed << " failed\n"; return failed ? 1 : 0;
 }

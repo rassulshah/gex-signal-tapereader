@@ -1,3 +1,4 @@
+// (1.17.0, Rassul 2027-01-01 13:46 CT "remove the upper and lower bands of the vwap"): now checks that NO band is drawn.
 // test_sessionvwap_1120.cpp -- lsSessionVWAP 1.12.0 (Rassul 2026-12-18 09:18 CT "update the lower band to be red and the upper vwap band to be green", 10:5x "Build it"; was 1113: 2 SD, grey): with the
 // fixed style of 1.10.0 (no settings) the chart shows ONLY the session VWAP (magenta) and ONE GREEN band above and ONE RED below at 2 SD
 // (VWAP +- 2 x (+1 SD - VWAP)), drawn from the same output arrays; nothing else. Harness = test_sessionvwap_187.cpp's helpers (mock SDK).
@@ -49,7 +50,7 @@ static int at2(const Drawn& m, unsigned long c, int w) { Drawn::const_iterator i
 int main()
 {
     (void)&segments;
-    CHECK(std::string(SV_VERSION) == "1.16.0" && std::string(svset::PLUGIN_VERSION) == "1.16.0" && SV_BAND15 && SV_BAND15_X == 2.0f, "1.12.0: the bands at 2 SD, the settings table version matches");
+    CHECK(std::string(SV_VERSION) == "1.17.0" && std::string(svset::PLUGIN_VERSION) == "1.17.0" && !SV_BAND15 && SV_BAND15_X == 2.0f, "1.12.0: the bands at 2 SD, the settings table version matches");
     CHECK((unsigned long)SV_BAND_UP == 0x0022C55Eul && (unsigned long)SV_BAND_DN == 0x00EF4444ul, "1.12.0: the upper band green, the lower red");
     SessionVWAP x; mock::Host H; H.root = "ES"; mock::current = &H;
     CHECK(x.setup() == RTX_OK, "setup");
@@ -74,11 +75,11 @@ int main()
         if (!hit) ++other; }
     std::cerr << "  segments: vwap " << vw << ", +2 SD " << up << ", -2 SD " << dn << ", other " << other << ", colours " << cols.size() << "\n";
     CHECK(vw > 0, "the session VWAP is drawn");
-    CHECK(up > 0 && up == dn, "one band above and one below, same length (" << up << " / " << dn << ")");
+    CHECK(up == 0 && dn == 0, "1.17.0: no band above and one below, same length (" << up << " / " << dn << ")");
     CHECK(bad == 0, "1.12.0: the band above VWAP green, the band below red, 1 px");
-    CHECK(cols.size() == 3, "three colours: the magenta VWAP, the green band, the red band (" << cols.size() << ")");
-    CHECK(other == 0, "nothing but the VWAP and its two 2 SD bands (" << other << ")");
+    CHECK(cols.size() == 1, "one colour: the magenta VWAP (" << cols.size() << ")");
+    CHECK(other == 0, "nothing but the VWAP (" << other << ")");
     mock::current = &H; x.destroy();   // as IRT does when the chart closes (frees the per-chart state)
-    std::cerr << "SessionVWAP 1.16.0 (bands): " << passed << " passed, " << failed << " failed\n";
+    std::cerr << "SessionVWAP 1.17.0 (bands): " << passed << " passed, " << failed << " failed\n";
     return failed ? 1 : 0;
 }
