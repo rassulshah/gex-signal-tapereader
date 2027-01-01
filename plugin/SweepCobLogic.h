@@ -46,7 +46,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.70.1";   // 2.70.1 (Rassul 2026-12-31 17:46 CT "poc and lpoc are always part of the bpoc and thbpoc should be displayed for the rly"): every block profile is the same: the POC / LPoc of the added ones (an easier Rly, a wave of 2.9 ATR) are levels of a Buy / Sell like the others; no T1 / T2. A profile whose volume was not there at the start is loaded in a shut market too (from draw), and all of them fit one update (WP_BUDGET_BARS)
+static const char* const VERSION = "2.71.0";   // 2.71.0 (Rassul 2026-12-31 20:13 CT "when both rly and bo is true on the same bar , create a combined badge instead of having 2 badges"): a Rly whose high is the BO candle = one badge: the BO / BD / CBO / CBD badge with the Rly's blue box as the left part of its first line (in italic for the easier Rly), the level and the Thrust under them as before. Was: the BO / BD alone
+// was static const char* const VERSION = "2.70.1";   // 2.70.1 (Rassul 2026-12-31 17:46 CT "poc and lpoc are always part of the bpoc and thbpoc should be displayed for the rly"): every block profile is the same: the POC / LPoc of the added ones (an easier Rly, a wave of 2.9 ATR) are levels of a Buy / Sell like the others; no T1 / T2. A profile whose volume was not there at the start is loaded in a shut market too (from draw), and all of them fit one update (WP_BUDGET_BARS)
 // was static const char* const VERSION = "2.70.0";   // 2.70.0 (Rassul 2026-12-31 14:27 CT "there is an easier version of Rly that i want you to show", 14:28 "you can use a different Rly badge by making it italic"): THE EASIER Rly, 3-minute chart, the name in italic (rlyEasyOf, Wave::rlyE). It has a block profile, POC and LPoc (14:37 "anytime you have a rly , pfrofile it"), but no test, target or chip; the Rly as before, its badge first (14:36)
 // was static const char* const VERSION = "2.69.0";   // 2.69.0 (Rassul 2026-12-31 11:44 CT "we should show the block profiel and poc and lpoc on this wave , so we will use a rule where if it is 2.9 or more or distance ratio is 1 or more like it is  now, display the block profile"): the 3-minute chart: every wave of 2.9 average candles or more has its block profile, POC and LPoc too (blockWaves), beside the Rly / Cob / BO / BD waves of 1.0x or more as before (these no longer lose it after the 12th of the session). The added ones have no T1 / T2 and are no level of a Buy / Sell (WavePoc::extra)
 // was static const char* const VERSION = "2.68.0";   // 2.68.0 (Rassul 2026-12-31 08:28 CT "add the candle background now to the 4hr htf chart using daily candles as the background"): lsPriceWaveHTF draws the daily candles (5 PM to 5 PM) behind its 4-hour candles, as the hourly ones on the 3-minute chart
@@ -2070,7 +2071,7 @@ inline int bsSide(const Engine& E, int i) { const int d = E.rr.rAt(i); if (!d ||
 inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* form, const Engine* view = nullptr) {
     std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || E0.B.size() < 2) return P;
     Engine own; if (!view) { own = liveView(E0, form); view = &own; } const Engine& E = *view;   // (1.3.0) the live view: a provisional leg is dashed and repaints
-    struct SotD { int s, e, dir; }; std::vector<SotD> sotDrawn; struct Ez { size_t k; int edge, x; }; std::vector<Ez> easy;   /* (2.70.0) */   // (review) the SoT badges really placed: a badge gives way only to one that shows
+    struct SotD { int s, e, dir; }; std::vector<SotD> sotDrawn; struct Ez { size_t k; int edge, x; }; std::vector<Ez> easy;   /* (2.70.0) */ struct RlyBrk { int dir; bool easy; std::string lv; }; std::map<int, RlyBrk> onBrk;   /* (2.71.0) the BO / BD candles that are a Rly's high / low too */   // (review) the SoT badges really placed: a badge gives way only to one that shows
     auto sotHides = [&sotDrawn](int bar, int dir) { for (const SotD& w : sotDrawn) if (w.dir == dir && w.s < bar && bar <= w.e) return true; return false; };   // (2.15.0, Rassul 2026-12-22 10:50 CT "Once you get the SoT remove Rly and Tgpoc and BO badges") a TgPoc / BO / BD of the move that ended in a SoT
     std::vector<Prim> tx, badges, bLetters, bBoxes;   // (1.3.0) badges = the Lvp boxes (fills), drawn under their text; (1.7.0) bLetters = the B in the candle
     auto px = [&](int i, bool hi) { return hi ? E.B[(size_t)i].h : E.B[(size_t)i].l; };
@@ -2124,7 +2125,7 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         if (tlpocShown(w) && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "TLpoc", C_TLPOC, pl2, true, pl3 });   // (2.11.0) only when deeper than the Tpoc (was: under a Tpoc on one line)   // (1.90.0) purple; under a Tpoc on one line (the Tpoc carries the level / retracement)
         if (w.toi && !w.tpoc && !w.tlpoc && !w.bkt && !w.pb && !w.tst && !w.lvp) bs.push_back(Bd{ "Tor", w.dir > 0 ? C_DN : C_UP, pl2, true, pl3 });   // (1.48.0)   // (1.43.0) test of the break bar, when no Pb / Tst   // (1.27.0) the test of the break line, the Pb's colour   // (1.7.0) an Lvp shows instead of a Pb     // (1.5.0) the Rly's colour (this pullback runs against it)
         // (2.16.0, Rassul 2026-12-23 13:55 CT "if there is a rly and a Bo on the same bae just use the Bo tag") the Rly's pivot candle is a BO / CBO of its side: that tag alone (3-minute chart, where it is drawn)
-        bool boHere = false; if ((w.rly || w.rlyE) && BRK_ON && !v.htf && v.gate) for (const BrkSig& g : E.brk) if (g.bar == w.e && g.dir == w.dir && g.bar < (int)E0.B.size()) { boHere = true; break; }
+        bool boHere = false; if ((w.rly || w.rlyE) && BRK_ON && !v.htf && v.gate) for (const BrkSig& g : E.brk) if (g.bar == w.e && g.dir == w.dir && g.bar < (int)E0.B.size()) { boHere = true; if (!w.cob) { RlyBrk r; r.dir = w.dir; r.easy = !w.rly; r.lv = rlyBroke(E, kw); onBrk[w.e] = r; } break; }
         if (w.rly && !w.cob && !boHere) bs.push_back(Bd{ "Rly", C_RLY, rlyBroke(E, kw), true });
         if (v.gate) {   // (2.0.0) only the badges in sync with the rotations: Cob / Rly point the wave's way, the pullback badges the other way
             const auto& gC = v.gateC ? v.gateC : v.gate;   // (2.0.4) a Cob, its Lvp and the tests of a Cob's pullbacks: the daily alone
@@ -2256,10 +2257,11 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
     // badge), in the Trend row's direction only (bdBars, above: the B gives way on that candle); pushed out until clear of every other mark
     if (BRK_ON && !v.htf && v.gate) {
         for (const BrkSig& g : brk) { const int i = g.bar; if (!bdBars.count(i)) continue;
-            const bool up = g.dir > 0; const std::string l1 = g.cbo ? (up ? "CBO" : "CBD") : (up ? "BO" : "BD"); char tb[16]; std::snprintf(tb, sizeof tb, "%.1fx", g.th > 0 ? std::min(g.th, 99.9) : 0.0);
+            const bool up = g.dir > 0; const auto rb = onBrk.find(i); const bool both = rb != onBrk.end() && rb->second.dir == g.dir;   // (2.71.0) a Rly here too: one badge for both
+            const std::string l1 = g.cbo ? (up ? "CBO" : "CBD") : (up ? "BO" : "BD"); char tb[16]; const int rw = both ? v.textW("Rly") + BADGE_PAD : 0, lw = v.textW(l1) + BADGE_PAD; std::snprintf(tb, sizeof tb, "%.1fx", g.th > 0 ? std::min(g.th, 99.9) : 0.0);
             // (2.13.2, Rassul 18:34 CT) line 2 = the level it broke (brkLevel: a key level, else "Swing"), line 3 = its Thrust (was line 2)
-            const std::string l3 = g.th > 0 ? std::string(tb) : std::string("-"), l2 = brkLabel(E0, g);
-            const int bw2 = std::max(v.textW(l1), std::max(v.textW(l2), v.textW(l3))) + BADGE_PAD, xc = (int)std::lround(v.X(i)), bh = 3 * v.textH - 2 * ROW2_CUT;
+            const std::string l3 = g.th > 0 ? std::string(tb) : std::string("-"); std::string l2 = brkLabel(E0, g); if (both && l2 == "Swing" && !rb->second.lv.empty()) l2 = rb->second.lv;   // (2.71.0) the break names a swing only, the Rly went through a key level: that one
+            const int bw2 = std::max(rw + lw, std::max(v.textW(l2), v.textW(l3)) + BADGE_PAD), xc = (int)std::lround(v.X(i)), bh = 3 * v.textH - 2 * ROW2_CUT;
             const Bar& b = E0.B[(size_t)i]; Prim f; f.k = 0; f.col = g.cbo && !dailyOk(E0, i, g.dir) ? C_GREY : up ? C_UP : C_DN;   // (2.32.0) a CBO / CBD against the daily chip: grey
             f.x0 = xc - bw2 / 2; f.x1 = f.x0 + bw2; f.bar = i;
             const bool above = BRK_FLIP ? !up : up;   // (2.13.1) BD / CBD over the candle, BO / CBO under it
@@ -2273,7 +2275,9 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
                 if (!hit) ok = true; else edge = above ? f.y0 - 2 : f.y1 + 2; }
             if (!ok) continue;
             bBoxes.push_back(f);
-            Prim g1; g1.k = 1; g1.s = l1; g1.col = 0x00000000; g1.x0 = f.x0; g1.x1 = f.x1; g1.ctr = true; g1.y0 = f.y0; g1.y1 = f.y0 + v.textH; g1.bar = i; bLetters.push_back(g1);
+            Prim g1; g1.k = 1; g1.s = l1; g1.col = 0x00000000; g1.x0 = f.x0; g1.x1 = f.x1; g1.ctr = true; g1.y0 = f.y0; g1.y1 = f.y0 + v.textH; g1.bar = i;
+            if (both) { Prim r = f; r.col = C_RLY; r.x1 = f.x0 + (int)std::lround(bw2 * (double)rw / (rw + lw)); r.y1 = g1.y1; bBoxes.push_back(r); g1.x0 = r.x1; Prim t = g1; t.s = "Rly"; t.it = rb->second.easy; t.x0 = r.x0; t.x1 = r.x1; bLetters.push_back(t); }   // (2.71.0) the Rly's blue part
+            bLetters.push_back(g1);
             Prim g2; g2.k = 1; g2.s = l2; g2.col = 0x00FFFFFF; g2.plain = true; g2.sub2 = true; g2.x0 = f.x0; g2.x1 = f.x1; g2.ctr = true; g2.y0 = f.y0 + v.textH; g2.y1 = f.y0 + 2 * v.textH - ROW2_CUT; g2.bar = i; bLetters.push_back(g2);
             Prim g3 = g2; g3.s = l3; g3.y0 = g2.y1; g3.y1 = f.y1; bLetters.push_back(g3); } }   // (2.13.2) line 3: the Thrust
     // (2.37.0) THE BUY / SELL BADGE (Rassul 2026-12-27 21:53 CT "lets now add the buy and sell badges,  if the demand bar closes above vwap , show buy , if it is below vwap , show sell"): a trigger
