@@ -22,7 +22,7 @@ static long long swcMsForTest() { return (long long)std::chrono::duration_cast<s
 static int h30One(const swc::Prim& p) { return p.col == swc::C_H30_WICK ? 0 : 1; }   // (a wick of 1 px is as long as the candle's)
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0); setenv("TZ", "UTC", 1); tzset();
-    chk(std::string(swc::VERSION) == "2.75.0", std::string("Price Wave ") + swc::VERSION);
+    chk(std::string(swc::VERSION) == "2.76.0", std::string("Price Wave ") + swc::VERSION);
     std::vector<R> B; { std::ifstream in("es3m_1230_vap.txt"); std::string ln; while (std::getline(in, ln)) { std::istringstream s(ln); R r; int n = 0; if (!(s >> r.t >> r.o >> r.h >> r.l >> r.c >> r.v >> n)) continue; double p, v; for (int i = 0; i < n && s >> p >> v; ++i) r.vap.push_back(std::make_pair(p, v)); B.push_back(r); } }
     std::map<std::pair<long long, long long>, X> E; { std::ifstream in("es_bg_expect_1230.txt"); long long P, t; X x; while (in >> P >> t >> x.o >> x.h >> x.l >> x.c >> x.poc) E[std::make_pair(P, t)] = x; }
     chk(B.size() == 460 && E.size() == 75, "the fixtures");

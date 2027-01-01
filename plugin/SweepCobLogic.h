@@ -46,7 +46,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.75.0";   // 2.75.0 (Rassul 2027-01-01 15:33 CT "Tor needs to be less than 100%"): a Tor's pullback stays short of the origin - one that reaches or trades past it (100% and more, as printed) is no Tor and gets no R after it. Was (2.3.0, 2026-12-17 "so a low is allowed but not a close"): a wick past the origin counted. Every chart
+static const char* const VERSION = "2.76.0";   // 2.76.0 (Rassul 2027-01-01 15:41 CT "for the automated block profile , lets remove the blocks for now"): the blocks of the automatic block profiles (the boxes with their ratios and the coloured left border) are not drawn; the POC, LPoc, T1 and T2 lines stay, a POC / LPoc line starts at its wave's first candle. Nothing else changes: the profiles are still worked out, the POC is picked as before. WB_DRAW brings them back
+// was static const char* const VERSION = "2.75.0";   // 2.75.0 (Rassul 2027-01-01 15:33 CT "Tor needs to be less than 100%"): a Tor's pullback stays short of the origin - one that reaches or trades past it (100% and more, as printed) is no Tor and gets no R after it. Was (2.3.0, 2026-12-17 "so a low is allowed but not a close"): a wick past the origin counted. Every chart
 // was static const char* const VERSION = "2.74.0";   // 2.74.0 (Rassul 2027-01-01 13:56 CT, GC Dec 31 11:54 AM / 12:00 PM "the bar on the left is part of a dnwave and the bar on the right look like the breakout because its part of the upwave and meets the conditions of the bo"): a BO / BD candle must be in a wave of its own side at its close (the up wave runs to it); one that is not does not use the swing up, so the next candle that passes gets the badge
 // was static const char* const VERSION = "2.73.0";   // 2.73.0 (Rassul 2027-01-01 10:13 CT "so lets do this vwap or chip up or green hourly candle"): a BO / BD on the wrong side of the VWAP with the hourly chip not its way counts too when the HOURLY CANDLE is its colour at that close (hrCandle = the candle behind the 3-minute candles); the sweep as before. About 97% of all swing breaks are a BO / BD now (was 80%). The Buy / Sell rule "the last signal should have been a BD" (2.58.0) sees the added ones too
 // was static const char* const VERSION = "2.72.0";   // 2.72.0 (Rassul 2027-01-01 09:56 CT, 6E's 3:36 PM candle of Dec 31 "why isnt the volume strip ratio green for this bar", 09:59 "this is the pivot", the 3:21 PM swing high it went through): every candle that breaks the last swing counts as a break for the Volume and the Range strips (swingBreaks, brkPost), also without the VWAP / the hourly chip its way. The BO / BD badges are unchanged
@@ -3032,11 +3033,16 @@ inline std::string wpPocText(const WavePoc& P, double tick)
     if (std::fabs(span) > 0 && std::isfinite(P.pocPx)) { const double r = (P.ext - P.pocPx) / span; if (std::isfinite(r)) pct = std::to_string((long long)std::lround(r * 100.0)) + "% "; }
     return pct + "POC " + wpPrice(P.pocPx, tick);
 }
+#ifndef SWC_WB_DRAW
+#define SWC_WB_DRAW 0
+#endif
+static const bool WB_DRAW = SWC_WB_DRAW != 0;   // (2.76.0, Rassul 2027-01-01 15:41 CT "lets remove the blocks for now") true = the boxes drawn, as until 2.75.0
+inline std::vector<WaveBox> shownBoxes(const WavePoc& P) { return WB_DRAW ? waveBoxes(P) : std::vector<WaveBox>(); }   // the boxes that are drawn (wavePocPick and the POC rules ask waveBoxes)
 inline std::vector<Prim> wavePocLayout(const WavePoc& P, const View& v, double tick, int capR = INT_MAX, int lineCap = INT_MAX, const std::vector<Prim>* block = nullptr)
 {
     std::vector<Prim> out; if (!P.ok || !v.X || !v.Y || !(tick > 0) || P.s < v.first - 400) return out;
     const int sx = (int)std::lround(v.X(P.s) - v.bw * 0.45);
-    std::vector<WaveBox> B = waveBoxes(P);
+    std::vector<WaveBox> B = shownBoxes(P);
     int bxR = sx;   // the column's right edge (the P line starts there)
     if (!B.empty() && capR < sx + 4) B.clear();   // (1.99.0) no room for a column at all: the P line only
     if (!B.empty()) {
@@ -3100,7 +3106,7 @@ inline std::vector<Prim> wavePocLayoutAll(const std::map<long long, WavePoc>& al
         const int yt = (int)std::lround(v.Y(hi[i])), yb = (int)std::lround(v.Y(lo[i]));
         for (const Prim& a : avoid) { if (a.k == 2 || a.x0 <= sx[i] + 4) continue;   // a badge on the origin candle itself: cannot be avoided
             if (a.y0 < std::max(yt, yb) && std::min(yt, yb) < a.y1) capR[i] = std::min(capR[i], a.x0 - 2); }
-        if (capR[i] >= sx[i] + 4) { Prim c; c.k = 0; c.x0 = sx[i]; c.y0 = std::min(yt, yb); c.y1 = std::max(yt, yb);
+        if (WB_DRAW && capR[i] >= sx[i] + 4) { Prim c; c.k = 0; c.x0 = sx[i]; c.y0 = std::min(yt, yb); c.y1 = std::max(yt, yb);
             int tw = 0; for (const WaveBox& b : waveBoxes(*L[i])) tw = std::max(tw, v.textW ? v.textW(wbText(b, true)) : (int)wbText(b, true).size() * 7);
             c.x1 = std::min(sx[i] + wbColW(tw), capR[i]); cols.push_back(c); } }   // (2.0.8) = wavePocLayout's column
     for (size_t i = 0; i < n; ++i) {
@@ -3128,7 +3134,7 @@ inline std::vector<Prim> lpocLayoutAll(const WpList& all, const View& v, double 
     for (const Prim& q : drawn) { if (q.k == 2 && q.col == 0x0022D3EE && q.y0 == q.y1) { Prim b = q; b.y0 -= 1; b.y1 += 2; block.push_back(b); } if (q.k == 1 || q.k == 5 || q.k == 6 || (q.k == 0 && !q.tr)) block.push_back(q); }   // every text and badge already placed (not the see-through boxes)
     for (int x = 0; x < 2; ++x) for (const WavePoc* pp : all) { const WavePoc& P = *pp; if (P.extra != (x == 1) || !(P.lpPx > 0) || P.s < v.first - 400 || P.s < 0) continue;   // the newest wave's label first; (2.69.0) the added waves last
         const int sx = (int)std::lround(v.X(P.s) - v.bw * 0.45); int x0 = sx + 1;
-        if (P.ok) { int tw = 0; const std::vector<WaveBox> B = waveBoxes(P); for (const WaveBox& b : B) tw = std::max(tw, v.textW ? v.textW(wbText(b, true)) : (int)wbText(b, true).size() * 7); if (!B.empty()) x0 = sx + wbColW(tw) + 1; }   // = wavePocLayout's column
+        if (P.ok) { int tw = 0; const std::vector<WaveBox> B = shownBoxes(P); for (const WaveBox& b : B) tw = std::max(tw, v.textW ? v.textW(wbText(b, true)) : (int)wbText(b, true).size() * 7); if (!B.empty()) x0 = sx + wbColW(tw) + 1; }   // = wavePocLayout's column
         int y = (int)std::lround(v.Y(P.lpPx)); const int xe = P.lpEnd >= 0 ? (int)std::lround(v.X(P.lpEnd)) : v.lastX;
         if (P.ok && std::abs(y - (int)std::lround(v.Y(P.pocPx))) < 3) y = (int)std::lround(v.Y(P.pocPx)) + 3;
         if (y < v.t || y > v.b || xe < v.l || x0 > v.r) continue;
