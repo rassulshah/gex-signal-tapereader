@@ -46,7 +46,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.73.0";   // 2.73.0 (Rassul 2027-01-01 10:13 CT "so lets do this vwap or chip up or green hourly candle"): a BO / BD on the wrong side of the VWAP with the hourly chip not its way counts too when the HOURLY CANDLE is its colour at that close (hrCandle = the candle behind the 3-minute candles); the sweep as before. About 97% of all swing breaks are a BO / BD now (was 80%). The Buy / Sell rule "the last signal should have been a BD" (2.58.0) sees the added ones too
+static const char* const VERSION = "2.74.0";   // 2.74.0 (Rassul 2027-01-01 13:56 CT, GC Dec 31 11:54 AM / 12:00 PM "the bar on the left is part of a dnwave and the bar on the right look like the breakout because its part of the upwave and meets the conditions of the bo"): a BO / BD candle must be in a wave of its own side at its close (the up wave runs to it); one that is not does not use the swing up, so the next candle that passes gets the badge
+// was static const char* const VERSION = "2.73.0";   // 2.73.0 (Rassul 2027-01-01 10:13 CT "so lets do this vwap or chip up or green hourly candle"): a BO / BD on the wrong side of the VWAP with the hourly chip not its way counts too when the HOURLY CANDLE is its colour at that close (hrCandle = the candle behind the 3-minute candles); the sweep as before. About 97% of all swing breaks are a BO / BD now (was 80%). The Buy / Sell rule "the last signal should have been a BD" (2.58.0) sees the added ones too
 // was static const char* const VERSION = "2.72.0";   // 2.72.0 (Rassul 2027-01-01 09:56 CT, 6E's 3:36 PM candle of Dec 31 "why isnt the volume strip ratio green for this bar", 09:59 "this is the pivot", the 3:21 PM swing high it went through): every candle that breaks the last swing counts as a break for the Volume and the Range strips (swingBreaks, brkPost), also without the VWAP / the hourly chip its way. The BO / BD badges are unchanged
 // was static const char* const VERSION = "2.71.0";   // 2.71.0 (Rassul 2026-12-31 20:13 CT "when both rly and bo is true on the same bar , create a combined badge instead of having 2 badges"): a Rly whose high is the BO candle = one badge: the BO / BD / CBO / CBD badge with the Rly's blue box as the left part of its first line (in italic for the easier Rly), the level and the Thrust under them as before. Was: the BO / BD alone
 // was static const char* const VERSION = "2.70.1";   // 2.70.1 (Rassul 2026-12-31 17:46 CT "poc and lpoc are always part of the bpoc and thbpoc should be displayed for the rly"): every block profile is the same: the POC / LPoc of the added ones (an easier Rly, a wave of 2.9 ATR) are levels of a Buy / Sell like the others; no T1 / T2. A profile whose volume was not there at the start is loaded in a shut market too (from draw), and all of them fit one update (WP_BUDGET_BARS)
@@ -1185,6 +1186,17 @@ static const bool CBO_CLOSE = true;
 #endif
 static const bool BRK_HRC = SWC_BRK_HRC != 0;
 inline int hrCandle(const Engine& E, int i);   // defined with h30Key
+// (2.74.0, Rassul 2027-01-01 13:56 CT "the bar on the left is part of a dnwave and the bar on the right look like the breakout because its part of the upwave") THE BREAK CANDLE'S WAVE: at its close the 3-bar
+// ZigZag went its way and ran to this very candle (a new extreme since the last swing of the other side), so it stays inside that wave whatever comes next: nothing repaints. lastOpp = the other side's last swing
+// confirmed by that close. GC Dec 31: 11:54 AM went over the 11:48 high with its wick and made a new low, still the down wave = no BO; 12:00 PM turned the wave up = the BO
+#ifndef SWC_BRK_WAVE
+#define SWC_BRK_WAVE 1
+#endif
+static const bool BRK_WAVE = SWC_BRK_WAVE != 0;
+inline bool brkInWave(const Engine& E, int i, int side, int lastOpp) {
+    if ((i < (int)E.rotC.size() ? (int)E.rotC[(size_t)i] : rotAt(E, i)) != side) return false;
+    for (int j = std::max(0, lastOpp + 1); j < i; ++j) if (side > 0 ? E.B[(size_t)j].h >= E.B[(size_t)i].h : E.B[(size_t)j].l <= E.B[(size_t)i].l) return false;
+    return true; }
 inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr) {
     std::vector<BrkSig> out; const int n = (int)E.B.size(); if (n < 3) return out;
     if (!V) { const Engine own = liveView(E, nullptr); return brkSignals(E, &own); }
@@ -1202,6 +1214,7 @@ inline std::vector<BrkSig> brkSignals(const Engine& E, const Engine* V = nullptr
         const Pv& k = pv[(size_t)pi];
         if (ses && E.cls[(size_t)k.bar].sess != E.cls[(size_t)i].sess && b.t - E.B[(size_t)k.bar].t >= BRK_PIV_AGE) continue;
         if (!(side > 0 ? b.h > k.px : b.l < k.px)) continue;   // (review 1) his words, nothing more: the first candle that passes them all, also when a smaller candle went through the swing before it
+        if (BRK_WAVE) { int op = side > 0 ? lastLo : lastHi; for (size_t z = q; z < pv.size() && pv[z].conf <= i; ++z) if (pv[z].side != side) op = (int)z; if (!brkInWave(E, i, side, op >= 0 ? pv[(size_t)op].bar : -1)) continue; }   // (2.74.0) in a wave of its side; else the swing stays unused
         BrkTurn t = brkTurn(*V, k.w, side, i); int& turn = side > 0 ? turnHi : turnLo; const bool first = t.org >= 0 && t.org != turn;   // first = the first break after a turn that swept a key level = a CBO / CBD, whatever the daily chip says (2.22.0)
         const double vw = vok ? E.VW[(size_t)i] : 0.0; const bool vwOk = vw > 0 && (side > 0 ? b.c > vw : b.c < vw);
         // (2.17.0, Rassul 2026-12-23 14:56 CT "Right now the Bo requires VWAP but we can have an alternative which is the hourly rotation with favorable close like we had before") the VWAP OR
@@ -1236,6 +1249,7 @@ inline std::vector<std::pair<int, int> > swingBreaks(const Engine& E) {
         const int side = b.c > b.o ? 1 : -1, pi = side < 0 ? lastLo : lastHi; int& used = side < 0 ? usedLo : usedHi; if (pi < 0 || used == pi) continue;
         const Pv& k = pv[(size_t)pi]; if (ses && E.cls[(size_t)k.bar].sess != E.cls[(size_t)i].sess && b.t - E.B[(size_t)k.bar].t >= BRK_PIV_AGE) continue;
         if (!(side > 0 ? b.h > k.px : b.l < k.px)) continue;
+        if (BRK_WAVE) { int op = side > 0 ? lastLo : lastHi; for (size_t z = q; z < pv.size() && pv[z].conf <= i; ++z) if (pv[z].side != side) op = (int)z; if (!brkInWave(E, i, side, op >= 0 ? pv[(size_t)op].bar : -1)) continue; }   // (2.74.0) as brkSignals: in a wave of its side
         used = pi; out.push_back(std::make_pair(i, side)); }
     return out; }
 // (2.0.3, Rassul 06:58 CT "this is good , now add the other pullback tests and update the mockup") a BO / BD wave = the wave holding the first
