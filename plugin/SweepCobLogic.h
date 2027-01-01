@@ -46,7 +46,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.74.0";   // 2.74.0 (Rassul 2027-01-01 13:56 CT, GC Dec 31 11:54 AM / 12:00 PM "the bar on the left is part of a dnwave and the bar on the right look like the breakout because its part of the upwave and meets the conditions of the bo"): a BO / BD candle must be in a wave of its own side at its close (the up wave runs to it); one that is not does not use the swing up, so the next candle that passes gets the badge
+static const char* const VERSION = "2.75.0";   // 2.75.0 (Rassul 2027-01-01 15:33 CT "Tor needs to be less than 100%"): a Tor's pullback stays short of the origin - one that reaches or trades past it (100% and more, as printed) is no Tor and gets no R after it. Was (2.3.0, 2026-12-17 "so a low is allowed but not a close"): a wick past the origin counted. Every chart
+// was static const char* const VERSION = "2.74.0";   // 2.74.0 (Rassul 2027-01-01 13:56 CT, GC Dec 31 11:54 AM / 12:00 PM "the bar on the left is part of a dnwave and the bar on the right look like the breakout because its part of the upwave and meets the conditions of the bo"): a BO / BD candle must be in a wave of its own side at its close (the up wave runs to it); one that is not does not use the swing up, so the next candle that passes gets the badge
 // was static const char* const VERSION = "2.73.0";   // 2.73.0 (Rassul 2027-01-01 10:13 CT "so lets do this vwap or chip up or green hourly candle"): a BO / BD on the wrong side of the VWAP with the hourly chip not its way counts too when the HOURLY CANDLE is its colour at that close (hrCandle = the candle behind the 3-minute candles); the sweep as before. About 97% of all swing breaks are a BO / BD now (was 80%). The Buy / Sell rule "the last signal should have been a BD" (2.58.0) sees the added ones too
 // was static const char* const VERSION = "2.72.0";   // 2.72.0 (Rassul 2027-01-01 09:56 CT, 6E's 3:36 PM candle of Dec 31 "why isnt the volume strip ratio green for this bar", 09:59 "this is the pivot", the 3:21 PM swing high it went through): every candle that breaks the last swing counts as a break for the Volume and the Range strips (swingBreaks, brkPost), also without the VWAP / the hourly chip its way. The BO / BD badges are unchanged
 // was static const char* const VERSION = "2.71.0";   // 2.71.0 (Rassul 2026-12-31 20:13 CT "when both rly and bo is true on the same bar , create a combined badge instead of having 2 badges"): a Rly whose high is the BO candle = one badge: the BO / BD / CBO / CBD badge with the Rly's blue box as the left part of its first line (in italic for the easier Rly), the level and the Thrust under them as before. Was: the BO / BD alone
@@ -1452,6 +1453,10 @@ inline void markTgPoc(Engine& T) {
             const double G = lpAt(F, T.B[(size_t)i - 1].t); if (!(G > 0) || !std::isfinite(G)) continue;
             if (up ? b.h >= G - ep : b.l <= G + ep) { r.tgp = i; r.tgx = G; r.tge = (G - org) / span; break; } } }
 }
+#ifndef SWC_TOR_UNDER_100
+#define SWC_TOR_UNDER_100 1
+#endif
+static const bool TOR_UNDER_100 = SWC_TOR_UNDER_100 != 0;   // (2.75.0) false = 2.3.0 - 2.74.0: a wick past the origin is still a Tor
 // (1.48.0) Toi: see VERSION. The look ends at an opposite Rly / Cob, a newer same-side Rly / Cob, or a candle closing beyond the origin.
 inline void markToi(Engine& T) {
     const int n = (int)T.B.size(); for (Wave& w : T.W) w.toi = false;
@@ -1472,6 +1477,7 @@ inline void markToi(Engine& T) {
             // 06:04 "so a low is allowed but not a close"): the pivot MAY trade past the origin; no candle may CLOSE past it (the closed check above,
             // to the pivot candle) - was 1.59.0-2.2.0: the pivot not past the origin
             if (!inBreak(T, p, r, brkT)) continue;   // (1.59.0) the break rule
+            if (TOR_UNDER_100 && std::lround(pullRet(T, p, r) * 100.0) >= 100) continue;   // (2.75.0, Rassul 2027-01-01 15:33 CT "Tor needs to be less than 100%") as the badge prints it (retText): the origin reached or passed = no Tor
             if (pullRet(T, p, r) < (T.htf() ? 0.30 : PBR_RET) - 1e-9) continue;   // (1.80.0) 3-hour: 30%+
             if (!T.htf() && rv > 0 && waveVol(T, p) > TOI_VOL_X * rv + 1e-9) continue;   // (1.80.0) 3-hour: no volume rule
             p.toi = true; if (p.ret < 0) p.ret = pullRet(T, p, r); } }
