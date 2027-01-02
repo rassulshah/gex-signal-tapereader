@@ -22,7 +22,7 @@ static int refC(const std::vector<Raw>& R, int n, int k) { const long long s = s
     const float a = (float)R[(size_t)n].c, b = (float)op; return a > b ? 1 : a < b ? -1 : 0; }
 int main() {
     setenv("TZ", "UTC", 1); tzset(); const std::string root = "sq2590_tmp"; for (const char* d : { "", "/InvestorRT", "/InvestorRT/rtx", "/InvestorRT/rtx/lsFlexLevels" }) mkdir((root + d).c_str(), 0755); setenv("USERPROFILE", root.c_str(), 1);
-    chk(std::string(cbx::VERSION) == "1.32.0", std::string("CobBoxLogic ") + cbx::VERSION);
+    chk(std::string(cbx::VERSION) == "1.33.0", std::string("CobBoxLogic ") + cbx::VERSION);
     {   // the shared value: round trip, the old 10-field value still read, bad candles refused
         cbx::Line L; L.mkt = "ES"; L.now = 1000000; L.sess = 990000; L.up = 10; L.dn = 5; L.al.ok = true; L.al.d = 1; L.al.h3 = -1; L.al.m3 = 0; int ok = 0, n = 0;
         for (int a = -1; a <= 1; ++a) for (int b = -1; b <= 1; ++b) for (int c = -1; c <= 1; ++c) { cbx::Line q = L, D; q.al.cOk = true; q.al.c[0] = a; q.al.c[1] = b; q.al.c[2] = c; ++n;
@@ -76,10 +76,10 @@ int main() {
         for (int w : { 260, 420, 600, 900, 1500 }) { const cbx::Layout Lo = cbx::rsLayout(rs, 40, 10, w, 15, tw, "RS Asia", w); if (!(Lo.w > 0)) { ++badG; continue; }
             std::vector<cbx::Item> A, Q, T; for (const cbx::Item& q : Lo.items) { if (q.k == 0 && q.x1 - q.x0 == 8 && q.y1 - q.y0 == 8) Q.push_back(q); if (q.k == 4 || (q.k == 1 && q.s == "-")) A.push_back(q); if (q.k == 1 || q.k == 2) T.push_back(q); }
             sq += (int)Q.size(); if (Q.size() != 3 * (rs.size() - 1)) ++badG;
-            for (const cbx::Item& q : Q) { int near = 0; for (const cbx::Item& a : A) if (std::abs((a.x0 + a.x1) - (q.x0 + q.x1)) <= 3 && a.y0 < q.y0 && q.y0 - a.y0 < 20) ++near; if (near < 1) ++badG;
+            for (const cbx::Item& q : Q) { int near = 0; for (const cbx::Item& a : A) if (std::abs((a.x0 + a.x1) - (q.x0 + q.x1)) <= 3 && a.y0 > q.y0 && a.y0 - q.y0 < 20) ++near; if (near < 1) ++badG;
                 if (q.x0 < Lo.l || q.x1 > Lo.l + Lo.w || q.y1 > Lo.t + Lo.h) ++badG;
                 for (const cbx::Item& a : Lo.items) if (a.k == 4 && a.x0 < q.x1 && q.x0 < a.x1 && a.y0 < q.y1 && q.y0 < a.y1) ++badG;   // an arrow under it
                 for (const cbx::Item& a : Lo.items) if (a.k == 0 && &a != &q && a.x1 - a.x0 > 20 && a.y1 - a.y0 >= 15 && a.x0 < q.x1 && q.x0 < a.x1 && a.y0 < q.y1 && q.y0 < a.y1) ++badG; } }   // the RS / Setup chip
-        chk(badG == 0 && sq == 5 * 18, "the squares sit under their arrows, inside the box, off the chips under them (" + std::to_string(badG) + " wrong of " + std::to_string(sq) + ")"); }
+        chk(badG == 0 && sq == 5 * 18, "(1.33.0) the squares stand over their arrows, inside the box, off the chips under them (" + std::to_string(badG) + " wrong of " + std::to_string(sq) + ")"); }
     std::printf("t_sq2590: %d pass, %d fail\n", np, nf); return nf ? 1 : 0;
 }
