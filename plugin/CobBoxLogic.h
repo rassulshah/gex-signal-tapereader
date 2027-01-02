@@ -28,7 +28,8 @@
 
 namespace cbx {
 
-static const char* const VERSION = "1.32.0";   // (1.32.0, Rassul 2026-12-31 06:40 CT "when markets are in markdown , you will add MD to the RS Line  before the up or dn chip", 06:42 "you can split tha tchip in half because the relative strength has different color , so half the chip is alllocated to MU or MD and the other is RS") the RS chip of a market in markdown / markup is split: "MD" on red / "MU" on green, then the arrow and the rank in the RS colour (swc::phaseOf)
+static const char* const VERSION = "1.33.0";   // (1.33.0, Rassul 2027-01-02 09:58 CT "on the first line we have the rotation chips and then below there were candle chips, switch the positions where the candle chips are on top of the rotation chips . show mockup", mockup "Trend row candles on top", 09:59 "build") the Trend row: the candle squares on top, the rotation arrows under them
+// was static const char* const VERSION = "1.32.0";   // (1.32.0, Rassul 2026-12-31 06:40 CT "when markets are in markdown , you will add MD to the RS Line  before the up or dn chip", 06:42 "you can split tha tchip in half because the relative strength has different color , so half the chip is alllocated to MU or MD and the other is RS") the RS chip of a market in markdown / markup is split: "MD" on red / "MU" on green, then the arrow and the rank in the RS colour (swc::phaseOf)
 // was static const char* const VERSION = "1.31.0";   // (1.31.0, Rassul 2026-12-29 18:39 CT "add a square chip under the arrows that indicate if the the candlefor each chip is currently green on red", 18:44 "build", mockup candle_squares_mockup.html) under each arrow of the Trend row a square: that time frame's candle right now (daily, 4-hour, hourly) - green over its open, red under it, grey on it
 // was static const char* const VERSION = "1.30.0";   // (1.30.0, Rassul 2026-12-29 09:07 CT "update the signal line to say Setup instead") the row's label
 // was static const char* const VERSION = "1.29.0";   // (1.29.0, Rassul 2026-12-28 12:15 CT "lets limit to 2 signals in the signal line - cbo and rly") the Signal row: no Cob (SIG_COB false; a wave that is a Cob and a Rly reads Rly)
@@ -370,7 +371,7 @@ inline void outline2(std::vector<Item>& it, int x, int y, int w, int h, unsigned
 // when there is room for it, the arrows are as high as the letters
 static const int ROW_H = 17, SIG_H = 31, TXT_UP = 2;            // a one-line row, the two-line Signal chip, how far a text's rectangle starts above its row
 static const unsigned C_FRAME = 0x004B5563;
-static const int SQ_H = 9, SQ_W = 8;   // (1.31.0) the squares under the arrows: 8 x 8, the Trend row that much taller
+static const int SQ_H = 9, SQ_W = 8, SQ_DY = 10;   // (1.33.0) SQ_DY: the arrows stand this much lower when the squares are over them   // (1.31.0) the squares under the arrows: 8 x 8, the Trend row that much taller
 static const int PH_PAD = 3, PH_GAP = 2;   // (1.32.0) the split RS chip: each half's padding, the gap between them
 static const int LTF_GAP = 5;   // (1.19.0) the 3-minute arrow stands this much apart from the daily and the 3-hour
 inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW, int lineH, const TextW& textW, const std::string& rsHdr, int CPAD, int GAP, int colW = 0, int* widest = nullptr) {   // (1.6.1) the chip padding / gap as parameters
@@ -421,10 +422,12 @@ inline Layout rsLayoutP(const std::vector<RsChip>& rs, int x0, int y0, int maxW,
             const int v3[3] = { c.al.ok ? c.al.d : 0, c.al.ok ? c.al.h3 : 0, c.al.ok ? c.al.m3 : 0 };
             const bool alg = v3[0] && v3[0] == v3[1];   // (1.14.0, 04:46 / 04:47) in sync = a market to trade (its signals show); not in sync = dimmed: grey name, dark arrows
             it.push_back(Item{ 1, sx, ya - TXT_UP + SQ_H / 2, sx + wPre, ya - TXT_UP + SQ_H / 2 + lineH, C_TXT, c.pre, 0 });   // (1.18.0) always bright; was C_DIM when D and 3H disagree
+            const int dy = c.al.cOk ? SQ_DY : 0;   // (1.33.0) the arrows under the squares; no candle known = no squares, the arrows stay where they were
             for (int k = 0; k < 3; ++k) { const int cx = sx + wPre + 4 + k * (alSw + alG) + (k == 2 ? LTF_GAP : 0) + alSw / 2;   // (1.19.0) D, 3H and, a little apart, this 3-minute chart ((1.15.0): D and 3H only)
-                if (v3[k]) it.push_back(Item{ 4, cx - aw / 2, ya + 4, cx - aw / 2 + aw, ya + ROW_H - 4, v3[k] > 0 ? UP3[alg ? 2 : 1] : DN3[alg ? 2 : 1], "", v3[k] });
-                else { const int wd = textW("-", true); it.push_back(Item{ 1, cx - wd / 2, ya - TXT_UP, cx - wd / 2 + wd, ya - TXT_UP + lineH, C_DIM, "-", 0 }); }
-                if (c.al.cOk) { const int q = c.al.c[k], sl = cx - SQ_W / 2, st = ya + ROW_H - 2; it.push_back(Item{ 0, sl, st, sl + SQ_W, st + SQ_W, q > 0 ? UP3[2] : q < 0 ? DN3[2] : C_DIM, "", 0 }); } }   // (1.31.0)
+                if (v3[k]) it.push_back(Item{ 4, cx - aw / 2, ya + 4 + dy, cx - aw / 2 + aw, ya + ROW_H - 4 + dy, v3[k] > 0 ? UP3[alg ? 2 : 1] : DN3[alg ? 2 : 1], "", v3[k] });
+                else { const int wd = textW("-", true); it.push_back(Item{ 1, cx - wd / 2, ya - TXT_UP + dy, cx - wd / 2 + wd, ya - TXT_UP + dy + lineH, C_DIM, "-", 0 }); }
+                if (c.al.cOk) { const int q = c.al.c[k], sl = cx - SQ_W / 2, st = ya + 4;   // (1.33.0) on top; was ya + ROW_H - 2, under the arrows
+                    it.push_back(Item{ 0, sl, st, sl + SQ_W, st + SQ_W, q > 0 ? UP3[2] : q < 0 ? DN3[2] : C_DIM, "", 0 }); } }   // (1.31.0)
             outline2(it, x, ya, w, alH, alg ? (v3[0] > 0 ? UP3[2] : DN3[2]) : C_FRAME);
         }
         const int yc = y + hH + gH + alH + 2;   // the RS chip, under the Align chip (1.12.0; 1.13.0 one line)
