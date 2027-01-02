@@ -46,7 +46,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.78.0";   // 2.78.0 (Rassul 2027-01-01 19:18 CT "remove the rule about the poc", crude Dec 30 8:03 PM): the trigger of the circle and the Buy / Sell no longer looks at the candle's own POC (RangeRLogic 1.11.0)
+static const char* const VERSION = "2.79.0";   // 2.79.0 (Rassul 2027-01-01 19:42 CT "remove rule 7 and rule 6 or if there is a rally and there is a pullback that is 50% or more within the next 3 dnwaves ..."): the circle and the Buy / Sell - no hourly candle any more; the VWAP side OR a 50% pullback after a Rly (bsRly)
+// was static const char* const VERSION = "2.78.0";   // 2.78.0 (Rassul 2027-01-01 19:18 CT "remove the rule about the poc", crude Dec 30 8:03 PM): the trigger of the circle and the Buy / Sell no longer looks at the candle's own POC (RangeRLogic 1.11.0)
 // was static const char* const VERSION = "2.77.0";   // 2.77.0 (Rassul 2027-01-01 15:52 CT, ES Dec 18 7:45 AM: "you cannot have a dn rly when the hourly background candle is green"): a Rly, the easier one too, stands only while the hourly candle behind its high / low has its colour (rlyBg); the hour turns against it = the Rly goes, and what hangs off it. 15:56 CT "lets also align bo and bd with the hourly candle along with buy and sell signals": a BO / BD, a Buy / Sell and the trigger circle too, at their own close and after it (hourOk); CBO / CBD as before (the turn after a swept level, the daily chip its way). The hourly candle being asked of every BO / BD, the VWAP / chip / sweep list of 2.73.0 is always met
 // was static const char* const VERSION = "2.76.0";   // 2.76.0 (Rassul 2027-01-01 15:41 CT "for the automated block profile , lets remove the blocks for now"): the blocks of the automatic block profiles (the boxes with their ratios and the coloured left border) are not drawn; the POC, LPoc, T1 and T2 lines stay, a POC / LPoc line starts at its wave's first candle. Nothing else changes: the profiles are still worked out, the POC is picked as before. WB_DRAW brings them back
 // was static const char* const VERSION = "2.75.0";   // 2.75.0 (Rassul 2027-01-01 15:33 CT "Tor needs to be less than 100%"): a Tor's pullback stays short of the origin - one that reaches or trades past it (100% and more, as printed) is no Tor and gets no R after it. Was (2.3.0, 2026-12-17 "so a low is allowed but not a close"): a wick past the origin counted. Every chart
@@ -863,7 +864,7 @@ inline Live liveWave(const Engine& E, const Bar* form) {
 static const bool RLY_ON = true;   // false = no Rly marks
 static const bool RLY_TEST = true;   // (1.7.0) the Rly test lines and the B breakout candle
 static const double RLY_TR_X = 3.0, RLY_PAST_X = 0.33; static const int RLY_TR_N = 10, RLY_HI_N = 20;   // (2.17.0) both charts' again
-inline bool vwapClose(const Engine& T, const Wave& w);   // (1.64.0) defined with rlyBroke
+inline bool vwapClose(const Engine& T, const Wave& w, int last = 0x7FFFFFFF);   // (1.64.0) defined with rlyBroke
 // (2.17.7, Rassul 2026-12-24 09:46 CT "align it with the daily and 3h.. lets do that so the rly occurs when the daily and 3 hr are aligned so both have the up chips")
 // the daily and the 4-HOUR chip ((2.17.9, 10:27 CT "update rly to be consistent with 4h instead"); 2.17.7 - 2.17.8: the 3-hour) on candle i (+1 green up, -1 red down, 0 "-" / unknown), as they stood then: the chart's own record (Engine::dhT / h4T), else worked out here (defined with hrTimeline)
 inline void dhAt(const Engine& E, int i, int& d, int& h);
@@ -896,7 +897,11 @@ inline bool rlyBg(const Engine& E, int e, int dir) {
     if (!RLY_BG || E.htf() || E.perSec >= 3600) return true; const int n = (int)E.B.size(); if (e < 0 || e >= n) return false; const auto hr = [&](int i) { return (E.B[(size_t)i].t - 1) / 3600; };
     const long long h = hr(e); int a = e, z = e; while (a > 0 && hr(a - 1) == h) --a; while (z + 1 < n && hr(z + 1) == h) ++z;
     return (E.B[(size_t)z].c >= E.B[(size_t)a].o) == (dir > 0); }
-inline bool rlyOf(const Engine& E, size_t k) {
+// (2.79.0) the same hour as it stood at the close of candle i (never a later candle): for a signal that is decided there
+inline bool rlyBgAt(const Engine& E, int e, int dir, int i) {
+    if (E.htf() || E.perSec >= 3600) return true; const int n = (int)E.B.size(); if (e < 0 || e > i || i >= n) return false; const auto hr = [&](int x) { return (E.B[(size_t)x].t - 1) / 3600; };
+    const long long h = hr(e); int a = e, z = e; while (a > 0 && hr(a - 1) == h) --a; while (z + 1 <= i && hr(z + 1) == h) ++z; return (E.B[(size_t)z].c >= E.B[(size_t)a].o) == (dir > 0); }
+inline bool rlyOf(const Engine& E, size_t k, bool bg = true) {   // (2.79.0) bg false: without the hour behind it
     if (k < 2 || k >= E.W.size()) { return false; }
     const Wave& w = E.W[k]; const Wave& q = E.W[k - 2];
     const int n = (int)E.B.size(), c = w.conf; if (q.dir != w.dir || c < RLY_HI_N || c >= n || w.e < 1 || q.e < 0) return false;
@@ -917,7 +922,7 @@ inline bool rlyOf(const Engine& E, size_t k) {
     double tr = 0; for (int i = c - RLY_TR_N + 1; i <= c; ++i) { const Bar& b = E.B[(size_t)i]; const double pc = E.B[(size_t)i - 1].c; tr += std::max(b.h, pc) - std::min(b.l, pc); } tr /= RLY_TR_N;
     const double size = w.dir > 0 ? P.h - E.B[(size_t)w.s].l : E.B[(size_t)w.s].h - P.l; if (!(tr > 0) || size < RLY_TR_X * tr) return false;               // 4
     if (!((w.dir > 0 ? P.h - Q.h : Q.l - P.l) > RLY_PAST_X * size)) return false;                                                                       // 6
-    if (!rlyBg(E, w.e, w.dir)) return false;   // (2.77.0) the hourly candle behind it
+    if (bg && !rlyBg(E, w.e, w.dir)) return false;   // (2.77.0) the hourly candle behind it
     int dD = 0, dH = 0; dhAt(E, c, dD, dH); return dD == w.dir && dH == w.dir && ltfAt(E, c) == w.dir;   // (2.42.0) + the third chip, (2.43.0) the hourly                                                                          // 1
 }
 
@@ -934,7 +939,7 @@ inline bool rlyHour(const Engine& E, int e, int dir) {   // 1.
     const long long h = hr(e); int i = e; double ext = dir > 0 ? -1e300 : 1e300; for (; i >= 0 && hr(i) == h; --i) ext = dir > 0 ? std::max(ext, E.B[(size_t)i].h) : std::min(ext, E.B[(size_t)i].l);
     if (i < 0) return false; const double op = E.B[(size_t)i + 1].o; const long long h0 = hr(i); double was = dir > 0 ? -1e300 : 1e300; for (; i >= 0 && hr(i) == h0; --i) was = dir > 0 ? std::max(was, E.B[(size_t)i].h) : std::min(was, E.B[(size_t)i].l);
     const double c = E.B[(size_t)e].c; return dir > 0 ? ext > was && c > op : ext < was && c < op; }
-inline bool rlyEasyOf(const Engine& E, size_t k) {
+inline bool rlyEasyOf(const Engine& E, size_t k, bool bg = true) {
     if (E.htf() || k < 2 || k >= E.W.size()) return false; const Wave& w = E.W[k]; const Wave& q = E.W[k - 2]; const int n = (int)E.B.size(), c = w.conf;
     if (w.dir == 0 || q.dir != w.dir || c < RLY_HI_N || c >= n || w.s < 0 || w.e <= w.s || w.e >= n || w.e > c || q.e < 0 || q.e >= n) return false;
     const Bar& P = E.B[(size_t)w.e]; const Bar& Q = E.B[(size_t)q.e]; const double dr = shownDr(w.dr);
@@ -942,7 +947,7 @@ inline bool rlyEasyOf(const Engine& E, size_t k) {
     for (int i = c - RLY_HI_N + 1; i <= c; ++i) if (w.dir > 0 ? E.B[(size_t)i].h > P.h : E.B[(size_t)i].l < P.l) return false;             // 5
     const double x = waveAtrX(E, k); if (!(x > RLYE_TR_X)) return false;                                                                      // 2
     if (!(x > RLYE_TR_X2 && dr > RLYE_DR2 + 1e-9)) { int row = 0, most = 0; for (int i = w.s; i <= w.e; ++i) { const Bar& b = E.B[(size_t)i]; row = (w.dir > 0 ? b.c > b.o : b.c < b.o) ? row + 1 : 0; most = std::max(most, row); } if (most < RLYE_ROW) return false; }   // 2b
-    return rlyHour(E, w.e, w.dir) && rlyBg(E, w.e, w.dir); }                                                                                                          // 1
+    return rlyHour(E, w.e, w.dir) && (!bg || rlyBg(E, w.e, w.dir)); }                                                                                                          // 1
 
 // (2.12.0, Rassul 2026-12-18 17:08 CT "the zig zags should have price not the ratio", 17:09 "3-hour only" [the 3-hour and the daily]) the
 // pivot's PRICE in the market's own decimals (the tick's: GC 0.1 -> 1, ES 0.25 -> 2, 6E 0.00005 -> 5)
@@ -2037,11 +2042,11 @@ inline std::string originOf(const Engine& E, const View& v, size_t k) {
 // (1.64.0) a Rly needs a candle of its wave (after the origin, up to the pivot) closing beyond the Session VWAP: above it for a bullish Rly,
 // below it for a bearish one (a bar with no VWAP yet does not count)
 static const int VWAP_AFTER = 2;   // (1.64.1) candles after the Rly pivot whose close also counts
-inline bool vwapClose(const Engine& T, const Wave& w) {
+inline bool vwapClose(const Engine& T, const Wave& w, int last) {   // (2.79.0) last: no candle after it is looked at
     const int n = (int)T.B.size(); if ((int)T.VW.size() != n || w.s < 0 || w.e >= n) return false;
     // (1.64.1, Rassul 13:05 "sometimes the bar at the high doesn't close above the vwap but the bar 1 or 2 to the left or the right does so that
     // qualifies the rly"): the 2 candles AFTER the pivot count too (the candles before it are already in the wave)
-    for (int i = w.s + 1; i <= std::min(n - 1, w.e + VWAP_AFTER); ++i) { const double v = T.VW[(size_t)i]; if (!(v > 0)) continue;
+    for (int i = w.s + 1; i <= std::min(std::min(n - 1, last), w.e + VWAP_AFTER); ++i) { const double v = T.VW[(size_t)i]; if (!(v > 0)) continue;
         if (w.dir > 0 ? T.B[(size_t)i].c > v : T.B[(size_t)i].c < v) return true; }
     return false;
 }
@@ -2140,7 +2145,31 @@ inline std::string brkLabel(const Engine& E0, const BrkSig& g) { return g.cbo &&
 // 2.63.0: also a close on its side of the Session VWAP and a range of 1.2 average candles
 inline int brkSq(const Engine& E, const BrkSig& g) {
     const int i = g.bar; if (!g.dir || i < 1 || i >= (int)E.B.size()) return 0; const RAcc a{ E.B, E.tick }; return rgr::boxed(rgr::volRatio(a, i)) ? g.dir : 0; }
-inline int bsSide(const Engine& E, int i) { const int d = E.rr.rAt(i); if (!d || i < 0 || i >= (int)E.B.size() || i >= (int)E.VW.size()) return 0; const double w = E.VW[(size_t)i], c = E.B[(size_t)i].c; return w > 0 && (d > 0 ? c > w : c < w) && hourOk(E, E, i, d) ? d : 0; }   // (2.77.0) + the hourly candle behind it its way
+// (2.79.0, Rassul 2027-01-01 19:42 CT "remove rule 7 and rule 6 or if there is a rally and there is a pullback that is 50% or more within the next 3 dnwaves that dont go below the rally low and none of the
+// waves are bigger than the rally wave") A PULLBACK AFTER A RLY stands in for the VWAP side. Green trigger i (red the mirror), p = the pullback's low it came off (rr.pUp): one of the last BS_RLY_PULLS (3) up waves before p is a
+// Rly (either kind) with p in its 1st, 2nd or 3rd down wave; p is 50% or more of the Rly down from its high; no candle since went under the Rly's low (at it is fine); none of those down waves, the one to p as well, is longer than the
+// Rly. All of it as it stood at i's close: the Rly was confirmed by then and its hour was its way then (rlyBgAt). -1 = no such Rly, else its wave index
+#ifndef SWC_BS_RLY
+#define SWC_BS_RLY 1
+#endif
+#ifndef SWC_BS_HOUR
+#define SWC_BS_HOUR 0      // 1 = 2.77.0 - 2.78.0: the hourly candle behind a trigger must be its way too
+#endif
+static const double BS_RLY_RET = 0.50; static const int BS_RLY_PULLS = 3;
+inline int bsRly(const Engine& E, int i, int d) {
+    const std::vector<int>& pv = d > 0 ? E.rr.pUp : E.rr.pDn; const int n = (int)E.B.size(); if (!SWC_BS_RLY || d == 0 || i < 0 || i >= n || i >= (int)pv.size()) return -1; const int p = pv[(size_t)i]; if (p < 1 || p > i) return -1;
+    const auto lo = [&](int x) { return d > 0 ? E.B[(size_t)x].l : -E.B[(size_t)x].h; }; const auto hi = [&](int x) { return d > 0 ? E.B[(size_t)x].h : -E.B[(size_t)x].l; };   // turned over for a red one
+    const double eps = E.tick > 0 ? 0.25 * E.tick : 1e-9; int j = (int)(std::upper_bound(E.W.begin(), E.W.end(), p - 1, [](int v, const Wave& w) { return v < w.s; }) - E.W.begin()) - 1;   // the wave that runs to p: the last one that starts before it
+    if (j < 1 || E.W[(size_t)j].dir != -d || E.W[(size_t)j].e < p) return -1;
+    double big = hi(E.W[(size_t)j].s) - lo(p), least = lo(p); int seen = i;   // big = the longest of the pullback waves so far, least = the lowest low after the Rly
+    for (int k = j - 1, q = 1; k >= 0 && q <= BS_RLY_PULLS; k -= 2, ++q) { const Wave& r = E.W[(size_t)k]; if (r.dir != d || r.s < 0 || r.e <= r.s || r.e >= p) return -1;
+        for (; seen > r.e; --seen) least = std::min(least, lo(seen));
+        const double top = hi(r.e), bot = lo(r.s), size = top - bot;
+        if (size > eps && least >= bot - eps && big <= size + eps && top - lo(p) >= BS_RLY_RET * size - eps && r.conf >= 0 && r.conf <= i && rlyBgAt(E, r.e, d, i) && ((rlyOf(E, (size_t)k, false) && vwapClose(E, r, i)) || (RLYE_ON && rlyEasyOf(E, (size_t)k, false)))) return k;
+        if (k >= 1) big = std::max(big, hi(E.W[(size_t)k - 1].s) - lo(E.W[(size_t)k - 1].e)); }
+    return -1; }
+inline int bsSide(const Engine& E, int i) { const int d = E.rr.rAt(i); if (!d || i < 0 || i >= (int)E.B.size() || i >= (int)E.VW.size()) return 0; const double w = E.VW[(size_t)i], c = E.B[(size_t)i].c;
+    return (w > 0 && (d > 0 ? c > w : c < w) && (!SWC_BS_HOUR || hourOk(E, E, i, d))) || bsRly(E, i, d) >= 0 ? d : 0; }   // (2.77.0, 2.78.0: + the hourly candle behind it its way; 2.79.0: the VWAP side, or a pullback after a Rly)
 inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* form, const Engine* view = nullptr) {
     std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || E0.B.size() < 2) return P;
     Engine own; if (!view) { own = liveView(E0, form); view = &own; } const Engine& E = *view;   // (1.3.0) the live view: a provisional leg is dashed and repaints

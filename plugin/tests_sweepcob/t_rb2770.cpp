@@ -3,6 +3,8 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#define SWC_BS_HOUR 1   // the rule before 2.79.0: the hourly candle too, no Rly pullback (t_rp2790 tests the new one)
+#define SWC_BS_RLY 0
 #include "SweepCobLogic.h"
 static int P = 0, F = 0; static void ok(bool c, const std::string& s) { c ? ++P : ++F; std::printf("%s %s\n", c ? "ok  " : "FAIL", s.c_str()); }
 static std::string tm_(long long t) { const time_t x = (time_t)t; char z[24]; std::strftime(z, 24, "%m-%d %I:%M %p", std::gmtime(&x)); return z; }

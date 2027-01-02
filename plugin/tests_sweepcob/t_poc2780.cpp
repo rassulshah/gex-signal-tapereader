@@ -1,6 +1,8 @@
 // 2.78.0 (Rassul 2027-01-01 19:18 CT "remove the rule about the poc"): the trigger of the circle, the Buy / Sell and the Range pane's coloured bars does not look at the candle's own POC.
 // g++ -std=c++17 -w -O2 -I.. t_poc2780.cpp && ./a.out ; the rule before: -DRGR_DS_POC=true
 #include <cstring>
+#define SWC_BS_HOUR 1   // the rule before 2.79.0: the hourly candle too, no Rly pullback (t_rp2790 tests the new one)
+#define SWC_BS_RLY 0
 #include "SweepCobLogic.h"
 #include <cstdio>
 static int ok = 0, bad = 0; static void chk(bool c, const std::string& s) { c ? ++ok : ++bad; std::printf("%s %s\n", c ? "ok  " : "FAIL", s.c_str()); }
