@@ -46,7 +46,8 @@
 #include "BarStopRun.h"       // (2.6.0) bsr::calls / cobRuns: a Cob needs a stop run on the wave before it
 
 namespace swc {
-static const char* const VERSION = "2.79.0";   // 2.79.0 (Rassul 2027-01-01 19:42 CT "remove rule 7 and rule 6 or if there is a rally and there is a pullback that is 50% or more within the next 3 dnwaves ..."): the circle and the Buy / Sell - no hourly candle any more; the VWAP side OR a 50% pullback after a Rly (bsRly)
+static const char* const VERSION = "2.80.0";   // 2.80.0 (Rassul 2027-01-01 20:07 CT "if the range isnt 1.2 but it increases , we can show a smaller circle", gold Dec 30 8:15 PM): the small circle (bsSmall)
+// was static const char* const VERSION = "2.79.0";   // 2.79.0 (Rassul 2027-01-01 19:42 CT "remove rule 7 and rule 6 or if there is a rally and there is a pullback that is 50% or more within the next 3 dnwaves ..."): the circle and the Buy / Sell - no hourly candle any more; the VWAP side OR a 50% pullback after a Rly (bsRly)
 // was static const char* const VERSION = "2.78.0";   // 2.78.0 (Rassul 2027-01-01 19:18 CT "remove the rule about the poc", crude Dec 30 8:03 PM): the trigger of the circle and the Buy / Sell no longer looks at the candle's own POC (RangeRLogic 1.11.0)
 // was static const char* const VERSION = "2.77.0";   // 2.77.0 (Rassul 2027-01-01 15:52 CT, ES Dec 18 7:45 AM: "you cannot have a dn rly when the hourly background candle is green"): a Rly, the easier one too, stands only while the hourly candle behind its high / low has its colour (rlyBg); the hour turns against it = the Rly goes, and what hangs off it. 15:56 CT "lets also align bo and bd with the hourly candle along with buy and sell signals": a BO / BD, a Buy / Sell and the trigger circle too, at their own close and after it (hourOk); CBO / CBD as before (the turn after a swept level, the daily chip its way). The hourly candle being asked of every BO / BD, the VWAP / chip / sweep list of 2.73.0 is always met
 // was static const char* const VERSION = "2.76.0";   // 2.76.0 (Rassul 2027-01-01 15:41 CT "for the automated block profile , lets remove the blocks for now"): the blocks of the automatic block profiles (the boxes with their ratios and the coloured left border) are not drawn; the POC, LPoc, T1 and T2 lines stay, a POC / LPoc line starts at its wave's first candle. Nothing else changes: the profiles are still worked out, the POC is picked as before. WB_DRAW brings them back
@@ -2168,8 +2169,13 @@ inline int bsRly(const Engine& E, int i, int d) {
         if (size > eps && least >= bot - eps && big <= size + eps && top - lo(p) >= BS_RLY_RET * size - eps && r.conf >= 0 && r.conf <= i && rlyBgAt(E, r.e, d, i) && ((rlyOf(E, (size_t)k, false) && vwapClose(E, r, i)) || (RLYE_ON && rlyEasyOf(E, (size_t)k, false)))) return k;
         if (k >= 1) big = std::max(big, hi(E.W[(size_t)k - 1].s) - lo(E.W[(size_t)k - 1].e)); }
     return -1; }
-inline int bsSide(const Engine& E, int i) { const int d = E.rr.rAt(i); if (!d || i < 0 || i >= (int)E.B.size() || i >= (int)E.VW.size()) return 0; const double w = E.VW[(size_t)i], c = E.B[(size_t)i].c;
-    return (w > 0 && (d > 0 ? c > w : c < w) && (!SWC_BS_HOUR || hourOk(E, E, i, d))) || bsRly(E, i, d) >= 0 ? d : 0; }   // (2.77.0, 2.78.0: + the hourly candle behind it its way; 2.79.0: the VWAP side, or a pullback after a Rly)
+inline bool bsWay(const Engine& E, int i, int d) { if (!d || i < 0 || i >= (int)E.B.size() || i >= (int)E.VW.size()) return false; const double w = E.VW[(size_t)i], c = E.B[(size_t)i].c;
+    return (w > 0 && (d > 0 ? c > w : c < w) && (!SWC_BS_HOUR || hourOk(E, E, i, d))) || bsRly(E, i, d) >= 0; }   // (2.77.0, 2.78.0: + the hourly candle behind it its way; 2.79.0: the VWAP side, or a pullback after a Rly)
+inline int bsSide(const Engine& E, int i) { const int d = E.rr.rAt(i); return bsWay(E, i, d) ? d : 0; }
+// (2.80.0, Rassul 2027-01-01 20:07 CT "if the range isnt 1.2 but it increases , we can show a smaller circle") the SMALL circle: RangeRLogic's small trigger on the same side rules. No Buy / Sell badge, no colour in the Range pane
+inline int bsSmall(const Engine& E, int i) { const int d = E.rr.sAt(i); return bsWay(E, i, d) ? d : 0; }
+inline int dotR(int bw) { return std::max(2, std::min(4, bw / 3)); }          // the circle's radius at bw px a candle
+inline int dotSmallR(int bw) { return std::max(1, dotR(bw) - 2); }   // the small one's: 5 px across against 9
 inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* form, const Engine* view = nullptr) {
     std::vector<Prim> P; if (!v.X || !v.Y || !v.textW || E0.B.size() < 2) return P;
     Engine own; if (!view) { own = liveView(E0, form); view = &own; } const Engine& E = *view;   // (1.3.0) the live view: a provisional leg is dashed and repaints
@@ -2429,9 +2435,15 @@ inline std::vector<Prim> zigLayout(const Engine& E0, const View& v, const Bar* f
         if (xm - r - 1 < v.l || xm + r + 1 > v.r || ym - r - 1 < v.t || ym + r + 1 > v.b) continue;
         Prim o; o.k = 5; o.bar = i; o.col = 0x00FFFFFF; o.x0 = xm - r - 1; o.x1 = xm + r + 1; o.y0 = ym - r - 1; o.y1 = ym + r + 1; P.push_back(o);
         o.col = d > 0 ? C_UP : C_DN; o.x0 = xm - r; o.x1 = xm + r; o.y0 = ym - r; o.y1 = ym + r; P.push_back(o); }
+    // (2.80.0) THE SMALL CIRCLE, the same place and white edge
+    if (!v.htf && E.rrGate && E.rr.ds) for (int i = std::max(0, v.first); i <= v.last && i < (int)E0.B.size() && i < (int)E.B.size(); ++i) { const int d = bsSmall(E, i); if (!d) continue;
+        const Bar& b = E.B[(size_t)i]; const int xm = (int)std::lround(v.X(i)), ym = (int)std::lround(v.Y((b.h + b.l) / 2.0)), r = dotSmallR(v.bw);
+        if (xm - r - 1 < v.l || xm + r + 1 > v.r || ym - r - 1 < v.t || ym + r + 1 > v.b) continue;
+        Prim o; o.k = 5; o.bar = i; o.col = 0x00FFFFFF; o.x0 = xm - r - 1; o.x1 = xm + r + 1; o.y0 = ym - r - 1; o.y1 = ym + r + 1; P.push_back(o);
+        o.col = d > 0 ? C_UP : C_DN; o.x0 = xm - r; o.x1 = xm + r; o.y0 = ym - r; o.y1 = ym + r; P.push_back(o); }
     // (2.63.0, rule 2.64.0: brkSq) THE BREAK SQUARE (Rassul 2026-12-30 11:04 CT "for breakouts that close above vwap and breakdowns that close below vwap , have a square , similar to the circle that we have for reversals"): the circle's size and white edge, in the middle of the candle; right under the circle when the candle has both
     if (!v.htf && E.rrGate && E.rr.ds) { int last = -1; for (size_t q = E.brk.size(); q-- > 0;) { const BrkSig& g = E.brk[q]; const int i = g.bar; if (i > v.last || i >= (int)E0.B.size() || i >= (int)E.B.size() || i == last) continue; if (i < std::max(0, v.first)) break; const int d = brkSq(E, g); if (!d || !bdBars.count(i)) continue; last = i;   // (2.64.0) bdBars: only where the badge is
-        const Bar& b = E.B[(size_t)i]; const int xm = (int)std::lround(v.X(i)), r = std::max(2, std::min(4, v.bw / 3)); int ym = (int)std::lround(v.Y((b.h + b.l) / 2.0)); if (bsSide(E, i)) ym += 2 * r + 3;
+        const Bar& b = E.B[(size_t)i]; const int xm = (int)std::lround(v.X(i)), r = std::max(2, std::min(4, v.bw / 3)); int ym = (int)std::lround(v.Y((b.h + b.l) / 2.0)); if (bsSide(E, i)) ym += 2 * r + 3; else if (bsSmall(E, i)) ym += r + dotSmallR(v.bw) + 3;
         if (xm - r - 1 < v.l || xm + r + 1 > v.r || ym - r - 1 < v.t || ym + r + 1 > v.b) continue;
         Prim o; o.k = 6; o.bar = i; o.col = 0x00FFFFFF; o.x0 = xm - r - 1; o.x1 = xm + r + 1; o.y0 = ym - r - 1; o.y1 = ym + r + 1; P.push_back(o);
         o.col = d > 0 ? C_UP : C_DN; o.x0 = xm - r; o.x1 = xm + r; o.y0 = ym - r; o.y1 = ym + r; P.push_back(o); } }
